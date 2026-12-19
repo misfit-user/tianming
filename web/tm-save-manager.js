@@ -91,6 +91,16 @@ var SaveManager = {
       ? {timeline:source.timeline,token:source.token} : null;
   },
 
+  adoptConfiguredClockSource: function(g,token) {
+    var source=TM_SaveDB?.configuredClockSourceIdentity?.(token);
+    if(!source||g!==GM||source.campaign!==g._campaignId||source.timeline!==g._timelineId||source.turn!==g.turn||
+       g.clock?.enabled!==true||g._tmTime?.currentDay!==source.day||g.clock.lastInferenceDay!==source.lastInferenceDay||
+       g.clock.inferenceSeq!==source.inferenceSeq||g.clock.monthlySeq!==source.monthlySeq||
+       g.clock.lastMonthlyDay!==source.lastMonthlyDay||g._tmTime.turn!==source.turn)return false;
+    _configuredPhysicalArchiveParents.set(g,{campaign:source.campaign,child:source.timeline,timeline:source.timeline,turn:source.turn,token});
+    return true;
+  },
+
   // Match the live desk calendar without assigning a date to unbound worlds or old saves without a calendar.
   currentDateLabel: function(g,p) {
     var old = typeof g?.date === 'string' ? g.date : '';

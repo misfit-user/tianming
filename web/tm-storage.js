@@ -187,7 +187,7 @@ var TM_SaveDB = (function() {
   // Native IDB events attest the outcome of a particular write guard. A
   // similarly named property on an exception is diagnostic, not authority.
   var _writeFailures = new WeakMap(), _configuredFences = new WeakMap();
-  var _configuredReadTokens = new WeakMap(), _configuredReadSources = new WeakMap();
+  var _configuredReadTokens = new WeakMap(), _configuredReadSources = new WeakMap(), _configuredClockPayloads = new WeakMap();
   function _certifyWriteFailure(error, op, guard, outcome) {
     if (!error || (typeof error !== 'object' && typeof error !== 'function')) error = new Error(String(error));
     _writeFailures.set(error, { guard: guard, receipt: Object.freeze({ id: op.id, stage: op.stage, outcome: outcome, ...(op.reason ? { reason: op.reason } : {}) }) });
@@ -350,6 +350,7 @@ var TM_SaveDB = (function() {
   function createCanonicalPayload(state, identity) {
     var json = _perfWithSpan('save.stringify', function() { return JSON.stringify(state); }, identity || {});
     if (typeof json !== 'string') return Promise.reject(new Error('canonical world state is not serializable'));
+    var clockWitness=_configuredClockState(state);
     var utf8Bytes = _perfWithSpan('save.utf8', function() {
       return typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(json) : null;
     });
@@ -367,7 +368,7 @@ var TM_SaveDB = (function() {
       var compressedBytes = compressed && typeof compressed.size === 'number'
         ? compressed.size : (compressed === json ? jsonByteLength : _utf8ByteLength(String(compressed)));
       _perfCount('save.compressed.bytes', compressedBytes);
-      return Object.freeze({
+      var payload=Object.freeze({
         identity: Object.freeze(Object.assign({}, identity || {})),
         state: state,
         json: json,
@@ -376,6 +377,8 @@ var TM_SaveDB = (function() {
         compressed: compressed,
         compressedByteLength: compressedBytes
       });
+      if(clockWitness)_configuredClockPayloads.set(payload,clockWitness);
+      return payload;
     });
   }
 
@@ -1105,9 +1108,60 @@ var TM_SaveDB = (function() {
       !!live && expected.head===live.head && expected.raw===live.raw);
   }
 
+  function _configuredClockState(state) {
+    var g=state?.GM,c=g?.clock,t=g?._tmTime;
+    if(!g||!state.P||!g._campaignId||!g._timelineId||g._tmTurnTiming==='traditional'||c?.enabled!==true||
+       t?.version!==1||t.turn!==g.turn||t.pending?.status==='prepared'||
+       !Number.isSafeInteger(g.turn)||g.turn<1||!Number.isFinite(t.currentDay)||t.currentDay<0||
+       !Number.isSafeInteger(c.monthlySeq)||c.monthlySeq<0||!Number.isSafeInteger(c.inferenceSeq)||c.inferenceSeq<0||
+       !Number.isFinite(c.lastMonthlyDay)||c.lastMonthlyDay<0||c.lastMonthlyDay>t.currentDay||
+       !Number.isFinite(c.lastInferenceDay)||c.lastInferenceDay<0||c.lastInferenceDay>t.currentDay)return null;
+    var click=state._preEndturn;
+    return Object.freeze({campaign:g._campaignId,timeline:g._timelineId,turn:g.turn,day:t.currentDay,
+      lastInferenceDay:c.lastInferenceDay,inferenceSeq:c.inferenceSeq,monthlySeq:c.monthlySeq,lastMonthlyDay:c.lastMonthlyDay,
+      snapshotId:click?.snapshotId||null,committedClick:click?.turn===g.turn&&click.commitState==='committed'});
+  }
+  function _configuredClockWindow(win,turn,allowEmpty=false) {
+    if(!win||win.clockDriven!==true||!Number.isSafeInteger(turn)||win.turn!==turn||turn<1||
+       !Number.isFinite(win.fromDay)||win.fromDay<0||!Number.isFinite(win.toDay)||win.fromDay>win.toDay||
+       !allowEmpty&&win.fromDay===win.toDay||
+       win.elapsedDays!==win.toDay-win.fromDay||!Number.isFinite(win.lastMonthlyDay)||win.lastMonthlyDay<0||win.lastMonthlyDay>win.toDay||
+       !Number.isSafeInteger(win.monthlySeq)||win.monthlySeq<0||
+       !Number.isSafeInteger(win.inferenceSeq)||win.inferenceSeq<0||win.inferenceSeq>=Number.MAX_SAFE_INTEGER)return null;
+    return Object.freeze({turn,fromDay:win.fromDay,toDay:win.toDay,monthlySeq:win.monthlySeq,
+      lastMonthlyDay:win.lastMonthlyDay,inferenceSeq:win.inferenceSeq});
+  }
+  function _configuredClockHasPhase(st,win,completed,prior) {
+    return !!st&&st.turn===win.turn&&st.monthlySeq===win.monthlySeq&&st.lastMonthlyDay===win.lastMonthlyDay&&
+      st.inferenceSeq===win.inferenceSeq+(completed?1:0)&&
+      st.lastInferenceDay===(completed?win.toDay:win.fromDay)&&
+      (prior?st.day>=win.fromDay&&st.day<=win.toDay:st.day===win.toDay);
+  }
+  async function _configuredClockPredecessor(primary,mirror,win) {
+    try {
+      if((primary._compressed===true)!==(mirror._compressed===true))return false;
+      function body(row) {
+        return row._compressed===true ? SaveCompression.decompress(row.gameState) :
+          typeof row.gameState==='string' ? row.gameState : JSON.stringify(row.gameState);
+      }
+      var pair=await Promise.all([body(primary),body(mirror)]);
+      if(typeof pair[0]!=='string'||pair[0]!==pair[1])return false;
+      var st=_configuredClockState(JSON.parse(pair[0]));
+      return _configuredClockHasPhase(st,win,false,true)&&st.campaign===primary.campaignId&&st.timeline===primary.timelineId;
+    }catch(_){return false;}
+  }
+  function _configuredClockCurrentPayload(payload,fence,meta) {
+    if(!fence?.source?.clock)return true;
+    var st=_configuredClockPayloads.get(payload),source=fence.source;
+    return _configuredClockHasPhase(st,source.clock,!fence.prepare)&&st.campaign===source.campaignId&&st.timeline===source.timelineId&&
+      (!fence.prepare||st.committedClick&&st.snapshotId===meta.snapshotId&&meta.commitState==='committed');
+  }
+
   async function captureConfiguredTurnFence(expect) {
     if (rehearsalPartition || !_db || !_available || _openFailure || !expect ||
         !expect.campaignId || !expect.timelineId || !Number.isSafeInteger(expect.turn)) return null;
+    var clock=expect.clockWindow===undefined?null:_configuredClockWindow(expect.clockWindow,expect.turn),connection=_db;
+    if(expect.clockWindow!==undefined&&(!clock||!expect.archiveSource))return null;
     var ids=['autosave','slot_0','pre_endturn'];
     var records=await _readCanonicalArchivePair('configured-turn-anchor',ids), before={};
     for (var i=0;i<ids.length;i++) {
@@ -1118,21 +1172,21 @@ var TM_SaveDB = (function() {
           record.timelineId!==expect.timelineId&&record.timelineId!==expect.archiveParent)) return null;
     }
     if (expect.turn>1&&!before.slot_0) return null;
-    if (expect.archiveParent) {
-      // Ordinary slot reopening deliberately forked. The source is the
-      // exact physical primary this page consumed, not matching labels on
-      // a newer same-period write (or an imported/manual look-alike).
+    if (expect.archiveParent || clock) {
+      // A same-month clock may not rebase onto a newly seen write. The
+      // document's loaded or own terminal primary must still be the one on disk.
       var loaded=_configuredReadSources.get(expect.archiveSource), primary=records[1], mirror=records[0];
       if (!loaded || !primary || !mirror || loaded.turn!==expect.turn || loaded.campaign!==expect.campaignId ||
-          loaded.timeline!==expect.archiveParent || !_configuredRowMatches(loaded.witness,primary,'slot_0') ||
+          loaded.timeline!==(expect.archiveParent||expect.timelineId) || !_configuredRowMatches(loaded.witness,primary,'slot_0') ||
           mirror.campaignId!==loaded.campaign || mirror.timelineId!==loaded.timeline ||
           mirror.turn!==loaded.turn || mirror.type!=='auto' || primary.timestamp!==mirror.timestamp) return null;
       if (primary.archiveWriteVersion || mirror.archiveWriteVersion) {
         if (!primary.archiveWriteVersion || primary.archiveWriteVersion!==mirror.archiveWriteVersion) return null;
       } else if (before.slot_0.raw!==before.autosave.raw) return null;
+      if(clock&&(!await _configuredClockPredecessor(primary,mirror,clock)||_db!==connection||!_available||_writeSafety))return null;
     }
     var token=Object.freeze({});
-    _configuredFences.set(token,{before:before,campaignId:expect.campaignId,timelineId:expect.timelineId,turn:expect.turn});
+    _configuredFences.set(token,{before:before,campaignId:expect.campaignId,timelineId:expect.timelineId,turn:expect.turn,clock});
     return token;
   }
 
@@ -1140,7 +1194,8 @@ var TM_SaveDB = (function() {
     if (!options.configuredFence) return null;
     var source=_configuredFences.get(options.configuredFence.token),prepare=click===null;
     if (!source || rehearsalPartition || options.refereeFence || typeof options.writeGuard!=='function' ||
-        identity.campaignId!==source.campaignId || identity.timelineId!==source.timelineId || turn!==source.turn ||
+        identity.campaignId!==source.campaignId || identity.timelineId!==source.timelineId ||
+        turn!==source.turn+(prepare||source.clock?0:1) ||
         (prepare ? source.prepared : !source.prepared || typeof click!=='string' || click!==source.snapshotId))
       throw new Error('普通原档缺少本回合可对照的写入前身。');
     return {kind:'configured',source:source,prepare:prepare};
@@ -1194,6 +1249,7 @@ var TM_SaveDB = (function() {
       previousMetadata = parts[0];
       var payload = parts[1];
       if (!payload || typeof payload.json !== 'string') throw new Error('canonical save payload invalid');
+      if (!_configuredClockCurrentPayload(payload,refereeFence,meta)) throw new Error('原日钟恢复点日窗不符。');
       var jsonStr = payload.json;
       var compressed = payload.compressed;
         // Blob 只能由 IndexedDB 结构化克隆安全保存。localStorage 的 JSON.stringify
@@ -1254,12 +1310,22 @@ var TM_SaveDB = (function() {
     options = options || {};
     if (!_archiveMutationAllowed()) return Promise.resolve(false);
     var committed = false, commitObserver = typeof options.onCommitted === 'function' ? options.onCommitted : null;
+    var clockOption=_configuredClockWindow(options.clockWindow,options.clockWindow?.turn,true), clockState=null;
     var transactionId = String(options.transactionId || '');
     function observedCommit(records) {
       if (committed) return;
       committed = true;
       var slots = records.map(function(record) { return Object.freeze({ id: record.id, turn: record.turn, campaignId: record.campaignId, timelineId: record.timelineId }); });
-      var receipt = Object.freeze({ state: 'committed', transactionId: transactionId, slots: Object.freeze(slots) });
+      var source=null;
+      if(clockState&&_db&&_available){
+        var primary=records.find(r=>r.id==='slot_0'),witness=_configuredRowWitness(primary,'slot_0');
+        if(witness){
+          source=Object.freeze({});
+          _configuredReadSources.set(source,{witness,campaign:primary.campaignId,timeline:primary.timelineId,turn:primary.turn,clock:clockState});
+        }
+      }
+      var receipt = Object.freeze({ state: 'committed', transactionId: transactionId, slots: Object.freeze(slots),
+        ...(source?{configuredClockSource:source}:{}) });
       try {
         var notification = commitObserver ? commitObserver(receipt) : null;
         if (notification && typeof notification.then === 'function') Promise.resolve(notification).catch(function(error) { try { console.warn('[SaveDB] 异步提交通知失败:', error); } catch (_) {} });
@@ -1340,7 +1406,9 @@ var TM_SaveDB = (function() {
             !['autosave','slot_0'].every(id=>frozen.some(x=>x.id===id&&x.meta.type==='auto'&&
               x.meta.turn===frozen[0].meta.turn&&x.meta.campaignId===frozen[0].meta.campaignId&&x.meta.timelineId===frozen[0].meta.timelineId)))
           throw new Error('普通回合最终双槽身份不符。');
-        refereeFence=_freezeConfiguredFence(options,frozen[0].meta,frozen[0].meta.turn-1,options.configuredFence.click);
+        refereeFence=_freezeConfiguredFence(options,frozen[0].meta,frozen[0].meta.turn,options.configuredFence.click);
+        if(refereeFence.source.clock&&JSON.stringify(clockOption)!==JSON.stringify(refereeFence.source.clock))
+          throw Error('双槽缺少确认过的原日钟日窗。');
       } else if (options.refereeFence) {
         if (typeof options.refereeFence.click !== 'string' || !options.refereeFence.click || !transactionId ||
             frozen.length !== 2 || frozen[0].payloadPromise !== frozen[1].payloadPromise ||
@@ -1386,6 +1454,13 @@ var TM_SaveDB = (function() {
           _compressed: isCompressed
         });
       }
+      if (!_configuredClockCurrentPayload(payloads[0],refereeFence,frozen[0].meta))
+        throw Error('最终双槽与原日钟结算日窗不符。');
+      var candidate=_configuredClockPayloads.get(payloads[0]);
+      if(clockOption&&records.length===2&&payloads[0]===payloads[1]&&
+         _configuredClockHasPhase(candidate,clockOption,true,false)&&['slot_0','autosave'].every(id=>
+           records.some(r=>r.id===id&&r.type==='auto'&&r.turn===candidate.turn&&
+             r.campaignId===candidate.campaign&&r.timelineId===candidate.timeline)))clockState=candidate;
       if (!_writeStillAllowed()) return false;
       savedRecords = records;
       return _perfWithSpan('save.idbCommit', function() {
@@ -2195,6 +2270,7 @@ var TM_SaveDB = (function() {
     configuredLatestArchiveMatches: configuredLatestArchiveMatches,
     captureConfiguredTurnFence: captureConfiguredTurnFence,
     configuredSourceFromRecord: configuredSourceFromRecord,
+    configuredClockSourceIdentity: token=>_configuredReadSources.get(token)?.clock||null,
     readCommittedRefereeArchive: readCommittedRefereeArchive,
     readRefereeArchiveAfterLateCommit: readRefereeArchiveAfterLateCommit,
     readInitialRefereeArchive: readInitialRefereeArchive,

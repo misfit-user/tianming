@@ -2157,6 +2157,9 @@ async function clockTransaction(mode){
      assert.deepEqual([file.GM.turn,file.GM._tmTime.currentDay,file.GM.clock.monthlySeq,file.GM.clock.lastInferenceDay,file.GM.clock.inferenceSeq],[2,30,1,30,1]);
    }
    assert.equal(desk.notices.filter(([topic])=>topic==='game:advanced').length,1);
+   const originalSource=c.SaveManager.configuredPhysicalParent(g);
+   assert(originalSource?.token,'normal NewUI clock commit must retain its exact physical predecessor');
+   assert.equal(originalSource.timeline,g._timelineId);
    c.localStorage.setItem('tm_api',JSON.stringify(c.P.ai));
    restoreFixture(c);c.renderGameState=()=>{};const el=c._$;c._$=id=>({...el(id),value:''});
    assert.equal(await uiLoader(c).load('slot:0'),true,x.errors.slice(-7).join('\n'));
@@ -2173,6 +2176,9 @@ async function clockTransaction(mode){
    for(const file of await x.saved())
      assert.deepEqual([file.GM.turn,file.GM._tmTime.currentDay,file.GM.clock.monthlySeq,file.GM.clock.lastInferenceDay,file.GM.clock.inferenceSeq],[2,31,1,31,2]);
    assert.deepEqual([monthly,ordinarySystems],[1,0]);
+   const ownChild=c.SaveManager.configuredPhysicalParent(reopened);
+   assert(ownChild?.token);assert.equal(ownChild.timeline,reopened._timelineId);
+   assert.notEqual(ownChild.timeline,reopened._parentTimelineId,'same-month native write must pivot from loaded parent to actual committed child');
  }else{
    assert.deepEqual(await x.saved(),originals,'window drift never replaces either canonical slot');
    assert.deepEqual([g.turn,T.now(g),g.clock.lastInferenceDay,g.clock.inferenceSeq],[2,30,0,0]);

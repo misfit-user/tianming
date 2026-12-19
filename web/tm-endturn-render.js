@@ -214,6 +214,8 @@ function _endTurn_saveSnapshot(ctx) {
       ctx.meta.canonicalWorldSnapshot = _autoState;
       ctx.meta.canonicalWorldSnapshotMeta = { turn: _endturnSaveTurn, transactionId: String(ctx.meta.transactionId || ''), takeOwnership: true };
       if (!_endturnSaveStillCurrent()) return;
+      if(receipt.configuredClockSource&&typeof SaveManager!=='undefined')
+        SaveManager.adoptConfiguredClockSource?.(_endturnSaveGM,receipt.configuredClockSource);
       _snapshotTask = Promise.resolve().then(function() {
         if (typeof StateSnapshot === 'undefined' || !StateSnapshot || typeof StateSnapshot.save !== 'function') return { ok: true, skipped: true };
         return StateSnapshot.save({ canonicalState: _autoState, canonicalPayload: _canonicalPayload, campaignId: _canonicalIdentity.campaignId, timelineId: _canonicalIdentity.timelineId, turn: _endturnSaveTurn });
@@ -322,6 +324,7 @@ function _endTurn_saveSnapshot(ctx) {
           return true;
         },
         onCommitted: _acceptCommit,
+        ...(ctx.meta.transaction?.clockWindow?{clockWindow:ctx.meta.transaction.clockWindow}:{}),
         turnPublishReceipt: ctx.meta.stagedTurnData || null,
         ...(_archiveIdentity ? { refereeArchive: _archiveIdentity,
           refereeFence: { prior:ctx.meta.transaction.refereeSaveFence.prior, click:_endturnSavePreId } } : {}),

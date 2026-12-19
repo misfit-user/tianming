@@ -594,12 +594,17 @@ async function _aiFetchWithRetryInner(url, body, signal, opts) {
       signal.addEventListener('abort', externalAborter);
     }
     try {
-      var resp = await Promise.race([(typeof _tmAIFetch === 'function' ? _tmAIFetch : fetch)(url, {
+      var init = {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key },
         body: JSON.stringify(body),
         signal: ctrl.signal, timeoutMs: timeoutMs, waitForCompleteResponse: true, totalResponseTimeoutMs: _aiTotalResponseTimeout(opts)
-      }), deadline]);
+      };
+      if (typeof _tmAIFetch === 'function' && opts.id === 'sc1' && !_contextReduced && typeof opts._prepareSc1SchoolWire === 'function') {
+        init._prepareSc1SchoolWire = function() { return opts._prepareSc1SchoolWire(body); };
+        init._beforeWire = opts._requestGuard;
+      }
+      var resp = await Promise.race([(typeof _tmAIFetch === 'function' ? _tmAIFetch : fetch)(url, init), deadline]);
       responseWait.headers(resp.ok, resp.status);
       requestPhase = 'body';
       if (reliability) reliability.requestPhase(opts._requestTicket, 'body');

@@ -2094,8 +2094,6 @@
           sbLines.push('=== state_board 结束 ===\n');
           _stateBoard = sbLines.join('\n') + '\n';
         }
-        var _verifiedSchoolRecall=await global.TM?.Referee?.ProjectProgress?.legacySchoolRecall?.(GM);
-        if(_verifiedSchoolRecall)_stateBoard+='\n'+_verifiedSchoolRecall+'\n';
       } catch(_sbE){ _dbg('[StateBoard inject] fail:', _sbE); }
       // ★ 上回合记忆固化（Phase 7 sc_consolidate 后台输出·密度最高·应排在最前）
       var _consolidated = '';
@@ -3556,6 +3554,44 @@
       _sc1Body = _sc1Finalized.body;
       var _sc1OverflowReducer = ns.createSc1ContextOverflowReducer(_sc1FinalBudgetOptions);
       ns.recordSc1FinalDiagnostics(_sc1Finalized.diagnostics);
+      // Keep optional original recall out of the base, compression, diagnostics
+      // and replay/continuation bodies. Prepare it afresh at each actual send.
+      var _schoolWorld=GM;
+      var _prepareSchoolWire=_schoolWorld?._refereeMonthSchoolCarry?.schema===1 ? async function(body) {
+        var timer;
+        try {
+          // Local note is optional. A slow archive must leave time for the
+          // ordinary wire itself, not turn into a second network prerequisite.
+          var read=await Promise.race([
+            global.TM?.Referee?.ProjectProgress?.prepareLegacySchoolRecall?.(_schoolWorld),
+            new Promise(resolve=>{timer=setTimeout(()=>resolve(null),350);})
+          ]);
+          if(!read)return null;
+          return function(){
+            try {
+              var note=read();
+              if(!note)return null;
+              var i=body.messages.findIndex(m=>m?.role==='user'&&typeof m.content==='string');
+              if(i<0)return null;
+              var original=body.messages[i].content,anchor='=== state_board 结束 ===';
+              var at=original.indexOf(anchor);
+              at=at<0?0:at+anchor.length;
+              var messages=body.messages.slice();
+              messages[i]={...messages[i],content:original.slice(0,at)+'\n'+note+'\n'+original.slice(at)};
+              var candidate={...body,messages};
+              // Optional input must not consume reserved output, break the final
+              // ceiling, or displace any part of the already-audited base.
+              return ns.measureSc1Request(candidate,_sc1FinalBudgetOptions).ok?JSON.stringify(candidate):null;
+            } catch (_) { return null; }
+          };
+        } catch (_) { return null; }
+        finally { clearTimeout(timer); }
+      }:null;
+      var _sc1OrdinaryOptions=function(label){
+        var options=ns.sc1ProductionCallOptions(label,_sc1OverflowReducer);
+        if(_prepareSchoolWire)options._prepareSc1SchoolWire=_prepareSchoolWire;
+        return options;
+      };
       var _sc1Limit = typeof _aiTotalResponseTimeout==='function' ? _aiTotalResponseTimeout({tier:'primary'}) : 0;
       ctx.meta.sc1RecoveryDeadline = _sc1Limit>0 ? Date.now()+_sc1Limit : Infinity;
       var _streamSC1 = !!(P.ai && P.ai.stream_sc1 === true);  // Phase 0 D-1·默认关·需 P.ai.stream_sc1=true 显式开 (stream 用于进度条不打 JSON 抢救)
@@ -3570,6 +3606,7 @@
           var _sc1AttemptOptions = global.TM&&TM.RecoveryAdapters ? TM.RecoveryAdapters.beginNormal(Object.assign({id:'sc1'},_sc1PolicyForStream)) : {};
           c1 = await callAIBodyStream(_sc1Body, {
             id:'sc1', _normalRecoveryTicket:_sc1AttemptOptions._normalRecoveryTicket,
+            _prepareSc1SchoolWire:_prepareSchoolWire,
             priority: 'critical',
             timeoutMs: _sc1PolicyForStream.timeoutMs,
             onChunk: function(text) {
@@ -3595,7 +3632,7 @@
       }
       if (!_streamSC1) {
         try {
-          _sc1Call = await _callEndturnAI(_sc1Body, ns.sc1ProductionCallOptions('结构化数据', _sc1OverflowReducer));
+          _sc1Call = await _callEndturnAI(_sc1Body, _sc1OrdinaryOptions('结构化数据'));
           data1 = _sc1Call.data;
           c1 = _sc1Call.raw || '';
           _sc1CriticalError = null;
@@ -3610,7 +3647,7 @@
             if (typeof recordSubcallError === 'function') recordSubcallError('sc1', 'strict_schema_fallback', _sc1FetchErr);
             _sc1Body.response_format = { type: 'json_object' };
             try {
-              _sc1Call = await _callEndturnAI(_sc1Body, ns.sc1ProductionCallOptions('结构化数据·fallback', _sc1OverflowReducer));
+              _sc1Call = await _callEndturnAI(_sc1Body, _sc1OrdinaryOptions('结构化数据·fallback'));
               data1 = _sc1Call.data;
               c1 = _sc1Call.raw || '';
               _sc1CriticalError = null;

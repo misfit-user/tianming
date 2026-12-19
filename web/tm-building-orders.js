@@ -149,13 +149,33 @@
       mark.timeline===done.timeline&&mark.actor===done.actor&&mark.faction===done.faction&&mark.turn===done.turn&&
       done.region===mark.region&&done.receipt?.requestId===o.id&&done.receipt.status==='deferred'&&done.receipt.committed===false);
   }
+  function uniqueGranaryReissue(game,order) {
+    var papers=Array.isArray(game.edicts)?game.edicts:[], marker='〔营造案 '+order.id+'〕';
+    var candidates=papers.filter(function(e){
+      return e?.status==='promulgated'&&e.turn===game.turn&&!retiredOriginalPaper(game,e)&&
+        (e.buildingOrderRefs?.includes?.(order.id)||String(e.text||'').includes(marker));
+    });
+    var e=candidates.length===1&&candidates[0];
+    if(!e||e.source!=='polish'||typeof e.id!=='string'||!e.id||papers.filter(row=>row?.id===e.id).length!==1||
+       !Array.isArray(e.buildingOrderRefs)||e.buildingOrderRefs.length!==1||e.buildingOrderRefs[0]!==order.id||
+       typeof e.text!=='string'||e.buildingBindingText!==e.text||!e.text.includes(order.content))return null;
+    var ink=Array.isArray(game.qijuHistory)?game.qijuHistory.filter(x=>x?._edictRef===e.id):[];
+    var q=ink[0],parsed=draftRefs(game,e.text);
+    if(ink.length!==1||q.turn!==e.turn||q.time!==e.time||q.category!=='诏令'||
+       q.content!=='【诏书·颁行天下·第'+e.polishVersion+'次润色·'+e.styleLabel+'】\n'+e.text||
+       parsed.errors.length||parsed.refs.length!==1||parsed.refs[0]!==order.id)return null;
+    return e;
+  }
   function filterRetiredGranaryDraft(game,text) {
     if(typeof text!=='string'||!text)return text;
     for(var e of Array.isArray(game.edicts)?game.edicts:[]){
       if(!retiredOriginalPaper(game,e))continue;
       var o=ordersById(game,e._nativeGranaryDeferralOrigin.order);
       if(!text.includes('〔营造案 '+o.id+'〕'))continue;
-      if(text===o.content||text===e.text)return '';
+      // The matching editor copy is not a second instruction. Leave the
+      // unique new formal original to the ordinary decree collector.
+      var current=uniqueGranaryReissue(game,o);
+      if(text===o.content||text===e.text||current?.text===text)return '';
       throw new Error('原义仓缓办已经封存，请从这份新草稿删去旧案号，或另颁明确原令。');
     }
     return text;
@@ -221,9 +241,12 @@
     var text = ['political','military','diplomatic','economic','other'].map(function(k) { return edicts[k] || ''; }).join('\n\n');
     var parsed = draftRefs(game, text), refs = parsed.refs;
     if (parsed.errors.length) throw new Error(parsed.errors.join('；'));
-    refs=refs.filter(function(key){return !(game.edicts||[]).some(function(e){
-      return e?._nativeGranaryDeferralOrigin?.order===key&&retiredOriginalPaper(game,e);
-    });});
+    function retired(key) {
+      return (game.edicts||[]).some(function(e){
+        return e?._nativeGranaryDeferralOrigin?.order===key&&retiredOriginalPaper(game,e);
+      });
+    }
+    refs=refs.filter(key=>!retired(key));
     (game.edicts || []).forEach(function(e) {
       if (!e || retiredOriginalPaper(game,e) || e.status !== 'promulgated' || e.turn !== game.turn || !String(edicts.decree || '').includes(e.text)) return;
       // ★ 2026-09-18·双补丁叠加（修玩家「已颁行诏书的营造绑定已变化」死档）
@@ -240,6 +263,14 @@
       // 两道补丁缺一不可：补丁 1 救「普通诏书误伤」·补丁 2 救「refs 非空 + binding 空」存量档。
       var _refsArr = Array.isArray(e.buildingOrderRefs) ? e.buildingOrderRefs : [];
       if (!_refsArr.length) return;   // 补丁 1·无营造案·无事可核
+      // The legacy stale-binding repair cannot bootstrap proof for a
+      // previously sealed granary. No marker without a linked new paper.
+      if (_refsArr.some(retired)) {
+        _refsArr=_refsArr.filter(function(key){
+          return !retired(key)||uniqueGranaryReissue(game,ordersById(game,key))===e;
+        });
+        if (!_refsArr.length) return;
+      }
       if (e.buildingBindingText !== e.text) {   // 补丁 2·refs 非空但 binding 失配 → 自愈 + 留 warn
         try {
           console.warn('[building-orders] 诏书 binding 与当前 text 不一致·自动对齐 refs 权威·id=' + (e.id || '?') + '·binding.len=' + String(e.buildingBindingText || '').length + '·text.len=' + String(e.text || '').length);

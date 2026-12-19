@@ -156,7 +156,7 @@
   }
   // Normal SC1 uses only this projection into its existing state-board
   // section. Never put the raw locator or old draft into ordinary memory.
-  async function legacySchoolRecall(g) {
+  async function prepareLegacySchoolRecall(g) {
     var p=global.P,cfg=global.TM,db=global.TM_SaveDB,gen=global._tmLoadGen;
     if(!g||g!==global.GM||!g.running||!g.clock?.enabled||
        cfg.RefereeRehearsalStorage?.name||R.Rehearsal?.partition?.()||
@@ -189,8 +189,12 @@
       timeline:parent.timeline,turn:g.turn,actor:carry.actor,day:carry.day,sequence:carry.sequence,boundary:carry.boundary,
       month:carry.month,monthReceipt:carry.monthReceipt,project:carry.project,receipt:carry.receipt,carry:raw,memo:original,body},current);
     if(!proof||!current())return '';
-    return '【上期可核续事·只读】'+trialFact({name:h.v.p.name,before:memo.before,after:memo.after})+
-      ' 这是上期已经入账的实际进展，不是本期新指令，不重记或重办已核进度。';
+    // Even the consumer's promise continuation can run after a change of
+    // viewpoint/original. It gets a synchronous read check, not a cached note.
+    return function(){
+      return current()?'【上期可核续事·只读】'+trialFact({name:h.v.p.name,before:memo.before,after:memo.after})+
+        ' 这是上期已经入账的实际进展，不是本期新指令，不重记或重办已核进度。':'';
+    };
   }
   function trialApply(ctx,offer,degree,reason,matter,receipt){
     const own=R.Turn.current(ctx),g=own.g,guards=global.TM.AIChange?.WriteGuards;
@@ -205,7 +209,7 @@
       return trialRetained(g,p)?{ok:true,proof:p}:{ok:false,reason:'原项目实数和回执不相符'};
     });
   }
-  R.ProjectProgress={view:view,land:land,pathProof:pathProof,trialView,trialOffers,trialFact,trialApply,trialRetained,dayMemory,legacySchoolRecall};
+  R.ProjectProgress={view:view,land:land,pathProof:pathProof,trialView,trialOffers,trialFact,trialApply,trialRetained,dayMemory,prepareLegacySchoolRecall};
   W.define({name:'projectProgress',field:'project_updates',
     description:'先看 projectProgress:项目编号。只续推明确记有所属方和实辖州的在办商队或学堂，每回合一次。不完工、不动银钱或营造案。',
     parameters:{type:'object',additionalProperties:false,required:['project','side','degree','reason'],properties:{

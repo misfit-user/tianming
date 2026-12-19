@@ -214,7 +214,8 @@
        g.playerCharacterId!==seat.a.id||o.actor!==seat.a.id||o.side!==seat.f.id||
        R.Writes?.localLedgerOwner?.()?.id!==seat.f.id||papers.length!==1||ink.length!==1||
        !sourceIsUnrestricted(row)||!sourceIsUnrestricted(record)||!sourceIsUnrestricted(o)||
-       !sourceIsUnrestricted(e)||!sourceIsUnrestricted(n)||e.status!=='promulgated'||e.source!=='polish'||
+       !sourceIsUnrestricted(e)||!sourceIsUnrestricted(n)||!['promulgated','draft'].includes(e.status)||e.source!=='polish'||
+       e.withdrawn||e._withdrawn||e.revoked||e.cancelled||
        e.turn!==o.turn||n.turn!==o.turn||n.time!==e.time||n.category!=='诏令'||
        n.content!=='【诏书·颁行天下·第'+e.polishVersion+'次润色·'+e.styleLabel+'】\n'+e.text||
        !Number.isSafeInteger(o.day)||o.day<1||!Number.isSafeInteger(o.turn)||o.turn<1||o.turn>g.turn||
@@ -223,6 +224,8 @@
     if(!d?.id||d.id!==o.region||d.factionId!==seat.f.id||!sourceIsUnrestricted(d,{censusPlace:true})||
        !R.Writes?.placeOwnership?.(d,seat.f))return null;
     const plain=e.text?.replace(/^【经济】/,'');
+    // Same-turn re-promulgation archives the previous paper as a draft.
+    // Its historic published annal and actual domain receipt still agree.
     let fact;
     if(kind==='land-tax'){
       if(!TM.TaxPolicy?.retiredOriginalPaper?.(g,e)||plain!==d.name+'免田赋一个月。'||

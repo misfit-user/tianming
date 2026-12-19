@@ -2129,6 +2129,10 @@ function configuredDayJudge(c,from,to,variant='',turn=2){
  }
 async function tryConfiguredClockDay(x,calls,mode){
  const {c,g,db}=x;
+ // Model the real browser's native slot revisions. The fixture exercises
+ // foreground continuation; background memory publishing is tested separately.
+ db.c.crypto??=require('node:crypto').webcrypto;
+ c._awaitPostTurnJobsForSave=async()=>({stale:true});
  c.load('tm-timeline.js');c.load('tm-clock.js');
  c.getCurrentGameDay=()=>c.TM.SimTime.now(c.GM);
  c.calcDateFromTurn=()=>({year:10,month:1,day:1});c.getTSText=()=>'建元';
@@ -2160,8 +2164,22 @@ async function tryConfiguredClockDay(x,calls,mode){
    assert(!wire.includes('此前已核日序'),'there is no verified previous daily receipt on this shelf');
  };
  const milestones=()=>[c.GM.turn,T.now(c.GM),c.GM.clock.lastInferenceDay,c.GM.clock.inferenceSeq];
- const tracked=()=>[c.GM.shijiHistory,c.GM.qijuHistory,c.GM._aiMemory,c.GM.adminHierarchy,c.GM.edicts,c.GM.memorials].map(JSON.stringify);
- const history=tracked(), beforeOrders=x.events.filter(v=>v==='orders').length;
+ const ordinaryMemory=G=>(G._aiMemory||[]).filter(x=>!x?._refereeDayCloseout);
+ const closeouts=G=>(G._aiMemory||[]).filter(x=>x?._refereeDayCloseout);
+ const tracked=()=>[c.GM.shijiHistory,c.GM.qijuHistory,ordinaryMemory(c.GM),c.GM.adminHierarchy,c.GM.edicts,c.GM.memorials].map(JSON.stringify);
+ const checkCloseouts=(G,expected)=>{
+   const rows=closeouts(G);
+   assert.deepEqual(Array.from(rows,row=>{
+     const stamp=row._refereeDayCloseout;
+     assert.equal(stamp.kind,'facets');assert.equal(stamp.receipt,null);
+     assert.equal(stamp.checked.length,5);assert.equal(new Set(stamp.checked).size,5);
+     assert(stamp.checked.every(r=>/^r[1-9]\d*$/.test(r)));
+     assert.equal(row.text,'本日窗五面只核阅日序，不追加政务事实。');assert.equal(row.content,row.text);
+     assert.equal(row.id,'referee-day-closeout:'+stamp.sequence);
+     return [stamp.sequence,stamp.fromDay,stamp.toDay];
+   }),expected);
+ };
+ const history=tracked(), initialNotes=JSON.stringify(closeouts(c.GM)),beforeOrders=x.events.filter(v=>v==='orders').length;
  let supplemental=0;
  c.StateSnapshot={save(){supplemental++;return {ok:true};}};
  c._wtRunFulfillAudit=()=>{supplemental++;};
@@ -2223,6 +2241,7 @@ async function tryConfiguredClockDay(x,calls,mode){
    if(committed){
      assert.deepEqual(primary,mirror);
      assert.deepEqual(coords(primary),[2,31,31,2]);
+     checkCloseouts(c.GM,[[2,30,31]]);checkCloseouts(primary.GM,[[2,30,31]]);
      assert(Array.from(desk.notices).some(([k,v])=>k==='kernel:toast'&&/没有新增回合史记/.test(v.text)));
      restoreFixture(c);c.renderGameState=()=>{};const el=c._$;c._$=id=>({...el(id),value:''});
      assert.equal(await uiLoader(c).load('slot:0'),true);
@@ -2233,8 +2252,11 @@ async function tryConfiguredClockDay(x,calls,mode){
      await nextDesk.click(next,'确认联网试办本回合');
      assert.equal(calls.length,14,JSON.stringify({errors:x.errors.slice(-5),notices:nextDesk.notices}));
      assert.deepEqual(milestones(),[2,32,32,3]);
-     for(const file of await x.saved())assert.deepEqual(coords(file),[2,32,32,3]);
+     for(const file of await x.saved()){
+       assert.deepEqual(coords(file),[2,32,32,3]);checkCloseouts(file.GM,[[2,30,31],[3,31,32]]);
+     }
    }else{
+     assert.equal(JSON.stringify(closeouts(c.GM)),initialNotes);
      assert.deepEqual([primary,mirror],before,'no partial paired commit after stale evidence or invalid historian');
      assert(Array.from(desk.notices).some(([k,v])=>k==='kernel:toast'&&/未提交.*已还原/.test(v.text)));
    }

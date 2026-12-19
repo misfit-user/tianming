@@ -935,9 +935,11 @@ async function publishGranaryDefer(c,mode){
      form.value=body?.[1]||'';
    }});
    fields.set('edict-polished',panel);
+   c.escHtml=String;
+ }
+ if(mode==='granary-polished'||mode.startsWith('granary-reissue-')){
    for(const k of ['edict-pol','edict-mil','edict-dip','edict-eco','edict-oth','xinglu-pub','edict-polish-style'])
      fields.set(k,{value:'',dataset:{},style:{}});
-   c.escHtml=String;
  }
  c.document.getElementById=k=>k==='edict-polished-text'?form:fields.get(k)||saved(k);
  c._edictEl=k=>c.document.getElementById(k);
@@ -984,7 +986,7 @@ async function publishLandRelief(c,mode){
    const savedLeaf=c.GM.adminHierarchy.fa.divisions.find(d=>d.id===x.id);
    return F.assessTax(savedLeaf,i===2?shop:land,{game:world,accountingV2:true,fiscalConfig:world.fiscalConfig,turnDays:1});
  });
- return {e,assess};
+ return {e,assess,E,form};
 }
 async function publishSpringMarket(c,mode){
  const g=c.GM,R=c.TM.RegionStatus,F=c.FiscalEngine;
@@ -1009,12 +1011,35 @@ async function publishSpringMarket(c,mode){
  const calc=leaf=>F.assessTax(leaf,{id:'shop',name:'商税',base:'commerceVolume',rate:.1,storeAs:'money'},
    {game:c.GM,accountingV2:true,turnDays:1});
  const measure=(baseline=false)=>leaves().map(d=>calc(baseline?{...d,statusEffects:d.statusEffects.filter(x=>x.id!=='native-market:'+e.id)}:d));
- return {e,ink,leaves,measure};
+ return {e,ink,leaves,measure,E,form};
 }
 function civilArchive(c,desk){
  c.__newui={game:{perspective:desk.perspective}};
  const catalog=vm.runInContext('(function(turnTag,distinctVol){'+src('ui/adapter/archive.js')+';return catalog;})',c)(String,x=>x);
  return ()=>catalog().filter(x=>x.type==='民生原据入史');
+}
+async function continueAfterCivilOrder(c,author,catalog,db){
+ const own=()=>c.GM.edicts.find(e=>e.id===author.e.id);
+ assert.equal(catalog().length,1);
+ const text='抄录本方户册总数，另日回报。';
+ author.form.value=text;author.E.applyPolished(text,'replace');author.E.clearDraft();author.form.value='';
+ assert.notEqual(c.GM.edicts.at(-1).id,author.e.id);
+ assert.equal(own().status,'draft','ordinary new promulgation retires only the older current-paper pointer');
+ assert.equal(own().text,author.e.text);
+ assert.equal(catalog().length,1,'older executed original stays historically visible after unrelated new promulgation');
+ assert.equal(catalog()[0].when,'第 1 日');
+ assert(await c.SaveManager.saveToSlot(0,'另颁之后的原局'));
+ assert((await db.load('slot_0')).gameState.GM.edicts.some(e=>e.id===own().id&&e.status==='draft'));
+ assert(await c.SaveManager.loadFromSlot(0));
+ assert.equal(catalog().length,1,'native original reopens with the old executed historic source');
+ const paper=own();paper.status='withdrawn';
+ assert.equal(catalog().length,0,'explicit withdrawal is not the normal replaced original');
+ paper.status='draft';
+ const original=paper.text;
+ paper.text+='不是那纸原令。';assert.equal(catalog().length,0);paper.text=original;
+ const ink=c.GM.qijuHistory.find(e=>e._edictRef===paper.id);
+ ink.accessPolicy='ruler';assert.equal(catalog().length,0);delete ink.accessPolicy;
+ assert.equal(catalog().length,1);
 }
 async function civilPortable(c,db,read,originalPair,archives,kind,expected){
  const find=world=>kind==='land-tax'?world?.fiscalConfig?.taxPolicies?.[0]?._nativeLandRelief:world?._nativeMarketReceipts?.[0];
@@ -1247,6 +1272,7 @@ async function run(mode){
    assert.equal(c.TM.EdictOutcomes.collect(c.GM,{decree:e.text},c.GM.turn).length,0);
    assert.equal(c.GM._nativeMarketReceipts.length,1);assert.equal(archives().length,1);
    assert.equal(archives()[0].when,'第 1 日');
+   if(mode==='market-annal-superseded')await continueAfterCivilOrder(c,market,archives,db);
    if(mode==='market-annal-next'){
      const held=structuredClone(c.GM._nativeMarketReceipts),neutral=configuredDayJudge(c,1,4,'',1);
      judge=(packet,opts)=>{
@@ -1347,6 +1373,7 @@ async function run(mode){
    assert.equal(c.TM.TaxPolicy.filterRetiredDraft(c.GM,old.text),'');
    assert.equal(c.TM.EdictOutcomes.collect(c.GM,{decree:old.text},c.GM.turn).length,0);
    assert(!c.GM._edictTracker.some(t=>t.id===old.id));
+   if(mode==='tax-annal-superseded')await continueAfterCivilOrder(c,tax,archives,db);
 
    assert(c.TM.TaxPolicy.active(c.GM,c.GM.fiscalConfig.taxPolicies[0]));
    for(let d=2;d<=31;d++){
@@ -1402,7 +1429,7 @@ async function run(mode){
    const stored=await read();
    assert.equal(payments(),initialAccounts);
    assert.equal(unexpected,0);assert(raw>0);
-   if(!['granary-positive','granary-polished','granary-reissue'].includes(mode)){
+   if(!['granary-positive','granary-polished','granary-reissue'].includes(mode)&&!mode.startsWith('granary-reissue-')){
      assert.equal(held().status,'draft');assert.equal(held().receipt,null);
      assert.deepEqual(stored.slice(0,2),beforePapers.slice(0,2));assert.equal(c.GM.clock.inferenceSeq,0);
      return console.log('PASS denied or unretained original granary deferral did not change either save',mode);
@@ -1416,6 +1443,40 @@ async function run(mode){
    assert.deepEqual(Array.from(duplicate.ids),[]);assert.equal(held().status,'deferred');
    assert.equal(c.TM.BuildingOrders.filterRetiredGranaryDraft(c.GM,currentEdict.text),'');
    assert.throws(()=>c.TM.BuildingOrders.filterRetiredGranaryDraft(c.GM,currentEdict.text+'\n新事务'),/旧案号/);
+   if(mode.startsWith('granary-reissue-')){
+     const authored=currentEdict.text+'\n请所司另核工料，照实回报。';
+     const bare=mode==='granary-reissue-bare',ambiguous=mode==='granary-reissue-ambiguous',mismatch=mode==='granary-reissue-mismatch';
+     if(!bare){
+       granary.form.value=authored;granary.E.applyPolished(authored,'replace');
+       const reissued=c.GM.edicts.at(-1);
+       assert.notEqual(reissued.id,currentEdict.id);assert.equal(reissued.status,'promulgated');
+       if(ambiguous)c.GM.edicts.push({...reissued,id:'different-ambiguous-original'});
+       if(mismatch)reissued.buildingBindingText='旧稿绑定与正式颁行不同';
+     }
+     granary.E.setDraft({economic:authored});granary.E.inject();
+     let accepted,problem;
+     const realPrep=c._endTurn_collectInput;
+     c._endTurn_collectInput=function(...args){try{return realPrep.apply(this,args);}catch(e){problem=e;throw e;}};
+     c._endTurn_aiInfer=async(edicts,_x,_m,_v,ctx)=>{
+       accepted={edicts,ids:Array.from(ctx.input.buildingOrders.ids),status:held().status};
+       throw Object.assign(Error('stop after real ordinary prep, before sending'),{name:'AbortError',code:'AI_ABORTED'});
+     };
+     const hard=()=>JSON.stringify([...[c.GM.guoku,c.GM.neitang].map(book=>[
+       book.balance,['money','grain','cloth'].map(unit=>[book.ledgers[unit].stock,book.ledgers[unit].history])]),
+       c.GM.activeProjects,c.GM.adminHierarchy.fa.divisions[0].buildings,c.GM._publicTreasuryTransfers]);
+     const settled=hard(),slots=(await read()).slice(0,2);
+     await openNormalDesk(c).normalAdvance({court:false});
+     if(bare||ambiguous||mismatch){
+       assert(!accepted);assert.match(String(problem?.message),/旧案号/);
+     }else{
+       assert(accepted,'a legally promulgated new paper reaches the ordinary matching writer');
+       assert.deepEqual(accepted.ids,[granary.number]);assert.equal(accepted.status,'submitted');
+       assert.equal(accepted.edicts.decree,authored);assert(!accepted.edicts.economic);
+     }
+     assert.equal(held().status,'deferred');assert.equal(held().receipt.committed,false);
+     assert.equal(hard(),settled);assert.deepEqual((await read()).slice(0,2),slots);
+     return console.log('PASS actual ordinary prep distinguishes a genuine new granary promulgation from stale or ambiguous draft',mode);
+   }
    if(mode==='granary-reissue'){
      const beforeReissue=payments();
      granary.form.value=currentEdict.text;
@@ -1894,7 +1955,8 @@ async function run(mode){
          assert(await disk.api.save('autosave',changed,{turn:2,type:'auto',campaignId:row.campaignId,timelineId:row.timelineId}));
        }
        assert((await K.stepDay(c.GM,{silent:true,hasKey:false})).ok);
-       c.P.ai={key:'fixture-only',url:'http://localhost/never-called',model:'gpt-4o-mini',stream_sc1:false};
+       const stream=mode.startsWith('school-recall-roll-legacy-stream-');
+       c.P.ai={key:'fixture-only',url:'http://localhost/never-called',model:'gpt-4o-mini',stream_sc1:stream};
        c.P.conf.agentModeEnabled=false;c.P.conf.analysisDepth='lite';
        c._runPreSubmitPartyClassCalibration=async()=>{}; // Stop unrelated AI setup, not ordinary SC1.
        const ordinaryMemory='旧式状态盘独立夹具';
@@ -1906,7 +1968,7 @@ async function run(mode){
        assert(c.TM.Clock.configuredMonthlyReceipt(c.GM));
        const exported=c._buildSaveState({format:'project',prepare:false,detach:true});
        assert(!exported.gameState._refereeMonthSchoolCarry);
-       if(mode==='school-recall-roll-legacy-late'){
+       if(mode==='school-recall-roll-legacy-late'||mode==='school-recall-roll-legacy-stream-private'){
          const verify=db.verifyConfiguredLegacySchoolArchive;
          db.verifyConfiguredLegacySchoolArchive=async function(...args){
            const confirmed=await verify.apply(this,args);
@@ -1915,23 +1977,77 @@ async function run(mode){
            return confirmed;
          };
        }
+       if(mode==='school-recall-roll-legacy-wire-check-error')
+         db.verifyConfiguredLegacySchoolArchive=async()=>{throw Error('optional original shelf temporarily unreadable');};
+       if(mode==='school-recall-roll-legacy-wire-check-pending')
+         db.verifyConfiguredLegacySchoolArchive=()=>new Promise(()=>{});
+       const compressed=['school-recall-roll-legacy-compressed-positive','school-recall-roll-legacy-compressed-private'].includes(mode);
+       const retry=mode==='school-recall-roll-legacy-retry-private',relay=mode==='school-recall-roll-legacy-relay-private';
+       const relayUrl='https://fixture-relay.invalid/forward';
+       if(relay){
+         c.location=new URL('https://fixture-game.invalid/');
+         assert(c._tmSetWebCorsProxyUrl(relayUrl,{transient:true}).ok);
+       }
+       let compressionCalls=0,release,entered;
+       const waiting=new Promise(r=>{entered=r;}),allowCompression=new Promise(r=>{release=r;});
+       if(compressed){
+         // Seed only ordinary public fiscal values; use actual SC1 extraction,
+         // actual Call A transport and a controllable local provider reply.
+         c.GM.guoku.sourcesDetail={tianfu:[{name:'原财政压缩例'.repeat(245),amount:10000}]};
+         c.GM.guoku.expensesDetail={fenglu:[{name:'原支用压缩例'.repeat(245),amount:10000}]};
+         const budget=c.checkPromptTokenBudget;
+         c.checkPromptTokenBudget=(prompt,...args)=>{
+           const measured=budget(prompt,...args);
+           return prompt.includes('帑廪·收源细目：')&&prompt.includes('帑廪·支用细目：')?{...measured,status:'critical'}:measured;
+         };
+       }
        c.fetch=async(url,req)=>{
          const asset=offlineAsset(url,req);if(asset)return asset;
-         unexpected++;throw Error('offline fixture prohibits native network');
-       };
-       c._aiFetchWithRetry=async(_url,body,_signal,opts)=>{
-         if(opts?.id==='sc1'){
-           sentBodies.push(JSON.stringify(body.messages));
-           throw Object.assign(new Error('offline test stopped exactly at first original SC1'),{name:'AbortError',code:'AI_ABORTED'});
+         if(!String(url).startsWith('http://localhost/never-called')&&!(relay&&String(url)===relayUrl)){
+           unexpected++;throw Object.assign(Error('offline fixture prohibits native network'),{name:'AbortError',code:'AI_ABORTED'});
          }
-         throw Object.assign(new Error('not part of this offline SC1 fixture: '+String(opts?.id)),{name:'AbortError',code:'AI_ABORTED'});
+         const packet=JSON.parse(req.body), sent=JSON.stringify(packet.messages);
+         if(String(packet.messages[0].content).includes('财政民心摘要史官')){
+           assert(compressed);compressionCalls++;
+           assert.match(sent,/原财政压缩例/);assert.doesNotMatch(sent,/上期可核续事·只读/);
+           entered();await allowCompression;
+           return new Response(JSON.stringify({choices:[{message:{content:'固定财政压缩观测。'.repeat(14)},finish_reason:'stop'}]}),{status:200,headers:{'content-type':'application/json'}});
+         }
+         if(sent.includes(ordinaryMemory)){
+           assert.equal(packet.stream===true,stream);
+           sentBodies.push(sent);
+           if(relay&&sentBodies.length===1){
+             assert(String(url).startsWith('http://localhost/never-called'));
+             original()._confidential=true;
+             throw new TypeError('Failed to fetch');
+           }
+           if(relay){
+             assert.equal(String(url),relayUrl);assert.match(req.headers['X-TM-Target-URL'],/localhost\/never-called/);
+           }
+           if(retry&&sentBodies.length===1){
+             original()._confidential=true;
+             return new Response('temporary provider failure',{status:503});
+           }
+         }
+         throw Object.assign(new Error('offline fixture stops at the last targeted real request'),{name:'AbortError',code:'AI_ABORTED'});
        };
-       await old.normalAdvance({court:false});
-       assert.equal(sentBodies.length,1,'actual ordinary _endTurn_aiInfer must construct its first SC1 request');
-       const recall=sentBodies[0].match(/上期可核续事·只读/g)||[];
-       assert.equal(recall.length,mode==='school-recall-roll-legacy-positive'?1:0,
-         'old SC1 only gets the authenticated final cross-month carry');
-       if(recall.length)assert.match(sentBodies[0],/本方在办义学 18% → 20%/);
+       const running=old.normalAdvance({court:false});
+       if(compressed){
+         await Promise.race([waiting,running.then(()=>assert.fail('did not enter actual Call A fiscal compression'))]);
+         assert(!sentBodies.length,'the long-context Call A precedes the actual SC1 primary request');
+         if(mode.endsWith('compressed-private'))original()._confidential=true;
+         release();
+       }
+       await running;
+       assert.equal(compressionCalls,compressed?1:0);
+       assert.equal(sentBodies.length,retry||relay?2:1,'actual ordinary _endTurn_aiInfer must send the targeted SC1 requests');
+       const authorized=['school-recall-roll-legacy-positive','school-recall-roll-legacy-compressed-positive','school-recall-roll-legacy-retry-private','school-recall-roll-legacy-stream-positive','school-recall-roll-legacy-relay-private'].includes(mode);
+       for(let index=0;index<sentBodies.length;index++){
+         const recall=sentBodies[index].match(/上期可核续事·只读/g)||[];
+         assert.equal(recall.length,authorized&&index===0?1:0,'each actual SC1 wire only gets currently authenticated cross-month carry');
+         if(recall.length)assert.match(sentBodies[index],/本方在办义学 18% → 20%/);
+         if(compressed)assert.match(sentBodies[index],/固定财政压缩观测/);
+       }
        assert.match(sentBodies[0],new RegExp(ordinaryMemory));
        assert.doesNotMatch(sentBodies[0],/_refereeMonthSchoolCarry|原月结原记要凭条/);
        assert.equal(unexpected,0);assert.equal(c.GM.turn,2);

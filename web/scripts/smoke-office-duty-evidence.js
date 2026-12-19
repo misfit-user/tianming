@@ -614,4 +614,82 @@ for (const [label,expected] of [['accept','accepted'],['conditions','conditional
   assert.equal(p().messages.filter(m=>m.kind==='feedback').length,1);
   assert.equal(c.GM._publicTreasuryTransfers.length,1);
 }
+{
+  const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+  const c=world(), g=c.GM, player=c.actor('p','本位书吏',{isPlayer:true,officialTitle:'书吏'});
+  g.playerCharacterId=player.id;g.playerInfo={characterId:player.id,factionId:'court'};
+  c.load('tm-player-possess.js');c.P.ai.key='';
+  c.TM.Referee={};c.load('tm-referee-history.js');
+  const treasurer=g.officeTree[0].positions[0];
+  treasurer.actualHolders[0].appointmentId='fixture-cashier-appointment';
+  const clerk={id:'clerk',name:'书吏',holderId:'p',holder:player.name,actualHolders:
+    [{characterId:'p',name:player.name,appointmentId:'fixture-clerk-appointment',appointedTurn:2}]};
+  g.officeTree[1].positions.push(clerk);
+  const matter=g.memorials[0],doc=g.documents[0];
+  const bank=g.publicTreasuryConfig.accounts.find(a=>a.id==='dest');
+  g.officeTree.push({id:'other-dest',name:'另一实体公库',authorityFactionId:'court',positions:[],
+    publicTreasury:{money:box(0),grain:box(0),cloth:box(0)}});
+  Object.assign(matter,{requestedAmount:10,purpose:'原案春耕用途',fromAccount:'source',toAccount:'dest'});
+  let previewing=false;const events=new Map(),nodes=[],sheets=[];
+  Object.assign(c,{h(tag,props,...children){
+    const node={tag,props,children,hidden:false,style:{},textContent:'',classList:{add(){},remove(){}},addEventListener(){}};
+    nodes.push(node);return node;
+  },juan(opts){
+    const obj={opts,closing:false,close(reason){if(!obj.closing){obj.closing=true;opts.onClosing?.(reason);}}};
+    sheets.push(obj);return obj;
+  },replaceChildren(){},qianzi(){return {setValue(){}};},bus:{emit(){}},num:String});
+  const perspective=()=>({previewing});
+  c.__newui={game:{perspective}};
+  const load=(f,exports)=>{
+    const src=fs.readFileSync(path.join(__dirname,'../ui',f+'.js'),'utf8').replace(/^import .*$/gm,'').replace(/^export /gm,'');
+    return vm.runInContext('(()=>{'+src+'\nreturn {'+exports+'};})()',c);
+  };
+  const Office=load('adapter/offices','COURTS,groups,departments,department,ownPublicTransferRequests,checkPublicTransferPreparation,offerPublicTransferDispatch,confirmPublicTransferDispatch,cancelPublicTransferDispatch');
+  const ui=load('screens/offices','createOffices').createOffices({root:{append(){}},
+    game:{offices:Office,perspective,on:(e,f)=>events.set(e,f),act:c.TM.NPC.ActionLedger},profile:()=>({})});
+  ui.show();
+  const find=label=>nodes.find(e=>e.children.includes(label));
+  find('核对公库请示').props.onclick();
+  const button=find('递交原公库请示');
+  assert(button&&!button.hidden,'ordinary office can dispatch the verified original without using the legacy HTML or writing a new case');
+  const open=()=>{button.props.onclick();return sheets.at(-1);};
+  const sign=sheet=>sheet.opts.actions.find(a=>a.label==='确认递交').onclick({close:sheet.close});
+  const tally=c.TM.NPC.ActionLedger.playerOfficeRequestProgress;
+  const unpaid=()=>{
+    assert.equal((g._publicTreasuryTransfers||[]).length,0);
+    assert.deepEqual(g.officeTree.map(x=>x.publicTreasury.money.stock),[80,0,0]);
+  };
+  const refresh=()=>find('核对公库请示').props.onclick();
+  let sheet=open();
+  const modal=JSON.stringify(sheet.opts.content);
+  assert.match(modal,/原案春耕用途/);assert.match(modal,/不等于准拨或付款/);
+  assert.doesNotMatch(modal,/已核对水利材料|fixture-clerk-appointment/);
+  sheet.close('dismiss');sign(sheet);assert.equal(tally().submitted,0);unpaid();
+  refresh();sheet=open();previewing=true;events.get('view:changed')();previewing=false;events.get('view:changed')();sign(sheet);
+  assert.equal(tally().submitted,0);unpaid();
+  for(const [change,restore] of [
+    [()=>doc.version++,()=>doc.version--],
+    [()=>matter.requestedAmount++,()=>matter.requestedAmount--],
+    [()=>{matter.public=false;},()=>{matter.public=true;}],
+    [()=>{doc.accessPolicy='ruler';},()=>{delete doc.accessPolicy;}],
+    [()=>{bank.source.id='other-dest';},()=>{bank.source.id='dest';}],
+    [()=>{treasurer.actualHolders[0].appointmentId='later-treasurer';},()=>{treasurer.actualHolders[0].appointmentId='fixture-cashier-appointment';}],
+    [()=>{clerk.actualHolders[0].appointmentId='later-clerk';},()=>{clerk.actualHolders[0].appointmentId='fixture-clerk-appointment';}],
+    [()=>{clerk.actualHolders[0].expiresTurn=2;},()=>{delete clerk.actualHolders[0].expiresTurn;}],
+  ]){
+    refresh();sheet=open();change();sign(sheet);assert.equal(tally().submitted,0);unpaid();restore();
+  }
+  refresh();sheet=open();sign(sheet);sign(sheet);
+  const rows=g._npcPlans.filter(p=>p.actorId===player.id);
+  assert.equal(tally().submitted,1);assert.equal(rows.length,1);unpaid();
+  const plan=rows[0];
+  assert.equal(plan.targetId,'b');assert.equal(plan.messages.length,1);assert.equal(plan.messages[0].status,'in_transit');
+  assert.equal(plan.task.basis.matterRef.id,matter.id);assert.equal(plan.task.basis.sourceRefs[0].id,doc.id);
+  assert.equal(plan.task.requesterAppointmentId,'fixture-clerk-appointment');
+  assert.equal(plan.task.amounts.money,10);
+  refresh();assert(button.hidden,'a second confirmation does not duplicate an original request');
+  c.GM=JSON.parse(JSON.stringify(g));assert.equal(tally().submitted,1);
+  assert.equal(c.GM._npcPlans.find(p=>p.id===plan.id).messages[0].status,'in_transit');
+  console.log('PASS actual qualified ordinary office signs one original treasury request, with no approval or payment');
+}
 console.log('PASS office-duty-evidence: private-scope preparation, actual recipient handover, original letter acknowledgment and physical payment trace');

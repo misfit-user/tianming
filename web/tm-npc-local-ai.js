@@ -626,7 +626,7 @@
   }
   // Evidence preview for the player's existing route. No receipt, authorizing
   // decision, chosen recipient or balance is written by this read.
-  function officeRequestPreparation() {
+  function inspectOfficeRequest(selection) {
     var g = root.GM, token = g?.playerCharacterId, D = TM.PoliticalActions;
     if (!g || g.running !== true || g.busy || !D || typeof token !== 'string' || token !== key(token)) return 'unavailable';
     var people = arr(g.chars).filter(function(c){return c && c.id === token;});
@@ -715,14 +715,92 @@
         var theirMatter = dutyMatter(task,recipient);
         if ((!theirMatter.ok || !unambiguous(theirMatter.record)) &&
             !(originalRecipientDelivery && theirMatter.reason === 'duty_matter_not_known')) { restrictedRecipient = true; return; }
-        recipients.push(matches.length);
+        recipients.push({actor:recipient,assignments:matches});
       });
-      if (recipients.length === 1 && recipients[0] === 1) ready++;
+      if (recipients.length === 1 && recipients[0].assignments.length === 1) {
+        ready++;
+        if(selection)selection.candidate={g,ch,row,ref,task,recipient:recipients[0].actor,
+          performer:recipients[0].assignments[0],source:a,destination:b};
+      }
       else if (recipients.length) ambiguous = true;
     });
     return ready > 1 || ready && ambiguous ? 'several-matters' : ready === 1 ? 'check-ready' : ambiguous ? 'several-recipients'
       : restrictedRecipient ? 'recipient-matter-unavailable'
       : proof ? 'no-recipient' : terms ? 'unverified-material' : 'missing-terms';
+  }
+  function officeRequestPreparation() { return inspectOfficeRequest(null); }
+  var officeRequests=new WeakMap();
+  function officeRequestAppointment(g,actor,a) {
+    var hs=TM.OfficeHolderState,h=a?.holder;
+    var raw=hs?.rawHoldersByCharacterId?.(a?.pos).get(actor.id);
+    if(!a?.positionId||a.delegated||a.principalCharacterId!==actor.id||raw?.length!==1||raw[0]!==h||
+       hs.position(g,{positionId:a.positionId,organizationId:a.organizationId})?.pos!==a.pos||
+       !TM.OfficeTenure?.isCurrentAppointment?.(g,a)||
+       a.pos.disabled===true||a.node.disabled===true||a.node.status==='abolished'||h.disabled===true)return null;
+    var episode=Number.isSafeInteger(h._appointmentEpisode)&&h._appointmentEpisode>0?h._appointmentEpisode:null;
+    var own=typeof h.appointmentId==='string'&&h.appointmentId&&h.appointmentId===a.appointmentId?h.appointmentId:null;
+    return own||episode ? [a.positionId,own,episode,h.appointedTurn??null] : null;
+  }
+  function liveOfficeDispatch() {
+    var g=root.GM,R=TM.Referee;
+    if(!g||g._endTurnBusy||g._endTurnCommitPending||g._loadHydrationPending||root._tmActiveLoadTransaction||
+       root._tmWorldRollbackActive||TM.Endturn?.SaveReconcile?.archiveWritesBlocked?.()||
+       TM.RefereeRehearsalStorage?.name||R?.Rehearsal?.partition?.()||
+       root.__newui?.game?.perspective?.()?.previewing!==false)return null;
+    var selection={};
+    if(inspectOfficeRequest(selection)!=='check-ready')return null;
+    var q=selection.candidate,a=q?.ch,r=q?.recipient,t=q?.task,hs=TM.OfficeHolderState;
+    if(!q||g._npcPlans!=null&&!Array.isArray(g._npcPlans)||!hs||
+       !dutyVisible(r,dutyRecord(q.ref,g),t))return null;
+    // This new desk deliberately sends only a public source and public
+    // attachments, already readable by both parties. It never opens an
+    // internal docket to a future recipient or supplants the legacy choices.
+    function publicSource(row) {
+      return row&&(row.public===true||row.visibility==='public')&&
+        R?.PublicHistory?.sourceIsUnrestricted?.(row)===true;
+    }
+    var refs=dutyRefs(t,q.row), records=refs.map(ref=>dutyRecord(ref,g)?.row);
+    if(!publicSource(q.row)||!refs.length||!records.every(publicSource))return null;
+    var pair=TM.PublicTreasury?.physicalPairIdentity?.({game:g,from:t.fromAccount,to:t.toAccount});
+    if(!pair)return null;
+    var own=hs.activeAssignments(g,a,{organizationId:t.organizationId}).filter(s=>officeRequestAppointment(g,a,s));
+    var to=officeRequestAppointment(g,r,q.performer);
+    if(own.length!==1||!to)return null;
+    var from=officeRequestAppointment(g,a,own[0]);
+    if(arr(g._npcPlans).some(p=>p?.actorId===a.id&&p.task?.kind==='public_transfer'&&p.task.basis?.matterRef?.kind===q.ref.kind&&
+       p.task.basis.matterRef.id===q.ref.id))return null;
+    var day=TM.SimTime?.now?.(g);
+    if(!Number.isFinite(day))return null;
+    var ids=[a.id,q.ref.kind,q.ref.id,String(q.ref.version)];
+    var actionId='newui-office-duty:'+ids.map(id=>id.length+':'+id).join(':');
+    if(!/^[A-Za-z0-9_.:/-]{1,200}$/.test(actionId))return null;
+    var proof;
+    try{proof=JSON.stringify([g._campaignId,g._timelineId,day,a.id,r.id,from,to,t,q.row,records,pair,q.source.name,q.destination.name,a.name,r.name,own[0].pos.name,q.performer.pos.name]);}
+    catch(_){return null;}
+    return {...q,own:own[0],records,actionId,proof};
+  }
+  function offerOfficeDispatch() {
+    var q=liveOfficeDispatch();
+    if(!q)return null;
+    var token=Object.freeze({});
+    officeRequests.set(token,{q,lease:ledger().capture()});
+    return {token,purpose:q.task.purpose,amount:q.task.amounts.money,position:q.own.pos.name,
+      source:q.source.name||q.source.id,destination:q.destination.name||q.destination.id,
+      recipient:q.recipient.name,recipientOffice:q.performer.pos.name};
+  }
+  function confirmOfficeDispatch(token) {
+    var entry=officeRequests.get(token);officeRequests.delete(token);
+    if(!entry||!ledger().current(entry.lease))return null;
+    var q=liveOfficeDispatch(),old=entry.q;
+    if(!q||q.proof!==old.proof||q.ch!==old.ch||q.row!==old.row||q.recipient!==old.recipient||
+       q.own.holder!==old.own.holder||q.performer.holder!==old.performer.holder||
+       q.records.some((r,i)=>r!==old.records[i]))return null;
+    var t=q.task;
+    var sent=requestPublicTransfer(q.ch,{actionId:q.actionId,
+      targetId:q.recipient.id,organizationId:t.organizationId,actingPositionId:q.own.positionId,
+      appointmentId:q.own.appointmentId,fromAccount:t.fromAccount,toAccount:t.toAccount,amounts:t.amounts,
+      purpose:t.purpose,matter:q.ref,subjectId:t.basis.subjectId,sourceRefs:t.basis.sourceRefs},true);
+    return sent?.outcome==='submitted'&&!sent.duplicate?'sent':null;
   }
   function renderDutyPanel() {
     var g = root.GM || {}, ch = arr(g.chars).find(function (c) { return player(c); }), hs = TM.OfficeHolderState, treasury = TM.PublicTreasury;
@@ -945,7 +1023,8 @@
   }
   NPC.LocalAI = { config: config, wake: wake, meetingEvent: meetingEvent, replyPresentGreeting:replyPresentGreeting, candidates: candidates, inclination: inclination, officialReceiptReply:officialReceiptReply, scheduleEntry: scheduleEntry, localOnlyDue: localOnlyDue, routingStatus: routingStatus,
     requestPublicTransfer: requestPublicTransfer, createDutyMatter: createDutyMatter, authorizeDutyMatter: authorizeDutyMatter,
-    officeRequestPreparation: officeRequestPreparation, renderDutyPanel: renderDutyPanel, runDutyChoices: runDutyChoices,
+    officeRequestPreparation: officeRequestPreparation,offerOfficeDispatch:offerOfficeDispatch,
+    confirmOfficeDispatch:confirmOfficeDispatch,cancelOfficeDispatch:token=>officeRequests.delete(token), renderDutyPanel: renderDutyPanel, runDutyChoices: runDutyChoices,
     dutyEvidence: dutyEvidence, dutyMatter: dutyMatter, dutyMatterOptions: dutyMatterOptions, dutyAssignments: dutyAssignments };
   if (root.GameHooks) root.GameHooks.on('enterGame:after', scheduleEntry, 60);
 })(typeof window !== 'undefined' ? window : globalThis);

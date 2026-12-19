@@ -16,7 +16,7 @@ export function createOffices({ root, game, profile, onPerson, role = () => ({ s
   let court = 'central';
   let group = 'all';
   let picked = null;           // 选中的衙署路径
-  let opened = false, receiptAsk = null;
+  let opened = false, receiptAsk = null, dispatchAsk = null, dispatchOffer = null;
 
   const sum = h('small');
   const courts = qianzi(O.COURTS.map(([value, label]) => ({ value, label })), { value: court, onchange: (v) => { court = v; group = 'all'; picked = null; renderLeft(); } });
@@ -28,7 +28,9 @@ export function createOffices({ root, game, profile, onPerson, role = () => ({ s
   const requestCount = h('small', { role: 'status' });
   setVisible(requestCount,false);
   const readiness = h('small', { role: 'status' });
-  const prep = h('div.of-groups', h('button.q-yapai', { type:'button', onclick: checkPreparation }, '核对公库请示'), readiness);
+  const dispatch = h('button.q-yapai',{type:'button',onclick:openDispatch},'递交原公库请示');
+  setVisible(dispatch,false);
+  const prep = h('div.of-groups', h('button.q-yapai', { type:'button', onclick: checkPreparation }, '核对公库请示'), readiness,dispatch);
   setVisible(prep,false);
   const acknowledge = h('button.q-yapai', { type:'button', onclick: confirmReceipt }, '确认收到实付回执');
   setVisible(acknowledge,false);
@@ -45,7 +47,11 @@ export function createOffices({ root, game, profile, onPerson, role = () => ({ s
   }
   function checkPreparation() {
     if (!opened || !prepareHere()) return;
+    if (dispatchAsk) return;
+    clearDispatch();
     const status = O.checkPublicTransferPreparation?.();
+    if (status==='check-ready') dispatchOffer=O.offerPublicTransferDispatch?.()||null;
+    setVisible(dispatch,!!dispatchOffer);
     const notes = {
       'no-material':'本位没有可引用的原材料。',
       'no-matter':'本位有材料，但未找到带正式用途和指向的公库事项。',
@@ -58,6 +64,31 @@ export function createOffices({ root, game, profile, onPerson, role = () => ({ s
       'check-ready':'核得一件材料、两库及承办席；这不是送达或付款授权。',
     };
     readiness.textContent = Object.hasOwn(notes,status) ? notes[status] : '当前本位或账册不能核对。';
+  }
+  function clearDispatch() {
+    dispatchAsk?.close('changed');
+    if(dispatchOffer)O.cancelPublicTransferDispatch?.(dispatchOffer.token);
+    dispatchOffer=null;
+    setVisible(dispatch,false);
+  }
+  function openDispatch() {
+    if(!opened||!prepareHere()||dispatchAsk||!dispatchOffer)return;
+    const offer=dispatchOffer;
+    dispatchOffer=null;
+    setVisible(dispatch,false);
+    const body=h('div',h('p',offer.position+'拟向'+offer.recipient+'（'+offer.recipientOffice+'）递呈原请示。'),
+      h('p','用途：'+offer.purpose+'。由'+offer.source+'至'+offer.destination+'，请额 '+num(offer.amount)+'。'),
+      h('p','只递呈原请示，仍须送达和承办人核办，不等于准拨或付款。'));
+    const ask=juan({title:'核实后递呈公库请示',width:'32rem',content:body,
+      onClosing(){O.cancelPublicTransferDispatch?.(offer.token);dispatchAsk=null;replaceChildren(body);},
+      actions:[{label:'确认递交',onclick:({close})=>{
+        if(dispatchAsk!==ask||ask.closing||!opened||!prepareHere())return;
+        const sent=O.confirmPublicTransferDispatch?.(offer.token);
+        close('ok');
+        renderRequests(true);
+        toast(sent==='sent'?'原请示已递出，在途待承办；尚未准拨或付款。':'原案、职任或承办席已变，请重新核对。');
+      }}]});
+    dispatchAsk=ask;
   }
   function confirmReceipt() {
     if (!opened || !prepareHere() || receiptAsk || acknowledge.hidden) return;
@@ -75,6 +106,7 @@ export function createOffices({ root, game, profile, onPerson, role = () => ({ s
   }
   function renderRequests(show) {
     if (receiptAsk) receiptAsk.close('changed');
+    clearDispatch();
     setVisible(prep,show && prepareHere());
     readiness.textContent = '';
     const data = show && game.perspective?.()?.previewing === false ? O.ownPublicTransferRequests?.() : null;

@@ -82,6 +82,10 @@ export function ownPublicTransferRequests() {
 export function checkPublicTransferPreparation() {
   return w.TM?.NPC?.LocalAI?.officeRequestPreparation?.() || 'unavailable';
 }
+export const offerPublicTransferDispatch = () => w.TM?.NPC?.LocalAI?.offerOfficeDispatch?.();
+export const confirmPublicTransferDispatch = (token) => w.TM?.NPC?.LocalAI?.confirmOfficeDispatch?.(token);
+export const cancelPublicTransferDispatch = (token) => w.TM?.NPC?.LocalAI?.cancelOfficeDispatch?.(token);
+
 
 // ---------- 任官参考 ----------
 // 照老图志 officeRecommendations（TM.OfficeFit.list）：按此人基础能力六成、五常四成，对官制树各职打适配分，取前三十。

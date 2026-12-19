@@ -178,7 +178,7 @@ var TM_SaveDB = (function() {
   var _writeSafety = null, _writeSequence = 0, _uncertainWrites = new Map(), _writeOutcomeListeners = new Map();
   // Native IDB events attest the outcome of a particular write guard. A
   // similarly named property on an exception is diagnostic, not authority.
-  var _writeFailures = new WeakMap(), _refereeWriteConflicts = new WeakSet();
+  var _writeFailures = new WeakMap(), _refereeWriteConflicts = new WeakSet(), _configuredFences = new WeakMap();
   function _certifyWriteFailure(error, op, guard, outcome) {
     if (!error || (typeof error !== 'object' && typeof error !== 'function')) error = new Error(String(error));
     _writeFailures.set(error, { guard: guard, receipt: Object.freeze({ id: op.id, stage: op.stage, outcome: outcome, ...(op.reason ? { reason: op.reason } : {}) }) });
@@ -231,7 +231,7 @@ var TM_SaveDB = (function() {
       function abort(error) {
         if (settled || abortRequested) return;
         cause = error; abortRequested = true; clearTimeout(timer);
-        if (refereeFence && _refereeWriteConflicts.has(error)) outcomeRecord.reason = 'referee-archive-advanced';
+        if (refereeFence && _refereeWriteConflicts.has(error)) outcomeRecord.reason = refereeFence.kind === 'configured' ? 'configured-archive-advanced' : 'referee-archive-advanced';
         abortTimer = setTimeout(unknown, WRITE_ABORT_WAIT_MS);
         try { tx.abort(); } catch (_) { /* Await the genuine terminal event, never infer a commit. */ }
       }
@@ -266,7 +266,7 @@ var TM_SaveDB = (function() {
           if (settled || abortRequested) return;
           try {
             if (!matched) {
-              var conflict = new Error('原预演存档已由另一窗口推进或换了恢复点，请重新展卷。');
+              var conflict = new Error((refereeFence.kind === 'configured' ? '普通原档' : '原预演存档') + '已由另一窗口推进或换了恢复点，请重新展卷。');
               _refereeWriteConflicts.add(conflict);
               abort(conflict);
               return;
@@ -667,6 +667,13 @@ var TM_SaveDB = (function() {
         try {
           rows[id] = request.result;
           if (--pending) return;
+          if (fence.kind === 'configured') {
+            var original = fence.source;
+            var intact = ['autosave','slot_0'].every(key=>_configuredRowMatches(original.before[key],rows[key],key));
+            var point = fence.prepare ? original.before.pre_endturn : original.prepared;
+            done(intact && _configuredRowMatches(point,rows.pre_endturn,'pre_endturn'));
+            return;
+          }
           var matches = ['autosave','slot_0'].every(function(key) {
             var row = rows[key], prior = fence.prior;
             if (fence.turn === 1) return row == null;
@@ -1062,8 +1069,52 @@ var TM_SaveDB = (function() {
     return !rehearsalPartition || globalThis.TM?.Endturn?.SaveReconcile?.archiveWritesBlocked?.() !== true;
   }
 
-  function _versionedOrdinaryAutoSlot(id, type) {
-    return !rehearsalPartition && type === 'auto' && (id === 'slot_0' || id === 'autosave');
+  function _versionedOrdinarySlot(id) {
+    return !rehearsalPartition && (id === 'slot_0' || id === 'autosave' || id === 'pre_endturn');
+  }
+
+  function _configuredRowWitness(row,id) {
+    if (row==null) return null;
+    if (row.id!==id || !Number.isSafeInteger(row.turn) || row.gameState==null ||
+        row._compressed===true && !/^[a-f0-9]{32}$/.test(row.archiveWriteVersion||'')) return undefined;
+    var head=JSON.stringify([row.id,row.type,row.turn,row.timestamp,row.campaignId,row.timelineId,
+      row.snapshotId,row.commitState,row._compressed===true,row.archiveWriteVersion]);
+    var raw=row._compressed===true ? null : typeof row.gameState==='string' ? row.gameState : JSON.stringify(row.gameState);
+    return {head:head,raw:raw};
+  }
+
+  function _configuredRowMatches(expected,row,id) {
+    var live=_configuredRowWitness(row,id);
+    return expected!==undefined && live!==undefined && (expected===null ? live===null :
+      !!live && expected.head===live.head && expected.raw===live.raw);
+  }
+
+  async function captureConfiguredTurnFence(expect) {
+    if (rehearsalPartition || !_db || !_available || _openFailure || !expect ||
+        !expect.campaignId || !expect.timelineId || !Number.isSafeInteger(expect.turn)) return null;
+    var ids=['autosave','slot_0','pre_endturn'];
+    var records=await _readCanonicalArchivePair('configured-turn-anchor',ids), before={};
+    for (var i=0;i<ids.length;i++) {
+      var key=ids[i], record=records[i];
+      before[key]=_configuredRowWitness(record,key);
+      if (before[key]===undefined) return null;
+      if (key!=='pre_endturn'&&record&&(record.turn!==expect.turn||record.campaignId!==expect.campaignId||
+          record.timelineId!==expect.timelineId&&record.timelineId!==expect.archiveParent)) return null;
+    }
+    if (expect.turn>1&&!before.slot_0) return null;
+    var token=Object.freeze({});
+    _configuredFences.set(token,{before:before,campaignId:expect.campaignId,timelineId:expect.timelineId,turn:expect.turn});
+    return token;
+  }
+
+  function _freezeConfiguredFence(options, identity, turn, click) {
+    if (!options.configuredFence) return null;
+    var source=_configuredFences.get(options.configuredFence.token),prepare=click===null;
+    if (!source || rehearsalPartition || options.refereeFence || typeof options.writeGuard!=='function' ||
+        identity.campaignId!==source.campaignId || identity.timelineId!==source.timelineId || turn!==source.turn ||
+        (prepare ? source.prepared : !source.prepared || typeof click!=='string' || click!==source.snapshotId))
+      throw new Error('普通原档缺少本回合可对照的写入前身。');
+    return {kind:'configured',source:source,prepare:prepare};
   }
 
   function _newArchiveWriteVersion() {
@@ -1094,7 +1145,9 @@ var TM_SaveDB = (function() {
     var payloadPromise, refereeFence;
     try {
       if (options.refereeFence && id !== 'pre_endturn') throw new Error('原预演恢复点槽不符');
-      refereeFence = _freezeRefereeFence(options, saveIdentity, meta?.turn, options.refereeFence?.click);
+      if (options.configuredFence && id !== 'pre_endturn') throw Error('普通回合恢复点槽不符');
+      refereeFence = _freezeConfiguredFence(options,saveIdentity,meta?.turn,null) ||
+        _freezeRefereeFence(options, saveIdentity, meta?.turn, options.refereeFence?.click);
       payloadPromise = options.canonicalPayload
         ? Promise.resolve(options.canonicalPayload)
         : createCanonicalPayload(gameState, {
@@ -1117,7 +1170,7 @@ var TM_SaveDB = (function() {
         // Blob 只能由 IndexedDB 结构化克隆安全保存。localStorage 的 JSON.stringify
         // 会把 Blob 变成 {}，因此降级路径必须保留原始 JSON 字符串。
         var isCompressed = !!(_available && _db && compressed !== jsonStr);
-        var archiveWriteVersion = isCompressed && _versionedOrdinaryAutoSlot(id, meta?.type) ? _newArchiveWriteVersion() : '';
+        var archiveWriteVersion = isCompressed && _versionedOrdinarySlot(id) ? _newArchiveWriteVersion() : '';
         var click = payload.state?._preEndturn;
         var first = meta?.turn === 1;
         var archivedClick = clickArchive && Number.isSafeInteger(meta?.turn) && meta.turn >= 1 &&
@@ -1157,6 +1210,10 @@ var TM_SaveDB = (function() {
           return _putSaveRecord(record, 0, _writeStillAllowed, options.writeGuard, refereeFence);
         }, { slots: 1 }).then(function(saved) {
           if (saved !== true) return saved;
+          if (refereeFence?.kind==='configured') {
+            refereeFence.source.prepared=_configuredRowWitness(record,'pre_endturn');
+            refereeFence.source.snapshotId=record.snapshotId;
+          }
           return _gcReplacedSaveTimelines(previousMetadata ? [previousMetadata] : [], [record]);
         });
     });
@@ -1245,10 +1302,17 @@ var TM_SaveDB = (function() {
       var payloads = await Promise.all(frozen.map(function(item) { return item.payloadPromise; }));
       var timestamp = Date.now();
       var archiveWriteVersion = _available && _db && frozen.some(function(item,i) {
-        return _versionedOrdinaryAutoSlot(item.id,item.meta.type) && payloads[i].compressed !== payloads[i].json;
+        return _versionedOrdinarySlot(item.id) && payloads[i].compressed !== payloads[i].json;
       }) ? _newArchiveWriteVersion() : '';
       var records = [], refereeFence = null;
-      if (options.refereeFence) {
+      if (options.configuredFence) {
+        if (typeof options.configuredFence.click!=='string'||!options.configuredFence.click||!transactionId||
+            frozen.length!==2||frozen[0].payloadPromise!==frozen[1].payloadPromise||
+            !['autosave','slot_0'].every(id=>frozen.some(x=>x.id===id&&x.meta.type==='auto'&&
+              x.meta.turn===frozen[0].meta.turn&&x.meta.campaignId===frozen[0].meta.campaignId&&x.meta.timelineId===frozen[0].meta.timelineId)))
+          throw new Error('普通回合最终双槽身份不符。');
+        refereeFence=_freezeConfiguredFence(options,frozen[0].meta,frozen[0].meta.turn-1,options.configuredFence.click);
+      } else if (options.refereeFence) {
         if (typeof options.refereeFence.click !== 'string' || !options.refereeFence.click || !transactionId ||
             frozen.length !== 2 || frozen[0].payloadPromise !== frozen[1].payloadPromise ||
             !['autosave','slot_0'].every(function(id) { return frozen.some(function(x) {
@@ -1285,10 +1349,10 @@ var TM_SaveDB = (function() {
           commitState: item.meta.commitState || '',
           campaignId: item.meta.campaignId || '',
           timelineId: item.meta.timelineId || '',
-          ...(isCompressed && archiveWriteVersion && _versionedOrdinaryAutoSlot(item.id,item.meta.type) ?
+          ...(isCompressed && archiveWriteVersion && _versionedOrdinarySlot(item.id) ?
             { archiveWriteVersion: archiveWriteVersion } : {}),
           ...(refereeArchive ? { refereeArchive: refereeArchive } : {}),
-          ...(refereeFence ? { refereeWriteId: transactionId } : {}),
+          ...(refereeFence && refereeFence.kind!=='configured' ? { refereeWriteId: transactionId } : {}),
           gameState: isCompressed ? compressed : payload.json,
           _compressed: isCompressed
         });
@@ -1575,12 +1639,12 @@ var TM_SaveDB = (function() {
       return record;
   }
 
-  function _readCanonicalArchivePair(stage) {
+  function _readCanonicalArchivePair(stage, ids=['slot_0','autosave']) {
     // Both payloads are observed in one readonly transaction; never combine
     // records from two different snapshots while another document is writing.
     return _boundedStorageRead(SAVE_STORE,stage,function(store) {
-      var joined = {result:[]}, left = 2;
-      ['slot_0','autosave'].forEach(function(id,i) {
+      var joined = {result:[]}, left = ids.length;
+      ids.forEach(function(id,i) {
         var req = store.get(id);
         req.onsuccess = function() { joined.result[i] = req.result; if (!--left) joined.onsuccess(); };
         req.onerror = function(e) { if (joined.onerror) joined.onerror(e); };
@@ -2038,6 +2102,7 @@ var TM_SaveDB = (function() {
     },
     isolationShelf: isolationShelf,
     configuredQuotaArchiveMatches: configuredQuotaArchiveMatches,
+    captureConfiguredTurnFence: captureConfiguredTurnFence,
     readCommittedRefereeArchive: readCommittedRefereeArchive,
     readRefereeArchiveAfterLateCommit: readRefereeArchiveAfterLateCommit,
     readInitialRefereeArchive: readInitialRefereeArchive,

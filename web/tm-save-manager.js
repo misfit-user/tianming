@@ -83,7 +83,14 @@ function _captureSaveShelfMutation(viewCurrent) {
 function _toastSaveShelfReadOnly() { toast('此窗的旧卷只可核读。请先启封最新自动封存，再修改案卷。'); }
 
 // 存档管理器
+var _configuredPhysicalArchiveParents = new WeakMap();
 var SaveManager = {
+  configuredPhysicalParent: function(g) {
+    var source=_configuredPhysicalArchiveParents.get(g);
+    return source&&g===GM&&source.campaign===g._campaignId&&source.child===g._timelineId&&source.turn===g.turn
+      ? source.timeline : null;
+  },
+
   // Match the live desk calendar without assigning a date to unbound worlds or old saves without a calendar.
   currentDateLabel: function(g,p) {
     var old = typeof g?.date === 'string' ? g.date : '';
@@ -263,6 +270,10 @@ var SaveManager = {
       // only at the load commit boundary, after all asynchronous hydration.
       var quotaArchive = null, saved = record.gameState.GM, db = TM_SaveDB;
       var history = TM.Referee?.PublicHistory;
+      var physicalParent = source==='slot-0' && record.id==='slot_0' && record.type==='auto' &&
+        record.campaignId && record.campaignId===saved?._campaignId && record.timelineId &&
+        record.timelineId===saved._timelineId && record.turn===saved.turn
+        ? {campaign:record.campaignId,timeline:record.timelineId,turn:record.turn} : null;
       if (slotKey === 'slot_0' && !newest && !TM.RefereeRehearsalStorage?.name && record.type === 'auto' &&
           record.id === 'slot_0' && record.turn === saved?.turn &&
           Number.isFinite(record.timestamp) && saved?._campaignId && saved._timelineId &&
@@ -308,6 +319,9 @@ var SaveManager = {
             throw new Error('最新双槽在展卷期间又变了，请回案卷重新选择。');
         };
         if (await fullLoadGame(saveWrapper, loadOptions) === false) return false;
+        if (physicalParent && GM?._campaignId===physicalParent.campaign && GM._parentTimelineId===physicalParent.timeline &&
+            GM.turn===physicalParent.turn && GM._forkTurn===physicalParent.turn)
+          _configuredPhysicalArchiveParents.set(GM,{...physicalParent,child:GM._timelineId});
       } else {
         var gs = record.gameState;
         GM = deepClone(gs.GM || gs);

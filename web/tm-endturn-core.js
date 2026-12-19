@@ -626,14 +626,15 @@ async function _tmCommitPreEndTurnRecoveryPoint(txn, state) {
     snapshotId: preSnapshotId,
     commitState: 'committed'
   };
-  var refereeFence = txn.refereeSaveFence;
+  var refereeFence = txn.refereeSaveFence, configuredFence = txn.configuredSaveFence;
+  var fenced = refereeFence || configuredFence;
   var marker = {turn:preTurn,timestamp:Date.now(),scenarioName:preMeta.scenarioName,
     eraName:preMeta.eraName,saveName:preStateGM.saveName||'',snapshotId:preSnapshotId,commitState:'pending'};
   try {
     // The isolated shelf's actual IDB row is the recovery authority. Do
     // not publish a stale competing click to shared localStorage before
     // its transaction passes the predecessor compare.
-    if (!refereeFence) localStorage.setItem('tm_pre_endturn_mark', JSON.stringify(marker));
+    if (!fenced) localStorage.setItem('tm_pre_endturn_mark', JSON.stringify(marker));
   } catch (markerError) {
     _tmReportEndTurnBoundaryError(markerError, 'pre_endturn pending marker');
   }
@@ -649,7 +650,8 @@ async function _tmCommitPreEndTurnRecoveryPoint(txn, state) {
         campaignId: preStateGM._campaignId, timelineId: preStateGM._timelineId, turn: preTurn
       });
     }
-    var preOptions = { writeGuard: preWriteStillCurrent, ...(refereeFence ? { refereeFence:refereeFence } : {}) };
+    var preOptions = { writeGuard: preWriteStillCurrent, ...(refereeFence ? { refereeFence:refereeFence } : {}),
+      ...(configuredFence ? { configuredFence:{token:configuredFence} } : {}) };
     if (prePayload) preOptions.canonicalPayload = prePayload;
     if (prePayload && preTurn === 1 && txn.refereeInitialArchive) preOptions.refereeInitialArchive = txn.refereeInitialArchive;
     if (prePayload && preTurn > 1 && txn.refereeNextArchive) preOptions.refereeNextArchive = txn.refereeNextArchive;
@@ -662,7 +664,7 @@ async function _tmCommitPreEndTurnRecoveryPoint(txn, state) {
   txn.pendingPreSnapshotId = null;
   if (preSaved !== true) throw new Error('pre_endturn IndexedDB commit failed');
   if (!preWriteStillCurrent()) throw new Error('pre_endturn world lease expired');
-  if (!refereeFence) {
+  if (!fenced) {
     var rawPreMark = localStorage.getItem('tm_pre_endturn_mark');
     marker = rawPreMark ? JSON.parse(rawPreMark) : null;
     if (!marker || marker.snapshotId !== preSnapshotId || marker.turn !== preTurn)
@@ -671,7 +673,7 @@ async function _tmCommitPreEndTurnRecoveryPoint(txn, state) {
   marker.commitState = 'committed';
   marker.committedAt = Date.now();
   try { localStorage.setItem('tm_pre_endturn_mark', JSON.stringify(marker)); }
-  catch (markerError) { if (!refereeFence) throw markerError; }
+  catch (markerError) { if (!fenced) throw markerError; }
   if (typeof _tmAdoptCommittedWorldSnapshot !== 'function'
       || _tmAdoptCommittedWorldSnapshot(state, {
         turn: preTurn,
@@ -1033,6 +1035,7 @@ async function _endTurnCore(options){
   }
   _turnTxn = _tmCaptureEndTurnTransaction();
   if (_refereeTrial) { _refereeTrial.txn = _turnTxn; _turnTxn.refereeTrial = true; }
+  if (_refereeTrial?.configured) _turnTxn.configuredSaveFence = _refereeTrial.configured.archiveFence;
   _turnTxn.onCommitted = options && options.onCommitted;
   if (_refereeTrial?.offline) {
     _turnTxn.offlineRefereePresentation = true;

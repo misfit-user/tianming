@@ -193,7 +193,18 @@
     }
     selected.wireLimit=options.wireLimit;selected.wireAttempts=0;selected.limitReached=false;
     configuredWire=selected;
-    return start(options,null,selected).finally(()=>{
+    return (async()=>{
+      const {g,campaign,timeline}=selected.raw;
+      try{
+        selected.archiveFence=await global.TM_SaveDB?.captureConfiguredTurnFence?.({
+          campaignId:campaign,timelineId:timeline,turn:selected.turn,
+          archiveParent:global.SaveManager?.configuredPhysicalParent?.(g)
+        });
+      }catch(_){}
+      if(!selected.current()||g.turn!==selected.turn||options.signal?.aborted)return {ok:false,state:'blocked'};
+      if(!selected.archiveFence)return {ok:false,state:'blocked',archiveUnavailable:true};
+      return start(options,null,selected);
+    })().finally(()=>{
       if(configuredWire===selected)configuredWire=null;
     });
   }
@@ -273,6 +284,7 @@
     // 原恢复已复原两份对象并提升加载代次。明确回滚优先于过期的执行租约。
     if (txn && txn.rolledBack) {
       const result={ok:false, state:'rolled-back', turn:s.turn,...wire,
+        ...(configured&&txn.turnStorageFailure?.receipt?.reason==='configured-archive-advanced'?{archiveAdvanced:true}:{}),
         ...(offline&&signal?.aborted&&txn.offlineRefereeStopped===true?{
           cancelled:true,rollbackPoint:txn.preEndTurnSnapshotId
         }:{}),

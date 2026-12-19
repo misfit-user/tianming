@@ -322,7 +322,9 @@ function _endTurn_saveSnapshot(ctx) {
         onCommitted: _acceptCommit,
         turnPublishReceipt: ctx.meta.stagedTurnData || null,
         ...(_archiveIdentity ? { refereeArchive: _archiveIdentity,
-          refereeFence: { prior:ctx.meta.transaction.refereeSaveFence.prior, click:_endturnSavePreId } } : {})
+          refereeFence: { prior:ctx.meta.transaction.refereeSaveFence.prior, click:_endturnSavePreId } } : {}),
+        ...(ctx.meta.transaction?.configuredSaveFence ?
+          { configuredFence:{token:ctx.meta.transaction.configuredSaveFence,click:_endturnSavePreId} } : {})
       };
       var _writeOk;
       try {

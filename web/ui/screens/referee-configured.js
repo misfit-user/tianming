@@ -39,7 +39,8 @@ export function openConfiguredTurn(game,offer,refresh=()=>{},openDeviceSetup){
       catch(_){result={state:'unconfirmed'};}
       progress.close('done');done();
       if(!offer.mayPresent(result))return;
-      const feedback={
+      const feedback=result?.archiveUnavailable?'未能核准原保存槽，试办没有开始。请重新展卷；不会另走普通推演。':
+        result?.archiveAdvanced?'另一窗口已推进存档或改了恢复点。试办未提交，已还原原回合，请从案卷重新展卷。':{
         committed:'裁判已封存这回。可查本回合史记。',
         'rolled-back':'试办未提交，已还原原回合；没有改走普通推演。',
         unconfirmed:'尚不能确认写盘结果。请核对原存档，不要重办同一回合。',

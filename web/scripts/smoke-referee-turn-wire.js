@@ -52,7 +52,7 @@ async function world(opts={},localTab){
   assert.ok(p._reviewProof&&p._refereeCustody);
   c.GM.turn++; const initial=c.GM.turn;
   const slots=['autosave','slot_0'];
-  const previous=db.seed?slots.map(slot=>db.seed(slot,initial)):slots.map(()=>({GM:{turn:initial},P:{}}));
+  const previous=db.seed?slots.map(slot=>db.seed(slot,initial)):slots.map(()=>({GM:{turn:initial,_campaignId:g._campaignId,_timelineId:g._timelineId},P:{}}));
   if(localTab)assert(await db.api.saveManyAtomic(slots.map((id,i)=>({id,gameState:previous[i],meta:{type:'auto',turn:initial}}))));
   const saved=async()=>Promise.all(slots.map(async slot=>(await db.api.load(slot)).gameState));
   const pending=()=>db.transactions.find(t=>t.mode==='readwrite'&&!t.finished&&!t.aborted);
@@ -665,9 +665,9 @@ async function tryConfiguredRelay(x,wire,mode){
  assert.deepEqual(saved.map(row=>row.GM.turn),[next,next],JSON.stringify({mode,wire,errors:x.errors,notices:desk.notices}));
  assert.equal(desk.notices.filter(([k])=>k==='game:advanced').length,1);
 }
-async function replay(test,viaDesk=false,relayCase='',civicCase=''){
+async function replay(test,viaDesk=false,relayCase='',civicCase='',shared){
 const gzip=civicCase.startsWith('archive-race-gzip-');
-const cabinets=civicCase.startsWith('archive-race-')?pages({archiveDigest:gzip,compression:gzip}):null;
+const cabinets=shared?.books||(civicCase.startsWith('archive-race-')?pages({archiveDigest:gzip,compression:gzip}):null);
 const x=await world({},cabinets?.tab()),{c,g,R,source}=x;
 if(cabinets){
   x.peer=cabinets.tab();await x.peer.api.open();x.raceVariant=civicCase.slice('archive-race-'.length);
@@ -725,6 +725,7 @@ const mockFetch=async(url,args)=>{
    wire.push(url);
    if(relayCase!=='direct'&&relayCase!=='setup'&&!simulatedCors){simulatedCors=true;throw new TypeError('Failed to fetch');}
  }
+ if(shared?.onSend)await shared.onSend();
  const body=JSON.parse(args.body),ms=body.messages.filter(i=>i.role!=='system'),m=ms.at(-1),last=m.role==='tool'?{role:'tool',results:[{name:ms.at(-2).tool_calls[0].function.name,content:m.content,isError:/^【回执 r\d+·(?:未落|未办)】/.test(m.content)}]}:{role:'user',text:m.content};
  if(!relayCase)assert.equal(url,'https://offline.invalid/v1/chat/completions');
  const confidential=!!g.adminHierarchy.fa.divisions[0].private;
@@ -751,6 +752,21 @@ if(viaDesk&&test===8){
    return {status:result.status,data:await result.text(),headers:{'content-type':'application/json'},url:data.url};
  }}}};
  assert(c._tmAINativePlatform(),'use actual shipped native transport fork with synthetic bridge');
+}
+if(shared){
+ x.useFixedJudge();const desk=openNormalDesk(c);
+ g._tmTurnTiming='traditional';g.clock={enabled:false};g._npcActionState.politicalPending=[];
+ g.fixtureArchiveAuthor=shared.name;c.localStorage.setItem('tm_api',JSON.stringify(c.P.ai));
+ return {x,desk,calls,async reopen(){
+   restoreFixture(c);c.renderGameState=()=>{};const phone=c._$;c._$=ident=>({...phone(ident),value:''});
+   assert.equal(await uiLoader(c).load('slot:0'),true);
+   x.g=c.GM;x.initial=c.GM.turn;c.GM.fixtureArchiveAuthor=shared.name;
+ },begin(){
+   desk.show();desk.click(desk.last(),'联网裁判试办');
+   const confirm=desk.last();
+   assert(desk.select(confirm,'确认联网试办本回合'));
+   return desk.click(confirm,'确认联网试办本回合');
+ }};
 }
 if(civicCase.startsWith('supplements-')){await tryConfiguredSupplements(x,civicWire,civicCase.slice('supplements-'.length));return;}
 if(civicCase){await tryConfiguredQuota(x,civicWire,civicCase);return;}
@@ -800,6 +816,67 @@ const verdict=await R.Turn.start();
  const saved=await x.saved();
  assert.deepEqual(saved.map(x=>x.GM.turn),test?[x.initial,x.initial]:[x.initial+1,x.initial+1]);
  console.log('PASS before-wire visibility',test||'unchanged');
+}
+async function sharedConfiguredArchive(){
+ const held=gate=>{
+   gate.entered=new Promise(r=>gate.enter=r);
+   const release=new Promise(r=>gate.release=r);let once=false;
+   return async()=>{if(!once){once=true;gate.enter();await release;}};
+ };
+ for(const alreadyCommitted of [true,false]){
+   const mode=alreadyCommitted?'already-committed':'other-checkpoint';
+   const own=pages(),slowGate={},fastGate={};
+   const A=await replay(0,true,'','',{books:own,name:'A',onSend:held(slowGate)});
+   const B=await replay(0,true,'','',{books:own,name:'B',onSend:alreadyCommitted?null:held(fastGate)});
+   if(alreadyCommitted){
+     const original=await replay(0,true,'','',{books:own,name:'original'});
+     assert(await original.x.db.api.delete('slot_0'));assert(await original.x.db.api.delete('autosave'));
+     original.x.c.GM.turn=1;original.x.initial=1;
+     await original.begin();
+     assert.equal(original.x.c.GM.turn,2,'ordinary first confirmed trial may safely start with an empty pair');
+     await A.reopen();await B.reopen();
+     assert.notEqual(A.x.g._timelineId,B.x.g._timelineId);
+     assert.equal(A.x.g._parentTimelineId,original.x.c.GM._timelineId);
+     assert.equal(B.x.g._parentTimelineId,original.x.c.GM._timelineId);
+   }
+   const first=A.begin();await slowGate.entered;
+   const preA=await A.x.db.api.load('pre_endturn');assert.equal(preA.gameState.GM.fixtureArchiveAuthor,'A');
+   const second=B.begin();if(alreadyCommitted)await second;else await fastGate.entered;
+   const preB=await B.x.db.api.load('pre_endturn');assert.equal(preB.gameState.GM.fixtureArchiveAuthor,'B');
+   const winningPair=await B.x.saved(),winningMarker=own.storage.getItem('tm_pre_endturn_mark');
+   assert.notEqual(preA.snapshotId,preB.snapshotId);
+   const trace=A.x.archiveBacking.transactions.length;
+   slowGate.release();await first;
+   assert.deepEqual(await B.x.saved(),winningPair,'a competing configured window may not replace either authoritative slot');
+   assert.deepEqual(await B.x.db.api.load('pre_endturn'),preB);
+   assert.equal(own.storage.getItem('tm_pre_endturn_mark'),winningMarker);
+   assert.equal(A.x.c.GM.turn,A.x.initial);assert.equal(A.desk.notices.filter(([k])=>k==='game:advanced').length,0);
+   assert(A.desk.notices.some(([k,v])=>k==='kernel:toast'&&/未提交.*已还原/.test(v.text)));
+   const loser=A.x.archiveBacking.transactions.slice(trace).find(tx=>tx.mode==='readwrite'&&tx.names.includes('saves'));
+   assert(loser?.aborted);assert.equal(loser.staged.length,0); // no proposed overwrites before native compare
+   if(!alreadyCommitted){fastGate.release();await second;}
+   const pair=await B.x.saved();assert.deepEqual(pair.map(r=>r.GM.fixtureArchiveAuthor),['B','B']);
+   assert.deepEqual(pair.map(r=>r.GM.turn),[B.x.initial+1,B.x.initial+1]);
+   const out=A.calls.length;await A.begin();
+   assert.equal(A.calls.length,out,'a verified newer pair blocks the old view before a fresh paid attempt');
+   assert.deepEqual(await B.x.saved(),pair);
+   console.log('PASS actual same-origin configured UI transactions preserve the other archive',mode);
+ }
+ const own=pages(),A=await replay(0,true,'','',{books:own,name:'A'}),B=await replay(0,true,'','',{books:own,name:'B'});
+ const wait={},pause=held(wait),save=A.x.db.api.save;
+ A.x.db.api.save=async function(id,...rest){if(id==='pre_endturn')await pause();return save.call(this,id,...rest);};
+ const first=A.begin();await wait.entered;
+ assert.equal(await A.x.db.api.load('pre_endturn'),null);
+ await B.begin();const pair=await B.x.saved(),marker=await B.x.db.api.load('pre_endturn');
+ const trace=A.x.archiveBacking.transactions.length;
+ wait.release();await first;
+ assert.equal(A.calls.length,0,'preparation CAS failure occurs before model transport');
+ assert.deepEqual(await B.x.saved(),pair);assert.deepEqual(await B.x.db.api.load('pre_endturn'),marker);
+ assert.equal(A.x.c.GM.turn,A.x.initial);assert.equal(A.desk.notices.filter(([k])=>k==='game:advanced').length,0);
+ assert.equal(own.storage.getItem('tm_pre_endturn_mark'),null);
+ const loser=A.x.archiveBacking.transactions.slice(trace).find(tx=>tx.mode==='readwrite'&&tx.names.includes('saves'));
+ assert(loser?.aborted);assert.equal(loser.staged.length,0);
+ console.log('PASS ordinary configured predecessor is checked before the recovery-point put or any send');
 }
 async function relayCannotLandPartial(){
   const x=await world(),{c,R}=x;
@@ -874,4 +951,4 @@ async function compat(){
   assert.equal(calls,0,'recheck at the scheduled native bridge dispatch');
   console.log('PASS before-wire compatibility paths');
 }
-(async()=>{if(process.argv.includes('--configured-supplements-late')){await replay(0,true,'','supplements-late');return;}if(process.argv.includes('--configured-supplements')){await replay(0,true,'','supplements-ok');await replay(0,true,'','supplements-failed');await replay(0,true,'','supplements-inflight');await replay(0,true,'','supplements-late');return;}if(process.argv.includes('--omitted-order')){await replay(0,true,'','omitted');return;}if(process.argv.includes('--configured-orders')){for(const m of ['unsupported','stale-order','approved','hidden','omitted'])await replay(0,true,'',m);return;}if(process.argv.includes('--configured-archive-gzip')){for(const variant of ['gzip-race','gzip-single-race','gzip-stable','gzip-legacy'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive-race')){for(const variant of ['foreign-timeline','foreign-campaign','mirror','both','stable'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive')){await replay(0,true,'','archive');return;}if(process.argv.includes('--civic-only')){for(const m of ['approved','rejected','hidden','changed'])await replay(0,true,'',m);return;}if(process.argv.includes('--budget-only')){for(const n of [7,8])await replay(n,true);return;}if(process.argv.includes('--setup-only')){await replay(0,true,'setup');return;}if(process.argv.includes('--relay-only')){for(const mode of ['absent','trusted','direct','partial'])await replay(0,true,mode);return;}if(process.argv.includes('--configured-only')){for(const t of [2,3,4,5,6])await replay(t,true);return;}if(!process.argv.includes('--partial-only')){for(const t of [2,10,0])await replay(t);await compat();}await relayCannotLandPartial();})().catch(e=>{console.error(e.stack);process.exitCode=1;});
+(async()=>{if(process.argv.includes('--configured-shared-archive')){await sharedConfiguredArchive();return;}if(process.argv.includes('--configured-supplements-late')){await replay(0,true,'','supplements-late');return;}if(process.argv.includes('--configured-supplements')){await replay(0,true,'','supplements-ok');await replay(0,true,'','supplements-failed');await replay(0,true,'','supplements-inflight');await replay(0,true,'','supplements-late');return;}if(process.argv.includes('--omitted-order')){await replay(0,true,'','omitted');return;}if(process.argv.includes('--configured-orders')){for(const m of ['unsupported','stale-order','approved','hidden','omitted'])await replay(0,true,'',m);return;}if(process.argv.includes('--configured-archive-gzip')){for(const variant of ['gzip-race','gzip-single-race','gzip-stable','gzip-legacy'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive-race')){for(const variant of ['foreign-timeline','foreign-campaign','mirror','both','stable'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive')){await replay(0,true,'','archive');return;}if(process.argv.includes('--civic-only')){for(const m of ['approved','rejected','hidden','changed'])await replay(0,true,'',m);return;}if(process.argv.includes('--budget-only')){for(const n of [7,8])await replay(n,true);return;}if(process.argv.includes('--setup-only')){await replay(0,true,'setup');return;}if(process.argv.includes('--relay-only')){for(const mode of ['absent','trusted','direct','partial'])await replay(0,true,mode);return;}if(process.argv.includes('--configured-only')){for(const t of [2,3,4,5,6])await replay(t,true);return;}if(!process.argv.includes('--partial-only')){for(const t of [2,10,0])await replay(t);await compat();}await relayCannotLandPartial();})().catch(e=>{console.error(e.stack);process.exitCode=1;});

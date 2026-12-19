@@ -4547,6 +4547,7 @@
         "SaveManager",
         "_SCROLL_NUMS",
         "_captureSaveShelfMutation",
+        "_configuredPhysicalArchiveParents",
         "_doSaveCompare",
         "_getSaveIndex",
         "_importToSpecificSlot",

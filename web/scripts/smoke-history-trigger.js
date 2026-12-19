@@ -9,33 +9,26 @@ const vm = require('vm');
 const ROOT = path.resolve(__dirname, '..');
 let A = 0;
 function ok(c, m){ if(!c) throw new Error('FAIL: '+m); A++; console.log('  ✓ '+m); }
-function sliceFn(src, marker){ const a=src.indexOf(marker); if(a<0) return null; let i=src.indexOf('{',a),d=0,j=i; for(;j<src.length;j++){const c=src[j]; if(c==='{')d++; else if(c==='}'){d--; if(d===0){j++;break;}}} return src.slice(a,j); }
-
 console.log('smoke-history-trigger');
 
 const hist = fs.readFileSync(path.join(ROOT,'tm-history-events.js'),'utf8');
-const checkSrc = sliceFn(hist, 'function checkHistoryEvents()');
-ok(!!checkSrc, 'checkHistoryEvents 抽取成功');
-// checkHistoryEvents 调用 _rigid* / _applyRigidHistoryDeath 这一簇顶层 helper（刚性史实事件·2026-07-08 加）·
-// 隔离跑须把整簇一并纳入 vm·否则 ReferenceError（簇内对 GM/P/_fuzzyFindChar 等均 typeof 守卫·vm 缺位优雅回退）。
-const _rh_a = hist.indexOf('function _rigidDeathTargetAlreadyDead');
-const _rh_b = hist.indexOf('function _historyEventToIssue');
-const rigidHelpers = (_rh_a >= 0 && _rh_b > _rh_a) ? hist.slice(_rh_a, _rh_b) : '';
-ok(!!rigidHelpers, '刚性 _rigid* helper 簇抽取成功');
-
+// Run the entire real history module, including its registered original
+// council and context guards. Clipping these helper definitions changed
+// the branch that the smoke was meant to exercise.
 function runTurn(turn, rigids, year, conf){
   const fired = [];
-  const ctx = {};
+  const ctx = {console};
+  ctx.window=ctx;
+  ctx._dbg = function(){};
+  ctx.GM = { turn: turn, rigidHistoryEvents: rigids, triggeredHistoryEvents: {} };
+  // Missing config preserves the ordinary default.
+  ctx.P = { conf: conf || {} };
+  vm.createContext(ctx);
+  vm.runInContext(hist,ctx);
   ctx.getCurrentYear = function(){ return year || 1627; };
   ctx.getCurrentMonth = function(){ return 1; };
   ctx.showHistoryEventModal = function(ev){ fired.push(ev.id); };
-  ctx._dbg = function(){};
-  ctx.GM = { turn: turn, rigidHistoryEvents: rigids, triggeredHistoryEvents: {} };
-  // conf 缺省 {} 与旧行为一致:_rigidHistoryEventShouldFire 读 P.conf.gameMode||'yanyi'、P.conf.rigidHistEventsOff(undefined→照旧触发)
-  ctx.P = { conf: conf || {} };
-  vm.createContext(ctx);
-  vm.runInContext(rigidHelpers + '\n' + checkSrc + '\nthis.run = checkHistoryEvents;', ctx);
-  ctx.run();
+  ctx.checkHistoryEvents();
   return fired;
 }
 

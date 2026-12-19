@@ -46,8 +46,8 @@ ctx.GM.eraNames=[{name:'开成',startYear:836,startMonth:1,startDay:1},{name:'�
 check(ctx.getEraDisplay(841,1,1).era==='长宁','player era persists into 841');check(ctx.getEraDisplay(845,1,1).era==='长宁','no automatic Huichang era switch');
 const sc=JSON.parse(fs.readFileSync(path.join(W,'scenarios/晚唐·开成五年（官方）.json'),'utf8'));check(!sc.time.eraNames.some(e=>e.startYear>840),'scenario has no preset future era');check(H.isPlayerDriven(sc),'actual W scenario declares player-driven policy');
 
+vm.runInContext(read('tm-history-events.js'),ctx,{filename:'tm-history-events.js'});
 let fired=0;ctx.getCurrentYear=()=>841;ctx.getCurrentMonth=()=>1;ctx._rigidHistoryEventShouldFire=()=>true;ctx._applyRigidHistoryDeath=()=>{};ctx.showHistoryEventModal=()=>fired++;
-vm.runInContext(functionSource('tm-history-events.js','checkHistoryEvents'),ctx);
 ctx.GM.rigidHistoryEvents=[{id:'future',name:'预设改元',trigger:{year:841,month:1}}];ctx.checkHistoryEvents();check(fired===0,'policy blocks scheduled legacy outcome');ctx.GM.sid='legacy';ctx.checkHistoryEvents();check(fired===1,'legacy scheduled event behavior remains');ctx.GM.sid='open';
 
 const cm=read('tm-class-mobility.js'),hStart=cm.indexOf('  function _checkHuichangDestructBuddhism(ctx) {'),hEnd=cm.indexOf('\n  // ═',hStart);vm.runInContext(cm.slice(hStart,hEnd),ctx);

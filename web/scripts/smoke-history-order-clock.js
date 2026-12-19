@@ -7,7 +7,8 @@ const read = f => fs.readFileSync(path.join(root, f), 'utf8');
 const sc = JSON.parse(read('../scenarios/绍宋·建炎元年八月（官方）.json'));
 const scenarioRows = sc.rigidHistoryEvents;
 const past = scenarioRows.filter(e => e._alreadyHappened);
-const due = scenarioRows.find(e => e.triggerTurn === 2);
+const reference = scenarioRows.find(e => e.id === 'rh_chendong_aftermath');
+const actualNotice = {id:'ordinary-measurement-notice',triggerTurn:2,name:'州县水位实报',narrative:'有司按原尺录当日水位。'};
 const next = scenarioRows.find(e => e.triggerTurn === 3);
 const pending = [];
 function test(name, f) { pending.push([name, f]); }
@@ -31,15 +32,17 @@ function harness() {
   nodes['wd-tone'] = {value:'direct'}; nodes['wd-modal-input'] = {value:''}; nodes['wd-modal-chat'] = el();
   return { c, dialogs, notices };
 }
-test('official month two: no retroactive choices; real news survives exactly once, then real decisions', () => {
+test('official month two: old background is not news; unrelated news survives once, then real decisions', () => {
   const {c, dialogs, notices} = harness(), g = c.GM;
+  g.rigidHistoryEvents.push(actualNotice);
   assert.equal(past.length,8);
   c.checkHistoryEvents(); c.checkHistoryEvents();
   assert.equal(dialogs.length,0,'zero-choice events opened a modal');
   assert.equal(notices.length,1);
-  assert(notices[0].text.includes(due.name) && notices[0].text.includes(due.narrative));
+  assert(notices[0].text.includes(actualNotice.name) && notices[0].text.includes(actualNotice.narrative));
   for (const row of past) assert.equal(g.triggeredHistoryEvents[row.id].turn,0);
-  assert.equal(g.triggeredHistoryEvents[due.id].turn,2);
+  assert.equal(g.triggeredHistoryEvents[actualNotice.id].turn,2);
+  assert(!g.triggeredHistoryEvents[reference.id]);
   assert(!g.triggeredHistoryEvents[next.id]);
   c.GM = JSON.parse(JSON.stringify(g)); c.GM.turn = 3;
   c.checkHistoryEvents(); c.checkHistoryEvents();
@@ -68,7 +71,9 @@ test('prestart normalization is scoped and idempotent, preserves decisions, and 
 test('agenda mode does not turn a notice into a pending choice', () => {
   const {c, dialogs, notices} = harness();
   c._eventAdjudicationOn = () => true;
+  c.GM.rigidHistoryEvents.push(actualNotice);
   c.checkHistoryEvents(); assert.equal(c.GM.currentIssues.length,0); assert.equal(notices.length,1);
+  assert(!c.GM.triggeredHistoryEvents[reference.id]);
   c.GM.turn = 3; c.checkHistoryEvents(); c.checkHistoryEvents();
   assert.equal(dialogs.length,0); assert.equal(c.GM.currentIssues.length,1); assert.equal(c.GM.currentIssues[0].choices.length,next.branches.length);
 });

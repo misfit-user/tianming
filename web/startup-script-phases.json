@@ -5541,6 +5541,8 @@
         "_rigidHistoryEventShouldFire",
         "_rigidResolvePath",
         "_tcAppendDivergence",
+        "_tmHistoryContextOnly",
+        "_tmNormalizeSongHistoryContext",
         "_tmSeedHistoryBackground",
         "_tmSongCouncilActor",
         "_tmSongCouncilBranches",

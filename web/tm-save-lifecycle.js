@@ -1119,6 +1119,7 @@ function _restoreSavedFields(options) {
   if (GM._savedMutableFacts) { GM._mutableFacts = GM._savedMutableFacts; delete GM._savedMutableFacts; }
   if (GM._savedLostTerritories) { GM._lostTerritories = GM._savedLostTerritories; delete GM._savedLostTerritories; }
   if (GM._savedCurrentIssues) { GM.currentIssues = GM._savedCurrentIssues; delete GM._savedCurrentIssues; }
+  if (typeof _tmNormalizeSongHistoryContext === 'function') _tmNormalizeSongHistoryContext(GM);
   if (GM._savedAiDispatchStats) { GM._aiDispatchStats = GM._savedAiDispatchStats; delete GM._savedAiDispatchStats; }
   if (GM._savedNpcClaims) { GM._npcClaims = GM._savedNpcClaims; delete GM._savedNpcClaims; }
   if (GM._savedEavesdroppedTopics) { GM._eavesdroppedTopics = GM._savedEavesdroppedTopics; delete GM._savedEavesdroppedTopics; }

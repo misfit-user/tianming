@@ -1445,12 +1445,15 @@ function authoredSongJourney(){
    playerInfo:{...s.playerInfo,characterId:'char_jianyan1_01',factionId:'fac_song'},
    factions:[{...side,isPlayer:true,leaderId:'char_jianyan1_01'}]};
 }
-function authoredSongCouncil(withPetition=false){
+function authoredSongCouncil(withPetition=false,withReference=false){
  const source=JSON.parse(fs.readFileSync(path.join(root,'../scenarios/绍宋·建炎元年八月（官方）.json')));
  const {officialSongEvent}=require('./lib-referee-official-round');
  const me=source.characters.find(ch=>ch.id==='char_jianyan1_01'),group=source.factions.find(f=>f.id==='fac_song');
  const sender=source.characters.find(ch=>ch.id==='char_jianyan1_31');
  const original=source.memorials.find(m=>m.id==='mem_jianyan_huangpan_wangbo_xingdong');
+ const reference=source.rigidHistoryEvents.find(e=>e.id==='rh_chendong_aftermath'),
+   prior=source.rigidHistoryEvents.find(e=>e.id==='hist_jy_ligang_baixiang'),
+   openingIssue=source.currentIssues.find(e=>e.id==='iss_jianyan_ligang');
  if(withPetition)assert(sender.name===original.from&&me.name===original.to&&sender.regionId===me.regionId);
  const keys=['var_party_morale_zhanghan','var_jin_threat_level','var_morale'];
  return {
@@ -1460,11 +1463,12 @@ function authoredSongCouncil(withPetition=false){
      location:me.location,regionId:me.regionId,mapRegionId:me.mapRegionId},...(withPetition?[{
        id:sender.id,name:sender.name,alive:true,isPlayer:false,factionId:group.id,faction:group.name,
        location:sender.location,regionId:sender.regionId,mapRegionId:sender.mapRegionId,loyalty:sender.loyalty
-     }]:[])],
+     }]:[]),...(withReference?source.characters.filter(ch=>['char_u0z5dndgi0','char_yzhgq33q6a'].includes(ch.id)):[])],
    ...(withPetition?{memorials:[original]}:{}),
+   ...(withReference?{tianjiEnabled:source.tianjiEnabled,currentIssues:[openingIssue]}:{}),
    factions:[{id:group.id,name:group.name,isPlayer:true,leader:me.name,leaderId:me.id}],
    variables:[...source.variables.base,...source.variables.other].filter(v=>keys.includes(v.id)),
-   rigidHistoryEvents:[officialSongEvent()]
+   rigidHistoryEvents:[officialSongEvent(),...(withReference?[reference,prior]:[])]
  };
 }
 async function run(mode){
@@ -1503,7 +1507,8 @@ async function run(mode){
  const central=mode.startsWith('central-month-')?authoredCentralMonth():null;
  const officialTax=mode.startsWith('official-tax-')?authoredCentralMonth(true):null;
  const openingCourt=mode.startsWith('song-opening-court-');
- const song=mode.startsWith('song-native-')||openingCourt?authoredSongCouncil(openingCourt):null;
+ const historyReference=mode.startsWith('song-reference-');
+ const song=mode.startsWith('song-native-')||openingCourt||historyReference?authoredSongCouncil(openingCourt,historyReference):null;
  const mint=mode.startsWith('mint-native-')?authoredTangCurrency():null;
  const journey=mode.startsWith('song-journey-')?authoredSongJourney():null;
  const privateDelivery=mode.startsWith('tang-only-letter-')?authoredTangReply():null;
@@ -2681,10 +2686,45 @@ async function run(mode){
      assert.deepEqual(clocks((await read())[0]),[turn,to,to,turn]);
    };
    c.renderGameState=no;c.enterGame=no;
-   const ordinary=mode==='song-native-ordinary';
+   const ordinary=mode==='song-native-ordinary'||historyReference;
+   const ref='rh_chendong_aftermath';
+   const livePeople=()=>c.GM.chars.filter(ch=>['char_u0z5dndgi0','char_yzhgq33q6a'].includes(ch.id));
+   const issue=()=>c.GM.currentIssues.find(r=>r.id==='iss_jianyan_ligang');
+   const forecast=()=>c.GM.currentIssues.find(r=>r.id==='iss_tianji');
+   const tianji=()=>c.TMTianji.aiContextLine(c.GM);
+   const srcIssue=song.currentIssues?.[0];
+   function checkReference(){
+     const current=issue(),f=forecast();
+     assert(current&&f&&livePeople().length===2);
+     assert(!current.description.includes('血迹未干')&&current.description.includes('正史背景'));
+     assert.deepEqual(Array.from(current.choices,x=>x.label),srcIssue.choices.map(x=>x.label));
+     assert.match(f.description,/【正史背景】陈东、欧阳澈/);
+     assert.doesNotMatch(f.description,/诛陈东欧阳澈|已重演.*陈东|已改命.*陈东/);
+     assert.doesNotMatch(tianji(),/诛陈东欧阳澈/);
+     assert(livePeople().every(ch=>ch.alive===true&&!ch.dead));
+     assert.equal(c.GM.triggeredHistoryEvents.hist_jy_ligang_baixiang.resolved,'pre-start');
+   }
+   if(historyReference){assert.equal(wires,0);checkReference();}
    if(!ordinary){await close(0,1,1);assert(await c.SaveManager.loadFromSlot(0));}
    for(let d=2;d<=30;d++)assert((await K.stepDay(c.GM,{silent:true,hasKey:false})).ok);
    assert.equal(T.now(c.GM),30);assert.equal(c.GM.turn,2);assert(!record());assert(!tokens());
+   if(historyReference){
+     assert(!c.GM.triggeredHistoryEvents[ref]);assert(!c.GM.evtLog.some(x=>JSON.stringify(x).includes('斩于市')));
+     assert(!c.GM.biannianItems.some(x=>JSON.stringify(x).includes('诛陈东欧阳澈')));
+     checkReference();
+     if(mode.endsWith('old-marker')){
+       const raw=song.rigidHistoryEvents.find(r=>r.id===ref);
+       c.GM.triggeredHistoryEvents[ref]={turn:2,year:1127,month:9};
+       c.GM._tianji.push({id:ref,turn:2,name:raw.name,status:'happened',narrative:raw.narrative});
+       c.GM._gaiming.happened.push(ref);
+       forecast().description='【已重演】'+raw.name;
+       issue().description=srcIssue.description;
+     }
+     assert(await c.SaveManager.saveToSlot(1));assert(await c.SaveManager.loadFromSlot(1));checkReference();
+     if(mode.endsWith('old-marker')){const r=c.GM.triggeredHistoryEvents[ref];assert.deepEqual([r.turn,r.year,r.month],[2,1127,9]);}
+     else assert(!c.GM.triggeredHistoryEvents[ref]);
+     assert.equal(wires,0);assert.equal(popup,0);
+   }
    if(!ordinary){await close(1,30,2);assert(await c.SaveManager.loadFromSlot(0));}
    const initial=await read();
    if(mode==='song-native-pair-changed'){
@@ -2721,6 +2761,12 @@ async function run(mode){
    if(ordinary||mode==='song-native-disabled'||mode==='song-native-pair-changed'){
      const standard=mode!=='song-native-disabled';
      assert(!tokens());assert.equal(popup,standard?1:0);assert.equal(!!record(),standard);
+     if(historyReference){
+       checkReference();assert(!c.GM.evtLog.some(x=>JSON.stringify(x).includes('斩于市')));
+       assert.equal(original().branches.length,3,'actual day60 native scenario choice is unchanged');
+       assert.equal(wires,0);
+       return console.log('PASS authored non-executable background remains historical, real calendar and original Song choice unchanged',mode);
+     }
      assert.equal(unexpected,0);return console.log('PASS ordinary or history-disabled Song day route remains unchanged',mode);
    }
    assert.equal(result.autoInferTriggered,false,'do not send legacy model or select a branch for the due original');

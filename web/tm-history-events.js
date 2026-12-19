@@ -20,13 +20,34 @@
 //  历史事件系统 - 通用时间触发+分支选择框架
 // ============================================================
 
+// This authored Song row is a narrative reference, not an executable
+// judgement. The current official scenario has no original disposition or
+// structured result on either individual; mere date or flags cannot prove it.
+function _tmHistoryContextOnly(g,e) {
+  return g?.sid==='sc-jianyan1-1127-shaosong'&&
+    (typeof e==='string'?e:e?.id)==='rh_chendong_aftermath';
+}
+function _tmNormalizeSongHistoryContext(g) {
+  if(g?.sid!=='sc-jianyan1-1127-shaosong'||!Array.isArray(g.currentIssues))return;
+  const rows=g.currentIssues.filter(r=>r?.id==='iss_jianyan_ligang'&&(!r._sid||r._sid===g.sid));
+  const row=rows.length===1&&rows[0],old='陈东、欧阳澈方以伏阙乞留其人而弃市，血迹未干。';
+  if(row&&typeof row.description==='string'&&row.description.includes(old))
+    row.description=row.description.replace(old,'陈东、欧阳澈上书留李纲之事是正史背景；本局以人物、奏牍原簿为据。');
+  if(g._tianjiEnabled&&Array.isArray(g._tianji))window.TMTianji?.refresh?.(g);
+}
+if(typeof window!=='undefined'){
+  window._tmHistoryContextOnly=_tmHistoryContextOnly;
+  window._tmNormalizeSongHistoryContext=_tmNormalizeSongHistoryContext;
+}
+
 // 已发生的剧本背景不是本局的第一个选择。旧档可能仅有按 sid 分隔的 P 库，
 // 读档规范化时传入的世界尚未发布，不能借用当前全局 GM.sid。保留既有收讫和玩家选择。
 function _tmSeedHistoryBackground(g, p) {
   var rows = Array.isArray(g.rigidHistoryEvents) ? g.rigidHistoryEvents
     : (g.sid && p && Array.isArray(p.rigidHistoryEvents) ? p.rigidHistoryEvents.filter(function(e) { return e && e.sid === g.sid; }) : []);
   rows.forEach(function(e) {
-    if (!e || !e.id || (e.sid && g.sid && e.sid !== g.sid)) return;
+    if (!e || !e.id || (e.sid && g.sid && e.sid !== g.sid)||
+        typeof _tmHistoryContextOnly==='function'&&_tmHistoryContextOnly(g,e)) return;
     // 工坊开场选项也可用第 0 回合；不能只凭回合数略过。
     if (e._alreadyHappened !== true && !(e.triggerTurn === 0 && e.trigger === '已发生')) return;
     if (!g.triggeredHistoryEvents) g.triggeredHistoryEvents = {}; // arch-ok: 史事模块初始化当局触发记录
@@ -59,7 +80,8 @@ function checkHistoryEvents() {
   var currentMonth = getCurrentMonth();
 
   _rigids.forEach(function(event) {
-    if (!event || (event.sid && GM.sid && event.sid !== GM.sid) || GM.triggeredHistoryEvents[event.id]) return;
+    if (!event || (event.sid && GM.sid && event.sid !== GM.sid) || GM.triggeredHistoryEvents[event.id]||
+        typeof _tmHistoryContextOnly==='function'&&_tmHistoryContextOnly(GM,event)) return;
 
     // 触发回合门槛(刚性史事剧本写 triggerTurn:N·如魏忠贤自缢 triggerTurn:3)·未到回合不触发
     // 原 bug:triggerTurn 从不读·且 string 型 trigger(如「阉党权势值 < 50 且 皇威 > 50」)被当对象→

@@ -1781,6 +1781,7 @@ function doActualStart(sid, requestToken){
   // 建一份只含本剧本的干净副本·让 gameplay 只读 GM(单剧本世界)·不再伸手进多剧本的 P 库。
   GM.rigidHistoryEvents=(P.rigidHistoryEvents||[]).filter(function(e){return e&&e.sid===sid;}).map(function(e){return deepClone(e);});
   if (typeof _tmSeedHistoryBackground === 'function') _tmSeedHistoryBackground(GM, P);
+  if (typeof _tmNormalizeSongHistoryContext === 'function') _tmNormalizeSongHistoryContext(GM);
   // 史实锚点(认知背景·非强制剧情)：本剧本关键人物的史实原线结局(sc.histAnchors)装入 GM.histAnchors 单剧本干净副本·
   // 只作 AI 分歧账(_buildTemporalConstraint)的背景素养——读锚点·不杀人。与刚性史事(强制剧情死·已从官方剧本删)分家：
   // 平行历史下「强制剧情死·认知背景活」。工坊老剧本/无此键的剧本→空数组·全程无害。

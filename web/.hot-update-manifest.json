@@ -3976,8 +3976,8 @@
     },
     {
       "path": "startup-script-phases.json",
-      "sha256": "5d5ea384d18497a542717cf45314fb85aa45c63c7fa44da03fccf3ea4cfa9c42",
-      "size": 424168
+      "sha256": "91a9efbd0869445553ba4a489165652343ca9a083814ebf5f97b36d1c1bf7ff0",
+      "size": 424243
     },
     {
       "path": "styles.css",
@@ -4066,8 +4066,8 @@
     },
     {
       "path": "tm-ai-planning.js",
-      "sha256": "72d5fd3e2ae2d1b7cd414a5f44ed1ba0d118555c5bf6433ebd099c200da8e4b9",
-      "size": 129005
+      "sha256": "218b333133b9e73d59dea466a77194daac91483c0675560316d261a05c6f9039",
+      "size": 129101
     },
     {
       "path": "tm-ai-reply-retry.js",
@@ -5086,8 +5086,8 @@
     },
     {
       "path": "tm-history-events.js",
-      "sha256": "bfeb86829907cc327d93a5f2a3113a858f5c5d0ae877ec68cc0627c555c60901",
-      "size": 71905
+      "sha256": "5bc38c87005fa6ba50ea87057b7b99e0c6888b4db741e21080dc4b3b8c907d26",
+      "size": 73250
     },
     {
       "path": "tm-home-ui.css",
@@ -5906,8 +5906,8 @@
     },
     {
       "path": "tm-patches-start.js",
-      "sha256": "a91fa658449f2d84f8a7e189a6f52df2002a69bdc9ffe2e854d425473ce7e516",
-      "size": 135961
+      "sha256": "59844158999f25b3283ea680f9f092f4f0887768d018c48a27fc5982771a71e5",
+      "size": 136058
     },
     {
       "path": "tm-patches.js",
@@ -6256,8 +6256,8 @@
     },
     {
       "path": "tm-save-lifecycle.js",
-      "sha256": "f686df27b5d96eee96cf891d08daed4ea9690be46dbfc0438768e58f3b93e4db",
-      "size": 180998
+      "sha256": "aa7dcd96fae604608b08c90c7dca3559ad9295c4ed4b7d7e39eb5521422f001b",
+      "size": 181095
     },
     {
       "path": "tm-save-manager.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "e9abaeaa7791d3c22604c023dfe187ceb1ecb29d33a475b0fc57e91d350a7471",
+      "sha256": "7d7ece09fbe9d4ff9a00f6d6b1460709e005ea02e95d191b6aea3a9698ef8ffe",
       "size": 180109
     },
     {
@@ -6451,8 +6451,8 @@
     },
     {
       "path": "tm-tianji.js",
-      "sha256": "defc43f08c8d3a294ae67fb8f173519f0a253a2dce7aee22a65b47ee01a16458",
-      "size": 5884
+      "sha256": "8c91115b85b31a9cbd41f1853147c932bd86c3629c26637516851cdc4f7d13f2",
+      "size": 6402
     },
     {
       "path": "tm-time-utils.js",

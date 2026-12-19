@@ -12,15 +12,16 @@
   'use strict';
 
   function _on(GM) { return !!(GM && GM._tianjiEnabled); }
+  function _contextOnly(GM,t){return global._tmHistoryContextOnly?.(GM,t)===true;}
   function _pending(GM,t) {
-    return t.status === 'pending' && !global.refereeSongCouncilSkippedForForecast?.(GM,t.id);
+    return !_contextOnly(GM,t)&&t.status === 'pending' && !global.refereeSongCouncilSkippedForForecast?.(GM,t.id);
   }
 
   // 开局:从 GM.rigidHistoryEvents 建天机录(未来史事·按回合排序)
   function build(GM) {
     if (!GM || !_on(GM)) return;
     var rs = (GM.rigidHistoryEvents || []).filter(function (e) {
-      return e && typeof e.triggerTurn === 'number' && e.triggerTurn >= (GM.turn || 1);
+      return e && !_contextOnly(GM,e) && typeof e.triggerTurn === 'number' && e.triggerTurn >= (GM.turn || 1);
     });
     rs.sort(function (a, b) { return (a.triggerTurn || 0) - (b.triggerTurn || 0); });
     GM._tianji = rs.map(function (e) {
@@ -42,7 +43,7 @@
     if (!GM._gaiming) GM._gaiming = { averted: [], happened: [] };
     var cur = GM.turn || 1;
     GM._tianji.forEach(function (t) {
-      if (t.status !== 'pending') return;
+      if (t.status !== 'pending'||_contextOnly(GM,t)) return;
       if (trig[t.id]?.refereeCouncil) return; // 原议呈达不等于重演，选定亦只认本人的原回执。
       if (trig[t.id]) {
         t.status = 'happened';
@@ -60,14 +61,16 @@
     if (!Array.isArray(GM._tianji)) return;
     if (!Array.isArray(GM.currentIssues)) GM.currentIssues = [];
     var pend = GM._tianji.filter(function (t) { return _pending(GM,t); });
-    var av = (GM._gaiming && GM._gaiming.averted) || [];
-    var hp = (GM._gaiming && GM._gaiming.happened) || [];
+    var av = ((GM._gaiming && GM._gaiming.averted) || []).filter(id=>!_contextOnly(GM,id));
+    var hp = ((GM._gaiming && GM._gaiming.happened) || []).filter(id=>!_contextOnly(GM,id));
+    var reference=(GM.rigidHistoryEvents||[]).some(e=>_contextOnly(GM,e));
     function nm(id) { var t = GM._tianji.find(function (x) { return x.id === id; }); return t ? t.name : id; }
     var offered=pend.filter(function(t){return GM.triggeredHistoryEvents?.[t.id]?.refereeCouncil;});
     var lines = pend.filter(function(t){return offered.indexOf(t)<0;}).slice(0, 10).map(function (t) { return '· 约第 ' + t.turn + ' 回合 — ' + t.name; });
     var desc = '你身负后世记忆，正史走向了然于胸——然史册可改，命数在人。\n\n【正史将至】\n'
       + (lines.length ? lines.join('\n') : '(暂无可预见之未来史事)')
       + (offered.length ? '\n\n【原议临案】请到本卷「政」查原议及其选择回执。' : '')
+      + (reference ? '\n\n【正史背景】陈东、欧阳澈上书之事仅供参照；不作本局已发生或将强制发生之事。' : '')
       + (av.length ? '\n\n【已改命 · ' + av.length + '】正史未得重演：' + av.map(nm).join('、') : '')
       + (hp.length ? '\n\n【已重演 · ' + hp.length + '】终未能改：' + hp.map(nm).join('、') : '');
     var issue = {
@@ -85,7 +88,7 @@
   function aiContextLine(GM) {
     if (!GM || !_on(GM) || !Array.isArray(GM._tianji)) return '';
     var pend = GM._tianji.filter(function (t) { return _pending(GM,t); }).slice(0, 6);
-    var av = (GM._gaiming && GM._gaiming.averted) || [];
+    var av = ((GM._gaiming && GM._gaiming.averted) || []).filter(id=>!_contextOnly(GM,id));
     if (!pend.length && !av.length) return '';
     var s = '【天机·改命】君上身负后世记忆(穿越者)，预知正史走向并力图改写——其决断每每逆常理而暗合后见之明，臣下虽不解其故，事后常验其先识。\n';
     if (pend.length) s += '  正史本将：' + pend.map(function (t) { return '约第' + t.turn + '回合 ' + t.name; }).join('；') + '\n';
@@ -93,5 +96,6 @@
     return s;
   }
 
-  global.TMTianji = { on: _on, build: build, update: update, aiContextLine: aiContextLine };
+  global.TMTianji = { on: _on, build: build, update: update, aiContextLine: aiContextLine,
+    refresh:function(g){if(_on(g))_sync(g);} };
 })(typeof window !== 'undefined' ? window : globalThis);

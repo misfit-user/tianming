@@ -88,7 +88,8 @@
       return !rows||rows.some(function(v){return v===p||v&&((v.id&&v.id===p.id)||v.name===p.name);});
     })) return fail('与正式营造案或建筑账重叠，不另记进展');
     var label=f.name+'〔'+f.id+'〕'+d.name+'·'+p.name;
-    return {key:'projectProgress:'+id,p:p,side:f.id,region:d.id,old:p.progress,label:label,
+    return {key:'projectProgress:'+id,p:p,place:d,side:f.id,region:d.id,old:p.progress,label:label,
+      jurisdiction:json([f.id,f.name,d.id,d.name,ownership,path]),
       text:label+'〔'+id+'〕，进度 '+p.progress+'%，'+(p._lastUpdated===G.turn?'本轮已更新':'可续推'),
       signature:json([G.turn,p,f.name,d.id,d.name,ownership,path])};
   }
@@ -111,7 +112,52 @@
         before!==guard()||view(row.project).p!==v.p) return '进度与项目实账或旁账不符';
     return true;
   }
-  R.ProjectProgress={view:view,land:land,pathProof:pathProof};
+  function publicRow(row){
+    return obj(row)&&!['private','_private','isPrivate','secret','_secret','isSecret','hidden','_hidden','isHidden','screened','_screened','confidential'].some(k=>row[k])&&
+      row.public!==false&&[row.visibility,row.audience,row.access,row.accessPolicy].every(v=>v===undefined||v==='public')&&
+      [row.knownTo,row.audienceIds,row.visibleTo,row.recipientIds].every(v=>v===undefined);
+  }
+  function publicProject(g,id){
+    const seat=R.Pending.playerSeat(g);
+    if(!seat?.ruler||!text(id)||!/^[A-Za-z0-9_.:-]{1,100}$/.test(id))return null;
+    const v=view(id);
+    if(v.error||v.side!==seat.f.id||!publicRow(v.p)||!publicRow(v.place)||
+       !(v.p.visibility==='public'||v.p.public===true)||v.p.name.length>64||/[<>\\\u0000-\u001f]/u.test(v.p.name))return null;
+    return {v,seat};
+  }
+  function trialView(g,id){
+    const h=publicProject(g,id);
+    if(!h||h.v.p._lastUpdated===g.turn||h.v.old>=98)return null;
+    const {v,seat}=h;
+    return {id,proof:json([seat.a.id,v.signature]),name:v.p.name,side:v.side,region:v.region,
+      text:v.p.name+'〔'+id+'〕原进度 '+v.old+'%，仍在办。'};
+  }
+  function trialOffers(g){
+    return (Array.isArray(g.activeProjects)?g.activeProjects:[]).filter(p=>p?.id&&p.factionId===R.Pending.playerSeat(g)?.f.id)
+      .map(p=>trialView(g,p.id)).filter(Boolean);
+  }
+  function trialFact(p){return p.name+' '+p.before+'% → '+p.after+'%，仍在办。';}
+  function trialRetained(g,p){
+    const h=p&&publicProject(g,p.id);
+    if(!h)return false;
+    const {v,seat}=h;
+    return (g.turn===p.turn||g.turn===p.turn+1)&&seat.a.id===p.actor&&v.side===p.side&&v.region===p.region&&
+      v.p.name===p.name&&v.p._lastUpdated===p.turn&&v.old===p.after&&json(v.p)===p.saved&&v.jurisdiction===p.jurisdiction;
+  }
+  function trialApply(ctx,offer,degree,reason,matter,receipt){
+    const own=R.Turn.current(ctx),g=own.g,guards=global.TM.AIChange?.WriteGuards;
+    if(!own.ruler||!guards?.runAtomicMutation||!(own.offline||own.configured))return {ok:false,reason:'本位原项目落账未装载'};
+    return guards.runAtomicMutation(()=>{
+      const current=trialView(g,offer.id),h=current&&publicProject(g,offer.id);
+      if(!h||current.proof!==offer.proof||!Number.isSafeInteger(g.turn))return {ok:false,reason:'在办原册已变'};
+      const {v,seat}=h,d=W.degree(degree),result=land({project:offer.id,side:v.side,degree,reason,expected:v.signature});
+      if(result!==true)return {ok:false,reason:result};
+      const p=Object.freeze({id:offer.id,actor:seat.a.id,side:v.side,region:v.region,turn:g.turn,matter,receipt,
+        before:v.old,after:v.old+d,name:v.p.name,saved:json(v.p),jurisdiction:v.jurisdiction});
+      return trialRetained(g,p)?{ok:true,proof:p}:{ok:false,reason:'原项目实数和回执不相符'};
+    });
+  }
+  R.ProjectProgress={view:view,land:land,pathProof:pathProof,trialView,trialOffers,trialFact,trialApply,trialRetained};
   W.define({name:'projectProgress',field:'project_updates',
     description:'先看 projectProgress:项目编号。只续推明确记有所属方和实辖州的在办商队或学堂，每回合一次。不完工、不动银钱或营造案。',
     parameters:{type:'object',additionalProperties:false,required:['project','side','degree','reason'],properties:{

@@ -467,6 +467,7 @@
   }
   const originalAuditRules={
     quota:['referee-quota-audit','检对这一个公开取士制度回执：结案所称的额度前后是否一致，是否越报开科、录取或其他执行，回执中有的效果也不得漏报。'],
+    project:['referee-project-audit','检对本方一项在办项目的原进度前后是否一致；不得声称新设、完工或拨款。'],
     transfer:['referee-transfer-audit','检对这一个本方公库的同号实付回执：核对借项、贷项是否不同库，银数、实存与经过是否相符，不把申请或在途写作到账。'],
     office:['referee-office-audit','检对这一个本方单员实缺的任命回执：核同一职位由实缺变成一人实任，已任者与经过相符。不得当作代署、升迁、替换或另一次任命。']
   };
@@ -935,6 +936,7 @@
     tag.result = ctx.results.aiResult;
     tag.rows = summary.rows;
     tag.examSettlements = summary.examSettlements;
+    tag.projectSettlements=summary.projectSettlements;
     tag.publicRefs = [];
     ref.offline?.progress?.('settling');
     return ctx;
@@ -1058,6 +1060,8 @@
       throw message('REFEREE_RESULT_INVALID','待封存心得与原核定出处不符');
     if(!a.examSettlements.every(x=>R.Civic?.examPlaces?.trialRetained(ref.g,x.proof)))
       throw message('REFEREE_RESULT_INVALID','原取士实额或同号制度回执封盘前不符');
+    if(!a.projectSettlements.every(x=>R.ProjectProgress?.trialRetained(ref.g,x.proof)))
+      throw message('REFEREE_RESULT_INVALID','原在办项目的实数或归属封盘前不符');
     for(const x of a.rows) {
       const state=ref.g._npcActionState, p=state&&Array.isArray(state.politicalPending)&&
         state.politicalPending.filter(row=>row&&row.sourceId===x.source);

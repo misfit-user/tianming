@@ -407,6 +407,8 @@
     const g=global.GM, pending=g._npcActionState&&g._npcActionState.politicalPending;
     const rows=[],add=row=>rows.push(row);
     signals(g,add);
+    const projectOffers=trial?(R.ProjectProgress?.trialOffers(g)||[]):[];
+    for(const p of projectOffers)add({kind:'project',from:'引擎',keys:['projectProgress:'+p.id],title:'本方在办项目·'+p.name});
     if(offline){
       courierSignals(trialCtx,add);
       complaintFollowUps(g,add);
@@ -433,7 +435,8 @@
       }
     }
     facets.forEach((title,i)=>add({kind:'facet',from:'面',keys:['facet:'+i],important:true,title:'必审·'+title}));
-    const selected=new Map(),evidence=new Map(),collisions=new Set(),examQuotas=new Map(),dispatches=new Map(),grouped=groups(rows);
+    const selected=new Map(),evidence=new Map(),collisions=new Set(),examQuotas=new Map(),dispatches=new Map(),projects=new Map(),grouped=groups(rows);
+    const projectsByKey=new Map(projectOffers.map(p=>['projectProgress:'+p.id,p]));
     const dispatchId=offline&&R.Turn.dispatchId(trialCtx);
     const issueProofs=offline?publicIssueProofs(g):new Map(),carried=offline?publicCarry(g,grouped,issueProofs):new Map();
     const failures=offline?previousPublicFailures(g):new Map(),reopened=new Map();
@@ -449,6 +452,9 @@
           if(proof)dispatches.set(id,proof);
         }
       }
+      if(item.kind==='project'&&item.keys.length===1&&!item.collision){
+        const p=projectsByKey.get(item.keys[0]);if(p)projects.set(id,p);
+      }
       if(item.collision)collisions.add(id);
       const key=plainIssue(item),deferred=carried.has(key),failed=failures.get(key);
       if(deferred&&!failed)return {...item,id,from:'留案',title:'上期留案·'+item.title,note:'待复核原件；须重新调卷。'};
@@ -461,7 +467,7 @@
     });
     const docket=R.Docket.create(items),intake={docket};
     byDocket.set(docket,intake);
-    scopes.set(intake,{g,turn:g.turn,world:world(g),docket,selected,evidence,collisions,examQuotas,dispatches,ids:new Set(items.map(x=>x.id)),gaps:[],offline,quotaNeedsAudit,issueProofs,carried,reopened,trial,trialCtx:trial?trialCtx:null});
+    scopes.set(intake,{g,turn:g.turn,world:world(g),docket,selected,evidence,collisions,examQuotas,dispatches,projects,ids:new Set(items.map(x=>x.id)),gaps:[],offline,quotaNeedsAudit,issueProofs,carried,reopened,trial,trialCtx:trial?trialCtx:null});
     return Object.freeze(intake);
   }
   function scope(intake,ctx){
@@ -513,6 +519,20 @@
        proof.matter!==id||proof.receipt!==entry.receipt||
        entry.fact!==api?.trialFact?.(proof)||!api?.trialRetained?.(s.g,proof))return null;
     return proof;
+  }
+  function projectReceipt(s,id,rows){
+    const offer=s.projects.get(id),entry=rows.length===1&&rows[0],proof=entry?.project;
+    return offer&&proof&&entry.tool==='advancePublicProject'&&entry.field==='project_updates'&&entry.matter===id&&
+      /^r[1-9]\d{0,9}$/.test(entry.receipt)&&proof.id===offer.id&&proof.turn===s.turn&&
+      proof.matter===id&&proof.receipt===entry.receipt&&entry.fact===R.ProjectProgress.trialFact(proof)&&
+      R.ProjectProgress.trialRetained(s.g,proof)?proof:null;
+  }
+  function projectAuditMaterial(s,id,claim){
+    const proof=projectReceipt(s,id,s.book.of(id));
+    return s.quotaNeedsAudit&&proof&&claim===R.ProjectProgress.trialFact(proof)?Object.freeze({
+      receipt:proof.receipt,claim,ledger:Object.freeze({field:'在办项目进度',project:proof.name,before:proof.before,
+        after:proof.after,scope:'续办；未完工、未开工、未动钱粮'})
+    }):null;
   }
   function quotaAuditMaterial(s,id,claim){
     const rows=s.book.of(id),proof=examQuotaReceipt(s,id,rows),seat=R.Pending.playerSeat(s.g);
@@ -581,6 +601,7 @@
   ];
   function auditedMaterial(s,item,claim,kind){
     if(kind==='quota')return quotaAuditMaterial(s,item.id,claim);
+    if(kind==='project')return projectAuditMaterial(s,item.id,claim);
     if(kind==='transfer')return transferAuditMaterial(s,item,claim);
     if(kind==='office')return officeAuditMaterial(s,item,claim);
     return null;
@@ -613,6 +634,10 @@
       return !rows.length&&prior&&Number.isSafeInteger(seen)&&seen<ctx.round&&
         sameEvidence(prior,freshEvidence(s).get(prior.key))&&done.account===rulingAccount?'':
         '另轮先调本人原批，再用「'+rulingAccount+'」核阅；不得重作处置';
+    }
+    if(s.projects.has(item.id)&&rows.length){
+      const proof=projectReceipt(s,item.id,rows);
+      return proof&&done.account===R.ProjectProgress.trialFact(proof)?'':'按在办项目原实数核账，不报完工或拨款';
     }
     if(s.examQuotas.has(item.id)&&rows.length){
       const proof=examQuotaReceipt(s,item.id,rows);
@@ -669,6 +694,7 @@
     s.book=writes.book;
     s.reviewed=new Map();
     s.dispatchReads=new Map();
+    s.projectReads=new Map();
     s.councilReads=new Map();
     s.rulingReads=new Map();
     s.acknowledged=new Map();
@@ -745,6 +771,13 @@
           ctx.seen.saw('examQuota:'+offer.id,offer.text,undefined,offer.proof);
           notes.push('原颁行：'+offer.text+'。另轮方可用 settleExamPlaces；本件只办名额。');
         }
+        const project=s.projects.get(x.id);
+        if(project){
+          if(R.ProjectProgress.trialView(s.g,project.id)?.proof!==project.proof)
+            return reject('本方在办项目的原册或实数已变，不能调卷');
+          s.projectReads.set(x.id,ctx.round);
+          notes.push(project.text+' 另轮可用 advancePublicProject；未完工、不动钱粮。');
+        }
         const dispatch=s.dispatches.get(x.id);
         if(dispatch){
           if(R.Civic.edictTransit.trialView(s.g,dispatch.id)?.proof!==dispatch.proof)
@@ -772,6 +805,7 @@
         if(!item)return reject('无此在办件');
         if(s.book.of(item.id).length){
           if(s.quotaNeedsAudit&&s.examQuotas.has(item.id))return closeAudited(s,item,a,ctx,'quota');
+          if(s.quotaNeedsAudit&&s.projects.has(item.id))return closeAudited(s,item,a,ctx,'project');
           const kind=s.offline&&s.decisionAudits.get(item.id);
           if(kind)return closeAudited(s,item,a,ctx,kind);
         }
@@ -795,6 +829,19 @@
         return {ok:true,text:'尚无回奏，留案复核。',matters:[a.matter]};
       },'control')
     ];
+    if(s.projects.size)tools.push(spec('advancePublicProject',
+      '本件调过原在办项目后，只续推一次。degree 只收轻、中、重、极；不完工、不开工、不拨款。',
+      ['matter','project','degree','reason'],(a,ctx)=>{
+        const s=active(a,ctx),offer=s?.projects.get(a.matter),seen=s?.projectReads.get(a.matter);
+        if(!offer||offer.id!==a.project||s.docket.active()?.id!==a.matter||!Number.isSafeInteger(seen)||seen>=ctx.round||
+           !/^r[1-9]\d{0,9}$/.test(ctx.receiptId)||s.book.of(a.matter).length)
+          return reject('只许可另轮续办这本已调本方原册一次');
+        const result=R.ProjectProgress.trialApply(s.trialCtx,offer,a.degree,a.reason,a.matter,ctx.receiptId);
+        if(!result.ok)return reject(result.reason||'原册未落实，不报完工');
+        const fact=R.ProjectProgress.trialFact(result.proof);
+        s.book.add({matter:a.matter,tool:'advancePublicProject',field:'project_updates',receipt:ctx.receiptId,project:result.proof,fact});
+        return {ok:true,changed:true,text:fact+' 按此核账。',matters:[a.matter]};
+      },'runtime-write'));
     if(s.dispatches.size)tools.push(spec('reportEdictInTransit',
       '按已调阅的本期原件记录此诏仍在途，仍留原案待回；不代填送达、进度或结果。',['matter'],(a,ctx)=>{
         const s=active(a,ctx),offer=s?.dispatches.get(a.matter),seen=s?.dispatchReads.get(a.matter);
@@ -877,12 +924,21 @@
     const s=scope(intake,ctx), live=s&&R.Pending.playerSeat(s.g);
     if(!s||!s.trial||!live)
       throw Error('不能核定这次推演的现任在局视角');
-    const rows=[], visible=[], examSettlements=[], publicFailures=[], items=s.docket.items();
+    const rows=[], visible=[], examSettlements=[], projectSettlements=[], publicFailures=[], items=s.docket.items();
     for(const item of items){
       const decisions=s.selected.get(item.id);
       if(item.kind==='facet'){
         const proof=facetProof(s,item);
         if(item.status!=='closed'||!proof)throw Error('必审面尚无可核结论，本回合未提交');
+        continue;
+      }
+      if(s.projects.has(item.id)&&s.book.of(item.id).length){
+        const p=projectReceipt(s,item.id,s.book.of(item.id)),audit=s.quotaNeedsAudit&&projectAuditMaterial(s,item.id,item.account);
+        if(!p||item.status!=='closed'||s.quotaNeedsAudit&&(!audit||s.originalAudits.get(item.id)!==JSON.stringify(audit)))
+          throw Error('项目进度暂落但本件原实数未另行核账，不得封盘');
+        const actual={receipt:p.receipt,actionId:p.id+':project-progress',proof:p};
+        projectSettlements.push(actual);
+        if(live.ruler&&live.f.id===p.side)visible.push({id:p.receipt,actionId:actual.actionId,text:R.ProjectProgress.trialFact(p)});
         continue;
       }
       if(s.examQuotas.has(item.id)&&s.book.of(item.id).length){
@@ -931,8 +987,8 @@
         visible.push({id:r.receipt,text:r.summary,actionId:r.actionId});
       }
     }
-    if(s.book.list().length!==rows.length+examSettlements.length)throw Error('有已落实账未正式结案');
-    return {rows,visible,examSettlements,publicFailures,counts:s.docket.summary()};
+    if(s.book.list().length!==rows.length+examSettlements.length+projectSettlements.length)throw Error('有已落实账未正式结案');
+    return {rows,visible,examSettlements,projectSettlements,publicFailures,counts:s.docket.summary()};
   }
   function coversOrders(intake,edicts){
     const s=scopes.get(intake);
@@ -967,6 +1023,13 @@
           if(!p||e.key!=='edictTracker:'+p.id)return '';
         }
         proof.push(e.proof===undefined?[id,e.key,e.text]:[id,e.key,e.text,e.proof]);
+      }
+      for(const [id,offer] of s.projects){
+        const live=R.ProjectProgress.trialView(s.g,offer.id);
+        if(live?.proof===offer.proof){proof.push([id,offer.proof]);continue;}
+        const p=s.book&&projectReceipt(s,id,s.book.of(id));
+        if(!p)return '';
+        proof.push([id,offer.proof,p.saved,p.receipt]);
       }
       for(const [id,entries] of s.selected)for(const d of entries){
         const v=R.Pending.view(d.source);

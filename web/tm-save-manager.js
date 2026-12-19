@@ -88,7 +88,7 @@ var SaveManager = {
   configuredPhysicalParent: function(g) {
     var source=_configuredPhysicalArchiveParents.get(g);
     return source&&g===GM&&source.campaign===g._campaignId&&source.child===g._timelineId&&source.turn===g.turn
-      ? source.timeline : null;
+      ? {timeline:source.timeline,token:source.token} : null;
   },
 
   // Match the live desk calendar without assigning a date to unbound worlds or old saves without a calendar.
@@ -270,10 +270,11 @@ var SaveManager = {
       // only at the load commit boundary, after all asynchronous hydration.
       var quotaArchive = null, saved = record.gameState.GM, db = TM_SaveDB;
       var history = TM.Referee?.PublicHistory;
-      var physicalParent = source==='slot-0' && record.id==='slot_0' && record.type==='auto' &&
+      var sourceToken=source==='slot-0'?db.configuredSourceFromRecord?.(record):null;
+      var physicalParent = sourceToken && record.id==='slot_0' && record.type==='auto' &&
         record.campaignId && record.campaignId===saved?._campaignId && record.timelineId &&
         record.timelineId===saved._timelineId && record.turn===saved.turn
-        ? {campaign:record.campaignId,timeline:record.timelineId,turn:record.turn} : null;
+        ? {campaign:record.campaignId,timeline:record.timelineId,turn:record.turn,token:sourceToken} : null;
       if (slotKey === 'slot_0' && !newest && !TM.RefereeRehearsalStorage?.name && record.type === 'auto' &&
           record.id === 'slot_0' && record.turn === saved?.turn &&
           Number.isFinite(record.timestamp) && saved?._campaignId && saved._timelineId &&

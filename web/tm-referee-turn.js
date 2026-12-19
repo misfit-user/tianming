@@ -196,9 +196,9 @@
     return (async()=>{
       const {g,campaign,timeline}=selected.raw;
       try{
+        const parent=global.SaveManager?.configuredPhysicalParent?.(g);
         selected.archiveFence=await global.TM_SaveDB?.captureConfiguredTurnFence?.({
-          campaignId:campaign,timelineId:timeline,turn:selected.turn,
-          archiveParent:global.SaveManager?.configuredPhysicalParent?.(g)
+          campaignId:campaign,timelineId:timeline,turn:selected.turn,archiveParent:parent?.timeline,archiveSource:parent?.token
         });
       }catch(_){}
       if(!selected.current()||g.turn!==selected.turn||options.signal?.aborted)return {ok:false,state:'blocked'};

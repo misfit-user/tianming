@@ -179,6 +179,7 @@ var TM_SaveDB = (function() {
   // Native IDB events attest the outcome of a particular write guard. A
   // similarly named property on an exception is diagnostic, not authority.
   var _writeFailures = new WeakMap(), _refereeWriteConflicts = new WeakSet(), _configuredFences = new WeakMap();
+  var _configuredReadTokens = new WeakMap(), _configuredReadSources = new WeakMap();
   function _certifyWriteFailure(error, op, guard, outcome) {
     if (!error || (typeof error !== 'object' && typeof error !== 'function')) error = new Error(String(error));
     _writeFailures.set(error, { guard: guard, receipt: Object.freeze({ id: op.id, stage: op.stage, outcome: outcome, ...(op.reason ? { reason: op.reason } : {}) }) });
@@ -1075,11 +1076,12 @@ var TM_SaveDB = (function() {
 
   function _configuredRowWitness(row,id) {
     if (row==null) return null;
+    var versioned=/^[a-f0-9]{32}$/.test(row.archiveWriteVersion||'');
     if (row.id!==id || !Number.isSafeInteger(row.turn) || row.gameState==null ||
-        row._compressed===true && !/^[a-f0-9]{32}$/.test(row.archiveWriteVersion||'')) return undefined;
+        row._compressed===true && !versioned) return undefined;
     var head=JSON.stringify([row.id,row.type,row.turn,row.timestamp,row.campaignId,row.timelineId,
       row.snapshotId,row.commitState,row._compressed===true,row.archiveWriteVersion]);
-    var raw=row._compressed===true ? null : typeof row.gameState==='string' ? row.gameState : JSON.stringify(row.gameState);
+    var raw=versioned ? null : typeof row.gameState==='string' ? row.gameState : JSON.stringify(row.gameState);
     return {head:head,raw:raw};
   }
 
@@ -1102,6 +1104,19 @@ var TM_SaveDB = (function() {
           record.timelineId!==expect.timelineId&&record.timelineId!==expect.archiveParent)) return null;
     }
     if (expect.turn>1&&!before.slot_0) return null;
+    if (expect.archiveParent) {
+      // Ordinary slot reopening deliberately forked. The source is the
+      // exact physical primary this page consumed, not matching labels on
+      // a newer same-period write (or an imported/manual look-alike).
+      var loaded=_configuredReadSources.get(expect.archiveSource), primary=records[1], mirror=records[0];
+      if (!loaded || !primary || !mirror || loaded.turn!==expect.turn || loaded.campaign!==expect.campaignId ||
+          loaded.timeline!==expect.archiveParent || !_configuredRowMatches(loaded.witness,primary,'slot_0') ||
+          mirror.campaignId!==loaded.campaign || mirror.timelineId!==loaded.timeline ||
+          mirror.turn!==loaded.turn || mirror.type!=='auto' || primary.timestamp!==mirror.timestamp) return null;
+      if (primary.archiveWriteVersion || mirror.archiveWriteVersion) {
+        if (!primary.archiveWriteVersion || primary.archiveWriteVersion!==mirror.archiveWriteVersion) return null;
+      } else if (before.slot_0.raw!==before.autosave.raw) return null;
+    }
     var token=Object.freeze({});
     _configuredFences.set(token,{before:before,campaignId:expect.campaignId,timelineId:expect.timelineId,turn:expect.turn});
     return token;
@@ -1170,7 +1185,7 @@ var TM_SaveDB = (function() {
         // Blob 只能由 IndexedDB 结构化克隆安全保存。localStorage 的 JSON.stringify
         // 会把 Blob 变成 {}，因此降级路径必须保留原始 JSON 字符串。
         var isCompressed = !!(_available && _db && compressed !== jsonStr);
-        var archiveWriteVersion = isCompressed && _versionedOrdinarySlot(id) ? _newArchiveWriteVersion() : '';
+        var archiveWriteVersion = _db && _available && _versionedOrdinarySlot(id) ? _newArchiveWriteVersion() : '';
         var click = payload.state?._preEndturn;
         var first = meta?.turn === 1;
         var archivedClick = clickArchive && Number.isSafeInteger(meta?.turn) && meta.turn >= 1 &&
@@ -1301,8 +1316,8 @@ var TM_SaveDB = (function() {
       previousMetadata = await Promise.all(frozen.map(function(item) { return _get(SAVE_META_STORE, item.id); }));
       var payloads = await Promise.all(frozen.map(function(item) { return item.payloadPromise; }));
       var timestamp = Date.now();
-      var archiveWriteVersion = _available && _db && frozen.some(function(item,i) {
-        return _versionedOrdinarySlot(item.id) && payloads[i].compressed !== payloads[i].json;
+      var archiveWriteVersion = _available && _db && frozen.some(function(item) {
+        return _versionedOrdinarySlot(item.id);
       }) ? _newArchiveWriteVersion() : '';
       var records = [], refereeFence = null;
       if (options.configuredFence) {
@@ -1349,7 +1364,7 @@ var TM_SaveDB = (function() {
           commitState: item.meta.commitState || '',
           campaignId: item.meta.campaignId || '',
           timelineId: item.meta.timelineId || '',
-          ...(isCompressed && archiveWriteVersion && _versionedOrdinarySlot(item.id) ?
+          ...(archiveWriteVersion && _versionedOrdinarySlot(item.id) ?
             { archiveWriteVersion: archiveWriteVersion } : {}),
           ...(refereeArchive ? { refereeArchive: refereeArchive } : {}),
           ...(refereeFence && refereeFence.kind!=='configured' ? { refereeWriteId: transactionId } : {}),
@@ -1616,8 +1631,24 @@ var TM_SaveDB = (function() {
   function load(id) {
     return _ensureOpen().then(function() {
       return _get(SAVE_STORE, id);
-    }).then(_decodeSaveRecord);
+    }).then(function(record) {
+      if (id!=='slot_0'||!_available||!_db||rehearsalPartition||record?.type!=='auto')
+        return _decodeSaveRecord(record);
+      // Decode may return the same mutable object. Retain the reference to
+      // the native record we read before handing it to hydration/migrations.
+      var witness=_configuredRowWitness(record,id);
+      var nativeSource=witness&&{witness:witness,campaign:record.campaignId,timeline:record.timelineId,turn:record.turn};
+      return Promise.resolve(_decodeSaveRecord(record)).then(function(decoded) {
+        if (nativeSource&&decoded) {
+          var token=Object.freeze({});
+          _configuredReadSources.set(token,nativeSource);
+          _configuredReadTokens.set(decoded,token);
+        }
+        return decoded;
+      });
+    });
   }
+  function configuredSourceFromRecord(record) { return _configuredReadTokens.get(record) || null; }
 
   function _decodeSaveRecord(record) {
       if (!record) return null;
@@ -2103,6 +2134,7 @@ var TM_SaveDB = (function() {
     isolationShelf: isolationShelf,
     configuredQuotaArchiveMatches: configuredQuotaArchiveMatches,
     captureConfiguredTurnFence: captureConfiguredTurnFence,
+    configuredSourceFromRecord: configuredSourceFromRecord,
     readCommittedRefereeArchive: readCommittedRefereeArchive,
     readRefereeArchiveAfterLateCommit: readRefereeArchiveAfterLateCommit,
     readInitialRefereeArchive: readInitialRefereeArchive,

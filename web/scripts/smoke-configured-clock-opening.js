@@ -127,15 +127,23 @@ async function run(mode){
    }
    const sealedBefore=await read(),count=wires;
    const originalAi=c.P.ai;c.P.ai={...originalAi,key:''};
-   // The small synthetic hierarchy inherits an old numeric/stock fiscal
-   // incompatibility on month two (also reproduced before this slice).
-   // Keep natural Clock/SimTime/receipt, but isolate that unrelated levy
-   // only on the second boundary. First-month adoption uses the real ledger.
-   const cascade=c.CascadeTax?.collect;
-   if(cascade)c.CascadeTax.collect=function(...args){
-     if(g.clock.monthlySeq===1)return {}; // second-month clock-only coverage
-     return cascade.apply(this,args);
-   };
+   const taxPeriods=[],expensePeriods=[];
+   if(mode==='rollover-pair'){
+     const stableBooks=()=>JSON.stringify([g.guoku,g.neitang,g.fiscal,g._lastCascadeTaxTurn,g._lastFixedExpenseTurn]);
+     for(const [owner,periods] of [[c.CascadeTax,taxPeriods],[c.FixedExpense,expensePeriods]]){
+       const collect=owner.collect;
+       owner.collect=function(...args){
+         const turn=g.turn,result=collect.apply(this,args);
+         if(result?.ok){
+           periods.push(turn);
+           const beforeRepeat=stableBooks(),repeat=collect.apply(this,args);
+           assert.equal(repeat?.skipped,'already-collected-this-turn');
+           assert.equal(stableBooks(),beforeRepeat,'native duplicate must not collect or pay twice');
+         }
+         return result;
+       };
+     }
+   }
    const target=mode==='rollover-two-skipped'?60:30;
    let monthly=0;
    try{
@@ -229,6 +237,11 @@ async function run(mode){
        }
      }finally{c.P.ai=originalAi;}
      assert.equal(monthly,2);assert.equal(g.turn,3);assert.equal(g.clock.monthlySeq,2);
+     assert.deepEqual(taxPeriods,[1,2],'two actual levies, one per native period');
+     assert.deepEqual(expensePeriods,[1,2],'two actual fixed expense settlements, one per native period');
+     const realMonths=Array.from(g.guoku.history.monthly||[]).map(row=>row.turn);
+     assert.equal(realMonths.filter(t=>t===2).length,1);
+     assert.equal(realMonths.filter(t=>t===3).length,1);
      sheet=openNext();judge=configuredDayJudge(c,31,60,'',3);await desk.click(sheet,label);
      for(const row of (await read()).slice(0,2))assert.deepEqual(clocks(row),[3,60,60,begun+3]);
      assert.equal(g.clock.monthlySeq,2);

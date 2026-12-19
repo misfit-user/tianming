@@ -278,6 +278,30 @@
 
   // 合规率读侧归一（2026-10-16）：全仓口径是 0..1 比例；旧版 MinxinHardLinks 非统一分支曾写成百分数（85）→ splitCascadeAmount 乘上解额放大百倍（E.B 自建剧本真档 1.41 亿/回合）。>1.5 不可能是比例，按百分数折回（四位小数）并夹 0..1。
   function _complianceRatio(v, fallback) { var n = Number(v); if (v == null || v === '' || !isFinite(n)) return fallback; if (n > 1.5) n = Math.round(n * 100) / 10000; return Math.max(0, Math.min(1, n)); }
+  function _resumeRegionalLedger(ledger, archived, id, kind) {
+    if (ledger == null) return {};
+    if (typeof ledger === 'object' && !Array.isArray(ledger)) return ledger;
+    var number = typeof ledger === 'number' || typeof ledger === 'string' &&
+      /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(ledger.trim()) ? Number(ledger) : NaN;
+    if (!Number.isFinite(number)) {
+      var error = new Error('地方财政存量无法安全读取：' + (id || '?') + '.' + kind);
+      error.code = 'regional-fiscal-ledger-invalid';
+      error.fiscalPosting = true;
+      throw error;
+    }
+    // The old central-local view and the formal division share this book.
+    // Its scalar is the live *post-spend* stock. The displaced object is
+    // useful only for named accounting history, never for balances or a
+    // former available amount. Do not replay ledgerAudit or touch publicTreasury.
+    var restored = { stock:number };
+    if (archived && typeof archived === 'object' && !Array.isArray(archived)) {
+      ['unit','currency','thisTurnIn','thisTurnOut','lastTurnIn','lastTurnOut',
+        'sources','sinks','history','sourceDetails','sinkDetails'].forEach(function(key) {
+        if (Object.prototype.hasOwnProperty.call(archived,key)) restored[key] = clone(archived[key]);
+      });
+    }
+    return restored;
+  }
   function _ensureRegionFiscal(region, parentRegion, seen) {
     if (!region || typeof region !== 'object') return region;
 
@@ -323,9 +347,12 @@
     if (f.autonomyLevel === undefined) f.autonomyLevel = fd && fd.autonomyLevel !== undefined ? fd.autonomyLevel : 0.3;
     if (!f.peasantBurden) f.peasantBurden = { claimed: 0, actual: 0 };
     if (!f.ledgers) f.ledgers = {};
-    ['money', 'grain', 'cloth'].forEach(function(kind) {
-      if (!f.ledgers[kind]) f.ledgers[kind] = {};
-      var led = f.ledgers[kind];
+    var currencies = ['money', 'grain', 'cloth'];
+    var preparedLedgers = currencies.map(function(kind) {
+      return _resumeRegionalLedger(f.ledgers[kind],f._centralLocalLegacyLedgers?.[kind],region.id,kind);
+    });
+    currencies.forEach(function(kind,index) {
+      var led = f.ledgers[kind] = preparedLedgers[index];
       if (typeof led.stock !== 'number') led.stock = Number(led.stock || 0);
       if (typeof led.thisTurnIn !== 'number') led.thisTurnIn = Number(led.thisTurnIn || 0);
       if (typeof led.thisTurnOut !== 'number') led.thisTurnOut = Number(led.thisTurnOut || 0);

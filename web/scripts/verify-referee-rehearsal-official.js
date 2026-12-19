@@ -4,41 +4,20 @@ const fs=require('node:fs'),path=require('node:path');
 const B=require('./smoke-start-game-data-integrity');
 const {fixture}=require('./lib-storage-read-deadlines');
 const {fixedAnswer}=require('./lib-referee-rehearsal-answer');
+const {SONG_EVENT,SONG_CHOICE,officialRound,chooseSongCouncil}=require('./lib-referee-official-round');
 const scenarios={tianqi:['sc-tianqi7-1627','天启'],tang:['sc-tang840-840','晚唐'],song:['sc-jianyan1-1127-shaosong','绍宋']};
 const mode=process.argv[2]||'tang',bad=process.argv[3]==='bad-story';
 assert(scenarios[mode]);
-// The generic modal runs production markup, focus and click registration.
-// Only the innerHTML-created button (not materialized by the headless DOM) needs a node.
-function mountGenericModalButton(c){
-  const doc=c.document,create=doc.createElement,rendered=[];
-  doc.createElement=function(tag){
-    const node=create.call(this,tag);
-    if(String(tag).toLowerCase()!=='div')return node;
-    const query=node.querySelector;
-    let save=null;
-    node.querySelector=function(selector){
-      if(selector==='#gm-save-btn'&&node.id==='gm-overlay'&&node.innerHTML.includes('id="gm-save-btn"')){
-        if(!save){
-          save=create.call(doc,'button');save.id='gm-save-btn';
-          rendered.push(node);
-        }
-        return save;
-      }
-      return query.call(this,selector);
-    };
-    return node;
-  };
-  return rendered;
-}
 (async function verify(){
   const shelf=require('node:crypto').randomBytes(16).toString('hex');
   const [sid,prefix]=scenarios[mode],book=fixture(),c=B.loadGame(sid,book.c,{location:new URL('http://tm-referee-'+shelf+'.localhost:8372/index.html'),shelf}),R=c.TM.Referee;
   const S=R.Rehearsal;
-  const songEvent='rh_che_jia_nanxing';
-  const modals=mode==='song'?mountGenericModalButton(c):[];
+  const council=mode==='song'?SONG_CHOICE:'';
   c.P.ai.key='';delete c.P.ai.secondary;
-  c.fetch=async()=>{throw Error('no network in rehearsal fixture');};
-  c.callAIConversation=async()=>{throw Error('must not use configured transport');};
+  const blocked={fetch:0,legacyAI:0,conversation:0};
+  c.fetch=async()=>{blocked.fetch++;throw Error('no network in rehearsal fixture');};
+  c.callAI=async()=>{blocked.legacyAI++;throw Error('must not use configured model');};
+  c.callAIConversation=async()=>{blocked.conversation++;throw Error('must not use configured transport');};
   const src=path.resolve(__dirname,'../../scenarios');
   try{
     console.log('opening fresh isolated storage',sid);
@@ -64,7 +43,7 @@ function mountGenericModalButton(c){
     c.TM.Endturn.AgentMode.run=async()=>{ordinary++;throw Error('Agent is not part of this rehearsal');};
     console.log('preparing empty rehearsal allowance',sid);
     const announced=await S.stage(sid,({turn})=>{
-      const read=fixedAnswer(turn===2&&cut?{source,tool:cut.tool,badStory:bad}:{});
+      const read=fixedAnswer(turn===2&&cut?{source,tool:cut.tool,badStory:bad}:{council:turn===3?council:''});
       return (conv,opt)=>{answers++;return read(conv,opt);};
     });
     assert(announced.ok,JSON.stringify(announced));
@@ -106,8 +85,16 @@ function mountGenericModalButton(c){
       }finally{gates.isAiPrecisionEnabled=originalEnabled;c.callAI=planner;}
     }
     const execute=JSON.stringify([source+':0','execute']);
-    let slots;
+    let slots,day=c.TM.SimTime.now(c.GM);assert.equal(day,0);
     for(let t=1;t<4;t++){
+      if(t===3&&council){
+        const before=answers;const awaiting=S.request();
+        assert.equal(awaiting.originalCouncil,'awaiting-choice');assert(!awaiting.ready&&!awaiting.ticket);
+        chooseSongCouncil(c,S);
+        assert.equal(answers,before);assert.equal(c.GM.turn,3);
+        for(const row of await Promise.all(['autosave','slot_0'].map(id=>c.TM_SaveDB.load(id))))
+          assert(!row.gameState.GM.triggeredHistoryEvents[SONG_EVENT].refereeCouncil.decision,'the drawn choice did not seal a turn');
+      }
       console.log('adjudicating original period',sid,t);
       const a=S.request();assert(a.ready,JSON.stringify(a));
       const r=await S.run(a.ticket,{onCommitted:turn=>{assert.equal(turn,t+1);commits++;}});
@@ -128,28 +115,9 @@ function mountGenericModalButton(c){
         return;
       }
       assert.equal(r.state,'committed',JSON.stringify({r,last:c.GM._lastEndTurnRollback}));
-      if(mode==='song'){
-        const event=c.GM.rigidHistoryEvents.find(e=>e.id===songEvent);
-        assert(event&&event.branches.length===3);
-        const onclick="applyEventBranch('"+songEvent+"'";
-        const prompts=modals.filter(node=>node.innerHTML.includes(onclick));
-        const live=c.GM.triggeredHistoryEvents[songEvent];
-        if(t===1){assert.equal(prompts.length,0);assert.equal(live,undefined);}
-        if(t>=2){
-          assert.equal(live.turn,3);
-          assert.equal(prompts.length,1,'one real original history choice panel');
-          assert.equal(prompts[0].innerHTML.split(onclick).length-1,event.branches.length);
-          assert.equal(prompts[0].querySelector('#gm-save-btn').onclick,null);
-          assert.equal(live.branchApplied,undefined);
-          const chosen=new Set(event.branches.map(x=>event.name+'：'+x.name));
-          assert(!(c.GM.biannianItems||[]).some(x=>x.type==='history_event'&&chosen.has(x.title)),
-            'the original options were displayed, without choosing a historical branch');
-          if(t===2){
-            c.closeGenericModal(); // the original close action, not a branch decision
-            console.log('original history panel displayed and closed without a choice',songEvent);
-          }
-        }
-      }
+      const checked=officialRound(...slots,{turn:t,fromDay:day,council});
+      day=checked.day;assert.equal(c.TM.SimTime.now(c.GM),day);
+      console.log('official paired save verified',sid,t,'day',day);
       for(const slot of slots){
         const g=slot.gameState.GM;
         assert.equal(g.turn,t+1);
@@ -167,12 +135,13 @@ function mountGenericModalButton(c){
     }
     assert.equal(c.P.ai.key,'');assert.equal(ordinary,0);assert.equal(commits,3);assert(answers>3);
     assert.equal(fixedPlanning,cut?1:0);
+    assert.deepEqual(blocked,{fetch:0,legacyAI:0,conversation:0});
     const ticket=S.request().ticket;
     await c.fullLoadGame({gameState:slots[0].gameState},{source:'closed-rehearsal-fixture'});
     S.changed();
     assert.equal(c.GM.turn,4);assert.equal(S.isWorld(),false);
     assert.equal((await S.run(ticket)).state,'blocked');
     assert.equal(c.TM.PoliticalActions.flush(),0);
-    console.log('PASS official three-round rehearsal: original entry, exact action/receipt, neutral history, mirrored saves and reload revokes',sid);
+    console.log('PASS official three-round rehearsal: original entry, exact action/receipt, neutral history, mirrored saves and reload revokes',sid,JSON.stringify({day,answers,blocked}));
   }finally{B.stop();}
 })().then(()=>process.exit(0),e=>{console.error(e.stack);process.exit(1);});

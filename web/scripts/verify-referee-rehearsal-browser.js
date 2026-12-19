@@ -3,6 +3,7 @@
 // separately from the repository; this runner always makes a new BrowserContext.
 const assert=require('node:assert/strict'),http=require('node:http'),fs=require('node:fs'),path=require('node:path');
 const {fixedAnswer}=require('./lib-referee-rehearsal-answer');
+const {SONG_SCENARIO,SONG_TITLE,SONG_CHOICE,officialRound}=require('./lib-referee-official-round');
 const root=path.resolve(__dirname,'..');
 const officialAssets=process.env.REFEREE_NEWUI_ASSETS&&path.resolve(process.env.REFEREE_NEWUI_ASSETS);
 if(!fs.existsSync(path.join(root,'ui/assets/map/dem.png'))&&(!officialAssets||!fs.existsSync(path.join(officialAssets,'map/dem.png'))))
@@ -25,7 +26,7 @@ const server=http.createServer((req,res)=>{
   catch(_){res.writeHead(400);return res.end();}
   if(rel==='__referee_fixture_answer.js'&&req.headers.host?.split(':')[0]===previewHost){
     res.writeHead(200,{'Content-Type':'application/javascript','Cache-Control':'no-store'});
-    return res.end('window.__fixedRehearsalFixture=('+fixedAnswer.toString()+');');
+    return res.end('window.__fixedRehearsalFixture=('+fixedAnswer.toString()+');window.__officialRound=('+officialRound.toString()+');');
   }
   if(rel==='__referee_fixture_shelf.html'){
     res.writeHead(200,{'Content-Type':'text/html','Cache-Control':'no-store','Content-Security-Policy':"default-src 'self'; connect-src 'self'"});
@@ -46,8 +47,8 @@ const server=http.createServer((req,res)=>{
 });
 async function main(){
   const {chromium}=require(path.join(browserTools,'node_modules','playwright-core'));
-  const pack=require(path.join(browserTools,'node_modules','@sparticuz','chromium'));
-  const executablePath=process.env.REFEREE_CHROME||await pack.executablePath();
+  const executablePath=process.env.REFEREE_CHROME||
+    await require(path.join(browserTools,'node_modules','@sparticuz','chromium')).executablePath();
   await new Promise((resolve,reject)=>server.once('error',reject).listen(0,'127.0.0.1',resolve));
   const ordinaryOrigin='http://127.0.0.1:'+server.address().port;
   const origin='http://'+previewHost+':'+server.address().port;
@@ -110,18 +111,19 @@ async function main(){
     await launch.getByText('收卷',{exact:true}).click();
     await launch.waitFor({state:'hidden'});
     await page.addScriptTag({url:origin+'/__referee_fixture_answer.js'});
-    const mounted=await page.evaluate(async sid=>{
+    const council=sid===SONG_SCENARIO?SONG_CHOICE:'';
+    const mounted=await page.evaluate(async ({sid,council})=>{
       if(P.ai?.key||P.ai?.secondary?.key)throw Error('expected a fresh no-key profile');
       window.__rehearsalFixture={requests:0,binds:0,events:0,autoAnnals:0};
       window.__newui.game.on('game:turn-result',()=>window.__rehearsalFixture.autoAnnals++);
       window.__newui.game.on('game:advanced',()=>window.__rehearsalFixture.events++);
       const modelFactory=window.__fixedRehearsalFixture;
-      return await TM.Referee.Rehearsal.stage(sid,()=>{
+      return await TM.Referee.Rehearsal.stage(sid,({turn})=>{
         window.__rehearsalFixture.binds++;
-        const answer=modelFactory();
+        const answer=modelFactory({council:turn===3?council:''});
         return (c,o)=>{window.__rehearsalFixture.requests++;return answer(c,o);};
       });
-    },sid);
+    },{sid,council});
     assert.equal(mounted.ok,true,mounted.reason);
     await open();
     const needle={'sc-tianqi7-1627':'天启','sc-tang840-840':'晚唐','sc-jianyan1-1127-shaosong':'绍宋'}[sid];
@@ -150,15 +152,52 @@ async function main(){
     const annals=page.getByRole('dialog',{name:'史官实录',exact:true});
     await control.click();await ask.waitFor();await ask.getByText('收卷',{exact:true}).click();await ask.waitFor({state:'hidden'});
     assert.equal(await page.evaluate(()=>__rehearsalFixture.requests),0);
-    let oldMarker;
+    let oldMarker,day=await page.evaluate(()=>TM.SimTime.now(GM));
+    assert.equal(day,0);
     for(let turn=1;turn<=3;turn++){
       if(turn===2)oldMarker=await normalWrite(8);
       await control.click();await ask.waitFor();
+      if(turn===3&&council){
+        const requests=await page.evaluate(()=>__rehearsalFixture.requests);
+        const slots=()=>page.evaluate(()=>Promise.all(['slot_0','autosave'].map(async k=>{
+          const row=await TM_SaveDB.load(k);return [row.refereeWriteId,row.turn,row.refereeArchive?.checksum];
+        })));
+        const before=await slots();
+        assert.equal(await ask.getByText('确认预演本回合',{exact:true}).count(),0,'the due original prevents turn submission');
+        await ask.getByRole('button',{name:'去「政」选原议',exact:true}).click();
+        const politics=page.getByRole('dialog',{name:'御案时政',exact:true});
+        const original=page.getByRole('dialog',{name:SONG_TITLE,exact:true});
+        await politics.waitFor();
+        await politics.locator('button.iss-card').filter({hasText:SONG_TITLE}).click();
+        await original.waitFor();
+        const options=original.locator('button.iss-choice');
+        assert.equal(await options.count(),3,'the actual original choices, not a generic modal');
+        const choose=options.filter({hasText:council});
+        assert.equal(await choose.count(),1);
+        await choose.click();await original.waitFor({state:'hidden'});
+        await politics.locator('button.iss-card').filter({hasText:SONG_TITLE}).click();
+        await original.waitFor();
+        assert.match(await original.innerText(),/原选择回执/);
+        assert.equal(await original.getByText(council,{exact:true}).count(),1);
+        assert.equal(await options.count(),0);
+        await original.getByRole('button',{name:'收卷',exact:true}).click();await original.waitFor({state:'hidden'});
+        await politics.getByRole('button',{name:'收卷',exact:true}).click();await politics.waitFor({state:'hidden'});
+        assert.equal(await page.evaluate(()=>__rehearsalFixture.requests),requests,'choosing is a local player action');
+        assert.deepEqual(await slots(),before,'choosing does not seal another turn');
+        await control.click();await ask.waitFor();
+      }
       await ask.getByText('确认预演本回合',{exact:true}).click();
       const report=page.getByRole('dialog',{name:'预演回报',exact:true});
       await report.waitFor({state:'visible',timeout:180000});
       assert.match(await report.innerText(),/已按原回执核对/);
       assert.equal(await page.evaluate(()=>GM.turn),turn+1);
+      const round=await page.evaluate(async ({turn,fromDay,council})=>{
+        const slots=await Promise.all(['slot_0','autosave'].map(k=>TM_SaveDB.load(k)));
+        const proof=__officialRound(...slots,{turn,fromDay,council});
+        if(TM.SimTime.now(GM)!==proof.day)throw Error('current clock differs from paired saves');
+        return proof;
+      },{turn,fromDay:day,council});
+      day=round.day;
       assert.equal(await page.evaluate(()=>__rehearsalFixture.autoAnnals),0);
       assert.equal(await annals.isVisible(),false,'an isolated commit never automatically opens Annals');
       const samePage=await page.evaluate(t=>{
@@ -174,7 +213,7 @@ async function main(){
       assert.equal(await page.evaluate(()=>__rehearsalFixture.autoAnnals),0);
       await annals.getByRole('button',{name:'收卷',exact:true}).click();
       await annals.waitFor({state:'hidden'});
-      console.log('clicked, committed, and explicitly opened original Annals panel',sid,turn);
+      console.log('clicked, committed, and explicitly opened original Annals panel',sid,turn,'day',day);
     }
     const evidence=await page.evaluate(async()=>{
       const a=await TM_SaveDB.load('autosave'),b=await TM_SaveDB.load('slot_0');
@@ -183,12 +222,14 @@ async function main(){
       const s=ga.shijiHistory.filter(x=>x.generatedBy==='endturn.referee-receipts');
       const before=__rehearsalFixture.requests;
       const loaded=await window.__newui.game.saves.load('slot:0');
-      return {turns:[ga.turn,gb.turn,GM.turn],same:ga._timelineId===gb._timelineId,keyless:!(P.ai?.key||P.ai?.secondary?.key),
+      return {turns:[ga.turn,gb.turn,GM.turn],days:[ga._tmTime?.currentDay,gb._tmTime?.currentDay,TM.SimTime.now(GM)],
+        same:ga._timelineId===gb._timelineId,keyless:!(P.ai?.key||P.ai?.secondary?.key),
         records:s.length,safe:s.every(x=>x.shizhengji===TM.Referee.PublicHistory.text&&!x.refereeReceipts?.length),
         noTrialAfterRead:!TM.Referee.Rehearsal.isWorld()&&!TM.Referee.Rehearsal.state().ready,loaded,
         noNewReply:before===__rehearsalFixture.requests,driver:__rehearsalFixture};
     });
     assert.deepEqual(evidence.turns,[4,4,4]);
+    assert.deepEqual(evidence.days,[day,day,day]);
     assert(evidence.same&&evidence.keyless&&evidence.loaded&&evidence.safe&&evidence.noTrialAfterRead&&evidence.noNewReply,JSON.stringify(evidence));
     assert.equal(evidence.records,3);assert.equal(evidence.driver.binds,3);assert.equal(evidence.driver.events,3);
     const normal=await ordinary.evaluate(async()=>{

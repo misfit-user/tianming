@@ -5,14 +5,16 @@ const {scripted}=require('./verify-referee-turn-official');
 const {restoreFixture}=require('./smoke-referee-portable-memos');
 const {tick}=require('./lib-storage-read-deadlines');
 const {h,pick,text,load}=require('./smoke-referee-native-edict-archive');
+const {SONG_CHOICE,officialRound,chooseSongCouncil}=require('./lib-referee-official-round');
+const {fixedAnswer}=require('./lib-referee-rehearsal-answer');
 const plain=x=>JSON.parse(JSON.stringify(x)),noop=()=>{};
 const id='rh_che_jia_nanxing',sid='sc-jianyan1-1127-shaosong';
 function official(){
   const file=fs.readFileSync(path.join(__dirname,'../scenarios/shaosong-jianyan-1127.js'),'utf8'),start=file.indexOf('{"id":"'+id+'"'),end=file.indexOf('},{"id":',start)+1;
   assert(start>=0&&end>start);return JSON.parse(file.slice(start,end));
 }
-async function opening(which,abort=false,changeAtStage=null,oldLayout=false){
-  const source=official(),{c,game:g,db,B,...w}=await enter({scenarioId:sid,actorId:'char_jianyan1_01',actorName:'赵构'});
+async function opening(which,abort=false,changeAtStage=null,oldLayout=false,officialDriver=false){
+  const source=official(),{c,game:g,db,B,...w}=await enter({scenarioId:sid,actorId:'char_jianyan1_01',actorName:'赵构',archiveDigest:officialDriver});
   c.load('tm-history-events.js');
   c.load('tm-tianji.js');
   c.load('tm-player-core.js');
@@ -29,7 +31,13 @@ async function opening(which,abort=false,changeAtStage=null,oldLayout=false){
     if(option.id==='referee-chronicle')assert.doesNotMatch(JSON.stringify(conversation),/原选择回执|纳宗泽议/);
   });
   const update=c._endTurn_updateSystems;
-  c._endTurn_updateSystems=async(...args)=>{c.processBiannian();await update(...args);c.checkHistoryEvents();c.TMTianji.update(c.GM);};
+  if(officialDriver)c.load('tm-sim-time.js');
+  c._endTurn_updateSystems=async(...args)=>{
+    const time=c.TM.SimTime,interval=officialDriver&&time.prepare(c.GM);
+    c.processBiannian();await update(...args);
+    if(officialDriver)assert(time.commit(c.GM,interval).ok);
+    c.checkHistoryEvents();c.TMTianji.update(c.GM);
+  };
   const settle=async()=>assert.equal((await B.run(B.request().ticket)).state,'committed',w.errors.join('\n'));
   const book=()=>c.readRefereeSongCouncil?.();
   const actual=world=>Object.fromEntries(Object.entries(world.vars).map(([k,v])=>[k,v.value]));
@@ -75,6 +83,27 @@ async function opening(which,abort=false,changeAtStage=null,oldLayout=false){
   const before=(await db.api.load('slot_0')).gameState.GM;
   assert(before.triggeredHistoryEvents[id]?.refereeCouncil&&!before.triggeredHistoryEvents[id].refereeCouncil.decision);
   assert.deepEqual(actual(before),start);
+  if(officialDriver){
+    const pair=()=>Promise.all(['slot_0','autosave'].map(k=>db.api.load(k)));
+    const priorDay=officialRound(...await pair(),{turn:2,fromDay:30,council:SONG_CHOICE}).day;
+    assert.equal(priorDay,60);
+    chooseSongCouncil(c,B);
+    assert.equal(w.asks(),asked);assert.equal(w.factories(),factories);
+    const previous=await pair();
+    assert(!previous[0].gameState.GM.triggeredHistoryEvents[id].refereeCouncil.decision);
+    assert(!previous[1].gameState.GM.triggeredHistoryEvents[id].refereeCouncil.decision);
+    const fixtureAnswer=fixedAnswer({council:SONG_CHOICE});
+    w.hook(fixtureAnswer);
+    await settle();
+    const next=await pair();
+    const witness=officialRound(...next,{turn:3,fromDay:priorDay,council:SONG_CHOICE});
+    assert.equal(witness.day,90);
+    assert.notEqual(witness.writeId,previous[0].refereeWriteId);
+    const corrupt=plain(next[1]);corrupt.gameState.GM.triggeredHistoryEvents[id].refereeCouncil.decision.index=1;
+    assert.throws(()=>officialRound(next[0],corrupt,{turn:3,fromDay:60,council:SONG_CHOICE}),/original private choice/);
+    assert.equal(w.online(),0);
+    return;
+  }
   if(which===0&&!changeAtStage){
     const node=g.triggeredHistoryEvents[id],original=node.refereeCouncil;
     const slots=['slot_0','autosave','pre_endturn'];
@@ -504,6 +533,7 @@ async function toggleFlow(failure=null){
   assert(!c.readRefereeSongCouncil()?.token);assert.equal(B.ownsView(copy,c.P),false);assert.equal(w.online(),0);
 }
 (async()=>{
+  if(process.argv.includes('--official-driver')){await opening(2,false,null,false,true);console.log('PASS shared original Song acceptance driver');return;}
   await toggleFlow("write-race");
   await toggleFlow("save");
   await toggleFlow("late-commit");
@@ -512,6 +542,7 @@ async function toggleFlow(failure=null){
   await toggleFlow("corrupt");
   await toggleFlow();
   await toggleFlow("reload");
+  await opening(2,false,null,false,true);
   for(const i of [0,1,2])await opening(i);
   await opening(1,false,null,true);
   await opening(1,true);

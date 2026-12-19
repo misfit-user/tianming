@@ -1,0 +1,284 @@
+// 剧本工坊 · 工作本。
+// 打开时得到一份深拷贝的运行时剧本（clone），此后一切编辑只改它的具体路径（overlay）：
+// 编辑器不认识的键原样留在原处，导出就是这份对象本身，键序不动。
+// 每笔编辑是一笔事务（若干原子操作），可撤销、可重做；修订号随事务递增，租约（文档身份 + 修订号）
+// 供国师判断「案卷是否还是那份、有没有被改过」。
+import { parse, format, get, has, isSafe } from './path.js';
+
+const own = (o, k) => o != null && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k);
+let seq = 0;
+const token = () => 'ws-' + Date.now().toString(36) + '-' + (++seq).toString(36);
+
+// 删去对象的某键后要能放回原位：重排键序（就地，保留对象身份）
+function insertKeyAt(obj, key, value, pos) {
+  const entries = Object.keys(obj).map((k) => [k, obj[k]]);
+  entries.splice(Math.max(0, Math.min(pos, entries.length)), 0, [key, value]);
+  for (const [k] of entries) delete obj[k];
+  for (const [k, v] of entries) obj[k] = v;
+}
+
+function hostOf(root, segs, what) {
+  const host = get(root, segs.slice(0, -1));
+  if (host == null || typeof host !== 'object') throw new Error(what + '：上级不存在（' + format(segs.slice(0, -1)) + '）');
+  return host;
+}
+
+function checkPath(path) {
+  if (!isSafe(path)) throw new Error('不安全的路径：' + format(path));
+  const segs = parse(path);
+  if (!segs.length) throw new Error('不能对整卷做这一步');
+  return segs;
+}
+
+// ---- 原子操作：正做与反做 ----
+function doOp(root, op) {
+  const { segs } = op;
+  if (op.t === 'set') {
+    const host = hostOf(root, segs, '改值');
+    host[segs[segs.length - 1]] = op.after;
+  } else if (op.t === 'del') {
+    const host = hostOf(root, segs, '删键');
+    delete host[segs[segs.length - 1]];
+  } else if (op.t === 'ins') {
+    const arr = get(root, segs);
+    arr.splice(op.index, 0, op.value);
+  } else if (op.t === 'rm') {
+    const arr = get(root, segs);
+    arr.splice(op.index, 1);
+  } else if (op.t === 'mv') {
+    const arr = get(root, segs);
+    const [item] = arr.splice(op.from, 1);
+    arr.splice(op.to, 0, item);
+  }
+}
+
+function undoOp(root, op) {
+  const { segs } = op;
+  if (op.t === 'set') {
+    const host = hostOf(root, segs, '撤销');
+    const key = segs[segs.length - 1];
+    if (op.had) host[key] = op.before;
+    else delete host[key];
+  } else if (op.t === 'del') {
+    const host = hostOf(root, segs, '撤销');
+    insertKeyAt(host, segs[segs.length - 1], op.before, op.pos);
+  } else if (op.t === 'ins') {
+    get(root, segs).splice(op.index, 1);
+  } else if (op.t === 'rm') {
+    get(root, segs).splice(op.index, 0, op.value);
+  } else if (op.t === 'mv') {
+    const arr = get(root, segs);
+    const [item] = arr.splice(op.to, 1);
+    arr.splice(op.from, 0, item);
+  }
+}
+
+// 一个操作动到的路径（给界面判断要不要重画）：改值、删键是那一处，列表增删挪是那一列
+const touched = (op) => format(op.segs);
+
+const UNDO_LIMIT = 400;
+const COALESCE_MS = 1800;
+
+export function createDoc(scenario, meta = {}) {
+  if (!scenario || typeof scenario !== 'object' || Array.isArray(scenario)) throw new Error('剧本必须是一个对象');
+  const id = token();
+  const sc = scenario;
+  let revision = 0;
+  let undo = [], redo = [];
+  let entrySeq = 0;
+  let savedId = 'base';
+  const listeners = new Map();
+
+  const stateId = () => (undo.length ? undo[undo.length - 1].id : 'base');
+
+  function emit(type, payload) {
+    for (const fn of listeners.get(type) || []) {
+      try { fn(payload); } catch (err) { console.error('[workshop] 监听出错', err); }
+    }
+  }
+
+  function makeTx() {
+    const ops = [];
+    const tx = {
+      ops,
+      set(path, value) {
+        const segs = checkPath(path);
+        const host = hostOf(sc, segs, '改值');
+        const key = segs[segs.length - 1];
+        if (Array.isArray(host) && (typeof key !== 'number' || key > host.length)) throw new Error('数组下标不对：' + format(segs));
+        const had = own(host, key);
+        const before = had ? host[key] : undefined;
+        if (had && before === value) return tx;
+        const op = { t: 'set', segs, had, before, after: value };
+        doOp(sc, op);
+        ops.push(op);
+        return tx;
+      },
+      remove(path) {
+        const segs = checkPath(path);
+        const host = hostOf(sc, segs, '删除');
+        const key = segs[segs.length - 1];
+        if (Array.isArray(host)) {
+          if (typeof key !== 'number' || key >= host.length) throw new Error('没有这一项：' + format(segs));
+          const op = { t: 'rm', segs: segs.slice(0, -1), index: key, value: host[key] };
+          doOp(sc, op);
+          ops.push(op);
+          return tx;
+        }
+        if (!own(host, key)) return tx;
+        const op = { t: 'del', segs, before: host[key], pos: Object.keys(host).indexOf(String(key)) };
+        doOp(sc, op);
+        ops.push(op);
+        return tx;
+      },
+      insert(path, index, value) {
+        const segs = parse(path);
+        if (!isSafe(segs)) throw new Error('不安全的路径：' + format(segs));
+        const arr = get(sc, segs);
+        if (!Array.isArray(arr)) throw new Error('不是列表：' + format(segs));
+        const at = index == null ? arr.length : Math.max(0, Math.min(Number(index), arr.length));
+        const op = { t: 'ins', segs, index: at, value };
+        doOp(sc, op);
+        ops.push(op);
+        return tx;
+      },
+      move(path, from, to) {
+        const segs = parse(path);
+        const arr = get(sc, segs);
+        if (!Array.isArray(arr)) throw new Error('不是列表：' + format(segs));
+        if (from === to || from < 0 || to < 0 || from >= arr.length || to >= arr.length) return tx;
+        const op = { t: 'mv', segs, from, to };
+        doOp(sc, op);
+        ops.push(op);
+        return tx;
+      }
+    };
+    return tx;
+  }
+
+  // label：给人看的一句话；opts.kind（edit / guoshi / atlas / import）、opts.origin（发起的部件，界面据此不打断自己）、
+  // opts.coalesce（同一键在短时内连续改同一处，只记一笔——打字不会撑满撤销栈）
+  function transact(label, fn, opts = {}) {
+    const tx = makeTx();
+    try {
+      fn(tx);
+    } catch (err) {
+      for (let i = tx.ops.length - 1; i >= 0; i--) undoOp(sc, tx.ops[i]);
+      throw err;
+    }
+    if (!tx.ops.length) return null;
+    const now = Date.now();
+    const top = undo[undo.length - 1];
+    const paths = tx.ops.map(touched);
+    if (opts.coalesce && top && !redo.length && top.coalesce === opts.coalesce && now - top.at < COALESCE_MS
+      && top.ops.length === 1 && tx.ops.length === 1 && top.ops[0].t === 'set' && tx.ops[0].t === 'set'
+      && format(top.ops[0].segs) === format(tx.ops[0].segs) && top.id !== savedId) {
+      top.ops[0].after = tx.ops[0].after;
+      top.at = now;
+      revision++;
+      emit('change', { kind: 'edit', entry: top, paths, origin: opts.origin || null });
+      return top;
+    }
+    const entry = { id: 'e' + (++entrySeq), label: String(label || '编辑'), kind: opts.kind || 'edit', at: now, ops: tx.ops, origin: opts.origin || null, coalesce: opts.coalesce || null, meta: opts.meta || null };
+    undo.push(entry);
+    if (undo.length > UNDO_LIMIT) undo.splice(0, undo.length - UNDO_LIMIT);
+    redo = [];
+    revision++;
+    emit('change', { kind: 'edit', entry, paths, origin: opts.origin || null });
+    return entry;
+  }
+
+  function stepBack() {
+    const entry = undo.pop();
+    if (!entry) return null;
+    for (let i = entry.ops.length - 1; i >= 0; i--) undoOp(sc, entry.ops[i]);
+    redo.push(entry);
+    revision++;
+    emit('change', { kind: 'undo', entry, paths: entry.ops.map(touched), origin: null });
+    return entry;
+  }
+
+  function stepForward() {
+    const entry = redo.pop();
+    if (!entry) return null;
+    for (const op of entry.ops) doOp(sc, op);
+    undo.push(entry);
+    revision++;
+    emit('change', { kind: 'redo', entry, paths: entry.ops.map(touched), origin: null });
+    return entry;
+  }
+
+  const doc = {
+    id,
+    meta: Object.assign({}, meta),
+    get scenario() { return sc; },
+    get revision() { return revision; },
+    get(path) { return get(sc, path); },
+    has(path) { return has(sc, path); },
+    transact,
+    set(path, value, label, opts) { return transact(label || '改 ' + format(path), (tx) => tx.set(path, value), opts); },
+    remove(path, label, opts) { return transact(label || '删 ' + format(path), (tx) => tx.remove(path), opts); },
+    insert(path, index, value, label, opts) { return transact(label || '增 ' + format(path), (tx) => tx.insert(path, index, value), opts); },
+    move(path, from, to, label, opts) { return transact(label || '挪 ' + format(path), (tx) => tx.move(path, from, to), opts); },
+    // 取另一份剧本的若干顶层键（国师整笔改动）：键序不动，未列出的键原样
+    replaceKeys(next, keys, label, opts = {}) {
+      return transact(label, (tx) => {
+        for (const k of keys) {
+          if (own(next, k)) tx.set([k], next[k]);
+          else tx.remove([k]);
+        }
+      }, Object.assign({ kind: 'guoshi' }, opts));
+    },
+    // 取另一份剧本上若干路径的值（舆图命令的路径清单）
+    applyPaths(next, paths, label, opts = {}) {
+      return transact(label, (tx) => {
+        for (const p of paths) {
+          const segs = parse(p);
+          if (has(next, segs)) tx.set(segs, get(next, segs));
+          else if (has(sc, segs)) tx.remove(segs);
+        }
+      }, Object.assign({ kind: 'atlas' }, opts));
+    },
+    undo: stepBack,
+    redo: stepForward,
+    canUndo: () => undo.length > 0,
+    canRedo: () => redo.length > 0,
+    history() {
+      const row = (e, done) => ({ id: e.id, label: e.label, kind: e.kind, at: e.at, count: e.ops.length, done });
+      return { done: undo.map((e) => row(e, true)), undone: redo.slice().reverse().map((e) => row(e, false)) };
+    },
+    // 撤销到（含）某笔之前
+    undoTo(entryId) {
+      if (!undo.some((e) => e.id === entryId)) return 0;
+      let n = 0;
+      while (undo.length) {
+        const top = undo[undo.length - 1];
+        stepBack();
+        n++;
+        if (top.id === entryId) break;
+      }
+      return n;
+    },
+    lease() { return { doc: id, revision }; },
+    isLeaseCurrent(lease, unchanged) {
+      return !!lease && lease.doc === id && (!unchanged || lease.revision === revision);
+    },
+    dirty: () => stateId() !== savedId,
+    markSaved() { savedId = stateId(); emit('saved', { revision }); },
+    // 自打开以来记下的编辑笔数（撤销了的不算）
+    editCount: () => undo.length,
+    // 自打开以来改过的路径（撤销了的不算）：界面据此在改过的行前点朱
+    touchedPaths() {
+      const out = new Set();
+      for (const e of undo) for (const op of e.ops) out.add(touched(op));
+      return out;
+    },
+    toJSON(space = 2) { return JSON.stringify(sc, null, space); },
+    on(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type).add(fn);
+      return () => listeners.get(type).delete(fn);
+    }
+  };
+  return doc;
+}

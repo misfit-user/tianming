@@ -6805,6 +6805,11 @@
       "size": 8356
     },
     {
+      "path": "ui/adapter/workshop-fields.js",
+      "sha256": "f270f9efca79c8f494d04fe45d65b5d6d5540573e609184474e5c31ece9d5aad",
+      "size": 20736
+    },
+    {
       "path": "ui/adapter/yingzao.js",
       "sha256": "fbffcbc8015e821ff7dcfcd25e03845f3c37f5e56c30c123bafc9d9fe328dc5b",
       "size": 7574
@@ -7553,6 +7558,36 @@
       "path": "ui/screens/xunren.js",
       "sha256": "4b1f8c59c704e7a04f2cc65b81336d84e7ae239794a27f9e58ed6bafb0d18c1a",
       "size": 13064
+    },
+    {
+      "path": "ui/workshop/model/catalog.js",
+      "sha256": "daccee1151e756399f520bdb9c7094d6e4c41412f6fb6a1b039e6d97200fcbc9",
+      "size": 20184
+    },
+    {
+      "path": "ui/workshop/model/dialect.js",
+      "sha256": "8ca96b0872515518fd2bcea78c77fa828012b7e9edcda7c5ae7defb3faadf2a9",
+      "size": 3243
+    },
+    {
+      "path": "ui/workshop/model/doc.js",
+      "sha256": "c22d8ce2eae699c68b0fa6334bf2b7bd3119e6ccd9afb889c5ac3f16cf648834",
+      "size": 11220
+    },
+    {
+      "path": "ui/workshop/model/folio.js",
+      "sha256": "529a9f1d2ad0e393b1d3bf6606871bf1708e86500c8925df070f04cf7be75c5d",
+      "size": 5429
+    },
+    {
+      "path": "ui/workshop/model/labels.js",
+      "sha256": "be85f5fbaf0401785ebc4a15be5b9d4226e72dea4be4c4021f65bd3130854619",
+      "size": 28344
+    },
+    {
+      "path": "ui/workshop/model/path.js",
+      "sha256": "7212660461b3e71d6f7e07b77a50f9fdc6187c45e883959afccdaa7b047418b7",
+      "size": 1883
     },
     {
       "path": "vendor/models/README.md",

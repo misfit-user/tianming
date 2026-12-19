@@ -22,13 +22,15 @@ export function openAnnals({ game, profile, idx = null, onArchive, onOriginalCou
   const clearProof = () => {
     for(const node of [proof,review,courier,carry,failure]){node.hidden=true;replaceChildren(node);}
   };
-  const readProof = () => invalidated || !cur ? null : game.refereeTrial?.readPublicAnnals?.(cur.idx,cur.turn);
+  const readProof = audit => invalidated || !cur ? null : game.refereeTrial?.readPublicAnnals?.(cur.idx,cur.turn,audit);
   function renderProof() {
     const fact=readProof();
     if(!fact){proof.hidden=true;replaceChildren(proof);return;}
     proof.hidden=false;
     replaceChildren(proof,proofOpen?
-      h('section.an-page', h('h5','原账旁证'),h('p',fact),h('small','只据原公开诏令及真实回执；记的是当时，不是现在名额。')):
+      h('section.an-page', h('h5','原账旁证'),h('p',fact),
+        readProof(true)===true?h('p','本件已独立核账。'):null,
+        h('small','只据原公开诏令及真实回执；记的是当时，不是现在名额。')):
       h('button.q-yapai',{type:'button',onclick:()=>{
         if(invalidated||j?.closing)return;
         proofOpen=true;

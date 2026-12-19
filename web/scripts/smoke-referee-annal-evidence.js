@@ -73,12 +73,15 @@ async function lateReceipt(){
   const write=pending();assert(write);
   assert.equal(w.game.shijiHistory[0].turn,1);
   assert.equal(B.readPublicAnnals(0,1),null,'working state already contains the annal but the durable pair is pending');
+  assert.equal(B.readPublicAnnals(0,1,true),null);
   assert.equal(db.fire(60000),1);assert.equal(db.fire(5000),1);
   assert.equal((await playing).state,'unconfirmed',w.errors.join('\n'));
   assert.equal(B.readPublicAnnals(0,1),null,'durability unknown is not a finished public record');
+  assert.equal(B.readPublicAnnals(0,1,true),null);
   write.complete();await tick();await c.TM.Endturn.SaveReconcile.check();
   assert.equal(c.TM.Endturn.SaveReconcile.status().state,'committed');
   assert.equal(B.readPublicAnnals(0,1),fixed);
+  assert.equal(B.readPublicAnnals(0,1,true),true);
 }
 async function main(){
   const w=await setup(),{c,game}=w;
@@ -88,6 +91,35 @@ async function main(){
   assert.equal((await B.run(B.request().ticket)).state,'committed',w.errors.join('\n'));
   assert.equal(B.readPublicAnnals(0,1),fixed);
   assert.equal(B.readPublicAnnals(0,2),null);
+  const marker=g=>g._edictTracker.find(x=>x.id===w.id).outcomes[0]._refereeReceipt;
+  const memo=g=>(g._aiMemory||g._savedAiMemory).find(x=>x._refereeCloseout);
+  const seal={schema:1,campaign:game._campaignId,shelf:B.partition(),turn:1,edict:w.id,
+    matter:marker(game).matter,receipt:marker(game).number,before:350,after:370};
+  const checkAudit=()=>B.readPublicAnnals(0,1,true);
+  assert.equal(checkAudit(),true);
+  for(const slot of ['slot_0','autosave']){
+    const saved=(await w.db.api.load(slot)).gameState.GM;
+    assert.deepEqual(copy(marker(saved).independent),seal);
+    assert.deepEqual(copy(memo(saved)._refereeCloseout.quotaAudit),seal);
+  }
+  for(const mutate of [
+    g=>delete marker(g).independent,
+    g=>delete memo(g)._refereeCloseout.quotaAudit,
+    g=>{marker(g).independent.receipt='r999';},
+    g=>{memo(g)._refereeCloseout.quotaAudit.before=351;},
+    g=>{memo(g)._refereeCloseout.quotaAudit.side='elsewhere';},
+    g=>{g._campaignId='different';},
+    g=>{marker(g).independent.shelf='8'.repeat(32);memo(g)._refereeCloseout.quotaAudit.shelf='8'.repeat(32);},
+    g=>{memo(g).private=true;}
+  ]){
+    const g=copy(game);c.GM=g;mutate(g);
+    assert.equal(checkAudit(),null);
+  }
+  const prior=copy(game);c.GM=prior;
+  delete marker(prior).independent;delete memo(prior)._refereeCloseout.quotaAudit;
+  assert.equal(B.readPublicAnnals(0,1),fixed,'legacy reads its real result without claiming independent review');
+  assert.equal(checkAudit(),null);
+  c.GM=game;
   const stable=wire(game.shijiHistory),list=wire(c.fixtureAnnals.annals());
   assert(!stable.includes(fixed)&&!list.includes(fixed),'no fact pasted into save or catalogue');
   const opened=ui.open(0),block=find(opened.opts.content,'div.an-proof');
@@ -95,8 +127,10 @@ async function main(){
   block.children[0].props.onclick();
   assert(wire(block).includes(fixed));
   assert.match(wire(block),/不是现在名额/);
+  assert.match(wire(block),/本件已独立核账/);
   ui.view(true);assert.deepEqual(block.children,[]);
   assert.equal(ui.port.readPublicAnnals(0,1),null);
+  assert.equal(ui.port.readPublicAnnals(0,1,true),null);
   ui.view(false);assert.deepEqual(block.children,[],'old screen does not silently revive');
   opened.close();
   const visible=ui.open(0),second=find(visible.opts.content,'div.an-proof');
@@ -110,6 +144,7 @@ async function main(){
     const g=copy(game);c.GM=g;
     mutate(g);
     assert.equal(B.readPublicAnnals(0,1),null,label);
+    assert.equal(checkAudit(),null,label);
   }
   c.GM=game;
   game.shijiHistory.push(copy(game.shijiHistory[0]));
@@ -123,6 +158,7 @@ async function main(){
   assert.equal(await c.SaveManager.loadFromSlot(0),true,[...w.notices,...w.errors].join('\n'));
   assert.equal(B.ownsView(c.GM,c.P),false);
   assert.equal(B.readPublicAnnals(0,1),fixed,'confirmed original archive without a live session');
+  assert.equal(checkAudit(),true,'both original audit witnesses survive native archive load');
   const old=ui.open(0),proof=find(old.opts.content,'div.an-proof');
   proof.children[0].props.onclick();assert(wire(proof).includes(fixed));
   c.GM.qijuHistory.find(x=>x._edictRef===w.id).hidden=true;
@@ -132,11 +168,18 @@ async function main(){
   let portable;
   c.TM.fileExport={async saveJsonParts(parts){portable=parts.join('');return {mode:'fixture-only'};}};
   await c.SaveManager.exportSave(0);
-  assert(!JSON.parse(portable).gameState.GM._savedAiMemory.some(x=>x._refereeCloseout));
+  const copied=JSON.parse(portable).gameState.GM;
+  assert(!copied._savedAiMemory.some(x=>x._refereeCloseout));
+  assert(!Object.hasOwn(marker(copied),'independent'));
+  assert.deepEqual(copy(marker(c.GM).independent),seal,'export does not alter original authority');
+  marker(copied).independent=seal; // also reject a previously copied witness
+  portable=JSON.stringify({...JSON.parse(portable),gameState:{...JSON.parse(portable).gameState,GM:copied}});
   c.FileReader=class{readAsText(){this.onload({target:{result:portable}});}};
   assert.equal(await c.SaveManager.importSave({},3),true);
   assert.equal(await c.SaveManager.loadFromSlot(3),true);
   assert.equal(B.readPublicAnnals(0,1),null,'explicit imported copy in the same browser is not the original shelf evidence');
+  assert.equal(checkAudit(),null);
+  assert(!Object.hasOwn(marker(c.GM),'independent'),'import removed even a stale exported witness');
   assert.equal(w.online(),0);
   await lateReceipt();
   console.log('PASS original native annal opens a live verified public receipt only on demand; hides stale, restricted, conflicting and portable evidence');

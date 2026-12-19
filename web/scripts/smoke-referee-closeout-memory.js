@@ -18,7 +18,7 @@ async function completed(){
   assert.deepEqual(plain(prior),old);
   assert.deepEqual(plain(memo),{turn:1,type:'turn',priority:'normal',content:'每科取士名额 350 → 370，尚未开科。',
     text:'每科取士名额 350 → 370，尚未开科。',_refereeCloseout:{schema:1,campaign:w.game._campaignId,
-      sources:[{edict:w.id,matter:stamp.matter,receipt:stamp.number}]}});
+      sources:[{edict:w.id,matter:stamp.matter,receipt:stamp.number}],quotaAudit:plain(stamp.independent)}});
   for(const slot of ['autosave','slot_0']){
     const saved=(await w.db.api.load(slot)).gameState.GM;
     assert.deepEqual(saved._savedAiMemory,plain(w.game._aiMemory));

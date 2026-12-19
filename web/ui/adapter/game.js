@@ -697,7 +697,7 @@ const refereeTrial = {
   isWorld() { return !!rehearse()?.partition(); },
   hasLiveSession() { return !perspective().previewing && rehearse()?.ownsView?.(w.GM,w.P) === true; },
   worldIdentity() { return w.GM?._campaignId+':'+w.GM?._timelineId; },
-  readPublicAnnals(idx,turn) { return perspective().previewing ? null : rehearse()?.readPublicAnnals?.(idx,turn) || null; },
+  readPublicAnnals(idx,turn,audit) { return perspective().previewing ? null : rehearse()?.readPublicAnnals?.(idx,turn,audit) || null; },
   readPublicReviewAnnals(idx,turn) { return perspective().previewing ? null : rehearse()?.readPublicReviewAnnals?.(idx,turn) || null; },
   readPublicCarryAnnals(idx,turn,withLinks=false) { return perspective().previewing ? null : rehearse()?.readPublicCarryAnnals?.(idx,turn,withLinks) || null; },
   takeOriginalCarry(token) {

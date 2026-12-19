@@ -176,6 +176,19 @@
         replace(key,projected);
       }
     }
+    // Keep the public statute outcome; the independent confirmation belongs
+    // to the original shelf, not a portable or ordinary-play copy.
+    const source=g._edictTracker;
+    const stamped=r=>r?.source==='exam-places-ledger'&&obj(r._refereeReceipt)&&Object.hasOwn(r._refereeReceipt,'independent');
+    if(Array.isArray(source)&&source.some(t=>rows(t?.outcomes).some(stamped))){
+      replace('_edictTracker',source.map(t=>!rows(t?.outcomes).some(stamped)?t:{
+        ...t,outcomes:t.outcomes.map(r=>{
+          if(!stamped(r))return r;
+          const {independent,...receipt}=r._refereeReceipt;
+          return {...r,_refereeReceipt:receipt};
+        })
+      }));
+    }
     for(const key of ['_npcPlans','_savedNpcPlans']){
       const list=g[key];
       if(Array.isArray(list)&&list.some(isCourierReplyCue))replace(key,list.filter(p=>!isCourierReplyCue(p)));

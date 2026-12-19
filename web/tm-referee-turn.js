@@ -306,7 +306,30 @@
   // Ordinary memory consumers share this ledger. Only a validated public
   // statute can enter it here, not the ruler's wider view of private accounts.
   const neutralCloseout='本期裁判收工；未录可公开且已核的制度实账。';
-  function appendCloseout(ref,summary,reviewReads,carry){
+  function quotaAuditSeal(g,p){
+    return {schema:1,campaign:g._campaignId,shelf:TM.RefereeRehearsalStorage?.name,turn:p.turn,edict:p.id,
+      matter:p.matter,receipt:p.receipt,before:p.before,after:p.after};
+  }
+  function quotaOriginalStamp(g,id){
+    const rows=Array.isArray(g._edictTracker)?g._edictTracker.filter(x=>x?.id===id):[];
+    return rows.length===1&&rows[0].outcomes?.length===1?rows[0].outcomes[0]?._refereeReceipt:null;
+  }
+  function sameQuotaAudit(actual,expected){
+    return !!actual&&Object.keys(actual).length===Object.keys(expected).length&&
+      Object.entries(expected).every(([k,v])=>Object.hasOwn(actual,k)&&actual[k]===v);
+  }
+  function saveQuotaAudit(ref,summary){
+    const rows=summary.examSettlements;
+    if(!rows.length)return null;
+    const p=rows[0].proof,stamp=quotaOriginalStamp(ref.g,p.id);
+    if(rows.length!==1||!ref.g._campaignId||!TM.RefereeRehearsalStorage?.name||!stamp||Object.hasOwn(stamp,'independent')||
+       !R.Civic?.examPlaces?.trialRetained(ref.g,p))
+      throw message('REFEREE_RESULT_INVALID','原取士核账不能与制度回执同封');
+    const signed=Object.freeze(quotaAuditSeal(ref.g,p));
+    stamp.independent={...signed};
+    return signed;
+  }
+  function appendCloseout(ref,summary,reviewReads,carry,quotaAudit){
     const g=ref.g,old=g._aiMemory;
     if(old!=null&&!Array.isArray(old))throw message('REFEREE_MEMO_INVALID','原局内记忆册格式异常，不能封存本期记要');
     const prior=old||[];
@@ -325,6 +348,7 @@
       id:x.id,receipt:x.stamp.receipt,day:x.day,resolvedDay:x.resolvedDay,publicOrigin:x.publicOrigin
     }));
     // Independent native closeout witness; never promote a carry box on its own.
+    if(quotaAudit) memo._refereeCloseout.quotaAudit={...quotaAudit};
     if(carry) memo._refereeCloseout.publicCarry=JSON.stringify(carry);
     if(summary.publicFailures.length)memo._refereeCloseout.publicFailures=summary.publicFailures.map(x=>({...x}));
     // A separate bound on this writer's rows; leave ordinary memory untouched.
@@ -351,6 +375,18 @@
   function publicMemoFact(g,turn){
     const memo=memoForTurn(g,turn);
     return memo?historicalMemo(g,memo):null;
+  }
+  function publicMemoAudit(g,turn){
+    const memo=memoForTurn(g,turn),mark=memo?._refereeCloseout?.quotaAudit;
+    if(!TM.RefereeRehearsalStorage?.name||!mark||!historicalMemo(g,memo)||
+       ['private','_private','secret','hidden','_hidden','isHidden','_secret','screened'].some(k=>memo[k])||
+       memo.public===false||memo.visibility!==undefined&&memo.visibility!=='public'||memo.audience!==undefined&&memo.audience!=='public')return null;
+    const src=memo._refereeCloseout.sources[0],stamp=quotaOriginalStamp(g,src.edict);
+    const entries=Array.isArray(g.edicts)?g.edicts.filter(e=>e?.id===src.edict):[];
+    if(!stamp||entries.length!==1)return null;
+    const o=entries[0]._examPlacesOrigin;
+    const expected=quotaAuditSeal(g,{id:src.edict,turn,matter:src.matter,receipt:src.receipt,before:o?.from,after:o?.to});
+    return sameQuotaAudit(stamp.independent,expected)&&sameQuotaAudit(mark,expected)?true:null;
   }
   function verifiedReviewRows(g,turn){
     const memo=memoForTurn(g,turn), rows=memo?._refereeCloseout.reviewReads;
@@ -620,7 +656,8 @@
         tag.dispatchReport=R.Civic?.edictTransit?.recordTrial(ctx,tag.dispatched,dispatch);
         if(!tag.dispatchReport)throw message('REFEREE_SOURCE_CHANGED','交驿回报与本期原寄凭据不符');
       }
-      tag.memo=appendCloseout(ref,summary,tag.reviewReads,carry);
+      tag.quotaAudit=saveQuotaAudit(ref,summary);
+      tag.memo=appendCloseout(ref,summary,tag.reviewReads,carry,tag.quotaAudit);
     }
     // Only the fixed neutral entry is saved. Rejected indexing never becomes
     // prose, a public fact, or authority to commit another case.
@@ -724,6 +761,8 @@
       const memos=Array.isArray(ref.g._aiMemory)?ref.g._aiMemory.filter(x=>x?._refereeCloseout&&x.turn===ref.turn):[];
       if(memos.length!==1||JSON.stringify(memos[0])!==a.memo)
         throw message('REFEREE_MEMO_INVALID','待封存记要与本期实账对不上');
+      if(a.quotaAudit&&!sameQuotaAudit(quotaOriginalStamp(ref.g,a.quotaAudit.edict)?.independent,a.quotaAudit))
+        throw message('REFEREE_RESULT_INVALID','原取士核账凭据封盘前不符');
     }
     if(a.lesson&&(!Array.isArray(ref.g._refereeLessons)||
       ref.g._refereeLessons.filter(x=>x?.practice===a.lesson.practice).length!==1||
@@ -758,6 +797,6 @@
     return start({signal},port);
   }
   R.LessonLimit=Object.freeze({key:lessonPref,def:lessonDefault,max:lessonMax,parse:parseLessonLimit,request:lessonLimitRequest,read:lessonLimit,set:setLessonLimit,room:lessonRoom});
-  R.Turn = {start:options=>start(options),startOffline,readiness,originalCouncilGate,claim, bind, isTrial, current, run, mainResult, publicRefs, dispatchId, ownsOriginalCourier, holdsUnverifiedCourier, settleOriginalCourier, settleOriginalRecall, openCourierReplyCues, takeCourierReplyCue, settleCourierReply, takeCourierReplyLanding, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicReviewFacts, publicReviewFollowUps, publicCarryEvidence, publicFailureRows, publicFailureFacts,
+  R.Turn = {start:options=>start(options),startOffline,readiness,originalCouncilGate,claim, bind, isTrial, current, run, mainResult, publicRefs, dispatchId, ownsOriginalCourier, holdsUnverifiedCourier, settleOriginalCourier, settleOriginalRecall, openCourierReplyCues, takeCourierReplyCue, settleCourierReply, takeCourierReplyLanding, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicMemoAudit, publicReviewFacts, publicReviewFollowUps, publicCarryEvidence, publicFailureRows, publicFailureFacts,
     captureDrafts, restoreDraftFields, assertNoDrafts};
 })(typeof window !== 'undefined' ? window : globalThis);

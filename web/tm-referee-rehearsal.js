@@ -301,9 +301,10 @@
     try{return eligiblePublicAnnals(idx,turn)===g&&R.Civic?.edictTransit?.readReply(g,R.Pending.playerSeat(g),l)===true;}
     catch(_){return false;}
   }
-  function readPublicAnnals(idx,turn){
+  function readPublicAnnals(idx,turn,audit=false){
     const g=eligiblePublicAnnals(idx,turn);
-    try{return g?R.Turn.publicMemoFact(g,turn):null;}catch(_){return null;}
+    if(!g||audit===true&&w._tmActiveLoadTransaction)return null;
+    try{return audit===true?R.Turn.publicMemoAudit(g,turn):R.Turn.publicMemoFact(g,turn);}catch(_){return null;}
   }
   function readPublicReviewAnnals(idx,turn){
     const g=eligiblePublicAnnals(idx,turn);

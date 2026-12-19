@@ -324,7 +324,7 @@
         json(e)!==p.original||json(q)!==p.ink||t.status!=='completed'||t.progressPercent!==100||
         t.category!=='诏书'||t.turn!==p.turn||t.lastSubmittedTurn!==p.turn||t.content!==e.text) return false;
     var r=t.outcomes&&t.outcomes[0],fx=r&&r.effects&&r.effects[0],proof=r?._refereeReceipt;
-    return only(r,quotaOutcomeFields)&&only(fx,quotaEffectFields)&&only(proof,['matter','number'])&&
+    return only(r,quotaOutcomeFields)&&only(fx,quotaEffectFields)&&only(proof,['matter','number','independent'])&&
       proof.matter===p.matter&&proof.number===p.receipt&&t.assignee===''&&t.feedback===trialQuotaFact(p)&&list(t.outcomes)&&t.outcomes.length===1&&
       r.turn===p.turn&&r.edictId===p.id&&r.source==='exam-places-ledger'&&r.coverage==='reported'&&r.status==='completed'&&
       r.reportedStatus==='completed'&&r.category==='诏书'&&r.assignee===''&&r.content===e.text&&r.progressPercent===100&&

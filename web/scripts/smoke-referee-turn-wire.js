@@ -449,6 +449,46 @@ async function inspectConfiguredQuota(x,wire,id){
  assert.equal(refereeTrial.readPublicAnnals(idx,turn),null,'no old export attaches ordinary audit provenance');
  console.log('PASS real ordinary archive reads exact approved quota after fresh open, then next confirmed turn saves without repeating the original');
 }
+async function tryConfiguredPacketOwnership(x,wire,mode){
+ const {c,g}=x,sideQuestion='本地夹具：普通模型不该随另一次确认自动发送。';
+ g._tmTurnTiming='traditional';g.clock={enabled:false};g._npcActionState.politicalPending=[];
+ c.localStorage.setItem('tm_api',JSON.stringify(c.P.ai));x.useFixedJudge();
+ if(mode==='relay'){
+   c.location=new URL('https://newui.invalid/');
+   c._tmAiLikelyWebCors=(_url,err)=>err?.name==='TypeError';
+   assert(c._tmSetWebCorsProxyUrl('https://device-relay.invalid/relay').ok);
+ }
+ c._buildAIUrl=()=>c.P.ai.url+'/chat/completions';
+ const ordinary=()=>c.callAI(sideQuestion,30,null,'primary',{maxRetries:0});
+ const desk=openNormalDesk(c), initial=x.initial, before=await x.saved();
+ x.ordinaryPrompt=sideQuestion;x.ordinarySends=0;
+ const update=c._endTurn_updateSystems;
+ let settlementReached=false;
+ c._endTurn_updateSystems=async(...args)=>{
+   settlementReached=true;
+   const spent=wire.length;
+   let problem;
+   try{await ordinary();}catch(e){problem=e;}
+   assert.equal(x.ordinarySends,0,'even on the same device model and route, an unrelated ordinary send cannot reach the provider');
+   assert.match(problem?.message||'',/不属本回合确认的裁判请求/);
+   assert.equal(wire.length,spent,'a denied unrelated request does not take an authorized send slot');
+   await update(...args);
+ };
+ desk.show();desk.click(desk.last(),'联网裁判试办');
+ assert(desk.select(desk.last(),'确认联网试办本回合'));
+ await desk.click(desk.last(),'确认联网试办本回合');
+ assert(settlementReached);
+ assert.equal(x.ordinarySends,0,'only the authorized model packets reached the fixed transport');
+ assert(!desk.notices.some(([kind,v])=>kind==='kernel:toast'&&/未提交.*还原/.test(v.text)),x.errors.join('\n'));
+ assert.equal(desk.notices.filter(([k])=>k==='game:advanced').length,1);
+ assert(wire.length>1);
+ if(mode==='relay')assert(x.relayWitness('https://device-relay.invalid/relay'),'legitimate permission survives actual CORS relay retry');
+ const after=await x.saved();assert.deepEqual(before.map(row=>row.GM.turn),[initial,initial]);
+ assert.deepEqual(after.map(row=>row.GM.turn),[initial+1,initial+1]);
+ assert.equal(await ordinary(),'普通固定应答');
+ assert.equal(x.ordinarySends,1,'an explicit ordinary inference still uses its established route outside trial');
+ console.log('PASS actual same primary ordinary request blocked inside, ordinary allowed outside, authorized dual-slot turn',mode);
+}
 async function tryConfiguredPost(x,wire,mode){
  const {c,g,db}=x,late=mode==='late',conflict=mode==='ambiguous',replyCalls=[],packets=[];
  g._tmTurnTiming='traditional';g.clock={enabled:false};g._npcActionState.politicalPending=[];
@@ -954,6 +994,11 @@ async function tryConfiguredRelay(x,wire,mode){
    return;
  }
  if(mode==='absent')assert.equal(c._tmGetWebCorsProxyUrl(),foreign,'normal legacy fallback sees the imported route');
+ // A manual import is not itself an authoritative predecessor. Model the
+ // ordinary pair it would acquire after the player has normally sealed it.
+ const present=c.GM, predecessor=c._buildSaveState({format:'idb',detach:true});
+ const meta={type:'auto',turn:present.turn,campaignId:present._campaignId,timelineId:present._timelineId};
+ assert(await c.TM_SaveDB.saveManyAtomic(['slot_0','autosave'].map(id=>({id,gameState:predecessor,meta}))));
  x.useFixedJudge();
  const desk=openNormalDesk(c);desk.show();desk.click(desk.last(),'联网裁判试办');
  assert(desk.select(desk.last(),'确认联网试办本回合'));
@@ -993,6 +1038,7 @@ if(viaDesk){
   };
 }
 const calls=[],wire=[],civicWire=[];let nextJudge,simulatedCors=false;
+x.relayWitness=url=>wire.includes(url);
 x.useFixedJudge=()=>{nextJudge=fixedAnswer({});};
 x.useQuotaJudge=(source,mode)=>{
  const noQuota=fixedAnswer({}),fact='每科取士名额 350 → 370，尚未开科。';
@@ -1035,13 +1081,21 @@ x.useQuotaJudge=(source,mode)=>{
  };
 };
 const mockFetch=async(url,args)=>{
- if(viaDesk&&test!==8)assert.equal(args.redirect,'error','configured scope never follows a new destination');
+ if(civicCase.startsWith('ownership-'))assert(!Object.hasOwn(args,'_refereeWireProof')&&!Object.hasOwn(args,'_beforeWire'),'in-process proof is not sent');
+ if(viaDesk&&test!==8&&civicCase!=='ownership-native'&&(!x.ordinaryPrompt||R.Turn.configuredLocalSupplements(c.GM)))assert.equal(args.redirect,'error','configured scope never follows a new destination');
  if(relayCase){
    wire.push(url);
    if(relayCase!=='direct'&&relayCase!=='setup'&&!simulatedCors){simulatedCors=true;throw new TypeError('Failed to fetch');}
  }
  if(shared?.onSend)await shared.onSend();
- const body=JSON.parse(args.body);shared?.onRequest?.(body);x.observeConfiguredBody?.(body);const ms=body.messages.filter(i=>i.role!=='system'),m=ms.at(-1),last=m.role==='tool'?{role:'tool',results:[{name:ms.at(-2).tool_calls[0].function.name,content:m.content,isError:/^【回执 r\d+·(?:未落|未办)】/.test(m.content)}]}:{role:'user',text:m.content};
+ const body=JSON.parse(args.body);shared?.onRequest?.(body);x.observeConfiguredBody?.(body);
+ if(x.ordinaryPrompt&&body.messages.some(m=>m.content===x.ordinaryPrompt)){
+   assert(url==='https://offline.invalid/v1/chat/completions'||civicCase==='ownership-relay'&&url==='https://device-relay.invalid/relay');
+   x.ordinarySends++;
+   return new Response(JSON.stringify({choices:[{finish_reason:'stop',message:{content:'普通固定应答'}}]}),
+     {status:200,headers:{'content-type':'application/json'}});
+ }
+ const ms=body.messages.filter(i=>i.role!=='system'),m=ms.at(-1),last=m.role==='tool'?{role:'tool',results:[{name:ms.at(-2).tool_calls[0].function.name,content:m.content,isError:/^【回执 r\d+·(?:未落|未办)】/.test(m.content)}]}:{role:'user',text:m.content};
  if(!relayCase)assert.equal(url,'https://offline.invalid/v1/chat/completions');
  const confidential=!!g.adminHierarchy.fa.divisions[0].private;
  calls.push(confidential);
@@ -1065,7 +1119,7 @@ const mockFetch=async(url,args)=>{
 };
 Object.assign(c,{TextDecoder,TextEncoder,URL,Headers,Response,performance,fetch:mockFetch,_tmAIFetch:mockFetch});Object.assign(c.P.ai,{url:'https://offline.invalid/v1',model:'fixture'});
 for(const f of ['tm-ai-request-options','tm-ai-infra-json','tm-ai-infra-retry','tm-ai-infra','tm-ai-infra-conversation','tm-endturn-reliability']) c.load(f+'.js');
-if(viaDesk&&test===8){
+if(viaDesk&&(test===8||civicCase==='ownership-native')){
  c.Capacitor={getPlatform:()=> 'android',isNativePlatform:()=>true,Plugins:{CapacitorHttp:{async request(data){
    assert(data.disableRedirects);
    const result=await mockFetch(data.url,{body:data.data});
@@ -1093,6 +1147,7 @@ if(shared){
    return desk.click(confirm,'确认联网试办本回合');
  }};
 }
+if(civicCase.startsWith('ownership-')){await tryConfiguredPacketOwnership(x,civicWire,civicCase.slice('ownership-'.length));return;}
 if(civicCase.startsWith('post-')){await tryConfiguredPost(x,civicWire,civicCase.slice('post-'.length));return;}
 if(civicCase.startsWith('ruling-')){await tryConfiguredMemorialRulings(x,civicWire,civicCase.slice('ruling-'.length));return;}
 if(civicCase.startsWith('memorial-')){await tryConfiguredMemorials(x,civicWire,civicCase.slice('memorial-'.length));return;}
@@ -1613,4 +1668,4 @@ async function compat(){
   assert.equal(calls,0,'recheck at the scheduled native bridge dispatch');
   console.log('PASS before-wire compatibility paths');
 }
-(async()=>{if(process.argv.includes('--configured-post')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['local','late','ambiguous'])await replay(0,true,'','post-'+mode);return;}if(process.argv.includes('--configured-memorial-rulings')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['signed','legacy','after-offer','hold','future','late-seal','late-source'])await replay(0,true,'','ruling-'+mode);return;}if(process.argv.includes('--configured-memorials')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['refresh','late'])await replay(0,true,'','memorial-'+mode);return;}if(process.argv.includes('--configured-annal-contract')){for(const mode of ['annal-unfinished','annal-duplicate-order','annal-duplicate-style','annal-valid'])await replay(0,true,'',mode);return;}if(process.argv.includes('--configured-terminal-http')){for(const code of [401,403,402,404,503])await replay(0,true,'','provider-'+code);return;}if(process.argv.includes('--configured-song-original')||process.argv.includes('--configured-song-negatives')||process.argv.includes('--configured-song-skip')){await configuredSongOriginal();return;}if(process.argv.includes('--configured-superseded-reopen')){await configuredSupersededReopen();return;}if(process.argv.includes('--configured-stale-readonly')){await sharedConfiguredArchive(true);await configuredLateArchiveAbort();return;}if(process.argv.includes('--configured-archive-source')){await configuredArchiveSource();return;}if(process.argv.includes('--configured-shared-archive')){await sharedConfiguredArchive();return;}if(process.argv.includes('--configured-supplements-late')){await replay(0,true,'','supplements-late');return;}if(process.argv.includes('--configured-supplements')){await replay(0,true,'','supplements-ok');await replay(0,true,'','supplements-failed');await replay(0,true,'','supplements-inflight');await replay(0,true,'','supplements-late');return;}if(process.argv.includes('--omitted-order')){await replay(0,true,'','omitted');return;}if(process.argv.includes('--configured-orders')){for(const m of ['unsupported','stale-order','approved','hidden','omitted'])await replay(0,true,'',m);return;}if(process.argv.includes('--configured-archive-gzip')){for(const variant of ['gzip-race','gzip-single-race','gzip-stable','gzip-legacy'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive-race')){for(const variant of ['foreign-timeline','foreign-campaign','mirror','both','stable'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive')){await replay(0,true,'','archive');return;}if(process.argv.includes('--civic-only')){for(const m of ['approved','rejected','hidden','changed'])await replay(0,true,'',m);return;}if(process.argv.includes('--budget-only')){for(const n of [7,8])await replay(n,true);return;}if(process.argv.includes('--setup-only')){await replay(0,true,'setup');return;}if(process.argv.includes('--relay-only')){for(const mode of ['absent','trusted','direct','partial'])await replay(0,true,mode);return;}if(process.argv.includes('--configured-only')){for(const t of [2,3,4,5,6])await replay(t,true);return;}if(!process.argv.includes('--partial-only')){for(const t of [2,10,0])await replay(t);await compat();}await relayCannotLandPartial();})().catch(e=>{console.error(e.stack);process.exitCode=1;});
+(async()=>{if(process.argv.includes('--configured-packet-authority')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['web','native','relay'])await replay(0,true,mode==='relay'?'trusted':'','ownership-'+mode);return;}if(process.argv.includes('--configured-post')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['local','late','ambiguous'])await replay(0,true,'','post-'+mode);return;}if(process.argv.includes('--configured-memorial-rulings')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['signed','legacy','after-offer','hold','future','late-seal','late-source'])await replay(0,true,'','ruling-'+mode);return;}if(process.argv.includes('--configured-memorials')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['refresh','late'])await replay(0,true,'','memorial-'+mode);return;}if(process.argv.includes('--configured-annal-contract')){for(const mode of ['annal-unfinished','annal-duplicate-order','annal-duplicate-style','annal-valid'])await replay(0,true,'',mode);return;}if(process.argv.includes('--configured-terminal-http')){for(const code of [401,403,402,404,503])await replay(0,true,'','provider-'+code);return;}if(process.argv.includes('--configured-song-original')||process.argv.includes('--configured-song-negatives')||process.argv.includes('--configured-song-skip')){await configuredSongOriginal();return;}if(process.argv.includes('--configured-superseded-reopen')){await configuredSupersededReopen();return;}if(process.argv.includes('--configured-stale-readonly')){await sharedConfiguredArchive(true);await configuredLateArchiveAbort();return;}if(process.argv.includes('--configured-archive-source')){await configuredArchiveSource();return;}if(process.argv.includes('--configured-shared-archive')){await sharedConfiguredArchive();return;}if(process.argv.includes('--configured-supplements-late')){await replay(0,true,'','supplements-late');return;}if(process.argv.includes('--configured-supplements')){await replay(0,true,'','supplements-ok');await replay(0,true,'','supplements-failed');await replay(0,true,'','supplements-inflight');await replay(0,true,'','supplements-late');return;}if(process.argv.includes('--omitted-order')){await replay(0,true,'','omitted');return;}if(process.argv.includes('--configured-orders')){for(const m of ['unsupported','stale-order','approved','hidden','omitted'])await replay(0,true,'',m);return;}if(process.argv.includes('--configured-archive-gzip')){for(const variant of ['gzip-race','gzip-single-race','gzip-stable','gzip-legacy'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive-race')){for(const variant of ['foreign-timeline','foreign-campaign','mirror','both','stable'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive')){await replay(0,true,'','archive');return;}if(process.argv.includes('--civic-only')){for(const m of ['approved','rejected','hidden','changed'])await replay(0,true,'',m);return;}if(process.argv.includes('--budget-only')){for(const n of [7,8])await replay(n,true);return;}if(process.argv.includes('--setup-only')){await replay(0,true,'setup');return;}if(process.argv.includes('--relay-only')){for(const mode of ['absent','trusted','direct','partial'])await replay(0,true,mode);return;}if(process.argv.includes('--configured-only')){for(const t of [2,3,4,5,6])await replay(t,true);return;}if(!process.argv.includes('--partial-only')){for(const t of [2,10,0])await replay(t);await compat();}await relayCannotLandPartial();})().catch(e=>{console.error(e.stack);process.exitCode=1;});

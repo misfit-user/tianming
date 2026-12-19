@@ -538,6 +538,7 @@
         var init = { method:'POST', headers:target.headers, body:JSON.stringify(body), signal:ctrl.signal,
           timeoutMs:firstWait, waitForCompleteResponse:true, totalResponseTimeoutMs:_aiTotalResponseTimeout(scoped) };
         if (beforeWire) init._beforeWire=beforeWire;
+        if (scoped._refereeWireProof) init._refereeWireProof=scoped._refereeWireProof;
         var resp = await Promise.race([fetchImpl(target.url, init), deadline]);
         wait.headers(resp.ok, resp.status);
         if (resp.ok) {

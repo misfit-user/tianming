@@ -459,10 +459,12 @@ function _tmBuildCorsRelayInit(targetHref, options) {
   return init;
 }
 async function _tmFetchWebWithCorsRelay(resource, options) {
-  var beforeWire=options && options._beforeWire;
-  if (beforeWire) { options=Object.assign({},options);delete options._beforeWire; }
-  // Covers the referee exchange and any ordinary follow-up transport owned by
-  // the same running transaction. Capture the guard through CORS fallback.
+  var beforeWire=options && options._beforeWire, proof=options && options._refereeWireProof;
+  if (beforeWire || proof) {
+    options=Object.assign({},options);delete options._beforeWire;delete options._refereeWireProof;
+  }
+  // Enforce the confirmed exchange before every actual send, including CORS fallback.
+  // An ordinary request on the same route has no turn proof.
   var refereeRoute=globalThis.TM?.Referee?.Turn?.configuredTransportRoute?.();
   function send(url,init) {
     if(typeof beforeWire==='function')beforeWire();
@@ -470,7 +472,7 @@ async function _tmFetchWebWithCorsRelay(resource, options) {
       if(options?.signal?.aborted)throw options.signal.reason || Object.assign(new Error('request stopped'),{code:'AI_ABORTED'});
       // The opted-in request must not follow an unconfirmed redirect.
       init=Object.assign({},init,{redirect:'error'});
-      refereeRoute.beforeSend(resource,options?.headers);
+      refereeRoute.beforeSend(resource,options?.headers,proof);
     }
     return fetch(url,init);
   }
@@ -520,10 +522,10 @@ async function _tmAIFetch(resource, options) {
   if (!_tmAINativePlatform()) return _tmFetchWebWithCorsRelay(resource, options);
   var refereeRoute=globalThis.TM?.Referee?.Turn?.configuredTransportRoute?.();
   if(refereeRoute){
-    var originalWireCheck=options._beforeWire;
+    var originalWireCheck=options._beforeWire, proof=options._refereeWireProof;
     options=Object.assign({},options,{_beforeWire:function(){
       if(typeof originalWireCheck==='function')originalWireCheck();
-      refereeRoute.beforeSend(resource,options.headers);
+      refereeRoute.beforeSend(resource,options.headers,proof);
     }});
   }
   var cap = window.Capacitor, headers = new Headers(options.headers || {});

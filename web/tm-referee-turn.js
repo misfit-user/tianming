@@ -4,7 +4,7 @@
   const TM = global.TM, R = TM.Referee;
   const offers = new WeakMap(), claims = new WeakSet(), controls = new WeakMap(), turns = new WeakMap();
   const auditRollbacks=new WeakSet(), configuredOffers=new WeakMap(), configuredRestorations=new WeakMap();
-  const configuredProviderErrors=new WeakMap();
+  const configuredProviderErrors=new WeakMap(), configuredWireProofs=new WeakMap();
   const supplementEpochs=new WeakMap();
   let configuredWire=null;
   const wireLimits=Object.freeze([8,16,32,64]), defaultWireLimit=32;
@@ -247,9 +247,11 @@
   }
   function configuredTransportRoute(){
     const own=configuredWire;
-    return own?{relay:own.relay,beforeSend(resource,headers){
+    return own?{relay:own.relay,beforeSend(resource,headers,proof){
       if(configuredWire!==own||!own.current()||!own.permits(resource,headers))
         throw message('AI_STALE_WORLD','联网裁判的原局、已颁原令或已确认主模型传输不符，不继续发送');
+      if(configuredWireProofs.get(proof)!==own)
+        throw message('AI_STALE_WORLD','该发送不属本回合确认的裁判请求');
       if(own.wireAttempts>=own.wireLimit){
         own.limitReached=true;
         throw message('AI_REFEREE_WIRE_LIMIT','本回合联网裁判已触及确认的发送尝试上限');
@@ -825,8 +827,16 @@
         if(status)ref.offline.caseProgress(status);
         beforeWire(); // a presentation callback is not authority to send stale material
       }
-      const reply = ref.offline ? await ref.offline.model(conv,opts) :
-        await global.callAIConversation(conv,{...opts,_beforeWire:beforeWire});
+      let reply;
+      if(ref.offline)reply=await ref.offline.model(conv,opts);
+      else{
+        // Each actual conversation call owns a short-lived in-process proof.
+        // Sharing the primary destination and credentials does not grant it.
+        const proof=ref.configured?Object.freeze({}):null;
+        if(proof)configuredWireProofs.set(proof,ref.configured);
+        try{reply=await global.callAIConversation(conv,{...opts,_beforeWire:beforeWire,_refereeWireProof:proof});}
+        finally{if(proof)configuredWireProofs.delete(proof);}
+      }
       if(reply?.error?.code!=='stale-world')beforeWire();
       const terminal=rejectedConfiguredProvider(ref,reply,auditLive?'audit':expected?'chronicle':'judge');
       if(terminal){originalWireError=terminal;throw terminal;}

@@ -85,6 +85,12 @@ export function checkPublicTransferPreparation() {
 export const offerPublicTransferDispatch = () => w.TM?.NPC?.LocalAI?.offerOfficeDispatch?.();
 export const confirmPublicTransferDispatch = (token) => w.TM?.NPC?.LocalAI?.confirmOfficeDispatch?.(token);
 export const cancelPublicTransferDispatch = (token) => w.TM?.NPC?.LocalAI?.cancelOfficeDispatch?.(token);
+const officeLedger=()=>w.TM?.NPC?.ActionLedger;
+export const canAcceptOriginalOfficeRequest=()=>officeLedger()?.canAcceptOriginalOfficeRequest?.();
+export const offerOriginalOfficeAcceptance=()=>officeLedger()?.offerOriginalOfficeAcceptance?.();
+export const confirmOriginalOfficeAcceptance=token=>officeLedger()?.confirmOriginalOfficeAcceptance?.(token);
+export const cancelOriginalOfficeAcceptance=token=>officeLedger()?.cancelOriginalOfficeAcceptance?.(token);
+
 
 
 // ---------- 任官参考 ----------

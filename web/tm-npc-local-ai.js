@@ -752,9 +752,9 @@
     var id='newui-office-duty:'+ids.map(part=>part.length+':'+part).join(':');
     return /^[A-Za-z0-9_.:/-]{1,200}$/.test(id)?id:null;
   }
-  function mayDeliverOriginalOfficeRequest(g,actor,p,actionId) {
+  function originalOfficeRequestScope(g,actor,p,actionId,acceptor) {
     var task=p?.task,ref=dutyRef(task?.basis?.matterRef),recipient=actorById(p?.targetId);
-    if(g!==root.GM||!actor||!task||!ref||!recipient||recipient.isPlayer||
+    if(g!==root.GM||!actor||!task||!ref||!recipient||(acceptor?recipient!==acceptor:recipient.isPlayer)||
        ordinaryOfficeDispatchId(actor.id,ref)!==actionId||
        recipient._retired||recipient.retired||recipient._captured||recipient._imprisoned||recipient.imprisoned||
        recipient._missing||recipient.missing||recipient._fled||recipient._banished||recipient.banished||
@@ -764,11 +764,26 @@
     var source=dutyRecord(ref,g),refs=dutyRefs(task,source);
     if(!officeDispatchPublicSource(source?.row)||!refs.length||!refs.every(r=>officeDispatchPublicSource(dutyRecord(r,g)?.row))||
        !dutyVisible(actor,source,task)||!dutyVisible(recipient,source,task)||
-       !dutyEvidence(task,actor,{allowPendingPolicy:true}).ok||
-       !dutyEvidence(task,recipient,{allowPendingPolicy:true}).ok||
+       !dutyEvidence(task,actor,{allowPendingPolicy:!acceptor}).ok||
+       !dutyEvidence(task,recipient,{allowPendingPolicy:!acceptor}).ok||
        !TM.PublicTreasury?.distinctPhysicalPair?.({game:g,from:task.fromAccount,to:task.toAccount}))return false;
     var assignments=dutyAssignments(recipient,task).filter(a=>officeRequestAppointment(g,recipient,a));
-    return assignments.length===1;
+    if(assignments.length!==1)return false;
+    if(!acceptor)return true;
+    var a=assignments[0], pair=TM.PublicTreasury.physicalPairIdentity({game:g,from:task.fromAccount,to:task.toAccount});
+    // The stock response writer can authorize a pending expense in other
+    // flows. This owned intake deliberately permits already-approved terms
+    // only, with no amendment or new spending decision.
+    var evidence=dutyMaterial(task,recipient,a);
+    if(!pair||!evidence.ok||evidence.evidence?.matter?.pendingPolicy)return false;
+    var rows=refs.map(ref=>dutyRecord(ref,g).row);
+    try{return {assignment:a,source:source.row,rows,proof:JSON.stringify([source.row,rows,task,pair,
+      officeRequestAppointment(g,recipient,a)]),decisionBasis:evidence.evidence.facts};}
+    catch(_){return false;}
+  }
+  function mayDeliverOriginalOfficeRequest(g,actor,p,id) {return originalOfficeRequestScope(g,actor,p,id)===true;}
+  function takeOriginalOfficeIntake(g,actor,p,id,recipient) {
+    return recipient?.isPlayer===true?originalOfficeRequestScope(g,actor,p,id,recipient):null;
   }
   function liveOfficeDispatch() {
     var g=root.GM,R=TM.Referee;
@@ -1048,7 +1063,7 @@
   NPC.LocalAI = { config: config, wake: wake, meetingEvent: meetingEvent, replyPresentGreeting:replyPresentGreeting, candidates: candidates, inclination: inclination, officialReceiptReply:officialReceiptReply, scheduleEntry: scheduleEntry, localOnlyDue: localOnlyDue, routingStatus: routingStatus,
     requestPublicTransfer: requestPublicTransfer, createDutyMatter: createDutyMatter, authorizeDutyMatter: authorizeDutyMatter,
     officeRequestPreparation: officeRequestPreparation,offerOfficeDispatch:offerOfficeDispatch,
-    confirmOfficeDispatch:confirmOfficeDispatch,mayDeliverOriginalOfficeRequest:mayDeliverOriginalOfficeRequest,cancelOfficeDispatch:token=>officeRequests.delete(token), renderDutyPanel: renderDutyPanel, runDutyChoices: runDutyChoices,
+    confirmOfficeDispatch:confirmOfficeDispatch,mayDeliverOriginalOfficeRequest:mayDeliverOriginalOfficeRequest,takeOriginalOfficeIntake:takeOriginalOfficeIntake,cancelOfficeDispatch:token=>officeRequests.delete(token), renderDutyPanel: renderDutyPanel, runDutyChoices: runDutyChoices,
     dutyEvidence: dutyEvidence, dutyMatter: dutyMatter, dutyMatterOptions: dutyMatterOptions, dutyAssignments: dutyAssignments };
   if (root.GameHooks) root.GameHooks.on('enterGame:after', scheduleEntry, 60);
 })(typeof window !== 'undefined' ? window : globalThis);

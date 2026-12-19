@@ -112,7 +112,34 @@ function dayReviewJudge(c,mode,review,window=0){
    return answer('',[{name:next[0],input:next[1],id:'review-fixture-'+step}]);
  };
 }
-async function fullNativeOfficeArrival(c){
+function nativeOfficeIntakeUI(c){
+ const elements=[],sheets=[],listeners=new Map();
+ const node=(tag,props,...children)=>{
+   const v={tag,props,children,hidden:false,style:{},textContent:'',classList:{add(){},remove(){}},addEventListener(){}};
+   elements.push(v);return v;
+ };
+ const juan=opts=>{
+   const u={opts,closing:false,close(reason){if(!u.closing){u.closing=true;opts.onClosing?.(reason);}}};
+   sheets.push(u);return u;
+ };
+ const mod=(file,body,globals={})=>
+   vm.runInContext('(function('+Object.keys(globals).join(',')+'){'+src(file)+'\n'+body+'})',c)(...Object.values(globals));
+ const office=mod('ui/adapter/offices.js','return {COURTS,groups,departments,department,ownPublicTransferRequests,checkPublicTransferPreparation,'+
+   '...typeof canAcceptOriginalOfficeRequest===\'function\'?{canAcceptOriginalOfficeRequest,offerOriginalOfficeAcceptance,confirmOriginalOfficeAcceptance,cancelOriginalOfficeAcceptance}:{}};');
+ const screen=mod('ui/screens/offices.js','return createOffices;',{
+   h:node,replaceChildren:no,bus:{emit:no},num:String,juan,qianzi:()=>({setValue:no}),window:{addEventListener:no}
+ });
+ let preview=false;
+ const perspective=()=>({previewing:preview});
+ c.__newui={game:{perspective}};
+ const game={offices:office,perspective,on:(e,f)=>listeners.set(e,f),act:c.TM.NPC.ActionLedger};
+ const view=screen({root:{append:no},game,profile:()=>({})});
+ view.show();
+ const action=()=>elements.find(el=>el.children.includes('受理原公库请示'));
+ return {action,visible:()=>!!action()&&!action().hidden,open(){action().props.onclick();return sheets.at(-1);},
+   view,preview(v){preview=v;listeners.get('view:changed')?.();},update:()=>listeners.get('view:changed')?.()};
+}
+async function fullNativeOfficeArrival(c,mode){
  const g=c.GM,K=c.TM.Clock,T=c.TM.SimTime,F=c.TM.NPC.LocalAI,player=g.chars.find(p=>p.id===g.playerCharacterId);
  const org=c.TM.Referee.Pending.playerSeat(g).f.id, box=stock=>({stock,available:stock,quota:100,used:0});
  const tree=c.TM.OfficeHolderState.scopes(g).find(x=>x.organizationId===org)?.tree||[];
@@ -158,6 +185,54 @@ async function fullNativeOfficeArrival(c){
  assert((await K.stepDay(c.GM,{silent:true})).ok);
  assert.equal(proof(c.GM).messages.length,1);assert.equal((c.GM._publicTreasuryTransfers||[]).length,0);
  console.log('PASS ordinary title, genuine monthly systems, real day-30 dispatch arrival and subsequent native save/reopen');
+ if(!mode.startsWith('office-intake-'))return;
+ const before=nativeOfficeIntakeUI(c);
+ assert(!before.visible(),'original sender cannot answer their own accepted terms');before.view.hide();
+ assert(c.TM.Player.possess(clerk.id).ok,'the actual supported actor switch grants the original seat');
+ assert.equal(c.GM.playerCharacterId,clerk.id);
+ const ui=nativeOfficeIntakeUI(c),current=()=>proof(c.GM);
+ assert(!c.GM.letters?.some(x=>x.id===letter.id),'no synthetic Hongyan row for original NPC delivery after possession');
+ assert(ui.visible(),'currently controlled qualified original recipient must have the actual NewUI action');
+ const page=ui.open();
+ assert.match(JSON.stringify(page.opts.content),/受理不等于拨付/);
+ assert(!JSON.stringify(page.opts.content).includes('小稿原材料，无外送'));
+ const accept=()=>page.opts.actions.find(a=>a.label==='确认受理').onclick({close:page.close});
+ const source=()=>c.GM.memorials.find(p=>p.id==='native-day-public-transfer');
+ const actual=c.GM.officeTree.find(x=>x.id==='day-office-source').positions.find(x=>x.id==='native-cashier');
+ if(mode==='office-intake-leave')actual.actualHolders[0].expiresTurn=c.GM.turn;
+ if(mode==='office-intake-terms')current().termsVersion++;
+ if(mode==='office-intake-source')c.GM.documents[0].version++;
+ if(mode==='office-intake-arrival')current().messages[0].deliveredDay=29;
+ if(mode==='office-intake-view'){ui.preview(true);ui.preview(false);}
+ if(mode==='office-intake-switch')assert(c.TM.Player.possess(player.id).ok);
+ if(mode==='office-intake-policy'){
+   source().allowPublicTransfer=false;delete source().transferPolicy;
+   source().requestedTransfer={resource:'money',requestedAmount:10};
+ }
+ if(mode==='office-intake-private')c.GM.documents[0].accessPolicy='ruler';
+ const original=JSON.stringify(source()),balances=c.GM.officeTree.filter(x=>x.id.startsWith('day-office-')).map(x=>x.publicTreasury.money.stock);
+ await accept();await accept();
+ assert.equal((c.GM._publicTreasuryTransfers||[]).length,0);
+ assert.equal(JSON.stringify(source()),original,'acceptance does not create or alter an expense authorization');
+ assert.deepEqual(c.GM.officeTree.filter(x=>x.id.startsWith('day-office-')).map(x=>x.publicTreasury.money.stock),balances);
+ if(mode!=='office-intake-positive'){
+   assert.equal(current().messages.length,1);assert.equal(current().status,'awaiting_response');
+   return console.log('PASS incompatible current actor/source terms never sign new response',mode);
+ }
+ const reply=current().messages[1];
+ assert.deepEqual([current().messages.length,reply.kind,reply.status,reply.sentTurn,reply.deliveryTurn,reply.data.response,reply.toId],
+   [2,'response','in_transit',2,3,'accept',player.id]);
+ assert.equal(current().performerAppointmentId,'day-cashier');
+ assert.equal(current().steps.length,0);
+ const signed=Object.values(c.GM._npcActionState.receipts).find(r=>r?.playerOfficeAcceptance===1);
+ assert(signed);assert.equal(signed.result.operationRefs[0].id,reply.id);assert.equal(signed.result.actorId,clerk.id);
+ ui.update();assert(!ui.visible());
+ assert(await c.SaveManager.saveToSlot(1));assert(await c.SaveManager.loadFromSlot(1));
+ assert.equal(c.GM.playerCharacterId,clerk.id);
+ assert.equal(current().messages[1].id,reply.id);assert.equal(current().messages[1].status,'in_transit');
+ assert(Object.values(c.GM._npcActionState.receipts).some(r=>r?.playerOfficeAcceptance===1&&r.result.operationRefs[0].id===reply.id));
+ console.log('PASS actual possessed recipient accepts exact delivered original, with one signed reply and no money movement');
+
 }
 async function ordinaryCaseReview(c,mode){
  const {gaugesScreen}=require('./smoke-referee-due-review');
@@ -352,7 +427,7 @@ async function run(mode){
  assert.deepEqual([g.turn,T.now(g),g.clock.enabled],[1,0,true]);
  assert.deepEqual(await read(),before,'the actual ordinary title must not put anything before consent');
  assert.equal(c.SaveManager.configuredPhysicalParent(g),null);
- if(mode==='office-arrival-full'){await fullNativeOfficeArrival(c);assert.equal(unexpected,0,JSON.stringify(outOfScope));assert.equal(wires,0);return;}
+ if(mode==='office-arrival-full'||mode.startsWith('office-intake-')){await fullNativeOfficeArrival(c,mode);assert.equal(unexpected,0,JSON.stringify(outOfScope));assert.equal(wires,0);return;}
  const reviewRead=mode.startsWith('review-read-'),reviewGate=mode.startsWith('review-gate-'),retention=mode.startsWith('review-gate-retention');
  const sealBeforeAging=mode==='review-gate-retention',agedFresh=mode==='review-gate-retention-fresh';
  let review;

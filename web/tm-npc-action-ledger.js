@@ -393,7 +393,7 @@
     else Object.keys(g._npcCommitments||{}).forEach(function(name){_arr(g._npcCommitments[name]).forEach(function(c){rows.push({c:c,name:name});});});
     return rows.filter(function(r){return r.c&&!/^(done|completed|failed|cancelled|fulfilled)$/.test(r.c.status)&&findChar({id:r.c.actorId||r.c.characterId,name:r.name},g)===ch;}).map(function(r){return r.c;});
   }
-  var humanContexts=new WeakSet();
+  var humanContexts=new WeakSet(), officeIntakeContexts=new WeakSet();
   function executeHuman(npc,d,context,handler) {
     if(!TM.PoliticalActions||!TM.PoliticalActions.controlled(npc,_gm())||findChar({id:npc.id},_gm())!==npc)return result('blocked','trusted_player_identity_required');
     var c=Object.assign({},context||{});humanContexts.add(c);
@@ -471,6 +471,8 @@
       // Keep the provenance on the private idempotency record, not on the
       // public activity projection or in the message body from the requester.
       if (financialRequest) st.receipts[key].playerOfficeRequest = 1;
+      if(human&&officeIntakeContexts.has(context)&&d.phase==='respond'&&receipt.outcome==='submitted')
+        st.receipts[key].playerOfficeAcceptance=1;
       record(Object.assign({}, receipt, { characterId: actor.id, status: receipt.outcome, source: d.source || 'npc-autonomy',
         action: d.intent || d.action || d.behaviorType, stateEffects: { executionResult: receipt } }), { GM: g, markHandled: false });
       if (!Array.isArray(g._npcExecutionResults)) g._npcExecutionResults = [];
@@ -673,6 +675,35 @@
         expected.allowPartial===true || signedPerform.allowPartial===true);
     });
   }
+  function originalOfficeRequestWitness(g,p,actor,st,legacyMail) {
+    if(!p||!actor||!st?.receipts||typeof p.id!=='string'||!p.id.startsWith('plan:'))return null;
+    var actionId = p.id.slice(5), slot = JSON.stringify([actionId,'execute']);
+    if (!safeId(actionId) || !Object.hasOwn(st.receipts,slot)) return null;
+    var proof = st.receipts[slot], r = proof?.result;
+    // The older original mail path predates this private projection marker.
+    // Allow only absence in that narrow lookup, not an explicit bad value,
+    // and require all of the same underlying request and payment witnesses.
+    if (!proof || proof.playerOfficeRequest !== 1 && !(legacyMail===true && !Object.hasOwn(proof,'playerOfficeRequest')) ||
+        !r || r.schemaVersion !== 2 || r.phase !== 'execute' ||
+        r.outcome !== 'submitted' || r.behaviorType !== 'office_duty' || r.actionId !== actionId ||
+        r.planId !== p.id || r.actorId !== actor.id || !safeId(r.targetId) || r.targetId === actor.id ||
+        r.turn !== p.createdTurn || !Number.isSafeInteger(r.turn) || r.turn < 1 || r.turn > g.turn) return null;
+    var refs = _arr(r.operationRefs), ref = refs.length === 1 ? refs[0] : null;
+    if (!ref || ref.kind !== 'npc_message' || ref.planId !== p.id || !safeId(ref.id) ||
+        !Object.hasOwn(p.knowledge || {}, actor.id)) return null;
+    var rows = _arr(p.messages).filter(function(m){return m && m.id === ref.id;});
+    var m = rows.length === 1 ? rows[0] : null;
+    if (!(m && m.kind === 'request' && m.fromId === actor.id && m.toId === r.targetId && m.sourceId === p.id &&
+        m.sentTurn === r.turn && m.data?.requestKind === 'sourced-duty'))return null;
+    // The original sender signature is independent of a later handoff
+    // or amendment. Never replace its first recipient or original task.
+    var signed, stable = TM.PoliticalActions?.signature;
+    try { signed=JSON.parse(proof.signature); } catch (_) { return null; }
+    if (!signed || typeof stable!=='function' || signed.behaviorType!=='office_duty' ||
+        signed.actorId!==actor.id || signed.targetId!==r.targetId || signed.organizationId!==p.organizationId ||
+        !sourcedOfficeDuty(signed.task) || stable(signed.task)!==stable(m.data.task)) return null;
+    return {m,r,signed,actionId};
+  }
   function scanPlayerOfficeRequests(onOpenReceipt,onlyPlan,legacyMail,onAcceptance,acceptanceTurn,onRequest) {
     var out = { submitted: 0, accepted: 0, conditional: 0, deferred: 0, rejected: 0, paidReceipts: 0, canAcknowledge: 0 };
     var g = _gm(), actor = exactPlayer(g), st = g && g._npcActionState;
@@ -683,31 +714,9 @@
     plans.forEach(function(p){
       if (!p || onlyPlan && p !== onlyPlan || p.version !== 2 || p.actorId !== actor.id || !sourcedOfficeDuty(p.task) ||
           typeof p.id !== 'string' || !p.id.startsWith('plan:') || seen.get(p.id) !== 1) return;
-      var actionId = p.id.slice(5), slot = JSON.stringify([actionId,'execute']);
-      if (!safeId(actionId) || !Object.hasOwn(st.receipts,slot)) return;
-      var proof = st.receipts[slot], r = proof?.result;
-      // The older original mail path predates this private projection marker.
-      // Allow only absence in that narrow lookup, not an explicit bad value,
-      // and require all of the same underlying request and payment witnesses.
-      if (!proof || proof.playerOfficeRequest !== 1 && !(legacyMail===true && !Object.hasOwn(proof,'playerOfficeRequest')) ||
-          !r || r.schemaVersion !== 2 || r.phase !== 'execute' ||
-          r.outcome !== 'submitted' || r.behaviorType !== 'office_duty' || r.actionId !== actionId ||
-          r.planId !== p.id || r.actorId !== actor.id || !safeId(r.targetId) || r.targetId === actor.id ||
-          r.turn !== p.createdTurn || !Number.isSafeInteger(r.turn) || r.turn < 1 || r.turn > g.turn) return;
-      var refs = _arr(r.operationRefs), ref = refs.length === 1 ? refs[0] : null;
-      if (!ref || ref.kind !== 'npc_message' || ref.planId !== p.id || !safeId(ref.id) ||
-          !Object.hasOwn(p.knowledge || {}, actor.id)) return;
-      var rows = _arr(p.messages).filter(function(m){return m && m.id === ref.id;});
-      var m = rows.length === 1 ? rows[0] : null;
-      if (m && m.kind === 'request' && m.fromId === actor.id && m.toId === r.targetId && m.sourceId === p.id &&
-          m.sentTurn === r.turn && m.data?.requestKind === 'sourced-duty') {
-        // The original sender signature is independent of a later handoff
-        // or amendment. Never replace its first recipient or original task.
-        var signed, stable = TM.PoliticalActions?.signature;
-        try { signed=JSON.parse(proof.signature); } catch (_) { return; }
-        if (!signed || typeof stable!=='function' || signed.behaviorType!=='office_duty' ||
-            signed.actorId!==actor.id || signed.targetId!==r.targetId || signed.organizationId!==p.organizationId ||
-            !sourcedOfficeDuty(signed.task) || stable(signed.task)!==stable(m.data.task)) return;
+      var original=originalOfficeRequestWitness(g,p,actor,st,legacyMail);
+      if (original) {
+        var {m,r,signed}=original;
         out.submitted++;
         if(onRequest){onRequest(g,actor,p,m,r,signed);return;}
         if (m.status === 'delivered' && officeDeliveryWasDue(m) && m.deliveredTurn <= g.turn) {
@@ -815,6 +824,83 @@
     var found=null;
     scanPlayerOfficeRequests(function(_actor,_plan,_message,currentLetter){ found=currentLetter; },p,true);
     return found===letter;
+  }
+
+  function officeNativeArrivalDay(g,m) {
+    var t=TM.SimTime?.read?.(g),day=m?.deliveredDay;
+    if(!officeDeliveryWasDue(m)||!Number.isSafeInteger(day)||day<30||!t||t.currentDay<day||
+       m.deliveredTurn!==m.deliveryTurn||m.deliveryTurn!==m.sentTurn+1)return null;
+    var id='monthly:'+m.sentTurn+':'+day,receipt=t.receipts?.[id];
+    return receipt?.id===id&&receipt.fromTurn===m.sentTurn&&receipt.toTurn===m.deliveredTurn&&
+      receipt.fromDay===day&&receipt.toDay===day&&receipt.days===30?day:null;
+  }
+  function originalOfficeIntake() {
+    var g=_gm(),actor=exactPlayer(g),R=TM.Referee,local=TM.NPC.LocalAI,st=g?._npcActionState,time=TM.SimTime?.read?.(g);
+    if(!actor||!time||!g.clock?.enabled||g._tmTurnTiming==='traditional'||g.busy||g._endTurnBusy||g._clockMonthlyBusy||
+       g._endTurnCommitPending||g._loadHydrationPending||global._tmActiveLoadTransaction||global._tmWorldRollbackActive||
+       TM.RefereeRehearsalStorage?.name||R?.Rehearsal?.partition?.()||TM.Endturn?.SaveReconcile?.archiveWritesBlocked?.()||
+       global.__newui?.game?.perspective?.()?.previewing!==false||st?.version!==2)return null;
+    var list=_arr(g._npcPlans),ids=new Map(), sig=TM.PoliticalActions?.signature,offers=[];
+    list.forEach(p=>{if(p?.id)ids.set(p.id,(ids.get(p.id)||0)+1);});
+    for(var p of list){
+      if(p?.version!==2||p.targetId!==actor.id||ids.get(p.id)!==1||p.status!=='awaiting_response'||
+         !sourcedOfficeDuty(p.task)||p.nextActorId!==actor.id||p.cancelRequested||p.revision!==1||
+         p.termsVersion!==1||p.messages?.length!==1||!Array.isArray(p.steps)||p.steps.length)continue;
+      var source=findChar({id:p.actorId},g),first=source&&alive(source)&&originalOfficeRequestWitness(g,p,source,st,false);
+      var m=first?.m,day=m&&officeNativeArrivalDay(g,m),known=p.knowledge?.[actor.id];
+      if(day==null||p.nextTurn!==m.deliveredTurn||m.deliveredTurn>g.turn||m.toId!==actor.id||m.status!=='delivered'||
+         known?.stage!==p.status||known.lastMessageId!==m.id||!sig||sig(p.task)!==sig(first.signed.task)||
+         typeof first.signed.intent!=='string'||p.intent!==first.signed.intent||m.content!==p.intent||
+         _arr(g._npcPlans).some(row=>row!==p&&_arr(row?.messages).some(another=>another?.id===m.id)))continue;
+      var scope=local?.takeOriginalOfficeIntake?.(g,source,p,first.actionId,actor);
+      if(!scope)continue;
+      var proof=JSON.stringify([m,p.intent,p.revision,p.termsVersion,scope.proof,time.currentDay,actor.name,source.name]);
+      offers.push({g,actor,source,p,m,day,scope,proof});
+      if(offers.length>1)return null;
+    }
+    return offers[0]||null;
+  }
+  var officeIntakeTickets=new WeakMap();
+  function offerOriginalOfficeAcceptance() {
+    var q=originalOfficeIntake();
+    if(!q)return null;
+    var token=Object.freeze({});
+    officeIntakeTickets.set(token,{q,lease:capture()});
+    return {token,purpose:q.p.intent,day:q.day,requester:q.source.name,position:q.scope.assignment.pos.name,
+      amount:q.p.task.amounts.money};
+  }
+  function confirmOriginalOfficeAcceptance(token) {
+    var entry=officeIntakeTickets.get(token);officeIntakeTickets.delete(token);
+    if(!entry||!current(entry.lease))return null;
+    var old=entry.q,q=originalOfficeIntake();
+    if(!q||q.proof!==old.proof||q.p!==old.p||q.m!==old.m||q.actor!==old.actor||q.source!==old.source||
+       q.scope.source!==old.scope.source||q.scope.assignment.holder!==old.scope.assignment.holder||
+       q.scope.rows.some((x,i)=>x!==old.scope.rows[i]))return null;
+    var {actor,p}=q,a=q.scope.assignment,writer=global.NpcBehaviorRegistry?._behaviors?.office_duty;
+    if(typeof writer!=='function')return null;
+    var d={actionId:'newui-office-accept:'+q.m.id,behaviorType:'office_duty',actorId:actor.id,targetId:q.source.id,
+      planId:p.id,phase:'respond',response:'accept',content:'已受理这份原请示，仍按原账另核；并未拨付。',
+      organizationId:p.organizationId,actingPositionId:a.positionId,appointmentId:a.appointmentId,
+      expectedRevision:p.revision,termsVersion:p.termsVersion,decisionBasis:q.scope.decisionBasis};
+    var ctx={_npcLease:entry.lease};
+    humanContexts.add(ctx);officeIntakeContexts.add(ctx);
+    try{
+      var r=execute(actor,d,ctx,function(who,to,input,context){
+        var fresh=originalOfficeIntake();
+        if(!fresh||fresh.p!==p||fresh.proof!==q.proof)return result('blocked','original_office_request_changed');
+        var before=JSON.stringify(q.scope.source),payments=_arr(q.g._publicTreasuryTransfers).length;
+        var out=writer(who,to,input,context),m=p.messages[1],ref=out?.operationRefs?.[0];
+        if(out?.outcome!=='submitted')return out;
+        if(p.messages.length!==2||p.messages[0]!==q.m||ref?.id!==m?.id||ref.planId!==p.id||
+           !m||m.kind!=='response'||m.status!=='in_transit'||m.fromId!==actor.id||m.toId!==q.source.id||
+           m.data?.response!=='accept'||m.data.revision!==1||m.data.termsVersion!==1||m.data.revisedTask||
+           p.performerPositionId!==a.positionId||p.performerAppointmentId!==a.appointmentId||
+           before!==JSON.stringify(q.scope.source)||_arr(q.g._publicTreasuryTransfers).length!==payments)
+          return result('blocked','original_office_acceptance_not_verified');
+        return {...out,planId:p.id};
+      });
+      return r?.outcome==='submitted'&&!r.duplicate?'sent':null;
+    }finally{humanContexts.delete(ctx);officeIntakeContexts.delete(ctx);}
   }
 
   var officeAcknowledgements = new WeakMap();
@@ -1269,6 +1355,8 @@
     playerOfficeAcceptanceReceipts: playerOfficeAcceptanceReceipts,
     playerOfficeLetterReplyable: playerOfficeLetterReplyable,
     offerOfficeReceiptAcknowledgement: offerOfficeReceiptAcknowledgement, acknowledgeOfficeReceipt: acknowledgeOfficeReceipt,
+    canAcceptOriginalOfficeRequest:()=>!!originalOfficeIntake(),offerOriginalOfficeAcceptance:offerOriginalOfficeAcceptance,
+    confirmOriginalOfficeAcceptance:confirmOriginalOfficeAcceptance,cancelOriginalOfficeAcceptance:token=>officeIntakeTickets.delete(token),
     state: state,
     migrate: migrate,
     prepare: prepare,

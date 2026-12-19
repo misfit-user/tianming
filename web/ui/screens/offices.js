@@ -16,7 +16,7 @@ export function createOffices({ root, game, profile, onPerson, role = () => ({ s
   let court = 'central';
   let group = 'all';
   let picked = null;           // 选中的衙署路径
-  let opened = false, receiptAsk = null, dispatchAsk = null, dispatchOffer = null;
+  let opened = false, receiptAsk = null, dispatchAsk = null, dispatchOffer = null, intakeAsk = null;
 
   const sum = h('small');
   const courts = qianzi(O.COURTS.map(([value, label]) => ({ value, label })), { value: court, onchange: (v) => { court = v; group = 'all'; picked = null; renderLeft(); } });
@@ -34,7 +34,9 @@ export function createOffices({ root, game, profile, onPerson, role = () => ({ s
   setVisible(prep,false);
   const acknowledge = h('button.q-yapai', { type:'button', onclick: confirmReceipt }, '确认收到实付回执');
   setVisible(acknowledge,false);
-  const left = h('section.ce-leaf.left.of-left', h('header.ce-head', h('h2', '职官志'), sum), requestCount, acknowledge, prep, h('div.of-courts', courts), groupBox, deptList);
+  const intake=h('button.q-yapai',{type:'button',onclick:acceptOriginal},'受理原公库请示');
+  setVisible(intake,false);
+  const left = h('section.ce-leaf.left.of-left', h('header.ce-head', h('h2', '职官志'), sum), requestCount, acknowledge, intake, prep, h('div.of-courts', courts), groupBox, deptList);
   const right = h('section.ce-leaf.right.of-right');
   const shut = h('button.ce-close.q-yapai', { type: 'button', onclick: () => hide() }, '合册');
   const book = h('div.ce-book', h('div.ce-ling'), left, h('div.ce-gutter'), right, shut);
@@ -104,8 +106,27 @@ export function createOffices({ root, game, profile, onPerson, role = () => ({ s
       }}] });
     receiptAsk = ask;
   }
+  function acceptOriginal() {
+    if(!opened||!prepareHere()||intakeAsk||intake.hidden)return;
+    const offer=O.offerOriginalOfficeAcceptance?.();
+    if(!offer){renderRequests(true);return;}
+    const body=h('div',h('p',offer.position+'在第 '+num(offer.day)+' 日收到'+offer.requester+'的原请示。'),
+      h('p','用途：'+offer.purpose+'；原请额 '+num(offer.amount)+'。'),
+      h('p','只按原有依据受理并回函。受理不等于拨付，不新增准拨许可或改变原条件。'));
+    const ask=juan({title:'受理收到的原公库请示',width:'32rem',content:body,
+      onClosing(){O.cancelOriginalOfficeAcceptance?.(offer.token);intakeAsk=null;replaceChildren(body);},
+      actions:[{label:'确认受理',onclick:({close})=>{
+        if(intakeAsk!==ask||ask.closing||!opened||!prepareHere())return;
+        const signed=O.confirmOriginalOfficeAcceptance?.(offer.token);
+        close('ok');renderRequests(true);
+        toast(signed==='sent'?'受理回函已递出；尚未送达或拨付。':'原请示、现任职掌或条件已变，未受理。');
+      }}]});
+    intakeAsk=ask;
+  }
   function renderRequests(show) {
     if (receiptAsk) receiptAsk.close('changed');
+    intakeAsk?.close('changed');
+    setVisible(intake,show&&prepareHere()&&O.canAcceptOriginalOfficeRequest?.()===true);
     clearDispatch();
     setVisible(prep,show && prepareHere());
     readiness.textContent = '';

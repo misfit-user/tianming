@@ -1631,6 +1631,8 @@ async function run(mode){
    const at=d=>K.stepDay(current(),{silent:true,hasKey:false}).then(tick=>{
      assert(tick.ok);assert.equal(T.now(current()),d);ui.events.get('clock:day')?.(tick);return tick;
    });
+   const mailPause=tick=>tick.pauseReasons.some(x=>x.kind==='interaction'&&x.detail==='new-letter');
+   const noNotice=tick=>{assert.equal(tick.newMailArrived,false);assert(!mailPause(tick));};
    c.fetch=(url,req)=>{const asset=offlineAsset(url,req);if(asset)return asset;unexpected++;throw Error('No outward provider or asset used');};
    const asked=[];c.callAI=async(_system,prompt)=>{
      // Observe the actual legacy intermediate call without allowing fetch.
@@ -1720,7 +1722,32 @@ async function run(mode){
      delete row()._nativeOnlyLetter;
      delete row()._nativeDayReplyExpected;
    }
+   if(mode==='tang-only-letter-default-notice-first'){
+     assert(c.TM.Player.possess('char-4db0d950f314').ok);
+     ui.events.get('view:changed')?.();
+     assert(K.setAutoPause({interaction:true},current()).interaction);
+     const pauses=[],off=K.on('clock:pause',event=>pauses.push(event.reason));
+     assert.equal(K.setSpeed(1).speed,1);
+     let landed;
+     try{
+       landed=await at(13);
+       assert.equal(landed.onlyLetterArrived,1);
+       assert.equal(landed.newMailArrived,true,'the actual original handoff alerts its controlled recipient');
+       assert(mailPause(landed));assert.equal(K.getState().speed,0);
+       assert.equal(pauses.length,1);assert.equal(pauses[0].detail,'new-letter');
+       assert(!JSON.stringify(pauses[0]).includes(body));
+     }finally{off();if(K.getState().speed)K.pause('manual');}
+     assert.notEqual(row()._playerRead,true);
+     assert.equal(ui.letters.letter(id).content,body);assert(!c._ltPlayerRoute(current()).readable(row()));
+     assert(!c.getLocationPromptInjection().includes(body));
+     assert(await c.SaveManager.saveToSlot(1));assert(await c.SaveManager.loadFromSlot(1));
+     assert.equal(row()._nativeOnlyLetterArrival.day,13);assert.notEqual(row()._playerRead,true);
+     const next=await at(14);assert.equal(next.onlyLetterArrived,0);noNotice(next);
+     assert.equal(asked.length+unexpected,0);
+     return console.log('PASS original first leg notifies only its current named recipient, without reading or replaying it');
+   }
    const landed=await at(13);
+   noNotice(landed); // The sender does not receive an arrival notice for their own dispatch.
    if(withoutLineage||missingOriginal){
      assert.equal(landed.onlyLetterArrived,0);assert.equal(row().status,'traveling');assert(!row()._nativeOnlyLetterArrival);
      for(let d=14;d<=30;d++)assert.equal((await at(d)).onlyLetterArrived,0);
@@ -1813,7 +1840,24 @@ async function run(mode){
          }
        }
      }
-     assert.equal((await at(26)).onlyLetterArrived,1);
+     const away=mode.endsWith('notice-other'),borrowed=mode.endsWith('notice-preview'),off=mode.endsWith('notice-off');
+     if(away){
+       assert(c.TM.Player.possess(privateDelivery.characters[2].id).ok);
+       ui.events.get('view:changed')?.();
+     }
+     if(borrowed){desk.borrow(true);ui.events.get('view:changed')?.();}
+     assert.equal(K.setAutoPause({interaction:!off},current()).interaction,!off);
+     const received=await at(26);
+     assert.equal(received.onlyLetterArrived,1);
+     assert.equal(received.newMailArrived,!away&&!borrowed,'only the actual unborrowed recipient gets the arrival signal');
+     assert.equal(mailPause(received),!away&&!borrowed&&!off);
+     assert.notEqual(matches()[0]._playerRead,true,'notification never opens or marks the delivered original');
+     if(away){
+       assert.equal(ui.letters.letter(sent.id),null);
+       assert(c.TM.Player.possess('char-e75f49d9605e').ok);
+       ui.events.get('view:changed')?.();
+     }
+     if(borrowed){desk.borrow(false);ui.events.get('view:changed')?.();}
      assert.equal(ui.letters.letter(sent.id).content,returnedText);
      assert.equal(ui.letters.letter(sent.id).can.reply,false);
      assert.equal(matches()[0]._nativeOnlyLetterArrival.day,26);
@@ -1825,7 +1869,10 @@ async function run(mode){
      assert(c.TM.Player.possess('char-e75f49d9605e').ok);
      assert(await c.SaveManager.saveToSlot(1));assert(await c.SaveManager.loadFromSlot(1));
      assert.equal(ui.letters.letter(sent.id).content,returnedText);
-     for(let d=27;d<=30;d++)assert.equal((await at(d)).onlyLetterArrived,0);
+     for(let d=27;d<=30;d++){
+       const tick=await at(d);assert.equal(tick.onlyLetterArrived,0);
+       if(d<30)noNotice(tick);
+     }
      assert.equal(matches().length,1);assert.equal(row().reply,'');assert.equal(matches()[0].reply,'');
      assert(asked.every(wire=>!wire.includes(returnedText)&&!wire.includes(body)));assert.equal(unexpected,0);
      return console.log('PASS recipient-authored original return genuinely arrives on day 26, with no generated reply, and remains private after native reopen');

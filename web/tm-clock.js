@@ -1033,10 +1033,11 @@
       var newBlocked = _collectNewBlocked(G, prevBlocked);
 
       let onlyLetterArrived=0;
+      const nativeMail=[];
       if(typeof global._ltDeliverOnlyLetterOnDay==='function'){
         const token=Object.freeze({});
         _nativeLetterDays.set(token,{game:G,day:toDay,gen:_loadGen()});
-        try { onlyLetterArrived=global._ltDeliverOnlyLetterOnDay(G,toDay,token); }
+        try { onlyLetterArrived=global._ltDeliverOnlyLetterOnDay(G,toDay,token,letter=>nativeMail.push(letter)); }
         catch (_) { /* An unverified private letter remains pending. */ }
         finally { _nativeLetterDays.delete(token); }
       }
@@ -1106,7 +1107,10 @@
         var dlHits = timelineResult.deadlines.filter(function (d) { return d && d.autoPause !== false; });
         if (dlHits.length > 0) pauseReasons.push({ kind: 'deadline', detail: dlHits });
       }
-      var newMailArrived = _newUnreadMail(G,prevUnread,mailLoadGen);
+      const nativeMailHere=()=>G===_gm()&&global._tmLoadGen===mailLoadGen&&
+        nativeMail.some(letter=>global._ltNativeLetterReceivedInView?.(G,letter,toDay,prevUnread.owner)===true);
+      var ordinaryMailArrived=_newUnreadMail(G,prevUnread,mailLoadGen);
+      var newMailArrived=ordinaryMailArrived||nativeMailHere(),nativeMailPause=null;
       if (ap.interaction) {
         var pendingMeet = !!(TM.NPC && TM.NPC.Meetings && typeof TM.NPC.Meetings.pendingPlayerChoice === 'function' && TM.NPC.Meetings.pendingPlayerChoice());
         var importantArrivals = (timelineResult.arrivals || []).filter(function (a) { return a && a.autoPause; });
@@ -1115,7 +1119,9 @@
         } else if (importantArrivals.length > 0) {
           pauseReasons.push({ kind: 'interaction', detail: 'timeline-arrival', items: importantArrivals });
         } else if (newMailArrived) {
-          pauseReasons.push({ kind: 'interaction', detail: 'new-letter' });
+          const reason={kind:'interaction',detail:'new-letter'};
+          if(!ordinaryMailArrived)nativeMailPause=reason;
+          pauseReasons.push(reason);
         }
       }
 
@@ -1141,13 +1147,17 @@
         c=ensure(G); // The rollback may have restored the clock object.
         if (monthlyRan) {
           captureNaturalRollover(G,prior,monthlyResult);
-          if(monthlyResult.nativeOfficeMail&&!newMailArrived&&_newUnreadMail(G,prevUnread,mailLoadGen)){
-            newMailArrived=true;
+          if(monthlyResult.nativeOfficeMail&&_newUnreadMail(G,prevUnread,mailLoadGen)){
+            ordinaryMailArrived=true;
             if(ap.interaction&&!pauseReasons.some(q=>q.kind==='interaction'))
               pauseReasons.push({kind:'interaction',detail:'new-letter'});
           }
-          autoInferTriggered=monthlyPause(G,opts,ap,pauseReasons);
         }
+        // A real delivery survives the month. Its notification does not
+        // survive an intervening seat, document or visible-scope change.
+        newMailArrived=ordinaryMailArrived||nativeMailHere();
+        if(!newMailArrived&&nativeMailPause)pauseReasons=pauseReasons.filter(row=>row!==nativeMailPause);
+        if(monthlyRan)autoInferTriggered=monthlyPause(G,opts,ap,pauseReasons);
       }
 
       // 8. 满三节（90 日）温和提醒与 180 日上限强制停钟（总纲 5.7）

@@ -1525,7 +1525,16 @@ function _ltCheckHumanPost(l,token){
     signed.l===l&&signed.from===b.from&&signed.to===b.to&&
     signed.proof===JSON.stringify([l.content,l._nativeOnlyLetter,l._nativeOnlyLetterArrival,b.route])?b:null;
 }
-function _ltDeliverOnlyLetterOnDay(g,day,token){
+// Used only with the current day's live delivery result. The older
+// inference route remains deliberately unreadable for these personal legs.
+function _ltNativeLetterReceivedInView(g,letter,day,owner){
+  if(g!==GM||!owner||g.playerCharacterId!==owner||letter?.toId!==owner||letter._playerRead===true||
+     g._loadHydrationPending||window._tmActiveLoadTransaction||window.__newui?.game?.perspective?.()?.previewing===true||
+     letter._nativeOnlyLetterArrival?.day!==day||!g.letters?.includes(letter)||!_ltIsNativeDayLetter(letter,g))return false;
+  const route=_ltPlayerRoute(g);
+  return route.playerId===owner&&route(letter)==='in';
+}
+function _ltDeliverOnlyLetterOnDay(g,day,token,observed){
   if(TM.Clock?.ownsNativeLetterDay?.(g,day,token)!==true)return 0;
   let arrived=0;
   (g.letters||[]).forEach(l=>{
@@ -1549,6 +1558,7 @@ function _ltDeliverOnlyLetterOnDay(g,day,token){
     // NPC decision, a generated reply or free-form material for inference.
     l.status='delivered';l._nativeOnlyLetterArrival={schema:1,id:l.id,day,recipient:s.recipient};
     arrived++;
+    if(typeof observed==='function')observed(l);
   });
   return arrived;
 }

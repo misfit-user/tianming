@@ -431,6 +431,10 @@
     const turn=g?.turn-1;
     return verifiedReviewRows(g,turn)?.map(x=>TM.Timeline.readPublicCaseFollowUp(g,turn,x)).filter(Boolean)||[];
   }
+  function playerCaseRulings(ctx){
+    const ref=current(ctx);
+    return ref.offline?TM.Timeline.playerCaseRulingFacts(ref.g,ref):[];
+  }
   function publicCarryEvidence(g,turn){
     if(turn!==g?.turn-1||!g._refereePublicCarry)return null;
     const memo=memoForTurn(g,turn);
@@ -578,6 +582,7 @@
       '五个面都要结：无实账时只说本面本期未见可核事务并按工具格式说明缘由；有回执照真回执核面。' +
       '尚无写主的公文只调卷和留案，不冒充办妥；登记决定没结则不能收工。' +
       (a.docket.items().some(x=>x.kind==='royalNotice')?'本人已签原议只调原回执、另轮核阅；不得再选，不进公开史。':'') +
+      (a.docket.items().some(x=>x.kind==='rulingNotice')?'真人已处置的弹章只核本人原批；不得重审、加判或新作回执。':'') +
       (a.tools.some(t=>t.name==='acknowledgeDueReview')?'公开到期弹章可另轮签收提醒，原案仍待决，不当作已办。':'') +
       (a.tools.some(t=>t.name==='reportEdictInTransit')?'本期原交驿可另轮留经核的在途回报，不列作送达或已办。':'') +
       '办事只通过工具，文字不是动作。不写史记，不提交旧模式的字段。'+
@@ -679,6 +684,7 @@
       tag.publicFailures=failures;
       tag.failureBox=JSON.stringify(failureBox);
       tag.royalNotice=R.Intake.signedCouncilProof(a.intake,modelScope);
+      tag.caseRulings=R.Intake.signedCaseRulings(a.intake,modelScope);
       tag.reviewReads=R.Intake.closeReviewReads(a.intake,modelScope);
       if(!tag.reviewReads)throw message('REFEREE_SOURCE_CHANGED','待签收到期提醒的原据已变，未提交');
       const dispatch=R.Intake.reviewedDispatch(a.intake,modelScope);
@@ -787,6 +793,11 @@
         throw message('REFEREE_SOURCE_CHANGED','待封存的心得移除不再与原凭据相符');
       if(a.royalNotice&&!global.refereeSongCouncilRetained?.(ref.g,ref.turn,a.royalNotice))
         throw message('REFEREE_REVIEW_INVALID','待封存的本人原议回执已变');
+      if(a.caseRulings?.length){
+        const live=TM.Timeline.playerCaseRulingFacts(ref.g,ref);
+        if(!a.caseRulings.every(row=>live.some(now=>now.id===row.id&&now.proof===row.proof)))
+          throw message('REFEREE_REVIEW_INVALID','待封存的真人原处置已失去公开互证，本回合未提交');
+      }
       if(!TM.Timeline.caseReviewArrivalsRetained(ref.g,a.reviewArrivals||[]))
         throw message('REFEREE_REVIEW_INVALID','待封存的原弹章到期凭据已变，本回合未提交');
       if(!TM.Timeline.caseReviewReadsRetained(ref.g,a.reviewReads))
@@ -835,6 +846,6 @@
     return start({signal},port);
   }
   R.LessonLimit=Object.freeze({key:lessonPref,def:lessonDefault,max:lessonMax,parse:parseLessonLimit,request:lessonLimitRequest,read:lessonLimit,set:setLessonLimit,room:lessonRoom});
-  R.Turn = {start:options=>start(options),startOffline,readiness,originalCouncilGate,claim, bind, isTrial, current, run, mainResult, publicRefs, dispatchId, ownsOriginalCourier, holdsUnverifiedCourier, settleOriginalCourier, settleOriginalRecall, openCourierReplyCues, takeCourierReplyCue, settleCourierReply, takeCourierReplyLanding, settleOriginalReviewDeadlines, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicMemoAudit, publicReviewFacts, publicReviewFollowUps, publicCarryEvidence, publicFailureRows, publicFailureFacts,
+  R.Turn = {start:options=>start(options),startOffline,readiness,originalCouncilGate,claim, bind, isTrial, current, run, mainResult, publicRefs, dispatchId, ownsOriginalCourier, holdsUnverifiedCourier, settleOriginalCourier, settleOriginalRecall, openCourierReplyCues, takeCourierReplyCue, settleCourierReply, takeCourierReplyLanding, settleOriginalReviewDeadlines, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicMemoAudit, publicReviewFacts, publicReviewFollowUps, playerCaseRulings, publicCarryEvidence, publicFailureRows, publicFailureFacts,
     captureDrafts, restoreDraftFields, assertNoDrafts};
 })(typeof window !== 'undefined' ? window : globalThis);

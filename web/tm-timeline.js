@@ -438,7 +438,54 @@
       return null; // 不可存档的数据不能作为事实依据，日拍仍可推进别的期限。
     }
     var origin = JSON.stringify([caseId, row.templateId, row.turn, row.expireTurn]);
-    return { id: caseId, title: _clip(row.name, 68), text: _clip(notice.text, 300), signature: signature, expireTurn: row.expireTurn, origin: origin };
+    return { id: caseId, title: _clip(row.name, 68), text: _clip(notice.text, 300), publicText:notice.text, signature: signature, expireTurn: row.expireTurn, origin: origin };
+  }
+
+  // The native disposition has already occurred. The sealed original, its
+  // previously public complaint and its separate stock disposition report
+  // all have to remain true. An older mark without this shelf/source proof
+  // does not authorize a reconstruction, even if the old gameplay stays.
+  function playerCaseRulingFacts(G, witness) {
+    var bank=G?.corruption?.history?.exposedCases, active=G?.corruption?.activeCases, log=G?.evtLog;
+    var shelves=TM.RefereeRehearsalStorage;
+    if (!Array.isArray(bank)||!Array.isArray(active)||!Array.isArray(log)||!witness?.ruler||
+        !witness.actor||!witness.faction||!shelves?.name||G._campaignId!==witness.campaign||
+        G._timelineId!==witness.timeline||![witness.turn,witness.turn+1].includes(G.turn)) return [];
+    var library=global.CorruptionEngine?.EXPOSURE_CASES, facts=[];
+    var hidden=function(r){return !r||r._private||_privateCaseRecord(r);};
+    for (var row of bank) {
+      var mark=row?._refereePlayerRuling,id=row?.id;
+      if (mark?.turn!==witness.turn||mark.schema!==1||mark.shelf!==shelves.name||mark.campaign!==witness.campaign||
+          mark.timeline!==witness.timeline||mark.actor!==witness.actor||mark.faction!==witness.faction||
+          hidden(row)||hidden(mark)||typeof id!=='string'||!/^[A-Za-z0-9_-]{1,96}$/.test(id)||
+          mark.case!==id||_oneReviewRow(bank,id)!==row||active.some(function(a){return a?.id===id;})||
+          row.status!=='resolved'||row.resolvedTurn!==mark.turn||row.resolvedAction!==mark.choice||
+          !Number.isSafeInteger(row.turn)||!Number.isSafeInteger(row.expireTurn)||mark.turn<row.turn||mark.turn>row.expireTurn||
+          !Number.isSafeInteger(mark.day)||mark.day<0||mark.day>_nowDay(G)||
+          mark.origin!==JSON.stringify([id,row.templateId,row.turn,row.expireTurn])) continue;
+      var templates=Array.isArray(library)&&library.filter(function(t){return t?.id===row.templateId;});
+      var template=templates?.length===1&&templates[0];
+      var choices=Array.isArray(row.options)&&row.options.filter(function(o){return o?.id===mark.choice;});
+      var originals=template&&template.options.filter(function(o){return o?.id===mark.choice;});
+      var option=choices?.length===1&&choices[0];
+      if (!template||row.name!==template.name||row.dept!==template.dept||row.severity!==template.severity||
+          originals?.length!==1) continue;
+      try {
+        if (!global.CorruptionEngine.boundedPlayerCaseOption(option)||JSON.stringify(option)!==JSON.stringify(originals[0])) continue;
+      } catch (_e) { continue; }
+      var notices=log.filter(function(e){return e?.type==='告状'&&e.ref===id;});
+      var results=log.filter(function(e){return e?.type==='朝代'&&e.ref===id;});
+      var notice=notices[0], result=results[0];
+      if (notices.length!==1||results.length!==1||hidden(notice)||hidden(result)||notice.turn!==row.turn||
+          typeof notice.text!=='string'||!mark.notice||notice.text!==mark.notice||
+          result.turn!==mark.turn||result.credibility!=='high'||result.text!=='「'+template.name+'」：'+option.label) continue;
+      facts.push({id:id, text:'已由本位真人亲批：'+result.text+'。原公开告状：'+_clip(mark.notice,300)+
+        '。第 '+mark.day+' 日记入原吏治簿；只核原批，不重作处置。',
+        proof:JSON.stringify([mark.origin,mark.case,mark.shelf,mark.campaign,mark.timeline,mark.actor,mark.faction,
+          mark.turn,mark.day,mark.choice,mark.notice,result.text])});
+      if(facts.length===12)break;
+    }
+    return facts;
   }
 
   function _caseStillPublic(G,entry) {
@@ -1200,6 +1247,7 @@
     schedule: schedule,
     caseReviewView: caseReviewView,
     openCaseReviewView: openCaseReviewView,
+    playerCaseRulingFacts: playerCaseRulingFacts,
     dueCaseReviewView: dueCaseReviewView,
     acknowledgeCaseReviews: acknowledgeCaseReviews,
     caseReviewReadsRetained: caseReviewReadsRetained,

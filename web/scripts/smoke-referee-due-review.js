@@ -582,9 +582,96 @@ async function playerRulesOriginal(){
   assert.equal(legal.g.corruption.history.exposedCases.at(-1).resolvedAction,'leave');
   assert.equal(legal.g.huangwei.index,old-2);
 }
+function rulingFixture(f,{unseen=false,mutateAfterRead}={}){
+  const {c,w,original}=f,expected='p/1/rulingNotice/'+encodeURIComponent('caseRuling:'+original.id);
+  const fallback=scripted(c,{});
+  let queue,phase=0,found=false,closed=false;
+  const account='已核本人原批，不重作处置。';
+  w.hook((conv,opt)=>{
+    if(opt.id!=='referee-turn')return fallback.judge(conv,opt);
+    const initial=conv.messages[0].text,last=conv.messages.at(-1).results?.[0];
+    const output=JSON.stringify(conv);
+    assert(!output.includes(original.evidence),'no private evidence reaches the fixture model');
+    assert(!conv.tools.some(t=>/caseRuling|caseDispos|applyCaseHandling/.test(t.name)));
+    if(unseen){
+      assert(!initial.includes(expected));assert(!output.includes('已由本位真人亲批'));
+      return fallback.judge(conv,opt);
+    }
+    if(!queue){
+      assert(initial.includes(expected),initial);
+      assert(!initial.includes(f.view.text),'actual facts only after inspect');
+      found=true;
+      queue=[...initial.matchAll(/^- (p\/\S+?\/facet\/\S+)「/gm)].map(m=>m[1]);
+      return ask('closeMatter',{matter:expected,account},++phase);
+    }
+    if(phase===1){
+      assert(last.isError,last.content);
+      return ask('inspectMatter',{matter:expected},++phase);
+    }
+    if(phase===2){
+      assert(!last.isError,last.content);
+      assert(last.content.includes(f.view.text));
+      assert.match(last.content,/已由本位真人亲批.*查办首恶.*只核原批/);
+      if(mutateAfterRead)mutateAfterRead(f);
+      return ask('closeMatter',{matter:expected,account},++phase);
+    }
+    if(phase===3){
+      assert(!last.isError,last.content);closed=true;
+    }else assert(!last.isError,last.content);
+    if(queue.length)return ask('closeMatter',{matter:queue.shift(),account:'本期无事，因未见其他可核实账'},++phase);
+    return {ok:true,text:'收工。',assistant:{role:'assistant',text:'收工。'},stop:'end_turn'};
+  });
+  return {seen:()=>found,closed:()=>closed};
+}
+async function rulingRead(mode){
+  const f=await opened(0,false,false),{w,c,g,original,notice}=f,B=w.B;
+  assert(B.confirmCaseRuling(B.prepareCaseRuling(original.id).token,'moderate').ok);
+  const archived=()=>c.GM.corruption.history.exposedCases.find(x=>x.id===original.id);
+  const entry=()=>c.GM.evtLog.find(x=>x.ref===original.id&&x.type==='朝代');
+  const before=g.partyStrife,dept=g.corruption.subDepts[original.dept].true;
+  const hide=()=>{entry().hidden=true;};
+  const negatives={
+    'hidden-result':hide,'hidden-case':()=>{archived()._private=true;},'hidden-original':()=>{notice.audience='ruler';},
+    'false-origin':()=>{archived()._refereePlayerRuling.origin+='x';},'foreign':()=>{archived()._refereePlayerRuling.shelf='foreign';},
+    'changed-public':()=>{notice.text+='（另有事由）';},
+    'legacy':()=>{delete archived()._refereePlayerRuling.notice;},
+    'ambiguous-result':()=>{g.evtLog.push(copy(entry()));},'ambiguous-original':()=>{g.corruption.history.exposedCases.push(copy(archived()));}
+  };
+  negatives[mode]?.();
+  const reads=rulingFixture(f,{unseen:!!negatives[mode],mutateAfterRead:mode==='before-wire'?hide:null});
+  if(mode==='before-seal')c.TMArmory={runTurn:hide};
+  const aborted=mode==='before-wire'||mode==='before-seal';
+  assert.equal((await run(w)).state,aborted?'rolled-back':'committed',w.errors.join('\n'));
+  assert.equal(reads.seen(),!negatives[mode]);assert.equal(reads.closed(),!negatives[mode]&&mode!=='before-wire');
+  assert.equal(c.GM.partyStrife,before,'referee does not apply the original political effect again');
+  assert.equal(c.GM.corruption.subDepts[original.dept].true,dept,'referee does not apply the original corrupt department delta again');
+  assert.equal(archived().resolvedAction,'moderate');
+  for(const key of ['slot_0','autosave']){
+    const saved=await w.db.api.load(key);
+    if(aborted){assert.equal(saved,null);assert.equal(entry().hidden,undefined);continue;}
+    const world=saved.gameState.GM;
+    assert(world.corruption.history.exposedCases.find(x=>x.id===original.id));
+    assert(!JSON.stringify(world.shijiHistory).includes(notice.text),'no index-only witness becomes official narrative');
+  }
+  if(!mode){
+    let vanished=false;
+    const next=scripted(c,{});
+    w.hook((conv,opt)=>{
+      if(opt.id==='referee-turn'){
+        vanished=true;assert(!conv.messages[0].text.includes('rulingNotice'),'already adjudicated native item not re-offered in another turn');
+      }
+      return next.judge(conv,opt);
+    });
+    assert.equal((await run(w)).state,'committed',w.errors.join('\n'));
+    assert(vanished);
+  }
+  assert.equal(w.online(),0);
+}
 async function main(){
   await playerSetsOriginal();
   await playerRulesOriginal();
+  for(const mode of [undefined,'hidden-result','hidden-case','hidden-original','false-origin','foreign','changed-public','legacy',
+    'ambiguous-result','ambiguous-original','before-wire','before-seal'])await rulingRead(mode);
   for(const mode of ['due','future','private','abort','changed-before-seal'])await traditionalRehearsal(mode);
   await positive();
   await rejected(null,1);

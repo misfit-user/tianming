@@ -245,12 +245,21 @@
           '。日序 '+row.filedDay+' 核到原提醒；提醒已签收，不重签、不处置原弹章。'}});
     }
   }
+  const rulingAccount='已核本人原批，不重作处置。';
+  function rulingNotices(trial,add){
+    for(const row of R.Turn.playerCaseRulings(trial)){
+      const key='caseRuling:'+row.id;
+      add({kind:'rulingNotice',from:'原吏治簿',keys:[key],title:'真人已处置的原弹章',
+        evidence:{key,caseId:row.id,proof:row.proof,text:row.text}});
+    }
+  }
   function freshEvidence(s){
     const sources=new Map();
     signals(s.g,row=>sources.set(row.evidence.key,row.evidence));
     if(s.offline){
       courierSignals(s.trialCtx,row=>sources.set(row.evidence.key,row.evidence));
       complaintFollowUps(s.g,row=>sources.set(row.evidence.key,row.evidence));
+      rulingNotices(s.trialCtx,row=>sources.set(row.evidence.key,row.evidence));
     }
     const royal=councilSignal(s.g,s.offline);
     if(royal)sources.set(royal.evidence.key,royal.evidence);
@@ -400,6 +409,7 @@
     if(offline){
       courierSignals(trialCtx,add);
       complaintFollowUps(g,add);
+      rulingNotices(trialCtx,add);
     }
     const royal=councilSignal(g,offline);
     if(royal)add(royal);
@@ -597,6 +607,12 @@
       return prior&&Number.isSafeInteger(seen)&&seen<ctx.round&&sameEvidence(prior,freshEvidence(s).get(prior.key))&&
         done.account==='已核本人原议，不重作决定。'?'':'另轮先调本人原议，再按「已核本人原议，不重作决定。」核阅，不得另选或追加效果';
     }
+    if(item.kind==='rulingNotice'){
+      const prior=s.evidence.get(item.id)?.[0],seen=s.rulingReads.get(item.id);
+      return !rows.length&&prior&&Number.isSafeInteger(seen)&&seen<ctx.round&&
+        sameEvidence(prior,freshEvidence(s).get(prior.key))&&done.account===rulingAccount?'':
+        '另轮先调本人原批，再用「'+rulingAccount+'」核阅；不得重作处置';
+    }
     if(s.examQuotas.has(item.id)&&rows.length){
       const proof=examQuotaReceipt(s,item.id,rows);
       return proof&&done.account===R.Civic.examPlaces.trialFact(proof)?'':'请按本件原制度回执核账，不报已开科或录取';
@@ -628,6 +644,13 @@
     const item=s?.docket.items().find(x=>x.kind==='royalNotice'&&x.status==='closed');
     return item?s.evidence.get(item.id)[0].proof:null;
   }
+  function signedCaseRulings(intake,ctx){
+    const s=scope(intake,ctx);
+    return !s?.offline?[]:s.docket.items().filter(row=>row.kind==='rulingNotice'&&row.status==='closed').map(row=>{
+      const e=s.evidence.get(row.id)[0];
+      return {id:e.caseId,proof:e.proof};
+    });
+  }
   function closeReviewReads(intake,ctx){
     const s=scope(intake,ctx);
     if(!s?.offline)return null;
@@ -646,6 +669,7 @@
     s.reviewed=new Map();
     s.dispatchReads=new Map();
     s.councilReads=new Map();
+    s.rulingReads=new Map();
     s.acknowledged=new Map();
     s.publicReads=new Map();
     s.publicAttempts=new Map();
@@ -704,6 +728,10 @@
         if(x.kind==='royalNotice'){
           s.councilReads.set(x.id,ctx.round);
           notes.push('另轮可用「已核本人原议，不重作决定。」核阅签收；不可变更任何原选项。');
+        }
+        if(x.kind==='rulingNotice'){
+          s.rulingReads.set(x.id,ctx.round);
+          notes.push('另轮可用「'+rulingAccount+'」核阅；没有新的处置写口。');
         }
         if(reviewEvidence(s,x)){
           s.reviewed.set(x.id,ctx.round);
@@ -871,6 +899,12 @@
           throw Error('本人原议仅可核读，不得另作处置');
         continue;
       }
+      if(item.kind==='rulingNotice'&&item.status==='closed'){
+        const e=s.evidence.get(item.id)?.[0];
+        if(item.account!==rulingAccount||!s.rulingReads.has(item.id)||s.book.of(item.id).length||
+           !e||!sameEvidence(e,freshEvidence(s).get(e.key)))throw Error('本人原批只能按原录事核阅，不能追加处置');
+        continue;
+      }
       if(!decisions){
         const basis=publicFailureRecord(s,item);
         if(basis)publicFailures.push(basis);
@@ -963,5 +997,5 @@
     };
     return hash;
   }
-  R.Intake={create,matches,check,prepare,ruleCatalogue,lessonCatalogue,lessonEvidence,playerLessonMethods,playerLessonSource,playerLessonMatches,carryAfter,signedCouncilProof,closeReviewReads,reviewedDispatch,visibleCarryCount,publicCarrySources,publicFailuresRetained,playerDocketProgress,gap,gaps,replayGuard,reserved,exhaustedOriginalAudit,trialSummary,coversOrders,coversDrafts};
+  R.Intake={create,matches,check,prepare,ruleCatalogue,lessonCatalogue,lessonEvidence,playerLessonMethods,playerLessonSource,playerLessonMatches,carryAfter,signedCouncilProof,signedCaseRulings,closeReviewReads,reviewedDispatch,visibleCarryCount,publicCarrySources,publicFailuresRetained,playerDocketProgress,gap,gaps,replayGuard,reserved,exhaustedOriginalAudit,trialSummary,coversOrders,coversDrafts};
 })(typeof window!=='undefined'?window:globalThis);

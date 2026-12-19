@@ -249,8 +249,8 @@
          notices.length!==1||note.turn!==turn||note.credibility!=='high'||note.text!=='「'+original.name+'」：'+picked.label||
          g.corruption.activeCases.some(r=>r?.id===id))
         return fail('原吏治簿未能同时核明原案与处置录事。');
-      record._refereePlayerRuling={schema:1,campaign:s.campaign,timeline:s.timeline,actor:s.actor,faction:s.faction,
-        turn,day,case:id,origin:view.origin,choice};
+      record._refereePlayerRuling={schema:1,campaign:s.campaign,timeline:s.timeline,shelf:partition,
+        actor:s.actor,faction:s.faction,turn,day,case:id,origin:view.origin,choice,notice:view.publicText};
       return {ok:true};
     });
     return result.ok?{ok:true,label:picked.label}:fail('原处置未能核明，原案与账目未改。');

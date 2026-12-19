@@ -2787,6 +2787,8 @@
         "_memLegacyRequests",
         "_memMarkIllegalPresenter",
         "_memMergeTaskReports",
+        "_memNativeVerdictDue",
+        "_memNativeVerdictPending",
         "_memPendingSubmittedNpcPetitions",
         "_memPlayerFaction",
         "_memPlayerNameMap",

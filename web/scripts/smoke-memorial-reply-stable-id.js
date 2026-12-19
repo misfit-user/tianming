@@ -97,7 +97,7 @@ const subs=new Map();
 ctx.bus={on(e,fn){if(!subs.has(e))subs.set(e,[]);subs.get(e).push(fn);},emit(e){for(const fn of subs.get(e)||[])fn();}};
 ctx.select={perspective(as){return {previewing:!!as};}};
 const source=fs.readFileSync(path.join(ROOT,'ui/adapter/game.js'),'utf8').split('export const game =')[0].replace(/^import .*$/gm,'');
-const app=vm.runInContext('(()=>{'+source+'\nreturn {docket,setViewAs};})()',ctx,{filename:'actual-ui-game-adapter'});
+const app=vm.runInContext('(()=>{'+source+'\nreturn {act,docket,setViewAs};})()',ctx,{filename:'actual-ui-game-adapter'});
 const proof=()=>app.docket.namedOpeningOriginal(draft.id);
 const original=JSON.stringify([G,ctx.P]);
 assert(proof(),'⑤ existing named opening document is independently proved on the true current seat');
@@ -508,17 +508,21 @@ async function checkDocketScreen(){
  const tree=node=>node instanceof El?[node,...node.children.flatMap(tree)]:[];
  const root=h('root'),timers=[];
  Object.assign(ctx,{h,replaceChildren(n,...v){n.children=[];n.append(...v);},num:n=>n,grade:n=>n,
-   faceDot:()=>h('face'),yapai:()=>h('button'),loadFonts:async()=>{},homography:()=>'',
+   faceDot:()=>h('face'),zhou:()=>h('portrait'),yapai:()=>h('button'),loadFonts:async()=>{},homography:()=>'',
    addEventListener(){},setTimeout(fn){timers.push(fn);}});
  const src=fs.readFileSync(path.join(ROOT,'ui/screens/docket.js'),'utf8').replace(/^import .*$/gm,'').replace(/^export /gm,'');
  const create=vm.runInContext('(()=>{'+src+'\nreturn createDocket;})()',ctx,{filename:'actual-docket-screen'});
- let selected=0,disposition=0;
+ let selected=0,disposition=0,picker;
+ ctx.juan=opts=>{
+   let finish;
+   return picker={opts,closed:new Promise(r=>{finish=r;}),close:finish};
+ };
  const game={
-   select:{docket(){selected++;return ctx.GM.memorials.map(m=>({...shown(m),group:m.status==='pending_review'?'held':'pending',status:m.status,reply:m.reply||''}));}},
-   docket:D,on:ctx.bus.on,act:{memorial(){disposition++;}}
+   select:{referCandidates:()=>[{name:'承办官'}],docket(){selected++;return ctx.GM.memorials.map(m=>({...shown(m),group:m.status==='pending_review'?'held':'pending',status:m.status,reply:m.reply||''}));}},
+   docket:D,on:ctx.bus.on,act:{captureMemorialDecision:app.act.captureMemorialDecision,memorial(...args){disposition++;return app.act.memorial(...args);}}
  };
  const prof={docket:{title:'折目',name:'折目',empty:'暂无',reply:'批语',hint:'写批语',sign:'{name}',signBare:'{name}',
-   verdicts:[['approved','准','准批']],groups:{pending:'待批',held:'留中'}},channels:[],desk:'案头'};
+   verdicts:[['approved','准','准批'],['referred','交部议','批转']],groups:{pending:'待批',held:'留中'}},channels:[],desk:'案头'};
  let deskReturns=0,papers=0;
  const screen=create({root,study:{onFrame(){},setMemorialPaper(p){if(p)papers++;},setShot(){}},
    game,profile:()=>prof,onClose(){deskReturns++;}});
@@ -640,6 +644,24 @@ async function checkDocketScreen(){
  font.release();
  await settle(changedPaperOpen);
  assert(screen.opened&&button()&&body()==='等字时正文已换','even without a lifecycle notice the final sheet is the reread live projection, not the font request copy');
+ const refer=()=>tree(root).find(n=>n.tag==='button.slip'&&n.children.includes('交部议'));
+ const sendChoice=()=>tree(picker.opts.content).find(n=>n.tag==='button.pick-item').props.onclick();
+ for(const [label,change] of [
+   ['archive generation changed',()=>{ctx._tmLoadGen=(ctx._tmLoadGen||0)+1;
+      D.restoreFromLoad({[draft.id]:'候选还没定，原批语应留'},ctx.GM);}],
+   ['same original edited',()=>{ctx.GM.memorials[0].content='新校正文';}]
+ ]){
+   box.value='候选还没定，原批语应留';box.props.oninput();
+   const choice=refer().props.onclick();change();
+   const prior=JSON.stringify(ctx.GM.memorials);
+   sendChoice();await settle(choice);
+   assert(disposition===0&&JSON.stringify(ctx.GM.memorials)===prior&&D.draft(draft.id)==='候选还没定，原批语应留',
+     label+' during the real referral chooser cannot stamp or discard a draft');
+ }
+ await settle(screen.close());await open();
+ const valid=refer().props.onclick();sendChoice();await settle(valid);
+ assert(disposition===1&&ctx.GM.memorials[0].status==='referred'&&
+   ctx.GM.memorials[0]._referredTo==='承办官'&&!D.draft(draft.id),'a current real referral still uses the original ruling path once');
  await settle(screen.close());
  ctx.P=profileBefore;
 }

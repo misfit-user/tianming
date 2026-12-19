@@ -1289,8 +1289,17 @@ function _memorialSendReply(m, actionLabel) {
   if (typeof toast === 'function') toast('朱批已遣加急驿递回传' + m.from + '，约' + Math.ceil(deliveryTurns * ((typeof _getDaysPerTurn === 'function') ? _getDaysPerTurn() : 15)) + '日后送达');
 }
 
+function _memNativeVerdictDue(m,turn){
+  return !!m && !(m.turn != null && m.turn > turn) &&
+    ['approved','rejected','annotated','referred','court_debate'].includes(m.status);
+}
+function _memNativeVerdictPending(g,turn){
+  return g===GM && Array.isArray(g.memorials) &&
+    g.memorials.some(m=>m?._commitApplied===false && _memNativeVerdictDue(m,turn));
+}
 /** 暂存奏疏决定（允许反复修改，末回合提交才落实 NPC 记忆/回传） */
 function _stageMemorialDecision(m, action, reply, extra) {
+  if (_memConfiguredRefresh(GM)) return false;
   if (!m) return;
   if (_memMarkIllegalPresenter(m, 'decision')) return;
   _memorialSupersedeOpeningHold(m);
@@ -1322,7 +1331,7 @@ function _approveMemorial(idx) {
   var m = _memResolve(idx);
   if (!m) return;
   var reply = (_$('mem-reply-' + idx) || {}).value || '';
-  _stageMemorialDecision(m, 'approved', reply);
+  if(_stageMemorialDecision(m, 'approved', reply)===false)return;
   renderMemorials();
   toast('\u51C6\u594F\uFF08\u672A\u63D0\u4EA4\uFF0C\u8FC7\u56DE\u5408\u751F\u6548\uFF09');
 }
@@ -1331,7 +1340,7 @@ function _rejectMemorial(idx) {
   var m = _memResolve(idx);
   if (!m) return;
   var reply = (_$('mem-reply-' + idx) || {}).value || '';
-  _stageMemorialDecision(m, 'rejected', reply);
+  if(_stageMemorialDecision(m, 'rejected', reply)===false)return;
   renderMemorials();
   toast('\u9A73\u56DE\uFF08\u672A\u63D0\u4EA4\uFF0C\u8FC7\u56DE\u5408\u751F\u6548\uFF09');
 }
@@ -1342,7 +1351,7 @@ function _annotateMemorial(idx) {
   if (!m) return;
   var reply = (_$('mem-reply-' + idx) || {}).value || '';
   if (!reply) { toast('\u8BF7\u5148\u5728\u6731\u7B14\u6279\u6CE8\u4E2D\u5199\u660E\u5177\u4F53\u610F\u89C1'); return; }
-  _stageMemorialDecision(m, 'annotated', reply);
+  if(_stageMemorialDecision(m, 'annotated', reply)===false)return;
   renderMemorials();
   toast('\u5DF2\u6279\u793A\uFF08\u672A\u63D0\u4EA4\uFF0C\u8FC7\u56DE\u5408\u751F\u6548\uFF09');
 }
@@ -1385,7 +1394,7 @@ function _doReferMemorial(idx, referTo) {
   if (!m) return;
   // 新前端直接给批语：_doReferMemorial(id, 人, 批语)（web/ui）；老界面不传，照旧读朱批框
   var reply = (typeof arguments[2] === 'string' ? arguments[2] : (_$('mem-reply-' + idx) || {}).value) || '着' + referTo + '议处';
-  _stageMemorialDecision(m, 'referred', reply, { _referredTo: referTo });
+  if(_stageMemorialDecision(m, 'referred', reply, { _referredTo: referTo })===false)return false;
   renderMemorials();
   toast('已批转给' + referTo + '（未提交，过回合生效）');
 }
@@ -1396,7 +1405,7 @@ function _courtDebateMemorial(idx) {
   if (!m) return;
   // 新前端直接给批语：_courtDebateMemorial(id, 批语)（web/ui）；老界面不传，照旧读朱批框
   var reply = (typeof arguments[1] === 'string' ? arguments[1] : (_$('mem-reply-' + idx) || {}).value) || '着廷议';
-  _stageMemorialDecision(m, 'court_debate', reply);
+  if(_stageMemorialDecision(m, 'court_debate', reply)===false)return false;
   // 修：旧版写错 DOM id cy-topic-input + 裸调 startChaoyiSession 不带议题，致议题丢失、弹空白朝议。
   // 改为复用 _pendingTinyiTopics 待议队列，与 phase8-formal-drafts 发廷议同源，下次开廷议自动列入议程。
   try {
@@ -1430,6 +1439,7 @@ function _memorialHoldFields(reply) {
   return {status:'pending_review',reply:reply,_commitApplied:false};
 }
 function _holdMemorial(idx) {
+  if (_memConfiguredRefresh(GM)) return false;
   var m = _memResolve(idx);
   if (!m) return;
   // 新前端直接给批语：_holdMemorial(id, 批语)（web/ui）；老界面不传，照旧读朱批框
@@ -1450,9 +1460,8 @@ function _commitMemorialDecisions() {
     if (!m || m._commitApplied) return;
     if (_memMarkIllegalPresenter(m, 'commit')) { m._commitApplied = true; return; }
     // 只 commit 本回合或早期被改决定的
-    if (m.turn != null && m.turn > GM.turn) return;
+    if (!_memNativeVerdictDue(m,GM.turn)) return;
     var status = m.status;
-    if (status !== 'approved' && status !== 'rejected' && status !== 'annotated' && status !== 'referred' && status !== 'court_debate') return;
     // 批辛·乞休疏批红接线（先于通用批复后果·因乞休「驳=挽留」语义与通用「驳=挫面」相反·独立处理并 return）。
     //   批红语义确定性可判：status 是引擎显式字段(approved/rejected)·非解析朱批关键词。
     //   准→致仕落定+饯行忆；留→挽留忆(喜·imp6)+忠诚+3。AI 直接置 _retired 的既有路径(tm-ai-change-applier.js)不动·此为奏疏富路径增量。

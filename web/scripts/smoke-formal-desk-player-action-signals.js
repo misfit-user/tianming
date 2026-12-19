@@ -267,6 +267,15 @@ function load(file) {
 
   assert(bridge.drafts && typeof bridge.drafts.handleDeskAction === 'function', 'formal desk should expose handleDeskAction for integration and smoke coverage');
 
+  const oldDraft='Original draft should survive a blocked signature.';
+  bridge._state.memorialReplies={'mem-reply':oldDraft};
+  sandbox.TM.Referee={Turn:{configuredLocalSupplements:g=>g===sandbox.GM}};
+  const frozen=JSON.stringify(sandbox.GM);
+  for(const decision of ['hold','court_debate'])
+    bridge.drafts.handleDeskAction('memorial-decision-desk',{id:'mem-tenant',decision,replyid:'mem-reply'});
+  assert(JSON.stringify(sandbox.GM)===frozen&&bridge._state.memorialReplies['mem-reply']===oldDraft,
+    'a configured turn rejects the old formal screen before staging, social effects, or clearing the draft');
+  delete sandbox.TM.Referee;
   idValues.set('mem-reply', 'Approved: remit Canal Tenants levy and rent arrears; ask Relief League to supervise relief.');
   bridge.drafts.handleDeskAction('memorial-decision-desk', { id: 'mem-tenant', decision: 'approved', replyid: 'mem-reply' });
 

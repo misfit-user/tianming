@@ -125,6 +125,9 @@
       default:return null;
     }
   }
+  function configuredMemorialPending(g,turn){
+    return global._memNativeVerdictPending?.(g,turn)===true;
+  }
   function readiness(g,p,offline,signal,configured=false){
     const existing = global.endTurn;
     if (!g || g.running !== true || !p || !offline && !String(p.ai?.key || '').trim() ||
@@ -137,6 +140,8 @@
       return {ok:false,state:'blocked',reason:'该世界已有日钟、推演、后朝或无效取消信号，未发问'};
     const council=(offline||configured)&&originalCouncilGate(g,configured);
     if(council)return council;
+    if(configured&&configuredMemorialPending(g,g.turn))
+      return {ok:false,state:'blocked',reason:'原有批件还有待提交的后果，联网裁判不会代办。可回案前另选普通推演。'};
     try {
       assertNoDrafts(g,offline===true);
       if(offline){
@@ -190,7 +195,7 @@
       faction:seat.f.id,ruler:seat.ruler};
     const sameOrder=()=>configuredOrderAnchor(g,turn)===anchor;
     const current=()=>lease(raw)&&inView()===true&&configuredTraditional(g,p)&&conversation===TM.AIConversation&&
-      conversation.call===global.callAIConversation&&bound.current()&&sameOrder();
+      conversation.call===global.callAIConversation&&bound.current()&&sameOrder()&&!configuredMemorialPending(g,turn);
     configuredOffers.set(token,{current,inView,turn,raw,relay:bound.relay,permits:bound.permits,order,paper:papers[0]?.id});
     return {ready:true,token,primaryOrigin:bound.primaryOrigin,relayOrigin:bound.relayOrigin,wireLimits,defaultWireLimit,order};
   }

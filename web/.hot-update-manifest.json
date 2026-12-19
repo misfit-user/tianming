@@ -3661,8 +3661,8 @@
     },
     {
       "path": "phase8-formal-drafts.js",
-      "sha256": "8c5fa1706ec67f5d984edee1adb7d2037fdfa03cfcff098a08df62a0b0a50242",
-      "size": 219301
+      "sha256": "79975880588579b206db6c238bae1a7edcc3472ca16b4e347e9be7c3eb6eb398",
+      "size": 219502
     },
     {
       "path": "phase8-formal-map-dossier.js",
@@ -3976,8 +3976,8 @@
     },
     {
       "path": "startup-script-phases.json",
-      "sha256": "03c369cf529f138b3eed92a3e0c5f25e5ffa9660f9a1c3d3c35c43e33acb74f4",
-      "size": 420899
+      "sha256": "08e59c3fe4aae4f984165fc7a1036d4f8916d6425c4e6fa43b1a4adadb3330d8",
+      "size": 420967
     },
     {
       "path": "styles.css",
@@ -5491,8 +5491,8 @@
     },
     {
       "path": "tm-memorials.js",
-      "sha256": "8432f97b88fd0a4e7326fb9be1286a0d4c695d20d00d5270ef0a78be11c80508",
-      "size": 104063
+      "sha256": "f46ace19d0cf296c1692b49e59db14f21cc2ec7c4b52fda2afbfc222ccd8ba76",
+      "size": 104472
     },
     {
       "path": "tm-memory-adapter.js",
@@ -6081,8 +6081,8 @@
     },
     {
       "path": "tm-referee-turn.js",
-      "sha256": "e7f0b40eb2bd17cf46ca9c3158ae6024511bf5393e59a17b8ab827c61fbd7cb2",
-      "size": 66706
+      "sha256": "310b8b456b84a55d0d5c49e1f9fb16dbe264eeb271a0743fb3156451d7b56fc7",
+      "size": 67059
     },
     {
       "path": "tm-referee-write-affinity.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "8477065b528c940d1ee31a97525ab5fdcbc4532265ec18fb70d004da305717fa",
+      "sha256": "9c23a3bb6af79bddd449c06a072d89a6854d47d36b5ad366b867572423ddeffd",
       "size": 180104
     },
     {
@@ -6716,8 +6716,8 @@
     },
     {
       "path": "ui/adapter/game.js",
-      "sha256": "6d590eab86f6c75599af3ce5b9f717a10495750b5c9ac7c8acf74a071ab8b22f",
-      "size": 43058
+      "sha256": "f5dded613e2917ba5ae5a575aaf79750b54e560fa32041508895aee3dcad385c",
+      "size": 44161
     },
     {
       "path": "ui/adapter/gongwei.js",
@@ -7271,8 +7271,8 @@
     },
     {
       "path": "ui/screens/docket.js",
-      "sha256": "0f06f4e1c2523000c323f8a7750e1792baf4889515a48c9d62750368ef8a063a",
-      "size": 23398
+      "sha256": "763d59dce6f5257d0346eb5e2ced03e78934fcf59fac78e4c90498c510e39299",
+      "size": 23653
     },
     {
       "path": "ui/screens/edict.css",

@@ -308,8 +308,13 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
       return;
     }
     if (key === 'referred') {
+      const current=game.act.captureMemorialDecision?.(m.id,m);
       const who = await chooseReferee(m);
       if (!who) return;
+      if(!opened||closing||departed||items[cur]!==m||current&&!current()){
+        bus.emit('kernel:toast',{text:'原折或回合已变，这次批转未落签。'});
+        return;
+      }
       return commit(m, key, text, { _referredTo: who });
     }
     return commit(m, key, text);

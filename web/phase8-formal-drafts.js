@@ -761,6 +761,9 @@
 
   function deskStageMemorial(id, decision, replyId){
     var gm = deskGM();
+    if(window.TM?.Referee?.Turn?.configuredLocalSupplements?.(gm)===true){
+      toast('本回合联网裁判正在办理，奏疏未改。请待结算后再落签。');return;
+    }
     var found = deskFindRawMemorial(id);
     if (!found || !found.raw) { toast('未找到原奏疏记录'); return; }
     var m = found.raw;
@@ -774,7 +777,7 @@
       m.reply = reply || '再议';
       m._commitApplied = false;
     } else if (typeof window._stageMemorialDecision === 'function') {
-      window._stageMemorialDecision(m, decision, reply);
+      if(window._stageMemorialDecision(m, decision, reply)===false)return;
     } else {
       // 批红通道未就绪(缺 _stageMemorialDecision mutator)·不裸写 m.status——旧直写丢皇权/EB/回传副作用·反致假批复
       toast('批红通道未就绪，暂无法批红');

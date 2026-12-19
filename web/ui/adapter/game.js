@@ -553,6 +553,18 @@ const act = {
     bus.emit('game:changed', { what:'office-receipt' });
     return epoch === officeReceiptEpoch && currentOfficeReceiptView() ? result : null;
   },
+  captureMemorialDecision(id,shown) {
+    const g=w.GM, turn=g?.turn, actor=g?.playerCharacterId, gen=w._tmLoadGen||0, epoch=configuredViewEpoch;
+    const referee=w.TM?.Referee?.Turn, supplement=referee?.supplementEpoch?.(g);
+    const original=()=>g?.memorials?.find(m=>m?.id===id);
+    const row=original(), edition=()=>[row?.title,row?.subjectLine,row?.content,row?.body,row?.from,row?.to,row?.status,row?.reply];
+    const version=edition();
+    const visible=!!row&&(!shown||(shown.body===String(row.content||row.body||'')&&
+      shown.title===(row.title||row.subjectLine||'')&&shown.from===(row.from||'')&&shown.status===(row.status||'pending')));
+    return ()=>visible&&w.GM===g&&g.turn===turn&&g.playerCharacterId===actor&&
+      (w._tmLoadGen||0)===gen&&configuredViewEpoch===epoch&&!perspective().previewing&&
+      original()===row&&edition().every((value,i)=>value===version[i])&&referee?.supplementEpoch?.(g)===supplement&&!referee?.configuredLocalSupplements?.(g);
+  },
   // 奏疏批复：approved 准 / rejected 驳 / annotated 批（附朱批）/ referred 交部议（extra._referredTo 人名）/ court_debate 付廷议 / held 留中。
   // 只改奏疏状态，后果在过回合推演前由内核 _commitMemorialDecisions 落地。
   // 付廷议、留中、交部议走老面板同名函数（它们另有排廷议议题、改留中状态等），批语经接缝参数直接给
@@ -568,6 +580,7 @@ const act = {
     else if (action === 'held') r = need('_holdMemorial')(id, reply);
     else if (action === 'referred') r = need('_doReferMemorial')(id, extra && extra._referredTo, reply);
     else r = need('_stageMemorialDecision')(m, action, reply, extra);
+    if(r===false)throw new Error('本回合联网裁判正在办理，奏疏未改。请待结算后再落签。');
     bus.emit('game:changed', { what: 'memorial', id });
     return r;
   },

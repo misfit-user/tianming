@@ -134,23 +134,27 @@ function _memPendingSubmittedNpcPetitions(){
     if(m._actionId)sources.set(m._actionId,(sources.get(m._actionId)||0)+1);
   });
   return new Set(papers.filter(function(m){
-    if(!m||m._npcAutonomous!==true||m.reviewed!==false||m._commitApplied||m._replyLetterSent||
-       !['pending','pending_review'].includes(m.status)||!m.id||ids.get(m.id)!==1||
-       typeof m._actionId!=='string'||sources.get(m._actionId)!==1)return false;
+    return m&&!m._commitApplied&&['pending','pending_review'].includes(m.status)&&
+      m.id&&ids.get(m.id)===1&&typeof m._actionId==='string'&&sources.get(m._actionId)===1&&
+      !!_memOriginalNpcPetition(m,GM.turn,seat,chars,receipts);
+  }));
+}
+function _memOriginalNpcPetition(m,turn,seat,chars,receipts){
+    if(!seat?.ruler||!receipts||typeof _npcShortText!=='function'||m._npcAutonomous!==true||
+       m.reviewed!==false||m._replyLetterSent||typeof m._actionId!=='string'||!m._actionId)return null;
     var key=JSON.stringify([m._actionId,'execute']),entry=Object.hasOwn(receipts,key)&&receipts[key],r=entry?.result;
     if(!r||r.schemaVersion!==2||r.outcome!=='submitted'||r.behaviorType!=='petition'||r.phase!=='execute'||r.actionId!==m._actionId||
        r.targetId!==seat.a.id||[m.toId,m.targetId,m.recipientId].some(x=>x!=null&&x!==r.targetId)||
-       !Number.isSafeInteger(r.turn)||r.turn<1||r.turn>GM.turn||m.turn!==r.turn||m.createdTurn!==r.turn||
-       !Array.isArray(r.operationRefs)||r.operationRefs.length!==1||r.operationRefs[0]?.kind!=='memorial'||r.operationRefs[0]?.id!==m.id)return false;
+       !Number.isSafeInteger(r.turn)||r.turn<1||r.turn>turn||m.turn!==r.turn||m.createdTurn!==r.turn||
+       !Array.isArray(r.operationRefs)||r.operationRefs.length!==1||r.operationRefs[0]?.kind!=='memorial'||r.operationRefs[0]?.id!==m.id)return null;
     var senders=chars.filter(c=>c&&c.id===r.actorId),a=senders.length===1&&senders[0];
     if(!a||a===seat.a||a.factionId!==seat.f.id||!a.name||_memIsPlayerChar(a)||
-       chars.filter(c=>c&&c.name===a.name).length!==1||[r.actor,m.from,m.author,m.presenter].some(x=>x!==a.name))return false;
+       chars.filter(c=>c&&c.name===a.name).length!==1||[r.actor,m.from,m.author,m.presenter].some(x=>x!==a.name))return null;
     var signed;
-    try{signed=JSON.parse(entry.signature);}catch(_){return false;}
-    if(signed?.behaviorType!=='petition'||signed.actorId!==a.id||signed.targetId!==seat.a.id)return false;
+    try{signed=JSON.parse(entry.signature);}catch(_){return null;}
+    if(signed?.behaviorType!=='petition'||signed.actorId!==a.id||signed.targetId!==seat.a.id)return null;
     var body=signed.content||signed.intent;
-    return typeof body==='string'&&!!body.trim()&&m.content===_npcShortText(body,'',260);
-  }));
+    return typeof body==='string'&&!!body.trim()&&m.content===_npcShortText(body,'',260)?{actor:a,entry:entry}:null;
 }
 var _memLegacyRequests = new WeakMap();
 function _memStopLegacyGeneration(g){
@@ -1299,11 +1303,61 @@ function _memNativeVerdictPending(g,turn){
   return g===GM && Array.isArray(g.memorials) &&
     g.memorials.some(m=>_memNativeVerdictDue(m,turn) && !_memIsIllegalPresenterName(m.from));
 }
+// Only a freshly signed, single ordinary local rejection may accompany a
+// configured turn. The live seal cannot be manufactured by a legacy save.
+var _memLocalRejectionSeals = new WeakMap();
+function _memLocalRejectionSource(g,m,turn){
+  if(g!==GM||!m||m.turn!==turn||m.type!=='政务'||m.subtype!=='公疏'||m._remoteFrom||
+     m._taskReportId||m._taskLedgerGenerated||m._npcFundingRequest||m._namedOpeningHold||m._namedOpeningReopened||
+     m.private||m._private||m.isPrivate||m.secret||m.hidden||m._hidden||m.isHidden||
+     [m.visibility,m.audience].some(value=>/^(private|secret|hidden|ruler)$/i.test(String(value||'').trim())))return null;
+  var papers=Array.isArray(g.memorials)?g.memorials:[];
+  if(!m.id||papers.filter(x=>x?.id===m.id).length!==1||
+     papers.filter(x=>x?._actionId===m._actionId).length!==1||papers.find(x=>x?.id===m.id)!==m)return null;
+  var engine=typeof TM!=='undefined'?TM:null;
+  var seat=engine?.Referee?.Pending?.playerSeat?.(g);
+  var source=_memOriginalNpcPetition(m,turn,seat,g.chars||[],g._npcActionState?.receipts);
+  if(!source||!engine?.NPC?.DailyActivities?.canDeliver?.(source.actor,seat.a,g))return null;
+  return {actor:source.actor,recipient:seat.a,receipt:source.entry};
+}
+function _memLocalRejectionStamp(m){
+  var row=Object.assign({},m);
+  delete row._commitApplied;
+  return JSON.stringify(row);
+}
+function _memCurrentLocalRejection(g,turn){
+  if(g!==GM||!Array.isArray(g.memorials))return null;
+  var due=g.memorials.filter(m=>_memNativeVerdictDue(m,turn)&&!_memIsIllegalPresenterName(m.from));
+  var seal=due.length===1&&_memLocalRejectionSeals.get(due[0]);
+  return seal&&_memLocalRejectionRetained(g,turn,seal,false)?seal:null;
+}
+function _memLocalRejectionRetained(g,turn,seal,applied){
+  var m=seal?.paper;
+  if(!m||seal.g!==g||seal.p!==P||seal.gen!==(window._tmLoadGen||0)||seal.turn!==turn||
+     _memLocalRejectionSeals.get(m)!==seal||m.status!=='rejected'||m._commitApplied!==applied||
+     _memLocalRejectionStamp(m)!==seal.stamp)return false;
+  var live=_memLocalRejectionSource(g,m,turn);
+  if(!live||live.actor!==seal.actor||live.recipient!==seal.recipient||live.receipt!==seal.receipt||
+     JSON.stringify(live.receipt)!==seal.receiptStamp)return false;
+  return !g.memorials.some(other=>other!==m&&_memNativeVerdictDue(other,turn)&&!_memIsIllegalPresenterName(other.from));
+}
+function _memApplyLocalRejection(g,turn,seal){
+  if(!_memLocalRejectionRetained(g,turn,seal,false))return false;
+  _commitMemorialDecisions(seal);
+  return _memLocalRejectionRetained(g,turn,seal,true);
+}
 /** 暂存奏疏决定（允许反复修改，末回合提交才落实 NPC 记忆/回传） */
 function _stageMemorialDecision(m, action, reply, extra) {
   if (_memConfiguredRefresh(GM)) return false;
   if (!m) return;
   if (_memMarkIllegalPresenter(m, 'decision')) return;
+  var localRejection=false;
+  if(m._npcAutonomous===true){
+    _memLocalRejectionSeals.delete(m);
+    localRejection=action==='rejected'&&['pending','pending_review'].includes(m.status)&&
+      m._commitApplied!==true&&!GM.busy&&!GM._endTurnBusy&&!GM._endTurnCommitPending&&
+      _memLocalRejectionSource(GM,m,GM.turn);
+  }
   _memorialSupersedeOpeningHold(m);
   m.status = action;
   if(m._taskReportId){m._playerRead=true;var report=(GM._imperialReports||[]).find(function(r){return r.id===m._taskReportId;});if(report)report.state='read';}
@@ -1317,6 +1371,10 @@ function _stageMemorialDecision(m, action, reply, extra) {
   if (extra && extra._referredTo) entry.referredTo = extra._referredTo;
   GM._approvedMemorials.push(entry);
   if (GM._approvedMemorials.length > 30) GM._approvedMemorials.shift();
+  if(localRejection)_memLocalRejectionSeals.set(m,Object.freeze({
+    ...localRejection,g:GM,p:P,gen:window._tmLoadGen||0,turn:GM.turn,paper:m,
+    stamp:_memLocalRejectionStamp(m),receiptStamp:JSON.stringify(localRejection.receipt)
+  }));
 
   // Phase L·L5·RBB·BB-D1·若是 改革反对 奏疏·user 已 take action·写"已处理"标
   // 用独立 dict (`_kjpL5UserActedCooldown`)·非 _kjpL5InjectCooldown·避免跟 turn-based cooldown 冲突
@@ -1458,7 +1516,9 @@ function _holdMemorial(idx) {
  */
 function _commitMemorialDecisions() {
   if (!Array.isArray(GM.memorials)) return;
-  GM.memorials.forEach(function(m) {
+  var localSeal=arguments[0];
+  if(localSeal&&!_memLocalRejectionRetained(GM,GM.turn,localSeal,false))return;
+  (localSeal?[localSeal.paper]:GM.memorials).forEach(function(m) {
     if (!m || m._commitApplied) return;
     if (_memMarkIllegalPresenter(m, 'commit')) { m._commitApplied = true; return; }
     // 只 commit 本回合或早期被改决定的

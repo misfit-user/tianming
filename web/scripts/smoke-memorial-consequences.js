@@ -19,7 +19,10 @@ const si = memSrc.indexOf('function _commitMemorialDecisions() {');
 const ei = memSrc.indexOf('function _summonForMemorial', si);
 assert(si >= 0, '_commitMemorialDecisions 存在');
 assert(ei > si, '_summonForMemorial 标记其后');
-const fnSrc = memSrc.slice(si, ei);
+const dueStart = memSrc.indexOf('function _memNativeVerdictDue(');
+const dueEnd = memSrc.indexOf('function _memNativeVerdictPending(', dueStart);
+assert(dueStart >= 0 && dueEnd > dueStart, '原奏疏待提交规则存在');
+const fnSrc = memSrc.slice(dueStart, dueEnd) + '\n' + memSrc.slice(si, ei);
 
 const loyaltyLog = {}, faceLog = {}, memoLog = {};
 const chars = {

@@ -145,7 +145,8 @@
     if(council)return council;
     if((offline||configured)&&pendingMeetingChoice())
       return {ok:false,state:'blocked',reason:'现场交流仍在等你作答，推演尚未开始。',meetingChoice:configured};
-    if(configured&&configuredMemorialPending(g,g.turn))
+    const verdict=configured?global._memCurrentLocalRejection?.(g,g.turn):null;
+    if(configured&&configuredMemorialPending(g,g.turn)&&!verdict)
       return {ok:false,state:'blocked',reason:'原有批件还有待提交的后果，联网裁判不会代办。可回案前另选普通推演。'};
     try {
       assertNoDrafts(g,offline===true);
@@ -160,7 +161,7 @@
     }
     const live = R.Pending.playerSeat(g);
     if (!live) return {ok:false,state:'blocked',reason:'裁判尚不能核定当前在局角色'};
-    return {ok:true};
+    return {ok:true,localRejection:!!verdict};
   }
   function configuredTraditional(g,p) {
     return g?.running===true && g._tmTurnTiming==='traditional' && g.clock?.enabled===false &&
@@ -198,10 +199,14 @@
     const raw={g,p,gen:generation(),sid:g.sid,campaign:g._campaignId,timeline:g._timelineId,actor:seat.a.id,
       faction:seat.f.id,ruler:seat.ruler};
     const sameOrder=()=>configuredOrderAnchor(g,turn)===anchor;
+    const verdict=ready.localRejection?global._memCurrentLocalRejection?.(g,turn):null,choice={applied:false};
+    if(ready.localRejection&&!verdict)return denied('待提交的本地奏疏原件已变。');
     const current=()=>lease(raw)&&inView()===true&&configuredTraditional(g,p)&&conversation===TM.AIConversation&&
-      conversation.call===global.callAIConversation&&bound.current()&&sameOrder()&&!configuredMemorialPending(g,turn)&&(g.turn!==turn||!pendingMeetingChoice());
-    configuredOffers.set(token,{current,inView,turn,raw,relay:bound.relay,permits:bound.permits,order,paper:papers[0]?.id});
-    return {ready:true,token,primaryOrigin:bound.primaryOrigin,relayOrigin:bound.relayOrigin,wireLimits,defaultWireLimit,order};
+      conversation.call===global.callAIConversation&&bound.current()&&sameOrder()&&(verdict
+        ?global._memLocalRejectionRetained?.(g,turn,verdict,choice.applied)===true:!configuredMemorialPending(g,turn))&&
+      (g.turn!==turn||!pendingMeetingChoice());
+    configuredOffers.set(token,{current,inView,turn,raw,relay:bound.relay,permits:bound.permits,order,paper:papers[0]?.id,verdict,choice});
+    return {ready:true,token,primaryOrigin:bound.primaryOrigin,relayOrigin:bound.relayOrigin,wireLimits,defaultWireLimit,order,localRejection:!!verdict};
   }
   function configuredStart(token,options) {
     const selected=configuredOffers.get(token);
@@ -996,10 +1001,19 @@
     if(typeof TM.Timeline?.settleCaseReviewInterval!=='function')throw message('REFEREE_REVIEW_INVALID','原弹章到期登记入口未装载');
     a.reviewArrivals=TM.Timeline.settleCaseReviewInterval(ref.g,ref.turn);
   }
+  function applyLocalRejection(ctx) {
+    const ref=current(ctx),chosen=ref.configured;
+    if(!chosen?.verdict)return;
+    if(chosen.choice.applied||global._memApplyLocalRejection?.(ref.g,ref.turn,chosen.verdict)!==true)
+      throw message('REFEREE_SOURCE_CHANGED','原本地奏疏批件已变，未提交。');
+    chosen.choice.applied=true;
+  }
   function assertCommit(ctx) {
     const ref = current(ctx,true), a=attested(ctx);
     if(!a||ref.g.turn!==ref.turn+1)throw message('REFEREE_RESULT_INVALID','裁判本期没有同事务可提交结案与唯一进位');
     if(ref.configured){
+      if(ref.configured.verdict&&!ref.configured.choice.applied)
+        throw message('REFEREE_SOURCE_CHANGED','原奏疏后果未写入本回合，未提交。');
       if(ref.txn.configuredCouncilPresented&&originalCouncilGate(ref.g,true)?.originalCouncil!=='awaiting-choice')
         throw message('REFEREE_ORIGINAL_COUNCIL','待封存的绍宋原议已失去本期呈递凭据。');
       if(a.configuredCouncil&&!global.refereeSongCouncilRetained?.(ref.g,ref.turn,a.configuredCouncil,true))
@@ -1071,6 +1085,6 @@
     return start({signal},port);
   }
   R.LessonLimit=Object.freeze({key:lessonPref,def:lessonDefault,max:lessonMax,parse:parseLessonLimit,request:lessonLimitRequest,read:lessonLimit,set:setLessonLimit,room:lessonRoom});
-  R.Turn = {start:options=>start(options),startOffline,configuredRequest,configuredStart,configuredTransportRoute,configuredLocalSupplements,configuredHistorySettlement,configuredProviderStop,supplementEpoch,takeConfiguredRestoration,readiness,originalCouncilGate,claim, bind, isTrial, current, run, mainResult, publicRefs, dispatchId, ownsOriginalCourier, holdsUnverifiedCourier, settleOriginalCourier, settleOriginalRecall, openCourierReplyCues, takeCourierReplyCue, settleCourierReply, takeCourierReplyLanding, settleOriginalReviewDeadlines, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicMemoAudit, configuredQuotaAnnals, publicReviewFacts, publicReviewFollowUps, playerCaseRulings, publicCarryEvidence, publicFailureRows, publicFailureFacts,
+  R.Turn = {start:options=>start(options),startOffline,configuredRequest,configuredStart,configuredTransportRoute,configuredLocalSupplements,configuredHistorySettlement,configuredProviderStop,supplementEpoch,takeConfiguredRestoration,readiness,originalCouncilGate,claim, bind, isTrial, current, run, mainResult, publicRefs, dispatchId, ownsOriginalCourier, holdsUnverifiedCourier, settleOriginalCourier, settleOriginalRecall, openCourierReplyCues, takeCourierReplyCue, settleCourierReply, takeCourierReplyLanding, settleOriginalReviewDeadlines, applyLocalRejection, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicMemoAudit, configuredQuotaAnnals, publicReviewFacts, publicReviewFollowUps, playerCaseRulings, publicCarryEvidence, publicFailureRows, publicFailureFacts,
     captureDrafts, restoreDraftFields, assertNoDrafts};
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -296,7 +296,8 @@
           }
         });
 
-        if (!_isRefereeTurn(ctx)) _runPhase('0-0commit', function(){
+        if (_isRefereeTurn(ctx)) TM.Referee.Turn.applyLocalRejection(ctx);
+        else _runPhase('0-0commit', function(){
           if (typeof _commitMemorialDecisions === 'function') _commitMemorialDecisions();
         });
 

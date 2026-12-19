@@ -96,6 +96,9 @@ export function person(name) {
   for (const r of relations) if (!isLord(r.name)) eyes.push({ name: r.name, label: r.label, lean: r.strength == null ? '' : r.strength > 0 ? '亲' : r.strength < 0 ? '疏' : '平', tone: r.tone, known: r.known });
   const consortHouse = p.spouseRank === 'empress' || p.faction === '后宫' || p.isPlayer;
   const children = (p.children || []).filter((x) => x && x !== '—');
+  const rawAnnals = G()._personalAnnals?.[c.id];
+  const annals = w.TM?.PerspectiveInfer?.projectPersonalAnnals?.(G(),c.id) ??
+    (Array.isArray(rawAnnals)?rawAnnals.filter(row=>row&&!Object.hasOwn(row,'_refereePrivateAnnal')):[]);
   return {
     name: p.name, zi: str(p.zi), isPlayer: !!p.isPlayer, alive: p.alive !== false, portrait: str(p.portrait) || (w.TM && w.TM.WorkshopAssets && w.TM.WorkshopAssets.portraitFor ? str(w.TM.WorkshopAssets.portraitFor(p.name)) : ''),
     age: r0(p.age), gender: str(p.gender), office, rank: str(p.rank), faction: str(p.faction), party: str(p.party), partyRank: str(p.partyRank),
@@ -120,14 +123,14 @@ export function person(name) {
     impressions, blood,
     career: [...(p.career || []).map((x) => ({ when: str(x.year), title: str(x.title), desc: str(x.desc), key: !!x.milestone, tag: '履历' })),
       ...(p.arcs || []).slice().sort((a, b) => (a.turn || 0) - (b.turn || 0)).map((a) => ({ when: turnTag(a.turn), title: arcCN(a.type), desc: str(a.desc), tag: '近事' })),
-      ...((G()._personalAnnals && Array.isArray(G()._personalAnnals[c.id]) ? G()._personalAnnals[c.id] : []).map((a) => ({
+      ...(annals.map((a) => ({
         when: str(a.date) || turnTag(a.turn),
         title: str(a.title) || '年谱记事',
         desc: str(a.summary) || (Array.isArray(a.entries) ? a.entries.map((e) => [str(e.title), str(e.text)].filter(Boolean).join('：')).join('；') : ''),
         key: true,
         tag: '年谱'
       })))],
-    personalAnnals: (G()._personalAnnals && Array.isArray(G()._personalAnnals[c.id]) ? G()._personalAnnals[c.id] : []).map((a) => ({
+    personalAnnals: annals.map((a) => ({
       id: str(a.id), turn: a.turn || 0, day: a.day || 0, date: str(a.date), title: str(a.title), summary: str(a.summary),
       entries: Array.isArray(a.entries) ? a.entries.map((e) => ({ title: str(e.title), text: str(e.text), source: str(e.source) })) : []
     })),

@@ -4676,8 +4676,8 @@
     },
     {
       "path": "tm-endturn-core.js",
-      "sha256": "f99a41683b309e3868918d39abe4e9fbed9a7fc7be5e7c2dc97b63ecf6b087d7",
-      "size": 132096
+      "sha256": "f400df369c0517a27798dad27c6cea3ffcccba2f7f56d7bbb4fc5919c39d6bdb",
+      "size": 132165
     },
     {
       "path": "tm-endturn-edict.js",
@@ -5706,8 +5706,8 @@
     },
     {
       "path": "tm-npc-action-ledger.js",
-      "sha256": "c63f664a0a40fab7bb4bd6677d3b5857ac3fc236b97acca3e4a15d20945a2041",
-      "size": 83465
+      "sha256": "1f8721ebf70112df254c87c00a9e916761e31fff02edf8d42c63dd77cece2f84",
+      "size": 86759
     },
     {
       "path": "tm-npc-daily-activities.js",
@@ -5936,8 +5936,8 @@
     },
     {
       "path": "tm-perspective-infer.js",
-      "sha256": "a58213318a006928614aeaf96b148ca8a863168b0d1237752600453000749bca",
-      "size": 61144
+      "sha256": "b7610c20dcdd68aecf7294a77d5c1f234c5e01caebbcf62602faa9ea27fd1329",
+      "size": 61645
     },
     {
       "path": "tm-pinch-pan.js",
@@ -6046,8 +6046,8 @@
     },
     {
       "path": "tm-referee-history.js",
-      "sha256": "385dc8b99b8397a796e296e37e8f5b5708e800d71ce15d9f4d9830036e32abb7",
-      "size": 12430
+      "sha256": "e5138325e586d4266e0eb24780732a15752b5f197f96640fe74e9d9d7df547b5",
+      "size": 15725
     },
     {
       "path": "tm-referee-intake.js",
@@ -6081,8 +6081,8 @@
     },
     {
       "path": "tm-referee-turn.js",
-      "sha256": "3d5d1e763754dfd27de581174cfbe2d78d1021f3f59bada2feec15efef90e550",
-      "size": 69314
+      "sha256": "d767a53f55d7f510f1f75681ae9a13613de8eb2efa500f8553620f5d28a4ab18",
+      "size": 69924
     },
     {
       "path": "tm-referee-write-affinity.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "402f73df296ee97c07cd749d583d65c5f8b791905842e4ea0ff775bada357c88",
+      "sha256": "c2dcaddf58e4ec73829d1e72868214ede4cc94c6bbb33aa2d9ae22b343b6f9d7",
       "size": 180105
     },
     {
@@ -6661,8 +6661,8 @@
     },
     {
       "path": "ui/adapter/bio.js",
-      "sha256": "df04afcbcfb0f3eedb1cef0a5d95a444be29f1fa287e3e6b7278582d55364bae",
-      "size": 18338
+      "sha256": "b2b922efc45add321532edb0f40e2e14e92f2d1f977f1c57c214577440e53926",
+      "size": 18387
     },
     {
       "path": "ui/adapter/ceming.js",
@@ -6776,8 +6776,8 @@
     },
     {
       "path": "ui/adapter/select.js",
-      "sha256": "a47496dce781d720b66e772b5bd230430dc7c9c209c3c8eeea9bf262f0b1ec35",
-      "size": 65263
+      "sha256": "3f88b477011c24d7d85f04155f37f4d8519e5b03768091261187101fcb5a071e",
+      "size": 65316
     },
     {
       "path": "ui/adapter/social.js",

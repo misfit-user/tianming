@@ -870,6 +870,7 @@ async function _tmFinalizeEndTurnTransaction(ctx, txn) {
     if (typeof _tmEndTurnTransactionCurrent === 'function' && !_tmEndTurnTransactionCurrent(txn)) throw new Error('提交前世界身份已变化');
   }
   if (!ctx.meta.turnPresentation) {
+    if (txn?.refereeTrial) TM.Referee.Turn.stagePersonalAnnals(ctx);
     var completion=globalThis.TM&&TM.Endturn&&TM.Endturn.Validity;
     if(!Array.isArray(ctx.meta.turnRenderArgs)&&completion&&completion.mainResult(ctx))ctx.meta.turnRenderArgs=completion.renderArgs(ctx);
     if (typeof _endTurn_finalizeRecords !== 'function' || !Array.isArray(ctx.meta.turnRenderArgs)) {

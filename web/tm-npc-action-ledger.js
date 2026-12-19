@@ -583,19 +583,20 @@
       Number.isSafeInteger(message.deliveredTurn) && message.deliveryTurn > message.sentTurn &&
       message.deliveryTurn <= message.deliveredTurn;
   }
-  function readDeliveredOfficeReply(p, actor, g, first, history) {
+  function readDeliveredOfficeReply(p, actor, g, first, history, knownAcceptance, through) {
     var seen = new Map(), best = null, tied = false;
     var rows = _arr(p.messages);
     rows.forEach(function(m){if(m?.id)seen.set(m.id,(seen.get(m.id)||0)+1);});
     rows.forEach(function(m){
       if (!m || m.kind !== 'response' || m.status !== 'delivered' || !officeRecipientAt(history,m.fromId,m.sentTurn) ||
           m.toId !== actor.id || m.sourceId !== p.id || !safeId(m.id) || seen.get(m.id) !== 1 ||
-          !officeDeliveryWasDue(m) || m.sentTurn < first || m.deliveredTurn > g.turn) return;
+          !officeDeliveryWasDue(m) || m.sentTurn < first || m.deliveredTurn > (through ?? g.turn)) return;
       if (!best || m.deliveredTurn > best.deliveredTurn) { best = m; tied = false; }
       else if (m.deliveredTurn === best.deliveredTurn) tied = true;
     });
     if (tied || !best) return null;
     var response = best.data?.response;
+    if (response==='accept') knownAcceptance?.(best);
     return response === 'accept' ? 'accepted' : response === 'conditions' || response === 'partial' ? 'conditional'
       : response === 'defer' ? 'deferred' : response === 'reject' ? 'rejected' : null;
   }
@@ -672,7 +673,7 @@
         expected.allowPartial===true || signedPerform.allowPartial===true);
     });
   }
-  function scanPlayerOfficeRequests(onOpenReceipt,onlyPlan,legacyMail) {
+  function scanPlayerOfficeRequests(onOpenReceipt,onlyPlan,legacyMail,onAcceptance,acceptanceTurn) {
     var out = { submitted: 0, accepted: 0, conditional: 0, deferred: 0, rejected: 0, paidReceipts: 0, canAcknowledge: 0 };
     var g = _gm(), actor = exactPlayer(g), st = g && g._npcActionState;
     if (!actor || st?.version !== 2 || !st.receipts || !Number.isSafeInteger(g.turn)) return out;
@@ -712,6 +713,8 @@
           var history = officeRecipientChain(p,m,g,handoffBook);
           if (!history) return;
           var stage = readDeliveredOfficeReply(p, actor, g, m.deliveredTurn, history);
+          if(onAcceptance)readDeliveredOfficeReply(p,actor,g,m.deliveredTurn,history,
+            function(reply){onAcceptance(g,actor,p,reply,st.receipts);},acceptanceTurn);
           if (stage) out[stage]++;
           if (_arr(p.steps).length) {
             treasury = treasury || officeReceiptIndex(g._publicTreasuryTransfers);
@@ -741,6 +744,47 @@
       }
     });
     return out;
+  }
+  // Read-only historian witness, not a count, reply action or broader mail grant.
+  // Only an original accepted letter that actually arrived in this period can count.
+  function playerOfficeAcceptanceReceipts(g,arrivalTurn) {
+    var facts=[], seals, mail, route;
+    if (g!==_gm() || !Number.isSafeInteger(arrivalTurn) || arrivalTurn<2 || arrivalTurn>g.turn ||
+        typeof global._ltPlayerRoute!=='function') return facts;
+    scanPlayerOfficeRequests(null,null,false,function(_g,actor,plan,response,book){
+      if (response.deliveredTurn!==arrivalTurn) return;
+      if (!seals) {
+        seals = new Map();
+        for (var [key,entry] of Object.entries(book)) {
+          var r=entry?.result, ref=r?.operationRefs?.length===1&&r.operationRefs[0];
+          if(r?.phase!=='respond'||ref?.kind!=='npc_message'||!safeId(ref.id)||!safeId(ref.planId)) continue;
+          var match=JSON.stringify([ref.planId,ref.id]);
+          seals.set(match,seals.has(match)?null:{key,entry});
+        }
+      }
+      var match=seals.get(JSON.stringify([plan.id,response.id])), receipt=match?.entry.result;
+      if(!receipt||match.key!==JSON.stringify([receipt.actionId,'respond'])||!safeId(receipt.actionId)||
+         receipt.schemaVersion!==2||receipt.behaviorType!=='office_duty'||receipt.outcome!=='submitted'||
+         receipt.actorId!==response.fromId||receipt.targetId!==actor.id||receipt.turn!==response.sentTurn) return;
+      var signed;
+      try { signed=JSON.parse(match.entry.signature); } catch (_) { return; }
+      if(signed?.behaviorType!=='office_duty'||signed.planId!==plan.id||!safeId(signed.actingPositionId)||
+         signed.actorId!==response.fromId||signed.targetId!==actor.id||signed.organizationId!==plan.organizationId||
+         signed.response!=='accept'||signed.content!==response.content) return;
+      mail=mail||officeReceiptIndex(g.letters);
+      route=route||global._ltPlayerRoute(g);
+      var letter=mail.get(response.id);
+      if(!letter||route.readable(letter)!=='in'||letter._npcInitiated!==true||
+         !['delivered','returned'].includes(letter.status)||letter.npcPlanId!==plan.id||letter.npcMessageId!==response.id||
+         letter.fromId!==response.fromId||letter.toId!==actor.id||letter.sentTurn!==response.sentTurn||
+         letter.deliveryTurn!==response.deliveredTurn||letter.content!==response.content) return;
+      facts.push({plan:plan.id,letter:response.id,action:receipt.actionId,sender:response.fromId,recipient:actor.id,
+        sentTurn:response.sentTurn,arrived:response.deliveredTurn});
+    },arrivalTurn);
+    // A duplicate native letter must not be selected even if the wrong plan happens to have the same name.
+    var count=new Map();
+    facts.forEach(function(f){count.set(f.letter,(count.get(f.letter)||0)+1);});
+    return facts.filter(function(f){return count.get(f.letter)===1;}).sort(function(a,b){return a.letter<b.letter?-1:a.letter>b.letter?1:0;});
   }
   function playerOfficeRequestProgress() { return scanPlayerOfficeRequests(); }
   function playerOfficeRequestCount() { return scanPlayerOfficeRequests().submitted; }
@@ -1195,6 +1239,7 @@
     ingest: ingest, owns: owns, defer: defer, flushDeferred: flushDeferred,
     social: social, advance: advance, planView: planView, playerRespond: playerRespond,
     playerOfficeRequestCount: playerOfficeRequestCount, playerOfficeRequestProgress: playerOfficeRequestProgress,
+    playerOfficeAcceptanceReceipts: playerOfficeAcceptanceReceipts,
     playerOfficeLetterReplyable: playerOfficeLetterReplyable,
     offerOfficeReceiptAcknowledgement: offerOfficeReceiptAcknowledgement, acknowledgeOfficeReceipt: acknowledgeOfficeReceipt,
     state: state,

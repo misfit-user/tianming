@@ -1065,7 +1065,7 @@ export function personalAnnals(charRef = null) {
   const store = g._personalAnnals && typeof g._personalAnnals === 'object' ? g._personalAnnals : null;
   if (!store) return [];
   const key = charRef && typeof charRef === 'object' ? String(charRef.id || '') : String(charRef || g.playerCharacterId || '');
-  return key && Array.isArray(store[key]) ? store[key].slice() : [];
+  return key && Array.isArray(store[key]) ? store[key].filter(row=>row&&!Object.hasOwn(row,'_refereePrivateAnnal')) : [];
 }
 
 // 朝廷粗办回执（换3）：玩家非元首时由 AI 元首在中枢处置题奏、明发邸报的回执记录

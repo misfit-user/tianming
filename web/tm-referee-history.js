@@ -207,7 +207,56 @@
         return letter;
       }));
     }
+    if(obj(g._personalAnnals)){
+      let annals=g._personalAnnals;
+      for(const [actor,list] of Object.entries(g._personalAnnals)){
+        if(!Array.isArray(list)||!list.some(privateAnnal))continue;
+        if(annals===g._personalAnnals)annals={...annals};
+        Object.defineProperty(annals,actor,{value:list.filter(row=>!privateAnnal(row)),enumerable:true,configurable:true,writable:true});
+      }
+      replace('_personalAnnals',annals);
+    }
     return out;
+  }
+  // This is an owner-only personal annal index. Neither court nor public
+  // historian nor portable copies consume it. Text is reconstructed only
+  // from the original private delivery, not saved or sent to a model.
+  const privateAnnal=row=>obj(row)&&Object.hasOwn(row,'_refereePrivateAnnal');
+  function personalProof(g,actor,turn){
+    const shelf=global.TM.RefereeRehearsalStorage?.name, seat=R.Pending?.playerSeat(g);
+    if(!shelf||!g._campaignId||!g._timelineId||!seat||seat.ruler||seat.a.id!==actor||
+       !Number.isSafeInteger(turn)||turn<1||turn>=g.turn) return null;
+    const receipts=global.TM.NPC?.ActionLedger?.playerOfficeAcceptanceReceipts(g,turn+1)||[];
+    if(!receipts.length||receipts.length>16) return null;
+    return {schema:1,shelf,campaign:g._campaignId,timeline:g._timelineId,receipts};
+  }
+  const privateAnnalId=turn=>'referee-received-office-acceptance:'+turn;
+  function ownAnnual(g,actor) { return rows(g._personalAnnals?.[actor]); }
+  function stagePersonal(g,actor,turn){
+    const proof=personalProof(g,actor,turn), prior=ownAnnual(g,actor), id=privateAnnalId(turn);
+    if(prior.some(x=>x?.id===id)) throw Error('本期本人收件已登记，不能重复记年谱');
+    if(!proof)return null;
+    const row={id,turn,charId:actor,_refereePrivateAnnal:proof};
+    const recent=new Set(prior.filter(privateAnnal).slice(-23));
+    g._personalAnnals={...g._personalAnnals,[actor]:prior.filter(x=>!privateAnnal(x)||recent.has(x)).concat([row])};
+    return JSON.stringify(row);
+  }
+  function personalRetained(g,actor,turn,initial){
+    const matches=ownAnnual(g,actor).filter(x=>x?.id===privateAnnalId(turn));
+    if(initial===null)return !matches.length&&!personalProof(g,actor,turn);
+    const row=matches.length===1&&matches[0], live=personalProof(g,actor,turn);
+    return !!row&&!!live&&JSON.stringify(row)===initial&&JSON.stringify(row._refereePrivateAnnal)===JSON.stringify(live);
+  }
+  function readPersonal(g,actor,row){
+    if(!privateAnnal(row)||row.charId!==actor||row.id!==privateAnnalId(row.turn)||g!==global.GM||!g.running||
+       g.busy||g._endTurnBusy||g._endTurnCommitPending||g._loadHydrationPending||global._tmActiveLoadTransaction||
+       global.__newui?.game?.perspective?.()?.previewing||
+       ownAnnual(g,actor).filter(x=>x?.id===row.id).length!==1) return null;
+    const actual=personalProof(g,actor,row.turn);
+    if(!actual||JSON.stringify(actual)!==JSON.stringify(row._refereePrivateAnnal))return null;
+    const title='公库请示·原受理回函';
+    const text='第 '+(row.turn+1)+' 期，本人收到公库请示的原受理回函；不代表准拨、实付或结案。';
+    return {id:row.id,turn:row.turn,charId:actor,title,summary:text,entries:[{title,text,source:'原收件',channel:'direct'}]};
   }
   function restrictedActions(g){
     const st=g?._npcActionState;
@@ -216,5 +265,5 @@
       global.TM.PoliticalActions?.hasRefereeCustody(p))out.add(p.sourceId+':0');
     return out;
   }
-  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,hasConfiguredQuotaAudit,withdrawConfiguredQuotaAudits,isCourierReply,isCourierReplyCue,restrictedActions};
+  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,hasConfiguredQuotaAudit,withdrawConfiguredQuotaAudits,isCourierReply,isCourierReplyCue,restrictedActions,privateAnnal,stagePersonal,personalRetained,readPersonal};
 })(typeof window!=='undefined'?window:globalThis);

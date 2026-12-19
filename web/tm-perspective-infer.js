@@ -1419,7 +1419,16 @@
     var seat = _resolveSeat(G, charRef || null);
     var cid = seat && seat.character ? _str(seat.character.id) : _str(typeof charRef === 'object' ? (charRef && charRef.id) : charRef);
     if (!cid) return [];
-    return _arr(G._personalAnnals[cid]).slice();
+    return projectPersonalAnnals(G,cid);
+  }
+  // Biography already identifies its character. Preserve that normal bucket
+  // without relying on seat fallback, but revalidate private referee entries.
+  function projectPersonalAnnals(G,cid) {
+    return _arr(G?._personalAnnals?.[cid]).flatMap(function(row){
+      if(!row||!Object.hasOwn(row,'_refereePrivateAnnal'))return [row];
+      var allowed=TM.Referee?.PublicHistory?.readPersonal?.(G,cid,row);
+      return allowed ? [allowed] : [];
+    });
   }
 
   function getCourtCoarseReceipts(world, limit) {
@@ -1443,6 +1452,7 @@
     buildPromptBlock: buildPromptBlock,
     applyPerspectiveOutcome: applyPerspectiveOutcome,
     getPersonalAnnals: getPersonalAnnals,
+    projectPersonalAnnals: projectPersonalAnnals,
     getCourtCoarseReceipts: getCourtCoarseReceipts
   };
 })(typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : this));

@@ -403,6 +403,117 @@ async function nonSovereign(){
  assert.equal(w.online(),0);
  console.log('PASS actual isolated clerk history leaves only previously proven personal entries, both original slots');
 }
+async function personalOfficeReceipt(mode='original'){
+ const w=await enter({sovereign:false}),{B,c,game:g,db}=w;
+ g.culturalWorks=[];
+ const player=c.TM.Player.getCharacter(g),sender=g.chars.find(row=>row.id==='l');
+ assert.equal(c.TM.PerspectiveInfer.isSovereignMode(g),false);
+ for(const file of ['tm-sim-time','tm-npc-daily-activities','tm-npc-local-ai','tm-hongyan-office'])c.load(file+'.js');
+ const box=n=>({stock:n,available:n,quota:100,used:0});
+ g.officeTree=[{id:'source-duty',name:'甲署公库',authorityFactionId:'fa',publicTreasury:{money:box(80),grain:box(0),cloth:box(0)},positions:[
+  {id:'named-clerk',name:'本位承办官',holderId:player.id,holder:player.name,actualHolders:[{characterId:player.id,name:player.name}]},
+  {id:'cashier-duty',name:'库吏',holderId:sender.id,holder:sender.name,actualHolders:[{characterId:sender.id,name:sender.name}],
+   powers:{treasurySpend:true},treasuryBinding:{role:'custodian',accountRef:'source-duty'}}
+ ]},{id:'dest-duty',name:'乙署工库',authorityFactionId:'fa',publicTreasury:{money:box(0),grain:box(0),cloth:box(0)},positions:[]}];
+ g.facs.find(f=>f.id==='fa').officeTree=g.officeTree;
+ g.publicTreasuryConfig={schema:'tm-public-treasury/2',accounts:['source-duty','dest-duty'].map(id=>({id,kind:'physical',factionId:'fa',source:{kind:'department',id}}))};
+ g.documents=[{id:'this-work-paper',version:1,kind:'document',public:true,status:'confirmed',factStatus:'confirmed',
+   organizationId:'fa',subjectId:'this-water',content:'水利原附件'}];
+ g.memorials=[{id:'this-office-matter',version:1,kind:'public_work',public:true,status:'open',organizationId:'fa',subjectId:'this-water',
+   allowPublicTransfer:true,transferPolicy:{allowMoney:true,maxMoney:80,allowPartial:true},sourceRefs:[{kind:'document',id:'this-work-paper',version:1}]}];
+ c._$=key=>key==='btn-end'?{style:{}}:null;
+ const L=c.TM.NPC.ActionLedger,AI=c.TM.NPC.LocalAI;
+ const start=AI.requestPublicTransfer(player,{actionId:'original-personal-acceptance-test',targetId:sender.id,organizationId:'fa',
+   fromAccount:'source-duty',toAccount:'dest-duty',amounts:{money:10},purpose:'实际春耕公库请示',subjectId:'this-water',
+   actingPositionId:'named-clerk',matter:{kind:'memorial',id:'this-office-matter',version:1},
+   sourceRefs:[{kind:'document',id:'this-work-paper',version:1}]},true);
+ assert.equal(start.outcome,'submitted',JSON.stringify(start));
+ const plan=()=>g._npcPlans.find(x=>x.id===start.planId), reply=()=>plan().messages.find(x=>x.kind==='response');
+ const mirror=()=>g.letters.find(row=>row.id===reply()?.id);
+ const old=c._endTurn_updateSystems;
+ c._endTurn_updateSystems=async(...opts)=>{
+   const current=c.GM,window=c.TM.SimTime.prepare(current);await old(...opts);
+   assert(c.TM.SimTime.commit(current,window).ok);
+   assert.equal(L.advance(current).ok,true);
+ };
+ const wire=[];w.hook((conv,opts)=>{wire.push(JSON.stringify(conv));});
+ const slots=async()=>Promise.all(['autosave','slot_0'].map(key=>db.api.load(key)));
+ const raw=()=> g._personalAnnals?.[player.id]||[];
+ const publicResult=()=>JSON.stringify(g.shijiHistory);
+ const at=()=>c.TM.PerspectiveInfer.getPersonalAnnals(g,player.id);
+ const checked=async()=>{
+   const req=B.request();assert(req.ready,JSON.stringify(req));
+   return B.run(req.ticket);
+ };
+ for(let i=0;i<2;i++){
+   const advance=await checked();assert.equal(advance.state,'committed',w.errors.join('\n'));
+   assert.equal(at().length,0,'an undelivered native reply has no personal fact');
+ }
+ AI.wake('turn');
+ assert.equal(reply()?.data.response,'accept',JSON.stringify(plan()));
+ assert.equal(reply().status,'in_transit');assert.equal(g.turn,3);
+ if(mode==='late'){
+   const save=db.api.saveManyAtomic;
+   db.api.saveManyAtomic=function(entries,opts){mirror().content+=' 不再相符';return save.call(this,entries,opts);};
+ }
+ const prior=await slots(), result=await checked();
+ if(mode==='late'){
+   assert.equal(result.state,'rolled-back',w.errors.join('\n'));
+   assert.equal(g.turn,3);assert.equal(at().length,0);
+   assert.deepEqual(await slots(),prior);
+ }else{
+   assert.equal(result.state,'committed',w.errors.join('\n'));
+   assert.equal(g.turn,4);assert.equal(reply().status,'delivered');
+   assert.equal(L.playerOfficeRequestProgress().accepted,1);
+   assert.equal(raw().length,1,'native accepted receipt is in the original private annals exactly once');
+   assert.deepEqual(Array.from(at(),r=>r.summary),['第 4 期，本人收到公库请示的原受理回函；不代表准拨、实付或结案。']);
+   assert.equal(at()[0].entries[0].source,'原收件');
+   assert(!Object.hasOwn(at()[0],'_refereePrivateAnnal'));
+   assert.equal(c.TM.PerspectiveInfer.getPersonalAnnals(g,sender.id).length,0);
+   c.__newui={game:{perspective:()=>({previewing:true})}};
+   assert.equal(at().length,0,'a borrowed dossier never exposes the original recipient’s private annals');
+   delete c.__newui;
+   assert.equal(RawBio(c,player.name).length,1,'the actual biography adapter uses the same private projection');
+   c.__newui={game:{perspective:()=>({previewing:true})}};
+   assert.equal(RawBio(c,player.name).length,0);
+   delete c.__newui;
+   const copies=await slots();
+   for(const row of copies){
+     assert.equal(row.turn,4);
+     assert.equal(row.gameState.GM._personalAnnals[player.id].length,1);
+     const portable=w.R.PublicHistory.portableWorld(row.gameState.GM);
+     assert.equal(portable._personalAnnals[player.id].length,0,'private references are not a portable attachment');
+     assert(row.gameState.GM._personalAnnals[player.id].length,'original archive remains intact');
+   }
+   const content=mirror().content;
+   mirror().content+=' 不同原信';
+   assert.equal(at().length,0);assert.equal(RawBio(c,player.name).length,0);
+   mirror().content=content;assert.equal(at().length,1);
+   assert(wire.every(x=>!x.includes(content)&&!x.includes('实际春耕公库请示')&&!x.includes('原受理回函')));
+   assert.equal(publicResult(),'[]');
+   assert.equal((g._publicTreasuryTransfers||[]).length,0);
+   assert.deepEqual(g.officeTree.map(row=>row.publicTreasury.money.stock).slice(0,2),[80,0]);
+   assert.equal(mirror()._playerRead,false,'historic projection is not opening a live letter');
+   require('./smoke-referee-portable-memos').restoreFixture(c);
+   c._$=()=>({style:{},classList:{add(){},remove(){}},value:''});
+   const grant=B.offerArchiveResume();assert(grant);
+   const fullLoad=c.fullLoadGame;
+   c.fullLoadGame=async(...args)=>{try{return await fullLoad(...args);}catch(e){w.errors.push(e.stack);throw e;}};
+   assert.equal(await B.reopenArchive(grant,()=>true),true,w.errors.slice(-8).join('\n'));
+   const reopened=c.GM;
+   assert.notEqual(reopened,g);
+   assert.equal(c.TM.PerspectiveInfer.getPersonalAnnals(reopened,player.id).length,1,'reopen retains the real addressed fact');
+   assert.equal((await checked()).state,'committed',w.errors.slice(-7).join('\n'));
+   for(const row of await slots())assert.equal(row.gameState.GM._personalAnnals[player.id].length,1,'a following turn never claims the same receipt again');
+ }
+ assert.equal(w.online(),0);
+ console.log('PASS real non-sovereign referee native office acceptance stays recipient-only and does not approve or pay',mode);
+}
+function RawBio(c,name){
+ c.TMZhi ||= {__parts:{adaptChar:row=>row}};
+ const src=fs.readFileSync(path.join(__dirname,'../ui/adapter/bio.js'),'utf8').replace(/^import .*$/gm,'').replace(/^export /gm,'');
+ return vm.runInContext('(function(num,turnTag){'+src+';return person;})',c)(String,String)(name).personalAnnals;
+}
 async function softEndings(){
  for(const settle of ['now','late'])for(const view of ['same','borrowed','returned']){
   const w=await enter(),{B,c,db,game}=w,notices=[],after=[];
@@ -489,4 +600,4 @@ async function previewFailureNotStop(){
  assert.equal(outcome.sameView,true);assert.equal(outcome.stopped,undefined);
  assert.equal(game.turn,1);assert.equal(await w.db.api.load('autosave'),null);
 }
-module.exports={pages,enter,isolatedArchive,cancelled,startupProfile,ordinaryHandoffs,staleTicketOnShelfWait,restoredLate,committedLateRecord,nonSovereign,softEndings,draftAndCustody,previewFailureNotStop,originalFeedback};
+module.exports={pages,enter,isolatedArchive,cancelled,startupProfile,ordinaryHandoffs,staleTicketOnShelfWait,restoredLate,committedLateRecord,nonSovereign,personalOfficeReceipt,softEndings,draftAndCustody,previewFailureNotStop,originalFeedback};

@@ -1010,6 +1010,12 @@
       throw message('REFEREE_SOURCE_CHANGED','原本地奏疏批件已变，未提交。');
     chosen.choice.applied=true;
   }
+  function stagePersonalAnnals(ctx) {
+    const a=attested(ctx), ref=current(ctx,true);
+    if(!a||!ref.offline||ref.ruler||ref.g.turn!==ref.turn+1||Object.hasOwn(a,'personalAnnal'))return;
+    if(!R.PublicHistory?.stagePersonal)throw message('REFEREE_RESULT_INVALID','本人收件年谱原写口未装载');
+    a.personalAnnal=R.PublicHistory.stagePersonal(ref.g,ref.actor,ref.turn);
+  }
   function assertCommit(ctx) {
     const ref = current(ctx,true), a=attested(ctx);
     if(!a||ref.g.turn!==ref.turn+1)throw message('REFEREE_RESULT_INVALID','裁判本期没有同事务可提交结案与唯一进位');
@@ -1022,6 +1028,8 @@
         throw message('REFEREE_ORIGINAL_COUNCIL','待封存的本人原议回执已改变，未提交。');
     }
     if(ref.offline){
+      if(!ref.ruler&&!R.PublicHistory?.personalRetained(ref.g,ref.actor,ref.turn,a.personalAnnal))
+        throw message('REFEREE_SOURCE_CHANGED','本位受理回函原收件失据，未封年谱');
       if(a.dispatched&&!R.Civic?.edictTransit?.trialRetained(ref.g,a.dispatched,true,a.dispatchReport))
         throw message('REFEREE_SOURCE_CHANGED','待封存的本期交驿凭据已变，未提交');
       if(a.arrivalFailed||a.arrivals.some(p=>!R.Civic?.edictTransit?.arrivalRetained?.(ref.g,p)))
@@ -1089,6 +1097,6 @@
     return start({signal},port);
   }
   R.LessonLimit=Object.freeze({key:lessonPref,def:lessonDefault,max:lessonMax,parse:parseLessonLimit,request:lessonLimitRequest,read:lessonLimit,set:setLessonLimit,room:lessonRoom});
-  R.Turn = {start:options=>start(options),startOffline,configuredRequest,configuredStart,configuredTransportRoute,configuredLocalSupplements,configuredHistorySettlement,configuredProviderStop,supplementEpoch,takeConfiguredRestoration,readiness,originalCouncilGate,claim, bind, isTrial, current, run, mainResult, publicRefs, dispatchId, ownsOriginalCourier, holdsUnverifiedCourier, settleOriginalCourier, settleOriginalRecall, openCourierReplyCues, takeCourierReplyCue, settleCourierReply, takeCourierReplyLanding, settleOriginalReviewDeadlines, applyLocalRejection, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicMemoAudit, configuredQuotaAnnals, publicReviewFacts, publicReviewFollowUps, playerCaseRulings, publicCarryEvidence, publicFailureRows, publicFailureFacts,
+  R.Turn = {start:options=>start(options),startOffline,configuredRequest,configuredStart,configuredTransportRoute,configuredLocalSupplements,configuredHistorySettlement,configuredProviderStop,supplementEpoch,takeConfiguredRestoration,readiness,originalCouncilGate,claim, bind, isTrial, current, run, mainResult, publicRefs, dispatchId, ownsOriginalCourier, holdsUnverifiedCourier, settleOriginalCourier, settleOriginalRecall, openCourierReplyCues, takeCourierReplyCue, settleCourierReply, takeCourierReplyLanding, settleOriginalReviewDeadlines, applyLocalRejection, stagePersonalAnnals, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicMemoAudit, configuredQuotaAnnals, publicReviewFacts, publicReviewFollowUps, playerCaseRulings, publicCarryEvidence, publicFailureRows, publicFailureFacts,
     captureDrafts, restoreDraftFields, assertNoDrafts};
 })(typeof window !== 'undefined' ? window : globalThis);

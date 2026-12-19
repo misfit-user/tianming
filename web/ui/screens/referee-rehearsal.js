@@ -55,7 +55,7 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
         if(invalidated||confirmed||confirm.closing)return;
         confirm.close('custody');openCustody();
       }},'查看接管待办'):null):null);
-  let confirmed=false,invalidated=false,stopAsked=false,settledOnDisk=false,restoredText='',usageText='',dialog,report,progressNote,caseNote,usageNote,waitingNote,findRecord,readReview,renderLink,recheckToken,renderRecheck,off=[];
+  let confirmed=false,invalidated=false,stopAsked=false,settledOnDisk=false,restoredText='',usageText='',dialog,report,progressNote,caseNote,focusNote,usageNote,waitingNote,findRecord,readReview,renderLink,recheckToken,renderRecheck,off=[];
   const stopListening=()=>off.splice(0).forEach(unsub=>unsub());
   const acknowledged='原回合的双槽存档已核对确认，无需重办。';
   const originalFailure={
@@ -84,6 +84,8 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
     if(waitingNote&&report&&!report.closing)waitingNote.textContent=restoredText;
     renderRecheck?.();
   };
+  const clearFocus=()=>{if(focusNote)focusNote.textContent='';};
+  let judgeVisible=false;
   const onProgress=stage=>{
     if(invalidated||stopAsked||!progressNote||!dialog||dialog.closing)return;
     const text={
@@ -91,13 +93,19 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
       chronicle:'史官正在按原回执编排试录。',
       settling:'原案与实账已核对，等待原结算与双槽存档确认。'
     };
-    if(Object.hasOwn(text,stage))progressNote.textContent=text[stage];
+    if(Object.hasOwn(text,stage)){
+      judgeVisible=stage==='judge';
+      if(!judgeVisible)clearFocus();
+      progressNote.textContent=text[stage];
+    }
   };
   const onCaseProgress=counts=>{
     if(invalidated||stopAsked||!caseNote||!dialog||dialog.closing||!counts)return;
-    const {total,checked,deferred,failed}=counts;
+    const {total,checked,deferred,failed,activeTitle}=counts;
     if(![total,checked,deferred,failed].every(n=>Number.isSafeInteger(n)&&n>=0)||
        total<1||checked+deferred+failed>total)return;
+    if(focusNote)focusNote.textContent=judgeVisible&&typeof activeTitle==='string'&&activeTitle.trim()&&activeTitle.length<=120
+      ?'正在调阅公开原案：「'+activeTitle+'」。':'';
     caseNote.textContent='公开案单 '+(checked+deferred+failed)+' / '+total+' 件已核办（办结 '+checked+'，留案 '+deferred+'，未成 '+failed+'）。尚未入档。';
   };
   const onUsage=counts=>{
@@ -112,16 +120,17 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
   const screen=()=>{
     const stop=h('button',{type:'button',onclick:()=>{
       if(!invalidated&&progressNote&&!dialog?.closing&&!stopAsked&&port.cancel(prep.ticket)){
-        stopAsked=true;stop.disabled=true;
+        stopAsked=true;clearFocus();stop.disabled=true;
         progressNote.textContent='已请求停止。若存盘已经发出，只能等原存档核对，不能重新办理。';
       }
     }},'请求停止');
     progressNote=h('p',{role:'status'},'等待原回合开办。');
     caseNote=h('p.referee-case-progress',{role:'status'});
+    focusNote=h('p.referee-case-focus',{role:'status'});
     usageNote=h('p.referee-local-usage');
-    const progress=h('div',progressNote,caseNote,usageNote,stop);
+    const progress=h('div',progressNote,caseNote,focusNote,usageNote,stop);
     dialog=juan({title:'离线裁判预演进行中',note:'只核这一回合',content:progress,closable:false,onClosing:reason=>{
-      replaceChildren(progressNote);progressNote=null;replaceChildren(caseNote);caseNote=null;replaceChildren(usageNote);usageNote=null;replaceChildren(progress);
+      replaceChildren(progressNote);progressNote=null;replaceChildren(caseNote);caseNote=null;replaceChildren(focusNote);focusNote=null;replaceChildren(usageNote);usageNote=null;replaceChildren(progress);
       if(reason!=='done'){invalidated=true;stopListening();}
     }});
     return dialog;
@@ -218,5 +227,6 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
   };
   // Keep the same audience bound through both the wait and any open receipt.
   off=['view:changed','game:entered','game:left'].map(e=>game.on(e,changed));
+  off.push(game.on('game:changed',clearFocus));
   return true;
 }

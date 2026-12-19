@@ -152,6 +152,13 @@ async function transportAndSettings(){
   assert.match(publicCases.textContent,/2 \/ 2.*办结 1，留案 1，未成 0.*尚未入档/);
   onCasePhase({total:1,checked:2,deferred:0,failed:0});
   assert.doesNotMatch(publicCases.textContent,/密牍|2 \/ 1/);
+  const publicFocus=find(progress.opts.content,x=>x.tag==='p.referee-case-focus')[0];
+  assert.equal(publicFocus.textContent,'');
+  onCasePhase({total:2,checked:1,deferred:0,failed:0,activeTitle:'公开水利原案',description:'不要显示原正文'});
+  assert.equal(publicFocus.textContent,'正在调阅公开原案：「公开水利原案」。');
+  emit('game:changed');assert.equal(publicFocus.textContent,'');
+  onCasePhase({total:2,checked:1,deferred:0,failed:0,activeTitle:'另一原案'});
+  assert.match(publicFocus.textContent,/另一原案/);
   const usageOf=sheet=>find(sheet.opts.content,x=>x.tag==='p.referee-local-usage')[0];
   const usage=usageOf(progress);
   assert.equal(usage.textContent,'');
@@ -160,7 +167,8 @@ async function transportAndSettings(){
   onUsage({calls:1,judge:2,chronicle:1,verify:0,other:0,sent:725,received:113});
   assert.doesNotMatch(usage.textContent,/密牍|离线答复 1 次/);
   onPhase('secret-synthetic-contents');assert.doesNotMatch(note.textContent,/synthetic/);
-  onPhase('chronicle');assert.match(note.textContent,/史官正在/);
+  onPhase('chronicle');assert.match(note.textContent,/史官正在/);assert.equal(publicFocus.textContent,'');
+  onCasePhase({total:2,checked:1,deferred:0,failed:0,activeTitle:'过期回调'});assert.equal(publicFocus.textContent,'');
   onPhase('settling');assert.match(note.textContent,/等待原结算与双槽存档确认/);
   stop.props.onclick();stop.props.onclick();assert.equal(cancels,1);
   onPhase('settling');assert.match(note.textContent,/只能等原存档核对/);

@@ -569,10 +569,12 @@
           const {total,checked,deferred,failed}=status;
           if(![total,checked,deferred,failed].every(x=>Number.isSafeInteger(x)&&x>=0)||
              !total||checked+deferred+failed>total)return;
-          const stamp=[total,checked,deferred,failed].join('/');
+          const title=status.activeTitle;
+          const activeTitle=typeof title==='string'&&title.trim()&&title.length<=120?title:null;
+          const stamp=JSON.stringify([total,checked,deferred,failed,activeTitle]);
           if(stamp===lastCaseProgress)return;
           lastCaseProgress=stamp;
-          try{onCaseProgress(Object.freeze({total,checked,deferred,failed}));}catch(_){/* presentation is optional */}
+          try{onCaseProgress(Object.freeze({total,checked,deferred,failed,...(activeTitle?{activeTitle}:{})}));}catch(_){/* presentation is optional */}
         },
         committed:()=>{
           if(stopNotice||!same(s)||s.g.turn!==turn+1)return;

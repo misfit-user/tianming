@@ -323,7 +323,13 @@
       s.evidence.get(item.id)?.length);
     if(!publicCases.length)return null;
     const count=state=>publicCases.filter(item=>item.status===state).length;
-    return Object.freeze({total:publicCases.length,checked:count('closed'),deferred:count('deferred'),failed:count('failed')});
+    // An actually opened, single public engine original is the only named
+    // focus. Never use a model title, a merged label, or fallback docket.current().
+    const active=s.docket.active(),key=plainIssue(active);
+    const source=key&&publicCases.some(x=>x.id===active.id)&&publicInput(s.g).currentIssues
+      .find(x=>'currentIssue:'+x.id===key&&JSON.stringify(x)===s.issueProofs.get(key));
+    return Object.freeze({total:publicCases.length,checked:count('closed'),deferred:count('deferred'),failed:count('failed'),
+      ...(source?{activeTitle:source.title}:{})});
   }
   function carryAfter(intake,ctx){
     const s=scope(intake,ctx);

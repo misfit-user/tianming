@@ -59,13 +59,16 @@
       G._chronicle.push({ turn: G.turn || 0, date: G._gameDate || '', type: '党争', text: text, tags: ['党派', 'AI演绎'] });
     } catch (_) {}
   }
-  function _offlineRehearsal() {
-    return !!global.TM?.RefereeRehearsalStorage?.name;
+  function _localSupplements(G) {
+    return !!global.TM?.RefereeRehearsalStorage?.name ||
+      global.TM?.Referee?.Turn?.configuredLocalSupplements?.(G) === true;
   }
-  function _aiOn() {
-    try { return !_offlineRehearsal() && typeof global.callAI === 'function'; }
+  function _aiOn(G) {
+    try { return !_localSupplements(G) && typeof global.callAI === 'function'; }
     catch (_) { return false; }
   }
+  function _supplementEpoch(G) { return global.TM?.Referee?.Turn?.supplementEpoch?.(G); }
+  function _stillLegacyLane(G, epoch) { return !_localSupplements(G) && epoch === _supplementEpoch(G); }
   function enabled() {
     try { return !(global.P && global.P.conf && global.P.conf.partyInferenceEnabled === false); }
     catch (_) { return false; }
@@ -245,10 +248,12 @@
     var parties = activePartiesCapped(G).filter(function (p) { return !p._identity; });   // 党数封顶随此 cap
     var classes = activeClasses(G).filter(function (c) { return !c._identity; });
     if (!parties.length && !classes.length) return { parties: 0, classes: 0 };
-    if (!_aiOn()) return _forgeTemplates(G);
+    if (!_aiOn(G)) return _forgeTemplates(G);
+    var epoch = _supplementEpoch(G);
     try {
       var resp = await global.callAI(_buildForgePrompt(G, parties, classes), 900,
         null, (typeof global._useSecondaryTier === 'function' && global._useSecondaryTier()) ? 'secondary' : undefined, { id: 'party-identity' });
+      if (!_stillLegacyLane(G, epoch)) return null;
       var text = (resp && typeof resp === 'object') ? (resp.text || resp.content || '') : String(resp || '');
       var j = (typeof global.robustParseJSON === 'function') ? global.robustParseJSON(text) : JSON.parse(text);
       var pd = (j && Array.isArray(j.parties)) ? j.parties : [];
@@ -445,7 +450,7 @@
     return { applied: applied, blocked: blocked };
   }
 
-  function _prepareOfflineIdentity(G) {
+  function _prepareLocalIdentity(G) {
     // Same active-party precondition as regular scheduling. Only the existing
     // missing-identity fallback is local; there is no substitute party action.
     return activeParties(G).length ? _forgeTemplates(G) : null;
@@ -453,20 +458,23 @@
   async function tickInference(G) {
     G = G || global.GM;
     if (!G || !enabled()) return null;
-    if (_offlineRehearsal()) return _prepareOfflineIdentity(G);
+    if (_localSupplements(G)) return _prepareLocalIdentity(G);
     var turn = G.turn || 0;
     // 幂等闸下沉·所有入口(pipeline/job/外部直调)共用同一闸·先查后置(与 _revoltInferTurn 同范式)
     if (G._partyInferTurn === turn) return null;
-    if (!_aiOn()) return null;
+    if (!_aiOn(G)) return null;
+    var epoch = _supplementEpoch(G);
     var parties = activePartiesCapped(G);   // 党数封顶·top influence
     if (!parties.length) return null;
     G._partyInferTurn = turn;   // arch-ok 党派演绎回合戳·先查后置
     try {
       await forgeIdentity(G);  // 惰性锻身份(无 _identity 的活跃党/阶层一次·随党数封顶)
     } catch (_eI) {}
+    if (!_stillLegacyLane(G, epoch)) return null; // A prior ordinary job may have yielded during identity.
     try {
       var resp = await global.callAI(_buildTickPrompt(G, parties), 1600,
         null, (typeof global._useSecondaryTier === 'function' && global._useSecondaryTier()) ? 'secondary' : undefined, { id: 'party-inference' });
+      if (!_stillLegacyLane(G, epoch)) return null;
       var text = (resp && typeof resp === 'object') ? (resp.text || resp.content || '') : String(resp || '');
       var j = (typeof global.robustParseJSON === 'function') ? global.robustParseJSON(text) : JSON.parse(text);
       return _applyActions(G, j);
@@ -477,8 +485,8 @@
   function schedule(G) {
     G = G || global.GM;
     if (!enabled() || !G) return;
-    if (_offlineRehearsal()) { _prepareOfflineIdentity(G); return; }
-    if (!_aiOn()) return;                      // 无 AI→零行为(确定性层继续跑·双轨兜底)
+    if (_localSupplements(G)) { _prepareLocalIdentity(G); return; }
+    if (!_aiOn(G)) return;                      // 无 AI→零行为(确定性层继续跑·双轨兜底)
     var turn = G.turn || 0;
     if (G._partyInferTurn === turn) return;     // 省调用优化(权威幂等闸在 tickInference·所有入口共用)
     if (!activeParties(G).length) return;
@@ -486,7 +494,7 @@
     if (typeof global._enqueuePostTurnJob === 'function') global._enqueuePostTurnJob('partyInference', job);
     else job();
   }
-  function aiOn() { return _aiOn(); }
+  function aiOn() { return _aiOn(global.GM); }
 
   var API = {
     schedule: schedule, forgeIdentity: forgeIdentity, tickInference: tickInference,

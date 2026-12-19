@@ -152,7 +152,7 @@
     G.armies.forEach(function (a) {
       if (!a || !a._borderInvasion || a.disbanded) return;
       if ((a.soldiers || 0) <= 0) { _withdraw(G, a, 'destroyed'); return; }
-      if (_aiOn()) return;  // AI 轨：去留归敌国 AI 决断(批四)
+      if (_aiOn(G)) return;  // AI 轨：去留归敌国 AI 决断(批四)
       var leaf = leaves.find(function (l) { return l && (l.name === a.location || l.name === a.garrison); });
       var risk = leaf ? (Number(leaf.borderRisk) || 0) : 0;
       if (risk < RISK_LOW) {
@@ -164,7 +164,7 @@
     });
 
     // ③ AI 轨（批四·owner范式「入不入寇交敌国AI」）：有敌有压才排演绎·每回合一次·post-turn job
-    if (_aiOn()) {
+    if (_aiOn(G)) {
       if (G._invInferTurn === turn) return;
       var hostiles0 = _hostilesOf(G);
       var hasActive0 = G.armies.some(function (a) { return a && a._borderInvasion && !a.disbanded; });
@@ -207,10 +207,14 @@
   }
 
   // ═══ 批四·外患演绎层（AI 主导·owner重批落地「入不入寇交敌国AI」·阈值 spawner 降兜底）═══
-  function _aiOn() {
-    // The isolated origin rejects configured transport even when the legacy
-    // entry function exists. Follow the existing threshold fallback there.
-    try { return !global.TM?.RefereeRehearsalStorage?.name && typeof global.callAI === 'function'; }
+  function _localSupplements(G) {
+    return !!global.TM?.RefereeRehearsalStorage?.name ||
+      global.TM?.Referee?.Turn?.configuredLocalSupplements?.(G) === true;
+  }
+  function _aiOn(G) {
+    // Rehearsal and configured referee turns keep the existing threshold lane
+    // even when an ordinary legacy provider is present.
+    try { return !_localSupplements(G) && typeof global.callAI === 'function'; }
     catch (_) { return false; }
   }
   function _relevantEdicts(G, hostiles) {
@@ -297,7 +301,8 @@
     return { applied: applied, blocked: blocked };
   }
   async function tickAI(G) {
-    if (!_aiOn() || !G) return null;
+    if (!_aiOn(G) || !G) return null;
+    var epoch = global.TM?.Referee?.Turn?.supplementEpoch?.(G);
     var IB = global.IntegrationBridge;
     var leaves = (IB && typeof IB.getLeafDivisions === 'function' && G.adminHierarchy) ? (IB.getLeafDivisions(G.adminHierarchy, 'player') || []) : [];
     var hostiles = _hostilesOf(G);
@@ -331,6 +336,8 @@
     lines.push('只返回 JSON：{"moves":[{"type":"...","fac":"","target":"","soldiers":0,"pretext":"","reason":"","terms":"","silver":0}]}');
     try {
       var resp = await global.callAI(lines.join('\n'), 900, null, (typeof global._useSecondaryTier === 'function' && global._useSecondaryTier()) ? 'secondary' : undefined, { id: 'border-invasion-ai' });
+      if (_localSupplements(G) || epoch !== global.TM?.Referee?.Turn?.supplementEpoch?.(G)) return null;
+      // A prior ordinary request cannot land across a referee settlement boundary.
       var text = (resp && typeof resp === 'object') ? (resp.text || resp.content || '') : String(resp || '');
       var j = (typeof global.robustParseJSON === 'function') ? global.robustParseJSON(text) : JSON.parse(text);
       return _applyInvasionActions(G, j);

@@ -437,6 +437,86 @@ async function inspectConfiguredQuota(x,wire,id){
  assert.equal(refereeTrial.readPublicAnnals(idx,turn),null,'no old export attaches ordinary audit provenance');
  console.log('PASS real ordinary archive reads exact approved quota after fresh open, then next confirmed turn saves without repeating the original');
 }
+async function tryConfiguredSupplements(x,wire,mode){
+ const fail=mode==='failed',late=mode==='late',inFlight=mode==='inflight'||late;
+ const {c,g}=x,oldCalls=[],jobs=[],seen=[];
+ g._tmTurnTiming='traditional';g.clock={enabled:false};g._npcActionState.politicalPending=[];
+ g.facs.forEach(f=>{f.isPlayer=f.id==='fa';});
+ g.armies=[];g.facs.find(f=>f.id==='fb').strength=80;
+ g.parties=[{name:'本地士议',leader:'甲君',status:'active',ideology:'慎察',currentAgenda:'核账',influence:45,cohesion:55}];
+ g.partyState={'本地士议':{influence:45,cohesion:55,officeCount:1,historyLog:[]}};
+ g.classes=[{name:'士绅',demands:'减赋',influence:40,satisfaction:52}];
+ assert(c.setFactionRelation('乙国','甲国',{value:-80},{mirror:false}));
+ assert.equal(c.TM.Factions.relationTo(g.facs.find(f=>f.id==='fb'),g),-80);
+ const province={name:'丙州',borderRisk:80,_invRiskStreak:2};
+ Object.assign(g.adminHierarchy.fa.divisions[2],province);
+ c.IntegrationBridge={...c.IntegrationBridge,getLeafDivisions:()=>g.adminHierarchy.fa.divisions};
+ c._enqueuePostTurnJob=(id,run)=>{jobs.push({id,run});};
+ let unhold;
+ const held=new Promise(r=>unhold=r);let waitOld=inFlight,prior=[];
+ c.callAI=async(_prompt,_size,_cb,_tier,opts)=>{
+   oldCalls.push(opts.id);
+   if(waitOld)await held;
+   if(opts.id==='party-identity')return JSON.stringify({parties:[{name:'本地士议',creed:'旧模型才有的党纲'}]});
+   if(opts.id==='party-inference')return JSON.stringify({parties:[{name:'本地士议',actions:[{type:'propaganda',influenceDelta:3}]}]});
+   return JSON.stringify({moves:[]});
+ };
+ c.load('tm-border-invasion.js');c.load('tm-party-inference.js');
+ if(inFlight){
+   prior=[c.TM.BorderInvasion.tickAI(g),c.TM.PartyInference.tickInference(g)];
+   assert.deepEqual(oldCalls,['border-invasion-ai','party-identity']);
+ }
+ const advance=c._endTurn_updateSystems;
+ c._endTurn_updateSystems=async(...args)=>{
+   if(inFlight&&!late){
+     waitOld=false;unhold();
+     for(const result of await Promise.all(prior))assert.equal(result,null,'a reply begun outside this turn has no settlement authority inside it');
+     assert(!g.parties[0]._identity,'old model output did not alter the real party');
+   }
+   const report=c.SettlementPipeline.runBySchedule('perturn',{turn:g.turn,isSubTick:false});
+   for(const name of ['borderInvasion','partyInference'])assert(report.some(r=>r.id===name&&r.ok));
+   for(const job of jobs.splice(0)){
+     if(job.id==='partyInference'||job.id==='borderInvasionAI'){seen.push(job.id);await job.run();}
+   }
+   if(fail)throw Error('controlled settlement failure after ordinary configured local supplements');
+   await advance(...args);
+ };
+ c.localStorage.setItem('tm_api',JSON.stringify(c.P.ai));x.useFixedJudge();
+ const desk=openNormalDesk(c),before=await x.saved();desk.show();desk.click(desk.last(),'联网裁判试办');
+ assert(desk.select(desk.last(),'确认联网试办本回合'));
+ await desk.click(desk.last(),'确认联网试办本回合');
+ if(late){
+   assert.equal(g.turn,x.initial+1);
+   waitOld=false;unhold();
+   const oldResults=await Promise.all(prior);
+   assert.equal(g.parties[0]._identity.creed,'慎察','a late ordinary response cannot overwrite the committed template');
+   for(const result of oldResults)assert.equal(result,null,'old replies cannot revive after the referee turn has already committed');
+ }
+ assert(wire.length>0);
+ assert.deepEqual(seen,[],'forbidden legacy alternatives never queue in the actual configured transaction');
+ const startedEarlier=inFlight?['border-invasion-ai','party-identity']:[];
+ assert.deepEqual(oldCalls,startedEarlier,'ordinary configured trial only uses its checked calls');
+ const after=await x.saved();
+ if(fail){
+   assert.deepEqual(after,before);assert(!g.armies.length);assert(!g.parties[0]._identity);assert(!g.classes[0]._identity);
+   assert(desk.notices.some(([k,n])=>k==='kernel:toast'&&/未提交.*已还原/.test(n.text)));
+ }else{
+   for(const slot of after){
+     const s=slot.GM;assert.equal(s.turn,x.initial+1);assert(!s._invInferTurn);
+     assert.equal(s._partyInferTurn,inFlight?x.initial:undefined,'no new false success for an unused legacy path');
+     assert.equal(s.armies.filter(row=>row._borderInvasion&&row.location==='丙州').length,1);
+     assert.equal(s.parties[0]._identity.creed,'慎察');assert.equal(s.parties[0]._identity._identityFallback,true);
+     assert.equal(s.classes[0]._identity.creed,'减赋');assert.equal(s.parties[0].influence,45);
+   }
+ }
+ // After leaving the configured transaction the same real ordinary routes are available again.
+ jobs.length=0;g.parties[0]._identity=undefined;g.classes[0]._identity=undefined;
+ c.SettlementPipeline.runBySchedule('perturn',{turn:g.turn,isSubTick:false});
+ for(const job of jobs)if(job.id==='borderInvasionAI'||job.id==='partyInference')await job.run();
+ assert.deepEqual(oldCalls,[...startedEarlier,'border-invasion-ai','party-identity','party-inference']);
+ assert.equal(g.parties[0]._identity.creed,'旧模型才有的党纲');
+ console.log('PASS configured transaction separates deterministic supplements from ordinary legacy inference',mode);
+}
 async function tryConfiguredQuota(x,wire,mode){
  const {c,g,db}=x,otherAct='诏令户部清查州县积欠。';
  const originalAct=mode==='unsupported'?otherAct:'诏准下科取士名额由350人调至370人。';
@@ -672,6 +752,7 @@ if(viaDesk&&test===8){
  }}}};
  assert(c._tmAINativePlatform(),'use actual shipped native transport fork with synthetic bridge');
 }
+if(civicCase.startsWith('supplements-')){await tryConfiguredSupplements(x,civicWire,civicCase.slice('supplements-'.length));return;}
 if(civicCase){await tryConfiguredQuota(x,civicWire,civicCase);return;}
 if(relayCase){
  c.location=new URL('https://newui.invalid/');
@@ -793,4 +874,4 @@ async function compat(){
   assert.equal(calls,0,'recheck at the scheduled native bridge dispatch');
   console.log('PASS before-wire compatibility paths');
 }
-(async()=>{if(process.argv.includes('--omitted-order')){await replay(0,true,'','omitted');return;}if(process.argv.includes('--configured-orders')){for(const m of ['unsupported','stale-order','approved','hidden','omitted'])await replay(0,true,'',m);return;}if(process.argv.includes('--configured-archive-gzip')){for(const variant of ['gzip-race','gzip-single-race','gzip-stable','gzip-legacy'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive-race')){for(const variant of ['foreign-timeline','foreign-campaign','mirror','both','stable'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive')){await replay(0,true,'','archive');return;}if(process.argv.includes('--civic-only')){for(const m of ['approved','rejected','hidden','changed'])await replay(0,true,'',m);return;}if(process.argv.includes('--budget-only')){for(const n of [7,8])await replay(n,true);return;}if(process.argv.includes('--setup-only')){await replay(0,true,'setup');return;}if(process.argv.includes('--relay-only')){for(const mode of ['absent','trusted','direct','partial'])await replay(0,true,mode);return;}if(process.argv.includes('--configured-only')){for(const t of [2,3,4,5,6])await replay(t,true);return;}if(!process.argv.includes('--partial-only')){for(const t of [2,10,0])await replay(t);await compat();}await relayCannotLandPartial();})().catch(e=>{console.error(e.stack);process.exitCode=1;});
+(async()=>{if(process.argv.includes('--configured-supplements-late')){await replay(0,true,'','supplements-late');return;}if(process.argv.includes('--configured-supplements')){await replay(0,true,'','supplements-ok');await replay(0,true,'','supplements-failed');await replay(0,true,'','supplements-inflight');await replay(0,true,'','supplements-late');return;}if(process.argv.includes('--omitted-order')){await replay(0,true,'','omitted');return;}if(process.argv.includes('--configured-orders')){for(const m of ['unsupported','stale-order','approved','hidden','omitted'])await replay(0,true,'',m);return;}if(process.argv.includes('--configured-archive-gzip')){for(const variant of ['gzip-race','gzip-single-race','gzip-stable','gzip-legacy'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive-race')){for(const variant of ['foreign-timeline','foreign-campaign','mirror','both','stable'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive')){await replay(0,true,'','archive');return;}if(process.argv.includes('--civic-only')){for(const m of ['approved','rejected','hidden','changed'])await replay(0,true,'',m);return;}if(process.argv.includes('--budget-only')){for(const n of [7,8])await replay(n,true);return;}if(process.argv.includes('--setup-only')){await replay(0,true,'setup');return;}if(process.argv.includes('--relay-only')){for(const mode of ['absent','trusted','direct','partial'])await replay(0,true,mode);return;}if(process.argv.includes('--configured-only')){for(const t of [2,3,4,5,6])await replay(t,true);return;}if(!process.argv.includes('--partial-only')){for(const t of [2,10,0])await replay(t);await compat();}await relayCannotLandPartial();})().catch(e=>{console.error(e.stack);process.exitCode=1;});

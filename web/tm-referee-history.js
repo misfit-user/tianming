@@ -7,6 +7,25 @@
   const title='裁判试录';
   const obj=o=>o!=null&&typeof o==='object'&&!Array.isArray(o);
   const rows=x=>Array.isArray(x)?x:[];
+  // These optional public projections require affirmative public provenance
+  // separately. A public tag never overrides a denial, conflicting scope, or
+  // reader list. Unknown values on a recognised access field give no consent.
+  const privateMarks=['private','_private','isPrivate','secret','_secret','isSecret','_hidden','isHidden',
+    'screened','_screened','confidential','_confidential','isConfidential','restricted','_restricted','isRestricted'];
+  const publicMarks=['public','isPublic','_public','_isPublic'];
+  const scopes=['visibility','audience','access','accessPolicy','readScope','readScopes','visibilityScope','audienceScope'];
+  const limits=['knownTo','knownBy','audienceIds','visibleTo','recipientIds','acl','accessControl','accessControlList','allowedReaders'];
+  function sourceIsUnrestricted(row,{censusPlace=false}={}){
+    if(!obj(row))return false;
+    // A geographic ledger can mirror zero unregistered residents as "hidden".
+    // Do not interpret an ambiguous zero on a project or annal as access policy.
+    const censusZero=censusPlace&&row.hidden===0&&row.hiddenCount===0;
+    return (row.hidden===undefined||row.hidden===false||censusZero)&&
+      privateMarks.every(k=>row[k]===undefined||row[k]===false)&&
+      publicMarks.every(k=>row[k]===undefined||row[k]===true)&&
+      scopes.every(k=>row[k]===undefined||row[k]==='public')&&
+      limits.every(k=>row[k]===undefined);
+  }
   function publicTurn(s){
     if(!s||s.generatedBy!==tag)return s;
     return {id:s.id,turn:s.turn,time:s.time,generatedBy:tag,refereeHistory:copyTag,
@@ -123,7 +142,12 @@
       }
     }
     for(const old of legacy)if(old.id!=null)affected.add(String(old.id));
-    g.shijiHistory=g.shijiHistory.map(publicTurn);
+    g.shijiHistory=g.shijiHistory.map(row=>{
+      const projection=publicTurn(row);
+      // This is the durable migration, not just the neutral display. Erasing
+      // the restriction here would certify a closed annal on the next reopen.
+      return row?.generatedBy===tag&&!sourceIsUnrestricted(row)?{...projection,public:false}:projection;
+    });
     // Recognized persisted retrieval caches: remove the derived row, not the
     // original public narrative of another mode. Rebuilt indexes read safe roots.
     for(const field of ['_memoryArchiveFull','_savedMemoryArchiveFull','_memoryLayers','_savedMemoryLayers']){
@@ -265,5 +289,5 @@
       global.TM.PoliticalActions?.hasRefereeCustody(p))out.add(p.sourceId+':0');
     return out;
   }
-  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,hasConfiguredQuotaAudit,withdrawConfiguredQuotaAudits,isCourierReply,isCourierReplyCue,restrictedActions,privateAnnal,stagePersonal,personalRetained,readPersonal};
+  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,hasConfiguredQuotaAudit,withdrawConfiguredQuotaAudits,isCourierReply,isCourierReplyCue,restrictedActions,privateAnnal,stagePersonal,personalRetained,readPersonal,sourceIsUnrestricted};
 })(typeof window!=='undefined'?window:globalThis);

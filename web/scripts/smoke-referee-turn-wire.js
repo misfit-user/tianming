@@ -377,6 +377,14 @@ async function raceQuotaLoad(x,wire,turn,id,locate,variant){
 async function configuredRecallAfterReopen(x,wire,id,mode){
  const {c}=x,turn=c.GM.turn-1,sent=wire.length;
  const fact='每科取士名额 350 → 370，尚未开科。';
+ if(mode==='pre-reopened-restricted'){
+   const state=(await x.db.api.load('slot_0')).gameState;
+   const annal=state.GM.shijiHistory.find(row=>row.turn===turn);
+   annal.accessPolicy='ruler';
+   state.GM.shijiHistory.push({id:'older-fixture-legacy-annal',turn:turn-1,
+     generatedBy:c.TM.Referee.PublicHistory.tag,shizhengji:'另一卷旧式空稿'});
+   assert(await x.db.api.saveManyAtomic(['slot_0','autosave'].map(id=>({id,gameState:state,meta:{type:'auto',turn:state.GM.turn}}))));
+ }
  restoreFixture(c);c.renderGameState=()=>{};const el=c._$;c._$=who=>({...el(who),value:''});
  assert.equal(await uiLoader(c).load('slot:0'),true);
  assert.equal(wire.length,sent,'archive restoration never sends a configured request by itself');
@@ -387,9 +395,18 @@ async function configuredRecallAfterReopen(x,wire,id,mode){
  if(mode==='pre-invalid-proof')proof.number='r999';
  if(mode==='pre-foreign')proof.independent.timeline='tml_fixture_foreign_parent';
  if(mode==='pre-ambiguous')g.shijiHistory.push({...g.shijiHistory.find(row=>row.turn===turn)});
- if(mode==='write'){
+ const annal=g.shijiHistory.find(row=>row.turn===turn);
+ if(mode==='pre-annal-access')Object.assign(annal,{public:true,visibility:'public',accessPolicy:'ruler'});
+ if(mode==='pre-annal-acl')Object.assign(annal,{visibility:'public',acl:{readers:['fixture-ruler']}});
+ if(mode==='pre-annal-denial')Object.assign(annal,{visibility:'public',isPublic:false});
+ let reachedPairedWrite=false;
+ if(mode==='write'||mode==='write-annal'){
    const save=x.db.api.saveManyAtomic;
-   x.db.api.saveManyAtomic=function(entries,options){edict._private=true;return save.call(this,entries,options);};
+   x.db.api.saveManyAtomic=function(entries,options){
+     reachedPairedWrite=true;
+     if(mode==='write-annal')annal.access='ruler';else edict._private=true;
+     return save.call(this,entries,options);
+   };
  }
  if(mode==='settlement'){
    const run=c._endTurn_updateSystems;
@@ -399,6 +416,7 @@ async function configuredRecallAfterReopen(x,wire,id,mode){
  x.observeConfiguredBody=body=>{
    packets.push(body);
    if(packets.length===1&&mode==='wire')edict._private=true;
+   if(packets.length===1&&mode==='wire-annal')annal.accessPolicy='ruler';
  };
  const desk=openNormalDesk(c),before=await x.saved();
  x.useFixedJudge();desk.show();desk.click(desk.last(),'联网裁判试办');
@@ -414,8 +432,9 @@ async function configuredRecallAfterReopen(x,wire,id,mode){
  assert(packets.every(p=>!p.tools?.some(t=>(t.function||t).name==='settleExamPlaces')),'a historical memo is not a new write grant');
  assert(packets.filter(p=>p.messages[0]?.content.includes('史官')).every(p=>!JSON.stringify(p).includes(fact)),
    'the independent historian sees actual current receipts only');
- if(mode==='wire'||mode==='settlement'||mode==='write'){
-   if(mode==='wire')assert.equal(packets.length,1,'loss of original visibility stops further replies');
+ if(['wire','settlement','write','wire-annal','write-annal'].includes(mode)){
+   if(mode.startsWith('wire'))assert.equal(packets.length,1,'loss of original visibility stops further replies');
+   if(mode.startsWith('write'))assert(reachedPairedWrite,'must reach native paired storage guard');
    assert.deepEqual(await x.saved(),before);
    assert.equal(g.turn,turn+1);
    assert(desk.notices.some(([event,n])=>event==='kernel:toast'&&/未提交.*还原/.test(n.text)));
@@ -469,8 +488,8 @@ async function inspectConfiguredQuota(x,wire,id){
  assert(text(a.opts.content).includes(fact));assert.match(text(a.opts.content),/不是现在名额/);a.close();
  const edict=c.GM.edicts.find(e=>e.id===id),history=c.GM.shijiHistory[idx],row=c.GM._edictTracker.find(e=>e.id===id);
  const witness=row.outcomes[0]._refereeReceipt, seal=witness.independent;
- for(const [obj,key,value] of [[edict,'_private',true],[history,'_private',true],
-   [witness,'number','r999'],[seal,'after',371],[seal,'timeline','tml_other_archive_123'],[c.GM,'_forkTurn',turn]]){
+ for(const [obj,key,value] of [[edict,'_private',true],[history,'_private',true],[history,'accessPolicy','ruler'],
+   [history,'audienceIds',['fixture-ruler']],[witness,'number','r999'],[seal,'after',371],[seal,'timeline','tml_other_archive_123'],[c.GM,'_forkTurn',turn]]){
    const old=obj[key],had=Object.hasOwn(obj,key);
    obj[key]=value;assert.equal(refereeTrial.readPublicAnnals(idx,turn),null,key);
    if(had)obj[key]=old;else delete obj[key];
@@ -515,6 +534,23 @@ async function tryConfiguredProject(x,wire,mode){
  assert(spawn.ok,JSON.stringify(spawn));
  const row=g.activeProjects.find(p=>p.id===project);
  assert(row&&row.progress===18&&row.visibility===src.visibility);
+ const place=g.adminHierarchy[side].divisions[0];
+ const restricted={
+   'legacy-confidential':{_confidential:true},
+   'known-confidential':{isConfidential:true},
+   'unmarked':{visibility:undefined},
+   'explicit-denial':{public:false},
+   'aliased-denial':{isPublic:false},
+   'audience-denial':{audience:'office'},
+   'unknown-scope':{readScope:'pending-review'},
+   'restricted-recipients':{knownBy:['fixture-ruler']},
+   'unverified-marker':{_private:0}
+ };
+ if(restricted[mode])Object.assign(row,restricted[mode]);
+ if(mode==='confidential-place')place._confidential=true;
+ if(mode==='public-with-legacy-false'){row._confidential=false;row.readScope='public';}
+ const eligible=mode!=='hidden'&&mode!=='confidential-place'&&!Object.hasOwn(restricted,mode);
+ const previousProject=JSON.stringify(row);
  const before=await x.saved(),money=structuredClone(g.adminHierarchy),fix=fixedAnswer({}),actions=[];
  c.localStorage.setItem('tm_api',JSON.stringify(c.P.ai));
  let lastKind,count=0,offered=false,agenda,receipt,auditCount=0;
@@ -528,15 +564,15 @@ async function tryConfiguredProject(x,wire,mode){
    if(opt.id==='referee-chronicle')return fix(conv,opt);
    if(!agenda){
      offered=conv.tools.some(t=>t.name==='advancePublicProject');
-     assert.equal(offered,mode!=='hidden','a genuine original public project must actually offer the original writer');
-     if(mode==='hidden')return fix(conv,opt);
+     assert.equal(offered,eligible,'only a genuinely public original may offer the writer');
+     if(!eligible)return fix(conv,opt);
      const matters=Array.from(conv.messages[0].text.matchAll(/^- (p\/\S+?)「/gm),p=>p[1]);
      const matter=matters.find(id=>id.includes('/project/'));assert(matter);
      const row={matter,project,degree:'中',reason:'按原学堂进度续办'};
      agenda=[['inspectMatter',{matter}],['advancePublicProject',row],['closeMatter',{matter,account:fact}],
        ...matters.filter(id=>id.includes('/facet/')).map(matter=>['closeMatter',{matter,account:'本期无事，因未见另案待核。'}])];
    }
-   if(mode==='hidden')return fix(conv,opt);
+   if(!eligible)return fix(conv,opt);
    const last=conv.messages.at(-1).results?.[0];
    if(lastKind==='advancePublicProject'){
      assert(!last?.isError,last?.content);
@@ -549,32 +585,49 @@ async function tryConfiguredProject(x,wire,mode){
    actions.push(lastKind);
    return answer('',[{name:lastKind,input:next[1],id:'public-project-'+(++count)}]);
  });
- x.observeConfiguredBody=packet=>assert.doesNotMatch(JSON.stringify(packet),/从未公布的商队底册/);
+ x.observeConfiguredBody=packet=>{
+   const text=JSON.stringify(packet);
+   assert.doesNotMatch(text,/从未公布的商队底册/);
+   if(!eligible)assert(!text.includes(publicName)&&!text.includes(project),'limited project cannot enter any fixed provider packet');
+ };
  const desk=openNormalDesk(c);desk.show();desk.click(desk.last(),'联网裁判试办');
  assert(desk.select(desk.last(),'确认联网试办本回合'));
+ let reachedPairedWrite=false;
  if(mode==='late'){
    const actual=c._endTurn_updateSystems;
    c._endTurn_updateSystems=async(...args)=>{await actual(...args);row.visibility='private';};
  }
+ if(mode==='late-confidential-place'){
+   const save=x.db.api.saveManyAtomic;
+   x.db.api.saveManyAtomic=function(entries,options){
+     reachedPairedWrite=true;assert.equal(row.progress,23,'the native progress had provisionally landed');
+     place._confidential=true;
+     return save.call(this,entries,options);
+   };
+ }
  await desk.click(desk.last(),'确认联网试办本回合');
- assert.equal(offered,mode!=='hidden','normal turn must make the native eligible project writer reachable');
+ assert.equal(offered,eligible,'normal turn must only make the eligible original writer reachable');
  assert(wire.length>0,x.errors.join('\n'));
  const actual=await x.saved();
- if(mode==='late'||mode==='audit-denied'){
+ if(mode==='late'||mode==='audit-denied'||mode==='late-confidential-place'){
+   if(mode==='late-confidential-place')assert(reachedPairedWrite,'exercise the original paired storage guard');
    assert.equal(g.turn,x.initial);assert.equal(g.activeProjects.find(p=>p.id===project).progress,18);
    assert.deepEqual(actual,before);
  }else{
    assert.equal(g.turn,x.initial+1,x.errors.join('\n'));
    for(const {GM:state} of actual){
      const p=state.activeProjects.find(x=>x.id===project);
-     assert.equal(p.progress,mode==='hidden'?18:23);assert.equal(p.status,'active');assert.equal(state.activeProjects[1].progress,27);
+     assert.equal(p.progress,eligible?23:18);assert.equal(p.status,'active');assert.equal(state.activeProjects[1].progress,27);
      assert.deepEqual(state.adminHierarchy,money);
-     if(mode!=='hidden'){
+     if(eligible){
        assert.equal(p._lastUpdated,x.initial);assert.doesNotMatch(JSON.stringify(state.shijiHistory),/从未公布/);
-     }else assert.doesNotMatch(JSON.stringify(state.shijiHistory),/甲州原在办义学/);
+     }else{
+       assert.equal(JSON.stringify(p),previousProject,'private project state is not updated or removed');
+       assert.doesNotMatch(JSON.stringify(state.shijiHistory),/甲州原在办义学/);
+     }
    }
  }
- assert.equal(auditCount,mode==='hidden'?0:1);
+ assert.equal(auditCount,eligible?1:0);
  console.log('PASS actual configured public project via original case, native ledger and two slots',mode);
 }
 async function tryConfiguredOneRejection(x,wire,mode){
@@ -2201,4 +2254,4 @@ async function compat(){
   assert.equal(calls,0,'recheck at the scheduled native bridge dispatch');
   console.log('PASS before-wire compatibility paths');
 }
-(async()=>{if(process.argv.includes('--configured-previous-recall')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['original','pre-private','pre-invalid-proof','pre-foreign','pre-ambiguous','wire','settlement','write'])await replay(0,true,'','recall-'+mode);return;}if(process.argv.includes('--ordinary-clock-window')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['original','at-answer','at-write','wrong-sequence'])await clockTransaction(mode);return;}if(process.argv.includes('--configured-project')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['public','hidden','late','audit-denied'])await replay(0,true,'','public-project-'+mode);return;}if(process.argv.includes('--configured-one-rejection')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['original','explicit-public','changed','public-after-offer','late-public-off','late-receipt','late-status','remote','forged','private','approved','two','reopened','public-off','legacy-secret','screened','closed-visibility','unknown-visibility','restricted-access','contradictory-audience','limited-list','sealed-category','unknown-public','restricted-receipt','wrong-from-id','wrong-sender-alias','wrong-presenter-id','wrong-author-id','wrong-paper-actor','wrong-recipient-alias','wrong-receiver-id','wrong-paper-target','wrong-recipient-name','wrong-receipt-sender','wrong-receipt-receiver','matching-route','matching-signed-recipient','wrong-signed-recipient','missing-route','missing-root-receipt','route-after-offer','late-receiver','late-receipt-identity','wrong-paper-org','wrong-paper-faction','wrong-faction-name','wrong-receiver-faction','wrong-receipt-org','wrong-current-sender-side','wrong-signed-org','wrong-signed-target-org','matching-org','missing-org','org-after-offer','late-org'])await replay(0,true,'','one-rejection-'+mode);return;}if(process.argv.includes('--configured-meeting')){await replay(0,true,'','actual-meeting');return;}if(process.argv.includes('--configured-ending')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['original','stale'])await replay(0,true,'','ending-'+mode);return;}if(process.argv.includes('--configured-packet-authority')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['web','native','relay'])await replay(0,true,mode==='relay'?'trusted':'','ownership-'+mode);return;}if(process.argv.includes('--configured-post')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['local','late','ambiguous'])await replay(0,true,'','post-'+mode);return;}if(process.argv.includes('--configured-memorial-rulings')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['signed','legacy','after-offer','hold','future','late-seal','late-source'])await replay(0,true,'','ruling-'+mode);return;}if(process.argv.includes('--configured-memorials')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['refresh','late'])await replay(0,true,'','memorial-'+mode);return;}if(process.argv.includes('--configured-annal-contract')){for(const mode of ['annal-unfinished','annal-duplicate-order','annal-duplicate-style','annal-valid'])await replay(0,true,'',mode);return;}if(process.argv.includes('--configured-terminal-http')){for(const code of [401,403,402,404,503])await replay(0,true,'','provider-'+code);return;}if(process.argv.includes('--configured-song-original')||process.argv.includes('--configured-song-negatives')||process.argv.includes('--configured-song-skip')){await configuredSongOriginal();return;}if(process.argv.includes('--configured-superseded-reopen')){await configuredSupersededReopen();return;}if(process.argv.includes('--configured-stale-readonly')){await sharedConfiguredArchive(true);await configuredLateArchiveAbort();return;}if(process.argv.includes('--configured-archive-source')){await configuredArchiveSource();return;}if(process.argv.includes('--configured-shared-archive')){await sharedConfiguredArchive();return;}if(process.argv.includes('--configured-supplements-late')){await replay(0,true,'','supplements-late');return;}if(process.argv.includes('--configured-supplements')){await replay(0,true,'','supplements-ok');await replay(0,true,'','supplements-failed');await replay(0,true,'','supplements-inflight');await replay(0,true,'','supplements-late');return;}if(process.argv.includes('--omitted-order')){await replay(0,true,'','omitted');return;}if(process.argv.includes('--configured-orders')){for(const m of ['unsupported','stale-order','approved','hidden','omitted'])await replay(0,true,'',m);return;}if(process.argv.includes('--configured-archive-gzip')){for(const variant of ['gzip-race','gzip-single-race','gzip-stable','gzip-legacy'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive-race')){for(const variant of ['foreign-timeline','foreign-campaign','mirror','both','stable'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive')){await replay(0,true,'','archive');return;}if(process.argv.includes('--civic-only')){for(const m of ['approved','rejected','hidden','changed'])await replay(0,true,'',m);return;}if(process.argv.includes('--budget-only')){for(const n of [7,8])await replay(n,true);return;}if(process.argv.includes('--setup-only')){await replay(0,true,'setup');return;}if(process.argv.includes('--relay-only')){for(const mode of ['absent','trusted','direct','partial'])await replay(0,true,mode);return;}if(process.argv.includes('--configured-only')){for(const t of [2,3,4,5,6])await replay(t,true);return;}if(!process.argv.includes('--partial-only')){for(const t of [2,10,0])await replay(t);await compat();}await relayCannotLandPartial();})().catch(e=>{console.error(e.stack);process.exitCode=1;});
+(async()=>{if(process.argv.includes('--configured-previous-recall')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['original','pre-private','pre-invalid-proof','pre-foreign','pre-ambiguous','wire','settlement','write','pre-annal-access','pre-annal-acl','pre-annal-denial','pre-reopened-restricted','wire-annal','write-annal'])await replay(0,true,'','recall-'+mode);return;}if(process.argv.includes('--ordinary-clock-window')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['original','at-answer','at-write','wrong-sequence'])await clockTransaction(mode);return;}if(process.argv.includes('--configured-project')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['public','hidden','late','audit-denied','legacy-confidential','known-confidential','unmarked','explicit-denial','aliased-denial','audience-denial','unknown-scope','restricted-recipients','unverified-marker','confidential-place','public-with-legacy-false','late-confidential-place'])await replay(0,true,'','public-project-'+mode);return;}if(process.argv.includes('--configured-one-rejection')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['original','explicit-public','changed','public-after-offer','late-public-off','late-receipt','late-status','remote','forged','private','approved','two','reopened','public-off','legacy-secret','screened','closed-visibility','unknown-visibility','restricted-access','contradictory-audience','limited-list','sealed-category','unknown-public','restricted-receipt','wrong-from-id','wrong-sender-alias','wrong-presenter-id','wrong-author-id','wrong-paper-actor','wrong-recipient-alias','wrong-receiver-id','wrong-paper-target','wrong-recipient-name','wrong-receipt-sender','wrong-receipt-receiver','matching-route','matching-signed-recipient','wrong-signed-recipient','missing-route','missing-root-receipt','route-after-offer','late-receiver','late-receipt-identity','wrong-paper-org','wrong-paper-faction','wrong-faction-name','wrong-receiver-faction','wrong-receipt-org','wrong-current-sender-side','wrong-signed-org','wrong-signed-target-org','matching-org','missing-org','org-after-offer','late-org'])await replay(0,true,'','one-rejection-'+mode);return;}if(process.argv.includes('--configured-meeting')){await replay(0,true,'','actual-meeting');return;}if(process.argv.includes('--configured-ending')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['original','stale'])await replay(0,true,'','ending-'+mode);return;}if(process.argv.includes('--configured-packet-authority')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['web','native','relay'])await replay(0,true,mode==='relay'?'trusted':'','ownership-'+mode);return;}if(process.argv.includes('--configured-post')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['local','late','ambiguous'])await replay(0,true,'','post-'+mode);return;}if(process.argv.includes('--configured-memorial-rulings')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['signed','legacy','after-offer','hold','future','late-seal','late-source'])await replay(0,true,'','ruling-'+mode);return;}if(process.argv.includes('--configured-memorials')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['refresh','late'])await replay(0,true,'','memorial-'+mode);return;}if(process.argv.includes('--configured-annal-contract')){for(const mode of ['annal-unfinished','annal-duplicate-order','annal-duplicate-style','annal-valid'])await replay(0,true,'',mode);return;}if(process.argv.includes('--configured-terminal-http')){for(const code of [401,403,402,404,503])await replay(0,true,'','provider-'+code);return;}if(process.argv.includes('--configured-song-original')||process.argv.includes('--configured-song-negatives')||process.argv.includes('--configured-song-skip')){await configuredSongOriginal();return;}if(process.argv.includes('--configured-superseded-reopen')){await configuredSupersededReopen();return;}if(process.argv.includes('--configured-stale-readonly')){await sharedConfiguredArchive(true);await configuredLateArchiveAbort();return;}if(process.argv.includes('--configured-archive-source')){await configuredArchiveSource();return;}if(process.argv.includes('--configured-shared-archive')){await sharedConfiguredArchive();return;}if(process.argv.includes('--configured-supplements-late')){await replay(0,true,'','supplements-late');return;}if(process.argv.includes('--configured-supplements')){await replay(0,true,'','supplements-ok');await replay(0,true,'','supplements-failed');await replay(0,true,'','supplements-inflight');await replay(0,true,'','supplements-late');return;}if(process.argv.includes('--omitted-order')){await replay(0,true,'','omitted');return;}if(process.argv.includes('--configured-orders')){for(const m of ['unsupported','stale-order','approved','hidden','omitted'])await replay(0,true,'',m);return;}if(process.argv.includes('--configured-archive-gzip')){for(const variant of ['gzip-race','gzip-single-race','gzip-stable','gzip-legacy'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive-race')){for(const variant of ['foreign-timeline','foreign-campaign','mirror','both','stable'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive')){await replay(0,true,'','archive');return;}if(process.argv.includes('--civic-only')){for(const m of ['approved','rejected','hidden','changed'])await replay(0,true,'',m);return;}if(process.argv.includes('--budget-only')){for(const n of [7,8])await replay(n,true);return;}if(process.argv.includes('--setup-only')){await replay(0,true,'setup');return;}if(process.argv.includes('--relay-only')){for(const mode of ['absent','trusted','direct','partial'])await replay(0,true,mode);return;}if(process.argv.includes('--configured-only')){for(const t of [2,3,4,5,6])await replay(t,true);return;}if(!process.argv.includes('--partial-only')){for(const t of [2,10,0])await replay(t);await compat();}await relayCannotLandPartial();})().catch(e=>{console.error(e.stack);process.exitCode=1;});

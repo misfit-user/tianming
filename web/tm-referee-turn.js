@@ -605,7 +605,7 @@
   function configuredQuotaFact(g,record,turn,seat){
     const history=R.PublicHistory;
     if(!seat?.ruler||!record||record.turn!==turn||record.generatedBy!==history?.tag||record.refereeHistory!==history?.copyTag||
-       !publicStateRow(record)||g.shijiHistory.filter(row=>row?.turn===turn).length!==1)return null;
+       !history?.sourceIsUnrestricted?.(record)||g.shijiHistory.filter(row=>row?.turn===turn).length!==1)return null;
     const ledgers=Array.isArray(g._edictTracker)?g._edictTracker.filter(row=>row?.turn===turn&&
       Array.isArray(row.outcomes)&&row.outcomes.some(o=>o?._refereeReceipt?.independent?.schema===2)):[];
     if(ledgers.length!==1||!Array.isArray(g.edicts))return null;

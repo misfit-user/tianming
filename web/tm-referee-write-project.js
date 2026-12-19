@@ -112,16 +112,11 @@
         before!==guard()||view(row.project).p!==v.p) return '进度与项目实账或旁账不符';
     return true;
   }
-  function publicRow(row){
-    return obj(row)&&!['private','_private','isPrivate','secret','_secret','isSecret','hidden','_hidden','isHidden','screened','_screened','confidential'].some(k=>row[k])&&
-      row.public!==false&&[row.visibility,row.audience,row.access,row.accessPolicy].every(v=>v===undefined||v==='public')&&
-      [row.knownTo,row.audienceIds,row.visibleTo,row.recipientIds].every(v=>v===undefined);
-  }
   function publicProject(g,id){
     const seat=R.Pending.playerSeat(g);
     if(!seat?.ruler||!text(id)||!/^[A-Za-z0-9_.:-]{1,100}$/.test(id))return null;
-    const v=view(id);
-    if(v.error||v.side!==seat.f.id||!publicRow(v.p)||!publicRow(v.place)||
+    const v=view(id),unrestricted=R.PublicHistory?.sourceIsUnrestricted;
+    if(v.error||v.side!==seat.f.id||!unrestricted?.(v.p)||!unrestricted(v.place,{censusPlace:true})||
        !(v.p.visibility==='public'||v.p.public===true)||v.p.name.length>64||/[<>\\\u0000-\u001f]/u.test(v.p.name))return null;
     return {v,seat};
   }

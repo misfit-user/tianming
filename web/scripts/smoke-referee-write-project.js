@@ -41,6 +41,11 @@ function snap(c){const g=plain(c.GM);delete g._indices;return JSON.stringify(g);
 function tests(){
  // writeBack 金样桩化了落账器；以下是抽取前直接调用旧整批的结果（更新、护栏、旧案拒重开、新建）。
  A.deepEqual(ordinary(),{"ok":true,"n":3,"projects":[{"id":"proj_1_a","name":"运河商队","type":"商队","status":"active","startTurn":1,"progress":39,"region":"顺天府","factionId":"e","_lastUpdated":4},{"id":"proj_1_b","name":"南湖社学","type":"学堂","status":"active","startTurn":1,"progress":20,"region":"临安府","factionId":"w","leader":"张某","_lastUpdated":4},{"id":"proj_1_c","name":"旧案","type":"商队","status":"completed","startTurn":1,"progress":100},{"id":"fixed","startTurn":4,"status":"active","name":"新案","type":"工程","progress":17}],"report":[{"type":"project","name":"运河商队","projectType":"商队","status":"active","turn":4},{"type":"project","name":"南湖社学","turn":4},{"type":"project","name":"新案","projectType":"工程","turn":4}],"msg":[["工程","运河商队 active 39%"],["工程","南湖社学·进度倒退被拒（旧 20%→新 13%·缺 progressReason）"],["工程","南湖社学 进行中"],["工程","旧案·已结案·拒绝重写（如需重启请加 reactivate=true）"],["工程","新案 进行中 17%"]]});
+ const native=fixture(),nativeRow=native.GM.activeProjects[0];
+ nativeRow._confidential=true;
+ A.ok(native.applyAITurnChanges({_strictValidation:true,project_updates:[{name:nativeRow.name,progress:24}]}).ok);
+ A.equal(nativeRow.progress,24,'the ordinary native project rule does not use the optional public-source gate');
+ A.equal(nativeRow._confidential,true,'ordinary updates do not erase the original marker');
  const c=fixture(),d=use(c),g=c.GM,before=snap(c);
  reject(d.act(row));A.equal(snap(c),before);A.ok(d.read(row.project));
  for(const bad of [{project:'运河商队'},{side:'w'},{degree:1},{degree:'大'},{progress:90},{status:'completed'},{cost:12},{reason:''}]){

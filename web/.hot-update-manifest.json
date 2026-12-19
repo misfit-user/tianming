@@ -3976,8 +3976,8 @@
     },
     {
       "path": "startup-script-phases.json",
-      "sha256": "dfb59fab088911ee7b2809f36bd0b8f03e486c3dd9279ddcc34c8dddf94ec05a",
-      "size": 424423
+      "sha256": "cd273b1390734bc88d254aa9272cd968b8df6ee744ea0dea9e4096245113e191",
+      "size": 424620
     },
     {
       "path": "styles.css",
@@ -4276,8 +4276,8 @@
     },
     {
       "path": "tm-chaoyi-tinyi.js",
-      "sha256": "72ce25411ac1176f9c8ee23478c58dcd01536de0444e4904ca15a4cd3c1a9004",
-      "size": 94384
+      "sha256": "26c2eaffd2b6d57b65cba2bb0746067eb35d612e1f0b57be4fef28884a365bb0",
+      "size": 98160
     },
     {
       "path": "tm-chaoyi-yuqian.js",
@@ -4286,8 +4286,8 @@
     },
     {
       "path": "tm-chaoyi.js",
-      "sha256": "81de01a9502b1e1a850d2089186772472b8f32fd59ef891ac2e73d541fa3db78",
-      "size": 63095
+      "sha256": "30822c6e1e2e93e832fd308c55ddd8850129a5721b8c4706eedcdbf957e41b93",
+      "size": 63185
     },
     {
       "path": "tm-char-arcs.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "06f1d3cebfaaac5fe3e607bc35b225ed1709e8ff1849afac61367b63f477e203",
+      "sha256": "0fc6d34578bf5a6f4d8678acf5b837b39ec31a8f3f56c87d09b0f8fe40d76bad",
       "size": 180109
     },
     {
@@ -6486,8 +6486,8 @@
     },
     {
       "path": "tm-tinyi-v3.js",
-      "sha256": "3aa98bd35b292a8f44091766aff3a77e688d7a5562e2aa20c2e5ea2d25da89f2",
-      "size": 175223
+      "sha256": "63bcc2c031db5a3c262959f848d8645c6f38d7ab8e2a83c2958afb6db8a56d3a",
+      "size": 174727
     },
     {
       "path": "tm-topbar-vars.js",

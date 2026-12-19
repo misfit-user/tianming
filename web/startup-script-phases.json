@@ -9160,6 +9160,7 @@
       "provides": [
         "_cy_suggestBtnHtml",
         "_ty2_afterOverride",
+        "_ty2_appendPendingCourtRow",
         "_ty2_buildDebateMemory",
         "_ty2_cancelSetup",
         "_ty2_countStances",
@@ -9190,9 +9191,13 @@
         "_ty2_startDebate",
         "_ty2_startSession",
         "_ty2_tagBubbleStance",
+        "_ty3OpenOriginalCourtAdmission",
         "_ty3OriginalDeferProof",
         "_ty3OriginalDeferRow",
-        "_ty3PrepareOriginalCourtDefer"
+        "_ty3PrepareOriginalCourtDefer",
+        "_ty3RenewedHearingLive",
+        "_ty3ReturnUnruledOriginalCourt",
+        "_ty3_safeGenSpeech"
       ],
       "consumes": [],
       "dependsOn": [],
@@ -9539,6 +9544,7 @@
         "_cy_pickMode",
         "_ty2_decide",
         "_ty3CanSeatOfficial",
+        "_ty3ClearRetiredOriginalTopic",
         "_ty3IdentifiesOriginalCourtFollowUp",
         "_ty3IdentifiesOriginalHold",
         "_ty3IsOriginalCourtPaper",
@@ -9669,7 +9675,6 @@
         "_ty3_renderBench",
         "_ty3_renderContinueBtn",
         "_ty3_renderRegaliaList",
-        "_ty3_safeGenSpeech",
         "_ty3_schedulePaUpdateForecast",
         "_ty3_settleArchonGrade",
         "_ty3_smallMeta",

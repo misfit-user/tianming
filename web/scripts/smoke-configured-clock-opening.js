@@ -2252,9 +2252,10 @@ async function run(mode){
      c.__newui={game:{perspective:desk.perspective}};
      const srcCourt=src('ui/adapter/court.js');
      const codes=srcCourt.slice(srcCourt.indexOf('function begin(mode'),srcCourt.indexOf('// 后朝：推演之际'));
-     assert(codes.includes('w._cy_pickMode(mode)'));
-     const C=vm.runInContext('(function(w,document,bus){let active=false;const watch=()=>{},close=()=>w.closeChaoyi(),$=k=>document.getElementById(k);'+
-       'const snapshot=()=>({open:!!($("chaoyi-modal")||$("ty3-preaudit-bg")||$("ty3-seating-bg"))});'+codes+';return {begin};})',c)(c,c.document,{emit:no});
+     const closing=srcCourt.slice(srcCourt.indexOf('function close()'),srcCourt.indexOf('// 今日朝议次数'));
+     assert(codes.includes('w._cy_pickMode(mode)')&&closing.includes('w.closeChaoyi()'));
+     const C=vm.runInContext('(function(w,document,bus){let active=false;const watch=()=>{},emit=()=>{},extras=[],$=k=>document.getElementById(k);'+
+       'const snapshot=()=>({open:!!($("chaoyi-modal")||$("ty3-preaudit-bg")||$("ty3-seating-bg"))});'+codes+closing+';return {begin,close};})',c)(c,c.document,{emit:no});
      const live=()=>c.GM, element=id=>c.document.getElementById(id), count=()=>q(live()).length;
      const sealed=()=>m(live())._nativeOpeningCourtAdmission;
      const stage6=()=> (live()._courtRecords||[]).filter(x=>x.source==='tinyi-stage6');
@@ -2291,9 +2292,9 @@ async function run(mode){
      if(mode.endsWith('duplicates'))live()._pendingTinyiTopics.push({...original});
      if(mode.endsWith('late-attendee'))ch._exiled=true;
      let opened=0,work;
-     const phase2=c._ty3_phase2_run;
+     const phase2=c._ty3_phase2_run,speech=c._ty3_safeGenSpeech,silentSpeech=async()=>null;
      c._ty3_phase2_run=function(){opened++;return work=phase2();};
-     c._ty3_safeGenSpeech=async()=>null;c._ty3_handlePlayerInterject=async()=>false;
+     c._ty3_safeGenSpeech=silentSpeech;c._ty3_handlePlayerInterject=async()=>false;
      c._ty3_phase1_startDebate();
      if(!nativeSeal&&!mode.endsWith('positive')){
        assert.equal(opened,0);assert.equal(count(),mode.endsWith('duplicates')?2:1);
@@ -2407,10 +2408,64 @@ async function run(mode){
            return console.log('PASS a restricted original or borrowed seat cannot revive the queued original',mode);
          }
          c._ty3_paChoose('public');assert(element('ty3-seating-bg'));assert.equal(count(),physicallyQueued);
-         c._ty3_phase1_startDebate();await work;assert.equal(count(),0);assert.equal(opened,2);
-         assert.equal(paper()._nativeOpeningCourtAdmission.turn,2);
+         const inFlight=mode.endsWith('-inflight'),ordinaryStream=c.callAIMessagesStream,lateLine='已退朝旧卷的固定迟到陈词';
+         let replyRelease,abandonedSignal;
+         if(inFlight){
+           c.P.ai.key='offline-court-fixture-only';c._ty3_safeGenSpeech=speech;
+           c.callAIMessagesStream=(_rows,_tokens,options)=>new Promise(resolve=>{replyRelease=resolve;abandonedSignal=options.signal;});
+         }
+         c._ty3_phase1_startDebate();
+         const abandonedWork=work;
+         if(inFlight)await until(()=>replyRelease,'actual native court speech did not enter its fixed stream');
+         else await work;
+         assert.equal(count(),0);assert.equal(opened,2);assert.equal(paper()._nativeOpeningCourtAdmission.turn,2);
          assert.equal(stage6().length,0);assert.equal(held().length,0);
+         if(mode.includes('-abandon')){
+           const records=(live()._courtRecords||[]).length,tracker=(live()._edictTracker||[]).length,used=c.CY._ty2;
+           assert(!used.decision&&element('chaoyi-modal'),'actual NewUI retire is available on the reopened hearing');
+           if(mode.endsWith('-limited'))paper().public=false;
+           C.close();C.close();
+           assert(!element('chaoyi-modal'));
+           assert.equal(count(),physicallyQueued,'an interrupted reopened hearing must not duplicate or lose its original');
+           assert.equal(paper()._nativeOpeningCourtAdmission.turn,1);
+           await c._ty2_decide('majority'); // A detached vote must not grade the closed chamber.
+           if(inFlight){
+             assert(abandonedSignal.aborted);c.P.ai.key='';c._ty3_safeGenSpeech=silentSpeech;c.callAIMessagesStream=ordinaryStream;
+           }
+           assert.equal((live()._courtRecords||[]).length,records);
+           assert.equal((live()._edictTracker||[]).length,tracker);assert(!paper()._nativeOpeningCourtSeal);
+           assert.equal((live().tinyi?.followUpQueue||[]).length,0);
+           if(physicallyQueued)assert.deepEqual(delayed()._nativeOpeningCourtDefer,proof);
+           assert(!used.decision);
+           if(!inFlight){
+             shut();assert(await c.SaveManager.saveToSlot(1));assert(await c.SaveManager.loadFromSlot(1));
+             useCourt();
+           }
+           assert(C.begin('tinyi'));
+           if(mode.endsWith('-limited')){
+             assert(!element('ty3-preaudit-bg')._ty3PendingRows.some(x=>x?._memId===id));
+             shut();delete paper().public;useCourt();assert(C.begin('tinyi'));
+           }
+           pickOriginal();assert.deepEqual(c.CY._ty3_paMeta._nativeOpeningCourtDefer,proof);
+           c._ty3_paChoose('public');assert(element('ty3-seating-bg'));
+           c._ty3_phase1_startDebate();await work;
+           assert.equal(count(),0);assert.equal(opened,3);assert(!c.CY._ty2.decision);
+           if(inFlight){
+             const replacement=c.CY._ty2,phase=replacement.currentPhase,round=replacement.roundNum;
+             replyRelease(JSON.stringify({line:lateLine,stance:'支持',confidence:90}));await abandonedWork;
+             assert.equal(c.CY._ty2,replacement);assert.equal(replacement.currentPhase,phase);assert.equal(replacement.roundNum,round);
+             assert(!JSON.stringify(live().jishiRecords||[]).includes(lateLine));
+           }
+         }
          await c._ty2_decide('majority');
+         if(mode.endsWith('-voted')){
+           await until(()=>element('ty3-draft-bg'),'the authorized human vote reaches the actual document route');
+           const saved=paper()._nativeOpeningCourtAdmission,already=live()._courtRecords.length;
+           C.close();
+           assert.equal(count(),0);assert.equal(paper()._nativeOpeningCourtAdmission,saved);
+           assert.equal(live()._courtRecords.length,already);assert(!paper()._nativeOpeningCourtSeal);
+           return console.log('PASS already voted original is not returned as unruled or forged into a seal');
+         }
          const draft=await until(()=>element('ty3-draft-bg'),'the reopened original must offer a fresh draft');
          const documentRoute=draft.innerHTML.match(/onclick="(_ty3_phase5_skip\(\))"/)?.[1];
          assert(documentRoute);vm.runInContext(documentRoute,c);

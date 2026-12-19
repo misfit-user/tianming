@@ -52,6 +52,7 @@ function closeChaoyi(){
     }
     if (typeof CY !== 'undefined' && CY._ty3) { CY._ty3._classOutcomePending = null; CY._ty3._classOutcomeApplied = false; }
   } catch (_ccE) {}
+  if(typeof _ty3ReturnUnruledOriginalCourt==='function')_ty3ReturnUnruledOriginalCourt();
   CY.open=false;CY.phase='setup';CY._pendingPlayerLine=null;CY._abortChaoyi=true;
   if(CY.abortCtrl){try{CY.abortCtrl.abort();}catch(e){ console.warn("[catch] 静默异常:", e.message || e); }}
   var m=_$("chaoyi-modal");if(m)m.remove();

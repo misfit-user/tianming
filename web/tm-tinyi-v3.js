@@ -290,8 +290,8 @@ async function _ty3_onSpeakDebate(text, keyword, intent) {
   if (typeof addCYBubble === 'function' && respondents.length > 0) {
     addCYBubble('内侍', '〔 ' + respondents.length + ' 员将抢答 〕', true);
   }
-  // 真 LLM 抢答·调 _ty2_genOneSpeech 并发·留 v2 path (避免我重写流式 LLM)
-  for (var i = 0; i < respondents.length; i++) {
+  const live=_ty3RenewedHearingLive();
+  for (var i = 0; live()&&i < respondents.length; i++) {
     var r = respondents[i];
     if (typeof _ty3_safeGenSpeech === 'function') {
       try { await _ty3_safeGenSpeech(r.name, (CY._ty2 && CY._ty2.roundNum) || 1, []); } catch (_e) {}
@@ -2340,7 +2340,7 @@ function _ty3_renderRegaliaList() {
       } catch (e) {
         try { window.TM && TM.errors && TM.errors.captureSilent(e, 'tm-tinyi-v3'); } catch (_) {}
       }
-      if (mode === 'defer') return;
+      if (mode === 'defer'||_ty3OriginalCourtSeatings.get(CY._ty3)?.returned) return;
 
       try {
         var meta = (window._ty3_publicMeta) || (CY._ty3 && CY._ty3.meta);
@@ -2694,7 +2694,7 @@ function _ty3_phase1_startDebate() {
       campaign:GM._campaignId,timeline:GM._timelineId,actor:fresh.mine.id,author:fresh.sender.id,
       faction:fresh.org.id,turn:GM.turn,day:sitting.day,...(fresh.deferred?{resumedAfter:fresh.deferred.day}:{})});
     if(fresh.review)fresh.paper._nativeOpeningCourtReviewOpened=receipt;
-    else fresh.paper._nativeOpeningCourtAdmission=receipt;
+    else _ty3OpenOriginalCourtAdmission(sitting,fresh,receipt);
     GM._pendingTinyiTopics=GM._pendingTinyiTopics.filter(x=>x!==fresh.q);
     sitting.opened=true;sitting.admission=receipt;sitting.debate=CY._ty2;
     CY._ty3_paMeta=null;
@@ -2712,6 +2712,11 @@ function _ty3_phase1_startDebate() {
     setTimeout(function() { _ty3_phase2_run(); }, 50);
   } else {
     _ty3_phase2_run();
+  }
+}
+function _ty3ClearRetiredOriginalTopic(debate){
+  if(window._ty3_publicMeta===debate._publicMeta){
+    window._ty3_publicMeta=null;window._ty3_publicTopic='';
   }
 }
 // The old seal remains the only writer. This short-lived witness attaches
@@ -2961,7 +2966,7 @@ function _ty3_pickFallbackSpeakers(excludeNames, n) {
 
 async function _ty3_phase2_run() {
   if (!CY._ty3 || !CY._ty2) return;
-  // v2.6 Slice 4.5 currentPhase update
+  const live=_ty3RenewedHearingLive();
   CY._ty3.currentPhase = 'debate';
   var body = (typeof _$ === 'function') ? _$('cy-body') : document.getElementById('cy-body');
   if (body) body.innerHTML = '';
@@ -3029,10 +3034,10 @@ async function _ty3_phase2_run() {
 
   async function _runOneSpeaker(name, roundNum) {
     if (!name) return;
-    if (await _ty3_handlePlayerInterject(prevSpeeches)) { /* player interjected */ }
+    await _ty3_handlePlayerInterject(prevSpeeches);if(!live())return;
     var nm = CY._ty3_pendingSummon || name;
     CY._ty3_pendingSummon = null;
-    var r = await _ty3_safeGenSpeech(nm, roundNum, prevSpeeches);
+    var r = await _ty3_safeGenSpeech(nm, roundNum, prevSpeeches);if(!live())return;
     if (r) prevSpeeches.push({ name: nm, stance: r.stance, line: r.line });
     doneSpeakers++;
     _ty3_progRender(doneSpeakers, totalSpeakers, '群臣讨论中');
@@ -3041,71 +3046,48 @@ async function _ty3_phase2_run() {
   CY._ty2.roundNum = 1;
   if (typeof addCYBubble === 'function') addCYBubble('内侍', '〔 第一轮·主奏起议 〕', true);
   if (CY._ty3.proposer && typeof _ty2_genOneSpeech === 'function') await _runOneSpeaker(CY._ty3.proposer, 1);
-  if (CY._abortChaoyi) { _ty3_progClear(); return _ty3_phase2_finalize(prevSpeeches); }
+  if(!live())return; if (CY._abortChaoyi) { _ty3_progClear(); return _ty3_phase2_finalize(prevSpeeches,live); }
 
   CY._ty2.roundNum = 2;
   if (typeof _ty2_render === 'function') _ty2_render();
   if (typeof addCYBubble === 'function') addCYBubble('内侍', '〔 第二轮·同党附议 〕', true);
-  for (var i = 0; i < alliedSpeakers.length; i++) {
+  for (var i = 0; live()&&i < alliedSpeakers.length; i++) {
     if (CY._abortChaoyi) break;
     await _runOneSpeaker(alliedSpeakers[i], 2);
   }
-  if (CY._abortChaoyi) { _ty3_progClear(); return _ty3_phase2_finalize(prevSpeeches); }
+  if(!live())return; if (CY._abortChaoyi) { _ty3_progClear(); return _ty3_phase2_finalize(prevSpeeches,live); }
 
   CY._ty2.roundNum = 3;
   if (typeof _ty2_render === 'function') _ty2_render();
   if (typeof addCYBubble === 'function') addCYBubble('内侍', '〔 第三轮·敌党驳议 〕', true);
-  for (var j = 0; j < enemySpeakers.length; j++) {
+  for (var j = 0; live()&&j < enemySpeakers.length; j++) {
     if (CY._abortChaoyi) break;
     await _runOneSpeaker(enemySpeakers[j], 3);
   }
-  if (CY._abortChaoyi) { _ty3_progClear(); return _ty3_phase2_finalize(prevSpeeches); }
+  if(!live())return; if (CY._abortChaoyi) { _ty3_progClear(); return _ty3_phase2_finalize(prevSpeeches,live); }
 
   CY._ty2.roundNum = 4;
   if (typeof _ty2_render === 'function') _ty2_render();
   if (typeof addCYBubble === 'function') addCYBubble('内侍', '〔 第四轮·中立权衡 〕', true);
-  for (var k = 0; k < arbiterSpeakers.length; k++) {
+  for (var k = 0; live()&&k < arbiterSpeakers.length; k++) {
     if (CY._abortChaoyi) break;
     await _runOneSpeaker(arbiterSpeakers[k], 4);
   }
 
-  if (fallbackSpeakers.length > 0 && !CY._abortChaoyi) {
+  if (live()&&fallbackSpeakers.length > 0 && !CY._abortChaoyi) {
     CY._ty2.roundNum = 5;
     if (typeof _ty2_render === 'function') _ty2_render();
     if (typeof addCYBubble === 'function') addCYBubble('内侍', '〔 兜底轮·核心廷臣循资陈议 〕', true);
-    for (var m = 0; m < fallbackSpeakers.length; m++) {
+    for (var m = 0; live()&&m < fallbackSpeakers.length; m++) {
       if (CY._abortChaoyi) break;
       await _runOneSpeaker(fallbackSpeakers[m], 5);
     }
   }
 
+  if(!live())return;
   _ty3_progClear();
-  return _ty3_phase2_finalize(prevSpeeches);
+  return _ty3_phase2_finalize(prevSpeeches,live);
 }
-async function _ty3_safeGenSpeech(name, roundNum, prevSpeeches) {
-  if (!name) return null;
-  if (typeof _ty2_genOneSpeech !== 'function') return null;
-  try {
-    var r = await _ty2_genOneSpeech(name, roundNum, prevSpeeches);
-    if (r && r.stance && CY._ty2 && CY._ty2.stances && CY._ty2.stances[name]) {
-      var _stE = CY._ty2.stances[name];
-      // v2.6 Slice 3·hybrid·initial 锁 (dims-initial 时不 overwrite)·current 可变
-      _stE.current = r.stance;
-      if (r.confidence != null) _stE.confidence = r.confidence;
-      _stE.history = _stE.history || [];
-      _stE.history.push({ round: roundNum, stance: r.stance, reason: r.reason || '', t: Date.now() });
-      if (_stE.source === 'dims-initial' && r.stance !== _stE.initial) {
-        _stE.source = 'llm-adjusted';
-      }
-    }
-    if (typeof _ty2_render === 'function') _ty2_render();
-    return r;
-  } catch(e) {
-    try { window.TM && TM.errors && TM.errors.captureSilent(e, 'tm-tinyi-v3'); } catch(_) {}
-    return null;
-  }
-}
-
 async function _ty3_handlePlayerInterject(prevSpeeches) {
   if (!CY || !CY._pendingPlayerLine) return false;
   var line = CY._pendingPlayerLine;
@@ -3223,19 +3205,19 @@ async function _ty3_continueDebate() {
     ? pending.slice(0, 5)
     : _ty3_pickFallbackSpeakers([], 5);
   var total = pickList.length;
-  var done = 0;
+  const live=_ty3RenewedHearingLive();var done = 0;
   if (total > 0) _ty3_progRender(done, total, '续议中');
   for (var i = 0; i < pickList.length; i++) {
     if (CY._abortChaoyi) break;
     var nm = pickList[i];
-    var r = await _ty3_safeGenSpeech(nm, CY._ty2.roundNum, prevSpeeches);
+    var r = await _ty3_safeGenSpeech(nm, CY._ty2.roundNum, prevSpeeches);if(!live())return;
     if (r) prevSpeeches.push({ name: nm, stance: r.stance, line: r.line });
     done++;
     _ty3_progRender(done, total, '续议中');
   }
   _ty3_progClear();
   // 续议毕·再次走 finalize·若仍分歧·按钮再现
-  return _ty3_phase2_finalize(prevSpeeches);
+  return _ty3_phase2_finalize(prevSpeeches,live);
 }
 
 /** 在 cy-body 插入"再议一轮"按钮（仅分歧严重时）*/
@@ -3255,7 +3237,8 @@ function _ty3_renderContinueBtn() {
   body.appendChild(div);
 }
 
-async function _ty3_phase2_finalize(prevSpeeches) {
+async function _ty3_phase2_finalize(prevSpeeches,live=_ty3RenewedHearingLive()) {
+  if(!live())return;
   var _wasAborted = !!CY._abortChaoyi;
   CY._abortChaoyi = false;
   // 立场迁移判定接入活路径（2026-07-03）：v2 的被说服判定(含党争格局/性格顽固趋附·LLM 判谁被说动)
@@ -3265,13 +3248,15 @@ async function _ty3_phase2_finalize(prevSpeeches) {
       try { window.TM && TM.errors && TM.errors.captureSilent(_jsE, 'ty3-stance-shift'); } catch (_) {}
     }
   }
-  // 修复 2·人事议题先进廷推·再进决议
+  if(!live())return; // A retired renewed sitting cannot enter a replacement hearing.
   var topic = (CY._ty3 && CY._ty3.topic) || (CY._ty2 && CY._ty2.topic) || '';
   var meta = (CY._ty3 && CY._ty3.meta) || null;
   if (typeof _ty3_phase3_isPersonnelTopic === 'function' && _ty3_phase3_isPersonnelTopic(topic, meta)) {
     if (typeof addCYBubble === 'function') addCYBubble('内侍', '〔 议毕·进廷推候选 〕', true);
     setTimeout(function() {
+      if(!live())return;
       _ty3_phase3_open(topic, function(result) {
+        if(!live())return;
         // 廷推结果记入 CY._ty2.decision·让后续 settle 可访问
         if (result && CY._ty2) {
           CY._ty2._tuijianResult = result;

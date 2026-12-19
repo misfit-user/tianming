@@ -845,12 +845,14 @@ function triggerHistoricalEvent(eventType, description) {
     case 'golden_age':
       event.effects.push('所有资源 +10%');
       Object.keys(GM.vars).forEach(function(key) {
+        if(GM.vars[key]?.originKind==='referee-register')return;
         GM.vars[key].value = Math.min(GM.vars[key].max, Math.floor(GM.vars[key].value * 1.1));
       });
       break;
     case 'decline_begins':
       event.effects.push('所有资源 -5%');
       Object.keys(GM.vars).forEach(function(key) {
+        if(GM.vars[key]?.originKind==='referee-register')return;
         GM.vars[key].value = Math.max(GM.vars[key].min || 0, Math.floor(GM.vars[key].value * 0.95));
       });
       break;
@@ -858,6 +860,7 @@ function triggerHistoricalEvent(eventType, description) {
       event.effects.push('所有资源 -20%');
       event.effects.push('民心 -30');
       Object.keys(GM.vars).forEach(function(key) {
+        if(GM.vars[key]?.originKind==='referee-register')return;
         GM.vars[key].value = Math.max(GM.vars[key].min || 0, Math.floor(GM.vars[key].value * 0.8));
       });
       var __mk=typeof _findVarByType==='function'?_findVarByType('morale'):null;if(__mk&&GM.vars[__mk]) GM.vars[__mk].value = Math.max(GM.vars[__mk].min||0, GM.vars[__mk].value - 30);
@@ -866,6 +869,7 @@ function triggerHistoricalEvent(eventType, description) {
       event.effects.push('所有资源 +15%');
       event.effects.push('民心 +20');
       Object.keys(GM.vars).forEach(function(key) {
+        if(GM.vars[key]?.originKind==='referee-register')return;
         GM.vars[key].value = Math.min(GM.vars[key].max, Math.floor(GM.vars[key].value * 1.15));
       });
       var __mk=typeof _findVarByType==='function'?_findVarByType('morale'):null;if(__mk&&GM.vars[__mk]) GM.vars[__mk].value = Math.min(GM.vars[__mk].max||100, GM.vars[__mk].value + 20);
@@ -874,6 +878,7 @@ function triggerHistoricalEvent(eventType, description) {
       event.effects.push('所有资源 -30%');
       event.effects.push('民心 -40');
       Object.keys(GM.vars).forEach(function(key) {
+        if(GM.vars[key]?.originKind==='referee-register')return;
         GM.vars[key].value = Math.max(GM.vars[key].min || 0, Math.floor(GM.vars[key].value * 0.7));
       });
       var __mk=typeof _findVarByType==='function'?_findVarByType('morale'):null;if(__mk&&GM.vars[__mk]) GM.vars[__mk].value = Math.max(GM.vars[__mk].min||0, GM.vars[__mk].value - 40);

@@ -969,10 +969,10 @@ function _findVarByType(type) {
   // 优先使用AI确认的映射
   if (GM._varMapping && GM._varMapping[type]) {
     var mapped = GM._varMapping[type];
-    if (GM.vars[mapped]) return mapped;
+    if (GM.vars[mapped]&&GM.vars[mapped].originKind!=='referee-register') return mapped;
   }
   // 兜底：遍历所有变量，用desc/name关键字模糊匹配
-  var keys = Object.keys(GM.vars);
+  var keys = Object.keys(GM.vars).filter(function(k){return GM.vars[k]?.originKind!=='referee-register';});
   var hints = {
     economy: ['财','金','银','铜','钱','库','帑','税','资金','贯','两','缗'],
     military: ['兵','军','甲','士','卒','禁','将','武','马'],
@@ -1012,7 +1012,7 @@ async function _aiConfirmVarMapping() {
     _heuristicVarMapping();
     return;
   }
-  var keys = Object.keys(GM.vars || {});
+  var keys = Object.keys(GM.vars || {}).filter(function(k){return GM.vars[k]?.originKind!=='referee-register';});
   if (keys.length === 0) return;
 
   var varList = keys.map(function(k) {
@@ -1031,7 +1031,7 @@ async function _aiConfirmVarMapping() {
     if (parsed) {
       GM._varMapping = {};
       ['economy', 'military', 'food', 'population', 'morale'].forEach(function(role) {
-        if (parsed[role] && typeof parsed[role] === 'string' && GM.vars[parsed[role]]) {
+        if (typeof parsed[role] === 'string' && keys.includes(parsed[role])) {
           GM._varMapping[role] = parsed[role];
         }
       });

@@ -1092,6 +1092,13 @@
     };
     if(!(retainConfiguredQuota&&retainDayProject)&&rows(g._refereeLessons).some(r=>r?.route==='native-day-quota'))
       replace('_refereeLessons',g._refereeLessons.filter(r=>r?.route!=='native-day-quota'));
+    if(!(retainDayProject&&retainNativeAnnals)&&obj(g.vars)&&Object.values(g.vars).some(row=>obj(row)&&Object.hasOwn(row,'_refereeMeasure'))){
+      replace('vars',Object.fromEntries(Object.entries(g.vars).map(([key,row])=>{
+        if(!obj(row)||!Object.hasOwn(row,'_refereeMeasure'))return [key,row];
+        const {_refereeMeasure,...value}=row;
+        return [key,value];
+      })));
+    }
     const localKeys=['_refereePublicCarry','_refereePublicFailures'];
     if(!retainDayProject)localKeys.push('_refereeDayProjectReceipt');
     if(!retainDayProject||!retainNativeAnnals)localKeys.push('_refereeMonthSchoolCarry','_refereeDayBodies');

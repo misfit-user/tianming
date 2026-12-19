@@ -209,7 +209,7 @@ async function _endTurn_aiInfer(edicts, xinglu, memRes, oldVars, externalCtx) {
       hourenXishuo=typeof ctx.record.hourenXishuo==='string'?ctx.record.hourenXishuo:'';
     }
   }else{
-    Object.keys(GM.vars).forEach(function(n){GM.vars[n].value=clamp(GM.vars[n].value+Math.floor(random()*7)-3,GM.vars[n].min,GM.vars[n].max);});
+    Object.keys(GM.vars).forEach(function(n){if(GM.vars[n]?.originKind==='referee-register')return;GM.vars[n].value=clamp(GM.vars[n].value+Math.floor(random()*7)-3,GM.vars[n].min,GM.vars[n].max);});
     shizhengji="\u56FD\u5BB6\u53D8\u5316\u4E2D";zhengwen="\u65F6\u5149\u6D41\u901D";playerStatus="\u5982\u5E38";
   }
   // 存储本回合 AI 叙事摘要供 NPC 引擎使用（避免重复 API 调用）

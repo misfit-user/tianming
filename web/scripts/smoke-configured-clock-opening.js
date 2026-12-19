@@ -1731,6 +1731,91 @@ async function run(mode){
    const show=desk.last();assert(desk.select(show,'联网裁判试办'));
    desk.click(show,'联网裁判试办');return desk.last();
  },label='确认联网试办本回合';
+ if(mode.startsWith('world-measure-')){
+   const option='configured-referee-world-measures',core=mode==='world-measure-core',
+     name=core?'国库':'河防巡验里程',key='裁判量·'+name,
+     description='登记已巡河防的统一里程，初值只作本局约定。',base={name,description,unit:'里',min:0,max:400,value:15},
+     wanted=mode!=='world-measure-default',badBounds=mode==='world-measure-invalid',
+     invalid=badBounds||core,canonical=mode==='world-measure-canonical';
+   const start=JSON.stringify(g.vars),outside=G=>JSON.stringify([G.guoku,G.neitang,G.adminHierarchy,G._npcActionState,G.edicts]);
+   const unchanged=outside(g),face=i=>['closeMatter',{matter:'p/1/facet/day-'+i,account:'本面只核日窗，不追加政务事实'}];
+   const answer=(text,toolCalls=[])=>({ok:true,text,assistant:{role:'assistant',text,toolCalls}});
+   function make(from,to,first){
+     const moves=first?[['readWorldMeasure',{name}],['declareWorldMeasure',badBounds?{...base,max:8}:base],
+       ...(mode==='world-measure-positive'?[['declareWorldMeasure',{...base,value:27}]]:[]),
+       ...Array.from({length:5},(_,i)=>face(i))]:[['readWorldMeasure',{name}],...Array.from({length:5},(_,i)=>face(i))];
+     let tick=0;
+     return(packet,opts)=>{
+       assert.equal(opts.id,'referee-turn');
+       assert.deepEqual(packet.tools.map(x=>x.name),['closeMatter','readWorldMeasure','declareWorldMeasure']);
+       assert.match(packet.messages[0].text,new RegExp('日序 '+from+' 至 '+to));
+       if(first&&tick===2){
+         const receipt=packet.messages.at(-1)?.results?.[0];assert.equal(receipt?.name,'declareWorldMeasure');
+         if(invalid){assert.match(receipt.content,/未落/);assert.equal(JSON.stringify(c.GM.vars),start);}
+         else{assert.match(receipt.content,/已落.*河防巡验里程/s);assert.equal(c.GM.vars[key].value,15);}
+       }
+       if(first&&tick===3&&mode==='world-measure-positive'){
+         assert.match(packet.messages.at(-1)?.results?.[0]?.content,/未落/);
+         assert.equal(c.GM.vars[key].value,15);
+       }
+       if(!first&&tick===1){
+         const read=packet.messages.at(-1)?.results?.[0];assert.equal(read?.name,'readWorldMeasure');
+         assert.match(read.content,/河防巡验里程.*15.*里/s);
+       }
+       const next=moves.shift();
+       return next?answer('',[{id:'published-world-measure-'+to+'-'+(++tick),name:next[0],input:next[1]}]):answer('按原日窗收束。');
+     };
+   }
+   const consent=sheet=>{
+     const toggle=pick(sheet.opts.content,n=>n?.props?.id===option);
+     assert(toggle,'real configured NewUI offers this one-window in-game capability');
+     assert(!toggle.props.checked,'unchanged ordinary default must not silently enable the write');
+     if(wanted)toggle.props.onchange({target:{checked:true}});
+   };
+   c.__newui={game:{perspective:desk.perspective}};
+   const first=open();assert(desk.select(first,label));
+   consent(first);
+   judge=wanted?make(0,1,true):configuredDayJudge(c,0,1,'',1);
+   if(canonical){
+     const save=db.saveManyAtomic;
+     db.saveManyAtomic=function(...args){
+       const G=args[0][0].gameState.GM;
+       assert.equal(G.vars[key].value,15);G.vars[key].value++;return save.apply(this,args);
+     };
+   }
+   await desk.click(first,label);
+   const pair=await read();assert.equal(unexpected,0);
+   if(canonical){assert.deepEqual(pair.slice(0,2),before.slice(0,2));assert(!c.GM.vars[key]);return console.log('PASS altered detached game measure cannot commit');}
+   assert.deepEqual(clocks(pair[0]),[1,1,1,1]);assert.deepEqual(pair[0].gameState,pair[1].gameState);
+   assert.equal(outside(c.GM),unchanged);
+   if(!wanted||invalid){
+     assert.equal(JSON.stringify(c.GM.vars),start);
+     return console.log('PASS no new value without consent or valid limits, day still commits',mode);
+   }
+   const physical=pair[0].gameState.GM,orig=physical.vars[key];
+   assert.equal(orig.value,15);assert.equal(orig._refereeMeasure.receipt,'r2');
+   assert.equal(physical._aiMemory.at(-1)._refereeDayCloseout.receipt,orig._refereeMeasure.receipt);
+   assert(desk.notices.some(([type,row])=>type==='kernel:toast'&&row.text.includes('已登记本局独立记量')));
+   assert.deepEqual(JSON.parse(JSON.stringify(Object.fromEntries(Object.entries(physical.vars).filter(([k])=>k!==key)))),JSON.parse(start));
+   assert(await c.SaveManager.loadFromSlot(0));
+   const select=vm.runInContext('(function(){'+src('ui/adapter/select.js')+';return allVariables;})()',c);
+   const row=select().runtime.find(x=>x.key===key);
+   assert.deepEqual(JSON.parse(JSON.stringify(row)),{key,label:name,desc:description,value:15,unit:'里'});
+   assert.equal(c._findVarByType('military'),null,'new river defense note is not a mapped legacy resource');
+   assert((await K.stepDay(c.GM,{silent:true,hasKey:false})).ok);
+   const second=open();consent(second);judge=make(1,2,false);await desk.click(second,label);
+   const later=await read();assert.deepEqual(clocks(later[0]),[1,2,2,2]);assert.deepEqual(later[0].gameState,later[1].gameState);
+   assert(await c.SaveManager.loadFromSlot(0));
+   assert.equal(c.GM.vars[key].value,15);assert.equal(c.GM.vars[key]._refereeMeasure.receipt,'r2');
+   const portable=c.TM.Referee.PublicHistory.portableWorld(later[0].gameState.GM);
+   assert.equal(portable.vars[key].value,15);assert(!portable.vars[key]._refereeMeasure);
+   c.GM.vars['原时代收益对照']={value:100,min:0,max:200};
+   c.triggerHistoricalEvent('golden_age','固定游戏夹具的原盛世入口');
+   assert.equal(c.GM.vars['原时代收益对照'].value,110);
+   assert.equal(c.GM.vars[key].value,15,'an ordinary real resource multiplier must not scale the declared register');
+   c.GM._varMapping={military:key};assert.notEqual(c._findVarByType('military'),key);
+   return console.log('PASS ordinary opt-in declares a real in-game numeric register and the next original day reads it without other writes');
+ }
  if(privateDelivery){
    const {stationery,text:paperText}=require('./smoke-referee-courier-original-link');
    const current=()=>c.GM,paper=()=>current().letters.find(x=>x.id==='tang21-letter-bai');

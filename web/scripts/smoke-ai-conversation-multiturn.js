@@ -345,6 +345,55 @@ function receipt(r, contentOf) {
     } finally { await s.close(); }
   });
 
+  await test('中转的拒答/截断与 Gemini 的安全停止优先于残留工具块', async () => {
+    const stockCall={type:'tool_use',name:'查人',id:'toolu_stopped',input:{}};
+    const relayReasons=[
+      ['max_tokens','ai-text-truncated',false],
+      ['model_context_window_exceeded','ai-text-truncated',true],
+      ['refusal','ai-text-refused',false]
+    ];
+    const relay=await stub((row,n)=>({json:{content:[stockCall],stop_reason:relayReasons[n-1]?.[0]||'end_turn',
+      usage:{input_tokens:17,output_tokens:3,cache_read_input_tokens:5}}}));
+    try {
+      const c=boot({url:relay.base+'/v1',model:'relay-list'});
+      for(const [stop,error,full] of relayReasons){
+        const r=await c.callAIConversation(conversation(),{});
+        assert.equal(r.ok,false,stop);assert.equal(r.error?.code,error);eq(r.toolCalls,[]);
+        assert.equal(r.assistant,null);assert.equal(!!r.error.contextFull,full);
+        assert.equal(r.usage.input,17);assert.equal(r.usage.output,3);assert.equal(r.usage.cacheRead,5);
+      }
+      assert.equal(relay.seen.length,3,'terminal response is not implicitly re-sent in another protocol');
+      const validRelay=await c.callAIConversation(conversation(),{});
+      assert.equal(validRelay.ok,true);assert.equal(validRelay.stop,'tool_use');assert.equal(validRelay.toolCalls[0].name,'查人');
+    } finally {await relay.close();}
+    const gemini=await stub((row,n)=>({json:{candidates:[{finishReason:n===1?'SAFETY':n===2?'MAX_TOKENS':'STOP',
+      content:{parts:[{functionCall:{name:'查人',args:{}}}]}}]}}));
+    try {
+      const c=boot({url:'https://generativelanguage.googleapis.com/v1beta',model:'gemini-3-pro'});
+      c.fetch=(url,init)=>fetch(String(url).replace('https://generativelanguage.googleapis.com',gemini.base),init);
+      for(const reason of ['ai-text-refused','ai-text-truncated']){
+        const r=await c.callAIConversation(conversation(),{});
+        assert.equal(r.ok,false);assert.equal(r.error?.code,reason);eq(r.toolCalls,[]);assert.equal(r.assistant,null);
+      }
+      const valid=await c.callAIConversation(conversation(),{});
+      assert.equal(valid.ok,true);assert.equal(valid.toolCalls[0].name,'查人');
+    } finally {await gemini.close();}
+  });
+
+  await test('终止包的文字像调工具也不能触发静默协议重发', async () => {
+    const payload='{"tool_calls":[{"name":"查人","input":{}}]}';
+    const s=await stub((row,n)=>({json:{choices:[{finish_reason:n===1?'content_filter':n===2?'length':'stop',
+      message:{role:'assistant',content:payload}}]}}));
+    try{
+      const c=boot({url:s.base+'/v1',model:'relay-list'});
+      for(const reason of ['ai-text-refused','ai-text-truncated']){
+        const r=await c.callAIConversation(conversation(),{});
+        assert.equal(r.error?.code,reason);assert.equal(r.switched,null);eq(r.toolCalls,[]);
+      }
+      assert.equal(s.seen.length,2);
+    }finally{await s.close();}
+  });
+
   await test('HTTP 错误：401 立刻回分类和人话，不带请求原文；429 按 Retry-After 等了再发', async () => {
     let n429 = 0;
     const s = await stub((row) => {

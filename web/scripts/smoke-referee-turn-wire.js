@@ -81,6 +81,57 @@ const verdict=await R.Turn.start();
  assert.deepEqual(saved.map(x=>x.GM.turn),test?[x.initial,x.initial]:[x.initial+1,x.initial+1]);
  console.log('PASS before-wire visibility',test||'unchanged');
 }
+async function relayCannotLandPartial(){
+  const x=await world(),{c,R}=x;
+  let partial=null,afterPartial=null;
+  const response=json=>new Response(JSON.stringify(json),{status:200,headers:{'content-type':'application/json'}});
+  const proper=r=>response({choices:[{finish_reason:r.assistant.toolCalls.length?'tool_calls':'stop',message:{
+    role:'assistant',content:r.text,tool_calls:r.assistant.toolCalls.map(t=>({id:t.id,type:'function',
+      function:{name:t.name,arguments:JSON.stringify(t.input)}}))}}]});
+  const mockFetch=async(_url,sent)=>{
+    const body=JSON.parse(sent.body),msgs=body.messages.filter(i=>i.role!=='system'),m=msgs.at(-1);
+    if(partial&&!afterPartial){
+      afterPartial=balances(c);
+      if(afterPartial[0]===100)return proper(partial);
+      // The old parser has already run the unwanted candidate. Let its deck
+      // finish normally so the test reports the unexpected effect, not a timeout.
+    }
+    // The real encoder can append a user note after the last tool result
+    // (e.g. a truncation or stalled case). Reconstruct the actual receipt
+    // by tool_call_id, not by assuming the optional note is a response.
+    const result=msgs.findLast(row=>row.role==='tool');
+    const owner=result&&msgs.findLast(row=>row.role==='assistant'&&row.tool_calls?.some(t=>t.id===result.tool_call_id));
+    const ask=owner?.tool_calls.find(t=>t.id===result.tool_call_id);
+    const messages=[{role:'user',text:msgs[0].content}];
+    if(ask)messages.push({role:'tool',results:[{name:ask.function.name,content:result.content,isError:false}]});
+    else if(msgs.length!==1)messages.push({role:'user',text:m.content});
+    const r=await x.current().judge({messages,tools:body.tools||[],system:body.messages[0]?.content},
+      {id:body.tools?.length?'referee-turn':'referee-chronicle'});
+    const candidate=r.assistant.toolCalls.find(t=>t.name==='transferPublic');
+    if(candidate&&!partial){
+      partial=r;
+      return response({content:[{type:'tool_use',name:candidate.name,id:candidate.id,input:candidate.input}],
+        stop_reason:'max_tokens',usage:{input_tokens:31,output_tokens:5}});
+    }
+    return proper(r);
+  };
+  Object.assign(c,{TextDecoder,TextEncoder,URL,Headers,Response,performance,fetch:mockFetch,_tmAIFetch:mockFetch});
+  Object.assign(c.P.ai,{url:'https://offline.invalid/v1',model:'fixture'});
+  for(const f of ['tm-ai-request-options','tm-ai-infra-json','tm-ai-infra-retry','tm-ai-infra','tm-ai-infra-conversation','tm-endturn-reliability']) c.load(f+'.js');
+  c.calcDateFromTurn=()=>({year:10,month:1,day:1});c.getTSText=()=>"T3";
+  const result=await R.Turn.start();
+  assert(partial&&afterPartial,'both the partial packet and next live query must occur');
+  assert.deepEqual(afterPartial,[100,70,80],'the partial native action never landed before the replacement reply');
+  assert.equal(result.state,'committed',x.errors.join('\n'));
+  assert.deepEqual(balances(c),[40,130,80]);
+  const saved=await x.saved();
+  for(const st of saved){
+    assert.equal(st.GM.turn,x.initial+1);
+    assert.equal(st.GM._npcActionState.politicalPending.filter(o=>o.sourceId===x.source&&o.status==='completed').length,1);
+    assert.equal(st.GM._publicTreasuryTransfers.filter(o=>o.id===x.source+':0:execute').length,1);
+  }
+  console.log('PASS native referee transport kept stopped candidate out and committed only the later valid instruction');
+}
 async function compat(){
   const {c}=await world();
   let allow=true,calls=0;
@@ -103,4 +154,4 @@ async function compat(){
   assert.equal(calls,0,'recheck at the scheduled native bridge dispatch');
   console.log('PASS before-wire compatibility paths');
 }
-(async()=>{for(const t of [2,10,0])await replay(t);await compat();})().catch(e=>{console.error(e.stack);process.exitCode=1;});
+(async()=>{if(!process.argv.includes('--partial-only')){for(const t of [2,10,0])await replay(t);await compat();}await relayCannotLandPartial();})().catch(e=>{console.error(e.stack);process.exitCode=1;});

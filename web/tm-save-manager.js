@@ -259,21 +259,19 @@ var SaveManager = {
         return false;
       }
 
-      // A configured-turn audit is retained only on the original, exact
-      // ordinary auto pair. Other files/slots may still load, but as copies.
-      var retainConfiguredQuota = false, saved = record.gameState.GM;
+      // Bind the actual selected, unmigrated payload. The pair is checked
+      // only at the load commit boundary, after all asynchronous hydration.
+      var quotaArchive = null, saved = record.gameState.GM, db = TM_SaveDB;
+      var history = TM.Referee?.PublicHistory;
       if (slotKey === 'slot_0' && !newest && !TM.RefereeRehearsalStorage?.name && record.type === 'auto' &&
           record.id === 'slot_0' && record.turn === saved?.turn &&
           Number.isFinite(record.timestamp) && saved?._campaignId && saved._timelineId &&
-          TM.Referee?.PublicHistory?.hasConfiguredQuotaAudit(saved)) {
-        try {
-          var mirror = await TM_SaveDB.load('autosave');
-          retainConfiguredQuota = mirror?.id === 'autosave' && mirror.type === 'auto' &&
-            mirror.turn === record.turn && mirror.timestamp === record.timestamp &&
-            mirror.campaignId === record.campaignId && mirror.timelineId === record.timelineId &&
-            JSON.stringify(mirror.gameState) === JSON.stringify(record.gameState);
-        } catch (_) {} // A failed corroboration never makes the ordinary slot unreadable.
-        if (!read.current()) return false;
+          record.campaignId === saved._campaignId && record.timelineId === saved._timelineId &&
+          typeof db.configuredQuotaArchiveMatches === 'function' && history?.hasConfiguredQuotaAudit(saved)) {
+        quotaArchive = {
+          turn: saved.turn, timestamp: record.timestamp, campaignId: saved._campaignId,
+          timelineId: saved._timelineId, json: JSON.stringify(record.gameState)
+        };
       }
       // record.gameState = {GM, P}
       // fullLoadGame期望格式B: data.gameState = {GM, P}
@@ -283,7 +281,21 @@ var SaveManager = {
 
       if (!read.claim()) return false;
       if (typeof fullLoadGame === 'function') {
-        var loadOptions = { source: source, retainConfiguredQuota: retainConfiguredQuota };
+        var loadOptions = { source: source };
+        if (quotaArchive) {
+          // The in-flight view cannot present the proof. If lost, withdraw it
+          // from this hydrated copy, not the archive or the real quota book.
+          loadOptions.retainConfiguredQuota = true;
+          loadOptions.beforeCommit = async function({GM: loaded, transaction}) {
+            var verified = false;
+            try { verified = await db.configuredQuotaArchiveMatches(quotaArchive); }
+            catch (_) {} // A failed corroboration never makes the ordinary slot unreadable.
+            if (SaveManager.pendingRead !== read || !read.applying ||
+                globalThis._tmActiveLoadTransaction !== transaction || globalThis.GM !== loaded)
+              throw new Error('不再是原展卷事务。');
+            if (!verified || TM_SaveDB !== db) history.withdrawConfiguredQuotaAudits(loaded);
+          };
+        }
         if (mirrorOnly) loadOptions.beforeCommit = async function({transaction}) {
           if (await TM_SaveDB.hasSaveRecord('slot_0') || SaveManager.pendingRead !== read ||
               !read.applying || globalThis._tmActiveLoadTransaction !== transaction)

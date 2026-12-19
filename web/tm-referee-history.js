@@ -148,8 +148,12 @@
       ['awaiting_courier_decision','courier_reply_drafted','courier_reply_sent','courier_reply_returned'].includes(p.status)||p.operation?.type==='referee_courier_reply'||
       typeof p.id==='string'&&p.id.startsWith('candidate:referee-courier-reply:'));
   }
-  const hasConfiguredQuotaAudit=g=>rows(g?._edictTracker).some(t=>rows(t?.outcomes).some(r=>
-    r?.source==='exam-places-ledger'&&r._refereeReceipt?.independent?.schema===2));
+  const configuredQuotaAudit=r=>r?.source==='exam-places-ledger'&&r._refereeReceipt?.independent?.schema===2;
+  const hasConfiguredQuotaAudit=g=>rows(g?._edictTracker).some(t=>rows(t?.outcomes).some(configuredQuotaAudit));
+  function withdrawConfiguredQuotaAudits(g){
+    for(const t of rows(g?._edictTracker))for(const r of rows(t?.outcomes))
+      if(configuredQuotaAudit(r))delete r._refereeReceipt.independent;
+  }
   function portableWorld(g,{retainConfiguredQuota=false}={}){
     if(!obj(g))return g;
     const strip=list=>Array.isArray(list)&&list.some(r=>obj(r)&&Object.hasOwn(r,'_refereeCloseout'))
@@ -212,5 +216,5 @@
       global.TM.PoliticalActions?.hasRefereeCustody(p))out.add(p.sourceId+':0');
     return out;
   }
-  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,hasConfiguredQuotaAudit,isCourierReply,isCourierReplyCue,restrictedActions};
+  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,hasConfiguredQuotaAudit,withdrawConfiguredQuotaAudits,isCourierReply,isCourierReplyCue,restrictedActions};
 })(typeof window!=='undefined'?window:globalThis);

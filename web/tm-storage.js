@@ -1555,10 +1555,10 @@ var TM_SaveDB = (function() {
       return record;
   }
 
-  function _readRefereeArchivePair() {
-    // Both payloads are observed in one readonly transaction. Decoding and the
-    // existing checksum verification happen after this consistent disk read.
-    return _boundedStorageRead(SAVE_STORE,'referee-pair-read',function(store) {
+  function _readCanonicalArchivePair(stage) {
+    // Both payloads are observed in one readonly transaction; never combine
+    // records from two different snapshots while another document is writing.
+    return _boundedStorageRead(SAVE_STORE,stage,function(store) {
       var joined = {result:[]}, left = 2;
       ['slot_0','autosave'].forEach(function(id,i) {
         var req = store.get(id);
@@ -1566,12 +1566,28 @@ var TM_SaveDB = (function() {
         req.onerror = function(e) { if (joined.onerror) joined.onerror(e); };
       });
       return joined;
-    },[]).then(function(rows) { return Promise.all(rows.map(_decodeSaveRecord)); });
+    },[]);
+  }
+
+  async function configuredQuotaArchiveMatches(expected) {
+    if (rehearsalPartition || !_db || !_available || _openFailure || !expected || typeof expected.json !== 'string') return false;
+    var pair = await _readCanonicalArchivePair('configured-quota-pair-read'), ids = ['slot_0','autosave'];
+    for (var i = 0; i < ids.length; i++) {
+      var row = pair[i];
+      if (!row || row.id !== ids[i] || row.type !== 'auto' || row.turn !== expected.turn ||
+          row.timestamp !== expected.timestamp || row.campaignId !== expected.campaignId ||
+          row.timelineId !== expected.timelineId) return false;
+      var json = row._compressed ? await SaveCompression.decompress(row.gameState) :
+        typeof row.gameState === 'string' ? row.gameState : JSON.stringify(row.gameState);
+      if (json !== expected.json) return false;
+    }
+    return true;
   }
 
   async function _readCommittedRefereeArchive(sid) {
     if (!rehearsalPartition || !_db || !_available || _openFailure || !sid || typeof TextEncoder === 'undefined') return null;
-    var pair = await _readRefereeArchivePair(), slot = pair[0], mirror = pair[1];
+    var raw = await _readCanonicalArchivePair('referee-pair-read');
+    var pair = await Promise.all(raw.map(_decodeSaveRecord)), slot = pair[0], mirror = pair[1];
     var stamp = slot?.refereeArchive, state = slot?.gameState, g = state?.GM;
     if (!g || !state.P || !stamp || Object.keys(stamp).length !== 10 || stamp.schema !== 1 ||
         stamp.shelf !== rehearsalPartition || slot.id !== 'slot_0' || slot.type !== 'auto' ||
@@ -1988,6 +2004,7 @@ var TM_SaveDB = (function() {
         .then(function(record) { return record != null; });
     },
     isolationShelf: isolationShelf,
+    configuredQuotaArchiveMatches: configuredQuotaArchiveMatches,
     readCommittedRefereeArchive: readCommittedRefereeArchive,
     readRefereeArchiveAfterLateCommit: readRefereeArchiveAfterLateCommit,
     readInitialRefereeArchive: readInitialRefereeArchive,

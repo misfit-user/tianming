@@ -916,10 +916,20 @@
       return original;
     })}}};
   }
+  // Original closeout checks are not summarizable ordinary memory. Keep
+  // their objects unchanged and under their own writer's existing retention.
+  // Presence reserves a row, never grants visibility or proves its origin.
+  const localMemo=(row,day=true)=>obj(row)&&(Object.hasOwn(row,'_refereeCloseout')||
+    day&&Object.hasOwn(row,'_refereeDayCloseout'));
+  const ordinaryMemos=bank=>rows(bank).some(r=>localMemo(r))?bank.filter(r=>!localMemo(r)):rows(bank);
+  const replaceOrdinaryMemos=(bank,ordinary)=>{
+    const local=rows(bank).filter(r=>localMemo(r));
+    return local.length?local.concat(ordinary):ordinary;
+  };
+  R.MemoBank=Object.freeze({ordinary:ordinaryMemos,replaceOrdinary:replaceOrdinaryMemos});
   function portableWorld(g,{retainConfiguredQuota=false,retainDayProject=false,retainNativeAnnals=false}={}){
     if(!obj(g))return g;
-    const localNote=r=>obj(r)&&(Object.hasOwn(r,'_refereeCloseout')||
-      !retainDayProject&&Object.hasOwn(r,'_refereeDayCloseout'));
+    const localNote=r=>localMemo(r,!retainDayProject);
     const strip=list=>Array.isArray(list)&&list.some(localNote)?list.filter(r=>!localNote(r)):list;
     let out=g;
     const replace=(key,value)=>{

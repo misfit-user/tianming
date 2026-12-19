@@ -129,12 +129,15 @@
     work.tasks = selected; work.profile = profile;
     return work;
   }
+  function _ordinaryMemos(GM) {
+    return TM.Referee?.MemoBank?.ordinary(GM._aiMemory) || GM._aiMemory || [];
+  }
   function _workCurrent(GM, work) {
     if (!GM || !work || Number(work.turn) !== Number(GM.turn)) return false;
     return (work.tasks || []).every(function(task) {
       if (!task._sourceStamp) return true;
       if (task.old) {
-        var source = task.layer === 'aiMemory' ? GM._aiMemory : task.layer === 'foreshadows' ? GM._foreshadows : GM.conv;
+        var source = task.layer === 'aiMemory' ? _ordinaryMemos(GM) : task.layer === 'foreshadows' ? GM._foreshadows : GM.conv;
         return _sourceStamp((source || []).slice(0, task.old.length)) === task._sourceStamp;
       }
       return _sourceStamp([task.mems || [], task.shiji || [], task.l2s || []]) === task._sourceStamp;
@@ -186,7 +189,7 @@
     var cp = _params();
 
     // compress aiMemory（followup.js:3073 同条件）
-    var aiMem = GM._aiMemory || [];
+    var aiMem = _ordinaryMemos(GM);
     if (aiMem.length > cp.memCompressThreshold) {
       var keepM = cp.memKeepRecent;
       out.tasks.push({
@@ -303,12 +306,13 @@
     (workList.tasks || []).forEach(function (t) {
       try {
         if (t.layer === 'aiMemory' && parsed.aiMemory_summary) {
-          var keepMem = (GM._aiMemory || []).slice(t.old.length);
+          var keepMem = _ordinaryMemos(GM).slice(t.old.length);
           var lastOldTurn = (t.old[t.old.length - 1] || {}).turn || '?';
           var content = '【历史记忆压缩摘要·T1-T' + lastOldTurn + '】' + parsed.aiMemory_summary + (parsed.aiMemory_threads ? '\n【活跃线索】' + parsed.aiMemory_threads : '');
           var rec = { turn: turn, content: content, type: 'compressed', priority: 'critical' };
           _attachMeta(rec, _provenance(GM, 'memoryCompress.aiMemory', turn, 'T1-T' + lastOldTurn, content, t.old, 24));
-          GM._aiMemory = [rec].concat(keepMem);
+          var replacement = [rec].concat(keepMem);
+          GM._aiMemory = TM.Referee?.MemoBank?.replaceOrdinary(GM._aiMemory, replacement) || replacement;
           applied.push('aiMemory');
         } else if (t.layer === 'foreshadows' && parsed.foreshadows_active) {
           var keepFore = (GM._foreshadows || []).slice(t.old.length);

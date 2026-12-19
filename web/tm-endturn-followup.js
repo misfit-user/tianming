@@ -23,6 +23,12 @@
   if (typeof global.TM.Endturn.AI.followup === "undefined") global.TM.Endturn.AI.followup = {};
 
   var ns = global.TM.Endturn.AI.followup;
+  function ordinaryTurnMemory(GM) {
+    return global.TM.Referee?.MemoBank?.ordinary(GM._aiMemory) || GM._aiMemory || [];
+  }
+  function retainOriginalMemory(GM, ordinary) {
+    return global.TM.Referee?.MemoBank?.replaceOrdinary(GM._aiMemory, ordinary) || ordinary;
+  }
 
   // 同场同方的伤亡归战果：数字不同是冲突，不是另一笔可供均摊的余额。
   // 只处理有战果号且能对应参战方的补报，不猜测无号或无关势力的来源。
@@ -2309,7 +2315,8 @@
               var _imp = parseInt(tm.importance, 10) || 0;
               GM._aiMemory.push({ turn: _ptT25c, content: String(tm.event).slice(0, 120), type: 'turn', priority: _imp >= 7 ? 'high' : 'normal', actors: Array.isArray(tm.actors) ? tm.actors.slice(0, 5) : [] });
             });
-            if (GM._aiMemory.length > 200) GM._aiMemory = GM._aiMemory.slice(-200);
+            var _ordinary25c = ordinaryTurnMemory(GM);
+            if (_ordinary25c.length > 200) GM._aiMemory = retainOriginalMemory(GM, _ordinary25c.slice(-200));
           }
           // 【sc25c·M3b·修死功能】event_weights → MemTables eventHistory 10 维权重回写(原 legacy sc25·sc25c 取代后不再跑)。
           if (Array.isArray(pT.event_weights) && pT.event_weights.length && window.MemTables && MemTables.getSheet) {
@@ -2464,9 +2471,10 @@
               GM._aiMemory.push({ turn: _ptTurn25, text: p25.memory });
               // 硬上限保护（正常由压缩系统管理，此为兜底；上限随模型动态调整）
               var _memHardLim = getCompressionParams().memHardLimit || 100;
-              if (GM._aiMemory.length > _memHardLim) {
-                var _memBeforeCap = GM._aiMemory.length;
-                GM._aiMemory = GM._aiMemory.slice(-Math.round(_memHardLim * 0.8));
+              var _ordinary25 = ordinaryTurnMemory(GM);
+              if (_ordinary25.length > _memHardLim) {
+                var _memBeforeCap = _ordinary25.length;
+                GM._aiMemory = retainOriginalMemory(GM, _ordinary25.slice(-Math.round(_memHardLim * 0.8)));
                 try { if (typeof recordMemoryDiagnostic === 'function') recordMemoryDiagnostic('hard_cap', { bucket: 'aiMemory', before: _memBeforeCap, after: GM._aiMemory.length }); } catch(_) {}
               }
             }
@@ -3310,13 +3318,14 @@
         var _compressPrompt = '你是记忆压缩AI。请将以下旧记忆压缩为高密度摘要，保留所有关键信息（人物关系变化、重大事件、势力消长、伏笔线索、因果链），丢弃重复和琐碎内容。\n\n';
 
         // 压缩AI记忆
-        if (!_stewardOn && GM._aiMemory && GM._aiMemory.length > _memCompressThreshold) {
+        if (!_stewardOn && ordinaryTurnMemory(GM).length > _memCompressThreshold) {
           _queuePostTurnSubcall('compress_ai_memory', function(){ return _runSubcall('compress_ai_memory', '压缩AI记忆', 'lite', async function() {
           await _awaitQueuedPostTurnSubcallsById(['sc25', 'sc25c', 'sc28', 'sc_consolidate']); // sc25c=现役默认记忆写手·漏await曾与压缩并发·整数组替换把本回合turn_memory静默蒸发(2026-07-04 审查定罪)
-          if (!GM._aiMemory || GM._aiMemory.length <= _memCompressThreshold) return;
+          var _ordinaryToCompress = ordinaryTurnMemory(GM);
+          if (_ordinaryToCompress.length <= _memCompressThreshold) return;
           _needCompress = true;
-          var _oldMem = GM._aiMemory.slice(0, GM._aiMemory.length - _memKeepRecent);
-          var _keepMem = GM._aiMemory.slice(-_memKeepRecent);
+          var _oldMem = _ordinaryToCompress.slice(0, _ordinaryToCompress.length - _memKeepRecent);
+          var _oldMemStamp = JSON.stringify(_oldMem);
           var _oldMemText = _oldMem.map(function(m){ return 'T'+(m.turn||'?')+': '+((typeof memoryEntryText === 'function') ? memoryEntryText(m) : (m.content||m.text||m)); }).join('\n');
           var _compP1 = _compressPrompt + '【AI记忆条目（共'+_oldMem.length+'条）】\n' + _oldMemText + '\n\n';
           _compP1 += '请返回JSON：{"compressed_memory":"将以上全部记忆压缩为一段连贯的高密度摘要('+_compressSummaryLen+'字，保留所有关键因果链和人物动态)","key_threads":"仍在发展中的关键线索(200字)"}';
@@ -3333,9 +3342,12 @@
             var _compP1r = _compP1Parsed ? _compP1Parsed.parsed : null;
             if (_compP1r && _compP1r.compressed_memory) {
               // 用压缩摘要替换旧记忆，保留最近20条
-              GM._aiMemory = [
+              var _currentMem = ordinaryTurnMemory(GM);
+              if (JSON.stringify(_currentMem.slice(0, _oldMem.length)) !== _oldMemStamp) return;
+              var _keepMem = _currentMem.slice(_oldMem.length);
+              GM._aiMemory = retainOriginalMemory(GM, [
                 { turn: GM.turn, content: '【历史记忆压缩摘要·T1-T'+((_oldMem[_oldMem.length-1]||{}).turn||'?')+'】' + _compP1r.compressed_memory + (_compP1r.key_threads ? '\n【活跃线索】' + _compP1r.key_threads : ''), type: 'compressed', priority: 'critical' }
-              ].concat(_keepMem);
+              ].concat(_keepMem));
               try {
                 if (typeof recordMemoryDiagnostic === 'function') recordMemoryDiagnostic('compress', { bucket: 'aiMemory', status: 'ok', old: _oldMem.length, kept: _keepMem.length, after: GM._aiMemory.length, snapshot: (typeof buildMemoryDiagnosticSnapshot === 'function' ? buildMemoryDiagnosticSnapshot(GM) : null) });
               } catch(_) {}

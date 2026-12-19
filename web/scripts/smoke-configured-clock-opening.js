@@ -2999,6 +2999,63 @@ async function run(mode){
    assert.equal(archives().length,1);assert.equal(c.GM.fiscalConfig.taxPolicies.length,1);
    assert.deepEqual(calc(),[0,...calc(true).slice(1)]);
    assert.equal(c.TM.EdictOutcomes.collect(c.GM,{decree:paper},1).length,0,'real original cannot be resubmitted by ordinary prep');
+   if(mode.startsWith('official-tax-memory-')){
+     const G=c.GM, note=G._aiMemory.find(n=>n._refereeDayCloseout?.kind==='land-tax');
+     assert(note);const raw=JSON.stringify(note),hard=mode.endsWith('-hard'),stale=mode.endsWith('-stale');
+     const cp=c.getCompressionParams();
+     const count=Math.max(cp.memHardLimit,cp.memCompressThreshold)+5;
+     G._aiMemory.push(...Array.from({length:count},(_,i)=>({turn:1,
+       id:'ordinary-memory-'+i,content:'普通旧记'+i+'：地方报来市廛；不作朝廷本窗新事实。'})));
+     const recent=G._aiMemory.at(-1);
+     if(hard){
+       c._ensureMemoryFreshness(G); // Actual ordinary pre-SC1 memory owner.
+       assert(G._aiMemory.some(n=>n._localFallback===true));
+       assert(!G._memoryLayers.L1.some(n=>n._refereeDayCloseout));
+     }else{
+       const steward=c.TM.MemorySteward;
+       // Real steward planning, wire payload, post-await source and save;
+       // only the model response is fixed and no provider is contacted.
+       const send=c.callAIMessages;
+       c.P.ai.key='fixture-not-a-key';
+       let requests=0,ordinaryAdded;
+       c.callAIMessages=async(rows,_size,_signal,_tier,opts)=>{
+         assert.equal(opts.id,'memory_steward');requests++;
+         const sent=rows.map(x=>x.content).join('\n');
+         assert(sent.includes('普通旧记0'));
+         if(stale)G._aiMemory.find(x=>x.id==='ordinary-memory-0').content='已由正常正文更新，不应被旧摘要移除。';
+         else {
+           ordinaryAdded={turn:1,id:'ordinary-concurrent',content:'仍需保留刚进册的普通记忆'};
+           G._aiMemory.push(ordinaryAdded);
+         }
+         return JSON.stringify({aiMemory_summary:'普通散记确已压缩，不引用日窗原凭。',aiMemory_threads:''});
+       };
+       const result=await steward.run(G);
+       c.callAIMessages=send;
+       assert.equal(requests,1);
+       if(stale){
+         assert.equal(result.skipped,'source_changed');
+         assert(G._aiMemory.some(n=>n.id==='ordinary-memory-0'));
+       }else{
+         assert(result.ok,JSON.stringify(result));assert.deepEqual([...result.applied],['aiMemory']);
+         assert(G._aiMemory.some(n=>n.type==='compressed'));
+         assert(G._aiMemory.includes(ordinaryAdded),'a later ordinary append remains in place');
+       }
+     }
+     assert(G._aiMemory.includes(recent));
+     assert.equal(archives().length,1,'real origin-linked archive cannot disappear because ordinary memories were compressed');
+     assert.equal(G._aiMemory.filter(n=>n.id===note.id).length,1);
+     assert.equal(JSON.stringify(G._aiMemory.find(n=>n.id===note.id)),raw);
+     assert.equal(G.fiscalConfig.taxPolicies.length,1);
+     assert((await K.stepDay(c.GM,{silent:true,hasKey:false})).ok);
+     c.P.ai.key='fixture-not-a-key';c.localStorage.setItem('tm_api',JSON.stringify(c.P.ai));
+     judge=configuredDayJudge(c,1,2,'',1);
+     const next=open();assert(desk.select(next,label),text(next.opts.content));await desk.click(next,label);
+     const saved=await read();assert.deepEqual(clocks(saved[0]),[1,2,2,2]);assert.deepEqual(saved[0].gameState,saved[1].gameState);
+     assert.equal(JSON.stringify(saved[0].gameState.GM._aiMemory.find(n=>n.id===note.id)),raw);
+     assert(await c.SaveManager.loadFromSlot(0));
+     assert.equal(archives().length,1);assert.equal(c.GM._aiMemory.filter(n=>n.id===note.id).length,1);
+     return console.log('PASS ordinary memory maintenance preserves the same original annotated tax receipt after reopen',mode);
+   }
    if(monthly){
      const close=c.CascadeTax.collect, assessments=[], days=[];
      const FAdapter=vm.runInContext('(function(bus,money){'+src('ui/adapter/fiscal.js').replace(/^\{ money \};?$/gm,'')+

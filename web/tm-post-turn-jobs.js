@@ -104,7 +104,8 @@ async function _scL2AIGenerate(turnOverride, lease) {
   if (existAI) return;
   var bucketStart = jobTurn - 4;
   // 收集数据
-  var bucketMems = (GM._aiMemory || []).filter(function(m){ return m && m.turn >= bucketStart && m.turn <= jobTurn; });
+  var ordinaryMemos = window.TM?.Referee?.MemoBank?.ordinary(GM._aiMemory) || GM._aiMemory || [];
+  var bucketMems = ordinaryMemos.filter(function(m){ return m && m.turn >= bucketStart && m.turn <= jobTurn; });
   var bucketShiji = (GM.shijiHistory || []).filter(function(s){ return s.turn >= bucketStart && s.turn <= jobTurn; });
   if (bucketMems.length === 0 && bucketShiji.length === 0) return;
   var tpL2 = '【任务·将过去5回合的事件语义化压缩为情景摘要】\n';

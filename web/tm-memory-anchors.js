@@ -274,11 +274,13 @@ function _ensureMemoryFreshness(G) {
   if (!G._memoryLayers) G._memoryLayers = { L1: [], L2: [], L3: [] };
   var ML = G._memoryLayers;
   var curTurn = G.turn || 0;
+  var memoBank = window.TM?.Referee?.MemoBank;
+  var ordinaryMemos = memoBank?.ordinary(G._aiMemory) || G._aiMemory || [];
 
   // —— 步骤 1：L1 拷贝最近 5 回合的 _aiMemory 原始条目 ——
   // L1 作为"热记忆"，每回合动态同步
   if (Array.isArray(G._aiMemory)) {
-    ML.L1 = G._aiMemory.filter(function(m){
+    ML.L1 = ordinaryMemos.filter(function(m){
       if (!m) return false;
       var t = m.turn || 0;
       return (curTurn - t) < 5 && m.type !== 'compressed';
@@ -290,7 +292,7 @@ function _ensureMemoryFreshness(G) {
     var l2Exists = (ML.L2 || []).some(function(x){ return x && x.turnBucket === curTurn; });
     if (!l2Exists) {
       var bucketStart = curTurn - 4;
-      var bucketMems = (G._aiMemory || []).filter(function(m){
+      var bucketMems = ordinaryMemos.filter(function(m){
         if (!m) return false;
         var t = m.turn || 0;
         return t >= bucketStart && t <= curTurn && m.type !== 'compressed';
@@ -338,16 +340,16 @@ function _ensureMemoryFreshness(G) {
   //   若 _aiMemory 条数超硬上限且最后一条 compressed 项过于陈旧·本地合并老条目
   var _aCp = (typeof getCompressionParams === 'function') ? getCompressionParams() : { memHardLimit: 100 };
   var hardLim = _aCp.memHardLimit || 100;
-  if (Array.isArray(G._aiMemory) && G._aiMemory.length > hardLim) {
+  if (Array.isArray(G._aiMemory) && ordinaryMemos.length > hardLim) {
     var lastCompressed = null;
-    for (var i = G._aiMemory.length - 1; i >= 0; i--) {
-      if (G._aiMemory[i] && G._aiMemory[i].type === 'compressed') { lastCompressed = G._aiMemory[i]; break; }
+    for (var i = ordinaryMemos.length - 1; i >= 0; i--) {
+      if (ordinaryMemos[i] && ordinaryMemos[i].type === 'compressed') { lastCompressed = ordinaryMemos[i]; break; }
     }
     var needLocal = !lastCompressed || (curTurn - (lastCompressed.turn || 0)) > 10;
     if (needLocal) {
       var keepRecent = Math.round(hardLim * 0.5);
-      var toCompress = G._aiMemory.slice(0, G._aiMemory.length - keepRecent);
-      var recent = G._aiMemory.slice(-keepRecent);
+      var toCompress = ordinaryMemos.slice(0, ordinaryMemos.length - keepRecent);
+      var recent = ordinaryMemos.slice(-keepRecent);
       var localSummary = toCompress.map(function(m){
         if (!m) return '';
         return 'T' + (m.turn||0) + ':' + _memText(m).substring(0, 40);
@@ -358,7 +360,8 @@ function _ensureMemoryFreshness(G) {
         content: '【本地兜底压缩·T' + ((toCompress[0] && toCompress[0].turn) || 0) + '~T' + ((toCompress[toCompress.length-1] && toCompress[toCompress.length-1].turn) || 0) + '】' + localSummary,
         _localFallback: true
       };
-      G._aiMemory = [fallbackEntry].concat(recent);
+      var replacement = [fallbackEntry].concat(recent);
+      G._aiMemory = memoBank?.replaceOrdinary(G._aiMemory, replacement) || replacement;
       try {
         if (typeof recordMemoryDiagnostic === 'function') recordMemoryDiagnostic('local_fallback_compress', { bucket: 'aiMemory', old: toCompress.length, kept: recent.length, snapshot: (typeof buildMemoryDiagnosticSnapshot === 'function' ? buildMemoryDiagnosticSnapshot(G) : null) });
       } catch(_) {}

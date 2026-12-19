@@ -47,6 +47,7 @@ export function openConfiguredTurn(game,offer,refresh=()=>{},openDeviceSetup,ope
       ready&&offer.dayProject?h('p','本日窗还会调阅公开'+projectTitle+'「'+offer.dayProject.name+'」原进度，将这项公开数额交模型核对，并尝试续办一次；另行核账。不完工、不拨款。'+(projectTitle==='商队'?'不派发商队、不转运物资。':'')):null,
       ready&&offer.dayRelief?h('p',offer.dayRelief.region+'赈银 '+offer.dayRelief.amount+' 两：只据原旨从太仓实拨并留转运单，不作到账或散赈。'):null,
       ready&&offer.dayReliefArrival?h('p','原双槽及本月原转运账互证时，只把已公开的首期实际净入和损耗交史官核记。不发原公文或全库账，不重拨或补发。'):null,
+      ready&&offer.dayGranaryCompletion?h('p','前月原双槽和本月工程实账互证时，只把公开的义仓工竣事实交史官。不会继续兴工、重拨或宣称开仓。'):null,
       ready&&offer.dayOffice?h('p','文职原任核册：'+offer.dayOffice.person+'已由官制授'+offer.dayOffice.role+'。只传公开实任短句和核册回执，不另任、调职或报在途已到。'):null,
       ready&&offer.daySpringMarket?h('p',offer.daySpringMarket.region+'春市：只核已颁原旨，第 '+offer.daySpringMarket.day+' 日起，第 '+offer.daySpringMarket.end+' 日止。只记地方状态，不动银粮。'):null,
       ready&&offer.dayLandRelief?h('p',offer.dayLandRelief.region+'田赋：只核已颁原旨，从第 '+offer.dayLandRelief.day+' 日全免，第 '+offer.dayLandRelief.end+' 日恢复，不动其他税或银粮。'):null,

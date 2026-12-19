@@ -395,6 +395,13 @@
         return {...r,_nativeDayGrantArrival:arrival};
       })};
     }
+    if(rows(out?._buildingOrders).some(r=>r?._nativeGranaryCompletion)){
+      out={...out,_buildingOrders:out._buildingOrders.map(r=>{
+        if(!r?._nativeGranaryCompletion)return r;
+        const {_nativeGranaryCompletion,...order}=r;
+        return order;
+      })};
+    }
     if(obj(out)&&Object.hasOwn(out,'_refereeMonthSchoolCarry')){
       const {_refereeMonthSchoolCarry,...ordinary}=out;
       out=ordinary;

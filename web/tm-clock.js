@@ -679,6 +679,7 @@
 
     try {
       const reliefCredit=route&&TM.Referee?.ReliefGrant?.collectNativeFirstCredit?.(G,route.turn,route.to);
+      const construction=route&&TM.BuildingOrders?.collectNativeGranaryCompletion?.(G,route.turn,route.to);
       if (TM.SimTime && typeof TM.SimTime.prepareMonthly === 'function') {
         interval = TM.SimTime.prepareMonthly(G, days);
       }
@@ -717,7 +718,7 @@
         await Promise.resolve(global.TMArmory.runTurn(G, {}));
       }
       if (typeof global._tmRunEndTurnDeterministicTail === 'function') {
-        await global._tmRunEndTurnDeterministicTail();
+        await global._tmRunEndTurnDeterministicTail({nativeBuildingCompletion:construction?.note});
       }
       if (typeof opts._faultInjector === 'function') opts._faultInjector('after-tail', G);
 
@@ -733,6 +734,8 @@
            !configuredMonthlyReceipt(G))throw Error('原日拍月结没有确认同一原卷回执。');
         try { reliefCredit?.seal(configuredMonthlyReceipt(G)); }
         catch (_) { /* An optional historical witness never decides whether the real month balanced. */ }
+        try { construction?.seal(configuredMonthlyReceipt(G)); }
+        catch (_) { /* Keep authentic native work even when its optional historical witness is unavailable. */ }
         _nativeMonthDebts.delete(G); // Only a successful original boundary may release the in-memory fallback guard.
       }
 

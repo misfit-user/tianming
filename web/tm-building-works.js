@@ -496,13 +496,17 @@
   }
 
   // N2 nest-flatten: per-building tick body extracted verbatim from tick() div.buildings.forEach (behavior-identical).
-  function tickBuilding(div, bld, money, _freshSev, P, GM, stat) {
+  function tickBuilding(div, bld, money, _freshSev, P, GM, stat, observe) {
     if (!bld) return;
     if (bld.status === 'building') {
+      var witnessed = bld.remainingTurns === 1 && bld.appliedTurn == null;
       bld.remainingTurns = Math.max(0, num(bld.remainingTurns, 1) - 1);
       if (bld.remainingTurns <= 0) {
         bld.status = 'completed';
         var booked = applyCompletion(div, bld, P, GM);
+        if (witnessed && bld.appliedTurn === GM.turn && typeof observe === 'function') {
+          try { observe(div, bld); } catch (_) { /* Optional historical witness does not affect normal construction. */ }
+        }
         var labels = fxLabels(bld, typeDefFor(bld.name, P));
         bld.effectSummary = booked && labels.length ? labels.join('；') : (bld.effectSummary || '');
         grantBuildingStatus(div, bld, P, GM); // 工成之利（流量小加成·状态系统）
@@ -562,7 +566,7 @@
 
   // 每回合确定性步（挂 endTurn 收尾、final aggregate 之前·恰一次）：
   // 在建递减→完工入账；完好扣维护；连欠 3 回合失修（效果存量不动·由叙事与玩家整修接手）。
-  function tick(GM, P) {
+  function tick(GM, P, observe) {
     if (!GM || !P) return { completed: 0, building: 0, neglected: 0, upkeepPaid: 0, damaged: 0, repaired: 0 };
     var stat = { completed: 0, building: 0, neglected: 0, upkeepPaid: 0, damaged: 0, repaired: 0 };
     // 区划只留游戏里那份（GM），剧本库那份只给开局与编辑器（2026-11-15）：营造只落、只扫游戏那份（07-03 起两份都扫的补丁撤去）。P 仍传进来，只为读建筑类型表 P.buildingSystem。
@@ -582,7 +586,7 @@
             var money = div.publicTreasury && div.publicTreasury.money;
             var _freshSev = _freshDisasterSeverity(div, GM && GM.turn);   // S6·本回合该叶灾情(0/1/2/3·读 disasterRecord·恒开)
             div.buildings.forEach(function (bld) {
-              tickBuilding(div, bld, money, _freshSev, P, GM, stat);
+              tickBuilding(div, bld, money, _freshSev, P, GM, stat, observe);
             });
           }
           var kids = div.children || div.divisions;

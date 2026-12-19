@@ -45,7 +45,7 @@ function _tmRefreshEndTurnButtonState() {
   } catch (_) {}
 }
 
-async function _tmRunEndTurnDeterministicTail() {
+async function _tmRunEndTurnDeterministicTail(options) {
   // 各账本共用同一份租约，不能在 await 返回后重新认领当前世界。时钟单独推进时只取只读身份。
   var txn = typeof _tmSettlingTurns !== 'undefined' && _tmSettlingTurns.get(GM) || {
     gmRef: GM, pRef: P, loadGen: globalThis._tmLoadGen || 0, campaignId: GM._campaignId, timelineId: GM._timelineId
@@ -54,7 +54,7 @@ async function _tmRunEndTurnDeterministicTail() {
   function run(label, fn) { return _tmRunCriticalEndTurnSystem(label, fn, txn, turn); }
   await run('endTurn] building works tick', function() {
     if (typeof window !== 'undefined' && window.TM && TM.BuildingWorks && typeof TM.BuildingWorks.tick === 'function') {
-      return TM.BuildingWorks.tick(GM, P);
+      return TM.BuildingWorks.tick(GM, P, options?.nativeBuildingCompletion);
     }
   });
 

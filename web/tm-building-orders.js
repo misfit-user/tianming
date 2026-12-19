@@ -249,14 +249,14 @@
   // Spending requires a fresh uncosted regional proposal and a separately
   // issued sovereign decision fixing BOTH amount and duration. A deferred
   // old order, another original, or an appraisal is not this authority.
-  function granaryStartTerms(game,edict){
+  function granaryStartTerms(game,edict,historical=false){
     var ids=edict?.buildingOrderRefs,scope=identity(game);
     var o=Array.isArray(ids)&&ids.length===1&&ordersById(game,ids[0]);
     if(!o||!scope.campaign||!scope.timeline||o.campaign!==scope.campaign||o.createdTurn!==edict.turn||
        o.req?.name!=='义仓'||o.req.category!=='economic'||o.appraisal!==null||o._nativeGranaryDeferred||
        !['备荒存粮','储粮备荒','储粮赈济'].includes(o.req.description)||
        typeof o.regionName!=='string'||!/^\p{Script=Han}{2,20}$/u.test(o.regionName)||
-       edict.source!=='polish'||edict.status!=='promulgated'||!Array.isArray(edict._chainEffects)||edict._chainEffects.length||
+       edict.source!=='polish'||(edict.status!=='promulgated'&&!(historical&&edict.status==='draft'))||!Array.isArray(edict._chainEffects)||edict._chainEffects.length||
        typeof edict.text!=='string'||edict.buildingBindingText!==edict.text)return null;
     var original='〔营造案 '+o.id+'〕\n于 '+o.regionName+' 修建【自定义 · economic（经济）】义仓：'+o.req.description+
       '。——请AI判定此建筑的合理性、成本、工期与实际效果。';
@@ -356,6 +356,125 @@
         JSON.stringify(x.place.buildings.filter(b=>b._buildingOrderId!==offer.order))===offer.buildings;
     }
     return !!(g===root.GM&&out?.ok&&same(g)&&(saved===undefined||same(saved)));
+  }
+  // Construction remains owned by the existing works engine. These records
+  // witness a native month-end completion; no route here can start work or pay.
+  function completionOriginal(g,o) {
+    const src=TM.Referee?.PublicHistory?.sourceIsUnrestricted,s=o?._nativeGranaryStarted;
+    if(!s||!Array.isArray(g.edicts)||!Array.isArray(g.qijuHistory))return null;
+    const es=g.edicts.filter(e=>e?.id===s.edict),e=es[0],p=e?._nativeGranaryStartOrigin;
+    const terms=es.length===1&&granaryStartTerms(g,e,true);
+    if(!src||!terms||terms.o!==o||!p||!retiredGranaryStartPaper(g,e)||p.region!==o.region?.id||
+       p.side!==o.region?.faction||p.turn!==e.turn||p.turn!==o.createdTurn||
+       p.cost!==terms.cost||p.duration!==terms.duration||!Number.isSafeInteger(s.day)||
+       s.day<=0||s.day>g.clock?.lastInferenceDay||!/^r[1-9]\d{0,9}$/.test(s.number)||
+       e._withdrawn||e.withdrawn||e.revoked||e.cancelled||(g.letters||[]).some(l=>l?._edictId===e.id)||
+       ![o,o.req,o.receipt,p,e].every(row=>src(row)))return null;
+    const ns=(g.qijuHistory||[]).filter(n=>n?._edictRef===e.id),n=ns[0],place=resolve(g,root.P,o.region);
+    const f=TM.Referee?.Writes?.find?.('fac',p.side)?.it;
+    if(ns.length!==1||!src(n)||n.category!=='诏令'||n.turn!==e.turn||n.time!==e.time||
+       n.content!=='【诏书·颁行天下·第'+e.polishVersion+'次润色·'+e.styleLabel+'】\n'+e.text||
+       !place||place.id!==p.region||place.name!==o.regionName||place.factionId!==p.side||
+       f?.id!==p.side||!src(place,{censusPlace:true})||JSON.stringify(granaryJurisdiction(g,o,place,f))!==p.jurisdiction)return null;
+    const hits=(place.buildings||[]).filter(b=>b?._buildingOrderId===o.id||b?.name==='义仓'),b=hits[0];
+    if(hits.length!==1||!src(b)||b._buildingOrderId!==o.id||b.name!=='义仓'||b.costActual!==p.cost||
+       b.timeActual!==p.duration||b.startTurn!==p.turn||b._globalRuleSpec)return null;
+    return {o,p,e,place,b,start:JSON.stringify([p,s]),key:JSON.stringify([p,s,e.id,e.text,n.id,n.content,place.id,place.name])};
+  }
+  function collectNativeGranaryCompletion(g,prior,day){
+    if(g!==root.GM||g.turn!==prior||TM.SimTime?.now(g)!==day)return null;
+    let found=[];
+    for(const o of book(g)){
+      const x=completionOriginal(g,o);
+      if(x&&!o._nativeGranaryCompletion&&x.b.status==='building'&&x.b.remainingTurns===1&&x.b.appliedTurn==null)found.push(x);
+    }
+    if(!found.length)return null;
+    const observed=new Set();
+    return {note(place,b){
+      for(const x of found)if(x.place.id===place?.id&&x.b===b)observed.add(x);
+    },seal(month){
+      if(g!==root.GM||g.turn!==prior+1||!month||TM.SimTime.now(g)!==day||TM.Clock.configuredMonthlyReceipt(g)!==month)return;
+      for(const before of observed){
+        const x=completionOriginal(g,before.o);
+        if(x?.b===before.b&&x.key===before.key&&x.b.status==='completed'&&x.b.remainingTurns===0&&x.b.appliedTurn===g.turn)
+          x.o._nativeGranaryCompletion={schema:1,order:x.o.id,campaign:x.p.campaign,timeline:g._timelineId,
+            actor:x.p.actor,side:x.p.side,day,turn:g.turn,month,source:x.key};
+      }
+      found=[];observed.clear();
+    }};
+  }
+  function completionViewer(g,x){
+    const seat=TM.Referee?.Pending?.playerSeat?.(root.GM);
+    return !!(seat?.ruler&&seat.a.id===x.p.actor&&seat.f.id===x.p.side&&
+      g.playerCharacterId===x.p.actor&&TM.Referee?.Writes?.localLedgerOwner?.()?.id===x.p.side&&
+      root.__newui?.game?.perspective?.()?.previewing===false);
+  }
+  function completionMonth(g,x){
+    const s=x.o._nativeGranaryCompletion,days=TM.Clock?.MONTHLY_DAYS;
+    return s?.schema===1&&TM.Referee.PublicHistory.sourceIsUnrestricted(s)&&s.order===x.o.id&&
+      s.campaign===x.p.campaign&&s.source===x.key&&s.actor===x.p.actor&&s.side===x.p.side&&
+      Number.isSafeInteger(s.turn)&&s.turn>x.p.turn&&s.turn<=g.turn&&Number.isSafeInteger(s.day)&&
+      s.day>=days&&s.day<=g.clock?.lastMonthlyDay&&
+      s.month===JSON.stringify(['monthly:'+(s.turn-1)+':'+s.day,s.turn-1,s.turn,s.day,s.day,days,s.day-days])&&
+      x.b.appliedTurn===s.turn&&x.b.remainingTurns===0&&['completed','damaged','neglected'].includes(x.b.status)?s:null;
+  }
+  function granaryCompletionPreview(g,rolled){
+    const matches=[];
+    for(const o of book(g)){
+      const x=completionOriginal(g,o),s=x&&completionMonth(g,x);
+      if(s&&completionViewer(g,x)&&!s.annal&&s.day===rolled.day&&s.month===rolled.receipt&&s.turn===g.turn&&
+         s.timeline===g._timelineId)matches.push({id:o.id,start:x.start,source:s.source,day:s.day,month:s.month});
+    }
+    return matches.length===1?Object.freeze(matches[0]):null;
+  }
+  function pastGranaryCompletion(g,seal){
+    const rows=[];
+    for(const o of book(g)){
+      const x=completionOriginal(g,o);
+      if(x&&x.b.status==='building'&&x.b.remainingTurns===1&&x.b.appliedTurn==null&&!o._nativeGranaryCompletion&&
+         seal.to>=o._nativeGranaryStarted.day)rows.push({id:o.id,start:x.start,source:x.key});
+    }
+    return rows.length?Object.freeze(rows.map(Object.freeze)):null;
+  }
+  function granaryCompletionCandidate(g,rolled,previous,offered){
+    const now=granaryCompletionPreview(g,rolled);
+    if(!now||JSON.stringify(now)!==JSON.stringify(offered)||
+       previous?.filter(r=>r?.id===now.id&&r.start===now.start&&r.source===now.source).length!==1)return null;
+    const x=completionOriginal(g,ordersById(g,now.id));
+    return Object.freeze({...now,receipt:'native-granary-completion:'+now.id,
+      fact:'第 '+now.day+' 日，'+x.place.name+'义仓据原营造单工竣；未记开仓或赈发。'});
+  }
+  function fileGranaryCompletion(g,win,basis){
+    const x=completionOriginal(g,ordersById(g,basis.id)),s=x&&completionMonth(g,x);
+    if(!s||s.annal||!completionViewer(g,x)||s.day!==basis.day||s.month!==basis.month||s.source!==basis.source||s.turn!==win.turn)return null;
+    const annal={schema:1,day:s.day,turn:s.turn,month:s.month,receipt:basis.receipt,source:s.source,
+      timeline:g._timelineId,campaign:g._campaignId,actor:s.actor,side:s.side,sequence:win.inferenceSeq+1};
+    s.annal=annal;
+    return Object.freeze({...annal});
+  }
+  function granaryCompletionRetained(g,basis,annal,saved){
+    function same(G){
+      const x=completionOriginal(G,ordersById(G,basis.id)),s=x&&completionMonth(G,x);
+      return !!(s&&completionViewer(G,x)&&s.day===basis.day&&s.month===basis.month&&s.source===basis.source&&
+        x.start===basis.start&&JSON.stringify(s.annal)===JSON.stringify(annal));
+    }
+    return same(g)&&(saved===undefined||same(saved));
+  }
+  function readGranaryCompletionAnnals(g){
+    if(g!==root.GM||!g?.running||g.busy||g._endTurnBusy||g._endTurnCommitPending||g._loadHydrationPending||
+       g._clockMonthlyBusy||root._tmActiveLoadTransaction||root._tmWorldRollbackActive||
+       TM.RefereeRehearsalStorage?.name||TM.Referee?.Rehearsal?.partition?.()||TM.Endturn?.SaveReconcile?.archiveWritesBlocked?.())return [];
+    const rows=[];
+    for(const o of book(g)){
+      const x=completionOriginal(g,o),s=x&&completionMonth(g,x),a=s?.annal;
+      if(!s||!a||!completionViewer(g,x)||!TM.Referee.PublicHistory.sourceIsUnrestricted(a)||a.schema!==1||a.campaign!==g._campaignId||a.timeline!==s.timeline||
+         a.actor!==s.actor||a.side!==s.side||a.day!==s.day||a.turn!==s.turn||a.month!==s.month||a.source!==s.source||
+         a.receipt!=='native-granary-completion:'+o.id||!Number.isSafeInteger(a.sequence)||a.sequence<1||
+         a.sequence>g.clock?.inferenceSeq)continue;
+      rows.push({id:'native-granary-annal:'+o.id,title:x.place.name+'义仓工竣',day:s.day,turn:s.turn,
+        text:'原义仓营造已据本月实账工竣，不记开仓或赈发。'});
+    }
+    return rows.sort((a,b)=>b.day-a.day).slice(0,20);
   }
   function collect(game, project, edicts) {
     var text = ['political','military','diplomatic','economic','other'].map(function(k) { return edicts[k] || ''; }).join('\n\n');
@@ -608,6 +727,8 @@
     protectOutput: protectOutput, ownedPayment: ownedPayment, apply: apply, manages: manages,
     granaryDeferralOrigin:granaryDeferralOrigin,granaryDeferralOffer:granaryDeferralOffer,retiredOriginalPaper:retiredOriginalPaper,
     granaryStartOrigin,granaryStartOffer,startOriginalGranary,granaryStartRetained,
+    collectNativeGranaryCompletion,granaryCompletionPreview,pastGranaryCompletion,granaryCompletionCandidate,
+    fileGranaryCompletion,granaryCompletionRetained,readGranaryCompletionAnnals,
     deferOriginalGranary:deferOriginalGranary,granaryDeferralRetained:granaryDeferralRetained,filterRetiredGranaryDraft:filterRetiredGranaryDraft, resolve: resolve, list: book, pending: pending, finish: finish, begin: begin, verifyReceipts: verifyReceipts };
   if (typeof module !== 'undefined' && module.exports) module.exports = TM.BuildingOrders;
 })(typeof window !== 'undefined' ? window : globalThis);

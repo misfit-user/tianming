@@ -288,6 +288,9 @@
     if(projects.length&&!dayProject&&!rollRead)return denied('此日窗不是同月一项可核的本方在办学堂或商队，也无原月结可核读的上期项目；请保留原项目，回案前选择普通推演。');
     const reliefArrival=rolled&&physical&&!rollRead&&!projects.length&&!dayReview&&!originalPaper?
       R.ReliefGrant?.arrivalPreview?.(g,rolled):null;
+    const granaryCompletion=rolled&&physical&&!rollRead&&!projects.length&&!dayReview&&!originalPaper?
+      TM.BuildingOrders?.granaryCompletionPreview?.(g,rolled):null;
+    if(granaryCompletion&&reliefArrival)return denied('同一原月结有两件待成史，试办暂不能同核；可回案前选普通推演。');
     const opening=clockWindow&&!physical?freshDayOpening(g,p,clockWindow,rolled):null;
     if(clockWindow&&!opening?.shelf&&!physical)
       return denied(opening?.pending?'正在核对新局原档架，请稍后重开确认。':
@@ -341,12 +344,12 @@
           (!rollover||TM.Clock.configuredRolloverBasis(g,clockWindow,rollover,clockPhase.staged)===rolled)&&sameReview()&&sameGranary()&&sameLandRelief()&&sameSpringMarket()&&sameDayQuota()&&sameDayRelief()&&sameDayOffice()&&sameGranaryStart()&&sameDayVerdict()&&configuredClockClear(g,turn,clockPhase.reviewStamp?null:dayReview,clockWindow,originalPaper,verdict)&&dayProjectMatches(g,dayProject,clockPhase)
         :(verdict?global._memLocalRejectionRetained?.(g,turn,verdict,choice.applied)===true:!configuredMemorialPending(g,turn))&&
           (g.turn!==turn||!pendingMeetingChoice()));
-    configuredOffers.set(token,{current,inView,turn,raw,relay:bound.relay,permits:bound.permits,order,paper:papers[0]?.id,verdict,choice,clockWindow,clockPhase,opening,rollover,rolled,dayProject,dayReview,granary,landRelief,springMarket,dayQuota,dayRelief,dayOffice,granaryStart,reliefArrival});
+    configuredOffers.set(token,{current,inView,turn,raw,relay:bound.relay,permits:bound.permits,order,paper:papers[0]?.id,verdict,choice,clockWindow,clockPhase,opening,rollover,rolled,dayProject,dayReview,granary,landRelief,springMarket,dayQuota,dayRelief,dayOffice,granaryStart,reliefArrival,granaryCompletion});
     const daySpan=clockWindow?Object.freeze({from:clockWindow.fromDay,to:clockWindow.toDay}):null;
     return {ready:true,token,primaryOrigin:bound.primaryOrigin,relayOrigin:bound.relayOrigin,wireLimits,defaultWireLimit,order,daySpan,dayProject:dayProject?{name:dayProject.name,type:dayProject.type}:null,dayCarryOnly:!!rollRead,
       dayReview:dayReview?{title:dayReview.title,day:dayReview.day,resolvedDay:dayReview.resolvedDay}:null,dayGranary:granary?{region:granary.region}:null,dayLandRelief:landRelief?{region:landRelief.region,day:landRelief.day,end:landRelief.end}:null,
       daySpringMarket:springMarket?{region:springMarket.region,day:springMarket.day,end:springMarket.end}:null,
-      dayRelief:dayRelief?{region:dayRelief.name,amount:dayRelief.amount}:null,dayReliefArrival:!!reliefArrival,dayOffice:dayOffice?{person:dayOffice.person,role:dayOffice.role}:null,
+      dayRelief:dayRelief?{region:dayRelief.name,amount:dayRelief.amount}:null,dayReliefArrival:!!reliefArrival,dayGranaryCompletion:!!granaryCompletion,dayOffice:dayOffice?{person:dayOffice.person,role:dayOffice.role}:null,
       dayGranaryStart:granaryStart?{region:granaryStart.region,cost:granaryStart.cost,duration:granaryStart.duration}:null,
       localRejection:!!verdict};
   }
@@ -956,6 +959,10 @@
     const earlierReview=neutral&&db?.configuredDayReviewMemory?.(chosen.archiveFence);
     const funding=neutral&&chosen.reliefArrival&&db?.configuredDayReliefFunding?.(chosen.archiveFence);
     const reliefArrival=funding&&R.ReliefGrant.arrivalCandidate(ref.g,chosen.rolled,funding,chosen.reliefArrival);
+    const previousWorks=neutral&&chosen.granaryCompletion&&db?.configuredDayGranaryCompletion?.(chosen.archiveFence);
+    const completion=previousWorks&&TM.BuildingOrders.granaryCompletionCandidate(ref.g,chosen.rolled,previousWorks,chosen.granaryCompletion);
+    if(chosen.granaryCompletion&&!completion)
+      throw message('REFEREE_SOURCE_CHANGED','义仓工竣未能与原双槽工程账互证，未送模型。');
     const remembered=previous?api?.dayMemory(ref.g,previous):null;
     if(phase.rollRead&&(!remembered||!previous.rollover))
       throw message('REFEREE_SOURCE_CHANGED','上期项目的原月结或双槽记要已变，未送模型。');
@@ -1231,6 +1238,11 @@
           JSON.stringify(R.ReliefGrant.arrivalCandidate(ref.g,chosen.rolled,funding,chosen.reliefArrival))===JSON.stringify(reliefArrival);
         if(!retained)throw message('REFEREE_SOURCE_CHANGED','赈银首期实到原据已变，未交史馆。');
       }
+      if(completion){
+        const retained=scope.granaryCompletionAnnal?TM.BuildingOrders.granaryCompletionRetained(ref.g,completion,scope.granaryCompletionAnnal):
+          JSON.stringify(TM.BuildingOrders.granaryCompletionCandidate(ref.g,chosen.rolled,previousWorks,chosen.granaryCompletion))===JSON.stringify(completion);
+        if(!retained)throw message('REFEREE_SOURCE_CHANGED','义仓工竣原据已变，未交史馆。');
+      }
       if(ruling){
         const retained=scope.caseStory?TM.Timeline.configuredDayRulingAnnalRetained(ref.g,ruling,scope.caseStory):
           JSON.stringify(TM.Timeline.configuredDayRulingAnnalCandidate(ref.g,earlierReview,win))===JSON.stringify(ruling);
@@ -1284,7 +1296,8 @@
       dayRelief?[{id:phase.reliefReceipt,text:scope.reliefFact}]:
       dayOffice?[{id:phase.officeReceipt,text:scope.officeFact}]:
       granaryStart?[{id:phase.granaryStartReceipt,text:scope.granaryStartFact}]:ruling?[{id:ruling.receipt,text:ruling.text}]:
-      reliefArrival?[{id:reliefArrival.receipt,text:reliefArrival.fact}]:[];
+      reliefArrival?[{id:reliefArrival.receipt,text:reliefArrival.fact}]:
+      completion?[{id:completion.receipt,text:completion.fact}]:[];
     const order=await send(summaryFor(ref,{visible}),
       {id:'referee-chronicle',maxTokens:160,temperature:0,signal:ref.signal},'chronicle');
     if(!parseOrder(orderCandidate(order),visible))
@@ -1302,6 +1315,11 @@
       scope.caseStory=TM.Timeline.stageConfiguredDayRulingAnnal(ref.g,earlierReview,win,ruling);
       if(!scope.caseStory)throw message('REFEREE_SOURCE_CHANGED','待入史的真人原批未能按原据登记。');
       scope.caseStorySource=ruling;
+    }
+    if(completion){
+      scope.granaryCompletionAnnal=TM.BuildingOrders.fileGranaryCompletion(ref.g,win,completion);
+      if(!scope.granaryCompletionAnnal)throw message('REFEREE_SOURCE_CHANGED','义仓工竣无法按工程原据登记。');
+      scope.granaryCompletionSource=completion;
     }
     if(reliefArrival){
       scope.reliefArrivalAnnal=R.ReliefGrant.fileArrival(ref.g,win,reliefArrival);
@@ -1343,6 +1361,7 @@
       granaryStart?{kind:'granary-start',matter:granaryStartMatter,receipt:phase.granaryStartReceipt}:
       ruling?{kind:'ruling',matter:'p/'+ref.turn+'/closeout/day-case',receipt:ruling.receipt}:
       reliefArrival?{kind:'relief-arrival',matter:'p/'+ref.turn+'/closeout/day-relief-arrival',receipt:reliefArrival.receipt}:
+      completion?{kind:'granary-completion',matter:'p/'+ref.turn+'/closeout/day-granary-completion',receipt:completion.receipt}:
       chosen.verdict?{kind:'local-rejection',matter:'p/'+ref.turn+'/closeout/day-local-rejection',receipt:null}:
       rollover?{kind:'school-carry',matter:'p/'+ref.turn+'/closeout/day-school-carry',receipt:scope.schoolCarry.receipt}:
       {kind:'facets',matter:'p/'+ref.turn+'/closeout/day-note',receipt:null};
@@ -1657,6 +1676,8 @@
          global._memDayLocalRejectionPersistence?.(ref.g,ref.turn,ref.configured.verdict)!==day.localVerdictProof||
          canonical&&global._memDayLocalRejectionPersistence?.(canonical,ref.turn,ref.configured.verdict)!==day.localVerdictProof))
         throw message('REFEREE_SOURCE_CHANGED','本地原驳或其已核后果封盘前有变，未提交。');
+      if(day.granaryCompletionSource&&!TM.BuildingOrders.granaryCompletionRetained(ref.g,day.granaryCompletionSource,day.granaryCompletionAnnal,canonical))
+        throw message('REFEREE_SOURCE_CHANGED','义仓工竣原据不在封存账中，未写入。');
       if(day.reliefArrivalSource&&!R.ReliefGrant.arrivalRetained(ref.g,day.reliefArrivalSource,day.reliefArrivalAnnal,canonical))
         throw message('REFEREE_SOURCE_CHANGED','首期赈银原到账凭据封盘前有变，未提交。');
       if(day.caseStorySource&&!TM.Timeline.configuredDayRulingAnnalRetained(ref.g,day.caseStorySource,day.caseStory,canonical))

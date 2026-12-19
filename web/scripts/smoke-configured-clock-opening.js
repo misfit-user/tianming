@@ -1401,7 +1401,8 @@ async function run(mode){
  if(school)seedSchools(c,g,project,publicName,privateName,mode);
  const rejection=mode.startsWith('rejection-day-')?await signNativeLocalRejection(c,mode):null;
  const appointment=mode.startsWith('appoint-day-')?publishNativeCivilAppointment(c,mode):null;
- const newGranary=mode.startsWith('granary-start-')?publishNativeGranaryStart(c,mode):null;
+ const finishing=mode.startsWith('granary-finish-'),
+   newGranary=finishing||mode.startsWith('granary-start-')?publishNativeGranaryStart(c,finishing?'granary-start-positive':mode):null;
  const quota=mode.startsWith('quota-day-')?publishDayQuota(c,mode):null;
  const grant=mode.startsWith('grant-day-')?publishDayRelief(c,mode):null;
  const granary=mode.startsWith('granary-')&&!newGranary?await publishGranaryDefer(c,mode):null;
@@ -1494,8 +1495,8 @@ async function run(mode){
        const audit=JSON.parse(packet.messages[0].text);receipt=audit.receipt;
        assert.deepEqual(audit,{receipt,claim:fact,ledger:{field:'原旨义仓开工',paid:25,duration:2,completed:false}});
        assert.equal(cash(c.GM),before-25);assert.equal(rows(c.GM).length,1);assert.equal(rows(c.GM)[0].remainingTurns,2);
-       if(mode.endsWith('late'))c.GM.qijuHistory.find(r=>r._edictRef===e.id).accessPolicy='ruler';
-       return answer(JSON.stringify({accept:!mode.endsWith('denied'),receipt}));
+       if(!finishing&&mode.endsWith('late'))c.GM.qijuHistory.find(r=>r._edictRef===e.id).accessPolicy='ruler';
+       return answer(JSON.stringify({accept:finishing||!mode.endsWith('denied'),receipt}));
      }
      if(opts.id==='referee-chronicle'){
        stories++;
@@ -1505,7 +1506,7 @@ async function run(mode){
      const next=agenda.shift();
      return next?{...answer(''),assistant:{role:'assistant',toolCalls:[{id:'native-construction-'+(++serial),name:next[0],input:next[1]}]}}:answer('只核已证实开工。');
    };
-   if(mode.endsWith('canonical')){
+   if(!finishing&&mode.endsWith('canonical')){
      const write=db.saveManyAtomic;
      db.saveManyAtomic=function(...a){
        for(const x of a[0])rows(x.gameState.GM)[0].remainingTurns++;
@@ -1516,7 +1517,7 @@ async function run(mode){
    const pair=await read();
    assert.equal(unexpected,0);assert.equal(audits,1);
    assert.equal(JSON.stringify(c.GM.adminHierarchy.fa.divisions[1]),oldRegional);
-   if(!mode.endsWith('positive')){
+   if(!finishing&&!mode.endsWith('positive')){
      assert.equal(cash(c.GM),before);assert.equal(rows(c.GM).length,0);assert.equal(order(c.GM).status,'draft');
      assert.deepEqual(pair.slice(0,2),initial.slice(0,2));
      return console.log('PASS lost or declined construction proof restores stock, building, original case and both slots',mode);
@@ -1539,6 +1540,86 @@ async function run(mode){
    assert.equal(c.GM.turn,2);assert.equal(rows(c.GM).length,1);assert.equal(rows(c.GM)[0].status,'building');
    assert.equal(rows(c.GM)[0].remainingTurns,1);
    assert.equal(JSON.stringify(order(c.GM).receipt),receiptStill,'ordinary next month advances the original project without new construction payment');
+   if(finishing){
+     const manual=mode.endsWith('manual'),source=()=>c.GM.qijuHistory.find(r=>r._edictRef===e.id),
+       mark=G=>order(G)._nativeGranaryCompletion;
+     judge=configuredDayJudge(c,2,30,'',2);
+     page=open();assert(desk.select(page,label));await desk.click(page,label);assert.ifError(fixtureError);
+     const previous=await read();
+     assert.deepEqual(clocks(previous[0]),[2,30,30,3]);
+     assert.deepEqual(previous[0].gameState,previous[1].gameState);
+     assert.equal(rows(previous[0].gameState.GM)[0].remainingTurns,1);
+     assert(!mark(c.GM));
+     for(let d=31;d<=60;d++){
+       assert((await K.stepDay(c.GM,{silent:true,skipMonthly:manual&&d===60})).ok);
+       if(d<60)assert(!mark(c.GM));
+     }
+     if(manual)assert((await K.runMonthlySettlement(c.GM,{silent:true})).ok);
+     assert.equal(c.GM.turn,3);assert.equal(rows(c.GM).length,1);
+     assert.equal(rows(c.GM)[0].status,'completed');assert.equal(rows(c.GM)[0].appliedTurn,3);
+     assert.equal(JSON.stringify(order(c.GM).receipt),receiptStill);
+     if(manual){
+       assert(!mark(c.GM));assert.deepEqual((await read()).slice(0,2),previous.slice(0,2));
+       return console.log('PASS ordinary manual building completion cannot create native calendar historian proof');
+     }
+     const completion=mark(c.GM);
+     assert(completion,'real native day 60 of the original works requires its own exact completion witness');
+     assert.equal(completion.day,60);assert.equal(completion.turn,3);
+     assert.equal(completion.month,K.configuredMonthlyReceipt(c.GM));assert.equal(completion.order,key);
+     assert(!completion.annal);
+     const catalog=vm.runInContext('(function(turnTag,distinctVol){'+src('ui/adapter/archive.js')+';return catalog;})',c)(String,x=>x);
+     const archive=()=>catalog().filter(x=>x.type==='义仓工竣入史');
+     c.__newui={game:{perspective:desk.perspective}};
+     assert.equal(archive().length,0);
+     const restricted=mode.endsWith('private'),unproven=mode.endsWith('unproven');
+     if(restricted)source().accessPolicy='ruler';
+     if(unproven)delete order(c.GM)._nativeGranaryCompletion;
+     const base=configuredDayJudge(c,30,60,'',3);
+     const savedReal=JSON.stringify([c.GM.guoku,c.GM.neitang,rows(c.GM),order(c.GM).receipt]);let archived=0;
+     judge=(packet,opts)=>{
+       if(opts.id!=='referee-chronicle'||restricted||unproven)return base(packet,opts);
+       assert.equal(packet.tools.length,0);archived++;
+       const summary=JSON.parse(packet.messages[0].text);
+       assert.equal(summary.turn,3);assert.equal(summary.rows.length,1);
+       const item=summary.rows[0];
+       assert.match(item.fact,/第 60 日.*甲州义仓.*工竣/);assert.match(item.fact,/未记开仓|不作开仓|不记开仓/);
+       assert(!item.fact.includes(body));
+       if(mode.endsWith('late'))source().accessPolicy='ruler';
+       return answer(JSON.stringify({order:[item.id],style:'annal'}));
+     };
+     if(mode.endsWith('canonical')){
+       const save=db.saveManyAtomic;
+       db.saveManyAtomic=function(...args){
+         for(const x of args[0])rows(x.gameState.GM)[0].appliedTurn--;
+         return save.apply(this,args);
+       };
+     }
+     page=open();assert(desk.select(page,label));await desk.click(page,label);assert.ifError(fixtureError);
+     const final=await read();
+     assert.equal(unexpected,0);assert.equal(archived,restricted||unproven?0:1);
+     assert.equal(JSON.stringify([c.GM.guoku,c.GM.neitang,rows(c.GM),order(c.GM).receipt]),savedReal,
+       'later history never repeats the genuine earlier project charge or month work');
+     if(mode.endsWith('late')||mode.endsWith('canonical')){
+       assert.equal(archive().length,0);assert.deepEqual(final.slice(0,2),previous.slice(0,2));
+       return console.log('PASS later source or completion detail changes prevent the history write, not the completed native works',mode);
+     }
+     assert.deepEqual(final[0].gameState,final[1].gameState);assert.deepEqual(clocks(final[0]),[3,60,60,4]);
+     assert.equal(archive().length,restricted||unproven?0:1);
+     assert(await c.SaveManager.loadFromSlot(0));
+     assert.equal(archive().length,restricted||unproven?0:1);
+     if(archive().length){
+       assert.equal(archive()[0].when,'第 60 日');
+       const portable=c.TM.Referee.PublicHistory.portableWorld(final[0].gameState.GM);
+       assert(!mark(portable));assert.equal(rows(portable)[0].status,'completed');assert.equal(JSON.stringify(order(portable).receipt),receiptStill);
+       const originalPerspective=c.__newui.game.perspective;
+       c.__newui.game.perspective=()=>({previewing:true});
+       assert.equal(archive().length,0);
+       c.__newui.game.perspective=originalPerspective;
+       source().accessPolicy='ruler';assert.equal(archive().length,0);
+       assert.equal(rows(c.GM)[0].status,'completed');assert.equal(JSON.stringify(order(c.GM).receipt),receiptStill);
+     }
+     return console.log('PASS actual native completion flows to its own fixed public-source historian and physical reopen',mode);
+   }
    return console.log('PASS actual costed new granary paid once, starts native work, survives reopen and naturally advances at real month');
  }
  if(appointment){

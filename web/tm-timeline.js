@@ -800,9 +800,9 @@
       to:seal.to,proof:original.proof,receipt:JSON.stringify(stamp)});
     return token;
   }
-  function configuredDayReviewMemory(G,token,saved) {
+  function configuredDayReviewMemory(G,token,saved,onlyId) {
     var earlier=configuredReviewArchives.get(token);
-    if(G!==global.GM||!earlier||G._campaignId!==earlier.campaign||G.turn!==earlier.turn||
+    if(G!==global.GM||!earlier||(onlyId!==undefined&&earlier.id!==onlyId)||G._campaignId!==earlier.campaign||G.turn!==earlier.turn||
        G._timelineId!==earlier.timeline&&(G._parentTimelineId!==earlier.timeline||G._forkTurn!==earlier.turn)||
        G.playerCharacterId!==earlier.actor)return null;
     var unchanged=function(world){
@@ -920,7 +920,7 @@
     var old=source.length===1?source[0].playerInfo:null;
     return old?[old.characterId,old.factionId]:null;
   }
-  function _ordinaryPlayerReview(id) {
+  function _ordinaryPlayerReview(id,requireUnscheduled=true) {
     var G=global.GM,P=global.P,R=TM.Referee;
     if (G?.running!==true||!P||!G._campaignId||!G._timelineId||
         TM.RefereeRehearsalStorage?.name||R?.Rehearsal?.partition?.()||
@@ -932,13 +932,74 @@
     var day=TM.Clock?.humanScheduleDay?.(G),seat=R.Pending?.playerSeat?.(G),owner=_ordinaryReviewOwner(G,P);
     if(!Number.isSafeInteger(day)||!Number.isSafeInteger(day+30)||!seat?.ruler||!owner?.[0]||!owner[1]||
        seat.a.id!==owner[0]||seat.f.id!==owner[1]||R.Writes?.localLedgerOwner?.()!==seat.f) return null;
-    var view=openCaseReviewView(G,id);
+    var view=requireUnscheduled?openCaseReviewView(G,id):caseReviewView(G,id);
     if(!view)return null;
     var original=_ordinaryReviewSource(G,id,seat.f.id,false);
     if(!original)return null;
     return {G,P,gen:global._tmLoadGen||0,campaign:G._campaignId,line:G._timelineId,
       sid:G.sid,turn:G.turn,time:G._tmTime,clock:G.clock,day,actor:seat.a,side:seat.f,
       caseRow:original.row,notice:original.notice,view};
+  }
+  var dayRulingTickets=new WeakMap();
+  function _ordinaryDayRuling(id) {
+    var q=_ordinaryPlayerReview(id,false);
+    if(!q)return null;
+    var {G,view}=q,rec=_configuredDayReviewOriginal(G,CASE_REVIEW_PREFIX+id);
+    var h=rec?.h,stamp=h?.refereeReviewRead,c=G.clock;
+    var source=global.SaveManager?.configuredPhysicalParent?.(G),engine=global.CorruptionEngine;
+    if(!source?.token||!h||stamp?.schema!==2||stamp.turn!==G.turn||stamp.day!==c.lastInferenceDay||
+       stamp.sequence!==c.inferenceSeq||!_publicCaseDeadline(G,h)||G.timeline.pendingReview.some(x=>x?.id===h.id)||
+       !Array.isArray(G.corruption.history?.exposedCases)||G.corruption.history.exposedCases.some(x=>x?.id===id)||
+       G.evtLog.some(x=>x?.type==='朝代'&&x.ref===id)||q.caseRow._ordinaryDayCaseRuling||q.caseRow._refereePlayerRuling||
+       typeof engine?.applyCaseHandling!=='function'||typeof TM.AIChange?.WriteGuards?.runAtomicMutation!=='function')return null;
+    var template=engine.EXPOSURE_CASES.filter(x=>x?.id===q.caseRow.templateId);
+    var stock=template.length===1&&template[0].options,picks=[];
+    if(!Array.isArray(stock)||!Array.isArray(q.caseRow.options))return null;
+    for(var name of ['moderate','leave']){
+      var expected=stock.filter(x=>x?.id===name),option=q.caseRow.options.filter(x=>x?.id===name);
+      if(option.length===1&&expected.length===1&&engine.boundedPlayerCaseOption?.(option[0])===true&&
+         JSON.stringify(option[0])===JSON.stringify(expected[0]))picks.push({id:name,label:option[0].label});
+    }
+    return picks.length?{...q,engine,source,stamp,rawStamp:JSON.stringify(stamp),history:h,
+      original:rec.proof,month:c.monthlySeq,picks}:null;
+  }
+  async function confirmDayCaseRuling(token,choice,inView) {
+    var q=dayRulingTickets.get(token);dayRulingTickets.delete(token);
+    var picked=q?.picks.find(o=>o.id===choice);
+    var fail=reason=>({ok:false,reason});
+    if(!picked||typeof inView!=='function')return fail('没有本位真人确认的原案。');
+    var fields=['G','P','gen','campaign','line','sid','turn','time','clock','day','actor','side','caseRow','notice',
+      'engine','rawStamp','history','original','month'];
+    var current=()=>{
+      if(inView()!==true)return false;
+      var cur=_ordinaryDayRuling(q.view.id);
+      return !!cur&&fields.every(k=>cur[k]===q[k])&&cur.source.token===q.source.token&&
+        cur.picks.some(o=>o.id===choice&&o.label===picked.label);
+    };
+    if(!current())return fail('原案、原选项、日序或职掌已变，须重新核对。');
+    var proof=await global.TM_SaveDB?.verifyConfiguredDayReviewArchive?.(q.source.token,{
+      sid:q.sid,campaignId:q.campaign,timeline:q.source.timeline,turn:q.turn,actor:q.actor.id,
+      inferenceDay:q.stamp.day,sequence:q.stamp.sequence,monthlySeq:q.month
+    },current);
+    if(!proof||!current()||!configuredDayReviewMemory(q.G,proof,undefined,q.history.id))
+      return fail('最新自动封存无法核明此原签收，未处置；请核对主、镜原槽。');
+    var {G,view,turn,day}=q,id=view.id;
+    var result=TM.AIChange.WriteGuards.runAtomicMutation(()=>{
+      if(!current())return fail('原案已变，未处置。');
+      var landed=q.engine.applyCaseHandling(id,choice);
+      var found=_oneReviewRow(G.corruption.history.exposedCases,id);
+      var notes=G.evtLog.filter(x=>x?.type==='朝代'&&x.ref===id),note=notes[0];
+      if(!landed?.success||landed.case!==found||landed.option?.id!==choice||found?.status!=='resolved'||
+         found.resolvedTurn!==turn||found.resolvedAction!==choice||
+         notes.length!==1||note.turn!==turn||note.credibility!=='high'||note.text!=='「'+q.caseRow.name+'」：'+picked.label||
+         G.corruption.activeCases.some(x=>x?.id===id)||
+         _oneReviewRow(G.timeline.history,q.history.id)!==q.history||JSON.stringify(q.history.refereeReviewRead)!==q.rawStamp)
+        return fail('原吏治簿和签收未能同时核明；原处置未落。');
+      found._ordinaryDayCaseRuling={schema:1,campaign:q.campaign,timeline:q.line,actor:q.actor.id,faction:q.side.id,
+        case:id,turn,day,choice,receipt:q.stamp.receipt,readSequence:q.stamp.sequence};
+      return {ok:true,label:picked.label};
+    });
+    return result.ok?result:fail('未核明原处置；没有改动原案与账目。');
   }
   var PlayerCaseReview={
     canScheduleCaseReview:id=>!!_ordinaryPlayerReview(id),
@@ -963,7 +1024,17 @@
         ORDINARY_REVIEW_MATTER_PREFIX+q.turn+':'+q.actor.id+':'+q.view.id,scope);
       return result.ok?{ok:true,day:result.entry.day}:{ok:false,reason:result.reason};
     },
-    cancelCaseReview:token=>playerReviewTickets.delete(token)
+    cancelCaseReview:token=>playerReviewTickets.delete(token),
+    canRuleDayCase:id=>!!_ordinaryDayRuling(id),
+    prepareDayCaseRuling(id) {
+      var q=_ordinaryDayRuling(id);
+      if(!q)return null;
+      var token=Object.freeze({});
+      dayRulingTickets.set(token,q);
+      return {token,title:q.view.title,text:q.view.text,options:q.picks.map(x=>({...x}))};
+    },
+    confirmDayCaseRuling:confirmDayCaseRuling,
+    cancelDayCaseRuling:token=>dayRulingTickets.delete(token)
   };
 
   function schedule(G, spec) {

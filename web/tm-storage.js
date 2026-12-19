@@ -1896,6 +1896,23 @@ var TM_SaveDB = (function() {
       ids.every((key,i)=>_configuredRowMatches(pair.witnesses[i],latest[i],key,true));
   }
 
+  // Player-only use of the latest, already committed day receipt. Nothing
+  // in the ordinary/manual save or detached copy issues this disk capability.
+  async function verifyConfiguredDayReviewArchive(token,origin,live) {
+    var source=_configuredReadSources.get(token);
+    if(!source||!origin||typeof live!=='function'||!_archiveMutationAllowed()||
+       source.campaign!==origin.campaignId||source.turn!==origin.turn||source.timeline!==origin.timeline)return null;
+    try {
+      var pair=await _observeConfiguredPair(origin,live,'configured-review-verify-source');
+      if(!pair?.clock||pair.clock.day!==origin.inferenceDay||pair.clock.inferenceSeq!==origin.sequence||
+         pair.clock.monthlySeq!==origin.monthlySeq||pair.clock.actor!==origin.actor||
+         !_configuredRowMatches(source.witness,pair.slot,'slot_0'))return null;
+      var proof=_configuredDayReviewMemory(pair.slot,pair.mirror,pair.state.GM,pair.clock,
+        {fromDay:origin.inferenceDay,monthlySeq:origin.monthlySeq});
+      return proof&&await _configuredPairStill(pair,live,'configured-review-verify-final')?proof:null;
+    }catch(_){return null;}
+  }
+
   // Only a retired configured view uses this stricter reload path.
   async function readConfiguredLatestArchive(origin) {
     var pair=await _observeConfiguredPair(origin,()=>!_writeSafety,'configured-reopen-source');
@@ -2407,6 +2424,7 @@ var TM_SaveDB = (function() {
     isolationShelf: isolationShelf,
     configuredQuotaArchiveMatches: configuredQuotaArchiveMatches,
     readConfiguredLatestArchive: readConfiguredLatestArchive,
+    verifyConfiguredDayReviewArchive: verifyConfiguredDayReviewArchive,
     configuredLatestArchiveMatches: configuredLatestArchiveMatches,
     captureConfiguredTurnFence: captureConfiguredTurnFence,
     configuredDayProjectMemory: token=>_configuredFences.get(token)?.dayProjectMemory||null,

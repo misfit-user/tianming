@@ -63,24 +63,31 @@ export function createGuoshi({ root, game, onGo }) {
   }
 
   function clearReview() { review?.close('changed'); }
-  function openCaseSheet(id, ruling = false) {
+  function openCaseSheet(id, ruling = false, ordinary = false) {
     if (!opened || sel !== 'lizhi') return;
-    const original = ruling ? S.prepareCaseRuling(id) : S.prepareCaseReview(id);
+    const original = ordinary ? S.prepareDayCaseRuling(id) : ruling ? S.prepareCaseRuling(id) : S.prepareCaseReview(id);
     if (!original) { clearReview(); render(); return; }
     clearReview();
-    const content = h('div', h('p', original.text), h('p', ruling
+    const content = h('div', h('p', original.text), h('p', ordinary
+      ? '核对最新原双槽的签收后，所选只由本位真人亲批。写入本局原吏治簿，照常保存；裁判不会代选。' : ruling
       ? '所选写入原吏治簿，并随回合封卷。不会由裁判代选。'
       : '只定原弹章的复核日，不作案情裁决。若原案先失效，期限也随之作废。'));
     const choices = ruling ? original.options : original.dates.map(d => ({ ...d, label: num(d.days) + '日后' }));
-    const sheet = juan({ title: ruling ? '处置原案' : '立复核期', note: original.title, content,
+    let acting=false;
+    const sheet = juan({ title: ordinary ? '亲批已核原案' : ruling ? '处置原案' : '立复核期', note: original.title, content,
       actions: choices.map(option => ({
         label: option.label,
-        onclick: () => {
-          if (!opened || sel !== 'lizhi' || sheet !== review || sheet.closing) return;
-          const r = ruling ? S.confirmCaseRuling(original.token, option.id) : S.confirmCaseReview(original.token, option.days);
+        onclick: async () => {
+          const inView=()=>opened && sel==='lizhi' && sheet===review && !sheet.closing;
+          if (!inView() || acting) return;
+          acting=true;
+          const r = ordinary ? await S.confirmDayCaseRuling(original.token, option.id, inView)
+            : ruling ? S.confirmCaseRuling(original.token, option.id) : S.confirmCaseReview(original.token, option.days);
+          if(!inView())return;
           sheet.close('confirmed');
           let text = r?.reason || '未能核对原案。';
-          if (r?.ok && ruling) {
+          if(r?.ok&&ordinary)text='原吏治簿已记「'+r.label+'」。照常保存；没有改动原签收。';
+          else if (r?.ok && ruling) {
             text = '原吏治簿已记「' + r.label + '」' + (r.retired === 'scheduled' ? '，原复核排期已撤' :
               r.retired === 'reminder' ? '，已到的原提醒不再待办' : '') + '，待随回合封卷。';
           }
@@ -91,7 +98,8 @@ export function createGuoshi({ root, game, onGo }) {
       })),
       onClosing: () => {
         replaceChildren(content);
-        if (ruling) S.cancelCaseRuling(original.token); else S.cancelCaseReview(original.token);
+        if(ordinary)S.cancelDayCaseRuling(original.token);
+        else if (ruling) S.cancelCaseRuling(original.token); else S.cancelCaseReview(original.token);
         if (review?.closing) review = null;
       }
     });
@@ -179,9 +187,10 @@ export function createGuoshi({ root, game, onGo }) {
       case 'depts': return box(h('div.gs-depts', s.items.map((x) => h('p', h('span', x.label), dots(x.dots), h('b.' + (x.tone || 'plain'), digits(x.value)), h('em', x.trend)))));
       case 'list': return box(s.lead ? h('p.gs-note', digits(s.lead)) : null,
         s.items.length ? h('div.gs-list', s.items.map((x) => h('div' + (x.tone ? '.' + x.tone : ''), h('b', x.title), x.meta ? h('span', digits(x.meta)) : null, x.side ? h('small', digits(x.side)) : null,
-          x.review || x.ruling ? h('div.gs-case-actions',
+          x.review || x.ruling || x.dayRuling ? h('div.gs-case-actions',
             x.review ? h('button.gs-go', { type: 'button', onclick: () => { if (draw === rendered) openCaseSheet(x.review); } }, '立复核期') : null,
-            x.ruling ? h('button.gs-go', { type: 'button', onclick: () => { if (draw === rendered) openCaseSheet(x.ruling, true); } }, '处置原案') : null) : null)))
+            x.ruling ? h('button.gs-go', { type: 'button', onclick: () => { if (draw === rendered) openCaseSheet(x.ruling, true); } }, '处置原案') : null,
+            x.dayRuling ? h('button.gs-go', { type: 'button', onclick: () => { if (draw === rendered) openCaseSheet(x.dayRuling, true, true); } }, '亲批已核原案') : null) : null)))
           : h('p.gs-empty', s.empty || '无'));
       case 'alert': return box(h('div.gs-alert', s.lead ? h('b', digits(s.lead)) : null, s.lines.map((t) => h('p', digits(t))), s.note ? h('small', digits(s.note)) : null));
       case 'hints': return box(h('div.gs-hints', s.items.map(([t, go]) => h('button', { type: 'button', onclick: () => { if (onGo) { hide(); onGo(go); } } }, t))), s.note ? h('p.gs-note', s.note) : null);

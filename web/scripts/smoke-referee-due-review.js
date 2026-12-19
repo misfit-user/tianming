@@ -441,7 +441,8 @@ async function gaugesScreen(c){
     x?.children?.map(y=>button(y,k)).find(Boolean);
   const review=()=>button(root,'立复核期'),ruling=()=>button(root,'处置原案');
   view.show('lizhi');
-  return {review,ruling,content:()=>JSON.stringify(root),open(rule=false){(rule?ruling():review()).props.onclick();return w.at(-1);},windows:w,messages,
+  const ordinaryRuling=()=>button(root,'亲批已核原案');
+  return {review,ruling,ordinaryRuling,openOrdinary(){ordinaryRuling().props.onclick();return w.at(-1);},content:()=>JSON.stringify(root),open(rule=false){(rule?ruling():review()).props.onclick();return w.at(-1);},windows:w,messages,
     show:key=>view.show(key),hide:()=>view.hide(),emit,
     preview(v){previewing=v;emit('view:changed');}};
 }

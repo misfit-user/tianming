@@ -409,8 +409,8 @@ async function run(mode){
    }
    await desk.click(page,label);
    const result=await read();
-   const recap=mode.startsWith('review-read-recap-');
-   if(mode!=='review-read-positive'&&!recap){
+   const recap=mode.startsWith('review-read-recap-'),ruling=mode.startsWith('review-read-ruling-');
+   if(mode!=='review-read-positive'&&!recap&&!ruling){
      assert.deepEqual(result.slice(0,2),state.slice(0,2));
      assert.equal(c.GM.clock.inferenceSeq,0);assert(pending(c.GM));assert.equal(stamp(c.GM),undefined);
      assert.equal(JSON.stringify(original(c.GM)),beforeComplaint);assert.equal(unexpected,0);
@@ -428,11 +428,68 @@ async function run(mode){
      assert.equal(G.corruption.history.exposedCases.length,0);
    }
    const signed=JSON.stringify(stamp(c.GM));
-   const manual=mode==='review-read-recap-manual';
+   const manual=mode==='review-read-recap-manual'||mode==='review-read-ruling-manual';
    if(manual)assert(await c.SaveManager.saveToSlot(1));
    c.renderGameState=no;c.enterGame=no;assert(await c.SaveManager.loadFromSlot(manual?1:0));
    assert.equal(JSON.stringify(stamp(c.GM)),signed);assert(!pending(c.GM));
    assert(!c.TM.Timeline.openCaseReviewView(c.GM,review.original.id));
+   if(ruling){
+     const {gaugesScreen}=require('./smoke-referee-due-review'),ui=await gaugesScreen(c),actor=c.GM;
+     const select=page=>page.opts.actions.find(a=>a.label==='查办首恶').onclick();
+     const record=()=>c.GM.corruption.history.exposedCases.filter(r=>r.id===review.original.id);
+     const notice=()=>c.GM.evtLog.filter(r=>r.type==='朝代'&&r.ref===review.original.id);
+     if(manual){
+       assert(!ui.ordinaryRuling(),'copy without its physical configured proof cannot open ordinary ruling');
+       assert.equal(wires,10);return console.log('PASS ordinary ruling authority is not portable to a manual copy');
+     }
+     assert(ui.ordinaryRuling(),'original seat can now explicitly act after the actual committed read');
+     const page=ui.openOrdinary();
+     assert(!JSON.stringify(page.opts.content).includes(review.original.evidence));
+     assert.match(JSON.stringify(page.opts.content),/真人亲批/);
+     assert.equal(record().length,0);assert.equal(notice().length,0);
+     if(mode==='review-read-ruling-stale')original(actor).amount++;
+     if(mode==='review-read-ruling-date')assert((await K.stepDay(actor,{silent:true})).ok);
+     const corruption=JSON.stringify(actor.corruption),authority=JSON.stringify(actor.huangwei);
+     if(mode==='review-read-ruling-atomic'){
+       const engine=c.CorruptionEngine,apply=engine.applyCaseHandling;
+       engine.applyCaseHandling=function(...a){
+         const out=apply.apply(this,a);
+         assert(out?.success);
+         out.case.resolvedAction='different-result'; // the real writer already touched its stock; failed verification must roll it all back
+         return out;
+       };
+     }
+     if(mode==='review-read-ruling-private')actor.evtLog.find(e=>e.type==='告状'&&e.ref===review.original.id).accessPolicy='ruler';
+     if(mode==='review-read-ruling-mirror'){
+       const saved=structuredClone(result[0].gameState);stamp(saved.GM).receipt='r999';
+       assert(await disk.api.save('autosave',saved,{turn:1,type:'auto',campaignId:g._campaignId,timelineId:g._timelineId}));
+     }
+     if(mode==='review-read-ruling-view'){
+       const verify=db.verifyConfiguredDayReviewArchive;
+       let release,entered;const hold=new Promise(r=>release=r),seen=new Promise(r=>entered=r);
+       db.verifyConfiguredDayReviewArchive=async function(...args){entered();await hold;return verify.apply(this,args);};
+       const finishing=select(page);await seen;ui.preview(true);ui.preview(false);release();await finishing;
+     }else await select(page);
+     if(mode!=='review-read-ruling-positive'){
+       assert.equal(record().length,0);assert.equal(notice().length,0);assert.equal(original(c.GM).status,'pending');
+       if(mode==='review-read-ruling-atomic'){
+         assert.equal(JSON.stringify(c.GM.corruption),corruption);assert.equal(JSON.stringify(c.GM.huangwei),authority);
+       }
+       assert.equal(JSON.stringify(stamp(c.GM)),signed);assert.equal(wires,10);assert.equal(unexpected,0);
+       return console.log('PASS prior case not adjudicated if actual source or view changes',mode);
+     }
+     await select(page); // stale or repeated click has no further effect
+     assert.equal(record().length,1);assert.equal(notice().length,1);
+     const info=record()[0];assert.equal(info.resolvedAction,'moderate');assert.equal(info.resolvedTurn,1);
+     assert.equal(info._ordinaryDayCaseRuling.receipt,JSON.parse(signed).receipt);
+     assert.equal(info._ordinaryDayCaseRuling.day,5);
+     assert.equal(original(c.GM),undefined);assert.equal(JSON.stringify(stamp(c.GM)),signed);
+     assert.equal(wires,10);assert.deepEqual((await read()).slice(0,2),result.slice(0,2),'this human action does not rewrite the original auto pair');
+     assert(await c.SaveManager.saveToSlot(1));assert(await c.SaveManager.loadFromSlot(1));
+     assert.equal(record().length,1);assert.equal(notice().length,1);
+     assert.equal(JSON.stringify(stamp(c.GM)),signed);assert.equal(unexpected,0);
+     return console.log('PASS actual ordinary human adjudication after original paired acknowledgement stays recorded after real save and reopen');
+   }
    assert((await K.stepDay(c.GM,{silent:true})).ok);
    if(manual){
      page=open();assert(!desk.select(page,label),'manual copy of receipt lacks exact paired configured authority');

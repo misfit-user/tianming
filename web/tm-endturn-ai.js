@@ -3556,40 +3556,53 @@
       ns.recordSc1FinalDiagnostics(_sc1Finalized.diagnostics);
       // Keep optional original recall out of the base, compression, diagnostics
       // and replay/continuation bodies. Prepare it afresh at each actual send.
-      var _schoolWorld=GM;
-      var _prepareSchoolWire=_schoolWorld?._refereeMonthSchoolCarry?.schema===1 ? async function(body) {
-        var timer;
+      var _recallWorld=GM,_recallRef=global.TM?.Referee;
+      var _schoolRecall=_recallWorld?._refereeMonthSchoolCarry?.schema===1;
+      var _civilRecall=_recallRef?.PublicHistory?.hasLegacyCivilRecall?.(_recallWorld);
+      var _prepareRecallWire=(_schoolRecall||_civilRecall) ? async function(body) {
+        async function bounded(prepare){
+          var timer;
+          try {
+            return await Promise.race([Promise.resolve().then(prepare),
+              new Promise(resolve=>{timer=setTimeout(()=>resolve(null),350);})]);
+          } catch (_) { return null; }
+          finally { clearTimeout(timer); }
+        }
         try {
-          // Local note is optional. A slow archive must leave time for the
-          // ordinary wire itself, not turn into a second network prerequisite.
-          var read=await Promise.race([
-            global.TM?.Referee?.ProjectProgress?.prepareLegacySchoolRecall?.(_schoolWorld),
-            new Promise(resolve=>{timer=setTimeout(()=>resolve(null),350);})
+          // Each optional note has bounded time and its own authoritative
+          // read before and after other async work. A missing one is not
+          // a transport failure, and the ordinary packet remains intact.
+          var readers=await Promise.all([
+            _schoolRecall?bounded(()=>_recallRef.ProjectProgress?.prepareLegacySchoolRecall?.(_recallWorld)):null,
+            _civilRecall?bounded(()=>_recallRef.PublicHistory?.prepareLegacyCivilRecall?.(_recallWorld)):null
           ]);
-          if(!read)return null;
+          if(!readers.some(Boolean))return null;
           return function(){
             try {
-              var note=read();
-              if(!note)return null;
               var i=body.messages.findIndex(m=>m?.role==='user'&&typeof m.content==='string');
               if(i<0)return null;
               var original=body.messages[i].content,anchor='=== state_board 结束 ===';
-              var at=original.indexOf(anchor);
+              var at=original.indexOf(anchor),included=[],payload=null;
               at=at<0?0:at+anchor.length;
-              var messages=body.messages.slice();
-              messages[i]={...messages[i],content:original.slice(0,at)+'\n'+note+'\n'+original.slice(at)};
-              var candidate={...body,messages};
-              // Optional input must not consume reserved output, break the final
-              // ceiling, or displace any part of the already-audited base.
-              return ns.measureSc1Request(candidate,_sc1FinalBudgetOptions).ok?JSON.stringify(candidate):null;
+              // A new optional note must not displace the original school
+              // recall, any base text, or reserved output. Check each note.
+              for(var read of readers){
+                var note;
+                try{note=typeof read==='function'?read():null;}catch(_){continue;}
+                if(!note)continue;
+                var next=included.concat(note),messages=body.messages.slice();
+                messages[i]={...messages[i],content:original.slice(0,at)+'\n'+next.join('\n')+'\n'+original.slice(at)};
+                var candidate={...body,messages};
+                if(ns.measureSc1Request(candidate,_sc1FinalBudgetOptions).ok){included=next;payload=JSON.stringify(candidate);}
+              }
+              return payload;
             } catch (_) { return null; }
           };
         } catch (_) { return null; }
-        finally { clearTimeout(timer); }
       }:null;
       var _sc1OrdinaryOptions=function(label){
         var options=ns.sc1ProductionCallOptions(label,_sc1OverflowReducer);
-        if(_prepareSchoolWire)options._prepareSc1SchoolWire=_prepareSchoolWire;
+        if(_prepareRecallWire)options._prepareSc1RecallWire=_prepareRecallWire;
         return options;
       };
       var _sc1Limit = typeof _aiTotalResponseTimeout==='function' ? _aiTotalResponseTimeout({tier:'primary'}) : 0;
@@ -3606,7 +3619,7 @@
           var _sc1AttemptOptions = global.TM&&TM.RecoveryAdapters ? TM.RecoveryAdapters.beginNormal(Object.assign({id:'sc1'},_sc1PolicyForStream)) : {};
           c1 = await callAIBodyStream(_sc1Body, {
             id:'sc1', _normalRecoveryTicket:_sc1AttemptOptions._normalRecoveryTicket,
-            _prepareSc1SchoolWire:_prepareSchoolWire,
+            _prepareSc1RecallWire:_prepareRecallWire,
             priority: 'critical',
             timeoutMs: _sc1PolicyForStream.timeoutMs,
             onChunk: function(text) {

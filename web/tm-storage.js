@@ -1937,6 +1937,23 @@ var TM_SaveDB = (function() {
     }catch(_){return false;}
   }
 
+  async function verifyConfiguredLegacyCivilArchive(token,origin,live) {
+    const source=_configuredReadSources.get(token);
+    if(!source||!origin||typeof live!=='function'||!_archiveMutationAllowed()||
+       source.campaign!==origin.campaignId||source.turn!==origin.turn||source.timeline!==origin.timeline)return false;
+    try{
+      const pair=await _observeConfiguredPair(origin,live,'configured-legacy-civil-source'),c=pair?.clock;
+      if(!c||c.timeline!==origin.timeline||c.turn!==origin.turn||c.actor!==origin.actor||
+         c.day!==origin.day||c.lastInferenceDay!==c.day||c.inferenceSeq!==origin.sequence||c.monthlySeq!==origin.month||
+         !_configuredRowMatches(source.witness,pair.slot,'slot_0'))return false;
+      const seal=pair.slot._configuredDaySeal,history=globalThis.TM?.Referee?.PublicHistory;
+      if(!seal||JSON.stringify(seal)!==JSON.stringify(pair.mirror._configuredDaySeal)||
+         seal.sequence!==origin.sequence||seal.to!==origin.day||origin.proofs==='[]'||
+         history?.legacyCivilArchiveProof?.(pair.state.GM,origin.today)!==origin.proofs)return false;
+      return await _configuredPairStill(pair,live,'configured-legacy-civil-final');
+    }catch(_){return false;}
+  }
+
   async function verifyConfiguredDayReviewArchive(token,origin,live) {
     var source=_configuredReadSources.get(token);
     if(!source||!origin||typeof live!=='function'||!_archiveMutationAllowed()||
@@ -2465,6 +2482,7 @@ var TM_SaveDB = (function() {
     readConfiguredLatestArchive: readConfiguredLatestArchive,
     verifyConfiguredDayReviewArchive: verifyConfiguredDayReviewArchive,
     verifyConfiguredLegacySchoolArchive:verifyConfiguredLegacySchoolArchive,
+    verifyConfiguredLegacyCivilArchive:verifyConfiguredLegacyCivilArchive,
     configuredLatestArchiveMatches: configuredLatestArchiveMatches,
     captureConfiguredTurnFence: captureConfiguredTurnFence,
     configuredDayProjectMemory: token=>_configuredFences.get(token)?.dayProjectMemory||null,

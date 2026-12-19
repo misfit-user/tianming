@@ -460,28 +460,28 @@ function _tmBuildCorsRelayInit(targetHref, options) {
 }
 async function _tmFetchWebWithCorsRelay(resource, options) {
   var beforeWire=options && options._beforeWire, proof=options && options._refereeWireProof;
-  var prepareSchool=options && options._prepareSc1SchoolWire;
-  if (beforeWire || proof || prepareSchool) {
-    options=Object.assign({},options);delete options._beforeWire;delete options._refereeWireProof;delete options._prepareSc1SchoolWire;
+  var prepareRecall=options && options._prepareSc1RecallWire;
+  if (beforeWire || proof || prepareRecall) {
+    options=Object.assign({},options);delete options._beforeWire;delete options._refereeWireProof;delete options._prepareSc1RecallWire;
   }
   // Enforce the confirmed exchange before every actual send, including CORS fallback.
   // An ordinary request on the same route has no turn proof.
   var refereeRoute=globalThis.TM?.Referee?.Turn?.configuredTransportRoute?.();
   function send(url,init) {
-    function transmit(school) {
+    function transmit(recall) {
       if(typeof beforeWire==='function')beforeWire();
-      if(prepareSchool&&options?.signal?.aborted)throw _aiCancelledError(options.signal);
+      if(prepareRecall&&options?.signal?.aborted)throw _aiCancelledError(options.signal);
       if(refereeRoute){
         if(options?.signal?.aborted)throw options.signal.reason || Object.assign(new Error('request stopped'),{code:'AI_ABORTED'});
         // The opted-in request must not follow an unconfirmed redirect.
         init=Object.assign({},init,{redirect:'error'});
         refereeRoute.beforeSend(resource,options?.headers,proof);
       }
-      var scoped=typeof school==='function'?school():null;
+      var scoped=typeof recall==='function'?recall():null;
       return fetch(url,typeof scoped==='string'?Object.assign({},init,{body:scoped}):init);
     }
     // Refresh separately for direct/relay wire sends; never reuse their bytes.
-    return typeof prepareSchool==='function'?prepareSchool().then(transmit):transmit(null);
+    return typeof prepareRecall==='function'?prepareRecall().then(transmit):transmit(null);
   }
   if (!_tmIsWebBrowserContext()) return send(resource, options);
   var proxyUrl = refereeRoute ? refereeRoute.relay : _tmGetWebCorsProxyUrl();
@@ -585,13 +585,13 @@ async function _tmAIFetch(resource, options) {
     // native connect/read waits. Never retry via browser fetch after sending a POST.
     Promise.resolve().then(function() {
       if(settled)return;
-      function transmit(school) {
+      function transmit(recall) {
         if(settled)return;
         if (typeof options._beforeWire==='function')options._beforeWire();
-        var scoped=typeof school==='function'?school():null;
+        var scoped=typeof recall==='function'?recall():null;
         return request(typeof scoped==='string'?Object.assign({},nativeOptions,{data:scoped}):nativeOptions);
       }
-      return typeof options._prepareSc1SchoolWire==='function'?options._prepareSc1SchoolWire().then(transmit):transmit(null);
+      return typeof options._prepareSc1RecallWire==='function'?options._prepareSc1RecallWire().then(transmit):transmit(null);
     }).then(function(result) {
       if (settled) return;
       if (!result || !Number.isInteger(result.status) || result.status < 200 || result.status > 599) {
@@ -710,8 +710,8 @@ async function _callAIMessagesStreamDirect(messages, maxTok, opts) {
         body: JSON.stringify(_bodyCore),
         signal: ctrl.signal, timeoutMs: streamTimeout, waitForCompleteResponse: true, totalResponseTimeoutMs: _aiTotalResponseTimeout(opts)
       };
-      if (typeof _tmAIFetch === 'function' && _finalizedBody && opts.id === 'sc1' && typeof opts._prepareSc1SchoolWire === 'function') {
-        init._prepareSc1SchoolWire=function(){return opts._prepareSc1SchoolWire(_bodyCore);};
+      if (typeof _tmAIFetch === 'function' && _finalizedBody && opts.id === 'sc1' && typeof opts._prepareSc1RecallWire === 'function') {
+        init._prepareSc1RecallWire=function(){return opts._prepareSc1RecallWire(_bodyCore);};
         init._beforeWire=opts._streamGuard;
       }
       return Promise.race([(typeof _tmAIFetch === 'function' ? _tmAIFetch : fetch)(url, init), streamDeadline]);

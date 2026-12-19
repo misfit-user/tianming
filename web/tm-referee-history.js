@@ -242,7 +242,7 @@
         return null;
       fact='第 '+o.day+' 日，'+d.name+'依原旨登记三日春市，岁入乘数加一成，原定第 '+record.effect.expiresDay+' 日止。';
     }
-    return {kind,lane,record,o,edict,fact};
+    return {kind,lane,record,row,o,edict,fact,paper:e,ink:n,where:d};
   }
   function stageNativeCivilAnnal(ctx,kind,edict,win,matter,receipt){
     const ref=R.Turn?.current?.(ctx),selected=ref?.configured,g=ref?.g;
@@ -299,6 +299,75 @@
       out.push({id:'native-civil-annal:'+a.sequence,day:a.day,turn:a.turn,title:x.lane.title,text:x.fact});
     }
     return out.sort((a,b)=>b.day-a.day).slice(0,20);
+  }
+  // Ordinary SC1 may receive only a fact still in force, not an archive
+  // of instructions. This proof is also rebuilt from the two saved bodies.
+  function legacyCivilEntries(g,today){
+    if(!Number.isSafeInteger(today)||today<1||g?.clock?.enabled!==true)return [];
+    const items=Object.keys(dayCivilLanes).flatMap(kind=>nativeCivilItems(g,kind).filter(x=>x.record?.annal).map(x=>({kind,...x})));
+    if(!items.length)return [];
+    const places=global.TM.TaxPolicy?.catalog?.(g)||[], out=[];
+    for(const {kind,record} of items){
+      const a=record.annal,x=civilAnnalSource(g,kind,record.origin?.edict);
+      if(x?.record!==record||!validCivilAnnal(g,x,a)||today<a.day||
+         items.filter(it=>it.record.annal.sequence===a.sequence).length!==1)continue;
+      // Only wire present, exact closeout proof; archive UI may retain old
+      // proven entries after the short in-game memory ages out.
+      const closeouts=rows(g._aiMemory).filter(n=>n?._refereeDayCloseout?.sequence===a.sequence);
+      if(closeouts.length!==1||!sourceIsUnrestricted(closeouts[0])||
+         !sourceIsUnrestricted(closeouts[0]._refereeDayCloseout))continue;
+      const found=places.filter(p=>p.id===x.o.region),place=found.length===1&&found[0].node;
+      if(!place||place.name!==x.where.name||place.factionId!==x.o.side||!sourceIsUnrestricted(place,{censusPlace:true}))continue;
+      const keys=['id','name','owner','currentOwner','controller','factionId','ownerFactionId',
+        'controllerFactionId','sovereignFactionId','occupiedBy','mapRegionId','mapAccounting'];
+      const binding=keys.map(k=>place[k]);
+      if(JSON.stringify(binding)!==JSON.stringify(keys.map(k=>x.where[k])))continue;
+      let effect=null;
+      if(kind==='land-tax'){
+        // Detached archive bodies do not use the live TaxPolicy calendar.
+        // The actual day is known, and a later overlapping rule can make
+        // this old registration a poor description of the current rate.
+        const applicable=row=>row&&row.status==='active'&&row.startDay<=today&&(row.endDay===null||today<row.endDay);
+        const taxes=rows(g.fiscalConfig?.taxPolicies),at=taxes.indexOf(x.row);
+        if(at<0||!found[0].allowed||!applicable(x.row)||taxes.slice(at+1).some(p=>applicable(p)&&
+           rows(p.regionKeys).some(id=>found[0].keys.includes(id))&&
+           (p.taxIds?.length?rows(p.taxIds).some(id=>x.row.taxIds.includes(id)):['land','all'].includes(p.taxKind))))continue;
+      }else{
+        const list=rows(place.statusEffects).filter(f=>f?.id===record.effect.id);
+        if(today>=record.effect.expiresDay||today<record.effect.startDay||list.length!==1||
+           !sourceIsUnrestricted(list[0])||JSON.stringify(list[0])!==JSON.stringify(record.effect))continue;
+        effect=list[0];
+      }
+      out.push({sequence:a.sequence,text:x.fact,proof:JSON.stringify([kind,x.row,x.paper,x.ink,binding,effect,closeouts[0]])});
+    }
+    return out.sort((a,b)=>b.sequence-a.sequence).slice(0,2);
+  }
+  function hasLegacyCivilRecall(g){
+    return Object.keys(dayCivilLanes).some(kind=>nativeCivilItems(g,kind).some(x=>x.record?.annal));
+  }
+  function legacyCivilArchiveProof(g,today){
+    return JSON.stringify(legacyCivilEntries(g,today).map(x=>x.proof));
+  }
+  async function prepareLegacyCivilRecall(g){
+    const TM=global.TM,p=global.P,gen=global._tmLoadGen,db=global.TM_SaveDB;
+    if(g!==global.GM||!g?.running||!g.clock?.enabled||g._loadHydrationPending||global._tmActiveLoadTransaction||
+       TM.RefereeRehearsalStorage?.name||R.Rehearsal?.partition?.()||
+       TM.Endturn?.SaveReconcile?.archiveWritesBlocked?.()||typeof db?.verifyConfiguredLegacyCivilArchive!=='function')return null;
+    const today=g._tmTime?.currentDay,turn=g.turn,day=g.clock.lastInferenceDay,sequence=g.clock.inferenceSeq,month=g.clock.monthlySeq;
+    const parent=global.SaveManager?.configuredPhysicalParent?.(g),view=legacyCivilEntries(g,today);
+    if(!parent?.token||!view.length||!Number.isSafeInteger(day)||day>=today||!Number.isSafeInteger(sequence)||sequence<1)return null;
+    const proofs=JSON.stringify(view.map(x=>x.proof)),actor=g.playerCharacterId,campaign=g._campaignId;
+    const current=()=>global.GM===g&&global.P===p&&global._tmLoadGen===gen&&global.TM_SaveDB===db&&
+      global.SaveManager?.configuredPhysicalParent?.(g)?.token===parent.token&&
+      global.__newui?.game?.perspective?.()?.previewing===false&&
+      !TM.Endturn?.SaveReconcile?.archiveWritesBlocked?.()&&g.playerCharacterId===actor&&g._campaignId===campaign&&
+      g.turn===turn&&g._tmTime?.currentDay===today&&g.clock?.lastInferenceDay===day&&
+      g.clock.inferenceSeq===sequence&&g.clock.monthlySeq===month&&legacyCivilArchiveProof(g,today)===proofs;
+    if(!current())return null;
+    const ok=await db.verifyConfiguredLegacyCivilArchive(parent.token,{sid:g.sid,campaignId:campaign,
+      timeline:parent.timeline,turn,actor,today,day,sequence,month,proofs},current);
+    if(!ok||!current())return null;
+    return ()=>current()?'【原档已核民生·只读】'+view.map(x=>x.text).join(' ')+' 这些原政策仍在效，不是本次新指令，不另登记或记为今日新办。':'';
   }
   function stripNativeCivilAnnalProofs(g){
     const book=g?.fiscalConfig,taxes=book?.taxPolicies,markets=g?._nativeMarketReceipts;
@@ -447,5 +516,5 @@
       global.TM.PoliticalActions?.hasRefereeCustody(p))out.add(p.sourceId+':0');
     return out;
   }
-  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,stripNativeAnnalProofs,hasConfiguredQuotaAudit,withdrawConfiguredQuotaAudits,isCourierReply,isCourierReplyCue,restrictedActions,privateAnnal,stagePersonal,personalRetained,readPersonal,sourceIsUnrestricted,stageNativeCivilAnnal,nativeCivilAnnalRetained,readNativeCivilAnnals};
+  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,stripNativeAnnalProofs,hasConfiguredQuotaAudit,withdrawConfiguredQuotaAudits,isCourierReply,isCourierReplyCue,restrictedActions,privateAnnal,stagePersonal,personalRetained,readPersonal,sourceIsUnrestricted,stageNativeCivilAnnal,nativeCivilAnnalRetained,readNativeCivilAnnals,hasLegacyCivilRecall,legacyCivilArchiveProof,prepareLegacyCivilRecall};
 })(typeof window!=='undefined'?window:globalThis);

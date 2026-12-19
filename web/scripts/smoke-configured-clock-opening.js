@@ -1060,6 +1060,86 @@ async function publishSpringMarket(c,mode){
  const measure=(baseline=false)=>leaves().map(d=>calc(baseline?{...d,statusEffects:d.statusEffects.filter(x=>x.id!=='native-market:'+e.id)}:d));
  return {e,ink,leaves,measure,E,form};
 }
+async function ordinaryCivilRecall(c,mode,source,{read,disk,offlineAsset,checkOutward}){
+ const g=c.GM,market=mode.startsWith('market-'),rest=mode.split('-legacy-')[1];
+ const hide=()=>g.qijuHistory.find(q=>q._edictRef===source.e.id).accessPolicy='ruler';
+ const K=c.TM.Clock;
+ if(rest==='mirror'){
+   const mirror=(await read())[0],changed=structuredClone(mirror.gameState);
+   changed.GM.fiscalConfig.taxPolicies[0].endDay++;
+   assert(await disk.api.save('autosave',changed,{turn:mirror.turn,type:'auto',campaignId:mirror.campaignId,timelineId:mirror.timelineId}));
+ }
+ if(rest==='private')hide();
+ const last=rest==='expired'?4:2;
+ for(let d=2;d<=last;d++)assert((await K.stepDay(g,{silent:true,hasKey:false})).ok,'actual ordinary day '+d);
+ if(rest==='superseded'){
+   const restore='甲州恢复田赋。';
+   source.E.applyPolished(restore,'replace');source.E.clearDraft();source.form.value='';
+   assert.equal(g.edicts.at(-1).text,restore);
+ }
+ const compressed=rest.startsWith('compressed-'),retry=rest==='retry-private';
+ c.P.ai={key:'fixture-only',url:'http://localhost/never-called',model:'gpt-4o-mini',stream_sc1:false};
+ Object.assign(c.P.conf,{agentModeEnabled:false,analysisDepth:'lite'});
+ c._runPreSubmitPartyClassCalibration=async()=>{}; // Isolate the actual ordinary SC1, not an unrelated legacy supplement.
+ const memory='普通旧状态盘回读观测';
+ g._stateBoard={turn:g.turn-1,mood:memory,open_loops:[],unfulfilled_promises:[]};
+ const old=openNormalDesk(c),physical=(await read()).slice(0,2),sent=[];
+ c.__newui={game:{perspective:old.perspective}};
+ assert(c.SaveManager.configuredPhysicalParent(g)?.token);
+ const marker='原档已核民生·只读',fact=market?'登记三日春市，岁入乘数加一成':'登记田赋全免，原定第 31 日恢复原规';
+ let release,entered,compressCalls=0,restoredAtWire;
+ const waiting=new Promise(r=>{entered=r;}),allowCompression=new Promise(r=>{release=r;});
+ if(compressed){
+   g.guoku.sourcesDetail={tianfu:[{name:'民生财政压缩例'.repeat(245),amount:10000}]};
+   g.guoku.expensesDetail={fenglu:[{name:'民生支用压缩例'.repeat(245),amount:10000}]};
+   const budget=c.checkPromptTokenBudget;
+   c.checkPromptTokenBudget=(prompt,...args)=>{
+     const measured=budget(prompt,...args);
+     return prompt.includes('帑廪·收源细目：')&&prompt.includes('帑廪·支用细目：')?{...measured,status:'critical'}:measured;
+   };
+ }
+ c.fetch=async(url,req)=>{
+   const asset=offlineAsset(url,req);if(asset)return asset;
+   if(!String(url).startsWith('http://localhost/never-called')){
+     checkOutward(url);throw Object.assign(Error('no external request in the native civil fixture'),{name:'AbortError',code:'AI_ABORTED'});
+   }
+   const packet=JSON.parse(req.body),wire=JSON.stringify(packet.messages);
+   if(String(packet.messages[0].content).includes('财政民心摘要史官')){
+     assert(compressed);compressCalls++;assert(!wire.includes(marker));
+     entered();await allowCompression;
+     return new Response(JSON.stringify({choices:[{message:{content:'固定民生财政压缩观测。'.repeat(14)},finish_reason:'stop'}]}),{status:200,headers:{'content-type':'application/json'}});
+   }
+   if(wire.includes(memory)){
+     sent.push(wire);
+     if(rest==='superseded'){
+       const restored=g.fiscalConfig.taxPolicies.at(-1);
+       restoredAtWire=[restored.operation,source.assess()[0]];
+     }
+     if(retry&&sent.length===1){hide();return new Response('local temporary reply',{status:503});}
+   }
+   throw Object.assign(Error('stop after the real first ordinary SC1 packet'),{name:'AbortError',code:'AI_ABORTED'});
+ };
+ const running=old.normalAdvance({court:false});
+ if(compressed){
+   await Promise.race([waiting,running.then(()=>assert.fail('did not reach actual fiscal compression'))]);
+   assert.equal(sent.length,0);if(rest==='compressed-private')hide();release();
+ }
+ await running;
+ assert.equal(compressCalls,compressed?1:0);assert.equal(sent.length,retry?2:1);
+ if(rest==='superseded'){
+   assert.equal(restoredAtWire?.[0],'restore');assert(restoredAtWire[1]>0);
+ }
+ const authorized=['positive','compressed-positive','retry-private'].includes(rest);
+ for(const [i,wire] of sent.entries()){
+   assert.equal(wire.split(marker).length-1,authorized&&i===0?1:0);
+   if(authorized&&i===0){assert(wire.includes(fact));assert(wire.includes('不是本次新指令'));}
+   assert(wire.includes(memory));assert(!wire.includes(source.e.id)&&!wire.includes('_nativeLandRelief.annal')&&!wire.includes('_refereeDayCloseout'));
+   if(compressed)assert(wire.includes('固定民生财政压缩观测'));
+ }
+ assert.deepEqual((await read()).slice(0,2),physical,'stopping at the actual provider packet cannot renew a policy or either save');
+ assert(!old.notices.some(([event])=>event==='game:advanced'));
+ console.log('PASS real ordinary SC1 includes only a still-authorized audited civil fact',mode);
+}
 function civilArchive(c,desk){
  c.__newui={game:{perspective:desk.perspective}};
  const catalog=vm.runInContext('(function(turnTag,distinctVol){'+src('ui/adapter/archive.js')+';return catalog;})',c)(String,x=>x);
@@ -1480,6 +1560,9 @@ async function run(mode){
    if(mode==='market-annal-copy')await civilPortable(c,db,read,[mirror,primary],archives,'spring-market',r.annal);
    else assert(await c.SaveManager.loadFromSlot(0));
    assert.equal(archives().length,1);
+   if(mode.startsWith('market-recall-legacy-')){
+     await ordinaryCivilRecall(c,mode,market,{read,disk,offlineAsset,checkOutward:()=>unexpected++});assert.equal(unexpected,0);return;
+   }
    if(mode==='market-annal-privacy'){
      const effect=market.leaves()[0].statusEffects.find(n=>n.id===r.effect.id);
      effect._confidential=true;assert.equal(archives().length,0);delete effect._confidential;
@@ -1575,6 +1658,9 @@ async function run(mode){
    if(mode==='tax-annal-copy')await civilPortable(c,db,read,[mirror,primary],archives,'land-tax',policy._nativeLandRelief.annal);
    else assert(await c.SaveManager.loadFromSlot(0));
    assert.equal(archives().length,1);
+   if(mode.startsWith('tax-recall-legacy-')){
+     await ordinaryCivilRecall(c,mode,tax,{read,disk,offlineAsset,checkOutward:()=>unexpected++});assert.equal(unexpected,0);return;
+   }
    if(mode==='tax-annal-privacy'){
      desk.borrow(true);assert.equal(archives().length,0);desk.borrow(false);assert.equal(archives().length,1);
      const cur=c.GM,ink=cur.qijuHistory.find(x=>x._edictRef===tax.e.id),e=cur.edicts.find(x=>x.id===tax.e.id),p=cur.fiscalConfig.taxPolicies[0];

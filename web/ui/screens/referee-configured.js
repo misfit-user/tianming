@@ -43,6 +43,15 @@ export function openConfiguredTurn(game,offer,refresh=()=>{},openDeviceSetup,ope
       catch(_){result={state:'unconfirmed'};}
       progress.close('done');done();
       if(!offer.mayPresent(result))return;
+      const provider=result?.state==='rolled-back'?result.providerStop:null;
+      const stage={judge:'主裁判',audit:'独立核账',chronicle:'成史'}[provider?.stage];
+      const help={
+        401:'接入未通过认证，请到典章核对本机主模型和密钥。',
+        402:'接入要求付费或限制额度，请到所用服务查看账户用量。',
+        403:'接入拒绝此次调用权限，请核对典章的模型权限或本机中转设置。',
+        404:'接入找不到接口或模型，请到典章核对地址和模型名。'
+      }[provider?.status];
+      const providerNote=stage&&help?'在'+stage+'阶段收到 HTTP '+provider.status+'，已停止请求。'+help:'';
       const feedback=result?.archiveUnavailable?'未能核准原保存槽，试办没有开始。请重新展卷；不会另走普通推演。':
         result?.archiveAdvanced?'另一窗口已推进存档或改了恢复点。试办未提交，已还原原回合，请从案卷重新展卷。':{
         committed:'裁判已封存这回。可查本回合史记。',
@@ -55,7 +64,7 @@ export function openConfiguredTurn(game,offer,refresh=()=>{},openDeviceSetup,ope
         const meter=Number.isSafeInteger(result?.wireAttempts)&&Number.isSafeInteger(result?.wireLimit)
           ?'本回合尝试发送 '+result.wireAttempts+' / '+result.wireLimit+' 次；不代表实际费用。':'';
         const stopNote=result?.state==='rolled-back'&&result.wireLimitReached?'因达到已确认的发送上限而停止。':'';
-        bus.emit('kernel:toast',{text:stopNote+feedback+meter});
+        bus.emit('kernel:toast',{text:providerNote+stopNote+feedback+meter});
       }
       refresh();
     }}]:offer.deviceSetup&&typeof openDeviceSetup==='function'?[{label:'去典章设置本机主模型',onclick:({close})=>{

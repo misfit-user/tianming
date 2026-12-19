@@ -4,6 +4,7 @@
   const TM = global.TM, R = TM.Referee;
   const offers = new WeakMap(), claims = new WeakSet(), controls = new WeakMap(), turns = new WeakMap();
   const auditRollbacks=new WeakSet(), configuredOffers=new WeakMap(), configuredRestorations=new WeakMap();
+  const configuredProviderErrors=new WeakMap();
   const supplementEpochs=new WeakMap();
   let configuredWire=null;
   const wireLimits=Object.freeze([8,16,32,64]), defaultWireLimit=32;
@@ -101,7 +102,19 @@
     const live=R.Pending.playerSeat(s.g);
     if (!live || live.a.id!==s.actor || live.f.id!==s.faction || live.ruler!==s.ruler)
       throw message('AI_STALE_WORLD','裁判办案或成史时的视角身份已改变');
+    if(s.configured?.providerError)throw s.configured.providerError;
     return s;
+  }
+  function configuredProviderStop(error){return configuredProviderErrors.get(error)||null;}
+  function rejectedConfiguredProvider(ref,reply,stage){
+    const status=reply?.error?.status;
+    // Do not infer auth/billing from provider prose, candidate text or a
+    // historian's exception. Only the configured transport's exact HTTP result.
+    if(!ref.configured||reply?.ok!==false||reply.error?.code!=='http'||![401,402,403,404].includes(status))return null;
+    const error=message('REFEREE_PROVIDER_STOP','已确认的模型接入返回不可继续的 HTTP 状态，本回合停止');
+    configuredProviderErrors.set(error,Object.freeze({status,stage}));
+    ref.configured.providerError=error;
+    return error;
   }
   function originalCouncilGate(g,configured=false){
     switch(global.refereeSongCouncilGate?.(g,configured)){
@@ -292,6 +305,7 @@
     // 原恢复已复原两份对象并提升加载代次。明确回滚优先于过期的执行租约。
     if (txn && txn.rolledBack) {
       const result={ok:false, state:'rolled-back', turn:s.turn,...wire,
+        ...(configured&&txn.configuredProviderStop?{providerStop:txn.configuredProviderStop}:{}),
         ...(configured&&['configured-archive-advanced','configured-recovery-advanced'].includes(txn.turnStorageFailure?.receipt?.reason)?{archiveAdvanced:true}:{}),
         ...(offline&&signal?.aborted&&txn.offlineRefereeStopped===true?{
           cancelled:true,rollbackPoint:txn.preEndTurnSnapshotId
@@ -787,6 +801,8 @@
       const reply = ref.offline ? await ref.offline.model(conv,opts) :
         await global.callAIConversation(conv,{...opts,_beforeWire:beforeWire});
       if(reply?.error?.code!=='stale-world')beforeWire();
+      const terminal=rejectedConfiguredProvider(ref,reply,auditLive?'audit':expected?'chronicle':'judge');
+      if(terminal){originalWireError=terminal;throw terminal;}
       return reply;
     };
     function ensureAuditsAvailable(){
@@ -1014,6 +1030,6 @@
     return start({signal},port);
   }
   R.LessonLimit=Object.freeze({key:lessonPref,def:lessonDefault,max:lessonMax,parse:parseLessonLimit,request:lessonLimitRequest,read:lessonLimit,set:setLessonLimit,room:lessonRoom});
-  R.Turn = {start:options=>start(options),startOffline,configuredRequest,configuredStart,configuredTransportRoute,configuredLocalSupplements,configuredHistorySettlement,supplementEpoch,takeConfiguredRestoration,readiness,originalCouncilGate,claim, bind, isTrial, current, run, mainResult, publicRefs, dispatchId, ownsOriginalCourier, holdsUnverifiedCourier, settleOriginalCourier, settleOriginalRecall, openCourierReplyCues, takeCourierReplyCue, settleCourierReply, takeCourierReplyLanding, settleOriginalReviewDeadlines, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicMemoAudit, configuredQuotaAnnals, publicReviewFacts, publicReviewFollowUps, playerCaseRulings, publicCarryEvidence, publicFailureRows, publicFailureFacts,
+  R.Turn = {start:options=>start(options),startOffline,configuredRequest,configuredStart,configuredTransportRoute,configuredLocalSupplements,configuredHistorySettlement,configuredProviderStop,supplementEpoch,takeConfiguredRestoration,readiness,originalCouncilGate,claim, bind, isTrial, current, run, mainResult, publicRefs, dispatchId, ownsOriginalCourier, holdsUnverifiedCourier, settleOriginalCourier, settleOriginalRecall, openCourierReplyCues, takeCourierReplyCue, settleCourierReply, takeCourierReplyLanding, settleOriginalReviewDeadlines, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicMemoAudit, configuredQuotaAnnals, publicReviewFacts, publicReviewFollowUps, playerCaseRulings, publicCarryEvidence, publicFailureRows, publicFailureFacts,
     captureDrafts, restoreDraftFields, assertNoDrafts};
 })(typeof window !== 'undefined' ? window : globalThis);

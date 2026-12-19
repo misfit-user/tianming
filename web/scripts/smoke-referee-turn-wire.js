@@ -531,6 +531,11 @@ async function tryConfiguredSupplements(x,wire,mode){
 }
 async function tryConfiguredQuota(x,wire,mode){
  const {c,g,db}=x,otherAct='诏令户部清查州县积欠。';
+ const http=Number(mode.startsWith('provider-')?mode.slice('provider-'.length):0);
+ if(http)x.providerRefusal={status:http,kind:http===402?'referee-quota-audit':http===404?'referee-chronicle':'referee-turn',
+   once:http===503,onRefusal(){
+     if(http===404)assert.equal(c.P.keju.quotaPerExam,370,'the actual quota write was made provisionally before the historian refusal');
+   }};
  const originalAct=mode==='unsupported'?otherAct:'诏准下科取士名额由350人调至370人。';
  for(const file of ['tm-player-core.js','tm-player-possess.js','tm-qiju-ledger.js','tm-edict-outcomes.js',
    'tm-referee-write-civic.js','tm-hongyan-edict-ui.js'])c.load(file);
@@ -591,7 +596,35 @@ async function tryConfiguredQuota(x,wire,mode){
  const desk=openNormalDesk(c);desk.show();desk.click(desk.last(),'联网裁判试办');
  assert(desk.select(desk.last(),'确认联网试办本回合'));
  const before=await x.saved();await desk.click(desk.last(),'确认联网试办本回合');
- const changed=mode==='approved'||mode==='archive'||mode.startsWith('archive-race-');
+ if(http&&http!==503){
+   assert(x.providerRefusedAt>0);assert.equal(wire.length,x.providerRefusedAt,'a confirmed permanent reply stops all later paid stages');
+   assert.equal(c.GM.turn,x.initial);assert.equal(c.P.keju.quotaPerExam,350);
+   assert.deepEqual(await x.saved(),before);assert.equal(g.edicts.find(e=>e.id===id)?.text,originalAct);
+   assert.equal(desk.notices.filter(([k])=>k==='game:advanced').length,0);assert.equal(desk.ordinary.length,0);
+   const finalNotices=desk.notices.filter(([k,n])=>k==='kernel:toast'&&/未提交.*还原/.test(n.text));
+   assert.equal(finalNotices.length,1,'the same confirmed rollback produces a single clear notice');
+   const feedback=finalNotices[0][1].text;
+   const expected={401:/认证.*典章/,402:/额度.*用量/,403:/权限.*典章/,404:/接口.*模型名/}[http];
+   assert.match(feedback,new RegExp('HTTP '+http));assert.match(feedback,expected);
+   assert.doesNotMatch(JSON.stringify([desk.notices,x.errors,x.events]),/fixture-provider-secret-body|offline-only/);
+   const sent=wire.length;
+   delete x.providerRefusal;delete x.providerRefusedAt;x.useQuotaJudge(id,'approved');
+   desk.show();desk.click(desk.last(),'联网裁判试办');
+   assert.equal(wire.length,sent,'reopening the offer does not automatically retry');
+   await desk.click(desk.last(),'确认联网试办本回合');
+   assert.equal(c.GM.turn,x.initial+1);assert.equal(c.P.keju.quotaPerExam,370);
+   for(const st of await x.saved()){
+     assert.equal(st.GM.turn,x.initial+1);
+     assert.equal(st.GM._edictTracker.find(r=>r.id===id).outcomes.length,1);
+   }
+   console.log('PASS real configured transport rolls back the terminal status and only explicit fresh consent can proceed',http);
+   return;
+ }
+ if(http===503){
+   assert(x.providerRefusedAt>0&&wire.length>x.providerRefusedAt,'temporary service failure retains the genuine retry');
+   assert(!desk.notices.some(([k,n])=>k==='kernel:toast'&&/已停止请求/.test(n.text)));
+ }
+ const changed=mode==='approved'||mode==='archive'||mode.startsWith('archive-race-')||http===503;
  const audits=wire.filter(p=>p.kind==='quota-audit');
  assert.equal(audits.length,mode==='hidden'||mode==='omitted'?0:1,JSON.stringify({mode,kinds:wire.map(k=>k.kind),feedback:desk.notices,errors:x.errors}).slice(0,1200));
  assert.equal(c.P.keju.quotaPerExam,changed?370:350);
@@ -750,6 +783,11 @@ const mockFetch=async(url,args)=>{
      if(packet.ledger?.field==='每科取士名额'){kind='referee-quota-audit';receipt=packet.receipt;}
    }catch(_){}
    civicWire.push({kind:kind==='referee-quota-audit'?'quota-audit':kind,receipt,quotaTool:body.tools?.some(t=>(t.function||t).name==='settleExamPlaces'),open:civicWire.length===0?ms[0].content:undefined});
+ }
+ if(x.providerRefusal&&(x.providerRefusedAt?!x.providerRefusal.once:x.providerRefusal.kind===kind)){
+   if(!x.providerRefusedAt){x.providerRefusal.onRefusal();x.providerRefusedAt=civicWire.length;}
+   return new Response(JSON.stringify({error:{message:'fixture-provider-secret-body'}}),
+     {status:x.providerRefusal.status,headers:{'content-type':'application/json','retry-after':'0'}});
  }
  const messages=[{role:'user',text:ms[0].content}]; if(ms.length!==1)messages.push(last);
  const r=await (nextJudge||x.current().judge)({messages,tools:(body.tools||[]).map(t=>t.function||t),system:body.messages[0]?.content},{id:kind}), tools=(r.assistant.toolCalls||[]).map(call=>({id:call.id,type:'function',function:{name:call.name,arguments:JSON.stringify(call.input)}}));
@@ -1302,4 +1340,4 @@ async function compat(){
   assert.equal(calls,0,'recheck at the scheduled native bridge dispatch');
   console.log('PASS before-wire compatibility paths');
 }
-(async()=>{if(process.argv.includes('--configured-song-original')||process.argv.includes('--configured-song-negatives')||process.argv.includes('--configured-song-skip')){await configuredSongOriginal();return;}if(process.argv.includes('--configured-superseded-reopen')){await configuredSupersededReopen();return;}if(process.argv.includes('--configured-stale-readonly')){await sharedConfiguredArchive(true);await configuredLateArchiveAbort();return;}if(process.argv.includes('--configured-archive-source')){await configuredArchiveSource();return;}if(process.argv.includes('--configured-shared-archive')){await sharedConfiguredArchive();return;}if(process.argv.includes('--configured-supplements-late')){await replay(0,true,'','supplements-late');return;}if(process.argv.includes('--configured-supplements')){await replay(0,true,'','supplements-ok');await replay(0,true,'','supplements-failed');await replay(0,true,'','supplements-inflight');await replay(0,true,'','supplements-late');return;}if(process.argv.includes('--omitted-order')){await replay(0,true,'','omitted');return;}if(process.argv.includes('--configured-orders')){for(const m of ['unsupported','stale-order','approved','hidden','omitted'])await replay(0,true,'',m);return;}if(process.argv.includes('--configured-archive-gzip')){for(const variant of ['gzip-race','gzip-single-race','gzip-stable','gzip-legacy'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive-race')){for(const variant of ['foreign-timeline','foreign-campaign','mirror','both','stable'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive')){await replay(0,true,'','archive');return;}if(process.argv.includes('--civic-only')){for(const m of ['approved','rejected','hidden','changed'])await replay(0,true,'',m);return;}if(process.argv.includes('--budget-only')){for(const n of [7,8])await replay(n,true);return;}if(process.argv.includes('--setup-only')){await replay(0,true,'setup');return;}if(process.argv.includes('--relay-only')){for(const mode of ['absent','trusted','direct','partial'])await replay(0,true,mode);return;}if(process.argv.includes('--configured-only')){for(const t of [2,3,4,5,6])await replay(t,true);return;}if(!process.argv.includes('--partial-only')){for(const t of [2,10,0])await replay(t);await compat();}await relayCannotLandPartial();})().catch(e=>{console.error(e.stack);process.exitCode=1;});
+(async()=>{if(process.argv.includes('--configured-terminal-http')){for(const code of [401,403,402,404,503])await replay(0,true,'','provider-'+code);return;}if(process.argv.includes('--configured-song-original')||process.argv.includes('--configured-song-negatives')||process.argv.includes('--configured-song-skip')){await configuredSongOriginal();return;}if(process.argv.includes('--configured-superseded-reopen')){await configuredSupersededReopen();return;}if(process.argv.includes('--configured-stale-readonly')){await sharedConfiguredArchive(true);await configuredLateArchiveAbort();return;}if(process.argv.includes('--configured-archive-source')){await configuredArchiveSource();return;}if(process.argv.includes('--configured-shared-archive')){await sharedConfiguredArchive();return;}if(process.argv.includes('--configured-supplements-late')){await replay(0,true,'','supplements-late');return;}if(process.argv.includes('--configured-supplements')){await replay(0,true,'','supplements-ok');await replay(0,true,'','supplements-failed');await replay(0,true,'','supplements-inflight');await replay(0,true,'','supplements-late');return;}if(process.argv.includes('--omitted-order')){await replay(0,true,'','omitted');return;}if(process.argv.includes('--configured-orders')){for(const m of ['unsupported','stale-order','approved','hidden','omitted'])await replay(0,true,'',m);return;}if(process.argv.includes('--configured-archive-gzip')){for(const variant of ['gzip-race','gzip-single-race','gzip-stable','gzip-legacy'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive-race')){for(const variant of ['foreign-timeline','foreign-campaign','mirror','both','stable'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive')){await replay(0,true,'','archive');return;}if(process.argv.includes('--civic-only')){for(const m of ['approved','rejected','hidden','changed'])await replay(0,true,'',m);return;}if(process.argv.includes('--budget-only')){for(const n of [7,8])await replay(n,true);return;}if(process.argv.includes('--setup-only')){await replay(0,true,'setup');return;}if(process.argv.includes('--relay-only')){for(const mode of ['absent','trusted','direct','partial'])await replay(0,true,mode);return;}if(process.argv.includes('--configured-only')){for(const t of [2,3,4,5,6])await replay(t,true);return;}if(!process.argv.includes('--partial-only')){for(const t of [2,10,0])await replay(t);await compat();}await relayCannotLandPartial();})().catch(e=>{console.error(e.stack);process.exitCode=1;});

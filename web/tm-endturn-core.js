@@ -773,6 +773,7 @@ function _tmRollbackEndTurnTransaction(txn, reason) {
       }
     }
     txn.rolledBack = true;
+    if(txn.configuredSaveFence)txn.configuredProviderStop=globalThis.TM?.Referee?.Turn?.configuredProviderStop?.(reason);
     globalThis.TM?.Endturn?.SaveReconcile?.retainConfiguredArchiveConflict?.(txn,reason);
     if (txn.offlineRefereePresentation) {
       if (reason?.code === 'AI_ABORTED') txn.offlineRefereeStopped = true;
@@ -1433,7 +1434,7 @@ async function _endTurnCore(options){
     // 两个助手是本文件顶层函数；只抽 _endTurnCore 单函数装载的测试夹具里没有它们，按 typeof 守卫退回旧提示。
     var _errWhere = (typeof _tmEndTurnErrorLocation === 'function') ? _tmEndTurnErrorLocation(error) : '';
     try { if (typeof _tmRememberEndTurnFailure === 'function') _tmRememberEndTurnFailure(error, _errWhere); } catch (_remErr) {}
-    if (!_refereeTrial?.offline) toast((_ehuman ? ('回合中断 · ' + _ehuman) : ('回合处理出错: ' + error.message + (_errWhere ? '（出错处：' + _errWhere + '，详情见回合耗时诊断）' : ''))) + _recoveryHint);
+    if (!_refereeTrial?.offline && !_turnTxn?.configuredProviderStop) toast((_ehuman ? ('回合中断 · ' + _ehuman) : ('回合处理出错: ' + error.message + (_errWhere ? '（出错处：' + _errWhere + '，详情见回合耗时诊断）' : ''))) + _recoveryHint);
     GM.busy = false;
     GM._endTurnBusy=false;
     if (typeof _tmRefreshEndTurnButtonState === 'function') _tmRefreshEndTurnButtonState();

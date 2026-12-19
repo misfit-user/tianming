@@ -703,7 +703,7 @@
     var days = MONTHLY_DAYS;
     var t0 = Date.now();
     var snap = _captureMonthlySnapshot(G);
-    var interval = null,nativeCouncil=null;
+    var interval = null,nativeCouncil=null,mintMonth=null;
 
     _monthlyBusy = true;
     G._clockMonthlyBusy = true; // arch-ok TM.Clock monthly barrier lock
@@ -722,6 +722,8 @@
       catch (_) { /* Private history is optional; it cannot decide payroll. */ }
       try { central=route&&TM.Referee?.PublicHistory?.collectNativeCentralMonth?.(G,route.turn,route.to); }
       catch (_) { /* The fiscal history witness cannot change the payment or receipt route. */ }
+      try { mintMonth=route&&TM.Referee?.PublicHistory?.collectNativeMintMonth?.(G,route.turn,route.to); }
+      catch (_) { /* Preserve the ordinary close if no declared mint proof is available. */ }
       if (TM.SimTime && typeof TM.SimTime.prepareMonthly === 'function') {
         interval = TM.SimTime.prepareMonthly(G, days);
       }
@@ -793,6 +795,8 @@
         catch (_) { /* This local reader must not hold the monthly boundary. */ }
         try { central?.seal(configuredMonthlyReceipt(G)); }
         catch (_) { /* Keep the original monthly entries; a missing witness is not another settlement. */ }
+        try { mintMonth?.seal(configuredMonthlyReceipt(G)); }
+        catch (_) { /* The witness is not another mint or cash movement. */ }
         _nativeMonthDebts.delete(G); // Only a successful original boundary may release the in-memory fallback guard.
       }
 
@@ -816,6 +820,7 @@
         try { TM.SimTime.discardPrepared(G, interval); } catch (_dErr) { /* 回滚将覆写 _tmTime */ }
       }
       _nativeSongCouncilBoundaries.delete(G);
+      mintMonth?.clear();
       _restoreMonthlySnapshot(G, snap);
       try { delete G._clockMonthlyBusy; } catch (_delErr) { /* 清理月结锁 */ } // arch-ok TM.Clock clears monthly barrier lock
       _monthlyBusy = false;

@@ -119,7 +119,7 @@ export function createFiscal({ root, game, onCircuit }) {
     let H = null;
     try { H = F.history(); } catch (_e) { return null; }
     if (H.sealed) return h('section.fi-sec', h('h4', '收支史'), h('p.fi-note', '往年账目皆有司所奏，未经核实，不列。'));
-    if (!H.months.length && !H.years.length) return null;
+    if (!H.months.length && !H.years.length && !H.mintMonths?.length) return null;
     const max = Math.max(1, ...H.months.flatMap((m) => [m.inn, m.out]));
     return h('section.fi-sec.fi-hist',
       H.months.length ? [h('h4', `近${num(H.months.length)}期收支`),
@@ -128,6 +128,10 @@ export function createFiscal({ root, game, onCircuit }) {
           `第${num(m.turn)}回合　收${amt(m.inn)} 支${amt(m.out)} 净${signed(m.net)}　期末库${F.money().noun}${stockAmt(m.balance)}${unit}` },
           h('i.in', { style: { height: `${(m.inn / max) * 100}%` } }), h('i.out', { style: { height: `${(m.out / max) * 100}%` } }), h('small', num(m.turn))))),
         h('p.fi-note', H.months.some(m=>m.nativeSettled) ? '左柱收、右柱支；有原月结凭条的月份，悬停见实数。' : '左柱收、右柱支；悬停见当期之数。')] : null,
+      H.mintMonths?.length ? [h('h4', '钱监原月实入'),
+        ...H.mintMonths.map(m=>h('details.fi-year',
+          h('summary',h('b','第 '+num(m.day)+' 日'),h('span','铸钱净息'),h('em',num(Number(m.amount.toFixed(2)))+' '+m.unit)),
+          h('div.fi-debts',m.agencies.map(a=>h('p',h('span',a.name+' · 铸 '+num(a.qty)+' 文'),h('b',num(Number(a.interest.toFixed(2)))+' '+m.unit))))))] : null,
       H.years.length ? [h('h4', '年度决算'), H.years.map((y) => h('details.fi-year',
         h('summary', h('b', `${yearNum(y.year)}年`), h('span', `入${amt(y.inn)} · 出${amt(y.out)}`), h('em' + (y.net < 0 ? '.neg' : ''), signed(y.net)), y.bankrupt ? h('small.neg', `破产${num(y.bankrupt)}月`) : null),
         h('p', `年终库${F.money().noun}${stockAmt(y.balance)}${unit}`),

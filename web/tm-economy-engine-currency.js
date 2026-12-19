@@ -538,9 +538,13 @@
     if(declared){
       var amount=totalSeigniorage/Math.max(1,Number(C.accounting.coinPerMoney)||1000);
       if(amount>0){
+        var mintProof;
+        try { mintProof=global.TM?.Referee?.PublicHistory?.captureNativeMintCredit?.(global.GM,mintTurn,amount); }
+        catch (_) { /* Optional evidence must not control the mint. */ }
         var writer=global.FiscalEngine && global.FiscalEngine.tryAddToGuoku;
         var credited=writer?writer({gameRef:global.GM,amounts:{money:amount,grain:0,cloth:0},sourceTag:'铸钱净息'}):null;
         if(!credited||!credited.ok){global.GM.currency=JSON.parse(beforeMint);throw new Error('mint-credit-failed');} // arch-ok: CurrencyEngine owns declared currency initialization and settlement state.
+        try { mintProof?.(credited); } catch (_) { /* Keep the original accounting entry. */ }
       }
       C._lastDeclaredMintTurn=mintTurn; // arch-ok: CurrencyEngine owns declared currency initialization and settlement state.
       return;

@@ -4436,8 +4436,8 @@
     },
     {
       "path": "tm-clock.js",
-      "sha256": "81ff2c4e3fe8d34af4b2c1cd026b79aeeddd61038eeeb5dfe9bda5756ee8cd3c",
-      "size": 61060
+      "sha256": "20bb069d8bd17a97868c8d258e23653f2f83e45a5519f47b843ca11999e9c61f",
+      "size": 61442
     },
     {
       "path": "tm-coastal-raid.js",
@@ -4551,8 +4551,8 @@
     },
     {
       "path": "tm-economy-engine-currency.js",
-      "sha256": "8977ae26c06ab2bcb9caf4eb95bd5acdf3c71fb2d54f895b864b1e216f58762a",
-      "size": 73272
+      "sha256": "56f22c708af546c0a1cde3f58dd31bbd48e6682a0716f17fcd8fc3a0a4d696fe",
+      "size": 73578
     },
     {
       "path": "tm-economy-engine.js",
@@ -6046,8 +6046,8 @@
     },
     {
       "path": "tm-referee-history.js",
-      "sha256": "a4021543853837f272fee63c51f3f3c2dd9ae68f42249c7d59ff85417f2b0727",
-      "size": 47028
+      "sha256": "125b202fc64171cd50fe0f2c3e26d85d0a37a4b003de17522bd915ec705583cc",
+      "size": 53944
     },
     {
       "path": "tm-referee-intake.js",
@@ -6081,8 +6081,8 @@
     },
     {
       "path": "tm-referee-turn.js",
-      "sha256": "1948e9e6fd631c6ac2a13f587c9945f9f5f954f181fa024148fc61e81ce4da05",
-      "size": 133015
+      "sha256": "24a3ab59e109073e1cd67ca095cecedeaf5015286f90e1cd09997a17663ed2a4",
+      "size": 133427
     },
     {
       "path": "tm-referee-write-affinity.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "68b4f088e8f9fedc799e35487c4f3a295ae1586f3b8af7e8d5744a1eea84c26a",
+      "sha256": "82e4153e1ef044da8d4c5acdb4e1407b9cb5c7dab23465246b5704ef43c48ec0",
       "size": 180109
     },
     {
@@ -6706,8 +6706,8 @@
     },
     {
       "path": "ui/adapter/fiscal.js",
-      "sha256": "6bdd31d7a61b6e6b497bd8e5f97ff3dad618fad6702c1d39f1b7e67f57184ac1",
-      "size": 24578
+      "sha256": "7e915ccc6651ff3f4542457ab48815910a772edaef02f36f4350147bc72c0c1d",
+      "size": 24698
     },
     {
       "path": "ui/adapter/gaizhi.js",
@@ -7311,8 +7311,8 @@
     },
     {
       "path": "ui/screens/fiscal.js",
-      "sha256": "88317dc5fa4ab1410ef419c0649e52f6bf705ee4e0a57c308f66d0f214ac4955",
-      "size": 20930
+      "sha256": "dcee66384476cf654e1b9788c2bbdf2e504f3149cd94948afd16846017257e89",
+      "size": 21365
     },
     {
       "path": "ui/screens/gaizhi.css",

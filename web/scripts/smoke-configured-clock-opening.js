@@ -1368,6 +1368,25 @@ function authoredCivilSalary(){
    factions:[{id:payer,name:payer,isPlayer:true,leader:ruler.name,leaderId:ruler.id}]
  };
 }
+function authoredTangCurrency(){
+ const s=JSON.parse(fs.readFileSync(path.join(root,'../scenarios/晚唐·开成五年（官方）.json'),'utf8'));
+ const me=s.characters.find(c=>c.name==='李瀍'&&c.isPlayer),side=s.factions.find(f=>f.isPlayer),authority=s.publicTreasuryConfig;
+ const world=s.adminHierarchy.player,parts=world.divisions.slice(0,2);
+ const owned=new Set(parts.flatMap(d=>d.children.flatMap(x=>[x.id,x.name])));
+ const account=authority.accounts.filter(a=>['guoku','neitang'].includes(a.id)||a.source?.kind==='region'&&owned.has(a.source.id));
+ const refs=new Set(account.map(a=>a.id)),expense=s.fiscalConfig.fixedExpense;
+ const localOnly=x=>(x.funding!=='local'||owned.has(x.regionId))&&(!x.destination||refs.has(x.destination));
+ assert.deepEqual(account.slice(0,2).map(a=>[a.id,a.factionId]),[['guoku','唐朝廷'],['neitang','唐朝廷']]);
+ return {id:s.id,dynasty:s.dynasty,time:{year:s.startYear,startMonth:s.startMonth||1,startDay:1,daysPerTurn:30},
+   fiscalConfig:{...s.fiscalConfig,fixedExpense:{...expense,administrativeStaff:expense.administrativeStaff.filter(localOnly),
+     recurringExpenses:expense.recurringExpenses.filter(localOnly)}},guoku:s.guoku,neitang:s.neitang,
+   publicTreasuryConfig:{...authority,accounts:account},
+   adminHierarchy:{player:{...world,divisions:parts}},
+   playerInfo:{characterId:me.id,characterName:me.name,factionId:side.id,factionName:side.name,leaderIsPlayer:true,playerRole:'君主'},
+   characters:[{id:me.id,name:me.name,isPlayer:true,alive:true,factionId:side.id,faction:side.name,location:me.location}],
+   factions:[{id:side.id,name:side.name,isPlayer:true,leader:me.name,leaderId:me.id}]
+ };
+}
 function authoredCentralMonth(withTaxMap=false){
  const s=JSON.parse(fs.readFileSync(path.join(root,'../scenarios/天启七年·九月（官方）.json'),'utf8'));
  const actor='char_mp3yvbcal6op0',original=s.characters.find(c=>c.id===actor);
@@ -1447,7 +1466,8 @@ async function run(mode){
  const officialTax=mode.startsWith('official-tax-')?authoredCentralMonth(true):null;
  const openingCourt=mode.startsWith('song-opening-court-');
  const song=mode.startsWith('song-native-')||openingCourt?authoredSongCouncil(openingCourt):null;
- if(song)c.P.scenarios=c.P.scenarios.filter(row=>row.id!==song.id);
+ const mint=mode.startsWith('mint-native-')?authoredTangCurrency():null;
+ if(song||mint)c.P.scenarios=c.P.scenarios.filter(row=>row.id!==(song||mint).id);
  const denomination=/^(grant-day-|grant-next-month-|granary-start-|granary-finish-)/.test(mode)?{
    money:/copper|geography|unitless|alternate|silver-omitted|native-cost/.test(mode)&&!mode.includes('late-copper')?'贯':'两',
    grain:'石',cloth:'匹'
@@ -1462,11 +1482,11 @@ async function run(mode){
    characters:[{id:'player',name:'本位',isPlayer:true,faction:'甲方',factionId:'fa',alive:true},
      ...((mode.startsWith('rejection-day-')||mode.startsWith('appoint-day-'))?[{id:'day-memorial-author',name:'本地陈疏者',faction:'甲方',
        factionId:'fa',alive:true,loyalty:60,stress:5}]:[])],
-   factions:[{id:'fa',name:'甲方',isPlayer:true,leader:'本位',leaderId:'player'}],...(salary||{}),...(central||{}),...(song||{}),...(officialTax||{})});
+   factions:[{id:'fa',name:'甲方',isPlayer:true,leader:'本位',leaderId:'player'}],...(salary||{}),...(central||{}),...(song||{}),...(officialTax||{}),...(mint||{})});
  await openFirstTitle(c);
  const g=c.GM,K=c.TM.Clock,T=c.TM.SimTime;
  if(denomination)assert.equal(g.guoku.unit.money,denomination.money);
- assert.equal(g.sid,song?.id||sid);assert.equal(g._tmTurnTiming,undefined);
+ assert.equal(g.sid,song?.id||mint?.id||sid);assert.equal(g._tmTurnTiming,undefined);
  assert.deepEqual([g.turn,T.now(g),g.clock.enabled],[1,0,true]);
  assert.deepEqual(await read(),before,'the actual ordinary title must not put anything before consent');
  assert.equal(c.SaveManager.configuredPhysicalParent(g),null);
@@ -1914,6 +1934,111 @@ async function run(mode){
    assert.equal(record().refereeCouncil.decision.choice,choice);
    assert.equal(unexpected,0);
    return console.log('PASS original Song day-60 choice is human-only, signed once, sealed and continued after full reopen',mode);
+ }
+ if(mint){
+   const seat=c.TM.Referee.Pending.playerSeat(g);
+   assert(seat?.ruler&&seat.a.id===mint.playerInfo.characterId);
+   assert.equal(g.guoku.unit.money,'贯');assert.equal(g.currency.accounting.coinPerMoney,1000);
+   c.__newui={game:{perspective:desk.perspective}};
+   const F=vm.runInContext('(function(bus,money){'+src('ui/adapter/fiscal.js').replace(/^\{ money \};?$/gm,'')+
+     ';return {history,account,loans,money};})',c)({on:no,emit:no},()=>({noun:'钱',unit:'贯'}));
+   const API=c.TM.Referee.PublicHistory,visible=()=>F.history().mintMonths||[];
+   const rows=(G,t)=>G.currency.coins.copper.mintHistory.filter(a=>a.turn===t);
+   const noHistory=()=>assert.equal(visible().length,0), cents=n=>Math.round(n*100)/100;
+   const moneyLines=()=>paid.map(([turn,day,n])=>[turn,day,cents(n)]);
+   noHistory();
+   const fixed=(from,day,turn)=>{
+     const accepted=configuredDayJudge(c,from,day,'',turn);
+     return (packet,opts)=>{
+       const wire=JSON.stringify(packet);
+       assert(!wire.includes('江淮诸道钱监')&&!wire.includes('岭南诸州钱炉')&&!wire.includes('铸钱净息')&&!wire.includes('922.4'),wire);
+       return accepted(packet,opts);
+     };
+   };
+   const choose=async(from,day,turn)=>{
+     judge=fixed(from,day,turn);
+     const page=open();assert(desk.select(page,label),text(page.opts.content));
+     await desk.click(page,label);assert.equal(unexpected,0,JSON.stringify(outOfScope));return read();
+   };
+   const first=await choose(0,1,1);assert.deepEqual(clocks(first[0]),[1,1,1,1]);
+   c.renderGameState=no;c.enterGame=no;assert(await c.SaveManager.loadFromSlot(0));
+   const credit=c.FiscalEngine.tryAddToGuoku,paid=[];
+   c.FiscalEngine.tryAddToGuoku=function(...args){
+     const o=args[0];
+     if(o.sourceTag!=='铸钱净息')return credit.apply(this,args);
+     const measure=()=>{ const G=c.GM,m=G.guoku.ledgers.money;return [m.stock,m.thisTurnIn,m.sources['铸钱净息']||0]; };
+     const before=measure();
+     const out=credit.apply(this,args);
+     const after=measure();assert(out.ok);
+     const n=out.added.money;
+     for(let i=0;i<3;i++)assert(Math.abs(after[i]-before[i]-n)<1e-8);
+     paid.push([c.GM.turn,T.now(c.GM),n]);return out;
+   };
+   if(mode==='mint-native-private')c.GM.currency.coins.copper.accessPolicy='ruler';
+   const manual=mode==='mint-native-manual';
+   for(let d=2;d<=30;d++)assert((await K.stepDay(c.GM,{silent:true,hasKey:false,skipMonthly:manual&&d===30})).ok);
+   if(manual)assert((await K.runMonthlySettlement(c.GM,{silent:true})).ok);
+   assert.deepEqual(Array.from(rows(c.GM,2),x=>Math.round(x.amount)).sort((a,b)=>b-a),[8200000,4440000]);
+   assert.deepEqual(moneyLines(),[[2,30,922.4]]);
+   assert.equal(cents(c.GM.guoku.ledgers.money.sources['铸钱净息']),922.4);noHistory();
+   if(manual){
+     assert.equal(API.nativeMintOffer(c.GM,{day:30,previousTurn:1,receipt:K.configuredMonthlyReceipt(c.GM)}),null);
+     assert.deepEqual((await read()).slice(0,2),first.slice(0,2));
+     return console.log('PASS manual month still mints and credits no authority seal',mode);
+   }
+   if(mode==='mint-native-final'){
+     const save=db.saveManyAtomic;
+     db.saveManyAtomic=function(...a){
+       for(const row of a[0]){
+         assert.equal(row.gameState.GM._refereeNativeMintMonths.length,1);
+         rows(row.gameState.GM,2)[0].amount+=1;
+       }
+       return save.apply(this,a);
+     };
+   }
+   const pair=await choose(1,30,2);
+   if(mode==='mint-native-final'){
+     assert.deepEqual(pair.slice(0,2),first.slice(0,2));noHistory();
+     assert.deepEqual(moneyLines(),[[2,30,922.4]]);
+     assert.equal(cents(c.GM.guoku.ledgers.money.sources['铸钱净息']),922.4);
+     return console.log('PASS detached original production mismatch cannot publish a verified month',mode);
+   }
+   assert.deepEqual(clocks(pair[0]),[2,30,30,2]);assert.deepEqual(pair[0].gameState,pair[1].gameState);
+   if(mode==='mint-native-private'){
+     noHistory();assert(!pair[0].gameState.GM._refereeNativeMintMonths);
+     return console.log('PASS restricted native stock still pays while it supplies no read proof',mode);
+   }
+   const test=()=>{
+     const due=visible()[0];assert(due);
+     assert.deepEqual([due.day,cents(due.amount),due.unit],[30,922.4,'贯']);
+     assert.deepEqual(Array.from(due.agencies,a=>[a.name,Math.round(a.qty),cents(a.interest)]),[['江淮诸道钱监',8200000,656],['岭南诸州钱炉',4440000,266.4]]);
+   };
+   test();
+   assert(await c.SaveManager.loadFromSlot(0));test();
+   const exported=API.portableWorld(c.GM);
+   assert(!exported._refereeNativeMintMonths);
+   assert.equal(exported.currency._lastDeclaredMintTurn,2);
+   assert.equal(rows(exported,2).length,2,'copies keep real old currency without independent provenance');
+   desk.borrow(true);noHistory();desk.borrow(false);test();
+   const node=(...args)=>Object.assign(h(...args),{addEventListener:no}),book=node('main'),listeners=new Map();
+   const bind={h:node,replaceChildren:(el,...xs)=>el.replaceChildren(...xs),bus:{emit:no},num:String,roundSig:n=>n,
+     yearNum:String,provinceShort:String,qianzi:()=>({setValue:no}),juan:no};
+   const ui=vm.runInContext('(function('+Object.keys(bind).join(',')+'){'+src('ui/screens/fiscal.js')+
+       ';return createFiscal;})',c)(...Object.values(bind));
+   const screen=ui({root:book,game:{fiscal:F,on:(k,f)=>listeners.set(k,f)},onCircuit:no});
+   screen.show('guoku');assert(text(book).includes('钱监原月实入')&&text(book).includes('922.4 贯'));
+   desk.borrow(true);listeners.get('view:changed')();assert(!text(book).includes('钱监原月实入'));
+   desk.borrow(false);listeners.get('view:changed')();assert(text(book).includes('钱监原月实入'));
+   const raw=rows(c.GM,2)[0],amount=raw.amount;
+   raw.amount=amount+5;noHistory();raw.amount=amount;test();
+   for(let d=31;d<=60;d++)assert((await K.stepDay(c.GM,{silent:true,hasKey:false})).ok);
+   assert.equal(paid.length,2);assert.equal(paid[1][0],3);assert.equal(paid[1][1],60);
+   assert(paid[1][2]>0&&paid[1][2]<922.4);
+   const next=await choose(30,60,3);assert.deepEqual(clocks(next[0]),[3,60,60,3]);assert.deepEqual(next[0].gameState,next[1].gameState);
+   assert(await c.SaveManager.loadFromSlot(0));test();
+   assert.deepEqual(Array.from(visible(),a=>[a.day,cents(a.amount)]),[[30,922.4],[60,cents(paid[1][2])]]);
+   assert.equal(paid.length,2,'neither proof nor read replays the actual mint');
+   return console.log('PASS real two Tang mint closes and one actual converted stock credit per month',mode);
  }
  if(central){
    const seat=c.TM.Referee.Pending.playerSeat(g);

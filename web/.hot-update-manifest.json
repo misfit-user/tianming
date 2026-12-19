@@ -3976,8 +3976,8 @@
     },
     {
       "path": "startup-script-phases.json",
-      "sha256": "23eebf84c15c4730b40a032710acf88a1cf95faebe1cb7e5168173a1a8899689",
-      "size": 422163
+      "sha256": "f85edeb3389744e2ef5052c5268342512c71c7df1090bae0c392b685dd194118",
+      "size": 422544
     },
     {
       "path": "styles.css",
@@ -5491,8 +5491,8 @@
     },
     {
       "path": "tm-memorials.js",
-      "sha256": "64e8d5a22abea0dc085e0a0cb9d6a37612bad3255f149edb3915bf2afe283744",
-      "size": 112582
+      "sha256": "16d9e02345907ee72c37d84827765373da3f2408bf12b88c533f05b4f2701d0e",
+      "size": 118507
     },
     {
       "path": "tm-memory-adapter.js",
@@ -6081,8 +6081,8 @@
     },
     {
       "path": "tm-referee-turn.js",
-      "sha256": "38ed3a3946c583847204b715a5956c5fd599ebdc7d9811e9444e6d55ebdab7e2",
-      "size": 132753
+      "sha256": "1948e9e6fd631c6ac2a13f587c9945f9f5f954f181fa024148fc61e81ce4da05",
+      "size": 133015
     },
     {
       "path": "tm-referee-write-affinity.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "019630552bcba6e854eaa2052e3648cac608c3a79a0eb4cfa24a82dba7416a50",
+      "sha256": "68b4f088e8f9fedc799e35487c4f3a295ae1586f3b8af7e8d5744a1eea84c26a",
       "size": 180109
     },
     {
@@ -6716,8 +6716,8 @@
     },
     {
       "path": "ui/adapter/game.js",
-      "sha256": "a2563cdeec961804d559517c06a7a972d752be9762b65d9c065b1f71471fb5d4",
-      "size": 45403
+      "sha256": "e9d37e520fff85ebdf16876a07d6d2e0b4daff77dc2dc49a6fa26c40912dd88f",
+      "size": 45444
     },
     {
       "path": "ui/adapter/gongwei.js",
@@ -7471,8 +7471,8 @@
     },
     {
       "path": "ui/screens/referee-configured.js",
-      "sha256": "4c6f760f69d030e00170b73cb846fb868e99aea448563caa1599467095be8a86",
-      "size": 10637
+      "sha256": "6d3d793f3d6bcc9847074b9ab39529db4f3af95b1333f5f661e622fc1672e1d0",
+      "size": 10881
     },
     {
       "path": "ui/screens/referee-rehearsal.js",

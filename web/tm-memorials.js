@@ -1265,7 +1265,12 @@ function _memResolve(ref) {
     try { Object.defineProperties(m,descriptors); } catch (_) { return false; }
     return Object.entries(values).every(([k,v])=>m[k]===v);
   }
-  TM.OpeningMemorialReceipt={state,offer,retire,acknowledge,hold,reopen,history};
+  function originalCourtSource(m){
+    const p=m&&namedOpeningMemorial(m.id);
+    return p?.current===m&&canMark(p)&&
+      [p.source,m].every(row=>TM.Referee?.PublicHistory?.sourceIsUnrestricted?.(row)) ? p : null;
+  }
+  TM.OpeningMemorialReceipt={state,offer,retire,acknowledge,hold,reopen,history,originalCourtSource};
 })(typeof window!=='undefined'?window:globalThis);
 
 /** 奏疏划选摘入建议库（同问对流程） */
@@ -1409,6 +1414,87 @@ function _memApplyLocalRejection(g,turn,seal){
   _commitMemorialDecisions(seal);
   return _memLocalRejectionRetained(g,turn,seal,true);
 }
+// The live ordinary signature can accompany one day close. Its original
+// docket, agenda row and recipient do not become tools or model material.
+const _memOpeningCourtSeals=new WeakMap();
+function _memOpeningCourtBegin(m){
+  if(GM?.sid!=='sc-jianyan1-1127-shaosong'||GM.playerCharacterId!=='char_jianyan1_01'||
+     m?.id!=='mem_jianyan_huangpan_wangbo_xingdong'||GM.clock?.enabled!==true)return null;
+  const p=TM.OpeningMemorialReceipt?.originalCourtSource?.(m);
+  if(!p||p.sender.id!=='char_jianyan1_31'||m._commitApplied===true||m._tinyiQueuedId||m._referredTo||
+     (GM._pendingTinyiTopics!=null&&(!Array.isArray(GM._pendingTinyiTopics)||
+       GM._pendingTinyiTopics.some(x=>x?._memId===m.id))))return null;
+  return {kind:'opening-court',g:GM,p:P,paper:m,turn:GM.turn,gen:window._tmLoadGen||0,
+    campaign:GM._campaignId,timeline:GM._timelineId,side:p.org.id,actor:p.mine,author:p.sender,
+    source:p.source,sourceStamp:JSON.stringify(p.source)};
+}
+function _memOpeningCourtDeclared(g,s,a){
+  if(!g||g.sid!=='sc-jianyan1-1127-shaosong'||g._campaignId!==s.campaign||g._timelineId!==s.timeline||
+     g.playerCharacterId!==s.actor.id||g.turn!==s.turn||g.clock?.enabled!==true)return null;
+  const one=(xs,f)=>{const q=Array.isArray(xs)?xs.filter(f):[];return q.length===1?q[0]:null;};
+  const source=one(one(P.scenarios,x=>x?.id===g.sid)?.memorials,x=>x?.id===s.paper.id);
+  const m=one(g.memorials,x=>x?.id===s.paper.id),q=one(g._pendingTinyiTopics,x=>x&&(x._memId===s.paper.id||x._memTinyiId===s.queueId));
+  const f=one(g.facs,x=>x?.id===s.side),from=one(g.chars,x=>x&&(x.id===s.author.id||x.name===s.author.name));
+  const to=one(g.chars,x=>x&&(x.id===s.actor.id||x.name===s.actor.name));
+  const papers=[source,m,q], publicRow=TM.Referee?.PublicHistory?.sourceIsUnrestricted;
+  if(P!==s.p||source!==s.source||JSON.stringify(source)!==s.sourceStamp||!publicRow||
+     !m||!q||!f||!from||!to||!papers.every(r=>publicRow(r))||
+     m.status!=='court_debate'||m._commitApplied!==a||m._tinyiQueuedId!==s.queueId||
+     _memLocalRejectionStamp(m)!==s.paperStamp||JSON.stringify(q)!==s.queueStamp||
+     from.id!==s.author.id||from.name!==s.author.name||to.id!==s.actor.id||to.name!==s.actor.name||
+     !TM.PoliticalActions.live(from)||!TM.PoliticalActions.live(to)||
+     !_memPetitionAuthorInOrganization(from,f)||!_memPetitionAuthorInOrganization(to,f)||
+     !Array.isArray(g.letters||[])||(g.letters||[]).some(l=>l?._memorialId===m.id))return null;
+  return {m,q,from,to,f};
+}
+function _memOpeningCourtFinish(s){
+  if(!s||s.g!==GM||s.paper.status!=='court_debate'||s.paper._commitApplied!==false||
+     !Array.isArray(GM._pendingTinyiTopics))return;
+  const m=s.paper, queueId='mem_'+m.id+'_'+s.turn;
+  const rows=GM._pendingTinyiTopics.filter(q=>q&&(q._memId===m.id||q._memTinyiId===queueId));
+  const q=rows[0];
+  if(rows.length!==1||m._tinyiQueuedId!==queueId||q._memId!==m.id||q._memTinyiId!==queueId||
+     q.sourceType!=='memorial'||q.status!=='pending'||q.turn!==s.turn||q.reason!==m.reply)return;
+  const seal=Object.freeze({...s,queueId,queue:q,queueStamp:JSON.stringify(q),paperStamp:_memLocalRejectionStamp(m)});
+  if(_memOpeningCourtDeclared(GM,seal,false))_memOpeningCourtSeals.set(m,seal);
+}
+function _memOpeningCourtRetained(g,turn,seal,applied){
+  const seat=TM.Referee?.Pending?.playerSeat?.(g);
+  if(!seat?.ruler||seat.a!==seal.actor||seat.f.id!==seal.side||g!==seal.g||turn!==seal.turn||
+     seal.gen!==(window._tmLoadGen||0)||_memOpeningCourtSeals.get(seal.paper)!==seal)return false;
+  const live=_memOpeningCourtDeclared(g,seal,applied);
+  return !!(live&&live.q===seal.queue&&live.m===seal.paper&&live.from===seal.author&&live.to===seal.actor&&
+    !g.memorials.some(m=>m!==seal.paper&&_memNativeVerdictDue(m,turn)&&!_memIsIllegalPresenterName(m.from)));
+}
+function _memCurrentConfiguredVerdict(g,turn,day){
+  const rejection=_memCurrentLocalRejection(g,turn);
+  if(rejection||!day||g!==GM||!Array.isArray(g.memorials))return rejection;
+  const due=g.memorials.filter(m=>_memNativeVerdictDue(m,turn)&&!_memIsIllegalPresenterName(m.from));
+  const seal=due.length===1&&_memOpeningCourtSeals.get(due[0]);
+  return seal&&_memOpeningCourtRetained(g,turn,seal,false)?seal:null;
+}
+function _memConfiguredVerdictRetained(g,turn,seal,applied){
+  return seal?.kind==='opening-court' ? _memOpeningCourtRetained(g,turn,seal,applied) :
+    _memLocalRejectionRetained(g,turn,seal,applied);
+}
+function _memConfiguredDayVerdictAllowed(g,turn,seal,applied){
+  return seal?.kind==='opening-court' ? _memOpeningCourtRetained(g,turn,seal,applied) :
+    _memDayLocalRejectionAllowed(g,turn,seal,applied);
+}
+function _memConfiguredDayVerdictPersistence(g,turn,seal){
+  if(seal?.kind!=='opening-court')return _memDayLocalRejectionPersistence(g,turn,seal);
+  if(turn!==seal.turn)return null;
+  const b=_memOpeningCourtDeclared(g,seal,true);
+  if(!b||!Number.isFinite(b.from.loyalty)||!Number.isFinite(b.from.stress))return null;
+  const who=a=>[a.id,a.name,a.alive,a.dead,a.location,a.regionId,a.mapRegionId,a.factionId,a.faction,a.organizationId];
+  return JSON.stringify([seal.paperStamp,seal.queueStamp,who(b.from),who(b.to),b.from.loyalty,b.from.stress]);
+}
+function _memApplyConfiguredVerdict(g,turn,seal){
+  if(seal?.kind!=='opening-court')return _memApplyLocalRejection(g,turn,seal);
+  if(!_memOpeningCourtRetained(g,turn,seal,false))return false;
+  _commitMemorialDecisions(seal);
+  return _memOpeningCourtRetained(g,turn,seal,true);
+}
 /** 暂存奏疏决定（允许反复修改，末回合提交才落实 NPC 记忆/回传） */
 function _stageMemorialDecision(m, action, reply, extra) {
   if (_memConfiguredRefresh(GM)) return false;
@@ -1528,6 +1614,8 @@ function _courtDebateMemorial(idx) {
   if (!m) return;
   // 新前端直接给批语：_courtDebateMemorial(id, 批语)（web/ui）；老界面不传，照旧读朱批框
   var reply = (typeof arguments[1] === 'string' ? arguments[1] : (_$('mem-reply-' + idx) || {}).value) || '着廷议';
+  let originalCourt;
+  try{originalCourt=_memOpeningCourtBegin(m);}catch(_){/* Older ordinary papers remain available. */}
   if(_stageMemorialDecision(m, 'court_debate', reply)===false)return false;
   // 修：旧版写错 DOM id cy-topic-input + 裸调 startChaoyiSession 不带议题，致议题丢失、弹空白朝议。
   // 改为复用 _pendingTinyiTopics 待议队列，与 phase8-formal-drafts 发廷议同源，下次开廷议自动列入议程。
@@ -1549,6 +1637,7 @@ function _courtDebateMemorial(idx) {
     }
   } catch (_mctE) { try { window.TM && TM.errors && TM.errors.captureSilent(_mctE, 'memorials:queue-tinyi-topic'); } catch (_) {} }
   renderMemorials();
+  try{_memOpeningCourtFinish(originalCourt);}catch(_){/* The native queue remains the writer. */}
   toast('已发交廷议（过回合时提交）');
 }
 
@@ -1580,7 +1669,7 @@ function _holdMemorial(idx) {
 function _commitMemorialDecisions() {
   if (!Array.isArray(GM.memorials)) return;
   var localSeal=arguments[0];
-  if(localSeal&&!_memLocalRejectionRetained(GM,GM.turn,localSeal,false))return;
+  if(localSeal&&!_memConfiguredVerdictRetained(GM,GM.turn,localSeal,false))return;
   (localSeal?[localSeal.paper]:GM.memorials).forEach(function(m) {
     if (!m || m._commitApplied) return;
     if (_memMarkIllegalPresenter(m, 'commit')) { m._commitApplied = true; return; }

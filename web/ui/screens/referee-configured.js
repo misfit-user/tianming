@@ -56,6 +56,7 @@ export function openConfiguredTurn(game,offer,refresh=()=>{},openDeviceSetup,ope
       ready&&offer.dayReview?h('p','本日窗还会调阅「'+offer.dayReview.title+'」的公开告状和到期提醒：原定第 '+offer.dayReview.day+' 日，实到第 '+offer.dayReview.resolvedDay+' 日。只核阅签收，不判案或发送案底。'):null,
       ready&&offer.order?h('p','本期公开取士原诏：每科 '+offer.order.before+' → '+offer.order.after+' 人。另行核账，不开科。'):null,
       ready&&offer.localRejection?h('p','本期会按原账提交一份你已驳回的本地原奏。奏疏和朱批不交模型。'):null,
+      ready&&offer.openingCourt?h('p','同时封存你已发交廷议的原奏及待议条。不会代开廷议；奏疏与朱批不交模型。'):null,
       limitInput,ready?h('p','重试和经中转重新发送也计入；次数不是实际费用。超过上限前若仍未核完，本回合不提交。'):null,
       h('p','只确认这一回，不换时序，不改默认推演方式。未成也不会自动改走普通推演。'),
       ready?null:h('p',offer.reason||'此时不能试办。'),
@@ -88,7 +89,7 @@ export function openConfiguredTurn(game,offer,refresh=()=>{},openDeviceSetup,ope
       const providerNote=stage&&help?'在'+stage+'阶段收到 HTTP '+provider.status+'，已停止请求。'+help:'';
       const feedback=result?.archiveUnavailable?'未能核准原保存槽，试办没有开始。请重新展卷；不会另走普通推演。':
         result?.archiveAdvanced?'另一窗口已推进存档或改了恢复点。试办未提交，已还原原回合，请从案卷重新展卷。':{
-        committed:offer.dayProject&&offer.dayReview?'已分别核对并封存学堂续办和到期原提醒签收；原案仍待处置，日期与月账不变。':offer.dayProject?'已核账并封存本日窗。原'+projectTitle+'已续办一小步，日期与月账不变。':offer.dayReview?'已另行核对并签收这一条到期原提醒；原案仍待处置。':offer.dayGranaryStart?'已封存义仓开工及国库实付回执，未完工、未开仓。':offer.dayGranary?'已封存原义仓的缓办回执，未开工、未拨款。':offer.dayLandRelief?'已封存原田赋蠲免的税册回执，未拨款。':offer.daySpringMarket?'已封存原春市的地方回执，未收或拨款。':offer.dayRelief?'已核账并封存太仓原款及转运单；尚未到账。':offer.dayOffice?'已封存同一文职原任的实任回执，未重复授职。':offer.daySpan&&offer.order?'已核账并封存本日窗的每科取士原额、实改与回执，未开科。':offer.daySpan&&offer.localRejection?'已封存本人原驳的本地后果。没有代拟批语、发函或推进日期。':offer.daySpan?'已封存本日窗的核阅进度。没有新增回合史记，也没有重复月结。':'裁判已封存这回。可查本回合史记。',
+        committed:offer.dayProject&&offer.dayReview?'已分别核对并封存学堂续办和到期原提醒签收；原案仍待处置，日期与月账不变。':offer.dayProject?'已核账并封存本日窗。原'+projectTitle+'已续办一小步，日期与月账不变。':offer.dayReview?'已另行核对并签收这一条到期原提醒；原案仍待处置。':offer.dayGranaryStart?'已封存义仓开工及国库实付回执，未完工、未开仓。':offer.dayGranary?'已封存原义仓的缓办回执，未开工、未拨款。':offer.dayLandRelief?'已封存原田赋蠲免的税册回执，未拨款。':offer.daySpringMarket?'已封存原春市的地方回执，未收或拨款。':offer.dayRelief?'已核账并封存太仓原款及转运单；尚未到账。':offer.dayOffice?'已封存同一文职原任的实任回执，未重复授职。':offer.daySpan&&offer.order?'已核账并封存本日窗的每科取士原额、实改与回执，未开科。':offer.daySpan&&offer.openingCourt?'已封存本人发交廷议的原奏，仍待开议。':offer.daySpan&&offer.localRejection?'已封存本人原驳的本地后果。没有代拟批语、发函或推进日期。':offer.daySpan?'已封存本日窗的核阅进度。没有新增回合史记，也没有重复月结。':'裁判已封存这回。可查本回合史记。',
         'rolled-back':'试办未提交，已还原原回合；没有改走普通推演。',
         unconfirmed:'尚不能确认写盘结果。请核对原存档，不要重办同一回合。',
         superseded:'另一处已提交更新进度，请核对原存档。',

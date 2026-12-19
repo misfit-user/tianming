@@ -1388,15 +1388,23 @@ function authoredCentralMonth(withTaxMap=false){
    factions:[{id:side.id,name:side.name,isPlayer:true,leader:original.name,leaderId:actor}]
  };
 }
-function authoredSongCouncil(){
+function authoredSongCouncil(withPetition=false){
  const source=JSON.parse(fs.readFileSync(path.join(root,'../scenarios/绍宋·建炎元年八月（官方）.json')));
  const {officialSongEvent}=require('./lib-referee-official-round');
  const me=source.characters.find(ch=>ch.id==='char_jianyan1_01'),group=source.factions.find(f=>f.id==='fac_song');
+ const sender=source.characters.find(ch=>ch.id==='char_jianyan1_31');
+ const original=source.memorials.find(m=>m.id==='mem_jianyan_huangpan_wangbo_xingdong');
+ if(withPetition)assert(sender.name===original.from&&me.name===original.to&&sender.regionId===me.regionId);
  const keys=['var_party_morale_zhanghan','var_jin_threat_level','var_morale'];
  return {
    id:source.id,time:{year:source.startYear,startMonth:source.startMonth,startDay:1,daysPerTurn:30},dynasty:source.dynasty,
    playerInfo:{characterId:me.id,characterName:me.name,factionId:group.id,factionName:group.name,leaderIsPlayer:true,playerRole:'君主'},
-   characters:[{id:me.id,name:me.name,alive:true,isPlayer:true,factionId:group.id,faction:group.name,location:me.location}],
+   characters:[{id:me.id,name:me.name,alive:true,isPlayer:true,factionId:group.id,faction:group.name,
+     location:me.location,regionId:me.regionId,mapRegionId:me.mapRegionId},...(withPetition?[{
+       id:sender.id,name:sender.name,alive:true,isPlayer:false,factionId:group.id,faction:group.name,
+       location:sender.location,regionId:sender.regionId,mapRegionId:sender.mapRegionId,loyalty:sender.loyalty
+     }]:[])],
+   ...(withPetition?{memorials:[original]}:{}),
    factions:[{id:group.id,name:group.name,isPlayer:true,leader:me.name,leaderId:me.id}],
    variables:[...source.variables.base,...source.variables.other].filter(v=>keys.includes(v.id)),
    rigidHistoryEvents:[officialSongEvent()]
@@ -1437,7 +1445,8 @@ async function run(mode){
  const salary=mode.startsWith('salary-native-')?authoredCivilSalary():null;
  const central=mode.startsWith('central-month-')?authoredCentralMonth():null;
  const officialTax=mode.startsWith('official-tax-')?authoredCentralMonth(true):null;
- const song=mode.startsWith('song-native-')?authoredSongCouncil():null;
+ const openingCourt=mode.startsWith('song-opening-court-');
+ const song=mode.startsWith('song-native-')||openingCourt?authoredSongCouncil(openingCourt):null;
  if(song)c.P.scenarios=c.P.scenarios.filter(row=>row.id!==song.id);
  const denomination=/^(grant-day-|grant-next-month-|granary-start-|granary-finish-)/.test(mode)?{
    money:/copper|geography|unitless|alternate|silver-omitted|native-cost/.test(mode)&&!mode.includes('late-copper')?'贯':'两',
@@ -1544,6 +1553,84 @@ async function run(mode){
    const show=desk.last();assert(desk.select(show,'联网裁判试办'));
    desk.click(show,'联网裁判试办');return desk.last();
  },label='确认联网试办本回合';
+ if(openingCourt){
+   const raw=song.memorials[0], id=raw.id,m=G=>G.memorials.find(x=>x.id===id), q=G=>G._pendingTinyiTopics?.filter(x=>x._memId===id)||[];
+   const actor=G=>G.chars.find(x=>x.id==='char_jianyan1_31'),chair=G=>G.chars.find(x=>x.id===G.playerCharacterId);
+   const effect=G=>[actor(G).loyalty,Number(actor(G).stress)||0];
+   const old=effect(g), diary=G=>(actor(G)._memory||[]).filter(x=>x.event?.includes('被发交廷议')).length;
+   const letters=G=>(G.letters||[]).filter(x=>x._memorialId===id).length, energy=chair(g).energy;
+   const compile=(file,args,returned)=>vm.runInContext('(function('+Object.keys(args).join(',')+'){'+src(file)+';return '+returned+';})',c)(...Object.values(args));
+   const select=compile('ui/adapter/select.js',{},'{docket}');
+   const ad=src('ui/adapter/game.js'),begin=ad.indexOf('  memorial(id, action'),end=ad.indexOf('  // 侨置',begin);
+   const act=vm.runInContext('(w,bus,perspective)=>({'+ad.slice(begin,end)+'})',c)(c,{emit:no},()=>({previewing:false}));
+   const dom=(...args)=>Object.assign(h(...args),{addEventListener:no,scrollIntoView:no,scrollWidth:100,offsetWidth:100});
+   c.document.addEventListener=no;c.renderMemorials=no;
+   const root=dom('main');
+   const make=compile('ui/screens/docket.js',{h:dom,bus:{emit:no},num:String,grade:String,homography:()=>'',juan:no,
+     zhou:()=>dom('span'),faceDot:()=>dom('span'),yapai:(label,props)=>dom('button',props,label),loadFonts:async()=>{},
+     replaceChildren:(node,...child)=>node.replaceChildren(...child)},'createDocket');
+   const screen=make({root,study:{onFrame:no,setMemorialPaper:no,setShot:no},game:{select,docket:{draft:()=>null,clearDraft:no},act,on:no},
+     profile:()=>({desk:'案头',channels:[],docket:{title:'折目',name:'奏疏',empty:'暂无',reply:'朱批',hint:'写批语',
+       sign:'{name}',signBare:'{name}',verdicts:[['court_debate','付廷议','交原廷议']],groups:{held:'留中',done:'已批'}}})});
+   const reply='这份由君上亲签的廷议批语不交给裁判。';
+   if(mode==='song-opening-court-private')m(g).public=false;
+   await screen.open(id);
+   const box=pick(root,n=>n.tag==='textarea.ink'),sign=pick(root,n=>n.tag?.startsWith('button.slip')&&text(n)==='付廷议');
+   assert(box&&sign);box.value=reply;await sign.props.onclick();
+   assert.equal(m(g).status,'court_debate');assert.equal(m(g)._commitApplied,false);assert.equal(m(g).reply,reply);
+   assert.equal(q(g).length,1);assert(q(g)[0].topic.includes(raw.content.slice(0,40)));
+   assert.deepEqual(effect(g),old);assert.equal(letters(g),0);assert.equal(diary(g),0);assert.equal(chair(g).energy,energy);
+   if(mode==='song-opening-court-duplicate')g._pendingTinyiTopics.push({...q(g)[0],topic:'同号异题'});
+   if(mode==='song-opening-court-ordinary'){
+     c._commitMemorialDecisions();
+     assert.equal(m(g)._commitApplied,true);assert.equal(q(g).length,1);assert.deepEqual(effect(g),[old[0]+1,old[1]+3]);
+     assert.equal(diary(g),1);return console.log('PASS the unconfigured original queue and normal submission still work',mode);
+   }
+   const page=open();
+   if(mode==='song-opening-court-private'||mode==='song-opening-court-duplicate'){
+     assert(!desk.select(page,label));assert.equal(wires,0);
+     assert.deepEqual((await read()).slice(0,2),[null,null]);assert.equal(m(g)._commitApplied,false);assert.deepEqual(effect(g),old);
+     return console.log('PASS not-public or duplicate source remains pending in ordinary game only',mode);
+   }
+   assert(desk.select(page,label),text(page.opts.content));
+   assert(text(page.opts.content).includes('不会代开廷议'));
+   const routine=configuredDayJudge(c,0,1,'',1);
+   judge=(packet,opts)=>{
+     const str=JSON.stringify(packet);
+     for(const x of [raw.id,raw.title,raw.content.slice(0,24),reply])assert(!str.includes(x),'original memorial and reply not sent');
+     return routine(packet,opts);
+   };
+   if(mode==='song-opening-court-final'){
+     const save=db.saveManyAtomic;
+     db.saveManyAtomic=function(...a){
+       for(const row of a[0]){
+         assert.equal(m(row.gameState.GM)._commitApplied,true);
+         assert.equal(q(row.gameState.GM).length,1);
+         q(row.gameState.GM)[0].status='approved';
+       }
+       return save.apply(this,a);
+     };
+   }
+   await desk.click(page,label);const pair=await read();
+   assert.equal(unexpected,0);
+   if(mode==='song-opening-court-final'){
+     assert.deepEqual(pair.slice(0,2),[null,null]);assert.equal(m(c.GM)._commitApplied,false);
+     assert.equal(q(c.GM)[0].status,'pending');assert.deepEqual(effect(c.GM),old);assert.equal(diary(c.GM),0);
+     return console.log('PASS changed outgoing agenda blocks real dual-slot commit and restores effects',mode);
+   }
+   assert.deepEqual(clocks(pair[0]),[1,1,1,1]);assert.deepEqual(pair[0].gameState,pair[1].gameState);
+   assert.equal(pair[0].gameState.GM._aiMemory.find(x=>x._refereeDayCloseout?.sequence===1)?._refereeDayCloseout.kind,'opening-court');
+   const check=G=>{
+     assert.equal(m(G)._commitApplied,true);assert.equal(m(G).status,'court_debate');assert.equal(q(G).length,1);
+     assert.equal(q(G)[0]._memTinyiId,m(G)._tinyiQueuedId);assert.equal(q(G)[0].status,'pending');
+     assert.equal(letters(G),0);assert.equal(chair(G).energy,energy);
+     assert.deepEqual(effect(G),[old[0]+1,old[1]+3]);assert.equal(diary(G),1);
+   };
+   check(c.GM);
+   c.renderGameState=no;c.enterGame=no;assert(await c.SaveManager.loadFromSlot(0));check(c.GM);
+   c._commitMemorialDecisions();check(c.GM);
+   return console.log('PASS authentic Song docket seals its ordinary effects and still-pending agenda once',mode);
+ }
  if(officialTax){
    const F=c.FiscalEngine,TS=c.TM.TaxPolicy,seat=c.TM.Referee.Pending.playerSeat(g);
    const region='div_pref_ming_01_01',tile='ming-01-p01',name='顺天府',paper=name+'免田赋一个月。';

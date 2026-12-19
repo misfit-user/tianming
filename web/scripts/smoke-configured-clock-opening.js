@@ -114,6 +114,8 @@ function dayReviewJudge(c,mode,review,window=0){
 }
 function nativeOfficeIntakeUI(c){
  const elements=[],sheets=[],listeners=new Map();
+ const bus={on(k,f){const set=listeners.get(k)||new Set();listeners.set(k,set);set.add(f);return()=>set.delete(f);},
+   emit(k,value){for(const f of [...(listeners.get(k)||[])])f(value);}};
  const node=(tag,props,...children)=>{
    const v={tag,props,children,hidden:false,style:{},textContent:'',classList:{add(){},remove(){}},addEventListener(){}};
    elements.push(v);return v;
@@ -128,19 +130,25 @@ function nativeOfficeIntakeUI(c){
    '...typeof canAcceptOriginalOfficeRequest===\'function\'?{canAcceptOriginalOfficeRequest,offerOriginalOfficeAcceptance,confirmOriginalOfficeAcceptance,cancelOriginalOfficeAcceptance}:{},'+
    '...typeof canPayOriginalOfficeRequest===\'function\'?{canPayOriginalOfficeRequest,offerOriginalOfficePayment,confirmOriginalOfficePayment,cancelOriginalOfficePayment}:{}};');
  const screen=mod('ui/screens/offices.js','return createOffices;',{
-   h:node,replaceChildren:no,bus:{emit:no},num:String,juan,qianzi:()=>({setValue:no}),window:{addEventListener:no}
+   h:node,replaceChildren:no,bus,num:String,juan,qianzi:()=>({setValue:no}),window:{addEventListener:no}
  });
  let preview=false;
  const perspective=()=>({previewing:preview});
  c.__newui={game:{perspective}};
- const game={offices:office,perspective,on:(e,f)=>listeners.set(e,f),act:c.TM.NPC.ActionLedger};
+ const adapter=src('ui/adapter/game.js'),start=adapter.indexOf('let officeReceiptEpoch = 0;'),end=adapter.indexOf('  captureMemorialDecision(');
+ assert(start>=0&&end>start);
+ const act=vm.runInContext('(function(w,bus,perspective,rehearse){'+adapter.slice(start,end)+'};return act;})',c)
+   (c,bus,perspective,()=>c.TM.Referee.Rehearsal);
+ const game={offices:office,perspective,on:bus.on,act};
  const view=screen({root:{append:no},game,profile:()=>({})});
  view.show();
  const action=()=>elements.find(el=>el.children.includes('受理原公库请示'));
  const pay=()=>elements.find(el=>el.children.includes('按原案亲拨'));
+ const closeReceipt=()=>elements.find(el=>el.children.includes('确认收到实付回执'));
  return {action,visible:()=>!!action()&&!action().hidden,open(){action().props.onclick();return sheets.at(-1);},
    canPay:()=>!!pay()&&!pay().hidden,openPay(){pay().props.onclick();return sheets.at(-1);},
-   view,preview(v){preview=v;listeners.get('view:changed')?.();},update:()=>listeners.get('view:changed')?.()};
+   canClose:()=>!!closeReceipt()&&!closeReceipt().hidden,openClose(){closeReceipt().props.onclick();return sheets.at(-1);},
+   view,preview(v){preview=v;bus.emit('view:changed');},update:()=>bus.emit('view:changed')};
 }
 async function fullNativeOfficeArrival(c,mode){
  const g=c.GM,K=c.TM.Clock,T=c.TM.SimTime,F=c.TM.NPC.LocalAI,player=g.chars.find(p=>p.id===g.playerCharacterId);
@@ -376,7 +384,7 @@ async function fullNativeOfficeArrival(c,mode){
  assert.deepEqual(Array.from(stock()),[oldStock[0]-10,oldStock[1]+10]);
  assert.equal(c.GM._publicTreasuryTransfers.length,mode==='office-pay-receipt-conflict'?2:1);
  assert.equal(current().messages.length,3);
- if(!keepClerk&&mode!=='office-pay-receipt-claimant'){
+ if(!keepClerk&&mode!=='office-pay-receipt-claimant'&&!mode.startsWith('office-pay-receipt-close-')){
    assert(ledger.advance(c.GM).ok,'ordinary bulk arrival still runs, but not for a scoped receipt');
    assert.equal(pending().status,'in_transit');assert.equal(mail(receipt.id).length,0);
    assert.equal(ledger.playerOfficeRequestProgress().paidReceipts,0);
@@ -401,6 +409,87 @@ async function fullNativeOfficeArrival(c,mode){
  assert((await K.stepDay(c.GM,{silent:true})).ok);assert.equal(mail(receipt.id).length,1);
  assert.equal(c.GM._publicTreasuryTransfers.length,1);
  console.log('PASS actual next native month delivers one paid receipt only to the original claimant, even with source quota exhausted; real save/reopen',mode);
+ if(!mode.startsWith('office-pay-receipt-close-'))return;
+ assert(c.TM.Player.possess(clerk.id).ok);ledger.advance(c.GM);
+ c.TM.NPC.LocalAI.runDutyChoices(8);
+ assert.equal(current().messages.length,3,'NPC claimant cannot acknowledge in lieu of the human');
+ assert.equal(current().status,'awaiting_feedback');
+ assert(c.TM.Player.possess(player.id).ok);
+ assert.notEqual(ledger.playerRespond(current().id,'satisfied','旧回话不能代签收悉')?.outcome,'completed');
+ assert(!mailAdapter.letter(receipt.id).can.reply,'Hongyan reads this original but cannot issue an alternate satisfaction or response');
+ const ackUI=nativeOfficeIntakeUI(c);assert(ackUI.canClose());
+ const sheet=ackUI.openClose();assert.match(JSON.stringify(sheet.opts.content),/不确认足额或满意/);
+ if(mode==='office-pay-receipt-close-preview'){ackUI.preview(true);ackUI.preview(false);}
+ if(mode==='office-pay-receipt-close-source')c.GM.documents[0].accessPolicy='ruler';
+ if(mode==='office-pay-receipt-close-old-day')assert((await K.stepDay(c.GM,{silent:true})).ok);
+ const confirm=()=>sheet.opts.actions.find(a=>a.label==='确认收悉').onclick({close:sheet.close});
+ await confirm();await confirm();
+ if(['office-pay-receipt-close-preview','office-pay-receipt-close-source','office-pay-receipt-close-old-day'].includes(mode)){
+   assert.equal(current().messages.length,3);assert.equal(current().status,'awaiting_feedback');
+   assert(!mail(receipt.id)[0]._playerReplied);
+   return console.log('PASS actual NewUI refuses stale receipt acknowledgement without closing or writing a new letter',mode);
+ }
+ const feedback=()=>current().messages[3],seal=()=>Object.values(c.GM._npcActionState.receipts).find(x=>x?.playerOfficeAcknowledgement===1);
+ assert(seal(),'actual existing NewUI must sign a private typed receipt');
+ assert.equal(seal().officeAcknowledgementOriginal.received,receipt.id);
+ assert.equal(seal().officeAcknowledgementOriginal.payment,paid.id);
+ const number=feedback().id,bank=JSON.stringify(c.GM._publicTreasuryTransfers);
+ assert.deepEqual([feedback().status,feedback().fromId,feedback().toId,feedback().sentTurn,feedback().deliveryTurn],
+   ['in_transit',player.id,clerk.id,due+1,due+2]);
+ assert.equal(current().status,'in_transit');assert.equal(current().knowledge[player.id].stage,'feedback_sent');
+ assert.equal(mail(receipt.id)[0]._playerReplied,true);assert.equal(current().messages.length,4);
+ assert(!ackUI.canClose(),'confirmed original cannot be offered twice');
+ assert(await c.SaveManager.saveToSlot(1));assert(await c.SaveManager.loadFromSlot(1));
+ assert.equal(feedback().id,number);assert.equal(seal().officeAcknowledgementOriginal.reply,number);
+ assert(c.TM.Player.possess(clerk.id).ok);
+ if(mode==='office-pay-receipt-close-unsigned')delete seal().playerOfficeAcknowledgement;
+ if(mode==='office-pay-receipt-close-content')feedback().content='这不是已签的原收悉回函';
+ if(mode==='office-pay-receipt-close-late-private')c.GM.documents[0].accessPolicy='ruler';
+ const fail=mode==='office-pay-receipt-close-interrupted';
+ let altered=false;
+ if(fail){
+   const remember=c.NpcMemorySystem.remember;
+   c.NpcMemorySystem.remember=function(...args){
+     if(args[5]?.sourceId===number&&feedback().status==='delivered'){
+       altered=true;seal().officeAcknowledgementOriginal.due++;
+     }
+     return remember.apply(this,args);
+   };
+ }
+ const closeDay=arrival+30,manual=mode==='office-pay-receipt-close-direct';
+ let last;
+ while(T.now(c.GM)<closeDay){
+   last=await K.stepDay(c.GM,{silent:true,fromTimer:fail,skipMonthly:manual&&T.now(c.GM)===closeDay-1});
+   assert(last.ok,JSON.stringify(last));
+   if(T.now(c.GM)<closeDay){assert.equal(current().status,'in_transit');assert.equal(mail(number).length,0);}
+ }
+ if(manual)assert((await K.runMonthlySettlement(c.GM,{silent:true})).ok);
+ assert.equal(JSON.stringify(c.GM._publicTreasuryTransfers),bank);
+ assert.equal(current().messages.length,4);
+ if(fail){
+   assert(altered);assert.equal(last.monthlyRan,false);assert.equal(c.GM.turn,due+1);
+   assert.equal(current().status,'in_transit');assert.equal(feedback().status,'in_transit');assert.equal(mail(number).length,0);
+   assert.equal(seal().officeAcknowledgementOriginal.due,due+2);assert.equal(mail(receipt.id)[0]._playerReplied,true);
+   return console.log('PASS late loss of original acknowledgement inside actual monthly filing rolls back closure and preserves the signed sent response',mode);
+ }
+ if(mode!=='office-pay-receipt-close-positive'){
+   assert(ledger.advance(c.GM).ok);assert.equal(current().status,'in_transit');
+   assert.equal(mail(number).length,0);assert.equal(feedback().deliveredDay,undefined);
+   return console.log('PASS no closure via generic or native arrival without the exact signed original and real monthly due date',mode);
+ }
+ assert(last.newMailArrived);assert.equal(T.now(c.GM),closeDay);assert.equal(c.GM.turn,due+2);
+ assert.deepEqual([current().status,feedback().status,feedback().deliveredTurn,feedback().deliveredDay],['done','delivered',due+2,closeDay]);
+ assert.deepEqual([mail(number).length,mail(number)[0].toId,mail(number)[0].deliveryDay,mail(number)[0]._replyExpected],
+   [1,clerk.id,closeDay,false]);
+ assert(mailAdapter.inbox().fresh.some(x=>x.id===number&&!x.out));
+ assert(!mailAdapter.letter(number).can.reply);
+ assert.equal(mailAdapter.letter(number).at,closeDay);
+ assert(await c.SaveManager.saveToSlot(1));assert(await c.SaveManager.loadFromSlot(1));
+ assert.equal(current().status,'done');assert.equal(feedback().deliveredDay,closeDay);
+ assert((await K.stepDay(c.GM,{silent:true})).ok);assert.equal(mail(number).length,1);
+ assert.equal(JSON.stringify(c.GM._publicTreasuryTransfers),bank);
+ console.log('PASS only one human acknowledgement closes the original treasury plan on the real next monthly boundary and survives reopening',mode);
+
 
 
 

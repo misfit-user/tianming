@@ -395,6 +395,7 @@
   }
   var humanContexts=new WeakSet(), officeIntakeContexts=new WeakMap();
   var officePaymentContexts=new WeakMap(), officePaymentInputs=new WeakSet();
+  var officeCloseContexts=new WeakMap(), officeCloseInputs=new WeakSet();
   function executeHuman(npc,d,context,handler) {
     if(!TM.PoliticalActions||!TM.PoliticalActions.controlled(npc,_gm())||findChar({id:npc.id},_gm())!==npc)return result('blocked','trusted_player_identity_required');
     var c=Object.assign({},context||{});humanContexts.add(c);
@@ -481,6 +482,11 @@
       if(human&&paidOffice&&d.phase==='perform'&&receipt.outcome==='completed'){
         st.receipts[key].playerOfficePayment=1;
         st.receipts[key].officePaymentOriginal=paidOffice;
+      }
+      var closedOffice=officeCloseContexts.get(context)?.witness;
+      if(human&&closedOffice&&d.phase==='feedback'&&receipt.outcome==='completed'){
+        st.receipts[key].playerOfficeAcknowledgement=1;
+        st.receipts[key].officeAcknowledgementOriginal=closedOffice;
       }
       record(Object.assign({}, receipt, { characterId: actor.id, status: receipt.outcome, source: d.source || 'npc-autonomy',
         action: d.intent || d.action || d.behaviorType, stateEffects: { executionResult: receipt } }), { GM: g, markHandled: false });
@@ -755,6 +761,7 @@
                     letter.npcMessageId === last && letter.fromId === lastDelivery.fromId &&
                     letter.toId === actor.id && letter.sentTurn === lastDelivery.sentTurn &&
                     letter.deliveryTurn === lastDelivery.deliveredTurn) {
+                  if(requiresNativeOfficePayment(p,g)&&!nativeOfficeAcknowledgement(g,actor,p,lastDelivery,letter))return;
                   out.canAcknowledge++;
                   onOpenReceipt?.(actor,p,last,letter);
                 }
@@ -813,6 +820,8 @@
     var g = _gm();
     if (!letter?.npcPlanId || !g) return true;
     var linked = _arr(g._npcPlans).filter(p => p && p.id===letter.npcPlanId);
+    if(linked.some(plan=>requiresNativeOfficePayment(plan,g)&&
+       (letter.npcMessageId===plan.messages?.[2]?.id||letter.npcMessageId===plan.messages?.[3]?.id)))return false;
     var p = linked.find(plan => plan.actorId===g.playerCharacterId && sourcedOfficeDuty(plan.task));
     if (!p) return true; // Leave other correspondence and other roles alone.
     if (linked.length!==1 || TM.Referee?.Rehearsal?.partition?.()) return false;
@@ -919,11 +928,56 @@
   }
 
   var officeAcknowledgements = new WeakMap();
+  var officeReceivedText='已收到本次实付回执；不作足额或满意确认。';
+  function nativeOfficeAcknowledgement(g,actor,p,m,letter) {
+    var sig=TM.PoliticalActions?.signature,st=g._npcActionState;
+    if(!sig||!actor||exactPlayer(g)!==actor||g._clockMonthlyBusy||g._loadHydrationPending||
+       !g.clock?.enabled||g._tmTurnTiming==='traditional'||
+       global._tmActiveLoadTransaction||global._tmWorldRollbackActive||TM.RefereeRehearsalStorage?.name||
+       TM.Endturn?.SaveReconcile?.archiveWritesBlocked?.()||global.__newui?.game?.perspective?.()?.previewing!==false||
+       p.messages?.length!==3||p.messages[2]!==m||p.nextTurn!==m.deliveredTurn||
+       officeNativeArrivalDay(g,m)==null||letter.deliveryDay!==m.deliveredDay||letter.content!==m.content||
+       _arr(g._npcPlans).some(x=>x!==p&&_arr(x?.messages).some(y=>y?.id===m.id))||
+       !TM.NPC.LocalAI?.mayFileOriginalOfficePayment?.(g,actor,p.task))return null;
+    var proof=originalOfficePaymentWitness(g,p,actor,m,st,officeReceiptIndex(g._publicTreasuryTransfers));
+    return proof&&{m,proof,shown:sig([m,letter.content,proof,g.turn,TM.SimTime.now(g)])};
+  }
+  function confirmNativeOfficeAcknowledgement(next,lease) {
+    var {actor,plan:p,letter,native:q}=next,g=_gm(),writer=global.NpcBehaviorRegistry?._behaviors?.office_duty;
+    if(typeof writer!=='function')return null;
+    var d={actionId:'newui-office-ack:'+q.m.id,behaviorType:'office_duty',phase:'feedback',actorId:actor.id,
+      targetId:p.targetId,planId:p.id,organizationId:p.organizationId,expectedRevision:p.revision,
+      termsVersion:p.termsVersion,response:'ack',content:officeReceivedText};
+    var ctx={_npcLease:lease},origin={};
+    humanContexts.add(ctx);officeCloseContexts.set(ctx,origin);officeCloseInputs.add(d);
+    try{
+      var r=execute(actor,d,ctx,function(who,to,input,context){
+        var check=nativeOfficeAcknowledgement(g,actor,p,q.m,letter);
+        if(!check||check.shown!==q.shown||check.proof!==q.proof)return result('blocked','原实付回执条件已变。');
+        var ledger=JSON.stringify(g._publicTreasuryTransfers),out=writer(who,to,input,context),m=p.messages[3];
+        if(out?.outcome!=='completed'||out.operationRefs?.length!==1||out.operationRefs[0].kind!=='npc_message'||
+           out.operationRefs[0].id!==m?.id||out.operationRefs[0].planId!==p.id||m.kind!=='feedback'||
+           m.content!==officeReceivedText||m.status!=='in_transit'||m.fromId!==actor.id||m.toId!==p.targetId||
+           m.sentTurn!==g.turn||m.deliveryTurn!==g.turn+1||p.status!=='in_transit'||p.messages.length!==4||
+           p.messages[2]!==q.m||ledger!==JSON.stringify(g._publicTreasuryTransfers)||
+           !TM.NPC.LocalAI.mayFileOriginalOfficePayment(g,actor,p.task)||
+           exactPlayer(g)!==actor||_oneOfficeMail(g,q.m.id)!==letter||letter._playerReplied||
+           p.knowledge?.[actor.id]?.stage!=='feedback_sent'||p.knowledge[actor.id].lastMessageId!==m.id)
+          return result('blocked','收悉原回执未能同号登记。');
+        letter._playerReplied=true;
+        origin.witness={schema:1,received:q.m.id,payment:q.proof.payment,reply:m.id,turn:g.turn,due:m.deliveryTurn};
+        return {...out,planId:p.id};
+      });
+      return r?.outcome==='completed'&&!r.duplicate?'sent':null;
+    }finally{humanContexts.delete(ctx);officeCloseContexts.delete(ctx);officeCloseInputs.delete(d);}
+  }
   function acknowledgeableOfficeReceipt() {
     if (TM.Referee?.Rehearsal?.partition?.()) return null;
     var choice = null;
     var report = scanPlayerOfficeRequests(function(actor,plan,messageId,letter){
-      choice = { actor:actor, plan:plan, messageId:messageId, letter:letter, revision:plan.revision, termsVersion:plan.termsVersion };
+      var native=requiresNativeOfficePayment(plan)?nativeOfficeAcknowledgement(_gm(),actor,plan,plan.messages[2],letter):null;
+      if(!requiresNativeOfficePayment(plan)||native)
+        choice = { actor:actor, plan:plan, messageId:messageId, letter:letter, revision:plan.revision, termsVersion:plan.termsVersion,native };
     });
     return report.canAcknowledge === 1 ? choice : null;
   }
@@ -941,7 +995,9 @@
     var next = acknowledgeableOfficeReceipt(), old = entry.choice;
     if (!next || next.actor !== old.actor || next.plan !== old.plan || next.messageId !== old.messageId ||
         next.letter !== old.letter || next.revision !== old.revision || next.termsVersion !== old.termsVersion) return null;
-    var sent = respondToPlan(next.plan.id,'ack','已收到本次实付回执；不作足额或满意确认。',
+    if(old.native||next.native)return old.native?.shown===next.native?.shown&&old.native.proof===next.native.proof?
+      confirmNativeOfficeAcknowledgement(next,entry.lease):null;
+    var sent = respondToPlan(next.plan.id,'ack',officeReceivedText,
       { expectedRevision:next.revision, termsVersion:next.termsVersion },function(answer){
         // The same original Hongyan row must agree with the canonical reply;
         // write its existing flag inside the original atomic response.
@@ -1062,6 +1118,8 @@
     if (!alive(initiator) || !alive(recipient)) return result('blocked','participant_unavailable');
     if (/^(done|rejected|cancelled|failed)$/.test(p.status)) return result('noop','plan_terminal');
     who=id===p.actorId ? recipient : initiator;
+    if(/^(handoff|cancel)$/.test(d.phase)&&requiresNativeOfficePayment(p,g)&&p.messages?.[2]?.kind==='delivery')
+      return result('blocked','原款已实付，只能按原回执收悉。');
     if(d.phase==='handoff' && p.task.kind==='public_transfer' && p.performerPositionId) {
       var handoffSeat=d.handoffPositionId&&global._npcPosition(d.handoffPositionId,{organizationId:p.organizationId}) || global._npcPosition(p.performerPositionId,{organizationId:p.organizationId}),successor=d.successorId&&findChar({id:d.successorId},g) || handoffSeat&&TM.OfficeHolderState.read(g,handoffSeat.pos).primary;
       if(!successor||successor===recipient||!alive(successor))return result('blocked','current_successor_required');
@@ -1170,9 +1228,11 @@
     }
     if (d.phase==='feedback' && p.status==='awaiting_feedback' && id===p.actorId) {
       if (!revisionMatches(p, d)) return result('blocked','plan_revision_mismatch');
+      var native=requiresNativeOfficePayment(p,g);
+      if(native&&!officeCloseInputs.has(d))return result('blocked','请本人从职官志确认收到原实付回执。');
       var feedback=message(p,npc,who,'feedback',d.content||'已收到交付',{});
       if (global.OpinionSystem && /^(satisfied|unsatisfied)$/.test(d.evaluation||'')) global.OpinionSystem.addEventOpinion(npc,who,d.evaluation==='satisfied'?2:-2,feedback.content,{sourceId:feedback.id});
-      p.knowledge[id]={stage:'done',lastMessageId:feedback.id};
+      p.knowledge[id]={stage:native?'feedback_sent':'done',lastMessageId:feedback.id};
       return result('completed','收件方已反馈，反馈尚在传递',[{kind:'npc_message',id:feedback.id,planId:p.id}]);
     }
     return result('blocked','phase_not_available');
@@ -1241,7 +1301,7 @@
       if(!Array.isArray(g.letters))g.letters=[];
       if(!g.letters.some(function(l){return l.id===m.id;}))g.letters.push({id:m.id,from:from&&from.name||'',fromId:m.fromId,to:to.name,toId:to.id,
         content:m.content,subjectLine:p.intent,letterType:'personal',sentTurn:m.sentTurn,deliveryTurn:m.deliveredTurn,status:'delivered',
-        ...(nativeReturnDay===undefined?{}:{deliveryDay:nativeReturnDay}),
+        ...(nativeReturnDay===undefined?{}:{deliveryDay:nativeReturnDay,_deliveryDay:nativeReturnDay}),
         _npcInitiated:true,_playerRead:false,_replyExpected:/^(request|response|delivery)$/.test(m.kind),npcPlanId:p.id,npcMessageId:m.id});
     }
     // Knowledge is established at the canonical delivery boundary.  The
@@ -1438,6 +1498,47 @@
     }
     return rows;
   }
+  function officeFeedbackWitness(st,p,m,received,signer,recipient,paid) {
+    var id='newui-office-ack:'+received.id;
+    var row=st.receipts[JSON.stringify([id,'feedback'])],r=row?.result,mark=row?.officeAcknowledgementOriginal,ref=r?.operationRefs?.[0];
+    if(!paid||row?.playerOfficeAcknowledgement!==1||mark?.schema!==1||mark.received!==received.id||
+       mark.payment!==paid.payment||mark.reply!==m.id||mark.turn!==m.sentTurn||mark.due!==m.deliveryTurn||
+       r?.schemaVersion!==2||r.phase!=='feedback'||r.outcome!=='completed'||r.actionId!==id||r.planId!==p.id||
+       r.behaviorType!=='office_duty'||r.actorId!==signer.id||r.targetId!==recipient.id||r.turn!==m.sentTurn||
+       r.operationRefs?.length!==1||ref?.kind!=='npc_message'||ref.planId!==p.id||ref.id!==m.id)return null;
+    var signed;try{signed=JSON.parse(row.signature);}catch(_){return null;}
+    if(signed?.behaviorType!=='office_duty'||signed.planId!==p.id||signed.actorId!==signer.id||signed.targetId!==recipient.id||
+       signed.organizationId!==p.organizationId||signed.response!=='ack'||signed.content!==m.content||
+       signed.expectedRevision!==p.revision||signed.termsVersion!==p.termsVersion)return null;
+    return mark;
+  }
+  function nativeOfficeFeedbackReturns(g,due,ids,local) {
+    var st=g._npcActionState,plans=_arr(g._npcPlans),counts=new Map(),bank,rows=[];
+    if(st?.version!==2||!local.mayFileOriginalOfficePayment)return rows;
+    plans.forEach(p=>{if(p?.id)counts.set(p.id,(counts.get(p.id)||0)+1);});
+    for(var p of plans){
+      var m=p?.messages?.[3],received=p?.messages?.[2];
+      if(p?.version!==2||counts.get(p.id)!==1||p.status!=='in_transit'||p.nextActorId!==''||p.nextTurn!==due.turn||
+         p.messages?.length!==4||!requiresNativeOfficePayment(p,g)||m?.kind!=='feedback'||m.status!=='in_transit'||
+         m.sentTurn!==due.priorTurn||m.deliveryTurn!==due.turn||ids.get(m.id)!==1||ids.get(received?.id)!==1||
+         m.fromId!==p.actorId||m.toId!==p.targetId||m.sourceId!==p.id||m.content!==officeReceivedText||
+         Object.hasOwn(m,'deliveredTurn')||Object.hasOwn(m,'deliveredDay')||
+         p.knowledge?.[p.actorId]?.stage!=='feedback_sent'||p.knowledge[p.actorId].lastMessageId!==m.id||
+         _arr(g.letters).some(l=>l?.id===m.id||l?.npcMessageId===m.id))continue;
+      var signer=findChar({id:p.actorId},g),recipient=findChar({id:p.targetId},g);
+      if(!alive(signer)||!alive(recipient)||recipient._missing||recipient.missing||
+         !local.mayFileOriginalOfficePayment(g,signer,p.task))continue;
+      var letter=_oneOfficeMail(g,received.id),arrival=officeNativeArrivalDay(g,received);
+      if(arrival==null||!letter||letter._playerReplied!==true||letter.npcMessageId!==received.id||
+         letter.npcPlanId!==p.id||letter.toId!==signer.id||letter.fromId!==recipient.id||
+         letter.deliveryDay!==arrival||letter.content!==received.content)continue;
+      bank=bank||officeReceiptIndex(g._publicTreasuryTransfers);
+      var paid=originalOfficePaymentWitness(g,p,signer,received,st,bank);
+      var acknowledged=officeFeedbackWitness(st,p,m,received,signer,recipient,paid);
+      if(acknowledged)rows.push({p,m,signer,recipient,received,paid,acknowledged});
+    }
+    return rows;
+  }
   function deliverNativeOfficeRequests(g,ticket) {
     var due=TM.Clock?.takeNativeOfficeArrival?.(g,ticket),local=TM.NPC.LocalAI;
     if(!due||g!==_gm()||!local?.mayDeliverOriginalOfficeRequest)return;
@@ -1487,6 +1588,21 @@
         throw Error('公库原实付回执未能在实际到期日核验送达。');
       if(q.sender===exactPlayer(g))currentMail=true;
     }
+    for(var q of nativeOfficeFeedbackReturns(g,due,ids,local)){
+      deliver(q.p,q.m,g,due.day);
+      q.m.deliveredDay=due.day; // arch-ok only the real overseen monthly boundary closes the order
+      var letter=_oneOfficeMail(g,q.m.id);
+      if(officeNativeArrivalDay(g,q.m)!==due.day||q.p.status!=='done'||q.p.nextActorId!==''||
+         !letter||letter.toId!==q.recipient.id||letter.fromId!==q.signer.id||letter.deliveryDay!==due.day||
+         letter.npcMessageId!==q.m.id||letter.content!==q.m.content||letter._replyExpected!==false||
+         originalOfficePaymentWitness(g,q.p,q.signer,q.received,g._npcActionState,officeReceiptIndex(g._publicTreasuryTransfers))!==q.paid||
+         officeFeedbackWitness(g._npcActionState,q.p,q.m,q.received,q.signer,q.recipient,q.paid)!==q.acknowledged||
+         _oneOfficeMail(g,q.received.id)?._playerReplied!==true||
+         !local.mayFileOriginalOfficePayment(g,q.signer,q.p.task))
+        throw Error('原公库选定的收悉回函未能在实际到期日结案。');
+      q.p.knowledge[q.signer.id]={stage:'done',lastMessageId:q.m.id};
+      if(q.recipient===exactPlayer(g))currentMail=true;
+    }
     return currentMail;
   }
   function _oneOfficeMail(g,id) {
@@ -1505,7 +1621,7 @@
       if(options&&options.localOnly)return {ok:true};
       ensurePlans(g).filter(function(p){return p&&p.version===2&&!p.localActivity&&!/^(done|rejected|cancelled|failed)$/.test(p.status);}).forEach(function(p){
         p.messages.filter(function(m){return m.status==='in_transit'&&m.deliveryTurn<=_turn(g)&&
-          !(m.kind==='delivery'&&requiresNativeOfficePayment(p,g));}).forEach(function(m){deliver(p,m,g);});
+          !(/^(delivery|feedback)$/.test(m.kind)&&requiresNativeOfficePayment(p,g));}).forEach(function(m){deliver(p,m,g);});
       });
       return {ok:true};
     });

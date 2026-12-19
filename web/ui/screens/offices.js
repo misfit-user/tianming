@@ -104,7 +104,11 @@ export function createOffices({ root, game, profile, onPerson, role = () => ({ s
       actions:[{label:'确认收悉',onclick:({close})=>{
         if (receiptAsk !== ask || ask.closing || !opened || !prepareHere()) return;
         close('ok');
-        if (game.act?.acknowledgeOfficeReceipt?.(token) === 'sent' && opened && prepareHere()) toast('收悉回复已递出。');
+        const sent=game.act?.acknowledgeOfficeReceipt?.(token);
+        if(opened&&prepareHere()){
+          renderRequests(true);
+          toast(sent==='sent'?'收悉回复已递出，尚待对方收到。':'原实付回执或当前本位已变，请重新核对。');
+        }
       }}] });
     receiptAsk = ask;
   }

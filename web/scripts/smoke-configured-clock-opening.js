@@ -1089,6 +1089,11 @@ async function run(mode){
      assert.match(read.receipt,/^r[1-9]\d*$/);
      assert.equal(G.timeline.caseReviewOnce[review.id].arrivedDay,5);
      assert.equal(G.corruption.history.exposedCases.length,0);
+     const memo=G._aiMemory?.find(r=>r._refereeDayCloseout?.sequence===1)?._refereeDayCloseout;
+     assert.equal(memo?.kind,'review','actual due-review settlement also files its closeout');
+     assert.deepEqual([memo.fromDay,memo.toDay,memo.receipt],[0,5,read.receipt]);
+     assert.equal(new Set(memo.checked).size,5);
+     assert(!JSON.stringify(G._aiMemory).includes(review.original.evidence));
    }
    const signed=JSON.stringify(stamp(c.GM));
    const manual=mode==='review-read-recap-manual'||mode==='review-read-ruling-manual';
@@ -1577,7 +1582,26 @@ async function run(mode){
      return save.call(this,id,...args);
    };
  }
+ if(mode==='closeout-note-missing'||mode==='closeout-note-edited'){
+   const save=db.saveManyAtomic;
+   db.saveManyAtomic=async function(...args){
+     const canonical=args[0][0].gameState.GM;
+     const note=canonical._aiMemory?.find(x=>x._refereeDayCloseout?.sequence===1);
+     if(note&&mode==='closeout-note-edited')note._refereeDayCloseout.checked[0]='r999';
+     else canonical._aiMemory=(canonical._aiMemory||[]).filter(x=>x!==note);
+     return save.apply(this,args);
+   };
+ }
  await desk.click(page,label);
+ if(mode.startsWith('closeout-note-')){
+   const [mirror,primary,recovery]=await read();
+   assert.equal(mirror,null,'unverified closeout cannot seal the native mirror');
+   assert.equal(primary,null);assert.equal(c.GM.clock.inferenceSeq,0);
+   assert.equal(recovery.gameState._preEndturn.commitState,'committed');
+   assert(!c.GM._aiMemory?.some(x=>x._refereeDayCloseout?.sequence===1));
+   assert.equal(wires,7);assert.equal(unexpected,0);
+   console.log('PASS a missing or edited native day closeout rolls back both saves and the game cursor',mode);return;
+ }
  if(mode.startsWith('before-')){
    assert.equal(wires,0);
    const after=await read();assert.deepEqual(structuredClone(after[1].gameState),foreign);assert.equal(after[0],null);assert.equal(after[2],null);
@@ -1603,11 +1627,22 @@ async function run(mode){
  const [mirror,primary,recovery]=await read();
  assert.deepEqual(clocks(mirror),[1,1,1,1]);assert.deepEqual(clocks(primary),[1,1,1,1]);assert.deepEqual(clocks(recovery),[1,1,0,0]);
  assert.deepEqual(mirror.gameState,primary.gameState);
+ const note=primary.gameState.GM._aiMemory?.find(x=>x._refereeDayCloseout?.sequence===1);
+ assert.equal(note?._refereeDayCloseout.kind,'facets','the verified ordinary first day has a durable closeout');
+ const basis=note._refereeDayCloseout;
+ assert.deepEqual([basis.sequence,basis.fromDay,basis.toDay,basis.receipt],[1,0,1,null]);
+ assert.equal(basis.checked.length,5);assert.equal(new Set(basis.checked).size,5);
+ assert.match(note.text,/不追加政务事实/);assert.equal(primary.gameState.GM.shijiHistory?.length||0,0);
  assert(c.SaveManager.configuredPhysicalParent(g)?.token);
  assert((await K.stepDay(g,{silent:true})).ok);
  page=open();assert(desk.select(page,label),text(page.opts.content));
  judge=configuredDayJudge(c,1,2,'',1);await desk.click(page,label);
- for(const row of (await read()).slice(0,2))assert.deepEqual(clocks(row),[1,2,2,2]);
+ for(const row of (await read()).slice(0,2)){
+   assert.deepEqual(clocks(row),[1,2,2,2]);
+   const local=row.gameState.GM._aiMemory.filter(x=>x._refereeDayCloseout);
+   assert.deepEqual(Array.from(local,x=>x._refereeDayCloseout.sequence),[1,2]);
+   assert.deepEqual(Array.from(local,x=>[x._refereeDayCloseout.fromDay,x._refereeDayCloseout.toDay]),[[0,1],[1,2]]);
+ }
  assert.equal(unexpected,0,JSON.stringify(outOfScope));
  assert.equal(desk.notices.filter(([topic,item])=>topic==='game:changed'&&item.what==='configured-clock').length,2);
  console.log('PASS actual default title through first short configured day and second paired seal',mode);

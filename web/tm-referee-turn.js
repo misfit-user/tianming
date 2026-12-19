@@ -855,15 +855,17 @@
       row?._refereeDayCloseout?.campaign===seal.campaign&&row._refereeDayCloseout.sequence===seal.sequence);
     return rows.length===1&&JSON.stringify(rows[0])===JSON.stringify(note);
   }
-  function appendDayNote(ref,win,proof) {
+  function appendDayNote(ref,win,proof,checked) {
     const g=ref.g,prior=g._aiMemory;
     if(prior!=null&&!Array.isArray(prior))
       throw message('REFEREE_MEMO_INVALID','原记忆册格式不符，日窗未封存。');
     const bank=prior||[],sequence=win.inferenceSeq+1;
     const own=row=>row?._refereeDayCloseout?.schema===1&&row._refereeDayCloseout.campaign===ref.campaign;
+    const text=proof.kind==='facets'?'本日窗五面只核阅日序，不追加政务事实。':neutralDayNote;
     const note=Object.freeze({id:'referee-day-closeout:'+sequence,type:'turn',turn:ref.turn,priority:'normal',
-      text:neutralDayNote,content:neutralDayNote,_refereeDayCloseout:Object.freeze({schema:1,campaign:ref.campaign,
-        timeline:ref.timeline,sequence,fromDay:win.fromDay,toDay:win.toDay,matter:proof.matter,receipt:proof.receipt})});
+      text,content:text,_refereeDayCloseout:Object.freeze({schema:1,campaign:ref.campaign,
+        timeline:ref.timeline,sequence,fromDay:win.fromDay,toDay:win.toDay,kind:proof.kind,
+        matter:proof.matter,receipt:proof.receipt,checked:Object.freeze(checked)})});
     if(bank.some(row=>row?.id===note.id||own(row)&&row._refereeDayCloseout.sequence===sequence))
       throw message('REFEREE_MEMO_INVALID','本日窗已有同号记要，不能再封。');
     // Ring cap for our own structural notes, not ordinary or older memory.
@@ -894,6 +896,7 @@
       {id:closeout,title:'收工记要',kind:'closeout',known:true,important:true}]:
       review?[...faces,{id:reminder,title:'到期原提醒',kind:'review',known:true,important:true}]:faces);
     const allowed=new Set(faces.map(x=>x.id)),scope={phase:'running',audited:false,auditFailed:false};
+    const faceReceipts=new Map();
     clockTurns.set(ctx,scope);
     const covered='本面只核日窗，不追加政务事实';
     const shape=properties=>({type:'object',additionalProperties:false,required:Object.keys(properties),properties});
@@ -905,7 +908,13 @@
       parameters:shape({matter:str,account:project?str:{type:'string',enum:[covered]}}),
       async handler(a,step){
         current(ctx);
-        if(allowed.has(a.matter)&&a.account===covered)return docket.close(a.matter,{account:covered});
+        if(allowed.has(a.matter)&&a.account===covered){
+          if(!/^r[1-9]\d{0,9}$/.test(step.receiptId)||faceReceipts.has(a.matter))
+            return invalid('此面未取得唯一核阅回执。');
+          const closed=docket.close(a.matter,{account:covered});
+          if(closed.ok)faceReceipts.set(a.matter,step.receiptId);
+          return closed;
+        }
         if(a.matter!==matter||!proof()||scope.audited||scope.auditFailed||step.round<=scope.writeRound||
            a.account!==api.trialFact(proof()))return invalid('须用同案、另轮及正式回执的原文核账。');
         const original=proof(),rule=originalAuditRules.project;
@@ -1008,6 +1017,9 @@
     beforeWire();
     if(answer?.stop?.reason!=='done'||docket.summary().closed!==faces.length+(project?2:review?1:0)||project&&(!scope.audited||!scope.closeout)||review&&(!scope.audited||!phase.reviewStamp))
       throw message('REFEREE_INCOMPLETE','日窗必核事项或原据记要未齐，不能封存。');
+    const checked=faces.map(face=>faceReceipts.get(face.id));
+    if(checked.some(r=>!r)||new Set(checked).size!==faces.length)
+      throw message('REFEREE_MEMO_INVALID','五面核阅没有完整且唯一的本窗回执，日窗未封存。');
     const visible=project?[{id:proof().receipt,text:api.trialFact(proof())}]:review?[{id:phase.reviewStamp.receipt,text:readFact}]:[];
     const order=await send(summaryFor(ref,{visible}),
       {id:'referee-chronicle',maxTokens:160,temperature:0,signal:ref.signal},'chronicle');
@@ -1021,8 +1033,12 @@
         project:p.id,region:p.region,turn:win.turn,monthlySeq:win.monthlySeq,fromDay:win.fromDay,toDay:win.toDay,
         inferenceSeq:win.inferenceSeq+1,matter,receipt:p.receipt,before:p.before,after:p.after});
       ref.g._refereeDayProjectReceipt=phase.seal;
-      scope.note=appendDayNote(ref,win,scope.closeout);
     }
+    // Store only typed references, never the complaint, project, model
+    // prose or a claim that an unreported matter did not occur.
+    const source=project?{kind:'school',...scope.closeout}:review?{kind:'review',matter:reminder,receipt:phase.reviewStamp.receipt}:
+      {kind:'facets',matter:'p/'+ref.turn+'/closeout/day-note',receipt:null};
+    scope.note=appendDayNote(ref,win,source,checked);
     scope.phase='verified';
     // The native clock consumes the exact token, then the original dual-slot
     // commit decides whether this cursor is durable. Never advance the date.
@@ -1321,6 +1337,9 @@
       if(day?.phase!=='verified'||ref.g.turn!==ref.turn||!ctx.meta.clockInferenceMarked||
          !ref.configured.clockPhase.staged||ref.txn.clockWindow!==ref.configured.clockWindow)
         throw message('REFEREE_RESULT_INVALID','没有同事务日窗与已核五面，不封存。');
+      if(!TM.Clock.matchesInferenceWindow(ref.g,ref.configured.clockWindow,true,canonical)||
+         !matchesDayNote(ref.g,day.note)||canonical&&!matchesDayNote(canonical,day.note))
+        throw message('REFEREE_MEMO_INVALID','日窗封存前丢失本窗核阅记要或原日序，不提交。');
       const recall=ref.configured.clockPhase.recall;
       if(recall){
         const {previous,remembered}=recall;
@@ -1340,7 +1359,7 @@
       if(ref.configured.dayProject){
         const {projectProof:p,seal}=ref.configured.clockPhase;
         const rows=canonical&&Array.isArray(canonical.activeProjects)?canonical.activeProjects.filter(x=>x?.id===p?.id):[];
-        if(!day.audited||!p||!seal||!matchesDayNote(ref.g,day.note)||canonical&&!matchesDayNote(canonical,day.note)||
+        if(!day.audited||!p||!seal||
            canonical&&(canonical._campaignId!==seal.campaign||canonical._timelineId!==seal.timeline||
            canonical.playerCharacterId!==seal.actor||JSON.stringify(canonical._refereeDayProjectReceipt)!==JSON.stringify(seal)||
            rows.length!==1||JSON.stringify(rows[0])!==p.saved))

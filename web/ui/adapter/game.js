@@ -388,6 +388,11 @@ const saveMeta = (s, key, slot) => ({
   modified: s.timestamp || 0, auto: slot === 0
 });
 const saves = {
+  captureMutation() {
+    const g = w.GM, p = w.P, generation = w._tmLoadGen;
+    const allowed = w._captureSaveShelfMutation?.();
+    return () => g === w.GM && p === w.P && generation === w._tmLoadGen && (!allowed || allowed());
+  },
   async list() {
     await boot();
     const out = { slots: [], pre: null, desktop: [], desktopAuto: false };
@@ -430,10 +435,11 @@ const saves = {
     return out;
   },
   // 封存：给了槽就存那一槽（重新封缄）；不给就取最早的空手存槽，满了覆盖最旧的手存
-  async save(name, { slot } = {}) {
-    const allowed = w._captureSaveShelfMutation?.();
+  async save(name, { slot, current } = {}) {
+    const allowed = w._captureSaveShelfMutation?.(current) || current;
     if (allowed && !allowed()) return false;
     await boot();
+    if (allowed && !allowed()) return false;
     const sm = w.SaveManager;
     if (!sm || typeof sm.saveToSlot !== 'function') throw new Error('内核缺 SaveManager');
     let target = slot;
@@ -446,7 +452,7 @@ const saves = {
       if (target == null) target = slots.filter((s) => s.slot > 0).sort((a, b) => a.modified - b.modified)[0]?.slot ?? 1;
     }
     if (allowed && !allowed()) return false;
-    return sm.saveToSlot(target, String(name));
+    return sm.saveToSlot(target, String(name), allowed);
   },
   async load(key, archiveView) {
     await boot();
@@ -497,11 +503,11 @@ const saves = {
     rehearse()?.changed();
     return true;
   },
-  async remove(slot) {
-    const allowed = w._captureSaveShelfMutation?.();
+  async remove(slot,current) {
+    const allowed = w._captureSaveShelfMutation?.(current) || current;
     if (allowed && !allowed()) return false;
     await boot();
-    return (!allowed || allowed()) && w.SaveManager.deleteSlot(slot);
+    return (!allowed || allowed()) && w.SaveManager.deleteSlot(slot,allowed);
   },
   // 抄送副本：导出为本机文件（内核会剥掉 API 密钥）
   exportSlot(slot) {
@@ -512,11 +518,11 @@ const saves = {
     return w.exportTurnRecording();
   },
   // 调入外卷：把一个存档文件放进某槽
-  async importFile(file, slot) {
-    const allowed = w._captureSaveShelfMutation?.();
+  async importFile(file, slot, current) {
+    const allowed = w._captureSaveShelfMutation?.(current) || current;
     if (allowed && !allowed()) return false;
     await boot();
-    return (!allowed || allowed()) && w.SaveManager.importSave(file, slot);
+    return (!allowed || allowed()) && w.SaveManager.importSave(file, slot, allowed);
   }
 };
 

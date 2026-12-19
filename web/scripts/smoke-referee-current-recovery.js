@@ -3,6 +3,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const {enter}=require('./lib-referee-rehearsal-storage');
 const {setup,issue,installJudge}=require('./smoke-referee-exam-quota-turn');
 const {restoreFixture}=require('./smoke-referee-portable-memos');
+const {actualArchiveScreen,wait}=require('./lib-referee-archive-screen');
 const sid='sc-tang840-840',keys=['autosave','slot_0'],pair=w=>Promise.all(keys.map(k=>w.db.api.load(k)));
 const plain=x=>JSON.parse(JSON.stringify(x)),view=resume=>({resume,current:()=>true,watch(){}});
 const outside={text:JSON.stringify({name:'普通外卷',gameState:{GM:{turn:7,_campaignId:'foreign-ordinary',_timelineId:'tml_foreign'},P:{}}})};
@@ -293,6 +294,18 @@ async function supersededLateCommit(mode='newer'){
     assert.equal(db.api.writeStatus().blocked,false);
     assert.deepEqual(retired,[{kind:'superseded',token:null}]);
     assert.equal(c.GM,before);assert.equal(c.GM.turn,2);assert.equal(c.P.keju.quotaPerExam,370);
+    const screen=await actualArchiveScreen(adapter,B),directory=await screen.open();
+    let staleScreenImport=null,restoreList=null;
+    directory.action('调入外卷');
+    if(screen.files.length){
+      let unblockList;
+      const list=adapter.list,hold=new Promise(r=>unblockList=r);
+      adapter.list=async()=>{await hold;return list();};
+      restoreList=()=>{adapter.list=list;unblockList();};
+      screen.files[0].files=[outside];
+      staleScreenImport=screen.files[0].invoke('change');
+      await wait();
+    }
     assert.equal((await B.run(unused)).state,'blocked');
     assert.equal(await c.SaveManager.saveToSlot(0,'must not replace newer original'),false);
     const transactions=disk.transactions.length;
@@ -331,6 +344,10 @@ async function supersededLateCommit(mode='newer'){
     assert(await adapter.load('slot:0',view(false)),a.errors.join('\n'));
     assert.equal(c.GM.turn,4);assert.equal(c.P.keju.quotaPerExam,390);
     assert.equal(B.request().ready,false);
+    screen.emit('game:entered');
+    assert.equal(directory.sheet.why,'changed');
+    restoreList?.();await staleScreenImport;
+    assert.equal(slots.has('slot_1'),false,'detached archive screen may not import after the lawful successor was opened');
     queued[1].finish();
     assert.equal(await queued[1].done,false,'file selection from the old window cannot finish against the new view');
     finishBoot();
@@ -343,11 +360,73 @@ async function supersededLateCommit(mode='newer'){
 async function ordinaryArchives(){
   const normal=await enter({freshMenu:true,shelf:null});
   fileReader(normal.c);
-  const adapter=nativeAdapter(normal.c);
-  assert.equal(await adapter.importFile(outside,1),true);
-  assert.equal((await normal.db.api.load('slot_1')).gameState.GM._campaignId,'foreign-ordinary');
-  assert.equal(await adapter.remove(1),true);
-  assert.equal(await normal.db.api.load('slot_1'),null);
+  const adapter=nativeAdapter(normal.c),screen=await actualArchiveScreen(adapter,normal.B),disk=normal.db.api;
+  const original=await screen.open();
+  original.action('调入外卷');
+  const picker=screen.files.at(-1);picker.files=[outside];await picker.invoke('change');
+  const one=await disk.load('slot_1');assert.equal(one.gameState.GM._campaignId,'foreign-ordinary');
+  original.sheet.close('done');
+
+  // Ordinary menus also retire intents on navigation or dismissal, without
+  // depending on an isolated/referee-only closing hook.
+  for(const [button,event] of [['重新封缄','view:changed'],['付之丙火','game:left'],['封存此卷','dismiss']]){
+    const view=await screen.open();
+    const pending=button==='封存此卷'?view.action(button):view.button(button).attrs.onclick();
+    const ask=screen.sheets.at(-1);
+    assert.notEqual(ask,view.sheet);
+    if(event==='dismiss')view.sheet.close(event);else screen.emit(event);
+    assert.equal(ask.why,'changed');
+    ask.opts.actions[0].onclick({close:ask.close});await pending;
+    assert.deepEqual(plain(await disk.load('slot_1')),plain(one));
+    assert.equal(await disk.load('slot_2'),null);
+    view.sheet.close('done');
+  }
+  {
+    const view=await screen.open();
+    view.action('调入外卷');
+    let unblock,reading;
+    const list=adapter.list,started=new Promise(r=>reading=r),hold=new Promise(r=>unblock=r);
+    adapter.list=async()=>{reading();await hold;return list();};
+    const picker=screen.files.at(-1);picker.files=[outside];
+    const result=picker.invoke('change');await started;
+    screen.emit('game:entered');
+    adapter.list=list;unblock();await result;
+    assert.equal(await disk.load('slot_2'),null,'a previously valid screen cancels after its slot lookup');
+    view.sheet.close('done');
+  }
+  {
+    const view=await screen.open();
+    view.action('调入外卷');
+    let finish,reading;
+    const started=new Promise(r=>reading=r);
+    const picker=screen.files.at(-1);picker.files=[{...outside,wait:resume=>{finish=resume;reading();}}];
+    const result=picker.invoke('change');await started;
+    view.sheet.close('dismiss');
+    finish();await result;
+    assert.equal(await disk.load('slot_2'),null,'an already-launched real SaveManager import retains its original screen lease');
+  }
+  {
+    const view=await screen.open();
+    let finish;
+    normal.c._fixtureSaveBoot=()=>new Promise(r=>finish=r);
+    const pending=view.button('付之丙火').attrs.onclick(),ask=screen.sheets.at(-1);
+    ask.opts.actions[0].onclick({close:ask.close});
+    for(let i=0;!finish&&i<100;i++)await wait();
+    assert(finish,'confirmed archive callback reached the adapter startup wait');
+    delete normal.c._fixtureSaveBoot;
+    view.sheet.close('dismiss');
+    finish();await pending;
+    assert.deepEqual(plain(await disk.load('slot_1')),plain(one),'even confirmed delete cannot start after its screen closes during adapter startup');
+  }
+  const current=await screen.open();
+  const overwrite=current.button('重新封缄').attrs.onclick();
+  const named=screen.sheets.at(-1);named.opts.content.value='正常原槽';
+  named.opts.actions[0].onclick({close:named.close});await overwrite;
+  assert.equal((await disk.load('slot_1')).name,'正常原槽');
+  await current.renderReady();
+  const remove=current.button('付之丙火').attrs.onclick();
+  const confirmed=screen.sheets.at(-1);confirmed.opts.actions[0].onclick({close:confirmed.close});await remove;
+  assert.equal(await disk.load('slot_1'),null);
 }
 (async()=>{
   await ordinaryArchives();

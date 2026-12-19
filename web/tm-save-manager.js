@@ -70,11 +70,12 @@ if (typeof window !== 'undefined') window._isLoadableGameState = _isLoadableGame
 
 // File selection and IDB opening are asynchronous. Requests originating in
 // an isolated view cannot follow a replacement world or its recovery load.
-function _captureSaveShelfMutation() {
+function _captureSaveShelfMutation(viewCurrent) {
   var w = globalThis, isolated = !!w.TM?.RefereeRehearsalStorage?.name;
   var g = w.GM, p = w.P, generation = w._tmLoadGen;
   return function() {
-    return w.TM?.Endturn?.SaveReconcile?.archiveWritesBlocked?.() !== true &&
+    return (typeof viewCurrent !== 'function' || viewCurrent() === true) &&
+      w.TM?.Endturn?.SaveReconcile?.archiveWritesBlocked?.() !== true &&
       (!isolated || g === w.GM && p === w.P && generation === w._tmLoadGen);
   };
 }
@@ -118,14 +119,14 @@ var SaveManager = {
   },
 
   // 保存游戏到指定槽位
-  saveToSlot: async function(slotId, saveName) {
+  saveToSlot: async function(slotId, saveName, viewCurrent) {
     if (slotId < 0 || slotId >= this.maxSlots) {
       toast('❌ 无效的存档槽位');
       return false;
     }
 
     try {
-    var archiveChange = _captureSaveShelfMutation();
+    var archiveChange = _captureSaveShelfMutation(viewCurrent);
     if (!archiveChange()) { _toastSaveShelfReadOnly(); return false; }
     // 不等待活动回合完成再悄悄另存：点击时世界必须与实际写入相同。
     var lease = typeof _tmCaptureWorldLease === 'function' ? _tmCaptureWorldLease() : null;
@@ -301,10 +302,10 @@ var SaveManager = {
   },
 
   // 删除指定槽位
-  deleteSlot: async function(slotId) {
+  deleteSlot: async function(slotId, viewCurrent) {
     if (slotId < 0 || slotId >= this.maxSlots) return false;
     try {
-      var archiveChange = _captureSaveShelfMutation();
+      var archiveChange = _captureSaveShelfMutation(viewCurrent);
       if (!archiveChange()) { _toastSaveShelfReadOnly(); return false; }
       var deleted = await TM_SaveDB.delete('slot_' + slotId, { writeGuard: archiveChange });
       if (deleted !== true) { toast('删除存档失败'); return false; }
@@ -411,8 +412,8 @@ var SaveManager = {
   },
 
   // 导入存档文件·返回 Promise·兼容三种历史格式
-  importSave: function(file, slotId) {
-    var archiveChange = _captureSaveShelfMutation();
+  importSave: function(file, slotId, viewCurrent) {
+    var archiveChange = _captureSaveShelfMutation(viewCurrent);
     if (!archiveChange()) { _toastSaveShelfReadOnly(); return Promise.resolve(false); }
     return new Promise(function(resolve) {
       var reader = new FileReader();

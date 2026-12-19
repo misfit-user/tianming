@@ -10,29 +10,34 @@ const toast = (text) => bus.emit('kernel:toast', { text });
 const when = (t) => (t ? new Date(t).toLocaleString('zh-CN', { hour12: false }) : '');
 const short = (name) => String(name || '').split(/[·—（(\s]/)[0].slice(0, 6) || '案卷';
 
-function confirmScroll({ title, text, ok, danger, onShow, requireCurrent = false }) {
+function confirmScroll({ title, text, ok, danger, onShow, current, requireCurrent = false }) {
   return new Promise((resolve) => {
     let yes = false;
     const j = juan({ title, width: '30rem', content: h('p', { style: { margin: 0, lineHeight: 2, color: danger ? '#8a2a1c' : '' } }, text),
       actions: [{ label: ok, onclick: ({ close }) => {
-        if (requireCurrent && j.closing) return;
+        if (requireCurrent && j.closing || current && !current()) return;
         yes = true; close('ok');
       } }] });
     onShow?.(j);
     // Isolated loads require acceptance of this scroll, not a button
     // callback from the animation after it has already been dismissed.
-    j.closed.then(reason => resolve(yes && (!requireCurrent || reason === 'ok')));
+    j.closed.then(reason => resolve(yes && (!requireCurrent || reason === 'ok') && (!current || current())));
   });
 }
-function askName(defaultName) {
+function askName(defaultName, current, onShow) {
   return new Promise((resolve) => {
     let name = null;
     const input = h('input.st-in', { type: 'text', value: defaultName, style: { width: '100%' } });
+    const choose = close => {
+      if (j.closing || !current()) return;
+      name = input.value.trim() || defaultName; close('ok');
+    };
     const j = juan({ title: '为此卷命名', width: '30rem', content: input,
-      actions: [{ label: '封存', onclick: ({ close }) => { name = input.value.trim() || defaultName; close('ok'); } }] });
-    setTimeout(() => { input.focus(); input.select(); }, 400);
-    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { name = input.value.trim() || defaultName; j.close('ok'); } });
-    j.closed.then(() => resolve(name));
+      actions: [{ label: '封存', onclick: ({ close }) => choose(close) }] });
+    onShow(j);
+    setTimeout(() => { if (!j.closing && current()) { input.focus(); input.select(); } }, 400);
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') choose(reason => j.close(reason)); });
+    j.closed.then(reason => resolve(reason === 'ok' && current() ? name : null));
   });
 }
 
@@ -42,6 +47,30 @@ export function openSaves({ game, inGame = false, onLoaded }) {
   let busy = false, revoked = false, loadAsk = null, ownsEntry = null, off = [];
   const rehearsal = game.refereeTrial?.isWorld() === true;
   const canReadHere = () => !rehearsal || !revoked && !j?.closing;
+  // A sheet and its write intent have separate lifetimes from the latest
+  // world. A file picker or confirmation must not hand an old click to the
+  // adapter as though it were made in whichever view is current later.
+  const screenWrite = game.saves.captureMutation?.();
+  const cleanupWrites = new Set();
+  let writesRetired = false, writeOff = [];
+  function releaseWrites() {
+    if (writesRetired) return;
+    writesRetired = true;
+    writeOff.splice(0).forEach(unsub => unsub());
+    for (const cancel of cleanupWrites) cancel();
+    cleanupWrites.clear();
+  }
+  function beginMutation() {
+    const current = () => !busy && !writesRetired && !j?.closing && (!screenWrite || screenWrite());
+    if (!current()) return null;
+    const intent = game.saves.captureMutation?.();
+    return !intent || intent() ? () => current() && (!intent || intent()) : null;
+  }
+  function trackDialog(dialog) {
+    const cancel = () => dialog.close('changed');
+    cleanupWrites.add(cancel);
+    dialog.closed.then(() => cleanupWrites.delete(cancel));
+  }
   const releaseView = () => {
     revoked = true;
     replaceChildren(body);
@@ -52,7 +81,7 @@ export function openSaves({ game, inGame = false, onLoaded }) {
   async function render() {
     replaceChildren(body, h('p.sv-none', '检阅案卷……'));
     const L = await game.saves.list();
-    if (!canReadHere()) return;
+    if (!canReadHere() || j?.closing) return;
     const card = (s, opts = {}) => h('div.sv-card' + (s.auto ? '.auto' : ''),
       h('div.ce', h('b', s.auto ? '自动' : short(s.name))),
       h('div.sv-info',
@@ -129,9 +158,12 @@ export function openSaves({ game, inGame = false, onLoaded }) {
     } finally { ownsEntry = null; busy = false; }
   }
   async function resave(s) {
-    const name = await askName(s.name || '案卷');
-    if (name == null) return;
-    const ok = await game.saves.save(name, { slot: s.slot });
+    const current = beginMutation();
+    if (!current) return;
+    const name = await askName(s.name || '案卷',current,trackDialog);
+    if (name == null || !current()) return;
+    const ok = await game.saves.save(name, { slot: s.slot, current });
+    if (!current()) return;
     toast(ok ? '已封存' : '封存未成');
     render();
   }
@@ -143,33 +175,48 @@ export function openSaves({ game, inGame = false, onLoaded }) {
     try { await game.saves.exportRecording(); } catch (err) { toast(String(err && err.message || err)); }
   }
   async function burn(s) {
-    if (!(await confirmScroll({ title: '付之丙火？', text: '此举不可逆。卷成灰烬，再难追寻。', ok: '付之丙火', danger: true }))) return;
-    const ok = await game.saves.remove(s.slot);
+    const current = beginMutation();
+    if (!current) return;
+    const approved = await confirmScroll({ title: '付之丙火？', text: '此举不可逆。卷成灰烬，再难追寻。',
+      ok: '付之丙火', danger: true, requireCurrent: true, current, onShow:trackDialog });
+    if (!approved || !current()) return;
+    const ok = await game.saves.remove(s.slot,current);
+    if (!current()) return;
     toast(ok ? '已焚' : '未能焚毁');
     render();
   }
   async function saveNew() {
+    const current = beginMutation();
+    if (!current) return;
     const d = game.select.date();
-    const name = await askName(`${d.text || '案卷'} 纪要`);
-    if (name == null) return;
-    const ok = await game.saves.save(name);
+    const name = await askName(`${d.text || '案卷'} 纪要`,current,trackDialog);
+    if (name == null || !current()) return;
+    const ok = await game.saves.save(name,{current});
+    if (!current()) return;
     toast(ok ? '已封存' : '封存未成');
     render();
   }
   function importFile() {
+    const current = beginMutation();
+    if (!current) return;
     const input = h('input', { type: 'file', accept: '.json,application/json', style: { display: 'none' } });
+    const discard = () => { cleanupWrites.delete(discard); input.remove(); };
+    cleanupWrites.add(discard);
+    input.addEventListener('cancel',discard,{once:true});
     input.addEventListener('change', async () => {
       const file = input.files && input.files[0];
-      input.remove();
-      if (!file) return;
+      discard();
+      if (!file || !current()) return;
       const { slots } = await game.saves.list();
+      if (!current()) return;
       const used = new Set(slots.map((s) => s.slot));
       let slot = 1;
       while (used.has(slot) && slot < 9) slot++;
-      const ok = await game.saves.importFile(file, slot);
+      const ok = await game.saves.importFile(file, slot,current);
+      if (!current()) return;
       toast(ok ? `外卷已归入第${num(slot)}槽` : '外卷未能调入');
       render();
-    });
+    },{once:true});
     document.body.append(input);
     input.click();
   }
@@ -177,10 +224,12 @@ export function openSaves({ game, inGame = false, onLoaded }) {
   render();
   j = juan({
     title: '案卷目录', note: rehearsal ? '隔离预演档架' : inGame ? '封存与启封' : '启封旧卷，承续前局', width: '54rem', height: 'min(42rem, 84vh)', content: body,
-    onClosing: rehearsal ? releaseView : undefined,
+    onClosing: () => { releaseWrites(); if (rehearsal) releaseView(); },
     actions: [...(inGame ? [{ label: '封存此卷', onclick: () => saveNew() }] : []), { label: '调入外卷', onclick: () => importFile() }]
   });
-  if (rehearsal) off = ['view:changed','game:entered','game:left'].map(e=>game.on(e,()=>{
+  const transitions = ['view:changed','game:entered','game:left'];
+  writeOff = transitions.map(e=>game.on(e,releaseWrites));
+  if (rehearsal) off = transitions.map(e=>game.on(e,()=>{
     // While bytes are still loading, another original reader can supersede
     // this one. Only this selection's own applying lease may keep it open.
     if (e !== 'game:entered' || !ownsEntry?.()) j.close('changed');

@@ -1689,6 +1689,10 @@ async function run(mode){
        outgoing.push({id:'corrected-day-closeout-'+(++closeoutCalls),name:'recordDayCloseout',input:{matter:ref[1],receipts:[ref[2]]}});
      }else if(mode==='official-tax-closeout-repeat'){
        outgoing.push({id:'do-not-replay-tax',name:'applyDayLandTax',input:{matter:'p/1/fiscal/day-land-tax'}});
+     }else if(mode.startsWith('official-tax-closeout-force')){
+       if(mode.endsWith('-late'))c.GM.edicts.at(-1).public=false;
+       outgoing.push({id:'explicit-receipt-only-'+(++closeoutCalls),name:'recordDayCloseout',
+         input:{matter:ref[1],receipts:[mode.endsWith('-wrong')?'r999':ref[2]],disposition:'receipts-only'}});
      }
    }
    if(collective&&!reminder&&outgoing.some(t=>t.name==='closeMatter'&&/\/facet\/day-[0-4]$/.test(t.input?.matter||''))){
@@ -1698,7 +1702,7 @@ async function run(mode){
        return spec&&id?[{name:spec.name,input:JSON.parse(spec.arguments),id}]:[];
      });
      const faces=completed.filter(x=>x.name==='closeMatter'&&/\/facet\/day-[0-4]$/.test(x.input?.matter||''));
-     if(faces.length===4&&!/tax-closeout-(missing|retry|repeat)$/.test(mode)){
+     if(faces.length===4&&!/tax-closeout-(missing|retry|repeat|force(?:-wrong|-late|-canonical)?)$/.test(mode)){
        const originals=completed.filter(x=>/^(acknowledgeDayReview|deferDayGranary|applyDayLandTax|openDaySpringMarket|fundDayRelief|verifyDayCivilAppointment|startDayGranary|applyDayQuota)$/.test(x.name));
        const shape=tools.find(t=>t.name==='recordDayCloseout').parameters.properties.receipts;
        assert.equal(originals.length,shape.minItems,'the fixed lane can only cite real already received case receipts');
@@ -2920,15 +2924,16 @@ async function run(mode){
      const next=acts[step++];
      return next?answer('',[{id:'author-land-'+step,name:next[0],input:next[1]}]):answer('仅核实原田赋。');
    };
-   if(mode==='official-tax-final'||mode==='official-tax-closeout-canonical'){
+   if(mode==='official-tax-final'||mode==='official-tax-closeout-canonical'||mode==='official-tax-closeout-force-canonical'){
      const save=db.saveManyAtomic;
      db.saveManyAtomic=function(...args){
        for(const row of args[0]){
          if(mode==='official-tax-final')maps(row.gameState.GM).taxAuthorityFactionId='other-faction';
          else {
            const note=row.gameState.GM._aiMemory.find(n=>n?._refereeDayCloseout?.kind==='land-tax')._refereeDayCloseout;
-           assert.match(note.recordedBy,/^r[1-9]\d*$/);
-           note.recordedBy='r999';
+           const key=mode.includes('-force-')?'receiptOnlyBy':'recordedBy';
+           assert.match(note[key],/^r[1-9]\d*$/);
+           note[key]='r999';
          }
        }
        return save.apply(this,args);
@@ -2953,12 +2958,13 @@ async function run(mode){
      }
      assert(!JSON.stringify(pair[0]?.gameState).includes(stray),'unverified historian prose is never saved');
    }
-   if(mode.startsWith('official-tax-closeout-')&&!mode.endsWith('-retry')){
+   const forced=mode==='official-tax-closeout-force',forceLate=mode.endsWith('-force-late');
+   if(mode.startsWith('official-tax-closeout-')&&!mode.endsWith('-retry')&&!forced){
      assert(receipt,'the actual original has a distinct independent audit before the failed closeout');
      assert.equal(stories,mode.endsWith('-canonical')?1:0);
      assert.equal(pair.slice(0,2).filter(Boolean).length,0,'no actual dual-slot seal without the exact current-case closeout');
-     assert.equal(closeoutCalls,mode.endsWith('-wrong')||mode.endsWith('-canonical')?1:0);
-     assert.equal(closeoutPrompts,mode.endsWith('-canonical')?0:1);
+     assert.equal(closeoutCalls,mode.endsWith('-wrong')||mode.endsWith('-canonical')||forceLate?1:0);
+     assert.equal(closeoutPrompts,mode==='official-tax-closeout-canonical'?0:1);
      assert.equal(c.GM.fiscalConfig.taxPolicies?.length||0,0);
      assert.equal(amounts(c.GM),before);
      assert(!c.GM._aiMemory?.some(n=>n?._refereeDayCloseout));
@@ -2976,10 +2982,14 @@ async function run(mode){
    assert.deepEqual(clocks(pair[0]),[1,initial,initial,1]);assert.deepEqual(pair[0].gameState,pair[1].gameState);
    for(const row of pair.slice(0,2)){
      const note=row.gameState.GM._aiMemory.find(x=>x._refereeDayCloseout?.kind==='land-tax')._refereeDayCloseout;
-     assert.equal(note.receipt,receipt);assert.match(note.recordedBy,/^r[1-9]\d*$/);
-     assert(![receipt,...note.checked].includes(note.recordedBy));
+     const witness=forced?note.receiptOnlyBy:note.recordedBy;
+     assert.equal(note.receipt,receipt);assert.match(witness,/^r[1-9]\d*$/);
+     assert(![receipt,...note.checked].includes(witness));
+     if(forced){assert(!note.recordedBy);assert.match(row.gameState.GM._aiMemory.find(x=>x._refereeDayCloseout===note).text,/不添记要/);}
+     else assert(!Object.hasOwn(note,'receiptOnlyBy'));
    }
-   assert.equal(closeoutCalls,1);assert.equal(closeoutPrompts,mode.endsWith('-retry')?1:0);assert.equal(stories,historian&&!storyBudget&&!storyUnavailable?2:1);
+   assert.equal(closeoutCalls,1);assert.equal(closeoutPrompts,forced||mode.endsWith('-retry')?1:0);assert.equal(stories,historian&&!storyBudget&&!storyUnavailable?2:1);
+   assert.equal(desk.notices.filter(([type,row])=>type==='kernel:toast'&&row.text.includes('裁判选择仅封原凭、不添记要')).length,forced?1:0);
    assert.equal(amounts(c.GM),before);
    const q=c.GM.fiscalConfig.taxPolicies[0];
    assert.deepEqual([...q.taxIds],['land_silver']);assert.deepEqual([...q.regionKeys],[region,tile]);

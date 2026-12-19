@@ -492,7 +492,8 @@
     const wire=configured?{wireAttempts:configured.wireAttempts,wireLimit:configured.wireLimit,
       wireLimitReached:configured.limitReached}:null;
     if (txn && txn.committed) return {ok:true, state:'committed', turn:s.turn,...wire,
-      ...(configured?.clockPhase?.annalReceiptOnly?{annalReceiptOnly:true}:{})};
+      ...(configured?.clockPhase?.annalReceiptOnly?{annalReceiptOnly:true}:{}),
+      ...(configured?.clockPhase?.closeoutReceiptOnly?{closeoutReceiptOnly:true}:{})};
     if (txn && txn.superseded) return {ok:false, state:'superseded', turn:s.turn};
     if (txn && txn.saveWriteUnconfirmed) return {ok:false, state:'unconfirmed', turn:s.turn,...wire};
     // 原恢复已复原两份对象并提升加载代次。明确回滚优先于过期的执行租约。
@@ -968,18 +969,19 @@
       row?._refereeDayCloseout?.campaign===seal.campaign&&row._refereeDayCloseout.sequence===seal.sequence);
     return rows.length===1&&JSON.stringify(rows[0])===JSON.stringify(note);
   }
-  function appendDayNote(ref,win,proof,checked,witness) {
+  function appendDayNote(ref,win,proof,checked,closeout) {
     const g=ref.g,prior=g._aiMemory;
     if(prior!=null&&!Array.isArray(prior))
       throw message('REFEREE_MEMO_INVALID','原记忆册格式不符，日窗未封存。');
     const bank=prior||[],sequence=win.inferenceSeq+1;
     const own=row=>row?._refereeDayCloseout?.schema===1&&row._refereeDayCloseout.campaign===ref.campaign;
-    const text=proof.kind==='facets'?'本日窗五面只核阅日序，不追加政务事实。':neutralDayNote;
+    const text=closeout?.receiptOnly?'裁判明示不添记要，仅封存原核凭。':
+      proof.kind==='facets'?'本日窗五面只核阅日序，不追加政务事实。':neutralDayNote;
     const note=Object.freeze({id:'referee-day-closeout:'+sequence,type:'turn',turn:ref.turn,priority:'normal',
       text,content:text,_refereeDayCloseout:Object.freeze({schema:1,campaign:ref.campaign,
         timeline:ref.timeline,sequence,fromDay:win.fromDay,toDay:win.toDay,kind:proof.kind,
         matter:proof.matter,receipt:proof.receipt,checked:Object.freeze(checked),
-        ...(witness?{recordedBy:witness}:{}),
+        ...(closeout?closeout.receiptOnly?{receiptOnlyBy:closeout.witness}:{recordedBy:closeout.witness}:{}),
         ...(proof.pairedReview?{pairedReview:Object.freeze(proof.pairedReview)}:{}),
         ...(proof.pairedConstruction?{pairedConstruction:Object.freeze(proof.pairedConstruction)}:{})})});
     if(bank.some(row=>row?.id===note.id||own(row)&&row._refereeDayCloseout.sequence===sequence))
@@ -1110,8 +1112,9 @@
     }
     if(closeout){
       const count=actualCases.length;
-      tools.push({name:'recordDayCloseout',description:'先分别完成五面和所列原案；随后只交本窗所有独立核准的原案回执，不引前情或写自由事实。',
-        parameters:shape({matter:str,receipts:{type:'array',items:str,minItems:count,maxItems:count}}),
+      tools.push({name:'recordDayCloseout',description:'五面和各原案独立核准后，只交本窗原案回执。不添记要但明确决定按原凭封存时，加 disposition 为 receipts-only；不改原案或其回执。',
+        parameters:{...shape({matter:str,receipts:{type:'array',items:str,minItems:count,maxItems:count},
+          disposition:{type:'string',enum:['receipts-only']}}),required:['matter','receipts']},
         handler(a,step){
           current(ctx);
           const expected=actualCases.map(row=>caseReceipts.get(row.id)),offered=new Set(Array.isArray(a.receipts)?a.receipts:[]);
@@ -1120,8 +1123,9 @@
              !checks.every(receiptId)||new Set(checks).size!==checks.length||
              a.receipts?.length!==count||offered.size!==count||!expected.every(id=>offered.has(id)))
             return invalid('须先核齐五面及各案，只交本次分别独立核准的原案回执号。');
-          const result=docket.close(closeout,{account:'只收已核原回执'});
-          if(result.ok)scope.closeout=Object.freeze({witness:step.receiptId});
+          const receiptOnly=a.disposition==='receipts-only';
+          const result=docket.close(closeout,{account:receiptOnly?'裁判明示仅封原凭，不添记要':'只收已核原回执'});
+          if(result.ok)scope.closeout=Object.freeze({witness:step.receiptId,receiptOnly});
           return result;
         }});
     }
@@ -1330,7 +1334,8 @@
       ...(closeout?{closeoutCorrection:{id:closeout,tool:'recordDayCloseout',
         ready:()=>!scope.auditFailed&&caseReceipts.size===actualCases.length&&faceReceipts.size===faces.length,hint:()=>
         '【收工补交】已核各案，不重办。若确认提交，只调用一次 recordDayCloseout，matter 为 '+closeout+
-        '，receipts 仅用本窗原案回执 '+actualCases.map(row=>caseReceipts.get(row.id)).join('、')+'。否则直接结束。'}}:{}),
+        '，receipts 仅用本窗原案回执 '+actualCases.map(row=>caseReceipts.get(row.id)).join('、')+
+        '。如果你明确决定仅封已有原凭、不添记要，用同一调用加 disposition: receipts-only；不重新办理原案。'}}:{}),
       gate:()=>{beforeWire();if(scope.auditFailed)throw message('REFEREE_INCOMPLETE','本日窗的独立核对未通过，不封存。');return '';},
       system:(project&&review?'只核已走日窗、这项公开学堂和这条到期原提醒。学堂先 inspectDaySchool、另轮 advanceDaySchool，再另轮用正式回执原文 closeMatter 独立核账。原提醒先 inspectDayReview，另轮 acknowledgeDayReview 独立核对，只记签收，不判案。五面各用 closeMatter 和固定核阅语「'+covered+'」。全部核齐后用 recordDayCloseout 交两个各自独立核准的原回执号。两个都要核完，不得造新事项、不完工、不拨款。':
         project?'你只核已经走过的日窗及唯一已确认的公开'+lane.title+'。此案先 '+lane.inspect+'，另轮 '+lane.advance+
@@ -1466,7 +1471,8 @@
     if(chosen.nativeSalary)scope.salary=R.PublicHistory.stageNativeSalary(ref.g,win,chosen.rolled,chosen.nativeSalary);
     if(chosen.nativeCentral)scope.central=R.PublicHistory.stageNativeCentralMonth(ref.g,win,chosen.rolled,chosen.nativeCentral);
     if(chosen.nativeMint)scope.mint=R.PublicHistory.stageNativeMintMonth(ref.g,win,chosen.rolled,chosen.nativeMint);
-    scope.note=appendDayNote(ref,win,source,checked,scope.closeout?.witness);
+    scope.note=appendDayNote(ref,win,source,checked,scope.closeout);
+    phase.closeoutReceiptOnly=scope.closeout?.receiptOnly===true;
     if(landRelief||springMarket){
       scope.civilAnnal=R.PublicHistory.stageNativeCivilAnnal(ctx,source.kind,(landRelief||springMarket).edict,
         win,source.matter,source.receipt);

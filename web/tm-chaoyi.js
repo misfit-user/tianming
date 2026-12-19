@@ -103,13 +103,24 @@ function _cyAbortChaoyi(){
   try { if(typeof addCYBubble==='function') addCYBubble('内侍','（陛下拊案——群臣噤声。）', true); } catch(e){try{window.TM&&TM.errors&&TM.errors.captureSilent(e,'tm-chaoyi-keju');}catch(_){}}
 }
 
+// An open modal is not a continuation of an earlier hearing, even for the
+// same docket. Keep the original room, sitting, player and load generation.
+function _cyInterjectScope(kind){
+  var room=CY, key=kind==='yuqian'?'_yq2':'_ty2', sitting=room?.[key];
+  var world=typeof GM==='undefined'?undefined:GM, actor=world?.playerCharacterId, gen=window._tmLoadGen;
+  var decision=sitting?.decision;
+  return ()=>!!room?.open&&room===CY&&room[key]===sitting&&sitting?.decision===decision&&
+    (typeof GM==='undefined'?undefined:GM)===world&&world?.playerCharacterId===actor&&window._tmLoadGen===gen;
+}
+
 /** 共享·玩家插言的 NPC 智能响应器（廷议/御前/任意议事循环通用·令中途插话像常朝一样有的放矢）
  *  选人：点名(话中提到的在场者) > 代词(你/卿→上一发言者) > 相关者(随机 1-2·诸卿则 3)。
  *  opts: { kind:'tinyi'|'yuqian', topic, attendees:[name], stances?:{name:{current}}, lastSpeaker?, round?, max?, noJishi? }
  */
 async function _cyInterjectRespond(playerText, opts){
   opts = opts || {};
-  if(!CY || !CY.open) return;
+  var live=_cyInterjectScope(opts.kind);
+  if(!live() || CY._abortChaoyi) return;
   var attendees = (opts.attendees || []).filter(Boolean);
   if(!attendees.length) return;
   var txt = String(playerText || '');
@@ -135,7 +146,7 @@ async function _cyInterjectRespond(playerText, opts){
   }
   var yuqian = (opts.kind === 'yuqian');
   for(var i = 0; i < responders.length; i++){
-    if(!CY.open || CY._abortChaoyi) break;
+    if(!live() || CY._abortChaoyi) break;
     var nm = responders[i];
     var ch = (typeof findCharByName === 'function') ? findCharByName(nm) : null;
     var stance = (opts.stances && opts.stances[nm] && opts.stances[nm].current) || '';
@@ -163,7 +174,7 @@ async function _cyInterjectRespond(playerText, opts){
     }
     try {
       var raw = await callAI(p, (typeof _aiDialogueTok === 'function' ? _aiDialogueTok('cy', 1) : 400), null, (typeof _useSecondaryTier === 'function' && _useSecondaryTier()) ? 'secondary' : undefined);
-      if(!CY || !CY.open || CY._abortChaoyi) return;  // await 期间玩家退朝/打断→勿写已销毁 DOM、勿再续
+      if(!live() || CY._abortChaoyi) return;  // 退朝后另开同题也不是原会期
       var obj = (typeof extractJSON === 'function') ? extractJSON(raw) : null;
       if(obj && obj.line){
         addCYBubble(nm, '〔回言〕' + escHtml(obj.line), false, true);

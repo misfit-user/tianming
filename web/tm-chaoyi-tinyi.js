@@ -477,7 +477,8 @@ function _ty2_pickCoreDebaters(attendees, stances, maxN) {
 }
 
 async function _ty2_phaseInitialRound() {
-  if (!CY._ty2) return;
+  const live=_cyInterjectScope('tinyi');
+  if (!live()||!CY._ty2) return;
   CY._ty2.currentPhase = 'initial';
   _ty2_render();
 
@@ -506,6 +507,7 @@ async function _ty2_phaseInitialRound() {
         _cy_jishiAdd('tinyi', CY._ty2.topic, '皇帝', _pl, { round: _rd, playerInterject: true });
         CY._ty2._playerInterjects.push({ round: _rd, text: _pl });
         try { await _ty2_playerTriggeredResponse(_pl); } catch(e){try{window.TM&&TM.errors&&TM.errors.captureSilent(e,'tm-chaoyi-keju');}catch(_){}}
+        if(!live())return;
       }
       var nm = _roundList[i];
       var res = await _ty2_genOneSpeech(nm, _rd, _prevSpeeches);
@@ -936,17 +938,20 @@ function _ty2_offerDebatePhase() {
 }
 
 async function _ty2_playerInterjectEarly() {
+  const live=_cyInterjectScope('tinyi');
+  if (!live()||!CY._ty2) return;
   var q = prompt('陛下欲先言何事？（直接输入发言内容）');
   if (!q || !q.trim()) return;
   addCYBubble('皇帝', q.trim(), false);
   _cy_jishiAdd('tinyi', CY._ty2.topic, '皇帝', q.trim(), { round: CY._ty2.roundNum, playerInterject: true });
   // 让百官回应皇帝发言——触发一轮
   await _ty2_playerTriggeredResponse(q.trim());
-  _ty2_offerDebatePhase();
+  if(live())_ty2_offerDebatePhase();
 }
 
 async function _ty2_playerTriggeredResponse(playerText) {
-  if (!CY._ty2) return;
+  const live=_cyInterjectScope('tinyi');
+  if (!live()||!CY._ty2) return;
   // 智能选人回应(点名 > 代词指上一发言者 > 相关者)·走共享 _cyInterjectRespond·非随机挑人
   try {
     await _cyInterjectRespond(playerText, {
@@ -955,10 +960,12 @@ async function _ty2_playerTriggeredResponse(playerText) {
       lastSpeaker: CY._ty2._lastSpeaker, round: CY._ty2.roundNum
     });
   } catch(e){try{window.TM&&TM.errors&&TM.errors.captureSilent(e,'tm-chaoyi-keju');}catch(_){}}
-  _ty2_render();
+  if(live())_ty2_render();
 }
 
 async function _ty2_startDebate() {
+  const live=_cyInterjectScope('tinyi');
+  if (!live()||!CY._ty2) return;
   CY._ty2.currentPhase = 'debate';
   CY._ty2.roundNum++;
   _ty2_render();
@@ -983,6 +990,7 @@ async function _ty2_startDebate() {
       _cy_jishiAdd('tinyi', CY._ty2.topic, '皇帝', _pl, { round: CY._ty2.roundNum, playerInterject: true });
       if (Array.isArray(CY._ty2._playerInterjects)) CY._ty2._playerInterjects.push({ round: CY._ty2.roundNum, text: _pl });
       try { await _ty2_playerTriggeredResponse(_pl); } catch(e){try{window.TM&&TM.errors&&TM.errors.captureSilent(e,'tm-chaoyi-keju');}catch(_){}}
+      if(!live())return;
     }
     var r = await _ty2_genOneSpeech(speakers[i], CY._ty2.roundNum, prevSpeeches);
     if (r) prevSpeeches.push({ name: speakers[i], stance: r.stance, line: r.line });
@@ -1116,12 +1124,14 @@ function _ty2_enterDecide() {
 }
 
 async function _ty2_playerInterjectMidDecide() {
+  const live=_cyInterjectScope('tinyi');
+  if (!live()||!CY._ty2) return;
   var q = prompt('陛下欲言何事？');
   if (!q || !q.trim()) return;
   addCYBubble('皇帝', q.trim(), false);
   _cy_jishiAdd('tinyi', CY._ty2.topic, '皇帝', q.trim(), { round: CY._ty2.roundNum, playerInterject: true });
   await _ty2_playerTriggeredResponse(q.trim());
-  _ty2_enterDecide();
+  if(live())_ty2_enterDecide();
 }
 
 // 票权：人头为体·党势名望为衡（阶层党派⇄廷议关联·2026-07-03）——

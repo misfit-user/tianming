@@ -2473,7 +2473,15 @@ async function run(mode){
          }
          c._ty3_paChoose('public');assert(element('ty3-seating-bg'));assert.equal(count(),physicallyQueued);
          const inFlight=mode.endsWith('-inflight'),ordinaryStream=c.callAIMessagesStream,lateLine='已退朝旧卷的固定迟到陈词';
-         let replyRelease,abandonedSignal;
+         const interject=mode.endsWith('-interject'), ordinaryCall=c.callAI, seenBubbles=[];
+         let replyRelease,abandonedSignal,oldInterject;
+         const askInDecide=ask=>{
+           c._ty2_enterDecide();
+           const action=element('cy-footer').innerHTML.match(/onclick="(_ty2_playerInterjectMidDecide\(\))"/)?.[1];
+           assert(action);
+           c.prompt=()=>ask;
+           return vm.runInContext(action,c);
+         };
          if(inFlight){
            c.P.ai.key='offline-court-fixture-only';c._ty3_safeGenSpeech=speech;
            c.callAIMessagesStream=(_rows,_tokens,options)=>new Promise(resolve=>{replyRelease=resolve;abandonedSignal=options.signal;});
@@ -2484,6 +2492,17 @@ async function run(mode){
          else await work;
          assert.equal(count(),0);assert.equal(opened,2);assert.equal(paper()._nativeOpeningCourtAdmission.turn,2);
          assert.equal(stage6().length,0);assert.equal(held().length,0);
+         if(interject){
+           const witness=c.CY._ty2.attendees[0];assert(witness);
+           const bubble=c.addCYBubble;
+           c.addCYBubble=(...args)=>{seenBubbles.push(args);return bubble(...args);};
+           c.callAI=prompt=>{
+             assert(prompt.includes('廷议')&&prompt.includes(witness));
+             return new Promise(resolve=>{replyRelease=resolve;});
+           };
+           oldInterject=askInDecide(witness+'，请申说。');
+           await until(()=>replyRelease,'the named official reached the actual shared response');
+         }
          if(mode.includes('-abandon')){
            const records=(live()._courtRecords||[]).length,tracker=(live()._edictTracker||[]).length,used=c.CY._ty2;
            assert(!used.decision&&element('chaoyi-modal'),'actual NewUI retire is available on the reopened hearing');
@@ -2520,6 +2539,26 @@ async function run(mode){
              assert.equal(c.CY._ty2,replacement);assert.equal(replacement.currentPhase,phase);assert.equal(replacement.roundNum,round);
              assert(!JSON.stringify(live().jishiRecords||[]).includes(lateLine));
            }
+           if(interject){
+             const replacement=c.CY._ty2,phase=replacement.currentPhase,round=replacement.roundNum,
+               before=(live().jishiRecords||[]).length,footer=element('cy-footer').innerHTML;
+             replyRelease(JSON.stringify({line:lateLine,newStance:'反对'}));await oldInterject;
+             assert.equal((live().jishiRecords||[]).length,before,'a reply from the detached hearing must not write even under the same case');
+             assert(!seenBubbles.some(b=>String(b[1]).includes(lateLine)));
+             assert.equal(c.CY._ty2,replacement);assert.equal(replacement.currentPhase,phase);
+             assert.equal(replacement.roundNum,round);assert.equal(element('cy-footer').innerHTML,footer);
+             const freshLine='本次原庭具名臣员的固定回言',member=replacement.attendees[0];let calls=0;
+             c.callAI=async prompt=>{
+               assert(prompt.includes('廷议')&&prompt.includes(member));calls++;
+               return JSON.stringify({line:freshLine,newStance:'支持'});
+             };
+             await askInDecide(member+'，请当前再陈。');
+             assert.equal(calls,1);
+             assert.equal((live().jishiRecords||[]).filter(r=>r.npcSaid===freshLine&&r.char===member).length,1);
+             assert.equal(seenBubbles.filter(b=>String(b[1]).includes(freshLine)).length,1);
+             assert.equal(replacement.currentPhase,'decide');
+             c.callAI=ordinaryCall;
+           }
          }
          await c._ty2_decide('majority');
          if(mode.endsWith('-voted')){
@@ -2554,6 +2593,10 @@ async function run(mode){
          assert((live()._turnReport||[]).some(x=>x.type==='tinyi_follow_up'&&x.topicId==='unrelated-review'&&x.outcome==='fulfilled'));
          assert(c._ty3ReadOriginalCourtDue(live())?.text.includes('尚无可核'));
          assert(await c.SaveManager.saveToSlot(1));assert(await c.SaveManager.loadFromSlot(1));
+         if(interject){
+           assert(!live().jishiRecords.some(r=>r.npcSaid===lateLine));
+           assert.equal(live().jishiRecords.filter(r=>r.npcSaid==='本次原庭具名臣员的固定回言').length,1);
+         }
          assert.equal(c._ty3ReadOriginalCourtDue(live())?.day,60);assert.equal(unexpected,0);
          return console.log('PASS exact original defer, reopen and second human decision retain evidence; actual due month cannot guess execution',mode);
        }

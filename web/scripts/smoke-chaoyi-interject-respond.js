@@ -139,6 +139,28 @@ async function run() {
   assert(tc0 && tc0.ch === '温体仁', '点名口·prompt 注入约束且 ch=温体仁(响应者)');
   assert(tc0 && tc0.mn.indexOf('魏忠贤') >= 0, '点名口·话中魏忠贤(非在场者)经扫描进 mn 字段·防按史实答"已伏诛"·mn=[' + (tc0 && tc0.mn.join('|')) + ']');
 
+  console.log('===== 同题御前·换厅或换档不收旧答；本厅密议仍不入纪事 =====');
+  for(const replace of [
+    c=>{c.CY._yq2={topic:'和战'};},
+    c=>{c._tmLoadGen++;}
+  ]){
+    ctx=makeCtx();bubbles=[];ctx.GM={playerCharacterId:'ruler'};ctx._tmLoadGen=1;
+    ctx.CY._yq2={topic:'和战'};
+    let release, records=0;
+    ctx._cy_jishiAdd=()=>{records++;};
+    ctx.callAI=()=>new Promise(resolve=>{release=resolve;});
+    const named='温体仁，你怎么看？',opts={kind:'yuqian',topic:'和战',attendees:ATT};
+    const stale=ctx._cyInterjectRespond(named,opts);
+    replace(ctx);
+    release('{"line":"旧答。"}');await stale;
+    assert(bubbles.length===0&&records===0,'同题/同座的旧答不进入新厅或重开的档案');
+    ctx.callAI=async()=>'{"line":"此议。"}';
+    await ctx._cyInterjectRespond(named,{...opts,noJishi:true});
+    assert(bubbles.length===1&&records===0,'当前密议照常回言而仍不入纪事');
+    await ctx._cyInterjectRespond(named,opts);
+    assert(bubbles.length===2&&records===1,'当前公开御前照常回言并记一次');
+  }
+
   console.log('');
   console.log(`[smoke-chaoyi-interject-respond] ${passed} passed / ${failed} failed`);
   if (failed > 0) process.exit(1);

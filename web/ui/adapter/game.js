@@ -454,7 +454,10 @@ const saves = {
     });
     const k = String(key);
     let loaded;
-    if (k === 'pre') {
+    if (view?.resume === true) {
+      const bridge = rehearse(), token = k === 'slot:0' ? bridge?.offerArchiveResume() : null;
+      loaded = token ? await bridge.reopenArchive(token, view.current, watchRead) : false;
+    } else if (k === 'pre') {
       const read = w.SaveManager.beginRead('pre_endturn');
       if (!read) throw new Error('已有读档正在进行');
       try {
@@ -696,6 +699,7 @@ const refereeTrial = {
   offered(sid) { return rehearse()?.offered(sid) === true; },
   isWorld() { return !!rehearse()?.partition(); },
   hasLiveSession() { return !perspective().previewing && rehearse()?.ownsView?.(w.GM,w.P) === true; },
+  canReopenArchive() { return !perspective().previewing && rehearse()?.canReopenArchive?.() === true; },
   worldIdentity() { return w.GM?._campaignId+':'+w.GM?._timelineId; },
   readPublicAnnals(idx,turn,audit) { return perspective().previewing ? null : rehearse()?.readPublicAnnals?.(idx,turn,audit) || null; },
   readPublicReviewAnnals(idx,turn) { return perspective().previewing ? null : rehearse()?.readPublicReviewAnnals?.(idx,turn) || null; },

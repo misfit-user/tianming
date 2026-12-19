@@ -4676,8 +4676,8 @@
     },
     {
       "path": "tm-endturn-core.js",
-      "sha256": "bf0b53a474f3c1ec01b2924fb4967b4bd53bb93fd48f23e8cb90e8c2881d77cc",
-      "size": 127058
+      "sha256": "396095b28647d8f173099689d6f56619f43b928ed22556e0ef2c2799e8b39106",
+      "size": 127514
     },
     {
       "path": "tm-endturn-edict.js",
@@ -6076,8 +6076,8 @@
     },
     {
       "path": "tm-referee-rehearsal.js",
-      "sha256": "d91834e879a2aba7a046d362d03d67b64adb5a0f3ceb55a73372a6ee6f8db710",
-      "size": 37188
+      "sha256": "a341fd232106ea9990466f34f95506950048c18f9ef23b5deb812c800c3a03df",
+      "size": 41732
     },
     {
       "path": "tm-referee-turn.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "b592dd923b35f935fa6cb94cc505a5b7285ae880ae7974ea3116e7d29ab6263b",
+      "sha256": "20b853984f6d6613164c68226a60be710ba8953b1ac205638f13502c7e8b8fa5",
       "size": 180102
     },
     {
@@ -6716,8 +6716,8 @@
     },
     {
       "path": "ui/adapter/game.js",
-      "sha256": "4aa878165d3e71a22fba098c9f15b01cad67f2053abb4ef995597bb4ba5d0f14",
-      "size": 39355
+      "sha256": "a64d394346155e8d6f5a5d50157cc6057df40102bd54c975c08c3ff84de75a44",
+      "size": 39686
     },
     {
       "path": "ui/adapter/gongwei.js",
@@ -7486,8 +7486,8 @@
     },
     {
       "path": "ui/screens/saves.js",
-      "sha256": "4c716b7a7ec356263b670d94c221203b6b80dd1e34623a92d3e4068d8a4679eb",
-      "size": 10069
+      "sha256": "4f0f87979588059073fbe108f64dd67e6cb4d65f92a274f0341352d0c9e8131a",
+      "size": 10523
     },
     {
       "path": "ui/screens/screens.css",

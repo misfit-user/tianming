@@ -4,8 +4,8 @@
   const TM=w.TM,R=TM.Referee;
   const official=new Set(['sc-tianqi7-1627','sc-tang840-840','sc-jianyan1-1127-shaosong']);
   const worlds=new WeakMap(), launchLeases=new WeakMap(), turnLeases=new WeakMap();
-  let staged=null,session=null,busy=null,opening=false,launching=null,epochId=0;
-  const driverPorts=new WeakMap(), stoppedRechecks=new WeakMap(), lessonRemovals=new WeakMap(), courierLinks=new WeakMap();
+  let staged=null,session=null,busy=null,opening=false,launching=null,archiveOpening=null,epochId=0;
+  const driverPorts=new WeakMap(), stoppedRechecks=new WeakMap(), lessonRemovals=new WeakMap(), courierLinks=new WeakMap(), archiveOffers=new WeakMap();
   const gen=()=>Number(w._tmLoadGen||0);
   const startEpoch=()=>Number(w._tmStartRequestEpoch||0);
   const emptyShelf=async db=>(await db?.isolationShelf?.())===true;
@@ -205,13 +205,13 @@
     if(s&&s===launching)retire();
   }
   function retire(){
-    epochId++;staged=null;launching=null;session=null;
+    epochId++;staged=null;launching=null;archiveOpening=null;session=null;
     if(busy)busy.controller.abort();
   }
   function state(){
     if(!partition)return {visible:false};
     if(!same(session))return {visible:true,ready:false,reason:'原预演资格已结束；不会代切普通推演。'};
-    if(busy||session.pendingCommit)return {visible:true,ready:false,reason:'本回合仍在核账或等待存盘确认。'};
+    if(busy||archiveOpening||session.pendingCommit)return {visible:true,ready:false,reason:'本回合仍在核账或等待存盘确认。'};
     const r=R.Turn.readiness(session.g,session.p,true);
     return {visible:true,ready:r.ok,reason:r.reason||'',...(r.draftKinds?{draftKinds:r.draftKinds}:{}),
       ...(r.originalCouncil?{originalCouncil:r.originalCouncil}:{})};
@@ -382,6 +382,82 @@
       }catch(_){return null;}
     };
     return locate()?locate:null;
+  }
+  function mayReopenArchive(s){
+    return same(s)&&!opening&&!busy&&!s.pendingCommit&&!s.g.busy&&!s.g._endTurnBusy&&
+      !s.g._endTurnCommitPending&&!s.g._loadHydrationPending&&!w._tmActiveLoadTransaction&&
+      !w.__newui?.game?.perspective?.()?.previewing&&s.archive?.turn===s.g.turn;
+  }
+  const canReopenArchive=()=>!archiveOpening&&mayReopenArchive(session);
+  function offerArchiveResume(){
+    if(!canReopenArchive())return null;
+    const token={};
+    archiveOffers.set(token,{s:session,proof:session.archive,epoch:epochId});
+    return token;
+  }
+  async function originalArchivePair(db,grant,valid,readState=false){
+    const {s,proof}=grant;
+    for(const id of ['autosave','slot_0']){
+      const row=await db.load(id);
+      if(!valid()||!row||row.id!==id||row.type!=='auto'||row.turn!==proof.turn||
+         row.campaignId!==s.campaign||row.timelineId!==s.timeline||JSON.stringify(row.gameState)!==proof.json)return null;
+      if(id==='slot_0'&&readState)return row.gameState;
+    }
+    return true;
+  }
+  // Deliberate original archive resume, distinct from ordinary loading. A
+  // live fixed-reply grant may reenter only its most recent native paired
+  // commit. No file, earlier restore point, URL or copied object carries it.
+  async function reopenArchive(token,stillHere,watchRead){
+    const offer=archiveOffers.get(token);
+    archiveOffers.delete(token);
+    if(!offer||archiveOpening||offer.epoch!==epochId||!mayReopenArchive(offer.s)||
+       offer.s.archive!==offer.proof||typeof stillHere!=='function'||stillHere()!==true)return false;
+    const {s,proof}=offer,db=w.TM_SaveDB,manager=w.SaveManager;
+    if(!db||!manager||typeof w.fullLoadGame!=='function')return false;
+    archiveOpening=offer;
+    let read=null,loaded=null;
+    const occupied=()=>archiveOpening===offer&&offer.epoch===epochId&&db===w.TM_SaveDB&&manager===w.SaveManager&&
+      stillHere()===true&&isolated()&&!w.__newui?.game?.perspective?.()?.previewing;
+    const original=()=>occupied()&&mayReopenArchive(s)&&s.archive===proof;
+    try{
+      read=manager.beginRead('slot_0',false);
+      if(!read)return false;
+      watchRead?.(read);
+      db.assertWritable();
+      if(!await db.isolationShelf({campaignId:s.campaign,timelineId:s.timeline})||!original()||!read.current())return false;
+      const saved=await originalArchivePair(db,offer,()=>original()&&read.current(),true);
+      if(!saved?.GM||!saved.P||!original()||!read.claim())return false;
+      let wrapper={gameState:saved};
+      if(w.SaveMigrations)wrapper=w.SaveMigrations.run(wrapper);
+      session=null; // revoke all previous turn tickets before the actual load
+      const current=(g,p)=>occupied()&&w.GM===g&&w.P===p&&g!==s.g&&p!==s.p&&gen()===s.gen+1&&
+        g.turn===proof.turn&&g.sid===s.sid&&g._campaignId===s.campaign&&g._timelineId===s.timeline&&
+        g.playerCharacterId===s.actor&&(!g.clock||g.clock.enabled===false);
+      const eligible=(g,p)=>current(g,p)&&g.running&&(()=>{
+        const seat=R.Pending.playerSeat(g);
+        return seat?.a.id===s.actor&&seat.f.id===s.faction&&seat.ruler===s.ruler;
+      })();
+      const then=await w.fullLoadGame(wrapper,{source:'referee-original-archive',preserveTimeline:true,
+        beforeCommit:async ({GM:g,P:p,transaction})=>{
+          const valid=()=>eligible(g,p)&&manager.pendingRead===read&&read.applying&&
+            transaction===w._tmActiveLoadTransaction&&transaction.GM===s.g&&transaction.P===s.p;
+          if(!valid()||!await originalArchivePair(db,offer,valid)||!valid())
+            throw Error('原隔离双槽或在局视角已变，未能续办');
+          db.assertWritable();
+          loaded={g,p};
+        }
+      });
+      if(then===false||!loaded||w._tmActiveLoadTransaction||!eligible(loaded.g,loaded.p))return false;
+      worlds.set(loaded.g,Object.freeze({campaignId:s.campaign,timelineId:s.timeline}));
+      session={g:loaded.g,p:loaded.p,gen:gen(),sid:s.sid,campaign:s.campaign,timeline:s.timeline,
+        actor:s.actor,faction:s.faction,ruler:s.ruler,factory:s.factory,archive:proof};
+      return true;
+    }catch(_){return false;}
+    finally{
+      read?.finish();
+      if(archiveOpening===offer)archiveOpening=null;
+    }
   }
   function stoppedWorld(s,turn,genAfter,epoch){
     const g=s.g,p=s.p;
@@ -606,6 +682,10 @@
           };
           onCommitted?.(s.g.turn,locate,review);
         },
+        archive:json=>{
+          if((busy===job||!busy&&s.pendingCommit)&&same(s)&&s.g.turn===turn+1&&typeof json==='string'&&json)
+            s.archive=Object.freeze({turn:turn+1,json});
+        },
         checkpoint:(snapshotId,json)=>{
           if(busy===job&&same(s)&&s.g.turn===turn&&!checkpoint&&
              typeof snapshotId==='string'&&snapshotId&&typeof json==='string'&&json)
@@ -662,5 +742,5 @@
     return typeof current==='function'&&current();
   }
   const changed=()=>{if(session&&!same(session))retire();};
-  R.Rehearsal={authorized,changed,ownsView,readCallLimit,setCallLimit,readWaitLimit,setWaitLimit,readCharsLimit,setCharsLimit,requestOriginalRecall,craftView,prepareCraft,confirmCraft,readCourierReturn,readPublicAnnals,readPublicReviewAnnals,readPublicCarryAnnals,takeOriginalCarry,invalidateCarryView,readPublicFailureAnnals,readPublicCourierAnnals,takeOriginalCourier,readPlayerLessons,lessonRemovalPending,prepareLessonRemoval,confirmLessonRemoval,cancelLessonRemoval,stage,offered,begin,expect,constructed,bind,cancelLaunch,isWorld,storageIdentity,partition:()=>partition,state,request,run,recheckStopped,stop,retire};
+  R.Rehearsal={authorized,changed,ownsView,readCallLimit,setCallLimit,readWaitLimit,setWaitLimit,readCharsLimit,setCharsLimit,requestOriginalRecall,craftView,prepareCraft,confirmCraft,readCourierReturn,readPublicAnnals,readPublicReviewAnnals,readPublicCarryAnnals,takeOriginalCarry,invalidateCarryView,readPublicFailureAnnals,readPublicCourierAnnals,takeOriginalCourier,readPlayerLessons,lessonRemovalPending,prepareLessonRemoval,confirmLessonRemoval,cancelLessonRemoval,stage,offered,begin,expect,constructed,bind,cancelLaunch,isWorld,storageIdentity,partition:()=>partition,state,request,run,recheckStopped,canReopenArchive,offerArchiveResume,reopenArchive,stop,retire};
 })(typeof window!=='undefined'?window:globalThis);

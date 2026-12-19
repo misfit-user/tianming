@@ -9,8 +9,8 @@ const h=(tag,attrs,...children)=>{
  return {tag,attrs,children:children.flat(Infinity).filter(x=>x!=null&&x!==false)};
 };
 const wait=()=>new Promise(r=>setImmediate(r));
-async function fixture(preview,inGame,delayRead,deferConfirmClose=false){
- const sheets=[],subs=new Map(),loads=[],warnings=[],covers=[];
+async function fixture(preview,inGame,delayRead,deferConfirmClose=false,resume=false){
+ const sheets=[],subs=new Map(),loads=[],warnings=[],covers=[],intents=[];
  let transitioned=0;
  const on=(e,f)=>{if(!subs.has(e))subs.set(e,new Set());subs.get(e).add(f);return()=>subs.get(e).delete(f);};
  const emit=e=>{for(const f of subs.get(e)||[])f();};
@@ -19,7 +19,7 @@ async function fixture(preview,inGame,delayRead,deferConfirmClose=false){
     let done,queued=false;
     const j={opts,why:null,get closing(){return !!j.why;},close(reason){
       if(j.why)return;j.why=reason;opts.onClosing?.(reason);
-      if(deferConfirmClose&&opts.title==='启封此卷？')queued=true;else done(reason);
+      if(deferConfirmClose&&['启封此卷？','续离线预演？'].includes(opts.title))queued=true;else done(reason);
     },finishClose(){assert(queued);queued=false;done(j.why);}};
     j.closed=new Promise(r=>{done=r;});sheets.push(j);return j;
    },
@@ -39,20 +39,20 @@ async function fixture(preview,inGame,delayRead,deferConfirmClose=false){
  });
  const module={exports:{}};
  vm.runInNewContext(built.outputFiles[0].text,{module,ports,document:{getElementById:()=>null,body:{}},setTimeout,clearTimeout});
- const game={refereeTrial:{isWorld:()=>preview},on,saves:{
+ const game={refereeTrial:{isWorld:()=>preview,canReopenArchive:()=>resume},on,saves:{
   list:async()=>({slots:[{key:'slot:0',name:'本窗合成档',turn:4,slot:0,auto:true}],pre:{key:'pre',name:'恢复点',turn:4},desktop:[]}),
   async load(key,entry){
    if(entry&&!entry.current())throw Error('obsolete archive selection');
    let ownEntry=false;
    entry?.watch(()=>ownEntry);
-   loads.push(key);if(delayRead)await delayRead;
+   loads.push(key);intents.push(entry?.resume===true);if(delayRead)await delayRead;
    ownEntry=true;emit('game:entered');ownEntry=false;return true;
   }
  }};
  const sheet=module.exports.openSaves({game,inGame,onLoaded:cov=>{transitioned++;cov.done();}});
  await wait();
  const button=label=>nodes(sheet.opts.content).find(n=>n.tag.startsWith('button')&&text(n)===label);
- return {sheet,button,emit,sheets,loads,warnings,covers,get transitioned(){return transitioned;}};
+ return {sheet,button,emit,sheets,loads,warnings,covers,intents,get transitioned(){return transitioned;}};
 }
 (async()=>{
  const ordinary=await fixture(false,false);
@@ -141,5 +141,22 @@ async function fixture(preview,inGame,delayRead,deferConfirmClose=false){
  shelved.covers[0].reveal();await start;
  assert.deepEqual(shelved.loads,['slot:0']);
  assert.equal(shelved.transitioned,1);
+ const onlyOriginal=await fixture(true,true);
+ assert.equal(onlyOriginal.button('续离线预演'),undefined);
+ assert.equal(ordinary.button('续离线预演'),undefined);
+ for(const reason of ['dismiss','ok']){
+  const x=await fixture(true,true,undefined,true,true);
+  const pending=x.button('续离线预演').attrs.onclick();
+  const ask=x.sheets.at(-1);assert.equal(ask.opts.title,'续离线预演？');
+  assert.match(text(ask.opts.content),/仍须另行确认下一回合/);
+  const select=()=>ask.opts.actions[0].onclick({close:ask.close});
+  if(reason==='ok')select();else ask.close(reason);
+  select();ask.finishClose();await wait();
+  assert.equal(x.covers.length,reason==='ok'?1:0);
+  if(reason==='ok')x.covers[0].reveal();await pending;
+  assert.deepEqual(x.loads,reason==='ok'?['slot:0']:[]);
+  assert.deepEqual(x.intents,reason==='ok'?[true]:[]);
+  assert.equal(x.transitioned,reason==='ok'?1:0);
+ }
  console.log('PASS isolated archive explains checkpoints and hands only a current deliberate selection to the original reader');
 })().catch(error=>{console.error(error.stack);process.exitCode=1;});

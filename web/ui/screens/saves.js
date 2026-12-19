@@ -61,13 +61,15 @@ export function openSaves({ game, inGame = false, onLoaded }) {
         s.modified ? h('small', `封存于 ${when(s.modified)}`) : null),
       h('div.sv-acts',
         h('button.q-yapai', { type: 'button', onclick: () => load(s) }, rehearsal && s.key === 'pre' ? '读恢复点' : '启封'),
+        rehearsal && s.auto && s.slot === 0 && game.refereeTrial?.canReopenArchive?.()
+          ? h('button.q-yapai', { type: 'button', onclick: () => load(s, true) }, '续离线预演') : null,
         inGame && s.slot != null ? h('button.q-yapai', { type: 'button', onclick: () => resave(s) }, '重新封缄') : null,
         s.slot != null ? h('button.q-yapai', { type: 'button', onclick: () => exportSlot(s) }, '抄送副本') : null,
         s.slot != null && !s.auto ? h('button.q-yapai.danger', { type: 'button', onclick: () => burn(s) }, '付之丙火') : null,
         opts.extra || null));
     const autos = L.slots.filter((s) => s.auto), manual = L.slots.filter((s) => !s.auto);
     replaceChildren(body,
-      rehearsal ? h('p.sv-note','本窗案卷与普通游戏分开。启封会回到存时，不恢复裁判预演资格，也不会自动推演。') : null,
+      rehearsal ? h('p.sv-note','本窗案卷与普通游戏分开。普通启封不恢复裁判预演资格；可续原档须另选「续离线预演」，两者都不会自动推演。') : null,
       !L.slots.length && !L.pre && !L.desktop.length ? h('div.sv-none', h('b', '尚无封存之卷'), h('small', inGame ? '点卷底「封存此卷」，本局此刻便落一卷在此；别处抄出的副本，可「调入外卷」' : '别处抄出的副本，可「调入外卷」')) : null,
       autos.length ? h('section', h('h5', '自动封存'), autos.map((s) => card(s))) : null,
       manual.length ? h('section', h('h5', `手存诸卷 · ${num(manual.length)}`), manual.map((s) => card(s))) : null,
@@ -80,13 +82,14 @@ export function openSaves({ game, inGame = false, onLoaded }) {
         L.desktop.map((s) => card({ ...s, slot: null }))) : null);
   }
 
-  async function load(s) {
+  async function load(s, resume = false) {
     if (busy || !canReadHere()) return;
     if (rehearsal) busy = true;
-    if (inGame) {
-      const approved = await confirmScroll({ title: '启封此卷？', text: rehearsal
+    if (inGame || resume) {
+      const approved = await confirmScroll({ title: resume ? '续离线预演？' : '启封此卷？', text: resume
+        ? '放弃未封存的进度，回到本窗最近一次完整封存。启封后仍须另行确认下一回合。' : rehearsal
         ? '启封会放弃未封存的进度，回到所存世界。读回不恢复本窗的裁判预演资格。'
-        : '一经启封，当前推演进度将被覆盖（若未封存）。', ok: '启封', requireCurrent: rehearsal,
+        : '一经启封，当前推演进度将被覆盖（若未封存）。', ok: resume ? '续原档' : '启封', requireCurrent: rehearsal,
         onShow: rehearsal ? dialog => { loadAsk = dialog; } : undefined });
       loadAsk = null;
       if (!approved || !canReadHere()) { if (rehearsal) busy = false; return; }
@@ -104,7 +107,7 @@ export function openSaves({ game, inGame = false, onLoaded }) {
       off = bus.on('world:ready', () => { clearTimeout(t); off(); resolve(); });
     }) : null;
     try {
-      if (rehearsal) await game.saves.load(s.key, { current: canReadHere, watch: owns => { ownsEntry = owns; } });
+      if (rehearsal) await game.saves.load(s.key, { current: canReadHere, resume, watch: owns => { ownsEntry = owns; } });
       else await game.saves.load(s.key);
       if (!canReadHere()) { cancelWait(); cov.done(); return; }
       j && j.close('ok');

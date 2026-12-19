@@ -917,6 +917,11 @@ async function _tmFinalizeEndTurnTransaction(ctx, txn) {
       && ['autosave', 'slot_0'].every(function(id) { return committedReceipt.slots.some(function(slot) {
         return slot.id === id && slot.campaignId === txn.campaignId && slot.timelineId === txn.timelineId;
       }); })) {
+    if (txn.offlineRefereePresentation && typeof txn.onRefereeArchive === 'function' &&
+        typeof ctx.meta.canonicalWorldPayload?.json === 'string') {
+      try { txn.onRefereeArchive(ctx.meta.canonicalWorldPayload.json); }
+      catch (archiveError) { _tmReportEndTurnBoundaryError(archiveError, 'referee archive proof'); }
+    }
     txn.gm = null;
     txn.p = null;
     if (txn.captureSession) {
@@ -1009,6 +1014,7 @@ async function _endTurnCore(options){
   if (_refereeTrial?.offline) {
     _turnTxn.offlineRefereePresentation = true;
     if (typeof _refereeTrial.offline.checkpoint === 'function') _turnTxn.onRefereeCheckpoint = _refereeTrial.offline.checkpoint;
+    if (typeof _refereeTrial.offline.archive === 'function') _turnTxn.onRefereeArchive = _refereeTrial.offline.archive;
     if (typeof _refereeTrial.offline.restored === 'function') _turnTxn.onRefereeRestore = _refereeTrial.offline.restored;
   }
   _turnTxn.endings = [];

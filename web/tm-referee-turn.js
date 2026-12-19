@@ -985,7 +985,8 @@
         ...(closeout?closeout.receiptOnly?{receiptOnlyBy:closeout.witness}:{recordedBy:closeout.witness}:{}),
         ...(proof.pairedReview?{pairedReview:Object.freeze(proof.pairedReview)}:{}),
         ...(proof.pairedConstruction?{pairedConstruction:Object.freeze(proof.pairedConstruction)}:{}),
-        ...(compilation?{compilation}:{})})});
+        ...(compilation?{compilation}:{}),
+        ...(closeout?.pendingRelief?{pendingRelief:closeout.pendingRelief}:{})})});
     if(bank.some(row=>row?.id===note.id||own(row)&&row._refereeDayCloseout.sequence===sequence))
       throw message('REFEREE_MEMO_INVALID','本日窗已有同号记要，不能再封。');
     // Ring cap for our own structural notes, not ordinary or older memory.
@@ -1113,9 +1114,10 @@
     }
     if(closeout){
       const count=actualCases.length;
-      tools.push({name:'recordDayCloseout',description:'五面和各原案独立核准后，只交本窗原案回执。不添记要但明确决定按原凭封存时，加 disposition 为 receipts-only；不改原案或其回执。',
+      tools.push({name:'recordDayCloseout',description:'五面和各原案独立核准后，只交本窗原案回执。不添记要但明确决定按原凭封存时，加 disposition 为 receipts-only；不改原案或其回执。'+
+        (dayRelief?'如要记下已实拨但仍待起运的原转运单，另填 followUp: pending-relief；这只是留查，不排动作，无到账结论。选择仅封原凭时不记留查。':''),
         parameters:{...shape({matter:str,receipts:{type:'array',items:str,minItems:count,maxItems:count},
-          disposition:{type:'string',enum:['receipts-only']}}),required:['matter','receipts']},
+          disposition:{type:'string',enum:['receipts-only']},...(dayRelief?{followUp:{type:'string',enum:['pending-relief']}}:{})}),required:['matter','receipts']},
         handler(a,step){
           current(ctx);
           const expected=actualCases.map(row=>caseReceipts.get(row.id)),offered=new Set(Array.isArray(a.receipts)?a.receipts:[]);
@@ -1124,9 +1126,12 @@
              !checks.every(receiptId)||new Set(checks).size!==checks.length||
              a.receipts?.length!==count||offered.size!==count||!expected.every(id=>offered.has(id)))
             return invalid('须先核齐五面及各案，只交本次分别独立核准的原案回执号。');
-          const receiptOnly=a.disposition==='receipts-only';
-          const result=docket.close(closeout,{account:receiptOnly?'裁判明示仅封原凭，不添记要':'只收已核原回执'});
-          if(result.ok)scope.closeout=Object.freeze({witness:step.receiptId,receiptOnly});
+          const receiptOnly=a.disposition==='receipts-only',stamp=dayRelief&&phase.reliefProof?.stamp,
+            pendingRelief=!receiptOnly&&a.followUp==='pending-relief'&&stamp?.order&&expected.includes(stamp.receipt)?
+              Object.freeze({kind:'pending-relief',order:stamp.order}):null;
+          const result=docket.close(closeout,{account:receiptOnly?'裁判明示仅封原凭，不添记要':
+            pendingRelief?'已交独核原凭；只留查该实拨转运，未报到账':'只收已核原回执'});
+          if(result.ok)scope.closeout=Object.freeze({witness:step.receiptId,receiptOnly,pendingRelief});
           return result;
         }});
     }
@@ -1316,14 +1321,16 @@
       let recalledCivil=false;
       const first=neutral&&!chosen.rolled&&!chosen.verdict&&!chosen.daySong&&!ruling&&!remembered&&!recalled&&
         stage==='judge'&&opts.id==='referee-turn'&&conv.messages.length===1&&conv.messages[0].role==='user'&&
-        (R.PublicHistory.hasLegacyCivilRecall(ref.g)||R.PublicHistory.hasNativeMonthRecap(ref.g));
+        (R.PublicHistory.hasLegacyCivilRecall(ref.g)||R.PublicHistory.hasNativeMonthRecap(ref.g)||
+         R.PublicHistory.hasPendingReliefRecap(ref.g));
       const wireOpts=first?{...opts,_prepareConfiguredDayRecall:async()=>{
         const history=R.PublicHistory;
         // Both optional readers recheck the real primary/mirror. A failed
         // reader omits its own past facts without vetoing this window.
         const ready=await Promise.all([
           history.prepareLegacyCivilRecall(ref.g,true).catch(()=>null),
-          history.prepareNativeMonthRecap(ref.g).catch(()=>null)
+          history.prepareNativeMonthRecap(ref.g).catch(()=>null),
+          history.preparePendingReliefRecap(ref.g).catch(()=>null)
         ]);
         return ()=>ready.map(f=>f?.()).filter(Boolean).join('\n');
       },_configuredDayRecallSent:()=>{recalledCivil=true;}}:opts;

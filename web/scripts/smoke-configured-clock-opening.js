@@ -1704,12 +1704,16 @@ async function run(mode){
      const faces=completed.filter(x=>x.name==='closeMatter'&&/\/facet\/day-[0-4]$/.test(x.input?.matter||''));
      if(faces.length===4&&!/tax-closeout-(missing|retry|repeat|force(?:-wrong|-late|-canonical)?)$/.test(mode)){
        const originals=completed.filter(x=>/^(acknowledgeDayReview|deferDayGranary|applyDayLandTax|openDaySpringMarket|fundDayRelief|verifyDayCivilAppointment|startDayGranary|applyDayQuota)$/.test(x.name));
-       const shape=tools.find(t=>t.name==='recordDayCloseout').parameters.properties.receipts;
+       const fields=tools.find(t=>t.name==='recordDayCloseout').parameters.properties,shape=fields.receipts;
        assert.equal(originals.length,shape.minItems,'the fixed lane can only cite real already received case receipts');
-       const next=outgoing.find(t=>t.name==='closeMatter');
+       const next=outgoing.find(t=>t.name==='closeMatter'),
+         leaveOpen=mode.startsWith('grant-day-open-')&&!mode.endsWith('-normal');
+       if(leaveOpen)assert.deepEqual(fields.followUp?.enum,['pending-relief'],'actual authorized closeout offers a typed pending transfer option');
        outgoing.push({id:'day-closeout-'+(++closeoutCalls),name:'recordDayCloseout',
          input:{matter:next.input.matter.split('/facet/')[0]+'/closeout/day-note',
-           receipts:mode==='official-tax-closeout-wrong'?[faces[0].id]:originals.map(x=>x.id)}});
+           receipts:mode==='official-tax-closeout-wrong'?[faces[0].id]:originals.map(x=>x.id),
+           ...(leaveOpen?{followUp:'pending-relief'}:{}),
+           ...(mode==='grant-day-open-receipts-only'?{disposition:'receipts-only'}:{})}});
      }
    }
    const tool_calls=outgoing.map(e=>({id:e.id,type:'function',function:{name:e.name,arguments:JSON.stringify(e.input)}}));
@@ -4513,8 +4517,8 @@ async function run(mode){
      };
    }
    await desk.click(page,label);
-   const arrivalTest=mode.startsWith('grant-day-arrival-');
-   const pair=await read(),ok=arrivalTest||['grant-day-positive','grant-day-legacy'].includes(mode);
+   const arrivalTest=mode.startsWith('grant-day-arrival-'),continuation=mode.startsWith('grant-day-open-');
+   const pair=await read(),ok=arrivalTest||continuation||['grant-day-positive','grant-day-legacy'].includes(mode);
    assert.equal(unexpected,0);assert.equal(audits,1);
    assert.equal(JSON.stringify([rooms(g).map(cash),g.activeDisasters,g.neitang]),local);
    if(!ok){
@@ -4532,6 +4536,57 @@ async function run(mode){
    assert(await c.SaveManager.loadFromSlot(0));assert.equal(acct(c.GM),before-60);
    assert.equal(order(c.GM).deliveredAmount,0);
    assert.equal(c.TM.EdictOutcomes.collect(c.GM,{decree:grant.original},1).length,0);
+   if(continuation){
+     c.__newui={game:{perspective:desk.perspective}};
+     const archived=sealed._aiMemory.at(-1)._refereeDayCloseout,
+       recorded=!['grant-day-open-normal','grant-day-open-receipts-only'].includes(mode),
+       shows=mode==='grant-day-open-positive';
+     assert.equal(archived.pendingRelief?.order,recorded?originalOrder.id:undefined);
+     assert.equal(archived.receipt,receipt);
+     assert(!c.TM.Referee.PublicHistory.portableWorld(sealed)._aiMemory?.some(row=>row._refereeDayCloseout));
+     assert((await K.stepDay(c.GM,{silent:true})).ok);
+     const first=wires,ink=()=>c.GM.qijuHistory.find(row=>row._edictRef===id),out=[];
+     let maskWorked=false;
+     if(mode.endsWith('-private'))ink().accessPolicy='ruler';
+     if(mode.endsWith('-unreadable'))order(c.GM)._hidden=true;
+     if(mode.endsWith('-queue')){
+       const verify=db.verifyConfiguredPendingReliefRecap;
+       assert.equal(typeof verify,'function');
+       db.verifyConfiguredPendingReliefRecap=async function(...args){
+         const approved=await verify.apply(this,args);
+         assert(approved?.length,'the original, physically paired witness passed before its disclosure changed');
+         maskWorked=true;
+         ink().accessPolicy='ruler';
+         return approved;
+       };
+     }
+     if(mode.endsWith('-unknown'))c.GM._aiMemory.at(-1)._refereeDayCloseout.pendingRelief.order='unrelated-order';
+     const header='【前窗留查·赈运未结】',detail='甲州赈银60两已从太仓实拨';
+     observeCivilWire=(body,string)=>{
+       assert(body.tools?.length,'a pure continuation does not separately call the historian or issue money');
+       out.push(string);
+     };
+     judge=configuredDayJudge(c,1,2,'',1);
+     page=open();assert(desk.select(page,label));await desk.click(page,label);
+     assert.equal(unexpected,0);assert.equal(wires-first,6);
+     if(mode.endsWith('-queue'))assert(maskWorked);
+     assert.equal(out[0].includes(header),shows);assert.equal(out[0].includes(detail),shows);
+     assert(out.slice(1).every(w=>!w.includes(header)&&!w.includes(detail)));
+     assert(out.every(w=>!w.includes(originalOrder.id)&&!w.includes(grant.original)));
+     const after=await read();
+     assert.deepEqual(clocks(after[0]),[1,2,2,2]);assert.deepEqual(after[0].gameState,after[1].gameState);
+     assert(await c.SaveManager.loadFromSlot(0));assert.equal(acct(c.GM),before-60);
+     assert.deepEqual([c.GM.transferOrders.length,order(c.GM).id,order(c.GM).processedAmount,order(c.GM).deliveredAmount],
+       [1,originalOrder.id,0,0]);
+     if(shows){
+       assert((await K.stepDay(c.GM,{silent:true})).ok);out.length=0;
+       judge=configuredDayJudge(c,2,3,'',1);
+       page=open();assert(desk.select(page,label));await desk.click(page,label);
+       assert.equal(out.length,6);assert(out.every(w=>!w.includes(header)&&!w.includes(detail)));
+       assert.equal(order(c.GM).status,'pending');assert.equal(acct(c.GM),before-60);
+     }
+     return console.log('PASS actual explicit pending relief note is read only from its compatible original archive and never reissues payment',mode);
+   }
    if(mode==='grant-day-legacy'){
      assert((await K.stepDay(c.GM,{silent:true})).ok);
      let receiptAtPrep;

@@ -500,15 +500,25 @@
   function hasNativeMonthRecap(g){
     return g?.clock?.lastMonthlyDay===g?.clock?.lastInferenceDay&&nativeMonthRecapRows(g,g?.clock?.inferenceSeq).length>0;
   }
-  async function prepareNativeMonthRecap(g){
+  const pendingReliefRows=(g,sequence)=>R.ReliefGrant?.pendingReliefRecap?.(g,sequence)||[];
+  const hasPendingReliefRecap=g=>pendingReliefRows(g,g?.clock?.inferenceSeq).length>0;
+  function preparePendingReliefRecap(g){
+    return prepareNativeDayRecap(g,pendingReliefRows,'verifyConfiguredPendingReliefRecap','【前窗留查·赈运未结】',
+      ' 只待原转运进度，不另立案、不重拨、不报到账。');
+  }
+  function prepareNativeMonthRecap(g){
+    return prepareNativeDayRecap(g,nativeMonthRecapRows,'verifyConfiguredNativeMonthRecap','【前窗已核月结实账·只读往事】',
+      ' 不另立案、不重办。');
+  }
+  async function prepareNativeDayRecap(g,read,verify,header,ending){
     const TM=global.TM,p=global.P,gen=global._tmLoadGen,db=global.TM_SaveDB;
     if(g!==global.GM||!g?.running||!g.clock?.enabled||g._loadHydrationPending||global._tmActiveLoadTransaction||
        TM.RefereeRehearsalStorage?.name||R.Rehearsal?.partition?.()||
-       typeof db?.verifyConfiguredNativeMonthRecap!=='function')return null;
+       typeof db?.[verify]!=='function')return null;
     const {lastInferenceDay:day,inferenceSeq:sequence,monthlySeq:month}=g.clock,
       today=g._tmTime?.currentDay,actor=g.playerCharacterId,campaignId=g._campaignId,turn=g.turn,
       parent=global.SaveManager?.configuredPhysicalParent?.(g);
-    if(!parent?.token||!Number.isSafeInteger(today)||today<=day||!hasNativeMonthRecap(g))return null;
+    if(!parent?.token||!Number.isSafeInteger(today)||today<=day||!read(g,sequence).length)return null;
     const current=()=>global.GM===g&&global.P===p&&global._tmLoadGen===gen&&global.TM_SaveDB===db&&
       global.SaveManager?.configuredPhysicalParent?.(g)?.token===parent.token&&
       global.__newui?.game?.perspective?.()?.previewing===false&&
@@ -516,12 +526,12 @@
       g.turn===turn&&g._tmTime?.currentDay===today&&g.clock?.lastInferenceDay===day&&
       g.clock.inferenceSeq===sequence&&g.clock.monthlySeq===month;
     if(!current())return null;
-    const approved=await db.verifyConfiguredNativeMonthRecap(parent.token,{sid:g.sid,campaignId,
+    const approved=await db[verify](parent.token,{sid:g.sid,campaignId,
       timeline:parent.timeline,turn,actor,day,sequence,month},current);
     if(!approved?.length||!current())return null;
     return ()=>{
-      const facts=current()?nativeMonthRecapRows(g,sequence).filter(r=>approved.includes(r.proof)).map(r=>r.text):[];
-      return facts.length?'【前窗已核月结实账·只读往事】'+facts.join(' ')+' 不另立案、不重办。':'';
+      const facts=current()?read(g,sequence).filter(r=>approved.includes(r.proof)).map(r=>r.text):[];
+      return facts.length?header+facts.join(' ')+ending:'';
     };
   }
   function stripNativeCivilAnnalProofs(g){
@@ -1139,6 +1149,6 @@
       global.TM.PoliticalActions?.hasRefereeCustody(p))out.add(p.sourceId+':0');
     return out;
   }
-  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,stripNativeAnnalProofs,hasConfiguredQuotaAudit,withdrawConfiguredQuotaAudits,isCourierReply,isCourierReplyCue,restrictedActions,privateAnnal,stagePersonal,personalRetained,readPersonal,sourceIsUnrestricted,stageNativeCivilAnnal,nativeCivilAnnalRetained,readNativeCivilAnnals,stageNativeOfficeAnnal,retainedNativeOfficeAnnal,readNativeOfficeAnnals,hasLegacyCivilRecall,legacyCivilArchiveProof,prepareLegacyCivilRecall,hasNativeMonthRecap,nativeMonthRecapRows,readNativeDayBodies,prepareNativeMonthRecap,collectNativeSalary,nativeSalaryOffer,stageNativeSalary,retainedNativeSalary,readNativeSalaryAnnals,collectNativeCentralMonth,nativeCentralOffer,stageNativeCentralMonth,retainedNativeCentralMonth,readNativeCentralMonths,collectNativeLandLevy,readNativeLandLevy,collectNativeMintMonth,captureNativeMintCredit,nativeMintOffer,
+  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,stripNativeAnnalProofs,hasConfiguredQuotaAudit,withdrawConfiguredQuotaAudits,isCourierReply,isCourierReplyCue,restrictedActions,privateAnnal,stagePersonal,personalRetained,readPersonal,sourceIsUnrestricted,stageNativeCivilAnnal,nativeCivilAnnalRetained,readNativeCivilAnnals,stageNativeOfficeAnnal,retainedNativeOfficeAnnal,readNativeOfficeAnnals,hasLegacyCivilRecall,legacyCivilArchiveProof,prepareLegacyCivilRecall,hasNativeMonthRecap,nativeMonthRecapRows,readNativeDayBodies,prepareNativeMonthRecap,hasPendingReliefRecap,preparePendingReliefRecap,collectNativeSalary,nativeSalaryOffer,stageNativeSalary,retainedNativeSalary,readNativeSalaryAnnals,collectNativeCentralMonth,nativeCentralOffer,stageNativeCentralMonth,retainedNativeCentralMonth,readNativeCentralMonths,collectNativeLandLevy,readNativeLandLevy,collectNativeMintMonth,captureNativeMintCredit,nativeMintOffer,
     stageNativeMintMonth,retainedNativeMintMonth,readNativeMintMonths};
 })(typeof window!=='undefined'?window:globalThis);

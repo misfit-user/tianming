@@ -1994,24 +1994,31 @@ var TM_SaveDB = (function() {
     }catch(_){return false;}
   }
 
-  // Only the last sealed native month and its exact physical pair may
-  // supply optional, independently rechecked past receipts to the first send.
-  async function verifyConfiguredNativeMonthRecap(token,origin,live) {
+  // Optional old facts come from the same currently held native archive,
+  // not a merely matching slot label. Only these two known readers are used.
+  function verifyConfiguredNativeMonthRecap(token,origin,live){
+    return _verifyConfiguredDayRecap(token,origin,live,true);
+  }
+  function verifyConfiguredPendingReliefRecap(token,origin,live){
+    return _verifyConfiguredDayRecap(token,origin,live,false);
+  }
+  async function _verifyConfiguredDayRecap(token,origin,live,monthCloseout) {
     const source=_configuredReadSources.get(token);
     if(!source||!origin||typeof live!=='function'||!_archiveMutationAllowed()||
        source.campaign!==origin.campaignId||source.turn!==origin.turn||source.timeline!==origin.timeline)return [];
     try{
-      const pair=await _observeConfiguredPair(origin,live,'configured-month-recap-source'),c=pair?.clock;
+      const pair=await _observeConfiguredPair(origin,live,'configured-day-recap-source'),c=pair?.clock;
       if(!c||c.timeline!==origin.timeline||c.turn!==origin.turn||c.actor!==origin.actor||
-         c.day!==origin.day||c.lastInferenceDay!==c.day||c.lastMonthlyDay!==c.day||!c.monthlyReceipt||
+         c.day!==origin.day||c.lastInferenceDay!==c.day||monthCloseout&&(c.lastMonthlyDay!==c.day||!c.monthlyReceipt)||
          c.inferenceSeq!==origin.sequence||c.monthlySeq!==origin.month||
          !_configuredRowMatches(source.witness,pair.slot,'slot_0'))return [];
       const seal=pair.slot._configuredDaySeal;
       if(!seal||JSON.stringify(seal)!==JSON.stringify(pair.mirror._configuredDaySeal)||
          seal.sequence!==origin.sequence||seal.to!==origin.day)return [];
-      const records=globalThis.TM?.Referee?.PublicHistory?.nativeMonthRecapRows?.(pair.state.GM,c.inferenceSeq)
-        ?.filter(r=>r.from===seal.from);
-      return records?.length&&await _configuredPairStill(pair,live,'configured-month-recap-final')?
+      const R=globalThis.TM?.Referee,records=(monthCloseout?
+        R?.PublicHistory?.nativeMonthRecapRows?.(pair.state.GM,c.inferenceSeq):
+        R?.ReliefGrant?.pendingReliefRecap?.(pair.state.GM,c.inferenceSeq))?.filter(r=>r.from===seal.from);
+      return records?.length&&await _configuredPairStill(pair,live,'configured-day-recap-final')?
         records.map(r=>r.proof):[];
     }catch(_){return [];}
   }
@@ -2544,7 +2551,7 @@ var TM_SaveDB = (function() {
     readConfiguredLatestArchive: readConfiguredLatestArchive,
     verifyConfiguredDayReviewArchive: verifyConfiguredDayReviewArchive,
     verifyConfiguredLegacySchoolArchive:verifyConfiguredLegacySchoolArchive,
-    verifyConfiguredLegacyCivilArchive:verifyConfiguredLegacyCivilArchive,verifyConfiguredNativeMonthRecap,verifyConfiguredSongClockSource:verifyConfiguredSongClockSource,
+    verifyConfiguredLegacyCivilArchive:verifyConfiguredLegacyCivilArchive,verifyConfiguredNativeMonthRecap,verifyConfiguredPendingReliefRecap,verifyConfiguredSongClockSource:verifyConfiguredSongClockSource,
     configuredLatestArchiveMatches: configuredLatestArchiveMatches,
     captureConfiguredTurnFence: captureConfiguredTurnFence,
     configuredDayProjectMemory: token=>_configuredFences.get(token)?.dayProjectMemory||null,

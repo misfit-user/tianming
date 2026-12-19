@@ -489,8 +489,10 @@
     return verifiedArrivals(g,null,seat).filter(pendingReplyCue);
   }
   function holderTenure(g,a){
-    var h=a.holder,seq=h?._appointmentEpisode;
-    if(h&&Object.hasOwn(h,'_appointmentEpisode')){
+    var h=a.holder,seq=h?._appointmentEpisode,
+      raw=TM.OfficeHolderState?.rawHoldersByCharacterId?.(a.pos).get(a.principalCharacterId);
+    if(raw?.length!==1||raw[0]!==h||h.generated===false)return null;
+    if(Object.hasOwn(h,'_appointmentEpisode')){
       if(!turn(seq)||!turn(g._officeAppointmentSequence)||seq>g._officeAppointmentSequence||
          !turn(h.appointedTurn)||h.appointedTurn>g.turn)return null;
       return {episode:seq,start:h.appointedTurn};

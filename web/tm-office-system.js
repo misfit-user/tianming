@@ -43,9 +43,23 @@ function _offTreasuryHandover(pos,fromId,toId,world,reason) {
   if(typeof FiscalEngine!=='undefined'&&FiscalEngine.officeTreasuryAssignmentChanged)FiscalEngine.officeTreasuryAssignmentChanged({game:world||(typeof GM!=='undefined'?GM:{}),positionId:pos.id,fromCharacterId:fromId,toCharacterId:toId,reason:reason});
 }
 
+function _offDiscardAmbiguousAppointmentProof(pos) {
+  var raw=pos.actualHolders;
+  if(!Array.isArray(raw)||raw.length<2||
+     !raw.some(function(h){return h&&(Object.hasOwn(h,'_appointmentEpisode')||Object.hasOwn(h,'appointmentId'));}))return;
+  var byId=typeof TM!=='undefined'&&TM.OfficeHolderState?.rawHoldersByCharacterId?.(pos);
+  byId?.forEach(function(group){
+    if(group.length<2)return;
+    // Never choose between duplicate raw records, even equal ones. Keep
+    // their ordinary holder data; later display/occupancy cleanup is unchanged.
+    group.forEach(function(h){delete h._appointmentEpisode;delete h.appointmentId;});
+  });
+}
+
 /** 迁移并双向同步 position 数据：老模型(headCount/actualCount/holder+additionalHolders) ↔ 新模型(establishedCount/vacancyCount/actualHolders) */
 function _offMigratePosition(pos, world) {
   if (!pos || typeof pos !== 'object') return;
+  _offDiscardAmbiguousAppointmentProof(pos); // before OfficeHolderState.read can collapse raw evidence
   if(!pos.treasuryBinding&&_offDeclaredPublicTreasury(world))pos.treasuryBinding={role:'none'};
   if(pos.occupancyStatus==='unrecorded'&&!pos.holder&&!pos.holderId&&!(pos.actualHolders||[]).some(function(h){return h&&(h.characterId||(h.generated!==false&&h.name));})){
     var establishment=Number(pos.establishedCount!=null?pos.establishedCount:pos.headCount);if(!Number.isFinite(establishment)||establishment<0)establishment=1;
@@ -220,6 +234,8 @@ function _offMigratePositionHolderIdentities(pos, world) {
     else if (result.reason === 'ambiguous-character-name') out.ambiguous++;
     else if (!result.ok) out.unresolved++;
   });
+  // Legacy names can resolve to IDs and reveal a collision only here.
+  _offDiscardAmbiguousAppointmentProof(pos);
   return out;
 }
 

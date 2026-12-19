@@ -144,14 +144,48 @@ async function exercise(kind){
       assert.equal(context(after.characterId).courierReplyCues,undefined);
     }
   }
-  if(kind==='actual-load'||kind==='holder-id'||kind==='name-only-load'){
+  if(['live-duplicate','live-identical','live-other-duplicate'].includes(kind)){
+    const current=desk.actualHolders.find(h=>h.characterId===npc.id);
+    const other=kind==='live-other-duplicate';
+    const conflict=kind==='live-duplicate';
+    const inserted=other?{...current,characterId:'a',name:g.chars.find(x=>x.id==='a').name}:
+      {...current,_appointmentEpisode:current._appointmentEpisode+(conflict?1:0)};
+    desk.actualHolders.push(inserted);
+    if(other)desk.actualHolders.push({...inserted});
+    if(conflict)g._officeAppointmentSequence=inserted._appointmentEpisode;
+    const raw=JSON.stringify(desk.actualHolders);
+    const baseline=c.TM.OfficeHolderState.activeAssignments(g,npc,{organizationId:fac.id});
+    assert.equal(baseline.length,1,'ordinary active assignment still uses its established read fallback');
+    if(other)assert.equal(context().receivedCourtPapers[0].day,stamp.day);
+    else{
+      assert.equal(context().receivedCourtPapers,undefined,'raw ambiguity cannot authorize the actor prompt');
+      assert.equal(context().courierReplyCues,undefined);
+    }
+    assert.equal(JSON.stringify(desk.actualHolders),raw,'reading does not edit the ambiguous original rows');
+  }
+  const disputedLoad=['duplicate-placeholder-load','duplicate-load','identical-placeholder-load'].includes(kind);
+  if(kind==='actual-load'||kind==='holder-id'||kind==='name-only-load'||kind==='placeholder-only-load'||disputedLoad){
     const tenure=stamp.recipientOffice.tenure;
-    const idx=kind==='name-only-load'?2:0;
+    const idx=kind==='actual-load'||kind==='holder-id'?0:2;
     if(idx){
       const stored=(await db.api.load('slot_0')).gameState;
-      const previous=stored.GM.officeTree[0].positions.find(p=>p.id===desk.id).actualHolders[0];
-      delete previous.characterId;
-      previous.appointmentId='not-a-proved-holder-ref';
+      const seat=stored.GM.officeTree[0].positions.find(p=>p.id===desk.id),previous=seat.actualHolders[0];
+      if(kind==='name-only-load'){
+        delete previous.characterId;
+        previous.appointmentId='not-a-proved-holder-ref';
+      }else{
+        previous.appointmentId='prior-holder-appointment';
+        if(disputedLoad){
+          const next=kind==='identical-placeholder-load'?previous._appointmentEpisode:previous._appointmentEpisode+1;
+          seat.actualHolders.push({...previous,_appointmentEpisode:next,
+            appointmentId:kind==='identical-placeholder-load'?previous.appointmentId:'other-holder-appointment'});
+          stored.GM._officeAppointmentSequence=next;
+        }
+        if(kind!=='duplicate-load'){
+          seat.establishedCount=seat.headCount=2;seat.actualCount=2;seat.vacancyCount=0;
+          seat.actualHolders.push({name:'',generated:false,placeholderId:'old-anonymous-seat'});
+        }
+      }
       assert.equal(await db.api.save('slot_2',stored,{turn:g.turn,type:'manual'}),true);
     }
     B.retire();restoreFixture(c);
@@ -168,13 +202,29 @@ async function exercise(kind){
       assert(holder,'real legacy identity migration can resolve the present holder from the name');
       assert(!Object.hasOwn(holder,'_appointmentEpisode'),'legacy name remapping must not preserve an episode');
       assert(!Object.hasOwn(holder,'appointmentId'));
-    }else assert.equal(holder?._appointmentEpisode,tenure.episode,'actual exact-slot load must preserve the holder episode');
+    }else if(disputedLoad){
+      assert(holder,'ordinary office still has its named holder after reconciliation');
+      assert.equal(off.actualHolders.filter(h=>h.characterId==='l').length,1);
+      assert(!Object.hasOwn(holder,'_appointmentEpisode'),'actual load cannot bless one of two ambiguous raw records');
+      assert(!Object.hasOwn(holder,'appointmentId'));
+      assert(c.TM.PoliticalActions.bind(c.GM.facs[0],'l',{actingPositionId:desk.id,sourceId:'ordinary-office-still-active'}));
+    }else{
+      assert.equal(holder?._appointmentEpisode,tenure.episode,'actual exact-slot load must preserve the holder episode');
+      if(kind==='placeholder-only-load')assert.equal(holder?.appointmentId,'prior-holder-appointment');
+    }
     assert.equal(JSON.stringify(c.GM.letters[0]._refereeArrived.recipientOffice.tenure),JSON.stringify(tenure));
+    if(disputedLoad){
+      const unmodified=(await db.api.load('slot_0')).gameState.GM;
+      const original=unmodified.officeTree[0].positions.find(p=>p.id===desk.id).actualHolders[0];
+      assert.equal(original._appointmentEpisode,tenure.episode);
+      assert.equal(unmodified.letters[0].status,'delivered');
+    }
   }
   assert.equal(w.online(),0);
 }
 (async()=>{
   for(const kind of process.argv.slice(2).length?process.argv.slice(2):['actual-load','synchronization','holder-id','different-turn','same-turn','unproved-old',
-    'insertion','changed-holder','duplicate','name-only','name-only-load','expired-holder'])await exercise(kind);
+    'insertion','changed-holder','duplicate','name-only','name-only-load','expired-holder','live-duplicate','live-identical','live-other-duplicate',
+    'duplicate-placeholder-load','duplicate-load','identical-placeholder-load','placeholder-only-load'])await exercise(kind);
   console.log('PASS real exact-slot load and incumbent sync preserve proved continuous tenure without inheriting proof on reappointment, replacement or ambiguous insertion');
 })().catch(e=>{console.error(e);process.exitCode=1;});

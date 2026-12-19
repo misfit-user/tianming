@@ -8,6 +8,18 @@
     var matches = chars.filter(function(c) { return c && (stable ? key(c.id) === stable : label && c.name === label); });
     return { char: matches.length === 1 ? matches[0] : null, status: matches.length === 1 ? 'resolved' : matches.length > 1 ? 'ambiguous' : stable ? 'invalid-id' : 'unrecorded' };
   }
+  // Appointment proof needs the original rows, not the ordinary display's
+  // forgiving fallback when two records name the same stable character.
+  function rawHoldersByCharacterId(p) {
+    var groups=new Map();
+    (Array.isArray(p?.actualHolders)?p.actualHolders:[]).forEach(function(row){
+      var id=row&&key(row.characterId);
+      if(!id)return;
+      if(!groups.has(id))groups.set(id,[]);
+      groups.get(id).push(row);
+    });
+    return groups;
+  }
   function read(G, p) {
     p = p || {};
     var rows = Array.isArray(p.actualHolders) ? p.actualHolders.slice() : [];
@@ -117,7 +129,7 @@
     if(delegate && delegate!==ch && approved && delegate.alive!==false && !delegate.dead && !delegate._imprisoned && !delegate.imprisoned) return {char:delegate,capacity:1,approved:approved,delegated:true};
     return {char:ch,capacity:Math.max(0,Math.min(1,capacity)),approved:approved,delegated:false};
   }
-  var api={key:key,number:number,identity:identity,read:read,walk:walk,scopes:scopes,positions:positions,position:position,assignments:assignments,activeAssignments:activeAssignments,select:select,availability:availability};
+  var api={key:key,number:number,identity:identity,read:read,rawHoldersByCharacterId:rawHoldersByCharacterId,walk:walk,scopes:scopes,positions:positions,position:position,assignments:assignments,activeAssignments:activeAssignments,select:select,availability:availability};
   global.TM=global.TM || {}; global.TM.OfficeHolderState=api;
   if(typeof module!=='undefined' && module.exports) module.exports=api;
 })(typeof window!=='undefined'?window:globalThis);

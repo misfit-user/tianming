@@ -3976,8 +3976,8 @@
     },
     {
       "path": "startup-script-phases.json",
-      "sha256": "4da96df4df2c29f8cb6123fd0f456f8fc76c1c2710642d02af2b1aa001a8ef5f",
-      "size": 420364
+      "sha256": "1c9c402092420da0f6740f5eb210936fefe3aaf6f6ded5e7d2222d533aded0fa",
+      "size": 420412
     },
     {
       "path": "styles.css",
@@ -5791,8 +5791,8 @@
     },
     {
       "path": "tm-office-holder-state.js",
-      "sha256": "5f699572d18af0449fd0a46d1e8e6d33b67d75731ee12e65b48039b120610897",
-      "size": 10167
+      "sha256": "f2468851d54e15b65741f63f3c91028fc4c156a01afa1e4d1b499ae292d01a51",
+      "size": 10677
     },
     {
       "path": "tm-office-panel.js",
@@ -5826,8 +5826,8 @@
     },
     {
       "path": "tm-office-system.js",
-      "sha256": "d11d00fcc460aa523184eb9584aaece526a0230736bb58ec2c5120e6adbe56a2",
-      "size": 131636
+      "sha256": "7431444be39d8b5f86d57006b60bc66933a961dbf2ea5790aa0ce89d09b2933d",
+      "size": 132504
     },
     {
       "path": "tm-office-tenure.js",
@@ -6121,8 +6121,8 @@
     },
     {
       "path": "tm-referee-write-governance.js",
-      "sha256": "9662383d595445e761bb23e22d8f7b325ec4d0d2d281c009a27a9180a89ef240",
-      "size": 67298
+      "sha256": "7d0bba48e5ed64af2e02c9bd789aba8ece8c9027a6f51fe036414b4fd2aa80ae",
+      "size": 67458
     },
     {
       "path": "tm-referee-write-item.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "9f32ce031a0643a3a8ffbbb1ceff681eff4f3966dbc16e9419ae8ae77aa90e20",
+      "sha256": "22532bded927c18f9b0616633735d82eb5c804c9491baa950174686700a53370",
       "size": 180102
     },
     {

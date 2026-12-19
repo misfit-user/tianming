@@ -1525,6 +1525,17 @@ async function run(mode){
  const disk=fixture({promptWriteReads:true}),snapshotDisk=fixture();
  const indexedDB={open:(name,...args)=>(name==='tianming_db'?disk:snapshotDisk).c.indexedDB.open(name,...args)};
  const c=start.loadGame(null,{indexedDB,localStorage:disk.c.localStorage});
+ const arcTimers=[];
+ if(mode.startsWith('arcs-day-')){
+   const timer=c.setTimeout;
+   c.setTimeout=(fn,ms,...args)=>{
+     if([2000,10000].includes(ms)&&String(fn).includes('_arcWorldCurrent(lease)')){
+       arcTimers.push(()=>fn(...args));return -arcTimers.length;
+     }
+     return timer(fn,ms,...args);
+   };
+   c.requestIdleCallback=cb=>cb();
+ }
  const ids=['autosave','slot_0','pre_endturn'], db=c.TM_SaveDB;
  const occupied={primary:'slot_0',mirror:'autosave',recovery:'pre_endturn'}[mode];
  await db.open();
@@ -5838,6 +5849,46 @@ async function run(mode){
  }
  assert(desk.select(page,label),text(page.opts.content));
  assert.match(text(page.opts.content),/日序 0 至 1/);
+ if(mode.startsWith('arcs-day-')){
+   const inFlight=mode.endsWith('-inflight'),stored=()=>c.GM._charArcs?.['本位'];
+   let attempts=0,originalSignal,release;
+   const waitForOriginal=new Promise(r=>{release=r;});
+   const answer=JSON.stringify({'本位':{arcStage:'夹具人物弧',innerChange:'只由正常旧入口写入的固定人物弧原文。'}});
+   c.callAI=async(_prompt,_tokens,signal)=>{
+     attempts++;originalSignal=signal;
+     if(inFlight&&attempts===1){await waitForOriginal;} // simulate a late response, even if transport was aborted
+     return answer;
+   };
+   assert(arcTimers.length,'actual title schedules the old opening background callback');
+   c.CharArcs.warmIfStale();
+   const first=arcTimers.shift(),other=arcTimers.splice(0);
+   assert(other.length,'normal panel warm-up has a second real pending callback');
+   const pending=inFlight?c.CharArcs.advance({force:true}):null;
+   if(inFlight)await until(()=>attempts===1,'real ordinary request did not reach its fixed endpoint');
+   judge=configuredDayJudge(c,0,1,'',1);
+   const wire=c.fetch;
+   c.fetch=async(...args)=>{
+     if(!wires){
+       first(); // the actual old idle callback wakes during the authorized day transaction
+       await pause();
+     }
+     return wire(...args);
+   };
+   await desk.click(page,label);
+   const onlyKnown=Number(inFlight);
+   assert.equal(attempts,onlyKnown,'there must be no old background call inside the actual configured day');
+   if(inFlight){assert(originalSignal?.aborted,'confirmation stops a previously queued real character-arc call');release();await pending;}
+   for(const tick of other)tick(); // a timer from before confirmation may instead wake after the original save
+   await pause();
+   assert.equal(attempts,onlyKnown);assert.equal(stored(),undefined);
+   const [mirror,primary]=await read();assert.deepEqual(mirror.gameState,primary.gameState);
+   assert.deepEqual(clocks(primary),[1,1,1,1]);assert.equal(primary.gameState.GM._charArcs?.['本位'],undefined);
+   c.CharArcs.warmIfStale();
+   for(const tick of arcTimers.splice(0))tick();
+   await until(stored,'fresh ordinary character-arc warm-up must still work');
+   assert.equal(attempts,onlyKnown+1);assert.equal(stored().arcStage,'夹具人物弧');assert.equal(unexpected,0);
+   return console.log('PASS actual NewUI native opt-in retires old character-arc timers and replies, ordinary warm-up stays active',mode);
+ }
  judge=configuredDayJudge(c,0,1,mode==='no-empty-history'?'invalid-history':'',1);
  if(['retry','changed-recovery'].includes(mode)){
    const save=db.saveManyAtomic;let disrupted=false;

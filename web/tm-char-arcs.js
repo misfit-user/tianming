@@ -23,17 +23,24 @@
   var _inProgress = false;
   var _abortController = null;
   var _lastTriggerTurn = -2;
-  var _requestSerial = 0;
+  var _requestSerial = 0, _backgroundEpoch = 0;
+  function _refereeOwnsArcWorld(g) {
+    var tm=global.TM,ref=tm?.Referee;
+    return !!(tm?.RefereeRehearsalStorage?.name||ref?.Rehearsal?.partition?.()||
+      ref?.Turn?.configuredLocalSupplements?.(g));
+  }
   function _captureArcWorld() {
     var ledger = global.TM && TM.NPC && TM.NPC.ActionLedger;
-    return ledger ? { ledger: ledger, token: ledger.capture() } : { gm: global.GM, p: global.P, turn: global.GM && GM.turn, loadGen: global._tmLoadGen || 0 };
+    return ledger ? { ledger: ledger, token: ledger.capture(), epoch:_backgroundEpoch } :
+      { gm: global.GM, p: global.P, turn: global.GM && GM.turn, loadGen: global._tmLoadGen || 0, epoch:_backgroundEpoch };
   }
   function _arcWorldCurrent(lease) {
+    if(lease.epoch!==_backgroundEpoch||_refereeOwnsArcWorld(global.GM))return false;
     return lease.ledger ? lease.ledger.current(lease.token) : lease.gm === global.GM && lease.p === global.P && lease.turn === (global.GM && GM.turn) && lease.loadGen === (global._tmLoadGen || 0);
   }
 
   function _shouldAdvance() {
-    if (_inProgress) return false;
+    if (_inProgress||_refereeOwnsArcWorld(global.GM)) return false;
     if (!global.GM || !global.P || !global.P.ai || !global.P.ai.key) return false;
     if (!Array.isArray(GM.chars) || GM.chars.length === 0) return false;
     var lastTurn = (GM._charArcs && GM._charArcs._lastTurn);
@@ -141,6 +148,7 @@
 
   async function advanceCharArcs(options) {
     options = options || {};
+    if (_refereeOwnsArcWorld(global.GM)) return;
     if (_inProgress) {
       console.log('[情节弧] 已有调用进行中·跳过');
       return;
@@ -169,6 +177,7 @@
       if (typeof toast === 'function' && options.showToast) toast('史官正录人物心路…');
       var raw;
       try {
+        if (!_arcWorldCurrent(worldLease)) return;
         if (typeof callAISmart === 'function') {
           raw = await callAISmart(prompt, 2500, { signal: signal, maxRetries: 1, tier: (typeof _useSecondaryTier === 'function' && _useSecondaryTier()) ? 'secondary' : undefined });  // 【降本2026-06-19】情节弧(后台叙事增强)走次 API + retry 2→1(无validator·仅异常重试)
         } else if (typeof callAI === 'function') {
@@ -231,6 +240,15 @@
     _inProgress = false;
   }
 
+  // Existing timers can wake after a same-day commit, when GM and turn
+  // have not moved. The confirmed turn retires their old lease, not arcs
+  // legitimately requested anew in the ordinary game.
+  function suspendArcsForReferee(g) {
+    if(g!==global.GM||!_refereeOwnsArcWorld(g))return;
+    _backgroundEpoch++;
+    abortCharArcs();
+  }
+
   // —— 构建主推演 sysP 注入块 ——
   function buildCharArcsForSysP() {
     if (!global.GM || !GM._charArcs) return '';
@@ -257,7 +275,7 @@
 
   // Layer 1·enterGame:after + 10s·requestIdleCallback
   function _scheduleIdleAdvance() {
-    if (!global.GM || !GM.running) return;
+    if (!global.GM || !GM.running || _refereeOwnsArcWorld(GM)) return;
     var lease = _captureArcWorld();
     setTimeout(function() {
       if (!_arcWorldCurrent(lease) || !GM.running) return;
@@ -323,6 +341,7 @@
   global.CharArcs = {
     advance: advanceCharArcs,
     abort: abortCharArcs,
+    suspendForReferee: suspendArcsForReferee,
     buildForSysP: buildCharArcsForSysP,
     shouldAdvance: _shouldAdvance,
     warmIfStale: warmCharArcsIfStale,

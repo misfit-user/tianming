@@ -388,6 +388,7 @@
         // replace the original docket during (or after restoring) this turn.
         global._memStopLegacyGeneration?.(g);
         global._ltStopLegacyReplyGeneration?.(g);
+        global.CharArcs?.suspendForReferee?.(g);
         const parent=global.SaveManager?.configuredPhysicalParent?.(g,selected.clockWindow,selected.rollover);
         const opening=selected.opening;
         if(opening&&(parent?.token||freshDayOpening(g,selected.raw.p,selected.clockWindow,selected.rolled)!==opening))

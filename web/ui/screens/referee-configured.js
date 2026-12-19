@@ -22,6 +22,7 @@ export function openConfiguredTurn(game,offer,refresh=()=>{},openDeviceSetup){
         ? '网页可能经本机已设的中转 '+offer.relayOrigin+' 传送本回合请求和 API 密钥。'
         : '本回合直连，不使用案卷自带的网页中转。'):null,
       ready?h('p','本机主模型：'+offer.primaryOrigin):null,
+      ready&&offer.order?h('p','本期公开取士原诏：每科 '+offer.order.before+' → '+offer.order.after+' 人。另行核账，不开科。'):null,
       limitInput,ready?h('p','重试和经中转重新发送也计入；次数不是实际费用。超过上限前若仍未核完，本回合不提交。'):null,
       h('p','只确认这一回，不换时序，不改默认推演方式。未成也不会自动改走普通推演。'),
       ready?null:h('p',offer.reason||'此时不能试办。')),
@@ -43,7 +44,7 @@ export function openConfiguredTurn(game,offer,refresh=()=>{},openDeviceSetup){
         'rolled-back':'试办未提交，已还原原回合；没有改走普通推演。',
         unconfirmed:'尚不能确认写盘结果。请核对原存档，不要重办同一回合。',
         superseded:'另一处已提交更新进度，请核对原存档。',
-        blocked:'当前条件或主模型设置已变，试办没有开始。请重新打开确认卷。'
+        blocked:'当前条件、已颁原令或主模型设置已变，试办没有开始。请重新打开确认卷。'
       }[result?.state];
       if(feedback){
         const meter=Number.isSafeInteger(result?.wireAttempts)&&Number.isSafeInteger(result?.wireLimit)

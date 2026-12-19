@@ -330,7 +330,8 @@ async function inspectConfiguredQuota(x,wire,id){
  console.log('PASS real ordinary archive reads exact approved quota after fresh open, then next confirmed turn saves without repeating the original');
 }
 async function tryConfiguredQuota(x,wire,mode){
- const {c,g,db}=x,originalAct='诏准下科取士名额由350人调至370人。';
+ const {c,g,db}=x,otherAct='诏令户部清查州县积欠。';
+ const originalAct=mode==='unsupported'?otherAct:'诏准下科取士名额由350人调至370人。';
  for(const file of ['tm-player-core.js','tm-player-possess.js','tm-qiju-ledger.js','tm-edict-outcomes.js',
    'tm-referee-write-civic.js','tm-hongyan-edict-ui.js'])c.load(file);
  g.facs.forEach(f=>{f.isPlayer=f.id==='fa';});
@@ -346,8 +347,35 @@ async function tryConfiguredQuota(x,wire,mode){
  c.document={getElementById:id=>controls[id]||null};c._edictEl=id=>c.document.getElementById(id);
  const E=load(c,'ui/adapter/edict.js',{});E.applyPolished(originalAct,'replace');
  const original=g.edicts.at(-1),id=original.id;
- assert.equal(original.status,'promulgated');assert.equal(original._examPlacesOrigin?.from,350);
+ assert.equal(original.status,'promulgated');assert.equal(original._examPlacesOrigin?.from,mode==='unsupported'?undefined:350);
  assert.equal(g._edictTracker?.some(x=>x.id===id)||false,false);assert.equal(c.P.keju.quotaPerExam,350);
+ if(mode==='unsupported'||mode==='stale-order'){
+   const desk=openNormalDesk(c),before=await x.saved(),pre=await db.api.load('pre_endturn');
+   desk.show();const normal=desk.last();assert(desk.select(normal,'普通推演'));
+   desk.click(normal,'联网裁判试办');const offer=desk.last();
+   if(mode==='unsupported'){
+     assert(!desk.select(offer,'确认联网试办本回合'),'an unsupported original is blocked before consent, not silently skipped');
+     assert.match(text(offer.opts.content),/本期.*已颁.*普通推演/);
+     assert(!text(offer.opts.content).includes(otherAct));
+     await desk.click(normal,'普通推演');assert.equal(desk.ordinary.length,1);
+   }else{
+     assert(desk.select(offer,'确认联网试办本回合'));assert.match(text(offer.opts.content),/350 → 370/);
+     const replacement='诏准下科取士名额由350人调至380人。';
+     E.applyPolished(replacement,'replace');
+     assert.equal(g.edicts.at(-1).status,'promulgated');assert.equal(g.edicts.at(-1)._examPlacesOrigin.to,380);
+     assert.equal(g.edicts.find(e=>e.id===id).status,'draft');
+     x.useFixedJudge();await desk.click(offer,'确认联网试办本回合');
+     assert(desk.notices.some(([kind,value])=>kind==='kernel:toast'&&/未.*开始|没有开始/.test(value.text)));
+     // The actual replacement needs a new sheet, not a blanket restriction.
+     desk.show();desk.click(desk.last(),'联网裁判试办');
+     assert(desk.select(desk.last(),'确认联网试办本回合'));assert.match(text(desk.last().opts.content),/350 → 380/);
+   }
+   assert.equal(wire.length,0);assert.deepEqual(await x.saved(),before);
+   assert.deepEqual(await db.api.load('pre_endturn'),pre);
+   assert.equal(c.P.keju.quotaPerExam,350);
+   console.log('PASS exact published papers gate configured consent, never the ordinary path',mode);
+   return;
+ }
  if(mode==='hidden')original.visibility='private';
  let madePrivateAtSettlement=false;
  if(mode==='changed'){
@@ -365,7 +393,7 @@ async function tryConfiguredQuota(x,wire,mode){
  const before=await x.saved();await desk.click(desk.last(),'确认联网试办本回合');
  const changed=mode==='approved'||mode==='archive';
  const audits=wire.filter(p=>p.kind==='quota-audit');
- assert.equal(audits.length,mode==='hidden'?0:1,JSON.stringify({mode,kinds:wire.map(k=>k.kind),feedback:desk.notices,errors:x.errors}).slice(0,1200));
+ assert.equal(audits.length,mode==='hidden'||mode==='omitted'?0:1,JSON.stringify({mode,kinds:wire.map(k=>k.kind),feedback:desk.notices,errors:x.errors}).slice(0,1200));
  assert.equal(c.P.keju.quotaPerExam,changed?370:350);
  const after=await x.saved();
  if(mode==='hidden'){
@@ -378,6 +406,7 @@ async function tryConfiguredQuota(x,wire,mode){
  }else if(!changed){
    assert.deepEqual(after,before,'failed authorization/independent verification cannot commit either main archive');
    assert.equal(g.edicts.find(e=>e.id===id)?.text,originalAct);
+   if(mode==='omitted')assert(desk.notices.some(([kind,value])=>kind==='kernel:toast'&&/未提交.*已还原/.test(value.text)));
    if(mode==='changed'){
      assert(madePrivateAtSettlement);assert.equal(g.edicts.find(e=>e.id===id).visibility,undefined);
    }
@@ -475,15 +504,16 @@ x.useQuotaJudge=(source,mode)=>{
    }
    if(opt.id==='referee-chronicle'){
      const {rows}=JSON.parse(conv.messages[0].text);
-     assert.deepEqual(rows.map(row=>row.fact),[fact]);
+     assert.deepEqual(rows.map(row=>row.fact),mode==='omitted'?[]:[fact]);
      return answer(JSON.stringify({style:'annal',order:rows.map(row=>row.id)}));
    }
    if(!agenda){
      assert(conv.tools.some(t=>t.name==='settleExamPlaces'));
      const matters=Array.from(conv.messages[0].text.matchAll(/^- (p\/\S+?)「/gm),x=>x[1]);
      const matter=matters.find(m=>m.includes('/order/'));assert(matter);
-     agenda=[['inspectMatter',{matter}],['settleExamPlaces',{matter,source}],['closeMatter',{matter,account:fact}],
-       ...matters.filter(m=>m.includes('/facet/')).map(m=>['closeMatter',{matter:m,account:'本期无事，因未见其他新成实账'}])];
+     const decree=mode==='omitted'?[['deferMatter',{matter,reason:'先把原来的数额留到下回。'}]]:
+       [['settleExamPlaces',{matter,source}],['closeMatter',{matter,account:fact}]];
+     agenda=[['inspectMatter',{matter}],...decree,...matters.filter(m=>m.includes('/facet/')).map(m=>['closeMatter',{matter:m,account:'本期无事，因未见其他新成实账'}])];
    }
    const prior=conv.messages.at(-1).results?.[0];
    if(previous==='settleExamPlaces'){
@@ -649,4 +679,4 @@ async function compat(){
   assert.equal(calls,0,'recheck at the scheduled native bridge dispatch');
   console.log('PASS before-wire compatibility paths');
 }
-(async()=>{if(process.argv.includes('--configured-archive')){await replay(0,true,'','archive');return;}if(process.argv.includes('--civic-only')){for(const m of ['approved','rejected','hidden','changed'])await replay(0,true,'',m);return;}if(process.argv.includes('--budget-only')){for(const n of [7,8])await replay(n,true);return;}if(process.argv.includes('--setup-only')){await replay(0,true,'setup');return;}if(process.argv.includes('--relay-only')){for(const mode of ['absent','trusted','direct','partial'])await replay(0,true,mode);return;}if(process.argv.includes('--configured-only')){for(const t of [2,3,4,5,6])await replay(t,true);return;}if(!process.argv.includes('--partial-only')){for(const t of [2,10,0])await replay(t);await compat();}await relayCannotLandPartial();})().catch(e=>{console.error(e.stack);process.exitCode=1;});
+(async()=>{if(process.argv.includes('--omitted-order')){await replay(0,true,'','omitted');return;}if(process.argv.includes('--configured-orders')){for(const m of ['unsupported','stale-order','approved','hidden','omitted'])await replay(0,true,'',m);return;}if(process.argv.includes('--configured-archive')){await replay(0,true,'','archive');return;}if(process.argv.includes('--civic-only')){for(const m of ['approved','rejected','hidden','changed'])await replay(0,true,'',m);return;}if(process.argv.includes('--budget-only')){for(const n of [7,8])await replay(n,true);return;}if(process.argv.includes('--setup-only')){await replay(0,true,'setup');return;}if(process.argv.includes('--relay-only')){for(const mode of ['absent','trusted','direct','partial'])await replay(0,true,mode);return;}if(process.argv.includes('--configured-only')){for(const t of [2,3,4,5,6])await replay(t,true);return;}if(!process.argv.includes('--partial-only')){for(const t of [2,10,0])await replay(t);await compat();}await relayCannotLandPartial();})().catch(e=>{console.error(e.stack);process.exitCode=1;});

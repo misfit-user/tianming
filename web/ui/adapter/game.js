@@ -732,6 +732,7 @@ const refereeConfigured = {
     return {
       current,ready:request.ready,reason:request.reason,deviceSetup:request.deviceSetup===true,
       primaryOrigin:request.primaryOrigin,relayOrigin:request.relayOrigin,wireLimits:request.wireLimits,defaultWireLimit:request.defaultWireLimit,
+      order:request.order,
       mayPresent:result=>result?.state==='rolled-back'?
         sameAudience()&&port?.takeConfiguredRestoration?.(result)===true:stillHere(),
       async run(signal,wireLimit){

@@ -91,7 +91,7 @@
   function current(ctx, settling) {
     const s = controls.get(ctx), txn = ctx && ctx.meta && ctx.meta.transaction;
     if (s?.configured?.limitReached) throw message('AI_REFEREE_WIRE_LIMIT','本回合联网裁判已触及确认的发送尝试上限');
-    if (s?.configured && !s.configured.current()) throw message('AI_STALE_WORLD','联网裁判的原局或主模型设置已变，不继续发送');
+    if (s?.configured && !s.configured.current()) throw message('AI_STALE_WORLD','联网裁判的原局、已颁原令或主模型设置已变，不继续发送');
     if (s && (s.signal && s.signal.aborted || s.offline && !s.offline.valid())) throw abort();
     if (!s || !lease(s) || txn !== s.txn || !global._tmEndTurnTransactionCurrent(txn) ||
         !settling && s.g.turn !== s.turn || txn.saveWriteUnconfirmed || txn.canonicalSaveReceipt)
@@ -143,6 +143,14 @@
       !TM.RefereeRehearsalStorage?.name && !R.Rehearsal?.partition?.() &&
       TM.Endturn?.ModeContract?.selectedMode(p)==='llm';
   }
+  function configuredPublicPapers(g,turn){
+    const entries=Array.isArray(g.edicts)?g.edicts:[];
+    return entries.filter(e=>e?.turn===turn&&e.status==='promulgated'&&publicStateRow(e));
+  }
+  function configuredOrderAnchor(g,turn,papers=configuredPublicPapers(g,turn)){
+    const notes=Array.isArray(g.qijuHistory)?g.qijuHistory:[];
+    return JSON.stringify(papers.map(e=>[e,notes.filter(row=>row?._edictRef===e.id)]));
+  }
   function configuredRequest(inView) {
     const g=global.GM,p=global.P,denied=reason=>({ready:false,reason});
     if(!configuredTraditional(g,p))
@@ -156,12 +164,18 @@
     if(!ready.ok)return denied(ready.reason);
     const seat=R.Pending.playerSeat(g),turn=g.turn,token={};
     if(!seat)return denied('裁判尚不能核定当前在局角色。');
+    const papers=configuredPublicPapers(g,turn);
+    const order=papers.length===1&&seat.ruler?R.Civic?.examPlaces?.configuredPaper?.(g,papers[0].id):null;
+    if(papers.length&&!order)
+      return denied('本期有已颁公开原令不在联网试办的核办范围。可回案前另选普通推演；不会跳过原令，也不会替你切换。');
+    const anchor=configuredOrderAnchor(g,turn,papers);
     const raw={g,p,gen:generation(),sid:g.sid,campaign:g._campaignId,timeline:g._timelineId,actor:seat.a.id,
       faction:seat.f.id,ruler:seat.ruler};
+    const sameOrder=()=>configuredOrderAnchor(g,turn)===anchor;
     const current=()=>lease(raw)&&inView()===true&&configuredTraditional(g,p)&&conversation===TM.AIConversation&&
-      conversation.call===global.callAIConversation&&bound.current();
-    configuredOffers.set(token,{current,inView,turn,raw,relay:bound.relay,permits:bound.permits});
-    return {ready:true,token,primaryOrigin:bound.primaryOrigin,relayOrigin:bound.relayOrigin,wireLimits,defaultWireLimit};
+      conversation.call===global.callAIConversation&&bound.current()&&sameOrder();
+    configuredOffers.set(token,{current,inView,turn,raw,relay:bound.relay,permits:bound.permits,order,paper:papers[0]?.id});
+    return {ready:true,token,primaryOrigin:bound.primaryOrigin,relayOrigin:bound.relayOrigin,wireLimits,defaultWireLimit,order};
   }
   function configuredStart(token,options) {
     const selected=configuredOffers.get(token);
@@ -171,6 +185,10 @@
     const seat=R.Pending.playerSeat(selected.raw.g);
     if(!seat||seat.f.id!==selected.raw.faction||seat.ruler!==selected.raw.ruler)
       return {ok:false,state:'blocked'};
+    if(selected.order){
+      const live=R.Civic?.examPlaces?.configuredPaper?.(selected.raw.g,selected.paper);
+      if(!live||live.before!==selected.order.before||live.after!==selected.order.after)return {ok:false,state:'blocked'};
+    }
     selected.wireLimit=options.wireLimit;selected.wireAttempts=0;selected.limitReached=false;
     configuredWire=selected;
     return start(options,null,selected).finally(()=>{
@@ -181,7 +199,7 @@
     const own=configuredWire;
     return own?{relay:own.relay,beforeSend(resource,headers){
       if(configuredWire!==own||!own.current()||!own.permits(resource,headers))
-        throw message('AI_STALE_WORLD','联网裁判的原局或已确认主模型传输不符，不继续发送');
+        throw message('AI_STALE_WORLD','联网裁判的原局、已颁原令或已确认主模型传输不符，不继续发送');
       if(own.wireAttempts>=own.wireLimit){
         own.limitReached=true;
         throw message('AI_REFEREE_WIRE_LIMIT','本回合联网裁判已触及确认的发送尝试上限');
@@ -758,6 +776,11 @@
     if (!got || !got.stop || got.stop.reason !== 'done')
       throw message('REFEREE_INCOMPLETE','裁判未核完全部必审面与实账，本回合没有提交');
     const summary = R.Intake.trialSummary(a.intake,modelScope);
+    const confirmedOrder=ref.configured?.order;
+    if(confirmedOrder&&!summary.examSettlements.some(({proof})=>proof.id===ref.configured.paper&&
+      proof.before===confirmedOrder.before&&proof.after===confirmedOrder.after))
+      throw message('REFEREE_RESULT_INVALID','本期已确认的公开取士原诏未按原数另行核办，试办不提交');
+
     const reply = await guardedCall(summaryFor(ref,summary),{id:'referee-chronicle',maxTokens:480,temperature:0,signal:ref.signal},summary);
     const candidate=orderCandidate(reply),selected=parseOrder(candidate,summary.visible);
     const again = R.Intake.trialSummary(a.intake,modelScope);

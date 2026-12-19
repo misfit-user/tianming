@@ -292,6 +292,10 @@
     return global.P.keju===k&&json(k)===json(next)&&prior===guard()||'原诏、名额或旁账与应落结果不同';
   }
   R.Civic.examPlaces.origin=quotaOrigin;
+  R.Civic.examPlaces.configuredPaper=function(g,id){
+    var v=quotaView(g,id,true,true);
+    return v.error?null:Object.freeze({before:v.p.from,after:v.p.to});
+  };
   R.Civic.examPlaces.registerTrial=function(ctx){
     var live=R.Turn.current(ctx),g=live.g;
     if((!live.offline&&!live.configured)||!live.ruler||typeof TM.EdictOutcomes?.collect!=='function')return false;

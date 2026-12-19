@@ -101,9 +101,33 @@
     });
   }
 
-  function _pushBounded(arr, item, limit) {
+  function _pushBounded(arr, item, limit, beforeTrim) {
     arr.push(item);
-    if (arr.length > limit) arr.splice(0, arr.length - limit);
+    var trim=arr.length-limit;
+    if(trim<=0)return;
+    if(beforeTrim)beforeTrim(trim);
+    arr.splice(0,trim);
+  }
+
+  function _pushTimelineHistory(G,tl,item) {
+    var retire=new Set();
+    _pushBounded(tl.history,item,HISTORY_LIMIT,function(trim) {
+      // Evaluate within the normal retention boundary, before the source
+      // record is lost. An already orphaned shadow is deliberately not examined.
+      if(G!==global.GM||!Array.isArray(tl.pendingReview)||!tl.pendingReview.length||!_reviewStoreIntact(tl))return;
+      var expired=tl.history.slice(0,trim).filter(h=>_reservedReviewId(h?.id)&&
+        h.status==='invalidated'&&_ordinaryReviewMatter(h.source?.matterId));
+      if(!expired.length)return;
+      try {
+        var t=TM.SimTime?.read(G),owner=_ordinaryReviewOwner(G,global.P);
+        if(!t||t.turn!==G.turn||!Number.isSafeInteger(t.currentDay))return;
+        for(var h of expired){
+          var shadow=_oneReviewRow(tl.pendingReview,h.id);
+          if(shadow&&_terminalOrdinaryReview(G,tl,shadow,t,owner))retire.add(shadow);
+        }
+      } catch (_) { retire.clear(); } // unproved records follow ordinary retention, without retiring a shadow
+    });
+    if(retire.size)tl.pendingReview=tl.pendingReview.filter(row=>!retire.has(row)); // arch-ok TM.Timeline retires only the matched terminal shadow
   }
 
   // ───────────────────────── 实体查找与依据核验（5.5 节）─────────────────────────
@@ -974,7 +998,7 @@
     entry.status = 'cancelled';
     entry.resolvedDay = _nowDay(G);
     entry.invalidReason = _clip(reason || '已撤销', 120);
-    _pushBounded(tl.history, entry, HISTORY_LIMIT);
+    _pushTimelineHistory(G,tl,entry);
     return { ok: true, entry: entry };
   }
 
@@ -1097,7 +1121,7 @@
         entry.resolvedDay = day;
         entry.invalidReason = basisRes.reason;
         entry.failedBasis = basisRes.failedBasis || null;
-        _pushBounded(tl.history, entry, HISTORY_LIMIT);
+        _pushTimelineHistory(G,tl,entry);
         var revInv = {
           id: entry.id,
           day: entry.day,
@@ -1132,7 +1156,7 @@
         entry.status = 'invalidated';
         entry.resolvedDay = day;
         entry.invalidReason = (execRes && execRes.reason) || '兑现失败';
-        _pushBounded(tl.history, entry, HISTORY_LIMIT);
+        _pushTimelineHistory(G,tl,entry);
         var revErr = {
           id: entry.id,
           day: entry.day,
@@ -1158,7 +1182,7 @@
       entry.status = 'executed';
       entry.resolvedDay = day;
       entry.receipt = execRes.receipt || null;
-      _pushBounded(tl.history, entry, HISTORY_LIMIT);
+      _pushTimelineHistory(G,tl,entry);
       out.executed.push(entry);
 
       var evText = entry.payload && entry.payload.eventText ? String(entry.payload.eventText) : '';

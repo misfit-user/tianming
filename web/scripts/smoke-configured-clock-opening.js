@@ -140,7 +140,7 @@ async function ordinaryCaseReview(c,mode){
  assert.equal(JSON.stringify(g.corruption),corruption,'scheduling is not disposing of or editing the original complaint');
  assert.equal(t.currentDay,0);assert.equal(g.turn,1);
  const gate=mode.startsWith('review-gate-');
- const movedBefore=gate&&!['review-gate-valid','review-gate-refetchable'].includes(mode);
+ const movedBefore=gate&&!['review-gate-valid','review-gate-refetchable','review-gate-retention-overdue'].includes(mode);
  const scheduledCopy=mode==='review-gate-live-twin'?structuredClone(schedule()):null;
  if(mode==='review-private-before-due')notice.accessPolicy='ruler';
  if(movedBefore||['review-transfer-case','review-transfer-both'].includes(mode))original.ownerFactionId='fb';
@@ -179,7 +179,7 @@ async function ordinaryCaseReview(c,mode){
    return console.log('PASS true daily arrival does not expose or proceed on an invalid ordinary source',mode);
  }
  assert.equal(arrived.status,'executed');assert(T.dueCaseReviewView(g,pending,arrived));
- if(mode==='review-gate-valid')return {id,original,notice,arrived,pending};
+ if(['review-gate-valid','review-gate-retention-overdue'].includes(mode))return {id,original,notice,arrived,pending};
  if(mode==='review-transfer-after-due'||mode==='review-gate-refetchable'){
    assert(T.listPendingReview(g).some(x=>x.id===id));
    original.ownerFactionId='fb';notice.sourceFactionId='fb';
@@ -224,6 +224,17 @@ function seedSchools(c,g,project,publicName,privateName,mode){
  const eligible=c.TM.Referee.ProjectProgress.trialOffers(g);
  assert.equal(eligible.length,mode==='school-private'?0:mode==='school-two'?2:1,JSON.stringify([g.adminHierarchy,g.activeProjects]));
 }
+async function nativeArrivalBatch(c,n,offset){
+ const g=c.GM,T=c.TM.Timeline,K=c.TM.Clock;
+ const now=c.TM.SimTime.now(g);
+ for(let i=offset;i<offset+n;i++)assert(T.schedule(g,{id:'fixture-arrival-'+i,
+   day:now+1,kind:'arrival',title:'另册到达 '+i,visibility:'public',autoPause:false}).ok);
+ const tick=await K.stepDay(g,{silent:true});
+ assert(tick.ok);assert.equal(c.TM.SimTime.now(g),now+1);
+ assert.equal(tick.timeline.arrivals.length,n);
+ assert(tick.timeline.arrivals.every(row=>row.id.startsWith('fixture-arrival-')));
+ assert.equal(g.timeline.entries.length,0);
+}
 async function run(mode){
  const disk=fixture({promptWriteReads:true}),legacy=fixture();
  const indexedDB={open:(name,...args)=>(name==='tianming_db'?disk:legacy).c.indexedDB.open(name,...args)};
@@ -265,15 +276,28 @@ async function run(mode){
  assert.deepEqual([g.turn,T.now(g),g.clock.enabled],[1,0,true]);
  assert.deepEqual(await read(),before,'the actual ordinary title must not put anything before consent');
  assert.equal(c.SaveManager.configuredPhysicalParent(g),null);
- const reviewGate=mode.startsWith('review-gate-');
+ const reviewGate=mode.startsWith('review-gate-'),retention=mode.startsWith('review-gate-retention');
+ const sealBeforeAging=mode==='review-gate-retention',agedFresh=mode==='review-gate-retention-fresh';
  let review;
  if(mode.startsWith('review-')){
    review=await ordinaryCaseReview(c,mode);assert.equal(unexpected,0,JSON.stringify(outOfScope));
    if(!reviewGate)return;
  }
- if(reviewGate&&mode==='review-gate-mixed')assert((await K.stepDay(g,{silent:true})).ok);
- if(!reviewGate)assert((await K.stepDay(g,{silent:true})).ok);
- const initial=reviewGate?(mode==='review-gate-mixed'?6:5):1;
+ if(retention){
+   assert.equal(g.timeline.history.length,1);assert.equal(g.timeline.pendingReview.length,1);
+   if(mode==='review-gate-retention-orphan')g.timeline.history=[]; // unknown, already-orphaned historical archive shape
+   await nativeArrivalBatch(c,199,0);
+   assert.equal(g.timeline.history.length,mode==='review-gate-retention-orphan'?199:200);
+   assert.equal(g.timeline.pendingReview[0],review.pending,'until native history ages out, the original shadow is retained');
+   if(!sealBeforeAging){
+     await nativeArrivalBatch(c,1,199);
+     assert.equal(g.timeline.history.length,200);assert(!g.timeline.history.some(row=>row.id===review.id));
+     assert(g.timeline.history.every(row=>row.id.startsWith('fixture-arrival-')));
+     if(!agedFresh)assert.equal(g.timeline.pendingReview[0],review.pending,'unknown/overdue shadow is not retired');
+   }
+ }else if(reviewGate&&mode==='review-gate-mixed')assert((await K.stepDay(g,{silent:true})).ok);
+ else if(!reviewGate)assert((await K.stepDay(g,{silent:true})).ok);
+ const initial=retention?(sealBeforeAging?6:7):reviewGate?(mode==='review-gate-mixed'?6:5):1;
  assert.deepEqual([g.turn,T.now(g),g.clock.lastInferenceDay,g.clock.inferenceSeq],[1,initial,0,0]);
  assert(c.TM.Referee.Pending.playerSeat(g));
  if(!reviewGate)assert.equal(c.TM.Referee.Intake.dayHasSignals(g),false);
@@ -309,17 +333,29 @@ async function run(mode){
  },label='确认联网试办本回合';
  let page=open();
  if(reviewGate){
-   const confirm=desk.select(page,label),tombstone=mode==='review-gate-tombstone',late=mode==='review-gate-late';
+   const confirm=desk.select(page,label),tombstone=mode==='review-gate-tombstone'||sealBeforeAging||agedFresh,late=mode==='review-gate-late';
    if(!tombstone&&!late){
      assert(!confirm,'only the uniquely proven ordinary tombstone may be ignored');
      assert.match(text(page.opts.content),/不在试办范围/);
      assert.deepEqual(await read(),before);assert.equal(wires,0);assert.equal(unexpected,0);
+     if(mode==='review-gate-retention-orphan'){
+       const raw=JSON.stringify(review.pending);
+       assert(await c.SaveManager.saveToSlot(1));c.renderGameState=no;c.enterGame=no;
+       assert(await c.SaveManager.loadFromSlot(1));
+       assert.equal(JSON.stringify(c.GM.timeline.pendingReview.find(x=>x.id===review.id)),raw);
+       assert(!c.GM.timeline.history.some(x=>x.id===review.id));
+       assert.equal(c.GM.timeline.caseReviewOnce[review.id],true);
+       assert(c.TM.Timeline.blocksConfiguredDayReview(c.GM),'a real reopen must not rehabilitate the unknown old orphan');
+       assert.equal(wires,0);assert.equal(unexpected,0);
+     }
      return console.log('PASS active, refetchable or ambiguous review blocks the actual configured entry',mode);
    }
    assert(confirm,'a proved terminal ordinary review must not block the day window');
    const keep=G=>JSON.stringify([G.timeline.pendingReview.find(x=>x.id===review.id),
      G.timeline.history.find(x=>x.id===review.id),G.timeline.caseReviewOnce[review.id]]);
-   const original=keep(g),base=configuredDayJudge(c,0,5,'',1);
+   let original=keep(g);
+   if(agedFresh)assert.equal(original,'[null,null,true]','native age-out must preserve only the exact one-use marker');
+   const base=configuredDayJudge(c,0,initial,'',1);
    judge=(packet,opts)=>{
      if(late&&wires===1)delete c.GM.timeline.caseReviewOnce[review.id];
      return base(packet,opts);
@@ -333,23 +369,36 @@ async function run(mode){
    }
    assert.equal(wires,7);assert.deepEqual(first[0].gameState,first[1].gameState);
    for(const item of first.slice(0,2)){
-     assert.deepEqual(clocks(item),[1,5,5,1]);assert.equal(keep(item.gameState.GM),original);
+     assert.deepEqual(clocks(item),[1,initial,initial,1]);assert.equal(keep(item.gameState.GM),original);
    }
    c.renderGameState=no;c.enterGame=no;assert(await c.SaveManager.loadFromSlot(0));
    assert.equal(keep(c.GM),original);
    const savedCase=c.GM.corruption.activeCases.find(x=>x.id===review.original.id),savedStory=JSON.stringify(savedCase);
    assert.equal(savedCase.status,'pending');assert.equal(savedCase.ownerFactionId,'fb');
-   assert((await K.stepDay(c.GM,{silent:true})).ok);
+   if(sealBeforeAging){
+     await nativeArrivalBatch(c,1,199);
+     assert.equal(c.GM.timeline.history.length,200);
+     assert(c.GM.timeline.history.every(row=>row.id.startsWith('fixture-arrival-')));
+     original='[null,null,true]';
+   }else assert((await K.stepDay(c.GM,{silent:true})).ok);
    seedSchools(c,c.GM,project,publicName,privateName,mode);
-   page=open();assert(desk.select(page,label),text(page.opts.content));
+   page=open();assert(desk.select(page,label),'natural terminal history retention must not block subsequent lawful day work: '+text(page.opts.content));
+   assert.equal(keep(c.GM),original);
    judge=daySchoolJudge(c,mode,project,publicName);await desk.click(page,label);
    const second=await read();assert.deepEqual(second[0].gameState,second[1].gameState);
    for(const item of second.slice(0,2)){
-     assert.deepEqual(clocks(item),[1,6,6,2]);const G=item.gameState.GM;
+     assert.deepEqual(clocks(item),[1,initial+1,initial+1,2]);const G=item.gameState.GM;
      assert.equal(keep(G),original);assert.equal(G.activeProjects[0].progress,20);
      assert.equal(JSON.stringify(G.corruption.activeCases.find(x=>x.id===review.original.id)),savedStory);
    }
    assert(!c.TM.Timeline.openCaseReviewView(c.GM,review.original.id));assert.equal(unexpected,0);
+   if(retention){
+     c.renderGameState=no;c.enterGame=no;assert(await c.SaveManager.loadFromSlot(0));
+     assert.equal(keep(c.GM),'[null,null,true]');assert.equal(c.GM.timeline.history.length,200);
+     assert.equal(JSON.stringify(c.GM.corruption.activeCases.find(x=>x.id===review.original.id)),savedStory);
+     assert(!c.TM.Timeline.openCaseReviewView(c.GM,review.original.id));
+     return console.log('PASS actual 200 arrivals age out only the terminal shadow, preserve dedup and allow lawful dual-slot play and reopen',mode);
+   }
    return console.log('PASS actual day5 transferred case tombstone is retained through paired saves, reopen and lawful day6 work');
  }
  if(school){

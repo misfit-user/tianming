@@ -1994,6 +1994,28 @@ var TM_SaveDB = (function() {
     }catch(_){return false;}
   }
 
+  // Only the last sealed native month and its exact physical pair may
+  // supply optional, independently rechecked past receipts to the first send.
+  async function verifyConfiguredNativeMonthRecap(token,origin,live) {
+    const source=_configuredReadSources.get(token);
+    if(!source||!origin||typeof live!=='function'||!_archiveMutationAllowed()||
+       source.campaign!==origin.campaignId||source.turn!==origin.turn||source.timeline!==origin.timeline)return [];
+    try{
+      const pair=await _observeConfiguredPair(origin,live,'configured-month-recap-source'),c=pair?.clock;
+      if(!c||c.timeline!==origin.timeline||c.turn!==origin.turn||c.actor!==origin.actor||
+         c.day!==origin.day||c.lastInferenceDay!==c.day||c.lastMonthlyDay!==c.day||!c.monthlyReceipt||
+         c.inferenceSeq!==origin.sequence||c.monthlySeq!==origin.month||
+         !_configuredRowMatches(source.witness,pair.slot,'slot_0'))return [];
+      const seal=pair.slot._configuredDaySeal;
+      if(!seal||JSON.stringify(seal)!==JSON.stringify(pair.mirror._configuredDaySeal)||
+         seal.sequence!==origin.sequence||seal.to!==origin.day)return [];
+      const records=globalThis.TM?.Referee?.PublicHistory?.nativeMonthRecapRows?.(pair.state.GM,c.inferenceSeq)
+        ?.filter(r=>r.from===seal.from);
+      return records?.length&&await _configuredPairStill(pair,live,'configured-month-recap-final')?
+        records.map(r=>r.proof):[];
+    }catch(_){return [];}
+  }
+
   async function verifyConfiguredDayReviewArchive(token,origin,live) {
     var source=_configuredReadSources.get(token);
     if(!source||!origin||typeof live!=='function'||!_archiveMutationAllowed()||
@@ -2522,7 +2544,7 @@ var TM_SaveDB = (function() {
     readConfiguredLatestArchive: readConfiguredLatestArchive,
     verifyConfiguredDayReviewArchive: verifyConfiguredDayReviewArchive,
     verifyConfiguredLegacySchoolArchive:verifyConfiguredLegacySchoolArchive,
-    verifyConfiguredLegacyCivilArchive:verifyConfiguredLegacyCivilArchive,verifyConfiguredSongClockSource:verifyConfiguredSongClockSource,
+    verifyConfiguredLegacyCivilArchive:verifyConfiguredLegacyCivilArchive,verifyConfiguredNativeMonthRecap,verifyConfiguredSongClockSource:verifyConfiguredSongClockSource,
     configuredLatestArchiveMatches: configuredLatestArchiveMatches,
     captureConfiguredTurnFence: captureConfiguredTurnFence,
     configuredDayProjectMemory: token=>_configuredFences.get(token)?.dayProjectMemory||null,

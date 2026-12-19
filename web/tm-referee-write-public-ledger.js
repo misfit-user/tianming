@@ -405,9 +405,27 @@
     };
     return !!(G===global.GM&&verify(G)&&(saved===undefined||verify(saved)));
   }
+  function filedCredit(G,t){
+    const s=t?._nativeDayGrantArrival?.annal,x=s&&historicGrant(G,t.id),y=reachedGrant(G,x);
+    if(!y||!ownsGrant(G,x)||!R.PublicHistory.sourceIsUnrestricted(s)||s.schema!==1||
+       s.actor!==x.m.actor||s.side!==x.m.side||s.day!==y.a.day||s.turn!==y.a.turn||
+       !Number.isSafeInteger(s.sequence)||s.sequence<2||s.sequence>G.clock?.inferenceSeq||
+       s.receipt!=='first-credit:'+y.a.order+':'+s.day)return null;
+    const {annal,...credit}=y.a;
+    return json(credit)===s.settledLedger?{s,x,credit}:null;
+  }
+  function filedReliefRecap(G,receipt,sequence){
+    const rows=reliefRows(G._edictTracker).filter(t=>t?._nativeDayGrantArrival?.annal?.receipt===receipt);
+    const e=rows.length===1&&filedCredit(G,rows[0]);
+    if(!e||e.s.sequence!==sequence)return null;
+    const {s,x,credit}=e;
+    return {day:s.day,turn:s.turn,month:credit.month,timeline:credit.timeline,
+      text:'第 '+s.day+' 日，'+x.o.name+'赈银首期净入 '+Number(credit.net.toFixed(8))+' 两，不作全款到账或散赈。',
+      proof:json([s,x.originKey,credit])};
+  }
   R.ReliefGrant={
     origin:grantOriginal,offer:grantOffer,collectNativeFirstCredit:firstCreditCollector,
-    arrivalPreview,pastFunding,arrivalRetained,
+    arrivalPreview,pastFunding,arrivalRetained,filedReliefRecap,
     arrivalCandidate(G,rolled,funding,seen){
       var now=funding&&seen&&arrivalPreview(G,rolled);
       return now&&now.id===funding.id&&now.origin===funding.origin&&json(now)===json(seen)?now:null;
@@ -426,13 +444,9 @@
          TM.RefereeRehearsalStorage?.name||R.Rehearsal?.partition?.()||TM.Endturn?.SaveReconcile?.archiveWritesBlocked?.())return [];
       var out=[];
       for(const t of reliefRows(G._edictTracker)){
-        var s=t?._nativeDayGrantArrival?.annal,x=s&&historicGrant(G,t.id),y=reachedGrant(G,x);
-        if(!y||!ownsGrant(G,x)||!R.PublicHistory.sourceIsUnrestricted(s)||s.schema!==1||
-           s.actor!==x.m.actor||s.side!==x.m.side||s.day!==y.a.day||s.turn!==y.a.turn||
-           !Number.isSafeInteger(s.sequence)||s.sequence<2||s.sequence>G.clock?.inferenceSeq||
-           s.receipt!=='first-credit:'+y.a.order+':'+s.day)continue;
-        var {annal,...credit}=y.a;
-        if(json(credit)!==s.settledLedger)continue;
+        const e=filedCredit(G,t);
+        if(!e)continue;
+        const {s,x,credit}=e;
         const amount=n=>String(Number(n.toFixed(8)));
         out.push({id:'native-relief-annal:'+s.receipt,day:s.day,turn:s.turn,
           text:x.o.name+'赈银首期净入 '+amount(credit.net)+' 两，首期经手 '+amount(credit.gross)+

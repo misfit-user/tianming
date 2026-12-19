@@ -4165,11 +4165,13 @@ async function run(mode){
      await desk.click(page,label);assert.ifError(fixtureError);
      const final=await read();
      if(mixed){
-       assert.equal(unexpected,0);assert.equal(archived,1);assert.equal(economics(),savedReal);
-       if(['late','canonical','omitted','duplicate'].some(k=>mode.endsWith(k))){
+       const badOrder=mode.endsWith('omitted')||mode.endsWith('duplicate');
+       assert.equal(unexpected,0);assert.equal(archived,badOrder?2:1);assert.equal(economics(),savedReal);
+       if(badOrder)assert(desk.notices.some(([type,row])=>type==='kernel:toast'&&row.text.includes('仅保留已核原凭')));
+       if(['late','canonical'].some(k=>mode.endsWith(k))){
          assert.equal(archive().length+archiveRelief().length,0);
          assert.deepEqual(final.slice(0,2),previous.slice(0,2));
-         return console.log('PASS neither receipt is filed when one grant/works source or the joint historian order is invalid',mode);
+         return console.log('PASS neither receipt is filed when a true grant/works source or physical proof is invalid',mode);
        }
        assert.deepEqual(final[0].gameState,final[1].gameState);
        assert.deepEqual(clocks(final[0]),[2,30,30,3]);
@@ -4186,9 +4188,42 @@ async function run(mode){
          const rewrites=[credit().annal.receipt,mark(c.GM).annal.receipt],stock=economics();
          assert((await K.stepDay(c.GM,{silent:true})).ok);
          judge=configuredDayJudge(c,30,31,'',2);
+         const recap=mode.includes('-recall-'),masked=mode.endsWith('-recall-limit'),queuedMask=mode.endsWith('-recall-queued'),
+           worksHidden=mode.endsWith('-recall-construction')||mode.endsWith('-recall-pointer'),pointerHidden=mode.endsWith('-recall-pointer');
+         let shots=[],changed=false;
+         if(recap){
+           const inspect=db.verifyConfiguredNativeMonthRecap;
+           if(typeof inspect==='function'&&queuedMask)db.verifyConfiguredNativeMonthRecap=async function(...args){
+             const verified=await inspect.apply(this,args);reliefInk().accessPolicy='ruler';changed=true;return verified;
+           };
+           if(masked)reliefInk().accessPolicy='ruler';
+           if(pointerHidden)c.GM._aiMemory.at(-1)._refereeDayCloseout.pairedConstruction.accessPolicy='ruler';
+           else if(worksHidden)source().accessPolicy='ruler';
+           observeCivilWire=(data,wire)=>{
+             if(data.tools?.length)shots.push(wire);
+           };
+         }
          page=open();assert(desk.select(page,label));await desk.click(page,label);assert.ifError(fixtureError);
          assert.deepEqual([credit().annal.receipt,mark(c.GM).annal.receipt],rewrites);
-         assert.equal(economics(),stock);assert.equal(archive().length+archiveRelief().length,2);
+         assert.equal(economics(),stock);assert.equal(archive().length+archiveRelief().length,masked||queuedMask||worksHidden&&!pointerHidden?1:2);
+         if(recap){
+           assert.equal(shots.length,6,'existing five faces and completion only; no extra memory call');
+           const book='【前窗已核月结实账·只读往事】',grant='丙州赈银首期净入',works='甲州义仓据原营造单工竣';
+           assert(shots[0].includes(book),'current neutral first packet must carry independently proven readable past work');
+           assert.equal(shots[0].includes(works),!worksHidden);
+           assert.equal(shots[0].includes(grant),!masked&&!queuedMask);
+           if(queuedMask)assert(changed,'real pair validation occurred before change of current access');
+           assert(shots.every(w=>!w.includes(body)&&!w.includes(rewrites[0])&&!w.includes(rewrites[1])));
+           assert(shots.slice(1).every(w=>!w.includes(book)&&!w.includes(grant)&&!w.includes(works)),
+             'replay and later sends may not repeat or invent the previous recap');
+           const after=await read();assert.deepEqual(clocks(after[0]),[2,31,31,4]);assert.deepEqual(after[0].gameState,after[1].gameState);
+           assert(await c.SaveManager.loadFromSlot(0));
+           assert((await K.stepDay(c.GM,{silent:true})).ok);
+           judge=configuredDayJudge(c,31,32,'',2);shots=[];
+           page=open();assert(desk.select(page,label));await desk.click(page,label);assert.ifError(fixtureError);
+           assert.equal(shots.length,6);
+           assert(shots.every(w=>!w.includes(book)&&!w.includes(grant)&&!w.includes(works)),'no broad archival replay after the one next window');
+         }
        }
        return console.log('PASS two real month-end sources have one independent historian and paired seal, each retaining its own original',mode);
      }

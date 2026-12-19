@@ -461,17 +461,33 @@
     }
     return same(g)&&(saved===undefined||same(saved));
   }
+  function filedGranary(g,o){
+    const x=completionOriginal(g,o),s=x&&completionMonth(g,x),a=s?.annal;
+    if(!s||!a||!completionViewer(g,x)||!TM.Referee.PublicHistory.sourceIsUnrestricted(a)||a.schema!==1||
+       a.campaign!==g._campaignId||a.timeline!==s.timeline||a.actor!==s.actor||a.side!==s.side||
+       a.day!==s.day||a.turn!==s.turn||a.month!==s.month||a.source!==s.source||
+       a.receipt!=='native-granary-completion:'+o.id||!Number.isSafeInteger(a.sequence)||a.sequence<1||
+       a.sequence>g.clock?.inferenceSeq)return null;
+    return {x,s,a};
+  }
+  function filedGranaryRecap(g,receipt,sequence){
+    const found=book(g).filter(o=>o?._nativeGranaryCompletion?.annal?.receipt===receipt);
+    const e=found.length===1&&filedGranary(g,found[0]);
+    if(!e||e.a.sequence!==sequence)return null;
+    const {x,s,a}=e;
+    return {day:s.day,turn:s.turn,month:s.month,timeline:a.timeline,
+      text:'第 '+s.day+' 日，'+x.place.name+'义仓据原营造单工竣，不记开仓或赈发。',
+      proof:JSON.stringify([x.key,s])};
+  }
   function readGranaryCompletionAnnals(g){
     if(g!==root.GM||!g?.running||g.busy||g._endTurnBusy||g._endTurnCommitPending||g._loadHydrationPending||
        g._clockMonthlyBusy||root._tmActiveLoadTransaction||root._tmWorldRollbackActive||
        TM.RefereeRehearsalStorage?.name||TM.Referee?.Rehearsal?.partition?.()||TM.Endturn?.SaveReconcile?.archiveWritesBlocked?.())return [];
     const rows=[];
     for(const o of book(g)){
-      const x=completionOriginal(g,o),s=x&&completionMonth(g,x),a=s?.annal;
-      if(!s||!a||!completionViewer(g,x)||!TM.Referee.PublicHistory.sourceIsUnrestricted(a)||a.schema!==1||a.campaign!==g._campaignId||a.timeline!==s.timeline||
-         a.actor!==s.actor||a.side!==s.side||a.day!==s.day||a.turn!==s.turn||a.month!==s.month||a.source!==s.source||
-         a.receipt!=='native-granary-completion:'+o.id||!Number.isSafeInteger(a.sequence)||a.sequence<1||
-         a.sequence>g.clock?.inferenceSeq)continue;
+      const e=filedGranary(g,o);
+      if(!e)continue;
+      const {x,s}=e;
       rows.push({id:'native-granary-annal:'+o.id,title:x.place.name+'义仓工竣',day:s.day,turn:s.turn,
         text:'原义仓营造已据本月实账工竣，不记开仓或赈发。'});
     }
@@ -746,7 +762,7 @@
     granaryDeferralOrigin:granaryDeferralOrigin,granaryDeferralOffer:granaryDeferralOffer,retiredOriginalPaper:retiredOriginalPaper,
     granaryStartOrigin,granaryStartOffer,startOriginalGranary,granaryStartRetained,
     collectNativeGranaryCompletion,granaryCompletionPreview,pastGranaryCompletion,granaryCompletionCandidate,
-    fileGranaryCompletion,granaryCompletionRetained,readGranaryCompletionAnnals,
+    fileGranaryCompletion,granaryCompletionRetained,readGranaryCompletionAnnals,filedGranaryRecap,
     deferOriginalGranary:deferOriginalGranary,granaryDeferralRetained:granaryDeferralRetained,filterRetiredGranaryDraft:filterRetiredGranaryDraft, resolve: resolve, list: book, pending: pending, finish: finish, begin: begin, verifyReceipts: verifyReceipts };
   if (typeof module !== 'undefined' && module.exports) module.exports = TM.BuildingOrders;
 })(typeof window !== 'undefined' ? window : globalThis);

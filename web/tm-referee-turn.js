@@ -1315,10 +1315,16 @@
       let recalledCivil=false;
       const first=neutral&&!chosen.rolled&&!chosen.verdict&&!chosen.daySong&&!ruling&&!remembered&&!recalled&&
         stage==='judge'&&opts.id==='referee-turn'&&conv.messages.length===1&&conv.messages[0].role==='user'&&
-        R.PublicHistory.hasLegacyCivilRecall(ref.g);
+        (R.PublicHistory.hasLegacyCivilRecall(ref.g)||R.PublicHistory.hasNativeMonthRecap(ref.g));
       const wireOpts=first?{...opts,_prepareConfiguredDayRecall:async()=>{
-        try{return await R.PublicHistory.prepareLegacyCivilRecall(ref.g,true);}
-        catch(_){return null;} // Missing optional history never vetoes the actual window.
+        const history=R.PublicHistory;
+        // Both optional readers recheck the real primary/mirror. A failed
+        // reader omits its own past facts without vetoing this window.
+        const ready=await Promise.all([
+          history.prepareLegacyCivilRecall(ref.g,true).catch(()=>null),
+          history.prepareNativeMonthRecap(ref.g).catch(()=>null)
+        ]);
+        return ()=>ready.map(f=>f?.()).filter(Boolean).join('\n');
       },_configuredDayRecallSent:()=>{recalledCivil=true;}}:opts;
       const packet=neutral&&stage==='judge'?withoutCivilPrelude(conv,docket):conv;
       let reply=await configuredCall(ref,packet,wireOpts,beforeWire);

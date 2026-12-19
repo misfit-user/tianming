@@ -12,7 +12,6 @@ const ask=(name,input,n)=>({ok:true,text:'',assistant:{role:'assistant',text:'',
   toolCalls:[{name,input,id:'due-review-'+n}]},stop:'tool_use'});
 async function opened(days=2,generic=false){
   const w=await enter(),{c,game:g}=w;
-  const dummy=c.TM.SimTime;
   for(const f of ['tm-player-core','tm-corruption-engine','tm-corruption-cases','tm-sim-time','tm-clock'])
     c.load(f+'.js');
   const sim=c.TM.SimTime;
@@ -41,9 +40,13 @@ async function opened(days=2,generic=false){
     assert.equal(day.timeline.deadlines.length,i===1?(generic?2:1):0);
   }
   clock.disable(g);
-  // Use the real day from the native clock. The small rehearsal fixture
-  // supplies only its ordinary turn interval instead of an official world.
-  c.TM.SimTime={...dummy,now:sim.now};
+  // In this tiny world leave unrelated economies out, but retain the
+  // traditional systems step's actual native prepared/committed time.
+  c._endTurn_updateSystems=async()=>{
+    const g=c.GM,interval=sim.prepare(g);
+    g.turn++;
+    assert(sim.commit(g,interval).ok);
+  };
   const id=entry.id,matter='p/'+g.turn+'/review/'+encodeURIComponent('timeline:'+id);
   const due=g.timeline.pendingReview.find(x=>x.id===id),history=g.timeline.history.find(x=>x.id===id);
   return {w,c,g,original,notice,id,matter,history,due,time:sim,view};
@@ -332,7 +335,80 @@ async function ackFailure(){
   assert.equal(g.corruption.activeCases.find(x=>x.id===original.id).status,'pending');
   assert.equal(await w.db.api.load('slot_0'),null);assert.equal(w.B.readPublicReviewAnnals(0,1),null);assert.equal(w.online(),0);
 }
+async function traditionalRehearsal(mode){
+  const f=await opened(0,true),{w,c,original,view,id}=f,T=c.TM.Timeline,sim=f.time;
+  c.TM.SimTime=sim;
+  c.P.time.daysPerTurn=mode==='future'?1:30;
+  const ordinary=copy(c.GM.timeline.entries.find(r=>r.id==='ordinary-reminder'));
+  let sideEffects=0;
+  T.registerHandler('deadline',()=>{sideEffects++;return {ok:true};});
+  if(mode==='private')original.visibility='private';
+  if(mode==='changed-before-seal')c.TMArmory={runTurn(){
+    const landed=c.GM.timeline.history.find(row=>row.id===id);assert(landed);
+    landed.resolvedDay--;
+  }};
+  const backing=[...w.worldBooks.backings.values()][0];
+  if(mode==='abort')backing.options.holdWrites=true;
+  const playing=run(w);
+  if(mode==='abort'){
+    const expect=async n=>{
+      const deadline=Date.now()+4000;
+      await tick();
+      while(Date.now()<deadline){
+        const tx=backing.transactions.find(x=>!x.finished&&!x.aborted&&x.staged.filter(r=>r.store==='saves').length===n);
+        if(tx)return tx;
+        await tick();
+      }
+      throw Error('native turn did not issue '+n+' save writes: '+w.errors.join('\n'));
+    };
+    (await expect(1)).complete();
+    const pair=await expect(2);
+    assert(c.GM.timeline.pendingReview.some(r=>r.id===id),'actual original due result exists before both slots commit');
+    pair.abort();
+    assert.equal((await playing).state,'rolled-back');
+    assert.equal(sim.now(c.GM),0);
+    assert(c.GM.timeline.entries.some(r=>r.id===id));
+    assert.equal(await w.db.api.load('slot_0'),null);
+    assert.equal(sideEffects,0);return;
+  }
+  if(mode==='changed-before-seal'){
+    assert.equal((await playing).state,'rolled-back');
+    assert.equal(sim.now(c.GM),0);
+    assert(c.GM.timeline.entries.some(r=>r.id===id));
+    assert.equal(await w.db.api.load('slot_0'),null);return;
+  }
+  assert.equal((await playing).state,'committed',w.errors.join('\n'));
+  assert.equal(sim.now(c.GM),mode==='future'?1:30);
+  if(mode==='future'){
+    assert(c.GM.timeline.entries.some(r=>r.id===id),'never treat a future original as due');
+    assert(!c.GM.timeline.pendingReview.some(r=>r.id===id));
+    assert.equal((await run(w)).state,'committed',w.errors.join('\n'));
+  }
+  const first=(await w.db.api.load('slot_0')).gameState.GM,turn=first.turn,settledDay=mode==='future'?2:30;
+  for(const key of ['slot_0','autosave']){
+    const g=(await w.db.api.load(key)).gameState.GM;
+    const record=g.timeline.history.find(r=>r.id===id);
+    assert(record,'a real committed traditional rehearsal must deliver its due original');
+    assert.equal(record.day,2);assert.equal(record.resolvedDay,settledDay);
+    assert.equal(record.status,mode==='private'?'invalidated':'executed');
+    assert.deepEqual(copy(g.timeline.entries.find(r=>r.id==='ordinary-reminder')),ordinary);
+    assert.equal(g.corruption.activeCases.find(x=>x.id===original.id).status,'pending');
+    const reminder=g.timeline.pendingReview.find(x=>x.id===id);assert(reminder);
+    if(mode==='private'){assert.equal(reminder.visibility,'hidden');assert(!reminder.summary);}
+    else assert(T.dueCaseReviewView(g,reminder,record));
+  }
+  assert.equal(sideEffects,0);
+  if(mode!=='private'){
+    const ack=acknowledgeFixture({...f,matter:'p/'+turn+'/review/'+encodeURIComponent('timeline:'+id),view});
+    assert.equal((await run(w)).state,'committed',w.errors.join('\n'));
+    assert(ack.fulfilled());assert(w.c.GM.timeline.history.find(x=>x.id===id).refereeReviewRead);
+    assert(!w.c.GM.timeline.pendingReview.some(x=>x.id===id));
+    assert.equal(w.c.GM.corruption.activeCases[0].status,'pending');
+  }
+  assert.equal(w.online(),0);
+}
 async function main(){
+  for(const mode of ['due','future','private','abort','changed-before-seal'])await traditionalRehearsal(mode);
   await positive();
   await rejected(null,1);
   for(const change of [

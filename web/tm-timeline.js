@@ -765,7 +765,9 @@
     return { ok: true, receipt: { applied: true } };
   }
 
-  function advanceToDay(G, toDay, opts) {
+  function advanceToDay(G, toDay, opts) { return _advanceToDay(G,toDay,opts,null); }
+
+  function _advanceToDay(G, toDay, opts, originalReviews) {
     G = _gm(G);
     opts = opts || {};
     var empty = { dueCount: 0, executed: [], arrivals: [], deadlines: [], invalidated: [] };
@@ -774,16 +776,19 @@
     var day = isFinite(Number(toDay)) ? Math.floor(Number(toDay)) : _nowDay(G);
     if (!tl.entries.length) return empty;
 
-    _sortEntries(tl.entries);
+    if (!originalReviews) _sortEntries(tl.entries);
+    var emit = originalReviews ? function() {} : _emit;
     var dueEntries = [];
     var remaining = [];
     for (var i = 0; i < tl.entries.length; i++) {
       var e = tl.entries[i];
+      if (originalReviews && !originalReviews.has(e?.id)) { remaining.push(e); continue; }
       if (!e || e.status !== 'pending') continue;
       if ((Number(e.day) || 0) <= day) dueEntries.push(e);
       else remaining.push(e);
     }
     if (!dueEntries.length) return empty;
+    if (originalReviews) _sortEntries(dueEntries);
     tl.entries = remaining; // arch-ok TM.Timeline dequeues due entries atomically
 
     var out = { dueCount: dueEntries.length, executed: [], arrivals: [], deadlines: [], invalidated: [] };
@@ -834,7 +839,7 @@
         if (entry.visibility === 'public') {
           _note('【作废回案】' + entry.title + '（原定第' + entry.day + '日）：' + entry.invalidReason + '，留待下次推演重判。', opts);
         }
-        _emit('timeline:invalidated', revInv);
+        emit('timeline:invalidated', revInv);
         continue;
       }
 
@@ -869,7 +874,7 @@
         if (entry.visibility === 'public') {
           _note('【作废回案】' + entry.title + '（第' + day + '日）：' + entry.invalidReason + '，留待下次推演重判。', opts);
         }
-        _emit('timeline:invalidated', revErr);
+        emit('timeline:invalidated', revErr);
         continue;
       }
 
@@ -896,7 +901,7 @@
         _pushBounded(tl.pendingReview, revDl, REVIEW_LIMIT);
         out.deadlines.push(revDl);
         _note(evText || ('【期限到期】' + entry.title + '（第' + day + '日）：' + revDl.reason + '。'), opts);
-        _emit('timeline:deadline', revDl);
+        emit('timeline:deadline', revDl);
       } else if (entry.kind === 'arrival') {
         var arrInfo = {
           id: entry.id,
@@ -913,14 +918,56 @@
         if (evText || entry.visibility === 'public') {
           _note(evText || ('【到达】' + entry.title + (entry.summary && entry.summary !== entry.title ? '：' + entry.summary : '')), opts);
         }
-        _emit('timeline:arrival', arrInfo);
+        emit('timeline:arrival', arrInfo);
       } else {
         if (evText) _note(evText, opts);
-        _emit('timeline:due', { id: entry.id, day: day, title: entry.title, receipt: entry.receipt });
+        emit('timeline:due', { id: entry.id, day: day, title: entry.title, receipt: entry.receipt });
       }
     }
 
     return out;
+  }
+
+  // Traditional offline play has no day-step UI clock. Only its genuine
+  // completed SimTime interval can deliver these already registered notices.
+  // Keep both the original target day and the actual check day (the end of
+  // this interval). Do not start other timelines, fire legacy hooks or publish
+  // a public note before the parent transaction durably commits.
+  function settleCaseReviewInterval(G, turn) {
+    var tl=G?.timeline, entries=tl?.entries;
+    if (!Array.isArray(entries) || !entries.some(function(e) { return _reservedReviewId(e?.id) && e.status==='pending'; })) return [];
+    var clock=TM.SimTime, time=clock?.read?.(G), p=time?.pending, r=p&&time.receipts?.[p.id];
+    if (!_reviewStoreIntact(tl) || !p || p.status!=='committed' || p.kind==='monthly' || G.clock?.enabled===true ||
+        p.fromTurn!==turn || p.toTurn!==G.turn || p.toTurn!==turn+1 || p.toDay!==time.currentDay ||
+        !Number.isFinite(p.fromDay) || !Number.isFinite(p.toDay) || p.toDay<=p.fromDay ||
+        !r || ['id','fromTurn','toTurn','fromDay','toDay','days'].some(function(k) { return r[k]!==p[k]; }))
+      throw new Error('原弹章回案缺少已兑现的本回合日序');
+    var ids=new Set();
+    for (var e of entries) {
+      if (!_reservedReviewId(e?.id) || e.status!=='pending' || !Number.isSafeInteger(e.day) ||
+          e.day>p.toDay || _oneReviewRow(entries,e.id)!==e ||
+          tl.history?.some(function(x) { return x?.id===e.id; }) || tl.pendingReview?.some(function(x) { return x?.id===e.id; })) continue;
+      var order=tl.caseReviewOnce?.[e.id];
+      if (typeof order?.signature==='string' && order.signature && order.day===e.day &&
+          typeof order.matterId==='string' && order.matterId && order.matterId===e.source?.matterId) ids.add(e.id);
+    }
+    if (!ids.size) return [];
+    var result=_advanceToDay(G,p.toDay,{silent:true},ids);
+    return result.executed.concat(result.invalidated).map(function(row) {
+      var h=_oneReviewRow(tl.history,row.id), n=_oneReviewRow(tl.pendingReview,row.id);
+      if (!h || !n) throw new Error('原弹章复核形成的回案不唯一');
+      return {id:row.id,history:JSON.stringify(h),notice:JSON.stringify(n),public:h.status==='executed'};
+    });
+  }
+
+  function caseReviewArrivalsRetained(G, proofs) {
+    var tl=G?.timeline;
+    return proofs.length===0 || !!(tl && _reviewStoreIntact(tl) && proofs.every(function(p) {
+      var h=_oneReviewRow(tl.history,p.id),n=_oneReviewRow(tl.pendingReview,p.id);
+      return h && n && JSON.stringify(h)===p.history && JSON.stringify(n)===p.notice &&
+        tl.caseReviewOnce?.[p.id]===true && !tl.entries?.some(function(e) { return e?.id===p.id; }) &&
+        (!p.public || !!dueCaseReviewView(G,n,h));
+    }));
   }
 
   // ───────────────────────── 查询 / 推演提示词 / 消费 ─────────────────────────
@@ -1144,6 +1191,8 @@
     dueCaseReviewView: dueCaseReviewView,
     acknowledgeCaseReviews: acknowledgeCaseReviews,
     caseReviewReadsRetained: caseReviewReadsRetained,
+    settleCaseReviewInterval: settleCaseReviewInterval,
+    caseReviewArrivalsRetained: caseReviewArrivalsRetained,
     readPublicCaseReview: readPublicCaseReview,
     readPublicCaseFollowUp: readPublicCaseFollowUp,
     scheduleCaseReview: scheduleCaseReview,

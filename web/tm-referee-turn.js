@@ -765,6 +765,12 @@
     return ref.offline&&ref.g.turn===ref.turn+1&&attested(grant.ctx)===grant.a?
       {ref,arrivals:grant.a.arrivals}:null;
   }
+  function settleOriginalReviewDeadlines(ctx) {
+    const ref=current(ctx,true),a=attested(ctx);
+    if(!ref.offline||!a||ref.g.turn!==ref.turn+1||a.reviewArrivals)return;
+    if(typeof TM.Timeline?.settleCaseReviewInterval!=='function')throw message('REFEREE_REVIEW_INVALID','原弹章到期登记入口未装载');
+    a.reviewArrivals=TM.Timeline.settleCaseReviewInterval(ref.g,ref.turn);
+  }
   function assertCommit(ctx) {
     const ref = current(ctx,true), a=attested(ctx);
     if(!a||ref.g.turn!==ref.turn+1)throw message('REFEREE_RESULT_INVALID','裁判本期没有同事务可提交结案与唯一进位');
@@ -781,6 +787,8 @@
         throw message('REFEREE_SOURCE_CHANGED','待封存的心得移除不再与原凭据相符');
       if(a.royalNotice&&!global.refereeSongCouncilRetained?.(ref.g,ref.turn,a.royalNotice))
         throw message('REFEREE_REVIEW_INVALID','待封存的本人原议回执已变');
+      if(!TM.Timeline.caseReviewArrivalsRetained(ref.g,a.reviewArrivals||[]))
+        throw message('REFEREE_REVIEW_INVALID','待封存的原弹章到期凭据已变，本回合未提交');
       if(!TM.Timeline.caseReviewReadsRetained(ref.g,a.reviewReads))
         throw message('REFEREE_REVIEW_INVALID','待封存的回案签收与原提醒不符');
       if(JSON.stringify(ref.g._refereePublicCarry??null)!==a.carry)
@@ -827,6 +835,6 @@
     return start({signal},port);
   }
   R.LessonLimit=Object.freeze({key:lessonPref,def:lessonDefault,max:lessonMax,parse:parseLessonLimit,request:lessonLimitRequest,read:lessonLimit,set:setLessonLimit,room:lessonRoom});
-  R.Turn = {start:options=>start(options),startOffline,readiness,originalCouncilGate,claim, bind, isTrial, current, run, mainResult, publicRefs, dispatchId, ownsOriginalCourier, holdsUnverifiedCourier, settleOriginalCourier, settleOriginalRecall, openCourierReplyCues, takeCourierReplyCue, settleCourierReply, takeCourierReplyLanding, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicMemoAudit, publicReviewFacts, publicReviewFollowUps, publicCarryEvidence, publicFailureRows, publicFailureFacts,
+  R.Turn = {start:options=>start(options),startOffline,readiness,originalCouncilGate,claim, bind, isTrial, current, run, mainResult, publicRefs, dispatchId, ownsOriginalCourier, holdsUnverifiedCourier, settleOriginalCourier, settleOriginalRecall, openCourierReplyCues, takeCourierReplyCue, settleCourierReply, takeCourierReplyLanding, settleOriginalReviewDeadlines, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicMemoAudit, publicReviewFacts, publicReviewFollowUps, publicCarryEvidence, publicFailureRows, publicFailureFacts,
     captureDrafts, restoreDraftFields, assertNoDrafts};
 })(typeof window !== 'undefined' ? window : globalThis);

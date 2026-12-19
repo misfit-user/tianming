@@ -63,12 +63,22 @@
     return !!global.TM?.RefereeRehearsalStorage?.name ||
       global.TM?.Referee?.Turn?.configuredLocalSupplements?.(G) === true;
   }
+  function _partyTier() {
+    return typeof global._useSecondaryTier==='function'&&global._useSecondaryTier()?'secondary':undefined;
+  }
   function _aiOn(G) {
-    try { return !_localSupplements(G) && typeof global.callAI === 'function'; }
-    catch (_) { return false; }
+    try {
+      if(_localSupplements(G)||typeof global.callAI!=='function')return false;
+      // Use the same selected tier as the real caller. Loading a runtime
+      // function is not authorization/configuration for a monthly request.
+      var cfg=null;
+      try{if(typeof global._getAITier==='function')cfg=global._getAITier(_partyTier());}catch(_tierUnavailable){}
+      cfg=cfg||global.P?.ai;
+      return typeof cfg?.key==='string'&&!!cfg.key.trim()&&typeof cfg.url==='string'&&!!cfg.url.trim();
+    }catch(_){return false;}
   }
   function _supplementEpoch(G) { return global.TM?.Referee?.Turn?.supplementEpoch?.(G); }
-  function _stillLegacyLane(G, epoch) { return !_localSupplements(G) && epoch === _supplementEpoch(G); }
+  function _stillLegacyLane(G, epoch) { return _aiOn(G) && epoch === _supplementEpoch(G); }
   function enabled() {
     try { return !(global.P && global.P.conf && global.P.conf.partyInferenceEnabled === false); }
     catch (_) { return false; }
@@ -252,7 +262,7 @@
     var epoch = _supplementEpoch(G);
     try {
       var resp = await global.callAI(_buildForgePrompt(G, parties, classes), 900,
-        null, (typeof global._useSecondaryTier === 'function' && global._useSecondaryTier()) ? 'secondary' : undefined, { id: 'party-identity' });
+        null, _partyTier(), { id: 'party-identity' });
       if (!_stillLegacyLane(G, epoch)) return null;
       var text = (resp && typeof resp === 'object') ? (resp.text || resp.content || '') : String(resp || '');
       var j = (typeof global.robustParseJSON === 'function') ? global.robustParseJSON(text) : JSON.parse(text);
@@ -458,11 +468,10 @@
   async function tickInference(G) {
     G = G || global.GM;
     if (!G || !enabled()) return null;
-    if (_localSupplements(G)) return _prepareLocalIdentity(G);
+    if (!_aiOn(G)) return _localSupplements(G)||typeof global.callAI==='function'?_prepareLocalIdentity(G):null;
     var turn = G.turn || 0;
     // 幂等闸下沉·所有入口(pipeline/job/外部直调)共用同一闸·先查后置(与 _revoltInferTurn 同范式)
     if (G._partyInferTurn === turn) return null;
-    if (!_aiOn(G)) return null;
     var epoch = _supplementEpoch(G);
     var parties = activePartiesCapped(G);   // 党数封顶·top influence
     if (!parties.length) return null;
@@ -473,7 +482,7 @@
     if (!_stillLegacyLane(G, epoch)) return null; // A prior ordinary job may have yielded during identity.
     try {
       var resp = await global.callAI(_buildTickPrompt(G, parties), 1600,
-        null, (typeof global._useSecondaryTier === 'function' && global._useSecondaryTier()) ? 'secondary' : undefined, { id: 'party-inference' });
+        null, _partyTier(), { id: 'party-inference' });
       if (!_stillLegacyLane(G, epoch)) return null;
       var text = (resp && typeof resp === 'object') ? (resp.text || resp.content || '') : String(resp || '');
       var j = (typeof global.robustParseJSON === 'function') ? global.robustParseJSON(text) : JSON.parse(text);
@@ -485,8 +494,10 @@
   function schedule(G) {
     G = G || global.GM;
     if (!enabled() || !G) return;
-    if (_localSupplements(G)) { _prepareLocalIdentity(G); return; }
-    if (!_aiOn(G)) return;                      // 无 AI→零行为(确定性层继续跑·双轨兜底)
+    if (!_aiOn(G)) {
+      if(_localSupplements(G)||typeof global.callAI==='function')_prepareLocalIdentity(G);
+      return; // 本地已有身份模板，不排模型行为，不占回合戳
+    }
     var turn = G.turn || 0;
     if (G._partyInferTurn === turn) return;     // 省调用优化(权威幂等闸在 tickInference·所有入口共用)
     if (!activeParties(G).length) return;

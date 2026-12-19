@@ -5842,6 +5842,52 @@ async function run(mode){
    console.log('PASS native month preserves original daily continuity and monthly ledgers',mode);
    return;
  }
+ if(mode.startsWith('party-month-')){
+   const reopened=mode.includes('-reopened-'),keyless=mode.endsWith('-no-key'),name='原卷夹具本地士议';
+   g.parties=[{name,leader:'本位',status:'active',ideology:'慎察',currentAgenda:'核账',influence:45,cohesion:55}];
+   g.partyState={[name]:{influence:45,cohesion:55,officeCount:1,historyLog:[]}};
+   const party=()=>c.GM.parties.find(x=>x.name===name),ids=[];
+   if(reopened){
+     assert(desk.select(page,label));judge=configuredDayJudge(c,0,1,'',1);await desk.click(page,label);
+     const [mirror,primary]=await read();assert.deepEqual(mirror.gameState,primary.gameState);
+     assert.deepEqual(clocks(primary),[1,1,1,1]);
+     c.renderGameState=no;c.enterGame=no;assert(await c.SaveManager.loadFromSlot(0));
+     assert.equal(T.now(c.GM),1);assert.equal(c.GM.clock.inferenceSeq,1);
+   }else assert.deepEqual((await read()).slice(0,2),[null,null]);
+   assert(c.TM.Referee.Turn.configuredLocalSupplements(c.GM)===false);
+   const prior=c.GM._partyInferTurn;
+   if(keyless){c.P.ai={key:'',url:'',model:''};c.localStorage.removeItem('tm_api');}
+   else assert(c.TM.AIConversation.bindPrimary());
+   const legacy=c.callAI;
+   c.callAI=async(...args)=>{
+     const id=args[4]?.id;
+     if(id==='party-identity'||id==='party-inference')ids.push(id);
+     if(keyless)return legacy(...args); // actual runtime rejects unconfigured calls before transport
+     if(id==='party-identity')return JSON.stringify({parties:[{name,creed:'普通有钥固定党纲'}]});
+     if(id==='party-inference')return JSON.stringify({parties:[{name,actions:[{type:'propaganda',influenceDelta:3}]}]});
+     return legacy(...args);
+   };
+   for(let d=2;d<=30;d++){
+     const step=await c.TM.Clock.stepDay(c.GM,{silent:true,hasKey:!keyless});
+     assert(step.ok);assert.equal(step.monthlyRan,d===30);
+   }
+   await c._awaitPostTurnJobsById(['partyInference']);
+   assert.deepEqual([c.GM.turn,T.now(c.GM),c.GM.clock.monthlySeq],[2,30,1]);
+   assert.equal(c.GM.clock.inferenceSeq,Number(reopened));
+   const history=c.GM.partyState[name]?.historyLog||[];
+   if(keyless){
+     assert.deepEqual({calls:ids,stamp:c.GM._partyInferTurn??null},{calls:[],stamp:prior??null},
+       'real no-key native month must neither request the old model nor reserve its once stamp');
+     assert.equal(party()._identity._identityFallback,true);
+     assert(!history.some(x=>x.type==='propaganda'));
+   }else{
+     assert.deepEqual(ids,['party-identity','party-inference']);
+     assert.equal(party()._identity.creed,'普通有钥固定党纲');
+     assert.equal(history.filter(x=>x.type==='propaganda').length,1);
+   }
+   assert.equal(wires,reopened?6:0);assert.equal(unexpected,0);
+   return console.log('PASS actual normal native month distinguishes keyless templates from ordinary configured party requests',mode);
+ }
  if(occupied){
    assert(!desk.select(page,label));assert.match(text(page.opts.content),/不会替换现有主槽、镜槽或恢复点/);
    assert.deepEqual(await read(),before);assert.equal(wires,0);assert.equal(unexpected,0,JSON.stringify(outOfScope));

@@ -12,7 +12,7 @@ function setup(offline,{border=true,party=true,ordinaryMissingAI=false}={}){
     location:new URL(offline?'http://tm-referee-'+shelf+'.localhost:18407':'http://localhost:18407'),
     // Same marker in both cases; only the real isolation storage origin gives it meaning.
     __tmRefereeOfflineShelf:shelf,
-    P:{ai:{key:offline?'':'ordinary-fixed-fixture'},conf:{borderInvasionEnabled:border,partyInferenceEnabled:party}},
+    P:{ai:{key:offline?'':'ordinary-fixed-fixture',url:offline?'':'http://localhost/fixed-only',model:'fixture'},conf:{borderInvasionEnabled:border,partyInferenceEnabled:party}},
     GM:{turn:1,adminHierarchy:{player:{}},_edictTracker:[],armies:[],memorials:[],
       facs:[{id:'enemy',name:'后金',strength:80,playerRelation:-90},
         {id:'quiet',name:'漠南',strength:55,playerRelation:20}],

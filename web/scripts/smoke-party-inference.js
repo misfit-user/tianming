@@ -91,6 +91,8 @@ async function main() {
   console.log('② 身份锻造·AI 轨（AI 覆盖者取真身份·未覆盖者模板兜底·同批双轨）');
   GM.parties.forEach(function (p) { delete p._identity; });
   GM.classes.forEach(function (c) { delete c._identity; });
+  const fixedPrimary = { key: 'fixture-not-a-key', url: 'http://localhost/never-called', model: 'fixture' };
+  sandbox.P = { ai: fixedPrimary, conf: {} };
   sandbox.callAI = async function (prompt, max, _n, tier, opts) {
     if (opts && opts.id === 'party-identity') {
       return JSON.stringify({
@@ -211,7 +213,7 @@ async function main() {
   assert(jobs.length === n1, '戳已置→schedule 省调用·不重复入队');
 
   console.log('⑭ flag OFF→零行为(双轨兜底)');
-  sandbox.P = { conf: { partyInferenceEnabled: false } };
+  sandbox.P = { ai: fixedPrimary, conf: { partyInferenceEnabled: false } };
   jobs.length = 0;
   GM.turn = 17; delete GM._partyInferTurn;
   PI.schedule(GM);
@@ -224,7 +226,7 @@ async function main() {
   var fOff = await PI.forgeIdentity(GM);
   assert(fOff === null && !freshP._identity, 'flag OFF→forgeIdentity 返 null·不写 _identity');
   GM.parties = GM.parties.filter(function (p) { return p !== freshP; });
-  sandbox.P = { conf: { partyInferenceEnabled: true } };
+  sandbox.P = { ai: fixedPrimary, conf: { partyInferenceEnabled: true } };
 
   console.log('⑮ 阶层 creed 进 class actor 文案(有 _identity→有立场口吻·无→零回归)');
   var Actors = sandbox.TM.PartyClassActors;
@@ -243,14 +245,14 @@ async function main() {
   var p2 = (GM.class_actions || []).find(function (a) { return a.actorId === '士绅' && a.actionType === 'petition'; });
   assert(p2 && !/本位诉求/.test(p2.belief), '无 _identity→belief 不加 creed 前缀(零回归)');
   // 修2②·flag OFF→即便存档已有 cls._identity.creed 也不拼(玩家关演绎=全关)
-  sandbox.P = { conf: { partyInferenceEnabled: false } };
+  sandbox.P = { ai: fixedPrimary, conf: { partyInferenceEnabled: false } };
   GM.class_actions = []; GM.party_actions = [];
   tian._identity = { creed: '均田免赋', voice: '泣血陈情' };
   tian.satisfaction = 40; tian.demands = '均田';
   Actors._planClassActions(GM, tian, { turn: GM.turn });
   var p3 = (GM.class_actions || []).find(function (a) { return a.actorId === '佃农' && a.actionType === 'petition'; });
   assert(p3 && !/均田免赋/.test(p3.belief), 'flag OFF→即便有 _identity.creed 也不拼进文案');
-  sandbox.P = { conf: { partyInferenceEnabled: true } };
+  sandbox.P = { ai: fixedPrimary, conf: { partyInferenceEnabled: true } };
 
   console.log('⑯ tickInference 整合(forge+tick+apply·canned AI)');
   GM.parties.forEach(function (p) { delete p._identity; });
@@ -260,6 +262,32 @@ async function main() {
   var res16 = await PI.tickInference(GM);
   assert(res16 && res16.applied >= 1, 'tickInference 整合→应用 AI 决策');
   assert(party('东林')._identity && party('东林').influence >= infB16, '整合内先锻身份再行动(influence 因 propaganda 抬升)');
+
+  console.log('⑯b 按实际所选档取配置，没配置的后台工作不占回合戳');
+  const ordinaryCall=sandbox.callAI, ordinaryP=sandbox.P;
+  const secondary={key:'fixture-second-not-a-key',url:'http://localhost/never-called',model:'fixture-secondary'};
+  sandbox.P={...ordinaryP,ai:{key:'',url:'',secondary}};
+  sandbox._getAITier=tier=>tier==='secondary'?sandbox.P.ai.secondary:sandbox.P.ai;
+  sandbox._useSecondaryTier=()=>true;
+  const active=freshGM(),paths=[];
+  sandbox.callAI=(prompt,tokens,signal,tier,opts)=>{
+    paths.push([tier,opts.id]);return ordinaryCall(prompt,tokens,signal,tier,opts);
+  };
+  await PI.tickInference(active);
+  assert(JSON.stringify(paths)===JSON.stringify([['secondary','party-identity'],['secondary','party-inference']]),
+    '主档空白、真实次档已配→照老选择次档，两阶段均正常');
+  let queued;
+  const saveQueue=sandbox._enqueuePostTurnJob;
+  sandbox._enqueuePostTurnJob=(_id,run)=>{queued=run;};
+  const next=freshGM();PI.schedule(next);delete sandbox.P.ai.secondary;
+  await queued();
+  assert(paths.length===2&&next._partyInferTurn===undefined&&next.parties[0]._identity?._identityFallback,
+    '实际等候期间撤了次档→本地模板，无旧请求和本期模型戳');
+  delete sandbox._useSecondaryTier;delete sandbox._getAITier;
+  delete sandbox.callAI;const starts=freshGM();
+  await PI.tickInference(starts);
+  assert(!starts.parties[0]._identity&&!starts._partyInferTurn,'未装调用器的普通检查仍不主动写账');
+  sandbox.callAI=ordinaryCall;sandbox.P=ordinaryP;sandbox._enqueuePostTurnJob=saveQueue;
 
   console.log('⑰ 党数封顶·top8(9 党场景 forge/tick 只取 influence top8·余党轮动)');
   var names9 = ['甲党', '乙党', '丙党', '丁党', '戊党', '己党', '庚党', '辛党', '壬党'];

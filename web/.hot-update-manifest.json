@@ -5901,8 +5901,8 @@
     },
     {
       "path": "tm-party-inference.js",
-      "sha256": "c1a1499e479d2a1b950a3ac4c671d5c839b33fa8ce484f689a422a6125df0288",
-      "size": 31109
+      "sha256": "ac00d563ded4d621c97f6b62183c842a3d4fd4f85fc3b39761a11d880e6c8828",
+      "size": 31513
     },
     {
       "path": "tm-patches-start.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "1e70925bb0007531ef0e11c8ee79b9ba727c14e101a1fb6d18d7e84173962bad",
+      "sha256": "f3f446f98f044db5e5c52a213c2235576996e0fb548061981b199e4f2814ff67",
       "size": 180109
     },
     {

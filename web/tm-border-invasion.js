@@ -208,7 +208,10 @@
 
   // ═══ 批四·外患演绎层（AI 主导·owner重批落地「入不入寇交敌国AI」·阈值 spawner 降兜底）═══
   function _aiOn() {
-    try { return typeof global.callAI === 'function'; } catch (_) { return false; }
+    // The isolated origin rejects configured transport even when the legacy
+    // entry function exists. Follow the existing threshold fallback there.
+    try { return !global.TM?.RefereeRehearsalStorage?.name && typeof global.callAI === 'function'; }
+    catch (_) { return false; }
   }
   function _relevantEdicts(G, hostiles) {
     var names = hostiles.map(function (f) { return f.name; });

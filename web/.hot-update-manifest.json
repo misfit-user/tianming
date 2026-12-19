@@ -4191,8 +4191,8 @@
     },
     {
       "path": "tm-border-invasion.js",
-      "sha256": "52960f0f6b8803988d7042fd1fe27ad8d43acfefbe3c6e93fef8339bae653090",
-      "size": 21459
+      "sha256": "af8250f60a84c958e994cfb0bba6e056e7c690bf399418e48b71001410ac96ad",
+      "size": 21661
     },
     {
       "path": "tm-border-risk.js",
@@ -5901,8 +5901,8 @@
     },
     {
       "path": "tm-party-inference.js",
-      "sha256": "743f785619ec6b440a65a2b00f438bf59038a84561142d343b3eeab7e82dc174",
-      "size": 30021
+      "sha256": "02a10611d0b7cddff602a9c2410a6aa1a034ddbbe9eab8aae40274a1192b01b4",
+      "size": 30541
     },
     {
       "path": "tm-patches-start.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "67eba7766068a4bcf82bb8ed0d59dc5e470059ad1c4e3e0f701daa707ab042e2",
+      "sha256": "9f45ddb45ebda9cf26634b2ec620aeb2abcd1f986fb0bd1b7bf25e6c1c4220f5",
       "size": 180102
     },
     {

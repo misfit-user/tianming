@@ -59,8 +59,12 @@
       G._chronicle.push({ turn: G.turn || 0, date: G._gameDate || '', type: '党争', text: text, tags: ['党派', 'AI演绎'] });
     } catch (_) {}
   }
+  function _offlineRehearsal() {
+    return !!global.TM?.RefereeRehearsalStorage?.name;
+  }
   function _aiOn() {
-    try { return typeof global.callAI === 'function'; } catch (_) { return false; }
+    try { return !_offlineRehearsal() && typeof global.callAI === 'function'; }
+    catch (_) { return false; }
   }
   function enabled() {
     try { return !(global.P && global.P.conf && global.P.conf.partyInferenceEnabled === false); }
@@ -441,13 +445,19 @@
     return { applied: applied, blocked: blocked };
   }
 
+  function _prepareOfflineIdentity(G) {
+    // Same active-party precondition as regular scheduling. Only the existing
+    // missing-identity fallback is local; there is no substitute party action.
+    return activeParties(G).length ? _forgeTemplates(G) : null;
+  }
   async function tickInference(G) {
     G = G || global.GM;
-    if (!G) return null;
+    if (!G || !enabled()) return null;
+    if (_offlineRehearsal()) return _prepareOfflineIdentity(G);
     var turn = G.turn || 0;
     // 幂等闸下沉·所有入口(pipeline/job/外部直调)共用同一闸·先查后置(与 _revoltInferTurn 同范式)
     if (G._partyInferTurn === turn) return null;
-    if (!enabled() || !_aiOn()) return null;
+    if (!_aiOn()) return null;
     var parties = activePartiesCapped(G);   // 党数封顶·top influence
     if (!parties.length) return null;
     G._partyInferTurn = turn;   // arch-ok 党派演绎回合戳·先查后置
@@ -467,6 +477,7 @@
   function schedule(G) {
     G = G || global.GM;
     if (!enabled() || !G) return;
+    if (_offlineRehearsal()) { _prepareOfflineIdentity(G); return; }
     if (!_aiOn()) return;                      // 无 AI→零行为(确定性层继续跑·双轨兜底)
     var turn = G.turn || 0;
     if (G._partyInferTurn === turn) return;     // 省调用优化(权威幂等闸在 tickInference·所有入口共用)

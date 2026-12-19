@@ -49,9 +49,11 @@ async function openFirstTitle(c){
  await until(()=>entered,'the real title did not enter');
 }
 function daySchoolJudge(c,mode,project,name){
- const matter='p/1/project/day-school',fact=name+' 18% → 20%，仍在办。';
+ const caravan=mode.startsWith('school-caravan-');
+ const inspect=caravan?'inspectDayCaravan':'inspectDaySchool',advance=caravan?'advanceDayCaravan':'advanceDaySchool';
+ const fact=name+' 18% → 20%，仍在办。',matter='p/1/project/day-'+(caravan?'caravan':'school');
  const closeout='p/1/closeout/day-note';
- const agenda=[['inspectDaySchool',{matter}],['advanceDaySchool',{matter,project}],
+ const agenda=[[inspect,{matter}],[advance,{matter,project}],
    ['closeMatter',{matter,account:fact}],
    ...Array.from({length:5},(_,i)=>['closeMatter',{matter:'p/1/facet/day-'+i,account:'本面只核日窗，不追加政务事实'}])];
  let lastName,receipt,serial=0,submitted=false;
@@ -61,19 +63,19 @@ function daySchoolJudge(c,mode,project,name){
      const data=JSON.parse(packet.messages[0].text);
      assert.deepEqual(data,{receipt,claim:fact,ledger:{field:'在办项目进度',project:name,before:18,after:20}});
      if(mode==='school-during-audit')c.GM.activeProjects[0]._confidential=true;
-     return answer(JSON.stringify({accept:mode!=='school-audit-denied',receipt}));
+     return answer(JSON.stringify({accept:!['school-audit-denied','school-caravan-audit-denied'].includes(mode),receipt}));
    }
    if(opts.id==='referee-chronicle'){
      const data=JSON.parse(packet.messages[0].text);
      assert.deepEqual(data,{turn:1,rows:[{id:receipt,fact}]});
      return answer(JSON.stringify({order:mode==='school-history-denied'?[]:[receipt],style:'annal'}));
    }
-   assert.deepEqual(packet.tools.map(t=>t.name),['closeMatter','inspectDaySchool','advanceDaySchool','recordDayCloseout']);
+   assert.deepEqual(packet.tools.map(t=>t.name),['closeMatter',inspect,advance,'recordDayCloseout']);
    const result=packet.messages.at(-1).results?.[0]?.content;
-   if(lastName==='advanceDaySchool'){
+   if(lastName===advance){
      receipt=result.match(/^【回执 (r[1-9][0-9]*)/)?.[1];assert(receipt&&result.includes(fact),result);
    }
-   if(mode==='school-audit-denied'&&lastName==='closeMatter')return answer('原据未核。');
+   if(['school-audit-denied','school-caravan-audit-denied'].includes(mode)&&lastName==='closeMatter')return answer('原据未核。');
    let action=agenda.shift();
    if(!action&&!submitted&&mode!=='school-missing-note'){
      submitted=true;
@@ -906,14 +908,15 @@ function seedSchools(c,g,project,publicName,privateName,mode){
  ]};
  const make=(id,name,type,visibility)=>({id,name,type,factionId:f.id,status:'active',region:'甲州',visibility,progress:18});
  const submitted=c.applyAITurnChanges({_strictValidation:true,project_updates:[
-   make(project,publicName,mode==='school-unsupported'?'商队':'学堂','public'),
-   make('private-project',privateName,'学堂',mode==='school-two'?'public':'private')
+   make(project,publicName,mode==='school-unsupported'?'民用杂项':mode.startsWith('school-caravan-')?'商队':'学堂','public'),
+   make('private-project',privateName,'学堂',['school-two','school-caravan-mixed'].includes(mode)?'public':'private')
  ]});
  assert(submitted.ok,JSON.stringify(submitted));
  const row=g.activeProjects.find(x=>x.id===project);assert(row&&row.progress===18);
- if(mode==='school-private')row._confidential=true;
+ if(['school-private','school-caravan-private'].includes(mode))row._confidential=true;
  const eligible=c.TM.Referee.ProjectProgress.trialOffers(g);
- assert.equal(eligible.length,mode==='school-private'?0:mode==='school-two'?2:1,JSON.stringify([g.adminHierarchy,g.activeProjects]));
+ assert.equal(eligible.length,['school-private','school-caravan-private','school-unsupported'].includes(mode)?0:
+   ['school-two','school-caravan-mixed'].includes(mode)?2:1,JSON.stringify([g.adminHierarchy,g.activeProjects]));
 }
 async function nativeArrivalBatch(c,n,offset){
  const g=c.GM,T=c.TM.Timeline,K=c.TM.Clock;
@@ -937,7 +940,8 @@ async function run(mode){
  if(occupied)disk.seed(occupied,4);
  const read=()=>Promise.all(ids.map(id=>db.load(id)));
  const before=await read();
- const school=mode.startsWith('school-'),project='native-school',publicName='本方在办义学',privateName='不公开的另册义学';
+ const school=mode.startsWith('school-'),caravan=mode.startsWith('school-caravan-'),project=caravan?'native-caravan':'native-school',
+   publicName=caravan?'本方在办商队':'本方在办义学',privateName='不公开的另册义学';
  c.TMOfficialScenarioLoader=null;
  Object.assign(c,{Headers,AbortController,performance,Audio:class{play(){return Promise.resolve();}pause(){}addEventListener(){}removeEventListener(){}}});
  c.P.ai={key:'',url:'',model:''};
@@ -1365,19 +1369,20 @@ async function run(mode){
  }
  if(school){
    const original=()=>c.GM.activeProjects.find(x=>x.id===project);
-   if(['school-unsupported','school-two'].includes(mode)){
+   if(['school-two','school-caravan-mixed'].includes(mode)){
      assert(!desk.select(page,label));assert.match(text(page.opts.content),/不是同月一项可核/);
      assert.deepEqual(await read(),before);assert.equal(wires,0);return console.log('PASS held unsupported or several original projects',mode);
    }
    assert(desk.select(page,label),text(page.opts.content));
-   if(mode==='school-private'){
-     assert.doesNotMatch(text(page.opts.content),/本方在办义学/);judge=configuredDayJudge(c,0,1,'',1);
+   if(['school-private','school-caravan-private','school-unsupported'].includes(mode)){
+     assert(!text(page.opts.content).includes(publicName));judge=configuredDayJudge(c,0,1,'',1);
      await desk.click(page,label);
      const records=await read();assert.equal(records[0].gameState.GM.activeProjects[0].progress,18);
      assert.equal(records[0].gameState.GM._refereeDayProjectReceipt,undefined);
-     assert.equal(wires,7);assert.equal(unexpected,0);return console.log('PASS restricted school absent from consent/requests and unchanged');
+     assert.equal(wires,7);assert.equal(unexpected,0);return console.log('PASS restricted or unsupported project absent from consent/requests and unchanged',mode);
    }
-   assert.match(text(page.opts.content),/本方在办义学/);
+   assert(text(page.opts.content).includes(publicName));
+   if(caravan)assert.match(text(page.opts.content),/不完工、不拨款/);
    const economy=JSON.stringify([g.guoku,g.neitang,g._buildingOrders,g.shijiHistory]);
    judge=daySchoolJudge(c,mode,project,publicName);
    if(mode==='school-stale-confirm')original().progress=19;
@@ -1386,11 +1391,11 @@ async function run(mode){
        ...Array.from({length:21},(_,i)=>({id:'prev-'+i,turn:1,type:'turn',_refereeDayCloseout:{
          schema:1,campaign:g._campaignId,sequence:-21+i}}))];
    }
-   if(mode==='school-late-private'||mode==='school-canonical-mismatch'||mode==='school-note-disappears'){
+   if(['school-late-private','school-caravan-late-private','school-canonical-mismatch','school-note-disappears'].includes(mode)){
      const save=db.saveManyAtomic;
      db.saveManyAtomic=async function(...args){
        assert.equal(original().progress,20);
-       if(mode==='school-late-private')original()._confidential=true;
+       if(['school-late-private','school-caravan-late-private'].includes(mode))original()._confidential=true;
        else if(mode==='school-canonical-mismatch')args[0][0].gameState.GM.activeProjects[0].progress=21;
        else args[0][0].gameState.GM._aiMemory=[];
        return save.apply(this,args);
@@ -1399,7 +1404,7 @@ async function run(mode){
    await desk.click(page,label);
    const first=await read();
    const recall=mode.startsWith('school-recall-');
-   if(mode!=='school-positive'&&mode!=='school-existing-memory'&&!recall){
+   if(!['school-positive','school-caravan-positive','school-existing-memory'].includes(mode)&&!recall){
      assert.equal(first[0],null);assert.equal(first[1],null);
      assert.equal(original().progress,mode==='school-stale-confirm'?19:18);
      assert.equal(c.GM.clock.inferenceSeq,0);assert.equal(c.GM._refereeDayProjectReceipt,undefined);
@@ -1425,6 +1430,23 @@ async function run(mode){
    }
    assert.deepEqual(first[0].gameState,first[1].gameState);
    assert.equal(JSON.stringify([g.guoku,g.neitang,g._buildingOrders,g.shijiHistory]),economy);
+   if(mode==='school-caravan-positive'){
+     for(const row of first.slice(0,2)){
+       const actual=row.gameState.GM;
+       assert.equal(actual._refereeDayProjectReceipt.matter,'p/1/project/day-caravan');
+       assert.equal(actual._aiMemory.find(x=>x._refereeDayCloseout?.sequence===1)._refereeDayCloseout.kind,'caravan');
+       assert.equal(actual.activeProjects[0].type,'商队');
+     }
+     assert(await c.SaveManager.loadFromSlot(0));assert.equal(original().progress,20);
+     assert((await K.stepDay(c.GM,{silent:true})).ok);
+     page=open();assert(desk.select(page,label));assert(!text(page.opts.content).includes(publicName));
+     judge=configuredDayJudge(c,1,2,'',1);await desk.click(page,label);
+     for(const row of (await read()).slice(0,2)){
+       assert.deepEqual(clocks(row),[1,2,2,2]);assert.equal(row.gameState.GM.activeProjects[0].progress,20);
+     }
+     assert.equal(unexpected,0);
+     return console.log('PASS separately confirmed original public caravan came through a real same-month sealed project, only once');
+   }
    if(mode.startsWith('school-recall-roll-')){
      let month=0;
      if(mode==='school-recall-roll-reopen'){

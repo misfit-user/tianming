@@ -33,6 +33,7 @@ export function openConfiguredTurn(game,offer,refresh=()=>{},openDeviceSetup,ope
       const n=Number(e.target.value);
       wireLimit=limits.includes(n)?n:null;
     }},limits.map(n=>h('option',{value:n,selected:n===wireLimit},String(n)))), ' 次'):null;
+  const projectTitle=offer.dayProject?.type==='商队'?'商队':'学堂';
   const sheet=juan({title:'联网裁判试办',note:offer.daySpan?'只限本位的已走日窗':'只限本位的当前回合',width:'34rem',onClosing:()=>{if(!confirmed)done();},
     content:h('div',
       h('p',offer.daySpan
@@ -43,7 +44,7 @@ export function openConfiguredTurn(game,offer,refresh=()=>{},openDeviceSetup,ope
         : '本回合直连，不使用案卷自带的网页中转。'):null,
       ready?h('p','本机主模型：'+offer.primaryOrigin):null,
       ready&&offer.dayCarryOnly?h('p','跨月只核读上期同一公开原项目的短记要，不续办项目。'):null,
-      ready&&offer.dayProject?h('p','本日窗还会调阅公开学堂「'+offer.dayProject.name+'」原进度，将这项公开数额交模型核对，并尝试续办一次；另行核账。不完工、不拨款。'):null,
+      ready&&offer.dayProject?h('p','本日窗还会调阅公开'+projectTitle+'「'+offer.dayProject.name+'」原进度，将这项公开数额交模型核对，并尝试续办一次；另行核账。不完工、不拨款。'+(projectTitle==='商队'?'不派发商队、不转运物资。':'')):null,
       ready&&offer.dayReview?h('p','本日窗还会调阅「'+offer.dayReview.title+'」的公开告状和到期提醒：原定第 '+offer.dayReview.day+' 日，实到第 '+offer.dayReview.resolvedDay+' 日。只核阅签收，不判案或发送案底。'):null,
       ready&&offer.order?h('p','本期公开取士原诏：每科 '+offer.order.before+' → '+offer.order.after+' 人。另行核账，不开科。'):null,
       ready&&offer.localRejection?h('p','本期会按原账提交一份你已驳回的本地原奏。奏疏和朱批不交模型。'):null,
@@ -79,7 +80,7 @@ export function openConfiguredTurn(game,offer,refresh=()=>{},openDeviceSetup,ope
       const providerNote=stage&&help?'在'+stage+'阶段收到 HTTP '+provider.status+'，已停止请求。'+help:'';
       const feedback=result?.archiveUnavailable?'未能核准原保存槽，试办没有开始。请重新展卷；不会另走普通推演。':
         result?.archiveAdvanced?'另一窗口已推进存档或改了恢复点。试办未提交，已还原原回合，请从案卷重新展卷。':{
-        committed:offer.dayProject?'已核账并封存本日窗。原学堂已续办一小步，日期与月账不变。':offer.dayReview?'已另行核对并签收这一条到期原提醒；原案仍待处置。':offer.daySpan?'已封存本日窗的核阅进度。没有新增回合史记，也没有重复月结。':'裁判已封存这回。可查本回合史记。',
+        committed:offer.dayProject?'已核账并封存本日窗。原'+projectTitle+'已续办一小步，日期与月账不变。':offer.dayReview?'已另行核对并签收这一条到期原提醒；原案仍待处置。':offer.daySpan?'已封存本日窗的核阅进度。没有新增回合史记，也没有重复月结。':'裁判已封存这回。可查本回合史记。',
         'rolled-back':'试办未提交，已还原原回合；没有改走普通推演。',
         unconfirmed:'尚不能确认写盘结果。请核对原存档，不要重办同一回合。',
         superseded:'另一处已提交更新进度，请核对原存档。',

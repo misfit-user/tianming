@@ -322,14 +322,20 @@ function _offDayCivilAppointmentSource(g,id,settled) {
 function _offDayCivilAppointmentOffer(g) {
   var due=(Array.isArray(g.edicts)?g.edicts:[]).filter(e=>e?.status==='promulgated'&&e.turn===g.turn);
   var x=g===GM&&due.length===1&&_offDayCivilAppointmentSource(g,due[0].id,false);
-  return x?Object.freeze({edict:x.e.id,tracker:x.t.id,appointment:true,binding:x.signature,before:x.ch.loyalty,
-    person:x.ch.name,role:x.a.dept+x.a.position,text:x.e.text}):null;
+  const original=x||g===GM&&due.length===1&&_offSongJourneyCommittedSource(g,due[0].id,false);
+  return original?Object.freeze({edict:original.e.id,tracker:original.t.id,appointment:true,binding:original.signature,
+    before:original.ch.loyalty,person:original.ch.name,role:original.a.dept+original.a.position,text:original.e.text,
+    ...(original.arrivedDay!=null?{arrivedDay:original.arrivedDay,destination:original.o.destination}:{})}):null;
+}
+function _offSelectDayCivilAppointmentSource(g,offer,settled){
+  return offer.arrivedDay!=null?_offSongJourneyCommittedSource(g,offer.edict,settled):
+    _offDayCivilAppointmentSource(g,offer.edict,settled);
 }
 function _offDayCivilAppointmentApply(ctx,offer,receipt) {
   var ref=TM.Referee.Turn.current(ctx),g=ref.g,win=ref.configured?.clockWindow;
   if(!win||ref.configured.dayOffice!==offer||!/^r[1-9]\d{0,9}$/.test(receipt))return null;
   return TM.AIChange?.WriteGuards?.runAtomicMutation?.(function(){
-    var current=_offDayCivilAppointmentOffer(g),x=_offDayCivilAppointmentSource(g,offer.edict,false);
+    var current=_offDayCivilAppointmentOffer(g),x=_offSelectDayCivilAppointmentSource(g,offer,false);
     if(!x||JSON.stringify(current)!==JSON.stringify(offer))return {ok:false};
     var actions=extractEdictActions(offer.text,offer.text),a=actions?.appointments?.[0];
     if(!a||a.source!=='office-tree'||a.edictId!==offer.tracker||actions.appointments.length!==1||
@@ -337,28 +343,32 @@ function _offDayCivilAppointmentApply(ctx,offer,receipt) {
     var out=applyEdictActions(actions);
     if(!out?.ok||x.ch.loyalty!==Math.min(100,offer.before+3))return {ok:false};
     delete x.p._pendingEdict;
-    var after=_offDayCivilAppointmentSource(g,offer.edict,true),r=after?.t.outcomes[0];
+    var after=_offSelectDayCivilAppointmentSource(g,offer,true),r=after?.t.outcomes[0];
     if(!after||after.signature!==offer.binding||r?.status!=='completed'||r.source!=='office-tree'||
        r.edictId!==offer.tracker||r.characterId!==x.ch.id||r.departmentId!==x.a.departmentId||r.positionId!==x.a.positionId)
       return {ok:false};
     var stamp={schema:1,paper:offer.edict,tracker:offer.tracker,receipt,day:win.toDay,before:offer.before,
-      after:after.ch.loyalty,outcome:JSON.stringify(r)};
+      after:after.ch.loyalty,outcome:JSON.stringify(r),...(offer.arrivedDay!=null?{arrivedDay:offer.arrivedDay}:{})};
     after.t._nativeDayCivilAppointment=stamp;
-    return {ok:true,stamp,fact:offer.person+'已由原官制授'+offer.role+'；只核实任原册，不重任或记赴任。'};
+    return {ok:true,stamp,fact:offer.arrivedDay!=null?
+      offer.person+'第 '+offer.arrivedDay+' 日实到'+offer.destination+'；原'+offer.role+'已按其原批核册，不重任。':
+      offer.person+'已由原官制授'+offer.role+'；只核实任原册，不重任或记赴任。'};
   });
 }
 function _offDayCivilAppointmentRetained(g,offer,proof,saved) {
   var same=world=>{
-    var x=_offDayCivilAppointmentSource(world,offer.edict,true);
+    var x=_offSelectDayCivilAppointmentSource(world,offer,true);
     return x&&x.signature===offer.binding&&JSON.stringify(x.t._nativeDayCivilAppointment)===JSON.stringify(proof.stamp)&&
       JSON.stringify(x.t.outcomes[0])===proof.stamp.outcome&&x.ch.loyalty===proof.stamp.after;
   };
   return !!(g===GM&&proof?.ok&&same(g)&&(saved===undefined||same(saved)));
 }
 function _offRetiredDayCivilAppointment(g,e) {
-  var o=e?._nativeDayCivilAppointmentOrigin,t=(Array.isArray(g._edictTracker)?g._edictTracker:[]).filter(r=>r?.id===o?.track),
+  var o=e?._nativeDayCivilAppointmentOrigin||e?._refereeSongTravelOrigin,
+    t=(Array.isArray(g._edictTracker)?g._edictTracker:[]).filter(r=>r?.id===o?.track),
     r=t.length===1&&t[0],s=r?._nativeDayCivilAppointment;
   return !!(o?.schema===1&&o.paper===e.id&&o.campaign===g._campaignId&&s?.schema===1&&s.paper===e.id&&
+    (e._nativeDayCivilAppointmentOrigin||s.arrivedDay===o.day+o.days&&r._refereeSongTravelArrival?.day===s.arrivedDay)&&
     s.tracker===o.track&&r.content===e.text&&r.status==='executed'&&r._offApplied===true&&r._offPostEffects===true&&
     r.outcomes?.length===1&&JSON.stringify(r.outcomes[0])===s.outcome);
 }
@@ -466,21 +476,38 @@ function _offCaptureSongJourneyTick(g,day){
       qiju:JSON.stringify([notes[0].turn,notes[0].date,notes[0].content])};
   };
 }
+function _offSongJourneyEvidence(g,paper){
+  const x=_offSongJourneySource(g,paper,true),stamp=x?.t._refereeSongTravelArrival;
+  if(!x||stamp?.schema!==1||stamp.paper!==paper||stamp.track!==x.t.id||stamp.position!==x.a.positionId||
+     stamp.incumbent!==x.ch.id||stamp.episode!==x.episode||stamp.turn!==x.o.turn||stamp.day!==x.o.day+x.o.days||
+     stamp.day>TM.SimTime.now(g)||stamp.to!==x.o.to||stamp.destination!==x.o.destination)return null;
+  const related=(g._edictTracker||[]).filter(t=>t?._refereeSongTravelArrival?.incumbent===stamp.incumbent&&
+    t._refereeSongTravelArrival.position===stamp.position);
+  if(related.length!==1||related[0]!==x.t)return null;
+  const text='【入境】'+x.ch.name+' 自'+x.o.fromLabel+' 抵 '+x.o.destination+'，即日就任 '+x.post.replace('/',' ')+'。';
+  const notes=(g.qijuHistory||[]).filter(q=>q?.turn===stamp.turn&&q.content===text);
+  if(notes.length!==1||!TM.Referee.PublicHistory.sourceIsUnrestricted(notes[0])||
+     JSON.stringify([notes[0].turn,notes[0].date,notes[0].content])!==stamp.qiju)return null;
+  return {x,stamp,notice:notes[0]};
+}
+function _offSongJourneyCommittedSource(g,paper,settled){
+  const proved=_offSongJourneyEvidence(g,paper),x=proved?.x,b=proved?.stamp;
+  if(!x||g.turn!==x.t.turn||x.ch.mapRegionId!==b.to||x.ch.regionId!==b.to||
+     x.ch._travelTo||!Number.isFinite(x.ch.loyalty)||
+     (g.letters||[]).some(l=>l?._edictId===paper))return null;
+  if(settled){
+    if(x.mark||x.t.status!=='executed'||x.t._offApplied!==true||x.t._offPostEffects!==true||x.t.outcomes?.length!==1)return null;
+  }else if(!_offSongJourneyPending(g,x)||x.ch._loyaltySourceTurn?.['edict-appointment-loyalty']===g.turn)return null;
+  return {...x,arrivedDay:b.day,signature:JSON.stringify([x.e,x.n,x.o,x.a,x.episode,x.ch.location,b,proved.notice])};
+}
 function _offReadSongJourneyArrival(g,pos,character){
   if(g!==GM||!character?.id||window.__newui?.game?.perspective?.()?.previewing!==false||
      TM.Referee?.Rehearsal?.partition?.()||g._loadHydrationPending||window._tmActiveLoadTransaction||
      TM.Endturn?.SaveReconcile?.archiveWritesBlocked?.())return null;
   const rows=(g._edictTracker||[]).filter(t=>t?._refereeSongTravelArrival?.incumbent===character.id&&
-    t._refereeSongTravelArrival.position===pos.id),t=rows[0],stamp=t?._refereeSongTravelArrival;
-  const x=rows.length===1&&_offSongJourneySource(g,stamp.paper,true);
-  if(!x||x.t!==t||x.ch!==character||x.p!==pos||stamp.schema!==1||stamp.track!==t.id||
-     stamp.episode!==x.episode||stamp.turn!==x.o.turn||stamp.day!==x.o.day+x.o.days||
-     stamp.day>TM.SimTime.now(g)||stamp.to!==x.o.to||stamp.destination!==x.o.destination)return null;
-  const text='【入境】'+x.ch.name+' 自'+x.o.fromLabel+' 抵 '+x.o.destination+'，即日就任 '+x.post.replace('/',' ')+'。';
-  const notes=(g.qijuHistory||[]).filter(q=>q?.turn===stamp.turn&&q.content===text);
-  if(notes.length!==1||!TM.Referee.PublicHistory.sourceIsUnrestricted(notes[0])||
-     JSON.stringify([notes[0].turn,notes[0].date,notes[0].content])!==stamp.qiju)return null;
-  return {day:stamp.day,destination:stamp.destination};
+    t._refereeSongTravelArrival.position===pos.id),stamp=rows[0]?._refereeSongTravelArrival;
+  const proof=rows.length===1&&_offSongJourneyEvidence(g,stamp.paper);
+  return proof?.x.ch===character&&proof.x.p===pos?{day:stamp.day,destination:stamp.destination}:null;
 }
 
 function _offRemoveAppointmentRecord(rows, opId, turn, event) {

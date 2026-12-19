@@ -48,7 +48,9 @@ export function openConfiguredTurn(game,offer,refresh=()=>{},openDeviceSetup,ope
       ready&&offer.dayRelief?h('p',offer.dayRelief.region+'赈银 '+offer.dayRelief.amount+' 两：只据原旨从太仓实拨并留转运单，不作到账或散赈。'):null,
       ready&&offer.dayReliefArrival?h('p','原双槽及本月原转运账互证时，只把已公开的首期实际净入和损耗交史官核记。不发原公文或全库账，不重拨或补发。'):null,
       ready&&offer.dayGranaryCompletion?h('p','前月原双槽和本月工程实账互证时，只把公开的义仓工竣事实交史官。不会继续兴工、重拨或宣称开仓。'):null,
-      ready&&offer.dayOffice?h('p','文职原任核册：'+offer.dayOffice.person+'已由官制授'+offer.dayOffice.role+'。只传公开实任短句和核册回执，不另任、调职或报在途已到。'):null,
+      ready&&offer.dayOffice?h('p',offer.dayOffice.arrivedDay!=null?
+        offer.dayOffice.person+'第 '+offer.dayOffice.arrivedDay+' 日已抵'+offer.dayOffice.destination+'。只核原已颁'+offer.dayOffice.role+'、提交原后果，不再任命或代造抵任。':
+        '文职原任核册：'+offer.dayOffice.person+'已由官制授'+offer.dayOffice.role+'。只传公开实任短句和核册回执，不另任、调职或报在途已到。'):null,
       ready&&offer.daySpringMarket?h('p',offer.daySpringMarket.region+'春市：只核已颁原旨，第 '+offer.daySpringMarket.day+' 日起，第 '+offer.daySpringMarket.end+' 日止。只记地方状态，不动银粮。'):null,
       ready&&offer.dayLandRelief?h('p',offer.dayLandRelief.region+'田赋：只核已颁原旨，从第 '+offer.dayLandRelief.day+' 日全免，第 '+offer.dayLandRelief.end+' 日恢复，不动其他税或银粮。'):null,
       ready&&offer.dayGranaryStart?h('p',offer.dayGranaryStart.region+'义仓：只办已颁原旨，国库足额拨银 '+offer.dayGranaryStart.cost+' 两，工期 '+offer.dayGranaryStart.duration+' 回合。只立项开工、不记已成或开仓。'):null,

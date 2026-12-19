@@ -1570,9 +1570,9 @@ async function run(mode){
      assert(call,'actual provider body must retain its corresponding call');
      messages.push({role:'tool',results:[{name:call.function.name,content:last.content}]});
    }
-   const field=!b.tools?.length&&JSON.parse(messages[0].text).ledger?.field;
+   const ledger=!b.tools?.length&&JSON.parse(messages[0].text).ledger,field=ledger?.field;
    const stage=b.tools?.length?'referee-turn':field==='在办项目进度'?'referee-project-audit':
-     field==='到期原提醒签收'?'referee-clock-review-audit':field==='原旨春市'?'referee-clock-market-audit':field==='原旨田赋免征'?'referee-clock-tax-audit':field==='义仓原案状态'?'referee-clock-granary-audit':field==='本期每科取士定额'?'referee-quota-audit':field==='原旨实拨赈银'?'referee-clock-relief-audit':field==='文职原任核册'?'referee-clock-appointment-audit':field==='原旨义仓开工'?'referee-clock-granary-start-audit':'referee-chronicle';
+     field==='到期原提醒签收'?'referee-clock-review-audit':field==='原旨春市'?'referee-clock-market-audit':field==='原旨田赋免征'?'referee-clock-tax-audit':field==='义仓原案状态'?'referee-clock-granary-audit':field==='本期每科取士定额'?'referee-quota-audit':field==='原旨实拨赈银'?'referee-clock-relief-audit':field==='文职原任核册'?(ledger.arrivedDay!=null?'referee-clock-arrived-appointment-audit':'referee-clock-appointment-audit'):field==='原旨义仓开工'?'referee-clock-granary-start-audit':'referee-chronicle';
    let r;
    try {r=judge({messages,tools:(b.tools||[]).map(t=>t.function||t)}, {id:stage});}
    catch(error){
@@ -1639,6 +1639,8 @@ async function run(mode){
    }
    E.clearDraft();inputs.get('edict-pol').value='';inputs.get('edict-polished-text').value='';
    const reports=()=>(current()._turnReport||[]).filter(row=>row.type==='travel_arrived'&&row.char==='吕好问');
+   const submitting=mode.startsWith('song-journey-submit-');
+   if(submitting){const page=open();assert(!desk.select(page,label),'an actual in-flight appointment still blocks until real arrival');}
    for(let day=3;day<=19;day++)assert((await K.stepDay(current(),{silent:true,hasKey:false})).ok);
    assert.equal(actor().mapRegionId,'ssr-0048');assert.equal(actor()._travelRemainingDays,1);
    assert.equal(actor()._travelLeg.doneDays,17);assert.equal(reports().length,0);
@@ -1651,6 +1653,74 @@ async function run(mode){
    assert(!track()._offApplied&&!track()._offPostEffects);
    assert.equal(episode(),initialEpisode);assert.equal(actor().loyalty,old);assert(seat()._pendingEdict);
    assert.equal(unexpected,0);
+   if(submitting){
+     const liveBefore=await read(),ready=open();
+     assert(desk.select(ready,label),text(ready.opts.content));
+     assert(text(ready.opts.content).includes('第 20 日已抵应天府'));
+     const matter='p/1/office/day-civil', fact=actor().name+'第 20 日实到应天府；原'+dept().name+'礼部尚书已按其原批核册，不重任。';
+     const acts=[['inspectDayCivilAppointment',{matter}],['verifyDayCivilAppointment',{matter}],...
+       c.TM.Referee.Intake.dayFacets.map((_,i)=>['closeMatter',{matter:'p/1/facet/day-'+i,account:'本面只核日窗，不追加政务事实'}])];
+     const other=G=>JSON.stringify([G.guoku,G.neitang,G.armies,G.letters]), priorOther=other(c.GM);
+     const historical=G=>G.qijuHistory.find(x=>x.content?.startsWith('【入境】吕好问'));
+     const trackOf=G=>G._edictTracker.find(t=>t.id===tid);
+     const actOf=G=>G.chars.find(a=>a.id===actor().id);
+     let audits=0,story=0,n=0,receipt;
+     const answer=text=>({ok:true,text,assistant:{role:'assistant',text,toolCalls:[]}});
+     judge=(packet,opts)=>{
+       assert(!JSON.stringify(packet).includes(line),'send the short verified fact, never the exact original paper');
+       if(opts.id==='referee-clock-arrived-appointment-audit'){
+         const payload=JSON.parse(packet.messages[0].text);
+         receipt=payload.receipt;audits++;
+         assert.equal(payload.claim,fact);assert.equal(payload.ledger.arrivedDay,20);assert.equal(payload.ledger.destination,'应天府');
+         assert.equal(actor().loyalty,old+3);assert.equal(track().status,'executed');assert.equal(episode(),initialEpisode);
+         if(mode.endsWith('late'))historical(c.GM).accessPolicy='ruler';
+         return answer(JSON.stringify({accept:true,receipt}));
+       }
+       if(opts.id==='referee-chronicle'){
+         story++;assert.deepEqual(JSON.parse(packet.messages[0].text),{turn:1,rows:[{id:receipt,fact}]});
+         return answer(JSON.stringify({order:[receipt],style:'annal'}));
+       }
+       const next=acts.shift();return next?{...answer(''),assistant:{role:'assistant',
+         toolCalls:[{id:'original-travel-'+(++n),name:next[0],input:next[1]}]}}:answer('核实原案。');
+     };
+     if(mode.endsWith('canonical')){
+       const write=db.saveManyAtomic;
+       db.saveManyAtomic=function(...args){
+         for(const x of args[0]){
+           assert.equal(trackOf(x.gameState.GM).status,'executed');
+           historical(x.gameState.GM).public=false;
+         }
+         return write.apply(this,args);
+       };
+     }
+     await desk.click(ready,label);const after=await read();assert.equal(unexpected,0);assert.equal(audits,1);
+     if(!mode.endsWith('positive')){
+       assert.deepEqual(after.slice(0,2),liveBefore.slice(0,2));assert.equal(track().status,'pending');
+       assert.equal(actor().loyalty,old);assert.equal(actor().mapRegionId,'ssr-0007');assert(holder().arrival);
+       assert.equal(episode(),initialEpisode);assert.equal(other(c.GM),priorOther);
+       return console.log('PASS original appointment closure rejects restricted/changed arrival without rolling back the original trip',mode);
+     }
+     assert.equal(story,1);assert.deepEqual(clocks(after[0]),[1,20,20,2]);
+     assert.deepEqual(after[0].gameState,after[1].gameState);
+     assert.equal(after[0].gameState.GM._aiMemory.find(x=>x._refereeDayCloseout?.sequence===2)?._refereeDayCloseout.kind,'arrived-civil-appointment');
+     function committed(G){
+       assert.equal(trackOf(G).status,'executed');assert.equal(trackOf(G).outcomes.length,1);
+       assert.equal(trackOf(G)._nativeDayCivilAppointment.arrivedDay,20);assert.equal(actOf(G).loyalty,old+3);
+       assert.equal(actOf(G).mapRegionId,'ssr-0007');assert.equal(other(G),priorOther);
+       assert.equal(actOf(G).careerHistory.filter(r=>r.appointmentOrderId===tid).length,1);
+     }
+     committed(after[0].gameState.GM);committed(c.GM);
+     assert(!seat()._pendingEdict);assert.equal(episode(),initialEpisode);
+     assert(await c.SaveManager.loadFromSlot(0));committed(c.GM);assert(holder().arrival);
+     assert.equal(c.TM.EdictOutcomes.collect(c.GM,{decree:line},1).length,0);
+     assert((await K.stepDay(c.GM,{silent:true,hasKey:false})).ok);
+     const follow=open();assert(desk.select(follow,label),text(follow.opts.content));
+     assert(!text(follow.opts.content).includes('已抵应天府'));
+     judge=configuredDayJudge(c,20,21,'',1);
+     await desk.click(follow,label);
+     assert.deepEqual(clocks((await read())[0]),[1,21,21,3]);committed(c.GM);
+     return console.log('PASS actual Shaosong received appointment closes once and the original next day remains playable',mode);
+   }
    if(mode!=='song-journey-positive'){
      assert(!track()._refereeSongTravelArrival);assert(!holder().arrival&&!holder().travel);
      assert(!text(page).includes('第 20 日到任'));

@@ -356,7 +356,7 @@
     return {ready:true,token,primaryOrigin:bound.primaryOrigin,relayOrigin:bound.relayOrigin,wireLimits,defaultWireLimit,order,daySpan,dayProject:dayProject?{name:dayProject.name,type:dayProject.type}:null,dayCarryOnly:!!rollRead,
       dayReview:dayReview?{title:dayReview.title,day:dayReview.day,resolvedDay:dayReview.resolvedDay}:null,dayGranary:granary?{region:granary.region}:null,dayLandRelief:landRelief?{region:landRelief.region,day:landRelief.day,end:landRelief.end}:null,
       daySpringMarket:springMarket?{region:springMarket.region,day:springMarket.day,end:springMarket.end}:null,
-      dayRelief:dayRelief?{region:dayRelief.name,amount:dayRelief.amount}:null,dayReliefArrival:!!reliefArrival,dayGranaryCompletion:!!granaryCompletion,dayOffice:dayOffice?{person:dayOffice.person,role:dayOffice.role}:null,
+      dayRelief:dayRelief?{region:dayRelief.name,amount:dayRelief.amount}:null,dayReliefArrival:!!reliefArrival,dayGranaryCompletion:!!granaryCompletion,dayOffice:dayOffice?{person:dayOffice.person,role:dayOffice.role,arrivedDay:dayOffice.arrivedDay,destination:dayOffice.destination}:null,
       dayGranaryStart:granaryStart?{region:granaryStart.region,cost:granaryStart.cost,duration:granaryStart.duration}:null,
       localRejection:!!verdict&&verdict.kind!=='opening-court',openingCourt:verdict?.kind==='opening-court'};
   }
@@ -651,6 +651,7 @@
     relief:['referee-clock-relief-audit','只核公开原诏的银数、太仓原账扣款和同号在途单。不能写作已经到账、散赈或本地受赈。'],
     granaryStart:['referee-clock-granary-start-audit','只核这一项已颁义仓的实际国库付款和原工期，不追加建成、积谷、开仓、发粮或其他效果。'],
     civilAppointment:['referee-clock-appointment-audit','核原官制已有的一项同地文职实任，只有原名册核实，不得写成再任、升迁、改署、调兵或实到旅程。'],
+    arrivedCivilAppointment:['referee-clock-arrived-appointment-audit','只核本人已颁的唯一文职原任、原日拍已经发生的真实到任和本次原账提交。不代任命、调任或旅行。'],
     granary:['referee-clock-granary-audit','只检对已颁原旨的义仓缓办回执。缓办不等于开工、拨款、另立项目或改变这张原纸。'],
     office:['referee-office-audit','检对这一个本方单员实缺的任命回执：核同一职位由实缺变成一人实任，已任者与经过相符。不得当作代署、升迁、替换或另一次任命。']
   };
@@ -1163,15 +1164,18 @@
       ledger:{field:'原旨实拨赈银',amount:dayRelief.amount,disbursed:true,received:false}
     }:dayOffice?{
       matter:appointmentMatter,names:['inspectDayCivilAppointment','verifyDayCivilAppointment'],
-      rule:originalAuditRules.civilAppointment,stamp:'officeReceipt',fact:'officeFact',
-      inspect:'真人已正式颁行的同地文职原任',write:'只经原官制核册与原任后果，不能重任或改任',
-      original:dayOffice.person+'已经由原官制授'+dayOffice.role+'。只核同一原册。',
+      rule:dayOffice.arrivedDay!=null?originalAuditRules.arrivedCivilAppointment:originalAuditRules.civilAppointment,stamp:'officeReceipt',fact:'officeFact',
+      inspect:dayOffice.arrivedDay!=null?'原日拍已经实到的真人文职原任':'真人已正式颁行的同地文职原任',write:'只经原官制核册与原任后果，不能重任或改任',
+      original:dayOffice.arrivedDay!=null?
+        dayOffice.person+'第 '+dayOffice.arrivedDay+' 日实际抵'+dayOffice.destination+'；核册'+dayOffice.role+'的已颁原任，不重任。':
+        dayOffice.person+'已经由原官制授'+dayOffice.role+'。只核同一原册。',
       apply:receipt=>{
         const out=global._offDayCivilAppointmentApply?.(ctx,dayOffice,receipt);
         if(out?.ok)phase.officeProof=out;
         return out?.ok?{ok:true,text:out.fact}:null;
       },
-      ledger:{field:'文职原任核册',holder:dayOffice.person,office:dayOffice.role,alreadyAppointed:true,reappointed:false}
+      ledger:{field:'文职原任核册',holder:dayOffice.person,office:dayOffice.role,alreadyAppointed:true,reappointed:false,
+        ...(dayOffice.arrivedDay!=null?{arrivedDay:dayOffice.arrivedDay,destination:dayOffice.destination}:{})}
     }:granaryStart?{
       matter:granaryStartMatter,names:['inspectDayGranaryStart','startDayGranary'],rule:originalAuditRules.granaryStart,
       stamp:'granaryStartReceipt',fact:'granaryStartFact',
@@ -1279,7 +1283,8 @@
         springMarket?'只核真人已颁的一州三日春市。先 inspectDaySpringMarket，另轮 openDaySpringMarket，仅在地方原账登记期限与岁入乘数，不收不拨库款，不改民心。五面用 closeMatter 和固定核阅语「'+covered+'」。':
         landRelief?'只核已走日窗和真人已颁的一州免田赋。先 inspectDayLandTax，另轮 applyDayLandTax，只登记原旨，不拨钱粮、不免其他税。五面用 closeMatter 和固定核阅语「'+covered+'」。':
         dayRelief?'只核已走日窗和本位颁下的太仓赈银原旨。先 inspectDayRelief，另轮 fundDayRelief 只记太仓实拨和原转运单，不报到账。五面用 closeMatter 和固定核阅语「'+covered+'」。':
-        dayOffice?'只核已经走过的日窗及本位已颁的一项同地文职原任。先 inspectDayCivilAppointment，另轮 verifyDayCivilAppointment；不得重任、代署、调职、拨款或记旅行抵任。五面用 closeMatter 和固定核阅语「'+covered+'」。':
+        dayOffice?(dayOffice.arrivedDay!=null?'只核已经走过的日窗及本位已颁、确已实到的一项文职原任。':
+          '只核已经走过的日窗及本位已颁的一项同地文职原任。')+'先 inspectDayCivilAppointment，另轮 verifyDayCivilAppointment；不得重任、代署、调职、拨款或代造抵任。五面用 closeMatter 和固定核阅语「'+covered+'」。':
         dayQuota?'只核已走日窗和本位已颁每科取士原诏。先 inspectDayQuota，另轮 applyDayQuota，只记原额新额，不开科、不录取。五面用 closeMatter 和固定核阅语「'+covered+'」。':
         granaryStart?'只核已走日窗与原旨定银、定工期的一件义仓。先 inspectDayGranaryStart，另轮 startDayGranary；只报实际付银与立项，未开仓、未完工。五面用 closeMatter 和固定核阅语「'+covered+'」。':
         granary?'只核已走日窗和本位已颁的义仓缓办原案。先 inspectDayGranary，另轮 deferDayGranary，只记缓办。不建设、不拨款，其他五面用 closeMatter 和固定核阅语「'+covered+'」。':'你只核已经走过的日窗。本窗没有政令、人物、账目或新事实可供裁断；如有前窗记要，只作过去事实参阅。五个面分别用 closeMatter 和固定核阅语「'+covered+'」收束。不可报告天下无事或已办理其他政务。',
@@ -1367,7 +1372,7 @@
       springMarket?{kind:'spring-market',matter:marketMatter,receipt:phase.marketReceipt}:
       dayQuota?{kind:'exam-quota',matter:quotaMatter,receipt:phase.quotaProof.receipt}:
       dayRelief?{kind:'relief-funds',matter:reliefMatter,receipt:phase.reliefReceipt}:
-      dayOffice?{kind:'civil-appointment',matter:appointmentMatter,receipt:phase.officeReceipt}:
+      dayOffice?{kind:dayOffice.arrivedDay!=null?'arrived-civil-appointment':'civil-appointment',matter:appointmentMatter,receipt:phase.officeReceipt}:
       granaryStart?{kind:'granary-start',matter:granaryStartMatter,receipt:phase.granaryStartReceipt}:
       ruling?{kind:'ruling',matter:'p/'+ref.turn+'/closeout/day-case',receipt:ruling.receipt}:
       reliefArrival&&completion?{kind:'native-month-annals',matter:'p/'+ref.turn+'/closeout/day-relief-arrival',receipt:reliefArrival.receipt,

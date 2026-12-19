@@ -1381,6 +1381,29 @@ function _memLocalRejectionRetained(g,turn,seal,applied){
      JSON.stringify(live.receipt)!==seal.receiptStamp)return false;
   return !g.memorials.some(other=>other!==m&&_memNativeVerdictDue(other,turn)&&!_memIsIllegalPresenterName(other.from));
 }
+// The narrow normal day route may publish neither the signed ink nor the
+// petition. It only reuses the native local verdict and compares its own save.
+function _memDayLocalRejectionAllowed(g,turn,seal,applied){
+  if(!_memLocalRejectionRetained(g,turn,seal,applied))return false;
+  var visible=TM.Referee?.PublicHistory?.sourceIsUnrestricted,signed;
+  try{signed=JSON.parse(seal.receipt.signature);}catch(_){return false;}
+  return !!(visible&&[seal.paper,seal.receipt,seal.receipt.result,signed].every(row=>visible(row))&&
+    Array.isArray(g.letters||[])&&!(g.letters||[]).some(l=>l?._memorialId===seal.paper.id));
+}
+function _memDayLocalRejectionPersistence(g,turn,seal){
+  if(!g||!seal?.paper||turn!==g.turn||turn!==seal.turn||g.playerCharacterId!==seal.recipient.id||
+     g._campaignId!==seal.g._campaignId||g._timelineId!==seal.g._timelineId||
+     !Array.isArray(g.memorials)||!Array.isArray(g.chars)||!Array.isArray(g.letters||[]))return null;
+  var papers=g.memorials.filter(m=>m?.id===seal.paper.id||m?._actionId===seal.paper._actionId),m=papers[0];
+  var from=g.chars.filter(c=>c?.id===seal.actor.id),to=g.chars.filter(c=>c?.id===seal.recipient.id);
+  var orig=m&&g._npcActionState?.receipts?.[JSON.stringify([m._actionId,'execute'])];
+  if(papers.length!==1||from.length!==1||to.length!==1||m.status!=='rejected'||m._commitApplied!==true||
+     (g.letters||[]).some(l=>l?._memorialId===m.id)||
+     _memLocalRejectionStamp(m)!==seal.stamp||JSON.stringify(orig)!==seal.receiptStamp||
+     !Number.isFinite(from[0].loyalty)||!Number.isFinite(from[0].stress))return null;
+  var who=c=>[c.id,c.name,c.alive,c.dead,c.location,c.regionId,c.mapRegionId,c.factionId,c.faction,c.organizationId];
+  return JSON.stringify([seal.stamp,seal.receiptStamp,who(from[0]),who(to[0]),from[0].loyalty,from[0].stress]);
+}
 function _memApplyLocalRejection(g,turn,seal){
   if(!_memLocalRejectionRetained(g,turn,seal,false))return false;
   _commitMemorialDecisions(seal);

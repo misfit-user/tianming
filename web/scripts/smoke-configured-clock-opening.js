@@ -1201,6 +1201,45 @@ async function nativeArrivalBatch(c,n,offset){
  assert(tick.timeline.arrivals.every(row=>row.id.startsWith('fixture-arrival-')));
  assert.equal(g.timeline.entries.length,0);
 }
+async function signNativeLocalRejection(c,mode){
+ const g=c.GM,actor=g.chars.find(r=>r.id==='day-memorial-author'),
+   ruler=g.chars.find(r=>r.id===g.playerCharacterId);
+ const body='这份当日原疏的内文不进裁判夹具发包。',reply='本地朱批只交原上疏人，暂不照准。';
+ assert(actor&&ruler);
+ g.mapData={locationBindingContract:{schema:'source-text-location-v2'},regions:[
+   {id:'rejection-city',name:'内城'},{id:'rejection-outside',name:'外郊'}]};
+ for(const ch of [actor,ruler])Object.assign(ch,{location:'内城',regionId:'rejection-city',mapRegionId:'rejection-city'});
+ assert(c.TM.NPC.DailyActivities.canDeliver(actor,ruler,g));
+ function petition(i){
+   const entered=c.NpcBehaviorRegistry.execute(actor,{actionId:'native-day-rejection:'+i,behaviorType:'petition',
+     actorId:actor.id,targetId:ruler.id,title:'原日窗待亲驳',content:body});
+   assert.equal(entered.outcome,'submitted');
+   return entered.operationRefs[0].id;
+ }
+ const first=petition(1),get=G=>G.memorials.find(r=>r.id===first);
+ const script=(file,args,name)=>vm.runInContext('(function('+Object.keys(args).join(',')+'){'+src(file)+';return '+name+';})',c)(...Object.values(args));
+ const select=script('ui/adapter/select.js',{},'{docket}');
+ const source=src('ui/adapter/game.js'),begin=source.indexOf('  memorial(id, action'),end=source.indexOf('  // 侨置',begin);
+ const act=vm.runInContext('(w,bus,perspective)=>({'+source.slice(begin,end)+'})',c)(c,{emit:no},()=>({previewing:false}));
+ const dom=(...args)=>Object.assign(h(...args),{addEventListener:no,scrollIntoView:no,scrollWidth:100,offsetWidth:100});
+ c.document.addEventListener=no;c.renderMemorials=no;
+ const root=dom('main');
+ const make=script('ui/screens/docket.js',{h:dom,bus:{emit:no},num:String,grade:String,homography:()=>'',juan:no,
+   zhou:()=>dom('span'),faceDot:()=>dom('span'),yapai:(label,props)=>dom('button',props,label),loadFonts:async()=>{},
+   replaceChildren:(node,...child)=>node.replaceChildren(...child)},'createDocket');
+ const screen=make({root,study:{onFrame:no,setMemorialPaper:no,setShot:no},
+   game:{select,docket:{draft:()=>null,clearDraft:no},act,on:no},
+   profile:()=>({desk:'案头',channels:[],docket:{title:'折目',name:'奏疏',empty:'暂无',reply:'朱批',hint:'写批语',
+     sign:'{name}',signBare:'{name}',verdicts:[['rejected','驳回','驳回原折']],groups:{held:'留中',done:'已批'}}})});
+ if(mode.endsWith('private'))get(g).public=false;
+ if(mode.endsWith('remote'))Object.assign(actor,{location:'外郊',regionId:'rejection-outside',mapRegionId:'rejection-outside'});
+ await screen.open(first);
+ const box=pick(root,n=>n.tag==='textarea.ink'),button=pick(root,n=>n.tag?.startsWith('button.slip')&&text(n)==='驳回');
+ assert(box&&button);box.value=reply;await button.props.onclick();
+ assert.equal(get(g).status,'rejected');assert.equal(get(g)._commitApplied,false);assert.equal(get(g).reply,reply);
+ if(mode.endsWith('two'))act.memorial(petition(2),'rejected','同日另一件原批。');
+ return {get,body,reply,actor,first,loyalty:actor.loyalty,stress:Number(actor.stress)||0};
+}
 async function run(mode){
  const disk=fixture({promptWriteReads:true}),legacy=fixture();
  const indexedDB={open:(name,...args)=>(name==='tianming_db'?disk:legacy).c.indexedDB.open(name,...args)};
@@ -1235,7 +1274,9 @@ async function run(mode){
  c.P.scenarios.push({id:sid,name:title,opening:'原卷只给一名本位和一方小国，这一段纯为本地原入口夹具，不含真实玩家材料。',
    time:{year:1000,startMonth:1,startDay:1,daysPerTurn:30},isFullyDetailed:true,aiAutoEnrich:false,keju:{tiers:[]},
    playerInfo:{characterId:'player',characterName:'本位',factionName:'甲方',factionId:'fa'},
-   characters:[{id:'player',name:'本位',isPlayer:true,faction:'甲方',factionId:'fa',alive:true}],
+   characters:[{id:'player',name:'本位',isPlayer:true,faction:'甲方',factionId:'fa',alive:true},
+     ...(mode.startsWith('rejection-day-')?[{id:'day-memorial-author',name:'本地陈疏者',faction:'甲方',
+       factionId:'fa',alive:true,loyalty:60,stress:5}]:[])],
    factions:[{id:'fa',name:'甲方',isPlayer:true,leader:'本位',leaderId:'player'}]});
  await openFirstTitle(c);
  const g=c.GM,K=c.TM.Clock,T=c.TM.SimTime;
@@ -1271,6 +1312,7 @@ async function run(mode){
  assert(c.TM.Referee.Pending.playerSeat(g));
  if(!reviewGate&&!reviewRead)assert.equal(c.TM.Referee.Intake.dayHasSignals(g),false);
  if(school)seedSchools(c,g,project,publicName,privateName,mode);
+ const rejection=mode.startsWith('rejection-day-')?await signNativeLocalRejection(c,mode):null;
  const quota=mode.startsWith('quota-day-')?publishDayQuota(c,mode):null;
  const grant=mode.startsWith('grant-day-')?publishDayRelief(c,mode):null;
  const granary=mode.startsWith('granary-')?await publishGranaryDefer(c,mode):null;
@@ -1291,6 +1333,7 @@ async function run(mode){
    assert(!wire.includes(privateName), 'a private original never leaves the game');
    if(reviewGate)assert(!wire.includes(review.id)&&!wire.includes(review.notice.text)&&!wire.includes('待决弹章复核排期'));
    if(reviewRead)assert(!wire.includes(review.original.evidence)&&!wire.includes(review.id)&&!wire.includes('player-day-case-review:'));
+   if(rejection)assert(!wire.includes(rejection.body)&&!wire.includes(rejection.reply)&&!wire.includes(rejection.first)&&!wire.includes('本地陈疏者'));
    const ms=b.messages.filter(m=>m.role!=='system'),last=ms.findLast(m=>m.role==='tool');
    const messages=[{role:'user',text:ms[0].content}];
    if(last){
@@ -1304,7 +1347,7 @@ async function run(mode){
    let r;
    try {r=judge({messages,tools:(b.tools||[]).map(t=>t.function||t)}, {id:stage});}
    catch(error){
-     if(!mode.startsWith('review-read-mixed-')&&!mode.startsWith('grant-day-arrival-'))throw error;
+     if(!mode.startsWith('review-read-mixed-')&&!mode.startsWith('grant-day-arrival-')&&!rejection)throw error;
      fixtureError??=error;
      return new Response('fixed fixture assertion failed',{status:400});
    }
@@ -1338,6 +1381,76 @@ async function run(mode){
    }
  }
  let page=open();
+ if(rejection){
+   const contents=text(page.opts.content),allowed=desk.select(page,label),initial=await read();
+   const {get,reply,actor,first,loyalty,stress}=rejection;
+   const author=G=>G.chars.find(r=>r.id===actor.id),status=G=>get(G)._commitApplied;
+   if(['rejection-day-private','rejection-day-remote','rejection-day-two'].includes(mode)){
+     assert(!allowed);assert.match(contents,/批件.*待提交/);
+     assert.equal(wires,0);assert(!status(g));assert.deepEqual(await read(),initial);
+     if(mode.endsWith('private')){
+       c._commitMemorialDecisions();
+       assert(status(g),'existing ordinary writer still owns the particular private disposition');
+     }
+     return console.log('PASS actual private, nonlocal or additional originals remain ordinary-only',mode);
+   }
+   assert(allowed,'true local original already personally rejected must be eligible for the native day route: '+contents);
+   assert.match(contents,/已驳回的本地原奏/);assert(!contents.includes(reply));
+   if(mode.endsWith('after-offer'))get(g).public=false;
+   const baseline=configuredDayJudge(c,0,1,'',1);
+   let stories=0,actualWrite=false;
+   judge=(packet,opts)=>{
+     assert(!status(c.GM),'human disposition remains a local write only after the last provider callback');
+     if(opts.id==='referee-chronicle'){
+       stories++;
+       if(mode.endsWith('late'))get(c.GM)._secret=true;
+     }
+     return baseline(packet,opts);
+   };
+   if(mode.endsWith('canonical')){
+     const write=db.saveManyAtomic;
+     db.saveManyAtomic=function(...args){
+       actualWrite=true;
+       assert(status(c.GM));assert.equal(author(c.GM).loyalty,loyalty-3);
+       for(const item of args[0])author(item.gameState.GM).loyalty++;
+       return write.apply(this,args);
+     };
+   }
+   await desk.click(page,label);assert.ifError(fixtureError);
+   const pair=await read();
+   assert.equal(unexpected,0);
+   if(!mode.endsWith('positive')){
+     assert.equal(wires,mode.endsWith('after-offer')?0:7);
+     if(!mode.endsWith('after-offer'))assert(desk.notices.some(([k,v])=>k==='kernel:toast'&&/未提交.*已还原/.test(v.text)));
+     assert.equal(stories,mode.endsWith('after-offer')?0:1);
+     assert.equal(actualWrite,mode.endsWith('canonical'));
+     assert.deepEqual(pair.slice(0,2),initial.slice(0,2));
+     assert.equal(author(c.GM).loyalty,loyalty);assert.equal(Number(author(c.GM).stress)||0,stress);
+     assert(!status(c.GM));assert.equal(get(c.GM).reply,reply);
+     return console.log('PASS only the exact unchanged signed local action can finish the native day',mode);
+   }
+   assert.equal(wires,7);assert.equal(stories,1);
+   assert(desk.notices.some(([k,v])=>k==='kernel:toast'&&/已封存本人原驳的本地后果/.test(v.text)));
+   assert.deepEqual(pair[0].gameState,pair[1].gameState);
+   assert.deepEqual(clocks(pair[0]),[1,1,1,1]);
+   for(const G of [pair[0].gameState.GM,c.GM]){
+     assert(status(G));assert.equal(get(G).reply,reply);
+     assert.equal(author(G).loyalty,loyalty-3);assert.equal(author(G).stress,Math.min(100,stress+5));
+     assert(!(G.letters||[]).some(r=>r._memorialId===first));
+     assert(!JSON.stringify(G._aiMemory).includes(reply));assert(!JSON.stringify(G.shijiHistory).includes(reply));
+     const note=G._aiMemory.at(-1)._refereeDayCloseout;
+     assert.equal(note.kind,'local-rejection');assert.equal(note.receipt,null);
+   }
+   c.renderGameState=no;c.enterGame=no;
+   assert(await c.SaveManager.loadFromSlot(0));assert(status(c.GM));
+   assert.equal(get(c.GM).reply,reply);assert.equal(author(c.GM).loyalty,loyalty-3);
+   c._commitMemorialDecisions();assert.equal(author(c.GM).loyalty,loyalty-3);
+   assert((await K.stepDay(c.GM,{silent:true})).ok);
+   page=open();assert(desk.select(page,label));assert(!text(page.opts.content).includes('已驳回的本地原奏'));
+   judge=configuredDayJudge(c,1,2,'',1);await desk.click(page,label);assert.ifError(fixtureError);
+   assert.deepEqual(clocks((await read())[0]),[1,2,2,2]);assert.equal(author(c.GM).loyalty,loyalty-3);
+   return console.log('PASS actual personally signed local rejection affects only the original NPC once and survives native reopen');
+ }
  if(grant){
    const allowed=desk.select(page,label),initial=await read();
    if(['grant-day-private','grant-day-foreign','grant-day-negated','grant-day-standing','grant-day-short'].includes(mode)){

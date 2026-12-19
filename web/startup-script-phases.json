@@ -2783,6 +2783,8 @@
         "_memCanPresent",
         "_memConfiguredRefresh",
         "_memCurrentLocalRejection",
+        "_memDayLocalRejectionAllowed",
+        "_memDayLocalRejectionPersistence",
         "_memExcerptToEdict",
         "_memExplicitPetitionIdsMatch",
         "_memExplicitPetitionOrganizationMatches",

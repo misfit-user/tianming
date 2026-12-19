@@ -145,7 +145,8 @@
     if(council)return council;
     if((offline||configured)&&pendingMeetingChoice())
       return {ok:false,state:'blocked',reason:'现场交流仍在等你作答，推演尚未开始。',meetingChoice:configured};
-    const verdict=configured&&!clockWindow?global._memCurrentLocalRejection?.(g,g.turn):null;
+    const choice=configured?global._memCurrentLocalRejection?.(g,g.turn):null;
+    const verdict=choice&&(!clockWindow||global._memDayLocalRejectionAllowed?.(g,g.turn,choice,false))?choice:null;
     if(configured&&configuredMemorialPending(g,g.turn)&&!verdict)
       return {ok:false,state:'blocked',reason:'原有批件还有待提交的后果，联网裁判不会代办。可回案前另选普通推演。'};
     try {
@@ -171,7 +172,7 @@
     if((g._tmTurnTiming===undefined||g._tmTurnTiming==='daily')&&g.clock?.enabled===true)return 'daily';
     return null;
   }
-  function configuredClockClear(g,turn,selectedReview,win,originalPaper) {
+  function configuredClockClear(g,turn,selectedReview,win,originalPaper,verdict) {
     // The narrow daily lane cannot silently consume one of the clock's real
     // pending reviews/marches or run old writers. Each optional writer has a separate guard.
     const nonempty=x=>x!=null&&(!Array.isArray(x)||x.length!==0);
@@ -186,7 +187,7 @@
       !blocked(g._npcActionState?.politicalPending,r=>!r||
         (!['completed','referee_held','referee_cancelled','cancelled','evaluated'].includes(r.status)&&
         (!Number.isSafeInteger(r.readyTurn)||r.readyTurn<=turn)))&&
-      !configuredMemorialPending(g,turn)&&!pendingMeetingChoice()&&!originalCouncilGate(g,true)&&
+      (verdict||!configuredMemorialPending(g,turn))&&!pendingMeetingChoice()&&!originalCouncilGate(g,true)&&
       R.Intake?.dayHasSignals?.(g,selectedReview?.id,originalPaper?.quota?originalPaper.edict:null)===false;
   }
   function configuredDayProjects(g) {
@@ -251,6 +252,8 @@
     if(!ready.ok)return {...denied(ready.reason),originalCouncil:ready.originalCouncil,meetingChoice:ready.meetingChoice===true};
     const seat=R.Pending.playerSeat(g),turn=g.turn,token={};
     if(!seat)return denied('裁判尚不能核定当前在局角色。');
+    const verdict=ready.localRejection?global._memCurrentLocalRejection?.(g,turn):null,choice={applied:false};
+    if(ready.localRejection&&!verdict)return denied('待提交的本地奏疏原件已变。');
     const timeline=TM.Timeline;
     const dayReview=clockWindow&&timeline?.configuredDayReview?.(g,clockWindow);
     const granary=clockWindow&&TM.BuildingOrders?.granaryDeferralOffer?.(g);
@@ -258,13 +261,15 @@
     const dayQuota=clockWindow&&R.Civic?.examPlaces?.dayOffer?.(g);
     const dayRelief=clockWindow&&R.ReliefGrant?.offer?.(g);
     const originalPapers=[granary,landRelief,springMarket,dayQuota,dayRelief].filter(Boolean),originalPaper=originalPapers[0];
-    if(clockWindow&&!configuredClockClear(g,turn,dayReview,clockWindow,originalPaper))
+    if(clockWindow&&!configuredClockClear(g,turn,dayReview,clockWindow,originalPaper,verdict))
       return denied('本日窗有原政务、待回案或其他不在试办范围的材料。请保留原件，回案前选择普通推演。');
     const sameMonth=clockWindow&&global.SaveManager?.configuredPhysicalParent?.(g)?.token;
     const rollover=clockWindow&&!sameMonth?TM.Clock?.captureConfiguredRollover?.(g,clockWindow):null;
     const rolled=rollover?TM.Clock.configuredRolloverBasis(g,clockWindow,rollover):null;
     const physical=sameMonth||rolled&&global.SaveManager?.configuredPhysicalParent?.(g,clockWindow,rollover)?.token;
     const projects=clockWindow?configuredDayProjects(g):[];
+    if(clockWindow&&verdict&&(rolled||clockWindow.fromDay<clockWindow.lastMonthlyDay||dayReview||originalPaper||projects.length))
+      return denied('本人已驳本地原奏只接同月的单一原批；同窗有月结、原旨、待回案或项目，请回案前选择普通推演。');
     if(originalPaper&&(originalPapers.length!==1||rolled||clockWindow.fromDay<clockWindow.lastMonthlyDay||dayReview||projects.length))
       return denied('本日窗另有月结、原提醒或项目，原旨只接这一项核办。请选择普通推演。');
     const dayProject=projects.length===1&&['学堂','商队'].includes(projects[0].type)&&!rolled&&
@@ -294,8 +299,6 @@
     // The consumed paper remains in the filing ledger, but the generic list
     // must no longer classify it as outstanding after its actual receipt.
     const sameOrder=()=>configuredOrderAnchor(g,turn,originalPaper?(Array.isArray(g.edicts)?g.edicts.filter(e=>e?.id===originalPaper.edict):[]):undefined)===anchor;
-    const verdict=ready.localRejection?global._memCurrentLocalRejection?.(g,turn):null,choice={applied:false};
-    if(ready.localRejection&&!verdict)return denied('待提交的本地奏疏原件已变。');
     const clockPhase={staged:false,projectProof:null,seal:null,rollRead,originalSeal:JSON.stringify(g._refereeDayProjectReceipt??null)};
     const sameReview=()=>{
       if(!dayReview)return true;
@@ -322,10 +325,11 @@
       R.Civic.examPlaces.dayRetained(g,clockPhase.quotaProof):R.Civic.examPlaces.dayOffer(g)?.proof===dayQuota.proof);
     const sameDayRelief=()=>!dayRelief||(clockPhase.reliefProof?
       R.ReliefGrant.retained(g,clockPhase.reliefProof):JSON.stringify(R.ReliefGrant.offer(g))===JSON.stringify(dayRelief));
+    const sameDayVerdict=()=>!verdict||global._memDayLocalRejectionAllowed?.(g,turn,verdict,choice.applied)===true;
     const current=()=>lease(raw)&&inView()===true&&configuredMode(g,p)===mode&&conversation===TM.AIConversation&&
       conversation.call===global.callAIConversation&&bound.current()&&sameOrder()&&(clockWindow
         ?TM.Clock?.matchesInferenceWindow?.(g,clockWindow,clockPhase.staged)===true&&
-          (!rollover||TM.Clock.configuredRolloverBasis(g,clockWindow,rollover,clockPhase.staged)===rolled)&&sameReview()&&sameGranary()&&sameLandRelief()&&sameSpringMarket()&&sameDayQuota()&&sameDayRelief()&&configuredClockClear(g,turn,clockPhase.reviewStamp?null:dayReview,clockWindow,originalPaper)&&dayProjectMatches(g,dayProject,clockPhase)
+          (!rollover||TM.Clock.configuredRolloverBasis(g,clockWindow,rollover,clockPhase.staged)===rolled)&&sameReview()&&sameGranary()&&sameLandRelief()&&sameSpringMarket()&&sameDayQuota()&&sameDayRelief()&&sameDayVerdict()&&configuredClockClear(g,turn,clockPhase.reviewStamp?null:dayReview,clockWindow,originalPaper,verdict)&&dayProjectMatches(g,dayProject,clockPhase)
         :(verdict?global._memLocalRejectionRetained?.(g,turn,verdict,choice.applied)===true:!configuredMemorialPending(g,turn))&&
           (g.turn!==turn||!pendingMeetingChoice()));
     configuredOffers.set(token,{current,inView,turn,raw,relay:bound.relay,permits:bound.permits,order,paper:papers[0]?.id,verdict,choice,clockWindow,clockPhase,opening,rollover,rolled,dayProject,dayReview,granary,landRelief,springMarket,dayQuota,dayRelief,reliefArrival});
@@ -1266,6 +1270,13 @@
         fromDay:win.fromDay,day:win.toDay,sequence:win.inferenceSeq+1});
       stamp.independent={...scope.quotaAudit};
     }
+    if(chosen.verdict){
+      // The original author, memorial and response are local. Apply this
+      // already human-signed choice only after there will be no more wires.
+      applyLocalRejection(ctx);
+      scope.localVerdictProof=global._memDayLocalRejectionPersistence?.(ref.g,ref.turn,chosen.verdict);
+      if(!scope.localVerdictProof)throw message('REFEREE_SOURCE_CHANGED','本地原驳的原件或后果未落实，未提交。');
+    }
     // Store only typed references, never the complaint, project, model
     // prose or a claim that an unreported matter did not occur.
     const rollover=remembered&&previous?.rollover?previous.rollover:null;
@@ -1284,6 +1295,7 @@
       dayRelief?{kind:'relief-funds',matter:reliefMatter,receipt:phase.reliefReceipt}:
       ruling?{kind:'ruling',matter:'p/'+ref.turn+'/closeout/day-case',receipt:ruling.receipt}:
       reliefArrival?{kind:'relief-arrival',matter:'p/'+ref.turn+'/closeout/day-relief-arrival',receipt:reliefArrival.receipt}:
+      chosen.verdict?{kind:'local-rejection',matter:'p/'+ref.turn+'/closeout/day-local-rejection',receipt:null}:
       rollover?{kind:'school-carry',matter:'p/'+ref.turn+'/closeout/day-school-carry',receipt:scope.schoolCarry.receipt}:
       {kind:'facets',matter:'p/'+ref.turn+'/closeout/day-note',receipt:null};
     scope.note=appendDayNote(ref,win,source,checked);
@@ -1593,6 +1605,10 @@
       if(!TM.Clock.matchesInferenceWindow(ref.g,ref.configured.clockWindow,true,canonical)||
          !matchesDayNote(ref.g,day.note)||canonical&&!matchesDayNote(canonical,day.note))
         throw message('REFEREE_MEMO_INVALID','日窗封存前丢失本窗核阅记要或原日序，不提交。');
+      if(ref.configured.verdict&&(!ref.configured.choice.applied||!day.localVerdictProof||
+         global._memDayLocalRejectionPersistence?.(ref.g,ref.turn,ref.configured.verdict)!==day.localVerdictProof||
+         canonical&&global._memDayLocalRejectionPersistence?.(canonical,ref.turn,ref.configured.verdict)!==day.localVerdictProof))
+        throw message('REFEREE_SOURCE_CHANGED','本地原驳或其已核后果封盘前有变，未提交。');
       if(day.reliefArrivalSource&&!R.ReliefGrant.arrivalRetained(ref.g,day.reliefArrivalSource,day.reliefArrivalAnnal,canonical))
         throw message('REFEREE_SOURCE_CHANGED','首期赈银原到账凭据封盘前有变，未提交。');
       if(day.caseStorySource&&!TM.Timeline.configuredDayRulingAnnalRetained(ref.g,day.caseStorySource,day.caseStory,canonical))

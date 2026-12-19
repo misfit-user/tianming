@@ -177,7 +177,8 @@
     const nonempty=x=>x!=null&&(!Array.isArray(x)||x.length!==0);
     const blocked=(x,test)=>x!=null&&(!Array.isArray(x)||x.some(test));
     const due=r=>!r||!Number.isSafeInteger(r.turn)||r.turn<=turn;
-    return !nonempty(g.timeline?.pendingReview)&&!nonempty(g._clockMarchEvents)&&
+    const pending=TM.Timeline?.blocksConfiguredDayReview?.(g)??nonempty(g.timeline?.pendingReview);
+    return !pending&&!nonempty(g._clockMarchEvents)&&
       !blocked(g.edicts,r=>(!r||r.status==='promulgated')&&due(r))&&
       !blocked(g._edictTracker,r=>(!r||r.status==='pending')&&due(r))&&
       !blocked(g._npcActionState?.politicalPending,r=>!r||

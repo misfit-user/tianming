@@ -139,9 +139,12 @@ async function ordinaryCaseReview(c,mode){
  choose(modal,'5日后');assert.equal(g.timeline.entries.filter(e=>e.id===id).length,1);
  assert.equal(JSON.stringify(g.corruption),corruption,'scheduling is not disposing of or editing the original complaint');
  assert.equal(t.currentDay,0);assert.equal(g.turn,1);
+ const gate=mode.startsWith('review-gate-');
+ const movedBefore=gate&&!['review-gate-valid','review-gate-refetchable'].includes(mode);
+ const scheduledCopy=mode==='review-gate-live-twin'?structuredClone(schedule()):null;
  if(mode==='review-private-before-due')notice.accessPolicy='ruler';
- if(['review-transfer-case','review-transfer-both'].includes(mode))original.ownerFactionId='fb';
- if(['review-transfer-notice','review-transfer-both'].includes(mode))notice.ownerFactionId='fb';
+ if(movedBefore||['review-transfer-case','review-transfer-both'].includes(mode))original.ownerFactionId='fb';
+ if(movedBefore||['review-transfer-notice','review-transfer-both'].includes(mode))notice.ownerFactionId='fb';
  if(mode==='review-legacy-ordinary')delete g.timeline.caseReviewOnce[id].ordinaryScope;
  const originalText=notice.text;
  let result;
@@ -153,16 +156,31 @@ async function ordinaryCaseReview(c,mode){
  assert(arrived);assert.equal(arrived.day,5);assert.equal(arrived.resolvedDay,5);
  assert.equal(arrived.receipt,null);assert.equal(arrived.refereeReviewRead,undefined);
  assert.equal(original.status,'pending');
- if(['review-private-before-due','review-transfer-case','review-transfer-notice','review-transfer-both','review-legacy-ordinary'].includes(mode)){
+ if(movedBefore||['review-private-before-due','review-transfer-case','review-transfer-notice','review-transfer-both','review-legacy-ordinary'].includes(mode)){
    assert.equal(arrived.status,'invalidated','a transferred/restricted/unproved source must not execute');
    assert.equal(T.dueCaseReviewView(g,pending,arrived),null);
    assert(!T.listPendingReview(g).some(x=>x.id===id));assert(!T.promptText(g).includes(id));
    assert(!result.timeline.deadlines.some(x=>x.id===id));
    assert.equal(arrived.summary,'');assert.equal(original.status,'pending');assert.equal(notice.text,originalText);
+   if(gate){
+     if(mode==='review-gate-incomplete')g.timeline.history=g.timeline.history.filter(x=>x!==arrived);
+     if(mode==='review-gate-duplicate')g.timeline.pendingReview.push(structuredClone(pending));
+     if(mode==='review-gate-date-conflict')pending.resolvedDay--;
+     if(scheduledCopy)g.timeline.entries.push(scheduledCopy);
+     if(mode==='review-gate-no-tombstone')delete g.timeline.caseReviewOnce[id];
+     if(mode==='review-gate-legacy'){
+       const matterId='player-case-review:1:'+original.id;
+       arrived.source={matterId};pending.source={matterId};
+     }
+     if(mode==='review-gate-mixed')assert(T.schedule(g,{id:'fixture-other-live-deadline',kind:'deadline',afterDays:0,
+       title:'另一本有效复核',visibility:'public'}).ok);
+     return {id,original,notice,arrived,pending};
+   }
    return console.log('PASS true daily arrival does not expose or proceed on an invalid ordinary source',mode);
  }
  assert.equal(arrived.status,'executed');assert(T.dueCaseReviewView(g,pending,arrived));
- if(mode==='review-transfer-after-due'){
+ if(mode==='review-gate-valid')return {id,original,notice,arrived,pending};
+ if(mode==='review-transfer-after-due'||mode==='review-gate-refetchable'){
    assert(T.listPendingReview(g).some(x=>x.id===id));
    original.ownerFactionId='fb';notice.sourceFactionId='fb';
    assert.equal(T.dueCaseReviewView(g,pending,arrived),null);
@@ -174,6 +192,7 @@ async function ordinaryCaseReview(c,mode){
    assert.equal(T.consumePendingReview(g,{upToDay:5}),0);
    assert.equal(arrived.refereeReviewRead,undefined);assert.equal(original.status,'pending');assert.equal(notice.text,originalText);
    assert(!g.evtLog.some(x=>x!==notice&&String(x.text).includes('【期限到期】')));
+   if(gate)return {id,original,notice,arrived,pending};
    return console.log('PASS previously delivered ordinary notice is withheld after transfer and cannot be consumed or signed');
  }
  assert.equal(g.turn,1);assert.equal(g.clock.inferenceSeq,0);assert.equal(g.clock.monthlySeq,0);
@@ -187,6 +206,23 @@ async function ordinaryCaseReview(c,mode){
  assert(T.dueCaseReviewView(c.GM,c.GM.timeline.pendingReview.find(x=>x.id===id),reread));
  assert.equal(reread.refereeReviewRead,undefined);
  console.log('PASS normal NewUI schedules one original complaint; native day 5 and ordinary save retain pending lawful review');
+}
+function seedSchools(c,g,project,publicName,privateName,mode){
+ const f=g.facs.find(x=>x.id==='fa');
+ if(!g.adminHierarchy)g.adminHierarchy={};
+ g.adminHierarchy.fa={id:'province-fa',name:'甲方行省',factionId:f.id,divisions:[
+   {id:'school-region',name:'甲州',factionId:f.id}
+ ]};
+ const make=(id,name,type,visibility)=>({id,name,type,factionId:f.id,status:'active',region:'甲州',visibility,progress:18});
+ const submitted=c.applyAITurnChanges({_strictValidation:true,project_updates:[
+   make(project,publicName,mode==='school-unsupported'?'商队':'学堂','public'),
+   make('private-project',privateName,'学堂',mode==='school-two'?'public':'private')
+ ]});
+ assert(submitted.ok,JSON.stringify(submitted));
+ const row=g.activeProjects.find(x=>x.id===project);assert(row&&row.progress===18);
+ if(mode==='school-private')row._confidential=true;
+ const eligible=c.TM.Referee.ProjectProgress.trialOffers(g);
+ assert.equal(eligible.length,mode==='school-private'?0:mode==='school-two'?2:1,JSON.stringify([g.adminHierarchy,g.activeProjects]));
 }
 async function run(mode){
  const disk=fixture({promptWriteReads:true}),legacy=fixture();
@@ -229,30 +265,19 @@ async function run(mode){
  assert.deepEqual([g.turn,T.now(g),g.clock.enabled],[1,0,true]);
  assert.deepEqual(await read(),before,'the actual ordinary title must not put anything before consent');
  assert.equal(c.SaveManager.configuredPhysicalParent(g),null);
+ const reviewGate=mode.startsWith('review-gate-');
+ let review;
  if(mode.startsWith('review-')){
-   await ordinaryCaseReview(c,mode);assert.equal(unexpected,0,JSON.stringify(outOfScope));return;
+   review=await ordinaryCaseReview(c,mode);assert.equal(unexpected,0,JSON.stringify(outOfScope));
+   if(!reviewGate)return;
  }
- assert((await K.stepDay(g,{silent:true})).ok);
- assert.deepEqual([g.turn,T.now(g),g.clock.lastInferenceDay,g.clock.inferenceSeq],[1,1,0,0]);
+ if(reviewGate&&mode==='review-gate-mixed')assert((await K.stepDay(g,{silent:true})).ok);
+ if(!reviewGate)assert((await K.stepDay(g,{silent:true})).ok);
+ const initial=reviewGate?(mode==='review-gate-mixed'?6:5):1;
+ assert.deepEqual([g.turn,T.now(g),g.clock.lastInferenceDay,g.clock.inferenceSeq],[1,initial,0,0]);
  assert(c.TM.Referee.Pending.playerSeat(g));
- assert.equal(c.TM.Referee.Intake.dayHasSignals(g),false);
- if(school){
-   const f=g.facs.find(x=>x.id==='fa');
-   if(!g.adminHierarchy)g.adminHierarchy={};
-   g.adminHierarchy.fa={id:'province-fa',name:'甲方行省',factionId:f.id,divisions:[
-     {id:'school-region',name:'甲州',factionId:f.id}
-   ]};
-   const make=(id,name,type,visibility)=>({id,name,type,factionId:f.id,status:'active',region:'甲州',visibility,progress:18});
-   const submitted=c.applyAITurnChanges({_strictValidation:true,project_updates:[
-     make(project,publicName,mode==='school-unsupported'?'商队':'学堂','public'),
-     make('private-project',privateName,'学堂',mode==='school-two'?'public':'private')
-   ]});
-   assert(submitted.ok,JSON.stringify(submitted));
-   const row=g.activeProjects.find(x=>x.id===project);assert(row&&row.progress===18);
-   if(mode==='school-private')row._confidential=true;
-   const eligible=c.TM.Referee.ProjectProgress.trialOffers(g);
-   assert.equal(eligible.length,mode==='school-private'?0:mode==='school-two'?2:1,JSON.stringify([g.adminHierarchy,g.activeProjects]));
- }
+ if(!reviewGate)assert.equal(c.TM.Referee.Intake.dayHasSignals(g),false);
+ if(school)seedSchools(c,g,project,publicName,privateName,mode);
  Object.assign(c.P.ai,{key:'fixture-not-a-key',url:'https://offline.invalid/v1',model:'fixture'});
  c.localStorage.setItem('tm_api',JSON.stringify(c.P.ai));
  assert(c.TM.AIConversation.bindPrimary(),'the real primary binding owns only the unit fixture');
@@ -264,7 +289,9 @@ async function run(mode){
      unexpected++;outOfScope.push({resource:String(url),redirect:req?.redirect,where:new Error().stack.split('\n').slice(2,7)});throw Error('not the fixed local transport');
    }
    wires++;
-   const b=JSON.parse(req.body);assert(!JSON.stringify(b).includes(privateName), 'a private original never leaves the game');
+   const b=JSON.parse(req.body),wire=JSON.stringify(b);
+   assert(!wire.includes(privateName), 'a private original never leaves the game');
+   if(reviewGate)assert(!wire.includes(review.id)&&!wire.includes(review.notice.text)&&!wire.includes('待决弹章复核排期'));
    const ms=b.messages.filter(m=>m.role!=='system'),last=ms.at(-1);
    const messages=[{role:'user',text:ms[0].content}];
    if(last.role==='tool')messages.push({role:'tool',results:[{name:ms.at(-2).tool_calls[0].function.name,content:last.content}]});
@@ -281,6 +308,50 @@ async function run(mode){
    desk.click(show,'联网裁判试办');return desk.last();
  },label='确认联网试办本回合';
  let page=open();
+ if(reviewGate){
+   const confirm=desk.select(page,label),tombstone=mode==='review-gate-tombstone',late=mode==='review-gate-late';
+   if(!tombstone&&!late){
+     assert(!confirm,'only the uniquely proven ordinary tombstone may be ignored');
+     assert.match(text(page.opts.content),/不在试办范围/);
+     assert.deepEqual(await read(),before);assert.equal(wires,0);assert.equal(unexpected,0);
+     return console.log('PASS active, refetchable or ambiguous review blocks the actual configured entry',mode);
+   }
+   assert(confirm,'a proved terminal ordinary review must not block the day window');
+   const keep=G=>JSON.stringify([G.timeline.pendingReview.find(x=>x.id===review.id),
+     G.timeline.history.find(x=>x.id===review.id),G.timeline.caseReviewOnce[review.id]]);
+   const original=keep(g),base=configuredDayJudge(c,0,5,'',1);
+   judge=(packet,opts)=>{
+     if(late&&wires===1)delete c.GM.timeline.caseReviewOnce[review.id];
+     return base(packet,opts);
+   };
+   await desk.click(page,label);
+   const first=await read();
+   if(late){
+     assert.equal(wires,1);assert.deepEqual(first.slice(0,2),before.slice(0,2));
+     assert.equal(keep(c.GM),original);assert.equal(c.GM.clock.inferenceSeq,0);assert.equal(unexpected,0);
+     return console.log('PASS lost tombstone proof before a second send is not skipped or sealed');
+   }
+   assert.equal(wires,7);assert.deepEqual(first[0].gameState,first[1].gameState);
+   for(const item of first.slice(0,2)){
+     assert.deepEqual(clocks(item),[1,5,5,1]);assert.equal(keep(item.gameState.GM),original);
+   }
+   c.renderGameState=no;c.enterGame=no;assert(await c.SaveManager.loadFromSlot(0));
+   assert.equal(keep(c.GM),original);
+   const savedCase=c.GM.corruption.activeCases.find(x=>x.id===review.original.id),savedStory=JSON.stringify(savedCase);
+   assert.equal(savedCase.status,'pending');assert.equal(savedCase.ownerFactionId,'fb');
+   assert((await K.stepDay(c.GM,{silent:true})).ok);
+   seedSchools(c,c.GM,project,publicName,privateName,mode);
+   page=open();assert(desk.select(page,label),text(page.opts.content));
+   judge=daySchoolJudge(c,mode,project,publicName);await desk.click(page,label);
+   const second=await read();assert.deepEqual(second[0].gameState,second[1].gameState);
+   for(const item of second.slice(0,2)){
+     assert.deepEqual(clocks(item),[1,6,6,2]);const G=item.gameState.GM;
+     assert.equal(keep(G),original);assert.equal(G.activeProjects[0].progress,20);
+     assert.equal(JSON.stringify(G.corruption.activeCases.find(x=>x.id===review.original.id)),savedStory);
+   }
+   assert(!c.TM.Timeline.openCaseReviewView(c.GM,review.original.id));assert.equal(unexpected,0);
+   return console.log('PASS actual day5 transferred case tombstone is retained through paired saves, reopen and lawful day6 work');
+ }
  if(school){
    const original=()=>c.GM.activeProjects.find(x=>x.id===project);
    if(['school-unsupported','school-two'].includes(mode)){

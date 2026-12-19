@@ -21,6 +21,9 @@
   var PROMPT_CAP = 30;
   var MAX_HORIZON_DAYS = 30;
   var CASE_REVIEW_PREFIX = 'case-review:';
+  var ORDINARY_REVIEW_MATTER_PREFIX = 'player-day-case-review:';
+  var CASE_REVIEW_INVALID_TITLE = '待决弹章复核排期';
+  var CASE_REVIEW_INVALID_REASON = '待决弹章或公开案源已变，原复核排期无效';
   var ROUTE_KM_STANDARD = 100;
   var ROUTE_KM_URGENT = 300;
   var VALID_KINDS = { arrival: 1, due: 1, deadline: 1 };
@@ -527,7 +530,7 @@
   }
 
   function _ordinaryReviewMatter(id) {
-    return typeof id==='string'&&id.startsWith('player-day-case-review:');
+    return typeof id==='string'&&id.startsWith(ORDINARY_REVIEW_MATTER_PREFIX);
   }
 
   function _ordinaryReviewScoped(record, source) {
@@ -840,7 +843,7 @@
       // faction or unproved old scope cannot inherit its scheduled reminder.
       var scope=Object.freeze({schema:1,campaign:q.campaign,sid:q.sid,actor:q.actor.id,faction:q.side.id,case:q.view.id});
       var result=_scheduleCaseReview(q.G,q.view.id,q.view.signature,days,
-        'player-day-case-review:'+q.turn+':'+q.actor.id+':'+q.view.id,scope);
+        ORDINARY_REVIEW_MATTER_PREFIX+q.turn+':'+q.actor.id+':'+q.view.id,scope);
       return result.ok?{ok:true,day:result.entry.day}:{ok:false,reason:result.reason};
     },
     cancelCaseReview:token=>playerReviewTickets.delete(token)
@@ -1075,10 +1078,10 @@
           arrivedDay:day,matterId:settled.matterId,signature:settled.signature,
           ...(settled.ordinaryScope?{ordinaryScope:settled.ordinaryScope}: {})};
         else if (settled&&!Object.hasOwn(settled,'arrivedDay')) tl.caseReviewOnce[entry.id] = true;
-        basisRes = valid ? { ok: true } : { ok: false, reason: '待决弹章或公开案源已变，原复核排期无效' };
+        basisRes = valid ? { ok: true } : { ok: false, reason: CASE_REVIEW_INVALID_REASON };
         if (!valid) {
           // 失效只留通用的作废回案，不复制可能已改密的案文或无凭据的预埋负载。
-          entry.title = '待决弹章复核排期';
+          entry.title = CASE_REVIEW_INVALID_TITLE;
           entry.summary = '';
           entry.payload = null;
           entry.basis = [];
@@ -1276,6 +1279,43 @@
     var tl=G.timeline;
     return tl.pendingReview.filter(r=>!_reservedReviewId(r?.id)||!_ordinaryReviewScoped(tl.caseReviewOnce?.[r.id],r.source)||
       !!dueCaseReviewView(G,r,_oneReviewRow(tl.history,r?.id)));
+  }
+
+  // Visibility is not authority to skip work. Only the native expiry branch's
+  // terminal ordinary tombstone, with BOTH unchanged terminal projections and
+  // without a live entry, is not a pending action for the configured day lane.
+  function _terminalOrdinaryReview(G,tl,review,t,owner) {
+    var key=review?.id, source=review?.source, matter=source?.matterId;
+    if(typeof key!=='string'||!key.startsWith(CASE_REVIEW_PREFIX)||!_ordinaryReviewMatter(matter)||
+       !owner?.[0]||!owner[1]||!Object.hasOwn(tl.caseReviewOnce||{},key)||tl.caseReviewOnce[key]!==true||
+       _oneReviewRow(tl.pendingReview,key)!==review||tl.entries.some(e=>e?.id===key))return false;
+    var id=key.slice(CASE_REVIEW_PREFIX.length),ending=':'+owner[0]+':'+id;
+    if(!/^[A-Za-z0-9_-]{1,96}$/.test(id)||!matter.endsWith(ending))return false;
+    var filed=matter.slice(ORDINARY_REVIEW_MATTER_PREFIX.length,-ending.length);
+    if(!/^[1-9]\d*$/.test(filed)||!Number.isSafeInteger(Number(filed))||Number(filed)>G.turn)return false;
+    var h=_oneReviewRow(tl.history,key);
+    return !!h&&[review,h].every(r=>r.kind==='deadline'&&r.status==='invalidated'&&r.visibility==='hidden'&&
+      r.title===CASE_REVIEW_INVALID_TITLE&&r.summary===''&&r.failedBasis===null&&
+      r.source?.matterId===matter&&Object.keys(r.source).length===1&&
+      !Object.hasOwn(r,'refereeReviewRead')&&!Object.hasOwn(r,'refereeRulingClose'))&&
+      review.reason===CASE_REVIEW_INVALID_REASON&&h.invalidReason===CASE_REVIEW_INVALID_REASON&&
+      h.autoPause===true&&h.payload===null&&h.receipt===null&&Array.isArray(h.basis)&&h.basis.length===0&&
+      Number.isSafeInteger(h.seq)&&h.seq>=1&&h.seq<=tl.seq&&
+      Number.isSafeInteger(h.createdDay)&&h.createdDay>=0&&Number.isSafeInteger(h.day)&&
+      h.createdDay<h.day&&h.day===review.day&&Number.isSafeInteger(h.resolvedDay)&&
+      h.resolvedDay>=h.day&&h.resolvedDay===review.resolvedDay&&h.resolvedDay<=t.currentDay;
+  }
+
+  function blocksConfiguredDayReview(G) {
+    var tl=G?.timeline, reviews=tl?.pendingReview;
+    if(reviews==null)return false;
+    if(!Array.isArray(reviews))return true;
+    if(!reviews.length)return false;
+    if(G!==global.GM||!_reviewStoreIntact(tl)||!Array.isArray(tl.entries)||!Array.isArray(tl.history))return true;
+    try {
+      var t=TM.SimTime?.read(G),owner=_ordinaryReviewOwner(G,global.P);
+      return !t||t.turn!==G.turn||!Number.isSafeInteger(t.currentDay)||reviews.some(r=>!_terminalOrdinaryReview(G,tl,r,t,owner));
+    } catch (_) { return true; }
   }
 
   function consumePendingReview(G, opts) {
@@ -1499,6 +1539,7 @@
     unregisterHandler: unregisterHandler,
     listPending: listPending,
     listPendingReview: listPendingReview,
+    blocksConfiguredDayReview: blocksConfiguredDayReview,
     consumePendingReview: consumePendingReview,
     stats: stats,
     promptText: promptText

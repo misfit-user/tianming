@@ -98,6 +98,111 @@
       text:actual.label+'：'+action+'「'+l.fx.name+'」〔'+l.fx.id+'〕。现况：'+actual.text,
       entry:{ region:row.region, action:row.action, status:l.fx, reason:row.reason } };
   }
+  // A ruler's exact public local market proclamation, not a model-invented
+  // state and not a treasury operation. Preserve the receipt after natural expiry.
+  function marketPapers(g){return Array.isArray(g.edicts)?g.edicts:[];}
+  function marketReceipt(g,id){
+    var rows=Array.isArray(g._nativeMarketReceipts)&&g._nativeMarketReceipts.filter(r=>r?.origin?.edict===id);
+    return rows?.length===1?rows[0]:null;
+  }
+  function retiredMarketPaper(g,e){
+    var o=e?._nativeMarketOrigin,r=o&&marketReceipt(g,e.id),fx=r?.effect;
+    return !!(o?.schema===1&&r?.schema===1&&e.id===o.edict&&o.campaign===g._campaignId&&o.turn===e.turn&&
+      marketPapers(g).filter(x=>x?.id===e.id).length===1&&e.text===o.text&&r.origin.text===e.text&&
+      JSON.stringify(o)===JSON.stringify(r.origin)&&/^r[1-9]\d{0,9}$/.test(r.receipt)&&
+      fx?.id==='native-market:'+e.id&&fx.source==='player'&&fx.kind==='player'&&fx.name==='春市'&&
+      fx.startTurn===o.turn&&fx.startDay===o.day&&fx.expiresDay===o.day+3&&fx.econPct===.1&&fx.minxinPerTurn===0);
+  }
+  function marketPaperScope(g,e){
+    var live=global.GM,TM=global.TM,seat=Referee.Pending?.playerSeat?.(live);
+    var m=typeof e?.text==='string'&&e.text.match(/^(?:【经济】)?([\u3400-\u9fff]{2,24})开春市三日，岁入加一成。$/u);
+    var source=Referee.PublicHistory?.sourceIsUnrestricted,opts={censusPlace:true};
+    if(!m||!seat?.ruler||Writes.localLedgerOwner()?.id!==seat.f.id||!e.id||e.turn!==g.turn||e.status!=='promulgated'||
+       e.source!=='polish'||!Array.isArray(e.buildingOrderRefs)||e.buildingOrderRefs.length||
+       !Array.isArray(e._chainEffects)||e._chainEffects.length||g.playerCharacterId!==seat.a.id||
+       !g._campaignId||!g._timelineId||!source?.(e))return null;
+    var ld=Writes.placeLookup()(m[1]),matches=TM.TaxPolicy?.catalog?.(g)?.filter(x=>x.name===m[1]||x.id===m[1]);
+    var d=matches?.length===1&&matches[0].node;
+    if(!ld?.id||!d?.id||ld.id!==d.id||ld.name!==d.name||d.name!==m[1]||d.factionId!==seat.f.id||
+       !TM.RegionStatus?.tracks?.(g,d)||!source(d,opts)||!Writes.placeOwnership(ld,seat.f))return null;
+    var path=Referee.ProjectProgress?.pathProof?.(g,d,seat.f,d.name);
+    if(!path)return null;
+    var tileId=d.mapRegionId||d.mapAccounting?.logicalRegionId,tiles=Array.isArray(g.mapData?.regions)?
+      g.mapData.regions.filter(t=>tileId&&t?.id===tileId):[];
+    var claims=tileId&&tiles.length===1&&source(tiles[0],opts)&&Writes.mapAuthority(tiles[0],g.mapData,seat.f);
+    if(tileId&&!claims)return null;
+    var day=g===live?TM.SimTime?.now(g):g._tmTime?.currentDay;
+    if(!Number.isSafeInteger(day)||day<1)return null;
+    return {d,stamp:{schema:1,campaign:g._campaignId,timeline:g._timelineId,actor:seat.a.id,side:seat.f.id,
+      turn:g.turn,day,edict:e.id,text:e.text,region:d.id,
+      ownership:JSON.stringify([path,tileId,d.mapAccounting,claims,tiles[0]?.adminBinding,tiles[0]?.accountingLeafIds])}};
+  }
+  function marketOrigin(g,e){
+    return g===global.GM&&g.clock?.enabled===true?marketPaperScope(g,e)?.stamp||null:null;
+  }
+  function marketBasis(g,id,done=false){
+    var TM=global.TM,rows=marketPapers(g).filter(e=>e?.id===id),e=rows[0],local=rows.length===1&&marketPaperScope(g,e);
+    var o=e?._nativeMarketOrigin,ink=Array.isArray(g.qijuHistory)?g.qijuHistory.filter(q=>q?._edictRef===id):[];
+    var source=Referee.PublicHistory.sourceIsUnrestricted;
+    if(!local||o?.schema!==1||!source(o)||ink.length!==1||!source(ink[0])||ink[0].category!=='诏令'||
+       ink[0].time!==e.time||ink[0].turn!==e.turn||
+       ink[0].content!=='【诏书·颁行天下·第'+e.polishVersion+'次润色·'+e.styleLabel+'】\n'+e.text||
+       !(g._timelineId===o.timeline||g._parentTimelineId===o.timeline&&g._forkTurn===o.turn)||
+       JSON.stringify({...local.stamp,timeline:o.timeline})!==JSON.stringify(o))return null;
+    var d=local.d,idFx='native-market:'+id,old=d.statusEffects??[],ledger=d._fieldLedger?.status??[];
+    if(!Array.isArray(old)||old.some(x=>!x||typeof x!=='object')||!Array.isArray(ledger)||
+       g._nativeMarketReceipts!=null&&(!Array.isArray(g._nativeMarketReceipts)||g._nativeMarketReceipts.some(x=>!x?.origin?.edict)))return null;
+    var r=marketReceipt(g,id),matches=old.filter(f=>f.id===idFx||f.name==='春市'),line={turn:g.turn,delta:1,why:'状态「春市」立'};
+    if(done?(!r||!retiredMarketPaper(g,e)||matches.length!==1||old.at(-1)!==matches[0]||
+        JSON.stringify(matches[0])!==JSON.stringify(r.effect)):
+        (g._nativeMarketReceipts?.some(x=>x?.origin?.edict===id)||matches.length||TM.RegionStatus.checkedEconMult(old)<=0))return null;
+    var before=done?old.slice(0,-1):old;
+    var raw={id:idFx,kind:'player',source:'player',name:'春市',desc:'据本方原旨，开春市三日。',econPct:.1,minxinPerTurn:0,durationDays:3};
+    var fx=done?r.effect:TM.RegionStatus.normalize(raw,g);
+    var mult=fx&&TM.RegionStatus.checkedEconMult(before.concat(fx));
+    if(!fx||fx.startDay!==o.day||fx.expiresDay!==o.day+3||mult==null||mult<=TM.RegionStatus.checkedEconMult(before))return null;
+    if(done&&TM.RegionStatus.econMult(d)!==mult)return null;
+    return {d,e,o,r,raw,fx,ledger:JSON.stringify(ledger),afterLedger:JSON.stringify(ledger.concat(line).slice(-8)),
+      proof:JSON.stringify([e,ink[0],before])};
+  }
+  function marketOffer(g){
+    var current=marketPapers(g).filter(e=>e?.turn===g.turn&&e.status==='promulgated'&&
+      !retiredMarketPaper(g,e)&&!global.TM.BuildingOrders?.retiredOriginalPaper?.(g,e)&&!global.TM.TaxPolicy?.retiredOriginalPaper?.(g,e));
+    var b=current.length===1&&marketBasis(g,current[0].id);
+    return b?Object.freeze({edict:b.e.id,region:b.d.name,day:b.o.day,end:b.o.day+3,proof:b.proof,ledger:b.ledger,afterLedger:b.afterLedger}):null;
+  }
+  function marketRetained(g,offer,receipt,saved){
+    function check(world){
+      var b=marketBasis(world,offer.edict,true);
+      return b?.proof===offer.proof&&b.ledger===offer.afterLedger&&b.r.receipt===receipt;
+    }
+    return g===global.GM&&check(g)&&(saved===undefined||check(saved));
+  }
+  function openOriginalMarket(ctx,offer,receipt){
+    var TM=global.TM,ref=Referee.Turn?.current?.(ctx),g=ref?.g;
+    if(!ref?.configured?.clockWindow||ref.configured.springMarket!==offer||!/^r[1-9]\d{0,9}$/.test(receipt))return null;
+    var out=TM.AIChange?.WriteGuards?.runAtomicMutation?.(function(){
+      var b=marketBasis(g,offer.edict);
+      if(!b||b.proof!==offer.proof||b.ledger!==offer.ledger)return {ok:false};
+      var account=()=>JSON.stringify([g.guoku,g.neitang,g._publicTreasuryTransfers,g.activeProjects,g.fiscalConfig,b.d.economyBase,b.d.minxin]);
+      var before=account(),fx=TM.RegionStatus.add(b.d,b.raw,g,{strictLedger:true});
+      if(!fx||JSON.stringify(fx)!==JSON.stringify(b.fx)||account()!==before)return {ok:false};
+      var r={schema:1,origin:{...b.o},receipt,effect:{...fx}};
+      g._nativeMarketReceipts=(g._nativeMarketReceipts||[]).concat(r);
+      return marketRetained(g,offer,receipt)?{ok:true,text:offer.region+'按原旨开春市：第 '+offer.day+' 日起，至第 '+
+        offer.end+' 日止；岁入乘数加一成，未拨款。'}:{ok:false};
+    });
+    return out?.ok?out:null;
+  }
+  function filterRetiredDraft(g,value){
+    if(typeof value!=='string'||!value)return value;
+    var v=value.trim().replace(/^【经济】/,'');
+    var rows=marketPapers(g).filter(e=>e?.turn===g.turn&&e.status==='promulgated'&&
+      typeof e.text==='string'&&e.text.trim().replace(/^【经济】/,'')===v);
+    return rows.length&&rows.every(e=>retiredMarketPaper(g,e))?'':value;
+  }
+  Referee.SpringMarket={marketOrigin,marketOffer,marketRetained,openOriginalMarket,retiredMarketPaper,filterRetiredDraft};
+
   Writes.define({
     name:'regionStatus',field:'region_status_changes',
     description:'地块已有的持续境况账：立灾异/风云或消解已立的同类境况。先看 regionStatus:地块编号；可写唯一全名和所属方，' +

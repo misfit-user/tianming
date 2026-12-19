@@ -467,6 +467,12 @@ function _applyPolishedEdict(mode) {
       if(originTax)rec._nativeLandReliefOrigin=originTax;
     } catch (_) { /* Optional original proof must not affect ordinary filing. */ }
   }
+  if(status==='promulgated'&&text.includes('开春市三日，岁入加一成。')){
+    try {
+      var originMarket=window.TM?.Referee?.SpringMarket?.marketOrigin?.(GM,rec);
+      if(originMarket)rec._nativeMarketOrigin=originMarket;
+    } catch (_) { /* No optional proof must not prevent ordinary filing. */ }
+  }
   GM.edicts.push(rec);
 
   // 诏书入起居注（"诏令"分类·即时可见）

@@ -469,7 +469,7 @@ function landReliefBasis(g,id,done=false){
  return {...lane,e,o,receipt:existing[0],proof:JSON.stringify([e,ink[0],lane.stamp.scope])};
 }
 function landReliefOffer(g){
- var pending=arr(g.edicts).filter(e=>e?.turn===g.turn&&e.status==='promulgated'&&!retiredOriginalPaper(g,e)&&!TM.BuildingOrders?.retiredOriginalPaper?.(g,e));
+ var pending=arr(g.edicts).filter(e=>e?.turn===g.turn&&e.status==='promulgated'&&!retiredOriginalPaper(g,e)&&!TM.BuildingOrders?.retiredOriginalPaper?.(g,e)&&!TM.Referee?.SpringMarket?.retiredMarketPaper?.(g,e));
  var b=pending.length===1&&landReliefBasis(g,pending[0].id);
  if(!b)return null;
  var args={regionId:b.d.id,taxId:b.tax.id},plan=parse(g,b.text,args).plans;

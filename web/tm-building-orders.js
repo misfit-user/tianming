@@ -184,7 +184,7 @@
     return {o,edict,origin,proof:JSON.stringify([edict,ink[0],original,place.id,place.factionId,place.name,place.buildings||[]])};
   }
   function granaryDeferralOffer(game) {
-    var exact=(Array.isArray(game.edicts)?game.edicts:[]).filter(e=>e?.turn===game.turn&&e.status==='promulgated'&&!retiredOriginalPaper(game,e)&&!TM.TaxPolicy?.retiredOriginalPaper?.(game,e));
+    var exact=(Array.isArray(game.edicts)?game.edicts:[]).filter(e=>e?.turn===game.turn&&e.status==='promulgated'&&!retiredOriginalPaper(game,e)&&!TM.TaxPolicy?.retiredOriginalPaper?.(game,e)&&!TM.Referee?.SpringMarket?.retiredMarketPaper?.(game,e));
     var x=exact.length===1&&granaryDeferralBasis(game,exact[0].id);
     return x?Object.freeze({edict:x.edict.id,order:x.o.id,proof:x.proof,region:x.o.regionName}):null;
   }

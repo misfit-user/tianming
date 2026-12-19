@@ -986,6 +986,31 @@ async function publishLandRelief(c,mode){
  });
  return {e,assess};
 }
+async function publishSpringMarket(c,mode){
+ const g=c.GM,R=c.TM.RegionStatus,F=c.FiscalEngine;
+ g.adminHierarchy={fa:{id:'market-province',name:'甲方行省',factionId:'fa',divisions:[
+   {id:'market-a',name:'甲州',factionId:'fa',minxin:45,economyBase:{farmland:1000,commerceVolume:1000}},
+   {id:'market-b',name:'乙州',factionId:'fa',minxin:46,economyBase:{farmland:1000,commerceVolume:1000}}
+ ]}};
+ const leaves=()=>c.GM.adminHierarchy.fa.divisions,other={id:'unrelated-fair',kind:'event',name:'田间小会',desc:'原有其他境况',
+   source:'fixture',econPct:0,durationDays:9};
+ assert(R.add(leaves()[0],other,g));assert(R.add(leaves()[1],{...other,id:'neighbor-old'},g));
+ if(mode==='market-same')assert(R.add(leaves()[0],{...other,id:'old-market',name:'春市',econPct:.2},g));
+ const saved=c.document.getElementById.bind(c.document),form={value:mode==='market-mixed'?'甲州开春市三日，岁入加一成。另拨十两。':
+   '【经济】甲州开春市三日，岁入加一成。'};
+ c.document.getElementById=k=>k==='edict-polished-text'?form:saved(k);
+ c._edictEl=k=>c.document.getElementById(k);
+ const E=vm.runInContext('(function(){'+src('ui/adapter/edict.js')+';return {applyPolished,clearDraft};})()',c);
+ E.applyPolished(form.value,'replace');E.clearDraft();form.value='';
+ const e=g.edicts.at(-1),ink=g.qijuHistory.find(x=>x._edictRef===e?.id);
+ assert.equal(e.status,'promulgated');assert(ink.content.endsWith(e.text));
+ if(mode==='market-private')ink._private=true;
+ if(mode==='market-foreign')leaves()[0].controllerFactionId='fb';
+ const calc=leaf=>F.assessTax(leaf,{id:'shop',name:'商税',base:'commerceVolume',rate:.1,storeAs:'money'},
+   {game:c.GM,accountingV2:true,turnDays:1});
+ const measure=(baseline=false)=>leaves().map(d=>calc(baseline?{...d,statusEffects:d.statusEffects.filter(x=>x.id!=='native-market:'+e.id)}:d));
+ return {e,ink,leaves,measure};
+}
 async function nativeArrivalBatch(c,n,offset){
  const g=c.GM,T=c.TM.Timeline,K=c.TM.Clock;
  const now=c.TM.SimTime.now(g);
@@ -1068,6 +1093,7 @@ async function run(mode){
  if(school)seedSchools(c,g,project,publicName,privateName,mode);
  const granary=mode.startsWith('granary-')?await publishGranaryDefer(c,mode):null;
  const tax=mode.startsWith('tax-')?await publishLandRelief(c,mode):null;
+ const market=mode.startsWith('market-')?await publishSpringMarket(c,mode):null;
  Object.assign(c.P.ai,{key:'fixture-not-a-key',url:'https://offline.invalid/v1',model:'fixture'});
  c.localStorage.setItem('tm_api',JSON.stringify(c.P.ai));
  assert(c.TM.AIConversation.bindPrimary(),'the real primary binding owns only the unit fixture');
@@ -1088,7 +1114,7 @@ async function run(mode){
    if(last.role==='tool')messages.push({role:'tool',results:[{name:ms.at(-2).tool_calls[0].function.name,content:last.content}]});
    const field=!b.tools?.length&&JSON.parse(messages[0].text).ledger?.field;
    const stage=b.tools?.length?'referee-turn':field==='在办项目进度'?'referee-project-audit':
-     field==='到期原提醒签收'?'referee-clock-review-audit':field==='原旨田赋免征'?'referee-clock-tax-audit':field==='义仓原案状态'?'referee-clock-granary-audit':'referee-chronicle';
+     field==='到期原提醒签收'?'referee-clock-review-audit':field==='原旨春市'?'referee-clock-market-audit':field==='原旨田赋免征'?'referee-clock-tax-audit':field==='义仓原案状态'?'referee-clock-granary-audit':'referee-chronicle';
    const r=judge({messages,tools:(b.tools||[]).map(t=>t.function||t)}, {id:stage});
    const tool_calls=r.assistant.toolCalls.map(e=>({id:e.id,type:'function',function:{name:e.name,arguments:JSON.stringify(e.input)}}));
    return new Response(JSON.stringify({choices:[{finish_reason:tool_calls.length?'tool_calls':'stop',message:{content:r.text,tool_calls}}]}),
@@ -1116,6 +1142,74 @@ async function run(mode){
    if(mode==='review-read-other-work')seedSchools(c,g,project,publicName,privateName,mode);
  }
  let page=open();
+ if(market){
+   const invalid=['market-private','market-foreign','market-same','market-mixed'].includes(mode);
+   if(invalid){
+     assert(!desk.select(page,label),text(page.opts.content));assert.equal(wires,0);
+     assert(!g._nativeMarketReceipts?.length);assert.deepEqual((await read()).slice(0,2),[null,null]);
+     return console.log('PASS invalid original market is not offered',mode);
+   }
+   assert(desk.select(page,label),text(page.opts.content));assert.match(text(page.opts.content),/甲州春市.*第 4 日止/);
+   const before=JSON.stringify([g.guoku,g.neitang,g._publicTreasuryTransfers,g.activeProjects,g.fiscalConfig,market.leaves().map(x=>x.minxin)]);
+   const economic=market.measure();assert(economic.every(n=>n>0),JSON.stringify(economic));
+   const fact='甲州按原旨开春市：第 1 日起，至第 4 日止；岁入乘数加一成，未拨款。',matter='p/1/region/day-market';
+   const acts=[['inspectDaySpringMarket',{matter}],['openDaySpringMarket',{matter}],...
+     c.TM.Referee.Intake.dayFacets.map((_,i)=>['closeMatter',{matter:'p/1/facet/day-'+i,account:'本面只核日窗，不追加政务事实'}])];
+   let receipt,step=0;
+   const verdict=text=>({ok:true,text,assistant:{role:'assistant',text,toolCalls:[]}});
+   judge=(packet,opts)=>{
+     if(opts.id==='referee-clock-market-audit'){
+       const sent=JSON.parse(packet.messages[0].text);receipt=sent.receipt;
+       assert.equal(market.leaves()[0].statusEffects.at(-1).id,'native-market:'+market.e.id);
+       if(mode==='market-late-private')market.ink.accessPolicy='ruler';
+       assert.deepEqual(sent,{receipt,claim:fact,ledger:{field:'原旨春市',startDay:1,endDay:4,economyMultiplier:1.1,charged:false}});
+       return verdict(JSON.stringify({accept:mode!=='market-denied',receipt}));
+     }
+     if(opts.id==='referee-chronicle'){
+       assert.deepEqual(JSON.parse(packet.messages[0].text),{turn:1,rows:[{id:receipt,fact}]});
+       return verdict(JSON.stringify({order:[receipt],style:'annal'}));
+     }
+     assert.deepEqual(packet.tools.map(t=>t.name),['closeMatter','inspectDaySpringMarket','openDaySpringMarket']);
+     const next=acts[step++];
+     return !next?verdict(''):({...verdict(''),assistant:{role:'assistant',text:'',toolCalls:[{id:'market-'+step,name:next[0],input:next[1]}]}});
+   };
+   if(mode==='market-canonical'){
+     const save=db.saveManyAtomic;
+     db.saveManyAtomic=async function(...args){
+       const other=args[0][0].gameState.GM.adminHierarchy.fa.divisions[0].statusEffects.at(-1);
+       other.expiresDay++;
+       return save.apply(this,args);
+     };
+   }
+   await desk.click(page,label);assert.equal(unexpected,0,JSON.stringify(outOfScope));
+   const [mirror,primary]=await read();
+   if(['market-denied','market-canonical','market-late-private'].includes(mode)){
+     assert(wires>=3);assert.equal(mirror,null);assert.equal(primary,null);
+     assert(!c.GM._nativeMarketReceipts?.length);
+     assert(!market.leaves()[0].statusEffects.some(x=>x.name==='春市'));
+     return console.log('PASS failed market proof rolls back the original state and both slots',mode);
+   }
+   assert.equal(wires,10,JSON.stringify(desk.notices));assert.deepEqual(mirror.gameState,primary.gameState);
+   const G=primary.gameState.GM,r=G._nativeMarketReceipts[0];
+   assert.equal(G._nativeMarketReceipts.length,1);assert.equal(r.receipt,receipt);
+   assert.deepEqual([r.origin.edict,r.effect.startDay,r.effect.expiresDay,r.effect.econPct,r.effect.minxinPerTurn],[market.e.id,1,4,.1,0]);
+   assert.equal(G._aiMemory.find(n=>n._refereeDayCloseout)?._refereeDayCloseout.kind,'spring-market');
+   assert.equal(JSON.stringify([G.guoku,G.neitang,G._publicTreasuryTransfers,G.activeProjects,G.fiscalConfig,G.adminHierarchy.fa.divisions.map(x=>x.minxin)]),before);
+   assert.deepEqual(market.measure(),[Math.round(economic[0]*1.1),economic[1]]);
+   assert(await c.SaveManager.loadFromSlot(0));
+   for(let day=1;day<=4;day++){
+     if(day>1)assert((await K.stepDay(c.GM,{silent:true})).ok);
+     const baseline=market.measure(true),result=market.measure();
+     assert.equal(result[1],baseline[1]);assert(Math.abs(result[0]-baseline[0]*(day<4?1.1:1))<.01);
+     assert.equal(market.leaves()[0].statusEffects.some(x=>x.name==='春市'),day<4);
+     assert(market.leaves()[0].statusEffects.some(x=>x.name==='田间小会'));
+   }
+   const e=c.GM.edicts.find(x=>x.id===market.e.id);
+   assert(c.TM.Referee.SpringMarket.retiredMarketPaper(c.GM,e));
+   assert.equal(c.TM.EdictOutcomes.collect(c.GM,{decree:e.text},c.GM.turn).length,0);
+   assert.equal(c.GM._nativeMarketReceipts.length,1);
+   return console.log('PASS original spring market adjusts only the local assessment, seals paired saves, then expires naturally day4');
+ }
  if(tax){
    const invalid=['tax-private','tax-foreign','tax-ambiguous','tax-extra'].includes(mode);
    if(invalid){

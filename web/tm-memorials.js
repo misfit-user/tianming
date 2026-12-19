@@ -24,6 +24,15 @@ function _memPublicPaperClass(paper, allowLegacyNull=false) {
   return [paper.visibility,paper.access,paper.accessPolicy,paper.audience].every(v=>
     v===undefined||v==='public'||(allowLegacyNull&&v===null));
 }
+// These are optional corroborating identities, not alternative authority.
+function _memExplicitPetitionIdsMatch(row,senderId,recipientId){
+  return [row.fromId,row.senderId,row.authorId,row.presenterId,row.actorId,
+    row.fromCharacterId,row.senderCharacterId,row.authorCharacterId,row.presenterCharacterId,row.actorCharacterId]
+    .every(value=>value==null||value===senderId)&&
+    [row.toId,row.recipientId,row.receiverId,row.targetId,row.toCharacterId,
+      row.recipientCharacterId,row.receiverCharacterId,row.targetCharacterId]
+      .every(value=>value==null||value===recipientId);
+}
 function _memPlayerNameMap(){
   var names = {};
   function add(v) {
@@ -166,7 +175,7 @@ function _memOriginalNpcPetition(m,turn,seat,chars,receipts){
     try{signed=JSON.parse(entry.signature);}catch(_){return null;}
     if(signed?.behaviorType!=='petition'||signed.actorId!==a.id||signed.targetId!==seat.a.id)return null;
     var body=signed.content||signed.intent;
-    return typeof body==='string'&&!!body.trim()&&m.content===_npcShortText(body,'',260)?{actor:a,entry:entry}:null;
+    return typeof body==='string'&&!!body.trim()&&m.content===_npcShortText(body,'',260)?{actor:a,entry:entry,signed:signed}:null;
 }
 var _memLegacyRequests = new WeakMap();
 function _memStopLegacyGeneration(g){
@@ -1079,8 +1088,7 @@ function _memResolve(ref) {
     function sameRoute(x) {
       return x.from === sender.name && !x._invalidPresenter && !x._taskReportId && !x._taskLedgerGenerated && !x._remoteFrom &&
         _memPublicPaperClass(x,true) &&
-        [x.toId,x.recipientId].every(v => v == null || v === mine.id) &&
-        [x.fromId,x.senderId].every(v => v == null || v === sender.id) &&
+        _memExplicitPetitionIdsMatch(x,sender.id,mine.id) &&
         [x.factionId,x.organizationId].every(v => v == null || v === org.id) &&
         ![x.knownTo,x.recipientIds,x.audienceIds,x.visibleTo].some(v => v != null &&
           (!Array.isArray(v) || !v.includes(mine.id)));
@@ -1311,6 +1319,13 @@ function _memUnrestrictedRejectionRow(row){
   return _memPublicPaperClass(row)&&
     [row.knownTo,row.recipientIds,row.audienceIds,row.visibleTo].every(v=>v===undefined);
 }
+function _memLocalRejectionAddressesMatch(row,actor,recipient){
+  if(!_memExplicitPetitionIdsMatch(row,actor.id,recipient.id))return false;
+  return [row.fromName,row.senderName,row.authorName,row.presenterName,row.actorName]
+      .every(value=>value==null||value===actor.name)&&
+    [row.to,row.recipient,row.receiver,row.target,row.toName,row.recipientName,row.receiverName,row.targetName]
+      .every(value=>value==null||value===recipient.name||value===recipient.id);
+}
 function _memLocalRejectionSource(g,m,turn){
   if(g!==GM||!m||m.turn!==turn||m.type!=='政务'||m.subtype!=='公疏'||m._remoteFrom||
      m._taskReportId||m._taskLedgerGenerated||m._npcFundingRequest||m._namedOpeningHold||m._namedOpeningReopened||
@@ -1321,7 +1336,8 @@ function _memLocalRejectionSource(g,m,turn){
   var engine=typeof TM!=='undefined'?TM:null;
   var seat=engine?.Referee?.Pending?.playerSeat?.(g);
   var source=_memOriginalNpcPetition(m,turn,seat,g.chars||[],g._npcActionState?.receipts);
-  if(!source||!_memUnrestrictedRejectionRow(source.entry)||!_memUnrestrictedRejectionRow(source.entry.result)||
+  if(!source||![m,source.entry,source.entry.result,source.signed].every(row=>
+      _memUnrestrictedRejectionRow(row)&&_memLocalRejectionAddressesMatch(row,source.actor,seat.a))||
      !engine?.NPC?.DailyActivities?.canDeliver?.(source.actor,seat.a,g))return null;
   return {actor:source.actor,recipient:seat.a,receipt:source.entry};
 }

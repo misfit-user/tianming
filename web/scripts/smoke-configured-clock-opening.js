@@ -50,10 +50,11 @@ async function openFirstTitle(c){
 }
 function daySchoolJudge(c,mode,project,name){
  const matter='p/1/project/day-school',fact=name+' 18% → 20%，仍在办。';
+ const closeout='p/1/closeout/day-note';
  const agenda=[['inspectDaySchool',{matter}],['advanceDaySchool',{matter,project}],
    ['closeMatter',{matter,account:fact}],
    ...Array.from({length:5},(_,i)=>['closeMatter',{matter:'p/1/facet/day-'+i,account:'本面只核日窗，不追加政务事实'}])];
- let lastName,receipt,serial=0;
+ let lastName,receipt,serial=0,submitted=false;
  const answer=(text,toolCalls=[])=>({ok:true,text,assistant:{role:'assistant',text,toolCalls}});
  return (packet,opts)=>{
    if(opts.id==='referee-project-audit'){
@@ -67,13 +68,18 @@ function daySchoolJudge(c,mode,project,name){
      assert.deepEqual(data,{turn:1,rows:[{id:receipt,fact}]});
      return answer(JSON.stringify({order:mode==='school-history-denied'?[]:[receipt],style:'annal'}));
    }
-   assert.deepEqual(packet.tools.map(t=>t.name),['closeMatter','inspectDaySchool','advanceDaySchool']);
+   assert.deepEqual(packet.tools.map(t=>t.name),['closeMatter','inspectDaySchool','advanceDaySchool','recordDayCloseout']);
    const result=packet.messages.at(-1).results?.[0]?.content;
    if(lastName==='advanceDaySchool'){
      receipt=result.match(/^【回执 (r[1-9][0-9]*)/)?.[1];assert(receipt&&result.includes(fact),result);
    }
    if(mode==='school-audit-denied'&&lastName==='closeMatter')return answer('原据未核。');
-   const action=agenda.shift();lastName=action?.[0];
+   let action=agenda.shift();
+   if(!action&&!submitted&&mode!=='school-missing-note'){
+     submitted=true;
+     action=['recordDayCloseout',{matter:closeout,receipts:[mode==='school-bad-note'?'r999':receipt]}];
+   }
+   lastName=action?.[0];
    return action?answer('',[{name:action[0],input:action[1],id:'school-'+(++serial)}]):answer('本日窗已经查清。');
  };
 }
@@ -185,22 +191,29 @@ async function run(mode){
    const economy=JSON.stringify([g.guoku,g.neitang,g._buildingOrders,g.shijiHistory]);
    judge=daySchoolJudge(c,mode,project,publicName);
    if(mode==='school-stale-confirm')original().progress=19;
-   if(mode==='school-late-private'||mode==='school-canonical-mismatch'){
+   if(mode==='school-existing-memory'){
+     g._aiMemory=[{id:'old-ordinary',turn:1,type:'turn',content:'普通政务夹具',text:'普通政务夹具'},
+       ...Array.from({length:21},(_,i)=>({id:'prev-'+i,turn:1,type:'turn',_refereeDayCloseout:{
+         schema:1,campaign:g._campaignId,sequence:-21+i}}))];
+   }
+   if(mode==='school-late-private'||mode==='school-canonical-mismatch'||mode==='school-note-disappears'){
      const save=db.saveManyAtomic;
      db.saveManyAtomic=async function(...args){
        assert.equal(original().progress,20);
        if(mode==='school-late-private')original()._confidential=true;
-       else args[0][0].gameState.GM.activeProjects[0].progress=21;
+       else if(mode==='school-canonical-mismatch')args[0][0].gameState.GM.activeProjects[0].progress=21;
+       else args[0][0].gameState.GM._aiMemory=[];
        return save.apply(this,args);
      };
    }
    await desk.click(page,label);
    const first=await read();
    const recall=mode.startsWith('school-recall-');
-   if(mode!=='school-positive'&&!recall){
+   if(mode!=='school-positive'&&mode!=='school-existing-memory'&&!recall){
      assert.equal(first[0],null);assert.equal(first[1],null);
      assert.equal(original().progress,mode==='school-stale-confirm'?19:18);
      assert.equal(c.GM.clock.inferenceSeq,0);assert.equal(c.GM._refereeDayProjectReceipt,undefined);
+     assert(!c.GM._aiMemory?.some(row=>row?._refereeDayCloseout?.sequence===1));
      if(mode==='school-stale-confirm')assert.deepEqual(first,before);
      assert.equal(wires===0,mode==='school-stale-confirm');assert.equal(unexpected,0);
      return console.log('PASS no original school progression or native write after stale/denied evidence',mode);
@@ -209,6 +222,14 @@ async function run(mode){
      const G=record.gameState.GM,seal=G._refereeDayProjectReceipt;
      assert.deepEqual(clocks(record),[1,1,1,1]);assert.equal(G.activeProjects[0].progress,20);
      assert.equal(G.activeProjects[1].progress,18);assert.equal(G.activeProjects[0]._lastUpdated,1);
+     const notes=G._aiMemory.filter(row=>row?._refereeDayCloseout?.sequence===1);
+     assert.equal(notes.length,1);assert.equal(notes[0]._refereeDayCloseout.receipt,seal.receipt);
+     assert.equal(notes[0]._refereeDayCloseout.matter,seal.matter);
+     assert.doesNotMatch(JSON.stringify(notes),/本方在办义学|18%|20%/);
+     if(mode==='school-existing-memory'){
+       assert.equal(G._aiMemory.find(r=>r.id==='old-ordinary').text,'普通政务夹具');
+       assert.equal(G._aiMemory.filter(r=>r._refereeDayCloseout).length,20);
+     }
      assert.deepEqual([seal.project,seal.region,seal.fromDay,seal.toDay,seal.inferenceSeq,seal.before,seal.after],
        [project,'school-region',0,1,1,18,20]);assert.match(seal.receipt,/^r[1-9]/);
    }
@@ -220,11 +241,14 @@ async function run(mode){
      await c.SaveManager.exportSave(0);assert(exported,'actual portable writer');
      const copy=JSON.parse(exported);assert.equal(copy.gameState.GM.activeProjects[0].progress,20);
      assert.equal(copy.gameState.GM._refereeDayProjectReceipt,undefined);
+     assert(!copy.gameState.GM._aiMemory.some(r=>r._refereeDayCloseout));
      // A copy created by the preceding build can still carry its old local note.
      copy.gameState.GM._refereeDayProjectReceipt=first[0].gameState.GM._refereeDayProjectReceipt;
+     copy.gameState.GM._aiMemory.push(first[0].gameState.GM._aiMemory.find(r=>r._refereeDayCloseout));
      c.FileReader=class{readAsText(){this.onload({target:{result:JSON.stringify(copy)}});}};
      assert(await c.SaveManager.importSave({},2));
      assert.equal((await db.load('slot_2')).gameState.GM._refereeDayProjectReceipt,undefined);
+     assert(!(await db.load('slot_2')).gameState.GM._aiMemory.some(r=>r._refereeDayCloseout));
      assert.equal((await db.load('slot_2')).gameState.GM.activeProjects[0].progress,20);
      assert.deepEqual((await read()).slice(0,2),first.slice(0,2),'the prior original stays intact');
    }

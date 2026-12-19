@@ -180,8 +180,9 @@
   }
   function portableWorld(g,{retainConfiguredQuota=false,retainDayProject=false}={}){
     if(!obj(g))return g;
-    const strip=list=>Array.isArray(list)&&list.some(r=>obj(r)&&Object.hasOwn(r,'_refereeCloseout'))
-      ?list.filter(r=>!obj(r)||!Object.hasOwn(r,'_refereeCloseout')):list;
+    const localNote=r=>obj(r)&&(Object.hasOwn(r,'_refereeCloseout')||
+      !retainDayProject&&Object.hasOwn(r,'_refereeDayCloseout'));
+    const strip=list=>Array.isArray(list)&&list.some(localNote)?list.filter(r=>!localNote(r)):list;
     let out=g;
     const replace=(key,value)=>{
       if(value===g[key])return;

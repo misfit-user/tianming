@@ -174,17 +174,77 @@ async function fullNativeOfficeArrival(c,mode){
    requestedAmount:10,purpose:'小稿原请示用途',fromAccount:'day-office-source',toAccount:'day-office-destination',
    sourceRefs:[{kind:'document',id:'native-day-source-doc',version:1}]}];
  c.__newui={game:{perspective:()=>({previewing:false})}};
+ if(mode==='office-arrival-traditional'){
+   g._tmTurnTiming='traditional';c.TM.Clock.disable(g);
+   assert.equal(F.officeRequestPreparation(),'native-clock-required');assert.equal(F.offerOfficeDispatch(),null);
+   assert.equal((g._npcPlans||[]).length,0);return console.log('PASS explicit traditional mode does not offer an undeliverable new original');
+ }
  const offer=F.offerOfficeDispatch();assert(offer,'actual ordinary authored game can dispatch its one current public request: '+F.officeRequestPreparation());
  assert.equal(F.confirmOfficeDispatch(offer.token),'sent');
  const id=g._npcPlans.find(x=>x.id.startsWith('plan:newui-office-duty:')).id;
+ const legacyTurn=mode==='office-arrival-possessed-private-legacy'||mode.startsWith('office-return-legacy-');
+ let ordinaryId;
+ function postOrdinary(){
+   const G=c.GM,a=G.chars.find(x=>x.id===player.id),kind='native-ordinary-control';
+   const original=G.memorials.find(x=>x.id==='native-day-public-transfer'),doc=G.documents[0];
+   G.documents.push({...doc,id:kind+'-source',subjectId:kind,accessPolicy:'public'});
+   G.memorials.push({...original,id:kind,subjectId:kind,sourceRefs:[{kind:'document',id:kind+'-source',version:1}]});
+   const ordinary=F.requestPublicTransfer(a,{actionId:kind,targetId:clerk.id,organizationId:org,
+     actingPositionId:'native-clerk',appointmentId:'day-clerk',fromAccount:'day-office-source',toAccount:'day-office-destination',
+     amounts:{money:1},purpose:'对照旧式公库请示',subjectId:kind,
+     matter:{kind:'memorial',id:kind,version:1},sourceRefs:[{kind:'document',id:kind+'-source',version:1}]},true);
+   assert.equal(ordinary.outcome,'submitted',JSON.stringify(ordinary));
+   ordinaryId=ordinary.planId;
+ }
+ async function untouchedAfterNormalTurn(){
+   const G=c.GM,plans=()=>G._npcPlans,ordinary=()=>plans().find(p=>p.id===ordinaryId),protectedPlan=()=>proof(G);
+   const request=mode.startsWith('office-arrival-'),m=()=>protectedPlan().messages[request?0:1],originalId=m().id;
+   const unchanged=JSON.stringify(m()),before=JSON.stringify(G._publicTreasuryTransfers||[]);
+   const balances=JSON.stringify(G.officeTree.filter(x=>x.id.startsWith('day-office-')).map(x=>x.publicTreasury.money.stock));
+   const at=T.now(G),turn=G.turn;
+   assert.equal(m().status,'in_transit');assert.equal(ordinary().messages[0].status,'in_transit');
+   assert(!(G.letters||[]).some(x=>x.id===originalId));
+   c.P.ai={...c.P.ai,key:'offline-fixture',model:'offline-fixture'};
+   c._runPreSubmitPartyClassCalibration=async()=>{};
+   let calls=0,passes=0,advance=c.TM.NPC.ActionLedger.advance;
+   c.TM.NPC.ActionLedger.advance=function(world,options){
+     if(!options?.localOnly)passes++;
+     return advance.call(this,world,options);
+   };
+   c._endTurn_aiInfer=async(_a,_b,_c,_d,ctx)=>{
+     calls++;ctx.results.sc1={shizhengji:'普通日窗固定答复',events:[]};
+     return {shizhengji:'普通日窗固定答复',zhengwen:'原月已封存',timeRatio:0};
+   };
+   const desk=openNormalDesk(c);
+   await desk.normalAdvance();
+   assert.equal(calls,1,JSON.stringify(desk.notices));
+   assert.equal(desk.notices.filter(([topic])=>topic==='game:advanced').length,1,JSON.stringify(desk.notices));
+   assert(passes>0,'the real ordinary settlement reached its existing, non-local letter sweep');
+   assert.equal(T.now(G),at);assert.equal(G.turn,turn);
+   assert.equal(JSON.stringify(m()),unchanged,'ordinary sweep must not deliver a protected original withheld at its native boundary');
+   assert.notEqual(protectedPlan().status,'ready');assert(!(G.letters||[]).some(x=>x.id===originalId));
+   assert.equal(ordinary().messages[0].status,'delivered','ordinary sourced letters still use the stock closure');
+   assert.equal(JSON.stringify(G._publicTreasuryTransfers||[]),before);
+   assert.equal(JSON.stringify(G.officeTree.filter(x=>x.id.startsWith('day-office-')).map(x=>x.publicTreasury.money.stock)),balances);
+   for(const key of ['slot_0','autosave']){
+     const stored=(await c.TM_SaveDB.load(key)).gameState.GM;
+     const storedPlan=stored._npcPlans.find(p=>p.id===id);
+     assert.equal(storedPlan.messages[request?0:1].status,'in_transit');assert.notEqual(storedPlan.status,'ready');
+     assert(!(stored.letters||[]).some(x=>x.id===originalId));assert.equal(JSON.stringify(stored._publicTreasuryTransfers||[]),before);
+     assert.equal(stored._npcPlans.find(p=>p.id===ordinaryId).messages[0].status,'delivered');
+   }
+   console.log('PASS actual ordinary NewUI paired saves keep the native-only letter pending and deliver the actual legacy control',mode);
+ }
+
  const proof=G=>G._npcPlans.find(x=>x.id===id);
  let monthlyCalls=0;
  const monthly=c._endTurn_updateSystems;assert.equal(typeof monthly,'function');
  c._endTurn_updateSystems=function(...args){monthlyCalls++;return monthly.apply(this,args);};
- const possessedArrival=mode.startsWith('office-arrival-possessed'),privateArrival=mode.endsWith('possessed-private');
+ const possessedArrival=mode.startsWith('office-arrival-possessed'),privateArrival=mode.startsWith('office-arrival-possessed-private');
  let firstCrossing;
  for(let day=1;day<=30;day++){
    if(day===29&&possessedArrival){
+     if(legacyTurn)postOrdinary();
      assert(c.TM.Player.possess(clerk.id).ok);
      assert.equal(c.GM.playerCharacterId,clerk.id);
      assert(!nativeOfficeIntakeUI(c).visible(),'switching does not advance the original due date');
@@ -199,6 +259,7 @@ async function fullNativeOfficeArrival(c,mode){
    assert.equal(g.turn,2);assert.equal(letter.status,'in_transit');
    assert(!g.letters?.some(x=>x.id===letter.id));assert(!nativeOfficeIntakeUI(c).visible());
    assert(!firstCrossing.newMailArrived);assert.equal((g._publicTreasuryTransfers||[]).length,0);
+   if(legacyTurn)await untouchedAfterNormalTurn();
    return console.log('PASS changing to the named recipient cannot reveal an original source that ceased to be public');
  }
  if(possessedArrival){
@@ -277,14 +338,16 @@ async function fullNativeOfficeArrival(c,mode){
  if(!stays)assert(c.TM.Player.possess(player.id).ok);
  const replyRow=()=>current().messages[1];
  const mark=()=>Object.values(c.GM._npcActionState.receipts).find(r=>r?.playerOfficeAcceptance===1);
- if(mode==='office-return-unsigned')delete mark().playerOfficeAcceptance;
+ if(mode==='office-return-legacy-unsigned')delete mark().officeAcceptanceOriginal;
+ if(mode==='office-return-unsigned'||mode==='office-return-legacy-unsigned')delete mark().playerOfficeAcceptance;
  if(mode==='office-return-timing')replyRow().data.workTurns=replyRow().data.workTurns===1?2:1;
  if(mode==='office-return-content')replyRow().content='非原承办人签出的改写回函';
- if(mode==='office-return-private')c.GM.documents[0].accessPolicy='ruler';
+ if(mode==='office-return-private'||mode==='office-return-legacy-private')c.GM.documents[0].accessPolicy='ruler';
  const valid=mode==='office-return-positive'||stays||followPayment;
  const mail=id=>c.GM.letters?.filter(x=>x.id===id)||[];
  let crossing;
  while(T.now(c.GM)<60){
+   if(legacyTurn&&T.now(c.GM)===59)postOrdinary();
    crossing=await K.stepDay(c.GM,{silent:true,skipMonthly:mode==='office-return-direct'&&T.now(c.GM)===59});assert(crossing.ok);
    if(T.now(c.GM)<60){assert.equal(replyRow().status,'in_transit');assert.equal(mail(reply.id).length,0);}
  }
@@ -294,6 +357,7 @@ async function fullNativeOfficeArrival(c,mode){
  assert.equal(current().steps.length,0);assert.equal(current().messages.length,2);
  if(!valid){
    assert.equal(replyRow().status,'in_transit');assert.equal(mail(reply.id).length,0);
+   if(legacyTurn)await untouchedAfterNormalTurn();
    return console.log('PASS second native month does not deliver unbacked or no-longer-public response',mode);
  }
  assert.deepEqual([replyRow().status,replyRow().deliveredTurn,replyRow().deliveredDay,current().status],['delivered',3,60,'ready']);
@@ -715,7 +779,7 @@ async function run(mode){
  assert.deepEqual([g.turn,T.now(g),g.clock.enabled],[1,0,true]);
  assert.deepEqual(await read(),before,'the actual ordinary title must not put anything before consent');
  assert.equal(c.SaveManager.configuredPhysicalParent(g),null);
- if((mode==='office-arrival-full'||mode.startsWith('office-arrival-possessed'))||mode.startsWith('office-intake-')||mode.startsWith('office-return-')||mode.startsWith('office-pay-')){await fullNativeOfficeArrival(c,mode);assert.equal(unexpected,0,JSON.stringify(outOfScope));assert.equal(wires,0);return;}
+ if((mode==='office-arrival-full'||mode==='office-arrival-traditional'||mode.startsWith('office-arrival-possessed'))||mode.startsWith('office-intake-')||mode.startsWith('office-return-')||mode.startsWith('office-pay-')){await fullNativeOfficeArrival(c,mode);assert.equal(unexpected,0,JSON.stringify(outOfScope));assert.equal(wires,0);return;}
  const reviewRead=mode.startsWith('review-read-'),reviewGate=mode.startsWith('review-gate-'),retention=mode.startsWith('review-gate-retention');
  const sealBeforeAging=mode==='review-gate-retention',agedFresh=mode==='review-gate-retention-fresh';
  let review;

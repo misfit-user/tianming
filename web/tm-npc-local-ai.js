@@ -733,7 +733,10 @@
       : restrictedRecipient ? 'recipient-matter-unavailable'
       : proof ? 'no-recipient' : terms ? 'unverified-material' : 'missing-terms';
   }
-  function officeRequestPreparation() { return inspectOfficeRequest(null); }
+  function officeRequestPreparation() {
+    var g=root.GM;
+    return g?._tmTurnTiming==='traditional'&&g.clock?.enabled!==true?'native-clock-required':inspectOfficeRequest(null);
+  }
   var officeRequests=new WeakMap();
   function officeRequestAppointment(g,actor,a) {
     var hs=TM.OfficeHolderState,h=a?.holder;
@@ -750,17 +753,10 @@
     return row&&(row.public===true||row.visibility==='public')&&
       TM.Referee?.PublicHistory?.sourceIsUnrestricted?.(row)===true;
   }
-  function ordinaryOfficeDispatchId(actor,ref) {
-    if(typeof actor!=='string'||typeof ref?.kind!=='string'||typeof ref.id!=='string'||
-       !Number.isSafeInteger(ref.version)||ref.version<1)return null;
-    var ids=[actor,ref.kind,ref.id,String(ref.version)];
-    var id='newui-office-duty:'+ids.map(part=>part.length+':'+part).join(':');
-    return /^[A-Za-z0-9_.:/-]{1,200}$/.test(id)?id:null;
-  }
   function originalOfficeRequestScope(g,actor,p,actionId,acceptor) {
     var task=p?.task,ref=dutyRef(task?.basis?.matterRef),recipient=actorById(p?.targetId);
     if(g!==root.GM||!actor||!task||!ref||!recipient||(acceptor&&recipient!==acceptor)||
-       ordinaryOfficeDispatchId(actor.id,ref)!==actionId||
+       ledger().nativeOfficeRequestActionId(actor.id,ref)!==actionId||
        recipient._retired||recipient.retired||recipient._captured||recipient._imprisoned||recipient.imprisoned||
        recipient._missing||recipient.missing||recipient._fled||recipient._banished||recipient.banished||
        // Generic delivery's participant register is intentionally not used
@@ -813,7 +809,8 @@
   }
   function liveOfficeDispatch() {
     var g=root.GM,R=TM.Referee;
-    if(!g||g._endTurnBusy||g._endTurnCommitPending||g._loadHydrationPending||root._tmActiveLoadTransaction||
+    if(!g||g._tmTurnTiming==='traditional'&&g.clock?.enabled!==true||
+       g._endTurnBusy||g._endTurnCommitPending||g._loadHydrationPending||root._tmActiveLoadTransaction||
        root._tmWorldRollbackActive||TM.Endturn?.SaveReconcile?.archiveWritesBlocked?.()||
        TM.RefereeRehearsalStorage?.name||R?.Rehearsal?.partition?.()||
        root.__newui?.game?.perspective?.()?.previewing!==false)return null;
@@ -837,7 +834,7 @@
        p.task.basis.matterRef.id===q.ref.id))return null;
     var day=TM.SimTime?.now?.(g);
     if(!Number.isFinite(day))return null;
-    var actionId=ordinaryOfficeDispatchId(a.id,q.ref);
+    var actionId=ledger().nativeOfficeRequestActionId(a.id,q.ref);
     if(!actionId)return null;
     var proof;
     try{proof=JSON.stringify([g._campaignId,g._timelineId,day,a.id,r.id,from,to,t,q.row,records,pair,q.source.name,q.destination.name,a.name,r.name,own[0].pos.name,q.performer.pos.name]);}

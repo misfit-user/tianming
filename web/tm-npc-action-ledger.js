@@ -692,6 +692,32 @@
         expected.allowPartial===true || signedPerform.allowPartial===true);
     });
   }
+  function nativeOfficeRequestActionId(actor,ref) {
+    if(typeof actor!=='string'||typeof ref?.kind!=='string'||typeof ref.id!=='string'||
+       !Number.isSafeInteger(ref.version)||ref.version<1)return null;
+    var ids=[actor,ref.kind,ref.id,String(ref.version)];
+    var id='newui-office-duty:'+ids.map(part=>part.length+':'+part).join(':');
+    return /^[A-Za-z0-9_.:/-]{1,200}$/.test(id)?id:null;
+  }
+  function nativeOfficePostOwned(p,m,g) {
+    // Identifying an original for the legacy *deny* is deliberately weaker
+    // than authorizing its dispatch. A broken due date, changed visibility,
+    // or lost private witness does not make it ordinary mail again.
+    var rootId=typeof p.id==='string'&&p.id.startsWith('plan:newui-office-duty:')?p.id.slice(5):null;
+    if(!rootId||!m||!(m.kind==='request'||m.kind==='response'))return false;
+    var first=p.messages?.[0],book=g._npcActionState?.receipts,signed,initial=book?.[JSON.stringify([rootId,'execute'])];
+    try{signed=JSON.parse(initial?.signature);}catch(_){}
+    var owned=(sourcedOfficeDuty(signed?.task)&&nativeOfficeRequestActionId(signed.actorId,signed.task.basis?.matterRef)===rootId)||
+      [first?.data?.task,p.task].some(task=>sourcedOfficeDuty(task)&&nativeOfficeRequestActionId(p.actorId,task.basis?.matterRef)===rootId);
+    if(!owned)return false;
+    if(m.kind==='request')return m===first;
+    if(!first)return false;
+    var action='newui-office-accept:'+first.id,ack=book?.[JSON.stringify([action,'respond'])],r=ack?.result;
+    if(!ack||m!==p.messages[1])return false;
+    return r?.phase==='respond'&&r.actionId===action&&r.planId===p.id&&
+      _arr(r.operationRefs).some(x=>x?.kind==='npc_message'&&x.planId===p.id&&safeId(x.id))||
+      typeof m.id==='string'&&ack.officeAcceptanceOriginal?.reply===m.id;
+  }
   function originalOfficeRequestWitness(g,p,actor,st,legacyMail) {
     if(!p||!actor||!st?.receipts||typeof p.id!=='string'||!p.id.startsWith('plan:'))return null;
     var actionId = p.id.slice(5), slot = JSON.stringify([actionId,'execute']);
@@ -1640,7 +1666,7 @@
       if(options&&options.localOnly)return {ok:true};
       ensurePlans(g).filter(function(p){return p&&p.version===2&&!p.localActivity&&!/^(done|rejected|cancelled|failed)$/.test(p.status);}).forEach(function(p){
         p.messages.filter(function(m){return m.status==='in_transit'&&m.deliveryTurn<=_turn(g)&&
-          !(/^(delivery|feedback)$/.test(m.kind)&&requiresNativeOfficePayment(p,g));}).forEach(function(m){deliver(p,m,g);});
+          !nativeOfficePostOwned(p,m,g)&&!(/^(delivery|feedback)$/.test(m.kind)&&requiresNativeOfficePayment(p,g));}).forEach(function(m){deliver(p,m,g);});
       });
       return {ok:true};
     });
@@ -1723,6 +1749,7 @@
     commitments: commitments,
     ingest: ingest, owns: owns, defer: defer, flushDeferred: flushDeferred,
     social: social, advance: advance, deliverNativeOfficeRequests:deliverNativeOfficeRequests, planView: planView, playerRespond: playerRespond,
+    nativeOfficeRequestActionId:nativeOfficeRequestActionId,
     playerOfficeRequestCount: playerOfficeRequestCount, playerOfficeRequestProgress: playerOfficeRequestProgress,
     playerOfficeAcceptanceReceipts: playerOfficeAcceptanceReceipts,
     playerOfficeLetterReplyable: playerOfficeLetterReplyable,

@@ -57,6 +57,7 @@ export function createOffices({ root, game, profile, onPerson, role = () => ({ s
     if (status==='check-ready') dispatchOffer=O.offerPublicTransferDispatch?.()||null;
     setVisible(dispatch,!!dispatchOffer);
     const notes = {
+      'native-clock-required':'原请示须由日拍按实际到期日投递；传统回合仍可使用原有书札。',
       'no-material':'本位没有可引用的原材料。',
       'no-matter':'本位有材料，但未找到带正式用途和指向的公库事项。',
       'missing-terms':'事项缺明确用途、两库、金额或所属；不能按正文猜。',

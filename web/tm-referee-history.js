@@ -193,8 +193,129 @@
     }
     return out===receipts?g:{...g,_npcActionState:{...st,receipts:out}};
   }
+  // The two civil lanes already passed separate accounting and historian
+  // calls. Save only provenance on their own original register, never prose.
+  const dayCivilLanes={
+    'land-tax':{path:'fiscal/day-land-tax',title:'田赋蠲免'},
+    'spring-market':{path:'region/day-market',title:'三日春市'}
+  };
+  function nativeCivilItems(g,kind){
+    const market=kind==='spring-market';
+    return rows(market?g?._nativeMarketReceipts:g?.fiscalConfig?.taxPolicies)
+      .map(row=>({row,record:market?row:row?._nativeLandRelief}));
+  }
+  function civilAnnalSource(g,kind,edict){
+    const live=global.GM,TM=global.TM,seat=R.Pending?.playerSeat?.(live),lane=dayCivilLanes[kind];
+    const item=nativeCivilItems(g,kind).filter(x=>x.record?.origin?.edict===edict);
+    const row=item.length===1&&item[0].row,record=item.length===1&&item[0].record,o=record?.origin;
+    const papers=rows(g?.edicts).filter(e=>e?.id===edict),e=papers[0];
+    const ink=rows(g?.qijuHistory).filter(x=>x?._edictRef===edict),n=ink[0];
+    if(!lane||!seat?.ruler||!g?.running||!o||o.schema!==1||o.campaign!==g._campaignId||
+       g.playerCharacterId!==seat.a.id||o.actor!==seat.a.id||o.side!==seat.f.id||
+       R.Writes?.localLedgerOwner?.()?.id!==seat.f.id||papers.length!==1||ink.length!==1||
+       !sourceIsUnrestricted(row)||!sourceIsUnrestricted(record)||!sourceIsUnrestricted(o)||
+       !sourceIsUnrestricted(e)||!sourceIsUnrestricted(n)||e.status!=='promulgated'||e.source!=='polish'||
+       e.turn!==o.turn||n.turn!==o.turn||n.time!==e.time||n.category!=='诏令'||
+       n.content!=='【诏书·颁行天下·第'+e.polishVersion+'次润色·'+e.styleLabel+'】\n'+e.text||
+       !Number.isSafeInteger(o.day)||o.day<1||!Number.isSafeInteger(o.turn)||o.turn<1||o.turn>g.turn||
+       !/^r[1-9]\d{0,9}$/.test(record.receipt))return null;
+    const d=R.Writes?.placeLookup?.()?.(o.region);
+    if(!d?.id||d.id!==o.region||d.factionId!==seat.f.id||!sourceIsUnrestricted(d,{censusPlace:true})||
+       !R.Writes?.placeOwnership?.(d,seat.f))return null;
+    const plain=e.text?.replace(/^【经济】/,'');
+    let fact;
+    if(kind==='land-tax'){
+      if(!TM.TaxPolicy?.retiredOriginalPaper?.(g,e)||plain!==d.name+'免田赋一个月。'||
+         !Array.isArray(row.regionNames)||row.regionNames.length!==1||row.regionNames[0]!==d.name||row.bound!==null||
+         rows(g.fiscalConfig?.taxPolicies).filter(p=>p?.id===row.id).length!==1)return null;
+      fact='第 '+o.day+' 日，'+d.name+'依原旨登记田赋全免，原定第 '+row.endDay+' 日恢复原规。';
+    }else{
+      if(!R.SpringMarket?.retiredMarketPaper?.(g,e)||plain!==d.name+'开春市三日，岁入加一成。'||
+         !sourceIsUnrestricted(record.effect))return null;
+      const status=rows(d.statusEffects).filter(f=>f?.id===record.effect.id);
+      if(status.length>1||status.length===1&&(!sourceIsUnrestricted(status[0])||
+         JSON.stringify(status[0])!==JSON.stringify(record.effect))||
+         !status.length&&Number.isSafeInteger(live._tmTime?.currentDay)&&live._tmTime.currentDay<record.effect.expiresDay)
+        return null;
+      fact='第 '+o.day+' 日，'+d.name+'依原旨登记三日春市，岁入乘数加一成，原定第 '+record.effect.expiresDay+' 日止。';
+    }
+    return {kind,lane,record,o,edict,fact};
+  }
+  function stageNativeCivilAnnal(ctx,kind,edict,win,matter,receipt){
+    const ref=R.Turn?.current?.(ctx),selected=ref?.configured,g=ref?.g;
+    const original=kind==='land-tax'?selected?.landRelief:kind==='spring-market'?selected?.springMarket:null;
+    const confirmed=kind==='land-tax'?selected?.clockPhase?.landTaxReceipt:selected?.clockPhase?.marketReceipt;
+    if(!selected||selected.clockWindow!==win||original?.edict!==edict||confirmed!==receipt)return null;
+    const x=g===global.GM&&civilAnnalSource(g,kind,edict);
+    if(!x||x.record.annal!==undefined||x.o.day!==win?.toDay||x.o.turn!==win.turn||x.record.receipt!==receipt||
+       matter!=='p/'+win.turn+'/'+x.lane.path||!Number.isSafeInteger(win.inferenceSeq))return null;
+    const seal=Object.freeze({schema:1,kind,campaign:g._campaignId,timeline:g._timelineId,originalTimeline:x.o.timeline,actor:x.o.actor,side:x.o.side,
+      turn:x.o.turn,day:x.o.day,sequence:win.inferenceSeq+1,matter,receipt,edict});
+    x.record.annal=seal;
+    return seal;
+  }
+  function civilCloseout(g,seal){
+    const bank=rows(g?._aiMemory).filter(n=>n?.id==='referee-day-closeout:'+seal.sequence||
+      n?._refereeDayCloseout?.campaign===seal.campaign&&n?._refereeDayCloseout?.sequence===seal.sequence);
+    if(!bank.length)return g.clock?.inferenceSeq-seal.sequence>=20;
+    const proof=bank.length===1&&bank[0]._refereeDayCloseout;
+    return !!(proof?.schema===1&&proof.campaign===seal.campaign&&proof.timeline===seal.timeline&&
+      proof.kind===seal.kind&&proof.sequence===seal.sequence&&proof.toDay===seal.day&&
+      proof.matter===seal.matter&&proof.receipt===seal.receipt&&Array.isArray(proof.checked)&&proof.checked.length===5&&
+      new Set(proof.checked).size===5&&proof.checked.every(r=>/^r[1-9]\d{0,9}$/.test(r)&&r!==seal.receipt));
+  }
+  function validCivilAnnal(g,x,seal){
+    // Physical reopen forks the active timeline, not the original register
+    // or seal. Historic identity remains tied to the unchanged original
+    // paper and identical closeout; imported copies lose the seal.
+    return !!(x&&seal?.schema===1&&sourceIsUnrestricted(seal)&&seal.kind===x.kind&&seal.campaign===x.o.campaign&&
+      seal.actor===x.o.actor&&seal.side===x.o.side&&seal.day===x.o.day&&seal.turn===x.o.turn&&seal.edict===x.edict&&
+      seal.receipt===x.record.receipt&&seal.matter==='p/'+x.o.turn+'/'+x.lane.path&&
+      seal.originalTimeline===x.o.timeline&&typeof seal.timeline==='string'&&seal.timeline!==''&&
+      Number.isSafeInteger(seal.sequence)&&seal.sequence>0&&seal.sequence<=g.clock?.inferenceSeq&&
+      seal.day<=g.clock?.lastInferenceDay&&civilCloseout(g,seal));
+  }
+  function nativeCivilAnnalRetained(g,seal,saved){
+    function check(world){
+      const x=civilAnnalSource(world,seal.kind,seal.edict);
+      return world._timelineId===seal.timeline&&validCivilAnnal(world,x,seal)&&JSON.stringify(x.record.annal)===JSON.stringify(seal);
+    }
+    return !!(g===global.GM&&seal&&check(g)&&(saved===undefined||check(saved)));
+  }
+  function readNativeCivilAnnals(g){
+    const TM=global.TM;
+    if(!g||g!==global.GM||!g.running||g.busy||g._endTurnBusy||g._endTurnCommitPending||g._loadHydrationPending||
+       g._clockMonthlyBusy||global._tmActiveLoadTransaction||global._tmWorldRollbackActive||
+       global.__newui?.game?.perspective?.()?.previewing!==false||TM.RefereeRehearsalStorage?.name||
+       R.Rehearsal?.partition?.()||TM.Endturn?.SaveReconcile?.archiveWritesBlocked?.())return [];
+    const items=Object.keys(dayCivilLanes).flatMap(kind=>nativeCivilItems(g,kind).filter(x=>x.record?.annal).map(x=>({kind,...x})));
+    const out=[];
+    for(const {kind,record} of items){
+      const a=record.annal,x=civilAnnalSource(g,kind,record.origin?.edict);
+      if(x?.record!==record||!validCivilAnnal(g,x,a)||items.filter(it=>it.record.annal.sequence===a.sequence).length!==1)continue;
+      out.push({id:'native-civil-annal:'+a.sequence,day:a.day,turn:a.turn,title:x.lane.title,text:x.fact});
+    }
+    return out.sort((a,b)=>b.day-a.day).slice(0,20);
+  }
+  function stripNativeCivilAnnalProofs(g){
+    const book=g?.fiscalConfig,taxes=book?.taxPolicies,markets=g?._nativeMarketReceipts;
+    function strip(rec){
+      if(!obj(rec)||!Object.hasOwn(rec,'annal'))return rec;
+      const {annal,...original}=rec;
+      return original;
+    }
+    let out=g;
+    if(rows(taxes).some(row=>obj(row?._nativeLandRelief)&&Object.hasOwn(row._nativeLandRelief,'annal')))
+      out={...out,fiscalConfig:{...book,taxPolicies:taxes.map(row=>{
+        const shown=strip(row?._nativeLandRelief);
+        return shown===(row?._nativeLandRelief)?row:{...row,_nativeLandRelief:shown};
+      })}};
+    if(rows(markets).some(row=>obj(row)&&Object.hasOwn(row,'annal')))
+      out={...out,_nativeMarketReceipts:markets.map(strip)};
+    return out;
+  }
   function stripNativeAnnalProofs(g){
-    let out=stripNativeOfficeAnnalProof(g);
+    let out=stripNativeCivilAnnalProofs(stripNativeOfficeAnnalProof(g));
     if(obj(out)&&Object.hasOwn(out,'_refereeMonthSchoolCarry')){
       const {_refereeMonthSchoolCarry,...ordinary}=out;
       out=ordinary;
@@ -323,5 +444,5 @@
       global.TM.PoliticalActions?.hasRefereeCustody(p))out.add(p.sourceId+':0');
     return out;
   }
-  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,stripNativeAnnalProofs,hasConfiguredQuotaAudit,withdrawConfiguredQuotaAudits,isCourierReply,isCourierReplyCue,restrictedActions,privateAnnal,stagePersonal,personalRetained,readPersonal,sourceIsUnrestricted};
+  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,stripNativeAnnalProofs,hasConfiguredQuotaAudit,withdrawConfiguredQuotaAudits,isCourierReply,isCourierReplyCue,restrictedActions,privateAnnal,stagePersonal,personalRetained,readPersonal,sourceIsUnrestricted,stageNativeCivilAnnal,nativeCivilAnnalRetained,readNativeCivilAnnals};
 })(typeof window!=='undefined'?window:globalThis);

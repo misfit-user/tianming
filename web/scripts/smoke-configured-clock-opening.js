@@ -1011,6 +1011,33 @@ async function publishSpringMarket(c,mode){
  const measure=(baseline=false)=>leaves().map(d=>calc(baseline?{...d,statusEffects:d.statusEffects.filter(x=>x.id!=='native-market:'+e.id)}:d));
  return {e,ink,leaves,measure};
 }
+function civilArchive(c,desk){
+ c.__newui={game:{perspective:desk.perspective}};
+ const catalog=vm.runInContext('(function(turnTag,distinctVol){'+src('ui/adapter/archive.js')+';return catalog;})',c)(String,x=>x);
+ return ()=>catalog().filter(x=>x.type==='民生原据入史');
+}
+async function civilPortable(c,db,read,originalPair,archives,kind,expected){
+ const find=world=>kind==='land-tax'?world?.fiscalConfig?.taxPolicies?.[0]?._nativeLandRelief:world?._nativeMarketReceipts?.[0];
+ assert.equal(archives().length,1);
+ let exported;
+ c.TM.fileExport={saveJsonParts(parts){exported=parts.join('');return Promise.resolve({mode:'download'});}};
+ await c.SaveManager.exportSave(0);assert(exported);
+ const copy=JSON.parse(exported),kept=find(copy.gameState.GM);
+ assert.equal(kept.receipt,expected.receipt);assert.equal(kept.annal,undefined);
+ assert.equal(copy.gameState.GM.edicts.find(e=>e.id===expected.edict)?.status,'promulgated');
+ if(kind==='land-tax')assert.equal(copy.gameState.GM.fiscalConfig.taxPolicies[0].value,0);
+ else assert(copy.gameState.GM.adminHierarchy.fa.divisions[0].statusEffects.some(f=>f.id===kept.effect.id));
+ kept.annal=expected; // A preceding or third-party edition may still carry a local annotation.
+ copy.gameState.GM._aiMemory.push(originalPair[0].gameState.GM._aiMemory.find(n=>n._refereeDayCloseout));
+ c.FileReader=class{readAsText(){this.onload({target:{result:JSON.stringify(copy)}});}};
+ assert(await c.SaveManager.importSave({},2));
+ const imported=(await db.load('slot_2')).gameState.GM;
+ assert.equal(find(imported).receipt,expected.receipt);assert.equal(find(imported).annal,undefined);
+ assert(!imported._aiMemory.some(n=>n._refereeDayCloseout));
+ assert.deepEqual((await read()).slice(0,2),originalPair,'portable projection does not rewrite original pair');
+ assert(await c.SaveManager.loadFromSlot(2));assert.equal(archives().length,0);
+ assert(await c.SaveManager.loadFromSlot(0));assert.equal(archives().length,1);
+}
 async function nativeArrivalBatch(c,n,offset){
  const g=c.GM,T=c.TM.Timeline,K=c.TM.Clock;
  const now=c.TM.SimTime.now(g);
@@ -1143,6 +1170,7 @@ async function run(mode){
  }
  let page=open();
  if(market){
+   const archives=civilArchive(c,desk);assert.equal(archives().length,0);
    const invalid=['market-private','market-foreign','market-same','market-mixed'].includes(mode);
    if(invalid){
      assert(!desk.select(page,label),text(page.opts.content));assert.equal(wires,0);
@@ -1167,36 +1195,46 @@ async function run(mode){
      }
      if(opts.id==='referee-chronicle'){
        assert.deepEqual(JSON.parse(packet.messages[0].text),{turn:1,rows:[{id:receipt,fact}]});
-       return verdict(JSON.stringify({order:[receipt],style:'annal'}));
+       return verdict(JSON.stringify({order:[mode==='market-annal-wrong'?'r999':receipt],style:'annal'}));
      }
      assert.deepEqual(packet.tools.map(t=>t.name),['closeMatter','inspectDaySpringMarket','openDaySpringMarket']);
      const next=acts[step++];
      return !next?verdict(''):({...verdict(''),assistant:{role:'assistant',text:'',toolCalls:[{id:'market-'+step,name:next[0],input:next[1]}]}});
    };
-   if(mode==='market-canonical'){
+   if(mode==='market-canonical'||mode==='market-annal-missing'){
      const save=db.saveManyAtomic;
      db.saveManyAtomic=async function(...args){
-       const other=args[0][0].gameState.GM.adminHierarchy.fa.divisions[0].statusEffects.at(-1);
-       other.expiresDay++;
+       const canonical=args[0][0].gameState.GM;
+       if(mode==='market-annal-missing')delete canonical._nativeMarketReceipts[0].annal;
+       else canonical.adminHierarchy.fa.divisions[0].statusEffects.at(-1).expiresDay++;
        return save.apply(this,args);
      };
    }
    await desk.click(page,label);assert.equal(unexpected,0,JSON.stringify(outOfScope));
    const [mirror,primary]=await read();
-   if(['market-denied','market-canonical','market-late-private'].includes(mode)){
+   if(['market-denied','market-canonical','market-late-private','market-annal-missing','market-annal-wrong'].includes(mode)){
      assert(wires>=3);assert.equal(mirror,null);assert.equal(primary,null);
-     assert(!c.GM._nativeMarketReceipts?.length);
+     assert(!c.GM._nativeMarketReceipts?.length);assert.equal(archives().length,0);
      assert(!market.leaves()[0].statusEffects.some(x=>x.name==='春市'));
      return console.log('PASS failed market proof rolls back the original state and both slots',mode);
    }
    assert.equal(wires,10,JSON.stringify(desk.notices));assert.deepEqual(mirror.gameState,primary.gameState);
+   assert.equal(archives().length,1);assert.equal(archives()[0].when,'第 1 日');
+   assert.match(archives()[0].text,/第 1 日.*春市.*第 4 日止/);assert(archives()[0].privateLocal);
    const G=primary.gameState.GM,r=G._nativeMarketReceipts[0];
    assert.equal(G._nativeMarketReceipts.length,1);assert.equal(r.receipt,receipt);
    assert.deepEqual([r.origin.edict,r.effect.startDay,r.effect.expiresDay,r.effect.econPct,r.effect.minxinPerTurn],[market.e.id,1,4,.1,0]);
    assert.equal(G._aiMemory.find(n=>n._refereeDayCloseout)?._refereeDayCloseout.kind,'spring-market');
    assert.equal(JSON.stringify([G.guoku,G.neitang,G._publicTreasuryTransfers,G.activeProjects,G.fiscalConfig,G.adminHierarchy.fa.divisions.map(x=>x.minxin)]),before);
    assert.deepEqual(market.measure(),[Math.round(economic[0]*1.1),economic[1]]);
-   assert(await c.SaveManager.loadFromSlot(0));
+   if(mode==='market-annal-copy')await civilPortable(c,db,read,[mirror,primary],archives,'spring-market',r.annal);
+   else assert(await c.SaveManager.loadFromSlot(0));
+   assert.equal(archives().length,1);
+   if(mode==='market-annal-privacy'){
+     const effect=market.leaves()[0].statusEffects.find(n=>n.id===r.effect.id);
+     effect._confidential=true;assert.equal(archives().length,0);delete effect._confidential;
+     assert.equal(archives().length,1);
+   }
    for(let day=1;day<=4;day++){
      if(day>1)assert((await K.stepDay(c.GM,{silent:true})).ok);
      const baseline=market.measure(true),result=market.measure();
@@ -1207,10 +1245,24 @@ async function run(mode){
    const e=c.GM.edicts.find(x=>x.id===market.e.id);
    assert(c.TM.Referee.SpringMarket.retiredMarketPaper(c.GM,e));
    assert.equal(c.TM.EdictOutcomes.collect(c.GM,{decree:e.text},c.GM.turn).length,0);
-   assert.equal(c.GM._nativeMarketReceipts.length,1);
+   assert.equal(c.GM._nativeMarketReceipts.length,1);assert.equal(archives().length,1);
+   assert.equal(archives()[0].when,'第 1 日');
+   if(mode==='market-annal-next'){
+     const held=structuredClone(c.GM._nativeMarketReceipts),neutral=configuredDayJudge(c,1,4,'',1);
+     judge=(packet,opts)=>{
+       assert(!JSON.stringify(packet).includes('登记三日春市'),'a past archive entry is not new historian or model input');
+       return neutral(packet,opts);
+     };
+     const next=open();assert(desk.select(next,label),text(next.opts.content));await desk.click(next,label);
+     assert.equal(wires,17);assert.equal(archives().length,1);
+     assert.deepEqual(structuredClone(c.GM._nativeMarketReceipts),held);
+     const latest=await read();assert.deepEqual(latest[0].gameState,latest[1].gameState);
+     assert.equal(latest[0].gameState.GM.clock.inferenceSeq,2);
+   }
    return console.log('PASS original spring market adjusts only the local assessment, seals paired saves, then expires naturally day4');
  }
  if(tax){
+   const archives=civilArchive(c,desk);assert.equal(archives().length,0);
    const invalid=['tax-private','tax-foreign','tax-ambiguous','tax-extra'].includes(mode);
    if(invalid){
      assert(!desk.select(page,label),text(page.opts.content));assert.equal(wires,0);
@@ -1236,27 +1288,31 @@ async function run(mode){
      }
      if(opts.id==='referee-chronicle'){
        assert.deepEqual(JSON.parse(packet.messages[0].text),{turn:1,rows:[{id:receipt,fact}]});
-       return verdict(JSON.stringify({order:[receipt],style:'annal'}));
+       return verdict(JSON.stringify({order:[mode==='tax-annal-wrong'?'r999':receipt],style:'annal'}));
      }
      assert.deepEqual(packet.tools.map(t=>t.name),['closeMatter','inspectDayLandTax','applyDayLandTax']);
      const next=acts[step++];
      return !next?verdict(''):({...verdict(''),assistant:{role:'assistant',text:'',toolCalls:[{id:'land-tax-'+step,name:next[0],input:next[1]}]}});
    };
-   if(mode==='tax-canonical'){
+   if(mode==='tax-canonical'||mode==='tax-annal-missing'){
      const save=db.saveManyAtomic;
      db.saveManyAtomic=async function(...args){
-       args[0][0].gameState.GM.fiscalConfig.taxPolicies[0].endDay=32;
+       const p=args[0][0].gameState.GM.fiscalConfig.taxPolicies[0];
+       if(mode==='tax-annal-missing')delete p._nativeLandRelief.annal;
+       else p.endDay=32;
        return save.apply(this,args);
      };
    }
    await desk.click(page,label);assert.equal(unexpected,0,JSON.stringify(outOfScope));
    const [mirror,primary]=await read();
-   if(['tax-denied','tax-canonical','tax-late-private'].includes(mode)){
+   if(['tax-denied','tax-canonical','tax-late-private','tax-annal-missing','tax-annal-wrong'].includes(mode)){
      assert(wires>=3);assert.equal(mirror,null);assert.equal(primary,null);
-     assert.equal(c.GM.fiscalConfig.taxPolicies?.length||0,0);assert.equal(amounts(c.GM),before);
+     assert.equal(c.GM.fiscalConfig.taxPolicies?.length||0,0);assert.equal(amounts(c.GM),before);assert.equal(archives().length,0);
      return console.log('PASS second check or canonical tax mismatch rolls back both save slots and policy',mode);
    }
    assert.equal(wires,10,JSON.stringify(desk.notices));assert.deepEqual(mirror.gameState,primary.gameState);
+   assert.equal(archives().length,1);assert.equal(archives()[0].when,'第 1 日');assert(archives()[0].privateLocal);
+   assert.match(archives()[0].text,/第 1 日.*田赋全免.*第 31 日恢复原规/);
    const G=primary.gameState.GM,[policy]=G.fiscalConfig.taxPolicies;
    assert.equal(G.fiscalConfig.taxPolicies.length,1);assert.equal(amounts(G),before);
    assert.deepEqual([policy.sourceId,policy.taxKind,policy.operation,policy.value,policy.startDay,policy.endDay],
@@ -1264,7 +1320,27 @@ async function run(mode){
    assert.deepEqual(Array.from(policy.regionKeys),['tax-a']);assert.deepEqual(Array.from(policy.taxIds),['land']);
    assert.deepEqual(tax.assess(),[0,base[1],base[2]]);
    assert.equal(G._aiMemory.find(n=>n._refereeDayCloseout)?._refereeDayCloseout.kind,'land-tax');
-   assert(await c.SaveManager.loadFromSlot(0));
+   assert(!G.shijiHistory?.some(x=>JSON.stringify(x).includes(archives()[0].text)));
+   if(mode==='tax-annal-copy')await civilPortable(c,db,read,[mirror,primary],archives,'land-tax',policy._nativeLandRelief.annal);
+   else assert(await c.SaveManager.loadFromSlot(0));
+   assert.equal(archives().length,1);
+   if(mode==='tax-annal-privacy'){
+     desk.borrow(true);assert.equal(archives().length,0);desk.borrow(false);assert.equal(archives().length,1);
+     const cur=c.GM,ink=cur.qijuHistory.find(x=>x._edictRef===tax.e.id),e=cur.edicts.find(x=>x.id===tax.e.id),p=cur.fiscalConfig.taxPolicies[0];
+     for(const source of [ink,e,p,p._nativeLandRelief,p._nativeLandRelief.annal]){
+       // Loaded objects are mutable; known policy restrictions remove only the view.
+       source.accessPolicy='ruler';assert.equal(archives().length,0);delete source.accessPolicy;assert.equal(archives().length,1);
+     }
+     cur.edicts.push({...e});assert.equal(archives().length,0);cur.edicts.pop();assert.equal(archives().length,1);
+     const good=p._nativeLandRelief.annal;p._nativeLandRelief.annal={...good,receipt:'r999'};
+     assert.equal(archives().length,0);p._nativeLandRelief.annal=good;
+     delete p._nativeLandRelief.annal;assert.equal(archives().length,0,'old save with original policy but no audited historian stamp does not backfill');
+     p._nativeLandRelief.annal=good;assert.equal(archives().length,1);
+     const old=c.GM._aiMemory.find(x=>x._refereeDayCloseout)._refereeDayCloseout;
+     const checked=old.checked;old.checked='r3-r4';assert.equal(archives().length,0);
+     old.checked=checked;assert.equal(archives().length,1);
+
+   }
    const reopened=tax.assess(true);assert(reopened.every(v=>v>0));assert.deepEqual(tax.assess(),[0,...reopened.slice(1)]);
    assert(c.TM.TaxPolicy.retiredOriginalPaper(c.GM,c.GM.edicts.find(e=>e.id===tax.e.id)));
    const old=c.GM.edicts.find(e=>e.id===tax.e.id);
@@ -1278,7 +1354,7 @@ async function run(mode){
      if(d===30)assert.equal(tax.assess()[0],0);
    }
    assert(tax.assess()[0]>0);assert(!c.TM.TaxPolicy.active(c.GM,c.GM.fiscalConfig.taxPolicies[0]));
-   assert.equal(c.GM.fiscalConfig.taxPolicies.length,1);
+   assert.equal(c.GM.fiscalConfig.taxPolicies.length,1);assert.equal(archives().length,1);assert.equal(archives()[0].when,'第 1 日');
    return console.log('PASS original land relief seals, reopens, remains narrowly effective and expires on the actual next month');
  }
  if(granary){

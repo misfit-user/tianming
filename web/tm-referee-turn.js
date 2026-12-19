@@ -1186,6 +1186,11 @@
       rollover?{kind:'school-carry',matter:'p/'+ref.turn+'/closeout/day-school-carry',receipt:scope.schoolCarry.receipt}:
       {kind:'facets',matter:'p/'+ref.turn+'/closeout/day-note',receipt:null};
     scope.note=appendDayNote(ref,win,source,checked);
+    if(landRelief||springMarket){
+      scope.civilAnnal=R.PublicHistory.stageNativeCivilAnnal(ctx,source.kind,(landRelief||springMarket).edict,
+        win,source.matter,source.receipt);
+      if(!scope.civilAnnal)throw message('REFEREE_SOURCE_CHANGED','合法民生原据未能入史，日窗不封存。');
+    }
     scope.phase='verified';
     // The native clock consumes the exact token, then the original dual-slot
     // commit decides whether this cursor is durable. Never advance the date.
@@ -1517,6 +1522,9 @@
       if(ref.configured.springMarket&&(!day.audited||
          !R.SpringMarket.marketRetained(ref.g,ref.configured.springMarket,ref.configured.clockPhase.marketReceipt,canonical)))
         throw message('REFEREE_SOURCE_CHANGED','春市原旨、地方原账或收据已变，未提交。');
+      if((ref.configured.landRelief||ref.configured.springMarket)&&
+         !R.PublicHistory.nativeCivilAnnalRetained(ref.g,day.civilAnnal,canonical))
+        throw message('REFEREE_SOURCE_CHANGED','民生原据入史签在真实封盘前改变，日窗不提交。');
       if(ref.configured.dayProject){
         const {projectProof:p,seal}=ref.configured.clockPhase;
         const rows=canonical&&Array.isArray(canonical.activeProjects)?canonical.activeProjects.filter(x=>x?.id===p?.id):[];

@@ -447,8 +447,8 @@ function retiredOriginalPaper(g,e){
    JSON.stringify(seal.origin)===JSON.stringify(origin)&&p.id===seal.policy&&
    p.issuedTurn===origin.turn&&p.startDay===origin.day&&p.endDay===origin.day+30&&p.factionId===origin.side&&
    p.status==='active'&&p.evidenceType==='tax_policy_registered'&&p.taxKind==='land'&&p.operation==='scale'&&p.value===0&&
-   p.text===e.text.replace(/^【经济】/,'')&&p.taxIds?.length===1&&p.taxIds[0]===origin.tax&&
-   p.regionKeys?.includes(origin.region);
+   p.text===e.text.replace(/^【经济】/,'')&&Array.isArray(p.taxIds)&&p.taxIds.length===1&&p.taxIds[0]===origin.tax&&
+   Array.isArray(p.regionKeys)&&p.regionKeys.includes(origin.region);
 }
 function listEdict(g,id){return arr(g.edicts).filter(row=>row?.id===id);}
 function landReliefBasis(g,id,done=false){

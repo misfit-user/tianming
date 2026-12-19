@@ -2901,18 +2901,18 @@
     },
     {
       "path": "bundled-scenarios/manifest.js",
-      "sha256": "fcef21c461565b1f041a5342fe637adc76edb198df3be7fc98614a61641698d6",
+      "sha256": "6c919749f313785b6b8d3dbc6f230356ed86143c2b99ada64f99ebf0ff2a01fd",
       "size": 650106
     },
     {
       "path": "bundled-scenarios/manifest.json",
-      "sha256": "dcbd743aa42b6b67f9def9c7a21d204762c34d252dc0dda5ebec0f3b744a7703",
+      "sha256": "8804d00d967b605f817274e3037ebe550ce806acb8b652551f774106971df159",
       "size": 650976
     },
     {
       "path": "bundled-scenarios/天启七年·九月（官方）.json",
-      "sha256": "8b23a7de0c996073a7712eb578275443c1462f22c3cf687da63a28c7bfffc7dd",
-      "size": 16573085
+      "sha256": "23ed3f49e3a8aea6820dd532b009de8dbae51d9d165c96422514542242ec6c72",
+      "size": 16742898
     },
     {
       "path": "bundled-scenarios/晚唐·开成五年（官方）.json",
@@ -2931,7 +2931,7 @@
     },
     {
       "path": "data/maps/scenario-library/index.json",
-      "sha256": "283c9674dc4760882e78992528714569d50f3304a1bacd1bd13a54bfd3aeaa68",
+      "sha256": "a43b6a142ac1274b28db7b012fc338cefa698b505de1ad4d19d1fd4c3fa2fcbf",
       "size": 2410
     },
     {
@@ -2946,7 +2946,7 @@
     },
     {
       "path": "data/maps/scenario-library/sc-tianqi7-1627.json",
-      "sha256": "4a947297c63a8737808fbf8c451d03170f97210c5b89bb4952cab4f9a1f2489b",
+      "sha256": "cccb625d0a4c56f17ec5c9896bdc626ad7915fd63c276f0afadddc2ba0a8d7c7",
       "size": 1486190
     },
     {
@@ -3911,8 +3911,8 @@
     },
     {
       "path": "preview/scenario-editor-reset-data.js",
-      "sha256": "72ec71983dc89ceccad3fe4f9bcebb18ce038610826cc8194e98b75ab2a400a8",
-      "size": 10236382
+      "sha256": "c83ffa27bf3a1fa5550a3896d42cdac9e83cb5f443492deb4233be08a423e429",
+      "size": 10422552
     },
     {
       "path": "preview/scenario-editor-reset-preview.html",
@@ -3946,8 +3946,8 @@
     },
     {
       "path": "scenarios/tianqi7-1627.js",
-      "sha256": "17a191768fdd42b7dce45c279949d77fdb2cb9014b1210792a2080f7b7367c24",
-      "size": 10219838
+      "sha256": "6ea57cf638bf7a55c25b95c4b0d82f2fef3c433bfc78383c4a41527371ad7fea",
+      "size": 10406008
     },
     {
       "path": "schemas/sc1.schema.json",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "a2b7a528318810f3641950a9e195edb793215236b1910f61404590cd9d3179b4",
+      "sha256": "ec07b2e8b2ec9eafa39eea9d812626886d185bdb8c697ce5be516793b38b7a21",
       "size": 180101
     },
     {

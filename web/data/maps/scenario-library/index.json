@@ -21,11 +21,11 @@
       },
       "source": {
         "path": "scenarios/天启七年·九月（官方）.json",
-        "sha256": "f4fc62dd302a349f18e3be07973637e3ed03180992b316ce5410488b49b7b4a9"
+        "sha256": "21800c1b74183360d88f5180001382a4051cf1cf3d353edf5ccaf0764dce0495"
       },
       "filename": "sc-tianqi7-1627.json",
       "bytes": 1486190,
-      "sha256": "4a947297c63a8737808fbf8c451d03170f97210c5b89bb4952cab4f9a1f2489b"
+      "sha256": "cccb625d0a4c56f17ec5c9896bdc626ad7915fd63c276f0afadddc2ba0a8d7c7"
     },
     {
       "id": "sc-tang840-840",

@@ -211,6 +211,9 @@
     return (async()=>{
       const {g,campaign,timeline}=selected.raw;
       try{
+        // A legacy supplement queued before consent cannot send a retry or
+        // replace the original docket during (or after restoring) this turn.
+        global._memStopLegacyGeneration?.(g);
         const parent=global.SaveManager?.configuredPhysicalParent?.(g);
         selected.archiveFence=await global.TM_SaveDB?.captureConfiguredTurnFence?.({
           campaignId:campaign,timelineId:timeline,turn:selected.turn,archiveParent:parent?.timeline,archiveSource:parent?.token

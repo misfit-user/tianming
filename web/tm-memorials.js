@@ -152,7 +152,19 @@ function _memPendingSubmittedNpcPetitions(){
     return typeof body==='string'&&!!body.trim()&&m.content===_npcShortText(body,'',260);
   }));
 }
+var _memLegacyRequests = new WeakMap();
+function _memStopLegacyGeneration(g){
+  var requests=_memLegacyRequests.get(g);
+  _memLegacyRequests.delete(g);
+  requests?.forEach(function(request){request.abort();});
+}
+function _memConfiguredRefresh(g){
+  return typeof TM!=='undefined' && TM.Referee?.Turn?.configuredLocalSupplements?.(g)===true;
+}
 function generateMemorials(keepRefereePetitions){
+  // Configured trials use the player's real archive. Paint what the native
+  // engine has already delivered without replacing, deduplicating or proving it.
+  if(_memConfiguredRefresh(GM)){renderMemorials();return;}
   var isolatedRefresh=keepRefereePetitions===true && typeof TM!=='undefined' &&
     TM.Referee?.Rehearsal?.ownsView(GM,P)===true;
   // tokens 预算 16000·原 2-4 份奏疏利用不足·按 tokens 量力而为生成更多
@@ -177,6 +189,13 @@ function generateMemorials(keepRefereePetitions){
 }
 
 async function genMemorialsAI(count){
+  if(_memConfiguredRefresh(GM))return;
+  var _memAbort=typeof AbortController==='function'?new AbortController():null;
+  var _memRequests=_memLegacyRequests.get(GM);
+  if(_memAbort){
+    if(!_memRequests){_memRequests=new Set();_memLegacyRequests.set(GM,_memRequests);}
+    _memRequests.add(_memAbort);
+  }
   var _memSession = {
     gmRef: GM,
     sid: GM && GM.sid,
@@ -184,7 +203,8 @@ async function genMemorialsAI(count){
     startEpoch: (typeof window !== 'undefined') ? window._tmStartPrewarmEpoch : undefined
   };
   function _memSessionCurrent(){
-    return typeof GM !== 'undefined' && GM === _memSession.gmRef && GM.sid === _memSession.sid && GM.turn === _memSession.turn
+    return !_memAbort?.signal.aborted && typeof GM !== 'undefined' &&
+      GM === _memSession.gmRef && GM.sid === _memSession.sid && GM.turn === _memSession.turn && !_memConfiguredRefresh(GM)
       && (_memSession.startEpoch == null || typeof window === 'undefined' || window._tmStartPrewarmEpoch === _memSession.startEpoch);
   }
   try{
@@ -634,6 +654,7 @@ async function genMemorialsAI(count){
       } catch (_tcMemE) {}
     }
     var c = await callAISmart(prompt, _dynamicMaxTok, {
+      signal: _memAbort?.signal,
       minLength: count * _strictMin,
       maxRetries: 2,
       tier: (typeof _useSecondaryTier === 'function' && _useSecondaryTier()) ? 'secondary' : undefined,  // 速度批一2026-07-21·奏疏=模板化文体·配了次要快模型就分流(未配零变化)
@@ -657,12 +678,16 @@ async function genMemorialsAI(count){
       var _topupPrompt = prompt + '\n\n【补写】上批有 ' + _shortN + ' 篇字数不足已弃·请再补写 ' + _need + ' 篇·务必每篇达对应字数下限(论点+论据+对策)·上奏人/主题与已有不重复·仅返回这 ' + _need + ' 篇 JSON 数组。';
       try {
         var _c2 = await callAISmart(_topupPrompt, Math.max(4000, Math.min(16000, _need * _maxPerMem * 2 + 1000)), {
+          signal: _memAbort?.signal,
           maxRetries: 1,
           validator: function(content) { var p = extractJSON(content); return Array.isArray(p) && p.length >= 1; }
         });
         if (!_memSessionCurrent()) { console.warn('[genMemorialsAI] 丢弃过期补写结果'); return; }
         (extractJSON(_c2) || []).forEach(function(m) { if (_good.length < count && m && !_memIsIllegalPresenterName(m.from) && _memPassesLength(m)) _good.push(m); });
-      } catch (_topupE) { try { console.warn('[memorials·部分接受·补写失败]', _topupE); } catch (_) {} }
+      } catch (_topupE) {
+        if(!_memSessionCurrent())return;
+        try { console.warn('[memorials·部分接受·补写失败]', _topupE); } catch (_) {}
+      }
     }
     // 兜底：补写后仍太少 → 把原批偏短的也用上(总比缺斤少两强·保持原"少数偏短可接受"精神)
     if (_good.length < Math.min(count, 2)) { _memRaw.forEach(function(m) { if (m && !_memIsIllegalPresenterName(m.from) && _good.indexOf(m) < 0) _good.push(m); }); }
@@ -759,6 +784,7 @@ async function genMemorialsAI(count){
       } catch(_l5PostE) { try { console.warn('[memorials·L5 post-spawn]', _l5PostE); } catch(_){} }
     }
   } catch(e) { if (_memSessionCurrent()) console.warn('[genMemorialsAI]', e.message || e); }
+  finally { if(_memAbort)_memRequests.delete(_memAbort); }
   if (_memSessionCurrent()) renderMemorials();
 }
 function renderMemorials(force){

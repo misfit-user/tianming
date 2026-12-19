@@ -3976,8 +3976,8 @@
     },
     {
       "path": "startup-script-phases.json",
-      "sha256": "aa36366acfa90e6038c6cbd88716afd1d6da4c03ec4356092eb7ef631ab9738f",
-      "size": 420800
+      "sha256": "03c369cf529f138b3eed92a3e0c5f25e5ffa9660f9a1c3d3c35c43e33acb74f4",
+      "size": 420899
     },
     {
       "path": "styles.css",
@@ -5491,8 +5491,8 @@
     },
     {
       "path": "tm-memorials.js",
-      "sha256": "a362b09406ac78e8cf7df993edffa8ffb21c3da24714c6742e00ab0d49642a5c",
-      "size": 102946
+      "sha256": "8432f97b88fd0a4e7326fb9be1286a0d4c695d20d00d5270ef0a78be11c80508",
+      "size": 104063
     },
     {
       "path": "tm-memory-adapter.js",
@@ -6081,8 +6081,8 @@
     },
     {
       "path": "tm-referee-turn.js",
-      "sha256": "94dead10670d6704699b21df2f1ff5ac237b0257643ffb5407450cee7cc4264f",
-      "size": 66506
+      "sha256": "e7f0b40eb2bd17cf46ca9c3158ae6024511bf5393e59a17b8ab827c61fbd7cb2",
+      "size": 66706
     },
     {
       "path": "tm-referee-write-affinity.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "f1122f20cb81e846df02c2537ea998b070c4b7aefc27e16082e034b3ae0692ed",
+      "sha256": "8477065b528c940d1ee31a97525ab5fdcbc4532265ec18fb70d004da305717fa",
       "size": 180104
     },
     {

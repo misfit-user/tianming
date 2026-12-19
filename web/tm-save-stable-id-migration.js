@@ -234,7 +234,16 @@ function _tmBackfillStableForeignKeys(targetGM, dupGroups) {
         repairNamedRef(position, 'holderId', position.holder, charIds, charByName);
         (Array.isArray(position.actualHolders) ? position.actualHolders : []).forEach(function(holder) {
           if (!holder || typeof holder !== 'object') return;
+          var prior = _tmStableIdMissing(holder.characterId) ? '' : String(holder.characterId).trim();
+          var collisions = dupGroups && dupGroups.char;
+          var proved = prior && charIds[prior] && !(collisions && Object.hasOwn(collisions, prior)) && holder.generated !== false;
           repairNamedRef(holder, 'characterId', holder.name, charIds, charByName);
+          // ID repair can still recover the occupant; it cannot certify that
+          // a prior appointment belonged to that name guess or duplicate ID.
+          if (!proved || String(holder.characterId).trim() !== prior) {
+            delete holder._appointmentEpisode;
+            delete holder.appointmentId;
+          }
           repairNamedRef(holder, 'personId', holder.name, charIds, charByName);
           repairNamedRef(holder, 'holderId', holder.name, charIds, charByName);
         });

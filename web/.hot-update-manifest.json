@@ -5826,8 +5826,8 @@
     },
     {
       "path": "tm-office-system.js",
-      "sha256": "ea09b2cc096923dc2879dc19e1ea16a666215d80f7ab919b8263e6bd9f6d0eb9",
-      "size": 129854
+      "sha256": "d11d00fcc460aa523184eb9584aaece526a0230736bb58ec2c5120e6adbe56a2",
+      "size": 131636
     },
     {
       "path": "tm-office-tenure.js",
@@ -6266,8 +6266,8 @@
     },
     {
       "path": "tm-save-stable-id-migration.js",
-      "sha256": "6a4e4a3775281ba99250f2bc4cf4cabdbe2bb224eaadf3c450ea2d011c7a9ac4",
-      "size": 18115
+      "sha256": "2881abb131babd752e795b2119a264945a9b4040f17bb5e696a75aefdc20fec6",
+      "size": 18733
     },
     {
       "path": "tm-save-world-validation.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "40afc76e14b8651010366c8d005d2cb312c5d4c48b5aaf15cf392b0b141f3ce4",
+      "sha256": "9f32ce031a0643a3a8ffbbb1ceff681eff4f3966dbc16e9419ae8ae77aa90e20",
       "size": 180102
     },
     {

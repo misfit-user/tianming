@@ -30,13 +30,21 @@ async function setup(){return issue(await prepareAuthor());}
 function installJudge(w,{requested=true,invalidChronicle=false,format="complete",deferSecond=false,readRules=false,quotaChecks=null,lesson=null,readLesson=null,offerAvailable,opening,walked=()=>{}}={}){
   let plan,previous,n=0,system,sourceReceipt,audits=0;
   const rulings=quotaChecks?.answers||['accept'];
-  const approval=mode=>['accept','native','text','equivalent'].includes(mode);
+  const approval=mode=>['accept','native','text','equivalent','escaped-unique'].includes(mode);
+  const ambiguity=new Set(['split','duplicate-accept','escaped-accept','duplicate-receipt','escaped-receipt']);
   const shaped=(mode,text)=>{
     const r=answer(text);
     if(mode==='split')r.assistant.text=JSON.stringify({...JSON.parse(text),accept:false});
     if(mode==='native')delete r.text;
     if(mode==='text')delete r.assistant;
     if(mode==='equivalent')r.assistant.text=JSON.stringify({receipt:JSON.parse(text).receipt,accept:true},null,2);
+    const receipt=JSON.stringify(JSON.parse(text).receipt);
+    const unicodeAccept='"'+String.fromCharCode(92)+'u0061ccept"';
+    if(mode==='duplicate-accept')r.text=r.assistant.text='{"accept":false,"accept":true,"receipt":'+receipt+'}';
+    if(mode==='escaped-accept')r.text=r.assistant.text='{'+unicodeAccept+':false,"receipt":'+receipt+',"accept":true}';
+    if(mode==='duplicate-receipt')r.text=r.assistant.text='{"receipt":"r999","accept":true,"receipt":'+receipt+'}';
+    if(mode==='escaped-receipt')r.text=r.assistant.text='{"'+String.fromCharCode(92)+'u0072eceipt":"r999","accept":true,"receipt":'+receipt+'}';
+    if(mode==='escaped-unique')r.text=r.assistant.text='{'+unicodeAccept+':true,"receipt":'+receipt+'}';
     return r;
   };
   const originalFact=w.currentFact||fact;
@@ -142,8 +150,8 @@ function installJudge(w,{requested=true,invalidChronicle=false,format="complete"
       const result=conv.messages.at(-1).results?.[0];
       assert.equal(result?.name,previous[0]);
       // Continue the real baseline round if its historical parser wrongly
-      // accepts the first split verdict, so the regression detects a commit.
-      if(rulings.includes('split')&&previous[0]==='closeMatter'&&previous[1].account===originalFact&&!result.isError){
+      // accepts the first ambiguous verdict, so the regression detects a commit.
+      if(rulings.some(mode=>ambiguity.has(mode))&&previous[0]==='closeMatter'&&previous[1].account===originalFact&&!result.isError){
         plan=plan.filter(x=>x[0]!=='closeMatter'||x[1].account!==originalFact);
       }else assert.equal(!!result.isError,previous[2],result.content);
       if(previous[0]==='settleExamPlaces'&&!previous[2]){

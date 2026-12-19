@@ -299,17 +299,30 @@
     return {system:'你是独立核账人，不是主裁判。'+rule[1]+'不得追加事实或调用工具。只答 JSON：{"accept":true或false,"receipt":"原回执号"}。',
       tools:[],messages:[{role:'user',text:JSON.stringify(material)}],transport:'native'};
   }
+  // This reply has exactly two fields. Match their JSON tokens before
+  // decoding them individually, since JSON.parse of the whole object
+  // silently overwrites duplicate names (including escaped spellings).
+  const auditJsonString=/"(?:[^"\\\x00-\x1f]|\\(?:["\\\/bfnrt]|u[0-9a-fA-F]{4}))*"/u.source;
+  const auditJsonWs=/[ \n\r\t]*/u.source;
+  const auditJsonField='('+auditJsonString+')'+auditJsonWs+':'+auditJsonWs+'(true|false|'+auditJsonString+')';
+  const auditVerdict=new RegExp('^'+auditJsonWs+'\\{'+auditJsonWs+auditJsonField+auditJsonWs+','+
+    auditJsonWs+auditJsonField+auditJsonWs+'\\}'+auditJsonWs+'$','u');
+  function isReceiptApproval(text,receipt){
+    if(typeof text!=='string'||text.length>200)return false;
+    const fields=auditVerdict.exec(text);
+    if(!fields||fields[0].length!==text.length)return false;
+    const [,firstName,firstValue,secondName,secondValue]=fields;
+    const first=JSON.parse(firstName),second=JSON.parse(secondName);
+    if(first==='accept'&&second==='receipt')return firstValue==='true'&&JSON.parse(secondValue)===receipt;
+    if(first==='receipt'&&second==='accept')return secondValue==='true'&&JSON.parse(firstValue)===receipt;
+    return false;
+  }
   function acceptedReceiptCheck(reply,receipt){
-    if(!chronicleComplete(reply)||reply.toolCalls?.length||reply.assistant?.toolCalls?.length)return false;
+    if(typeof receipt!=='string'||!chronicleComplete(reply)||reply.toolCalls?.length||reply.assistant?.toolCalls?.length)return false;
     // Native and text transports can supply either view. When both are
     // present, both must independently express the same exact approval.
     const texts=[reply.text,reply.assistant?.text].filter(text=>text!=null&&text!=='');
-    return texts.length>0&&texts.every(text=>{
-      if(typeof text!=='string'||text.length>200)return false;
-      let value;try{value=JSON.parse(text);}catch(_){return false;}
-      return value&&Object.keys(value).length===2&&Object.hasOwn(value,'accept')&&Object.hasOwn(value,'receipt')&&
-        value.accept===true&&value.receipt===receipt;
-    });
+    return texts.length>0&&texts.every(text=>isReceiptApproval(text,receipt));
   }
   // Ordinary memory consumers share this ledger. Only a validated public
   // statute can enter it here, not the ruler's wider view of private accounts.

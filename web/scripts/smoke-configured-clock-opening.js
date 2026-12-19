@@ -1463,8 +1463,8 @@ function authoredSongCouncil(withPetition=false){
  };
 }
 async function run(mode){
- const disk=fixture({promptWriteReads:true}),legacy=fixture();
- const indexedDB={open:(name,...args)=>(name==='tianming_db'?disk:legacy).c.indexedDB.open(name,...args)};
+ const disk=fixture({promptWriteReads:true}),snapshotDisk=fixture();
+ const indexedDB={open:(name,...args)=>(name==='tianming_db'?disk:snapshotDisk).c.indexedDB.open(name,...args)};
  const c=start.loadGame(null,{indexedDB,localStorage:disk.c.localStorage});
  const ids=['autosave','slot_0','pre_endturn'], db=c.TM_SaveDB;
  const occupied={primary:'slot_0',mirror:'autosave',recovery:'pre_endturn'}[mode];
@@ -1663,13 +1663,65 @@ async function run(mode){
      assert(own,'the actual old sidebar lists the authored reply');
      own.props.onclick();
    }
-   for(let d=2;d<=12;d++)await at(d);
+   const withoutLineage=mode==='tang-only-letter-missing-lineage';
+   const twice=withoutLineage||mode==='tang-only-letter-multi-reopen'||mode==='tang-only-letter-portable';
+   for(let d=2;d<=12;d++){
+     assert.equal((await at(d)).onlyLetterArrived,0);
+     if(twice&&d===4){
+       const before=current()._timelineId,originalLine=row()._nativeOnlyLetter.timeline;
+       assert.notEqual(before,originalLine);
+       if(withoutLineage) {
+         // A normal-looking old slot is readable even if this installation's
+         // independently persisted intermediate ancestry has been lost.
+         const key=current()._campaignId+':'+before;
+         assert(snapshotDisk.rows('timeline_graph').delete(key));
+       }
+       assert(await c.SaveManager.saveToSlot(1));assert(await c.SaveManager.loadFromSlot(1));
+       assert.equal(T.now(current()),4);assert.equal(row().content,body);assert.equal(row()._nativeOnlyLetter.timeline,originalLine);
+       assert.equal(current()._parentTimelineId,before);
+       await ui.book.open(author);
+       const reopened=pick(ui.root,n=>n.tag?.startsWith('button.lt-mi')&&paperText(n).includes(body));
+       assert(reopened);reopened.props.onclick();
+       if(mode==='tang-only-letter-portable'){
+         const raw=await c.TM_SaveDB.load('slot_1');
+         let sentFile;
+         c.TM.fileExport={async saveJsonParts(parts){sentFile=parts.join('');return {mode:'fixture-only'};}};
+         await c.SaveManager.exportSave(1);
+         assert(sentFile&&!JSON.parse(sentFile).gameState.GM.letters.find(l=>l.id===id)._nativeOnlyLetter,
+           'copy retains the sheet but not its original dispatch authority');
+         const oldCopy=JSON.stringify({name:'离线旧副卷',gameState:raw.gameState});
+         c.FileReader=class{readAsText(){this.onload({target:{result:oldCopy}});}};
+         assert(await c.SaveManager.importSave({},2));assert(await c.SaveManager.loadFromSlot(2));
+         assert.equal(row().content,body);assert.equal(row().status,'traveling');
+         assert(await c.SaveManager.saveToSlot(2));assert(await c.SaveManager.loadFromSlot(2));
+       }
+     }
+   }
    assert.equal(row().status,'traveling');assert.equal(asked.length,0);
    let moved,oldFaction;
    if(mode==='tang-only-letter-detour'){
      moved=current().mapData.regions.find(x=>x.id==='虢州');oldFaction=moved.factionId;moved.factionId='另一方';
    }
    const landed=await at(13);
+   if(withoutLineage){
+     assert.equal(landed.onlyLetterArrived,0);assert.equal(row().status,'traveling');assert(!row()._nativeOnlyLetterArrival);
+     for(let d=14;d<=30;d++)assert.equal((await at(d)).onlyLetterArrived,0);
+     assert.equal(row().status,'traveling');assert(!row()._nativeOnlyLetterArrival);
+     assert(asked.every(payload=>payload.includes(unrelated)&&!payload.includes(body)));
+     assert.equal(unexpected,0);
+     return console.log('PASS local archived parent fields without independent lineage do not deliver the original');
+   }
+   if(mode==='tang-only-letter-portable'){
+     assert.equal(landed.onlyLetterArrived,0);assert.equal(row().status,'traveling');assert(!row()._nativeOnlyLetterArrival);
+     assert(c.TM.Player.possess('char-4db0d950f314').ok);assert.equal(ui.letters.letter(id),null);
+     assert(c.TM.Player.possess('char-e75f49d9605e').ok);
+     assert(await c.SaveManager.loadFromSlot(1));assert.equal(T.now(current()),4);
+     for(let d=5;d<13;d++)assert.equal((await at(d)).onlyLetterArrived,0);
+     assert.equal((await at(13)).onlyLetterArrived,1);assert.equal(row()._nativeOnlyLetterArrival.day,13);
+     assert.equal((await at(14)).onlyLetterArrived,0);
+     assert.equal(asked.length+unexpected,0);
+     return console.log('PASS old copy cannot inherit original mail authority, original local slot still continues');
+   }
    if(moved){
      assert.equal(row().status,'traveling');assert(!row()._nativeOnlyLetterArrival);
      c.letterDoctor();
@@ -1762,7 +1814,26 @@ async function run(mode){
    const reports=()=>(current()._turnReport||[]).filter(row=>row.type==='travel_arrived'&&row.char==='吕好问');
    const submitting=mode.startsWith('song-journey-submit-');
    if(submitting){const page=open();assert(!desk.select(page,label),'an actual in-flight appointment still blocks until real arrival');}
-   for(let day=3;day<=19;day++)assert((await K.stepDay(current(),{silent:true,hasKey:false})).ok);
+   const rejourney=mode==='song-journey-multi-reopen'||mode==='song-journey-copy-reopen';
+   if(rejourney){
+     const oldLine=current()._timelineId;
+     assert(await c.SaveManager.saveToSlot(1));assert(await c.SaveManager.loadFromSlot(1));
+     assert.equal(T.now(current()),2);assert.equal(current()._parentTimelineId,oldLine);
+   }
+   for(let day=3;day<=19;day++){
+     assert((await K.stepDay(current(),{silent:true,hasKey:false})).ok);
+     if(rejourney&&day===7){
+       const before=current()._timelineId;
+       assert(await c.SaveManager.saveToSlot(1));assert(await c.SaveManager.loadFromSlot(1));
+       assert.equal(T.now(current()),7);assert.equal(current()._parentTimelineId,before);
+       if(mode==='song-journey-copy-reopen'){
+         const original=await c.TM_SaveDB.load('slot_1'),file=JSON.stringify({gameState:original.gameState});
+         c.FileReader=class{readAsText(){this.onload({target:{result:file}});}};
+         assert(await c.SaveManager.importSave({},2));assert(await c.SaveManager.loadFromSlot(2));
+         assert(!current().edicts.find(e=>e.id===paper.id)._refereeSongTravelOrigin);
+       }
+     }
+   }
    assert.equal(actor().mapRegionId,'ssr-0048');assert.equal(actor()._travelRemainingDays,1);
    assert.equal(actor()._travelLeg.doneDays,17);assert.equal(reports().length,0);
    assert.equal(track()._refereeSongTravelArrival,undefined);
@@ -1842,7 +1913,7 @@ async function run(mode){
      assert.deepEqual(clocks((await read())[0]),[1,21,21,3]);committed(c.GM);
      return console.log('PASS actual Shaosong received appointment closes once and the original next day remains playable',mode);
    }
-   if(mode!=='song-journey-positive'){
+   if(!['song-journey-positive','song-journey-multi-reopen'].includes(mode)){
      assert(!track()._refereeSongTravelArrival);assert(!holder().arrival&&!holder().travel);
      assert(!text(page).includes('第 20 日到任'));
      return console.log('PASS actual travel still reaches place without manufacturing original office authority',mode);
@@ -2166,7 +2237,22 @@ async function run(mode){
    assert(result.pauseReasons.some(x=>x.detail==='referee-song-council'));
    assert.equal(popup,0,'ordinary modal cannot take over this confirmed native case');
    assert.equal(issued,mode==='song-native-retry'?2:1);
-   assert.deepEqual(v(),atTrigger);assert.equal(tokens().options.length,3);
+   const reballot=mode==='song-native-multi-reopen';
+   if(reballot){
+     const origin=record().refereeCouncil.timeline;
+     for(let i=0;i<2;i++){
+       const before=c.GM._timelineId;
+       assert(await c.SaveManager.saveToSlot(1));assert(await c.SaveManager.loadFromSlot(1));
+       assert.equal(c.GM._parentTimelineId,before);assert.equal(T.now(c.GM),60);
+     }
+     assert.equal(record().refereeCouncil.timeline,origin);assert.notEqual(c.GM._parentTimelineId,origin);
+     const pending=await c.TM_SaveDB.load('slot_1'),file=JSON.stringify({gameState:pending.gameState});
+     c.FileReader=class{readAsText(){this.onload({target:{result:file}});}};
+     assert(await c.SaveManager.importSave({},2));assert(await c.SaveManager.loadFromSlot(2));
+     assert(!tokens());assert.equal(c.applyEventBranch(event,1).ok,false);assert.deepEqual(v(),atTrigger);
+     assert(await c.SaveManager.loadFromSlot(1));
+   }
+   assert.deepEqual(v(),atTrigger);assert.equal(tokens()?.options.length,3);
    const halted=await K.stepDay(c.GM,{silent:true,hasKey:true});
    assert(!halted.ok);assert.equal(T.now(c.GM),60);assert.equal(wires,14);
    if(mode==='song-native-damaged'){
@@ -2193,6 +2279,18 @@ async function run(mode){
      expected[key]=Math.max(0,Math.min(100,expected[key]+delta));
    assert.deepEqual(v(),expected);
    act.props.onclick();assert.deepEqual(v(),expected);
+   if(reballot){
+     assert(await c.SaveManager.saveToSlot(1));assert(await c.SaveManager.loadFromSlot(1));
+     assert.equal(tokens().receipt.choice,choice);assert(!tokens().token);
+     const old=await c.TM_SaveDB.load('slot_1'),file=JSON.stringify({gameState:old.gameState});
+     c.FileReader=class{readAsText(){this.onload({target:{result:file}});}};
+     assert(await c.SaveManager.importSave({},2));assert(await c.SaveManager.loadFromSlot(2));
+     assert(!tokens());assert.equal(c.applyEventBranch(event,1).ok,false);assert.deepEqual(v(),expected);
+     assert(await c.SaveManager.loadFromSlot(1));assert.equal(tokens().receipt.choice,choice);
+     assert((await K.stepDay(c.GM,{silent:true,hasKey:false})).ok);assert.equal(T.now(c.GM),61);
+     assert.deepEqual(v(),expected);assert.equal(unexpected,0);
+     return console.log('PASS original Song ballot survives two pre-choice native reopens and does not run twice after archive load');
+   }
    const f=fixed(30,60,3);
    judge=(packet,opts)=>{
      const wire=JSON.stringify(packet);

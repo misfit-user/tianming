@@ -245,7 +245,8 @@ function etaOf(l) {
     const at = dayOf(l._deliveryDay, l.deliveryTurn);
     if (at == null) return '信使在途';
     const d = Math.ceil(at - today());
-    if(d<=0&&w._ltIsNativeDeliveryOnly?.(l))return '待核原邮路';
+    if(l._nativeOnlyLetterCopy===true)return '副卷留原书';
+    if(d<=0&&w._ltIsNativeDeliveryOnly?.(l))return '待核原交递';
     return d < 0 ? `逾期${num(-d)}日` : d === 0 ? '即将送达' : `约${num(d)}日后送达`;
   }
   if (l.status === 'replying') {

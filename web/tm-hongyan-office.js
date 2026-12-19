@@ -925,12 +925,13 @@ function _ltRenderLetterCard(l, target, direction) {
 
 /** 信件状态文本（日制） */
 function _ltGetStatusText(l, direction) {
+  if(l._nativeOnlyLetterCopy===true)return '副卷留原书，不携交递原证；不求回函。';
   if(_ltIsNativeDeliveryOnly(l)&&l.status==='delivered'){
     const a=l._nativeOnlyLetterArrival;
     return _ltOnlyLetterLanding(GM,l)?'第 '+a.day+' 日已交递（不求回函）':'原交递尚不可核（不求回函）';
   }
   if(_ltIsNativeDeliveryOnly(l)&&l.status==='traveling'&&!l._recallSent&&
-     getCurrentGameDay()>l._deliveryDay)return '原驿路尚待核对，未交递；不求回函。';
+     getCurrentGameDay()>l._deliveryDay)return '原交递尚待核对，未交递；不求回函。';
   if (l.status === 'traveling') {
     var nowDay = (typeof getCurrentGameDay === 'function') ? getCurrentGameDay() : 0;
     var dpv = (typeof _getDaysPerTurn === 'function') ? _getDaysPerTurn() : 30;
@@ -1404,13 +1405,17 @@ function _ltVerify(letterId) {
 // Only explicitly chosen delivery of this authored opening correspondence,
  // not the normal ask-and-reply route, is moved to the native day clock.
 function _ltIsNativeDeliveryOnly(l){
-  return !!l&&(Object.hasOwn(l,'_nativeOnlyLetter')||Object.hasOwn(l,'_nativeOnlyLetterArrival')||
+  return !!l&&(Object.hasOwn(l,'_nativeOnlyLetter')||Object.hasOwn(l,'_nativeOnlyLetterArrival')||l._nativeOnlyLetterCopy===true||
     l._replyingTo==='tang21-letter-bai'&&l._replyExpected===false&&l.letterType==='personal'&&!l._npcInitiated);
+}
+function _ltOwnOnlyLetterLine(g,l,origin){
+  return g._timelineId===origin.timeline||
+    window.StateSnapshot?.ownsNativeOriginal?.(g,'tang-letter',origin,l.sentTurn)===true;
 }
 function _ltOnlyLetterLanding(g,l){
   const origin=l._nativeOnlyLetter,arrived=l._nativeOnlyLetterArrival;
   return g.sid==='sc-tang840-840'&&origin?.schema===1&&arrived?.schema===1&&origin.campaign===g._campaignId&&
-    l.status==='delivered'&&l._replyExpected===false&&origin.id===l.id&&arrived.id===l.id&&
+    l.status==='delivered'&&_ltOwnOnlyLetterLine(g,l,origin)&&l._replyExpected===false&&origin.id===l.id&&arrived.id===l.id&&
     origin.sender===l.fromId&&origin.recipient===l.toId&&arrived.recipient===l.toId&&
     Number.isSafeInteger(arrived.day)&&arrived.day>=origin.due&&arrived.day<=TM.SimTime.now(g)&&
     (g.letters||[]).filter(x=>x?.id===l.id).length===1;
@@ -1469,7 +1474,7 @@ function _ltDeliverOnlyLetterOnDay(g,day,token){
        l.letterType!=='personal'||l.urgency!=='normal'||l._cipher!=='none'||l._sendMode!=='multi_courier'||
        l._recallSent&&!l._recallResolved||l._interceptedDay!=null||l._isForged||l.reply||
        s.id!==l.id||s.original!==l._replyingTo||s.campaign!==g._campaignId||
-       g._timelineId!==s.timeline&&!(g._parentTimelineId===s.timeline&&g._forkTurn===l.sentTurn)||
+       !_ltOwnOnlyLetterLine(g,l,s)||
        l.fromId!==s.sender||l.toId!==s.recipient||l.fromLocation!==s.departure||l.toLocation!==s.address||
        !Number.isSafeInteger(s.sent)||!Number.isSafeInteger(s.due)||l._sentDay!==s.sent||l._deliveryDay!==s.due||
        l._travelDays!==s.due-s.sent||s.due<=s.sent||day<s.due||

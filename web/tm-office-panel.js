@@ -435,7 +435,7 @@ function _offSongJourneySource(g,paper,arrival=false){
   const R=TM.Referee,visible=R.PublicHistory.sourceIsUnrestricted,actor=R.Pending.playerSeat(GM);
   const papers=(g.edicts||[]).filter(e=>e?.id===paper),e=papers[0],o=e?._refereeSongTravelOrigin;
   if(papers.length!==1||o?.schema!==1||o.paper!==paper||o.turn!==e.turn||o.campaign!==g._campaignId||
-     g._timelineId!==o.timeline&&!(g._parentTimelineId===o.timeline&&g._forkTurn===o.turn)||
+     g._timelineId!==o.timeline&&window.StateSnapshot?.ownsNativeOriginal?.(g,'song-journey',o,o.turn,GM)!==true||
      e.source!=='polish'||e.status!=='promulgated'||e.withdrawn||e._withdrawn||e.revoked||e.cancelled||
      !visible(o)||!visible(e)||actor?.ruler!==true||actor.a.id!==o.actor||actor.f.id!==o.side||
      g.playerCharacterId!==o.actor||!Number.isSafeInteger(o.day)||!Number.isSafeInteger(o.days)||o.days<2)return null;
@@ -507,7 +507,7 @@ function _offReadSongJourneyArrival(g,pos,character){
   const rows=(g._edictTracker||[]).filter(t=>t?._refereeSongTravelArrival?.incumbent===character.id&&
     t._refereeSongTravelArrival.position===pos.id),stamp=rows[0]?._refereeSongTravelArrival;
   const proof=rows.length===1&&_offSongJourneyEvidence(g,stamp.paper);
-  return proof?.x.ch===character&&proof.x.p===pos?{day:stamp.day,destination:stamp.destination}:null;
+  return proof&&proof.x.ch===character&&proof.x.p===pos?{day:stamp.day,destination:stamp.destination}:null;
 }
 
 function _offRemoveAppointmentRecord(rows, opId, turn, event) {

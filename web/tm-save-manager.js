@@ -302,6 +302,7 @@ var SaveManager = {
       var quotaArchive = null, saved = record.gameState.GM;
       var history = TM.Referee?.PublicHistory;
       var keepPairedQuota = !!(configuredOrigin && history?.hasConfiguredQuotaAudit(saved));
+      var originals=window.StateSnapshot?.nativeOriginalsAtLoad?.(record,source,slotKey);
       var sourceToken=source==='slot-0'?db.configuredSourceFromRecord?.(record):null;
       var physicalParent = sourceToken && record.id==='slot_0' && record.type==='auto' &&
         record.campaignId && record.campaignId===saved?._campaignId && record.timelineId &&
@@ -363,6 +364,16 @@ var SaveManager = {
               SaveManager.pendingRead !== read || !read.applying || transaction !== globalThis._tmActiveLoadTransaction)
             throw new Error('最新双槽在展卷期间又变了，请回案卷重新选择。');
         };
+        if (originals) {
+          var confirmArchive=loadOptions.beforeCommit;
+          loadOptions.beforeCommit=async function(ctx) {
+            var current=()=>TM_SaveDB===db && GM===ctx.GM && SaveManager.pendingRead===read &&
+              read.applying && window._tmActiveLoadTransaction===ctx.transaction;
+            try { await window.StateSnapshot.bindNativeOriginalsAtLoad(ctx.GM,originals,current); }
+            catch (e) { _tmCaptureLoadStepError(e,'original native archive lineage',true); }
+            if (confirmArchive) await confirmArchive(ctx);
+          };
+        }
         if (await fullLoadGame(saveWrapper, loadOptions) === false) return false;
         if (physicalParent && GM?._campaignId===physicalParent.campaign && GM._parentTimelineId===physicalParent.timeline &&
             GM.turn===physicalParent.turn && GM._forkTurn===physicalParent.turn)

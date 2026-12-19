@@ -3976,8 +3976,8 @@
     },
     {
       "path": "startup-script-phases.json",
-      "sha256": "9306c33db1d0d5447c14558b9c20357e3a2b10eb47b5ed881832ebe493f7d244",
-      "size": 423137
+      "sha256": "f4797637e65dfd5b66796f45057e1e30c68ea3fdfc0e5446e1387eadd13301ec",
+      "size": 423169
     },
     {
       "path": "styles.css",
@@ -5086,8 +5086,8 @@
     },
     {
       "path": "tm-history-events.js",
-      "sha256": "b13b98a52d43af50eb96237908b68bbd32ba78bf57c2891603df958dbe93961d",
-      "size": 71829
+      "sha256": "bfeb86829907cc327d93a5f2a3113a858f5c5d0ae877ec68cc0627c555c60901",
+      "size": 71905
     },
     {
       "path": "tm-home-ui.css",
@@ -5106,8 +5106,8 @@
     },
     {
       "path": "tm-hongyan-office.js",
-      "sha256": "8aafcf0ec0e264631e20e7cd7eca29579e9b716c352042dd2eecb114c9cfd9a7",
-      "size": 167528
+      "sha256": "db30d985e4bb544c64a24f3dde143564dbf7806cf4320d4e368b14ef10ada3b2",
+      "size": 167812
     },
     {
       "path": "tm-hooks-tracker.js",
@@ -5796,8 +5796,8 @@
     },
     {
       "path": "tm-office-panel.js",
-      "sha256": "781301c538e2a01aa4c2bec61a4e7a8bd0e28466f0c349bd8154a1dd8d7acded",
-      "size": 135993
+      "sha256": "8f216fc16226ed9857b872dd43d34223edece016286ccad26a7b4cc82fbebe5b",
+      "size": 136021
     },
     {
       "path": "tm-office-powermap.js",
@@ -6046,8 +6046,8 @@
     },
     {
       "path": "tm-referee-history.js",
-      "sha256": "11b91bc8271a7e426fe42ac693240b7139b5c9ecb31387b8a6517d5104a71923",
-      "size": 54482
+      "sha256": "0f1b0dcd4e97f39f351f952da3ff61e5d0922a07a2ac8a64a12b31f904e21b5f",
+      "size": 55061
     },
     {
       "path": "tm-referee-intake.js",
@@ -6081,8 +6081,8 @@
     },
     {
       "path": "tm-referee-turn.js",
-      "sha256": "bbfb22b7a548e867c01127c484b427b4952d32a1e15aad0ca578b26786f4c7f9",
-      "size": 134325
+      "sha256": "f4a70cdcf7b18fb55dd32777d3163f9f90f239c777f78d2fd453baf608c6db0b",
+      "size": 134331
     },
     {
       "path": "tm-referee-write-affinity.js",
@@ -6261,8 +6261,8 @@
     },
     {
       "path": "tm-save-manager.js",
-      "sha256": "584e54342257b180670b77d7fd382c33da7363c0d780d7583a9bb944d5052bc5",
-      "size": 73995
+      "sha256": "9209ea1553a9041f16ede5e46a3148b2e548c658570eac7f2cc4edcc903786a4",
+      "size": 74674
     },
     {
       "path": "tm-save-stable-id-migration.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "e627d64fdba44499ccf3fc0d5e17d1e564c160016eceb28693de5defb82644fb",
+      "sha256": "53dc9045a7abed78c61f0b10df38d4e54e4e2b0683137b243631abf962ced02c",
       "size": 180109
     },
     {
@@ -6391,8 +6391,8 @@
     },
     {
       "path": "tm-state-snapshot.js",
-      "sha256": "ab0997d36a50bce46abf2a8babe153b8eb9660d6131ad1359145ae1529df417d",
-      "size": 40863
+      "sha256": "a3a4ab22899477e84552198ffdaffabea8ec045ce28dbf0f107098b54b80ce16",
+      "size": 45493
     },
     {
       "path": "tm-state.js",
@@ -6751,8 +6751,8 @@
     },
     {
       "path": "ui/adapter/letters.js",
-      "sha256": "1aba8d1fc4751036cbefc146bff191ae8f6fd1d9416d7e12450ce0f819da8f11",
-      "size": 30696
+      "sha256": "f176425505fe3acacfa404edac2b13b830260c1aaec51b7e5fc301ea284334ae",
+      "size": 30760
     },
     {
       "path": "ui/adapter/mizhao.js",

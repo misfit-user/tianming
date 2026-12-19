@@ -1706,7 +1706,7 @@
         throw message('REFEREE_SOURCE_CHANGED','真人原批史条或原据封盘前有变。');
       const song=ref.configured.daySong;
       if(song&&(global.refereeSongDailyProof?.(ref.g)!==song||
-         canonical&&global.refereeSongDailyProof?.(canonical)!==song))
+         canonical&&global.refereeSongDailyProof?.(canonical,ref.g)!==song))
         throw message('REFEREE_SOURCE_CHANGED','绍宋本人原议或原实账在封存前有变，未提交。');
       if(day.salary&&!R.PublicHistory.retainedNativeSalary(ref.g,day.salary,canonical))
         throw message('REFEREE_SOURCE_CHANGED','本人俸料收讫原据在封存前已变，未提交。');

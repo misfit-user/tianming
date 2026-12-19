@@ -410,14 +410,15 @@ function _tmSongCouncilConfiguredMarker(m){
 function _tmSongDailyMarker(m){
   return m?.refereeCouncilMode==='configured-day'||m?.refereeCouncil?.mode==='configured-day';
 }
-function _tmSongDailyOriginal(g){
+function _tmSongDailyOriginal(g,live=g){
   var m=g?.triggeredHistoryEvents?.[_tmSongCouncilId],w=m?.refereeCouncil,n=w?.native,s=_tmSongCouncilSource(g);
   var r=g?._tmTime?.receipts?.['monthly:2:60'];
   if(!s||g._tmTurnTiming==='traditional'||g.clock?.enabled!==true||m?.refereeCouncilMode!=='configured-day'||
      w?.mode!=='configured-day'||m.turn!==3||g.turn<3||m.resolved||w.receiptSchema!==1||
      ![s.event,m,w,n].every(x=>window.TM?.Referee?.PublicHistory?.sourceIsUnrestricted?.(x))||
      w.proof!==s.proof||w.actor!==_tmSongCouncilActor||w.side!=='fac_song'||
-     w.campaign!==g._campaignId||w.timeline!==g._timelineId&&w.timeline!==g._parentTimelineId||
+     w.campaign!==g._campaignId||w.timeline!==g._timelineId&&
+       window.StateSnapshot?.ownsNativeOriginal?.(g,'song-council',n,m.turn,live)!==true||
      n.campaign!==w.campaign||n.timeline!==w.timeline||n.day!==60||n.prior!==2||
      !Number.isSafeInteger(n.sequence)||n.sequence<1||n.sequence>g.clock.inferenceSeq||
      !/^[a-f0-9]{32}$/.test(n.version||'')||n.month!=='["monthly:2:60",2,3,60,60,30,30]'||
@@ -442,8 +443,8 @@ function _tmSongDailyGate(g){
 function refereeSongDailyPending(g){
   return !!_tmSongDailyGate(g);
 }
-function refereeSongDailyProof(g){
-  var original=g?.turn===3&&_tmSongDailyOriginal(g);
+function refereeSongDailyProof(g,live=g){
+  var original=g?.turn===3&&_tmSongDailyOriginal(g,live);
   if(!original)return null;
   var {s,m,w}=original,r=_tmSongCouncilDecision(g,s,m,w);
   var note=r&&_tmSongCouncilReceipt(g,s,w,r);

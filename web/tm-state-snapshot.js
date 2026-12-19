@@ -393,6 +393,82 @@
     });
   }
 
+  // These three native receipts use the independently stored local graph,
+  // never a chain asserted by gameState. Scope the result to the exact
+  // original paper, issue turn and newly loaded world.
+  const nativeOriginalLines = new WeakMap();
+  function nativeOriginalKey(kind, stamp, turn) {
+    return stamp && Number.isSafeInteger(turn) && turn > 0 &&
+      /^tml_[A-Za-z0-9_-]{8,124}$/.test(stamp.timeline || '') ? JSON.stringify([kind,turn,stamp]) : '';
+  }
+  function nativeOriginalsAtLoad(record, source, slot) {
+    const g = record?.gameState?.GM;
+    if (!g || record.id !== slot || !['manual','auto'].includes(record.type) ||
+        !g._campaignId || record.campaignId !== g._campaignId ||
+        !g._timelineId || record.timelineId !== g._timelineId || record.turn !== g.turn ||
+        g.clock?.enabled !== true || global.TM?.RefereeRehearsalStorage?.name) return null;
+    const keys = new Map();
+    const add = (kind, stamp, turn) => {
+      const key = nativeOriginalKey(kind,stamp,turn);
+      if (key && stamp.campaign === g._campaignId && turn <= g.turn)
+        keys.set(key,{timeline:stamp.timeline,turn});
+    };
+    if (g.sid === 'sc-tang840-840') {
+      for (const l of Array.isArray(g.letters) ? g.letters : [])
+        if (l?._replyingTo === 'tang21-letter-bai' && l._nativeOnlyLetter?.schema === 1)
+          add('tang-letter',l._nativeOnlyLetter,l.sentTurn);
+    } else if (g.sid === 'sc-jianyan1-1127-shaosong') {
+      const m=g.triggeredHistoryEvents?.rh_che_jia_nanxing;
+      if (m?.refereeCouncilMode === 'configured-day' && m.refereeCouncil?.mode === 'configured-day')
+        add('song-council',m.refereeCouncil.native,m.turn);
+      for (const e of Array.isArray(g.edicts) ? g.edicts : [])
+        if (e?._refereeSongTravelOrigin?.schema === 1) add('song-journey',e._refereeSongTravelOrigin,e.turn);
+    }
+    return keys.size ? {campaign:g._campaignId,sid:g.sid,parent:g._timelineId,turn:g.turn,source,keys} : null;
+  }
+  async function bindNativeOriginalsAtLoad(g, origin, current) {
+    if (!origin || !current() || origin.campaign !== g._campaignId || origin.sid !== g.sid ||
+        g._parentTimelineId !== origin.parent || g._forkTurn !== origin.turn || g.turn !== origin.turn ||
+        g._timelineId === origin.parent) return;
+    const timeline=g._timelineId, db=await _openDB();
+    if (!current()) return;
+    let tx;
+    const admitted=await _snapshotOperation('lineage-read',()=>tx,(resolve,reject,alive)=>{
+      tx=db.transaction(LINEAGE_STORE,'readonly');
+      const store=tx.objectStore(LINEAGE_STORE), found=new Set(), seen=new Set([timeline]);
+      const read=(at,max,first)=>{
+        const id=_lineageId(origin.campaign,at),req=store.get(id);
+        req.onerror=e=>reject(e.target.error||new Error('原生谱系读取失败'));
+        req.onsuccess=()=>{
+          if (!alive()) return;
+          const r=req.result,parent=r?.parentTimelineId;
+          if (r?.id!==id || r.campaignId!==origin.campaign || r.timelineId!==at ||
+              !/^tml_[A-Za-z0-9_-]{8,124}$/.test(parent||'') || seen.has(parent) ||
+              !Number.isSafeInteger(r.forkTurn) || r.forkTurn<1 ||
+              !/^(slot-[0-9]|legacy-auto-mirror)$/.test(r.forkReason||'') ||
+              first && (parent!==origin.parent || r.forkTurn!==origin.turn || r.forkReason!==origin.source)) return;
+          const through=Math.min(max,r.forkTurn);
+          seen.add(parent);
+          origin.keys.forEach((want,key)=>{
+            if (want.timeline===parent && want.turn<=through) found.add(key);
+          });
+          if (found.size!==origin.keys.size) read(parent,through,false);
+        };
+      };
+      tx.onabort=e=>reject(e.target.error||new Error('原生谱系事务中止'));
+      tx.oncomplete=()=>resolve(found);
+      read(timeline,origin.turn,true);
+    });
+    if (current() && g._timelineId===timeline && g._campaignId===origin.campaign && g.sid===origin.sid && admitted.size)
+      nativeOriginalLines.set(g,{timeline,campaign:origin.campaign,sid:origin.sid,admitted});
+  }
+  function ownsNativeOriginal(g, kind, stamp, turn, live=g) {
+    const seal=nativeOriginalLines.get(live);
+    return !!(seal && live===global.GM && seal.timeline===live._timelineId && g._timelineId===seal.timeline &&
+      live._campaignId===seal.campaign && g._campaignId===seal.campaign && stamp?.campaign===seal.campaign &&
+      live.sid===seal.sid && g.sid===seal.sid && seal.admitted.has(nativeOriginalKey(kind,stamp,turn)));
+  }
+
   function recordTimeline(gm) {
     gm = gm || global.GM || (typeof GM !== 'undefined' ? GM : null);
     if (!gm) return Promise.resolve({ ok: false, reason: 'no GM' });
@@ -803,6 +879,9 @@
     delete: deleteSnapshot,
     timeTravel: timeTravel,
     recordTimeline: recordTimeline,
+    nativeOriginalsAtLoad: nativeOriginalsAtLoad,
+    bindNativeOriginalsAtLoad: bindNativeOriginalsAtLoad,
+    ownsNativeOriginal: ownsNativeOriginal,
     newCampaignId: _newCampaignId,
     diagnostics: function() { return { openTimeoutMs: SNAPSHOT_OPEN_MS, operationTimeoutMs: SNAPSHOT_OPERATION_MS, issues: _snapshotIssues.map(function(r) { return Object.assign({}, r); }) }; }
   };

@@ -680,6 +680,15 @@
   }
   function stripNativeAnnalProofs(g){
     let out=stripNativeCivilAnnalProofs(stripNativeOfficeAnnalProof(g));
+    if(rows(out?.letters).some(l=>obj(l)&&(Object.hasOwn(l,'_nativeOnlyLetter')||Object.hasOwn(l,'_nativeOnlyLetterArrival')))){
+      out={...out,letters:out.letters.map(l=>{
+        if(!obj(l)||!Object.hasOwn(l,'_nativeOnlyLetter')&&!Object.hasOwn(l,'_nativeOnlyLetterArrival'))return l;
+        const {_nativeOnlyLetter,_nativeOnlyLetterArrival,...letter}=l;
+        // Keep the actual private paper and its no-reply classification,
+        // not an original domestic post receipt or a second delivery.
+        return {...letter,_nativeOnlyLetterCopy:true};
+      })};
+    }
     const events=out?.triggeredHistoryEvents,council=events?.rh_che_jia_nanxing;
     if(council&&(council.refereeCouncilMode==='configured-day'||council.refereeCouncil?.mode==='configured-day')){
       const {refereeCouncil,...seen}=council;

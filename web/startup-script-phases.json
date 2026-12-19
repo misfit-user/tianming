@@ -4239,6 +4239,7 @@
         "_ltOnlyLetterLanding",
         "_ltOnlyLetterOriginal",
         "_ltOnlyLetterRoute",
+        "_ltOwnOnlyLetterLine",
         "_ltPlaceCoord",
         "_ltPlayerRoute",
         "_ltQueuedToId",

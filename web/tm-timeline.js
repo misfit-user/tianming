@@ -432,11 +432,12 @@
   function caseReviewView(G, caseId) {
     G = _gm(G);
     if (!G || typeof caseId !== 'string' || !/^[A-Za-z0-9_-]{1,96}$/.test(caseId)) return null;
-    var rows = G.corruption && G.corruption.activeCases;
-    var matches = Array.isArray(rows) ? rows.filter(function(row) { return row && row.id === caseId; }) : [];
-    var row = matches[0];
-    var turn = Number(G.turn);
-    if (matches.length !== 1 || row.status !== 'pending' || !publicCorruptionSource(G,row,'case') ||
+    var row = _oneReviewRow(G.corruption?.activeCases,caseId);
+    return row?.status==='pending'?_caseReviewVersion(G,row,Number(G.turn)):null;
+  }
+  function _caseReviewVersion(G,row,turn) {
+    var caseId=row.id;
+    if (!publicCorruptionSource(G,row,'case') ||
         !Number.isSafeInteger(row.turn) || !Number.isSafeInteger(row.expireTurn) ||
         !Number.isSafeInteger(turn) || row.expireTurn < row.turn || turn < row.turn || turn > row.expireTurn ||
         typeof row.text !== 'string' || !row.text.trim()) return null;
@@ -457,6 +458,25 @@
     }
     var origin = JSON.stringify([caseId, row.templateId, row.turn, row.expireTurn]);
     return { id: caseId, title: _clip(row.name, 68), text: _clip(notice.text, 300), publicText:notice.text, signature: signature, expireTurn: row.expireTurn, origin: origin };
+  }
+
+  // Attest against the original that was eligible when it was read. The
+  // final transaction check runs after advancing the clock; the native
+  // expiry tick may have moved that exact same public case into its history.
+  // This is not permission to sign again or to expose an archived case anew.
+  function _caseReviewAtSeal(G,caseId,readTurn) {
+    if (!Number.isSafeInteger(readTurn)||G.turn!==readTurn+1) return null;
+    var active=G.corruption?.activeCases, archived=G.corruption?.history?.exposedCases;
+    if (!Array.isArray(active)||(archived!=null&&!Array.isArray(archived))) return null;
+    var live=active.filter(function(r){return r?.id===caseId;});
+    var past=(archived||[]).filter(function(r){return r?.id===caseId;});
+    if (live.length===1&&!past.length&&live[0].status==='pending')
+      return _caseReviewVersion(G,live[0],readTurn);
+    var expired=past.length===1&&past[0];
+    if (!live.length&&expired?.status==='expired'&&expired.expireTurn===readTurn&&
+        expired.resolvedTurn===G.turn&&!expired.resolvedAction&&!expired._refereePlayerRuling)
+      return _caseReviewVersion(G,expired,readTurn);
+    return null;
   }
 
   // The native disposition has already occurred. The sealed original, its
@@ -529,7 +549,8 @@
   // Only the authoritative public history and live official notice may
   // substantiate the deadline. Callers still have to prove either a current
   // reminder or a committed receipt; this projection grants neither.
-  function _publicCaseDeadline(G, history) {
+  function _publicCaseDeadline(G, history, readTurn) {
+    var arrival=_caseReviewArrival(G?.timeline,history);
     if (!G || !_reviewStoreIntact(G.timeline) || !history || !_reservedReviewId(history.id) ||
         history.kind !== 'deadline' || history.status !== 'executed' ||
         history.visibility !== 'public' || _privateCaseRecord(history) ||
@@ -540,10 +561,11 @@
         !Array.isArray(history.basis) || history.basis.length !== 0 ||
         history.source?.volume !== 'corruption.activeCases' || history.source.createdDay !== history.createdDay ||
         !history.source.matterId || _oneReviewRow(G.timeline.history,history.id)!==history ||
-        !_caseReviewArrival(G.timeline,history) ||
+        !arrival ||
         G.timeline?.entries?.some(function(e) { return e && e.id === history.id; })) return null;
-    var view = caseReviewView(G, history.id.slice(CASE_REVIEW_PREFIX.length));
-    return view && _caseReviewArrival(G.timeline,history).signature===view.signature &&
+    var id=history.id.slice(CASE_REVIEW_PREFIX.length);
+    var view = readTurn===undefined ? caseReviewView(G,id) : _caseReviewAtSeal(G,id,readTurn);
+    return view && arrival.signature===view.signature &&
       history.title === '限期复核·' + view.title && history.summary === view.text ? view : null;
   }
 
@@ -662,9 +684,10 @@
     var tl=G&&G.timeline;
     return reads.length===0||!!(tl&&_reviewStoreIntact(tl)&&reads.every(function(r){
       var h=_oneReviewRow(tl.history,r.id);
-      return h&&!_privateCaseRecord(h)&&_reviewHistoryProof(h)===r.original&&
+      var current=h&&Number.isSafeInteger(r.stamp?.turn)&&_publicCaseDeadline(G,h,r.stamp.turn);
+      return current&&current.origin===r.publicOrigin&&_reviewHistoryProof(h)===r.original&&
         JSON.stringify(h.refereeReviewRead)===JSON.stringify(r.stamp)&&
-        !!_caseReviewArrival(tl,h)&&JSON.stringify(_caseReviewArrival(tl,h))===r.arrival&&
+        JSON.stringify(_caseReviewArrival(tl,h))===r.arrival&&
         !tl.pendingReview?.some(function(e){return e&&e.id===r.id;})&&!tl.entries?.some(function(e){return e&&e.id===r.id;});
     }));
   }

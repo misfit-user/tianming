@@ -853,12 +853,87 @@ async function deliveredOriginalVersion(mode){
   }
   assert(pending());assert.equal(w.online(),0);
 }
+async function reviewSourceAtFinalWrite(mode){
+  const f=await opened(0,true,false),{w,c,original,id}=f,B=w.B,T=c.TM.Timeline;
+  if(mode==='natural-expiry')original.expireTurn=2;
+  const ui=await gaugesScreen(c);
+  ui.open().opts.actions[0].onclick();
+  w.hook(scripted(c,{}).judge);
+  assert.equal((await run(w)).state,'committed',w.errors.join('\n'));
+  const keys=['slot_0','autosave'];
+  const before=await Promise.all(keys.map(async s=>JSON.stringify(await w.db.api.load(s))));
+  const timeline=()=>c.GM.timeline,settled=()=>timeline().history.find(x=>x.id===id);
+  const currentCase=()=>c.GM.corruption.activeCases.find(x=>x.id===original.id);
+  const currentNotice=()=>c.GM.evtLog.find(x=>x.type==='告状'&&x.ref===original.id);
+  const beforeCase=copy(currentCase()),beforeNotice=copy(currentNotice());
+  const view=T.caseReviewView(c.GM,original.id);
+  const a=acknowledgeFixture({...f,matter:'p/2/review/'+encodeURIComponent('timeline:'+id),view});
+  const back=[...w.worldBooks.backings.values()][0],tx0=back.transactions.length;
+  let changed=false, committed=0;
+  const mutate=()=>{
+    assert(!changed);changed=true;
+    assert(a.fulfilled());assert(settled().refereeReviewRead);
+    assert(!timeline().pendingReview.some(x=>x.id===id));
+    if(mode==='notice-private'||mode==='write-boundary')currentNotice()._private=true;
+    if(mode==='case-private')currentCase()._private=true;
+    if(mode==='amount')currentCase().amount+=77;
+  };
+  if(mode==='write-boundary'){
+    const actual=w.db.api.saveManyAtomic;
+    w.db.api.saveManyAtomic=function(rows,...opts){
+      assert(rows.some(x=>x.id==='slot_0')&&rows.some(x=>x.id==='autosave'));
+      mutate();return actual.call(this,rows,...opts);
+    };
+  }
+  if(mode==='natural-expiry'){
+    const systems=c._endTurn_updateSystems;
+    c._endTurn_updateSystems=async()=>{
+      await systems();
+      c.Math.random=()=>0.95;
+      c.CorruptionEngine.tick({_monthRatio:1});
+      assert.equal(c.GM.corruption.history.exposedCases.find(x=>x.id===original.id)?.status,'expired');
+    };
+  }
+  const actual=await B.run(B.request().ticket,{onCommitted:()=>committed++,onProgress:stage=>{
+    if(stage==='settling'&&['notice-private','case-private','amount'].includes(mode))mutate();
+  }});
+  const positive=mode==='valid'||mode==='natural-expiry';
+  assert.equal(actual.state,positive?'committed':'rolled-back',w.errors.join('\n'));
+  assert.equal(committed,positive?1:0);
+  if(positive){
+    assert.equal(c.GM.turn,3);
+    assert(!timeline().pendingReview.some(x=>x.id===id));
+    if(mode==='natural-expiry')assert.equal(B.readPublicReviewAnnals(0,2),null,'a preserved last-period read is not permission to re-open an expired case');
+    for(const key of keys){
+      const row=(await w.db.api.load(key)).gameState.GM;
+      assert.equal(row.timeline.history.find(x=>x.id===id).refereeReviewRead.turn,2);
+      assert.equal(row.timeline.history.find(x=>x.id===id).refereeReviewRead.receipt,a.receipt());
+      if(mode==='natural-expiry'){
+        assert.equal(row.corruption.history.exposedCases.find(x=>x.id===original.id).resolvedTurn,3);
+        assert(!row.corruption.activeCases.some(x=>x.id===original.id));
+      }
+    }
+  }else{
+    assert(changed);assert.equal(c.GM.turn,2);assert(a.fulfilled());
+    assert(!settled().refereeReviewRead);assert(timeline().pendingReview.some(x=>x.id===id));
+    assert.deepEqual(copy(currentCase()),beforeCase);
+    assert.deepEqual(copy(currentNotice()),beforeNotice);
+    assert.deepEqual(await Promise.all(keys.map(async s=>JSON.stringify(await w.db.api.load(s)))),before);
+    assert(!back.transactions.slice(tx0).some(tx=>tx.staged.filter(p=>p.store==='saves').length===2),
+      'the invalid proof may not queue either of the canonical writes');
+    assert.equal(B.readPublicReviewAnnals(0,2),null);
+  }
+  assert(timeline().entries.some(x=>x.id==='ordinary-reminder'));
+  assert.equal(w.online(),0);
+}
 async function main(){
   const only=process.argv[2];
+  if(only?.startsWith('--final-')){await reviewSourceAtFinalWrite(only.slice(8));return;}
   if(only==='--private-original'){await privateSourceCannotMove('notice',false);console.log('PASS private original');return;}
   if(only==='--replace-original'){await deliveredOriginalVersion('amount');console.log('PASS arrived original version');return;}
   for(const side of ['case','notice'])for(const hidden of [true,false])await privateSourceCannotMove(side,hidden);
   for(const mode of ['amount','evidence','legacy-no-proof'])await deliveredOriginalVersion(mode);
+  for(const mode of ['notice-private','case-private','amount','write-boundary','valid','natural-expiry'])await reviewSourceAtFinalWrite(mode);
   await playerSetsOriginal();
   await playerRulesOriginal();
   for(const mode of ['future','due','signed','duplicate','changed'])await rulingEndsOnlyOriginalReview(mode);

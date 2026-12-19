@@ -801,7 +801,7 @@
       if(!TM.Timeline.caseReviewArrivalsRetained(ref.g,a.reviewArrivals||[]))
         throw message('REFEREE_REVIEW_INVALID','待封存的原弹章到期凭据已变，本回合未提交');
       if(!TM.Timeline.caseReviewReadsRetained(ref.g,a.reviewReads))
-        throw message('REFEREE_REVIEW_INVALID','待封存的回案签收与原提醒不符');
+        throw message('REFEREE_REVIEW_INVALID','待封存的回案签收失去公开原件或原到期凭据，本回合未提交');
       if(JSON.stringify(ref.g._refereePublicCarry??null)!==a.carry)
         throw message('REFEREE_CARRY_INVALID','待封存留案与本期案单对不上');
       if(JSON.stringify(ref.g._refereePublicFailures??null)!==a.failureBox||

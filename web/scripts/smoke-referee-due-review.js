@@ -15,7 +15,7 @@ async function opened(days=2,generic=false,schedule=true,options={}){
   for(const f of ['tm-player-core','tm-corruption-engine','tm-corruption-cases','tm-sim-time','tm-clock'])
     c.load(f+'.js');
   const sim=c.TM.SimTime;
-  c.Math.random=()=>0.013;
+  c.Math.random=()=>options.corruptionSeed??0.013;
   c.getTSText=turn=>'第'+turn+'回';
   g.evtLog=[];g.culturalWorks=[];
   const base=makeBaseGM();
@@ -438,9 +438,9 @@ async function gaugesScreen(c){
   const view=createGuoshi({root,game:{guoshi,on,select:{gauges:()=>[]}},onGo(){}});
   const button=(x,k)=>x?.tag?.startsWith('button')&&x.children.includes(k) ? x :
     x?.children?.map(y=>button(y,k)).find(Boolean);
-  const review=()=>button(root,'立复核期');
+  const review=()=>button(root,'立复核期'),ruling=()=>button(root,'处置原案');
   view.show('lizhi');
-  return {review,open(){review().props.onclick();return w.at(-1);},windows:w,messages,
+  return {review,ruling,open(rule=false){(rule?ruling():review()).props.onclick();return w.at(-1);},windows:w,messages,
     show:key=>view.show(key),hide:()=>view.hide(),emit,
     preview(v){previewing=v;emit('view:changed');}};
 }
@@ -499,8 +499,92 @@ async function playerSetsOriginal(){
   B.retire();
   ui.emit('game:changed');assert(!ui.review());
 }
+async function playerRulesOriginal(){
+  const {w,c,g,id,original,notice}=await opened(0,true,false),B=w.B,ce=c.CorruptionEngine;
+  const ui=await gaugesScreen(c),originalId=original.id,history=()=>c.GM.corruption.history.exposedCases,
+    noticeRows=()=>c.GM.evtLog.filter(e=>e.ref===originalId&&e.type==='朝代');
+  const current=()=>c.GM.corruption.activeCases.find(x=>x.id===originalId);
+  assert(c.TM.AIChange.WriteGuards.runAtomicMutation);
+  assert(ui.ruling());assert.equal(history().length,0);
+  const u=ui.open(true);
+  assert.equal(u.opts.title,'处置原案');
+  assert.match(JSON.stringify(u.opts.content),/所选写入原吏治簿/);
+  assert(JSON.stringify(u.opts.content).includes(notice.text));
+  assert(!JSON.stringify(u.opts.content).includes(original.evidence));
+  assert.deepEqual(Array.from(u.opts.actions,x=>x.label),['查办首恶']);
+  u.close('dismiss');u.opts.actions[0].onclick();assert.equal(history().length,0);
+  function choose(offered,key='moderate'){return B.confirmCaseRuling(offered.token,key);}
+  assert.equal(choose(B.prepareCaseRuling(originalId),'strict').ok,false);
+  assert.equal(history().length,0);
+  const wrong=B.prepareCaseRuling(originalId);
+  notice.visibility='private';assert.equal(choose(wrong).ok,false);delete notice.visibility;
+  const seat=g.chars.find(x=>x.id===g.playerCharacterId),shot=B.prepareCaseRuling(originalId);
+  seat._deposed=true;assert.equal(choose(shot).ok,false);delete seat._deposed;
+  const lost=B.prepareCaseRuling(originalId);g.turn++;
+  assert.equal(choose(lost).ok,false);g.turn--;
+  actualNoise();
+  function actualNoise(){
+    const opt=original.options.find(x=>x.id==='moderate'),old=opt.benefit.corruption;
+    assert(ce.EXPOSURE_CASES.find(t=>t.id===original.templateId).options.includes(opt),
+      'live generated cases share the stock case template object before hydration');
+    opt.benefit.corruption=-90;assert.equal(B.prepareCaseRuling(originalId),null);
+    opt.benefit.corruption=old;
+    g.corruption.activeCases.push(copy(original));assert.equal(B.prepareCaseRuling(originalId),null);
+    g.corruption.activeCases.pop();history().push(copy(original));
+    assert.equal(B.prepareCaseRuling(originalId),null);history().pop();
+  }
+  const base=JSON.stringify({party:g.partyStrife,corruption:g.corruption,news:g.evtLog});
+  const real=ce.applyCaseHandling;
+  ce.applyCaseHandling=(...args)=>{
+    const rr=real(...args);assert(rr.success);
+    c.GM.evtLog.pop(); // Force the real change to fail its own evidence check.
+    return rr;
+  };
+  assert.equal(choose(B.prepareCaseRuling(originalId)).ok,false);
+  ce.applyCaseHandling=real;
+  assert.equal(JSON.stringify({party:g.partyStrife,corruption:g.corruption,news:g.evtLog}),base);
+  ui.emit('game:changed');
+  const seq=ui.open(true),oldParty=g.partyStrife,oldDept=g.corruption.subDepts[original.dept].true;
+  seq.opts.actions[0].onclick();
+  assert.equal(g.partyStrife,Math.min(100,oldParty+8),JSON.stringify(ui.messages));
+  assert.equal(g.corruption.subDepts[original.dept].true,oldDept-5);
+  assert.equal(current(),undefined);
+  const close=history().find(x=>x.id===originalId);
+  assert.equal(close.resolvedAction,'moderate');assert.equal(close.resolvedTurn,1);
+  assert.equal(close._refereePlayerRuling.case,originalId);
+  assert.equal(close._refereePlayerRuling.actor,g.playerCharacterId);assert.equal(close._refereePlayerRuling.day,0);
+  assert.equal(noticeRows()[0].text,'「'+original.name+'」：查办首恶');
+  assert.equal(noticeRows().length,1);
+  seq.opts.actions[0].onclick();assert.equal(noticeRows().length,1);assert(!B.prepareCaseRuling(originalId));
+  assert.equal(await w.db.api.load('slot_0'),null,'the public ledger is not presented as already committed');
+  const fallback=scripted(c,{});
+  w.hook((conv,opt)=>{
+    if(opt.id==='referee-turn')assert(!conv.tools.some(t=>/caseRuling|caseDispos|applyCaseHandling/.test(t.name)));
+    return fallback.judge(conv,opt);
+  });
+  assert.equal((await run(w)).state,'committed',w.errors.join('\n'));
+  for(const slot of ['slot_0','autosave']){
+    const saved=(await w.db.api.load(slot)).gameState.GM;
+    assert.deepEqual(copy(saved.corruption.history.exposedCases.find(x=>x.id===originalId)._refereePlayerRuling),copy(close._refereePlayerRuling));
+    assert.equal(saved.evtLog.filter(x=>x.ref===originalId&&x.type==='朝代').length,1);
+    assert(!saved.corruption.activeCases.some(x=>x.id===originalId));
+    assert(saved.timeline.entries.some(x=>x.id==='ordinary-reminder'));
+  }
+  assert.equal(w.online(),0);assert(!g.timeline.entries.some(e=>e.id===id));
+  const non=await opened(0,true,false,{sovereign:false});
+  assert.equal(non.w.B.prepareCaseRuling(non.original.id),null);
+  assert(!(await gaugesScreen(non.c)).ruling());
+  const legal=await opened(0,true,false,{corruptionSeed:.075});
+  const old=legal.g.huangwei.index;
+  const own=legal.w.B.prepareCaseRuling(legal.original.id);
+  assert(own?.options.some(x=>x.id==='leave'),legal.original.templateId);
+  assert.equal(legal.w.B.confirmCaseRuling(own.token,'leave').ok,true);
+  assert.equal(legal.g.corruption.history.exposedCases.at(-1).resolvedAction,'leave');
+  assert.equal(legal.g.huangwei.index,old-2);
+}
 async function main(){
   await playerSetsOriginal();
+  await playerRulesOriginal();
   for(const mode of ['due','future','private','abort','changed-before-seal'])await traditionalRehearsal(mode);
   await positive();
   await rejected(null,1);
@@ -519,6 +603,6 @@ async function main(){
   await acknowledged();
   await ackFailure();
   for(const mode of [undefined,"resolved","private","no-origin","wrong-origin","wrong-receipt","duplicate","revoked"])await followUp(mode);
-  console.log('PASS actual national affairs choice and real corruption notice to due review to native reference; gated one-time acknowledgment, next-turn suppression and durable rollback; no disposition');
+  console.log('PASS actual national affairs choice and real corruption notice to due review to native reference; original human ruling, gated one-time acknowledgment, next-turn suppression and durable rollback');
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

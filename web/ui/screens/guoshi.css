@@ -89,7 +89,8 @@
 .gs-list b { font-weight: 400; font-size: var(--fs-3); color: var(--ink); }
 .gs-list span { grid-column: 1; font-size: var(--fs-1); color: var(--ink-faint); }
 .gs-list small { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-size: var(--fs-1); color: var(--ink-soft); white-space: nowrap; }
-.gs-list .gs-case-review { grid-column: 1; justify-self: start; margin-left: 0; margin-top: .25rem; }
+.gs-case-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .25rem; margin-top: .25rem; }
+.gs-case-actions .gs-go { margin-left: 0; }
 .gs-alert { padding: .625rem .875rem; background: rgba(192, 64, 48, .07); box-shadow: inset .1875rem 0 0 rgba(163, 40, 27, .75); }
 .gs-alert b { display: block; font: 400 var(--fs-4) var(--f-title); letter-spacing: .1em; color: #7d1d12; }
 .gs-alert p { margin: .125rem 0; font-size: var(--fs-2); color: var(--ink); }

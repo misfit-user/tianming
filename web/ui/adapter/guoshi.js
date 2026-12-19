@@ -100,7 +100,8 @@ function lizhi() {
   const caseReview = w.TM?.Referee?.Rehearsal;
   if (cases.length) sections.push({ kind: 'list', title: '待决弹章', badge: `${cases.length} 件 · 超期即有代价`, tone: 'bad', go: 'docket',
     items: cases.map((a) => { const left = n0(a.expireTurn) - n0(g.turn); return { title: String(a.text || ''), meta: `${a.severity === 'major' ? '大案' : a.severity === 'moderate' ? '中案' : '小案'} · ${a.dept || ''}`, side: left > 0 ? `余 ${left} 月` : '已逾期', tone: 'bad',
-      ...(caseReview?.canScheduleCaseReview(a.id) ? { review: a.id } : {}) }; }) });
+      ...(caseReview?.canScheduleCaseReview(a.id) ? { review: a.id } : {}),
+      ...(caseReview?.canRuleCase(a.id) ? { ruling: a.id } : {}) }; }) });
   const rumors = fn('_collectRecentCases') ? w._collectRecentCases() : [];
   const CRED = { high: '可信', medium: '参考', low: '风闻' };
   sections.push({ kind: 'list', title: '近期风闻', badge: `${rumors.length} 条`, empty: '暂无相关风闻——或监察力度不足以察觉', go: rumors.length ? 'docket' : '',
@@ -122,6 +123,10 @@ function lizhi() {
 export const prepareCaseReview = (id) => w.TM?.Referee?.Rehearsal?.prepareCaseReview(id);
 export const confirmCaseReview = (token, days) => w.TM?.Referee?.Rehearsal?.confirmCaseReview(token, days);
 export const cancelCaseReview = (token) => w.TM?.Referee?.Rehearsal?.cancelCaseReview(token);
+
+export const prepareCaseRuling = (id) => w.TM?.Referee?.Rehearsal?.prepareCaseRuling(id);
+export const confirmCaseRuling = (token, choice) => w.TM?.Referee?.Rehearsal?.confirmCaseRuling(token, choice);
+export const cancelCaseRuling = (token) => w.TM?.Referee?.Rehearsal?.cancelCaseRuling(token);
 
 // ---------- 民心 ----------
 const MX_SRC = { taxation: '赋税', corvee: '徭役', disasterRelief: '赈济', judicialFairness: '司法', localOfficial: '官吏', priceStability: '物价', security: '治安', socialMobility: '仕路', culturalPolicy: '文治', heavenSign: '天象', auspicious: '祥瑞', prophecy: '谶纬', warResult: '兵事', imperialVirtue: '帝德', policyBalance: '中道', policyExtreme: '极端' };

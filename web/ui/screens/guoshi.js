@@ -63,26 +63,33 @@ export function createGuoshi({ root, game, onGo }) {
   }
 
   function clearReview() { review?.close('changed'); }
-  function openCaseReview(id) {
+  function openCaseSheet(id, ruling = false) {
     if (!opened || sel !== 'lizhi') return;
-    const due = S.prepareCaseReview(id);
-    if (!due) { render(); return; }
+    const original = ruling ? S.prepareCaseRuling(id) : S.prepareCaseReview(id);
+    if (!original) { clearReview(); render(); return; }
     clearReview();
-    const content = h('div', h('p', due.text), h('p', '只定原弹章的复核日，不作案情裁决。若原案先失效，期限也随之作废。'));
-    const sheet = juan({ title: '立复核期', note: due.title, content,
-      actions: due.dates.map(({ days, day }) => ({
-        label: num(days) + '日后',
+    const content = h('div', h('p', original.text), h('p', ruling
+      ? '所选写入原吏治簿，并随回合封卷。不会由裁判代选。'
+      : '只定原弹章的复核日，不作案情裁决。若原案先失效，期限也随之作废。'));
+    const choices = ruling ? original.options : original.dates.map(d => ({ ...d, label: num(d.days) + '日后' }));
+    const sheet = juan({ title: ruling ? '处置原案' : '立复核期', note: original.title, content,
+      actions: choices.map(option => ({
+        label: option.label,
         onclick: () => {
           if (!opened || sel !== 'lizhi' || sheet !== review || sheet.closing) return;
-          const r = S.confirmCaseReview(due.token, days);
+          const r = ruling ? S.confirmCaseRuling(original.token, option.id) : S.confirmCaseReview(original.token, option.days);
           sheet.close('confirmed');
-          bus.emit('kernel:toast', { text: r?.ok && r.day === day ? '已排第 ' + num(r.day) + ' 日复核，原弹章仍待决。' :
-            r?.reason || '未能核对原复核期。' });
+          let text = r?.reason || '未能核对原案。';
+          if (r?.ok && ruling) text = '原吏治簿已记「' + r.label + '」，待随回合封卷。';
+          else if (r?.ok && r.day === option.day) text = '已排第 ' + num(r.day) + ' 日复核，原弹章仍待决。';
+          bus.emit('kernel:toast', { text });
           if (opened) render();
         }
       })),
       onClosing: () => {
-        replaceChildren(content); S.cancelCaseReview(due.token); if (review?.closing) review = null;
+        replaceChildren(content);
+        if (ruling) S.cancelCaseRuling(original.token); else S.cancelCaseReview(original.token);
+        if (review?.closing) review = null;
       }
     });
     review = sheet;
@@ -169,7 +176,9 @@ export function createGuoshi({ root, game, onGo }) {
       case 'depts': return box(h('div.gs-depts', s.items.map((x) => h('p', h('span', x.label), dots(x.dots), h('b.' + (x.tone || 'plain'), digits(x.value)), h('em', x.trend)))));
       case 'list': return box(s.lead ? h('p.gs-note', digits(s.lead)) : null,
         s.items.length ? h('div.gs-list', s.items.map((x) => h('div' + (x.tone ? '.' + x.tone : ''), h('b', x.title), x.meta ? h('span', digits(x.meta)) : null, x.side ? h('small', digits(x.side)) : null,
-          x.review ? h('button.gs-go.gs-case-review', { type: 'button', onclick: () => { if (draw === rendered) openCaseReview(x.review); } }, '立复核期') : null)))
+          x.review || x.ruling ? h('div.gs-case-actions',
+            x.review ? h('button.gs-go', { type: 'button', onclick: () => { if (draw === rendered) openCaseSheet(x.review); } }, '立复核期') : null,
+            x.ruling ? h('button.gs-go', { type: 'button', onclick: () => { if (draw === rendered) openCaseSheet(x.ruling, true); } }, '处置原案') : null) : null)))
           : h('p.gs-empty', s.empty || '无'));
       case 'alert': return box(h('div.gs-alert', s.lead ? h('b', digits(s.lead)) : null, s.lines.map((t) => h('p', digits(t))), s.note ? h('small', digits(s.note)) : null));
       case 'hints': return box(h('div.gs-hints', s.items.map(([t, go]) => h('button', { type: 'button', onclick: () => { if (onGo) { hide(); onGo(go); } } }, t))), s.note ? h('p.gs-note', s.note) : null);

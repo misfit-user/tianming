@@ -172,15 +172,17 @@
   }
   // Deliberate player action on the original public notice, not a judge decision.
   const caseReviewTickets=new WeakMap(),caseReviewDates=Object.freeze([5,15,30]);
-  function humanCaseReview(id){
+  function humanPublicCase(id,requireOpenDeadline){
     const g=w.GM,s=session;
     if(!g||busy||archiveOpening||s?.pendingCommit||w._tmActiveLoadTransaction||
         !craftSeat(g)?.ruler||!ownsView(g,w.P))return null;
     try{
-      const day=TM.SimTime?.now(g),view=TM.Timeline?.openCaseReviewView(g,id);
-      return Number.isSafeInteger(day)&&day>=0&&view?{s,g,day,turn:g.turn,view}:null;
+      const day=TM.SimTime?.now(g),time=TM.Timeline;
+      const view=(requireOpenDeadline?time?.openCaseReviewView:time?.caseReviewView)?.(g,id);
+      return Number.isSafeInteger(day+30)&&day>=0&&view?{s,g,day,turn:g.turn,view}:null;
     }catch(_){return null;}
   }
+  const humanCaseReview=id=>humanPublicCase(id,true);
   const canScheduleCaseReview=id=>!!humanCaseReview(id);
   function prepareCaseReview(id){
     const q=humanCaseReview(id);if(!q)return null;
@@ -197,6 +199,63 @@
     return result.ok?{ok:true,day:result.entry.day}:fail(result.reason);
   }
   const cancelCaseReview=token=>caseReviewTickets.delete(token);
+  // Expose two already implemented options only when the actual case carries
+  // the original template's exact option. Never fill in a missing option or
+  // use the legacy loose "first pending case" text routing.
+  const caseRulingTickets=new WeakMap();
+  const humanRulings=new Set(['moderate','leave']);
+  function humanCaseRuling(id){
+    const q=humanPublicCase(id,false);if(!q)return null;
+    try{
+      const {g}=q,engine=w.CorruptionEngine,history=g.corruption.history?.exposedCases;
+      const original=g.corruption.activeCases.find(r=>r?.id===id);
+      if(!Array.isArray(history)||history.some(r=>r?.id===id)||
+         g.evtLog.some(r=>r?.ref===id&&r.type==='朝代')||original._refereePlayerRuling||
+         typeof engine?.applyCaseHandling!=='function'||typeof TM.AIChange?.WriteGuards?.runAtomicMutation!=='function')return null;
+      const templates=engine.EXPOSURE_CASES.filter(t=>t?.id===original.templateId);
+      const supplied=original.options,options=templates.length===1&&templates[0].options;
+      if(!Array.isArray(supplied)||!Array.isArray(options))return null;
+      const picks=[];
+      for(const key of humanRulings){
+        const stock=options.filter(o=>o?.id===key),row=supplied.filter(o=>o?.id===key);
+        if(stock.length===1&&row.length===1&&engine.boundedPlayerCaseOption?.(row[0])===true&&
+           JSON.stringify(stock[0])===JSON.stringify(row[0]))
+          picks.push({id:key,label:stock[0].label});
+      }
+      return picks.length?{...q,original,picks}:null;
+    }catch(_){return null;}
+  }
+  const canRuleCase=id=>!!humanCaseRuling(id);
+  function prepareCaseRuling(id){
+    const q=humanCaseRuling(id);if(!q)return null;
+    const token=Object.freeze({});
+    caseRulingTickets.set(token,q);
+    return {token,title:q.view.title,text:q.view.text,options:q.picks.map(o=>({...o}))};
+  }
+  function confirmCaseRuling(token,choice){
+    const q=caseRulingTickets.get(token);caseRulingTickets.delete(token);
+    const cur=q&&humanCaseRuling(q.view.id),picked=cur?.picks.find(o=>o.id===choice);
+    if(!picked||cur.s!==q.s||cur.original!==q.original||cur.turn!==q.turn||cur.day!==q.day||
+       cur.view.signature!==q.view.signature||!q.picks.some(o=>o.id===choice&&o.label===picked.label))
+      return fail('原案、原选项或当下职掌已变，须重新核对。');
+    const {g,s,turn,day,original,view}=cur,id=view.id;
+    const result=TM.AIChange.WriteGuards.runAtomicMutation(()=>{
+      const landed=w.CorruptionEngine.applyCaseHandling(id,choice);
+      const matching=g.corruption.history.exposedCases.filter(r=>r?.id===id);
+      const notices=g.evtLog.filter(r=>r?.type==='朝代'&&r.ref===id);
+      const record=matching[0],note=notices[0];
+      if(!landed?.success||landed.case!==record||landed.option?.id!==choice||matching.length!==1||
+         record.status!=='resolved'||record.resolvedTurn!==turn||record.resolvedAction!==choice||
+         notices.length!==1||note.turn!==turn||note.credibility!=='high'||note.text!=='「'+original.name+'」：'+picked.label||
+         g.corruption.activeCases.some(r=>r?.id===id))
+        return fail('原吏治簿未能同时核明原案与处置录事。');
+      record._refereePlayerRuling={schema:1,campaign:s.campaign,timeline:s.timeline,actor:s.actor,faction:s.faction,
+        turn,day,case:id,origin:view.origin,choice};
+      return {ok:true};
+    });
+    return result.ok?{ok:true,label:picked.label}:fail('原处置未能核明，原案与账目未改。');
+  }
+  const cancelCaseRuling=token=>caseRulingTickets.delete(token);
   function requestOriginalRecall(g,letter){
     if(!isolated()||g!==w.GM||!letter)return null;
     const api=R.Civic?.edictTransit,seat=R.Pending?.playerSeat(g);
@@ -849,5 +908,5 @@
     return typeof current==='function'&&current();
   }
   const changed=()=>{if(session&&!same(session)||stagedArchive&&!resumeMenu(stagedArchive))retire();};
-  R.Rehearsal={authorized,changed,ownsView,readCallLimit,setCallLimit,readWaitLimit,setWaitLimit,readCharsLimit,setCharsLimit,requestOriginalRecall,canScheduleCaseReview,prepareCaseReview,confirmCaseReview,cancelCaseReview,craftView,prepareCraft,confirmCraft,readCourierReturn,readPublicAnnals,readPublicReviewAnnals,readPublicCarryAnnals,takeOriginalCarry,invalidateCarryView,readPublicFailureAnnals,readPublicCourierAnnals,takeOriginalCourier,readPlayerLessons,lessonRemovalPending,prepareLessonRemoval,confirmLessonRemoval,cancelLessonRemoval,stage,stageArchive,stageInitialArchive,stageNextArchive,offered,begin,expect,constructed,bind,cancelLaunch,isWorld,storageIdentity,partition:()=>partition,state,request,run,recheckStopped,canReopenArchive,offerArchiveResume,reopenArchive,stop,retire};
+  R.Rehearsal={authorized,changed,ownsView,readCallLimit,setCallLimit,readWaitLimit,setWaitLimit,readCharsLimit,setCharsLimit,requestOriginalRecall,canScheduleCaseReview,prepareCaseReview,confirmCaseReview,cancelCaseReview,canRuleCase,prepareCaseRuling,confirmCaseRuling,cancelCaseRuling,craftView,prepareCraft,confirmCraft,readCourierReturn,readPublicAnnals,readPublicReviewAnnals,readPublicCarryAnnals,takeOriginalCarry,invalidateCarryView,readPublicFailureAnnals,readPublicCourierAnnals,takeOriginalCourier,readPlayerLessons,lessonRemovalPending,prepareLessonRemoval,confirmLessonRemoval,cancelLessonRemoval,stage,stageArchive,stageInitialArchive,stageNextArchive,offered,begin,expect,constructed,bind,cancelLaunch,isWorld,storageIdentity,partition:()=>partition,state,request,run,recheckStopped,canReopenArchive,offerArchiveResume,reopenArchive,stop,retire};
 })(typeof window!=='undefined'?window:globalThis);

@@ -69,6 +69,13 @@
              historical:'扣压奏疏，不予处置' };
   }
 
+  // Only the two bounded stock dispositions are currently exposed in the isolated desk.
+  // Reconstruct the definitions; a live case can share its template's option objects.
+  function boundedPlayerCaseOption(option) {
+    var expected = option && (option.id === 'moderate' ? _optModerate() : (option.id === 'leave' ? _optLeaveItAlone() : null));
+    return !!expected && JSON.stringify(expected) === JSON.stringify(option);
+  }
+
   // 案件库
   var EXPOSURE_CASES = [
     // ── 地方类 ──
@@ -742,6 +749,7 @@
   CorruptionEngine.EXPOSURE_CASES = EXPOSURE_CASES;
   CorruptionEngine.generateExposureCase = generateExposureCase;
   CorruptionEngine.applyCaseHandling = applyCaseHandling;
+  CorruptionEngine.boundedPlayerCaseOption = boundedPlayerCaseOption;
   CorruptionEngine.pushLumpSumIncident = pushLumpSumIncident;
   CorruptionEngine.markAsRecentAppointment = markAsRecentAppointment;
   CorruptionEngine.markAsRecentAppointmentById = markAsRecentAppointmentById;

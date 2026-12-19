@@ -503,6 +503,13 @@
        entry.fact!==api?.trialFact?.(proof)||!api?.trialRetained?.(s.g,proof))return null;
     return proof;
   }
+  function quotaAuditMaterial(s,id,claim){
+    const rows=s.book.of(id),proof=examQuotaReceipt(s,id,rows),seat=R.Pending.playerSeat(s.g);
+    if(!s.offline||!proof||!seat?.ruler||seat.a.id!==proof.actor||seat.f.id!==proof.side||claim!==rows[0].fact)return null;
+    return Object.freeze({receipt:proof.receipt,claim,ledger:Object.freeze({
+      field:'每科取士名额',before:proof.before,after:proof.after,scope:'只改下科取士额，不含开科或录取'
+    })});
+  }
   function receipt(s,id,x,rows){
     const state=s.g._npcActionState;
     const hits=rows.filter(r=>r.source===x.source);
@@ -583,7 +590,7 @@
     return read.offer;
   }
   // 共用最小装配。trial 只从真实事务的封闭试验调用；纳入的提醒签收不授予处置权。
-  function prepare(previous,trialCtx){
+  function prepare(previous,trialCtx,reviewQuota){
     const intake=create(previous,trialCtx),writes=R.Writes.create({intake}),docket=intake.docket;
     const s=scopes.get(intake),trial=s.trialCtx;
     s.book=writes.book;
@@ -594,9 +601,33 @@
     s.publicReads=new Map();
     s.publicAttempts=new Map();
     s.publicFailed=new Map();
+    s.quotaAudits=new Map();
+    s.quotaAuditRounds=new Map();
     function active(a,ctx){
       const s=scope(intake,ctx);
       return s&&s.ids.has(a.matter)&&open(docket.get(a.matter))?s:null;
+    }
+    async function closeQuota(s,item,a,ctx){
+      const material=quotaAuditMaterial(s,item.id,a.account);
+      // Wrong accounts/invalid engine proofs are still returned by the
+      // native deterministic check without asking a verifier.
+      if(!material)return writes.closeMatter(ctx,item.id,{account:a.account});
+      if(typeof reviewQuota!=='function')return reject('本次原取士回执独立核账未装载');
+      if(s.quotaAuditRounds.get(item.id)===ctx.round)return reject('本轮本件已送独立核账，请先看核退回执');
+      s.quotaAuditRounds.set(item.id,ctx.round);
+      const same=()=>{
+        const live=active(a,ctx);
+        return live===s&&JSON.stringify(quotaAuditMaterial(s,item.id,a.account))===JSON.stringify(material);
+      };
+      const confirmed=await reviewQuota(material,same);
+      if(!same())return reject('原取士回执或核账范围已变，本次核账不落');
+      if(!confirmed){
+        const back=docket.ret(item.id,'独立核账未确认本件原回执和经过');
+        return reject(back.failed?'独立核账退回仍未通过；本件不得封盘。':'独立核账未确认本件原回执和经过，请重新核对。');
+      }
+      const result=writes.closeMatter(ctx,item.id,{account:a.account});
+      if(result.ok)s.quotaAudits.set(item.id,JSON.stringify(material));
+      return result;
     }
     const tools=[
       spec('inspectMatter','调卷：查本件有据可核的原件；公开到期复核只读原录事与日期，不做原案处置。',['matter'],(a,ctx)=>{
@@ -653,6 +684,8 @@
       spec('closeMatter','逐字提交实账摘要；无事的面须说明缘由。',['matter','account'],(a,ctx)=>{
         const s=active(a,ctx),item=s&&docket.get(a.matter);
         if(!item)return reject('无此在办件');
+        if(s.offline&&s.examQuotas.has(item.id)&&s.book.of(item.id).length)
+          return closeQuota(s,item,a,ctx);
         const basis=publicFailureBasis(s,item);
         if(!basis)return writes.closeMatter(ctx,a.matter,{account:a.account});
         const read=s.publicReads.get(item.id);
@@ -761,7 +794,9 @@
       }
       if(s.examQuotas.has(item.id)&&s.book.of(item.id).length){
         const book=s.book.of(item.id),p=examQuotaReceipt(s,item.id,book);
-        if(!p||item.status!=='closed')throw Error('取士名额已落但制度回执尚未经本案核定');
+        const audit=s.offline&&quotaAuditMaterial(s,item.id,item.account);
+        if(!p||item.status!=='closed'||s.offline&&(!audit||s.quotaAudits.get(item.id)!==JSON.stringify(audit)))
+          throw Error('取士名额暂落，但本案尚无同号独立核账确认');
         const actual={receipt:book[0].receipt,actionId:p.id+':exam-places',proof:p};
         examSettlements.push(actual);
         if(live.ruler&&live.f.id===p.side)visible.push({id:actual.receipt,actionId:actual.actionId,text:book[0].fact});

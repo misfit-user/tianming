@@ -530,7 +530,8 @@
             beginClock();
             actualCalls++;exchanged+=sent;
             if(metered){
-              const kind=opt?.id==='referee-turn'?'judge':opt?.id==='referee-chronicle'?'chronicle':optional?'verify':'other';
+              const kind=opt?.id==='referee-turn'?'judge':opt?.id==='referee-chronicle'?'chronicle':
+                optional||opt?.id==='referee-quota-audit'?'verify':'other';
               usage.calls++;usage[kind]++;usage.sent+=sent;
             }
             let response;

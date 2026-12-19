@@ -27,11 +27,28 @@ function issue(w,from=350,to=370){
   return Object.assign(w,{id:e.id,original:clone(e),from,to,currentFact:'每科取士名额 '+from+' → '+to+'，尚未开科。'});
 }
 async function setup(){return issue(await prepareAuthor());}
-function installJudge(w,{requested=true,invalidChronicle=false,format="complete",deferSecond=false,readRules=false,lesson=null,readLesson=null,offerAvailable,opening,walked=()=>{}}={}){
-  let plan,previous,n=0,system,sourceReceipt;
+function installJudge(w,{requested=true,invalidChronicle=false,format="complete",deferSecond=false,readRules=false,quotaChecks=null,lesson=null,readLesson=null,offerAvailable,opening,walked=()=>{}}={}){
+  let plan,previous,n=0,system,sourceReceipt,audits=0;
+  const rulings=quotaChecks?.answers||['accept'];
   const originalFact=w.currentFact||fact;
   w.hook((conv,opt)=>{
     try {
+    if(opt.id==='referee-quota-audit'){
+      const packet=JSON.parse(conv.messages[0].text);
+      assert.equal(conv.tools.length,0);assert.equal(conv.messages.length,1);
+      assert.deepEqual(Object.keys(packet),['receipt','claim','ledger']);
+      assert.equal(packet.receipt,sourceReceipt);assert.equal(packet.claim,originalFact);
+      assert.deepEqual(packet.ledger,{field:'每科取士名额',before:w.from,after:w.to,scope:'只改下科取士额，不含开科或录取'});
+      assert.doesNotMatch(JSON.stringify(packet),/甲国|元首|edict-|原案【/);
+      quotaChecks?.checked?.(packet);
+      const mode=rulings[audits++];
+      assert(mode,'extra audit after a verified close');
+      const result={accept:mode!=='deny',receipt:mode==='wrong'?'r999':sourceReceipt};
+      if(mode==='extra')result.prose='不得入任何案卷';
+      if(mode==='tool')return answer(JSON.stringify(result),[{name:'settleExamPlaces',input:{source:w.id},id:'not-authorized'}]);
+      const r=answer(JSON.stringify(result));
+      return mode==='cut'?{...r,truncated:true,stop:'max_tokens'}:r;
+    }
     if(opt.id==='referee-lesson-check'){
       assert(lesson,'an unsolicited verifier must not run');
       assert.equal(conv.tools.length,0);
@@ -75,7 +92,8 @@ function installJudge(w,{requested=true,invalidChronicle=false,format="complete"
         ['settleExamPlaces',args,true],['inspectMatter',{matter:order},false],
         ['settleExamPlaces',{...args,source:'other-original'},true],['settleExamPlaces',{...args,amount:500},true],
         ['settleExamPlaces',args,false],['settleExamPlaces',args,true],
-        ['closeMatter',{matter:order,account:'已经开科并录取'},true],['closeMatter',{matter:order,account:originalFact},false]
+        ['closeMatter',{matter:order,account:'已经开科并录取'},true],
+        ...rulings.map(a=>['closeMatter',{matter:order,account:originalFact},a!=='accept'])
       ]:[];
       if(readRules&&requested){
         // Keep the intentional failures below the actual no-progress threshold.

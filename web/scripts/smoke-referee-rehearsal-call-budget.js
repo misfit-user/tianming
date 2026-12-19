@@ -4,19 +4,23 @@ const {setup,installJudge,verify}=require('./smoke-referee-exam-quota-turn');
 const {enter}=require('./lib-referee-rehearsal-storage');
 
 async function successfulBudget(){
-  const w=await setup(),seen=[];
+  const w=await setup(),seen=[],ids=[],hook=w.hook;
+  w.hook=handle=>hook((conv,opt)=>{ids.push(opt.id);return handle(conv,opt);});
   installJudge(w,{lesson:{}});
   assert.equal((await w.B.run(w.B.request().ticket,{onUsage:x=>seen.push(x)})).state,'committed',w.errors.join('\n'));
   const count=seen.at(-1);
-  assert.equal(count.verify,1);assert.equal(count.chronicle,1);
+  assert.equal(count.verify,2);assert.equal(count.chronicle,1);
   verify(w,w.game,w.c.P.keju,2);
   assert.equal(w.online(),0);
-  return count;
+  return {ids,count};
 }
-async function exercise(mode,count){
+async function exercise(mode,{ids,count}){
   const w=await setup(),{B,c,db,game:g}=w;
   installJudge(w,{lesson:{}});
-  const limit=mode==='optional'?count.calls-1:mode==='historian'?count.judge:1;
+  const bounded={optional:'referee-lesson-check',historian:'referee-chronicle',audit:'referee-quota-audit'};
+  const limit=bounded[mode]?ids.indexOf(bounded[mode]):1;
+  assert(limit>0);
+  if(mode==='optional')assert.equal(limit,count.calls-1);
   assert.equal(B.setCallLimit(String(limit)),limit);
   assert.equal(B.readCallLimit().value,limit);
   const offer=B.request();assert.equal(offer.callLimit,limit);
@@ -25,7 +29,7 @@ async function exercise(mode,count){
   if(mode==='optional'){
     assert.equal(out.state,'committed',w.errors.join('\n'));
     assert.equal(out.optionalCheckSkipped,true);assert.equal(out.budgetLimitReached,undefined);
-    assert.equal(used.at(-1).chronicle,1);assert.equal(used.at(-1).verify,0);
+    assert.equal(used.at(-1).chronicle,1);assert.equal(used.at(-1).verify,1);
     verify(w,g,c.P.keju,2);
     assert.equal((g._refereeLessons||[]).length,0);
     for(const key of ['slot_0','autosave']){
@@ -40,8 +44,11 @@ async function exercise(mode,count){
     assert.equal(await db.api.load('slot_0'),null);
     assert.equal(await db.api.load('autosave'),null);
     assert(out.recheckToken);assert.equal((await B.run(offer.ticket)).state,'blocked');
+    if(mode==='audit'){
+      assert.equal(used.at(-1).judge,limit);assert.equal(used.at(-1).verify,0);
+    }
     if(mode==='historian'){
-      assert.equal(used.at(-1).judge,limit);assert.equal(used.at(-1).chronicle,0);
+      assert.equal(used.at(-1).judge,limit-1);assert.equal(used.at(-1).verify,1);assert.equal(used.at(-1).chronicle,0);
       assert.equal(B.setCallLimit(0),0);
       assert.equal(await B.recheckStopped(out.recheckToken,()=>true),true);
       assert.equal(await B.recheckStopped(out.recheckToken,()=>true),false);
@@ -89,7 +96,7 @@ async function changingAndStorage(){
 }
 (async()=>{
   const count=await successfulBudget();
-  for(const mode of ['silent','historian','optional'])await exercise(mode,count);
+  for(const mode of ['silent','audit','historian','optional'])await exercise(mode,count);
   await changingAndStorage();
   console.log('PASS native local budget caps actual requests including the historian without publishing partial writes; optional verification may safely be skipped');
 })().catch(e=>{console.error(e);process.exitCode=1;});

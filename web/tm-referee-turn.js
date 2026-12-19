@@ -286,7 +286,11 @@
       tools:[],messages:[{role:'user',text:JSON.stringify({method:evidence.tip,rule:evidence.official,
         source:{receipt:candidate.receipt,kind:candidate.rule}})}],transport:'native'};
   }
-  function acceptedLesson(reply,receipt){
+  function quotaAuditPacket(material){
+    return {system:'你是独立核账人，不是主裁判。检对这一个公开取士制度回执：结案所称的额度前后是否一致，是否越报开科、录取或其他执行，回执中有的效果也不得漏报。不得追加事实或调用工具。只答 JSON：{"accept":true或false,"receipt":"原回执号"}。',
+      tools:[],messages:[{role:'user',text:JSON.stringify(material)}],transport:'native'};
+  }
+  function acceptedReceiptCheck(reply,receipt){
     if(!chronicleComplete(reply)||reply.toolCalls?.length||reply.assistant?.toolCalls?.length)return false;
     const text=reply.text||reply.assistant?.text;
     if(typeof text!=='string'||text.length>200)return false;
@@ -487,7 +491,18 @@
     if (!R.Intake.coversOrders(staged.intake,ctx.input.edicts))
       throw message('REFEREE_UNSUPPORTED_ORDER', '现有令未全部获得公开原号，不能漏案收工');
     apply.settlePoliticalLedger(staged.intake);
-    const a = R.Intake.prepare(null,ctx), finalReserved = R.Intake.reserved(a.intake,ref.g);
+    async function reviewQuota(material,live){
+      let result;
+      try{
+        result=await guardedCall(quotaAuditPacket(material),{id:'referee-quota-audit',maxTokens:160,temperature:0,signal:ref.signal},null,live);
+      }catch(_){
+        current(ctx); // Preserve native abort and do not turn stale input into a received verification.
+        return false;
+      }
+      current(ctx);
+      return live()&&acceptedReceiptCheck(result,material.receipt);
+    }
+    const a = R.Intake.prepare(null,ctx,ref.offline?reviewQuota:null), finalReserved = R.Intake.reserved(a.intake,ref.g);
     if (reserved.size !== finalReserved.size || [...reserved].some(([k,v]) => finalReserved.get(k) !== v) ||
         !R.Intake.coversOrders(a.intake,ctx.input.edicts))
       throw message('REFEREE_SOURCE_CHANGED', '原队列结算后案据变化，须重核');
@@ -508,7 +523,7 @@
       (remembered?'\n本局已核公开记要（往事，不代替现案或现值）：\n'+remembered:'')+'\n案单：\n'+a.docket.render();
     const disclosure=R.Intake.replayGuard(a.docket),modelScope={docket:a.docket};
     let originalWireError;
-    const guardedCall = async (conv, opts, expected) => {
+    const guardedCall = async (conv, opts, expected, auditLive) => {
       function assertWire(){
         current(ctx);
         const councilNow=ref.offline&&originalCouncilGate(ref.g);
@@ -519,6 +534,8 @@
           throw message('REFEREE_SOURCE_CHANGED','本回合原交驿凭据改变，未提交');
         if(!removedLessonRetained(ref,tag.removedLesson))
           throw message('REFEREE_SOURCE_CHANGED','待移除心得或原依据已变，未提交');
+        if(auditLive&&!auditLive())
+          throw message('REFEREE_SOURCE_CHANGED','独立核账的取士原据已变');
         if(!disclosure?.visible() || (ref.offline&&!expected&&remembered!==closeoutRecall(ref)) || (expected &&
            JSON.stringify(expected)!==JSON.stringify(R.Intake.trialSummary(a.intake,modelScope))))
           throw message('AI_STALE_WORLD','原案、可见范围或记要改变，不再发送旧依据');
@@ -534,7 +551,7 @@
       }
       beforeWire();
       ref.offline?.progress?.(expected ? 'chronicle' : 'judge');
-      if(ref.offline&&!expected&&ref.offline.caseProgress){
+      if(ref.offline&&!expected&&!auditLive&&ref.offline.caseProgress){
         beforeWire();
         const status=R.Intake.playerDocketProgress(a.intake,modelScope);
         if(status)ref.offline.caseProgress(status);
@@ -549,7 +566,9 @@
       call:guardedCall, callOptions:{id:'referee-turn',maxTokens:2400}, signal:ref.signal,
       limits:{calls:60,tokens:70000,ms:12*60*1000},
       gate:() => { current(ctx); return ''; }});
-    const got = await run.go();
+    let got;
+    try{got=await run.go();}
+    catch(e){throw originalWireError||e;}
     current(ctx);
     if(originalWireError)throw originalWireError;
     if (!got || !got.stop || got.stop.reason !== 'done')
@@ -570,7 +589,7 @@
         current(ctx);
         if(!disclosure.visible()||JSON.stringify(again)!==JSON.stringify(R.Intake.trialSummary(a.intake,modelScope)))
           throw message('REFEREE_SOURCE_CHANGED','心得核对期间原案或实账改变，未提交');
-        if(acceptedLesson(reviewed,candidate.receipt)&&JSON.stringify(candidate)===
+        if(acceptedReceiptCheck(reviewed,candidate.receipt)&&JSON.stringify(candidate)===
            JSON.stringify(lessonCandidate(ref.g,ref.turn,R.Intake.lessonEvidence(a.intake,modelScope),ref.p))){
           ref.g._refereeLessons=(ref.g._refereeLessons||[]).concat([candidate]);
           tag.lesson=Object.freeze({...candidate});

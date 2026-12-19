@@ -30,7 +30,7 @@ async function exercise(mode){
   if(mode==='optional-reply'){
     assert(overlong);assert.equal(outcome.state,'committed',w.errors.join('\n'));
     assert.equal(outcome.optionalCheckSkipped,true);assert.equal(apply,1);
-    assert.equal(usage.at(-1).verify,1);assert(!g._refereeLessons?.length);
+    assert.equal(usage.at(-1).verify,2);assert(!g._refereeLessons?.length);
     verify(w,g,c.P.keju,2);
     assert.equal(actual.at(-1).id,'referee-lesson-check');
   }else{

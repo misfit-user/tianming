@@ -24,9 +24,10 @@ async function stock(){
   assert.equal(actual.length,w.asks());
   assert.equal(shown.length,actual.length*2);
   assert.deepEqual(shown[0],{calls:1,judge:1,chronicle:0,verify:0,other:0,sent:actual[0].sent,received:0});
-  assert.deepEqual(shown.at(-1),{calls:actual.length,judge:actual.length-2,chronicle:1,verify:1,other:0,
+  assert.deepEqual(shown.at(-1),{calls:actual.length,judge:actual.length-3,chronicle:1,verify:2,other:0,
     sent:actual.reduce((n,r)=>n+r.sent,0),received:actual.reduce((n,r)=>n+r.received,0)});
   assert(actual.some(x=>x.kind==='referee-lesson-check'));
+  assert(actual.some(x=>x.kind==='referee-quota-audit'));
   const dump=JSON.stringify(await Promise.all(['autosave','slot_0'].map(x=>w.db.api.load(x))));
   assert(!dump.includes('referee-local-usage')&&!dump.includes('"received":'+shown.at(-1).received));
   assert.equal(w.online(),0);

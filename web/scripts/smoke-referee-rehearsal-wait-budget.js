@@ -10,7 +10,7 @@ async function hang(kind){
   B.setWaitLimit('1');
   assert.equal(B.request().waitLimit,1);
   installJudge(w,{lesson:{}});
-  const phase=kind==='optional'?'referee-lesson-check':kind==='chronicle'?'referee-chronicle':'referee-turn';
+  const phase={optional:'referee-lesson-check',chronicle:'referee-chronicle',audit:'referee-quota-audit',judge:'referee-turn'}[kind];
   const started=deferred(),reply=deferred(),usage=[];
   const hook=w.hook;
   // installJudge sets the real scripted judge transport again through this wrapping seam.
@@ -28,7 +28,7 @@ async function hang(kind){
   assert.deepEqual(usage.at(-1),tail);
   if(kind==='optional'){
     assert.equal(out.state,'committed',w.errors.join('\n'));assert.equal(out.optionalCheckSkipped,true);
-    assert(!out.waitLimitReached);assert.equal(tail.verify,1);assert(!g._refereeLessons?.length);
+    assert(!out.waitLimitReached);assert.equal(tail.verify,2);assert(!g._refereeLessons?.length);
     verify(w,g,c.P.keju,2);
   }else{
     assert.equal(out.state,'rolled-back',w.errors.join('\n'));
@@ -37,6 +37,7 @@ async function hang(kind){
     assert.equal(await db.api.load('autosave'),null);assert.equal(await db.api.load('slot_0'),null);
     if(kind==='judge')assert.equal(w.asks(),1);
     if(kind==='chronicle')assert.equal(tail.chronicle,1);
+    if(kind==='audit'){assert.equal(tail.verify,1);assert.equal(tail.chronicle,0);}
     assert(out.recheckToken);
   }
   assert.equal(w.online(),0);
@@ -85,7 +86,7 @@ async function stale(){
 }
 (async()=>{
   await stale();
-  for(const kind of ['judge','chronicle','optional'])await hang(kind);
+  for(const kind of ['judge','audit','chronicle','optional'])await hang(kind);
   await protectDisk();
   console.log('PASS actual local deadlines stop stalled judge and historian, discard late replies, skip optional review, and spare an in-flight canonical save');
 })().catch(e=>{console.error(e);process.exitCode=1;});

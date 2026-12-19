@@ -1201,6 +1201,47 @@ async function nativeArrivalBatch(c,n,offset){
  assert(tick.timeline.arrivals.every(row=>row.id.startsWith('fixture-arrival-')));
  assert.equal(g.timeline.entries.length,0);
 }
+function publishNativeCivilAppointment(c,mode){
+ const g=c.GM,actor=g.chars.find(ch=>ch.id==='day-memorial-author'),
+   department='国子监',position='监丞',deptId='fixture-academy',posId='fixture-registrar';
+ assert(actor);
+ const capital=g._capital||'京师';
+ actor.location=mode.endsWith('travel')?'外州':capital;actor.officialTitle='';actor.title='';actor.concurrentTitles=[];
+ g.officeTree=[{id:deptId,name:department,positions:[{id:posId,name:position,holder:'',establishedCount:1}]}];
+ const box={value:''},fields=new Map([['edict-pol',box],...['edict-mil','edict-dip','edict-eco','edict-oth','xinglu','xinglu-pub','xinglu-prv','edict-polished-text','edict-polish-style'].map(k=>[k,{value:'',dataset:{},style:{}}])]);
+ const old=c.document.getElementById.bind(c.document);
+ c.document.getElementById=k=>fields.get(k)||old(k);
+ c._edictEl=k=>c.document.getElementById(k);
+ const E=vm.runInContext('(function(){'+src('ui/adapter/edict.js')+';return {applyPolished,setDraft,draft,clearDraft,installBridge,legacyInput};})()',c);
+ E.installBridge();
+ const offices=vm.runInContext('(function(edict,bus){'+src('ui/adapter/offices.js')+';return {appoint};})',c)(E,{emit:no});
+ const readSeat=G=>G.officeTree[0].positions[0];
+ offices.appoint({dept:department,name:position,holders:[]},actor.name,'resign');
+ const { _pendingEdict:pending }=readSeat(g);
+ assert(pending&&pending.trackerId,'actual NewUI appoint must create a real named office original');
+ const source=box.value.trim(),tracker=G=>G._edictTracker.find(r=>r.id===pending.trackerId);
+ assert(source&&tracker(g).content===source&&E.draft().political===source);
+ const roster=G=>JSON.stringify(c.TM.OfficeHolderState.read(G,readSeat(G)).holders.map(({row:r})=>{
+   if(r.personId!==undefined)assert.equal(r.personId,r.characterId);
+   if(r.holderId!==undefined)assert.equal(r.holderId,r.characterId);
+   return [r.characterId,r.name,r.generated,r.appointedTurn,r._appointmentEpisode];
+ }));
+ const originalRoster=roster(g);
+ assert(c.TM.OfficeHolderState.read(g,readSeat(g)).characters.some(r=>r.char===actor)&&pending.beforeNew.officialTitle==='');
+ assert.equal(!!actor._travelTo,mode.endsWith('travel'));
+ if(mode.endsWith('unissued'))return {actor,source,tracker,readSeat,originalRoster,E};
+ E.applyPolished(source,'replace');
+ const e=g.edicts.at(-1);
+ assert(e.text===source&&e.status==='promulgated');
+ E.clearDraft();box.value='';
+ if(mode.endsWith('draft'))E.setDraft({economic:'另一道尚未颁行的本地草稿。'});
+ if(mode.endsWith('private'))e.public=false;
+ if(mode.endsWith('ambiguous')){
+   const raw=readSeat(g).actualHolders.find(r=>r.characterId===actor.id);
+   readSeat(g).actualHolders.push({...raw,_appointmentEpisode:++g._officeAppointmentSequence});
+ }
+ return {actor,source,tracker,readSeat,originalRoster,roster,E,id:e.id};
+}
 async function signNativeLocalRejection(c,mode){
  const g=c.GM,actor=g.chars.find(r=>r.id==='day-memorial-author'),
    ruler=g.chars.find(r=>r.id===g.playerCharacterId);
@@ -1275,7 +1316,7 @@ async function run(mode){
    time:{year:1000,startMonth:1,startDay:1,daysPerTurn:30},isFullyDetailed:true,aiAutoEnrich:false,keju:{tiers:[]},
    playerInfo:{characterId:'player',characterName:'本位',factionName:'甲方',factionId:'fa'},
    characters:[{id:'player',name:'本位',isPlayer:true,faction:'甲方',factionId:'fa',alive:true},
-     ...(mode.startsWith('rejection-day-')?[{id:'day-memorial-author',name:'本地陈疏者',faction:'甲方',
+     ...((mode.startsWith('rejection-day-')||mode.startsWith('appoint-day-'))?[{id:'day-memorial-author',name:'本地陈疏者',faction:'甲方',
        factionId:'fa',alive:true,loyalty:60,stress:5}]:[])],
    factions:[{id:'fa',name:'甲方',isPlayer:true,leader:'本位',leaderId:'player'}]});
  await openFirstTitle(c);
@@ -1313,6 +1354,7 @@ async function run(mode){
  if(!reviewGate&&!reviewRead)assert.equal(c.TM.Referee.Intake.dayHasSignals(g),false);
  if(school)seedSchools(c,g,project,publicName,privateName,mode);
  const rejection=mode.startsWith('rejection-day-')?await signNativeLocalRejection(c,mode):null;
+ const appointment=mode.startsWith('appoint-day-')?publishNativeCivilAppointment(c,mode):null;
  const quota=mode.startsWith('quota-day-')?publishDayQuota(c,mode):null;
  const grant=mode.startsWith('grant-day-')?publishDayRelief(c,mode):null;
  const granary=mode.startsWith('granary-')?await publishGranaryDefer(c,mode):null;
@@ -1343,11 +1385,11 @@ async function run(mode){
    }
    const field=!b.tools?.length&&JSON.parse(messages[0].text).ledger?.field;
    const stage=b.tools?.length?'referee-turn':field==='在办项目进度'?'referee-project-audit':
-     field==='到期原提醒签收'?'referee-clock-review-audit':field==='原旨春市'?'referee-clock-market-audit':field==='原旨田赋免征'?'referee-clock-tax-audit':field==='义仓原案状态'?'referee-clock-granary-audit':field==='本期每科取士定额'?'referee-quota-audit':field==='原旨实拨赈银'?'referee-clock-relief-audit':'referee-chronicle';
+     field==='到期原提醒签收'?'referee-clock-review-audit':field==='原旨春市'?'referee-clock-market-audit':field==='原旨田赋免征'?'referee-clock-tax-audit':field==='义仓原案状态'?'referee-clock-granary-audit':field==='本期每科取士定额'?'referee-quota-audit':field==='原旨实拨赈银'?'referee-clock-relief-audit':field==='文职原任核册'?'referee-clock-appointment-audit':'referee-chronicle';
    let r;
    try {r=judge({messages,tools:(b.tools||[]).map(t=>t.function||t)}, {id:stage});}
    catch(error){
-     if(!mode.startsWith('review-read-mixed-')&&!mode.startsWith('grant-day-arrival-')&&!rejection)throw error;
+     if(!mode.startsWith('review-read-mixed-')&&!mode.startsWith('grant-day-arrival-')&&!rejection&&!appointment)throw error;
      fixtureError??=error;
      return new Response('fixed fixture assertion failed',{status:400});
    }
@@ -1381,6 +1423,83 @@ async function run(mode){
    }
  }
  let page=open();
+ if(appointment){
+   const contents=text(page.opts.content),allowed=desk.select(page,label),before=await read();
+   const {actor,tracker,readSeat,source,id}=appointment,
+     incumbent=G=>G.chars.find(r=>r.id===actor.id),tC=G=>G.edicts.find(e=>e.id===id),loyalty=actor.loyalty;
+   const other=G=>JSON.stringify([G.guoku,G.neitang,G.armies,G.letters]),priorOther=other(g);
+   if(['appoint-day-unissued','appoint-day-travel','appoint-day-private','appoint-day-draft','appoint-day-ambiguous'].includes(mode)){
+     assert(!allowed);assert.equal(wires,0);assert.deepEqual(await read(),before);
+     assert(readSeat(g)._pendingEdict);assert.equal(tracker(g).status,'pending');assert.equal(actor.loyalty,loyalty);
+     if(mode.endsWith('draft'))assert(appointment.E.draft().economic.includes('另一道'));
+     return console.log('PASS only a genuine published, same-seat and already local civil appointment enters native verification',mode);
+   }
+   assert(allowed,'real NewUI civil appointment and explicit publication should offer native verification: '+contents);
+   assert.match(contents,/原任核册/);
+   const matter='p/1/office/day-civil',fact=actor.name+'已由原官制授国子监监丞；只核实任原册，不重任或记赴任。';
+   const acts=[['inspectDayCivilAppointment',{matter}],['verifyDayCivilAppointment',{matter}],...
+     c.TM.Referee.Intake.dayFacets.map((_,i)=>['closeMatter',{matter:'p/1/facet/day-'+i,account:'本面只核日窗，不追加政务事实'}])];
+   let receipt,audits=0,story=0,turn=0;
+   const answer=text=>({ok:true,text,assistant:{role:'assistant',text,toolCalls:[]}});
+   judge=(packet,opts)=>{
+     assert(!packet.messages[0].text.includes(source),'do not send the raw official paper to model stages');
+     if(opts.id==='referee-clock-appointment-audit'){
+       audits++;
+       const data=JSON.parse(packet.messages[0].text);
+       receipt=data.receipt;assert.equal(data.claim,fact);
+       assert.equal(incumbent(c.GM).loyalty,loyalty+3);assert.equal(tracker(c.GM).status,'executed');
+       if(mode.endsWith('late'))tC(c.GM).accessPolicy='ruler';
+       return answer(JSON.stringify({accept:true,receipt}));
+     }
+     if(opts.id==='referee-chronicle'){
+       story++;assert.deepEqual(JSON.parse(packet.messages[0].text),{turn:1,rows:[{id:receipt,fact}]});
+       return answer(JSON.stringify({order:[receipt],style:'annal'}));
+     }
+     const next=acts.shift();
+     return next?{...answer(''),assistant:{role:'assistant',toolCalls:[{id:'day-appointment-'+(++turn),name:next[0],input:next[1]}]}}:answer('原案已核。');
+   };
+   if(mode.endsWith('canonical')){
+     const write=db.saveManyAtomic;
+     db.saveManyAtomic=function(...args){
+       for(const x of args[0]){
+         if(mode.endsWith('seat-canonical')){
+           const detached=x.gameState.GM,raw=readSeat(detached).actualHolders.find(r=>r.characterId===actor.id);
+           raw._appointmentEpisode=++detached._officeAppointmentSequence;
+         }else incumbent(x.gameState.GM).loyalty++;
+       }
+       return write.apply(this,args);
+     };
+   }
+   await desk.click(page,label);assert.ifError(fixtureError);assert.equal(unexpected,0);assert.equal(audits,1);
+   const pair=await read();
+   if(!mode.endsWith('positive')){
+     assert.deepEqual(pair.slice(0,2),before.slice(0,2));
+     assert.equal(incumbent(c.GM).loyalty,loyalty);assert.equal(tracker(c.GM).status,'pending');
+     assert(readSeat(c.GM)._pendingEdict,'failed seal keeps the original already-seated pending act');
+     return console.log('PASS failed source or detached record does not lock or reappoint the original',mode);
+   }
+   assert.equal(story,1);
+   assert.equal(other(c.GM),priorOther);assert.equal(other(pair[0].gameState.GM),priorOther);
+   assert.deepEqual(clocks(pair[0]),[1,1,1,1]);assert.deepEqual(pair[0].gameState,pair[1].gameState);
+   for(const G of [pair[0].gameState.GM,c.GM]){
+     assert.equal(incumbent(G).loyalty,loyalty+3);
+     assert.equal(incumbent(G).careerHistory.filter(r=>r.appointmentOrderId===tracker(G).id).length,1);
+     assert.equal(tracker(G).status,'executed');assert(!readSeat(G)._pendingEdict);
+     assert.equal(tracker(G).outcomes.length,1);
+     assert.equal(tracker(G).outcomes[0].source,'office-tree');
+     assert.equal(appointment.roster(G),appointment.originalRoster);
+   }
+   c.renderGameState=no;c.enterGame=no;assert(await c.SaveManager.loadFromSlot(0));
+   assert.equal(incumbent(c.GM).loyalty,loyalty+3);assert(!readSeat(c.GM)._pendingEdict);
+   assert.equal(appointment.roster(c.GM),appointment.originalRoster);
+   assert.equal(c.TM.EdictOutcomes.collect(c.GM,{decree:source},1).length,0);
+   assert((await K.stepDay(c.GM,{silent:true})).ok);
+   page=open();assert(desk.select(page,label));assert(!text(page.opts.content).includes('原任核册'));
+   judge=configuredDayJudge(c,1,2,'',1);await desk.click(page,label);assert.ifError(fixtureError);
+   assert.equal(incumbent(c.GM).loyalty,loyalty+3);assert.equal(tracker(c.GM).outcomes.length,1);
+   assert.deepEqual(clocks((await read())[0]),[1,2,2,2]);
+   return console.log('PASS native exact civil seat is verified without appointing again, then reopened and continued');
+ }
  if(rejection){
    const contents=text(page.opts.content),allowed=desk.select(page,label),initial=await read();
    const {get,reply,actor,first,loyalty,stress}=rejection;

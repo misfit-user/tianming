@@ -182,13 +182,14 @@
     return !pending&&!nonempty(g._clockMarchEvents)&&
       !blocked(g.edicts,r=>(!r||r.status==='promulgated')&&due(r)&&
         (!originalPaper||r?.id!==originalPaper.edict)&&!TM.BuildingOrders?.retiredOriginalPaper?.(g,r)&&!TM.TaxPolicy?.retiredOriginalPaper?.(g,r)&&!R.SpringMarket?.retiredMarketPaper?.(g,r)&&
-        !R.Civic?.examPlaces?.retiredDayPaper?.(g,r)&&!R.ReliefGrant?.retired?.(g,r))&&
-      !blocked(g._edictTracker,r=>(!r||r.status==='pending')&&due(r)&&(!originalPaper?.quota||r?.id!==originalPaper.edict))&&
+        !R.Civic?.examPlaces?.retiredDayPaper?.(g,r)&&!R.ReliefGrant?.retired?.(g,r)&&!global._offRetiredDayCivilAppointment?.(g,r))&&
+      !blocked(g._edictTracker,r=>(!r||r.status==='pending')&&due(r)&&
+        !(originalPaper?.quota&&r?.id===originalPaper.edict||originalPaper?.appointment&&r?.id===originalPaper.tracker))&&
       !blocked(g._npcActionState?.politicalPending,r=>!r||
         (!['completed','referee_held','referee_cancelled','cancelled','evaluated'].includes(r.status)&&
         (!Number.isSafeInteger(r.readyTurn)||r.readyTurn<=turn)))&&
       (verdict||!configuredMemorialPending(g,turn))&&!pendingMeetingChoice()&&!originalCouncilGate(g,true)&&
-      R.Intake?.dayHasSignals?.(g,selectedReview?.id,originalPaper?.quota?originalPaper.edict:null)===false;
+      R.Intake?.dayHasSignals?.(g,selectedReview?.id,originalPaper?.quota?originalPaper.edict:originalPaper?.appointment?originalPaper.tracker:null)===false;
   }
   function configuredDayProjects(g) {
     return R.ProjectProgress?.trialOffers?.(g)||[];
@@ -204,7 +205,7 @@
   }
   function configuredPublicPapers(g,turn){
     const entries=Array.isArray(g.edicts)?g.edicts:[];
-    return entries.filter(e=>e?.turn===turn&&e.status==='promulgated'&&publicStateRow(e)&&!TM.BuildingOrders?.retiredOriginalPaper?.(g,e)&&!TM.TaxPolicy?.retiredOriginalPaper?.(g,e)&&!R.SpringMarket?.retiredMarketPaper?.(g,e)&&!R.Civic?.examPlaces?.retiredDayPaper?.(g,e)&&!R.ReliefGrant?.retired?.(g,e));
+    return entries.filter(e=>e?.turn===turn&&e.status==='promulgated'&&publicStateRow(e)&&!TM.BuildingOrders?.retiredOriginalPaper?.(g,e)&&!TM.TaxPolicy?.retiredOriginalPaper?.(g,e)&&!R.SpringMarket?.retiredMarketPaper?.(g,e)&&!R.Civic?.examPlaces?.retiredDayPaper?.(g,e)&&!R.ReliefGrant?.retired?.(g,e)&&!global._offRetiredDayCivilAppointment?.(g,e));
   }
   function configuredOrderAnchor(g,turn,papers=configuredPublicPapers(g,turn)){
     const notes=Array.isArray(g.qijuHistory)?g.qijuHistory:[];
@@ -260,7 +261,8 @@
     const landRelief=clockWindow&&TM.TaxPolicy?.landReliefOffer?.(g),springMarket=clockWindow&&R.SpringMarket?.marketOffer?.(g);
     const dayQuota=clockWindow&&R.Civic?.examPlaces?.dayOffer?.(g);
     const dayRelief=clockWindow&&R.ReliefGrant?.offer?.(g);
-    const originalPapers=[granary,landRelief,springMarket,dayQuota,dayRelief].filter(Boolean),originalPaper=originalPapers[0];
+    const dayOffice=clockWindow&&global._offDayCivilAppointmentOffer?.(g);
+    const originalPapers=[granary,landRelief,springMarket,dayQuota,dayRelief,dayOffice].filter(Boolean),originalPaper=originalPapers[0];
     if(clockWindow&&!configuredClockClear(g,turn,dayReview,clockWindow,originalPaper,verdict))
       return denied('本日窗有原政务、待回案或其他不在试办范围的材料。请保留原件，回案前选择普通推演。');
     const sameMonth=clockWindow&&global.SaveManager?.configuredPhysicalParent?.(g)?.token;
@@ -325,19 +327,22 @@
       R.Civic.examPlaces.dayRetained(g,clockPhase.quotaProof):R.Civic.examPlaces.dayOffer(g)?.proof===dayQuota.proof);
     const sameDayRelief=()=>!dayRelief||(clockPhase.reliefProof?
       R.ReliefGrant.retained(g,clockPhase.reliefProof):JSON.stringify(R.ReliefGrant.offer(g))===JSON.stringify(dayRelief));
+    const sameDayOffice=()=>!dayOffice||(clockPhase.officeProof?
+      global._offDayCivilAppointmentRetained?.(g,dayOffice,clockPhase.officeProof)===true:
+      JSON.stringify(global._offDayCivilAppointmentOffer?.(g))===JSON.stringify(dayOffice));
     const sameDayVerdict=()=>!verdict||global._memDayLocalRejectionAllowed?.(g,turn,verdict,choice.applied)===true;
     const current=()=>lease(raw)&&inView()===true&&configuredMode(g,p)===mode&&conversation===TM.AIConversation&&
       conversation.call===global.callAIConversation&&bound.current()&&sameOrder()&&(clockWindow
         ?TM.Clock?.matchesInferenceWindow?.(g,clockWindow,clockPhase.staged)===true&&
-          (!rollover||TM.Clock.configuredRolloverBasis(g,clockWindow,rollover,clockPhase.staged)===rolled)&&sameReview()&&sameGranary()&&sameLandRelief()&&sameSpringMarket()&&sameDayQuota()&&sameDayRelief()&&sameDayVerdict()&&configuredClockClear(g,turn,clockPhase.reviewStamp?null:dayReview,clockWindow,originalPaper,verdict)&&dayProjectMatches(g,dayProject,clockPhase)
+          (!rollover||TM.Clock.configuredRolloverBasis(g,clockWindow,rollover,clockPhase.staged)===rolled)&&sameReview()&&sameGranary()&&sameLandRelief()&&sameSpringMarket()&&sameDayQuota()&&sameDayRelief()&&sameDayOffice()&&sameDayVerdict()&&configuredClockClear(g,turn,clockPhase.reviewStamp?null:dayReview,clockWindow,originalPaper,verdict)&&dayProjectMatches(g,dayProject,clockPhase)
         :(verdict?global._memLocalRejectionRetained?.(g,turn,verdict,choice.applied)===true:!configuredMemorialPending(g,turn))&&
           (g.turn!==turn||!pendingMeetingChoice()));
-    configuredOffers.set(token,{current,inView,turn,raw,relay:bound.relay,permits:bound.permits,order,paper:papers[0]?.id,verdict,choice,clockWindow,clockPhase,opening,rollover,rolled,dayProject,dayReview,granary,landRelief,springMarket,dayQuota,dayRelief,reliefArrival});
+    configuredOffers.set(token,{current,inView,turn,raw,relay:bound.relay,permits:bound.permits,order,paper:papers[0]?.id,verdict,choice,clockWindow,clockPhase,opening,rollover,rolled,dayProject,dayReview,granary,landRelief,springMarket,dayQuota,dayRelief,dayOffice,reliefArrival});
     const daySpan=clockWindow?Object.freeze({from:clockWindow.fromDay,to:clockWindow.toDay}):null;
     return {ready:true,token,primaryOrigin:bound.primaryOrigin,relayOrigin:bound.relayOrigin,wireLimits,defaultWireLimit,order,daySpan,dayProject:dayProject?{name:dayProject.name,type:dayProject.type}:null,dayCarryOnly:!!rollRead,
       dayReview:dayReview?{title:dayReview.title,day:dayReview.day,resolvedDay:dayReview.resolvedDay}:null,dayGranary:granary?{region:granary.region}:null,dayLandRelief:landRelief?{region:landRelief.region,day:landRelief.day,end:landRelief.end}:null,
       daySpringMarket:springMarket?{region:springMarket.region,day:springMarket.day,end:springMarket.end}:null,
-      dayRelief:dayRelief?{region:dayRelief.name,amount:dayRelief.amount}:null,dayReliefArrival:!!reliefArrival,localRejection:!!verdict};
+      dayRelief:dayRelief?{region:dayRelief.name,amount:dayRelief.amount}:null,dayReliefArrival:!!reliefArrival,dayOffice:dayOffice?{person:dayOffice.person,role:dayOffice.role}:null,localRejection:!!verdict};
   }
   function configuredStart(token,options) {
     const selected=configuredOffers.get(token);
@@ -628,6 +633,7 @@
     springMarket:['referee-clock-market-audit','对照一州开春市三日的原收据和岁入乘数一成，不得记为新税、实际已收款、民心增益或拨款。'],
     landTax:['referee-clock-tax-audit','只检对一州一个月的原颁免田赋：核生效、恢复原规日和全免，不能当作拨款或免其他税。'],
     relief:['referee-clock-relief-audit','只核公开原诏的银数、太仓原账扣款和同号在途单。不能写作已经到账、散赈或本地受赈。'],
+    civilAppointment:['referee-clock-appointment-audit','核原官制已有的一项同地文职实任，只有原名册核实，不得写成再任、升迁、改署、调兵或实到旅程。'],
     granary:['referee-clock-granary-audit','只检对已颁原旨的义仓缓办回执。缓办不等于开工、拨款、另立项目或改变这张原纸。'],
     office:['referee-office-audit','检对这一个本方单员实缺的任命回执：核同一职位由实缺变成一人实任，已任者与经过相符。不得当作代署、升迁、替换或另一次任命。']
   };
@@ -932,13 +938,13 @@
     const ref=current(ctx),chosen=ref.configured,win=chosen?.clockWindow;
     if(!win||win!==ref.txn.clockWindow||!ctx.meta.clockDriven||!chosen.archiveFence||ref.txn.postTurnCourt||clockTurns.has(ctx))
       throw message('REFEREE_TRIAL_CLOCK','没有核定本次日窗；没有改走普通推演。');
-    const {dayProject:project,dayReview:review,granary,landRelief,springMarket,dayQuota,dayRelief,clockPhase:phase}=chosen,api=R.ProjectProgress;
+    const {dayProject:project,dayReview:review,granary,landRelief,springMarket,dayQuota,dayRelief,dayOffice,clockPhase:phase}=chosen,api=R.ProjectProgress;
     const quotaApi=R.Civic?.examPlaces;
     if(dayQuota&&!quotaApi.trialView(ref.g,dayQuota.edict).proof&&!quotaApi.registerTrial(ctx))
       throw message('REFEREE_SOURCE_CHANGED','本日窗的取士原诏未能在原领件册登记。');
     // Only a neutral following window can recall this preceding, already
     // committed fact. It cannot turn recollection into a second writer.
-    const neutral=!project&&!review&&!granary&&!landRelief&&!springMarket&&!dayQuota&&!dayRelief,db=global.TM_SaveDB;
+    const neutral=!project&&!review&&!granary&&!landRelief&&!springMarket&&!dayQuota&&!dayRelief&&!dayOffice,db=global.TM_SaveDB;
     const previous=neutral&&db?.configuredDayProjectMemory?.(chosen.archiveFence);
     const earlierReview=neutral&&db?.configuredDayReviewMemory?.(chosen.archiveFence);
     const funding=neutral&&chosen.reliefArrival&&db?.configuredDayReliefFunding?.(chosen.archiveFence);
@@ -962,6 +968,7 @@
     const taxMatter=landRelief?'p/'+ref.turn+'/fiscal/day-land-tax':null;
     const marketMatter=springMarket?'p/'+ref.turn+'/region/day-market':null;
     const reliefMatter=dayRelief?'p/'+ref.turn+'/fiscal/day-relief':null;
+    const appointmentMatter=dayOffice?'p/'+ref.turn+'/office/day-civil':null;
     const quotaMatter=dayQuota?'p/'+ref.turn+'/order/'+encodeURIComponent('edictTracker:'+dayQuota.edict):null;
     const readFact=review?'原提醒已阅：原定第 '+review.day+' 日，实到第 '+review.resolvedDay+' 日；不处置原案。':null;
     const faces=R.Intake.dayFacets.map((name,i)=>({id:'p/'+ref.turn+'/facet/day-'+i,title:'日窗·'+name,kind:'facet',known:true}));
@@ -973,7 +980,8 @@
         landRelief?[{id:taxMatter,title:'本方一州原旨免田赋',kind:'fiscal',known:true,important:true}]:
         springMarket?[{id:marketMatter,title:'本方原旨三日春市',kind:'local-status',known:true,important:true}]:
         dayQuota?[{id:quotaMatter,title:'本方取士定额原诏',kind:'order',known:true,important:true}]:
-        dayRelief?[{id:reliefMatter,title:'本方太仓赈款原诏',kind:'fiscal',known:true,important:true}]:[])];
+        dayRelief?[{id:reliefMatter,title:'本方太仓赈款原诏',kind:'fiscal',known:true,important:true}]:
+        dayOffice?[{id:appointmentMatter,title:'本方已颁文职原任核册',kind:'office',known:true,important:true}]:[])];
     const docket=R.Docket.create([...faces,...actualCases]);
     const allowed=new Set(faces.map(x=>x.id)),scope={phase:'running',audited:false,reviewAudited:false,auditFailed:false};
     const faceReceipts=new Map();
@@ -1127,6 +1135,17 @@
         return out?.ok?{ok:true,text:out.fact}:null;
       },
       ledger:{field:'原旨实拨赈银',amount:dayRelief.amount,disbursed:true,received:false}
+    }:dayOffice?{
+      matter:appointmentMatter,names:['inspectDayCivilAppointment','verifyDayCivilAppointment'],
+      rule:originalAuditRules.civilAppointment,stamp:'officeReceipt',fact:'officeFact',
+      inspect:'真人已正式颁行的同地文职原任',write:'只经原官制核册与原任后果，不能重任或改任',
+      original:dayOffice.person+'已经由原官制授'+dayOffice.role+'。只核同一原册。',
+      apply:receipt=>{
+        const out=global._offDayCivilAppointmentApply?.(ctx,dayOffice,receipt);
+        if(out?.ok)phase.officeProof=out;
+        return out?.ok?{ok:true,text:out.fact}:null;
+      },
+      ledger:{field:'文职原任核册',holder:dayOffice.person,office:dayOffice.role,alreadyAppointed:true,reappointed:false}
     }:null;
     if(localRule){
       const {matter,names,rule,stamp,fact,inspect,write,original,apply,ledger}=localRule;
@@ -1217,17 +1236,19 @@
         springMarket?'只核真人已颁的一州三日春市。先 inspectDaySpringMarket，另轮 openDaySpringMarket，仅在地方原账登记期限与岁入乘数，不收不拨库款，不改民心。五面用 closeMatter 和固定核阅语「'+covered+'」。':
         landRelief?'只核已走日窗和真人已颁的一州免田赋。先 inspectDayLandTax，另轮 applyDayLandTax，只登记原旨，不拨钱粮、不免其他税。五面用 closeMatter 和固定核阅语「'+covered+'」。':
         dayRelief?'只核已走日窗和本位颁下的太仓赈银原旨。先 inspectDayRelief，另轮 fundDayRelief 只记太仓实拨和原转运单，不报到账。五面用 closeMatter 和固定核阅语「'+covered+'」。':
+        dayOffice?'只核已经走过的日窗及本位已颁的一项同地文职原任。先 inspectDayCivilAppointment，另轮 verifyDayCivilAppointment；不得重任、代署、调职、拨款或记旅行抵任。五面用 closeMatter 和固定核阅语「'+covered+'」。':
         dayQuota?'只核已走日窗和本位已颁每科取士原诏。先 inspectDayQuota，另轮 applyDayQuota，只记原额新额，不开科、不录取。五面用 closeMatter 和固定核阅语「'+covered+'」。':
         granary?'只核已走日窗和本位已颁的义仓缓办原案。先 inspectDayGranary，另轮 deferDayGranary，只记缓办。不建设、不拨款，其他五面用 closeMatter 和固定核阅语「'+covered+'」。':'你只核已经走过的日窗。本窗没有政令、人物、账目或新事实可供裁断；如有前窗记要，只作过去事实参阅。五个面分别用 closeMatter 和固定核阅语「'+covered+'」收束。不可报告天下无事或已办理其他政务。',
       firstMessage:'已走日序 '+win.fromDay+' 至 '+win.toDay+'，原回合 '+win.turn+'。'+
-        (recaps?'\n'+recaps+'\n':'')+(project&&review?'只核这五面、一项原在办学堂和一条到期原提醒：':project?'只核这五面和一份原在办'+lane.title+'：':review?'只核这五面和一条到期原提醒：':granary?'只核这五面和一项原义仓缓办：':landRelief?'只核这五面和一项本方原定田赋减免：':springMarket?'只核这五面和一项原旨春市：':dayQuota?'只核这五面和一项原旨取士定额：':dayRelief?'只核这五面和一项原旨太仓赈款：':'只核这五个面：')+'\n'+docket.render()});
+        (recaps?'\n'+recaps+'\n':'')+(project&&review?'只核这五面、一项原在办学堂和一条到期原提醒：':project?'只核这五面和一份原在办'+lane.title+'：':review?'只核这五面和一条到期原提醒：':granary?'只核这五面和一项原义仓缓办：':landRelief?'只核这五面和一项本方原定田赋减免：':springMarket?'只核这五面和一项原旨春市：':dayQuota?'只核这五面和一项原旨取士定额：':dayRelief?'只核这五面和一项原旨太仓赈款：':dayOffice?'只核这五面和一项已颁原文职任命：':'只核这五个面：')+'\n'+docket.render()});
     let answer;
     try{answer=await judge.go();}catch(error){throw wireError||error;}
     if(wireError)throw wireError;
     beforeWire();
     if(answer?.stop?.reason!=='done'||docket.summary().closed!==faces.length+actualCases.length||project&&(!scope.audited||!scope.closeout)||
        review&&(!scope.reviewAudited||!phase.reviewStamp)||granary&&(!scope.audited||!phase.granaryReceipt)||landRelief&&(!scope.audited||!phase.landTaxReceipt)||springMarket&&(!scope.audited||!phase.marketReceipt)||
-       dayQuota&&(!scope.audited||!phase.quotaProof)||dayRelief&&(!scope.audited||!phase.reliefReceipt||!phase.reliefProof))
+       dayQuota&&(!scope.audited||!phase.quotaProof)||dayRelief&&(!scope.audited||!phase.reliefReceipt||!phase.reliefProof)||
+       dayOffice&&(!scope.audited||!phase.officeReceipt||!phase.officeProof))
       throw message('REFEREE_INCOMPLETE','日窗必核事项或原据记要未齐，不能封存。');
     const checked=faces.map(face=>faceReceipts.get(face.id));
     if(checked.some(r=>!r)||new Set(checked).size!==faces.length)
@@ -1237,7 +1258,8 @@
       ...(review?[{id:phase.reviewStamp.receipt,text:readFact}]:[])]:
       granary?[{id:phase.granaryReceipt,text:scope.buildingFact}]:landRelief?[{id:phase.landTaxReceipt,text:scope.landTaxFact}]:springMarket?[{id:phase.marketReceipt,text:scope.marketFact}]:
       dayQuota?[{id:phase.quotaProof.receipt,text:quotaApi.trialFact(phase.quotaProof)}]:
-      dayRelief?[{id:phase.reliefReceipt,text:scope.reliefFact}]:ruling?[{id:ruling.receipt,text:ruling.text}]:
+      dayRelief?[{id:phase.reliefReceipt,text:scope.reliefFact}]:
+      dayOffice?[{id:phase.officeReceipt,text:scope.officeFact}]:ruling?[{id:ruling.receipt,text:ruling.text}]:
       reliefArrival?[{id:reliefArrival.receipt,text:reliefArrival.fact}]:[];
     const order=await send(summaryFor(ref,{visible}),
       {id:'referee-chronicle',maxTokens:160,temperature:0,signal:ref.signal},'chronicle');
@@ -1293,6 +1315,7 @@
       springMarket?{kind:'spring-market',matter:marketMatter,receipt:phase.marketReceipt}:
       dayQuota?{kind:'exam-quota',matter:quotaMatter,receipt:phase.quotaProof.receipt}:
       dayRelief?{kind:'relief-funds',matter:reliefMatter,receipt:phase.reliefReceipt}:
+      dayOffice?{kind:'civil-appointment',matter:appointmentMatter,receipt:phase.officeReceipt}:
       ruling?{kind:'ruling',matter:'p/'+ref.turn+'/closeout/day-case',receipt:ruling.receipt}:
       reliefArrival?{kind:'relief-arrival',matter:'p/'+ref.turn+'/closeout/day-relief-arrival',receipt:reliefArrival.receipt}:
       chosen.verdict?{kind:'local-rejection',matter:'p/'+ref.turn+'/closeout/day-local-rejection',receipt:null}:
@@ -1647,6 +1670,9 @@
       if(ref.configured.dayRelief&&(!day.audited||
          !R.ReliefGrant.retained(ref.g,ref.configured.clockPhase.reliefProof,canonical)))
         throw message('REFEREE_SOURCE_CHANGED','本位太仓实拨、原转运单或原旨待写前有变，未提交。');
+      if(ref.configured.dayOffice&&(!day.audited||
+         global._offDayCivilAppointmentRetained?.(ref.g,ref.configured.dayOffice,ref.configured.clockPhase.officeProof,canonical)!==true))
+        throw message('REFEREE_SOURCE_CHANGED','原文职实名任期、回执或已核后果封盘前改变，未提交。');
       if(ref.configured.dayQuota){
         const p=ref.configured.clockPhase.quotaProof;
         if(!day.audited||!p||!R.Civic.examPlaces.dayRetained(ref.g,p,canonical)||

@@ -405,7 +405,7 @@ function _endTurn_collectInput(ctx) {
   if(window.TM?.BuildingOrders?.filterRetiredGranaryDraft)
     Object.keys(edicts).forEach(k=>{edicts[k]=TM.BuildingOrders.filterRetiredGranaryDraft(GM,edicts[k]);});
   var retiredPapers=Array.isArray(GM.edicts)?GM.edicts.filter(e=>e?.turn===GM.turn&&
-    (window.TM?.Referee?.Civic?.examPlaces?.retiredDayPaper?.(GM,e)||window.TM?.Referee?.ReliefGrant?.retired?.(GM,e))):[];
+    (window.TM?.Referee?.Civic?.examPlaces?.retiredDayPaper?.(GM,e)||window.TM?.Referee?.ReliefGrant?.retired?.(GM,e)||window._offRetiredDayCivilAppointment?.(GM,e))):[];
   if(retiredPapers.length)Object.keys(edicts).forEach(k=>{if(retiredPapers.some(e=>e.text===edicts[k]))edicts[k]='';});
   if(window.TM?.TaxPolicy?.filterRetiredDraft)
     Object.keys(edicts).forEach(k=>{edicts[k]=TM.TaxPolicy.filterRetiredDraft(GM,edicts[k]);});

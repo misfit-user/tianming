@@ -252,6 +252,117 @@ function _offAppointmentSeatState(pos) {
   return JSON.stringify([state.establishedCount, state.actualCount, named, treasury.currentHead || '', String(head)]);
 }
 
+// The ordinary appointment button already put the incumbent in the real
+// seat. A native-day referee may verify only one separately promulgated,
+// originally empty civil seat, never appoint again or guess an old draft.
+var _offCivilDayPickerOrigins=new WeakMap();
+function _offDayCivilSeat(g,t,settled) {
+  var O=TM.OfficeHolderState,a=t?._appointmentAction,src=TM.Referee?.PublicHistory?.sourceIsUnrestricted;
+  if(!O||!src||t?._offTreeAppoint!==true||t.turn!==g.turn||!a||a.dept!=='国子监'||
+     !['监丞','司业','学正','学录'].includes(a.position)||!a.departmentId||!a.positionId||a.mode!=='resign'||
+     a.oldHolder||a.oldHolderId||!src(t)||!src(a))return null;
+  var seat=_offExactPlayerSeat(g,a),ch=O.identity(g,a.characterId,a.character).char,p=seat?.pos;
+  if(!p||!ch||ch.name!==a.character||ch.id!==a.characterId||ch.alive===false||ch.dead||ch.isPlayer||
+     !src(p)||!src(seat.node)||!src(ch)||ch.officialTitle!==a.claimTitle||_offAppointmentTravel(ch)._travelTo||
+     !ch.location||!_isSameLocation(ch.location,g._capital||'京师')||
+     !TM.NativeWorld?.officePermission?.(g,p)||!Number.isFinite(ch.loyalty))return null;
+  var current=O.read(g,p),named=current.characters,h=named[0]?.row,
+    raw=O.rawHoldersByCharacterId?.(p).get(ch.id),mark=p._pendingEdict;
+  if(current.establishedCount!==1||named.length!==1||named[0].char!==ch||
+     raw?.length!==1||raw[0]!==h||h.generated===false||!Number.isSafeInteger(h._appointmentEpisode)||
+     h._appointmentEpisode<=0||h._appointmentEpisode>g._officeAppointmentSequence||h.appointedTurn!==g.turn||
+     h.expiresTurn!=null&&h.expiresTurn<=g.turn||
+     !Array.isArray(p._history)||p._history.filter(row=>row?.appointmentOrderId===t.id&&
+       row.endTurn===g.turn&&row.holder==='(空)'&&row.reason==='玩家诏令改任').length!==1||
+     !Array.isArray(ch.careerHistory)||ch.careerHistory.filter(row=>row?.appointmentOrderId===t.id&&row.turn===g.turn).length!==1)
+    return null;
+  if(settled){
+    if(mark||t.status!=='executed'||t._offApplied!==true||t._offPostEffects!==true||
+       !Array.isArray(t.outcomes)||t.outcomes.length!==1)return null;
+  }else if(t.status!=='pending'||t._offApplied||t._offPostEffects||t.outcomes?.length||!mark||
+      mark.prevHolder||mark.prevHolderId||mark.startedAppointmentTrip||mark._snapPrevMainTitle||
+      mark._snapResignVacated?.length||mark.trackerId!==t.id||mark.appointmentOrderId!==t.id||
+      mark.turn!==g.turn||mark.newHolder!==ch.name||mark.newHolderId!==ch.id||
+      mark.departmentId!==a.departmentId||mark.positionId!==a.positionId||
+      mark.edictLine!==t.content||mark.seatAfter!==_offAppointmentSeatState(p)||
+      ch._loyaltySourceTurn?.['edict-appointment-loyalty']===g.turn)return null;
+  return {t,a,p,ch,mark,episode:h._appointmentEpisode};
+}
+function _offDayCivilAppointmentOrigin(g,e) {
+  var R=TM.Referee,actor=R?.Pending?.playerSeat?.(g);
+  if(g!==GM||!actor?.ruler||!g._campaignId||!g._timelineId||e?.source!=='polish'||
+     e.status!=='promulgated'||!R.PublicHistory?.sourceIsUnrestricted?.(e)||
+     e.buildingOrderRefs?.length||e.buildingBindingText||e._chainEffects?.length)return null;
+  var tracks=(Array.isArray(g._edictTracker)?g._edictTracker:[]).filter(t=>t?._offTreeAppoint&&t.content===e.text),
+    x=tracks.length===1&&_offDayCivilSeat(g,tracks[0],false),made=x&&_offCivilDayPickerOrigins.get(x.t);
+  if(!x||!made||made.g!==g||made.p!==P||made.pos!==x.p||made.mark!==x.mark||made.gen!==(window._tmLoadGen||0)||
+     made.actor!==actor.a.id||x.ch.factionId!==actor.f.id||g.playerCharacterId!==actor.a.id)return null;
+  return {schema:1,paper:e.id,track:x.t.id,actor:actor.a.id,side:actor.f.id,incumbent:x.ch.id,
+    dept:x.a.departmentId,position:x.a.positionId,episode:x.episode,turn:g.turn,
+    campaign:g._campaignId,timeline:g._timelineId};
+}
+function _offDayCivilAppointmentSource(g,id,settled) {
+  var R=TM.Referee,visible=R.PublicHistory.sourceIsUnrestricted,actor=R.Pending.playerSeat(GM);
+  var papers=(Array.isArray(g.edicts)?g.edicts:[]).filter(e=>e?.id===id),e=papers[0],o=e?._nativeDayCivilAppointmentOrigin;
+  if(papers.length!==1||!o||o.schema!==1||o.paper!==id||o.turn!==g.turn||e.turn!==o.turn||
+     o.campaign!==g._campaignId||o.timeline!==g._timelineId&&
+       !(g._parentTimelineId===o.timeline&&g._forkTurn===o.turn)||e.source!=='polish'||e.status!=='promulgated'||
+     !actor?.ruler||o.actor!==actor.a.id||o.side!==actor.f.id||g.playerCharacterId!==o.actor||
+     !visible(o)||!visible(e)||e.withdrawn||e._withdrawn||e.revoked||e.cancelled)return null;
+  var q=(Array.isArray(g.qijuHistory)?g.qijuHistory:[]).filter(n=>n?._edictRef===id),n=q[0];
+  if(q.length!==1||!visible(n)||n.turn!==o.turn||n.time!==e.time||n.category!=='诏令'||
+     n.content!=='【诏书·颁行天下·第'+e.polishVersion+'次润色·'+e.styleLabel+'】\n'+e.text||
+     (g.letters||[]).some(l=>l?._edictId===id))return null;
+  var tracks=(Array.isArray(g._edictTracker)?g._edictTracker:[]).filter(t=>t?.id===o.track||t?._offTreeAppoint&&t.content===e.text),
+    x=tracks.length===1&&_offDayCivilSeat(g,tracks[0],settled);
+  if(!x||x.t.id!==o.track||x.t.content!==e.text||x.ch.id!==o.incumbent||x.ch.factionId!==o.side||
+     x.a.departmentId!==o.dept||x.a.positionId!==o.position||x.episode!==o.episode)return null;
+  return {...x,e,o,signature:JSON.stringify([e,n,o,x.t.id,x.a,x.episode,x.ch.location,x.ch.officialTitle])};
+}
+function _offDayCivilAppointmentOffer(g) {
+  var due=(Array.isArray(g.edicts)?g.edicts:[]).filter(e=>e?.status==='promulgated'&&e.turn===g.turn);
+  var x=g===GM&&due.length===1&&_offDayCivilAppointmentSource(g,due[0].id,false);
+  return x?Object.freeze({edict:x.e.id,tracker:x.t.id,appointment:true,binding:x.signature,before:x.ch.loyalty,
+    person:x.ch.name,role:x.a.dept+x.a.position,text:x.e.text}):null;
+}
+function _offDayCivilAppointmentApply(ctx,offer,receipt) {
+  var ref=TM.Referee.Turn.current(ctx),g=ref.g,win=ref.configured?.clockWindow;
+  if(!win||ref.configured.dayOffice!==offer||!/^r[1-9]\d{0,9}$/.test(receipt))return null;
+  return TM.AIChange?.WriteGuards?.runAtomicMutation?.(function(){
+    var current=_offDayCivilAppointmentOffer(g),x=_offDayCivilAppointmentSource(g,offer.edict,false);
+    if(!x||JSON.stringify(current)!==JSON.stringify(offer))return {ok:false};
+    var actions=extractEdictActions(offer.text,offer.text),a=actions?.appointments?.[0];
+    if(!a||a.source!=='office-tree'||a.edictId!==offer.tracker||actions.appointments.length!==1||
+       Object.keys(actions).some(k=>k!=='appointments'&&(!Array.isArray(actions[k])||actions[k].length)))return {ok:false};
+    var out=applyEdictActions(actions);
+    if(!out?.ok||x.ch.loyalty!==Math.min(100,offer.before+3))return {ok:false};
+    delete x.p._pendingEdict;
+    var after=_offDayCivilAppointmentSource(g,offer.edict,true),r=after?.t.outcomes[0];
+    if(!after||after.signature!==offer.binding||r?.status!=='completed'||r.source!=='office-tree'||
+       r.edictId!==offer.tracker||r.characterId!==x.ch.id||r.departmentId!==x.a.departmentId||r.positionId!==x.a.positionId)
+      return {ok:false};
+    var stamp={schema:1,paper:offer.edict,tracker:offer.tracker,receipt,day:win.toDay,before:offer.before,
+      after:after.ch.loyalty,outcome:JSON.stringify(r)};
+    after.t._nativeDayCivilAppointment=stamp;
+    return {ok:true,stamp,fact:offer.person+'已由原官制授'+offer.role+'；只核实任原册，不重任或记赴任。'};
+  });
+}
+function _offDayCivilAppointmentRetained(g,offer,proof,saved) {
+  var same=world=>{
+    var x=_offDayCivilAppointmentSource(world,offer.edict,true);
+    return x&&x.signature===offer.binding&&JSON.stringify(x.t._nativeDayCivilAppointment)===JSON.stringify(proof.stamp)&&
+      JSON.stringify(x.t.outcomes[0])===proof.stamp.outcome&&x.ch.loyalty===proof.stamp.after;
+  };
+  return !!(g===GM&&proof?.ok&&same(g)&&(saved===undefined||same(saved)));
+}
+function _offRetiredDayCivilAppointment(g,e) {
+  var o=e?._nativeDayCivilAppointmentOrigin,t=(Array.isArray(g._edictTracker)?g._edictTracker:[]).filter(r=>r?.id===o?.track),
+    r=t.length===1&&t[0],s=r?._nativeDayCivilAppointment;
+  return !!(o?.schema===1&&o.paper===e.id&&o.campaign===g._campaignId&&s?.schema===1&&s.paper===e.id&&
+    s.tracker===o.track&&r.content===e.text&&r.status==='executed'&&r._offApplied===true&&r._offPostEffects===true&&
+    r.outcomes?.length===1&&JSON.stringify(r.outcomes[0])===s.outcome);
+}
+
 function _offRemoveAppointmentRecord(rows, opId, turn, event) {
   if (!Array.isArray(rows)) return;
   var hit = -1;
@@ -321,6 +432,7 @@ function _offPickerConfirm(charName, deptName, posName, oldHolder, mode) {
 
   // 兼任模式·先记录 newChar 原有主职·供 _pendingEdict 快照
   var _newTitles = _offAppointmentTitles(newChar), _oldTitles = _offAppointmentTitles(oldChar);
+  var _nativeCivilSamePlace=!!(newChar.location&&_isSameLocation(newChar.location,GM._capital||'京师'));
   var _snapPrevMainTitle = '';
   if (newChar) _snapPrevMainTitle = newChar.officialTitle || '';
   // 辞旧模式·若 newChar 已有主职且不是此职·级联清其原 holder 登记
@@ -558,6 +670,11 @@ function _offPickerConfirm(charName, deptName, posName, oldHolder, mode) {
       _snapAppliedAffinity: true,
       ts: Date.now()
     };
+    if(_trackerId&&_nativeCivilSamePlace&&!oldHolder&&!_snapPrevMainTitle&&mode==='resign'&&deptName==='国子监'){
+      var _civilTracker=(GM._edictTracker||[]).find(t=>t?.id===_trackerId);
+      if(_civilTracker)_offCivilDayPickerOrigins.set(_civilTracker,{g:GM,p:P,pos:_posRef,mark:_posRef._pendingEdict,
+        gen:window._tmLoadGen||0,actor:GM.playerCharacterId});
+    }
   }
 
   var _modeLabel = (mode === 'concurrent') ? '兼任' : (oldHolder ? '改换' : '任命');

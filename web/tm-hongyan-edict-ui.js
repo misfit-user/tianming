@@ -447,6 +447,13 @@ function _applyPolishedEdict(mode) {
       if (origin) rec._examPlacesOrigin = origin;
     } catch (_) { /* 未取到明证不碍原颁行，只是不准按单笔改额 */ }
   }
+  // Native day verification can close an already appointed original civilian seat.
+  if(status==='promulgated'&&text.includes('国子监')){
+    try {
+      var civilOfficeOrigin=window._offDayCivilAppointmentOrigin?.(GM,rec);
+      if(civilOfficeOrigin)rec._nativeDayCivilAppointmentOrigin=civilOfficeOrigin;
+    } catch (_) { /* Ordinary publication does not depend on this optional proof. */ }
+  }
   // 单一太仓实拨诏只记真人原颁来源，不在颁行时扣款。
   if (status === 'promulgated' && text.indexOf('发太仓银') === 0) {
     try {

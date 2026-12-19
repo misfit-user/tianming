@@ -700,13 +700,14 @@
       const {_refereeNativeSalaryAnnals,_refereeNativeFiscalMonths,_refereeNativeMintMonths,...ordinary}=out;
       out=ordinary;
     }
-    if(rows(out?.memorials).some(m=>obj(m)&&Object.hasOwn(m,'_nativeOpeningCourtAdmission'))){
-      out={...out,memorials:out.memorials.map(m=>{
-        if(!obj(m)||!Object.hasOwn(m,'_nativeOpeningCourtAdmission'))return m;
-        const {_nativeOpeningCourtAdmission,...ordinary}=m;
-        return ordinary;
-      })};
-    }
+    const localCourt=m=>obj(m)&&(Object.hasOwn(m,'_nativeOpeningCourtAdmission')||Object.hasOwn(m,'_nativeOpeningCourtSeal'));
+    const stripCourt=m=>{
+      if(!localCourt(m))return m;
+      const {_nativeOpeningCourtAdmission,_nativeOpeningCourtSeal,...ordinary}=m;
+      return ordinary;
+    };
+    if(rows(out?.memorials).some(localCourt))out={...out,memorials:out.memorials.map(stripCourt)};
+    if(rows(out?._courtRecords).some(localCourt))out={...out,_courtRecords:out._courtRecords.map(stripCourt)};
     if(rows(out?.edicts).some(e=>e?._refereeSongTravelOrigin)){
       out={...out,edicts:out.edicts.map(e=>{
         if(!e?._refereeSongTravelOrigin)return e;

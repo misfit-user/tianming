@@ -12,13 +12,14 @@ function fixture() {
       insertBefore(c, before) { c.remove(); const i = this.children.indexOf(before); this.children.splice(i < 0 ? 0 : i, 0, c); c.parentNode = this; return c; },
       removeChild(c) { if(c.parentNode===this)c.remove();return c; },
       remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter(c => c !== this); this.parentNode = null; },
-      contains(c) { return c === this || this.children.some(x => x.contains(c)); },
-      addEventListener() {}, setAttribute(k, v) { this[k] = v; }, focus() {},
+      contains(c) { return c === this || this.children.some(x => x===c||x.contains?.(c)); },
+      addEventListener() {}, setAttribute(k, v) { this[k] = v; }, getAttribute(k) { return this[k]??null; }, focus() {},
       querySelectorAll(q) { return [...nodes].filter(x => x !== this && this.contains(x) && matches(x, q)); },
       querySelector(q) { return this.querySelectorAll(q)[0] || null; },
       getClientRects() { return this.isConnected && this.style.display !== 'none' ? [{}] : []; }
     };
-    n.classList = { add(...v) { n.className += ' ' + v.join(' '); }, contains(v) { return n.className.split(/\s+/).includes(v); }, remove(v) { n.className = n.className.split(/\s+/).filter(x => x !== v).join(' '); } };
+    n.classList = { add(...v) { n.className += ' ' + v.join(' '); }, contains(v) { return n.className.split(/\s+/).includes(v); }, remove(v) { n.className = n.className.split(/\s+/).filter(x => x !== v).join(' '); },
+      toggle(v,force=!this.contains(v)) { if(force&&!this.contains(v))this.add(v);if(!force)this.remove(v);return force; } };
     let html = '';
     Object.defineProperties(n, {
       isConnected: { get: () => n === body || !!(n.parentNode && n.parentNode.isConnected) },

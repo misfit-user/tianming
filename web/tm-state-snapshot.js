@@ -393,7 +393,7 @@
     });
   }
 
-  // These three native receipts use the independently stored local graph,
+  // These native receipts use the independently stored local graph,
   // never a chain asserted by gameState. Scope the result to the exact
   // original paper, issue turn and newly loaded world.
   const nativeOriginalLines = new WeakMap();
@@ -423,6 +423,9 @@
         add('song-council',m.refereeCouncil.native,m.turn);
       for (const e of Array.isArray(g.edicts) ? g.edicts : [])
         if (e?._refereeSongTravelOrigin?.schema === 1) add('song-journey',e._refereeSongTravelOrigin,e.turn);
+      const opening=(Array.isArray(g.memorials)?g.memorials:[]).find(x=>x?.id==='mem_jianyan_huangpan_wangbo_xingdong');
+      const seal=opening?._nativeOpeningCourtSeal;
+      if(seal?.schema===1)add('song-court-seal',seal,seal.turn);
     }
     return keys.size ? {campaign:g._campaignId,sid:g.sid,parent:g._timelineId,turn:g.turn,source,keys} : null;
   }

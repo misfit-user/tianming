@@ -1003,6 +1003,7 @@ function _ty3_phase6_open(decision, archonGrade, opts) {
   html += '</div>';
   bg.innerHTML = html;
   document.body.appendChild(bg);
+  if(typeof _ty3OfferOriginalCourtSeal==='function')_ty3OfferOriginalCourtSeal(CY._ty3_seal_ctx,bg);
 }
 
 function _ty3_phase6_findHostileSealHolder(decision, opts) {
@@ -1048,6 +1049,12 @@ function _ty3_phase6_findHostileSealHolder(decision, opts) {
 }
 function _ty3_phase6_doSeal(force) {
   var bg = document.getElementById('ty3-seal-bg');
+  const nativeReceipt=typeof _ty3TakeOriginalCourtSeal==='function'?
+    _ty3TakeOriginalCourtSeal(CY._ty3_seal_ctx,bg):undefined;
+  if(nativeReceipt===null){
+    if(bg&&typeof toast==='function')toast('原议、签封或视角已变；本次不写原案封印。');
+    return;
+  }
   if (bg) bg.remove();
   var hostile = CY._ty3_seal_hostile;
   CY._ty3_seal_hostile = null;
@@ -1055,6 +1062,7 @@ function _ty3_phase6_doSeal(force) {
   if (!ctx.hostile) ctx.hostile = hostile;
   CY._ty3_seal_ctx = null;
   var seal = _ty3_phase6_resolveSeal(force, ctx);
+  if(nativeReceipt)nativeReceipt(seal);
   if (seal && seal.sealStatus === 'blocked') {
     if (typeof addCYBubble === 'function') addCYBubble('内侍', '〔 诏命留中·阻挠者：' + (seal.blockerParty || '反对方') + ' 〕', true);
     if (typeof addEB === 'function') addEB('用印', '用印受阻·阻于' + (seal.blockerParty || '反对党派'));

@@ -2106,11 +2106,22 @@ async function run(mode){
    check(c.GM);
    c.renderGameState=no;c.enterGame=no;assert(await c.SaveManager.loadFromSlot(0));check(c.GM);
    c._commitMemorialDecisions();check(c.GM);
-   if(mode.startsWith('song-opening-court-admit-')){
+   const nativeSeal=mode.startsWith('song-opening-court-seal-');
+   if(nativeSeal||mode.startsWith('song-opening-court-admit-')){
      const setup=require('./smoke-shizheng-tinyi-entry').fixture();
      const authored=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../../scenarios/绍宋·建炎元年八月（官方）.json'),'utf8'));
-     const ch=actor(c.GM),originalActor=authored.characters.find(x=>x.id===ch.id);
+     const ch=actor(c.GM),originalActor=authored.characters.find(x=>x.id===ch.id),blockedSeal=mode.endsWith('seal-blocked');
      Object.assign(ch,{title:originalActor.title,officialTitle:originalActor.officialTitle,rankLevel:originalActor.rankLevel});
+     if(blockedSeal){
+       // A later plausible *fixture* state of original official parties,
+       // not an asserted outcome of the historical opening. Let the real
+       // political writer calculate the chamber obstacle and effect.
+       const sponsor=authored.parties.find(p=>p.name===originalActor.party),opponent=authored.parties.find(p=>p.id==='pty_ss_96dbfd892b');
+       ch.party=sponsor.name;
+       c.P.scenarios.find(sc=>sc?.id===c.GM.sid).startYear=authored.startYear;
+       assert.equal(c._ty3_phase6_resolveDynasty(),'song');
+       c.GM.parties=[{...sponsor,enemies:[opponent.name]},{...opponent,influence:74,officePositions:['门下省']}];
+     }
      assert(c._isAtCapital(ch)&&c._isPlayerFactionChar(ch)&&c.getRankLevel(c._cyGetRank(ch))<=14);
      const deskDOM={document:c.document,_$:c._$,getComputedStyle:c.getComputedStyle};
      c.document=setup.document;c._$=id=>c.document.getElementById(id);c.getComputedStyle=setup.ctx.getComputedStyle;
@@ -2160,7 +2171,7 @@ async function run(mode){
      c._ty3_phase2_run=function(){opened++;return work=phase2();};
      c._ty3_safeGenSpeech=async()=>null;c._ty3_handlePlayerInterject=async()=>false;
      c._ty3_phase1_startDebate();
-     if(!mode.endsWith('positive')){
+     if(!nativeSeal&&!mode.endsWith('positive')){
        assert.equal(opened,0);assert.equal(count(),mode.endsWith('duplicates')?2:1);
        assert(!sealed());assert.equal(stage6().length,0);after();assert.equal(unexpected,0);
        return console.log('PASS late authority or attendance does not consume, open, or disclose the original',mode);
@@ -2170,6 +2181,75 @@ async function run(mode){
      const mark=sealed();assert.equal(mark.paper,id);assert.equal(mark.queue,original._memTinyiId);
      assert.equal(mark.day,1);assert.equal(mark.actor,'char_jianyan1_01');
      assert.equal(m(live())._commitApplied,currentReceipt);assert.equal(stage6().length,0);
+     if(nativeSeal){
+       await work;
+       assert(c.CY._ty2.roundNum>=4);
+       const noSeal=mode.endsWith('defer');
+       await c._ty2_decide(noSeal?'defer':'majority');
+       if(noSeal){
+         assert.equal(stage6().length,0);assert(!m(live())._nativeOpeningCourtSeal);
+         assert.equal(unexpected,0);
+         return console.log('PASS genuine ordinary defer is not an original court seal');
+       }
+       const draft=await until(()=>element('ty3-draft-bg'),'actual deliberation did not offer the draft');
+       assert(draft.innerHTML.includes('_ty3_phase5_pick'));
+       const beforeEdicts=(live().edicts||[]).length,beforeIssue=(live().tinyi?.followUpQueue||[]).length,
+         beforeHeld=(live()._ccHeldItems||[]).length;
+       c._ty3_phase5_pick(ch.name,'proposer');
+       const seal=await until(()=>element('ty3-seal-bg'),'actual draft did not reach signature');
+       assert(seal.innerHTML.includes('_ty3_phase6_doSeal'));
+       if(blockedSeal){
+         assert(c.CY._ty3_seal_ctx.hostile?.holdProb>0);assert(seal.innerHTML.includes('听天由命'));
+         c.CY._ty3_seal_ctx.roll=0; // The actual probability path takes its blocked branch.
+       }
+       if(mode.endsWith('late'))m(live()).public=false;
+       if(mode.endsWith('bypass')){
+         c._ty3_phase6_recordSeal('issued',c.CY._ty3_seal_ctx,{});
+         assert(!m(live())._nativeOpeningCourtSeal);
+         assert.equal(stage6().filter(x=>x._nativeOpeningCourtSeal).length,0);
+         const prior=stage6().length,queued=(live().tinyi?.followUpQueue||[]).length;
+         c._ty3_phase6_doSeal(false);
+         assert.equal(stage6().length,prior);assert.equal((live().tinyi?.followUpQueue||[]).length,queued);
+         assert(!m(live())._nativeOpeningCourtSeal);
+         return console.log('PASS non-UI tail has no original certified seal or second charge');
+       }
+       c._ty3_phase6_doSeal(false);
+       if(mode.endsWith('late')){
+         assert(!m(live())._nativeOpeningCourtSeal);assert.equal(stage6().length,0);
+         assert.equal((live().tinyi?.followUpQueue||[]).length,beforeIssue);
+         assert.equal((live().edicts||[]).length,beforeEdicts);assert.equal(unexpected,0);
+         return console.log('PASS a late change in original visibility keeps seal and agenda unmodified');
+       }
+       const native=m(live())._nativeOpeningCourtSeal;
+       assert(native,'only the real signature control binds the actual seal to the underlying original memorial');
+       const r=stage6().find(x=>x.id===native.seal),actual=c.CY._ty3.sealedEdict;
+       assert(r&&r.id===actual.id&&r.status===actual.status);
+       assert.equal(native.paper,id);assert.equal(native.status,blockedSeal?'blocked':'issued');
+       assert.equal(native.day,1);assert.equal(native.queue,original._memTinyiId);
+       const resultingQueue=beforeIssue+(blockedSeal?0:1);
+       assert.equal((live().tinyi?.followUpQueue||[]).length,resultingQueue);assert.equal((live().edicts||[]).length,beforeEdicts);
+       assert.equal((live()._ccHeldItems||[]).length,beforeHeld+(blockedSeal?1:0));
+       c._ty3_phase6_doSeal(false);assert.equal(stage6().length,1);assert.equal((live().tinyi?.followUpQueue||[]).length,resultingQueue);
+       c.closeChaoyi();Object.assign(c,deskDOM);
+       for(let i=0;i<2;i++){assert(await c.SaveManager.saveToSlot(1));assert(await c.SaveManager.loadFromSlot(1));}
+       const {distinctVol}=compile('ui/adapter/select.js',{},'{distinctVol}');
+       const arc=compile('ui/adapter/archive.js',{turnTag:String,distinctVol},'{catalog}');
+       const rows=()=>arc.catalog().filter(x=>x.type==='原奏廷议实录');
+       assert.equal(rows().length,1);
+       assert.match(rows()[0].text,blockedSeal?/用印受阻.+留中.+不作已行/:/用印.+已排后续.+不作已行/);
+       assert(!JSON.stringify(rows()).includes(reply));
+       assert(!JSON.stringify(rows()).includes(raw.content.slice(0,45)));
+       r.status=blockedSeal?'issued':'blocked'; // earlier document, never authoritative on this reopened copy
+       assert.equal(rows().length,1);
+       const current=stage6()[0],textBefore=rows()[0].text;
+       current.visibility='private';assert.equal(rows().length,0);delete current.visibility;
+       m(live()).accessPolicy='ruler';assert.equal(rows().length,0);delete m(live()).accessPolicy;
+       assert.equal(rows()[0].text,textBefore);
+       const copy=c.TM.Referee.PublicHistory.portableWorld(live());
+       assert(!m(copy)._nativeOpeningCourtSeal);assert(!copy._courtRecords.find(x=>x.id===native.seal)._nativeOpeningCourtSeal);
+       assert.equal(unexpected,0);
+       return console.log('PASS actual human court signature links a durable same-ID original, then official archive shows only the factual sealed outcome, not issuance as implementation',mode);
+     }
      c._ty3_phase1_startDebate();assert.equal(opened,1);assert.equal(sealed(),mark);
      c.CY._abortChaoyi=true;await work;
      c.closeChaoyi();Object.assign(c,deskDOM);

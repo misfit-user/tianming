@@ -169,6 +169,7 @@ async function advance({ court = false } = {}) {
   if (rehearse()?.partition()) throw new Error('此卷是隔离的离线预演，请使用裁判预演入口。');
   if (w.TM?.Endturn?.SaveReconcile?.archiveWritesBlocked?.())
     throw new Error('此窗的旧卷只可核读。请先启封最新自动封存，再发起推演。');
+  if (w.TM?.Clock?.nativeMonthPending?.(g)) throw new Error('原日拍月结尚未完成，请重新启动时钟重试当天结算。');
   if (g.busy) throw new Error('推演进行中');
   const council=w.TM?.Referee?.Turn?.originalCouncilGate?.(g,true);
   if(council)throw new Error(council.reason);

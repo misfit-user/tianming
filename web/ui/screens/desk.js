@@ -1887,7 +1887,11 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
         game.on('clock:pause', (ev) => { const msg = describeClockPause(ev); if (msg) bus.emit('kernel:toast', { text: msg }); paintClockTime(); }),
         game.on('clock:reminder', (ev) => { if (ev && ev.kind === 'three-months') bus.emit('kernel:toast', { text: `距上次推演已满${num(ev.daysSinceInference || 90)}日（三个月结），可择机按「推演」收束朝政` }); }),
         game.on('clock:auto-infer', () => { if (!readOnly() && game.config.aiConfig('primary').configured) runAdvance(false); }),
-        game.on('clock:error', () => { bus.emit('kernel:toast', { text: '时钟结算出错，已完整回滚并暂停' }); paintClockTime(); }),
+        game.on('clock:error', ev => {
+          const retry=ev?.state?.monthlyRetryPending===true;
+          bus.emit('kernel:toast', { text: retry?'月结未完成，已回滚并停在原日；重启时钟可重试当天结算。':'时钟结算出错，已完整回滚并暂停' });
+          paintClockTime();
+        }),
         bus.on('ui:modal', ({ open }) => { if (game.refereeTrial?.isWorld()) return; if (open) game.clock.suspendForModal('juan'); else game.clock.resumeFromModal('juan'); }),
         game.on('game:turn-result', (r) => annals(r && r.idx)),
         game.on('ui:pause', pause), game.on('ui:saves', () => { if (el.classList.contains('on')) openSaves({ game, inGame: true }); }),

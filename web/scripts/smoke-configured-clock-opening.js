@@ -537,12 +537,14 @@ async function fullNativeOfficeArrival(c,mode){
  if(mode==='office-pay-receipt-close-unsigned')delete seal().playerOfficeAcknowledgement;
  if(mode==='office-pay-receipt-close-content')feedback().content='这不是已签的原收悉回函';
  if(mode==='office-pay-receipt-close-late-private')c.GM.documents[0].accessPolicy='ruler';
- const fail=mode==='office-pay-receipt-close-interrupted';
+ const recovery=mode==='office-pay-receipt-close-retry';
+ const fail=mode==='office-pay-receipt-close-interrupted'||recovery;
  let altered=false;
+ const storedBeforeFailure=recovery?JSON.stringify((await c.TM_SaveDB.load('slot_1')).gameState):null;
  if(fail){
    const remember=c.NpcMemorySystem.remember;
    c.NpcMemorySystem.remember=function(...args){
-     if(args[5]?.sourceId===number&&feedback().status==='delivered'){
+     if(!altered&&args[5]?.sourceId===number&&feedback().status==='delivered'){
        altered=true;seal().officeAcknowledgementOriginal.due++;
      }
      return remember.apply(this,args);
@@ -562,6 +564,41 @@ async function fullNativeOfficeArrival(c,mode){
    assert(altered);assert.equal(last.monthlyRan,false);assert.equal(c.GM.turn,due+1);
    assert.equal(current().status,'in_transit');assert.equal(feedback().status,'in_transit');assert.equal(mail(number).length,0);
    assert.equal(seal().officeAcknowledgementOriginal.due,due+2);assert.equal(mail(receipt.id)[0]._playerReplied,true);
+   if(recovery){
+     const a=vm.runInContext('(function(){'+src('ui/adapter/clock.js')+';return {stepDay,setSpeed};})()',c);
+     const dayCalls=T.advanceDay,walked=c.GM.clock.totalDaysWalked,monthlyBefore=monthlyCalls;
+     let advances=0,events=0,monthEvents=0;
+     T.advanceDay=function(...args){advances++;return dayCalls.apply(this,args);};
+     const offMonth=K.on('clock:month',()=>monthEvents++);
+     const offDay=K.on('clock:day',ev=>{events++;if(ev.monthlyRetried)K.pause('fixture captured retry');});
+     // Use the same normal speed control the player has, not a direct retry hook.
+     assert.equal(await c.SaveManager.saveToSlot(1),false,'do not serialize a half-settled day');
+     assert.equal(JSON.stringify((await c.TM_SaveDB.load('slot_1')).gameState),storedBeforeFailure);
+     assert.equal((await K.runMonthlySettlement(c.GM,{silent:true})).ok,false,'manual settlement cannot consume the real pending boundary');
+     assert.equal((await a.stepDay({skipMonthly:true})).ok,false,'skip cannot consume or leapfrog this overdue native close');
+     const desk=openNormalDesk(c);await assert.rejects(desk.normalAdvance(),/原日拍月结尚未完成/);
+     a.setSpeed(3);
+     await until(()=>events>0,'normal resumed clock did not issue a date result');
+     K.pause('fixture');
+     assert.equal(T.now(c.GM),closeDay,'ordinary resume must not move to day151 before settling day150');
+     assert.equal(advances,0,'none of the already-completed daily steps ran again');
+     assert.equal(c.GM.clock.totalDaysWalked,walked);
+     assert.equal(monthlyCalls,monthlyBefore+1);assert.equal(monthEvents,1);
+     assert.equal(c.GM.turn,due+2);assert.equal(current().status,'done');
+     assert.equal(c.GM.guoku.history.monthly.filter(row=>row.turn===due+2).length,1);
+     assert.equal(feedback().deliveredDay,closeDay);assert.equal(mail(number).length,1);
+     assert.equal(JSON.stringify(c.GM._publicTreasuryTransfers),bank);
+     offMonth();offDay();
+     assert(await c.SaveManager.saveToSlot(1));assert(await c.SaveManager.loadFromSlot(1));
+     assert.equal(c.GM.turn,due+2);assert.equal(T.now(c.GM),closeDay);assert.equal(mail(number).length,1);
+     assert((await a.stepDay({silent:true})).ok);assert.equal(T.now(c.GM),closeDay+1);
+     assert.equal(mail(number).length,1);assert.equal(JSON.stringify(c.GM._publicTreasuryTransfers),bank);
+     while(T.now(c.GM)<closeDay+30)assert((await a.stepDay({silent:true,hasKey:false})).ok);
+     assert.equal(c.GM.turn,due+3);assert.equal(c.GM.guoku.history.monthly.filter(row=>row.turn===due+3).length,1);
+     assert.equal(mail(number).length,1);assert.equal(JSON.stringify(c.GM._publicTreasuryTransfers),bank);
+     console.log('PASS normal speed retries original day150 once, then saves, resumes day151 and settles the following month normally');
+     return;
+   }
    return console.log('PASS late loss of original acknowledgement inside actual monthly filing rolls back closure and preserves the signed sent response',mode);
  }
  if(mode!=='office-pay-receipt-close-positive'){

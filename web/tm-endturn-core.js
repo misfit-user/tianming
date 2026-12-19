@@ -374,6 +374,10 @@ async function _runPreSubmitPartyClassCalibration() {
 }
 
 async function _endTurnInternal(options) {
+  if (globalThis.TM?.Clock?.nativeMonthPending?.(GM)) {
+    if (typeof toast === 'function') toast('原日拍月结尚未完成，请先用时钟重试。');
+    return;
+  }
   if (globalThis.TM?.Referee?.Rehearsal?.partition?.() && !options?.refereeTrial) return;
   if (globalThis.TM?.Endturn?.SaveReconcile?.archiveWritesBlocked?.()) return;
   var council = !options?.refereeTrial && globalThis.TM?.Referee?.Turn?.originalCouncilGate?.(GM,true);

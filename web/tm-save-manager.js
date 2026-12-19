@@ -151,9 +151,14 @@ var SaveManager = {
     var lease = typeof _tmCaptureWorldLease === 'function' ? _tmCaptureWorldLease() : null;
     function current() {
       return archiveChange() && !GM._endTurnCommitPending && !GM._endTurnBusy && !globalThis._tmWorldRollbackActive &&
+        !globalThis.TM?.Clock?.nativeMonthPending?.(GM) &&
         (!lease || _tmWorldLeaseCurrent(lease));
     }
-    if (!current()) { toast('回合尚未提交，请待结算完成后再保存。'); return false; }
+    if (!current()) {
+      toast(globalThis.TM?.Clock?.nativeMonthPending?.(GM)?
+        '原日拍月结尚未完成，请重启时钟重试后再保存。':'回合尚未提交，请待结算完成后再保存。');
+      return false;
+    }
     // 读档 hydration 未完成时不得构造一个时序不确定的存档快照。
     if (typeof _tmAwaitLoadBarrier === 'function') await _tmAwaitLoadBarrier();
     // 等待保存所需后台任务；序列化只发生在隔离快照上。

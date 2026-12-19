@@ -185,6 +185,7 @@
 
   function disable(G) {
     G = _gm(G);
+    if(nativeMonthPending(G))return getState(G);
     stopTimer();
     _speed = 0;
     _speedBeforeModal = 0;
@@ -331,6 +332,7 @@
       inferenceScale: estimateInferenceScale(G),
       maxIntervalReached: sinceInference >= MAX_INTERVAL_DAYS,
       autoPause: getAutoPause(G),
+      monthlyRetryPending: nativeMonthPending(G),
       lastPauseReason: _lastPauseReason
     };
   }
@@ -378,13 +380,13 @@
       ensure(G);
       if (!G.clock.enabled) enable(G);
       if (G.busy || G._endTurnBusy || _monthlyBusy) return getState(G);
-      if (TM.NPC && TM.NPC.Meetings && typeof TM.NPC.Meetings.pendingPlayerChoice === 'function' && TM.NPC.Meetings.pendingPlayerChoice()) {
+      if (!nativeMonthPending(G) && TM.NPC && TM.NPC.Meetings && typeof TM.NPC.Meetings.pendingPlayerChoice === 'function' && TM.NPC.Meetings.pendingPlayerChoice()) {
         _lastPauseReason = { kind: 'interaction', detail: 'pending-meeting' };
         _emit('clock:pause', { reason: _lastPauseReason, state: getState(G) });
         return getState(G);
       }
       var curSpan = Math.max(0, _nowDay(G) - G.clock.lastInferenceDay);
-      if (curSpan >= MAX_INTERVAL_DAYS && hasInferenceKey()) {
+      if (!nativeMonthPending(G) && curSpan >= MAX_INTERVAL_DAYS && hasInferenceKey()) {
         _lastPauseReason = { kind: 'max-interval', detail: 'max-interval', daysSinceInference: curSpan };
         _emit('clock:pause', { reason: _lastPauseReason, state: getState(G) });
         return getState(G);
@@ -622,7 +624,30 @@
   }
 
   // ── 统一 30 日月结（无密钥可跑、节首→节尾、失败整月原子回滚）──
-  var _nativeOfficeArrivalTickets=new WeakMap();
+  var _nativeOfficeArrivalTickets=new WeakMap(), _nativeMonthDebts=new WeakMap();
+  function nativeMonthPending(G) {
+    return !!(G&&_nativeMonthDebts.has(G));
+  }
+  function nativeMonthMatches(G,debt) {
+    var c=G?.clock,t=TM.SimTime?.read?.(G),prior=debt?.prior;
+    return !!(debt&&prior&&G===_gm()&&debt.generation===_loadGen()&&global.P===prior.p&&
+      !G._loadHydrationPending&&!global._tmActiveLoadTransaction&&!global._tmWorldRollbackActive&&
+      G.sid===prior.sid&&G._campaignId===prior.campaign&&G._timelineId===prior.timeline&&
+      !TM.RefereeRehearsalStorage?.name&&!TM.Referee?.Rehearsal?.partition?.()&&
+      G.turn===prior.turn&&t?.turn===prior.turn&&t.pending?.status!=='prepared'&&
+      t.currentDay===debt.day&&t.cycleStartDay===prior.day&&
+      c?.enabled===true&&c.monthlyDays===MONTHLY_DAYS&&c.lastMonthlyDay===prior.day&&
+      debt.day===prior.day+MONTHLY_DAYS&&c.monthlySeq===prior.month&&c.totalDaysWalked===debt.walked&&
+      c.lastInferenceDay===prior.fromDay&&c.inferenceSeq===prior.sequence&&
+      !Object.hasOwn(t.receipts||{},'monthly:'+prior.turn+':'+debt.day));
+  }
+  function nativeArrivalTicket(G,debt) {
+    if(!nativeMonthMatches(G,debt))return null;
+    var p=debt.prior,token=Object.freeze({});
+    _nativeOfficeArrivalTickets.set(token,{G,P:p.p,gen:debt.generation,campaign:p.campaign,timeline:p.timeline,
+      actor:G.playerCharacterId,turn:p.turn,month:p.month,to:debt.day,debt});
+    return token;
+  }
   function takeNativeOfficeArrival(G,token) {
     var q=_nativeOfficeArrivalTickets.get(token);
     _nativeOfficeArrivalTickets.delete(token);
@@ -639,6 +664,9 @@
     if (!G) return { ok: false, reason: 'no-game' };
     if (_traditional(G)) return { ok: false, reason: 'traditional-turns' };
     if (_monthlyBusy) return { ok: false, reason: 'monthly-busy' };
+    var debt=_nativeMonthDebts.get(G),route=_nativeOfficeArrivalTickets.get(opts.nativeOfficeArrival);
+    if(debt&&(!route||route.debt!==debt||!nativeMonthMatches(G,debt)))
+      return {ok:false,reason:'monthly-retry-required'};
     var c = ensure(G);
     var days = MONTHLY_DAYS;
     var t0 = Date.now();
@@ -696,6 +724,13 @@
       curClock.monthlySeq = (Number(curClock.monthlySeq) || 0) + 1; // arch-ok TM.Clock increments monthly sequence
       curClock.lastMonthlyMs = Math.max(0, Date.now() - t0); // arch-ok TM.Clock records monthly duration
       var nativeOfficeMail=opts.nativeOfficeArrival&&TM.NPC?.ActionLedger?.deliverNativeOfficeRequests?.(G,opts.nativeOfficeArrival)===true;
+      if(debt){
+        if(G!==_gm()||debt.generation!==_loadGen()||global.P!==debt.prior.p||
+           G._campaignId!==debt.prior.campaign||G._timelineId!==debt.prior.timeline||
+           G._loadHydrationPending||global._tmActiveLoadTransaction||global._tmWorldRollbackActive||
+           !configuredMonthlyReceipt(G))throw Error('原日拍月结没有确认同一原卷回执。');
+        _nativeMonthDebts.delete(G); // Only a successful original boundary may release the in-memory fallback guard.
+      }
 
       delete G._clockMonthlyBusy; // arch-ok TM.Clock clears monthly barrier lock
       _monthlyBusy = false;
@@ -768,6 +803,32 @@
     return configuredRolloverBasis(G,win,ticket)?ticket:null;
   }
 
+  function monthlyPause(G,opts,ap,reasons) {
+    var mode=getMonthlyMode(G);
+    if(mode==='auto_infer'){
+      var key=typeof opts.hasKey==='boolean'?opts.hasKey:hasInferenceKey();
+      reasons.push(key?{kind:'auto-infer',detail:'monthly-auto-infer'}:{kind:'monthly',detail:'monthly-auto-infer-nokey'});
+      return key;
+    }
+    if(mode==='pause'&&ap.monthly)reasons.push({kind:'monthly',detail:'monthly-complete'});
+    return false;
+  }
+
+  function dayReminders(c,pauseReasons,postDay,enforceMax) {
+    var postSpan = Math.max(0, postDay - c.lastInferenceDay);
+    var reminderHit = null;
+    if (postSpan >= REMINDER_DAYS && c.remindedSeq !== c.inferenceSeq) {
+      c.remindedSeq = c.inferenceSeq; // arch-ok TM.Clock marks 90-day reminder shown for current inference cycle
+      reminderHit = { kind: 'three-months', daysSinceInference: postSpan, monthlySinceInference: Math.floor(postSpan / MONTHLY_DAYS) };
+      _emit('clock:reminder', reminderHit);
+    }
+    if (postSpan >= MAX_INTERVAL_DAYS && (enforceMax || c.maxWarnedSeq !== c.inferenceSeq)) {
+      c.maxWarnedSeq = c.inferenceSeq; // arch-ok TM.Clock marks 180-day ceiling reached for current inference cycle
+      pauseReasons.unshift({ kind: 'max-interval', detail: 'max-interval', daysSinceInference: postSpan, keyless: !enforceMax });
+    }
+    return reminderHit;
+  }
+
   // ── 日拍（每日推进 1 天）──
   async function stepDay(G, opts) {
     G = _gm(G);
@@ -778,6 +839,35 @@
 
     var c = ensure(G);
     if (!c.enabled) enable(G);
+
+    var debt=_nativeMonthDebts.get(G);
+    if(debt){
+      // All day work through this boundary already happened. Retry before
+      // advanceDay, so dates, movements and daily energy cannot run twice.
+      if(opts.skipMonthly||!nativeMonthMatches(G,debt)){
+        pause({kind:'error',detail:'原日拍月结尚待重试，不能跳过。'});
+        return {ok:false,reason:'monthly-retry-required'};
+      }
+      var ticket=nativeArrivalTicket(G,debt),unread=_unreadMail(G),gen=global._tmLoadGen;
+      var resumed=await runMonthlySettlement(G,{silent:opts.silent!==false,throwOnError:false,nativeOfficeArrival:ticket});
+      if(!resumed.ok)return resumed;
+      if(G!==_gm()||gen!==global._tmLoadGen)return {ok:false,reason:'world-changed'};
+      var after=ensure(G),pauses=[],ap=getAutoPause(G);
+      captureNaturalRollover(G,debt.prior,resumed);
+      var arrived=resumed.nativeOfficeMail===true&&_newUnreadMail(G,unread,gen);
+      if(ap.interaction&&arrived)pauses.push({kind:'interaction',detail:'new-letter'});
+      var autoInfer=monthlyPause(G,opts,ap,pauses);
+      var enforce=typeof opts.enforceMaxInterval==='boolean'?opts.enforceMaxInterval:hasInferenceKey();
+      var reminder=dayReminders(after,pauses,debt.day,enforce);
+      if(pauses.length&&_speed>0)pause(pauses[0]);
+      var sameDay={ok:true,fromDay:debt.day,toDay:debt.day,turn:G.turn,timeline:{dueCount:0,executed:[],arrivals:[],deadlines:[],invalidated:[]},
+        armiesMoved:false,marchMoved:[],newBlocked:[],newMailArrived:arrived,monthlyRan:true,monthlyRetried:true,
+        monthlyResult:resumed,autoInferTriggered:autoInfer,reminder:reminder,pauseReasons:pauses,ms:resumed.ms};
+      _emit('clock:day',sameDay); // NewUI only refreshes; no day simulation was repeated.
+      if(autoInfer)_emit('clock:auto-infer',{day:debt.day,monthlySeq:after.monthlySeq,scale:estimateInferenceScale(G)});
+      _emit('clock:state',getState(G));
+      return sameDay;
+    }
 
     // 若现场约见正在等玩家作答，立即停钟并提示
     if (TM.NPC && TM.NPC.Meetings && typeof TM.NPC.Meetings.pendingPlayerChoice === 'function' && TM.NPC.Meetings.pendingPlayerChoice()) {
@@ -924,14 +1014,14 @@
         var prior=trueBoundary?{p:global.P,sid:G.sid,actor:G.playerCharacterId,campaign:G._campaignId,timeline:G._timelineId,
           turn:G.turn,day:c.lastMonthlyDay,month:c.monthlySeq,sequence:c.inferenceSeq,fromDay:c.lastInferenceDay}:null;
         var officeTicket=null;
-        if(prior&&!TM.RefereeRehearsalStorage?.name&&!TM.Referee?.Rehearsal?.partition?.()&&
-           prior.campaign&&prior.timeline&&prior.actor){
-          officeTicket=Object.freeze({});
-          _nativeOfficeArrivalTickets.set(officeTicket,{G,P:prior.p,gen:_loadGen(),campaign:prior.campaign,timeline:prior.timeline,
-            actor:prior.actor,turn:prior.turn,month:prior.month,to:toDay});
+        if(prior&&prior.campaign&&prior.timeline&&prior.actor){
+          var staged={prior,day:toDay,generation:_loadGen(),walked:c.totalDaysWalked};
+          officeTicket=nativeArrivalTicket(G,staged);
+          if(officeTicket)_nativeMonthDebts.set(G,staged);
         }
         monthlyResult = await runMonthlySettlement(G, { silent: opts.silent !== false, throwOnError: !opts.fromTimer,nativeOfficeArrival:officeTicket });
         monthlyRan = !!(monthlyResult && monthlyResult.ok);
+        c=ensure(G); // The rollback may have restored the clock object.
         if (monthlyRan) {
           captureNaturalRollover(G,prior,monthlyResult);
           if(monthlyResult.nativeOfficeMail&&!newMailArrived&&_newUnreadMail(G,prevUnread,mailLoadGen)){
@@ -939,34 +1029,13 @@
             if(ap.interaction&&!pauseReasons.some(q=>q.kind==='interaction'))
               pauseReasons.push({kind:'interaction',detail:'new-letter'});
           }
-          var mMode = getMonthlyMode(G);
-          if (mMode === 'auto_infer') {
-            var keyOk = typeof opts.hasKey === 'boolean' ? opts.hasKey : hasInferenceKey();
-            if (keyOk) {
-              autoInferTriggered = true;
-              pauseReasons.push({ kind: 'auto-infer', detail: 'monthly-auto-infer' });
-            } else {
-              pauseReasons.push({ kind: 'monthly', detail: 'monthly-auto-infer-nokey' });
-            }
-          } else if (mMode === 'pause' && ap.monthly) {
-            pauseReasons.push({ kind: 'monthly', detail: 'monthly-complete' });
-          }
+          autoInferTriggered=monthlyPause(G,opts,ap,pauseReasons);
         }
       }
 
       // 8. 满三节（90 日）温和提醒与 180 日上限强制停钟（总纲 5.7）
       var postDay = _nowDay(G);
-      var postSpan = Math.max(0, postDay - c.lastInferenceDay);
-      var reminderHit = null;
-      if (postSpan >= REMINDER_DAYS && c.remindedSeq !== c.inferenceSeq) {
-        c.remindedSeq = c.inferenceSeq; // arch-ok TM.Clock marks 90-day reminder shown for current inference cycle
-        reminderHit = { kind: 'three-months', daysSinceInference: postSpan, monthlySinceInference: Math.floor(postSpan / MONTHLY_DAYS) };
-        _emit('clock:reminder', reminderHit);
-      }
-      if (postSpan >= MAX_INTERVAL_DAYS && (enforceMax || c.maxWarnedSeq !== c.inferenceSeq)) {
-        c.maxWarnedSeq = c.inferenceSeq; // arch-ok TM.Clock marks 180-day ceiling reached for current inference cycle
-        pauseReasons.unshift({ kind: 'max-interval', detail: 'max-interval', daysSinceInference: postSpan, keyless: !enforceMax });
-      }
+      var reminderHit=dayReminders(c,pauseReasons,postDay,enforceMax);
 
       if (pauseReasons.length > 0 && _speed > 0) {
         pause(pauseReasons[0]);
@@ -1036,7 +1105,7 @@
 
   function captureInferenceWindow(G) {
     G = _gm(G);
-    if (!G || G !== _gm() || _tickBusy || _monthlyBusy || G._clockMonthlyBusy || _speed !== 0) return null;
+    if (!G || G !== _gm() || _tickBusy || _monthlyBusy || G._clockMonthlyBusy || nativeMonthPending(G) || _speed !== 0) return null;
     var info = getInferenceWindow(G), c = G.clock, t = TM.SimTime?.read(G);
     if (!info.clockDriven || !t || t.pending?.status === 'prepared' ||
         !Number.isSafeInteger(G.turn) || G.turn < 1 || t.turn !== G.turn ||
@@ -1129,6 +1198,7 @@
     stepDay: stepDay,
     runMonthlySettlement: runMonthlySettlement,
     takeNativeOfficeArrival: takeNativeOfficeArrival,
+    nativeMonthPending: nativeMonthPending,
     getInferenceWindow: getInferenceWindow,
     captureInferenceWindow: captureInferenceWindow,
     humanScheduleDay: humanScheduleDay,

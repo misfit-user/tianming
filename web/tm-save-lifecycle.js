@@ -902,7 +902,7 @@ function _tmShowDesktopLoadFallback(files) {
 doSaveGame=async function(){
   await _tmAwaitLoadBarrier();
   var lease = _tmCaptureWorldLease();
-  function current(){ return _tmWorldLeaseCurrent(lease) && !GM._endTurnCommitPending && !GM._endTurnBusy && !window._tmWorldRollbackActive; }
+  function current(){ return _tmWorldLeaseCurrent(lease) && !GM._endTurnCommitPending && !GM._endTurnBusy && !window._tmWorldRollbackActive && !globalThis.TM?.Clock?.nativeMonthPending?.(GM); }
   if(!current()){toast('回合尚未提交，请待结算完成后再保存。');return false;}
   if(!GM.running){toast("\u8BF7\u5148\u5F00\u59CB\u6E38\u620F");return;}
   if (typeof _awaitPostTurnJobsForSave === 'function') await _awaitPostTurnJobsForSave();
@@ -937,7 +937,7 @@ window.desktopDoSave=async function(){
   var sequence = operation._sequence = (operation._sequence || 0) + 1;
   var lease = _tmCaptureWorldLease();
   function current(){return operation._sequence === sequence && _tmWorldLeaseCurrent(lease) &&
-    globalThis.TM?.Endturn?.SaveReconcile?.archiveWritesBlocked?.() !== true && !GM._endTurnCommitPending && !GM._endTurnBusy && !window._tmWorldRollbackActive;}
+    globalThis.TM?.Endturn?.SaveReconcile?.archiveWritesBlocked?.() !== true && !GM._endTurnCommitPending && !GM._endTurnBusy && !window._tmWorldRollbackActive && !globalThis.TM?.Clock?.nativeMonthPending?.(GM);}
   if (globalThis.TM?.Endturn?.SaveReconcile?.archiveWritesBlocked?.()) { _toastSaveShelfReadOnly(); return false; }
   if(!current()){toast('回合尚未提交，请待结算完成后再保存。');return false;}
   try{
@@ -2303,7 +2303,7 @@ function isWorldTransactionActive(){
   var liveGM = (typeof GM !== 'undefined') ? GM : null;
   var root = (typeof window !== 'undefined') ? window : null;
   return !!(
-    (liveGM && (liveGM.busy || liveGM._endTurnBusy || liveGM._endTurnCommitPending || liveGM._loadHydrationPending)) ||
+    (liveGM && (liveGM.busy || liveGM._endTurnBusy || liveGM._endTurnCommitPending || liveGM._loadHydrationPending || globalThis.TM?.Clock?.nativeMonthPending?.(liveGM))) ||
     (root && (root._tmActiveLoadTransaction || root._tmWorldRollbackActive || root._tmActiveTimeTravelTransaction)) ||
     (typeof endTurn !== 'undefined' && endTurn && endTurn._preSubmitInFlight)
   );

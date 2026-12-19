@@ -4436,8 +4436,8 @@
     },
     {
       "path": "tm-clock.js",
-      "sha256": "a973c69847389b9518d2c4ddee1ad54f38306d6a95e88168674c4db3d3f373db",
-      "size": 51614
+      "sha256": "dc9fdb1ec4d6134b1fc5118d472d751b51938ac6a262968eac782ddd15a2f356",
+      "size": 55929
     },
     {
       "path": "tm-coastal-raid.js",
@@ -4676,8 +4676,8 @@
     },
     {
       "path": "tm-endturn-core.js",
-      "sha256": "4faeaf462326d2cee6560c135cb57c3d691abe793675f6f3a6f5830535c74b6b",
-      "size": 133328
+      "sha256": "cf5382cec71927fe9472bf27df40f8c161270bd1960c79dc2d49eb597fbc2af3",
+      "size": 133502
     },
     {
       "path": "tm-endturn-edict.js",
@@ -6256,13 +6256,13 @@
     },
     {
       "path": "tm-save-lifecycle.js",
-      "sha256": "2f9719356b26ee2b65a4f8b5bb47dfe7bc49eb3546809469c3aae136b73f601d",
-      "size": 180608
+      "sha256": "79fe659f3bd5bb8a8fc970d7a02ebec4b705fca4d9e729f30532299910c4b18a",
+      "size": 180764
     },
     {
       "path": "tm-save-manager.js",
-      "sha256": "c1d9edcee4c27301af6b1417fb85d5ef02a5bdf614adce77e34270636a0f583d",
-      "size": 73644
+      "sha256": "b4c1971c0797a82756f5dd3b9bfdcc20a4c7d0ab17243a8a65e3c2f25c188ef6",
+      "size": 73844
     },
     {
       "path": "tm-save-stable-id-migration.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "29fd36de8acc0375c7407501a98f0b9fedcfd8b4fe49b42837112b21412c5760",
+      "sha256": "cdf48c6491c5f53927dc586fbd780604885668a6f4667d0794eeddce90830181",
       "size": 180107
     },
     {
@@ -6716,8 +6716,8 @@
     },
     {
       "path": "ui/adapter/game.js",
-      "sha256": "d40c306f85667968c952463fc14614e054ae9394b1ac7e28ac00057c5a215824",
-      "size": 44917
+      "sha256": "6b71393a894030356d6a0c4944cafaa382e632725a57fc406d96c2496531cffd",
+      "size": 45054
     },
     {
       "path": "ui/adapter/gongwei.js",
@@ -7261,8 +7261,8 @@
     },
     {
       "path": "ui/screens/desk.js",
-      "sha256": "0f7de57ae17769470dd331ffdfd66a4ab83746d08778bf8b04c039b1aca950cc",
-      "size": 130508
+      "sha256": "22391e5ed51ad9e6abf89edb21f97e999c5a75f3143b7a15b3bfd4eb83a2a4d1",
+      "size": 130687
     },
     {
       "path": "ui/screens/docket.css",

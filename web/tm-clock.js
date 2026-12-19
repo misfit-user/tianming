@@ -680,6 +680,9 @@
     try {
       const reliefCredit=route&&TM.Referee?.ReliefGrant?.collectNativeFirstCredit?.(G,route.turn,route.to);
       const construction=route&&TM.BuildingOrders?.collectNativeGranaryCompletion?.(G,route.turn,route.to);
+      let salary;
+      try { salary=route&&TM.Referee?.PublicHistory?.collectNativeSalary?.(G,route.turn,route.to); }
+      catch (_) { /* Private history is optional; it cannot decide payroll. */ }
       if (TM.SimTime && typeof TM.SimTime.prepareMonthly === 'function') {
         interval = TM.SimTime.prepareMonthly(G, days);
       }
@@ -690,6 +693,8 @@
       }
       if (global.FixedExpense && typeof global.FixedExpense.collect === 'function') {
         global.FixedExpense.collect({ game: G, turnDays: days });
+        try { salary?.paid(); }
+        catch (_) { /* The original paid amounts are owned by FixedExpense. */ }
       }
       if (typeof global.syncMilitarySources === 'function') {
         global.syncMilitarySources(G);
@@ -736,6 +741,8 @@
         catch (_) { /* An optional historical witness never decides whether the real month balanced. */ }
         try { construction?.seal(configuredMonthlyReceipt(G)); }
         catch (_) { /* Keep authentic native work even when its optional historical witness is unavailable. */ }
+        try { salary?.seal(configuredMonthlyReceipt(G)); }
+        catch (_) { /* This local reader must not hold the monthly boundary. */ }
         _nativeMonthDebts.delete(G); // Only a successful original boundary may release the in-memory fallback guard.
       }
 

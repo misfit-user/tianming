@@ -1341,6 +1341,26 @@ async function signNativeLocalRejection(c,mode){
  if(mode.endsWith('two'))act.memorial(petition(2),'rejected','同日另一件原批。');
  return {get,body,reply,actor,first,loyalty:actor.loyalty,stress:Number(actor.stress)||0};
 }
+// Use actual authored late-Tang payroll and controlled person records as a
+// bounded slice, not a claim that the entire official game has passed.
+function authoredCivilSalary(){
+ const s=JSON.parse(fs.readFileSync(path.join(root,'../scenarios/晚唐·开成五年（官方）.json'),'utf8'));
+ const payer='唐朝廷',actor='char-4db0d950f314',position='office-0b5d38c20cd6';
+ const original=s.characters.find(c=>c.id===actor),ruler=s.characters.find(c=>c.name==='李瀍');
+ const department=s.officeTree.find(d=>d.positions?.some(p=>p.id===position));
+ return {
+   fiscalConfig:{unit:s.fiscalConfig.unit,accounting:s.fiscalConfig.accounting,
+     fixedExpense:{includeNamedOfficeSalaries:true}},
+   characterEconomyConfig:{accounting:s.characterEconomyConfig.accounting},
+   publicTreasuryConfig:{accounts:s.publicTreasuryConfig.accounts.filter(a=>a.id==='guoku'||a.id==='neitang')},
+   guoku:{initialMoney:9000,initialGrain:9000,initialCloth:9000},
+   officeTree:[{id:department.id,name:department.name,factionId:payer,positions:department.positions.filter(p=>p.id===position)}],
+   playerInfo:{characterId:actor,characterName:original.name,factionId:payer,factionName:payer},
+   characters:[{id:actor,name:original.name,alive:true,isPlayer:true,factionId:payer,faction:payer,
+     resources:{privateWealth:original.resources.privateWealth}}, {id:ruler.id,name:ruler.name,alive:true,factionId:payer,faction:payer}],
+   factions:[{id:payer,name:payer,isPlayer:true,leader:ruler.name,leaderId:ruler.id}]
+ };
+}
 async function run(mode){
  const disk=fixture({promptWriteReads:true}),legacy=fixture();
  const indexedDB={open:(name,...args)=>(name==='tianming_db'?disk:legacy).c.indexedDB.open(name,...args)};
@@ -1373,7 +1393,8 @@ async function run(mode){
    unexpected++;throw Error('No outward requests during first title fixture');
  };
  const monthGrant=mode.startsWith('grant-next-month-'),legacyRegion=mode.startsWith('grant-next-month-legacy-');
- if(monthGrant)vm.runInContext('Math.random=()=>0.92',c);
+ const salary=mode.startsWith('salary-native-')?authoredCivilSalary():null;
+ if(monthGrant||salary)vm.runInContext('Math.random=()=>0.92',c);
  c.P.scenarios.push({id:sid,name:title,
    ...(monthGrant&&!legacyRegion?{fiscalConfig:{accounting:{schema:'tm-fiscal-ledger/2',daysPerMonth:30,daysPerYear:360},
      fixedExpense:{includeNamedOfficeSalaries:false}}}:{}),
@@ -1383,7 +1404,7 @@ async function run(mode){
    characters:[{id:'player',name:'本位',isPlayer:true,faction:'甲方',factionId:'fa',alive:true},
      ...((mode.startsWith('rejection-day-')||mode.startsWith('appoint-day-'))?[{id:'day-memorial-author',name:'本地陈疏者',faction:'甲方',
        factionId:'fa',alive:true,loyalty:60,stress:5}]:[])],
-   factions:[{id:'fa',name:'甲方',isPlayer:true,leader:'本位',leaderId:'player'}]});
+   factions:[{id:'fa',name:'甲方',isPlayer:true,leader:'本位',leaderId:'player'}],...(salary||{})});
  await openFirstTitle(c);
  const g=c.GM,K=c.TM.Clock,T=c.TM.SimTime;
  assert.equal(g.sid,sid);assert.equal(g._tmTurnTiming,undefined);
@@ -1471,6 +1492,100 @@ async function run(mode){
    const show=desk.last();assert(desk.select(show,'联网裁判试办'));
    desk.click(show,'联网裁判试办');return desk.last();
  },label='确认联网试办本回合';
+ if(salary){
+   const me=salary.playerInfo.characterId,other=salary.factions[0].leaderId,pos=salary.officeTree[0].positions[0].id;
+   const owner=()=>c.GM.chars.find(x=>x.id===me),stock=()=>owner().resources.privateWealth;
+   const native=()=>c.GM._salaryPaymentReceipts?.filter(x=>x.characterId===me&&x.positionId===pos)||[];
+   const biography=vm.runInContext('(function(num,turnTag){'+src('ui/adapter/bio.js')+';return person;})',c)(String,String);
+   const annal=()=>biography(salary.playerInfo.characterName).personalAnnals.filter(x=>x.title==='本人俸料收讫');
+   c.__newui={game:{perspective:desk.perspective}};
+   const ctx=c.TM.Referee.Pending.playerSeat(g);
+   assert.equal(ctx?.a.id,me);assert.equal(ctx?.ruler,false);
+   assert.equal(c.TM.OfficeHolderState.activeAssignments(g,ctx.a,{positionId:pos,organizationId:ctx.f.id})[0]?.positionId,pos);
+   assert.equal(g.guoku.unit.money,'贯');assert.equal(native().length,0);
+   judge=configuredDayJudge(c,0,1,'',1);
+   let page=open();assert(desk.select(page,label),text(page.opts.content));await desk.click(page,label);
+   const initialPair=await read();
+   assert.deepEqual(clocks(initialPair[0]),[1,1,1,1]);assert.ifError(fixtureError);
+   const old=stock().money;
+   for(let d=2;d<=30;d++)assert((await K.stepDay(c.GM,{silent:true})).ok);
+   assert.deepEqual([c.GM.turn,T.now(c.GM),c.GM.clock.lastMonthlyDay],[2,30,30]);
+   const r=native()[0];
+   assert.equal(native().length,1,JSON.stringify(native()));assert.equal(r.fundId,'guoku');
+   assert.deepEqual([r.turn,r.amount.money,r.period.unit.money],[1,50,'贯']);
+   assert.equal(stock().money,old+50);
+   assert.equal(owner().economyLedger.entries.filter(x=>x.id===r.id&&x.amount.money===50).length,1);
+   assert.equal(annal().length,0,'receipt on an unsealed month is not referee history');
+   if(mode==='salary-native-missing-entry')owner().economyLedger.entries=owner().economyLedger.entries.filter(x=>x.id!==r.id);
+   if(mode==='salary-native-ambiguous')c.GM._salaryPaymentReceipts.push(structuredClone(r));
+   if(mode==='salary-native-unproved-month'){
+     await K.stepDay(c.GM,{silent:true});
+     assert.equal(annal().length,0,'ordinary days cannot manufacture the sealed referee annal');
+     assert.deepEqual(await read(),initialPair);
+     return console.log('PASS ordinary unsealed month never presents local referee salary history',mode);
+   }
+   const fixed=configuredDayJudge(c,1,30,'',2);
+   judge=(packet,opts)=>{
+     assert(!JSON.stringify(packet).includes(r.id)&&!JSON.stringify(packet).includes('俸料收讫'),'private receipt and its content must stay local');
+     return fixed(packet,opts);
+   };
+   if(mode==='salary-native-final'){
+     const save=db.saveManyAtomic;
+     db.saveManyAtomic=function(...args){
+       for(const candidate of args[0]){
+         const world=candidate.gameState.GM;
+         assert.equal(world._refereeNativeSalaryAnnals.length,1,'the real compare guards a staged original');
+         world._salaryPaymentReceipts[0].amount.money++;
+       }
+       return save.apply(this,args);
+     };
+   }
+   page=open();assert(desk.select(page,label),text(page.opts.content));await desk.click(page,label);
+   assert.ifError(fixtureError);assert.equal(unexpected,0,JSON.stringify(outOfScope));
+   const current=await read();
+   if(mode==='salary-native-final'){
+     assert.deepEqual(current.slice(0,2),initialPair.slice(0,2));
+     assert.equal(c.GM.clock.lastInferenceDay,1);assert.equal(annal().length,0);
+     assert.equal(native()[0].amount.money,50);assert.equal(stock().money,old+50);
+     return console.log('PASS inconsistent final paid receipt cannot seal a private annal or change either original slot',mode);
+   }
+   assert.deepEqual(clocks(current[0]),[2,30,30,2]);assert.deepEqual(current[0].gameState,current[1].gameState);
+   assert.equal(native().length,mode==='salary-native-ambiguous'?2:1);assert.equal(stock().money,old+50);
+   if(mode!=='salary-native-positive'){
+     assert.equal(annal().length,0);
+     return console.log('PASS legitimate day closeout omits unproved personal salary',mode);
+   }
+   const [note]=annal();assert(note,'本人的两份实付原据在月结双槽封存后应在本人年谱出现');
+   assert.match(note.summary,/第 30 日.*50 贯.*10 石.*41.6667 匹/);assert(!JSON.stringify(note).includes(r.id));
+   assert(!JSON.stringify(c.GM.shijiHistory||[]).includes(note.summary));assert(!JSON.stringify(c.GM._aiMemory||[]).includes(note.summary));
+   c.renderGameState=no;c.enterGame=no;assert(await c.SaveManager.loadFromSlot(0));
+   assert.equal(annal().length,1,'read from the true paired original after full reload');
+   assert.equal(stock().money,old+50);assert.equal(native().length,1);
+   desk.borrow(true);
+   assert.equal(annal().length,0,'borrowed view cannot read the paid original from the current local seat');
+   desk.borrow(false);
+   assert(c.TM.Player.possess(other).ok);assert.equal(annal().length,0);
+   assert(c.TM.Player.possess(me).ok);assert.equal(annal().length,1);
+   const copied=c._buildSaveState({format:'project',prepare:false,detach:true}).gameState;
+   assert(!JSON.stringify(copied).includes('_refereeNativeSalaryAnnals'));
+   assert.equal(copied._salaryPaymentReceipts[0].amount.money,50,'portable world retains ordinary paid receipt');
+   let exported;
+   c.TM.fileExport={async saveJsonParts(parts){exported=parts.join('');return {mode:'fixture-only'};}};
+   await c.SaveManager.exportSave(0);
+   assert(!exported.includes('_refereeNativeSalaryAnnals'));
+   assert.equal(JSON.parse(exported).gameState.GM._salaryPaymentReceipts[0].amount.money,50);
+   const legacyFile=JSON.stringify({name:'旧本',turn:2,gameState:current[1].gameState});
+   c.FileReader=class {readAsText(){this.onload({target:{result:legacyFile}});}};
+   assert(await c.SaveManager.importSave({},2));assert(await c.SaveManager.loadFromSlot(2));
+   assert.equal(annal().length,0);assert.equal(stock().money,old+50);
+   assert(await c.SaveManager.loadFromSlot(0));assert.equal(annal().length,1);
+   delete c.GM._tmTime.receipts['monthly:1:30'];
+   assert.equal(annal().length,0,'a same-number payment is not a dated original without the original month');
+   assert(await c.SaveManager.loadFromSlot(0));
+   assert((await K.stepDay(c.GM,{silent:true})).ok);
+   assert.equal(annal().length,1);assert.equal(native().length,1);assert.equal(stock().money,old+50);
+   return console.log('PASS one genuine native named payroll in local biography, after paired save/reopen only',mode);
+ }
  if(monthGrant){
    const ambiguous=mode.endsWith('ambiguous'),retry=mode.endsWith('retry'),tag='皇威漏损',calls=[];
    const books=G=>G.guoku.ledgers.money;

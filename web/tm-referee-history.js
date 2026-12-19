@@ -386,8 +386,119 @@
       out={...out,_nativeMarketReceipts:markets.map(strip)};
     return out;
   }
+  // Local to a true native boundary; never save a tentative capture or send
+  // a person's pay to the referee, the ordinary model, or a public historian.
+  const salaryMonths=new WeakMap(),salaryKinds=['money','grain','cloth'];
+  const amountOk=n=>typeof n==='number'&&Number.isFinite(n)&&n>=0;
+  const one=(list,test)=>{const found=rows(list).filter(test);return found.length===1?found[0]:null;};
+  function originalSalaryMonth(g,b){
+    const id='monthly:'+b.prior+':'+b.day,r=g._tmTime?.receipts?.[id];
+    return Number.isSafeInteger(b.prior)&&b.prior>0&&b.prior<g.turn&&
+      Number.isSafeInteger(b.day)&&b.day>=30&&b.day<=g.clock?.lastMonthlyDay&&
+      r?.id===id&&r.fromTurn===b.prior&&r.toTurn===b.prior+1&&r.fromDay===b.day&&r.toDay===b.day&&r.days===30&&
+      b.month===JSON.stringify([id,b.prior,b.prior+1,b.day,b.day,30,b.day-30]);
+  }
+  function salaryEvidence(g,b){
+    if(!g?.running||b.sid!==g.sid||b.campaign!==g._campaignId||typeof b.timeline!=='string'||!b.timeline)return null;
+    const actor=one(g.chars,c=>c?.id===b.actor),l=actor?.economyLedger;
+    const r=one(g._salaryPaymentReceipts,x=>x?.id===b.id),e=one(l?.entries,x=>x?.id===b.id);
+    if(l?.schema!=='tm-character-economy/2'||rows(l.salaryReceiptIds).filter(id=>id===b.id).length!==1||
+       r?.paid!==true||r.characterId!==b.actor||r.payerId!==b.side||r.positionId!==b.position||
+       r.fundId!==b.fund||r.turn!==b.prior||r.id!==['salary',b.sid,b.prior,b.side,b.position,b.actor,b.fund].join(':')||
+       r.period?.turn!==r.turn||r.period.turnKey!==b.sid+':'+b.prior||r.period.days!==30||
+       r.period.daysPerMonth!==30||r.period.daysPerYear!==360||e?.kind!=='salary'||e.direction!=='income'||e.label!=='俸料收讫'||
+       e.turn!==r.turn||e.payerId!==r.payerId||e.fundId!==r.fundId||e.positionId!==r.positionId||
+       !salaryKinds.every((k,i)=>amountOk(r.amount?.[k])&&amountOk(r.due?.[k])&&r.amount[k]<=r.due[k]&&
+          e.amount?.[k]===r.amount[k]&&(i===0?['两','贯'].includes(r.period.unit?.[k]):r.period.unit?.[k]===['','石','匹'][i]))||
+       !salaryKinds.some(k=>r.amount[k]>0))return null;
+    const values=salaryKinds.map(k=>[r.amount[k],r.due[k],r.period.unit[k]]);
+    return {r,proof:JSON.stringify(values),values};
+  }
+  function collectNativeSalary(g,prior,day){
+    const TM=global.TM,seat=R.Pending?.playerSeat?.(g);
+    if(!seat||seat.ruler||!g._campaignId||!g._timelineId||TM.RefereeRehearsalStorage?.name||
+       R.Rehearsal?.partition?.()||global.__newui?.game?.perspective?.()?.previewing===true)return null;
+    const actor=seat.a.id,side=seat.f.id,existing=new Set(rows(g._salaryPaymentReceipts).map(r=>r?.id));
+    const fund=TM.PublicTreasury?.getFactionAccountRef?.({game:g,factionId:side,kind:'central'});
+    if(fund!=='guoku')return null; // No guessing from salary schedules, institutional or regional pay.
+    const H=TM.OfficeHolderState;
+    const named=H?.activeAssignments?.(g,seat.a,{organizationId:side}).filter(a=>
+      !a.delegated&&a.principalCharacterId===actor&&a.pos?.fiscalFunding==='central'&&
+      H.positions(g,{positionId:a.positionId}).length===1&&
+      TM.OfficeTenure?.isCurrentAppointment?.(g,a)===true)||[];
+    if(!named.length)return null;
+    const base={sid:g.sid,campaign:g._campaignId,timeline:g._timelineId,actor,side,day,prior,fund};
+    let paid=null;
+    return {
+      paid(){
+        if(g!==global.GM||g.turn!==prior||g._lastFixedExpenseTurn!==prior)return;
+        const r=one(g._salaryPaymentReceipts,x=>x?.characterId===actor&&x.turn===prior&&x.paid===true&&!existing.has(x.id));
+        if(!r||!one(named,a=>a.positionId===r.positionId))return;
+        const b={...base,id:r.id,position:r.positionId},real=salaryEvidence(g,b);
+        if(!real||!salaryKinds.every(k=>{
+          const detail=rows(g.guoku?.ledgers?.[k]?.sinkDetails?.fenglu).filter(x=>x?.id===r.positionId);
+          return r.amount[k]===0?detail.length===0:detail.length===1&&detail[0].amount===r.amount[k];
+        }))return;
+        paid={...b,proof:real.proof};
+      },
+      seal(month){
+        const b={...paid,month};
+        if(paid&&originalSalaryMonth(g,b)&&salaryEvidence(g,b)?.proof===b.proof)
+          salaryMonths.set(g,Object.freeze(b));
+      }
+    };
+  }
+  function nativeSalaryOffer(g,rolled){
+    const b=salaryMonths.get(g),seat=R.Pending?.playerSeat?.(g);
+    if(!b||!rolled||b.timeline!==g._timelineId||!seat||seat.ruler||seat.a.id!==b.actor||seat.f.id!==b.side||
+       rolled.day!==b.day||rolled.previousTurn!==b.prior||rolled.receipt!==b.month||
+       global.__newui?.game?.perspective?.()?.previewing===true||
+       !originalSalaryMonth(g,b)||salaryEvidence(g,b)?.proof!==b.proof||
+       rows(g._refereeNativeSalaryAnnals).some(x=>x?.id===b.id||x?.actor===b.actor&&x.day===b.day))return null;
+    return b;
+  }
+  function stageNativeSalary(g,win,rolled,b){
+    if(!b||nativeSalaryOffer(g,rolled)!==b)return null;
+    const mark=Object.freeze({...b,schema:1,sequence:win.inferenceSeq+1});
+    g._refereeNativeSalaryAnnals=rows(g._refereeNativeSalaryAnnals).slice(-19).concat(mark);
+    return mark;
+  }
+  function retainedNativeSalary(g,mark,saved){
+    const exact=JSON.stringify(mark),check=world=>{
+      const old=one(world._refereeNativeSalaryAnnals,x=>x?.id===mark.id);
+      return JSON.stringify(old)===exact&&world._timelineId===mark.timeline&&originalSalaryMonth(world,mark)&&salaryEvidence(world,mark)?.proof===mark.proof&&
+        world.playerCharacterId===mark.actor&&world.clock?.inferenceSeq===mark.sequence;
+    };
+    return g===global.GM&&check(g)&&(!saved||check(saved));
+  }
+  function readNativeSalaryAnnals(g,cid){
+    const TM=global.TM;
+    if(g!==global.GM||!g?.running||g.busy||g._endTurnBusy||g._endTurnCommitPending||g._clockMonthlyBusy||
+       g._loadHydrationPending||global._tmActiveLoadTransaction||global._tmWorldRollbackActive||
+       global.__newui?.game?.perspective?.()?.previewing!==false||TM.RefereeRehearsalStorage?.name||
+       R.Rehearsal?.partition?.()||TM.Endturn?.SaveReconcile?.archiveWritesBlocked?.())return [];
+    const seat=R.Pending?.playerSeat?.(g);
+    if(!seat||seat.a.id!==cid)return [];
+    const all=rows(g._refereeNativeSalaryAnnals);
+    return all.flatMap(b=>{
+      if(b?.schema!==1||b.actor!==cid||b.side!==seat.f.id||
+         !Number.isSafeInteger(b.sequence)||b.sequence<2||b.sequence>g.clock?.inferenceSeq||
+         all.filter(x=>x?.id===b.id||x?.actor===b.actor&&x.day===b.day).length!==1||
+         !originalSalaryMonth(g,b))return [];
+      const actual=salaryEvidence(g,b);
+      if(!actual||actual.proof!==b.proof)return [];
+      const paid=actual.values.filter(([v])=>v>0).map(([v,,unit])=>v+' '+unit).join('、');
+      const date='第 '+b.day+' 日',title='本人俸料收讫',summary=date+'，本人已收俸料 '+paid+'。只记实收，不作本期应发或结欠。';
+      return [{id:'referee-native-salary:'+b.sequence,turn:b.prior+1,day:b.day,date,title,summary,privateLocal:true,
+        entries:[{title,text:summary,source:'公库实付及本人收讫原据',channel:'direct'}]}];
+    }).sort((a,b)=>b.day-a.day);
+  }
   function stripNativeAnnalProofs(g){
     let out=stripNativeCivilAnnalProofs(stripNativeOfficeAnnalProof(g));
+    if(obj(out)&&Object.hasOwn(out,'_refereeNativeSalaryAnnals')){
+      const {_refereeNativeSalaryAnnals,...ordinary}=out;
+      out=ordinary;
+    }
     if(rows(out?._edictTracker).some(r=>r?._nativeDayGrantArrival?.annal)){
       out={...out,_edictTracker:out._edictTracker.map(r=>{
         if(!r?._nativeDayGrantArrival?.annal)return r;
@@ -530,5 +641,5 @@
       global.TM.PoliticalActions?.hasRefereeCustody(p))out.add(p.sourceId+':0');
     return out;
   }
-  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,stripNativeAnnalProofs,hasConfiguredQuotaAudit,withdrawConfiguredQuotaAudits,isCourierReply,isCourierReplyCue,restrictedActions,privateAnnal,stagePersonal,personalRetained,readPersonal,sourceIsUnrestricted,stageNativeCivilAnnal,nativeCivilAnnalRetained,readNativeCivilAnnals,hasLegacyCivilRecall,legacyCivilArchiveProof,prepareLegacyCivilRecall};
+  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,stripNativeAnnalProofs,hasConfiguredQuotaAudit,withdrawConfiguredQuotaAudits,isCourierReply,isCourierReplyCue,restrictedActions,privateAnnal,stagePersonal,personalRetained,readPersonal,sourceIsUnrestricted,stageNativeCivilAnnal,nativeCivilAnnalRetained,readNativeCivilAnnals,hasLegacyCivilRecall,legacyCivilArchiveProof,prepareLegacyCivilRecall,collectNativeSalary,nativeSalaryOffer,stageNativeSalary,retainedNativeSalary,readNativeSalaryAnnals};
 })(typeof window!=='undefined'?window:globalThis);

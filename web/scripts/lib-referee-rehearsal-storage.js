@@ -380,16 +380,28 @@ async function committedLateRecord(){
  }
 }
 async function nonSovereign(){
- const w=await enter({sovereign:false}),{B,c,game,db}=w,noticed=[];
+ const w=await enter({sovereign:false}),{B,c,game,db}=w,noticed=[],historian=[];
  assert.equal(c.TM.PerspectiveInfer.isSovereignMode(game),false);
+ const id=game.playerCharacterId;
+ const before={id:'original-personal-row',turn:0,title:'旧案实记',summary:'先前本人所见',entries:[]};
+ game._personalAnnals={[id]:[before]};
+ w.hook((conv,opts)=>{if(opts.id==='referee-chronicle')historian.push(JSON.parse(conv.messages[0].text));});
  const result=await B.run(B.request().ticket,{onCommitted:(turn,locate)=>noticed.push([turn,locate()])});
  assert.equal(result.state,'committed',w.errors.join('\n'));
+ assert.equal(historian.length,1);assert.equal(historian[0].rows.length,0,'zero proven and visible historian inputs');
  assert.equal(game.shijiHistory.length,0,'a clerk has no new entry in the public chronicle');
- assert(game._personalAnnals[game.playerCharacterId].some(x=>x.turn===1),'use the original personal annals');
+ assert.deepEqual(JSON.parse(JSON.stringify(game._personalAnnals[id])),[before],
+   'neutral referee narration never creates a direct-experience personal fact');
  assert.deepEqual(noticed,[[2,null]]);
  assert.deepEqual(w.feedback.filter(([kind])=>kind==='game:turn-result'||kind==='kernel:toast'),[]);
  const saved=await Promise.all(['autosave','slot_0'].map(k=>db.api.load(k)));
- assert(saved.every(row=>row.turn===2&&row.gameState.GM.shijiHistory.length===0&&row.gameState.GM._personalAnnals[game.playerCharacterId].some(x=>x.turn===1)));
+ for(const row of saved){
+   assert.equal(row.turn,2);assert.equal(row.gameState.GM.shijiHistory.length,0);
+   assert.deepEqual(row.gameState.GM._personalAnnals[id],[before]);
+   assert.doesNotMatch(JSON.stringify(row.gameState.GM._personalAnnals),/亲历|裁判只按可核原簿/);
+ }
+ assert.equal(w.online(),0);
+ console.log('PASS actual isolated clerk history leaves only previously proven personal entries, both original slots');
 }
 async function softEndings(){
  for(const settle of ['now','late'])for(const view of ['same','borrowed','returned']){

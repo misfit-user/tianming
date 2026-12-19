@@ -585,10 +585,11 @@
             );
           }
         }
-        // 换人·换3（总纲 2.7/2.8）：非元首视角下朝廷粗办回执、邸报与限知本人年谱落账（皇帝局无副作用）
-        if (typeof TM !== 'undefined' && TM.PerspectiveInfer && typeof TM.PerspectiveInfer.applyPerspectiveOutcome === 'function') {
+        // 普通推演仍走原朝廷粗办、邸报和本人年谱。裁判的中性公开试录不是视角内回执；
+        // 不能送入旧的空事实摘要兜底，把没有原据的史稿写成「亲历」。
+        if (!_referee && typeof TM !== 'undefined' && TM.PerspectiveInfer && typeof TM.PerspectiveInfer.applyPerspectiveOutcome === 'function') {
           var _perspCfg = ctx.prompt && ctx.prompt.perspective;
-          var _sc1Persp = _referee ? null : (ctx.results && ctx.results.sc1) || (typeof GM !== 'undefined' && GM && GM._turnAiResults && GM._turnAiResults.subcall1) || null;
+          var _sc1Persp = (ctx.results && ctx.results.sc1) || (typeof GM !== 'undefined' && GM && GM._turnAiResults && GM._turnAiResults.subcall1) || null;
           var _arPersp = ctx.results && ctx.results.aiResult;
           ctx.results.perspectiveOutcome = TM.PerspectiveInfer.applyPerspectiveOutcome(
             typeof GM !== 'undefined' ? GM : null,
@@ -597,7 +598,7 @@
               seat: _perspCfg && _perspCfg.seat,
               cast: _perspCfg && _perspCfg.cast,
               aiResult: _arPersp,
-              sc1d: _referee ? null : (ctx.results && ctx.results.sc1d) || (typeof GM !== 'undefined' && GM && GM._turnAiResults && GM._turnAiResults.subcall1d) || null,
+              sc1d: (ctx.results && ctx.results.sc1d) || (typeof GM !== 'undefined' && GM && GM._turnAiResults && GM._turnAiResults.subcall1d) || null,
               turn: typeof GM !== 'undefined' && GM ? GM.turn : 1,
               inferenceSeq: typeof GM !== 'undefined' && GM && GM.clock ? GM.clock.inferenceSeq : undefined
             }

@@ -635,8 +635,8 @@ function _endTurn_finalizeRecords(shizhengji, zhengwen, playerStatus, playerInne
   } catch(_) { _evidenceRefs = []; }
   var _isNonSovRec = !!(typeof window !== 'undefined' && window.TM && TM.PerspectiveInfer && typeof TM.PerspectiveInfer.isSovereignMode === 'function' && !TM.PerspectiveInfer.isSovereignMode(GM));
   if (_isNonSovRec) {
-    // 换3（总纲 2.8）：非元首局写本人年谱而非国史/起居注/御前奏疏；若 post-ai-edict 已落账则 fallbackOnly 跳过不覆盖
-    try {
+    // 非元首本就不写国史。只有旧普通推演可从实有叙事补缺；裁判必须有原到达凭据，空卷不造「亲历」。
+    if (!_refereePublic) try {
       TM.PerspectiveInfer.applyPerspectiveOutcome(GM, {
         turn_summary: _summaryText,
         shizhengji: shizhengji,

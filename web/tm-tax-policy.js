@@ -32,9 +32,25 @@ function player(g){
  return f?{id:f.id||f.name,name:f.name||f.id}:{id:key||'',name:key||''};
 }
 function same(k,f){return !!k&&(k===f.id||k===f.name||k==='player');}
+// Some official partition maps carry a short prefecture directory beside
+// the real children book. A directory is never a second fiscal leaf, but
+// strip it only when the same parent and the physical tile prove that fact.
+var directoryFields=new Set(['id','name','level','divisionType','officialPosition','capital','description']);
+function partitionDirectoryMirror(node,parent,map,regions){
+ if(map?.sourceBudgetModel!=='source-partition-v1'||!node?.id||!node.name||
+    !Object.keys(node).every(k=>directoryFields.has(k))||
+    arr(parent.prefectures).filter(d=>d?.id===node.id||d?.name===node.name).length!==1)return false;
+ var rows=arr(parent.children).filter(d=>d?.id===node.id||d?.name===node.name),real=rows[0],ac=real?.mapAccounting;
+ if(rows.length!==1||real===node||real.id!==node.id||real.name!==node.name||
+    ac?.schema!=='source-partition-v1'||ac.sourceAccountId!==real.id||!ac.logicalRegionId||
+    real.mapRegionId!==ac.logicalRegionId)return false;
+ var cells=regions.filter(r=>r?.id===ac.logicalRegionId),tile=cells[0];
+ return cells.length===1&&tile.adminBinding===real.id&&Array.isArray(tile.accountingLeafIds)&&
+   tile.accountingLeafIds.length===1&&tile.accountingLeafIds[0]===real.id;
+}
 function catalog(g){
  var all=[],seen=new Set(),fac=player(g),mapped=new Map();
- var regions=arr((g.mapData||g.map||{}).regions);
+ var map=g.mapData||g.map||{},regions=arr(map.regions);
  regions.forEach(r=>{
   var binding=r.adminBinding&&typeof r.adminBinding==='object'?(r.adminBinding.id||r.adminBinding.divisionId):r.adminBinding;
   [r.id,r.mapRegionId,binding].concat(arr(r.accountingLeafIds)).filter(Boolean).forEach(id=>{
@@ -43,7 +59,10 @@ function catalog(g){
  });
  function visit(n,parent,k){
   if(!n||seen.has(n))return;seen.add(n);var id=n.id||n.code||n.name,children=[];
-  ['divisions','children','subs','prefectures','counties','districts'].forEach(k=>children.push(...arr(n[k])));
+  ['divisions','children','subs','prefectures','counties','districts'].forEach(k=>{
+   for(var row of arr(n[k]))
+    if(k!=='prefectures'||!partitionDirectoryMirror(row,n,map,regions))children.push(row);
+  });
   var match=mapped.get(id)||mapped.get(n.mapRegionId)||[],keys=[id,n.mapRegionId].filter(Boolean);
   match.forEach(r=>keys.push(r.id));
   var allowed=match.length?match.some(r=>same(own(r,'taxAuthorityFactionId')?r.taxAuthorityFactionId:(r.currentOwner||r.owner||r.factionId),fac)):same(k,fac);
@@ -423,7 +442,13 @@ function originalLandRelief(g,e){
  if(tiles.some(t=>!source(t,opts)||!R.Writes?.mapAuthority?.(t,g.mapData||g.map,seat.f)||t.taxAuthorityFactionId!=null&&
     t.taxAuthorityFactionId!==seat.f.id&&t.taxAuthorityFactionId!==seat.f.name))return null;
  var taxes=root.FiscalEngine?.taxPolicyCatalog?.(g),land=arr(taxes).filter(t=>kind(t)==='land'),tax=land[0];
- if(land.length!==1||!tax?.id||tax.name!=='田赋'||!Number.isFinite(tax.rate)||tax.rate<=0||
+ // The shipping Tianqi author uses this exact register for ordinary land
+ // dues; other separate imposts and the grain transport book stay untouched.
+ // A title similarity alone never nominates a second authentic land tax.
+ var authoredSilver=tax?.id==='land_silver'&&tax.name==='田赋折银（条编）'&&tax.sourceTag==='tianfu'&&
+   tax.base==='arableLand'&&tax.storeAs==='money'&&tax.annual===true&&
+   root.FiscalEngine?.explicitCentralMoneyUnit?.(g)==='两';
+ if(land.length!==1||!tax?.id||tax.name!=='田赋'&&!authoredSilver||!Number.isFinite(tax.rate)||tax.rate<=0||
     taxes.filter(x=>x?.id===tax.id).length!==1||!source(tax))return null;
  var stamp={schema:1,campaign:g._campaignId,timeline:g._timelineId,actor:seat.a.id,side:seat.f.id,turn:g.turn,
    day:g===live?now(g):g._tmTime?.currentDay,edict:e.id,region:d.id,tax:tax.id,

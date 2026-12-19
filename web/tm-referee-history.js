@@ -17,10 +17,14 @@
   const limits=['knownTo','knownBy','audienceIds','visibleTo','recipientIds','acl','accessControl','accessControlList','allowedReaders'];
   function sourceIsUnrestricted(row,{censusPlace=false}={}){
     if(!obj(row))return false;
-    // A geographic ledger can mirror zero unregistered residents as "hidden".
-    // Do not interpret an ambiguous zero on a project or annal as access policy.
-    const censusZero=censusPlace&&row.hidden===0&&row.hiddenCount===0;
-    return (row.hidden===undefined||row.hidden===false||censusZero)&&
+    // The actual population writer mirrors its authoritative hidden-mouths
+    // count onto a geographic leaf. A positive value is not a visibility
+    // flag only when that exact census ledger corroborates both aliases.
+    const detail=row.populationDetail,count=row.hiddenCount;
+    const censusAlias=censusPlace&&row.hidden===count&&(count===0||
+      Number.isSafeInteger(count)&&count>0&&obj(detail)&&detail.hiddenCount===count&&detail.hidden===count&&
+      Number.isFinite(detail.mouths)&&detail.mouths>=count);
+    return (row.hidden===undefined||row.hidden===false||censusAlias)&&
       privateMarks.every(k=>row[k]===undefined||row[k]===false)&&
       publicMarks.every(k=>row[k]===undefined||row[k]===true)&&
       scopes.every(k=>row[k]===undefined||row[k]==='public')&&

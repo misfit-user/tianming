@@ -1368,15 +1368,20 @@ function authoredCivilSalary(){
    factions:[{id:payer,name:payer,isPlayer:true,leader:ruler.name,leaderId:ruler.id}]
  };
 }
-function authoredCentralMonth(){
+function authoredCentralMonth(withTaxMap=false){
  const s=JSON.parse(fs.readFileSync(path.join(root,'../scenarios/天启七年·九月（官方）.json'),'utf8'));
  const actor='char_mp3yvbcal6op0',original=s.characters.find(c=>c.id===actor);
  const recorder=s.characters.find(c=>c.id==='char_mp3yvbcae87t6'),side=s.factions.find(f=>f.name==='明朝廷');
  const world=s.adminHierarchy.player,outer=world.divisions[0],pref=outer.children[0];
  assert.equal(pref.id,'div_pref_ming_01_01');
+ const leaves=outer.children.slice(0,2),mirrors=outer.prefectures.slice(0,2);
+ const tiles=s.map.regions.filter(r=>leaves.some(d=>d.mapRegionId===r.id));
+ const division=withTaxMap?{...outer,children:leaves,prefectures:mirrors}:
+   {id:outer.id,name:outer.name,factionId:side.id,children:[pref]};
  return {
    fiscalConfig:s.fiscalConfig,guoku:s.guoku,neitang:s.neitang,
-   adminHierarchy:{player:{...world,divisions:[{id:outer.id,name:outer.name,factionId:side.id,children:[pref]}]}},
+   adminHierarchy:{player:{...world,divisions:[division]}},
+   ...(withTaxMap?{map:{...s.map,regions:tiles,roads:[],oceans:[],localityLayer:[],locationAliases:[],locationAreas:[]}}:{}),
    playerInfo:{characterId:actor,characterName:original.name,factionId:side.id,factionName:side.name,leaderIsPlayer:true,playerRole:'君主'},
    characters:[original,recorder].map(x=>({id:x.id,name:x.name,alive:true,isPlayer:x.id===actor,
      factionId:side.id,faction:side.name,location:x.location})),
@@ -1431,6 +1436,7 @@ async function run(mode){
  const monthGrant=mode.startsWith('grant-next-month-'),legacyRegion=mode.startsWith('grant-next-month-legacy-');
  const salary=mode.startsWith('salary-native-')?authoredCivilSalary():null;
  const central=mode.startsWith('central-month-')?authoredCentralMonth():null;
+ const officialTax=mode.startsWith('official-tax-')?authoredCentralMonth(true):null;
  const song=mode.startsWith('song-native-')?authoredSongCouncil():null;
  if(song)c.P.scenarios=c.P.scenarios.filter(row=>row.id!==song.id);
  const denomination=/^(grant-day-|grant-next-month-|granary-start-|granary-finish-)/.test(mode)?{
@@ -1447,7 +1453,7 @@ async function run(mode){
    characters:[{id:'player',name:'本位',isPlayer:true,faction:'甲方',factionId:'fa',alive:true},
      ...((mode.startsWith('rejection-day-')||mode.startsWith('appoint-day-'))?[{id:'day-memorial-author',name:'本地陈疏者',faction:'甲方',
        factionId:'fa',alive:true,loyalty:60,stress:5}]:[])],
-   factions:[{id:'fa',name:'甲方',isPlayer:true,leader:'本位',leaderId:'player'}],...(salary||{}),...(central||{}),...(song||{})});
+   factions:[{id:'fa',name:'甲方',isPlayer:true,leader:'本位',leaderId:'player'}],...(salary||{}),...(central||{}),...(song||{}),...(officialTax||{})});
  await openFirstTitle(c);
  const g=c.GM,K=c.TM.Clock,T=c.TM.SimTime;
  if(denomination)assert.equal(g.guoku.unit.money,denomination.money);
@@ -1536,6 +1542,97 @@ async function run(mode){
    const show=desk.last();assert(desk.select(show,'联网裁判试办'));
    desk.click(show,'联网裁判试办');return desk.last();
  },label='确认联网试办本回合';
+ if(officialTax){
+   const F=c.FiscalEngine,TS=c.TM.TaxPolicy,seat=c.TM.Referee.Pending.playerSeat(g);
+   const region='div_pref_ming_01_01',tile='ming-01-p01',name='顺天府',paper=name+'免田赋一个月。';
+   const land=G=>G.adminHierarchy.player.divisions[0],maps=G=>G.mapData.regions.find(r=>r.id===tile);
+   assert.equal(land(g).children[0].id,region);assert.equal(land(g).prefectures[0].id,region);
+   assert.equal(maps(g).factionId,seat.f.id);
+   assert.equal(land(g).children[0].factionId,seat.f.id,'ordinary original start fills proved faction names, not the fixture');
+   const originals=['land_silver','liaoxiang','caoliang'];
+   const book=F.taxPolicyCatalog(g),taxes=originals.map(id=>book.find(t=>t.id===id));
+   assert.deepEqual(taxes.map(t=>t.id),originals);
+   assert.equal(taxes[0].name,'田赋折银（条编）');assert.equal(taxes[0].rate,0.014);assert.equal(taxes[0].storeAs,'money');
+   assert.equal(taxes[1].rate,0.009);assert.equal(taxes[2].storeAs,'grain');
+   if(mode==='official-tax-real-duplicate')
+     land(g).prefectures[0].economyBase=structuredClone(land(g).children[0].economyBase);
+   if(mode==='official-tax-other-owner')maps(g).taxAuthorityFactionId='other-faction';
+   if(mode==='official-tax-second-land')g.fiscalConfig.taxList.push({...taxes[0],id:'another-actual-land',name:'另项田赋'});
+   const readElement=c.document.getElementById.bind(c.document),form={value:paper};
+   c.document.getElementById=k=>k==='edict-polished-text'?form:readElement(k);
+   c._edictEl=k=>c.document.getElementById(k);
+   const E=vm.runInContext('(function(){'+src('ui/adapter/edict.js')+';return {applyPolished,clearDraft};})()',c);
+   E.applyPolished(paper,'replace');E.clearDraft();form.value='';
+   const edict=g.edicts.at(-1),archives=civilArchive(c,desk),page=open();
+   assert.equal(edict.status,'promulgated');assert.equal(edict.text,paper);assert.equal(archives().length,0);
+   if(['official-tax-real-duplicate','official-tax-other-owner','official-tax-second-land'].includes(mode)){
+     assert(!desk.select(page,label));assert.equal(wires,0);assert.equal(g.fiscalConfig.taxPolicies?.length||0,0);
+     assert.deepEqual((await read()).slice(0,2),[null,null]);
+     return console.log('PASS only exact owned official tax leaf may take the original signed policy',mode);
+   }
+   assert(desk.select(page,label),text(page.opts.content));
+   const calc=(noPolicy=false)=>{
+     const G=c.GM,raw=noPolicy?{...G,fiscalConfig:{...G.fiscalConfig,taxPolicies:[]}}:G,[a,b]=land(G).children;
+     return [a,b,a,a].map((d,i)=>F.assessTax(d,taxes[[0,0,1,2][i]],
+       {game:raw,accountingV2:true,turnDays:1,turnFracOfYear:1/360,fiscalConfig:raw.fiscalConfig}));
+   };
+   const base=calc();assert(base.every(n=>n>0),JSON.stringify(base));
+   const amounts=G=>JSON.stringify([G.guoku,G.neitang,G._publicTreasuryTransfers,G.activeProjects]);
+   const before=amounts(g),matter='p/1/fiscal/day-land-tax',fact=name+'田赋按原旨全免：第 1 日起，至第 31 日恢复原规；未拨款。';
+   const acts=[['inspectDayLandTax',{matter}],['applyDayLandTax',{matter}],...
+     c.TM.Referee.Intake.dayFacets.map((_,i)=>['closeMatter',{matter:'p/1/facet/day-'+i,account:'本面只核日窗，不追加政务事实'}])];
+   let receipt,step=0;
+   const answer=(text,toolCalls=[])=>({ok:true,text,assistant:{role:'assistant',text,toolCalls}});
+   judge=(packet,opts)=>{
+     if(opts.id==='referee-clock-tax-audit'){
+       const data=JSON.parse(packet.messages[0].text);receipt=data.receipt;
+       assert.equal(c.GM.fiscalConfig.taxPolicies[0].sourceId,'edict:'+edict.id);
+       assert.deepEqual(calc(),[0,...base.slice(1)]);
+       assert.equal(amounts(c.GM),before,'register only a duty; do not touch cash');
+       return answer(JSON.stringify({accept:true,receipt}));
+     }
+     if(opts.id==='referee-chronicle'){
+       assert.deepEqual(JSON.parse(packet.messages[0].text),{turn:1,rows:[{id:receipt,fact}]});
+       return answer(JSON.stringify({order:[receipt],style:'annal'}));
+     }
+     const next=acts[step++];
+     return next?answer('',[{id:'author-land-'+step,name:next[0],input:next[1]}]):answer('仅核实原田赋。');
+   };
+   if(mode==='official-tax-final'){
+     const save=db.saveManyAtomic;
+     db.saveManyAtomic=function(...args){
+       for(const row of args[0])maps(row.gameState.GM).taxAuthorityFactionId='other-faction';
+       return save.apply(this,args);
+     };
+   }
+   await desk.click(page,label);
+   const pair=await read();assert.equal(unexpected,0);
+   if(mode==='official-tax-final'){
+     assert.deepEqual(pair.slice(0,2),[null,null]);assert.equal(c.GM.fiscalConfig.taxPolicies?.length||0,0);
+     assert.equal(amounts(c.GM),before);return console.log('PASS final detached tax authority changes stop the real seal',mode);
+   }
+   assert.deepEqual(clocks(pair[0]),[1,1,1,1]);assert.deepEqual(pair[0].gameState,pair[1].gameState);
+   assert.equal(amounts(c.GM),before);
+   const q=c.GM.fiscalConfig.taxPolicies[0];
+   assert.deepEqual([...q.taxIds],['land_silver']);assert.deepEqual([...q.regionKeys],[region,tile]);
+   assert.deepEqual([...q.regionNames],[name]);assert.equal(q.sourceId,'edict:'+edict.id);
+   assert.equal(c.GM.fiscalConfig.taxList.find(t=>t.id==='land_silver').name,'田赋折银（条编）');
+   c.renderGameState=no;c.enterGame=no;assert(await c.SaveManager.loadFromSlot(0));
+   assert.equal(archives().length,1);assert.equal(c.GM.fiscalConfig.taxPolicies.length,1);
+   assert.deepEqual(calc(),[0,...calc(true).slice(1)]);
+   assert.equal(c.TM.EdictOutcomes.collect(c.GM,{decree:paper},1).length,0,'real original cannot be resubmitted by ordinary prep');
+   for(let day=2;day<=30;day++)assert((await K.stepDay(c.GM,{silent:true,hasKey:false})).ok);
+   assert.equal(T.now(c.GM),30);assert.deepEqual(calc(),[0,...calc(true).slice(1)]);
+   assert((await K.stepDay(c.GM,{silent:true,hasKey:false})).ok);
+   assert.equal(T.now(c.GM),31);assert.deepEqual(calc(),calc(true));assert(calc()[0]>0);
+   assert.equal(archives().length,1);assert.equal(c.GM.fiscalConfig.taxPolicies.length,1);
+   const governed=land(c.GM).children[0],hidden=governed.hidden;
+   assert(hidden>0&&hidden===governed.populationDetail.hiddenCount,'the actual month normalized meaningful census rows');
+   governed.hidden=true;assert.equal(archives().length,0,'boolean privacy is not an ordinary census value');
+   governed.hidden=hidden+1;assert.equal(archives().length,0,'mismatched numeric mirror supplies no access');
+   governed.hidden=hidden;assert.equal(archives().length,1);
+   return console.log('PASS authored Tianqi silver levy only, actual expiry and browseable original day-history',mode);
+ }
  if(song){
    const {SONG_EVENT:event,SONG_TITLE:council,SONG_CHOICE:choice}=require('./lib-referee-official-round');
    const v=()=>Object.fromEntries(Object.entries(c.GM.vars).map(([k,row])=>[k,row.value]));

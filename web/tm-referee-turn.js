@@ -3,6 +3,7 @@
   'use strict';
   const TM = global.TM, R = TM.Referee;
   const offers = new WeakMap(), claims = new WeakSet(), controls = new WeakMap(), turns = new WeakMap();
+  const auditRollbacks=new WeakSet();
   const generation = () => Number(global._tmLoadGen || 0);
   const message = (code, text) => Object.assign(new Error(text), { code });
   const lease = s => global.GM === s.g && global.P === s.p && s.gen === generation() &&
@@ -137,6 +138,7 @@
   // offline port never looks up a credential or uses callAIConversation.
   function rollbackCause(error,storage) {
     if(storage?.outcome==='aborted')return 'storage-aborted';
+    if(auditRollbacks.has(error))return 'audit-incomplete';
     switch(error?.code){
       case 'AI_STALE_WORLD':
       case 'REFEREE_SOURCE_CHANGED':
@@ -170,7 +172,9 @@
         cancelled:true,rollbackPoint:txn.preEndTurnSnapshotId
       }:{}),
       ...(offline&&txn.offlineRefereeRollbackCause?{rollbackCause:txn.offlineRefereeRollbackCause}:{}),
-      ...(offline&&txn.offlineRefereeAbortedPoint?{diskRecheckPoint:txn.offlineRefereeAbortedPoint}:{})};
+      ...(offline&&txn.offlineRefereeAbortedPoint?{diskRecheckPoint:txn.offlineRefereeAbortedPoint}:{}),
+      ...(offline&&txn.offlineRefereeRollbackCause==='audit-incomplete'&&txn.preEndTurnSnapshotId?
+        {auditRecheckPoint:txn.preEndTurnSnapshotId}:{})};
     if (!lease(s)) return {ok:false, state:'world-changed', turn:s.turn};
     return {ok:false, state:'blocked', turn:s.turn};
   }
@@ -605,15 +609,22 @@
       if(reply?.error?.code!=='stale-world')beforeWire();
       return reply;
     };
+    function ensureAuditsAvailable(){
+      if(!R.Intake.exhaustedOriginalAudit(a.intake,modelScope))return;
+      const error=message('REFEREE_AUDIT_INCOMPLETE','原实账独立核账用尽核退，本回合未提交');
+      auditRollbacks.add(error);
+      throw error;
+    }
     const run = R.createRun({system:instructions,firstMessage:input,docket:a.docket,tools:a.tools,
       call:guardedCall, callOptions:{id:'referee-turn',maxTokens:2400}, signal:ref.signal,
       limits:{calls:60,tokens:70000,ms:12*60*1000},
-      gate:() => { current(ctx); return ''; }});
+      gate:() => { current(ctx); ensureAuditsAvailable(); return ''; }});
     let got;
     try{got=await run.go();}
     catch(e){throw originalWireError||e;}
     current(ctx);
     if(originalWireError)throw originalWireError;
+    ensureAuditsAvailable();
     if (!got || !got.stop || got.stop.reason !== 'done')
       throw message('REFEREE_INCOMPLETE','裁判未核完全部必审面与实账，本回合没有提交');
     const summary = R.Intake.trialSummary(a.intake,modelScope);

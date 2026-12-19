@@ -373,5 +373,19 @@ async function transportAndSettings(){
     assert(find(report.opts.content,n=>n.tag==='button').some(n=>n.textContent==='重新核对此回合'));
     report.close('dismiss');
   }
+  {
+    game.refereeTrial.request=plainRequest;
+    open(game);
+    const audit=sheets.at(-1);
+    const running=audit.opts.actions[0].onclick({close:audit.close});
+    resolve({state:'rolled-back',sameView:true,rollbackCause:'audit-incomplete',recheckToken:ticket});await running;
+    const report=sheets.at(-1);
+    assert(find(report.opts.content,n=>n.tag==='p.referee-rollback-detail').some(n=>n.textContent.includes('独立核账未通过')));
+    const button=find(report.opts.content,n=>n.tag==='button'&&n.textContent==='重新核对此回合')[0];
+    const wasAdvances=advances, resume=button.props.onclick();recheckReply(true);await resume;
+    assert.equal(advances,wasAdvances,'no replay when reopening the original confirmation');
+    assert.equal(sheets.at(-1).opts.actions[0].label,'确认预演本回合');
+    sheets.at(-1).close('dismiss');
+  }
   console.log('PASS actual rehearsal sheet: default hidden, explicit action, one invocation, truthful stop and no cross-view receipt');
 })().catch(e=>{console.error(e.stack);process.exitCode=1;});

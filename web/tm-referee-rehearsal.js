@@ -622,13 +622,14 @@
       const live=result.state==='rolled-back'&&w.GM===s.g&&w.P===s.p&&R.Pending.playerSeat(s.g);
       const restore=session===s&&live&&live.a.id===s.actor&&live.f.id===s.faction&&live.ruler===s.ruler;
       if(result.state==='rolled-back'&&session===s)session=null;
-      const {cancelled,rollbackPoint,rollbackCause,diskRecheckPoint,...outcome}=result;
+      const {cancelled,rollbackPoint,rollbackCause,diskRecheckPoint,auditRecheckPoint,...outcome}=result;
       const stopped=cancelled&&job.stopRequested&&restore;
       const capped=cancelled&&budgetStop&&!job.stopRequested&&restore;
-      const direct=restore&&baseline!==null&&rollbackCause==='storage-aborted'&&diskRecheckPoint;
+      const direct=restore&&baseline!==null&&(rollbackCause==='storage-aborted'?diskRecheckPoint:
+        rollbackCause==='audit-incomplete'?auditRecheckPoint:null);
       const recheckToken=stopped?offerRecheck(s,turn,epoch,rollbackPoint):
         capped&&baseline!==null?offerRecheck(s,turn,epoch,rollbackPoint,baseline):
-        direct?offerRecheck(s,turn,epoch,diskRecheckPoint,baseline):null;
+        direct?offerRecheck(s,turn,epoch,direct,baseline):null;
       return {...outcome,...(stopped?{stopped:true}:{}),...(recheckToken?{recheckToken}:{}),
         ...(capped?budgetStop==='wait'?{waitLimitReached:check.waitLimit}:
           budgetStop==='chars'?{charsLimitReached:check.charsLimit}:{budgetLimitReached:check.callLimit}:{}),

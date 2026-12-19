@@ -61,6 +61,7 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
   const originalFailure={
     'original-changed':'原凭据或可见范围在核案中变了。请回原入口核对本位、原件或回执。',
     'case-incomplete':'裁判未核完必审事项，不能作为办结。',
+    'audit-incomplete':'原实账的独立核账未通过；这次写入已还原，不算办成。',
     'annal-unverified':'史官没有交出可核的回执编次，不能发出试录。',
     'storage-aborted':'原存档架确认写入中止。请先检查本机存储。',
     'draft-changed':'封盘前还有未提交的草稿，请回原撰写处核对。未代你清稿。'
@@ -165,7 +166,7 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
           h('p.referee-rollback-detail',originalFailure[r.rollbackCause]):
           r.state==='committed'&&r.optionalCheckSkipped===true?h('p.referee-rollback-detail','本回合已完成必审；余量不足，未做可选心得核验。'):null;
         const usage=usageText?h('p.referee-local-usage',usageText):null;
-        if(r.state==='rolled-back'&&r.recheckToken&&(r.stopped===true||capped||timed||oversized||r.rollbackCause==='storage-aborted'))
+        if(r.state==='rolled-back'&&r.recheckToken&&(r.stopped===true||capped||timed||oversized||r.rollbackCause==='storage-aborted'||r.rollbackCause==='audit-incomplete'))
           recheckToken=r.recheckToken;
         const recheck=h('div.referee-recheck',{hidden:true});
         let shownToken;

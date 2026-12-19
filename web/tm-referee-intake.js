@@ -652,6 +652,7 @@
     s.publicFailed=new Map();
     s.originalAudits=new Map();
     s.originalAuditRounds=new Map();
+    s.exhaustedOriginalAudits=new Set();
     s.decisionAudits=new Map();
     for(const item of docket.items())for(const [tool,kind] of decisionAuditCases){
       if(visibleDecisionAudit(s,item,tool))s.decisionAudits.set(item.id,kind);
@@ -678,6 +679,7 @@
       if(!same())return reject('原实账回执或核账范围已变，本次核账不落');
       if(!confirmed){
         const back=docket.ret(item.id,'独立核账未确认本件原回执和经过');
+        if(back.ok&&back.failed)s.exhaustedOriginalAudits.add(item.id);
         return reject(back.failed?'独立核账退回仍未通过；本件不得封盘。':'独立核账未确认本件原回执和经过，请重新核对。');
       }
       const result=writes.closeMatter(ctx,item.id,{account:a.account});
@@ -838,6 +840,10 @@
       },'runtime-write'));
     return {intake,docket,tools:tools.concat(writes.tools,gapTools(intake)),book:writes.book};
   }
+  function exhaustedOriginalAudit(intake,ctx){
+    const s=scope(intake,ctx);
+    return !!s?.offline&&[...s.exhaustedOriginalAudits].some(id=>s.docket.get(id)?.status==='failed');
+  }
   function trialSummary(intake,ctx){
     const s=scope(intake,ctx), live=s&&R.Pending.playerSeat(s.g);
     if(!s||!s.trial||!live)
@@ -957,5 +963,5 @@
     };
     return hash;
   }
-  R.Intake={create,matches,check,prepare,ruleCatalogue,lessonCatalogue,lessonEvidence,playerLessonMethods,playerLessonSource,playerLessonMatches,carryAfter,signedCouncilProof,closeReviewReads,reviewedDispatch,visibleCarryCount,publicCarrySources,publicFailuresRetained,playerDocketProgress,gap,gaps,replayGuard,reserved,trialSummary,coversOrders,coversDrafts};
+  R.Intake={create,matches,check,prepare,ruleCatalogue,lessonCatalogue,lessonEvidence,playerLessonMethods,playerLessonSource,playerLessonMatches,carryAfter,signedCouncilProof,closeReviewReads,reviewedDispatch,visibleCarryCount,publicCarrySources,publicFailuresRetained,playerDocketProgress,gap,gaps,replayGuard,reserved,exhaustedOriginalAudit,trialSummary,coversOrders,coversDrafts};
 })(typeof window!=='undefined'?window:globalThis);

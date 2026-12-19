@@ -804,6 +804,7 @@
         "_tmAiLikelyWebCors",
         "_tmAiWebCorsMessage",
         "_tmBuildCorsRelayInit",
+        "_tmConfiguredMachineRelay",
         "_tmDefaultWebCorsProxyUrl",
         "_tmFetchWebWithCorsRelay",
         "_tmGetWebCorsProxyUrl",

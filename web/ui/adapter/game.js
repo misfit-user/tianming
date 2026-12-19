@@ -723,13 +723,16 @@ const refereeConfigured = {
   offer() {
     const g=w.GM,actor=g?.playerCharacterId,gen=w._tmLoadGen||0,epoch=configuredViewEpoch,turn=g?.turn;
     if(g?.running!==true||g._tmTurnTiming!=='traditional'||rehearse()?.partition()||perspective().previewing)return null;
-    const stillHere=()=>configuredViewEpoch===epoch&&w.GM===g&&(w._tmLoadGen||0)===gen&&
+    const sameAudience=()=>configuredViewEpoch===epoch&&w.GM===g&&
       g.playerCharacterId===actor&&!perspective().previewing;
+    const stillHere=()=>sameAudience()&&(w._tmLoadGen||0)===gen;
     const current=()=>stillHere()&&g.turn===turn;
     const port=w.TM?.Referee?.Turn;
-    const request=port?.configuredRequest?.(stillHere)||{ready:false,reason:'联网裁判入口尚未装载。'};
+    const request=port?.configuredRequest?.(sameAudience)||{ready:false,reason:'联网裁判入口尚未装载。'};
     return {
-      current,stillHere,ready:request.ready,reason:request.reason,
+      current,ready:request.ready,reason:request.reason,relayOrigin:request.relayOrigin,
+      mayPresent:result=>result?.state==='rolled-back'?
+        sameAudience()&&port?.takeConfiguredRestoration?.(result)===true:stillHere(),
       async run(signal){
         if(!current()||!request.ready)return {state:'blocked'};
         return await port.configuredStart(request.token,{signal,onCommitted:()=>{

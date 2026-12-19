@@ -3,7 +3,8 @@
   'use strict';
   const TM = global.TM, R = TM.Referee;
   const offers = new WeakMap(), claims = new WeakSet(), controls = new WeakMap(), turns = new WeakMap();
-  const auditRollbacks=new WeakSet(), configuredOffers=new WeakMap();
+  const auditRollbacks=new WeakSet(), configuredOffers=new WeakMap(), configuredRestorations=new WeakMap();
+  let configuredWire=null;
   const generation = () => Number(global._tmLoadGen || 0);
   const message = (code, text) => Object.assign(new Error(text), { code });
   const lease = s => global.GM === s.g && global.P === s.p && s.gen === generation() &&
@@ -88,7 +89,7 @@
   }
   function current(ctx, settling) {
     const s = controls.get(ctx), txn = ctx && ctx.meta && ctx.meta.transaction;
-    if (s?.configured && !s.configured()) throw message('AI_STALE_WORLD','联网裁判的原局或主模型设置已变，不继续发送');
+    if (s?.configured && !s.configured.current()) throw message('AI_STALE_WORLD','联网裁判的原局或主模型设置已变，不继续发送');
     if (s && (s.signal && s.signal.aborted || s.offline && !s.offline.valid())) throw abort();
     if (!s || !lease(s) || txn !== s.txn || !global._tmEndTurnTransactionCurrent(txn) ||
         !settling && s.g.turn !== s.turn || txn.saveWriteUnconfirmed || txn.canonicalSaveReceipt)
@@ -148,7 +149,7 @@
       return denied('须回自己的案前确认。');
     const conversation=TM.AIConversation;
     const bound=conversation?.call===global.callAIConversation&&conversation?.bindPrimary?.();
-    if(!bound)return denied('典章尚未配置可用的主模型地址、密钥和模型名。');
+    if(!bound)return denied('未能核验本机的主模型地址、密钥和模型名，或本机网页中转。请在典章重新保存完整设置。');
     const ready=readiness(g,p,false);
     if(!ready.ok)return denied(ready.reason);
     const seat=R.Pending.playerSeat(g),turn=g.turn,token={};
@@ -156,19 +157,47 @@
     const raw={g,p,gen:generation(),sid:g.sid,campaign:g._campaignId,timeline:g._timelineId,actor:seat.a.id,
       faction:seat.f.id,ruler:seat.ruler};
     const current=()=>lease(raw)&&inView()===true&&configuredTraditional(g,p)&&conversation===TM.AIConversation&&
-      conversation.call===global.callAIConversation&&bound();
-    configuredOffers.set(token,{current,turn,raw});
-    return {ready:true,token};
+      conversation.call===global.callAIConversation&&bound.current();
+    configuredOffers.set(token,{current,inView,turn,raw,relay:bound.relay,permits:bound.permits});
+    return {ready:true,token,relayOrigin:bound.relayOrigin};
   }
   function configuredStart(token,options) {
     const selected=configuredOffers.get(token);
     configuredOffers.delete(token);
-    if(!selected||!selected.current()||selected.raw.g.turn!==selected.turn)
+    if(configuredWire||!selected||!selected.current()||selected.raw.g.turn!==selected.turn)
       return {ok:false,state:'blocked'};
     const seat=R.Pending.playerSeat(selected.raw.g);
     if(!seat||seat.f.id!==selected.raw.faction||seat.ruler!==selected.raw.ruler)
       return {ok:false,state:'blocked'};
-    return start(options,null,selected.current);
+    configuredWire=selected;
+    return start(options,null,selected).finally(()=>{
+      if(configuredWire===selected)configuredWire=null;
+    });
+  }
+  function configuredTransportRoute(){
+    const own=configuredWire;
+    return own?{relay:own.relay,beforeSend(resource,headers){
+      if(configuredWire!==own||!own.current()||!own.permits(resource,headers))
+        throw message('AI_STALE_WORLD','联网裁判的原局或已确认主模型传输不符，不继续发送');
+    }}:null;
+  }
+  // Only the private transaction that restored this exact view can supply this
+  // one-use presentation receipt. It cannot authorize a request or a retry.
+  function configuredRestored(s,txn,marker){
+    if(!s.configured||!marker||!txn.rolledBack||txn.gmRef!==s.g||txn.pRef!==s.p||
+       txn.loadGen!==s.gen||txn.turn!==s.turn||generation()!==s.gen+1||
+       global.GM!==s.g||global.P!==s.p||s.g.sid!==s.sid||
+       s.g._campaignId!==s.campaign||s.g._timelineId!==s.timeline||
+       s.g.turn!==s.turn||s.g.playerCharacterId!==s.actor||
+       s.g._lastEndTurnRollback!==marker||marker.turn!==s.turn||s.configured.inView()!==true)
+      return false;
+    const original=R.Pending.playerSeat(s.g);
+    return !!original&&original.a.id===s.actor&&original.f.id===s.faction&&original.ruler===s.ruler;
+  }
+  function takeConfiguredRestoration(result){
+    const proof=configuredRestorations.get(result);
+    configuredRestorations.delete(result);
+    return !!proof&&configuredRestored(proof.s,proof.txn,proof.marker);
   }
   // Isolated test calls still use the existing configured entry; the explicit
   // offline port never looks up a credential or uses callAIConversation.
@@ -205,14 +234,19 @@
     if (txn && txn.superseded) return {ok:false, state:'superseded', turn:s.turn};
     if (txn && txn.saveWriteUnconfirmed) return {ok:false, state:'unconfirmed', turn:s.turn};
     // 原恢复已复原两份对象并提升加载代次。明确回滚优先于过期的执行租约。
-    if (txn && txn.rolledBack) return {ok:false, state:'rolled-back', turn:s.turn,
-      ...(offline&&signal?.aborted&&txn.offlineRefereeStopped===true?{
-        cancelled:true,rollbackPoint:txn.preEndTurnSnapshotId
-      }:{}),
-      ...(offline&&txn.offlineRefereeRollbackCause?{rollbackCause:txn.offlineRefereeRollbackCause}:{}),
-      ...(offline&&txn.offlineRefereeAbortedPoint?{diskRecheckPoint:txn.offlineRefereeAbortedPoint}:{}),
-      ...(offline&&txn.offlineRefereeRollbackCause==='audit-incomplete'&&txn.preEndTurnSnapshotId?
-        {auditRecheckPoint:txn.preEndTurnSnapshotId}:{})};
+    if (txn && txn.rolledBack) {
+      const result={ok:false, state:'rolled-back', turn:s.turn,
+        ...(offline&&signal?.aborted&&txn.offlineRefereeStopped===true?{
+          cancelled:true,rollbackPoint:txn.preEndTurnSnapshotId
+        }:{}),
+        ...(offline&&txn.offlineRefereeRollbackCause?{rollbackCause:txn.offlineRefereeRollbackCause}:{}),
+        ...(offline&&txn.offlineRefereeAbortedPoint?{diskRecheckPoint:txn.offlineRefereeAbortedPoint}:{}),
+        ...(offline&&txn.offlineRefereeRollbackCause==='audit-incomplete'&&txn.preEndTurnSnapshotId?
+          {auditRecheckPoint:txn.preEndTurnSnapshotId}:{})};
+      const marker=s.g._lastEndTurnRollback;
+      if(configuredRestored(s,txn,marker))configuredRestorations.set(result,{s,txn,marker});
+      return result;
+    }
     if (!lease(s)) return {ok:false, state:'world-changed', turn:s.turn};
     return {ok:false, state:'blocked', turn:s.turn};
   }
@@ -882,6 +916,6 @@
     return start({signal},port);
   }
   R.LessonLimit=Object.freeze({key:lessonPref,def:lessonDefault,max:lessonMax,parse:parseLessonLimit,request:lessonLimitRequest,read:lessonLimit,set:setLessonLimit,room:lessonRoom});
-  R.Turn = {start:options=>start(options),startOffline,configuredRequest,configuredStart,readiness,originalCouncilGate,claim, bind, isTrial, current, run, mainResult, publicRefs, dispatchId, ownsOriginalCourier, holdsUnverifiedCourier, settleOriginalCourier, settleOriginalRecall, openCourierReplyCues, takeCourierReplyCue, settleCourierReply, takeCourierReplyLanding, settleOriginalReviewDeadlines, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicMemoAudit, publicReviewFacts, publicReviewFollowUps, playerCaseRulings, publicCarryEvidence, publicFailureRows, publicFailureFacts,
+  R.Turn = {start:options=>start(options),startOffline,configuredRequest,configuredStart,configuredTransportRoute,takeConfiguredRestoration,readiness,originalCouncilGate,claim, bind, isTrial, current, run, mainResult, publicRefs, dispatchId, ownsOriginalCourier, holdsUnverifiedCourier, settleOriginalCourier, settleOriginalRecall, openCourierReplyCues, takeCourierReplyCue, settleCourierReply, takeCourierReplyLanding, settleOriginalReviewDeadlines, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicMemoAudit, publicReviewFacts, publicReviewFollowUps, playerCaseRulings, publicCarryEvidence, publicFailureRows, publicFailureFacts,
     captureDrafts, restoreDraftFields, assertNoDrafts};
 })(typeof window !== 'undefined' ? window : globalThis);

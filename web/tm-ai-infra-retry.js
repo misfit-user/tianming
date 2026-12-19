@@ -381,6 +381,15 @@ function _tmGetWebCorsProxyUrl() {
   } catch (_e) {}
   return _tmNormalizeCorsProxyUrl(_tmDefaultWebCorsProxyUrl) || '';
 }
+// For an explicitly confirmed referee turn only. A saved world and a
+// temporary connection test are not authorization to send through a relay.
+function _tmConfiguredMachineRelay() {
+  if (!_tmIsWebBrowserContext()) return '';
+  try {
+    if (typeof localStorage === 'undefined' || !localStorage) return null;
+    return _tmNormalizeCorsProxyUrl(localStorage.getItem('tm_web_cors_proxy') || '');
+  } catch (_) { return null; }
+}
 function _tmSetWebCorsProxyUrl(raw, opts) {
   opts = opts || {};
   var trimmed = String(raw == null ? '' : raw).trim();
@@ -452,9 +461,20 @@ function _tmBuildCorsRelayInit(targetHref, options) {
 async function _tmFetchWebWithCorsRelay(resource, options) {
   var beforeWire=options && options._beforeWire;
   if (beforeWire) { options=Object.assign({},options);delete options._beforeWire; }
-  function send(url,init) { if(typeof beforeWire==='function')beforeWire();return fetch(url,init); }
+  // Covers the referee exchange and any ordinary follow-up transport owned by
+  // the same running transaction. Capture the guard through CORS fallback.
+  var refereeRoute=globalThis.TM?.Referee?.Turn?.configuredTransportRoute?.();
+  function send(url,init) {
+    if(refereeRoute){
+      refereeRoute.beforeSend(resource,options?.headers);
+      // The opted-in request must not follow an unconfirmed redirect.
+      init=Object.assign({},init,{redirect:'error'});
+    }
+    if(typeof beforeWire==='function')beforeWire();
+    return fetch(url,init);
+  }
   if (!_tmIsWebBrowserContext()) return send(resource, options);
-  var proxyUrl = _tmGetWebCorsProxyUrl();
+  var proxyUrl = refereeRoute ? refereeRoute.relay : _tmGetWebCorsProxyUrl();
   if (!proxyUrl) return send(resource, options);
   var target, proxyObj;
   try {
@@ -490,12 +510,21 @@ if (typeof window !== 'undefined') {
   window._tmAiWebCorsMessage = _tmAiWebCorsMessage;
   window._tmNormalizeCorsProxyUrl = _tmNormalizeCorsProxyUrl;
   window._tmGetWebCorsProxyUrl = _tmGetWebCorsProxyUrl;
+  window._tmConfiguredMachineRelay = _tmConfiguredMachineRelay;
   window._tmSetWebCorsProxyUrl = _tmSetWebCorsProxyUrl;
   window._tmAIFetch = _tmAIFetch;
 }
 async function _tmAIFetch(resource, options) {
   options = options || {};
   if (!_tmAINativePlatform()) return _tmFetchWebWithCorsRelay(resource, options);
+  var refereeRoute=globalThis.TM?.Referee?.Turn?.configuredTransportRoute?.();
+  if(refereeRoute){
+    var originalWireCheck=options._beforeWire;
+    options=Object.assign({},options,{_beforeWire:function(){
+      refereeRoute.beforeSend(resource,options.headers);
+      if(typeof originalWireCheck==='function')originalWireCheck();
+    }});
+  }
   var cap = window.Capacitor, headers = new Headers(options.headers || {});
   function failure(code, message) { var e = new Error(message); e.code = code; e._tmNativeTransport = true; return e; }
   var url;

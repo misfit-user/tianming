@@ -10,7 +10,10 @@ export function openConfiguredTurn(game,offer,refresh=()=>{}){
   const ready=offer.ready===true;
   const sheet=juan({title:'联网裁判试办',note:'只限本位的当前回合',width:'34rem',onClosing:()=>{if(!confirmed)done();},
     content:h('div',
-      h('p','这不是离线预演。确认后，本回合可核的原案和回执将交给典章已配置的主模型。可能多次调用并计费。若配置了网页跨域中转，也沿用该设置；结算仍依本局设定。'),
+      h('p','这不是离线预演。确认后，本回合可核的原案和回执将交给典章已配置的主模型。可能多次调用并计费。本试办不改用另一家模型或未确认的中转。'),
+      ready?h('p',offer.relayOrigin
+        ? '网页可能经本机已设的中转 '+offer.relayOrigin+' 传送本回合请求和 API 密钥。'
+        : '本回合直连，不使用案卷自带的网页中转。'):null,
       h('p','只确认这一回，不换时序，不改默认推演方式。未成也不会自动改走普通推演。'),
       ready?null:h('p',offer.reason||'此时不能试办。')),
     actions:ready?[{label:'确认联网试办本回合',onclick:async({close})=>{
@@ -25,7 +28,7 @@ export function openConfiguredTurn(game,offer,refresh=()=>{}){
       try{result=await offer.run(controller.signal);}
       catch(_){result={state:'unconfirmed'};}
       progress.close('done');done();
-      if(!offer.stillHere())return;
+      if(!offer.mayPresent(result))return;
       const feedback={
         committed:'裁判已封存这回。可查本回合史记。',
         'rolled-back':'试办未提交，已还原原回合；没有改走普通推演。',

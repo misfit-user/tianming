@@ -44,10 +44,10 @@ async function screen(c,onOriginalCourier,{onConvene}={}){
   const adapter=source('ui/adapter/game.js');
   const start=adapter.indexOf('const refereeTrial ='),end=adapter.indexOf('\n};',start);
   assert(start>=0&&end>start);
-  const viewStart=adapter.lastIndexOf("for(const event of ['view:changed','game:entered','game:left'])",start);
-  assert(viewStart>=0&&viewStart<start);
+  const invalidate="for(const event of ['view:changed','game:entered','game:left'])\n  bus.on(event,()=>rehearse()?.invalidateCarryView?.());";
+  assert(adapter.includes(invalidate),'actual offline carry invalidation listener belongs in this fixture');
   const perspective=()=>({previewing:viewing});
-  const readPort=vm.runInNewContext(adapter.slice(viewStart,end+3)+'\nrefereeTrial;',
+  const readPort=vm.runInNewContext(invalidate+'\n'+adapter.slice(start,end+3)+'\nrefereeTrial;',
     {w:c,bus:{on},rehearse:()=>c.TM.Referee.Rehearsal,perspective});
   c.__newui={game:{perspective}};
   const game={on,perspective,select:c.fixtureAnnals,refereeTrial:readPort};

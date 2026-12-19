@@ -85,24 +85,43 @@
     return cfg;
   }
 
-  // The player confirms the configured primary once. Only a private guard
-  // leaves this function; the UI and its tickets never carry credentials.
+  // Bind the locally configured primary and relay for this confirmation.
+  // The raw provider credentials never leave the private guard closure.
   function bindPrimary() {
     function primary() {
       if (global.TM?.RefereeRehearsalStorage?.name) return null;
       try {
-        var cfg = tierConfig('primary'), u = new URL(str(cfg.url).trim());
-        var secure = u.protocol==='https:' || u.protocol==='http:' && /^(localhost|127\.0\.0\.1|\[::1\])$/i.test(u.hostname);
-        if (!str(cfg.key).trim() || !str(global.P?.ai?.model).trim() || !str(cfg.model).trim() || !secure || u.username || u.password)
+        var machine = JSON.parse(global.localStorage?.getItem('tm_api') || 'null');
+        if (!machine || ['key','url','model'].some(function(k){return !Object.hasOwn(machine,k)||typeof machine[k]!=='string'||!machine[k].trim();}))
           return null;
-        var t = endpoint(cfg);
-        return [t.url,t.wire,t.model,cfg.key,global._tmGetWebCorsProxyUrl?.()||''];
+        var cfg = tierConfig('primary'), u = new URL(machine.url.trim());
+        var secure = u.protocol==='https:' || u.protocol==='http:' && /^(localhost|127\.0\.0\.1|\[::1\])$/i.test(u.hostname);
+        if (cfg.key!==machine.key || !str(global.P?.ai?.model).trim() || !secure || u.username || u.password)
+          return null;
+        var relay = global._tmConfiguredMachineRelay?.();
+        if (typeof relay !== 'string') return null;
+        var t = endpoint(cfg), local = endpoint(machine);
+        if(t.url!==local.url || t.wire!==local.wire || t.model!==local.model) return null;
+        return {identity:[t.url,t.wire,t.model,cfg.key,relay],target:t};
       } catch (_) { return null; }
     }
     var bound = primary();
-    return bound ? function() {
-      var actual = primary();
-      return !!actual && bound.every(function(x,i){return x===actual[i];});
+    return bound ? {
+      relay: bound.identity[4],
+      relayOrigin: bound.identity[4] ? new URL(bound.identity[4]).origin : '',
+      current: function() {
+        var actual = primary();
+        return !!actual && bound.identity.every(function(x,i){return x===actual.identity[i];});
+      },
+      permits: function(resource,headers) {
+        try {
+          if(new URL(String(resource)).href!==bound.target.url)return false;
+          var sent=new Headers(headers), intended=new Headers(bound.target.headers);
+          return ['authorization','x-api-key','x-goog-api-key','proxy-authorization','cookie'].every(function(k){
+            return sent.get(k)===intended.get(k);
+          });
+        } catch (_) { return false; }
+      }
     } : null;
   }
 

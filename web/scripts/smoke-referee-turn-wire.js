@@ -62,6 +62,7 @@ async function world(opts={}){
 function openNormalDesk(c){
  const src=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8');
  const shelves=[],listeners=new Map(),notices=[],ordinary=[],noop=()=>{};
+ let refreshes=0;
  const on=(k,fn)=>{const list=listeners.get(k)||new Set();list.add(fn);listeners.set(k,list);return ()=>list.delete(fn);};
  const fire=(k,x)=>{for(const fn of [...(listeners.get(k)||[])])fn(x);};
  const bus={on,emit:(k,x)=>{notices.push([k,x]);fire(k,x);}};
@@ -82,13 +83,13 @@ function openNormalDesk(c){
  };
  const show=make(desk.slice(desk.indexOf('  function confirmAdvance()'),desk.indexOf('  async function runAdvance('))+
    ';return confirmAdvance;',{
-     game,h,juan,openConfiguredTurn:ui,openRehearsalTurn:()=>false,openSettings:noop,readOnly:()=>borrowed,refresh:noop,
+     game,h,juan,openConfiguredTurn:ui,openRehearsalTurn:()=>false,openSettings:noop,readOnly:()=>borrowed,refresh:()=>{refreshes++;},
      issues:{},annals:noop,num:String,kaiguan:noop,per:{tier:'sovereign'},prof:{ling:{promulgate:'普通推演',empty:'本月',done:'已拟'}},
      runAdvance:court=>ordinary.push(court)
    });
  const select=(sheet,label)=>sheet.opts.actions.find(a=>a.label===label);
  const click=(sheet,label)=>select(sheet,label)?.onclick({close:why=>sheet.close(why)});
- return {show,select,click,notices,ordinary,last:()=>shelves.at(-1),borrow:(b)=>{borrowed=b;fire('view:changed');}};
+ return {show,select,click,notices,ordinary,refreshes:()=>refreshes,last:()=>shelves.at(-1),borrow:(b)=>{borrowed=b;fire('view:changed');}};
 }
 async function tryConfigured(x,pendingCalls,scenario){
  const {c,g,R}=x,desk=openNormalDesk(c);
@@ -118,12 +119,16 @@ async function tryConfigured(x,pendingCalls,scenario){
  assert.equal(c.GM.turn,x.initial);assert.equal(pendingCalls.length,0);
  stale=opened();c.P.ai.model='different-configured-model';
  await desk.click(stale,'确认联网试办本回合');c.P.ai.model='fixture';
- stale=opened();const proxy=c._tmGetWebCorsProxyUrl;
- c._tmGetWebCorsProxyUrl=()=> 'https://another-proxy.invalid/';
- await desk.click(stale,'确认联网试办本回合');c._tmGetWebCorsProxyUrl=proxy;
+ stale=opened();const proxy=c._tmConfiguredMachineRelay;
+ c._tmConfiguredMachineRelay=()=> 'https://another-proxy.invalid/';
+ await desk.click(stale,'确认联网试办本回合');c._tmConfiguredMachineRelay=proxy;
  assert.equal(c.GM.turn,x.initial);assert.equal(pendingCalls.length,0);
  assert(desk.notices.some(([event,notice])=>event==='kernel:toast'&&notice.text.includes('没有开始')));
  const from=opened();assert.match(text(from.opts.content),/确认后.*主模型.*计费/);
+ const initialRefresh=desk.refreshes(),startGen=c._tmLoadGen||0;
+ const before=await x.saved();
+ x.navigateDuringWire=()=>{desk.borrow(true);desk.borrow(false);};
+ if(scenario===4)c.renderGameState=()=>{c._tmLoadGen++;};
  const confirm=desk.click(from,'确认联网试办本回合');
  await desk.click(from,'确认联网试办本回合');
  await confirm;
@@ -131,6 +136,15 @@ async function tryConfigured(x,pendingCalls,scenario){
  assert.equal(desk.ordinary.length,0,'no silent fallback or ordinary click');
  assert.equal(g.clock.enabled,false);
  assert.equal(desk.notices.filter(([k])=>k==='game:advanced').length,scenario?0:1);
+ const restored=desk.notices.filter(([kind,value])=>kind==='kernel:toast'&&/未提交.*已还原原回合/.test(value.text));
+ assert.equal(restored.length,(scenario===2||scenario===5)?1:0,'only the same-view exact transaction rollback may be reported');
+ assert.equal(desk.refreshes()-initialRefresh,scenario===0||scenario===2||scenario===5?1:0);
+ assert.equal(c._tmLoadGen,startGen+(scenario===4?2:scenario?1:0));
+ if(scenario){
+   assert.equal(c.GM,g,'the transaction restored the same live world object');
+   assert.deepEqual(await x.saved(),before);
+   assert.equal(R.Turn.takeConfiguredRestoration({state:'rolled-back',turn:x.initial}),false);
+ }
  const saved=await x.saved();
  assert.deepEqual(saved.map(row=>row.GM.turn),scenario?[x.initial,x.initial]:[x.initial+1,x.initial+1]);
  if(!scenario){
@@ -155,9 +169,55 @@ async function tryConfigured(x,pendingCalls,scenario){
    assert.equal(reloaded.notices.filter(([k])=>k==='game:advanced').length,1);
    assert(pair.every(row=>row.GM._timelineId===continued&&row.GM._campaignId===campaign&&row.GM._tmTurnTiming==='traditional'&&c.TM.SimTime.now(row.GM)===firstDay+30));
  }
- console.log('PASS real NewUI turn menu, explicit configured request and fixed native wire',scenario?'provider changed after actual queue':'committed');
+ console.log('PASS real NewUI turn menu, explicit configured request and fixed native wire',scenario?'same-view or stale rollback '+scenario:'committed and reopened');
 }
-async function replay(test,viaDesk=false){
+async function tryConfiguredRelay(x,wire,mode){
+ const {c}=x,foreign='https://archive-relay.invalid/proxy',trusted='https://device-relay.invalid/relay';
+ const direct='https://offline.invalid/v1/chat/completions';
+ c.GM._tmTurnTiming='traditional';c.GM.clock={enabled:false};
+ c.localStorage.setItem('tm_api',JSON.stringify(mode==='partial'?{key:c.P.ai.key,model:c.P.ai.model}:c.P.ai));
+ if(mode==='trusted')assert(c._tmSetWebCorsProxyUrl(trusted).ok);
+ else if(mode==='direct')assert(c._tmSetWebCorsProxyUrl('').ok);
+ assert.equal(c.localStorage.getItem('tm_web_cors_proxy'),mode==='trusted'?trusted:null);
+ assert.equal(c.P.conf?.webCorsProxyUrl,undefined,'original world did not provide a proxy');
+ const foreignSave=c._buildSaveState({format:'idb',detach:true});
+ foreignSave.GM._npcActionState.politicalPending=[]; // this independent fixture has only its mandatory quiet dockets
+ foreignSave.P.conf={...foreignSave.P.conf,webCorsProxyUrl:foreign};
+ if(mode==='partial')foreignSave.P.ai={url:'https://archive-model.invalid/v1'};
+ restoreFixture(c);c.renderGameState=()=>{};const el=c._$;c._$=id=>({...el(id),value:''});
+ c.FileReader=class{readAsText(file){queueMicrotask(()=>this.onload({target:{result:file.raw}}));}};
+ assert(await c.SaveManager.importSave({raw:JSON.stringify(foreignSave)},1));
+ assert(await uiLoader(c).load('slot:1'));
+ assert.equal(c.P.conf.webCorsProxyUrl,foreign,'the ordinary import really supplied the stored setting');
+ assert.equal(c.P.ai.url,mode==='partial'?'https://archive-model.invalid/v1':'https://offline.invalid/v1');
+ assert.equal(c.P.ai.key,'offline-only');
+ if(mode==='partial'){
+   const desk=openNormalDesk(c);desk.show();desk.click(desk.last(),'联网裁判试办');
+   assert.match(text(desk.last().opts.content),/在典章重新保存完整设置/);
+   assert(!desk.select(desk.last(),'确认联网试办本回合'));
+   assert.equal(wire.length,0);
+   return;
+ }
+ if(mode==='absent')assert.equal(c._tmGetWebCorsProxyUrl(),foreign,'normal legacy fallback sees the imported route');
+ x.useFixedJudge();
+ const desk=openNormalDesk(c);desk.show();desk.click(desk.last(),'联网裁判试办');
+ assert(desk.select(desk.last(),'确认联网试办本回合'));
+ const consent=desk.last(),consentText=text(consent.opts.content);
+ const expected=mode==='trusted'?[direct,trusted]:[direct];
+ const restored=c.GM.turn;
+ await desk.click(desk.last(),'确认联网试办本回合');
+ assert(wire.length>0);
+ assert(wire.every(url=>expected.includes(url)),'the configured referee may not send to an imported relay');
+ assert.equal(wire.includes(trusted),mode==='trusted');
+ if(mode==='trusted')assert.match(consentText,/https:\/\/device-relay\.invalid.*API 密钥/);
+ else assert.match(consentText,/直连，不使用案卷自带/);
+ assert.doesNotMatch(consentText,/archive-relay|\/relay|offline-only/);
+ const saved=await x.saved();
+ const next=restored+1;
+ assert.deepEqual(saved.map(row=>row.GM.turn),[next,next],JSON.stringify({mode,wire,errors:x.errors,notices:desk.notices}));
+ assert.equal(desk.notices.filter(([k])=>k==='game:advanced').length,1);
+}
+async function replay(test,viaDesk=false,relayCase=''){
 const x=await world(),{c,g,R,source}=x;
 if(viaDesk){
   g.culturalWorks=[];
@@ -168,11 +228,16 @@ if(viaDesk){
     await update(...args);assert(time.commit(c.GM,interval).ok);
   };
 }
-const calls=[];let nextJudge;
+const calls=[],wire=[];let nextJudge,simulatedCors=false;
 x.useFixedJudge=()=>{nextJudge=fixedAnswer({});};
 const mockFetch=async(url,args)=>{
+ if(viaDesk)assert.equal(args.redirect,'error','configured scope never follows a new destination');
+ if(relayCase){
+   wire.push(url);
+   if(relayCase!=='direct'&&!simulatedCors){simulatedCors=true;throw new TypeError('Failed to fetch');}
+ }
  const body=JSON.parse(args.body),ms=body.messages.filter(i=>i.role!=='system'),m=ms.at(-1),last=m.role==='tool'?{role:'tool',results:[{name:ms.at(-2).tool_calls[0].function.name,content:m.content,isError:false}]}:{role:'user',text:m.content};
- assert.equal(url,'https://offline.invalid/v1/chat/completions');
+ if(!relayCase)assert.equal(url,'https://offline.invalid/v1/chat/completions');
  const confidential=!!g.adminHierarchy.fa.divisions[0].private;
  calls.push(confidential);
  if(confidential)throw Error('a transport attempt saw an invalid visibility lease');
@@ -183,14 +248,40 @@ const mockFetch=async(url,args)=>{
 };
 Object.assign(c,{TextDecoder,TextEncoder,URL,Headers,Response,performance,fetch:mockFetch,_tmAIFetch:mockFetch});Object.assign(c.P.ai,{url:'https://offline.invalid/v1',model:'fixture'});
 for(const f of ['tm-ai-request-options','tm-ai-infra-json','tm-ai-infra-retry','tm-ai-infra','tm-ai-infra-conversation','tm-endturn-reliability']) c.load(f+'.js');
+if(relayCase){
+ c.location=new URL('https://newui.invalid/');
+ c._tmAiLikelyWebCors=(_url,err)=>err?.name==='TypeError';
+ await tryConfiguredRelay(x,wire,relayCase);
+ console.log('PASS configured browser relay reads machine authorization only',relayCase);
+ return;
+}
+if(viaDesk&&(test===5||test===6))c.location=new URL('https://newui.invalid/');
 c.calcDateFromTurn=()=>({year:10,month:1,day:1});c.getTSText=()=>"T3"; const orig=c._aiQueue.enqueue.bind(c._aiQueue);let q=0;c._aiQueue.enqueue=(fn,...args)=>orig(async()=>{
-  if(++q===test){if(viaDesk)c.P.ai.model='different-while-queued';else g.adminHierarchy.fa.divisions[0].private=true;}
+  if(++q===test){
+    if(viaDesk&&test===3)x.navigateDuringWire();
+    else if(viaDesk&&test===5)c.localStorage.setItem('tm_web_cors_proxy','https://new-device-relay.invalid');
+    else if(viaDesk&&test!==6)c.P.ai.model='different-while-queued';
+    else if(!viaDesk)g.adminHierarchy.fa.divisions[0].private=true;
+  }
+  if(viaDesk&&test===6&&q===2){
+    // In-process analogue of the legacy settlement transport trying a non-primary
+    // route while this one supported configured transaction owns the turn.
+    await assert.rejects(c._tmAIFetch('https://different-config.invalid/v1/chat/completions',{
+      headers:{Authorization:'Bearer offline-only'}
+    }),/已确认主模型传输不符/);
+    await assert.rejects(c._tmAIFetch('https://offline.invalid/v1/chat/completions',{
+      headers:{Authorization:'Bearer different-fixture'}
+    }),/已确认主模型传输不符/);
+    x.otherRoutesRejected=true;
+  }
   return fn()
 },...args);
 if(viaDesk){
- await tryConfigured(x,calls,test);
- assert.equal(calls.length,test?q-1:q);
- assert.deepEqual(balances(c),test?[100,70,80]:[40,130,80]);
+ const rollsBack=test!==0&&test!==6;
+ await tryConfigured(x,calls,rollsBack?test:0);
+ if(test===6)assert(x.otherRoutesRejected);
+ assert.equal(calls.length,rollsBack?q-1:q);
+ assert.deepEqual(balances(c),rollsBack?[100,70,80]:[40,130,80]);
  return;
 }
 const verdict=await R.Turn.start();
@@ -276,4 +367,4 @@ async function compat(){
   assert.equal(calls,0,'recheck at the scheduled native bridge dispatch');
   console.log('PASS before-wire compatibility paths');
 }
-(async()=>{if(process.argv.includes('--configured-only')){for(const t of [1,0])await replay(t,true);return;}if(!process.argv.includes('--partial-only')){for(const t of [2,10,0])await replay(t);await compat();}await relayCannotLandPartial();})().catch(e=>{console.error(e.stack);process.exitCode=1;});
+(async()=>{if(process.argv.includes('--relay-only')){for(const mode of ['absent','trusted','direct','partial'])await replay(0,true,mode);return;}if(process.argv.includes('--configured-only')){for(const t of [2,3,4,5,6])await replay(t,true);return;}if(!process.argv.includes('--partial-only')){for(const t of [2,10,0])await replay(t);await compat();}await relayCannotLandPartial();})().catch(e=>{console.error(e.stack);process.exitCode=1;});

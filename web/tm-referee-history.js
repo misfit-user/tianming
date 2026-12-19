@@ -194,7 +194,12 @@
     return out===receipts?g:{...g,_npcActionState:{...st,receipts:out}};
   }
   function stripNativeAnnalProofs(g){
-    const out=stripNativeOfficeAnnalProof(g),book=out?.corruption,history=book?.history;
+    let out=stripNativeOfficeAnnalProof(g);
+    if(obj(out)&&Object.hasOwn(out,'_refereeMonthSchoolCarry')){
+      const {_refereeMonthSchoolCarry,...ordinary}=out;
+      out=ordinary;
+    }
+    const book=out?.corruption,history=book?.history;
     const cases=history?.exposedCases;
     if(!Array.isArray(cases)||!cases.some(row=>row&&Object.hasOwn(row,'_refereeDayCaseAnnal')))return out;
     return {...out,corruption:{...book,history:{...history,exposedCases:cases.map(row=>{
@@ -216,6 +221,7 @@
     };
     const localKeys=['_refereePublicCarry','_refereePublicFailures'];
     if(!retainDayProject)localKeys.push('_refereeDayProjectReceipt');
+    if(!retainDayProject||!retainNativeAnnals)localKeys.push('_refereeMonthSchoolCarry');
     for(const key of localKeys)if(Object.hasOwn(g,key)){
       if(out===g)out={...g};
       delete out[key];

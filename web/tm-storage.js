@@ -1910,6 +1910,33 @@ var TM_SaveDB = (function() {
 
   // Player-only use of the latest, already committed day receipt. Nothing
   // in the ordinary/manual save or detached copy issues this disk capability.
+  async function verifyConfiguredLegacySchoolArchive(token,origin,live) {
+    var source=_configuredReadSources.get(token);
+    if(!source||!origin||typeof live!=='function'||!_archiveMutationAllowed()||
+       source.campaign!==origin.campaignId||source.turn!==origin.turn||source.timeline!==origin.timeline)return false;
+    try{
+      var pair=await _observeConfiguredPair(origin,live,'configured-legacy-school-source');
+      var c=pair?.clock;
+      if(!c||c.timeline!==origin.timeline||c.turn!==origin.turn||c.actor!==origin.actor||
+         c.day!==origin.day||c.lastInferenceDay!==c.day||c.inferenceSeq!==origin.sequence||
+         c.lastMonthlyDay!==origin.boundary||c.monthlySeq!==origin.month||
+         !_configuredRowMatches(source.witness,pair.slot,'slot_0'))return false;
+      var seal=pair.slot._configuredDaySeal,g=pair.state.GM;
+      var school=Array.isArray(g.activeProjects)?g.activeProjects.filter(p=>p?.id===origin.project):[];
+      var notes=Array.isArray(g._aiMemory)?g._aiMemory.filter(n=>n?._refereeDayCloseout?.sequence===origin.sequence):[];
+      var note=notes.length===1&&notes[0]._refereeDayCloseout;
+      if(!seal||JSON.stringify(seal)!==JSON.stringify(pair.mirror._configuredDaySeal)||
+         seal.sequence!==origin.sequence||seal.to!==origin.day||
+         JSON.stringify(g._refereeMonthSchoolCarry)!==origin.carry||
+         JSON.stringify(g._refereeDayProjectReceipt)!==origin.memo||
+         school.length!==1||JSON.stringify(school[0])!==origin.body||note?.schema!==1||note.kind!=='school-carry'||
+         note.campaign!==origin.campaignId||note.timeline!==origin.timeline||note.toDay!==origin.day||
+         note.matter!=='p/'+origin.turn+'/closeout/day-school-carry'||note.receipt!==origin.receipt||
+         globalThis.TM?.Clock?.configuredMonthlyReceipt?.(g)!==origin.monthReceipt)return false;
+      return await _configuredPairStill(pair,live,'configured-legacy-school-final');
+    }catch(_){return false;}
+  }
+
   async function verifyConfiguredDayReviewArchive(token,origin,live) {
     var source=_configuredReadSources.get(token);
     if(!source||!origin||typeof live!=='function'||!_archiveMutationAllowed()||
@@ -2437,6 +2464,7 @@ var TM_SaveDB = (function() {
     configuredQuotaArchiveMatches: configuredQuotaArchiveMatches,
     readConfiguredLatestArchive: readConfiguredLatestArchive,
     verifyConfiguredDayReviewArchive: verifyConfiguredDayReviewArchive,
+    verifyConfiguredLegacySchoolArchive:verifyConfiguredLegacySchoolArchive,
     configuredLatestArchiveMatches: configuredLatestArchiveMatches,
     captureConfiguredTurnFence: captureConfiguredTurnFence,
     configuredDayProjectMemory: token=>_configuredFences.get(token)?.dayProjectMemory||null,

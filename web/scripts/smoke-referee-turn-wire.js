@@ -111,7 +111,8 @@ function openNormalDesk(c){
    });
  const select=(sheet,label)=>sheet.opts.actions.find(a=>a.label===label);
  const click=(sheet,label)=>select(sheet,label)?.onclick({close:why=>sheet.close(why)});
- return {show,select,click,notices,ordinary,normalAdvance,politics,refreshes:()=>refreshes,last:()=>shelves.at(-1),borrow:(b)=>{borrowed=b;fire('view:changed');}};
+ return {show,select,click,notices,ordinary,normalAdvance,politics,perspective:()=>({previewing:borrowed}),
+   refreshes:()=>refreshes,last:()=>shelves.at(-1),borrow:(b)=>{borrowed=b;fire('view:changed');}};
 }
 function chooseWireLimit(sheet,n){
  const select=pick(sheet.opts.content,node=>node?.props?.id==='configured-referee-wire-limit');

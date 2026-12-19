@@ -2094,6 +2094,8 @@
           sbLines.push('=== state_board 结束 ===\n');
           _stateBoard = sbLines.join('\n') + '\n';
         }
+        var _verifiedSchoolRecall=await global.TM?.Referee?.ProjectProgress?.legacySchoolRecall?.(GM);
+        if(_verifiedSchoolRecall)_stateBoard+='\n'+_verifiedSchoolRecall+'\n';
       } catch(_sbE){ _dbg('[StateBoard inject] fail:', _sbE); }
       // ★ 上回合记忆固化（Phase 7 sc_consolidate 后台输出·密度最高·应排在最前）
       var _consolidated = '';

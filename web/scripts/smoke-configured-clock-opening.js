@@ -1475,6 +1475,60 @@ async function run(mode){
        assert.deepEqual(clocks(next[0]),[2,30,30,2]);assert.equal(next[0].gameState.GM.activeProjects[0].progress,20);
        assert.equal(next[0].gameState.GM.guoku.history.monthly.filter(row=>row.turn===2).length,1);
      }
+     if(mode.startsWith('school-recall-roll-legacy-')){
+       assert(await c.SaveManager.loadFromSlot(0));
+       if(mode==='school-recall-roll-legacy-private')original()._confidential=true;
+       if(mode==='school-recall-roll-legacy-mirror'){
+         const row=next[0],changed=structuredClone(row.gameState);
+         changed.GM.activeProjects[0].progress=21;
+         assert(await disk.api.save('autosave',changed,{turn:2,type:'auto',campaignId:row.campaignId,timelineId:row.timelineId}));
+       }
+       assert((await K.stepDay(c.GM,{silent:true,hasKey:false})).ok);
+       c.P.ai={key:'fixture-only',url:'http://localhost/never-called',model:'gpt-4o-mini',stream_sc1:false};
+       c.P.conf.agentModeEnabled=false;c.P.conf.analysisDepth='lite';
+       c._runPreSubmitPartyClassCalibration=async()=>{}; // Stop unrelated AI setup, not ordinary SC1.
+       const ordinaryMemory='旧式状态盘独立夹具';
+       c.GM._stateBoard={turn:1,mood:ordinaryMemory,open_loops:[],unfulfilled_promises:[]};
+       const physical=(await read()).slice(0,2), old=openNormalDesk(c),sentBodies=[];
+       c.__newui={game:{perspective:old.perspective}};
+       assert(c.GM._refereeMonthSchoolCarry,'normal native archive retains its original structured mark after opening again');
+       assert(c.SaveManager.configuredPhysicalParent(c.GM)?.token);
+       assert(c.TM.Clock.configuredMonthlyReceipt(c.GM));
+       const exported=c._buildSaveState({format:'project',prepare:false,detach:true});
+       assert(!exported.gameState._refereeMonthSchoolCarry);
+       if(mode==='school-recall-roll-legacy-late'){
+         const verify=db.verifyConfiguredLegacySchoolArchive;
+         db.verifyConfiguredLegacySchoolArchive=async function(...args){
+           const confirmed=await verify.apply(this,args);
+           assert(confirmed,'the source originally matched both actual slots');
+           original()._confidential=true;
+           return confirmed;
+         };
+       }
+       c.fetch=async(url,req)=>{
+         const asset=offlineAsset(url,req);if(asset)return asset;
+         unexpected++;throw Error('offline fixture prohibits native network');
+       };
+       c._aiFetchWithRetry=async(_url,body,_signal,opts)=>{
+         if(opts?.id==='sc1'){
+           sentBodies.push(JSON.stringify(body.messages));
+           throw Object.assign(new Error('offline test stopped exactly at first original SC1'),{name:'AbortError',code:'AI_ABORTED'});
+         }
+         throw Object.assign(new Error('not part of this offline SC1 fixture: '+String(opts?.id)),{name:'AbortError',code:'AI_ABORTED'});
+       };
+       await old.normalAdvance({court:false});
+       assert.equal(sentBodies.length,1,'actual ordinary _endTurn_aiInfer must construct its first SC1 request');
+       const recall=sentBodies[0].match(/上期可核续事·只读/g)||[];
+       assert.equal(recall.length,mode==='school-recall-roll-legacy-positive'?1:0,
+         'old SC1 only gets the authenticated final cross-month carry');
+       if(recall.length)assert.match(sentBodies[0],/本方在办义学 18% → 20%/);
+       assert.match(sentBodies[0],new RegExp(ordinaryMemory));
+       assert.doesNotMatch(sentBodies[0],/_refereeMonthSchoolCarry|原月结原记要凭条/);
+       assert.equal(unexpected,0);assert.equal(c.GM.turn,2);
+       assert.deepEqual((await read()).slice(0,2),physical,'stopping at first SC1 never overwrites either physical slot');
+       assert.equal(c.GM.guoku.history.monthly.filter(row=>row.turn===2).length,1);
+       assert(!old.notices.some(([event])=>event==='game:advanced'));
+     }
      console.log('PASS real monthly school memory can be read only from the original approved prior window',mode);return;
    }
    if(mode==='school-recall-portable'){

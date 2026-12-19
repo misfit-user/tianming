@@ -1063,8 +1063,17 @@
     }
     // Store only typed references, never the complaint, project, model
     // prose or a claim that an unreported matter did not occur.
+    const rollover=remembered&&previous?.rollover?previous.rollover:null;
+    if(rollover){
+      const m=previous.memo;
+      scope.schoolCarry=Object.freeze({schema:1,campaign:ref.campaign,timeline:ref.timeline,actor:ref.actor,side:ref.faction,
+        turn:ref.turn,priorTurn:m.turn,project:m.project,receipt:m.receipt,priorSequence:m.inferenceSeq,
+        boundary:rollover.day,day:win.toDay,sequence:win.inferenceSeq+1,month:rollover.month,monthReceipt:rollover.receipt});
+      ref.g._refereeMonthSchoolCarry=scope.schoolCarry;
+    }
     const source=project?{kind:'school',...scope.closeout}:review?{kind:'review',matter:reminder,receipt:phase.reviewStamp.receipt}:
       ruling?{kind:'ruling',matter:'p/'+ref.turn+'/closeout/day-case',receipt:ruling.receipt}:
+      rollover?{kind:'school-carry',matter:'p/'+ref.turn+'/closeout/day-school-carry',receipt:scope.schoolCarry.receipt}:
       {kind:'facets',matter:'p/'+ref.turn+'/closeout/day-note',receipt:null};
     scope.note=appendDayNote(ref,win,source,checked);
     scope.phase='verified';
@@ -1370,6 +1379,9 @@
         throw message('REFEREE_MEMO_INVALID','日窗封存前丢失本窗核阅记要或原日序，不提交。');
       if(day.caseStorySource&&!TM.Timeline.configuredDayRulingAnnalRetained(ref.g,day.caseStorySource,day.caseStory,canonical))
         throw message('REFEREE_SOURCE_CHANGED','真人原批史条或原据封盘前有变。');
+      if(day.schoolCarry&&(JSON.stringify(ref.g._refereeMonthSchoolCarry)!==JSON.stringify(day.schoolCarry)||
+         canonical&&JSON.stringify(canonical._refereeMonthSchoolCarry)!==JSON.stringify(day.schoolCarry)))
+        throw message('REFEREE_MEMO_INVALID','过月原校记要封存前失去原据。');
       const recall=ref.configured.clockPhase.recall;
       if(recall){
         const {previous,remembered}=recall;

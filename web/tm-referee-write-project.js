@@ -154,6 +154,44 @@
     return (roll?'上期已核日序 ':'此前已核日序 ')+p.fromDay+' 至 '+p.toDay+'：'+trialFact({name:h.v.p.name,before:p.before,after:p.after})+
       ' 这已办结，不是本日窗的新进展；不要重做或记入此次成史。';
   }
+  // Normal SC1 uses only this projection into its existing state-board
+  // section. Never put the raw locator or old draft into ordinary memory.
+  async function legacySchoolRecall(g) {
+    var p=global.P,cfg=global.TM,db=global.TM_SaveDB,gen=global._tmLoadGen;
+    if(!g||g!==global.GM||!g.running||!g.clock?.enabled||
+       cfg.RefereeRehearsalStorage?.name||R.Rehearsal?.partition?.()||
+       cfg.Endturn?.SaveReconcile?.archiveWritesBlocked?.()||typeof db?.verifyConfiguredLegacySchoolArchive!=='function')return '';
+    var carry=g._refereeMonthSchoolCarry,memo=g._refereeDayProjectReceipt;
+    if(carry?.schema!==1||memo?.schema!==1||carry.campaign!==g._campaignId||memo.campaign!==carry.campaign||
+       carry.turn!==g.turn||memo.turn!==carry.priorTurn||carry.priorTurn!==g.turn-1||
+       carry.actor!==g.playerCharacterId||memo.actor!==carry.actor||memo.side!==carry.side||
+       carry.project!==memo.project||carry.receipt!==memo.receipt||carry.priorSequence!==memo.inferenceSeq||
+       carry.sequence!==carry.priorSequence+1||g.clock.inferenceSeq!==carry.sequence||
+       g.clock.lastInferenceDay!==carry.day||g.clock.lastMonthlyDay!==carry.boundary||g.clock.monthlySeq!==carry.month||
+       cfg.Clock.configuredMonthlyReceipt(g)!==carry.monthReceipt)return '';
+    var h=publicProject(g,carry.project),parent=global.SaveManager?.configuredPhysicalParent?.(g);
+    if(!h||!parent?.token||parent.timeline!==carry.timeline||!R.PublicHistory.sourceIsUnrestricted(carry)||
+       h.seat.a.id!==carry.actor||h.seat.f.id!==carry.side||h.v.region!==memo.region||h.v.p.type!=='学堂'||
+       h.v.old!==memo.after||h.v.p._lastUpdated!==memo.turn)return '';
+    var raw=json(carry),original=json(memo),body=json(h.v.p);
+    var current=()=>{
+      if(global.GM!==g||global.P!==p||global._tmLoadGen!==gen||global.TM_SaveDB!==db||
+         global.SaveManager?.configuredPhysicalParent?.(g)?.token!==parent.token||
+         global.__newui?.game?.perspective?.()?.previewing!==false||g.turn!==carry.turn||
+         g.clock?.inferenceSeq!==carry.sequence||g.clock?.lastInferenceDay!==carry.day||
+         cfg.Clock.configuredMonthlyReceipt(g)!==carry.monthReceipt||
+         json(g._refereeMonthSchoolCarry)!==raw||json(g._refereeDayProjectReceipt)!==original)return false;
+      var x=publicProject(g,carry.project);
+      return !!x&&x.seat.a===h.seat.a&&x.seat.f===h.seat.f&&x.v.jurisdiction===h.v.jurisdiction&&json(x.v.p)===body;
+    };
+    if(!current())return '';
+    var proof=await db.verifyConfiguredLegacySchoolArchive(parent.token,{sid:g.sid,campaignId:g._campaignId,
+      timeline:parent.timeline,turn:g.turn,actor:carry.actor,day:carry.day,sequence:carry.sequence,boundary:carry.boundary,
+      month:carry.month,monthReceipt:carry.monthReceipt,project:carry.project,receipt:carry.receipt,carry:raw,memo:original,body},current);
+    if(!proof||!current())return '';
+    return '【上期可核续事·只读】'+trialFact({name:h.v.p.name,before:memo.before,after:memo.after})+
+      ' 这是上期已经入账的实际进展，不是本期新指令，不重记或重办已核进度。';
+  }
   function trialApply(ctx,offer,degree,reason,matter,receipt){
     const own=R.Turn.current(ctx),g=own.g,guards=global.TM.AIChange?.WriteGuards;
     if(!own.ruler||!guards?.runAtomicMutation||!(own.offline||own.configured))return {ok:false,reason:'本位原项目落账未装载'};
@@ -167,7 +205,7 @@
       return trialRetained(g,p)?{ok:true,proof:p}:{ok:false,reason:'原项目实数和回执不相符'};
     });
   }
-  R.ProjectProgress={view:view,land:land,pathProof:pathProof,trialView,trialOffers,trialFact,trialApply,trialRetained,dayMemory};
+  R.ProjectProgress={view:view,land:land,pathProof:pathProof,trialView,trialOffers,trialFact,trialApply,trialRetained,dayMemory,legacySchoolRecall};
   W.define({name:'projectProgress',field:'project_updates',
     description:'先看 projectProgress:项目编号。只续推明确记有所属方和实辖州的在办商队或学堂，每回合一次。不完工、不动银钱或营造案。',
     parameters:{type:'object',additionalProperties:false,required:['project','side','degree','reason'],properties:{

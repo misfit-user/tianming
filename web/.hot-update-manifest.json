@@ -6261,8 +6261,8 @@
     },
     {
       "path": "tm-save-manager.js",
-      "sha256": "ef2daa9770c5d22f6df304c361c3c26f9f3099d2c243cf154c23efc4e6b5ec3d",
-      "size": 64318
+      "sha256": "730b709dd602bf3a9c4d95e16505820a1692d4c993edaa0168c10475d6993470",
+      "size": 64840
     },
     {
       "path": "tm-save-stable-id-migration.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "20b853984f6d6613164c68226a60be710ba8953b1ac205638f13502c7e8b8fa5",
+      "sha256": "cc3675ad775f123da7f5cc2e0adefe7211f0e1a1f614cbd83b82764133387a4e",
       "size": 180102
     },
     {
@@ -6716,8 +6716,8 @@
     },
     {
       "path": "ui/adapter/game.js",
-      "sha256": "a64d394346155e8d6f5a5d50157cc6057df40102bd54c975c08c3ff84de75a44",
-      "size": 39686
+      "sha256": "cd84cc0fb4e7e80ebce005e69d42d2ecd82185409ae4595dcc6932bbfdb1bdf6",
+      "size": 39918
     },
     {
       "path": "ui/adapter/gongwei.js",
@@ -7486,8 +7486,8 @@
     },
     {
       "path": "ui/screens/saves.js",
-      "sha256": "4f0f87979588059073fbe108f64dd67e6cb4d65f92a274f0341352d0c9e8131a",
-      "size": 10523
+      "sha256": "6efc425465e5b71032b0da40e2720798fa9815c7b5c8203c4cb6c65bdf54b588",
+      "size": 10605
     },
     {
       "path": "ui/screens/screens.css",

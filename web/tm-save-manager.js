@@ -199,14 +199,24 @@ var SaveManager = {
   loadFromSlot: async function(slotId) {
     if (slotId < 0 || slotId >= this.maxSlots) { toast('无效的存档槽位'); return false; }
 
-    var slotKey = 'slot_' + slotId;
+    return this._loadStoredArchive('slot_' + slotId, 'slot-' + slotId);
+  },
+
+  // 旧式自动档只有镜像时，明示从那个原槽启封；绝不借它遮掩坏主槽。
+  loadLegacyAutosave: async function() {
+    return this._loadStoredArchive('autosave', 'legacy-auto-mirror', true);
+  },
+
+  _loadStoredArchive: async function(slotKey, source, mirrorOnly) {
     var read = this.beginRead(slotKey, true);
     if (!read) return false;
     try {
       console.log('[loadFromSlot] 尝试加载:', slotKey, 'IDB available:', TM_SaveDB.isAvailable());
       showLoading('展卷中……', 30);
+      if (mirrorOnly && (await TM_SaveDB.load('slot_0') !== null || !read.current())) return false;
       var record = await TM_SaveDB.load(slotKey);
       if (!read.current()) return false;
+      if (mirrorOnly && (await TM_SaveDB.load('slot_0') !== null || !read.current())) return false;
       console.log('[loadFromSlot] 加载结果:', record ? ('有数据, keys:' + Object.keys(record).join(',')) : 'null');
       // 真空槽（IndexedDB 无此记录）唯一判据 = TM_SaveDB.load 返回 null。
       // record 存在即「有记录」：gameState 缺失/为 null（含解出合法 JSON null）/形状损坏一律报损，
@@ -231,7 +241,7 @@ var SaveManager = {
 
       if (!read.claim()) return false;
       if (typeof fullLoadGame === 'function') {
-        if (await fullLoadGame(saveWrapper, { source: 'slot-' + slotId }) === false) return false;
+        if (await fullLoadGame(saveWrapper, { source: source }) === false) return false;
       } else {
         var gs = record.gameState;
         GM = deepClone(gs.GM || gs);

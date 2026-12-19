@@ -394,13 +394,13 @@ const saves = {
     const sm = w.SaveManager || {};
     const max = sm.maxSlots || 10;
     const bySlot = {};
-    let preSnapshot = '';
+    let preSnapshot = '', mirror = null;
     try {
       const rows = w.TM_SaveDB && typeof w.TM_SaveDB.list === 'function' ? await w.TM_SaveDB.list() : [];
       for (const s of rows || []) {
         if (!s) continue;
-        // 启封「自动」实际读 slot_0，旧镜像只在目录缺主槽时保留。
-        if (s.id === 'autosave') { if (!bySlot[0]) bySlot[0] = s; }
+        // A lone legacy mirror is selectable by its own actual key.
+        if (s.id === 'autosave') mirror = s;
         else if (/^slot_\d+$/.test(s.id || '')) bySlot[+s.id.slice(5)] = s;
         else if (s.id === 'pre_endturn' && s.commitState === 'committed' && s.snapshotId && s.turn) { out.pre = saveMeta(s, 'pre', null); preSnapshot = s.snapshotId; }
       }
@@ -412,8 +412,13 @@ const saves = {
       const rec = await w.TM.TurnRecorder.loadLast();
       out.pre.recording = !!(rec && rec.snapshotId && rec.snapshotId === preSnapshot);
     }
+    const mirrorOnly = mirror && !bySlot[0];
+    if (mirrorOnly) out.slots.push({ ...saveMeta(mirror, 'auto-mirror', null), auto: true, mirrorOnly: true });
     const idx = typeof w._getSaveIndex === 'function' ? w._getSaveIndex() || {} : {};
-    for (const [k, info] of Object.entries(idx)) { const n = parseInt(String(k).replace('slot_', ''), 10); if (!Number.isNaN(n) && !bySlot[n]) bySlot[n] = info; }
+    for (const [k, info] of Object.entries(idx)) {
+      const n = parseInt(String(k).replace('slot_', ''), 10);
+      if (!Number.isNaN(n) && !bySlot[n] && !(n === 0 && mirrorOnly)) bySlot[n] = info;
+    }
     for (let i = 0; i < max; i++) if (bySlot[i]) out.slots.push(saveMeta(bySlot[i], 'slot:' + i, i));
     if (desktop()) {
       try {
@@ -478,6 +483,7 @@ const saves = {
       const before = view ? manager?.pendingRead : null;
       const pending = k.startsWith('desk:') ? w.desktopLoadSave(k.slice(5))
         : k === 'deskauto' ? w.desktopLoadAutoSave()
+        : k === 'auto-mirror' ? manager.loadLegacyAutosave()
         : w.SaveManager.loadFromSlot(+(k.startsWith('slot:') ? k.slice(5) : k));
       if (view && manager?.pendingRead !== before) watchRead(manager.pendingRead);
       loaded = await pending;

@@ -58,7 +58,8 @@ export function openSaves({ game, inGame = false, onLoaded }) {
       h('div.sv-info',
         h('h4', s.name || '无名之卷'),
         h('div.sv-meta', [s.scenario, s.time, s.turn ? `第${num(s.turn)}回合` : ''].filter(Boolean).join(' · ')),
-        s.modified ? h('small', `封存于 ${when(s.modified)}`) : null),
+        s.modified ? h('small', `封存于 ${when(s.modified)}`) : null,
+        s.mirrorOnly ? h('small', '旧式自动存档，只供启封。') : null),
       h('div.sv-acts',
         h('button.q-yapai', { type: 'button', onclick: () => load(s) }, rehearsal && s.key === 'pre' ? '读恢复点' : '启封'),
         rehearsal && s.auto && s.slot === 0 && game.refereeTrial?.canReopenArchive?.()

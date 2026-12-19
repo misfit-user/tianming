@@ -9,7 +9,7 @@ const h=(tag,attrs,...children)=>{
  return {tag,attrs,children:children.flat(Infinity).filter(x=>x!=null&&x!==false)};
 };
 const wait=()=>new Promise(r=>setImmediate(r));
-async function fixture(preview,inGame,delayRead,deferConfirmClose=false,resume=false){
+async function fixture(preview,inGame,delayRead,deferConfirmClose=false,resume=false,mirrorOnly=false){
  const sheets=[],subs=new Map(),loads=[],warnings=[],covers=[],intents=[];
  let transitioned=0;
  const on=(e,f)=>{if(!subs.has(e))subs.set(e,new Set());subs.get(e).add(f);return()=>subs.get(e).delete(f);};
@@ -40,7 +40,7 @@ async function fixture(preview,inGame,delayRead,deferConfirmClose=false,resume=f
  const module={exports:{}};
  vm.runInNewContext(built.outputFiles[0].text,{module,ports,document:{getElementById:()=>null,body:{}},setTimeout,clearTimeout});
  const game={refereeTrial:{isWorld:()=>preview,canReopenArchive:()=>resume},on,saves:{
-  list:async()=>({slots:[{key:'slot:0',name:'本窗合成档',turn:4,slot:0,auto:true}],pre:{key:'pre',name:'恢复点',turn:4},desktop:[]}),
+  list:async()=>({slots:[mirrorOnly?{key:'auto-mirror',name:'旧式镜像',turn:4,slot:null,auto:true,mirrorOnly}:{key:'slot:0',name:'本窗合成档',turn:4,slot:0,auto:true}],pre:{key:'pre',name:'恢复点',turn:4},desktop:[]}),
   async load(key,entry){
    if(entry&&!entry.current())throw Error('obsolete archive selection');
    let ownEntry=false;
@@ -157,6 +157,16 @@ async function fixture(preview,inGame,delayRead,deferConfirmClose=false,resume=f
   assert.deepEqual(x.loads,reason==='ok'?['slot:0']:[]);
   assert.deepEqual(x.intents,reason==='ok'?[true]:[]);
   assert.equal(x.transitioned,reason==='ok'?1:0);
+ }
+ {
+  const x=await fixture(true,false,undefined,false,true,true);
+  assert.match(text(x.sheet.opts.content),/旧式自动存档，只供启封/);
+  assert.equal(x.button('续离线预演'),undefined);
+  assert.equal(x.button('抄送副本'),undefined);
+  const reading=x.button('启封').attrs.onclick();
+  x.covers[0].reveal();await reading;
+  assert.deepEqual(x.loads,['auto-mirror']);assert.deepEqual(x.intents,[false]);
+  assert.equal(x.transitioned,1);
  }
  console.log('PASS isolated archive explains checkpoints and hands only a current deliberate selection to the original reader');
 })().catch(error=>{console.error(error.stack);process.exitCode=1;});

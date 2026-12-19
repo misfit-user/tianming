@@ -96,7 +96,8 @@ function lizhi() {
   const insts = (c.supervision || {}).institutions || [];
   sections.push({ kind: 'list', title: '监察机构', badge: `${insts.length} 个`, empty: '未设监察机构——可在制度设计中创设御史台/都察院/巡按等',
     items: insts.map((i) => ({ title: i.name || '未命名', meta: `覆盖：${(i.coverage || []).map((k) => DEPT_NAME[k] || k).join('/') || '—'} · 独立 ${n0(i.independence)}`, side: `腐败 ${n0(i.corruption)} · 缺员 ${Math.round(n0(i.vacancies) * 100)}%` })) });
-  const cases = (c.activeCases || []).slice().reverse();
+  const mayShow = w.TM?.Timeline?.publicCorruptionSource;
+  const cases = (c.activeCases || []).filter(a => !mayShow || mayShow(g, a, 'case')).reverse();
   const caseReview = w.TM?.Referee?.Rehearsal;
   if (cases.length) sections.push({ kind: 'list', title: '待决弹章', badge: `${cases.length} 件 · 超期即有代价`, tone: 'bad', go: 'docket',
     items: cases.map((a) => { const left = n0(a.expireTurn) - n0(g.turn); return { title: String(a.text || ''), meta: `${a.severity === 'major' ? '大案' : a.severity === 'moderate' ? '中案' : '小案'} · ${a.dept || ''}`, side: left > 0 ? `余 ${left} 月` : '已逾期', tone: 'bad',

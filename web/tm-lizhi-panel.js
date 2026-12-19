@@ -229,7 +229,8 @@ function renderCorruptionPanel() {
   html += '</section>';
 
   // ─── § 待决弹章（activeCases 优先）───
-  var activeCases = (c.activeCases || []).slice().reverse();
+  var mayShow = window.TM?.Timeline?.publicCorruptionSource;
+  var activeCases = (c.activeCases || []).filter(function(c){return !mayShow || mayShow(GM,c,'case');}).reverse();
   if (activeCases.length > 0) {
     html += '<section class="vd-section">';
     html += '<div class="vd-section-title" style="color:var(--vermillion-400);">待决弹章 <span class="vd-badge">' + activeCases.length + ' 件 · 超期即有代价</span></div>';
@@ -426,7 +427,7 @@ function _collectRecentCases() {
   var relevantTypes = { '告状':1, '密札':1, '耳报':1, '风议':1, '人事':1, '惩罚':1 };
   for (var i = Math.max(0, GM.evtLog.length - 40); i < GM.evtLog.length; i++) {
     var e = GM.evtLog[i];
-    if (!e) continue;
+    if (!e || window.TM?.Timeline?.publicCorruptionSource?.(GM,e,'event')===false) continue;
     // 筛选吏治相关
     if (relevantTypes[e.type] ||
         (e.text && /贪|侵|克扣|收贿|冤|勒索|火耗/.test(e.text))) {

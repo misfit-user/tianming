@@ -189,7 +189,8 @@ async function acknowledged(){
     const saved=(await w.db.api.load(slot)).gameState.GM;
     assert.equal(saved.corruption.activeCases.find(x=>x.id===original.id).status,'pending');
     assert.deepEqual(copy(saved.timeline.pendingReview).map(x=>x.id),['ordinary-reminder']);
-    assert.equal(saved.timeline.caseReviewOnce[id],true);
+    assert.equal(saved.timeline.caseReviewOnce[id].arrivedDay,2);
+    assert.equal(saved.timeline.caseReviewOnce[id].signature,f.view.signature);
     const recap=saved.timeline.history.find(x=>x.id===id);
     assert.deepEqual(copy(recap.refereeReviewRead),{schema:1,turn:1,matter,receipt:a.receipt()});
     assert.equal(recap.receipt,null);
@@ -440,7 +441,7 @@ async function gaugesScreen(c){
     x?.children?.map(y=>button(y,k)).find(Boolean);
   const review=()=>button(root,'立复核期'),ruling=()=>button(root,'处置原案');
   view.show('lizhi');
-  return {review,ruling,open(rule=false){(rule?ruling():review()).props.onclick();return w.at(-1);},windows:w,messages,
+  return {review,ruling,content:()=>JSON.stringify(root),open(rule=false){(rule?ruling():review()).props.onclick();return w.at(-1);},windows:w,messages,
     show:key=>view.show(key),hide:()=>view.hide(),emit,
     preview(v){previewing=v;emit('view:changed');}};
 }
@@ -763,7 +764,101 @@ async function rulingEndsOnlyOriginalReview(mode){
   }
   assert.equal(w.online(),0);
 }
+async function privateSourceCannotMove(side,startHidden){
+  const f=await opened(0,true,false),{w,c,g,original,notice,id}=f,B=w.B;
+  c.load('tm-lizhi-panel.js');
+  const row=side==='case'?original:notice;
+  const initial=JSON.stringify(g.corruption);
+  if(startHidden)row._private=true;
+  const ui=await gaugesScreen(c);
+  const scheduled=()=>g.timeline.entries.some(x=>x.id===id);
+  const r=()=>g.evtLog.find(x=>x.ref===original.id&&x.type==='朝代');
+  if(!startHidden){
+    // No existing deadline: stale sheet must also refuse public native ruling.
+    const first=ui.open(false);first.close('dismiss');
+    const action=ui.open(true).opts.actions[0];
+    const late=B.prepareCaseReview(original.id);
+    row._private=true;
+    action.onclick();
+    assert.equal(B.confirmCaseReview(late.token,5).ok,false);
+    ui.emit('game:changed');
+  }
+  assert(!ui.review()&&!ui.ruling(),'hidden authentic source opens neither public control');
+  assert(!ui.content().includes(notice.text),'neither public pending list nor public rumors can quote this case');
+  assert(!ui.content().includes(original.text),'private active case must not remain in public pending list');
+  assert(!r()&&!scheduled());assert.equal(B.prepareCaseReview(original.id),null);
+  assert.equal(B.prepareCaseRuling(original.id),null);
+  delete row._private;
+  assert.equal(JSON.stringify(g.corruption),initial);
+  ui.emit('game:changed');assert(ui.review()&&ui.ruling());
+  assert(ui.content().includes(notice.text),'unmarked genuine public notices still appear');
+  assert.equal(w.online(),0);
+}
+async function deliveredOriginalVersion(mode){
+  const f=await opened(0,true,false),{w,c,original,id,view}=f,B=w.B;
+  const ui=await gaugesScreen(c);
+  ui.open().opts.actions[0].onclick();
+  w.hook(scripted(c,{}).judge);
+  assert.equal((await run(w)).state,'committed',w.errors.join('\n'));
+  const originals=await Promise.all(['slot_0','autosave'].map(k=>w.db.api.load(k)));
+  const timeline=c.GM.timeline,old=timeline.history.find(x=>x.id===id);
+  assert.equal(old.day,5);assert.equal(old.resolvedDay,30);
+  const pending=()=>c.GM.timeline.pendingReview.find(x=>x.id===id);
+  const t=c.TM.Timeline;
+  assert(t.dueCaseReviewView(c.GM,pending(),old));
+  assert(t.promptText(c.GM).includes(old.title));
+  for(const pair of originals){
+    const g=pair.gameState.GM,h=g.timeline.history.find(x=>x.id===id),n=g.timeline.pendingReview.find(x=>x.id===id);
+    assert(h&&n);
+    assert(t.dueCaseReviewView(g,n,h),'both actual slots preserve the original version');
+  }
+  if(mode==='legacy-no-proof')timeline.caseReviewOnce[id]=true;
+  else {
+    const replacement=copy(original);
+    if(mode==='amount')replacement.amount+=1;else replacement.evidence='新同号案底，原告状未改';
+    c.GM.corruption.activeCases.splice(c.GM.corruption.activeCases.findIndex(x=>x.id===original.id),1,replacement);
+    const now=t.caseReviewView(c.GM,original.id);
+    assert.equal(now.text,view.text);assert.equal(now.title,view.title);assert.notEqual(now.signature,view.signature);
+  }
+  assert.equal(t.dueCaseReviewView(c.GM,pending(),old),null,'old arrival cannot authorize an identically titled alternate case or an unproven legacy row');
+  assert(!t.promptText(c.GM).includes(old.title),'ordinary time context also excludes the unproven original');
+  const held=copy(pending());
+  c.TM.Clock.markInferenceDone(c.GM);
+  assert.deepEqual(copy(pending()),held,'ordinary time cleanup must not erase disputed original evidence');
+  const mark='p/2/review/'+encodeURIComponent('timeline:'+id),fallback=scripted(c,{});
+  if(mode==='evidence'){
+    let checked=false;
+    w.hook((conv,opt)=>{
+      if(opt.id==='referee-turn'){
+        checked=true;assert(!conv.messages[0].text.includes(mark));
+        assert(!conv.tools.some(x=>x.name==='acknowledgeDueReview'));
+      }
+      return fallback.judge(conv,opt);
+    });
+    assert.equal((await run(w)).state,'committed',w.errors.join('\n'));assert(checked);
+  }else{
+    const prior=copy(pending()),history=copy(old);
+    ui.emit('game:changed');
+    ui.open(true).opts.actions[0].onclick();
+    assert(c.GM.corruption.history.exposedCases.some(x=>x.id===original.id&&x.status==='resolved'));
+    assert.deepEqual(copy(pending()),prior,'now-public alternative ruling may not consume old reminder');
+    assert.deepEqual(copy(c.GM.timeline.history.find(x=>x.id===id)),history);
+    w.hook(fallback.judge);
+    assert.equal((await run(w)).state,'committed',w.errors.join('\n'));
+    for(const slot of ['slot_0','autosave']){
+      const saved=(await w.db.api.load(slot)).gameState.GM;
+      assert.deepEqual(copy(saved.timeline.pendingReview.find(x=>x.id===id)),prior);
+      assert.deepEqual(copy(saved.timeline.history.find(x=>x.id===id)),history);
+    }
+  }
+  assert(pending());assert.equal(w.online(),0);
+}
 async function main(){
+  const only=process.argv[2];
+  if(only==='--private-original'){await privateSourceCannotMove('notice',false);console.log('PASS private original');return;}
+  if(only==='--replace-original'){await deliveredOriginalVersion('amount');console.log('PASS arrived original version');return;}
+  for(const side of ['case','notice'])for(const hidden of [true,false])await privateSourceCannotMove(side,hidden);
+  for(const mode of ['amount','evidence','legacy-no-proof'])await deliveredOriginalVersion(mode);
   await playerSetsOriginal();
   await playerRulesOriginal();
   for(const mode of ['future','due','signed','duplicate','changed'])await rulingEndsOnlyOriginalReview(mode);
@@ -779,6 +874,7 @@ async function main(){
     f=>{f.history.hidden=true;},
     f=>{f.g.timeline.history.push(copy(f.history));},
     f=>{delete f.g.timeline.caseReviewOnce[f.id];},
+    f=>{f.g.timeline.caseReviewOnce[f.id].arrivedDay++;},
     f=>{f.due.resolvedDay=30;f.history.resolvedDay=30;},
     f=>{f.original.status='resolved';},
     f=>{f.g.corruption.activeCases.push(copy(f.original));}

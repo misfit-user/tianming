@@ -403,9 +403,27 @@
   }
 
   function _privateCaseRecord(row) {
-    return ['private','secret','hidden','_hidden','isHidden','_secret','screened'].some(function(k) { return !!row[k]; }) ||
+    return !row || ['private','_private','secret','hidden','_hidden','isHidden','_secret','screened'].some(function(k) { return !!row[k]; }) ||
       row.public === false || (row.audience !== undefined && row.audience !== 'public') ||
       (row.visibility !== undefined && row.visibility !== 'public');
+  }
+
+  // A linked notice cannot make a hidden case public, or vice versa. The
+  // ordinary display may still show genuine unlinked public rumors; the
+  // official review/writes separately require both unique original rows.
+  function publicCorruptionSource(G,row,kind) {
+    if (!G||_privateCaseRecord(row)) return false;
+    if (kind==='case') {
+      return typeof row.id!=='string'||!row.id||!Array.isArray(G.evtLog)||!G.evtLog.some(function(e) {
+        return e?.type==='告状'&&e.ref===row.id&&_privateCaseRecord(e);
+      });
+    }
+    if (kind!=='event') return false;
+    if (!row.ref||(row.type!=='告状'&&row.type!=='朝代')) return true;
+    var active=G.corruption?.activeCases, archived=G.corruption?.history?.exposedCases;
+    return ![active,archived].some(function(rows){
+      return Array.isArray(rows)&&rows.some(function(c){return c?.id===row.ref&&_privateCaseRecord(c);});
+    });
   }
 
   // 「待决弹章」的正式案源是吏治系统的 activeCases，不认风闻、标题或模型补的案。
@@ -418,7 +436,7 @@
     var matches = Array.isArray(rows) ? rows.filter(function(row) { return row && row.id === caseId; }) : [];
     var row = matches[0];
     var turn = Number(G.turn);
-    if (matches.length !== 1 || row.status !== 'pending' || _privateCaseRecord(row) ||
+    if (matches.length !== 1 || row.status !== 'pending' || !publicCorruptionSource(G,row,'case') ||
         !Number.isSafeInteger(row.turn) || !Number.isSafeInteger(row.expireTurn) ||
         !Number.isSafeInteger(turn) || row.expireTurn < row.turn || turn < row.turn || turn > row.expireTurn ||
         typeof row.text !== 'string' || !row.text.trim()) return null;
@@ -427,7 +445,7 @@
     if (!template || !row.name || template.name !== row.name || template.dept !== row.dept || template.severity !== row.severity) return null;
     var notices = Array.isArray(G.evtLog) ? G.evtLog.filter(function(e) { return e && e.type === '告状' && e.ref === caseId; }) : [];
     var notice = notices[0];
-    if (notices.length !== 1 || notice.turn !== row.turn || _privateCaseRecord(notice) ||
+    if (notices.length !== 1 || notice.turn !== row.turn || !publicCorruptionSource(G,notice,'event') ||
         typeof notice.text !== 'string' || !notice.text.trim()) return null;
     // 比对同号变动用完整事实；可见文字另取（不透出案底或处置选项）。
     var signature;
@@ -452,12 +470,11 @@
         !witness.actor||!witness.faction||!shelves?.name||G._campaignId!==witness.campaign||
         G._timelineId!==witness.timeline||![witness.turn,witness.turn+1].includes(G.turn)) return [];
     var library=global.CorruptionEngine?.EXPOSURE_CASES, facts=[];
-    var hidden=function(r){return !r||r._private||_privateCaseRecord(r);};
     for (var row of bank) {
       var mark=row?._refereePlayerRuling,id=row?.id;
       if ((onlyId&&id!==onlyId)||mark?.turn!==witness.turn||mark.schema!==1||mark.shelf!==shelves.name||mark.campaign!==witness.campaign||
           mark.timeline!==witness.timeline||mark.actor!==witness.actor||mark.faction!==witness.faction||
-          hidden(row)||hidden(mark)||typeof id!=='string'||!/^[A-Za-z0-9_-]{1,96}$/.test(id)||
+          _privateCaseRecord(row)||_privateCaseRecord(mark)||typeof id!=='string'||!/^[A-Za-z0-9_-]{1,96}$/.test(id)||
           mark.case!==id||_oneReviewRow(bank,id)!==row||active.some(function(a){return a?.id===id;})||
           row.status!=='resolved'||row.resolvedTurn!==mark.turn||row.resolvedAction!==mark.choice||
           !Number.isSafeInteger(row.turn)||!Number.isSafeInteger(row.expireTurn)||mark.turn<row.turn||mark.turn>row.expireTurn||
@@ -476,7 +493,7 @@
       var notices=log.filter(function(e){return e?.type==='告状'&&e.ref===id;});
       var results=log.filter(function(e){return e?.type==='朝代'&&e.ref===id;});
       var notice=notices[0], result=results[0];
-      if (notices.length!==1||results.length!==1||hidden(notice)||hidden(result)||notice.turn!==row.turn||
+      if (notices.length!==1||results.length!==1||!publicCorruptionSource(G,notice,'event')||!publicCorruptionSource(G,result,'event')||notice.turn!==row.turn||
           typeof notice.text!=='string'||!mark.notice||notice.text!==mark.notice||
           result.turn!==mark.turn||result.credibility!=='high'||result.text!=='「'+template.name+'」：'+option.label) continue;
       facts.push({id:id, text:'已由本位真人亲批：'+result.text+'。原公开告状：'+_clip(mark.notice,300)+
@@ -491,11 +508,22 @@
   function _caseStillPublic(G,entry) {
     var settled = G.timeline.caseReviewOnce && G.timeline.caseReviewOnce[entry.id];
     var curCase = caseReviewView(G, entry.id.slice(CASE_REVIEW_PREFIX.length));
-    return settled && settled.day === entry.day && entry.source && settled.matterId === entry.source.matterId &&
+    return settled && !Object.hasOwn(settled,'arrivedDay') && !_privateCaseRecord(settled) &&
+      !_privateCaseRecord(entry) && settled.day === entry.day && entry.source && settled.matterId === entry.source.matterId &&
       curCase && settled.signature === curCase.signature && entry.kind === 'deadline' &&
       entry.visibility === 'public' && entry.payload === null && entry.autoPause === true &&
       Array.isArray(entry.basis) && entry.basis.length === 0 &&
       entry.title === '限期复核·' + curCase.title && entry.summary === curCase.text && entry.source.volume === 'corruption.activeCases';
+  }
+
+  // An arrival is the recorded original version, not the existence of a
+  // same-number row. Keep the internal comparison material off every public
+  // history/pending projection. A legacy boolean is only a one-use tombstone.
+  function _caseReviewArrival(tl,history) {
+    var p=tl?.caseReviewOnce?.[history?.id];
+    return p?.schema===1&&!_privateCaseRecord(p)&&typeof p.signature==='string'&&p.signature&&
+      p.day===history.day&&p.createdDay===history.createdDay&&p.arrivedDay===history.resolvedDay&&
+      p.matterId===history.source?.matterId?p:null;
   }
 
   // Only the authoritative public history and live official notice may
@@ -511,10 +539,12 @@
         history.payload !== null || history.receipt !== null || history.autoPause !== true ||
         !Array.isArray(history.basis) || history.basis.length !== 0 ||
         history.source?.volume !== 'corruption.activeCases' || history.source.createdDay !== history.createdDay ||
-        !history.source.matterId || G.timeline?.caseReviewOnce?.[history.id] !== true ||
+        !history.source.matterId || _oneReviewRow(G.timeline.history,history.id)!==history ||
+        !_caseReviewArrival(G.timeline,history) ||
         G.timeline?.entries?.some(function(e) { return e && e.id === history.id; })) return null;
     var view = caseReviewView(G, history.id.slice(CASE_REVIEW_PREFIX.length));
-    return view && history.title === '限期复核·' + view.title && history.summary === view.text ? view : null;
+    return view && _caseReviewArrival(G.timeline,history).signature===view.signature &&
+      history.title === '限期复核·' + view.title && history.summary === view.text ? view : null;
   }
 
   // Before the signature, the actual due reminder must also be on file.
@@ -522,6 +552,7 @@
     G = _gm(G);
     if (!review || !history || history.id !== review.id || review.kind !== 'deadline' ||
         review.status !== 'overdue' || _privateCaseRecord(review) ||
+        _oneReviewRow(G?.timeline?.pendingReview,review.id)!==review ||
         ['day','resolvedDay','title','summary'].some(function(k) { return review[k] !== history[k]; }) ||
         JSON.stringify(review.source) !== JSON.stringify(history.source) ||
         Object.hasOwn(history,'refereeReviewRead') || review.autoPause !== true ||
@@ -549,9 +580,9 @@
     var mode='';
     if (rows.entry?.status==='pending'&&!rows.history&&!rows.notice&&
         rows.entry.source?.createdDay===rows.entry.createdDay&&Number.isSafeInteger(rows.entry.day)&&
-        !rows.entry._private&&!_privateCaseRecord(rows.entry)&&_caseStillPublic(G,rows.entry)&&
+        !_privateCaseRecord(rows.entry)&&_caseStillPublic(G,rows.entry)&&
         (tl.history||[]).length<HISTORY_LIMIT) mode='scheduled';
-    else if (!rows.entry&&rows.history&&rows.notice&&!rows.history._private&&!rows.notice._private&&
+    else if (!rows.entry&&rows.history&&rows.notice&&
         dueCaseReviewView(G,rows.notice,rows.history)?.signature===signature&&
         !Object.hasOwn(rows.history,'refereeRulingClose')) mode='reminder';
     if (!mode) return null; // already read, absent, or too uncertain to clear
@@ -615,7 +646,8 @@
       if (!current||current.signature!==r.signature||history.day!==r.day||history.resolvedDay!==r.resolvedDay) return null;
       var stamp={schema:1,turn:G.turn,matter:r.matter,receipt:r.receipt};
       ids.add(r.id);
-      writes.push({history:history,stamp:stamp,proof:{id:r.id,original:_reviewHistoryProof(history),stamp:stamp,day:history.day,resolvedDay:history.resolvedDay,publicOrigin:current.origin}});
+      writes.push({history:history,stamp:stamp,proof:{id:r.id,original:_reviewHistoryProof(history),
+        arrival:JSON.stringify(_caseReviewArrival(tl,history)),stamp:stamp,day:history.day,resolvedDay:history.resolvedDay,publicOrigin:current.origin}});
     }
     for (var w of writes) w.history.refereeReviewRead=w.stamp; // arch-ok TM.Timeline notes this original reminder's read receipt
     consumePendingReview(G,{ids:Array.from(ids)});
@@ -631,7 +663,8 @@
     return reads.length===0||!!(tl&&_reviewStoreIntact(tl)&&reads.every(function(r){
       var h=_oneReviewRow(tl.history,r.id);
       return h&&!_privateCaseRecord(h)&&_reviewHistoryProof(h)===r.original&&
-        JSON.stringify(h.refereeReviewRead)===JSON.stringify(r.stamp)&&tl.caseReviewOnce?.[r.id]===true&&
+        JSON.stringify(h.refereeReviewRead)===JSON.stringify(r.stamp)&&
+        !!_caseReviewArrival(tl,h)&&JSON.stringify(_caseReviewArrival(tl,h))===r.arrival&&
         !tl.pendingReview?.some(function(e){return e&&e.id===r.id;})&&!tl.entries?.some(function(e){return e&&e.id===r.id;});
     }));
   }
@@ -757,7 +790,7 @@
 
     if (caseEvidence !== null) {
       // 一案只排一次，滚动裁判案单、回案、历史都不是真相。存档内保留不随它们淘汰的标记；
-      // 到期移除完整证据，缩成一个占位。先登记再发总线消息，重入也不会重复立限。
+      // 到期保留原版本供实际到限和再核对；无效才缩为禁止复用的占位。先登记再发总线消息。
       if (!tl.caseReviewOnce || typeof tl.caseReviewOnce !== 'object' || Array.isArray(tl.caseReviewOnce)) tl.caseReviewOnce = {};
       tl.caseReviewOnce[id] = { day: entry.day, matterId: entry.source.matterId, signature: caseEvidence };
     }
@@ -915,7 +948,9 @@
       if (isCaseReview) {
         var settled = tl.caseReviewOnce && tl.caseReviewOnce[entry.id];
         var valid = _caseStillPublic(G,entry);
-        if (settled) tl.caseReviewOnce[entry.id] = true;
+        if (valid) tl.caseReviewOnce[entry.id] = {schema:1,day:entry.day,createdDay:entry.createdDay,
+          arrivedDay:day,matterId:settled.matterId,signature:settled.signature};
+        else if (settled&&!Object.hasOwn(settled,'arrivedDay')) tl.caseReviewOnce[entry.id] = true;
         basisRes = valid ? { ok: true } : { ok: false, reason: '待决弹章或公开案源已变，原复核排期无效' };
         if (!valid) {
           // 失效只留通用的作废回案，不复制可能已改密的案文或无凭据的预埋负载。
@@ -1063,7 +1098,7 @@
           e.day>p.toDay || _oneReviewRow(entries,e.id)!==e ||
           tl.history?.some(function(x) { return x?.id===e.id; }) || tl.pendingReview?.some(function(x) { return x?.id===e.id; })) continue;
       var order=tl.caseReviewOnce?.[e.id];
-      if (typeof order?.signature==='string' && order.signature && order.day===e.day &&
+      if (typeof order?.signature==='string' && order.signature && !Object.hasOwn(order,'arrivedDay') && order.day===e.day &&
           typeof order.matterId==='string' && order.matterId && order.matterId===e.source?.matterId) ids.add(e.id);
     }
     if (!ids.size) return [];
@@ -1071,7 +1106,8 @@
     return result.executed.concat(result.invalidated).map(function(row) {
       var h=_oneReviewRow(tl.history,row.id), n=_oneReviewRow(tl.pendingReview,row.id);
       if (!h || !n) throw new Error('原弹章复核形成的回案不唯一');
-      return {id:row.id,history:JSON.stringify(h),notice:JSON.stringify(n),public:h.status==='executed'};
+      return {id:row.id,history:JSON.stringify(h),notice:JSON.stringify(n),
+        origin:JSON.stringify(tl.caseReviewOnce?.[row.id]),public:h.status==='executed'};
     });
   }
 
@@ -1080,8 +1116,8 @@
     return proofs.length===0 || !!(tl && _reviewStoreIntact(tl) && proofs.every(function(p) {
       var h=_oneReviewRow(tl.history,p.id),n=_oneReviewRow(tl.pendingReview,p.id);
       return h && n && JSON.stringify(h)===p.history && JSON.stringify(n)===p.notice &&
-        tl.caseReviewOnce?.[p.id]===true && !tl.entries?.some(function(e) { return e?.id===p.id; }) &&
-        (!p.public || !!dueCaseReviewView(G,n,h));
+        JSON.stringify(tl.caseReviewOnce?.[p.id])===p.origin && !tl.entries?.some(function(e) { return e?.id===p.id; }) &&
+        (p.public ? !!dueCaseReviewView(G,n,h) : tl.caseReviewOnce?.[p.id]===true);
     }));
   }
 
@@ -1126,7 +1162,10 @@
     }
     var maxDay = opts && typeof opts.upToDay === 'number' ? opts.upToDay : Infinity;
     var prev = tl.pendingReview.length;
-    tl.pendingReview = tl.pendingReview.filter(function (x) { return x && (Number(x.resolvedDay) || 0) > maxDay; }); // arch-ok TM.Timeline consumes reviewed entries
+    tl.pendingReview = tl.pendingReview.filter(function (x) {
+      return x && ((Number(x.resolvedDay) || 0) > maxDay ||
+        (_reservedReviewId(x.id) && !dueCaseReviewView(G,x,_oneReviewRow(tl.history,x.id))));
+    }); // arch-ok TM.Timeline consumes reviewed entries, except unproven original notices
     return prev - tl.pendingReview.length;
   }
 
@@ -1153,7 +1192,9 @@
   function promptText(G) {
     G = _gm(G);
     if (!G || !G.timeline) return '';
-    var reviews = listPendingReview(G);
+    var reviews = listPendingReview(G).filter(function(r) {
+      return !_reservedReviewId(r?.id)||!!dueCaseReviewView(G,r,_oneReviewRow(G.timeline.history,r.id));
+    });
     var pending = listPending(G);
     if (!reviews.length && !pending.length) return '';
 
@@ -1302,6 +1343,7 @@
     MAX_HORIZON_DAYS: MAX_HORIZON_DAYS,
     ensure: ensure,
     schedule: schedule,
+    publicCorruptionSource: publicCorruptionSource,
     caseReviewView: caseReviewView,
     openCaseReviewView: openCaseReviewView,
     playerCaseRulingFacts: playerCaseRulingFacts,

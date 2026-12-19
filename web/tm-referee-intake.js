@@ -370,6 +370,9 @@
       return true;
     });
   }
+  function previousPublicFailures(g){
+    return new Map((R.Turn.publicFailureRows(g,g.turn-1)||[]).map(x=>[x.key,JSON.stringify(x)]));
+  }
   function carryAfter(intake,ctx){
     const s=scope(intake,ctx);
     if(!s?.offline)return null;
@@ -422,6 +425,7 @@
     const selected=new Map(),evidence=new Map(),collisions=new Set(),examQuotas=new Map(),dispatches=new Map(),grouped=groups(rows);
     const dispatchId=offline&&R.Turn.dispatchId(trialCtx);
     const issueProofs=offline?publicIssueProofs(g):new Map(),carried=offline?publicCarry(g,grouped,issueProofs):new Map();
+    const failures=offline?previousPublicFailures(g):new Map(),reopened=new Map();
     const items=grouped.map(item=>{
       const id=matterId(g.turn,item);
       if(item.decisions.length)selected.set(id,item.decisions);
@@ -435,12 +439,18 @@
         }
       }
       if(item.collision)collisions.add(id);
-      if(carried.has(plainIssue(item)))return {...item,id,from:'留案',title:'上期留案·'+item.title,note:'待复核原件；须重新调卷。'};
+      const key=plainIssue(item),deferred=carried.has(key),failed=failures.get(key);
+      if(deferred&&!failed)return {...item,id,from:'留案',title:'上期留案·'+item.title,note:'待复核原件；须重新调卷。'};
+      if(failed&&!deferred){
+        reopened.set(key,failed);
+        return {...item,id,from:'核退',title:'上期未成·'+item.title,
+          note:'上期没有可核的原账回执，也未处置；现案须另行调卷复核。'};
+      }
       return {...item,id};
     });
     const docket=R.Docket.create(items),intake={docket};
     byDocket.set(docket,intake);
-    scopes.set(intake,{g,turn:g.turn,world:world(g),docket,selected,evidence,collisions,examQuotas,dispatches,ids:new Set(items.map(x=>x.id)),gaps:[],offline,issueProofs,carried,trial,trialCtx:trial?trialCtx:null});
+    scopes.set(intake,{g,turn:g.turn,world:world(g),docket,selected,evidence,collisions,examQuotas,dispatches,ids:new Set(items.map(x=>x.id)),gaps:[],offline,issueProofs,carried,reopened,trial,trialCtx:trial?trialCtx:null});
     return Object.freeze(intake);
   }
   function scope(intake,ctx){
@@ -806,6 +816,10 @@
       if(s.carried.size){
         const issues=publicIssueProofs(s.g);
         if([...s.carried].some(([id,prior])=>issues.get(id)!==prior))return '';
+      }
+      if(s.reopened.size){
+        const live=previousPublicFailures(s.g);
+        if([...s.reopened].some(([id,prior])=>live.get(id)!==prior))return '';
       }
       for(const [id,items] of s.evidence)for(const e of items){
         if(!sameEvidence(e,fresh.get(e.key))){

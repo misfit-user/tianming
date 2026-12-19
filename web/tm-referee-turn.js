@@ -373,10 +373,13 @@
   }
   function publicFailureRows(g,turn){
     if(turn!==g?.turn-1)return null;
-    const box=g._refereePublicFailures,memo=memoForTurn(g,turn);
+    const box=g._refereePublicFailures,memo=memoForTurn(g,turn),tag=R.PublicHistory;
+    const records=Array.isArray(g.shijiHistory)?g.shijiHistory.filter(x=>x?.turn===turn):[];
+    const publicRow=x=>x&&!['private','secret','hidden','_hidden','isHidden','_secret','screened'].some(k=>x[k])&&
+       x.public!==false&&(x.visibility===undefined||x.visibility==='public')&&(x.audience===undefined||x.audience==='public');
     if(box?.schema!==1||box.campaign!==g._campaignId||box.turn!==turn||!box.cases?.length||
-       !memo||memo.type!=='turn'||['private','secret','hidden','_hidden','isHidden','_secret','screened'].some(k=>memo[k])||
-       memo.public===false||memo.visibility!==undefined&&memo.visibility!=='public'||memo.audience!==undefined&&memo.audience!=='public'||
+       !tag||records.length!==1||!publicRow(records[0])||records[0].generatedBy!==tag.tag||records[0].refereeHistory!==tag.copyTag||
+       !publicRow(memo)||memo.type!=='turn'||
        JSON.stringify(memo._refereeCloseout.publicFailures)!==JSON.stringify(box.cases)||
        !R.Intake.publicFailuresRetained(g,turn,box.cases))return null;
     return box.cases;

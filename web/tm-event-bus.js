@@ -207,7 +207,9 @@
     }
     // 应用
     if (extraLoss > 0 && G.guoku) {
-      G.guoku.money = Math.max(-9e9, (G.guoku.money || 0) - extraLoss);
+      var booked = global.FiscalEngine?.bookAuthorityLeakage?.(G, ctx.turn, extraLoss);
+      if (!booked) G.guoku.money = Math.max(-9e9, (G.guoku.money || 0) - extraLoss);
+      else extraLoss = booked.assessed;
       G.guoku._leakageThisTurn = extraLoss;
     }
     G._leakageState = { phase: hwPhase, rate: leakRate, loss: extraLoss };

@@ -961,13 +961,19 @@ async function publishGranaryDefer(c,mode){
  if(mode==='granary-other-region')g.adminHierarchy.fa.divisions[0].ownerFactionId='fb';
  return {number:proposal.id,edict:e.id,E,form};
 }
-function publishDayRelief(c,mode){
+function seedDayRelief(c,countyBooks=false){
  const g=c.GM,f=c.TM.Referee.Pending.playerSeat(g).f;
  const make=(id,name)=>({id,name,factionId:f.id,disaster:{active:true}});
- g.adminHierarchy={player:{id:'home',name:'本方行省',factionId:f.id,divisions:[make('grant-a','甲州'),make('grant-b','乙州')]}};
- for(const d of g.adminHierarchy.player.divisions)c.FiscalEngine._ensureRegionFiscal(d,null);
- g.activeDisasters=g.adminHierarchy.player.divisions.map(d=>({regionId:d.id,region:d.name,active:true,startedTurn:1,duration:6,category:"drought"}));
+ const leaves=[make('grant-a','甲州'),make('grant-b','乙州')];
+ const top=countyBooks?[{id:'grant-province',name:'原直隶省',factionId:f.id,children:leaves}]:leaves;
+ g.adminHierarchy={player:{id:'home',name:'本方行省',factionId:f.id,divisions:top}};
+ for(const d of top)c.FiscalEngine._ensureRegionFiscal(d,null);
+ g.activeDisasters=leaves.map(d=>({regionId:d.id,region:d.name,active:true,startedTurn:1,duration:6,category:"drought"}));
  c.FiscalEngine.addToGuoku({money:1000},'原库盘存',g);
+}
+function publishDayRelief(c,mode,seed=true){
+ if(seed)seedDayRelief(c);
+ const g=c.GM;
  const original=mode==='grant-day-negated'?'不得发太仓银60两赈济甲州。':'发太仓银60两赈济甲州。';
  const saved=c.document.getElementById.bind(c.document),form={value:original};
  c.document.getElementById=k=>k==='edict-polished-text'?form:saved(k);
@@ -1366,7 +1372,12 @@ async function run(mode){
    const asset=offlineAsset(url,req);if(asset)return asset;
    unexpected++;throw Error('No outward requests during first title fixture');
  };
- c.P.scenarios.push({id:sid,name:title,opening:'原卷只给一名本位和一方小国，这一段纯为本地原入口夹具，不含真实玩家材料。',
+ const monthGrant=mode.startsWith('grant-next-month-'),legacyRegion=mode==='grant-next-month-legacy-regional';
+ if(monthGrant)vm.runInContext('Math.random=()=>0.92',c);
+ c.P.scenarios.push({id:sid,name:title,
+   ...(monthGrant&&!legacyRegion?{fiscalConfig:{accounting:{schema:'tm-fiscal-ledger/2',daysPerMonth:30,daysPerYear:360},
+     fixedExpense:{includeNamedOfficeSalaries:false}}}:{}),
+   opening:'原卷只给一名本位和一方小国，这一段纯为本地原入口夹具，不含真实玩家材料。',
    time:{year:1000,startMonth:1,startDay:1,daysPerTurn:30},isFullyDetailed:true,aiAutoEnrich:false,keju:{tiers:[]},
    playerInfo:{characterId:'player',characterName:'本位',factionName:'甲方',factionId:'fa'},
    characters:[{id:'player',name:'本位',isPlayer:true,faction:'甲方',factionId:'fa',alive:true},
@@ -1413,6 +1424,7 @@ async function run(mode){
    newGranary=finishing||mode.startsWith('granary-start-')?publishNativeGranaryStart(c,mixed?'granary-start-one-month':finishing?'granary-start-positive':mode):null;
  const quota=mode.startsWith('quota-day-')?publishDayQuota(c,mode):null;
  const grant=mode.startsWith('grant-day-')?publishDayRelief(c,mode):null;
+ if(monthGrant)seedDayRelief(c,!legacyRegion);
  const granary=mode.startsWith('granary-')&&!newGranary?await publishGranaryDefer(c,mode):null;
  const tax=mode.startsWith('tax-')?await publishLandRelief(c,mode):null;
  const market=mode.startsWith('market-')?await publishSpringMarket(c,mode):null;
@@ -1445,7 +1457,7 @@ async function run(mode){
    let r;
    try {r=judge({messages,tools:(b.tools||[]).map(t=>t.function||t)}, {id:stage});}
    catch(error){
-     if(!mode.startsWith('review-read-mixed-')&&!mode.startsWith('grant-day-arrival-')&&!rejection&&!appointment&&!newGranary)throw error;
+     if(!mode.startsWith('review-read-mixed-')&&!mode.startsWith('grant-day-arrival-')&&!rejection&&!appointment&&!newGranary&&!monthGrant)throw error;
      fixtureError??=error;
      return new Response('fixed fixture assertion failed',{status:400});
    }
@@ -1459,6 +1471,127 @@ async function run(mode){
    const show=desk.last();assert(desk.select(show,'联网裁判试办'));
    desk.click(show,'联网裁判试办');return desk.last();
  },label='确认联网试办本回合';
+ if(monthGrant){
+   const ambiguous=mode.endsWith('ambiguous'),retry=mode.endsWith('retry'),tag='皇威漏损',calls=[];
+   const books=G=>G.guoku.ledgers.money;
+   const aliases=G=>[G.guoku.money,G.guoku.balance,books(G).stock];
+   const details=G=>Object.values(books(G).sinkDetails||{}).flat().filter(row=>row.id==='authority-leakage');
+   const capture=G=>({values:aliases(G),out:books(G).thisTurnOut,tag:books(G).sinks[tag]||0,
+     external:books(G).sinks['外部调整']||0,deficit:books(G).deficit,detail:structuredClone(details(G)),receipt:G.guoku._authorityLeakageReceipt});
+   const answer=text=>({ok:true,text,assistant:{role:'assistant',text,toolCalls:[]}});
+   const old=c.PhaseF2.tick;
+   c.PhaseF2.tick=function(ctx){
+     const G=c.GM;
+     if(ambiguous&&calls.length===0){
+       G.guoku.money-=137; // Unknown late legacy drift, unrelated to this new loss.
+       G.guoku._leakageThisTurn=61;G._leakageState={phase:'normal',rate:0.01,loss:61}; // Old report is NOT a receipt.
+     }
+     const start=capture(G);
+     const result=old.apply(this,arguments);
+     calls.push({start,end:capture(G),loss:G._leakageState.loss});return result;
+   };
+   judge=configuredDayJudge(c,0,1,'',1);
+   let page=open();assert(desk.select(page,label),text(page.opts.content));await desk.click(page,label);assert.ifError(fixtureError);
+   const initialPair=await read();assert.deepEqual(clocks(initialPair[0]),[1,1,1,1]);
+   c.renderGameState=no;c.enterGame=no;assert(await c.SaveManager.loadFromSlot(0));
+   for(let d=2;d<=29;d++)assert((await K.stepDay(c.GM,{silent:true})).ok);
+   if(retry){
+     const actual=c._endTurn_updateSystems,bank=JSON.stringify(c.GM.guoku);let failed=false;
+     c._endTurn_updateSystems=async function(...a){
+       const out=await actual.apply(this,a);
+       if(!failed){failed=true;assert(calls[0].end.receipt);throw Error('fixed lapse after the real loss posting');}
+       return out;
+     };
+     await assert.rejects(K.stepDay(c.GM,{silent:true}),/fixed lapse after the real loss posting/);
+     assert.equal(JSON.stringify(c.GM.guoku),bank);assert(!c.GM.guoku._authorityLeakageReceipt);
+     assert.deepEqual((await read()).slice(0,2),initialPair.slice(0,2));
+   }
+   const step=await K.stepDay(c.GM,{silent:true});
+   assert(step.ok&&(!retry||step.monthlyRetried));assert.equal(c.GM.turn,2);assert.equal(T.now(c.GM),30);
+   assert(K.configuredMonthlyReceipt(c.GM));assert.equal(calls.length,retry?2:1);
+   const {start,end,loss}=calls.at(-1);
+   assert(loss>0,'this is the actual ordinary corruption/authority loss, not an injected debit');
+   if(!ambiguous){
+     assert.deepEqual(start.values,[start.values[2],start.values[2],start.values[2]],'genuine account aligned immediately before original loss');
+     assert.deepEqual(end.values,start.values.map(n=>n-loss),'original PhaseF2 loss must hit physical treasury and both display mirrors once');
+     assert.equal(end.out,start.out+loss);assert.equal(end.tag,start.tag+loss);
+     assert.equal(end.external,start.external);assert.equal(end.deficit,start.deficit);
+     assert.deepEqual(JSON.parse(JSON.stringify(end.detail)),[{id:'authority-leakage',name:tag,amount:loss}]);
+     assert.deepEqual(JSON.parse(JSON.stringify(end.receipt)),{turn:2,assessed:loss,posted:loss});
+     const snapshot=JSON.stringify(capture(c.GM));
+     c.PhaseF2.tick({turn:2,monthRatio:1});assert.equal(JSON.stringify(capture(c.GM)),snapshot,'same-phase replay cannot debit twice');
+   }else{
+     assert.equal(start.values[1]-start.values[0],137);
+     assert.equal(end.values[2],start.values[2]);assert.equal(end.values[1],start.values[1]);
+     assert.equal(end.values[0],start.values[0]-loss,'unverified ledger keeps old loss display, no migration or auto-repair');
+     assert.equal(end.external,start.external);assert.equal(end.tag,start.tag);assert.equal(end.out,start.out);
+     assert.equal(end.receipt,undefined);assert.equal(end.detail.length,0);
+   }
+   judge=configuredDayJudge(c,1,30,'',2);
+   page=open();assert(desk.select(page,label),text(page.opts.content));await desk.click(page,label);assert.ifError(fixtureError);
+   const thirty=await read();assert.deepEqual(thirty[0].gameState,thirty[1].gameState);
+   assert.deepEqual(clocks(thirty[0]),[2,30,30,2]);
+   assert(await c.SaveManager.loadFromSlot(0));
+   assert.equal(JSON.stringify(c.GM.guoku._authorityLeakageReceipt),JSON.stringify(end.receipt));
+   assert.deepEqual(aliases(c.GM),aliases(thirty[0].gameState.GM));
+   assert((await K.stepDay(c.GM,{silent:true})).ok);assert.equal(T.now(c.GM),31);
+   const localMoney=c.TM.Referee.Writes.placeLookup()('grant-a').fiscal.ledgers.money;
+   if(legacyRegion)assert(Number.isFinite(localMoney),'legacy writer has retained the finite scalar, not replaced it with fictitious book');
+   else assert(Number.isFinite(localMoney.stock),'the authored formal local ledger survives the real month');
+   const {e,original}=publishDayRelief(c,mode,false),balance=books(c.GM).stock;
+   const order=G=>G.transferOrders?.find(o=>o.edictId===e.id),track=G=>G._edictTracker?.find(o=>o.id===e.id);
+   const startWires=wires;page=open();
+   const allowed=desk.select(page,label);
+   if(ambiguous){
+     assert.notEqual(c.GM.guoku.money,books(c.GM).stock);assert(!allowed);assert.equal(wires,startWires);
+     assert.equal(books(c.GM).stock,balance);assert(!order(c.GM));assert(!track(c.GM));
+     assert.deepEqual((await read()).slice(0,2),thirty.slice(0,2));assert.equal(details(c.GM).length,0);
+     return console.log('PASS historic unknown drift is not repaired or used to qualify a fresh grant');
+   }
+   if(legacyRegion){
+     assert.deepEqual(aliases(c.GM),Array(3).fill(balance));assert(!allowed);assert.equal(wires,startWires);
+     assert(!order(c.GM));assert(!track(c.GM));assert.deepEqual((await read()).slice(0,2),thirty.slice(0,2));
+     assert.equal(details(c.GM).length,1);assert.equal(unexpected,0);
+     const ordinary=c.EdictParser.tryExecute(original,{},{});
+     assert(ordinary.ok,JSON.stringify(ordinary));
+     assert.deepEqual(aliases(c.GM),Array(3).fill(balance-60));
+     assert.equal(c.GM.transferOrders.length,1);
+     assert.equal(c.GM.transferOrders[0].toRegion,'grant-a');
+     assert.equal(c.GM.transferOrders[0].deliveredAmount,0);
+     assert.equal(c.TM.Referee.Writes.placeLookup()('grant-a').fiscal.ledgers.money,localMoney);
+     return console.log('PASS legacy central leakage posts; ordinary relief writer owns valid scalar destination, not the formal referee lane');
+   }
+   assert(allowed,text(page.opts.content));
+   const matter='p/2/fiscal/day-relief',fact='甲州赈银60两已从太仓实拨、仍待转运，尚未到账。';
+   const tools=[['inspectDayRelief',{matter}],['fundDayRelief',{matter}],...c.TM.Referee.Intake.dayFacets.map((_,i)=>['closeMatter',{
+       matter:'p/2/facet/day-'+i,account:'本面只核日窗，不追加政务事实'}])];
+   let seq=0,receipt;
+   judge=(packet,opts)=>{
+     if(opts.id==='referee-clock-relief-audit'){
+       const data=JSON.parse(packet.messages[0].text);receipt=data.receipt;
+       assert.deepEqual(data,{receipt,claim:fact,ledger:{field:'原旨实拨赈银',amount:60,disbursed:true,received:false}});
+       assert.deepEqual(aliases(c.GM),Array(3).fill(balance-60));assert.equal(order(c.GM).amount,60);
+       return answer(JSON.stringify({accept:true,receipt}));
+     }
+     if(opts.id==='referee-chronicle'){
+       assert.deepEqual(JSON.parse(packet.messages[0].text),{turn:2,rows:[{id:receipt,fact}]});
+       return answer(JSON.stringify({order:[receipt],style:'annal'}));
+     }
+     assert.deepEqual(packet.tools.map(t=>t.name),['closeMatter','inspectDayRelief','fundDayRelief']);
+     const next=tools.shift();
+     return next?{...answer(''),assistant:{role:'assistant',toolCalls:[{name:next[0],input:next[1],id:'month-two-grant-'+(++seq)}]}}:answer('只核实拨、未到账。');
+   };
+   await desk.click(page,label);assert.ifError(fixtureError);
+   const pair=await read();assert.deepEqual(pair[0].gameState,pair[1].gameState);assert.deepEqual(clocks(pair[0]),[2,31,31,3]);
+   assert.deepEqual(aliases(pair[0].gameState.GM),Array(3).fill(balance-60));
+   assert(await c.SaveManager.loadFromSlot(0));assert.deepEqual(aliases(c.GM),Array(3).fill(balance-60));
+   assert.equal(books(c.GM).sinks[tag],end.tag);assert.equal(books(c.GM).sinks['外部调整']||0,end.external);
+   assert.equal(details(c.GM).length,1);assert.equal(order(c.GM).status,'pending');assert.equal(order(c.GM).deliveredAmount,0);
+   assert.equal(track(c.GM)._reliefReceipts.length,1);
+   assert.equal(c.TM.EdictOutcomes.collect(c.GM,{decree:original},2).length,0);
+   assert.equal(unexpected,0);
+   return console.log('PASS native month loss and new day-31 decree each settle once, with real paired reopen',mode);
+ }
  if(mode==='review-gate-valid'){
    assert(c.TM.Timeline.blocksConfiguredDayReview(g),'a real active reminder without explicitly verified selection still blocks generic consumption');
    return console.log('PASS generic day gate still holds an actual original reminder without selection');

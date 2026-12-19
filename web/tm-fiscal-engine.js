@@ -2697,6 +2697,42 @@
     return { ok: true, deducted: out };
   }
 
+  // 皇威漏损是已发生的钱项减损，不是待审批支出、应付欠款或旧差额对账。
+  // 只从本来一致的实账记本期这一笔。旧无账／三值矛盾或另有原生账户合同的局，
+  // 保留其原路径，不以显示值补造以前的流水，也不把粮布一起重算。
+  function bookAuthorityLeakage(G, turn, assessed) {
+    if (G !== global.GM || !Number.isSafeInteger(turn) || turn !== G?.turn || turn < 1 ||
+        !Number.isSafeInteger(assessed) || assessed <= 0 || global.TM?.NativeFiscal?.enabled?.(G)) return null;
+    var account = G.guoku, money = account?.ledgers?.money, previous = account?._authorityLeakageReceipt;
+    if (previous?.turn === turn) {
+      if (Number.isSafeInteger(previous.assessed) && previous.assessed > 0 && Number.isFinite(previous.posted) &&
+          previous.posted >= 0 && previous.posted <= previous.assessed) return previous;
+      throw new Error('原皇威漏损回执不完整，不重复记账');
+    }
+    var before = money?.stock, tag = '皇威漏损', floor = -9e9, statement = global.FiscalStatement;
+    if (!Number.isFinite(before) || before < floor || account.money !== before || account.balance !== before ||
+        !Number.isFinite(money.thisTurnOut) || !money.sinks || typeof money.sinks !== 'object' || Array.isArray(money.sinks) ||
+        money.sinks[tag] != null && !Number.isFinite(money.sinks[tag]) || !statement?.recordFlow) return null;
+    var after = Math.max(floor, before - assessed), posted = Math.min(assessed, before - floor);
+    var snapshot = _captureFiscalTransaction(G, ['guoku']);
+    try {
+      if (posted > 0) {
+        money.stock = after;
+        money.thisTurnOut += posted;
+        money.sinks[tag] = (money.sinks[tag] || 0) + posted;
+        if (Number.isFinite(money.available)) money.available = Math.max(0, money.available - posted);
+        statement.recordFlow(money, 'central', 'out', tag, 'authority-leakage', tag, posted);
+        account.money = account.balance = after;
+      }
+      var receipt = { turn: turn, assessed: assessed, posted: posted };
+      account._authorityLeakageReceipt = receipt;
+      return receipt;
+    } catch (error) {
+      _restoreFiscalTransaction(G, snapshot);
+      throw error;
+    }
+  }
+
   function _readFiniteNonNegativeAmount(value, field) {
     if (value == null || value === '') return { ok: true, value: 0 };
     var parsed = Number(value);
@@ -3034,6 +3070,7 @@
     adjustPlayerDivisionCorruption: adjustPlayerDivisionCorruption,
     triggerPlayerSurvey: triggerPlayerSurvey,
     spendFromGuoku: spendFromGuoku,
+    bookAuthorityLeakage: bookAuthorityLeakage,
     trySpendFromGuoku: trySpendFromGuoku,
     addToGuoku: addToGuoku,
     tryAddToGuoku: tryAddToGuoku,

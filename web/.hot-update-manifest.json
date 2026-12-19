@@ -2901,12 +2901,12 @@
     },
     {
       "path": "bundled-scenarios/manifest.js",
-      "sha256": "4c4630dacc48f65c2639a91547b300a3f079a9ffa0127284cce816d8ed19d255",
+      "sha256": "fcef21c461565b1f041a5342fe637adc76edb198df3be7fc98614a61641698d6",
       "size": 650106
     },
     {
       "path": "bundled-scenarios/manifest.json",
-      "sha256": "b1c385de38af834704b0339ca92c94e14671d30e4d48f46a3745fc2d0cb329d0",
+      "sha256": "dcbd743aa42b6b67f9def9c7a21d204762c34d252dc0dda5ebec0f3b744a7703",
       "size": 650976
     },
     {
@@ -2916,8 +2916,8 @@
     },
     {
       "path": "bundled-scenarios/晚唐·开成五年（官方）.json",
-      "sha256": "a00772cf2959d590d4ce59ed9f87b88baa47c095f59ed76a6654ce19d3ce638b",
-      "size": 53611553
+      "sha256": "77b31dbfd6ff7fe82bb231d91ef71d437299e93547698d55f2a2da8ed8a7a34d",
+      "size": 53612318
     },
     {
       "path": "bundled-scenarios/绍宋·建炎元年八月（官方）.json",
@@ -2931,7 +2931,7 @@
     },
     {
       "path": "data/maps/scenario-library/index.json",
-      "sha256": "c01840dc675d904dba23a403995765fee1dc50b1057cebbbc54018bdb8a41695",
+      "sha256": "283c9674dc4760882e78992528714569d50f3304a1bacd1bd13a54bfd3aeaa68",
       "size": 2410
     },
     {
@@ -2941,7 +2941,7 @@
     },
     {
       "path": "data/maps/scenario-library/sc-tang840-840.json",
-      "sha256": "9dc9743902f742200e5958a0a916b2fab2177c845e074dbce0da8f630784e261",
+      "sha256": "e716e3688a1ba9e8e3fc1c7a8b040a4d6f998c33550ea7a34b43d546666ebb04",
       "size": 5202646
     },
     {
@@ -3941,8 +3941,8 @@
     },
     {
       "path": "scenarios/tang840-840.js",
-      "sha256": "69ea28b8c57343903dce0242e94799044a2c63d7adcc73d213410b16e8536a87",
-      "size": 32308720
+      "sha256": "95228ef77a5b19ea5a2cf3818b39eebcece4b623fcb7d80881a7d7bcadb2d795",
+      "size": 32309485
     },
     {
       "path": "scenarios/tianqi7-1627.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "f3558e60a20708bb99a90bf1ae0bcff6c4473f17bb83d6be7a7999995ca9c024",
+      "sha256": "a2b7a528318810f3641950a9e195edb793215236b1910f61404590cd9d3179b4",
       "size": 180101
     },
     {

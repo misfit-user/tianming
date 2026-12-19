@@ -171,13 +171,13 @@
     if((g._tmTurnTiming===undefined||g._tmTurnTiming==='daily')&&g.clock?.enabled===true)return 'daily';
     return null;
   }
-  function configuredClockClear(g,turn) {
+  function configuredClockClear(g,turn,selectedReview,win) {
     // The narrow daily lane cannot silently consume one of the clock's real
     // pending reviews/marches or run old writers. Its one optional writer has a separate guard.
     const nonempty=x=>x!=null&&(!Array.isArray(x)||x.length!==0);
     const blocked=(x,test)=>x!=null&&(!Array.isArray(x)||x.some(test));
     const due=r=>!r||!Number.isSafeInteger(r.turn)||r.turn<=turn;
-    const pending=TM.Timeline?.blocksConfiguredDayReview?.(g)??nonempty(g.timeline?.pendingReview);
+    const pending=TM.Timeline?.blocksConfiguredDayReview?.(g,selectedReview,win)??nonempty(g.timeline?.pendingReview);
     return !pending&&!nonempty(g._clockMarchEvents)&&
       !blocked(g.edicts,r=>(!r||r.status==='promulgated')&&due(r))&&
       !blocked(g._edictTracker,r=>(!r||r.status==='pending')&&due(r))&&
@@ -185,7 +185,7 @@
         (!['completed','referee_held','referee_cancelled','cancelled','evaluated'].includes(r.status)&&
         (!Number.isSafeInteger(r.readyTurn)||r.readyTurn<=turn)))&&
       !configuredMemorialPending(g,turn)&&!pendingMeetingChoice()&&!originalCouncilGate(g,true)&&
-      R.Intake?.dayHasSignals?.(g)===false;
+      R.Intake?.dayHasSignals?.(g,selectedReview?.id)===false;
   }
   function configuredDayProjects(g) {
     return R.ProjectProgress?.trialOffers?.(g)||[];
@@ -248,7 +248,9 @@
     if(!ready.ok)return {...denied(ready.reason),originalCouncil:ready.originalCouncil,meetingChoice:ready.meetingChoice===true};
     const seat=R.Pending.playerSeat(g),turn=g.turn,token={};
     if(!seat)return denied('裁判尚不能核定当前在局角色。');
-    if(clockWindow&&!configuredClockClear(g,turn))
+    const timeline=TM.Timeline;
+    const dayReview=clockWindow&&timeline?.configuredDayReview?.(g,clockWindow);
+    if(clockWindow&&!configuredClockClear(g,turn,dayReview,clockWindow))
       return denied('本日窗有原政务、待回案或其他不在试办范围的材料。请保留原件，回案前选择普通推演。');
     const sameMonth=clockWindow&&global.SaveManager?.configuredPhysicalParent?.(g)?.token;
     const rollover=clockWindow&&!sameMonth?TM.Clock?.captureConfiguredRollover?.(g,clockWindow):null;
@@ -257,6 +259,8 @@
     const projects=clockWindow?configuredDayProjects(g):[];
     const dayProject=projects.length===1&&projects[0].type==='学堂'&&!rolled&&
       clockWindow.fromDay>=clockWindow.lastMonthlyDay?Object.freeze(projects[0]):null;
+    if(dayReview&&(rolled||clockWindow.fromDay<clockWindow.lastMonthlyDay||dayProject))
+      return denied('到期原提醒只在同月独立核阅；同窗还有月结或项目时，请回案前选择普通推演。');
     if(projects.length&&!dayProject)return denied('此日窗不是同月一项可核的本方在办学堂；请保留原项目，回案前选择普通推演。');
     const opening=clockWindow&&!physical?freshDayOpening(g,p,clockWindow,rolled):null;
     if(clockWindow&&!opening?.shelf&&!physical)
@@ -273,15 +277,22 @@
     const verdict=ready.localRejection?global._memCurrentLocalRejection?.(g,turn):null,choice={applied:false};
     if(ready.localRejection&&!verdict)return denied('待提交的本地奏疏原件已变。');
     const clockPhase={staged:false,projectProof:null,seal:null,originalSeal:JSON.stringify(g._refereeDayProjectReceipt??null)};
+    const sameReview=()=>{
+      if(!dayReview)return true;
+      if(clockPhase.reviewStamp)return timeline.configuredDayReviewRetained(g,dayReview,clockPhase.reviewStamp);
+      const live=timeline.configuredDayReview(g,clockWindow,dayReview.id);
+      return live?.proof===dayReview.proof&&live.pending===dayReview.pending;
+    };
     const current=()=>lease(raw)&&inView()===true&&configuredMode(g,p)===mode&&conversation===TM.AIConversation&&
       conversation.call===global.callAIConversation&&bound.current()&&sameOrder()&&(clockWindow
         ?TM.Clock?.matchesInferenceWindow?.(g,clockWindow,clockPhase.staged)===true&&
-          (!rollover||TM.Clock.configuredRolloverBasis(g,clockWindow,rollover,clockPhase.staged)===rolled)&&configuredClockClear(g,turn)&&dayProjectMatches(g,dayProject,clockPhase)
+          (!rollover||TM.Clock.configuredRolloverBasis(g,clockWindow,rollover,clockPhase.staged)===rolled)&&sameReview()&&configuredClockClear(g,turn,clockPhase.reviewStamp?null:dayReview,clockWindow)&&dayProjectMatches(g,dayProject,clockPhase)
         :(verdict?global._memLocalRejectionRetained?.(g,turn,verdict,choice.applied)===true:!configuredMemorialPending(g,turn))&&
           (g.turn!==turn||!pendingMeetingChoice()));
-    configuredOffers.set(token,{current,inView,turn,raw,relay:bound.relay,permits:bound.permits,order,paper:papers[0]?.id,verdict,choice,clockWindow,clockPhase,opening,rollover,rolled,dayProject});
+    configuredOffers.set(token,{current,inView,turn,raw,relay:bound.relay,permits:bound.permits,order,paper:papers[0]?.id,verdict,choice,clockWindow,clockPhase,opening,rollover,rolled,dayProject,dayReview});
     const daySpan=clockWindow?Object.freeze({from:clockWindow.fromDay,to:clockWindow.toDay}):null;
-    return {ready:true,token,primaryOrigin:bound.primaryOrigin,relayOrigin:bound.relayOrigin,wireLimits,defaultWireLimit,order,daySpan,dayProject:dayProject?{name:dayProject.name}:null,localRejection:!!verdict};
+    return {ready:true,token,primaryOrigin:bound.primaryOrigin,relayOrigin:bound.relayOrigin,wireLimits,defaultWireLimit,order,daySpan,dayProject:dayProject?{name:dayProject.name}:null,
+      dayReview:dayReview?{title:dayReview.title,day:dayReview.day,resolvedDay:dayReview.resolvedDay}:null,localRejection:!!verdict};
   }
   function configuredStart(token,options) {
     const selected=configuredOffers.get(token);
@@ -563,6 +574,7 @@
     quota:['referee-quota-audit','检对这一个公开取士制度回执：结案所称的额度前后是否一致，是否越报开科、录取或其他执行，回执中有的效果也不得漏报。'],
     project:['referee-project-audit','检对本方一项在办项目的原进度前后是否一致；不得声称新设、完工或拨款。'],
     transfer:['referee-transfer-audit','检对这一个本方公库的同号实付回执：核对借项、贷项是否不同库，银数、实存与经过是否相符，不把申请或在途写作到账。'],
+    review:['referee-clock-review-audit','只检对已经到期的原案提醒签收和原定、实到日期；不得把签收当成裁断或处理原告状。'],
     office:['referee-office-audit','检对这一个本方单员实缺的任命回执：核同一职位由实缺变成一人实任，已任者与经过相符。不得当作代署、升迁、替换或另一次任命。']
   };
   function originalAuditPacket(rule,material){
@@ -863,17 +875,20 @@
     const ref=current(ctx),chosen=ref.configured,win=chosen?.clockWindow;
     if(!win||win!==ref.txn.clockWindow||!ctx.meta.clockDriven||!chosen.archiveFence||ref.txn.postTurnCourt||clockTurns.has(ctx))
       throw message('REFEREE_TRIAL_CLOCK','没有核定本次日窗；没有改走普通推演。');
-    const project=chosen.dayProject, phase=chosen.clockPhase, api=R.ProjectProgress;
+    const project=chosen.dayProject,review=chosen.dayReview,phase=chosen.clockPhase,api=R.ProjectProgress;
     // Only a neutral following window can recall this preceding, already
     // committed fact. It cannot turn recollection into a second writer.
-    const previous=!project&&global.TM_SaveDB?.configuredDayProjectMemory?.(chosen.archiveFence);
+    const previous=!project&&!review&&global.TM_SaveDB?.configuredDayProjectMemory?.(chosen.archiveFence);
     const remembered=previous?api?.dayMemory(ref.g,previous):null;
     if(remembered)phase.recall={previous,remembered};
     const matter=project?'p/'+ref.turn+'/project/day-school':null;
     const closeout=project?'p/'+ref.turn+'/closeout/day-note':null;
+    const reminder=review?'p/'+ref.turn+'/review/day-due':null;
+    const readFact=review?'原提醒已阅：原定第 '+review.day+' 日，实到第 '+review.resolvedDay+' 日；不处置原案。':null;
     const faces=R.Intake.dayFacets.map((name,i)=>({id:'p/'+ref.turn+'/facet/day-'+i,title:'日窗·'+name,kind:'facet',known:true}));
     const docket=R.Docket.create(project?[...faces,{id:matter,title:'本方在办学堂',kind:'project',known:true,important:true},
-      {id:closeout,title:'收工记要',kind:'closeout',known:true,important:true}]:faces);
+      {id:closeout,title:'收工记要',kind:'closeout',known:true,important:true}]:
+      review?[...faces,{id:reminder,title:'到期原提醒',kind:'review',known:true,important:true}]:faces);
     const allowed=new Set(faces.map(x=>x.id)),scope={phase:'running',audited:false,auditFailed:false};
     clockTurns.set(ctx,scope);
     const covered='本面只核日窗，不追加政务事实';
@@ -933,6 +948,34 @@
           return result;
         }});
     }
+    if(review){
+      tools.push({name:'inspectDayReview',description:'读取这一条已确认到期提醒的原公开告状和日期，不调案底。',
+        parameters:shape({matter:str}),handler(a,step){
+          current(ctx);
+          if(a.matter!==reminder||phase.reviewStamp)return invalid('无可调阅的到期原提醒。');
+          scope.readRound=step.round;
+          return {ok:true,text:review.title+'：'+review.text+'。原定第 '+review.day+' 日，实到第 '+review.resolvedDay+' 日。',matters:[reminder]};
+        }});
+      tools.push({name:'acknowledgeDayReview',effect:'runtime-write',description:'另轮签收唯一已调阅的原提醒，仅记已阅；不判案。',
+        parameters:shape({matter:str}),async handler(a,step){
+          current(ctx);
+          if(a.matter!==reminder||phase.reviewStamp||!Number.isSafeInteger(scope.readRound)||scope.readRound>=step.round)
+            return invalid('须另轮签收原提醒；不可重办或判案。');
+          const stamp=TM.Timeline.acknowledgeConfiguredDayReview(ref.g,win,review,step.receiptId);
+          if(!stamp)return invalid('原提醒已改变，未能签收。');
+          phase.reviewStamp=stamp;
+          const rule=originalAuditRules.review,reply=await send(originalAuditPacket(rule,{
+            receipt:stamp.receipt,claim:readFact,ledger:{field:'到期原提醒签收',day:review.day,resolvedDay:review.resolvedDay}}),
+            {id:rule[0],maxTokens:160,temperature:0,signal:ref.signal},'audit');
+          if(!acceptedReceiptCheck(reply,stamp.receipt)){
+            scope.auditFailed=true;
+            return invalid('独立核对未认可提醒签收，本日窗不封存。');
+          }
+          const result=docket.close(reminder,{account:readFact});
+          scope.audited=result.ok===true;
+          return result.ok?{ok:true,changed:true,text:readFact,matters:[reminder]}:result;
+        }});
+    }
     let wireError;
     const beforeWire=()=>{try{
       current(ctx);assertNoDrafts(ref.g);
@@ -949,17 +992,18 @@
     }
     const judge=R.createRun({docket,tools,call:send,signal:ref.signal,
       callOptions:{id:'referee-turn',maxTokens:900},limits:{calls:14,tokens:20000,ms:4*60*1000},
-      gate:()=>{beforeWire();if(scope.auditFailed)throw message('REFEREE_INCOMPLETE','学堂独立核账未通过，不封存。');return '';},
-      system:project?'你只核已经走过的日窗及唯一已确认的公开学堂。此案先 inspectDaySchool，另轮 advanceDaySchool，再另轮用原回执文字 closeMatter。其余五面用 closeMatter 和固定核阅语「'+covered+'」。五面和学堂核完后，务必另用 recordDayCloseout 在收工件引用独立核准的学堂回执号。不可新增其他政务、完工、拨款。':'你只核已经走过的日窗。本窗没有政令、人物、账目或新事实可供裁断；如有前窗记要，只作过去事实参阅。五个面分别用 closeMatter 和固定核阅语「'+covered+'」收束。不可报告天下无事或已办理其他政务。',
+      gate:()=>{beforeWire();if(scope.auditFailed)throw message('REFEREE_INCOMPLETE','本日窗的独立核对未通过，不封存。');return '';},
+      system:project?'你只核已经走过的日窗及唯一已确认的公开学堂。此案先 inspectDaySchool，另轮 advanceDaySchool，再另轮用原回执文字 closeMatter。其余五面用 closeMatter 和固定核阅语「'+covered+'」。五面和学堂核完后，务必另用 recordDayCloseout 在收工件引用独立核准的学堂回执号。不可新增其他政务、完工、拨款。':
+        review?'只核已走日窗和唯一到期的公开原提醒。先 inspectDayReview，另轮 acknowledgeDayReview。独立核对通过才签收；绝不判案。五面用 closeMatter 和固定核阅语「'+covered+'」。':'你只核已经走过的日窗。本窗没有政令、人物、账目或新事实可供裁断；如有前窗记要，只作过去事实参阅。五个面分别用 closeMatter 和固定核阅语「'+covered+'」收束。不可报告天下无事或已办理其他政务。',
       firstMessage:'已走日序 '+win.fromDay+' 至 '+win.toDay+'，原回合 '+win.turn+'。'+
-        (remembered?'\n'+remembered+'\n':'')+(project?'只核这五面和一份原在办学堂：':'只核这五个面：')+'\n'+docket.render()});
+        (remembered?'\n'+remembered+'\n':'')+(project?'只核这五面和一份原在办学堂：':review?'只核这五面和一条到期原提醒：':'只核这五个面：')+'\n'+docket.render()});
     let answer;
     try{answer=await judge.go();}catch(error){throw wireError||error;}
     if(wireError)throw wireError;
     beforeWire();
-    if(answer?.stop?.reason!=='done'||docket.summary().closed!==faces.length+(project?2:0)||project&&(!scope.audited||!scope.closeout))
+    if(answer?.stop?.reason!=='done'||docket.summary().closed!==faces.length+(project?2:review?1:0)||project&&(!scope.audited||!scope.closeout)||review&&(!scope.audited||!phase.reviewStamp))
       throw message('REFEREE_INCOMPLETE','日窗必核事项或原据记要未齐，不能封存。');
-    const visible=project?[{id:proof().receipt,text:api.trialFact(proof())}]:[];
+    const visible=project?[{id:proof().receipt,text:api.trialFact(proof())}]:review?[{id:phase.reviewStamp.receipt,text:readFact}]:[];
     const order=await send(summaryFor(ref,{visible}),
       {id:'referee-chronicle',maxTokens:160,temperature:0,signal:ref.signal},'chronicle');
     if(!parseOrder(orderCandidate(order),visible))
@@ -1282,6 +1326,9 @@
             projects.length!==1||JSON.stringify(projects[0])!==previous.project))
           throw message('REFEREE_SOURCE_CHANGED','日窗封存前，前一日窗公开记要原据已变。');
       }
+      if(ref.configured.dayReview&&(!day.audited||
+         !TM.Timeline.configuredDayReviewRetained(ref.g,ref.configured.dayReview,ref.configured.clockPhase.reviewStamp,canonical)))
+        throw message('REFEREE_SOURCE_CHANGED','待签收的到期原提醒或告状已变，未提交。');
       if(ref.configured.dayProject){
         const {projectProof:p,seal}=ref.configured.clockPhase;
         const rows=canonical&&Array.isArray(canonical.activeProjects)?canonical.activeProjects.filter(x=>x?.id===p?.id):[];

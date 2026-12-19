@@ -738,6 +738,58 @@
     return writes.map(function(w){return _clone(w.proof);});
   }
 
+  // Configured day windows acknowledge one known ordinary arrival without
+  // advancing a round. Never reinterpret a legacy/missing origin as this lane.
+  function _configuredDayReviewOriginal(G,id) {
+    var tl=G?.timeline,h=_oneReviewRow(tl?.history,id),arrival=h&&_caseReviewArrival(tl,h);
+    var scope=arrival?.ordinaryScope,caseId=id.slice(CASE_REVIEW_PREFIX.length);
+    if(!_reviewStoreIntact(tl)||scope?.schema!==1||scope.case!==caseId||scope.sid!==G.sid||
+       scope.campaign!==G._campaignId||scope.actor!==G.playerCharacterId||
+       !_ordinaryReviewMatter(h?.source?.matterId)||!Array.isArray(tl?.entries)||!Array.isArray(tl?.pendingReview)||
+       tl.entries.some(e=>e?.id===id))return null;
+    var orig=_ordinaryReviewSource(G,caseId,scope.faction,false);
+    if(!orig)return null;
+    var {refereeReviewRead,...body}=h;
+    try{return {h,proof:JSON.stringify([G._campaignId,G._timelineId,G.turn,body,arrival,orig.row,orig.notice])};}
+    catch(_){return null;}
+  }
+  function configuredDayReview(G,win,id) {
+    var tl=G?.timeline,reviews=tl?.pendingReview;
+    if(G!==global.GM||!win||win.turn!==G.turn||!Array.isArray(reviews))return null;
+    var offers=[];
+    for(var r of reviews){
+      if(!_reservedReviewId(r?.id)||(id&&r.id!==id)||r.resolvedDay<=win.fromDay||r.resolvedDay>win.toDay)continue;
+      var orig=_configuredDayReviewOriginal(G,r.id);
+      var view=orig&&dueCaseReviewView(G,r,orig.h);
+      if(!view)continue;
+      offers.push(Object.freeze({id:r.id,title:view.title,text:view.text,day:r.day,resolvedDay:r.resolvedDay,
+        proof:orig.proof,pending:JSON.stringify(r)}));
+    }
+    return offers.length===1?offers[0]:null;
+  }
+  function configuredDayReviewRetained(G,offer,stamp,saved) {
+    if(G!==global.GM||!offer||stamp?.schema!==2||stamp.turn!==G.turn)return false;
+    var retained=function(world,live){
+      var x=_configuredDayReviewOriginal(world,offer.id);
+      return !!x&&x.proof===offer.proof&&!world.timeline.pendingReview.some(r=>r?.id===offer.id)&&
+        JSON.stringify(x.h.refereeReviewRead)===JSON.stringify(stamp)&&
+        (!live||!!_publicCaseDeadline(world,x.h));
+    };
+    return retained(G,true)&&(saved===undefined||retained(saved,false));
+  }
+  function acknowledgeConfiguredDayReview(G,win,offer,receipt) {
+    if(!offer||!/^r[1-9]\d{0,9}$/.test(receipt)||TM.Clock?.matchesInferenceWindow?.(G,win,false)!==true)return null;
+    var live=configuredDayReview(G,win,offer.id);
+    if(!live||live.proof!==offer.proof||live.pending!==offer.pending||blocksConfiguredDayReview(G,live,win))return null;
+    var h=_oneReviewRow(G.timeline.history,offer.id);
+    var stamp=Object.freeze({schema:2,turn:win.turn,day:win.toDay,sequence:win.inferenceSeq+1,
+      matter:'p/'+win.turn+'/review/'+encodeURIComponent('timeline:'+offer.id),receipt:receipt});
+    h.refereeReviewRead=stamp; // arch-ok TM.Timeline acknowledges this exact reached original in the native day window
+    if(consumePendingReview(G,{ids:[offer.id]})===1&&configuredDayReviewRetained(G,offer,stamp))return stamp;
+    delete h.refereeReviewRead;
+    return null;
+  }
+
   function _reviewHistoryProof(h) {
     return JSON.stringify([h.id,h.day,h.resolvedDay,h.title,h.summary,h.source,h.kind,h.status,
       h.visibility,h.createdDay,h.autoPause,h.payload,h.basis,h.receipt]);
@@ -1330,7 +1382,7 @@
       h.resolvedDay>=h.day&&h.resolvedDay===review.resolvedDay&&h.resolvedDay<=t.currentDay;
   }
 
-  function blocksConfiguredDayReview(G) {
+  function blocksConfiguredDayReview(G,offer,win) {
     var tl=G?.timeline, reviews=tl?.pendingReview;
     if(reviews==null)return false;
     if(!Array.isArray(reviews))return true;
@@ -1338,7 +1390,10 @@
     if(G!==global.GM||!_reviewStoreIntact(tl)||!Array.isArray(tl.entries)||!Array.isArray(tl.history))return true;
     try {
       var t=TM.SimTime?.read(G),owner=_ordinaryReviewOwner(G,global.P);
-      return !t||t.turn!==G.turn||!Number.isSafeInteger(t.currentDay)||reviews.some(r=>!_terminalOrdinaryReview(G,tl,r,t,owner));
+      var selected=offer&&configuredDayReview(G,win,offer.id);
+      return !t||t.turn!==G.turn||!Number.isSafeInteger(t.currentDay)||reviews.some(r=>
+        !(selected&&selected.proof===offer.proof&&selected.pending===offer.pending&&r?.id===selected.id) &&
+        !_terminalOrdinaryReview(G,tl,r,t,owner));
     } catch (_) { return true; }
   }
 
@@ -1549,6 +1604,9 @@
     dueCaseReviewView: dueCaseReviewView,
     acknowledgeCaseReviews: acknowledgeCaseReviews,
     caseReviewReadsRetained: caseReviewReadsRetained,
+    configuredDayReview: configuredDayReview,
+    acknowledgeConfiguredDayReview: acknowledgeConfiguredDayReview,
+    configuredDayReviewRetained: configuredDayReviewRetained,
     settleCaseReviewInterval: settleCaseReviewInterval,
     caseReviewArrivalsRetained: caseReviewArrivalsRetained,
     readPublicCaseReview: readPublicCaseReview,

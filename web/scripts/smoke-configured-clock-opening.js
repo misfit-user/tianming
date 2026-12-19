@@ -83,6 +83,35 @@ function daySchoolJudge(c,mode,project,name){
    return action?answer('',[{name:action[0],input:action[1],id:'school-'+(++serial)}]):answer('本日窗已经查清。');
  };
 }
+function dayReviewJudge(c,mode,review,window=0){
+ const answer=(text,calls=[])=>({ok:true,text,assistant:{text,toolCalls:calls}});
+ const matter='p/1/review/day-due',covered='本面只核日窗，不追加政务事实';
+ const acts=[['inspectDayReview',{matter}],['acknowledgeDayReview',{matter}],...
+   c.TM.Referee.Intake.dayFacets.map((_,i)=>['closeMatter',{matter:'p/1/facet/day-'+i,account:covered}])];
+ let step=0,receipt;
+ return ({messages,tools},{id})=>{
+   if(id==='referee-clock-review-audit'){
+     const sent=JSON.parse(messages[0].text);receipt=sent.receipt;
+     assert.match(receipt,/^r[1-9]\d*$/);
+     assert.deepEqual(sent.ledger,{field:'到期原提醒签收',day:5,resolvedDay:5});
+     assert.equal(sent.claim,'原提醒已阅：原定第 5 日，实到第 5 日；不处置原案。');
+     return answer(JSON.stringify({accept:mode!=='review-read-audit-denied',receipt}));
+   }
+   if(id==='referee-chronicle'){
+     const sent=JSON.parse(messages[0].text);
+     assert.deepEqual(sent.rows,[{id:receipt,fact:'原提醒已阅：原定第 5 日，实到第 5 日；不处置原案。'}]);
+     return answer(JSON.stringify({order:mode==='review-read-history-denied'?[]:[receipt],style:'annal'}));
+   }
+   assert.equal(id,'referee-turn');
+   assert.match(messages[0].text,new RegExp('已走日序 '+window+' 至 5'));
+   assert.deepEqual(tools.map(t=>t.name),['closeMatter','inspectDayReview','acknowledgeDayReview']);
+   const prior=messages.at(-1);
+   if(prior.role==='tool'&&prior.results[0].name==='inspectDayReview')assert(prior.results[0].content.includes(review.notice.text));
+   const next=acts[step++];
+   if(!next||mode==='review-read-omitted'&&next[0]==='acknowledgeDayReview')return answer('只核已走日窗。');
+   return answer('',[{name:next[0],input:next[1],id:'review-fixture-'+step}]);
+ };
+}
 async function ordinaryCaseReview(c,mode){
  const {gaugesScreen}=require('./smoke-referee-due-review');
  const {makeBaseGM}=require('./smoke-corruption-harness');
@@ -139,7 +168,7 @@ async function ordinaryCaseReview(c,mode){
  choose(modal,'5日后');assert.equal(g.timeline.entries.filter(e=>e.id===id).length,1);
  assert.equal(JSON.stringify(g.corruption),corruption,'scheduling is not disposing of or editing the original complaint');
  assert.equal(t.currentDay,0);assert.equal(g.turn,1);
- const gate=mode.startsWith('review-gate-');
+ const gate=mode.startsWith('review-gate-'),read=mode.startsWith('review-read-');
  const movedBefore=gate&&!['review-gate-valid','review-gate-refetchable','review-gate-retention-overdue'].includes(mode);
  const scheduledCopy=mode==='review-gate-live-twin'?structuredClone(schedule()):null;
  if(mode==='review-private-before-due')notice.accessPolicy='ruler';
@@ -179,7 +208,7 @@ async function ordinaryCaseReview(c,mode){
    return console.log('PASS true daily arrival does not expose or proceed on an invalid ordinary source',mode);
  }
  assert.equal(arrived.status,'executed');assert(T.dueCaseReviewView(g,pending,arrived));
- if(['review-gate-valid','review-gate-retention-overdue'].includes(mode))return {id,original,notice,arrived,pending};
+ if(read||['review-gate-valid','review-gate-retention-overdue'].includes(mode))return {id,original,notice,arrived,pending};
  if(mode==='review-transfer-after-due'||mode==='review-gate-refetchable'){
    assert(T.listPendingReview(g).some(x=>x.id===id));
    original.ownerFactionId='fb';notice.sourceFactionId='fb';
@@ -276,12 +305,12 @@ async function run(mode){
  assert.deepEqual([g.turn,T.now(g),g.clock.enabled],[1,0,true]);
  assert.deepEqual(await read(),before,'the actual ordinary title must not put anything before consent');
  assert.equal(c.SaveManager.configuredPhysicalParent(g),null);
- const reviewGate=mode.startsWith('review-gate-'),retention=mode.startsWith('review-gate-retention');
+ const reviewRead=mode.startsWith('review-read-'),reviewGate=mode.startsWith('review-gate-'),retention=mode.startsWith('review-gate-retention');
  const sealBeforeAging=mode==='review-gate-retention',agedFresh=mode==='review-gate-retention-fresh';
  let review;
  if(mode.startsWith('review-')){
    review=await ordinaryCaseReview(c,mode);assert.equal(unexpected,0,JSON.stringify(outOfScope));
-   if(!reviewGate)return;
+   if(!reviewGate&&!reviewRead)return;
  }
  if(retention){
    assert.equal(g.timeline.history.length,1);assert.equal(g.timeline.pendingReview.length,1);
@@ -296,11 +325,11 @@ async function run(mode){
      if(!agedFresh)assert.equal(g.timeline.pendingReview[0],review.pending,'unknown/overdue shadow is not retired');
    }
  }else if(reviewGate&&mode==='review-gate-mixed')assert((await K.stepDay(g,{silent:true})).ok);
- else if(!reviewGate)assert((await K.stepDay(g,{silent:true})).ok);
- const initial=retention?(sealBeforeAging?6:7):reviewGate?(mode==='review-gate-mixed'?6:5):1;
+ else if(!reviewGate&&!reviewRead)assert((await K.stepDay(g,{silent:true})).ok);
+ const initial=retention?(sealBeforeAging?6:7):reviewGate||reviewRead?(mode==='review-gate-mixed'?6:5):1;
  assert.deepEqual([g.turn,T.now(g),g.clock.lastInferenceDay,g.clock.inferenceSeq],[1,initial,0,0]);
  assert(c.TM.Referee.Pending.playerSeat(g));
- if(!reviewGate)assert.equal(c.TM.Referee.Intake.dayHasSignals(g),false);
+ if(!reviewGate&&!reviewRead)assert.equal(c.TM.Referee.Intake.dayHasSignals(g),false);
  if(school)seedSchools(c,g,project,publicName,privateName,mode);
  Object.assign(c.P.ai,{key:'fixture-not-a-key',url:'https://offline.invalid/v1',model:'fixture'});
  c.localStorage.setItem('tm_api',JSON.stringify(c.P.ai));
@@ -316,10 +345,13 @@ async function run(mode){
    const b=JSON.parse(req.body),wire=JSON.stringify(b);
    assert(!wire.includes(privateName), 'a private original never leaves the game');
    if(reviewGate)assert(!wire.includes(review.id)&&!wire.includes(review.notice.text)&&!wire.includes('待决弹章复核排期'));
+   if(reviewRead)assert(!wire.includes(review.original.evidence)&&!wire.includes(review.id)&&!wire.includes('player-day-case-review:'));
    const ms=b.messages.filter(m=>m.role!=='system'),last=ms.at(-1);
    const messages=[{role:'user',text:ms[0].content}];
    if(last.role==='tool')messages.push({role:'tool',results:[{name:ms.at(-2).tool_calls[0].function.name,content:last.content}]});
-   const stage=b.tools?.length?'referee-turn':JSON.parse(messages[0].text).ledger?.field==='在办项目进度'?'referee-project-audit':'referee-chronicle';
+   const field=!b.tools?.length&&JSON.parse(messages[0].text).ledger?.field;
+   const stage=b.tools?.length?'referee-turn':field==='在办项目进度'?'referee-project-audit':
+     field==='到期原提醒签收'?'referee-clock-review-audit':'referee-chronicle';
    const r=judge({messages,tools:(b.tools||[]).map(t=>t.function||t)}, {id:stage});
    const tool_calls=r.assistant.toolCalls.map(e=>({id:e.id,type:'function',function:{name:e.name,arguments:JSON.stringify(e.input)}}));
    return new Response(JSON.stringify({choices:[{finish_reason:tool_calls.length?'tool_calls':'stop',message:{content:r.text,tool_calls}}]}),
@@ -331,7 +363,83 @@ async function run(mode){
    const show=desk.last();assert(desk.select(show,'联网裁判试办'));
    desk.click(show,'联网裁判试办');return desk.last();
  },label='确认联网试办本回合';
+ if(mode==='review-gate-valid'){
+   assert(c.TM.Timeline.blocksConfiguredDayReview(g),'a real active reminder without explicitly verified selection still blocks generic consumption');
+   return console.log('PASS generic day gate still holds an actual original reminder without selection');
+ }
+ if(reviewRead){
+   if(mode==='review-read-other-pending'){
+     assert(c.TM.Timeline.schedule(g,{id:'another-real-reminder',kind:'deadline',afterDays:0,title:'另有原回案',visibility:'public'}).ok);
+     assert((await K.stepDay(g,{silent:true})).ok);
+     assert(g.timeline.pendingReview.some(x=>x.id==='another-real-reminder'));
+   }
+   if(mode==='review-read-private')review.notice.accessPolicy='ruler';
+   if(mode==='review-read-wrong-side')review.original.ownerFactionId='elsewhere';
+   if(mode==='review-read-ambiguous')g.timeline.pendingReview.push(structuredClone(review.pending));
+   if(mode==='review-read-other-work')seedSchools(c,g,project,publicName,privateName,mode);
+ }
  let page=open();
+ if(reviewRead){
+   const content=text(page.opts.content),state=await read(),next=desk.select(page,label);
+   if(['review-read-private','review-read-wrong-side','review-read-ambiguous','review-read-other-work','review-read-other-pending'].includes(mode)){
+     assert(!next);assert(!content.includes('只核阅签收'));assert.equal(wires,0);assert.deepEqual(await read(),state);
+     return console.log('PASS invalid or mixed original not offered by actual normal desk',mode);
+   }
+   assert(next,'normal paused day five must offer the original reached notice: '+content);
+   assert.match(content,/原定第 5 日，实到第 5 日/);
+   assert(!content.includes(review.original.evidence));
+   const beforeComplaint=JSON.stringify(review.original),beforeNotice=JSON.stringify(review.notice);
+   const original=G=>G.corruption.activeCases.find(row=>row.id===review.original.id);
+   const stamp=G=>G.timeline.history.find(e=>e.id===review.id).refereeReviewRead;
+   const pending=G=>G.timeline.pendingReview.some(e=>e.id===review.id);
+   if(mode==='review-read-stale')review.notice.ownerFactionId='elsewhere';
+   const fixtureJudge=dayReviewJudge(c,mode,review);
+   judge=(packet,opts)=>{
+     const reply=fixtureJudge(packet,opts);
+     if(mode==='review-read-late-private'&&opts.id==='referee-clock-review-audit')review.original._confidential=true;
+     return reply;
+   };
+   if(mode==='review-read-canonical'){
+     const seal=db.saveManyAtomic;
+     assert.equal(typeof seal,'function');
+     db.saveManyAtomic=function(...a){
+       a[0][0].gameState.GM.corruption.activeCases.find(x=>x.id===review.original.id).amount++;
+       return seal.apply(this,a);
+     };
+   }
+   await desk.click(page,label);
+   const result=await read();
+   if(mode!=='review-read-positive'){
+     assert.deepEqual(result.slice(0,2),state.slice(0,2));
+     assert.equal(c.GM.clock.inferenceSeq,0);assert(pending(c.GM));assert.equal(stamp(c.GM),undefined);
+     assert.equal(JSON.stringify(original(c.GM)),beforeComplaint);assert.equal(unexpected,0);
+     assert.equal(wires===0,mode==='review-read-stale');
+     return console.log('PASS stale/declined/unretained original never signed or sealed',mode);
+   }
+   assert.equal(wires,10);assert.equal(unexpected,0);assert.deepEqual(result[0].gameState,result[1].gameState);
+   for(const item of result.slice(0,2)){
+     assert.deepEqual(clocks(item),[1,5,5,1]);const G=item.gameState.GM,read=stamp(G);
+     assert.equal(JSON.stringify(original(G)),beforeComplaint);
+     assert.equal(JSON.stringify(G.evtLog.find(e=>e.type==='告状'&&e.ref===review.original.id)),beforeNotice);
+     assert(!pending(G));assert.deepEqual([read.schema,read.turn,read.day,read.sequence],[2,1,5,1]);
+     assert.match(read.receipt,/^r[1-9]\d*$/);
+     assert.equal(G.timeline.caseReviewOnce[review.id].arrivedDay,5);
+     assert.equal(G.corruption.history.exposedCases.length,0);
+   }
+   const signed=JSON.stringify(stamp(c.GM));
+   c.renderGameState=no;c.enterGame=no;assert(await c.SaveManager.loadFromSlot(0));
+   assert.equal(JSON.stringify(stamp(c.GM)),signed);assert(!pending(c.GM));
+   assert(!c.TM.Timeline.openCaseReviewView(c.GM,review.original.id));
+   assert((await K.stepDay(c.GM,{silent:true})).ok);
+   page=open();assert(desk.select(page,label));
+   judge=configuredDayJudge(c,5,6,'',1);
+   await desk.click(page,label);
+   const follow=await read();
+   assert.deepEqual(follow[0].gameState,follow[1].gameState);
+   assert.deepEqual(clocks(follow[0]),[1,6,6,2]);
+   assert.equal(JSON.stringify(stamp(follow[0].gameState.GM)),signed);assert.equal(wires,17);
+   return console.log('PASS actual day-five original acknowledged, independently checked, paired, reopened and never repeated');
+ }
  if(reviewGate){
    const confirm=desk.select(page,label),tombstone=mode==='review-gate-tombstone'||sealBeforeAging||agedFresh,late=mode==='review-gate-late';
    if(!tombstone&&!late){

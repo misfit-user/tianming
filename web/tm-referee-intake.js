@@ -1061,9 +1061,9 @@
     };
     return hash;
   }
-  function dayHasSignals(g){
+  function dayHasSignals(g,selectedReview){
     let found=false;
-    signals(g,()=>{found=true;});
+    signals(g,row=>{if(!selectedReview||row.kind!=='review'||row.evidence.key!=='timeline:'+selectedReview)found=true;});
     return found;
   }
   R.Intake={create,dayHasSignals,dayFacets:Object.freeze(facets.slice()),matches,check,prepare,ruleCatalogue,lessonCatalogue,lessonEvidence,playerLessonMethods,playerLessonSource,playerLessonMatches,carryAfter,signedCouncilProof,signedCaseRulings,closeReviewReads,reviewedDispatch,visibleCarryCount,publicCarrySources,publicFailuresRetained,playerDocketProgress,gap,gaps,replayGuard,reserved,exhaustedOriginalAudit,trialSummary,coversOrders,coversDrafts};

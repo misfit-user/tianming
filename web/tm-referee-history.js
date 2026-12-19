@@ -180,7 +180,10 @@
   const hasConfiguredQuotaAudit=g=>rows(g?._edictTracker).some(t=>rows(t?.outcomes).some(configuredQuotaAudit));
   function withdrawConfiguredQuotaAudits(g){
     for(const t of rows(g?._edictTracker))for(const r of rows(t?.outcomes))
-      if(configuredQuotaAudit(r))delete r._refereeReceipt.independent;
+      if(configuredQuotaAudit(r)){
+        delete r._refereeReceipt.independent;
+        delete r._refereeReceipt.nativeLesson;
+      }
   }
   // Keep the ordinary plan, mail and accounting. Only the proof for this
   // owner's local biographical entry cannot be transferred as a copy.
@@ -1045,6 +1048,8 @@
       if(out===g)out={...g};
       out[key]=value;
     };
+    if(!(retainConfiguredQuota&&retainDayProject)&&rows(g._refereeLessons).some(r=>r?.route==='native-day-quota'))
+      replace('_refereeLessons',g._refereeLessons.filter(r=>r?.route!=='native-day-quota'));
     const localKeys=['_refereePublicCarry','_refereePublicFailures'];
     if(!retainDayProject)localKeys.push('_refereeDayProjectReceipt');
     if(!retainDayProject||!retainNativeAnnals)localKeys.push('_refereeMonthSchoolCarry');
@@ -1069,13 +1074,14 @@
     // Keep the public statute outcome; the independent confirmation belongs
     // to the original shelf, not a portable or ordinary-play copy.
     const source=g._edictTracker;
-    const stamped=r=>r?.source==='exam-places-ledger'&&obj(r._refereeReceipt)&&Object.hasOwn(r._refereeReceipt,'independent')&&
+    const stamped=r=>r?.source==='exam-places-ledger'&&obj(r._refereeReceipt)&&
+      (Object.hasOwn(r._refereeReceipt,'independent')||Object.hasOwn(r._refereeReceipt,'nativeLesson'))&&
       !(retainConfiguredQuota&&configuredQuotaAudit(r));
     if(Array.isArray(source)&&source.some(t=>rows(t?.outcomes).some(stamped))){
       replace('_edictTracker',source.map(t=>!rows(t?.outcomes).some(stamped)?t:{
         ...t,outcomes:t.outcomes.map(r=>{
           if(!stamped(r))return r;
-          const {independent,...receipt}=r._refereeReceipt;
+          const {independent,nativeLesson,...receipt}=r._refereeReceipt;
           return {...r,_refereeReceipt:receipt};
         })
       }));

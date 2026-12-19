@@ -51,6 +51,8 @@
     fillVacancy:Object.freeze({id:'confirm-seat-ledger',title:'同号官册实任',text:'以实缺、现任职权和原人选确认实任；看同号官册，不能按头衔推断。'}),
     settleExamPlaces:Object.freeze({id:'separate-quota-and-exam',title:'取士额不等于开科',text:'分开取士名额与开科、阅卷、录取；照原诏和新额核结果。'})
   });
+  const nativeQuotaLesson=Object.freeze({rule:'settleExamPlaces',practice:practices.settleExamPlaces.id,
+    title:practices.settleExamPlaces.title,tip:practices.settleExamPlaces.text,official:rules.settleExamPlaces.text});
   function lessonEvidence(intake,ctx){
     const s=scope(intake,ctx),q=s?.lesson;
     if(!q||s.docket.get(q.matter)?.status!=='closed'||ruleOf(s,q.matter)!==q.rule)return null;
@@ -1070,5 +1072,5 @@
     });
     return found;
   }
-  R.Intake={create,dayHasSignals,dayFacets:Object.freeze(facets.slice()),matches,check,prepare,ruleCatalogue,lessonCatalogue,lessonEvidence,playerLessonMethods,playerLessonSource,playerLessonMatches,carryAfter,signedCouncilProof,signedCaseRulings,closeReviewReads,reviewedDispatch,visibleCarryCount,publicCarrySources,publicFailuresRetained,playerDocketProgress,gap,gaps,replayGuard,reserved,exhaustedOriginalAudit,trialSummary,coversOrders,coversDrafts};
+  R.Intake={create,dayHasSignals,dayFacets:Object.freeze(facets.slice()),matches,check,prepare,ruleCatalogue,lessonCatalogue,lessonEvidence,nativeQuotaLesson,playerLessonMethods,playerLessonSource,playerLessonMatches,carryAfter,signedCouncilProof,signedCaseRulings,closeReviewReads,reviewedDispatch,visibleCarryCount,publicCarrySources,publicFailuresRetained,playerDocketProgress,gap,gaps,replayGuard,reserved,exhaustedOriginalAudit,trialSummary,coversOrders,coversDrafts};
 })(typeof window!=='undefined'?window:globalThis);

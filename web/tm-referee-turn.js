@@ -680,6 +680,14 @@
     return {schema:1,campaign:g._campaignId,turn,matter:evidence.matter,receipt:evidence.receipt,
       rule:evidence.rule,practice:evidence.practice,source:evidence.source};
   }
+  function usableNativeQuotaLesson(ref,rule){
+    const g=ref.g,book=Array.isArray(g._refereeLessons)?g._refereeLessons:[];
+    const rows=book.filter(r=>r?.route==='native-day-quota'&&r.practice===rule.practice);
+    const row=rows.length===1&&rows[0];
+    return !!(row&&ref.ruler&&row.actor===ref.actor&&row.side===ref.faction&&row.turn<ref.turn&&
+      (row.timeline===ref.timeline||global.StateSnapshot?.ownsNativeOriginal?.(g,'day-quota-method',row,row.turn))&&
+      R.Civic?.examPlaces?.nativeLessonBasis(g,row));
+  }
   function lessonCheck(candidate,evidence){
     return {system:'你是独立核对员。只对照候选办事办法、官方规矩和本案已核原账的编号与类别。它不得含具体人物、数字或当时隐情。只答 JSON：{"accept":true或false,"receipt":"原编号"}。',
       tools:[],messages:[{role:'user',text:JSON.stringify({method:evidence.tip,rule:evidence.official,
@@ -1120,11 +1128,15 @@
         }});
     }
     if(closeout){
-      const count=actualCases.length;
+      const count=actualCases.length,rule=dayQuota&&R.Intake.nativeQuotaLesson,
+        canStudy=rule&&!!lessonCandidate(ref.g,ref.turn,{...rule,matter:quotaMatter,
+          source:dayQuota.edict},ref.p);
       tools.push({name:'recordDayCloseout',description:'五面和各原案独立核准后，只交本窗原案回执。不添记要但明确决定按原凭封存时，加 disposition 为 receipts-only；不改原案或其回执。'+
-        (dayRelief?'如要记下已实拨但仍待起运的原转运单，另填 followUp: pending-relief；这只是留查，不排动作，无到账结论。选择仅封原凭时不记留查。':''),
+        (dayRelief?'如要记下已实拨但仍待起运的原转运单，另填 followUp: pending-relief；这只是留查，不排动作，无到账结论。选择仅封原凭时不记留查。':'')+
+        (canStudy?'如认为值得留下分开取士名额与开科的办法，可另填 lesson: '+rule.practice+'；心得另核，既不必提也不改原断。':''),
         parameters:{...shape({matter:str,receipts:{type:'array',items:str,minItems:count,maxItems:count},
-          disposition:{type:'string',enum:['receipts-only']},...(dayRelief?{followUp:{type:'string',enum:['pending-relief']}}:{})}),required:['matter','receipts']},
+          disposition:{type:'string',enum:['receipts-only']},...(dayRelief?{followUp:{type:'string',enum:['pending-relief']}}:{}),
+          ...(canStudy?{lesson:{type:'string',enum:[rule.practice]}}:{})}),required:['matter','receipts']},
         handler(a,step){
           current(ctx);
           const expected=actualCases.map(row=>caseReceipts.get(row.id)),offered=new Set(Array.isArray(a.receipts)?a.receipts:[]);
@@ -1138,7 +1150,8 @@
               Object.freeze({kind:'pending-relief',order:stamp.order}):null;
           const result=docket.close(closeout,{account:receiptOnly?'裁判明示仅封原凭，不添记要':
             pendingRelief?'已交独核原凭；只留查该实拨转运，未报到账':'只收已核原回执'});
-          if(result.ok)scope.closeout=Object.freeze({witness:step.receiptId,receiptOnly,pendingRelief});
+          if(result.ok)scope.closeout=Object.freeze({witness:step.receiptId,receiptOnly,pendingRelief,
+            quotaLesson:!receiptOnly&&canStudy&&a.lesson===rule.practice});
           return result;
         }});
     }
@@ -1274,6 +1287,15 @@
       }});
     }
     if(dayQuota){
+      const practice=R.Intake.nativeQuotaLesson;
+      tools.push({name:'readDayQuotaLesson',description:'只看同类已核的办事方法（如有）。不能代替调本诏或核账，不读旧人事或旧数。',
+        parameters:shape({matter:str}),handler(a){
+          current(ctx);
+          if(a.matter!==quotaMatter)return invalid('只核当前已确认的取士原案。');
+          const text=usableNativeQuotaLesson(ref,practice)?'心得（仅经验）：'+practice.title+'。'+practice.tip:
+            '本案无可引用的已核心得，仍按本案与原规矩办理。';
+          return {ok:true,text,matters:[quotaMatter]};
+        }});
       tools.push({name:'inspectDayQuota',description:'只调阅真人已颁的每科取士原额与新额。',
         parameters:shape({matter:str}),handler(a,step){
           current(ctx);
@@ -1345,7 +1367,10 @@
       let reply=await configuredCall(ref,packet,wireOpts,checkMaterial?()=>{beforeWire();checkMaterial();}:beforeWire);
       if(recalledCivil)reply=neutralRecapAnswer(reply,allowed,covered);
       beforeWire();
-      const terminal=rejectedConfiguredProvider(ref,reply,stage);
+      // A separately offered practice is not an authorization or a
+      // condition of the completed world decision. Its refusal sends no
+      // further request and cannot take back an already verified levy.
+      const terminal=stage==='lesson'?null:rejectedConfiguredProvider(ref,reply,stage);
       if(terminal){wireError=terminal;throw terminal;}
       return reply;
     }
@@ -1481,6 +1506,22 @@
       scope.quotaAudit=Object.freeze({...quotaAuditSeal(ref.g,p,true),schema:3,
         fromDay:win.fromDay,day:win.toDay,sequence:win.inferenceSeq+1});
       stamp.independent={...scope.quotaAudit};
+      const rule=R.Intake.nativeQuotaLesson,evidence={...rule,matter:p.matter,receipt:p.receipt,source:p.id};
+      const candidate=scope.closeout?.quotaLesson&&lessonCandidate(ref.g,ref.turn,evidence,ref.p);
+      if(candidate&&chosen.wireLimit-chosen.wireAttempts>=(chosen.relay?2:1)){
+        const answer=await send(lessonCheck(candidate,evidence),{id:'referee-lesson-check',maxTokens:160,temperature:0,
+          signal:ref.signal,maxRetries:0,retryBudget:global._aiCreateRetryBudget({maxAttempts:1})},'lesson');
+        if(acceptedReceiptCheck(answer,p.receipt)&&
+           JSON.stringify(lessonCandidate(ref.g,ref.turn,evidence,ref.p))===JSON.stringify(candidate)&&
+           quotaApi.dayRetained(ref.g,p)&&sameQuotaAudit(stamp.independent,scope.quotaAudit)){
+          scope.nativeLesson=Object.freeze({...candidate,schema:2,route:'native-day-quota',timeline:ref.timeline,
+            actor:ref.actor,side:ref.faction,fromDay:win.fromDay,day:win.toDay,sequence:win.inferenceSeq+1,
+            recordedBy:scope.closeout.witness});
+          stamp.nativeLesson=Object.freeze({schema:1,practice:rule.practice,receipt:p.receipt,
+            recordedBy:scope.closeout.witness,sequence:win.inferenceSeq+1});
+          ref.g._refereeLessons=(ref.g._refereeLessons||[]).concat(scope.nativeLesson);
+        }
+      }
     }
     if(chosen.verdict){
       // The original author, memorial and response are local. Apply this
@@ -1884,6 +1925,15 @@
       if((ref.configured.landRelief||ref.configured.springMarket)&&
          !R.PublicHistory.nativeCivilAnnalRetained(ref.g,day.civilAnnal,canonical))
         throw message('REFEREE_SOURCE_CHANGED','民生原据入史签在真实封盘前改变，日窗不提交。');
+      if(day.nativeLesson){
+        const same=G=>{
+          const rows=(Array.isArray(G._refereeLessons)?G._refereeLessons:[]).filter(r=>r?.practice===day.nativeLesson.practice);
+          return rows.length===1&&JSON.stringify(rows[0])===JSON.stringify(day.nativeLesson)&&
+            R.Civic.examPlaces.nativeLessonBasis(G,rows[0]);
+        };
+        if(!same(ref.g)||canonical&&!same(canonical))
+          throw message('REFEREE_MEMO_INVALID','原取士心得候写不符，不能误认已收。');
+      }
       if(ref.configured.dayRelief&&(!day.audited||
          !R.ReliefGrant.retained(ref.g,ref.configured.clockPhase.reliefProof,canonical)))
         throw message('REFEREE_SOURCE_CHANGED','本位太仓实拨、原转运单或原旨待写前有变，未提交。');

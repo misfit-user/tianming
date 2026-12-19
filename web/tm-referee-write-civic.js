@@ -237,10 +237,10 @@
   var quotaOutcomeFields=['turn','edictId','category','status','reportedStatus','assignee','content','feedback','progressPercent',
     'coverage','source','issuer','side','_refereeReceipt','effects'];
   var quotaEffectFields=['ref','status','label','scope','before','after'];
-  function quotaOriginalPaper(e,q,id,when){
+  function quotaOriginalPaper(e,q,id,when,historical=false){
     return only(e,quotaEdictFields)&&only(q,quotaInkFields)&&e.id===id&&q._edictRef===id&&
       /^edict-\d+-\d+-[1-9]\d*$/.test(id)&&id.split('-')[1]===String(when)&&
-      e.turn===when&&e.status==='promulgated'&&e.source==='polish'&&line(e.time,80)&&turn(e.polishVersion)&&
+      e.turn===when&&(e.status==='promulgated'||historical&&e.status==='draft')&&e.source==='polish'&&line(e.time,80)&&turn(e.polishVersion)&&
       id.split('-')[3]===String(e.polishVersion)&&['典雅','简洁','华丽','白话'].includes(e.styleLabel)&&
       json(e._chainEffects)==='[]'&&json(e.buildingOrderRefs)==='[]'&&e.buildingBindingText===''&&
       q.turn===when&&q.time===e.time&&q.category==='诏令'&&
@@ -326,17 +326,17 @@
   function trialQuotaFact(p){
     return '每科取士名额 '+p.before+' → '+p.after+'，尚未开科。';
   }
-  function quotaBookProof(g,p){
+  function quotaBookProof(g,p,historical=false){
     if(!p||!list(g.edicts)||!list(g.qijuHistory)||!list(g._edictTracker)||!quotaNoCourier(g,p.id)||
        typeof p.matter!=='string'||!p.matter.startsWith('p/'+p.turn+'/order/')||!/^r[1-9]\d{0,9}$/.test(p.receipt))return false;
     function one(rows,key){var all=rows.filter(v=>v&&v[key]===p.id);return all.length===1?all[0]:null;}
     var t=one(g._edictTracker,'id'),e=one(g.edicts,'id'),q=one(g.qijuHistory,'_edictRef');
-    if (!quotaOriginalPaper(e,q,p.id,p.turn)||!only(t,quotaBookFields.concat('outcomes'))||!quotaLocalBook(t,true)||
+    if (!quotaOriginalPaper(e,q,p.id,p.turn,historical)||!only(t,quotaBookFields.concat('outcomes'))||!quotaLocalBook(t,true)||
         json(e)!==p.original||json(q)!==p.ink||t.status!=='completed'||t.progressPercent!==100||
         t.category!=='诏书'||t.turn!==p.turn||t.lastSubmittedTurn!==p.turn||t.content!==e.text) return false;
     var r=t.outcomes&&t.outcomes[0],fx=r&&r.effects&&r.effects[0],proof=r?._refereeReceipt;
-    return only(r,quotaOutcomeFields)&&only(fx,quotaEffectFields)&&only(proof,['matter','number','independent','nativeDay'])&&
-      (p.nativeDay===undefined?!Object.hasOwn(proof,'nativeDay'):proof.nativeDay===p.nativeDay)&&
+    return only(r,quotaOutcomeFields)&&only(fx,quotaEffectFields)&&only(proof,['matter','number','independent','nativeDay','nativeLesson'])&&
+      (p.nativeDay===undefined?!Object.hasOwn(proof,'nativeDay')&&!Object.hasOwn(proof,'nativeLesson'):proof.nativeDay===p.nativeDay)&&
       proof.matter===p.matter&&proof.number===p.receipt&&t.assignee===''&&t.feedback===trialQuotaFact(p)&&list(t.outcomes)&&t.outcomes.length===1&&
       r.turn===p.turn&&r.edictId===p.id&&r.source==='exam-places-ledger'&&r.coverage==='reported'&&r.status==='completed'&&
       r.reportedStatus==='completed'&&r.category==='诏书'&&r.assignee===''&&r.content===e.text&&r.progressPercent===100&&
@@ -370,6 +370,50 @@
       fx.status==='applied'&&fx.before===o.from&&fx.after===o.to&&
       Number.isSafeInteger(receipt?.nativeDay)&&receipt.nativeDay>0&&/^r[1-9]\d{0,9}$/.test(receipt.number)&&
       receipt.matter==='p/'+e.turn+'/order/'+encodeURIComponent('edictTracker:'+id);
+  };
+  // A procedure learned at a native closeout uses the original archived
+  // assertion, not P.keju today or a similarly worded replacement decree.
+  R.Civic.examPlaces.nativeLessonBasis=function(g,method){
+    const pract=R.Intake?.nativeQuotaLesson,n=g?.clock?.inferenceSeq,rx=/^r[1-9]\d{0,9}$/;
+    if(!pract||!list(g?.edicts)||!list(g.qijuHistory)||!list(g._edictTracker)||
+       !Number.isSafeInteger(n)||!Number.isSafeInteger(g.clock?.lastInferenceDay)||
+       !method||method.schema!==2||method.route!=='native-day-quota'||method.rule!==pract.rule||
+       method.practice!==pract.practice||method.campaign!==g?._campaignId||!method.campaign||
+       typeof method.timeline!=='string'||!method.timeline||typeof method.source!=='string'||
+       !Number.isSafeInteger(method.turn)||method.turn<1||method.turn>g.turn||
+       !Number.isSafeInteger(method.sequence)||method.sequence<1||method.sequence>n||
+       !Number.isSafeInteger(method.fromDay)||method.fromDay<0||!Number.isSafeInteger(method.day)||
+       method.day<=method.fromDay||method.day>g.clock?.lastInferenceDay||
+       !rx.test(method.receipt)||!rx.test(method.recordedBy)||method.receipt===method.recordedBy||
+       !R.PublicHistory?.sourceIsUnrestricted(method))return false;
+    const id=method.source,turn=method.turn,matter='p/'+turn+'/order/'+encodeURIComponent('edictTracker:'+id);
+    const e=g.edicts?.find(x=>x?.id===id),ink=g.qijuHistory?.find(x=>x?._edictRef===id),o=e?._examPlacesOrigin;
+    if(method.matter!==matter||!quotaOriginalPaper(e,ink,id,turn,true)||
+       !only(o,['actor','side','ref','from','to'])||o.ref!==id||!o.actor||!o.side||
+       o.actor!==method.actor||o.side!==method.side||!validQuota(o.from)||!validQuota(o.to)||o.from===o.to||
+       e.text!=='诏准下科取士名额由'+o.from+'人调至'+o.to+'人。')return false;
+    const p={id,turn,actor:o.actor,side:o.side,before:o.from,after:o.to,original:json(e),ink:json(ink),
+      matter,receipt:method.receipt,nativeDay:method.day};
+    if(!quotaBookProof(g,p,true))return false;
+    const receipt=g._edictTracker.find(x=>x?.id===id)?.outcomes?.[0]?._refereeReceipt,audit=receipt?.independent;
+    // A learned row cannot attest its own review. A separate marker was
+    // written on this exact original receipt after the optional verifier.
+    if(json(receipt?.nativeLesson)!==json({schema:1,practice:method.practice,receipt:method.receipt,
+       recordedBy:method.recordedBy,sequence:method.sequence}))return false;
+    const expected={schema:3,timeline:method.timeline,campaign:method.campaign,turn,edict:id,matter,
+      receipt:method.receipt,before:o.from,after:o.to,fromDay:method.fromDay,day:method.day,sequence:method.sequence};
+    if(!audit||Object.keys(audit).length!==Object.keys(expected).length||
+       !Object.keys(expected).every(k=>audit[k]===expected[k]))return false;
+    const noteId='referee-day-closeout:'+method.sequence,bank=list(g._aiMemory)?g._aiMemory:[],
+      hits=bank.filter(row=>row?.id===noteId||
+        row?._refereeDayCloseout?.campaign===method.campaign&&row._refereeDayCloseout.sequence===method.sequence);
+    if(!hits.length)return n-method.sequence>=20;
+    const row=hits[0],d=row._refereeDayCloseout,safe=R.PublicHistory.sourceIsUnrestricted;
+    return hits.length===1&&row.id===noteId&&row.turn===turn&&safe(row)&&safe(d)&&d.schema===1&&
+      d.kind==='exam-quota'&&d.campaign===method.campaign&&d.timeline===method.timeline&&d.sequence===method.sequence&&
+      d.fromDay===method.fromDay&&d.toDay===method.day&&d.matter===matter&&d.receipt===method.receipt&&
+      d.recordedBy===method.recordedBy&&!Object.hasOwn(d,'receiptOnlyBy')&&Array.isArray(d.checked)&&
+      d.checked.length===5&&new Set(d.checked).size===5&&d.checked.every(r=>rx.test(r)&&r!==d.recordedBy&&r!==d.receipt);
   };
   // Prior effects can guide a lesson after a later duly enacted quota. They
   // are not authority to reapply that decree or evidence of the live quota.

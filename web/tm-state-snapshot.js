@@ -440,6 +440,8 @@
       const a=t?._nativeDayOfficeAnnal;
       if(a?.schema===1&&a.tracker===t.id)add('civil-office-annal',a,a.turn);
     }
+    for(const method of Array.isArray(g._refereeLessons)?g._refereeLessons:[])
+      if(method?.schema===2&&method.route==='native-day-quota')add('day-quota-method',method,method.turn);
     return keys.size ? {campaign:g._campaignId,sid:g.sid,parent:g._timelineId,turn:g.turn,source,keys} : null;
   }
   async function bindNativeOriginalsAtLoad(g, origin, current) {

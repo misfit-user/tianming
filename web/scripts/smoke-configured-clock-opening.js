@@ -1002,20 +1002,22 @@ function publishDayRelief(c,mode,seed=true){
  form.value='';
  return {e,ink,original};
 }
-function publishDayQuota(c,mode){
+function publishDayQuota(c,mode,from=350,to=370){
  const g=c.GM,seat=c.TM.Referee.Pending.playerSeat(g);
- c.P.keju={enabled:true,quotaPerExam:350,_quotaBaseline:350};
+ if(from===350)c.P.keju={enabled:true,quotaPerExam:350,_quotaBaseline:350};
+ else assert.equal(c.P.keju.quotaPerExam,from,'second paper uses the actual first receipt, not a reset test quota');
+ if(mode==='quota-day-study-zero')c.TM.Referee.LessonLimit.set(0);
  Object.assign(g.playerInfo,{characterId:seat.a.id,factionId:seat.f.id,factionName:seat.f.name,
    playerRole:'君主',leaderIsPlayer:true,characterName:seat.a.name,factionLeader:seat.a.name});
  c.P.playerInfo=structuredClone(g.playerInfo);
- const paper='诏准下科取士名额由350人调至370人。';
+ const paper='诏准下科取士名额由'+from+'人调至'+to+'人。';
  const saved=c.document.getElementById.bind(c.document),form={value:paper};
  c.document.getElementById=k=>k==='edict-polished-text'?form:saved(k);
  c._edictEl=k=>c.document.getElementById(k);
  const E=vm.runInContext('(function(){'+src('ui/adapter/edict.js')+';return {applyPolished,clearDraft};})()',c);
  E.applyPolished(paper,'replace');E.clearDraft();
  const e=g.edicts.at(-1),ink=g.qijuHistory.find(x=>x._edictRef===e.id);
- assert.deepEqual(JSON.parse(JSON.stringify(e._examPlacesOrigin)),{actor:seat.a.id,side:seat.f.id,ref:e.id,from:350,to:370});
+ assert.deepEqual(JSON.parse(JSON.stringify(e._examPlacesOrigin)),{actor:seat.a.id,side:seat.f.id,ref:e.id,from,to});
  if(mode==='quota-day-private')ink.accessPolicy='ruler';
  if(mode==='quota-day-courier')g.letters.push({id:'another-origin',_edictId:e.id});
  if(mode==='quota-day-mixed')seedSchools(c,g,'other-school','另有原学堂','不公开的另册义学',mode);
@@ -1669,8 +1671,8 @@ async function run(mode){
      assert(call,'actual provider body must retain its corresponding call');
      messages.push({role:'tool',results:[{name:call.function.name,content:last.content}]});
    }
-   const ledger=!b.tools?.length&&JSON.parse(messages[0].text).ledger,field=ledger?.field;
-   const stage=b.tools?.length?'referee-turn':field==='在办项目进度'?'referee-project-audit':
+   const payload=!b.tools?.length&&JSON.parse(messages[0].text),ledger=payload?.ledger,field=ledger?.field;
+   const stage=b.tools?.length?'referee-turn':payload?.method?'referee-lesson-check':field==='在办项目进度'?'referee-project-audit':
      field==='到期原提醒签收'?'referee-clock-review-audit':field==='原旨春市'?'referee-clock-market-audit':field==='原旨田赋免征'?'referee-clock-tax-audit':field==='义仓原案状态'?'referee-clock-granary-audit':field==='本期每科取士定额'?'referee-quota-audit':field==='原旨实拨赈银'?'referee-clock-relief-audit':field==='文职原任核册'?(ledger.arrivedDay!=null?'referee-clock-arrived-appointment-audit':'referee-clock-appointment-audit'):field==='原旨义仓开工'?'referee-clock-granary-start-audit':'referee-chronicle';
    let r;
    try {r=judge({messages,tools:collective?tools.filter(t=>t.name!=='recordDayCloseout'):tools}, {id:stage});}
@@ -1707,12 +1709,15 @@ async function run(mode){
        const fields=tools.find(t=>t.name==='recordDayCloseout').parameters.properties,shape=fields.receipts;
        assert.equal(originals.length,shape.minItems,'the fixed lane can only cite real already received case receipts');
        const next=outgoing.find(t=>t.name==='closeMatter'),
-         leaveOpen=mode.startsWith('grant-day-open-')&&!mode.endsWith('-normal');
+         leaveOpen=mode.startsWith('grant-day-open-')&&!mode.endsWith('-normal'),
+         study=mode.startsWith('quota-day-study-')&&next.input.matter.startsWith('p/1/');
+       if(study)assert.equal(fields.lesson?.enum?.[0],mode.endsWith('-zero')?undefined:'separate-quota-and-exam');
        if(leaveOpen)assert.deepEqual(fields.followUp?.enum,['pending-relief'],'actual authorized closeout offers a typed pending transfer option');
        outgoing.push({id:'day-closeout-'+(++closeoutCalls),name:'recordDayCloseout',
          input:{matter:next.input.matter.split('/facet/')[0]+'/closeout/day-note',
            receipts:mode==='official-tax-closeout-wrong'?[faces[0].id]:originals.map(x=>x.id),
            ...(leaveOpen?{followUp:'pending-relief'}:{}),
+           ...(study&&!mode.endsWith('-zero')?{lesson:'separate-quota-and-exam'}:{}),
            ...(mode==='grant-day-open-receipts-only'?{disposition:'receipts-only'}:{})}});
      }
    }
@@ -4781,7 +4786,16 @@ async function run(mode){
    const financial=stock(),paper=()=>c.GM.edicts.find(e=>e.id===id),track=G=>G._edictTracker?.find(row=>row.id===id);
    const acts=[['inspectDayQuota',{matter}],['applyDayQuota',{matter}],...
      c.TM.Referee.Intake.dayFacets.map((_,i)=>['closeMatter',{matter:'p/1/facet/day-'+i,account:'本面只核日窗，不追加政务事实'}])];
-   let receipt,step=0,audits=0,stories=0;
+   let receipt,step=0,audits=0,stories=0,lessonReviews=0;
+   const study=mode.startsWith('quota-day-study-'),reviewDown=mode.endsWith('-unavailable'),
+     learned=study&&!mode.endsWith('-denied')&&!mode.endsWith('-zero')&&!reviewDown;
+   let refusedLessonWires=0;
+   if(reviewDown)observeCivilWire=(body)=>{
+     if(!body.tools?.length&&body.messages.some(r=>r.role==='user'&&r.content.includes('分开取士名额与开科'))){
+       refusedLessonWires++;
+       return new Response('optional lesson denied',{status:403});
+     }
+   };
    const verdict=text=>({ok:true,text,assistant:{role:'assistant',text,toolCalls:[]}});
    judge=(packet,opts)=>{
      if(opts.id==='referee-quota-audit'){
@@ -4796,7 +4810,15 @@ async function run(mode){
        assert.deepEqual(JSON.parse(packet.messages[0].text),{turn:1,rows:[{id:receipt,fact}]});
        return verdict(JSON.stringify({order:[receipt],style:'annal'}));
      }
-     assert.deepEqual(packet.tools.map(t=>t.name),['closeMatter','inspectDayQuota','applyDayQuota']);
+     if(opts.id==='referee-lesson-check'){
+       lessonReviews++;
+       const submitted=JSON.parse(packet.messages[0].text);
+       assert.equal(packet.tools.length,0);assert.match(submitted.method,/分开取士名额与开科/);
+       assert.doesNotMatch(JSON.stringify(submitted),/350|370|诏准下科/);
+       assert.deepEqual(submitted.source,{kind:'settleExamPlaces',receipt});
+       return verdict(JSON.stringify({accept:true,receipt:mode.endsWith('-denied')?'r999':receipt}));
+     }
+     assert.deepEqual(packet.tools.map(t=>t.name),['closeMatter','readDayQuotaLesson','inspectDayQuota','applyDayQuota']);
      const next=acts.shift();
      return next?{...verdict(''),assistant:{role:'assistant',toolCalls:[{id:'day-quota-'+(++step),name:next[0],input:next[1]}]}}:verdict('本日窗只核原案。');
    };
@@ -4809,7 +4831,7 @@ async function run(mode){
    }
    await desk.click(page,label);
    assert.equal(unexpected,0);assert.equal(audits,1);
-   const slots=await read(),ok=mode==='quota-day-positive'||mode==='quota-day-legacy';
+   const slots=await read(),ok=study||mode==='quota-day-positive'||mode==='quota-day-legacy';
    assert.equal(stock(),financial);
    if(!ok){
      assert.equal(c.P.keju.quotaPerExam,350);assert(!track(c.GM));
@@ -4821,19 +4843,77 @@ async function run(mode){
    assert.deepEqual(clocks(slots[0]),[1,1,1,1]);
    const saved=slots[0].gameState.GM;
    assert.equal(saved._savedKeju.quotaPerExam,370);assert.equal(saved._savedKeju._lastQuotaRuling,1);
-   assert.deepEqual(Object.assign({},track(saved).outcomes[0]._refereeReceipt,{independent:undefined}),
-     {matter,number:receipt,nativeDay:1,independent:undefined});
+   const {independent,nativeLesson,...originalReceipt}=track(saved).outcomes[0]._refereeReceipt;
+   assert.deepEqual(Object.assign({},originalReceipt),{matter,number:receipt,nativeDay:1});
+   assert.equal(!!nativeLesson,learned);if(learned)assert.equal(nativeLesson.receipt,receipt);
    assert.equal(track(saved).outcomes[0]._refereeReceipt.independent.receipt,receipt);
    assert.equal(saved._aiMemory.at(-1)._refereeDayCloseout.kind,'exam-quota');
    const portable=c.TM.Referee.PublicHistory.portableWorld(saved);
    assert.equal(portable._savedKeju.quotaPerExam,370);
    const exported=track(portable).outcomes[0]._refereeReceipt;
-   assert.equal(exported.nativeDay,1);assert(!Object.hasOwn(exported,'independent'));
+   assert.equal(exported.nativeDay,1);assert(!Object.hasOwn(exported,'independent'));assert(!Object.hasOwn(exported,'nativeLesson'));
    assert(await c.SaveManager.loadFromSlot(0));assert.equal(c.P.keju.quotaPerExam,370);
    assert.equal(track(c.GM).outcomes[0]._refereeReceipt.independent.receipt,receipt);
    assert(c.TM.Referee.Civic.examPlaces.retiredDayPaper(c.GM,paper()));
    assert.equal(c.TM.EdictOutcomes.collect(c.GM,{decree:quota.paper},1).length,0);
    assert((await K.stepDay(c.GM,{silent:true})).ok);
+   if(study){
+     assert.equal(lessonReviews,mode.endsWith('-zero')||reviewDown?0:1);
+     assert.equal(refusedLessonWires,reviewDown?1:0);
+     assert.equal(saved._refereeLessons?.length||0,learned?1:0);
+     assert.equal(c.GM._refereeLessons?.length||0,learned?1:0);
+     assert.equal(portable._refereeLessons?.length||0,0);
+     if(learned){
+       const method=saved._refereeLessons[0];
+       assert.equal(method.source,id);assert.equal(method.receipt,receipt);
+       assert.equal(method.day,1);assert.notEqual(method.recordedBy,receipt);
+       assert(['text','tip','method','before','after'].every(key=>!Object.hasOwn(method,key)));
+     }
+     c.__newui={game:{perspective:desk.perspective}};
+     for(let d=3;d<=30;d++)assert((await K.stepDay(c.GM,{silent:true,hasKey:false})).ok);
+     assert.equal(c.GM.turn,2);assert.equal(c.P.keju.quotaPerExam,370);
+     judge=configuredDayJudge(c,1,30,'',2);
+     page=open();assert(desk.select(page,label));await desk.click(page,label);
+     assert.deepEqual(clocks((await read())[0]),[2,30,30,2]);
+     assert(await c.SaveManager.loadFromSlot(0));
+     assert((await K.stepDay(c.GM,{silent:true})).ok);
+     const second=publishDayQuota(c,'quota-day-study-second',370,390),id2=second.e.id,
+       matter2='p/2/order/'+encodeURIComponent('edictTracker:'+id2);
+     if(mode.endsWith('-private'))c.GM.qijuHistory.find(x=>x._edictRef===id).accessPolicy='ruler';
+     if(mode.endsWith('-markless'))delete track(c.GM).outcomes[0]._refereeReceipt.nativeLesson;
+     const use=learned&&!mode.endsWith('-private')&&!mode.endsWith('-markless'),startingFunds=stock(),newFacts='每科取士名额 370 → 390，尚未开科。',
+       following=[['readDayQuotaLesson',{matter:matter2}],['inspectDayQuota',{matter:matter2}],['applyDayQuota',{matter:matter2}],
+         ...c.TM.Referee.Intake.dayFacets.map((_,i)=>['closeMatter',{matter:'p/2/facet/day-'+i,account:'本面只核日窗，不追加政务事实'}])];
+     let r2,rendered=false,reviewed=0;
+     judge=(packet,opts)=>{
+       if(opts.id==='referee-quota-audit'){
+         const x=JSON.parse(packet.messages[0].text);r2=x.receipt;reviewed++;
+         assert.deepEqual(x,{receipt:r2,claim:newFacts,ledger:{field:'本期每科取士定额',before:370,after:390}});
+         return verdict(JSON.stringify({accept:true,receipt:r2}));
+       }
+       if(opts.id==='referee-chronicle'){
+         assert.deepEqual(JSON.parse(packet.messages[0].text),{turn:2,rows:[{id:r2,fact:newFacts}]});
+         return verdict(JSON.stringify({order:[r2],style:'annal'}));
+       }
+       assert.equal(opts.id,'referee-turn');
+       const response=packet.messages.at(-1)?.results?.[0];
+       if(response?.name==='readDayQuotaLesson'){
+         rendered=true;assert.equal(response.content.includes('分开取士名额与开科'),use);
+         assert(!response.content.includes(id)&&!response.content.includes(quota.paper)&&!response.content.includes('350'));
+         assert.equal(c.P.keju.quotaPerExam,370,'procedural advice is not permission or a writer');
+       }
+       const next=following.shift();
+       return next?{...verdict(''),assistant:{role:'assistant',toolCalls:[{id:'day-quota-later-'+following.length,name:next[0],input:next[1]}]}}:verdict('本日窗只核第二张原案。');
+     };
+     page=open();assert(desk.select(page,label),text(page.opts.content));await desk.click(page,label);
+     assert.equal(unexpected,0);assert(rendered);assert.equal(reviewed,1);
+     const later=await read();assert.deepEqual(clocks(later[0]),[2,31,31,3]);assert.deepEqual(later[0].gameState,later[1].gameState);
+     assert.equal(stock(),startingFunds);assert.equal(c.P.keju.quotaPerExam,390);
+     assert.equal(track(later[0].gameState.GM).outcomes.length,1);
+     assert.equal(later[0].gameState.GM._refereeLessons?.length||0,learned?1:0);
+     assert(await c.SaveManager.loadFromSlot(0));assert.equal(c.P.keju.quotaPerExam,390);
+     return console.log('PASS actual optional reviewed method may inform a distinct later quota without new authority',mode);
+   }
    if(mode==='quota-day-legacy'){
      let reached;
      const previousWires=wires;

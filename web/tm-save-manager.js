@@ -191,6 +191,11 @@ var SaveManager = {
   beginRead: function(key, spinner) {
     var manager = this, previous = this.pendingRead;
     var reconciler = globalThis.TM?.Endturn?.SaveReconcile;
+    var configuredOrigin = reconciler?.configuredReadOrigin?.(globalThis.GM,globalThis.P);
+    if (configuredOrigin && key!=='slot_0') {
+      _toastSaveShelfReadOnly();
+      return null;
+    }
     var successor = key === 'slot_0' && typeof GM !== 'undefined' && typeof P !== 'undefined' ?
       reconciler?.supersededRead?.(GM,P) : null;
     function blocked() {
@@ -202,9 +207,10 @@ var SaveManager = {
     if (previous) previous.finish();
     var lease = typeof _tmCaptureWorldLease === 'function' ? _tmCaptureWorldLease() : null;
     var read = {
-      key: key, applying: false, successor: successor,
+      key: key, applying: false, successor: successor, configuredOrigin: configuredOrigin,
       current: function() {
-        return manager.pendingRead === read && !blocked() && (!lease || _tmWorldLeaseCurrent(lease));
+        return manager.pendingRead === read && !blocked() && (!lease || _tmWorldLeaseCurrent(lease)) &&
+          configuredOrigin === reconciler?.configuredReadOrigin?.(globalThis.GM,globalThis.P);
       },
       claim: function() {
         if (read.applying || !read.current()) return false;
@@ -241,13 +247,18 @@ var SaveManager = {
       console.log('[loadFromSlot] 尝试加载:', slotKey, 'IDB available:', TM_SaveDB.isAvailable());
       showLoading('展卷中……', 30);
       if (mirrorOnly && (await TM_SaveDB.load('slot_0') !== null || !read.current())) return false;
-      var reconciler = globalThis.TM?.Endturn?.SaveReconcile, newest = null;
+      var reconciler = globalThis.TM?.Endturn?.SaveReconcile, newest = null, db = TM_SaveDB;
       if (read.successor) {
         if (typeof fullLoadGame !== 'function') return false;
         newest = await reconciler.readVerifiedSuccessor(read.successor);
         if (!newest) return false;
       }
-      var record = newest ? {name:'自动封存',gameState:JSON.parse(newest.json)} : await TM_SaveDB.load(slotKey);
+      var configuredOrigin = read.configuredOrigin;
+      if (configuredOrigin && configuredOrigin.db!==db) throw new Error('原卷存储已不可核对。');
+      var record = newest ? {name:'自动封存',gameState:JSON.parse(newest.json)} : configuredOrigin ?
+        await db.readConfiguredLatestArchive(configuredOrigin) : await db.load(slotKey);
+      if (configuredOrigin && (!record || typeof fullLoadGame !== 'function'))
+        throw new Error('未能核对同一原卷的最新双槽，请重新选择自动封存。');
       if (!read.current()) return false;
       if (mirrorOnly && (await TM_SaveDB.load('slot_0') !== null || !read.current())) return false;
       console.log('[loadFromSlot] 加载结果:', record ? ('有数据, keys:' + Object.keys(record).join(',')) : 'null');
@@ -268,14 +279,15 @@ var SaveManager = {
 
       // Bind the actual selected, unmigrated payload. The pair is checked
       // only at the load commit boundary, after all asynchronous hydration.
-      var quotaArchive = null, saved = record.gameState.GM, db = TM_SaveDB;
+      var quotaArchive = null, saved = record.gameState.GM;
       var history = TM.Referee?.PublicHistory;
+      var keepPairedQuota = !!(configuredOrigin && history?.hasConfiguredQuotaAudit(saved));
       var sourceToken=source==='slot-0'?db.configuredSourceFromRecord?.(record):null;
       var physicalParent = sourceToken && record.id==='slot_0' && record.type==='auto' &&
         record.campaignId && record.campaignId===saved?._campaignId && record.timelineId &&
         record.timelineId===saved._timelineId && record.turn===saved.turn
         ? {campaign:record.campaignId,timeline:record.timelineId,turn:record.turn,token:sourceToken} : null;
-      if (slotKey === 'slot_0' && !newest && !TM.RefereeRehearsalStorage?.name && record.type === 'auto' &&
+      if (slotKey === 'slot_0' && !newest && !configuredOrigin && !TM.RefereeRehearsalStorage?.name && record.type === 'auto' &&
           record.id === 'slot_0' && record.turn === saved?.turn &&
           Number.isFinite(record.timestamp) && saved?._campaignId && saved._timelineId &&
           record.campaignId === saved._campaignId && record.timelineId === saved._timelineId &&
@@ -306,6 +318,16 @@ var SaveManager = {
                 globalThis._tmActiveLoadTransaction !== transaction || globalThis.GM !== loaded)
               throw new Error('不再是原展卷事务。');
             if (!verified || TM_SaveDB !== db) history.withdrawConfiguredQuotaAudits(loaded);
+          };
+        }
+        if (configuredOrigin) {
+          loadOptions.retainConfiguredQuota = keepPairedQuota;
+          loadOptions.beforeCommit = async function({GM: loaded, transaction}) {
+            var verified = await db.configuredLatestArchiveMatches(sourceToken);
+            if (!verified || TM_SaveDB !== db || globalThis.GM !== loaded || SaveManager.pendingRead !== read ||
+                !read.applying || globalThis._tmActiveLoadTransaction !== transaction ||
+                reconciler.configuredReadOrigin(transaction.GM,transaction.P)!==configuredOrigin)
+              throw new Error('最新双槽在展卷期间变更或无法核对；此窗仍只可核读，请重新启封自动封存。');
           };
         }
         if (mirrorOnly) loadOptions.beforeCommit = async function({transaction}) {

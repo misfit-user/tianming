@@ -18,9 +18,9 @@
     return hold && hold.p === p && g === root.GM && p === root.P &&
       hold.db === root.TM_SaveDB && g._endTurnCommitPending ? hold.offer : null;
   }
-  function configuredWorldStale(g,p) {
+  function configuredReadOrigin(g,p) {
     var stale = g && configuredStaleWorlds.get(g);
-    return !!stale && stale.p === p && stale.db === root.TM_SaveDB;
+    return stale && stale.p === p ? stale.origin : null;
   }
   function retireConfiguredStaleWorld(txn,receipt) {
     var certified = txn?.turnStorageFailure?.receipt;
@@ -31,7 +31,8 @@
         root.GM !== txn.gmRef || root.P !== txn.pRef) return false;
     // The native comparison proved this page no longer owns the physical pair.
     // Do not attach anything to save data, or lock a successor world after an explicit load.
-    configuredStaleWorlds.set(txn.gmRef,{p:txn.pRef,db:root.TM_SaveDB});
+    var origin=Object.freeze({sid:txn.gmRef.sid,campaignId:txn.campaignId,turn:txn.turn,db:root.TM_SaveDB});
+    configuredStaleWorlds.set(txn.gmRef,{p:txn.pRef,origin:origin});
     return true;
   }
   function retainConfiguredArchiveConflict(txn,error) {
@@ -39,13 +40,13 @@
     return retireConfiguredStaleWorld(txn,txn.turnStorageFailure.receipt);
   }
   function archiveWritesBlocked() {
-    if (supersededRead(root.GM,root.P) || configuredWorldStale(root.GM,root.P)) return true;
+    if (supersededRead(root.GM,root.P) || configuredReadOrigin(root.GM,root.P)) return true;
     // During verified reload, globals may already point at a tentative new
     // world. The outgoing superseded page stays read-only until the loader
     // really commits or restores it.
     var applying = root._tmActiveLoadTransaction;
     var hold = applying?.GM && supersededWorlds.get(applying.GM);
-    return (!!hold && hold.p === applying.P && hold.db === root.TM_SaveDB) || configuredWorldStale(applying?.GM,applying?.P);
+    return (!!hold && hold.p === applying.P && hold.db === root.TM_SaveDB) || !!configuredReadOrigin(applying?.GM,applying?.P);
   }
   async function readVerifiedSuccessor(offer) {
     var hold = successorOffers.get(offer);
@@ -172,5 +173,5 @@
     job.dispose = root.TM_SaveDB.whenWriteSettled(job.id, function() { check(); });
     return true;
   }
-  TM.Endturn.SaveReconcile = { watch: watch, check: check, status: status, supersededRead:supersededRead, archiveWritesBlocked:archiveWritesBlocked, retainConfiguredArchiveConflict:retainConfiguredArchiveConflict, readVerifiedSuccessor:readVerifiedSuccessor };
+  TM.Endturn.SaveReconcile = { watch: watch, check: check, status: status, supersededRead:supersededRead, archiveWritesBlocked:archiveWritesBlocked, retainConfiguredArchiveConflict:retainConfiguredArchiveConflict, configuredReadOrigin:configuredReadOrigin, readVerifiedSuccessor:readVerifiedSuccessor };
 })(typeof window !== 'undefined' ? window : globalThis);

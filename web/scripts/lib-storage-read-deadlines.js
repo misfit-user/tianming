@@ -40,11 +40,18 @@ function fixture(options = {}, root = ROOT) {
         tx.staged.forEach(x => x.delete ? rows(x.store).delete(x.key) : rows(x.store).set(x.key, clone(x.value)));
         events.push('commit'); if (tx.oncomplete) tx.oncomplete({ target: tx });
       };
-      let scheduled = false;
+      let scheduled = false, pendingReads = 0;
       function schedule() { if (scheduled) return; scheduled = true; if (!options.holdWrites) setImmediate(tx.complete); }
       function request(kind, store, value) {
-        const req = { tx, kind, store, result: undefined };
-        req.succeed = () => { req.result = clone(value); if (req.onsuccess) req.onsuccess({ target: req }); };
+        const req = { tx, kind, store, result: undefined, answered: false };
+        if (mode === 'readonly') pendingReads++;
+        req.succeed = () => {
+          const first = !req.answered;
+          req.answered = true; req.result = clone(value);
+          if (req.onsuccess) req.onsuccess({ target: req });
+          if (first && mode === 'readonly' && --pendingReads === 0 && typeof tx.oncomplete === 'function' &&
+              !tx.aborted && !tx.finished && !options.holdReadCompletion) setImmediate(tx.complete);
+        };
         req.fail = error => { req.error = error; if (req.onerror) req.onerror({ target: req }); };
         requests.push(req); events.push('read:' + kind);
         const held = options.holdReads === true || typeof options.holdReads === 'function' && options.holdReads(kind, store);

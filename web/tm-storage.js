@@ -148,10 +148,10 @@ var TM_SaveDB = (function() {
     if (!tx) return 'not-started';
     try { tx.abort(); return 'requested'; } catch (_) { return 'unconfirmed'; }
   }
-  function _boundedStorageRead(storeName, stage, select, emptyValue) {
+  function _boundedStorageRead(storeName, stage, select, emptyValue, requireComplete) {
     var connection = _db;
     return new Promise(function(resolve, reject) {
-      var tx, timer, settled = false;
+      var tx, timer, settled = false, ready = false, result;
       function end(error, value) {
         if (settled) return;
         settled = true; clearTimeout(timer);
@@ -168,7 +168,15 @@ var TM_SaveDB = (function() {
         tx.onabort = function(e) { end(e && e.target && e.target.error || tx.error || new Error('主存档只读事务已中止')); };
         tx.onerror = function(e) { end(e && e.target && e.target.error || tx.error || new Error('主存档只读事务失败')); };
         var request = select(tx.objectStore(storeName));
-        request.onsuccess = function() { end(null, request.result == null ? emptyValue : request.result); };
+        request.onsuccess = function() {
+          result = request.result == null ? emptyValue : request.result;
+          ready = true;
+          if (!requireComplete) end(null,result);
+        };
+        if (requireComplete) tx.oncomplete = function() {
+          if (!ready) end(new Error('主存档只读事务未交付完整记录'));
+          else end(null,result);
+        };
         request.onerror = function(e) { end(e && e.target && e.target.error || request.error || new Error('主存档读取失败')); };
       } catch (error) { end(error); _abortRead(tx); }
     });
@@ -1074,19 +1082,25 @@ var TM_SaveDB = (function() {
     return !rehearsalPartition && (id === 'slot_0' || id === 'autosave' || id === 'pre_endturn');
   }
 
-  function _configuredRowWitness(row,id) {
+  function _configuredRowWitness(row,id,exactPlain) {
     if (row==null) return null;
     var versioned=/^[a-f0-9]{32}$/.test(row.archiveWriteVersion||'');
     if (row.id!==id || !Number.isSafeInteger(row.turn) || row.gameState==null ||
         row._compressed===true && !versioned) return undefined;
+    var blobHint=null;
+    if (exactPlain && row._compressed===true) {
+      if (typeof Blob==='undefined' || !(row.gameState instanceof Blob)) return undefined;
+      blobHint=[row.gameState.size,row.gameState.type];
+    }
     var head=JSON.stringify([row.id,row.type,row.turn,row.timestamp,row.campaignId,row.timelineId,
-      row.snapshotId,row.commitState,row._compressed===true,row.archiveWriteVersion]);
-    var raw=versioned ? null : typeof row.gameState==='string' ? row.gameState : JSON.stringify(row.gameState);
+      row.snapshotId,row.commitState,row._compressed===true,row.archiveWriteVersion,blobHint]);
+    var raw=versioned && (!exactPlain || row._compressed===true) ? null :
+      typeof row.gameState==='string' ? row.gameState : JSON.stringify(row.gameState);
     return {head:head,raw:raw};
   }
 
-  function _configuredRowMatches(expected,row,id) {
-    var live=_configuredRowWitness(row,id);
+  function _configuredRowMatches(expected,row,id,exactPlain) {
+    var live=_configuredRowWitness(row,id,exactPlain);
     return expected!==undefined && live!==undefined && (expected===null ? live===null :
       !!live && expected.head===live.head && expected.raw===live.raw);
   }
@@ -1639,14 +1653,15 @@ var TM_SaveDB = (function() {
       var witness=_configuredRowWitness(record,id);
       var nativeSource=witness&&{witness:witness,campaign:record.campaignId,timeline:record.timelineId,turn:record.turn};
       return Promise.resolve(_decodeSaveRecord(record)).then(function(decoded) {
-        if (nativeSource&&decoded) {
-          var token=Object.freeze({});
-          _configuredReadSources.set(token,nativeSource);
-          _configuredReadTokens.set(decoded,token);
-        }
-        return decoded;
+        return nativeSource&&decoded ? _registerConfiguredSource(decoded,nativeSource) : decoded;
       });
     });
+  }
+  function _registerConfiguredSource(record,source) {
+    var token=Object.freeze({});
+    _configuredReadSources.set(token,source);
+    _configuredReadTokens.set(record,token);
+    return record;
   }
   function configuredSourceFromRecord(record) { return _configuredReadTokens.get(record) || null; }
 
@@ -1670,7 +1685,7 @@ var TM_SaveDB = (function() {
       return record;
   }
 
-  function _readCanonicalArchivePair(stage, ids=['slot_0','autosave']) {
+  function _readCanonicalArchivePair(stage, ids=['slot_0','autosave'], requireComplete) {
     // Both payloads are observed in one readonly transaction; never combine
     // records from two different snapshots while another document is writing.
     return _boundedStorageRead(SAVE_STORE,stage,function(store) {
@@ -1681,7 +1696,50 @@ var TM_SaveDB = (function() {
         req.onerror = function(e) { if (joined.onerror) joined.onerror(e); };
       });
       return joined;
-    },[]);
+    },[],requireComplete);
+  }
+
+  // Only a retired configured view uses this stricter path. Start with a
+  // complete native pair and retain its original physical write through hydration.
+  async function readConfiguredLatestArchive(origin) {
+    if (rehearsalPartition || !_db || !_available || _openFailure || _writeSafety ||
+        !origin?.sid || !origin.campaignId || !Number.isSafeInteger(origin.turn)) return null;
+    var ids=['slot_0','autosave'], connection=_db;
+    var pair=await _readCanonicalArchivePair('configured-reopen-source',ids,true);
+    var slot=pair[0],mirror=pair[1];
+    if (!slot || !mirror || !pair.every(function(row,i) {
+      return row.id===ids[i] && row.type==='auto' && Number.isSafeInteger(row.turn) &&
+        row.turn>=origin.turn && row.turn===slot.turn && row.campaignId===origin.campaignId &&
+        row.timelineId && row.timelineId===slot.timelineId && Number.isFinite(row.timestamp) &&
+        row.timestamp===slot.timestamp && row.archiveWriteVersion===slot.archiveWriteVersion &&
+        (row._compressed===true)===(slot._compressed===true);
+    })) return null;
+    var witnesses=pair.map((row,i)=>_configuredRowWitness(row,ids[i],true));
+    if (witnesses.some(witness=>!witness)) return null;
+    var sourceWitness=_configuredRowWitness(slot,'slot_0');
+    // Check actual bodies before hydration. For gzip, later identical native
+    // write identities attest those reads without another asynchronous decode.
+    var json=slot._compressed===true ? await SaveCompression.decompress(slot.gameState) : witnesses[0].raw;
+    var mirrorJson=slot._compressed===true ? await SaveCompression.decompress(mirror.gameState) : witnesses[1].raw;
+    if (typeof json!=='string' || json!==mirrorJson || _db!==connection || _writeSafety) return null;
+    var state=JSON.parse(json), g=state?.GM;
+    if (!g || !state.P || g.sid!==origin.sid || g._campaignId!==slot.campaignId ||
+        g._timelineId!==slot.timelineId || g.turn!==slot.turn) return null;
+    slot.gameState=state;delete slot._compressed;
+    return _registerConfiguredSource(slot,{witness:sourceWitness,campaign:slot.campaignId,timeline:slot.timelineId,
+      turn:slot.turn,reopen:{connection:connection,witnesses:witnesses}});
+  }
+
+  async function configuredLatestArchiveMatches(token) {
+    var source=_configuredReadSources.get(token), reopen=source?.reopen;
+    if (!reopen) return false;
+    // One final check per selected document. Keep only the primary witness
+    // for a later configured turn, never pin two full plain copies to the world.
+    delete source.reopen;
+    if (rehearsalPartition || _db!==reopen.connection || !_available || _openFailure || _writeSafety) return false;
+    var ids=['slot_0','autosave'], pair=await _readCanonicalArchivePair('configured-reopen-final',ids,true);
+    return _db===reopen.connection && _available && !_openFailure && !_writeSafety && pair.length===ids.length &&
+      ids.every((key,i)=>_configuredRowMatches(reopen.witnesses[i],pair[i],key,true));
   }
 
   async function configuredQuotaArchiveMatches(expected) {
@@ -2133,6 +2191,8 @@ var TM_SaveDB = (function() {
     },
     isolationShelf: isolationShelf,
     configuredQuotaArchiveMatches: configuredQuotaArchiveMatches,
+    readConfiguredLatestArchive: readConfiguredLatestArchive,
+    configuredLatestArchiveMatches: configuredLatestArchiveMatches,
     captureConfiguredTurnFence: captureConfiguredTurnFence,
     configuredSourceFromRecord: configuredSourceFromRecord,
     readCommittedRefereeArchive: readCommittedRefereeArchive,

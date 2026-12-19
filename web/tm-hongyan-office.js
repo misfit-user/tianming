@@ -2252,18 +2252,31 @@ function _ltDoIntercept(l, hostileFacs) {
   if (typeof addEB === 'function') addEB('传书', (l._npcInitiated ? l.from + '的来函' : '致' + l.to + '的') + '信使遇袭·疑为' + _int + '所为');
 }
 
+var _ltLegacyReplyRequests = new WeakMap();
+function _ltStopLegacyReplyGeneration(g){
+  var requests=_ltLegacyReplyRequests.get(g);
+  _ltLegacyReplyRequests.delete(g);
+  requests?.forEach(function(request){request.abort();});
+}
+function _ltConfiguredLocalReplies(g){
+  return globalThis.TM?.Referee?.Turn?.configuredLocalSupplements?.(g)===true;
+}
 function _generateLetterReply(letter) {
   if(letter&&letter._localActivity)return; // The local activity owns response choice and delivery.
+  var localReply=_ltConfiguredLocalReplies(GM);
   try { _ltApplyFormalPolicyOnDelivery(letter); } catch(_policyE) {}
-  letter.status = 'replying';
   var ch = _ltRecipient(letter);
+  if(localReply && (!ch || ch.name!==letter.to || ch.alive===false || ch.dead ||
+     (GM.chars||[]).filter(c=>c&&(letter.toId!=null?String(c.id)===String(letter.toId):c.name===letter.to)).length!==1))
+    return; // No fictional writer; the original stays delivered without a reply.
+  letter.status = 'replying';
   if (!ch) { letter.reply = '臣已拜读圣函。'; letter.status = 'returned'; return; }
   // 注：收信记忆已在 _settleLettersAndTravel 的 delivered 节点注入，此处不重复
 
   var typeLabel = (LETTER_TYPES[letter.letterType]||{}).label || '书信';
   var writer = letter._senderSovereign === false ? (letter.from || '寄信人') : '天子';
 
-  if (typeof callAI === 'function' && P.ai && P.ai.key) {
+  if (!localReply && typeof callAI === 'function' && P.ai && P.ai.key) {
     // 人2：开关开着时，「他是谁」读人物统一底子的完整档（单人执笔回信，和问对同一档：人格核、人设长文、处境、背景、
     //   按来信内容回想的记忆、心里有数），不再用八维短语拼「性格」；关着时下面旧拼法逐字不变。
     //   情节弧、近期涉君诏令、往来背景、好感语气、回信要求这些场合规矩两路相同。
@@ -2361,7 +2374,18 @@ function _generateLetterReply(letter) {
     var _wfLetter = (typeof TM !== 'undefined' && TM.Wenfeng) ? TM.Wenfeng.directive('documents') : '';
     if (_wfLetter) prompt += '\n9. ' + _wfLetter;
     prompt += '\n\n直接输出回信正文·无前言无解释。';
-    callAI(prompt, 600, null, (typeof _useSecondaryTier === 'function' && _useSecondaryTier()) ? 'secondary' : undefined).then(function(reply) {  // 【降本2026-06-19】回信生成(机械对话)走次 API
+    var replyWorld=GM, replySettings=P;
+    var replyAbort=typeof AbortController==='function'?new AbortController():null, active=_ltLegacyReplyRequests.get(replyWorld);
+    if(replyAbort){
+      if(!active){active=new Set();_ltLegacyReplyRequests.set(replyWorld,active);}
+      active.add(replyAbort);
+    }
+    function currentReply(){
+      return !replyAbort?.signal.aborted && GM===replyWorld && P===replySettings &&
+        !_ltConfiguredLocalReplies(replyWorld) && replyWorld.letters?.includes(letter);
+    }
+    callAI(prompt, 600, replyAbort?.signal, (typeof _useSecondaryTier === 'function' && _useSecondaryTier()) ? 'secondary' : undefined).then(function(reply) {
+      if(!currentReply())return;
       letter.reply = (reply || '').trim() || '臣叩首拜读·容臣三思后详禀。';
       // 不在此置 returned——回信须待 _ltReplyArrivalDay 到期由结算分支(status==='replying')落地：
       // 核实揭伪(_forgedRevealed 唯一写点)/军令无虎符拒从/回信到达邸报都在那。即时 returned 曾令
@@ -2370,6 +2394,7 @@ function _generateLetterReply(letter) {
       try { if (typeof renderLetterPanel === 'function' && document.getElementById('letter-history')) renderLetterPanel(); } catch(_){}
       try { if (_ltPlayerRoute(GM)(letter) === 'out' && typeof addEB === 'function') addEB('传书', (letter.to||'') + '的回函已落笔'); } catch(_){}
     }).catch(function(err) {
+      if(!currentReply())return;
       // AI 失败兜底：按性格写一条简短回信·而非千篇一律的"已拜读"
       var _ch2 = ch;
       var _t = '臣已拜读圣函·容臣三思。';
@@ -2381,8 +2406,9 @@ function _generateLetterReply(letter) {
       letter.reply = _t;
       letter._fallbackReply = true; // 同上·status 留给到期结算分支翻转
       try { if (typeof renderLetterPanel === 'function' && document.getElementById('letter-history')) renderLetterPanel(); } catch(_){}
-    });
+    }).finally(function(){if(replyAbort)active.delete(replyAbort);});
   } else {
+    if(localReply)letter._fallbackReply=true;
     letter.reply = writer === '天子' ? '臣' + ch.name + '叩首·拜读圣函。容臣细思·当速具回奏。' : ch.name + '已拜读来函，容细思后具复。';
     // 无 key 路径同上·status 留给到期结算分支翻转(回程时间照走)
   }

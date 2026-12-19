@@ -267,7 +267,8 @@ function view({ l, out }) {
   const received = !out && (l.status === 'returned' || l.status === 'delivered') && !!l._npcInitiated;
   const receiptOnly = !out && w.TM?.Referee?.PublicHistory?.isCourierReply(l) === true;
   const officeRequestReadOnly = !out && w.TM?.NPC?.ActionLedger?.isNativeOfficeRequestLetter?.(l) === true;
-  const canReply = !receiptOnly && !officeRequestReadOnly && paper?.ready !== false && received && !l._playerReplied && !l._localActivity &&
+  const nativeDayReply=!out&&!!fn('_ltHumanPostSource')?.(l);
+  const canReply = nativeDayReply||!receiptOnly && !officeRequestReadOnly && paper?.ready !== false && received && !l._playerReplied && !l._localActivity &&
     w.TM?.NPC?.ActionLedger?.playerOfficeLetterReplyable?.(l) !== false;
   const st = fn('_ltGetStatusText');
   const showStatus = ['traveling', 'delivered', 'replying', 'blocked', 'intercepted', 'intercepted_forging', 'recalled'].includes(l.status);
@@ -288,7 +289,7 @@ function view({ l, out }) {
     reply: replied ? String(l.reply) : '', replyDate: replied ? dateOf(l.replyTurn || g.turn) : '',
     suspected: replied && suspects.includes(l.id), forged: !!l._forgedRevealed,
     status: l.status || '', statusText: showStatus && st ? plain(st(l, out ? 'out' : 'in')) : '', lost,
-    ...(w._ltIsNativeDayLetter?.(l)?{nativeDayPost:true}:{}),
+    ...(w._ltIsNativeDayLetter?.(l)?{nativeDayPost:true,nativeDayReply}:{}),
     unread: !out && !inFlight && !l._playerRead, starred: !!l._starred, plan: !!l.npcPlanId, local: !!l._localActivity,
     can: {
       bypass: l.status === 'blocked' && out,
@@ -555,14 +556,18 @@ export function installBridge() {
 // opts：{ content, targets, urgency, letterType, cipher, sendMode, agent, replyingTo, planChoice }。
 // 内核成败都以 toast 告知（总线 kernel:toast）；这里按 GM.letters 是否新增（计划来函则看原函是否已回应）判成败
 export function offerDocumentReply(id,displayed) {
-  const row=byId(id), d=row && !row.out && w._ltDocumentPaper?.check(row.l);
+  const row=byId(id);
+  if(displayed?.nativeDayReply&&row&&!row.out&&displayed.id===id&&
+     displayed.content===row.l.content&&displayed.from===row.l.from&&displayed.to===row.l.to&&
+     displayed.status===row.l.status)return fn('_ltOfferHumanPost')?.(row.l);
+  const d=row && !row.out && w._ltDocumentPaper?.check(row.l);
   if (!d?.ready || !displayed || displayed.id!==id || displayed.out ||
       displayed.content!==row.l.content || displayed.from!==row.l.from || displayed.to!==row.l.to ||
       displayed.status!==row.l.status || displayed[w._ltDocumentPaper.field(d.kind)]!=='ready' ||
       displayed[w._ltDocumentPaper.field(d.kind)+'Due']!==d.due) return null;
   return w._ltDocumentPaper.offer(d);
 }
-export function retireDocumentReply(token) { w._ltDocumentPaper?.retire(token); }
+export function retireDocumentReply(token) { w._ltDocumentPaper?.retire(token);fn('_ltRetireHumanPost')?.(token); }
 export function canDeliverOnly(replyId) {
   return !!replyId&&!!fn('_ltOfferOnlyLetter')?.(replyId);
 }
@@ -573,7 +578,7 @@ export function send(opts) {
   const before = (g.letters || []).length;
   const orig = opts.replyingTo ? byId(opts.replyingTo) : null;
   if ((opts.replyingTo && (!orig || !view(orig).can.reply)) ||
-      (opts.documentReplyTicket && (!orig || !w._ltDocumentPaper?.check(orig.l)))) {
+      (opts.documentReplyTicket && (!orig || !w._ltDocumentPaper?.check(orig.l)&&!fn('_ltHumanPostSource')?.(orig.l)))) {
     retireDocumentReply(opts.documentReplyTicket);
     return { ok:false,count:0 };
   }

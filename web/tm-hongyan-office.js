@@ -928,7 +928,14 @@ function _ltGetStatusText(l, direction) {
   if(l._nativeOnlyLetterCopy===true)return '副卷留原书，不携交递原证。';
   if(_ltIsNativeDayLetter(l)&&l.status==='delivered'){
     const a=l._nativeOnlyLetterArrival;
-    return _ltOnlyLetterLanding(GM,l)?'第 '+a.day+' 日已交递（'+(l._replyExpected===true?'尚无回书':'不求回函')+'）':'原交递尚不可核。';
+    if(!_ltOnlyLetterLanding(GM,l))return '原交递尚不可核。';
+    if(l._nativeOnlyLetter.expectReply===true){
+      const ret=(GM.letters||[]).filter(x=>x?.id===l._nativeDayFollowup);
+      const arrived=ret.length===1&&ret[0]._nativeOnlyLetter?.returnOf===true&&
+        ret[0]._replyingTo===l.id&&_ltOnlyLetterLanding(GM,ret[0]);
+      return '第 '+a.day+' 日已交递（'+(arrived?'另封回书已到':'尚无回书')+'）';
+    }
+    return '第 '+a.day+' 日已交递（不求回函）';
   }
   if(_ltIsNativeDayLetter(l)&&l.status==='traveling'&&!l._recallSent&&
      getCurrentGameDay()>l._deliveryDay)return '原交递尚待核对，未交递。';
@@ -1406,13 +1413,20 @@ function _ltVerify(letterId) {
 // delivery. An expected reply is not an instruction to write one.
 function _ltIsNativeDayLetter(l,g=GM){
   return !!l&&(Object.hasOwn(l,'_nativeOnlyLetter')||Object.hasOwn(l,'_nativeOnlyLetterArrival')||
-    l._nativeOnlyLetterCopy===true||l._nativeDayReplyExpected===true||
-    l._replyingTo==='tang21-letter-bai'&&l.letterType==='personal'&&!l._npcInitiated&&
-      (l._replyExpected===false||g.sid==='sc-tang840-840'&&
-        (g.letters||[]).some(x=>x?.id===l._replyingTo&&x._nativeDayPosted===l.id)));
+    l._nativeOnlyLetterCopy===true||l._nativeDayReplyExpected===true||l._nativeDayHumanReturn===true||
+    l.letterType==='personal'&&!l._npcInitiated&&(
+      l._replyingTo==='tang21-letter-bai'&&l._replyExpected===false||
+      l._replyingTo&&g.sid==='sc-tang840-840'&&(g.letters||[]).some(x=>
+        x?.id===l._replyingTo&&(x._nativeDayPosted===l.id||x._nativeDayFollowup===l.id))));
 }
 function _ltNativeDayTerms(g,l,s){
-  if(s.expectReply===undefined)return l._replyExpected===false&&l._nativeDayReplyExpected!==true;
+  if(s.returnOf===true){
+    const parent=_ltNativeHumanParent(g,s.original),p=parent?.paper;
+    return !!p&&l._replyExpected===false&&l._nativeDayHumanReturn===true&&p._playerReplied===true&&
+      p._nativeDayFollowup===l.id&&s.expectReply===undefined&&s.sent>=p._nativeOnlyLetterArrival.day&&
+      s.sender===p.toId&&s.recipient===p.fromId;
+  }
+  if(s.expectReply===undefined)return l._replyExpected===false&&l._nativeDayReplyExpected!==true&&l._nativeDayHumanReturn!==true;
   return s.expectReply===true&&l._replyExpected===true&&l._nativeDayReplyExpected===true&&
     (g.letters||[]).filter(x=>x?.id===s.original&&x._nativeDayPosted===l.id&&x._playerReplied===true).length===1&&
     (g.letters||[]).filter(x=>x?.id===s.original).length===1;
@@ -1473,6 +1487,44 @@ function _ltOfferOnlyLetter(id){
      _ltPlayerRoute(GM).readable(s.l)!=='in'||!_ltCanReplyToOriginal(s.l))return null;
   return _ltOnlyLetterRoute(GM,s);
 }
+// The personal reply follows exactly one already delivered original.
+// Its facts and postal route are independent of which seat is now played.
+function _ltNativeHumanParent(g,id){
+  const found=(g.letters||[]).filter(l=>l?.id===id),paper=found[0],seal=paper?._nativeOnlyLetter;
+  if(found.length!==1||seal?.expectReply!==true||seal.returnOf!==undefined||
+     seal.original!==paper._replyingTo||!_ltOnlyLetterLanding(g,paper))return null;
+  const source=_ltOnlyLetterOriginal(g,seal.original);
+  if(!source||source.from.id!==paper.fromId||source.to.id!==paper.toId||
+     source.from.name!==paper.from||source.to.name!==paper.to)return null;
+  return {paper,from:source.to,to:source.from,
+    raw:{fromLocation:source.raw.toLocation,toLocation:source.raw.fromLocation}};
+}
+var _ltHumanPostOffers=new WeakMap();
+function _ltHumanPostSource(l){
+  if(l?._nativeOnlyLetter?.expectReply!==true||l._nativeOnlyLetter.returnOf!==undefined||
+     l._playerReplied||l._nativeDayFollowup||GM.busy||GM._endTurnBusy||GM._endTurnCommitPending||
+     window.__newui?.game?.perspective?.()?.previewing)return null;
+  const basis=_ltNativeHumanParent(GM,l.id),seat=TM.Referee?.Pending?.playerSeat?.(GM);
+  if(basis?.paper!==l||seat?.a!==basis.from||GM.playerCharacterId!==basis.from.id||seat.f?.id!==basis.from.factionId||
+     _ltPlayerRoute(GM)(l)!=='in')return null;
+  const route=_ltOnlyLetterRoute(GM,basis);
+  return route&&{...basis,route};
+}
+function _ltOfferHumanPost(l){
+  const b=_ltHumanPostSource(l);
+  if(!b)return null;
+  const token=Object.freeze({});
+  _ltHumanPostOffers.set(token,{g:GM,p:P,gen:window._tmLoadGen,day:TM.SimTime.now(GM),l,from:b.from,to:b.to,
+    proof:JSON.stringify([l.content,l._nativeOnlyLetter,l._nativeOnlyLetterArrival,b.route])});
+  return token;
+}
+function _ltRetireHumanPost(token){_ltHumanPostOffers.delete(token);}
+function _ltCheckHumanPost(l,token){
+  const signed=token&&_ltHumanPostOffers.get(token),b=signed&&_ltHumanPostSource(l);
+  return b&&signed.g===GM&&signed.p===P&&signed.gen===window._tmLoadGen&&signed.day===TM.SimTime.now(GM)&&
+    signed.l===l&&signed.from===b.from&&signed.to===b.to&&
+    signed.proof===JSON.stringify([l.content,l._nativeOnlyLetter,l._nativeOnlyLetterArrival,b.route])?b:null;
+}
 function _ltDeliverOnlyLetterOnDay(g,day,token){
   if(TM.Clock?.ownsNativeLetterDay?.(g,day,token)!==true)return 0;
   let arrived=0;
@@ -1488,8 +1540,9 @@ function _ltDeliverOnlyLetterOnDay(g,day,token){
        !Number.isSafeInteger(s.sent)||!Number.isSafeInteger(s.due)||l._sentDay!==s.sent||l._deliveryDay!==s.due||
        l._travelDays!==s.due-s.sent||s.due<=s.sent||day<s.due||
        (g.letters||[]).filter(x=>x?.id===l.id).length!==1)return;
-    const orig=_ltOnlyLetterOriginal(g,s.original),r=orig&&_ltOnlyLetterRoute(g,orig);
-    if(!r||!orig.l._playerReplied||orig.from.id!==s.sender||orig.to.id!==s.recipient||
+    const orig=s.returnOf===true?_ltNativeHumanParent(g,s.original):_ltOnlyLetterOriginal(g,s.original);
+    const r=orig&&_ltOnlyLetterRoute(g,orig);
+    if(!r||!(orig.l||orig.paper)._playerReplied||orig.from.id!==s.sender||orig.to.id!==s.recipient||
        l.from!==orig.from.name||l.to!==orig.to.name||r.from!==s.from||r.to!==s.to||r.segments!==s.path||
        calcLetterDays(l.fromLocation,l.toLocation,'normal')!==l._travelDays)return;
     // One physical handoff on the original letter. Not a reading mark, an
@@ -1510,8 +1563,11 @@ function sendLetter() {
   if (!content) { toast('请写下信函内容'); return; }
   var _replyTo = _opt ? _opt.replyingTo : GM._ltReplyingTo;
   var original = _replyTo && (GM.letters||[]).find(function(l){ return l && l.id === _replyTo; });
-  if (_replyTo && (!original || !original._npcInitiated || original._playerReplied ||
-      _ltPlayerRoute(GM).readable(original) !== 'in' || !_ltCanReplyToOriginal(original))) { toast('此函已不可回复'); return; }
+  var humanPost=original&&_ltIsNativeDayLetter(original)&&_ltCheckHumanPost(original,_opt?.documentReplyTicket);
+  if (_replyTo && (!original || !humanPost&&(!original._npcInitiated || original._playerReplied ||
+      _ltPlayerRoute(GM).readable(original) !== 'in' || !_ltCanReplyToOriginal(original)))) {
+    toast('此原函已不可回复；请重新核对原函，草稿仍在。');return;
+  }
   var originalPlanLetter = original && original.npcPlanId && original;
   if(originalPlanLetter && typeof TM!=='undefined' && TM.NPC && TM.NPC.ActionLedger) {
     var responseChoice=_opt ? { value: _opt.planChoice || '' } : _$('npc-plan-reply-choice');
@@ -1546,10 +1602,10 @@ function sendLetter() {
     targets = [GM._pendingLetterTo];
   }
   if (targets.length === 0) { toast('请先选择收信人'); return; }
-  var deliveryOnly=_opt?.deliveryOnly===true;
+  var deliveryOnly=!!humanPost||_opt?.deliveryOnly===true;
   var dayPost=targets.length===1&&targets[0]===original?.from&&
     letterType==='personal'&&urgency==='normal'&&cipher==='none'&&['normal','multi_courier'].includes(sendMode)&&
-    _ltOfferOnlyLetter(_replyTo);
+    (humanPost?humanPost.route:_ltOfferOnlyLetter(_replyTo));
   // A compositor that presented native post may not silently fall back to
   // the legacy generator if the original paper or route changed afterward.
   if((deliveryOnly||_opt?.nativeDayExpected===true)&&!dayPost){
@@ -1563,8 +1619,12 @@ function sendLetter() {
     var _drop = [];
     targets = targets.filter(function(tn) {
       if (_selfNm2 && tn === _selfNm2) { _drop.push(tn + '(自己)'); return false; }
-      var _ch = (typeof findCharByName === 'function') ? findCharByName(tn) : null;
+      var _ch = humanPost&&tn===humanPost.to.name ? humanPost.to :
+        (typeof findCharByName === 'function') ? findCharByName(tn) : null;
       if (_ch) {
+        // A signed local return already proved both different actual map
+        // points. Do not conflate them through the old capital alias bucket.
+        if (humanPost && _ch===humanPost.to && dayPost.from!==dayPost.to) return true;
         // 用 _isSameLocation·走规范化别名表（京师/紫禁城/顺天府=京城）·
         // 避免硬编码 /京/ 误伤 南京/京口/京广路 等含"京"字异地
         var _atCap = !_ch.location || (typeof _isSameLocation === 'function' && _isSameLocation(_ch.location, _capSelf));
@@ -1620,7 +1680,9 @@ function sendLetter() {
   var nowDay = (typeof getCurrentGameDay === 'function') ? getCurrentGameDay() : (GM.turn-1)*dpv;
 
   targets.forEach(function(target) {
-    var ch = findCharByName(target);
+    // The old name helper can map the original sovereign's name back to
+    // whoever is being played. A signed native return uses its exact addressee.
+    var ch = humanPost&&target===humanPost.to.name ? humanPost.to : findCharByName(target);
     if (original && original.fromId && original.from === target && (!ch || String(ch.id) !== String(original.fromId))) return;
     var toLoc = ch ? (ch.location || capital) : capital;
     var days = calcLetterDays(capital, toLoc, urgency);
@@ -1654,8 +1716,12 @@ function sendLetter() {
       letter._nativeOnlyLetter={schema:1,id:letter.id,original:original.id,campaign:GM._campaignId,timeline:GM._timelineId,
         sender:GM.playerCharacterId,recipient:ch.id,sent:nowDay,due:letter._deliveryDay,
         from:dayPost.from,to:dayPost.to,path:dayPost.segments,departure:capital,address:toLoc,
-        ...(deliveryOnly?{}:{expectReply:true})};
-      if(!deliveryOnly){
+        ...(humanPost?{returnOf:true}:deliveryOnly?{}:{expectReply:true})};
+      if(humanPost){
+        letter._nativeDayHumanReturn=true;
+        original._nativeDayFollowup=letter.id;
+        _ltRetireHumanPost(_opt.documentReplyTicket);
+      }else if(!deliveryOnly){
         letter._nativeDayReplyExpected=true;
         original._nativeDayPosted=letter.id;
       }

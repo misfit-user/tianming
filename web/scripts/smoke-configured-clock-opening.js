@@ -1737,6 +1737,89 @@ async function run(mode){
      moved.factionId=oldFaction;
      assert.equal((await at(14)).onlyLetterArrived,1);
    }
+   if(mode.startsWith('tang-only-letter-default-human-')){
+     assert.equal(landed.onlyLetterArrived,1);assert.equal(row().status,'delivered');assert.equal(row().reply,'');
+     const named=privateDelivery.characters[0].name,returnedText='白居易本人亲书：原札已读，谢记挂。';
+     assert.equal((await at(14)).onlyLetterArrived,0);
+     assert(c.TM.Player.possess('char-4db0d950f314').ok);
+     ui.events.get('view:changed')?.();await ui.book.open(named);
+     const sheet=pick(ui.root,n=>n.tag?.startsWith('button.lt-mi')&&paperText(n).includes(body));
+     assert(sheet);sheet.props.onclick();
+     assert(ui.letters.letter(id).can.reply,'the exact arrived original now gives the recipient the ordinary reply control');
+     const start=button('回书');assert(start);start.props.onclick();
+     const send=button('遣使');assert(send);assert(!button('只递回书，不求回函'));
+     assert(!paperText(ui.root).includes('回书约'),'no automatic second ETA in this personal return composer');
+     textarea().value=returnedText;textarea().props.oninput?.();
+     if(mode.endsWith('stale')){
+       desk.borrow(true);
+       const number=current().letters.length;send.props.onclick();
+       assert.equal(current().letters.length,number);assert(!row()._playerReplied);
+       assert.equal(textarea().value,returnedText);assert.equal(asked.length+unexpected,0);
+       desk.borrow(false);ui.events.get('view:changed')?.();
+       assert(ui.letters.letter(id).can.reply);
+       return console.log('PASS a borrowed or stale original composer does not send, mark answered, or consume the personal draft');
+     }
+     if(mode.endsWith('next-day')){
+       assert.equal((await at(15)).onlyLetterArrived,0);
+       const number=current().letters.length;send.props.onclick();
+       assert.equal(current().letters.length,number);assert(!row()._playerReplied);
+       assert.equal(textarea().value,returnedText);assert.equal(asked.length+unexpected,0);
+       return console.log('PASS Prior-day authorization does not survive exposure to a different actual day, draft kept');
+     }
+     if(mode.endsWith('source-changed')){
+       const past=row()._nativeOnlyLetterArrival;row()._nativeOnlyLetterArrival={...past,recipient:'另一个人'};
+       const number=current().letters.length;send.props.onclick();
+       assert.equal(current().letters.length,number);assert(!row()._playerReplied);
+       assert.equal(textarea().value,returnedText);assert.equal(asked.length+unexpected,0);
+       return console.log('PASS changing the original physical receipt while writing does not submit the human return');
+     }
+     send.props.onclick();
+     const matches=()=>current().letters.filter(l=>l._replyingTo===id),sent=matches()[0];
+     assert(sent&&sent.fromId==='char-4db0d950f314'&&sent.toId==='char-e75f49d9605e');
+     assert.equal(sent.content,returnedText);assert.equal(sent._replyExpected,false);
+     assert.equal(sent._sentDay,14);assert.equal(sent._deliveryDay,26);assert.equal(sent.status,'traveling');
+     assert(row()._playerReplied);assert.equal(row().reply,'');
+     send.props.onclick();assert.equal(matches().length,1);assert(!ui.letters.letter(id).can.reply);
+     assert(c.TM.Player.possess('char-e75f49d9605e').ok);
+     ui.events.get('view:changed')?.();await ui.book.open(author);
+     assert.equal(ui.letters.letter(sent.id),null,'the original sender cannot see the human return in transit');
+     for(let d=15;d<26;d++){
+       assert.equal((await at(d)).onlyLetterArrived,0);
+       assert.equal(ui.letters.letter(sent.id),null);
+       if(d===17||d===21){
+         assert(await c.SaveManager.saveToSlot(1));assert(await c.SaveManager.loadFromSlot(1));
+         if(d===17&&mode.endsWith('copy')){
+           const slot=await c.TM_SaveDB.load('slot_1');
+           const legacyFile=JSON.stringify({gameState:slot.gameState});
+           c.FileReader=class{readAsText(){this.onload({target:{result:legacyFile}});}};
+           assert(await c.SaveManager.importSave({},2));assert(await c.SaveManager.loadFromSlot(2));
+           const old=matches()[0];
+           assert.equal(old.status,'traveling');assert(!old._nativeOnlyLetter);assert(old._nativeOnlyLetterCopy);
+           assert(await c.SaveManager.saveToSlot(2));assert(await c.SaveManager.loadFromSlot(2));
+           for(let cd=18;cd<=26;cd++)assert.equal((await at(cd)).onlyLetterArrived,0);
+           assert.equal(ui.letters.letter(sent.id),null);
+           assert.equal(matches()[0].status,'traveling');assert(!matches()[0]._nativeOnlyLetterArrival);
+           assert(await c.SaveManager.loadFromSlot(1));assert.equal(T.now(current()),17);
+         }
+       }
+     }
+     assert.equal((await at(26)).onlyLetterArrived,1);
+     assert.equal(ui.letters.letter(sent.id).content,returnedText);
+     assert.equal(ui.letters.letter(sent.id).can.reply,false);
+     assert.equal(matches()[0]._nativeOnlyLetterArrival.day,26);
+     assert(ui.letters.letter(id).statusText.includes('另封回书已到'));
+     assert(!c.getLocationPromptInjection().includes(returnedText));
+     assert(!JSON.stringify(current()._memoryArchiveFull||[]).includes(returnedText));
+     assert(c.TM.Player.possess(privateDelivery.characters[2].id).ok);
+     assert.equal(ui.letters.letter(sent.id),null);
+     assert(c.TM.Player.possess('char-e75f49d9605e').ok);
+     assert(await c.SaveManager.saveToSlot(1));assert(await c.SaveManager.loadFromSlot(1));
+     assert.equal(ui.letters.letter(sent.id).content,returnedText);
+     for(let d=27;d<=30;d++)assert.equal((await at(d)).onlyLetterArrived,0);
+     assert.equal(matches().length,1);assert.equal(row().reply,'');assert.equal(matches()[0].reply,'');
+     assert(asked.every(wire=>!wire.includes(returnedText)&&!wire.includes(body)));assert.equal(unexpected,0);
+     return console.log('PASS recipient-authored original return genuinely arrives on day 26, with no generated reply, and remains private after native reopen');
+   }
    if(!legacy){
      const realDay=moved?14:13;
      assert.equal(landed.onlyLetterArrived,moved?0:1);
@@ -1752,7 +1835,7 @@ async function run(mode){
      assert(paperText(ui.root).includes('已交递'),'actual displayed main mailbox reflects delivery');
      assert(c.TM.Player.possess('char-4db0d950f314').ok);
      const receiver=ui.letters.letter(id);
-     assert.equal(receiver.content,body);assert(!receiver.out);assert(!receiver.can.reply);
+     assert.equal(receiver.content,body);assert(!receiver.out);assert.equal(receiver.can.reply,expectedReply);
      assert(c.TM.Player.possess(privateDelivery.characters[2].id).ok);
      assert.equal(ui.letters.letter(id),null,'another character cannot read the private delivery');
      assert(c.TM.Player.possess('char-e75f49d9605e').ok);

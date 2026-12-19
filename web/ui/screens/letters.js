@@ -423,7 +423,10 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     const r = L.reach(person.name, urgPick.getValue(), modePick.getValue());
     if (!r) return '';
     const cipher = L.ciphers().find((c) => c.key === cipherPick.getValue());
-    return [`约${num(r.days)}日送达`, `回书约${num(r.back)}日可望`, person.location ? `${person.name}在${person.location}` : '', cipher && cipher.note ? `${cipher.label}：${cipher.note}` : ''].filter(Boolean).join('　·　');
+    const native=replyTo&&(L.letter(replyTo)?.nativeDayReply||
+      (urgPick.getValue()==='normal'&&typePick.getValue()==='personal'&&cipherPick.getValue()==='none'&&
+        modePick.getValue()==='multi_courier'&&L.canDeliverOnly?.(replyTo)));
+    return [`约${num(r.days)}日送达`, native?'不预填回书日期':`回书约${num(r.back)}日可望`, person.location ? `${person.name}在${person.location}` : '', cipher && cipher.note ? `${cipher.label}：${cipher.note}` : ''].filter(Boolean).join('　·　');
   }
   // 拟书的几组签：在 open 时按身份档建好
   let typePick = null, urgPick = null, cipherPick = null, modePick = null, planPick = null;
@@ -432,10 +435,10 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
   function group(label, ctl, extra) { return h('div.lt-grp', h('span.lab', label), ctl, extra || null); }
   function buildPickers() {
     const types = L.types(prof.letters.types);
-    typePick = qianzi(types.map((x) => ({ value: x.key, label: x.label, title: x.token ? `须${x.tokenLabel}` : '' })), { value: prof.letters.dflt, onchange: () => renderBar() });
+    typePick = qianzi(types.map((x) => ({ value: x.key, label: x.label, title: x.token ? `须${x.tokenLabel}` : '' })), { value: prof.letters.dflt, onchange: () => {renderBar();renderMeta();} });
     // 八百里加急写成「八百里」：五个字的签比别的长一截，一排高低不齐；全名在悬停里
-    urgPick = qianzi(L.URGENCY.map(([value, label, title]) => ({ value, label: label.length > 3 ? label.replace('加急', '') : label, title: `${label}：${title}` })), { value: 'normal', onchange: () => renderMeta() });
-    cipherPick = qianzi(L.ciphers().map((c) => ({ value: c.key, label: c.label, title: c.note })), { value: 'none', onchange: () => renderMeta() });
+    urgPick = qianzi(L.URGENCY.map(([value, label, title]) => ({ value, label: label.length > 3 ? label.replace('加急', '') : label, title: `${label}：${title}` })), { value: 'normal', onchange: () => {renderBar();renderMeta();} });
+    cipherPick = qianzi(L.ciphers().map((c) => ({ value: c.key, label: c.label, title: c.note })), { value: 'none', onchange: () => {renderBar();renderMeta();} });
     modePick = qianzi(L.SEND_MODES.map(([value, label, title]) => ({ value, label, title })), { value: 'multi_courier', onchange: () => { renderBar(); renderMeta(); } });
   }
   function slip(label, onclick, cls = '') { return h('button.slip' + cls, { type: 'button', onclick }, label); }
@@ -445,7 +448,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     replyTo = null;
     replyPaint++;
   }
-  const boundReply = v => v.documentRequest || v.documentAgreement || v.documentDelivery || v.documentFeedback;
+  const boundReply = v => v.documentRequest || v.documentAgreement || v.documentDelivery || v.documentFeedback || v.nativeDayReply;
   function startReply(v, paint) {
     if (L.letter(v.id)?.officeRequestReadOnly) return;
     if (boundReply(v) && (paint !== replyPaint || !opened || closing || mode !== 'read' || current !== v.id ||
@@ -454,6 +457,9 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     if (boundReply(v) && !token) return;
     clearReply();
     if (token) planPick = null; // a new verified paper can keep the draft, never the old decision
+    if(v.nativeDayReply){
+      typePick.setValue('personal');urgPick.setValue('normal');cipherPick.setValue('none');modePick.setValue('multi_courier');
+    }
     documentReplyTicket = token;
     replyTo = v.id;
     mode = 'compose';
@@ -465,6 +471,11 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     if (mode === 'idle' || mode === 'intc') { replaceChildren(bar); return; }
     if (mode === 'compose') {
       const plan = replyTo ? L.planChoices(replyTo) : null;
+      if(documentReplyTicket&&replyTo&&L.letter(replyTo)?.nativeDayReply){
+        const ticket=documentReplyTicket;
+        replaceChildren(bar,h('small','由本人亲写；沿原路另寄，不触发补写。'),slip(t.send,()=>send(ticket,paint),'.go'));
+        return;
+      }
       if (documentReplyTicket && !plan) {
         replaceChildren(bar,h('small','原请书已变，请重新展开；草稿仍在。'));
         return;

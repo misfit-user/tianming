@@ -415,7 +415,7 @@
     };
     if (g.sid === 'sc-tang840-840') {
       for (const l of Array.isArray(g.letters) ? g.letters : [])
-        if (l?._replyingTo === 'tang21-letter-bai' && l._nativeOnlyLetter?.schema === 1)
+        if (l?._nativeOnlyLetter?.schema === 1 && (l._replyingTo === 'tang21-letter-bai' || l._nativeOnlyLetter.returnOf === true))
           add('tang-letter',l._nativeOnlyLetter,l.sentTurn);
     } else if (g.sid === 'sc-jianyan1-1127-shaosong') {
       const m=g.triggeredHistoryEvents?.rh_che_jia_nanxing;

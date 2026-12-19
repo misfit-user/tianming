@@ -1368,6 +1368,23 @@ function authoredCivilSalary(){
    factions:[{id:payer,name:payer,isPlayer:true,leader:ruler.name,leaderId:ruler.id}]
  };
 }
+function authoredTangReply(){
+ const s=JSON.parse(fs.readFileSync(path.join(root,'../scenarios/晚唐·开成五年（官方）.json'),'utf8'));
+ const m=s.mapData||s.map;
+ const pathIds=new Set(['京兆府·长安','华州','虢州','河南府·洛阳']);
+ const side=s.factions.find(f=>f.isPlayer),me=s.characters.find(c=>c.id==='char-e75f49d9605e'),other=s.characters.find(c=>c.name==='刘禹锡');
+ const author=s.characters.find(c=>c.id==='char-4db0d950f314'),original=s.openingLetters.find(l=>l.id==='tang21-letter-bai');
+ assert.equal(original.title,'履道里问安');assert.equal(original.from,author.name);assert.equal(original.to,me.name);
+ const route={id:m.id,name:m.name,width:m.width,height:m.height,enabled:m.enabled,projection:m.projection,
+   locationBindingContract:m.locationBindingContract,locationAliases:m.locationAliases,locationAreas:m.locationAreas,
+   regions:m.regions.filter(x=>pathIds.has(x.id))};
+ assert.equal(route.regions.length,4);
+ return {...authoredTangCurrency(),id:s.id,dynasty:s.dynasty,time:{year:s.startYear,startMonth:s.startMonth||1,startDay:1,daysPerTurn:30},
+   gameSettings:s.gameSettings,startLocation:s.startLocation,map:route,mapData:route,
+   playerInfo:{...s.playerInfo,characterId:me.id},
+   characters:[me,author,other].map(c=>({id:c.id,name:c.name,isPlayer:c.id===me.id,alive:true,location:c.location,
+     role:c.role,factionId:side.id,faction:side.name,loyalty:c.loyalty})),openingLetters:[original]};
+}
 function authoredTangCurrency(){
  const s=JSON.parse(fs.readFileSync(path.join(root,'../scenarios/晚唐·开成五年（官方）.json'),'utf8'));
  const me=s.characters.find(c=>c.name==='李瀍'&&c.isPlayer),side=s.factions.find(f=>f.isPlayer),authority=s.publicTreasuryConfig;
@@ -1484,7 +1501,8 @@ async function run(mode){
  const song=mode.startsWith('song-native-')||openingCourt?authoredSongCouncil(openingCourt):null;
  const mint=mode.startsWith('mint-native-')?authoredTangCurrency():null;
  const journey=mode.startsWith('song-journey-')?authoredSongJourney():null;
- if(song||mint||journey)c.P.scenarios=c.P.scenarios.filter(row=>row.id!==(song||mint||journey).id);
+ const privateDelivery=mode.startsWith('tang-only-letter-')?authoredTangReply():null;
+ if(song||mint||journey||privateDelivery)c.P.scenarios=c.P.scenarios.filter(row=>row.id!==(song||mint||journey||privateDelivery).id);
  const denomination=/^(grant-day-|grant-next-month-|granary-start-|granary-finish-)/.test(mode)?{
    money:/copper|geography|unitless|alternate|silver-omitted|native-cost/.test(mode)&&!mode.includes('late-copper')?'贯':'两',
    grain:'石',cloth:'匹'
@@ -1499,11 +1517,11 @@ async function run(mode){
    characters:[{id:'player',name:'本位',isPlayer:true,faction:'甲方',factionId:'fa',alive:true},
      ...((mode.startsWith('rejection-day-')||mode.startsWith('appoint-day-'))?[{id:'day-memorial-author',name:'本地陈疏者',faction:'甲方',
        factionId:'fa',alive:true,loyalty:60,stress:5}]:[])],
-   factions:[{id:'fa',name:'甲方',isPlayer:true,leader:'本位',leaderId:'player'}],...(salary||{}),...(central||{}),...(song||{}),...(officialTax||{}),...(mint||{}),...(journey||{})});
+   factions:[{id:'fa',name:'甲方',isPlayer:true,leader:'本位',leaderId:'player'}],...(salary||{}),...(central||{}),...(song||{}),...(officialTax||{}),...(mint||{}),...(journey||{}),...(privateDelivery||{})});
  await openFirstTitle(c);
  const g=c.GM,K=c.TM.Clock,T=c.TM.SimTime;
  if(denomination)assert.equal(g.guoku.unit.money,denomination.money);
- assert.equal(g.sid,song?.id||mint?.id||journey?.id||sid);assert.equal(g._tmTurnTiming,undefined);
+ assert.equal(g.sid,song?.id||mint?.id||journey?.id||privateDelivery?.id||sid);assert.equal(g._tmTurnTiming,undefined);
  assert.deepEqual([g.turn,T.now(g),g.clock.enabled],[1,0,true]);
  assert.deepEqual(await read(),before,'the actual ordinary title must not put anything before consent');
  assert.equal(c.SaveManager.configuredPhysicalParent(g),null);
@@ -1590,6 +1608,109 @@ async function run(mode){
    const show=desk.last();assert(desk.select(show,'联网裁判试办'));
    desk.click(show,'联网裁判试办');return desk.last();
  },label='确认联网试办本回合';
+ if(privateDelivery){
+   const {stationery,text:paperText}=require('./smoke-referee-courier-original-link');
+   const current=()=>c.GM,paper=()=>current().letters.find(x=>x.id==='tang21-letter-bai');
+   const author=privateDelivery.characters[1].name,body='本地仅递原回书：拜读诗札，谨祝早安。',unrelated='普通遣使的单独夹具正文，不进仅递件。';
+   c.__newui={game:{perspective:desk.perspective}};
+   c.renderGameState=no;c.enterGame=no;
+   const engineTimer=c.setTimeout,ui=stationery(c);
+   c.setTimeout=engineTimer; // Keep authoritative save deadlines and the world clock unfaked.
+   const button=label=>pick(ui.root,n=>n.tag?.startsWith('button')&&n.children.includes(label));
+   const textarea=()=>pick(ui.root,n=>n.tag==='textarea.lt-ta');
+   const at=d=>K.stepDay(current(),{silent:true,hasKey:false}).then(tick=>{
+     assert(tick.ok);assert.equal(T.now(current()),d);ui.events.get('clock:day')?.(tick);return tick;
+   });
+   c.fetch=(url,req)=>{const asset=offlineAsset(url,req);if(asset)return asset;unexpected++;throw Error('No outward provider or asset used');};
+   const asked=[];c.callAI=async(_system,prompt)=>{
+     // Observe the actual legacy intermediate call without allowing fetch.
+     const transcript=JSON.stringify([_system,prompt]);asked.push(transcript);
+     return '旧普通函的本地固定回执。';
+   };
+   assert(Math.abs(c._ltRouteKm('京兆府·长安','河南府·洛阳')-327.178753)<0.001);
+   const original=privateDelivery.openingLetters[0];
+   assert.equal(paper().content,original.content);assert.equal(paper().status,'delivered');
+   await ui.book.open(author);const respond=button('回书');assert(respond);
+   respond.props.onclick();assert(button('遣使'));
+   const only=button('只递回书，不求回函');
+   assert(only,'the actual authored letter shows the explicit extra send, not a new default');
+   if(mode==='tang-only-letter-stale'){
+     textarea().value=body;
+     c.P.conf.gameMode='strict_hist';
+     only.props.onclick();
+     assert.equal(current().letters.length,1);assert(!paper()._playerReplied);assert.equal(textarea().value,body);
+     assert.equal(asked.length+unexpected,0);
+     return console.log('PASS old compose control cannot change clock or send options when authority changed');
+   }
+   textarea().value=body;textarea().props.oninput?.();
+   const legacy=mode==='tang-only-letter-legacy';
+   (legacy?button('遣使'):only).props.onclick();
+   const id=current().letters.find(x=>x._replyingTo===original.id)?.id;
+   const row=()=>current().letters.find(x=>x.id===id);
+   assert(id&&row().fromId==='char-e75f49d9605e'&&row().toId==='char-4db0d950f314');
+   assert.equal(row()._replyExpected,legacy);assert.equal(!!row()._nativeOnlyLetter,!legacy);
+   assert.equal(row()._sentDay,1);assert.equal(row()._travelDays,12);assert.equal(row()._deliveryDay,13);
+   assert.equal(row().status,'traveling');assert(paper()._playerReplied);
+   if(!legacy){
+     assert(!c._ltPlayerRoute(current()).action(row()));assert(!c._ltPlayerRoute(current()).readable(row()));
+     assert(!c.getLocationPromptInjection().includes(body));
+     assert(await c.SaveManager.saveToSlot(1));assert(await c.SaveManager.loadFromSlot(1));
+     await ui.book.open(author);
+     assert.equal(row().status,'traveling');assert.equal(row()._nativeOnlyLetter.id,id);
+     const regular=ui.letters.send({targets:[author],content:unrelated,letterType:'personal',urgency:'normal',cipher:'none'});
+     assert(regular.ok,'unrelated natural letter remains an ordinary letter');
+     const own=pick(ui.root,n=>n.tag?.startsWith('button.lt-mi')&&paperText(n).includes(body));
+     assert(own,'the actual old sidebar lists the authored reply');
+     own.props.onclick();
+   }
+   for(let d=2;d<=12;d++)await at(d);
+   assert.equal(row().status,'traveling');assert.equal(asked.length,0);
+   let moved,oldFaction;
+   if(mode==='tang-only-letter-detour'){
+     moved=current().mapData.regions.find(x=>x.id==='虢州');oldFaction=moved.factionId;moved.factionId='另一方';
+   }
+   const landed=await at(13);
+   if(moved){
+     assert.equal(row().status,'traveling');assert(!row()._nativeOnlyLetterArrival);
+     c.letterDoctor();
+     assert.equal(row().status,'traveling');assert(!row()._nativeOnlyLetterArrival);
+     moved.factionId=oldFaction;
+     assert.equal((await at(14)).onlyLetterArrived,1);
+   }
+   if(!legacy){
+     const realDay=moved?14:13;
+     assert.equal(landed.onlyLetterArrived,moved?0:1);
+     assert.equal(row().status,'delivered');assert.equal(row().reply,'');assert.equal(row()._nativeOnlyLetterArrival.day,realDay);
+     assert.equal(unexpected,0);
+     if(moved)assert(asked.every(payload=>payload.includes(unrelated)&&!payload.includes(body)),
+       'manual doctor may service the independent old letter, never the held original');
+     else assert.equal(asked.length,0);
+     assert(!c.getLocationPromptInjection().includes(body));
+     assert(!JSON.stringify(current()._memoryArchiveFull||[]).includes(body));
+     assert(ui.letters.letter(id).statusText.includes('已交递'));
+     assert(paperText(ui.root).includes('已交递'),'actual displayed main mailbox reflects delivery');
+     assert(c.TM.Player.possess('char-4db0d950f314').ok);
+     const receiver=ui.letters.letter(id);
+     assert.equal(receiver.content,body);assert(!receiver.out);assert(!receiver.can.reply);
+     assert(c.TM.Player.possess(privateDelivery.characters[2].id).ok);
+     assert.equal(ui.letters.letter(id),null,'another character cannot read the private delivery');
+     assert(c.TM.Player.possess('char-e75f49d9605e').ok);
+     assert(await c.SaveManager.saveToSlot(1));assert(await c.SaveManager.loadFromSlot(1));
+     assert.equal(row()._nativeOnlyLetterArrival.day,realDay);
+   }else assert.equal(row().status,'traveling');
+   const startDay=T.now(current())+1;
+   for(let d=startDay;d<=30;d++)assert.equal((await at(d)).onlyLetterArrived,0);
+   if(legacy){
+     assert.equal(row().status,'returned','the old due-reply date has also passed by actual monthly delivery');
+     assert(asked.some(payload=>payload.includes(body)),'documented old reply pathway still runs its old fixed stub');
+   }else{
+     assert.equal(row().status,'delivered');assert.equal(row().reply,'');
+     assert.equal(asked.filter(payload=>payload.includes(unrelated)).length,1,'ordinary same-recipient old flow unaffected');
+     assert(asked.every(payload=>!payload.includes(body)),'same-recipient legacy call never receives the only-delivery body');
+   }
+   assert.equal(unexpected,0);
+   return console.log('PASS explicit native-Tang reply delivery, real date, account privacy and unchanged ordinary optional calling',mode);
+ }
  if(journey){
    c.__newui={game:{perspective:desk.perspective}};c.renderGameState=no;c.enterGame=no;
    judge=configuredDayJudge(c,0,1,'',1);

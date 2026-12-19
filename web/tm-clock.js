@@ -625,6 +625,11 @@
 
   // ── 统一 30 日月结（无密钥可跑、节首→节尾、失败整月原子回滚）──
   var _nativeOfficeArrivalTickets=new WeakMap(), _nativeMonthDebts=new WeakMap();
+  const _nativeLetterDays=new WeakMap();
+  function ownsNativeLetterDay(G,day,token){
+    const x=token&&_nativeLetterDays.get(token);
+    return !!(x&&_tickBusy&&G===_gm()&&x.game===G&&x.day===day&&day===_nowDay(G)&&x.gen===_loadGen());
+  }
   // This evidence lives only during the original synchronous levy write.
   const _nativeTaxRequests=new WeakMap();
   function nativeTaxAssessmentStart(G,request) {
@@ -1009,6 +1014,14 @@
       }
       var newBlocked = _collectNewBlocked(G, prevBlocked);
 
+      let onlyLetterArrived=0;
+      if(typeof global._ltDeliverOnlyLetterOnDay==='function'){
+        const token=Object.freeze({});
+        _nativeLetterDays.set(token,{game:G,day:toDay,gen:_loadGen()});
+        try { onlyLetterArrived=global._ltDeliverOnlyLetterOnDay(G,toDay,token); }
+        catch (_) { /* An unverified private letter remains pending. */ }
+        finally { _nativeLetterDays.delete(token); }
+      }
       // 3. 人物赶路 / 官职赴任任期 / 科举倒计时（按 1 日推进）
       if (TM.NPC && TM.NPC.Meetings && typeof TM.NPC.Meetings.beforeTravelAdvance === 'function') {
         try { TM.NPC.Meetings.beforeTravelAdvance(); }
@@ -1136,6 +1149,7 @@
         armiesMoved: armiesMoved,
         marchMoved: marchMoved,
         peopleArrived: peopleArrived,
+        onlyLetterArrived: onlyLetterArrived,
         newBlocked: newBlocked,
         newMailArrived: newMailArrived && G === _gm() && mailLoadGen === global._tmLoadGen,
         monthlyRan: monthlyRan,
@@ -1285,7 +1299,7 @@
     stepDay: stepDay,
     runMonthlySettlement: runMonthlySettlement,
     takeNativeOfficeArrival: takeNativeOfficeArrival,
-    nativeMonthPending: nativeMonthPending,nativeTaxAssessmentStart:nativeTaxAssessmentStart,
+    nativeMonthPending: nativeMonthPending,nativeTaxAssessmentStart:nativeTaxAssessmentStart,ownsNativeLetterDay:ownsNativeLetterDay,
     getInferenceWindow: getInferenceWindow,
     captureInferenceWindow: captureInferenceWindow,
     humanScheduleDay: humanScheduleDay,

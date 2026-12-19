@@ -486,8 +486,10 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
       tokenNote.textContent = type && type.token && !type.tokenHeld ? `未持${type.tokenLabel}，对方或疑而不从` : '';
       const secret = modePick.getValue() === 'secret_agent';
       if (secret && !agentSel.options.length) replaceChildren(agentSel, L.agents().map((a) => h('option', { value: a.name }, a.title ? `${a.name}（${a.title}）` : a.name)));
+      const only=replyTo&&!multi&&typePick.getValue()==='personal'&&urgPick.getValue()==='normal'&&
+        cipherPick.getValue()==='none'&&['normal','multi_courier'].includes(modePick.getValue())&&L.canDeliverOnly?.(replyTo);
       replaceChildren(bar, group('文书', typePick, tokenNote), group('缓急', urgPick), group('封缄', cipherPick), group('递送', modePick, secret ? agentSel : null),
-        slip(t.send, () => send(), '.go'));
+        slip(t.send, () => send(), '.go'),only ? slip('只递回书，不求回函',()=>send(null,paint,true)) : null);
       return;
     }
     const v = current && L.letter(current);
@@ -518,9 +520,10 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     clearTimeout(sealTimer);
     sealTimer = setTimeout(() => fold.classList.remove('sent'), 1500);
   }
-  function send(expected,paint) {
+  function send(expected,paint,deliveryOnly=false) {
     if (!opened || closing || mode!=='compose' || (expected && (expected!==documentReplyTicket || paint!==replyPaint)) ||
-        (documentReplyTicket && (expected!==documentReplyTicket || game.perspective?.()?.previewing))) return;
+        (documentReplyTicket && (expected!==documentReplyTicket || game.perspective?.()?.previewing))||
+        deliveryOnly&&(paint!==replyPaint||game.perspective?.()?.previewing||!L.canDeliverOnly?.(replyTo))) return;
     const names = multi ? [...picked] : person ? [person.name] : [];
     if (!names.length) { toast('请先在左列择定收信人'); return; }
     const plan = replyTo ? L.planChoices(replyTo) : null;
@@ -531,6 +534,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
       : { content, targets: names, replyingTo: replyTo || undefined, letterType: typePick.getValue(), urgency: urgPick.getValue(), cipher: cipherPick.getValue(),
         sendMode: modePick.getValue(), agent: modePick.getValue() === 'secret_agent' ? agentSel.value : '' };
     if (documentReplyTicket) opts.documentReplyTicket = documentReplyTicket;
+    if (deliveryOnly) opts.deliveryOnly=true;
     let r;
     try { r = L.send(opts); } catch (e) { toast(e.message); return; }
     if (!r.ok) return;                                    // 内核已以 toast 说明缘故
@@ -702,11 +706,12 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
   game.on('view:changed', syncWorld);
   game.on('game:left', () => { cancelOpening(false);resetState();clearDrawnLetter(); });
   game.on('clock:day', ev => {
-    if (!ev?.newMailArrived || !opened || closing || game.perspective?.()?.previewing) return;
+    if (!(ev?.newMailArrived||ev?.onlyLetterArrived) || !opened || closing || game.perspective?.()?.previewing) return;
     // Refresh arrival lists, not the open paper or its composer/draft.
     roster = L.contacts();
     renderLeft();
     if (mode==='read' || mode==='idle') renderRight();
+    if(ev?.onlyLetterArrived&&mode==='read'&&current&&L.letter(current)?.deliveryOnly){renderMeta();renderBar();}
   });
   game.on('game:advanced', () => {
     if (cancelOpening(true)) {resetState();clearDrawnLetter();return;}

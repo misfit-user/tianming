@@ -19,7 +19,7 @@ function stationery(c){
     qianzi(_,opts){let chosen=opts.value;return Object.assign(h('picker'),{getValue:()=>chosen,setValue:v=>chosen=v});}});
   c.document.querySelector=()=>null;
   const letters=vm.runInContext('(()=>{'+source('ui/adapter/letters.js')+'\n'+
-    'return {letter,send,offerDocumentReply,retireDocumentReply,planChoices,draft,setDraft,contacts,person,thread,inbox,'+
+    'return {letter,send,canDeliverOnly,offerDocumentReply,retireDocumentReply,planChoices,draft,setDraft,contacts,person,thread,inbox,'+
     'intercepted,routeAlerts,markRead,markAllRead,agents,act,reach,types,typeLabel,ciphers,URGENCY,SEND_MODES};})()',c);
   let reads=0;
   const mark=letters.markRead;
@@ -30,7 +30,7 @@ function stationery(c){
   const book=create({root,study:{onFrame:noop,setMemorialPaper:noop,setShot:noop},
     game:{letters,select:{date:()=>({text:'二月'})},perspective:()=>c.__newui.game.perspective(),on:(k,f)=>events.set(k,f)},
     profile:()=>({letters:t,desk:'案头',channels:[]})});
-  return {book,root,letters,reads:()=>reads};
+  return {book,root,letters,events,reads:()=>reads};
 }
 function button(n,label){
   if(n?.tag?.startsWith('button')&&n.children.includes(label))return n;

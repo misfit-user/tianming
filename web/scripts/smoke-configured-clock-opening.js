@@ -4123,6 +4123,16 @@ async function run(mode){
      const base=configuredDayJudge(c,earlier,monthDay,'',period),
        economics=()=>JSON.stringify([c.GM.guoku,c.GM.neitang,rows(c.GM),order(c.GM).receipt,reliefOrder(c.GM)]);
      const savedReal=economics();let archived=0;
+     const lateRelief=mixed&&(mode.endsWith('-late')||mode.endsWith('-late-both')),
+       lateWorks=mixed&&(mode.endsWith('-late-build')||mode.endsWith('-late-both')),
+       queuedBoth=mixed&&mode.endsWith('-queue-both');
+     if(queuedBoth){
+       const enqueue=c._aiQueue.enqueue.bind(c._aiQueue),first=wires;
+       c._aiQueue.enqueue=(work,...rest)=>enqueue(()=>{
+         if(wires===first+6){reliefInk().accessPolicy='ruler';source().accessPolicy='ruler';}
+         return work();
+       },...rest);
+     }
      judge=(packet,opts)=>{
        if(opts.id!=='referee-chronicle'||(!mixed&&(restricted||unproven)))return base(packet,opts);
        if(mixed){
@@ -4135,7 +4145,8 @@ async function run(mode){
          if(a){assert.match(a.fact,/第 30 日，丙州赈银首期净入/);assert(a.fact.includes(String(Number(realCredit.net.toFixed(8)))));}
          if(b){assert.match(b.fact,/第 30 日，甲州义仓.*工竣/);assert(!b.fact.includes(body));}
          if(a&&b)assert.notEqual(a.id,b.id);
-         if(mode.endsWith('late'))reliefInk().accessPolicy='ruler';
+         if(lateRelief)reliefInk().accessPolicy='ruler';
+         if(lateWorks)source().accessPolicy='ruler';
          const ids=summary.rows.map(x=>x.id).reverse();
          if(mode.endsWith('omitted'))ids.pop();
          if(mode.endsWith('duplicate'))ids[1]=ids[0];
@@ -4166,25 +4177,32 @@ async function run(mode){
      const final=await read();
      if(mixed){
        const badOrder=mode.endsWith('omitted')||mode.endsWith('duplicate');
-       assert.equal(unexpected,0);assert.equal(archived,badOrder?2:1);assert.equal(economics(),savedReal);
+       assert.equal(unexpected,0);assert.equal(archived,queuedBoth?0:badOrder?2:1);assert.equal(economics(),savedReal);
        if(badOrder)assert(desk.notices.some(([type,row])=>type==='kernel:toast'&&row.text.includes('仅保留已核原凭')));
-       if(['late','canonical'].some(k=>mode.endsWith(k))){
+       if(mode.endsWith('canonical')){
          assert.equal(archive().length+archiveRelief().length,0);
          assert.deepEqual(final.slice(0,2),previous.slice(0,2));
          return console.log('PASS neither receipt is filed when a true grant/works source or physical proof is invalid',mode);
        }
        assert.deepEqual(final[0].gameState,final[1].gameState);
        assert.deepEqual(clocks(final[0]),[2,30,30,3]);
-       assert.equal(archive().length,restricted?0:1);assert.equal(archiveRelief().length,jointSourceHidden?0:1);
-       if(!restricted&&!jointSourceHidden){
+       const hasWorks=!restricted&&!lateWorks&&!queuedBoth,hasRelief=!jointSourceHidden&&!lateRelief&&!queuedBoth;
+       assert.equal(archive().length,hasWorks?1:0);assert.equal(archiveRelief().length,hasRelief?1:0);
+       if(lateRelief||lateWorks||queuedBoth){
+         const tag=final[0].gameState.GM._aiMemory.at(-1)._refereeDayCloseout;
+         assert.equal(tag.kind,hasWorks?'granary-completion':hasRelief?'relief-arrival':'facets');
+         assert(!tag.pairedConstruction);
+         assert(desk.notices.some(([type,row])=>type==='kernel:toast'&&row.text.includes('部分旧史原据未采纳')));
+       }
+       if(hasWorks&&hasRelief){
          const note=c.GM._aiMemory.at(-1)._refereeDayCloseout;
          assert.equal(note.kind,'native-month-annals');assert.equal(note.receipt,credit().annal.receipt);
          assert.equal(note.pairedConstruction.receipt,mark(c.GM).annal.receipt);
          assert.equal(JSON.stringify(final[0].gameState.GM._aiMemory.at(-1)._refereeDayCloseout),JSON.stringify(note));
        }
        assert(await c.SaveManager.loadFromSlot(0));
-       assert.equal(archive().length,restricted?0:1);assert.equal(archiveRelief().length,jointSourceHidden?0:1);
-       if(!restricted&&!jointSourceHidden){
+       assert.equal(archive().length,hasWorks?1:0);assert.equal(archiveRelief().length,hasRelief?1:0);
+       if(hasWorks&&hasRelief){
          const rewrites=[credit().annal.receipt,mark(c.GM).annal.receipt],stock=economics();
          assert((await K.stepDay(c.GM,{silent:true})).ok);
          judge=configuredDayJudge(c,30,31,'',2);
@@ -4225,19 +4243,20 @@ async function run(mode){
            assert(shots.every(w=>!w.includes(book)&&!w.includes(grant)&&!w.includes(works)),'no broad archival replay after the one next window');
          }
        }
-       return console.log('PASS two real month-end sources have one independent historian and paired seal, each retaining its own original',mode);
+       return console.log('PASS actual paired post-month window archives only still-authorized receipt sources without refiling the original accounts',mode);
      }
      assert.equal(unexpected,0);assert.equal(archived,restricted||unproven?0:1);
      assert.equal(economics(),savedReal,
        'later history never repeats the genuine earlier project charge or month work');
-     if(mode.endsWith('late')||mode.endsWith('canonical')){
+     if(mode.endsWith('canonical')){
        assert.equal(archive().length,0);assert.deepEqual(final.slice(0,2),previous.slice(0,2));
        return console.log('PASS later source or completion detail changes prevent the history write, not the completed native works',mode);
      }
      assert.deepEqual(final[0].gameState,final[1].gameState);assert.deepEqual(clocks(final[0]),[3,60,60,4]);
-     assert.equal(archive().length,restricted||unproven?0:1);
+     const count=restricted||unproven||mode.endsWith('late')?0:1;
+     assert.equal(archive().length,count);
      assert(await c.SaveManager.loadFromSlot(0));
-     assert.equal(archive().length,restricted||unproven?0:1);
+     assert.equal(archive().length,count);
      if(archive().length){
        assert.equal(archive()[0].when,'第 60 日');
        const portable=c.TM.Referee.PublicHistory.portableWorld(final[0].gameState.GM);
@@ -4577,18 +4596,18 @@ async function run(mode){
      assert.equal(unexpected,0);assert.equal(stories,noHistory?0:1);
      assert.equal(JSON.stringify([c.GM.guoku,c.GM.transferOrders,c.GM.adminHierarchy,c.GM.activeDisasters,c.GM.neitang]),beforeFlow,
        'recording or refusing the first credit cannot debit or credit anything');
-     if(late||badCanonical){
+     if(badCanonical){
        assert.deepEqual(result.slice(0,2),pair.slice(0,2));assert.equal(archive().length,0);
        assert.equal(c.GM.clock.inferenceSeq,1);
        return console.log('PASS invalidated original arrival prevents only the attempted sealing, not the actual native credit',mode);
      }
      assert.deepEqual(result[0].gameState,result[1].gameState);assert.deepEqual(clocks(result[0]),[2,30,30,2]);
-     assert.equal(note().kind,noHistory?'facets':'relief-arrival');assert.equal(archive().length,noHistory?0:1);
+     assert.equal(note().kind,noHistory||late?'facets':'relief-arrival');assert.equal(archive().length,noHistory||late?0:1);
      const physical=result[0].gameState.GM;
      assert.equal(order(physical).deliveredAmount,credit.net);assert.equal(order(physical).status,'transit');
      c.renderGameState=no;c.enterGame=no;
-     assert(await c.SaveManager.loadFromSlot(0));assert.equal(archive().length,noHistory?0:1);
-     if(!noHistory){
+     assert(await c.SaveManager.loadFromSlot(0));assert.equal(archive().length,noHistory||late?0:1);
+     if(!noHistory&&!late){
        assert.equal(archive()[0].when,'第 30 日');
        const portable=c.TM.Referee.PublicHistory.portableWorld(physical);
        assert(!reached(portable)?.annal,'a portable copy cannot inherit a local historian seal');

@@ -493,7 +493,8 @@
       wireLimitReached:configured.limitReached}:null;
     if (txn && txn.committed) return {ok:true, state:'committed', turn:s.turn,...wire,
       ...(configured?.clockPhase?.annalReceiptOnly?{annalReceiptOnly:true}:{}),
-      ...(configured?.clockPhase?.closeoutReceiptOnly?{closeoutReceiptOnly:true}:{})};
+      ...(configured?.clockPhase?.closeoutReceiptOnly?{closeoutReceiptOnly:true}:{}),
+      ...(configured?.clockPhase?.monthHistoryWithheld?{monthHistoryWithheld:true}:{})};
     if (txn && txn.superseded) return {ok:false, state:'superseded', turn:s.turn};
     if (txn && txn.saveWriteUnconfirmed) return {ok:false, state:'unconfirmed', turn:s.turn,...wire};
     // 原恢复已复原两份对象并提升加载代次。明确回滚优先于过期的执行租约。
@@ -1007,11 +1008,10 @@
     const previous=neutral&&db?.configuredDayProjectMemory?.(chosen.archiveFence);
     const earlierReview=neutral&&db?.configuredDayReviewMemory?.(chosen.archiveFence);
     const funding=neutral&&chosen.reliefArrival&&db?.configuredDayReliefFunding?.(chosen.archiveFence);
-    const reliefArrival=funding&&R.ReliefGrant.arrivalCandidate(ref.g,chosen.rolled,funding,chosen.reliefArrival);
+    let reliefArrival=funding&&R.ReliefGrant.arrivalCandidate(ref.g,chosen.rolled,funding,chosen.reliefArrival);
     const previousWorks=neutral&&chosen.granaryCompletion&&db?.configuredDayGranaryCompletion?.(chosen.archiveFence);
-    const completion=previousWorks&&TM.BuildingOrders.granaryCompletionCandidate(ref.g,chosen.rolled,previousWorks,chosen.granaryCompletion);
-    if(chosen.granaryCompletion&&!completion||chosen.granaryCompletion&&chosen.reliefArrival&&!reliefArrival)
-      throw message('REFEREE_SOURCE_CHANGED','待成史的原月结实账未能与原双槽互证，未送模型。');
+    let completion=previousWorks&&TM.BuildingOrders.granaryCompletionCandidate(ref.g,chosen.rolled,previousWorks,chosen.granaryCompletion);
+    if(chosen.granaryCompletion&&!completion||chosen.reliefArrival&&!reliefArrival)phase.monthHistoryWithheld=true;
     const remembered=previous?api?.dayMemory(ref.g,previous):null;
     if(phase.rollRead&&(!remembered||!previous.rollover))
       throw message('REFEREE_SOURCE_CHANGED','上期项目的原月结或双槽记要已变，未送模型。');
@@ -1294,15 +1294,15 @@
       if(remembered&&api.dayMemory(ref.g,previous)!==remembered||
          recalled&&TM.Timeline.configuredDayReviewMemory(ref.g,earlierReview)!==recalled)
         throw message('REFEREE_SOURCE_CHANGED','前一日窗的公开记要已失去原据。');
-      if(reliefArrival){
-        const retained=scope.reliefArrivalAnnal?R.ReliefGrant.arrivalRetained(ref.g,reliefArrival,scope.reliefArrivalAnnal):
-          JSON.stringify(R.ReliefGrant.arrivalCandidate(ref.g,chosen.rolled,funding,chosen.reliefArrival))===JSON.stringify(reliefArrival);
-        if(!retained)throw message('REFEREE_SOURCE_CHANGED','赈银首期实到原据已变，未交史馆。');
+      // These are optional readings of already settled accounts, not
+      // this window's writers. Withdrawal removes only that old fact.
+      if(reliefArrival&&!scope.reliefArrivalAnnal&&
+         JSON.stringify(R.ReliefGrant.arrivalCandidate(ref.g,chosen.rolled,funding,chosen.reliefArrival))!==JSON.stringify(reliefArrival)){
+        reliefArrival=null;phase.monthHistoryWithheld=true;
       }
-      if(completion){
-        const retained=scope.granaryCompletionAnnal?TM.BuildingOrders.granaryCompletionRetained(ref.g,completion,scope.granaryCompletionAnnal):
-          JSON.stringify(TM.BuildingOrders.granaryCompletionCandidate(ref.g,chosen.rolled,previousWorks,chosen.granaryCompletion))===JSON.stringify(completion);
-        if(!retained)throw message('REFEREE_SOURCE_CHANGED','义仓工竣原据已变，未交史馆。');
+      if(completion&&!scope.granaryCompletionAnnal&&
+         JSON.stringify(TM.BuildingOrders.granaryCompletionCandidate(ref.g,chosen.rolled,previousWorks,chosen.granaryCompletion))!==JSON.stringify(completion)){
+        completion=null;phase.monthHistoryWithheld=true;
       }
       if(ruling){
         const retained=scope.caseStory?TM.Timeline.configuredDayRulingAnnalRetained(ref.g,ruling,scope.caseStory):
@@ -1310,7 +1310,7 @@
         if(!retained)throw message('REFEREE_SOURCE_CHANGED','待入史的真人原批已失去原据。');
       }
     }catch(error){wireError=error;throw error;}};
-    async function send(conv,opts,stage='judge'){
+    async function send(conv,opts,stage='judge',checkMaterial){
       beforeWire();
       let recalledCivil=false;
       const first=neutral&&!chosen.rolled&&!chosen.verdict&&!chosen.daySong&&!ruling&&!remembered&&!recalled&&
@@ -1327,7 +1327,7 @@
         return ()=>ready.map(f=>f?.()).filter(Boolean).join('\n');
       },_configuredDayRecallSent:()=>{recalledCivil=true;}}:opts;
       const packet=neutral&&stage==='judge'?withoutCivilPrelude(conv,docket):conv;
-      let reply=await configuredCall(ref,packet,wireOpts,beforeWire);
+      let reply=await configuredCall(ref,packet,wireOpts,checkMaterial?()=>{beforeWire();checkMaterial();}:beforeWire);
       if(recalledCivil)reply=neutralRecapAnswer(reply,allowed,covered);
       beforeWire();
       const terminal=rejectedConfiguredProvider(ref,reply,stage);
@@ -1389,22 +1389,37 @@
     // Retain the actual five-face closeout and any separately pre-signed
     // local consequence, not a made-up entry or made-up historian response.
     // The real rollover and the named historic choice keep their prior path.
-    if(visible.length||chosen.rolled||chosen.daySong){
+    if(visible.length||chosen.rolled&&!phase.monthHistoryWithheld||chosen.daySong){
       const opts={id:'referee-chronicle',maxTokens:160,temperature:0,signal:ref.signal};
-      const order=await send(summaryFor(ref,{visible}),opts,'chronicle');
-      if(order?.ok!==true)throw message('REFEREE_STORY_UNVERIFIED','未能取得本日窗的史官答复。');
-      let selected=parseOrder(orderCandidate(order),visible);
-      // Presentation cannot undo an independently checked judgment. Offer
-      // one fresh, tool-free correction, never recirculate rejected prose.
-      // An approved web relay can consume a second wire attempt.
-      if(!selected&&visible.length&&chosen.wireLimit-chosen.wireAttempts>=(chosen.relay?2:1)){
-        const again=await send(summaryFor(ref,{visible},true),
-          {...opts,maxRetries:0,retryBudget:global._aiCreateRetryBudget({maxAttempts:1})},'chronicle');
-        selected=parseOrder(orderCandidate(again),visible);
+      const included=[reliefArrival,completion].filter(Boolean);
+      const changed=()=>included.some(row=>row!==reliefArrival&&row!==completion);
+      let withheld=false;
+      const wireMaterial=()=>{
+        if(!changed())return;
+        withheld=true;
+        throw message('AI_STALE_WORLD','本次史官待送材料中有过往原据已撤回，未交旧文。');
+      };
+      async function compile(correction=false){
+        try{
+          return await send(summaryFor(ref,{visible},correction),correction?
+            {...opts,maxRetries:0,retryBudget:global._aiCreateRetryBudget({maxAttempts:1})}:opts,'chronicle',wireMaterial);
+        }catch(error){
+          if(!withheld)throw error;
+          beforeWire(); // Do not confuse a true change in current write authority with a withheld old fact.
+          return null;
+        }
+      }
+      const order=await compile();
+      if(!withheld&&order?.ok!==true)throw message('REFEREE_STORY_UNVERIFIED','未能取得本日窗的史官答复。');
+      let selected=!changed()&&parseOrder(orderCandidate(order),visible);
+      // One tool-free correction if there is still valid material and budget;
+      // an approved relay can consume the second physical wire attempt.
+      if(!selected&&!changed()&&visible.length&&chosen.wireLimit-chosen.wireAttempts>=(chosen.relay?2:1)){
+        const again=await compile(true);
+        selected=!changed()&&parseOrder(orderCandidate(again),visible);
       }
       phase.annalReceiptOnly=!selected;
-      // The ordinary native proof writers below still revalidate their raw
-      // sources; no requested style or returned text can be saved as fact.
+      // Only the still valid sources below can get original annal marks.
     }
     if(project){
       const p=proof();

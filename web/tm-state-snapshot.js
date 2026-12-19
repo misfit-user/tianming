@@ -442,6 +442,10 @@
     }
     for(const method of Array.isArray(g._refereeLessons)?g._refereeLessons:[])
       if(method?.schema===2&&method.route==='native-day-quota')add('day-quota-method',method,method.turn);
+    for(const manuscript of Array.isArray(g._refereeDayBodies)?g._refereeDayBodies:[]){
+      const stamp=manuscript?._refereeDayCloseout;
+      if(manuscript?.schema===1&&stamp?.compilation)add('native-day-book',stamp,manuscript.turn);
+    }
     return keys.size ? {campaign:g._campaignId,sid:g.sid,parent:g._timelineId,turn:g.turn,source,keys} : null;
   }
   async function bindNativeOriginalsAtLoad(g, origin, current) {

@@ -429,12 +429,12 @@
     const header=previousOnly?'【前窗已核民生·仅作前情】':'【原档已核民生·只读】';
     return ()=>current()?header+view.map(x=>x.text).join(' ')+' 这些原政策仍在效，不是本次新指令，不另登记或记为今日新办。':'';
   }
-  function nativeMonthNote(g,sequence){
+  const nativeDayIndex=(g,sequence)=>n=>n?.id==='referee-day-closeout:'+sequence||
+    n?._refereeDayCloseout?.campaign===g?._campaignId&&n?._refereeDayCloseout?.sequence===sequence;
+  function nativeMonthNote(g,sequence,row=one(g?._aiMemory,nativeDayIndex(g,sequence))){
     const clock=g?.clock;
     if(!Number.isSafeInteger(sequence)||sequence<1||!Number.isSafeInteger(clock?.inferenceSeq)||
        clock.inferenceSeq<sequence)return null;
-    const row=one(g._aiMemory,n=>n?.id==='referee-day-closeout:'+sequence||
-      n?._refereeDayCloseout?.campaign===g._campaignId&&n?._refereeDayCloseout?.sequence===sequence);
     const memo=row?._refereeDayCloseout,day=memo?.toDay,turn=row?.turn;
     if(memo?.schema!==1||row.id!=='referee-day-closeout:'+sequence||
        memo.sequence!==sequence||memo.campaign!==g._campaignId||
@@ -477,19 +477,61 @@
       from:memo.fromDay,text,proof:JSON.stringify([common,source.matter,source.receipt,proof])
     }));
   }
+  function nativeMonthComposition(note){
+    const recipe=note?.memo.compilation;
+    if(!sourceIsUnrestricted(recipe)||!['annal','plain'].includes(recipe.style)||!Array.isArray(recipe.order))return null;
+    const refs=nativeMonthReferences(note),order=recipe.order;
+    return refs.length&&order.length===refs.length&&new Set(order).size===order.length&&
+      order.every(id=>typeof id==='string'&&refs.some(({source})=>source.receipt===id))?{refs,recipe}:null;
+  }
+  // Formal folios retain only the independently checked arrangement and
+  // original references. Keep their index separate from the short prompt bank.
+  const nativeDayBookLimit=64;
+  function fileNativeDayBody(g,row){
+    const sequence=row?._refereeDayCloseout?.sequence,book=g?._refereeDayBodies;
+    if(g!==global.GM||!row||g.clock?.inferenceSeq!==sequence||book!=null&&!Array.isArray(book)||
+       one(g._aiMemory,nativeDayIndex(g,sequence))!==row||rows(book).some(nativeDayIndex(g,sequence)))return null;
+    const note=nativeMonthNote(g,sequence,row),material=nativeMonthComposition(note);
+    if(!material||note.day!==g.clock.lastInferenceDay||note.turn!==g.turn||note.memo.timeline!==g._timelineId||
+       nativeMonthSources(g,note,material.refs).length!==material.refs.length)return null;
+    const entry=Object.freeze({schema:1,id:row.id,turn:row.turn,_refereeDayCloseout:row._refereeDayCloseout});
+    g._refereeDayBodies=rows(book).slice(1-nativeDayBookLimit).concat(entry);
+    return entry;
+  }
+  function nativeDayBodyRetained(g,entry,saved){
+    const sequence=entry?._refereeDayCloseout?.sequence;
+    function same(world){
+      const e=one(world._refereeDayBodies,nativeDayIndex(world,sequence));
+      return !!e&&world._timelineId===entry._refereeDayCloseout.timeline&&JSON.stringify(e)===JSON.stringify(entry);
+    }
+    return !!entry&&g===global.GM&&same(g)&&(saved===undefined||same(saved));
+  }
+  function archivedDayNote(g,sequence,book){
+    const match=nativeDayIndex(g,sequence),filed=book.filter(match);
+    // An older genuine short-bank-only body remains readable until that
+    // note ages out. Do not try to infer a missing old composition.
+    if(!filed.length)return nativeMonthNote(g,sequence);
+    const row=filed.length===1&&filed[0],note=row?.schema===1&&nativeMonthNote(g,sequence,row);
+    if(!note||note.memo.timeline!==g._timelineId&&
+       !global.StateSnapshot?.ownsNativeOriginal?.(g,'native-day-book',note.memo,note.turn))return null;
+    const recent=rows(g._aiMemory).filter(match);
+    if(!recent.length)return g.clock.inferenceSeq-sequence>=20?note:null;
+    return recent.length===1&&nativeMonthNote(g,sequence,recent[0])&&recent[0].turn===row.turn&&
+       JSON.stringify(recent[0]._refereeDayCloseout)===JSON.stringify(note.memo)?note:null;
+  }
   function readNativeDayBodies(g){
     const TM=global.TM;
     if(g!==global.GM||!g?.running||g.busy||g._endTurnBusy||g._endTurnCommitPending||g._loadHydrationPending||
        g._clockMonthlyBusy||global._tmActiveLoadTransaction||global._tmWorldRollbackActive||
        global.__newui?.game?.perspective?.()?.previewing!==false||TM.RefereeRehearsalStorage?.name||
        R.Rehearsal?.partition?.()||TM.Endturn?.SaveReconcile?.archiveWritesBlocked?.())return [];
-    const seqs=new Set(rows(g._aiMemory).filter(r=>r?._refereeDayCloseout?.compilation).map(r=>r._refereeDayCloseout.sequence));
+    const book=rows(g._refereeDayBodies);
+    const seqs=new Set(book.concat(rows(g._aiMemory)).filter(r=>r?._refereeDayCloseout?.compilation)
+      .map(r=>r._refereeDayCloseout.sequence));
     return [...seqs].flatMap(sequence=>{
-      const note=nativeMonthNote(g,sequence),recipe=note?.memo.compilation;
-      if(!sourceIsUnrestricted(recipe)||!['annal','plain'].includes(recipe.style)||!Array.isArray(recipe.order))return [];
-      const refs=nativeMonthReferences(note),order=recipe.order;
-      if(!refs.length||order.length!==refs.length||new Set(order).size!==order.length||
-         !order.every(id=>typeof id==='string'&&refs.some(({source})=>source.receipt===id)))return [];
+      const note=archivedDayNote(g,sequence,book),material=nativeMonthComposition(note);
+      if(!material)return [];
+      const {refs,recipe}=material,order=recipe.order;
       const facts=new Map(nativeMonthSources(g,note,refs).map(row=>[row.source.receipt,row]));
       const body=order.flatMap(id=>{
         const r=facts.get(id);
@@ -498,7 +540,7 @@
         return [recipe.style==='annal'?'【'+label+'】'+r.text:r.text];
       }).join('\n');
       return body?[{id:'referee-day-text:'+sequence,day:note.day,turn:note.turn,body}]:[];
-    }).sort((a,b)=>b.day-a.day).slice(0,20);
+    }).sort((a,b)=>b.day-a.day).slice(0,nativeDayBookLimit);
   }
   function hasNativeMonthRecap(g){
     return g?.clock?.lastMonthlyDay===g?.clock?.lastInferenceDay&&nativeMonthRecapRows(g,g?.clock?.inferenceSeq).length>0;
@@ -1052,7 +1094,7 @@
       replace('_refereeLessons',g._refereeLessons.filter(r=>r?.route!=='native-day-quota'));
     const localKeys=['_refereePublicCarry','_refereePublicFailures'];
     if(!retainDayProject)localKeys.push('_refereeDayProjectReceipt');
-    if(!retainDayProject||!retainNativeAnnals)localKeys.push('_refereeMonthSchoolCarry');
+    if(!retainDayProject||!retainNativeAnnals)localKeys.push('_refereeMonthSchoolCarry','_refereeDayBodies');
     for(const key of localKeys)if(Object.hasOwn(g,key)){
       if(out===g)out={...g};
       delete out[key];
@@ -1155,6 +1197,6 @@
       global.TM.PoliticalActions?.hasRefereeCustody(p))out.add(p.sourceId+':0');
     return out;
   }
-  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,stripNativeAnnalProofs,hasConfiguredQuotaAudit,withdrawConfiguredQuotaAudits,isCourierReply,isCourierReplyCue,restrictedActions,privateAnnal,stagePersonal,personalRetained,readPersonal,sourceIsUnrestricted,stageNativeCivilAnnal,nativeCivilAnnalRetained,readNativeCivilAnnals,stageNativeOfficeAnnal,retainedNativeOfficeAnnal,readNativeOfficeAnnals,hasLegacyCivilRecall,legacyCivilArchiveProof,prepareLegacyCivilRecall,hasNativeMonthRecap,nativeMonthRecapRows,readNativeDayBodies,prepareNativeMonthRecap,hasPendingReliefRecap,preparePendingReliefRecap,collectNativeSalary,nativeSalaryOffer,stageNativeSalary,retainedNativeSalary,readNativeSalaryAnnals,collectNativeCentralMonth,nativeCentralOffer,stageNativeCentralMonth,retainedNativeCentralMonth,readNativeCentralMonths,collectNativeLandLevy,readNativeLandLevy,collectNativeMintMonth,captureNativeMintCredit,nativeMintOffer,
+  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,stripNativeAnnalProofs,hasConfiguredQuotaAudit,withdrawConfiguredQuotaAudits,isCourierReply,isCourierReplyCue,restrictedActions,privateAnnal,stagePersonal,personalRetained,readPersonal,sourceIsUnrestricted,stageNativeCivilAnnal,nativeCivilAnnalRetained,readNativeCivilAnnals,stageNativeOfficeAnnal,retainedNativeOfficeAnnal,readNativeOfficeAnnals,hasLegacyCivilRecall,legacyCivilArchiveProof,prepareLegacyCivilRecall,hasNativeMonthRecap,nativeMonthRecapRows,fileNativeDayBody,nativeDayBodyRetained,readNativeDayBodies,prepareNativeMonthRecap,hasPendingReliefRecap,preparePendingReliefRecap,collectNativeSalary,nativeSalaryOffer,stageNativeSalary,retainedNativeSalary,readNativeSalaryAnnals,collectNativeCentralMonth,nativeCentralOffer,stageNativeCentralMonth,retainedNativeCentralMonth,readNativeCentralMonths,collectNativeLandLevy,readNativeLandLevy,collectNativeMintMonth,captureNativeMintCredit,nativeMintOffer,
     stageNativeMintMonth,retainedNativeMintMonth,readNativeMintMonths};
 })(typeof window!=='undefined'?window:globalThis);

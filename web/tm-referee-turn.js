@@ -1580,6 +1580,7 @@
       throw message('REFEREE_TRIAL_CLOCK','原日窗在封存前已改变。');
     chosen.clockPhase.staged=true;
     ctx.meta.clockInferenceMarked=true;
+    if(compilation)scope.nativeDayBody=R.PublicHistory.fileNativeDayBody(ref.g,scope.note);
     beforeWire();
   }
   async function run(ctx) {
@@ -1874,6 +1875,8 @@
       if(!TM.Clock.matchesInferenceWindow(ref.g,ref.configured.clockWindow,true,canonical)||
          !matchesDayNote(ref.g,day.note)||canonical&&!matchesDayNote(canonical,day.note))
         throw message('REFEREE_MEMO_INVALID','日窗封存前丢失本窗核阅记要或原日序，不提交。');
+      if(day.nativeDayBody&&!R.PublicHistory.nativeDayBodyRetained(ref.g,day.nativeDayBody,canonical))
+        throw message('REFEREE_MEMO_INVALID','月结史册候写与本窗编次不符，不冒认该正文已封。');
       if(ref.configured.verdict&&(!ref.configured.choice.applied||!day.localVerdictProof||
          global._memConfiguredDayVerdictPersistence?.(ref.g,ref.turn,ref.configured.verdict)!==day.localVerdictProof||
          canonical&&global._memConfiguredDayVerdictPersistence?.(canonical,ref.turn,ref.configured.verdict)!==day.localVerdictProof))

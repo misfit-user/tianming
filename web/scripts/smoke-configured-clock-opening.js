@@ -4152,7 +4152,8 @@ async function run(mode){
      if(unproven)delete order(c.GM)._nativeGranaryCompletion;
      const archiveRelief=()=>catalog().filter(x=>x.type==='赈银原据入史'),
        monthBook=()=>catalog().filter(x=>x.type==='日窗实录正文'),jointSourceHidden=mixed&&mode.endsWith('relief-private');
-     const styled=mode.includes('-book-'),plain=mode.endsWith('-book-plain');
+     const bookCanonical=mode.endsWith('-book-canonical'),styled=mode.includes('-book-')&&!bookCanonical,
+       plain=mode.endsWith('-book-plain');
      assert.equal(monthBook().length,0);
      if(jointSourceHidden)reliefInk().accessPolicy='ruler';
      const realCredit=mixed?structuredClone(credit()):null;
@@ -4202,10 +4203,17 @@ async function run(mode){
        if(mode.endsWith('late'))source().accessPolicy='ruler';
        return answer(JSON.stringify({order:[item.id],style:'annal'}));
      };
+     let changedPhysicalBody=false;
      if(mode.endsWith('canonical')){
        const save=db.saveManyAtomic;
        db.saveManyAtomic=function(...args){
-         for(const x of args[0])rows(x.gameState.GM)[0].appliedTurn--;
+         for(const x of args[0]){
+           const G=x.gameState.GM;
+           if(!bookCanonical){rows(G)[0].appliedTurn--;continue;}
+           const row=G._refereeDayBodies[0],note=row._refereeDayCloseout;
+           G._refereeDayBodies[0]={...row,_refereeDayCloseout:{...note,compilation:{...note.compilation,style:'plain'}}};
+           changedPhysicalBody=true;
+         }
          return save.apply(this,args);
        };
      }
@@ -4221,7 +4229,8 @@ async function run(mode){
        assert.equal(unexpected,0);assert.equal(archived,queuedBoth?0:badOrder?2:1);assert.equal(economics(),savedReal);
        if(badOrder)assert(desk.notices.some(([type,row])=>type==='kernel:toast'&&row.text.includes('仅保留已核原凭')));
        if(mode.endsWith('canonical')){
-         assert.equal(archive().length+archiveRelief().length,0);
+         if(bookCanonical)assert(changedPhysicalBody,'the real dual-slot write received the detached body mismatch');
+         assert.equal(archive().length+archiveRelief().length+monthBook().length,0);
          assert.deepEqual(final.slice(0,2),previous.slice(0,2));
          return console.log('PASS neither receipt is filed when a true grant/works source or physical proof is invalid',mode);
        }
@@ -4251,7 +4260,10 @@ async function run(mode){
          }
          view.hide();
        }
-       if(badOrder||lateRelief||lateWorks||queuedBoth)assert.equal(monthBook().length,0,'a neutral fallback is not a composed historian body');
+       if(badOrder||lateRelief||lateWorks||queuedBoth){
+         assert.equal(monthBook().length,0,'a neutral fallback is not a composed historian body');
+         assert.equal(final[0].gameState.GM._refereeDayBodies?.length||0,0);
+       }
        if(lateRelief||lateWorks||queuedBoth){
          const tag=final[0].gameState.GM._aiMemory.at(-1)._refereeDayCloseout;
          assert.equal(tag.kind,hasWorks?'granary-completion':hasRelief?'relief-arrival':'facets');
@@ -4284,7 +4296,8 @@ async function run(mode){
          }
        }
        if(hasWorks&&hasRelief){
-         const rewrites=[credit().annal.receipt,mark(c.GM).annal.receipt],stock=economics();
+         const rewrites=[credit().annal.receipt,mark(c.GM).annal.receipt],stock=economics(),
+           fullCopy=styled?monthBook()[0]?.body:'';
          assert((await K.stepDay(c.GM,{silent:true})).ok);
          judge=configuredDayJudge(c,30,31,'',2);
          const recap=mode.includes('-recall-'),masked=mode.endsWith('-recall-limit'),queuedMask=mode.endsWith('-recall-queued'),
@@ -4308,6 +4321,38 @@ async function run(mode){
          if(styled){
            assert.equal(monthBook().length,1,'archive正文 is not limited to the immediately following prompt');
            assert(await c.SaveManager.loadFromSlot(0));assert.equal(monthBook().length,1);
+         }
+         if(mode.endsWith('-book-aging')){
+           const seq=credit().annal.sequence,transferred=credit().net,charged=JSON.stringify(order(c.GM).receipt);
+           observeCivilWire=(data,wire)=>{
+             assert(data.tools?.length,'a retained chronicle is never sent to a new historian');
+             assert.doesNotMatch(wire,/赈银首期净入|义仓据原营造单工竣/);
+           };
+           for(let d=32;d<=51;d++){
+             assert((await K.stepDay(c.GM,{silent:true,hasKey:false})).ok,'actual native day '+d);
+             judge=configuredDayJudge(c,d-1,d,'',2);
+             page=open();assert(desk.select(page,label),text(page.opts.content));await desk.click(page,label);
+             assert.equal(c.GM.clock.lastInferenceDay,d);
+           }
+           assert(!c.GM._aiMemory.some(n=>n._refereeDayCloseout?.sequence===seq),
+             'the real short-memory writing ring aged out that original note');
+           assert.equal(monthBook()[0]?.body,fullCopy,'a legitimate composed chapter must outlive unrelated short notes');
+           let physical=await read();assert.deepEqual(clocks(physical[0]),[2,51,51,24]);
+           assert.deepEqual(physical[0].gameState,physical[1].gameState);
+           for(let twice=0;twice<2;twice++){assert(await c.SaveManager.loadFromSlot(0));assert.equal(monthBook()[0]?.body,fullCopy);}
+           assert.equal(credit().net,transferred);assert.equal(JSON.stringify(order(c.GM).receipt),charged);
+           const entry=c.GM._refereeDayBodies[0];
+           c.GM._refereeDayBodies.push(structuredClone(entry));assert.equal(monthBook().length,0);
+           c.GM._refereeDayBodies.pop();assert.equal(monthBook()[0]?.body,fullCopy);
+           reliefInk().accessPolicy='ruler';assert.doesNotMatch(monthBook()[0]?.body||'',/丙州|赈银/);
+           assert.match(monthBook()[0]?.body||'',/工竣/);
+           source().accessPolicy='ruler';assert.equal(monthBook().length,0);
+           let exported;c.TM.fileExport={saveJsonParts(parts){exported=parts.join('');return Promise.resolve({mode:'download'});}};
+           await c.SaveManager.exportSave(0);
+           const portable=JSON.parse(exported).gameState.GM;
+           assert(!portable._refereeDayBodies&&!portable._aiMemory.some(n=>n._refereeDayCloseout));
+           assert.equal(portable.transferOrders.find(x=>x.id===reliefOrder(c.GM).id).deliveredAmount,transferred);
+           assert.deepEqual(await read(),physical,'archive reads, withdrawal in the live view and export never rewrite either original slot');
          }
          if(recap){
            assert.equal(shots.length,6,'existing five faces and completion only; no extra memory call');

@@ -409,7 +409,8 @@ async function run(mode){
    }
    await desk.click(page,label);
    const result=await read();
-   if(mode!=='review-read-positive'){
+   const recap=mode.startsWith('review-read-recap-');
+   if(mode!=='review-read-positive'&&!recap){
      assert.deepEqual(result.slice(0,2),state.slice(0,2));
      assert.equal(c.GM.clock.inferenceSeq,0);assert(pending(c.GM));assert.equal(stamp(c.GM),undefined);
      assert.equal(JSON.stringify(original(c.GM)),beforeComplaint);assert.equal(unexpected,0);
@@ -427,18 +428,75 @@ async function run(mode){
      assert.equal(G.corruption.history.exposedCases.length,0);
    }
    const signed=JSON.stringify(stamp(c.GM));
-   c.renderGameState=no;c.enterGame=no;assert(await c.SaveManager.loadFromSlot(0));
+   const manual=mode==='review-read-recap-manual';
+   if(manual)assert(await c.SaveManager.saveToSlot(1));
+   c.renderGameState=no;c.enterGame=no;assert(await c.SaveManager.loadFromSlot(manual?1:0));
    assert.equal(JSON.stringify(stamp(c.GM)),signed);assert(!pending(c.GM));
    assert(!c.TM.Timeline.openCaseReviewView(c.GM,review.original.id));
    assert((await K.stepDay(c.GM,{silent:true})).ok);
+   if(manual){
+     page=open();assert(!desk.select(page,label),'manual copy of receipt lacks exact paired configured authority');
+     assert.equal(wires,10);
+     return console.log('PASS manual save may retain receipt but cannot authorize adjacent recall');
+   }
+   if(mode==='review-read-recap-unpaired'){
+     const saved=structuredClone(result[0].gameState);stamp(saved.GM).receipt='r999';
+     assert(await disk.api.save('autosave',saved,{turn:1,type:'auto',campaignId:g._campaignId,timelineId:g._timelineId}));
+   }
+   const currentNotice=()=>c.GM.evtLog.find(x=>x.type==='告状'&&x.ref===review.original.id);
+   if(mode==='review-read-recap-private')currentNotice().accessPolicy='ruler';
+   if(mode==='review-read-recap-owner')original(c.GM).ownerFactionId='other-realm';
+   if(mode==='review-read-recap-version')original(c.GM).amount++;
+   if(mode==='review-read-recap-receipt')stamp(c.GM).receipt='r999';
+   const expects=!['review-read-recap-private','review-read-recap-owner','review-read-recap-version','review-read-recap-receipt'].includes(mode);
    page=open();assert(desk.select(page,label));
-   judge=configuredDayJudge(c,5,6,'',1);
+   const base=configuredDayJudge(c,5,6,'',1);
+   let inputs=0;
+   judge=(packet,opts)=>{
+     const msg=packet.messages[0].text;
+     if(opts.id==='referee-turn'){
+       if(inputs++===0){
+         assert.equal(msg.includes('此前已核第 5 日'),expects,'only the adjacent genuine original returns as public recollection');
+         if(expects)assert.match(msg,/原案仍待处置.*不是本日窗的新事实/);
+         if(mode==='review-read-recap-late')currentNotice()._private=true;
+       }
+       assert(!msg.includes(review.notice.text),'no prior raw notice in recollection');
+     }else assert(!msg.includes('此前已核第 5 日'));
+     return base(packet,opts);
+   };
+   if(mode==='review-read-recap-canonical'){
+     const save=db.saveManyAtomic;
+     db.saveManyAtomic=function(...a){
+       stamp(a[0][0].gameState.GM).receipt='r999';
+       return save.apply(this,a);
+     };
+   }
    await desk.click(page,label);
    const follow=await read();
+   if(mode==='review-read-recap-unpaired'){
+     assert.deepEqual(follow[1],result[1]);assert.equal(wires,10);
+     return console.log('PASS altered original mirror cannot authorize recap or new seal');
+   }
+   if(['review-read-recap-late','review-read-recap-canonical'].includes(mode)){
+     assert.deepEqual(follow.slice(0,2),result.slice(0,2));
+     assert.equal(wires,mode==='review-read-recap-late'?11:17);assert.equal(c.GM.clock.inferenceSeq,1);
+     assert.equal(JSON.stringify(stamp(c.GM)),signed);assert.equal(c.GM.timeline.pendingReview.length,0);
+     return console.log('PASS late or detached change to prior receipt preserves both committed slots',mode);
+   }
    assert.deepEqual(follow[0].gameState,follow[1].gameState);
    assert.deepEqual(clocks(follow[0]),[1,6,6,2]);
-   assert.equal(JSON.stringify(stamp(follow[0].gameState.GM)),signed);assert.equal(wires,17);
-   return console.log('PASS actual day-five original acknowledged, independently checked, paired, reopened and never repeated');
+   assert.equal(JSON.stringify(stamp(follow[0].gameState.GM)),mode==='review-read-recap-receipt'?
+     JSON.stringify({...JSON.parse(signed),receipt:'r999'}):signed);assert.equal(wires,17);
+   if(mode==='review-read-recap-expiry'){
+     assert((await K.stepDay(c.GM,{silent:true})).ok);
+     page=open();assert(desk.select(page,label));
+     const next=configuredDayJudge(c,6,7,'',1);
+     judge=(packet,opts)=>{assert(!packet.messages[0].text.includes('此前已核第 5 日'));return next(packet,opts);};
+     await desk.click(page,label);
+     const again=await read();assert.deepEqual(again[0].gameState,again[1].gameState);
+     assert.deepEqual(clocks(again[0]),[1,7,7,3]);assert.equal(wires,24);
+   }
+   return console.log('PASS actual day-five signature kept read-only and recalled only from an eligible immediately prior public source',mode);
  }
  if(reviewGate){
    const confirm=desk.select(page,label),tombstone=mode==='review-gate-tombstone'||sealBeforeAging||agedFresh,late=mode==='review-gate-late';

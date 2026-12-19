@@ -1164,6 +1164,15 @@ var TM_SaveDB = (function() {
     if(projects.length!==1||p.type!=='学堂'||p.progress!==memo.after||p._lastUpdated!==memo.turn||p.factionId!==memo.side)return null;
     return Object.freeze({memo:Object.freeze({...memo}),project:JSON.stringify(p)});
   }
+  function _configuredDayReviewMemory(primary,mirror,g,st,win) {
+    var seal=primary._configuredDaySeal;
+    if(!seal||JSON.stringify(seal)!==JSON.stringify(mirror._configuredDaySeal)||
+       !/^[a-f0-9]{32}$/.test(primary.archiveWriteVersion||'')||
+       seal.to!==win.fromDay||seal.to!==st.day||seal.to!==st.lastInferenceDay||st.monthlySeq!==win.monthlySeq||
+       seal.sequence!==st.inferenceSeq||!Number.isFinite(seal.from)||seal.from<st.lastMonthlyDay||seal.from>=seal.to||
+       g.playerCharacterId!==st.actor)return null;
+    return globalThis.TM?.Timeline?.configuredDayReviewArchiveOrigin?.(g,seal)||null;
+  }
   async function _configuredClockPredecessor(primary,mirror,win,rolled) {
     try {
       if((primary._compressed===true)!==(mirror._compressed===true))return null;
@@ -1176,7 +1185,8 @@ var TM_SaveDB = (function() {
       var state=JSON.parse(pair[0]),st=_configuredClockState(state);
       if(!st||st.campaign!==primary.campaignId||st.timeline!==primary.timelineId)return null;
       if(!rolled)return _configuredClockHasPhase(st,win,false,true)?
-        {memo:_configuredDayProjectMemory(primary,mirror,state.GM,st,win)}:null;
+        {memo:_configuredDayProjectMemory(primary,mirror,state.GM,st,win),
+         review:_configuredDayReviewMemory(primary,mirror,state.GM,st,win)}:null;
       return st.sid===rolled.sid&&st.actor===rolled.actor&&st.turn===rolled.previousTurn&&st.monthlySeq===rolled.previousMonth&&
         st.lastMonthlyDay===rolled.previousDay&&st.lastInferenceDay===rolled.fromDay&&st.inferenceSeq===rolled.sequence&&
         st.day>=rolled.fromDay&&st.day<rolled.day?{memo:null}:null;
@@ -1252,7 +1262,7 @@ var TM_SaveDB = (function() {
       }
     }
     var token=Object.freeze({});
-    _configuredFences.set(token,{before:before,campaignId:expect.campaignId,timelineId:expect.timelineId,turn:expect.turn,clock,opening,rolled,dayProjectMemory:prior?.memo||null,
+    _configuredFences.set(token,{before:before,campaignId:expect.campaignId,timelineId:expect.timelineId,turn:expect.turn,clock,opening,rolled,dayProjectMemory:prior?.memo||null,dayReviewMemory:prior?.review||null,
       parentVersion:clock&&/^[a-f0-9]{32}$/.test(records[1]?.archiveWriteVersion||'')?records[1].archiveWriteVersion:null});
     return token;
   }
@@ -2400,6 +2410,7 @@ var TM_SaveDB = (function() {
     configuredLatestArchiveMatches: configuredLatestArchiveMatches,
     captureConfiguredTurnFence: captureConfiguredTurnFence,
     configuredDayProjectMemory: token=>_configuredFences.get(token)?.dayProjectMemory||null,
+    configuredDayReviewMemory: token=>_configuredFences.get(token)?.dayReviewMemory||null,
     captureFreshConfiguredClockShelf: captureFreshConfiguredClockShelf,
     configuredSourceFromRecord: configuredSourceFromRecord,
     configuredClockSourceIdentity: token=>_configuredReadSources.get(token)?.clock||null,

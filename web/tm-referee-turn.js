@@ -878,9 +878,13 @@
     const project=chosen.dayProject,review=chosen.dayReview,phase=chosen.clockPhase,api=R.ProjectProgress;
     // Only a neutral following window can recall this preceding, already
     // committed fact. It cannot turn recollection into a second writer.
-    const previous=!project&&!review&&global.TM_SaveDB?.configuredDayProjectMemory?.(chosen.archiveFence);
-    const remembered=previous?api?.dayMemory(ref.g,previous):null;
+    const neutral=!project&&!review,db=global.TM_SaveDB;
+    const previous=neutral&&db?.configuredDayProjectMemory?.(chosen.archiveFence);
+    const earlierReview=neutral&&db?.configuredDayReviewMemory?.(chosen.archiveFence);
+    const remembered=previous&&!earlierReview?api?.dayMemory(ref.g,previous):null;
+    const recalled=earlierReview&&!previous?TM.Timeline.configuredDayReviewMemory(ref.g,earlierReview):null;
     if(remembered)phase.recall={previous,remembered};
+    if(recalled)phase.reviewRecall={earlierReview,recalled};
     const matter=project?'p/'+ref.turn+'/project/day-school':null;
     const closeout=project?'p/'+ref.turn+'/closeout/day-note':null;
     const reminder=review?'p/'+ref.turn+'/review/day-due':null;
@@ -979,7 +983,8 @@
     let wireError;
     const beforeWire=()=>{try{
       current(ctx);assertNoDrafts(ref.g);
-      if(remembered&&api.dayMemory(ref.g,previous)!==remembered)
+      if(remembered&&api.dayMemory(ref.g,previous)!==remembered||
+         recalled&&TM.Timeline.configuredDayReviewMemory(ref.g,earlierReview)!==recalled)
         throw message('REFEREE_SOURCE_CHANGED','前一日窗的公开记要已失去原据。');
     }catch(error){wireError=error;throw error;}};
     async function send(conv,opts,stage='judge'){
@@ -996,7 +1001,7 @@
       system:project?'你只核已经走过的日窗及唯一已确认的公开学堂。此案先 inspectDaySchool，另轮 advanceDaySchool，再另轮用原回执文字 closeMatter。其余五面用 closeMatter 和固定核阅语「'+covered+'」。五面和学堂核完后，务必另用 recordDayCloseout 在收工件引用独立核准的学堂回执号。不可新增其他政务、完工、拨款。':
         review?'只核已走日窗和唯一到期的公开原提醒。先 inspectDayReview，另轮 acknowledgeDayReview。独立核对通过才签收；绝不判案。五面用 closeMatter 和固定核阅语「'+covered+'」。':'你只核已经走过的日窗。本窗没有政令、人物、账目或新事实可供裁断；如有前窗记要，只作过去事实参阅。五个面分别用 closeMatter 和固定核阅语「'+covered+'」收束。不可报告天下无事或已办理其他政务。',
       firstMessage:'已走日序 '+win.fromDay+' 至 '+win.toDay+'，原回合 '+win.turn+'。'+
-        (remembered?'\n'+remembered+'\n':'')+(project?'只核这五面和一份原在办学堂：':review?'只核这五面和一条到期原提醒：':'只核这五个面：')+'\n'+docket.render()});
+        (remembered||recalled?'\n'+(remembered||recalled)+'\n':'')+(project?'只核这五面和一份原在办学堂：':review?'只核这五面和一条到期原提醒：':'只核这五个面：')+'\n'+docket.render()});
     let answer;
     try{answer=await judge.go();}catch(error){throw wireError||error;}
     if(wireError)throw wireError;
@@ -1326,6 +1331,9 @@
             projects.length!==1||JSON.stringify(projects[0])!==previous.project))
           throw message('REFEREE_SOURCE_CHANGED','日窗封存前，前一日窗公开记要原据已变。');
       }
+      const older=ref.configured.clockPhase.reviewRecall;
+      if(older&&TM.Timeline.configuredDayReviewMemory(ref.g,older.earlierReview,canonical)!==older.recalled)
+        throw message('REFEREE_SOURCE_CHANGED','封存前已失去前一窗签收记要的原据。');
       if(ref.configured.dayReview&&(!day.audited||
          !TM.Timeline.configuredDayReviewRetained(ref.g,ref.configured.dayReview,ref.configured.clockPhase.reviewStamp,canonical)))
         throw message('REFEREE_SOURCE_CHANGED','待签收的到期原提醒或告状已变，未提交。');

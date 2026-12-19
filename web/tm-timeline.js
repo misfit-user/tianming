@@ -740,7 +740,7 @@
 
   // Configured day windows acknowledge one known ordinary arrival without
   // advancing a round. Never reinterpret a legacy/missing origin as this lane.
-  function _configuredDayReviewOriginal(G,id) {
+  function _configuredDayReviewOriginal(G,id,line=G?._timelineId) {
     var tl=G?.timeline,h=_oneReviewRow(tl?.history,id),arrival=h&&_caseReviewArrival(tl,h);
     var scope=arrival?.ordinaryScope,caseId=id.slice(CASE_REVIEW_PREFIX.length);
     if(!_reviewStoreIntact(tl)||scope?.schema!==1||scope.case!==caseId||scope.sid!==G.sid||
@@ -750,7 +750,7 @@
     var orig=_ordinaryReviewSource(G,caseId,scope.faction,false);
     if(!orig)return null;
     var {refereeReviewRead,...body}=h;
-    try{return {h,proof:JSON.stringify([G._campaignId,G._timelineId,G.turn,body,arrival,orig.row,orig.notice])};}
+    try{return {h,proof:JSON.stringify([G._campaignId,line,G.turn,body,arrival,orig.row,orig.notice])};}
     catch(_){return null;}
   }
   function configuredDayReview(G,win,id) {
@@ -777,6 +777,47 @@
     };
     return retained(G,true)&&(saved===undefined||retained(saved,false));
   }
+  // Recover a comparison-only basis from the actual preceding saved
+  // configured day pair. This is not a new refusal rule or an action ticket.
+  var configuredReviewArchives=new WeakMap();
+  function configuredDayReviewArchiveOrigin(G,seal) {
+    var history=G?.timeline?.history;
+    if(!Array.isArray(history)||!seal||!Number.isSafeInteger(seal.sequence)||seal.sequence<1)return null;
+    var rows=history.filter(h=>h?.refereeReviewRead?.schema===2&&h.refereeReviewRead.sequence===seal.sequence);
+    if(rows.length!==1)return null;
+    var h=rows[0],stamp=h.refereeReviewRead;
+    if(!_reservedReviewId(h.id)||!G.playerCharacterId||Object.keys(stamp).length!==6||
+       stamp.turn!==G.turn||stamp.day!==seal.to||_privateCaseRecord(stamp)||_privateCaseRecord(h)||
+       stamp.matter!=='p/'+G.turn+'/review/'+encodeURIComponent('timeline:'+h.id)||
+       typeof stamp.receipt!=='string'||!/^r[1-9]\d{0,9}$/.test(stamp.receipt)||
+       h.status!=='executed'||h.visibility!=='public'||h.kind!=='deadline'||!Number.isSafeInteger(h.day)||
+       !Number.isSafeInteger(h.resolvedDay)||h.resolvedDay<h.day||h.resolvedDay<=seal.from||h.resolvedDay>seal.to||
+       G.timeline.pendingReview?.some(r=>r?.id===h.id))return null;
+    var original=_configuredDayReviewOriginal(G,h.id);
+    if(!original)return null;
+    var token=Object.freeze({});
+    configuredReviewArchives.set(token,{id:h.id,turn:G.turn,campaign:G._campaignId,timeline:G._timelineId,actor:G.playerCharacterId,
+      to:seal.to,proof:original.proof,receipt:JSON.stringify(stamp)});
+    return token;
+  }
+  function configuredDayReviewMemory(G,token,saved) {
+    var earlier=configuredReviewArchives.get(token);
+    if(G!==global.GM||!earlier||G._campaignId!==earlier.campaign||G.turn!==earlier.turn||
+       G._timelineId!==earlier.timeline&&(G._parentTimelineId!==earlier.timeline||G._forkTurn!==earlier.turn)||
+       G.playerCharacterId!==earlier.actor)return null;
+    var unchanged=function(world){
+      var original=_configuredDayReviewOriginal(world,earlier.id,earlier.timeline);
+      return original&&original.proof===earlier.proof&&
+        !world.timeline.pendingReview.some(r=>r?.id===earlier.id)&&
+        JSON.stringify(original.h.refereeReviewRead)===earlier.receipt?original.h:null;
+    };
+    var h=unchanged(G),view=h&&_publicCaseDeadline(G,h);
+    if(!view||saved!==undefined&&(!saved||saved._timelineId!==G._timelineId||
+       saved.playerCharacterId!==earlier.actor||!unchanged(saved)))return null;
+    return '此前已核第 '+earlier.to+' 日：「'+view.title+'」的到期提醒已签收（原定第 '+h.day+' 日，实到第 '+h.resolvedDay+
+      ' 日）。原案仍待处置，不是本日窗的新事实；不要重签、判案或记入本次成史。';
+  }
+
   function acknowledgeConfiguredDayReview(G,win,offer,receipt) {
     if(!offer||!/^r[1-9]\d{0,9}$/.test(receipt)||TM.Clock?.matchesInferenceWindow?.(G,win,false)!==true)return null;
     var live=configuredDayReview(G,win,offer.id);
@@ -1607,6 +1648,8 @@
     configuredDayReview: configuredDayReview,
     acknowledgeConfiguredDayReview: acknowledgeConfiguredDayReview,
     configuredDayReviewRetained: configuredDayReviewRetained,
+    configuredDayReviewArchiveOrigin: configuredDayReviewArchiveOrigin,
+    configuredDayReviewMemory: configuredDayReviewMemory,
     settleCaseReviewInterval: settleCaseReviewInterval,
     caseReviewArrivalsRetained: caseReviewArrivalsRetained,
     readPublicCaseReview: readPublicCaseReview,

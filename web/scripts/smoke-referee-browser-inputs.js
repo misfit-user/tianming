@@ -1,0 +1,53 @@
+'use strict';
+// Small local-artifact fixtures only: never loads a browser package or game code.
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os');
+const {createHash}=require('node:crypto'),{execFileSync}=require('node:child_process');
+const {inspect,assetProof,browserPackage,pin}=require('./lib-referee-browser-inputs');
+const work=fs.mkdtempSync(path.join(os.tmpdir(),'tm-browser-input-fixture-'));
+const repo=path.join(work,'src'),web=path.join(repo,'web'),overlay=path.join(work,'art'),tools=path.join(work,'tools');
+const modulePath=path.join(tools,'node_modules','playwright-core');
+const label=(bytes)=>({bytes:Buffer.byteLength(bytes),sha256:createHash('sha256').update(bytes).digest('hex')});
+const write=(file,data)=>{fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,typeof data==='string'?data:JSON.stringify(data));};
+const git=(...args)=>execFileSync('git',args,{cwd:repo,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
+const sid='sc-tianqi7-1627',scriptUrl='scenarios/official.js',payload='official scenario fixture';
+const dem='preserved terrain',font='preserved font fixture';
+try{
+  write(path.join(web,'index.html'),'entry');
+  write(path.join(web,scriptUrl),payload);
+  write(path.join(web,'bundled-scenarios','manifest.json'),{entries:[{id:sid,active:true,scriptUrl,...label(payload)}]});
+  write(path.join(web,'ui','assets','manifest.json'),{schema:'tm-ui-assets/1',fileCount:2,totalBytes:dem.length+font.length,
+    files:{'map/dem.png':label(dem),'fonts/base.woff2':label(font)}});
+  write(path.join(overlay,'map/dem.png'),dem);
+  fs.mkdirSync(repo,{recursive:true});
+  git('init','-q');git('add','.');git('-c','user.email=fixture@invalid.test','-c','user.name=Local fixture','commit','-qm','fixture');
+  const sha=git('rev-parse','HEAD');
+  const env={REFEREE_ACCEPT_SHA:sha,REFEREE_NEWUI_ASSETS:overlay,REFEREE_BROWSER_TOOLS:tools};
+  write(path.join(modulePath,'package.json'),{name:'playwright-core',version:pin.playwright});
+  write(path.join(modulePath,'browsers.json'),{browsers:[{name:'chromium',browserVersion:pin.chromium,revision:pin.revision}]});
+  write(path.join(modulePath,'index.js'),'throw new Error("preflight must not execute the module");');
+  assert.throws(()=>assetProof(web,overlay),/missing: fonts\/base\.woff2/,'terrain alone cannot vouch for the rest of the release');
+  write(path.join(overlay,'fonts/base.woff2'),font);
+  write(path.join(overlay,'not-in-release.txt'),'should not be served');
+  write(path.join(web,'not-in-git.js'),'should not be served');
+  let out=inspect({repo,env,sid});
+  assert.deepEqual(out.issues,[]);assert.equal(out.report.head,sha);
+  assert.deepEqual(out.report.assets,{count:2,bytes:dem.length+font.length});
+  assert.equal(out.report.scenario.sha256,label(payload).sha256);
+  assert.equal(out.serve('index.html'),path.join(web,'index.html'));
+  assert.equal(out.serve('ui/assets/fonts/base.woff2'),path.join(overlay,'fonts/base.woff2'));
+  for(const f of ['not-in-git.js','ui/assets/not-in-release.txt','../package.json','..\\file','/index.html'])assert.equal(out.serve(f),null);
+  write(path.join(web,'ui/assets/map/dem.png'),'same len wrong io');
+  assert.match(inspect({repo,env,sid}).issues.join(';'),/size or SHA-256 differs.*map\/dem\.png/);
+  fs.rmSync(path.join(web,'ui/assets/map'),{recursive:true});
+  fs.rmSync(path.join(overlay,'map/dem.png'));
+  write(path.join(work,'outside.png'),dem);fs.symlinkSync(path.join(work,'outside.png'),path.join(overlay,'map/dem.png'));
+  assert.match(inspect({repo,env,sid}).issues.join(';'),/not a contained regular file.*map/);
+  fs.unlinkSync(path.join(overlay,'map/dem.png'));write(path.join(overlay,'map/dem.png'),dem);
+  assert.match(inspect({repo,env:{...env,REFEREE_ACCEPT_SHA:'1'.repeat(40)},sid}).issues.join(';'),/rather than the pinned commit/);
+  write(path.join(web,'index.html'),'dirty');
+  assert.match(inspect({repo,env,sid}).issues.join(';'),/tracked checkout is modified/);
+  git('checkout','--','web/index.html');
+  write(path.join(modulePath,'browsers.json'),{browsers:[{name:'chromium',browserVersion:pin.chromium,revision:'17'}]});
+  assert.throws(()=>browserPackage(tools),/need the pinned playwright-core/);
+  console.log('PASS official browser inputs: clean pinned source, original scene, all asset bytes, contained serving, and exact vendor pin (no browser executed)');
+}finally{fs.rmSync(work,{recursive:true,force:true});}

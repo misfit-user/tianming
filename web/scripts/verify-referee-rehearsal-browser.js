@@ -4,15 +4,15 @@
 const assert=require('node:assert/strict'),http=require('node:http'),fs=require('node:fs'),path=require('node:path');
 const {fixedAnswer}=require('./lib-referee-rehearsal-answer');
 const {SONG_SCENARIO,SONG_TITLE,SONG_CHOICE,officialRound}=require('./lib-referee-official-round');
-const root=path.resolve(__dirname,'..');
-const officialAssets=process.env.REFEREE_NEWUI_ASSETS&&path.resolve(process.env.REFEREE_NEWUI_ASSETS);
-if(!fs.existsSync(path.join(root,'ui/assets/map/dem.png'))&&(!officialAssets||!fs.existsSync(path.join(officialAssets,'map/dem.png'))))
-  throw Error('The official NewUI release art is missing: stage newui-assets-v1 or set REFEREE_NEWUI_ASSETS to its verified extraction.');
+const {inspect,pin}=require('./lib-referee-browser-inputs');
+const repo=path.resolve(__dirname,'..','..');
 const allow=['sc-tianqi7-1627','sc-tang840-840','sc-jianyan1-1127-shaosong'];
-const sid=process.argv[2]||allow[0];
+const args=process.argv.slice(2),preflight=args.includes('--preflight');
+const selected=args.filter(x=>x!=='--preflight');
+assert(selected.length<=1,'choose one official scenario');
+const sid=selected[0]||allow[0];
 assert(allow.includes(sid),'only bundled official rehearsal');
-const browserTools=process.env.REFEREE_BROWSER_TOOLS;
-assert(browserTools,'set REFEREE_BROWSER_TOOLS to a local directory containing pinned playwright-core');
+const inputs=inspect({repo,sid});
 const responseTypes={'.js':'application/javascript','.mjs':'application/javascript','.json':'application/json','.html':'text/html',
   '.css':'text/css','.png':'image/png','.webp':'image/webp','.jpg':'image/jpeg','.svg':'image/svg+xml','.woff2':'font/woff2'};
 const shelf=require('node:crypto').randomBytes(16).toString('hex');
@@ -32,12 +32,9 @@ const server=http.createServer((req,res)=>{
     res.writeHead(200,{'Content-Type':'text/html','Cache-Control':'no-store','Content-Security-Policy':"default-src 'self'; connect-src 'self'"});
     return res.end('<!doctype html><meta charset="utf-8"><script src="/tm-referee-rehearsal-storage.js"></script><script src="/tm-storage.js"></script>');
   }
-  let file=path.resolve(root,rel);
-  if(!file.startsWith(root+path.sep)){res.writeHead(403);return res.end();}
-  if(officialAssets&&rel.startsWith('ui/assets/')&&!fs.existsSync(file)){
-    const assetFile=path.resolve(officialAssets,rel.slice('ui/assets/'.length));
-    if(assetFile.startsWith(officialAssets+path.sep))file=assetFile;
-  }
+  let file;
+  try{file=inputs.serve(rel);}catch(_){res.writeHead(403);return res.end();}
+  if(!file){res.writeHead(404);return res.end();}
   fs.stat(file,(e,stat)=>{
     if(e||!stat.isFile()){res.writeHead(404);return res.end();}
     res.writeHead(200,{'Content-Type':responseTypes[path.extname(file)]||'application/octet-stream','Content-Length':stat.size});
@@ -46,17 +43,22 @@ const server=http.createServer((req,res)=>{
   });
 });
 async function main(){
-  const {chromium}=require(path.join(browserTools,'node_modules','playwright-core'));
-  const executablePath=process.env.REFEREE_CHROME||
-    await require(path.join(browserTools,'node_modules','@sparticuz','chromium')).executablePath();
+  if(inputs.issues.length)throw Error(inputs.issues.join('\n'));
+  const {chromium}=require(inputs.driver);
+  const executablePath=chromium.executablePath();
+  try{fs.accessSync(executablePath,fs.constants.X_OK);}
+  catch(_){throw Error('Pinned Chrome for Testing '+pin.chromium+' is not present in the Playwright browser cache.');}
+  if(preflight){console.log('PREPARED INPUTS ONLY (browser not launched)',JSON.stringify(inputs.report));return;}
+  console.log('Pinned official rehearsal inputs',JSON.stringify(inputs.report));
   await new Promise((resolve,reject)=>server.once('error',reject).listen(0,'127.0.0.1',resolve));
   const ordinaryOrigin='http://127.0.0.1:'+server.address().port;
   const origin='http://'+previewHost+':'+server.address().port;
   let browser,page;
   try{
-    browser=await chromium.launch({executablePath,headless:true,timeout:30000,args:[
-      '--no-sandbox','--host-resolver-rules=MAP '+previewHost+' 127.0.0.1','--disable-dev-shm-usage','--ignore-gpu-blocklist','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader'
+    browser=await chromium.launch({executablePath,headless:true,chromiumSandbox:true,timeout:30000,args:[
+      '--host-resolver-rules=MAP '+previewHost+' 127.0.0.1','--disable-dev-shm-usage'
     ]});
+    assert.equal(browser.version(),pin.chromium,'the browser must report the pinned engine');
     console.log('isolated Chromium started',browser.version());
     const context=await browser.newContext({viewport:{width:1200,height:780},serviceWorkers:'block'});
     const blocked=[];

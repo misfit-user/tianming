@@ -150,35 +150,38 @@
       done.region===mark.region&&done.receipt?.requestId===o.id&&done.receipt.status==='deferred'&&done.receipt.committed===false);
   }
   function uniqueGranaryReissue(game,order) {
+    if(!order||order.campaign!==identity(game).campaign)return null;
     var papers=Array.isArray(game.edicts)?game.edicts:[], marker='〔营造案 '+order.id+'〕';
     var candidates=papers.filter(function(e){
       return e?.status==='promulgated'&&e.turn===game.turn&&!retiredOriginalPaper(game,e)&&
-        (e.buildingOrderRefs?.includes?.(order.id)||String(e.text||'').includes(marker));
+        ((Array.isArray(e.buildingOrderRefs)&&e.buildingOrderRefs.includes(order.id))||String(e.text||'').includes(marker));
     });
-    var e=candidates.length===1&&candidates[0];
+    var e=candidates.length===1&&candidates[0],body=e?.text;
+    // Uniqueness applies to this sealed case and to its new public paper,
+    // not to the number of unrelated ordinary construction cases on it.
     if(!e||e.source!=='polish'||typeof e.id!=='string'||!e.id||papers.filter(row=>row?.id===e.id).length!==1||
-       !Array.isArray(e.buildingOrderRefs)||e.buildingOrderRefs.length!==1||e.buildingOrderRefs[0]!==order.id||
-       typeof e.text!=='string'||e.buildingBindingText!==e.text||!e.text.includes(order.content))return null;
+       !Array.isArray(e.buildingOrderRefs)||e.buildingOrderRefs.filter(key=>key===order.id).length!==1||
+       typeof body!=='string'||e.buildingBindingText!==body||typeof order.content!=='string'||
+       !order.content.startsWith(marker+'\n')||!body.includes(order.content)||body.indexOf(marker)!==body.lastIndexOf(marker))return null;
     var ink=Array.isArray(game.qijuHistory)?game.qijuHistory.filter(x=>x?._edictRef===e.id):[];
-    var q=ink[0],parsed=draftRefs(game,e.text);
+    var q=ink[0];
     if(ink.length!==1||q.turn!==e.turn||q.time!==e.time||q.category!=='诏令'||
-       q.content!=='【诏书·颁行天下·第'+e.polishVersion+'次润色·'+e.styleLabel+'】\n'+e.text||
-       parsed.errors.length||parsed.refs.length!==1||parsed.refs[0]!==order.id)return null;
+       q.content!=='【诏书·颁行天下·第'+e.polishVersion+'次润色·'+e.styleLabel+'】\n'+body)return null;
     return e;
   }
   function filterRetiredGranaryDraft(game,text) {
     if(typeof text!=='string'||!text)return text;
+    var editorEcho=false;
     for(var e of Array.isArray(game.edicts)?game.edicts:[]){
       if(!retiredOriginalPaper(game,e))continue;
       var o=ordersById(game,e._nativeGranaryDeferralOrigin.order);
       if(!text.includes('〔营造案 '+o.id+'〕'))continue;
       // The matching editor copy is not a second instruction. Leave the
       // unique new formal original to the ordinary decree collector.
-      var current=uniqueGranaryReissue(game,o);
-      if(text===o.content||text===e.text||current?.text===text)return '';
-      throw new Error('原义仓缓办已经封存，请从这份新草稿删去旧案号，或另颁明确原令。');
+      if(text===o.content||text===e.text||uniqueGranaryReissue(game,o)?.text===text)editorEcho=true;
+      else throw new Error('原义仓缓办已经封存，请从这份新草稿删去旧案号，或另颁明确原令。');
     }
-    return text;
+    return editorEcho?'':text;
   }
   function granaryDeferralBasis(game,id,done=false) {
     var live=root.GM,R=TM.Referee,seat=R?.Pending?.playerSeat?.(live),scope=identity(game);
@@ -265,13 +268,14 @@
       if (!_refsArr.length) return;   // 补丁 1·无营造案·无事可核
       // The legacy stale-binding repair cannot bootstrap proof for a
       // previously sealed granary. No marker without a linked new paper.
-      if (_refsArr.some(retired)) {
+      var hasRetiredRef=_refsArr.some(retired);
+      if (hasRetiredRef) {
         _refsArr=_refsArr.filter(function(key){
           return !retired(key)||uniqueGranaryReissue(game,ordersById(game,key))===e;
         });
         if (!_refsArr.length) return;
       }
-      if (e.buildingBindingText !== e.text) {   // 补丁 2·refs 非空但 binding 失配 → 自愈 + 留 warn
+      if (!hasRetiredRef && e.buildingBindingText !== e.text) {   // 补丁 2·只为普通旧案自愈，不补义仓原证
         try {
           console.warn('[building-orders] 诏书 binding 与当前 text 不一致·自动对齐 refs 权威·id=' + (e.id || '?') + '·binding.len=' + String(e.buildingBindingText || '').length + '·text.len=' + String(e.text || '').length);
           e.buildingBindingText = e.text || '';

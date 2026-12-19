@@ -1444,36 +1444,72 @@ async function run(mode){
    assert.equal(c.TM.BuildingOrders.filterRetiredGranaryDraft(c.GM,currentEdict.text),'');
    assert.throws(()=>c.TM.BuildingOrders.filterRetiredGranaryDraft(c.GM,currentEdict.text+'\n新事务'),/旧案号/);
    if(mode.startsWith('granary-reissue-')){
-     const authored=currentEdict.text+'\n请所司另核工料，照实回报。';
-     const bare=mode==='granary-reissue-bare',ambiguous=mode==='granary-reissue-ambiguous',mismatch=mode==='granary-reissue-mismatch';
+     const mixed=mode.startsWith('granary-reissue-mixed');
+     if(mixed)c.GM.adminHierarchy.fa.divisions.push({id:'school-pref',name:'乙州',factionId:'fa',buildings:[]});
+     const school=mixed&&c.TM.BuildingOrders.propose(c.GM,c.P,'乙州',{
+       name:'州学',category:'cultural',description:'备置郡学书舍'
+     },null,'乙州营造州学，请所司核议。');
+     if(mixed)assert(school.ok,school.reason);
+     const bare=mode.endsWith('-bare'),ambiguous=mode.endsWith('-ambiguous'),mismatch=mode.endsWith('-mismatch');
+     const missing=mode.endsWith('-missing'),repeated=mode.endsWith('-repeated');
+     const authored=currentEdict.text+'\n请所司另核工料，照实回报。'+(school?'\n\n'+school.content:'')+
+       (repeated?'\n\n'+currentEdict.text:'');
+     const expected=school?[granary.number,school.id]:[granary.number];
+     const filedDeferral=JSON.stringify(held()._nativeGranaryDeferred);
      if(!bare){
        granary.form.value=authored;granary.E.applyPolished(authored,'replace');
        const reissued=c.GM.edicts.at(-1);
        assert.notEqual(reissued.id,currentEdict.id);assert.equal(reissued.status,'promulgated');
+       assert.deepEqual(Array.from(reissued.buildingOrderRefs),expected);
+       assert.equal(reissued.buildingBindingText,authored);
+       assert(c.GM.qijuHistory.some(q=>q._edictRef===reissued.id&&q.content.endsWith('\n'+authored)));
        if(ambiguous)c.GM.edicts.push({...reissued,id:'different-ambiguous-original'});
        if(mismatch)reissued.buildingBindingText='旧稿绑定与正式颁行不同';
+       if(missing)reissued.buildingOrderRefs=[school.id];
+       if(mixed&&mismatch){
+         // The ordinary school may be collected, but not let the legacy
+         // binding repair turn the bad granary paper into eligible evidence.
+         const probe=JSON.parse(JSON.stringify(c.GM)),B=c.TM.BuildingOrders;
+         for(let i=0;i<2;i++){
+           assert.deepEqual(Array.from(B.collect(probe,c.P,{decree:authored}).ids),[school.id]);
+           assert.equal(probe.edicts.at(-1).buildingBindingText,'旧稿绑定与正式颁行不同');
+         }
+       }
      }
-     granary.E.setDraft({economic:authored});granary.E.inject();
+     if(mode.endsWith('-cleared'))granary.E.clearDraft();
+     else granary.E.setDraft({economic:authored});
+     granary.E.inject();
      let accepted,problem;
      const realPrep=c._endTurn_collectInput;
      c._endTurn_collectInput=function(...args){try{return realPrep.apply(this,args);}catch(e){problem=e;throw e;}};
      c._endTurn_aiInfer=async(edicts,_x,_m,_v,ctx)=>{
-       accepted={edicts,ids:Array.from(ctx.input.buildingOrders.ids),status:held().status};
+       const batch=ctx.input.buildingOrders,rows=Array.from(batch.ids,id=>{
+         const o=c.GM._buildingOrders.find(x=>x.id===id);
+         return [o.id,o.req.name,o.regionName,o.status,o.issue.batchId===batch.id];
+       });
+       accepted={edicts,rows};
        throw Object.assign(Error('stop after real ordinary prep, before sending'),{name:'AbortError',code:'AI_ABORTED'});
      };
      const hard=()=>JSON.stringify([...[c.GM.guoku,c.GM.neitang].map(book=>[
        book.balance,['money','grain','cloth'].map(unit=>[book.ledgers[unit].stock,book.ledgers[unit].history])]),
-       c.GM.activeProjects,c.GM.adminHierarchy.fa.divisions[0].buildings,c.GM._publicTreasuryTransfers]);
+       c.GM.activeProjects,c.GM.adminHierarchy.fa.divisions.map(d=>d.buildings),c.GM._publicTreasuryTransfers]);
      const settled=hard(),slots=(await read()).slice(0,2);
      await openNormalDesk(c).normalAdvance({court:false});
-     if(bare||ambiguous||mismatch){
+     if(bare||ambiguous||mismatch||missing||repeated){
        assert(!accepted);assert.match(String(problem?.message),/旧案号/);
      }else{
        assert(accepted,'a legally promulgated new paper reaches the ordinary matching writer');
-       assert.deepEqual(accepted.ids,[granary.number]);assert.equal(accepted.status,'submitted');
+       const rows=[[granary.number,'义仓','甲州','submitted',true]];
+       if(school)rows.push([school.id,'州学','乙州','submitted',true]);
+       assert.deepEqual(accepted.rows,rows);
        assert.equal(accepted.edicts.decree,authored);assert(!accepted.edicts.economic);
      }
      assert.equal(held().status,'deferred');assert.equal(held().receipt.committed,false);
+     assert.equal(JSON.stringify(held()._nativeGranaryDeferred),filedDeferral);
+     if(school){
+       const later=c.GM._buildingOrders.find(o=>o.id===school.id);
+       assert.equal(later.status,'draft');assert.equal(later.receipt,null);assert.equal(later.issue,undefined);
+     }
      assert.equal(hard(),settled);assert.deepEqual((await read()).slice(0,2),slots);
      return console.log('PASS actual ordinary prep distinguishes a genuine new granary promulgation from stale or ambiguous draft',mode);
    }

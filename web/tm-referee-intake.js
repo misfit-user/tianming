@@ -299,10 +299,18 @@
   }
   // The player report asks about the just-confirmed turn, not any old row or
   // model's defer wording. Re-check the exact currently public source.
-  function visibleCarryCount(g){
-    const rows=[];
+  function publicCarrySources(g){
+    const rows=[],issues=publicInput(g).currentIssues;
     signals(g,row=>rows.push(row));
-    return publicCarry(g,groups(rows),publicIssueProofs(g)).size;
+    const entries=issues.map(issue=>['currentIssue:'+issue.id,issue]);
+    const retained=publicCarry(g,groups(rows),new Map(entries.map(([key,issue])=>[key,JSON.stringify(issue)])));
+    return entries.filter(([key])=>retained.has(key)).map(([key,issue])=>({
+      key,proof:retained.get(key),fact:Object.freeze({title:issue.title,
+        raisedTurn:Number.isSafeInteger(issue.raisedTurn)&&issue.raisedTurn>=1&&issue.raisedTurn<g.turn?issue.raisedTurn:null})
+    }));
+  }
+  function visibleCarryCount(g){
+    return publicCarrySources(g).length;
   }
   function playerDocketProgress(intake,ctx){
     const s=scope(intake,ctx);
@@ -764,5 +772,5 @@
     };
     return hash;
   }
-  R.Intake={create,matches,check,prepare,ruleCatalogue,lessonCatalogue,lessonEvidence,playerLessonMethods,playerLessonSource,playerLessonMatches,carryAfter,signedCouncilProof,closeReviewReads,reviewedDispatch,visibleCarryCount,playerDocketProgress,gap,gaps,replayGuard,reserved,trialSummary,coversOrders,coversDrafts};
+  R.Intake={create,matches,check,prepare,ruleCatalogue,lessonCatalogue,lessonEvidence,playerLessonMethods,playerLessonSource,playerLessonMatches,carryAfter,signedCouncilProof,closeReviewReads,reviewedDispatch,visibleCarryCount,publicCarrySources,playerDocketProgress,gap,gaps,replayGuard,reserved,trialSummary,coversOrders,coversDrafts};
 })(typeof window!=='undefined'?window:globalThis);

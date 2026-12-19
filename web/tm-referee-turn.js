@@ -297,7 +297,7 @@
   // Ordinary memory consumers share this ledger. Only a validated public
   // statute can enter it here, not the ruler's wider view of private accounts.
   const neutralCloseout='本期裁判收工；未录可公开且已核的制度实账。';
-  function appendCloseout(ref,summary,reviewReads){
+  function appendCloseout(ref,summary,reviewReads,carry){
     const g=ref.g,old=g._aiMemory;
     if(old!=null&&!Array.isArray(old))throw message('REFEREE_MEMO_INVALID','原局内记忆册格式异常，不能封存本期记要');
     const prior=old||[];
@@ -315,6 +315,8 @@
     if(reviewReads.length)memo._refereeCloseout.reviewReads=reviewReads.map(x=>({
       id:x.id,receipt:x.stamp.receipt,day:x.day,resolvedDay:x.resolvedDay
     }));
+    // Independent native closeout witness; never promote a carry box on its own.
+    if(carry) memo._refereeCloseout.publicCarry=JSON.stringify(carry);
     // A separate bound on this writer's rows; leave ordinary memory untouched.
     const bounded=new Set(prior.filter(x=>x?._refereeCloseout?.schema===1&&
       x._refereeCloseout.campaign===g._campaignId).slice(-19));
@@ -353,6 +355,15 @@
     const facts=rows.filter(x=>x&&!collisions.has(x.id))
       .map(x=>TM.Timeline.readPublicCaseReview(g,turn,x)).filter(Boolean);
     return facts.length?facts:null;
+  }
+  function publicCarryFacts(g,turn){
+    if(turn!==g?.turn-1||!g._refereePublicCarry)return null;
+    const memo=memoForTurn(g,turn);
+    if(!memo||memo.type!=='turn'||['private','secret','hidden','_hidden','isHidden','_secret','screened'].some(k=>memo[k])||
+       memo.public===false||memo.visibility!==undefined&&memo.visibility!=='public'||memo.audience!==undefined&&memo.audience!=='public'||
+       memo._refereeCloseout.publicCarry!==JSON.stringify(g._refereePublicCarry))return null;
+    const facts=R.Intake.publicCarrySources(g).map(x=>x.fact);
+    return facts.length?Object.freeze(facts):null;
   }
   function playerCloseout(g,turn){
     if(turn!==g?.turn-1)return null;
@@ -555,7 +566,7 @@
         tag.dispatchReport=R.Civic?.edictTransit?.recordTrial(ctx,tag.dispatched,dispatch);
         if(!tag.dispatchReport)throw message('REFEREE_SOURCE_CHANGED','交驿回报与本期原寄凭据不符');
       }
-      tag.memo=appendCloseout(ref,summary,tag.reviewReads);
+      tag.memo=appendCloseout(ref,summary,tag.reviewReads,carry);
     }
     // Only the fixed neutral entry is saved. Rejected indexing never becomes
     // prose, a public fact, or authority to commit another case.
@@ -690,6 +701,6 @@
     return start({signal},port);
   }
   R.LessonLimit=Object.freeze({key:lessonPref,def:lessonDefault,max:lessonMax,parse:parseLessonLimit,request:lessonLimitRequest,read:lessonLimit,set:setLessonLimit,room:lessonRoom});
-  R.Turn = {start:options=>start(options),startOffline,readiness,originalCouncilGate,claim, bind, isTrial, current, run, mainResult, publicRefs, dispatchId, ownsOriginalCourier, holdsUnverifiedCourier, settleOriginalCourier, settleOriginalRecall, openCourierReplyCues, takeCourierReplyCue, settleCourierReply, takeCourierReplyLanding, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicReviewFacts,
+  R.Turn = {start:options=>start(options),startOffline,readiness,originalCouncilGate,claim, bind, isTrial, current, run, mainResult, publicRefs, dispatchId, ownsOriginalCourier, holdsUnverifiedCourier, settleOriginalCourier, settleOriginalRecall, openCourierReplyCues, takeCourierReplyCue, settleCourierReply, takeCourierReplyLanding, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicReviewFacts, publicCarryFacts,
     captureDrafts, restoreDraftFields, assertNoDrafts};
 })(typeof window !== 'undefined' ? window : globalThis);

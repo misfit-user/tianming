@@ -158,6 +158,10 @@
       if(out===g)out={...g};
       out[key]=value;
     };
+    if(Object.hasOwn(g,'_refereePublicCarry')){
+      out={...g};
+      delete out._refereePublicCarry;
+    }
     for(const key of ['_aiMemory','_savedAiMemory','_memoryLayers','_savedMemoryLayers','_memoryArchiveFull','_savedMemoryArchiveFull']){
       const bank=g[key];
       if(Array.isArray(bank))replace(key,strip(bank));

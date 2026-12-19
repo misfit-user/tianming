@@ -90,6 +90,11 @@ export const canAcceptOriginalOfficeRequest=()=>officeLedger()?.canAcceptOrigina
 export const offerOriginalOfficeAcceptance=()=>officeLedger()?.offerOriginalOfficeAcceptance?.();
 export const confirmOriginalOfficeAcceptance=token=>officeLedger()?.confirmOriginalOfficeAcceptance?.(token);
 export const cancelOriginalOfficeAcceptance=token=>officeLedger()?.cancelOriginalOfficeAcceptance?.(token);
+export const canPayOriginalOfficeRequest=()=>officeLedger()?.canPayOriginalOfficeRequest?.();
+export const offerOriginalOfficePayment=()=>officeLedger()?.offerOriginalOfficePayment?.();
+export const confirmOriginalOfficePayment=token=>officeLedger()?.confirmOriginalOfficePayment?.(token);
+export const cancelOriginalOfficePayment=token=>officeLedger()?.cancelOriginalOfficePayment?.(token);
+
 
 
 

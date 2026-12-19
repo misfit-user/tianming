@@ -16,7 +16,7 @@ export function createOffices({ root, game, profile, onPerson, role = () => ({ s
   let court = 'central';
   let group = 'all';
   let picked = null;           // 选中的衙署路径
-  let opened = false, receiptAsk = null, dispatchAsk = null, dispatchOffer = null, intakeAsk = null;
+  let opened = false, receiptAsk = null, dispatchAsk = null, dispatchOffer = null, intakeAsk = null, paymentAsk = null;
 
   const sum = h('small');
   const courts = qianzi(O.COURTS.map(([value, label]) => ({ value, label })), { value: court, onchange: (v) => { court = v; group = 'all'; picked = null; renderLeft(); } });
@@ -36,7 +36,9 @@ export function createOffices({ root, game, profile, onPerson, role = () => ({ s
   setVisible(acknowledge,false);
   const intake=h('button.q-yapai',{type:'button',onclick:acceptOriginal},'受理原公库请示');
   setVisible(intake,false);
-  const left = h('section.ce-leaf.left.of-left', h('header.ce-head', h('h2', '职官志'), sum), requestCount, acknowledge, intake, prep, h('div.of-courts', courts), groupBox, deptList);
+  const pay=h('button.q-yapai',{type:'button',onclick:payOriginal},'按原案亲拨');
+  setVisible(pay,false);
+  const left = h('section.ce-leaf.left.of-left', h('header.ce-head', h('h2', '职官志'), sum), requestCount, acknowledge, intake, pay, prep, h('div.of-courts', courts), groupBox, deptList);
   const right = h('section.ce-leaf.right.of-right');
   const shut = h('button.ce-close.q-yapai', { type: 'button', onclick: () => hide() }, '合册');
   const book = h('div.ce-book', h('div.ce-ling'), left, h('div.ce-gutter'), right, shut);
@@ -123,9 +125,28 @@ export function createOffices({ root, game, profile, onPerson, role = () => ({ s
       }}]});
     intakeAsk=ask;
   }
+  function payOriginal() {
+    if(!opened||!prepareHere()||paymentAsk||pay.hidden)return;
+    const offer=O.offerOriginalOfficePayment?.();
+    if(!offer){renderRequests(true);return;}
+    const body=h('div',h('p','第 '+num(offer.day)+' 日，'+offer.requester+'的原请示已到履职日。'),
+      h('p','用途：'+offer.purpose+'；从'+offer.source+'到'+offer.destination+'，原额 '+num(offer.amount)+'。'),
+      h('p','只拨已确认的原额，不拆批、不改库。确认后两库实付，原回执另在途中。'));
+    const ask=juan({title:'实付前核对原公库请示',width:'32rem',content:body,
+      onClosing(){O.cancelOriginalOfficePayment?.(offer.token);paymentAsk=null;replaceChildren(body);},
+      actions:[{label:'确认实付',onclick:({close})=>{
+        if(paymentAsk!==ask||ask.closing||!opened||!prepareHere())return;
+        const signed=O.confirmOriginalOfficePayment?.(offer.token);
+        close('ok');renderRequests(true);
+        toast(signed==='paid'?'原额已实付；此笔回执已递出，仍在途中。':'未实付：职任、原材料、库账或原额未能核对。');
+      }}]});
+    paymentAsk=ask;
+  }
   function renderRequests(show) {
     if (receiptAsk) receiptAsk.close('changed');
     intakeAsk?.close('changed');
+    paymentAsk?.close('changed');
+    setVisible(pay,show&&prepareHere()&&O.canPayOriginalOfficeRequest?.()===true);
     setVisible(intake,show&&prepareHere()&&O.canAcceptOriginalOfficeRequest?.()===true);
     clearDispatch();
     setVisible(prep,show && prepareHere());

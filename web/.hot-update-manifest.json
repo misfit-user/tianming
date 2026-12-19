@@ -5706,8 +5706,8 @@
     },
     {
       "path": "tm-npc-action-ledger.js",
-      "sha256": "098f854e35afd43b5a585476baa90b3e464e5079896d3cf6d191ae5e0eac319c",
-      "size": 100751
+      "sha256": "58ae8b3677837c415c8eead7e44b4b864ba682de308b8d463726f8b32c52ec27",
+      "size": 108678
     },
     {
       "path": "tm-npc-daily-activities.js",
@@ -5736,8 +5736,8 @@
     },
     {
       "path": "tm-npc-local-ai.js",
-      "sha256": "53b44066e5e098c7c2c77e5c8633622a4d2f927efdcabb9190fafcdd32078ba2",
-      "size": 102819
+      "sha256": "8ed97abc6de581f4522f720128aa0814805fd2cc74333c4dc9f8ba6bde3b466a",
+      "size": 102904
     },
     {
       "path": "tm-npc-travel.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "c56273dcd8cdd17a8ae76bdf15ba9552266d4f7fc0f3a72efe1a68231193fd94",
+      "sha256": "2a0dcf8742eb586606ab802f4c12e36963c27c2e2aa3a31dc83f18ffc4faad36",
       "size": 180107
     },
     {
@@ -6761,8 +6761,8 @@
     },
     {
       "path": "ui/adapter/offices.js",
-      "sha256": "398ac40a9f58c4e1e16ac8d7b4c9d7ee3d8fab9d829883f03a39a73b58c13164",
-      "size": 11998
+      "sha256": "10e0bfbf0b6b38b760e13761be1ac0854a02f525dcf939db6cad3f5be118fdad",
+      "size": 12391
     },
     {
       "path": "ui/adapter/prison.js",
@@ -7436,8 +7436,8 @@
     },
     {
       "path": "ui/screens/offices.js",
-      "sha256": "6277a70a28f969a7878f7aa9abe23e2dca27f7f9ad1f0f29c268ec8c7fb1d195",
-      "size": 19542
+      "sha256": "2c57945a722ee7d608754da615cf8003c43904a7094caa7194b152df08676313",
+      "size": 20960
     },
     {
       "path": "ui/screens/presenter.js",

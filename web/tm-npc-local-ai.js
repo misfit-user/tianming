@@ -583,7 +583,8 @@
     }), processed = 0, completed = 0, executed = 0, diagnostics = D && D.readState && D.readState();
     for (var i = 0; i < rows.length && processed < (limit || config.dutyPlansPerBatch); i++) {
       var p = rows[i], actor = p.nextActorId && actorById(p.nextActorId), view = actor && ledger().planView(p, actor);
-      if (!actor || player(actor) || !view || !view.nextPhase) continue;
+      if (!actor || player(actor) || !view || !view.nextPhase ||
+          view.nextPhase==='perform'&&ledger().requiresNativeOfficePayment?.(p,g)) continue;
       var budget = D.budget(actor); if (budget.steps >= D.config.dailySteps) continue;
       var action = dutyChoice(p, actor, view); if (!action) continue;
       action.actionId = 'local-duty:' + p.id + ':' + view.nextPhase + ':' + String(g.turn);

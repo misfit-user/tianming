@@ -125,7 +125,8 @@ function nativeOfficeIntakeUI(c){
  const mod=(file,body,globals={})=>
    vm.runInContext('(function('+Object.keys(globals).join(',')+'){'+src(file)+'\n'+body+'})',c)(...Object.values(globals));
  const office=mod('ui/adapter/offices.js','return {COURTS,groups,departments,department,ownPublicTransferRequests,checkPublicTransferPreparation,'+
-   '...typeof canAcceptOriginalOfficeRequest===\'function\'?{canAcceptOriginalOfficeRequest,offerOriginalOfficeAcceptance,confirmOriginalOfficeAcceptance,cancelOriginalOfficeAcceptance}:{}};');
+   '...typeof canAcceptOriginalOfficeRequest===\'function\'?{canAcceptOriginalOfficeRequest,offerOriginalOfficeAcceptance,confirmOriginalOfficeAcceptance,cancelOriginalOfficeAcceptance}:{},'+
+   '...typeof canPayOriginalOfficeRequest===\'function\'?{canPayOriginalOfficeRequest,offerOriginalOfficePayment,confirmOriginalOfficePayment,cancelOriginalOfficePayment}:{}};');
  const screen=mod('ui/screens/offices.js','return createOffices;',{
    h:node,replaceChildren:no,bus:{emit:no},num:String,juan,qianzi:()=>({setValue:no}),window:{addEventListener:no}
  });
@@ -136,7 +137,9 @@ function nativeOfficeIntakeUI(c){
  const view=screen({root:{append:no},game,profile:()=>({})});
  view.show();
  const action=()=>elements.find(el=>el.children.includes('受理原公库请示'));
+ const pay=()=>elements.find(el=>el.children.includes('按原案亲拨'));
  return {action,visible:()=>!!action()&&!action().hidden,open(){action().props.onclick();return sheets.at(-1);},
+   canPay:()=>!!pay()&&!pay().hidden,openPay(){pay().props.onclick();return sheets.at(-1);},
    view,preview(v){preview=v;listeners.get('view:changed')?.();},update:()=>listeners.get('view:changed')?.()};
 }
 async function fullNativeOfficeArrival(c,mode){
@@ -185,7 +188,7 @@ async function fullNativeOfficeArrival(c,mode){
  assert((await K.stepDay(c.GM,{silent:true})).ok);
  assert.equal(proof(c.GM).messages.length,1);assert.equal((c.GM._publicTreasuryTransfers||[]).length,0);
  console.log('PASS ordinary title, genuine monthly systems, real day-30 dispatch arrival and subsequent native save/reopen');
- const followOffice=mode.startsWith('office-return-');
+ const followPayment=mode.startsWith('office-pay-'),followOffice=mode.startsWith('office-return-')||followPayment;
  if(!mode.startsWith('office-intake-')&&!followOffice)return;
  const before=nativeOfficeIntakeUI(c);
  assert(!before.visible(),'original sender cannot answer their own accepted terms');before.view.hide();
@@ -242,7 +245,7 @@ async function fullNativeOfficeArrival(c,mode){
  if(mode==='office-return-timing')replyRow().data.workTurns=replyRow().data.workTurns===1?2:1;
  if(mode==='office-return-content')replyRow().content='非原承办人签出的改写回函';
  if(mode==='office-return-private')c.GM.documents[0].accessPolicy='ruler';
- const valid=mode==='office-return-positive'||stays;
+ const valid=mode==='office-return-positive'||stays||followPayment;
  const mail=id=>c.GM.letters?.filter(x=>x.id===id)||[];
  let crossing;
  while(T.now(c.GM)<60){
@@ -277,6 +280,63 @@ async function fullNativeOfficeArrival(c,mode){
  assert((await K.stepDay(c.GM,{silent:true})).ok);assert.equal(mail(reply.id).length,1);
  assert.equal((c.GM._publicTreasuryTransfers||[]).length,0);
  console.log('PASS real day-60 return reaches only the original addressee and survives real save/reopen, with no payment',mode);
+ if(!followPayment)return;
+ assert(c.TM.Player.possess(clerk.id).ok);
+ const early=nativeOfficeIntakeUI(c);assert(!early.canPay(),'due date comes from the original accepted work interval');early.view.hide();
+ assert(c.TM.Player.possess(player.id).ok);
+ const due=current().nextTurn;
+ while(c.GM.turn<due)assert((await K.stepDay(c.GM,{silent:true})).ok);
+ assert.equal(c.GM.turn,due);assert.equal(T.now(c.GM),30*(due-1));assert(K.configuredMonthlyReceipt(c.GM));
+ c.TM.NPC.LocalAI.runDutyChoices(8);
+ assert.equal((c.GM._publicTreasuryTransfers||[]).length,0,'this native original requires a human choice even while the clerk is an NPC');
+ assert.equal(current().status,'ready');assert.equal(current().steps.length,0);
+ assert(c.TM.Player.possess(clerk.id).ok);
+ const ledger=c.TM.NPC.ActionLedger,old=ledger.playerRespond(current().id,'deliver','不能借普通回话替付');
+ assert.notEqual(old?.outcome,'completed');
+ assert.equal((c.GM._publicTreasuryTransfers||[]).length,0);
+ const newui=nativeOfficeIntakeUI(c);assert(newui.canPay(),'ordinary actual qualified office can explicitly pay at the true due date');
+ const payPage=newui.openPay();assert.match(JSON.stringify(payPage.opts.content),/只拨已确认的原额/);
+ const commit=()=>payPage.opts.actions.find(a=>a.label==='确认实付').onclick({close:payPage.close});
+ const stock=()=>c.GM.officeTree.filter(x=>x.id==='day-office-source'||x.id==='day-office-destination').map(x=>x.publicTreasury.money.stock);
+ const oldStock=stock(),beforeMatter=JSON.stringify(source());
+ if(mode==='office-pay-leave')c.GM.officeTree.find(x=>x.id==='day-office-source').positions[0].actualHolders[0].appointmentId='reappointed';
+ if(mode==='office-pay-out-of-view'){newui.preview(true);newui.preview(false);}
+ if(mode==='office-pay-version')c.GM.documents[0].version++;
+ if(mode==='office-pay-date')assert((await K.stepDay(c.GM,{silent:true})).ok);
+ if(mode==='office-pay-remap'){
+   c.GM.officeTree.push({id:'other-real-payment-account',name:'另一实体库',authorityFactionId:org,
+     positions:[],publicTreasury:{money:box(0),grain:box(0),cloth:box(0)}});
+   c.GM.publicTreasuryConfig.accounts.find(a=>a.id==='day-office-destination').source.id='other-real-payment-account';
+ }
+ if(mode==='office-pay-lower-quota')source().transferPolicy.maxMoney=5;
+ if(mode==='office-pay-partial'){
+   const money=c.TM.PublicTreasury,transfer=money.transfer;
+   money.transfer=function(...args){
+     const r=transfer.apply(this,args);
+     if(r?.ok)r.paid.money=5; // simulate an incoherent partial report after the real two-leg writer
+     return r;
+   };
+ }
+ await commit();await commit();
+ if(mode!=='office-pay-positive'){
+   assert.deepEqual(stock(),oldStock);assert.equal((c.GM._publicTreasuryTransfers||[]).length,0);
+   assert.equal(current().status,'ready');assert.equal(current().steps.length,0);assert.equal(current().messages.length,2);
+   return console.log('PASS no partial or unauthorized original payment remains',mode);
+ }
+ assert.equal(JSON.stringify(source()),beforeMatter);
+ assert.deepEqual(stock(),[oldStock[0]-10,oldStock[1]+10]);
+ assert.equal(c.GM._publicTreasuryTransfers.length,1);assert.equal(current().steps.length,1);
+ const paid=c.GM._publicTreasuryTransfers[0],receipt=current().messages[2];
+ assert.deepEqual([paid.result.paid.money,receipt.kind,receipt.status,receipt.sentTurn,receipt.deliveryTurn,receipt.toId],
+   [10,'delivery','in_transit',due,due+1,player.id]);
+ const proofOfPayment=()=>Object.values(c.GM._npcActionState.receipts).find(x=>x?.playerOfficePayment===1);
+ const paidBy=proofOfPayment();assert(paidBy);assert.equal(paidBy.result.actorId,clerk.id);
+ assert.equal(paidBy.officePaymentOriginal.day,30*(due-1));assert.equal(paidBy.officePaymentOriginal.letter,receipt.id);
+ assert(await c.SaveManager.saveToSlot(1));assert(await c.SaveManager.loadFromSlot(1));
+ assert.equal(current().steps.length,1);assert.equal(proofOfPayment().officePaymentOriginal.letter,receipt.id);
+ assert.equal(current().messages[2].status,'in_transit');assert.equal(c.GM._publicTreasuryTransfers.length,1);
+ console.log('PASS actual earliest native due day, one explicit original payment and signed in-transit accounting receipt, real save/reopen');
+
 
 
 }
@@ -473,7 +533,7 @@ async function run(mode){
  assert.deepEqual([g.turn,T.now(g),g.clock.enabled],[1,0,true]);
  assert.deepEqual(await read(),before,'the actual ordinary title must not put anything before consent');
  assert.equal(c.SaveManager.configuredPhysicalParent(g),null);
- if(mode==='office-arrival-full'||mode.startsWith('office-intake-')||mode.startsWith('office-return-')){await fullNativeOfficeArrival(c,mode);assert.equal(unexpected,0,JSON.stringify(outOfScope));assert.equal(wires,0);return;}
+ if(mode==='office-arrival-full'||mode.startsWith('office-intake-')||mode.startsWith('office-return-')||mode.startsWith('office-pay-')){await fullNativeOfficeArrival(c,mode);assert.equal(unexpected,0,JSON.stringify(outOfScope));assert.equal(wires,0);return;}
  const reviewRead=mode.startsWith('review-read-'),reviewGate=mode.startsWith('review-gate-'),retention=mode.startsWith('review-gate-retention');
  const sealBeforeAging=mode==='review-gate-retention',agedFresh=mode==='review-gate-retention-fresh';
  let review;

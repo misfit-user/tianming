@@ -394,6 +394,7 @@
     return rows.filter(function(r){return r.c&&!/^(done|completed|failed|cancelled|fulfilled)$/.test(r.c.status)&&findChar({id:r.c.actorId||r.c.characterId,name:r.name},g)===ch;}).map(function(r){return r.c;});
   }
   var humanContexts=new WeakSet(), officeIntakeContexts=new WeakMap();
+  var officePaymentContexts=new WeakMap(), officePaymentInputs=new WeakSet();
   function executeHuman(npc,d,context,handler) {
     if(!TM.PoliticalActions||!TM.PoliticalActions.controlled(npc,_gm())||findChar({id:npc.id},_gm())!==npc)return result('blocked','trusted_player_identity_required');
     var c=Object.assign({},context||{});humanContexts.add(c);
@@ -475,6 +476,11 @@
       if(human&&acceptedOffice&&d.phase==='respond'&&receipt.outcome==='submitted'){
         st.receipts[key].playerOfficeAcceptance=1;
         st.receipts[key].officeAcceptanceOriginal=acceptedOffice;
+      }
+      var paidOffice=officePaymentContexts.get(context)?.witness;
+      if(human&&paidOffice&&d.phase==='perform'&&receipt.outcome==='completed'){
+        st.receipts[key].playerOfficePayment=1;
+        st.receipts[key].officePaymentOriginal=paidOffice;
       }
       record(Object.assign({}, receipt, { characterId: actor.id, status: receipt.outcome, source: d.source || 'npc-autonomy',
         action: d.intent || d.action || d.behaviorType, stateEffects: { executionResult: receipt } }), { GM: g, markHandled: false });
@@ -1115,6 +1121,8 @@
       return result('submitted','约定变更待对方收悉',[{kind:'npc_message',id:agreement.id,planId:p.id}]);
     }
     if (d.phase==='perform' && /^(ready|needs_replan)$/.test(p.status) && id===p.targetId) {
+      if(requiresNativeOfficePayment(p,g)&&!officePaymentInputs.has(d))
+        return result('blocked','原日拍公库请示须由本位在职官志核额亲拨。');
       if (!revisionMatches(p, d)) return result('blocked','plan_revision_mismatch');
       var execution, body;
       var executionTask = p.remainingTask || p.task;
@@ -1267,6 +1275,99 @@
       return null;
     return mark;
   }
+  function requiresNativeOfficePayment(p,g=_gm()) {
+    if(!p||!sourcedOfficeDuty(p.task))return false;
+    if(p._nativeOfficeHumanPayment?.schema===1)return true;
+    var first=p.messages?.[0],reply=p.messages?.[1];
+    if(!first||reply?.kind!=='response'||!Number.isSafeInteger(reply.deliveredDay))return false;
+    var row=g?._npcActionState?.receipts?.[JSON.stringify(['newui-office-accept:'+first.id,'respond'])];
+    return row?.playerOfficeAcceptance===1&&row.officeAcceptanceOriginal?.reply===reply.id;
+  }
+  function currentOriginalOfficePayment() {
+    var g=_gm(),actor=exactPlayer(g),st=g?._npcActionState,t=TM.SimTime?.read?.(g),local=TM.NPC.LocalAI;
+    if(!actor||!t||t.turn!==g.turn||g.busy||g._endTurnBusy||g._clockMonthlyBusy||g._endTurnCommitPending||
+       g._loadHydrationPending||global._tmActiveLoadTransaction||global._tmWorldRollbackActive||
+       TM.Endturn?.SaveReconcile?.archiveWritesBlocked?.()||TM.RefereeRehearsalStorage?.name||
+       TM.Referee?.Rehearsal?.partition?.()||global.__newui?.game?.perspective?.()?.previewing!==false||
+       !TM.Clock?.configuredMonthlyReceipt?.(g)||TM.Clock.getState(g).speed!==0||st?.version!==2)return null;
+    var plans=_arr(g._npcPlans),seen=new Map(),sig=TM.PoliticalActions?.signature,offers=[];
+    plans.forEach(x=>{if(x?.id)seen.set(x.id,(seen.get(x.id)||0)+1);});
+    for(var p of plans){
+      if(p?.version!==2||seen.get(p.id)!==1||p.status!=='ready'||p.targetId!==actor.id||p.nextActorId!==actor.id||
+         p.cancelRequested||p.revision!==1||p.termsVersion!==1||!requiresNativeOfficePayment(p,g)||
+         p.messages?.length!==2||!Array.isArray(p.steps)||p.steps.length||p.partial||p.remainingTask||
+         !Number.isSafeInteger(p.nextTurn)||p.nextTurn>g.turn)continue;
+      var requester=findChar({id:p.actorId},g),first=requester&&alive(requester)&&originalOfficeRequestWitness(g,p,requester,st,false);
+      var reply=p.messages[1],day=officeNativeArrivalDay(g,reply),known=p.knowledge?.[requester?.id];
+      if(!first||first.m!==p.messages[0]||officeNativeArrivalDay(g,first.m)==null||!sig||sig(first.signed.task)!==sig(p.task)||
+         reply.toId!==requester.id||reply.fromId!==actor.id||reply.sourceId!==p.id||reply.kind!=='response'||
+         reply.status!=='delivered'||day==null||known?.stage!=='ready'||known.lastMessageId!==reply.id||
+         !p.knowledge?.[actor.id]||p.knowledge[actor.id].lastMessageId!==reply.id||
+         plans.some(x=>x!==p&&_arr(x?.messages).some(y=>y?.id===reply.id)))continue;
+      var accepted=officeAcceptanceWitness(g,p,first,reply,st);
+      if(!accepted||p.nextTurn!==reply.deliveredTurn+accepted.workTurns)continue;
+      var scope=local?.takeOriginalOfficeIntake?.(g,requester,p,first.actionId,actor);
+      if(!scope||sig(scope.appointment)!==sig(accepted.appointment)||sig(scope.pair)!==sig(accepted.pair))continue;
+      var task=p.task,amount=task.amounts?.money;
+      if(!Number.isSafeInteger(amount)||amount<=0||Object.keys(task.amounts).length!==1)continue;
+      var views=[task.fromAccount,task.toAccount].map(ref=>TM.PublicTreasury.getAccountView({game:g,ref}));
+      if(views.some(v=>!v.known||!Number.isFinite(v.resources?.money?.stock)))continue;
+      var proof=JSON.stringify([g.turn,t.currentDay,p.nextTurn,task,reply,scope.proof,accepted,
+        views.map(x=>[x.id,x.name,x.resources.money])]);
+      offers.push({g,actor,requester,p,first,reply,scope,amount,views,proof,accepted,day:t.currentDay});
+      if(offers.length>1)return null;
+    }
+    return offers[0]||null;
+  }
+  var officePaymentTickets=new WeakMap();
+  function offerOriginalOfficePayment() {
+    var q=currentOriginalOfficePayment();
+    if(!q)return null;
+    var token=Object.freeze({});
+    officePaymentTickets.set(token,{q,lease:capture()});
+    return {token,purpose:q.p.intent,amount:q.amount,source:q.views[0].name,destination:q.views[1].name,
+      requester:q.requester.name,day:q.day};
+  }
+  function confirmOriginalOfficePayment(token) {
+    var entry=officePaymentTickets.get(token);officePaymentTickets.delete(token);
+    if(!entry||!current(entry.lease))return null;
+    var q=currentOriginalOfficePayment(),old=entry.q;
+    if(!q||q.proof!==old.proof||q.p!==old.p||q.reply!==old.reply||q.actor!==old.actor||
+       q.scope.source!==old.scope.source||q.scope.assignment.holder!==old.scope.assignment.holder||
+       q.scope.rows.some((x,i)=>x!==old.scope.rows[i]))return null;
+    var {actor,p,g}=q,a=q.scope.assignment,writer=global.NpcBehaviorRegistry?._behaviors?.office_duty;
+    if(typeof writer!=='function')return null;
+    var d={actionId:'newui-office-pay:'+q.reply.id,behaviorType:'office_duty',actorId:actor.id,targetId:q.requester.id,
+      planId:p.id,phase:'perform',response:'deliver',organizationId:p.organizationId,actingPositionId:a.positionId,
+      appointmentId:a.appointmentId,expectedRevision:p.revision,termsVersion:p.termsVersion};
+    var ctx={_npcLease:entry.lease},origin={};
+    humanContexts.add(ctx);officePaymentContexts.set(ctx,origin);officePaymentInputs.add(d);
+    try{
+      var r=execute(actor,d,ctx,function(who,to,input,context){
+        var fresh=currentOriginalOfficePayment();
+        if(!fresh||fresh.p!==p||fresh.proof!==q.proof)return result('blocked','original_office_payment_changed');
+        var before=_arr(g._publicTreasuryTransfers).length,matter=JSON.stringify(q.scope.source);
+        var out=writer(who,to,input,context),refs=_arr(out?.operationRefs),tr=refs[0],mail=refs[1],m=p.messages[2];
+        var rows=_arr(g._publicTreasuryTransfers),tx=rows.find(x=>x?.id===tr?.id),value=tx?.result;
+        if(out?.outcome!=='completed'||refs.length!==2||tr?.kind!=='public_transfer'||mail?.kind!=='npc_message'||
+           !tx||rows.length!==before+1||rows.filter(x=>x?.id===tr.id).length!==1||
+           !verifiedOfficeFlow(tx,value,p.task.fromAccount,p.task.toAccount,q.amount,q.amount,false)||
+           value.debits[0].physicalKey!==q.scope.pair[0]||value.credits[0].physicalKey!==q.scope.pair[1]||
+           p.steps.length!==1||p.steps[0].paid?.money!==q.amount||p.partial||p.remainingTask||
+           p.messages.length!==3||p.messages[0]!==q.first.m||p.messages[1]!==q.reply||
+           !m||m.kind!=='delivery'||m.id!==mail.id||m.status!=='in_transit'||m.fromId!==actor.id||
+           m.toId!==q.requester.id||m.sentTurn!==g.turn||m.deliveryTurn!==g.turn+1||
+           matter!==JSON.stringify(q.scope.source))
+          return result('blocked','原案须足额实付并写出同号回执；未确认或部分支出已撤回。');
+        origin.witness=Object.freeze({schema:1,request:q.first.m.id,acceptance:q.reply.id,letter:m.id,payment:tr.id,
+          turn:g.turn,day:q.day,amount:q.amount,pair:q.scope.pair,appointment:q.scope.appointment});
+        return out;
+      });
+      return r?.outcome==='completed'&&!r.duplicate?'paid':null;
+    }finally{
+      humanContexts.delete(ctx);officePaymentContexts.delete(ctx);officePaymentInputs.delete(d);
+    }
+  }
   function nativeOfficeAcceptanceReturns(g,due,ids,local) {
     var st=g._npcActionState,sig=TM.PoliticalActions?.signature,plans=_arr(g._npcPlans),counts=new Map(),rows=[];
     if(st?.version!==2||!sig||!local.mayReturnOriginalOfficeAcceptance)return rows;
@@ -1324,6 +1425,7 @@
          letter.deliveryDay!==due.day||letter.npcMessageId!==q.m.id)
         throw Error('原受理回函未能在实际到期日核验送达。');
       q.m.deliveredDay=due.day; // arch-ok actual arrival independent of which role views the letter
+      q.p._nativeOfficeHumanPayment={schema:1,reply:q.m.id}; // arch-ok this native acceptance waits for a separate human payment
       if(q.sender===exactPlayer(g))currentMail=true;
     }
     return currentMail;
@@ -1432,6 +1534,9 @@
     offerOfficeReceiptAcknowledgement: offerOfficeReceiptAcknowledgement, acknowledgeOfficeReceipt: acknowledgeOfficeReceipt,
     canAcceptOriginalOfficeRequest:()=>!!originalOfficeIntake(),offerOriginalOfficeAcceptance:offerOriginalOfficeAcceptance,
     confirmOriginalOfficeAcceptance:confirmOriginalOfficeAcceptance,cancelOriginalOfficeAcceptance:token=>officeIntakeTickets.delete(token),
+    requiresNativeOfficePayment:requiresNativeOfficePayment,canPayOriginalOfficeRequest:()=>!!currentOriginalOfficePayment(),
+    offerOriginalOfficePayment:offerOriginalOfficePayment,confirmOriginalOfficePayment:confirmOriginalOfficePayment,
+    cancelOriginalOfficePayment:token=>officePaymentTickets.delete(token),
     state: state,
     migrate: migrate,
     prepare: prepare,

@@ -26,6 +26,20 @@ function lessonLimitControl(cfg) {
     h('div',el,h('small.st-note','仅限裁判心得。零条停收；调低不删已有。上限越高，可能占用越多推演上下文。')));
 }
 
+function rehearsalCallLimitControl(cfg,stillHere) {
+  const pref=cfg.refereeCallLimit?.();
+  if(!pref)return null;
+  const el=h('input.st-in',{type:'number',id:'st-referee-call-limit',min:0,max:pref.max,step:1,value:pref.value});
+  el.addEventListener('change',()=>{
+    if(!stillHere())return;
+    try{cfg.setRefereeCallLimit(el.value);}catch(e){toast(e.message);}
+    const live=cfg.refereeCallLimit();
+    if(live)el.value=String(live.value);
+  });
+  return h('div.st-row',h('label',{for:'st-referee-call-limit'},'单回合离线答复上限'),
+    h('div',el,h('small.st-note','裁判、史官和心得核验共用。零沿用原预演上限。必审未完到限则回退；只差可选心得核验时不收新心得。')));
+}
+
 function isolatedSettings(game,cfg) {
   let opened=false,invalidated=false,removal,notice='';
   const off=[],list=h('div.st-referee-lessons',{hidden:true});
@@ -59,8 +73,8 @@ function isolatedSettings(game,cfg) {
     off.splice(0).forEach(end=>end());
   };
   const sheet=juan({title:'离线预演',note:'本窗不联网',onClosing:forget,
-    content:h('div.st-form',h('p','离线预演不开放联网、模型配置或生图。下方心得上限只保存于此预演分区。'),
-      lessonLimitControl(cfg),show,list)});
+    content:h('div.st-form',h('p','离线预演不开放联网、模型配置或生图。下方两项上限只保存于此预演分区。'),
+      rehearsalCallLimitControl(cfg,()=>!invalidated),lessonLimitControl(cfg),show,list)});
   if(typeof game.on==='function'){
     for(const type of ['view:changed','game:entered','game:left'])off.push(game.on(type,forget));
     for(const type of ['game:advanced','game:changed'])off.push(game.on(type,render));

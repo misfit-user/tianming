@@ -34,6 +34,8 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
     h('p','核对原案与回执后才提交本回合；公开试录不展示限知细账。不会改走普通推演。'),
     prep.ready?(appointment?h('p',appointment+' 此处不接真人送审，也不任命。'):null)
       :h('p',prep.reason||'此时不能启动。'),
+    prep.ready&&Number.isSafeInteger(prep.callLimit)&&prep.callLimit>0?
+      h('p','本回合最多 '+prep.callLimit+' 次离线答复，含独立史官和心得核验。'):null,
     prep.originalCouncil==='awaiting-choice'&&typeof openCouncil==='function'?h('button.q-yapai',{type:'button',onclick:()=>{
       if(invalidated||confirmed||confirm.closing)return;
       confirm.close('original-council');openCouncil();
@@ -135,15 +137,18 @@ export function openRehearsalTurn(game,refresh=()=>{},openCustody,openPublicReco
         'rolled-back':restoredText||(r.stopped===true?'已按停止请求还原原局，本回合没有提交；本次预演许可已结束。'
           :'本回合没有提交，已还原至原回合。本次预演许可已结束。'),
         unconfirmed:restoredText||(settledOnDisk?acknowledged:'尚不能确认双槽存盘结果。不得再办同一回合；请等待原存档核对。'),
-        blocked:'目前未能开启裁判预演；没有自动改走普通推演。'
+        blocked:r.budgetChanged===true?'调用上限已变。请重新打开回合确认卷；未发问。':'目前未能开启裁判预演；没有自动改走普通推演。'
       }[r.state];
       if(text){
         const note=h('p',text);
         if(r.state==='unconfirmed'&&!settledOnDisk&&!restoredText)waitingNote=note;
-        const failure=r.state==='rolled-back'&&r.stopped!==true&&!restoredText&&Object.hasOwn(originalFailure,r.rollbackCause)
-          ?h('p.referee-rollback-detail',originalFailure[r.rollbackCause]):null;
+        const capped=r.state==='rolled-back'&&Number.isSafeInteger(r.budgetLimitReached)&&r.budgetLimitReached>0;
+        const failure=capped?h('p.referee-rollback-detail','已用完 '+r.budgetLimitReached+' 次离线答复，必审还未完成。本回合没有提交。'):
+          r.state==='rolled-back'&&r.stopped!==true&&!restoredText&&Object.hasOwn(originalFailure,r.rollbackCause)?
+          h('p.referee-rollback-detail',originalFailure[r.rollbackCause]):
+          r.state==='committed'&&r.optionalCheckSkipped===true?h('p.referee-rollback-detail','本回合已完成必审；余量不足，未做可选心得核验。'):null;
         const usage=usageText?h('p.referee-local-usage',usageText):null;
-        if(r.state==='rolled-back'&&r.recheckToken&&(r.stopped===true||r.rollbackCause==='storage-aborted'))
+        if(r.state==='rolled-back'&&r.recheckToken&&(r.stopped===true||capped||r.rollbackCause==='storage-aborted'))
           recheckToken=r.recheckToken;
         const recheck=h('div.referee-recheck',{hidden:true});
         let shownToken;

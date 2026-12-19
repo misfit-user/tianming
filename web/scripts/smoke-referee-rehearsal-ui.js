@@ -329,5 +329,16 @@ async function transportAndSettings(){
     sheet.close('dismiss');
   }
   assert.deepEqual(opened,[8,8]);
+  const plainRequest=game.refereeTrial.request;
+  game.refereeTrial.request=()=>({...plainRequest(),callLimit:3});
+  open(game);
+  const budget=sheets.at(-1);
+  assert(find(budget.opts.content,n=>n.tag==='p').some(n=>n.textContent.includes('最多 3 次离线答复')));
+  const completed=budget.opts.actions[0].onclick({close:budget.close});
+  resolve({state:'rolled-back',sameView:true,budgetLimitReached:3,recheckToken:ticket});await completed;
+  const rollback=sheets.at(-1);
+  assert(find(rollback.opts.content,n=>n.tag==='p.referee-rollback-detail').some(n=>n.textContent.includes('已用完 3 次离线答复')));
+  assert(find(rollback.opts.content,n=>n.tag==='button').some(n=>n.textContent==='重新核对此回合'));
+  rollback.close('dismiss');
   console.log('PASS actual rehearsal sheet: default hidden, explicit action, one invocation, truthful stop and no cross-view receipt');
 })().catch(e=>{console.error(e.stack);process.exitCode=1;});

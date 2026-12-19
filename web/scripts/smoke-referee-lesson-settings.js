@@ -38,7 +38,7 @@ function fixtures(c){
   const game={refereeTrial:{isWorld:()=>false},on};
   Object.assign(c,{game,h,juan:opts=>({...opts,closed:Promise.resolve()}),
     qianzi:()=>h('div'),kaiguan:()=>h('div'),replaceChildren:(el,...children)=>{el.children=children;},bus:{emit(_,e){toasts.push(e.text);}}});
-  expose(c,'ui/adapter/config.js',['lessonLimit','setLessonLimit','inference','setInference','refereeLessons','prepareLessonRemoval','confirmLessonRemoval','lessonRemovalPending','cancelLessonRemoval','STYLES']);
+  expose(c,'ui/adapter/config.js',['lessonLimit','setLessonLimit','refereeCallLimit','setRefereeCallLimit','inference','setInference','refereeLessons','prepareLessonRemoval','confirmLessonRemoval','lessonRemovalPending','cancelLessonRemoval','STYLES']);
   game.config=c.lessonConfig;
   expose(c,'ui/screens/settings.js',['openSettings']);
   return {game,inputs,toasts,emit};
@@ -116,11 +116,22 @@ async function main(){
   const ui=fixtures(c);
   assert.equal(p.read(),200);
   assert.equal(c.openSettings({tab:'infer'}).title,'典章');
+  assert.equal(ui.inputs['st-referee-call-limit'],undefined);
   let field=ui.inputs['st-referee-lesson-limit'];
   assert.equal(field.value,200);
   field.value='1.5';field.fire('change');assert.equal(field.value,'200');assert.equal(scoped.getItem('tm_referee_lesson_limit'),null);
   ui.game.refereeTrial.isWorld=()=>true;
-  assert.equal(c.openSettings({tab:'infer'}).title,'离线预演');
+  const rehearsal=c.openSettings({tab:'infer'});
+  assert.equal(rehearsal.title,'离线预演');
+  const usage=ui.inputs['st-referee-call-limit'];
+  usage.value='1.5';usage.fire('change');assert.equal(usage.value,'0');
+  usage.value='5';usage.fire('change');assert.equal(usage.value,'5');assert.equal(w.B.request().callLimit,5);
+  assert.equal(scoped.getItem('rehearsal_call_limit'),'5');
+  assert.equal(w.worldBooks.storage.getItem('rehearsal_call_limit'),null);
+  usage.value='0';usage.fire('change');assert.equal(w.B.request().callLimit,undefined);
+  rehearsal.onClosing();
+  usage.value='7';usage.fire('change');assert.equal(w.B.request().callLimit,undefined);
+  c.openSettings({tab:'infer'});
   field=ui.inputs['st-referee-lesson-limit'];field.value='1';field.fire('change');
   assert.equal(c.P.conf[key],1);assert.equal(scoped.getItem('tm_referee_lesson_limit'),'1');
   assert.equal(w.worldBooks.storage.getItem('tm_referee_lesson_limit'),null);

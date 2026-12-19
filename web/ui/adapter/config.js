@@ -324,6 +324,14 @@ export function lessonLimit() {
   const pref=w.TM?.Referee?.LessonLimit;
   return pref?{value:pref.read(),max:pref.max}:null;
 }
+export function refereeCallLimit() {
+  return w.TM?.Referee?.Rehearsal?.readCallLimit?.() ?? null;
+}
+export function setRefereeCallLimit(value) {
+  const port=w.TM?.Referee?.Rehearsal;
+  if(!port?.setCallLimit)throw new Error('预演调用上限设置未装载');
+  return port.setCallLimit(value);
+}
 export function refereeLessons() {
   return w.TM?.Referee?.Rehearsal?.readPlayerLessons?.() ?? null;
 }

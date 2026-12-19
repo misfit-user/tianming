@@ -7,7 +7,7 @@ const {scripted}=require('./verify-referee-turn-official');
 const {fixture,tick}=require('./lib-storage-read-deadlines');
 const sid='sc-tang840-840', gameKeys=['autosave','slot_0','pre_endturn'], noop=()=>{};
 const id='7'.repeat(32);
-function pages(){
+function pages({archiveDigest=false}={}){
  const names=[],backings=new Map(),backing=()=>fixture();
  const storage=backing().c.localStorage;
  const simulatedOrigin={open(name){
@@ -19,7 +19,7 @@ function pages(){
  function tab(shelf,disabled=false){
   const scheduler=backing();
   const cx={...scheduler.c,location:new URL('http://'+(shelf?'tm-referee-'+shelf+'.localhost':'127.0.0.1')+':8410'),__tmRefereeOfflineShelf:shelf,
-   localStorage:storage,indexedDB:disabled?undefined:simulatedOrigin};
+   localStorage:storage,...(archiveDigest?{crypto:require('node:crypto').webcrypto}:{}),indexedDB:disabled?undefined:simulatedOrigin};
   cx.window=cx;vm.createContext(cx);
   vm.runInContext(script('tm-referee-rehearsal-storage.js'),cx);
   vm.runInContext(src,cx);
@@ -33,7 +33,7 @@ function originalFeedback(c,bus){
  const install=vm.runInContext('(function(bus){'+source+'\ninstallFeedback();})',c,{filename:'ui/adapter/kernel.js'});
  install(bus);
 }
-async function enter({worldBooks=pages(),shelf=id,sovereign=true,scenarioId=sid,actorId='own-actor',actorName}={}){
+async function enter({archiveDigest=false,worldBooks=pages({archiveDigest}),shelf=id,sovereign=true,scenarioId=sid,actorId='own-actor',actorName,freshMenu=false}={}){
  const sid=scenarioId;
  const c=setup(),g=c.GM,R=c.TM.Referee,db=worldBooks.tab(shelf),errors=[],notices=[],feedback=[];
  await db.api.open();
@@ -74,7 +74,7 @@ async function enter({worldBooks=pages(),shelf=id,sovereign=true,scenarioId=sid,
  c.TM.Endturn.AgentMode={run:async()=>{throw Error('legacy agent')}};
  let replyHook=null;
  const B=R.Rehearsal;
- assert.equal((await B.stage(sid,()=>{
+ function factory(){
    factories++;
    const workload=scripted(c,{own:false});
    return async(conv,opts)=>{
@@ -82,12 +82,16 @@ async function enter({worldBooks=pages(),shelf=id,sovereign=true,scenarioId=sid,
      const scriptedReply=replyHook&&await replyHook(conv,opts,fixtureRequests);
      return scriptedReply ?? workload.judge(conv,opts);
    };
- })).ok,true);
+ }
+ const fixtureView={c,game:g,B,R,db,errors,notices,feedback,worldBooks,factory,online:()=>online,
+   asks:()=>fixtureRequests,factories:()=>factories,hook:f=>{replyHook=f;}};
+ if(freshMenu)return fixtureView;
+ assert.equal((await B.stage(sid,factory)).ok,true);
  const grant=await B.begin(sid);
  assert(grant&&B.expect(grant));c._tmStartRequestEpoch=1; const game={...g,running:true,_isFreshNewGame:true,_campaignId:'tmc-isolated-test',_timelineId:'tml_isolated_branch'};
  c.GM=game;B.constructed(sid,1,game);
  assert(await B.bind(grant));
- return {c,game,B,R,db,errors,notices,feedback,worldBooks,online:()=>online,asks:()=>fixtureRequests,factories:()=>factories,hook:f=>{replyHook=f;}};
+ return {...fixtureView,game};
 }
 
 async function ownSave(tab,turn){

@@ -301,6 +301,13 @@ function _endTurn_saveSnapshot(ctx) {
         try { localStorage.setItem('tm_autosave_mark', JSON.stringify({ turn: _autoMeta.turn, timestamp: Date.now(), scenarioName: _autoMeta.scenarioName, eraName: _autoMeta.eraName })); }
         catch (_) { /* The verified canonical slots remain authoritative if a UI marker cannot be persisted. */ }
       };
+      var _archiveIdentity = null;
+      if (ctx.meta.transaction?.offlineRefereePresentation) {
+        var _archiveControl = TM.Referee.Turn.current(ctx, true);
+        if (_archiveControl.offline) _archiveIdentity = {
+          sid: _archiveControl.sid, actor: _archiveControl.actor, faction: _archiveControl.faction, ruler: _archiveControl.ruler
+        };
+      }
       var _autoWriteOptions = {
         writeGuard: function() {
           if (!_endturnSaveStillCurrent() || (ctx.signal || ctx.meta.signal || {}).aborted) return false;
@@ -313,7 +320,8 @@ function _endTurn_saveSnapshot(ctx) {
           return true;
         },
         onCommitted: _acceptCommit,
-        turnPublishReceipt: ctx.meta.stagedTurnData || null
+        turnPublishReceipt: ctx.meta.stagedTurnData || null,
+        ...(_archiveIdentity ? { refereeArchive: _archiveIdentity } : {})
       };
       var _writeOk;
       try {

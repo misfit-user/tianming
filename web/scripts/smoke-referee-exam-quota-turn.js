@@ -4,8 +4,8 @@ const {enter}=require('./lib-referee-rehearsal-storage');
 const exact='诏准下科取士名额由350人调至370人。',fact='每科取士名额 350 → 370，尚未开科。';
 const clone=x=>JSON.parse(JSON.stringify(x));
 const answer=(text,calls=[])=>({ok:true,text,assistant:{role:'assistant',text,toolCalls:calls},stop:calls.length?'tool_use':'end_turn'});
-async function prepareAuthor(){
-  const w=await enter(),{c,game:g}=w;
+async function prepareAuthor(options){
+  const w=await enter(options),{c,game:g}=w;
   for(const f of ['tm-qiju-ledger.js','tm-edict-outcomes.js','tm-referee-write-civic.js','tm-hongyan-edict-ui.js'])c.load(f);
   const a=g.chars.find(x=>x.id===g.playerCharacterId);
   Object.assign(g.playerInfo,{factionName:'甲国',playerRole:'君主',leaderIsPlayer:true,factionLeader:a.name,characterName:a.name});
@@ -26,7 +26,7 @@ function issue(w,from=350,to=370){
   assert(!g._edictTracker?.some(x=>x.id===e.id),'promulgation is not yet execution');
   return Object.assign(w,{id:e.id,original:clone(e),from,to,currentFact:'每科取士名额 '+from+' → '+to+'，尚未开科。'});
 }
-async function setup(){return issue(await prepareAuthor());}
+async function setup(options){return issue(await prepareAuthor(options));}
 function installJudge(w,{requested=true,invalidChronicle=false,format="complete",deferSecond=false,readRules=false,quotaChecks=null,lesson=null,readLesson=null,offerAvailable,opening,walked=()=>{}}={}){
   let plan,previous,n=0,system,sourceReceipt,audits=0;
   const rulings=quotaChecks?.answers||['accept'];

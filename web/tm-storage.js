@@ -1069,7 +1069,7 @@ var TM_SaveDB = (function() {
     var uniqueStates = [];
     var uniquePayloads = [];
     var uniqueProvidedPayloads = [];
-    var frozenTurnPublishReceipt = null;
+    var frozenTurnPublishReceipt = null, frozenRefereeArchive = null;
     try {
       var seenIds = Object.create(null);
       frozen = entries.map(function(entry) {
@@ -1110,6 +1110,10 @@ var TM_SaveDB = (function() {
       if (options.turnPublishReceipt) {
         frozenTurnPublishReceipt = _normalizeTurnPublishReceipt(options.turnPublishReceipt, 'world-committed');
       }
+      if (options.refereeArchive && typeof rehearsalPartition !== 'undefined' && rehearsalPartition && typeof options.writeGuard === 'function') {
+        var archive = options.refereeArchive;
+        frozenRefereeArchive = Object.freeze({sid:archive.sid,actor:archive.actor,faction:archive.faction,ruler:archive.ruler});
+      }
     } catch (error) { return Promise.reject(error); }
     if (!_writeStillAllowed()) return Promise.resolve(false);
     var previousMetadata = [];
@@ -1125,6 +1129,20 @@ var TM_SaveDB = (function() {
         if (!payload || typeof payload.json !== 'string') throw new Error('批量存档 canonical payload 无效：' + item.id);
         var compressed = payload.compressed;
         var isCompressed = !!(_available && _db && compressed !== payload.json);
+        var identity = frozenRefereeArchive, g = payload.state && payload.state.GM;
+        // This provenance is outside portable gameState and lives only in
+        // the two original, atomically written autosaves. It isn't a grant.
+        var refereeArchive = identity &&
+          frozen.length === 2 && frozen[0].payloadPromise === frozen[1].payloadPromise &&
+          ['autosave','slot_0'].every(function(id) { return frozen.some(function(x) {
+            return x.id === id && x.meta.type === 'auto' && g && x.meta.turn === g.turn &&
+              x.meta.campaignId === g._campaignId && x.meta.timelineId === g._timelineId;
+          }); }) && g.sid === identity.sid && g.playerCharacterId === identity.actor &&
+          typeof identity.faction === 'string' && identity.faction && typeof identity.ruler === 'boolean' &&
+          typeof payload.checksum === 'string' && /^[a-f0-9]{64}$/.test(payload.checksum)
+          ? { schema: 1, shelf: rehearsalPartition, campaignId: g._campaignId, timelineId: g._timelineId,
+             sid: g.sid, turn: g.turn, actor: identity.actor, faction: identity.faction,
+             ruler: identity.ruler, checksum: payload.checksum } : null;
         records.push({
           id: item.id,
           type: item.meta.type || 'manual',
@@ -1139,6 +1157,7 @@ var TM_SaveDB = (function() {
           commitState: item.meta.commitState || '',
           campaignId: item.meta.campaignId || '',
           timelineId: item.meta.timelineId || '',
+          ...(refereeArchive ? { refereeArchive: refereeArchive } : {}),
           gameState: isCompressed ? compressed : payload.json,
           _compressed: isCompressed
         });
@@ -1421,6 +1440,26 @@ var TM_SaveDB = (function() {
       // 旧存档：gameState已经是对象，直接返回
       return record;
     });
+  }
+
+  async function readCommittedRefereeArchive(sid) {
+    if (!rehearsalPartition || !sid || typeof TextEncoder === 'undefined') return null;
+    _assertStorageWritable();
+    var slot = await load('slot_0'), stamp = slot?.refereeArchive, state = slot?.gameState, g = state?.GM;
+    if (!g || !state.P || !stamp || Object.keys(stamp).length !== 10 || stamp.schema !== 1 ||
+        stamp.shelf !== rehearsalPartition || slot.id !== 'slot_0' || slot.type !== 'auto' ||
+        stamp.sid !== sid || stamp.sid !== g.sid || stamp.actor !== g.playerCharacterId || !stamp.actor ||
+        !stamp.campaignId || stamp.campaignId !== slot.campaignId || stamp.campaignId !== g._campaignId ||
+        !stamp.timelineId || stamp.timelineId !== slot.timelineId || stamp.timelineId !== g._timelineId ||
+        !Number.isSafeInteger(stamp.turn) || stamp.turn<2 || stamp.turn !== slot.turn || stamp.turn !== g.turn ||
+        typeof stamp.faction !== 'string' || !stamp.faction || typeof stamp.ruler !== 'boolean' ||
+        typeof stamp.checksum !== 'string' || !/^[a-f0-9]{64}$/.test(stamp.checksum) || !await isolationShelf(stamp)) return null;
+    var mirror = await load('autosave'), json = JSON.stringify(state);
+    if (!mirror || mirror.id !== 'autosave' || mirror.type !== 'auto' || mirror.turn !== stamp.turn ||
+        mirror.campaignId !== stamp.campaignId || mirror.timelineId !== stamp.timelineId ||
+        JSON.stringify(mirror.refereeArchive) !== JSON.stringify(stamp) || JSON.stringify(mirror.gameState) !== json ||
+        await _checksumJson(json, new TextEncoder().encode(json)) !== stamp.checksum) return null;
+    return Object.freeze({ stamp: Object.freeze({...stamp}), json: json });
   }
 
   /** 列出所有游戏存档（不含gameState大数据，仅元信息） */
@@ -1760,6 +1799,7 @@ var TM_SaveDB = (function() {
   return {
     open: open,
     isolationShelf: isolationShelf,
+    readCommittedRefereeArchive: readCommittedRefereeArchive,
     assertWritable: _assertStorageWritable,
     turnWriteFailure: turnWriteFailure, writeOutcome: _writeOutcome, acknowledgeWriteOutcome: _acknowledgeWriteOutcome, whenWriteSettled: _whenWriteSettled,
     writeStatus: function() { return _writeSafety ? Object.assign({ blocked: true }, _writeSafety) : _isDesktopStorage() && (!_db || !_available || _openFailure) ? {blocked:true,code:'SAVE_DATABASE_UNAVAILABLE',message:(_openFailure||_desktopStorageError()).message} : { blocked: false }; },

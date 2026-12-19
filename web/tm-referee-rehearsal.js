@@ -4,7 +4,7 @@
   const TM=w.TM,R=TM.Referee;
   const official=new Set(['sc-tianqi7-1627','sc-tang840-840','sc-jianyan1-1127-shaosong']);
   const worlds=new WeakMap(), launchLeases=new WeakMap(), turnLeases=new WeakMap();
-  let staged=null,session=null,busy=null,opening=false,launching=null,archiveOpening=null,epochId=0;
+  let staged=null,stagedArchive=null,session=null,busy=null,opening=false,launching=null,archiveOpening=null,epochId=0;
   const driverPorts=new WeakMap(), stoppedRechecks=new WeakMap(), lessonRemovals=new WeakMap(), courierLinks=new WeakMap(), archiveOffers=new WeakMap();
   const gen=()=>Number(w._tmLoadGen||0);
   const startEpoch=()=>Number(w._tmStartRequestEpoch||0);
@@ -68,7 +68,7 @@
   // The standalone fixture owns this initial grant. URL flags can never enable
   // rehearsal, and even the developer bridge refuses occupied save shelves.
   async function stage(sid,factory){
-    if(staged||launching||session||opening||busy||!isolated()||w.GM?.running||!official.has(sid)||typeof factory!=='function')return fail(off);
+    if(staged||stagedArchive||launching||session||opening||busy||!isolated()||w.GM?.running||!official.has(sid)||typeof factory!=='function')return fail(off);
     const oldG=w.GM,oldP=w.P,epoch=gen(),epochStart=startEpoch(),life=epochId,db=w.TM_SaveDB;
     if(!db||typeof db.isolationShelf!=='function'||typeof db.assertWritable!=='function')return fail('未能核定独立存档架。');
     opening=true;
@@ -79,6 +79,29 @@
       staged={sid,factory,oldG,oldP,epoch,epochStart,life};
       return {ok:true};
     }catch(_){return fail('未能核定独立存档架。');}
+    finally{opening=false;}
+  }
+  function resumeMenu(menu){
+    return !!menu&&menu.g===w.GM&&menu.p===w.P&&menu.gen===gen()&&menu.epoch===epochId&&
+      !w.GM?.running&&!w._tmActiveLoadTransaction&&isolated()&&
+      !w.__newui?.game?.perspective?.()?.previewing;
+  }
+  // The trusted local driver must provide a fresh fixed-reply factory.
+  // Disk metadata only proves which volume it may offer, never permission.
+  async function stageArchive(sid,factory){
+    if(staged||stagedArchive||launching||session||opening||archiveOpening||busy||
+       !official.has(sid)||typeof factory!=='function')return fail(off);
+    const menu={g:w.GM,p:w.P,gen:gen(),epoch:epochId},db=w.TM_SaveDB;
+    if(!resumeMenu(menu)||typeof db?.readCommittedRefereeArchive!=='function')return fail(off);
+    opening=true;
+    try{
+      const proof=await db.readCommittedRefereeArchive(sid);
+      if(db!==w.TM_SaveDB||!resumeMenu(menu)||!proof)return fail('找不到可核的原隔离双槽。');
+      const {actor,faction,ruler,campaignId,timelineId,turn}=proof.stamp;
+      stagedArchive={...menu,sid,actor,faction,ruler,campaign:campaignId,timeline:timelineId,
+        factory,archive:Object.freeze({turn,json:proof.json,stamp:proof.stamp})};
+      return {ok:true};
+    }catch(_){return fail('未能核对原隔离双槽。');}
     finally{opening=false;}
   }
   function offered(sid){
@@ -205,7 +228,7 @@
     if(s&&s===launching)retire();
   }
   function retire(){
-    epochId++;staged=null;launching=null;archiveOpening=null;session=null;
+    epochId++;staged=null;stagedArchive=null;launching=null;archiveOpening=null;session=null;
     if(busy)busy.controller.abort();
   }
   function state(){
@@ -388,11 +411,12 @@
       !s.g._endTurnCommitPending&&!s.g._loadHydrationPending&&!w._tmActiveLoadTransaction&&
       !w.__newui?.game?.perspective?.()?.previewing&&s.archive?.turn===s.g.turn;
   }
-  const canReopenArchive=()=>!archiveOpening&&mayReopenArchive(session);
+  const canReopenArchive=()=>!archiveOpening&&(mayReopenArchive(session)||resumeMenu(stagedArchive))===true;
   function offerArchiveResume(){
     if(!canReopenArchive())return null;
     const token={};
-    archiveOffers.set(token,{s:session,proof:session.archive,epoch:epochId});
+    const fromMenu=!mayReopenArchive(session),s=fromMenu?stagedArchive:session;
+    archiveOffers.set(token,{s,fromMenu,proof:s.archive,epoch:epochId});
     return token;
   }
   async function originalArchivePair(db,grant,valid,readState=false){
@@ -400,7 +424,8 @@
     for(const id of ['autosave','slot_0']){
       const row=await db.load(id);
       if(!valid()||!row||row.id!==id||row.type!=='auto'||row.turn!==proof.turn||
-         row.campaignId!==s.campaign||row.timelineId!==s.timeline||JSON.stringify(row.gameState)!==proof.json)return null;
+         row.campaignId!==s.campaign||row.timelineId!==s.timeline||
+         proof.stamp&&JSON.stringify(row.refereeArchive)!==JSON.stringify(proof.stamp)||JSON.stringify(row.gameState)!==proof.json)return null;
       if(id==='slot_0'&&readState)return row.gameState;
     }
     return true;
@@ -411,7 +436,8 @@
   async function reopenArchive(token,stillHere,watchRead){
     const offer=archiveOffers.get(token);
     archiveOffers.delete(token);
-    if(!offer||archiveOpening||offer.epoch!==epochId||!mayReopenArchive(offer.s)||
+    const originalGrant=()=>offer?.fromMenu?stagedArchive===offer.s&&resumeMenu(offer.s):mayReopenArchive(offer?.s);
+    if(!offer||archiveOpening||offer.epoch!==epochId||!originalGrant()||
        offer.s.archive!==offer.proof||typeof stillHere!=='function'||stillHere()!==true)return false;
     const {s,proof}=offer,db=w.TM_SaveDB,manager=w.SaveManager;
     if(!db||!manager||typeof w.fullLoadGame!=='function')return false;
@@ -419,7 +445,7 @@
     let read=null,loaded=null;
     const occupied=()=>archiveOpening===offer&&offer.epoch===epochId&&db===w.TM_SaveDB&&manager===w.SaveManager&&
       stillHere()===true&&isolated()&&!w.__newui?.game?.perspective?.()?.previewing;
-    const original=()=>occupied()&&mayReopenArchive(s)&&s.archive===proof;
+    const original=()=>occupied()&&originalGrant()&&s.archive===proof;
     try{
       read=manager.beginRead('slot_0',false);
       if(!read)return false;
@@ -430,7 +456,7 @@
       if(!saved?.GM||!saved.P||!original()||!read.claim())return false;
       let wrapper={gameState:saved};
       if(w.SaveMigrations)wrapper=w.SaveMigrations.run(wrapper);
-      session=null; // revoke all previous turn tickets before the actual load
+      session=null;stagedArchive=null; // revoke old tickets before the actual load
       const current=(g,p)=>occupied()&&w.GM===g&&w.P===p&&g!==s.g&&p!==s.p&&gen()===s.gen+1&&
         g.turn===proof.turn&&g.sid===s.sid&&g._campaignId===s.campaign&&g._timelineId===s.timeline&&
         g.playerCharacterId===s.actor&&(!g.clock||g.clock.enabled===false);
@@ -741,6 +767,6 @@
     const current=driverPorts.get(port);driverPorts.delete(port);
     return typeof current==='function'&&current();
   }
-  const changed=()=>{if(session&&!same(session))retire();};
-  R.Rehearsal={authorized,changed,ownsView,readCallLimit,setCallLimit,readWaitLimit,setWaitLimit,readCharsLimit,setCharsLimit,requestOriginalRecall,craftView,prepareCraft,confirmCraft,readCourierReturn,readPublicAnnals,readPublicReviewAnnals,readPublicCarryAnnals,takeOriginalCarry,invalidateCarryView,readPublicFailureAnnals,readPublicCourierAnnals,takeOriginalCourier,readPlayerLessons,lessonRemovalPending,prepareLessonRemoval,confirmLessonRemoval,cancelLessonRemoval,stage,offered,begin,expect,constructed,bind,cancelLaunch,isWorld,storageIdentity,partition:()=>partition,state,request,run,recheckStopped,canReopenArchive,offerArchiveResume,reopenArchive,stop,retire};
+  const changed=()=>{if(session&&!same(session)||stagedArchive&&!resumeMenu(stagedArchive))retire();};
+  R.Rehearsal={authorized,changed,ownsView,readCallLimit,setCallLimit,readWaitLimit,setWaitLimit,readCharsLimit,setCharsLimit,requestOriginalRecall,craftView,prepareCraft,confirmCraft,readCourierReturn,readPublicAnnals,readPublicReviewAnnals,readPublicCarryAnnals,takeOriginalCarry,invalidateCarryView,readPublicFailureAnnals,readPublicCourierAnnals,takeOriginalCourier,readPlayerLessons,lessonRemovalPending,prepareLessonRemoval,confirmLessonRemoval,cancelLessonRemoval,stage,stageArchive,offered,begin,expect,constructed,bind,cancelLaunch,isWorld,storageIdentity,partition:()=>partition,state,request,run,recheckStopped,canReopenArchive,offerArchiveResume,reopenArchive,stop,retire};
 })(typeof window!=='undefined'?window:globalThis);

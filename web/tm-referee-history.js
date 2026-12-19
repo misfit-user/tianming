@@ -391,7 +391,7 @@
   const salaryMonths=new WeakMap(),salaryKinds=['money','grain','cloth'];
   const amountOk=n=>typeof n==='number'&&Number.isFinite(n)&&n>=0;
   const one=(list,test)=>{const found=rows(list).filter(test);return found.length===1?found[0]:null;};
-  function originalSalaryMonth(g,b){
+  function originalNativeMonth(g,b){
     const id='monthly:'+b.prior+':'+b.day,r=g._tmTime?.receipts?.[id];
     return Number.isSafeInteger(b.prior)&&b.prior>0&&b.prior<g.turn&&
       Number.isSafeInteger(b.day)&&b.day>=30&&b.day<=g.clock?.lastMonthlyDay&&
@@ -443,7 +443,7 @@
       },
       seal(month){
         const b={...paid,month};
-        if(paid&&originalSalaryMonth(g,b)&&salaryEvidence(g,b)?.proof===b.proof)
+        if(paid&&originalNativeMonth(g,b)&&salaryEvidence(g,b)?.proof===b.proof)
           salaryMonths.set(g,Object.freeze(b));
       }
     };
@@ -453,7 +453,7 @@
     if(!b||!rolled||b.timeline!==g._timelineId||!seat||seat.ruler||seat.a.id!==b.actor||seat.f.id!==b.side||
        rolled.day!==b.day||rolled.previousTurn!==b.prior||rolled.receipt!==b.month||
        global.__newui?.game?.perspective?.()?.previewing===true||
-       !originalSalaryMonth(g,b)||salaryEvidence(g,b)?.proof!==b.proof||
+       !originalNativeMonth(g,b)||salaryEvidence(g,b)?.proof!==b.proof||
        rows(g._refereeNativeSalaryAnnals).some(x=>x?.id===b.id||x?.actor===b.actor&&x.day===b.day))return null;
     return b;
   }
@@ -466,7 +466,7 @@
   function retainedNativeSalary(g,mark,saved){
     const exact=JSON.stringify(mark),check=world=>{
       const old=one(world._refereeNativeSalaryAnnals,x=>x?.id===mark.id);
-      return JSON.stringify(old)===exact&&world._timelineId===mark.timeline&&originalSalaryMonth(world,mark)&&salaryEvidence(world,mark)?.proof===mark.proof&&
+      return JSON.stringify(old)===exact&&world._timelineId===mark.timeline&&originalNativeMonth(world,mark)&&salaryEvidence(world,mark)?.proof===mark.proof&&
         world.playerCharacterId===mark.actor&&world.clock?.inferenceSeq===mark.sequence;
     };
     return g===global.GM&&check(g)&&(!saved||check(saved));
@@ -484,7 +484,7 @@
       if(b?.schema!==1||b.actor!==cid||b.side!==seat.f.id||
          !Number.isSafeInteger(b.sequence)||b.sequence<2||b.sequence>g.clock?.inferenceSeq||
          all.filter(x=>x?.id===b.id||x?.actor===b.actor&&x.day===b.day).length!==1||
-         !originalSalaryMonth(g,b))return [];
+         !originalNativeMonth(g,b))return [];
       const actual=salaryEvidence(g,b);
       if(!actual||actual.proof!==b.proof)return [];
       const paid=actual.values.filter(([v])=>v>0).map(([v,,unit])=>v+' '+unit).join('、');
@@ -493,10 +493,89 @@
         entries:[{title,text:summary,source:'公库实付及本人收讫原据',channel:'direct'}]}];
     }).sort((a,b)=>b.day-a.day);
   }
+  const centralMonths=new WeakMap();
+  const sameMoney=(left,right)=>Number.isFinite(left)&&Number.isFinite(right)&&
+    Math.abs(left-right)<=Math.max(1e-8,Math.max(Math.abs(left),Math.abs(right))*1e-12);
+  function centralMoney(g){
+    const book=g?.guoku,m=book?.ledgers?.money,unit=global.FiscalEngine?.explicitCentralMoneyUnit?.(g);
+    if(!unit||![book,m].every(x=>sourceIsUnrestricted(x))||
+       !Number.isFinite(m.stock)||m.stock!==book.money||m.stock!==book.balance)return null;
+    return {m,unit};
+  }
+  function closingMoney(g){
+    const c=centralMoney(g),m=c?.m;
+    if(!m)return null;
+    const counters=[m.thisTurnIn,m.thisTurnOut];
+    if(!counters.every(amountOk)||![m.sources,m.sinks].every(obj))return null;
+    const flow=[m.sources,m.sinks].map(book=>Object.entries(book).sort(([a],[b])=>a<b?-1:a===b?0:1));
+    if(!flow.every((rows,i)=>rows.every(([,v])=>amountOk(v))&&sameMoney(rows.reduce((s,[,v])=>s+v,0),counters[i])))return null;
+    return {unit:c.unit,stock:m.stock,inn:counters[0],out:counters[1],basis:JSON.stringify(flow)};
+  }
+  function exactCentralMonth(g,b){
+    const x=closingMoney(g);
+    return x?.unit===b.unit&&x.stock===b.stock&&x.inn===b.inn&&x.out===b.out&&x.basis===b.basis&&
+      g._lastCascadeTaxTurn===b.prior&&g._lastCascadeTurn===b.prior&&g._lastFixedExpenseTurn===b.prior&&
+      g._campaignId===b.campaign&&g._timelineId===b.timeline&&g.sid===b.sid&&originalNativeMonth(g,b);
+  }
+  function collectNativeCentralMonth(g,prior,day){
+    const TM=global.TM,seat=R.Pending?.playerSeat?.(g),c=centralMoney(g);
+    if(!seat?.ruler||!c||!g._campaignId||!g._timelineId||TM.RefereeRehearsalStorage?.name||
+       R.Rehearsal?.partition?.()||global.__newui?.game?.perspective?.()?.previewing===true||
+       TM.PublicTreasury?.getFactionAccountRef?.({game:g,factionId:seat.f.id,kind:'central'})!=='guoku')return null;
+    const base={sid:g.sid,campaign:g._campaignId,timeline:g._timelineId,actor:seat.a.id,side:seat.f.id,
+      day,prior,opening:c.m.stock};
+    return {seal(month){
+      const end=closingMoney(g);
+      if(!end||end.unit!==c.unit||!sameMoney(base.opening+end.inn-end.out,end.stock))return;
+      const b={...base,...end,month};
+      if(g===global.GM&&g._clockMonthlyBusy&&exactCentralMonth(g,b))centralMonths.set(g,Object.freeze(b));
+    }};
+  }
+  function nativeCentralOffer(g,rolled){
+    const b=centralMonths.get(g),seat=R.Pending?.playerSeat?.(g);
+    if(!b||!rolled||!seat?.ruler||seat.a.id!==b.actor||seat.f.id!==b.side||
+       rolled.day!==b.day||rolled.previousTurn!==b.prior||rolled.receipt!==b.month||
+       global.__newui?.game?.perspective?.()?.previewing===true||!exactCentralMonth(g,b)||
+       rows(g._refereeNativeFiscalMonths).some(x=>x?.day===b.day||x?.prior===b.prior))return null;
+    return b;
+  }
+  function stageNativeCentralMonth(g,win,rolled,b){
+    if(!b||nativeCentralOffer(g,rolled)!==b)return null;
+    // Verify itemization while sealing without putting that itemization in
+    // a second saved book; the local receipt only contains the actual totals.
+    const {basis,...totals}=b,mark=Object.freeze({...totals,schema:1,sequence:win.inferenceSeq+1});
+    g._refereeNativeFiscalMonths=rows(g._refereeNativeFiscalMonths).slice(-11).concat(mark);
+    return {mark,basis};
+  }
+  function retainedNativeCentralMonth(g,source,saved){
+    const {mark,basis}=source,encoded=JSON.stringify(mark);
+    const same=world=>JSON.stringify(one(world._refereeNativeFiscalMonths,x=>x?.day===mark.day))===encoded&&
+      exactCentralMonth(world,{...mark,basis})&&world.playerCharacterId===mark.actor&&world.clock?.inferenceSeq===mark.sequence;
+    return g===global.GM&&same(g)&&(!saved||same(saved));
+  }
+  function readNativeCentralMonths(g){
+    const TM=global.TM,RV=TM.ReportedView;
+    if(g!==global.GM||!g?.running||g.busy||g._endTurnBusy||g._endTurnCommitPending||g._clockMonthlyBusy||
+       g._loadHydrationPending||global._tmActiveLoadTransaction||global._tmWorldRollbackActive||
+       global.__newui?.game?.perspective?.()?.previewing!==false||TM.RefereeRehearsalStorage?.name||
+       R.Rehearsal?.partition?.()||TM.Endturn?.SaveReconcile?.archiveWritesBlocked?.()||
+       !RV?.active||!RV?.revealed||RV.active(global.P)&&!RV.revealed('fiscal','history'))return [];
+    const seat=R.Pending?.playerSeat?.(g),c=centralMoney(g),all=rows(g._refereeNativeFiscalMonths);
+    if(!seat?.ruler||!c||TM.PublicTreasury?.getFactionAccountRef?.({game:g,factionId:seat.f.id,kind:'central'})!=='guoku')return [];
+    return all.flatMap(b=>{
+      if(b?.schema!==1||b.sid!==g.sid||b.campaign!==g._campaignId||b.actor!==seat.a.id||b.side!==seat.f.id||
+         typeof b.timeline!=='string'||!b.timeline||b.unit!==c.unit||
+         !Number.isSafeInteger(b.sequence)||b.sequence<2||b.sequence>g.clock?.inferenceSeq||
+         all.filter(x=>x?.day===b.day||x?.prior===b.prior).length!==1||
+         !originalNativeMonth(g,b)||!amountOk(b.inn)||!amountOk(b.out)||
+         !sameMoney(b.opening+b.inn-b.out,b.stock))return [];
+      return [{nativeSettled:true,turn:b.prior+1,day:b.day,inn:b.inn,out:b.out,net:b.inn-b.out,balance:b.stock,unit:b.unit}];
+    });
+  }
   function stripNativeAnnalProofs(g){
     let out=stripNativeCivilAnnalProofs(stripNativeOfficeAnnalProof(g));
-    if(obj(out)&&Object.hasOwn(out,'_refereeNativeSalaryAnnals')){
-      const {_refereeNativeSalaryAnnals,...ordinary}=out;
+    if(obj(out)&&(Object.hasOwn(out,'_refereeNativeSalaryAnnals')||Object.hasOwn(out,'_refereeNativeFiscalMonths'))){
+      const {_refereeNativeSalaryAnnals,_refereeNativeFiscalMonths,...ordinary}=out;
       out=ordinary;
     }
     if(rows(out?._edictTracker).some(r=>r?._nativeDayGrantArrival?.annal)){
@@ -641,5 +720,5 @@
       global.TM.PoliticalActions?.hasRefereeCustody(p))out.add(p.sourceId+':0');
     return out;
   }
-  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,stripNativeAnnalProofs,hasConfiguredQuotaAudit,withdrawConfiguredQuotaAudits,isCourierReply,isCourierReplyCue,restrictedActions,privateAnnal,stagePersonal,personalRetained,readPersonal,sourceIsUnrestricted,stageNativeCivilAnnal,nativeCivilAnnalRetained,readNativeCivilAnnals,hasLegacyCivilRecall,legacyCivilArchiveProof,prepareLegacyCivilRecall,collectNativeSalary,nativeSalaryOffer,stageNativeSalary,retainedNativeSalary,readNativeSalaryAnnals};
+  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,stripNativeAnnalProofs,hasConfiguredQuotaAudit,withdrawConfiguredQuotaAudits,isCourierReply,isCourierReplyCue,restrictedActions,privateAnnal,stagePersonal,personalRetained,readPersonal,sourceIsUnrestricted,stageNativeCivilAnnal,nativeCivilAnnalRetained,readNativeCivilAnnals,hasLegacyCivilRecall,legacyCivilArchiveProof,prepareLegacyCivilRecall,collectNativeSalary,nativeSalaryOffer,stageNativeSalary,retainedNativeSalary,readNativeSalaryAnnals,collectNativeCentralMonth,nativeCentralOffer,stageNativeCentralMonth,retainedNativeCentralMonth,readNativeCentralMonths};
 })(typeof window!=='undefined'?window:globalThis);

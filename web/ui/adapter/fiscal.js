@@ -239,10 +239,22 @@ export function history() {
   let sealed = false;
   try { sealed = !!(RV && RV.active(w.P || null) && !RV.revealed('fiscal', 'history')); } catch (_e) { sealed = false; }
   if (sealed) return { sealed: true, months: [], years: [] };
-  const months = (Array.isArray(hist.monthly) ? hist.monthly : []).slice(-12).map((m) => {
+  const proofs = w.TM?.Referee?.PublicHistory?.readNativeCentralMonths?.(g) || [];
+  const proven = new Map(proofs.map(m => [m.turn, m]));
+  const shown = new Set();
+  const months = (Array.isArray(hist.monthly) ? hist.monthly : []).slice(-12).flatMap((m) => {
+    const actual=proven.get(m.turn);
+    if(actual){
+      if(shown.has(m.turn)) return [];
+      shown.add(m.turn);
+      return [actual];
+    }
     const inn = num(m.periodIncome, num(m.income)), out = num(m.periodExpense, num(m.expense));
-    return { turn: num(m.turn), inn, out, net: inn - out, balance: num(m.balance) };
+    return [{ turn: num(m.turn), inn, out, net: inn - out, balance: num(m.balance) }];
   });
+  for(const actual of proofs) if(!shown.has(actual.turn)) months.push(actual);
+  months.sort((a,b)=>a.turn-b.turn);
+  months.splice(0,Math.max(0,months.length-12));
   const years = (Array.isArray(hist.yearly) ? hist.yearly : []).slice(-5).reverse().map((y) => ({
     year: num(y.year), inn: num(y.totalIncome), out: num(y.totalExpense), net: num(y.netChange), balance: num(y.finalBalance), bankrupt: num(y.bankruptcyMonths),
     regions: y.byRegion && typeof y.byRegion === 'object' ? Object.keys(y.byRegion).map((k) => ({ name: String(y.byRegion[k].name || k), inn: num(y.byRegion[k].cumIn), out: num(y.byRegion[k].cumOut), net: num(y.byRegion[k].net) })).sort((a, b) => b.net - a.net).slice(0, 8) : []

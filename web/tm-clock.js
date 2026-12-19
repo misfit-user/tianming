@@ -680,9 +680,11 @@
     try {
       const reliefCredit=route&&TM.Referee?.ReliefGrant?.collectNativeFirstCredit?.(G,route.turn,route.to);
       const construction=route&&TM.BuildingOrders?.collectNativeGranaryCompletion?.(G,route.turn,route.to);
-      let salary;
+      let salary,central;
       try { salary=route&&TM.Referee?.PublicHistory?.collectNativeSalary?.(G,route.turn,route.to); }
       catch (_) { /* Private history is optional; it cannot decide payroll. */ }
+      try { central=route&&TM.Referee?.PublicHistory?.collectNativeCentralMonth?.(G,route.turn,route.to); }
+      catch (_) { /* The fiscal history witness cannot change the payment or receipt route. */ }
       if (TM.SimTime && typeof TM.SimTime.prepareMonthly === 'function') {
         interval = TM.SimTime.prepareMonthly(G, days);
       }
@@ -743,6 +745,8 @@
         catch (_) { /* Keep authentic native work even when its optional historical witness is unavailable. */ }
         try { salary?.seal(configuredMonthlyReceipt(G)); }
         catch (_) { /* This local reader must not hold the monthly boundary. */ }
+        try { central?.seal(configuredMonthlyReceipt(G)); }
+        catch (_) { /* Keep the original monthly entries; a missing witness is not another settlement. */ }
         _nativeMonthDebts.delete(G); // Only a successful original boundary may release the in-memory fallback guard.
       }
 

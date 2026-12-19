@@ -123,9 +123,11 @@ export function createFiscal({ root, game, onCircuit }) {
     const max = Math.max(1, ...H.months.flatMap((m) => [m.inn, m.out]));
     return h('section.fi-sec.fi-hist',
       H.months.length ? [h('h4', `近${num(H.months.length)}期收支`),
-        h('div.fi-hbars', H.months.map((m) => h('div', { title: `第${num(m.turn)}回合　收${amt(m.inn)} 支${amt(m.out)} 净${signed(m.net)}　期末库${F.money().noun}${stockAmt(m.balance)}${unit}` },
+        h('div.fi-hbars', H.months.map((m) => h('div', { title: m.nativeSettled ?
+          `第 ${m.day} 日原月结已核：实收 ${m.inn}、实支 ${m.out}、期末 ${m.balance} ${m.unit}` :
+          `第${num(m.turn)}回合　收${amt(m.inn)} 支${amt(m.out)} 净${signed(m.net)}　期末库${F.money().noun}${stockAmt(m.balance)}${unit}` },
           h('i.in', { style: { height: `${(m.inn / max) * 100}%` } }), h('i.out', { style: { height: `${(m.out / max) * 100}%` } }), h('small', num(m.turn))))),
-        h('p.fi-note', '左柱收、右柱支；悬停见当期之数。')] : null,
+        h('p.fi-note', H.months.some(m=>m.nativeSettled) ? '左柱收、右柱支；有原月结凭条的月份，悬停见实数。' : '左柱收、右柱支；悬停见当期之数。')] : null,
       H.years.length ? [h('h4', '年度决算'), H.years.map((y) => h('details.fi-year',
         h('summary', h('b', `${yearNum(y.year)}年`), h('span', `入${amt(y.inn)} · 出${amt(y.out)}`), h('em' + (y.net < 0 ? '.neg' : ''), signed(y.net)), y.bankrupt ? h('small.neg', `破产${num(y.bankrupt)}月`) : null),
         h('p', `年终库${F.money().noun}${stockAmt(y.balance)}${unit}`),
@@ -302,6 +304,8 @@ export function createFiscal({ root, game, onCircuit }) {
     if (!opened || document.querySelector('.q-juan-veil')) return;
     if (e.key === 'Escape') { e.stopPropagation(); hide(); }
   }, true);
-  game.on('game:changed', () => { if (opened) render(); });
+  const refreshOpen = () => { if (opened) render(); };
+  game.on('game:changed', refreshOpen);
+  game.on('view:changed', refreshOpen);
   return { show, hide, get opened() { return opened; } };
 }

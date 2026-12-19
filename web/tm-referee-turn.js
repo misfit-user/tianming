@@ -291,6 +291,7 @@
     const granaryCompletion=rolled&&physical&&!rollRead&&!projects.length&&!dayReview&&!originalPaper?
       TM.BuildingOrders?.granaryCompletionPreview?.(g,rolled):null;
     const nativeSalary=rolled&&physical?R.PublicHistory.nativeSalaryOffer(g,rolled):null;
+    const nativeCentral=rolled&&physical?R.PublicHistory.nativeCentralOffer(g,rolled):null;
     const opening=clockWindow&&!physical?freshDayOpening(g,p,clockWindow,rolled):null;
     if(clockWindow&&!opening?.shelf&&!physical)
       return denied(opening?.pending?'正在核对新局原档架，请稍后重开确认。':
@@ -344,7 +345,7 @@
           (!rollover||TM.Clock.configuredRolloverBasis(g,clockWindow,rollover,clockPhase.staged)===rolled)&&sameReview()&&sameGranary()&&sameLandRelief()&&sameSpringMarket()&&sameDayQuota()&&sameDayRelief()&&sameDayOffice()&&sameGranaryStart()&&sameDayVerdict()&&configuredClockClear(g,turn,clockPhase.reviewStamp?null:dayReview,clockWindow,originalPaper,verdict)&&dayProjectMatches(g,dayProject,clockPhase)
         :(verdict?global._memLocalRejectionRetained?.(g,turn,verdict,choice.applied)===true:!configuredMemorialPending(g,turn))&&
           (g.turn!==turn||!pendingMeetingChoice()));
-    configuredOffers.set(token,{current,inView,turn,raw,relay:bound.relay,permits:bound.permits,order,paper:papers[0]?.id,verdict,choice,clockWindow,clockPhase,opening,rollover,rolled,dayProject,dayReview,granary,landRelief,springMarket,dayQuota,dayRelief,dayOffice,granaryStart,reliefArrival,granaryCompletion,nativeSalary});
+    configuredOffers.set(token,{current,inView,turn,raw,relay:bound.relay,permits:bound.permits,order,paper:papers[0]?.id,verdict,choice,clockWindow,clockPhase,opening,rollover,rolled,dayProject,dayReview,granary,landRelief,springMarket,dayQuota,dayRelief,dayOffice,granaryStart,reliefArrival,granaryCompletion,nativeSalary,nativeCentral});
     const daySpan=clockWindow?Object.freeze({from:clockWindow.fromDay,to:clockWindow.toDay}):null;
     return {ready:true,token,primaryOrigin:bound.primaryOrigin,relayOrigin:bound.relayOrigin,wireLimits,defaultWireLimit,order,daySpan,dayProject:dayProject?{name:dayProject.name,type:dayProject.type}:null,dayCarryOnly:!!rollRead,
       dayReview:dayReview?{title:dayReview.title,day:dayReview.day,resolvedDay:dayReview.resolvedDay}:null,dayGranary:granary?{region:granary.region}:null,dayLandRelief:landRelief?{region:landRelief.region,day:landRelief.day,end:landRelief.end}:null,
@@ -1370,6 +1371,7 @@
       {kind:'facets',matter:'p/'+ref.turn+'/closeout/day-note',receipt:null};
     // No prompt, tool, second payment or public narrative for this receipt.
     if(chosen.nativeSalary)scope.salary=R.PublicHistory.stageNativeSalary(ref.g,win,chosen.rolled,chosen.nativeSalary);
+    if(chosen.nativeCentral)scope.central=R.PublicHistory.stageNativeCentralMonth(ref.g,win,chosen.rolled,chosen.nativeCentral);
     scope.note=appendDayNote(ref,win,source,checked);
     if(landRelief||springMarket){
       scope.civilAnnal=R.PublicHistory.stageNativeCivilAnnal(ctx,source.kind,(landRelief||springMarket).edict,
@@ -1689,6 +1691,8 @@
         throw message('REFEREE_SOURCE_CHANGED','真人原批史条或原据封盘前有变。');
       if(day.salary&&!R.PublicHistory.retainedNativeSalary(ref.g,day.salary,canonical))
         throw message('REFEREE_SOURCE_CHANGED','本人俸料收讫原据在封存前已变，未提交。');
+      if(day.central&&!R.PublicHistory.retainedNativeCentralMonth(ref.g,day.central,canonical))
+        throw message('REFEREE_SOURCE_CHANGED','帑廪原月结凭条或实账在封存前已变，未提交。');
       if(day.schoolCarry&&(JSON.stringify(ref.g._refereeMonthSchoolCarry)!==JSON.stringify(day.schoolCarry)||
          canonical&&JSON.stringify(canonical._refereeMonthSchoolCarry)!==JSON.stringify(day.schoolCarry)))
         throw message('REFEREE_MEMO_INVALID','过月原校记要封存前失去原据。');

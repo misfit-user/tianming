@@ -4436,8 +4436,8 @@
     },
     {
       "path": "tm-clock.js",
-      "sha256": "bf3ff9d5f03ad0907a7d936f3c7d692e66f9a194a0e5bccaa10f50f1af0006fa",
-      "size": 57043
+      "sha256": "20a7a65e433a72b8e544d668541d41e5ec47a7c5ab9206d3eeaade39cc774790",
+      "size": 57424
     },
     {
       "path": "tm-coastal-raid.js",
@@ -6046,8 +6046,8 @@
     },
     {
       "path": "tm-referee-history.js",
-      "sha256": "cff761561e8094aec50d8c9894e5edd6d206914f601443cc271a0fcd1a9658df",
-      "size": 40875
+      "sha256": "96041e3c03f5aa08c872dd76a085629fabd3391acfb8cbaf5a2815342b2b0365",
+      "size": 46216
     },
     {
       "path": "tm-referee-intake.js",
@@ -6081,8 +6081,8 @@
     },
     {
       "path": "tm-referee-turn.js",
-      "sha256": "9c39abf17ebe0b7d1427bf0ca50c6672ec4c0b21dd370f058cb8ee50d7e56b5e",
-      "size": 131371
+      "sha256": "31c0480ca03c7cb045133d66a1b35c16a1e72b82f495e49d0bb1c9b2422e6989",
+      "size": 131817
     },
     {
       "path": "tm-referee-write-affinity.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "18ed3f496b58f67cbbd746611e53b4b2dcbf34658c8fc207ee09eaab59850b76",
+      "sha256": "5a89de0670c58be33519d67b06e4dc351ff3c1eed5247ddcdb102d680b6ffb02",
       "size": 180109
     },
     {
@@ -6706,8 +6706,8 @@
     },
     {
       "path": "ui/adapter/fiscal.js",
-      "sha256": "81f5718a53d963c7077078cb4c5772a1fdd9dbf819a743d07e8950c4a55554c8",
-      "size": 24095
+      "sha256": "6bdd31d7a61b6e6b497bd8e5f97ff3dad618fad6702c1d39f1b7e67f57184ac1",
+      "size": 24578
     },
     {
       "path": "ui/adapter/gaizhi.js",
@@ -7311,8 +7311,8 @@
     },
     {
       "path": "ui/screens/fiscal.js",
-      "sha256": "b37eaf83d12d31e6ef7364c612d4eb72ea4c86d718d5217f7a57a9b11f76d743",
-      "size": 20600
+      "sha256": "88317dc5fa4ab1410ef419c0649e52f6bf705ee4e0a57c308f66d0f214ac4955",
+      "size": 20930
     },
     {
       "path": "ui/screens/gaizhi.css",

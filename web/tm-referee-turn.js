@@ -276,8 +276,15 @@
     const rolled=rollover?TM.Clock.configuredRolloverBasis(g,clockWindow,rollover):null;
     const physical=sameMonth||rolled&&global.SaveManager?.configuredPhysicalParent?.(g,clockWindow,rollover)?.token;
     const projects=clockWindow?configuredDayProjects(g):[];
-    if(clockWindow&&verdict&&(rolled||clockWindow.fromDay<clockWindow.lastMonthlyDay||dayReview||originalPaper||projects.length))
-      return denied('本人已驳本地原奏只接同月的单一原批；同窗有月结、原旨、待回案或项目，请回案前选择普通推演。');
+    // One human rejection has no modeled action. The independent public
+    // tax paper uses the regional tax writer; do not generalize this to
+    // other original papers, court referrals, or an extra modeled writer.
+    const localRejectionWithTax=verdict?.kind!=='opening-court'&&verdict?.paper?.status==='rejected'&&
+      originalPapers.length===1&&originalPaper===landRelief&&landRelief.edict!==verdict.paper.id;
+    if(clockWindow&&verdict&&(rolled||clockWindow.fromDay<clockWindow.lastMonthlyDay||dayReview||
+       originalPaper&&!localRejectionWithTax||projects.length))
+      return denied(verdict.kind==='opening-court'?'本人已发交廷议的原奏仍须同月单独封存；有其他同窗事项请走普通推演。':
+        '本人已驳本地原奏只接同月单一原批，可同封另经核对的田赋原旨；其他同窗事项请走普通推演。');
     if(originalPaper&&(originalPapers.length!==1||rolled||clockWindow.fromDay<clockWindow.lastMonthlyDay||dayReview||projects.length))
       return denied('本日窗另有月结、原提醒或项目，原旨只接这一项核办。请选择普通推演。');
     const dayProject=projects.length===1&&['学堂','商队'].includes(projects[0].type)&&!rolled&&

@@ -1532,6 +1532,7 @@ async function run(mode){
  if(occupied)disk.seed(occupied,4);
  const read=()=>Promise.all(ids.map(id=>db.load(id)));
  const before=await read();
+ const mixedTax=mode.startsWith('tax-with-local-verdict-');
  const school=mode.startsWith('school-'),caravan=mode.startsWith('school-caravan-'),project=caravan?'native-caravan':'native-school',
    publicName=caravan?'本方在办商队':'本方在办义学',privateName='不公开的另册义学';
  c.TMOfficialScenarioLoader=null;
@@ -1575,7 +1576,7 @@ async function run(mode){
    time:{year:1000,startMonth:1,startDay:1,daysPerTurn:30},isFullyDetailed:true,aiAutoEnrich:false,keju:{tiers:[]},
    playerInfo:{characterId:'player',characterName:'本位',factionName:'甲方',factionId:'fa'},
    characters:[{id:'player',name:'本位',isPlayer:true,faction:'甲方',factionId:'fa',alive:true},
-     ...((mode.startsWith('rejection-day-')||mode.startsWith('appoint-day-'))?[{id:'day-memorial-author',name:'本地陈疏者',faction:'甲方',
+     ...((mixedTax||mode.startsWith('rejection-day-')||mode.startsWith('appoint-day-'))?[{id:'day-memorial-author',name:'本地陈疏者',faction:'甲方',
        factionId:'fa',alive:true,loyalty:60,stress:5}]:[])],
    factions:[{id:'fa',name:'甲方',isPlayer:true,leader:'本位',leaderId:'player'}],...(salary||{}),...(central||{}),...(song||{}),...(officialTax||{}),...(mint||{}),...(journey||{}),...(privateDelivery||{})});
  await openFirstTitle(c);
@@ -1615,7 +1616,7 @@ async function run(mode){
  assert(c.TM.Referee.Pending.playerSeat(g));
  if(!reviewGate&&!reviewRead)assert.equal(c.TM.Referee.Intake.dayHasSignals(g),false);
  if(school)seedSchools(c,g,project,publicName,privateName,mode);
- const rejection=mode.startsWith('rejection-day-')?await signNativeLocalRejection(c,mode):null;
+ const rejection=mixedTax||mode.startsWith('rejection-day-')?await signNativeLocalRejection(c,mode):null;
  const appointment=mode.startsWith('appoint-day-')?publishNativeCivilAppointment(c,mode):null;
  const mixed=mode.startsWith('granary-finish-joint-'),finishing=mode.startsWith('granary-finish-'),
    newGranary=finishing||mode.startsWith('granary-start-')?publishNativeGranaryStart(c,mixed?'granary-start-one-month':finishing?'granary-start-positive':mode):null;
@@ -1623,7 +1624,7 @@ async function run(mode){
  const grant=mode.startsWith('grant-day-')?publishDayRelief(c,mode):null;
  if(monthGrant)seedDayRelief(c,!legacyRegion);
  const granary=mode.startsWith('granary-')&&!newGranary?await publishGranaryDefer(c,mode):null;
- const tax=mode.startsWith('tax-')?await publishLandRelief(c,mode):null;
+ const tax=mode.startsWith('tax-')?await publishLandRelief(c,mode==='tax-with-local-verdict-extra'?'tax-extra':mode):null;
  const market=mode.startsWith('market-')?await publishSpringMarket(c,mode):null;
  Object.assign(c.P.ai,{key:'fixture-not-a-key',url:'https://offline.invalid/v1',model:'fixture'});
  c.localStorage.setItem('tm_api',JSON.stringify(c.P.ai));
@@ -4140,7 +4141,7 @@ async function run(mode){
    assert.deepEqual(clocks((await read())[0]),[1,2,2,2]);
    return console.log('PASS native exact civil seat is verified without appointing again, then reopened and continued');
  }
- if(rejection){
+ if(rejection&&!mixedTax){
    const contents=text(page.opts.content),allowed=desk.select(page,label),initial=await read();
    const {get,reply,actor,first,loyalty,stress}=rejection;
    const author=G=>G.chars.find(r=>r.id===actor.id),status=G=>get(G)._commitApplied;
@@ -4614,13 +4615,24 @@ async function run(mode){
  }
  if(tax){
    const archives=civilArchive(c,desk);assert.equal(archives().length,0);
-   const invalid=['tax-private','tax-foreign','tax-ambiguous','tax-extra'].includes(mode);
+   const blockedMix=mixedTax&&/-(private|extra|two)$/.test(mode);
+   const invalid=['tax-private','tax-foreign','tax-ambiguous','tax-extra'].includes(mode)||blockedMix;
+   const originalActor=G=>G.chars.find(a=>a.id===rejection?.actor.id);
+   const localApplied=G=>rejection?.get(G)?._commitApplied===true;
    if(invalid){
      assert(!desk.select(page,label),text(page.opts.content));assert.equal(wires,0);
      assert.equal(g.fiscalConfig.taxPolicies?.length||0,0);
+     if(blockedMix){
+       assert(!localApplied(g));assert.equal(rejection.get(g).reply,rejection.reply);
+       assert.equal(originalActor(g).loyalty,rejection.loyalty);
+     }
      assert.deepEqual((await read()).slice(0,2),[null,null]);return console.log('PASS unmatched private or ambiguous original tax paper is not offered',mode);
    }
    assert(desk.select(page,label),text(page.opts.content));
+   if(mixedTax){
+     assert.match(text(page.opts.content),/田赋.*已驳回的本地原奏/);
+     assert(!text(page.opts.content).includes(rejection.reply));
+   }
    const base=tax.assess();
    assert(base.every(x=>typeof x==='number'&&x>0),JSON.stringify(tax.assess()));
    const amounts=G=>JSON.stringify([G.guoku,G.neitang,G._publicTreasuryTransfers,G.activeProjects]);
@@ -4630,10 +4642,12 @@ async function run(mode){
    let receipt,step=0;
    const verdict=text=>({ok:true,text,assistant:{role:'assistant',text,toolCalls:[]}});
    judge=(packet,opts)=>{
+     if(mixedTax)assert(!localApplied(c.GM),'provider never sees a subsequent local signature/commit');
      if(opts.id==='referee-clock-tax-audit'){
        const sent=JSON.parse(packet.messages[0].text);receipt=sent.receipt;
        assert.equal(c.GM.fiscalConfig.taxPolicies[0].sourceId,'edict:'+tax.e.id);
-       if(mode==='tax-late-private')c.GM.qijuHistory.find(q=>q._edictRef===tax.e.id).accessPolicy='ruler';
+       if(mode==='tax-late-private'||mode==='tax-with-local-verdict-tax-late')c.GM.qijuHistory.find(q=>q._edictRef===tax.e.id).accessPolicy='ruler';
+       if(mode==='tax-with-local-verdict-late')rejection.get(c.GM)._secret=true;
        assert.deepEqual(sent.ledger,{field:'原旨田赋免征',startDay:1,endDay:31,assessmentRate:'全免',charged:false});
        return verdict(JSON.stringify({accept:mode!=='tax-denied',receipt}));
      }
@@ -4654,8 +4668,31 @@ async function run(mode){
        return save.apply(this,args);
      };
    }
+   let observedMixedCanonical=false;
+   if(mode==='tax-with-local-verdict-canonical'){
+     const write=db.saveManyAtomic;
+     db.saveManyAtomic=function(entries,opts){
+       if(opts?.configuredFence)for(const slot of entries){
+         const saved=slot.gameState.GM;
+         assert(localApplied(saved));originalActor(saved).loyalty++;observedMixedCanonical=true;
+       }
+       return write.call(this,entries,opts);
+     };
+   }
    await desk.click(page,label);assert.equal(unexpected,0,JSON.stringify(outOfScope));
    const [mirror,primary]=await read();
+   if(['tax-with-local-verdict-late','tax-with-local-verdict-tax-late','tax-with-local-verdict-canonical'].includes(mode)){
+     assert(wires>=3,'this test must reach actual tentative public tax booking');
+     assert.equal(observedMixedCanonical,mode.endsWith('canonical'));
+     assert.equal(mirror,null);assert.equal(primary,null);assert.equal(c.GM.fiscalConfig.taxPolicies?.length||0,0);
+     assert.equal(archives().length,0);assert(!localApplied(c.GM));
+     assert.equal(originalActor(c.GM).loyalty,rejection.loyalty);assert.equal(rejection.get(c.GM).reply,rejection.reply);
+     if(mode.endsWith('late')){
+       c._commitMemorialDecisions();
+       assert(localApplied(c.GM));assert.equal(originalActor(c.GM).loyalty,rejection.loyalty-3);
+     }
+     return console.log('PASS mixed day did not lose the actual original local verdict or keep a tentative tax',mode);
+   }
    if(mode==='tax-closeout-missing'){
      assert(receipt);
      assert.equal(Number(!!mirror)+Number(!!primary),0,'known audited tax may not seal without an explicit case closeout');
@@ -4681,6 +4718,26 @@ async function run(mode){
    if(mode==='tax-annal-copy')await civilPortable(c,db,read,[mirror,primary],archives,'land-tax',policy._nativeLandRelief.annal);
    else assert(await c.SaveManager.loadFromSlot(0));
    assert.equal(archives().length,1);
+   if(mixedTax){
+     for(const world of [G,c.GM]){
+       assert(localApplied(world));assert.equal(rejection.get(world).reply,rejection.reply);
+       assert.equal(originalActor(world).loyalty,rejection.loyalty-3);
+       assert.equal(originalActor(world).stress,Math.min(100,rejection.stress+5));
+       assert.equal(world.fiscalConfig.taxPolicies.length,1);
+       assert(!JSON.stringify(world._aiMemory).includes(rejection.reply));
+       assert(!(world.letters||[]).some(r=>r._memorialId===rejection.first));
+     }
+     c._commitMemorialDecisions();assert.equal(originalActor(c.GM).loyalty,rejection.loyalty-3);
+     assert(c.TM.TaxPolicy.retiredOriginalPaper(c.GM,c.GM.edicts.find(e=>e.id===tax.e.id)));
+     assert((await K.stepDay(c.GM,{silent:true,hasKey:false})).ok);
+     page=open();const summary=text(page.opts.content);assert(desk.select(page,label));
+     assert(!summary.includes('已驳回的本地原奏')&&!summary.includes('田赋：只核已颁原旨'));
+     judge=configuredDayJudge(c,1,2,'',1);await desk.click(page,label);
+     const pair=await read();assert.deepEqual(pair[0].gameState,pair[1].gameState);assert.deepEqual(clocks(pair[0]),[1,2,2,2]);
+     assert.equal(originalActor(c.GM).loyalty,rejection.loyalty-3);
+     assert.equal(c.GM.fiscalConfig.taxPolicies.length,1);assert.equal(archives().length,1);
+     return console.log('PASS actual independent local signature and public tax are each applied once in successful same native day');
+   }
    if(mode.startsWith('tax-recall-configured-')){
      await configuredCivilRecall(c,mode,tax,{read,desk,open,label,setJudge:f=>judge=f,setWireObserver:f=>observeCivilWire=f});
      assert.equal(unexpected,0);return;

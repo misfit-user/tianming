@@ -459,9 +459,9 @@ const saves = {
     });
     const k = String(key);
     let loaded;
-    if (view?.resume === true || view?.resume === 'initial') {
-      const bridge = rehearse(), mode = view.resume === 'initial' ? 'initial' : 'committed';
-      const token = (mode === 'initial' ? k === 'pre' : k === 'slot:0') ? bridge?.offerArchiveResume(mode) : null;
+    if (view?.resume === true || view?.resume === 'initial' || view?.resume === 'next') {
+      const bridge = rehearse(), mode = view.resume === true ? 'committed' : view.resume;
+      const token = (mode === 'committed' ? k === 'slot:0' : k === 'pre') ? bridge?.offerArchiveResume(mode) : null;
       loaded = token ? await bridge.reopenArchive(token, view.current, watchRead) : false;
     } else if (k === 'pre') {
       const read = w.SaveManager.beginRead('pre_endturn');

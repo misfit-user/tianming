@@ -92,21 +92,23 @@
     if(staged||stagedArchive||launching||session||opening||archiveOpening||busy||
        !official.has(sid)||typeof factory!=='function')return fail(off);
     const menu={g:w.GM,p:w.P,gen:gen(),epoch:epochId},db=w.TM_SaveDB;
-    const read=mode==='initial'?db?.readInitialRefereeArchive:db?.readCommittedRefereeArchive;
+    const read=mode==='initial'?db?.readInitialRefereeArchive:mode==='next'?db?.readNextRefereeArchive:db?.readCommittedRefereeArchive;
     if(!resumeMenu(menu)||typeof read!=='function')return fail(off);
     opening=true;
     try{
       const proof=await read.call(db,sid);
       if(db!==w.TM_SaveDB||!resumeMenu(menu)||!proof)return fail(mode==='initial'?'未能核到唯一尚未封盘的首回恢复点。':'找不到可核的原隔离双槽。');
       const {actor,faction,ruler,campaignId,timelineId,turn}=proof.stamp;
+      const anchor=proof.anchor?Object.freeze({turn:proof.anchor.stamp.turn,json:proof.anchor.json,stamp:proof.anchor.stamp}):null;
       stagedArchive={...menu,sid,actor,faction,ruler,campaign:campaignId,timeline:timelineId,
-        factory,archive:Object.freeze({mode,turn,json:proof.json,stamp:proof.stamp})};
+        factory,archive:Object.freeze({mode,turn,json:proof.json,stamp:proof.stamp,anchor})};
       return {ok:true};
     }catch(_){return fail('未能核对原隔离双槽。');}
     finally{opening=false;}
   }
   const stageArchive=(sid,factory)=>stageSavedArchive(sid,factory,'committed');
   const stageInitialArchive=(sid,factory)=>stageSavedArchive(sid,factory,'initial');
+  const stageNextArchive=(sid,factory)=>stageSavedArchive(sid,factory,'next');
   function offered(sid){
     return !!staged&&staged.oldG===w.GM&&staged.oldP===w.P&&staged.epoch===gen()&&staged.epochStart===startEpoch()&&staged.life===epochId&&!w.GM?.running&&
       isolated()&&(!sid||sid===staged.sid);
@@ -425,14 +427,17 @@
   }
   async function originalArchivePair(db,grant,valid,readState=false){
     const {s,proof}=grant;
-    if(proof.mode==='initial'){
-      const available=await db.list();
-      if(!valid()||available?.length!==1||available[0].id!=='pre_endturn')return null;
+    if(proof.mode==='initial'||proof.mode==='next'){
+      const first=proof.mode==='initial';
+      if(first){
+        const available=await db.list();
+        if(!valid()||available?.length!==1||available[0].id!=='pre_endturn')return null;
+      }else if(!proof.anchor||!await originalArchivePair(db,{s,proof:proof.anchor},valid))return null;
       const row=await db.load('pre_endturn');
-      if(!valid()||!row||row.id!=='pre_endturn'||row.type!=='pre_endturn'||row.turn!==1||
+      if(!valid()||!row||row.id!=='pre_endturn'||row.type!=='pre_endturn'||row.turn!==proof.turn||
          row.commitState!=='committed'||row.snapshotId!==proof.stamp.snapshotId||
          row.campaignId!==s.campaign||row.timelineId!==s.timeline||
-         JSON.stringify(row.refereeInitialArchive)!==JSON.stringify(proof.stamp)||
+         JSON.stringify(first?row.refereeInitialArchive:row.refereeNextArchive)!==JSON.stringify(proof.stamp)||
          JSON.stringify(row.gameState)!==proof.json)return null;
       return readState?row.gameState:true;
     }
@@ -462,7 +467,7 @@
       stillHere()===true&&isolated()&&!w.__newui?.game?.perspective?.()?.previewing;
     const original=()=>occupied()&&originalGrant()&&s.archive===proof;
     try{
-      read=manager.beginRead(proof.mode==='initial'?'pre_endturn':'slot_0',false);
+      read=manager.beginRead(proof.mode==='initial'||proof.mode==='next'?'pre_endturn':'slot_0',false);
       if(!read)return false;
       watchRead?.(read);
       db.assertWritable();
@@ -479,7 +484,7 @@
         const seat=R.Pending.playerSeat(g);
         return seat?.a.id===s.actor&&seat.f.id===s.faction&&seat.ruler===s.ruler;
       })();
-      const then=await w.fullLoadGame(wrapper,{source:proof.mode==='initial'?'referee-initial-recovery':'referee-original-archive',preserveTimeline:true,
+      const then=await w.fullLoadGame(wrapper,{source:proof.mode==='initial'?'referee-initial-recovery':proof.mode==='next'?'referee-current-recovery':'referee-original-archive',preserveTimeline:true,
         beforeCommit:async ({GM:g,P:p,transaction})=>{
           const valid=()=>eligible(g,p)&&manager.pendingRead===read&&read.applying&&
             transaction===w._tmActiveLoadTransaction&&transaction.GM===s.g&&transaction.P===s.p;
@@ -493,7 +498,7 @@
       worlds.set(loaded.g,Object.freeze({campaignId:s.campaign,timelineId:s.timeline}));
       session={g:loaded.g,p:loaded.p,gen:gen(),sid:s.sid,campaign:s.campaign,timeline:s.timeline,
         actor:s.actor,faction:s.faction,ruler:s.ruler,factory:s.factory,
-        archive:proof.mode==='initial'?null:proof,reopened:{proof,db}};
+        archive:proof.mode==='initial'?null:proof.mode==='next'?proof.anchor:proof,reopened:{proof,db}};
       return true;
     }catch(_){return false;}
     finally{
@@ -635,7 +640,9 @@
       if(typeof reply!=='function'||!currentStart())return {ok:false,state:'blocked',sameView:same(s)};
       const stale=R.Turn.originalCouncilGate(s.g);
       if(stale)return {...stale,sameView:same(s)};
+      const parentArchive=s.archive?.turn===turn?(s.archive.stamp?.checksum||s.archive.checksum):null;
       const port={
+        ...(typeof parentArchive==='string'&&/^[a-f0-9]{64}$/.test(parentArchive)?{parentArchive}:{}),
         model:(conv,opt)=>{
           if(!same(s)||controller.signal.aborted||s.g.turn!==turn)
             throw Object.assign(Error('本回合预演许可失效'),{code:'AI_ABORTED'});
@@ -733,9 +740,9 @@
           };
           onCommitted?.(s.g.turn,locate,review);
         },
-        archive:json=>{
+        archive:(json,checksum)=>{
           if((busy===job||!busy&&s.pendingCommit)&&same(s)&&s.g.turn===turn+1&&typeof json==='string'&&json)
-            s.archive=Object.freeze({turn:turn+1,json});
+            s.archive=Object.freeze({turn:turn+1,json,checksum});
         },
         checkpoint:(snapshotId,json)=>{
           if(busy===job&&same(s)&&s.g.turn===turn&&!checkpoint&&
@@ -794,5 +801,5 @@
     return typeof current==='function'&&current();
   }
   const changed=()=>{if(session&&!same(session)||stagedArchive&&!resumeMenu(stagedArchive))retire();};
-  R.Rehearsal={authorized,changed,ownsView,readCallLimit,setCallLimit,readWaitLimit,setWaitLimit,readCharsLimit,setCharsLimit,requestOriginalRecall,craftView,prepareCraft,confirmCraft,readCourierReturn,readPublicAnnals,readPublicReviewAnnals,readPublicCarryAnnals,takeOriginalCarry,invalidateCarryView,readPublicFailureAnnals,readPublicCourierAnnals,takeOriginalCourier,readPlayerLessons,lessonRemovalPending,prepareLessonRemoval,confirmLessonRemoval,cancelLessonRemoval,stage,stageArchive,stageInitialArchive,offered,begin,expect,constructed,bind,cancelLaunch,isWorld,storageIdentity,partition:()=>partition,state,request,run,recheckStopped,canReopenArchive,offerArchiveResume,reopenArchive,stop,retire};
+  R.Rehearsal={authorized,changed,ownsView,readCallLimit,setCallLimit,readWaitLimit,setWaitLimit,readCharsLimit,setCharsLimit,requestOriginalRecall,craftView,prepareCraft,confirmCraft,readCourierReturn,readPublicAnnals,readPublicReviewAnnals,readPublicCarryAnnals,takeOriginalCarry,invalidateCarryView,readPublicFailureAnnals,readPublicCourierAnnals,takeOriginalCourier,readPlayerLessons,lessonRemovalPending,prepareLessonRemoval,confirmLessonRemoval,cancelLessonRemoval,stage,stageArchive,stageInitialArchive,stageNextArchive,offered,begin,expect,constructed,bind,cancelLaunch,isWorld,storageIdentity,partition:()=>partition,state,request,run,recheckStopped,canReopenArchive,offerArchiveResume,reopenArchive,stop,retire};
 })(typeof window!=='undefined'?window:globalThis);

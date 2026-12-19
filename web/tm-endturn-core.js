@@ -637,6 +637,7 @@ async function _tmCommitPreEndTurnRecoveryPoint(txn, state) {
     var preOptions = { writeGuard: preWriteStillCurrent };
     if (prePayload) preOptions.canonicalPayload = prePayload;
     if (prePayload && preTurn === 1 && txn.refereeInitialArchive) preOptions.refereeInitialArchive = txn.refereeInitialArchive;
+    if (prePayload && preTurn > 1 && txn.refereeNextArchive) preOptions.refereeNextArchive = txn.refereeNextArchive;
     preSaved = await TM_SaveDB.save('pre_endturn', state, preMeta, preOptions);
   } catch (error) {
     var receipt = TM_SaveDB.turnWriteFailure?.(error, preWriteStillCurrent);
@@ -920,7 +921,7 @@ async function _tmFinalizeEndTurnTransaction(ctx, txn) {
       }); })) {
     if (txn.offlineRefereePresentation && typeof txn.onRefereeArchive === 'function' &&
         typeof ctx.meta.canonicalWorldPayload?.json === 'string') {
-      try { txn.onRefereeArchive(ctx.meta.canonicalWorldPayload.json); }
+      try { txn.onRefereeArchive(ctx.meta.canonicalWorldPayload.json, ctx.meta.canonicalWorldPayload.checksum); }
       catch (archiveError) { _tmReportEndTurnBoundaryError(archiveError, 'referee archive proof'); }
     }
     txn.gm = null;
@@ -1017,6 +1018,11 @@ async function _endTurnCore(options){
     if (_refereeTrial.turn === 1) _turnTxn.refereeInitialArchive = Object.freeze({
       sid: _refereeTrial.sid, actor: _refereeTrial.actor, faction: _refereeTrial.faction, ruler: _refereeTrial.ruler
     });
+    else if (typeof _refereeTrial.offline.parentArchive === 'string' && /^[a-f0-9]{64}$/.test(_refereeTrial.offline.parentArchive))
+      _turnTxn.refereeNextArchive = Object.freeze({
+        sid: _refereeTrial.sid, actor: _refereeTrial.actor, faction: _refereeTrial.faction, ruler: _refereeTrial.ruler,
+        priorChecksum: _refereeTrial.offline.parentArchive
+      });
     if (typeof _refereeTrial.offline.checkpoint === 'function') _turnTxn.onRefereeCheckpoint = _refereeTrial.offline.checkpoint;
     if (typeof _refereeTrial.offline.archive === 'function') _turnTxn.onRefereeArchive = _refereeTrial.offline.archive;
     if (typeof _refereeTrial.offline.restored === 'function') _turnTxn.onRefereeRestore = _refereeTrial.offline.restored;

@@ -987,9 +987,10 @@ var TM_SaveDB = (function() {
 
   function save(id, gameState, meta, options) {
     options = options || {};
-    var firstArchive = id === 'pre_endturn' && options.refereeInitialArchive &&
+    var requestedArchive = meta?.turn === 1 ? options.refereeInitialArchive : options.refereeNextArchive;
+    var clickArchive = id === 'pre_endturn' && requestedArchive &&
       typeof rehearsalPartition !== 'undefined' && rehearsalPartition && typeof options.writeGuard === 'function'
-      ? Object.freeze(Object.assign({}, options.refereeInitialArchive)) : null;
+      ? Object.freeze(Object.assign({}, requestedArchive)) : null;
     function _writeStillAllowed() {
       if (typeof options.writeGuard !== 'function') return true;
       try { return options.writeGuard() === true; }
@@ -1023,9 +1024,11 @@ var TM_SaveDB = (function() {
         // 会把 Blob 变成 {}，因此降级路径必须保留原始 JSON 字符串。
         var isCompressed = !!(_available && _db && compressed !== jsonStr);
         var click = payload.state?._preEndturn;
-        var refereeInitialArchive = firstArchive && meta?.turn === 1 && meta.commitState === 'committed' &&
-          click?.turn === 1 && click.snapshotId === meta.snapshotId && click.commitState === 'committed'
-          ? _refereeArchiveStamp(firstArchive,payload) : null;
+        var first = meta?.turn === 1;
+        var archivedClick = clickArchive && Number.isSafeInteger(meta?.turn) && meta.turn >= 1 &&
+          (first || typeof clickArchive.priorChecksum === 'string' && /^[a-f0-9]{64}$/.test(clickArchive.priorChecksum)) &&
+          meta.commitState === 'committed' && click?.turn === meta.turn && click.snapshotId === meta.snapshotId &&
+          click.commitState === 'committed' ? _refereeArchiveStamp(clickArchive,payload) : null;
         var record = {
           id: id,
           type: (meta && meta.type) || 'manual',
@@ -1041,7 +1044,10 @@ var TM_SaveDB = (function() {
           commitState: (meta && meta.commitState) || '',
           campaignId: (meta && meta.campaignId) || saveIdentity.campaignId,
           timelineId: (meta && meta.timelineId) || saveIdentity.timelineId,
-          ...(refereeInitialArchive ? { refereeInitialArchive: {...refereeInitialArchive,snapshotId:click.snapshotId} } : {}),
+          ...(archivedClick ? first
+            ? { refereeInitialArchive: {...archivedClick,snapshotId:click.snapshotId} }
+            : { refereeNextArchive: {...archivedClick,snapshotId:click.snapshotId,priorChecksum:clickArchive.priorChecksum} }
+            : {}),
           gameState: isCompressed ? compressed : jsonStr,
           _compressed: isCompressed
         };
@@ -1475,26 +1481,36 @@ var TM_SaveDB = (function() {
     return Object.freeze({ stamp: Object.freeze({...stamp}), json: json });
   }
 
-  async function readInitialRefereeArchive(sid) {
+  async function readRefereeClickArchive(sid,first) {
     if (!rehearsalPartition || !sid || typeof TextEncoder === 'undefined') return null;
     _assertStorageWritable();
-    var rows = await list();
-    if (rows.length!==1 || rows[0].id!=='pre_endturn') return null;
-    var row = await load('pre_endturn'), stamp = row?.refereeInitialArchive, state = row?.gameState,
-      g = state?.GM, click = state?._preEndturn;
-    if (!g || !state.P || !stamp || Object.keys(stamp).length!==11 || stamp.schema!==1 ||
+    var anchor = null;
+    if (first) {
+      var rows = await list();
+      if (rows.length!==1 || rows[0].id!=='pre_endturn') return null;
+    } else {
+      anchor = await readCommittedRefereeArchive(sid);
+      if (!anchor) return null;
+    }
+    var row = await load('pre_endturn'), stamp = first ? row?.refereeInitialArchive : row?.refereeNextArchive,
+      state = row?.gameState, g = state?.GM, click = state?._preEndturn, turn = first ? 1 : anchor.stamp.turn;
+    if (!g || !state.P || !stamp || Object.keys(stamp).length!==(first?11:12) || stamp.schema!==1 ||
         stamp.shelf!==rehearsalPartition || row.id!=='pre_endturn' || row.type!=='pre_endturn' ||
         stamp.sid!==sid || g.sid!==sid || !stamp.actor || stamp.actor!==g.playerCharacterId ||
         !stamp.campaignId || stamp.campaignId!==g._campaignId || stamp.campaignId!==row.campaignId ||
         !stamp.timelineId || stamp.timelineId!==g._timelineId || stamp.timelineId!==row.timelineId ||
-        stamp.turn!==1 || g.turn!==1 || row.turn!==1 || !stamp.snapshotId || stamp.snapshotId!==row.snapshotId ||
-        stamp.snapshotId!==click?.snapshotId || click.turn!==1 || click.commitState!=='committed' ||
+        stamp.turn!==turn || g.turn!==turn || row.turn!==turn || !stamp.snapshotId || stamp.snapshotId!==row.snapshotId ||
+        stamp.snapshotId!==click?.snapshotId || click.turn!==turn || click.commitState!=='committed' ||
         row.commitState!=='committed' || typeof stamp.faction!=='string' || !stamp.faction || typeof stamp.ruler!=='boolean' ||
-        typeof stamp.checksum!=='string' || !/^[a-f0-9]{64}$/.test(stamp.checksum)) return null;
+        typeof stamp.checksum!=='string' || !/^[a-f0-9]{64}$/.test(stamp.checksum) ||
+        anchor && (stamp.priorChecksum!==anchor.stamp.checksum ||
+          ['campaignId','timelineId','actor','faction','ruler'].some(function(k){return stamp[k]!==anchor.stamp[k];}))) return null;
     var json = JSON.stringify(state);
     if (await _checksumJson(json, new TextEncoder().encode(json)) !== stamp.checksum) return null;
-    return Object.freeze({stamp:Object.freeze({...stamp}),json:json});
+    return Object.freeze({stamp:Object.freeze({...stamp}),json:json,anchor:anchor});
   }
+  function readInitialRefereeArchive(sid) { return readRefereeClickArchive(sid,true); }
+  function readNextRefereeArchive(sid) { return readRefereeClickArchive(sid,false); }
 
   /** 列出所有游戏存档（不含gameState大数据，仅元信息） */
   function list() {
@@ -1835,6 +1851,7 @@ var TM_SaveDB = (function() {
     isolationShelf: isolationShelf,
     readCommittedRefereeArchive: readCommittedRefereeArchive,
     readInitialRefereeArchive: readInitialRefereeArchive,
+    readNextRefereeArchive: readNextRefereeArchive,
     assertWritable: _assertStorageWritable,
     turnWriteFailure: turnWriteFailure, writeOutcome: _writeOutcome, acknowledgeWriteOutcome: _acknowledgeWriteOutcome, whenWriteSettled: _whenWriteSettled,
     writeStatus: function() { return _writeSafety ? Object.assign({ blocked: true }, _writeSafety) : _isDesktopStorage() && (!_db || !_available || _openFailure) ? {blocked:true,code:'SAVE_DATABASE_UNAVAILABLE',message:(_openFailure||_desktopStorageError()).message} : { blocked: false }; },

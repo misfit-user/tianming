@@ -185,7 +185,8 @@ async function fullNativeOfficeArrival(c,mode){
  assert((await K.stepDay(c.GM,{silent:true})).ok);
  assert.equal(proof(c.GM).messages.length,1);assert.equal((c.GM._publicTreasuryTransfers||[]).length,0);
  console.log('PASS ordinary title, genuine monthly systems, real day-30 dispatch arrival and subsequent native save/reopen');
- if(!mode.startsWith('office-intake-'))return;
+ const followOffice=mode.startsWith('office-return-');
+ if(!mode.startsWith('office-intake-')&&!followOffice)return;
  const before=nativeOfficeIntakeUI(c);
  assert(!before.visible(),'original sender cannot answer their own accepted terms');before.view.hide();
  assert(c.TM.Player.possess(clerk.id).ok,'the actual supported actor switch grants the original seat');
@@ -215,7 +216,7 @@ async function fullNativeOfficeArrival(c,mode){
  assert.equal((c.GM._publicTreasuryTransfers||[]).length,0);
  assert.equal(JSON.stringify(source()),original,'acceptance does not create or alter an expense authorization');
  assert.deepEqual(c.GM.officeTree.filter(x=>x.id.startsWith('day-office-')).map(x=>x.publicTreasury.money.stock),balances);
- if(mode!=='office-intake-positive'){
+ if(mode!=='office-intake-positive'&&!followOffice){
    assert.equal(current().messages.length,1);assert.equal(current().status,'awaiting_response');
    return console.log('PASS incompatible current actor/source terms never sign new response',mode);
  }
@@ -232,6 +233,51 @@ async function fullNativeOfficeArrival(c,mode){
  assert.equal(current().messages[1].id,reply.id);assert.equal(current().messages[1].status,'in_transit');
  assert(Object.values(c.GM._npcActionState.receipts).some(r=>r?.playerOfficeAcceptance===1&&r.result.operationRefs[0].id===reply.id));
  console.log('PASS actual possessed recipient accepts exact delivered original, with one signed reply and no money movement');
+ if(!followOffice)return;
+ const stays=mode==='office-return-other-view';
+ if(!stays)assert(c.TM.Player.possess(player.id).ok);
+ const replyRow=()=>current().messages[1];
+ const mark=()=>Object.values(c.GM._npcActionState.receipts).find(r=>r?.playerOfficeAcceptance===1);
+ if(mode==='office-return-unsigned')delete mark().playerOfficeAcceptance;
+ if(mode==='office-return-timing')replyRow().data.workTurns=replyRow().data.workTurns===1?2:1;
+ if(mode==='office-return-content')replyRow().content='非原承办人签出的改写回函';
+ if(mode==='office-return-private')c.GM.documents[0].accessPolicy='ruler';
+ const valid=mode==='office-return-positive'||stays;
+ const mail=id=>c.GM.letters?.filter(x=>x.id===id)||[];
+ let crossing;
+ while(T.now(c.GM)<60){
+   crossing=await K.stepDay(c.GM,{silent:true,skipMonthly:mode==='office-return-direct'&&T.now(c.GM)===59});assert(crossing.ok);
+   if(T.now(c.GM)<60){assert.equal(replyRow().status,'in_transit');assert.equal(mail(reply.id).length,0);}
+ }
+ if(mode==='office-return-direct')assert((await K.runMonthlySettlement(c.GM,{silent:true})).ok);
+ assert.equal(T.now(c.GM),60);assert.equal(c.GM.turn,3);assert.equal(monthlyCalls,2);
+ assert.equal((c.GM._publicTreasuryTransfers||[]).length,0);
+ assert.equal(current().steps.length,0);assert.equal(current().messages.length,2);
+ if(!valid){
+   assert.equal(replyRow().status,'in_transit');assert.equal(mail(reply.id).length,0);
+   return console.log('PASS second native month does not deliver unbacked or no-longer-public response',mode);
+ }
+ assert.deepEqual([replyRow().status,replyRow().deliveredTurn,replyRow().deliveredDay,current().status],['delivered',3,60,'ready']);
+ assert.equal(current().nextTurn,3+replyRow().data.workTurns);
+ assert.equal(mail(reply.id).length,1);
+ assert.equal(mail(reply.id)[0].toId,player.id);
+ assert.equal(mail(reply.id)[0].npcMessageId,reply.id);
+ assert.equal(mail(reply.id)[0].deliveryDay,60);
+ assert.equal(crossing.newMailArrived,!stays,'the actual day clock alerts only the current recipient of the one returned letter');
+ const mailAdapter=vm.runInContext('(function(turnTag,num){'+src('ui/adapter/letters.js')+'\nreturn {inbox,letter};})',c)(String,String);
+ if(stays){
+   assert(!mailAdapter.inbox().fresh.some(x=>x.id===reply.id));
+   assert(c.TM.Player.possess(player.id).ok);
+ }
+ assert(mailAdapter.inbox().fresh.some(x=>x.id===reply.id&&!x.out));
+ assert.match(mailAdapter.letter(reply.id).content,/并未拨付/);
+ assert.equal(c.TM.NPC.ActionLedger.playerOfficeRequestProgress().accepted,1);
+ assert(await c.SaveManager.saveToSlot(1));assert(await c.SaveManager.loadFromSlot(1));
+ assert.equal(mail(reply.id).length,1);assert.equal(replyRow().deliveredDay,60);
+ assert((await K.stepDay(c.GM,{silent:true})).ok);assert.equal(mail(reply.id).length,1);
+ assert.equal((c.GM._publicTreasuryTransfers||[]).length,0);
+ console.log('PASS real day-60 return reaches only the original addressee and survives real save/reopen, with no payment',mode);
+
 
 }
 async function ordinaryCaseReview(c,mode){
@@ -427,7 +473,7 @@ async function run(mode){
  assert.deepEqual([g.turn,T.now(g),g.clock.enabled],[1,0,true]);
  assert.deepEqual(await read(),before,'the actual ordinary title must not put anything before consent');
  assert.equal(c.SaveManager.configuredPhysicalParent(g),null);
- if(mode==='office-arrival-full'||mode.startsWith('office-intake-')){await fullNativeOfficeArrival(c,mode);assert.equal(unexpected,0,JSON.stringify(outOfScope));assert.equal(wires,0);return;}
+ if(mode==='office-arrival-full'||mode.startsWith('office-intake-')||mode.startsWith('office-return-')){await fullNativeOfficeArrival(c,mode);assert.equal(unexpected,0,JSON.stringify(outOfScope));assert.equal(wires,0);return;}
  const reviewRead=mode.startsWith('review-read-'),reviewGate=mode.startsWith('review-gate-'),retention=mode.startsWith('review-gate-retention');
  const sealBeforeAging=mode==='review-gate-retention',agedFresh=mode==='review-gate-retention-fresh';
  let review;

@@ -777,13 +777,24 @@
     var evidence=dutyMaterial(task,recipient,a);
     if(!pair||!evidence.ok||evidence.evidence?.matter?.pendingPolicy)return false;
     var rows=refs.map(ref=>dutyRecord(ref,g).row);
-    try{return {assignment:a,source:source.row,rows,proof:JSON.stringify([source.row,rows,task,pair,
-      officeRequestAppointment(g,recipient,a)]),decisionBasis:evidence.evidence.facts};}
+    try{
+      var appointment=officeRequestAppointment(g,recipient,a);
+      return {assignment:a,source:source.row,rows,pair,appointment,
+        proof:JSON.stringify([source.row,rows,task,pair,appointment]),decisionBasis:evidence.evidence.facts};
+    }
     catch(_){return false;}
   }
   function mayDeliverOriginalOfficeRequest(g,actor,p,id) {return originalOfficeRequestScope(g,actor,p,id)===true;}
   function takeOriginalOfficeIntake(g,actor,p,id,recipient) {
     return recipient?.isPlayer===true?originalOfficeRequestScope(g,actor,p,id,recipient):null;
+  }
+  function mayReturnOriginalOfficeAcceptance(g,actor,task,accepted) {
+    if(g!==root.GM||!actor||!task||!accepted||!dutyEvidence(task,actor).ok)return false;
+    var ref=dutyRef(task.basis?.matterRef),source=ref&&dutyRecord(ref,g);
+    var refs=source&&dutyRefs(task,source);
+    var pair=TM.PublicTreasury?.physicalPairIdentity?.({game:g,from:task.fromAccount,to:task.toAccount});
+    return !!pair&&JSON.stringify(pair)===JSON.stringify(accepted.pair)&&officeDispatchPublicSource(source?.row)&&
+      !!refs?.length&&refs.every(r=>officeDispatchPublicSource(dutyRecord(r,g)?.row));
   }
   function liveOfficeDispatch() {
     var g=root.GM,R=TM.Referee;
@@ -1063,7 +1074,7 @@
   NPC.LocalAI = { config: config, wake: wake, meetingEvent: meetingEvent, replyPresentGreeting:replyPresentGreeting, candidates: candidates, inclination: inclination, officialReceiptReply:officialReceiptReply, scheduleEntry: scheduleEntry, localOnlyDue: localOnlyDue, routingStatus: routingStatus,
     requestPublicTransfer: requestPublicTransfer, createDutyMatter: createDutyMatter, authorizeDutyMatter: authorizeDutyMatter,
     officeRequestPreparation: officeRequestPreparation,offerOfficeDispatch:offerOfficeDispatch,
-    confirmOfficeDispatch:confirmOfficeDispatch,mayDeliverOriginalOfficeRequest:mayDeliverOriginalOfficeRequest,takeOriginalOfficeIntake:takeOriginalOfficeIntake,cancelOfficeDispatch:token=>officeRequests.delete(token), renderDutyPanel: renderDutyPanel, runDutyChoices: runDutyChoices,
+    confirmOfficeDispatch:confirmOfficeDispatch,mayDeliverOriginalOfficeRequest:mayDeliverOriginalOfficeRequest,takeOriginalOfficeIntake:takeOriginalOfficeIntake,mayReturnOriginalOfficeAcceptance:mayReturnOriginalOfficeAcceptance,cancelOfficeDispatch:token=>officeRequests.delete(token), renderDutyPanel: renderDutyPanel, runDutyChoices: runDutyChoices,
     dutyEvidence: dutyEvidence, dutyMatter: dutyMatter, dutyMatterOptions: dutyMatterOptions, dutyAssignments: dutyAssignments };
   if (root.GameHooks) root.GameHooks.on('enterGame:after', scheduleEntry, 60);
 })(typeof window !== 'undefined' ? window : globalThis);

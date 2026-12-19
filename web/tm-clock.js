@@ -695,7 +695,7 @@
       curClock.lastMonthlyDay = _nowDay(G); // arch-ok TM.Clock commits completed monthly boundary
       curClock.monthlySeq = (Number(curClock.monthlySeq) || 0) + 1; // arch-ok TM.Clock increments monthly sequence
       curClock.lastMonthlyMs = Math.max(0, Date.now() - t0); // arch-ok TM.Clock records monthly duration
-      if(opts.nativeOfficeArrival)TM.NPC?.ActionLedger?.deliverNativeOfficeRequests?.(G,opts.nativeOfficeArrival);
+      var nativeOfficeMail=opts.nativeOfficeArrival&&TM.NPC?.ActionLedger?.deliverNativeOfficeRequests?.(G,opts.nativeOfficeArrival)===true;
 
       delete G._clockMonthlyBusy; // arch-ok TM.Clock clears monthly barrier lock
       _monthlyBusy = false;
@@ -706,7 +706,8 @@
         turn: G.turn,
         days: days,
         monthlySeq: curClock.monthlySeq,
-        ms: curClock.lastMonthlyMs
+        ms: curClock.lastMonthlyMs,
+        ...(nativeOfficeMail?{nativeOfficeMail:true}:{})
       };
       _emit('clock:month', result);
       _emit('clock:state', getState(G));
@@ -933,6 +934,11 @@
         monthlyRan = !!(monthlyResult && monthlyResult.ok);
         if (monthlyRan) {
           captureNaturalRollover(G,prior,monthlyResult);
+          if(monthlyResult.nativeOfficeMail&&!newMailArrived&&_newUnreadMail(G,prevUnread,mailLoadGen)){
+            newMailArrived=true;
+            if(ap.interaction&&!pauseReasons.some(q=>q.kind==='interaction'))
+              pauseReasons.push({kind:'interaction',detail:'new-letter'});
+          }
           var mMode = getMonthlyMode(G);
           if (mMode === 'auto_infer') {
             var keyOk = typeof opts.hasKey === 'boolean' ? opts.hasKey : hasInferenceKey();

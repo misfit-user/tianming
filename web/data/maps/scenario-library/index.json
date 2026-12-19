@@ -5,7 +5,7 @@
     {
       "id": "sc-tianqi7-1627",
       "name": "天启七年·九月——君王初立，权阉当国",
-      "era": "明末·天启朝尾",
+      "era": "大明·天启七年秋",
       "dynasty": "明",
       "mapName": "天启七年新舆图",
       "levels": [
@@ -21,16 +21,16 @@
       },
       "source": {
         "path": "scenarios/天启七年·九月（官方）.json",
-        "sha256": "21800c1b74183360d88f5180001382a4051cf1cf3d353edf5ccaf0764dce0495"
+        "sha256": "3c64874f4dce2d2c70e5e199034562a2e0a23a3736111bcbf1dfff7c90bd2139"
       },
       "filename": "sc-tianqi7-1627.json",
-      "bytes": 1486190,
-      "sha256": "cccb625d0a4c56f17ec5c9896bdc626ad7915fd63c276f0afadddc2ba0a8d7c7"
+      "bytes": 1486211,
+      "sha256": "980805aee56efe81dfdc3db099cce83f44731aeeb5eda4f5d13c9a8a47e3129e"
     },
     {
       "id": "sc-tang840-840",
       "name": "晚唐·开成五年——山海诸邦",
-      "era": "晚唐·开成五年",
+      "era": "大唐·开成五年",
       "dynasty": "唐",
       "mapName": "开成五年·唐朝廷",
       "levels": [
@@ -46,16 +46,16 @@
       },
       "source": {
         "path": "scenarios/晚唐·开成五年（官方）.json",
-        "sha256": "a75419a98e88c55c787a12e79c5b6bd78cc2245b4ed4fc3c0972da4e2217ef76"
+        "sha256": "004b8b9e273602590abb3aecc7d9888b3b06b4ddda21ea05ac84ac549059c60a"
       },
       "filename": "sc-tang840-840.json",
       "bytes": 5202646,
-      "sha256": "e716e3688a1ba9e8e3fc1c7a8b040a4d6f998c33550ea7a34b43d546666ebb04"
+      "sha256": "4784768d94c9743c9d1bc7de9816d6db1a10ffb24c88d1a77c95f21bc725c5bd"
     },
     {
       "id": "sc-jianyan1-1127-shaosong",
       "name": "绍宋·建炎元年八月——亳州明道宫，九龙井醒",
-      "era": "南宋·建炎初",
+      "era": "大宋·建炎初",
       "dynasty": "宋",
       "mapName": "绍宋·省道三级地图 R6",
       "levels": [
@@ -71,11 +71,11 @@
       },
       "source": {
         "path": "scenarios/绍宋·建炎元年八月（官方）.json",
-        "sha256": "c9df35a77ff04eee4f13fa9b3431f2cefc0c000659916a95dbe4070df40e2641"
+        "sha256": "68b75e0339b1e05d3e053170837de9d078fd4b05d0153e3164bc73bbf75f75bb"
       },
       "filename": "sc-jianyan1-1127-shaosong.json",
-      "bytes": 11815292,
-      "sha256": "c4d1d1db03848d9e04acb5b094a594c675559922e1fe8395300bf7f872cfef10"
+      "bytes": 11815121,
+      "sha256": "e2efa736572a227ac6a3244566e543000bf7acec5da4d4f446088761551a4191"
     }
   ]
 }

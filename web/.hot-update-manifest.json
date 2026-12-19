@@ -2901,28 +2901,28 @@
     },
     {
       "path": "bundled-scenarios/manifest.js",
-      "sha256": "6c919749f313785b6b8d3dbc6f230356ed86143c2b99ada64f99ebf0ff2a01fd",
-      "size": 650106
+      "sha256": "6a4b7dbd10ce83648454f305c4baac5d9fcea946f6335fe445e72754554fdb63",
+      "size": 647421
     },
     {
       "path": "bundled-scenarios/manifest.json",
-      "sha256": "8804d00d967b605f817274e3037ebe550ce806acb8b652551f774106971df159",
-      "size": 650976
+      "sha256": "56e18caf6441c1c9253fc664cb99e01010b1e7b9b8cbae49ee5ac35efa547e14",
+      "size": 648291
     },
     {
       "path": "bundled-scenarios/天启七年·九月（官方）.json",
-      "sha256": "23ed3f49e3a8aea6820dd532b009de8dbae51d9d165c96422514542242ec6c72",
-      "size": 16742898
+      "sha256": "f1e49bbb20f31c2f5d600a303d0c1ff6eb1c559aca48cdc7316f94aaaa787eff",
+      "size": 16723329
     },
     {
       "path": "bundled-scenarios/晚唐·开成五年（官方）.json",
-      "sha256": "77b31dbfd6ff7fe82bb231d91ef71d437299e93547698d55f2a2da8ed8a7a34d",
-      "size": 53612318
+      "sha256": "cbed4398444031099fe6e4d59a411bb16b96257f04da7a6aecb824135dee8b73",
+      "size": 53610189
     },
     {
       "path": "bundled-scenarios/绍宋·建炎元年八月（官方）.json",
-      "sha256": "498df8dffb0f25a903eebbadce7b053a21bb79d294b07059f1c6eb9eb4622d06",
-      "size": 91289101
+      "sha256": "31722e86738025a388d4265f8dac57cfe8696ca0e6a215247fd099c4cf60badd",
+      "size": 91140571
     },
     {
       "path": "changelog.json",
@@ -2931,23 +2931,23 @@
     },
     {
       "path": "data/maps/scenario-library/index.json",
-      "sha256": "a43b6a142ac1274b28db7b012fc338cefa698b505de1ad4d19d1fd4c3fa2fcbf",
-      "size": 2410
+      "sha256": "491f489b6bcb552690829612b6afec1b1f871b9d8d0b9144f4025d3f5211c841",
+      "size": 2413
     },
     {
       "path": "data/maps/scenario-library/sc-jianyan1-1127-shaosong.json",
-      "sha256": "c4d1d1db03848d9e04acb5b094a594c675559922e1fe8395300bf7f872cfef10",
-      "size": 11815292
+      "sha256": "e2efa736572a227ac6a3244566e543000bf7acec5da4d4f446088761551a4191",
+      "size": 11815121
     },
     {
       "path": "data/maps/scenario-library/sc-tang840-840.json",
-      "sha256": "e716e3688a1ba9e8e3fc1c7a8b040a4d6f998c33550ea7a34b43d546666ebb04",
+      "sha256": "4784768d94c9743c9d1bc7de9816d6db1a10ffb24c88d1a77c95f21bc725c5bd",
       "size": 5202646
     },
     {
       "path": "data/maps/scenario-library/sc-tianqi7-1627.json",
-      "sha256": "cccb625d0a4c56f17ec5c9896bdc626ad7915fd63c276f0afadddc2ba0a8d7c7",
-      "size": 1486190
+      "sha256": "980805aee56efe81dfdc3db099cce83f44731aeeb5eda4f5d13c9a8a47e3129e",
+      "size": 1486211
     },
     {
       "path": "data/scenario-supplements/tianqi7-ming2-historical-supplement.json",
@@ -3911,8 +3911,8 @@
     },
     {
       "path": "preview/scenario-editor-reset-data.js",
-      "sha256": "c83ffa27bf3a1fa5550a3896d42cdac9e83cb5f443492deb4233be08a423e429",
-      "size": 10422552
+      "sha256": "dc8da857fad6b9ff4f7ff90bab4416bad410a4e57e7eaf3ddee54ae0e19d182b",
+      "size": 10402188
     },
     {
       "path": "preview/scenario-editor-reset-preview.html",
@@ -3936,18 +3936,18 @@
     },
     {
       "path": "scenarios/shaosong-jianyan-1127.js",
-      "sha256": "c7c412fdcb692b05246388b57dd6d00147ba012bd63a848e9159c1d1a2b14153",
-      "size": 51195786
+      "sha256": "6edcb89293ac059ce82fe6a23c47453f89470751f1e589dc13012e96de3141a7",
+      "size": 51045771
     },
     {
       "path": "scenarios/tang840-840.js",
-      "sha256": "95228ef77a5b19ea5a2cf3818b39eebcece4b623fcb7d80881a7d7bcadb2d795",
-      "size": 32309485
+      "sha256": "63ecc35e4fe0bd6be3c8c7c0375b3ae22612becefebf9b3ddbab8c1b2665c089",
+      "size": 32307476
     },
     {
       "path": "scenarios/tianqi7-1627.js",
-      "sha256": "6ea57cf638bf7a55c25b95c4b0d82f2fef3c433bfc78383c4a41527371ad7fea",
-      "size": 10406008
+      "sha256": "0b2958e778641c02573d3d77ad8df367e645379bde5a45556c4ed00ed173629a",
+      "size": 10385644
     },
     {
       "path": "schemas/sc1.schema.json",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "ec07b2e8b2ec9eafa39eea9d812626886d185bdb8c697ce5be516793b38b7a21",
+      "sha256": "d7db65bccec737c6959e7a2d16db7bcbb830d577a81b1e1dd4d9a25a99d20f74",
       "size": 180101
     },
     {

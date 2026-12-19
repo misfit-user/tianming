@@ -170,6 +170,33 @@
     return isolated()&&g?.running&&!g.busy&&!g._endTurnBusy&&!g._endTurnCommitPending&&!g._loadHydrationPending&&
       !w.__newui?.game?.perspective?.()?.previewing?R.Pending?.playerSeat(g):null;
   }
+  // Deliberate player action on the original public notice, not a judge decision.
+  const caseReviewTickets=new WeakMap(),caseReviewDates=Object.freeze([5,15,30]);
+  function humanCaseReview(id){
+    const g=w.GM,s=session;
+    if(!g||busy||archiveOpening||s?.pendingCommit||w._tmActiveLoadTransaction||
+        !craftSeat(g)?.ruler||!ownsView(g,w.P))return null;
+    try{
+      const day=TM.SimTime?.now(g),view=TM.Timeline?.openCaseReviewView(g,id);
+      return Number.isSafeInteger(day)&&day>=0&&view?{s,g,day,turn:g.turn,view}:null;
+    }catch(_){return null;}
+  }
+  const canScheduleCaseReview=id=>!!humanCaseReview(id);
+  function prepareCaseReview(id){
+    const q=humanCaseReview(id);if(!q)return null;
+    const token=Object.freeze({});
+    caseReviewTickets.set(token,q);
+    return {token,title:q.view.title,text:q.view.text,dates:caseReviewDates.map(days=>({days,day:q.day+days}))};
+  }
+  function confirmCaseReview(token,days){
+    const q=caseReviewTickets.get(token);caseReviewTickets.delete(token);
+    const cur=q&&humanCaseReview(q.view.id);
+    if(!cur||cur.s!==q.s||cur.turn!==q.turn||cur.day!==q.day||cur.view.signature!==q.view.signature||
+       !caseReviewDates.includes(days))return fail('原案、职掌或日序已变，请重阅当下公开原件。');
+    const result=TM.Timeline.scheduleCaseReview(q.g,q.view.id,q.view.signature,days,'player-case-review:'+q.turn+':'+q.view.id);
+    return result.ok?{ok:true,day:result.entry.day}:fail(result.reason);
+  }
+  const cancelCaseReview=token=>caseReviewTickets.delete(token);
   function requestOriginalRecall(g,letter){
     if(!isolated()||g!==w.GM||!letter)return null;
     const api=R.Civic?.edictTransit,seat=R.Pending?.playerSeat(g);
@@ -822,5 +849,5 @@
     return typeof current==='function'&&current();
   }
   const changed=()=>{if(session&&!same(session)||stagedArchive&&!resumeMenu(stagedArchive))retire();};
-  R.Rehearsal={authorized,changed,ownsView,readCallLimit,setCallLimit,readWaitLimit,setWaitLimit,readCharsLimit,setCharsLimit,requestOriginalRecall,craftView,prepareCraft,confirmCraft,readCourierReturn,readPublicAnnals,readPublicReviewAnnals,readPublicCarryAnnals,takeOriginalCarry,invalidateCarryView,readPublicFailureAnnals,readPublicCourierAnnals,takeOriginalCourier,readPlayerLessons,lessonRemovalPending,prepareLessonRemoval,confirmLessonRemoval,cancelLessonRemoval,stage,stageArchive,stageInitialArchive,stageNextArchive,offered,begin,expect,constructed,bind,cancelLaunch,isWorld,storageIdentity,partition:()=>partition,state,request,run,recheckStopped,canReopenArchive,offerArchiveResume,reopenArchive,stop,retire};
+  R.Rehearsal={authorized,changed,ownsView,readCallLimit,setCallLimit,readWaitLimit,setWaitLimit,readCharsLimit,setCharsLimit,requestOriginalRecall,canScheduleCaseReview,prepareCaseReview,confirmCaseReview,cancelCaseReview,craftView,prepareCraft,confirmCraft,readCourierReturn,readPublicAnnals,readPublicReviewAnnals,readPublicCarryAnnals,takeOriginalCarry,invalidateCarryView,readPublicFailureAnnals,readPublicCourierAnnals,takeOriginalCourier,readPlayerLessons,lessonRemovalPending,prepareLessonRemoval,confirmLessonRemoval,cancelLessonRemoval,stage,stageArchive,stageInitialArchive,stageNextArchive,offered,begin,expect,constructed,bind,cancelLaunch,isWorld,storageIdentity,partition:()=>partition,state,request,run,recheckStopped,canReopenArchive,offerArchiveResume,reopenArchive,stop,retire};
 })(typeof window!=='undefined'?window:globalThis);

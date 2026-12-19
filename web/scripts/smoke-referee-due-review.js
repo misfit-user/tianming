@@ -1,6 +1,6 @@
 'use strict';
 // Real corruption notice, timeline, day clock, native offline judge and storage.
-const assert=require('node:assert/strict');
+const assert=require('node:assert/strict'),path=require('node:path'),vm=require('node:vm'),esbuild=require('esbuild');
 const {enter}=require('./lib-referee-rehearsal-storage');
 const {scripted}=require('./verify-referee-turn-official');
 const {makeBaseGM}=require('./smoke-corruption-harness');
@@ -10,8 +10,8 @@ const {tick}=require('./lib-storage-read-deadlines');
 const copy=x=>JSON.parse(JSON.stringify(x));
 const ask=(name,input,n)=>({ok:true,text:'',assistant:{role:'assistant',text:'',
   toolCalls:[{name,input,id:'due-review-'+n}]},stop:'tool_use'});
-async function opened(days=2,generic=false){
-  const w=await enter(),{c,game:g}=w;
+async function opened(days=2,generic=false,schedule=true,options={}){
+  const w=await enter(options),{c,game:g}=w;
   for(const f of ['tm-player-core','tm-corruption-engine','tm-corruption-cases','tm-sim-time','tm-clock'])
     c.load(f+'.js');
   const sim=c.TM.SimTime;
@@ -32,8 +32,7 @@ async function opened(days=2,generic=false){
   const T=c.TM.Timeline,clock=c.TM.Clock,view=T.caseReviewView(g,original.id);
   if(generic)assert(T.schedule(g,{id:'ordinary-reminder',kind:'deadline',afterDays:2,title:'普通漕运期限',visibility:'public'}).ok);
   assert(view);
-  const entry=T.scheduleCaseReview(g,original.id,view.signature,2,'original-corruption-book').entry;
-  assert.equal(entry.day,2);
+  if(schedule)assert.equal(T.scheduleCaseReview(g,original.id,view.signature,2,'original-corruption-book').entry.day,2);
   clock.enable(g);
   for(let i=0;i<days;i++){
     const day=await clock.stepDay(g,{skipMonthly:true});
@@ -47,8 +46,8 @@ async function opened(days=2,generic=false){
     g.turn++;
     assert(sim.commit(g,interval).ok);
   };
-  const id=entry.id,matter='p/'+g.turn+'/review/'+encodeURIComponent('timeline:'+id);
-  const due=g.timeline.pendingReview.find(x=>x.id===id),history=g.timeline.history.find(x=>x.id===id);
+  const id='case-review:'+original.id,matter='p/'+g.turn+'/review/'+encodeURIComponent('timeline:'+id);
+  const due=g.timeline?.pendingReview.find(x=>x.id===id),history=g.timeline?.history.find(x=>x.id===id);
   return {w,c,g,original,notice,id,matter,history,due,time:sim,view};
 }
 const run=w=>w.B.run(w.B.request().ticket);
@@ -407,7 +406,101 @@ async function traditionalRehearsal(mode){
   }
   assert.equal(w.online(),0);
 }
+let gaugesBundle;
+async function gaugesScreen(c){
+  const children=xs=>xs.flat(Infinity).filter(x=>x!=null),w=[],messages=[],events=new Map();
+  const on=(event,f)=>{if(!events.has(event))events.set(event,[]);events.get(event).push(f);};
+  const emit=(event,value)=>{for(const f of events.get(event)||[])f(value);};
+  const h=(tag,p,...xs)=>{
+    if(!p||typeof p!=='object'||Array.isArray(p)||p.tag){xs.unshift(p);p={};}
+    return {tag,props:p,children:children(xs),classList:{add(){},remove(){}},addEventListener(){}};
+  };
+  const juan=opts=>{
+    const j={opts,closing:false,close(){if(this.closing)return;this.closing=true;opts.onClosing?.();}};
+    w.push(j);return j;
+  };
+  const ports={h,replaceChildren:(n,...xs)=>{n.children=children(xs);},juan,bus:{emit:(e,v)=>messages.push([e,v])},
+    num:String,numText:String,roundSig:Number,grade:String,gradeIndex:()=>0,provinceShort:String,
+    turnTag:String,money:()=>({unit:'两'})};
+  const imports=/^\.\.\/(core\/(dom|numerals|places|bus)|kit\/index)\.js$|^\.\/currency\.js$/;
+  gaugesBundle??=esbuild.build({stdin:{contents:"export {createGuoshi} from './screens/guoshi.js'; export * as guoshi from './adapter/guoshi.js';",
+    resolveDir:path.join(__dirname,'../ui')},bundle:true,write:false,format:'cjs',platform:'browser',
+    plugins:[{name:'actual-gauges-chrome',setup(b){
+      b.onResolve({filter:imports},r=>({path:r.path,namespace:'test-gauges'}));
+      b.onLoad({filter:/.*/,namespace:'test-gauges'},()=>({contents:'export const {'+Object.keys(ports).join(',')+'}=ports;'}));
+    }}]});
+  const module={exports:{}},root={children:[],append(n){this.children.push(n);}};
+  vm.runInNewContext((await gaugesBundle).outputFiles[0].text,{module,
+    window:Object.assign(c,{addEventListener(){}}),document:{querySelector:()=>null},ports});
+  const {createGuoshi,guoshi}=module.exports;
+  let previewing=false;
+  c.__newui={game:{perspective:()=>({previewing})}};
+  const view=createGuoshi({root,game:{guoshi,on,select:{gauges:()=>[]}},onGo(){}});
+  const button=(x,k)=>x?.tag?.startsWith('button')&&x.children.includes(k) ? x :
+    x?.children?.map(y=>button(y,k)).find(Boolean);
+  const review=()=>button(root,'立复核期');
+  view.show('lizhi');
+  return {review,open(){review().props.onclick();return w.at(-1);},windows:w,messages,
+    show:key=>view.show(key),hide:()=>view.hide(),emit,
+    preview(v){previewing=v;emit('view:changed');}};
+}
+async function playerSetsOriginal(){
+  const f=await opened(0,true,false),{w,c,g,id,original,notice,time}=f,t=c.TM.Timeline,B=w.B;
+  const ui=await gaugesScreen(c),due=()=>g.timeline.entries.find(x=>x.id===id);
+  assert(!due());assert.equal(time.now(g),0);
+  const modal=ui.open(),choose=(x,k)=>x.opts.actions.find(a=>a.label===k).onclick();
+  assert.match(JSON.stringify(modal.opts.content),/只定原弹章/);
+  assert(JSON.stringify(modal.opts.content).includes(f.view.text));
+  assert(!JSON.stringify(modal.opts.content).includes(original.evidence));
+  assert.deepEqual(Array.from(modal.opts.actions,x=>x.label),['5日后','15日后','30日后']);
+  ui.preview(true);assert(modal.closing);assert(!modal.opts.content.children.length);assert(!ui.review());
+  ui.preview(false);choose(modal,'5日后');assert(!due());
+  const detached=ui.review(),count=ui.windows.length;
+  ui.emit('game:entered');detached.props.onclick();assert.equal(ui.windows.length,count);
+  const changed=ui.open();notice.text+='（公开新录）';choose(changed,'15日后');assert(!due());
+  notice.text=notice.text.replace('（公开新录）','');
+  for(const mutate of [()=>{original.hidden=true;},()=>{notice.visibility='private';},
+      ()=>{g.corruption.activeCases.push(copy(original));}]){
+    const a=copy(original),n=copy(notice),count=g.corruption.activeCases.length;
+    mutate();ui.emit('game:changed');assert(!ui.review());
+    for(const k of Object.keys(original))delete original[k];
+    for(const k of Object.keys(notice))delete notice[k];
+    Object.assign(original,a);Object.assign(notice,n);g.corruption.activeCases.length=count;
+    ui.emit('game:changed');
+  }
+  const cancelled=ui.open();cancelled.close('dismiss');choose(cancelled,'30日后');assert(!due());
+  const invalid=B.prepareCaseReview(original.id);
+  assert.equal(B.confirmCaseReview(invalid.token,6).ok,false);assert(!due());
+  const now=ui.open(),before=JSON.stringify(g.corruption);
+  choose(now,'5日后');assert.equal(due().day,5);
+  assert.equal(due().source.matterId,'player-case-review:1:'+original.id);
+  assert.equal(JSON.stringify(g.corruption),before);
+  assert(!ui.review());choose(now,'5日后');assert.equal(g.timeline.entries.filter(x=>x.id===id).length,1);
+  assert.deepEqual(copy(ui.messages.at(-1)),['kernel:toast',{text:'已排第 5 日复核，原弹章仍待决。'}]);
+  w.hook(scripted(c,{}).judge);
+  assert.equal((await run(w)).state,'committed',w.errors.join('\n'));
+  const ack=acknowledgeFixture({...f,matter:'p/2/review/'+encodeURIComponent('timeline:'+id)});
+  for(const key of ['slot_0','autosave']){
+    const saved=(await w.db.api.load(key)).gameState.GM;
+    const h=saved.timeline.history.find(x=>x.id===id);assert(h);
+    assert.equal(h.day,5);assert.equal(h.resolvedDay,30);assert.equal(h.status,'executed');
+    assert(t.dueCaseReviewView(saved,saved.timeline.pendingReview.find(x=>x.id===id),h));
+  }
+  assert.equal((await run(w)).state,'committed',w.errors.join('\n'));assert(ack.fulfilled());
+  for(const key of ['slot_0','autosave']){
+    const saved=(await w.db.api.load(key)).gameState.GM;
+    assert(saved.timeline.history.find(x=>x.id===id).refereeReviewRead);
+    assert.equal(saved.corruption.activeCases.find(x=>x.id===original.id).status,'pending');
+  }
+  assert.equal(w.online(),0);
+  const official=await opened(0,true,false,{sovereign:false});
+  assert.equal(official.w.B.prepareCaseReview(official.original.id),null);
+  assert(!((await gaugesScreen(official.c)).review()));
+  B.retire();
+  ui.emit('game:changed');assert(!ui.review());
+}
 async function main(){
+  await playerSetsOriginal();
   for(const mode of ['due','future','private','abort','changed-before-seal'])await traditionalRehearsal(mode);
   await positive();
   await rejected(null,1);
@@ -426,6 +519,6 @@ async function main(){
   await acknowledged();
   await ackFailure();
   for(const mode of [undefined,"resolved","private","no-origin","wrong-origin","wrong-receipt","duplicate","revoked"])await followUp(mode);
-  console.log('PASS real corruption notice to due review to native reference; gated one-time acknowledgment, next-turn suppression and durable rollback; no disposition');
+  console.log('PASS actual national affairs choice and real corruption notice to due review to native reference; gated one-time acknowledgment, next-turn suppression and durable rollback; no disposition');
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

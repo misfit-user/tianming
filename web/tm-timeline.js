@@ -557,6 +557,21 @@
       proof:JSON.stringify([_reviewHistoryProof(history),history.refereeReviewRead,view.signature])};
   }
 
+  function _caseReviewSlotError(G, id) {
+    var tl = G.timeline;
+    if (!_reviewStoreIntact(tl)) return '旧时间线结构不明，不以立限覆盖旧账';
+    if (tl && ((tl.caseReviewOnce && Object.prototype.hasOwnProperty.call(tl.caseReviewOnce, id)) ||
+        [tl.entries, tl.history, tl.pendingReview].some(function(rows) {
+          return Array.isArray(rows) && rows.some(function(e) { return e && e.id === id; });
+        }))) return '此弹章已有复核排期记录，不重复立限';
+    return '';
+  }
+  function openCaseReviewView(G, caseId) {
+    G = _gm(G);
+    var view = caseReviewView(G, caseId);
+    return view && !_caseReviewSlotError(G, CASE_REVIEW_PREFIX + caseId) ? view : null;
+  }
+
   function scheduleCaseReview(G, caseId, signature, afterDays, matterId) {
     G = _gm(G);
     if (!Number.isSafeInteger(afterDays) || afterDays < 1 || afterDays > MAX_HORIZON_DAYS ||
@@ -564,12 +579,8 @@
     var cur = caseReviewView(G, caseId);
     if (!cur || cur.signature !== signature) return { ok: false, reason: '待决弹章或公开案源已变，须重新核对' };
     var id = CASE_REVIEW_PREFIX + cur.id;
-    var tl = G.timeline;
-    if (!_reviewStoreIntact(tl)) return { ok:false, reason:'旧时间线结构不明，不以立限覆盖旧账' };
-    if (tl && ((tl.caseReviewOnce && Object.prototype.hasOwnProperty.call(tl.caseReviewOnce, id)) ||
-        [tl.entries, tl.history, tl.pendingReview].some(function(rows) {
-          return Array.isArray(rows) && rows.some(function(e) { return e && e.id === id; });
-        }))) return { ok: false, reason: '此弹章已有复核排期记录，不重复立限' };
+    var blocked = _caseReviewSlotError(G, id);
+    if (blocked) return { ok: false, reason: blocked };
     return _schedule(G, {
       id: id, kind: 'deadline', afterDays: afterDays, title: '限期复核·' + cur.title, summary: cur.text,
       source: { matterId: matterId, volume: 'corruption.activeCases' }, visibility: 'public'
@@ -1188,6 +1199,7 @@
     ensure: ensure,
     schedule: schedule,
     caseReviewView: caseReviewView,
+    openCaseReviewView: openCaseReviewView,
     dueCaseReviewView: dueCaseReviewView,
     acknowledgeCaseReviews: acknowledgeCaseReviews,
     caseReviewReadsRetained: caseReviewReadsRetained,

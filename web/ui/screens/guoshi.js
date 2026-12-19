@@ -6,6 +6,8 @@
 import { h, replaceChildren } from '../core/dom.js';
 import { num, numText, roundSig, grade, gradeIndex } from '../core/numerals.js';
 import { provinceShort } from '../core/places.js';
+import { bus } from '../core/bus.js';
+import { juan } from '../kit/index.js';
 
 const amt = (v) => num(roundSig(Math.abs(v || 0), 3));
 // 内核写好的警兆文字里夹着阿拉伯数字（「满意 10」），按记数设置改写
@@ -26,7 +28,7 @@ const FOLD_OVER = 3;
 export function createGuoshi({ root, game, onGo }) {
   const S = game.guoshi;
   let sel = 'minxin';
-  let opened = false;
+  let opened = false, review = null, draw = 0;
   const unfolded = new Set();
 
   const cards = h('div.gs-seals');
@@ -39,6 +41,7 @@ export function createGuoshi({ root, game, onGo }) {
   root.append(ov);
 
   function render() {
+    draw++;
     const vals = Object.fromEntries(game.select.gauges().map((g) => [g.key, g.value]));
     replaceChildren(cards, S.GAUGES.map(([key, label, ch]) => {
       const v = vals[key] ?? 50;
@@ -53,9 +56,36 @@ export function createGuoshi({ root, game, onGo }) {
     renderDetail(S.detail(sel), vals[sel]);
   }
   function pickSeal(key) {
+    if (key !== sel) clearReview();
     sel = key;
     render();
     right.scrollTop = 0;
+  }
+
+  function clearReview() { review?.close('changed'); }
+  function openCaseReview(id) {
+    if (!opened || sel !== 'lizhi') return;
+    const due = S.prepareCaseReview(id);
+    if (!due) { render(); return; }
+    clearReview();
+    const content = h('div', h('p', due.text), h('p', '只定原弹章的复核日，不作案情裁决。若原案先失效，期限也随之作废。'));
+    const sheet = juan({ title: '立复核期', note: due.title, content,
+      actions: due.dates.map(({ days, day }) => ({
+        label: num(days) + '日后',
+        onclick: () => {
+          if (!opened || sel !== 'lizhi' || sheet !== review || sheet.closing) return;
+          const r = S.confirmCaseReview(due.token, days);
+          sheet.close('confirmed');
+          bus.emit('kernel:toast', { text: r?.ok && r.day === day ? '已排第 ' + num(r.day) + ' 日复核，原弹章仍待决。' :
+            r?.reason || '未能核对原复核期。' });
+          if (opened) render();
+        }
+      })),
+      onClosing: () => {
+        replaceChildren(content); S.cancelCaseReview(due.token); if (review?.closing) review = null;
+      }
+    });
+    review = sheet;
   }
 
   function shiyunCard() {
@@ -119,6 +149,7 @@ export function createGuoshi({ root, game, onGo }) {
     return fold;
   }
   function section(s) {
+    const rendered = draw;
     const box = (...body) => h('section.gs-sec.' + s.kind, head(s), ...body);
     switch (s.kind) {
       case 'meter': return box(h('div.gs-meter', h('i', { style: { width: `${clamp(s.value)}%` } })), h('p.gs-note', digits(s.note)));
@@ -137,7 +168,8 @@ export function createGuoshi({ root, game, onGo }) {
       }
       case 'depts': return box(h('div.gs-depts', s.items.map((x) => h('p', h('span', x.label), dots(x.dots), h('b.' + (x.tone || 'plain'), digits(x.value)), h('em', x.trend)))));
       case 'list': return box(s.lead ? h('p.gs-note', digits(s.lead)) : null,
-        s.items.length ? h('div.gs-list', s.items.map((x) => h('div' + (x.tone ? '.' + x.tone : ''), h('b', x.title), x.meta ? h('span', digits(x.meta)) : null, x.side ? h('small', digits(x.side)) : null)))
+        s.items.length ? h('div.gs-list', s.items.map((x) => h('div' + (x.tone ? '.' + x.tone : ''), h('b', x.title), x.meta ? h('span', digits(x.meta)) : null, x.side ? h('small', digits(x.side)) : null,
+          x.review ? h('button.gs-go.gs-case-review', { type: 'button', onclick: () => { if (draw === rendered) openCaseReview(x.review); } }, '立复核期') : null)))
           : h('p.gs-empty', s.empty || '无'));
       case 'alert': return box(h('div.gs-alert', s.lead ? h('b', digits(s.lead)) : null, s.lines.map((t) => h('p', digits(t))), s.note ? h('small', digits(s.note)) : null));
       case 'hints': return box(h('div.gs-hints', s.items.map(([t, go]) => h('button', { type: 'button', onclick: () => { if (onGo) { hide(); onGo(go); } } }, t))), s.note ? h('p.gs-note', s.note) : null);
@@ -158,13 +190,14 @@ export function createGuoshi({ root, game, onGo }) {
   }
 
   function show(key) {
-    if (key) sel = key;
+    if (key && key !== sel) { clearReview(); sel = key; }
     render();
     right.scrollTop = 0;
     ov.classList.add('on');
     opened = true;
   }
   function hide() {
+    clearReview(); draw++;
     ov.classList.remove('on');
     opened = false;
   }
@@ -172,6 +205,9 @@ export function createGuoshi({ root, game, onGo }) {
     if (!opened || document.querySelector('.q-juan-veil')) return;
     if (e.key === 'Escape') { e.stopPropagation(); hide(); }
   }, true);
-  game.on('game:changed', () => { if (opened) render(); });
+  game.on('game:changed', () => { if (opened) { clearReview(); render(); } });
+  for (const event of ['view:changed', 'game:entered', 'game:left']) game.on(event, () => {
+    clearReview(); if (event === 'game:left') hide(); else if (opened) render();
+  });
   return { show, hide, get opened() { return opened; } };
 }

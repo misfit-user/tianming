@@ -4191,8 +4191,8 @@
     },
     {
       "path": "tm-border-invasion.js",
-      "sha256": "1a511e85ad439f96d78153ae47cd3449141f6b5126fc5860c433efa396bc348f",
-      "size": 22050
+      "sha256": "f2ace6fc3181d28105347738a250ddda083cac62648782f8f721ebd20c6d4c33",
+      "size": 22437
     },
     {
       "path": "tm-border-risk.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "f3f446f98f044db5e5c52a213c2235576996e0fb548061981b199e4f2814ff67",
+      "sha256": "278f11ba57293463b0fd08658d3fd8d30f1f0471d83fbd4c2f7fba6fbaf049b7",
       "size": 180109
     },
     {

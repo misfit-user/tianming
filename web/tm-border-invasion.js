@@ -211,11 +211,19 @@
     return !!global.TM?.RefereeRehearsalStorage?.name ||
       global.TM?.Referee?.Turn?.configuredLocalSupplements?.(G) === true;
   }
-  function _aiOn(G) {
-    // Rehearsal and configured referee turns keep the existing threshold lane
-    // even when an ordinary legacy provider is present.
-    try { return !_localSupplements(G) && typeof global.callAI === 'function'; }
-    catch (_) { return false; }
+  function _inferenceTier() {
+    return typeof global._useSecondaryTier === 'function' && global._useSecondaryTier() ? 'secondary' : undefined;
+  }
+  function _aiOn(G, tier) {
+    // Rehearsal, configured referee and keyless ordinary settlement all
+    // keep the existing local lane. A loaded callAI is not a configured model.
+    try {
+      if (_localSupplements(G) || typeof global.callAI !== 'function') return false;
+      var cfg = typeof global._getAITier === 'function'
+        ? global._getAITier(arguments.length > 1 ? tier : _inferenceTier()) : global.P?.ai;
+      return typeof cfg?.key === 'string' && !!cfg.key.trim() &&
+        typeof cfg?.url === 'string' && !!cfg.url.trim();
+    } catch (_) { return false; }
   }
   function _relevantEdicts(G, hostiles) {
     var names = hostiles.map(function (f) { return f.name; });
@@ -301,7 +309,8 @@
     return { applied: applied, blocked: blocked };
   }
   async function tickAI(G) {
-    if (!_aiOn(G) || !G) return null;
+    var tier = _inferenceTier();
+    if (!G || !_aiOn(G, tier)) return null;
     var epoch = global.TM?.Referee?.Turn?.supplementEpoch?.(G);
     var IB = global.IntegrationBridge;
     var leaves = (IB && typeof IB.getLeafDivisions === 'function' && G.adminHierarchy) ? (IB.getLeafDivisions(G.adminHierarchy, 'player') || []) : [];
@@ -335,8 +344,8 @@
     lines.push('【铁则】边备无警不得凭空入寇(引擎验)·兵额有顶·一国同时一军·师老无功或朝廷许以厚利可退可挟；索贡须报 silver 数(引擎 clamp 0-30万)。');
     lines.push('只返回 JSON：{"moves":[{"type":"...","fac":"","target":"","soldiers":0,"pretext":"","reason":"","terms":"","silver":0}]}');
     try {
-      var resp = await global.callAI(lines.join('\n'), 900, null, (typeof global._useSecondaryTier === 'function' && global._useSecondaryTier()) ? 'secondary' : undefined, { id: 'border-invasion-ai' });
-      if (_localSupplements(G) || epoch !== global.TM?.Referee?.Turn?.supplementEpoch?.(G)) return null;
+      var resp = await global.callAI(lines.join('\n'), 900, null, tier, { id: 'border-invasion-ai' });
+      if (!_aiOn(G) || epoch !== global.TM?.Referee?.Turn?.supplementEpoch?.(G)) return null;
       // A prior ordinary request cannot land across a referee settlement boundary.
       var text = (resp && typeof resp === 'object') ? (resp.text || resp.content || '') : String(resp || '');
       var j = (typeof global.robustParseJSON === 'function') ? global.robustParseJSON(text) : JSON.parse(text);

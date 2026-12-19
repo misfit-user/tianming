@@ -108,6 +108,29 @@ async function isolatedPartyDirect(){
   await fromTick.c.TM.PartyInference.tickInference(fromTick.g);
   assertFallback(fromTick.g);assert.deepEqual(fromTick.calls,[]);
 }
+async function keylessBorder(){
+  const x=setup(false,{party:false});
+  x.c.P.ai={key:'',url:'',model:''};
+  x.c._getAITier=()=>({key:'',url:'',tier:'primary'});
+  x.province._invRiskStreak=2;
+  assert.deepEqual(x.turn(),[],'the actual ordinary keyless settlement must not reserve a model job');
+  assert.equal(x.g._invInferTurn,undefined);
+  assert.equal(x.g.armies.filter(a=>a._borderInvasion).length,1,'use only the existing local threshold decision');
+  assert.equal(await x.c.TM.BorderInvasion.tickAI(x.g),null);
+  assert.deepEqual(x.calls,[]);
+  const y=setup(false,{party:false});
+  let current={key:'second-fixed-fixture',url:'http://localhost/fixed-only',model:'fixture'},tiers=[];
+  y.c.P.ai={key:'',url:'',model:''};
+  y.c._useSecondaryTier=()=>true;
+  y.c._getAITier=tier=>{tiers.push(tier);return current;};
+  const pending=y.turn();assert.deepEqual(pending.map(j=>j.id),['borderInvasionAI']);
+  await y.drain(pending);
+  assert.deepEqual(y.calls,['border-invasion-ai']);assert(tiers.every(t=>t==='secondary'));
+  y.g.turn++;
+  const queued=y.turn();assert.deepEqual(queued.map(j=>j.id),['borderInvasionAI']);
+  current={key:'',url:'',model:''};
+  await y.drain(queued);assert.deepEqual(y.calls,['border-invasion-ai'],'recheck the actual configuration before a queued request');
+}
 async function ordinary(){
   const x=setup(false);
   const batch=x.turn();
@@ -127,7 +150,7 @@ async function ordinary(){
 }
 (async()=>{
   const faults=[];
-  for(const step of [isolatedBorder,isolatedParty,isolatedPartyDirect,ordinary]){
+  for(const step of [isolatedBorder,isolatedParty,isolatedPartyDirect,keylessBorder,ordinary]){
     try{await step();console.log('PASS '+step.name);}
     catch(e){faults.push(step.name);console.error(step.name,e.stack||e);}
   }

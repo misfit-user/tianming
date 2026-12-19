@@ -40,7 +40,12 @@ async function bootOfficial(file,expected){
   off();
   assert.equal(typeof c.__smokeRealGenerateMemorials,'function');
   c.generateMemorials=c.__smokeRealGenerateMemorials;c.renderMemorials=()=>{};
-  c.callAI=async()=>{out.legacy++;throw Error('no old model request in this test');};
+  c.callAI=async(_conversation,_limit,_callback,_tier,options)=>{
+    out.legacy++;
+    console.error('Blocked old model entry in formal offline fixture',
+      JSON.stringify({id:options?.id,day:TM.SimTime.now(c.GM)}));
+    throw Error('no old model request in this test');
+  };
   c.fetch=async(url,req)=>{
     url=String(url);
     if(offlineAssets.has(url)&&['GET','HEAD'].includes(req?.method||'GET')&&req?.body==null&&!new Headers(req?.headers).has('authorization'))

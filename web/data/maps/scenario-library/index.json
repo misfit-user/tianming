@@ -21,11 +21,11 @@
       },
       "source": {
         "path": "scenarios/天启七年·九月（官方）.json",
-        "sha256": "81358aff6ac63c32b99b6926c1b8a4b72d8fb0c5b1c2aef984545a283bf19b8b"
+        "sha256": "f4fc62dd302a349f18e3be07973637e3ed03180992b316ce5410488b49b7b4a9"
       },
       "filename": "sc-tianqi7-1627.json",
       "bytes": 1486190,
-      "sha256": "41de398c2bcc0b8b0df8d45d37fc8cab91f3baee2bbac08b194917045e62edf6"
+      "sha256": "4a947297c63a8737808fbf8c451d03170f97210c5b89bb4952cab4f9a1f2489b"
     },
     {
       "id": "sc-tang840-840",
@@ -46,11 +46,11 @@
       },
       "source": {
         "path": "scenarios/晚唐·开成五年（官方）.json",
-        "sha256": "c24ce60331e0c882023b259a94d7f6a26fd0fc2b9baae1d83b1d2b0af3ddc240"
+        "sha256": "a2c72d7431e1901c0044d67e28d5dc505eb0b78d5fb03634ff2a2af613773d9b"
       },
       "filename": "sc-tang840-840.json",
       "bytes": 5202646,
-      "sha256": "52eb001924fcfda80edbc57a33a4aeed1d97a927921dedd00962151c6376c398"
+      "sha256": "9dc9743902f742200e5958a0a916b2fab2177c845e074dbce0da8f630784e261"
     },
     {
       "id": "sc-jianyan1-1127-shaosong",

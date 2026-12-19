@@ -14,8 +14,9 @@ let cur = null;           // { type, failGoal, node, mo }
 function install() {
   const f = w._showEndgameScreen;
   if (typeof f !== 'function' || f.__newui) return;
-  const wrapped = function (type, failGoal) {
-    cur = { type, failGoal: failGoal || null };
+  const wrapped = function (type, failGoal, options) {
+    cur = { type, failGoal: failGoal || null, localReview: options?.localReview === true,
+      world: w.GM, generation: w._tmLoadGen || 0 };
     const r = f.apply(this, arguments);
     bus.emit('game:endgame', { type });
     return r;
@@ -41,7 +42,7 @@ const strip = (html) => String(html || '').replace(/<[^>]+>/g, '').replace(/&nbs
 const KEY_EVENT = /战|叛|亡|篡|婚|改革|科举|继承|驾崩|成就|伏笔|转折|灭|宣战/;
 
 export function data() {
-  if (!cur) return null;
+  if (!cur || (cur.localReview && (cur.world !== w.GM || cur.generation !== (w._tmLoadGen || 0)))) return null;
   const g = G();
   const p = w.P || {};
   const victory = cur.type === 'victory';
@@ -52,7 +53,7 @@ export function data() {
   // 太史公：有推演之器才请得来；老层里先是「正在撰写」，回来后换成「太史公曰：」加三段【】
   const tsgNode = cur.node && cur.node.querySelector('#_taishigong');
   const tsgRaw = tsgNode ? tsgNode.innerText || tsgNode.textContent || '' : '';
-  const hasAI = !!(p.ai && p.ai.key);
+  const hasAI = !cur.localReview && !!(p.ai && p.ai.key);
   const tsg = /太史公曰/.test(tsgRaw)
     ? tsgRaw.replace(/^太史公曰：?\s*/, '').split(/(?=【)/).map((s) => s.trim()).filter(Boolean).map((s) => {
         const m = /^【([^】]+)】\s*([\s\S]*)$/.exec(s);
@@ -95,7 +96,7 @@ export function data() {
     scenario: sc ? sc.name : '',
     goals: victory ? (p.goals || []).filter((x) => x && x.completed).map((x) => x.title || x.name) : [],
     fail: !victory && fg ? { title: fg.title || fg.name || '', desc: fg.description || '' } : null,
-    fall, hasAI, tsg, benji, benjiStatus, realm, metrics, events, people
+    fall, localReview: cur.localReview, hasAI, tsg, benji, benjiStatus, realm, metrics, events, people
   };
 }
 // 收起终局页：老层随之撤掉（内核那颗「再来一局」也只是撤层）

@@ -4676,8 +4676,8 @@
     },
     {
       "path": "tm-endturn-core.js",
-      "sha256": "c9986d9358452631f11e8ec7f74244acd4d863c44569a7b5c364ef2b8979ef26",
-      "size": 131412
+      "sha256": "41af209df7049a513fe8dff89596e714751beeb653aa3f470645335d8edc4bbb",
+      "size": 131670
     },
     {
       "path": "tm-endturn-edict.js",
@@ -4696,8 +4696,8 @@
     },
     {
       "path": "tm-endturn-helpers.js",
-      "sha256": "9679569552fd9b4e3d51a7ffe29685b6f02364d55c87748f9eb5ecc729ebc004",
-      "size": 152982
+      "sha256": "6f98f6d24c910b1fac1ddb2b3c3a7bb4adace9b177c80a5d1a9ba243ece48572",
+      "size": 153163
     },
     {
       "path": "tm-endturn-loading.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "0673a8143bc8a0169e784b6ca513144fbe16ae473e3484d45ffd2d9c1a98197d",
+      "sha256": "1bb73b2194920cca93a6ca8b2cc930c97ba1006df49c98bb352502c3c1c61502",
       "size": 180104
     },
     {
@@ -6696,8 +6696,8 @@
     },
     {
       "path": "ui/adapter/endgame.js",
-      "sha256": "74922bc4c7255aad48c1677bb387dee066eeea0713b7b65aaa30299fef224e08",
-      "size": 6538
+      "sha256": "73531e826d365fa510395510484bec00ef00c294b2925d8251f819175f0e2361",
+      "size": 6778
     },
     {
       "path": "ui/adapter/fangzhi.js",
@@ -7291,8 +7291,8 @@
     },
     {
       "path": "ui/screens/endgame.js",
-      "sha256": "1a67d4776482850e8ffb2cbd14e00cf18e266d4cb398032466656bafe31e06c1",
-      "size": 6021
+      "sha256": "9ec92f7aa222089b1caeb33c4c350b25c87c52ca51adf47d52e7bff9ccfa492c",
+      "size": 6359
     },
     {
       "path": "ui/screens/fangzhi.css",

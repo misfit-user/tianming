@@ -50,8 +50,8 @@ export function createEndgame({ root, game, onSaves, onLeave }) {
       d.fail ? h('div.eg-fail', h('b', d.fail.title), d.fail.desc ? h('p', d.fail.desc) : null) : null,
       d.goals.length ? h('ul.eg-goals', d.goals.map((g) => h('li', g))) : null,
       d.fall ? h('p.eg-fall', fallText(d.fall)) : null);
-    replaceChildren(tsg, h('b.eg-tsg-h', '太史公曰'),
-      d.tsg ? h('div.eg-tsg-body', d.tsg.map((s) => h('p', s.head ? h('em', `【${s.head}】`) : null, s.text)))
+    replaceChildren(tsg, h('b.eg-tsg-h', d.localReview ? '据存档回顾' : '太史公曰'),
+      d.localReview ? h('p.eg-note', '此处只读本局已封存的结局与记录，不另请模型写评语或修本纪。') : d.tsg ? h('div.eg-tsg-body', d.tsg.map((s) => h('p', s.head ? h('em', `【${s.head}】`) : null, s.text)))
         : h('p.eg-wait', d.hasAI ? '太史公正在撰写评语……' : '（未配推演之器，太史公阙评）'));
     const b = (label, fn) => yapai(label, { onclick: fn });
     replaceChildren(foot, d.running
@@ -64,9 +64,9 @@ export function createEndgame({ root, game, onSaves, onLeave }) {
     if (!d) return;
     if (tab === 'benji') {
       replaceChildren(pane, d.benji.length
-        ? [d.benjiStatus ? h('p.eg-note', d.benjiStatus) : null, ...d.benji.map((s, i) => h('section.eg-vol',
+        ? [d.localReview ? h('p.eg-note', '下列是此前已保存的本纪。') : d.benjiStatus ? h('p.eg-note', d.benjiStatus) : null, ...d.benji.map((s, i) => h('section.eg-vol',
             h('h4', `卷${num(i + 1)}`, h('small', `起${s.from} · 迄${s.to}`)), h('p', s.text)))]
-        : h('p.eg-note', d.benjiStatus || (d.hasAI ? '史馆修纂中……' : '本纪须推演之器修纂。')));
+        : h('p.eg-note', d.localReview ? '尚无已保存的本纪。' : d.benjiStatus || (d.hasAI ? '史馆修纂中……' : '本纪须推演之器修纂。')));
     } else if (tab === 'realm') {
       replaceChildren(pane,
         h('div.eg-realm', d.realm.map((x) => h('div.eg-gauge', h('b', x.label),
@@ -95,7 +95,9 @@ export function createEndgame({ root, game, onSaves, onLeave }) {
     tab = 'benji';
     render();
     const d = E.data();
-    if (d) await loadFonts({ 'TM-MaShanZheng': '天命已成绝' });
+    if (!d) return;
+    await loadFonts({ 'TM-MaShanZheng': '天命已成绝' });
+    if (d.localReview && !E.data()) return;
     // 局已终：书房里还开着的卷（推演前开着的册、迟到的天下大势之类）一并收起，不压在终局上
     closeScrolls();
     el.classList.add('on');

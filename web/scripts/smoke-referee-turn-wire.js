@@ -449,6 +449,73 @@ async function inspectConfiguredQuota(x,wire,id){
  assert.equal(refereeTrial.readPublicAnnals(idx,turn),null,'no old export attaches ordinary audit provenance');
  console.log('PASS real ordinary archive reads exact approved quota after fresh open, then next confirmed turn saves without repeating the original');
 }
+async function tryConfiguredEnding(x,wire,mode){
+ const {c,g}=x,previousBenji={sections:[{fromTurn:1,toTurn:2,text:'原先本纪：已经实存的一卷。'}],composedTurn:2};
+ g._tmTurnTiming='traditional';g.clock={enabled:false};g._npcActionState.politicalPending=[];g._benji=structuredClone(previousBenji);
+ const ruler=g.chars.find(p=>p.isPlayer);ruler.importance=100;
+ const initialOrder=g.chars.map(p=>p.id);
+ c.P.conf={...c.P.conf,benjiEnabled:true};
+ c.localStorage.setItem('tm_api',JSON.stringify(c.P.ai));x.useFixedJudge();
+ c.load('tm-benji.js');
+ const ordinary=[],queued=[],endingBus=new Map(),noop=()=>{};
+ const on=(k,f)=>{const list=endingBus.get(k)||[];list.push(f);endingBus.set(k,list);return noop;};
+ const bus={on,emit:(k,v)=>{for(const f of endingBus.get(k)||[])f(v);}};
+ const root=h('main');
+ let claim,legacyText='',box,ending,tsg;
+ c.escHtml=String;c.MutationObserver=class{observe(){}disconnect(){}};
+ c.document={body:{insertAdjacentHTML(_side,html){
+   legacyText=html;
+   tsg=h('div',html.match(/id="_taishigong"[^>]*>([^<]*)/u)?.[1]||'');
+   box=h('div');ending={id:'_endgame',remove:noop,querySelector:id=>id==='#_taishigong'?tsg:null};
+   assert(claim(ending),'the original overlay is claimed by NewUI');
+ }},querySelector:id=>id==='#_endgame > div'?{appendChild:node=>box.append(node)}:null,
+ getElementById:id=>id==='_taishigong'?tsg:null,createElement:tag=>h(tag)};
+ const plain=(f,bindings,result)=>vm.runInContext('(function('+Object.keys(bindings).join(',')+'){'+fs.readFileSync(path.join(__dirname,'..',f),'utf8').replace(/^import .*$/gm,'').replace(/^export /gm,'')+';return '+result+';})',c)(...Object.values(bindings));
+ const endgame=plain('ui/adapter/endgame.js',{bus,claimOverlays:f=>{claim=f;},turnTag:String},'{active,data,dismiss}');
+ const create=plain('ui/screens/endgame.js',{h,replaceChildren:(node,...kids)=>node.replaceChildren(...kids),num:String,yearNum:String,
+   qianzi:()=>h('div'),yapai:(label,opts)=>h('button',opts,label),loadFonts:async()=>{},closeScrolls:noop},'createEndgame');
+ const screen=create({root,game:{endgame,on},onSaves:noop,onLeave:noop});
+ c.callAI=async()=>{ordinary.push('评语');return '【总评】仅供旧入口固定评语';};
+ c.callAISmart=async()=>{ordinary.push('本纪');return '仅供旧入口固定本纪';};
+ c.setTimeout=(fn,ms,...args)=>ms===600?(queued.push(()=>fn(...args)),0):setTimeout(fn,ms,...args);
+ const update=c._endTurn_updateSystems;
+ c._endTurn_updateSystems=async(...args)=>{
+   await update(...args);
+   c.GM._gameOver={type:'dynasty_change',turn:c.GM.turn,region:'江州',leader:'林甲',levelName:'州乱'};
+ };
+ const desk=openNormalDesk(c);
+ desk.show();desk.click(desk.last(),'联网裁判试办');
+ assert(desk.select(desk.last(),'确认联网试办本回合'));
+ await desk.click(desk.last(),'确认联网试办本回合');
+ assert(wire.length>1);assert.equal(queued.length,1);assert.equal(endgame.active(),false);
+ assert.equal(c.localStorage.getItem('tm_playHistory'),null,'no ending record before its actual publication');
+ for(const row of await x.saved()){
+   assert.equal(row.GM.turn,x.initial+1);assert.equal(row.GM._gameOver._shown,true);
+   assert.deepEqual(row.GM._benji,previousBenji);assert.deepEqual(row.GM.chars.map(p=>p.id),initialOrder);
+ }
+ if(mode==='stale'){
+   restoreFixture(c);c.renderGameState=noop;const old=c._$;c._$=id=>({...old(id),value:''});
+   assert.equal(await uiLoader(c).load('slot:0'),true,x.errors.join('\n'));
+ }
+ queued.shift()();await tick();
+ assert.deepEqual(ordinary,[],'the actual post-commit screen must not send its two ordinary writers');
+ assert.deepEqual(structuredClone(c.GM._benji),previousBenji);
+ assert.deepEqual(Array.from(c.GM.chars,p=>p.id),initialOrder);
+ if(mode==='stale'){
+   assert.equal(screen.opened,false);assert.equal(c.localStorage.getItem('tm_playHistory'),null);
+ }else{
+   assert.equal(screen.opened,true);
+   assert.match(text(root),/民变席卷 · 改朝换代/);assert.match(text(root),/江州/);
+   assert.match(text(root),/原先本纪：已经实存的一卷/);assert.match(text(root),/据存档回顾/);
+   assert.doesNotMatch(text(root),/正在撰写|史馆修纂中/);assert.doesNotMatch(legacyText,/正在撰写|正在修纂/);
+   assert.equal(JSON.parse(c.localStorage.getItem('tm_playHistory')).length,1);
+   const exit=pick(root,n=>n.tag==='button'&&text(n)==='续理残局');assert(exit);exit.props.onclick();
+   assert.equal(screen.opened,false);assert.equal(endgame.active(),false);
+   c._showEndgameScreen('defeat',{title:'普通原局另一次收官'});
+   await tick();assert.deepEqual(ordinary.sort(),['本纪','评语'].sort(),'ordinary rendering retains its normal optional writers');
+ }
+ console.log('PASS configured original soft ending after paired commit, genuine NewUI and no optional model',mode);
+}
 async function tryConfiguredPacketOwnership(x,wire,mode){
  const {c,g}=x,sideQuestion='本地夹具：普通模型不该随另一次确认自动发送。';
  g._tmTurnTiming='traditional';g.clock={enabled:false};g._npcActionState.politicalPending=[];
@@ -1147,6 +1214,7 @@ if(shared){
    return desk.click(confirm,'确认联网试办本回合');
  }};
 }
+if(civicCase.startsWith('ending-')){await tryConfiguredEnding(x,civicWire,civicCase.slice('ending-'.length));return;}
 if(civicCase.startsWith('ownership-')){await tryConfiguredPacketOwnership(x,civicWire,civicCase.slice('ownership-'.length));return;}
 if(civicCase.startsWith('post-')){await tryConfiguredPost(x,civicWire,civicCase.slice('post-'.length));return;}
 if(civicCase.startsWith('ruling-')){await tryConfiguredMemorialRulings(x,civicWire,civicCase.slice('ruling-'.length));return;}
@@ -1668,4 +1736,4 @@ async function compat(){
   assert.equal(calls,0,'recheck at the scheduled native bridge dispatch');
   console.log('PASS before-wire compatibility paths');
 }
-(async()=>{if(process.argv.includes('--configured-packet-authority')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['web','native','relay'])await replay(0,true,mode==='relay'?'trusted':'','ownership-'+mode);return;}if(process.argv.includes('--configured-post')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['local','late','ambiguous'])await replay(0,true,'','post-'+mode);return;}if(process.argv.includes('--configured-memorial-rulings')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['signed','legacy','after-offer','hold','future','late-seal','late-source'])await replay(0,true,'','ruling-'+mode);return;}if(process.argv.includes('--configured-memorials')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['refresh','late'])await replay(0,true,'','memorial-'+mode);return;}if(process.argv.includes('--configured-annal-contract')){for(const mode of ['annal-unfinished','annal-duplicate-order','annal-duplicate-style','annal-valid'])await replay(0,true,'',mode);return;}if(process.argv.includes('--configured-terminal-http')){for(const code of [401,403,402,404,503])await replay(0,true,'','provider-'+code);return;}if(process.argv.includes('--configured-song-original')||process.argv.includes('--configured-song-negatives')||process.argv.includes('--configured-song-skip')){await configuredSongOriginal();return;}if(process.argv.includes('--configured-superseded-reopen')){await configuredSupersededReopen();return;}if(process.argv.includes('--configured-stale-readonly')){await sharedConfiguredArchive(true);await configuredLateArchiveAbort();return;}if(process.argv.includes('--configured-archive-source')){await configuredArchiveSource();return;}if(process.argv.includes('--configured-shared-archive')){await sharedConfiguredArchive();return;}if(process.argv.includes('--configured-supplements-late')){await replay(0,true,'','supplements-late');return;}if(process.argv.includes('--configured-supplements')){await replay(0,true,'','supplements-ok');await replay(0,true,'','supplements-failed');await replay(0,true,'','supplements-inflight');await replay(0,true,'','supplements-late');return;}if(process.argv.includes('--omitted-order')){await replay(0,true,'','omitted');return;}if(process.argv.includes('--configured-orders')){for(const m of ['unsupported','stale-order','approved','hidden','omitted'])await replay(0,true,'',m);return;}if(process.argv.includes('--configured-archive-gzip')){for(const variant of ['gzip-race','gzip-single-race','gzip-stable','gzip-legacy'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive-race')){for(const variant of ['foreign-timeline','foreign-campaign','mirror','both','stable'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive')){await replay(0,true,'','archive');return;}if(process.argv.includes('--civic-only')){for(const m of ['approved','rejected','hidden','changed'])await replay(0,true,'',m);return;}if(process.argv.includes('--budget-only')){for(const n of [7,8])await replay(n,true);return;}if(process.argv.includes('--setup-only')){await replay(0,true,'setup');return;}if(process.argv.includes('--relay-only')){for(const mode of ['absent','trusted','direct','partial'])await replay(0,true,mode);return;}if(process.argv.includes('--configured-only')){for(const t of [2,3,4,5,6])await replay(t,true);return;}if(!process.argv.includes('--partial-only')){for(const t of [2,10,0])await replay(t);await compat();}await relayCannotLandPartial();})().catch(e=>{console.error(e.stack);process.exitCode=1;});
+(async()=>{if(process.argv.includes('--configured-ending')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['original','stale'])await replay(0,true,'','ending-'+mode);return;}if(process.argv.includes('--configured-packet-authority')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['web','native','relay'])await replay(0,true,mode==='relay'?'trusted':'','ownership-'+mode);return;}if(process.argv.includes('--configured-post')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['local','late','ambiguous'])await replay(0,true,'','post-'+mode);return;}if(process.argv.includes('--configured-memorial-rulings')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['signed','legacy','after-offer','hold','future','late-seal','late-source'])await replay(0,true,'','ruling-'+mode);return;}if(process.argv.includes('--configured-memorials')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['refresh','late'])await replay(0,true,'','memorial-'+mode);return;}if(process.argv.includes('--configured-annal-contract')){for(const mode of ['annal-unfinished','annal-duplicate-order','annal-duplicate-style','annal-valid'])await replay(0,true,'',mode);return;}if(process.argv.includes('--configured-terminal-http')){for(const code of [401,403,402,404,503])await replay(0,true,'','provider-'+code);return;}if(process.argv.includes('--configured-song-original')||process.argv.includes('--configured-song-negatives')||process.argv.includes('--configured-song-skip')){await configuredSongOriginal();return;}if(process.argv.includes('--configured-superseded-reopen')){await configuredSupersededReopen();return;}if(process.argv.includes('--configured-stale-readonly')){await sharedConfiguredArchive(true);await configuredLateArchiveAbort();return;}if(process.argv.includes('--configured-archive-source')){await configuredArchiveSource();return;}if(process.argv.includes('--configured-shared-archive')){await sharedConfiguredArchive();return;}if(process.argv.includes('--configured-supplements-late')){await replay(0,true,'','supplements-late');return;}if(process.argv.includes('--configured-supplements')){await replay(0,true,'','supplements-ok');await replay(0,true,'','supplements-failed');await replay(0,true,'','supplements-inflight');await replay(0,true,'','supplements-late');return;}if(process.argv.includes('--omitted-order')){await replay(0,true,'','omitted');return;}if(process.argv.includes('--configured-orders')){for(const m of ['unsupported','stale-order','approved','hidden','omitted'])await replay(0,true,'',m);return;}if(process.argv.includes('--configured-archive-gzip')){for(const variant of ['gzip-race','gzip-single-race','gzip-stable','gzip-legacy'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive-race')){for(const variant of ['foreign-timeline','foreign-campaign','mirror','both','stable'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive')){await replay(0,true,'','archive');return;}if(process.argv.includes('--civic-only')){for(const m of ['approved','rejected','hidden','changed'])await replay(0,true,'',m);return;}if(process.argv.includes('--budget-only')){for(const n of [7,8])await replay(n,true);return;}if(process.argv.includes('--setup-only')){await replay(0,true,'setup');return;}if(process.argv.includes('--relay-only')){for(const mode of ['absent','trusted','direct','partial'])await replay(0,true,mode);return;}if(process.argv.includes('--configured-only')){for(const t of [2,3,4,5,6])await replay(t,true);return;}if(!process.argv.includes('--partial-only')){for(const t of [2,10,0])await replay(t);await compat();}await relayCannotLandPartial();})().catch(e=>{console.error(e.stack);process.exitCode=1;});

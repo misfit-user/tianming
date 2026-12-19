@@ -810,7 +810,8 @@ function _histFallCompareHtml(sc) {
   } catch (_hfE) { return ''; }
 }
 
-function _showEndgameScreen(type, failGoal) {
+function _showEndgameScreen(type, failGoal, options) {
+  var localReview = options?.localReview === true;
   var isVictory = type === 'victory';
   var sc = typeof findScenarioById === 'function' ? findScenarioById(GM.sid) : null;
   var _ts = typeof getTSText === 'function' ? getTSText(GM.turn) : '\u7B2C' + GM.turn + '\u56DE\u5408';
@@ -844,7 +845,8 @@ function _showEndgameScreen(type, failGoal) {
   }
 
   // 太史公三段评语
-  h += '<div id="_taishigong" style="font-size:0.85rem;color:var(--color-foreground-muted);font-style:italic;padding:0.8rem;background:var(--color-elevated);border-radius:8px;border-left:3px solid ' + accentColor + ';margin-bottom:1.2rem;">\u592A\u53F2\u516C\u6B63\u5728\u64B0\u5199\u8BC4\u8BED\u2026\u2026</div>';
+  h += '<div id="_taishigong" style="font-size:0.85rem;color:var(--color-foreground-muted);font-style:italic;padding:0.8rem;background:var(--color-elevated);border-radius:8px;border-left:3px solid ' + accentColor + ';margin-bottom:1.2rem;">' +
+    (localReview ? '据存档回顾；此处未另请太史公评语。' : '\u592A\u53F2\u516C\u6B63\u5728\u64B0\u5199\u8BC4\u8BED\u2026\u2026') + '</div>';
 
   // 标签页切换
   h += '<div style="display:flex;gap:4px;margin-bottom:0.8rem;">';
@@ -909,7 +911,7 @@ function _showEndgameScreen(type, failGoal) {
 
   // === 标签页3：NPC命运总结 ===
   h += '<div id="_end-npc" class="_end-panel" style="display:none;">';
-  var _allChars = (GM.chars || []).sort(function(a, b) { return (b.importance || 50) - (a.importance || 50); });
+  var _allChars = (GM.chars || []).slice().sort(function(a, b) { return (b.importance || 50) - (a.importance || 50); });
   _allChars.forEach(function(c) {
     var alive = c.alive !== false;
     var statusIcon = alive ? '\u25CF' : '\u2620';
@@ -932,6 +934,7 @@ function _showEndgameScreen(type, failGoal) {
   h += '</div></div></div>';
 
   document.body.insertAdjacentHTML('beforeend', h);
+  if (localReview) return;
 
   // 鼎革R1g·帝王本纪(2026-07-07)：终局回顾式修史——每12回合一卷串行修纂·逐卷上屏(#_endgame 内追加)·
   //   flag benjiEnabled+有 key 才动·「玩家死或亡国都走太史公」的收官件(素材=起居注/实录/时政记/编年)。

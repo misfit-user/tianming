@@ -831,7 +831,7 @@ function _tmRollbackEndTurnTransaction(txn, reason) {
 
 // 终局也是事务产物。回滚前、待核对时和读档切线后都不能启动旧终局。
 var _tmSettlingTurns = new WeakMap();
-function _tmPublishTurnEndings(queue, ownsCommit, refereeReportOnly) {
+function _tmPublishTurnEndings(queue, ownsCommit, refereeReportOnly, localReview) {
   queue.forEach(function(entry) {
     setTimeout(function() {
       if (!ownsCommit() || GM._endTurnCommitPending) return;
@@ -847,7 +847,11 @@ function _tmPublishTurnEndings(queue, ownsCommit, refereeReportOnly) {
         return;
       }
       if (entry.html) showTurnResult(entry.html);
-      else if (typeof _showEndgameScreen === 'function') _showEndgameScreen('defeat', entry.goal);
+      else if (typeof _showEndgameScreen === 'function') {
+        // The confirmation covers this transaction, not new optional model
+        // requests launched by an overlay after both saves are committed.
+        _showEndgameScreen('defeat', entry.goal, localReview ? { localReview: true } : undefined);
+      }
     }, entry.delay);
   });
 }
@@ -993,7 +997,7 @@ async function _tmFinalizeEndTurnTransaction(ctx, txn) {
       if (typeof _tmRefreshEndTurnButtonState === 'function') _tmRefreshEndTurnButtonState();
       if (typeof _tmRequestEndTurnDesktopAutoSaveFlush === 'function') _tmRequestEndTurnDesktopAutoSaveFlush('end-turn-commit');
       if (typeof _tmSettlingTurns !== 'undefined') _tmSettlingTurns.delete(GM);
-      if (txn.endings && txn.endings.length) _tmPublishTurnEndings(txn.endings, ownsCommit, txn.offlineRefereePresentation === true);
+      if (txn.endings && txn.endings.length) _tmPublishTurnEndings(txn.endings, ownsCommit, txn.offlineRefereePresentation === true, !!txn.configuredSaveFence);
       if (typeof txn.onCommitted === 'function') txn.onCommitted();
     }
   }

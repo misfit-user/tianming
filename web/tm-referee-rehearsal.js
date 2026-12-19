@@ -393,11 +393,12 @@
     const live=R.Pending.playerSeat(g);
     return !!live&&live.a.id===s.actor&&live.f.id===s.faction&&live.ruler===s.ruler;
   }
-  function offerRecheck(s,turn,epoch,snapshotId,baseline){
+  function offerRecheck(s,turn,epoch,snapshotId,checkpoint,baseline){
     const generation=gen();
-    if(typeof snapshotId!=='string'||!snapshotId||!stoppedWorld(s,turn,generation,epoch))return null;
+    if(typeof snapshotId!=='string'||!snapshotId||checkpoint?.snapshotId!==snapshotId||
+        !stoppedWorld(s,turn,generation,epoch))return null;
     const token={};
-    stoppedRechecks.set(token,{s,turn,generation,epoch,snapshotId,baseline});
+    stoppedRechecks.set(token,{s,turn,generation,epoch,snapshotId,checkpoint,baseline});
     return token;
   }
   function pairStamp(rows,s,turn){
@@ -408,11 +409,15 @@
     return JSON.stringify(pair.map(x=>[x.id,x.turn,x.snapshotId,x.commitState,x.timestamp]));
   }
   async function stoppedShelf(stop){
-    const rows=await w.TM_SaveDB.list(),pair=pairStamp(rows,stop.s,stop.turn);
+    const db=w.TM_SaveDB,rows=await db.list(),pair=pairStamp(rows,stop.s,stop.turn);
     if(pair===null||stop.baseline!==undefined&&pair!==stop.baseline)return false;
     const pre=rows.filter(x=>x.id==='pre_endturn');
-    return pre.length===1&&pre[0].snapshotId===stop.snapshotId&&pre[0].commitState==='committed'&&
-      pre[0].turn===stop.turn;
+    if(pre.length!==1||pre[0].snapshotId!==stop.snapshotId||pre[0].commitState!=='committed'||
+       pre[0].turn!==stop.turn)return false;
+    const loaded=await db.load('pre_endturn');
+    return db===w.TM_SaveDB&&!!loaded&&loaded.snapshotId===stop.snapshotId&&loaded.commitState==='committed'&&
+      loaded.turn===stop.turn&&loaded.campaignId===stop.s.campaign&&loaded.timelineId===stop.s.timeline&&
+      JSON.stringify(loaded.gameState)===stop.checkpoint.json;
   }
   async function recheckStopped(token,stillHere){
     const stop=stoppedRechecks.get(token);
@@ -450,7 +455,7 @@
     // Use the requested turn only before entering inference. The canonical
     // commit advances that turn, so the in-transaction view lease stays separate.
     const currentStart=()=>busy===job&&!controller.signal.aborted&&same(s)&&s.g.turn===turn;
-    let stopNotice=false,restoredView=false,progressStage=-1,lastCaseProgress='';
+    let stopNotice=false,restoredView=false,progressStage=-1,lastCaseProgress='',checkpoint=null;
     const usage={calls:0,judge:0,chronicle:0,verify:0,other:0,sent:0,received:0};
     const metered=typeof onUsage==='function';
     let usageView=true,actualCalls=0,exchanged=0,budgetStop='',optionalCheckSkipped=false;
@@ -601,6 +606,11 @@
           };
           onCommitted?.(s.g.turn,locate,review);
         },
+        checkpoint:(snapshotId,json)=>{
+          if(busy===job&&same(s)&&s.g.turn===turn&&!checkpoint&&
+             typeof snapshotId==='string'&&snapshotId&&typeof json==='string'&&json)
+            checkpoint=Object.freeze({snapshotId,json});
+        },
         restored:(kind,rollbackPoint)=>{
           if(restoredView||stopNotice||!['prepared-only','aborted'].includes(kind)||session!==s||
               w.GM!==s.g||w.P!==s.p||gen()!==s.gen+1||s.g.turn!==turn||s.g.sid!==s.sid||
@@ -608,7 +618,8 @@
           const live=R.Pending.playerSeat(s.g);
           if(!live||live.a.id!==s.actor||live.f.id!==s.faction||live.ruler!==s.ruler)return;
           session=null;s.pendingCommit=false;restoredView=true;
-          const token=kind==='aborted'?offerRecheck(s,turn,epoch,rollbackPoint):null;
+          const token=kind==='aborted'?offerRecheck(s,turn,epoch,rollbackPoint,checkpoint):null;
+          checkpoint=null;
           onRestored?.(kind,token);
         }
       };
@@ -627,9 +638,10 @@
       const capped=cancelled&&budgetStop&&!job.stopRequested&&restore;
       const direct=restore&&baseline!==null&&(rollbackCause==='storage-aborted'?diskRecheckPoint:
         rollbackCause==='audit-incomplete'?auditRecheckPoint:null);
-      const recheckToken=stopped?offerRecheck(s,turn,epoch,rollbackPoint):
-        capped&&baseline!==null?offerRecheck(s,turn,epoch,rollbackPoint,baseline):
-        direct?offerRecheck(s,turn,epoch,direct,baseline):null;
+      const recheckToken=stopped?offerRecheck(s,turn,epoch,rollbackPoint,checkpoint):
+        capped&&baseline!==null?offerRecheck(s,turn,epoch,rollbackPoint,checkpoint,baseline):
+        direct?offerRecheck(s,turn,epoch,direct,checkpoint,baseline):null;
+      if(outcome.state!=='unconfirmed')checkpoint=null;
       return {...outcome,...(stopped?{stopped:true}:{}),...(recheckToken?{recheckToken}:{}),
         ...(capped?budgetStop==='wait'?{waitLimitReached:check.waitLimit}:
           budgetStop==='chars'?{charsLimitReached:check.charsLimit}:{budgetLimitReached:check.callLimit}:{}),

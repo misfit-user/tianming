@@ -59,6 +59,21 @@ async function sameShelf(){
   for(const row of await originals(db))assert.equal(row.gameState.GM.turn,3);
   assert.equal(w.online(),0);
 }
+async function alterCheckpointContents(w){
+  const {db}=w,before=await originals(db), checkpoint=await db.api.load('pre_endturn');
+  const backing=[...w.worldBooks.backings.entries()].find(([name])=>name.startsWith('tianming_referee_rehearsal_v1_'))[1];
+  const records=backing.rows('saves'),raw=records.get('pre_endturn');
+  assert.equal(raw._compressed,false);
+  const altered=checkpoint.gameState.GM.adminHierarchy.fa.divisions[0].publicTreasury.money;
+  assert.equal(altered.stock,100);
+  altered.stock=129;
+  records.set('pre_endturn',{...raw,gameState:JSON.stringify(checkpoint.gameState)});
+  const reread=await db.api.load('pre_endturn');
+  assert.equal(reread.gameState.GM.adminHierarchy.fa.divisions[0].publicTreasury.money.stock,129);
+  const {gameState:oldState,...originalMetadata}=checkpoint,{gameState:newState,...newMetadata}=reread;
+  assert.deepEqual(newMetadata,originalMetadata);
+  assert.deepEqual(await originals(db),before,'the canonical slots must not take part in the fixture change');
+}
 async function stale(kind){
   const w=await prepare(),{B,c,db}=w,{failed}=await auditExhausts(w),before=w.asks();
   if(kind==='other-view')c.__newui={game:{perspective:()=>({previewing:true})}};
@@ -66,12 +81,14 @@ async function stale(kind){
     const r=await db.api.load('pre_endturn');
     assert(await db.api.save('pre_endturn',r.gameState,{...r,snapshotId:'separate-snapshot'}));
   }
-  if(kind==='advanced'){
+  if(kind==='checkpoint-content')await alterCheckpointContents(w);
+  if(kind==='advanced'||kind==='checkpoint-content-late'){
     assert.equal(await B.recheckStopped(failed.recheckToken,()=>true),true);
     const ticket=B.request().ticket, prior=(await db.api.load('slot_0')).gameState;
-    await db.api.saveManyAtomic(keys.map(id=>({id,gameState:{...prior,GM:{...prior.GM,turn:3}},meta:{type:'auto',turn:3}})));
+    if(kind==='advanced') await db.api.saveManyAtomic(keys.map(id=>({id,gameState:{...prior,GM:{...prior.GM,turn:3}},meta:{type:'auto',turn:3}})));
+    else await alterCheckpointContents(w);
     assert.equal((await B.run(ticket)).state,'blocked');
-    assert.equal((await db.api.load('slot_0')).gameState.GM.turn,3);
+    assert.equal((await db.api.load('slot_0')).gameState.GM.turn,kind==='advanced'?3:2);
   }else assert.equal(await B.recheckStopped(failed.recheckToken,()=>true),false);
   assert.equal(w.asks(),before);
   assert.equal(B.request().ready,false);
@@ -88,7 +105,7 @@ async function unrelatedModelFailure(){
 }
 (async()=>{
   await sameShelf();
-  for(const variant of ['other-view','checkpoint','advanced'])await stale(variant);
+  for(const variant of ['other-view','checkpoint','advanced','checkpoint-content','checkpoint-content-late'])await stale(variant);
   await unrelatedModelFailure();
   console.log('PASS exhausted independent audit permits one same-shelf recheck and fresh confirmation; no automatic retry, checkpoint replacement, foreign view or duplicate write');
 })().catch(e=>{console.error(e);process.exitCode=1;});

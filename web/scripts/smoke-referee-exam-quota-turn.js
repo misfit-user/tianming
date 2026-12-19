@@ -30,6 +30,15 @@ async function setup(){return issue(await prepareAuthor());}
 function installJudge(w,{requested=true,invalidChronicle=false,format="complete",deferSecond=false,readRules=false,quotaChecks=null,lesson=null,readLesson=null,offerAvailable,opening,walked=()=>{}}={}){
   let plan,previous,n=0,system,sourceReceipt,audits=0;
   const rulings=quotaChecks?.answers||['accept'];
+  const approval=mode=>['accept','native','text','equivalent'].includes(mode);
+  const shaped=(mode,text)=>{
+    const r=answer(text);
+    if(mode==='split')r.assistant.text=JSON.stringify({...JSON.parse(text),accept:false});
+    if(mode==='native')delete r.text;
+    if(mode==='text')delete r.assistant;
+    if(mode==='equivalent')r.assistant.text=JSON.stringify({receipt:JSON.parse(text).receipt,accept:true},null,2);
+    return r;
+  };
   const originalFact=w.currentFact||fact;
   w.hook((conv,opt)=>{
     try {
@@ -46,7 +55,7 @@ function installJudge(w,{requested=true,invalidChronicle=false,format="complete"
       const result={accept:mode!=='deny',receipt:mode==='wrong'?'r999':sourceReceipt};
       if(mode==='extra')result.prose='不得入任何案卷';
       if(mode==='tool')return answer(JSON.stringify(result),[{name:'settleExamPlaces',input:{source:w.id},id:'not-authorized'}]);
-      const r=answer(JSON.stringify(result));
+      const r=shaped(mode,JSON.stringify(result));
       return mode==='cut'?{...r,truncated:true,stop:'max_tokens'}:r;
     }
     if(opt.id==='referee-lesson-check'){
@@ -60,7 +69,7 @@ function installJudge(w,{requested=true,invalidChronicle=false,format="complete"
       assert(!JSON.stringify(packet).includes(w.id));
       lesson.checked?.(packet);
       const result=answer(JSON.stringify({accept:lesson.verdict!=='reject',receipt:lesson.verdict==='other'?'r999':sourceReceipt}));
-      return lesson.verdict==='cut'?{...result,truncated:true,stop:'max_tokens'}:result;
+      return lesson.verdict==='cut'?{...result,truncated:true,stop:'max_tokens'}:shaped(lesson.verdict,result.text);
     }
     if(opt.id==='referee-chronicle'){
       const rows=JSON.parse(conv.messages[0].text).rows;
@@ -93,7 +102,7 @@ function installJudge(w,{requested=true,invalidChronicle=false,format="complete"
         ['settleExamPlaces',{...args,source:'other-original'},true],['settleExamPlaces',{...args,amount:500},true],
         ['settleExamPlaces',args,false],['settleExamPlaces',args,true],
         ['closeMatter',{matter:order,account:'已经开科并录取'},true],
-        ...rulings.map(a=>['closeMatter',{matter:order,account:originalFact},a!=='accept'])
+        ...rulings.map(a=>['closeMatter',{matter:order,account:originalFact},!approval(a)])
       ]:[];
       if(readRules&&requested){
         // Keep the intentional failures below the actual no-progress threshold.
@@ -131,7 +140,12 @@ function installJudge(w,{requested=true,invalidChronicle=false,format="complete"
       }
     }else if(previous){
       const result=conv.messages.at(-1).results?.[0];
-      assert.equal(result?.name,previous[0]);assert.equal(!!result.isError,previous[2],result.content);
+      assert.equal(result?.name,previous[0]);
+      // Continue the real baseline round if its historical parser wrongly
+      // accepts the first split verdict, so the regression detects a commit.
+      if(rulings.includes('split')&&previous[0]==='closeMatter'&&previous[1].account===originalFact&&!result.isError){
+        plan=plan.filter(x=>x[0]!=='closeMatter'||x[1].account!==originalFact);
+      }else assert.equal(!!result.isError,previous[2],result.content);
       if(previous[0]==='settleExamPlaces'&&!previous[2]){
         sourceReceipt=result.content.match(/^【回执 (r\d+)/)?.[1];
         assert(sourceReceipt,'a genuine changed receipt supplies the lesson source');

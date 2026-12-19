@@ -30,6 +30,8 @@ async function main(){
   await committed({verdict:'reject'},false);
   await committed({verdict:'other'},false);
   await committed({verdict:'cut'},false);
+  await committed({verdict:'split'},false);
+  for(const verdict of ['native','text','equivalent']) await committed({verdict},true);
   const stale=await setup();
   installJudge(stale,{lesson:{checked(){stale.c.P.keju.quotaPerExam=390;}}});
   assert.equal((await run(stale)).state,'rolled-back',stale.errors.join('\n'));

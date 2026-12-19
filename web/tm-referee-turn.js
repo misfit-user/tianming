@@ -301,11 +301,15 @@
   }
   function acceptedReceiptCheck(reply,receipt){
     if(!chronicleComplete(reply)||reply.toolCalls?.length||reply.assistant?.toolCalls?.length)return false;
-    const text=reply.text||reply.assistant?.text;
-    if(typeof text!=='string'||text.length>200)return false;
-    let value;try{value=JSON.parse(text);}catch(_){return false;}
-    return value&&Object.keys(value).length===2&&Object.hasOwn(value,'accept')&&Object.hasOwn(value,'receipt')&&
-      value.accept===true&&value.receipt===receipt;
+    // Native and text transports can supply either view. When both are
+    // present, both must independently express the same exact approval.
+    const texts=[reply.text,reply.assistant?.text].filter(text=>text!=null&&text!=='');
+    return texts.length>0&&texts.every(text=>{
+      if(typeof text!=='string'||text.length>200)return false;
+      let value;try{value=JSON.parse(text);}catch(_){return false;}
+      return value&&Object.keys(value).length===2&&Object.hasOwn(value,'accept')&&Object.hasOwn(value,'receipt')&&
+        value.accept===true&&value.receipt===receipt;
+    });
   }
   // Ordinary memory consumers share this ledger. Only a validated public
   // statute can enter it here, not the ruler's wider view of private accounts.

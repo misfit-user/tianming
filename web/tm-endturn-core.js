@@ -624,9 +624,20 @@ async function _tmCommitPreEndTurnRecoveryPoint(txn, state) {
   }
   if (typeof window !== 'undefined') window._tmActivePreEndturnSnapshotId = preSnapshotId;
   txn.pendingPreSnapshotId = preSnapshotId;
-  var preSaved;
-  try { preSaved = await TM_SaveDB.save('pre_endturn', state, preMeta, { writeGuard: preWriteStillCurrent }); }
-  catch (error) {
+  var preSaved, prePayload;
+  try {
+    // Keep the exact original JSON only for the explicit isolated retry port.
+    // SaveDB writes this very artifact; do not reconstruct it from live state
+    // or treat the first disk read after rollback as the authoritative copy.
+    if (txn.onRefereeCheckpoint && typeof TM_SaveDB.createCanonicalPayload === 'function') {
+      prePayload = await TM_SaveDB.createCanonicalPayload(state, {
+        campaignId: preStateGM._campaignId, timelineId: preStateGM._timelineId, turn: preTurn
+      });
+    }
+    var preOptions = { writeGuard: preWriteStillCurrent };
+    if (prePayload) preOptions.canonicalPayload = prePayload;
+    preSaved = await TM_SaveDB.save('pre_endturn', state, preMeta, preOptions);
+  } catch (error) {
     var receipt = TM_SaveDB.turnWriteFailure?.(error, preWriteStillCurrent);
     if (receipt?.stage === 'single-save') txn.turnStorageFailure = { error: error, receipt: receipt };
     throw error;
@@ -651,6 +662,11 @@ async function _tmCommitPreEndTurnRecoveryPoint(txn, state) {
     throw new Error('pre_endturn desktop baseline adoption failed');
   }
   txn.preEndTurnSnapshotId = preSnapshotId;
+  if (prePayload && typeof txn.onRefereeCheckpoint === 'function') {
+    var publishCheckpoint = txn.onRefereeCheckpoint;
+    txn.onRefereeCheckpoint = null;
+    publishCheckpoint(preSnapshotId, prePayload.json);
+  }
   return true;
 }
 
@@ -992,6 +1008,7 @@ async function _endTurnCore(options){
   _turnTxn.onCommitted = options && options.onCommitted;
   if (_refereeTrial?.offline) {
     _turnTxn.offlineRefereePresentation = true;
+    if (typeof _refereeTrial.offline.checkpoint === 'function') _turnTxn.onRefereeCheckpoint = _refereeTrial.offline.checkpoint;
     if (typeof _refereeTrial.offline.restored === 'function') _turnTxn.onRefereeRestore = _refereeTrial.offline.restored;
   }
   _turnTxn.endings = [];

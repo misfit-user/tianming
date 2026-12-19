@@ -28,9 +28,10 @@ async function exercise(mode){
     }
     return answer;
   });
-  const passes=mode==='good'||mode==='retry',answers={
+  const passes=['good','retry','native','text','equivalent'].includes(mode),answers={
     good:['accept'],retry:['wrong','accept'],denied:['deny','extra'],
-    injected:['tool','cut'],stale:['accept']
+    injected:['tool','cut'],stale:['accept'],split:['split','split'],
+    native:['native'],text:['text'],equivalent:['equivalent']
   }[mode];
   installJudge(w,{quotaChecks:{answers,checked:p=>{
     packets.push(p);
@@ -38,6 +39,7 @@ async function exercise(mode){
   }}});
   const result=await B.run(B.request().ticket,{onUsage:r=>used.push(r)});
   assert.equal(w.online(),0);
+  if(mode==='split')assert.equal(result.state,'rolled-back','contradictory independent verdict must not commit');
   assert.equal(writes,1,'one native original write; verifier itself cannot write');
   assert.equal(packets.length,answers.length);
   assert.equal(used.at(-1).verify,answers.length);
@@ -62,7 +64,7 @@ async function unrelated(){
   assert.equal(auditCalls,0);assert.equal(w.online(),0);
 }
 (async()=>{
-  for(const mode of ['good','retry','denied','injected','stale'])await exercise(mode);
+  for(const mode of ['good','retry','denied','injected','stale','split','native','text','equivalent'])await exercise(mode);
   await unrelated();
   console.log('PASS exact mandatory public quota audit before case closure; legitimate retry, invalid tools/receipt and stale original fail closed');
 })().catch(e=>{console.error(e);process.exitCode=1;});

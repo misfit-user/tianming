@@ -673,7 +673,7 @@
         expected.allowPartial===true || signedPerform.allowPartial===true);
     });
   }
-  function scanPlayerOfficeRequests(onOpenReceipt,onlyPlan,legacyMail,onAcceptance,acceptanceTurn) {
+  function scanPlayerOfficeRequests(onOpenReceipt,onlyPlan,legacyMail,onAcceptance,acceptanceTurn,onRequest) {
     var out = { submitted: 0, accepted: 0, conditional: 0, deferred: 0, rejected: 0, paidReceipts: 0, canAcknowledge: 0 };
     var g = _gm(), actor = exactPlayer(g), st = g && g._npcActionState;
     if (!actor || st?.version !== 2 || !st.receipts || !Number.isSafeInteger(g.turn)) return out;
@@ -709,6 +709,7 @@
             signed.actorId!==actor.id || signed.targetId!==r.targetId || signed.organizationId!==p.organizationId ||
             !sourcedOfficeDuty(signed.task) || stable(signed.task)!==stable(m.data.task)) return;
         out.submitted++;
+        if(onRequest){onRequest(g,actor,p,m,r,signed);return;}
         if (m.status === 'delivered' && officeDeliveryWasDue(m) && m.deliveredTurn <= g.turn) {
           var history = officeRecipientChain(p,m,g,handoffBook);
           if (!history) return;
@@ -1144,6 +1145,32 @@
       try { global._npcPlanningObserveDeliveredMessage(p, m, g); } catch (_) {}
     }
   }
+  function deliverNativeOfficeRequests(g,ticket) {
+    var due=TM.Clock?.takeNativeOfficeArrival?.(g,ticket),local=TM.NPC.LocalAI;
+    if(!due||g!==_gm()||!local?.mayDeliverOriginalOfficeRequest)return;
+    var originals=[],ids=new Map(),sig=TM.PoliticalActions?.signature;
+    _arr(g._npcPlans).forEach(p=>_arr(p?.messages).forEach(m=>{if(m?.id)ids.set(m.id,(ids.get(m.id)||0)+1);}));
+    scanPlayerOfficeRequests(null,null,false,null,null,(_g,actor,p,m,r,signed)=>{
+      if(p.status!=='in_transit'||p.cancelRequested||p.targetId!==m.toId||p.nextActorId!==''||
+         p.revision!==1||p.termsVersion!==1||p.messages.length!==1||!Array.isArray(p.steps)||p.steps.length||
+         m.status!=='in_transit'||m.data.revision!==1||m.data.termsVersion!==1||
+         typeof signed.intent!=='string'||p.intent!==signed.intent||m.content!==p.intent||
+         Object.hasOwn(m,'deliveredTurn')||Object.hasOwn(m,'deliveredDay')||ids.get(m.id)!==1||
+         p.knowledge[actor.id].stage!=='awaiting_delivery'||p.knowledge[actor.id].lastMessageId!==m.id||
+         Object.hasOwn(p.knowledge,m.toId)||r.turn!==due.priorTurn||m.deliveryTurn!==due.turn||p.nextTurn!==due.turn||
+         !sig||sig(signed.task)!==sig(p.task)||sig(m.data.basis)!==sig(p.task.basis)||
+         !local.mayDeliverOriginalOfficeRequest(g,actor,p,r.actionId))return;
+      originals.push({p,m});
+    });
+    for(var q of originals){
+      // TM.Clock's existing monthly snapshot is the enclosing writer. The
+      // request remains at 'awaiting_response': no chooser or money call.
+      deliver(q.p,q.m,g);
+      if(q.m.status!=='delivered'||q.m.deliveredTurn!==due.turn||q.p.status!=='awaiting_response')
+        throw Error('原公库请示未能在实际到期日核验送达。');
+      q.m.deliveredDay=due.day; // arch-ok original office request's first observed game day of delivery
+    }
+  }
   function advance(g,options) {
     g=g||_gm();if(g!==_gm())return {ok:false,reason:'world_mismatch'};
     if(options&&options.localOnly&&TM.NPC.DailyActivities&&!TM.NPC.DailyActivities.needsAdvance(g))return {ok:true,delivered:0};
@@ -1237,7 +1264,7 @@
   TM.NPC.ActionLedger = {
     commitments: commitments,
     ingest: ingest, owns: owns, defer: defer, flushDeferred: flushDeferred,
-    social: social, advance: advance, planView: planView, playerRespond: playerRespond,
+    social: social, advance: advance, deliverNativeOfficeRequests:deliverNativeOfficeRequests, planView: planView, playerRespond: playerRespond,
     playerOfficeRequestCount: playerOfficeRequestCount, playerOfficeRequestProgress: playerOfficeRequestProgress,
     playerOfficeAcceptanceReceipts: playerOfficeAcceptanceReceipts,
     playerOfficeLetterReplyable: playerOfficeLetterReplyable,

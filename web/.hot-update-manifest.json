@@ -4436,8 +4436,8 @@
     },
     {
       "path": "tm-clock.js",
-      "sha256": "47d7074ba1a9aff43861ede9b380290187f2aadd18c72d9af322fdc7ff2f35a5",
-      "size": 49960
+      "sha256": "6e59dbe269657ee89587362c39a78c67169aa4b1d1b81994d42451a295bce425",
+      "size": 51227
     },
     {
       "path": "tm-coastal-raid.js",
@@ -5706,8 +5706,8 @@
     },
     {
       "path": "tm-npc-action-ledger.js",
-      "sha256": "1f8721ebf70112df254c87c00a9e916761e31fff02edf8d42c63dd77cece2f84",
-      "size": 86759
+      "sha256": "8b3194eb0941ca074be8fcf457bc165ff08026b8885f4d1901e1890c08467877",
+      "size": 88754
     },
     {
       "path": "tm-npc-daily-activities.js",
@@ -5736,8 +5736,8 @@
     },
     {
       "path": "tm-npc-local-ai.js",
-      "sha256": "33fc47a168c9e118cde519d7fbcc8519a96d35249ffb06986617be8e9b9e07c2",
-      "size": 99169
+      "sha256": "7094d3c631e1f47a060e1f72fbb9aae8e7538d61a34d4a9f0d54db4e7a1a1921",
+      "size": 100956
     },
     {
       "path": "tm-npc-travel.js",
@@ -6366,8 +6366,8 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "c1656d2f064218aa54bb0d58e94271e9863581b51751baf771b01b021c6dad89",
-      "size": 180105
+      "sha256": "b8562419d710d13f93cc36bb4764a040fc30451aa117e7b208c6c3e18848af69",
+      "size": 180106
     },
     {
       "path": "tm-start-selector.js",

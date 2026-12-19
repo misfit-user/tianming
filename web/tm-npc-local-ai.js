@@ -741,6 +741,35 @@
     var own=typeof h.appointmentId==='string'&&h.appointmentId&&h.appointmentId===a.appointmentId?h.appointmentId:null;
     return own||episode ? [a.positionId,own,episode,h.appointedTurn??null] : null;
   }
+  function officeDispatchPublicSource(row) {
+    return row&&(row.public===true||row.visibility==='public')&&
+      TM.Referee?.PublicHistory?.sourceIsUnrestricted?.(row)===true;
+  }
+  function ordinaryOfficeDispatchId(actor,ref) {
+    if(typeof actor!=='string'||typeof ref?.kind!=='string'||typeof ref.id!=='string'||
+       !Number.isSafeInteger(ref.version)||ref.version<1)return null;
+    var ids=[actor,ref.kind,ref.id,String(ref.version)];
+    var id='newui-office-duty:'+ids.map(part=>part.length+':'+part).join(':');
+    return /^[A-Za-z0-9_.:/-]{1,200}$/.test(id)?id:null;
+  }
+  function mayDeliverOriginalOfficeRequest(g,actor,p,actionId) {
+    var task=p?.task,ref=dutyRef(task?.basis?.matterRef),recipient=actorById(p?.targetId);
+    if(g!==root.GM||!actor||!task||!ref||!recipient||recipient.isPlayer||
+       ordinaryOfficeDispatchId(actor.id,ref)!==actionId||
+       recipient._retired||recipient.retired||recipient._captured||recipient._imprisoned||recipient.imprisoned||
+       recipient._missing||recipient.missing||recipient._fled||recipient._banished||recipient.banished||
+       // Generic delivery's participant register is intentionally not used
+       // for a public dispatch that collides with a private duty-matter ID.
+       arr(g._npcDutyMatters).some(r=>r&&String(r.id)===ref.id))return false;
+    var source=dutyRecord(ref,g),refs=dutyRefs(task,source);
+    if(!officeDispatchPublicSource(source?.row)||!refs.length||!refs.every(r=>officeDispatchPublicSource(dutyRecord(r,g)?.row))||
+       !dutyVisible(actor,source,task)||!dutyVisible(recipient,source,task)||
+       !dutyEvidence(task,actor,{allowPendingPolicy:true}).ok||
+       !dutyEvidence(task,recipient,{allowPendingPolicy:true}).ok||
+       !TM.PublicTreasury?.distinctPhysicalPair?.({game:g,from:task.fromAccount,to:task.toAccount}))return false;
+    var assignments=dutyAssignments(recipient,task).filter(a=>officeRequestAppointment(g,recipient,a));
+    return assignments.length===1;
+  }
   function liveOfficeDispatch() {
     var g=root.GM,R=TM.Referee;
     if(!g||g._endTurnBusy||g._endTurnCommitPending||g._loadHydrationPending||root._tmActiveLoadTransaction||
@@ -755,12 +784,8 @@
     // This new desk deliberately sends only a public source and public
     // attachments, already readable by both parties. It never opens an
     // internal docket to a future recipient or supplants the legacy choices.
-    function publicSource(row) {
-      return row&&(row.public===true||row.visibility==='public')&&
-        R?.PublicHistory?.sourceIsUnrestricted?.(row)===true;
-    }
     var refs=dutyRefs(t,q.row), records=refs.map(ref=>dutyRecord(ref,g)?.row);
-    if(!publicSource(q.row)||!refs.length||!records.every(publicSource))return null;
+    if(!officeDispatchPublicSource(q.row)||!refs.length||!records.every(officeDispatchPublicSource))return null;
     var pair=TM.PublicTreasury?.physicalPairIdentity?.({game:g,from:t.fromAccount,to:t.toAccount});
     if(!pair)return null;
     var own=hs.activeAssignments(g,a,{organizationId:t.organizationId}).filter(s=>officeRequestAppointment(g,a,s));
@@ -771,9 +796,8 @@
        p.task.basis.matterRef.id===q.ref.id))return null;
     var day=TM.SimTime?.now?.(g);
     if(!Number.isFinite(day))return null;
-    var ids=[a.id,q.ref.kind,q.ref.id,String(q.ref.version)];
-    var actionId='newui-office-duty:'+ids.map(id=>id.length+':'+id).join(':');
-    if(!/^[A-Za-z0-9_.:/-]{1,200}$/.test(actionId))return null;
+    var actionId=ordinaryOfficeDispatchId(a.id,q.ref);
+    if(!actionId)return null;
     var proof;
     try{proof=JSON.stringify([g._campaignId,g._timelineId,day,a.id,r.id,from,to,t,q.row,records,pair,q.source.name,q.destination.name,a.name,r.name,own[0].pos.name,q.performer.pos.name]);}
     catch(_){return null;}
@@ -1024,7 +1048,7 @@
   NPC.LocalAI = { config: config, wake: wake, meetingEvent: meetingEvent, replyPresentGreeting:replyPresentGreeting, candidates: candidates, inclination: inclination, officialReceiptReply:officialReceiptReply, scheduleEntry: scheduleEntry, localOnlyDue: localOnlyDue, routingStatus: routingStatus,
     requestPublicTransfer: requestPublicTransfer, createDutyMatter: createDutyMatter, authorizeDutyMatter: authorizeDutyMatter,
     officeRequestPreparation: officeRequestPreparation,offerOfficeDispatch:offerOfficeDispatch,
-    confirmOfficeDispatch:confirmOfficeDispatch,cancelOfficeDispatch:token=>officeRequests.delete(token), renderDutyPanel: renderDutyPanel, runDutyChoices: runDutyChoices,
+    confirmOfficeDispatch:confirmOfficeDispatch,mayDeliverOriginalOfficeRequest:mayDeliverOriginalOfficeRequest,cancelOfficeDispatch:token=>officeRequests.delete(token), renderDutyPanel: renderDutyPanel, runDutyChoices: runDutyChoices,
     dutyEvidence: dutyEvidence, dutyMatter: dutyMatter, dutyMatterOptions: dutyMatterOptions, dutyAssignments: dutyAssignments };
   if (root.GameHooks) root.GameHooks.on('enterGame:after', scheduleEntry, 60);
 })(typeof window !== 'undefined' ? window : globalThis);

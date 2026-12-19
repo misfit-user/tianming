@@ -622,6 +622,17 @@
   }
 
   // ── 统一 30 日月结（无密钥可跑、节首→节尾、失败整月原子回滚）──
+  var _nativeOfficeArrivalTickets=new WeakMap();
+  function takeNativeOfficeArrival(G,token) {
+    var q=_nativeOfficeArrivalTickets.get(token);
+    _nativeOfficeArrivalTickets.delete(token);
+    if(!q||!_monthlyBusy||!G?._clockMonthlyBusy||G!==_gm()||q.G!==G||q.P!==global.P||q.gen!==_loadGen()||
+       q.actor!==G.playerCharacterId||q.campaign!==G._campaignId||q.timeline!==G._timelineId||
+       q.turn+1!==G.turn||G.clock?.monthlySeq!==q.month+1||G.clock.lastMonthlyDay!==q.to||
+       _nowDay(G)!==q.to||!configuredMonthlyReceipt(G))return null;
+    return Object.freeze({day:q.to,priorTurn:q.turn,turn:G.turn});
+  }
+
   async function runMonthlySettlement(G, opts) {
     G = _gm(G);
     opts = opts || {};
@@ -684,6 +695,7 @@
       curClock.lastMonthlyDay = _nowDay(G); // arch-ok TM.Clock commits completed monthly boundary
       curClock.monthlySeq = (Number(curClock.monthlySeq) || 0) + 1; // arch-ok TM.Clock increments monthly sequence
       curClock.lastMonthlyMs = Math.max(0, Date.now() - t0); // arch-ok TM.Clock records monthly duration
+      if(opts.nativeOfficeArrival)TM.NPC?.ActionLedger?.deliverNativeOfficeRequests?.(G,opts.nativeOfficeArrival);
 
       delete G._clockMonthlyBusy; // arch-ok TM.Clock clears monthly barrier lock
       _monthlyBusy = false;
@@ -910,7 +922,14 @@
         var trueBoundary=fromDay===c.lastMonthlyDay+MONTHLY_DAYS-1&&toDay===fromDay+1&&c.monthlyDays===MONTHLY_DAYS;
         var prior=trueBoundary?{p:global.P,sid:G.sid,actor:G.playerCharacterId,campaign:G._campaignId,timeline:G._timelineId,
           turn:G.turn,day:c.lastMonthlyDay,month:c.monthlySeq,sequence:c.inferenceSeq,fromDay:c.lastInferenceDay}:null;
-        monthlyResult = await runMonthlySettlement(G, { silent: opts.silent !== false, throwOnError: !opts.fromTimer });
+        var officeTicket=null;
+        if(prior&&!TM.RefereeRehearsalStorage?.name&&!TM.Referee?.Rehearsal?.partition?.()&&
+           prior.campaign&&prior.timeline&&prior.actor){
+          officeTicket=Object.freeze({});
+          _nativeOfficeArrivalTickets.set(officeTicket,{G,P:prior.p,gen:_loadGen(),campaign:prior.campaign,timeline:prior.timeline,
+            actor:prior.actor,turn:prior.turn,month:prior.month,to:toDay});
+        }
+        monthlyResult = await runMonthlySettlement(G, { silent: opts.silent !== false, throwOnError: !opts.fromTimer,nativeOfficeArrival:officeTicket });
         monthlyRan = !!(monthlyResult && monthlyResult.ok);
         if (monthlyRan) {
           captureNaturalRollover(G,prior,monthlyResult);
@@ -1103,6 +1122,7 @@
     resumeFromModal: resumeFromModal,
     stepDay: stepDay,
     runMonthlySettlement: runMonthlySettlement,
+    takeNativeOfficeArrival: takeNativeOfficeArrival,
     getInferenceWindow: getInferenceWindow,
     captureInferenceWindow: captureInferenceWindow,
     humanScheduleDay: humanScheduleDay,

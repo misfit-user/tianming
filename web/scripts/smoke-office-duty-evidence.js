@@ -693,3 +693,75 @@ for (const [label,expected] of [['accept','accepted'],['conditions','conditional
   console.log('PASS actual qualified ordinary office signs one original treasury request, with no approval or payment');
 }
 console.log('PASS office-duty-evidence: private-scope preparation, actual recipient handover, original letter acknowledgment and physical payment trace');
+
+// The same real NewUI dispatch adapter's submitted plan, then the actual
+// game day and month machinery with no model/legacy workflow involved.
+async function nativeOfficeArrival(mode){
+  const c=world(),g=c.GM,player=c.actor('p','日拍原本位书吏',{isPlayer:true,officialTitle:'书吏'});
+  g.turn=1;g.sid='native-office-arrival-fixture';g._campaignId='native-office-arrival';g._timelineId='native-office-arrival-line';
+  g.playerCharacterId=player.id;g.playerInfo={characterId:player.id,factionId:'court'};
+  c.P.time={year:1000,startMonth:1,startDay:1,daysPerTurn:30};c.P.ai.key='';
+  c.load('tm-player-possess.js');c.TM.Referee={};c.load('tm-referee-history.js');
+  c.load('tm-timeline.js');c.load('tm-clock.js');
+  c.__newui={game:{perspective:()=>({previewing:false})}};
+  const T=c.TM.SimTime,K=c.TM.Clock,L=c.TM.NPC.ActionLedger,A=c.TM.NPC.LocalAI;
+  T.ensure(g);K.enable(g,{resetCycle:true});assert.equal(T.now(g),0);
+  g.officeTree[0].positions[0].actualHolders[0].appointmentId='native-office-recipient';
+  g.officeTree[1].positions.push({id:'clerk',name:'书吏',holderId:player.id,holder:player.name,
+    actualHolders:[{characterId:player.id,name:player.name,appointmentId:'native-office-actor',appointedTurn:1}]});
+  Object.assign(g.memorials[0],{requestedAmount:10,purpose:'原案春耕请示',fromAccount:'source',toAccount:'dest'});
+  const offer=A.offerOfficeDispatch();assert(offer);assert.equal(A.confirmOfficeDispatch(offer.token),'sent');
+  const id=g._npcPlans.find(p=>p.id.startsWith('plan:newui-office-duty:')).id;
+  const original=()=>g._npcPlans.find(p=>p.id===id), m=()=>original().messages[0];
+  const ordinary=request(c,player,{actionId:'unrelated-ordinary-office-request'},true);
+  assert.equal(ordinary.outcome,'submitted');
+  const legacy=()=>g._npcPlans.find(p=>p.id===ordinary.planId);
+  assert.deepEqual([m().sentTurn,m().deliveryTurn,m().status],[1,2,'in_transit']);
+  for(let day=1;day<30;day++){
+    assert((await K.stepDay(g,{silent:true})).ok);assert.equal(T.now(g),day);
+    assert.equal(m().status,'in_transit');assert.equal(m().deliveredDay,undefined);
+  }
+  if(mode==='private')g.documents[0].accessPolicy='ruler';
+  if(mode==='recipient-leaves')g.officeTree[0].positions[0].actualHolders[0].expiresTurn=2;
+  if(mode==='stale')m().deliveryTurn=1;
+  if(mode==='changed-content')m().content='原卷不认这份改写的请示正文';
+  if(mode==='overlapping-private')g._npcDutyMatters=[{id:g.memorials[0].id,visibility:'private',knownTo:['another']}];
+  const fail=mode==='failed-month'||mode==='failed-arrival';
+  let stoppedInWriter=false;
+  if(mode==='failed-month')c.TMArmory={runTurn(){throw Error('fixture month cannot finish');}};
+  if(mode==='failed-arrival'){
+    const originalRemember=c.NpcMemorySystem.remember;
+    c.NpcMemorySystem.remember=function(...args){
+      if(args[5]?.sourceId===m().id&&m().status==='delivered'){
+        stoppedInWriter=true;throw Error('fixture recipient memory write interrupted');
+      }
+      return originalRemember.apply(this,args);
+    };
+  }
+  const r=await K.stepDay(g,{silent:true,fromTimer:fail,skipMonthly:mode==='direct-month'});
+  assert.equal(T.now(g),30);
+  if(mode==='direct-month')assert((await K.runMonthlySettlement(g,{silent:true})).ok);
+  if(fail){
+    assert.equal(r.monthlyRan,false);assert.equal(g.turn,1);
+    if(mode==='failed-arrival')assert(stoppedInWriter,'interrupt actual original delivery, not just the month prelude');
+  }else{
+    assert.equal(g.turn,2);assert(K.configuredMonthlyReceipt(g));
+  }
+  assert.equal(legacy().messages[0].status,'in_transit','no broad legacy delivery in native month');
+  if(mode==='positive'){
+    assert.deepEqual([m().status,m().deliveredTurn,m().deliveredDay,original().status],['delivered',2,30,'awaiting_response']);
+    assert.equal(original().nextActorId,'b');assert.equal(original().knowledge.b.lastMessageId,m().id);assert.equal(original().messages.length,1);
+    assert((await K.stepDay(g,{silent:true})).ok);assert.equal(m().deliveredDay,30);assert.equal(original().messages.length,1);
+    const restored=JSON.parse(JSON.stringify(g));assert.equal(restored._npcPlans.find(p=>p.id===id).messages[0].deliveredDay,30);
+  }else{
+    assert.equal(m().status,'in_transit');assert.equal(m().deliveredTurn,undefined);assert.equal(m().deliveredDay,undefined);
+    if(mode==='overlapping-private')assert.deepEqual(g._npcDutyMatters[0].knownTo,['another']);
+  }
+  assert.equal((g._publicTreasuryTransfers||[]).length,0);
+  assert.deepEqual(g.officeTree.map(t=>t.publicTreasury.money.stock),[80,0]);
+  console.log('PASS actual native month honors only the original request’s real due boundary',mode);
+}
+(async()=>{
+  for(const mode of ['positive','private','recipient-leaves','overlapping-private','stale','changed-content','direct-month','failed-month','failed-arrival'])
+    await nativeOfficeArrival(mode);
+})().catch(e=>{console.error(e);process.exitCode=1;});

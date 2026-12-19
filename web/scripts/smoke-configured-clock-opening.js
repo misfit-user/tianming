@@ -112,6 +112,53 @@ function dayReviewJudge(c,mode,review,window=0){
    return answer('',[{name:next[0],input:next[1],id:'review-fixture-'+step}]);
  };
 }
+async function fullNativeOfficeArrival(c){
+ const g=c.GM,K=c.TM.Clock,T=c.TM.SimTime,F=c.TM.NPC.LocalAI,player=g.chars.find(p=>p.id===g.playerCharacterId);
+ const org=c.TM.Referee.Pending.playerSeat(g).f.id, box=stock=>({stock,available:stock,quota:100,used:0});
+ const tree=c.TM.OfficeHolderState.scopes(g).find(x=>x.organizationId===org)?.tree||[];
+ g.officeTree=tree;
+ const clerk=g.chars.find(x=>x.id==='public-account-officer')||
+   {id:'public-account-officer',name:'小稿库吏',alive:true,factionId:org,faction:g.facs.find(f=>f.id===org).name,officialTitle:'库吏'};
+ if(!g.chars.includes(clerk))g.chars.push(clerk);
+ const holder=(x,id)=>({characterId:x.id,name:x.name,appointmentId:id,appointedTurn:1});
+ const office=(id,label,money,position)=>({id,name:label,authorityFactionId:org,
+   publicTreasury:{money:box(money),grain:box(0),cloth:box(0)},positions:[position]});
+ tree.push(office('day-office-source','原起库',80,{id:'native-cashier',name:'库吏',holderId:clerk.id,holder:clerk.name,
+   actualHolders:[holder(clerk,'day-cashier')] ,powers:{treasurySpend:true},treasuryBinding:{role:'custodian',accountRef:'day-office-source'}}),
+   office('day-office-destination','原收库',0,{id:'native-clerk',name:'本位书记',holderId:player.id,holder:player.name,
+   actualHolders:[holder(player,'day-clerk')]}));
+ g.publicTreasuryConfig={schema:'tm-public-treasury/2',accounts:['day-office-source','day-office-destination'].map(id=>
+   ({id,kind:'physical',factionId:org,source:{kind:'department',id}}))};
+ g.documents=[{id:'native-day-source-doc',version:1,kind:'document',public:true,status:'confirmed',factStatus:'confirmed',
+   organizationId:org,subjectId:'day-original-project',content:'小稿原材料，无外送'}];
+ g.memorials=[{id:'native-day-public-transfer',version:1,kind:'public_work',public:true,status:'open',organizationId:org,
+   subjectId:'day-original-project',allowPublicTransfer:true,transferPolicy:{allowMoney:true,maxMoney:80,allowPartial:true},
+   requestedAmount:10,purpose:'小稿原请示用途',fromAccount:'day-office-source',toAccount:'day-office-destination',
+   sourceRefs:[{kind:'document',id:'native-day-source-doc',version:1}]}];
+ c.__newui={game:{perspective:()=>({previewing:false})}};
+ const offer=F.offerOfficeDispatch();assert(offer,'actual ordinary authored game can dispatch its one current public request: '+F.officeRequestPreparation());
+ assert.equal(F.confirmOfficeDispatch(offer.token),'sent');
+ const id=g._npcPlans.find(x=>x.id.startsWith('plan:newui-office-duty:')).id;
+ const proof=G=>G._npcPlans.find(x=>x.id===id);
+ let monthlyCalls=0;
+ const monthly=c._endTurn_updateSystems;assert.equal(typeof monthly,'function');
+ c._endTurn_updateSystems=function(...args){monthlyCalls++;return monthly.apply(this,args);};
+ for(let day=1;day<=30;day++){
+   assert((await K.stepDay(g,{silent:true})).ok);assert.equal(T.now(g),day);
+   if(day<30)assert.equal(proof(g).messages[0].status,'in_transit');
+ }
+ const plan=proof(g),letter=plan.messages[0];
+ assert.deepEqual([monthlyCalls,g.turn,plan.status,letter.deliveredTurn,letter.deliveredDay,plan.messages.length],
+   [1,2,'awaiting_response',2,30,1]);
+ assert(K.configuredMonthlyReceipt(g));assert.equal((g._publicTreasuryTransfers||[]).length,0);
+ assert(await c.SaveManager.saveToSlot(1));
+ c.renderGameState=no;c.enterGame=no;assert(await c.SaveManager.loadFromSlot(1));
+ assert.deepEqual([proof(c.GM).status,proof(c.GM).messages[0].deliveredDay,proof(c.GM).messages.length],
+   ['awaiting_response',30,1]);
+ assert((await K.stepDay(c.GM,{silent:true})).ok);
+ assert.equal(proof(c.GM).messages.length,1);assert.equal((c.GM._publicTreasuryTransfers||[]).length,0);
+ console.log('PASS ordinary title, genuine monthly systems, real day-30 dispatch arrival and subsequent native save/reopen');
+}
 async function ordinaryCaseReview(c,mode){
  const {gaugesScreen}=require('./smoke-referee-due-review');
  const {makeBaseGM}=require('./smoke-corruption-harness');
@@ -305,6 +352,7 @@ async function run(mode){
  assert.deepEqual([g.turn,T.now(g),g.clock.enabled],[1,0,true]);
  assert.deepEqual(await read(),before,'the actual ordinary title must not put anything before consent');
  assert.equal(c.SaveManager.configuredPhysicalParent(g),null);
+ if(mode==='office-arrival-full'){await fullNativeOfficeArrival(c);assert.equal(unexpected,0,JSON.stringify(outOfScope));assert.equal(wires,0);return;}
  const reviewRead=mode.startsWith('review-read-'),reviewGate=mode.startsWith('review-gate-'),retention=mode.startsWith('review-gate-retention');
  const sealBeforeAging=mode==='review-gate-retention',agedFresh=mode==='review-gate-retention-fresh';
  let review;

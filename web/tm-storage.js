@@ -975,8 +975,21 @@ var TM_SaveDB = (function() {
     })).then(function() { return true; });
   }
 
+  function _refereeArchiveStamp(identity, payload) {
+    var g = payload && payload.state && payload.state.GM;
+    return identity && rehearsalPartition && g && g.sid === identity.sid && g.playerCharacterId === identity.actor &&
+      typeof identity.faction === 'string' && identity.faction && typeof identity.ruler === 'boolean' &&
+      typeof payload.checksum === 'string' && /^[a-f0-9]{64}$/.test(payload.checksum)
+      ? { schema: 1, shelf: rehearsalPartition, campaignId: g._campaignId, timelineId: g._timelineId,
+          sid: g.sid, turn: g.turn, actor: identity.actor, faction: identity.faction,
+          ruler: identity.ruler, checksum: payload.checksum } : null;
+  }
+
   function save(id, gameState, meta, options) {
     options = options || {};
+    var firstArchive = id === 'pre_endturn' && options.refereeInitialArchive &&
+      typeof rehearsalPartition !== 'undefined' && rehearsalPartition && typeof options.writeGuard === 'function'
+      ? Object.freeze(Object.assign({}, options.refereeInitialArchive)) : null;
     function _writeStillAllowed() {
       if (typeof options.writeGuard !== 'function') return true;
       try { return options.writeGuard() === true; }
@@ -1009,6 +1022,10 @@ var TM_SaveDB = (function() {
         // Blob 只能由 IndexedDB 结构化克隆安全保存。localStorage 的 JSON.stringify
         // 会把 Blob 变成 {}，因此降级路径必须保留原始 JSON 字符串。
         var isCompressed = !!(_available && _db && compressed !== jsonStr);
+        var click = payload.state?._preEndturn;
+        var refereeInitialArchive = firstArchive && meta?.turn === 1 && meta.commitState === 'committed' &&
+          click?.turn === 1 && click.snapshotId === meta.snapshotId && click.commitState === 'committed'
+          ? _refereeArchiveStamp(firstArchive,payload) : null;
         var record = {
           id: id,
           type: (meta && meta.type) || 'manual',
@@ -1024,6 +1041,7 @@ var TM_SaveDB = (function() {
           commitState: (meta && meta.commitState) || '',
           campaignId: (meta && meta.campaignId) || saveIdentity.campaignId,
           timelineId: (meta && meta.timelineId) || saveIdentity.timelineId,
+          ...(refereeInitialArchive ? { refereeInitialArchive: {...refereeInitialArchive,snapshotId:click.snapshotId} } : {}),
           gameState: isCompressed ? compressed : jsonStr,
           _compressed: isCompressed
         };
@@ -1137,12 +1155,7 @@ var TM_SaveDB = (function() {
           ['autosave','slot_0'].every(function(id) { return frozen.some(function(x) {
             return x.id === id && x.meta.type === 'auto' && g && x.meta.turn === g.turn &&
               x.meta.campaignId === g._campaignId && x.meta.timelineId === g._timelineId;
-          }); }) && g.sid === identity.sid && g.playerCharacterId === identity.actor &&
-          typeof identity.faction === 'string' && identity.faction && typeof identity.ruler === 'boolean' &&
-          typeof payload.checksum === 'string' && /^[a-f0-9]{64}$/.test(payload.checksum)
-          ? { schema: 1, shelf: rehearsalPartition, campaignId: g._campaignId, timelineId: g._timelineId,
-             sid: g.sid, turn: g.turn, actor: identity.actor, faction: identity.faction,
-             ruler: identity.ruler, checksum: payload.checksum } : null;
+          }); }) ? _refereeArchiveStamp(identity,payload) : null;
         records.push({
           id: item.id,
           type: item.meta.type || 'manual',
@@ -1460,6 +1473,27 @@ var TM_SaveDB = (function() {
         JSON.stringify(mirror.refereeArchive) !== JSON.stringify(stamp) || JSON.stringify(mirror.gameState) !== json ||
         await _checksumJson(json, new TextEncoder().encode(json)) !== stamp.checksum) return null;
     return Object.freeze({ stamp: Object.freeze({...stamp}), json: json });
+  }
+
+  async function readInitialRefereeArchive(sid) {
+    if (!rehearsalPartition || !sid || typeof TextEncoder === 'undefined') return null;
+    _assertStorageWritable();
+    var rows = await list();
+    if (rows.length!==1 || rows[0].id!=='pre_endturn') return null;
+    var row = await load('pre_endturn'), stamp = row?.refereeInitialArchive, state = row?.gameState,
+      g = state?.GM, click = state?._preEndturn;
+    if (!g || !state.P || !stamp || Object.keys(stamp).length!==11 || stamp.schema!==1 ||
+        stamp.shelf!==rehearsalPartition || row.id!=='pre_endturn' || row.type!=='pre_endturn' ||
+        stamp.sid!==sid || g.sid!==sid || !stamp.actor || stamp.actor!==g.playerCharacterId ||
+        !stamp.campaignId || stamp.campaignId!==g._campaignId || stamp.campaignId!==row.campaignId ||
+        !stamp.timelineId || stamp.timelineId!==g._timelineId || stamp.timelineId!==row.timelineId ||
+        stamp.turn!==1 || g.turn!==1 || row.turn!==1 || !stamp.snapshotId || stamp.snapshotId!==row.snapshotId ||
+        stamp.snapshotId!==click?.snapshotId || click.turn!==1 || click.commitState!=='committed' ||
+        row.commitState!=='committed' || typeof stamp.faction!=='string' || !stamp.faction || typeof stamp.ruler!=='boolean' ||
+        typeof stamp.checksum!=='string' || !/^[a-f0-9]{64}$/.test(stamp.checksum)) return null;
+    var json = JSON.stringify(state);
+    if (await _checksumJson(json, new TextEncoder().encode(json)) !== stamp.checksum) return null;
+    return Object.freeze({stamp:Object.freeze({...stamp}),json:json});
   }
 
   /** 列出所有游戏存档（不含gameState大数据，仅元信息） */
@@ -1800,6 +1834,7 @@ var TM_SaveDB = (function() {
     open: open,
     isolationShelf: isolationShelf,
     readCommittedRefereeArchive: readCommittedRefereeArchive,
+    readInitialRefereeArchive: readInitialRefereeArchive,
     assertWritable: _assertStorageWritable,
     turnWriteFailure: turnWriteFailure, writeOutcome: _writeOutcome, acknowledgeWriteOutcome: _acknowledgeWriteOutcome, whenWriteSettled: _whenWriteSettled,
     writeStatus: function() { return _writeSafety ? Object.assign({ blocked: true }, _writeSafety) : _isDesktopStorage() && (!_db || !_available || _openFailure) ? {blocked:true,code:'SAVE_DATABASE_UNAVAILABLE',message:(_openFailure||_desktopStorageError()).message} : { blocked: false }; },

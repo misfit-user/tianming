@@ -88,22 +88,25 @@
   }
   // The trusted local driver must provide a fresh fixed-reply factory.
   // Disk metadata only proves which volume it may offer, never permission.
-  async function stageArchive(sid,factory){
+  async function stageSavedArchive(sid,factory,mode){
     if(staged||stagedArchive||launching||session||opening||archiveOpening||busy||
        !official.has(sid)||typeof factory!=='function')return fail(off);
     const menu={g:w.GM,p:w.P,gen:gen(),epoch:epochId},db=w.TM_SaveDB;
-    if(!resumeMenu(menu)||typeof db?.readCommittedRefereeArchive!=='function')return fail(off);
+    const read=mode==='initial'?db?.readInitialRefereeArchive:db?.readCommittedRefereeArchive;
+    if(!resumeMenu(menu)||typeof read!=='function')return fail(off);
     opening=true;
     try{
-      const proof=await db.readCommittedRefereeArchive(sid);
-      if(db!==w.TM_SaveDB||!resumeMenu(menu)||!proof)return fail('找不到可核的原隔离双槽。');
+      const proof=await read.call(db,sid);
+      if(db!==w.TM_SaveDB||!resumeMenu(menu)||!proof)return fail(mode==='initial'?'未能核到唯一尚未封盘的首回恢复点。':'找不到可核的原隔离双槽。');
       const {actor,faction,ruler,campaignId,timelineId,turn}=proof.stamp;
       stagedArchive={...menu,sid,actor,faction,ruler,campaign:campaignId,timeline:timelineId,
-        factory,archive:Object.freeze({turn,json:proof.json,stamp:proof.stamp})};
+        factory,archive:Object.freeze({mode,turn,json:proof.json,stamp:proof.stamp})};
       return {ok:true};
     }catch(_){return fail('未能核对原隔离双槽。');}
     finally{opening=false;}
   }
+  const stageArchive=(sid,factory)=>stageSavedArchive(sid,factory,'committed');
+  const stageInitialArchive=(sid,factory)=>stageSavedArchive(sid,factory,'initial');
   function offered(sid){
     return !!staged&&staged.oldG===w.GM&&staged.oldP===w.P&&staged.epoch===gen()&&staged.epochStart===startEpoch()&&staged.life===epochId&&!w.GM?.running&&
       isolated()&&(!sid||sid===staged.sid);
@@ -411,16 +414,28 @@
       !s.g._endTurnCommitPending&&!s.g._loadHydrationPending&&!w._tmActiveLoadTransaction&&
       !w.__newui?.game?.perspective?.()?.previewing&&s.archive?.turn===s.g.turn;
   }
-  const canReopenArchive=()=>!archiveOpening&&(mayReopenArchive(session)||resumeMenu(stagedArchive))===true;
-  function offerArchiveResume(){
-    if(!canReopenArchive())return null;
+  const canReopenArchive=(mode='committed')=>!archiveOpening&&
+    (mode==='committed'&&mayReopenArchive(session)||resumeMenu(stagedArchive)&&stagedArchive.archive.mode===mode);
+  function offerArchiveResume(mode='committed'){
+    if(!canReopenArchive(mode))return null;
     const token={};
-    const fromMenu=!mayReopenArchive(session),s=fromMenu?stagedArchive:session;
+    const fromMenu=mode!=='committed'||!mayReopenArchive(session),s=fromMenu?stagedArchive:session;
     archiveOffers.set(token,{s,fromMenu,proof:s.archive,epoch:epochId});
     return token;
   }
   async function originalArchivePair(db,grant,valid,readState=false){
     const {s,proof}=grant;
+    if(proof.mode==='initial'){
+      const available=await db.list();
+      if(!valid()||available?.length!==1||available[0].id!=='pre_endturn')return null;
+      const row=await db.load('pre_endturn');
+      if(!valid()||!row||row.id!=='pre_endturn'||row.type!=='pre_endturn'||row.turn!==1||
+         row.commitState!=='committed'||row.snapshotId!==proof.stamp.snapshotId||
+         row.campaignId!==s.campaign||row.timelineId!==s.timeline||
+         JSON.stringify(row.refereeInitialArchive)!==JSON.stringify(proof.stamp)||
+         JSON.stringify(row.gameState)!==proof.json)return null;
+      return readState?row.gameState:true;
+    }
     for(const id of ['autosave','slot_0']){
       const row=await db.load(id);
       if(!valid()||!row||row.id!==id||row.type!=='auto'||row.turn!==proof.turn||
@@ -447,7 +462,7 @@
       stillHere()===true&&isolated()&&!w.__newui?.game?.perspective?.()?.previewing;
     const original=()=>occupied()&&originalGrant()&&s.archive===proof;
     try{
-      read=manager.beginRead('slot_0',false);
+      read=manager.beginRead(proof.mode==='initial'?'pre_endturn':'slot_0',false);
       if(!read)return false;
       watchRead?.(read);
       db.assertWritable();
@@ -464,7 +479,7 @@
         const seat=R.Pending.playerSeat(g);
         return seat?.a.id===s.actor&&seat.f.id===s.faction&&seat.ruler===s.ruler;
       })();
-      const then=await w.fullLoadGame(wrapper,{source:'referee-original-archive',preserveTimeline:true,
+      const then=await w.fullLoadGame(wrapper,{source:proof.mode==='initial'?'referee-initial-recovery':'referee-original-archive',preserveTimeline:true,
         beforeCommit:async ({GM:g,P:p,transaction})=>{
           const valid=()=>eligible(g,p)&&manager.pendingRead===read&&read.applying&&
             transaction===w._tmActiveLoadTransaction&&transaction.GM===s.g&&transaction.P===s.p;
@@ -477,7 +492,8 @@
       if(then===false||!loaded||w._tmActiveLoadTransaction||!eligible(loaded.g,loaded.p))return false;
       worlds.set(loaded.g,Object.freeze({campaignId:s.campaign,timelineId:s.timeline}));
       session={g:loaded.g,p:loaded.p,gen:gen(),sid:s.sid,campaign:s.campaign,timeline:s.timeline,
-        actor:s.actor,faction:s.faction,ruler:s.ruler,factory:s.factory,archive:proof};
+        actor:s.actor,faction:s.faction,ruler:s.ruler,factory:s.factory,
+        archive:proof.mode==='initial'?null:proof,reopened:{proof,db}};
       return true;
     }catch(_){return false;}
     finally{
@@ -604,6 +620,15 @@
       let baseline=null;
       try{baseline=pairStamp(await w.TM_SaveDB.list(),s,turn);}catch(_){}
       if(!currentStart())return {ok:false,state:'blocked',sameView:same(s)};
+      // A sibling writer may finish while the reopened volume is merely
+      // on screen. The first new confirmation must still match the source.
+      if(s.reopened){
+        const entry=s.reopened;
+        if(entry.db!==w.TM_SaveDB||!await originalArchivePair(entry.db,{s,proof:entry.proof},currentStart)||!currentStart()){
+          if(currentStart())retire();
+          return {ok:false,state:'blocked',sameView:false};
+        }
+      }
       const gate=R.Turn.originalCouncilGate(s.g);
       if(gate)return {...gate,sameView:same(s)};
       const reply=s.factory({turn,sid:s.sid});
@@ -730,6 +755,7 @@
         }
       };
       driverPorts.set(port,currentStart);
+      s.reopened=null;
       const result=await R.Turn.startOffline(controller.signal,port);
       s.recheck=null;
       if(result.state==='unconfirmed'&&!stopNotice&&!restoredView)s.pendingCommit=true;
@@ -768,5 +794,5 @@
     return typeof current==='function'&&current();
   }
   const changed=()=>{if(session&&!same(session)||stagedArchive&&!resumeMenu(stagedArchive))retire();};
-  R.Rehearsal={authorized,changed,ownsView,readCallLimit,setCallLimit,readWaitLimit,setWaitLimit,readCharsLimit,setCharsLimit,requestOriginalRecall,craftView,prepareCraft,confirmCraft,readCourierReturn,readPublicAnnals,readPublicReviewAnnals,readPublicCarryAnnals,takeOriginalCarry,invalidateCarryView,readPublicFailureAnnals,readPublicCourierAnnals,takeOriginalCourier,readPlayerLessons,lessonRemovalPending,prepareLessonRemoval,confirmLessonRemoval,cancelLessonRemoval,stage,stageArchive,offered,begin,expect,constructed,bind,cancelLaunch,isWorld,storageIdentity,partition:()=>partition,state,request,run,recheckStopped,canReopenArchive,offerArchiveResume,reopenArchive,stop,retire};
+  R.Rehearsal={authorized,changed,ownsView,readCallLimit,setCallLimit,readWaitLimit,setWaitLimit,readCharsLimit,setCharsLimit,requestOriginalRecall,craftView,prepareCraft,confirmCraft,readCourierReturn,readPublicAnnals,readPublicReviewAnnals,readPublicCarryAnnals,takeOriginalCarry,invalidateCarryView,readPublicFailureAnnals,readPublicCourierAnnals,takeOriginalCourier,readPlayerLessons,lessonRemovalPending,prepareLessonRemoval,confirmLessonRemoval,cancelLessonRemoval,stage,stageArchive,stageInitialArchive,offered,begin,expect,constructed,bind,cancelLaunch,isWorld,storageIdentity,partition:()=>partition,state,request,run,recheckStopped,canReopenArchive,offerArchiveResume,reopenArchive,stop,retire};
 })(typeof window!=='undefined'?window:globalThis);

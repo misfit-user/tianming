@@ -4676,8 +4676,8 @@
     },
     {
       "path": "tm-endturn-core.js",
-      "sha256": "396095b28647d8f173099689d6f56619f43b928ed22556e0ef2c2799e8b39106",
-      "size": 127514
+      "sha256": "f5e5803265953d5315772537d2ff42eeda93189fc9306e6143fdbfec2b518f0a",
+      "size": 127850
     },
     {
       "path": "tm-endturn-edict.js",
@@ -6076,8 +6076,8 @@
     },
     {
       "path": "tm-referee-rehearsal.js",
-      "sha256": "27df1784ea462e012d9abd04698924fd8c1dc3063e1d769b35581d43103fc35d",
-      "size": 43463
+      "sha256": "3f165c00d909aee5f6d47de64a9bfe81c01ec6624053db6514f4b141c144931a",
+      "size": 45146
     },
     {
       "path": "tm-referee-turn.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "6b26a416b39d4b9d8e9f386999104281f2062ea171290df752d14883416f7249",
+      "sha256": "50026f1799a6286c287f03805a72a6887703d0f6e98d0eccc86158180b47754c",
       "size": 180102
     },
     {
@@ -6401,8 +6401,8 @@
     },
     {
       "path": "tm-storage.js",
-      "sha256": "073e4e84d4539ba1da862d9f512ae7cfebb3e3b029eea2eda2c9767694d11cab",
-      "size": 93805
+      "sha256": "1b13080bd0adfb727c440522b51cc95aa5200c6110394d1b425f55bf7e05ef14",
+      "size": 96337
     },
     {
       "path": "tm-talent-backlash.js",
@@ -6716,8 +6716,8 @@
     },
     {
       "path": "ui/adapter/game.js",
-      "sha256": "cd84cc0fb4e7e80ebce005e69d42d2ecd82185409ae4595dcc6932bbfdb1bdf6",
-      "size": 39918
+      "sha256": "a2c34a1b2543a123001571cda75c7a00864b9034ac7d7f42d918d72e9fd86586",
+      "size": 40069
     },
     {
       "path": "ui/adapter/gongwei.js",
@@ -7486,8 +7486,8 @@
     },
     {
       "path": "ui/screens/saves.js",
-      "sha256": "6efc425465e5b71032b0da40e2720798fa9815c7b5c8203c4cb6c65bdf54b588",
-      "size": 10605
+      "sha256": "49a604f4fb12e2507b77737065730a9a0ab19ba3c2a41ab0f4defc9255791797",
+      "size": 11049
     },
     {
       "path": "ui/screens/screens.css",

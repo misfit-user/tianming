@@ -459,8 +459,9 @@ const saves = {
     });
     const k = String(key);
     let loaded;
-    if (view?.resume === true) {
-      const bridge = rehearse(), token = k === 'slot:0' ? bridge?.offerArchiveResume() : null;
+    if (view?.resume === true || view?.resume === 'initial') {
+      const bridge = rehearse(), mode = view.resume === 'initial' ? 'initial' : 'committed';
+      const token = (mode === 'initial' ? k === 'pre' : k === 'slot:0') ? bridge?.offerArchiveResume(mode) : null;
       loaded = token ? await bridge.reopenArchive(token, view.current, watchRead) : false;
     } else if (k === 'pre') {
       const read = w.SaveManager.beginRead('pre_endturn');
@@ -705,7 +706,7 @@ const refereeTrial = {
   offered(sid) { return rehearse()?.offered(sid) === true; },
   isWorld() { return !!rehearse()?.partition(); },
   hasLiveSession() { return !perspective().previewing && rehearse()?.ownsView?.(w.GM,w.P) === true; },
-  canReopenArchive() { return !perspective().previewing && rehearse()?.canReopenArchive?.() === true; },
+  canReopenArchive(mode) { return !perspective().previewing && rehearse()?.canReopenArchive?.(mode) === true; },
   worldIdentity() { return w.GM?._campaignId+':'+w.GM?._timelineId; },
   readPublicAnnals(idx,turn,audit) { return perspective().previewing ? null : rehearse()?.readPublicAnnals?.(idx,turn,audit) || null; },
   readPublicReviewAnnals(idx,turn) { return perspective().previewing ? null : rehearse()?.readPublicReviewAnnals?.(idx,turn) || null; },

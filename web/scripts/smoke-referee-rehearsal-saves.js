@@ -19,7 +19,7 @@ async function fixture(preview,inGame,delayRead,deferConfirmClose=false,resume=f
     let done,queued=false;
     const j={opts,why:null,get closing(){return !!j.why;},close(reason){
       if(j.why)return;j.why=reason;opts.onClosing?.(reason);
-      if(deferConfirmClose&&['启封此卷？','续离线预演？'].includes(opts.title))queued=true;else done(reason);
+      if(deferConfirmClose&&['启封此卷？','续离线预演？','恢复首回开工前？'].includes(opts.title))queued=true;else done(reason);
     },finishClose(){assert(queued);queued=false;done(j.why);}};
     j.closed=new Promise(r=>{done=r;});sheets.push(j);return j;
    },
@@ -39,13 +39,13 @@ async function fixture(preview,inGame,delayRead,deferConfirmClose=false,resume=f
  });
  const module={exports:{}};
  vm.runInNewContext(built.outputFiles[0].text,{module,ports,document:{getElementById:()=>null,body:{}},setTimeout,clearTimeout});
- const game={refereeTrial:{isWorld:()=>preview,canReopenArchive:()=>resume},on,saves:{
+ const game={refereeTrial:{isWorld:()=>preview,canReopenArchive:mode=>resume==='initial'?mode==='initial':resume===true&&mode!=='initial'},on,saves:{
   list:async()=>({slots:[mirrorOnly?{key:'auto-mirror',name:'旧式镜像',turn:4,slot:null,auto:true,mirrorOnly}:{key:'slot:0',name:'本窗合成档',turn:4,slot:0,auto:true}],pre:{key:'pre',name:'恢复点',turn:4},desktop:[]}),
   async load(key,entry){
    if(entry&&!entry.current())throw Error('obsolete archive selection');
    let ownEntry=false;
    entry?.watch(()=>ownEntry);
-   loads.push(key);intents.push(entry?.resume===true);if(delayRead)await delayRead;
+   loads.push(key);intents.push(entry?.resume==='initial'?'initial':entry?.resume===true);if(delayRead)await delayRead;
    ownEntry=true;emit('game:entered');ownEntry=false;return true;
   }
  }};
@@ -167,6 +167,17 @@ async function fixture(preview,inGame,delayRead,deferConfirmClose=false,resume=f
   x.covers[0].reveal();await reading;
   assert.deepEqual(x.loads,['auto-mirror']);assert.deepEqual(x.intents,[false]);
   assert.equal(x.transitioned,1);
+ }
+ {
+  const x=await fixture(true,false,undefined,false,'initial');
+  assert.equal(x.button('续离线预演'),undefined);
+  const waiting=x.button('恢复首回预演').attrs.onclick();
+  const ask=x.sheets.at(-1);assert.equal(ask.opts.title,'恢复首回开工前？');
+  assert.match(text(ask.opts.content),/首回没有封盘/);
+  assert.equal(ask.opts.actions[0].label,'读回开工前');
+  ask.opts.actions[0].onclick({close:ask.close});await wait();
+  x.covers[0].reveal();await waiting;
+  assert.deepEqual(x.loads,['pre']);assert.deepEqual(x.intents,['initial']);
  }
  console.log('PASS isolated archive explains checkpoints and hands only a current deliberate selection to the original reader');
 })().catch(error=>{console.error(error.stack);process.exitCode=1;});

@@ -636,6 +636,7 @@ async function _tmCommitPreEndTurnRecoveryPoint(txn, state) {
     }
     var preOptions = { writeGuard: preWriteStillCurrent };
     if (prePayload) preOptions.canonicalPayload = prePayload;
+    if (prePayload && preTurn === 1 && txn.refereeInitialArchive) preOptions.refereeInitialArchive = txn.refereeInitialArchive;
     preSaved = await TM_SaveDB.save('pre_endturn', state, preMeta, preOptions);
   } catch (error) {
     var receipt = TM_SaveDB.turnWriteFailure?.(error, preWriteStillCurrent);
@@ -1013,6 +1014,9 @@ async function _endTurnCore(options){
   _turnTxn.onCommitted = options && options.onCommitted;
   if (_refereeTrial?.offline) {
     _turnTxn.offlineRefereePresentation = true;
+    if (_refereeTrial.turn === 1) _turnTxn.refereeInitialArchive = Object.freeze({
+      sid: _refereeTrial.sid, actor: _refereeTrial.actor, faction: _refereeTrial.faction, ruler: _refereeTrial.ruler
+    });
     if (typeof _refereeTrial.offline.checkpoint === 'function') _turnTxn.onRefereeCheckpoint = _refereeTrial.offline.checkpoint;
     if (typeof _refereeTrial.offline.archive === 'function') _turnTxn.onRefereeArchive = _refereeTrial.offline.archive;
     if (typeof _refereeTrial.offline.restored === 'function') _turnTxn.onRefereeRestore = _refereeTrial.offline.restored;

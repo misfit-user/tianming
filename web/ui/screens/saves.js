@@ -64,6 +64,8 @@ export function openSaves({ game, inGame = false, onLoaded }) {
         h('button.q-yapai', { type: 'button', onclick: () => load(s) }, rehearsal && s.key === 'pre' ? '读恢复点' : '启封'),
         rehearsal && s.auto && s.slot === 0 && game.refereeTrial?.canReopenArchive?.()
           ? h('button.q-yapai', { type: 'button', onclick: () => load(s, true) }, '续离线预演') : null,
+        rehearsal && s.key === 'pre' && game.refereeTrial?.canReopenArchive?.('initial')
+          ? h('button.q-yapai', { type: 'button', onclick: () => load(s, 'initial') }, '恢复首回预演') : null,
         inGame && s.slot != null ? h('button.q-yapai', { type: 'button', onclick: () => resave(s) }, '重新封缄') : null,
         s.slot != null ? h('button.q-yapai', { type: 'button', onclick: () => exportSlot(s) }, '抄送副本') : null,
         s.slot != null && !s.auto ? h('button.q-yapai.danger', { type: 'button', onclick: () => burn(s) }, '付之丙火') : null,
@@ -87,10 +89,12 @@ export function openSaves({ game, inGame = false, onLoaded }) {
     if (busy || !canReadHere()) return;
     if (rehearsal) busy = true;
     if (inGame || resume) {
-      const approved = await confirmScroll({ title: resume ? '续离线预演？' : '启封此卷？', text: resume
+      const initial = resume === 'initial';
+      const approved = await confirmScroll({ title: initial ? '恢复首回开工前？' : resume ? '续离线预演？' : '启封此卷？', text: initial
+        ? '首回没有封盘。只读回原开工前的世界，不接旧答复；仍须亲自确认才开办。' : resume
         ? '放弃未封存的进度，回到本窗最近一次完整封存。启封后仍须另行确认下一回合。' : rehearsal
         ? '启封会放弃未封存的进度，回到所存世界。读回不恢复本窗的裁判预演资格。'
-        : '一经启封，当前推演进度将被覆盖（若未封存）。', ok: resume ? '续原档' : '启封', requireCurrent: rehearsal,
+        : '一经启封，当前推演进度将被覆盖（若未封存）。', ok: initial ? '读回开工前' : resume ? '续原档' : '启封', requireCurrent: rehearsal,
         onShow: rehearsal ? dialog => { loadAsk = dialog; } : undefined });
       loadAsk = null;
       if (!approved || !canReadHere()) { if (rehearsal) busy = false; return; }

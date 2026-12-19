@@ -769,12 +769,12 @@
     var loss = fiscalRound(gross * Math.max(0, Math.min(1, safeNumber(fiscal.logisticsLoss, safeNumber(ctx.logisticsLoss, 0)))));
     return { toCentral: fiscalRound(gross - loss), cunliu: fiscalRound(available - gross), skimmed: skim, lostInTransit: loss };
   }
-  function budgetRevenue(G, fac, cfg, turnDays, divisions, cache) {
+  function budgetRevenue(G, fac, cfg, turnDays, divisions, cache, monthlyLevy) {
     var totals = { central:resourceZero(), localRetain:resourceZero(), nominal:resourceZero(), grossCollected:resourceZero(), skimmed:resourceZero(), lostTransit:resourceZero(), divisionCount:divisions.length, contribByCategory:{}, sourcesByResource:{money:{},grain:{},cloth:{}} };
     totals.collection={money:global.FiscalStatement.collectionZero(),grain:global.FiscalStatement.collectionZero(),cloth:global.FiscalStatement.collectionZero()};
     var rows = [], taxes = normalizeTaxListForCascade(G, cfg), parents = _budgetLeafIndex(G, cache).parents;
     var ctx = { game:G, fiscalConfig:cfg, accountingV2:true, turnDays:turnDays, turnFracOfYear:turnDays/360,
-      centralLocalRules:cfg.centralLocalRules || {}, logisticsLoss:safeNumber(cfg.logisticsLoss, 0) };
+      centralLocalRules:cfg.centralLocalRules || {}, logisticsLoss:safeNumber(cfg.logisticsLoss, 0), monthlyLevy:monthlyLevy };
     divisions.forEach(function(node) {
       var div = _shallowFiscalDiv(node), fd = div.fiscalDetail || {}, live = div.fiscal || {};
       div.fiscal = Object.assign({}, fd, live);
@@ -916,11 +916,11 @@
     if (fixed.imperialMonthly) put('宫中常用', fixed.imperialMonthly, fixed.imperialFunding || 'internal', '', 'recurring');
     return out;
   }
-  function previewBudget(opts) {
+  function previewBudget(opts, monthlyLevy) {
     opts=opts || {}; var G=getGame(opts.game), fac=budgetFaction(G, opts.faction), cfg=getFiscalConfig(G, fac.id);
     if (!G || !unifiedAccounting(G, fac.id)) return null;
     var cache=opts._cache||{}, days=Math.max(0.001, safeNumber(opts.turnDays, getTurnDays(opts, G))), divs=ownedBudgetDivisions(G, fac, cache);
-    var rev=budgetRevenue(G,fac,cfg,days,divs,cache), exp=budgetExpenses(G,fac,cfg,days,divs,rev.regions,cache), annual={};
+    var rev=budgetRevenue(G,fac,cfg,days,divs,cache,monthlyLevy), exp=budgetExpenses(G,fac,cfg,days,divs,rev.regions,cache), annual={};
     if (!opts.skipAnnual) {
       var yearRevenue=days===360?rev:budgetRevenue(G,fac,cfg,360,divs,cache),yearExpense=days===360?exp:budgetExpenses(G,fac,cfg,360,divs,yearRevenue.regions,cache);
       ['central','localRetain','nominal','grossCollected','skimmed','lostTransit','collection'].forEach(function(k) { annual[k]=clone(yearRevenue.totals[k]); });
@@ -997,7 +997,7 @@
   function collectUnifiedRevenue(opts) {
     opts=opts || {};var G=getGame(opts.game),fac=budgetFaction(G,opts.faction),player=budgetFaction(G,'player'),marker=fac.id===player.id?G:fac,turn=G.turn||0;
     if(!opts.force&&marker._lastCascadeTaxTurn===turn)return {ok:false,skipped:'already-collected-this-turn'};
-    var days=getTurnDays(opts,G),divs=ownedBudgetDivisions(G,fac),budget=previewBudget({game:G,faction:fac.id,turnDays:days}),service=global.TM&&global.TM.PublicTreasury;
+    var days=getTurnDays(opts,G),divs=ownedBudgetDivisions(G,fac),budget=previewBudget({game:G,faction:fac.id,turnDays:days},opts),service=global.TM&&global.TM.PublicTreasury;
     var openingPending=!!(service&&fac.id===player.id&&G.guoku&&G.guoku.openingFiscalPending);
     var useFastTxn=!openingPending&&global.FiscalStatement&&typeof global.FiscalStatement.captureUnifiedTxn==='function';
     var snapshot=useFastTxn?global.FiscalStatement.captureUnifiedTxn(G,fac,divs,{economyBase:true}):_captureFiscalTransaction(G,['adminHierarchy','guoku','neitang','facs','officeTree','_publicTreasuryOpeningTransfers','_publicTreasuryTransfers']);
@@ -2078,7 +2078,8 @@
       logisticsLoss: fc.logisticsLoss != null ? safeNumber(fc.logisticsLoss, DEFAULT_LOGISTICS_LOSS) : DEFAULT_LOGISTICS_LOSS,
       turnDays: turnDays,
       turnFracOfYear: turnFrac,
-      collectionLossAtSplit: lossOnce
+      collectionLossAtSplit: lossOnce,
+      monthlyLevy: opts
     };
 
     // 2026-08 玩家剧本事故根治：剧本未 authored 任何税制（无 taxList/taxes/customTaxes → DEFAULT_TAXES 兜底）时，

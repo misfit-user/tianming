@@ -1484,7 +1484,9 @@ async function run(mode){
    }
  }else if(reviewGate&&mode==='review-gate-mixed')assert((await K.stepDay(g,{silent:true})).ok);
  else if(!reviewGate&&!reviewRead)assert((await K.stepDay(g,{silent:true})).ok);
- const initial=retention?(sealBeforeAging?6:7):reviewGate||reviewRead?(mode==='review-gate-mixed'?6:5):1;
+ const lateTax=mode==='official-tax-actual-month-partial';
+ if(lateTax)for(let day=2;day<=20;day++)assert((await K.stepDay(g,{silent:true,hasKey:false})).ok);
+ const initial=lateTax?20:retention?(sealBeforeAging?6:7):reviewGate||reviewRead?(mode==='review-gate-mixed'?6:5):1;
  assert.deepEqual([g.turn,T.now(g),g.clock.lastInferenceDay,g.clock.inferenceSeq],[1,initial,0,0]);
  assert(c.TM.Referee.Pending.playerSeat(g));
  if(!reviewGate&&!reviewRead)assert.equal(c.TM.Referee.Intake.dayHasSignals(g),false);
@@ -1545,6 +1547,7 @@ async function run(mode){
  if(officialTax){
    const F=c.FiscalEngine,TS=c.TM.TaxPolicy,seat=c.TM.Referee.Pending.playerSeat(g);
    const region='div_pref_ming_01_01',tile='ming-01-p01',name='顺天府',paper=name+'免田赋一个月。';
+   const monthly=mode.startsWith('official-tax-actual-month'),manualMonth=mode==='official-tax-actual-month-manual';
    const land=G=>G.adminHierarchy.player.divisions[0],maps=G=>G.mapData.regions.find(r=>r.id===tile);
    assert.equal(land(g).children[0].id,region);assert.equal(land(g).prefectures[0].id,region);
    assert.equal(maps(g).factionId,seat.f.id);
@@ -1578,7 +1581,8 @@ async function run(mode){
    };
    const base=calc();assert(base.every(n=>n>0),JSON.stringify(base));
    const amounts=G=>JSON.stringify([G.guoku,G.neitang,G._publicTreasuryTransfers,G.activeProjects]);
-   const before=amounts(g),matter='p/1/fiscal/day-land-tax',fact=name+'田赋按原旨全免：第 1 日起，至第 31 日恢复原规；未拨款。';
+   const before=amounts(g),matter='p/1/fiscal/day-land-tax',fact=
+     name+'田赋按原旨全免：第 '+initial+' 日起，至第 '+(initial+30)+' 日恢复原规；未拨款。';
    const acts=[['inspectDayLandTax',{matter}],['applyDayLandTax',{matter}],...
      c.TM.Referee.Intake.dayFacets.map((_,i)=>['closeMatter',{matter:'p/1/facet/day-'+i,account:'本面只核日窗，不追加政务事实'}])];
    let receipt,step=0;
@@ -1611,7 +1615,7 @@ async function run(mode){
      assert.deepEqual(pair.slice(0,2),[null,null]);assert.equal(c.GM.fiscalConfig.taxPolicies?.length||0,0);
      assert.equal(amounts(c.GM),before);return console.log('PASS final detached tax authority changes stop the real seal',mode);
    }
-   assert.deepEqual(clocks(pair[0]),[1,1,1,1]);assert.deepEqual(pair[0].gameState,pair[1].gameState);
+   assert.deepEqual(clocks(pair[0]),[1,initial,initial,1]);assert.deepEqual(pair[0].gameState,pair[1].gameState);
    assert.equal(amounts(c.GM),before);
    const q=c.GM.fiscalConfig.taxPolicies[0];
    assert.deepEqual([...q.taxIds],['land_silver']);assert.deepEqual([...q.regionKeys],[region,tile]);
@@ -1621,6 +1625,72 @@ async function run(mode){
    assert.equal(archives().length,1);assert.equal(c.GM.fiscalConfig.taxPolicies.length,1);
    assert.deepEqual(calc(),[0,...calc(true).slice(1)]);
    assert.equal(c.TM.EdictOutcomes.collect(c.GM,{decree:paper},1).length,0,'real original cannot be resubmitted by ordinary prep');
+   if(monthly){
+     const close=c.CascadeTax.collect, assessments=[], days=[];
+     const neighbour=land(c.GM).children[1].id;
+     c.CascadeTax.collect=function(opts){
+       if(opts.game!==c.GM||opts.turnDays!==30)return close.call(this,opts);
+       const effective=TS.effectiveTax, capture={};
+       TS.effectiveTax=function(G,d,t,ctx){
+         const out=effective.call(this,G,d,t,ctx);
+         if(G===opts.game&&ctx?.turnDays===30){
+           const k=d.id+'/'+t.id;
+           if(Object.hasOwn(capture,k))assert.equal(out.rate,capture[k],'both passes use the same base rate and window');
+           capture[k]=out.rate;
+         }
+         return out;
+       };
+       try {
+         const result=close.call(this,opts);
+         assert(result.ok);
+         const posted=Object.fromEntries(taxes.map(t=>[t.id,result.totals.contribByCategory[t.sourceTag||t.id]?.[name]||0]));
+         assessments.push({captured:capture,posted});
+         days.push(T.now(opts.game));return result;
+       } finally {TS.effectiveTax=effective;}
+     };
+     const rates=()=>F.assessTax(land(c.GM).children[0],taxes[0],{
+       game:c.GM,turnDays:30,turnFracOfYear:1/12,accountingV2:true,fiscalConfig:c.GM.fiscalConfig});
+     for(let day=initial+1;day<=29;day++)assert((await K.stepDay(c.GM,{silent:true,hasKey:false})).ok);
+     assert(rates()>0,'the standalone forecast at day 29 still looks forward');
+     const end=await K.stepDay(c.GM,{silent:true,hasKey:false,skipMonthly:manualMonth});
+     if(manualMonth)assert((await K.runMonthlySettlement(c.GM,{silent:true})).ok);
+     else assert(end.monthlyRan,'the ordinary day30 boundary itself must settle');
+     function check(which,paidDays){
+       const a=assessments[which];
+       assert(Math.abs(a.captured[region+'/land_silver']-taxes[0].rate*paidDays/30)<1e-12,
+         'actual CascadeTax rate must count '+paidDays+' taxable days: '+JSON.stringify(a));
+       assert(Math.abs(a.captured[neighbour+'/land_silver']-taxes[0].rate)<1e-12);
+       assert(Math.abs(a.captured[region+'/liaoxiang']-taxes[1].rate)<1e-12);
+       assert(Math.abs(a.captured[region+'/caoliang']-taxes[2].rate)<1e-12);
+       assert.equal(a.posted.land_silver>0,paidDays>0);
+       assert(a.posted.liaoxiang>0&&a.posted.caoliang>0,'independent taxes actually collect');
+     }
+     check(0,manualMonth?29:initial-1);
+     if(manualMonth){
+       assert.deepEqual(days,[30]);assert.deepEqual((await read()).slice(0,2),pair.slice(0,2));
+       return console.log('PASS manual taxable interval keeps existing prospective behavior',mode);
+     }
+     const confirmMonth=async(from,day,turn,seq)=>{
+       const posted=JSON.stringify(c.GM.guoku._sourceContributors);
+       assert(posted.length>0&&c.GM._lastCascadeTaxTurn===turn-1);
+       judge=configuredDayJudge(c,from,day,'',turn);
+       const p=open();assert(desk.select(p,label),text(p.opts.content));await desk.click(p,label);
+       const current=await read();assert.deepEqual(clocks(current[0]),[turn,day,day,seq]);
+       assert.deepEqual(current[0].gameState,current[1].gameState);
+       assert.equal(JSON.stringify(current[0].gameState.GM.guoku._sourceContributors),posted);
+       assert(await c.SaveManager.loadFromSlot(0));assert.equal(JSON.stringify(c.GM.guoku._sourceContributors),posted);
+       assert.equal(unexpected,0);
+     };
+     await confirmMonth(initial,30,2,2);
+     for(let day=31;day<=60;day++){
+       const tick=await K.stepDay(c.GM,{silent:true,hasKey:false});
+       assert(tick.ok);assert.equal(tick.monthlyRan,day===60);
+     }
+     check(1,lateTax?11:30);
+     await confirmMonth(30,60,3,3);
+     assert.deepEqual(days,[30,60],'reopening original checkpoints does not levy either month again');
+     return console.log('PASS real authored land levy honours the 30 completed days of each native settlement',mode);
+   }
    for(let day=2;day<=30;day++)assert((await K.stepDay(c.GM,{silent:true,hasKey:false})).ok);
    assert.equal(T.now(c.GM),30);assert.deepEqual(calc(),[0,...calc(true).slice(1)]);
    assert((await K.stepDay(c.GM,{silent:true,hasKey:false})).ok);

@@ -625,6 +625,14 @@
 
   // ── 统一 30 日月结（无密钥可跑、节首→节尾、失败整月原子回滚）──
   var _nativeOfficeArrivalTickets=new WeakMap(), _nativeMonthDebts=new WeakMap();
+  // This evidence lives only during the original synchronous levy write.
+  const _nativeTaxRequests=new WeakMap();
+  function nativeTaxAssessmentStart(G,request) {
+    const proof=request&&_nativeTaxRequests.get(request);
+    if(!proof||G!==proof.game||G!==_gm()||proof.generation!==_loadGen()||
+       !_monthlyBusy||!G._clockMonthlyBusy||G._tmTime?.pending!==proof.interval)return null;
+    return proof.start;
+  }
   function nativeMonthPending(G) {
     return !!(G&&_nativeMonthDebts.has(G));
   }
@@ -720,7 +728,13 @@
 
       // 节首：统一按 30 日征收 + 固定支出 + 军源/区划汇总（不依赖 AI / 密钥）
       if (global.CascadeTax && typeof global.CascadeTax.collect === 'function') {
-        global.CascadeTax.collect({ game: G, turnDays: days });
+        const taxes={game:G,turnDays:days};
+        if(debt&&route?.debt===debt&&interval?.kind==='monthly'&&interval.status==='prepared'&&
+           interval.fromTurn===route.turn&&interval.cycleStartDay===debt.prior.day&&
+           interval.toDay===route.to&&interval.days===days&&route.to-interval.cycleStartDay===days)
+          _nativeTaxRequests.set(taxes,{game:G,generation:_loadGen(),interval,start:interval.cycleStartDay+1});
+        try { global.CascadeTax.collect(taxes); }
+        finally { _nativeTaxRequests.delete(taxes); }
       }
       if (global.FixedExpense && typeof global.FixedExpense.collect === 'function') {
         global.FixedExpense.collect({ game: G, turnDays: days });
@@ -1257,7 +1271,7 @@
     stepDay: stepDay,
     runMonthlySettlement: runMonthlySettlement,
     takeNativeOfficeArrival: takeNativeOfficeArrival,
-    nativeMonthPending: nativeMonthPending,
+    nativeMonthPending: nativeMonthPending,nativeTaxAssessmentStart:nativeTaxAssessmentStart,
     getInferenceWindow: getInferenceWindow,
     captureInferenceWindow: captureInferenceWindow,
     humanScheduleDay: humanScheduleDay,

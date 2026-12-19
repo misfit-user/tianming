@@ -115,7 +115,12 @@ function rateAt(g,n,t,base,day,ctx){
 function effectiveTax(g,n,t,ctx){
  if(!g||!policies(g).length)return t;
  var base=own(t,'_policyBaseRate')?t._policyBaseRate:t.rate,start=now(g);
- var days=Number(ctx&&ctx.turnDays)||0,end=start+days,points=[start,end],r;
+ var days=Number(ctx&&ctx.turnDays)||0;
+ // A proved day-30 close assesses days 1–30, not another 30 days from day 30.
+ // Forecasts, traditional turns and unproved/manual calls still use their original basis.
+ var closed=days===TM.Clock?.MONTHLY_DAYS?TM.Clock.nativeTaxAssessmentStart?.(g,ctx?.monthlyLevy):null;
+ if(closed!=null)start=closed;
+ var end=start+days,points=[start,end],r;
  if(days>0){policies(g).forEach(p=>{if(p.startDay>start&&p.startDay<end)points.push(p.startDay);if(p.endDay>start&&p.endDay<end)points.push(p.endDay);});
   points=Array.from(new Set(points)).sort((a,b)=>a-b);r=0;
   for(var i=1;i<points.length;i++)r+=rateAt(g,n,t,base,(points[i-1]+points[i])/2,ctx)*(points[i]-points[i-1])/days;

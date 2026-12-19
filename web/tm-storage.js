@@ -1062,6 +1062,19 @@ var TM_SaveDB = (function() {
     return !rehearsalPartition || globalThis.TM?.Endturn?.SaveReconcile?.archiveWritesBlocked?.() !== true;
   }
 
+  function _versionedOrdinaryAutoSlot(id, type) {
+    return !rehearsalPartition && type === 'auto' && (id === 'slot_0' || id === 'autosave');
+  }
+
+  function _newArchiveWriteVersion() {
+    try {
+      // This is a fresh local write identity, not a checksum, credential, or
+      // timestamp. Two pages may write different payloads in the same tick.
+      var bytes = globalThis.crypto?.getRandomValues(new Uint8Array(16));
+      return bytes ? Array.from(bytes, function(x) { return x.toString(16).padStart(2, '0'); }).join('') : '';
+    } catch (_) { return ''; } // Saving/loading needs no optional provenance.
+  }
+
   function save(id, gameState, meta, options) {
     options = options || {};
     if (!_archiveMutationAllowed()) return Promise.resolve(false);
@@ -1104,6 +1117,7 @@ var TM_SaveDB = (function() {
         // Blob 只能由 IndexedDB 结构化克隆安全保存。localStorage 的 JSON.stringify
         // 会把 Blob 变成 {}，因此降级路径必须保留原始 JSON 字符串。
         var isCompressed = !!(_available && _db && compressed !== jsonStr);
+        var archiveWriteVersion = isCompressed && _versionedOrdinaryAutoSlot(id, meta?.type) ? _newArchiveWriteVersion() : '';
         var click = payload.state?._preEndturn;
         var first = meta?.turn === 1;
         var archivedClick = clickArchive && Number.isSafeInteger(meta?.turn) && meta.turn >= 1 &&
@@ -1125,6 +1139,7 @@ var TM_SaveDB = (function() {
           commitState: (meta && meta.commitState) || '',
           campaignId: (meta && meta.campaignId) || saveIdentity.campaignId,
           timelineId: (meta && meta.timelineId) || saveIdentity.timelineId,
+          ...(archiveWriteVersion ? { archiveWriteVersion: archiveWriteVersion } : {}),
           ...(archivedClick ? first
             ? { refereeInitialArchive: {...archivedClick,snapshotId:click.snapshotId} }
             : { refereeNextArchive: {...archivedClick,snapshotId:click.snapshotId,priorChecksum:clickArchive.priorChecksum} }
@@ -1229,6 +1244,9 @@ var TM_SaveDB = (function() {
       previousMetadata = await Promise.all(frozen.map(function(item) { return _get(SAVE_META_STORE, item.id); }));
       var payloads = await Promise.all(frozen.map(function(item) { return item.payloadPromise; }));
       var timestamp = Date.now();
+      var archiveWriteVersion = _available && _db && frozen.some(function(item,i) {
+        return _versionedOrdinaryAutoSlot(item.id,item.meta.type) && payloads[i].compressed !== payloads[i].json;
+      }) ? _newArchiveWriteVersion() : '';
       var records = [], refereeFence = null;
       if (options.refereeFence) {
         if (typeof options.refereeFence.click !== 'string' || !options.refereeFence.click || !transactionId ||
@@ -1267,6 +1285,8 @@ var TM_SaveDB = (function() {
           commitState: item.meta.commitState || '',
           campaignId: item.meta.campaignId || '',
           timelineId: item.meta.timelineId || '',
+          ...(isCompressed && archiveWriteVersion && _versionedOrdinaryAutoSlot(item.id,item.meta.type) ?
+            { archiveWriteVersion: archiveWriteVersion } : {}),
           ...(refereeArchive ? { refereeArchive: refereeArchive } : {}),
           ...(refereeFence ? { refereeWriteId: transactionId } : {}),
           gameState: isCompressed ? compressed : payload.json,
@@ -1572,16 +1592,29 @@ var TM_SaveDB = (function() {
   async function configuredQuotaArchiveMatches(expected) {
     if (rehearsalPartition || !_db || !_available || _openFailure || !expected || typeof expected.json !== 'string') return false;
     var pair = await _readCanonicalArchivePair('configured-quota-pair-read'), ids = ['slot_0','autosave'];
+    function matchesEnvelope(row,i) {
+      return row && row.id === ids[i] && row.type === 'auto' && row.turn === expected.turn &&
+        row.timestamp === expected.timestamp && row.campaignId === expected.campaignId &&
+        row.timelineId === expected.timelineId;
+    }
+    if (pair.length !== ids.length || !pair.every(matchesEnvelope)) return false;
+    var compressed = pair.some(function(row) { return row._compressed === true; });
+    function matchesCompressedWrite(row,i) {
+      return matchesEnvelope(row,i) && row._compressed === true && row.archiveWriteVersion === expected.version;
+    }
+    if (compressed && (typeof expected.version !== 'string' || !/^[a-f0-9]{32}$/.test(expected.version) ||
+        !pair.every(matchesCompressedWrite))) return false;
     for (var i = 0; i < ids.length; i++) {
       var row = pair[i];
-      if (!row || row.id !== ids[i] || row.type !== 'auto' || row.turn !== expected.turn ||
-          row.timestamp !== expected.timestamp || row.campaignId !== expected.campaignId ||
-          row.timelineId !== expected.timelineId) return false;
-      var json = row._compressed ? await SaveCompression.decompress(row.gameState) :
+      var json = compressed ? await SaveCompression.decompress(row.gameState) :
         typeof row.gameState === 'string' ? row.gameState : JSON.stringify(row.gameState);
       if (json !== expected.json) return false;
     }
-    return true;
+    if (!compressed) return true;
+    // Gzip yields control after the first pair was read. Compare the same
+    // source writes in one final readonly transaction, with no later decode.
+    var finalPair = await _readCanonicalArchivePair('configured-quota-pair-final');
+    return finalPair.length === ids.length && finalPair.every(matchesCompressedWrite);
   }
 
   async function _readCommittedRefereeArchive(sid) {

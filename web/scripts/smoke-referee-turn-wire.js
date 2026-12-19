@@ -260,6 +260,14 @@ async function tryDeviceSetup(x,wire){
 async function raceQuotaLoad(x,wire,turn,id,locate,variant){
  const {c,db,peer}=x;
  let record=await db.api.load('slot_0');
+ const gzip=variant.startsWith('gzip-'),duringDecode=gzip&&variant!=='gzip-legacy';
+ const retains=variant==='stable'||variant==='gzip-stable';
+ if(variant==='gzip-legacy'){
+   peer.c.crypto=undefined; // simulate a pre-version writer in this established synthetic store
+   const meta={type:'auto',turn:record.turn,campaignId:record.campaignId,timelineId:record.timelineId};
+   assert(await peer.api.saveManyAtomic(['slot_0','autosave'].map(id=>({id,gameState:record.gameState,meta}))));
+   record=await db.api.load('slot_0');
+ }
  const distinct={'foreign-timeline':{timelineId:'tml_other_archive_123'},'foreign-campaign':{campaignId:'tmc_other_origin_123'}}[variant];
  if(distinct){
    const original=record.gameState;
@@ -273,37 +281,74 @@ async function raceQuotaLoad(x,wire,turn,id,locate,variant){
  assert.deepEqual(record.gameState,mirror.gameState);
  assert.equal(record.timestamp,mirror.timestamp);
  assert.equal(record.campaignId,mirror.campaignId);assert.equal(record.timelineId,mirror.timelineId);
+ if(gzip){
+   if(variant==='gzip-legacy')assert.equal(record.archiveWriteVersion,undefined);
+   else assert.match(record.archiveWriteVersion,/^[a-f0-9]{32}$/);
+   assert.equal(record.archiveWriteVersion,mirror.archiveWriteVersion);
+ }
  // Even if the real writer samples the same time and both archive identities
  // are unchanged, a different full payload cannot carry the old proof.
  peer.c.Date=class extends Date{static now(){return record.timestamp;}};
  let begin,unblock;
  const entered=new Promise(r=>begin=r),held=new Promise(r=>unblock=r);
- const previousHydrator=c.ChronicleSystem.hydrateDurableRecords;
- c.ChronicleSystem.hydrateDurableRecords=async(...args)=>{
+ const previousHydrator=c.ChronicleSystem.hydrateDurableRecords,codec=db.c.SaveCompression;
+ const decompress=codec.decompress;
+ let decodes=0;
+ if(gzip){
+   const raw=x.archiveBacking.rows('saves');
+   for(const id of ['slot_0','autosave']){
+     assert.equal(raw.get(id)._compressed,true,'the game actually persisted compressed payloads');
+     const bytes=new Uint8Array(await raw.get(id).gameState.slice(0,2).arrayBuffer());
+     assert.deepEqual([...bytes],[0x1f,0x8b],'actual gzip with independent pages');
+   }
+ }
+ if(duringDecode){
+   codec.decompress=async function(data){
+     if(++decodes===2){begin();await held;} // first decode loads selected primary, second begins the proof check
+     return decompress.call(this,data);
+   };
+ }else c.ChronicleSystem.hydrateDurableRecords=async(...args)=>{
    if(previousHydrator)await previousHydrator(...args);
    begin();await held;
  };
  const sent=wire.length,loading=uiLoader(c).load('slot:0');
  await entered;
- let expectedPrimary=record,expectedMirror=mirror;
+ let expectedPrimary=record,expectedMirror=mirror,terminalReads;
  try{
    const inFlight=c.GM.shijiHistory.findIndex(r=>r.turn===turn);
    assert.equal(locate.read(inFlight,turn,true),null,'hydration must not surface a provisional stamp');
-   if(variant==='mirror'||variant==='both'){
+   if(variant==='mirror'||variant==='both'||variant==='gzip-race'||variant==='gzip-single-race'){
      const newer=structuredClone(record.gameState);newer.P.keju.quotaPerExam=371;
      const meta={type:'auto',turn:record.turn,campaignId:record.campaignId,timelineId:record.timelineId};
-     assert(await peer.api.save('autosave',newer,meta));
-     if(variant==='both'){assert(await peer.api.save('slot_0',newer,meta));expectedPrimary=await db.api.load('slot_0');}
-     expectedMirror=await db.api.load('autosave');
+     if(variant==='gzip-race'){
+       assert(await peer.api.saveManyAtomic(['slot_0','autosave'].map(id=>({id,gameState:newer,meta}))));
+       expectedPrimary=await peer.api.load('slot_0');
+     }else{
+       assert(await peer.api.save('autosave',newer,meta));
+       if(variant==='both'){assert(await peer.api.save('slot_0',newer,meta));expectedPrimary=await peer.api.load('slot_0');}
+     }
+     expectedMirror=await peer.api.load('autosave');
      assert.equal(expectedMirror.timestamp,record.timestamp);assert.equal(expectedMirror.turn,record.turn);
+     if(gzip){
+       assert.notEqual(expectedMirror.archiveWriteVersion,mirror.archiveWriteVersion);
+       assert.equal(expectedPrimary.archiveWriteVersion===expectedMirror.archiveWriteVersion,variant==='gzip-race');
+     }
    }
+   if(duringDecode)terminalReads=x.archiveBacking.requests.length;
  }finally{unblock();}
  assert.equal(await loading,true,'a proof race must not reject the selected ordinary main save');
  c.ChronicleSystem.hydrateDurableRecords=previousHydrator;
+ codec.decompress=decompress;
+ if(duringDecode){
+   assert.equal(decodes,3,'only the selected and originally captured payloads decode; the final comparison may not decode again');
+   const finalGets=x.archiveBacking.requests.slice(terminalReads).filter(r=>r.kind==='get'&&r.store==='saves');
+   assert.equal(finalGets.length,2);assert.equal(finalGets[0].tx,finalGets[1].tx);
+   assert.equal(finalGets[0].tx.mode,'readonly');
+ }
  assert.equal(c.P.keju.quotaPerExam,370);assert.equal(wire.length,sent);
  const {page,read}=locate,idx=c.GM.shijiHistory.findIndex(r=>r.turn===turn),a=page(idx);
  const btn=pick(a.opts.content,n=>n.tag==='button.q-yapai'&&text(n)==='查看本回合公开实账');
- if(variant==='stable'){
+ if(retains){
    assert(btn);btn.props.onclick();assert.match(text(a.opts.content),/本件已独立核账/);
  }else{
    assert(!btn,'actual annals must not show provenance from changed or foreign paired records');
@@ -541,9 +586,13 @@ async function tryConfiguredRelay(x,wire,mode){
  assert.equal(desk.notices.filter(([k])=>k==='game:advanced').length,1);
 }
 async function replay(test,viaDesk=false,relayCase='',civicCase=''){
-const cabinets=civicCase.startsWith('archive-race-')?pages():null;
+const gzip=civicCase.startsWith('archive-race-gzip-');
+const cabinets=civicCase.startsWith('archive-race-')?pages({archiveDigest:gzip,compression:gzip}):null;
 const x=await world({},cabinets?.tab()),{c,g,R,source}=x;
-if(cabinets){x.peer=cabinets.tab();await x.peer.api.open();x.raceVariant=civicCase.slice('archive-race-'.length);}
+if(cabinets){
+  x.peer=cabinets.tab();await x.peer.api.open();x.raceVariant=civicCase.slice('archive-race-'.length);
+  x.archiveBacking=cabinets.backings.get('tianming_db');
+}
 if(viaDesk){
   g.culturalWorks=[];
   c.load('tm-sim-time.js');
@@ -744,4 +793,4 @@ async function compat(){
   assert.equal(calls,0,'recheck at the scheduled native bridge dispatch');
   console.log('PASS before-wire compatibility paths');
 }
-(async()=>{if(process.argv.includes('--omitted-order')){await replay(0,true,'','omitted');return;}if(process.argv.includes('--configured-orders')){for(const m of ['unsupported','stale-order','approved','hidden','omitted'])await replay(0,true,'',m);return;}if(process.argv.includes('--configured-archive-race')){for(const variant of ['foreign-timeline','foreign-campaign','mirror','both','stable'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive')){await replay(0,true,'','archive');return;}if(process.argv.includes('--civic-only')){for(const m of ['approved','rejected','hidden','changed'])await replay(0,true,'',m);return;}if(process.argv.includes('--budget-only')){for(const n of [7,8])await replay(n,true);return;}if(process.argv.includes('--setup-only')){await replay(0,true,'setup');return;}if(process.argv.includes('--relay-only')){for(const mode of ['absent','trusted','direct','partial'])await replay(0,true,mode);return;}if(process.argv.includes('--configured-only')){for(const t of [2,3,4,5,6])await replay(t,true);return;}if(!process.argv.includes('--partial-only')){for(const t of [2,10,0])await replay(t);await compat();}await relayCannotLandPartial();})().catch(e=>{console.error(e.stack);process.exitCode=1;});
+(async()=>{if(process.argv.includes('--omitted-order')){await replay(0,true,'','omitted');return;}if(process.argv.includes('--configured-orders')){for(const m of ['unsupported','stale-order','approved','hidden','omitted'])await replay(0,true,'',m);return;}if(process.argv.includes('--configured-archive-gzip')){for(const variant of ['gzip-race','gzip-single-race','gzip-stable','gzip-legacy'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive-race')){for(const variant of ['foreign-timeline','foreign-campaign','mirror','both','stable'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive')){await replay(0,true,'','archive');return;}if(process.argv.includes('--civic-only')){for(const m of ['approved','rejected','hidden','changed'])await replay(0,true,'',m);return;}if(process.argv.includes('--budget-only')){for(const n of [7,8])await replay(n,true);return;}if(process.argv.includes('--setup-only')){await replay(0,true,'setup');return;}if(process.argv.includes('--relay-only')){for(const mode of ['absent','trusted','direct','partial'])await replay(0,true,mode);return;}if(process.argv.includes('--configured-only')){for(const t of [2,3,4,5,6])await replay(t,true);return;}if(!process.argv.includes('--partial-only')){for(const t of [2,10,0])await replay(t);await compat();}await relayCannotLandPartial();})().catch(e=>{console.error(e.stack);process.exitCode=1;});

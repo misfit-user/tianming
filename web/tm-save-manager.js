@@ -270,7 +270,7 @@ var SaveManager = {
           typeof db.configuredQuotaArchiveMatches === 'function' && history?.hasConfiguredQuotaAudit(saved)) {
         quotaArchive = {
           turn: saved.turn, timestamp: record.timestamp, campaignId: saved._campaignId,
-          timelineId: saved._timelineId, json: JSON.stringify(record.gameState)
+          timelineId: saved._timelineId, version: record.archiveWriteVersion, json: JSON.stringify(record.gameState)
         };
       }
       // record.gameState = {GM, P}

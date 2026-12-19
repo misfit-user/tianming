@@ -7,7 +7,7 @@ const {scripted}=require('./verify-referee-turn-official');
 const {fixture,tick}=require('./lib-storage-read-deadlines');
 const sid='sc-tang840-840', gameKeys=['autosave','slot_0','pre_endturn'], noop=()=>{};
 const id='7'.repeat(32);
-function pages({archiveDigest=false}={}){
+function pages({archiveDigest=false,compression=false}={}){
  const names=[],backings=new Map(),backing=()=>fixture({promptWriteReads:true});
  const storage=backing().c.localStorage;
  const simulatedOrigin={open(name){
@@ -19,7 +19,8 @@ function pages({archiveDigest=false}={}){
  function tab(shelf,disabled=false){
   const scheduler=backing();
   const cx={...scheduler.c,location:new URL('http://'+(shelf?'tm-referee-'+shelf+'.localhost':'127.0.0.1')+':8410'),__tmRefereeOfflineShelf:shelf,
-   localStorage:storage,...(archiveDigest?{crypto:require('node:crypto').webcrypto}:{}),indexedDB:disabled?undefined:simulatedOrigin};
+   localStorage:storage,...(archiveDigest?{crypto:require('node:crypto').webcrypto}:{}),
+   ...(compression?{CompressionStream,DecompressionStream,AbortController}:{}),indexedDB:disabled?undefined:simulatedOrigin};
   cx.window=cx;vm.createContext(cx);
   vm.runInContext(script('tm-referee-rehearsal-storage.js'),cx);
   vm.runInContext(src,cx);

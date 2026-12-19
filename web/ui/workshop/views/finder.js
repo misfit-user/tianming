@@ -1,0 +1,96 @@
+// 剧本工坊 · 检索（Ctrl K）：章、字段、条目、区划一并检，回车即到。
+import { h } from '../../core/dom.js';
+import { CHAPTERS, MISC, chapterKeys, chapterOf, topTitle, entityTitle, entitySub, entityNoun } from '../model/catalog.js';
+import { adminTrees, flattenTree, variableRows, timelineRows } from '../model/dialect.js';
+
+const isPlain = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
+const MAX = 80;
+
+// 检索的底册：[{ kind, text, sub, go }]，go 交给 navigate
+function index(sc) {
+  const rows = [];
+  for (const c of CHAPTERS.concat([MISC])) {
+    rows.push({ kind: '章', text: c.short, sub: c.title, go: { chapter: c.id } });
+    const { present } = chapterKeys(sc, c.id);
+    for (const k of present) rows.push({ kind: '字段', text: topTitle(k), sub: k + ' · ' + c.short, go: { chapter: c.id, key: k } });
+  }
+  for (const k of Object.keys(sc)) {
+    const v = sc[k];
+    if (!Array.isArray(v) || !v.some(isPlain)) continue;
+    const ch = chapterOf(k);
+    v.forEach((it, i) => {
+      if (!isPlain(it)) return;
+      rows.push({ kind: entityNoun(k), text: entityTitle(k, it, i), sub: [entitySub(k, it), it.id].filter(Boolean).join(' · '), go: { chapter: ch, key: k, sel: [k, i] } });
+    });
+  }
+  if (isPlain(sc.variables)) for (const r of variableRows(sc)) {
+    const [, kind, i] = r.path.split('.');
+    rows.push({ kind: '变量', text: entityTitle('variables', r.item, Number(i)), sub: r.kindLabel, go: { chapter: chapterOf('variables'), key: 'variables', sub: kind, sel: ['variables.' + kind, Number(i)] } });
+  }
+  if (isPlain(sc.timeline)) for (const r of timelineRows(sc)) {
+    const [, part, i] = r.path.split('.');
+    rows.push({ kind: '时间线', text: entityTitle('timeline', r.item, Number(i)), sub: part === 'past' ? '过去' : part === 'future' ? '将来' : part, go: { chapter: chapterOf('timeline'), key: 'timeline', sub: part, sel: ['timeline.' + part, Number(i)] } });
+  }
+  for (const t of adminTrees(sc)) {
+    for (const n of flattenTree(t.nodes)) {
+      if (!isPlain(n.node)) continue;
+      rows.push({ kind: '区划', text: String(n.node.name || n.node.id || ''), sub: t.factionName + (n.node.level ? ' · ' + n.node.level : ''), go: { chapter: chapterOf('adminHierarchy'), key: 'adminHierarchy', node: n.path } });
+    }
+  }
+  return rows;
+}
+
+// 名字整合的最前，打头的次之，含着的再次，只在注里的最后；同分时人物、势力在先
+const KIND_FIRST = { 人物: 0, 势力: 0.1, 章: 0.2, 字段: 0.3, 区划: 0.4, 事件: 0.5 };
+function score(row, q) {
+  const t = row.text.toLowerCase();
+  const bias = KIND_FIRST[row.kind] ?? 0.8;
+  if (t === q) return 0 + bias;
+  if (t.startsWith(q)) return 1 + bias;
+  if (t.includes(q)) return 2 + bias;
+  if (row.sub && row.sub.toLowerCase().includes(q)) return 3 + bias;
+  return -1;
+}
+
+// 打开检索：navigate(go) 由外壳给；关了返回
+export function openFinder({ host, doc, navigate, onClose = null }) {
+  const all = index(doc.scenario);
+  let hits = [];
+  let at = 0;
+  const veil = h('div.ws-veil', { onpointerdown: () => close() });
+  const ol = h('ol.ws-scroll');
+  const input = h('input', { placeholder: '检：人名、势力、事件、区划、字段……', spellcheck: 'false',
+    oninput: () => { at = 0; run(); },
+    onkeydown: (e) => {
+      if (e.key === 'ArrowDown') { e.preventDefault(); at = Math.min(hits.length - 1, at + 1); paint(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); at = Math.max(0, at - 1); paint(); }
+      else if (e.key === 'Enter') { e.preventDefault(); if (hits[at]) pick(hits[at]); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+    } });
+  const foot = h('footer', '↑↓ 挑　回车 到　Esc 罢');
+  const box = h('div.ws-float.ws-find', { role: 'dialog', 'aria-label': '检索' }, input, ol, foot);
+  host.append(veil, box);
+  input.focus();
+
+  function run() {
+    const q = input.value.trim().toLowerCase();
+    if (!q) { hits = all.filter((r) => r.kind === '章'); paint(); return; }
+    const scored = [];
+    for (const r of all) { const s = score(r, q); if (s >= 0) scored.push([s, r]); }
+    scored.sort((a, b) => a[0] - b[0]);
+    hits = scored.slice(0, MAX).map((x) => x[1]);
+    paint();
+  }
+  function paint() {
+    ol.replaceChildren(...hits.map((r, i) => h('li', h('button' + (i === at ? '.on' : ''), { type: 'button', onclick: () => pick(r) },
+      h('small', r.kind), h('span', r.text || '（无名）', r.sub ? h('em', r.sub) : null)))));
+    if (!hits.length) ol.replaceChildren(h('li', h('div.ws-none', '没有检到。')));
+    const on = ol.querySelector('.on');
+    if (on) on.scrollIntoView({ block: 'nearest' });
+  }
+  function pick(r) { close(); navigate(r.go); }
+  let closed = false;
+  function close() { if (closed) return; closed = true; veil.remove(); box.remove(); onClose?.(); }
+  run();
+  return { close };
+}

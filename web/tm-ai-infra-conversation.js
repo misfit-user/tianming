@@ -85,6 +85,14 @@
     return cfg;
   }
 
+  function configuredUrl(url) {
+    try {
+      var u = new URL(str(url).trim());
+      var secure=u.protocol==='https:' || u.protocol==='http:' && /^(localhost|127\.0\.0\.1|\[::1\])$/i.test(u.hostname);
+      return secure&&!u.username&&!u.password&&!u.hash?u.href:null;
+    } catch (_) { return null; }
+  }
+
   // Bind the locally configured primary and relay for this confirmation.
   // The raw provider credentials never leave the private guard closure.
   function bindPrimary() {
@@ -94,9 +102,8 @@
         var machine = JSON.parse(global.localStorage?.getItem('tm_api') || 'null');
         if (!machine || ['key','url','model'].some(function(k){return !Object.hasOwn(machine,k)||typeof machine[k]!=='string'||!machine[k].trim();}))
           return null;
-        var cfg = tierConfig('primary'), u = new URL(machine.url.trim());
-        var secure = u.protocol==='https:' || u.protocol==='http:' && /^(localhost|127\.0\.0\.1|\[::1\])$/i.test(u.hostname);
-        if (cfg.key!==machine.key || !str(global.P?.ai?.model).trim() || !secure || u.username || u.password)
+        var cfg = tierConfig('primary');
+        if (cfg.key!==machine.key || !str(global.P?.ai?.model).trim() || !configuredUrl(machine.url))
           return null;
         var relay = global._tmConfiguredMachineRelay?.();
         if (typeof relay !== 'string') return null;
@@ -109,6 +116,7 @@
     return bound ? {
       relay: bound.identity[4],
       relayOrigin: bound.identity[4] ? new URL(bound.identity[4]).origin : '',
+      primaryOrigin: new URL(bound.target.url).origin,
       current: function() {
         var actual = primary();
         return !!actual && bound.identity.every(function(x,i){return x===actual.identity[i];});
@@ -733,6 +741,6 @@
   }
 
   global.TM = global.TM || {};
-  global.TM.AIConversation = { call: callAIConversation, recorded: recorded, endpoint: endpoint, bindPrimary: bindPrimary, textProtocol: textProtocol, DEFAULT_MAX_TOKENS: DEFAULT_MAX_TOKENS };
+  global.TM.AIConversation = { call: callAIConversation, recorded: recorded, endpoint: endpoint, bindPrimary: bindPrimary, configuredUrl: configuredUrl, textProtocol: textProtocol, DEFAULT_MAX_TOKENS: DEFAULT_MAX_TOKENS };
   global.callAIConversation = callAIConversation;
 })(typeof window !== 'undefined' ? window : globalThis);

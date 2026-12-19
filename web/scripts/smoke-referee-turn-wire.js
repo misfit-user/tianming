@@ -4,7 +4,7 @@ const assert = require('node:assert/strict'),fs=require('node:fs'),path=require(
 const {setup,cash,balances}=require('./smoke-referee-intake');
 const {scripted}=require('./verify-referee-turn-official');
 const {fixture}=require('./lib-storage-read-deadlines');
-const {h,text}=require('./smoke-referee-native-edict-archive');
+const {h,pick,text}=require('./smoke-referee-native-edict-archive');
 const {restoreFixture}=require('./smoke-referee-portable-memos');
 const {uiLoader}=require('./smoke-referee-fresh-archive');
 const {fixedAnswer}=require('./lib-referee-rehearsal-answer');
@@ -81,9 +81,15 @@ function openNormalDesk(c){
    config:{aiConfig:()=>({configured:!!c.P.ai.key})},on,refereeConfigured:bridge,
    edict:{draft:()=>({}),CATS:[],privateActs:()=>[],promulgated:()=>[]}
  };
+ const script=f=>src(f).replace(/^import .*$/gm,'').replace(/^export /gm,'');
+ const device=make(script('ui/adapter/config.js')+';return {refereeDeviceModel,saveRefereeDeviceModel};',{clock:{}});
+ Object.assign(game.config,device);
+ const openSettings=make(script('ui/screens/settings.js')+';return openSettings;',{
+   h,juan,bus,game,replaceChildren:(node,...kids)=>node.replaceChildren(...kids)
+ });
  const show=make(desk.slice(desk.indexOf('  function confirmAdvance()'),desk.indexOf('  async function runAdvance('))+
    ';return confirmAdvance;',{
-     game,h,juan,openConfiguredTurn:ui,openRehearsalTurn:()=>false,openSettings:noop,readOnly:()=>borrowed,refresh:()=>{refreshes++;},
+     game,h,juan,openConfiguredTurn:ui,openRehearsalTurn:()=>false,openSettings,readOnly:()=>borrowed,refresh:()=>{refreshes++;},
      issues:{},annals:noop,num:String,kaiguan:noop,per:{tier:'sovereign'},prof:{ling:{promulgate:'普通推演',empty:'本月',done:'已拟'}},
      runAdvance:court=>ordinary.push(court)
    });
@@ -171,6 +177,68 @@ async function tryConfigured(x,pendingCalls,scenario){
  }
  console.log('PASS real NewUI turn menu, explicit configured request and fixed native wire',scenario?'same-view or stale rollback '+scenario:'committed and reopened');
 }
+async function tryDeviceSetup(x,wire){
+ const {c,g}=x,foreignModel='https://archive-model.invalid/v1',foreignRelay='https://archive-relay.invalid/proxy';
+ g._tmTurnTiming='traditional';g.clock={enabled:false};
+ c.P.ai.url=foreignModel;c.P.conf.webCorsProxyUrl=foreignRelay;
+ const machine={key:'already-saved-fixture',model:'fixture'};
+ c.localStorage.setItem('tm_api',JSON.stringify(machine));
+ const desk=openNormalDesk(c);
+ const reopenSetup=()=>{
+   desk.show();desk.click(desk.last(),'联网裁判试办');
+   const trial=desk.last();
+   assert(!desk.select(trial,'确认联网试办本回合'));
+   desk.click(trial,'去典章设置本机主模型');
+   const form=desk.last();
+   assert.equal(form.opts.title,'典章 · 本机主模型');
+   const find=id=>pick(form.opts.content,n=>n?.props?.placeholder===id);
+   const address=find('https://…/v1'), model=find('Model_ID'),secret=find('留空则保留已存本机密钥'), relay=find('留空则直连');
+   assert(address&&model&&secret&&relay);
+   assert.equal(address.props.value,'');assert.equal(model.props.value,'fixture');
+   assert.equal(secret.props.type,'password');assert.equal(secret.props.value,'');assert.equal(relay.props.value,'');
+   assert.doesNotMatch(text(form.opts.content),/archive-relay|archive-model|already-saved-fixture/);
+   return {form,address,model,secret,relay};
+ };
+ let entry=reopenSetup();
+ entry.address.value='https://offline.invalid/v1';entry.model.value='fixture';entry.secret.value='';entry.relay.value='';
+ desk.borrow(true);desk.borrow(false);
+ desk.click(entry.form,'保存本机设置');
+ assert.deepEqual(JSON.parse(c.localStorage.getItem('tm_api')),machine);assert.equal(wire.length,0);
+ entry=reopenSetup();
+ entry.address.value='https://offline.invalid/v1';entry.model.value='fixture';entry.secret.value='';entry.relay.value='';
+ const other={key:'different-saved-fixture',model:'other-model',url:'https://other-device.invalid/v1'};
+ c.localStorage.setItem('tm_api',JSON.stringify(other));
+ desk.click(entry.form,'保存本机设置');
+ assert.match(text(entry.form.opts.content),/本机配置已变/);
+ assert.deepEqual(JSON.parse(c.localStorage.getItem('tm_api')),other);
+ assert.equal(wire.length,0);
+ entry.form.close('dismiss');c.localStorage.setItem('tm_api',JSON.stringify(machine));
+ entry=reopenSetup();
+ entry.address.value='https://offline.invalid/v1';entry.model.value='fixture';entry.secret.value='';
+ entry.relay.value='https://reversible-fixture-relay.invalid';
+ const put=c.localStorage.setItem;
+ let fail=true;
+ c.localStorage.setItem=(k,v)=>{if(k==='tm_api'&&fail){fail=false;throw Error('synthetic storage failure');}return put(k,v);};
+ desk.click(entry.form,'保存本机设置');
+ assert.equal(entry.form.closing,false);assert.match(text(entry.form.opts.content),/未完整保存/);
+ assert.deepEqual(JSON.parse(c.localStorage.getItem('tm_api')),machine);
+ assert.equal(c.localStorage.getItem('tm_web_cors_proxy'),null);assert.equal(c.P.ai.url,foreignModel);
+ assert.equal(wire.length,0);
+ entry.relay.value='';
+ desk.click(entry.form,'保存本机设置');
+ assert.equal(entry.form.why,'saved-device');
+ assert.deepEqual(JSON.parse(c.localStorage.getItem('tm_api')),{...machine,url:'https://offline.invalid/v1'});
+ assert.equal(c.P.ai.url,'https://offline.invalid/v1');assert.equal(c.P.ai.key,machine.key);
+ assert.equal(c.localStorage.getItem('tm_web_cors_proxy'),null);assert.equal(wire.length,0);
+ assert.equal(g.turn,x.initial);
+ desk.show();desk.click(desk.last(),'联网裁判试办');
+ assert.match(text(desk.last().opts.content),/本机主模型：https:\/\/offline\.invalid/);
+ assert(desk.select(desk.last(),'确认联网试办本回合'));assert.equal(wire.length,0);
+ await desk.click(desk.last(),'确认联网试办本回合');
+ assert(wire.length>0);assert(wire.every(v=>v==='https://offline.invalid/v1/chat/completions'));
+ assert.deepEqual((await x.saved()).map(r=>r.GM.turn),[x.initial+1,x.initial+1]);
+ console.log('PASS device setup handoff rejects archive fields, restores failed storage, then still needs explicit turn confirmation');
+}
 async function tryConfiguredRelay(x,wire,mode){
  const {c}=x,foreign='https://archive-relay.invalid/proxy',trusted='https://device-relay.invalid/relay';
  const direct='https://offline.invalid/v1/chat/completions';
@@ -234,7 +302,7 @@ const mockFetch=async(url,args)=>{
  if(viaDesk)assert.equal(args.redirect,'error','configured scope never follows a new destination');
  if(relayCase){
    wire.push(url);
-   if(relayCase!=='direct'&&!simulatedCors){simulatedCors=true;throw new TypeError('Failed to fetch');}
+   if(relayCase!=='direct'&&relayCase!=='setup'&&!simulatedCors){simulatedCors=true;throw new TypeError('Failed to fetch');}
  }
  const body=JSON.parse(args.body),ms=body.messages.filter(i=>i.role!=='system'),m=ms.at(-1),last=m.role==='tool'?{role:'tool',results:[{name:ms.at(-2).tool_calls[0].function.name,content:m.content,isError:false}]}:{role:'user',text:m.content};
  if(!relayCase)assert.equal(url,'https://offline.invalid/v1/chat/completions');
@@ -250,6 +318,7 @@ Object.assign(c,{TextDecoder,TextEncoder,URL,Headers,Response,performance,fetch:
 for(const f of ['tm-ai-request-options','tm-ai-infra-json','tm-ai-infra-retry','tm-ai-infra','tm-ai-infra-conversation','tm-endturn-reliability']) c.load(f+'.js');
 if(relayCase){
  c.location=new URL('https://newui.invalid/');
+ if(relayCase==='setup'){await tryDeviceSetup(x,wire);return;}
  c._tmAiLikelyWebCors=(_url,err)=>err?.name==='TypeError';
  await tryConfiguredRelay(x,wire,relayCase);
  console.log('PASS configured browser relay reads machine authorization only',relayCase);
@@ -367,4 +436,4 @@ async function compat(){
   assert.equal(calls,0,'recheck at the scheduled native bridge dispatch');
   console.log('PASS before-wire compatibility paths');
 }
-(async()=>{if(process.argv.includes('--relay-only')){for(const mode of ['absent','trusted','direct','partial'])await replay(0,true,mode);return;}if(process.argv.includes('--configured-only')){for(const t of [2,3,4,5,6])await replay(t,true);return;}if(!process.argv.includes('--partial-only')){for(const t of [2,10,0])await replay(t);await compat();}await relayCannotLandPartial();})().catch(e=>{console.error(e.stack);process.exitCode=1;});
+(async()=>{if(process.argv.includes('--setup-only')){await replay(0,true,'setup');return;}if(process.argv.includes('--relay-only')){for(const mode of ['absent','trusted','direct','partial'])await replay(0,true,mode);return;}if(process.argv.includes('--configured-only')){for(const t of [2,3,4,5,6])await replay(t,true);return;}if(!process.argv.includes('--partial-only')){for(const t of [2,10,0])await replay(t);await compat();}await relayCannotLandPartial();})().catch(e=>{console.error(e.stack);process.exitCode=1;});

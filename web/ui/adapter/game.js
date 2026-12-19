@@ -730,7 +730,8 @@ const refereeConfigured = {
     const port=w.TM?.Referee?.Turn;
     const request=port?.configuredRequest?.(sameAudience)||{ready:false,reason:'联网裁判入口尚未装载。'};
     return {
-      current,ready:request.ready,reason:request.reason,relayOrigin:request.relayOrigin,
+      current,ready:request.ready,reason:request.reason,deviceSetup:request.deviceSetup===true,
+      primaryOrigin:request.primaryOrigin,relayOrigin:request.relayOrigin,
       mayPresent:result=>result?.state==='rolled-back'?
         sameAudience()&&port?.takeConfiguredRestoration?.(result)===true:stillHere(),
       async run(signal){

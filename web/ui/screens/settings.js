@@ -87,9 +87,42 @@ function isolatedSettings(game,cfg) {
   return sheet;
 }
 
-export function openSettings({ tab = 'ai' } = {}) {
+// Only the explicit trial handoff uses this no-request setup. Returning to
+// the desk always requires a fresh check and a separate turn confirmation.
+function refereeDeviceSettings(game,cfg,ownsOffer) {
+  if(ownsOffer()!==true)return null;
+  const saved=cfg.refereeDeviceModel?.(),off=[];
+  let opened;
+  const forget=()=>off.splice(0).forEach(end=>end());
+  const field=(label,type,value,placeholder='')=>{
+    const box=h('input.st-in',{type,value,placeholder,autocomplete:'off',spellcheck:false});
+    const row=h('div.st-row',h('label',label,box));
+    return {box,row};
+  };
+  const url=field('本机地址','url',saved?.url||'','https://…/v1');
+  const model=field('模型名','text',saved?.model||'','Model_ID');
+  const key=field('密钥','password','',saved?.hasKey?'留空则保留已存本机密钥':'请在本机填写');
+  const relay=field('网页跨域中转','url',saved?.relay||'','留空则直连');
+  const status=h('p.st-note',{role:'status'});
+  const current=()=>!opened?.closing&&ownsOffer()===true;
+  opened=juan({title:'典章 · 本机主模型',note:'只保存，不发请求',onClosing:forget,
+    content:h('div.st-form',h('p','这些值只取自本机设置，不使用案卷里的地址、中转或密钥。保存不拉取模型、不体检，也不启动推演。'),
+      saved?[url.row,model.row,key.row,relay.row]:h('p','无法读取本机设置。请检查此浏览器的本地存储。'),status),
+    actions:saved?[{label:'保存本机设置',onclick:({close})=>{
+      if(!current())return;
+      const result=cfg.saveRefereeDeviceModel(saved.token,{url:url.box.value,model:model.box.value,key:key.box.value,relay:relay.box.value},current);
+      if(!result.ok){status.textContent=result.error;return;}
+      toast('已存本机主模型。回到书案另行确认本回合；没有发请求。');
+      close('saved-device');
+    }}]:[]});
+  for(const event of ['view:changed','game:entered','game:left'])off.push(game.on(event,()=>opened.close('changed')));
+  return opened;
+}
+
+export function openSettings({ tab = 'ai', refereeDevice } = {}) {
   const cfg = game.config;
   if (game.refereeTrial?.isWorld()) return isolatedSettings(game,cfg);
+  if (typeof refereeDevice==='function')return refereeDeviceSettings(game,cfg,refereeDevice);
   const body = h('div.st');
   const tabs = h('div.st-tabs');
   let current = tab;

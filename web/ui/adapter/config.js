@@ -61,6 +61,68 @@ export function aiConfig(tier = 'primary') {
   };
 }
 
+// The configured referee setup uses only the machine record, never fields
+// inherited from the currently open save. The existing key is not sent to UI.
+const refereeDeviceOffers=new WeakMap();
+function refereeDeviceRecords() {
+  const storage=globalThis.localStorage;
+  const ai=storage.getItem('tm_api'),relay=storage.getItem('tm_web_cors_proxy');
+  let profile={};
+  try {
+    const parsed=JSON.parse(ai);
+    if(parsed&&typeof parsed==='object'&&!Array.isArray(parsed)) profile=parsed;
+  } catch (_) {}
+  return {storage,ai,relay,profile};
+}
+
+export function refereeDeviceModel() {
+  if(rehearsal())return null;
+  try{
+    const own=refereeDeviceRecords(),{profile,relay}=own,token={};
+    refereeDeviceOffers.set(token,own);
+    return {url:typeof profile.url==='string'?profile.url:'',model:typeof profile.model==='string'?profile.model:'',
+      relay:relay||'',hasKey:typeof profile.key==='string'&&!!profile.key.trim(),token};
+  }catch(_){return null;}
+}
+
+export function saveRefereeDeviceModel(token,d,current) {
+  const fail=error=>({ok:false,error});
+  if(rehearsal())return offlineError();
+  if(typeof current!=='function'||!current())return fail('已离开原案前；本次未保存设置。');
+  const bad=writableError();
+  if(bad)return fail('本机设置未保存：请先解决待核对的存档。');
+  let own;
+  try{own=refereeDeviceRecords();}catch(_){return fail('无法读写本机设置。');}
+  const shown=refereeDeviceOffers.get(token);
+  if(!shown||shown.storage!==own.storage||shown.ai!==own.ai||shown.relay!==own.relay)
+    return fail('本机配置已变。请收卷重新进入设置，不会把新密钥交给旧地址。');
+  const rawUrl=String(d?.url||'').trim(), model=String(d?.model||'').trim();
+  const rawRelay=String(d?.relay||'').trim(), relay=w._tmNormalizeCorsProxyUrl?.(rawRelay);
+  const entered=String(d?.key||'').trim(), key=entered||(typeof own.profile.key==='string'?own.profile.key:'');
+  if(!w.TM?.AIConversation?.configuredUrl(rawUrl)||!model||!key.trim())
+    return fail('请填写本机主模型的有效 HTTPS 地址、模型名和密钥（本机回环可用 HTTP）。');
+  if(typeof relay!=='string')return fail('中转地址须为有效 HTTPS，或留空直连。');
+  if(!current())return fail('已离开原案前；本次未保存设置。');
+  const next={...own.profile,url:rawUrl,model,key}, encoded=JSON.stringify(next);
+  const write=(id,value)=>{
+    if(value===null)own.storage.removeItem(id);else own.storage.setItem(id,value);
+    if(own.storage.getItem(id)!==value)throw Error('设备设置写后回读不一致');
+  };
+  try{
+    write('tm_web_cors_proxy',relay||null);
+    write('tm_api',encoded);
+  }catch(_){
+    for(const [id,value] of [['tm_api',own.ai],['tm_web_cors_proxy',own.relay]])try{
+      if(own.storage.getItem(id)!==value)write(id,value);
+    }catch(_restore){}
+    return fail('本机配置未完整保存。请检查存储后重新打开设置；未启动推演。');
+  }
+  refereeDeviceOffers.delete(token);
+  Pj().ai={...Pj().ai,...next};
+  w._tmSetWebCorsProxyUrl?.(relay,{transient:true}); // recorded above; keep existing settings in sync without a second write
+  return {ok:true};
+}
+
 // 拉取此地址、此 Key 的模型列表（不经老 DOM）
 export async function listModels(d, signal) {
   if (rehearsal()) throw new Error(offlineError().error);

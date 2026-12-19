@@ -1307,7 +1307,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     const trial = online ? [{label:'联网裁判试办',onclick:({close})=>{
       if (!online.current() || readOnly()) return;
       close('configured-referee');
-      openConfiguredTurn(game,online,refresh);
+      openConfiguredTurn(game,online,refresh,current=>openSettings({refereeDevice:current}));
     }}] : [];
     const noteText = cs.enabled ? `${d.text || '今日'} · 距上次推演${num(cs.daysSinceInference)}日` : (cs.traditional ? '传统回合 · ' : '') + `第${num(d.turn)}回合`;
     // 未接 AI：推演无从起，先在这里说明、径给典章（即时时钟与月结无需密钥照常运转）

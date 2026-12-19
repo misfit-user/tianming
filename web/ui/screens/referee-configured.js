@@ -3,7 +3,7 @@ import { h } from '../core/dom.js';
 import { bus } from '../core/bus.js';
 import { juan } from '../kit/index.js';
 
-export function openConfiguredTurn(game,offer,refresh=()=>{}){
+export function openConfiguredTurn(game,offer,refresh=()=>{},openDeviceSetup){
   if(!offer?.current())return false;
   let confirmed=false,progress=null,controller=null,stop=false,unsub=[];
   const done=()=>unsub.splice(0).forEach(off=>off());
@@ -14,6 +14,7 @@ export function openConfiguredTurn(game,offer,refresh=()=>{}){
       ready?h('p',offer.relayOrigin
         ? '网页可能经本机已设的中转 '+offer.relayOrigin+' 传送本回合请求和 API 密钥。'
         : '本回合直连，不使用案卷自带的网页中转。'):null,
+      ready?h('p','本机主模型：'+offer.primaryOrigin):null,
       h('p','只确认这一回，不换时序，不改默认推演方式。未成也不会自动改走普通推演。'),
       ready?null:h('p',offer.reason||'此时不能试办。')),
     actions:ready?[{label:'确认联网试办本回合',onclick:async({close})=>{
@@ -38,6 +39,9 @@ export function openConfiguredTurn(game,offer,refresh=()=>{}){
       }[result?.state];
       if(feedback)bus.emit('kernel:toast',{text:feedback});
       refresh();
+    }}]:offer.deviceSetup&&typeof openDeviceSetup==='function'?[{label:'去典章设置本机主模型',onclick:({close})=>{
+      if(sheet.closing||!offer.current())return;
+      close('device-setup');openDeviceSetup(offer.current);
     }}]:[]});
   unsub=['view:changed','game:entered','game:left'].map(event=>game.on(event,()=>{
     controller?.abort();sheet.close('changed');progress?.close('changed');done();

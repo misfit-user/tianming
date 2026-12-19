@@ -149,7 +149,7 @@
       return denied('须回自己的案前确认。');
     const conversation=TM.AIConversation;
     const bound=conversation?.call===global.callAIConversation&&conversation?.bindPrimary?.();
-    if(!bound)return denied('未能核验本机的主模型地址、密钥和模型名，或本机网页中转。请在典章重新保存完整设置。');
+    if(!bound)return {...denied('未能核验本机的主模型地址、密钥和模型名，或本机网页中转。请在典章重新保存完整设置。'),deviceSetup:true};
     const ready=readiness(g,p,false);
     if(!ready.ok)return denied(ready.reason);
     const seat=R.Pending.playerSeat(g),turn=g.turn,token={};
@@ -159,7 +159,7 @@
     const current=()=>lease(raw)&&inView()===true&&configuredTraditional(g,p)&&conversation===TM.AIConversation&&
       conversation.call===global.callAIConversation&&bound.current();
     configuredOffers.set(token,{current,inView,turn,raw,relay:bound.relay,permits:bound.permits});
-    return {ready:true,token,relayOrigin:bound.relayOrigin};
+    return {ready:true,token,primaryOrigin:bound.primaryOrigin,relayOrigin:bound.relayOrigin};
   }
   function configuredStart(token,options) {
     const selected=configuredOffers.get(token);

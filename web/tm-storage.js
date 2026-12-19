@@ -188,7 +188,7 @@ var TM_SaveDB = (function() {
   // similarly named property on an exception is diagnostic, not authority.
   var _writeFailures = new WeakMap(), _configuredFences = new WeakMap();
   var _configuredReadTokens = new WeakMap(), _configuredReadSources = new WeakMap(), _configuredClockPayloads = new WeakMap();
-  var _configuredClockWrites = new WeakMap();
+  var _configuredClockWrites = new WeakMap(), _configuredClockOpenings = new WeakMap();
   function _certifyWriteFailure(error, op, guard, outcome) {
     if (!error || (typeof error !== 'object' && typeof error !== 'function')) error = new Error(String(error));
     _writeFailures.set(error, { guard: guard, receipt: Object.freeze({ id: op.id, stage: op.stage, outcome: outcome, ...(op.reason ? { reason: op.reason } : {}) }) });
@@ -1165,11 +1165,30 @@ var TM_SaveDB = (function() {
       (!fence.prepare||st.committedClick&&st.snapshotId===meta.snapshotId&&meta.commitState==='committed');
   }
 
+  // A fresh ordinary title launch may start on a genuinely empty canonical
+  // shelf. That completed native observation belongs to the exact new world,
+  // never to an import, reload, unsupported fallback or another window.
+  async function captureFreshConfiguredClockShelf(campaignId,timelineId) {
+    if(rehearsalPartition||!campaignId||!timelineId||_writeSafety)return null;
+    await _ensureOpen();
+    if(!_db||!_available||_openFailure||_writeSafety)return null;
+    var connection=_db,ids=['autosave','slot_0','pre_endturn'];
+    var rows=await _readCanonicalArchivePair('configured-day-opening',ids,true);
+    if(_db!==connection||!_available||_openFailure||_writeSafety||rows.length!==ids.length||rows.some(row=>row!=null))return null;
+    var token=Object.freeze({});
+    _configuredClockOpenings.set(token,{connection,campaignId,timelineId,pre:null});
+    return token;
+  }
+
   async function captureConfiguredTurnFence(expect) {
     if (rehearsalPartition || !_db || !_available || _openFailure || !expect ||
         !expect.campaignId || !expect.timelineId || !Number.isSafeInteger(expect.turn)) return null;
     var clock=expect.clockWindow===undefined?null:_configuredClockWindow(expect.clockWindow,expect.turn),connection=_db;
-    if(expect.clockWindow!==undefined&&(!clock||!expect.archiveSource))return null;
+    var opening=_configuredClockOpenings.get(expect.openingSource);
+    if(expect.openingSource!==undefined&&(!opening||!clock||expect.archiveSource||expect.archiveParent||
+       opening.connection!==connection||opening.campaignId!==expect.campaignId||opening.timelineId!==expect.timelineId||
+       clock.turn!==1||clock.fromDay!==0||clock.toDay>=30||clock.lastMonthlyDay!==0||clock.monthlySeq!==0||clock.inferenceSeq!==0))return null;
+    if(expect.clockWindow!==undefined&&(!clock||!expect.archiveSource&&!opening))return null;
     var ids=['autosave','slot_0','pre_endturn'];
     var records=await _readCanonicalArchivePair('configured-turn-anchor',ids), before={};
     for (var i=0;i<ids.length;i++) {
@@ -1180,7 +1199,13 @@ var TM_SaveDB = (function() {
           record.timelineId!==expect.timelineId&&record.timelineId!==expect.archiveParent)) return null;
     }
     if (expect.turn>1&&!before.slot_0) return null;
-    if (expect.archiveParent || clock) {
+    if(opening){
+      // The first failed click can leave its own authenticated recovery copy.
+      // Reuse only that exact confirmed write, not an observed replacement.
+      if(before.autosave!==null||before.slot_0!==null||
+         !_configuredRowMatches(opening.pre,records[2],'pre_endturn')||
+         _db!==connection||!_available||_openFailure||_writeSafety)return null;
+    }else if (expect.archiveParent || clock) {
       // A same-month clock may not rebase onto a newly seen write. The
       // document's loaded or own terminal primary must still be the one on disk.
       var loaded=_configuredReadSources.get(expect.archiveSource), primary=records[1], mirror=records[0];
@@ -1194,7 +1219,7 @@ var TM_SaveDB = (function() {
       if(clock&&(!await _configuredClockPredecessor(primary,mirror,clock)||_db!==connection||!_available||_writeSafety))return null;
     }
     var token=Object.freeze({});
-    _configuredFences.set(token,{before:before,campaignId:expect.campaignId,timelineId:expect.timelineId,turn:expect.turn,clock,
+    _configuredFences.set(token,{before:before,campaignId:expect.campaignId,timelineId:expect.timelineId,turn:expect.turn,clock,opening,
       parentVersion:clock&&/^[a-f0-9]{32}$/.test(records[1]?.archiveWriteVersion||'')?records[1].archiveWriteVersion:null});
     return token;
   }
@@ -1307,6 +1332,7 @@ var TM_SaveDB = (function() {
           if (refereeFence?.kind==='configured') {
             refereeFence.source.prepared=_configuredRowWitness(record,'pre_endturn');
             refereeFence.source.snapshotId=record.snapshotId;
+            if(refereeFence.source.opening)refereeFence.source.opening.pre=refereeFence.source.prepared;
           }
           return _gcReplacedSaveTimelines(previousMetadata ? [previousMetadata] : [], [record]);
         });
@@ -2327,6 +2353,7 @@ var TM_SaveDB = (function() {
     readConfiguredLatestArchive: readConfiguredLatestArchive,
     configuredLatestArchiveMatches: configuredLatestArchiveMatches,
     captureConfiguredTurnFence: captureConfiguredTurnFence,
+    captureFreshConfiguredClockShelf: captureFreshConfiguredClockShelf,
     configuredSourceFromRecord: configuredSourceFromRecord,
     configuredClockSourceIdentity: token=>_configuredReadSources.get(token)?.clock||null,
     readCommittedRefereeArchive: readCommittedRefereeArchive,

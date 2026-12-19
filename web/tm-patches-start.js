@@ -2274,6 +2274,7 @@ function doActualStart(sid, requestToken){
   // Opt-in authored decisions have one event queue, including their first-turn presentation.
   if (_caps && _caps.scenarioActions && typeof checkHistoryEvents === "function") checkHistoryEvents();
   _tmStartRefreshFormalShell();
+  window.TM?.Referee?.Turn?.constructedFreshDay?.(GM,P,requestToken);
 
   if (_hasStartAI) {
     var _prewarmSession = _tmStartCapturePrewarmSession(sid, _startPrewarmEpoch);

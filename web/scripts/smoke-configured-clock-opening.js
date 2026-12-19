@@ -1,0 +1,180 @@
+'use strict';
+// Ordinary title and NewUI using a small made-up scenario, the shipped engine,
+// fixed provider replies and a private synthetic IndexedDB origin.
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const {fixture}=require('./lib-storage-read-deadlines');
+const start=require('./smoke-start-game-data-integrity');
+const {h,pick,text}=require('./smoke-referee-native-edict-archive');
+const {openNormalDesk,configuredDayJudge}=require('./smoke-referee-turn-wire');
+const root=path.resolve(__dirname,'..'),sid='mini-first-configured-day',title='新卷日窗夹具';
+const no=()=>{}, pause=()=>new Promise(r=>setTimeout(r,8));
+const src=file=>fs.readFileSync(path.join(root,file),'utf8').replace(/^import .*$/gm,'').replace(/^export /gm,'');
+async function until(take,label){
+ for(let i=0;i<260;i++){const v=take();if(v)return v;await pause();}
+ assert.fail(label);
+}
+async function openFirstTitle(c){
+ const squares=new Map(),sheets=[],canvas=h('main'),calls=new Map();
+ const bus={
+   on(k,f){const l=calls.get(k)||new Set();l.add(f);calls.set(k,l);return ()=>l.delete(f);},
+   once(k,f){const off=this.on(k,x=>{off();f(x);});return off;},
+   emit(k,x){for(const f of [...(calls.get(k)||[])])f(x);}
+ };
+ const juan=opts=>{
+   const s={opts,closed:new Promise(r=>squares.set(opts,r)),why:null,get closing(){return !!this.why;},close(why){
+     if(this.why)return;this.why=why||'dismiss';opts.onClosing?.(this.why);squares.get(opts)?.(this.why);
+   }};
+   sheets.push(s);return s;
+ };
+ const run=(body,b)=>vm.runInContext('(function('+Object.keys(b).join(',')+'){'+body+'})',c)(...Object.values(b));
+ run(src('ui/adapter/kernel.js')+'\ninstallOpening();installLifecycle();',{bus,scenarioPerspective:()=>({})});
+ const a=src('ui/adapter/game.js'), ad=run(a.slice(a.indexOf('function scenarios()'),a.indexOf('// 过回合（推演）'))+
+   '\nreturn {newGame,scenarios};',{w:c,bus,boot:async()=>{},rehearse:()=>c.TM.Referee.Rehearsal,perspective:()=>({previewing:false})});
+ const game={...ad,refereeTrial:{isWorld:()=>false},config:{canQuit:()=>false},once:bus.once.bind(bus),perspective:()=>({})};
+ const make=run(src('ui/screens/title.js')+'\nreturn createTitle;',{
+   h,juan,qianzi:()=>null,zhou:()=>null,loadFonts:async()=>{},num:String,SHOTS:{},TITLE_TO_DESK:[],
+   profileOf:()=>({enter:'落座'}),openSettings:no,openSaves:no,demoBuild:()=>false,switchUiMode:no,
+   fullscreenSupported:()=>false,cover:()=>({painted:Promise.resolve(),done:no}),plainError:String
+ });
+ let entered=false;
+ const screen=make({root:canvas,study:{setShot:no,onFrame:no},game,onEnter:()=>{c.TM.Clock.enable();entered=true;}});
+ const click=(j,label)=>j.opts.actions.find(action=>action.label===label).onclick({close:why=>j.close(why)});
+ await screen.show();
+ pick(canvas,n=>n?.tag==='button.primary').props.onclick();
+ const chooser=sheets.at(-1),row=pick(chooser.opts.content,n=>n?.tag?.startsWith('button.pick-item')&&pick(n,v=>v===title));
+ assert(row,'choose the tiny authored deck, not a catalog stub');
+ row.props.onclick();
+ click(chooser,'展卷');
+ await click(await until(()=>sheets.at(-1)?.opts.title===title&&sheets.at(-1),'the actual opening was not shown'),'落座');
+ await until(()=>entered,'the real title did not enter');
+}
+async function run(mode){
+ const disk=fixture({promptWriteReads:true}),legacy=fixture();
+ const indexedDB={open:(name,...args)=>(name==='tianming_db'?disk:legacy).c.indexedDB.open(name,...args)};
+ const c=start.loadGame(null,{indexedDB,localStorage:disk.c.localStorage});
+ const ids=['autosave','slot_0','pre_endturn'], db=c.TM_SaveDB;
+ const occupied={primary:'slot_0',mirror:'autosave',recovery:'pre_endturn'}[mode];
+ await db.open();
+ await disk.api.open(); // separate native page, before inserting any fixture contents
+ if(occupied)disk.seed(occupied,4);
+ const read=()=>Promise.all(ids.map(id=>db.load(id)));
+ const before=await read();
+ c.TMOfficialScenarioLoader=null;
+ Object.assign(c,{Headers,AbortController,performance,Audio:class{play(){return Promise.resolve();}pause(){}addEventListener(){}removeEventListener(){}}});
+ c.P.ai={key:'',url:'',model:''};
+ let wires=0,unexpected=0;const outOfScope=[];
+ // The old renderer checks optional on-device recall assets on rollback.
+ // Mark only these static resources missing in the fake origin; no asset
+ // download, model initialization or off-origin fallback is used.
+ const knownStatic=new Set(['onnx-community/Qwen3-Embedding-0.6B-ONNX','Xenova/bge-base-zh-v1.5','Xenova/bge-small-zh-v1.5']
+   .map(name=>'http://localhost/vendor/models/'+name+'/config.json'));
+ function offlineAsset(url,req){
+   if(!knownStatic.has(String(url))||!['GET','HEAD'].includes(req?.method||'GET')||
+      req?.body!=null||new Headers(req?.headers).has('authorization'))return null;
+   return new Response(null,{status:404});
+ }
+ c.fetch=async(url,req)=>{
+   const asset=offlineAsset(url,req);if(asset)return asset;
+   unexpected++;throw Error('No outward requests during first title fixture');
+ };
+ c.P.scenarios.push({id:sid,name:title,opening:'原卷只给一名本位和一方小国，这一段纯为本地原入口夹具，不含真实玩家材料。',
+   time:{year:1000,startMonth:1,startDay:1,daysPerTurn:30},isFullyDetailed:true,aiAutoEnrich:false,keju:{tiers:[]},
+   playerInfo:{characterId:'player',characterName:'本位',factionName:'甲方',factionId:'fa'},
+   characters:[{id:'player',name:'本位',isPlayer:true,faction:'甲方',factionId:'fa',alive:true}],
+   factions:[{id:'fa',name:'甲方',isPlayer:true,leader:'本位',leaderId:'player'}]});
+ await openFirstTitle(c);
+ const g=c.GM,K=c.TM.Clock,T=c.TM.SimTime;
+ assert.equal(g.sid,sid);assert.equal(g._tmTurnTiming,undefined);
+ assert.deepEqual([g.turn,T.now(g),g.clock.enabled],[1,0,true]);
+ assert.deepEqual(await read(),before,'the actual ordinary title must not put anything before consent');
+ assert.equal(c.SaveManager.configuredPhysicalParent(g),null);
+ assert((await K.stepDay(g,{silent:true})).ok);
+ assert.deepEqual([g.turn,T.now(g),g.clock.lastInferenceDay,g.clock.inferenceSeq],[1,1,0,0]);
+ assert(c.TM.Referee.Pending.playerSeat(g));
+ assert.equal(c.TM.Referee.Intake.dayHasSignals(g),false);
+ Object.assign(c.P.ai,{key:'fixture-not-a-key',url:'https://offline.invalid/v1',model:'fixture'});
+ c.localStorage.setItem('tm_api',JSON.stringify(c.P.ai));
+ assert(c.TM.AIConversation.bindPrimary(),'the real primary binding owns only the unit fixture');
+ await until(()=>!/正在核对新局原档架/.test(c.TM.Referee.Turn.configuredRequest(()=>true).reason??''),'opening shelf read did not settle');
+ let judge;
+ c.fetch=async (url,req)=>{
+   const asset=offlineAsset(url,req);if(asset)return asset;
+   if(String(url)!=='https://offline.invalid/v1/chat/completions'||req?.redirect!=='error'){
+     unexpected++;outOfScope.push({resource:String(url),redirect:req?.redirect,where:new Error().stack.split('\n').slice(2,7)});throw Error('not the fixed local transport');
+   }
+   wires++;
+   const b=JSON.parse(req.body),ms=b.messages.filter(m=>m.role!=='system'),last=ms.at(-1);
+   const messages=[{role:'user',text:ms[0].content}];
+   if(last.role==='tool')messages.push({role:'tool',results:[{name:ms.at(-2).tool_calls[0].function.name,content:last.content}]});
+   const r=judge({messages,tools:(b.tools||[]).map(t=>t.function||t)}, {id:b.tools?.length?'referee-turn':'referee-chronicle'});
+   const tool_calls=r.assistant.toolCalls.map(e=>({id:e.id,type:'function',function:{name:e.name,arguments:JSON.stringify(e.input)}}));
+   return new Response(JSON.stringify({choices:[{finish_reason:tool_calls.length?'tool_calls':'stop',message:{content:r.text,tool_calls}}]}),
+     {status:200,headers:{'content-type':'application/json'}});
+ };
+ const desk=openNormalDesk(c),open=()=>{
+   desk.show();
+   const show=desk.last();assert(desk.select(show,'联网裁判试办'));
+   desk.click(show,'联网裁判试办');return desk.last();
+ },label='确认联网试办本回合';
+ let page=open();
+ if(occupied){
+   assert(!desk.select(page,label));assert.match(text(page.opts.content),/不会替换现有主槽、镜槽或恢复点/);
+   assert.deepEqual(await read(),before);assert.equal(wires,0);assert.equal(unexpected,0,JSON.stringify(outOfScope));
+   console.log('PASS first title preserves occupied original native slot',mode);return;
+ }
+ assert(desk.select(page,label),text(page.opts.content));
+ assert.match(text(page.opts.content),/日序 0 至 1/);
+ judge=configuredDayJudge(c,0,1,['retry','changed-recovery'].includes(mode)?'invalid-history':'',1);
+ const foreign={GM:{sid:'other-original',turn:2,_campaignId:'other-original',_timelineId:'tml_peer_original'},P:{}};
+ const peer=async(key='slot_0')=>{
+   assert(await disk.api.save(key,foreign,{type:key==='pre_endturn'?'pre_endturn':'auto',turn:2}));
+ };
+ if(mode==='before-confirm')await peer();
+ if(mode==='before-native-cas'){
+   const save=db.save;
+   db.save=async function(id,...args){
+     if(id==='pre_endturn')await peer();
+     return save.call(this,id,...args);
+   };
+ }
+ await desk.click(page,label);
+ if(mode.startsWith('before-')){
+   assert.equal(wires,0);
+   const after=await read();assert.deepEqual(structuredClone(after[1].gameState),foreign);assert.equal(after[0],null);assert.equal(after[2],null);
+   assert.equal(c.GM.clock.inferenceSeq,0);assert.equal(unexpected,0,JSON.stringify(outOfScope));
+   console.log('PASS first title does not replace competing native original slot',mode);return;
+ }
+ assert.equal(wires,7,JSON.stringify(desk.notices));
+ if(['retry','changed-recovery'].includes(mode)){
+   const [mirror,primary,recovery]=await read();
+   assert.equal(mirror,null);assert.equal(primary,null);
+   assert.deepEqual([c.GM.turn,T.now(c.GM),c.GM.clock.inferenceSeq],[1,1,0]);
+   assert.equal(recovery.gameState._preEndturn.commitState,'committed');
+   if(mode==='changed-recovery')await peer('pre_endturn');
+   page=open();assert(desk.select(page,label),text(page.opts.content));
+   judge=configuredDayJudge(c,0,1,'',1);await desk.click(page,label);
+   if(mode==='changed-recovery'){
+     assert.equal(wires,7,'a different physical recovery cannot authorize retry');
+     const after=await read();assert.deepEqual(structuredClone(after[2].gameState),foreign);assert.equal(after[0],null);assert.equal(after[1],null);
+     assert.equal(unexpected,0,JSON.stringify(outOfScope));console.log('PASS first title retry retains the competing recovery original');return;
+   }
+   assert.equal(wires,14);
+ }
+ const coords=row=>[row.gameState.GM.turn,row.gameState.GM._tmTime.currentDay,row.gameState.GM.clock.lastInferenceDay,row.gameState.GM.clock.inferenceSeq];
+ const [mirror,primary,recovery]=await read();
+ assert.deepEqual(coords(mirror),[1,1,1,1]);assert.deepEqual(coords(primary),[1,1,1,1]);assert.deepEqual(coords(recovery),[1,1,0,0]);
+ assert.deepEqual(mirror.gameState,primary.gameState);
+ assert(c.SaveManager.configuredPhysicalParent(g)?.token);
+ assert((await K.stepDay(g,{silent:true})).ok);
+ page=open();assert(desk.select(page,label),text(page.opts.content));
+ judge=configuredDayJudge(c,1,2,'',1);await desk.click(page,label);
+ for(const row of (await read()).slice(0,2))assert.deepEqual(coords(row),[1,2,2,2]);
+ assert.equal(unexpected,0,JSON.stringify(outOfScope));
+ assert.equal(desk.notices.filter(([topic,item])=>topic==='game:changed'&&item.what==='configured-clock').length,2);
+ console.log('PASS actual default title through first short configured day and second paired seal',mode);
+}
+(async()=>{
+ for(const mode of process.argv.slice(2).length?process.argv.slice(2):['new','primary','mirror','recovery','before-confirm','before-native-cas','retry','changed-recovery']){
+   try{await run(mode);}finally{start.stop();}
+ }
+})().catch(e=>{console.error(e.stack);process.exitCode=1;});

@@ -4,7 +4,7 @@
   const TM = global.TM, R = TM.Referee;
   const offers = new WeakMap(), claims = new WeakSet(), controls = new WeakMap(), turns = new WeakMap();
   const auditRollbacks=new WeakSet(), configuredOffers=new WeakMap(), configuredRestorations=new WeakMap();
-  const configuredProviderErrors=new WeakMap(), configuredWireProofs=new WeakMap(), clockTurns=new WeakMap();
+  const configuredProviderErrors=new WeakMap(), configuredWireProofs=new WeakMap(), clockTurns=new WeakMap(), freshDayOpenings=new WeakMap();
   const supplementEpochs=new WeakMap();
   let configuredWire=null;
   const wireLimits=Object.freeze([8,16,32,64]), defaultWireLimit=32;
@@ -194,6 +194,28 @@
     const notes=Array.isArray(g.qijuHistory)?g.qijuHistory:[];
     return JSON.stringify(papers.map(e=>[e,notes.filter(row=>row?._edictRef===e.id)]));
   }
+  function constructedFreshDay(g,p,request) {
+    // Only the active ordinary title constructor has this exact start lease;
+    // do not initialize, change settings, or save anything here.
+    const db=global.TM_SaveDB,day=g?._tmTime?.currentDay??g?.currentDay;
+    if(!Number.isSafeInteger(request)||request<1||global._tmStartRequestEpoch!==request||
+       global.GM!==g||global.P!==p||g?.running!==true||g._isFreshNewGame!==true||g.turn!==1||day!==0||
+       !g.playerCharacterId||!g._campaignId||!g._timelineId||(g.clock?.monthlySeq??0)!==0||(g.clock?.inferenceSeq??0)!==0||
+       (g._tmTurnTiming!==undefined&&g._tmTurnTiming!=='daily')||TM.RefereeRehearsalStorage?.name||R.Rehearsal?.partition?.()||
+       typeof db?.captureFreshConfiguredClockShelf!=='function'||freshDayOpenings.has(g))return;
+    const opening={g,p,db,request,gen:generation(),sid:g.sid,campaign:g._campaignId,timeline:g._timelineId,
+      actor:g.playerCharacterId,pending:true,shelf:null};
+    freshDayOpenings.set(g,opening);
+    Promise.resolve().then(()=>db.captureFreshConfiguredClockShelf(opening.campaign,opening.timeline)).then(token=>{
+      if(freshDayOpening(g,p)===opening&&g.turn===1&&(g.clock?.monthlySeq??0)===0&&(g.clock?.inferenceSeq??0)===0)opening.shelf=token;
+    }).catch(()=>{}).finally(()=>{opening.pending=false;});
+  }
+  function freshDayOpening(g,p,win) {
+    const proof=freshDayOpenings.get(g);
+    return proof&&proof.p===p&&proof.db===global.TM_SaveDB&&proof.request===global._tmStartRequestEpoch&&
+      lease(proof)&&(!win||win.turn===1&&win.fromDay===0&&win.inferenceSeq===0&&win.monthlySeq===0&&win.lastMonthlyDay===0)?
+      proof:null;
+  }
   function configuredRequest(inView) {
     const g=global.GM,p=global.P,denied=reason=>({ready:false,reason});
     if(TM.Endturn?.SaveReconcile?.archiveWritesBlocked?.())
@@ -215,8 +237,11 @@
     if(!seat)return denied('裁判尚不能核定当前在局角色。');
     if(clockWindow&&!configuredClockClear(g,turn))
       return denied('本日窗有原政务、待回案或其他不在试办范围的材料。请保留原件，回案前选择普通推演。');
-    if(clockWindow&&!global.SaveManager?.configuredPhysicalParent?.(g)?.token)
-      return denied('日窗试办须有同月已核的原双槽。请先从普通推演封存，或启封该月原双槽后重开确认。');
+    const physical=clockWindow&&global.SaveManager?.configuredPhysicalParent?.(g)?.token;
+    const opening=clockWindow&&!physical?freshDayOpening(g,p,clockWindow):null;
+    if(clockWindow&&!opening?.shelf&&!physical)
+      return denied(opening?.pending?'正在核对新局原档架，请稍后重开确认。':
+        '日窗试办须有核实为空的原新局档架或同月已核的原双槽。不会替换现有主槽、镜槽或恢复点。');
     const papers=configuredPublicPapers(g,turn);
     const order=papers.length===1&&seat.ruler?R.Civic?.examPlaces?.configuredPaper?.(g,papers[0].id):null;
     if(papers.length&&!order)
@@ -233,7 +258,7 @@
         ?TM.Clock?.matchesInferenceWindow?.(g,clockWindow,clockPhase.staged)===true&&configuredClockClear(g,turn)
         :(verdict?global._memLocalRejectionRetained?.(g,turn,verdict,choice.applied)===true:!configuredMemorialPending(g,turn))&&
           (g.turn!==turn||!pendingMeetingChoice()));
-    configuredOffers.set(token,{current,inView,turn,raw,relay:bound.relay,permits:bound.permits,order,paper:papers[0]?.id,verdict,choice,clockWindow,clockPhase});
+    configuredOffers.set(token,{current,inView,turn,raw,relay:bound.relay,permits:bound.permits,order,paper:papers[0]?.id,verdict,choice,clockWindow,clockPhase,opening});
     const daySpan=clockWindow?Object.freeze({from:clockWindow.fromDay,to:clockWindow.toDay}):null;
     return {ready:true,token,primaryOrigin:bound.primaryOrigin,relayOrigin:bound.relayOrigin,wireLimits,defaultWireLimit,order,daySpan,localRejection:!!verdict};
   }
@@ -259,9 +284,13 @@
         global._memStopLegacyGeneration?.(g);
         global._ltStopLegacyReplyGeneration?.(g);
         const parent=global.SaveManager?.configuredPhysicalParent?.(g);
+        const opening=selected.opening;
+        if(opening&&(parent?.token||freshDayOpening(g,selected.raw.p,selected.clockWindow)!==opening))
+          return {ok:false,state:'blocked',archiveUnavailable:true};
         selected.archiveFence=await global.TM_SaveDB?.captureConfiguredTurnFence?.({
           campaignId:campaign,timelineId:timeline,turn:selected.turn,archiveParent:parent?.timeline,archiveSource:parent?.token,
-          ...(selected.clockWindow?{clockWindow:selected.clockWindow}:{})
+          ...(selected.clockWindow?{clockWindow:selected.clockWindow}:{}),
+          ...(opening?{openingSource:opening.shelf}:{})
         });
       }catch(_){}
       if(!selected.current()||g.turn!==selected.turn||options.signal?.aborted)return {ok:false,state:'blocked'};
@@ -366,7 +395,11 @@
         ...(offline&&txn.offlineRefereeRollbackCause==='audit-incomplete'&&txn.preEndTurnSnapshotId?
           {auditRecheckPoint:txn.preEndTurnSnapshotId}:{})};
       const marker=s.g._lastEndTurnRollback;
-      if(configuredRestored(s,txn,marker))configuredRestorations.set(result,{s,txn,marker});
+      if(configuredRestored(s,txn,marker)){
+        if(configured?.opening&&freshDayOpenings.get(s.g)===configured.opening)
+          configured.opening.gen=generation(); // preserve only this positively restored original launch
+        configuredRestorations.set(result,{s,txn,marker});
+      }
       return result;
     }
     if (!lease(s)) return {ok:false, state:'world-changed', turn:s.turn};
@@ -1205,6 +1238,6 @@
     return start({signal},port);
   }
   R.LessonLimit=Object.freeze({key:lessonPref,def:lessonDefault,max:lessonMax,parse:parseLessonLimit,request:lessonLimitRequest,read:lessonLimit,set:setLessonLimit,room:lessonRoom});
-  R.Turn = {start:options=>start(options),startOffline,configuredRequest,configuredStart,configuredTransportRoute,configuredLocalSupplements,configuredHistorySettlement,configuredProviderStop,supplementEpoch,takeConfiguredRestoration,readiness,originalCouncilGate,claim, bind, isTrial, current, run, runConfiguredClock, mainResult, publicRefs, dispatchId, ownsOriginalCourier, holdsUnverifiedCourier, settleOriginalCourier, settleOriginalRecall, openCourierReplyCues, takeCourierReplyCue, settleCourierReply, takeCourierReplyLanding, settleOriginalReviewDeadlines, applyLocalRejection, stagePersonalAnnals, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicMemoAudit, configuredQuotaAnnals, publicReviewFacts, publicReviewFollowUps, playerCaseRulings, publicCarryEvidence, publicFailureRows, publicFailureFacts,
+  R.Turn = {start:options=>start(options),startOffline,constructedFreshDay,configuredRequest,configuredStart,configuredTransportRoute,configuredLocalSupplements,configuredHistorySettlement,configuredProviderStop,supplementEpoch,takeConfiguredRestoration,readiness,originalCouncilGate,claim, bind, isTrial, current, run, runConfiguredClock, mainResult, publicRefs, dispatchId, ownsOriginalCourier, holdsUnverifiedCourier, settleOriginalCourier, settleOriginalRecall, openCourierReplyCues, takeCourierReplyCue, settleCourierReply, takeCourierReplyLanding, settleOriginalReviewDeadlines, applyLocalRejection, stagePersonalAnnals, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicMemoAudit, configuredQuotaAnnals, publicReviewFacts, publicReviewFollowUps, playerCaseRulings, publicCarryEvidence, publicFailureRows, publicFailureFacts,
     captureDrafts, restoreDraftFields, assertNoDrafts};
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -3976,8 +3976,8 @@
     },
     {
       "path": "startup-script-phases.json",
-      "sha256": "a2831e8a07dcd886923e69b452abed8b72633af5bd36cb394efad85557a1b07a",
-      "size": 423731
+      "sha256": "7afd11c1bed6174bd538aebc06bb1c70d9376a32956f8ffa6ad0e4826b23711e",
+      "size": 423773
     },
     {
       "path": "styles.css",
@@ -5796,8 +5796,8 @@
     },
     {
       "path": "tm-office-panel.js",
-      "sha256": "8f216fc16226ed9857b872dd43d34223edece016286ccad26a7b4cc82fbebe5b",
-      "size": 136021
+      "sha256": "6b45f16a490011c3d0337a14da60f0123392516355f9853977785a4a8e9529ce",
+      "size": 140022
     },
     {
       "path": "tm-office-powermap.js",
@@ -6046,8 +6046,8 @@
     },
     {
       "path": "tm-referee-history.js",
-      "sha256": "4099cf50963f42234a4a4b49db73d761c998be45f1c4a88dcce2304b033362ca",
-      "size": 61225
+      "sha256": "4e6d261341172f4e4383de730fb52bec0d7748a64c6d104ee7c1c5c84e9a2933",
+      "size": 65331
     },
     {
       "path": "tm-referee-intake.js",
@@ -6081,8 +6081,8 @@
     },
     {
       "path": "tm-referee-turn.js",
-      "sha256": "f4a70cdcf7b18fb55dd32777d3163f9f90f239c777f78d2fd453baf608c6db0b",
-      "size": 134331
+      "sha256": "5c9e4226ce943560e4b35ba0980eb85734e9afce02b2cd10d51a1ff5c47bc5e0",
+      "size": 134655
     },
     {
       "path": "tm-referee-write-affinity.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "0272454bc91ab6d8d9933502afad99ee96909e85bae246f5589fa9c5b552d71b",
+      "sha256": "20e92b7c7a1e9b4c83c6e57deafa2d046c3d84be9f6cfce0fc6fd0f18e1d724f",
       "size": 180109
     },
     {
@@ -6391,8 +6391,8 @@
     },
     {
       "path": "tm-state-snapshot.js",
-      "sha256": "e71b8e8cd69df398f8845844f5cd3861dd6c010d285b928eba6344570ed059fa",
-      "size": 45767
+      "sha256": "7588e6526991f2353d4cada35065d2db15d7b99af1dcc439f2fbc48af0212dcc",
+      "size": 45961
     },
     {
       "path": "tm-state.js",
@@ -6641,8 +6641,8 @@
     },
     {
       "path": "ui/adapter/archive.js",
-      "sha256": "1432d7ed5c8d62ec1efbd6c3bfa0b83449f75e0f522754abc6958ecd5819cdd1",
-      "size": 18208
+      "sha256": "95f0940982bfa0ea962b0717d1d07515bb2d68e4ef64ae7ba8174051ad55717f",
+      "size": 18508
     },
     {
       "path": "ui/adapter/army.js",

@@ -213,6 +213,10 @@ export function catalog() {
     push({id:row.id,cat:'biannian',sub:'chronicle',turn:row.turn,seq:row.day,
       when:'第 '+row.day+' 日',type:'民生原据入史',title:row.title,body:row.text,text:row.text,privateLocal:true});
   }
+  for(const row of w.TM?.Referee?.PublicHistory?.readNativeOfficeAnnals?.(g)||[]){
+    push({id:row.id,cat:'biannian',sub:'chronicle',turn:row.turn,seq:row.day,
+      when:'第 '+row.day+' 日',type:'官职原据入史',title:'文职原任核册',body:row.text,text:row.text,privateLocal:true});
+  }
   for(const row of w.TM?.Referee?.ReliefGrant?.readArrivalAnnals?.(g)||[]){
     push({id:row.id,cat:'biannian',sub:'chronicle',turn:row.turn,seq:row.day,
       when:'第 '+row.day+' 日',type:'赈银原据入史',title:'赈银首期实到',body:row.text,text:row.text,privateLocal:true});

@@ -427,6 +427,10 @@
       const seal=opening?._nativeOpeningCourtSeal;
       if(seal?.schema===1)add('song-court-seal',seal,seal.turn);
     }
+    for(const t of Array.isArray(g._edictTracker)?g._edictTracker:[]){
+      const a=t?._nativeDayOfficeAnnal;
+      if(a?.schema===1&&a.tracker===t.id)add('civil-office-annal',a,a.turn);
+    }
     return keys.size ? {campaign:g._campaignId,sid:g.sid,parent:g._timelineId,turn:g.turn,source,keys} : null;
   }
   async function bindNativeOriginalsAtLoad(g, origin, current) {

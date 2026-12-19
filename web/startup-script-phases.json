@@ -3389,6 +3389,7 @@
         "_offAppointmentTitles",
         "_offAppointmentTravel",
         "_offCaptureSongJourneyTick",
+        "_offCivilAppointmentAnnalBasis",
         "_offCivilDayPickerOrigins",
         "_offClosePicker",
         "_offDayCivilAppointmentApply",

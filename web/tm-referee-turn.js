@@ -1393,6 +1393,10 @@
         win,source.matter,source.receipt);
       if(!scope.civilAnnal)throw message('REFEREE_SOURCE_CHANGED','合法民生原据未能入史，日窗不封存。');
     }
+    if(dayOffice){
+      scope.officeAnnal=R.PublicHistory.stageNativeOfficeAnnal(ctx,win,source);
+      if(!scope.officeAnnal)throw message('REFEREE_SOURCE_CHANGED','官职原据不能按史官收工存证，日窗不封存。');
+    }
     scope.phase='verified';
     // The native clock consumes the exact token, then the original dual-slot
     // commit decides whether this cursor is durable. Never advance the date.
@@ -1752,6 +1756,7 @@
          !TM.BuildingOrders.granaryStartRetained(ref.g,ref.configured.granaryStart,ref.configured.clockPhase.granaryStartProof,canonical)))
         throw message('REFEREE_SOURCE_CHANGED','义仓开工原旨、足额实付或地方工期封盘前有变，未提交。');
       if(ref.configured.dayOffice&&(!day.audited||
+         !R.PublicHistory.retainedNativeOfficeAnnal(ref.g,day.officeAnnal,canonical)||
          global._offDayCivilAppointmentRetained?.(ref.g,ref.configured.dayOffice,ref.configured.clockPhase.officeProof,canonical)!==true))
         throw message('REFEREE_SOURCE_CHANGED','原文职实名任期、回执或已核后果封盘前改变，未提交。');
       if(ref.configured.dayQuota){

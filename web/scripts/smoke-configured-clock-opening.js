@@ -1158,6 +1158,11 @@ function civilArchive(c,desk){
  const catalog=vm.runInContext('(function(turnTag,distinctVol){'+src('ui/adapter/archive.js')+';return catalog;})',c)(String,x=>x);
  return ()=>catalog().filter(x=>x.type==='民生原据入史');
 }
+function officeArchive(c,desk){
+ c.__newui={game:{perspective:desk.perspective}};
+ const catalog=vm.runInContext('(function(turnTag,distinctVol){'+src('ui/adapter/archive.js')+';return catalog;})',c)(String,x=>x);
+ return ()=>catalog().filter(x=>x.type==='官职原据入史');
+}
 async function continueAfterCivilOrder(c,author,catalog,db){
  const own=()=>c.GM.edicts.find(e=>e.id===author.e.id);
  assert.equal(catalog().length,1);
@@ -1938,7 +1943,8 @@ async function run(mode){
    assert.equal(episode(),initialEpisode);assert.equal(actor().loyalty,old);assert(seat()._pendingEdict);
    assert.equal(unexpected,0);
    if(submitting){
-     const liveBefore=await read(),ready=open();
+     const liveBefore=await read(),ready=open(),annals=officeArchive(c,desk);
+     assert.equal(annals().length,0,'physical arrival alone is not an independently closed appointment');
      assert(desk.select(ready,label),text(ready.opts.content));
      assert(text(ready.opts.content).includes('第 20 日已抵应天府'));
      const matter='p/1/office/day-civil', fact=actor().name+'第 20 日实到应天府；原'+dept().name+'礼部尚书已按其原批核册，不重任。';
@@ -1971,8 +1977,12 @@ async function run(mode){
        const write=db.saveManyAtomic;
        db.saveManyAtomic=function(...args){
          for(const x of args[0]){
-           assert.equal(trackOf(x.gameState.GM).status,'executed');
-           historical(x.gameState.GM).public=false;
+           const detached=x.gameState.GM,t=trackOf(detached);
+           assert.equal(t.status,'executed');
+           if(mode.endsWith('annal-canonical')){
+             assert.equal(t._nativeDayOfficeAnnal.arrivedDay,20);
+             t._nativeDayOfficeAnnal.arrivedDay=21;
+           }else historical(detached).public=false;
          }
          return write.apply(this,args);
        };
@@ -1982,6 +1992,7 @@ async function run(mode){
        assert.deepEqual(after.slice(0,2),liveBefore.slice(0,2));assert.equal(track().status,'pending');
        assert.equal(actor().loyalty,old);assert.equal(actor().mapRegionId,'ssr-0007');assert(holder().arrival);
        assert.equal(episode(),initialEpisode);assert.equal(other(c.GM),priorOther);
+       assert.equal(annals().length,0);assert(!track()._nativeDayOfficeAnnal);
        return console.log('PASS original appointment closure rejects restricted/changed arrival without rolling back the original trip',mode);
      }
      assert.equal(story,1);assert.deepEqual(clocks(after[0]),[1,20,20,2]);
@@ -1995,15 +2006,39 @@ async function run(mode){
      }
      committed(after[0].gameState.GM);committed(c.GM);
      assert(!seat()._pendingEdict);assert.equal(episode(),initialEpisode);
-     assert(await c.SaveManager.loadFromSlot(0));committed(c.GM);assert(holder().arrival);
+     const checkHistory=()=>{
+       const H=annals();assert.equal(H.length,1,'one original closed appointment in the actual archive');
+       assert.equal(H[0].when,'第 20 日');assert(H[0].body.includes('第 20 日实到应天府')&&H[0].body.includes('核册'));
+       assert(!H[0].body.includes(line));assert(H[0].privateLocal);
+       return H[0].body;
+     };
+     const originalHistory=checkHistory();
+     assert(await c.SaveManager.loadFromSlot(0));committed(c.GM);assert(holder().arrival);assert.equal(checkHistory(),originalHistory);
+     desk.borrow(true);assert.equal(annals().length,0);desk.borrow(false);checkHistory();
+     historical(c.GM).accessPolicy='ruler';assert.equal(annals().length,0);delete historical(c.GM).accessPolicy;
+     track().outcomes[0].public=false;assert.equal(annals().length,0);delete track().outcomes[0].public;
+     checkHistory();
+     const copy=c.TM.Referee.PublicHistory.portableWorld(c.GM);
+     assert(!trackOf(copy)._nativeDayOfficeAnnal);assert.equal(trackOf(copy).status,'executed');
      assert.equal(c.TM.EdictOutcomes.collect(c.GM,{decree:line},1).length,0);
      assert((await K.stepDay(c.GM,{silent:true,hasKey:false})).ok);
      const follow=open();assert(desk.select(follow,label),text(follow.opts.content));
      assert(!text(follow.opts.content).includes('已抵应天府'));
      judge=configuredDayJudge(c,20,21,'',1);
      await desk.click(follow,label);
-     assert.deepEqual(clocks((await read())[0]),[1,21,21,3]);committed(c.GM);
-     return console.log('PASS actual Shaosong received appointment closes once and the original next day remains playable',mode);
+     assert.deepEqual(clocks((await read())[0]),[1,21,21,3]);committed(c.GM);checkHistory();
+     for(let day=22;day<=30;day++)assert((await K.stepDay(c.GM,{silent:true,hasKey:false})).ok);
+     assert.equal(c.GM.turn,2,'the actual next ordinary month must close without replay of appointment');
+     assert.equal(track().status,'executed');assert.equal(track().outcomes.length,1);
+     assert.equal(actor().careerHistory.filter(r=>r.appointmentOrderId===tid).length,1);checkHistory();
+     assert(await c.SaveManager.saveToSlot(1));assert(await c.SaveManager.loadFromSlot(1));assert.equal(checkHistory(),originalHistory);
+     assert(!c.GM._aiMemory.some(x=>x._refereeDayCloseout?.sequence===2),'manual archive proof never restores ordinary model memory');
+     const local=await db.load('slot_1'),file=JSON.stringify({gameState:local.gameState});
+     c.FileReader=class{readAsText(){this.onload({target:{result:file}});}};
+     assert(await c.SaveManager.importSave({},2));assert(await c.SaveManager.loadFromSlot(2));
+     assert.equal(annals().length,0);assert.equal(track().status,'executed');
+     assert(await c.SaveManager.loadFromSlot(1));assert.equal(checkHistory(),originalHistory);assert.equal(unexpected,0);
+     return console.log('PASS actual Shaosong appointment stays historically readable after next month and two reopens, not from copies',mode);
    }
    if(!['song-journey-positive','song-journey-multi-reopen'].includes(mode)){
      assert(!track()._refereeSongTravelArrival);assert(!holder().arrival&&!holder().travel);
@@ -3468,7 +3503,8 @@ async function run(mode){
    const contents=text(page.opts.content),allowed=desk.select(page,label),before=await read();
    const {actor,tracker,readSeat,source,id}=appointment,
      incumbent=G=>G.chars.find(r=>r.id===actor.id),tC=G=>G.edicts.find(e=>e.id===id),loyalty=actor.loyalty;
-   const other=G=>JSON.stringify([G.guoku,G.neitang,G.armies,G.letters]),priorOther=other(g);
+   const other=G=>JSON.stringify([G.guoku,G.neitang,G.armies,G.letters]),priorOther=other(g),annals=officeArchive(c,desk);
+   assert.equal(annals().length,0,'ordinary seating before independent close is not dated history');
    if(['appoint-day-unissued','appoint-day-travel','appoint-day-private','appoint-day-draft','appoint-day-ambiguous'].includes(mode)){
      assert(!allowed);assert.equal(wires,0);assert.deepEqual(await read(),before);
      assert(readSeat(g)._pendingEdict);assert.equal(tracker(g).status,'pending');assert.equal(actor.loyalty,loyalty);
@@ -3533,6 +3569,9 @@ async function run(mode){
    c.renderGameState=no;c.enterGame=no;assert(await c.SaveManager.loadFromSlot(0));
    assert.equal(incumbent(c.GM).loyalty,loyalty+3);assert(!readSeat(c.GM)._pendingEdict);
    assert.equal(appointment.roster(c.GM),appointment.originalRoster);
+   assert.equal(annals().length,1);
+   assert(annals()[0].body.includes('国子监·监丞于第 1 日核册')&&!annals()[0].body.includes('实到'));
+   assert(annals()[0].privateLocal);
    assert.equal(c.TM.EdictOutcomes.collect(c.GM,{decree:source},1).length,0);
    assert((await K.stepDay(c.GM,{silent:true})).ok);
    page=open();assert(desk.select(page,label));assert(!text(page.opts.content).includes('原任核册'));

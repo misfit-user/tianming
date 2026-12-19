@@ -304,6 +304,57 @@
     }
     return out.sort((a,b)=>b.day-a.day).slice(0,20);
   }
+  function stageNativeOfficeAnnal(ctx,win,source){
+    const ref=R.Turn?.current?.(ctx),selected=ref?.configured,g=ref?.g,offer=selected?.dayOffice;
+    const proof=selected?.clockPhase?.officeProof,stamp=proof?.stamp;
+    if(!offer||selected.clockWindow!==win||selected.clockPhase.officeReceipt!==source.receipt||
+       source.matter!=='p/'+win.turn+'/office/day-civil'||g!==global.GM||
+       !global._offDayCivilAppointmentRetained?.(g,offer,proof))return null;
+    const t=one(g._edictTracker,x=>x?.id===offer.tracker),e=one(g.edicts,x=>x?.id===offer.edict);
+    const o=offer.arrivedDay!=null?e?._refereeSongTravelOrigin:e?._nativeDayCivilAppointmentOrigin;
+    if(!t||!o||Object.hasOwn(t,'_nativeDayOfficeAnnal')||stamp?.day!==win.toDay||stamp.receipt!==source.receipt||
+       o.turn!==win.turn||!Number.isSafeInteger(win.inferenceSeq))return null;
+    const mark=Object.freeze({schema:1,kind:source.kind,sid:g.sid,campaign:g._campaignId,timeline:g._timelineId,
+       originalTimeline:o.timeline,actor:o.actor,side:o.side,edict:o.paper,tracker:o.track,position:o.position,
+       episode:o.episode,turn:win.turn,day:win.toDay,arrivedDay:offer.arrivedDay??null,
+       sequence:win.inferenceSeq+1,matter:source.matter,receipt:source.receipt});
+    if(!global._offCivilAppointmentAnnalBasis?.(g,mark)||!civilCloseout(g,mark))return null;
+    t._nativeDayOfficeAnnal=mark;
+    return mark;
+  }
+  function retainedNativeOfficeAnnal(g,mark,saved){
+    function same(w){
+      const t=one(w?._edictTracker,x=>x?.id===mark.tracker);
+      return !!(w._timelineId===mark.timeline&&JSON.stringify(t?._nativeDayOfficeAnnal)===JSON.stringify(mark)&&
+         global._offCivilAppointmentAnnalBasis?.(w,mark)&&civilCloseout(w,mark));
+    }
+    return !!(g===global.GM&&mark&&same(g)&&(saved===undefined||same(saved)));
+  }
+  function readNativeOfficeAnnals(g){
+    const TM=global.TM;
+    if(g!==global.GM||!g?.running||g.busy||g._endTurnBusy||g._endTurnCommitPending||g._loadHydrationPending||
+       g._clockMonthlyBusy||global._tmActiveLoadTransaction||global._tmWorldRollbackActive||
+       global.__newui?.game?.perspective?.()?.previewing!==false||TM.RefereeRehearsalStorage?.name||
+       R.Rehearsal?.partition?.()||TM.Endturn?.SaveReconcile?.archiveWritesBlocked?.())return [];
+    const tags=rows(g._edictTracker).filter(t=>t?._nativeDayOfficeAnnal);
+    return tags.flatMap(t=>{
+      const a=t._nativeDayOfficeAnnal;
+      const native=global.StateSnapshot?.ownsNativeOriginal?.(g,'civil-office-annal',a,a.turn)===true;
+      const noteExists=rows(g._aiMemory).some(n=>n?.id==='referee-day-closeout:'+a.sequence||
+        n?._refereeDayCloseout?.campaign===a.campaign&&n?._refereeDayCloseout?.sequence===a.sequence);
+      // Legitimate manual local slots never restore the general model note.
+      // Only an exact admitted archive stamp can bridge its deliberate absence.
+      if(a.schema!==1||a.tracker!==t.id||!Number.isSafeInteger(a.turn)||a.turn<1||a.turn>g.turn||
+         !Number.isSafeInteger(a.day)||a.day<1||!Number.isSafeInteger(g.clock?.lastInferenceDay)||a.day>g.clock.lastInferenceDay||
+         !Number.isSafeInteger(g.clock?.inferenceSeq)||
+         !Number.isSafeInteger(a.sequence)||a.sequence<1||a.sequence>g.clock?.inferenceSeq||
+         a.matter!=='p/'+a.turn+'/office/day-civil'||!a.timeline||a.timeline!==g._timelineId&&!native||
+         tags.filter(q=>q._nativeDayOfficeAnnal.sequence===a.sequence).length!==1||
+         !civilCloseout(g,a)&&(noteExists||!native))return [];
+      const fact=global._offCivilAppointmentAnnalBasis?.(g,a);
+      return fact?[{id:'native-civil-office:'+a.tracker,day:a.day,turn:a.turn,text:fact.text}]:[];
+    }).sort((a,b)=>b.day-a.day).slice(0,20);
+  }
   // Ordinary SC1 may receive only a fact still in force, not an archive
   // of instructions. This proof is also rebuilt from the two saved bodies.
   function legacyCivilEntries(g,today){
@@ -757,6 +808,12 @@
   }
   function stripNativeAnnalProofs(g){
     let out=stripNativeCivilAnnalProofs(stripNativeOfficeAnnalProof(g));
+    if(rows(out?._edictTracker).some(t=>obj(t)&&Object.hasOwn(t,'_nativeDayOfficeAnnal')))
+      out={...out,_edictTracker:out._edictTracker.map(t=>{
+        if(!obj(t)||!Object.hasOwn(t,'_nativeDayOfficeAnnal'))return t;
+        const {_nativeDayOfficeAnnal,...ordinary}=t;
+        return ordinary;
+      })};
     if(rows(out?.letters).some(l=>obj(l)&&(Object.hasOwn(l,'_nativeOnlyLetter')||Object.hasOwn(l,'_nativeOnlyLetterArrival')))){
       out={...out,letters:out.letters.map(l=>{
         if(!obj(l)||!Object.hasOwn(l,'_nativeOnlyLetter')&&!Object.hasOwn(l,'_nativeOnlyLetterArrival'))return l;
@@ -941,6 +998,6 @@
       global.TM.PoliticalActions?.hasRefereeCustody(p))out.add(p.sourceId+':0');
     return out;
   }
-  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,stripNativeAnnalProofs,hasConfiguredQuotaAudit,withdrawConfiguredQuotaAudits,isCourierReply,isCourierReplyCue,restrictedActions,privateAnnal,stagePersonal,personalRetained,readPersonal,sourceIsUnrestricted,stageNativeCivilAnnal,nativeCivilAnnalRetained,readNativeCivilAnnals,hasLegacyCivilRecall,legacyCivilArchiveProof,prepareLegacyCivilRecall,collectNativeSalary,nativeSalaryOffer,stageNativeSalary,retainedNativeSalary,readNativeSalaryAnnals,collectNativeCentralMonth,nativeCentralOffer,stageNativeCentralMonth,retainedNativeCentralMonth,readNativeCentralMonths,collectNativeLandLevy,readNativeLandLevy,collectNativeMintMonth,captureNativeMintCredit,nativeMintOffer,
+  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,stripNativeAnnalProofs,hasConfiguredQuotaAudit,withdrawConfiguredQuotaAudits,isCourierReply,isCourierReplyCue,restrictedActions,privateAnnal,stagePersonal,personalRetained,readPersonal,sourceIsUnrestricted,stageNativeCivilAnnal,nativeCivilAnnalRetained,readNativeCivilAnnals,stageNativeOfficeAnnal,retainedNativeOfficeAnnal,readNativeOfficeAnnals,hasLegacyCivilRecall,legacyCivilArchiveProof,prepareLegacyCivilRecall,collectNativeSalary,nativeSalaryOffer,stageNativeSalary,retainedNativeSalary,readNativeSalaryAnnals,collectNativeCentralMonth,nativeCentralOffer,stageNativeCentralMonth,retainedNativeCentralMonth,readNativeCentralMonths,collectNativeLandLevy,readNativeLandLevy,collectNativeMintMonth,captureNativeMintCredit,nativeMintOffer,
     stageNativeMintMonth,retainedNativeMintMonth,readNativeMintMonths};
 })(typeof window!=='undefined'?window:globalThis);

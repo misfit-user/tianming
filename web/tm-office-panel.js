@@ -510,6 +510,53 @@ function _offReadSongJourneyArrival(g,pos,character){
   return proof&&proof.x.ch===character&&proof.x.p===pos?{day:stamp.day,destination:stamp.destination}:null;
 }
 
+// Historical proof re-reads the authored paper and signed register, not
+// whoever fills the seat today. It cannot be used to submit or reappoint.
+function _offCivilAppointmentAnnalBasis(g,mark){
+  const R=TM.Referee,source=R.PublicHistory.sourceIsUnrestricted,seat=R.Pending.playerSeat(GM);
+  const one=(items,t)=>{const found=(Array.isArray(items)?items:[]).filter(t);return found.length===1?found[0]:null;};
+  const arrived=mark?.kind==='arrived-civil-appointment';
+  const e=one(g.edicts,x=>x?.id===mark?.edict),o=arrived?e?._refereeSongTravelOrigin:e?._nativeDayCivilAppointmentOrigin;
+  const t=one(g._edictTracker,x=>x?.id===mark?.tracker||x?._offTreeAppoint&&x.content===e?.text);
+  const a=t?._appointmentAction,s=t?._nativeDayCivilAppointment,out=t?.outcomes?.[0];
+  const rec=one(g.qijuHistory,q=>q?._edictRef===e?.id);
+  if(!seat?.ruler||!mark||!o||o.schema!==1||!a||!t||!s||!out||!rec||
+     ![mark,e,o,t,a,s,out,rec].every(x=>source(x))||
+     g.playerCharacterId!==seat.a.id||seat.a.id!==mark.actor||seat.f.id!==mark.side||mark.sid!==g.sid||
+     mark.campaign!==g._campaignId||o.campaign!==mark.campaign||o.actor!==mark.actor||o.side!==mark.side||
+     o.timeline!==mark.originalTimeline||o.track!==mark.tracker||t.id!==mark.tracker||
+     o.paper!==mark.edict||e.source!=='polish'||!['promulgated','draft'].includes(e.status)||
+     e.withdrawn||e._withdrawn||e.revoked||e.cancelled||o.turn!==mark.turn||
+     t.turn!==mark.turn||e.turn!==mark.turn||rec.turn!==mark.turn||rec.time!==e.time||rec.category!=='诏令'||
+     rec.content!=='【诏书·颁行天下·第'+e.polishVersion+'次润色·'+e.styleLabel+'】\n'+e.text||
+     (g.letters||[]).some(l=>l?._edictId===e.id)||!_offRetiredDayCivilAppointment(g,e)||
+     !['civil-appointment','arrived-civil-appointment'].includes(mark.kind)||
+     o.incumbent!==a.characterId||o.position!==a.positionId||mark.episode!==o.episode||mark.position!==a.positionId||
+     a.mode!=='resign'||a.oldHolder||a.oldHolderId||s.day!==mark.day||s.receipt!==mark.receipt||
+     !/^r[1-9]\d{0,9}$/.test(mark.receipt)||out?.status!=='completed'||out.source!=='office-tree'||
+     out.edictId!==t.id||out.characterId!==o.incumbent||out.departmentId!==a.departmentId||out.positionId!==a.positionId)
+    return null;
+  const place=_offExactPlayerSeat(g,a),pos=place?.pos,ch=one(g.chars,x=>x?.id===a.characterId);
+  if(!pos||!ch||ch.name!==a.character||ch.factionId!==mark.side||!source(pos)||!source(place.node)||
+     !source(ch.secret===''?{...ch,secret:undefined}:ch)||!TM.NativeWorld?.officePermission?.(g,pos))return null;
+  const oldSeat=one(pos._history,q=>q?.appointmentOrderId===t.id);
+  const writing=one(ch.careerHistory,q=>q?.appointmentOrderId===t.id);
+  if(!source(oldSeat)||!source(writing)||oldSeat.endTurn!==mark.turn||oldSeat.holder!=='(空)'||
+     oldSeat.reason!=='玩家诏令改任'||writing.turn!==mark.turn||writing.event!=='奉诏就任 '+a.dept+a.position)return null;
+  if(arrived){
+    const z=t._refereeSongTravelArrival;
+    if(!source(z)||z.schema!==1||z.paper!==e.id||z.track!==t.id||z.turn!==mark.turn||z.episode!==mark.episode||
+       z.incumbent!==o.incumbent||z.position!==a.positionId||z.to!==o.to||z.destination!==o.destination||
+       z.day!==o.day+o.days||z.day!==s.arrivedDay||z.day!==mark.arrivedDay||z.day>mark.day)return null;
+    const note='【入境】'+ch.name+' 自'+o.fromLabel+' 抵 '+o.destination+'，即日就任 '+a.dept+' '+a.position+'。';
+    const arrival=one(g.qijuHistory,q=>q?.turn===z.turn&&q.content===note);
+    if(!source(arrival)||JSON.stringify([arrival.turn,arrival.date,arrival.content])!==z.qiju)return null;
+  }else if(o.dept!==a.departmentId||mark.arrivedDay!==null||s.arrivedDay!==undefined)return null;
+  return {text:arrived?ch.name+'第 '+mark.arrivedDay+' 日实到'+o.destination+'；原'+a.position+
+     '于第 '+mark.day+' 日核册，未另授。':
+     ch.name+'原'+a.dept+'·'+a.position+'于第 '+mark.day+' 日核册；不是赴任记录，未另授。'};
+}
+
 function _offRemoveAppointmentRecord(rows, opId, turn, event) {
   if (!Array.isArray(rows)) return;
   var hit = -1;

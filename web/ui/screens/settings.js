@@ -77,6 +77,8 @@ function isolatedSettings(game,cfg) {
         description:'裁判、史官和心得核验共用。零沿用原预演上限。必审到限则回退；若只差可选心得核验，本回合不添心得。'},()=>!invalidated),
       rehearsalLimitControl({read:cfg.refereeWaitLimit,save:cfg.setRefereeWaitLimit,id:'st-referee-wait-limit',title:'离线答复总时限（秒）',
         description:'从实际发出第一问起，共计裁判、史官和心得核验的答复时间。零沿用原预演时限，不计双槽存盘等待。'},()=>!invalidated),
+      rehearsalLimitControl({read:cfg.refereeCharsLimit,save:cfg.setRefereeCharsLimit,id:'st-referee-chars-limit',title:'离线往返字符总上限',
+        description:'请求和返回的实际 JSON 字符合计，含结构，不是联网用量或费用。零不加此项限制；放不下的请求不发，过长的回包不执行。'},()=>!invalidated),
       lessonLimitControl(cfg),show,list)});
   if(typeof game.on==='function'){
     for(const type of ['view:changed','game:entered','game:left'])off.push(game.on(type,forget));

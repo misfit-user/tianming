@@ -16,8 +16,9 @@
   const isolated=()=>!!partition&&TM.RefereeRehearsalStorage?.local()&&noKey();
   const callLimit={key:'rehearsal_call_limit',max:60,label:'预演调用上限'};
   const waitLimit={key:'rehearsal_wait_limit',max:600,label:'预演答复时限'};
+  const charsLimit={key:'rehearsal_chars_limit',max:10000000,label:'预演字符总上限'};
   function parseLimit(rule,value){
-    const n=typeof value==='string'&&/^(0|[1-9][0-9]{0,2})$/.test(value.trim())?Number(value):value;
+    const n=typeof value==='string'&&/^(0|[1-9][0-9]{0,7})$/.test(value.trim())?Number(value):value;
     if(!Number.isSafeInteger(n)||n<0||n>rule.max)throw Error(rule.label+'只收 0 至 '+rule.max+' 的整数。');
     return n;
   }
@@ -36,6 +37,7 @@
   function limitView(rule){return budgetView()?{value:readLimit(rule)??'',max:rule.max}:null;}
   const readCallLimit=()=>limitView(callLimit), readWaitLimit=()=>limitView(waitLimit);
   const setCallLimit=value=>setLimit(callLimit,value), setWaitLimit=value=>setLimit(waitLimit,value);
+  const readCharsLimit=()=>limitView(charsLimit),setCharsLimit=value=>setLimit(charsLimit,value);
   function setLimit(rule,raw){
     if(!budgetView()||busy||w.GM.busy||w.GM._endTurnBusy||w.GM._endTurnCommitPending||session?.pendingCommit)
       throw Error('只能在原预演窗空闲时改离线预算。');
@@ -228,10 +230,10 @@
     let appointment='unverified';
     try{appointment=R.Pending.appointmentPreflight(s.g);}catch(_){/* read-only evidence may be incomplete */}
     if(!same(s))return state();
-    const ticket={},calls=readLimit(callLimit),wait=readLimit(waitLimit);
-    if(calls===null||wait===null)return {...st,ready:false,reason:'未能核实本机离线预算。请回离线预演设置重新保存。'};
-    turnLeases.set(ticket,{session:s,turn:s.g.turn,callLimit:calls,waitLimit:wait});
-    return {...st,ticket,appointment,custodyReview,...(calls?{callLimit:calls}:{}),...(wait?{waitLimit:wait}:{})};
+    const ticket={},calls=readLimit(callLimit),wait=readLimit(waitLimit),chars=readLimit(charsLimit);
+    if(calls===null||wait===null||chars===null)return {...st,ready:false,reason:'未能核实本机离线预算。请回离线预演设置重新保存。'};
+    turnLeases.set(ticket,{session:s,turn:s.g.turn,callLimit:calls,waitLimit:wait,charsLimit:chars});
+    return {...st,ticket,appointment,custodyReview,...(calls?{callLimit:calls}:{}),...(wait?{waitLimit:wait}:{}),...(chars?{charsLimit:chars}:{})};
   }
   function lessonView(){
     const s=session,g=w.GM;
@@ -397,7 +399,7 @@
     const s=check?.session;
     if(!same(s)||busy||check.turn!==s.g.turn)return {ok:false,state:'blocked',sameView:same(s)};
     const r=state();if(!r.ready)return {ok:false,state:'blocked',sameView:same(s)};
-    if(check.callLimit!==readLimit(callLimit)||check.waitLimit!==readLimit(waitLimit))return {ok:false,state:'blocked',sameView:true,budgetChanged:true};
+    if(check.callLimit!==readLimit(callLimit)||check.waitLimit!==readLimit(waitLimit)||check.charsLimit!==readLimit(charsLimit))return {ok:false,state:'blocked',sameView:true,budgetChanged:true};
     const controller=new AbortController(), turn=check.turn, epoch=epochId;
     const job={controller,ticket};busy=job;
     // Use the requested turn only before entering inference. The canonical
@@ -406,7 +408,8 @@
     let stopNotice=false,restoredView=false,progressStage=-1,lastCaseProgress='';
     const usage={calls:0,judge:0,chronicle:0,verify:0,other:0,sent:0,received:0};
     const metered=typeof onUsage==='function';
-    let usageView=true,actualCalls=0,budgetStop='',optionalCheckSkipped=false;
+    let usageView=true,actualCalls=0,exchanged=0,budgetStop='',optionalCheckSkipped=false;
+    function beyondCharacters(size){return check.charsLimit&&(size<1||exchanged+size>check.charsLimit);}
     let deadline=null,timer=null,optionalWait=null;
     function stopClock(){
       if(timer!==null)w.clearTimeout(timer);
@@ -471,12 +474,19 @@
           if(part){optionalWait=part;controller.signal.addEventListener('abort',cancelOptional,{once:true});}
           const drive=waitReply(async()=>{
             if(timeOut())throw Object.assign(Error('已到本回合离线答复时限'),{code:'AI_ABORTED'});
+            const measured=metered||check.charsLimit;
+            const sent=measured?packetChars({system:conv.system,messages:conv.messages,tools:conv.tools}):0;
+            function stopCharacters(){
+              if(optional){optionalCheckSkipped=true;return skip;}
+              budgetStop='chars';controller.abort();
+              throw Object.assign(Error('本回合离线文书超出字符总上限'),{code:'AI_ABORTED'});
+            }
+            if(beyondCharacters(sent))return stopCharacters();
             beginClock();
-            actualCalls++;
+            actualCalls++;exchanged+=sent;
             if(metered){
               const kind=opt?.id==='referee-turn'?'judge':opt?.id==='referee-chronicle'?'chronicle':optional?'verify':'other';
-              usage.calls++;usage[kind]++;
-              usage.sent+=packetChars({system:conv.system,messages:conv.messages,tools:conv.tools});
+              usage.calls++;usage[kind]++;usage.sent+=sent;
             }
             let response;
             try{response=reply(conv,opt);}
@@ -484,10 +494,13 @@
             const real=await response;
             if((part?.signal.aborted||controller.signal.aborted)||timeOut())
               throw Object.assign(Error('本次离线答复已经作废'),{code:'AI_ABORTED'});
-            if(metered){
-              const received=packetChars(real);
-              if(received){usage.received+=received;publishUsage();}
-            }
+            const received=measured?packetChars(real):0;
+            const tooLong=beyondCharacters(received);
+            exchanged+=received;
+            if(metered&&received){usage.received+=received;publishUsage();}
+            // The reply really arrived, so count it, but never hand over any
+            // of its tools or prose when the remaining budget could not fit it.
+            if(tooLong)return stopCharacters();
             return real;
           },part?.signal??controller.signal);
           return drive.catch(e=>{
@@ -564,7 +577,8 @@
         capped&&baseline!==null?offerRecheck(s,turn,epoch,rollbackPoint,baseline):
         direct?offerRecheck(s,turn,epoch,diskRecheckPoint,baseline):null;
       return {...outcome,...(stopped?{stopped:true}:{}),...(recheckToken?{recheckToken}:{}),
-        ...(capped?budgetStop==='wait'?{waitLimitReached:check.waitLimit}:{budgetLimitReached:check.callLimit}:{}),
+        ...(capped?budgetStop==='wait'?{waitLimitReached:check.waitLimit}:
+          budgetStop==='chars'?{charsLimitReached:check.charsLimit}:{budgetLimitReached:check.callLimit}:{}),
         ...(outcome.state==='committed'&&optionalCheckSkipped?{optionalCheckSkipped:true}:{}),
         ...(rollbackCause&&restore?{rollbackCause}:{}),sameView:restoredView||!!restore||same(s)};
     }catch(_){return {ok:false,state:'blocked',sameView:same(s)};}
@@ -582,5 +596,5 @@
     return typeof current==='function'&&current();
   }
   const changed=()=>{if(session&&!same(session))retire();};
-  R.Rehearsal={authorized,changed,ownsView,readCallLimit,setCallLimit,readWaitLimit,setWaitLimit,requestOriginalRecall,craftView,prepareCraft,confirmCraft,readCourierReturn,readPublicAnnals,readPublicReviewAnnals,readPublicCourierAnnals,takeOriginalCourier,readPlayerLessons,lessonRemovalPending,prepareLessonRemoval,confirmLessonRemoval,cancelLessonRemoval,stage,offered,begin,expect,constructed,bind,cancelLaunch,isWorld,storageIdentity,partition:()=>partition,state,request,run,recheckStopped,stop,retire};
+  R.Rehearsal={authorized,changed,ownsView,readCallLimit,setCallLimit,readWaitLimit,setWaitLimit,readCharsLimit,setCharsLimit,requestOriginalRecall,craftView,prepareCraft,confirmCraft,readCourierReturn,readPublicAnnals,readPublicReviewAnnals,readPublicCourierAnnals,takeOriginalCourier,readPlayerLessons,lessonRemovalPending,prepareLessonRemoval,confirmLessonRemoval,cancelLessonRemoval,stage,offered,begin,expect,constructed,bind,cancelLaunch,isWorld,storageIdentity,partition:()=>partition,state,request,run,recheckStopped,stop,retire};
 })(typeof window!=='undefined'?window:globalThis);

@@ -340,6 +340,14 @@ export function setRefereeWaitLimit(value) {
   if(!port?.setWaitLimit)throw new Error('预演答复时限设置未装载');
   return port.setWaitLimit(value);
 }
+export function refereeCharsLimit() {
+  return w.TM?.Referee?.Rehearsal?.readCharsLimit?.() ?? null;
+}
+export function setRefereeCharsLimit(value) {
+  const port=w.TM?.Referee?.Rehearsal;
+  if(!port?.setCharsLimit)throw new Error('预演字符总上限设置未装载');
+  return port.setCharsLimit(value);
+}
 export function refereeLessons() {
   return w.TM?.Referee?.Rehearsal?.readPlayerLessons?.() ?? null;
 }

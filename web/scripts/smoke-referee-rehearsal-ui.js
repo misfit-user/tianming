@@ -352,5 +352,17 @@ async function transportAndSettings(){
     assert(find(timeoutReport.opts.content,n=>n.tag==='button').some(n=>n.textContent==='重新核对此回合'));
     timeoutReport.close('dismiss');
   }
+  {
+    game.refereeTrial.request=()=>({...plainRequest(),charsLimit:10000});
+    open(game);
+    const sizes=sheets.at(-1);
+    assert(find(sizes.opts.content,n=>n.tag==='p').some(n=>n.textContent.includes('最多 10000 字符')));
+    const running=sizes.opts.actions[0].onclick({close:sizes.close});
+    resolve({state:'rolled-back',sameView:true,charsLimitReached:10000,recheckToken:ticket});await running;
+    const report=sheets.at(-1);
+    assert(find(report.opts.content,n=>n.tag==='p.referee-rollback-detail').some(n=>n.textContent.includes('超限的回包未执行')));
+    assert(find(report.opts.content,n=>n.tag==='button').some(n=>n.textContent==='重新核对此回合'));
+    report.close('dismiss');
+  }
   console.log('PASS actual rehearsal sheet: default hidden, explicit action, one invocation, truthful stop and no cross-view receipt');
 })().catch(e=>{console.error(e.stack);process.exitCode=1;});

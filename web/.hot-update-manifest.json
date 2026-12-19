@@ -4436,8 +4436,8 @@
     },
     {
       "path": "tm-clock.js",
-      "sha256": "366b4db6a2526ab2c3348136275661a918a26d2f0c70b53e9a0be1c67fbfbe04",
-      "size": 43355
+      "sha256": "0b6f7e3f4b4e67e51978edecd2bb6d6de7849a54ba7b4825bb221bea13d2c2a5",
+      "size": 46002
     },
     {
       "path": "tm-coastal-raid.js",
@@ -4676,8 +4676,8 @@
     },
     {
       "path": "tm-endturn-core.js",
-      "sha256": "41af209df7049a513fe8dff89596e714751beeb653aa3f470645335d8edc4bbb",
-      "size": 131670
+      "sha256": "f99a41683b309e3868918d39abe4e9fbed9a7fc7be5e7c2dc97b63ecf6b087d7",
+      "size": 132096
     },
     {
       "path": "tm-endturn-edict.js",
@@ -4771,8 +4771,8 @@
     },
     {
       "path": "tm-endturn-render.js",
-      "sha256": "a14489f8f0826aeaea7b872ce0f8cfeeb69452648350c5e4cbd0b4977436c274",
-      "size": 53858
+      "sha256": "ffe8ba49c30cf8ba084502a823ca3522551350d50f88f5462de0c4256fe17225",
+      "size": 54042
     },
     {
       "path": "tm-endturn-response-recovery.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "37d7c82d3c3018e06dedf51b71fe55d62b266f14388f705293636e27ab5903ab",
+      "sha256": "8720e5e5ab1254f60ba0703044cbc6928b59120eb52546fcff277626ebd259a0",
       "size": 180105
     },
     {

@@ -311,6 +311,8 @@ function _endTurn_saveSnapshot(ctx) {
       var _autoWriteOptions = {
         writeGuard: function() {
           if (!_endturnSaveStillCurrent() || (ctx.signal || ctx.meta.signal || {}).aborted) return false;
+          if (ctx.meta.transaction?.clockWindow &&
+              !TM.Clock?.matchesInferenceWindow?.(_endturnSaveGM,ctx.meta.transaction.clockWindow,true,_autoState.GM)) return false;
           if (ctx.meta.transaction?.refereeTrial) {
             try {
               TM.Referee.Turn.assertNoDrafts(_endturnSaveGM);

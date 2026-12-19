@@ -29,6 +29,7 @@
   var _modalLocks = Object.create(null);
   var _speedBeforeModal = 0;
   var _listeners = Object.create(null);
+  var _inferenceWindows = new WeakMap();
 
   function _gm(G) { return G || global.GM || null; }
   // A contradictory legacy/imported record is not a request to switch an enabled clock.
@@ -949,6 +950,44 @@
     };
   }
 
+  // A clock inference consumes an already advanced interval. Unlike a traditional
+  // turn it must not advance the day/month/turn or claim a different interval.
+  // The token points to the native clock and is only live in the owning document.
+  function captureInferenceWindow(G) {
+    G = _gm(G);
+    if (!G || G !== _gm() || _tickBusy || _monthlyBusy || G._clockMonthlyBusy || _speed !== 0) return null;
+    var info = getInferenceWindow(G), c = G.clock, t = TM.SimTime?.read(G);
+    if (!info.clockDriven || !t || t.pending?.status === 'prepared' ||
+        !Number.isSafeInteger(G.turn) || G.turn < 1 || t.turn !== G.turn ||
+        !Number.isSafeInteger(info.monthlySeq) || info.monthlySeq < 0 ||
+        !Number.isSafeInteger(info.inferenceSeq) || info.inferenceSeq < 0 || info.inferenceSeq >= Number.MAX_SAFE_INTEGER ||
+        !Number.isFinite(info.fromDay) || info.fromDay < 0 || info.fromDay > info.toDay ||
+        t.currentDay !== info.toDay || !Number.isFinite(c.lastMonthlyDay) || c.lastMonthlyDay > info.toDay) return null;
+    var win = Object.freeze({...info, scale:Object.freeze(info.scale), turn:G.turn, lastMonthlyDay:c.lastMonthlyDay});
+    _inferenceWindows.set(win, {g:G,clock:c,time:t,generation:_loadGen(),staged:false});
+    return win;
+  }
+  function matchesInferenceWindow(G,win,completed,saved) {
+    var own = _inferenceWindows.get(win);
+    if (!own || own.staged !== completed || !G || G !== _gm() || own.g !== G || own.generation !== _loadGen() ||
+        G.clock !== own.clock || G._tmTime !== own.time || _speed !== 0 || _tickBusy || _monthlyBusy || G._clockMonthlyBusy) return false;
+    function matches(g) {
+      var c = g && g.clock, t = g && g._tmTime;
+      return c?.enabled === true && g.turn === win.turn && t?.turn === win.turn &&
+        t.currentDay === win.toDay && t.pending?.status !== 'prepared' &&
+        c.lastMonthlyDay === win.lastMonthlyDay && c.monthlySeq === win.monthlySeq &&
+        c.lastInferenceDay === (completed ? win.toDay : win.fromDay) &&
+        c.inferenceSeq === win.inferenceSeq + (completed ? 1 : 0);
+    }
+    return matches(G) && (saved === undefined || matches(saved));
+  }
+  function stageInferenceCompletion(G,win) {
+    if (!matchesInferenceWindow(G,win,false)) return false;
+    _inferenceWindows.get(win).staged = true; // one token cannot consume the same reviews or marches twice
+    markInferenceDone(G);
+    return matchesInferenceWindow(G,win,true);
+  }
+
   function markInferenceDone(G) {
     G = _gm(G);
     if (!G) return null;
@@ -1009,6 +1048,9 @@
     stepDay: stepDay,
     runMonthlySettlement: runMonthlySettlement,
     getInferenceWindow: getInferenceWindow,
+    captureInferenceWindow: captureInferenceWindow,
+    matchesInferenceWindow: matchesInferenceWindow,
+    stageInferenceCompletion: stageInferenceCompletion,
     markInferenceDone: markInferenceDone,
     on: on,
     off: off,

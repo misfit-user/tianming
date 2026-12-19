@@ -620,7 +620,8 @@ async function _tmCommitPreEndTurnRecoveryPoint(txn, state) {
       && liveLoadGen === preSaveLoadGen
       && GM.turn === preTurn && GM.sid === preSid
       && liveSnapshotId === preSnapshotId
-      && _tmEndTurnTransactionCurrent(txn);
+      && _tmEndTurnTransactionCurrent(txn)
+      && (!txn.clockWindow || TM.Clock.matchesInferenceWindow(GM, txn.clockWindow, false, preStateGM));
   };
   state._preEndturn = { snapshotId: preSnapshotId, turn: preTurn, commitState: 'committed' };
   var scenario = (typeof findScenarioById === 'function' && preSid) ? findScenarioById(preSid) : null;
@@ -891,8 +892,8 @@ async function _tmFinalizeEndTurnTransaction(ctx, txn) {
     delete GM._turnTyrantActivities;
     if (!GM._postTurnJobs || !Array.isArray(GM._postTurnJobs.pending) || GM._postTurnJobs.pending.length === 0) delete GM._turnAiResults;
   }
-  if (ctx.meta.clockDriven && !ctx.meta.clockInferenceMarked && typeof window !== 'undefined' && window.TM && TM.Clock && typeof TM.Clock.markInferenceDone === 'function') {
-    TM.Clock.markInferenceDone(GM);
+  if (ctx.meta.clockDriven && !ctx.meta.clockInferenceMarked) {
+    if (!TM.Clock?.stageInferenceCompletion?.(GM, txn.clockWindow)) throw new Error('日钟推演窗口已变化，原区间没有封存');
     ctx.meta.clockInferenceMarked = true;
   }
   if (!ctx.meta.endTurnSavePromise && (ctx.signal || ctx.meta.signal || {}).aborted) throw Object.assign(new Error('推演已取消'), {code:'AI_ABORTED'});
@@ -1039,7 +1040,8 @@ async function _endTurnCore(options){
   var _clockWin = null;
   if (_clockDriven) {
     TM.Clock.pause('inference');
-    _clockWin = TM.Clock.getInferenceWindow(GM);
+    _clockWin = TM.Clock.captureInferenceWindow(GM);
+    if (!_clockWin) throw new Error('日钟尚未停在可推演的窗口，请待本日或月结结束后重试');
   }
   if (_reliability) {
     var _trialMode = _refereeTrial ? 'referee' : undefined;
@@ -1048,6 +1050,7 @@ async function _endTurnCore(options){
     _reliability.mark(_turnScope, "prepare");
   }
   _turnTxn = _tmCaptureEndTurnTransaction();
+  if (_clockWin) _turnTxn.clockWindow = _clockWin;
   if (_refereeTrial) { _refereeTrial.txn = _turnTxn; _turnTxn.refereeTrial = true; }
   if (_refereeTrial?.configured) _turnTxn.configuredSaveFence = _refereeTrial.configured.archiveFence;
   _turnTxn.onCommitted = options && options.onCommitted;
@@ -1110,6 +1113,8 @@ async function _endTurnCore(options){
 
   await EndTurnHooks.execute('before');
   if (!_tmEndTurnTransactionCurrent(_turnTxn)) return;
+  if (_clockWin && !TM.Clock.matchesInferenceWindow(GM,_clockWin,false))
+    throw new Error('日钟在发问前已移出原推演窗口，本次不发问');
 
   // [slice 7b·2026-05-08] pipeline 是 endturn 唯一执行路径·legacy 6 phase 块全删
   // 失败 throw 至外层 catch (line ~510)·toast 错误·清 busy

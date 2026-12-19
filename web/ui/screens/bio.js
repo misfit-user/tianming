@@ -322,7 +322,8 @@ export function createBio({ root, game, profile, onAudience, onLetter, onOffices
     if (p.bio) L.push('', p.bio);
     L.push('', `才具：${p.eight.map(([k, v]) => `${k}${v}`).join(' ')}`, `五常：${p.wuchang.map(([k, v]) => `${k}${v ?? '未详'}`).join(' ')}`, `心性：${p.heart.filter(([, v]) => v != null).map(([k, v]) => `${k}${v}`).join(' ')}`);
     if (p.goal) L.push(`志向：${p.goal}`);
-    if (p.career.length) { L.push('', '纪传：'); p.career.forEach((c) => L.push(`　${c.when}　${c.title}${c.desc ? '　' + c.desc : ''}`)); }
+    const exportableCareer=p.career.filter(c=>!c.privateLocal);
+    if (exportableCareer.length) { L.push('', '纪传：'); exportableCareer.forEach((c) => L.push(`　${c.when}　${c.title}${c.desc ? '　' + c.desc : ''}`)); }
     const url = URL.createObjectURL(new Blob([L.join('\n')], { type: 'text/plain;charset=utf-8' }));
     const a = h('a', { href: url, download: `${p.name}·列传.txt` });
     document.body.append(a);
@@ -349,6 +350,8 @@ export function createBio({ root, game, profile, onAudience, onLetter, onOffices
     if (!opened || document.querySelector('.q-juan-veil')) return;
     if (e.key === 'Escape') { e.stopPropagation(); hide(); }
   }, true);
-  game.on('game:changed', () => { if (opened && cur) { try { cur = B.person(cur.name); renderLeft(); if (vol !== 'sources') renderRight(); } catch (_e) { hide(); } } });
+  const refresh = () => { if (opened && cur) { try { cur = B.person(cur.name); renderLeft(); if (vol !== 'sources') renderRight(); } catch (_e) { hide(); } } };
+  game.on('game:changed', refresh);
+  game.on('view:changed', refresh);
   return { show, hide, get opened() { return opened; } };
 }

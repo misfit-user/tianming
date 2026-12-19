@@ -1415,7 +1415,7 @@
 
   function getPersonalAnnals(world, charRef) {
     var G = _gm(world);
-    if (!G || !G._personalAnnals || typeof G._personalAnnals !== 'object') return [];
+    if (!G) return [];
     var seat = _resolveSeat(G, charRef || null);
     var cid = seat && seat.character ? _str(seat.character.id) : _str(typeof charRef === 'object' ? (charRef && charRef.id) : charRef);
     if (!cid) return [];
@@ -1424,11 +1424,18 @@
   // Biography already identifies its character. Preserve that normal bucket
   // without relying on seat fallback, but revalidate private referee entries.
   function projectPersonalAnnals(G,cid) {
-    return _arr(G?._personalAnnals?.[cid]).flatMap(function(row){
+    var ordinary=_arr(G?._personalAnnals?.[cid]).flatMap(function(row){
       if(!row||!Object.hasOwn(row,'_refereePrivateAnnal'))return [row];
       var allowed=TM.Referee?.PublicHistory?.readPersonal?.(G,cid,row);
       return allowed ? [allowed] : [];
     });
+    var native=TM.NPC?.ActionLedger?.playerNativeOfficeClosureAnnals?.(G,cid)||[];
+    return ordinary.concat(native.map(function(fact){
+      var title='公库请示·原案收悉',date='第 '+fact.day+' 日';
+      var summary=date+'，本人收到'+(fact.count>1?fact.count+' 件':'')+'原案实付的收悉回函，原案已结。收悉不等于满意。';
+      return {id:'referee-native-office-close:'+fact.turn+':'+fact.day,turn:fact.turn,day:fact.day,date,
+        title,summary,privateLocal:true,entries:[{title,text:summary,source:'原收件',channel:'direct'}]};
+    }));
   }
 
   function getCourtCoarseReceipts(world, limit) {

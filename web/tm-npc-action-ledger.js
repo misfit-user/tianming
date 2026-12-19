@@ -1662,9 +1662,64 @@
          !local.mayFileOriginalOfficePayment(g,q.signer,q.p.task))
         throw Error('原公库选定的收悉回函未能在实际到期日结案。');
       q.p.knowledge[q.signer.id]={stage:'done',lastMessageId:q.m.id};
+      // The existing signed receipt is the keeper of local provenance. This
+      // changes no published record and is rolled back with monthly filing.
+      if(typeof g._campaignId==='string'&&g._campaignId)
+        q.acknowledged._nativeOfficeClosure={schema:1,campaign:g._campaignId,recipient:q.recipient.id,turn:due.turn,day:due.day};
       if(q.recipient===exactPlayer(g))currentMail=true;
     }
     return currentMail;
+  }
+  function playerNativeOfficeClosureAnnals(g,viewer) {
+    var R=TM.Referee;
+    if(!viewer||viewer!==g?.playerCharacterId||g.busy||g._endTurnBusy||g._clockMonthlyBusy||
+       g._endTurnCommitPending||g._loadHydrationPending||global._tmActiveLoadTransaction||global._tmWorldRollbackActive||
+       TM.RefereeRehearsalStorage?.name||R?.Rehearsal?.partition?.()||TM.Endturn?.SaveReconcile?.archiveWritesBlocked?.()||
+       global.__newui?.game?.perspective?.()?.previewing!==false)return [];
+    var recipient=exactPlayer(g),seat=recipient&&R?.Pending?.playerSeat?.(g);
+    var st=g._npcActionState,local=TM.NPC.LocalAI,plans=_arr(g._npcPlans);
+    if(!recipient||recipient.id!==viewer||!seat||seat.ruler||st?.version!==2||!local?.mayFileOriginalOfficePayment||
+       typeof g._campaignId!=='string'||!g._campaignId)return [];
+    var counts=new Map(),ids=new Map(),mailIndex=new Map(),groups=new Map(),bank;
+    for(var p of plans){
+      counts.set(p?.id,(counts.get(p?.id)||0)+1);
+      for(var m of _arr(p?.messages))ids.set(m?.id,(ids.get(m?.id)||0)+1);
+    }
+    for(var l of _arr(g.letters)){
+      for(var key of new Set([l?.id,l?.npcMessageId])){
+        if(key)mailIndex.set(key,mailIndex.has(key)?null:l);
+      }
+    }
+    for(var p of plans){
+      var m=p?.messages?.[3],received=p?.messages?.[2];
+      if(p?.version!==2||!safeId(p.id)||counts.get(p.id)!==1||p.targetId!==viewer||p.actorId===viewer||
+         p.status!=='done'||p.nextActorId!==''||p.messages?.length!==4||!safeId(received?.id)||
+         !p.messages.every(x=>safeId(x?.id)&&ids.get(x.id)===1)||
+         m?.kind!=='feedback'||m.status!=='delivered'||m.fromId!==p.actorId||m.toId!==viewer||
+         m.sourceId!==p.id||m.content!==officeReceivedText||p.nextTurn!==m.deliveredTurn||
+         p.knowledge?.[viewer]?.stage!=='done'||p.knowledge[viewer].lastMessageId!==m.id)continue;
+      var mark=st.receipts?.[JSON.stringify(['newui-office-ack:'+received.id,'feedback'])]?.officeAcknowledgementOriginal?._nativeOfficeClosure;
+      if(mark?.schema!==1||mark.campaign!==g._campaignId||mark.recipient!==viewer||
+         mark.turn!==m.deliveredTurn||mark.day!==officeNativeArrivalDay(g,m))continue;
+      var mail=mailIndex.get(m.id),paidMail=mailIndex.get(received.id),arrival=officeNativeArrivalDay(g,received);
+      function exactMail(row,message){
+        return row?.id===message.id&&row.npcMessageId===message.id&&row.npcPlanId===p.id&&
+          row.toId===message.toId&&row.fromId===message.fromId&&row.content===message.content&&
+          row.status==='delivered'&&row.sentTurn===message.sentTurn&&row.deliveryTurn===message.deliveredTurn&&
+          row.deliveryDay===message.deliveredDay&&row._deliveryDay===message.deliveredDay;
+      }
+      if(!Number.isSafeInteger(mark.day)||arrival==null||!exactMail(mail,m)||mail._replyExpected!==false||
+         !exactMail(paidMail,received)||paidMail._playerReplied!==true)continue;
+      var signer=findChar({id:p.actorId},g);
+      if(!signer||!local.mayFileOriginalOfficePayment(g,signer,p.task))continue;
+      bank=bank||officeReceiptIndex(g._publicTreasuryTransfers);
+      var paid=originalOfficePaymentWitness(g,p,signer,received,st,bank);
+      if(!officeFeedbackWitness(st,p,m,received,signer,recipient,paid))continue;
+      var key=JSON.stringify([mark.turn,mark.day]), group=groups.get(key);
+      if(group)group.count++;
+      else groups.set(key,{turn:mark.turn,day:mark.day,count:1});
+    }
+    return Array.from(groups.values()).sort((a,b)=>a.day-b.day||a.turn-b.turn).slice(-16);
   }
   function _oneOfficeMail(g,id) {
     var rows=_arr(g.letters).filter(m=>m?.id===id);
@@ -1768,6 +1823,7 @@
     commitments: commitments,
     ingest: ingest, owns: owns, defer: defer, flushDeferred: flushDeferred,
     social: social, advance: advance, deliverNativeOfficeRequests:deliverNativeOfficeRequests, planView: planView, playerRespond: playerRespond,
+    playerNativeOfficeClosureAnnals:playerNativeOfficeClosureAnnals,
     nativeOfficeRequestActionId:nativeOfficeRequestActionId,
     isNativeOfficeRequestLetter:isNativeOfficeRequestLetter,
     playerOfficeRequestCount: playerOfficeRequestCount, playerOfficeRequestProgress: playerOfficeRequestProgress,

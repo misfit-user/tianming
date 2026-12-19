@@ -639,6 +639,11 @@ async function fullNativeOfficeArrival(c,mode){
    };
  }
  const closeDay=arrival+30,manual=mode==='office-pay-receipt-close-direct';
+ const annal=mode==='office-pay-receipt-close-annal';
+ c.TMZhi ||= {__parts:{adaptChar:row=>row}};
+ const biography=vm.runInContext('(function(num,turnTag){'+src('ui/adapter/bio.js')+';return person;})',c)(String,String);
+ const readFact=(who=clerk)=>biography(who.name).personalAnnals.filter(x=>x.title==='公库请示·原案收悉');
+ if(annal)assert.equal(readFact().length,0,'dispatch is not actual receipt');
  let last;
  while(T.now(c.GM)<closeDay){
    last=await K.stepDay(c.GM,{silent:true,fromTimer:fail,skipMonthly:manual&&T.now(c.GM)===closeDay-1});
@@ -689,7 +694,7 @@ async function fullNativeOfficeArrival(c,mode){
    }
    return console.log('PASS late loss of original acknowledgement inside actual monthly filing rolls back closure and preserves the signed sent response',mode);
  }
- if(mode!=='office-pay-receipt-close-positive'){
+ if(mode!=='office-pay-receipt-close-positive'&&!annal){
    assert(ledger.advance(c.GM).ok);assert.equal(current().status,'in_transit');
    assert.equal(mail(number).length,0);assert.equal(feedback().deliveredDay,undefined);
    return console.log('PASS no closure via generic or native arrival without the exact signed original and real monthly due date',mode);
@@ -701,7 +706,65 @@ async function fullNativeOfficeArrival(c,mode){
  assert(mailAdapter.inbox().fresh.some(x=>x.id===number&&!x.out));
  assert(!mailAdapter.letter(number).can.reply);
  assert.equal(mailAdapter.letter(number).at,closeDay);
+ if(annal){
+   const view=readFact();
+   assert.equal(view.length,1,'the person who actually received the final original has a personal annal');
+   assert.equal(view[0].day,closeDay);assert.match(view[0].summary,/收悉不等于满意/);
+   assert(!JSON.stringify(view).includes(number));assert(!JSON.stringify(view).includes(player.name));
+   assert(!JSON.stringify(c.GM._personalAnnals||{}).includes(view[0].summary),'projection is not a second written story');
+   assert(!JSON.stringify(c.GM.shijiHistory||[]).includes(view[0].title),'no public historian copy');
+   const good=current().knowledge[clerk.id].lastMessageId;
+   current().knowledge[clerk.id].lastMessageId=receipt.id;
+   assert.equal(readFact().length,0);current().knowledge[clerk.id].lastMessageId=good;
+   c.GM._npcPlans.push(structuredClone(current()));assert.equal(readFact().length,0);c.GM._npcPlans.pop();
+   c.GM.documents[0].accessPolicy='ruler';assert.equal(readFact().length,0);delete c.GM.documents[0].accessPolicy;
+   const canvas=h('main'),listeners=new Map();
+   const node=(...args)=>Object.assign(h(...args),{addEventListener:no,remove:no,click:no});
+   let memo;
+   const wires={
+     h:node,replaceChildren:(el,...kids)=>el.replaceChildren(...kids),bus:{emit:no},
+     num:String,turnTag:String,pinned:()=>false,zhou:()=>node('span'),window:{addEventListener:no},
+     document:{body:node('body'),querySelector:()=>null},URL:{createObjectURL(blob){memo=blob.text();return 'fixture-biography';},revokeObjectURL:no},
+     setTimeout:no
+   };
+   const loadBio=vm.runInContext('(function('+Object.keys(wires).join(',')+'){'+src('ui/screens/bio.js')+';return createBio;})',c);
+   const game={bio:{person:biography,note:()=>''},on(k,f){listeners.set(k,f);}};
+   const screen=loadBio(...Object.values(wires))({root:canvas,game,profile:()=>({tier:'official'})});
+   screen.show(clerk.name,'career');
+   assert.match(text(canvas),/原案收悉/);
+   pick(canvas,n=>n.tag?.startsWith('button')&&text(n)==='导出').props.onclick();
+   assert.doesNotMatch(await memo,/原案收悉/,'actual biography TXT excludes private local annals');
+   ackUI.preview(true);listeners.get('view:changed')();assert.equal(readFact().length,0);
+   assert.doesNotMatch(text(canvas),/原案收悉/,'open biography refreshes when the actual View event changes');
+   ackUI.preview(false);listeners.get('view:changed')();assert.equal(readFact().length,1);
+   assert.match(text(canvas),/原案收悉/);
+   assert(c.TM.Player.possess(player.id).ok);
+   assert.equal(readFact().length,0);assert.equal(readFact(player).length,0,'outgoing awareness alone is not delivery');
+   assert(c.TM.Player.possess(clerk.id).ok);
+ }
  assert(await c.SaveManager.saveToSlot(1));assert(await c.SaveManager.loadFromSlot(1));
+ if(annal){
+   assert.equal(readFact().length,1,'native archive retains exact original receipt');
+   const publicCopy=c._buildSaveState({format:'project',prepare:false,detach:true});
+   assert(!JSON.stringify(publicCopy.gameState._npcActionState.receipts).includes('_nativeOfficeClosure'));
+   const payload=(await c.TM_SaveDB.load('slot_1')).gameState;
+   assert(JSON.stringify(payload.GM._npcActionState.receipts).includes('_nativeOfficeClosure'));
+   let exported;
+   c.TM.fileExport={async saveJsonParts(parts){exported=parts.join('');return {mode:'fixture-only'};}};
+   await c.SaveManager.exportSave(1);
+   const copied=JSON.parse(exported).gameState.GM;
+   assert(!JSON.stringify(copied._npcActionState.receipts).includes('_nativeOfficeClosure'));
+   assert.equal(JSON.stringify(copied._npcPlans),JSON.stringify(payload.GM._npcPlans));
+   const oldCopy=JSON.stringify({name:'旧副本',turn:c.GM.turn,gameState:payload});
+   for(const [idx,content] of [exported,oldCopy].entries()){
+     c.FileReader=class {readAsText(){this.onload({target:{result:content}});}};
+     assert(await c.SaveManager.importSave({},idx+2));
+     assert(await c.SaveManager.loadFromSlot(idx+2));assert.equal(readFact().length,0);
+   }
+   assert((await c.TM_SaveDB.save('slot_4',payload,{name:'旧副本',turn:c.GM.turn,type:'imported'})));
+   assert(await c.SaveManager.loadFromSlot(4));assert.equal(readFact().length,0,'archived old import cannot borrow native provenance');
+   assert(await c.SaveManager.loadFromSlot(1));assert.equal(readFact().length,1,'copying did not change the authoritative original');
+ }
  assert.equal(current().status,'done');assert.equal(feedback().deliveredDay,closeDay);
  assert((await K.stepDay(c.GM,{silent:true})).ok);assert.equal(mail(number).length,1);
  assert.equal(JSON.stringify(c.GM._publicTreasuryTransfers),bank);

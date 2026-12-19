@@ -178,7 +178,22 @@
     for(const t of rows(g?._edictTracker))for(const r of rows(t?.outcomes))
       if(configuredQuotaAudit(r))delete r._refereeReceipt.independent;
   }
-  function portableWorld(g,{retainConfiguredQuota=false,retainDayProject=false}={}){
+  // Keep the ordinary plan, mail and accounting. Only the proof for this
+  // owner's local biographical entry cannot be transferred as a copy.
+  function stripNativeOfficeAnnalProof(g){
+    const st=g?._npcActionState,receipts=st?.receipts;
+    if(!obj(receipts))return g;
+    let out=receipts;
+    for(const [id,row] of Object.entries(receipts)){
+      const mark=row?.officeAcknowledgementOriginal;
+      if(!obj(mark)||!Object.hasOwn(mark,'_nativeOfficeClosure'))continue;
+      if(out===receipts)out={...receipts};
+      const {_nativeOfficeClosure,...ordinary}=mark;
+      out[id]={...row,officeAcknowledgementOriginal:ordinary};
+    }
+    return out===receipts?g:{...g,_npcActionState:{...st,receipts:out}};
+  }
+  function portableWorld(g,{retainConfiguredQuota=false,retainDayProject=false,retainNativeOfficeAnnals=false}={}){
     if(!obj(g))return g;
     const localNote=r=>obj(r)&&(Object.hasOwn(r,'_refereeCloseout')||
       !retainDayProject&&Object.hasOwn(r,'_refereeDayCloseout'));
@@ -243,7 +258,7 @@
       }
       replace('_personalAnnals',annals);
     }
-    return out;
+    return retainNativeOfficeAnnals?out:stripNativeOfficeAnnalProof(out);
   }
   // This is an owner-only personal annal index. Neither court nor public
   // historian nor portable copies consume it. Text is reconstructed only
@@ -292,5 +307,5 @@
       global.TM.PoliticalActions?.hasRefereeCustody(p))out.add(p.sourceId+':0');
     return out;
   }
-  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,hasConfiguredQuotaAudit,withdrawConfiguredQuotaAudits,isCourierReply,isCourierReplyCue,restrictedActions,privateAnnal,stagePersonal,personalRetained,readPersonal,sourceIsUnrestricted};
+  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,stripNativeOfficeAnnalProof,hasConfiguredQuotaAudit,withdrawConfiguredQuotaAudits,isCourierReply,isCourierReplyCue,restrictedActions,privateAnnal,stagePersonal,personalRetained,readPersonal,sourceIsUnrestricted};
 })(typeof window!=='undefined'?window:globalThis);

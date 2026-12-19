@@ -128,6 +128,7 @@ export function person(name) {
         title: str(a.title) || '年谱记事',
         desc: str(a.summary) || (Array.isArray(a.entries) ? a.entries.map((e) => [str(e.title), str(e.text)].filter(Boolean).join('：')).join('；') : ''),
         key: true,
+        privateLocal: a.privateLocal === true,
         tag: '年谱'
       })))],
     personalAnnals: annals.map((a) => ({

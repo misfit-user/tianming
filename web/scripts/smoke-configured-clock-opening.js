@@ -1579,7 +1579,7 @@ async function run(mode){
  c.localStorage.setItem('tm_api',JSON.stringify(c.P.ai));
  assert(c.TM.AIConversation.bindPrimary(),'the real primary binding owns only the unit fixture');
  await until(()=>!/正在核对新局原档架/.test(c.TM.Referee.Turn.configuredRequest(()=>true).reason??''),'opening shelf read did not settle');
- let judge;
+ let judge,closeoutCalls=0,closeoutPrompts=0;
  c.fetch=async (url,req)=>{
    const asset=offlineAsset(url,req);if(asset)return asset;
    if(String(url)!=='https://offline.invalid/v1/chat/completions'||req?.redirect!=='error'){
@@ -1591,10 +1591,17 @@ async function run(mode){
    if(reviewGate)assert(!wire.includes(review.id)&&!wire.includes(review.notice.text)&&!wire.includes('待决弹章复核排期'));
    if(reviewRead)assert(!wire.includes(review.original.evidence)&&!wire.includes(review.id)&&!wire.includes('player-day-case-review:'));
    if(rejection)assert(!wire.includes(rejection.body)&&!wire.includes(rejection.reply)&&!wire.includes(rejection.first)&&!wire.includes('本地陈疏者'));
-   const ms=b.messages.filter(m=>m.role!=='system'),last=ms.findLast(m=>m.role==='tool');
+   const ms=b.messages.filter(m=>m.role!=='system');
+   const tools=(b.tools||[]).map(t=>t.function||t);
+   // Existing project fixtures already drive their own (including malformed)
+   // closeouts. The other fixed replies use real tool receipts from this
+   // wire, and can answer with both the last face and the separate closeout.
+   const collective=tools.find(t=>t.name==='recordDayCloseout')&&!tools.some(t=>/^advanceDay(School|Caravan)$/.test(t.name));
+   const toolFor=row=>ms.findLast(m=>m.tool_calls?.some(t=>t.id===row.tool_call_id))?.tool_calls.find(t=>t.id===row.tool_call_id);
+   const last=ms.findLast(m=>m.role==='tool'&&(!collective||toolFor(m)?.function.name!=='recordDayCloseout'));
    const messages=[{role:'user',text:ms[0].content}];
    if(last){
-     const call=ms.findLast(m=>m.tool_calls?.some(t=>t.id===last.tool_call_id))?.tool_calls.find(t=>t.id===last.tool_call_id);
+     const call=toolFor(last);
      assert(call,'actual provider body must retain its corresponding call');
      messages.push({role:'tool',results:[{name:call.function.name,content:last.content}]});
    }
@@ -1602,13 +1609,42 @@ async function run(mode){
    const stage=b.tools?.length?'referee-turn':field==='在办项目进度'?'referee-project-audit':
      field==='到期原提醒签收'?'referee-clock-review-audit':field==='原旨春市'?'referee-clock-market-audit':field==='原旨田赋免征'?'referee-clock-tax-audit':field==='义仓原案状态'?'referee-clock-granary-audit':field==='本期每科取士定额'?'referee-quota-audit':field==='原旨实拨赈银'?'referee-clock-relief-audit':field==='文职原任核册'?(ledger.arrivedDay!=null?'referee-clock-arrived-appointment-audit':'referee-clock-appointment-audit'):field==='原旨义仓开工'?'referee-clock-granary-start-audit':'referee-chronicle';
    let r;
-   try {r=judge({messages,tools:(b.tools||[]).map(t=>t.function||t)}, {id:stage});}
+   try {r=judge({messages,tools:collective?tools.filter(t=>t.name!=='recordDayCloseout'):tools}, {id:stage});}
    catch(error){
      if(!mode.startsWith('review-read-mixed-')&&!mode.startsWith('grant-day-arrival-')&&!rejection&&!appointment&&!newGranary&&!monthGrant)throw error;
      fixtureError??=error;
      return new Response('fixed fixture assertion failed',{status:400});
    }
-   const tool_calls=r.assistant.toolCalls.map(e=>({id:e.id,type:'function',function:{name:e.name,arguments:JSON.stringify(e.input)}}));
+   const outgoing=r.assistant.toolCalls.slice();
+   const reminder=collective&&ms.findLast(m=>m.role==='user'&&m.content.startsWith('【收工补交】'));
+   if(reminder){
+     closeoutPrompts++;
+     const ref=reminder.content.match(/matter 为 (p\/\d+\/closeout\/day-note)，receipts 仅用本窗原案回执 (r[1-9]\d*)。/);
+     assert(ref,'a receipt-only correction carries the current signed case ID without an additional original');
+     if(mode==='official-tax-closeout-retry'){
+       outgoing.push({id:'corrected-day-closeout-'+(++closeoutCalls),name:'recordDayCloseout',input:{matter:ref[1],receipts:[ref[2]]}});
+     }else if(mode==='official-tax-closeout-repeat'){
+       outgoing.push({id:'do-not-replay-tax',name:'applyDayLandTax',input:{matter:'p/1/fiscal/day-land-tax'}});
+     }
+   }
+   if(collective&&!reminder&&outgoing.some(t=>t.name==='closeMatter'&&/\/facet\/day-[0-4]$/.test(t.input?.matter||''))){
+     const completed=ms.flatMap(row=>{
+       if(row.role!=='tool')return [];
+       const spec=toolFor(row)?.function,id=row.content.match(/^【回执 (r[1-9]\d*)/)?.[1];
+       return spec&&id?[{name:spec.name,input:JSON.parse(spec.arguments),id}]:[];
+     });
+     const faces=completed.filter(x=>x.name==='closeMatter'&&/\/facet\/day-[0-4]$/.test(x.input?.matter||''));
+     if(faces.length===4&&!/tax-closeout-(missing|retry|repeat)$/.test(mode)){
+       const originals=completed.filter(x=>/^(acknowledgeDayReview|deferDayGranary|applyDayLandTax|openDaySpringMarket|fundDayRelief|verifyDayCivilAppointment|startDayGranary|applyDayQuota)$/.test(x.name));
+       const shape=tools.find(t=>t.name==='recordDayCloseout').parameters.properties.receipts;
+       assert.equal(originals.length,shape.minItems,'the fixed lane can only cite real already received case receipts');
+       const next=outgoing.find(t=>t.name==='closeMatter');
+       outgoing.push({id:'day-closeout-'+(++closeoutCalls),name:'recordDayCloseout',
+         input:{matter:next.input.matter.split('/facet/')[0]+'/closeout/day-note',
+           receipts:mode==='official-tax-closeout-wrong'?[faces[0].id]:originals.map(x=>x.id)}});
+     }
+   }
+   const tool_calls=outgoing.map(e=>({id:e.id,type:'function',function:{name:e.name,arguments:JSON.stringify(e.input)}}));
    return new Response(JSON.stringify({choices:[{finish_reason:tool_calls.length?'tool_calls':'stop',message:{content:r.text,tool_calls}}]}),
      {status:200,headers:{'content-type':'application/json'}});
  };
@@ -2683,10 +2719,11 @@ async function run(mode){
      name+'田赋按原旨全免：第 '+initial+' 日起，至第 '+(initial+30)+' 日恢复原规；未拨款。';
    const acts=[['inspectDayLandTax',{matter}],['applyDayLandTax',{matter}],...
      c.TM.Referee.Intake.dayFacets.map((_,i)=>['closeMatter',{matter:'p/1/facet/day-'+i,account:'本面只核日窗，不追加政务事实'}])];
-   let receipt,step=0;
+   let receipt,step=0,taxAudits=0,stories=0;
    const answer=(text,toolCalls=[])=>({ok:true,text,assistant:{role:'assistant',text,toolCalls}});
    judge=(packet,opts)=>{
      if(opts.id==='referee-clock-tax-audit'){
+       taxAudits++;
        const data=JSON.parse(packet.messages[0].text);receipt=data.receipt;
        assert.equal(c.GM.fiscalConfig.taxPolicies[0].sourceId,'edict:'+edict.id);
        assert.deepEqual(calc(),[0,...base.slice(1)]);
@@ -2694,26 +2731,57 @@ async function run(mode){
        return answer(JSON.stringify({accept:true,receipt}));
      }
      if(opts.id==='referee-chronicle'){
+       stories++;
        assert.deepEqual(JSON.parse(packet.messages[0].text),{turn:1,rows:[{id:receipt,fact}]});
        return answer(JSON.stringify({order:[receipt],style:'annal'}));
      }
      const next=acts[step++];
      return next?answer('',[{id:'author-land-'+step,name:next[0],input:next[1]}]):answer('仅核实原田赋。');
    };
-   if(mode==='official-tax-final'){
+   if(mode==='official-tax-final'||mode==='official-tax-closeout-canonical'){
      const save=db.saveManyAtomic;
      db.saveManyAtomic=function(...args){
-       for(const row of args[0])maps(row.gameState.GM).taxAuthorityFactionId='other-faction';
+       for(const row of args[0]){
+         if(mode==='official-tax-final')maps(row.gameState.GM).taxAuthorityFactionId='other-faction';
+         else {
+           const note=row.gameState.GM._aiMemory.find(n=>n?._refereeDayCloseout?.kind==='land-tax')._refereeDayCloseout;
+           assert.match(note.recordedBy,/^r[1-9]\d*$/);
+           note.recordedBy='r999';
+         }
+       }
        return save.apply(this,args);
      };
    }
    await desk.click(page,label);
    const pair=await read();assert.equal(unexpected,0);
+   assert.equal(taxAudits,1,'the one bounded reminder does not replay the original writer');
+   if(mode.startsWith('official-tax-closeout-')&&!mode.endsWith('-retry')){
+     assert(receipt,'the actual original has a distinct independent audit before the failed closeout');
+     assert.equal(stories,mode.endsWith('-canonical')?1:0);
+     assert.equal(pair.slice(0,2).filter(Boolean).length,0,'no actual dual-slot seal without the exact current-case closeout');
+     assert.equal(closeoutCalls,mode.endsWith('-wrong')||mode.endsWith('-canonical')?1:0);
+     assert.equal(closeoutPrompts,mode.endsWith('-canonical')?0:1);
+     assert.equal(c.GM.fiscalConfig.taxPolicies?.length||0,0);
+     assert.equal(amounts(c.GM),before);
+     assert(!c.GM._aiMemory?.some(n=>n?._refereeDayCloseout));
+     assert.equal(c.GM.clock.lastInferenceDay,0);
+     assert.equal(c.GM.edicts.find(e=>e.id===edict.id).status,'promulgated');
+     desk.show();assert(desk.select(desk.last(),'普通推演'),'an unconfirmed trial cannot block the normal desk action');
+     assert((await K.stepDay(c.GM,{silent:true,hasKey:false})).ok);
+     assert.equal(T.now(c.GM),initial+1);
+     return console.log('PASS lacking the current audited receipt rolls back the true official tax window',mode);
+   }
    if(mode==='official-tax-final'){
      assert.deepEqual(pair.slice(0,2),[null,null]);assert.equal(c.GM.fiscalConfig.taxPolicies?.length||0,0);
      assert.equal(amounts(c.GM),before);return console.log('PASS final detached tax authority changes stop the real seal',mode);
    }
    assert.deepEqual(clocks(pair[0]),[1,initial,initial,1]);assert.deepEqual(pair[0].gameState,pair[1].gameState);
+   for(const row of pair.slice(0,2)){
+     const note=row.gameState.GM._aiMemory.find(x=>x._refereeDayCloseout?.kind==='land-tax')._refereeDayCloseout;
+     assert.equal(note.receipt,receipt);assert.match(note.recordedBy,/^r[1-9]\d*$/);
+     assert(![receipt,...note.checked].includes(note.recordedBy));
+   }
+   assert.equal(closeoutCalls,1);assert.equal(closeoutPrompts,mode.endsWith('-retry')?1:0);assert.equal(stories,1);
    assert.equal(amounts(c.GM),before);
    const q=c.GM.fiscalConfig.taxPolicies[0];
    assert.deepEqual([...q.taxIds],['land_silver']);assert.deepEqual([...q.regionKeys],[region,tile]);
@@ -4479,6 +4547,12 @@ async function run(mode){
    }
    await desk.click(page,label);assert.equal(unexpected,0,JSON.stringify(outOfScope));
    const [mirror,primary]=await read();
+   if(mode==='tax-closeout-missing'){
+     assert(receipt);
+     assert.equal(Number(!!mirror)+Number(!!primary),0,'known audited tax may not seal without an explicit case closeout');
+     assert.equal(c.GM.fiscalConfig.taxPolicies?.length||0,0);
+     return console.log('PASS compact ordinary opening refuses a missing actual closeout');
+   }
    if(['tax-denied','tax-canonical','tax-late-private','tax-annal-missing','tax-annal-wrong'].includes(mode)){
      assert(wires>=3);assert.equal(mirror,null);assert.equal(primary,null);
      assert.equal(c.GM.fiscalConfig.taxPolicies?.length||0,0);assert.equal(amounts(c.GM),before);assert.equal(archives().length,0);

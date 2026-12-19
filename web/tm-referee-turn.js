@@ -933,7 +933,7 @@
       row?._refereeDayCloseout?.campaign===seal.campaign&&row._refereeDayCloseout.sequence===seal.sequence);
     return rows.length===1&&JSON.stringify(rows[0])===JSON.stringify(note);
   }
-  function appendDayNote(ref,win,proof,checked) {
+  function appendDayNote(ref,win,proof,checked,witness) {
     const g=ref.g,prior=g._aiMemory;
     if(prior!=null&&!Array.isArray(prior))
       throw message('REFEREE_MEMO_INVALID','原记忆册格式不符，日窗未封存。');
@@ -944,6 +944,7 @@
       text,content:text,_refereeDayCloseout:Object.freeze({schema:1,campaign:ref.campaign,
         timeline:ref.timeline,sequence,fromDay:win.fromDay,toDay:win.toDay,kind:proof.kind,
         matter:proof.matter,receipt:proof.receipt,checked:Object.freeze(checked),
+        ...(witness?{recordedBy:witness}:{}),
         ...(proof.pairedReview?{pairedReview:Object.freeze(proof.pairedReview)}:{}),
         ...(proof.pairedConstruction?{pairedConstruction:Object.freeze(proof.pairedConstruction)}:{})})});
     if(bank.some(row=>row?.id===note.id||own(row)&&row._refereeDayCloseout.sequence===sequence))
@@ -987,7 +988,6 @@
     const lane=project?.type==='商队'?{kind:'caravan',title:'商队',inspect:'inspectDayCaravan',advance:'advanceDayCaravan'}:
       {kind:'school',title:'学堂',inspect:'inspectDaySchool',advance:'advanceDaySchool'};
     const matter=project?'p/'+ref.turn+'/project/day-'+lane.kind:null;
-    const closeout=project?'p/'+ref.turn+'/closeout/day-note':null;
     const reminder=review?'p/'+ref.turn+'/review/day-due':null;
     const building=granary?'p/'+ref.turn+'/construction/day-defer':null;
     const taxMatter=landRelief?'p/'+ref.turn+'/fiscal/day-land-tax':null;
@@ -999,8 +999,7 @@
     const readFact=review?'原提醒已阅：原定第 '+review.day+' 日，实到第 '+review.resolvedDay+' 日；不处置原案。':null;
     const faces=R.Intake.dayFacets.map((name,i)=>({id:'p/'+ref.turn+'/facet/day-'+i,title:'日窗·'+name,kind:'facet',known:true}));
     const actualCases=[
-      ...(project?[{id:matter,title:'本方在办'+lane.title,kind:'project',known:true,important:true},
-        {id:closeout,title:'收工记要',kind:'closeout',known:true,important:true}]:[]),
+      ...(project?[{id:matter,title:'本方在办'+lane.title,kind:'project',known:true,important:true}]:[]),
       ...(review?[{id:reminder,title:'到期原提醒',kind:'review',known:true,important:true}]:[]),
       ...(granary?[{id:building,title:'本方原颁义仓缓办',kind:'construction',known:true,important:true}]:
         landRelief?[{id:taxMatter,title:'本方一州原旨免田赋',kind:'fiscal',known:true,important:true}]:
@@ -1009,9 +1008,18 @@
         dayRelief?[{id:reliefMatter,title:'本方太仓赈款原诏',kind:'fiscal',known:true,important:true}]:
         dayOffice?[{id:appointmentMatter,title:'本方已颁文职原任核册',kind:'office',known:true,important:true}]:
         granaryStart?[{id:granaryStartMatter,title:'本方已颁原旨义仓开工',kind:'construction',known:true,important:true}]:[])];
-    const docket=R.Docket.create([...faces,...actualCases]);
+    const closeout=actualCases.length?'p/'+ref.turn+'/closeout/day-note':null;
+    const docket=R.Docket.create([...faces,...actualCases,...(closeout?
+      [{id:closeout,title:'收工记要',kind:'closeout',known:true,important:true}]:[])]);
     const allowed=new Set(faces.map(x=>x.id)),scope={phase:'running',audited:false,reviewAudited:false,auditFailed:false};
-    const faceReceipts=new Map();
+    const faceReceipts=new Map(),caseReceipts=new Map();
+    const receiptId=id=>typeof id==='string'&&/^r[1-9]\d{0,9}$/.test(id);
+    function closeAudited(id,receipt,account){
+      if(!receiptId(receipt)||caseReceipts.has(id))return {ok:false,reason:'没有该案唯一的审核回执。'};
+      const closed=docket.close(id,{account});
+      if(closed.ok)caseReceipts.set(id,receipt);
+      return closed;
+    }
     clockTurns.set(ctx,scope);
     const covered='本面只核日窗，不追加政务事实';
     const shape=properties=>({type:'object',additionalProperties:false,required:Object.keys(properties),properties});
@@ -1040,7 +1048,7 @@
           scope.auditFailed=true;
           return invalid('独立核账未认可原回执，日窗不封存。');
         }
-        const result=docket.close(matter,{account:a.account});
+        const result=closeAudited(matter,original.receipt,a.account);
         scope.audited=result.ok===true;
         return result;
       }};
@@ -1064,21 +1072,21 @@
           phase.projectProof=out.proof;scope.writeRound=step.round;
           return {ok:true,changed:true,text:api.trialFact(proof()),matters:[matter]};
         }});
-      const count=review?2:1;
-      tools.push({name:'recordDayCloseout',description:lane.title+'已另行核账、五面已核阅'+
-          (review?'且原提醒独立核准后，交这两个不同的原回执号。':'之后，交这一窗唯一核准的原回执号。')+'不得引前情或写自由事实。',
+    }
+    if(closeout){
+      const count=actualCases.length;
+      tools.push({name:'recordDayCloseout',description:'先分别完成五面和所列原案；随后只交本窗所有独立核准的原案回执，不引前情或写自由事实。',
         parameters:shape({matter:str,receipts:{type:'array',items:str,minItems:count,maxItems:count}}),
-        handler(a){
+        handler(a,step){
           current(ctx);
-          const projectReceipt=proof()?.receipt,reviewReceipt=phase.reviewStamp?.receipt;
-          if(a.matter!==closeout||!scope.audited||scope.closeout||!projectReceipt||
-             !Array.isArray(a.receipts)||a.receipts.length!==count||!a.receipts.includes(projectReceipt)||
-             review&&(!scope.reviewAudited||!reviewReceipt||reviewReceipt===projectReceipt||!a.receipts.includes(reviewReceipt))||
-             faces.some(row=>docket.get(row.id)?.status!=='closed'))
-            return invalid('须先核齐五面及所列实账，只交本次分别独立核准的原回执号。');
+          const expected=actualCases.map(row=>caseReceipts.get(row.id)),offered=new Set(Array.isArray(a.receipts)?a.receipts:[]);
+          const checks=[...faceReceipts.values(),...expected,step.receiptId];
+          if(a.matter!==closeout||scope.closeout||scope.auditFailed||faceReceipts.size!==faces.length||
+             !checks.every(receiptId)||new Set(checks).size!==checks.length||
+             a.receipts?.length!==count||offered.size!==count||!expected.every(id=>offered.has(id)))
+            return invalid('须先核齐五面及各案，只交本次分别独立核准的原案回执号。');
           const result=docket.close(closeout,{account:'只收已核原回执'});
-          if(result.ok)scope.closeout={matter:proof().matter,receipt:projectReceipt,
-            ...(review?{pairedReview:{matter:reminder,receipt:reviewReceipt}}:{})};
+          if(result.ok)scope.closeout=Object.freeze({witness:step.receiptId});
           return result;
         }});
     }
@@ -1105,7 +1113,7 @@
             scope.auditFailed=true;
             return invalid('独立核对未认可提醒签收，本日窗不封存。');
           }
-          const result=docket.close(reminder,{account:readFact});
+          const result=closeAudited(reminder,stamp.receipt,readFact);
           scope.reviewAudited=result.ok===true;
           return result.ok?{ok:true,changed:true,text:readFact,matters:[reminder]}:result;
         }});
@@ -1133,7 +1141,7 @@
             scope.auditFailed=true;
             return invalid('独立核对未认可原缓办回执，不封存。');
           }
-          const result=docket.close(building,{account:out.text});
+          const result=closeAudited(building,phase.granaryReceipt,out.text);
           scope.audited=result.ok===true;
           return result.ok?{ok:true,changed:true,text:out.text,matters:[building]}:result;
         }});
@@ -1209,7 +1217,7 @@
         if(!acceptedReceiptCheck(reply,phase[stamp])){
           scope.auditFailed=true;return invalid('独立核对未认可原旨回执，不封存。');
         }
-        const result=docket.close(matter,{account:out.text});scope.audited=result.ok===true;
+        const result=closeAudited(matter,phase[stamp],out.text);scope.audited=result.ok===true;
         return result.ok?{ok:true,changed:true,text:out.text,matters:[matter]}:result;
       }});
     }
@@ -1236,7 +1244,7 @@
           if(!acceptedReceiptCheck(reply,p.receipt)){
             scope.auditFailed=true;return invalid('独立核对未认可取士原回执，不封存。');
           }
-          const closed=docket.close(quotaMatter,{account:fact});
+          const closed=closeAudited(quotaMatter,p.receipt,fact);
           scope.audited=closed.ok===true;
           return closed.ok?{ok:true,changed:true,text:fact,matters:[quotaMatter]}:closed;
         }});
@@ -1274,8 +1282,12 @@
     const recaps=[remembered,recalled].filter(Boolean).join('\n');
     const judge=R.createRun({docket,tools,call:send,signal:ref.signal,
       callOptions:{id:'referee-turn',maxTokens:900},limits:{calls:14,tokens:20000,ms:4*60*1000},
+      ...(closeout?{closeoutCorrection:{id:closeout,tool:'recordDayCloseout',
+        ready:()=>!scope.auditFailed&&caseReceipts.size===actualCases.length&&faceReceipts.size===faces.length,hint:()=>
+        '【收工补交】已核各案，不重办。若确认提交，只调用一次 recordDayCloseout，matter 为 '+closeout+
+        '，receipts 仅用本窗原案回执 '+actualCases.map(row=>caseReceipts.get(row.id)).join('、')+'。否则直接结束。'}}:{}),
       gate:()=>{beforeWire();if(scope.auditFailed)throw message('REFEREE_INCOMPLETE','本日窗的独立核对未通过，不封存。');return '';},
-      system:project&&review?'只核已走日窗、这项公开学堂和这条到期原提醒。学堂先 inspectDaySchool、另轮 advanceDaySchool，再另轮用正式回执原文 closeMatter 独立核账。原提醒先 inspectDayReview，另轮 acknowledgeDayReview 独立核对，只记签收，不判案。五面各用 closeMatter 和固定核阅语「'+covered+'」。全部核齐后用 recordDayCloseout 交两个各自独立核准的原回执号。两个都要核完，不得造新事项、不完工、不拨款。':
+      system:(project&&review?'只核已走日窗、这项公开学堂和这条到期原提醒。学堂先 inspectDaySchool、另轮 advanceDaySchool，再另轮用正式回执原文 closeMatter 独立核账。原提醒先 inspectDayReview，另轮 acknowledgeDayReview 独立核对，只记签收，不判案。五面各用 closeMatter 和固定核阅语「'+covered+'」。全部核齐后用 recordDayCloseout 交两个各自独立核准的原回执号。两个都要核完，不得造新事项、不完工、不拨款。':
         project?'你只核已经走过的日窗及唯一已确认的公开'+lane.title+'。此案先 '+lane.inspect+'，另轮 '+lane.advance+
         '，再另轮用原回执文字 closeMatter。其余五面用 closeMatter 和固定核阅语「'+covered+'」。五面和'+lane.title+
         '核完后，务必另用 recordDayCloseout 在收工件引用独立核准的'+lane.title+'回执号。不可新增其他政务、完工、拨款。':
@@ -1287,14 +1299,18 @@
           '只核已经走过的日窗及本位已颁的一项同地文职原任。')+'先 inspectDayCivilAppointment，另轮 verifyDayCivilAppointment；不得重任、代署、调职、拨款或代造抵任。五面用 closeMatter 和固定核阅语「'+covered+'」。':
         dayQuota?'只核已走日窗和本位已颁每科取士原诏。先 inspectDayQuota，另轮 applyDayQuota，只记原额新额，不开科、不录取。五面用 closeMatter 和固定核阅语「'+covered+'」。':
         granaryStart?'只核已走日窗与原旨定银、定工期的一件义仓。先 inspectDayGranaryStart，另轮 startDayGranary；只报实际付银与立项，未开仓、未完工。五面用 closeMatter 和固定核阅语「'+covered+'」。':
-        granary?'只核已走日窗和本位已颁的义仓缓办原案。先 inspectDayGranary，另轮 deferDayGranary，只记缓办。不建设、不拨款，其他五面用 closeMatter 和固定核阅语「'+covered+'」。':'你只核已经走过的日窗。本窗没有政令、人物、账目或新事实可供裁断；如有前窗记要，只作过去事实参阅。五个面分别用 closeMatter 和固定核阅语「'+covered+'」收束。不可报告天下无事或已办理其他政务。',
+        granary?'只核已走日窗和本位已颁的义仓缓办原案。先 inspectDayGranary，另轮 deferDayGranary，只记缓办。不建设、不拨款，其他五面用 closeMatter 和固定核阅语「'+covered+'」。':'你只核已经走过的日窗。本窗没有政令、人物、账目或新事实可供裁断；如有前窗记要，只作过去事实参阅。五个面分别用 closeMatter 和固定核阅语「'+covered+'」收束。不可报告天下无事或已办理其他政务。')+(closeout&&!project?
+        '各原案与五面核毕后，用 recordDayCloseout 只交本窗独立核准的原案回执；不引五面回执、前情或拟定事实。':''),
       firstMessage:'已走日序 '+win.fromDay+' 至 '+win.toDay+'，原回合 '+win.turn+'。'+
         (recaps?'\n'+recaps+'\n':'')+(project&&review?'只核这五面、一项原在办学堂和一条到期原提醒：':project?'只核这五面和一份原在办'+lane.title+'：':review?'只核这五面和一条到期原提醒：':granary?'只核这五面和一项原义仓缓办：':landRelief?'只核这五面和一项本方原定田赋减免：':springMarket?'只核这五面和一项原旨春市：':dayQuota?'只核这五面和一项原旨取士定额：':dayRelief?'只核这五面和一项原旨太仓赈款：':dayOffice?'只核这五面和一项已颁原文职任命：':granaryStart?'只核这五面和一项原旨确定的义仓营造：':'只核这五个面：')+'\n'+docket.render()});
     let answer;
     try{answer=await judge.go();}catch(error){throw wireError||error;}
     if(wireError)throw wireError;
     beforeWire();
-    if(answer?.stop?.reason!=='done'||docket.summary().closed!==faces.length+actualCases.length||project&&(!scope.audited||!scope.closeout)||
+    if(answer?.stop?.reason==='closeout-unverified')
+      throw message('REFEREE_MEMO_UNVERIFIED','原案已核，但未交可核收工回执，本日窗未提交；原案仍可走普通推演。');
+    if(answer?.stop?.reason!=='done'||docket.summary().closed!==faces.length+actualCases.length+(closeout?1:0)||
+       closeout&&!scope.closeout||project&&!scope.audited||
        review&&(!scope.reviewAudited||!phase.reviewStamp)||granary&&(!scope.audited||!phase.granaryReceipt)||landRelief&&(!scope.audited||!phase.landTaxReceipt)||springMarket&&(!scope.audited||!phase.marketReceipt)||
        dayQuota&&(!scope.audited||!phase.quotaProof)||dayRelief&&(!scope.audited||!phase.reliefReceipt||!phase.reliefProof)||
        dayOffice&&(!scope.audited||!phase.officeReceipt||!phase.officeProof)||
@@ -1366,7 +1382,8 @@
         boundary:rollover.day,day:win.toDay,sequence:win.inferenceSeq+1,month:rollover.month,monthReceipt:rollover.receipt});
       ref.g._refereeMonthSchoolCarry=scope.schoolCarry;
     }
-    const source=project?{kind:lane.kind,...scope.closeout}:review?{kind:'review',matter:reminder,receipt:phase.reviewStamp.receipt}:
+    const source=project?{kind:lane.kind,matter,receipt:proof().receipt,
+      ...(review?{pairedReview:{matter:reminder,receipt:phase.reviewStamp.receipt}}:{})}:review?{kind:'review',matter:reminder,receipt:phase.reviewStamp.receipt}:
       granary?{kind:'granary-deferred',matter:building,receipt:phase.granaryReceipt}:
       landRelief?{kind:'land-tax',matter:taxMatter,receipt:phase.landTaxReceipt}:
       springMarket?{kind:'spring-market',matter:marketMatter,receipt:phase.marketReceipt}:
@@ -1387,7 +1404,7 @@
     if(chosen.nativeSalary)scope.salary=R.PublicHistory.stageNativeSalary(ref.g,win,chosen.rolled,chosen.nativeSalary);
     if(chosen.nativeCentral)scope.central=R.PublicHistory.stageNativeCentralMonth(ref.g,win,chosen.rolled,chosen.nativeCentral);
     if(chosen.nativeMint)scope.mint=R.PublicHistory.stageNativeMintMonth(ref.g,win,chosen.rolled,chosen.nativeMint);
-    scope.note=appendDayNote(ref,win,source,checked);
+    scope.note=appendDayNote(ref,win,source,checked,scope.closeout?.witness);
     if(landRelief||springMarket){
       scope.civilAnnal=R.PublicHistory.stageNativeCivilAnnal(ctx,source.kind,(landRelief||springMarket).edict,
         win,source.matter,source.receipt);

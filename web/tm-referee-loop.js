@@ -489,10 +489,18 @@
     }
 
     // ─── 收工闸：模型想收工 ───
+    var correctionUsed=false;
     function gateFinish(before) {
-      if (!docket.remaining().length) return finish('done');
+      var remaining=docket.remaining(),correction=opts.closeoutCorrection;
+      if (!remaining.length) return finish('done');
+      if(correction&&remaining.length===1&&remaining[0].kind==='closeout'&&remaining[0].id===correction.id&&correction.ready()){
+        if(correctionUsed)return finish('closeout-unverified');
+        correctionUsed=true;
+        note('closeout-correction',correction.hint());
+        return account(before,false);
+      }
       var held = [], deferred = [];
-      docket.remaining().forEach(function(item) {
+      remaining.forEach(function(item) {
         var r = docket.block(item.id);
         (r.deferred ? deferred : held).push(r.item);
       });
@@ -514,6 +522,12 @@
       conversation.messages.push(a);
       var before = docket.moves(), wrote = false;
       emit('answer', { round: state.rounds, calls: a.toolCalls.length, stop: res.stop });
+      if(correctionUsed&&(a.toolCalls.length!==1||a.toolCalls[0].name!==opts.closeoutCorrection.tool)){
+        if(a.toolCalls.length)conversation.messages.push({role:'tool',results:a.toolCalls.map(function(call){
+          return notRun(call,'这次只补交原收工回执，未执行其它调用。').result;
+        })});
+        return finish('closeout-unverified');
+      }
       if (a.toolCalls.length) {
         var results = [];
         for (var i = 0; i < a.toolCalls.length; i++) {
@@ -532,6 +546,7 @@
           if (r.wrote) wrote = true;
         }
         conversation.messages.push({ role: 'tool', results: results });
+        if(correctionUsed)return finish(signal.aborted?'aborted':docket.remaining().length?'closeout-unverified':'done');
         var stop = account(before, wrote);
         if (stop) return stop;
         return signal.aborted ? finish('aborted') : null;
@@ -730,6 +745,7 @@
     async function onFailure(res, signal) {
       var e = res.error || {}, code = e.code, before = docket.moves();
       if (code === 'aborted' || signal.aborted) return finish('aborted');
+      if(correctionUsed){paid(res);return finish('closeout-unverified');}
       if (code === 'ai-text-truncated') {
         paid(res);
         if (e.contextFull) return compactAndRetry('truncated-context-full');
@@ -814,7 +830,7 @@
           var over = replaying() ? null : overLimit();
           if (over) return limitStop(over);
           flushNotes();
-          var held = await manageContext(signal);
+          var held = correctionUsed ? null : await manageContext(signal); // The correction cannot buy a separate summary call.
           if (held) return held;
           flushNotes(); // 压前情当中新添的提醒（续办写摘要那一次对不上日志）接在这次要发的最后一条后面
           ended = loggedEnd(); // 子裁判原来写完摘要就停了
@@ -905,7 +921,7 @@
   }
 
   // 这几种停了就了了：再 go 不再调模型
-  var FINAL = { done: 1, wrapped: 1, undone: 1 };
+  var FINAL = { done: 1, wrapped: 1, undone: 1, 'closeout-unverified': 1 };
   var STOP_TEXT = {
     done: '案单已办完',
     wrapped: '就此收束',

@@ -20,7 +20,7 @@ function protectedState(){
 setTimeout(()=>{try{
   assert.strictEqual(c.GM.turn,1,'opening must not advance the turn');
   assert.strictEqual(calls,0,'opening must not execute renli satisfaction settlement');
-  for(const expected of sc.classes)assert.strictEqual(c.GM.classes.find(x=>x.name===expected.name).satisfaction,expected.satisfaction,'opening must preserve scenario satisfaction: '+expected.name);
+  for(const expected of sc.classes.filter(x=>!x.faction||x.faction==='明朝廷'))assert.strictEqual(c.GM.classes.find(x=>x.name===expected.name).satisfaction,expected.satisfaction,'opening must preserve scenario satisfaction: '+expected.name);
   const before=protectedState();c.TM.Renli.prime(c.GM,c.P);c.TM.Renli.prime(c.GM,c.P);
   assert.strictEqual(protectedState(),before,'repeated opening prime must not settle population, policy duration, soil, treasury, classes or correspondence');
   assert(Object.values(c.GM.renli.byRegion).some(x=>x.ready && x.grainOutput>=0),'opening still derives the seeded local role/grain view');

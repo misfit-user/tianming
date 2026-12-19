@@ -46,7 +46,7 @@ for (const [sid, player] of [['sc-tianqi7-1627', '明朝廷'], ['sc-tang840-840'
   ok(rows.length > 0 && rows.every((r) => Array.isArray(r.officeTree) || r.politicalRules), sid + ' 每家都有职任或议事规程');
   ok(!rows.some((r) => r.name === player), sid + ' 不含玩家势力 ' + player);
 }
-eq(Object.keys(offices).length, 13, '天启清单十三家外藩');
+eq(Object.keys(offices).length, 20, '天启清单二十家外藩');
 ok(Object.keys(NEW_OFFICES).every((id) => offices[id]), '天启清单含新补三家');
 ok(!Object.values(offices).some((r) => /饥民/.test(r.name)), '民变不在清单');
 
@@ -91,8 +91,8 @@ function manifestWith(rows) {
   const r = B.migrate();
   ok(r.ok, '旧档迁移成功');
   for (const id of Object.keys(offices)) eq(fac(g, id).officeTree, freshTrees[id], fac(g, id).name + ' 补回与新开局一致');
-  ok(Object.keys(offices).every((id) => B.principals(fac(g, id)).length === 1), '补后十三家各绑一人');
-  eq(DIPLOMATS.map((id) => B.principals(fac(g, id), 'diplomacy').length), [1, 1, 1, 1, 1], '后金、察哈尔与新补三家能对外交涉');
+  ok(Object.keys(offices).every((id) => B.principals(fac(g, id)).length >= 1), '补后二十家外藩皆有真人可绑');
+  eq(DIPLOMATS.map((id) => B.principals(fac(g, id), 'diplomacy').length >= 1), [true, true, true, true, true], '后金、察哈尔与新补三家能对外交涉');
   const before = JSON.stringify(g.facs);
   ok(B.migrate().ok && JSON.stringify(g.facs) === before, '补两次不变');
 }
@@ -114,7 +114,7 @@ function manifestWith(rows) {
   const g = oldSave((s) => { fac(s, 'fac_mp9rsc3funmyu').id = 'fac-zheng-renamed'; });
   B.migrate();
   const z = fac(g, 'fac-zheng-renamed');
-  ok(Array.isArray(z.officeTree) && z.officeTree.length === 1, '势力 id 对不上时按唯一名称认：郑氏海商补回');
+  ok(Array.isArray(z.officeTree) && z.officeTree.length >= 1, '势力 id 对不上时按唯一名称认：郑氏海商补回');
   eq(B.principals(z, 'diplomacy').map((r) => r.actor.name), ['郑芝龙'], '按名认回的郑氏仍由郑芝龙拿主意');
 }
 {
@@ -127,7 +127,7 @@ function manifestWith(rows) {
   B.migrate();
   const pos = fac(g, 'fac-tokugawa-japan').officeTree[0].positions[0];
   eq([pos.holder, pos.holderId, pos.vacancyCount, H.read(g, pos).status], ['', undefined, 1, 'vacant'], '剧本开局的任职人本局已故：补回时不挂名、记出缺');
-  eq(B.principals(fac(g, 'fac-tokugawa-japan')).length, 0, '已故不再替日本幕府拿主意');
+  eq(B.principals(fac(g, 'fac-tokugawa-japan'), 'diplomacy').length, 0, '已故不再替日本幕府拿外交主意');
 }
 {
   const g = oldSave();

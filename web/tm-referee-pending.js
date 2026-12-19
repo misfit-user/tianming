@@ -21,7 +21,10 @@
     if(!obj(a))return false;
     const censusAlias=treasuryRegion===true&&Number.isSafeInteger(a.hidden)&&a.hidden>=0&&a.hidden===a.hiddenCount;
     const visible=treasuryRegion===true?(a.hidden==null||a.hidden===false||censusAlias):!a.hidden;
-    return visible&&a.public!==false&&!a.isHidden&&!a._hidden&&!a.private&&!a._private&&!a.secret&&!a._secret&&!a.screened&&
+    // 人物档案的 secret 是生平隐秘文本，不等于隐私/保密实体旗标（仍拦截 secret:true、_secret、visibility:'secret'）。
+    const bioSecret=typeof a.secret==='string'&&a.secret!=='true'&&(a.alive!==undefined||a.faction!==undefined);
+    const secretFlag=!bioSecret&&!!a.secret;
+    return visible&&a.public!==false&&!a.isHidden&&!a._hidden&&!a.private&&!a._private&&!secretFlag&&!a._secret&&!a.screened&&
       (a.visibility===undefined||a.visibility==='public')&&(a.audience===undefined||a.audience==='public');
   }
   function affiliated(a,f){

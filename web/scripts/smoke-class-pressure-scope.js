@@ -9,9 +9,10 @@ for(const file of ['tm-engine-constants.js','tm-class-engine.js','tm-party-class
 }
 const copy=x=>JSON.parse(JSON.stringify(x));
 const sc=JSON.parse(fs.readFileSync(path.join(repo,'scenarios/天启七年·九月（官方）.json'),'utf8'));
+const mingClasses=()=>copy(sc.classes).filter(x=>!x.faction||x.faction==='明朝廷').map(x=>{const y=copy(x);delete y.faction;delete y.factionId;return y;});
 function scan(g){c.GM=g;return c.TM.SocialPoliticalSignals.scanRuntimePressures(g,{source:'scope-smoke',turn:g.turn});}
 function names(s){return Array.from(s.affectedClasses,x=>x.name).sort();}
-const military={turn:1,playerFactionId:'home',classes:copy(sc.classes),parties:[],military:{arrearsRatio:0.6}};
+const military={turn:1,playerFactionId:'home',classes:mingClasses(),parties:[],military:{arrearsRatio:0.6}};
 military.classes.push({name:'Frontier Cohort',tags:['military'],satisfaction:60},
   {name:'Granary Guards',economicRole:'garrison patrol families',satisfaction:60},
   {name:'Retired military nobility',status:'retired',economicRole:'estate rent and military heritage',satisfaction:60},
@@ -33,16 +34,16 @@ military.turn=4;military.military.arrearsRatio=0;
 assert(!scan(military).kinds.includes('military-wage-arrears'),'cleared arrears must stop the persistent pressure');
 
 {
-  const g={turn:1,classes:copy(sc.classes),parties:[],corruption:{trueIndex:92}};
+  const g={turn:1,playerFaction:'明朝廷',classes:copy(sc.classes),parties:[],corruption:{trueIndex:92}};
   const signal=scan(g).signals.find(x=>x.kind==='corruption-high');
-  assert.deepStrictEqual(names(signal),['士大夫','缙绅','商人','工匠'].sort(),'religious background mentioning scholars must not give clergy full corruption pressure');
+  assert.deepStrictEqual(names(signal),['士大夫','缙绅','商人','工匠'].sort(),'religious background and foreign classes must not give clergy or outer polities domestic corruption pressure');
   const relief=c.TM.SocialPoliticalSignals.recordTurnResult(g,{turnSummary:'肃贪问责，惩贪清查腐败'},{source:'scope-turn-result',turn:1}).signals.find(x=>x.kind==='turn-result-corruption-pressure');
   assert.deepStrictEqual(names(relief),names(signal),'corruption relief must use the same identity scope');
   assert(relief.affectedClasses.every(x=>x.satisfactionDelta>0),'corruption relief remains positive');
 }
 
 for(const [text,delta] of [['军队仍然欠饷',-5],['军队已经发饷',3]]){
-  const g={turn:1,classes:copy(sc.classes),parties:[]};c.GM=g;
+  const g={turn:1,playerFaction:'明朝廷',classes:copy(sc.classes),parties:[]};c.GM=g;
   const result=c.TM.SocialPoliticalSignals.recordTurnResult(g,{turnSummary:text},{source:'scope-turn-result',turn:1});
   const signal=result.signals.find(x=>x.kind==='turn-result-military-arrears');
   assert(signal,'synthetic AI result must produce military attribution');
@@ -50,7 +51,7 @@ for(const [text,delta] of [['军队仍然欠饷',-5],['军队已经发饷',3]]){
   assert.strictEqual(signal.affectedClasses[0].satisfactionDelta,delta,'military relief keeps its positive effect and arrears keep their negative effect');
 }
 {
-  const g={turn:1,classes:copy(sc.classes),parties:[],local:{revoltRisk:0.8}};c.GM=g;
+  const g={turn:1,playerFaction:'明朝廷',classes:copy(sc.classes),parties:[],local:{revoltRisk:0.8}};c.GM=g;
   const result=c.TM.SocialPoliticalSignals.recordTurnResult(g,{turnSummary:'地方发生民变，流民迁徙'},{source:'scope-turn-result',turn:1});
   const signal=result.signals.find(x=>x.kind==='turn-result-local-unrest');
   assert(signal && signal.affectedClasses.length,'synthetic AI unrest still produces civilian pressure');

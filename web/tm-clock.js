@@ -31,6 +31,8 @@
   var _listeners = Object.create(null);
 
   function _gm(G) { return G || global.GM || null; }
+  // A contradictory legacy/imported record is not a request to switch an enabled clock.
+  function _traditional(G) { return G?._tmTurnTiming === 'traditional' && G.clock?.enabled !== true; }
   function _loadGen() { return (typeof global._tmLoadGen === 'number') ? global._tmLoadGen : 0; }
   function _nowDay(G) {
     if (TM.SimTime && typeof TM.SimTime.now === 'function') return TM.SimTime.now(G);
@@ -155,6 +157,7 @@
     if (_gm(G) === global.GM && TM.Referee?.Rehearsal?.partition?.()) return getState(G);
     G = _gm(G);
     if (!G) return null;
+    if (_traditional(G)) return getState(G);
     var c = ensure(G);
     var day = _nowDay(G);
     if (!c.enabled) {
@@ -305,8 +308,9 @@
       : { pending: 0, pendingPublic: 0, pendingReview: 0, history: 0 };
     return {
       enabled: !!(c && c.enabled),
-      speed: _speed,
-      paused: _speed === 0,
+      traditional: _traditional(G),
+      speed: _traditional(G) ? 0 : _speed,
+      paused: _traditional(G) || _speed === 0,
       busy: _tickBusy || _monthlyBusy || !!(G && (G.busy || G._endTurnBusy)),
       settling: _monthlyBusy,
       modalSuspended: _hasModalLocks(),
@@ -364,7 +368,7 @@
   }
 
   function setSpeed(speed, reason) {
-    if (TM.Referee?.Rehearsal?.partition?.()) return getState(global.GM);
+    if (_traditional(global.GM) || TM.Referee?.Rehearsal?.partition?.()) return getState(global.GM);
     var sp = Number(speed);
     if (sp !== 0 && sp !== 1 && sp !== 2 && sp !== 3) sp = 0;
     var G = _gm();
@@ -621,6 +625,7 @@
     G = _gm(G);
     opts = opts || {};
     if (!G) return { ok: false, reason: 'no-game' };
+    if (_traditional(G)) return { ok: false, reason: 'traditional-turns' };
     if (_monthlyBusy) return { ok: false, reason: 'monthly-busy' };
     var c = ensure(G);
     var days = MONTHLY_DAYS;
@@ -715,6 +720,7 @@
     G = _gm(G);
     opts = opts || {};
     if (!G) return { ok: false, reason: 'no-game' };
+    if (_traditional(G)) return { ok: false, reason: 'traditional-turns' };
     if (_tickBusy || _monthlyBusy || G.busy || G._endTurnBusy) return { ok: false, reason: 'busy' };
 
     var c = ensure(G);

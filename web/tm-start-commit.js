@@ -58,6 +58,8 @@
       // Keep the real catalog: the private initializer holds only one selected candidate.
       // It must never replace the user's scenario library or persist a derived copy per profile.
       snapshot.P.ai = JSON.parse(JSON.stringify(lease.p.ai || {}));
+      // The active parent book owns timing; the isolated initializer never receives this choice.
+      root._tmApplyNewStartTiming?.(snapshot.GM,lease.epoch);
       var transactionId = 'native-start:' + prepared.requestId,
         receipt = null;
       await root.fullLoadGame(

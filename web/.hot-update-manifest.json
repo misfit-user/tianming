@@ -3976,8 +3976,8 @@
     },
     {
       "path": "startup-script-phases.json",
-      "sha256": "f0cae525313537fb6cc296bee1b8eb25802a5af4390a47f88a6d5e97091e838b",
-      "size": 420526
+      "sha256": "96047ab9d2f3f87c988baeca20d1a27437e72653968efeab0e04f0fde94c0bfc",
+      "size": 420598
     },
     {
       "path": "styles.css",
@@ -4436,8 +4436,8 @@
     },
     {
       "path": "tm-clock.js",
-      "sha256": "f4b35f8bf89778380466428f796320cea853ee7998c4cb95068986bdff2b6ddc",
-      "size": 42862
+      "sha256": "366b4db6a2526ab2c3348136275661a918a26d2f0c70b53e9a0be1c67fbfbe04",
+      "size": 43355
     },
     {
       "path": "tm-coastal-raid.js",
@@ -5906,8 +5906,8 @@
     },
     {
       "path": "tm-patches-start.js",
-      "sha256": "1e2e473e36ebf1f097792b00da7d5ff53b68f6cc1e21a7faef3e8ac66ae02d62",
-      "size": 135026
+      "sha256": "34db88a65c043431df23451d4926a39b0dd7f7b9a57695fbd9f20955aba15737",
+      "size": 135890
     },
     {
       "path": "tm-patches.js",
@@ -6336,8 +6336,8 @@
     },
     {
       "path": "tm-start-commit.js",
-      "sha256": "97834ac81bcec080ad351500925d857f8eb623bd131b4d357c39670f2329f95d",
-      "size": 6198
+      "sha256": "eae2a09f4cd6f147675bbfd0e7796d5b218c7e3ae2cee81983c918f51aa903be",
+      "size": 6358
     },
     {
       "path": "tm-start-compiler.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "04073a24d07f67f4486dae3db7f30287ac07e82e2df3486db22293c3a65586ed",
+      "sha256": "1db216ff99345e74c65d696f4e8b059c31a2fcebe64971b9665930fd2d5dfa47",
       "size": 180104
     },
     {
@@ -6716,8 +6716,8 @@
     },
     {
       "path": "ui/adapter/game.js",
-      "sha256": "c07cb538f572173bc8ccb0f67aa26b3ed4d432ba712273b7f2ca87ec53704bdf",
-      "size": 41012
+      "sha256": "8959ce1775c33203d4a0be33147c596c5b18e74eda8bfb4b330ed252865bc979",
+      "size": 41107
     },
     {
       "path": "ui/adapter/gongwei.js",
@@ -7261,8 +7261,8 @@
     },
     {
       "path": "ui/screens/desk.js",
-      "sha256": "432f514393d4c7c4fff5e4e2477c9baea0acd5282fca794b4f2b20e08d945aba",
-      "size": 130022
+      "sha256": "e875cba2268790dae76743d74b5b4e2ef130bfdfdffcbd4fd4f1573ac7717482",
+      "size": 130067
     },
     {
       "path": "ui/screens/docket.css",
@@ -7501,8 +7501,8 @@
     },
     {
       "path": "ui/screens/title.js",
-      "sha256": "b74bd5a8e08261e9965ca78bd7eeb43b5c43de1a64c8f6cc34a51316fb835feb",
-      "size": 10953
+      "sha256": "1052b733189a986a6621c442c54db6dbde8793c430f48606d15c43315450b0b7",
+      "size": 11523
     },
     {
       "path": "ui/screens/toast.js",

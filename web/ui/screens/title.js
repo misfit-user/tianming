@@ -86,7 +86,7 @@ export function createTitle({ root, stage, study, game, onEnter }) {
         content: h('p', '这里不能开普通新局。可从「續卷」读本窗已有存档，读回不会恢复预演资格。开启新的离线预演须另有官方卷许可。') });
     }
     let chosen = preset || (list.find((s) => s.official) || list[0])?.id;
-    let mode = 'yanyi';
+    let mode = 'yanyi', turnTiming = 'daily';
     const items = list.map((s) => {
       const item = h('button.pick-item' + (s.id === chosen ? '.on' : ''), { type: 'button', onclick: () => { chosen = s.id; items.forEach((x) => x.classList.toggle('on', x === item)); } },
         h('div.ce', h('b', shortName(s.name))),
@@ -94,10 +94,14 @@ export function createTitle({ root, stage, study, game, onEnter }) {
       return item;
     });
     const modes = qianzi([{ value: 'yanyi', label: '演义' }, { value: 'strict_hist', label: '史实' }], { value: mode, onchange: (v) => { mode = v; } });
+    const timing = preview ? null : qianzi([{ value: 'daily', label: '即时时钟（默认）' }, { value: 'traditional', label: '传统回合' }],
+      { value: turnTiming, onchange: (v) => { turnTiming = v === 'traditional' ? v : 'daily'; } });
     const j = juan({
       title: '開卷', note: '择一段时日入其世', width: '52rem', height: 'min(44rem, 80vh)',
       content: h('div', h('div.pick-list', items), h('div.pick-opts', h('span', '推演之法'), modes,
-        h('small', { style: { color: 'var(--ink-faint)' } }, preview ? '本窗只用离线固定答复，不连模型。' : '演义任 AI 铺陈；史实依史料约束推演'))),
+        h('small', { style: { color: 'var(--ink-faint)' } }, preview ? '本窗只用离线固定答复，不连模型。' : '演义任 AI 铺陈；史实依史料约束推演')),
+        timing ? h('div.pick-opts', h('span','新局时序'), timing,
+          h('small', '只决定这一本新卷。传统回合在每次推演时走完整一回，不会逐日走钟。')) : null),
       actions: preview ? [{ label:'隔离的离线裁判预演', onclick:({close})=>{
         if(j.closing)return;
         if(!game.refereeTrial.offered(chosen)){
@@ -105,13 +109,13 @@ export function createTitle({ root, stage, study, game, onEnter }) {
           return;
         }
         close('ok');startNew(chosen,mode,true);
-      }}] : [{ label: '展卷', onclick: ({ close }) => { close('ok'); startNew(chosen, mode); } }]
+      }}] : [{ label: '展卷', onclick: ({ close }) => { if (j.closing) return; close('ok'); startNew(chosen, mode, false, turnTiming); } }]
     });
     return j;
   }
 
   // 开新局：开场白由内核在开局途中交来（game:opening），演完调 begin() 继续
-  async function startNew(sid, gameMode, rehearsal = false) {
+  async function startNew(sid, gameMode, rehearsal = false, turnTiming = 'daily') {
     if (!sid || busy) return;
     busy = true;
     el.classList.remove('on');
@@ -119,7 +123,7 @@ export function createTitle({ root, stage, study, game, onEnter }) {
     await cov.painted;
     const off = game.once('game:opening', (o) => { cov.done(); showOpening(o, (v) => { cov = v; }); });
     try {
-      await game.newGame(sid, { gameMode, rehearsal });
+      await game.newGame(sid, { gameMode, rehearsal, ...(!rehearsal && { turnTiming }) });
       await enterDesk(cov);
     } catch (err) {
       off();

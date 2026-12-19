@@ -36,14 +36,14 @@ async function title(ports){
   const create=await title({h,juan(opts){
    const view={opts,reason:'',get closing(){return !!this.reason;},close(reason){view.reason=reason;}};
    sheets.push(view);return view;
-  },yapai(){},qianzi(){return h('div.mode');},zhou(){},loadFonts(){},num:x=>x,SHOTS:{title:{}},TITLE_TO_DESK:[],
+  },yapai(){},qianzi(choices,opts){return h('div.mode',{choices,opts});},zhou(){},loadFonts(){},num:x=>x,SHOTS:{title:{}},TITLE_TO_DESK:[],
    profileOf(){},openSettings(){},openSaves(x){loads.push(x.inGame);},demoBuild:()=>false,switchUiMode(){},
    fullscreenSupported:()=>false,isBrowserFullscreen:()=>false,toggleBrowserFullscreen(){},onFullscreenChange(){},
    cover:()=>({painted:Promise.resolve(),done(){}}),plainError:x=>x});
   const root=h('main'),stage={};
   const game={config:{canQuit:()=>false},scenarios:()=>chapters,
    refereeTrial:{isWorld:()=>preview,offered:id=>grant!==null&&(!id||id===grant)},
-   once(){return ()=>{};},async newGame(id,opts){starts.push({id,mode:opts.gameMode,offline:opts.rehearsal});}};
+   once(){return ()=>{};},async newGame(id,opts){starts.push({id,mode:opts.gameMode,offline:opts.rehearsal,...(opts.turnTiming&&{timing:opts.turnTiming})});}};
   const home=create({root,stage,study:{onFrame(){},setShot(){}},game,onEnter:async()=>{visits++;}});
   await home.show();
   const menu=label=>nodes(root).find(n=>n.tag.startsWith('button')&&show(n).includes(label));
@@ -68,16 +68,23 @@ async function title(ports){
    grant=null;launch(stale);
    assert.equal(stale.reason,'expired');assert.match(sheets.at(-1).opts.note,/暂无开卷许可/);
    grant='sc-tang840-840';launch(stale);assert.equal(starts.length,0,'a used denial control cannot reactivate');
-   const fresh=choose();launch(fresh);launch(fresh);
+   const fresh=choose();assert.equal(nodes(fresh.opts.content).filter(n=>n.tag==='div.mode').length,1);
+   launch(fresh);launch(fresh);
    await new Promise(r=>setImmediate(r));
    assert.deepEqual(starts,[{id:'sc-tang840-840',mode:'yanyi',offline:true}]);assert.equal(visits,1);
   }else{
    menu('續卷').attrs.onclick();assert.deepEqual(loads,[false]);
    const ordinary=choose();
    assert.equal(items(ordinary).length,3);assert.match(show(ordinary.opts.content),/演义任 AI 铺陈/);
-   assert.equal(names(ordinary),'展卷');launch(ordinary);
+   assert.equal(names(ordinary),'展卷');
+   const time=j=>nodes(j.opts.content).find(n=>n.tag==='div.mode'&&n.attrs.choices[0].value==='daily');
+   assert.equal(time(ordinary).attrs.opts.value,'daily');
+   time(ordinary).attrs.opts.onchange('traditional');ordinary.close('dismiss');launch(ordinary);
+   assert.equal(starts.length,0,'choice on a dismissed scroll cannot open a game');
+   const next=choose();assert.equal(time(next).attrs.opts.value,'daily');
+   time(next).attrs.opts.onchange('traditional');launch(next);
    await new Promise(r=>setImmediate(r));
-   assert.deepEqual(starts,[{id:'sc-tang840-840',mode:'yanyi',offline:false}]);assert.equal(visits,1);
+   assert.deepEqual(starts,[{id:'sc-tang840-840',mode:'yanyi',offline:false,timing:'traditional'}]);assert.equal(visits,1);
   }
  }
  console.log('PASS real title selects only an existing official isolation grant, never falls through to ordinary play');

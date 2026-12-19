@@ -128,7 +128,7 @@ function until(event, { timeoutMs = 120000, failOn = null } = {}) {
 
 // 开新局。opts：difficulty、useMap（用剧本地图，默认是）、gameMode（yanyi 演义 / strict_hist 严格史实）、refText、saveName。
 // 与老界面开局弹窗一样先把选项放进内核约定的几处，再调内核 startGame；进入游戏（enterGame 之后）时兑现
-async function newGame(sid, { difficulty, useMap = true, gameMode = 'yanyi', refText = '', saveName, rehearsal = false } = {}) {
+async function newGame(sid, { difficulty, useMap = true, gameMode = 'yanyi', refText = '', saveName, rehearsal = false, turnTiming = 'daily' } = {}) {
   await boot();
   if (!rehearsal && rehearse()?.partition()) throw new Error('此窗口只供独立离线预演。普通开卷请用正常窗口。');
   const rehearsalLease = rehearsal ? await rehearse()?.begin(sid) : null;
@@ -150,7 +150,7 @@ async function newGame(sid, { difficulty, useMap = true, gameMode = 'yanyi', ref
   if (rehearsal && !rehearse()?.expect(rehearsalLease)) throw new Error('预演开卷资格已失效。');
   const entered = until('game:entered', { timeoutMs: 600000, failOn: /未找到|剧本错误|剧本加载失败|剧本校验失败|已取消/ });
   try {
-    await w.startGame(sid);
+    await w.startGame(sid, !rehearsal && turnTiming === 'traditional' ? { turnTiming } : undefined);
     const result = await entered;
     if (rehearsal && (perspective().previewing || !await rehearse()?.bind(rehearsalLease)))
       throw new Error('已开卷，但未能核定隔离的传统回合与本位，裁判预演未开启。');

@@ -575,7 +575,19 @@ function _tmStartConfirmModelRequirementsBeforeLaunch(sc){
   return true;
 }
 
+// A choice in the title book belongs to one exact fresh launch, never to P or a running world.
+var _tmTraditionalStartRequest = null;
+function _tmApplyNewStartTiming(next, token) {
+  var offer = _tmTraditionalStartRequest;
+  if (!offer || token !== offer.token || !_tmStartRequestCurrent(token) ||
+      next?.sid !== offer.sid || next.turn !== 1 || next.running !== true) return false;
+  _tmTraditionalStartRequest = null;
+  next._tmTurnTiming = 'traditional'; // arch-ok new-game constructor owns this persistent world timing choice
+  return true;
+}
+
 function _tmCancelPendingStartRequest() {
+  _tmTraditionalStartRequest = null;
   window._tmStartRequestEpoch=Number(window._tmStartRequestEpoch || 0)+1;
   return window._tmStartRequestEpoch;
 }
@@ -585,6 +597,7 @@ function _tmStartRequestCurrent(token) {
 
 function _tmStartRestoreSelectionAfterFailure(token) {
   if (!_tmStartRequestCurrent(token)) return;
+  _tmTraditionalStartRequest = null;
   try { hideLoading(); } catch(_) {}
   var page = _$('scn-page');
   if (page) {
@@ -629,13 +642,15 @@ async function _tmStartCheckOpeningHistory(sc, requestToken) {
   }
 }
 
-startGame=async function(sid){
+startGame=async function(sid, options){
   if (window.TM && TM.NativeStart) {
     if (TM.NativeStart.busy()) { toast('新局正在提交，请稍候再选择'); return; }
     TM.NativeStart.cancel(false);
   }
   var _startRequestToken = Number(window._tmStartRequestEpoch || 0) + 1;
   window._tmStartRequestEpoch = _startRequestToken;
+  _tmTraditionalStartRequest = options?.turnTiming === 'traditional' && !window.TM?.Referee?.Rehearsal?.partition?.()
+    ? {sid:sid,token:_startRequestToken} : null;
   if (typeof window._tmStartOpeningCleanup === 'function') {
     try { window._tmStartOpeningCleanup(); } catch(_) {}
   }
@@ -1275,6 +1290,7 @@ function doActualStart(sid, requestToken){
   var _prevSaveName=GM.saveName||'';GM={running:true,sid:sid,turn:1,culturalWorks:_tmSeedCulturalWorks(sc,sid),_forgottenWorks:[],vars:{},rels:{},chars:[],facs:[],items:[],armies:[],evtLog:[],conv:[],busy:false,memorials:[],qijuHistory:[],jishiRecords:[],biannianItems:[],officeTree:P.officeTree?deepClone(P.officeTree):[],wenduiTarget:null,wenduiHistory:{},officeChanges:[],shijiHistory:[],allCharacters:[],classes:[],parties:[],techTree:[],civicTree:[],autoSummary:"",summarizedTurns:[],currentDay:0,eraName:"",eraNames:[],eraState:sc.eraState?deepClone(sc.eraState):(P.eraState?deepClone(P.eraState):{politicalUnity:0.7,centralControl:0.6,legitimacySource:'hereditary',socialStability:0.6,economicProsperity:0.6,culturalVibrancy:0.7,bureaucracyStrength:0.6,militaryProfessionalism:0.5,landSystemType:'mixed',dynastyPhase:'peak',contextDescription:''}),taxPressure:52,playerAbilities:{management:0,military:0,scholarship:0,politics:0},currentIssues:[],pendingConsequences:[],memoryAnchors:[],provinceStats:{},playerPendingTasks:[],playerCharacterId:null,regentSignal:null,regentState:{},npcContext:null,turnChanges:{variables:[],characters:[],factions:[],parties:[],classes:[],military:[],map:[]},_listeners:{},_changeQueue:[],triggeredHistoryEvents:{},rigidTriggers:{},offendGroupScores:{},activeRebounds:[],triggeredOffendEvents:{},_indices:null,postSystem:null,mapData:null,eraStateHistory:[],factionRelations:[],factionEvents:[],_tyrantDecadence:0,_tyrantHistory:[],_varMapping:null,stateTreasury:0,privateTreasury:0,_bankruptcyTurns:0,enYuanRecords:[],patronNetwork:[],activeSchemes:[],schemeCooldowns:{},eventCooldowns:{},yearlyChronicles:[],activeBattles:[],battleHistory:[],_turnBattleResults:[],activeWars:[],treaties:[],marchOrders:[],activeSieges:[],_rngCheckpoints:[],_yujiaQinzheng:!!(P&&P.conf&&P.conf.yujiaQinzhengDefault),_yujiaObserve:!!(P&&P.conf&&P.conf.yujiaObserveDefault)};GM._campaignId=(typeof window._tmNewCampaignId==='function')?window._tmNewCampaignId():('tmc_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,14));GM._timelineId=(typeof window._tmNewTimelineId==='function')?window._tmNewTimelineId():('tml_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,14));if(_prevSaveName)GM.saveName=_prevSaveName; // arch-ok new-game constructor owns campaign/timeline identity and the initial GM aggregate
   GM.playerInfo = deepClone(sc.playerInfo || P.playerInfo || {}); // arch-ok new-game constructor owns initial live player snapshot
   GM._isFreshNewGame = true; // arch-ok new-game constructor owns fresh-game lifecycle flag
+  _tmApplyNewStartTiming(GM, requestToken);
   window.TM?.Referee?.Rehearsal?.constructed(sid, requestToken, GM);
   if (typeof TyrantActivitySystem !== 'undefined' && TyrantActivitySystem) TyrantActivitySystem.selectedActivities = [];
   try { if (typeof _tmRotateDesktopAutoSaveSession === 'function') _tmRotateDesktopAutoSaveSession('new-game'); }

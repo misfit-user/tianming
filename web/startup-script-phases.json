@@ -6939,6 +6939,7 @@
       "sideEffects": "legacy-unknown",
       "provides": [
         "TM",
+        "_tmApplyNewStartTiming",
         "_tmCancelPendingStartRequest",
         "_tmCulturalRestoreOptions",
         "_tmFindPresetCulturalWork",
@@ -6982,6 +6983,7 @@
         "_tmStartSidRows",
         "_tmStartValidateScenarioBeforeLaunch",
         "_tmStartVariableRows",
+        "_tmTraditionalStartRequest",
         "doActualStart"
       ],
       "consumes": [],

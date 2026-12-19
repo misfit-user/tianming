@@ -1302,7 +1302,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
         ? `自上次推演以来已历${num(cs.daysSinceInference)}日（预计${sc.label || '中推'} · 约${num(sc.estCalls || 4)}次调用${cs.timelineReview ? `，含${num(cs.timelineReview)}件时间线回案` : ''}）；期间钱粮征支与逐日行军均已按日/月落账，本次推演按实际经过天数裁决朝政与天下事。`
         : '自上次推演尚未走过新日数；此刻推演将按当前局面裁决所拟事务，不重复结算月度钱粮。')
       : `自${d.text || '今日'}起，${num(d.daysPerTurn)}日之间天下之变，由推演落定。推演一回约需数分钟（视 AI 应答快慢）。`;
-    const noteText = cs.enabled ? `${d.text || '今日'} · 距上次推演${num(cs.daysSinceInference)}日` : `第${num(d.turn)}回合`;
+    const noteText = cs.enabled ? `${d.text || '今日'} · 距上次推演${num(cs.daysSinceInference)}日` : (cs.traditional ? '传统回合 · ' : '') + `第${num(d.turn)}回合`;
     // 未接 AI：推演无从起，先在这里说明、径给典章（即时时钟与月结无需密钥照常运转）
     if (!game.config.aiConfig('primary').configured) {
       juan({

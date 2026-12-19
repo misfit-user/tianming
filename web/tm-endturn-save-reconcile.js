@@ -17,6 +17,15 @@
     return hold && hold.p === p && g === root.GM && p === root.P &&
       hold.db === root.TM_SaveDB && g._endTurnCommitPending ? hold.offer : null;
   }
+  function archiveWritesBlocked() {
+    if (supersededRead(root.GM,root.P)) return true;
+    // During verified reload, globals may already point at a tentative new
+    // world. The outgoing superseded page stays read-only until the loader
+    // really commits or restores it.
+    var applying = root._tmActiveLoadTransaction;
+    var hold = applying?.GM && supersededWorlds.get(applying.GM);
+    return !!hold && hold.p === applying.P && hold.db === root.TM_SaveDB;
+  }
   async function readVerifiedSuccessor(offer) {
     var hold = successorOffers.get(offer);
     if (!hold) return null;
@@ -140,5 +149,5 @@
     job.dispose = root.TM_SaveDB.whenWriteSettled(job.id, function() { check(); });
     return true;
   }
-  TM.Endturn.SaveReconcile = { watch: watch, check: check, status: status, supersededRead:supersededRead, readVerifiedSuccessor:readVerifiedSuccessor };
+  TM.Endturn.SaveReconcile = { watch: watch, check: check, status: status, supersededRead:supersededRead, archiveWritesBlocked:archiveWritesBlocked, readVerifiedSuccessor:readVerifiedSuccessor };
 })(typeof window !== 'undefined' ? window : globalThis);

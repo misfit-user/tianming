@@ -3976,8 +3976,8 @@
     },
     {
       "path": "startup-script-phases.json",
-      "sha256": "b9dbf22ab79a102857c39764d9e0551807b83242193382a1134378f89de628e0",
-      "size": 420454
+      "sha256": "f0cae525313537fb6cc296bee1b8eb25802a5af4390a47f88a6d5e97091e838b",
+      "size": 420526
     },
     {
       "path": "styles.css",
@@ -4781,8 +4781,8 @@
     },
     {
       "path": "tm-endturn-save-reconcile.js",
-      "sha256": "b796d66d788dd96a144841aa72fc18d1fd9dc14302bf0cfd35233b7aaf00050c",
-      "size": 10239
+      "sha256": "b940ea9f29da1a9f897cc42e6ce31e721f845f528dfc9b0e267d2febcc3ef024",
+      "size": 10755
     },
     {
       "path": "tm-endturn-shiji-compose.js",
@@ -6256,13 +6256,13 @@
     },
     {
       "path": "tm-save-lifecycle.js",
-      "sha256": "6104be5afaca696b71de7b27b744a9bb6e69294ef3f6d18ec2afb0bf05fe03ac",
-      "size": 179178
+      "sha256": "8fbfa975d948256a5f4aefd50f1262f0b78a0adc7e93d064e7bf01c3bd2f299f",
+      "size": 179568
     },
     {
       "path": "tm-save-manager.js",
-      "sha256": "7ca904c9aac11fa5b25faf9db9e282ed76892a60daee5eea9696a8518d88c7c3",
-      "size": 66395
+      "sha256": "1e7faeef087a7d4a196cda448efb495ddf297ac1bbd19e3f600060a6c48eb923",
+      "size": 67779
     },
     {
       "path": "tm-save-stable-id-migration.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "e45d70ba4b95286a561e858047aab8fd177e25e3b0484c3235690ed2070a018d",
+      "sha256": "2d64347a89f103e821fae9acf36d99721a9a714bf6021be563b8ee287c72b1c4",
       "size": 180104
     },
     {
@@ -6401,8 +6401,8 @@
     },
     {
       "path": "tm-storage.js",
-      "sha256": "1f578f100382ac095b6d2bcd0f8e95f87c82b583d80b96ec25abd74b60a8ce48",
-      "size": 104953
+      "sha256": "dab15b8951f80b9c53020cf56b0924661873fc7d9e7ee86b3d321407c827533d",
+      "size": 105635
     },
     {
       "path": "tm-talent-backlash.js",
@@ -6716,8 +6716,8 @@
     },
     {
       "path": "ui/adapter/game.js",
-      "sha256": "2ab5ca35372568e9cebe447b45b1cffe94e0a6c5e76ba62e411e06941e5c0b17",
-      "size": 40232
+      "sha256": "c5d66f914625f6c609529f09dadef2e9a4b8e7237e3913799f08412b3172b74b",
+      "size": 40625
     },
     {
       "path": "ui/adapter/gongwei.js",

@@ -2100,10 +2100,13 @@ async function _fullLoadGameApplyImpl(data, loadOptions, _loadTxn){
 
 // 3. 文件读取（保留Electron桌面端支持）
 importSaveFile=function(){
+  var archiveChange=typeof _captureSaveShelfMutation==='function'?_captureSaveShelfMutation():function(){return true;};
+  if(!archiveChange()){ _toastSaveShelfReadOnly();return; }
   // Electron桌面端：使用原生文件对话框
   if(_tmHasNativeFs()&&window.tianming&&window.tianming.dialogImport){
     window.tianming.dialogImport().then(async function(res){
       if(!res||res.canceled||!res.success)return;
+      if(!archiveChange()){ _toastSaveShelfReadOnly();return; }
       try{ await fullLoadGame(res.data, { source: 'desktop-import' }); }catch(err){ toast('\u5931\u8D25: '+err.message); }
     }).catch(function(){ toast('\u5931\u8D25'); });
     return;
@@ -2112,10 +2115,12 @@ importSaveFile=function(){
   var inp=document.createElement("input");inp.type="file";inp.accept=".json";
   inp.onchange=function(e){
     var f=e.target.files[0];if(!f)return;
+    if(!archiveChange()){ _toastSaveShelfReadOnly();return; }
     showLoading("\u8BFB\u53D6\u6587\u4EF6...",30);
     var reader=new FileReader();
     reader.onload=async function(ev){
       try{
+        if(!archiveChange()){ hideLoading();_toastSaveShelfReadOnly();return; }
         showLoading("\u89E3\u6790\u6570\u636E...",60);
         var data=JSON.parse(ev.target.result);
         showLoading("\u6062\u590D\u72B6\u6001...",90);

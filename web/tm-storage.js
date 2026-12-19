@@ -1058,13 +1058,19 @@ var TM_SaveDB = (function() {
           ruler: identity.ruler, checksum: payload.checksum } : null;
   }
 
+  function _archiveMutationAllowed() {
+    return !rehearsalPartition || globalThis.TM?.Endturn?.SaveReconcile?.archiveWritesBlocked?.() !== true;
+  }
+
   function save(id, gameState, meta, options) {
     options = options || {};
+    if (!_archiveMutationAllowed()) return Promise.resolve(false);
     var requestedArchive = meta?.turn === 1 ? options.refereeInitialArchive : options.refereeNextArchive;
     var clickArchive = id === 'pre_endturn' && requestedArchive &&
       typeof rehearsalPartition !== 'undefined' && rehearsalPartition && typeof options.writeGuard === 'function'
       ? Object.freeze(Object.assign({}, requestedArchive)) : null;
     function _writeStillAllowed() {
+      if (!_archiveMutationAllowed()) return false;
       if (typeof options.writeGuard !== 'function') return true;
       try { return options.writeGuard() === true; }
       catch (_) { return false; }
@@ -1145,6 +1151,7 @@ var TM_SaveDB = (function() {
   function saveManyAtomic(entries, options) {
     entries = Array.isArray(entries) ? entries : [];
     options = options || {};
+    if (!_archiveMutationAllowed()) return Promise.resolve(false);
     var committed = false, commitObserver = typeof options.onCommitted === 'function' ? options.onCommitted : null;
     var transactionId = String(options.transactionId || '');
     function observedCommit(records) {
@@ -1160,6 +1167,7 @@ var TM_SaveDB = (function() {
     }
     if (!entries.length) return Promise.resolve(false);
     function _writeStillAllowed() {
+      if (!_archiveMutationAllowed()) return false;
       if (typeof options.writeGuard !== 'function') return true;
       try { return options.writeGuard() === true; }
       catch (_) { return false; }
@@ -1675,11 +1683,17 @@ var TM_SaveDB = (function() {
     });
   }
 
-  function deleteSave(id) {
+  function deleteSave(id, options) {
+    function writeGuard() {
+      if (!_archiveMutationAllowed()) return false;
+      try { return typeof options?.writeGuard !== 'function' || options.writeGuard() === true; }
+      catch (_) { return false; }
+    }
+    if (!writeGuard()) return Promise.resolve(false);
     var metadata = null;
     return _ensureOpen().then(function() { return _get(SAVE_META_STORE, id); }).then(function(record) {
       metadata = record;
-      return _deleteSaveRecord(id);
+      return _deleteSaveRecord(id, writeGuard);
     }).then(function(deleted) {
       if (deleted !== true) return deleted;
       return _gcAuxiliaryTimelineIfUnreferenced(metadata).catch(function(error) {

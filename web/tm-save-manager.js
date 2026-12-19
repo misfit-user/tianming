@@ -68,6 +68,19 @@ function _isLoadableGameState(gs) {
 }
 if (typeof window !== 'undefined') window._isLoadableGameState = _isLoadableGameState;
 
+// File selection and IDB opening are asynchronous. Requests originating in
+// an isolated view cannot follow a replacement world or its recovery load.
+function _captureSaveShelfMutation() {
+  var w = globalThis, isolated = !!w.TM?.RefereeRehearsalStorage?.name;
+  var g = w.GM, p = w.P, generation = w._tmLoadGen;
+  return function() {
+    return w.TM?.Endturn?.SaveReconcile?.archiveWritesBlocked?.() !== true &&
+      (!isolated || g === w.GM && p === w.P && generation === w._tmLoadGen);
+  };
+}
+
+function _toastSaveShelfReadOnly() { toast('此窗的旧卷只可核读。请先启封最新自动封存，再修改案卷。'); }
+
 // 存档管理器
 var SaveManager = {
   // Match the live desk calendar without assigning a date to unbound worlds or old saves without a calendar.
@@ -112,10 +125,12 @@ var SaveManager = {
     }
 
     try {
+    var archiveChange = _captureSaveShelfMutation();
+    if (!archiveChange()) { _toastSaveShelfReadOnly(); return false; }
     // 不等待活动回合完成再悄悄另存：点击时世界必须与实际写入相同。
     var lease = typeof _tmCaptureWorldLease === 'function' ? _tmCaptureWorldLease() : null;
     function current() {
-      return !GM._endTurnCommitPending && !GM._endTurnBusy && !globalThis._tmWorldRollbackActive &&
+      return archiveChange() && !GM._endTurnCommitPending && !GM._endTurnBusy && !globalThis._tmWorldRollbackActive &&
         (!lease || _tmWorldLeaseCurrent(lease));
     }
     if (!current()) { toast('回合尚未提交，请待结算完成后再保存。'); return false; }
@@ -289,8 +304,11 @@ var SaveManager = {
   deleteSlot: async function(slotId) {
     if (slotId < 0 || slotId >= this.maxSlots) return false;
     try {
-      var deleted = await TM_SaveDB.delete('slot_' + slotId);
+      var archiveChange = _captureSaveShelfMutation();
+      if (!archiveChange()) { _toastSaveShelfReadOnly(); return false; }
+      var deleted = await TM_SaveDB.delete('slot_' + slotId, { writeGuard: archiveChange });
       if (deleted !== true) { toast('删除存档失败'); return false; }
+      if (!archiveChange()) return true;
       _updateSaveIndex(slotId, null); // 清除索引
       toast('已删除存档');
       return true;
@@ -394,6 +412,8 @@ var SaveManager = {
 
   // 导入存档文件·返回 Promise·兼容三种历史格式
   importSave: function(file, slotId) {
+    var archiveChange = _captureSaveShelfMutation();
+    if (!archiveChange()) { _toastSaveShelfReadOnly(); return Promise.resolve(false); }
     return new Promise(function(resolve) {
       var reader = new FileReader();
       reader.onerror = function() {
@@ -403,6 +423,7 @@ var SaveManager = {
       };
       reader.onload = function(e) {
         try {
+          if (!archiveChange()) { _toastSaveShelfReadOnly(); resolve(false); return; }
           var saveData = e.target.result;
           var save;
           try { save = JSON.parse(saveData); }
@@ -452,9 +473,11 @@ var SaveManager = {
           console.log('[importSave] 规范化完成·slot=' + slotId + '·turn=' + meta.turn + '·gameState keys:', Object.keys(normalized));
 
           console.log('[importSave] 准备写入 IDB·slotKey=' + slotKey + '·normalized.GM.turn=' + (normalized.GM && normalized.GM.turn));
-          TM_SaveDB.save(slotKey, normalized, meta).then(function(ok) {
+          if (!archiveChange()) { _toastSaveShelfReadOnly(); resolve(false); return; }
+          TM_SaveDB.save(slotKey, normalized, meta, { writeGuard: archiveChange }).then(function(ok) {
             console.log('[importSave] TM_SaveDB.save 返回·ok=' + ok);
             if (ok) {
+              if (!archiveChange()) { resolve(true); return; }
               _updateSaveIndex(slotId, meta);
               // 验证·再次 list 确认条目在 IDB
               setTimeout(function(){

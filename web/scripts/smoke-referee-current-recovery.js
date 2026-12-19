@@ -5,10 +5,19 @@ const {setup,issue,installJudge}=require('./smoke-referee-exam-quota-turn');
 const {restoreFixture}=require('./smoke-referee-portable-memos');
 const sid='sc-tang840-840',keys=['autosave','slot_0'],pair=w=>Promise.all(keys.map(k=>w.db.api.load(k)));
 const plain=x=>JSON.parse(JSON.stringify(x)),view=resume=>({resume,current:()=>true,watch(){}});
+const outside={text:JSON.stringify({name:'普通外卷',gameState:{GM:{turn:7,_campaignId:'foreign-ordinary',_timelineId:'tml_foreign'},P:{}}})};
+function fileReader(c){
+  c.FileReader=class {
+    readAsText(file){
+      const done=()=>this.onload({target:{result:file.text}});
+      if(file.wait)file.wait(done);else queueMicrotask(done);
+    }
+  };
+}
 function nativeAdapter(c){
   const src=fs.readFileSync(path.join(__dirname,'../ui/adapter/game.js'),'utf8');
   const start=src.indexOf('const saveMeta ='),end=src.indexOf('// ---------- 动作 ----------',start);
-  return vm.runInContext('(()=>{const w=window,desktop=()=>false,boot=async()=>{},rehearse=()=>w.TM.Referee.Rehearsal;'+src.slice(start,end)+';return saves;})()',c);
+  return vm.runInContext('(()=>{const w=window,desktop=()=>false,boot=async()=>w._fixtureSaveBoot?.(),rehearse=()=>w.TM.Referee.Rehearsal;'+src.slice(start,end)+';return saves;})()',c);
 }
 async function oldDocument(){
   const w=await setup({archiveDigest:true});w.game.culturalWorks=[];
@@ -186,6 +195,37 @@ async function supersededLateCommit(mode='newer'){
     }
     throw Error('expected native write of '+count+' slots: '+a.errors.join(' | '));
   };
+  const adapter=nativeAdapter(c);
+  fileReader(c);
+  const queued=[],waitingForDisk=[];
+  let bootingImport,finishBoot;
+  if(mode==='newer'){
+    c._fixtureSaveBoot=()=>new Promise(r=>finishBoot=r);
+    bootingImport=adapter.importFile(outside,5);
+    delete c._fixtureSaveBoot; // only that invocation is waiting on boot
+    assert(finishBoot);
+    for(const slot of [2,3]){
+      let opened;
+      const began=new Promise(r=>opened=r),pending={};
+      pending.done=adapter.importFile({...outside,wait:finish=>{pending.finish=finish;opened();}},slot);
+      await began;queued.push(pending);
+    }
+    // Start real import and delete while A still owns the live view. Pause
+    // only their SaveDB metadata reads, not the later competing turns.
+    for(const start of [()=>adapter.importFile(outside,4),()=>adapter.remove(0)]){
+      const first=disk.requests.length;
+      disk.options.holdReads=(kind,store)=>kind==='get'&&store==='saveMetadata';
+      const done=start(), deadline=Date.now()+4000;
+      let read;
+      while(!read&&Date.now()<deadline){
+        await new Promise(r=>setImmediate(r));
+        read=disk.requests.slice(first).find(r=>r.kind==='get'&&r.store==='saveMetadata');
+      }
+      disk.options.holdReads=false;
+      assert(read);
+      waitingForDisk.push({read,done});
+    }
+  }
   const unused=B.request().ticket,done=B.run(B.request().ticket,{onCommitted:t=>completed.push(t),
     onRestored:(kind,token)=>retired.push({kind,token})});
   (await next(1)).complete();
@@ -255,13 +295,34 @@ async function supersededLateCommit(mode='newer'){
     assert.equal(c.GM,before);assert.equal(c.GM.turn,2);assert.equal(c.P.keju.quotaPerExam,370);
     assert.equal((await B.run(unused)).state,'blocked');
     assert.equal(await c.SaveManager.saveToSlot(0,'must not replace newer original'),false);
-    const adapter=nativeAdapter(c);
+    const transactions=disk.transactions.length;
+    assert.equal(await adapter.importFile(outside,1),false,'old superseded window cannot add a foreign save to the original shelf');
+    queued[0].finish();assert.equal(await queued[0].done,false,'an already-open file reader is still checked at completion');
+    for(const pending of waitingForDisk){
+      pending.read.succeed();
+      assert.equal(await pending.done,false,'a real already-started storage mutation rechecks before its transaction');
+    }
+    const doc=c.document;let legacyChoosers=0;
+    c.document={...doc,createElement(){legacyChoosers++;return {click(){}};}};
+    try { c.importSaveFile(); } finally { c.document=doc; }
+    assert.equal(legacyChoosers,0,'the ordinary direct-import path is read-only too');
+    assert.equal(await adapter.remove(0),false,'the same window cannot delete the new primary');
+    assert.equal(await c.SaveManager.deleteSlot(0),false);
+    assert.equal(await db.api.save('slot_1',{GM:{turn:7},P:{}},{turn:7,type:'manual'}),false);
+    assert.equal(await db.api.delete('autosave'),false);
+    assert.equal(await db.api.saveManyAtomic([{id:'slot_3',gameState:{GM:{turn:7},P:{}},meta:{turn:7}}]),false);
+    assert.equal(disk.transactions.slice(transactions).some(t=>t.mode==='readwrite'),false);
+    assert.deepEqual(keys.map(k=>slots.get(k)),observed);
+    assert.equal(slots.has('slot_1'),false);
     await assert.rejects(adapter.load('pre',view(false)));
     let startHydration,finishHydration;
     const hydrating=new Promise(r=>startHydration=r),held=new Promise(r=>finishHydration=r);
-    c.TMOfficialScenarioLoader={async hydrateLoadedWorld(){startHydration();await held;}};
+    c.ChronicleSystem.hydrateDurableRecords=async()=>{startHydration();await held;};
     const trying=assert.rejects(adapter.load('slot:0',view(false)),/未能读入/);
     await hydrating;
+    assert.notEqual(c.GM,before,'hydrate is already using the tentative new object');
+    assert.equal(await adapter.importFile(outside,1),false);
+    assert.equal(await adapter.remove(0),false);
     installJudge({...b,game:b.c.GM},{requested:false});
     assert.equal((await b.B.run(b.B.request().ticket)).state,'committed',b.errors.join('\n'));
     observed=keys.map(k=>structuredClone(slots.get(k)));
@@ -270,11 +331,26 @@ async function supersededLateCommit(mode='newer'){
     assert(await adapter.load('slot:0',view(false)),a.errors.join('\n'));
     assert.equal(c.GM.turn,4);assert.equal(c.P.keju.quotaPerExam,390);
     assert.equal(B.request().ready,false);
+    queued[1].finish();
+    assert.equal(await queued[1].done,false,'file selection from the old window cannot finish against the new view');
+    finishBoot();
+    assert.equal(await bootingImport,false,'an old archive action blocked in adapter boot must not follow a new world');
+    for(const k of [2,3,4,5])assert.equal(slots.has('slot_'+k),false);
   }
   assert.deepEqual(completed,[]);assert.equal(a.asks(),asks);assert.equal(a.online()+b.online(),0);
   assert.deepEqual(keys.map(k=>slots.get(k)),observed);
 }
+async function ordinaryArchives(){
+  const normal=await enter({freshMenu:true,shelf:null});
+  fileReader(normal.c);
+  const adapter=nativeAdapter(normal.c);
+  assert.equal(await adapter.importFile(outside,1),true);
+  assert.equal((await normal.db.api.load('slot_1')).gameState.GM._campaignId,'foreign-ordinary');
+  assert.equal(await adapter.remove(1),true);
+  assert.equal(await normal.db.api.load('slot_1'),null);
+}
 (async()=>{
+  await ordinaryArchives();
   for(const mode of ['newer','unknown','equal','mismatched','corrupt','changed-payload','foreign','other-actor'])await supersededLateCommit(mode);
   await concurrentTurns();await concurrentTurns(true);
   await resumed();await advancedMeanwhile();

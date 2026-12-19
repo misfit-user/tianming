@@ -4545,6 +4545,7 @@
       "provides": [
         "SaveManager",
         "_SCROLL_NUMS",
+        "_captureSaveShelfMutation",
         "_doSaveCompare",
         "_getSaveIndex",
         "_importToSpecificSlot",
@@ -4560,6 +4561,7 @@
         "_tmLoadGen",
         "_tmSerializeExportParts",
         "_tmTurnPackageSecrets",
+        "_toastSaveShelfReadOnly",
         "_updateSaveIndex",
         "_validatePreEndturnSnapshot",
         "closeSaveManager",

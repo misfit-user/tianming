@@ -63,6 +63,9 @@ async function enter({archiveDigest=false,worldBooks=pages({archiveDigest}),shel
     'tm-endturn-mode-contract','tm-endturn-validity','tm-endturn-record','tm-endturn-ai-infer','tm-endturn-apply','tm-referee-turn',
     'tm-endturn-pipeline-steps','tm-endturn-pipeline-executor','tm-endturn-save-reconcile','tm-endturn-render','tm-endturn-edict',
     'tm-endturn-prep','tm-guoku-engine','tm-post-turn-jobs','tm-indices','tm-player-possess','tm-state-snapshot','tm-endturn-recovery-vault','tm-endturn-response-recovery','tm-turn-recorder','tm-referee-rehearsal'])c.load(f+'.js');
+ // SaveDB is split from the engine only in this fixture. Give its local
+ // guard the same reconciler it sees from the containing document in play.
+ db.c.TM.Endturn=c.TM.Endturn;
  c.TM.SimTime={prepare:()=>{},read:()=>({pending:{fromTurn:c.GM.turn,fromDay:0,toDay:30,kind:'turn'}})};
  if(!sovereign)c.load('tm-perspective-infer.js');
  originalFeedback(c,{emit:(kind,data)=>feedback.push([kind,data])});

@@ -38,7 +38,7 @@ function fixtures(c){
   const game={refereeTrial:{isWorld:()=>false},on};
   Object.assign(c,{game,h,juan:opts=>({...opts,closed:Promise.resolve()}),
     qianzi:()=>h('div'),kaiguan:()=>h('div'),replaceChildren:(el,...children)=>{el.children=children;},bus:{emit(_,e){toasts.push(e.text);}}});
-  expose(c,'ui/adapter/config.js',['lessonLimit','setLessonLimit','refereeCallLimit','setRefereeCallLimit','inference','setInference','refereeLessons','prepareLessonRemoval','confirmLessonRemoval','lessonRemovalPending','cancelLessonRemoval','STYLES']);
+  expose(c,'ui/adapter/config.js',['lessonLimit','setLessonLimit','refereeCallLimit','setRefereeCallLimit','refereeWaitLimit','setRefereeWaitLimit','inference','setInference','refereeLessons','prepareLessonRemoval','confirmLessonRemoval','lessonRemovalPending','cancelLessonRemoval','STYLES']);
   game.config=c.lessonConfig;
   expose(c,'ui/screens/settings.js',['openSettings']);
   return {game,inputs,toasts,emit};
@@ -123,6 +123,11 @@ async function main(){
   ui.game.refereeTrial.isWorld=()=>true;
   const rehearsal=c.openSettings({tab:'infer'});
   assert.equal(rehearsal.title,'离线预演');
+  const time=ui.inputs['st-referee-wait-limit'];
+  time.value='2';time.fire('change');
+  assert.equal(time.value,'2');assert.equal(w.B.request().waitLimit,2);
+  assert.equal(scoped.getItem('rehearsal_wait_limit'),'2');
+  time.value='0';time.fire('change');assert.equal(w.B.request().waitLimit,undefined);
   const usage=ui.inputs['st-referee-call-limit'];
   usage.value='1.5';usage.fire('change');assert.equal(usage.value,'0');
   usage.value='5';usage.fire('change');assert.equal(usage.value,'5');assert.equal(w.B.request().callLimit,5);

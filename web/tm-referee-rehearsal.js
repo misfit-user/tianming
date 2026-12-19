@@ -14,36 +14,40 @@
   const off='本版不开放裁判设置。只可在隔离的离线预演窗试用。';
   const partition=TM.RefereeRehearsalStorage?.name||'';
   const isolated=()=>!!partition&&TM.RefereeRehearsalStorage?.local()&&noKey();
-  const callLimitKey='rehearsal_call_limit',callLimitMax=60;
-  function parseCallLimit(value){
-    const n=typeof value==='string'&&/^(0|[1-9][0-9]?)$/.test(value.trim())?Number(value):value;
-    if(!Number.isSafeInteger(n)||n<0||n>callLimitMax)throw Error('预演调用上限只收 0 至 '+callLimitMax+' 的整数。');
+  const callLimit={key:'rehearsal_call_limit',max:60,label:'预演调用上限'};
+  const waitLimit={key:'rehearsal_wait_limit',max:600,label:'预演答复时限'};
+  function parseLimit(rule,value){
+    const n=typeof value==='string'&&/^(0|[1-9][0-9]{0,2})$/.test(value.trim())?Number(value):value;
+    if(!Number.isSafeInteger(n)||n<0||n>rule.max)throw Error(rule.label+'只收 0 至 '+rule.max+' 的整数。');
     return n;
   }
-  function callLimit(){
+  function readLimit(rule){
     try{
-      const v=TM.RefereeRehearsalStorage.scopedStorage().getItem(callLimitKey);
-      return v==null?0:parseCallLimit(v);
+      const v=TM.RefereeRehearsalStorage.scopedStorage().getItem(rule.key);
+      return v==null?0:parseLimit(rule,v);
     }catch(_){return null;}
   }
+  const elapsedNow=()=>w.performance?.now?.()??Date.now();
   function budgetView(){
     const g=w.GM,owned=g&&worlds.get(g);
     return !!owned&&isolated()&&g.running&&g._campaignId===owned.campaignId&&g._timelineId===owned.timelineId&&
       !g._loadHydrationPending&&!w._tmActiveLoadTransaction&&!w.__newui?.game?.perspective?.()?.previewing;
   }
-  function readCallLimit(){return budgetView()?{value:callLimit()??'',max:callLimitMax}:null;}
-  function setCallLimit(raw){
+  function limitView(rule){return budgetView()?{value:readLimit(rule)??'',max:rule.max}:null;}
+  const readCallLimit=()=>limitView(callLimit), readWaitLimit=()=>limitView(waitLimit);
+  const setCallLimit=value=>setLimit(callLimit,value), setWaitLimit=value=>setLimit(waitLimit,value);
+  function setLimit(rule,raw){
     if(!budgetView()||busy||w.GM.busy||w.GM._endTurnBusy||w.GM._endTurnCommitPending||session?.pendingCommit)
-      throw Error('只能在原预演窗空闲时改调用上限。');
-    const n=parseCallLimit(raw),store=TM.RefereeRehearsalStorage.scopedStorage();
+      throw Error('只能在原预演窗空闲时改离线预算。');
+    const n=parseLimit(rule,raw),store=TM.RefereeRehearsalStorage.scopedStorage();
     let prior,written=false;
     try{
-      prior=store.getItem(callLimitKey);
-      store.setItem(callLimitKey,String(n));written=true;
-      if(store.getItem(callLimitKey)!==String(n))throw Error('回读不符');
+      prior=store.getItem(rule.key);
+      store.setItem(rule.key,String(n));written=true;
+      if(store.getItem(rule.key)!==String(n))throw Error('回读不符');
     }catch(_){
-      if(written)try{if(prior==null)store.removeItem(callLimitKey);else store.setItem(callLimitKey,prior);}catch(_){}
-      throw Error('未能核实预演调用上限已保存。');
+      if(written)try{if(prior==null)store.removeItem(rule.key);else store.setItem(rule.key,prior);}catch(_){}
+      throw Error('未能核实'+rule.label+'已保存。');
     }
     return n;
   }
@@ -224,10 +228,10 @@
     let appointment='unverified';
     try{appointment=R.Pending.appointmentPreflight(s.g);}catch(_){/* read-only evidence may be incomplete */}
     if(!same(s))return state();
-    const ticket={},limit=callLimit();
-    if(limit===null)return {...st,ready:false,reason:'未能核实本机调用上限。请回离线预演设置重新保存。'};
-    turnLeases.set(ticket,{session:s,turn:s.g.turn,callLimit:limit});
-    return {...st,ticket,appointment,custodyReview,...(limit?{callLimit:limit}:{})};
+    const ticket={},calls=readLimit(callLimit),wait=readLimit(waitLimit);
+    if(calls===null||wait===null)return {...st,ready:false,reason:'未能核实本机离线预算。请回离线预演设置重新保存。'};
+    turnLeases.set(ticket,{session:s,turn:s.g.turn,callLimit:calls,waitLimit:wait});
+    return {...st,ticket,appointment,custodyReview,...(calls?{callLimit:calls}:{}),...(wait?{waitLimit:wait}:{})};
   }
   function lessonView(){
     const s=session,g=w.GM;
@@ -393,7 +397,7 @@
     const s=check?.session;
     if(!same(s)||busy||check.turn!==s.g.turn)return {ok:false,state:'blocked',sameView:same(s)};
     const r=state();if(!r.ready)return {ok:false,state:'blocked',sameView:same(s)};
-    if(check.callLimit!==callLimit())return {ok:false,state:'blocked',sameView:true,budgetChanged:true};
+    if(check.callLimit!==readLimit(callLimit)||check.waitLimit!==readLimit(waitLimit))return {ok:false,state:'blocked',sameView:true,budgetChanged:true};
     const controller=new AbortController(), turn=check.turn, epoch=epochId;
     const job={controller,ticket};busy=job;
     // Use the requested turn only before entering inference. The canonical
@@ -402,7 +406,31 @@
     let stopNotice=false,restoredView=false,progressStage=-1,lastCaseProgress='';
     const usage={calls:0,judge:0,chronicle:0,verify:0,other:0,sent:0,received:0};
     const metered=typeof onUsage==='function';
-    let usageView=true,actualCalls=0,budgetStop=false,optionalCheckSkipped=false;
+    let usageView=true,actualCalls=0,budgetStop='',optionalCheckSkipped=false;
+    let deadline=null,timer=null,optionalWait=null;
+    function stopClock(){
+      if(timer!==null)w.clearTimeout(timer);
+      timer=null;deadline=null;
+    }
+    function timeOut(){
+      if(!currentStart()||progressStage>=2||deadline===null)return false;
+      const remain=deadline-elapsedNow();
+      if(remain>0)return false;
+      stopClock();
+      if(optionalWait){optionalCheckSkipped=true;optionalWait.abort();}
+      else {budgetStop='wait';controller.abort();}
+      return true;
+    }
+    function alarm(){
+      timer=null;
+      if(currentStart()&&progressStage<2&&deadline!==null&&!timeOut())
+        timer=w.setTimeout(alarm,Math.max(1,deadline-elapsedNow()));
+    }
+    function beginClock(){
+      if(!check.waitLimit||deadline!==null)return;
+      deadline=elapsedNow()+check.waitLimit*1000;
+      timer=w.setTimeout(alarm,check.waitLimit*1000);
+    }
     const publishUsage=()=>{
       if(!currentStart()||w.__newui?.game?.perspective?.()?.previewing){usageView=false;return;}
       if(usageView)try{onUsage(Object.freeze({...usage}));}catch(_){/* UI telemetry cannot interrupt the turn */}
@@ -431,29 +459,46 @@
         model:(conv,opt)=>{
           if(!same(s)||controller.signal.aborted||s.g.turn!==turn)
             throw Object.assign(Error('本回合预演许可失效'),{code:'AI_ABORTED'});
-          return waitReply(async()=>{
-            if(check.callLimit&&actualCalls>=check.callLimit){
-              if(opt?.id==='referee-lesson-check'){
-                optionalCheckSkipped=true;
-                return {ok:false,stop:'budget-no-optional-check'};
-              }
-              budgetStop=true;
-              controller.abort(); // use the original confirmed rollback, not a fabricated save failure
-              throw Object.assign(Error('已到本回合离线调用上限'),{code:'AI_ABORTED'});
-            }
+          const optional=opt?.id==='referee-lesson-check',skip={ok:false,stop:'budget-no-optional-check'};
+          if(check.callLimit&&actualCalls>=check.callLimit){
+            if(optional){optionalCheckSkipped=true;return skip;}
+            budgetStop='calls';
+            controller.abort(); // use original rollback, not a fabricated save failure
+            throw Object.assign(Error('已到本回合离线调用上限'),{code:'AI_ABORTED'});
+          }
+          const part=optional&&check.waitLimit?new AbortController():null;
+          const cancelOptional=()=>part?.abort();
+          if(part){optionalWait=part;controller.signal.addEventListener('abort',cancelOptional,{once:true});}
+          const drive=waitReply(async()=>{
+            if(timeOut())throw Object.assign(Error('已到本回合离线答复时限'),{code:'AI_ABORTED'});
+            beginClock();
             actualCalls++;
-            if(!metered)return reply(conv,opt);
-            const kind=opt?.id==='referee-turn'?'judge':opt?.id==='referee-chronicle'?'chronicle':
-              opt?.id==='referee-lesson-check'?'verify':'other';
-            usage.calls++;usage[kind]++;
-            usage.sent+=packetChars({system:conv.system,messages:conv.messages,tools:conv.tools});
+            if(metered){
+              const kind=opt?.id==='referee-turn'?'judge':opt?.id==='referee-chronicle'?'chronicle':optional?'verify':'other';
+              usage.calls++;usage[kind]++;
+              usage.sent+=packetChars({system:conv.system,messages:conv.messages,tools:conv.tools});
+            }
             let response;
             try{response=reply(conv,opt);}
-            finally{publishUsage();}
-            const real=await response,received=packetChars(real);
-            if(received){usage.received+=received;publishUsage();}
+            finally{if(metered)publishUsage();}
+            const real=await response;
+            if((part?.signal.aborted||controller.signal.aborted)||timeOut())
+              throw Object.assign(Error('本次离线答复已经作废'),{code:'AI_ABORTED'});
+            if(metered){
+              const received=packetChars(real);
+              if(received){usage.received+=received;publishUsage();}
+            }
             return real;
-          },controller.signal);
+          },part?.signal??controller.signal);
+          return drive.catch(e=>{
+            if(part?.signal.aborted&&optionalCheckSkipped&&!controller.signal.aborted)return skip;
+            throw e;
+          }).finally(()=>{
+            if(part){
+              controller.signal.removeEventListener('abort',cancelOptional);
+              if(optionalWait===part)optionalWait=null;
+            }
+          });
         },
         valid:()=>same(s),
         lessonRemoval:()=>s.lessonRemoval,
@@ -461,6 +506,7 @@
           const n=['judge','chronicle','settling'].indexOf(stage);
           if(n!==progressStage+1||!currentStart())return;
           progressStage=n;
+          if(stage==='settling')stopClock(); // never time out canonical storage
           // Presentation is never part of the commit or cancellation decision.
           try{onProgress?.(stage);}catch(_){/* no visible progress if the UI port fails */}
         },
@@ -518,11 +564,11 @@
         capped&&baseline!==null?offerRecheck(s,turn,epoch,rollbackPoint,baseline):
         direct?offerRecheck(s,turn,epoch,diskRecheckPoint,baseline):null;
       return {...outcome,...(stopped?{stopped:true}:{}),...(recheckToken?{recheckToken}:{}),
-        ...(capped?{budgetLimitReached:check.callLimit}:{}),
+        ...(capped?budgetStop==='wait'?{waitLimitReached:check.waitLimit}:{budgetLimitReached:check.callLimit}:{}),
         ...(outcome.state==='committed'&&optionalCheckSkipped?{optionalCheckSkipped:true}:{}),
         ...(rollbackCause&&restore?{rollbackCause}:{}),sameView:restoredView||!!restore||same(s)};
     }catch(_){return {ok:false,state:'blocked',sameView:same(s)};}
-    finally{if(busy===job)busy=null;}
+    finally{stopClock();if(busy===job)busy=null;}
   }
   function stop(ticket){
     // Explicit presentation controls can only stop their own wait.
@@ -536,5 +582,5 @@
     return typeof current==='function'&&current();
   }
   const changed=()=>{if(session&&!same(session))retire();};
-  R.Rehearsal={authorized,changed,ownsView,readCallLimit,setCallLimit,requestOriginalRecall,craftView,prepareCraft,confirmCraft,readCourierReturn,readPublicAnnals,readPublicReviewAnnals,readPublicCourierAnnals,takeOriginalCourier,readPlayerLessons,lessonRemovalPending,prepareLessonRemoval,confirmLessonRemoval,cancelLessonRemoval,stage,offered,begin,expect,constructed,bind,cancelLaunch,isWorld,storageIdentity,partition:()=>partition,state,request,run,recheckStopped,stop,retire};
+  R.Rehearsal={authorized,changed,ownsView,readCallLimit,setCallLimit,readWaitLimit,setWaitLimit,requestOriginalRecall,craftView,prepareCraft,confirmCraft,readCourierReturn,readPublicAnnals,readPublicReviewAnnals,readPublicCourierAnnals,takeOriginalCourier,readPlayerLessons,lessonRemovalPending,prepareLessonRemoval,confirmLessonRemoval,cancelLessonRemoval,stage,offered,begin,expect,constructed,bind,cancelLaunch,isWorld,storageIdentity,partition:()=>partition,state,request,run,recheckStopped,stop,retire};
 })(typeof window!=='undefined'?window:globalThis);

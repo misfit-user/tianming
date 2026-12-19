@@ -340,5 +340,17 @@ async function transportAndSettings(){
   assert(find(rollback.opts.content,n=>n.tag==='p.referee-rollback-detail').some(n=>n.textContent.includes('已用完 3 次离线答复')));
   assert(find(rollback.opts.content,n=>n.tag==='button').some(n=>n.textContent==='重新核对此回合'));
   rollback.close('dismiss');
+  {
+    game.refereeTrial.request=()=>({...plainRequest(),waitLimit:2});
+    open(game);
+    const waitSheet=sheets.at(-1);
+    assert(find(waitSheet.opts.content,n=>n.tag==='p').some(n=>n.textContent.includes('答复时限 2 秒')));
+    const waiting=waitSheet.opts.actions[0].onclick({close:waitSheet.close});
+    resolve({state:'rolled-back',sameView:true,waitLimitReached:2,recheckToken:ticket});await waiting;
+    const timeoutReport=sheets.at(-1);
+    assert(find(timeoutReport.opts.content,n=>n.tag==='p.referee-rollback-detail').some(n=>n.textContent.includes('等满 2 秒')));
+    assert(find(timeoutReport.opts.content,n=>n.tag==='button').some(n=>n.textContent==='重新核对此回合'));
+    timeoutReport.close('dismiss');
+  }
   console.log('PASS actual rehearsal sheet: default hidden, explicit action, one invocation, truthful stop and no cross-view receipt');
 })().catch(e=>{console.error(e.stack);process.exitCode=1;});

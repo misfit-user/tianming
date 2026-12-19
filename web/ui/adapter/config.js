@@ -332,6 +332,14 @@ export function setRefereeCallLimit(value) {
   if(!port?.setCallLimit)throw new Error('预演调用上限设置未装载');
   return port.setCallLimit(value);
 }
+export function refereeWaitLimit() {
+  return w.TM?.Referee?.Rehearsal?.readWaitLimit?.() ?? null;
+}
+export function setRefereeWaitLimit(value) {
+  const port=w.TM?.Referee?.Rehearsal;
+  if(!port?.setWaitLimit)throw new Error('预演答复时限设置未装载');
+  return port.setWaitLimit(value);
+}
 export function refereeLessons() {
   return w.TM?.Referee?.Rehearsal?.readPlayerLessons?.() ?? null;
 }

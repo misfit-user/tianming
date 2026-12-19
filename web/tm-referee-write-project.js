@@ -140,13 +140,18 @@
       v.p.name===p.name&&v.p._lastUpdated===p.turn&&v.old===p.after&&json(v.p)===p.saved&&v.jurisdiction===p.jurisdiction;
   }
   function dayMemory(g,entry) {
-    const p=entry?.memo,h=p&&publicProject(g,p.project);
+    const p=entry?.memo,h=p&&publicProject(g,p.project),roll=entry?.rollover;
+    const properTurn=roll?g.turn===p?.turn+1&&g.turn===roll.turn&&p.turn===roll.previousTurn&&
+      g.sid===roll.sid&&p.campaign===roll.campaign&&g._timelineId===roll.timeline&&
+      g.playerCharacterId===roll.actor&&g.clock?.monthlySeq===roll.month&&g.clock.lastMonthlyDay===roll.day&&
+      roll.previousMonth===p.monthlySeq&&roll.fromDay===p.toDay&&roll.sequence===p.inferenceSeq&&
+      !!roll.receipt&&global.TM.Clock?.configuredMonthlyReceipt?.(g)===roll.receipt:g.turn===p?.turn;
     if(!h||!p||JSON.stringify(g._refereeDayProjectReceipt)!==JSON.stringify(p)||
        p.campaign!==g._campaignId||p.timeline!==g._timelineId&&
-         (p.timeline!==g._parentTimelineId||g._forkTurn!==p.turn)||g.turn!==p.turn||
+         (p.timeline!==g._parentTimelineId||g._forkTurn!==p.turn)||!properTurn||
        h.seat.a.id!==p.actor||h.v.side!==p.side||h.v.region!==p.region||h.v.p.type!=='学堂'||
        h.v.old!==p.after||h.v.p._lastUpdated!==p.turn||json(h.v.p)!==entry.project)return null;
-    return '此前已核日序 '+p.fromDay+' 至 '+p.toDay+'：'+trialFact({name:h.v.p.name,before:p.before,after:p.after})+
+    return (roll?'上期已核日序 ':'此前已核日序 ')+p.fromDay+' 至 '+p.toDay+'：'+trialFact({name:h.v.p.name,before:p.before,after:p.after})+
       ' 这已办结，不是本日窗的新进展；不要重做或记入此次成史。';
   }
   function trialApply(ctx,offer,degree,reason,matter,receipt){

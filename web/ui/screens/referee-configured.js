@@ -42,6 +42,7 @@ export function openConfiguredTurn(game,offer,refresh=()=>{},openDeviceSetup,ope
         ? '网页可能经本机已设的中转 '+offer.relayOrigin+' 传送本回合请求和 API 密钥。'
         : '本回合直连，不使用案卷自带的网页中转。'):null,
       ready?h('p','本机主模型：'+offer.primaryOrigin):null,
+      ready&&offer.dayCarryOnly?h('p','跨月只核读上期同一公开原项目的短记要，不续办项目。'):null,
       ready&&offer.dayProject?h('p','本日窗还会调阅公开学堂「'+offer.dayProject.name+'」原进度，将这项公开数额交模型核对，并尝试续办一次；另行核账。不完工、不拨款。'):null,
       ready&&offer.dayReview?h('p','本日窗还会调阅「'+offer.dayReview.title+'」的公开告状和到期提醒：原定第 '+offer.dayReview.day+' 日，实到第 '+offer.dayReview.resolvedDay+' 日。只核阅签收，不判案或发送案底。'):null,
       ready&&offer.order?h('p','本期公开取士原诏：每科 '+offer.order.before+' → '+offer.order.after+' 人。另行核账，不开科。'):null,

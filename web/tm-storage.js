@@ -1146,12 +1146,12 @@ var TM_SaveDB = (function() {
       st.lastInferenceDay===(completed?win.toDay:win.fromDay)&&
       (prior?st.day>=win.fromDay&&st.day<=win.toDay:st.day===win.toDay);
   }
-  function _configuredDayProjectMemory(primary,mirror,g,st,win) {
+  function _configuredDayProjectMemory(primary,mirror,g,st,win,rolled) {
     var seal=primary._configuredDaySeal,memo=g._refereeDayProjectReceipt;
     if(!seal||!memo||Object.keys(memo).length!==16||
        JSON.stringify(seal)!==JSON.stringify(mirror._configuredDaySeal)||
        !/^[a-f0-9]{32}$/.test(primary.archiveWriteVersion||'')||
-       seal.to!==win.fromDay||seal.to!==st.day||seal.to!==st.lastInferenceDay||
+       seal.to!==win.fromDay||seal.to!==st.day||seal.to!==st.lastInferenceDay||st.monthlySeq!==(rolled?.previousMonth??win.monthlySeq)||
        seal.sequence!==st.inferenceSeq||!Number.isFinite(seal.from)||seal.from<st.lastMonthlyDay||seal.from>=seal.to||
        memo.schema!==1||memo.campaign!==st.campaign||memo.timeline!==st.timeline||memo.actor!==st.actor||
        memo.turn!==st.turn||memo.monthlySeq!==st.monthlySeq||memo.fromDay!==seal.from||memo.toDay!==seal.to||
@@ -1162,7 +1162,18 @@ var TM_SaveDB = (function() {
       return null;
     var projects=g.activeProjects.filter(p=>p?.id===memo.project),p=projects[0];
     if(projects.length!==1||p.type!=='学堂'||p.progress!==memo.after||p._lastUpdated!==memo.turn||p.factionId!==memo.side)return null;
-    return Object.freeze({memo:Object.freeze({...memo}),project:JSON.stringify(p)});
+    if(rolled){
+      // A later turn alone or a similar project is not a monthly carry.
+      // Require the checked source on both old slots as well as the real
+      // trusted rollover supplied by the native clock.
+      var notes=Array.isArray(g._aiMemory)?g._aiMemory.filter(x=>x?._refereeDayCloseout?.sequence===memo.inferenceSeq):[];
+      var note=notes.length===1&&notes[0]._refereeDayCloseout;
+      if(note?.schema!==1||note.kind!=='school'||note.campaign!==st.campaign||note.timeline!==st.timeline||
+         note.fromDay!==memo.fromDay||note.toDay!==memo.toDay||note.matter!==memo.matter||note.receipt!==memo.receipt||
+         !Array.isArray(note.checked)||note.checked.length!==5||new Set(note.checked).size!==5||
+         note.checked.some(x=>typeof x!=='string'||!/^r[1-9]\d{0,9}$/.test(x)))return null;
+    }
+    return Object.freeze({memo:Object.freeze({...memo}),project:JSON.stringify(p),...(rolled?{rollover:rolled}:{})});
   }
   function _configuredDayReviewMemory(primary,mirror,g,st,win) {
     var seal=primary._configuredDaySeal;
@@ -1189,7 +1200,8 @@ var TM_SaveDB = (function() {
          review:_configuredDayReviewMemory(primary,mirror,state.GM,st,win)}:null;
       return st.sid===rolled.sid&&st.actor===rolled.actor&&st.turn===rolled.previousTurn&&st.monthlySeq===rolled.previousMonth&&
         st.lastMonthlyDay===rolled.previousDay&&st.lastInferenceDay===rolled.fromDay&&st.inferenceSeq===rolled.sequence&&
-        st.day>=rolled.fromDay&&st.day<rolled.day?{memo:null}:null;
+        st.day>=rolled.fromDay&&st.day<rolled.day?
+        {memo:_configuredDayProjectMemory(primary,mirror,state.GM,st,win,rolled)}:null;
     }catch(_){return null;}
   }
   function _configuredClockCurrentPayload(payload,fence,meta) {

@@ -192,7 +192,8 @@
   }
   function dayProjectMatches(g,chosen,phase) {
     const offers=configuredDayProjects(g);
-    if(!chosen)return offers.length===0;
+    if(!chosen)return phase.rollRead?offers.length===1&&offers[0].proof===phase.rollRead.proof&&
+      JSON.stringify(g._refereeDayProjectReceipt??null)===phase.originalSeal:offers.length===0;
     if(!phase.projectProof)return offers.length===1&&offers[0].proof===chosen.proof&&
       JSON.stringify(g._refereeDayProjectReceipt??null)===phase.originalSeal;
     return offers.length===0&&R.ProjectProgress.trialRetained(g,phase.projectProof)&&
@@ -261,7 +262,13 @@
       clockWindow.fromDay>=clockWindow.lastMonthlyDay?Object.freeze(projects[0]):null;
     if(dayReview&&(rolled||clockWindow.fromDay<clockWindow.lastMonthlyDay||dayProject))
       return denied('到期原提醒只在同月独立核阅；同窗还有月结或项目时，请回案前选择普通推演。');
-    if(projects.length&&!dayProject)return denied('此日窗不是同月一项可核的本方在办学堂；请保留原项目，回案前选择普通推演。');
+    const priorProject=g._refereeDayProjectReceipt;
+    const rollRead=rolled&&physical&&projects.length===1&&projects[0].type==='学堂'&&
+      priorProject?.schema===1&&priorProject.project===projects[0].id&&priorProject.actor===seat.a.id&&
+      priorProject.side===seat.f.id&&priorProject.campaign===g._campaignId&&
+      priorProject.turn===rolled.previousTurn&&priorProject.toDay===rolled.fromDay&&
+      priorProject.inferenceSeq===rolled.sequence?Object.freeze(projects[0]):null;
+    if(projects.length&&!dayProject&&!rollRead)return denied('此日窗不是同月一项可核的本方在办学堂，也无原月结可核读的上期项目；请保留原项目，回案前选择普通推演。');
     const opening=clockWindow&&!physical?freshDayOpening(g,p,clockWindow,rolled):null;
     if(clockWindow&&!opening?.shelf&&!physical)
       return denied(opening?.pending?'正在核对新局原档架，请稍后重开确认。':
@@ -276,7 +283,7 @@
     const sameOrder=()=>configuredOrderAnchor(g,turn)===anchor;
     const verdict=ready.localRejection?global._memCurrentLocalRejection?.(g,turn):null,choice={applied:false};
     if(ready.localRejection&&!verdict)return denied('待提交的本地奏疏原件已变。');
-    const clockPhase={staged:false,projectProof:null,seal:null,originalSeal:JSON.stringify(g._refereeDayProjectReceipt??null)};
+    const clockPhase={staged:false,projectProof:null,seal:null,rollRead,originalSeal:JSON.stringify(g._refereeDayProjectReceipt??null)};
     const sameReview=()=>{
       if(!dayReview)return true;
       if(clockPhase.reviewStamp)return timeline.configuredDayReviewRetained(g,dayReview,clockPhase.reviewStamp);
@@ -291,7 +298,7 @@
           (g.turn!==turn||!pendingMeetingChoice()));
     configuredOffers.set(token,{current,inView,turn,raw,relay:bound.relay,permits:bound.permits,order,paper:papers[0]?.id,verdict,choice,clockWindow,clockPhase,opening,rollover,rolled,dayProject,dayReview});
     const daySpan=clockWindow?Object.freeze({from:clockWindow.fromDay,to:clockWindow.toDay}):null;
-    return {ready:true,token,primaryOrigin:bound.primaryOrigin,relayOrigin:bound.relayOrigin,wireLimits,defaultWireLimit,order,daySpan,dayProject:dayProject?{name:dayProject.name}:null,
+    return {ready:true,token,primaryOrigin:bound.primaryOrigin,relayOrigin:bound.relayOrigin,wireLimits,defaultWireLimit,order,daySpan,dayProject:dayProject?{name:dayProject.name}:null,dayCarryOnly:!!rollRead,
       dayReview:dayReview?{title:dayReview.title,day:dayReview.day,resolvedDay:dayReview.resolvedDay}:null,localRejection:!!verdict};
   }
   function configuredStart(token,options) {
@@ -328,6 +335,11 @@
       }catch(_){}
       if(!selected.current()||g.turn!==selected.turn||options.signal?.aborted)return {ok:false,state:'blocked'};
       if(!selected.archiveFence)return {ok:false,state:'blocked',archiveUnavailable:true};
+      if(selected.clockPhase.rollRead){
+        const prior=global.TM_SaveDB?.configuredDayProjectMemory?.(selected.archiveFence);
+        if(!prior?.rollover||prior.memo.project!==selected.clockPhase.rollRead.id||!R.ProjectProgress.dayMemory(g,prior))
+          return {ok:false,state:'blocked',archiveUnavailable:true};
+      }
       return start(options,null,selected);
     })().finally(()=>{
       if(configuredWire===selected)configuredWire=null;
@@ -884,6 +896,8 @@
     const previous=neutral&&db?.configuredDayProjectMemory?.(chosen.archiveFence);
     const earlierReview=neutral&&db?.configuredDayReviewMemory?.(chosen.archiveFence);
     const remembered=previous&&!earlierReview?api?.dayMemory(ref.g,previous):null;
+    if(phase.rollRead&&(!remembered||!previous.rollover))
+      throw message('REFEREE_SOURCE_CHANGED','上期项目的原月结或双槽记要已变，未送模型。');
     const recalled=earlierReview&&!previous?TM.Timeline.configuredDayReviewMemory(ref.g,earlierReview):null;
     if(remembered)phase.recall={previous,remembered};
     if(recalled)phase.reviewRecall={earlierReview,recalled};

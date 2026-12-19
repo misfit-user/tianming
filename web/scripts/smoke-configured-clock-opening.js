@@ -1425,6 +1425,58 @@ async function run(mode){
    }
    assert.deepEqual(first[0].gameState,first[1].gameState);
    assert.equal(JSON.stringify([g.guoku,g.neitang,g._buildingOrders,g.shijiHistory]),economy);
+   if(mode.startsWith('school-recall-roll-')){
+     let month=0;
+     if(mode==='school-recall-roll-reopen'){
+       c.renderGameState=no;c.enterGame=no;assert(await c.SaveManager.loadFromSlot(0));
+     }
+     while(T.now(c.GM)<30){
+       const tick=await K.stepDay(c.GM,{silent:true,hasKey:false});
+       assert(tick.ok);if(tick.monthlyRan)month++;
+     }
+     assert.equal(month,1);assert.equal(c.GM.turn,2);assert(c.TM.Clock.configuredMonthlyReceipt(c.GM));
+     assert.equal(original().progress,20,'real monthly accounting did not write this project a second time');
+     if(mode==='school-recall-roll-private')original()._confidential=true;
+     if(mode==='school-recall-roll-changed')original().name='另一个不同的原册';
+     if(mode==='school-recall-roll-unproven')delete c.GM._refereeDayProjectReceipt;
+     const expected=mode!=='school-recall-roll-private';
+     const base=configuredDayJudge(c,1,30,'',2);
+     const beforeWindow=JSON.stringify([c.GM.activeProjects,c.GM.guoku,c.GM.neitang,c.GM.shijiHistory]);
+     let sent=0,stories=0;
+     judge=(packet,opts)=>{
+       if(opts.id==='referee-turn'){
+         const yes=packet.messages[0].text.includes('上期已核日序 0 至 1：本方在办义学 18% → 20%');
+         if(mode==='school-recall-roll-changed')assert.fail('wrong project must not start a model call');
+         assert.equal(yes,expected);
+         assert(!packet.messages[0].text.includes('不公开的另册义学'));
+         sent++;
+         if(sent===1&&mode==='school-recall-roll-late')original()._confidential=true;
+       }else{stories++;assert.doesNotMatch(JSON.stringify(packet),/本方在办义学/);}
+       return base(packet,opts);
+     };
+     page=open();const offer=desk.select(page,label);
+     if(mode==='school-recall-roll-unproven'){
+       assert(!offer);assert.equal(sent,0);assert.equal(stories,0);
+       assert.deepEqual((await read()).slice(0,2),first.slice(0,2));
+       console.log('PASS a pending project without an actual previous-window receipt does not use the read-only rollover');return;
+     }
+     assert(offer,text(page.opts.content));
+     if(expected)assert.match(text(page.opts.content),/只核读上期.*不续办/);
+     await desk.click(page,label);
+     const next=await read();
+     assert.equal(unexpected,0);
+     assert.equal(JSON.stringify([c.GM.activeProjects,c.GM.guoku,c.GM.neitang,c.GM.shijiHistory]),beforeWindow);
+     if(['school-recall-roll-changed','school-recall-roll-late'].includes(mode)){
+       assert.equal(sent,mode==='school-recall-roll-late'?1:0);
+       assert.deepEqual(next.slice(0,2),first.slice(0,2));
+       assert.equal(c.GM.clock.inferenceSeq,1);
+     }else{
+       assert.equal(sent,6);assert.equal(stories,1);assert.deepEqual(next[0].gameState,next[1].gameState);
+       assert.deepEqual(clocks(next[0]),[2,30,30,2]);assert.equal(next[0].gameState.GM.activeProjects[0].progress,20);
+       assert.equal(next[0].gameState.GM.guoku.history.monthly.filter(row=>row.turn===2).length,1);
+     }
+     console.log('PASS real monthly school memory can be read only from the original approved prior window',mode);return;
+   }
    if(mode==='school-recall-portable'){
      let exported;
      c.TM.fileExport={saveJsonParts(parts){exported=parts.join('');return Promise.resolve({mode:'download'});}};

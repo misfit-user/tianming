@@ -1217,7 +1217,7 @@ async function run(mode){
  c.TMOfficialScenarioLoader=null;
  Object.assign(c,{Headers,AbortController,performance,Audio:class{play(){return Promise.resolve();}pause(){}addEventListener(){}removeEventListener(){}}});
  c.P.ai={key:'',url:'',model:''};
- let wires=0,unexpected=0;const outOfScope=[];
+ let wires=0,unexpected=0,fixtureError;const outOfScope=[];
  // The old renderer checks optional on-device recall assets on rollback.
  // Mark only these static resources missing in the fake origin; no asset
  // download, model initialization or off-origin fallback is used.
@@ -1244,7 +1244,8 @@ async function run(mode){
  assert.deepEqual(await read(),before,'the actual ordinary title must not put anything before consent');
  assert.equal(c.SaveManager.configuredPhysicalParent(g),null);
  if((mode==='office-arrival-full'||mode==='office-arrival-traditional'||mode.startsWith('office-arrival-possessed'))||mode.startsWith('office-intake-')||mode.startsWith('office-return-')||mode.startsWith('office-pay-')){await fullNativeOfficeArrival(c,mode);assert.equal(unexpected,0,JSON.stringify(outOfScope));assert.equal(wires,0);return;}
- const reviewRead=mode.startsWith('review-read-'),reviewGate=mode.startsWith('review-gate-'),retention=mode.startsWith('review-gate-retention');
+ const reviewRead=mode.startsWith('review-read-'),mixedReview=mode.startsWith('review-read-mixed-'),
+   reviewGate=mode.startsWith('review-gate-'),retention=mode.startsWith('review-gate-retention');
  const sealBeforeAging=mode==='review-gate-retention',agedFresh=mode==='review-gate-retention-fresh';
  let review;
  if(mode.startsWith('review-')){
@@ -1290,13 +1291,23 @@ async function run(mode){
    assert(!wire.includes(privateName), 'a private original never leaves the game');
    if(reviewGate)assert(!wire.includes(review.id)&&!wire.includes(review.notice.text)&&!wire.includes('待决弹章复核排期'));
    if(reviewRead)assert(!wire.includes(review.original.evidence)&&!wire.includes(review.id)&&!wire.includes('player-day-case-review:'));
-   const ms=b.messages.filter(m=>m.role!=='system'),last=ms.at(-1);
+   const ms=b.messages.filter(m=>m.role!=='system'),last=ms.findLast(m=>m.role==='tool');
    const messages=[{role:'user',text:ms[0].content}];
-   if(last.role==='tool')messages.push({role:'tool',results:[{name:ms.at(-2).tool_calls[0].function.name,content:last.content}]});
+   if(last){
+     const call=ms.findLast(m=>m.tool_calls?.some(t=>t.id===last.tool_call_id))?.tool_calls.find(t=>t.id===last.tool_call_id);
+     assert(call,'actual provider body must retain its corresponding call');
+     messages.push({role:'tool',results:[{name:call.function.name,content:last.content}]});
+   }
    const field=!b.tools?.length&&JSON.parse(messages[0].text).ledger?.field;
    const stage=b.tools?.length?'referee-turn':field==='在办项目进度'?'referee-project-audit':
      field==='到期原提醒签收'?'referee-clock-review-audit':field==='原旨春市'?'referee-clock-market-audit':field==='原旨田赋免征'?'referee-clock-tax-audit':field==='义仓原案状态'?'referee-clock-granary-audit':field==='本期每科取士定额'?'referee-quota-audit':field==='原旨实拨赈银'?'referee-clock-relief-audit':'referee-chronicle';
-   const r=judge({messages,tools:(b.tools||[]).map(t=>t.function||t)}, {id:stage});
+   let r;
+   try {r=judge({messages,tools:(b.tools||[]).map(t=>t.function||t)}, {id:stage});}
+   catch(error){
+     if(!mode.startsWith('review-read-mixed-'))throw error;
+     fixtureError??=error;
+     return new Response('fixed fixture assertion failed',{status:400});
+   }
    const tool_calls=r.assistant.toolCalls.map(e=>({id:e.id,type:'function',function:{name:e.name,arguments:JSON.stringify(e.input)}}));
    return new Response(JSON.stringify({choices:[{finish_reason:tool_calls.length?'tool_calls':'stop',message:{content:r.text,tool_calls}}]}),
      {status:200,headers:{'content-type':'application/json'}});
@@ -1320,7 +1331,11 @@ async function run(mode){
    if(mode==='review-read-private')review.notice.accessPolicy='ruler';
    if(mode==='review-read-wrong-side')review.original.ownerFactionId='elsewhere';
    if(mode==='review-read-ambiguous')g.timeline.pendingReview.push(structuredClone(review.pending));
-   if(mode==='review-read-other-work')seedSchools(c,g,project,publicName,privateName,mode);
+   if(mode==='review-read-other-work')seedSchools(c,g,project,publicName,privateName,'school-two');
+   if(mixedReview){
+     seedSchools(c,g,project,publicName,privateName,'school-positive');
+     c.crypto??=require('node:crypto').webcrypto;
+   }
  }
  let page=open();
  if(grant){
@@ -1841,6 +1856,104 @@ async function run(mode){
    judge=configuredDayJudge(c,1,2,'',1);await desk.click(page,label);
    assert.deepEqual(clocks((await read())[0]),[1,2,2,2]);assert.equal(held().status,'deferred');
    return console.log('PASS original granary explicit deferral reaches native paired saves/reopen and neither builds nor repeats');
+ }
+ if(mixedReview){
+   const allowed=desk.select(page,label),contents=text(page.opts.content),initial=await read();
+   assert(allowed,'real day-five public review and active school should be jointly offered: '+contents);
+   assert(contents.includes('只核阅签收')&&contents.includes(publicName));
+   const reviewMatter='p/1/review/day-due',work='p/1/project/day-school',memo='p/1/closeout/day-note';
+   const fact1=publicName+' 18% → 20%，仍在办。',fact2='原提醒已阅：原定第 5 日，实到第 5 日；不处置原案。';
+   const caseRow=G=>G.corruption.activeCases.find(r=>r.id===review.original.id);
+   const history=G=>G.timeline.history.find(r=>r.id===review.id);
+   const held=G=>G.activeProjects.find(r=>r.id===project);
+   const readStep=['acknowledgeDayReview',{matter:reviewMatter}],workSteps=[
+     ['advanceDaySchool',{matter:work,project}],['closeMatter',{matter:work,account:fact1}]];
+   const denyProject=mode.endsWith('deny-project'),denyReview=mode.endsWith('deny-review'),
+     missing=mode.endsWith('omitted'),cross=mode.endsWith('cross-read');
+   const steps=[['inspectDaySchool',{matter:work}],...(cross?[readStep]:[]),['inspectDayReview',{matter:reviewMatter}],
+     ...(denyProject?[readStep,...workSteps]:[...workSteps,...(missing?[]:[readStep])]),
+     ...Array.from({length:5},(_,i)=>['closeMatter',{matter:'p/1/facet/day-'+i,account:'本面只核日窗，不追加政务事实'}])];
+   let rSchool,rReview,serial=0,runChronicle=0,audits=[],reported=false,previous;
+   const answer=(text,toolCalls=[])=>({ok:true,text,assistant:{role:'assistant',text,toolCalls}});
+   judge=(packet,opts)=>{
+     if(opts.id==='referee-project-audit'){
+       assert.deepEqual(JSON.parse(packet.messages[0].text),{receipt:rSchool,claim:fact1,
+         ledger:{field:'在办项目进度',project:publicName,before:18,after:20}});
+       assert.equal(held(g).progress,20);
+       if(denyProject)assert(history(g).refereeReviewRead,'the other real write was staged before the independent denial');
+       audits.push('project');return answer(JSON.stringify({accept:!denyProject,receipt:rSchool}));
+     }
+     if(opts.id==='referee-clock-review-audit'){
+       const data=JSON.parse(packet.messages[0].text);
+       rReview=data.receipt;assert.match(rReview,/^r[1-9]\d*$/);
+       assert.deepEqual(data,{receipt:rReview,claim:fact2,ledger:{field:'到期原提醒签收',day:5,resolvedDay:5}});
+       if(denyReview)assert.equal(held(g).progress,20,'the school is already provisionally advanced');
+       audits.push('review');return answer(JSON.stringify({accept:!denyReview,receipt:rReview}));
+     }
+     if(opts.id==='referee-chronicle'){
+       runChronicle++;
+       assert.deepEqual(JSON.parse(packet.messages[0].text),{turn:1,rows:[{id:rSchool,fact:fact1},{id:rReview,fact:fact2}]});
+       return answer(JSON.stringify({order:[rReview,rSchool],style:'annal'}));
+     }
+     assert.equal(opts.id,'referee-turn');
+     assert.deepEqual(packet.tools.map(t=>t.name),['closeMatter','inspectDaySchool','advanceDaySchool','recordDayCloseout',
+       'inspectDayReview','acknowledgeDayReview']);
+     const reply=packet.messages.at(-1).results?.[0]?.content;
+     if(previous==='advanceDaySchool'){
+       rSchool=reply?.match(/^【回执 (r[1-9]\d*)/)?.[1];assert(rSchool&&reply.includes(fact1),reply);
+     }
+     if(cross&&serial===2){
+       assert.match(reply,/须另轮签收原提醒/);assert(!history(g).refereeReviewRead,'inspection for the school must not give permission to sign the reminder');
+     }
+     let next=steps.shift();
+     if(!next&&!reported){
+       reported=true;next=['recordDayCloseout',{matter:memo,receipts:[rSchool,mode.endsWith('wrong-note')||missing?rSchool:rReview]}];
+     }
+     previous=next?.[0];
+     return next?answer('',[{id:'mixed-day-'+(++serial),name:next[0],input:next[1]}]):answer('只报实际核到的两件。');
+   };
+   if(mode.endsWith('canonical')){
+     const save=db.saveManyAtomic;
+     db.saveManyAtomic=function(...args){
+       for(const row of args[0])caseRow(row.gameState.GM).amount++;
+       return save.apply(this,args);
+     };
+   }
+   const preCase=JSON.stringify(caseRow(g)),preStock=JSON.stringify(g.guoku);
+   await desk.click(page,label);
+   assert.ifError(fixtureError);
+   const pair=await read(),success=mode.endsWith('positive')||cross;
+   assert.equal(unexpected,0);assert.equal(JSON.stringify(caseRow(g)),preCase);assert.equal(JSON.stringify(g.guoku),preStock);
+   if(!success){
+     assert.deepEqual(audits,denyProject?['review','project']:missing?['project']:['project','review']);
+     assert.equal(runChronicle,mode.endsWith('canonical')?1:0);
+     assert.deepEqual(pair.slice(0,2),initial.slice(0,2));assert.equal(held(g).progress,18);assert(!history(g).refereeReviewRead);
+     assert(g.timeline.pendingReview.some(r=>r.id===review.id));assert.equal(g.clock.inferenceSeq,0);
+     return console.log('PASS one missing, denied, or changed original restores both real works',mode);
+   }
+   assert.equal(runChronicle,1);assert.deepEqual(audits,['project','review']);assert.notEqual(rSchool,rReview);
+   assert.deepEqual(pair[0].gameState,pair[1].gameState);assert.deepEqual(clocks(pair[0]),[1,5,5,1]);
+   const saved=pair[0].gameState.GM,mark=saved._aiMemory.at(-1)._refereeDayCloseout;
+   assert.equal(held(saved).progress,20);assert.equal(history(saved).refereeReviewRead.receipt,rReview);
+   assert(!saved.timeline.pendingReview.some(r=>r.id===review.id));assert.equal(caseRow(saved).status,'pending');
+   assert.equal(mark.receipt,rSchool);assert.deepEqual({...mark.pairedReview},{matter:reviewMatter,receipt:rReview});
+   c.renderGameState=no;c.enterGame=no;
+   assert(await c.SaveManager.loadFromSlot(0));
+   assert((await K.stepDay(c.GM,{silent:true})).ok);
+   const normal=configuredDayJudge(c,5,6,'',1);let seen=0;
+   judge=(packet,opts)=>{
+     if(opts.id==='referee-turn'&&seen++===0){
+       assert.match(packet.messages[0].text,/此前已核日序 0 至 5/);
+       assert.match(packet.messages[0].text,/此前已核第 5 日.*到期提醒已签收/);
+     }
+     return normal(packet,opts);
+   };
+   const tomorrow=open();assert(desk.select(tomorrow,label));await desk.click(tomorrow,label);
+   assert.ifError(fixtureError);assert.equal(unexpected,0);assert.equal(seen,6);
+   const nextPair=await read();
+   assert.deepEqual(nextPair[0].gameState,nextPair[1].gameState);assert.deepEqual(clocks(nextPair[0]),[1,6,6,2]);
+   assert.equal(held(c.GM).progress,20);assert.equal(history(c.GM).refereeReviewRead.receipt,rReview);
+   return console.log('PASS real day-five mixed works seal independently in one dual-slot save and next day does not repeat them',mode);
  }
  if(reviewRead){
    const content=text(page.opts.content),state=await read(),next=desk.select(page,label);

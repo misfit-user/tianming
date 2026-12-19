@@ -173,7 +173,7 @@
   }
   function configuredClockClear(g,turn,selectedReview,win,originalPaper) {
     // The narrow daily lane cannot silently consume one of the clock's real
-    // pending reviews/marches or run old writers. Its one optional writer has a separate guard.
+    // pending reviews/marches or run old writers. Each optional writer has a separate guard.
     const nonempty=x=>x!=null&&(!Array.isArray(x)||x.length!==0);
     const blocked=(x,test)=>x!=null&&(!Array.isArray(x)||x.some(test));
     const due=r=>!r||!Number.isSafeInteger(r.turn)||r.turn<=turn;
@@ -269,8 +269,8 @@
       return denied('本日窗另有月结、原提醒或项目，原旨只接这一项核办。请选择普通推演。');
     const dayProject=projects.length===1&&['学堂','商队'].includes(projects[0].type)&&!rolled&&
       clockWindow.fromDay>=clockWindow.lastMonthlyDay?Object.freeze(projects[0]):null;
-    if(dayReview&&(rolled||clockWindow.fromDay<clockWindow.lastMonthlyDay||dayProject))
-      return denied('到期原提醒只在同月独立核阅；同窗还有月结或项目时，请回案前选择普通推演。');
+    if(dayReview&&(rolled||clockWindow.fromDay<clockWindow.lastMonthlyDay||dayProject?.type==='商队'))
+      return denied('到期原提醒只在同月核阅，可与一项原在办学堂同封；同窗另有月结或商队时，请回案前选择普通推演。');
     const priorProject=g._refereeDayProjectReceipt;
     const rollRead=rolled&&physical&&projects.length===1&&projects[0].type==='学堂'&&
       priorProject?.schema===1&&priorProject.project===projects[0].id&&priorProject.actor===seat.a.id&&
@@ -913,7 +913,8 @@
     const note=Object.freeze({id:'referee-day-closeout:'+sequence,type:'turn',turn:ref.turn,priority:'normal',
       text,content:text,_refereeDayCloseout:Object.freeze({schema:1,campaign:ref.campaign,
         timeline:ref.timeline,sequence,fromDay:win.fromDay,toDay:win.toDay,kind:proof.kind,
-        matter:proof.matter,receipt:proof.receipt,checked:Object.freeze(checked)})});
+        matter:proof.matter,receipt:proof.receipt,checked:Object.freeze(checked),
+        ...(proof.pairedReview?{pairedReview:Object.freeze(proof.pairedReview)}:{})})});
     if(bank.some(row=>row?.id===note.id||own(row)&&row._refereeDayCloseout.sequence===sequence))
       throw message('REFEREE_MEMO_INVALID','本日窗已有同号记要，不能再封。');
     // Ring cap for our own structural notes, not ordinary or older memory.
@@ -934,10 +935,10 @@
     const neutral=!project&&!review&&!granary&&!landRelief&&!springMarket&&!dayQuota&&!dayRelief,db=global.TM_SaveDB;
     const previous=neutral&&db?.configuredDayProjectMemory?.(chosen.archiveFence);
     const earlierReview=neutral&&db?.configuredDayReviewMemory?.(chosen.archiveFence);
-    const remembered=previous&&!earlierReview?api?.dayMemory(ref.g,previous):null;
+    const remembered=previous?api?.dayMemory(ref.g,previous):null;
     if(phase.rollRead&&(!remembered||!previous.rollover))
       throw message('REFEREE_SOURCE_CHANGED','上期项目的原月结或双槽记要已变，未送模型。');
-    const recalled=earlierReview&&!previous?TM.Timeline.configuredDayReviewMemory(ref.g,earlierReview):null;
+    const recalled=earlierReview?TM.Timeline.configuredDayReviewMemory(ref.g,earlierReview):null;
     if(remembered)phase.recall={previous,remembered};
     if(recalled)phase.reviewRecall={earlierReview,recalled};
     const ruling=earlierReview&&!previous&&!recalled?
@@ -954,14 +955,17 @@
     const quotaMatter=dayQuota?'p/'+ref.turn+'/order/'+encodeURIComponent('edictTracker:'+dayQuota.edict):null;
     const readFact=review?'原提醒已阅：原定第 '+review.day+' 日，实到第 '+review.resolvedDay+' 日；不处置原案。':null;
     const faces=R.Intake.dayFacets.map((name,i)=>({id:'p/'+ref.turn+'/facet/day-'+i,title:'日窗·'+name,kind:'facet',known:true}));
-    const docket=R.Docket.create(project?[...faces,{id:matter,title:'本方在办'+lane.title,kind:'project',known:true,important:true},
-      {id:closeout,title:'收工记要',kind:'closeout',known:true,important:true}]:
-      review?[...faces,{id:reminder,title:'到期原提醒',kind:'review',known:true,important:true}]:
-      granary?[...faces,{id:building,title:'本方原颁义仓缓办',kind:'construction',known:true,important:true}]:
-      landRelief?[...faces,{id:taxMatter,title:'本方一州原旨免田赋',kind:'fiscal',known:true,important:true}]:springMarket?[...faces,{id:marketMatter,title:'本方原旨三日春市',kind:'local-status',known:true,important:true}]:
-      dayQuota?[...faces,{id:quotaMatter,title:'本方取士定额原诏',kind:'order',known:true,important:true}]:
-      dayRelief?[...faces,{id:reliefMatter,title:'本方太仓赈款原诏',kind:'fiscal',known:true,important:true}]:faces);
-    const allowed=new Set(faces.map(x=>x.id)),scope={phase:'running',audited:false,auditFailed:false};
+    const actualCases=[
+      ...(project?[{id:matter,title:'本方在办'+lane.title,kind:'project',known:true,important:true},
+        {id:closeout,title:'收工记要',kind:'closeout',known:true,important:true}]:[]),
+      ...(review?[{id:reminder,title:'到期原提醒',kind:'review',known:true,important:true}]:[]),
+      ...(granary?[{id:building,title:'本方原颁义仓缓办',kind:'construction',known:true,important:true}]:
+        landRelief?[{id:taxMatter,title:'本方一州原旨免田赋',kind:'fiscal',known:true,important:true}]:
+        springMarket?[{id:marketMatter,title:'本方原旨三日春市',kind:'local-status',known:true,important:true}]:
+        dayQuota?[{id:quotaMatter,title:'本方取士定额原诏',kind:'order',known:true,important:true}]:
+        dayRelief?[{id:reliefMatter,title:'本方太仓赈款原诏',kind:'fiscal',known:true,important:true}]:[])];
+    const docket=R.Docket.create([...faces,...actualCases]);
+    const allowed=new Set(faces.map(x=>x.id)),scope={phase:'running',audited:false,reviewAudited:false,auditFailed:false};
     const faceReceipts=new Map();
     clockTurns.set(ctx,scope);
     const covered='本面只核日窗，不追加政务事实';
@@ -1015,15 +1019,21 @@
           phase.projectProof=out.proof;scope.writeRound=step.round;
           return {ok:true,changed:true,text:api.trialFact(proof()),matters:[matter]};
         }});
-      tools.push({name:'recordDayCloseout',description:lane.title+'已另行核账、五面已核阅之后，交这一窗唯一核准的原回执号。不得引前情或写自由事实。',
-        parameters:shape({matter:str,receipts:{type:'array',items:str,minItems:1,maxItems:1}}),
+      const count=review?2:1;
+      tools.push({name:'recordDayCloseout',description:lane.title+'已另行核账、五面已核阅'+
+          (review?'且原提醒独立核准后，交这两个不同的原回执号。':'之后，交这一窗唯一核准的原回执号。')+'不得引前情或写自由事实。',
+        parameters:shape({matter:str,receipts:{type:'array',items:str,minItems:count,maxItems:count}}),
         handler(a){
           current(ctx);
-          if(a.matter!==closeout||!scope.audited||scope.closeout||a.receipts[0]!==proof()?.receipt||
+          const projectReceipt=proof()?.receipt,reviewReceipt=phase.reviewStamp?.receipt;
+          if(a.matter!==closeout||!scope.audited||scope.closeout||!projectReceipt||
+             !Array.isArray(a.receipts)||a.receipts.length!==count||!a.receipts.includes(projectReceipt)||
+             review&&(!scope.reviewAudited||!reviewReceipt||reviewReceipt===projectReceipt||!a.receipts.includes(reviewReceipt))||
              faces.some(row=>docket.get(row.id)?.status!=='closed'))
-            return invalid('须先核齐五面及'+lane.title+'实账，只交本次独立核准的原回执号。');
+            return invalid('须先核齐五面及所列实账，只交本次分别独立核准的原回执号。');
           const result=docket.close(closeout,{account:'只收已核原回执'});
-          if(result.ok)scope.closeout={matter:proof().matter,receipt:proof().receipt};
+          if(result.ok)scope.closeout={matter:proof().matter,receipt:projectReceipt,
+            ...(review?{pairedReview:{matter:reminder,receipt:reviewReceipt}}:{})};
           return result;
         }});
     }
@@ -1032,13 +1042,13 @@
         parameters:shape({matter:str}),handler(a,step){
           current(ctx);
           if(a.matter!==reminder||phase.reviewStamp)return invalid('无可调阅的到期原提醒。');
-          scope.readRound=step.round;
+          scope.reviewRound=step.round;
           return {ok:true,text:review.title+'：'+review.text+'。原定第 '+review.day+' 日，实到第 '+review.resolvedDay+' 日。',matters:[reminder]};
         }});
       tools.push({name:'acknowledgeDayReview',effect:'runtime-write',description:'另轮签收唯一已调阅的原提醒，仅记已阅；不判案。',
         parameters:shape({matter:str}),async handler(a,step){
           current(ctx);
-          if(a.matter!==reminder||phase.reviewStamp||!Number.isSafeInteger(scope.readRound)||scope.readRound>=step.round)
+          if(a.matter!==reminder||phase.reviewStamp||!Number.isSafeInteger(scope.reviewRound)||scope.reviewRound>=step.round)
             return invalid('须另轮签收原提醒；不可重办或判案。');
           const stamp=TM.Timeline.acknowledgeConfiguredDayReview(ref.g,win,review,step.receiptId);
           if(!stamp)return invalid('原提醒已改变，未能签收。');
@@ -1051,7 +1061,7 @@
             return invalid('独立核对未认可提醒签收，本日窗不封存。');
           }
           const result=docket.close(reminder,{account:readFact});
-          scope.audited=result.ok===true;
+          scope.reviewAudited=result.ok===true;
           return result.ok?{ok:true,changed:true,text:readFact,matters:[reminder]}:result;
         }});
     }
@@ -1180,10 +1190,12 @@
       if(terminal){wireError=terminal;throw terminal;}
       return reply;
     }
+    const recaps=[remembered,recalled].filter(Boolean).join('\n');
     const judge=R.createRun({docket,tools,call:send,signal:ref.signal,
       callOptions:{id:'referee-turn',maxTokens:900},limits:{calls:14,tokens:20000,ms:4*60*1000},
       gate:()=>{beforeWire();if(scope.auditFailed)throw message('REFEREE_INCOMPLETE','本日窗的独立核对未通过，不封存。');return '';},
-      system:project?'你只核已经走过的日窗及唯一已确认的公开'+lane.title+'。此案先 '+lane.inspect+'，另轮 '+lane.advance+
+      system:project&&review?'只核已走日窗、这项公开学堂和这条到期原提醒。学堂先 inspectDaySchool、另轮 advanceDaySchool，再另轮用正式回执原文 closeMatter 独立核账。原提醒先 inspectDayReview，另轮 acknowledgeDayReview 独立核对，只记签收，不判案。五面各用 closeMatter 和固定核阅语「'+covered+'」。全部核齐后用 recordDayCloseout 交两个各自独立核准的原回执号。两个都要核完，不得造新事项、不完工、不拨款。':
+        project?'你只核已经走过的日窗及唯一已确认的公开'+lane.title+'。此案先 '+lane.inspect+'，另轮 '+lane.advance+
         '，再另轮用原回执文字 closeMatter。其余五面用 closeMatter 和固定核阅语「'+covered+'」。五面和'+lane.title+
         '核完后，务必另用 recordDayCloseout 在收工件引用独立核准的'+lane.title+'回执号。不可新增其他政务、完工、拨款。':
         review?'只核已走日窗和唯一到期的公开原提醒。先 inspectDayReview，另轮 acknowledgeDayReview。独立核对通过才签收；绝不判案。五面用 closeMatter 和固定核阅语「'+covered+'」。':
@@ -1193,19 +1205,21 @@
         dayQuota?'只核已走日窗和本位已颁每科取士原诏。先 inspectDayQuota，另轮 applyDayQuota，只记原额新额，不开科、不录取。五面用 closeMatter 和固定核阅语「'+covered+'」。':
         granary?'只核已走日窗和本位已颁的义仓缓办原案。先 inspectDayGranary，另轮 deferDayGranary，只记缓办。不建设、不拨款，其他五面用 closeMatter 和固定核阅语「'+covered+'」。':'你只核已经走过的日窗。本窗没有政令、人物、账目或新事实可供裁断；如有前窗记要，只作过去事实参阅。五个面分别用 closeMatter 和固定核阅语「'+covered+'」收束。不可报告天下无事或已办理其他政务。',
       firstMessage:'已走日序 '+win.fromDay+' 至 '+win.toDay+'，原回合 '+win.turn+'。'+
-        (remembered||recalled?'\n'+(remembered||recalled)+'\n':'')+(project?'只核这五面和一份原在办'+lane.title+'：':review?'只核这五面和一条到期原提醒：':granary?'只核这五面和一项原义仓缓办：':landRelief?'只核这五面和一项本方原定田赋减免：':springMarket?'只核这五面和一项原旨春市：':dayQuota?'只核这五面和一项原旨取士定额：':dayRelief?'只核这五面和一项原旨太仓赈款：':'只核这五个面：')+'\n'+docket.render()});
+        (recaps?'\n'+recaps+'\n':'')+(project&&review?'只核这五面、一项原在办学堂和一条到期原提醒：':project?'只核这五面和一份原在办'+lane.title+'：':review?'只核这五面和一条到期原提醒：':granary?'只核这五面和一项原义仓缓办：':landRelief?'只核这五面和一项本方原定田赋减免：':springMarket?'只核这五面和一项原旨春市：':dayQuota?'只核这五面和一项原旨取士定额：':dayRelief?'只核这五面和一项原旨太仓赈款：':'只核这五个面：')+'\n'+docket.render()});
     let answer;
     try{answer=await judge.go();}catch(error){throw wireError||error;}
     if(wireError)throw wireError;
     beforeWire();
-    if(answer?.stop?.reason!=='done'||docket.summary().closed!==faces.length+(project?2:review||granary||landRelief||springMarket||dayQuota||dayRelief?1:0)||project&&(!scope.audited||!scope.closeout)||
-       review&&(!scope.audited||!phase.reviewStamp)||granary&&(!scope.audited||!phase.granaryReceipt)||landRelief&&(!scope.audited||!phase.landTaxReceipt)||springMarket&&(!scope.audited||!phase.marketReceipt)||
+    if(answer?.stop?.reason!=='done'||docket.summary().closed!==faces.length+actualCases.length||project&&(!scope.audited||!scope.closeout)||
+       review&&(!scope.reviewAudited||!phase.reviewStamp)||granary&&(!scope.audited||!phase.granaryReceipt)||landRelief&&(!scope.audited||!phase.landTaxReceipt)||springMarket&&(!scope.audited||!phase.marketReceipt)||
        dayQuota&&(!scope.audited||!phase.quotaProof)||dayRelief&&(!scope.audited||!phase.reliefReceipt||!phase.reliefProof))
       throw message('REFEREE_INCOMPLETE','日窗必核事项或原据记要未齐，不能封存。');
     const checked=faces.map(face=>faceReceipts.get(face.id));
     if(checked.some(r=>!r)||new Set(checked).size!==faces.length)
       throw message('REFEREE_MEMO_INVALID','五面核阅没有完整且唯一的本窗回执，日窗未封存。');
-    const visible=project?[{id:proof().receipt,text:api.trialFact(proof())}]:review?[{id:phase.reviewStamp.receipt,text:readFact}]:
+    const visible=project||review?[
+      ...(project?[{id:proof().receipt,text:api.trialFact(proof())}]:[]),
+      ...(review?[{id:phase.reviewStamp.receipt,text:readFact}]:[])]:
       granary?[{id:phase.granaryReceipt,text:scope.buildingFact}]:landRelief?[{id:phase.landTaxReceipt,text:scope.landTaxFact}]:springMarket?[{id:phase.marketReceipt,text:scope.marketFact}]:
       dayQuota?[{id:phase.quotaProof.receipt,text:quotaApi.trialFact(phase.quotaProof)}]:
       dayRelief?[{id:phase.reliefReceipt,text:scope.reliefFact}]:ruling?[{id:ruling.receipt,text:ruling.text}]:[];
@@ -1579,7 +1593,7 @@
       const older=ref.configured.clockPhase.reviewRecall;
       if(older&&TM.Timeline.configuredDayReviewMemory(ref.g,older.earlierReview,canonical)!==older.recalled)
         throw message('REFEREE_SOURCE_CHANGED','封存前已失去前一窗签收记要的原据。');
-      if(ref.configured.dayReview&&(!day.audited||
+      if(ref.configured.dayReview&&(!day.reviewAudited||
          !TM.Timeline.configuredDayReviewRetained(ref.g,ref.configured.dayReview,ref.configured.clockPhase.reviewStamp,canonical)))
         throw message('REFEREE_SOURCE_CHANGED','待签收的到期原提醒或告状已变，未提交。');
       if(ref.configured.granary&&(!day.audited||

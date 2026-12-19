@@ -8,9 +8,19 @@ const {fixture}=require('./lib-storage-read-deadlines');
 const copy=x=>JSON.parse(JSON.stringify(x));
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 function answer(text,calls=[]){return{ok:true,text,assistant:{role:'assistant',text,toolCalls:calls},stop:calls.length?'tool_use':'end_turn'};}
-function scripted(c,{source,tool,story='good',rejectFacet=false,own=false}){
-  let queue,serial=0,storyCalls=0,writes=0;
+function scripted(c,{source,tool,story='good',rejectFacet=false,own=false,audit=null}){
+  let queue,serial=0,storyCalls=0,writes=0,audits=0,auditReceipt,decisionClose,wasDecisionClose=false;
   const judge=(conv,opt)=>{
+    if(opt.id==='referee-transfer-audit'){
+      const p=JSON.parse(conv.messages[0].text),l=p.ledger,wants=audit?.answers?.[audits++]??'accept';
+      assert(own&&tool==='transferPublic'&&decisionClose,'unexpected authority for a second audit');
+      assert.equal(conv.tools.length,0);assert.equal(conv.messages.length,1);
+      assert.equal(p.receipt,auditReceipt);assert.equal(p.claim,decisionClose.account);
+      assert.equal(l.currency,'银');assert.equal(l.out.amount,l.paid);assert.equal(l.in.amount,l.paid);
+      assert.notEqual(l.out.account,l.in.account);
+      audit?.check?.(p);
+      return answer(JSON.stringify({accept:wants!=='deny',receipt:wants==='wrong'?'r999':auditReceipt}));
+    }
     if(opt.id==='referee-chronicle'){
       console.log('offline chronicle received',story);
       storyCalls++;
@@ -52,7 +62,12 @@ function scripted(c,{source,tool,story='good',rejectFacet=false,own=false}){
         assert.equal(lines.length,2,prior.content);
         assert.ok(lines[0].endsWith('（行动号 '+source+':0）'),prior.content);
         assert.equal(lines[1],'记在 p/'+c.GM.turn+'/decision/'+encodeURIComponent(source)+'「登记决定待核」下。');
+        auditReceipt=prior.content.match(/^【回执 (r[1-9][0-9]*)/)?.[1];
+        assert(auditReceipt);
         writes++;
+      }else if(prior.name==='closeMatter'&&prior.isError&&wasDecisionClose&&audit&&/独立核账/.test(prior.content)){
+        if(!/不得封盘/.test(prior.content))queue.unshift(['closeMatter',{...decisionClose}]);
+        else queue=[];
       }else if(prior.name==='closeMatter'&&rejectFacet&&prior.isError){
         rejectFacet=false;queue.unshift(['closeMatter',{matter:previousFacet,account:'本面以实账为准：r2'}]);
       }else assert(!prior.isError,prior.content);
@@ -64,12 +79,14 @@ function scripted(c,{source,tool,story='good',rejectFacet=false,own=false}){
       const body=prior.content.slice(prior.content.indexOf('】')+1);
       name='closeMatter';
       input.account=body.slice(0,body.lastIndexOf('（行动号 '));
+      decisionClose={...input};
     }
     if(name==='@facet'){
       name='closeMatter';
       const {matter,changed}=input; if(changed)previousFacet=matter;
       input={matter,account:changed&&!rejectFacet?'本面以实账为准：r2':'本期无事，因本面未见可核新账'};
     }
+    wasDecisionClose=name==='closeMatter'&&input.matter.includes('/decision/');
     return answer('',[{name,input,id:'offline-'+(++serial)}]);
   };
   let previousFacet;

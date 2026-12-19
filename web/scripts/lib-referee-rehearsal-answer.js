@@ -2,9 +2,16 @@
 // Deterministic test dialogue. It may only ask real tools to resolve verified
 // originals. Neither this driver nor cases are loaded by the shipped UI.
 function fixedAnswer({source='',tool='',badStory=false}={}){
-  let queue=null,serial=0;
+  let queue=null,serial=0,originalClose=null,originalReceipt=null;
   const answer=(text,calls=[])=>({ok:true,text,assistant:{role:'assistant',text,toolCalls:calls},stop:calls.length?'tool_use':'end_turn'});
   return (conversation,opt)=>{
+    if(opt.id==='referee-transfer-audit'){
+      const p=JSON.parse(conversation.messages[0].text),l=p.ledger;
+      if(tool!=='transferPublic'||!originalReceipt||p.receipt!==originalReceipt||p.claim!==originalClose||
+         conversation.tools.length||l.currency!=='银'||l.out.account===l.in.account||
+         l.out.amount!==l.paid||l.in.amount!==l.paid)throw Error('unexpected fixed public treasury audit');
+      return answer(JSON.stringify({accept:true,receipt:originalReceipt}));
+    }
     if(opt.id==='referee-chronicle'){
       const rows=JSON.parse(conversation.messages[0].text).rows;
       return answer(JSON.stringify({order:badStory?['wrong-order']:rows.map(x=>x.id),style:'annal'}));
@@ -35,7 +42,9 @@ function fixedAnswer({source='',tool='',badStory=false}={}){
       const line=prior.results[0].content.split('\n')[0],stamp='（行动号 '+source+':0）';
       if(!line.endsWith(stamp)||prior.results[0].name!==tool)throw Error('original receipt mismatch');
       name='closeMatter';
-      input={matter:input.matter,account:line.slice(line.indexOf('】')+1,-stamp.length)};
+      originalClose=line.slice(line.indexOf('】')+1,-stamp.length);
+      originalReceipt=line.match(/^【回执 (r[1-9][0-9]*)/)?.[1]||null;
+      input={matter:input.matter,account:originalClose};
     }
     return answer('',[{name,input,id:'rehearsal-'+(++serial)}]);
   };

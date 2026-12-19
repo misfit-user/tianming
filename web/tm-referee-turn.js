@@ -286,8 +286,12 @@
       tools:[],messages:[{role:'user',text:JSON.stringify({method:evidence.tip,rule:evidence.official,
         source:{receipt:candidate.receipt,kind:candidate.rule}})}],transport:'native'};
   }
-  function quotaAuditPacket(material){
-    return {system:'你是独立核账人，不是主裁判。检对这一个公开取士制度回执：结案所称的额度前后是否一致，是否越报开科、录取或其他执行，回执中有的效果也不得漏报。不得追加事实或调用工具。只答 JSON：{"accept":true或false,"receipt":"原回执号"}。',
+  const originalAuditRules={
+    quota:['referee-quota-audit','检对这一个公开取士制度回执：结案所称的额度前后是否一致，是否越报开科、录取或其他执行，回执中有的效果也不得漏报。'],
+    transfer:['referee-transfer-audit','检对这一个本方公库的同号实付回执：核对借项、贷项是否不同库，银数、实存与经过是否相符，不把申请或在途写作到账。']
+  };
+  function originalAuditPacket(rule,material){
+    return {system:'你是独立核账人，不是主裁判。'+rule[1]+'不得追加事实或调用工具。只答 JSON：{"accept":true或false,"receipt":"原回执号"}。',
       tools:[],messages:[{role:'user',text:JSON.stringify(material)}],transport:'native'};
   }
   function acceptedReceiptCheck(reply,receipt){
@@ -491,10 +495,12 @@
     if (!R.Intake.coversOrders(staged.intake,ctx.input.edicts))
       throw message('REFEREE_UNSUPPORTED_ORDER', '现有令未全部获得公开原号，不能漏案收工');
     apply.settlePoliticalLedger(staged.intake);
-    async function reviewQuota(material,live){
+    async function reviewOriginal(kind,material,live){
+      const rule=originalAuditRules[kind];
+      if(!rule)return false;
       let result;
       try{
-        result=await guardedCall(quotaAuditPacket(material),{id:'referee-quota-audit',maxTokens:160,temperature:0,signal:ref.signal},null,live);
+        result=await guardedCall(originalAuditPacket(rule,material),{id:rule[0],maxTokens:160,temperature:0,signal:ref.signal},null,live);
       }catch(_){
         current(ctx); // Preserve native abort and do not turn stale input into a received verification.
         return false;
@@ -502,7 +508,7 @@
       current(ctx);
       return live()&&acceptedReceiptCheck(result,material.receipt);
     }
-    const a = R.Intake.prepare(null,ctx,ref.offline?reviewQuota:null), finalReserved = R.Intake.reserved(a.intake,ref.g);
+    const a = R.Intake.prepare(null,ctx,ref.offline?reviewOriginal:null), finalReserved = R.Intake.reserved(a.intake,ref.g);
     if (reserved.size !== finalReserved.size || [...reserved].some(([k,v]) => finalReserved.get(k) !== v) ||
         !R.Intake.coversOrders(a.intake,ctx.input.edicts))
       throw message('REFEREE_SOURCE_CHANGED', '原队列结算后案据变化，须重核');
@@ -535,7 +541,7 @@
         if(!removedLessonRetained(ref,tag.removedLesson))
           throw message('REFEREE_SOURCE_CHANGED','待移除心得或原依据已变，未提交');
         if(auditLive&&!auditLive())
-          throw message('REFEREE_SOURCE_CHANGED','独立核账的取士原据已变');
+          throw message('REFEREE_SOURCE_CHANGED','独立核账的本案原据已变');
         if(!disclosure?.visible() || (ref.offline&&!expected&&remembered!==closeoutRecall(ref)) || (expected &&
            JSON.stringify(expected)!==JSON.stringify(R.Intake.trialSummary(a.intake,modelScope))))
           throw message('AI_STALE_WORLD','原案、可见范围或记要改变，不再发送旧依据');

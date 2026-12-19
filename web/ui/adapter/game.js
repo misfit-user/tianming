@@ -565,7 +565,7 @@ const act = {
       (w._tmLoadGen||0)===gen&&configuredViewEpoch===epoch&&!perspective().previewing&&
       original()===row&&edition().every((value,i)=>value===version[i])&&referee?.supplementEpoch?.(g)===supplement&&!referee?.configuredLocalSupplements?.(g);
   },
-  // 奏疏批复：approved 准 / rejected 驳 / annotated 批（附朱批）/ referred 交部议（extra._referredTo 人名）/ court_debate 付廷议 / held 留中。
+  // 奏疏批复：approved 准 / rejected 驳 / annotated 批（附朱批）/ referred 交部议（extra.referral 人物身份）/ court_debate 付廷议 / held 留中。
   // 只改奏疏状态，后果在过回合推演前由内核 _commitMemorialDecisions 落地。
   // 付廷议、留中、交部议走老面板同名函数（它们另有排廷议议题、改留中状态等），批语经接缝参数直接给
   memorial(id, action, reply = '', extra) {
@@ -578,7 +578,11 @@ const act = {
     let r;
     if (action === 'court_debate') r = need('_courtDebateMemorial')(id, reply);
     else if (action === 'held') r = need('_holdMemorial')(id, reply);
-    else if (action === 'referred') r = need('_doReferMemorial')(id, extra && extra._referredTo, reply);
+    else if (action === 'referred') {
+      const recipient=select.resolveMemorialReferral(id,extra?.referral);
+      if(!recipient)throw new Error('这名承办人已不符合批转条件，批语仍在。请重新选人。');
+      r=need('_doReferMemorial')(id,recipient,reply);
+    }
     else r = need('_stageMemorialDecision')(m, action, reply, extra);
     if(r===false)throw new Error('本回合联网裁判正在办理，奏疏未改。请待结算后再落签。');
     bus.emit('game:changed', { what: 'memorial', id });

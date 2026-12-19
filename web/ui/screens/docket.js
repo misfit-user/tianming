@@ -315,7 +315,7 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
         bus.emit('kernel:toast',{text:'原折或回合已变，这次批转未落签。'});
         return;
       }
-      return commit(m, key, text, { _referredTo: who });
+      return commit(m, key, text, { referral: who });
     }
     return commit(m, key, text);
   }
@@ -341,7 +341,7 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
     return new Promise((resolve) => {
       let chosen = null;
       const rows = people.length
-        ? people.map((c) => h('button.pick-item', { type: 'button', onclick: () => { chosen = c.name; j.close('ok'); } },
+        ? people.map((c) => h('button.pick-item', { type: 'button', onclick: () => { chosen = {id:c.id,name:c.name}; j.close('ok'); } },
           zhou({ name: c.name, src: c.portrait }), h('div', h('h4', c.name), h('div.era', c.title || ''))))
         : [h('p', { style: { margin: 0 } }, '身边无可批转之人。')];
       const j = juan({ title: '交部议', note: '批转此折予——', width: '34rem', height: 'min(36rem, 76vh)', content: h('div.pick-list.refer', rows) });

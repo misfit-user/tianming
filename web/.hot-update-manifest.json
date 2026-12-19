@@ -6716,8 +6716,8 @@
     },
     {
       "path": "ui/adapter/game.js",
-      "sha256": "72bf769f6be97b2634d98e48fd4ad719564c8b275c6f20718153656fbf1d3ada",
-      "size": 44173
+      "sha256": "f2de7f3cc5be0a4582b2329ff35523eba8910ce4529124287fe22be720e4c5a5",
+      "size": 44359
     },
     {
       "path": "ui/adapter/gongwei.js",
@@ -6776,8 +6776,8 @@
     },
     {
       "path": "ui/adapter/select.js",
-      "sha256": "185eac53110c3b4f7f2fedfba52760089ba4390df44a6e00bb10eb5e99c58039",
-      "size": 64288
+      "sha256": "a47496dce781d720b66e772b5bd230430dc7c9c209c3c8eeea9bf262f0b1ec35",
+      "size": 65263
     },
     {
       "path": "ui/adapter/social.js",
@@ -7271,8 +7271,8 @@
     },
     {
       "path": "ui/screens/docket.js",
-      "sha256": "763d59dce6f5257d0346eb5e2ced03e78934fcf59fac78e4c90498c510e39299",
-      "size": 23653
+      "sha256": "dcd068244503328900b73f3e4b9eacd277e775883c1dfcb401c6cbbda76725be",
+      "size": 23665
     },
     {
       "path": "ui/screens/edict.css",

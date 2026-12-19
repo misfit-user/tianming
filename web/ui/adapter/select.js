@@ -417,30 +417,53 @@ export function docket() {
 // 交部议：可批转之人——在侧的本朝臣工，按品级。筛法同老面板 _referMemorial，另加一条：须是官制上在任之人
 // （老面板只看头衔，后妃、白身也会列进来；头衔≠官职）
 function officeHolders(g) {
-  const ohs = w.TM && w.TM.OfficeHolderState;
-  if (!ohs || typeof ohs.positions !== 'function') return null;
+  const ohs = w.TM?.OfficeHolderState;
   const out = new Set();
+  if (!ohs?.positions || !ohs.read || !ohs.availability) return out;
   try {
-    // read() 交回的人物对象未必就是 GM.chars 里那一个，按 id 与名字认
-    for (const row of ohs.positions(g)) for (const c of ohs.read(g, row.pos).characters) { if (c.id != null) out.add('id:' + c.id); if (c.name) out.add('name:' + c.name); }
+    for (const {pos} of ohs.positions(g)) {
+      if (pos.enabled===false || pos.status==='abolished' || !(pos.expiresTurn==null||g.turn<pos.expiresTurn)) continue;
+      for (const h of ohs.read(g,pos).holders) {
+        if (!h.char || !(h.row.expiresTurn==null||g.turn<h.row.expiresTurn)) continue;
+        const live=ohs.availability(g,h.char,pos);
+        if (live.char===h.char && live.capacity>0) out.add(h.char);
+      }
+    }
   } catch (err) {
     console.warn('[newui] 取在任官员出错', err);
-    return null;
+    return new Set();
   }
   return out;
 }
-export function referCandidates(id) {
-  const g = G();
+const referralId = (id) => typeof id==='string' ? id.trim() :
+  typeof id==='number'&&Number.isFinite(id) ? String(id) : '';
+function eligibleReferees(g,id) {
   const m = (g.memorials || []).find((x) => x && x.id === id);
   if (!m) return [];
   const here = fn('_getPlayerLocation') ? fn('_getPlayerLocation')() : g._capital || '京城';
-  const same = fn('_isSameLocation'), foreign = fn('_tmIsForeignCourtChar'), rank = fn('getRankLevel');
-  const lv = (c) => (rank ? rank(c.officialTitle || '') : 99);
-  const holders = officeHolders(g);
-  const holds = (c) => !holders || holders.has('id:' + c.id) || holders.has('name:' + c.name);
-  return (g.chars || []).filter((c) => c && holds(c) && !(foreign && foreign(c)) && c.alive !== false && !c.isPlayer && c.name !== m.from && (!c.location || !same || same(c.location, here)))
-    .sort((a, b) => lv(a) - lv(b)).slice(0, 15)
+  const same = fn('_isSameLocation'), foreign = fn('_tmIsForeignCourtChar');
+  const holders = officeHolders(g), chars=(g.chars||[]).filter(Boolean), ids=new Map(), names=new Map();
+  for(const c of chars){
+    const id=referralId(c.id), name=typeof c.name==='string'?c.name.trim():'';
+    if(id)ids.set(id,(ids.get(id)||0)+1);
+    if(name)names.set(name,(names.get(name)||0)+1);
+  }
+  // The old signed record still stores a name. A live stable ID is required
+  // both to select the person and to avoid passing an ambiguous name to it.
+  return chars.filter(c=>holders.has(c) && ids.get(referralId(c.id))===1 && typeof c.name==='string' &&
+    names.get(c.name.trim())===1 && !(foreign&&foreign(c)) && c.alive!==false && !c.isPlayer &&
+    c.name!==m.from && (!c.location||!same||same(c.location,here)));
+}
+export function referCandidates(id) {
+  const rank=fn('getRankLevel'), lv=c=>rank?rank(c.officialTitle||''):99;
+  return eligibleReferees(G(),id).sort((a,b)=>lv(a)-lv(b)).slice(0,15)
     .map((c) => ({ id: c.id, name: c.name, title: c.officialTitle || c.title || '', portrait: c.portrait || '' }));
+}
+export function resolveMemorialReferral(id,choice) {
+  const target=referralId(choice?.id);
+  if(!target) return null;
+  const c=eligibleReferees(G(),id).find(c=>referralId(c.id)===target);
+  return c && c.name===choice.name ? c.name : null;
 }
 
 // 退位继承人候选：同势力在世者，储君、皇嗣置顶，余按官阶资望；取前十。排法照内核 openAbdication（tm-player-core.js）

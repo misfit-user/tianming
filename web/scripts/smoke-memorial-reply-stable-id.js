@@ -511,8 +511,8 @@ async function checkDocketScreen(){
    faceDot:()=>h('face'),zhou:()=>h('portrait'),yapai:()=>h('button'),loadFonts:async()=>{},homography:()=>'',
    addEventListener(){},setTimeout(fn){timers.push(fn);}});
  const selectSource=fs.readFileSync(path.join(ROOT,'ui/adapter/select.js'),'utf8').replace(/^import .*$/gm,'').replace(/^export /gm,'');
- const liveSelect=vm.runInContext('(()=>{'+selectSource+'\nreturn {docket,referCandidates,memorialSender};})()',ctx,{filename:'actual-memorial-select'});
- ctx.select.memorialSender=liveSelect.memorialSender;
+ const liveSelect=vm.runInContext('(()=>{'+selectSource+'\nreturn {docket,referCandidates,memorialSender,resolveMemorialReferral};})()',ctx,{filename:'actual-memorial-select'});
+ Object.assign(ctx.select,{memorialSender:liveSelect.memorialSender,resolveMemorialReferral:liveSelect.resolveMemorialReferral});
  const src=fs.readFileSync(path.join(ROOT,'ui/screens/docket.js'),'utf8').replace(/^import .*$/gm,'').replace(/^export /gm,'');
  const create=vm.runInContext('(()=>{'+src+'\nreturn createDocket;})()',ctx,{filename:'actual-docket-screen'});
  let selected=0,disposition=0,picker;
@@ -521,8 +521,8 @@ async function checkDocketScreen(){
    return picker={opts,closed:new Promise(r=>{finish=r;}),close:finish};
  };
  const game={
-   select:{referCandidates:()=>[{name:'承办官'}],docket(){selected++;return ctx.GM.memorials.map(m=>({...shown(m),group:m.status==='pending_review'?'held':'pending',status:m.status,reply:m.reply||''}));}},
-   docket:D,on:ctx.bus.on,act:{captureMemorialDecision:app.act.captureMemorialDecision,memorial(...args){disposition++;return app.act.memorial(...args);}}
+   select:{referCandidates:liveSelect.referCandidates,docket(){selected++;return ctx.GM.memorials.map(m=>({...shown(m),group:m.status==='pending_review'?'held':'pending',status:m.status,reply:m.reply||''}));}},
+   docket:D,on:ctx.bus.on,act:{captureMemorialDecision:app.act.captureMemorialDecision,memorial(...args){const result=app.act.memorial(...args);disposition++;return result;}}
  };
  const prof={docket:{title:'折目',name:'折目',empty:'暂无',reply:'批语',hint:'写批语',sign:'{name}',signBare:'{name}',
    verdicts:[['approved','准','准批'],['referred','交部议','批转']],groups:{pending:'待批',held:'留中'}},channels:[],desk:'案头'};
@@ -647,6 +647,12 @@ async function checkDocketScreen(){
  font.release();
  await settle(changedPaperOpen);
  assert(screen.opened&&button()&&body()==='等字时正文已换','even without a lifecycle notice the final sheet is the reread live projection, not the font request copy');
+ vm.runInContext(fs.readFileSync(path.join(ROOT,'tm-office-holder-state.js'),'utf8'),ctx,{filename:'original-office-holder-state'});
+ const office=()=>({id:'fixture-dept',name:'承办司',positions:[{id:'fixture-office',name:'承办官',
+   actualHolders:[{characterId:other.id,name:other.name}]}]});
+ ctx.GM.officeTree=[office()];
+ const notices=[],emit=ctx.bus.emit;
+ ctx.bus.emit=(k,value)=>{if(k==='kernel:toast')notices.push(value?.text);return emit(k,value);};
  const refer=()=>tree(root).find(n=>n.tag==='button.slip'&&n.children.includes('交部议'));
  const sendChoice=()=>tree(picker.opts.content).find(n=>n.tag==='button.pick-item').props.onclick();
  for(const [label,change] of [
@@ -664,15 +670,13 @@ async function checkDocketScreen(){
  await settle(screen.close());await open();
  const valid=refer().props.onclick();sendChoice();await settle(valid);
  assert(disposition===1&&ctx.GM.memorials[0].status==='referred'&&
-   ctx.GM.memorials[0]._referredTo==='承办官'&&!D.draft(draft.id),'a current real referral still uses the original ruling path once');
+   ctx.GM.memorials[0]._referredTo===other.name&&!D.draft(draft.id),'a current real referral still uses the original ruling path once');
  await settle(screen.close());
  // The real select layer supplies the standard 有司 display for an
  // unsigned ordinary original. It may still be referred to a real incumbent.
- vm.runInContext(fs.readFileSync(path.join(ROOT,'tm-office-holder-state.js'),'utf8'),ctx,{filename:'original-office-holder-state'});
  const anonymous={id:'anonymous-current',title:'无署名原折',content:'请照原牒办理。',status:'pending',turn:ctx.GM.turn};
  ctx.GM.memorials=[anonymous];
- ctx.GM.officeTree=[{id:'fixture-dept',name:'承办司',positions:[{id:'fixture-office',name:'承办官',
-   actualHolders:[{characterId:other.id,name:other.name}]}]}];
+ ctx.GM.officeTree=[office()];
  game.select=liveSelect;
  const list=liveSelect.docket(), authorized=liveSelect.referCandidates(anonymous.id);
  assert(list.length===1&&list[0].from==='有司'&&authorized.length===1&&authorized[0].name===other.name,
@@ -689,6 +693,40 @@ async function checkDocketScreen(){
  assert(disposition===1&&anonymous.status==='pending'&&D.draft(anonymous.id)==='照此批转，不可抹掉批语。',
    'an in-place source change cannot reuse the old choice even if it has the same display alias');
  delete anonymous.from;
+ vm.runInContext(fs.readFileSync(path.join(ROOT,'tm-office-system.js'),'utf8'),ctx,{filename:'original-dismiss-and-appoint'});
+ const pos=ctx.GM.officeTree[0].positions[0], savedReferred=JSON.stringify(anonymous);
+ const expired=refer().props.onclick();
+ assert(ctx._offDismissCharacter(pos,other.id).ok&&liveSelect.referCandidates(anonymous.id).length===0,
+   'the office engine clears the original recipient while the actual picker is open');
+ sendChoice();await settle(expired);
+ assert(disposition===1&&JSON.stringify(anonymous)===savedReferred&&D.draft(anonymous.id)==='照此批转，不可抹掉批语。',
+     'an obsolete appointee cannot receive the real referred paper or consume its draft');
+ assert(/批语仍在.*重新选人/.test(notices.at(-1)),'an expired choice asks the player to choose again');
+ assert(ctx._offAppointCharacter(pos,other.id).ok,'real appointment restores a valid original candidate');
+ const deny=()=>disposition===1&&JSON.stringify(anonymous)===savedReferred&&D.draft(anonymous.id)==='照此批转，不可抹掉批语。';
+ const duplicateChoice=refer().props.onclick();
+ const incumbent=liveOther(), name=incumbent.name, substitute={...incumbent,id:'same-name-substitute'};
+ ctx.GM.chars.push(substitute);
+ assert(!liveSelect.referCandidates(anonymous.id).length,'duplicate names cannot point the ordinary name-based record to a wrong person');
+ sendChoice();await settle(duplicateChoice);
+ assert(deny(),'an ambiguous live name cannot sign or consume its draft');
+ ctx.GM.chars.pop();
+ const staleChoice=refer().props.onclick();
+ assert(ctx._offDismissCharacter(pos,other.id).ok,'dismiss the incumbent before appointing the same-name substitute');
+ incumbent.name='原任另称';ctx.GM.chars.push(substitute);
+ assert(ctx._offAppointCharacter(pos,substitute.id).ok,'appoint the independently identified substitute');
+ assert(liveSelect.referCandidates(anonymous.id).some(c=>c.id===substitute.id&&c.name===name),
+   'the same displayed name can belong to a different genuinely eligible official');
+ sendChoice();await settle(staleChoice);
+ assert(deny(),'the old stable ID never silently selects that replacement');
+ assert(ctx._offDismissCharacter(pos,substitute.id).ok,'remove the substitute without changing the source paper');
+ ctx.GM.chars.pop();incumbent.name=name;
+ assert(ctx._offAppointCharacter(pos,other.id).ok,'restore the original stable recipient');
+ const whileClosing=refer().props.onclick();sendChoice();
+ assert(ctx._offDismissCharacter(pos,other.id).ok,'dismiss the officer after the click but before applying it');
+ await settle(whileClosing);
+ assert(deny()&&/重新选人/.test(notices.at(-1)),'final signing still rechecks the recipient after the asynchronous picker closes');
+ assert(ctx._offAppointCharacter(pos,other.id).ok,'fresh legal appointment can be explicitly selected again');
  const anonymousChoice=refer().props.onclick();sendChoice();await settle(anonymousChoice);
  assert(disposition===2&&anonymous.status==='referred'&&anonymous._referredTo===other.name&&
    anonymous.reply==='照此批转，不可抹掉批语。'&&!Object.hasOwn(anonymous,'from')&&!D.draft(anonymous.id),

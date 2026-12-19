@@ -691,6 +691,20 @@
       const {_refereeNativeSalaryAnnals,_refereeNativeFiscalMonths,_refereeNativeMintMonths,...ordinary}=out;
       out=ordinary;
     }
+    if(rows(out?.edicts).some(e=>e?._refereeSongTravelOrigin)){
+      out={...out,edicts:out.edicts.map(e=>{
+        if(!e?._refereeSongTravelOrigin)return e;
+        const {_refereeSongTravelOrigin,...ordinary}=e;
+        return ordinary;
+      })};
+    }
+    if(rows(out?._edictTracker).some(t=>t?._refereeSongTravelArrival)){
+      out={...out,_edictTracker:out._edictTracker.map(t=>{
+        if(!t?._refereeSongTravelArrival)return t;
+        const {_refereeSongTravelArrival,...ordinary}=t;
+        return ordinary;
+      })};
+    }
     if(rows(out?._edictTracker).some(r=>r?._nativeDayGrantArrival?.annal)){
       out={...out,_edictTracker:out._edictTracker.map(r=>{
         if(!r?._nativeDayGrantArrival?.annal)return r;

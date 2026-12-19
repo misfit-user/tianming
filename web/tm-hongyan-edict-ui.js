@@ -454,6 +454,12 @@ function _applyPolishedEdict(mode) {
       if(civilOfficeOrigin)rec._nativeDayCivilAppointmentOrigin=civilOfficeOrigin;
     } catch (_) { /* Ordinary publication does not depend on this optional proof. */ }
   }
+  if(status==='promulgated'&&text.includes('吕好问')&&text.includes('礼部尚书')){
+    try {
+      var journeyOrigin=window._offSongJourneyOrigin?.(GM,rec);
+      if(journeyOrigin)rec._refereeSongTravelOrigin=journeyOrigin;
+    } catch (_) { /* Publication is still ordinary even without travel proof. */ }
+  }
   // 单一太仓实拨诏只记真人原颁来源，不在颁行时扣款。
   if (status === 'promulgated' && text.indexOf('发太仓银') === 0) {
     try {

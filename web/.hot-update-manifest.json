@@ -3976,8 +3976,8 @@
     },
     {
       "path": "startup-script-phases.json",
-      "sha256": "f85edeb3389744e2ef5052c5268342512c71c7df1090bae0c392b685dd194118",
-      "size": 422544
+      "sha256": "fa9441ea49586767adb84a81504105f3587767c23e390e02a0cde12b6fb3792c",
+      "size": 422816
     },
     {
       "path": "styles.css",
@@ -4436,8 +4436,8 @@
     },
     {
       "path": "tm-clock.js",
-      "sha256": "20bb069d8bd17a97868c8d258e23653f2f83e45a5519f47b843ca11999e9c61f",
-      "size": 61442
+      "sha256": "5156b649a0269c4d2eab55e46b0bd4622d5a17915c5b55e2d1a2d01e311e276e",
+      "size": 61847
     },
     {
       "path": "tm-coastal-raid.js",
@@ -5101,8 +5101,8 @@
     },
     {
       "path": "tm-hongyan-edict-ui.js",
-      "sha256": "6a21ff8f2329f29d273a578c7bdfa0e97ae528f429862a4f2d9489a6c2c1335b",
-      "size": 32038
+      "sha256": "437f56c2fdfe646225d4499604162519660d00f6015e571d96bff082c2b0afa6",
+      "size": 32355
     },
     {
       "path": "tm-hongyan-office.js",
@@ -5796,8 +5796,8 @@
     },
     {
       "path": "tm-office-panel.js",
-      "sha256": "3f3fe747425720871252b063ed0f8f4e8de8766ade328fa89a5bb4f6fced5e21",
-      "size": 123493
+      "sha256": "8644eb7145a11396a819bf041fbb1a4a57f035ceae1b84815804e8919ebc2c29",
+      "size": 133950
     },
     {
       "path": "tm-office-powermap.js",
@@ -6046,8 +6046,8 @@
     },
     {
       "path": "tm-referee-history.js",
-      "sha256": "125b202fc64171cd50fe0f2c3e26d85d0a37a4b003de17522bd915ec705583cc",
-      "size": 53944
+      "sha256": "11b91bc8271a7e426fe42ac693240b7139b5c9ecb31387b8a6517d5104a71923",
+      "size": 54482
     },
     {
       "path": "tm-referee-intake.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "82e4153e1ef044da8d4c5acdb4e1407b9cb5c7dab23465246b5704ef43c48ec0",
+      "sha256": "4fd7866de0ceef4491b5db8b3930412ee28333340782b6d650edee254e31301e",
       "size": 180109
     },
     {
@@ -6761,8 +6761,8 @@
     },
     {
       "path": "ui/adapter/offices.js",
-      "sha256": "10e0bfbf0b6b38b760e13761be1ac0854a02f525dcf939db6cad3f5be118fdad",
-      "size": 12391
+      "sha256": "e7d499895c341a867abeb39c3aeabd9ad80867a250511e646bdfe56ae20408b3",
+      "size": 12543
     },
     {
       "path": "ui/adapter/prison.js",
@@ -7436,8 +7436,8 @@
     },
     {
       "path": "ui/screens/offices.js",
-      "sha256": "868bf19813571dc9597bf260e24f782a92b2b51bafc87c0f6f56611e469ecd3e",
-      "size": 21232
+      "sha256": "0543366e5148fb4014f819a33c27feb04ebad591079d387f088ff68a6e431419",
+      "size": 21411
     },
     {
       "path": "ui/screens/presenter.js",

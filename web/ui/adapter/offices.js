@@ -27,13 +27,14 @@ export function groups(court) {
 const rankLevel = (r) => { const f = fn('getRankLevel'); return f && r ? f(r) : 99; };
 
 // ---------- 读 ----------
-function holderView(entry, pos) {
+function holderView(entry, pos, dept) {
   const c = findChar(entry.name) || {};
-  const travel = !!(c._travelTo && (c._travelAssignPost === pos.name || !c._travelAssignPost));
+  const travel = !!(c._travelTo && (c._travelAssignPost===dept+'/'+pos.name||c._travelAssignPost===pos.name||!c._travelAssignPost));
+  const arrival=!travel&&fn('_offReadSongJourneyArrival')?.(G(),pos,c);
   return {
     name: entry.name, age: c.age || null, loyalty: Math.round(Number(c.loyalty) || 50),
     int: Math.round(Number(c.intelligence) || 0), adm: Math.round(Number(c.administration) || 0), mil: Math.round(Number(c.military) || 0),
-    party: c.party || '', location: c.location || '', portrait: c.portrait || '', travel, dead: c.alive === false
+    party: c.party || '', location: c.location || '', portrait: c.portrait || '', travel, ...(arrival?{arrival}:{}), dead: c.alive === false
   };
 }
 function positionView(pos, path, deptName) {
@@ -45,7 +46,7 @@ function positionView(pos, path, deptName) {
   return {
     path, dept: deptName, name: pos.name || '', rank: pos.rank || '', level: rankLevel(pos.rank), duties: String(pos.desc || pos.duties || ''),
     head: stats.headCount, actual: stats.actualCount, vacant: byRule ? 0 : stats.vacant, byRule, unnamed: Math.max(0, stats.actualCount - entries.length),
-    holders: entries.map((e) => holderView(e, pos)),
+    holders: entries.map((e) => holderView(e, pos, deptName)),
     pending: pe ? { line: pe.edictLine || '', from: pe.prevHolder || '', to: pe.newHolder || '' } : null
   };
 }

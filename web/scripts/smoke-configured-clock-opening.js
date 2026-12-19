@@ -1407,6 +1407,22 @@ function authoredCentralMonth(withTaxMap=false){
    factions:[{id:side.id,name:side.name,isPlayer:true,leader:original.name,leaderId:actor}]
  };
 }
+function authoredSongJourney(){
+ const s=JSON.parse(fs.readFileSync(path.join(root,'../scenarios/绍宋·建炎元年八月（官方）.json')));
+ const m=s.mapData||s.map;
+ const wanted=new Set(['ssr-0073','ssr-0071','ssr-0063','ssr-0062','ssr-0050','ssr-0048','ssr-0007']);
+ const map={id:m.id,name:m.name,width:m.width,height:m.height,enabled:m.enabled,projection:m.projection,
+   locationBindingContract:m.locationBindingContract,locationAliases:m.locationAliases,locationAreas:m.locationAreas,
+   regions:m.regions.filter(r=>wanted.has(r.id))};
+ const side=s.factions.find(f=>f.id==='fac_song'),dept=s.officeTree.find(d=>d.id==='off_ssmqq1w3s14p');
+ const post=dept.positions.find(p=>p.name==='礼部尚书');
+ const characters=s.characters.filter(ch=>['char_jianyan1_01','char_jianyan1_22'].includes(ch.id));
+ assert.equal(map.regions.length,7);assert.equal(side.capital,'应天府');
+ return {id:s.id,dynasty:s.dynasty,time:{year:s.startYear,startMonth:s.startMonth||8,startDay:1,daysPerTurn:30},
+   startLocation:s.startLocation,map,mapData:map,characters,officeTree:[{...dept,positions:[post]}],
+   playerInfo:{...s.playerInfo,characterId:'char_jianyan1_01',factionId:'fac_song'},
+   factions:[{...side,isPlayer:true,leaderId:'char_jianyan1_01'}]};
+}
 function authoredSongCouncil(withPetition=false){
  const source=JSON.parse(fs.readFileSync(path.join(root,'../scenarios/绍宋·建炎元年八月（官方）.json')));
  const {officialSongEvent}=require('./lib-referee-official-round');
@@ -1467,7 +1483,8 @@ async function run(mode){
  const openingCourt=mode.startsWith('song-opening-court-');
  const song=mode.startsWith('song-native-')||openingCourt?authoredSongCouncil(openingCourt):null;
  const mint=mode.startsWith('mint-native-')?authoredTangCurrency():null;
- if(song||mint)c.P.scenarios=c.P.scenarios.filter(row=>row.id!==(song||mint).id);
+ const journey=mode.startsWith('song-journey-')?authoredSongJourney():null;
+ if(song||mint||journey)c.P.scenarios=c.P.scenarios.filter(row=>row.id!==(song||mint||journey).id);
  const denomination=/^(grant-day-|grant-next-month-|granary-start-|granary-finish-)/.test(mode)?{
    money:/copper|geography|unitless|alternate|silver-omitted|native-cost/.test(mode)&&!mode.includes('late-copper')?'贯':'两',
    grain:'石',cloth:'匹'
@@ -1482,11 +1499,11 @@ async function run(mode){
    characters:[{id:'player',name:'本位',isPlayer:true,faction:'甲方',factionId:'fa',alive:true},
      ...((mode.startsWith('rejection-day-')||mode.startsWith('appoint-day-'))?[{id:'day-memorial-author',name:'本地陈疏者',faction:'甲方',
        factionId:'fa',alive:true,loyalty:60,stress:5}]:[])],
-   factions:[{id:'fa',name:'甲方',isPlayer:true,leader:'本位',leaderId:'player'}],...(salary||{}),...(central||{}),...(song||{}),...(officialTax||{}),...(mint||{})});
+   factions:[{id:'fa',name:'甲方',isPlayer:true,leader:'本位',leaderId:'player'}],...(salary||{}),...(central||{}),...(song||{}),...(officialTax||{}),...(mint||{}),...(journey||{})});
  await openFirstTitle(c);
  const g=c.GM,K=c.TM.Clock,T=c.TM.SimTime;
  if(denomination)assert.equal(g.guoku.unit.money,denomination.money);
- assert.equal(g.sid,song?.id||mint?.id||sid);assert.equal(g._tmTurnTiming,undefined);
+ assert.equal(g.sid,song?.id||mint?.id||journey?.id||sid);assert.equal(g._tmTurnTiming,undefined);
  assert.deepEqual([g.turn,T.now(g),g.clock.enabled],[1,0,true]);
  assert.deepEqual(await read(),before,'the actual ordinary title must not put anything before consent');
  assert.equal(c.SaveManager.configuredPhysicalParent(g),null);
@@ -1573,6 +1590,92 @@ async function run(mode){
    const show=desk.last();assert(desk.select(show,'联网裁判试办'));
    desk.click(show,'联网裁判试办');return desk.last();
  },label='确认联网试办本回合';
+ if(journey){
+   c.__newui={game:{perspective:desk.perspective}};c.renderGameState=no;c.enterGame=no;
+   judge=configuredDayJudge(c,0,1,'',1);
+   const first=open();assert(desk.select(first,label),text(first.opts.content));await desk.click(first,label);
+   const slots=await read();assert.deepEqual(clocks(slots[0]),[1,1,1,1]);assert.deepEqual(slots[0].gameState,slots[1].gameState);
+   assert(await c.SaveManager.loadFromSlot(0));assert((await K.stepDay(c.GM,{silent:true,hasKey:false})).ok);
+   const current=()=>c.GM,actor=()=>current().chars.find(x=>x.id==='char_jianyan1_22');
+   const dept=()=>current().officeTree.find(d=>d.id==='off_ssmqq1w3s14p');
+   const seat=()=>dept().positions.find(p=>p.name==='礼部尚书');
+   assert.equal(current()._capital,'应天府');assert.equal(actor().mapRegionId,'ssr-0073');assert(seat().id.startsWith('political-office:'));
+   const inputs=new Map(),get=c.document.getElementById.bind(c.document);
+   c.document.getElementById=k=>inputs.get(k)||get(k);
+   c._edictEl=id=>c.document.getElementById(id);
+   for(const id of ['edict-pol','edict-polished-text','edict-polish-style','edict-loc','edict-mil','edict-eco','edict-dip','edict-other'])
+     inputs.set(id,{value:'',dataset:{},dispatchEvent:no});
+   const E=vm.runInContext('(function(){'+src('ui/adapter/edict.js')+';return {applyPolished,setDraft,draft,clearDraft,installBridge,legacyInput};})()',c);
+   E.installBridge();
+   const O=vm.runInContext('(function(edict,bus){'+src('ui/adapter/offices.js')+';return {appoint,undo,department,departments,groups,COURTS};})',c)(E,{emit:no});
+   const holder=()=>O.department([current().officeTree.indexOf(dept())]).positions.find(p=>p.name==='礼部尚书').holders[0];
+   const dom=(...args)=>Object.assign(h(...args),{addEventListener:no,style:{},classList:{add:no,remove:no}});
+   const page=dom('main');page.append=(...xs)=>page.children.push(...xs);
+   c.addEventListener=no;
+   const listeners=new Map(),bind={h:dom,replaceChildren:(el,...xs)=>el.replaceChildren(...xs),bus:{emit:no},
+     num:String,qianzi:()=>Object.assign(dom('span'),{setValue:no}),juan:no,zhou:no,yapaiOff:no};
+   const ui=vm.runInContext('(function('+Object.keys(bind).join(',')+'){'+src('ui/screens/offices.js')+';return createOffices;})',c)(...Object.values(bind));
+   const book=ui({root:page,game:{offices:O,on:(k,f)=>listeners.set(k,f),perspective:desk.perspective},
+     profile:()=>({annals:{decree:'诏令'}}),role:()=>({sovereign:true,ro:''})});
+   const old=actor().loyalty;
+   O.appoint({dept:dept().name,name:'礼部尚书',holders:[]},actor().name,'resign');
+   assert.equal(actor().loyalty,old);assert.equal(actor()._travelTo,'应天府');
+   assert.equal(actor()._travelRemainingDays,18);
+   const line=E.draft().political.trim();
+   assert.equal(line,seat()._pendingEdict.edictLine);
+   const tid=seat()._pendingEdict.trackerId,track=()=>current()._edictTracker.find(t=>t.id===tid);
+   const episode=()=>c.TM.OfficeHolderState.rawHoldersByCharacterId(seat()).get(actor().id)[0]._appointmentEpisode;
+   const initialEpisode=episode();assert.equal(initialEpisode,1);
+   const role=holder();assert(role.travel&&!role.arrival,'ordinary roster must know this exact department/position is still travelling');
+   book.show(dept().name);assert(text(page).includes('赴任'));
+   let paper;
+   if(mode!=='song-journey-unissued'){
+     inputs.get('edict-polished-text').value=line;E.applyPolished(line,'replace');
+     paper=current().edicts.at(-1);
+     assert(paper.status==='promulgated'&&paper.text===line);
+     assert.equal(paper._refereeSongTravelOrigin?.track,tid,'signed original must be joined during the actual publication');
+     assert.equal(paper._refereeSongTravelOrigin?.day,2);
+     if(mode==='song-journey-private')paper.public=false;
+   }
+   E.clearDraft();inputs.get('edict-pol').value='';inputs.get('edict-polished-text').value='';
+   const reports=()=>(current()._turnReport||[]).filter(row=>row.type==='travel_arrived'&&row.char==='吕好问');
+   for(let day=3;day<=19;day++)assert((await K.stepDay(current(),{silent:true,hasKey:false})).ok);
+   assert.equal(actor().mapRegionId,'ssr-0048');assert.equal(actor()._travelRemainingDays,1);
+   assert.equal(actor()._travelLeg.doneDays,17);assert.equal(reports().length,0);
+   assert.equal(track()._refereeSongTravelArrival,undefined);
+   assert(holder().travel&&!holder().arrival);
+   const tick=await K.stepDay(current(),{silent:true,hasKey:false});assert(tick.ok&&tick.peopleArrived>=1);
+   listeners.get('clock:day')(tick);
+   assert.equal(actor().mapRegionId,'ssr-0007');assert(!actor()._travelTo);
+   assert.equal(reports().length,1);assert.equal(track().status,'pending');
+   assert(!track()._offApplied&&!track()._offPostEffects);
+   assert.equal(episode(),initialEpisode);assert.equal(actor().loyalty,old);assert(seat()._pendingEdict);
+   assert.equal(unexpected,0);
+   if(mode!=='song-journey-positive'){
+     assert(!track()._refereeSongTravelArrival);assert(!holder().arrival&&!holder().travel);
+     assert(!text(page).includes('第 20 日到任'));
+     return console.log('PASS actual travel still reaches place without manufacturing original office authority',mode);
+   }
+   function check(){
+     const proof=track()._refereeSongTravelArrival;assert(proof);
+     assert.deepEqual([proof.day,proof.episode,proof.paper,proof.to],[20,initialEpisode,paper.id,'ssr-0007']);
+     const row=holder();assert(!row.travel);assert.equal(row.arrival?.day,20);
+     assert.equal(track().status,'pending');
+   }
+   check();assert(text(page).includes('第 20 日到任'));
+   const official=current().qijuHistory.find(x=>x.content?.startsWith('【入境】吕好问'));
+   official.accessPolicy='ruler';assert(!holder().arrival);delete official.accessPolicy;check();
+   desk.borrow(true);listeners.get('view:changed')();assert(!text(page).includes('第 20 日到任'));
+   desk.borrow(false);listeners.get('view:changed')();assert(text(page).includes('第 20 日到任'));
+   const copy=c.TM.Referee.PublicHistory.portableWorld(current());
+   assert(!copy.edicts.find(x=>x.id===paper.id)._refereeSongTravelOrigin);
+   assert(!copy._edictTracker.find(x=>x.id===tid)._refereeSongTravelArrival);
+   assert.equal(copy.chars.find(x=>x.id===actor().id).mapRegionId,'ssr-0007');
+   assert(await c.SaveManager.saveToSlot(1));assert(await c.SaveManager.loadFromSlot(1));check();
+   const count=reports().length;assert((await K.stepDay(current(),{silent:true,hasKey:false})).ok);
+   check();assert.equal(reports().length,count);
+   return console.log('PASS genuine Shaosong original office travel 18 days → verified arrival, original submission still pending',mode);
+ }
  if(openingCourt){
    const raw=song.memorials[0], id=raw.id,m=G=>G.memorials.find(x=>x.id===id), q=G=>G._pendingTinyiTopics?.filter(x=>x._memId===id)||[];
    const actor=G=>G.chars.find(x=>x.id==='char_jianyan1_31'),chair=G=>G.chars.find(x=>x.id===G.playerCharacterId);

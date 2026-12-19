@@ -1014,8 +1014,16 @@
         try { TM.NPC.Meetings.beforeTravelAdvance(); }
         catch (_mbErr) { /* 约见前置钩子异常不阻断赶路 */ }
       }
+      let peopleArrived=0;
       if (typeof global.advanceCharTravelByDays === 'function') {
-        try { await Promise.resolve(global.advanceCharTravelByDays(1)); }
+        let provedArrival;
+        try { provedArrival=global._offCaptureSongJourneyTick?.(G,toDay); }
+        catch (_) { /* An optional arrival receipt cannot stop a journey. */ }
+        try {
+          const actualTravel=await Promise.resolve(global.advanceCharTravelByDays(1));
+          peopleArrived=Number.isSafeInteger(actualTravel?.arrived)?actualTravel.arrived:0;
+          provedArrival?.();
+        }
         catch (_trErr) { /* 人物赶路异常记录告警 */ if (global.console && console.warn) console.warn('[TM.Clock] travel:', _trErr); }
       }
       if (TM.OfficeTenure && typeof TM.OfficeTenure.tick === 'function') {
@@ -1127,6 +1135,7 @@
         timeline: timelineResult,
         armiesMoved: armiesMoved,
         marchMoved: marchMoved,
+        peopleArrived: peopleArrived,
         newBlocked: newBlocked,
         newMailArrived: newMailArrived && G === _gm() && mailLoadGen === global._tmLoadGen,
         monthlyRan: monthlyRan,

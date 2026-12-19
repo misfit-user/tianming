@@ -363,6 +363,126 @@ function _offRetiredDayCivilAppointment(g,e) {
     r.outcomes?.length===1&&JSON.stringify(r.outcomes[0])===s.outcome);
 }
 
+// The original Song court's external civil appointment is not an on-site
+// appointment. Keep its official real trip and its original submission apart.
+const _offSongJourneyClicks=new WeakMap();
+function _offSongJourneySeat(g,t){
+  const a=t?._appointmentAction,O=TM.OfficeHolderState,visibility=TM.Referee?.PublicHistory?.sourceIsUnrestricted;
+  if(!O||!visibility||t?._offTreeAppoint!==true||!a||a.mode!=='resign'||a.oldHolder||a.oldHolderId||
+     g.sid!=='sc-jianyan1-1127-shaosong'||a.characterId!=='char_jianyan1_22'||a.character!=='吕好问'||
+     a.departmentId!=='off_ssmqq1w3s14p'||a.position!=='礼部尚书'||!a.positionId||!visibility(t)||!visibility(a))return null;
+  const seat=_offExactPlayerSeat(g,a),p=seat?.pos,ch=O.identity(g,a.characterId,a.character).char;
+  if(!p||!ch||ch.name!==a.character||ch.id!==a.characterId||ch.factionId!=='fac_song'||!TM.PoliticalActions.live(ch)||
+     ch.officialTitle!==a.claimTitle||![p,seat.node].every(x=>visibility(x))||
+     // Official character bios have a legacy text slot 'secret'. An empty
+     // string in that one slot is explicitly no secret; other limits still win.
+     !visibility(ch.secret===''?{...ch,secret:undefined}:ch)||!TM.NativeWorld?.officePermission?.(g,p))return null;
+  const state=O.read(g,p),h=state.characters[0]?.row,raw=O.rawHoldersByCharacterId?.(p).get(ch.id);
+  if(state.establishedCount!==1||state.characters.length!==1||state.characters[0].char!==ch||raw?.length!==1||raw[0]!==h||
+     h.generated===false||!Number.isSafeInteger(h._appointmentEpisode)||h._appointmentEpisode<=0||
+     h._appointmentEpisode>g._officeAppointmentSequence||h.appointedTurn!==t.turn||
+     h.expiresTurn!=null&&h.expiresTurn<=g.turn||
+     (p._history||[]).filter(x=>x?.appointmentOrderId===t.id&&x.endTurn===t.turn&&x.holder==='(空)').length!==1||
+     (ch.careerHistory||[]).filter(x=>x?.appointmentOrderId===t.id&&x.turn===t.turn).length!==1)return null;
+  return {a,p,ch,t,episode:h._appointmentEpisode,post:a.dept+'/'+a.position,mark:p._pendingEdict};
+}
+function _offSongJourneyPending(g,x){
+  const m=x.mark,t=x.t;
+  return t.status==='pending'&&!t._offApplied&&!t._offPostEffects&&!t.outcomes?.length&&
+    m?.startedAppointmentTrip===true&&m.mode==='resign'&&m.trackerId===t.id&&m.appointmentOrderId===t.id&&
+    m.turn===t.turn&&m.newHolder===x.ch.name&&m.newHolderId===x.ch.id&&m.departmentId===x.a.departmentId&&
+    m.positionId===x.a.positionId&&m.edictLine===t.content&&m.seatAfter===_offAppointmentSeatState(x.p);
+}
+function _offSongJourneyRoute(g,from,to){
+  const loc=window.TMMapLocations,map=g.mapData,at=loc?.placeRegionIds?.(from,g),dest=loc?.placeRegionIds?.(to,g);
+  if(at?.length!==1||dest?.length!==1||at[0]!=='ssr-0073'||dest[0]!=='ssr-0007'||g._capital!==to)return null;
+  const route=TM.MapRouteDays?.planRoute?.(map,at[0],dest[0],{mode:'land'});
+  const lands=new Map((map?.regions||[]).map(r=>[r.id,r])),visible=TM.Referee?.PublicHistory?.sourceIsUnrestricted;
+  if(route?.status!=='reachable'||!route.segments?.length||!visible||!route.segments.every(seg=>
+    [seg.fromRegionId,seg.toRegionId].every(id=>lands.get(id)?.factionId==='fac_song'&&visible(lands.get(id)))))return null;
+  return {from:at[0],to:dest[0],route:route.segments.map(seg=>[seg.fromRegionId,seg.toRegionId,seg.km])};
+}
+function _offSongJourneyOrigin(g,e){
+  const R=TM.Referee,actor=R?.Pending?.playerSeat?.(g);
+  if(g!==GM||g.clock?.enabled!==true||g.sid!=='sc-jianyan1-1127-shaosong'||actor?.a.id!=='char_jianyan1_01'||
+     !actor.ruler||actor.f.id!=='fac_song'||!g._campaignId||!g._timelineId||GM._endTurnBusy||
+     R.Rehearsal?.partition?.()||e?.source!=='polish'||e.status!=='promulgated'||
+     !R.PublicHistory.sourceIsUnrestricted(e)||e.buildingBindingText||e.buildingOrderRefs?.length)return null;
+  const tracks=(g._edictTracker||[]).filter(t=>t?._offTreeAppoint&&t.content===e.text);
+  const x=tracks.length===1&&_offSongJourneySeat(g,tracks[0]),made=x&&_offSongJourneyClicks.get(x.t);
+  if(!x||!made||made.g!==g||made.p!==P||made.actor!==actor.a.id||made.gen!==(window._tmLoadGen||0)||
+     made.pos!==x.p||made.mark!==x.mark||made.day!==TM.SimTime.now(g)||made.turn!==g.turn||
+     !_offSongJourneyPending(g,x)||x.ch._travelElapsedDays||x.ch._travelLeg||
+     x.ch._travelFrom!==x.ch.location||x.ch._travelSeatedPost!==x.post||x.ch._travelAssignPost!==x.post)return null;
+  const ch=x.ch,route=_offSongJourneyRoute(g,ch._travelFrom,ch._travelTo),days=ch._travelRemainingDays;
+  if(!route||!Number.isSafeInteger(days)||days<2||days!==calcLetterDays(ch._travelFrom,ch._travelTo,'normal')||
+     made.day+days>=g.clock.lastMonthlyDay+30)return null;
+  return {schema:1,paper:e.id,track:x.t.id,actor:actor.a.id,side:actor.f.id,incumbent:ch.id,
+    position:x.a.positionId,episode:x.episode,turn:g.turn,campaign:g._campaignId,timeline:g._timelineId,
+    day:made.day,days,from:route.from,fromLabel:ch._travelFrom,to:route.to,destination:ch._travelTo,route:JSON.stringify(route.route)};
+}
+function _offSongJourneySource(g,paper,arrival=false){
+  const R=TM.Referee,visible=R.PublicHistory.sourceIsUnrestricted,actor=R.Pending.playerSeat(GM);
+  const papers=(g.edicts||[]).filter(e=>e?.id===paper),e=papers[0],o=e?._refereeSongTravelOrigin;
+  if(papers.length!==1||o?.schema!==1||o.paper!==paper||o.turn!==e.turn||o.campaign!==g._campaignId||
+     g._timelineId!==o.timeline&&!(g._parentTimelineId===o.timeline&&g._forkTurn===o.turn)||
+     e.source!=='polish'||e.status!=='promulgated'||e.withdrawn||e._withdrawn||e.revoked||e.cancelled||
+     !visible(o)||!visible(e)||actor?.ruler!==true||actor.a.id!==o.actor||actor.f.id!==o.side||
+     g.playerCharacterId!==o.actor||!Number.isSafeInteger(o.day)||!Number.isSafeInteger(o.days)||o.days<2)return null;
+  const notes=(g.qijuHistory||[]).filter(n=>n?._edictRef===paper),n=notes[0];
+  if(notes.length!==1||!visible(n)||n.turn!==o.turn||n.time!==e.time||n.category!=='诏令'||
+     n.content!=='【诏书·颁行天下·第'+e.polishVersion+'次润色·'+e.styleLabel+'】\n'+e.text)return null;
+  const tracks=(g._edictTracker||[]).filter(t=>t?.id===o.track||t?._offTreeAppoint&&t.content===e.text);
+  const x=tracks.length===1&&_offSongJourneySeat(g,tracks[0]);
+  if(!x||x.t.id!==o.track||x.t.content!==e.text||x.ch.id!==o.incumbent||x.a.positionId!==o.position||
+     x.episode!==o.episode||!arrival&&!_offSongJourneyPending(g,x))return null;
+  return {...x,e,o,n};
+}
+function _offCaptureSongJourneyTick(g,day){
+  if(g!==GM||g.sid!=='sc-jianyan1-1127-shaosong'||g.clock?.enabled!==true||
+     g._loadHydrationPending||window._tmActiveLoadTransaction||window.__newui?.game?.perspective?.()?.previewing===true||
+     !Number.isSafeInteger(day)||day!==TM.SimTime.now(g))return null;
+  const due=(g.edicts||[]).filter(e=>e?._refereeSongTravelOrigin?.day+e?._refereeSongTravelOrigin?.days===day);
+  const x=due.length===1&&_offSongJourneySource(g,due[0].id),ch=x?.ch,o=x?.o;
+  if(!ch||x.t._refereeSongTravelArrival||ch._travelPaused||ch._localTravelRef||ch._travelRemainingDays!==1||
+     ch._travelStartTurn!==o.turn||ch._travelFrom!==o.fromLabel||ch._travelTo!==o.destination||ch._travelAssignPost!==x.post||
+     ch._travelSeatedPost!==x.post||ch._travelElapsedDays!==o.days-1||ch._travelExpectedDays!==o.days||
+     ch._travelLeg?.doneDays!==o.days-1||ch._travelLeg.sig!==o.from+'|'+o.to+'|'+o.turn)return null;
+  const leg=_offSongJourneyRoute(g,ch._travelFrom,ch._travelTo);
+  if(!leg||leg.from!==o.from||leg.to!==o.to||JSON.stringify(leg.route)!==o.route||
+     ch.mapRegionId!==leg.route.at(-1)[0])return null;
+  const gen=window._tmLoadGen||0,before=new Set(g._turnReport||[]),beforeNotes=new Set(g.qijuHistory||[]);
+   const wanted='【入境】'+ch.name+' 自'+o.fromLabel+' 抵 '+o.destination+'，即日就任 '+x.post.replace('/',' ')+'。';
+  return ()=>{
+    const after=_offSongJourneySource(g,o.paper);
+    if(g!==GM||(window._tmLoadGen||0)!==gen||TM.SimTime.now(g)!==day||after?.ch!==ch||after.t!==x.t||
+       ch._travelTo||ch._travelLeg||ch.mapRegionId!==o.to||ch.regionId!==o.to)return;
+    const rows=(g._turnReport||[]).filter(row=>!before.has(row)&&row?.type==='travel_arrived'&&
+      row.char===ch.name&&row.to===o.destination&&row.assignPost===x.post&&row.turn===g.turn);
+    const notes=(g.qijuHistory||[]).filter(q=>!beforeNotes.has(q)&&q?.turn===g.turn&&q.content===wanted);
+    if(rows.length!==1||notes.length!==1||!TM.Referee.PublicHistory.sourceIsUnrestricted(notes[0]))return;
+    x.t._refereeSongTravelArrival={schema:1,paper:o.paper,track:o.track,episode:o.episode,day,turn:g.turn,
+      incumbent:o.incumbent,position:o.position,destination:o.destination,to:o.to,
+      qiju:JSON.stringify([notes[0].turn,notes[0].date,notes[0].content])};
+  };
+}
+function _offReadSongJourneyArrival(g,pos,character){
+  if(g!==GM||!character?.id||window.__newui?.game?.perspective?.()?.previewing!==false||
+     TM.Referee?.Rehearsal?.partition?.()||g._loadHydrationPending||window._tmActiveLoadTransaction||
+     TM.Endturn?.SaveReconcile?.archiveWritesBlocked?.())return null;
+  const rows=(g._edictTracker||[]).filter(t=>t?._refereeSongTravelArrival?.incumbent===character.id&&
+    t._refereeSongTravelArrival.position===pos.id),t=rows[0],stamp=t?._refereeSongTravelArrival;
+  const x=rows.length===1&&_offSongJourneySource(g,stamp.paper,true);
+  if(!x||x.t!==t||x.ch!==character||x.p!==pos||stamp.schema!==1||stamp.track!==t.id||
+     stamp.episode!==x.episode||stamp.turn!==x.o.turn||stamp.day!==x.o.day+x.o.days||
+     stamp.day>TM.SimTime.now(g)||stamp.to!==x.o.to||stamp.destination!==x.o.destination)return null;
+  const text='【入境】'+x.ch.name+' 自'+x.o.fromLabel+' 抵 '+x.o.destination+'，即日就任 '+x.post.replace('/',' ')+'。';
+  const notes=(g.qijuHistory||[]).filter(q=>q?.turn===stamp.turn&&q.content===text);
+  if(notes.length!==1||!TM.Referee.PublicHistory.sourceIsUnrestricted(notes[0])||
+     JSON.stringify([notes[0].turn,notes[0].date,notes[0].content])!==stamp.qiju)return null;
+  return {day:stamp.day,destination:stamp.destination};
+}
+
 function _offRemoveAppointmentRecord(rows, opId, turn, event) {
   if (!Array.isArray(rows)) return;
   var hit = -1;
@@ -670,6 +790,12 @@ function _offPickerConfirm(charName, deptName, posName, oldHolder, mode) {
       _snapAppliedAffinity: true,
       ts: Date.now()
     };
+    if(_trackerId&&_startedAppointmentTrip&&GM.sid==='sc-jianyan1-1127-shaosong'&&
+       newChar.id==='char_jianyan1_22'&&posName==='礼部尚书'){
+      const journey=(GM._edictTracker||[]).find(t=>t?.id===_trackerId);
+      if(journey)_offSongJourneyClicks.set(journey,{g:GM,p:P,pos:_posRef,mark:_posRef._pendingEdict,
+        gen:window._tmLoadGen||0,actor:GM.playerCharacterId,day:TM.SimTime.now(GM),turn:GM.turn});
+    }
     if(_trackerId&&_nativeCivilSamePlace&&!oldHolder&&!_snapPrevMainTitle&&mode==='resign'&&deptName==='国子监'){
       var _civilTracker=(GM._edictTracker||[]).find(t=>t?.id===_trackerId);
       if(_civilTracker)_offCivilDayPickerOrigins.set(_civilTracker,{g:GM,p:P,pos:_posRef,mark:_posRef._pendingEdict,

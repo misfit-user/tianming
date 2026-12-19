@@ -5,6 +5,7 @@
   if (TM.Endturn.SaveReconcile) return;
   var active = null, last = { state: 'idle' };
   var supersededWorlds = new WeakMap(), successorOffers = new WeakMap();
+  var configuredStaleWorlds = new WeakMap();
   function current(job) { return active === job && root.GM === job.gm && root.P === job.p && (root._tmLoadGen || 0) === job.generation && root.GM.turn === job.turn && [root.GM._campaignId, root.GM._timelineId].join("|") === job.world && !job.txn.committed && !job.txn.rolledBack; }
   function status() { return Object.assign({}, last); }
   function compatible(proof, identity) {
@@ -17,14 +18,34 @@
     return hold && hold.p === p && g === root.GM && p === root.P &&
       hold.db === root.TM_SaveDB && g._endTurnCommitPending ? hold.offer : null;
   }
+  function configuredWorldStale(g,p) {
+    var stale = g && configuredStaleWorlds.get(g);
+    return !!stale && stale.p === p && stale.db === root.TM_SaveDB;
+  }
+  function retireConfiguredStaleWorld(txn,receipt) {
+    var certified = txn?.turnStorageFailure?.receipt;
+    if (!txn?.configuredSaveFence || txn.offlineRefereePresentation || !certified ||
+        receipt?.outcome !== 'aborted' || receipt.reason !== 'configured-archive-advanced' ||
+        certified.reason !== receipt.reason || certified.id !== receipt.id || certified.stage !== receipt.stage ||
+        (receipt !== certified && certified.outcome !== 'unconfirmed') ||
+        root.GM !== txn.gmRef || root.P !== txn.pRef) return false;
+    // The native comparison proved this page no longer owns the physical pair.
+    // Do not attach anything to save data, or lock a successor world after an explicit load.
+    configuredStaleWorlds.set(txn.gmRef,{p:txn.pRef,db:root.TM_SaveDB});
+    return true;
+  }
+  function retainConfiguredArchiveConflict(txn,error) {
+    if (!txn?.turnStorageFailure || txn.turnStorageFailure.error !== error) return false;
+    return retireConfiguredStaleWorld(txn,txn.turnStorageFailure.receipt);
+  }
   function archiveWritesBlocked() {
-    if (supersededRead(root.GM,root.P)) return true;
+    if (supersededRead(root.GM,root.P) || configuredWorldStale(root.GM,root.P)) return true;
     // During verified reload, globals may already point at a tentative new
     // world. The outgoing superseded page stays read-only until the loader
     // really commits or restores it.
     var applying = root._tmActiveLoadTransaction;
     var hold = applying?.GM && supersededWorlds.get(applying.GM);
-    return !!hold && hold.p === applying.P && hold.db === root.TM_SaveDB;
+    return (!!hold && hold.p === applying.P && hold.db === root.TM_SaveDB) || configuredWorldStale(applying?.GM,applying?.P);
   }
   async function readVerifiedSuccessor(offer) {
     var hold = successorOffers.get(offer);
@@ -83,6 +104,7 @@
         if (!job.acknowledged && !db.acknowledgeWriteOutcome(job.id)) throw new Error('还有其他未确认写入，不能解除保护');
         job.acknowledged = true;
         job.txn.saveWriteUnconfirmed = false;
+        retireConfiguredStaleWorld(job.txn,outcome);
         if (!root._tmRollbackEndTurnTransaction(job.txn, new Error('推演前恢复点写入已核对，尚未推演'))) throw new Error('恢复点击现场失败');
         last = { state: 'prepared-only', restored: true, outcome: outcome.outcome };
       } else if (outcome.outcome === 'committed') {
@@ -108,6 +130,7 @@
         if (!job.acknowledged && !db.acknowledgeWriteOutcome(job.id)) throw new Error('还有其他未确认写入，不能解除保护');
         job.acknowledged = true;
         job.txn.saveWriteUnconfirmed = false; job.ctx.meta.saveWriteUnconfirmed = false;
+        retireConfiguredStaleWorld(job.txn,outcome);
         if (!root._tmRollbackEndTurnTransaction(job.txn, new Error('已确认原写事务中止'))) throw new Error('事务已中止，但恢复原世界失败');
         last = { state: 'aborted', restored: true };
       } else return status();
@@ -127,7 +150,7 @@
             job.txn.onRefereeRestore(last.state, point || null);
           }
         } else if (typeof root.toast === 'function') {
-          root.toast(last.state === 'committed' ? '已核对完整双槽，原回合已安全完成，无需重新推演。' : job.pre ? '已核对恢复点，尚未推演。可重新发起回合。' : '已确认写事务中止并恢复原世界，可以重试。');
+          root.toast(last.state === 'committed' ? '已核对完整双槽，原回合已安全完成，无需重新推演。' : archiveWritesBlocked() ? '此窗没有提交；原双槽已由别窗修改，请先启封最新自动封存。' : job.pre ? '已核对恢复点，尚未推演。可重新发起回合。' : '已确认写事务中止并恢复原世界，可以重试。');
         }
       } catch (_) {}
     } catch (e) {
@@ -149,5 +172,5 @@
     job.dispose = root.TM_SaveDB.whenWriteSettled(job.id, function() { check(); });
     return true;
   }
-  TM.Endturn.SaveReconcile = { watch: watch, check: check, status: status, supersededRead:supersededRead, archiveWritesBlocked:archiveWritesBlocked, readVerifiedSuccessor:readVerifiedSuccessor };
+  TM.Endturn.SaveReconcile = { watch: watch, check: check, status: status, supersededRead:supersededRead, archiveWritesBlocked:archiveWritesBlocked, retainConfiguredArchiveConflict:retainConfiguredArchiveConflict, readVerifiedSuccessor:readVerifiedSuccessor };
 })(typeof window !== 'undefined' ? window : globalThis);

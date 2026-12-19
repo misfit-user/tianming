@@ -155,6 +155,8 @@
   }
   function configuredRequest(inView) {
     const g=global.GM,p=global.P,denied=reason=>({ready:false,reason});
+    if(TM.Endturn?.SaveReconcile?.archiveWritesBlocked?.())
+      return denied('此窗的旧卷只可核读。请先启封最新自动封存，再发起推演。');
     if(!configuredTraditional(g,p))
       return denied('联网裁判仅能从本位的传统回合、普通 LLM 推演设置发起。不会替你关日钟或换推演方式。');
     if(typeof inView!=='function'||inView()!==true)
@@ -284,7 +286,7 @@
     // 原恢复已复原两份对象并提升加载代次。明确回滚优先于过期的执行租约。
     if (txn && txn.rolledBack) {
       const result={ok:false, state:'rolled-back', turn:s.turn,...wire,
-        ...(configured&&txn.turnStorageFailure?.receipt?.reason==='configured-archive-advanced'?{archiveAdvanced:true}:{}),
+        ...(configured&&['configured-archive-advanced','configured-recovery-advanced'].includes(txn.turnStorageFailure?.receipt?.reason)?{archiveAdvanced:true}:{}),
         ...(offline&&signal?.aborted&&txn.offlineRefereeStopped===true?{
           cancelled:true,rollbackPoint:txn.preEndTurnSnapshotId
         }:{}),

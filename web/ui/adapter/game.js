@@ -167,6 +167,8 @@ async function advance({ court = false } = {}) {
   const g = w.GM;
   if (!g || !g.running) throw new Error('尚未开局');
   if (rehearse()?.partition()) throw new Error('此卷是隔离的离线预演，请使用裁判预演入口。');
+  if (w.TM?.Endturn?.SaveReconcile?.archiveWritesBlocked?.())
+    throw new Error('此窗的旧卷只可核读。请先启封最新自动封存，再发起推演。');
   if (g.busy) throw new Error('推演进行中');
   if (!(w.P && w.P.ai && w.P.ai.key)) {
     bus.emit('kernel:toast', { text: '未设置 AI 密钥，不能推演' });

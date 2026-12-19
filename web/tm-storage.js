@@ -178,7 +178,7 @@ var TM_SaveDB = (function() {
   var _writeSafety = null, _writeSequence = 0, _uncertainWrites = new Map(), _writeOutcomeListeners = new Map();
   // Native IDB events attest the outcome of a particular write guard. A
   // similarly named property on an exception is diagnostic, not authority.
-  var _writeFailures = new WeakMap(), _refereeWriteConflicts = new WeakSet(), _configuredFences = new WeakMap();
+  var _writeFailures = new WeakMap(), _configuredFences = new WeakMap();
   var _configuredReadTokens = new WeakMap(), _configuredReadSources = new WeakMap();
   function _certifyWriteFailure(error, op, guard, outcome) {
     if (!error || (typeof error !== 'object' && typeof error !== 'function')) error = new Error(String(error));
@@ -232,7 +232,6 @@ var TM_SaveDB = (function() {
       function abort(error) {
         if (settled || abortRequested) return;
         cause = error; abortRequested = true; clearTimeout(timer);
-        if (refereeFence && _refereeWriteConflicts.has(error)) outcomeRecord.reason = refereeFence.kind === 'configured' ? 'configured-archive-advanced' : 'referee-archive-advanced';
         abortTimer = setTimeout(unknown, WRITE_ABORT_WAIT_MS);
         try { tx.abort(); } catch (_) { /* Await the genuine terminal event, never infer a commit. */ }
       }
@@ -263,12 +262,12 @@ var TM_SaveDB = (function() {
           abort(error);
         }, WRITE_WAIT_MS);
         if (!refereeFence) writer(tx);
-        else _compareRefereeWrite(tx, refereeFence, function(matched) {
+        else _compareRefereeWrite(tx, refereeFence, function(matched,reason) {
           if (settled || abortRequested) return;
           try {
             if (!matched) {
               var conflict = new Error((refereeFence.kind === 'configured' ? '普通原档' : '原预演存档') + '已由另一窗口推进或换了恢复点，请重新展卷。');
-              _refereeWriteConflicts.add(conflict);
+              outcomeRecord.reason = reason;
               abort(conflict);
               return;
             }
@@ -672,7 +671,8 @@ var TM_SaveDB = (function() {
             var original = fence.source;
             var intact = ['autosave','slot_0'].every(key=>_configuredRowMatches(original.before[key],rows[key],key));
             var point = fence.prepare ? original.before.pre_endturn : original.prepared;
-            done(intact && _configuredRowMatches(point,rows.pre_endturn,'pre_endturn'));
+            done(intact && _configuredRowMatches(point,rows.pre_endturn,'pre_endturn'),
+              intact ? 'configured-recovery-advanced' : 'configured-archive-advanced');
             return;
           }
           var matches = ['autosave','slot_0'].every(function(key) {
@@ -688,7 +688,7 @@ var TM_SaveDB = (function() {
           else if (fence.click !== undefined) matches = matches && !!click && click.id === 'pre_endturn' &&
             click.type === 'pre_endturn' && click.campaignId === fence.campaignId && click.timelineId === fence.timelineId &&
             click.turn === fence.turn && click.snapshotId === fence.click && click.commitState === 'committed';
-          done(matches);
+          done(matches,'referee-archive-advanced');
         } catch (error) { failed(error); }
       };
     });
@@ -1067,7 +1067,7 @@ var TM_SaveDB = (function() {
   }
 
   function _archiveMutationAllowed() {
-    return !rehearsalPartition || globalThis.TM?.Endturn?.SaveReconcile?.archiveWritesBlocked?.() !== true;
+    return globalThis.TM?.Endturn?.SaveReconcile?.archiveWritesBlocked?.() !== true;
   }
 
   function _versionedOrdinarySlot(id) {

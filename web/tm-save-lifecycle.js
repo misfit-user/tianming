@@ -937,7 +937,8 @@ window.desktopDoSave=async function(){
   var sequence = operation._sequence = (operation._sequence || 0) + 1;
   var lease = _tmCaptureWorldLease();
   function current(){return operation._sequence === sequence && _tmWorldLeaseCurrent(lease) &&
-    !GM._endTurnCommitPending && !GM._endTurnBusy && !window._tmWorldRollbackActive;}
+    globalThis.TM?.Endturn?.SaveReconcile?.archiveWritesBlocked?.() !== true && !GM._endTurnCommitPending && !GM._endTurnBusy && !window._tmWorldRollbackActive;}
+  if (globalThis.TM?.Endturn?.SaveReconcile?.archiveWritesBlocked?.()) { _toastSaveShelfReadOnly(); return false; }
   if(!current()){toast('回合尚未提交，请待结算完成后再保存。');return false;}
   try{
     var name=(typeof _givenName==="string"?_givenName:(_$("save-name-inp").value||"")).trim();
@@ -2174,8 +2175,12 @@ if(_tmHasNativeFs()){
   };
 
   window.desktopDeleteSave=async function(ref){
+    var lease = _tmCaptureWorldLease();
+    var current = function() { return _tmWorldLeaseCurrent(lease) && globalThis.TM?.Endturn?.SaveReconcile?.archiveWritesBlocked?.() !== true; };
+    if (!current()) { _toastSaveShelfReadOnly(); return false; }
     var displayName=(ref&&typeof ref==='object')?ref.name:ref;
     if(!confirm("\u786E\u8BA4\u5220\u9664\u5B58\u6863\u300C"+displayName+"\u300D\uFF1F"))return;
+    if (!current()) return false;
     var r=await window.tianming.deleteSave(ref);
     if(r.success){toast("\u5DF2\u5220\u9664");doLoadSave();}
     else toast("\u5220\u9664\u5931\u8D25: "+(r.error||""));
@@ -2360,13 +2365,14 @@ function _tmReportBackgroundSaveFailure(error, request){
 }
 
 async function _tmCommitBackgroundWorld(request){
+  if (globalThis.TM?.Endturn?.SaveReconcile?.archiveWritesBlocked?.()) return {ok:false,stale:true,reason:'archive-readonly'};
   if (!_tmBackgroundSaveLeaseCurrent(request)) return {ok:false,stale:true,reason:'world-lease-stale'};
   if (isWorldTransactionActive()) return {ok:false,deferred:true,reason:'world-transaction-active'};
   if (!(typeof TM_SaveDB!=='undefined'&&TM_SaveDB&&typeof TM_SaveDB.saveManyAtomic==='function')) {
     throw new Error('background canonical save unavailable');
   }
   var writeGuard=function(){
-    return _tmBackgroundSaveLeaseCurrent(request)&&!isWorldTransactionActive();
+    return _tmBackgroundSaveLeaseCurrent(request)&&!isWorldTransactionActive()&&globalThis.TM?.Endturn?.SaveReconcile?.archiveWritesBlocked?.() !== true;
   };
   var state=_buildSaveState({format:'idb',detach:true,gm:request.lease.gmRef,p:request.lease.pRef});
   if (!state||!state.GM||!state.P) throw new Error('background canonical state build failed');
@@ -2817,6 +2823,7 @@ function _tmCommittedSnapshotProjectEnvelope(){
 }
 
 async function _tmRunDesktopAutoSaveTick(options){
+  if (globalThis.TM?.Endturn?.SaveReconcile?.archiveWritesBlocked?.()) return {ok:false,skipped:true,reason:'archive-readonly'};
   if(typeof TM_SaveDB!=='undefined'&&TM_SaveDB.assertWritable)TM_SaveDB.assertWritable();
   options = options || {};
   if (!GM || !GM.running) return { ok: false, skipped: true, reason: 'not-running' };
@@ -2855,7 +2862,7 @@ async function _tmRunDesktopAutoSaveTick(options){
   var targetGM=GM,targetP=P,targetGeneration=window._tmLoadGen||0,bridge=window.tianming;
   function snapshotStillCurrent(){return GM===targetGM&&P===targetP&&(window._tmLoadGen||0)===targetGeneration
     &&window.tianming===bridge&&lastCommittedSnapshot===sourceSnapshot&&_lastCommittedSnapshotIdentity===sourceIdentity
-    &&_tmCommittedSnapshotMatchesLive();}
+    &&globalThis.TM?.Endturn?.SaveReconcile?.archiveWritesBlocked?.() !== true&&_tmCommittedSnapshotMatchesLive();}
   var saveData = _tmCommittedSnapshotProjectEnvelope();
   if (!saveData) return { ok: false, skipped: true, reason: 'snapshot-unavailable' };
   _autoSaveInFlight = true;

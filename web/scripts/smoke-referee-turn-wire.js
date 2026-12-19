@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const {setup,cash,balances}=require('./smoke-referee-intake');
 const {scripted}=require('./verify-referee-turn-official');
-const {fixture}=require('./lib-storage-read-deadlines');
+const {fixture,tick}=require('./lib-storage-read-deadlines');
 const {h,pick,text,load}=require('./smoke-referee-native-edict-archive');
 const {restoreFixture}=require('./smoke-referee-portable-memos');
 const {uiLoader}=require('./smoke-referee-fresh-archive');
@@ -33,6 +33,8 @@ async function world(opts={},localTab){
     'tm-endturn-mode-contract','tm-endturn-validity','tm-endturn-record','tm-endturn-ai-infer','tm-endturn-apply','tm-referee-turn',
     'tm-endturn-pipeline-steps','tm-endturn-pipeline-executor','tm-endturn-save-reconcile','tm-endturn-render',
     'tm-endturn-edict','tm-endturn-prep','tm-guoku-engine'])c.load(f+'.js');
+  // In browser storage and the reconciler share a document; the test separates their VMs.
+  (db.c.TM ||= {}).Endturn=c.TM.Endturn;
   let sid='fa',ruler=true;
   c.TM.SimTime={prepare:()=>{},read:()=>({pending:{fromTurn:c.GM.turn,fromDay:30,toDay:60,kind:'turn'}})};
   const player={id:'fixture-ruler',name:'甲君',factionId:'fa',faction:'甲国',alive:true,isPlayer:true,role:'headOfState'};
@@ -90,6 +92,9 @@ function openNormalDesk(c){
  const openSettings=make(script('ui/screens/settings.js')+';return openSettings;',{
    h,juan,bus,game,replaceChildren:(node,...kids)=>node.replaceChildren(...kids)
  });
+ const normalAdvance=make(adapter.slice(adapter.indexOf('async function advance('),adapter.indexOf('async function leave('))+
+   ';return advance;', {w:c,bus,boot:async()=>{},clock:game.clock,rehearse:()=>c.TM.Referee.Rehearsal,
+     edict:{inject:()=>ordinary.push('injected')}});
  const show=make(desk.slice(desk.indexOf('  function confirmAdvance()'),desk.indexOf('  async function runAdvance('))+
    ';return confirmAdvance;',{
      game,h,juan,openConfiguredTurn:ui,openRehearsalTurn:()=>false,openSettings,readOnly:()=>borrowed,refresh:()=>{refreshes++;},
@@ -98,7 +103,7 @@ function openNormalDesk(c){
    });
  const select=(sheet,label)=>sheet.opts.actions.find(a=>a.label===label);
  const click=(sheet,label)=>select(sheet,label)?.onclick({close:why=>sheet.close(why)});
- return {show,select,click,notices,ordinary,refreshes:()=>refreshes,last:()=>shelves.at(-1),borrow:(b)=>{borrowed=b;fire('view:changed');}};
+ return {show,select,click,notices,ordinary,normalAdvance,refreshes:()=>refreshes,last:()=>shelves.at(-1),borrow:(b)=>{borrowed=b;fire('view:changed');}};
 }
 function chooseWireLimit(sheet,n){
  const select=pick(sheet.opts.content,node=>node?.props?.id==='configured-referee-wire-limit');
@@ -761,9 +766,14 @@ if(shared){
    restoreFixture(c);c.renderGameState=()=>{};const phone=c._$;c._$=ident=>({...phone(ident),value:''});
    assert.equal(await uiLoader(c).load('slot:'+slot),true);
    x.g=c.GM;x.initial=c.GM.turn;c.GM.fixtureArchiveAuthor=shared.name;
- },begin(){
+ },begin({denied=false}={}){
    desk.show();desk.click(desk.last(),'联网裁判试办');
    const confirm=desk.last();
+   if(denied){
+     assert(!desk.select(confirm,'确认联网试办本回合'));
+     assert.match(text(confirm.opts.content),/启封最新自动封存/);
+     return;
+   }
    assert(desk.select(confirm,'确认联网试办本回合'));
    return desk.click(confirm,'确认联网试办本回合');
  }};
@@ -817,7 +827,7 @@ const verdict=await R.Turn.start();
  assert.deepEqual(saved.map(x=>x.GM.turn),test?[x.initial,x.initial]:[x.initial+1,x.initial+1]);
  console.log('PASS before-wire visibility',test||'unchanged');
 }
-async function sharedConfiguredArchive(){
+async function sharedConfiguredArchive(checkReadOnly=false){
  const held=gate=>{
    gate.entered=new Promise(r=>gate.enter=r);
    const release=new Promise(r=>gate.release=r);let once=false;
@@ -854,10 +864,46 @@ async function sharedConfiguredArchive(){
    assert(A.desk.notices.some(([k,v])=>k==='kernel:toast'&&/未提交.*已还原/.test(v.text)));
    const loser=A.x.archiveBacking.transactions.slice(trace).find(tx=>tx.mode==='readwrite'&&tx.names.includes('saves'));
    assert(loser?.aborted);assert.equal(loser.staged.length,0); // no proposed overwrites before native compare
+   if(checkReadOnly) {
+     const {c}=A.x;
+     if(!alreadyCommitted)assert.equal(c.TM.Endturn.SaveReconcile.archiveWritesBlocked(),false);
+     if(alreadyCommitted){
+       const retired=c.GM, count=A.x.archiveBacking.transactions.filter(tx=>tx.mode==='readwrite').length;
+       assert.equal(await c.SaveManager.saveToSlot(2,'不得从失权案前机械覆盖'),false);
+       assert.equal(await c.SaveManager.saveToSlot(0,'不得覆盖正式主槽'),false);
+       assert.equal(c.TM.Endturn.SaveReconcile.archiveWritesBlocked(),true);
+       await assert.rejects(A.desk.normalAdvance(),/先启封最新自动封存/);
+       assert(!A.desk.ordinary.includes('injected'));
+       assert.equal(await c.SaveManager.deleteSlot(0),false);
+       const body=JSON.stringify({name:'便携留档',gameState:winningPair[0]});
+       c.FileReader=class {readAsText(){this.onload({target:{result:body}});}};
+       assert.equal(await c.SaveManager.importSave({},2),false);
+       assert.equal(await A.x.db.api.save('fixture-stale',winningPair[0],{type:'manual'}),false);
+       assert.equal(await A.x.db.api.delete('autosave'),false);
+       assert.equal(await A.x.db.api.saveManyAtomic(['slot_0','autosave'].map(id=>({
+         id,gameState:winningPair[0],meta:{type:'auto',turn:retired.turn}
+       }))),false);
+       assert.equal((await c._tmRunDesktopAutoSaveTick({force:true})).reason,'archive-readonly');
+       assert.equal(await c.desktopDoSave('不覆盖磁盘项目'),false);
+       const run=c._endTurnCore;let entered=0;
+       c._endTurnCore=async()=>{entered++;};
+       try{await c._endTurnInternal({});assert.equal(entered,0);}finally{c._endTurnCore=run;}
+       assert.equal(A.x.archiveBacking.transactions.filter(tx=>tx.mode==='readwrite').length,count);
+       assert.deepEqual(await B.x.saved(),winningPair);
+       assert.deepEqual(await B.x.db.api.load('pre_endturn'),preB);
+       assert(await B.x.c.SaveManager.saveToSlot(2,'仍可写的现任案前'));
+       await A.reopen();assert.notEqual(c.GM,retired);
+       assert.equal(c.TM.Endturn.SaveReconcile.archiveWritesBlocked(),false);
+       assert(await c.SaveManager.saveToSlot(3,'已重新启封的新案前'));
+       A.x.useFixedJudge();await A.begin();assert.equal(c.GM.turn,A.x.initial+1,JSON.stringify(A.x.errors.slice(-5)));
+       console.log('PASS only a confirmed changed canonical pair retires old writes; current window and explicit latest reload still play');
+       continue;
+     }
+   }
    if(!alreadyCommitted){fastGate.release();await second;}
    const pair=await B.x.saved();assert.deepEqual(pair.map(r=>r.GM.fixtureArchiveAuthor),['B','B']);
    assert.deepEqual(pair.map(r=>r.GM.turn),[B.x.initial+1,B.x.initial+1]);
-   const out=A.calls.length;await A.begin();
+   const out=A.calls.length;await A.begin({denied:alreadyCommitted});
    assert.equal(A.calls.length,out,'a verified newer pair blocks the old view before a fresh paid attempt');
    assert.deepEqual(await B.x.saved(),pair);
    console.log('PASS actual same-origin configured UI transactions preserve the other archive',mode);
@@ -874,9 +920,54 @@ async function sharedConfiguredArchive(){
  assert.deepEqual(await B.x.saved(),pair);assert.deepEqual(await B.x.db.api.load('pre_endturn'),marker);
  assert.equal(A.x.c.GM.turn,A.x.initial);assert.equal(A.desk.notices.filter(([k])=>k==='game:advanced').length,0);
  assert.equal(own.storage.getItem('tm_pre_endturn_mark'),null);
+ if(checkReadOnly)assert.equal(A.x.c.TM.Endturn.SaveReconcile.archiveWritesBlocked(),true);
  const loser=A.x.archiveBacking.transactions.slice(trace).find(tx=>tx.mode==='readwrite'&&tx.names.includes('saves'));
  assert(loser?.aborted);assert.equal(loser.staged.length,0);
  console.log('PASS ordinary configured predecessor is checked before the recovery-point put or any send');
+}
+async function configuredLateArchiveAbort(){
+ for(const changed of [true,false]){
+   const books=pages(),gate={};let release,enter,once=false;
+   gate.wait=new Promise(r=>release=r);gate.entered=new Promise(r=>enter=r);
+   const A=await replay(0,true,'','',{books,name:'A',onSend:async()=>{if(!once){once=true;enter();await gate.wait;}}});
+   const B=await replay(0,true,'','',{books,name:'B'});
+   const running=A.begin();await gate.entered;
+   if(changed)await B.begin();
+   const pair=await B.x.saved(),disk=A.x.archiveBacking,trace=disk.transactions.length;
+   // Either refuse the comparison's native abort until a terminal event
+   // arrives, or simply delay an otherwise valid dual-slot write.
+   disk.options.abortThrows=changed;disk.options.holdWrites=!changed;
+   release();
+   let selected;
+   for(let i=0;i<180&&!selected;i++){
+     await new Promise(resolve=>setTimeout(resolve,20));
+     selected=disk.transactions.slice(trace).find(tx=>tx.mode==='readwrite'&&
+       (changed?tx.abortCalls>0:tx.staged.some(r=>r.key==='slot_0')));
+   }
+   assert(selected,JSON.stringify({changed,errors:A.x.errors.slice(-3)}));
+   const db=A.x.db,c=A.x.c,reconcile=c.TM.Endturn.SaveReconcile;
+   if(changed){
+     assert.equal(selected.staged.length,0);
+     assert.equal(db.fire(5000),1);
+     await running;
+     assert.equal(reconcile.status().state,'awaiting-terminal-event');
+     assert.equal(reconcile.archiveWritesBlocked(),false,'an unknown terminal state does not yet prove a stale archive');
+     assert.equal(await c.SaveManager.saveToSlot(2,'仍待核对'),false);
+   }
+   disk.options.abortThrows=false;disk.options.holdWrites=false;
+   selected.abort();await running;await tick();
+   assert.equal(c.GM.turn,A.x.initial);
+   assert.equal(reconcile.archiveWritesBlocked(),changed);
+   assert.deepEqual(await B.x.saved(),pair);
+   if(changed){
+     assert.equal(reconcile.status().state,'aborted');
+     assert(A.x.events.some(e=>e.includes('原双槽已由别窗修改')));
+     assert.equal(await c.SaveManager.saveToSlot(2,'旧档只读'),false);
+     await A.reopen();
+   }
+   assert(await c.SaveManager.saveToSlot(2,'无旧档禁写的合法窗口'));
+   console.log('PASS actual native abort attests a stale world only when the canonical pair changed',changed?'late compare':'unrelated abort');
+ }
 }
 async function configuredArchiveSource(){
  for(const mode of ['legacy-plain','gzip','divergent-mirror','manual-copy']){
@@ -984,4 +1075,4 @@ async function compat(){
   assert.equal(calls,0,'recheck at the scheduled native bridge dispatch');
   console.log('PASS before-wire compatibility paths');
 }
-(async()=>{if(process.argv.includes('--configured-archive-source')){await configuredArchiveSource();return;}if(process.argv.includes('--configured-shared-archive')){await sharedConfiguredArchive();return;}if(process.argv.includes('--configured-supplements-late')){await replay(0,true,'','supplements-late');return;}if(process.argv.includes('--configured-supplements')){await replay(0,true,'','supplements-ok');await replay(0,true,'','supplements-failed');await replay(0,true,'','supplements-inflight');await replay(0,true,'','supplements-late');return;}if(process.argv.includes('--omitted-order')){await replay(0,true,'','omitted');return;}if(process.argv.includes('--configured-orders')){for(const m of ['unsupported','stale-order','approved','hidden','omitted'])await replay(0,true,'',m);return;}if(process.argv.includes('--configured-archive-gzip')){for(const variant of ['gzip-race','gzip-single-race','gzip-stable','gzip-legacy'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive-race')){for(const variant of ['foreign-timeline','foreign-campaign','mirror','both','stable'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive')){await replay(0,true,'','archive');return;}if(process.argv.includes('--civic-only')){for(const m of ['approved','rejected','hidden','changed'])await replay(0,true,'',m);return;}if(process.argv.includes('--budget-only')){for(const n of [7,8])await replay(n,true);return;}if(process.argv.includes('--setup-only')){await replay(0,true,'setup');return;}if(process.argv.includes('--relay-only')){for(const mode of ['absent','trusted','direct','partial'])await replay(0,true,mode);return;}if(process.argv.includes('--configured-only')){for(const t of [2,3,4,5,6])await replay(t,true);return;}if(!process.argv.includes('--partial-only')){for(const t of [2,10,0])await replay(t);await compat();}await relayCannotLandPartial();})().catch(e=>{console.error(e.stack);process.exitCode=1;});
+(async()=>{if(process.argv.includes('--configured-stale-readonly')){await sharedConfiguredArchive(true);await configuredLateArchiveAbort();return;}if(process.argv.includes('--configured-archive-source')){await configuredArchiveSource();return;}if(process.argv.includes('--configured-shared-archive')){await sharedConfiguredArchive();return;}if(process.argv.includes('--configured-supplements-late')){await replay(0,true,'','supplements-late');return;}if(process.argv.includes('--configured-supplements')){await replay(0,true,'','supplements-ok');await replay(0,true,'','supplements-failed');await replay(0,true,'','supplements-inflight');await replay(0,true,'','supplements-late');return;}if(process.argv.includes('--omitted-order')){await replay(0,true,'','omitted');return;}if(process.argv.includes('--configured-orders')){for(const m of ['unsupported','stale-order','approved','hidden','omitted'])await replay(0,true,'',m);return;}if(process.argv.includes('--configured-archive-gzip')){for(const variant of ['gzip-race','gzip-single-race','gzip-stable','gzip-legacy'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive-race')){for(const variant of ['foreign-timeline','foreign-campaign','mirror','both','stable'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive')){await replay(0,true,'','archive');return;}if(process.argv.includes('--civic-only')){for(const m of ['approved','rejected','hidden','changed'])await replay(0,true,'',m);return;}if(process.argv.includes('--budget-only')){for(const n of [7,8])await replay(n,true);return;}if(process.argv.includes('--setup-only')){await replay(0,true,'setup');return;}if(process.argv.includes('--relay-only')){for(const mode of ['absent','trusted','direct','partial'])await replay(0,true,mode);return;}if(process.argv.includes('--configured-only')){for(const t of [2,3,4,5,6])await replay(t,true);return;}if(!process.argv.includes('--partial-only')){for(const t of [2,10,0])await replay(t);await compat();}await relayCannotLandPartial();})().catch(e=>{console.error(e.stack);process.exitCode=1;});

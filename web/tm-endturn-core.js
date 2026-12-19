@@ -375,6 +375,7 @@ async function _runPreSubmitPartyClassCalibration() {
 
 async function _endTurnInternal(options) {
   if (globalThis.TM?.Referee?.Rehearsal?.partition?.() && !options?.refereeTrial) return;
+  if (globalThis.TM?.Endturn?.SaveReconcile?.archiveWritesBlocked?.()) return;
   try {
     if (typeof _cancelNpcIdleAutonomyLoop === 'function') _cancelNpcIdleAutonomyLoop('endturn_start');
   } catch(_idleCancelE) {
@@ -386,6 +387,9 @@ async function _endTurnInternal(options) {
 
 async function endTurn(){
   if (globalThis.TM?.Referee?.Rehearsal?.partition?.()) return;
+  if (globalThis.TM?.Endturn?.SaveReconcile?.archiveWritesBlocked?.()) {
+    toast('此窗的旧卷只可核读。请先启封最新自动封存，再发起推演。'); return;
+  }
   // 入口：显示"是否例行朝会"弹窗
   if (GM.busy) return;
   // ★[无密钥前置守卫·2026-06-14] 天命以 AI 为引擎，未配 API 密钥则过回合纯空转——
@@ -765,6 +769,7 @@ function _tmRollbackEndTurnTransaction(txn, reason) {
       }
     }
     txn.rolledBack = true;
+    globalThis.TM?.Endturn?.SaveReconcile?.retainConfiguredArchiveConflict?.(txn,reason);
     if (txn.offlineRefereePresentation) {
       if (reason?.code === 'AI_ABORTED') txn.offlineRefereeStopped = true;
       var storageReceipt = txn.turnStorageFailure && txn.turnStorageFailure.error === reason ? txn.turnStorageFailure.receipt : null;

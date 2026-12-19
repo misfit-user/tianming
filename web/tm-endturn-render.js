@@ -370,9 +370,11 @@ function _endTurn_saveSnapshot(ctx) {
         if (ctx.meta.refereePreWriteError && (e===ctx.meta.refereePreWriteError ||
             _outcome==='aborted' && _failedWrite.receipt.reason==='referee-write-lease'))
           throw ctx.meta.refereePreWriteError;
-        // The isolated report may distinguish a native, terminal abort from
-        // generic save failures; an unconfirmed write still takes reconciliation.
-        if (ctx.meta.transaction?.offlineRefereePresentation && _outcome==='aborted') throw e;
+        // Keep the native error identity for the isolated report and a
+        // configured predecessor conflict; a generic rollback is not proof.
+        if (_outcome==='aborted' && (ctx.meta.transaction?.offlineRefereePresentation ||
+            ctx.meta.transaction?.configuredSaveFence &&
+            ['configured-archive-advanced','configured-recovery-advanced'].includes(_failedWrite.receipt.reason))) throw e;
       } else {
         _saveWarning('post-commit', e);
         await _snapshotTask;

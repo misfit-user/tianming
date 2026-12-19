@@ -101,7 +101,8 @@ export function openConfiguredTurn(game,offer,refresh=()=>{},openDeviceSetup,ope
         const meter=Number.isSafeInteger(result?.wireAttempts)&&Number.isSafeInteger(result?.wireLimit)
           ?'本回合尝试发送 '+result.wireAttempts+' / '+result.wireLimit+' 次；不代表实际费用。':'';
         const stopNote=result?.state==='rolled-back'&&result.wireLimitReached?'因达到已确认的发送上限而停止。':'';
-        bus.emit('kernel:toast',{text:providerNote+stopNote+feedback+meter});
+        const annalNote=result?.state==='committed'&&result.annalReceiptOnly?'史官编次未采纳，仅保留已核原凭。':'';
+        bus.emit('kernel:toast',{text:providerNote+stopNote+feedback+annalNote+meter});
       }
       refresh();
     }}]:offer.deviceSetup&&typeof openDeviceSetup==='function'?[{label:'去典章设置本机主模型',onclick:({close})=>{

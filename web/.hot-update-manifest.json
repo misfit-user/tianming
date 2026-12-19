@@ -6081,8 +6081,8 @@
     },
     {
       "path": "tm-referee-turn.js",
-      "sha256": "0ee805d75cef5fc8ad176a0b81ff6509bd789868ee0ed4168fdb9587258d998c",
-      "size": 139483
+      "sha256": "4931579c6bd15935cafdd173e91743b92425920686b29726f7cd7cb7b6e59159",
+      "size": 140510
     },
     {
       "path": "tm-referee-write-affinity.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "1596e328b3ff3834263e22779e4365232a64af8ef3e8184a570c9bf12a10c3f8",
+      "sha256": "da6669af919aba988a22a0f3bf3b422ca6e61da61607f99f09d8540a31d74bcf",
       "size": 180109
     },
     {
@@ -7471,8 +7471,8 @@
     },
     {
       "path": "ui/screens/referee-configured.js",
-      "sha256": "9d6be220e1defec176464e7c55c9633e7fc73a2102f3c86acc7d4d62743a741e",
-      "size": 11126
+      "sha256": "a93e763efaef5a8312868f174de8fb0cd1b6dbfcf78c147f5744af34e967db2b",
+      "size": 11268
     },
     {
       "path": "ui/screens/referee-rehearsal.js",

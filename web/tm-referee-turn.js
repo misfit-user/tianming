@@ -491,7 +491,8 @@
     const txn = s.txn;
     const wire=configured?{wireAttempts:configured.wireAttempts,wireLimit:configured.wireLimit,
       wireLimitReached:configured.limitReached}:null;
-    if (txn && txn.committed) return {ok:true, state:'committed', turn:s.turn,...wire};
+    if (txn && txn.committed) return {ok:true, state:'committed', turn:s.turn,...wire,
+      ...(configured?.clockPhase?.annalReceiptOnly?{annalReceiptOnly:true}:{})};
     if (txn && txn.superseded) return {ok:false, state:'superseded', turn:s.turn};
     if (txn && txn.saveWriteUnconfirmed) return {ok:false, state:'unconfirmed', turn:s.turn,...wire};
     // 原恢复已复原两份对象并提升加载代次。明确回滚优先于过期的执行租约。
@@ -552,14 +553,15 @@
       '已收前次五面调用，只续核未结原项：\n'+docket.render(remaining):'五面均已核完，请据实收束。')};
     return {...conv,messages:[...conv.messages.slice(0,i),note,...conv.messages.slice(after)]};
   }
-  function summaryFor(ref, summary) {
+  function summaryFor(ref, summary, correction=false) {
     // 独立史官只得见限知后的官方实账。它可以安排篇次，不能写新事实或盖过原行动回执。
     const rows = summary.visible;
     if (rows.length > 64) throw message('REFEREE_STORY_LIMIT', '可核材料超过此试验史官的上限');
     const material = {turn:ref.turn, rows:rows.map(x => ({id:x.id, fact:x.text}))};
     const system = '你是本回合另一位史官。你只收到此人物能见的实账。不能添加情节、人物、数字或结论。' +
       '只返回 JSON：{"order":["原编号"],"style":"annal"}。依叙事顺序列出所有编号，每号恰一次；没有编号则给空数组。' +
-      'style 只能是 annal 或 plain；系统按此排版原回执。不要输出正文，不调用工具。';
+      'style 只能是 annal 或 plain；系统按此排版原回执。不要输出正文，不调用工具。'+
+      (correction?'【史官补编】前次编次未能按原凭核准。本次只重交编号和体例，不复核或重办裁判，不写原文之外的话。':'');
     return { system, tools:[], transport:'native', messages:[{role:'user',text:JSON.stringify(material)}] };
   }
   function orderFromText(text) {
@@ -1377,10 +1379,21 @@
     // local consequence, not a made-up entry or made-up historian response.
     // The real rollover and the named historic choice keep their prior path.
     if(visible.length||chosen.rolled||chosen.daySong){
-      const order=await send(summaryFor(ref,{visible}),
-        {id:'referee-chronicle',maxTokens:160,temperature:0,signal:ref.signal},'chronicle');
-      if(!parseOrder(orderCandidate(order),visible))
-        throw message('REFEREE_STORY_UNVERIFIED','成史未按本日窗实账核定，日窗没有提交。');
+      const opts={id:'referee-chronicle',maxTokens:160,temperature:0,signal:ref.signal};
+      const order=await send(summaryFor(ref,{visible}),opts,'chronicle');
+      if(order?.ok!==true)throw message('REFEREE_STORY_UNVERIFIED','未能取得本日窗的史官答复。');
+      let selected=parseOrder(orderCandidate(order),visible);
+      // Presentation cannot undo an independently checked judgment. Offer
+      // one fresh, tool-free correction, never recirculate rejected prose.
+      // An approved web relay can consume a second wire attempt.
+      if(!selected&&visible.length&&chosen.wireLimit-chosen.wireAttempts>=(chosen.relay?2:1)){
+        const again=await send(summaryFor(ref,{visible},true),
+          {...opts,maxRetries:0,retryBudget:global._aiCreateRetryBudget({maxAttempts:1})},'chronicle');
+        selected=parseOrder(orderCandidate(again),visible);
+      }
+      phase.annalReceiptOnly=!selected;
+      // The ordinary native proof writers below still revalidate their raw
+      // sources; no requested style or returned text can be saved as fact.
     }
     if(project){
       const p=proof();

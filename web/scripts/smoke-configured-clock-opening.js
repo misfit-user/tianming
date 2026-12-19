@@ -2881,7 +2881,24 @@ async function run(mode){
      name+'田赋按原旨全免：第 '+initial+' 日起，至第 '+(initial+30)+' 日恢复原规；未拨款。';
    const acts=[['inspectDayLandTax',{matter}],['applyDayLandTax',{matter}],...
      c.TM.Referee.Intake.dayFacets.map((_,i)=>['closeMatter',{matter:'p/1/facet/day-'+i,account:'本面只核日窗，不追加政务事实'}])];
-   let receipt,step=0,taxAudits=0,stories=0;
+   let receipt,step=0,taxAudits=0,stories=0,storyReminders=0;
+   const historian=mode.startsWith('official-tax-historian-'),lateStory=mode.endsWith('-late'),
+     stray='另从太仓拨出银十万；不得把这句写入原账。';
+   const storyBudget=mode.endsWith('-budget'),storyUnavailable=mode.endsWith('-http'),retries=new Set();
+   if(storyBudget){
+     const chooser=pick(page.opts.content,n=>n?.props?.id==='configured-referee-wire-limit');
+     assert(chooser);chooser.props.onchange({target:{value:'16'}});
+   }
+   if(historian)observeCivilWire=(body,wire)=>{
+     if(storyBudget&&retries.size<6&&!retries.has(wire)){
+       retries.add(wire);
+       return new Response('fixture-available-on-retry',{status:503,headers:{'Retry-After':'0'}});
+     }
+     if(body.messages.some(m=>m.role==='system'&&m.content.includes('【史官补编】'))){
+       storyReminders++;
+       if(storyUnavailable)return new Response('fixture-optional-unavailable',{status:503,headers:{'Retry-After':'0'}});
+     }
+   };
    const answer=(text,toolCalls=[])=>({ok:true,text,assistant:{role:'assistant',text,toolCalls}});
    judge=(packet,opts)=>{
      if(opts.id==='referee-clock-tax-audit'){
@@ -2895,6 +2912,9 @@ async function run(mode){
      if(opts.id==='referee-chronicle'){
        stories++;
        assert.deepEqual(JSON.parse(packet.messages[0].text),{turn:1,rows:[{id:receipt,fact}]});
+       if(historian&&stories===2&&lateStory)c.GM.edicts.find(e=>e.id===edict.id).public=false;
+       if(historian&&(stories===1||mode.endsWith('-fallback')))return answer(stories===1?
+         JSON.stringify({order:['r999'],style:'annal'}):stray);
        return answer(JSON.stringify({order:[receipt],style:'annal'}));
      }
      const next=acts[step++];
@@ -2917,6 +2937,22 @@ async function run(mode){
    await desk.click(page,label);
    const pair=await read();assert.equal(unexpected,0);
    assert.equal(taxAudits,1,'the one bounded reminder does not replay the original writer');
+   if(historian){
+     assert.equal(stories,storyBudget||storyUnavailable?1:2,'the first confirmed historian answer is not sent for ranking again without budget');
+     assert.equal(storyReminders,storyBudget?0:1,'only one original-evidence correction, no repeat after temporary error');
+     if(storyBudget){
+       assert.equal(retries.size,6);assert.equal(wires,16);
+       assert(desk.notices.some(([type,row])=>type==='kernel:toast'&&row.text.includes('16 / 16')));
+     }
+     assert.equal(desk.notices.filter(([type,row])=>type==='kernel:toast'&&row.text.includes('仅保留已核原凭')).length,
+       mode.endsWith('-fallback')||storyBudget||storyUnavailable?1:0);
+     assert.equal(step,8,'neither receipt, case write nor five faces replay on a story error');
+     if(lateStory){
+       assert.deepEqual(pair.slice(0,2),[null,null]);assert.equal(c.GM.fiscalConfig.taxPolicies?.length||0,0);
+       return console.log('PASS correction cannot approve a real loss of original tax authority');
+     }
+     assert(!JSON.stringify(pair[0]?.gameState).includes(stray),'unverified historian prose is never saved');
+   }
    if(mode.startsWith('official-tax-closeout-')&&!mode.endsWith('-retry')){
      assert(receipt,'the actual original has a distinct independent audit before the failed closeout');
      assert.equal(stories,mode.endsWith('-canonical')?1:0);
@@ -2943,7 +2979,7 @@ async function run(mode){
      assert.equal(note.receipt,receipt);assert.match(note.recordedBy,/^r[1-9]\d*$/);
      assert(![receipt,...note.checked].includes(note.recordedBy));
    }
-   assert.equal(closeoutCalls,1);assert.equal(closeoutPrompts,mode.endsWith('-retry')?1:0);assert.equal(stories,1);
+   assert.equal(closeoutCalls,1);assert.equal(closeoutPrompts,mode.endsWith('-retry')?1:0);assert.equal(stories,historian&&!storyBudget&&!storyUnavailable?2:1);
    assert.equal(amounts(c.GM),before);
    const q=c.GM.fiscalConfig.taxPolicies[0];
    assert.deepEqual([...q.taxIds],['land_silver']);assert.deepEqual([...q.regionKeys],[region,tile]);
@@ -4611,13 +4647,13 @@ async function run(mode){
    }
    await desk.click(page,label);assert.equal(unexpected,0,JSON.stringify(outOfScope));
    const [mirror,primary]=await read();
-   if(['market-denied','market-canonical','market-late-private','market-annal-missing','market-annal-wrong'].includes(mode)){
+   if(['market-denied','market-canonical','market-late-private','market-annal-missing'].includes(mode)){
      assert(wires>=3);assert.equal(mirror,null);assert.equal(primary,null);
      assert(!c.GM._nativeMarketReceipts?.length);assert.equal(archives().length,0);
      assert(!market.leaves()[0].statusEffects.some(x=>x.name==='春市'));
      return console.log('PASS failed market proof rolls back the original state and both slots',mode);
    }
-   assert.equal(wires,10,JSON.stringify(desk.notices));assert.deepEqual(mirror.gameState,primary.gameState);
+   assert.equal(wires,mode==='market-annal-wrong'?11:10,JSON.stringify(desk.notices));assert.deepEqual(mirror.gameState,primary.gameState);
    assert.equal(archives().length,1);assert.equal(archives()[0].when,'第 1 日');
    assert.match(archives()[0].text,/第 1 日.*春市.*第 4 日止/);assert(archives()[0].privateLocal);
    const G=primary.gameState.GM,r=G._nativeMarketReceipts[0];
@@ -4754,12 +4790,12 @@ async function run(mode){
      assert.equal(c.GM.fiscalConfig.taxPolicies?.length||0,0);
      return console.log('PASS compact ordinary opening refuses a missing actual closeout');
    }
-   if(['tax-denied','tax-canonical','tax-late-private','tax-annal-missing','tax-annal-wrong'].includes(mode)){
+   if(['tax-denied','tax-canonical','tax-late-private','tax-annal-missing'].includes(mode)){
      assert(wires>=3);assert.equal(mirror,null);assert.equal(primary,null);
      assert.equal(c.GM.fiscalConfig.taxPolicies?.length||0,0);assert.equal(amounts(c.GM),before);assert.equal(archives().length,0);
      return console.log('PASS second check or canonical tax mismatch rolls back both save slots and policy',mode);
    }
-   assert.equal(wires,10,JSON.stringify(desk.notices));assert.deepEqual(mirror.gameState,primary.gameState);
+   assert.equal(wires,mode==='tax-annal-wrong'?11:10,JSON.stringify(desk.notices));assert.deepEqual(mirror.gameState,primary.gameState);
    assert.equal(archives().length,1);assert.equal(archives()[0].when,'第 1 日');assert(archives()[0].privateLocal);
    assert.match(archives()[0].text,/第 1 日.*田赋全免.*第 31 日恢复原规/);
    const G=primary.gameState.GM,[policy]=G.fiscalConfig.taxPolicies;

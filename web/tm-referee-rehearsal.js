@@ -240,6 +240,7 @@
       return fail('原案、原选项或当下职掌已变，须重新核对。');
     const {g,s,turn,day,original,view}=cur,id=view.id;
     const result=TM.AIChange.WriteGuards.runAtomicMutation(()=>{
+      const timeline=TM.Timeline,reminder=timeline.prepareCaseReviewRetirement(g,id,view.signature);
       const landed=w.CorruptionEngine.applyCaseHandling(id,choice);
       const matching=g.corruption.history.exposedCases.filter(r=>r?.id===id);
       const notices=g.evtLog.filter(r=>r?.type==='朝代'&&r.ref===id);
@@ -251,9 +252,11 @@
         return fail('原吏治簿未能同时核明原案与处置录事。');
       record._refereePlayerRuling={schema:1,campaign:s.campaign,timeline:s.timeline,shelf:partition,
         actor:s.actor,faction:s.faction,turn,day,case:id,origin:view.origin,choice,notice:view.publicText};
-      return {ok:true};
+      const retired=reminder?timeline.finishCaseReviewRetirement(g,reminder,{...s,turn},choice):null;
+      if(reminder&&!retired)return fail('原复核期限在处置时改变，未改案簿。');
+      return {ok:true,retired};
     });
-    return result.ok?{ok:true,label:picked.label}:fail('原处置未能核明，原案与账目未改。');
+    return result.ok?{ok:true,label:picked.label,retired:result.retired}:fail('原处置未能核明，原案与账目未改。');
   }
   const cancelCaseRuling=token=>caseRulingTickets.delete(token);
   function requestOriginalRecall(g,letter){

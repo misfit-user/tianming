@@ -667,9 +667,106 @@ async function rulingRead(mode){
   }
   assert.equal(w.online(),0);
 }
+async function rulingEndsOnlyOriginalReview(mode){
+  const f=await opened(0,true,false),{w,c,g,original,id}=f,ui=await gaugesScreen(c),B=w.B;
+  const timeline=()=>c.GM.timeline;
+  const preserve=copy(timeline().entries.find(x=>x.id==='ordinary-reminder'));
+  const arranged=ui.open();arranged.opts.actions[0].onclick();
+  const expected=mode==='signed'?null:mode==='due'?'reminder':(mode==='duplicate'?null:'scheduled');
+  const history=()=>timeline().history.find(x=>x.id===id);
+  const pending=()=>timeline().pendingReview.find(x=>x.id===id);
+  let prior;
+  if(mode==='due'||mode==='signed'){
+    w.hook(scripted(c,{}).judge);
+    assert.equal((await run(w)).state,'committed',w.errors.join('\n'));
+    assert.equal(history().day,5);assert.equal(history().resolvedDay,30);
+    assert(pending());
+    if(mode==='signed'){
+      const ack=acknowledgeFixture({...f,matter:'p/2/review/'+encodeURIComponent('timeline:'+id)});
+      assert.equal((await run(w)).state,'committed',w.errors.join('\n'));
+      assert(ack.fulfilled());assert(!pending());assert(history().refereeReviewRead);
+      prior=copy(history());
+    }
+    ui.emit('game:changed');
+  }
+  if(mode==='duplicate'){
+    const record=timeline().entries.find(e=>e.id===id);
+    timeline().entries.push(copy(record));
+  }
+  if(mode==='changed'){
+    const ce=c.CorruptionEngine,stock=ce.applyCaseHandling;
+    const before=JSON.stringify({timeline:timeline(),corruption:g.corruption,p:g.partyStrife});
+    ce.applyCaseHandling=(...args)=>{
+      const r=stock(...args);
+      c.GM.timeline.entries.find(x=>x.id===id).day++;
+      return r;
+    };
+    const rejected=B.confirmCaseRuling(B.prepareCaseRuling(original.id).token,'moderate');
+    assert.equal(rejected.ok,false);ce.applyCaseHandling=stock;
+    assert.equal(JSON.stringify({timeline:timeline(),corruption:g.corruption,p:g.partyStrife}),before);
+    ui.emit('game:changed');
+  }
+  const choice=ui.open(true);
+  choice.opts.actions.find(x=>x.label==='查办首恶').onclick();
+  assert(c.GM.corruption.history.exposedCases.some(x=>x.id===original.id&&x.resolvedAction==='moderate'),JSON.stringify(ui.messages));
+  assert.deepEqual(copy(timeline().entries.find(x=>x.id==='ordinary-reminder')),preserve);
+  if(expected==='scheduled'){
+    assert(!timeline().entries.some(x=>x.id===id));assert(!pending());
+    assert.equal(timeline().caseReviewOnce[id],true);
+    assert.equal(history().day,5);assert.equal(history().resolvedDay,0);
+    assert.equal(history().status,'cancelled');assert.equal(history().refereeRulingClose.choice,'moderate');
+    assert(!history().refereeReviewRead);
+    assert.match(ui.messages.at(-1)[1].text,/原复核排期已撤/);
+  }else if(expected==='reminder'){
+    assert(!pending(),'resolved original no longer waits for an acknowledgment');
+    assert.equal(history().status,'executed');assert.equal(history().resolvedDay,30);
+    assert.deepEqual(copy(history().refereeRulingClose),{case:original.id,turn:2,day:30,choice:'moderate'});
+    assert(!history().refereeReviewRead,'not a forged acknowledgment');
+    assert.match(ui.messages.at(-1)[1].text,/已到的原提醒不再待办/);
+  }else if(mode==='signed'){
+    assert.deepEqual(copy(history()),prior,'real earlier acknowledgment must remain byte-equivalent');
+    assert(!pending());
+  }else {
+    assert.equal(timeline().entries.filter(x=>x.id===id).length,2,'ambiguity is left untouched, never picked arbitrarily');
+    assert(!history());
+  }
+  const judge=scripted(c,{});
+  let inspected=false;
+  w.hook((conv,opt)=>{
+    if(!inspected&&opt.id==='referee-turn'){
+      inspected=true;
+      assert(!conv.messages[0].text.includes('/review/'+encodeURIComponent('timeline:'+id)));
+      assert(!conv.tools.some(x=>x.name==='acknowledgeDueReview'));
+    }
+    return judge.judge(conv,opt);
+  });
+  assert.equal((await run(w)).state,'committed',w.errors.join('\n'));assert(inspected);
+  for(const slot of ['autosave','slot_0']){
+    const saved=(await w.db.api.load(slot)).gameState.GM;
+    assert.deepEqual(copy(saved.timeline.entries.find(x=>x.id==='ordinary-reminder')),preserve);
+    assert.equal(saved.timeline.pendingReview.some(x=>x.id===id),false);
+    assert(saved.corruption.history.exposedCases.some(x=>x.id===original.id&&x.resolvedAction==='moderate'));
+    const closed=saved.timeline.history.find(x=>x.id===id);
+    if(mode==='signed')assert.deepEqual(copy(closed),prior);
+    else if(expected){assert(closed.refereeRulingClose);assert(!closed.refereeReviewRead);}
+    else assert(!closed);
+  }
+  if(mode==='due'){
+    B.retire();restoreFixture(c);
+    assert.equal(await c.SaveManager.loadFromSlot(0),true,[...w.errors,...w.notices].join('\n'));
+    assert.equal(c.GM.turn,3);
+    assert(!pending());
+    assert.equal(history().resolvedDay,30);
+    assert.equal(history().refereeRulingClose.choice,'moderate');
+    assert(!history().refereeReviewRead);
+    assert.deepEqual(copy(timeline().entries.find(x=>x.id==='ordinary-reminder')),preserve);
+  }
+  assert.equal(w.online(),0);
+}
 async function main(){
   await playerSetsOriginal();
   await playerRulesOriginal();
+  for(const mode of ['future','due','signed','duplicate','changed'])await rulingEndsOnlyOriginalReview(mode);
   for(const mode of [undefined,'hidden-result','hidden-case','hidden-original','false-origin','foreign','changed-public','legacy',
     'ambiguous-result','ambiguous-original','before-wire','before-seal'])await rulingRead(mode);
   for(const mode of ['due','future','private','abort','changed-before-seal'])await traditionalRehearsal(mode);
@@ -690,6 +787,6 @@ async function main(){
   await acknowledged();
   await ackFailure();
   for(const mode of [undefined,"resolved","private","no-origin","wrong-origin","wrong-receipt","duplicate","revoked"])await followUp(mode);
-  console.log('PASS actual national affairs choice and real corruption notice to due review to native reference; original human ruling, gated one-time acknowledgment, next-turn suppression and durable rollback');
+  console.log('PASS actual national affairs choice and real corruption notice to due review to native reference; human ruling, original deadline retirement, real acknowledgment, next-turn suppression and durable rollback');
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

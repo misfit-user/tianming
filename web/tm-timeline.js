@@ -445,7 +445,7 @@
   // previously public complaint and its separate stock disposition report
   // all have to remain true. An older mark without this shelf/source proof
   // does not authorize a reconstruction, even if the old gameplay stays.
-  function playerCaseRulingFacts(G, witness) {
+  function playerCaseRulingFacts(G, witness, onlyId) {
     var bank=G?.corruption?.history?.exposedCases, active=G?.corruption?.activeCases, log=G?.evtLog;
     var shelves=TM.RefereeRehearsalStorage;
     if (!Array.isArray(bank)||!Array.isArray(active)||!Array.isArray(log)||!witness?.ruler||
@@ -455,7 +455,7 @@
     var hidden=function(r){return !r||r._private||_privateCaseRecord(r);};
     for (var row of bank) {
       var mark=row?._refereePlayerRuling,id=row?.id;
-      if (mark?.turn!==witness.turn||mark.schema!==1||mark.shelf!==shelves.name||mark.campaign!==witness.campaign||
+      if ((onlyId&&id!==onlyId)||mark?.turn!==witness.turn||mark.schema!==1||mark.shelf!==shelves.name||mark.campaign!==witness.campaign||
           mark.timeline!==witness.timeline||mark.actor!==witness.actor||mark.faction!==witness.faction||
           hidden(row)||hidden(mark)||typeof id!=='string'||!/^[A-Za-z0-9_-]{1,96}$/.test(id)||
           mark.case!==id||_oneReviewRow(bank,id)!==row||active.some(function(a){return a?.id===id;})||
@@ -527,6 +527,63 @@
         Object.hasOwn(history,'refereeReviewRead') || review.autoPause !== true ||
         review.reason !== '限期已至，待复核；未作原案处置') return null;
     return _publicCaseDeadline(G,history);
+  }
+
+  // A real player disposition supersedes a known old reminder. Snapshot
+  // only this original while it still exists in the pending corruption book;
+  // require the native disposition and unchanged time records afterwards.
+  var caseReviewRetirements = new WeakMap();
+  function _caseReviewRetirementRecords(tl,id) {
+    if (!tl||!_reviewStoreIntact(tl)) return null;
+    var matches=['entries','history','pendingReview'].map(function(k) {
+      return (tl[k]||[]).filter(function(e){return e?.id===id;});
+    });
+    if (matches.some(function(rows){return rows.length>1;})) return null;
+    return {entry:matches[0][0],history:matches[1][0],notice:matches[2][0],order:tl.caseReviewOnce?.[id]};
+  }
+  function prepareCaseReviewRetirement(G,caseId,signature) {
+    var view=caseReviewView(G,caseId),tl=G?.timeline,id=CASE_REVIEW_PREFIX+caseId;
+    if (!view||view.signature!==signature) return null;
+    var rows=_caseReviewRetirementRecords(tl,id);
+    if (!rows) return null;
+    var mode='';
+    if (rows.entry?.status==='pending'&&!rows.history&&!rows.notice&&
+        rows.entry.source?.createdDay===rows.entry.createdDay&&Number.isSafeInteger(rows.entry.day)&&
+        !rows.entry._private&&!_privateCaseRecord(rows.entry)&&_caseStillPublic(G,rows.entry)&&
+        (tl.history||[]).length<HISTORY_LIMIT) mode='scheduled';
+    else if (!rows.entry&&rows.history&&rows.notice&&!rows.history._private&&!rows.notice._private&&
+        dueCaseReviewView(G,rows.notice,rows.history)?.signature===signature&&
+        !Object.hasOwn(rows.history,'refereeRulingClose')) mode='reminder';
+    if (!mode) return null; // already read, absent, or too uncertain to clear
+    var token=Object.freeze({});
+    caseReviewRetirements.set(token,{G,id,caseId,mode,turn:G.turn,day:_nowDay(G),proof:JSON.stringify(rows)});
+    return token;
+  }
+  function finishCaseReviewRetirement(G,token,witness,choice) {
+    var q=caseReviewRetirements.get(token);
+    caseReviewRetirements.delete(token);
+    if (!q||q.G!==G||q.turn!==G.turn||q.day!==_nowDay(G)||witness?.turn!==q.turn) return false;
+    var tl=G.timeline,rows=_caseReviewRetirementRecords(tl,q.id);
+    var fact=playerCaseRulingFacts(G,witness,q.caseId)[0],record=_oneReviewRow(G.corruption.history.exposedCases,q.caseId);
+    if (!rows||JSON.stringify(rows)!==q.proof||!fact||record?._refereePlayerRuling?.choice!==choice) return false;
+    var closure={case:q.caseId,turn:q.turn,day:q.day,choice:choice};
+    if (q.mode==='scheduled') {
+      if ((tl.history||[]).length>=HISTORY_LIMIT) return false;
+      tl.entries=tl.entries.filter(function(e){return e?.id!==q.id;});
+      rows.entry.status='cancelled';
+      rows.entry.resolvedDay=q.day;
+      rows.entry.invalidReason='真人已处置原案，未登记提醒到期';
+      rows.entry.refereeRulingClose=closure;
+      if(!Array.isArray(tl.history))tl.history=[];
+      tl.history.push(rows.entry); // preserve older records and the original proposed date
+      tl.caseReviewOnce[q.id]=true;
+    } else {
+      // The reminder really was delivered: retain its original dates and
+      // never write refereeReviewRead or pretend it was acknowledged.
+      rows.history.refereeRulingClose=closure;
+      if(consumePendingReview(G,{ids:[q.id]})!==1) return false;
+    }
+    return q.mode;
   }
 
   function _reviewStoreIntact(tl) {
@@ -1248,6 +1305,8 @@
     caseReviewView: caseReviewView,
     openCaseReviewView: openCaseReviewView,
     playerCaseRulingFacts: playerCaseRulingFacts,
+    prepareCaseReviewRetirement: prepareCaseReviewRetirement,
+    finishCaseReviewRetirement: finishCaseReviewRetirement,
     dueCaseReviewView: dueCaseReviewView,
     acknowledgeCaseReviews: acknowledgeCaseReviews,
     caseReviewReadsRetained: caseReviewReadsRetained,

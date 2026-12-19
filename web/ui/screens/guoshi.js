@@ -80,7 +80,10 @@ export function createGuoshi({ root, game, onGo }) {
           const r = ruling ? S.confirmCaseRuling(original.token, option.id) : S.confirmCaseReview(original.token, option.days);
           sheet.close('confirmed');
           let text = r?.reason || '未能核对原案。';
-          if (r?.ok && ruling) text = '原吏治簿已记「' + r.label + '」，待随回合封卷。';
+          if (r?.ok && ruling) {
+            text = '原吏治簿已记「' + r.label + '」' + (r.retired === 'scheduled' ? '，原复核排期已撤' :
+              r.retired === 'reminder' ? '，已到的原提醒不再待办' : '') + '，待随回合封卷。';
+          }
           else if (r?.ok && r.day === option.day) text = '已排第 ' + num(r.day) + ' 日复核，原弹章仍待决。';
           bus.emit('kernel:toast', { text });
           if (opened) render();

@@ -597,11 +597,15 @@
        g.busy||g._endTurnBusy||g._endTurnCommitPending||g._loadHydrationPending||global._tmActiveLoadTransaction||
        TM.RefereeRehearsalStorage?.name||R.Rehearsal?.partition?.()||global.__newui?.game?.perspective?.()?.previewing||
        !Number.isSafeInteger(idx)||idx<0||!Number.isSafeInteger(turn)||turn<1||turn>=g.turn)return null;
-    const record=g.shijiHistory?.[idx],history=R.PublicHistory;
-    if(!record||record.turn!==turn||record.generatedBy!==history?.tag||record.refereeHistory!==history?.copyTag||
+    const fact=configuredQuotaFact(g,g.shijiHistory?.[idx],turn,R.Pending.playerSeat(g));
+    return fact?(audit===true?true:fact.text):null;
+  }
+  // The history drawer and the next authorised referee use the same original
+  // native receipt. The latter does not collect new evidence or carry old drafts.
+  function configuredQuotaFact(g,record,turn,seat){
+    const history=R.PublicHistory;
+    if(!seat?.ruler||!record||record.turn!==turn||record.generatedBy!==history?.tag||record.refereeHistory!==history?.copyTag||
        !publicStateRow(record)||g.shijiHistory.filter(row=>row?.turn===turn).length!==1)return null;
-    const seat=R.Pending.playerSeat(g);
-    if(!seat?.ruler)return null;
     const ledgers=Array.isArray(g._edictTracker)?g._edictTracker.filter(row=>row?.turn===turn&&
       Array.isArray(row.outcomes)&&row.outcomes.some(o=>o?._refereeReceipt?.independent?.schema===2)):[];
     if(ledgers.length!==1||!Array.isArray(g.edicts))return null;
@@ -617,7 +621,13 @@
     expected.timeline=mark.timeline;
     if(!sameQuotaAudit(mark,expected))return null;
     const fact=R.Civic?.examPlaces?.historicalFact?.(g,id,turn,stamp.matter,stamp.number);
-    return fact?(audit===true?true:fact):null;
+    return fact?{text:fact,proof:JSON.stringify(expected)}:null;
+  }
+  function configuredRecall(ref){
+    const g=ref.g,turn=ref.turn-1;
+    if(!ref.configured||!Number.isSafeInteger(turn)||turn<1||turn>=g.turn||!Array.isArray(g.shijiHistory))return null;
+    const found=configuredQuotaFact(g,g.shijiHistory.find(r=>r?.turn===turn),turn,R.Pending.playerSeat(g));
+    return found?{text:'第'+turn+'回合：'+found.text,proof:found.proof}:null;
   }
   function verifiedReviewRows(g,turn){
     const memo=memoForTurn(g,turn), rows=memo?._refereeCloseout.reviewReads;
@@ -795,7 +805,9 @@
       '办事只通过工具，文字不是动作。不写史记，不提交旧模式的字段。'+
       (packs.length?'\n官方规矩（readRulePack 按案展开；不代替调卷）：'+packs.map(x=>x.id+'「'+x.title+'」·'+x.when).join('；'):'') +
       (lessons.length?'\n本局心得（仅经验，readLesson 按案展开）：'+lessons.map(x=>x.id+'「'+x.title+'」·'+x.when).join('；'):'');
-    const remembered=ref.offline?closeoutRecall(ref):'';
+    const previous=ref.configured?configuredRecall(ref):null;
+    if(ref.configured)tag.configuredRecall=JSON.stringify(previous);
+    const remembered=ref.offline?closeoutRecall(ref):previous?.text||'';
     const input = '第'+ref.turn+'回合，日序 '+time.pending.fromDay+' 至 '+time.pending.toDay+
       '。先说明优先次序，再逐件核办。'+
       (remembered?'\n本局已核公开记要（往事，不代替现案或现值）：\n'+remembered:'')+'\n案单：\n'+a.docket.render();
@@ -816,6 +828,8 @@
           throw message('REFEREE_SOURCE_CHANGED','待移除心得或原依据已变，未提交');
         if(auditLive&&!auditLive())
           throw message('REFEREE_SOURCE_CHANGED','独立核账的本案原据已变');
+        if(ref.configured&&JSON.stringify(configuredRecall(ref))!==tag.configuredRecall)
+          throw message('REFEREE_SOURCE_CHANGED','上期公开核账原据已变，不再沿用本次记要');
         if(!disclosure?.visible() || (ref.offline&&!expected&&remembered!==closeoutRecall(ref)) || (expected &&
            JSON.stringify(expected)!==JSON.stringify(R.Intake.trialSummary(a.intake,modelScope))))
           throw message('AI_STALE_WORLD','原案、可见范围或记要改变，不再发送旧依据');
@@ -1020,6 +1034,8 @@
     const ref = current(ctx,true), a=attested(ctx);
     if(!a||ref.g.turn!==ref.turn+1)throw message('REFEREE_RESULT_INVALID','裁判本期没有同事务可提交结案与唯一进位');
     if(ref.configured){
+      if(JSON.stringify(configuredRecall(ref))!==a.configuredRecall)
+        throw message('REFEREE_SOURCE_CHANGED','上期公开核账原据封盘前已失效，未提交');
       if(ref.configured.verdict&&!ref.configured.choice.applied)
         throw message('REFEREE_SOURCE_CHANGED','原奏疏后果未写入本回合，未提交。');
       if(ref.txn.configuredCouncilPresented&&originalCouncilGate(ref.g,true)?.originalCouncil!=='awaiting-choice')

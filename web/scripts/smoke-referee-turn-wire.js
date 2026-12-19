@@ -374,6 +374,60 @@ async function raceQuotaLoad(x,wire,turn,id,locate,variant){
  assert.deepEqual(await db.api.load('autosave'),expectedMirror);
  console.log('PASS configured archive proof is bound to the unchanged loaded twin at commit',variant);
 }
+async function configuredRecallAfterReopen(x,wire,id,mode){
+ const {c}=x,turn=c.GM.turn-1,sent=wire.length;
+ const fact='每科取士名额 350 → 370，尚未开科。';
+ restoreFixture(c);c.renderGameState=()=>{};const el=c._$;c._$=who=>({...el(who),value:''});
+ assert.equal(await uiLoader(c).load('slot:0'),true);
+ assert.equal(wire.length,sent,'archive restoration never sends a configured request by itself');
+ const g=c.GM,edict=g.edicts.find(e=>e.id===id),proof=g._edictTracker.find(e=>e.id===id).outcomes[0]._refereeReceipt;
+ assert.equal(c.P.keju.quotaPerExam,370);
+ assert.equal(proof.independent.timeline,g._parentTimelineId,'the original independent audit survives the real paired reopen');
+ if(mode==='pre-private')edict._private=true;
+ if(mode==='pre-invalid-proof')proof.number='r999';
+ if(mode==='pre-foreign')proof.independent.timeline='tml_fixture_foreign_parent';
+ if(mode==='pre-ambiguous')g.shijiHistory.push({...g.shijiHistory.find(row=>row.turn===turn)});
+ if(mode==='write'){
+   const save=x.db.api.saveManyAtomic;
+   x.db.api.saveManyAtomic=function(entries,options){edict._private=true;return save.call(this,entries,options);};
+ }
+ if(mode==='settlement'){
+   const run=c._endTurn_updateSystems;
+   c._endTurn_updateSystems=async(...args)=>{await run(...args);edict._private=true;};
+ }
+ const packets=[];
+ x.observeConfiguredBody=body=>{
+   packets.push(body);
+   if(packets.length===1&&mode==='wire')edict._private=true;
+ };
+ const desk=openNormalDesk(c),before=await x.saved();
+ x.useFixedJudge();desk.show();desk.click(desk.last(),'联网裁判试办');
+ assert(desk.select(desk.last(),'确认联网试办本回合'));
+ assert.equal(packets.length,0,'no transmission before the real ordinary confirmation');
+ await desk.click(desk.last(),'确认联网试办本回合');
+ assert(packets.length>0,x.errors.slice(-6).join('\n'));
+ const material=JSON.stringify(packets[0]);
+ if(mode.startsWith('pre-'))assert(!material.includes(fact),'an unauthoritative or closed previous fact is never recalled');
+ else assert(packets[0].messages.some(m=>m.content.includes('往事，不代替现案或现值')&&m.content.includes('第'+turn+'回合：'+fact)),
+   'next original NewUI turn actually receives the audited past fact');
+ assert.doesNotMatch(material,/tml_fixture_foreign_parent|r999|诏准下科取士名额由350人调至370人。/);
+ assert(packets.every(p=>!p.tools?.some(t=>(t.function||t).name==='settleExamPlaces')),'a historical memo is not a new write grant');
+ assert(packets.filter(p=>p.messages[0]?.content.includes('史官')).every(p=>!JSON.stringify(p).includes(fact)),
+   'the independent historian sees actual current receipts only');
+ if(mode==='wire'||mode==='settlement'||mode==='write'){
+   if(mode==='wire')assert.equal(packets.length,1,'loss of original visibility stops further replies');
+   assert.deepEqual(await x.saved(),before);
+   assert.equal(g.turn,turn+1);
+   assert(desk.notices.some(([event,n])=>event==='kernel:toast'&&/未提交.*还原/.test(n.text)));
+ }else{
+   for(const file of await x.saved()){
+     assert.equal(file.GM.turn,turn+2);assert.equal(file.P.keju.quotaPerExam,370);
+     assert.equal(file.GM._edictTracker.find(e=>e.id===id).outcomes.length,1);
+     assert.doesNotMatch(JSON.stringify(file.GM._aiMemory||[]),/350 → 370/);
+   }
+ }
+ console.log('PASS next actual configured turn recalls only the original publicly audited predecessor',mode);
+}
 async function inspectConfiguredQuota(x,wire,id){
  const {c,g}=x,no=()=>{};
  const base=g._timelineId,turn=x.initial,fact='每科取士名额 350 → 370，尚未开科。',label='查看本回合公开实账';
@@ -1318,7 +1372,7 @@ async function tryConfiguredQuota(x,wire,mode){
    assert(x.providerRefusedAt>0&&wire.length>x.providerRefusedAt,'temporary service failure retains the genuine retry');
    assert(!desk.notices.some(([k,n])=>k==='kernel:toast'&&/已停止请求/.test(n.text)));
  }
- const changed=mode==='approved'||mode==='archive'||mode.startsWith('archive-race-')||http===503||mode==='annal-valid';
+ const changed=mode==='approved'||mode==='archive'||mode.startsWith('archive-race-')||mode.startsWith('recall-')||http===503||mode==='annal-valid';
  const audits=wire.filter(p=>p.kind==='quota-audit');
  assert.equal(audits.length,mode==='hidden'||mode==='omitted'?0:1,JSON.stringify({mode,kinds:wire.map(k=>k.kind),feedback:desk.notices,errors:x.errors}).slice(0,1200));
  assert.equal(c.P.keju.quotaPerExam,changed?370:350);
@@ -1357,6 +1411,7 @@ async function tryConfiguredQuota(x,wire,mode){
    }
  }
  if(mode==='archive'||mode.startsWith('archive-race-'))await inspectConfiguredQuota(x,wire,id);
+ if(mode.startsWith('recall-'))await configuredRecallAfterReopen(x,wire,id,mode.slice(7));
  console.log('PASS original public quota uses one independently checked configured result',mode);
 }
 async function tryConfiguredRelay(x,wire,mode){
@@ -2146,4 +2201,4 @@ async function compat(){
   assert.equal(calls,0,'recheck at the scheduled native bridge dispatch');
   console.log('PASS before-wire compatibility paths');
 }
-(async()=>{if(process.argv.includes('--ordinary-clock-window')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['original','at-answer','at-write','wrong-sequence'])await clockTransaction(mode);return;}if(process.argv.includes('--configured-project')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['public','hidden','late','audit-denied'])await replay(0,true,'','public-project-'+mode);return;}if(process.argv.includes('--configured-one-rejection')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['original','explicit-public','changed','public-after-offer','late-public-off','late-receipt','late-status','remote','forged','private','approved','two','reopened','public-off','legacy-secret','screened','closed-visibility','unknown-visibility','restricted-access','contradictory-audience','limited-list','sealed-category','unknown-public','restricted-receipt','wrong-from-id','wrong-sender-alias','wrong-presenter-id','wrong-author-id','wrong-paper-actor','wrong-recipient-alias','wrong-receiver-id','wrong-paper-target','wrong-recipient-name','wrong-receipt-sender','wrong-receipt-receiver','matching-route','matching-signed-recipient','wrong-signed-recipient','missing-route','missing-root-receipt','route-after-offer','late-receiver','late-receipt-identity','wrong-paper-org','wrong-paper-faction','wrong-faction-name','wrong-receiver-faction','wrong-receipt-org','wrong-current-sender-side','wrong-signed-org','wrong-signed-target-org','matching-org','missing-org','org-after-offer','late-org'])await replay(0,true,'','one-rejection-'+mode);return;}if(process.argv.includes('--configured-meeting')){await replay(0,true,'','actual-meeting');return;}if(process.argv.includes('--configured-ending')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['original','stale'])await replay(0,true,'','ending-'+mode);return;}if(process.argv.includes('--configured-packet-authority')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['web','native','relay'])await replay(0,true,mode==='relay'?'trusted':'','ownership-'+mode);return;}if(process.argv.includes('--configured-post')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['local','late','ambiguous'])await replay(0,true,'','post-'+mode);return;}if(process.argv.includes('--configured-memorial-rulings')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['signed','legacy','after-offer','hold','future','late-seal','late-source'])await replay(0,true,'','ruling-'+mode);return;}if(process.argv.includes('--configured-memorials')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['refresh','late'])await replay(0,true,'','memorial-'+mode);return;}if(process.argv.includes('--configured-annal-contract')){for(const mode of ['annal-unfinished','annal-duplicate-order','annal-duplicate-style','annal-valid'])await replay(0,true,'',mode);return;}if(process.argv.includes('--configured-terminal-http')){for(const code of [401,403,402,404,503])await replay(0,true,'','provider-'+code);return;}if(process.argv.includes('--configured-song-original')||process.argv.includes('--configured-song-negatives')||process.argv.includes('--configured-song-skip')){await configuredSongOriginal();return;}if(process.argv.includes('--configured-superseded-reopen')){await configuredSupersededReopen();return;}if(process.argv.includes('--configured-stale-readonly')){await sharedConfiguredArchive(true);await configuredLateArchiveAbort();return;}if(process.argv.includes('--configured-archive-source')){await configuredArchiveSource();return;}if(process.argv.includes('--configured-shared-archive')){await sharedConfiguredArchive();return;}if(process.argv.includes('--configured-supplements-late')){await replay(0,true,'','supplements-late');return;}if(process.argv.includes('--configured-supplements')){await replay(0,true,'','supplements-ok');await replay(0,true,'','supplements-failed');await replay(0,true,'','supplements-inflight');await replay(0,true,'','supplements-late');return;}if(process.argv.includes('--omitted-order')){await replay(0,true,'','omitted');return;}if(process.argv.includes('--configured-orders')){for(const m of ['unsupported','stale-order','approved','hidden','omitted'])await replay(0,true,'',m);return;}if(process.argv.includes('--configured-archive-gzip')){for(const variant of ['gzip-race','gzip-single-race','gzip-stable','gzip-legacy'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive-race')){for(const variant of ['foreign-timeline','foreign-campaign','mirror','both','stable'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive')){await replay(0,true,'','archive');return;}if(process.argv.includes('--civic-only')){for(const m of ['approved','rejected','hidden','changed'])await replay(0,true,'',m);return;}if(process.argv.includes('--budget-only')){for(const n of [7,8])await replay(n,true);return;}if(process.argv.includes('--setup-only')){await replay(0,true,'setup');return;}if(process.argv.includes('--relay-only')){for(const mode of ['absent','trusted','direct','partial'])await replay(0,true,mode);return;}if(process.argv.includes('--configured-only')){for(const t of [2,3,4,5,6])await replay(t,true);return;}if(!process.argv.includes('--partial-only')){for(const t of [2,10,0])await replay(t);await compat();}await relayCannotLandPartial();})().catch(e=>{console.error(e.stack);process.exitCode=1;});
+(async()=>{if(process.argv.includes('--configured-previous-recall')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['original','pre-private','pre-invalid-proof','pre-foreign','pre-ambiguous','wire','settlement','write'])await replay(0,true,'','recall-'+mode);return;}if(process.argv.includes('--ordinary-clock-window')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['original','at-answer','at-write','wrong-sequence'])await clockTransaction(mode);return;}if(process.argv.includes('--configured-project')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['public','hidden','late','audit-denied'])await replay(0,true,'','public-project-'+mode);return;}if(process.argv.includes('--configured-one-rejection')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['original','explicit-public','changed','public-after-offer','late-public-off','late-receipt','late-status','remote','forged','private','approved','two','reopened','public-off','legacy-secret','screened','closed-visibility','unknown-visibility','restricted-access','contradictory-audience','limited-list','sealed-category','unknown-public','restricted-receipt','wrong-from-id','wrong-sender-alias','wrong-presenter-id','wrong-author-id','wrong-paper-actor','wrong-recipient-alias','wrong-receiver-id','wrong-paper-target','wrong-recipient-name','wrong-receipt-sender','wrong-receipt-receiver','matching-route','matching-signed-recipient','wrong-signed-recipient','missing-route','missing-root-receipt','route-after-offer','late-receiver','late-receipt-identity','wrong-paper-org','wrong-paper-faction','wrong-faction-name','wrong-receiver-faction','wrong-receipt-org','wrong-current-sender-side','wrong-signed-org','wrong-signed-target-org','matching-org','missing-org','org-after-offer','late-org'])await replay(0,true,'','one-rejection-'+mode);return;}if(process.argv.includes('--configured-meeting')){await replay(0,true,'','actual-meeting');return;}if(process.argv.includes('--configured-ending')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['original','stale'])await replay(0,true,'','ending-'+mode);return;}if(process.argv.includes('--configured-packet-authority')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['web','native','relay'])await replay(0,true,mode==='relay'?'trusted':'','ownership-'+mode);return;}if(process.argv.includes('--configured-post')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['local','late','ambiguous'])await replay(0,true,'','post-'+mode);return;}if(process.argv.includes('--configured-memorial-rulings')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['signed','legacy','after-offer','hold','future','late-seal','late-source'])await replay(0,true,'','ruling-'+mode);return;}if(process.argv.includes('--configured-memorials')){for(const mode of process.argv.slice(3).length?process.argv.slice(3):['refresh','late'])await replay(0,true,'','memorial-'+mode);return;}if(process.argv.includes('--configured-annal-contract')){for(const mode of ['annal-unfinished','annal-duplicate-order','annal-duplicate-style','annal-valid'])await replay(0,true,'',mode);return;}if(process.argv.includes('--configured-terminal-http')){for(const code of [401,403,402,404,503])await replay(0,true,'','provider-'+code);return;}if(process.argv.includes('--configured-song-original')||process.argv.includes('--configured-song-negatives')||process.argv.includes('--configured-song-skip')){await configuredSongOriginal();return;}if(process.argv.includes('--configured-superseded-reopen')){await configuredSupersededReopen();return;}if(process.argv.includes('--configured-stale-readonly')){await sharedConfiguredArchive(true);await configuredLateArchiveAbort();return;}if(process.argv.includes('--configured-archive-source')){await configuredArchiveSource();return;}if(process.argv.includes('--configured-shared-archive')){await sharedConfiguredArchive();return;}if(process.argv.includes('--configured-supplements-late')){await replay(0,true,'','supplements-late');return;}if(process.argv.includes('--configured-supplements')){await replay(0,true,'','supplements-ok');await replay(0,true,'','supplements-failed');await replay(0,true,'','supplements-inflight');await replay(0,true,'','supplements-late');return;}if(process.argv.includes('--omitted-order')){await replay(0,true,'','omitted');return;}if(process.argv.includes('--configured-orders')){for(const m of ['unsupported','stale-order','approved','hidden','omitted'])await replay(0,true,'',m);return;}if(process.argv.includes('--configured-archive-gzip')){for(const variant of ['gzip-race','gzip-single-race','gzip-stable','gzip-legacy'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive-race')){for(const variant of ['foreign-timeline','foreign-campaign','mirror','both','stable'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive')){await replay(0,true,'','archive');return;}if(process.argv.includes('--civic-only')){for(const m of ['approved','rejected','hidden','changed'])await replay(0,true,'',m);return;}if(process.argv.includes('--budget-only')){for(const n of [7,8])await replay(n,true);return;}if(process.argv.includes('--setup-only')){await replay(0,true,'setup');return;}if(process.argv.includes('--relay-only')){for(const mode of ['absent','trusted','direct','partial'])await replay(0,true,mode);return;}if(process.argv.includes('--configured-only')){for(const t of [2,3,4,5,6])await replay(t,true);return;}if(!process.argv.includes('--partial-only')){for(const t of [2,10,0])await replay(t);await compat();}await relayCannotLandPartial();})().catch(e=>{console.error(e.stack);process.exitCode=1;});

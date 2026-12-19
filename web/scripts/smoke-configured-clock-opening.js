@@ -1372,7 +1372,7 @@ async function run(mode){
    const asset=offlineAsset(url,req);if(asset)return asset;
    unexpected++;throw Error('No outward requests during first title fixture');
  };
- const monthGrant=mode.startsWith('grant-next-month-'),legacyRegion=mode==='grant-next-month-legacy-regional';
+ const monthGrant=mode.startsWith('grant-next-month-'),legacyRegion=mode.startsWith('grant-next-month-legacy-');
  if(monthGrant)vm.runInContext('Math.random=()=>0.92',c);
  c.P.scenarios.push({id:sid,name:title,
    ...(monthGrant&&!legacyRegion?{fiscalConfig:{accounting:{schema:'tm-fiscal-ledger/2',daysPerMonth:30,daysPerYear:360},
@@ -1538,18 +1538,26 @@ async function run(mode){
    const localMoney=c.TM.Referee.Writes.placeLookup()('grant-a').fiscal.ledgers.money;
    if(legacyRegion)assert(Number.isFinite(localMoney),'legacy writer has retained the finite scalar, not replaced it with fictitious book');
    else assert(Number.isFinite(localMoney.stock),'the authored formal local ledger survives the real month');
+   const wrongDestination=mode.endsWith('scalar-conflict'),privateDestination=mode.endsWith('scalar-private');
+   if(wrongDestination){
+     const current=c.GM.fiscal.regions['grant-a'];
+     c.GM.fiscal.regions['grant-a']={...current,ledgers:{...current.ledgers,money:current.ledgers.money+121}};
+   }
+   if(privateDestination)c.GM.fiscal.regions['grant-a'].accessPolicy='ruler';
    const {e,original}=publishDayRelief(c,mode,false),balance=books(c.GM).stock;
    const order=G=>G.transferOrders?.find(o=>o.edictId===e.id),track=G=>G._edictTracker?.find(o=>o.id===e.id);
    const startWires=wires;page=open();
    const allowed=desk.select(page,label);
-   if(ambiguous){
-     assert.notEqual(c.GM.guoku.money,books(c.GM).stock);assert(!allowed);assert.equal(wires,startWires);
+   if(ambiguous||wrongDestination||privateDestination){
+     if(ambiguous)assert.notEqual(c.GM.guoku.money,books(c.GM).stock);
+     else assert.deepEqual(aliases(c.GM),Array(3).fill(balance));
+     assert(!allowed);assert.equal(wires,startWires);
      assert.equal(books(c.GM).stock,balance);assert(!order(c.GM));assert(!track(c.GM));
-     assert.deepEqual((await read()).slice(0,2),thirty.slice(0,2));assert.equal(details(c.GM).length,0);
-     return console.log('PASS historic unknown drift is not repaired or used to qualify a fresh grant');
+     assert.deepEqual((await read()).slice(0,2),thirty.slice(0,2));assert.equal(details(c.GM).length,ambiguous?0:1);
+     return console.log('PASS unknown cash, contradictory destination alias, or restricted district is not used to fund relief',mode);
    }
-   if(legacyRegion){
-     assert.deepEqual(aliases(c.GM),Array(3).fill(balance));assert(!allowed);assert.equal(wires,startWires);
+   if(mode==='grant-next-month-legacy-ordinary'){
+     assert.deepEqual(aliases(c.GM),Array(3).fill(balance));assert.equal(wires,startWires);
      assert(!order(c.GM));assert(!track(c.GM));assert.deepEqual((await read()).slice(0,2),thirty.slice(0,2));
      assert.equal(details(c.GM).length,1);assert.equal(unexpected,0);
      const ordinary=c.EdictParser.tryExecute(original,{},{});
@@ -1559,7 +1567,7 @@ async function run(mode){
      assert.equal(c.GM.transferOrders[0].toRegion,'grant-a');
      assert.equal(c.GM.transferOrders[0].deliveredAmount,0);
      assert.equal(c.TM.Referee.Writes.placeLookup()('grant-a').fiscal.ledgers.money,localMoney);
-     return console.log('PASS legacy central leakage posts; ordinary relief writer owns valid scalar destination, not the formal referee lane');
+     return console.log('PASS legacy central leakage and its ordinary scalar-destination relief writer remain available');
    }
    assert(allowed,text(page.opts.content));
    const matter='p/2/fiscal/day-relief',fact='甲州赈银60两已从太仓实拨、仍待转运，尚未到账。';
@@ -1581,8 +1589,22 @@ async function run(mode){
      const next=tools.shift();
      return next?{...answer(''),assistant:{role:'assistant',toolCalls:[{name:next[0],input:next[1],id:'month-two-grant-'+(++seq)}]}}:answer('只核实拨、未到账。');
    };
+   const dropCanonical=mode.endsWith('scalar-canonical');
+   if(dropCanonical){
+     const save=db.saveManyAtomic;
+     db.saveManyAtomic=function(...args){
+       for(const row of args[0])row.gameState.GM.fiscal.regions['grant-a'].ledgers.money+=121;
+       return save.apply(this,args);
+     };
+   }
    await desk.click(page,label);assert.ifError(fixtureError);
-   const pair=await read();assert.deepEqual(pair[0].gameState,pair[1].gameState);assert.deepEqual(clocks(pair[0]),[2,31,31,3]);
+   const pair=await read();
+   if(dropCanonical){
+     assert.deepEqual(pair.slice(0,2),thirty.slice(0,2));assert.equal(wires>startWires,true);
+     assert.deepEqual(aliases(c.GM),Array(3).fill(balance));assert(!order(c.GM));assert(!track(c.GM));
+     return console.log('PASS changed scalar destination in the actual candidate pair prevents sending the original funds');
+   }
+   assert.deepEqual(pair[0].gameState,pair[1].gameState);assert.deepEqual(clocks(pair[0]),[2,31,31,3]);
    assert.deepEqual(aliases(pair[0].gameState.GM),Array(3).fill(balance-60));
    assert(await c.SaveManager.loadFromSlot(0));assert.deepEqual(aliases(c.GM),Array(3).fill(balance-60));
    assert.equal(books(c.GM).sinks[tag],end.tag);assert.equal(books(c.GM).sinks['外部调整']||0,end.external);
@@ -1590,6 +1612,75 @@ async function run(mode){
    assert.equal(track(c.GM)._reliefReceipts.length,1);
    assert.equal(c.TM.EdictOutcomes.collect(c.GM,{decree:original},2).length,0);
    assert.equal(unexpected,0);
+   if(legacyRegion){
+     const first=order(c.GM).id,observed=[],oldTick=c.EconomyLinkage.tick;
+     function position(G){
+       const leaf=c.TM.Referee.Writes.placeLookup()('grant-a'),formal=leaf.fiscal.ledgers.money;
+       return Number.isFinite(formal.stock)?{kind:'object',amount:formal.stock,in:formal.thisTurnIn}:
+         {kind:'scalar',amount:G.fiscal.regions['grant-a'].ledgers.money,
+           in:G.fiscal.regions['grant-a'].ledgerAudit?.money?.thisTurnIn||0};
+     }
+     c.EconomyLinkage.tick=function(ctx){
+       const was=position(c.GM),ret=oldTick.apply(this,arguments);
+       const now=position(c.GM);
+       observed.push({was,now,net:order(c.GM).deliveredAmount});return ret;
+     };
+     const privateAtArrival=mode.endsWith('scalar-private-arrival');
+     if(privateAtArrival)c.GM.fiscal.regions['grant-a'].accessPolicy='ruler';
+     for(let d=32;d<=60;d++)assert((await K.stepDay(c.GM,{silent:true})).ok);
+     assert.equal(observed.length,1);assert.equal(c.GM.turn,3);
+     const {was,now,net}=observed[0];
+     assert(now.amount>was.amount&&net>0&&net<60);
+     assert.equal(was.kind,now.kind);
+     assert(Math.abs(now.amount-was.amount-net)<1e-7);
+     assert(Math.abs(now.in-was.in-net)<1e-7);
+     const firstCredit=track(c.GM)._nativeDayGrantArrival;
+     if(privateAtArrival)assert(!firstCredit,'a genuinely paid but now restricted book must not yield optional public proof');
+     else{
+       assert(firstCredit,'the true native first credit is not mere pending delivery');
+       assert.equal(firstCredit.order,first);assert.equal(firstCredit.net,net);
+       assert.equal(firstCredit.receiver.kind,was.kind);assert.equal(firstCredit.receiver.region,'grant-a');
+       assert(Math.abs(firstCredit.receiver.bookNet-net)<1e-7);
+       assert.equal(firstCredit.month,K.configuredMonthlyReceipt(c.GM));assert.equal(firstCredit.day,60);
+     }
+     const noteBefore=()=>c.GM._aiMemory.at(-1)._refereeDayCloseout;
+     const archive=vm.runInContext('(function(turnTag,distinctVol){'+src('ui/adapter/archive.js')+';return catalog;})',c)(String,x=>x);
+     c.__newui={game:{perspective:desk.perspective}};
+     const filed=()=>archive().filter(row=>row.type==='赈银原据入史');
+     assert.equal(filed().length,0);
+     const missingReceiver=mode.endsWith('scalar-no-receiver'),lostSource=privateAtArrival||missingReceiver;
+     if(missingReceiver){
+       const {receiver,...unproved}=firstCredit;
+       track(c.GM)._nativeDayGrantArrival=unproved;
+     }
+     const prev=JSON.stringify([c.GM.guoku,c.GM.transferOrders,c.GM.adminHierarchy,c.GM.fiscal,c.GM._edictTracker.filter(r=>r.id!==e.id)]);
+     const common=configuredDayJudge(c,31,60,'',3);let historyCalls=0;
+     judge=(packet,opts)=>{
+       if(opts.id!=='referee-chronicle'||lostSource)return common(packet,opts);
+       historyCalls++;
+       const material=JSON.parse(packet.messages[0].text);
+       assert.equal(packet.tools.length,0);assert.equal(material.turn,3);assert.equal(material.rows.length,1);
+       const row=material.rows[0];
+       assert.equal(row.id,'first-credit:'+first+':60');
+       assert.match(row.fact,/第 60 日，甲州赈银首期净入/);
+       assert(row.fact.includes(String(Number(net.toFixed(8)))));assert(!row.fact.includes(original));
+       return answer(JSON.stringify({order:[row.id],style:'annal'}));
+     };
+     page=open();assert(desk.select(page,label),text(page.opts.content));
+     assert.equal(/首期实际净入/.test(text(page.opts.content)),!lostSource);
+     await desk.click(page,label);assert.ifError(fixtureError);assert.equal(historyCalls,lostSource?0:1);assert.equal(unexpected,0);
+     const filedPair=await read();
+     assert.deepEqual(filedPair[0].gameState,filedPair[1].gameState);
+     assert.deepEqual(clocks(filedPair[0]),[3,60,60,4]);
+     assert.equal(noteBefore().kind,lostSource?'facets':'relief-arrival');assert.equal(filed().length,lostSource?0:1);
+     assert.equal(JSON.stringify([c.GM.guoku,c.GM.transferOrders,c.GM.adminHierarchy,c.GM.fiscal,c.GM._edictTracker.filter(r=>r.id!==e.id)]),prev);
+     assert(await c.SaveManager.loadFromSlot(0));assert.equal(filed().length,lostSource?0:1);
+     assert.equal(order(c.GM).id,first);assert.equal(order(c.GM).deliveredAmount,net);
+     assert.equal(track(c.GM)._reliefReceipts.length,1);
+     assert.equal(track(c.GM)._nativeDayGrantArrival?.annal?.receipt,lostSource?undefined:'first-credit:'+first+':60');
+     return console.log(lostSource?'PASS actual credit without its receiver proof is not exposed or filed':
+       'PASS native month numeric recipient funds once, reaches its actual '+was.kind+' book, and C140 history reopens with the same original');
+   }
    return console.log('PASS native month loss and new day-31 decree each settle once, with real paired reopen',mode);
  }
  if(mode==='review-gate-valid'){

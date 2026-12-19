@@ -1726,8 +1726,8 @@
 
   // Resolve existing accounts only. A missing region must not create a shadow
   // property on an array that disappears when the campaign is saved.
-  function transferDestination(id) {
-    var hierarchy = GM.adminHierarchy || {};
+  function transferDestination(id, game) {
+    var world = game || GM, hierarchy = world.adminHierarchy || {};
     var queue = Array.isArray(hierarchy) ? hierarchy.slice() : Object.values(hierarchy);
     var visited = new Set(), matches = [];
     while (queue.length) {
@@ -1739,16 +1739,31 @@
     }
     if (matches.length > 1) return null;
     if (matches.length === 1) return { account: matches[0], canonical: false };
-    var canonical = GM.fiscal && GM.fiscal.regions && GM.fiscal.regions[id];
+    var canonical = world.fiscal && world.fiscal.regions && world.fiscal.regions[id];
     if (canonical && canonical.ledgers && Number.isFinite(canonical.ledgers.money)) {
       return { account: canonical, canonical: true };
     }
-    var rows = GM.regions;
+    var rows = world.regions;
     var region = Array.isArray(rows) ? rows.find(function(r) { return r && r.id === id; }) : rows && rows[id];
     if (region && region.fiscal && region.fiscal.ledgers && region.fiscal.ledgers.money && Number.isFinite(region.fiscal.ledgers.money.stock)) {
       return { account: region, canonical: false };
     }
     return null;
+  }
+
+  // Use the same destination the existing cashier actually selects. A legacy
+  // scalar belongs to this division only when it is the real linked book,
+  // not merely an unrelated row with the same ID. Serialization copies the
+  // two references, so detached candidates must additionally have exact content.
+  function originalTransferDestination(game, division) {
+    if (!game || typeof division?.id !== 'string' || !division.id) return null;
+    var found = transferDestination(division.id, game);
+    if (!found) return null;
+    if (!found.canonical) return found.account === division ? {kind:'object', book:division.fiscal} : null;
+    var book = found.account;
+    if (!Object.hasOwn(game.fiscal.regions,division.id) || !division.fiscal ||
+        (book !== division.fiscal && (game === GM || JSON.stringify(book) !== JSON.stringify(division.fiscal)))) return null;
+    return {kind:'scalar', book:book};
   }
 
   function restoreTransferObject(target, saved) {
@@ -2088,6 +2103,7 @@
   // ═════════════════════════════════════════════════════════════
 
   global.EconomyLinkage = {
+    originalTransferDestination: originalTransferDestination,
     tick: tick,
     ensurePeasantBurden: ensurePeasantBurden,
     calcPeasantBurden: calcPeasantBurden,

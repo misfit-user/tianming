@@ -4556,8 +4556,8 @@
     },
     {
       "path": "tm-economy-engine.js",
-      "sha256": "eac1b85b255cf7b6e23d1eabb44001e4e78db575ae30dbda7f824acd2fc9a119",
-      "size": 161653
+      "sha256": "7f73a9b1cf0fedd661203894ac03d4e2076a4ee51a15914ba3af9c8129efe539",
+      "size": 162676
     },
     {
       "path": "tm-economy.js",
@@ -6161,8 +6161,8 @@
     },
     {
       "path": "tm-referee-write-public-ledger.js",
-      "sha256": "be2570177cb074f689267a1db3a50105f1845457682e6f4442da5820467167f4",
-      "size": 32040
+      "sha256": "91c45bda73ea13fe9b3bdf12d22914b49f01819a94db9da86f276661df0a5fd5",
+      "size": 34115
     },
     {
       "path": "tm-referee-write-region-status.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "57e7d7f8f7807c6291323bc75d9515812f1ed46d56082ac2d27fa470c5e0929c",
+      "sha256": "e372bf0fea28cbff548ba40c3b803a32287e4e4df711664f5151c209b854d999",
       "size": 180109
     },
     {

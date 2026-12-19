@@ -170,6 +170,21 @@
   var TM=global.TM;
   var reliefRows=v=>Array.isArray(v)?v:[];
   var reliefReceipt=/^r[1-9]\d{0,9}$/;
+  function grantDestination(G,where){
+    var route=global.EconomyLinkage?.originalTransferDestination?.(G,where),src=R.PublicHistory?.sourceIsUnrestricted;
+    if(!route||!src||!src(route.book))return null;
+    if(route.kind==='object')return src(route.book.ledgers?.money)?route:null;
+    return route.kind==='scalar'&&src(route.book.ledgerAudit||{})&&src(route.book.ledgerAudit?.money||{})?route:null;
+  }
+  function savedGrantDestination(G,region){
+    var matches=TM.TaxPolicy?.catalog?.(G)?.filter(row=>row?.id===region)||[],r=matches[0];
+    if(matches.length!==1||!r.allowed||!r.leaf||!R.PublicHistory.sourceIsUnrestricted(r.node,{censusPlace:true}))return null;
+    return grantDestination(G,r.node);
+  }
+  function savedScalarDestination(G,region){
+    var route=savedGrantDestination(G,region);
+    return route?.kind==='scalar'?route.book:null;
+  }
   function reliefTerms(G,e){
     var src=R.PublicHistory?.sourceIsUnrestricted,seat=R.Pending?.playerSeat?.(G),f=seat?.f,
       match=/^发太仓银([1-9][0-9]{0,8}|[一二两三四五六七八九十百千万亿零〇]+)两赈济([\p{Script=Han}]{2,18})。$/u.exec(e?.text);
@@ -178,10 +193,10 @@
        !src?.(e)||!Array.isArray(e._chainEffects)||e._chainEffects.length||
        !Array.isArray(e.buildingOrderRefs)||e.buildingOrderRefs.length||e.buildingBindingText!=='')return null;
     var q=global.TMNumberParser?.extractEdictQuantity?.(e.text,{max:1e9});
-    var where=W.placeLookup()(match[2]),named=global.EdictParser?.reliefRegion?.(G,e.text,{});
+    var where=W.placeLookup()(match[2]),named=global.EdictParser?.reliefRegion?.(G,e.text,{}),book=grantDestination(G,where);
     if(!q?.ok||!whole(q.value)||!where?.id||where.name!==match[2]||where.factionId!==f.id||
        !named||named.id!==where.id||named.name!==where.name||!W.placeOwnership(where,f)||
-       !src(where,{censusPlace:true})||!Number.isFinite(where.fiscal?.ledgers?.money?.stock))return null;
+       !src(where,{censusPlace:true})||!book)return null;
     var restricted=[];
     var path=R.ProjectProgress?.pathProof?.(G,where,f,where.name,d=>{
       if(!src(d,{censusPlace:true}))restricted.push([d.id,d.name]);
@@ -203,7 +218,8 @@
          accounts[0].unit!=='两'||!src(accounts[0]))return null;
     }
     return {who:seat.a.id,side:f.id,region:where.id,name:where.name,amount:q.value,path:json([path,area]),paper:e.id,
-      turn:e.turn,campaign:G._campaignId,timeline:G._timelineId};
+      turn:e.turn,campaign:G._campaignId,timeline:G._timelineId,
+      ...(book.kind==='scalar'?{destination:'scalar'}:{})};
   }
   const reliefFrom='guoku.money',reliefPurpose='disaster_relief';
   function cashBook(G){
@@ -244,14 +260,17 @@
       whole(m.day)&&reliefReceipt.test(m.receipt)?{e,t,m,o}:null;
   }
   function grantFact(o){return o.name+'赈银'+o.amount+'两已从太仓实拨、仍待转运，尚未到账。';}
-  function grantSnapshot(G,x){
+  function grantSnapshot(G,x,origin){
+    var numeric=origin?.destination==='scalar'?savedScalarDestination(G,x.region):null;
+    if(origin?.destination==='scalar'&&!numeric)return null;
     var where=G===global.GM?W.placeLookup()(x.region):null,
       order=reliefRows(G.transferOrders).filter(t=>t?.id===x.order||t?.edictId===x.edict),actual=order[0];
     return order.length===1&&actual?.id===x.order&&actual?.edictId===x.edict&&actual.edictClauseIndex===0&&
       actual.fromAccount===reliefFrom&&actual.purpose===reliefPurpose&&actual.toRegion===x.region&&
       actual.amount===x.amount&&actual.createTurn===G.turn&&actual.startTurn===G.turn+1&&actual.status==='pending'&&
       actual.deliveredAmount===0&&actual.processedAmount===0&&actual.lostAmount===0?
-      json([G.guoku,G.neitang,G.activeDisasters,G.letters,G.adminHierarchy,where?.id??x.region,actual]):null;
+      json([G.guoku,G.neitang,G.activeDisasters,G.letters,G.adminHierarchy,where?.id??x.region,actual,
+        ...(numeric?[numeric]:[])]):null;
   }
   // History is a different claim from funding. It must retain the old
   // independently closed original plus a first credit from the true month.
@@ -291,11 +310,18 @@
            !near(ledgerDelta,order.deliveredAmount))return;
         var tracked=reliefRows(G._edictTracker).filter(t=>t?.id===order.edictId);
         var x=tracked.length===1&&grantDisclosed(G,order.edictId);
-        if(!x||x.t._nativeDayGrantArrival||order!==exactOrder(G,{...x,id:order.edictId})||
+        if(!x)return;
+        // A numeric destination written at issue can naturally reopen as an
+        // object book during next month's collection. Only that existing
+        // native observer is verified here; no generic scalar arrival stamp.
+        var receiver=x.o.destination==='scalar'?savedGrantDestination(G,order.toRegion):null;
+        if(x.o.destination==='scalar'&&(!historicGrant(G,order.edictId)||receiver?.kind!=='object')||
+           x.t._nativeDayGrantArrival||order!==exactOrder(G,{...x,id:order.edictId})||
            order.status!=='transit'||order.processedAmount<=0||order.processedAmount>=order.amount||
            order.deliveredAmount<=0||order.lostAmount<0||
            !near(order.processedAmount,order.deliveredAmount+order.lostAmount))return;
-        var witness={order:order.id,gross:order.processedAmount,net:order.deliveredAmount,loss:order.lostAmount};
+        var witness={order:order.id,gross:order.processedAmount,net:order.deliveredAmount,loss:order.lostAmount,
+          ...(receiver?{receiver:Object.freeze({kind:'object',region:order.toRegion,bookNet:ledgerDelta})}:{})};
         observed.set(order.edictId,observed.has(order.edictId)?null:witness);
       },
       seal(month){
@@ -324,6 +350,8 @@
        a.turn!==x.m.turn+1||a.day<=x.m.day||!a.timeline||a.order!==x.m.order||!originalMonth(G,a)||
        !Number.isFinite(a.net)||a.net<=0||!Number.isFinite(a.gross)||a.gross>=x.m.amount||
        !Number.isFinite(a.loss)||a.loss<0||Math.abs(a.gross-a.net-a.loss)>1e-7||
+       x.o.destination==='scalar'&&(!v(a.receiver)||a.receiver.kind!=='object'||a.receiver.region!==x.m.region||
+         !Number.isFinite(a.receiver.bookNet)||Math.abs(a.receiver.bookNet-a.net)>Math.max(1e-8,Math.abs(a.net)*1e-9))||
        !o||!v(o)||!['transit','completed'].includes(o.status)||
        ![o.processedAmount,o.deliveredAmount,o.lostAmount].every(Number.isFinite)||
        o.processedAmount<a.gross||o.deliveredAmount<a.net||o.lostAmount<a.loss)return null;
@@ -335,6 +363,7 @@
     return seat?.ruler&&seat.a.id===x.m.actor&&seat.f.id===x.m.side&&G.playerCharacterId===seat.a.id&&
       W.localLedgerOwner()?.id===seat.f.id&&places.length===1&&places[0]?.allowed&&places[0]?.leaf&&d?.name===x.o.name&&
       d.factionId===seat.f.id&&v(d,{censusPlace:true})&&
+      (!(x.o.destination==='scalar'||x.t._nativeDayGrantArrival?.receiver)||grantDestination(G,d))&&
       (G!==global.GM||W.placeOwnership(d,seat.f))&&global.__newui?.game?.perspective?.()?.previewing===false;
   }
   function eligibleCredit(G,x,rolled){
@@ -420,7 +449,8 @@
         if(papers.length!==1||t.id!==offer.edict||t.status!=='pending')return {ok:false};
         var source=grantSource(G,reliefRows(G.edicts).find(e=>e?.id===offer.edict)),o=source?.o;
         if(!o)return {ok:false};
-        var leave=()=>json([G.neitang,G.adminHierarchy,G.activeDisasters,G.letters]);
+        var leave=()=>json([G.neitang,G.adminHierarchy,G.activeDisasters,G.letters,
+          ...(o.destination==='scalar'?[savedScalarDestination(G,o.region)]:[])]);
         var unchanged=leave();
         var oldOut=Number(cashBook(G)?.thisTurnOut||0),old=reliefRows(G.transferOrders).slice(),
           out=global.EdictParser.playerInstructions(source.e.text,'诏书',[t]),
@@ -431,7 +461,7 @@
            json(reliefRows(G.transferOrders).filter(z=>z!==order))!==json(old)||unchanged!==leave())return {ok:false};
         var stamp={schema:1,edict:offer.edict,order:order.id,actor:ref.actor,side:ref.faction,region:o.region,amount:o.amount,
           turn:ref.turn,day:clock.toDay,campaign:ref.campaign,timeline:ref.timeline,receipt};
-        var value=grantSnapshot(G,stamp);
+        var value=grantSnapshot(G,stamp,o);
         if(!value)return {ok:false};
         // The command was to send silver. Its delivery is still pending in
         // the existing transfer order, not an unresolved second order.
@@ -444,7 +474,7 @@
       function same(world){
         var exact=grantDisclosed(world,out.stamp.edict),ink=reliefRows(world.qijuHistory).filter(q=>q?._edictRef===out.stamp.edict);
         return exact&&ink.length===1&&json([exact.o,exact.e,ink[0]])===out.source&&world._timelineId===out.stamp.timeline&&world.playerCharacterId===out.stamp.actor&&
-          world.turn===out.stamp.turn&&json(exact.m)===json(out.stamp)&&grantSnapshot(world,out.stamp)===out.proof&&
+          world.turn===out.stamp.turn&&json(exact.m)===json(out.stamp)&&grantSnapshot(world,out.stamp,exact.o)===out.proof&&
           exact.t.feedback===out.fact;
       }
       return !!same(G)&&(canonical===undefined||same(canonical));

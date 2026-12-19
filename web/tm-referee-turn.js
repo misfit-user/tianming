@@ -493,6 +493,7 @@
       wireLimitReached:configured.limitReached}:null;
     if (txn && txn.committed) return {ok:true, state:'committed', turn:s.turn,...wire,
       ...(configured?.clockPhase?.annalReceiptOnly?{annalReceiptOnly:true}:{}),
+      ...(configured?.clockPhase?.annalUnavailable?{annalUnavailable:true}:{}),
       ...(configured?.clockPhase?.closeoutReceiptOnly?{closeoutReceiptOnly:true}:{}),
       ...(configured?.clockPhase?.monthHistoryWithheld?{monthHistoryWithheld:true}:{})};
     if (txn && txn.superseded) return {ok:false, state:'superseded', turn:s.turn};
@@ -593,6 +594,12 @@
   function chronicleComplete(reply) {
     return reply?.ok===true&&!reply.error&&!reply.protocolError&&!reply.truncated&&
       ['end','end_turn'].includes(reply.stop);
+  }
+  function historianTemporarilyUnavailable(reply){
+    if(reply?.ok!==false)return false;
+    const {code,status}=reply.error||{};
+    return code==='http'&&(status===429||Number.isSafeInteger(status)&&status>=500&&status<=599)||
+      ['network','timeout','queue-timeout','broken'].includes(code)&&(!status||status>=500);
   }
   // One independently proved, public decree may keep its original ledger even
   // if a complete offline rendition only gets the indexing wrong.
@@ -1408,22 +1415,28 @@
         withheld=true;
         throw message('AI_STALE_WORLD','本次史官待送材料中有过往原据已撤回，未交旧文。');
       };
+      const room=()=>chosen.wireLimit-chosen.wireAttempts>=(chosen.relay?2:1);
       async function compile(correction=false){
         try{
-          return await send(summaryFor(ref,{visible},correction),correction?
-            {...opts,maxRetries:0,retryBudget:global._aiCreateRetryBudget({maxAttempts:1})}:opts,'chronicle',wireMaterial);
+          return await send(summaryFor(ref,{visible},correction),
+            {...opts,maxRetries:0,retryBudget:global._aiCreateRetryBudget({maxAttempts:1})},'chronicle',wireMaterial);
         }catch(error){
           if(!withheld)throw error;
           beforeWire(); // Do not confuse a true change in current write authority with a withheld old fact.
           return null;
         }
       }
-      const order=await compile();
-      if(!withheld&&order?.ok!==true)throw message('REFEREE_STORY_UNVERIFIED','未能取得本日窗的史官答复。');
+      // The judge and independent account checks are already complete.
+      // An optional storyteller cannot exhaust their agreed budget, undo
+      // valid decisions for a temporary outage, or invent a successful reply.
+      const started=room(),order=started?await compile():null;
+      phase.annalUnavailable=!started||historianTemporarilyUnavailable(order);
+      if(!withheld&&!phase.annalUnavailable&&order?.ok!==true)
+        throw message('REFEREE_STORY_UNVERIFIED','未能取得本日窗的史官答复。');
       let candidate=!changed()&&orderCandidate(order),selected=parseOrder(candidate,visible);
-      // One tool-free correction if there is still valid material and budget;
-      // an approved relay can consume the second physical wire attempt.
-      if(!selected&&!changed()&&visible.length&&chosen.wireLimit-chosen.wireAttempts>=(chosen.relay?2:1)){
+      // One tool-free correction only for a received response: no replay
+      // for unavailable history, and an approved relay may cost two sends.
+      if(order?.ok===true&&!selected&&!changed()&&visible.length&&room()){
         const again=await compile(true);
         candidate=!changed()&&orderCandidate(again);
         selected=parseOrder(candidate,visible);

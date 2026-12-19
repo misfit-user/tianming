@@ -2892,19 +2892,31 @@ async function run(mode){
    let receipt,step=0,taxAudits=0,stories=0,storyReminders=0;
    const historian=mode.startsWith('official-tax-historian-'),lateStory=mode.endsWith('-late'),
      stray='另从太仓拨出银十万；不得把这句写入原账。';
+   const initialStory=mode.startsWith('official-tax-historian-first-'),firstBudget=mode.endsWith('-first-budget'),
+     firstHard=mode.endsWith('-first-source')||mode.endsWith('-first-auth')||mode.endsWith('-first-cancel');
    const storyBudget=mode.endsWith('-budget'),storyUnavailable=mode.endsWith('-http'),retries=new Set();
+   let initialWires=0;
    if(storyBudget){
      const chooser=pick(page.opts.content,n=>n?.props?.id==='configured-referee-wire-limit');
      assert(chooser);chooser.props.onchange({target:{value:'16'}});
    }
    if(historian)observeCivilWire=(body,wire)=>{
-     if(storyBudget&&retries.size<6&&!retries.has(wire)){
+     if(storyBudget&&retries.size<(firstBudget?7:6)&&!retries.has(wire)){
        retries.add(wire);
        return new Response('fixture-available-on-retry',{status:503,headers:{'Retry-After':'0'}});
      }
      if(body.messages.some(m=>m.role==='system'&&m.content.includes('【史官补编】'))){
        storyReminders++;
        if(storyUnavailable)return new Response('fixture-optional-unavailable',{status:503,headers:{'Retry-After':'0'}});
+     }
+     if(initialStory&&body.messages.some(m=>m.role==='system'&&m.content.includes('另一位史官'))){
+       initialWires++;
+       if(mode.endsWith('-first-source'))c.GM.edicts.find(e=>e.id===edict.id).public=false;
+       if(mode.endsWith('-first-cancel')){
+         const stop=pick(desk.last().opts.content,n=>n?.tag==='button'&&text(n)==='请求停止');
+         assert(stop,'cancel from the actual configured progress sheet');stop.props.onclick();
+       }
+       return new Response('synthetic first historian unavailable',{status:mode.endsWith('-first-auth')?401:503,headers:{'Retry-After':'0'}});
      }
    };
    const answer=(text,toolCalls=[])=>({ok:true,text,assistant:{role:'assistant',text,toolCalls}});
@@ -2946,7 +2958,24 @@ async function run(mode){
    await desk.click(page,label);
    const pair=await read();assert.equal(unexpected,0);
    assert.equal(taxAudits,1,'the one bounded reminder does not replay the original writer');
-   if(historian){
+   if(initialStory){
+     assert.equal(step,8,'the player does not repeat the genuine decision, independent check, or five faces');
+     assert.equal(stories,0);assert.equal(storyReminders,0);
+     if(firstHard){
+       assert.equal(initialWires,1);
+       assert.deepEqual(pair.slice(0,2),[null,null]);assert.equal(c.GM.fiscalConfig.taxPolicies?.length||0,0);
+       assert.equal(desk.notices.filter(([type,row])=>type==='kernel:toast'&&row.text.includes('仅保留已核原凭')).length,0);
+       if(mode.endsWith('-first-auth'))assert(desk.notices.some(([type,row])=>type==='kernel:toast'&&row.text.includes('401')));
+       return console.log('PASS genuine loss of authority or hard provider failure cannot seal a day',mode);
+     }
+     assert(pair[0]&&pair[1],'true optional historian outage must not undo an independently audited world decision');
+     assert.equal(initialWires,firstBudget?0:1,'no retry/reformat after failed original transport, no attempt without approved budget');
+     if(firstBudget){assert.equal(retries.size,7);assert.equal(wires,16);}
+     assert.equal(desk.notices.filter(([type,row])=>type==='kernel:toast'&&row.text.includes('史官未能成篇')&&
+       row.text.includes('仅保留已核原凭')).length,1);
+     assert(!pair[0].gameState.GM._aiMemory.at(-1)._refereeDayCloseout.compilation);
+   }
+   if(historian&&!initialStory){
      assert.equal(stories,storyBudget||storyUnavailable?1:2,'the first confirmed historian answer is not sent for ranking again without budget');
      assert.equal(storyReminders,storyBudget?0:1,'only one original-evidence correction, no repeat after temporary error');
      if(storyBudget){
@@ -2992,7 +3021,7 @@ async function run(mode){
      if(forced){assert(!note.recordedBy);assert.match(row.gameState.GM._aiMemory.find(x=>x._refereeDayCloseout===note).text,/不添记要/);}
      else assert(!Object.hasOwn(note,'receiptOnlyBy'));
    }
-   assert.equal(closeoutCalls,1);assert.equal(closeoutPrompts,forced||mode.endsWith('-retry')?1:0);assert.equal(stories,historian&&!storyBudget&&!storyUnavailable?2:1);
+   assert.equal(closeoutCalls,1);assert.equal(closeoutPrompts,forced||mode.endsWith('-retry')?1:0);assert.equal(stories,initialStory?0:historian&&!storyBudget&&!storyUnavailable?2:1);
    assert.equal(desk.notices.filter(([type,row])=>type==='kernel:toast'&&row.text.includes('裁判选择仅封原凭、不添记要')).length,forced?1:0);
    assert.equal(amounts(c.GM),before);
    const q=c.GM.fiscalConfig.taxPolicies[0];

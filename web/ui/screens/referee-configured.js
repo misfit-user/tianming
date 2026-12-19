@@ -59,7 +59,8 @@ export function openConfiguredTurn(game,offer,refresh=()=>{},openDeviceSetup,ope
       ready&&offer.order?h('p','本期公开取士原诏：每科 '+offer.order.before+' → '+offer.order.after+' 人。另行核账，不开科。'):null,
       ready&&offer.localRejection?h('p','本期会按原账提交一份你已驳回的本地原奏。奏疏和朱批不交模型。'):null,
       ready&&offer.openingCourt?h('p','同时封存你已发交廷议的原奏及待议条。不会代开廷议；奏疏与朱批不交模型。'):null,
-      limitInput,ready?h('p','重试和经中转重新发送也计入；次数不是实际费用。超过上限前若仍未核完，本回合不提交。'):null,
+      limitInput,ready?h('p','重试和经中转重新发送也计入；次数不是实际费用。'+
+        (offer.daySpan?'上限内仍未核完原案与实账则不提交；若只剩成史，可封已核原凭。':'超过上限前若仍未核完，本回合不提交。')):null,
       h('p','只确认这一回，不换时序，不改默认推演方式。未成也不会自动改走普通推演。'),
       ready?null:h('p',offer.reason||'此时不能试办。'),
       meetingOptions,
@@ -101,7 +102,8 @@ export function openConfiguredTurn(game,offer,refresh=()=>{},openDeviceSetup,ope
         const meter=Number.isSafeInteger(result?.wireAttempts)&&Number.isSafeInteger(result?.wireLimit)
           ?'本回合尝试发送 '+result.wireAttempts+' / '+result.wireLimit+' 次；不代表实际费用。':'';
         const stopNote=result?.state==='rolled-back'&&result.wireLimitReached?'因达到已确认的发送上限而停止。':'';
-        const annalNote=result?.state==='committed'&&result.annalReceiptOnly?'史官编次未采纳，仅保留已核原凭。':'';
+        const annalNote=result?.state==='committed'&&result.annalReceiptOnly?
+          (result.annalUnavailable?'史官未能成篇，本窗仅保留已核原凭。':'史官编次未采纳，仅保留已核原凭。'):'';
         const closeoutNote=result?.state==='committed'&&result.closeoutReceiptOnly?'裁判选择仅封原凭、不添记要。':'';
         const withheld=result?.state==='committed'&&result.monthHistoryWithheld?'部分旧史原据未采纳，已核的其他事项照常封存。':'';
         bus.emit('kernel:toast',{text:providerNote+stopNote+feedback+annalNote+closeoutNote+withheld+meter});

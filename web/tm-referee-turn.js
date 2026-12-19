@@ -210,10 +210,11 @@
       if(freshDayOpening(g,p)===opening&&g.turn===1&&(g.clock?.monthlySeq??0)===0&&(g.clock?.inferenceSeq??0)===0)opening.shelf=token;
     }).catch(()=>{}).finally(()=>{opening.pending=false;});
   }
-  function freshDayOpening(g,p,win) {
+  function freshDayOpening(g,p,win,rolled) {
     const proof=freshDayOpenings.get(g);
-    return proof&&proof.p===p&&proof.db===global.TM_SaveDB&&proof.request===global._tmStartRequestEpoch&&
-      lease(proof)&&(!win||win.turn===1&&win.fromDay===0&&win.inferenceSeq===0&&win.monthlySeq===0&&win.lastMonthlyDay===0)?
+    const first=!win||win.fromDay===0&&win.inferenceSeq===0&&
+      (win.turn===1&&win.monthlySeq===0&&win.lastMonthlyDay===0||rolled?.previousTurn===1&&rolled.previousDay===0&&rolled.previousMonth===0);
+    return proof&&proof.p===p&&proof.db===global.TM_SaveDB&&proof.request===global._tmStartRequestEpoch&&lease(proof)&&first?
       proof:null;
   }
   function configuredRequest(inView) {
@@ -237,11 +238,14 @@
     if(!seat)return denied('裁判尚不能核定当前在局角色。');
     if(clockWindow&&!configuredClockClear(g,turn))
       return denied('本日窗有原政务、待回案或其他不在试办范围的材料。请保留原件，回案前选择普通推演。');
-    const physical=clockWindow&&global.SaveManager?.configuredPhysicalParent?.(g)?.token;
-    const opening=clockWindow&&!physical?freshDayOpening(g,p,clockWindow):null;
+    const sameMonth=clockWindow&&global.SaveManager?.configuredPhysicalParent?.(g)?.token;
+    const rollover=clockWindow&&!sameMonth?TM.Clock?.captureConfiguredRollover?.(g,clockWindow):null;
+    const rolled=rollover?TM.Clock.configuredRolloverBasis(g,clockWindow,rollover):null;
+    const physical=sameMonth||rolled&&global.SaveManager?.configuredPhysicalParent?.(g,clockWindow,rollover)?.token;
+    const opening=clockWindow&&!physical?freshDayOpening(g,p,clockWindow,rolled):null;
     if(clockWindow&&!opening?.shelf&&!physical)
       return denied(opening?.pending?'正在核对新局原档架，请稍后重开确认。':
-        '日窗试办须有核实为空的原新局档架或同月已核的原双槽。不会替换现有主槽、镜槽或恢复点。');
+        '日窗试办须有核实为空的原新局档架、同月已核的原双槽，或刚自然月结的原前身。不会替换现有主槽、镜槽或恢复点。');
     const papers=configuredPublicPapers(g,turn);
     const order=papers.length===1&&seat.ruler?R.Civic?.examPlaces?.configuredPaper?.(g,papers[0].id):null;
     if(papers.length&&!order)
@@ -255,10 +259,11 @@
     const clockPhase={staged:false};
     const current=()=>lease(raw)&&inView()===true&&configuredMode(g,p)===mode&&conversation===TM.AIConversation&&
       conversation.call===global.callAIConversation&&bound.current()&&sameOrder()&&(clockWindow
-        ?TM.Clock?.matchesInferenceWindow?.(g,clockWindow,clockPhase.staged)===true&&configuredClockClear(g,turn)
+        ?TM.Clock?.matchesInferenceWindow?.(g,clockWindow,clockPhase.staged)===true&&
+          (!rollover||TM.Clock.configuredRolloverBasis(g,clockWindow,rollover,clockPhase.staged)===rolled)&&configuredClockClear(g,turn)
         :(verdict?global._memLocalRejectionRetained?.(g,turn,verdict,choice.applied)===true:!configuredMemorialPending(g,turn))&&
           (g.turn!==turn||!pendingMeetingChoice()));
-    configuredOffers.set(token,{current,inView,turn,raw,relay:bound.relay,permits:bound.permits,order,paper:papers[0]?.id,verdict,choice,clockWindow,clockPhase,opening});
+    configuredOffers.set(token,{current,inView,turn,raw,relay:bound.relay,permits:bound.permits,order,paper:papers[0]?.id,verdict,choice,clockWindow,clockPhase,opening,rollover,rolled});
     const daySpan=clockWindow?Object.freeze({from:clockWindow.fromDay,to:clockWindow.toDay}):null;
     return {ready:true,token,primaryOrigin:bound.primaryOrigin,relayOrigin:bound.relayOrigin,wireLimits,defaultWireLimit,order,daySpan,localRejection:!!verdict};
   }
@@ -283,13 +288,14 @@
         // replace the original docket during (or after restoring) this turn.
         global._memStopLegacyGeneration?.(g);
         global._ltStopLegacyReplyGeneration?.(g);
-        const parent=global.SaveManager?.configuredPhysicalParent?.(g);
+        const parent=global.SaveManager?.configuredPhysicalParent?.(g,selected.clockWindow,selected.rollover);
         const opening=selected.opening;
-        if(opening&&(parent?.token||freshDayOpening(g,selected.raw.p,selected.clockWindow)!==opening))
+        if(opening&&(parent?.token||freshDayOpening(g,selected.raw.p,selected.clockWindow,selected.rolled)!==opening))
           return {ok:false,state:'blocked',archiveUnavailable:true};
         selected.archiveFence=await global.TM_SaveDB?.captureConfiguredTurnFence?.({
           campaignId:campaign,timelineId:timeline,turn:selected.turn,archiveParent:parent?.timeline,archiveSource:parent?.token,
           ...(selected.clockWindow?{clockWindow:selected.clockWindow}:{}),
+          ...(selected.rollover?{clockRollover:selected.rollover}:{}),
           ...(opening?{openingSource:opening.shelf}:{})
         });
       }catch(_){}

@@ -29,7 +29,7 @@
   var _modalLocks = Object.create(null);
   var _speedBeforeModal = 0;
   var _listeners = Object.create(null);
-  var _inferenceWindows = new WeakMap();
+  var _inferenceWindows = new WeakMap(), _recentRollovers = new WeakMap(), _rolloverTickets = new WeakMap();
 
   function _gm(G) { return G || global.GM || null; }
   // A contradictory legacy/imported record is not a request to switch an enabled clock.
@@ -716,6 +716,45 @@
     }
   }
 
+  // This reads only the native monthly receipt, not a face or report's
+  // claimed date. It also works on the exact detached canonical GM.
+  function configuredMonthlyReceipt(G) {
+    var t=G?._tmTime, pending=t?.pending,c=G?.clock, day=c?.lastMonthlyDay;
+    if(!c||!Number.isFinite(day)||pending?.kind!=='monthly'||pending.status!=='committed'||
+       !Number.isSafeInteger(pending.fromTurn)||pending.toTurn!==pending.fromTurn+1||
+       G.turn!==pending.toTurn||t.turn!==G.turn||pending.id!=='monthly:'+pending.fromTurn+':'+day||
+       pending.days!==MONTHLY_DAYS||pending.fromDay!==day||pending.toDay!==day||pending.cycleStartDay!==day-MONTHLY_DAYS)
+      return null;
+    var r=t.receipts?.[pending.id];
+    if(!r||['id','fromTurn','toTurn','days','fromDay','toDay'].some(key=>r[key]!==pending[key]))return null;
+    return JSON.stringify([r.id,r.fromTurn,r.toTurn,r.fromDay,r.toDay,r.days,pending.cycleStartDay]);
+  }
+  function captureNaturalRollover(G,prior,result) {
+    if(!prior||result?.ok!==true||G!==_gm()||global.P!==prior.p||G.sid!==prior.sid||
+       G.playerCharacterId!==prior.actor||G._campaignId!==prior.campaign||G._timelineId!==prior.timeline||
+       result.day!==prior.day+MONTHLY_DAYS||result.turn!==prior.turn+1||
+       result.monthlySeq!==prior.month+1||G.clock?.inferenceSeq!==prior.sequence||G.clock.lastInferenceDay!==prior.fromDay)return;
+    var receipt=configuredMonthlyReceipt(G);
+    if(!receipt)return;
+    var ticket=Object.freeze({}),basis=Object.freeze({sid:prior.sid,actor:prior.actor,campaign:prior.campaign,timeline:prior.timeline,
+      previousTurn:prior.turn,previousDay:prior.day,previousMonth:prior.month,turn:result.turn,day:result.day,
+      month:result.monthlySeq,fromDay:prior.fromDay,sequence:prior.sequence,receipt});
+    _rolloverTickets.set(ticket,{g:G,p:prior.p,basis});
+    _recentRollovers.set(G,ticket);
+  }
+  function configuredRolloverBasis(G,win,ticket,completed=false) {
+    var held=_rolloverTickets.get(ticket), b=held?.basis;
+    return held&&_recentRollovers.get(G)===ticket&&held.g===G&&held.p===global.P&&
+      G.sid===b.sid&&G.playerCharacterId===b.actor&&G._campaignId===b.campaign&&G._timelineId===b.timeline&&
+      matchesInferenceWindow(G,win,completed)&&win.turn===b.turn&&win.monthlySeq===b.month&&win.lastMonthlyDay===b.day&&
+      win.inferenceSeq===b.sequence&&win.fromDay===b.fromDay&&win.toDay<b.day+MONTHLY_DAYS&&configuredMonthlyReceipt(G)===b.receipt?
+      b:null;
+  }
+  function captureConfiguredRollover(G,win) {
+    var ticket=_recentRollovers.get(G);
+    return configuredRolloverBasis(G,win,ticket)?ticket:null;
+  }
+
   // ── 日拍（每日推进 1 天）──
   async function stepDay(G, opts) {
     G = _gm(G);
@@ -868,9 +907,13 @@
 
       var autoInferTriggered = false;
       if (monthlyDue && !opts.skipMonthly) {
+        var trueBoundary=fromDay===c.lastMonthlyDay+MONTHLY_DAYS-1&&toDay===fromDay+1&&c.monthlyDays===MONTHLY_DAYS;
+        var prior=trueBoundary?{p:global.P,sid:G.sid,actor:G.playerCharacterId,campaign:G._campaignId,timeline:G._timelineId,
+          turn:G.turn,day:c.lastMonthlyDay,month:c.monthlySeq,sequence:c.inferenceSeq,fromDay:c.lastInferenceDay}:null;
         monthlyResult = await runMonthlySettlement(G, { silent: opts.silent !== false, throwOnError: !opts.fromTimer });
         monthlyRan = !!(monthlyResult && monthlyResult.ok);
         if (monthlyRan) {
+          captureNaturalRollover(G,prior,monthlyResult);
           var mMode = getMonthlyMode(G);
           if (mMode === 'auto_infer') {
             var keyOk = typeof opts.hasKey === 'boolean' ? opts.hasKey : hasInferenceKey();
@@ -1049,6 +1092,9 @@
     runMonthlySettlement: runMonthlySettlement,
     getInferenceWindow: getInferenceWindow,
     captureInferenceWindow: captureInferenceWindow,
+    captureConfiguredRollover: captureConfiguredRollover,
+    configuredRolloverBasis: configuredRolloverBasis,
+    configuredMonthlyReceipt: configuredMonthlyReceipt,
     matchesInferenceWindow: matchesInferenceWindow,
     stageInferenceCompletion: stageInferenceCompletion,
     markInferenceDone: markInferenceDone,

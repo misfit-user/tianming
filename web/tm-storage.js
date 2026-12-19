@@ -1127,6 +1127,7 @@ var TM_SaveDB = (function() {
     var click=state._preEndturn;
     return Object.freeze({campaign:g._campaignId,timeline:g._timelineId,turn:g.turn,day:t.currentDay,sid:g.sid,actor:g.playerCharacterId,
       lastInferenceDay:c.lastInferenceDay,inferenceSeq:c.inferenceSeq,monthlySeq:c.monthlySeq,lastMonthlyDay:c.lastMonthlyDay,
+      monthlyReceipt:globalThis.TM?.Clock?.configuredMonthlyReceipt?.(g)||null,
       snapshotId:click?.snapshotId||null,committedClick:click?.turn===g.turn&&click.commitState==='committed'});
   }
   function _configuredClockWindow(win,turn,allowEmpty=false) {
@@ -1145,7 +1146,7 @@ var TM_SaveDB = (function() {
       st.lastInferenceDay===(completed?win.toDay:win.fromDay)&&
       (prior?st.day>=win.fromDay&&st.day<=win.toDay:st.day===win.toDay);
   }
-  async function _configuredClockPredecessor(primary,mirror,win) {
+  async function _configuredClockPredecessor(primary,mirror,win,rolled) {
     try {
       if((primary._compressed===true)!==(mirror._compressed===true))return false;
       function body(row) {
@@ -1155,13 +1156,18 @@ var TM_SaveDB = (function() {
       var pair=await Promise.all([body(primary),body(mirror)]);
       if(typeof pair[0]!=='string'||pair[0]!==pair[1])return false;
       var st=_configuredClockState(JSON.parse(pair[0]));
-      return _configuredClockHasPhase(st,win,false,true)&&st.campaign===primary.campaignId&&st.timeline===primary.timelineId;
+      if(!st||st.campaign!==primary.campaignId||st.timeline!==primary.timelineId)return false;
+      if(!rolled)return _configuredClockHasPhase(st,win,false,true);
+      return st.sid===rolled.sid&&st.actor===rolled.actor&&st.turn===rolled.previousTurn&&st.monthlySeq===rolled.previousMonth&&
+        st.lastMonthlyDay===rolled.previousDay&&st.lastInferenceDay===rolled.fromDay&&st.inferenceSeq===rolled.sequence&&
+        st.day>=rolled.fromDay&&st.day<rolled.day;
     }catch(_){return false;}
   }
   function _configuredClockCurrentPayload(payload,fence,meta) {
     if(!fence?.source?.clock)return true;
     var st=_configuredClockPayloads.get(payload),source=fence.source;
     return _configuredClockHasPhase(st,source.clock,!fence.prepare)&&st.campaign===source.campaignId&&st.timeline===source.timelineId&&
+      (!source.rolled||st.sid===source.rolled.sid&&st.actor===source.rolled.actor&&st.monthlyReceipt===source.rolled.receipt)&&
       (!fence.prepare||st.committedClick&&st.snapshotId===meta.snapshotId&&meta.commitState==='committed');
   }
 
@@ -1184,10 +1190,15 @@ var TM_SaveDB = (function() {
     if (rehearsalPartition || !_db || !_available || _openFailure || !expect ||
         !expect.campaignId || !expect.timelineId || !Number.isSafeInteger(expect.turn)) return null;
     var clock=expect.clockWindow===undefined?null:_configuredClockWindow(expect.clockWindow,expect.turn),connection=_db;
+    var rolled=expect.clockRollover&&globalThis.TM?.Clock?.configuredRolloverBasis?.(globalThis.GM,expect.clockWindow,expect.clockRollover);
+    if(expect.clockRollover!==undefined&&(!rolled||!clock||rolled.campaign!==expect.campaignId||rolled.timeline!==expect.timelineId))return null;
     var opening=_configuredClockOpenings.get(expect.openingSource);
-    if(expect.openingSource!==undefined&&(!opening||!clock||expect.archiveSource||expect.archiveParent||
-       opening.connection!==connection||opening.campaignId!==expect.campaignId||opening.timelineId!==expect.timelineId||
-       clock.turn!==1||clock.fromDay!==0||clock.toDay>=30||clock.lastMonthlyDay!==0||clock.monthlySeq!==0||clock.inferenceSeq!==0))return null;
+    var first=clock&&clock.fromDay===0&&clock.inferenceSeq===0&&
+      (rolled?rolled.previousTurn===1&&rolled.previousDay===0&&rolled.previousMonth===0:
+        clock.turn===1&&clock.toDay<30&&clock.lastMonthlyDay===0&&clock.monthlySeq===0);
+    if(expect.openingSource!==undefined&&(!opening||!first||expect.archiveSource||expect.archiveParent||
+       opening.connection!==connection||opening.campaignId!==expect.campaignId||opening.timelineId!==expect.timelineId))return null;
+    var earlier=rolled?rolled.previousTurn:expect.turn;
     if(expect.clockWindow!==undefined&&(!clock||!expect.archiveSource&&!opening))return null;
     var ids=['autosave','slot_0','pre_endturn'];
     var records=await _readCanonicalArchivePair('configured-turn-anchor',ids), before={};
@@ -1195,10 +1206,10 @@ var TM_SaveDB = (function() {
       var key=ids[i], record=records[i];
       before[key]=_configuredRowWitness(record,key);
       if (before[key]===undefined) return null;
-      if (key!=='pre_endturn'&&record&&(record.turn!==expect.turn||record.campaignId!==expect.campaignId||
+      if (key!=='pre_endturn'&&record&&(record.turn!==earlier||record.campaignId!==expect.campaignId||
           record.timelineId!==expect.timelineId&&record.timelineId!==expect.archiveParent)) return null;
     }
-    if (expect.turn>1&&!before.slot_0) return null;
+    if (!opening&&expect.turn>1&&!before.slot_0) return null;
     if(opening){
       // The first failed click can leave its own authenticated recovery copy.
       // Reuse only that exact confirmed write, not an observed replacement.
@@ -1209,17 +1220,17 @@ var TM_SaveDB = (function() {
       // A same-month clock may not rebase onto a newly seen write. The
       // document's loaded or own terminal primary must still be the one on disk.
       var loaded=_configuredReadSources.get(expect.archiveSource), primary=records[1], mirror=records[0];
-      if (!loaded || !primary || !mirror || loaded.turn!==expect.turn || loaded.campaign!==expect.campaignId ||
+      if (!loaded || !primary || !mirror || loaded.turn!==earlier || loaded.campaign!==expect.campaignId ||
           loaded.timeline!==(expect.archiveParent||expect.timelineId) || !_configuredRowMatches(loaded.witness,primary,'slot_0') ||
           mirror.campaignId!==loaded.campaign || mirror.timelineId!==loaded.timeline ||
           mirror.turn!==loaded.turn || mirror.type!=='auto' || primary.timestamp!==mirror.timestamp) return null;
       if (primary.archiveWriteVersion || mirror.archiveWriteVersion) {
         if (!primary.archiveWriteVersion || primary.archiveWriteVersion!==mirror.archiveWriteVersion) return null;
       } else if (before.slot_0.raw!==before.autosave.raw) return null;
-      if(clock&&(!await _configuredClockPredecessor(primary,mirror,clock)||_db!==connection||!_available||_writeSafety))return null;
+      if(clock&&(!await _configuredClockPredecessor(primary,mirror,clock,rolled)||_db!==connection||!_available||_writeSafety))return null;
     }
     var token=Object.freeze({});
-    _configuredFences.set(token,{before:before,campaignId:expect.campaignId,timelineId:expect.timelineId,turn:expect.turn,clock,opening,
+    _configuredFences.set(token,{before:before,campaignId:expect.campaignId,timelineId:expect.timelineId,turn:expect.turn,clock,opening,rolled,
       parentVersion:clock&&/^[a-f0-9]{32}$/.test(records[1]?.archiveWriteVersion||'')?records[1].archiveWriteVersion:null});
     return token;
   }

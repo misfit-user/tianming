@@ -85,10 +85,12 @@ function _toastSaveShelfReadOnly() { toast('此窗的旧卷只可核读。请先
 // 存档管理器
 var _configuredPhysicalArchiveParents = new WeakMap();
 var SaveManager = {
-  configuredPhysicalParent: function(g) {
+  configuredPhysicalParent: function(g,clockWindow,rollover) {
     var source=_configuredPhysicalArchiveParents.get(g);
-    return source&&g===GM&&source.campaign===g._campaignId&&source.child===g._timelineId&&source.turn===g.turn
-      ? {timeline:source.timeline,token:source.token} : null;
+    if(!source||g!==GM||source.campaign!==g._campaignId||source.child!==g._timelineId)return null;
+    if(source.turn!==g.turn&&(!rollover||
+       TM.Clock?.configuredRolloverBasis?.(g,clockWindow,rollover)?.previousTurn!==source.turn))return null;
+    return {timeline:source.timeline,token:source.token};
   },
 
   adoptConfiguredClockSource: function(g,token) {

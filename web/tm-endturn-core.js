@@ -816,7 +816,9 @@ function _tmRollbackEndTurnTransaction(txn, reason) {
     GM._lastEndTurnRollback = { at: Date.now(), turn: txn.turn, reason: String(reason && (reason.message || reason) || 'unknown') }; // arch-ok end-turn transaction owns rollback diagnostics
     if (typeof _tmRefreshEndTurnButtonState === 'function') _tmRefreshEndTurnButtonState();
     _tmRestoreCommittedBaselineAfterRollback(txn);
-    try { if (typeof renderGameState === 'function') renderGameState(); }
+    // A restored calendar window is exactly the historical ledger at click.
+    // Redrawing it must not normalize the month cash mirrors after rollback.
+    try { if (typeof renderGameState === 'function') renderGameState(txn.refereeConfiguredClock?{skipStateSync:true}:undefined); }
     catch (renderError) { _tmReportEndTurnBoundaryError(renderError, 'render restored world'); }
     if (refereeDrafts) try { TM.Referee.Turn.restoreDraftFields(refereeDrafts.fields); }
     catch (draftError) { _tmReportEndTurnBoundaryError(draftError, 'restore trial draft inputs'); }

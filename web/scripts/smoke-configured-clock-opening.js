@@ -111,12 +111,132 @@ async function run(mode){
    return new Response(JSON.stringify({choices:[{finish_reason:tool_calls.length?'tool_calls':'stop',message:{content:r.text,tool_calls}}]}),
      {status:200,headers:{'content-type':'application/json'}});
  };
+ const clocks=row=>[row.gameState.GM.turn,row.gameState.GM._tmTime.currentDay,row.gameState.GM.clock.lastInferenceDay,row.gameState.GM.clock.inferenceSeq];
  const desk=openNormalDesk(c),open=()=>{
    desk.show();
    const show=desk.last();assert(desk.select(show,'联网裁判试办'));
    desk.click(show,'联网裁判试办');return desk.last();
  },label='确认联网试办本回合';
  let page=open();
+ if(mode.startsWith('rollover-')){
+   const firstAlreadySealed=mode!=='rollover-empty';
+   if(firstAlreadySealed){
+     assert(desk.select(page,label),text(page.opts.content));
+     judge=configuredDayJudge(c,0,1,'',1);await desk.click(page,label);
+     for(const row of (await read()).slice(0,2))assert.deepEqual(clocks(row),[1,1,1,1]);
+   }
+   const sealedBefore=await read(),count=wires;
+   const originalAi=c.P.ai;c.P.ai={...originalAi,key:''};
+   // The small synthetic hierarchy inherits an old numeric/stock fiscal
+   // incompatibility on month two (also reproduced before this slice).
+   // Keep natural Clock/SimTime/receipt, but isolate that unrelated levy
+   // only on the second boundary. First-month adoption uses the real ledger.
+   const cascade=c.CascadeTax?.collect;
+   if(cascade)c.CascadeTax.collect=function(...args){
+     if(g.clock.monthlySeq===1)return {}; // second-month clock-only coverage
+     return cascade.apply(this,args);
+   };
+   const target=mode==='rollover-two-skipped'?60:30;
+   let monthly=0;
+   try{
+     if(mode==='rollover-early'){
+       assert((await K.runMonthlySettlement(g,{silent:true})).ok);
+       assert((await K.stepDay(g,{silent:true,hasKey:false})).ok);
+       monthly=1; // actual monthly API, but not a day walking its native boundary
+     }else{
+       while(T.now(g)<target){
+         const tick=await K.stepDay(g,{silent:true,hasKey:false});
+         assert(tick.ok,JSON.stringify(tick));
+         if(tick.monthlyRan)monthly++;
+       }
+     }
+   }finally{c.P.ai=originalAi;}
+   if(mode==='rollover-two-skipped'){
+     assert.equal(monthly,2);assert.equal(T.now(g),60);
+     const q=open();assert(!desk.select(q,label));assert.equal(wires,count);assert.deepEqual(await read(),sealedBefore);
+     console.log('PASS two unseen native months do not rebase an older archive as a direct predecessor');return;
+   }
+   assert.equal(monthly,1);
+   const day=mode==='rollover-early'?2:30,begun=firstAlreadySealed?1:0;
+   assert.deepEqual([g.turn,T.now(g),g.clock.monthlySeq,g.clock.lastInferenceDay,g.clock.inferenceSeq],[2,day,1,begun,begun]);
+   assert.deepEqual(await read(),sealedBefore,'native month itself must not mint a substitute canonical pair');
+   const fiscal=JSON.stringify([g.guoku,g.stateTreasury,g.shijiHistory,g.qijuHistory]);
+   const openNext=()=>{const sheet=open();assert(desk.select(sheet,label),text(sheet.opts.content));return sheet;};
+   if(mode==='rollover-early'){
+     const denied=open();assert(!desk.select(denied,label));assert.match(text(denied.opts.content),/同月已核的原双槽/);assert.deepEqual(await read(),sealedBefore);assert.equal(wires,count);
+     console.log('PASS direct unscheduled month is not a configured daily predecessor');return;
+   }
+   const actualReceipt=g._tmTime.receipts[g._tmTime.pending.id];
+   assert.equal(actualReceipt.id,'monthly:1:30');
+   let sheet=openNext();
+   assert.match(text(sheet.opts.content),new RegExp('日序 '+begun+' 至 30'));
+   if(mode==='rollover-lost-receipt'){
+     delete g._tmTime.receipts[actualReceipt.id];
+     await desk.click(sheet,label);
+     assert.equal(wires,count);assert.deepEqual(await read(),sealedBefore);
+     console.log('PASS due native month cannot lend authority after its original receipt was lost');return;
+   }
+   if(mode==='rollover-peer'){
+     const competing={GM:{sid:'another-original',turn:2,_campaignId:'other_original',_timelineId:'tml_other_original'},P:{}};
+     assert(await disk.api.save('autosave',competing,{type:'auto',turn:2}));
+     await desk.click(sheet,label);
+     const [mirror,primary,recovery]=await read();
+     assert.deepEqual(structuredClone(mirror.gameState),competing);
+     assert.deepEqual(primary,sealedBefore[1]);assert.deepEqual(recovery,sealedBefore[2]);assert.equal(wires,count);
+     console.log('PASS exact pre-month paired original protects the other window’s newer save');return;
+   }
+   const retry=mode==='rollover-retry',late=mode==='rollover-late-receipt';
+   if(late){
+     const write=db.saveManyAtomic;
+     db.saveManyAtomic=function(entries,opts){
+       if(opts?.configuredFence)delete g._tmTime.receipts[actualReceipt.id];
+       return write.call(this,entries,opts);
+     };
+   }
+   judge=configuredDayJudge(c,begun,30,retry?'invalid-history':'',2);
+   await desk.click(sheet,label);
+   if(late){
+     assert.equal(wires,count+7);
+     assert.deepEqual((await read()).slice(0,2),sealedBefore.slice(0,2));
+     assert(g._tmTime.receipts[actualReceipt.id],'the committed calendar and month evidence is restored after rejected final save');
+     assert.equal(g.clock.inferenceSeq,begun);
+     console.log('PASS an authentic prepared month lost at the native write guard cannot seal either slot');return;
+   }
+   if(retry){
+     assert.equal(wires,count+7);
+     assert.deepEqual((await read()).slice(0,2),sealedBefore.slice(0,2));
+     assert.deepEqual([g.turn,T.now(g),g.clock.monthlySeq,g.clock.inferenceSeq],[2,30,1,begun]);
+     assert.equal(JSON.stringify([g.guoku,g.stateTreasury,g.shijiHistory,g.qijuHistory]),fiscal,
+       'restoring the exact click may not normalize real monthly cash mirrors');
+     sheet=openNext();judge=configuredDayJudge(c,begun,30,'',2);await desk.click(sheet,label);
+   }
+   assert.equal(wires,count+(retry?14:7),JSON.stringify(desk.notices));
+   const [mirror,primary,recovery]=await read();
+   assert.deepEqual(clocks(mirror),[2,30,30,begun+1]);assert.deepEqual(clocks(primary),[2,30,30,begun+1]);
+   assert.deepEqual(clocks(recovery),[2,30,begun,begun]);assert.deepEqual(mirror.gameState,primary.gameState);
+   assert.equal(g.clock.monthlySeq,1);assert.equal(g._tmTime.pending.id,actualReceipt.id);
+   assert.equal(JSON.stringify([g.guoku,g.stateTreasury,g.shijiHistory,g.qijuHistory]),fiscal);
+   assert(c.SaveManager.configuredPhysicalParent(g)?.token);
+   assert((await K.stepDay(g,{silent:true})).ok);
+   sheet=openNext();judge=configuredDayJudge(c,30,31,'',2);await desk.click(sheet,label);
+   for(const row of (await read()).slice(0,2))assert.deepEqual(clocks(row),[2,31,31,begun+2]);
+   if(mode==='rollover-pair'){
+     c.P.ai={...originalAi,key:''};
+     try{
+       while(T.now(g)<60){
+         const next=await K.stepDay(g,{silent:true,hasKey:false});assert(next.ok);
+         if(next.monthlyRan)monthly++;
+       }
+     }finally{c.P.ai=originalAi;}
+     assert.equal(monthly,2);assert.equal(g.turn,3);assert.equal(g.clock.monthlySeq,2);
+     sheet=openNext();judge=configuredDayJudge(c,31,60,'',3);await desk.click(sheet,label);
+     for(const row of (await read()).slice(0,2))assert.deepEqual(clocks(row),[3,60,60,begun+3]);
+     assert.equal(g.clock.monthlySeq,2);
+   }
+   assert.equal(unexpected,0,JSON.stringify(outOfScope));
+   console.log('PASS native month preserves original daily continuity and monthly ledgers',mode);
+   return;
+ }
  if(occupied){
    assert(!desk.select(page,label));assert.match(text(page.opts.content),/不会替换现有主槽、镜槽或恢复点/);
    assert.deepEqual(await read(),before);assert.equal(wires,0);assert.equal(unexpected,0,JSON.stringify(outOfScope));
@@ -160,15 +280,14 @@ async function run(mode){
    }
    assert.equal(wires,14);
  }
- const coords=row=>[row.gameState.GM.turn,row.gameState.GM._tmTime.currentDay,row.gameState.GM.clock.lastInferenceDay,row.gameState.GM.clock.inferenceSeq];
  const [mirror,primary,recovery]=await read();
- assert.deepEqual(coords(mirror),[1,1,1,1]);assert.deepEqual(coords(primary),[1,1,1,1]);assert.deepEqual(coords(recovery),[1,1,0,0]);
+ assert.deepEqual(clocks(mirror),[1,1,1,1]);assert.deepEqual(clocks(primary),[1,1,1,1]);assert.deepEqual(clocks(recovery),[1,1,0,0]);
  assert.deepEqual(mirror.gameState,primary.gameState);
  assert(c.SaveManager.configuredPhysicalParent(g)?.token);
  assert((await K.stepDay(g,{silent:true})).ok);
  page=open();assert(desk.select(page,label),text(page.opts.content));
  judge=configuredDayJudge(c,1,2,'',1);await desk.click(page,label);
- for(const row of (await read()).slice(0,2))assert.deepEqual(coords(row),[1,2,2,2]);
+ for(const row of (await read()).slice(0,2))assert.deepEqual(clocks(row),[1,2,2,2]);
  assert.equal(unexpected,0,JSON.stringify(outOfScope));
  assert.equal(desk.notices.filter(([topic,item])=>topic==='game:changed'&&item.what==='configured-clock').length,2);
  console.log('PASS actual default title through first short configured day and second paired seal',mode);

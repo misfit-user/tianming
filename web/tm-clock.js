@@ -996,6 +996,19 @@
   // A clock inference consumes an already advanced interval. Unlike a traditional
   // turn it must not advance the day/month/turn or claim a different interval.
   // The token points to the native clock and is only live in the owning document.
+  // A human, paused-day action may read the actual day without opening,
+  // normalizing or consuming anything in the date and reminder ledgers.
+  function humanScheduleDay(G) {
+    if (!G || G!==_gm() || G.clock?.enabled!==true ||
+        (G._tmTurnTiming!==undefined&&G._tmTurnTiming!=='daily') ||
+        _speed!==0 || _tickBusy || _monthlyBusy || G._clockMonthlyBusy) return null;
+    try {
+      var t=TM.SimTime?.read(G);
+      return t?.turn===G.turn && t.pending?.status!=='prepared' &&
+        Number.isSafeInteger(t.currentDay) && t.currentDay>=0 && _nowDay(G)===t.currentDay ? t.currentDay:null;
+    } catch (_) { return null; }
+  }
+
   function captureInferenceWindow(G) {
     G = _gm(G);
     if (!G || G !== _gm() || _tickBusy || _monthlyBusy || G._clockMonthlyBusy || _speed !== 0) return null;
@@ -1092,6 +1105,7 @@
     runMonthlySettlement: runMonthlySettlement,
     getInferenceWindow: getInferenceWindow,
     captureInferenceWindow: captureInferenceWindow,
+    humanScheduleDay: humanScheduleDay,
     captureConfiguredRollover: captureConfiguredRollover,
     configuredRolloverBasis: configuredRolloverBasis,
     configuredMonthlyReceipt: configuredMonthlyReceipt,

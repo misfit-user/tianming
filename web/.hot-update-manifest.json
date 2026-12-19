@@ -4436,8 +4436,8 @@
     },
     {
       "path": "tm-clock.js",
-      "sha256": "5cde1a13c2a84b97f5cc662efe6567d7cb48eca6b96ddb44e1a6a2ac92aaadcc",
-      "size": 49274
+      "sha256": "47d7074ba1a9aff43861ede9b380290187f2aadd18c72d9af322fdc7ff2f35a5",
+      "size": 49960
     },
     {
       "path": "tm-coastal-raid.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "799f63a2577db30813bb36b8470be44ac1535adc04271c17c4a87bbd7619d64a",
+      "sha256": "d8522898db861f67f861f02815da932ad4730d7b3f138b0e48275e40cb55599c",
       "size": 180105
     },
     {
@@ -6461,8 +6461,8 @@
     },
     {
       "path": "tm-timeline.js",
-      "sha256": "6e199978e9b519369b87c07fda5cd2d1b7723b9eb7c15c634a6cebc73b83a2db",
-      "size": 69997
+      "sha256": "0bd737840230ed5d5800de0e071ec12f51a22197f78161b11bdf498b83c6fc63",
+      "size": 73553
     },
     {
       "path": "tm-tinyi-v3-edict-personnel.js",
@@ -6726,8 +6726,8 @@
     },
     {
       "path": "ui/adapter/guoshi.js",
-      "sha256": "15c07e6c7816e8508d47eac7d2ac1e8468c3c6d124f0cce72a31fdf3c77738e3",
-      "size": 36560
+      "sha256": "36db4e66f69928e8da9f855ef60355148a61e7272907e93a1dd941e61e607d4b",
+      "size": 37127
     },
     {
       "path": "ui/adapter/help.js",

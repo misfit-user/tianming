@@ -403,7 +403,8 @@
   }
 
   function _privateCaseRecord(row) {
-    return !row || ['private','_private','secret','hidden','_hidden','isHidden','_secret','screened'].some(function(k) { return !!row[k]; }) ||
+    return !row || TM.Referee?.PublicHistory?.sourceIsUnrestricted?.(row)===false ||
+      ['private','_private','secret','hidden','_hidden','isHidden','_secret','screened'].some(function(k) { return !!row[k]; }) ||
       row.public === false || (row.audience !== undefined && row.audience !== 'public') ||
       (row.visibility !== undefined && row.visibility !== 'public');
   }
@@ -746,6 +747,62 @@
       source: { matterId: matterId, volume: 'corruption.activeCases' }, visibility: 'public'
     }, cur.signature);
   }
+
+  // The legacy corruption book is a singleton, not projected to another
+  // realm's ruler. Offer this human action only for the explicitly authored
+  // original role and mutually verified ordinary home ledger.
+  var playerReviewTickets=new WeakMap(),playerReviewDates=Object.freeze([5,15,30]);
+  function _ordinaryReviewOwner(G,P) {
+    var ctx=G.startContext;
+    if (ctx!=null) return ctx.schemaVersion==='tm-start-context/1' &&
+      (ctx.currentPlayerCharacterId==null||ctx.currentPlayerCharacterId===ctx.playerCharacterId) ?
+      [ctx.playerCharacterId,ctx.playerFactionId] : null;
+    var source=Array.isArray(P?.scenarios)?P.scenarios.filter(s=>s?.id===G.sid):[];
+    var old=source.length===1?source[0].playerInfo:null;
+    return old?[old.characterId,old.factionId]:null;
+  }
+  function _ordinaryPlayerReview(id) {
+    var G=global.GM,P=global.P,R=TM.Referee;
+    if (G?.running!==true||!P||!G._campaignId||!G._timelineId||
+        TM.RefereeRehearsalStorage?.name||R?.Rehearsal?.partition?.()||
+        G.busy||G._endTurnBusy||G._endTurnCommitPending||G._loadHydrationPending||global._tmActiveLoadTransaction||
+        global._tmWorldRollbackActive||
+        TM.Endturn?.SaveReconcile?.archiveWritesBlocked?.()||
+        global.__newui?.game?.perspective?.()?.previewing!==false||
+        typeof R?.PublicHistory?.sourceIsUnrestricted!=='function') return null;
+    var day=TM.Clock?.humanScheduleDay?.(G),seat=R.Pending?.playerSeat?.(G),owner=_ordinaryReviewOwner(G,P);
+    if(!Number.isSafeInteger(day)||!Number.isSafeInteger(day+30)||!seat?.ruler||!owner?.[0]||!owner[1]||
+       seat.a.id!==owner[0]||seat.f.id!==owner[1]||R.Writes?.localLedgerOwner?.()!==seat.f) return null;
+    var view=openCaseReviewView(G,id);
+    if(!view)return null;
+    var c=_oneReviewRow(G.corruption?.activeCases,id),notice=G.evtLog?.find(e=>e?.type==='告状'&&e.ref===id);
+    if(!c||!notice||[c,notice].some(row=>['factionId','ownerFactionId','sourceFactionId'].some(key=>
+      row[key]!=null&&row[key]!==''&&row[key]!==seat.f.id)))return null;
+    return {G,P,gen:global._tmLoadGen||0,campaign:G._campaignId,line:G._timelineId,
+      sid:G.sid,turn:G.turn,time:G._tmTime,clock:G.clock,day,actor:seat.a,side:seat.f,caseRow:c,notice,view};
+  }
+  var PlayerCaseReview={
+    canScheduleCaseReview:id=>!!_ordinaryPlayerReview(id),
+    prepareCaseReview(id) {
+      var q=_ordinaryPlayerReview(id);
+      if(!q)return null;
+      var token=Object.freeze({});
+      playerReviewTickets.set(token,q);
+      return {token,title:q.view.title,text:q.view.text,dates:playerReviewDates.map(days=>({days,day:q.day+days}))};
+    },
+    confirmCaseReview(token,days) {
+      var q=playerReviewTickets.get(token);
+      playerReviewTickets.delete(token);
+      var cur=q&&_ordinaryPlayerReview(q.view.id);
+      var fields=['G','P','gen','campaign','line','sid','turn','time','clock','day','actor','side','caseRow','notice'];
+      if(!cur||fields.some(key=>q[key]!==cur[key])||q.view.signature!==cur.view.signature||!playerReviewDates.includes(days))
+        return {ok:false,reason:'原案、职掌或日序已变，请重阅当下公开原件。'};
+      var result=scheduleCaseReview(q.G,q.view.id,q.view.signature,days,
+        'player-day-case-review:'+q.turn+':'+q.actor.id+':'+q.view.id);
+      return result.ok?{ok:true,day:result.entry.day}:{ok:false,reason:result.reason};
+    },
+    cancelCaseReview:token=>playerReviewTickets.delete(token)
+  };
 
   function schedule(G, spec) {
     return _schedule(G, spec, null);
@@ -1368,6 +1425,7 @@
     schedule: schedule,
     publicCorruptionSource: publicCorruptionSource,
     caseReviewView: caseReviewView,
+    PlayerCaseReview: PlayerCaseReview,
     openCaseReviewView: openCaseReviewView,
     playerCaseRulingFacts: playerCaseRulingFacts,
     prepareCaseReviewRetirement: prepareCaseReviewRetirement,

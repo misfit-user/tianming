@@ -98,11 +98,11 @@ function lizhi() {
     items: insts.map((i) => ({ title: i.name || '未命名', meta: `覆盖：${(i.coverage || []).map((k) => DEPT_NAME[k] || k).join('/') || '—'} · 独立 ${n0(i.independence)}`, side: `腐败 ${n0(i.corruption)} · 缺员 ${Math.round(n0(i.vacancies) * 100)}%` })) });
   const mayShow = w.TM?.Timeline?.publicCorruptionSource;
   const cases = (c.activeCases || []).filter(a => !mayShow || mayShow(g, a, 'case')).reverse();
-  const caseReview = w.TM?.Referee?.Rehearsal;
+  const caseReview = caseReviewLane(), caseRuling=w.TM?.Referee?.Rehearsal;
   if (cases.length) sections.push({ kind: 'list', title: '待决弹章', badge: `${cases.length} 件 · 超期即有代价`, tone: 'bad', go: 'docket',
     items: cases.map((a) => { const left = n0(a.expireTurn) - n0(g.turn); return { title: String(a.text || ''), meta: `${a.severity === 'major' ? '大案' : a.severity === 'moderate' ? '中案' : '小案'} · ${a.dept || ''}`, side: left > 0 ? `余 ${left} 月` : '已逾期', tone: 'bad',
       ...(caseReview?.canScheduleCaseReview(a.id) ? { review: a.id } : {}),
-      ...(caseReview?.canRuleCase(a.id) ? { ruling: a.id } : {}) }; }) });
+      ...(caseRuling?.canRuleCase(a.id) ? { ruling: a.id } : {}) }; }) });
   const rumors = fn('_collectRecentCases') ? w._collectRecentCases() : [];
   const CRED = { high: '可信', medium: '参考', low: '风闻' };
   sections.push({ kind: 'list', title: '近期风闻', badge: `${rumors.length} 条`, empty: '暂无相关风闻——或监察力度不足以察觉', go: rumors.length ? 'docket' : '',
@@ -121,9 +121,27 @@ function lizhi() {
   };
 }
 
-export const prepareCaseReview = (id) => w.TM?.Referee?.Rehearsal?.prepareCaseReview(id);
-export const confirmCaseReview = (token, days) => w.TM?.Referee?.Rehearsal?.confirmCaseReview(token, days);
-export const cancelCaseReview = (token) => w.TM?.Referee?.Rehearsal?.cancelCaseReview(token);
+function caseReviewLane() {
+  const rehearsal=w.TM?.Referee?.Rehearsal;
+  return rehearsal?.partition?.() ? rehearsal : w.TM?.Timeline?.PlayerCaseReview;
+}
+const reviewTickets=new WeakMap();
+export function prepareCaseReview(id) {
+  const lane=caseReviewLane(),offer=lane?.prepareCaseReview(id);
+  if(offer?.token)reviewTickets.set(offer.token,lane);
+  return offer;
+}
+export function confirmCaseReview(token, days) {
+  const lane=reviewTickets.get(token);reviewTickets.delete(token);
+  if(!lane||lane!==caseReviewLane()){
+    lane?.cancelCaseReview(token);return {ok:false,reason:'已不在原卷，请重阅公开原件。'};
+  }
+  return lane.confirmCaseReview(token,days);
+}
+export function cancelCaseReview(token) {
+  const lane=reviewTickets.get(token);reviewTickets.delete(token);
+  return lane?.cancelCaseReview(token);
+}
 
 export const prepareCaseRuling = (id) => w.TM?.Referee?.Rehearsal?.prepareCaseRuling(id);
 export const confirmCaseRuling = (token, choice) => w.TM?.Referee?.Rehearsal?.confirmCaseRuling(token, choice);

@@ -960,4 +960,5 @@ async function main(){
   for(const mode of [undefined,"resolved","private","no-origin","wrong-origin","wrong-receipt","duplicate","revoked"])await followUp(mode);
   console.log('PASS actual national affairs choice and real corruption notice to due review to native reference; human ruling, original deadline retirement, real acknowledgment, next-turn suppression and durable rollback');
 }
-main().catch(e=>{console.error(e);process.exitCode=1;});
+if(require.main===module)main().catch(e=>{console.error(e);process.exitCode=1;});
+module.exports={gaugesScreen,playerSetsOriginal};

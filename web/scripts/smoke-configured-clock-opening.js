@@ -83,6 +83,88 @@ function daySchoolJudge(c,mode,project,name){
    return action?answer('',[{name:action[0],input:action[1],id:'school-'+(++serial)}]):answer('本日窗已经查清。');
  };
 }
+async function ordinaryCaseReview(c,mode){
+ const {gaugesScreen}=require('./smoke-referee-due-review');
+ const {makeBaseGM}=require('./smoke-corruption-harness');
+ const g=c.GM,base=makeBaseGM(),T=c.TM.Timeline,K=c.TM.Clock;
+ vm.runInContext('Math.random=()=>0.013',c);
+ g.evtLog=[];
+ for(const k of ['corruption','minxin','huangwei','huangquan','partyStrife','currency','hukou','policies','guoku','armies','mapData'])
+   if(!g[k])g[k]=base[k];
+ c.CorruptionEngine.ensureModel();g.corruption.trueIndex=93;g.corruption.supervision.level=25;
+ for(const d of Object.values(g.corruption.subDepts))d.true=93;
+ const original=c.CorruptionEngine.generateExposureCase();
+ assert.equal(original.status,'pending');
+ const notice=g.evtLog.find(e=>e.type==='告状'&&e.ref===original.id);
+ original.evidence='案底不能进确认卷';
+ const id='case-review:'+original.id;
+ assert(notice&&T.openCaseReviewView(g,original.id));
+ const ui=await gaugesScreen(c),choose=(page,k)=>page.opts.actions.find(a=>a.label===k).onclick();
+ const schedule=()=>g.timeline.entries.find(x=>x.id===id),t=g._tmTime,corruption=JSON.stringify(g.corruption);
+ assert.equal(K.humanScheduleDay(g),0);
+ assert(!ui.ruling(),'ordinary scheduling cannot enable the original ruling');
+ assert(ui.review(),'normal original owner can schedule through actual NewUI');
+ assert(!schedule());assert.equal(t.currentDay,0);
+ if(mode==='review-authority'){
+   const modal=ui.open();ui.preview(true);assert(!ui.review());ui.preview(false);choose(modal,'5日后');assert(!schedule());
+   const old=g.startContext;
+   g.startContext={schemaVersion:'tm-start-context/1',playerCharacterId:g.playerCharacterId,playerFactionId:'not-the-original-realm'};
+   assert(c.TM.Referee.Pending.playerSeat(g)?.ruler,'the player still is a leader, not owner of this original ledger');
+   ui.emit('game:changed');assert(!ui.review());g.startContext=old;
+   ui.emit('game:changed');const changed=ui.open();notice.factionId='elsewhere';
+   choose(changed,'5日后');assert(!schedule());ui.emit('game:changed');assert(!ui.review());
+   delete notice.factionId;
+   const initial=c._tmLoadGen;c._tmLoadGen=(initial||0)+1;ui.emit('game:changed');
+   assert(ui.review());return console.log('PASS ordinary reminder is withheld in preview and when the original realm no longer matches');
+ }
+ if(mode==='review-private'){
+   for(const [row,k,v] of [[original,'_confidential',true],[notice,'accessPolicy','ruler']]){
+     const modal=ui.open();row[k]=v;choose(modal,'5日后');assert(!schedule());
+     ui.emit('game:changed');assert(!ui.review());delete row[k];ui.emit('game:changed');assert(ui.review());
+   }
+   const replaced=ui.open();g.corruption.activeCases[0]=structuredClone(original);
+   choose(replaced,'5日后');assert(!schedule());g.corruption.activeCases[0]=original;ui.emit('game:changed');
+   const gone=ui.open();g.corruption.activeCases.push(structuredClone(original));choose(gone,'5日后');assert(!schedule());
+   return console.log('PASS ordinary review withholds now-private or ambiguous originals at the actual signed action');
+ }
+ if(mode==='review-stale'){
+   const modal=ui.open();assert((await K.stepDay(g,{silent:true})).ok);choose(modal,'5日后');assert(!schedule());
+   ui.emit('game:changed');choose(ui.open(),'5日后');assert.equal(schedule().day,6);
+   return console.log('PASS old ordinary modal cannot schedule after native date moves; a fresh signed date works');
+ }
+ const modal=ui.open();assert(!JSON.stringify(modal.opts.content).includes(original.evidence));
+ assert.deepEqual(Array.from(modal.opts.actions,a=>a.label),['5日后','15日后','30日后']);
+ choose(modal,'5日后');assert.equal(schedule().day,5);
+ assert.match(schedule().source.matterId,/^player-day-case-review:1:player:/);
+ choose(modal,'5日后');assert.equal(g.timeline.entries.filter(e=>e.id===id).length,1);
+ assert.equal(JSON.stringify(g.corruption),corruption,'scheduling is not disposing of or editing the original complaint');
+ assert.equal(t.currentDay,0);assert.equal(g.turn,1);
+ if(mode==='review-private-before-due')notice.accessPolicy='ruler';
+ for(let i=1;i<=5;i++){
+   assert((await K.stepDay(g,{silent:true})).ok);assert.equal(t.currentDay,i);
+   if(i<5)assert(!g.timeline.pendingReview.some(x=>x.id===id));
+ }
+ const arrived=g.timeline.history.find(x=>x.id===id),pending=g.timeline.pendingReview.find(x=>x.id===id);
+ assert(arrived);assert.equal(arrived.day,5);assert.equal(arrived.resolvedDay,5);
+ assert.equal(arrived.receipt,null);assert.equal(arrived.refereeReviewRead,undefined);
+ assert.equal(original.status,'pending');
+ if(mode==='review-private-before-due'){
+   assert.equal(arrived.status,'invalidated');assert.equal(T.dueCaseReviewView(g,pending,arrived),null);
+   return console.log('PASS true daily arrival cannot promote an original that became private');
+ }
+ assert.equal(arrived.status,'executed');assert(T.dueCaseReviewView(g,pending,arrived));
+ assert.equal(g.turn,1);assert.equal(g.clock.inferenceSeq,0);assert.equal(g.clock.monthlySeq,0);
+ assert(await c.SaveManager.saveToSlot(1));
+ const stored=(await c.TM_SaveDB.load('slot_1')).gameState.GM;
+ assert.equal(stored.timeline.pendingReview.find(x=>x.id===id).resolvedDay,5);
+ assert.equal(stored.corruption.activeCases.find(x=>x.id===original.id).status,'pending');
+ c.renderGameState=no;c.enterGame=no;
+ assert(await c.SaveManager.loadFromSlot(1));
+ const reread=c.GM.timeline.history.find(x=>x.id===id);
+ assert(T.dueCaseReviewView(c.GM,c.GM.timeline.pendingReview.find(x=>x.id===id),reread));
+ assert.equal(reread.refereeReviewRead,undefined);
+ console.log('PASS normal NewUI schedules one original complaint; native day 5 and ordinary save retain pending lawful review');
+}
 async function run(mode){
  const disk=fixture({promptWriteReads:true}),legacy=fixture();
  const indexedDB={open:(name,...args)=>(name==='tianming_db'?disk:legacy).c.indexedDB.open(name,...args)};
@@ -124,6 +206,9 @@ async function run(mode){
  assert.deepEqual([g.turn,T.now(g),g.clock.enabled],[1,0,true]);
  assert.deepEqual(await read(),before,'the actual ordinary title must not put anything before consent');
  assert.equal(c.SaveManager.configuredPhysicalParent(g),null);
+ if(mode.startsWith('review-')){
+   await ordinaryCaseReview(c,mode);assert.equal(unexpected,0,JSON.stringify(outOfScope));return;
+ }
  assert((await K.stepDay(g,{silent:true})).ok);
  assert.deepEqual([g.turn,T.now(g),g.clock.lastInferenceDay,g.clock.inferenceSeq],[1,1,0,0]);
  assert(c.TM.Referee.Pending.playerSeat(g));

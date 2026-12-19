@@ -1364,10 +1364,16 @@
       granaryStart?[{id:phase.granaryStartReceipt,text:scope.granaryStartFact}]:ruling?[{id:ruling.receipt,text:ruling.text}]:
       [...(reliefArrival?[{id:reliefArrival.receipt,text:reliefArrival.fact}]:[]),
        ...(completion?[{id:completion.receipt,text:completion.fact}]:[])];
-    const order=await send(summaryFor(ref,{visible}),
-      {id:'referee-chronicle',maxTokens:160,temperature:0,signal:ref.signal},'chronicle');
-    if(!parseOrder(orderCandidate(order),visible))
-      throw message('REFEREE_STORY_UNVERIFIED','成史未按本日窗实账核定，日窗没有提交。');
+    // No independent ranking is possible without a single visible original.
+    // Retain the actual five-face closeout and any separately pre-signed
+    // local consequence, not a made-up entry or made-up historian response.
+    // The real rollover and the named historic choice keep their prior path.
+    if(visible.length||chosen.rolled||chosen.daySong){
+      const order=await send(summaryFor(ref,{visible}),
+        {id:'referee-chronicle',maxTokens:160,temperature:0,signal:ref.signal},'chronicle');
+      if(!parseOrder(orderCandidate(order),visible))
+        throw message('REFEREE_STORY_UNVERIFIED','成史未按本日窗实账核定，日窗没有提交。');
+    }
     if(project){
       const p=proof();
       if(!p||p.after!==p.before+2||p.matter!==matter)

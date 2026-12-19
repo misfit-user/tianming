@@ -3139,7 +3139,7 @@ async function run(mode){
    }
    assert.deepEqual(v(),atTrigger);assert.equal(tokens()?.options.length,3);
    const halted=await K.stepDay(c.GM,{silent:true,hasKey:true});
-   assert(!halted.ok);assert.equal(T.now(c.GM),60);assert.equal(wires,14);
+   assert(!halted.ok);assert.equal(T.now(c.GM),60);assert.equal(wires,13);
    if(mode==='song-native-damaged'){
      delete record().refereeCouncil; // The authoritative outer marker remains.
      assert.equal(c.applyEventBranch(event,1).ok,false);assert(!tokens());
@@ -4160,11 +4160,10 @@ async function run(mode){
    let stories=0,actualWrite=false;
    judge=(packet,opts)=>{
      assert(!status(c.GM),'human disposition remains a local write only after the last provider callback');
-     if(opts.id==='referee-chronicle'){
-       stories++;
-       if(mode.endsWith('late'))get(c.GM)._secret=true;
-     }
-     return baseline(packet,opts);
+     if(opts.id==='referee-chronicle')stories++;
+     const result=baseline(packet,opts);
+     if(mode.endsWith('late')&&opts.id==='referee-turn'&&!result.assistant.toolCalls.length)get(c.GM)._secret=true;
+     return result;
    };
    if(mode.endsWith('canonical')){
      const write=db.saveManyAtomic;
@@ -4179,16 +4178,16 @@ async function run(mode){
    const pair=await read();
    assert.equal(unexpected,0);
    if(!mode.endsWith('positive')){
-     assert.equal(wires,mode.endsWith('after-offer')?0:7);
+     assert.equal(wires,mode.endsWith('after-offer')?0:6);
      if(!mode.endsWith('after-offer'))assert(desk.notices.some(([k,v])=>k==='kernel:toast'&&/未提交.*已还原/.test(v.text)));
-     assert.equal(stories,mode.endsWith('after-offer')?0:1);
+     assert.equal(stories,0);
      assert.equal(actualWrite,mode.endsWith('canonical'));
      assert.deepEqual(pair.slice(0,2),initial.slice(0,2));
      assert.equal(author(c.GM).loyalty,loyalty);assert.equal(Number(author(c.GM).stress)||0,stress);
      assert(!status(c.GM));assert.equal(get(c.GM).reply,reply);
      return console.log('PASS only the exact unchanged signed local action can finish the native day',mode);
    }
-   assert.equal(wires,7);assert.equal(stories,1);
+   assert.equal(wires,6);assert.equal(stories,0);
    assert(desk.notices.some(([k,v])=>k==='kernel:toast'&&/已封存本人原驳的本地后果/.test(v.text)));
    assert.deepEqual(pair[0].gameState,pair[1].gameState);
    assert.deepEqual(clocks(pair[0]),[1,1,1,1]);
@@ -4606,7 +4605,7 @@ async function run(mode){
        return neutral(packet,opts);
      };
      const next=open();assert(desk.select(next,label),text(next.opts.content));await desk.click(next,label);
-     assert.equal(wires,17);assert.equal(archives().length,1);
+     assert.equal(wires,16);assert.equal(archives().length,1);
      assert.deepEqual(structuredClone(c.GM._nativeMarketReceipts),held);
      const latest=await read();assert.deepEqual(latest[0].gameState,latest[1].gameState);
      assert.equal(latest[0].gameState.GM.clock.inferenceSeq,2);
@@ -5156,7 +5155,7 @@ async function run(mode){
        const next=open();assert(desk.select(next,label));
        await desk.click(next,label);
        const final=await read();
-       assert.equal(articles,1);assert.equal(wires,17);assert.equal(unexpected,0);
+       assert.equal(articles,omission?0:1);assert.equal(wires,omission?16:17);assert.equal(unexpected,0);
        assert(effects()===beforeClosing,'the previous human judgment is not re-executed');
        if(interrupted){
          assert.deepEqual(final.slice(0,2),result.slice(0,2));
@@ -5238,14 +5237,14 @@ async function run(mode){
    }
    if(['review-read-recap-late','review-read-recap-canonical'].includes(mode)){
      assert.deepEqual(follow.slice(0,2),result.slice(0,2));
-     assert.equal(wires,mode==='review-read-recap-late'?11:17);assert.equal(c.GM.clock.inferenceSeq,1);
+     assert.equal(wires,mode==='review-read-recap-late'?11:16);assert.equal(c.GM.clock.inferenceSeq,1);
      assert.equal(JSON.stringify(stamp(c.GM)),signed);assert.equal(c.GM.timeline.pendingReview.length,0);
      return console.log('PASS late or detached change to prior receipt preserves both committed slots',mode);
    }
    assert.deepEqual(follow[0].gameState,follow[1].gameState);
    assert.deepEqual(clocks(follow[0]),[1,6,6,2]);
    assert.equal(JSON.stringify(stamp(follow[0].gameState.GM)),mode==='review-read-recap-receipt'?
-     JSON.stringify({...JSON.parse(signed),receipt:'r999'}):signed);assert.equal(wires,17);
+     JSON.stringify({...JSON.parse(signed),receipt:'r999'}):signed);assert.equal(wires,16);
    if(mode==='review-read-recap-expiry'){
      assert((await K.stepDay(c.GM,{silent:true})).ok);
      page=open();assert(desk.select(page,label));
@@ -5253,7 +5252,7 @@ async function run(mode){
      judge=(packet,opts)=>{assert(!packet.messages[0].text.includes('此前已核第 5 日'));return next(packet,opts);};
      await desk.click(page,label);
      const again=await read();assert.deepEqual(again[0].gameState,again[1].gameState);
-     assert.deepEqual(clocks(again[0]),[1,7,7,3]);assert.equal(wires,24);
+     assert.deepEqual(clocks(again[0]),[1,7,7,3]);assert.equal(wires,22);
    }
    return console.log('PASS actual day-five signature kept read-only and recalled only from an eligible immediately prior public source',mode);
  }
@@ -5292,7 +5291,7 @@ async function run(mode){
      assert.equal(keep(c.GM),original);assert.equal(c.GM.clock.inferenceSeq,0);assert.equal(unexpected,0);
      return console.log('PASS lost tombstone proof before a second send is not skipped or sealed');
    }
-   assert.equal(wires,7);assert.deepEqual(first[0].gameState,first[1].gameState);
+   assert.equal(wires,6);assert.deepEqual(first[0].gameState,first[1].gameState);
    for(const item of first.slice(0,2)){
      assert.deepEqual(clocks(item),[1,initial,initial,1]);assert.equal(keep(item.gameState.GM),original);
    }
@@ -5338,7 +5337,7 @@ async function run(mode){
      await desk.click(page,label);
      const records=await read();assert.equal(records[0].gameState.GM.activeProjects[0].progress,18);
      assert.equal(records[0].gameState.GM._refereeDayProjectReceipt,undefined);
-     assert.equal(wires,7);assert.equal(unexpected,0);return console.log('PASS restricted or unsupported project absent from consent/requests and unchanged',mode);
+     assert.equal(wires,6);assert.equal(unexpected,0);return console.log('PASS restricted or unsupported project absent from consent/requests and unchanged',mode);
    }
    assert(text(page.opts.content).includes(publicName));
    if(caravan)assert.match(text(page.opts.content),/不完工、不拨款/);
@@ -5636,7 +5635,7 @@ async function run(mode){
      page=open();assert(desk.select(page,label));
      const follow=configuredDayJudge(c,2,3,'',1);let followWires=0;
      judge=(packet,opts)=>{assert.doesNotMatch(JSON.stringify(packet),/本方在办义学/);followWires++;return follow(packet,opts);};
-     await desk.click(page,label);assert.equal(followWires,7);
+     await desk.click(page,label);assert.equal(followWires,6);
      const next=await read();assert.deepEqual(clocks(next[1]),[1,3,3,3]);
      assert.equal(next[1].gameState.GM.activeProjects[0].progress,20);
    }
@@ -5782,7 +5781,17 @@ async function run(mode){
  }
  assert(desk.select(page,label),text(page.opts.content));
  assert.match(text(page.opts.content),/日序 0 至 1/);
- judge=configuredDayJudge(c,0,1,['retry','changed-recovery'].includes(mode)?'invalid-history':'',1);
+ judge=configuredDayJudge(c,0,1,mode==='no-empty-history'?'invalid-history':'',1);
+ if(['retry','changed-recovery'].includes(mode)){
+   const save=db.saveManyAtomic;let disrupted=false;
+   db.saveManyAtomic=function(...args){
+     if(!disrupted){
+       disrupted=true;
+       for(const slot of args[0])slot.gameState.GM._aiMemory=slot.gameState.GM._aiMemory.filter(row=>!row._refereeDayCloseout);
+     }
+     return save.apply(this,args);
+   };
+ }
  const foreign={GM:{sid:'other-original',turn:2,_campaignId:'other-original',_timelineId:'tml_peer_original'},P:{}};
  const peer=async(key='slot_0')=>{
    assert(await disk.api.save(key,foreign,{type:key==='pre_endturn'?'pre_endturn':'auto',turn:2}));
@@ -5812,7 +5821,7 @@ async function run(mode){
    assert.equal(primary,null);assert.equal(c.GM.clock.inferenceSeq,0);
    assert.equal(recovery.gameState._preEndturn.commitState,'committed');
    assert(!c.GM._aiMemory?.some(x=>x._refereeDayCloseout?.sequence===1));
-   assert.equal(wires,7);assert.equal(unexpected,0);
+   assert.equal(wires,6);assert.equal(unexpected,0);
    console.log('PASS a missing or edited native day closeout rolls back both saves and the game cursor',mode);return;
  }
  if(mode.startsWith('before-')){
@@ -5821,7 +5830,7 @@ async function run(mode){
    assert.equal(c.GM.clock.inferenceSeq,0);assert.equal(unexpected,0,JSON.stringify(outOfScope));
    console.log('PASS first title does not replace competing native original slot',mode);return;
  }
- assert.equal(wires,7,JSON.stringify(desk.notices));
+ assert.equal(wires,6,JSON.stringify(desk.notices));
  if(['retry','changed-recovery'].includes(mode)){
    const [mirror,primary,recovery]=await read();
    assert.equal(mirror,null);assert.equal(primary,null);
@@ -5831,11 +5840,11 @@ async function run(mode){
    page=open();assert(desk.select(page,label),text(page.opts.content));
    judge=configuredDayJudge(c,0,1,'',1);await desk.click(page,label);
    if(mode==='changed-recovery'){
-     assert.equal(wires,7,'a different physical recovery cannot authorize retry');
+     assert.equal(wires,6,'a different physical recovery cannot authorize retry');
      const after=await read();assert.deepEqual(structuredClone(after[2].gameState),foreign);assert.equal(after[0],null);assert.equal(after[1],null);
      assert.equal(unexpected,0,JSON.stringify(outOfScope));console.log('PASS first title retry retains the competing recovery original');return;
    }
-   assert.equal(wires,14);
+   assert.equal(wires,12);
  }
  const [mirror,primary,recovery]=await read();
  assert.deepEqual(clocks(mirror),[1,1,1,1]);assert.deepEqual(clocks(primary),[1,1,1,1]);assert.deepEqual(clocks(recovery),[1,1,0,0]);

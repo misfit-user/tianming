@@ -2112,7 +2112,6 @@ function configuredDayJudge(c,from,to,variant='',turn=2){
    return (packet,opts)=>{
      if(opts.id==='referee-chronicle'){
        assert.deepEqual(JSON.parse(packet.messages[0].text),{turn,rows:[]});
-       if(variant==='late-review')c.GM.timeline.pendingReview.push({id:'new-real-review',resolvedDay:to});
        return answer(JSON.stringify({order:variant==='invalid-history'?['not-a-receipt']:[],style:'annal'}));
      }
      assert.deepEqual(packet.tools.map(t=>t.name),['closeMatter']);
@@ -2122,7 +2121,10 @@ function configuredDayJudge(c,from,to,variant='',turn=2){
        agenda=[...first.matchAll(new RegExp('^- (p/'+turn+'/facet/day-[0-4])「','gm'))].map(m=>m[1]);
        assert.equal(agenda.length,5);
      }
-     if(!agenda.length)return answer('已核阅。');
+     if(!agenda.length){
+       if(variant==='late-review')c.GM.timeline.pendingReview.push({id:'new-real-review',resolvedDay:to});
+       return answer('已核阅。');
+     }
      return answer('',[{id:'day-review-'+(++serial),name:'closeMatter',
        input:{matter:agenda.shift(),account:'本面只核日窗，不追加政务事实'}}]);
    };
@@ -2226,12 +2228,12 @@ async function tryConfiguredClockDay(x,calls,mode){
      db.api.saveManyAtomic=function(entries,opts){T.advanceDay(g,1);return real.call(this,entries,opts);};
    }
    await desk.click(hint,'确认联网试办本回合');
-   assert.equal(calls.length,7,JSON.stringify({errors:x.errors.slice(-5),notices:desk.notices}));
+   assert.equal(calls.length,6,JSON.stringify({errors:x.errors.slice(-5),notices:desk.notices}));
    const [primary,mirror]=await x.saved(), pre=await archived();
    const coords=row=>[row.GM.turn,row.GM._tmTime.currentDay,row.GM.clock.lastInferenceDay,row.GM.clock.inferenceSeq];
    assert.deepEqual(coords(pre),[2,31,30,1]);
    assert.equal(pre._preEndturn.commitState,'committed');
-   const committed=mode==='original';
+   const committed=mode==='original'||mode==='invalid-history';
    assert.equal(desk.notices.filter(([k,v])=>k==='game:changed'&&v.what==='configured-clock').length,committed?1:0);
    assert.equal(desk.notices.filter(([k])=>k==='game:advanced').length,1,'only the ordinary predecessor emits the legacy advance event');
    assert.equal(x.events.filter(v=>v==='orders').length,beforeOrders);
@@ -2250,7 +2252,7 @@ async function tryConfiguredClockDay(x,calls,mode){
      const nextDesk=openNormalDesk(c),next=origOpen(nextDesk);x.chooseJudge(configuredDayJudge(c,31,32));
      assert.match(text(next.opts.content),/日序 31 至 32/);
      await nextDesk.click(next,'确认联网试办本回合');
-     assert.equal(calls.length,14,JSON.stringify({errors:x.errors.slice(-5),notices:nextDesk.notices}));
+     assert.equal(calls.length,12,JSON.stringify({errors:x.errors.slice(-5),notices:nextDesk.notices}));
      assert.deepEqual(milestones(),[2,32,32,3]);
      for(const file of await x.saved()){
        assert.deepEqual(coords(file),[2,32,32,3]);checkCloseouts(file.GM,[[2,30,31],[3,31,32]]);

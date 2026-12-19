@@ -12,6 +12,18 @@
 //   要修改本函数行为·请去 tm-save-lifecycle.js 改·此处仅占位·实际运行版在 save-lifecycle
 // ⚠️⚠️⚠️ 警告：本函数被 tm-save-lifecycle.js (line 1009) generateMemorials=function... 覆盖
 //   要修改本函数行为·请去 tm-save-lifecycle.js 改·此处仅占位·实际运行版在 save-lifecycle
+// Both opening papers and original NPC submissions use the same structured
+// classifications. A known recipient never overrides a sealed paper marker.
+function _memPublicPaperClass(paper, allowLegacyNull=false) {
+  if(!paper||typeof paper!=='object'||Array.isArray(paper))return false;
+  const sealed = ['intelligence','情报','密折','密揭','密报','密奏'];
+  if([paper.type,paper.subtype,paper.category].some(v=>typeof v==='string'&&sealed.includes(v.trim().toLowerCase())))return false;
+  if(['hidden','_hidden','isHidden','private','_private','isPrivate','secret','_secret','isSecret',
+      'screened','_screened','confidential','_confidential','isConfidential'].some(k=>paper[k]))return false;
+  if(allowLegacyNull ? paper.public===false : paper.public!==undefined&&paper.public!==true)return false;
+  return [paper.visibility,paper.access,paper.accessPolicy,paper.audience].every(v=>
+    v===undefined||v==='public'||(allowLegacyNull&&v===null));
+}
 function _memPlayerNameMap(){
   var names = {};
   function add(v) {
@@ -1028,15 +1040,6 @@ function _memResolve(ref) {
     editions.set(source,{parts,value});
     return value;
   }
-  // Both docket renderers resolve the English intelligence tag to 密折; the
-  // native producers also use 密奏 and the official Song paper uses 密报 / 情报.
-  // Check structured classifications independently: an ordinary subtype
-  // cannot cancel a sealed type (or vice versa). Never parse a title or body.
-  const sealedOpeningClasses = ['intelligence','情报','密折','密揭','密报','密奏'];
-  function sealedOpeningPaper(paper) {
-    return [paper.type,paper.subtype,paper.category].some(v =>
-      typeof v === 'string' && sealedOpeningClasses.includes(v.trim().toLowerCase()));
-  }
   function namedOpeningMemorial(id,acceptingHold=false) {
     const g = global.GM, a = TM.Referee?.Pending?.playerSeat?.(g);
     if (!a?.ruler || g.running !== true || g.busy || !g.sid || typeof id !== 'string' ||
@@ -1075,9 +1078,7 @@ function _memResolve(ref) {
         sender.factionName && sender.factionName !== org.name) return null;
     function sameRoute(x) {
       return x.from === sender.name && !x._invalidPresenter && !x._taskReportId && !x._taskLedgerGenerated && !x._remoteFrom &&
-        !sealedOpeningPaper(x) &&
-        !['hidden','_hidden','isHidden','private','_private','isPrivate','secret','_secret','isSecret','screened','_screened'].some(k => x[k]) &&
-        x.public !== false && [x.visibility,x.access,x.accessPolicy,x.audience].every(v => v == null || v === 'public') &&
+        _memPublicPaperClass(x,true) &&
         [x.toId,x.recipientId].every(v => v == null || v === mine.id) &&
         [x.fromId,x.senderId].every(v => v == null || v === sender.id) &&
         [x.factionId,x.organizationId].every(v => v == null || v === org.id) &&
@@ -1306,18 +1307,22 @@ function _memNativeVerdictPending(g,turn){
 // Only a freshly signed, single ordinary local rejection may accompany a
 // configured turn. The live seal cannot be manufactured by a legacy save.
 var _memLocalRejectionSeals = new WeakMap();
+function _memUnrestrictedRejectionRow(row){
+  return _memPublicPaperClass(row)&&
+    [row.knownTo,row.recipientIds,row.audienceIds,row.visibleTo].every(v=>v===undefined);
+}
 function _memLocalRejectionSource(g,m,turn){
   if(g!==GM||!m||m.turn!==turn||m.type!=='政务'||m.subtype!=='公疏'||m._remoteFrom||
      m._taskReportId||m._taskLedgerGenerated||m._npcFundingRequest||m._namedOpeningHold||m._namedOpeningReopened||
-     m.private||m._private||m.isPrivate||m.secret||m.hidden||m._hidden||m.isHidden||
-     [m.visibility,m.audience].some(value=>/^(private|secret|hidden|ruler)$/i.test(String(value||'').trim())))return null;
+     !_memUnrestrictedRejectionRow(m))return null;
   var papers=Array.isArray(g.memorials)?g.memorials:[];
   if(!m.id||papers.filter(x=>x?.id===m.id).length!==1||
      papers.filter(x=>x?._actionId===m._actionId).length!==1||papers.find(x=>x?.id===m.id)!==m)return null;
   var engine=typeof TM!=='undefined'?TM:null;
   var seat=engine?.Referee?.Pending?.playerSeat?.(g);
   var source=_memOriginalNpcPetition(m,turn,seat,g.chars||[],g._npcActionState?.receipts);
-  if(!source||!engine?.NPC?.DailyActivities?.canDeliver?.(source.actor,seat.a,g))return null;
+  if(!source||!_memUnrestrictedRejectionRow(source.entry)||!_memUnrestrictedRejectionRow(source.entry.result)||
+     !engine?.NPC?.DailyActivities?.canDeliver?.(source.actor,seat.a,g))return null;
   return {actor:source.actor,recipient:seat.a,receipt:source.entry};
 }
 function _memLocalRejectionStamp(m){

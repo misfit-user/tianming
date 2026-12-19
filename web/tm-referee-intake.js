@@ -342,6 +342,34 @@
     return Object.freeze({total:publicCases.length,checked:count('closed'),deferred:count('deferred'),failed:count('failed'),
       ...(source?{activeTitle:source.title}:{})});
   }
+  const publicFailureReason='no-reconciled-record';
+  function publicFailureBasis(s,item){
+    const key=plainIssue(item);
+    if(!s.offline||!key||s.selected.has(item.id)||s.collisions.has(item.id)||
+       s.evidence.get(item.id)?.length!==1||s.evidence.get(item.id)[0].key!==key)return null;
+    const proof=s.issueProofs.get(key);
+    return proof&&publicIssueProofs(s.g).get(key)===proof?
+      {key,proof,matter:item.id,reason:publicFailureReason}:null;
+  }
+  function publicFailureRecord(s,item){
+    const basis=item.status==='failed'&&publicFailureBasis(s,item);
+    return basis&&s.publicFailed.has(item.id)&&JSON.stringify(basis)===JSON.stringify(s.publicFailed.get(item.id))&&
+      !s.book.of(item.id).length?basis:null;
+  }
+  function publicFailuresRetained(g,turn,failures){
+    if(!Array.isArray(failures)||failures.length>100)return false;
+    if(!failures.length)return true;
+    const rows=[];
+    signals(g,row=>rows.push(row));
+    const cases=new Map(groups(rows).map(x=>[plainIssue(x),x])),proofs=publicIssueProofs(g),seen=new Set();
+    return failures.every(x=>{
+      const group=x&&cases.get(x.key);
+      if(!x?.key||!group||seen.has(x.key)||x.reason!==publicFailureReason||x.matter!==matterId(turn,group)||
+         typeof x.proof!=='string'||proofs.get(x.key)!==x.proof)return false;
+      seen.add(x.key);
+      return true;
+    });
+  }
   function carryAfter(intake,ctx){
     const s=scope(intake,ctx);
     if(!s?.offline)return null;
@@ -553,6 +581,9 @@
     s.dispatchReads=new Map();
     s.councilReads=new Map();
     s.acknowledged=new Map();
+    s.publicReads=new Map();
+    s.publicAttempts=new Map();
+    s.publicFailed=new Map();
     function active(a,ctx){
       const s=scope(intake,ctx);
       return s&&s.ids.has(a.matter)&&open(docket.get(a.matter))?s:null;
@@ -568,6 +599,10 @@
           material.push(...evidence.map(e=>e.text));
         }
         const x=docket.activate(a.matter).item,notes=[x.note,...material];
+        if(publicFailureBasis(s,x)){
+          s.publicReads.set(x.id,ctx.round);
+          notes.push('无本件写主，只能留案；如逐轮退回仍不合，标未成，不认经过。');
+        }
         if(x.kind==='royalNotice'){
           s.councilReads.set(x.id,ctx.round);
           notes.push('另轮可用「已核本人原议，不重作决定。」核阅签收；不可变更任何原选项。');
@@ -605,8 +640,22 @@
         }
         return {ok:true,text:notes.join('\n'),matters:[x.id]};
       }),
-      spec('closeMatter','逐字提交实账摘要；无事的面须说明缘由。',['matter','account'],(a,ctx)=>
-        active(a,ctx)?writes.closeMatter(ctx,a.matter,{account:a.account}):reject('无此在办件'),'control'),
+      spec('closeMatter','逐字提交实账摘要；无事的面须说明缘由。',['matter','account'],(a,ctx)=>{
+        const s=active(a,ctx),item=s&&docket.get(a.matter);
+        if(!item)return reject('无此在办件');
+        const basis=publicFailureBasis(s,item);
+        if(!basis)return writes.closeMatter(ctx,a.matter,{account:a.account});
+        const read=s.publicReads.get(item.id);
+        if(docket.active()?.id!==item.id||!Number.isSafeInteger(read)||read>=ctx.round)
+          return reject('须先另轮调阅本件原公开卷，未送结案核');
+        if(s.publicAttempts.get(item.id)===ctx.round)return reject('本轮此案已送结案核，须先看回执');
+        s.publicAttempts.set(item.id,ctx.round);
+        const reply=writes.closeMatter(ctx,item.id,{account:a.account});
+        const after=docket.get(item.id);
+        if(!reply.ok&&after?.status==='failed'&&after.by==='check'&&after.returns===docket.limits.returns&&
+           !s.book.of(item.id).length)s.publicFailed.set(item.id,basis);
+        return reply;
+      },'control'),
       spec('deferMatter','办不了的留案，写明缘由。',['matter','reason'],(a,ctx)=>{
         if(!active(a,ctx)||a.reason.length>200||writes.book.of(a.matter).length)
           return reject('无此在办件、缘由过长或已落须核账');
@@ -663,7 +712,7 @@
       if(R.LessonLimit.room(s.g))tools.push(spec('offerLesson','收工时用已结案真实回执提一条心得。practice 只可按相应规则选：'+
         Object.keys(practices).map(k=>k+'='+practices[k].id).join('；')+'。只提请独立核对，不写世界。',['matter','rule','receipt','practice'],(a,ctx)=>{
         const s=scope(intake,ctx);
-        if(!s||!R.LessonLimit.room(s.g)||s.lesson||!s.docket.items().every(x=>x.status==='closed'||x.status==='deferred')||!/^r[1-9]\d{0,9}$/.test(a.receipt)||
+        if(!s||!R.LessonLimit.room(s.g)||s.lesson||!s.docket.items().every(x=>x.status==='closed'||x.status==='deferred'||publicFailureRecord(s,x))||!/^r[1-9]\d{0,9}$/.test(a.receipt)||
            ruleOf(s,a.matter)!==a.rule||practices[a.rule]?.id!==a.practice)return reject('仅收收工后同案已核实账的一条规定心得');
         s.lesson={...a};
         if(!lessonEvidence(intake,ctx)){s.lesson=null;return reject('原案未有匹配实账回执');}
@@ -692,7 +741,7 @@
     const s=scope(intake,ctx), live=s&&R.Pending.playerSeat(s.g);
     if(!s||!s.trial||!live)
       throw Error('不能核定这次推演的现任在局视角');
-    const rows=[], visible=[], examSettlements=[], items=s.docket.items();
+    const rows=[], visible=[], examSettlements=[], publicFailures=[], items=s.docket.items();
     for(const item of items){
       const decisions=s.selected.get(item.id);
       if(item.kind==='facet'){
@@ -714,7 +763,9 @@
         continue;
       }
       if(!decisions){
-        if(item.status!=='deferred')throw Error('无写主件不能宣布办成，只能留案');
+        const basis=publicFailureRecord(s,item);
+        if(basis)publicFailures.push(basis);
+        else if(item.status!=='deferred')throw Error('无写主件不能宣布办成，只能留案或按原核退标准记未成');
         continue;
       }
       if(item.status!=='closed'||decisions.length!==1)throw Error('登记原决定未完成核账，不能交旧队列或带入史记');
@@ -731,7 +782,7 @@
       }
     }
     if(s.book.list().length!==rows.length+examSettlements.length)throw Error('有已落实账未正式结案');
-    return {rows,visible,examSettlements,counts:s.docket.summary()};
+    return {rows,visible,examSettlements,publicFailures,counts:s.docket.summary()};
   }
   function coversOrders(intake,edicts){
     const s=scopes.get(intake);
@@ -793,5 +844,5 @@
     };
     return hash;
   }
-  R.Intake={create,matches,check,prepare,ruleCatalogue,lessonCatalogue,lessonEvidence,playerLessonMethods,playerLessonSource,playerLessonMatches,carryAfter,signedCouncilProof,closeReviewReads,reviewedDispatch,visibleCarryCount,publicCarrySources,playerDocketProgress,gap,gaps,replayGuard,reserved,trialSummary,coversOrders,coversDrafts};
+  R.Intake={create,matches,check,prepare,ruleCatalogue,lessonCatalogue,lessonEvidence,playerLessonMethods,playerLessonSource,playerLessonMatches,carryAfter,signedCouncilProof,closeReviewReads,reviewedDispatch,visibleCarryCount,publicCarrySources,publicFailuresRetained,playerDocketProgress,gap,gaps,replayGuard,reserved,trialSummary,coversOrders,coversDrafts};
 })(typeof window!=='undefined'?window:globalThis);

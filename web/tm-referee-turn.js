@@ -317,6 +317,7 @@
     }));
     // Independent native closeout witness; never promote a carry box on its own.
     if(carry) memo._refereeCloseout.publicCarry=JSON.stringify(carry);
+    if(summary.publicFailures.length)memo._refereeCloseout.publicFailures=summary.publicFailures.map(x=>({...x}));
     // A separate bound on this writer's rows; leave ordinary memory untouched.
     const bounded=new Set(prior.filter(x=>x?._refereeCloseout?.schema===1&&
       x._refereeCloseout.campaign===g._campaignId).slice(-19));
@@ -563,6 +564,7 @@
       const carry=R.Intake.carryAfter(a.intake,modelScope);
       if(carry||Object.hasOwn(ref.g,'_refereePublicCarry'))ref.g._refereePublicCarry=carry;
       tag.carry=JSON.stringify(carry);
+      tag.publicFailures=summary.publicFailures;
       tag.royalNotice=R.Intake.signedCouncilProof(a.intake,modelScope);
       tag.reviewReads=R.Intake.closeReviewReads(a.intake,modelScope);
       if(!tag.reviewReads)throw message('REFEREE_SOURCE_CHANGED','待签收到期提醒的原据已变，未提交');
@@ -669,6 +671,8 @@
         throw message('REFEREE_REVIEW_INVALID','待封存的回案签收与原提醒不符');
       if(JSON.stringify(ref.g._refereePublicCarry??null)!==a.carry)
         throw message('REFEREE_CARRY_INVALID','待封存留案与本期案单对不上');
+      if(!R.Intake.publicFailuresRetained(ref.g,ref.turn,a.publicFailures))
+        throw message('REFEREE_SOURCE_CHANGED','未成公案的原公开凭据已变，未提交');
       const memos=Array.isArray(ref.g._aiMemory)?ref.g._aiMemory.filter(x=>x?._refereeCloseout&&x.turn===ref.turn):[];
       if(memos.length!==1||JSON.stringify(memos[0])!==a.memo)
         throw message('REFEREE_MEMO_INVALID','待封存记要与本期实账对不上');

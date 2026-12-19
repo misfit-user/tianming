@@ -475,6 +475,12 @@ function _applyPolishedEdict(mode) {
       if(originBuild)rec._nativeGranaryDeferralOrigin=originBuild;
     } catch (_) { /* The optional referee lane cannot prevent ordinary publication. */ }
   }
+  if(status==='promulgated'&&buildingRefs.refs.length===1&&text.includes('准本案立项兴工，国库实拨银')){
+    try {
+      var granaryStart=window.TM?.BuildingOrders?.granaryStartOrigin?.(GM,rec);
+      if(granaryStart)rec._nativeGranaryStartOrigin=granaryStart;
+    } catch (_) { /* Ordinary publication is independent of the optional exact-money route. */ }
+  }
   if(status==='promulgated'&&text.includes('免田赋一个月。')){
     try {
       var originTax=window.TM?.TaxPolicy?.landReliefOrigin?.(GM,rec);

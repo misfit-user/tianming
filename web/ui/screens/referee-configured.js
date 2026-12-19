@@ -3,7 +3,7 @@ import { h } from '../core/dom.js';
 import { bus } from '../core/bus.js';
 import { juan } from '../kit/index.js';
 
-export function openConfiguredTurn(game,offer,refresh=()=>{},openDeviceSetup){
+export function openConfiguredTurn(game,offer,refresh=()=>{},openDeviceSetup,openPolitics){
   if(!offer?.current())return false;
   let confirmed=false,progress=null,controller=null,stop=false,unsub=[];
   const done=()=>unsub.splice(0).forEach(off=>off());
@@ -25,7 +25,11 @@ export function openConfiguredTurn(game,offer,refresh=()=>{},openDeviceSetup){
       ready&&offer.order?h('p','本期公开取士原诏：每科 '+offer.order.before+' → '+offer.order.after+' 人。另行核账，不开科。'):null,
       limitInput,ready?h('p','重试和经中转重新发送也计入；次数不是实际费用。超过上限前若仍未核完，本回合不提交。'):null,
       h('p','只确认这一回，不换时序，不改默认推演方式。未成也不会自动改走普通推演。'),
-      ready?null:h('p',offer.reason||'此时不能试办。')),
+      ready?null:h('p',offer.reason||'此时不能试办。'),
+      offer.originalCouncil==='awaiting-choice'&&typeof openPolitics==='function'?h('button',{type:'button',onclick:()=>{
+        if(sheet.closing||!offer.current())return;
+        sheet.close('original-council');openPolitics();
+      }},'去「政」选原议'):null),
     actions:ready?[{label:'确认联网试办本回合',onclick:async({close})=>{
       if(sheet.closing||confirmed||!offer.current()||!limits.includes(wireLimit))return;
       confirmed=true;close('ok');

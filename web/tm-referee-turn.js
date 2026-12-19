@@ -103,8 +103,8 @@
       throw message('AI_STALE_WORLD','裁判办案或成史时的视角身份已改变');
     return s;
   }
-  function originalCouncilGate(g){
-    switch(global.refereeSongCouncilGate?.(g)){
+  function originalCouncilGate(g,configured=false){
+    switch(global.refereeSongCouncilGate?.(g,configured)){
       case 'awaiting-choice':return {ok:false,state:'blocked',originalCouncil:'awaiting-choice',
         reason:'原议已到。请先在「政」亲选应对；裁判不能代选。'};
       case 'unverified':return {ok:false,state:'blocked',originalCouncil:'unverified',
@@ -112,7 +112,7 @@
       default:return null;
     }
   }
-  function readiness(g,p,offline,signal){
+  function readiness(g,p,offline,signal,configured=false){
     const existing = global.endTurn;
     if (!g || g.running !== true || !p || !offline && !String(p.ai?.key || '').trim() ||
         !TM.Endturn?.ModeContract || TM.Endturn.ModeContract.selectedMode(p) !== 'llm')
@@ -122,7 +122,7 @@
         TM.TurnRecorder?.active() || TM.TurnRecorder?.replayReport() ||
         signal && (signal.aborted || typeof signal.addEventListener !== 'function'))
       return {ok:false,state:'blocked',reason:'该世界已有日钟、推演、后朝或无效取消信号，未发问'};
-    const council=offline&&originalCouncilGate(g);
+    const council=(offline||configured)&&originalCouncilGate(g,configured);
     if(council)return council;
     try {
       assertNoDrafts(g,offline===true);
@@ -164,8 +164,8 @@
     const conversation=TM.AIConversation;
     const bound=conversation?.call===global.callAIConversation&&conversation?.bindPrimary?.();
     if(!bound)return {...denied('未能核验本机的主模型地址、密钥和模型名，或本机网页中转。请在典章重新保存完整设置。'),deviceSetup:true};
-    const ready=readiness(g,p,false);
-    if(!ready.ok)return denied(ready.reason);
+    const ready=readiness(g,p,false,null,true);
+    if(!ready.ok)return {...denied(ready.reason),originalCouncil:ready.originalCouncil};
     const seat=R.Pending.playerSeat(g),turn=g.turn,token={};
     if(!seat)return denied('裁判尚不能核定当前在局角色。');
     const papers=configuredPublicPapers(g,turn);
@@ -187,7 +187,7 @@
     if(configuredWire||!selected||!wireLimits.includes(options?.wireLimit)||!selected.current()||selected.raw.g.turn!==selected.turn)
       return {ok:false,state:'blocked'};
     const seat=R.Pending.playerSeat(selected.raw.g);
-    if(!seat||seat.f.id!==selected.raw.faction||seat.ruler!==selected.raw.ruler)
+    if(!seat||seat.f.id!==selected.raw.faction||seat.ruler!==selected.raw.ruler||originalCouncilGate(selected.raw.g,true))
       return {ok:false,state:'blocked'};
     if(selected.order){
       const live=R.Civic?.examPlaces?.configuredPaper?.(selected.raw.g,selected.paper);
@@ -216,6 +216,12 @@
     // Only the active configured transaction's own world. Stay on the
     // local lanes through rollback; never awaken a legacy route on stale consent.
     return !!raw&&raw.g===g&&g===global.GM&&raw.p===global.P;
+  }
+  function configuredHistorySettlement(g,p){
+    const own=configuredWire,txn=global._tmSettlingTurns?.get(g);
+    return own?.archiveFence&&own.raw.g===g&&own.raw.p===p&&g===global.GM&&p===global.P&&
+      txn?.configuredSaveFence===own.archiveFence&&g.turn===own.turn+1&&
+      global._tmEndTurnTransactionCurrent(txn)?txn:null;
   }
   function configuredTransportRoute(){
     const own=configuredWire;
@@ -268,7 +274,7 @@
   async function start(options,offline,configured) {
     options = options || {};
     const g = global.GM, p = global.P, signal = options.signal;
-    const ready=readiness(g,p,!!offline,signal);
+    const ready=readiness(g,p,!!offline,signal,!!configured);
     if(!ready.ok)return ready;
     const live=R.Pending.playerSeat(g);
     const s = { g, p, signal, offline, configured, gen:generation(), sid:g.sid, campaign:g._campaignId, timeline:g._timelineId,
@@ -674,12 +680,13 @@
   }
   async function run(ctx) {
     const ref = current(ctx);
-    const council=ref.offline&&originalCouncilGate(ref.g);
+    const council=(ref.offline||ref.configured)&&originalCouncilGate(ref.g,!!ref.configured);
     if(council)throw message('REFEREE_ORIGINAL_COUNCIL',council.reason);
     if (turns.has(ctx) || ctx.meta.clockDriven || ref.txn.postTurnCourt)
       throw message('REFEREE_TRIAL_SCOPE', '本次裁判不可重跑，不接日拍或后朝');
     const tag = {phase:'running',
-      councilSkipBasis:ref.offline?global.refereeSongCouncilSkipBasis?.(ref.g):null};
+      councilSkipBasis:(ref.offline||ref.configured)?global.refereeSongCouncilSkipBasis?.(ref.g,!!ref.configured):null,
+      configuredCouncil:ref.configured?global.configuredSongCouncilProof?.(ref.g):null};
     turns.set(ctx, tag);
     if(ref.offline){courierRounds.set(ref.g,ctx);tag.arrivals=[];}
     const apply = TM.Endturn.AI && TM.Endturn.AI.apply;
@@ -744,9 +751,11 @@
     const guardedCall = async (conv, opts, expected, auditLive) => {
       function assertWire(){
         current(ctx);
-        const councilNow=ref.offline&&originalCouncilGate(ref.g);
+        const councilNow=(ref.offline||ref.configured)&&originalCouncilGate(ref.g,!!ref.configured);
         if(councilNow)throw message('REFEREE_ORIGINAL_COUNCIL',councilNow.reason);
-        if(tag.councilSkipBasis&&global.refereeSongCouncilSkipBasis?.(ref.g)!==tag.councilSkipBasis)
+        if(tag.configuredCouncil&&global.configuredSongCouncilProof?.(ref.g)!==tag.configuredCouncil)
+          throw message('REFEREE_ORIGINAL_COUNCIL','本回合本人原议回执已改变，未提交。');
+        if(tag.councilSkipBasis&&global.refereeSongCouncilSkipBasis?.(ref.g,!!ref.configured)!==tag.councilSkipBasis)
           throw message('REFEREE_ORIGINAL_COUNCIL','关闭史事的原议凭据改变，本回合未提交');
         if(tag.dispatched&&!R.Civic?.edictTransit?.trialRetained(ref.g,tag.dispatched))
           throw message('REFEREE_SOURCE_CHANGED','本回合原交驿凭据改变，未提交');
@@ -933,6 +942,12 @@
   function assertCommit(ctx) {
     const ref = current(ctx,true), a=attested(ctx);
     if(!a||ref.g.turn!==ref.turn+1)throw message('REFEREE_RESULT_INVALID','裁判本期没有同事务可提交结案与唯一进位');
+    if(ref.configured){
+      if(ref.txn.configuredCouncilPresented&&originalCouncilGate(ref.g,true)?.originalCouncil!=='awaiting-choice')
+        throw message('REFEREE_ORIGINAL_COUNCIL','待封存的绍宋原议已失去本期呈递凭据。');
+      if(a.configuredCouncil&&!global.refereeSongCouncilRetained?.(ref.g,ref.turn,a.configuredCouncil,true))
+        throw message('REFEREE_ORIGINAL_COUNCIL','待封存的本人原议回执已改变，未提交。');
+    }
     if(ref.offline){
       if(a.dispatched&&!R.Civic?.edictTransit?.trialRetained(ref.g,a.dispatched,true,a.dispatchReport))
         throw message('REFEREE_SOURCE_CHANGED','待封存的本期交驿凭据已变，未提交');
@@ -999,6 +1014,6 @@
     return start({signal},port);
   }
   R.LessonLimit=Object.freeze({key:lessonPref,def:lessonDefault,max:lessonMax,parse:parseLessonLimit,request:lessonLimitRequest,read:lessonLimit,set:setLessonLimit,room:lessonRoom});
-  R.Turn = {start:options=>start(options),startOffline,configuredRequest,configuredStart,configuredTransportRoute,configuredLocalSupplements,supplementEpoch,takeConfiguredRestoration,readiness,originalCouncilGate,claim, bind, isTrial, current, run, mainResult, publicRefs, dispatchId, ownsOriginalCourier, holdsUnverifiedCourier, settleOriginalCourier, settleOriginalRecall, openCourierReplyCues, takeCourierReplyCue, settleCourierReply, takeCourierReplyLanding, settleOriginalReviewDeadlines, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicMemoAudit, configuredQuotaAnnals, publicReviewFacts, publicReviewFollowUps, playerCaseRulings, publicCarryEvidence, publicFailureRows, publicFailureFacts,
+  R.Turn = {start:options=>start(options),startOffline,configuredRequest,configuredStart,configuredTransportRoute,configuredLocalSupplements,configuredHistorySettlement,supplementEpoch,takeConfiguredRestoration,readiness,originalCouncilGate,claim, bind, isTrial, current, run, mainResult, publicRefs, dispatchId, ownsOriginalCourier, holdsUnverifiedCourier, settleOriginalCourier, settleOriginalRecall, openCourierReplyCues, takeCourierReplyCue, settleCourierReply, takeCourierReplyLanding, settleOriginalReviewDeadlines, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicMemoAudit, configuredQuotaAnnals, publicReviewFacts, publicReviewFollowUps, playerCaseRulings, publicCarryEvidence, publicFailureRows, publicFailureFacts,
     captureDrafts, restoreDraftFields, assertNoDrafts};
 })(typeof window !== 'undefined' ? window : globalThis);

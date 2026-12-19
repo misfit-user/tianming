@@ -376,6 +376,8 @@ async function _runPreSubmitPartyClassCalibration() {
 async function _endTurnInternal(options) {
   if (globalThis.TM?.Referee?.Rehearsal?.partition?.() && !options?.refereeTrial) return;
   if (globalThis.TM?.Endturn?.SaveReconcile?.archiveWritesBlocked?.()) return;
+  var council = !options?.refereeTrial && globalThis.TM?.Referee?.Turn?.originalCouncilGate?.(GM,true);
+  if (council) { if (typeof toast === 'function') toast(council.reason); return; }
   try {
     if (typeof _cancelNpcIdleAutonomyLoop === 'function') _cancelNpcIdleAutonomyLoop('endturn_start');
   } catch(_idleCancelE) {
@@ -392,6 +394,8 @@ async function endTurn(){
   }
   // 入口：显示"是否例行朝会"弹窗
   if (GM.busy) return;
+  var council = globalThis.TM?.Referee?.Turn?.originalCouncilGate?.(GM,true);
+  if (council) { toast(council.reason); return; }
   // ★[无密钥前置守卫·2026-06-14] 天命以 AI 为引擎，未配 API 密钥则过回合纯空转——
   //   旧行为：深层 if(P.ai.key) 无 else，回合数照变而世界毫无反应，新玩家误判为「游戏坏了」。
   //   此处在入口处一次性拦下：明确告知非故障 + 一键前往配置，绝不静默空转。

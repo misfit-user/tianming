@@ -9,6 +9,7 @@ const {restoreFixture}=require('./smoke-referee-portable-memos');
 const {uiLoader}=require('./smoke-referee-fresh-archive');
 const {fixedAnswer}=require('./lib-referee-rehearsal-answer');
 const {pages}=require('./lib-referee-rehearsal-storage');
+const {SONG_SCENARIO,SONG_EVENT,SONG_TITLE,SONG_CHOICE,officialSongEvent}=require('./lib-referee-official-round');
 async function trial(c,act,source){
  c.callAI=async()=>JSON.stringify({actions:[act],rationale:'测试来案'});
  const opts={actorId:act.type==='office_change'?'b':'a',actingPositionId:act.actingPositionId,sourceId:source,maxAttempts:1};
@@ -95,15 +96,21 @@ function openNormalDesk(c){
  const normalAdvance=make(adapter.slice(adapter.indexOf('async function advance('),adapter.indexOf('async function leave('))+
    ';return advance;', {w:c,bus,boot:async()=>{},clock:game.clock,rehearse:()=>c.TM.Referee.Rehearsal,
      edict:{inject:()=>ordinary.push('injected')}});
+ const politics=make(script('ui/screens/issues.js')+';return createIssues;',{
+   h,juan:(opts)=>{const sheet=juan(opts);sheet.closed=new Promise(()=>{});return sheet;},
+   bus,num:String,replaceChildren:(node,...kids)=>node.replaceChildren(...kids)
+ })({game:{...game,select:{issueList:()=>[]},refereeTrial:{
+   historyCouncil:()=>!borrowed&&c.readRefereeSongCouncil?.(),chooseCouncil:(token,i)=>!borrowed&&c.chooseRefereeSongCouncil?.(token,i)
+ }},profile:()=>({issues:{title:'御案时政',empty:'无事'}})});
  const show=make(desk.slice(desk.indexOf('  function confirmAdvance()'),desk.indexOf('  async function runAdvance('))+
    ';return confirmAdvance;',{
      game,h,juan,openConfiguredTurn:ui,openRehearsalTurn:()=>false,openSettings,readOnly:()=>borrowed,refresh:()=>{refreshes++;},
-     issues:{},annals:noop,num:String,kaiguan:noop,per:{tier:'sovereign'},prof:{ling:{promulgate:'普通推演',empty:'本月',done:'已拟'}},
+     issues:politics,annals:noop,num:String,kaiguan:noop,per:{tier:'sovereign'},prof:{ling:{promulgate:'普通推演',empty:'本月',done:'已拟'}},
      runAdvance:court=>ordinary.push(court)
    });
  const select=(sheet,label)=>sheet.opts.actions.find(a=>a.label===label);
  const click=(sheet,label)=>select(sheet,label)?.onclick({close:why=>sheet.close(why)});
- return {show,select,click,notices,ordinary,normalAdvance,refreshes:()=>refreshes,last:()=>shelves.at(-1),borrow:(b)=>{borrowed=b;fire('view:changed');}};
+ return {show,select,click,notices,ordinary,normalAdvance,politics,refreshes:()=>refreshes,last:()=>shelves.at(-1),borrow:(b)=>{borrowed=b;fire('view:changed');}};
 }
 function chooseWireLimit(sheet,n){
  const select=pick(sheet.opts.content,node=>node?.props?.id==='configured-referee-wire-limit');
@@ -731,7 +738,7 @@ const mockFetch=async(url,args)=>{
    if(relayCase!=='direct'&&relayCase!=='setup'&&!simulatedCors){simulatedCors=true;throw new TypeError('Failed to fetch');}
  }
  if(shared?.onSend)await shared.onSend();
- const body=JSON.parse(args.body),ms=body.messages.filter(i=>i.role!=='system'),m=ms.at(-1),last=m.role==='tool'?{role:'tool',results:[{name:ms.at(-2).tool_calls[0].function.name,content:m.content,isError:/^【回执 r\d+·(?:未落|未办)】/.test(m.content)}]}:{role:'user',text:m.content};
+ const body=JSON.parse(args.body);shared?.onRequest?.(body);const ms=body.messages.filter(i=>i.role!=='system'),m=ms.at(-1),last=m.role==='tool'?{role:'tool',results:[{name:ms.at(-2).tool_calls[0].function.name,content:m.content,isError:/^【回执 r\d+·(?:未落|未办)】/.test(m.content)}]}:{role:'user',text:m.content};
  if(!relayCase)assert.equal(url,'https://offline.invalid/v1/chat/completions');
  const confidential=!!g.adminHierarchy.fa.divisions[0].private;
  calls.push(confidential);
@@ -969,6 +976,120 @@ async function configuredLateArchiveAbort(){
    console.log('PASS actual native abort attests a stale world only when the canonical pair changed',changed?'late compare':'unrelated abort');
  }
 }
+async function configuredSongOriginal(){
+ const books=pages(),A=await replay(0,true,'','',{books,name:'ordinary-Song',onRequest(body){
+   assert.doesNotMatch(JSON.stringify(body),/折中·幸襄邓荆湖|本人原议回执/,
+     'private history choice is never placed in a configured provider request');
+ }}),{c,db,g}=A.x,desk=A.desk;
+ const source=officialSongEvent();
+ c.load('tm-history-events.js');c.load('tm-tianji.js');c.load('tm-office-panel.js');c.load('tm-player-settings.js');
+ c.P.conf.gameMode='yanyi';c.P.time.year=1127;c.P.time.startMonth=8;
+ const actor=g.chars.find(x=>x.id===g.playerCharacterId);assert(actor);
+ actor.id='char_jianyan1_01';actor.name='赵构';g.playerCharacterId=actor.id;g.sid=SONG_SCENARIO;
+ g.turn=A.x.initial=2;
+ c.fa.leaderId=actor.id;c.fa.leader=actor.name;
+ g.rigidHistoryEvents=[source];g.biannianItems=[];g.currentIssues=[];g.shijiHistory=[];
+ g.vars={'主战派士气':{id:'var_party_morale_zhanghan',value:65},'金军威胁等级':{id:'var_jin_threat_level',value:25},'民心':{id:'var_morale',value:50}};
+ const values=g=>Object.fromEntries(Object.entries(g.vars).map(([k,v])=>[k,v.value]));
+ const before=values(g);
+ g._tianjiEnabled=true;c.TMTianji.build(g);
+ c.saveP=()=>true; // fixture counts game slots separately from machine preferences
+ let mutate=null,oldDialog=0;c.openGenericModal=()=>{oldDialog++;};c._eventAdjudicationOn=()=>false;
+ const update=c._endTurn_updateSystems;
+ c._endTurn_updateSystems=async(...args)=>{c.processBiannian();await update(...args);c.checkHistoryEvents();c.TMTianji.update(c.GM);if(mutate)mutate(c.GM);};
+ // Seed only the physical prerequisite for starting the fixture at T2.
+ const checkpoint={GM:g,P:c.P};
+ assert(await db.api.saveManyAtomic(['slot_0','autosave'].map(id=>({id,gameState:checkpoint,meta:{turn:g.turn,type:'auto'}}))));
+ const first=await A.x.saved();
+ if(process.argv.includes('--configured-song-negatives')){
+   mutate=world=>delete world.triggeredHistoryEvents[SONG_EVENT].refereeCouncil;
+   await A.begin();
+   assert.equal(c.GM.turn,2);assert.deepEqual(await A.x.saved(),first);
+   assert.equal(c.GM.triggeredHistoryEvents?.[SONG_EVENT],undefined);
+   mutate=null;A.x.useFixedJudge();
+ }
+ await A.begin();
+ assert.equal(c.GM.turn,3,JSON.stringify(A.x.errors.slice(-8)));assert.equal(oldDialog,0,'configured original must not be stranded in the legacy popup');
+ assert.deepEqual(values(c.GM),before);
+ const past=await A.x.saved();assert(past.every(r=>r.GM.triggeredHistoryEvents[SONG_EVENT]?.refereeCouncil));
+ const waiting=c.TM.Referee.Turn.configuredRequest(()=>true);
+ assert.equal(waiting.ready,false);assert.match(waiting.reason,/先在「政」亲选/);
+ const sent=A.calls.length;
+ if(process.argv.includes('--configured-song-negatives')){
+   await assert.rejects(desk.normalAdvance(),/先在「政」亲选/);
+   const original=c.GM.triggeredHistoryEvents[SONG_EVENT],ballot=original.refereeCouncil;
+   delete original.refereeCouncil;
+   const damaged=c.TM.Referee.Turn.configuredRequest(()=>true);
+   assert.equal(damaged.ready,false);assert.equal(damaged.originalCouncil,'unverified');
+   assert(!c.readRefereeSongCouncil());
+   original.refereeCouncil=ballot;
+   assert.equal(A.calls.length,sent);
+ }
+ await A.reopen();
+ assert.equal(c.GM.turn,3);assert.notEqual(c.GM._timelineId,g._timelineId);
+ assert.equal(c.TM.Referee.Turn.configuredRequest(()=>true).ready,false);
+ if(process.argv.includes('--configured-song-skip')){
+   c._togglePConf('rigidHistEventsOff',true);
+   assert.equal(c.TM.Referee.Turn.configuredRequest(()=>true).ready,true);
+   assert(!c.GM.triggeredHistoryEvents[SONG_EVENT].refereeCouncil.skipped);
+   c._togglePConf('rigidHistEventsOff',false);
+   assert.equal(c.TM.Referee.Turn.configuredRequest(()=>true).ready,false,'a toggle by itself never spends the original choice');
+   c._togglePConf('rigidHistEventsOff',true);
+   A.x.useFixedJudge();await A.begin();assert.equal(c.GM.turn,4,JSON.stringify(A.x.errors.slice(-8)));
+   for(const entry of await A.x.saved()){
+     const w=entry.GM.triggeredHistoryEvents[SONG_EVENT].refereeCouncil;
+     assert.equal(w.skipped.reason,'rigid-history-off');assert(!w.decision&&!w.receipt);
+     assert.deepEqual(values(entry.GM),before);
+   }
+   await A.reopen();c._togglePConf('rigidHistEventsOff',false);
+   assert.equal(c.TM.Referee.Turn.configuredRequest(()=>true).ready,true);
+   assert(!c.readRefereeSongCouncil());assert.deepEqual(values(c.GM),before);
+   console.log('PASS genuine configured save retains explicitly disabled history without choosing for the player');
+   return;
+ }
+ desk.show();desk.click(desk.last(),'联网裁判试办');
+ const blocked=desk.last(),route=pick(blocked.opts.content,n=>n?.tag?.startsWith('button')&&text(n)==='去「政」选原议');
+ assert(route);route.props.onclick();
+ const shelf=desk.last(),open=()=>{
+   const card=pick(shelf.opts.content,n=>n?.tag?.startsWith('button.iss-card')&&text(n).includes(SONG_TITLE));assert(card);
+   card.props.onclick();return desk.last();
+ };
+ const ballot=open(),branch=pick(ballot.opts.content,n=>n?.tag==='button.iss-choice'&&text(n).startsWith(SONG_CHOICE));
+ assert(branch);branch.props.onclick();assert(ballot.closing);
+ assert.equal(A.calls.length,sent);assert.deepEqual(values(c.GM),{'主战派士气':70,'金军威胁等级':27,'民心':50});
+ const receipt=open();assert.match(text(receipt.opts.content),/原选择回执/);
+ assert(!pick(receipt.opts.content,n=>n?.tag==='button.iss-choice'));
+ receipt.close('dismiss');shelf.close('dismiss');
+ assert.deepEqual(await A.x.saved(),past,'a local player choice is not an earlier paired save');
+ if(process.argv.includes('--configured-song-negatives')){
+   mutate=world=>{world.triggeredHistoryEvents[SONG_EVENT].refereeCouncil.receipt._private=true;};
+   A.x.useFixedJudge();await A.begin();
+   assert.equal(c.GM.turn,3);assert.deepEqual(await A.x.saved(),past);
+   assert.equal(c.GM.triggeredHistoryEvents[SONG_EVENT].refereeCouncil.receipt._private,undefined);
+   assert.deepEqual(values(c.GM),{'主战派士气':70,'金军威胁等级':27,'民心':50});
+   mutate=null;
+ }
+ A.x.useFixedJudge();await A.begin();assert.equal(c.GM.turn,4,JSON.stringify(A.x.errors.slice(-8)));
+ const pair=await A.x.saved();
+ for(const record of pair){
+   assert.equal(record.GM.turn,4);assert.equal(record.GM.triggeredHistoryEvents[SONG_EVENT].refereeCouncil.decision.choice,SONG_CHOICE);
+   assert.doesNotMatch(JSON.stringify([record.GM._chronicle,record.GM.shijiHistory]),/折中·幸襄邓荆湖/);
+ }
+ assert.deepEqual(pair[0],pair[1]);
+ if(process.argv.includes('--configured-song-negatives')){
+   const notices=oldDialog;
+   const ordinary=await replay(0,true,'','',{books:pages(),name:'ordinary-default'});
+   const o=ordinary.x.c; o.load('tm-history-events.js');
+   const ch=o.GM.chars.find(x=>x.id===o.GM.playerCharacterId);
+   ch.id='char_jianyan1_01';o.GM.playerCharacterId=ch.id;ordinary.x.c.fa.leaderId=ch.id;
+   o.GM.sid=SONG_SCENARIO;o.GM.turn=3;o.GM.rigidHistoryEvents=[structuredClone(source)];
+   o.GM.triggeredHistoryEvents={};o.openGenericModal=()=>{oldDialog++;};o._eventAdjudicationOn=()=>false;
+   o.checkHistoryEvents();
+   assert.equal(oldDialog,notices+1,'ordinary rules keep their existing presentation without explicit trial');
+   assert(!o.GM.triggeredHistoryEvents[SONG_EVENT].refereeCouncil);
+ }
+ console.log('PASS ordinary configured Song turn opens the real Politics choice, keeps it local and commits it exactly once');
+}
 async function configuredSupersededReopen(){
  for(const mode of ['plain-changed','gzip-changed','gzip-same-identity','gzip-stable','plain-mirror','plain-unknown','plain-terminal-abort']){
    const gzip=mode.startsWith('gzip'),advanced=mode.endsWith('changed'),unknown=mode.endsWith('unknown');
@@ -1181,4 +1302,4 @@ async function compat(){
   assert.equal(calls,0,'recheck at the scheduled native bridge dispatch');
   console.log('PASS before-wire compatibility paths');
 }
-(async()=>{if(process.argv.includes('--configured-superseded-reopen')){await configuredSupersededReopen();return;}if(process.argv.includes('--configured-stale-readonly')){await sharedConfiguredArchive(true);await configuredLateArchiveAbort();return;}if(process.argv.includes('--configured-archive-source')){await configuredArchiveSource();return;}if(process.argv.includes('--configured-shared-archive')){await sharedConfiguredArchive();return;}if(process.argv.includes('--configured-supplements-late')){await replay(0,true,'','supplements-late');return;}if(process.argv.includes('--configured-supplements')){await replay(0,true,'','supplements-ok');await replay(0,true,'','supplements-failed');await replay(0,true,'','supplements-inflight');await replay(0,true,'','supplements-late');return;}if(process.argv.includes('--omitted-order')){await replay(0,true,'','omitted');return;}if(process.argv.includes('--configured-orders')){for(const m of ['unsupported','stale-order','approved','hidden','omitted'])await replay(0,true,'',m);return;}if(process.argv.includes('--configured-archive-gzip')){for(const variant of ['gzip-race','gzip-single-race','gzip-stable','gzip-legacy'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive-race')){for(const variant of ['foreign-timeline','foreign-campaign','mirror','both','stable'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive')){await replay(0,true,'','archive');return;}if(process.argv.includes('--civic-only')){for(const m of ['approved','rejected','hidden','changed'])await replay(0,true,'',m);return;}if(process.argv.includes('--budget-only')){for(const n of [7,8])await replay(n,true);return;}if(process.argv.includes('--setup-only')){await replay(0,true,'setup');return;}if(process.argv.includes('--relay-only')){for(const mode of ['absent','trusted','direct','partial'])await replay(0,true,mode);return;}if(process.argv.includes('--configured-only')){for(const t of [2,3,4,5,6])await replay(t,true);return;}if(!process.argv.includes('--partial-only')){for(const t of [2,10,0])await replay(t);await compat();}await relayCannotLandPartial();})().catch(e=>{console.error(e.stack);process.exitCode=1;});
+(async()=>{if(process.argv.includes('--configured-song-original')||process.argv.includes('--configured-song-negatives')||process.argv.includes('--configured-song-skip')){await configuredSongOriginal();return;}if(process.argv.includes('--configured-superseded-reopen')){await configuredSupersededReopen();return;}if(process.argv.includes('--configured-stale-readonly')){await sharedConfiguredArchive(true);await configuredLateArchiveAbort();return;}if(process.argv.includes('--configured-archive-source')){await configuredArchiveSource();return;}if(process.argv.includes('--configured-shared-archive')){await sharedConfiguredArchive();return;}if(process.argv.includes('--configured-supplements-late')){await replay(0,true,'','supplements-late');return;}if(process.argv.includes('--configured-supplements')){await replay(0,true,'','supplements-ok');await replay(0,true,'','supplements-failed');await replay(0,true,'','supplements-inflight');await replay(0,true,'','supplements-late');return;}if(process.argv.includes('--omitted-order')){await replay(0,true,'','omitted');return;}if(process.argv.includes('--configured-orders')){for(const m of ['unsupported','stale-order','approved','hidden','omitted'])await replay(0,true,'',m);return;}if(process.argv.includes('--configured-archive-gzip')){for(const variant of ['gzip-race','gzip-single-race','gzip-stable','gzip-legacy'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive-race')){for(const variant of ['foreign-timeline','foreign-campaign','mirror','both','stable'])await replay(0,true,'','archive-race-'+variant);return;}if(process.argv.includes('--configured-archive')){await replay(0,true,'','archive');return;}if(process.argv.includes('--civic-only')){for(const m of ['approved','rejected','hidden','changed'])await replay(0,true,'',m);return;}if(process.argv.includes('--budget-only')){for(const n of [7,8])await replay(n,true);return;}if(process.argv.includes('--setup-only')){await replay(0,true,'setup');return;}if(process.argv.includes('--relay-only')){for(const mode of ['absent','trusted','direct','partial'])await replay(0,true,mode);return;}if(process.argv.includes('--configured-only')){for(const t of [2,3,4,5,6])await replay(t,true);return;}if(!process.argv.includes('--partial-only')){for(const t of [2,10,0])await replay(t);await compat();}await relayCannotLandPartial();})().catch(e=>{console.error(e.stack);process.exitCode=1;});

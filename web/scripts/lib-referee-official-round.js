@@ -1,6 +1,15 @@
 'use strict';
 const SONG_SCENARIO='sc-jianyan1-1127-shaosong',SONG_EVENT='rh_che_jia_nanxing';
 const SONG_TITLE='车驾南幸·去就之议',SONG_CHOICE='折中·幸襄邓荆湖';
+// These light fixtures use the exact generated event without building the
+// scenario's complete 50 MB map. Assertions run the event in the game engine.
+function officialSongEvent(){
+  const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+  const file=fs.readFileSync(path.join(__dirname,'../scenarios/shaosong-jianyan-1127.js'),'utf8');
+  const start=file.indexOf('{"id":"'+SONG_EVENT+'"'),end=file.indexOf('},{"id":',start)+1;
+  assert(start>=0&&end>start,'official Song event fixture is missing');
+  return JSON.parse(file.slice(start,end));
+}
 // Self-contained: the local browser fixture serves this exact read-only
 // verifier, and the native runner applies it to the same canonical records.
 function officialRound(a,b,{turn,fromDay,council}){
@@ -88,4 +97,4 @@ function chooseSongCouncil(c,S){
   assert(!pick(receipt.opts.content,n=>n?.tag==='button.iss-choice'),'the original cannot be chosen twice');
   receipt.close('dismiss');shelf.close('dismiss');
 }
-module.exports={SONG_SCENARIO,SONG_EVENT,SONG_TITLE,SONG_CHOICE,officialRound,chooseSongCouncil};
+module.exports={SONG_SCENARIO,SONG_EVENT,SONG_TITLE,SONG_CHOICE,officialSongEvent,officialRound,chooseSongCouncil};

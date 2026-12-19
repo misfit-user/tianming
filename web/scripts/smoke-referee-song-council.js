@@ -5,16 +5,12 @@ const {scripted}=require('./verify-referee-turn-official');
 const {restoreFixture}=require('./smoke-referee-portable-memos');
 const {tick}=require('./lib-storage-read-deadlines');
 const {h,pick,text,load}=require('./smoke-referee-native-edict-archive');
-const {SONG_CHOICE,officialRound,chooseSongCouncil}=require('./lib-referee-official-round');
+const {SONG_CHOICE,officialSongEvent:official,officialRound,chooseSongCouncil}=require('./lib-referee-official-round');
 const {fixedAnswer}=require('./lib-referee-rehearsal-answer');
 const {actualArchiveScreen}=require('./lib-referee-archive-screen');
 const {uiLoader,menu}=require('./smoke-referee-fresh-archive');
 const plain=x=>JSON.parse(JSON.stringify(x)),noop=()=>{};
 const id='rh_che_jia_nanxing',sid='sc-jianyan1-1127-shaosong';
-function official(){
-  const file=fs.readFileSync(path.join(__dirname,'../scenarios/shaosong-jianyan-1127.js'),'utf8'),start=file.indexOf('{"id":"'+id+'"'),end=file.indexOf('},{"id":',start)+1;
-  assert(start>=0&&end>start);return JSON.parse(file.slice(start,end));
-}
 async function reopenThroughOriginalControls(old,before,witness){
   const fresh=await menu(old,{scenarioId:sid,actorId:'char_jianyan1_01',actorName:'赵构'});
   const {c,B,db}=fresh,oldRequests=old.asks();

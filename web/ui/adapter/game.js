@@ -170,6 +170,8 @@ async function advance({ court = false } = {}) {
   if (w.TM?.Endturn?.SaveReconcile?.archiveWritesBlocked?.())
     throw new Error('此窗的旧卷只可核读。请先启封最新自动封存，再发起推演。');
   if (g.busy) throw new Error('推演进行中');
+  const council=w.TM?.Referee?.Turn?.originalCouncilGate?.(g,true);
+  if(council)throw new Error(council.reason);
   if (!(w.P && w.P.ai && w.P.ai.key)) {
     bus.emit('kernel:toast', { text: '未设置 AI 密钥，不能推演' });
     throw Object.assign(new Error('未设置 AI 密钥'), { shown: true });   // 已提示过，调用方不必再报
@@ -734,7 +736,7 @@ const refereeConfigured = {
     return {
       current,ready:request.ready,reason:request.reason,deviceSetup:request.deviceSetup===true,
       primaryOrigin:request.primaryOrigin,relayOrigin:request.relayOrigin,wireLimits:request.wireLimits,defaultWireLimit:request.defaultWireLimit,
-      order:request.order,
+      order:request.order,originalCouncil:request.originalCouncil,
       mayPresent:result=>result?.state==='rolled-back'?
         sameAudience()&&port?.takeConfiguredRestoration?.(result)===true:stillHere(),
       async run(signal,wireLimit){

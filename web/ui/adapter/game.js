@@ -754,6 +754,7 @@ const refereeConfigured = {
       current,ready:request.ready,reason:request.reason,deviceSetup:request.deviceSetup===true,
       primaryOrigin:request.primaryOrigin,relayOrigin:request.relayOrigin,wireLimits:request.wireLimits,defaultWireLimit:request.defaultWireLimit,
       order:request.order,originalCouncil:request.originalCouncil,
+      meetingChoice:request.meetingChoice===true?()=>current()&&w.TM?.NPC?.DailyUI?.meetingChoice?.(current):null,
       mayPresent:result=>result?.state==='rolled-back'?
         sameAudience()&&port?.takeConfiguredRestoration?.(result)===true:stillHere(),
       async run(signal,wireLimit){

@@ -8,6 +8,24 @@ export function openConfiguredTurn(game,offer,refresh=()=>{},openDeviceSetup,ope
   let confirmed=false,progress=null,controller=null,stop=false,unsub=[];
   const done=()=>unsub.splice(0).forEach(off=>off());
   const ready=offer.ready===true;
+  const meeting=offer.meetingChoice?.();
+  const meetingStatus=meeting?h('p', { role:'status' }):null;
+  const meetingOptions=meeting?h('div',
+    h('h3','现场交流'), h('p',[meeting.place,meeting.other,meeting.topic].filter(Boolean).join(' · ')),
+    meeting.question?h('p',meeting.question):null,
+    meeting.heard?h('p','对方现场所言：'+meeting.heard):null,
+    meeting.choices.map(choice=>h('button',{type:'button',onclick:()=>{
+      if(sheet.closing||!offer.current())return;
+      if(!meeting.submit(choice.value)){
+        meetingStatus.textContent='现场原案已经变化或不可办理，请合卷后重新核对。';
+        return;
+      }
+      sheet.close('meeting-choice');
+      bus.emit('game:changed',{what:'daily-meeting'});
+      bus.emit('kernel:toast',{text:'现场发言已提交。仍未开始裁判；要推演请重新打开确认卷。'});
+      refresh();
+    }},choice.label)),
+    meetingStatus):null;
   const limits=Array.isArray(offer.wireLimits)?offer.wireLimits:[];
   let wireLimit=offer.defaultWireLimit;
   const limitInput=ready?h('label','本回合最多尝试发送 ',
@@ -26,6 +44,7 @@ export function openConfiguredTurn(game,offer,refresh=()=>{},openDeviceSetup,ope
       limitInput,ready?h('p','重试和经中转重新发送也计入；次数不是实际费用。超过上限前若仍未核完，本回合不提交。'):null,
       h('p','只确认这一回，不换时序，不改默认推演方式。未成也不会自动改走普通推演。'),
       ready?null:h('p',offer.reason||'此时不能试办。'),
+      meetingOptions,
       offer.originalCouncil==='awaiting-choice'&&typeof openPolitics==='function'?h('button',{type:'button',onclick:()=>{
         if(sheet.closing||!offer.current())return;
         sheet.close('original-council');openPolitics();

@@ -64,6 +64,50 @@
     var regions = Array.isArray(map && map.regions) ? map.regions.filter(function (r) { return r && (ids.indexOf(String(r.id)) >= 0 || r.public === true || r.visibility === 'public'); }) : [];
     return regions.length ? regions : ids.map(function (id) { return { id: id, name: id }; });
   }
+  var meetingDiscussionChoices = {
+    discuss: [['explain', '解释要点'], ['question', '先问对方理解'], ['counter', '提出不同看法']],
+    discuss_response: [['answer', '说明自己的理解'], ['uncertain', '说明尚未确认'], ['counter', '提出不同看法']]
+  };
+  // NewUI can present only the currently due, physically present original
+  // choice, not the legacy all-activities panel or another character's notes.
+  function meetingChoice(ownView) {
+    if (typeof ownView !== 'function' || !ownView() || !D()) return null;
+    var g = root.GM, pref = root.P, gen = root._tmLoadGen || 0;
+    var lease = NPC.ActionLedger.capture();
+    function read() {
+      if (g !== root.GM || pref !== root.P || gen !== (root._tmLoadGen || 0) ||
+          !ownView() || !NPC.ActionLedger.current(lease) || g.busy || g._endTurnBusy || g._endTurnCommitPending) return null;
+      var pending = NPC.Meetings?.pendingPlayerChoice?.(), actor = pending && player();
+      if (!actor || actor.id !== pending.actorId) return null;
+      var plan = D().get(pending.planId), view = plan && D().view(plan, actor), m = view?.meeting, d = m?.discussion;
+      if (!d || pending.phase !== view.nextPhase || !Object.hasOwn(meetingDiscussionChoices,pending.phase)) return null;
+      var topic = D().topicInfo?.(d.topicId);
+      var other = who(pending.phase === 'discuss' ? view.targetId : view.actorId);
+      var summary = { topic: topic?.title || '', question: d.question || '', heard: d.heardContent || '',
+        place: m.locationName || m.locationId || '', other: other };
+      var stamp = JSON.stringify([view.revision,view.termsVersion,m.version,m.status,pending.phase,view.actorId,view.targetId,summary]);
+      return { plan: plan, actor: actor, phase: pending.phase, summary: summary, stamp: stamp };
+    }
+    var initial = read();
+    if (!initial) return null;
+    var options = meetingDiscussionChoices[initial.phase];
+    var consumed = false;
+    return Object.assign(initial.summary, {
+      choices: options.map(function (x) { return { value: x[0], label: x[1] }; }),
+      submit: function (value) {
+        var live = !consumed && read();
+        if (!live || live.plan !== initial.plan || live.actor !== initial.actor || live.stamp !== initial.stamp ||
+            !options.some(function (x) { return x[0] === value; })) return false;
+        var key = D().ticket(live.actor,{planId:live.plan.id,phase:live.phase});
+        if (!key) return false;
+        var result = D().submitHuman(key,live.phase === 'discuss' ? { exchangeChoice: value } : { response: value });
+        if (!/^(submitted|completed)$/.test(result.outcome)) return false;
+        consumed = true;
+        if (NPC.LocalAI) NPC.LocalAI.wake('response', result);
+        return true;
+      }
+    });
+  }
   function activityCard(p, ch, materials) {
     var v = D().view(p, ch); if (!v) return '';
     var label = v.kind === 'greeting' ? '通问' : v.kind === 'introduction' ? '引见' : v.kind === 'meeting' ? '约见' : v.kind === 'consultation' ? '请益/切磋' : '协助';
@@ -100,8 +144,7 @@
       var options = choices[v.nextPhase] || [];
       if (v.kind === 'greeting' && v.nextPhase === 'respond') options = [['warm', '关切答复'], ['brief', '简短答复'], ['reject', '婉拒继续往来'], ['defer', '延期答复']];
       if (v.kind === 'meeting' && v.nextPhase === 'respond') options = [['accept', '接受约见'], ['reject', '婉拒约见'], ['defer', '建议改期']];
-      if (v.kind === 'meeting' && v.nextPhase === 'discuss') options = [['explain', '解释要点'], ['question', '先问对方理解'], ['counter', '提出不同看法']];
-      if (v.kind === 'meeting' && v.nextPhase === 'discuss_response') options = [['answer', '说明自己的理解'], ['uncertain', '说明尚未确认'], ['counter', '提出不同看法']];
+      if (v.kind === 'meeting') options = meetingDiscussionChoices[v.nextPhase] || options;
       if (v.kind === 'consultation' && v.nextPhase === 'respond') options = [['accept', '接受请益'], ['brief', '只作简短切磋'], ['reject', '暂不方便'], ['defer', '改日再议']];
       if (v.kind === 'consultation' && v.nextPhase === 'perform') options = [['explain', '解释要点'], ['question', '先问对方理解'], ['counter', '提出不同看法']];
       if (v.kind === 'consultation' && v.nextPhase === 'question_answer') options = choices.question_answer;
@@ -188,5 +231,5 @@
     var item = panel && Array.from(panel.querySelectorAll('[data-daily-plan]')).find(function (el) { return el.dataset.dailyPlan === planId; });
     if (item) item.scrollIntoView({ block: 'center' });
   }
-  NPC.DailyUI = { render: render, open: open, letterCard: letterCard, close: function () { if (D()) D().revokeTickets(); } };
+  NPC.DailyUI = { render: render, open: open, letterCard: letterCard, meetingChoice: meetingChoice, close: function () { if (D()) D().revokeTickets(); } };
 })(typeof window !== 'undefined' ? window : globalThis);

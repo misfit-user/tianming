@@ -2271,6 +2271,83 @@ async function run(mode){
        const {distinctVol}=compile('ui/adapter/select.js',{},'{distinctVol}');
        const arc=compile('ui/adapter/archive.js',{turnTag:String,distinctVol},'{catalog}');
        const rows=()=>arc.catalog().filter(x=>x.type==='原奏廷议实录');
+       const dues=()=>arc.catalog().filter(x=>x.type==='原奏复评到期');
+       async function originalDue(signed){
+         const enabled=!mode.endsWith('manual'),limited=mode.endsWith('late-source');
+         const due=signed.followUpTurn,day=(due-1)*30;
+         const main=()=>live().tinyi.followUpQueue.find(e=>e.topicId===signed.track);
+         const count=()=>live().tinyi.followUpQueue.filter(e=>e.topicId===signed.track).length;
+         const prev=T.now(live()),awaiting=[];
+         // The signature fixture used a synthetic configured primary. The
+         // following ordinary day-only segment intentionally has no provider
+         // preference, including legacy optional faction inference.
+         Object.assign(c.P.ai,{key:'',url:'',model:''});c.localStorage.removeItem('tm_api');
+         // The Node DOM doesn't parse modal HTML. Keep the genuine history
+         // events and exercise a fixed, named existing choice when it appears.
+         c.openGenericModal=(title,html)=>{if(title==='历史事件')awaiting.push(html);};
+         c.closeModal=no;
+         function finishHistory(){
+           for(const html of awaiting.splice(0)){
+             const found=html.match(/applyEventBranch\('([^']+)', 0\)/);
+             if(found)c.applyEventBranch(found[1],0);
+           }
+           const original=c.readRefereeSongCouncil?.();
+           if(original?.choices?.length&&!original.receipt){
+             const r=c.chooseRefereeSongCouncil(original.choices[0].index);
+             assert(r?.ok,'actual original event stays playable during the offline day progression');
+           }
+         }
+         assert.equal(due,signed.turn+(mode.includes('-review-follow')?1:6),
+           'actual recorded delay; the original shipped interval is tested at six months');
+         assert.equal(dues().length,0);assert(count()===1&&main());
+         const ordinary=c._ty3_enqueueTinyiFollowUp({topicId:'ordinary-court-control',topic:'不相干普通廷议',
+           grade:'A',sealStatus:'issued',dueTurn:due});
+         assert.equal(ordinary.dueTurn,due);
+         for(let d=prev+1;d<day;d++){
+           const tick=await K.stepDay(live(),{silent:true,hasKey:false});
+           assert(tick.ok,JSON.stringify([d,tick.reason]));
+           finishHistory();
+         }
+         assert.equal(live().turn,due-1);assert.equal(dues().length,0);
+         assert(!main()._nativeOpeningCourtFollowReached);
+         if(limited){
+           m(live()).accessPolicy='ruler';
+           delete main()._nativeOpeningCourtFollowUp; // Old locally recorded receipt still identifies this track.
+         }
+         const tick=await K.stepDay(live(),{silent:true,hasKey:false,skipMonthly:!enabled});assert(tick.ok);
+         if(!enabled)assert((await K.runMonthlySettlement(live(),{silent:true})).ok);
+         else assert(tick.monthlyRan);
+         assert.equal(T.now(live()),day);assert.equal(live().turn,due);
+         const ending=()=>live()._turnReport.filter(q=>q?.type==='tinyi_follow_up');
+         const ledger=()=>JSON.stringify([live().partyStrife,live().corruption]);
+         const expected=enabled&&!limited;
+         const all=c._ty3_phase7_runFollowUpQueue();
+         assert.deepEqual(Array.from(all,x=>[x.topicId,x.outcome]),[['ordinary-court-control','fulfilled']],
+           'ordinary unrelated review follows its old result but sealed original is never inferred from grade');
+         assert.equal(count(),1);
+         assert(!ending().some(x=>x.topicId===signed.track));assert(ending().some(x=>x.topicId==='ordinary-court-control'));
+         assert(!(live()._ty3_pendingReviewForPrompt||[]).some(x=>x.topicId===signed.track));
+         const before=ledger();
+         c._ty3_phase7_runFollowUpQueue();assert.equal(ledger(),before);assert.equal(count(),1);
+         assert.equal(dues().length,expected?1:0);
+         if(!expected){
+           assert(!main()._nativeOpeningCourtFollowReached);
+           return console.log('PASS no original day receipt under manual or no-longer-public source; genuine old case still reviews',mode);
+         }
+         const stamp=main()._nativeOpeningCourtFollowReached;assert(stamp&&stamp.day===day&&stamp.seal===signed.seal);
+         assert.equal(dues()[0].when,'第 '+day+' 日');assert(dues()[0].text.includes('尚无可核')&&dues()[0].privateLocal);
+         assert(!dues()[0].text.includes(raw.content.slice(0,13)));
+         desk.borrow(true);assert.equal(dues().length,0);desk.borrow(false);assert.equal(dues().length,1);
+         const row=stage6().find(x=>x.id===signed.seal);
+         row.public=false;assert.equal(dues().length,0);delete row.public;
+         assert(await c.SaveManager.saveToSlot(1));assert(await c.SaveManager.loadFromSlot(1));
+         assert.equal(dues().length,1);assert.deepEqual(main()._nativeOpeningCourtFollowReached,stamp);
+         const copy=c.TM.Referee.PublicHistory.portableWorld(live());
+         assert.equal(copy.tinyi.followUpQueue.find(e=>e.topicId===signed.track)._nativeOpeningCourtFollowUp.copy,true);
+         assert(!copy.tinyi.followUpQueue.find(e=>e.topicId===signed.track)._nativeOpeningCourtFollowReached);
+         assert((await K.stepDay(live(),{silent:true,hasKey:false})).ok);assert.equal(dues().length,1);assert.equal(unexpected,0);
+         return console.log('PASS actual due month records a local unverified execution line and no fabricated grade outcome',mode);
+       }
        assert.equal(rows().length,1);
        assert.match(rows()[0].text,blockedSeal?/用印受阻.+留中.+不作已行/:/用印.+已排后续.+不作已行/);
        assert(!JSON.stringify(rows()).includes(reply));
@@ -2335,6 +2412,14 @@ async function run(mode){
          const seal2=await until(()=>element('ty3-seal-bg'),'actual original review did not reach a fresh signature');
          assert(seal2.innerHTML.includes('_ty3_phase6_doSeal'));
          c.CY._ty3_seal_ctx.roll=.999999;
+         // Exercise the separately signed reissue through the real author
+         // knob before sealing. Its shortened interval stays below the
+         // no-model max; the other positive uses the shipping six months.
+         if(mode.includes('-review-follow')){
+           const src=c.scriptData||c.P;
+           src.engineConstants={...src.engineConstants,tinyiFollowUpDelay:1};
+           assert.equal(c._ty3_getTinyiFollowUpDelay(),1);
+         }
          c._ty3_phase6_doSeal(false);
          const finished=m(live())._nativeOpeningCourtReviewSeal;
          assert(finished&&finished.prior===native.seal);
@@ -2348,10 +2433,12 @@ async function run(mode){
          assert.deepEqual(m(live())._nativeOpeningCourtReviewSeal,finished);
          assert.deepEqual(m(live())._nativeOpeningCourtSeal,native);
          assert.equal(rows().length,1,'the actual prior block is still a fact');assert.equal(unexpected,0);
+         if(mode.includes('-review-follow'))return originalDue(finished);
          const copy=c.TM.Referee.PublicHistory.portableWorld(live());
          assert(!m(copy)._nativeOpeningCourtReviewSeal);assert(!m(copy)._nativeOpeningCourtReview);
          return console.log('PASS actual held original can only be reviewed after a fresh genuine human re-list, re-open and second signature',mode);
        }
+       if(mode.includes('-seal-follow'))return originalDue(native);
        r.status=blockedSeal?'issued':'blocked'; // earlier document, never authoritative on this reopened copy
        assert.equal(rows().length,1);
        const current=stage6()[0],textBefore=rows()[0].text;

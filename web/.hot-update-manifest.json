@@ -3976,8 +3976,8 @@
     },
     {
       "path": "startup-script-phases.json",
-      "sha256": "8265304f1d2fefd490a60dfde27a30ff41d119f3e7af1aac13d2da41c0c81102",
-      "size": 424001
+      "sha256": "5d5ea384d18497a542717cf45314fb85aa45c63c7fa44da03fccf3ea4cfa9c42",
+      "size": 424168
     },
     {
       "path": "styles.css",
@@ -4436,8 +4436,8 @@
     },
     {
       "path": "tm-clock.js",
-      "sha256": "b4614ea1f8219c93ccaa01ae0e1498b0f3b867e65431ce5527c92161a41edbe3",
-      "size": 63030
+      "sha256": "4e5b8b9214c71d0650ead10466a24470ebc18b0f8686efb39231948b4c12e3c5",
+      "size": 63989
     },
     {
       "path": "tm-coastal-raid.js",
@@ -6046,8 +6046,8 @@
     },
     {
       "path": "tm-referee-history.js",
-      "sha256": "45230a90f3dc4ff97c76febc61bfa13fc71fa9faa0f9d6242e1bf62eda3719d1",
-      "size": 66338
+      "sha256": "ca68125195cd49ce3f02d6f65a0f6b3121b9d395bd378abce872e222a43af6c0",
+      "size": 67318
     },
     {
       "path": "tm-referee-intake.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "597c5c84d5826ac683343dc85e31561a712dc5b7f524e4a0f2f2194dffccc728",
+      "sha256": "e9abaeaa7791d3c22604c023dfe187ceb1ecb29d33a475b0fc57e91d350a7471",
       "size": 180109
     },
     {
@@ -6391,8 +6391,8 @@
     },
     {
       "path": "tm-state-snapshot.js",
-      "sha256": "57c22d2ec19196799aa267902f19580ebfa4241131c11e2098d2f43ba563c1a6",
-      "size": 46213
+      "sha256": "42b349a51056b641416d77da0e89429f923a60dfd7bc6e884dc74fc7ef88bb78",
+      "size": 46472
     },
     {
       "path": "tm-state.js",
@@ -6471,8 +6471,8 @@
     },
     {
       "path": "tm-tinyi-v3-parties.js",
-      "sha256": "02cdfbf8a69d011d92a02900c652409dc53400baba61070c642bb9c99eab660c",
-      "size": 72270
+      "sha256": "1cd3275ae3f1b2a9ff948ee6439e6f4ca51470fb22265d3c682b009da5ed02f3",
+      "size": 72535
     },
     {
       "path": "tm-tinyi-v3-persona.js",
@@ -6486,8 +6486,8 @@
     },
     {
       "path": "tm-tinyi-v3.js",
-      "sha256": "ad3e5c8b8beb913cd9d8deb2e6fb12be9106375809ced2a3bc8c0d0dba2172ca",
-      "size": 168720
+      "sha256": "fd3d2b8d548068313e985ff01305c061006700e5e67016f1332b8c4d69b3f523",
+      "size": 173453
     },
     {
       "path": "tm-topbar-vars.js",
@@ -6641,8 +6641,8 @@
     },
     {
       "path": "ui/adapter/archive.js",
-      "sha256": "95f0940982bfa0ea962b0717d1d07515bb2d68e4ef64ae7ba8174051ad55717f",
-      "size": 18508
+      "sha256": "519aa0fd64fc347832226ca9ea930d9ba821dc2122a3b95746978bbb71a6c3d1",
+      "size": 18813
     },
     {
       "path": "ui/adapter/army.js",

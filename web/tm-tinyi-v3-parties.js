@@ -366,7 +366,7 @@ function _ty3_isReviewableEdict(e) {
 }
 
 function _ty3_phase7_reviewFollowUp(entry) {
-  if (!entry) return null;
+  if (!entry||typeof _ty3IdentifiesOriginalCourtFollowUp==='function'&&_ty3IdentifiesOriginalCourtFollowUp(GM,entry)) return null;
   var grade = entry.grade || 'C';
   var sourceParty = entry.sourceParty || '';
   var opposers = _ty3_normalizePartyNames(entry.opposingParties || []);
@@ -456,6 +456,10 @@ function _ty3_phase7_runFollowUpQueue() {
   GM.tinyi.followUpQueue.forEach(function(entry) {
     if (!entry || (entry.dueTurn || 0) > now) {
       if (entry) remaining.push(entry);
+      return;
+    }
+    if(typeof _ty3IdentifiesOriginalCourtFollowUp==='function'&&_ty3IdentifiesOriginalCourtFollowUp(GM,entry)){
+      remaining.push(entry);
       return;
     }
     var summary = _ty3_phase7_reviewFollowUp(entry);

@@ -429,6 +429,10 @@
       const review=opening?._nativeOpeningCourtReview,finish=opening?._nativeOpeningCourtReviewSeal;
       if(review?.schema===1)add('song-court-review',review,review.turn);
       if(finish?.schema===1)add('song-court-review-seal',finish,finish.turn);
+      for(const e of Array.isArray(g.tinyi?.followUpQueue)?g.tinyi.followUpQueue:[]){
+        const follow=e?._nativeOpeningCourtFollowReached;
+        if(follow?.schema===1&&follow.track===e.topicId)add('song-court-follow-up',follow,follow.dueTurn);
+      }
     }
     for(const t of Array.isArray(g._edictTracker)?g._edictTracker:[]){
       const a=t?._nativeDayOfficeAnnal;

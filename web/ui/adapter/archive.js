@@ -203,6 +203,9 @@ export function catalog() {
   const originalCourt=fn('_ty3ReadOriginalCourtAnnal')?.(g);
   if(originalCourt)push({id:originalCourt.id,cat:'biannian',sub:'chronicle',turn:originalCourt.turn,seq:originalCourt.day,
     when:'第 '+originalCourt.day+' 日',type:'原奏廷议实录',title:'绍宋原奏实封',body:originalCourt.text,text:originalCourt.text,privateLocal:true});
+  const courtDue=fn('_ty3ReadOriginalCourtDue')?.(g);
+  if(courtDue)push({id:courtDue.id,cat:'biannian',sub:'chronicle',turn:courtDue.turn,seq:courtDue.day,
+    when:'第 '+courtDue.day+' 日',type:'原奏复评到期',title:'候查原施行凭',body:courtDue.text,text:courtDue.text,privateLocal:true});
   // The original connected court archive projects the retained day record
   // from its source, not an unguarded copy of case contents in _chronicle.
   for(const row of w.TM?.Timeline?.readConfiguredDayRulingAnnals?.(g)||[]){

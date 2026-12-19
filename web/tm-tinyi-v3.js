@@ -2730,6 +2730,7 @@ function _ty3TakeOriginalCourtSeal(ctx,bg) {
     if(seal.status==='blocked'&&follow)return;
     const record=Object.freeze({...s.admission,seal:r.id,track:r.chaoyiTrackId,status:r.status,grade:r.grade,
       decision:r.decisionMode,followUpTurn:follow?.dueTurn??null});
+    if(follow)follow._nativeOpeningCourtFollowUp={paper:fresh.paper.id,seal:r.id,track:r.chaoyiTrackId};
     if(s.review){
       const finished=Object.freeze({...record,prior:s.review.prior});
       r._nativeOpeningCourtReviewSeal=finished;
@@ -2828,6 +2829,66 @@ function _ty3ReadOriginalCourtAnnal(g) {
   return {id:'native-court-seal-'+seal.seal,turn:seal.turn,day:seal.day,
     text:seal.status==='blocked'?'原奏廷议用印受阻，当时留中；不作已行。':
       '原奏廷议已用印，当时已排后续复评；不作已行。'};
+}
+// The signed paper admits an agenda, not evidence of policy execution.
+function _ty3IdentifiesOriginalCourtFollowUp(g,entry){
+  if(g.sid!=='sc-jianyan1-1127-shaosong'||!entry)return false;
+  if(entry._nativeOpeningCourtFollowUp?.paper===_ty3OriginalCourtMemorial)return true;
+  return (g.memorials||[]).some(p=>p?.id===_ty3OriginalCourtMemorial&&[p._nativeOpeningCourtSeal,p._nativeOpeningCourtReviewSeal]
+    .some(a=>['issued','reissued'].includes(a?.status)&&a.track===entry.topicId&&a.turn===entry.turn));
+}
+function _ty3OriginalCourtFollowBasis(g){
+  const H=TM.Referee?.PublicHistory,proof=_ty3ReadOriginalCourtAnnal(g);
+  if(!proof||window.__newui?.game?.perspective?.()?.previewing!==false||TM.RefereeRehearsalStorage?.name||
+     TM.Endturn?.SaveReconcile?.archiveWritesBlocked?.())return null;
+  const p=(g.memorials||[]).find(q=>q?.id===_ty3OriginalCourtMemorial);
+  const a=p?._nativeOpeningCourtReviewSeal||p?._nativeOpeningCourtSeal;
+  if(!a||!['issued','reissued'].includes(a.status)||!H.sourceIsUnrestricted(a)||
+     !Number.isSafeInteger(a.followUpTurn)||a.followUpTurn<=a.turn||a.campaign!==g._campaignId)return null;
+  const key=a.status==='reissued'?'_nativeOpeningCourtReviewSeal':'_nativeOpeningCourtSeal';
+  const r=(g._courtRecords||[]).filter(q=>q?.id===a.seal),c=r[0];
+  if(r.length!==1||c.source!=='tinyi-stage6'||c.sourceType!=='memorial'||!H.sourceIsUnrestricted(c)||
+     c.status!==a.status||c.sealStatus!==a.status||c.turn!==a.turn||c.chaoyiTrackId!==a.track||
+     JSON.stringify(c[key])!==JSON.stringify(a))return null;
+  if(a.status==='reissued'){
+    const q=p._nativeOpeningCourtReview,o=p._nativeOpeningCourtReviewOpened,base=p._nativeOpeningCourtSeal;
+    if(!q||!o||a.prior!==base.seal||q.prior!==a.prior||q.track!==a.track||q.paper!==a.paper||q.actor!==a.actor||
+       !H.sourceIsUnrestricted(q)||!H.sourceIsUnrestricted(o)||!Object.keys(o).every(k=>o[k]===a[k])||
+       a.timeline!==g._timelineId&&window.StateSnapshot?.ownsNativeOriginal?.(g,'song-court-review-seal',a,a.turn)!==true)return null;
+  }
+  const list=(g.tinyi?.followUpQueue||[]).filter(x=>x?.topicId===a.track),e=list[0];
+  if(list.length!==1||!H.sourceIsUnrestricted(e)||e.sourceType!=='memorial'||e.topic!==c.topic||
+     e.turn!==a.turn||e.dueTurn!==a.followUpTurn||e.sealStatus!==a.status||e.grade!==a.grade||
+     e.decisionMode!==a.decision||e._nativeOpeningCourtFollowUp&&
+       (e._nativeOpeningCourtFollowUp.copy||e._nativeOpeningCourtFollowUp.seal!==a.seal||
+         e._nativeOpeningCourtFollowUp.track!==a.track||e._nativeOpeningCourtFollowUp.paper!==a.paper))return null;
+  return {p,a,c,e};
+}
+function _ty3RecordNativeOriginalCourtDue(g,prior,day,month){
+  if(g!==GM||!TM.Clock?.isClosingNativeCourtFollow?.(g,prior,day,month))return false;
+  const x=_ty3OriginalCourtFollowBasis(g),a=x?.a;
+  if(!a||a.followUpTurn!==g.turn||x.e._nativeOpeningCourtFollowReached||x.c._nativeOpeningCourtFollowReached||
+     !Object.isExtensible(x.e)||!Object.isExtensible(x.c))return false;
+  const mark=Object.freeze({schema:1,kind:'due-unverified',paper:a.paper,seal:a.seal,track:a.track,
+    dueTurn:a.followUpTurn,prior,day,month,campaign:g._campaignId,timeline:g._timelineId,actor:a.actor,faction:a.faction});
+  x.e._nativeOpeningCourtFollowReached=mark;
+  x.c._nativeOpeningCourtFollowReached=mark;
+  return true;
+}
+function _ty3ReadOriginalCourtDue(g){
+  if(g!==GM||g._clockMonthlyBusy||g.busy||g._endTurnBusy||g._loadHydrationPending||window._tmActiveLoadTransaction)return null;
+  const x=_ty3OriginalCourtFollowBasis(g),a=x?.a,b=x?.e._nativeOpeningCourtFollowReached;
+  if(!a||b?.schema!==1||b.kind!=='due-unverified'||!TM.Referee.PublicHistory.sourceIsUnrestricted(b)||
+     b.paper!==a.paper||b.seal!==a.seal||b.track!==a.track||b.actor!==a.actor||b.faction!==a.faction||
+     b.dueTurn!==a.followUpTurn||b.prior+1!==b.dueTurn||b.dueTurn>g.turn||b.campaign!==g._campaignId||
+     !Number.isSafeInteger(b.day)||b.day>g.clock?.lastMonthlyDay||
+     JSON.stringify(x.c._nativeOpeningCourtFollowReached)!==JSON.stringify(b)||
+     b.timeline!==g._timelineId&&window.StateSnapshot?.ownsNativeOriginal?.(g,'song-court-follow-up',b,b.dueTurn)!==true)return null;
+  const k='monthly:'+b.prior+':'+b.day,m=g._tmTime?.receipts?.[k];
+  if(m?.id!==k||m.fromTurn!==b.prior||m.toTurn!==b.dueTurn||m.days!==30||m.fromDay!==b.day||m.toDay!==b.day||
+     b.month!==JSON.stringify([k,b.prior,b.dueTurn,b.day,b.day,30,b.day-30]))return null;
+  return {id:'native-court-follow-up-'+b.seal,day:b.day,turn:b.dueTurn,
+    text:'原奏复评已届期；本案尚无可核的原施行回执，不能记作落实或未落实。'};
 }
 var TY3_HAREM_TITLE_RE = /(皇后|贵妃|淑妃|德妃|贤妃|妃|嫔|才人|选侍|淑人|常在|答应|宫人|乳母|奉圣夫人|国夫人|郡夫人|县君|乡君|公主|郡主|县主|太后|太妃|王妃)/;
 function _ty3_isHaremTitle(title) {

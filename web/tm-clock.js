@@ -631,7 +631,12 @@
     return !!(x&&_tickBusy&&G===_gm()&&x.game===G&&x.day===day&&day===_nowDay(G)&&x.gen===_loadGen());
   }
   // This evidence lives only during the original synchronous levy write.
-  const _nativeTaxRequests=new WeakMap();
+  const _nativeTaxRequests=new WeakMap(),_nativeCourtFollowCloses=new WeakMap();
+  function isClosingNativeCourtFollow(G,prior,day,month){
+    const x=_nativeCourtFollowCloses.get(G);
+    return !!(x&&G===_gm()&&_monthlyBusy&&G._clockMonthlyBusy&&x.prior===prior&&x.day===day&&x.month===month&&
+      configuredMonthlyReceipt(G)===month);
+  }
   function nativeTaxAssessmentStart(G,request) {
     const proof=request&&_nativeTaxRequests.get(request);
     if(!proof||G!==proof.game||G!==_gm()||proof.generation!==_loadGen()||
@@ -807,6 +812,15 @@
         try { landMonth?.seal(configuredMonthlyReceipt(G),levied); }
         catch (_) { /* No estimated or partial local receipt; keep the ordinary month. */ }
         _nativeMonthDebts.delete(G); // Only a successful original boundary may release the in-memory fallback guard.
+        // Source readers can now inspect the completed original world. There
+        // is no await here; the native month still owns its synchronous lock.
+        if(G.sid==='sc-jianyan1-1127-shaosong'){
+          const month=configuredMonthlyReceipt(G),idx={prior:debt.prior.turn,day:debt.day,month};
+          _nativeCourtFollowCloses.set(G,idx);
+          try { global._ty3RecordNativeOriginalCourtDue?.(G,idx.prior,idx.day,month); }
+          catch (_) { /* The original month never treats attendance as implementation. */ }
+          finally { _nativeCourtFollowCloses.delete(G); }
+        }
       }
 
       delete G._clockMonthlyBusy; // arch-ok TM.Clock clears monthly barrier lock
@@ -1304,6 +1318,7 @@
     runMonthlySettlement: runMonthlySettlement,
     takeNativeOfficeArrival: takeNativeOfficeArrival,
     nativeMonthPending: nativeMonthPending,nativeTaxAssessmentStart:nativeTaxAssessmentStart,ownsNativeLetterDay:ownsNativeLetterDay,
+    isClosingNativeCourtFollow:isClosingNativeCourtFollow,
     getInferenceWindow: getInferenceWindow,
     captureInferenceWindow: captureInferenceWindow,
     humanScheduleDay: humanScheduleDay,

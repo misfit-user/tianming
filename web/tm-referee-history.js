@@ -854,7 +854,24 @@
     if(rows(out?._pendingTinyiTopics).some(q=>q?._nativeOpeningCourtReview))
       out={...out,_pendingTinyiTopics:out._pendingTinyiTopics.filter(q=>!q?._nativeOpeningCourtReview)};
     if(rows(out?.memorials).some(localCourt))out={...out,memorials:out.memorials.map(stripCourt)};
-    if(rows(out?._courtRecords).some(localCourt))out={...out,_courtRecords:out._courtRecords.map(stripCourt)};
+    if(rows(out?._courtRecords).some(r=>localCourt(r)||r?._nativeOpeningCourtFollowReached))
+      out={...out,_courtRecords:out._courtRecords.map(r=>{
+        const base=stripCourt(r);
+        if(!base?._nativeOpeningCourtFollowReached)return base;
+        const {_nativeOpeningCourtFollowReached,...ordinary}=base;
+        return ordinary;
+      })};
+    const followPaper=rows(g?.memorials).find(p=>p?.id==='mem_jianyan_huangpan_wangbo_xingdong');
+    const specialFollow=e=>e?._nativeOpeningCourtFollowUp?.paper||
+      ([followPaper?._nativeOpeningCourtSeal,followPaper?._nativeOpeningCourtReviewSeal]
+       .some(a=>['issued','reissued'].includes(a?.status)&&a.track===e?.topicId&&a.turn===e?.turn)?followPaper.id:null);
+    if(rows(out?.tinyi?.followUpQueue).some(specialFollow))
+      out={...out,tinyi:{...out.tinyi,followUpQueue:out.tinyi.followUpQueue.map(e=>{
+        const paper=specialFollow(e);
+        if(!paper)return e;
+        const {_nativeOpeningCourtFollowReached,...ordinary}=e;
+        return {...ordinary,_nativeOpeningCourtFollowUp:{paper,copy:true}};
+      })}};
     if(rows(out?.edicts).some(e=>e?._refereeSongTravelOrigin)){
       out={...out,edicts:out.edicts.map(e=>{
         if(!e?._refereeSongTravelOrigin)return e;

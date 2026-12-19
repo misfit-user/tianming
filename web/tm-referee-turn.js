@@ -356,14 +356,13 @@
       .map(x=>TM.Timeline.readPublicCaseReview(g,turn,x)).filter(Boolean);
     return facts.length?facts:null;
   }
-  function publicCarryFacts(g,turn){
+  function publicCarryEvidence(g,turn){
     if(turn!==g?.turn-1||!g._refereePublicCarry)return null;
     const memo=memoForTurn(g,turn);
     if(!memo||memo.type!=='turn'||['private','secret','hidden','_hidden','isHidden','_secret','screened'].some(k=>memo[k])||
        memo.public===false||memo.visibility!==undefined&&memo.visibility!=='public'||memo.audience!==undefined&&memo.audience!=='public'||
        memo._refereeCloseout.publicCarry!==JSON.stringify(g._refereePublicCarry))return null;
-    const facts=R.Intake.publicCarrySources(g).map(x=>x.fact);
-    return facts.length?Object.freeze(facts):null;
+    return R.Intake.publicCarrySources(g);
   }
   function playerCloseout(g,turn){
     if(turn!==g?.turn-1)return null;
@@ -701,6 +700,6 @@
     return start({signal},port);
   }
   R.LessonLimit=Object.freeze({key:lessonPref,def:lessonDefault,max:lessonMax,parse:parseLessonLimit,request:lessonLimitRequest,read:lessonLimit,set:setLessonLimit,room:lessonRoom});
-  R.Turn = {start:options=>start(options),startOffline,readiness,originalCouncilGate,claim, bind, isTrial, current, run, mainResult, publicRefs, dispatchId, ownsOriginalCourier, holdsUnverifiedCourier, settleOriginalCourier, settleOriginalRecall, openCourierReplyCues, takeCourierReplyCue, settleCourierReply, takeCourierReplyLanding, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicReviewFacts, publicCarryFacts,
+  R.Turn = {start:options=>start(options),startOffline,readiness,originalCouncilGate,claim, bind, isTrial, current, run, mainResult, publicRefs, dispatchId, ownsOriginalCourier, holdsUnverifiedCourier, settleOriginalCourier, settleOriginalRecall, openCourierReplyCues, takeCourierReplyCue, settleCourierReply, takeCourierReplyLanding, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicReviewFacts, publicCarryEvidence,
     captureDrafts, restoreDraftFields, assertNoDrafts};
 })(typeof window !== 'undefined' ? window : globalThis);

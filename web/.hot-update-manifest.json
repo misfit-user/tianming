@@ -6051,8 +6051,8 @@
     },
     {
       "path": "tm-referee-intake.js",
-      "sha256": "0bc6ee9434f55d71ebcf44fafac40b113c152ffa405ba17aefb3488ab97e5453",
-      "size": 48400
+      "sha256": "dc49dba4eeadaf6476a5c0604bb9656646a225c1f6e053711e3367e8c2486b08",
+      "size": 48482
     },
     {
       "path": "tm-referee-journal.js",
@@ -6076,13 +6076,13 @@
     },
     {
       "path": "tm-referee-rehearsal.js",
-      "sha256": "b010a51a142faa891f6a65b1c627a095fc80d2a34a7153a1be05edb16aa14e9e",
-      "size": 33573
+      "sha256": "644297d2aeb341c303cb5faddfe66fa8da8a9b8b2346e92c6d655a193423dbd4",
+      "size": 35407
     },
     {
       "path": "tm-referee-turn.js",
-      "sha256": "b5054c1fe6472a0fd296c7222efc2be14f000bac01e305844e1107790b2898ae",
-      "size": 42703
+      "sha256": "9b1f4ccb885067cc7ef23bee44117935c673321dbbcabe2b15959201d84972af",
+      "size": 42638
     },
     {
       "path": "tm-referee-write-affinity.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "566c55706c6f4a83786f511767df0d3120e9579fe8b7575316769b114c53b958",
+      "sha256": "536db7de6c38e6072f512dd7ed92aa56c6a68d3bb24e3548df3e510f2c9deec1",
       "size": 180102
     },
     {
@@ -6716,8 +6716,8 @@
     },
     {
       "path": "ui/adapter/game.js",
-      "sha256": "bdb13ae43a4043e4722b0935b8b21abd768085d6bd5ddd8cee0f093c215f1b10",
-      "size": 38857
+      "sha256": "628d818e8b5a8712d82b678d0b0d2c2aa5179f2599a9b0a421c5c3797b58ebbb",
+      "size": 39204
     },
     {
       "path": "ui/adapter/gongwei.js",
@@ -7186,8 +7186,8 @@
     },
     {
       "path": "ui/screens/annals.js",
-      "sha256": "ce950f506248d2c464eb3f60bb60fd56d63da68fd65603ca8128738a7730b539",
-      "size": 10365
+      "sha256": "924d6b1103fe49d530f542a7bc5d26e2802a169ce4c21bb5a419ee62b48cdf6e",
+      "size": 10810
     },
     {
       "path": "ui/screens/archive.css",
@@ -7261,8 +7261,8 @@
     },
     {
       "path": "ui/screens/desk.js",
-      "sha256": "4aaa5e8d6cdb45be97fc7526d2db9c7e578a5d03d2c1326006249c61c2ce1906",
-      "size": 129953
+      "sha256": "432f514393d4c7c4fff5e4e2477c9baea0acd5282fca794b4f2b20e08d945aba",
+      "size": 130022
     },
     {
       "path": "ui/screens/docket.css",
@@ -7366,8 +7366,8 @@
     },
     {
       "path": "ui/screens/issues.js",
-      "sha256": "6c229122af87a81eeb8290780bc43bdc9de7adc5cc83341afe19bac829fcebd7",
-      "size": 10928
+      "sha256": "8377915394c8b82db55dd81dd02f481d13c56bcc47a8f23722a75fe290aeeeda",
+      "size": 11982
     },
     {
       "path": "ui/screens/keju.css",

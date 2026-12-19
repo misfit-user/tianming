@@ -689,6 +689,9 @@ const custody = {
   }
 };
 
+for(const event of ['view:changed','game:entered','game:left'])
+  bus.on(event,()=>rehearse()?.invalidateCarryView?.());
+
 const refereeTrial = {
   offered(sid) { return rehearse()?.offered(sid) === true; },
   isWorld() { return !!rehearse()?.partition(); },
@@ -696,7 +699,11 @@ const refereeTrial = {
   worldIdentity() { return w.GM?._campaignId+':'+w.GM?._timelineId; },
   readPublicAnnals(idx,turn) { return perspective().previewing ? null : rehearse()?.readPublicAnnals?.(idx,turn) || null; },
   readPublicReviewAnnals(idx,turn) { return perspective().previewing ? null : rehearse()?.readPublicReviewAnnals?.(idx,turn) || null; },
-  readPublicCarryAnnals(idx,turn) { return perspective().previewing ? null : rehearse()?.readPublicCarryAnnals?.(idx,turn) || null; },
+  readPublicCarryAnnals(idx,turn,withLinks=false) { return perspective().previewing ? null : rehearse()?.readPublicCarryAnnals?.(idx,turn,withLinks) || null; },
+  takeOriginalCarry(token) {
+    const read=!perspective().previewing&&rehearse()?.takeOriginalCarry?.(token);
+    return typeof read==='function'?()=>perspective().previewing?null:read():null;
+  },
   readPublicCourierAnnals(idx,turn,withLinks=false) { return perspective().previewing ? null : rehearse()?.readPublicCourierAnnals?.(idx,turn,withLinks) || null; },
   takeOriginalCourier(token) {
     const locate=!perspective().previewing&&rehearse()?.takeOriginalCourier?.(token);

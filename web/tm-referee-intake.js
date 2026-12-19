@@ -305,7 +305,8 @@
     const entries=issues.map(issue=>['currentIssue:'+issue.id,issue]);
     const retained=publicCarry(g,groups(rows),new Map(entries.map(([key,issue])=>[key,JSON.stringify(issue)])));
     return entries.filter(([key])=>retained.has(key)).map(([key,issue])=>({
-      key,proof:retained.get(key),fact:Object.freeze({title:issue.title,
+      key,anchor:unique(g.currentIssues,'id',issue.id),proof:retained.get(key),description:issue.description,
+      fact:Object.freeze({title:issue.title,
         raisedTurn:Number.isSafeInteger(issue.raisedTurn)&&issue.raisedTurn>=1&&issue.raisedTurn<g.turn?issue.raisedTurn:null})
     }));
   }

@@ -195,5 +195,25 @@ export function createIssues({ game, profile, onConvene, onSecret }) {
     }
   }
 
-  return { open, openOne };
+  function openOriginal(read) {
+    if(typeof read!=='function'||game.perspective?.()?.previewing||!read())return null;
+    const detail=h('div.iss-detail');
+    const off=[];
+    const j=juan({title:'时政原件',note:'公开留案 · 仅供查阅',width:'50rem',height:'min(44rem, 84vh)',content:detail,
+      onClosing:()=>{replaceChildren(detail);off.splice(0).forEach(unsub=>unsub());}});
+    const paint=()=>{
+      if(j.closing)return false;
+      const it=!game.perspective?.()?.previewing&&read();
+      if(!it){j.close('changed');return false;}
+      replaceChildren(detail,h('h4',it.title),
+        it.raisedTurn===null?null:h('p.iss-when','第'+num(it.raisedTurn)+'回合立案'),
+        h('div.iss-desc',it.description),h('small','原案仍待核，不在此卷裁断。'));
+      return true;
+    };
+    for(const ev of ['view:changed','game:entered','game:left'])off.push(game.on(ev,()=>j.close('changed')));
+    for(const ev of ['game:changed','game:advanced'])off.push(game.on(ev,paint));
+    return paint()?j:null;
+  }
+
+  return { open, openOne, openOriginal };
 }

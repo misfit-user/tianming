@@ -1714,7 +1714,8 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
       if(readOnly()||!locate())return;
       leaveDeskScene();
       return lettersPage.openOriginal(locate);
-    } });
+    },
+    onOriginalCarry:read=>readOnly()?null:issues.openOriginal(read) });
   const armyPage = createArmy({ root, game, role, onCourt: (topic) => { if (!readOnly()) courtPage.begin('tinyi', { topic }); }, onFiscal: () => fiscalPage.show(),
     scope: () => (per.tier === 'sovereign' ? null : per.name), locate: (text) => booksDocked() && locatePlace(text), pickOnMap: (d) => startPick(d) });
 

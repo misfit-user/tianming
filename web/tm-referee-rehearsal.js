@@ -309,9 +309,45 @@
     const g=eligiblePublicAnnals(idx,turn);
     try{return g?R.Turn.publicReviewFacts(g,turn):null;}catch(_){return null;}
   }
-  function readPublicCarryAnnals(idx,turn){
+  const carryLinks=new WeakMap();
+  let carryView=0;
+  const invalidateCarryView=()=>{carryView++;};
+  function readPublicCarryAnnals(idx,turn,withLinks=false){
     const g=eligiblePublicAnnals(idx,turn);
-    try{return g?R.Turn.publicCarryFacts(g,turn):null;}catch(_){return null;}
+    if(!g||w._tmActiveLoadTransaction)return null;
+    try{
+      const rows=R.Turn.publicCarryEvidence(g,turn);
+      if(!rows?.length)return null;
+      if(withLinks!==true)return Object.freeze(rows.map(x=>x.fact));
+      const seat=R.Pending.playerSeat(g);
+      return Object.freeze(rows.map(x=>{
+        const token={};
+        carryLinks.set(token,{g,p:w.P,generation:gen(),epoch:epochId,view:carryView,
+          line:g._timelineId,campaign:g._campaignId,actor:seat.a.id,side:seat.f.id,ruler:seat.ruler,worldTurn:g.turn,
+          idx,turn,record:g.shijiHistory[idx],anchor:x.anchor,key:x.key,proof:x.proof});
+        return Object.freeze({...x.fact,token});
+      }));
+    }catch(_){return null;}
+  }
+  function takeOriginalCarry(token){
+    const b=carryLinks.get(token);
+    carryLinks.delete(token);
+    if(!b)return null;
+    // Each read snapshots just the current public original, never a normal
+    // issue selector, connection, or authority to decide this issue.
+    const read=()=>{
+      try{
+        const g=eligiblePublicAnnals(b.idx,b.turn);
+        if(g!==b.g||w.P!==b.p||gen()!==b.generation||epochId!==b.epoch||carryView!==b.view||
+           w._tmActiveLoadTransaction||g._timelineId!==b.line||g._campaignId!==b.campaign||
+           g.turn!==b.worldTurn||g.shijiHistory[b.idx]!==b.record)return null;
+        const seat=R.Pending.playerSeat(g);
+        if(!seat||seat.a.id!==b.actor||seat.f.id!==b.side||seat.ruler!==b.ruler)return null;
+        const rows=R.Turn.publicCarryEvidence(g,b.turn)?.filter(x=>x.anchor===b.anchor&&x.key===b.key&&x.proof===b.proof);
+        return rows?.length===1?Object.freeze({...rows[0].fact,description:rows[0].description}):null;
+      }catch(_){return null;}
+    };
+    return read()?read:null;
   }
   function readPublicCourierAnnals(idx,turn,withLinks=false){
     const g=eligiblePublicAnnals(idx,turn),api=R.Civic?.edictTransit;
@@ -600,5 +636,5 @@
     return typeof current==='function'&&current();
   }
   const changed=()=>{if(session&&!same(session))retire();};
-  R.Rehearsal={authorized,changed,ownsView,readCallLimit,setCallLimit,readWaitLimit,setWaitLimit,readCharsLimit,setCharsLimit,requestOriginalRecall,craftView,prepareCraft,confirmCraft,readCourierReturn,readPublicAnnals,readPublicReviewAnnals,readPublicCarryAnnals,readPublicCourierAnnals,takeOriginalCourier,readPlayerLessons,lessonRemovalPending,prepareLessonRemoval,confirmLessonRemoval,cancelLessonRemoval,stage,offered,begin,expect,constructed,bind,cancelLaunch,isWorld,storageIdentity,partition:()=>partition,state,request,run,recheckStopped,stop,retire};
+  R.Rehearsal={authorized,changed,ownsView,readCallLimit,setCallLimit,readWaitLimit,setWaitLimit,readCharsLimit,setCharsLimit,requestOriginalRecall,craftView,prepareCraft,confirmCraft,readCourierReturn,readPublicAnnals,readPublicReviewAnnals,readPublicCarryAnnals,takeOriginalCarry,invalidateCarryView,readPublicCourierAnnals,takeOriginalCourier,readPlayerLessons,lessonRemovalPending,prepareLessonRemoval,confirmLessonRemoval,cancelLessonRemoval,stage,offered,begin,expect,constructed,bind,cancelLaunch,isWorld,storageIdentity,partition:()=>partition,state,request,run,recheckStopped,stop,retire};
 })(typeof window!=='undefined'?window:globalThis);

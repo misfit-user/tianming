@@ -8,7 +8,7 @@ import { hant } from '../core/hant.js';
 export const EDICT_LABEL = { political: '政令', military: '军令', diplomatic: '外交', economic: '经济', personnel: '人事', other: '其他', pol: '政令', mil: '军令', dip: '外交', eco: '经济', oth: '其他', xinglu: '行止' };
 
 // onArchive(id)：卷尾「入史馆」，在四库总册里打开这一回的史记
-export function openAnnals({ game, profile, idx = null, onArchive, onOriginalCourier }) {
+export function openAnnals({ game, profile, idx = null, onArchive, onOriginalCourier, onOriginalCarry }) {
   const t = profile().annals;
   let cur = game.select.annal(idx);
   const body = h('div.an');
@@ -51,12 +51,20 @@ export function openAnnals({ game, profile, idx = null, onArchive, onOriginalCou
   }
 
   function renderCarry() {
-    const facts=invalidated||!cur?null:game.refereeTrial?.readPublicCarryAnnals?.(cur.idx,cur.turn);
+    const mayOpen=carryOpen&&typeof onOriginalCarry==='function';
+    const facts=invalidated||!cur?null:game.refereeTrial?.readPublicCarryAnnals?.(cur.idx,cur.turn,mayOpen);
     if(!facts?.length){carry.hidden=true;carryOpen=false;replaceChildren(carry);return;}
     carry.hidden=false;
     replaceChildren(carry,carryOpen?
       h('section.an-page',h('h5','本回合公开留案'),
-        h('ul.an-list',facts.map(x=>h('li',x.title+(x.raisedTurn===null?'':'（第 '+x.raisedTurn+' 回合立案）')))),
+        h('ul.an-list',facts.map(x=>h('li',x.title+(x.raisedTurn===null?'':'（第 '+x.raisedTurn+' 回合立案）'),
+          mayOpen&&x.token?h('button.q-yapai',{type:'button',onclick:()=>{
+            if(invalidated||j?.closing)return;
+            const read=game.refereeTrial?.takeOriginalCarry?.(x.token);
+            if(!read){renderCarry();return;}
+            j.close('original-carry');
+            onOriginalCarry(read);
+          }},'查看时政原件'):null))),
         h('small','尚未办结；须按现仍公开的原案再核。')):
       h('button.q-yapai',{type:'button',onclick:()=>{
         if(invalidated||j?.closing)return;

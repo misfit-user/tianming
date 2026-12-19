@@ -249,6 +249,71 @@ async function acknowledged(){
   assert.equal(view(),null,'a portable copy cannot pontificate about the original receipt');
   assert.equal(w.online(),0);
 }
+async function followUp(mode){
+  const f=await opened(),{w,c,g,id,original,notice,view}=f,ack=acknowledgeFixture(f);
+  assert.equal((await run(w)).state,'committed',w.errors.join('\n'));
+  assert(ack.fulfilled());assert.equal(g.turn,2);
+  const history=g.timeline.history.find(x=>x.id===id);
+  const memo=g._aiMemory.find(x=>x._refereeCloseout);
+  if(mode==='resolved')original.status='resolved';
+  if(mode==='private')notice.visibility='private';
+  if(mode==='no-origin')delete memo._refereeCloseout.reviewReads[0].publicOrigin;
+  if(mode==='wrong-origin')memo._refereeCloseout.reviewReads[0].publicOrigin='unrelated-episode';
+  if(mode==='wrong-receipt')history.refereeReviewRead.receipt='r999';
+  if(mode==='duplicate'){
+    memo._refereeCloseout.reviewReads.push(copy(memo._refereeCloseout.reviewReads[0]));
+  }
+  const known=!mode||mode==='revoked',fallback=scripted(c,{});
+  let sent=0,seen=false;
+  const expected='p/2/complaintFollowup/'+encodeURIComponent('complaintFollowup:'+original.id);
+  const generic=()=>({ok:true,text:'按原案收工。',assistant:{role:'assistant',text:'按原案收工。'},stop:'end_turn'});
+  let queue=[];
+  w.hook((conv,opt)=>{try{
+    if(opt.id!=='referee-turn')return fallback.judge(conv,opt);
+    const p=++sent;
+    if(p===1){
+      const input=conv.messages[0].text;
+      assert.equal(input.includes(expected),known,input);
+      assert(!conv.tools.some(t=>t.name==='acknowledgeDueReview'));
+      assert(!input.includes(encodeURIComponent('timeline:'+id))&&!input.includes(view.text));
+      assert.doesNotMatch(JSON.stringify(conv),/未公开案底哨兵/);
+      if(!known){seen=true;return fallback.judge(conv,opt);}
+      const facets=Array.from(input.matchAll(/^- (p\/\S+?\/facet\/\S+)「/gm),m=>m[1]);
+      assert.equal(facets.length,5);
+      queue=[
+        ['inspectMatter',{matter:expected}],
+        ['closeMatter',{matter:expected,account:'已经处置此弹章'}],
+        ['deferMatter',{matter:expected,reason:'只作下期核阅，仍由原机关办'}],
+        ...facets.map(matter=>['closeMatter',{matter,account:'本期无事，因未有实账可核'}])
+      ];
+    }else if(known){
+      const prior=conv.messages.at(-1).results[0];
+      assert.equal(prior.isError===true,p===3,prior.content);
+      if(p===2){
+        assert(prior.content.includes(view.text));
+        assert.match(prior.content,/提醒已签收，不重签、不处置/);
+        assert.doesNotMatch(prior.content.replace(/^【回执 r[1-9][0-9]*】/,''),/未公开案底哨兵|r[1-9][0-9]*】/);
+        if(mode==='revoked')notice.visibility='private';
+      }
+    }
+    if(!known)return fallback.judge(conv,opt);
+    if(!queue.length){seen=true;return generic();}
+    return ask(...queue.shift(),p);
+  }catch(e){w.errors.push(String(e.stack||e));throw e;}});
+  const r=await run(w);
+  assert.equal(r.state,mode==='revoked'?'rolled-back':'committed',w.errors.join('\n'));
+  if(mode==='revoked'){assert.equal(sent,2);assert.equal((await w.db.api.load('slot_0')).turn,2);}
+  else {
+    assert(seen);
+    for(const key of ['autosave','slot_0']){
+      const saved=(await w.db.api.load(key)).gameState.GM;
+      assert.equal(saved.corruption.activeCases.find(x=>x.id===original.id).status,mode==='resolved'?'resolved':'pending');
+      assert(!saved.timeline.pendingReview.some(x=>x.id===id));
+      assert.deepEqual(copy(saved.timeline.history.find(x=>x.id===id).refereeReviewRead),copy(history.refereeReviewRead));
+    }
+  }
+  assert.equal(w.online(),0);
+}
 async function ackFailure(){
   const f=await opened(),{w,id,original}=f, a=acknowledgeFixture(f);
   let saw=false;
@@ -284,6 +349,7 @@ async function main(){
   await changedOnRead();
   await acknowledged();
   await ackFailure();
+  for(const mode of [undefined,"resolved","private","no-origin","wrong-origin","wrong-receipt","duplicate","revoked"])await followUp(mode);
   console.log('PASS real corruption notice to due review to native reference; gated one-time acknowledgment, next-turn suppression and durable rollback; no disposition');
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

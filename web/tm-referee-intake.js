@@ -237,10 +237,21 @@
     for(const evidence of R.Civic?.edictTransit?.waitingTrial?.(trial)||[])
       add({kind:'courierAwait',from:'原驿',keys:[evidence.key],important:true,title:evidence.returned?'已收原回书，仍待承办回报':'官驿已送达，待原回书',evidence});
   }
+  function complaintFollowUps(g,add){
+    for(const row of R.Turn.publicReviewFollowUps(g)){
+      const key='complaintFollowup:'+row.id;
+      add({kind:'complaintFollowup',from:'原弹章',keys:[key],title:'提醒已签收，原弹章仍待决',
+        evidence:{key,proof:row.proof,text:'原公开告状「'+row.title+'」：'+row.text+
+          '。日序 '+row.filedDay+' 核到原提醒；提醒已签收，不重签、不处置原弹章。'}});
+    }
+  }
   function freshEvidence(s){
     const sources=new Map();
     signals(s.g,row=>sources.set(row.evidence.key,row.evidence));
-    if(s.offline)courierSignals(s.trialCtx,row=>sources.set(row.evidence.key,row.evidence));
+    if(s.offline){
+      courierSignals(s.trialCtx,row=>sources.set(row.evidence.key,row.evidence));
+      complaintFollowUps(s.g,row=>sources.set(row.evidence.key,row.evidence));
+    }
     const royal=councilSignal(s.g,s.offline);
     if(royal)sources.set(royal.evidence.key,royal.evidence);
     return sources;
@@ -319,7 +330,7 @@
     // Facets are a checklist, not cases. An original pending judgment or
     // mixed/colliding matter is never part of this player-facing total.
     const publicCases=s.docket.items().filter(item=>
-      ['order','signal','review','courierAwait'].includes(item.kind)&&!s.selected.has(item.id)&&!s.collisions.has(item.id)&&
+      ['order','signal','review','courierAwait','complaintFollowup'].includes(item.kind)&&!s.selected.has(item.id)&&!s.collisions.has(item.id)&&
       s.evidence.get(item.id)?.length);
     if(!publicCases.length)return null;
     const count=state=>publicCases.filter(item=>item.status===state).length;
@@ -355,7 +366,10 @@
     const g=global.GM, pending=g._npcActionState&&g._npcActionState.politicalPending;
     const rows=[],add=row=>rows.push(row);
     signals(g,add);
-    if(offline)courierSignals(trialCtx,add);
+    if(offline){
+      courierSignals(trialCtx,add);
+      complaintFollowUps(g,add);
+    }
     const royal=councilSignal(g,offline);
     if(royal)add(royal);
     (Array.isArray(pending)?pending:[]).forEach(p=>{

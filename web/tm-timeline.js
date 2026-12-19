@@ -437,7 +437,8 @@
     } catch (_e) {
       return null; // 不可存档的数据不能作为事实依据，日拍仍可推进别的期限。
     }
-    return { id: caseId, title: _clip(row.name, 68), text: _clip(notice.text, 300), signature: signature, expireTurn: row.expireTurn };
+    var origin = JSON.stringify([caseId, row.templateId, row.turn, row.expireTurn]);
+    return { id: caseId, title: _clip(row.name, 68), text: _clip(notice.text, 300), signature: signature, expireTurn: row.expireTurn, origin: origin };
   }
 
   function _caseStillPublic(G,entry) {
@@ -510,7 +511,7 @@
       if (!current||current.signature!==r.signature||history.day!==r.day||history.resolvedDay!==r.resolvedDay) return null;
       var stamp={schema:1,turn:G.turn,matter:r.matter,receipt:r.receipt};
       ids.add(r.id);
-      writes.push({history:history,stamp:stamp,proof:{id:r.id,original:_reviewHistoryProof(history),stamp:stamp,day:history.day,resolvedDay:history.resolvedDay}});
+      writes.push({history:history,stamp:stamp,proof:{id:r.id,original:_reviewHistoryProof(history),stamp:stamp,day:history.day,resolvedDay:history.resolvedDay,publicOrigin:current.origin}});
     }
     for (var w of writes) w.history.refereeReviewRead=w.stamp; // arch-ok TM.Timeline notes this original reminder's read receipt
     consumePendingReview(G,{ids:Array.from(ids)});
@@ -544,6 +545,16 @@
         history.day!==archived.day || history.resolvedDay!==archived.resolvedDay ||
         !_publicCaseDeadline(G,history)) return null;
     return {title:history.title,day:history.day,resolvedDay:history.resolvedDay};
+  }
+
+  function readPublicCaseFollowUp(G, turn, archived) {
+    if (turn!==G?.turn-1 || typeof archived?.publicOrigin!=='string' || !readPublicCaseReview(G,turn,archived)) return null;
+    var history=_oneReviewRow(G.timeline.history,archived.id), view=_publicCaseDeadline(G,history);
+    // A reminder on file is not a disposition. Match the already attested
+    // original complaint episode but never expose private case facts.
+    if (!view || view.origin!==archived.publicOrigin) return null;
+    return {id:view.id, title:view.title, text:view.text, filedDay:history.resolvedDay,
+      proof:JSON.stringify([_reviewHistoryProof(history),history.refereeReviewRead,view.signature])};
   }
 
   function scheduleCaseReview(G, caseId, signature, afterDays, matterId) {
@@ -1134,6 +1145,7 @@
     acknowledgeCaseReviews: acknowledgeCaseReviews,
     caseReviewReadsRetained: caseReviewReadsRetained,
     readPublicCaseReview: readPublicCaseReview,
+    readPublicCaseFollowUp: readPublicCaseFollowUp,
     scheduleCaseReview: scheduleCaseReview,
     reschedule: reschedule,
     cancel: cancel,

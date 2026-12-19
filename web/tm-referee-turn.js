@@ -313,7 +313,7 @@
     const memo={turn:ref.turn,type:'turn',priority:'normal',content,text:content,
       _refereeCloseout:{schema:1,campaign:g._campaignId,sources}};
     if(reviewReads.length)memo._refereeCloseout.reviewReads=reviewReads.map(x=>({
-      id:x.id,receipt:x.stamp.receipt,day:x.day,resolvedDay:x.resolvedDay
+      id:x.id,receipt:x.stamp.receipt,day:x.day,resolvedDay:x.resolvedDay,publicOrigin:x.publicOrigin
     }));
     // Independent native closeout witness; never promote a carry box on its own.
     if(carry) memo._refereeCloseout.publicCarry=JSON.stringify(carry);
@@ -342,7 +342,7 @@
     const memo=memoForTurn(g,turn);
     return memo?historicalMemo(g,memo):null;
   }
-  function publicReviewFacts(g,turn){
+  function verifiedReviewRows(g,turn){
     const memo=memoForTurn(g,turn), rows=memo?._refereeCloseout.reviewReads;
     if(!Array.isArray(rows)||!rows.length||rows.length>100||
        ['private','secret','hidden','_hidden','isHidden','_secret','screened'].some(k=>memo[k])||
@@ -352,9 +352,15 @@
       if(valid.has(x?.id))collisions.add(x?.id);
       valid.add(x?.id);
     }
-    const facts=rows.filter(x=>x&&!collisions.has(x.id))
-      .map(x=>TM.Timeline.readPublicCaseReview(g,turn,x)).filter(Boolean);
-    return facts.length?facts:null;
+    return rows.filter(x=>x&&!collisions.has(x.id));
+  }
+  function publicReviewFacts(g,turn){
+    const facts=verifiedReviewRows(g,turn)?.map(x=>TM.Timeline.readPublicCaseReview(g,turn,x)).filter(Boolean);
+    return facts?.length?facts:null;
+  }
+  function publicReviewFollowUps(g){
+    const turn=g?.turn-1;
+    return verifiedReviewRows(g,turn)?.map(x=>TM.Timeline.readPublicCaseFollowUp(g,turn,x)).filter(Boolean)||[];
   }
   function publicCarryEvidence(g,turn){
     if(turn!==g?.turn-1||!g._refereePublicCarry)return null;
@@ -700,6 +706,6 @@
     return start({signal},port);
   }
   R.LessonLimit=Object.freeze({key:lessonPref,def:lessonDefault,max:lessonMax,parse:parseLessonLimit,request:lessonLimitRequest,read:lessonLimit,set:setLessonLimit,room:lessonRoom});
-  R.Turn = {start:options=>start(options),startOffline,readiness,originalCouncilGate,claim, bind, isTrial, current, run, mainResult, publicRefs, dispatchId, ownsOriginalCourier, holdsUnverifiedCourier, settleOriginalCourier, settleOriginalRecall, openCourierReplyCues, takeCourierReplyCue, settleCourierReply, takeCourierReplyLanding, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicReviewFacts, publicCarryEvidence,
+  R.Turn = {start:options=>start(options),startOffline,readiness,originalCouncilGate,claim, bind, isTrial, current, run, mainResult, publicRefs, dispatchId, ownsOriginalCourier, holdsUnverifiedCourier, settleOriginalCourier, settleOriginalRecall, openCourierReplyCues, takeCourierReplyCue, settleCourierReply, takeCourierReplyLanding, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicReviewFacts, publicReviewFollowUps, publicCarryEvidence,
     captureDrafts, restoreDraftFields, assertNoDrafts};
 })(typeof window !== 'undefined' ? window : globalThis);

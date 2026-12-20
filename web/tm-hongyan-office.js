@@ -1519,7 +1519,10 @@ function _settleLettersAndTravel() {
               };
               var _emo = _emoMap[l.letterType] || '敬';
               var _weight = l.urgency === 'extreme' ? 8 : l.urgency === 'urgent' ? 7 : 6;
+              // 签收只属于实际收件人；寄信者的寄出记忆另记，不镜像签收。
               NpcMemorySystem.remember(_rcvCh.name, _memTxt, _emo, _weight, _writer, {
+                characterRef: _rcvCh,
+                _noMirror: true,
                 type: 'dialogue',
                 source: 'witnessed',
                 credibility: 100

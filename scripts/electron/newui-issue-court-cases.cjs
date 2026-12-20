@@ -29,9 +29,22 @@ module.exports = async function({win, check}) {
     })()`, 'not a visible clickable button: ' + (label || scope));
     for (const type of ['mouseDown', 'mouseUp']) win.webContents.sendInputEvent({type, ...point, button:'left', clickCount:1});
   };
-  const press = keyCode => {
-    win.webContents.sendInputEvent({type:'keyDown',keyCode});
-    win.webContents.sendInputEvent({type:'keyUp',keyCode});
+  const press = (keyCode, modifiers = []) => {
+    win.webContents.sendInputEvent({type:'keyDown',keyCode,modifiers});
+    win.webContents.sendInputEvent({type:'keyUp',keyCode,modifiers});
+  };
+  const mirror = async id => {
+    const result = await js(`(() => {
+      const host = document.getElementById(${JSON.stringify(id)});
+      if (!host) return null;
+      const control = host.querySelector('button, input');
+      const s = getComputedStyle(host);
+      control.focus();
+      return { layout: host.getClientRects().length > 0, opacity: s.opacity,
+        pointer: s.pointerEvents, inert: host.inert, aria: host.getAttribute('aria-hidden'),
+        focused: host.contains(document.activeElement), layer: !!host.__tmModalLayer };
+    })()`);
+    assert.deepEqual(result, {layout:true,opacity:'0',pointer:'none',inert:true,aria:'true',focused:false,layer:false}, id);
   };
   const root = path.resolve(__dirname, '../../web');
   const index = fs.readFileSync(path.join(root,'index.html'),'utf8');
@@ -45,6 +58,7 @@ module.exports = async function({win, check}) {
       export { game } from './ui/adapter/game.js';
       export { createCourt } from './ui/screens/court.js';
       export { createIssues } from './ui/screens/issues.js';
+      export { createAudience } from './ui/screens/audience.js';
       export { PROFILES } from './ui/model/identity.js';
       export { installViewport } from './ui/core/viewport.js';
     ` },
@@ -60,7 +74,9 @@ module.exports = async function({win, check}) {
     if (!window.TM_NEW_UI) throw Error('the real NewUI selector did not run');
     window.__issueCourtPlayed = 0;
     _ty2_phaseInitialRound = async () => { window.__issueCourtPlayed++; };
-    const css = ['kit/tokens.css','kit/qi.css','screens/screens.css','screens/issues.css','screens/court.css'];
+    _cc3_buildAgendaFromGM = async () => [];
+    runOpening = async () => {};
+    const css = ['kit/tokens.css','kit/qi.css','screens/screens.css','screens/issues.css','screens/audience.css','screens/court.css'];
     await Promise.all(css.map(file => new Promise((resolve,reject) => {
       const link = document.createElement('link');
       link.dataset.newui='1';link.rel='stylesheet';link.href='./ui/'+file;
@@ -69,7 +85,7 @@ module.exports = async function({win, check}) {
     const moduleScript=document.createElement('script');
     moduleScript.textContent=${JSON.stringify(bundle)};
     document.head.append(moduleScript);
-    const {game,createCourt,createIssues,PROFILES,installViewport}=window.issueCourtFixture;
+    const {game,createCourt,createIssues,createAudience,PROFILES,installViewport}=window.issueCourtFixture;
     await game.boot();
     installViewport();
     const root=document.createElement('div');
@@ -96,7 +112,12 @@ module.exports = async function({win, check}) {
     entry.textContent=profile().issues.title;
     entry.addEventListener('click',()=>issues.open());
     Object.assign(entry.style,{position:'fixed',left:'2rem',top:'2rem',zIndex:'2'});
-    root.append(entry);
+    const audience=createAudience({root,study:{setShot(){}},game,profile,onCourt:mode=>court.begin(mode)});
+    const roster=document.createElement('button');
+    roster.id='test-court-entry';roster.textContent='召对';
+    roster.addEventListener('click',()=>audience.openRoster());
+    Object.assign(roster.style,{position:'fixed',left:'8rem',top:'2rem',zIndex:'2'});
+    root.append(entry,roster);
   })()`);
   win.show(); win.focus();
   const detail = '.q-juan-veil.open [aria-label="通用一案"]';
@@ -120,6 +141,8 @@ module.exports = async function({win, check}) {
         energy:GM._energy,initial:window.__issueCourtPlayed,screen:!!document.querySelector('.scr-court.on')};
     })()`);
     assert.deepEqual(evidence,{layout:true,opacity:'0',pointer:'none',energy:100,initial:0,screen:false});
+    await mirror('chaoyi-modal');
+    await mirror('ty2-setup-bg');
   });
   await check('newui-issue-court-tab-stays-in-visible-setup-and-escape-cancels',async()=>{
     const inSetup=`document.activeElement?.closest(${JSON.stringify(setup)}) != null`;
@@ -145,5 +168,32 @@ module.exports = async function({win, check}) {
     await click('.scr-court.on button.back');
     await wait('!document.querySelector(".scr-court.on,#chaoyi-modal,#ty2-setup-bg")','return to desk after confirmed session');
     assert.equal(await js('GM._energy===85 && window.__issueCourtPlayed===1'),true);
+  });
+  const pickCourt = async label => {
+    await click('#test-court-entry');
+    await click('.q-juan-veil.open .au-court button b', label);
+  };
+  await check('newui-private-audience-keeps-both-mirrors-out-of-keyboard-focus', async () => {
+    const setup = '.q-juan-veil.open [aria-label="御前会议"]';
+    await pickCourt('御前会议');
+    const topic = setup + ' .ct-topicin';
+    const inSetup = `document.activeElement?.closest(${JSON.stringify(setup)}) != null`;
+    await wait(`document.activeElement === document.querySelector(${JSON.stringify(topic)})`, 'visible private topic initially focused');
+    await mirror('chaoyi-modal');
+    await mirror('yq2-setup-bg');
+    assert.equal(await js(inSetup), true);
+    press('Tab');
+    await wait(`${inSetup} && !document.activeElement.matches('.ct-topicin')`, 'Tab reaches another visible private control');
+    assert.equal(await js('GM._energy'), 85);
+    press('Escape');
+    await wait('!document.querySelector("#chaoyi-modal,#yq2-setup-bg,.q-juan-veil")', 'private preparation cancelled without a leftover mirror');
+  });
+  await check('newui-common-court-stage-remains-laid-out-but-cannot-take-focus', async () => {
+    await pickCourt('常朝');
+    await wait('document.querySelector(".scr-court.on button.back") && document.querySelector("#cy-stage")', 'visible common court and legacy stage');
+    await mirror('cy-stage');
+    await click('.scr-court.on button.back');
+    await wait('!document.querySelector(".scr-court.on,#cy-stage")', 'common court and mirror both close');
+    assert.equal(await js('GM._energy'), 75);
   });
 };

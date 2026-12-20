@@ -1293,7 +1293,7 @@ function _cc3_createModal() {
       <button class="cy-btn danger" id="cy-interrupt-input">⏸ 噤声</button>
     </div>
   `;
-  document.body.appendChild(stage);
+  _cyMountHost(stage);
 
   // 2026-06 faithful landing·常朝并排版式（左殿堂班次 + 右议程/流程/裁决·对齐预览·保留全部元素/id/handler）
   try {

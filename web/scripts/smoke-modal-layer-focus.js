@@ -74,6 +74,7 @@ context.window = context;
 vm.createContext(context);
 const ui = read('tm-ui-foundation.js');
 vm.runInContext(ui.slice(ui.indexOf('function gv('), ui.indexOf('/* === Source: tm-settings-ui.js === */')), context);
+vm.runInContext(read('tm-chaoyi.js'), context);
 const office = read('tm-office-panel.js');
 vm.runInContext(office.slice(office.indexOf('function confirmEndTurn(){'), office.indexOf('// Phase 3 (2026-05-03)')), context);
 const utils = read('tm-utils.js');
@@ -139,7 +140,7 @@ check('NewUI offscreen court hosts do not steal Tab, while old UI retains its mo
   for (const id of ['chaoyi-modal', 'cy-stage', 'ty2-setup-bg', 'yq2-setup-bg']) {
     const host = document.createElement('div');
     host.id = id;
-    document.body.appendChild(host);
+    context._cyMountHost(host);
     host.appendChild(document.createElement('input'));
     visible.focus();
     context._tmPresentModal(host, () => {});

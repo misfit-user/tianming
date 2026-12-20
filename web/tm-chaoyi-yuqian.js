@@ -79,7 +79,7 @@ function _yq2_openSetup() {
   html += '<button class="bt" onclick="this.closest(\'div[style*=fixed]\').remove();">取消</button>';
   html += '</div></div>';
   bg.innerHTML = html;
-  document.body.appendChild(bg);
+  _cyMountHost(bg);
 
   // 类型"其他"联动
   bg.querySelectorAll('input[name="yq2-type"]').forEach(function(r){

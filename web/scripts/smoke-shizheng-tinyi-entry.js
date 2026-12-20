@@ -3,12 +3,15 @@
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const assert = require('node:assert/strict');
 const ROOT = path.resolve(__dirname, '..');
-function fixture(viewStyle = n => ({ display:'block', visibility:'visible', ...n.style })) {
-  const nodes = new Set(), notices = [], errors = [], timers = [], calls = { initial: 0, spend: 0 };
+function fixture(viewStyle = n => ({ display:'block', visibility:'visible', ...n.style }), newUi = false) {
+  const nodes = new Set(), mounts = new Map(), notices = [], errors = [], timers = [], calls = { initial: 0, spend: 0 };
   function element(tag = 'div') {
     const n = { tagName: tag.toUpperCase(), id: '', className: '', style: {}, children: [], parentNode: null,
       value: '', checked: false, name: '', dataset: {}, disabled: false, textContent: '',
-      appendChild(c) { c.remove(); this.children.push(c); c.parentNode = this; return c; },
+      appendChild(c) {
+        if (this.tagName === 'BODY') mounts.set(c, { inert: !!c.inert, ariaHidden: c.getAttribute('aria-hidden') });
+        c.remove(); this.children.push(c); c.parentNode = this; return c;
+      },
       insertBefore(c, before) { c.remove(); const i = this.children.indexOf(before); this.children.splice(i < 0 ? 0 : i, 0, c); c.parentNode = this; return c; },
       remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter(c => c !== this); this.parentNode = null; },
       contains(c) { return c === this || this.children.some(x => x.contains(c)); },
@@ -54,10 +57,10 @@ function fixture(viewStyle = n => ({ display:'block', visibility:'visible', ...n
     const name = q.match(/\[name=["']([^"']+)["']\]/); if (name && n.name !== name[1]) return false;
     return true;
   }
-  const body = element('body'), document = { body, createElement: element,
+  const body = element('body'), document = { body, head: element('head'), createElement: element,
     getElementById: id => [...nodes].find(n => n.id === id && n.isConnected) || null,
     querySelectorAll: q => body.querySelectorAll(q), querySelector: q => body.querySelector(q), addEventListener() {} };
-  const ctx = { document, console, Promise, setTimeout(fn) { timers.push(fn); }, clearTimeout() {},
+  const ctx = { document, console, Promise, TM_NEW_UI: newUi, setTimeout(fn) { timers.push(fn); }, clearTimeout() {},
     GM: { turn: 1, _energy: 100, _capital: '京城', chars: [{ name: '甲臣' }, { name: '乙臣' }], currentIssues: [{ id: 'issue', title: '试议', description: '待决政务' }] },
     P: { conf: {} }, CY: { open: false, phase: 'setup' },
     toast: s => notices.push(s), _dbg() {}, getRankLevel: () => 2, _isPlayerFactionChar: () => true,
@@ -72,7 +75,7 @@ function fixture(viewStyle = n => ({ display:'block', visibility:'visible', ...n
   vm.runInContext(launch.slice(launch.indexOf('function _renderEnergyBar()'), launch.indexOf('function _cleanupOverlays()')), ctx);
   const spend = ctx._spendEnergy; ctx._spendEnergy = (...a) => { calls.spend++; return spend(...a); };
   ctx._ty2_relayout = () => {}; ctx._ty2_phaseInitialRound = async () => { calls.initial++; };
-  return { ctx, document, calls, notices, errors, nodes,
+  return { ctx, document, calls, notices, errors, nodes, mounts,
     open() { ctx._shizhengConvene('issue'); timers.splice(0).forEach(fn => fn()); },
     queued() { return Array.from(ctx.GM._pendingTinyiTopics || []); } };
 }
@@ -183,8 +186,25 @@ function connectNewUi(ctx) {
   vm.runInContext(bundled,ctx,{filename:'ui/adapter/court.js'});
   return ctx.newCourt;
 }
+for (const newUi of [true, false]) {
+  test((newUi ? 'NewUI' : 'Classic') + ' configures all four actual court hosts before mounting', () => {
+    const f = fixture(newUi ? newUiCourtStyle() : undefined, newUi);
+    for (const file of ['tm-chaoyi-yuqian.js', 'tm-chaoyi-changchao-flows.js']) {
+      vm.runInContext(fs.readFileSync(path.join(ROOT, file), 'utf8'), f.ctx, { filename: file });
+    }
+    f.ctx._shizhengConvene('issue');
+    f.ctx._cy_pickMode('yuqian');
+    f.ctx._cc3_createModal();
+    for (const id of ['chaoyi-modal', 'ty2-setup-bg', 'yq2-setup-bg', 'cy-stage']) {
+      const host = f.document.getElementById(id);
+      assert(host, id + ' did not mount');
+      assert.deepEqual(f.mounts.get(host), { inert: newUi, ariaHidden: newUi ? 'true' : null }, id);
+      assert(host.getClientRects().length, id + ' should still have layout');
+    }
+  });
+}
 test('NewUI real convene and start keep the legacy court offscreen, but spend exactly once on confirmed start', async () => {
-  const f = fixture(newUiCourtStyle()), c = connectNewUi(f.ctx);
+  const f = fixture(newUiCourtStyle(), true), c = connectNewUi(f.ctx);
   const changes = [];
   c.bus.on('court:changed', s => changes.push(s));
   assert.equal(c.convene('issue'), true);
@@ -193,6 +213,8 @@ test('NewUI real convene and start keep the legacy court offscreen, but spend ex
   assert.equal(css.opacity,'0');
   assert.equal(css['pointer-events'],'none');
   assert(modal.getClientRects().length);
+  assert.equal(modal.inert, true);
+  assert.equal(f.document.getElementById('ty2-setup-bg').inert, true);
   const setup = changes.at(-1).setup;
   assert.equal(setup.kind,'tinyi');
   assert.match(setup.topic,/试议/);
@@ -209,7 +231,7 @@ test('NewUI real convene and start keep the legacy court offscreen, but spend ex
 });
 test('NewUI failed just-opened court does not publish an empty scene, charge or consume the issue', () => {
   const base = newUiCourtStyle();
-  const f = fixture(n => n.id === 'chaoyi-modal' ? {...base(n),display:'none'} : base(n));
+  const f = fixture(n => n.id === 'chaoyi-modal' ? {...base(n),display:'none'} : base(n), true);
   const c = connectNewUi(f.ctx), changes = [];
   c.bus.on('court:changed', s => changes.push(s));
   assert.equal(c.convene('issue'),false);
@@ -220,7 +242,7 @@ test('NewUI failed just-opened court does not publish an empty scene, charge or 
   assert.equal(f.notices.length,1);
 });
 test('NewUI refused summon does not dismiss another hearing already underway', () => {
-  const f = fixture(newUiCourtStyle()), c = connectNewUi(f.ctx);
+  const f = fixture(newUiCourtStyle(), true), c = connectNewUi(f.ctx);
   f.ctx.openChaoyi();
   f.ctx.CY.phase = 'tinyi2';
   const original = f.document.getElementById('chaoyi-modal');

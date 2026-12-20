@@ -4,7 +4,7 @@
 // 可见之律：史记的「国势升降」取自核心指标快照（GM._metricHistory），是真值之差；奏报失真层开着时不列。
 // 写口两处，与老史馆同：起居注可加批注（_annotation），纪事可标要事（_starred）。
 import { turnTag } from '../core/numerals.js';
-import { distinctVol } from './select.js';
+import { distinctVol, historicalChronicleText } from './select.js';
 
 const w = window;
 const G = () => w.GM || {};
@@ -205,7 +205,7 @@ export function catalog() {
     if (!c || /paradigm|scenario|^system/i.test(String(c.type || ''))) return;   // 系统记账类不入馆（邸报同此）
     const turn = Number(c.turn || 0);
     const title = str(c.title || c.name);
-    const text = str(c.content || c.text || c.desc);
+    const text = historicalChronicleText(c, str(c.content || c.text || c.desc));
     const m = !title && text.match(/^【([^】]{1,30})】/);
     push({
       id: `chron-${i}`, cat: 'biannian', sub: c.afterword || c.annal || /编年|年正史|岁纪/.test(title) ? 'annal' : 'chronicle', turn, seq: i, when: when(turn, c),

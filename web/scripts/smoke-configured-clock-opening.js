@@ -1736,18 +1736,25 @@ async function run(mode){
      name=core?'国库':'河防巡验里程',key='裁判量·'+name,
      description='登记已巡河防的统一里程，初值只作本局约定。',base={name,description,unit:'里',min:0,max:400,value:15},
      wanted=mode!=='world-measure-default',badBounds=mode==='world-measure-invalid',
-     invalid=badBounds||core,canonical=mode==='world-measure-canonical';
+     invalid=badBounds||core,canonical=mode==='world-measure-canonical',
+     write=mode.startsWith('world-measure-write-'),writeGood=mode==='world-measure-write-positive',
+     writeWrong=mode==='world-measure-write-invalid',writeCanonical=mode==='world-measure-write-canonical';
    const start=JSON.stringify(g.vars),outside=G=>JSON.stringify([G.guoku,G.neitang,G.adminHierarchy,G._npcActionState,G.edicts]);
    const unchanged=outside(g),face=i=>['closeMatter',{matter:'p/1/facet/day-'+i,account:'本面只核日窗，不追加政务事实'}];
    const answer=(text,toolCalls=[])=>({ok:true,text,assistant:{role:'assistant',text,toolCalls}});
-   function make(from,to,first){
+   function make(from,to,first,expected=15){
      const moves=first?[['readWorldMeasure',{name}],['declareWorldMeasure',badBounds?{...base,max:8}:base],
        ...(mode==='world-measure-positive'?[['declareWorldMeasure',{...base,value:27}]]:[]),
-       ...Array.from({length:5},(_,i)=>face(i))]:[['readWorldMeasure',{name}],...Array.from({length:5},(_,i)=>face(i))];
+       ...Array.from({length:5},(_,i)=>face(i))]:[
+         ...(writeWrong&&to===2?[['setWorldMeasure',{name,expected:15,value:22}]]:[]),
+         ['readWorldMeasure',{name}],
+         ...(write&&to===2?(writeWrong?[['setWorldMeasure',{name,expected:15,value:401}],['setWorldMeasure',{name,expected:14,value:28}]]:
+           [['setWorldMeasure',{name,expected:15,value:28}],['setWorldMeasure',{name,expected:28,value:29}]]):[]),
+         ...Array.from({length:5},(_,i)=>face(i))];
      let tick=0;
      return(packet,opts)=>{
        assert.equal(opts.id,'referee-turn');
-       assert.deepEqual(packet.tools.map(x=>x.name),['closeMatter','readWorldMeasure','declareWorldMeasure']);
+       assert.deepEqual(packet.tools.map(x=>x.name),['closeMatter','readWorldMeasure','declareWorldMeasure',...(!first?['setWorldMeasure']:[])]);
        assert.match(packet.messages[0].text,new RegExp('日序 '+from+' 至 '+to));
        if(first&&tick===2){
          const receipt=packet.messages.at(-1)?.results?.[0];assert.equal(receipt?.name,'declareWorldMeasure');
@@ -1758,9 +1765,17 @@ async function run(mode){
          assert.match(packet.messages.at(-1)?.results?.[0]?.content,/未落/);
          assert.equal(c.GM.vars[key].value,15);
        }
-       if(!first&&tick===1){
-         const read=packet.messages.at(-1)?.results?.[0];assert.equal(read?.name,'readWorldMeasure');
-         assert.match(read.content,/河防巡验里程.*15.*里/s);
+       if(!first&&tick>0){
+         const actual=packet.messages.at(-1)?.results?.[0];
+         if(actual?.name==='readWorldMeasure')assert.match(actual.content,new RegExp(name+'[\\s\\S]*'+expected+'[\\s\\S]*里'));
+         if(actual?.name==='setWorldMeasure'){
+           if(writeGood||writeCanonical){
+             if(tick===2){assert.match(actual.content,/已落.*原值 15 里.*实订 28 里/s);assert.equal(c.GM.vars[key].value,28);}
+             if(tick===3){assert.match(actual.content,/未落/);assert.equal(c.GM.vars[key].value,28);}
+           }else{
+             assert.match(actual.content,/未落/);assert.equal(c.GM.vars[key].value,15);
+           }
+         }
        }
        const next=moves.shift();
        return next?answer('',[{id:'published-world-measure-'+to+'-'+(++tick),name:next[0],input:next[1]}]):answer('按原日窗收束。');
@@ -1803,16 +1818,53 @@ async function run(mode){
    assert.deepEqual(JSON.parse(JSON.stringify(row)),{key,label:name,desc:description,value:15,unit:'里'});
    assert.equal(c._findVarByType('military'),null,'new river defense note is not a mapped legacy resource');
    assert((await K.stepDay(c.GM,{silent:true,hasKey:false})).ok);
-   const second=open();consent(second);judge=make(1,2,false);await desk.click(second,label);
-   const later=await read();assert.deepEqual(clocks(later[0]),[1,2,2,2]);assert.deepEqual(later[0].gameState,later[1].gameState);
+   const second=open();consent(second);judge=make(1,2,false);
+   if(writeCanonical){
+     const save=db.saveManyAtomic;
+     db.saveManyAtomic=function(...args){
+       const G=args[0][0].gameState.GM;
+       assert.equal(G.vars[key].value,28);G.vars[key]._refereeMeasureChange.before=16;
+       return save.apply(this,args);
+     };
+   }
+   await desk.click(second,label);
+   const later=await read();
+   assert.equal(unexpected,0);
+   if(writeCanonical){
+     assert.deepEqual(later.slice(0,2),pair.slice(0,2));
+     assert.equal(c.GM.vars[key].value,15);assert(!c.GM.vars[key]._refereeMeasureChange);
+     return console.log('PASS altered detached correction proof cannot commit');
+   }
+   assert.deepEqual(clocks(later[0]),[1,2,2,2]);assert.deepEqual(later[0].gameState,later[1].gameState);
+   const value=writeGood?28:15;
    assert(await c.SaveManager.loadFromSlot(0));
-   assert.equal(c.GM.vars[key].value,15);assert.equal(c.GM.vars[key]._refereeMeasure.receipt,'r2');
+   assert.equal(c.GM.vars[key].value,value);assert.deepEqual(c.GM.vars[key]._refereeMeasure,orig._refereeMeasure);
    const portable=c.TM.Referee.PublicHistory.portableWorld(later[0].gameState.GM);
-   assert.equal(portable.vars[key].value,15);assert(!portable.vars[key]._refereeMeasure);
+   assert.equal(portable.vars[key].value,value);assert(!portable.vars[key]._refereeMeasure);assert(!portable.vars[key]._refereeMeasureChange);
+   if(writeGood){
+     const changed=c.GM.vars[key]._refereeMeasureChange;
+     assert.equal(changed.before,15);assert.equal(changed.after,28);assert.equal(changed.day,2);assert.equal(changed.sequence,2);
+     assert.equal(changed.receipt,later[0].gameState.GM._aiMemory.at(-1)._refereeDayCloseout.receipt);
+     assert(desk.notices.some(([type,row])=>type==='kernel:toast'&&row.text.includes('已更订本局独立记量')));
+     assert((await K.stepDay(c.GM,{silent:true,hasKey:false})).ok);
+     const third=open();consent(third);judge=make(2,3,false,28);await desk.click(third,label);
+     const reRead=await read();assert.deepEqual(clocks(reRead[0]),[1,3,3,3]);assert.deepEqual(reRead[0].gameState,reRead[1].gameState);
+     assert.equal(reRead[0].gameState.GM.vars[key].value,28);
+     assert.deepEqual(reRead[0].gameState.GM.vars[key]._refereeMeasureChange,later[0].gameState.GM.vars[key]._refereeMeasureChange);
+     assert.equal(unexpected,0);
+   }else assert(!c.GM.vars[key]._refereeMeasureChange);
    c.GM.vars['原时代收益对照']={value:100,min:0,max:200};
    c.triggerHistoricalEvent('golden_age','固定游戏夹具的原盛世入口');
    assert.equal(c.GM.vars['原时代收益对照'].value,110);
-   assert.equal(c.GM.vars[key].value,15,'an ordinary real resource multiplier must not scale the declared register');
+   assert.equal(c.GM.vars[key].value,value,'an ordinary real resource multiplier must not scale the declared register');
+   const domain=c.TM.EdictEffects;
+   assert.equal(domain.applyNumeric(c.GM,'vars.原时代收益对照.value',4,'delta','固定原普通数值入口').new,114);
+   assert.equal(domain.applyNumeric(c.GM,'vars.'+key+'.value',8,'delta','不属于记量原确认').ok,false);
+   const oldPaths=c.TM.AIChange.PathUtils;
+   assert.equal(oldPaths.applyPathSet(c.GM,'vars.'+key+'.value',31,'仍走原纸').ok,false);
+   assert.equal(oldPaths.applyPathDelta(c.GM,'vars.'+key+'.value',3,'仍走原纸').ok,false);
+   assert.equal(oldPaths.applyPathDelta(c.GM,'vars.原时代收益对照.value',1,'仍走原纸').new,115);
+   assert.equal(c.GM.vars[key].value,value);
    c.GM._varMapping={military:key};assert.notEqual(c._findVarByType('military'),key);
    return console.log('PASS ordinary opt-in declares a real in-game numeric register and the next original day reads it without other writes');
  }

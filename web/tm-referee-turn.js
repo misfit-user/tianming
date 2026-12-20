@@ -500,7 +500,7 @@
       ...(configured?.clockPhase?.annalUnavailable?{annalUnavailable:true}:{}),
       ...(configured?.clockPhase?.closeoutReceiptOnly?{closeoutReceiptOnly:true}:{}),
       ...(configured?.clockPhase?.monthHistoryWithheld?{monthHistoryWithheld:true}:{}),
-      ...(configured?.clockPhase?.worldMeasureWritten?{worldMeasureWritten:true}:{})};
+      ...(configured?.clockPhase?.worldMeasureWritten?{worldMeasureWritten:true,worldMeasureRevised:configured.clockPhase.worldMeasureRevised===true}:{})};
     if (txn && txn.superseded) return {ok:false, state:'superseded', turn:s.turn};
     if (txn && txn.saveWriteUnconfirmed) return {ok:false, state:'unconfirmed', turn:s.turn,...wire};
     // 原恢复已复原两份对象并提升加载代次。明确回滚优先于过期的执行租约。
@@ -1113,7 +1113,7 @@
       }};
     const tools=[tool];
     if(chosen.worldMeasures)tools.push(...R.WorldMeasures.tools(ctx,win,proof=>{
-      scope.worldMeasure=proof;phase.worldMeasureWritten=true;
+      scope.worldMeasure=proof;phase.worldMeasureWritten=true;phase.worldMeasureRevised=proof.operation==='revised';
     }));
     if(project){
       tools.push({name:lane.inspect,description:'调阅已经确认的本方'+lane.title+'公开原册。',
@@ -1405,10 +1405,10 @@
         granaryStart?'只核已走日窗与原旨定银、定工期的一件义仓。先 inspectDayGranaryStart，另轮 startDayGranary；只报实际付银与立项，未开仓、未完工。五面用 closeMatter 和固定核阅语「'+covered+'」。':
         granary?'只核已走日窗和本位已颁的义仓缓办原案。先 inspectDayGranary，另轮 deferDayGranary，只记缓办。不建设、不拨款，其他五面用 closeMatter 和固定核阅语「'+covered+'」。':'你只核已经走过的日窗。本窗没有政令、人物、账目或新事实可供裁断；如有前窗记要，只作过去事实参阅。五个面分别用 closeMatter 和固定核阅语「'+covered+'」收束。不可报告天下无事或已办理其他政务。')+(closeout&&!project?
         '各原案与五面核毕后，用 recordDayCloseout 只交本窗独立核准的原案回执；不引五面回执、前情或拟定事实。':'')+
-        (chosen.worldMeasures?' 本次另允设一项局内公开独立记量：先查名、另轮才可登记。此是初始约定，不是天下发生事件，不代办其他政务。允许不登记。':''),
+        (chosen.worldMeasures?' 本次另允许登记或更订一项局内公开独立记量：先查名、另轮方可办理。只依原册或本局设定，不是天下发生事件，不代办其他政务。可以不动册。':''),
       firstMessage:'已走日序 '+win.fromDay+' 至 '+win.toDay+'，原回合 '+win.turn+'。'+
         (recaps?'\n'+recaps+'\n':'')+(chosen.worldMeasures?'\n本局现可调阅的记量名：'+
-          (R.WorldMeasures.names(ref.g).join('、')||'无')+'。可设一项独立记量，不改原账。\n':'')+(project&&review?'只核这五面、一项原在办学堂和一条到期原提醒：':project?'只核这五面和一份原在办'+lane.title+'：':review?'只核这五面和一条到期原提醒：':granary?'只核这五面和一项原义仓缓办：':landRelief?'只核这五面和一项本方原定田赋减免：':springMarket?'只核这五面和一项原旨春市：':dayQuota?'只核这五面和一项原旨取士定额：':dayRelief?'只核这五面和一项原旨太仓赈款：':dayOffice?'只核这五面和一项已颁原文职任命：':granaryStart?'只核这五面和一项原旨确定的义仓营造：':'只核这五个面：')+'\n'+docket.render()});
+          (R.WorldMeasures.names(ref.g).join('、')||'无')+'。每窗最多办理一项独立记量，不改原账。\n':'')+(project&&review?'只核这五面、一项原在办学堂和一条到期原提醒：':project?'只核这五面和一份原在办'+lane.title+'：':review?'只核这五面和一条到期原提醒：':granary?'只核这五面和一项原义仓缓办：':landRelief?'只核这五面和一项本方原定田赋减免：':springMarket?'只核这五面和一项原旨春市：':dayQuota?'只核这五面和一项原旨取士定额：':dayRelief?'只核这五面和一项原旨太仓赈款：':dayOffice?'只核这五面和一项已颁原文职任命：':granaryStart?'只核这五面和一项原旨确定的义仓营造：':'只核这五个面：')+'\n'+docket.render()});
     let answer;
     try{answer=await judge.go();}catch(error){throw wireError||error;}
     if(wireError)throw wireError;

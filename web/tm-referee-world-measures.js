@@ -12,7 +12,17 @@
   const amount=n=>Number.isSafeInteger(n)&&n>=0&&n<=1000000000;
   const receipt=r=>typeof r==='string'&&/^r[1-9]\d{0,9}$/.test(r);
   const canonical=s=>typeof s==='string'?s.normalize('NFKC').trim().toLowerCase():'';
-  const copy=JSON.stringify;
+  const copy=JSON.stringify,permits=new WeakMap();
+  function bound(g,k,v,expected,value,permit){
+    const grant=permits.get(permit);
+    if(!grant||grant.g!==g||grant.k!==k||grant.v!==v||grant.expected!==expected||grant.value!==value)return false;
+    permits.delete(permit);
+    return true;
+  }
+  function protectedPath(g,path){
+    const key=/^vars\.(裁判量·[^.]+)(?:\.|$)/u.exec(String(path||'').replace(/^GM\./i,''))?.[1];
+    return !!(key&&isManaged(g?.vars?.[key]));
+  }
   function isManaged(v){return v?.originKind===kind;}
   function open(g){return dict(g?.vars)&&!!g?._campaignId&&!!g?._timelineId&&g.clock?.enabled===true;}
   function validNumbers(min,max,value){return [min,max,value].every(amount)&&min<max&&min<=value&&value<=max;}
@@ -23,6 +33,20 @@
       canonical(g.vars[k]?.displayName)===norm||canonical(g.vars[k]?.name)===norm)||
       rows.some(v=>v&&(!v.sid||v.sid===g.sid)&&[v.name,v.label,v.displayName].some(n=>canonical(n)===norm));
   }
+  function owns(g,type,m){
+    return m.timeline===g._timelineId||root.StateSnapshot?.ownsNativeOriginal?.(g,type,m,m.turn)===true;
+  }
+  function sameRegistration(m,c){
+    return c.key===m.key&&c.actor===m.actor&&c.side===m.side&&c.campaign===m.campaign&&
+      c.registrationTimeline===m.timeline&&c.registrationSequence===m.sequence&&c.registrationReceipt===m.receipt;
+  }
+  function changeValid(g,v,m,c){
+    return dict(c)&&c.schema===1&&sameRegistration(m,c)&&receipt(c.receipt)&&
+      Number.isSafeInteger(c.turn)&&c.turn>=m.turn&&c.turn<=g.turn&&
+      Number.isSafeInteger(c.day)&&c.day>m.day&&c.day<=g.clock.lastInferenceDay&&
+      Number.isSafeInteger(c.sequence)&&c.sequence>m.sequence&&c.sequence<=g.clock.inferenceSeq&&
+      validNumbers(v.min,v.max,c.before)&&c.before!==c.after&&c.after===v.value&&owns(g,'referee-measure-change',c);
+  }
   function original(g,name){
     if(!open(g)||!nameOk(name))return null;
     const key=prefix+name,v=Object.hasOwn(g.vars,key)&&g.vars[key],m=v?._refereeMeasure;
@@ -32,21 +56,44 @@
        !Number.isSafeInteger(m.sequence)||m.sequence<1||m.sequence>g.clock.inferenceSeq||
        v.displayName!==name||!descOk(v.desc)||!units.includes(v.unit)||!validNumbers(v.min,v.max,v.value)||
        v.readonly||v.readOnly||v.derived||v.formula||
-       m.timeline!==g._timelineId&&!root.StateSnapshot?.ownsNativeOriginal?.(g,'referee-measure',m,m.turn))return null;
+       !owns(g,'referee-measure',m)||m.initial!==undefined&&!validNumbers(v.min,v.max,m.initial)||
+       (Object.hasOwn(v,'_refereeMeasureChange')?!changeValid(g,v,m,v._refereeMeasureChange):m.initial!==undefined&&m.initial!==v.value))return null;
     return {key,v,m};
+  }
+  function enabled(ref,win,stamp){
+    return open(ref.g)&&ref.configured?.worldMeasures===true&&ref.configured.clockWindow===win&&receipt(stamp)&&
+      typeof ref.actor==='string'&&typeof ref.faction==='string'&&ref.g.turn===win.turn;
   }
   function declare(ref,win,input,stamp){
     const {g,p}=ref,{name,description,unit,min,max,value}=input;
-    if(!open(g)||!ref.configured?.worldMeasures||ref.configured.clockWindow!==win||!receipt(stamp)||
-       typeof ref.actor!=='string'||typeof ref.faction!=='string'||g.turn!==win.turn||
+    if(!enabled(ref,win,stamp)||
        !nameOk(name)||!descOk(description)||!units.includes(unit)||!validNumbers(min,max,value)||collision(g,p,name)||
        Object.values(g.vars).filter(isManaged).length>=cap)return null;
     const key=prefix+name,matter='p/'+win.turn+'/world/register-measure';
     const m=Object.freeze({schema:1,key,campaign:g._campaignId,timeline:g._timelineId,
-      actor:ref.actor,side:ref.faction,turn:win.turn,day:win.toDay,sequence:win.inferenceSeq+1,matter,receipt:stamp});
+      actor:ref.actor,side:ref.faction,turn:win.turn,day:win.toDay,sequence:win.inferenceSeq+1,matter,receipt:stamp,initial:value});
     const row={originKind:kind,displayName:name,desc:description,unit,min,max,value,_refereeMeasure:m};
     g.vars[key]=row;
-    return Object.freeze({key,matter,receipt:stamp,row:copy(row)});
+    return Object.freeze({key,matter,receipt:stamp,row:copy(row),operation:'declared'});
+  }
+  function revise(ref,win,input,stamp,prior){
+    const {g}=ref,{name,expected,value}=input,entry=original(g,name);
+    if(!enabled(ref,win,stamp)||!entry||!prior||entry.v!==prior.ref||copy(entry.v)!==prior.row||
+       entry.m.actor!==ref.actor||entry.m.side!==ref.faction||expected!==entry.v.value||value===expected||
+       !validNumbers(entry.v.min,entry.v.max,value))return null;
+    const {key,v,m}=entry,permit={};
+    const matter='p/'+win.turn+'/world/revise-measure';
+    const write=root.TM.EdictEffects?.setRegisterValue;
+    if(typeof write!=='function')return null;
+    permits.set(permit,{g,k:key,v,expected,value});
+    let result;
+    try{result=write(g,key,expected,value,permit);}
+    finally{permits.delete(permit);}
+    if(!result?.ok||result.old!==expected||result.new!==value)return null;
+    v._refereeMeasureChange=Object.freeze({schema:1,key,campaign:g._campaignId,timeline:g._timelineId,
+      actor:ref.actor,side:ref.faction,turn:win.turn,day:win.toDay,sequence:win.inferenceSeq+1,matter,receipt:stamp,
+      registrationTimeline:m.timeline,registrationSequence:m.sequence,registrationReceipt:m.receipt,before:result.old,after:result.new});
+    return Object.freeze({key,matter,receipt:stamp,row:copy(v),operation:'revised',before:result.old,after:result.new,unit:v.unit});
   }
   function retained(g,done,saved){
     const same=world=>dict(world?.vars)&&Object.hasOwn(world.vars,done.key)&&copy(world.vars[done.key])===done.row&&
@@ -60,12 +107,18 @@
   function tools(ctx,win,remember){
     const reads=new Map(),bad=reason=>({ok:false,changed:false,reason});
     let done=false;
-    return [
+    const writer=R.Turn.current(ctx);
+    const canRevise=names(writer.g).some(name=>{
+      const m=original(writer.g,name)?.m;
+      return m?.actor===writer.actor&&m?.side===writer.faction;
+    });
+    const available=[
       {name:'readWorldMeasure',description:'调本局确已登记的公开记量及口径或核同名是否缺；不读钱粮、隐情或系统设定。',
         parameters:shape({name:str}),handler(a,step){
           const ref=R.Turn.current(ctx),known=original(ref.g,a.name);
           if(!nameOk(a.name))return bad('取登记名的完整写法。');
-          reads.set(a.name,{round:step.round,exists:collision(ref.g,ref.p,a.name)});
+          reads.set(a.name,{round:step.round,exists:collision(ref.g,ref.p,a.name),
+            ref:known?.v,row:known?copy(known.v):null});
           return {ok:true,text:known?known.v.displayName+'：'+known.v.value+' '+known.v.unit+'｜'+known.v.desc+
             '｜允许范围 '+known.v.min+' 至 '+known.v.max+'。独立记量，不作实物或职权。':'未有可读的同名本局记量。'};
         }},
@@ -73,13 +126,25 @@
         description:'另轮登记一项本局独立公开游戏量。初值是裁判设定，不是历史实测；只改这张记量，不发令、不拨物资、不授权。确定含义、单位、上下限与初值。',
         parameters:shape({name:str,description:str,unit:{type:'string',enum:units},min:int,max:int,value:int}),handler(a,step){
           const ref=R.Turn.current(ctx),previous=reads.get(a.name);
-          if(done||!previous||previous.round>=step.round||previous.exists)return bad('须另轮先查无同名；每窗最多登记一项，不改已有量。');
+          if(done||!previous||previous.round>=step.round||previous.exists)return bad('须另轮先查无同名；每窗最多登记或更订一项。');
           const result=declare(ref,win,a,step.receiptId);
           if(!result)return bad('同名、记录上限、口径、数值范围或本窗授权不合，未登记；可以继续核阅五面。');
           remember(result);done=true;
           return {ok:true,changed:true,text:'本局设定 '+a.name+'：'+a.value+' '+a.unit+'，范围 '+a.min+' 至 '+a.max+'；没有改动原资源。'};
         }}
     ];
+    if(canRevise)available.push({name:'setWorldMeasure',effect:'runtime-write',
+      description:'更订本身份原登记的一项公开游戏记量。必须另轮先读原册并给实读旧值；写确切范围内整数，不改口径、国库、官权或其他条。新值是裁判约定，不证明实测。',
+      parameters:shape({name:str,expected:int,value:int}),handler(a,step){
+        const ref=R.Turn.current(ctx),prior=reads.get(a.name);
+        if(done||!prior?.ref||prior.round>=step.round)return bad('须另轮先读确切同名原册；每窗最多登记或更订一项。');
+        const result=revise(ref,win,a,step.receiptId,prior);
+        if(!result)return bad('原登记身份、实读旧值、数值范围或本窗原本不合，未更订；可以继续核阅五面。');
+        remember(result);done=true;
+        const unit=' '+result.unit;
+        return {ok:true,changed:true,text:a.name+'：原值 '+result.before+unit+'，实订 '+result.after+unit+'；原口径未改。'};
+      }});
+    return available;
   }
-  R.WorldMeasures={isManaged,open,tools,names,retained};
+  R.WorldMeasures={isManaged,open,tools,names,retained,consumeRegisterWrite:bound,protectedPath};
 })(typeof window==='undefined'?globalThis:window);

@@ -1092,10 +1092,11 @@
     };
     if(!(retainConfiguredQuota&&retainDayProject)&&rows(g._refereeLessons).some(r=>r?.route==='native-day-quota'))
       replace('_refereeLessons',g._refereeLessons.filter(r=>r?.route!=='native-day-quota'));
-    if(!(retainDayProject&&retainNativeAnnals)&&obj(g.vars)&&Object.values(g.vars).some(row=>obj(row)&&Object.hasOwn(row,'_refereeMeasure'))){
+    const localMeasure=row=>obj(row)&&(Object.hasOwn(row,'_refereeMeasure')||Object.hasOwn(row,'_refereeMeasureChange'));
+    if(!(retainDayProject&&retainNativeAnnals)&&obj(g.vars)&&Object.values(g.vars).some(localMeasure)){
       replace('vars',Object.fromEntries(Object.entries(g.vars).map(([key,row])=>{
-        if(!obj(row)||!Object.hasOwn(row,'_refereeMeasure'))return [key,row];
-        const {_refereeMeasure,...value}=row;
+        if(!localMeasure(row))return [key,row];
+        const {_refereeMeasure,_refereeMeasureChange,...value}=row;
         return [key,value];
       })));
     }

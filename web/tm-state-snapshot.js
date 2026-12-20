@@ -447,7 +447,9 @@
       if(manuscript?.schema===1&&stamp?.compilation)add('native-day-book',stamp,manuscript.turn);
     }
     for(const v of g.vars&&typeof g.vars==='object'?Object.values(g.vars):[]){
-      if(v?.originKind==='referee-register'&&v._refereeMeasure?.schema===1)add('referee-measure',v._refereeMeasure,v._refereeMeasure.turn);
+      if(v?.originKind!=='referee-register')continue;
+      if(v._refereeMeasure?.schema===1)add('referee-measure',v._refereeMeasure,v._refereeMeasure.turn);
+      if(v._refereeMeasureChange?.schema===1)add('referee-measure-change',v._refereeMeasureChange,v._refereeMeasureChange.turn);
     }
     return keys.size ? {campaign:g._campaignId,sid:g.sid,parent:g._timelineId,turn:g.turn,source,keys} : null;
   }

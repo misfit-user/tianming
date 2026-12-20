@@ -758,7 +758,7 @@
       var _norm = _normalizeCoreVarPath(String(path));
       if (_norm && probes.indexOf(_norm) < 0) probes.push(_norm);
     } catch (_e) { return true; }
-    if (probes.some(function(path) { return _managedFactionWrite(path); })) return true;
+    if (probes.some(function(path) { return _managedFactionWrite(path)||global.TM?.Referee?.WorldMeasures?.protectedPath(global.GM,path); })) return true;
     if (BLOCKED_PATHS.some(function(re) { return probes.some(function(p) { return re.test(p); }); })) return true;
 
     return probes.some(function(raw) {

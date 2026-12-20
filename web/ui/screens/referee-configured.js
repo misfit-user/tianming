@@ -30,7 +30,7 @@ export function openConfiguredTurn(game,offer,refresh=()=>{},openDeviceSetup,ope
   let wireLimit=offer.defaultWireLimit,worldMeasures=false;
   const measureOption=ready&&offer.mayRegisterMeasure?h('label',
     h('input',{type:'checkbox',id:'configured-referee-world-measures',checked:false,
-      onchange:e=>{worldMeasures=e.target.checked===true;}}),' 允许本窗登记一项局内公开记量（可不登记，不改国库、官权或其他原账）'):null;
+      onchange:e=>{worldMeasures=e.target.checked===true;}}),' 允许本窗登记或更订一项局内公开记量（可不改，不动国库、官权或其他原账）'):null;
   const limitInput=ready?h('label','本回合最多尝试发送 ',
     h('select',{id:'configured-referee-wire-limit',onchange:e=>{
       const n=Number(e.target.value);
@@ -109,7 +109,8 @@ export function openConfiguredTurn(game,offer,refresh=()=>{},openDeviceSetup,ope
           (result.annalUnavailable?'史官未能成篇，本窗仅保留已核原凭。':'史官编次未采纳，仅保留已核原凭。'):'';
         const closeoutNote=result?.state==='committed'&&result.closeoutReceiptOnly?'裁判选择仅封原凭、不添记要。':'';
         const withheld=result?.state==='committed'&&result.monthHistoryWithheld?'部分旧史原据未采纳，已核的其他事项照常封存。':'';
-        const measureNote=result?.state==='committed'&&result.worldMeasureWritten?'已登记本局独立记量，可在「全部变量」查看。':'';
+        const measureNote=result?.state==='committed'&&result.worldMeasureWritten?
+          (result.worldMeasureRevised?'已更订':'已登记')+'本局独立记量，可在「全部变量」查看。':'';
         bus.emit('kernel:toast',{text:providerNote+stopNote+feedback+annalNote+closeoutNote+withheld+measureNote+meter});
       }
       refresh();

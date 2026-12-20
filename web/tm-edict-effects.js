@@ -291,6 +291,17 @@
     if(typeof root.recordChange==='function')root.recordChange('parties',p.name,field,old,p[field],reason);
     var result={ok:true,old:old,new:p[field],delta:p[field]-old};recordApplied(G,sourceRow,result,'parties.'+(p.id||p.name)+'.'+field);return result;
   }
+  function variableValue(v,n){
+    if(!v||v.readonly||v.readOnly||v.derived||v.formula)return false;
+    v.value=clamp(n,num(v.min)?v.min:-Infinity,num(v.max)?v.max:Infinity);
+    return true;
+  }
+  function setRegisterValue(G,key,expected,next,permit){
+    var world=TM.Referee?.WorldMeasures,v=G?.vars?.[key];
+    if(!world?.isManaged(v)||v.value!==expected||!Number.isSafeInteger(next)||next<v.min||next>v.max||
+       !world.consumeRegisterWrite(G,key,v,expected,next,permit)||!variableValue(v,next))return {ok:false};
+    return {ok:true,old:expected,new:v.value,delta:v.value-expected};
+  }
   function applyNumeric(G,path,value,op,reason){
     path=norm(path,G);var old=read(G,path),delta=op==='set'?value-old:value,res=null;
     var supported=/^((guoku|neitang)\.(money|grain|cloth)|huangwei\.index|huangquan\.index|minxin\.trueIndex|corruption\.trueIndex|vars\..+\.value|classes\.[^.]+\.(satisfaction|influence)|parties\.[^.]+\.(influence|cohesion))$/.test(path);
@@ -311,8 +322,9 @@
       if(!root.CorruptionEngine||!root.CorruptionEngine.applyEdictDelta)return {ok:false,path:path,reason:'吏治写入口未加载'};
       res=root.CorruptionEngine.applyEdictDelta(delta,reason);
     }else if(path.indexOf('vars.')===0){
-      var k=path.slice(5,-6),v=G.vars[k];if(!v||v.readonly||v.readOnly||v.derived||v.formula)return {ok:false,path:path,reason:'派生变量须改变其基础数据'};
-      v.value=clamp(old+delta,num(v.min)?v.min:-Infinity,num(v.max)?v.max:Infinity);
+      var k=path.slice(5,-6),v=G.vars[k];
+      if(v?.originKind==='referee-register')return {ok:false,path:path,reason:'裁判登记量须走本局核准记量册'};
+      if(!variableValue(v,old+delta))return {ok:false,path:path,reason:'派生变量须改变其基础数据'};
       if(typeof root._enforceFormulas==='function'){var changes={};changes[k]=v.value-old;root._enforceFormulas(changes);}
       var U=TM.AIChange&&TM.AIChange.PathUtils;if(U&&U.recordToTurnChanges)U.recordToTurnChanges(path,old,v.value,reason);
     }else{
@@ -357,5 +369,5 @@
   function route(G,path,value,op,reason){return sessions.has(G)?applyNumeric(G,path,value,op,reason):null;}
   function fail(G,ctx){var receipts=finish(G,ctx,null,true);if(ctx.apply&&ctx.apply.edictOriginalOutput)ctx.results.sc1=ctx.apply.edictOriginalOutput;return receipts;}
   function catalog(G){return {variables:Object.keys(G.vars||{}).filter(function(k){return G.vars[k]&&num(G.vars[k].value);}).map(function(k){var v=G.vars[k];return {name:k,value:v.value,unit:v.unit||'',min:v.min,max:v.max,derived:!!(v.derived||v.formula||v.readonly||v.readOnly)};}),core:Object.keys(CORE).map(function(k){return {name:k,path:CORE[k],value:read(G,CORE[k])};}),classes:list(G.classes).map(function(c){return {id:c.id,name:c.name,satisfaction:c.satisfaction,influence:c.influence};}),parties:list(G.parties).map(function(p){return {id:p.id,name:p.name,influence:p.influence,cohesion:p.cohesion,status:p.status};})};}
-  TM.EdictEffects={agentRelief:agentRelief,begin:begin,finish:finish,fail:fail,cancel:function(G){sessions.delete(G);},applyAuxiliary:applyAuxiliary,applyNumeric:applyNumeric,route:route,recordApplied:recordApplied,partyNumeric:partyNumeric,previewPartyNumeric:previewPartyNumeric,entity:entity,normalizePath:norm,read:read,descriptors:descriptors,catalog:catalog};
+  TM.EdictEffects={agentRelief:agentRelief,begin:begin,finish:finish,fail:fail,cancel:function(G){sessions.delete(G);},applyAuxiliary:applyAuxiliary,applyNumeric:applyNumeric,setRegisterValue:setRegisterValue,route:route,recordApplied:recordApplied,partyNumeric:partyNumeric,previewPartyNumeric:previewPartyNumeric,entity:entity,normalizePath:norm,read:read,descriptors:descriptors,catalog:catalog};
 })(typeof window!=='undefined'?window:globalThis);

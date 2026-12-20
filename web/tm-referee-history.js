@@ -331,7 +331,7 @@
        o.turn!==win.turn||!Number.isSafeInteger(win.inferenceSeq))return null;
     const mark=Object.freeze({schema:1,kind:source.kind,sid:g.sid,campaign:g._campaignId,timeline:g._timelineId,
        originalTimeline:o.timeline,actor:o.actor,side:o.side,edict:o.paper,tracker:o.track,position:o.position,
-       episode:o.episode,turn:win.turn,day:win.toDay,arrivedDay:offer.arrivedDay??null,
+       episode:o.episode,incumbent:o.incumbent,name:offer.person,turn:win.turn,day:win.toDay,arrivedDay:offer.arrivedDay??null,
        sequence:win.inferenceSeq+1,matter:source.matter,receipt:source.receipt});
     if(!global._offCivilAppointmentAnnalBasis?.(g,mark)||!civilCloseout(g,mark))return null;
     t._nativeDayOfficeAnnal=mark;
@@ -464,7 +464,8 @@
   const nativeDayIndex=(g,sequence)=>n=>n?.id==='referee-day-closeout:'+sequence||
     n?._refereeDayCloseout?.campaign===g?._campaignId&&n?._refereeDayCloseout?.sequence===sequence;
   const nativeCivilKind=kind=>Object.hasOwn(dayCivilLanes,kind);
-  const daytimeFolio=kind=>kind==='exam-quota'||nativeCivilKind(kind);
+  const nativeOfficeKind=kind=>kind==='civil-appointment'||kind==='arrived-civil-appointment';
+  const daytimeFolio=kind=>kind==='exam-quota'||nativeCivilKind(kind)||nativeOfficeKind(kind);
   function nativeMonthNote(g,sequence,row=one(g?._aiMemory,nativeDayIndex(g,sequence))){
     const clock=g?.clock;
     if(!Number.isSafeInteger(sequence)||sequence<1||!Number.isSafeInteger(clock?.inferenceSeq)||
@@ -531,6 +532,15 @@
       const original=civilAnnalSource(g,kind,a.edict);
       return original?.record===record&&validCivilAnnal(g,original,a)?[{kind,source,text:original.fact}]:[];
     }
+    if(nativeOfficeKind(kind)){
+      const t=one(g._edictTracker,t=>t?._nativeDayOfficeAnnal?.sequence===note.sequence);
+      const a=t?._nativeDayOfficeAnnal;
+      if(a?.schema!==1||a.tracker!==t.id||!a.incumbent||!a.name||a.timeline!==source.timeline||
+         a.kind!==kind||a.receipt!==source.receipt||a.matter!==source.matter||
+         a.day!==note.day||a.turn!==note.turn)return [];
+      const historical=global._offCivilAppointmentAnnalBasis?.(g,a);
+      return historical?[{kind,source,text:historical.text}]:[];
+    }
     if(kind!=='exam-quota')return nativeMonthSources(g,note,refs);
     const text=R.Civic?.examPlaces?.nativeAnnalFact(g,source,note.turn);
     return text?[{kind:'quota',source,text}]:[];
@@ -569,7 +579,17 @@
     if(!note||note.memo.timeline!==g._timelineId&&
        !global.StateSnapshot?.ownsNativeOriginal?.(g,'native-day-book',note.memo,note.turn))return null;
     const recent=rows(g._aiMemory).filter(match);
-    if(!recent.length)return g.clock.inferenceSeq-sequence>=20?note:null;
+    if(!recent.length){
+      // On a manual local office reopen both the filed arrangement and the
+      // actual appointment seal are admitted separately; never restore a
+      // vanished model memory or assume a short note existed on an import.
+      if(g.clock.inferenceSeq-sequence>=20)return note;
+      if(!nativeOfficeKind(note.memo.kind))return null;
+      const office=one(g._edictTracker,t=>t?._nativeDayOfficeAnnal?.sequence===sequence)?._nativeDayOfficeAnnal;
+      const owns=global.StateSnapshot?.ownsNativeOriginal;
+      return office&&owns?.(g,'native-day-book',note.memo,note.turn)&&
+        owns(g,'civil-office-annal',office,note.turn)?note:null;
+    }
     return recent.length===1&&nativeMonthNote(g,sequence,recent[0])&&recent[0].turn===row.turn&&
        JSON.stringify(recent[0]._refereeDayCloseout)===JSON.stringify(note.memo)?note:null;
   }
@@ -591,10 +611,11 @@
         const r=facts.get(id);
         if(!r)return [];
         const label=nativeCivilKind(r.kind)?dayCivilLanes[r.kind].citation:
-          r.kind==='relief'?'赈运原据':r.kind==='quota'?'取士原据':'工程原据';
+          nativeOfficeKind(r.kind)?'官任原据':r.kind==='relief'?'赈运原据':r.kind==='quota'?'取士原据':'工程原据';
         return [recipe.style==='annal'?'【'+label+'】'+r.text:r.text];
       }).join('\n');
-      const kind=note.memo.kind,folioTitle=nativeCivilKind(kind)?dayCivilLanes[kind].folio:kind==='exam-quota'?'取士实录':null;
+      const kind=note.memo.kind,folioTitle=nativeCivilKind(kind)?dayCivilLanes[kind].folio:
+        nativeOfficeKind(kind)?'官职实录':kind==='exam-quota'?'取士实录':null;
       return body?[{id:'referee-day-text:'+sequence,day:note.day,turn:note.turn,body,...(folioTitle?{folioTitle}:{})}]:[];
     }).sort((a,b)=>b.day-a.day).slice(0,nativeDayBookLimit);
   }
@@ -1221,7 +1242,14 @@
     }
     const localKeys=['_refereePublicCarry','_refereePublicFailures'];
     if(!retainDayProject)localKeys.push('_refereeDayProjectReceipt');
-    if(!retainDayProject||!retainNativeAnnals)localKeys.push('_refereeMonthSchoolCarry','_refereeDayBodies','_refereeGameAppointments');
+    if(!retainDayProject||!retainNativeAnnals)localKeys.push('_refereeMonthSchoolCarry','_refereeGameAppointments');
+    if(!retainNativeAnnals)localKeys.push('_refereeDayBodies');
+    else if(!retainDayProject&&Object.hasOwn(g,'_refereeDayBodies')){
+      // A genuine local manual office archive restores only the checked
+      // arrangement, not the ordinary/day short memory or any other book.
+      replace('_refereeDayBodies',rows(g._refereeDayBodies).filter(row=>
+        row?.schema===1&&nativeOfficeKind(row?._refereeDayCloseout?.kind)));
+    }
     for(const key of localKeys)if(Object.hasOwn(g,key)){
       if(out===g)out={...g};
       delete out[key];

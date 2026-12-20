@@ -532,6 +532,8 @@ function _offCivilAppointmentAnnalBasis(g,mark){
      (g.letters||[]).some(l=>l?._edictId===e.id)||!_offRetiredDayCivilAppointment(g,e)||
      !['civil-appointment','arrived-civil-appointment'].includes(mark.kind)||
      o.incumbent!==a.characterId||o.position!==a.positionId||mark.episode!==o.episode||mark.position!==a.positionId||
+     ((mark.incumbent!==undefined||mark.name!==undefined)&&
+       (mark.incumbent!==o.incumbent||!mark.incumbent||mark.name!==a.character||!mark.name))||
      a.mode!=='resign'||a.oldHolder||a.oldHolderId||s.day!==mark.day||s.receipt!==mark.receipt||
      !/^r[1-9]\d{0,9}$/.test(mark.receipt)||out?.status!=='completed'||out.source!=='office-tree'||
      out.edictId!==t.id||out.characterId!==o.incumbent||out.departmentId!==a.departmentId||out.positionId!==a.positionId)

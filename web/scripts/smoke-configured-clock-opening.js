@@ -1217,7 +1217,9 @@ function civilArchive(c,desk){
 function officeArchive(c,desk){
  c.__newui={game:{perspective:desk.perspective}};
  const catalog=vm.runInContext('(function(turnTag,distinctVol){'+src('ui/adapter/archive.js')+';return catalog;})',c)(String,x=>x);
- return ()=>catalog().filter(x=>x.type==='官职原据入史');
+ const list=()=>catalog().filter(x=>x.type==='官职原据入史');
+ list.folios=()=>catalog().filter(x=>x.type==='日窗实录正文'&&x.title==='官职实录');
+ return list;
 }
 async function continueAfterCivilOrder(c,author,catalog,db){
  const own=()=>c.GM.edicts.find(e=>e.id===author.e.id);
@@ -1689,7 +1691,8 @@ async function run(mode){
    const stage=b.tools?.length?'referee-turn':payload?.method?'referee-lesson-check':field==='在办项目进度'?'referee-project-audit':
      field==='到期原提醒签收'?'referee-clock-review-audit':field==='原旨春市'?'referee-clock-market-audit':field==='原旨田赋免征'?'referee-clock-tax-audit':field==='义仓原案状态'?'referee-clock-granary-audit':field==='本期每科取士定额'?'referee-quota-audit':field==='原旨实拨赈银'?'referee-clock-relief-audit':field==='文职原任核册'?(ledger.arrivedDay!=null?'referee-clock-arrived-appointment-audit':'referee-clock-appointment-audit'):field==='原旨义仓开工'?'referee-clock-granary-start-audit':'referee-chronicle';
    let r;
-   try {r=judge({messages,tools:collective?tools.filter(t=>t.name!=='recordDayCloseout'):tools}, {id:stage});}
+   try {r=judge({messages,tools:collective?tools.filter(t=>t.name!=='recordDayCloseout'):tools},
+     {id:stage,correction:b.messages.some(m=>m.role==='system'&&m.content.includes('【史官补编】'))});}
    catch(error){
      if(!mode.startsWith('review-read-mixed-')&&!mode.startsWith('grant-day-arrival-')&&!rejection&&!appointment&&!newGranary&&!monthGrant)throw error;
      fixtureError??=error;
@@ -2389,13 +2392,16 @@ async function run(mode){
        const H=annals();assert.equal(H.length,1,'one original closed appointment in the actual archive');
        assert.equal(H[0].when,'第 20 日');assert(H[0].body.includes('第 20 日实到应天府')&&H[0].body.includes('核册'));
        assert(!H[0].body.includes(line));assert(H[0].privateLocal);
+       const folios=annals.folios();assert.equal(folios.length,1,'independent arrangement of an original arrival is a formal local folio');
+       assert(folios[0].privateLocal&&folios[0].when==='第 20 日');
+       assert(folios[0].body.includes('【官任原据】'+H[0].body)&&!folios[0].body.includes(line));
        return H[0].body;
      };
      const originalHistory=checkHistory();
      assert(await c.SaveManager.loadFromSlot(0));committed(c.GM);assert(holder().arrival);assert.equal(checkHistory(),originalHistory);
-     desk.borrow(true);assert.equal(annals().length,0);desk.borrow(false);checkHistory();
-     historical(c.GM).accessPolicy='ruler';assert.equal(annals().length,0);delete historical(c.GM).accessPolicy;
-     track().outcomes[0].public=false;assert.equal(annals().length,0);delete track().outcomes[0].public;
+     desk.borrow(true);assert.equal(annals().length,0);assert.equal(annals.folios().length,0);desk.borrow(false);checkHistory();
+     historical(c.GM).accessPolicy='ruler';assert.equal(annals().length,0);assert.equal(annals.folios().length,0);delete historical(c.GM).accessPolicy;
+     track().outcomes[0].public=false;assert.equal(annals().length,0);assert.equal(annals.folios().length,0);delete track().outcomes[0].public;
      checkHistory();
      const copy=c.TM.Referee.PublicHistory.portableWorld(c.GM);
      assert(!trackOf(copy)._nativeDayOfficeAnnal);assert.equal(trackOf(copy).status,'executed');
@@ -2415,7 +2421,7 @@ async function run(mode){
      const local=await db.load('slot_1'),file=JSON.stringify({gameState:local.gameState});
      c.FileReader=class{readAsText(){this.onload({target:{result:file}});}};
      assert(await c.SaveManager.importSave({},2));assert(await c.SaveManager.loadFromSlot(2));
-     assert.equal(annals().length,0);assert.equal(track().status,'executed');
+     assert.equal(annals().length,0);assert.equal(annals.folios().length,0);assert.equal(track().status,'executed');
      assert(await c.SaveManager.loadFromSlot(1));assert.equal(checkHistory(),originalHistory);assert.equal(unexpected,0);
      return console.log('PASS actual Shaosong appointment stays historically readable after next month and two reopens, not from copies',mode);
    }
@@ -4634,6 +4640,7 @@ async function run(mode){
    const acts=[['inspectDayCivilAppointment',{matter}],['verifyDayCivilAppointment',{matter}],...
      c.TM.Referee.Intake.dayFacets.map((_,i)=>['closeMatter',{matter:'p/1/facet/day-'+i,account:'本面只核日窗，不追加政务事实'}])];
    let receipt,audits=0,story=0,turn=0;
+   const badFolio=mode.includes('-bad-folio-');
    const answer=text=>({ok:true,text,assistant:{role:'assistant',text,toolCalls:[]}});
    judge=(packet,opts)=>{
      assert(!packet.messages[0].text.includes(source),'do not send the raw official paper to model stages');
@@ -4646,8 +4653,11 @@ async function run(mode){
        return answer(JSON.stringify({accept:true,receipt}));
      }
      if(opts.id==='referee-chronicle'){
-       story++;assert.deepEqual(JSON.parse(packet.messages[0].text),{turn:1,rows:[{id:receipt,fact}]});
-       return answer(JSON.stringify({order:[receipt],style:'annal'}));
+       story++;
+       const material=JSON.parse(packet.messages[0].text);
+       assert.equal(material.turn,1);assert.deepEqual(material.rows,[{id:receipt,fact}]);
+       assert.equal(opts.correction,story===2);
+       return answer(JSON.stringify({order:[badFolio?'r999':receipt],style:'annal'}));
      }
      const next=acts.shift();
      return next?{...answer(''),assistant:{role:'assistant',toolCalls:[{id:'day-appointment-'+(++turn),name:next[0],input:next[1]}]}}:answer('原案已核。');
@@ -4672,7 +4682,7 @@ async function run(mode){
      assert(readSeat(c.GM)._pendingEdict,'failed seal keeps the original already-seated pending act');
      return console.log('PASS failed source or detached record does not lock or reappoint the original',mode);
    }
-   assert.equal(story,1);
+   assert.equal(story,badFolio?2:1);
    assert.equal(other(c.GM),priorOther);assert.equal(other(pair[0].gameState.GM),priorOther);
    assert.deepEqual(clocks(pair[0]),[1,1,1,1]);assert.deepEqual(pair[0].gameState,pair[1].gameState);
    for(const G of [pair[0].gameState.GM,c.GM]){
@@ -4689,6 +4699,19 @@ async function run(mode){
    assert.equal(annals().length,1);
    assert(annals()[0].body.includes('国子监·监丞于第 1 日核册')&&!annals()[0].body.includes('实到'));
    assert(annals()[0].privateLocal);
+   assert.equal(annals.folios().length,badFolio?0:1,'only an independently arranged original is a formal office folio');
+   if(!badFolio){
+     const folio=annals.folios()[0],named=incumbent(c.GM);
+     assert(folio.body.includes('【官任原据】'+annals()[0].body)&&!folio.body.includes(source)&&folio.privateLocal);
+     assert(!folio.body.includes('已殁')&&!folio.body.includes('在世')&&!folio.body.includes('实到'));
+     named.location='后来移居外州';named.alive=false;
+     assert.equal(annals.folios()[0].body,folio.body,'present life and whereabouts say nothing about the authenticated earlier office event');
+     named.public=false;assert.equal(annals.folios().length,0);delete named.public;
+     named.alive=true;named.location=c.GM._capital||'京师';
+     const originalName=named.name;named.name='不能改写原任册的姓名';
+     assert.equal(annals.folios().length,0);named.name=originalName;
+     assert.equal(annals.folios()[0].body,folio.body);
+   }
    assert.equal(c.TM.EdictOutcomes.collect(c.GM,{decree:source},1).length,0);
    assert((await K.stepDay(c.GM,{silent:true})).ok);
    page=open();assert(desk.select(page,label));assert(!text(page.opts.content).includes('原任核册'));

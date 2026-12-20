@@ -172,7 +172,7 @@
 .ws-x:hover { color: var(--verm); }
 .ws-v { min-width: 0; }
 
-.ws-in { width: 100%; min-width: 0; padding: .1875rem .25rem .25rem; border: 0; border-bottom: 1px solid transparent; outline: 0; background: transparent; font: var(--fs-3)/1.5 var(--f-kai); color: var(--ink); letter-spacing: .03em;
+.ws-in { box-sizing: border-box; width: 100%; min-width: 0; padding: .1875rem .25rem .25rem; border: 0; border-bottom: 1px solid transparent; outline: 0; background: transparent; font: var(--fs-3)/1.5 var(--f-kai); color: var(--ink); letter-spacing: .03em;
   transition: border-color var(--t-1), background var(--t-1); }
 .ws-in:hover { border-bottom-color: var(--ws-line-2); }
 .ws-in:focus { border-bottom-color: var(--verm); background: rgba(255, 252, 244, .55); }
@@ -228,7 +228,7 @@ textarea.ws-in.long:focus { box-shadow: inset 0 0 0 1px rgba(163, 40, 27, .5); }
 
 /* 大块文字（开场白、背景）：朱丝栏笺 */
 .ws-prose { display: flex; flex-direction: column; gap: .5rem; height: 100%; }
-.ws-prose > textarea { flex: 1; min-height: 16rem; width: 100%; max-width: 54rem; padding: .375rem 1rem; resize: none; border: 0; outline: 0; color: var(--ink); font: var(--fs-4)/2.125rem var(--f-kai); letter-spacing: .06em;
+.ws-prose > textarea { box-sizing: border-box; flex: 1; min-height: 16rem; width: 100%; max-width: 54rem; padding: .375rem 1rem; resize: none; border: 0; outline: 0; color: var(--ink); font: var(--fs-4)/2.125rem var(--f-kai); letter-spacing: .06em;
   background: repeating-linear-gradient(180deg, transparent 0 calc(2.125rem - 1px), rgba(170, 60, 40, .24) calc(2.125rem - 1px) 2.125rem) 0 .375rem / 100% 2.125rem local, rgba(255, 252, 244, .4);
   box-shadow: inset 0 0 0 1px var(--ws-line); }
 .ws-prose > textarea:focus { box-shadow: inset 0 0 0 1px rgba(163, 40, 27, .45); }

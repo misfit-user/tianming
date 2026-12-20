@@ -7601,8 +7601,8 @@
     },
     {
       "path": "ui/workshop/atlas/atlas.css",
-      "sha256": "31b1659fffe616a7aff8077f8cc37553baee040c9109a877767b9d7bca1d5f4f",
-      "size": 20217
+      "sha256": "5216da3d62d52ed14809e629e2d4ac605a80da203cd6a8e7a6d492080ab7c7ed",
+      "size": 20247
     },
     {
       "path": "ui/workshop/atlas/atlas.js",
@@ -7691,8 +7691,8 @@
     },
     {
       "path": "ui/workshop/workshop.css",
-      "sha256": "9678736cb237de371626b8153d5387d36890178ac710d4712baf6652bbc6743b",
-      "size": 31794
+      "sha256": "51fd334f7dd9d96ab6659b06cba3593b171ef4cd7e63699887cfb50c878b2b4b",
+      "size": 31842
     },
     {
       "path": "vendor/models/README.md",

@@ -1210,7 +1210,9 @@ async function ordinaryCivilRecall(c,mode,source,{read,disk,offlineAsset,checkOu
 function civilArchive(c,desk){
  c.__newui={game:{perspective:desk.perspective}};
  const catalog=vm.runInContext('(function(turnTag,distinctVol){'+src('ui/adapter/archive.js')+';return catalog;})',c)(String,x=>x);
- return ()=>catalog().filter(x=>x.type==='民生原据入史');
+ const receipts=()=>catalog().filter(x=>x.type==='民生原据入史');
+ receipts.folios=()=>catalog().filter(x=>x.type==='日窗实录正文'&&['田赋实录','春市实录'].includes(x.title));
+ return receipts;
 }
 function officeArchive(c,desk){
  c.__newui={game:{perspective:desk.perspective}};
@@ -1231,14 +1233,15 @@ async function continueAfterCivilOrder(c,author,catalog,db){
  assert((await db.load('slot_0')).gameState.GM.edicts.some(e=>e.id===own().id&&e.status==='draft'));
  assert(await c.SaveManager.loadFromSlot(0));
  assert.equal(catalog().length,1,'native original reopens with the old executed historic source');
+ assert.equal(catalog.folios().length,1,'the formal historian body survives genuine later promulgation and original reopen');
  const paper=own();paper.status='withdrawn';
- assert.equal(catalog().length,0,'explicit withdrawal is not the normal replaced original');
+ assert.equal(catalog().length,0,'explicit withdrawal is not the normal replaced original');assert.equal(catalog.folios().length,0);
  paper.status='draft';
  const original=paper.text;
- paper.text+='不是那纸原令。';assert.equal(catalog().length,0);paper.text=original;
+ paper.text+='不是那纸原令。';assert.equal(catalog().length,0);assert.equal(catalog.folios().length,0);paper.text=original;
  const ink=c.GM.qijuHistory.find(e=>e._edictRef===paper.id);
- ink.accessPolicy='ruler';assert.equal(catalog().length,0);delete ink.accessPolicy;
- assert.equal(catalog().length,1);
+ ink.accessPolicy='ruler';assert.equal(catalog().length,0);assert.equal(catalog.folios().length,0);delete ink.accessPolicy;
+ assert.equal(catalog().length,1);assert.equal(catalog.folios().length,1);
 }
 async function civilPortable(c,db,read,originalPair,archives,kind,expected){
  const find=world=>kind==='land-tax'?world?.fiscalConfig?.taxPolicies?.[0]?._nativeLandRelief:world?._nativeMarketReceipts?.[0];
@@ -1248,6 +1251,9 @@ async function civilPortable(c,db,read,originalPair,archives,kind,expected){
  await c.SaveManager.exportSave(0);assert(exported);
  const copy=JSON.parse(exported),kept=find(copy.gameState.GM);
  assert.equal(kept.receipt,expected.receipt);assert.equal(kept.annal,undefined);
+ const formal=originalPair[0].gameState.GM._refereeDayBodies;
+ assert(formal?.length===1&&!copy.gameState.GM._refereeDayBodies);
+ copy.gameState.GM._refereeDayBodies=formal; // Old or third-party copies do not inherit the original proof.
  assert.equal(copy.gameState.GM.edicts.find(e=>e.id===expected.edict)?.status,'promulgated');
  if(kind==='land-tax')assert.equal(copy.gameState.GM.fiscalConfig.taxPolicies[0].value,0);
  else assert(copy.gameState.GM.adminHierarchy.fa.divisions[0].statusEffects.some(f=>f.id===kept.effect.id));
@@ -1257,10 +1263,10 @@ async function civilPortable(c,db,read,originalPair,archives,kind,expected){
  assert(await c.SaveManager.importSave({},2));
  const imported=(await db.load('slot_2')).gameState.GM;
  assert.equal(find(imported).receipt,expected.receipt);assert.equal(find(imported).annal,undefined);
- assert(!imported._aiMemory.some(n=>n._refereeDayCloseout));
+ assert(!imported._aiMemory.some(n=>n._refereeDayCloseout));assert(!imported._refereeDayBodies);
  assert.deepEqual((await read()).slice(0,2),originalPair,'portable projection does not rewrite original pair');
- assert(await c.SaveManager.loadFromSlot(2));assert.equal(archives().length,0);
- assert(await c.SaveManager.loadFromSlot(0));assert.equal(archives().length,1);
+ assert(await c.SaveManager.loadFromSlot(2));assert.equal(archives().length,0);assert.equal(archives.folios().length,0);
+ assert(await c.SaveManager.loadFromSlot(0));assert.equal(archives().length,1);assert.equal(archives.folios().length,1);
 }
 async function nativeArrivalBatch(c,n,offset){
  const g=c.GM,T=c.TM.Timeline,K=c.TM.Clock;
@@ -5342,6 +5348,12 @@ async function run(mode){
    assert.equal(G._aiMemory.find(n=>n._refereeDayCloseout)?._refereeDayCloseout.kind,'spring-market');
    assert.equal(JSON.stringify([G.guoku,G.neitang,G._publicTreasuryTransfers,G.activeProjects,G.fiscalConfig,G.adminHierarchy.fa.divisions.map(x=>x.minxin)]),before);
    assert.deepEqual(market.measure(),[Math.round(economic[0]*1.1),economic[1]]);
+   const marketCompiled=mode!=='market-annal-wrong';
+   assert.equal(archives.folios().length,marketCompiled?1:0,'a separate accepted historian creates an actual formal body');
+   if(marketCompiled){
+     assert.equal(archives.folios()[0].title,'春市实录');assert.match(archives.folios()[0].body,/春市原据.*第 4 日止/);
+     assert.equal(G._refereeDayBodies.length,1);assert(!Object.hasOwn(G._refereeDayBodies[0],'body'));
+   }
    if(mode==='market-annal-copy')await civilPortable(c,db,read,[mirror,primary],archives,'spring-market',r.annal);
    else assert(await c.SaveManager.loadFromSlot(0));
    assert.equal(archives().length,1);
@@ -5356,8 +5368,9 @@ async function run(mode){
    }
    if(mode==='market-annal-privacy'){
      const effect=market.leaves()[0].statusEffects.find(n=>n.id===r.effect.id);
-     effect._confidential=true;assert.equal(archives().length,0);delete effect._confidential;
-     assert.equal(archives().length,1);
+     effect._confidential=true;assert.equal(archives().length,0);assert.equal(archives.folios().length,0);
+     delete effect._confidential;
+     assert.equal(archives().length,1);assert.equal(archives.folios().length,1);
    }
    for(let day=1;day<=4;day++){
      if(day>1)assert((await K.stepDay(c.GM,{silent:true})).ok);
@@ -5371,6 +5384,7 @@ async function run(mode){
    assert.equal(c.TM.EdictOutcomes.collect(c.GM,{decree:e.text},c.GM.turn).length,0);
    assert.equal(c.GM._nativeMarketReceipts.length,1);assert.equal(archives().length,1);
    assert.equal(archives()[0].when,'第 1 日');
+   assert.equal(archives.folios().length,marketCompiled?1:0,'expiration ends benefits, not the historical fact');
    if(mode==='market-annal-superseded')await continueAfterCivilOrder(c,market,archives,db);
    if(mode==='market-annal-next'){
      const held=structuredClone(c.GM._nativeMarketReceipts),neutral=configuredDayJudge(c,1,4,'',1);
@@ -5488,6 +5502,12 @@ async function run(mode){
    assert.deepEqual(tax.assess(),[0,base[1],base[2]]);
    assert.equal(G._aiMemory.find(n=>n._refereeDayCloseout)?._refereeDayCloseout.kind,'land-tax');
    assert(!G.shijiHistory?.some(x=>JSON.stringify(x).includes(archives()[0].text)));
+   const taxCompiled=mode!=='tax-annal-wrong';
+   assert.equal(archives.folios().length,taxCompiled?1:0,'a separate accepted historian creates an actual formal body');
+   if(taxCompiled){
+     assert.equal(archives.folios()[0].title,'田赋实录');assert.match(archives.folios()[0].body,/田赋原据.*第 31 日恢复原规/);
+     assert.equal(G._refereeDayBodies.length,1);assert(!Object.hasOwn(G._refereeDayBodies[0],'body'));
+   }
    if(mode==='tax-annal-copy')await civilPortable(c,db,read,[mirror,primary],archives,'land-tax',policy._nativeLandRelief.annal);
    else assert(await c.SaveManager.loadFromSlot(0));
    assert.equal(archives().length,1);
@@ -5526,7 +5546,8 @@ async function run(mode){
      await ordinaryCivilRecall(c,mode,tax,{read,disk,offlineAsset,checkOutward:()=>unexpected++});assert.equal(unexpected,0);return;
    }
    if(mode==='tax-annal-privacy'){
-     desk.borrow(true);assert.equal(archives().length,0);desk.borrow(false);assert.equal(archives().length,1);
+     desk.borrow(true);assert.equal(archives().length,0);assert.equal(archives.folios().length,0);
+     desk.borrow(false);assert.equal(archives().length,1);assert.equal(archives.folios().length,1);
      const cur=c.GM,ink=cur.qijuHistory.find(x=>x._edictRef===tax.e.id),e=cur.edicts.find(x=>x.id===tax.e.id),p=cur.fiscalConfig.taxPolicies[0];
      for(const source of [ink,e,p,p._nativeLandRelief,p._nativeLandRelief.annal]){
        // Loaded objects are mutable; known policy restrictions remove only the view.
@@ -5557,6 +5578,7 @@ async function run(mode){
    }
    assert(tax.assess()[0]>0);assert(!c.TM.TaxPolicy.active(c.GM,c.GM.fiscalConfig.taxPolicies[0]));
    assert.equal(c.GM.fiscalConfig.taxPolicies.length,1);assert.equal(archives().length,1);assert.equal(archives()[0].when,'第 1 日');
+   assert.equal(archives.folios().length,taxCompiled?1:0,'expiration does not revoke the original folio');
    return console.log('PASS original land relief seals, reopens, remains narrowly effective and expires on the actual next month');
  }
  if(granary){

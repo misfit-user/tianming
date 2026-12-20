@@ -215,8 +215,8 @@
   // The two civil lanes already passed separate accounting and historian
   // calls. Save only provenance on their own original register, never prose.
   const dayCivilLanes={
-    'land-tax':{path:'fiscal/day-land-tax',title:'田赋蠲免'},
-    'spring-market':{path:'region/day-market',title:'三日春市'}
+    'land-tax':{path:'fiscal/day-land-tax',title:'田赋蠲免',folio:'田赋实录',citation:'田赋原据'},
+    'spring-market':{path:'region/day-market',title:'三日春市',folio:'春市实录',citation:'春市原据'}
   };
   function nativeCivilItems(g,kind){
     const market=kind==='spring-market';
@@ -463,21 +463,23 @@
   }
   const nativeDayIndex=(g,sequence)=>n=>n?.id==='referee-day-closeout:'+sequence||
     n?._refereeDayCloseout?.campaign===g?._campaignId&&n?._refereeDayCloseout?.sequence===sequence;
+  const nativeCivilKind=kind=>Object.hasOwn(dayCivilLanes,kind);
+  const daytimeFolio=kind=>kind==='exam-quota'||nativeCivilKind(kind);
   function nativeMonthNote(g,sequence,row=one(g?._aiMemory,nativeDayIndex(g,sequence))){
     const clock=g?.clock;
     if(!Number.isSafeInteger(sequence)||sequence<1||!Number.isSafeInteger(clock?.inferenceSeq)||
        clock.inferenceSeq<sequence)return null;
     const memo=row?._refereeDayCloseout,day=memo?.toDay,turn=row?.turn;
-    const quota=memo?.kind==='exam-quota';
+    const daytime=daytimeFolio(memo?.kind);
     if(memo?.schema!==1||row.id!=='referee-day-closeout:'+sequence||
        memo.sequence!==sequence||memo.campaign!==g._campaignId||
-       typeof memo.timeline!=='string'||!memo.timeline||!Number.isSafeInteger(day)||day<(quota?1:30)||
+       typeof memo.timeline!=='string'||!memo.timeline||!Number.isSafeInteger(day)||day<(daytime?1:30)||
        !Number.isSafeInteger(clock.lastInferenceDay)||clock.lastInferenceDay<day||
-       !Number.isSafeInteger(turn)||turn<(quota?1:2)||turn>g.turn||
+       !Number.isSafeInteger(turn)||turn<(daytime?1:2)||turn>g.turn||
        !Number.isSafeInteger(memo.fromDay)||memo.fromDay<Math.max(0,day-30)||memo.fromDay>=day||
        !sourceIsUnrestricted(row)||!sourceIsUnrestricted(memo)||
        !Array.isArray(memo.checked)||memo.checked.length!==5||new Set(memo.checked).size!==5||
-       !memo.checked.every(r=>/^r[1-9]\d{0,9}$/.test(r))||quota&&memo.checked.includes(memo.receipt))return null;
+       !memo.checked.every(r=>/^r[1-9]\d{0,9}$/.test(r))||daytime&&memo.checked.includes(memo.receipt))return null;
     return {memo,sequence,day,turn};
   }
   function nativeMonthReferences({memo,turn}){
@@ -513,13 +515,23 @@
   function nativeMonthComposition(note){
     const recipe=note?.memo.compilation;
     if(!sourceIsUnrestricted(recipe)||!['annal','plain'].includes(recipe.style)||!Array.isArray(recipe.order))return null;
-    const refs=note.memo.kind==='exam-quota'?[{kind:'quota',source:note.memo}]:nativeMonthReferences(note),order=recipe.order;
+    const kind=note.memo.kind;
+    const refs=daytimeFolio(kind)?[{kind:kind==='exam-quota'?'quota':kind,source:note.memo}]:nativeMonthReferences(note),order=recipe.order;
     return refs.length&&order.length===refs.length&&new Set(order).size===order.length&&
       order.every(id=>typeof id==='string'&&refs.some(({source})=>source.receipt===id))?{refs,recipe}:null;
   }
   function nativeFolioSources(g,note,refs){
-    if(note.memo.kind!=='exam-quota')return nativeMonthSources(g,note,refs);
-    const source=note.memo;
+    const source=note.memo,kind=source.kind;
+    if(nativeCivilKind(kind)){
+      const choices=Object.keys(dayCivilLanes).flatMap(k=>nativeCivilItems(g,k)
+        .filter(x=>x.record?.annal?.sequence===note.sequence));
+      const record=choices.length===1&&choices[0].record,a=record?.annal;
+      if(!a||a.timeline!==source.timeline||a.kind!==kind||a.receipt!==source.receipt||
+         a.matter!==source.matter||a.day!==note.day||a.turn!==note.turn)return [];
+      const original=civilAnnalSource(g,kind,a.edict);
+      return original?.record===record&&validCivilAnnal(g,original,a)?[{kind,source,text:original.fact}]:[];
+    }
+    if(kind!=='exam-quota')return nativeMonthSources(g,note,refs);
     const text=R.Civic?.examPlaces?.nativeAnnalFact(g,source,note.turn);
     return text?[{kind:'quota',source,text}]:[];
   }
@@ -551,7 +563,7 @@
     // note ages out. Do not try to infer a missing old composition.
     if(!filed.length){
       const recent=nativeMonthNote(g,sequence);
-      return recent?.memo.kind==='exam-quota'?null:recent;
+      return daytimeFolio(recent?.memo.kind)?null:recent;
     }
     const row=filed.length===1&&filed[0],note=row?.schema===1&&nativeMonthNote(g,sequence,row);
     if(!note||note.memo.timeline!==g._timelineId&&
@@ -578,11 +590,12 @@
       const body=order.flatMap(id=>{
         const r=facts.get(id);
         if(!r)return [];
-        const label=r.kind==='relief'?'赈运原据':r.kind==='quota'?'取士原据':'工程原据';
+        const label=nativeCivilKind(r.kind)?dayCivilLanes[r.kind].citation:
+          r.kind==='relief'?'赈运原据':r.kind==='quota'?'取士原据':'工程原据';
         return [recipe.style==='annal'?'【'+label+'】'+r.text:r.text];
       }).join('\n');
-      return body?[{id:'referee-day-text:'+sequence,day:note.day,turn:note.turn,body,
-        ...(note.memo.kind==='exam-quota'?{folioTitle:'取士实录'}:{})}]:[];
+      const kind=note.memo.kind,folioTitle=nativeCivilKind(kind)?dayCivilLanes[kind].folio:kind==='exam-quota'?'取士实录':null;
+      return body?[{id:'referee-day-text:'+sequence,day:note.day,turn:note.turn,body,...(folioTitle?{folioTitle}:{})}]:[];
     }).sort((a,b)=>b.day-a.day).slice(0,nativeDayBookLimit);
   }
   function hasNativeMonthRecap(g){

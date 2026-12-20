@@ -94,6 +94,11 @@ async function verify({c,mode,edict,original,open,desk,label,read,setJudge,obser
       }
     }
     assert(await c.SaveManager.loadFromSlot(0));
+    if(mode==='tax-state-board-aged-folio'&&day>=21){
+      const bodies=c.TM.Referee.PublicHistory.readNativeDayBodies(c.GM);
+      assert.equal(bodies.length,1);assert.equal(bodies[0].folioTitle,'田赋实录');assert.equal(bodies[0].day,1);
+      assert.match(bodies[0].body,/第 1 日.*田赋全免.*第 31 日恢复原规/);
+    }
   }
   assert.equal(unexpected(),0);
   return console.log('PASS original optional state board stays factual after normal reopen and omits stale, expired or restricted coverage');

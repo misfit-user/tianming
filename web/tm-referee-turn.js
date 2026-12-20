@@ -1531,8 +1531,9 @@
       phase.annalReceiptOnly=!selected;
       // The reply arranges a body; only already-verified source types may
       // supply its words. Keep no drafted prose or duplicate ledger in saves.
-      const quotaComposition=dayQuota&&scope.audited&&selected?.length===1&&selected[0].id===phase.quotaProof.receipt;
-      if(quotaComposition||selected?.length&&included.length===selected.length&&
+      const nativeOriginal=dayQuota?phase.quotaProof.receipt:landRelief?phase.landTaxReceipt:springMarket?phase.marketReceipt:null;
+      const oneComposition=scope.audited&&nativeOriginal&&selected?.length===1&&selected[0].id===nativeOriginal;
+      if(oneComposition||selected?.length&&included.length===selected.length&&
          selected.every(row=>included.some(source=>source.receipt===row.id))){
         compilation=Object.freeze({style:candidate.style,order:Object.freeze(selected.map(row=>row.id))});
       }

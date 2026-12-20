@@ -296,8 +296,12 @@
   function originalFundingNote(G,x,limit){
     var notes=reliefRows(G._aiMemory).filter(n=>n?._refereeDayCloseout?.kind==='relief-funds'&&
       n._refereeDayCloseout.receipt===x.m.receipt&&n._refereeDayCloseout.toDay===x.m.day&&n.turn===x.m.turn);
-    var row=notes.length===1&&notes[0],n=row?._refereeDayCloseout,visible=R.PublicHistory.sourceIsUnrestricted;
-    return n?.schema===1&&visible(row)&&visible(n)&&n.campaign===x.m.campaign&&n.timeline===x.m.timeline&&
+    return notes.length===1?fundingNote(G,x,limit,notes[0]):null;
+  }
+  function fundingNote(G,x,limit,row){
+    var n=row?._refereeDayCloseout,visible=R.PublicHistory.sourceIsUnrestricted;
+    return n?.schema===1&&row.turn===x.m.turn&&n.kind==='relief-funds'&&n.receipt===x.m.receipt&&n.toDay===x.m.day&&
+      visible(row)&&visible(n)&&n.campaign===G._campaignId&&n.campaign===x.m.campaign&&n.timeline===x.m.timeline&&
       n.matter==='p/'+x.m.turn+'/fiscal/day-relief'&&Number.isSafeInteger(n.sequence)&&n.sequence>0&&n.sequence<=limit&&
       Number.isSafeInteger(n.fromDay)&&n.fromDay>=0&&n.fromDay<n.toDay&&Array.isArray(n.checked)&&
       n.checked.length===5&&new Set(n.checked).size===5&&n.checked.every(r=>reliefReceipt.test(r)&&r!==n.receipt)?n:null;
@@ -429,9 +433,12 @@
        sequence>through)return [];
     const id='referee-day-closeout:'+sequence,found=reliefRows(G._aiMemory).filter(row=>row?.id===id||
       row?._refereeDayCloseout?.campaign===G._campaignId&&row._refereeDayCloseout.sequence===sequence);
-    if(found.length!==1||found[0].id!==id||found[0].turn!==G.turn)return [];
-    const row=found[0],note=row._refereeDayCloseout,follow=note?.pendingRelief;
-    const mark=thread?.marker;
+    const mark=thread?.marker,archived=mark&&!found.length?reliefRows(G._edictTracker)
+      .filter(t=>t?._nativeDayGrantThread?.source?._refereeDayCloseout?.sequence===sequence):[];
+    const witness=archived.length===1&&archived[0]._nativeDayGrantThread;
+    const row=found.length===1?found[0]:witness&&R.StateBoard.readAged(G,witness,'relief-unresolved',thread?.canonical===true);
+    if(!row||row.id!==id||row.turn!==G.turn)return [];
+    const note=row._refereeDayCloseout,follow=note?.pendingRelief;
     if(note?.kind!=='relief-funds'||note.sequence!==sequence||
        (mark?note.toDay!==mark.day||note.toDay>clock.lastInferenceDay||note.openThread!=='relief-unresolved'||
           note.recordedBy!==mark.witness||note.timeline!==mark.timeline:
@@ -445,14 +452,31 @@
     if(carriers.length!==1)return [];
     const x=historicGrant(G,carriers[0].id),o=x&&exactOrder(G,x);
     if(!x||x.t!==carriers[0]||!o||x.t._nativeDayGrantArrival||
-       !ownsGrant(G,x)||originalFundingNote(G,x,sequence)!==note||
+       !ownsGrant(G,x)||(witness?(archived[0]!==x.t||fundingNote(G,x,sequence,row)!==note):originalFundingNote(G,x,sequence)!==note)||
        x.m.order!==follow.order||!visible(o)||o.status!=='pending'||
        o.processedAmount!==0||o.deliveredAmount!==0||o.lostAmount!==0)return [];
-    return [{from:note.fromDay,proof:json([x.originKey,x.t._reliefReceipts[0],note,o,...(mark?[mark]:[])]),
+    return [{from:note.fromDay,proof:json([x.originKey,x.t._reliefReceipts[0],witness||note,o,...(mark?[mark]:[])]),
       text:'第 '+note.toDay+' 日，'+x.o.name+'赈银'+x.o.amount+'两已从太仓实拨。原转运单待起运，未有到账原据。'}];
+  }
+  function agedThreadRecord(g,id){
+    const items=reliefRows(g._edictTracker).filter(t=>t?.id===id&&t._nativeDayGrant);
+    return items.length===1?items[0]:null;
+  }
+  function archiveThreadChoice(g,note,witness){
+    const m=note._refereeDayCloseout;
+    const marks=reliefRows(g._foreshadows).filter(r=>R.StateBoard.isThread(r)&&r.sequence===m.sequence);
+    const marker=marks.length===1&&marks[0];
+    if(!marker||marker.schema!==1||marker.campaign!==g._campaignId||marker.turn!==g.turn||
+       !R.StateBoard.ownsThread(g,marker)||
+       pendingReliefRecap(g,m.sequence,{through:g.clock.inferenceSeq,marker}).length!==1)return null;
+    const carriers=reliefRows(g._edictTracker).filter(t=>t?._nativeDayGrant?.order===m.pendingRelief.order);
+    if(carriers.length!==1||carriers[0]._nativeDayGrantThread!==undefined)return null;
+    carriers[0]._nativeDayGrantThread=witness;
+    return carriers[0].id;
   }
   R.ReliefGrant={
     origin:grantOriginal,offer:grantOffer,collectNativeFirstCredit:firstCreditCollector,
+    archiveThreadChoice,agedThreadWitness:(g,id)=>agedThreadRecord(g,id)?._nativeDayGrantThread,
     arrivalPreview,pastFunding,arrivalRetained,filedReliefRecap,pendingReliefRecap,
     arrivalCandidate(G,rolled,funding,seen){
       var now=funding&&seen&&arrivalPreview(G,rolled);

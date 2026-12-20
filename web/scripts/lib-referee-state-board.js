@@ -5,6 +5,7 @@ const {configuredDayJudge}=require('./smoke-referee-turn-wire');
 async function verify({c,mode,edict,original,open,desk,label,read,setJudge,observe,unexpected}){
   const market=mode.startsWith('market-'),noBoard=mode.endsWith('-receipt-only'),loss=mode.endsWith('-late-private'),
     oldBoard={turn:1,mood:'旧卷当面情形',open_loops:['旧卷的一项普通记录']};
+  const aged=mode.includes('-aged'),beforePrivate=mode.endsWith('-before-private'),bank=world=>world._aiMemory.filter(r=>r?._refereeDayCloseout);
   const board=world=>world._stateBoard;
   if(mode.endsWith('-legacy-shaped')){
     assert.equal(board(original),'不可覆盖的旧状态摘要');
@@ -30,7 +31,7 @@ async function verify({c,mode,edict,original,open,desk,label,read,setJudge,obser
   assert.deepEqual(JSON.parse(JSON.stringify(c.TM.Referee.StateBoard.ordinary(board(c.GM)))),oldBoard);
   const currentAnnals=()=>market?c.GM._nativeMarketReceipts.length:c.GM.fiscalConfig.taxPolicies.length;
   const count=currentAnnals();
-  for(let day=2;day<=(market?4:3);day++){
+  for(let day=2;day<=(aged?31:market?4:3);day++){
     assert((await c.TM.Clock.stepDay(c.GM,{silent:true,hasKey:false})).ok);
     const shots=[];
     observe((body,wire)=>{if(body.tools?.length)shots.push(wire);});
@@ -46,12 +47,30 @@ async function verify({c,mode,edict,original,open,desk,label,read,setJudge,obser
       };
       c.__boardWithdrawn=()=>exercised;
     }
+    if(aged&&day===20&&beforePrivate)bank(c.GM)[0].accessPolicy='ruler';
+    if(aged&&day===23&&mode.endsWith('-private')&&!beforePrivate)
+      c.GM.qijuHistory.find(r=>r._edictRef===edict).accessPolicy='ruler';
+    if(aged&&day===23&&mode.endsWith('-tampered'))
+      board(c.GM)._refereeNative[0]={...board(c.GM)._refereeNative[0],witness:'r999'};
+    if(aged&&day===31){
+      assert.equal(c.TM.TaxPolicy.active(c.GM,c.GM.fiscalConfig.taxPolicies[0]),false);
+      assert.equal((await c.TM.Referee.PublicHistory.prepareLegacyCivilRecall(c.GM,false,true))?.(),undefined);
+      break;
+    }
+    if(aged&&day===30){
+      assert.equal(c.TM.TaxPolicy.active(c.GM,c.GM.fiscalConfig.taxPolicies[0]),true);
+      const local=c.TM.Referee.PublicHistory.legacyCivilArchiveProof(c.GM,30,undefined,true);
+      if(!mode.endsWith('-private')&&!mode.endsWith('-tampered'))assert.notEqual(local,'[]','still valid through day 30');
+      assert.equal(c.TM.Referee.PublicHistory.legacyCivilArchiveProof(c.GM,31,undefined,true),'[]','same source, expired on day 31');
+      continue;
+    }
     const neutral=configuredDayJudge(c,day-1,day,'',1);
     setJudge(neutral);
     const sheet=open();assert(desk.select(sheet,label));await desk.click(sheet,label);
     assert.equal(shots.length,6,'no additional writer or model call for the optional state board');
-    const expected=!(market&&day===4||loss&&day===3);
-    assert.equal(shots[0].includes('朝堂状态板·仍有效原政策'),expected);
+    const expected=!(market&&day===4||loss&&day===3||
+      aged&&(beforePrivate?day>=20:day>=23&&(mode.endsWith('-private')||mode.endsWith('-tampered'))));
+    assert.equal(shots[0].includes('朝堂状态板·仍有效原政策'),expected,'eligible or withheld on original day '+day);
     const fact=market?'登记三日春市':'依原旨登记田赋全免';
     assert.equal(shots[0].includes(fact),expected);
     assert(shots.every(w=>!w.includes(edict)));
@@ -61,6 +80,19 @@ async function verify({c,mode,edict,original,open,desk,label,read,setJudge,obser
     assert.equal(pair[0].gameState.GM.clock.inferenceSeq,day);
     assert.equal(board(pair[0].gameState.GM)._refereeNative.length,1,'optional withdrawal or expiry does not delete the original pointer');
     if(loss&&day===3)assert(c.__boardWithdrawn?.());
+    if(aged){
+      assert.equal(bank(pair[0].gameState.GM).length,Math.min(20,day));
+      assert.equal(bank(pair[0].gameState.GM).some(r=>r._refereeDayCloseout.sequence===1),day<21);
+      assert.equal(c.GM.fiscalConfig.taxPolicies.length,1);
+      const saved=pair[0].gameState.GM,p=saved.fiscalConfig.taxPolicies[0],w=p._nativeLandRelief.annal.agedRecall;
+      assert.equal(!!w,day>=21&&!beforePrivate);
+      if(day===21&&w){
+        assert.equal(w.at,21);assert.equal(w.source._refereeDayCloseout.sequence,1);
+        assert(!Object.hasOwn(w.source,'content')&&!Object.hasOwn(w.source,'text'));
+        const copied=c.TM.Referee.PublicHistory.portableWorld(saved);
+        assert(!copied.fiscalConfig.taxPolicies[0]._nativeLandRelief.annal&&!board(copied)._refereeNative);
+      }
+    }
     assert(await c.SaveManager.loadFromSlot(0));
   }
   assert.equal(unexpected(),0);

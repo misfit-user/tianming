@@ -1027,8 +1027,9 @@
       throw message('REFEREE_MEMO_INVALID','本日窗已有同号记要，不能再封。');
     // Ring cap for our own structural notes, not ordinary or older memory.
     const keep=new Set(bank.filter(own).slice(-19));
+    const agedRecall=R.StateBoard?.age(g,bank.filter(row=>own(row)&&!keep.has(row)))||[];
     g._aiMemory=bank.filter(row=>!own(row)||keep.has(row)).concat(note);
-    return note;
+    return {note,agedRecall};
   }
   async function runConfiguredClock(ctx) {
     const ref=current(ctx),chosen=ref.configured,win=chosen?.clockWindow;
@@ -1631,7 +1632,7 @@
     if(chosen.nativeSalary)scope.salary=R.PublicHistory.stageNativeSalary(ref.g,win,chosen.rolled,chosen.nativeSalary);
     if(chosen.nativeCentral)scope.central=R.PublicHistory.stageNativeCentralMonth(ref.g,win,chosen.rolled,chosen.nativeCentral);
     if(chosen.nativeMint)scope.mint=R.PublicHistory.stageNativeMintMonth(ref.g,win,chosen.rolled,chosen.nativeMint);
-    scope.note=appendDayNote(ref,win,source,checked,scope.closeout,compilation);
+    Object.assign(scope,appendDayNote(ref,win,source,checked,scope.closeout,compilation));
     phase.closeoutReceiptOnly=scope.closeout?.receiptOnly===true;
     if(landRelief||springMarket){
       scope.civilAnnal=R.PublicHistory.stageNativeCivilAnnal(ctx,source.kind,(landRelief||springMarket).edict,
@@ -1959,6 +1960,8 @@
         throw message('REFEREE_MEMO_INVALID','本局登记量的原回执或双槽候写不符。');
       if(day.gameAppointment&&!R.GameAuthority.retained(ref.g,day.gameAppointment,canonical))
         throw message('REFEREE_SOURCE_CHANGED','本局具名授权的原职任、实缺或候写不再相合。');
+      if(day.agedRecall.length&&!R.StateBoard.agedRetained(ref.g,day.agedRecall,canonical))
+        throw message('REFEREE_MEMO_INVALID','到龄的原卷留查凭与候写不符。');
       if(day.nativeStateBoard&&!R.StateBoard.retained(ref.g,day.nativeStateBoard,canonical))
         throw message('REFEREE_MEMO_INVALID','朝堂状态板原凭与候写不符。');
       if(day.openReliefThread&&!R.StateBoard.threadRetained(ref.g,day.openReliefThread,canonical))

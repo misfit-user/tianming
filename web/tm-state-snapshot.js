@@ -452,9 +452,24 @@
       if(v._refereeMeasureChange?.schema===1)add('referee-measure-change',v._refereeMeasureChange,v._refereeMeasureChange.turn);
       if(v._refereeMeasureAction?.schema===1)add('referee-measure-action',v._refereeMeasureAction,v._refereeMeasureAction.turn);
     }
+    const aged=(w,purpose,points)=>{
+      if(w?.schema===1&&w.type==='referee-aged-recall'&&w.purpose===purpose&&
+         points.has(w.source?._refereeDayCloseout?.sequence))add(w.type,w,w.turn);
+    };
+    const threadIds=new Set(),boardIds=new Set();
     for(const mark of Array.isArray(g._foreshadows)?g._foreshadows:[]){
-      if(mark?.type==='referee-open-thread'&&mark.schema===1)add(mark.type,mark,mark.turn);
+      if(mark?.type==='referee-open-thread'&&mark.schema===1){add(mark.type,mark,mark.turn);threadIds.add(mark.sequence);}
     }
+    for(const mark of Array.isArray(g._stateBoard?._refereeNative)?g._stateBoard._refereeNative:[])
+      if(mark?.schema===1)boardIds.add(mark.sequence);
+    if(boardIds.size){
+      for(const p of Array.isArray(g.fiscalConfig?.taxPolicies)?g.fiscalConfig.taxPolicies:[])
+        aged(p?._nativeLandRelief?.annal?.agedRecall,'active-policy',boardIds);
+      for(const p of Array.isArray(g._nativeMarketReceipts)?g._nativeMarketReceipts:[])
+        aged(p?.annal?.agedRecall,'active-policy',boardIds);
+    }
+    if(threadIds.size)for(const t of Array.isArray(g._edictTracker)?g._edictTracker:[])
+      aged(t?._nativeDayGrantThread,'relief-unresolved',threadIds);
     for(const grant of Array.isArray(g._refereeGameAppointments)?g._refereeGameAppointments:[]){
       if(grant?.schema===1&&!Object.hasOwn(grant,'used')){
         const stamp=global.TM.Referee?.GameAuthority?.originalStamp(grant);

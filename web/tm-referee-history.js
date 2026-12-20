@@ -372,7 +372,7 @@
   }
   // Ordinary SC1 may receive only a fact still in force, not an archive
   // of instructions. This proof is also rebuilt from the two saved bodies.
-  function legacyCivilEntries(g,today,sequence,stateBoard=false){
+  function legacyCivilEntries(g,today,sequence,stateBoard=false,canonical=false){
     if(!Number.isSafeInteger(today)||today<1||g?.clock?.enabled!==true)return [];
     const items=Object.keys(dayCivilLanes).flatMap(kind=>nativeCivilItems(g,kind).filter(x=>x.record?.annal).map(x=>({kind,...x})));
     if(!items.length)return [];
@@ -381,12 +381,12 @@
       const a=record.annal,x=civilAnnalSource(g,kind,record.origin?.edict);
       if(sequence!==undefined&&a.sequence!==sequence||x?.record!==record||!validCivilAnnal(g,x,a)||today<a.day||
          items.filter(it=>it.record.annal.sequence===a.sequence).length!==1)continue;
-      // Only wire present, exact closeout proof; archive UI may retain old
-      // proven entries after the short in-game memory ages out.
-      const closeouts=rows(g._aiMemory).filter(n=>n?._refereeDayCloseout?.sequence===a.sequence);
-      if(closeouts.length!==1||!sourceIsUnrestricted(closeouts[0])||
-         !sourceIsUnrestricted(closeouts[0]._refereeDayCloseout))continue;
-      const board=stateBoard?R.StateBoard?.match(g,a,closeouts[0]):null;
+      const closeouts=rows(g._aiMemory).filter(n=>n?.id==='referee-day-closeout:'+a.sequence||
+        n?._refereeDayCloseout?.sequence===a.sequence);
+      const aged=stateBoard&&!closeouts.length&&a.agedRecall;
+      const note=aged?R.StateBoard?.readAged(g,aged,'active-policy',canonical):closeouts.length===1&&closeouts[0];
+      if(!sourceIsUnrestricted(note)||!sourceIsUnrestricted(note._refereeDayCloseout))continue;
+      const board=stateBoard?R.StateBoard?.match(g,a,note):null;
       if(stateBoard&&!board)continue;
       const found=places.filter(p=>p.id===x.o.region),place=found.length===1&&found[0].node;
       if(!place||place.name!==x.where.name||place.factionId!==x.o.side||!sourceIsUnrestricted(place,{censusPlace:true}))continue;
@@ -410,15 +410,32 @@
            !sourceIsUnrestricted(list[0])||JSON.stringify(list[0])!==JSON.stringify(record.effect))continue;
         effect=list[0];
       }
-      out.push({sequence:a.sequence,text:x.fact,proof:JSON.stringify([kind,x.row,x.paper,x.ink,binding,effect,closeouts[0],...(board?[board]:[])])});
+      out.push({sequence:a.sequence,text:x.fact,proof:JSON.stringify([kind,x.row,x.paper,x.ink,binding,effect,
+        aged||note,...(board?[board]:[])])});
     }
     return out.sort((a,b)=>b.sequence-a.sequence).slice(0,2);
   }
   function hasLegacyCivilRecall(g){
     return Object.keys(dayCivilLanes).some(kind=>nativeCivilItems(g,kind).some(x=>x.record?.annal));
   }
-  function legacyCivilArchiveProof(g,today,sequence,stateBoard=false){
-    return JSON.stringify(legacyCivilEntries(g,today,sequence,stateBoard).map(x=>x.proof));
+  function legacyCivilArchiveProof(g,today,sequence,stateBoard=false,canonical=false){
+    return JSON.stringify(legacyCivilEntries(g,today,sequence,stateBoard,canonical).map(x=>x.proof));
+  }
+  function agedPolicyRecord(g,id){
+    const matches=Object.keys(dayCivilLanes).flatMap(kind=>nativeCivilItems(g,kind)
+      .filter(x=>x.record?.annal?.edict===id).map(x=>x.record));
+    return matches.length===1?matches[0]:null;
+  }
+  const agedPolicyWitness=(g,id)=>agedPolicyRecord(g,id)?.annal.agedRecall;
+  function archivePolicyChoice(g,note,witness){
+    const m=note._refereeDayCloseout;
+    const parts=rows(g._stateBoard?._refereeNative).filter(r=>r?.sequence===m.sequence);
+    const id=parts.length===1&&parts[0].edict,record=id&&agedPolicyRecord(g,id);
+    if(!record||record.annal.agedRecall!==undefined||
+       !R.StateBoard.match(g,record.annal,note)||
+       legacyCivilEntries(g,g._tmTime.currentDay,m.sequence,true).length!==1)return null;
+    record.annal=Object.freeze({...record.annal,agedRecall:witness});
+    return id;
   }
   async function prepareLegacyCivilRecall(g,previousOnly=false,stateBoard=false){
     const TM=global.TM,p=global.P,gen=global._tmLoadGen,db=global.TM_SaveDB;
@@ -1122,11 +1139,13 @@
         return ordinary;
       })};
     }
-    if(rows(out?._edictTracker).some(r=>r?._nativeDayGrantArrival?.annal)){
+    if(rows(out?._edictTracker).some(r=>r?._nativeDayGrantArrival?.annal||r?._nativeDayGrantThread)){
       out={...out,_edictTracker:out._edictTracker.map(r=>{
-        if(!r?._nativeDayGrantArrival?.annal)return r;
-        const {annal,...arrival}=r._nativeDayGrantArrival;
-        return {...r,_nativeDayGrantArrival:arrival};
+        if(!r?._nativeDayGrantArrival?.annal&&!r?._nativeDayGrantThread)return r;
+        const {_nativeDayGrantThread,...bare}=r;
+        if(!bare._nativeDayGrantArrival?.annal)return bare;
+        const {annal,...arrival}=bare._nativeDayGrantArrival;
+        return {...bare,_nativeDayGrantArrival:arrival};
       })};
     }
     if(rows(out?._buildingOrders).some(r=>r?._nativeGranaryCompletion)){
@@ -1290,6 +1309,6 @@
       global.TM.PoliticalActions?.hasRefereeCustody(p))out.add(p.sourceId+':0');
     return out;
   }
-  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,stripNativeAnnalProofs,hasConfiguredQuotaProof,withdrawConfiguredQuotaProofs,isCourierReply,isCourierReplyCue,restrictedActions,privateAnnal,stagePersonal,personalRetained,readPersonal,sourceIsUnrestricted,stageNativeCivilAnnal,nativeCivilAnnalRetained,readNativeCivilAnnals,stageNativeOfficeAnnal,retainedNativeOfficeAnnal,readNativeOfficeAnnals,hasLegacyCivilRecall,legacyCivilArchiveProof,prepareLegacyCivilRecall,hasNativeMonthRecap,nativeMonthRecapRows,fileNativeDayBody,nativeDayBodyRetained,readNativeDayBodies,prepareNativeMonthRecap,hasPendingReliefRecap,preparePendingReliefRecap,hasOpenReliefThreads,prepareOpenReliefThreads,ordinaryRecallWire,collectNativeSalary,nativeSalaryOffer,stageNativeSalary,retainedNativeSalary,readNativeSalaryAnnals,collectNativeCentralMonth,nativeCentralOffer,stageNativeCentralMonth,retainedNativeCentralMonth,readNativeCentralMonths,collectNativeLandLevy,readNativeLandLevy,collectNativeMintMonth,captureNativeMintCredit,nativeMintOffer,
+  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,stripNativeAnnalProofs,hasConfiguredQuotaProof,withdrawConfiguredQuotaProofs,isCourierReply,isCourierReplyCue,restrictedActions,privateAnnal,stagePersonal,personalRetained,readPersonal,sourceIsUnrestricted,stageNativeCivilAnnal,nativeCivilAnnalRetained,readNativeCivilAnnals,stageNativeOfficeAnnal,retainedNativeOfficeAnnal,readNativeOfficeAnnals,hasLegacyCivilRecall,legacyCivilArchiveProof,archivePolicyChoice,agedPolicyWitness,prepareLegacyCivilRecall,hasNativeMonthRecap,nativeMonthRecapRows,fileNativeDayBody,nativeDayBodyRetained,readNativeDayBodies,prepareNativeMonthRecap,hasPendingReliefRecap,preparePendingReliefRecap,hasOpenReliefThreads,prepareOpenReliefThreads,ordinaryRecallWire,collectNativeSalary,nativeSalaryOffer,stageNativeSalary,retainedNativeSalary,readNativeSalaryAnnals,collectNativeCentralMonth,nativeCentralOffer,stageNativeCentralMonth,retainedNativeCentralMonth,readNativeCentralMonths,collectNativeLandLevy,readNativeLandLevy,collectNativeMintMonth,captureNativeMintCredit,nativeMintOffer,
     stageNativeMintMonth,retainedNativeMintMonth,readNativeMintMonths};
 })(typeof window!=='undefined'?window:globalThis);

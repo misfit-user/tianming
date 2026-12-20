@@ -35,7 +35,8 @@ async function verify({c,mode,original,id,order,stock,open,desk,label,read,setJu
   assert.equal(markers(compressionWorld)[0],marker,'ordinary consolidation cannot replace the actual native thread');
   const shape=()=>[gm().transferOrders.length,order(gm()).id,order(gm()).deliveredAmount,stock(gm())];
   const baseline=shape();
-  for(let d=2;d<=3;d++){
+  const aged=mode.includes('-aged'),beforePrivate=mode.endsWith('-before-private'),finale=aged?(mode.includes('-legacy-')?21:29):3;
+  for(let d=2;d<=finale;d++){
     assert((await c.TM.Clock.stepDay(gm(),{silent:true,hasKey:false})).ok);
     const shots=[];
     observe((body,wire)=>{if(body.tools?.length)shots.push(wire);});
@@ -47,22 +48,46 @@ async function verify({c,mode,original,id,order,stock,open,desk,label,read,setJu
         return approved;
       };
     }
+    if(aged&&d===20&&beforePrivate)
+      gm()._aiMemory.find(row=>row._refereeDayCloseout?.sequence===1).accessPolicy='ruler';
+    if(aged&&d===23&&mode.endsWith('-private')&&!beforePrivate)
+      gm().qijuHistory.find(row=>row._edictRef===id).accessPolicy='ruler';
+    if(aged&&d===23&&mode.endsWith('-tampered')){
+      const ix=gm()._foreshadows.findIndex(local);
+      gm()._foreshadows[ix]={...gm()._foreshadows[ix],witness:'r999'};
+    }
     setJudge(configuredDayJudge(c,d-1,d,'',1));
     const sheet=open();assert(desk.select(sheet,label));await desk.click(sheet,label);
     assert.equal(shots.length,6);
-    const accessible=!(late&&d===3);
-    assert.equal(shots[0].includes(header),accessible);
+    const accessible=!(late&&d===3||
+      aged&&(beforePrivate?d>=20:d>=23&&(mode.endsWith('-private')||mode.endsWith('-tampered'))));
+    assert.equal(shots[0].includes(header),accessible,'eligible or withheld on original day '+d);
     assert.equal(shots[0].includes(facts),accessible);
     assert(shots.every(w=>!w.includes(order(gm()).id)&&!w.includes(id)));
     assert(shots.slice(1).every(w=>!w.includes(header)&&!w.includes(facts)));
     assert.deepEqual(shape(),baseline,'only carry pending, not a second payment');
     const pair=await read();assert.deepEqual(pair[0].gameState,pair[1].gameState);
     assert.equal(pair[0].gameState.GM.clock.inferenceSeq,d);assert.equal(markers(pair[0].gameState.GM).length,1);
+    if(aged){
+      const bank=pair[0].gameState.GM._aiMemory.filter(r=>r?._refereeDayCloseout);
+      assert.equal(bank.length,Math.min(20,d));
+      assert.equal(bank.some(r=>r._refereeDayCloseout.sequence===1),d<21);
+      const saved=pair[0].gameState.GM,source=saved._edictTracker.find(t=>t.id===id),w=source._nativeDayGrantThread;
+      assert.equal(!!w,d>=21&&!beforePrivate);
+      if(d===21&&w){
+        assert.equal(w.at,21);assert.equal(w.source._refereeDayCloseout.sequence,1);
+        assert(!Object.hasOwn(w.source,'content')&&!Object.hasOwn(w.source,'text'));
+        const copied=c.TM.Referee.PublicHistory.portableWorld(saved);
+        assert(!copied._edictTracker.find(t=>t.id===id)._nativeDayGrantThread);
+        assert.equal(markers(copied).length,0);
+        assert.equal(order(copied).deliveredAmount,0);
+      }
+    }
     assert(await c.SaveManager.loadFromSlot(0));assert.deepEqual(shape(),baseline);
   }
   if(mode.includes('-legacy-')){
     const retry=mode.endsWith('-retry-private'),arrived=mode.endsWith('-delivered');
-    for(let d=4;d<=(arrived?31:4);d++)assert((await c.TM.Clock.stepDay(gm(),{silent:true,hasKey:false})).ok);
+    for(let d=finale+1;d<=(arrived?31:finale+1);d++)assert((await c.TM.Clock.stepDay(gm(),{silent:true,hasKey:false})).ok);
     assert.equal(c.TM.Referee.PublicHistory.hasOpenReliefThreads(gm()),!arrived);
     const originalPair=(await read()).slice(0,2),physicalShape=shape(),oldDesk=openNormalDesk(c),shots=[],other=[];
     const sentinel='旧状态板仍走原推演';
@@ -101,8 +126,8 @@ async function verify({c,mode,original,id,order,stock,open,desk,label,read,setJu
     assert.equal(unexpected(),0);
     return console.log('PASS actual ordinary SC1 reads only proven original outstanding relief',mode);
   }
-  if(!late){
-    for(let d=4;d<=30;d++)assert((await c.TM.Clock.stepDay(gm(),{silent:true,hasKey:false})).ok);
+  if(!late&&!(aged&&mode.endsWith('-private'))){
+    for(let d=finale+1;d<=30;d++)assert((await c.TM.Clock.stepDay(gm(),{silent:true,hasKey:false})).ok);
     assert(order(gm()).deliveredAmount>0);assert(order(gm()).processedAmount>0);
     assert.equal(order(gm()).id,baseline[1]);assert.equal(gm().transferOrders.length,1);
     assert(!c.TM.Referee.PublicHistory.hasOpenReliefThreads(gm()));

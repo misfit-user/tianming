@@ -40,7 +40,56 @@
     const {[field]:local,...out}=board;
     return out;
   }
-  const threadType='referee-open-thread',branch='relief-unresolved';
+  const threadType='referee-open-thread',branch='relief-unresolved',agedType='referee-aged-recall';
+  // Carry only the original choice and structured receipt identity when the
+  // actual short-memo ring retires it. No narrative or replacement memo.
+  function agedStamp(g,note,purpose){
+    const m=note?._refereeDayCloseout,publicRow=R.PublicHistory.sourceIsUnrestricted;
+    if(m?.schema!==1||m.campaign!==g._campaignId||note.id!=='referee-day-closeout:'+m.sequence||
+       !Number.isSafeInteger(m.sequence)||g.clock.inferenceSeq+1<m.sequence+20||
+       !publicRow(note)||!publicRow(m)||Object.hasOwn(m,'receiptOnlyBy')||
+       !receipt(m.recordedBy)||!receipt(m.receipt)||m.recordedBy===m.receipt||
+       !Array.isArray(m.checked)||m.checked.length!==5||new Set(m.checked).size!==5||
+       m.checked.some(r=>!receipt(r)||r===m.recordedBy||r===m.receipt))return null;
+    const source={schema:1,campaign:m.campaign,timeline:m.timeline,sequence:m.sequence,kind:m.kind,
+      fromDay:m.fromDay,toDay:m.toDay,matter:m.matter,receipt:m.receipt,recordedBy:m.recordedBy,checked:m.checked.slice()};
+    if(purpose===mode&&m.remember===mode)source.remember=mode;
+    else if(purpose===branch&&m.openThread===branch&&m.pendingRelief?.kind==='pending-relief'&&
+            publicRow(m.pendingRelief)&&typeof m.pendingRelief.order==='string'&&m.pendingRelief.order){
+      source.openThread=branch;source.pendingRelief={kind:'pending-relief',order:m.pendingRelief.order};
+    }else return null;
+    return {type:agedType,schema:1,purpose,campaign:g._campaignId,timeline:g._timelineId,turn:g.turn,
+      day:g._tmTime.currentDay,at:g.clock.inferenceSeq+1,source:{id:note.id,turn:note.turn,_refereeDayCloseout:source}};
+  }
+  function readAged(g,witness,purpose,canonical=false){
+    const w=witness,row=w?.source,m=row?._refereeDayCloseout,visible=R.PublicHistory.sourceIsUnrestricted;
+    if(w?.type!==agedType||w.schema!==1||w.purpose!==purpose||w.campaign!==g._campaignId||
+       m?.campaign!==w.campaign||m.schema!==1||row.id!=='referee-day-closeout:'+m.sequence||
+       !Number.isSafeInteger(w.at)||!Number.isSafeInteger(m.sequence)||w.at<m.sequence+20||
+       w.at>g.clock.inferenceSeq||!Number.isSafeInteger(w.day)||w.day>g.clock.lastInferenceDay||
+       !Number.isSafeInteger(w.turn)||w.turn<row.turn||w.turn>g.turn||w.day<=m.toDay||
+       !visible(w)||!visible(row)||!visible(m)||!w.timeline||
+       !canonical&&w.timeline!==g._timelineId&&!root.StateSnapshot?.ownsNativeOriginal?.(g,agedType,w,w.turn))return null;
+    return row;
+  }
+  function age(g,retired){
+    if(g!==root.GM)return [];
+    return retired.flatMap(note=>{
+      try{
+        const m=note._refereeDayCloseout;
+        const purpose=m?.remember===mode?mode:m?.openThread===branch?branch:null;
+        const witness=purpose&&agedStamp(g,note,purpose);
+        if(!witness)return [];
+        const id=purpose===mode?R.PublicHistory.archivePolicyChoice?.(g,note,witness):R.ReliefGrant?.archiveThreadChoice?.(g,note,witness);
+        return id?[{id,purpose,value:json(witness)}]:[];
+      }catch(_){return [];} // A bad optional old note cannot stop the new native day.
+    });
+  }
+  function agedRetained(g,entries,saved){
+    const same=world=>entries.every(({id,purpose,value})=>json(purpose===mode?
+      R.PublicHistory.agedPolicyWitness(world,id):R.ReliefGrant.agedThreadWitness(world,id))===value);
+    return g===root.GM&&same(g)&&(saved===undefined||same(saved));
+  }
   const isThread=row=>row?.type===threadType;
   const ordinaryThreads=bank=>Array.isArray(bank)&&bank.some(isThread)?bank.filter(x=>!isThread(x)):bank;
   const mergeThreads=(bank,ordinary)=>list(ordinary).concat(list(bank).filter(isThread));
@@ -63,6 +112,8 @@
     };
     return !!(entry&&g===root.GM&&same(g)&&(saved===undefined||same(saved)));
   }
+  const ownsThread=(g,marker)=>marker.timeline===g._timelineId||
+    root.StateSnapshot?.ownsNativeOriginal?.(g,threadType,marker,marker.turn)===true;
   function openRelief(g,through,canonical=false){
     const bank=list(g?._foreshadows);
     if(!Number.isSafeInteger(through)||through!==g?.clock?.inferenceSeq)return [];
@@ -70,9 +121,9 @@
       if(marker.schema!==1||marker.campaign!==g._campaignId||marker.turn!==g.turn||
          !Number.isSafeInteger(marker.sequence)||marker.sequence<1||marker.sequence>through||
          !receipt(marker.witness)||bank.filter(x=>isThread(x)&&x.sequence===marker.sequence).length!==1||
-         !canonical&&marker.timeline!==g._timelineId&&!root.StateSnapshot?.ownsNativeOriginal?.(g,threadType,marker,marker.turn))return [];
-      return R.ReliefGrant?.pendingReliefRecap(g,marker.sequence,{through,marker})||[];
+         !canonical&&!ownsThread(g,marker))return [];
+      return R.ReliefGrant?.pendingReliefRecap(g,marker.sequence,{through,marker,canonical})||[];
     }).slice(-limit);
   }
-  R.StateBoard={hasPolicies:g=>list(g?._stateBoard?.[field]).length>0,match,stage,retained,ordinary,isThread,ordinaryThreads,mergeThreads,stampThread,threadRetained,openRelief};
+  R.StateBoard={hasPolicies:g=>list(g?._stateBoard?.[field]).length>0,match,stage,retained,ordinary,isThread,ordinaryThreads,mergeThreads,stampThread,threadRetained,openRelief,ownsThread,age,agedRetained,readAged};
 })(typeof window==='undefined'?globalThis:window);

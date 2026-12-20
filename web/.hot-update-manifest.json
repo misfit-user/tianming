@@ -6051,8 +6051,8 @@
     },
     {
       "path": "tm-referee-history.js",
-      "sha256": "e104b00abba3000348ea7ea002c7323ed202b4c70da809bc46bc01ebef925e8d",
-      "size": 84217
+      "sha256": "fc194641fcdfd88bd751e352576ff5b108afefb23dce1f022975a93ad71b6317",
+      "size": 85355
     },
     {
       "path": "tm-referee-intake.js",
@@ -6086,13 +6086,13 @@
     },
     {
       "path": "tm-referee-state-board.js",
-      "sha256": "64365be6a72d92754771b27284d3b3aeb44687b9aea02abc9e4fd0f33de6f8f9",
-      "size": 4989
+      "sha256": "be1b16fd29af49606ab037ab3f2bf6e950112f56f40eeca23b053e6a82671528",
+      "size": 8487
     },
     {
       "path": "tm-referee-turn.js",
-      "sha256": "f35f844c1633151789753f3e160d2eb4f1fc644da243a5eb75c752d1cce6bdaa",
-      "size": 156668
+      "sha256": "429beded5c68f34e7d2db19bffa4e64ed616af11313b99484a99431b935eb989",
+      "size": 156965
     },
     {
       "path": "tm-referee-world-measures.js",
@@ -6176,8 +6176,8 @@
     },
     {
       "path": "tm-referee-write-public-ledger.js",
-      "sha256": "81d1bd691a1070954eaa3a74f38e3d76a21f8ac28728888f4b149165c9e1c639",
-      "size": 37386
+      "sha256": "60091977269ea97c27cc6e89459fbae51a04f4a96bc1ceb34491027e9c31a898",
+      "size": 38998
     },
     {
       "path": "tm-referee-write-region-status.js",
@@ -6381,7 +6381,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "1d8203cbe0a80f686976a8b06ae842cdd5c5300836941983b54ac31e6ccce3a5",
+      "sha256": "44503f38d7e30faf60201e8f817662877cec8c929536af3a45da9ed1e6d2dff5",
       "size": 180817
     },
     {
@@ -6406,8 +6406,8 @@
     },
     {
       "path": "tm-state-snapshot.js",
-      "sha256": "5cbf673027592414b36137fa587e99bc351c5e3f1a82a7e33a2e146c69e22881",
-      "size": 48018
+      "sha256": "e173fff4383e3b905b2390874155757695ef0246031c6ddfc8c77c2eab878bab",
+      "size": 48968
     },
     {
       "path": "tm-state.js",
@@ -6416,8 +6416,8 @@
     },
     {
       "path": "tm-storage.js",
-      "sha256": "73dca30416459c8cd4b5c96e382522513430a842b21619f7cbf3bd5df9eb12de",
-      "size": 145927
+      "sha256": "6928803742e59f14d9bd2170551779a37857cc524ee56a9d8b559a376ca0a175",
+      "size": 145932
     },
     {
       "path": "tm-talent-backlash.js",

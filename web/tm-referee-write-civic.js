@@ -403,9 +403,12 @@
       Object.keys(expected).every(k=>Object.hasOwn(audit,k)&&audit[k]===expected[k])?
       {id,actor:o.actor,side:o.side,receipt:actual,text:trialQuotaFact(p)}:null;
   }
-  R.Civic.examPlaces.nativeAnnalFact=function(g,source,turn){
+  R.Civic.examPlaces.nativeAnnalSource=function(g,source,turn){
     if(source?.kind!=='exam-quota'||!R.PublicHistory?.sourceIsUnrestricted(source))return null;
-    return nativeQuotaArchive(g,{...source,turn,day:source.toDay})?.text??null;
+    return nativeQuotaArchive(g,{...source,turn,day:source.toDay});
+  };
+  R.Civic.examPlaces.nativeAnnalFact=function(g,source,turn){
+    return R.Civic.examPlaces.nativeAnnalSource(g,source,turn)?.text??null;
   };
   // A procedure learned at a native closeout uses the original archived
   // assertion, not P.keju today or a similarly worded replacement decree.

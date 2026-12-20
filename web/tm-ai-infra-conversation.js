@@ -528,11 +528,23 @@
       var copyBody=copy(body),rows=wire==='gemini'?copyBody.contents:copyBody.messages;
       var first=rows?.find(m=>m.role==='user');
       if(!first)return null;
-      if(wire==='openai'&&typeof first.content==='string')first.content+='\n'+line;
-      else{
+      function withRecall(message){
+        if(scoped.id!=='referee-chronicle')return typeof line==='string'?message+'\n'+line:null;
+        if(!line||!Number.isSafeInteger(line.day)||typeof line.ending!=='string'||!line.ending.length||line.ending.length>360)return null;
+        try{
+          var base=JSON.parse(message);
+          if(!Number.isSafeInteger(base?.turn)||!Array.isArray(base.rows)||Object.hasOwn(base,'previousFiled'))return null;
+          return JSON.stringify({...base,previousFiled:{day:line.day,ending:line.ending}});
+        }catch(_){return null;}
+      }
+      if(wire==='openai'&&typeof first.content==='string'){
+        var content=withRecall(first.content);if(content===null)return null;
+        first.content=content;
+      }else{
         var part=wire==='gemini'?first.parts?.[0]:first.content?.[0];
         if(typeof part?.text!=='string')return null;
-        part.text+='\n'+line;
+        var text=withRecall(part.text);if(text===null)return null;
+        part.text=text;
       }
       var output=JSON.stringify(copyBody);
       scoped._configuredDayRecallSent();

@@ -582,6 +582,7 @@
       '只返回 JSON：{"order":["原编号"],"style":"annal"}。依叙事顺序列出所有编号，每号恰一次；没有编号则给空数组。' +
       'style 只能是 annal 或 plain；系统按此排版原回执。不要输出正文，不调用工具。'+
       (summary.personCheck?'人事自查只认 personCheck 的同号当日原证。不得另报姓名、存殁、所在、官任或所属，返回格式不变。':'')+
+      (summary.previousFiled?'若有 previousFiled，只是本席可见的上一篇末段，不是本期材料，不得添加到本期编号。':'')+
       (correction?'【史官补编】前次编次未能按原凭核准。本次只重交编号和体例，不复核或重办裁判，不写原文之外的话。':'');
     return { system, tools:[], transport:'native', messages:[{role:'user',text:JSON.stringify(material)}] };
   }
@@ -1525,10 +1526,29 @@
         throw message('AI_STALE_WORLD','本次史官待送材料中有过往原据已撤回，未交旧文。');
       };
       const room=()=>chosen.wireLimit-chosen.wireAttempts>=(chosen.relay?2:1);
+      const previousFiled=visible.length>0&&db?.hasConfiguredPriorFolio?.(chosen.archiveFence);
+      const stillHere=()=>{try{return current(ctx)===ref;}catch(_){return false;}};
+      const preparePrevious=async()=>{
+        let timer;
+        try{
+          const prior=await Promise.race([db.verifyConfiguredPriorFolio(chosen.archiveFence,stillHere),
+            new Promise(resolve=>{timer=setTimeout(()=>resolve(null),350);})]);
+          return prior?()=>{
+            try{
+              if(!stillHere())return null;
+              const fresh=R.PublicHistory.filedHistorianEnd(ref.g,win.toDay,prior.sequence);
+              return fresh?.proof===prior.proof?{day:prior.day,ending:prior.ending}:null;
+            }catch(_){return null;}
+          }:null;
+        }catch(_){return null;}
+        finally{clearTimeout(timer);}
+      };
       async function compile(correction=false){
         try{
-          return await send(summaryFor(ref,{visible,personCheck},correction),
-            {...opts,maxRetries:0,retryBudget:global._aiCreateRetryBudget({maxAttempts:1})},'chronicle',wireMaterial);
+          return await send(summaryFor(ref,{visible,personCheck,previousFiled},correction),
+            {...opts,maxRetries:0,retryBudget:global._aiCreateRetryBudget({maxAttempts:1}),
+              ...(previousFiled?{_prepareConfiguredDayRecall:preparePrevious,_configuredDayRecallSent:()=>{}}:{})
+            },'chronicle',wireMaterial);
         }catch(error){
           if(!withheld)throw error;
           beforeWire(); // Do not confuse a true change in current write authority with a withheld old fact.

@@ -578,7 +578,7 @@
       if(!a||a.timeline!==source.timeline||a.kind!==kind||a.receipt!==source.receipt||
          a.matter!==source.matter||a.day!==note.day||a.turn!==note.turn)return [];
       const original=civilAnnalSource(g,kind,a.edict);
-      return original?.record===record&&validCivilAnnal(g,original,a)?[{kind,source,text:original.fact}]:[];
+      return original?.record===record&&validCivilAnnal(g,original,a)?[{kind,source,text:original.fact,civil:{original,seal:a}}]:[];
     }
     if(nativeOfficeKind(kind)){
       const t=one(g._edictTracker,t=>t?._nativeDayOfficeAnnal?.sequence===note.sequence);
@@ -590,8 +590,8 @@
       return historical?[{kind,source,text:historical.text}]:[];
     }
     if(kind!=='exam-quota')return nativeMonthSources(g,note,refs);
-    const text=R.Civic?.examPlaces?.nativeAnnalFact(g,source,note.turn);
-    return text?[{kind:'quota',source,text}]:[];
+    const quota=R.Civic?.examPlaces?.nativeAnnalSource?.(g,source,note.turn);
+    return quota?[{kind:'quota',source,text:quota.text,quota}]:[];
   }
   // Formal folios retain only the independently checked arrangement and
   // original references. Keep their index separate from the short prompt bank.
@@ -615,7 +615,7 @@
     }
     return !!entry&&g===global.GM&&same(g)&&(saved===undefined||same(saved));
   }
-  function archivedDayNote(g,sequence,book){
+  function archivedDayNote(g,sequence,book,detached=false){
     const match=nativeDayIndex(g,sequence),filed=book.filter(match);
     // An older genuine short-bank-only body remains readable until that
     // note ages out. Do not try to infer a missing old composition.
@@ -624,7 +624,7 @@
       return daytimeFolio(recent?.memo.kind)?null:recent;
     }
     const row=filed.length===1&&filed[0],note=row?.schema===1&&nativeMonthNote(g,sequence,row);
-    if(!note||note.memo.timeline!==g._timelineId&&
+    if(!note||note.memo.timeline!==g._timelineId&&!detached&&
        !global.StateSnapshot?.ownsNativeOriginal?.(g,'native-day-book',note.memo,note.turn))return null;
     const recent=rows(g._aiMemory).filter(match);
     if(!recent.length){
@@ -640,6 +640,43 @@
     }
     return recent.length===1&&nativeMonthNote(g,sequence,recent[0])&&recent[0].turn===row.turn&&
        JSON.stringify(recent[0]._refereeDayCloseout)===JSON.stringify(note.memo)?note:null;
+  }
+  // This projects already filed text only. The detached form is used solely
+  // on an authenticated physical pair by storage; it does not grant an ancestry
+  // capability to a copy or authorize a model call by itself.
+  function filedHistorianEnd(g,before,requested,detached=false){
+    const live=global.GM,seat=R.Pending?.playerSeat?.(live),book=rows(g?._refereeDayBodies);
+    if(!seat?.ruler||g?.playerCharacterId!==seat.a.id||g.sid!==live.sid||g._campaignId!==live._campaignId||
+       (!detached&&g!==live)||!Number.isSafeInteger(before)||
+       global.__newui?.game?.perspective?.()?.previewing!==false)return null;
+    const sequences=requested===undefined?[...new Set(book.map(e=>e?._refereeDayCloseout?.sequence))]:[requested];
+    const notes=sequences.filter(sequence=>book.some(nativeDayIndex(g,sequence))).map(sequence=>archivedDayNote(g,sequence,book,detached))
+      .filter(note=>note&&note.day<before&&(note.memo.kind==='exam-quota'||nativeCivilKind(note.memo.kind)))
+      .sort((a,b)=>b.day-a.day||b.sequence-a.sequence);
+    for(const note of notes){
+      const material=nativeMonthComposition(note);
+      if(material?.refs.length!==1)continue;
+      const facts=nativeFolioSources(g,note,material.refs,true),fact=facts.length===1&&facts[0];
+      if(!fact||fact.source.receipt!==material.recipe.order[0]||typeof fact.text!=='string'||
+         !fact.text.trim()||fact.text.length>360||/[\r\n]/.test(fact.text))continue;
+      let identity;
+      if(fact.quota?.actor===seat.a.id&&fact.quota.side===seat.f.id){
+        identity=[fact.quota.id,fact.quota.receipt.independent];
+      }else if(fact.civil?.seal.actor===seat.a.id&&fact.civil.seal.side===seat.f.id){
+        const {original:x,seal:a}=fact.civil,{agedRecall,...stamp}=a;
+        const places=global.TM.TaxPolicy?.catalog?.(g)?.filter(p=>p.id===x.o.region),place=places?.length===1&&places[0].node;
+        if(!place||!sourceIsUnrestricted(place,{censusPlace:true}))continue;
+        const binding=['id','name','owner','currentOwner','controller','factionId','ownerFactionId',
+          'controllerFactionId','sovereignFactionId','occupiedBy','mapRegionId','mapAccounting'];
+        const owners=binding.map(k=>place[k]);
+        if(JSON.stringify(owners)!==JSON.stringify(binding.map(k=>x.where[k])))continue;
+        const e=x.paper;
+        identity=[stamp,x.o,x.record.receipt,owners,[e.id,e.turn,e.time,e.text,e.source,e.polishVersion,e.styleLabel],x.ink.content];
+      }else continue;
+      const proof=JSON.stringify([note.memo,seat.a.id,seat.f.id,identity,fact.text]);
+      return Object.freeze({sequence:note.sequence,day:note.day,ending:fact.text,proof});
+    }
+    return null;
   }
   function readNativeDayBodies(g){
     const TM=global.TM;
@@ -1439,6 +1476,6 @@
       global.TM.PoliticalActions?.hasRefereeCustody(p))out.add(p.sourceId+':0');
     return out;
   }
-  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,stripNativeAnnalProofs,hasConfiguredQuotaProof,withdrawConfiguredQuotaProofs,isCourierReply,isCourierReplyCue,restrictedActions,privateAnnal,stagePersonal,personalRetained,readPersonal,sourceIsUnrestricted,checkedOfficePerson,stageNativeCivilAnnal,nativeCivilAnnalRetained,readNativeCivilAnnals,stageNativeOfficeAnnal,retainedNativeOfficeAnnal,readNativeOfficeAnnals,hasLegacyCivilRecall,legacyCivilArchiveProof,archivePolicyChoice,agedPolicyWitness,prepareLegacyCivilRecall,civilRecallParts,hasNativeMonthRecap,nativeMonthRecapRows,fileNativeDayBody,nativeDayBodyRetained,readNativeDayBodies,prepareNativeMonthRecap,hasPendingReliefRecap,preparePendingReliefRecap,hasOpenReliefThreads,prepareOpenReliefThreads,ordinaryRecallWire,collectNativeSalary,nativeSalaryOffer,stageNativeSalary,retainedNativeSalary,readNativeSalaryAnnals,collectNativeCentralMonth,nativeCentralOffer,stageNativeCentralMonth,retainedNativeCentralMonth,readNativeCentralMonths,collectNativeLandLevy,readNativeLandLevy,collectNativeMintMonth,captureNativeMintCredit,nativeMintOffer,
+  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,stripNativeAnnalProofs,hasConfiguredQuotaProof,withdrawConfiguredQuotaProofs,isCourierReply,isCourierReplyCue,restrictedActions,privateAnnal,stagePersonal,personalRetained,readPersonal,sourceIsUnrestricted,checkedOfficePerson,stageNativeCivilAnnal,nativeCivilAnnalRetained,readNativeCivilAnnals,stageNativeOfficeAnnal,retainedNativeOfficeAnnal,readNativeOfficeAnnals,hasLegacyCivilRecall,legacyCivilArchiveProof,archivePolicyChoice,agedPolicyWitness,prepareLegacyCivilRecall,civilRecallParts,hasNativeMonthRecap,nativeMonthRecapRows,fileNativeDayBody,nativeDayBodyRetained,readNativeDayBodies,filedHistorianEnd,prepareNativeMonthRecap,hasPendingReliefRecap,preparePendingReliefRecap,hasOpenReliefThreads,prepareOpenReliefThreads,ordinaryRecallWire,collectNativeSalary,nativeSalaryOffer,stageNativeSalary,retainedNativeSalary,readNativeSalaryAnnals,collectNativeCentralMonth,nativeCentralOffer,stageNativeCentralMonth,retainedNativeCentralMonth,readNativeCentralMonths,collectNativeLandLevy,readNativeLandLevy,collectNativeMintMonth,captureNativeMintCredit,nativeMintOffer,
     stageNativeMintMonth,retainedNativeMintMonth,readNativeMintMonths};
 })(typeof window!=='undefined'?window:globalThis);

@@ -1211,13 +1211,19 @@ var TM_SaveDB = (function() {
       if(typeof pair[0]!=='string'||pair[0]!==pair[1])return null;
       var state=JSON.parse(pair[0]),st=_configuredClockState(state);
       if(!st||st.campaign!==primary.campaignId||st.timeline!==primary.timelineId)return null;
+      let previousFiled=null;
+      const seal=primary._configuredDaySeal;
+      if(seal&&JSON.stringify(seal)===JSON.stringify(mirror._configuredDaySeal)&&
+         seal.sequence===st.inferenceSeq&&seal.to===st.lastInferenceDay&&st.lastInferenceDay===st.day)try{
+        previousFiled=globalThis.TM?.Referee?.PublicHistory?.filedHistorianEnd?.(state.GM,win.toDay,undefined,true)||null;
+      }catch(_){ /* Optional old history may not veto a known predecessor. */ }
       if(!rolled)return _configuredClockHasPhase(st,win,false,true)?
-        {memo:_configuredDayProjectMemory(primary,mirror,state.GM,st,win),
+        {previousFiled,memo:_configuredDayProjectMemory(primary,mirror,state.GM,st,win),
          review:_configuredDayReviewMemory(primary,mirror,state.GM,st,win)}:null;
       return st.sid===rolled.sid&&st.actor===rolled.actor&&st.turn===rolled.previousTurn&&st.monthlySeq===rolled.previousMonth&&
         st.lastMonthlyDay===rolled.previousDay&&st.lastInferenceDay===rolled.fromDay&&st.inferenceSeq===rolled.sequence&&
         st.day>=rolled.fromDay&&st.day<rolled.day?
-        {memo:_configuredDayProjectMemory(primary,mirror,state.GM,st,win,rolled),
+        {previousFiled,memo:_configuredDayProjectMemory(primary,mirror,state.GM,st,win,rolled),
          ..._configuredPreviousMonthFacts(primary,mirror,state.GM,st,rolled)}:null;
     }catch(_){return null;}
   }
@@ -1291,9 +1297,23 @@ var TM_SaveDB = (function() {
       }
     }
     var token=Object.freeze({});
-    _configuredFences.set(token,{before:before,campaignId:expect.campaignId,timelineId:expect.timelineId,turn:expect.turn,clock,opening,rolled,dayProjectMemory:prior?.memo||null,dayReviewMemory:prior?.review||null,dayReliefFunding:prior?.funding||null,dayGranaryCompletion:prior?.construction||null,
+    const previousFiledPair=prior?.previousFiled?[_configuredRowWitness(records[1],'slot_0',true),
+      _configuredRowWitness(records[0],'autosave',true)]:null;
+    _configuredFences.set(token,{before:before,campaignId:expect.campaignId,timelineId:expect.timelineId,turn:expect.turn,clock,opening,rolled,dayProjectMemory:prior?.memo||null,dayReviewMemory:prior?.review||null,dayReliefFunding:prior?.funding||null,dayGranaryCompletion:prior?.construction||null,previousFiled:previousFiledPair?.every(Boolean)?prior.previousFiled:null,previousFiledPair,
       parentVersion:clock&&/^[a-f0-9]{32}$/.test(records[1]?.archiveWriteVersion||'')?records[1].archiveWriteVersion:null});
     return token;
+  }
+
+  // The recovery slot belongs to the current attempt and can legitimately
+  // change. Only recheck the exact two physical completed parents.
+  async function verifyConfiguredPriorFolio(token,live){
+    const source=_configuredFences.get(token),connection=_db,ids=['slot_0','autosave'];
+    if(!source?.prepared||!source.previousFiled||typeof live!=='function'||!connection||!live())return null;
+    try{
+      const found=await _readCanonicalArchivePair('configured-prior-folio',ids,true);
+      return _db===connection&&_archiveMutationAllowed()&&live()&&found.length===2&&
+        ids.every((id,i)=>_configuredRowMatches(source.previousFiledPair[i],found[i],id,true))?source.previousFiled:null;
+    }catch(_){return null;}
   }
 
   function _freezeConfiguredFence(options, identity, turn, click) {
@@ -2565,6 +2585,8 @@ var TM_SaveDB = (function() {
     configuredDayReviewMemory: token=>_configuredFences.get(token)?.dayReviewMemory||null,
     configuredDayReliefFunding: token=>_configuredFences.get(token)?.dayReliefFunding||null,
     configuredDayGranaryCompletion: token=>_configuredFences.get(token)?.dayGranaryCompletion||null,
+    hasConfiguredPriorFolio: token=>!!_configuredFences.get(token)?.previousFiled,
+    verifyConfiguredPriorFolio,
     captureFreshConfiguredClockShelf: captureFreshConfiguredClockShelf,
     configuredSourceFromRecord: configuredSourceFromRecord,
     configuredClockSourceIdentity: token=>_configuredReadSources.get(token)?.clock||null,

@@ -1224,7 +1224,13 @@ async function ordinaryDualCivilRecall(c,mode,tax,{read,disk,offlineAsset,checkO
      assert.equal(checked.ledger.startDay,2);assert.equal(checked.ledger.endDay,5);
      return verdict(JSON.stringify({accept:true,receipt}));
    }
-   if(opts.id==='referee-chronicle')return verdict(JSON.stringify({order:[receipt],style:'annal'}));
+   if(opts.id==='referee-chronicle'){
+     const story=JSON.parse(packet.messages[0].text);
+     assert.deepEqual(story.previousFiled,{day:1,ending:'第 1 日，甲州依原旨登记田赋全免，原定第 31 日恢复原规。'});
+     assert.equal(story.rows.length,1);assert.equal(story.rows[0].id,receipt);
+     assert(!packet.messages[0].text.includes(tax.e.id),'only the historical ending, not its internal case key');
+     return verdict(JSON.stringify({order:[receipt],style:'annal'}));
+   }
    const move=moves[n++];
    return move?verdict('',[{id:'dual-native-market-'+n,name:move[0],input:move[1]}]):verdict();
  });
@@ -6119,7 +6125,21 @@ async function run(mode){
      const use=learned&&!mode.endsWith('-private')&&!mode.endsWith('-markless'),startingFunds=stock(),newFacts='每科取士名额 370 → 390，尚未开科。',
        following=[['readDayQuotaLesson',{matter:matter2}],['inspectDayQuota',{matter:matter2}],['applyDayQuota',{matter:matter2}],
          ...c.TM.Referee.Intake.dayFacets.map((_,i)=>['closeMatter',{matter:'p/2/facet/day-'+i,account:'本面只核日窗，不追加政务事实'}])];
-     let r2,rendered=false,reviewed=0;
+     let r2,rendered=false,reviewed=0,previousWasActuallyVerified=false;
+     const replacedFolio=mode.endsWith('-folio-replaced'),lateFolio=replacedFolio||mode.endsWith('-folio-late');
+     if(lateFolio){
+       const storage=c.TM_SaveDB,verify=storage.verifyConfiguredPriorFolio;
+       storage.verifyConfiguredPriorFolio=async function(...args){
+         const actual=await verify.apply(this,args);
+         assert(actual?.day===1&&actual.ending.includes('350 → 370'));
+         previousWasActuallyVerified=true;
+         if(replacedFolio){
+           const old=track(c.GM).outcomes[0]._refereeReceipt;
+           old.independent={...old.independent,receipt:'r999'}; // same text, not the original historian's proof
+         }else c.GM.qijuHistory.find(x=>x._edictRef===id).accessPolicy='ruler';
+         return actual;
+       };
+     }
      judge=(packet,opts)=>{
        if(opts.id==='referee-quota-audit'){
          const x=JSON.parse(packet.messages[0].text);r2=x.receipt;reviewed++;
@@ -6127,10 +6147,15 @@ async function run(mode){
          return verdict(JSON.stringify({accept:true,receipt:r2}));
        }
        if(opts.id==='referee-chronicle'){
-         assert.deepEqual(JSON.parse(packet.messages[0].text),{turn:2,rows:[{id:r2,fact:newFacts}]});
+         assert.deepEqual(JSON.parse(packet.messages[0].text),{turn:2,rows:[{id:r2,fact:newFacts}],
+           ...(folio&&!badFolio&&!lateFolio&&!mode.endsWith('-private')?{
+             previousFiled:{day:1,ending:'每科取士名额 350 → 370，尚未开科。'}
+           }:{})});
+         assert(!packet.messages[0].text.includes(id),'the independent historian does not receive old internal source keys');
          return verdict(JSON.stringify({order:[r2],style:'annal'}));
        }
        assert.equal(opts.id,'referee-turn');
+       assert(!JSON.stringify(packet).includes('350 → 370'),'prior ending never enters this independent judge context');
        const response=packet.messages.at(-1)?.results?.[0];
        if(response?.name==='readDayQuotaLesson'){
          rendered=true;assert.equal(response.content.includes('分开取士名额与开科'),use);
@@ -6148,11 +6173,13 @@ async function run(mode){
      assert.equal(later[0].gameState.GM._refereeLessons?.length||0,learned?1:0);
      assert(await c.SaveManager.loadFromSlot(0));assert.equal(c.P.keju.quotaPerExam,390);
      if(folio){
-       assert.equal(folios().length,2);
+       const prevVisible=!badFolio&&!lateFolio&&!mode.endsWith('-private');
+       assert.equal(folios().length,prevVisible?2:1);
        assert(folios().some(r=>r.when==='第 31 日'&&r.body.includes('370 → 390')));
-       assert(folios().some(r=>r.when==='第 1 日'&&r.body.includes('350 → 370')));
+       assert.equal(folios().some(r=>r.when==='第 1 日'&&r.body.includes('350 → 370')),prevVisible);
+       assert.equal(previousWasActuallyVerified,lateFolio);
      }
-     return console.log('PASS actual optional reviewed method may inform a distinct later quota without new authority',mode);
+     return console.log('PASS actual separate historian uses only the authorized prior filed ending and the new original, without redoing the acts',mode);
    }
    if(mode==='quota-day-legacy'){
      let reached;

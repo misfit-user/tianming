@@ -114,7 +114,7 @@
     return '第' + turn + '回合·' + (sovereign ? '时政纪要' : '见闻纪事');
   }
 
-  async function compileHistory(game, ctx, asm, opts) {
+  async function compileHistory(game, ctx, asm, opts, unverifiedFacets) {
     var receipts = publicMaterial(game, asm);
     var callFn = opts.historianCall || opts.call || global.callAIConversation;
     var selected = null;
@@ -145,8 +145,10 @@
     }
     var ordered = selected ? selected.ordered : receipts;
     var summary = ordered.length ? '本期有 ' + ordered.length + ' 条公开实账可录。' : '本期无可公开入史的核验回执。';
+    var warning = unverifiedFacets ? '有 ' + unverifiedFacets + ' 个必审面未获核验。' : '';
     var body = ordered.length ? ordered.map(function(r) { return '〔' + r.id + '〕' + r.fact; })
-      .join(selected && selected.style === 'annal' ? '\n\n' : '\n') : summary;
+      .join(selected && selected.style === 'annal' ? '\n\n' : '\n') + (warning ? '\n' + warning : '') : summary + warning;
+    summary += warning;
     var MC = TM.Endturn && TM.Endturn.ModeContract;
     var rawOut = {
       szjTitle: historyTitle(game, turn), szjSummary: summary,
@@ -166,10 +168,31 @@
   function formatOutcomeBadge(closeout) {
     if (!closeout || !closeout.docketSummary) return '';
     var s = closeout.docketSummary;
-    var settled = (Number(s.closed) || 0) + (Number(s.failed) || 0) + (Number(s.deferred) || 0);
-    return '结 ' + settled + '/' + (Number(s.total) || 0) + ' 件，落账 ' + (Number(closeout.landedCount) || 0) + ' 条' +
+    return '已核结 ' + (Number(s.closed) || 0) + '/' + (Number(s.total) || 0) + ' 件，落账 ' + (Number(closeout.landedCount) || 0) + ' 条' +
       (s.failed ? '，未成 ' + s.failed + ' 条' : '') +
+      (s.deferred ? '，留案 ' + s.deferred + ' 件' : '') +
       (closeout.gapCount ? '，缺口 ' + closeout.gapCount + ' 条' : '');
+  }
+
+  // The generic runner can automatically defer a matter after repeated early
+  // exits, not just through the controlled deferMatter tool. In formal mode
+  // a missing mandatory review is an unverified result, never a successful
+  // review; replaying an already-landed matter would repeat those writes.
+  function verifyCloseout(asm) {
+    var unverifiedFacets = [];
+    var landedUnclosed = new Set();
+    asm.docket.items().forEach(function(item) {
+      if (item.kind === 'facet' && item.status !== 'closed') unverifiedFacets.push(item.id);
+      if (item.status === 'deferred' && asm.writes.book.of(item.id).length > 0) landedUnclosed.add(item.id);
+    });
+    var summary = asm.docket.summary();
+    asm.docket.items().forEach(function(item) {
+      if (item.status !== 'deferred' ||
+          (item.kind !== 'facet' && !landedUnclosed.has(item.id))) return;
+      summary.deferred--;
+      summary.failed++;
+    });
+    return { summary: summary, unverifiedFacets: unverifiedFacets, landedUnclosed: landedUnclosed };
   }
 
   /**
@@ -202,10 +225,15 @@
     }
 
     // 2. 装配通用裁判会话并运行多轮循环
+    var clockWindow = ctx.meta && ctx.meta.clockWindow;
+    var simTime = !clockWindow && TM.SimTime && typeof TM.SimTime.read === 'function' ? TM.SimTime.read(game) : null;
+    var turnWindow = simTime && simTime.pending;
+    if (!turnWindow || turnWindow.status !== 'prepared' || turnWindow.fromTurn !== Number(game.turn)) turnWindow = null;
     var asm = Referee.Casebook.assemble(game, cfg, {
       edicts: ctx.input && ctx.input.edicts,
       xinglu: ctx.input && ctx.input.xinglu,
-      clockWindow: ctx.meta && ctx.meta.clockWindow,
+      clockWindow: clockWindow,
+      turnWindow: turnWindow,
       previousDeferred: Array.isArray(game._refereeDeferred) ? game._refereeDeferred : [],
       extraItems: opts.extraItems,
       closed: opts.closed,
@@ -238,12 +266,13 @@
       throw Object.assign(new Error(why), { code: 'REFEREE_INCOMPLETE' });
     }
 
-    // 3. 独立史官成史（只读回执与可见结案摘要；史官失败不连坐回滚裁决）
-    var hist = await compileHistory(game, ctx, asm, opts);
+    // 3. 独立成史不连坐已落账；收工自动留案不能冒作已经核验。
+    var close = verifyCloseout(asm);
+    var hist = await compileHistory(game, ctx, asm, opts, close.unverifiedFacets.length);
     assertWorldOwner(ctx);
 
     // 4. 跨期承接：保存留案索引与收工记要（专有字段，不碰普通旧账）
-    var deferred = asm.extractDeferred();
+    var deferred = asm.extractDeferred().filter(function(row) { return !close.landedUnclosed.has(row.id); });
     game._refereeDeferred = clone(deferred); // arch-ok TM.Referee.Harness persists deferred referee matters for next turn
     if (Referee.Prompt && typeof Referee.Prompt.saveMemo === 'function') {
       var openThreads = deferred.map(function(d) { return d.title + (d.reason ? '（' + d.reason + '）' : ''); });
@@ -261,7 +290,9 @@
     var closeout = {
       turn: Number(game.turn) || 1,
       mode: 'referee',
-      docketSummary: asm.docket.summary(),
+      docketSummary: close.summary,
+      unverifiedFacets: close.unverifiedFacets,
+      landedUnclosedCount: close.landedUnclosed.size,
       landedCount: asm.writes.book.size(),
       gapCount: asm.writes.gaps.list().length,
       deferredCount: deferred.length,

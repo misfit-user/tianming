@@ -222,7 +222,7 @@ function makeStubCaller(opts) {
       };
     }
 
-    if (judgeRound === 3) {
+    if (judgeRound === 3 && !opts.leaveWithoutReview) {
       const calls = [];
       if (nonFacets.length) {
         calls.push({ id: 'cl0', name: 'closeMatter', input: { matter: nonFacets[0].id, account: '已核查令旨并登记冬防薪炭专账、发公开通告。', result: '已办' } });
@@ -371,6 +371,21 @@ function makeStubCaller(opts) {
     assert.equal(c2.TM.Endturn.Validity.validateBeforeCommit(ctx2).ok, true);
   });
 
+  await test('传统回合向裁判发送引擎已经锁定的起止日，不重新推算', async () => {
+    const c = setup();
+    c.P.time = { daysPerTurn: 12 };
+    const original = c.TM.SimTime.prepare(c.GM);
+    c.P.time.daysPerTurn = 30;
+    const stub = makeStubCaller();
+    let firstMessage = '';
+    const call = async (conv, options) => {
+      if (!firstMessage) firstMessage = JSON.stringify(conv.messages);
+      return stub.call(conv, options);
+    };
+    await c.TM.Referee.Harness.run({ input: {}, results: {}, meta: {} }, { call, skipHistorianModel:true });
+    assert.match(firstMessage, new RegExp('传统回合（第 ' + original.fromDay + ' 日 → 第 ' + original.toDay + ' 日）'));
+  });
+
   await test('同一正式事务存史：公开回执进入史卷和桌面分卷，试验仍遮蔽，日钟只进位一次', async () => {
     const c = setup();
     c.P.conf.refereeModeEnabled = true;
@@ -425,6 +440,30 @@ function makeStubCaller(opts) {
     const trial = c._endTurn_finalizeRecords(...args.slice(0, -1), { source: 'referee-receipts', refereeReceipts: [{ receipt: 'r9' }] });
     assert.equal(c.GM.shijiHistory.at(-1).shizhengji, c.TM.Referee.PublicHistory.text);
     assert.equal(trial.turnData.aiResults.refereeReceipts.length, 0);
+  });
+
+  await test('收工闸自动留案不冒充五面已核：按未成记账，已落的部分成功不回滚也不进重办队列', async () => {
+    for (const landed of [false, true]) {
+      const c = setup();
+      const ctx = { input: landed ? { edicts: { military: '核验待办' } } : {}, results: {}, meta: { aiMode: 'referee' } };
+      const stub = makeStubCaller({ leaveWithoutReview: true });
+      const call = landed ? stub.call : async () => ({
+        ok: true, stop: 'end_turn', usage: { input: 10, output: 10 },
+        assistant: { role: 'assistant', text: '建议先收工。', toolCalls: [] }
+      });
+      await c.TM.Referee.Harness.run(ctx, { call, skipHistorianModel: true });
+      const out = ctx.results.refereeCloseout;
+      assert.equal(out.docketSummary.closed, 0);
+      assert.equal(out.docketSummary.deferred, 0);
+      assert.equal(out.docketSummary.failed, landed ? 6 : 5);
+      assert.equal(out.unverifiedFacets.length, 5);
+      assert.equal(out.landedUnclosedCount, landed ? 1 : 0);
+      assert.equal(c.GM._refereeDeferred.length, 0);
+      assert.match(out.badge, /已核结 0\/\d+ 件/);
+      assert.match(ctx.results.aiResult.shizhengji, /5 个必审面未获核验/);
+      assert.equal(c.TM.Endturn.Validity.validateBeforeCommit(ctx).ok, true, '未核验如实提示，不撤已验证的结果');
+      if (landed) assert.equal(c.GM.vars['裁判量·冬防薪炭'].value, 900);
+    }
   });
 
   // 4. 三部官方剧本（天启七年、绍宋、晚唐）真实数据加载 + 新旧两窗口（传统回合 + 日钟窗口）端到端实跑

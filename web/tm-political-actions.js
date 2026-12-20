@@ -183,6 +183,38 @@
     }))return 'current_memorial_office_required';
     return '';
   }
+  // Recognition only: the request has already passed the named political
+  // writer. A suggestion, a side's copy, or a line of text is not a dispatch.
+  function originalMemorialDispatch(g,p,m){
+    const prefix='plan:political-plan:',id=typeof p?.id==='string'&&p.id.startsWith(prefix)&&p.id.slice(prefix.length);
+    if(!id||!g||g!==G()||!m||p.task?.kind!=='document'||Object.keys(p.task).length!==1)return null;
+    const key='political-plan:'+id,st=g._npcActionState,
+      candidate=A(g._npcPlans).filter(x=>x?.id===id),source=candidate[0],
+      org=resolve('organization',{id:p.organizationId},g),
+      signer=resolve('character',{id:p.actorId},g),recipient=resolve('character',{id:p.targetId},g);
+    if(st?.version!==2||st.politicalSources?.[key]?.actionId!==key||candidate.length!==1||
+       source.kind!=='political_candidate'||source.operation?.type!=='memorial'||source.status!=='waiting'||
+       source.actorId!==p.actorId||source.organizationId!==p.organizationId||source.lastActionId!==key||
+       source.receiptPhase!=='execute'||source.linkedPlanId!==p.id||
+       !org||!signer||!live(recipient)||recipient.missing||recipient.factionId!==org.id||signer.id===recipient.id)return null;
+    const slot=JSON.stringify([key,'execute']),record=st.receipts?.[slot],r=record?.result,refs=A(r?.operationRefs),ref=refs[0];
+    if(r?.schemaVersion!==2||r.actionId!==key||r.planId!==p.id||r.phase!=='execute'||r.outcome!=='submitted'||
+       r.behaviorType!=='private_correspondence'||r.actorId!==signer.id||r.targetId!==recipient.id||
+       r.turn!==p.createdTurn||r.turn!==m.sentTurn||
+       refs.length!==1||ref?.kind!=='npc_message'||ref.id!==m.id||ref.planId!==p.id)return null;
+    let signed;try{signed=JSON.parse(record.signature);}catch(_){return null;}
+    if(signed?.documentType!=='memorial'||signed.behaviorType!==r.behaviorType||signed.sourcePlanId!==id||
+       signed.actorId!==signer.id||signed.targetId!==recipient.id||signed.organizationId!==org.id||
+       (signed.actingPositionId||'')!==p.actingPositionId||(!signed.actingPositionId&&!signed.authorityRef)||
+       signed.intent!==p.intent||(signed.content??signed.intent)!==m.content||signature(signed.task)!==signature(p.task))return null;
+    const found=A(g.facs).flatMap(f=>A(f?.npcMemorials)
+      .filter(row=>row&&(row.id===key||row.sourceActionId===key||row.planId===p.id)).map(row=>({f,row})));
+    if(found.length!==1||found[0].f!==org)return null;
+    const paper=found[0].row;
+    return paper.id===key&&paper.sourceActionId===key&&paper.planId===p.id&&paper.sourceKind==='narrative'&&
+      paper.type==='memorial'&&paper.turn===r.turn&&paper.fromId===signer.id&&paper.targetId===recipient.id&&
+      paper.content===m.content&&paper.summary===m.content&&paper.applied===false?recipient:null;
+  }
   function submit(fac,operation,opts){
     opts=opts||{};var ctx=opts.binding||bind(fac,opts.actorId,opts),p=Object.assign({},operation.payload||operation),type=operation.type;
     if(!valid(ctx))return result('blocked','person_decision_binding_required');
@@ -520,5 +552,5 @@
       if(!selected)return;var p=offer(org,selected.actor,{type:'diplomacy',targetOrganizationId:r.targetId,intent:S(r.action||r.strategic_intent),factStatus:'suggestion'},sourceId+':'+i);if(p)out.push(p.id);
     });return out;
   }
-  TM.PoliticalActions={resolve:resolve,controlled:controlled,live:live,authority:authority,principals:principals,choose:choose,bind:bind,valid:valid,action:action,execute:execute,submit:submit,view:view,signature:signature,defer:defer,hasRefereeCustody:hasRefereeCustody,settleReviewed:settleReviewed,flush:flush,flushUnreviewed:flushUnreviewed,applyPacket:applyPacket,prompt:prompt,offer:offer,localCandidates:localCandidates,onReceipt:onReceipt,verifyEvidence:verifyEvidence,migrate:migrate,backfillOfficialOffices:backfillOfficialOffices,strategicPrompt:strategicPrompt,strategicCandidates:strategicCandidates,performWar:performWar,verifyReview:verifyReview,verifyIssued:function(a){return issuedDomainActions.has(a);}};
+  TM.PoliticalActions={resolve:resolve,controlled:controlled,live:live,authority:authority,principals:principals,choose:choose,bind:bind,valid:valid,action:action,execute:execute,submit:submit,view:view,signature:signature,defer:defer,hasRefereeCustody:hasRefereeCustody,settleReviewed:settleReviewed,flush:flush,flushUnreviewed:flushUnreviewed,applyPacket:applyPacket,prompt:prompt,offer:offer,localCandidates:localCandidates,onReceipt:onReceipt,verifyEvidence:verifyEvidence,migrate:migrate,backfillOfficialOffices:backfillOfficialOffices,strategicPrompt:strategicPrompt,strategicCandidates:strategicCandidates,performWar:performWar,verifyReview:verifyReview,originalMemorialDispatch:originalMemorialDispatch,verifyIssued:function(a){return issuedDomainActions.has(a);}};
 })(typeof window!=='undefined'?window:globalThis);

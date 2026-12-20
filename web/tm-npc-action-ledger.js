@@ -1580,9 +1580,49 @@
     }
     return rows;
   }
+  function deliverNativeMemorialRequests(g,due){
+    const B=TM.PoliticalActions,plans=_arr(g._npcPlans),counts=new Map(),ids=new Map(),held=[];
+    if(!B?.originalMemorialDispatch)return false;
+    for(const p of plans){
+      if(p?.id)counts.set(p.id,(counts.get(p.id)||0)+1);
+      for(const m of _arr(p?.messages))if(m?.id)ids.set(m.id,(ids.get(m.id)||0)+1);
+    }
+    for(const p of plans){
+      if(p?.version!==2||p.type!=='private_correspondence'||p.task?.kind!=='document'||p.localActivity||p.cancelRequested||
+         !safeId(p.id)||counts.get(p.id)!==1||p.status!=='in_transit'||p.nextActorId!==''||p.nextTurn!==due.turn||
+         p.revision!==1||p.termsVersion!==1||p.progress!==0||!Array.isArray(p.steps)||p.steps.length||p.messages?.length!==1)continue;
+      const m=p.messages[0],from=p.knowledge?.[p.actorId];
+      if(m?.kind!=='request'||m.status!=='in_transit'||!safeId(m.id)||ids.get(m.id)!==1||
+         m.fromId!==p.actorId||m.toId!==p.targetId||m.sourceId!==p.id||m.sentTurn!==due.priorTurn||m.deliveryTurn!==due.turn||
+         !m.content||m.content!==p.intent||m.data?.revision!==1||m.data?.termsVersion!==1||B.signature(m.data.task)!==B.signature(p.task)||
+         m.data.requestKind||m.data.basis!=null||Object.hasOwn(m,'deliveredTurn')||Object.hasOwn(m,'deliveredDay')||
+         from?.stage!=='awaiting_delivery'||from.lastMessageId!==m.id||Object.hasOwn(p.knowledge,m.toId)||
+         _arr(g.letters).some(l=>l?.id===m.id||l?.npcMessageId===m.id))continue;
+      let recipient;
+      try{recipient=B.originalMemorialDispatch(g,p,m);}
+      catch(_){continue;} // A bad source leaves only this original pending.
+      if(recipient)held.push({p,m,recipient});
+    }
+    if(!held.length)return false;
+    let visible=false;
+    const tx=TM.AIChange?.WriteGuards?.runAtomicMutation?.(()=>{
+      for(const {p,m,recipient} of held){
+        deliver(p,m,g,due.day);
+        const letter=_oneOfficeMail(g,m.id);
+        if(m.status!=='delivered'||m.deliveredTurn!==due.turn||p.status!=='awaiting_response'||p.nextActorId!==recipient.id||
+           p.knowledge[recipient.id]?.lastMessageId!==m.id||letter?.npcMessageId!==m.id||
+           letter.toId!==recipient.id||letter.deliveryDay!==due.day||letter.content!==m.content)return {ok:false};
+        m.deliveredDay=due.day; // arch-ok real original month advances the canonical message and no choice
+        if(recipient===exactPlayer(g))visible=true;
+      }
+      return {ok:true};
+    });
+    return tx?.ok===true&&visible;
+  }
   function deliverNativeOfficeRequests(g,ticket) {
     var due=TM.Clock?.takeNativeOfficeArrival?.(g,ticket),local=TM.NPC.LocalAI;
-    if(!due||g!==_gm()||!local?.mayDeliverOriginalOfficeRequest)return;
+    if(!due||g!==_gm())return;
+    if(!local?.mayDeliverOriginalOfficeRequest)return deliverNativeMemorialRequests(g,due);
     var originals=[],ids=new Map(),counts=new Map(),sig=TM.PoliticalActions?.signature,st=g._npcActionState,currentMail=false;
     var plans=_arr(g._npcPlans);
     plans.forEach(p=>{
@@ -1668,7 +1708,7 @@
         q.acknowledged._nativeOfficeClosure={schema:1,campaign:g._campaignId,recipient:q.recipient.id,turn:due.turn,day:due.day};
       if(q.recipient===exactPlayer(g))currentMail=true;
     }
-    return currentMail;
+    return deliverNativeMemorialRequests(g,due)||currentMail;
   }
   function playerNativeOfficeClosureAnnals(g,viewer) {
     var R=TM.Referee;

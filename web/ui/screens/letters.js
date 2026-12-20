@@ -508,9 +508,12 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     if (!v) { replaceChildren(bar); return; }
     const run = (fn, ...args) => () => { try { fn(...args); } catch (e) { toast(e.message); } refreshAll(); };
     const rest = L.inbox(keep).fresh.filter(isNew), epoch = readEpoch;
+    // A genuinely received request can be answered in the same place.
+    // This does not reopen ordinary composition or waive the original-paper ticket.
+    const replyAddress = !person?.away || person.away==='near' && v.documentRequest==='ready';
     replaceChildren(bar,
       v.officeRequestReadOnly ? h('small','此原请示只供查阅。请从职官志核对职任、原材料和权限后受理。') : null,
-      v.can.reply && !(boundReply(v) && game.perspective?.()?.previewing) && !(person && person.away) ? slip(v.documentFeedback==='ready'?'回示文书':v.documentDelivery==='ready'?'交付文书':t.reply, () => startReply(v,paint), '.go') : null,
+      v.can.reply && !(boundReply(v) && game.perspective?.()?.previewing) && replyAddress ? slip(v.documentFeedback==='ready'?'回示文书':v.documentDelivery==='ready'?'交付文书':t.reply, () => startReply(v,paint), '.go') : null,
       v.can.excerpt ? slip(t.excerpt, run(L.act.excerpt, v.id)) : null,
       v.can.suspect ? slip('存疑', run(L.act.suspect, v.id)) : null,
       v.can.verify ? slip('遣使核实', run(L.act.verify, v.id)) : null,

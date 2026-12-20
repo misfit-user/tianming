@@ -418,7 +418,7 @@
       }
       divSnaps[i] = { node:n, saved:saved };
     }
-    var gKeys = ['_publicTreasuryTransfers','_publicTreasuryOpeningTransfers','_salaryPaymentReceipts','_lastCascadeTaxTurn','_lastCascadeTurn','_lastCascadeSummary','_lastFixedExpenseTurn','_lastFixedExpense'];
+    var gKeys = ['_publicTreasuryTransfers','_publicTreasuryDutyCarry','_publicTreasuryOpeningTransfers','_salaryPaymentReceipts','_lastCascadeTaxTurn','_lastCascadeTurn','_lastCascadeSummary','_lastFixedExpenseTurn','_lastFixedExpense'];
     var gMeta = {};
     for (var gi = 0; gi < gKeys.length; gi++) {
       var gk = gKeys[gi], ex = Object.prototype.hasOwnProperty.call(G, gk), gv = G[gk];

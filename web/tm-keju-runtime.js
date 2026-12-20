@@ -153,6 +153,7 @@ function _kejuCentralLease(exam, slot) {
     exam: exam,
     slot: slot || _kejuExamSlot(exam),
     world: typeof GM !== 'undefined' ? GM : null,
+    turn: (typeof GM !== 'undefined' && GM) ? GM.turn : null,
     keju: (typeof P !== 'undefined' && P) ? P.keju : null,
     loadGen: (typeof window !== 'undefined' && typeof window._tmLoadGen === 'number') ? window._tmLoadGen : 0,
     stage: exam ? exam.stage : ''
@@ -160,7 +161,9 @@ function _kejuCentralLease(exam, slot) {
 }
 function _kejuLeaseValid(lease, opts) {
   if (!lease || !lease.exam) return false;
-  if ((typeof GM !== 'undefined' ? GM : null) !== lease.world) return false;
+  var curWorld = typeof GM !== 'undefined' ? GM : null;
+  if (curWorld !== lease.world) return false;
+  if ((curWorld ? curWorld.turn : null) !== lease.turn) return false;
   if (((typeof P !== 'undefined' && P) ? P.keju : null) !== lease.keju) return false;
   var curGen = (typeof window !== 'undefined' && typeof window._tmLoadGen === 'number') ? window._tmLoadGen : 0;
   if (curGen !== lease.loadGen) return false;
@@ -1336,7 +1339,9 @@ async function generateHuishiResults(examOverride, opts) {
 
     // 时空约束·扫描会试题面涉议人物·批卷统计(JSON·clauseOnly)（typeof守卫·防加载序）
     if (typeof _buildTemporalConstraint === 'function') { try { var _tcMHuishi = (typeof _tcScanMentionedNames === 'function') ? _tcScanMentionedNames((_huishiTopic || ''), (exam && exam.chiefExaminer ? [exam.chiefExaminer] : []), 10) : (exam && exam.chiefExaminer ? [exam.chiefExaminer] : []); prompt += _buildTemporalConstraint(null, { clauseOnly: true, mentionedNames: _tcMHuishi }); } catch (_tcE) {} }
+    var topicAtRequest = exam.huishiTopic;
     var result = await callAISmart(prompt, 800, {maxRetries: 2});
+    if (!_kejuLeaseValid(lease, { sameStage: true }) || exam.huishiTopic !== topicAtRequest) return false;
     var cleaned = String(result || '').replace(/```json|```/g, '').trim();
     var data = (typeof extractJSON === 'function') ? extractJSON(cleaned) : JSON.parse(cleaned);
     if (!data || typeof data !== 'object' || Array.isArray(data)) {
@@ -1554,10 +1559,11 @@ async function generateDianshiQuestion(examOverride, opts) {
 
     // 时空约束·扫描近期事件涉议人物·殿试策问(JSON外自由文但改clauseOnly·天子亲策·防塞全朝无关活人名成正向姓名诱导)（typeof守卫·防加载序）
     if (typeof _buildTemporalConstraint === 'function') { try { var _tcMDianQ = (typeof _tcScanMentionedNames === 'function') ? _tcScanMentionedNames((_recentEvents || ''), [], 10) : []; prompt += _buildTemporalConstraint(null, { clauseOnly: true, mentionedNames: _tcMDianQ }); } catch (_tcE) {} }
+    var beforeQuestion = exam.playerQuestion;
     var rawQuestion = await callAISmart(prompt, 500, {minLength: 80, maxRetries: 2});
+    if (!_kejuLeaseValid(lease, { sameStage: true }) || exam.playerQuestion !== beforeQuestion) return false;
     var question = String(rawQuestion || '').replace(/```[\s\S]*?```/g, '').trim();
     if (!question) throw new Error('\u672A\u8FD4\u56DE\u6709\u6548\u7B56\u95EE\u9898\u76EE');
-    if (!_kejuLeaseValid(lease, { sameStage: true })) return false;
 
     var _dqEl = exam === P.keju.currentExam ? document.getElementById('dianshi-question') : null;
     if (_dqEl) _dqEl.value = question;
@@ -1722,6 +1728,7 @@ async function generateDianshiResults(options) {
   var _palace = _kejuHasImperialExam(exam);
   var _examName = _kejuStageName(exam, _palace ? 'dianshi' : 'huishi');
   var _question = _kejuExamQuestion(exam);
+  var _leaseAlive = function() { return _kejuLeaseValid(lease) && (!_palace || _kejuExamQuestion(exam) === _question); };
   var _quota = (P.keju.paradigmOverrides && P.keju.paradigmOverrides.quota) || (GM._kejuParadigm && GM._kejuParadigm.quota) || {};
   var _palaceSeats = _palace && Array.isArray(exam.dianshiCandidates) ? exam.dianshiCandidates.slice() : [];
   var _topCount = _palace ? _kejuPalaceExpectedCount(exam)
@@ -1735,7 +1742,7 @@ async function generateDianshiResults(options) {
   // ═══ F2·先检索历史名臣 ═══
   if (typeof _kejuUpdateDianshiProgress === 'function') _kejuUpdateDianshiProgress('\u68C0\u7D22\u5386\u53F2\u540D\u81E3\u79CD\u5B50\u2026', 5);
   var historicalCands = await pickHistoricalCandidates(exam);
-  if (!_kejuLeaseValid(lease)) return;
+  if (!_leaseAlive()) return;
   var histNamesStr = historicalCands.length
     ? historicalCands.map(function(h){ return h.name + '(' + h.age + '\u5C81\u00B7' + h.class + '\u00B7' + (h.party||'\u65E0\u515A') + ')'; }).join('\u3001')
     : '\u65E0';
@@ -1795,7 +1802,7 @@ async function generateDianshiResults(options) {
   // 时空约束·扫描殿试题面涉议人物·考生档案(JSON档案·clauseOnly)（typeof守卫·防加载序）
   if (typeof _buildTemporalConstraint === 'function') { try { var _tcMMeta = (typeof _tcScanMentionedNames === 'function') ? _tcScanMentionedNames(_question, (exam && exam.chiefExaminer ? [exam.chiefExaminer] : []), 10) : []; metaPrompt += _buildTemporalConstraint(null, { clauseOnly: true, mentionedNames: _tcMMeta }); } catch (_tcE) {} }
   var metaRaw = await callAISmart(metaPrompt, _metaTok, { maxRetries: 2 });
-  if (!_kejuLeaseValid(lease)) return;
+  if (!_leaseAlive()) return;
   var candidates = _parseJsonArr(metaRaw);
   if (!Array.isArray(candidates) || candidates.length < _minimum) {
     throw new Error('AI meta \u8FD4\u56DE\u65E0\u6548\u00B7\u8003\u751F\u6863\u6848\u751F\u6210\u5931\u8D25');
@@ -1849,6 +1856,8 @@ async function generateDianshiResults(options) {
       if (!_gotNames[_namedSeats[_nsi]]) throw new Error('入殿考生名录与会试入围名单不符，请重新阅卷');
     }
   }
+  // 档案阶段不视作正式答卷：清除模型可能顺手夹带的半截 fullAnswer，确保每卷均由下方答卷阶段实产。
+  candidates.forEach(function(c){ if (c) delete c.fullAnswer; });
 
   // ═══ Step 2: 分批生成 fullAnswer（每批 5 人） ═══
   var BATCH_SIZE = 5;
@@ -1880,7 +1889,7 @@ async function generateDianshiResults(options) {
       // 时空约束·扫描殿试题面涉议人物·答卷essay(JSON数组·clauseOnly·防答卷引后世史实为既成)（typeof守卫·防加载序）
       if (typeof _buildTemporalConstraint === 'function') { try { var _tcMBatch = (typeof _tcScanMentionedNames === 'function') ? _tcScanMentionedNames(_question, [], 10) : []; batchPrompt += _buildTemporalConstraint(null, { clauseOnly: true, mentionedNames: _tcMBatch }); } catch (_tcE) {} }
       var batchRaw = await callAISmart(batchPrompt, _batchTok, { maxRetries: 2 });
-      if (!_kejuLeaseValid(lease)) return;
+      if (!_leaseAlive()) return;
       var batchArr = _parseJsonArr(batchRaw);
       if (Array.isArray(batchArr)) {
         batchArr.forEach(function(r){
@@ -1906,7 +1915,7 @@ async function generateDianshiResults(options) {
   } catch(e) {
     console.warn('[殿试·主考批语] 生成失败:', e);
   }
-  if (!_kejuLeaseValid(lease)) return;
+  if (!_leaseAlive()) return;
 
   // 严禁占位符凑卷：无论殿试还是省试，所有入围考生均须收齐足额有效答卷
   if (candidates.length !== _topCount) {
@@ -1929,13 +1938,17 @@ async function generateDianshiResults(options) {
     }
   }
 
-  exam.dianshiResults = candidates;
-  _dbg('[科举·F3] 生成', candidates.length, '卷答卷·历史名臣', historicalCands.length, '人');
+  var _suggestions = null;
+  if (_palace) {
+    // v5·F4·先生成考官建议再与答卷一同落盘，避免途中读档或换题留下半截状态
+    if (typeof _kejuUpdateDianshiProgress === 'function') _kejuUpdateDianshiProgress('\u8BF8\u8003\u5B98\u5408\u8BAE\u63A8\u8350\u4E09\u7532\u2026', 92);
+    try { _suggestions = await _kejuGenExaminerSuggestions(exam, lease, candidates); } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'F4] 考官建议失败') : console.warn('[F4] 考官建议失败', e); }
+    if (!_leaseAlive()) return;
+  }
 
-  if (!_palace) return;
-  // v5·F4·生成考官建议（合议推荐三甲）
-  if (typeof _kejuUpdateDianshiProgress === 'function') _kejuUpdateDianshiProgress('\u8BF8\u8003\u5B98\u5408\u8BAE\u63A8\u8350\u4E09\u7532\u2026', 92);
-  try { await _kejuGenExaminerSuggestions(exam, lease); } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'F4] 考官建议失败') : console.warn('[F4] 考官建议失败', e); }
+  exam.dianshiResults = candidates;
+  if (_suggestions) exam.examinerSuggestions = _suggestions;
+  _dbg('[科举·F3] 生成', candidates.length, '卷答卷·历史名臣', historicalCands.length, '人');
 }
 
 /** 解析 AI 返回的 JSON 数组·多级降级 */
@@ -1988,10 +2001,11 @@ async function _kejuGenChiefExaminerComments(exam, candidates) {
 // v5·F4·考官建议 AI 生成
 // ══════════════════════════════════════════════════════════════════
 
-async function _kejuGenExaminerSuggestions(exam, lease) {
-  if (!exam || !exam.dianshiResults || !exam.dianshiResults.length) return;
-  if (!P.ai || !P.ai.key) return;
-  if (lease && !_kejuLeaseValid(lease)) return;
+async function _kejuGenExaminerSuggestions(exam, lease, papersOverride) {
+  var papers = Array.isArray(papersOverride) ? papersOverride : (exam && exam.dianshiResults);
+  if (!exam || !papers || !papers.length) return null;
+  if (!P.ai || !P.ai.key) return null;
+  if (lease && !_kejuLeaseValid(lease)) return null;
 
   // 考官池：主考官 + 副考官 + 礼部评卷综合
   var examiners = [];
@@ -2014,12 +2028,13 @@ async function _kejuGenExaminerSuggestions(exam, lease) {
   }
 
   if (!examiners.length) {
-    exam.examinerSuggestions = { '\u793C\u90E8\u7EFC\u5408': exam.dianshiResults.map(function(c){ return { name: c.name, reason: '\u6309\u7EFC\u5408\u5206' }; }) };
-    return;
+    var fallbackSuggestions = { '\u793C\u90E8\u7EFC\u5408': papers.map(function(c){ return { name: c.name, reason: '\u6309\u7EFC\u5408\u5206' }; }) };
+    if (!Array.isArray(papersOverride)) exam.examinerSuggestions = fallbackSuggestions;
+    return fallbackSuggestions;
   }
 
-  var rosterCount = exam.dianshiResults.length;
-  var candidateInfo = exam.dianshiResults.map(function(c, i){
+  var rosterCount = papers.length;
+  var candidateInfo = papers.map(function(c, i){
     return (i+1) + '. ' + c.name + '(' + (c.class||'?') + ',' + (c.party||'\u65E0\u515A') + ',\u5206' + (c.score||0) + ',\u98CE\u683C:' + (c.style||'?') + ')';
   }).join('\n');
 
@@ -2036,21 +2051,22 @@ async function _kejuGenExaminerSuggestions(exam, lease) {
       // 时空约束·扫描殿试题面涉议人物·考官排序建议(JSON·clauseOnly)（typeof守卫·防加载序）
       if (typeof _buildTemporalConstraint === 'function') { try { var _tcMSug = (typeof _tcScanMentionedNames === 'function') ? _tcScanMentionedNames(((exam && exam.playerQuestion) || ''), (ex && ex.name ? [ex.name] : []), 10) : []; prompt += _buildTemporalConstraint(null, { clauseOnly: true, mentionedNames: _tcMSug }); } catch (_tcE) {} }
       var raw = await callAISmart(prompt, 3000, { maxRetries: 1 });
-      if (lease && !_kejuLeaseValid(lease)) return;
+      if (lease && !_kejuLeaseValid(lease)) return null;
       var parsed = (typeof extractJSON === 'function') ? extractJSON(raw) : null;
       if (Array.isArray(parsed)) {
         suggestions[ex.name + '(' + (ex.party||'\u65E0\u515A') + ')'] = parsed;
       }
     } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'F4') : console.warn('[F4] 考官 ' + ex.name + ' 意见失败', e); }
   }
-  if (lease && !_kejuLeaseValid(lease)) return;
+  if (lease && !_kejuLeaseValid(lease)) return null;
 
   // 礼部综合分排序
-  suggestions['\u793C\u90E8\u7EFC\u5408'] = exam.dianshiResults.slice().sort(function(a,b){
+  suggestions['\u793C\u90E8\u7EFC\u5408'] = papers.slice().sort(function(a,b){
     return (b.score||0) - (a.score||0);
   }).map(function(c){ return { name: c.name, reason: '\u7EFC\u5408\u5206 ' + (c.score||0) }; });
 
-  exam.examinerSuggestions = suggestions;
+  if (!Array.isArray(papersOverride)) exam.examinerSuggestions = suggestions;
+  return suggestions;
 }
 
 /**

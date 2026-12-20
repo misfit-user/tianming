@@ -148,10 +148,10 @@
       return (SAID[head] || head) + '（' + why.slice(at + 2) + '）';
     }).join('；').slice(0, 200);
   }
-  // 玩家所扮的人：照回写的认法（名字对上 P.playerInfo.characterName，或标了 isPlayer）
-  function played(kit, ch) {
-    var P = global.P, name = kit.str(P && P.playerInfo && P.playerInfo.characterName);
-    return !!ch.isPlayer || (!!name && kit.str(ch.name) === name);
+  // 和普通回写共用本局实际所扮身份；绝不再按剧本开局名字认人。
+  function played(ch) {
+    var player = global.TM && global.TM.Player;
+    return player && typeof player.isCurrentCharacter === 'function' ? player.isCurrentCharacter(ch, global.GM) : !!ch.isPlayer;
   }
   // 落账了以后再认一遍（落账器在一次原子写里落，认对象照编号认回来；没编号的照全名，写之前查过只有一个）
   function againOf(kit, ch) { var at = kit.find('char', ch.id != null ? ch.id : ch.name); return at.it || ch; }
@@ -197,7 +197,7 @@
       if (!WAY[dir]) return stop(what + '往哪边动写「升」或「降」，这笔不落');
       var n = kit.degree(deg);
       if (n == null) return stop('写了' + what + dir + '，要写动多少：' + Referee.Writes.DEGREES.join('、') + '之一，这笔不落');
-      if ((st.key === 'loyalty' || st.key === 'legitimacy') && played(kit, ch)) {
+      if ((st.key === 'loyalty' || st.key === 'legitimacy') && played(ch)) {
         return stop(kit.label(ch, true) + '是玩家所扮的人，忠诚、正统落账不改（回写的规矩），这笔不落；别的几样另写一笔');
       }
       if (st.key === 'stress' && !global.StressSystem) return stop('压力那本没装上，落账不改压力，这笔不落');
@@ -216,7 +216,7 @@
     var str = kit.str, ch = look.ch, to = str(input.stance);
     if (!to) return stop('立场要写 stance：改成什么立场（一句短的称谓或主张，' + STANCE_MAX + ' 字以内）。这笔不落');
     if (to.length > STANCE_MAX) return stop('立场写一句短的称谓或主张（' + STANCE_MAX + ' 字以内），前因后果写进缘由。这笔不落');
-    if (played(kit, ch)) return stop(kit.label(ch, true) + '是玩家所扮的人，立场落账不改（回写的规矩：玩家自己定），这笔不落');
+    if (played(ch)) return stop(kit.label(ch, true) + '是玩家所扮的人，立场落账不改（回写的规矩：玩家自己定），这笔不落');
     if (str(ch.stance) === to) return same(kit.label(ch, true) + '立场已是「' + to + '」，没有改动');
     look.to = to; look.was = str(ch.stance);
     return look;
@@ -229,7 +229,7 @@
     var str = kit.str, ch = look.ch, to = str(input.to), g = kit.world(), who = kit.label(ch, true);
     if (!to) return stop('行止要写 to：去哪（舆图上的地名）。这笔不落');
     if (to.length > TO_MAX) return stop('去处写地名（' + TO_MAX + ' 字以内），为什么去写进缘由。这笔不落');
-    if (played(kit, ch)) return stop(who + '是玩家所扮的人，所在由玩家自己定（回写的规矩），这笔不落');
+    if (played(ch)) return stop(who + '是玩家所扮的人，所在由玩家自己定（回写的规矩），这笔不落');
     var going = str(ch._travelTo), post = str(ch._travelAssignPost);
     if (post) return stop(who + '正赴任' + post.replace('/', '') + '（往' + going + '），这一程归任官那本管，到了就任；改任、召回归人事。这笔不落');
     if (ch._localTravelRef) return stop(who + '正往' + going + '（' + (ch._localTravelRef.role === 'external' ? '赴任' : '赴约见') + '），这一程归约见、任官那本管。这笔不落');
@@ -258,7 +258,7 @@
     var at = kit.find('fac', input.join);
     if (!at.it) return stop(kit.missText('fac', input.join, at) + '。这笔不落');
     var to = at.it, from = kit.facOf(ch);
-    if (played(kit, ch)) return stop(who + '是玩家所扮的人，改投由玩家自己定，这笔不落');
+    if (played(ch)) return stop(who + '是玩家所扮的人，改投由玩家自己定，这笔不落');
     if (from === to) return same(who + '已是' + kit.facLabel(to, true) + '的人，没有改动');
     var heads = (kit.world().facs || []).filter(function(f) { return f && kit.leaderOf(f) === ch; });
     if (heads.length) {
@@ -674,7 +674,7 @@
     var bits = [];
     if (kind !== '袭爵') {
       bits.push(now.loyalty !== was.loyalty ? '忠诚 ' + fmt(was.loyalty) + ' → ' + fmt(now.loyalty)
-        : L.foreign ? '外方' + (kind === '夺爵' ? '夺的' : '封的') + '，忠诚不动' : played(kit, b) ? '玩家所扮的人，忠诚不动' : '忠诚 ' + fmt(now.loyalty) + '（没动）');
+        : L.foreign ? '外方' + (kind === '夺爵' ? '夺的' : '封的') + '，忠诚不动' : played(b) ? '玩家所扮的人，忠诚不动' : '忠诚 ' + fmt(now.loyalty) + '（没动）');
     }
     if (now.stress !== was.stress) bits.push('压力 ' + fmt(was.stress) + ' → ' + fmt(now.stress));
     var text = kit.label(b, true) + '·' + what + (bits.length ? '；' + bits.join('，') : '') + '。身上的爵：' + (now.titles.length ? now.titles.join('、') : '没有了') + '。';

@@ -3144,12 +3144,18 @@ ipcMain.handle('load-project', async (event, filename) => {
   try {
     const ref = saveFileRef(filename);
     if (!fs.existsSync(ref.path)) return { success: false, error: '文件不存在' };
+    const beforeRead = await fs.promises.stat(ref.path).catch(() => null);
     const data = await readJsonFileOffMainThread(ref.path);
     // 读取必须保持只读：旧 payload 没有 generation 时仍立即允许加载，绝不能
     // 因目录只读、磁盘已满或同步软件锁文件而把合法存档判成加载失败。generation
     // 与 sidecar 在下一次真正保存时升级；列表此前保持 metadataPending。
     const payloadGeneration = desktopSaveGenerationFromData(data);
-    return { success: true, data, storageKey: ref.key, metadataPending: !payloadGeneration };
+    // A copied JSON may contain a generation too. Only the separate local
+    // commit record for the exact payload confers continuation authority.
+    const afterRead = await fs.promises.stat(ref.path).catch(() => null);
+    const unchanged = desktopSavePayloadStampMatches(desktopSavePayloadStamp(beforeRead), desktopSavePayloadStamp(afterRead));
+    const local = unchanged && payloadGeneration && await readDesktopSaveMetadata(ref.key, afterRead, payloadGeneration);
+    return { success: true, data, storageKey: ref.key, metadataPending: !payloadGeneration, continuesOriginal: local?._payloadCurrent === true };
   } catch (e) {
     return { success: false, error: e.message };
   }
@@ -3362,6 +3368,7 @@ ipcMain.handle('load-auto-save', async () => {
   try {
     await autoSaveWriteQueue;
     if (!fs.existsSync(AUTO_SAVE_FILE)) return { success: false };
+    const beforeRead = await fs.promises.stat(AUTO_SAVE_FILE).catch(() => null);
     const parsed = await readJsonFileOffMainThread(AUTO_SAVE_FILE);
     if (parsed && parsed.__tmAutoSaveEnvelope === 1) {
       const fileToken = normalizeAutoSaveSessionToken(parsed.sessionToken);
@@ -3378,7 +3385,12 @@ ipcMain.handle('load-auto-save', async () => {
         return { success: false, stale: true, error: '自动存档属于已失效的旧局' };
       }
       const payloadGeneration = desktopSaveGenerationFromData(parsed);
-      return { success: true, data: parsed.data, sessionToken: fileToken, metadataPending: !payloadGeneration };
+      const afterRead = await fs.promises.stat(AUTO_SAVE_FILE).catch(() => null);
+      const unchanged = desktopSavePayloadStampMatches(desktopSavePayloadStamp(beforeRead), desktopSavePayloadStamp(afterRead));
+      const local = unchanged && payloadGeneration && await readDesktopSaveMetadata('__autosave__', afterRead, payloadGeneration);
+      if (!autoSaveSessionMatches(fileToken)) return { success: false, stale: true, error: '自动存档属于已失效的旧局' };
+      return { success: true, data: parsed.data, sessionToken: fileToken, metadataPending: !payloadGeneration,
+        continuesOriginal: local?._payloadCurrent === true };
     }
     // 首次升级前的无 envelope 旧档仅在 sidecar 尚不存在时兼容读取。
     if (getAutoSaveSessionToken()) return { success: false, stale: true, error: '旧自动存档已被新局失效' };

@@ -395,8 +395,21 @@ var TM_SaveDB = (function() {
 
   // localStorage 没有事务。批量存档在任何 payload/metadata 写入前先持久化旧值；
   // 页面若在中途崩溃，下次 open() 会恢复整批旧值，避免 autosave/slot_0 分叉。
-  function _recoverLocalSaveBatchJournal() {
-    var raw = localStorage.getItem(LOCAL_SAVE_BATCH_JOURNAL);
+  function _localSaveBatchRecoveryError(error) {
+    var recoveryError = new Error('localStorage 批量存档恢复失败：' + (error && error.message || error));
+    recoveryError.code = 'SAVE_LOCAL_RECOVERY_FAILED';
+    return recoveryError;
+  }
+
+  function _recoverLocalSaveBatchJournal(allowUnavailableFallback) {
+    var raw;
+    try { raw = window.localStorage.getItem(LOCAL_SAVE_BATCH_JOURNAL); }
+    catch (readError) {
+      if (!allowUnavailableFallback) throw readError;
+      // No fallback reads/writes when its journal cannot be checked.
+      // This is separate from a readable journal failing its rollback.
+      return _localSaveBatchRecoveryError(readError);
+    }
     if (!raw) return;
     var journal;
     try { journal = JSON.parse(raw); }
@@ -411,11 +424,14 @@ var TM_SaveDB = (function() {
 
   // ── 打开数据库 ──
   function open() {
+    var localReadError;
     if (!_requiresIndexedDB()) {
-    try { _recoverLocalSaveBatchJournal(); }
-    catch (journalError) { var recoveryError = new Error('localStorage 批量存档恢复失败：' + (journalError && journalError.message || journalError)); recoveryError.code = 'SAVE_LOCAL_RECOVERY_FAILED'; return Promise.reject(recoveryError); }
-    try { _migrateLocalAuxiliaryRecords(); }
-    catch (migrationError) { console.warn('[SaveDB] localStorage 辅助记录迁移延后重试:', migrationError); }
+      try { localReadError = _recoverLocalSaveBatchJournal(true); }
+      catch (journalError) { return Promise.reject(_localSaveBatchRecoveryError(journalError)); }
+      if (!localReadError) {
+        try { _migrateLocalAuxiliaryRecords(); }
+        catch (migrationError) { console.warn('[SaveDB] localStorage 辅助记录迁移延后重试:', migrationError); }
+      }
     }
     if (_db) return Promise.resolve(_db);
     if (_openPromise) return _openPromise;
@@ -434,11 +450,11 @@ var TM_SaveDB = (function() {
       releasePending();
       _storageDiagnostic('open', error, _abortRead(owner.upgrade));
       if (!_db) _available = false;
-      if(_isDesktopStorage()){_openFailure=_desktopStorageError(error);_showStorageState();rejectOpen(_openFailure);}else rejectOpen(error);
+      if(_isDesktopStorage()){_openFailure=_desktopStorageError(error);_showStorageState();rejectOpen(_openFailure);}else rejectOpen(localReadError || error);
     }
     try {
       if (!window.indexedDB) {
-        if(_requiresIndexedDB()){failOpen(new Error('IndexedDB API unavailable'));return owner.promise;}
+        if(_requiresIndexedDB() || localReadError){failOpen(new Error('IndexedDB API unavailable'));return owner.promise;}
         console.warn('[SaveDB] IndexedDB不可用，回退localStorage');
         _available = false; owner.settled = true; releasePending(); resolveOpen(null); return owner.promise;
       }

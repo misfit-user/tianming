@@ -1037,7 +1037,14 @@ export function createCore(deps) {
       _omensBefore: Array.isArray(G.omens) ? G.omens.length : ((G.events||[]).filter(function(e){return e&&(e.type==='omen'||e.category==='omen');}).length),
       _religionsBefore: Array.isArray(G.religions) ? G.religions.length : 0
     };
+    var justDied = new Set();
     if (typeof global.applyNormalizedAIWriteBackDeaths === 'function') {
+      // A death normalized out of this very update lands before ordinary deltas. Keep
+      // that living-at-entry character eligible for the remaining fields in this batch.
+      (_deathNormalization.routed || []).forEach(function(cd) {
+        var deathTarget = _PathUtils.resolveLivingCharacter(G, cd.characterId, null, cd.name).entity;
+        if (deathTarget) justDied.add(deathTarget);
+      });
       global.applyNormalizedAIWriteBackDeaths(G, _deathNormalization, applied, aiOutput);
     }
 
@@ -1358,12 +1365,11 @@ export function createCore(deps) {
     var charUpdCount = 0;
     _eachAIRow(aiOutput, 'char_updates', aiOutput.char_updates, applied, function(cu) {
       if (!cu) return;
-      var stableRef=String(cu.characterId || cu.charId || '').trim(), ref=stableRef || String(cu.name || '').trim();
-      var candidates=(G.chars || []).filter(function(row) { return row && row.id != null && String(row.id).trim() === ref; });
-      if (!stableRef && !candidates.length) candidates=(G.chars || []).filter(function(row) { return row && row.name === ref; });
-      var ch=candidates.length === 1 ? candidates[0] : null;
-      if (ch && stableRef && cu.name && [String(ch.id),ch.name].concat(ch.aliases || []).indexOf(String(cu.name)) < 0) ch=null;
-      if (!ch) { applied.failed.push({char_update: cu, reason: 'char not found'}); return; }
+      // The referee's exact historical references are validated by its own write interface.
+      // Ordinary SC1 preflight and both writers use the same living-roster rule.
+      var resolved = _PathUtils.resolveLivingCharacter(G, cu.characterId, cu.charId, cu.name, justDied);
+      var ch = resolved.entity;
+      if (!ch) { applied.failed.push({char_update: cu, reason: 'char not found: ' + resolved.code}); return; }
       // updates：任意字段
       if (cu.updates) {
         // ★ 2026-09-18·officialTitle semantic reroute（修 char_updates.updates.officialTitle 全数 blocked）

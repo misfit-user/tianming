@@ -32,7 +32,8 @@ async function world(opts={}){
   c.TM.SimTime={prepare:()=>{},read:()=>({pending:{fromTurn:c.GM.turn,fromDay:30,toDay:60,kind:'turn'}})};
   const player={id:'fixture-ruler',name:'甲君',factionId:'fa',faction:'甲国',alive:true,isPlayer:true,role:'headOfState'};
   g.chars.push(player);c.fa.leaderId=player.id;c.fa.leader=player.name;
-  c.TM.Seat={of:()=>({isPlayer:true,ruler,channels:{pi:{open:true,level:'full'}},character:{id:player.id,alive:true},faction:{id:sid}})};
+  c.load('tm-seat.js');
+  c.TM.Seat.of=()=>({isPlayer:true,ruler,channels:{pi:{open:true,level:'full'}},character:{id:player.id,alive:true},faction:{id:sid}});
   c.TM.ImperialOrders={tick:()=>events.push('orders')};
   Object.assign(c,{
     _ensureGMDefaults:no,_ensurePDefaults:no,_tmHasOwn:(o,k)=>o&&Object.hasOwn(o,k),

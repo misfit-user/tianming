@@ -43,9 +43,24 @@ function _offTreasuryHandover(pos,fromId,toId,world,reason) {
   if(typeof FiscalEngine!=='undefined'&&FiscalEngine.officeTreasuryAssignmentChanged)FiscalEngine.officeTreasuryAssignmentChanged({game:world||(typeof GM!=='undefined'?GM:{}),positionId:pos.id,fromCharacterId:fromId,toCharacterId:toId,reason:reason});
 }
 
+function _offDiscardAmbiguousAppointmentProof(pos) {
+  var raw = pos.actualHolders;
+  if (!Array.isArray(raw) || raw.length < 2 ||
+      !raw.some(function(h) { return h && (Object.hasOwn(h, '_appointmentEpisode') || Object.hasOwn(h, 'appointmentId')); })) return;
+  var byId = typeof TM !== 'undefined' && TM.OfficeHolderState && typeof TM.OfficeHolderState.rawHoldersByCharacterId === 'function'
+    ? TM.OfficeHolderState.rawHoldersByCharacterId(pos) : null;
+  if (!byId) return;
+  byId.forEach(function(group) {
+    if (group.length < 2) return;
+    // 同人在同一职位存在重复原始占员行时，不擅择其一作为权威任期凭据；保留普通占员信息。
+    group.forEach(function(h) { delete h._appointmentEpisode; delete h.appointmentId; });
+  });
+}
+
 /** 迁移并双向同步 position 数据：老模型(headCount/actualCount/holder+additionalHolders) ↔ 新模型(establishedCount/vacancyCount/actualHolders) */
 function _offMigratePosition(pos, world) {
   if (!pos || typeof pos !== 'object') return;
+  _offDiscardAmbiguousAppointmentProof(pos); // 在 OfficeHolderState.read 折叠原始行之前先清理歧义凭据
   if(!pos.treasuryBinding&&_offDeclaredPublicTreasury(world))pos.treasuryBinding={role:'none'};
   if(pos.occupancyStatus==='unrecorded'&&!pos.holder&&!pos.holderId&&!(pos.actualHolders||[]).some(function(h){return h&&(h.characterId||(h.generated!==false&&h.name));})){
     var establishment=Number(pos.establishedCount!=null?pos.establishedCount:pos.headCount);if(!Number.isFinite(establishment)||establishment<0)establishment=1;
@@ -196,6 +211,11 @@ function _offMigrateHolderIdentity(holder, world) {
     holder.identityStatus = resolved.reason;
     return resolved;
   }
+  if (!existingId || holder.generated === false) {
+    // 凭旧人名或占位行补出稳定编号只恢复可读占员，不构成连续权威任期凭据。
+    delete holder._appointmentEpisode;
+    delete holder.appointmentId;
+  }
   holder.characterId = resolved.characterId;
   holder.name = resolved.name;
   holder.generated = true;
@@ -214,6 +234,8 @@ function _offMigratePositionHolderIdentities(pos, world) {
     else if (result.reason === 'ambiguous-character-name') out.ambiguous++;
     else if (!result.ok) out.unresolved++;
   });
+  // 旧人名补出 ID 后可能才暴露出同人重复占员，再清一次歧义任期凭据。
+  _offDiscardAmbiguousAppointmentProof(pos);
   return out;
 }
 
@@ -771,6 +793,16 @@ function _offAppointCharacter(pos, characterOrId, options) {
   if(pos.occupancyStatus)pos.occupancyStatus='occupied';
   _offSyncLegacyHolderFields(pos, options.world);
   _offTreasuryHandover(pos,null,resolved.characterId,options.world,'任命交割');
+  // 真实任命单独签发单调递增任期编号；幂等重调不会开新任期，同回合先免后任会开新任期。
+  var tenureWorld = _offRuntimeWorld(options.world);
+  delete slot._appointmentEpisode;
+  if (tenureWorld && Number.isSafeInteger(slot.appointedTurn) && slot.appointedTurn >= 1) {
+    var seq = Object.hasOwn(tenureWorld, '_officeAppointmentSequence') ? tenureWorld._officeAppointmentSequence : 0;
+    if (Number.isSafeInteger(seq) && seq >= 0 && seq < Number.MAX_SAFE_INTEGER) {
+      slot._appointmentEpisode = seq + 1;
+      tenureWorld._officeAppointmentSequence = seq + 1;
+    }
+  }
   // vacancyCount 同步：编制 - 已任 (而非旧值)
   if (typeof pos.establishedCount === 'number') {
     pos.vacancyCount = Math.max(0, pos.establishedCount - _offMaterializedCount(pos) - (pos.unrecordedCount||0));
@@ -2005,6 +2037,13 @@ function _offSyncHoldersFromChars(opts) {
   } else {
     GM._officeDerivedSig = null; // 强制路径后清签名·确保下次渲染守卫不误跳
   }
+  var uniqueCharIds = new Map();
+  (GM.chars || []).forEach(function(c) {
+    if (c && c.id != null && String(c.id).trim()) {
+      var id = String(c.id).trim();
+      uniqueCharIds.set(id, uniqueCharIds.has(id) ? null : c);
+    }
+  });
   if (opts.dedupChars) _offDedupGMChars();
   var chars = _offDedupCharsByName(GM.chars || []);
   var realm = fixedOwner ? fixedOwner.name : _offResolveRealmFaction(chars);
@@ -2018,9 +2057,15 @@ function _offSyncHoldersFromChars(opts) {
     if (!n) return true;
     (n.positions || []).forEach(function(p){
       if (!p) return;
+      // 在任何按名推算之前，先抓出该职位原本唯一无歧义的在任占员行。
+      var incumbents = new Map();
+      (Array.isArray(p.actualHolders) ? p.actualHolders : []).forEach(function(h) {
+        var id = h && h.characterId != null ? String(h.characterId).trim() : '';
+        if (id) incumbents.set(id, incumbents.has(id) || h.generated === false ? null : h);
+      });
       _offMigratePosition(p);
       slots.push({
-        node: n, pos: p, dept: n.name || '', posName: p.name || '',
+        node: n, pos: p, dept: n.name || '', posName: p.name || '', incumbents: incumbents,
         cap: Math.max(1, p.establishedCount || p.headCount || 1),
         // 剧本写明满员（缺额为 0）的座位，余下员额是姓名未详的在任者：第二步只让官衔明说这一座的人（≥86）坐进来，
         //   不凭模糊相似顶替（11-13：绍宋「入内内侍·近习」张去为原被坐进满员的入内内侍省副都知·押班）
@@ -2088,6 +2133,7 @@ function _offSyncHoldersFromChars(opts) {
 
   var used = new Array(claims.length).fill(false);
   var claimSlot = {}; // ci -> 所坐正式 slot(供同衔重复幽灵清理按座撤衔)
+  var continuous = new Map(); // 仅记录 Pass 1 硬锁的原座连续现任，模糊补入不继承任期凭据
 
   // ── Pass 1: 硬锁既有座位(既有 holder 活着且仍 claim 兼容→原地保留) ──
   slots.forEach(function(sl){
@@ -2104,6 +2150,12 @@ function _offSyncHoldersFromChars(opts) {
       });
       if (bestCi >= 0) {
         used[bestCi] = true; claimSlot[bestCi] = sl; sl.fill.push(claims[bestCi]);
+        var cl = claims[bestCi], before = sl.incumbents.get(cl.characterId);
+        if (before && uniqueCharIds.get(cl.characterId) === cl.ch &&
+            Array.isArray(sl.pos.actualHolders) && sl.pos.actualHolders.indexOf(before) >= 0 &&
+            before.characterId === cl.characterId) {
+          continuous.set(cl, before);
+        }
         // 同一人说的是这同一座的别的官衔，也算已坐（11-13）：开局把座名记成兼衔、人物自己的官衔又是一条，
         //   原先第二条在第二步又被坐进同一官位剩下的员额——绍宋中书舍人汪藻、礼部侍郎朱胜非一人占两员。
         //   只看官衔头一段（≥72，即同衙门同类官）：天启孙元化坐职方司主事，官衔「兵部主事」算同一座；
@@ -2174,13 +2226,20 @@ function _offSyncHoldersFromChars(opts) {
     });
     var ah = filledClaims.map(function(claim) {
       var old = claim.characterId ? previousById[claim.characterId] : null;
-      return {
+      var row = {
         characterId: claim.characterId,
         name: claim.name,
         generated: true,
         appointedTurn: old && old.appointedTurn !== undefined
           ? old.appointedTurn : ((typeof GM !== 'undefined' && GM.turn) || 0)
       };
+      if (old && continuous.get(claim) === old) {
+        // 官制重建仅原样保留既有连续现任的期限与任期凭据，不凭空签发也不拷给新入或模糊占员。
+        if (Object.hasOwn(old, 'expiresTurn')) row.expiresTurn = old.expiresTurn;
+        if (Object.hasOwn(old, '_appointmentEpisode')) row._appointmentEpisode = old._appointmentEpisode;
+        if (Object.hasOwn(old, 'appointmentId')) row.appointmentId = old.appointmentId;
+      }
+      return row;
     });
     var estab = Math.max(named.length, p.establishedCount || p.headCount || 1);
     // actualHolders 只记录实有占员；空缺由 vacancyCount 表达。

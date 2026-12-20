@@ -124,29 +124,33 @@
       {kind:policy[1]?'enact':'repeal',name:name}:null;
   }
   function declaration(g,e){
-    if (!e||e.source!=='polish'||e.status!=='promulgated'||!turn(e.turn)||!line(e.text,80)||!line(e.time,80)||
+    if (!e||e.source!=='polish'||e.status!=='promulgated'||!turn(e.turn)||!line(e.time,80)||
         !line(e.id,96)||!/^edict-\d+-\d+-[1-9]\d*$/.test(e.id)||e.id.split('-')[1]!==String(e.turn)||
         !turn(e.polishVersion)||e.id.split('-')[3]!==String(e.polishVersion)||
         !['典雅','简洁','华丽','白话'].includes(e.styleLabel)||
         json(e._chainEffects)!=='[]'||json(e.buildingOrderRefs)!=='[]'||e.buildingBindingText!=='') return null;
-    var sub=subject(e.text),p=sub&&R.Civic.sovereign(g);
+    var hasIntent=Object.prototype.hasOwnProperty.call(e,'_confirmedEdictIntent');
+    var sub=hasIntent?TM.EdictConfirmedIntent?.read(g,e):line(e.text,80)&&subject(e.text);
+    var p=sub&&['enact','repeal','dispatch'].includes(sub.kind)&&R.Civic.sovereign(g);
     if (!p) return null;
     var origin={actor:p.actor,side:p.side,id:e.id,turn:e.turn,time:e.time,kind:sub.kind,name:sub.name};
     if (sub.kind==='dispatch'){
       var who=W.find('char',sub.name).it;
-      if (!who||who.name!==sub.name||!line(who.id,96)||W.find('char',who.id).it!==who||who.isPlayer||
+      if (!who||who.name!==sub.name||!line(who.id,96)||W.find('char',who.id).it!==who||
+          hasIntent&&(who.id!==sub.toId||who.location!==sub.location)||who.isPlayer||
           !who.alive||who.dead||who._fakeDeath||who.crossFaction||who.factionId!==p.side||
           !line(who.location,120)||W.find('char',who.id,p.side).it!==who) return null;
       origin.toId=who.id;
       origin.location=who.location;
     }
+    if(hasIntent&&sub.kind==='repeal'){origin.policyId=sub.policyId;origin.enactId=sub.enactId;}
     return origin;
   }
   function original(g,id,confirmed){
     if (!list(g.edicts)||!list(g.qijuHistory)||!list(g._edictTracker)) return null;
     var rows=g.edicts.filter(function(e){return e.id===id;}),e=rows[0];
     if (rows.length!==1||!only(e,['id','buildingOrderRefs','buildingBindingText','turn','time','text','status',
-        'source','style','styleLabel','polishVersion','_chainEffects','_governanceOrigin'])||
+        'source','style','styleLabel','polishVersion','_chainEffects','_governanceOrigin','_confirmedEdictIntent'])||
         g.edicts.some(function(x){return x!==e&&x.turn===e.turn&&(x.status==='promulgated'||x.polishVersion===e.polishVersion);})) return null;
     var p=declaration(g,e);
     if (!p||json(p)!==json(e._governanceOrigin)) return null;
@@ -173,6 +177,16 @@
     if (!Array.isArray(ids)||ids.length!==1) return null;
     var cells=map.regions.filter(function(x){return x.id===ids[0];});
     return cells.length===1&&W.mapAuthority(cells[0],map,f)?ids[0]:null;
+  }
+  function recipient(g,p,id){
+    if (!line(id,96)||!Array.isArray(g.chars))return null;
+    var a=W.find('char',p.actor).it,f=W.localLedgerOwner(),rows=g.chars.filter(x=>x?.id===id),who=rows[0];
+    if(rows.length!==1||!a||!f||f.id!==p.side||!who||!line(who.name,120)||!line(who.location,120)||
+       W.find('char',who.name).it!==who||W.find('char',id,p.side).it!==who||who.isPlayer||
+       !who.alive||who.dead||who._fakeDeath||who.crossFaction||who.factionId!==p.side||
+       [who.faction,who.factionName].some(v=>v&&v!==f.name&&v!==f.id))return null;
+    var from=province(g,a.location,f),to=province(g,who.location,f);
+    return from&&to&&from!==to?{kind:'dispatch',name:who.name,toId:who.id,location:who.location,region:to}:null;
   }
   function dispatch(g,t){
     var proof=t&&original(g,t.id);
@@ -224,6 +238,12 @@
     });
   R.Civic.declaration=function(g,e){return e.turn===g.turn?declaration(g,e):null;};
   R.Civic.edictTransit.dispatch=dispatch;
+  R.Civic.edictTransit.recipient=recipient;
+  // Restore existing evidence only; absent evidence never gets minted at dispatch.
+  R.Civic.originalDeclaration=function(g,e){
+    var p=e?._governanceOrigin&&declaration(g,e);
+    return p&&json(p)===json(e._governanceOrigin)?p:null;
+  };
 
   // 只有议前明确选公议、新开席、原封驳、未起复的题名可移到待议册。
   // 本批不复制草诏、发言、席次、站队、模型理由；非新公议、旧留中无证均不接。
@@ -425,7 +445,8 @@
   }
   function admitted(g,e,edicts,cp){
     if (!obj(e)||!e._governanceOrigin||e._governanceOrigin.kind!=='enact'||e.turn!==g.turn||
-        !obj(edicts)||edicts.decree!==e.text||['political','military','diplomatic','economic','other'].some(function(k){return !!edicts[k];})||
+        !obj(edicts)||edicts.decree!==e.text||
+        (!TM.EdictConfirmedIntent?.read(g,e)&&['political','military','diplomatic','economic','other'].some(function(k){return !!edicts[k];}))||
         !obj(cp)||!only(cp,['id','name','category','turn'])||!singlePolicy(g,cp)||cp.turn!==g.turn) return;
     var a=original(g,e.id);
     if (a&&a.p.kind==='enact'&&a.p.name===cp.name&&g.edicts.includes(e)) cp._admission=policyLink(cp,a.p);
@@ -443,8 +464,9 @@
     if (!b||b.p.turn!==g.turn||b.p.kind!=='repeal'||!list(g.customPolicies)||g._savedCustomPolicies!=null||
         g._savedEdictTracker!=null||!R.Civic.canReport(g,'_lastPolicyRemoval',g.turn))
       return fail('只据本轮单独颁行的废止文教国策原诏及其实际效力账');
-    var cp=g.customPolicies.find(function(x){return x.name===b.p.name;});
+    var cp=g.customPolicies.find(function(x){return x.name===b.p.name&&(!b.p.policyId||x.id===b.p.policyId);});
     if (!cp||!only(cp,['id','name','category','turn','_admission'])||!singlePolicy(g,cp)||!obj(cp._admission)||
+        b.p.enactId&&cp._admission.edictId!==b.p.enactId||
         !turn(cp.turn)||cp.turn>=g.turn||!independent(tree,cp)||!Array.isArray(g.edicts)||
         g.edicts.some(function(e){return e.turn>=cp.turn&&e.id!==ref&&e.id!==cp._admission.edictId&&
           typeof e.text==='string'&&e.text.includes(cp.name)&&
@@ -473,5 +495,16 @@
         '国策与效力账不一致';
     });
   R.Civic.policyRepeal.admitted=admitted;
+  R.Civic.policyRepeal.canEnact=function(g,e){
+    return original(g,e.id)?.p.kind==='enact';
+  };
+  // Only an explicit opposite order about the very same policy is a conflict.
+  // Reuse the existing exact civic wording, not keywords such as “废止” alone.
+  R.Civic.policyRepeal.conflictsWithEnact=function(text,name){
+    return text.split(/[。！？；;\r\n]+/).some(function(clause){
+      var p=subject(clause.trim()+'。');
+      return p?.kind==='repeal'&&p.name===name;
+    });
+  };
 
 })(typeof window!=='undefined'?window:globalThis);

@@ -1597,6 +1597,25 @@ var WorldHelper = {
     var flagged = G.chars.filter(function(ch) { return ch && ch.isPlayer === true; });
     return flagged.length === 1 ? flagged[0] : null;
   }
+  // Protect the live controlled character, not the scenario's starting
+  // name or an obsolete isPlayer mirror. Names are a last resort for old saves.
+  function isCurrentCharacter(candidate, world) {
+    var G = world || global.GM;
+    if (!candidate || !Array.isArray(G && G.chars)) return false;
+    var key = function(value) { return value == null ? '' : String(value).trim(); };
+    var actualId = key(G.playerCharacterId), id = key(candidate.id);
+    if (actualId && G.chars.some(function(ch) { return ch && key(ch.id) === actualId; })) return id === actualId;
+    var current = getPlayerCharacter(G);
+    if (!current) {
+      var flagged = G.chars.filter(function(ch) { return ch && (ch.isPlayer === true || ch.isPlayer === 1); });
+      if (flagged.length === 1) current = flagged[0];
+    }
+    if (current) return current === candidate || !!id && key(current.id) === id;
+    var legacy = G === global.GM && global.P && global.P.playerInfo;
+    var name = key(legacy && legacy.characterName);
+    if (!name || candidate.name !== name) return false;
+    return G.chars.filter(function(ch) { return ch && ch.name === name; }).length === 1;
+  }
   function resolveChar(G, ref) {
     if (!ref) return null;
     if (typeof ref === 'object') return G.chars.indexOf(ref) >= 0 ? ref : null;
@@ -1841,6 +1860,7 @@ var WorldHelper = {
 
   TM.Player.getInfo = getRuntimePlayerInfo;
   TM.Player.getCharacter = getPlayerCharacter;
+  TM.Player.isCurrentCharacter = isCurrentCharacter;
   TM.Succession = TM.Succession || {};
   TM.Succession.getPlayerCharacter = getPlayerCharacter;
   TM.Succession.succeedSeat = succeedSeat;

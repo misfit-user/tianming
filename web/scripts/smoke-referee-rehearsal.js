@@ -13,7 +13,8 @@ function world(){
   g.running=false;g.sid=sid;g.turn=1;g._campaignId='test-campaign';g._timelineId='test-timeline';
   const ruler={id:'rehearsal-ruler',name:'演练君主',factionId:'fa',faction:'甲国',alive:true,isPlayer:true,role:'headOfState'};
   g.chars.push(ruler);c.fa.leaderId=ruler.id;c.fa.leader=ruler.name;g.playerCharacterId=ruler.id;
-  c.TM.Seat={of:()=>({isPlayer:true,ruler:true,channels:{pi:{open:true,level:'full'}},character:ruler,faction:{id:'fa'}})};
+  c.load('tm-seat.js');
+  c.TM.Seat.of=()=>({isPlayer:true,ruler:true,channels:{pi:{open:true,level:'full'}},character:ruler,faction:{id:'fa'}});
   c.TM.SimTime={read:()=>({pending:{fromTurn:c.GM.turn,kind:'turn',fromDay:0,toDay:30}})};
   let list=[], wire=0;
   c.callAIConversation=async()=>{wire++;throw Error('offline rehearsal may not use an old transport');};

@@ -1,0 +1,530 @@
+// tm-referee-prompt.js — 裁判系统词、模块化规矩包、本局心得与记要（推演两分·M2）
+//
+// 职责（tuiyan-liangfen.md §3.4、§3.8、§3.9、§3.19）：
+//   1. 构建一次推演内逐字不变的系统词（buildSystemPrompt），吃满前缀缓存：
+//      工作法 → 问天层0（最高优先级）→ 通用裁决铁律 → 剧本时代设定（数据驱动、朝代中立）
+//      → 视角块（复用 TM.PerspectiveInfer）→ 规矩包与本局心得目录（正文按需展开）。
+//   2. 提供 6 套模块化官方规矩包（military/fiscal/diplomacy/personnel/governance/timeline_news），
+//      支持模型按需调用 get_rule_pack 展开，也供子裁判（TM.Referee.Delegate）按案单预展开。
+//   3. 管理本局心得（GM._refereeInsights，默认上限 200、可由 P.conf.refereeInsightCap 调整、可在设置删改）
+//      与上次收工记要（GM._refereeMemo，供下次推演第一条消息承接伏笔/大势/未了线）。
+//   4. 构建每期推演第一条消息（buildFirstMessage）与压前情原文保留段（keep）。
+(function(global) {
+  'use strict';
+  var TM = global.TM = global.TM || {};
+  var Referee = TM.Referee = TM.Referee || {};
+
+  var DEFAULT_INSIGHT_CAP = 200;
+  var MAX_INSIGHT_CAP = 1000;
+  var INSIGHT_NAME_MAX = 40;
+  var INSIGHT_WHEN_MAX = 100;
+  var INSIGHT_BODY_MAX = 1200;
+  var CODE_LIKE_RE = /<script\b|\beval\s*\(|\bnew\s+Function\b|\brequire\s*\(|\bimport\s*\(/i;
+
+  function str(v) { return v == null ? '' : String(v).trim(); }
+  function clone(v) { return v == null ? v : JSON.parse(JSON.stringify(v)); }
+  function arr(v) { return Array.isArray(v) ? v : []; }
+
+  // ─── 六套官方模块化规矩包（全部朝代中立、各方对称） ───
+  var RULE_PACKS = [
+    {
+      name: 'military',
+      label: '军事与边防',
+      when: '调兵、移驻、换帅、改隶、整顿、粮饷补给、交战与伤亡、边警与民变剿抚',
+      keywords: /军|兵|战|边|防|将|帅|粮道|补给|行军|剿|叛|乱|哗变|驻|征|围|袭|army|war|military|revolt/i,
+      body: [
+        '1. 军队调防须给出舆图上真实存在的地块，路程与抵达日数按舆图实距核算，不瞬移、不凭空造兵。',
+        '2. 伤亡、士气与补给须符合现实费效：大军远征耗粮倍增，断粮必损士气乃至哗变；寡不敌众无险可守不可轻易大胜。',
+        '3. 动用军队写口（army）前须先查该军现值（inspect_army）；若属军令承接在途之军，照回执遵守承接限制。',
+        '4. 各方军队一视同仁：玩家方与别家势力均按同一套规则核验驻地、主帅、兵员与补给。',
+        '5. 民变剿抚按实账定性，兵变或藩镇割据走势力与军队写口，不混作普通民变。'
+      ].join('\n')
+    },
+    {
+      name: 'fiscal',
+      label: '财计与国用',
+      when: '国库/内帑/公库/各势力库收支、年例、调拨、税制、赈济、欠饷与地方民生传导',
+      keywords: /财|税|库|银|粮|布|饷|钱|赋|赈|债|亏|赤字|盐|漕|矿|fiscal|treasury|tax|money|grain/i,
+      body: [
+        '1. 钱粮严守守恒与实账：先查对应库账现值，支大于存则明确赤字或拨付不足，绝不凭空生银生粮。',
+        '2. 禁借任意改（anyPath）直写国库、内帑、全国民心或全国人口汇总；须改对应子账或叶州户籍。',
+        '3. 赈济、拨饷等专项支出有实拨回执时不得重复记账；地方执行存在损耗与截留时，实效须低于面值。',
+        '4. 各方财政同等对待：某一方无对应专账时，回执会标明缺哪本账，改走适用写口或调 reportGap 记缺口。',
+        '5. 税压与社会稳定等抽象势态只报方向与轻重（eraStability / taxPressure），由引擎按刻度折算。'
+      ].join('\n')
+    },
+    {
+      name: 'diplomacy',
+      label: '势力与外交',
+      when: '多方势力关系升降、宣战、讲和、停战、同盟、互市、和亲、宗藩称臣脱离与朝贡、立国灭亡继承',
+      keywords: /势力|外交|盟|约|战和|停战|讲和|互市|通商|和亲|藩|宗主|朝贡|立国|灭亡|继承|fac|diplomacy|treaty|war|pair/i,
+      body: [
+        '1. 严格区分「口头提议/正在谈判/尚待批准」与「双方正式成约且已生效」：未成约者不改战和状态、不立正式条约。',
+        '2. 已正式签订生效的条约，即便税率、口岸等次要细则尚待议定，仍应按生效条约落地并在经过中写明细则待议。',
+        '3. 动用势力写口（fortune / diplomacy / succession / establish / fall）前，须先查双方及两方关系现值（inspect_faction / inspect_relation）。',
+        '4. 各势力均有自身利益与战略算计，不会无条件顺从玩家；一方行动必引发周边势力与藩属的次生反应。'
+      ].join('\n')
+    },
+    {
+      name: 'personnel',
+      label: '人事与朝局',
+      when: '人物心性立场、行止迁转、改投、封夺晋袭爵、功名功过、个人目标、俘还、双人亲疏、生死与党派阶层博弈',
+      keywords: /人|官|任|免|调|升|降|党|阶层|爵|功名|忠诚|野心|死|斩|下狱|流放|俘|赎|弹章|朝议|person|death|party|class|affinity/i,
+      body: [
+        '1. 有名有姓之人动账前须先查（inspect_person）；若场上有在世同名者，所有工具调用一律传唯一稳定编号，绝不靠猜。',
+        '2. 人物死亡/诈死走生死写口（death），并须有本回合明确因果出处（无源孤立病故/自尽会被拦）；结案经过不得写未落账的死亡。',
+        '3. 人物变动须遵循其性格、立场、派系与处境，不得无故瞬间反转忠诚或违背既有关系网。',
+        '4. 党派消长、议程、盟敌、换首与阶层影响力/诉求须先查现值再写；涉及玩家当前所扮角色时遵守角色自主边界，不替玩家代做决定。'
+      ].join('\n')
+    },
+    {
+      name: 'governance',
+      label: '诏令、制度与地方',
+      when: '玩家诏令 9 阶段推进、改革阻力与执行力折扣、科举名额、国策立废、封驳重提、地方州县繁荣/人口/工程/易主/驿路',
+      keywords: /诏|令|策|改革|科举|取士|封驳|廷议|州|县|地|工程|项目|灾|荒|疫|驿|路|易主|edict|policy|region|territory|project|post/i,
+      body: [
+        '1. 诏令颁布不等于即刻见效：按草拟→审议→颁布→传达→解读→执行→反馈→调整→沉淀推演，考虑驿路时滞与地方阻力。',
+        '2. 执行力受经办人能力、忠诚、吏治与既得利益集团阻力制约；阻力大时，实际落账效果须低于诏令面值，并记录次生反应。',
+        '3. 地方变动（人口、繁荣、灾荒状态、单格易主、驿路通阻）一律落到具体行政叶或地块，严禁直改全国聚合指标。',
+        '4. 问天在册指令（尤其是「天意」与「持久规则」）优先级最高；若未遵守或无法落实，须通过对应回报写口如实说明。'
+      ].join('\n')
+    },
+    {
+      name: 'timeline_news',
+      label: '时序、消息与兜底',
+      when: '排未来（30日内）、改判或撤销未兑现排期、三层消息投递（天下/地方/暗事）、登记新量、任意改与报缺口',
+      keywords: /排期|未来|期限|时间线|消息|风闻|传闻|密|新量|缺口|路径|timeline|message|rumor|measure|gap|anyPath/i,
+      body: [
+        '1. 排未来（timeline）只排未来 1 至 30 日内事项，路程由系统按舆图自动兜底；改判/撤销须先查该排期；不得碰 case-review:* 弹章复核。',
+        '2. 发消息（message）须给出事实依据（evidence）：world/local 进公开事件簿，rumor（暗事风声）只进风闻扩散队列且须有在世发端人，绝不泄入公开卷。',
+        '3. 现有专门写口盖不住时：先看已有字段（inspect_path）→ 可落标量走 anyPath → 世界尚无此数值量走 registerMeasure（带「裁判量·」前缀、不撞核心账本）→ 仍办不了走 reportGap 留缺口单。',
+        '4. 严禁在任何参数中输出可执行代码或伪造工具；缺工具如实报缺口，由开发后续补专口。'
+      ].join('\n')
+    }
+  ];
+
+  var PACK_BY_NAME = Object.create(null);
+  RULE_PACKS.forEach(function(p) { PACK_BY_NAME[p.name] = p; });
+
+  // ─── 本局心得（GM._refereeInsights）与收工记要（GM._refereeMemo） ───
+  function insightCapOf(game, cfg) {
+    var raw = cfg && cfg.conf && cfg.conf.refereeInsightCap;
+    if (raw == null && game && game.conf) raw = game.conf.refereeInsightCap;
+    if (typeof raw === 'number' && Number.isInteger(raw) && raw >= 1) {
+      return Math.min(MAX_INSIGHT_CAP, raw);
+    }
+    return DEFAULT_INSIGHT_CAP;
+  }
+
+  function listInsights(game) {
+    var rows = game && Array.isArray(game._refereeInsights) ? game._refereeInsights : [];
+    return clone(rows.filter(function(r) { return r && typeof r === 'object' && str(r.name); }));
+  }
+
+  function addInsight(game, cfg, input) {
+    if (!game || typeof game !== 'object') return { ok: false, reason: '当前世界未就绪' };
+    input = input || {};
+    var name = str(input.name);
+    var when = str(input.when);
+    var body = str(input.body);
+    if (!name || name.length > INSIGHT_NAME_MAX) return { ok: false, reason: '心得名称须为 1 至 ' + INSIGHT_NAME_MAX + ' 字' };
+    if (Object.prototype.hasOwnProperty.call(PACK_BY_NAME, name)) {
+      return { ok: false, reason: '心得名不可与官方规矩包「' + name + '」重名' };
+    }
+    if (!when || when.length > INSIGHT_WHEN_MAX) return { ok: false, reason: '适用时机（when）须为 1 至 ' + INSIGHT_WHEN_MAX + ' 字' };
+    if (!body || body.length > INSIGHT_BODY_MAX) return { ok: false, reason: '心得正文（body）须为 1 至 ' + INSIGHT_BODY_MAX + ' 字' };
+    if (CODE_LIKE_RE.test(body) || CODE_LIKE_RE.test(when)) return { ok: false, reason: '心得只写裁决门道，不可夹带脚本或可执行代码' };
+
+    var sources = arr(input.sources).map(str).filter(Boolean).slice(0, 12);
+    if (!sources.length) return { ok: false, reason: '每条心得须注明出处（sources：哪次推演、哪件或哪几张回执）' };
+
+    if (!Array.isArray(game._refereeInsights)) {
+      game._refereeInsights = []; // arch-ok TM.Referee.Prompt owns campaign-local referee insights store
+    }
+    var list = game._refereeInsights;
+    var existingIdx = -1;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && str(list[i].name) === name) { existingIdx = i; break; }
+    }
+    var cap = insightCapOf(game, cfg);
+    if (existingIdx < 0 && list.length >= cap) {
+      return { ok: false, reason: '本局心得已达上限（' + list.length + '/' + cap + '），请先合并或删除旧心得再新增' };
+    }
+    var turn = Number(game.turn) || 0;
+    var record = {
+      id: existingIdx >= 0 && list[existingIdx].id ? list[existingIdx].id : ('ins_' + turn + '_' + (list.length + 1)),
+      name: name,
+      when: when,
+      body: body,
+      sources: sources,
+      turn: turn,
+      updatedTurn: turn
+    };
+    if (existingIdx >= 0) {
+      record.createdTurn = list[existingIdx].createdTurn != null ? list[existingIdx].createdTurn : turn;
+      list[existingIdx] = record; // arch-ok TM.Referee.Prompt updates existing insight in place
+    } else {
+      record.createdTurn = turn;
+      list.push(record); // arch-ok TM.Referee.Prompt appends validated insight
+    }
+    return { ok: true, updated: existingIdx >= 0, insight: clone(record), count: list.length, cap: cap };
+  }
+
+  function removeInsight(game, idOrName) {
+    if (!game || !Array.isArray(game._refereeInsights)) return { ok: false, reason: '本局尚无心得' };
+    var target = str(idOrName);
+    if (!target) return { ok: false, reason: '须指定要删除的心得编号或名称' };
+    var before = game._refereeInsights.length;
+    var next = game._refereeInsights.filter(function(r) {
+      return !(r && (str(r.id) === target || str(r.name) === target));
+    });
+    if (next.length === before) return { ok: false, reason: '未找到心得「' + target + '」' };
+    game._refereeInsights = next; // arch-ok TM.Referee.Prompt deletes user/referee insight
+    return { ok: true, remaining: next.length };
+  }
+
+  function clearInsights(game) {
+    if (!game || typeof game !== 'object') return 0;
+    var n = Array.isArray(game._refereeInsights) ? game._refereeInsights.length : 0;
+    game._refereeInsights = []; // arch-ok TM.Referee.Prompt clears insights on user request
+    return n;
+  }
+
+  function getMemo(game) {
+    var m = game && game._refereeMemo;
+    if (!m || typeof m !== 'object') return null;
+    return clone(m);
+  }
+
+  function saveMemo(game, input) {
+    if (!game || typeof game !== 'object') return { ok: false, reason: '当前世界未就绪' };
+    input = input || {};
+    var cleanList = function(xs, maxItems, maxChars) {
+      return arr(xs).map(str).filter(Boolean).slice(0, maxItems).map(function(s) { return s.slice(0, maxChars); });
+    };
+    var memo = {
+      turn: Number(game.turn) || 0,
+      summary: str(input.summary).slice(0, 600),
+      foreshadowing: cleanList(input.foreshadowing, 12, 160),
+      trends: cleanList(input.trends, 10, 160),
+      openThreads: cleanList(input.openThreads, 12, 160)
+    };
+    if (!memo.summary && !memo.foreshadowing.length && !memo.trends.length && !memo.openThreads.length) {
+      return { ok: false, reason: '记要内容为空，未写入' };
+    }
+    game._refereeMemo = memo; // arch-ok TM.Referee.Prompt owns referee turn memo persistence
+    return { ok: true, memo: clone(memo) };
+  }
+
+  function listRulePacks(game) {
+    var out = RULE_PACKS.map(function(p) {
+      return { name: p.name, label: p.label, when: p.when, origin: 'official' };
+    });
+    listInsights(game).forEach(function(ins) {
+      out.push({ name: ins.name, label: ins.name, when: ins.when, origin: 'insight', id: ins.id, turn: ins.updatedTurn });
+    });
+    return out;
+  }
+
+  function getRulePack(game, name) {
+    var key = str(name);
+    if (!key) return null;
+    if (Object.prototype.hasOwnProperty.call(PACK_BY_NAME, key)) {
+      var p = PACK_BY_NAME[key];
+      return { name: p.name, label: p.label, when: p.when, body: p.body, origin: 'official' };
+    }
+    var list = listInsights(game);
+    for (var i = 0; i < list.length; i++) {
+      if (str(list[i].name) === key || str(list[i].id) === key) {
+        return {
+          name: list[i].name,
+          label: list[i].name,
+          when: list[i].when,
+          body: list[i].body + (list[i].sources && list[i].sources.length ? '\n（出处：' + list[i].sources.join('；') + '）' : ''),
+          origin: 'insight'
+        };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * 供子裁判分办预展开相关官方规矩包（tuiyan-liangfen.md §3.8、§3.10）
+   */
+  function rulesForItems(items) {
+    var blob = arr(items).map(function(it) {
+      return [str(it && it.title), str(it && it.note), arr(it && it.keys).join(' ')].join(' ');
+    }).join('\n');
+    if (!blob.trim()) return '';
+    var matched = RULE_PACKS.filter(function(p) { return p.keywords.test(blob); });
+    if (!matched.length) return '';
+    return matched.slice(0, 3).map(function(p) {
+      return '【规矩包·' + p.label + '（' + p.name + '）】\n' + p.body;
+    }).join('\n\n');
+  }
+
+  // ─── 层0：问天在册指令提取（与 tm-endturn-prompt.js:259 同口径） ───
+  function activeDirectives(game) {
+    var raw = game && Array.isArray(game._playerDirectives) ? game._playerDirectives : [];
+    return raw.filter(function(d) {
+      if (!d || typeof d !== 'object') return false;
+      if (d._absolute || d.type === 'rule' || d.type === 'correction') return true;
+      if (d.category !== 'hardChange' && !d._oneshot) return true;
+      if (d._undone || d._consumed) return false;
+      var receipts = d.operationReceipts;
+      if (Array.isArray(receipts) && receipts.length) {
+        if (Array.isArray(d.operations) && d.operations.length !== receipts.length) return true;
+        return !receipts.every(function(r) { return r && r.ok === true && !r.rolledBack && !(r.result && r.result.verified === false); });
+      }
+      var writes = Array.isArray(d.hardChanges) && d.hardChanges.length ? d.hardChanges : d.hardChange ? [d.hardChange] : [];
+      if (writes.some(function(x) { return x && typeof x._applied === 'boolean'; })) {
+        return !writes.every(function(x) { return x && x._applied === true; });
+      }
+      return !(d._lastStatus === 'followed' && d._lastCheckTurn != null && Number(d._lastCheckTurn) < Number(game.turn));
+    });
+  }
+
+  function buildDirectivesBlock(game) {
+    var list = activeDirectives(game);
+    if (!list.length) return '';
+    var lines = [];
+    var absolutes = list.filter(function(d) { return d._absolute; });
+    if (absolutes.length) {
+      lines.push('【层0·天意至高法则（最高优先级，必须字面落实，无推辞空间）】');
+      absolutes.forEach(function(a) {
+        lines.push('◆ [id=' + str(a.id || '?') + '] ' + str(a.content));
+        if (str(a.interpretation)) lines.push('  解读：' + str(a.interpretation));
+      });
+    }
+    var rules = list.filter(function(d) { return d.type === 'rule' && !d._absolute; });
+    var corrections = list.filter(function(d) { return d.type === 'correction' && !d._absolute; });
+    var others = list.filter(function(d) { return d.type !== 'rule' && d.type !== 'correction' && !d._absolute; });
+    if (rules.length || corrections.length || others.length) {
+      lines.push('【层0·问天在册指令（高于官方规矩包与本局心得）】');
+      rules.forEach(function(r) {
+        lines.push('· [持久规则 id=' + str(r.id || '?') + '] ' + str(r.content) +
+          (r._lastStatus === 'ignored' ? '（上期未遵守，本期须落实或调 ruleMiss 说明原因）' : ''));
+      });
+      corrections.forEach(function(c) {
+        lines.push('· [纠正 id=' + str(c.id || '?') + '] ' + str(c.content));
+      });
+      others.forEach(function(o) {
+        lines.push('· [指令 id=' + str(o.id || '?') + '] ' + str(o.content));
+      });
+    }
+    return lines.join('\n');
+  }
+
+  function buildScenarioBlock(game, cfg) {
+    var sc = null;
+    if (typeof global.findScenarioById === 'function' && game && game.sid) {
+      try { sc = global.findScenarioById(game.sid); } catch (_e) { sc = null; }
+    } else if (cfg && Array.isArray(cfg.scenarios) && game && game.sid) {
+      sc = cfg.scenarios.find(function(s) { return s && s.id === game.sid; }) || null;
+    }
+    var lines = ['【本局时代与称谓设定】'];
+    if (sc) {
+      var head = [str(sc.name), str(sc.era || sc.dynasty), str(sc.startYear)].filter(Boolean).join(' · ');
+      if (head) lines.push('剧本：' + head);
+      if (str(sc.worldStyle || sc.tone)) lines.push('文风基调：' + str(sc.worldStyle || sc.tone).slice(0, 160));
+      var routes = sc.postSystem && Array.isArray(sc.postSystem.mainRoutes) ? sc.postSystem.mainRoutes : [];
+      if (routes.length) {
+        lines.push('主要驿路：' + routes.slice(0, 6).map(function(r) {
+          return str(r.name || (str(r.from) + '→' + str(r.to))) + (r.distance ? '(' + r.distance + '里)' : '');
+        }).join('；'));
+      }
+    } else {
+      lines.push('按当前存档所载朝代、官制、地名与时代实情裁决，严禁套用异代官称或后世史实剧透。');
+    }
+    if (typeof global._sovereignLanguagePromptLine === 'function') {
+      try {
+        var sl = str(global._sovereignLanguagePromptLine(game));
+        if (sl) lines.push(sl);
+      } catch (_e) { /* 无称谓辅助时跳过 */ }
+    }
+    if (global.TMTianji && typeof global.TMTianji.on === 'function' && global.TMTianji.on(game)) {
+      var tj = str(global.TMTianji.aiContextLine && global.TMTianji.aiContextLine(game));
+      if (tj) lines.push(tj);
+    }
+    return lines.join('\n');
+  }
+
+  function buildPerspectiveBlock(game) {
+    if (TM.PerspectiveInfer && typeof TM.PerspectiveInfer.buildPromptBlock === 'function') {
+      try {
+        var blk = TM.PerspectiveInfer.buildPromptBlock(game, { quota: 12 });
+        if (blk && str(blk.tpBlock)) return '【当前视角约束】\n' + str(blk.tpBlock);
+      } catch (_e) { /* 回退到通用各方对称说明 */ }
+    }
+    return '【当前视角约束】世界层身份中立，各势力、各角色一视同仁；玩家仅是当前受操控的角色与势力，没有特权账本或豁免规则。';
+  }
+
+  function buildRuleIndexBlock(game, opts) {
+    var packs = listRulePacks(game);
+    var official = packs.filter(function(p) { return p.origin === 'official'; });
+    var insights = packs.filter(function(p) { return p.origin === 'insight'; });
+    var lines = ['【规矩包清单（办到对应领域时调 get_rule_pack 展开正文）】'];
+    official.forEach(function(p) {
+      lines.push('· ' + p.name + '（' + p.label + '）：' + p.when);
+    });
+    if (insights.length) {
+      var budgetChars = Number(opts && opts.indexBudgetChars) || 12000;
+      var fullLines = insights.map(function(i) { return '· ' + i.name + '：' + i.when; });
+      var fullText = fullLines.join('\n');
+      lines.push('【本局心得清单（经验参考，冲突时以问天指令与官方规矩为准）】');
+      if (fullText.length > budgetChars) {
+        lines.push('（心得条目较多，仅列名称，需要时调 get_rule_pack 取正文）' + insights.map(function(i) { return i.name; }).join('、'));
+      } else {
+        lines.push(fullText);
+      }
+    }
+    return lines.join('\n');
+  }
+
+  /**
+   * 构建一次推演内逐字不变的系统词（§3.4）
+   */
+  function buildSystemPrompt(game, cfg, opts) {
+    opts = opts || {};
+    var sections = [];
+    sections.push([
+      '【你是本局的裁判（Harness 持续对话模式）】',
+      '1. 工作法：第一轮先写简短通盘判断（核心矛盾、先后次序、可能波及方），再逐件调卷（openMatter）→ 查实情（inspect_*）→ 逐笔调写口落账 → 看回执核对 → 调 closeMatter 结案。案单上必办件（含五必审面）全部结案前不收工。',
+      '2. 文字不是动作：只写进正文却没调写口的变动一律不生效；结案核会退回与实账不符的经过。写前必先看现值，写后按回执实数往下判。',
+      '3. 裁判管天下、各方一视同仁：玩家所扮角色与势力只是天下一方，外方与下属均有独立利益、阻力与次生反应。',
+      '4. 铁律：有证据才裁、阻力与费效为度、隐藏议程与危机分岔、严守时间粒度与路程约束、严禁直改聚合汇总量、严禁凭空造词或夹带可执行代码。',
+      '5. 若遇缺专门写口：先试 anyPath（仅改非禁区已有标量）或 registerMeasure（登记带「裁判量·」前缀的新数），仍办不了则调 reportGap 记缺口单，不可假装办妥。'
+    ].join('\n'));
+
+    var dirBlock = buildDirectivesBlock(game);
+    if (dirBlock) sections.push(dirBlock);
+
+    sections.push(buildScenarioBlock(game, cfg));
+    sections.push(buildPerspectiveBlock(game));
+    sections.push(buildRuleIndexBlock(game, opts));
+
+    if (str(opts.extraSystem)) sections.push(str(opts.extraSystem));
+    return sections.join('\n\n');
+  }
+
+  function describeUnapplied(game) {
+    if (TM.Endturn && TM.Endturn.AI && TM.Endturn.AI.context && typeof TM.Endturn.AI.context._describeUnappliedChanges === 'function') {
+      try {
+        var s = str(TM.Endturn.AI.context._describeUnappliedChanges(game));
+        if (s) return s;
+      } catch (_e) { /* 回退到内置摘要 */ }
+    }
+    var rows = game && Array.isArray(game._unappliedChanges) ? game._unappliedChanges : [];
+    var turn = Number(game && game.turn) || 0;
+    var recent = rows.filter(function(e) { return e && typeof e === 'object' && Number(e.turn) >= turn - 1; }).slice(0, 12);
+    if (!recent.length) return '';
+    return '【上次写回没落成的账】\n' + recent.map(function(e) {
+      return '· ' + str(e.field || e.kind || e.path || '写回') + '：' + str(e.reason || e.code || '未落');
+    }).join('\n');
+  }
+
+  /**
+   * 构建本次推演的第一条用户消息，并产出压前情时须逐字保留的原文块（keep）。
+   */
+  function buildFirstMessage(game, cfg, opts) {
+    opts = opts || {};
+    var turn = Number(game && game.turn) || 1;
+    var sections = [];
+    var keep = [];
+
+    // 1. 时段与推演尺度
+    var cw = opts.clockWindow || null;
+    if (cw) {
+      var scale = cw.scale && cw.scale.scale ? cw.scale.scale : 'full';
+      var scaleLabel = scale === 'light' ? '短跨度轻推' : scale === 'medium' ? '中段推演' : '整月/跨月全推';
+      sections.push('【本期时段】第 ' + turn + ' 回合 · 即时时钟窗口（第 ' + (cw.fromDay || 0) + ' 日 → 第 ' + (cw.toDay || 0) + ' 日，实经 ' + (cw.elapsedDays || 0) + ' 日，尺度：' + scaleLabel + '）。');
+    } else {
+      sections.push('【本期时段】第 ' + turn + ' 回合（传统回合推演）。');
+    }
+
+    // 2. 玩家这段时日的令（全文保留在 keep 中，防压前情丢失）
+    var orderLines = [];
+    var edicts = opts.edicts;
+    if (edicts && typeof edicts === 'object') {
+      Object.keys(edicts).forEach(function(k) {
+        var v = str(edicts[k]);
+        if (v) orderLines.push('· [' + k + '] ' + v);
+      });
+    }
+    var xinglu = opts.xinglu;
+    if (typeof xinglu === 'string' && str(xinglu)) {
+      orderLines.push('· [行止] ' + str(xinglu));
+    } else if (xinglu && typeof xinglu === 'object') {
+      Object.keys(xinglu).forEach(function(k) {
+        var v = str(xinglu[k]);
+        if (v) orderLines.push('· [行止·' + k + '] ' + v);
+      });
+    }
+    if (orderLines.length) {
+      var orderText = orderLines.join('\n');
+      sections.push('【玩家本期所下之令与行止（原文）】\n' + orderText);
+      keep.push({ title: '玩家本期所下之令与行止（原文）', text: orderText });
+    } else {
+      sections.push('【玩家本期所下之令】本期无新增文本诏令，按案单与五必审面核办。');
+    }
+
+    // 3. 案单全文
+    var docketText = opts.docket && typeof opts.docket.render === 'function' ? opts.docket.render() : str(opts.docketText);
+    if (docketText) {
+      sections.push('【本期案单】\n' + docketText);
+      keep.push({ title: '本期案单', text: docketText });
+    }
+
+    // 4. 上次未落成的账
+    var unapplied = describeUnapplied(game);
+    if (unapplied) sections.push(unapplied);
+
+    // 5. 上次收工记要
+    var memo = getMemo(game);
+    if (memo) {
+      var mLines = ['【上次收工记要（第 ' + memo.turn + ' 回合）】'];
+      if (memo.summary) mLines.push('综述：' + memo.summary);
+      if (memo.trends && memo.trends.length) mLines.push('大势：' + memo.trends.join('；'));
+      if (memo.foreshadowing && memo.foreshadowing.length) mLines.push('伏笔：' + memo.foreshadowing.join('；'));
+      if (memo.openThreads && memo.openThreads.length) mLines.push('未了之线：' + memo.openThreads.join('；'));
+      sections.push(mLines.join('\n'));
+    }
+
+    // 6. 本局已登记的自定义新量
+    if (Referee.Measures && typeof Referee.Measures.list === 'function') {
+      var measures = Referee.Measures.list(game);
+      if (measures.length) {
+        sections.push('【本局已登记自定义记量（共 ' + measures.length + ' 项）】\n' + measures.map(function(m) {
+          return '· ' + m.key + ' = ' + m.value + m.unit + '（范围 ' + m.min + '～' + m.max + '，归属 ' + m.owner + '：' + m.description + '）';
+        }).join('\n'));
+      }
+    }
+
+    if (str(opts.extraContext)) sections.push(str(opts.extraContext));
+    sections.push('请先给出简短通盘判断，再依序调卷、查账、落账并逐件结案。');
+
+    return {
+      text: sections.join('\n\n'),
+      keep: keep
+    };
+  }
+
+  Referee.Prompt = {
+    RULE_PACKS: RULE_PACKS.map(function(p) { return { name: p.name, label: p.label, when: p.when }; }),
+    DEFAULT_INSIGHT_CAP: DEFAULT_INSIGHT_CAP,
+    MAX_INSIGHT_CAP: MAX_INSIGHT_CAP,
+    insightCapOf: insightCapOf,
+    listInsights: listInsights,
+    addInsight: addInsight,
+    removeInsight: removeInsight,
+    clearInsights: clearInsights,
+    getMemo: getMemo,
+    saveMemo: saveMemo,
+    listRulePacks: listRulePacks,
+    getRulePack: getRulePack,
+    rulesForItems: rulesForItems,
+    activeDirectives: activeDirectives,
+    buildSystemPrompt: buildSystemPrompt,
+    buildFirstMessage: buildFirstMessage
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

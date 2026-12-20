@@ -1,0 +1,451 @@
+#!/usr/bin/env node
+// scripts/smoke-referee-m3.js — 新裁判线 M3 端到端回归（模式契约、真实管线接线、隐私隔离成史、成史不连坐裁决、跨期承接、三部官方剧本实跑）
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { boot } = require('./lib-referee-stub');
+
+const ROOT = path.resolve(__dirname, '..', '..');
+
+const BEFORE = [
+  'tm-sim-time.js',
+  'tm-timeline.js',
+  'tm-mechanics-world.js',
+  'tm-matters.js',
+  'tm-office-system.js',
+  'tm-start-contracts.js',
+  'tm-start-world.js',
+  'tm-ai-change-pathutils.js',
+  'tm-ai-change-army.js',
+  'tm-ai-change-narrative.js',
+  'generated/tm-ai-change-applier.bundle.js',
+  'tm-ai-apply-deaths.js',
+  'tm-endturn-agent-read-tools.js',
+  'tm-turn-ledger-facts.js',
+  'tm-endturn-mode-contract.js',
+  'tm-endturn-validity.js',
+  'tm-endturn-reliability.js'
+];
+
+const AFTER = [
+  'tm-referee-writes.js',
+  'tm-referee-write-death.js',
+  'tm-referee-measures.js',
+  'tm-referee-write-timeline.js',
+  'tm-referee-write-message.js',
+  'tm-referee-write-fallback.js',
+  'tm-referee-read-tools.js',
+  'tm-referee-prompt.js',
+  'tm-referee-casebook.js',
+  'tm-referee-harness.js',
+  'tm-player-settings.js',
+  'tm-endturn-pipeline-steps.js'
+];
+
+let pass = 0;
+let fail = 0;
+
+async function test(name, fn) {
+  try {
+    await fn();
+    pass++;
+    console.log('PASS ' + name);
+  } catch (e) {
+    fail++;
+    console.error('FAIL ' + name + ': ' + (e && e.stack || e));
+  }
+}
+
+function makeBaseWorld() {
+  const gm = {
+    turn: 3,
+    simDay: 60,
+    sid: 'test-m3',
+    playerCharacterId: 'c-lord',
+    facs: [
+      { id: 'f-a', name: '甲朝', isPlayer: true, strength: 70, economy: 65, treasury: { money: 10000 } },
+      { id: 'f-b', name: '乙国', isPlayer: false, strength: 62, economy: 55, treasury: { money: 9000 } }
+    ],
+    chars: [
+      { id: 'c-lord', name: '甲君', isPlayer: true, alive: true, faction: '甲朝', officialTitle: '君主', loyalty: 100 },
+      { id: 'c-a', name: '沈甲', alive: true, faction: '甲朝', officialTitle: '巡抚', loyalty: 75, location: '边城' },
+      { id: 'c-b', name: '周乙', alive: true, faction: '乙国', officialTitle: '主将', loyalty: 78, location: '北塞' }
+    ],
+    armies: [
+      { id: 'a-1', name: '边镇军', faction: '甲朝', commander: '沈甲', soldiers: 10000, morale: 75, supply: 80, location: '边城' }
+    ],
+    parties: [{ id: 'p-1', name: '清流', influence: 48, cohesion: 60 }],
+    classes: [{ id: 'cl-1', name: '士绅', satisfaction: 55, influence: 60 }],
+    items: [],
+    vars: { '边防戒备': { value: 60, min: 0, max: 100, unit: '点' } },
+    adminHierarchy: {
+      player: { faction: '甲朝', divisions: [{ id: 'd-1', name: '边城', population: 40000, prosperity: 55, children: [] }] }
+    },
+    provinceStats: { '边城': { governor: '沈甲', prosperity: 55, minxin: 60, corruption: 20 } },
+    guoku: { money: 8000, grain: 3000, cloth: 1000 },
+    neitang: { money: 2000, grain: 0, cloth: 0 },
+    minxin: { trueIndex: 60, revolts: [] },
+    corruption: { trueIndex: 22, activeCases: [] },
+    activeWars: [],
+    treaties: [],
+    activeDisasters: [],
+    activeEdicts: [],
+    activeProjects: [],
+    memorials: [],
+    currentIssues: [],
+    evtLog: [],
+    shijiHistory: [{ turn: 2, shizhengji: '上回边城初定，朝野暂安。' }],
+    _turnReport: [],
+    turnChanges: { variables: [], characters: [] },
+    _aiMemory: [],
+    _edictTracker: [],
+    _playerDirectives: []
+  };
+  const p = {
+    conf: {},
+    ai: { key: 'stub-key' },
+    scenarios: [{ id: 'test-m3', name: '测试朝代', era: '某朝三年' }],
+    playerInfo: { characterName: '甲君', factionName: '甲朝' }
+  };
+  return { gm, p };
+}
+
+function setup(customWorld) {
+  const { gm, p } = customWorld || makeBaseWorld();
+  const toasts = [];
+  let legacyInferCalls = 0;
+  let edictActionsCalls = 0;
+  const c = boot('https://example.invalid/v1/messages', {
+    before: BEFORE,
+    after: AFTER,
+    globals: {
+      GM: gm,
+      P: p,
+      addEB(type, text) { gm.evtLog.push({ turn: gm.turn, type, text }); },
+      SettlementPipeline: { register() {} },
+      GameHooks: { on() {}, emit() {} },
+      checkPersonalityEvolution() {},
+      findCharByName(n) { return gm.chars.find((x) => x.name === n) || null; },
+      findScenarioById(id) { return p.scenarios.find((s) => s.id === id) || null; },
+      saveP() {},
+      toast(m) { toasts.push(m); },
+      _dbg() {},
+      getTSText(t) { return '第' + t + '回合'; },
+      _endTurn_aiInfer() { legacyInferCalls++; throw new Error('裁判模式下绝不应回退调用 _endTurn_aiInfer'); },
+      applyEdictActions() { edictActionsCalls++; },
+      fetch() { throw new Error('测试禁止真实网络请求'); }
+    }
+  });
+  c._metrics = {
+    toasts,
+    get legacyInferCalls() { return legacyInferCalls; },
+    get edictActionsCalls() { return edictActionsCalls; }
+  };
+  return c;
+}
+
+// 通用桩模型：识别裁判对话与独立史官对话，可注入史官故障或强制不完结
+function makeStubCaller(opts) {
+  opts = opts || {};
+  const historianPrompts = [];
+  let judgeRound = 0;
+
+  const call = async (conv, callOpts) => {
+    if (callOpts && callOpts.id === 'referee-historian') {
+      historianPrompts.push(conv);
+      if (opts.historianThrows) throw new Error('模拟史官模型网络超时');
+      if (opts.historianBadJson) return { ok: true, text: '这不是合法JSON文本' };
+      return {
+        ok: true,
+        text: JSON.stringify({
+          szjTitle: '边城核查·诸案皆定',
+          szjSummary: '本期核查边城并登记炭薪专账，诸面均已核结。',
+          shizhengji: '本期经实账核查，已妥处边防令旨并登记边城炭薪储备，余面平稳。',
+          shiluText: '是月核查边防，立炭薪之账，朝野晏然。',
+          turnSummary: '边城令旨落账，五必审面均核结。',
+          playerStatus: '坐镇朝堂',
+          playerInner: '审慎图治',
+          hourenXishuo: ''
+        })
+      };
+    }
+
+    judgeRound++;
+    const firstMsg = (conv.messages[0] && conv.messages[0].text) || '';
+    // 从第一条消息里自动解析出所有未办件号
+    const ids = [];
+    const re = /^- ([A-Za-z0-9_-]+)「([^」]+)」〔未办〕/gm;
+    let m;
+    while ((m = re.exec(firstMsg)) !== null) ids.push({ id: m[1], title: m[2] });
+    const nonFacets = ids.filter((x) => !x.id.startsWith('facet-'));
+    const facets = ids.filter((x) => x.id.startsWith('facet-'));
+
+    if (opts.stopIncomplete) {
+      return {
+        ok: true, stop: 'tool_use', usage: { input: 200, output: 50 },
+        assistant: { role: 'assistant', text: '只看案单不结案。', toolCalls: [{ id: 'tc1', name: 'viewDocket', input: {} }] }
+      };
+    }
+
+    if (judgeRound === 1) {
+      const calls = [];
+      if (nonFacets.length) calls.push({ id: 'c1', name: 'openMatter', input: { matter: nonFacets[0].id } });
+      else calls.push({ id: 'c1', name: 'openMatter', input: { matter: facets[0].id } });
+      if (opts.inspectPerson) calls.push({ id: 'c2', name: 'inspect_person', input: { who: opts.inspectPerson } });
+      return {
+        ok: true, stop: 'tool_use', usage: { input: 300, output: 100 },
+        assistant: { role: 'assistant', text: '先调卷查实情。', toolCalls: calls }
+      };
+    }
+
+    if (judgeRound === 2) {
+      const mainMatter = nonFacets.length ? nonFacets[0].id : facets[0].id;
+      const calls = [
+        { id: 'w1', name: 'registerMeasure', input: { name: '冬防薪炭', unit: '件', min: 0, max: 5000, value: 900, description: '冬防物资储量', owner: '全局', reason: '无冬防物资专账', matter: mainMatter } },
+        { id: 'w2', name: 'timeline', input: { action: 'schedule', afterDays: 7, kind: 'due', visibility: 'hidden', title: '绝密暗查期限', matter: mainMatter } },
+        { id: 'w3', name: 'message', input: { layer: 'world', text: '朝廷颁令核查边防军储', evidence: '本期颁行令旨', matter: mainMatter } }
+      ];
+      if (opts.rumorSeed) {
+        calls.push({ id: 'w4', name: 'message', input: { layer: 'rumor', text: '绝密风声：有人私通敌营密谋', seeds: [opts.rumorSeed], evidence: '暗探密报', matter: mainMatter } });
+      }
+      return {
+        ok: true, stop: 'tool_use', usage: { input: 400, output: 150 },
+        assistant: { role: 'assistant', text: '逐笔落账。', toolCalls: calls }
+      };
+    }
+
+    if (judgeRound === 3) {
+      const calls = [];
+      if (nonFacets.length) {
+        calls.push({ id: 'cl0', name: 'closeMatter', input: { matter: nonFacets[0].id, account: '已核查令旨并登记冬防薪炭专账、发公开通告。', result: '已办' } });
+        for (let i = 1; i < nonFacets.length; i++) {
+          calls.push({ id: 'df' + i, name: 'deferMatter', input: { matter: nonFacets[i].id, reason: '余项待下期续核' } });
+        }
+      }
+      facets.forEach((f, idx) => {
+        calls.push({
+          id: 'cf' + idx,
+          name: 'closeMatter',
+          input: { matter: f.id, account: '本期无事，因' + f.title.replace(/^必审·/, '') + '诸项平稳且无新增异常。', result: '本期无事' }
+        });
+      });
+      return {
+        ok: true, stop: 'tool_use', usage: { input: 500, output: 180 },
+        assistant: { role: 'assistant', text: '核结全部必办案单与五必审面。', toolCalls: calls }
+      };
+    }
+
+    return {
+      ok: true, stop: 'end_turn', usage: { input: 200, output: 30 },
+      assistant: { role: 'assistant', text: '本期案单全结，收工。', toolCalls: [] }
+    };
+  };
+
+  return { call, historianPrompts };
+}
+
+(async function main() {
+  // 1. ModeContract 缺省关闭、隔离兼容与设置开关
+  await test('ModeContract 缺省仍选 LLM，保留旧 trial 兼容，仅 refereeModeEnabled=true 切入新裁判线', async () => {
+    const c = setup();
+    const MC = c.TM.Endturn.ModeContract;
+    assert.equal(MC.MODES.join(','), 'llm,agent');
+    assert.equal(MC.selectedMode(c.P), 'llm');
+
+    // 兼容既有 smoke-referee-turn-gate 契约：旧 experimentalMode='referee' 不绕开显式开关
+    c.P.conf.experimentalEnabled = true;
+    c.P.conf.experimentalMode = 'referee';
+    assert.equal(MC.selectedMode(c.P), 'llm');
+
+    // 显式开启 refereeModeEnabled → 选 referee
+    c._toggleRefereeModeEnabled(true);
+    assert.equal(c.P.conf.refereeModeEnabled, true);
+    assert.equal(MC.selectedMode(c.P), 'referee');
+
+    // 上限设置钳位
+    c._setRefereeMeasureCap(250);
+    c._setRefereeInsightCap(300);
+    assert.equal(c.P.conf.refereeMeasureCap, 250);
+    assert.equal(c.P.conf.refereeInsightCap, 300);
+
+    // 关闭即恢复默认
+    c._toggleRefereeModeEnabled(false);
+    assert.equal(MC.selectedMode(c.P), 'llm');
+  });
+
+  // 2. 真实管线接线（plan-prefetch → ai → post-ai-edict）+ 暗事不泄史官 + 跨期承接
+  await test('真实管线接线：plan-prefetch 跳过旧预热、ai 走 Harness、暗事与隐秘排期绝不泄入史官、留案与记要跨期承接', async () => {
+    const c = setup();
+    c.P.conf.refereeModeEnabled = true;
+    const stub = makeStubCaller({ inspectPerson: '沈甲', rumorSeed: '沈甲' });
+    c.callAIConversation = stub.call;
+
+    const steps = c.TM.Endturn.PipelineSteps.list;
+    const stepOf = (name) => steps.find((s) => s.name === name);
+    const ctx = {
+      input: {
+        edicts: { military: '核查边防军储', diplomacy: '留意乙国使团动向' },
+        xinglu: '',
+        edictActions: { appointments: [{ name: '不应走旧批' }] }
+      },
+      results: {},
+      meta: {}
+    };
+
+    // Step 1: plan-prefetch
+    await stepOf('plan-prefetch').fn(ctx);
+    assert.equal(ctx.meta.aiMode, 'referee');
+    assert.equal(ctx.input._planPrefetchKickedOff, true);
+
+    // Step 2: ai（走 TM.Referee.Harness.run + Validity 校验）
+    await stepOf('ai').fn(ctx);
+    assert.equal(c._metrics.legacyInferCalls, 0, '绝不可调用旧式 _endTurn_aiInfer');
+    assert.equal(ctx.meta.endturnValidity.ok, true);
+    assert.equal(ctx.meta.aiModeContract.ok, true);
+    assert.equal(ctx.results.aiResult.mode, 'referee');
+    assert.equal(ctx.results.aiResult.agentMode, false);
+    assert.match(ctx.results.refereeCloseout.badge, /结 .* 件，落账 .* 条/);
+
+    // 断言独立史官未见到暗事风声或隐秘排期
+    assert.equal(stub.historianPrompts.length, 1);
+    const histInput = stub.historianPrompts[0].messages[0].text;
+    assert.doesNotMatch(histInput, /私通敌营密谋/, '暗事风声（rumor）绝不可泄入独立史官输入');
+    assert.doesNotMatch(histInput, /绝密暗查期限/, '隐秘排期（hidden）绝不可泄入独立史官输入');
+    assert.match(histInput, /边防军储/, '公开消息与已结案摘要应传入史官');
+
+    // Step 3: post-ai-edict 不重复走旧 applyEdictActions
+    await stepOf('post-ai-edict').fn(ctx);
+    assert.equal(c._metrics.edictActionsCalls, 0, '裁判模式不重复执行旧批 applyEdictActions');
+
+    // 跨期承接：留案与记要均已落入 GM，次期案单自动接续
+    assert.ok(Array.isArray(c.GM._refereeDeferred) && c.GM._refereeDeferred.length >= 1, '未办非面留案应落入 GM._refereeDeferred');
+    assert.ok(c.GM._refereeMemo && c.GM._refereeMemo.summary, '收工记要应落入 GM._refereeMemo');
+
+    c.GM.turn += 1;
+    const nextAsm = c.TM.Referee.Casebook.assemble(c.GM, c.P, {});
+    assert.ok(nextAsm.docket.items().some((it) => it.from === '留案'), '次期案单应自动承接上次留案');
+    assert.match(nextAsm.firstMessage, /上次收工记要/, '次期第一条消息应自动带入上次收工记要');
+  });
+
+  // 3. 失败不穿越 LLM + 成史失败不连坐已核验裁决
+  await test('裁判未完结显式抛 ModeExecutionError 不穿越旧式；史官故障时保留已落实账并确定性兜底成史', async () => {
+    // 3a. 未完结 → 显式报错、不回退 LLM
+    const c1 = setup();
+    c1.P.conf.refereeModeEnabled = true;
+    const badStub = makeStubCaller({ stopIncomplete: true });
+    let caught = null;
+    try {
+      await c1.TM.Referee.Harness.run(
+        { input: { edicts: { military: '检阅边军' } }, results: {}, meta: { aiMode: 'referee' } },
+        { call: badStub.call, limits: { calls: 1 } }
+      );
+    } catch (e) { caught = e; }
+    assert.ok(caught, '裁判未完结应显式抛错');
+    assert.equal(caught.name, 'ModeExecutionError');
+    assert.equal(caught.code, 'referee-incomplete');
+    assert.equal(c1._metrics.legacyInferCalls, 0);
+
+    // 3b. 史官模型抛异常 → 不连坐裁决（冬防薪炭已落账保留！），确定性兜底成史且 Validity 通过
+    const c2 = setup();
+    c2.P.conf.refereeModeEnabled = true;
+    const histFailStub = makeStubCaller({ historianThrows: true });
+    const ctx2 = { input: { edicts: { military: '筹备冬防炭薪' } }, results: {}, meta: { aiMode: 'referee' } };
+    await c2.TM.Referee.Harness.run(ctx2, { call: histFailStub.call });
+    assert.equal(c2.GM.vars['裁判量·冬防薪炭'].value, 900, '已核验落账的自定义记量绝不可因史官报错丢失');
+    assert.equal(ctx2.results.refereeCloseout.historianFallback, true);
+    assert.ok(ctx2.results.aiResult.shizhengji.length > 10);
+    assert.equal(c2.TM.Endturn.Validity.validateBeforeCommit(ctx2).ok, true);
+  });
+
+  // 4. 三部官方剧本（天启七年、绍宋、晚唐）真实数据加载 + 新旧两窗口（传统回合 + 日钟窗口）端到端实跑
+  const officialSpecs = [
+    { file: '天启七年·九月（官方）.json', id: 'sc-tianqi7-1627', clockDriven: false, edict: '核查边镇钱粮与军备实数' },
+    { file: '绍宋·建炎元年八月（官方）.json', id: 'sc-shaosong-1127', clockDriven: true, edict: '清点江淮军储与驿路通阻' },
+    { file: '晚唐·开成五年（官方）.json', id: 'sc-tang840-840', clockDriven: false, edict: '核验各镇奏报与府库收支' }
+  ];
+
+  for (const spec of officialSpecs) {
+    await test('官方剧本端到端验证：' + spec.file + (spec.clockDriven ? '（日钟推演窗口）' : '（传统回合）'), async () => {
+      const fp = path.join(ROOT, 'scenarios', spec.file);
+      assert.ok(fs.existsSync(fp), '缺少官方剧本文件：' + fp);
+      const raw = JSON.parse(fs.readFileSync(fp, 'utf8'));
+      const sc = Array.isArray(raw.scenarios) ? raw.scenarios[0] : raw;
+      assert.ok(sc && Array.isArray(sc.characters) && sc.characters.length > 0, '剧本应含真实人物');
+
+      const facs = (sc.factions || []).map((f, i) => Object.assign({ id: f.id || ('f-' + i) }, f));
+      const chars = sc.characters.slice(0, 40).map((ch, i) => Object.assign({
+        id: ch.id || ('ch-' + i), alive: ch.alive !== false
+      }, ch));
+      const playerChar = chars.find((ch) => ch.isPlayer) || chars[0];
+      playerChar.isPlayer = true;
+      const seedChar = chars.find((ch) => ch !== playerChar && ch.alive !== false) || playerChar;
+
+      const gm = {
+        turn: 1,
+        simDay: 30,
+        sid: sc.id || spec.id,
+        playerCharacterId: playerChar.id,
+        facs: facs,
+        chars: chars,
+        armies: (sc.armies || []).slice(0, 12).map((a, i) => Object.assign({ id: a.id || ('a-' + i) }, a)),
+        parties: (sc.parties || []).slice(0, 8),
+        classes: (sc.classes || []).slice(0, 8),
+        items: [],
+        vars: {},
+        adminHierarchy: sc.adminHierarchy || {},
+        provinceStats: {},
+        guoku: { money: 10000, grain: 5000, cloth: 2000 },
+        neitang: { money: 3000, grain: 0, cloth: 0 },
+        minxin: { trueIndex: 55, revolts: [] },
+        corruption: { trueIndex: 30, activeCases: [] },
+        activeWars: [],
+        treaties: [],
+        activeDisasters: [],
+        activeEdicts: [],
+        activeProjects: [],
+        memorials: [],
+        currentIssues: [],
+        evtLog: [],
+        shijiHistory: [],
+        _turnReport: [],
+        turnChanges: { variables: [], characters: [] },
+        _aiMemory: [],
+        _edictTracker: [],
+        _playerDirectives: []
+      };
+      const p = {
+        conf: { refereeModeEnabled: true },
+        ai: { key: 'stub-key' },
+        scenarios: [{ id: gm.sid, name: sc.name || spec.file, era: sc.era || sc.dynasty || '', postSystem: sc.postSystem }],
+        playerInfo: { characterName: playerChar.name, factionName: (facs[0] && facs[0].name) || '' }
+      };
+
+      const c = setup({ gm, p });
+      const stub = makeStubCaller({ inspectPerson: seedChar.id, rumorSeed: seedChar.id });
+      const ctx = {
+        input: { edicts: { political: spec.edict } },
+        results: {},
+        meta: {
+          aiMode: 'referee',
+          clockDriven: spec.clockDriven,
+          clockWindow: spec.clockDriven ? { fromDay: 15, toDay: 30, elapsedDays: 15, monthlySeq: 0, scale: { scale: 'medium' } } : null
+        }
+      };
+
+      await c.TM.Referee.Harness.run(ctx, { call: stub.call });
+      assert.equal(ctx.results.aiResult.mode, 'referee');
+      assert.equal(c.TM.Endturn.Validity.validateBeforeCommit(ctx).ok, true);
+      assert.equal(c.GM.vars['裁判量·冬防薪炭'].value, 900);
+      assert.ok(ctx.results.refereeCloseout.landedCount >= 3);
+      assert.doesNotMatch(stub.historianPrompts[0].messages[0].text, /私通敌营密谋/);
+    });
+  }
+
+  console.log('[smoke-referee-m3] ' + pass + ' pass / ' + fail + ' fail');
+  if (fail > 0) process.exit(1);
+})().catch((e) => {
+  console.error('FATAL:', e && e.stack || e);
+  process.exit(1);
+});

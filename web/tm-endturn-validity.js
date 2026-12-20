@@ -84,6 +84,8 @@
   ns.mainResult = function(ctx) {
     var referee=global.TM&&TM.Referee&&TM.Referee.Turn;
     if (ctx && referee && referee.isTrial(ctx)) return referee.mainResult(ctx);
+    var harness=global.TM&&TM.Referee&&TM.Referee.Harness;
+    if (ctx && harness && harness.isHarnessCtx(ctx)) return harness.mainResult(ctx);
     ctx=ctx||{};var results=ctx.results||{},record=ctx.record||{},output=results.aiResult||record;
     var sc1=results.sc1;
     if(!sc1&&ctx.input&&ctx.input._agentModeRan===true)sc1=results.aiResult;
@@ -159,7 +161,8 @@
   };
   ns.renderArgs=function(ctx){var r=ns.preserveNarrative(ctx),i=ctx.input||{};
     var referee=global.TM&&TM.Referee&&TM.Referee.Turn,trial=referee&&referee.isTrial(ctx);
-    return [r.shizhengji,r.zhengwen||r.shizhengji,r.playerStatus,r.playerInner,i.edicts,i.xinglu,i.oldVars,'',ctx.results.queueResult,r.suggestions,ctx.results.tyrantResult,r.turnSummary,r.shiluText,r.szjTitle,r.szjSummary,r.personnelChanges,r.hourenXishuo,{basis_refs:r.basis_refs||[],source:trial?'referee-receipts':'sc1d',refereeReceipts:trial?referee.publicRefs(ctx):undefined}];};
+    var harness=global.TM&&TM.Referee&&TM.Referee.Harness,isHarness=!trial&&harness&&harness.isHarnessCtx(ctx);
+    return [r.shizhengji,r.zhengwen||r.shizhengji,r.playerStatus,r.playerInner,i.edicts,i.xinglu,i.oldVars,'',ctx.results.queueResult,r.suggestions,ctx.results.tyrantResult,r.turnSummary,r.shiluText,r.szjTitle,r.szjSummary,r.personnelChanges,r.hourenXishuo,{basis_refs:r.basis_refs||[],source:(trial||isHarness)?'referee-receipts':'sc1d',refereeReceipts:trial?referee.publicRefs(ctx):(isHarness?harness.publicRefs(ctx):undefined)}];};
   ns.minimalPresentation=function(ctx){
     var r=ns.preserveNarrative(ctx),turn=Number(GM.turn)-1;
     var esc=function(s){return String(s||'').replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});};
@@ -176,6 +179,11 @@
     if (turn?.isTrial(ctx)) {
       var verified = !!turn.mainResult(ctx);
       return _finish({status:verified?'ok':'failed', mode:'referee', reasons:verified?[]:['裁判没有同事务实账与核定史录'], warnings:[]});
+    }
+    var harness = global.TM?.Referee?.Harness;
+    if (harness?.isHarnessCtx(ctx)) {
+      var harnessOk = !!harness.mainResult(ctx);
+      return _finish({status:harnessOk?'ok':'failed', mode:'referee', reasons:harnessOk?[]:['裁判模式未产出经核验的实账与成史结果'], warnings:[]});
     }
     var aiEnabled = !!(global.P && P.ai && P.ai.key);
     var results = ctx.results || {};

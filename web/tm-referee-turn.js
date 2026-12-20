@@ -613,6 +613,12 @@
     return reply?.ok===true&&!reply.error&&!reply.protocolError&&!reply.truncated&&
       ['end','end_turn'].includes(reply.stop);
   }
+  function historianUnreadableReply(reply){
+    // The real provider parser supplied an unusable optional body, not an
+    // authority, transport or storage failure from an unrelated exception.
+    return reply?.ok===false&&reply.error?.status===0&&
+      ['response-invalid','ai-text-empty','ai-text-reasoning-only'].includes(reply.error.code);
+  }
   function historianTemporarilyUnavailable(reply){
     if(reply?.ok!==false)return false;
     const {code,status}=reply.error||{};
@@ -1533,13 +1539,14 @@
       // An optional storyteller cannot exhaust their agreed budget, undo
       // valid decisions for a temporary outage, or invent a successful reply.
       const started=room(),order=started?await compile():null;
+      const unreadable=historianUnreadableReply(order);
       phase.annalUnavailable=!started||historianTemporarilyUnavailable(order);
-      if(!withheld&&!phase.annalUnavailable&&order?.ok!==true)
+      if(!withheld&&!phase.annalUnavailable&&!unreadable&&order?.ok!==true)
         throw message('REFEREE_STORY_UNVERIFIED','未能取得本日窗的史官答复。');
       let candidate=!changed()&&orderCandidate(order),selected=parseOrder(candidate,visible);
       // One tool-free correction only for a received response: no replay
       // for unavailable history, and an approved relay may cost two sends.
-      if(order?.ok===true&&!selected&&!changed()&&visible.length&&room()){
+      if((order?.ok===true||unreadable)&&!selected&&!changed()&&visible.length&&room()){
         const again=await compile(true);
         candidate=!changed()&&orderCandidate(again);
         selected=parseOrder(candidate,visible);

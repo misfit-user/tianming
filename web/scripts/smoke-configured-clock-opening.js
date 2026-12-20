@@ -2371,6 +2371,7 @@ async function run(mode){
      fixtureError??=error;
      return new Response('fixed fixture assertion failed',{status:400});
    }
+   if(r instanceof Response)return r;
    const outgoing=r.assistant.toolCalls.slice();
    const reminder=collective&&ms.findLast(m=>m.role==='user'&&m.content.startsWith('【收工补交】'));
    if(reminder){
@@ -6311,12 +6312,15 @@ async function run(mode){
    const before=amounts(g),matter='p/1/fiscal/day-land-tax',fact='甲州田赋按原旨全免：第 1 日起，至第 31 日恢复原规；未拨款。';
    const acts=[['inspectDayLandTax',{matter}],['applyDayLandTax',{matter}],...
      c.TM.Referee.Intake.dayFacets.map((_,i)=>['closeMatter',{matter:'p/1/facet/day-'+i,account:'本面只核日窗，不追加政务事实'}])];
-   let receipt,step=0;
+   let receipt,step=0,audits=0,stories=0;
+   const blockedHistorian=mode==='tax-annal-wire-auth',badHistorian=mode.startsWith('tax-annal-wire-')&&!blockedHistorian;
+   const repairedHistorian=mode==='tax-annal-wire-bad-recovered';
+   const rawStory=content=>new Response(content,{status:200,headers:{'content-type':'application/json'}});
    const verdict=text=>({ok:true,text,assistant:{role:'assistant',text,toolCalls:[]}});
    judge=(packet,opts)=>{
      if(mixedTax)assert(!localApplied(c.GM),'provider never sees a subsequent local signature/commit');
      if(opts.id==='referee-clock-tax-audit'){
-       const sent=JSON.parse(packet.messages[0].text);receipt=sent.receipt;
+       const sent=JSON.parse(packet.messages[0].text);receipt=sent.receipt;audits++;
        assert.equal(c.GM.fiscalConfig.taxPolicies[0].sourceId,'edict:'+tax.e.id);
        if(mode==='tax-late-private'||mode==='tax-with-local-verdict-tax-late')c.GM.qijuHistory.find(q=>q._edictRef===tax.e.id).accessPolicy='ruler';
        if(mode==='tax-with-local-verdict-late')rejection.get(c.GM)._secret=true;
@@ -6325,6 +6329,16 @@ async function run(mode){
      }
      if(opts.id==='referee-chronicle'){
        assert.deepEqual(JSON.parse(packet.messages[0].text),{turn:1,rows:[{id:receipt,fact}]});
+       if(blockedHistorian)return new Response('fixed provider denied', {status:401});
+       if(badHistorian){
+         assert.equal(opts.correction,++stories===2);
+         if(!repairedHistorian||stories===1){
+           const thinking=mode==='tax-annal-wire-reasoning-persist'?'固定只思考，没有史官编次。':'';
+           return rawStory(thinking||mode==='tax-annal-wire-empty-persist'
+             ?JSON.stringify({choices:[{message:{content:'',reasoning_content:thinking},finish_reason:'stop'}]})
+             :'fixed invalid JSON');
+         }
+       }
        return verdict(JSON.stringify({order:[mode==='tax-annal-wrong'?'r999':receipt],style:'annal'}));
      }
      assert.deepEqual(packet.tools.map(t=>t.name),['closeMatter','inspectDayLandTax','applyDayLandTax']);
@@ -6371,12 +6385,14 @@ async function run(mode){
      assert.equal(c.GM.fiscalConfig.taxPolicies?.length||0,0);
      return console.log('PASS compact ordinary opening refuses a missing actual closeout');
    }
-   if(['tax-denied','tax-canonical','tax-late-private','tax-annal-missing'].includes(mode)){
+   if(blockedHistorian||['tax-denied','tax-canonical','tax-late-private','tax-annal-missing'].includes(mode)){
      assert(wires>=3);assert.equal(mirror,null);assert.equal(primary,null);
      assert.equal(c.GM.fiscalConfig.taxPolicies?.length||0,0);assert.equal(amounts(c.GM),before);assert.equal(archives().length,0);
      return console.log('PASS second check or canonical tax mismatch rolls back both save slots and policy',mode);
    }
-   assert.equal(wires,mode==='tax-annal-wrong'?11:10,JSON.stringify(desk.notices));assert.deepEqual(mirror.gameState,primary.gameState);
+   assert.equal(wires,(mode==='tax-annal-wrong'||badHistorian)?11:10,JSON.stringify(desk.notices));
+   if(badHistorian)assert.deepEqual([audits,stories],[1,2],'invalid historian bodies get one correction, never another tax or audit');
+   assert.deepEqual(mirror.gameState,primary.gameState);
    assert.equal(archives().length,1);assert.equal(archives()[0].when,'第 1 日');assert(archives()[0].privateLocal);
    assert.match(archives()[0].text,/第 1 日.*田赋全免.*第 31 日恢复原规/);
    const G=primary.gameState.GM,[policy]=G.fiscalConfig.taxPolicies;
@@ -6387,7 +6403,7 @@ async function run(mode){
    assert.deepEqual(tax.assess(),[0,base[1],base[2]]);
    assert.equal(G._aiMemory.find(n=>n._refereeDayCloseout)?._refereeDayCloseout.kind,'land-tax');
    assert(!G.shijiHistory?.some(x=>JSON.stringify(x).includes(archives()[0].text)));
-   const taxCompiled=mode!=='tax-annal-wrong';
+   const taxCompiled=mode!=='tax-annal-wrong'&&(!badHistorian||repairedHistorian);
    assert.equal(archives.folios().length,taxCompiled?1:0,'a separate accepted historian creates an actual formal body');
    if(taxCompiled){
      assert.equal(archives.folios()[0].title,'田赋实录');assert.match(archives.folios()[0].body,/田赋原据.*第 31 日恢复原规/);

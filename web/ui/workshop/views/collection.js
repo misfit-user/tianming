@@ -156,12 +156,13 @@ export function collectionView(ctx, { segs, top, groupKey = top, noun = entityNo
   return { el, light, where };
 }
 
-// 一条的全部字段：有分组的按组列（身份与生平、家族与血亲……），没有的平铺；末尾添字段
+// 一条的全部字段：有分组的按组列（身份与生平、家族与血亲……），没有的平铺；编号与注记折在末尾；末尾添字段
 export function entityForm(ctx, segs, item, { groupKey = '', siblings = [] } = {}) {
   const ctxF = Object.assign({}, ctx, { depth: 0 });
   const groups = groupFields(FIELD_GROUPS[groupKey] ? groupKey : '', item);
   const out = groups.map((g) => {
     const rows = g.fields.map((k) => fieldRow(ctxF, segs.concat(k), k, item[k]));
+    if (g.fold) return foldGroup(ctx, 'fold:' + format(segs), g.title, rows, '别处凭编号认它；下划线起头的是程序自记的。一般不用动');
     return g.title ? h('section.ws-grp', h('h4', g.title, h('small', cnt(g.fields.length) + ' 项')), rows) : h('section.ws-grp', rows);
   });
   const suggest = new Set();
@@ -170,4 +171,13 @@ export function entityForm(ctx, segs, item, { groupKey = '', siblings = [] } = {
   for (const s of siblings.slice(0, 60)) if (isPlain(s)) for (const k of Object.keys(s)) { suggest.add(k); if (!(k in sample)) sample[k] = s[k]; }
   out.push(addFieldControl(ctxF, segs, item, { suggest: [...suggest], sample }));
   return out;
+}
+
+// 折起的一组（编号与注记）：点开才见，开合记在 ui.open
+export function foldGroup(ctx, key, title, rows, note = '') {
+  const open = ctx.ui && ctx.ui.open;
+  const det = h('details.ws-grp.fold', { open: open && open.has(key) ? true : null },
+    h('summary', h('b', title), h('small', cnt(rows.length) + ' 项' + (note ? ' · ' + note : ''))), rows);
+  det.addEventListener('toggle', () => { if (!open) return; if (det.open) open.add(key); else open.delete(key); });
+  return det;
 }

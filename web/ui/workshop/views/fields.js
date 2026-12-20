@@ -4,7 +4,8 @@
 import { h } from '../../core/dom.js';
 import { format, parse } from '../model/path.js';
 import { fieldLabel, pathLabel, traitLabel, valueLabel, entityTitle, shapeOf, newEntity } from '../model/catalog.js';
-import { FIELD_NOTES } from '../model/labels.js';
+import { fieldHelp, choiceLabel, rangeText, outOfRange } from '../model/help.js';
+import * as schema from '../../adapter/workshop-schema.js';
 
 let seq = 0;
 export const originId = () => 'f' + (++seq).toString(36);
@@ -28,22 +29,29 @@ function say(ctx, segs, verb = '') {
   try { return (verb ? verb + ' ' : '') + pathLabel(ctx.doc.scenario, segs); } catch (_err) { return (verb ? verb + ' ' : '') + format(segs); }
 }
 
-// 一行：左名目（中文名 + 原键），右落笔处，尾一个删键的叉
-export function fieldRow(ctx, segs, key, value, { removable = true, label = '', note = '' } = {}) {
+// 一个字段说人话：做什么用、能填什么（model/help.js）。人物一类照内核的人物字段规格
+const helpOf = (segs) => fieldHelp(segs, { kernel: schema.characterFields() });
+
+// 一行：左名目（中文名；英文原键只在开了「原键」时显出），右落笔处，落笔处下面一行说明，尾一个删键的叉。
+// note：给了就用它（'' 即不要说明）；不给照字段查
+export function fieldRow(ctx, segs, key, value, { removable = true, label = '', note } = {}) {
   const lab = label || fieldLabel(key, ctx.context);
-  const tip = note || (segs.length === 1 && FIELD_NOTES[key]) || '';
+  const named = !!lab && lab !== String(key);
+  const help = helpOf(segs);
+  const text = note === undefined ? help.note : note || '';
   const row = h('div.ws-f', { dataset: { path: format(segs) } },
-    h('label', { title: tip || null }, lab || String(key), lab && lab !== String(key) ? h('code', { title: String(key).length > 14 ? String(key) : null }, String(key)) : null),
-    h('div.ws-v', valueEditor(Object.assign({}, ctx, { depth: (ctx.depth || 0) + 1 }), segs, value, key)),
+    h('label', named ? lab : String(key), named ? h('code', { title: String(key).length > 14 ? String(key) : null }, String(key)) : null),
+    h('div.ws-v', valueEditor(Object.assign({}, ctx, { depth: (ctx.depth || 0) + 1 }), segs, value, key, help), text ? h('small.ws-fnote', text) : null),
     removable ? h('button.ws-x', { type: 'button', title: '删去这一项（可撤销）', onclick: () => ctx.doc.remove(segs, say(ctx, segs, '删')) }, '×') : h('span'));
   if (ctx.changed && ctx.changed(segs)) row.classList.add('changed');
   return row;
 }
 
-export function valueEditor(ctx, segs, value, key) {
+export function valueEditor(ctx, segs, value, key, help = helpOf(segs)) {
   const shape = shapeOf(value);
+  if (help.options && (shape === 'text' || shape === 'none')) return choiceEditor(ctx, segs, value, key, help);
   if (shape === 'text') return textEditor(ctx, segs, value, key);
-  if (shape === 'number') return numberEditor(ctx, segs, value);
+  if (shape === 'number') return numberEditor(ctx, segs, value, help);
   if (shape === 'bool') return boolEditor(ctx, segs, value);
   if (shape === 'none') return noneEditor(ctx, segs, value);
   if (sizeOf(value) > BIG_CHARS) return bigValue(ctx, segs, value);
@@ -82,21 +90,51 @@ export function textEditor(ctx, segs, value, key) {
   }
   if (!long) {
     const hint = valueLabel(value);
-    const input = h('input.ws-in', { value, spellcheck: 'false', dataset: { fk: path }, oninput: () => { commit(input.value); tag.textContent = valueLabel(input.value) ? '（' + valueLabel(input.value) + '）' : ''; } });
+    const input = h('input.ws-in', { value, placeholder: '未填', spellcheck: 'false', dataset: { fk: path }, oninput: () => { commit(input.value); tag.textContent = valueLabel(input.value) ? '（' + valueLabel(input.value) + '）' : ''; } });
     const tag = h('small.ws-hint', { style: { display: 'inline', marginLeft: '.375rem' } }, hint ? '（' + hint + '）' : '');
     return hint ? h('span', { style: { display: 'flex', alignItems: 'baseline' } }, input, tag) : input;
   }
-  const ta = h('textarea.ws-in' + (value.length > 360 ? '.long' : ''), { value, rows: autoRows(value), spellcheck: 'false', dataset: { fk: path }, oninput: () => { commit(ta.value); if (!ta.classList.contains('long')) grow(ta); } });
+  const ta = h('textarea.ws-in' + (value.length > 360 ? '.long' : ''), { value, rows: autoRows(value), placeholder: '未填', spellcheck: 'false', dataset: { fk: path }, oninput: () => { commit(ta.value); if (!ta.classList.contains('long')) grow(ta); } });
   return ta;
 }
 
+// ---------- 有定数的 ----------
+const CUSTOM = '\u0001自填';
+// 下拉选运行时认得的几种；原卷写的别的值照留（注「原值」，选了别的才换掉）；末一项「自填…」换成文本框
+export function choiceEditor(ctx, segs, value, key, help) {
+  const label = say(ctx, segs, '改');
+  const path = format(segs);
+  const cur = value == null ? '' : String(value);
+  const listed = help.options.some(([v]) => v === cur);
+  const keys = !!(ctx.ui && ctx.ui.keys);
+  const sel = h('select.ws-in.ws-sel', { dataset: { fk: path } },
+    listed ? null : h('option', { value: cur }, choiceLabel(help, cur)),
+    help.options.map(([v, l]) => h('option', { value: v }, keys && v !== l ? l + ' · ' + v : l)),
+    h('option', { value: CUSTOM }, '自填…'));
+  sel.value = cur;
+  sel.addEventListener('change', () => {
+    if (sel.value !== CUSTOM) { ctx.doc.set(segs, sel.value, label); return; }
+    const ed = textEditor(ctx, segs, listed ? '' : cur, key);
+    sel.replaceWith(ed);
+    const box = ed.matches('input, textarea') ? ed : ed.querySelector('input, textarea');
+    if (box) box.focus();
+  });
+  return sel;
+}
+
 // ---------- 数 ----------
-export function numberEditor(ctx, segs, value) {
+export function numberEditor(ctx, segs, value, help = null) {
   const origin = originId();
   const label = say(ctx, segs, '改');
   const path = format(segs);
+  const range = help ? rangeText(help) : '';
   const hint = h('small.ws-hint', { style: { display: 'inline', marginLeft: '.5rem' } });
-  const show = (n) => { hint.textContent = Number.isFinite(n) && Math.abs(n) >= 1e4 ? '约 ' + wan(n) : ''; };
+  const show = (n) => {
+    const out = !!help && outOfRange(help, n);
+    hint.textContent = out ? '超出 ' + range : [range, Number.isFinite(n) && Math.abs(n) >= 1e4 ? '约 ' + wan(n) : ''].filter(Boolean).join(' · ');
+    hint.classList.toggle('bad', out);
+    input.classList.toggle('warn', out);
+  };
   const input = h('input.ws-in.num', { value: String(value), inputmode: 'decimal', spellcheck: 'false', dataset: { fk: path },
     oninput: () => {
       const t = input.value.trim();

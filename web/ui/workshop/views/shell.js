@@ -6,6 +6,7 @@ import { createDoc } from '../model/doc.js';
 import { CHAPTERS, MISC, GLANCE, chapterKeys, chapterById, pathLabel, entityTitle } from '../model/catalog.js';
 import { essentials } from '../model/glance.js';
 import * as start from '../../adapter/workshop-start.js';
+import * as schema from '../../adapter/workshop-schema.js';
 import { adminTrees, flattenTree } from '../model/dialect.js';
 import { format } from '../model/path.js';
 import * as src from '../../adapter/workshop.js';
@@ -20,6 +21,9 @@ const AUTOSAVE = '__autosave__';
 const AUTOSAVE_MS = 120000;
 const NO_KERNEL = '这里没有游戏内核：从游戏启幕的「著卷」进来才能写回、试玩';
 const msg = (err) => String((err && err.message) || err || '未知的错');
+// 「原键」：字段的英文键显不显（改模组、对照代码的人打开；记在本机）
+const KEYS_PREF = 'tm.workshop.showKeys';
+const loadKeys = () => { try { return localStorage.getItem(KEYS_PREF) === '1'; } catch (_err) { return false; } };
 const hhmm = (iso) => { const d = iso ? new Date(iso) : null; return d && !Number.isNaN(d.getTime()) ? String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') : ''; };
 
 export function newUiState() {
@@ -92,8 +96,20 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
   const kUndo = h('button.ws-key', { type: 'button', title: '撤销（Ctrl Z）', onclick: () => undo() }, '撤销');
   const kRedo = h('button.ws-key', { type: 'button', title: '重做（Ctrl Shift Z）', onclick: () => redo() }, '重做');
   const kFind = h('button.ws-key', { type: 'button', title: '检索（Ctrl K）', onclick: () => find() }, '检索', h('kbd', 'Ctrl K'));
+  const kRaw = h('button.ws-key', { type: 'button', title: '显出字段的英文原键（对照代码、改模组时用）', onclick: () => setKeys(!showKeys) }, '原键');
   const kDock = h('button.ws-key', { type: 'button', title: '国师席：开合', hidden: true, onclick: () => toggleDock() }, '国师');
-  const keys = h('div.ws-keys', kUndo, kRedo, kFind, kDock);
+  const keys = h('div.ws-keys', kUndo, kRedo, kFind, kRaw, kDock);
+  let showKeys = false;
+  function setKeys(on, { quiet = false } = {}) {
+    showKeys = !!on;
+    el.classList.toggle('show-keys', showKeys);
+    kRaw.classList.toggle('on', showKeys);
+    kRaw.setAttribute('aria-pressed', String(showKeys));
+    if (quiet) return;
+    try { localStorage.setItem(KEYS_PREF, showKeys ? '1' : '0'); } catch (_err) { /* 记不下就只这一回 */ }
+    if (session.doc) renderMain();
+  }
+  setKeys(loadKeys(), { quiet: true });
   const bClose = yapai('掩卷', { onclick: () => close(), title: '收起工坊（稿子留着，再点「著卷」回来）' });
   bar.append(home, h('div.ws-name', nameB, nameS), h('span.ws-spacer'), acts, keys, h('div.ws-acts', bClose));
 
@@ -133,7 +149,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
   function viewCtx() {
     return {
       doc: session.doc,
-      ui: Object.assign(session.ui, { rerender: renderMain }),
+      ui: Object.assign(session.ui, { rerender: renderMain, keys: showKeys }),
       notice,
       focus: (fk) => { pendingFocus = fk; },
       ask: dock && dock.ask ? (what) => { openDock(); dock.ask(what); } : null,
@@ -523,6 +539,8 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
   const api = { el, session, notice, confirm, navigate, renderMain, paintChrome, close, save, focus, toggleDock, openDock, refreshFocus: () => dock?.refreshFocus?.(), get doc() { return session.doc; } };
 
   // ---------- 起 ----------
+  // 人物字段的说明、选项与范围照内核的人物字段规格：开发页没有内核，按需载入，载好重画一遍
+  if (!schema.loaded()) schema.ensure().then(() => { if (!closed && session.doc) renderMain(); }, (err) => console.warn('[workshop] 人物字段规格没载入', err));
   (async () => {
     if (extensions.dock) {
       try {

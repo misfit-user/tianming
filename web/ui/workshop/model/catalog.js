@@ -191,11 +191,18 @@ export function entityTitle(topKey, item, index = 0) {
   return str(item.id) || '第' + (index + 1) + '项';
 }
 
+// 事件的五类（运行时开局契约 eventRows、tm-launch.js 按这五类收事件）
+export const EVENT_KINDS = Object.freeze([['historical', '史实'], ['random', '随机'], ['conditional', '条件'], ['story', '剧情'], ['chain', '事件链']]);
+const EVENT_KIND_NAME = new Map(EVENT_KINDS);
+
 export function entitySub(topKey, item) {
   if (!item || typeof item !== 'object') return '';
   if (topKey === 'characters') return [str(item.officialTitle) || str(item.title), str(item.faction)].filter(Boolean).join(' · ');
   if (topKey === 'factions') return [str(item.type), str(item.leader)].filter(Boolean).join(' · ');
-  if (topKey === 'events' || topKey === 'rigidHistoryEvents') return [str(item.type) || str(item.category), str(item.importance)].filter(Boolean).join(' · ');
+  if (topKey === 'events' || topKey === 'rigidHistoryEvents') {
+    const kind = str(item.type) || str(item.category);
+    return [EVENT_KIND_NAME.get(kind) || kind, str(item.importance)].filter(Boolean).join(' · ');
+  }
   if (topKey === 'variables') return item.value != null ? '当前 ' + str(item.value) : (item.initial != null ? '初值 ' + str(item.initial) : '');
   if (topKey === 'relations' || topKey === 'factionRelations') return str(item.type) || str(item.relation);
   if (topKey === 'timeline' || topKey === 'goals') return str(item.date) || str(item.category);
@@ -268,11 +275,20 @@ export const FIELD_GROUPS = Object.freeze({
   ])
 });
 
-// 按分组排一个条目的键：组内按定义次序（条目里有的），组外剩下的归「其余」
+// 编号与注记：别处凭编号认它，或是程序自记的（下划线起头）——一般不用动手，归一组折起
+export function isMetaKey(key) {
+  return key === 'id' || key === 'sid' || key === 'stableId' || key === 'uid' || /^_/.test(String(key));
+}
+export const META_TITLE = '编号与注记';
+
+// 按分组排一个条目的键：组内按定义次序（条目里有的），组外剩下的归「其余」；编号与注记归末一组（fold：折起）
 export function groupFields(topKey, item) {
   const groups = FIELD_GROUPS[topKey];
-  const keys = Object.keys(item || {});
-  if (!groups) return [{ id: 'all', title: '', fields: keys }];
+  const all = Object.keys(item || {});
+  const meta = all.filter(isMetaKey).sort((a, b) => Number(a.startsWith('_')) - Number(b.startsWith('_')));   // 编号在前，程序自记的在后
+  const keys = all.filter((k) => !isMetaKey(k));
+  const tail = meta.length ? [{ id: 'meta', title: META_TITLE, fields: meta, fold: true }] : [];
+  if (!groups) return (keys.length ? [{ id: 'all', title: '', fields: keys }] : []).concat(tail);
   const used = new Set();
   const out = [];
   for (const g of groups) {
@@ -282,7 +298,7 @@ export function groupFields(topKey, item) {
   }
   const rest = keys.filter((k) => !used.has(k));
   if (rest.length) out.push({ id: 'rest', title: '其余字段', fields: rest });
-  return out;
+  return out.concat(tail);
 }
 
 // ---- 顶层键的形制：三份官方剧本里各键是什么形（列 / 条目 / 文 / 数 / 是否）；

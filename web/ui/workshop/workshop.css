@@ -168,6 +168,24 @@
 .ws-f.changed > label::before { content: ''; position: absolute; left: -.75rem; top: .75rem; width: .3125rem; height: .3125rem; border-radius: 50%; background: var(--verm); }
 .ws-f > .ws-x { visibility: hidden; align-self: center; }
 .ws-f:hover > .ws-x { visibility: visible; }
+/* 字段说人话：用途写在落笔处下面；英文原键收起，开了「原键」才显 */
+.ws-fnote { display: block; margin: .0625rem 0 0 .25rem; font-size: var(--fs-1); line-height: 1.65; color: var(--ink-faint); letter-spacing: .02em; }
+.ws:not(.show-keys) .ws-f > label > code, .ws:not(.show-keys) .ws-keynote > code { display: none; }
+/* 有定数的：下拉选 */
+select.ws-sel { width: auto; min-width: 9rem; max-width: 100%; cursor: pointer; border-bottom-color: var(--ws-line-2); font: var(--fs-3)/1.5 var(--f-kai); }
+.ws-in.warn { border-bottom-color: var(--verm); }
+/* 空着的：一道淡线、淡字「未填」，看得出这里能落笔 */
+.ws-in::placeholder { color: rgba(90, 70, 50, .38); }
+.ws-in:placeholder-shown { border-bottom-color: var(--ws-line); }
+/* 编号与注记：折在末尾，点开才见 */
+.ws-grp.fold { margin: 1.25rem 0 0; }
+.ws-grp.fold > summary { display: flex; align-items: baseline; gap: .5rem; padding: .375rem 0 .25rem; cursor: pointer; list-style: none; user-select: none; border-top: 1px dashed var(--ws-line-2); color: var(--ink-faint); }
+.ws-grp.fold > summary::-webkit-details-marker { display: none; }
+.ws-grp.fold > summary::before { content: '▸'; font-size: var(--fs-1); transition: transform var(--t-1); }
+.ws-grp.fold[open] > summary::before { transform: rotate(90deg); }
+.ws-grp.fold > summary > b { font: 400 var(--fs-3) var(--f-title); letter-spacing: .2em; color: var(--ink-soft); }
+.ws-grp.fold > summary > small { font-size: var(--fs-1); letter-spacing: .04em; }
+.ws-grp.fold > summary:hover > b { color: var(--verm); }
 .ws-x { width: 1.375rem; height: 1.375rem; padding: 0; border: 0; cursor: pointer; background: none; color: var(--ink-faint); font-size: var(--fs-3); line-height: 1; }
 .ws-x:hover { color: var(--verm); }
 .ws-v { min-width: 0; }

@@ -1,12 +1,12 @@
 // 剧本工坊 · 一章：章头、章内目（这一章的顶层键），以及当前一项的编辑处。
 // 编辑处按值的形分派：成列的条目走名录与详情，区划走树，长文走笺，配置走账册，太大的给摘要与原文。
 import { h } from '../../core/dom.js';
-import { chapterById, chapterKeys, topTitle, topNote, contextOf, entityNoun, surfaceOf, blankValue, shapeOf, pathLabel } from '../model/catalog.js';
+import { chapterById, chapterKeys, topTitle, topNote, contextOf, entityNoun, surfaceOf, blankValue, shapeOf, pathLabel, isMetaKey, META_TITLE } from '../model/catalog.js';
 import { blankMap } from '../atlas/sketch.js';
 import { describe, variableKindLabel } from '../model/dialect.js';
 import { FIELD_SURFACES } from '../../adapter/workshop-fields.js';
 import { fieldRow, rawEditor, addFieldControl, sizeOf, BIG_CHARS, chipsEditor, originId } from './fields.js';
-import { collectionView } from './collection.js';
+import { collectionView, foldGroup } from './collection.js';
 import { treeView } from './tree.js';
 
 const cnt = (n) => String(n);   // 工坊里的数是数据：一律阿拉伯数字，窄处也排得下
@@ -77,12 +77,15 @@ export function chapterView(ctx, chapterId) {
   return { el, light, where };
 }
 
-// 要目：这一章零碎的字段一页列完（名目用顶层的中文名，悬停看用途）
+// 要目：这一章零碎的字段一页列完（名目用顶层的中文名，用途写在下面）；编号与注记折在末尾
 function briefPane(ctx, chapterId, keys) {
   const sc = ctx.doc.scenario;
   const base = Object.assign({}, ctx, { top: '', context: null, depth: 0 });
+  const row = (k) => fieldRow(base, [k], k, sc[k], { label: topTitle(k), note: topNote(k) });
+  const meta = keys.filter(isMetaKey);
   return h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + chapterId + '#brief' } },
-    keys.map((k) => fieldRow(base, [k], k, sc[k], { label: topTitle(k), note: topNote(k) })));
+    keys.filter((k) => !isMetaKey(k)).map(row),
+    meta.length ? foldGroup(ctx, 'fold:' + chapterId + '#brief', META_TITLE, meta.map(row), '剧本的编号与编者注记。一般不用动') : null);
 }
 
 // 尚缺：运行时会读、这份剧本没有的字段，一条一条可补。
@@ -164,7 +167,7 @@ export function keyPane(ctx, key) {
     return { el: h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key } }, keyNote(key), rows, addFieldControl(base, [key], v)) };
   }
   if (shape === 'text' && (PROSE_KEYS.has(key) || v.length > 120 || v.includes('\n'))) return prosePane(base, key, v);
-  return { el: h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key } }, keyNote(key), fieldRow(base, [key], key, v, { removable: true })) };
+  return { el: h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key } }, keyNote(key), fieldRow(base, [key], key, v, { removable: true, note: '' })) };
 }
 
 // 大块文章：整幅朱丝栏笺，字数随写随数

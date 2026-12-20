@@ -6418,6 +6418,10 @@ async function run(mode){
    }
    if(mode.startsWith('tax-state-board-legacy-')){
      assert.equal(G._stateBoard._refereeNative[0].edict,tax.e.id);
+     if(mode.startsWith('tax-state-board-legacy-agent-')){
+       await require('./lib-referee-ordinary-agent-recall').verify(c,mode,tax,{read,offlineAsset,checkOutward:()=>unexpected++});
+       assert.equal(unexpected,0);return;
+     }
      if(mode.includes('-legacy-two-')){
        await ordinaryDualCivilRecall(c,mode,tax,{read,disk,offlineAsset,checkOutward:()=>unexpected++,desk,open,label,
          setJudge:f=>judge=f,setWireObserver:f=>observeCivilWire=f});

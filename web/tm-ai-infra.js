@@ -600,7 +600,7 @@ async function _aiFetchWithRetryInner(url, body, signal, opts) {
         body: JSON.stringify(body),
         signal: ctrl.signal, timeoutMs: timeoutMs, waitForCompleteResponse: true, totalResponseTimeoutMs: _aiTotalResponseTimeout(opts)
       };
-      if (typeof _tmAIFetch === 'function' && opts.id === 'sc1' && !_contextReduced && typeof opts._prepareSc1RecallWire === 'function') {
+      if (typeof _tmAIFetch === 'function' && (opts.id === 'sc1' || opts.id === 'agent_turn:r1') && !_contextReduced && typeof opts._prepareSc1RecallWire === 'function') {
         init._prepareSc1RecallWire = function() { return opts._prepareSc1RecallWire(body); };
         init._beforeWire = opts._requestGuard;
       }
@@ -1006,7 +1006,12 @@ async function _callAIWithToolsScoped(prompt, tools, opts) {
         responseWait = _aiStartResponseWait(opts, _aiFirstResponseTimeout(maxTok, opts), function(e) { timedOut = e.name === 'TimeoutError'; toolReject(e); ctrl.abort(e); });
         timer = responseWait.headerTimer;
         var diag = window.TM && window.TM.Endturn && window.TM.Endturn.Reliability; if (diag) diag.requestPhase(opts._requestTicket, "request");
-        var resp = await Promise.race([(typeof _tmAIFetch === 'function' ? _tmAIFetch : fetch)(url, { method: 'POST', headers: headers, body: JSON.stringify(body), signal: ctrl.signal, timeoutMs: _aiFirstResponseTimeout(maxTok, opts), waitForCompleteResponse: true, totalResponseTimeoutMs: _aiTotalResponseTimeout(opts) }), toolDeadline]);
+        var toolInit = { method: 'POST', headers: headers, body: JSON.stringify(body), signal: ctrl.signal, timeoutMs: _aiFirstResponseTimeout(maxTok, opts), waitForCompleteResponse: true, totalResponseTimeoutMs: _aiTotalResponseTimeout(opts) };
+        if (typeof _tmAIFetch === 'function' && opts.id === 'agent_turn:r1' && typeof opts._prepareSc1RecallWire === 'function') {
+          toolInit._prepareSc1RecallWire = function() { return opts._prepareSc1RecallWire(body); };
+          toolInit._beforeWire = opts._streamGuard;
+        }
+        var resp = await Promise.race([(typeof _tmAIFetch === 'function' ? _tmAIFetch : fetch)(url, toolInit), toolDeadline]);
         var toolBackoff = _aiRateGate.observe(resp, opts.tier, transportRetries, url);
         if (opts._streamGuard) opts._streamGuard();
         responseWait.headers(resp.ok, resp.status);

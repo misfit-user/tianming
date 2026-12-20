@@ -1010,6 +1010,15 @@
         }
       }
     } catch (_bgE) { try { console.warn('[agent-mode] T1 预算护栏异常(不阻断)', _bgE); } catch (_) {} }
+    // Optional original receipts accompany only the first actual ordinary tool
+    // send, never the shared basis, recorder transcript, or later tool rounds.
+    var prepareOrdinaryRecall = ctx.meta?.clockDriven &&
+      TM.Referee?.PublicHistory?.ordinaryRecallWire?.(gm, function(body) {
+        var target = getPromptBudget();
+        var reply = Number(body.max_tokens ?? body.max_completion_tokens ?? body.generationConfig?.maxOutputTokens);
+        return Number.isFinite(reply) && estimateTokens(JSON.stringify(body)) <=
+          Math.min(target.budget, target.contextK * 1024 - reply - 512);
+      }, true);
     var _stall = 0;  // 连续"只察看不动手"轮数·防空转(真机逮弱模型重复 get_overview 原地打转)
     var _mtBase = (P.conf && P.conf.agentModeMaxTok) || 2400;  // 刀H2 · 输出上限基数
     var _tokBump = 0;  // 刀H2 · 输出截断自愈:被腰斩且没调成工具 → 上限×2重试本轮(≤2次·封顶9600)
@@ -1052,7 +1061,8 @@
           resp = await cawt(callTranscript, tools, {
             maxTok: _roundMaxTok,   // 刀H2 · 截断后已提升的上限
             tier: 'primary', priority: 'normal', timeoutMs: 180000, maxRetries: 1, id: 'agent_turn:r' + round,
-            signal: _agentSignal(ctx)
+            signal: _agentSignal(ctx),
+            _prepareSc1RecallWire: round === 1 ? prepareOrdinaryRecall || undefined : undefined
           });
         } catch (e) {
           if (round === 1) return bail('Agent 调用失败(首轮):' + (e && e.message));

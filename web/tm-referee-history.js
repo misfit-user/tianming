@@ -710,10 +710,25 @@
       return facts.length?header+facts.join(' ')+ending:'';
     };
   }
-  // The original ordinary SC1 body is the fallback on time, proof or budget
+  function ordinaryRecallTarget(body,tools){
+    const messages=body?.messages,i=messages?.findIndex(m=>m?.role==='user'&&typeof m.content==='string')??-1;
+    if(i>=0)return {original:messages[i].content,replace(content){
+      const next=messages.slice();next[i]={...next[i],content};return {...body,messages:next};
+    }};
+    if(!tools||!Array.isArray(body?.contents))return null;
+    const contents=body.contents,j=contents.findIndex(m=>m?.role==='user'&&Array.isArray(m.parts));
+    if(j<0)return null;
+    const parts=contents[j].parts,k=parts.findIndex(p=>typeof p?.text==='string');
+    if(k<0)return null;
+    return {original:parts[k].text,replace(text){
+      const next=contents.slice(),newParts=parts.slice();
+      newParts[k]={...parts[k],text};next[j]={...next[j],parts:newParts};return {...body,contents:next};
+    }};
+  }
+  // The original ordinary request is the fallback on time, proof or budget
   // failure. Never leave optional facts in compression, diagnostics, or retry
   // bodies: prepare each source against the actual original at each send.
-  function ordinaryRecallWire(g,fits){
+  function ordinaryRecallWire(g,fits,tools=false){
     const available=check=>{try{return !!check();}catch(_){return false;}},
       school=g?._refereeMonthSchoolCarry?.schema===1,civil=available(()=>hasLegacyCivilRecall(g)),
       board=civil&&available(()=>R.StateBoard?.hasPolicies(g)),thread=available(()=>hasOpenReliefThreads(g));
@@ -735,17 +750,16 @@
       if(!schoolRead&&!boardRead&&!civilRead&&!threadRead)return null;
       return ()=>{
         try{
-          const i=body.messages.findIndex(m=>m?.role==='user'&&typeof m.content==='string');
-          if(i<0)return null;
-          const original=body.messages[i].content,anchor='=== state_board 结束 ===',position=original.indexOf(anchor),
+          const target=ordinaryRecallTarget(body,tools);
+          if(!target)return null;
+          const {original,replace}=target,anchor='=== state_board 结束 ===',position=original.indexOf(anchor),
             at=position<0?0:position+anchor.length;
           let included=[],payload=null;
           const optional=read=>{try{return read?.();}catch(_){return null;}};
           const append=note=>{
             if(!note)return false;
-            const next=included.concat(note),messages=body.messages.slice();
-            messages[i]={...messages[i],content:original.slice(0,at)+'\n'+next.join('\n')+'\n'+original.slice(at)};
-            const candidate={...body,messages};
+            const next=included.concat(note),
+              candidate=replace(original.slice(0,at)+'\n'+next.join('\n')+'\n'+original.slice(at));
             if(!fits(candidate))return false;
             included=next;payload=JSON.stringify(candidate);
             return true;

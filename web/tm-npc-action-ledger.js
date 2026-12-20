@@ -471,6 +471,7 @@
       // Keep the provenance on the private idempotency record, not on the
       // public activity projection or in the message body from the requester.
       if (financialRequest) st.receipts[key].playerOfficeRequest = 1;
+      retainPendingOfficePayment(g, st.receipts, receipt);
       record(Object.assign({}, receipt, { characterId: actor.id, status: receipt.outcome, source: d.source || 'npc-autonomy',
         action: d.intent || d.action || d.behaviorType, stateEffects: { executionResult: receipt } }), { GM: g, markHandled: false });
       if (!Array.isArray(g._npcExecutionResults)) g._npcExecutionResults = [];
@@ -606,6 +607,60 @@
     });
     return byId;
   }
+  function originalOfficeRequest(p, g, receipts, legacyMail) {
+    if (!p || p.version !== 2 || !sourcedOfficeDuty(p.task) || typeof p.id !== 'string' ||
+        !p.id.startsWith('plan:')) return null;
+    var actionId = p.id.slice(5), slot = JSON.stringify([actionId,'execute']);
+    if (!safeId(actionId) || !Object.hasOwn(receipts,slot)) return null;
+    var proof = receipts[slot], r = proof?.result;
+    // The older original mail path predates this private projection marker.
+    if (!proof || proof.playerOfficeRequest !== 1 && !(legacyMail===true && !Object.hasOwn(proof,'playerOfficeRequest')) ||
+        !r || r.schemaVersion !== 2 || r.phase !== 'execute' || r.outcome !== 'submitted' ||
+        r.behaviorType !== 'office_duty' || r.actionId !== actionId || r.planId !== p.id ||
+        r.actorId !== p.actorId || !safeId(r.targetId) || r.targetId === p.actorId ||
+        r.turn !== p.createdTurn || !Number.isSafeInteger(r.turn) || r.turn < 1 || r.turn > g.turn) return null;
+    var refs = _arr(r.operationRefs), ref = refs.length === 1 ? refs[0] : null;
+    if (!ref || ref.kind !== 'npc_message' || ref.planId !== p.id || !safeId(ref.id) ||
+        !Object.hasOwn(p.knowledge || {}, p.actorId)) return null;
+    var rows = _arr(p.messages).filter(function(m){return m && m.id === ref.id;});
+    var m = rows.length === 1 ? rows[0] : null;
+    if (!m || m.kind !== 'request' || m.fromId !== p.actorId || m.toId !== r.targetId || m.sourceId !== p.id ||
+        m.sentTurn !== r.turn || m.data?.requestKind !== 'sourced-duty') return null;
+    // A later handoff or amendment never replaces the original signed task.
+    var signed, stable = TM.PoliticalActions?.signature;
+    try { signed=JSON.parse(proof.signature); } catch (_) { return null; }
+    return signed && typeof stable==='function' && signed.behaviorType==='office_duty' &&
+      signed.actorId===p.actorId && signed.targetId===r.targetId && signed.organizationId===p.organizationId &&
+      sourcedOfficeDuty(signed.task) && stable(signed.task)===stable(m.data.task) ? m : null;
+  }
+  function retainPendingOfficePayment(g, accrual, receipt) {
+    if (receipt.behaviorType!=='office_duty' || receipt.phase!=='perform' ||
+        !/^(partial|completed)$/.test(receipt.outcome) || !receipt.planId) return;
+    var plans = _arr(g._npcPlans).filter(function(p){return p?.id===receipt.planId;});
+    var p = plans.length===1 ? plans[0] : null, original = originalOfficeRequest(p,g,accrual);
+    if (!original || original.status!=='delivered' || !officeDeliveryWasDue(original) || original.deliveredTurn>receipt.turn ||
+        p.status!=='in_transit' || p.targetId!==receipt.actorId || p.actorId!==receipt.targetId) return;
+    var refs = receipt.operationRefs, id = receipt.actionId+':perform';
+    if (refs.length!==2 || refs[0]?.kind!=='public_transfer' || refs[0].id!==id || refs[1]?.kind!=='npc_message') return;
+    var delivery = officeReceiptIndex(p.messages).get(refs[1].id);
+    if (!delivery || delivery.kind!=='delivery' || delivery.status!=='in_transit' || delivery.sourceId!==p.id ||
+        delivery.fromId!==receipt.actorId || delivery.toId!==receipt.targetId || delivery.sentTurn!==receipt.turn) return;
+    var transfers = _arr(g._publicTreasuryTransfers).filter(function(row){return row?.id===id;});
+    if (transfers.length!==1 || transfers[0].opening!==false || transfers[0].turn!==receipt.turn || !transfers[0].dutyEvidence) return;
+    // Copy the actual fiscal witness only after the action writer verified
+    // the debit, credit and original message, inside the same rollback scope.
+    p._pendingOfficePayment = {stepId:receipt.actionId, messageId:delivery.id, transfer:clone(transfers[0])};
+  }
+  function pendingOfficeTransfer(p, g, indexed, step, op, message) {
+    // If present, the rolling ledger still wins; ambiguity is not retention.
+    if (indexed.has(op.id)) return indexed.get(op.id);
+    var proof = p._pendingOfficePayment, transfer = proof?.transfer;
+    if (!transfer || proof.stepId!==step.id || proof.messageId!==message.id || transfer.id!==op.id ||
+        p.status!=='awaiting_feedback' || p.cancelRequested || p.nextActorId!==p.actorId ||
+        p.knowledge?.[p.actorId]?.lastMessageId!==message.id || message.fromId!==p.targetId ||
+        !TM.PublicTreasury?.recentTransferMayBePruned?.({game:g,turn:step.turn})) return null;
+    return transfer;
+  }
   function receivedOfficePayment(p, actor, g, accrual, indexed, original, history, requiredDelivery) {
     var messages = officeReceiptIndex(p.messages);
     var steps = officeReceiptIndex(p.steps);
@@ -635,7 +690,7 @@
           receipt.actorId !== message.fromId || receipt.targetId !== actor.id ||
           signedOp?.id !== op.id || signedMessage?.id !== delivery.id) return false;
 
-      var t = indexed.get(op.id), value = t?.result, facts = t?.dutyEvidence, spec = facts?.executionSpec;
+      var t = pendingOfficeTransfer(p,g,indexed,step,op,message), value = t?.result, facts = t?.dutyEvidence, spec = facts?.executionSpec;
       var expected = step.requestedTask, ref = original.data?.task?.basis?.matterRef;
       if (!t || t.opening !== false || t.turn !== step.turn || value?.ok !== true || value.transactionId !== op.id ||
           !facts || facts.actorId !== message.fromId || facts.organizationId !== p.organizationId ||
@@ -680,33 +735,9 @@
     function handoffBook() { return handoffs || (handoffs=officeHandoffIndex(st.receipts)); }
     plans.forEach(function(p){if(p?.id)seen.set(p.id,(seen.get(p.id)||0)+1);});
     plans.forEach(function(p){
-      if (!p || onlyPlan && p !== onlyPlan || p.version !== 2 || p.actorId !== actor.id || !sourcedOfficeDuty(p.task) ||
-          typeof p.id !== 'string' || !p.id.startsWith('plan:') || seen.get(p.id) !== 1) return;
-      var actionId = p.id.slice(5), slot = JSON.stringify([actionId,'execute']);
-      if (!safeId(actionId) || !Object.hasOwn(st.receipts,slot)) return;
-      var proof = st.receipts[slot], r = proof?.result;
-      // The older original mail path predates this private projection marker.
-      // Allow only absence in that narrow lookup, not an explicit bad value,
-      // and require all of the same underlying request and payment witnesses.
-      if (!proof || proof.playerOfficeRequest !== 1 && !(legacyMail===true && !Object.hasOwn(proof,'playerOfficeRequest')) ||
-          !r || r.schemaVersion !== 2 || r.phase !== 'execute' ||
-          r.outcome !== 'submitted' || r.behaviorType !== 'office_duty' || r.actionId !== actionId ||
-          r.planId !== p.id || r.actorId !== actor.id || !safeId(r.targetId) || r.targetId === actor.id ||
-          r.turn !== p.createdTurn || !Number.isSafeInteger(r.turn) || r.turn < 1 || r.turn > g.turn) return;
-      var refs = _arr(r.operationRefs), ref = refs.length === 1 ? refs[0] : null;
-      if (!ref || ref.kind !== 'npc_message' || ref.planId !== p.id || !safeId(ref.id) ||
-          !Object.hasOwn(p.knowledge || {}, actor.id)) return;
-      var rows = _arr(p.messages).filter(function(m){return m && m.id === ref.id;});
-      var m = rows.length === 1 ? rows[0] : null;
-      if (m && m.kind === 'request' && m.fromId === actor.id && m.toId === r.targetId && m.sourceId === p.id &&
-          m.sentTurn === r.turn && m.data?.requestKind === 'sourced-duty') {
-        // The original sender signature is independent of a later handoff
-        // or amendment. Never replace its first recipient or original task.
-        var signed, stable = TM.PoliticalActions?.signature;
-        try { signed=JSON.parse(proof.signature); } catch (_) { return; }
-        if (!signed || typeof stable!=='function' || signed.behaviorType!=='office_duty' ||
-            signed.actorId!==actor.id || signed.targetId!==r.targetId || signed.organizationId!==p.organizationId ||
-            !sourcedOfficeDuty(signed.task) || stable(signed.task)!==stable(m.data.task)) return;
+      if (!p || onlyPlan && p !== onlyPlan || p.actorId !== actor.id || seen.get(p.id) !== 1) return;
+      var m = originalOfficeRequest(p,g,st.receipts,legacyMail);
+      if (m) {
         out.submitted++;
         if (m.status === 'delivered' && officeDeliveryWasDue(m) && m.deliveredTurn <= g.turn) {
           var history = officeRecipientChain(p,m,g,handoffBook);
@@ -1025,6 +1056,7 @@
       var feedback=message(p,npc,who,'feedback',d.content||'已收到交付',{});
       if (global.OpinionSystem && /^(satisfied|unsatisfied)$/.test(d.evaluation||'')) global.OpinionSystem.addEventOpinion(npc,who,d.evaluation==='satisfied'?2:-2,feedback.content,{sourceId:feedback.id});
       p.knowledge[id]={stage:'done',lastMessageId:feedback.id};
+      delete p._pendingOfficePayment;
       return result('completed','收件方已反馈，反馈尚在传递',[{kind:'npc_message',id:feedback.id,planId:p.id}]);
     }
     return result('blocked','phase_not_available');
@@ -1034,7 +1066,11 @@
       return TM.OfficeTenure.onMessageDelivered(p,m,g);
     }
     var from=findChar({id:m.fromId},g),to=findChar({id:m.toId},g);
-    if (!alive(to)) { m.status='undeliverable';p.status='waiting_contact';p.nextActorId='';return; }
+    if (!alive(to)) {
+      m.status='undeliverable';p.status='waiting_contact';p.nextActorId='';
+      if (p._pendingOfficePayment?.messageId===m.id) delete p._pendingOfficePayment;
+      return;
+    }
     if (to._missing || to.missing) { p.status='in_transit';p.nextTurn=_turn(g)+1;return; }
     m.status='delivered';m.deliveredTurn=_turn(g);p.updatedTurn=_turn(g);
     // A private sourced-duty matter becomes visible to the receiving
@@ -1076,6 +1112,7 @@
       else { p.status='done'; p.nextActorId=''; }
     }
     if(m.kind==='cancel') {p.status='cancelled';p.nextActorId='';}
+    if (/^(done|rejected|cancelled|failed)$/.test(p.status)) delete p._pendingOfficePayment;
     p.knowledge[m.toId]={stage:p.status,lastMessageId:m.id};
     var playerNext=findChar({id:p.nextActorId},g);
     if(playerNext&&playerNext.isPlayer) {

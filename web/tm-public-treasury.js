@@ -1,7 +1,7 @@
 // Entity public treasuries, read-only pools and custody bindings. Declared scenarios only.
 (function(global){
   'use strict';
-  var TM=global.TM=global.TM||{}, RES=['money','grain','cloth'];
+  var TM=global.TM=global.TM||{}, RES=['money','grain','cloth'], RECENT_TRANSFER_LIMIT=500;
   function game(o){return o&&o.game||global.GM||{};}
   function clone(x){
     if(x===null||x===undefined)return x;
@@ -125,6 +125,13 @@
     var rows=entries.map(function(e,i){var n=i===entries.length-1?left:Math.min(left,round(amount*(total>0?weights[i]/total:1/entries.length)));if(!credit)n=Math.min(n,Math.max(0,resource(e,k).available||0));left=round(left-n);return {entry:e,amount:n};});
     if(left>0&&!credit)rows.forEach(function(r){var extra=Math.min(left,Math.max(0,resource(r.entry,k).available-r.amount));r.amount=round(r.amount+extra);left=round(left-extra);});return rows;
   }
+  function recentTransferMayBePruned(o) {
+    var rows=game(o)._publicTreasuryTransfers, oldest=rows&&rows[0];
+    // A missing row is eligible for the caller's independently retained
+    // original only when the real recent ledger has reached its cutoff.
+    return Array.isArray(rows)&&rows.length===RECENT_TRANSFER_LIMIT&&
+      Number.isSafeInteger(o.turn)&&Number.isSafeInteger(oldest?.turn)&&o.turn<=oldest.turn;
+  }
   function transact(o){
     o=o||{};var G=game(o),from=o.from||o.ref,to=o.to||null,amounts={},bad=null;
     if(!o.amounts||typeof o.amounts!=='object')return {ok:false,reason:'amounts-required'};
@@ -173,7 +180,7 @@
         if(!G._publicTreasuryOpeningTransfers)G._publicTreasuryOpeningTransfers={}; // arch-ok opening allocations have durable idempotence independent of daily history retention
         G._publicTreasuryOpeningTransfers[id]=clone(receipt);
       }
-      if(G._publicTreasuryTransfers.length>500)G._publicTreasuryTransfers.splice(0,G._publicTreasuryTransfers.length-500);
+      if(G._publicTreasuryTransfers.length>RECENT_TRANSFER_LIMIT)G._publicTreasuryTransfers.splice(0,G._publicTreasuryTransfers.length-RECENT_TRANSFER_LIMIT);
       return result;
     }catch(e){affected.forEach(function(x){restore(x.account,x.before);if(x.fiscal)restore(x.entry.target.fiscal,x.fiscal);});return {ok:false,reason:'transaction-rolled-back',error:e.message};}
   }
@@ -357,5 +364,5 @@
       G._privateRecoveryReceipts.push({id:o.id,signature:signature,result:clone(result)});return result;
     }catch(e){restore(ch.resources,saved);affected.forEach(function(x){restore(account(x.entry),x.before);if(x.fiscal)restore(x.entry.target.fiscal,x.fiscal);});return {ok:false,reason:'recovery-rolled-back',error:e.message};}
   }
-  TM.PublicTreasury={isDeclared:declared,unboundPosition:unboundPosition,initialize:initialize,getAccountView:getAccountView,distinctPhysicalPair:distinctPhysicalPair,getFactionAccountRef:getFactionAccountRef,getRegionAccountRefs:getRegionAccountRefs,listAccountViews:listAccountViews,getConsolidatedView:getConsolidatedView,getCharacterPublicAccounts:getCharacterPublicAccounts,getOpeningAllocations:getOpeningAllocations,transfer:transact,spend:transact,officeAssignmentChanged:officeAssignmentChanged,beginPeriod:beginPeriod,payrollItems:payrollItems,recordSalaryPayments:recordSalaryPayments,getCharacterPayroll:getCharacterPayroll,getCharacterSalaryReceipts:getCharacterSalaryReceipts,receivePrivateRecovery:receivePrivateRecovery,recordLiability:recordLiability,repayLiability:repayLiability,getLiabilities:getLiabilities};
+  TM.PublicTreasury={isDeclared:declared,unboundPosition:unboundPosition,initialize:initialize,getAccountView:getAccountView,distinctPhysicalPair:distinctPhysicalPair,getFactionAccountRef:getFactionAccountRef,getRegionAccountRefs:getRegionAccountRefs,listAccountViews:listAccountViews,getConsolidatedView:getConsolidatedView,getCharacterPublicAccounts:getCharacterPublicAccounts,getOpeningAllocations:getOpeningAllocations,recentTransferMayBePruned:recentTransferMayBePruned,transfer:transact,spend:transact,officeAssignmentChanged:officeAssignmentChanged,beginPeriod:beginPeriod,payrollItems:payrollItems,recordSalaryPayments:recordSalaryPayments,getCharacterPayroll:getCharacterPayroll,getCharacterSalaryReceipts:getCharacterSalaryReceipts,receivePrivateRecovery:receivePrivateRecovery,recordLiability:recordLiability,repayLiability:repayLiability,getLiabilities:getLiabilities};
 })(typeof window!=='undefined'?window:globalThis);

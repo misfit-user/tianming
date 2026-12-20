@@ -463,8 +463,7 @@ export function heirs() {
 }
 
 // 历史条目沿用所属回合。旧档里写死的「本回合」仅在展示时换成绝对期号，不改原档。
-function gazetteText(entry) {
-  const text = String(entry.text);
+export function historicalChronicleText(entry, text = String(entry.text)) {
   const turn = Number(entry.turn);
   return entry.type === '御批回听' && Number.isInteger(turn) && turn > 0
     ? text.replace(/^本回合(?=\s+\d+\s*条诏令)/, '第' + turn + '回合')
@@ -475,7 +474,7 @@ function gazetteText(entry) {
 export function news(limit = 8) {
   const list = (G()._chronicle || []).filter((e) => e && e.text && !/paradigm|scenario|^system/i.test(String(e.type || '')));
   return list.slice(-limit * 2).reverse().slice(0, limit).map((e) => {
-    const text = gazetteText(e);
+    const text = historicalChronicleText(e);
     const m = text.match(/【([^】]{2,24})】/);
     const tags = Array.isArray(e.tags) ? e.tags : [];
     return {
@@ -562,7 +561,7 @@ export function gazette(limit = 160, { outer = false } = {}) {
   const ts = fn('getTSText');
   const list = (G()._chronicle || []).filter((e) => e && e.text && !/paradigm|scenario|^system/i.test(String(e.type || '')));
   return list.slice(-limit).reverse().map((e) => {
-    const text = gazetteText(e);
+    const text = historicalChronicleText(e);
     const m = text.match(/【([^】]{1,30})】/);
     const tags = Array.isArray(e.tags) ? e.tags : [];
     const body = (m ? text.replace(m[0], '') : text).replace(/^【[^】]{1,12}】/, '').trim();

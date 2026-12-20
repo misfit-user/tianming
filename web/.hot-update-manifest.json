@@ -6686,8 +6686,8 @@
     },
     {
       "path": "ui/adapter/archive.js",
-      "sha256": "8cdadd9ee282d07005e12a3b4c9f15f5926a29405837a2d6c12bea25f11e898c",
-      "size": 16562
+      "sha256": "18bd2ba35fde3cfd944a698f3d4adede7457f9f22233f6cd1d5840319718bbbb",
+      "size": 16615
     },
     {
       "path": "ui/adapter/army.js",
@@ -6821,8 +6821,8 @@
     },
     {
       "path": "ui/adapter/select.js",
-      "sha256": "44f2e56fdfc54fa5e690b15186ba11305ffaab4319cbab26e1fd148a8f566a40",
-      "size": 64624
+      "sha256": "d5618d77e6fdc747a4ea97f5d44566df53a1fea71aecd864f77949fc4320262e",
+      "size": 64659
     },
     {
       "path": "ui/adapter/social.js",

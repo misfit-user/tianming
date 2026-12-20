@@ -19,7 +19,7 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
   let cur = 0;
   let page = 0, pages = 1;
   let opened = false, closing = false, departed = false;
-  let opening = null, openingRead = null, showingOpeningNote = false;
+  let opening = null, openingRead = null, showingOpeningNote = false, formEpoch = 0;
   let prof = profile();
 
   // ---------- 字层：贴在纸上 ----------
@@ -145,7 +145,7 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
     const steps = opened && !closing && !departed ? game.docket.openingReadHistory?.(m.id,m) : null;
     const proof = steps ? [
       Number.isSafeInteger(steps.readTurn)?'第'+num(steps.readTurn)+'回合阅悉':'',
-      Number.isSafeInteger(steps.holdTurn)?'第'+num(steps.holdTurn)+'回合留中':'',
+      Number.isSafeInteger(steps.holdTurn)?'第'+num(steps.holdTurn)+'回合'+(d.groups.held||'留中'):'',
       Number.isSafeInteger(steps.reopenTurn)?'第'+num(steps.reopenTurn)+'回合收回':'',
     ].filter(Boolean).join(' · ') : '';
     line.textContent = [
@@ -211,7 +211,7 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
   }
   function renderOpeningNote(m,allow=true) {
     const openingState = !allow || !opened || closing || departed ? null : game.docket.openingReadState?.(m.id,m);
-    const openingTag = openingState==='held' ? '开卷具名原折 · 本位留中' :
+    const openingTag = openingState==='held' ? '开卷具名原折 · 本位'+(prof.docket.groups.held||'留中') :
       openingState==='read' ? '开卷具名原折 · 已阅未批' : openingState ? '开卷具名原折' : '';
     showingOpeningNote = !!openingTag;
     hdrNote.textContent = [openingTag,
@@ -233,8 +233,9 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
     if (!token) return null;
     const lease={token,button:null};
     openingRead=lease;
-    const seal=({held:['.dk-hold-opening','只留中（不送批语）'],
-      reopen:['.dk-reopen-opening','收回留中（回待批）'],read:['.dk-read-opening','阅悉（不批复）']})[kind];
+    const held=prof.docket.groups.held||'留中';
+    const seal=({held:['.dk-hold-opening','只'+held+'（不送批语）'],
+      reopen:['.dk-reopen-opening','收回'+held+'（回待批）'],read:['.dk-read-opening','阅悉（不批复）']})[kind];
     lease.button=h('button.slip'+seal[0],{type:'button',onclick:()=>{
       if (!opened || closing || openingRead!==lease || items[cur]!==m) return;
       const marked=game.docket.acknowledgeOpeningRead?.(token,kind);
@@ -255,11 +256,12 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
     return lease.button;
   }
   function renderSlips() {
-    const m = items[cur];
+    const m = items[cur], epoch=++formEpoch;
+    const token=m && game.docket.offerDecision(m);
     slips.hidden = !m;            // 无折可批：一排灰签不挂
     replaceChildren(slips, prof.docket.verdicts.map(([key, label, note], i) =>
       h('button.slip' + (i === 0 ? '.go' : '') + (m && m.status === key ? '.on' : ''), {
-        type: 'button', disabled: !m, onclick: () => decide(key, label), onpointerenter: () => hintOf(note), onpointerleave: () => hintOf('')
+        type: 'button', disabled: !m, onclick: () => decide(m,key,label,epoch,token), onpointerenter: () => hintOf(note), onpointerleave: () => hintOf('')
       }, label)),
     openingReadSlip(m),
     m && m.qiaozhi ? h('button.slip.qz', { type: 'button', onclick: () => qiaozhi(m), onpointerenter: () => hintOf('失地之后，其建置撤销、存名或侨置于他处'), onpointerleave: () => hintOf('') }, '侨置') : null);
@@ -290,9 +292,9 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
   }
 
   // ---------- 批 ----------
-  async function decide(key, label) {
-    const m = items[cur];
-    if (!m) return;
+  async function decide(m, key, label, epoch, token) {
+    if (!m || !opened || closing || departed || items[cur]!==m || epoch!==formEpoch) return;
+    if (!token) { bus.emit('kernel:toast',{text:'此件原纸已变或不能办理，请重开案头。'}); return; }
     const text = reply.value.trim();
     if (key === 'summon') {
       if (onSummon) { const who = m.from; close().then(() => onSummon(who)); return; }
@@ -309,14 +311,19 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
     }
     if (key === 'referred') {
       const who = await chooseReferee(m);
-      if (!who) return;
-      return commit(m, key, text, { _referredTo: who });
+      if (!who || epoch!==formEpoch || !opened || closing || departed || items[cur]!==m) return;
+      const current=game.select.referCandidates(m.id).filter(c=>c.name===who.name);
+      if (current.length!==1 || current[0].id!==who.id) {
+        bus.emit('kernel:toast',{text:'原承办人已变，请重选。'});
+        return;
+      }
+      return commit(m,key,text,{_referredTo:who.name},token);
     }
-    return commit(m, key, text);
+    return commit(m,key,text,undefined,token);
   }
-  function commit(m, key, text, extra) {
+  function commit(m, key, text, extra, token) {
     try {
-      game.act.memorial(m.id, key, text, extra);
+      game.act.memorial(m.id,key,text,extra,token);
     } catch (err) {
       bus.emit('kernel:toast', { text: String(err && err.message || err) });
       return;
@@ -336,7 +343,7 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
     return new Promise((resolve) => {
       let chosen = null;
       const rows = people.length
-        ? people.map((c) => h('button.pick-item', { type: 'button', onclick: () => { chosen = c.name; j.close('ok'); } },
+        ? people.map((c) => h('button.pick-item', { type: 'button', onclick: () => { chosen = c; j.close('ok'); } },
           zhou({ name: c.name, src: c.portrait }), h('div', h('h4', c.name), h('div.era', c.title || ''))))
         : [h('p', { style: { margin: 0 } }, '身边无可批转之人。')];
       const j = juan({ title: '交部议', note: '批转此折予——', width: '34rem', height: 'min(36rem, 76vh)', content: h('div.pick-list.refer', rows) });
@@ -452,6 +459,7 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
   async function close() {
     if (!opened || closing) return;
     closing = true;
+    formEpoch++;
     retireOpeningRead();
     // Drop the private reading label before the paper's closing animation.
     if (items[cur]) renderOpeningNote(items[cur],false);

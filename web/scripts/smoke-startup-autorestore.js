@@ -71,5 +71,39 @@ var crashed = run({
 ok(crashed.timers === 1 && crashed.confirms.length === 1 && /上次过回合推演中断/.test(crashed.confirms[0]), '真实过回合中断仍保留一次崩溃恢复提示');
 ok(crashed.removed.indexOf('tm_pre_endturn_mark') >= 0 && crashed.values.tm_autosave_mark, '拒绝崩溃恢复后停在主页且普通存档仍可续卷');
 
+
+// Keep the throwing browser getter on a separate window object. A VM
+// global proxy may otherwise turn a throwing accessor into undefined.
+function blockedStartup(partitioned) {
+  var shelf = partitioned ? '1'.repeat(32) : '';
+  var window = {
+    location: new URL(partitioned ? 'http://tm-referee-' + shelf + '.localhost:18407' : 'https://ordinary.invalid'),
+    __tmRefereeOfflineShelf: shelf,
+    get localStorage() { throw Object.assign(new Error('browser blocked localStorage'), { name: 'SecurityError' }); }
+  };
+  var loader = fs.readFileSync(path.join(__dirname, '..', 'tm-referee-rehearsal-storage.js'), 'utf8');
+  vm.runInNewContext(loader, { window: window });
+  var registered = [], prompts = 0, reads = 0, timers = 0;
+  var sandbox = {
+    window: window, globalThis: window, TM: window.TM, GM: { running: false },
+    localStorage: { getItem: function (key) { return window.localStorage.getItem(key); } },
+    console: { error: function () {} },
+    _dbg: function () {},
+    document: { readyState: 'loading', addEventListener: function (event, handler) { registered.push([event, handler.name]); } },
+    confirm: function () { prompts++; },
+    setTimeout: function () { timers++; },
+    TM_SaveDB: { load: function () { reads++; } }
+  };
+  var error = null;
+  try { vm.runInNewContext(source, sandbox, { filename: 'tm-office-editor.js' }); } catch (e) { error = e; }
+  return !error && window.TM.RefereeRehearsalStorage.name === shelf &&
+    prompts === 0 && timers === 0 && reads === 0 &&
+    typeof window.aiGenChr === 'function' && registered.some(function (pair) {
+      return pair[0] === 'DOMContentLoaded' && pair[1] === 'bindMainMenuButtons';
+    });
+}
+ok(blockedStartup(false), '普通页面拒读存储时不弹恢复、不读档，后续主菜单仍正常注册');
+ok(blockedStartup(true), '隔离窗口拒读存储时不弹恢复、不读档，后续主菜单仍正常注册');
+
 console.log('\nsmoke-startup-autorestore ' + (fail ? 'FAIL' : 'PASS') + ' ' + pass + '/' + (pass + fail));
 process.exit(fail ? 1 : 0);

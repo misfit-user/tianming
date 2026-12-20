@@ -975,12 +975,22 @@ function _memResolve(ref) {
       typeof v === 'string' && sealedOpeningClasses.includes(v.trim().toLowerCase()));
   }
   function namedOpeningMemorial(id,acceptingHold=false) {
-    const g = global.GM, a = TM.Referee?.Pending?.playerSeat?.(g);
-    if (!a?.ruler || g.running !== true || g.busy || !g.sid || typeof id !== 'string' ||
+    const g = global.GM;
+    if (g?.running !== true || g.busy || !g.sid || typeof id !== 'string' ||
         !/^[A-Za-z0-9_.:/-]{1,200}$/.test(id)) return null;
+    const a = TM.Seat?.namedPlayerAuthority?.(g);
+    if (!a) return null;
+    const pi = a.seat.channels?.pi;
+    // A real local appointment may receive an explicitly addressed opening
+    // paper. A title, borrowed role, household/limited channel or delegated
+    // seat does not inherit this optional receipt.
+    const official = a.seat.ruler === false && a.seat.official === true &&
+      pi?.open === true && pi.level === 'full' && pi.scope === 'official_docket' &&
+      a.seat.offices.some(o=>o.organizationId===a.f.id && o.positionId && !o.delegated);
+    if (!a.ruler && !official) return null;
     const mine = a.a, org = a.f, info = g.playerInfo;
-    // A legacy seat may still resolve a ruler when other rows claim player
-    // control or a stored mirror describes a different ruler. Do not mint
+    // A legacy seat may still resolve a role when other rows claim player
+    // control or a stored mirror describes a different person. Do not mint
     // or spend original-paper evidence on either contradictory view.
     if (mine.isPlayer !== true || g.chars.some(ch => ch !== mine && TM.PoliticalActions.controlled(ch,g)) ||
         info != null && info !== '' && (typeof info !== 'object' || Array.isArray(info) || [

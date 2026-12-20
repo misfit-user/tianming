@@ -780,7 +780,10 @@ function renderLetterPanel() {
       html += '<div class="hy-hist-empty" style="padding:6px 14px;">更早 ' + (letters.length - 120) + ' 封已收卷·只铺近 120 封</div>';
       letters = letters.slice(-120);
     }
-    letters.forEach(function(l) { html += _ltRenderLetterCard(l, target, route(l)); });
+    var blocked = _ltBlockedOriginalReplies(letters.filter(function(l){
+      return route(l)==='in' && l.status==='returned' && l._npcInitiated && !l._playerReplied;
+    }));
+    letters.forEach(function(l) { html += _ltRenderLetterCard(l, target, route(l), blocked); });
   }
   html += '</div>';
 
@@ -811,7 +814,7 @@ function _ltOnSearchInput(v) {
 }
 
 /** 渲染单封信笺卡片 */
-function _ltRenderLetterCard(l, target, direction) {
+function _ltRenderLetterCard(l, target, direction, blocked) {
   if(l._localActivity&&typeof TM!=='undefined'&&TM.NPC&&TM.NPC.DailyUI)return TM.NPC.DailyUI.letterCard(l);
   var html = '';
   var isOutgoing = (direction || _ltPlayerRoute(GM)(l)) === 'out';
@@ -896,7 +899,7 @@ function _ltRenderLetterCard(l, target, direction) {
     acts += '<button class="hy-filter-btn" onclick="_ltVerify(\'' + l.id + '\')" title="\u518D\u9063\u4FE1\u4F7F\u6838\u5B9E">\u9063\u4F7F\u6838\u5B9E</button>';
   }
   if (!isOutgoing && l.status === 'returned' && l._npcInitiated) {
-    if (!l._playerReplied && _ltCanReplyToOriginal(l)) {
+    if (!l._playerReplied && _ltCanReplyToOriginal(l, blocked)) {
       acts += '<button class="hy-filter-btn active" onclick="_ltReplyToNpc(\'' + l.id + '\')" title="\u56DE\u590D\u6B64\u51FD">\u56DE\u3000\u4E66</button>';
     }
     acts += '<button class="hy-filter-btn" onclick="_ltExcerptToEdict(\'' + l.id + '\')" title="\u5212\u9009\u4FE1\u4E2D\u6587\u5B57\u540E\u70B9\u6B64\uFF0C\u6458\u5165\u8BCF\u4E66\u5EFA\u8BAE\u5E93">\u6458\u3000\u5165</button>';
@@ -1048,8 +1051,12 @@ function _ltRecall(letterId) {
   renderLetterPanel();
 }
 
-function _ltCanReplyToOriginal(letter) {
-  return typeof TM === 'undefined' || TM.NPC?.ActionLedger?.playerOfficeLetterReplyable?.(letter) !== false;
+function _ltBlockedOriginalReplies(letters) {
+  return typeof TM === 'undefined' ? null : TM.NPC?.ActionLedger?.blockedPlayerOfficeLetters?.(letters);
+}
+function _ltCanReplyToOriginal(letter, blocked) {
+  return blocked ? !blocked.has(letter) :
+    typeof TM === 'undefined' || TM.NPC?.ActionLedger?.playerOfficeLetterReplyable?.(letter) !== false;
 }
 
 /** 回复NPC来函 */
@@ -2244,8 +2251,10 @@ function getLocationPromptInjection() {
 
   // NPC期望回信但未回
   var _npcWaiting = allLetters.filter(function(l) {
-    return route(l) === 'in' && l._npcInitiated && l._replyExpected && l.status === 'returned' && !l._playerReplied && _ltCanReplyToOriginal(l) && (GM.turn - l.deliveryTurn) > _hyTurnsForMonths(2);
+    return route(l) === 'in' && l._npcInitiated && l._replyExpected && l.status === 'returned' && !l._playerReplied && (GM.turn - l.deliveryTurn) > _hyTurnsForMonths(2);
   });
+  var _blockedReplies = _ltBlockedOriginalReplies(_npcWaiting);
+  _npcWaiting = _npcWaiting.filter(function(l){ return _ltCanReplyToOriginal(l,_blockedReplies); });
   if (_npcWaiting.length > 0) {
     lines.push('NPC待回信（期望回复但玩家未回）：');
     _npcWaiting.forEach(function(l) {

@@ -1379,7 +1379,6 @@ function _tmEndTurnErrorLocation(error) {
 // 失败记录留在本机：TM.Endturn.lastFailure（本次会话）+ localStorage 最近 5 条（刷新后仍在），
 // 不含 API 密钥、请求正文；回合耗时诊断面板可查看、复制，玩家回报时不必再截一句话。
 function _tmRememberEndTurnFailure(error, where) {
-  var localStorage=globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage;
   var record = {
     at: new Date().toISOString(),
     turn: (typeof GM !== 'undefined' && GM) ? GM.turn : null,
@@ -1390,6 +1389,7 @@ function _tmRememberEndTurnFailure(error, where) {
   };
   try { if (globalThis.TM && globalThis.TM.Endturn) globalThis.TM.Endturn.lastFailure = record; } catch (_) {}
   try {
+    var localStorage=globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage;
     if (typeof localStorage !== 'undefined') {
       var list = [];
       try { list = JSON.parse(localStorage.getItem('tm_endturn_failures') || '[]'); } catch (_) { list = []; }

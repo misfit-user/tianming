@@ -77,7 +77,7 @@ function request(c, actor, extra = {}, human = false) {
   assert.equal(restored._publicTreasuryTransfers.length, 1);
 }
 
-{
+async function retainedOfficeReceiptUI() {
   const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
   const c = world(), npc = c.actor('a','旧经办人'), player = c.actor('p','玩家请示人',{isPlayer:true});
   c.GM.playerCharacterId = player.id;
@@ -88,7 +88,7 @@ function request(c, actor, extra = {}, human = false) {
   const blank = JSON.stringify(c.GM);
   assert.equal(count(),0);
   assert.equal(JSON.stringify(c.GM),blank,'a read does not initialize or migrate books');
-  const legacy = request(c,npc,{actionId:'npc-sent-request',playerOfficeRequest:1},false);
+  const legacy = request(c,npc,{actionId:'npc-sent-request',playerOfficeRequest:1,sourceRefs:[]},false);
   assert.equal(legacy.outcome,'submitted');
   assert.equal(count(),0);
   const source = 'human-officer-request';
@@ -160,11 +160,176 @@ function request(c, actor, extra = {}, human = false) {
   event.get('game:changed')();
   assert.match(badge.textContent,/已收回函：受理1件.*不代表准拨或实付/);
   assert.doesNotMatch(badge.textContent,/实付凭据/);
+  // Reject one real NPC action draft after it has both moved money and
+  // prepared its pending witness. The production guard must restore both.
+  const guards=c.TM.AIChange.WriteGuards, cash=()=>c.GM.officeTree.map(x=>x.publicTreasury.money.stock);
+  const initialCash=cash();
+  let injected=false;
+  c.TM.AIChange.WriteGuards={...guards,runAtomicMutation(mutator){
+    return guards.runAtomicMutation(snapshot=>{
+      const result=mutator(snapshot);
+      if(!injected&&c.GM._npcPlans.some(p=>p._pendingOfficePayment)){
+        injected=true;
+        assert.deepEqual(cash(),[initialCash[0]-10,initialCash[1]+10]);
+        return {ok:false,reason:'test: reject verified payment draft before commit'};
+      }
+      return result;
+    });
+  }};
+  for(let i=0;i<12&&!injected;i++)advance(c);
+  c.TM.AIChange.WriteGuards=guards;
+  assert(injected);
+  assert.deepEqual(cash(),initialCash);
+  assert.equal((c.GM._publicTreasuryTransfers||[]).length,0);
+  assert(!c.GM._npcPlans.some(p=>p._pendingOfficePayment||p.messages.some(m=>m.kind==='delivery')));
   for(let i=0;i<12&&!raw().paidReceipts;i++)advance(c);
   event.get('game:changed')();
   assert.match(badge.textContent,/1件已收可核实付凭据，可能只拨了部分/);
   const ack=elements.find(el=>el.children?.includes('确认收到实付回执'));
+  const planNow=()=>c.GM._npcPlans.find(p=>p.actorId==='p');
+  const proofId=planNow().steps[0].operationRefs.find(r=>r.kind==='public_transfer').id;
+  const originalMail=()=>c.GM.letters.find(l=>l.npcMessageId===planNow().messages.find(m=>m.kind==='delivery').id);
+  const physical=()=>c.GM.officeTree.map(x=>x.publicTreasury.money.stock);
+  const beforeRing=physical();
+  const duty=()=>c.TM.NPC.LocalAI, clerk=()=>c.GM.chars.find(x=>x.id==='b');
+  const quota=()=>duty().dutyEvidence(planNow().task,clerk());
+  function sameBudget() {
+    const q=quota().quota;
+    assert.deepEqual([q?.limit,q?.used,q?.remaining],[80,10,70],'the original debit stays in the matter limit');
+  }
+  function bookUnrelated(i, fault) {
+    return c.TM.PublicTreasury.transfer({game:c.GM,from:i%2?'dest':'source',to:i%2?'source':'dest',
+      amounts:{money:0.01},transactionId:'normal-office-ring:'+i,_faultInjector:fault});
+  }
+  for(let i=0;i<498;i++) assert.equal(bookUnrelated(i).ok,true);
+  const noCarry=c.GM._publicTreasuryDutyCarry;
+  delete c.GM._publicTreasuryDutyCarry;
+  sameBudget(); // old but complete history is still read without any new side effect
+  assert.equal(c.GM._publicTreasuryDutyCarry,undefined);
+  if(noCarry)c.GM._publicTreasuryDutyCarry=noCarry;
+  assert.equal(bookUnrelated(498).ok,true);
+  assert.equal(c.GM._publicTreasuryTransfers.length,500);
+  sameBudget();
+  assert(c.GM._publicTreasuryTransfers.some(x=>x.id===proofId),'499 later receipts leave the genuine payment in the capped ledger');
+  assert.equal(raw().canAcknowledge,1);
+  const beforeFault=JSON.stringify(c.GM);
+  assert.equal(bookUnrelated(499,()=>{throw Error('debit interrupted');}).reason,'transaction-rolled-back');
+  assert.equal(JSON.stringify(c.GM),beforeFault,'a failed real public transfer neither clips history nor changes the original proof');
+  const service=c.TM.PublicTreasury;
+  assert.equal(service.recordLiability({game:c.GM,id:'ordinary-small-debt',allocations:[{ref:'source',amounts:{money:1}}]}).ok,true);
+  const liabilityBefore=JSON.stringify(c.GM);
+  let attemptedClip=false;
+  const failedDebt=service.repayLiability({
+    game:c.GM,id:'ordinary-small-debt',transactionId:'retry-debt',_faultInjector(){
+      attemptedClip=true;
+      assert(!c.GM._publicTreasuryTransfers.some(x=>x.id===proofId));
+      sameBudget();
+      throw Error('must restore both recent and carried side of the accounts');
+    }
+  });
+  assert(attemptedClip);
+  assert.equal(failedDebt.reason,'liability-payment-rolled-back');
+  assert.equal(JSON.stringify(c.GM),liabilityBefore);
+  sameBudget();
+  c.GM=JSON.parse(beforeFault);
+  assert.equal(bookUnrelated(499).ok,true);
+  assert.equal(c.GM._publicTreasuryTransfers.length,500);
+  assert(!c.GM._publicTreasuryTransfers.some(x=>x.id===proofId),'the 500th later transfer naturally trims the original');
+  assert.deepEqual(physical(),beforeRing,'the balanced unrelated transfers never repeat the duty payment');
+  sameBudget();
+  const local = new Map(), blankElement = ()=>({style:{},classList:{add(){}}});
+  Object.assign(c,{
+    localStorage:{getItem:k=>local.get(k)??null,setItem:(k,v)=>local.set(k,String(v)),removeItem:k=>local.delete(k)},
+    _$:blankElement, deepClone:o=>JSON.parse(JSON.stringify(o)), Blob, TextEncoder, TextDecoder,
+    toast(message){if(/加载失败|展卷失败|存档异常/.test(message)) console.warn(message);},
+    showLoading(){}, hideLoading(){}, enterGame(){}, renderGameState(){},
+    renderOfficeTree(){}, renderBiannian(){}, renderMemorials(){}, renderJishi(){},
+  });
+  for(const file of ['tm-utils.js','tm-memorials.js','tm-huji-engine.js','tm-patches-start.js','tm-storage.js',
+    'tm-save-stable-id-migration.js','tm-save-world-validation.js','tm-save-lifecycle.js','tm-save-manager.js']) c.load(file);
+  Object.assign(c,{_$:blankElement, showLoading(){}, hideLoading(){}, closeSaveManager(){}});
+  c.toast=message=>{if(/加载失败|展卷失败|存档异常/.test(message)) console.warn(message);};
+  for(let i=0;i<2;i++) {
+    const oldWorld=c.GM;
+    assert.equal(await c.SaveManager.saveToSlot(2,'原款待收悉'),true);
+    assert.equal(await c.SaveManager.loadFromSlot(2),true);
+    assert.notEqual(c.GM,oldWorld,'the production save lifecycle must activate the reopened world');
+    assert.deepEqual(physical(),beforeRing);
+    sameBudget();
+  }
+  event.get('game:changed')();
+  assert.equal(raw().canAcknowledge,1,'the original pending payment must remain receivable after natural clipping and reopen');
+  assert.equal(ledger.playerOfficeLetterReplyable(originalMail()),true);
+  assert.equal(c.GM._npcPlans.filter(p=>p._pendingOfficePayment).length,1,'retain only the pending named human matter');
+  c.load('tm-hongyan-office.js');c.renderLetterPanel=()=>{};
+  c.turnTag=String;
+  const mailUI=loadUi('adapter/letters','inbox,thread,letter,planChoices');
+  const mailId=originalMail().id;
+  assert.equal(mailUI.inbox().fresh.find(row=>row.id===mailId).can.reply,true);
+  assert.equal(mailUI.thread(originalMail().from).find(row=>row.id===mailId).can.reply,true);
+  assert.equal(mailUI.letter(mailId).can.reply,true);
+  assert.equal(mailUI.planChoices(mailId)[0][0],'ack');
   const saved=JSON.stringify(c.GM);
+  c.GM.memorials[0].transferPolicy.maxMoney=10; // The proved original already used the entire current allowance.
+  const denied=ledger.ingest({
+    ...planNow().task,actionId:'old-exhausted-matter-cannot-pay',step:'transfer',dutyRequest:true,organizationId:'court',
+    behaviorType:'office_duty',actorId:clerk().id,targetId:'p',actingPositionId:'cashier',amounts:{money:1}
+  },'local-office-duty');
+  assert.equal(denied.reason,'duty_amount_exceeds_remaining','the existing real payment writer must not rerelease exhausted quota');
+  assert.deepEqual(physical(),beforeRing);
+  assert(!c.GM._publicTreasuryTransfers.some(x=>x.id==='old-exhausted-matter-cannot-pay:execute'));
+  c.GM=JSON.parse(saved);
+  delete c.GM._publicTreasuryDutyCarry;
+  assert.equal(quota().reason,'duty_quota_unknown','a full older ring alone cannot establish a clean old cumulative budget');
+  assert.equal(c.GM._publicTreasuryDutyCarry,undefined,'reading must not guess or backfill the missing amount');
+  // The same older save can still approve an actually new sourced matter:
+  // its writer's unique birth receipt is later than the old cutoff.
+  advance(c);
+  c.GM.officeTree[0].positions[0].publicTransferDecision={allowDecision:true,maxMoney:7};
+  const newOwner=c.GM.chars.find(x=>x.id==='p');
+  const newTerms={actionId:'new-matter-after-cutoff',targetId:'b',organizationId:'court',fromAccount:'source',toAccount:'dest',
+    amount:7,purpose:'独立新事项',subjectId:'water-1',sourceRefs:[{kind:'document',id:'doc-water',version:1}]};
+  const born=duty().createDutyMatter(newOwner,newTerms,true);
+  assert.equal(born.outcome,'submitted',born.reason);
+  const newCase=request(c,newOwner,{...newTerms,amounts:{money:7},matter:{kind:'duty_matter',id:born.matterId,version:1}},true);
+  assert.equal(newCase.outcome,'submitted',newCase.reason);
+  const newRow=()=>c.GM._npcDutyMatters.find(x=>x.id===born.matterId);
+  for(let i=0;i<4&&!newRow().transferDecision;i++)advance(c);
+  assert(newRow().transferDecision,'real receipt went through the authorised official');
+  const freshTask=c.GM._npcPlans.find(x=>x.id===newCase.planId).task;
+  const fresh=duty().dutyEvidence(freshTask,clerk());
+  assert.equal(fresh.ok,true,fresh.reason);
+  assert.deepEqual([fresh.quota.used,fresh.quota.remaining],[0,7]);
+  c.GM._npcDutyMatterReceipts.push({...c.GM._npcDutyMatterReceipts.at(-1)});
+  assert.equal(duty().dutyEvidence(freshTask,clerk()).reason,'duty_quota_unknown','ambiguous old coverage cannot be reset by this matter');
+  c.GM=JSON.parse(saved);
+  for(const [label, change] of [
+    ['older save without payment evidence',()=>{delete planNow()._pendingOfficePayment;}],
+    ['wrong payment number',()=>{planNow()._pendingOfficePayment.transfer.id='different-transfer';}],
+    ['wrong delivery number',()=>{planNow()._pendingOfficePayment.messageId='different-letter';}],
+    ['wrong amount',()=>{planNow()._pendingOfficePayment.transfer.result.credits[0].amount-=1;}],
+    ['duplicate recent payment',()=>{
+      const transfer=planNow()._pendingOfficePayment.transfer;
+      c.GM._publicTreasuryTransfers.splice(-2,2,transfer,{...transfer});
+    }],
+    ['wrong linked recipient',()=>{originalMail().toId='a';}],
+  ]) {
+    change();
+    const unchanged=JSON.stringify(c.GM);
+    assert.equal(ledger.offerOfficeReceiptAcknowledgement(),null,label);
+    assert.equal(ledger.playerOfficeLetterReplyable(originalMail()),false,label);
+    assert.equal(mailUI.thread(originalMail().from).find(row=>row.id===mailId)?.can.reply??false,false,label);
+    assert.equal(mailUI.planChoices(mailId),null,label);
+    c.sendLetter({replyingTo:mailId,content:'收悉原件',planChoice:'ack'});
+    assert.equal(JSON.stringify(c.GM),unchanged,label+' an earlier visible button cannot override the live writer');
+    c.GM=JSON.parse(saved);
+  }
+  c.sendLetter({replyingTo:originalMail().id,content:'收悉原件',planChoice:'ack'});
+  assert.equal(planNow().messages.filter(m=>m.kind==='feedback').length,1);
+  assert.equal(planNow()._pendingOfficePayment,undefined,'normal Hongyan acknowledgement consumes only pending evidence');
+  assert.deepEqual(physical(),beforeRing);
+  c.GM=JSON.parse(saved);
+  event.get('game:changed')();
   assert(!ack.hidden);assert.equal(ack.style.display,'');
   ack.props.onclick();
   let ask=sheets.at(-1);
@@ -180,7 +345,16 @@ function request(c, actor, extra = {}, human = false) {
   const ownerPlan = c.GM._npcPlans.find(p=>p.actorId==='p');
   assert.equal(ownerPlan.messages.filter(m=>m.kind==='feedback').length,1);
   assert.equal(ownerPlan.messages.at(-1).status,'in_transit','the acknowledgement itself still has to travel');
-  assert.equal(c.GM._publicTreasuryTransfers.filter(r=>r.id.startsWith('local-duty:'+ownerPlan.id+':')).length,1);
+  assert(!c.GM._publicTreasuryTransfers.some(r=>r.id===proofId),'acknowledging never recreates the original transfer');
+  assert.deepEqual(physical(),beforeRing);
+  assert.equal(ownerPlan._pendingOfficePayment,undefined,'the confirmed UI path also drops the pending witness');
+  assert.equal(await c.SaveManager.saveToSlot(2,'原款已收悉'),true);
+  assert.equal(await c.SaveManager.loadFromSlot(2),true);
+  assert.equal(planNow()._pendingOfficePayment,undefined,'the next save cannot revive a spent witness');
+  assert.equal(planNow().messages.filter(m=>m.kind==='feedback').length,1);
+  assert.equal(ledger.offerOfficeReceiptAcknowledgement(),null);
+  assert.deepEqual(physical(),beforeRing);
+  sameBudget(); // closure drops per-letter evidence, not verified budget expenditure
   const packet=c.GM.letters.find(x=>x.npcPlanId===ownerPlan.id&&x._playerReplied);
   assert(packet&&packet.npcMessageId===packet.id,'the original Hongyan row also records the reply');
   for(const name of ['game:left','game:entered']){
@@ -614,4 +788,6 @@ for (const [label,expected] of [['accept','accepted'],['conditions','conditional
   assert.equal(p().messages.filter(m=>m.kind==='feedback').length,1);
   assert.equal(c.GM._publicTreasuryTransfers.length,1);
 }
-console.log('PASS office-duty-evidence: private-scope preparation, actual recipient handover, original letter acknowledgment and physical payment trace');
+retainedOfficeReceiptUI().then(()=>{
+  console.log('PASS office-duty-evidence: private preparation, physical payments, original letter and capped-history acknowledgements across real save/reopen');
+}).catch(error=>{console.error(error);process.exitCode=1;});

@@ -30,6 +30,7 @@ const indexPath = path.join(targetRoot, 'index.html');
 const html = fs.readFileSync(indexPath, 'utf8');
 
 // Tokenize HTML by script tags and comments so we only merge consecutive blocking <script src="...">
+const SRC_ATTR_RE = /(\s+src\s*=\s*)(["'])([^"']+)\2/i;
 const SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
 const tokens = [];
 let last = 0;
@@ -38,20 +39,42 @@ while ((m = SCRIPT_RE.exec(html)) !== null) {
   if (m.index > last) tokens.push({ type: 'text', raw: html.slice(last, m.index) });
   const attrs = m[1] || '';
   const body = m[2] || '';
-  const srcMatch = /\bsrc\s*=\s*["']([^"']+)["']/i.exec(attrs);
-  const src = srcMatch ? srcMatch[1] : '';
+  const srcMatch = SRC_ATTR_RE.exec(attrs);
+  const src = srcMatch ? srcMatch[3] : '';
   const cleanPath = src.split(/[?#]/)[0].replace(/^\.\//, '');
-  const isExternal = /^(https?:)?\/\//i.test(src);
+  const isExternal = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(src);
+  const localPath = !isExternal && cleanPath && !cleanPath.startsWith('/')
+    && !cleanPath.split('/').includes('..') && path.join(targetRoot, cleanPath);
+  const localFile = localPath && fs.statSync(localPath, { throwIfNoEntry: false })?.isFile() ? localPath : '';
   const isSpecial = /\b(defer|async|nomodule)\b/i.test(attrs) || /\btype\s*=\s*["'](?!text\/javascript|application\/javascript)/i.test(attrs);
-  const bundleable = !!src && !body.trim() && !isExternal && !isSpecial && !KEEP_SEPARATE.has(cleanPath)
-    && fs.existsSync(path.join(targetRoot, cleanPath));
-  tokens.push({ type: 'script', raw: m[0], src, cleanPath, bundleable });
+  const bundleable = !!localFile && !body.trim() && !isSpecial && !KEEP_SEPARATE.has(cleanPath);
+  tokens.push({ type: 'script', raw: m[0], src, cleanPath, localFile, bundleable });
   last = m.index + m[0].length;
 }
 if (last < html.length) tokens.push({ type: 'text', raw: html.slice(last) });
 
 // Only whitespace and HTML comments may sit between merged scripts
 const GAP_ONLY_RE = /^(?:\s|<!--[\s\S]*?-->)*$/;
+
+// Some local scripts must remain separate to preserve loading order and attributes.
+// Give those the same content-based invalidation as bundles, only in the staged Pages HTML.
+function standaloneScript(token) {
+  if (!token.localFile) return token.raw;
+  const hash = crypto.createHash('sha256').update(fs.readFileSync(token.localFile)).digest('hex').slice(0, 16);
+  const fragmentAt = token.src.indexOf('#');
+  const base = fragmentAt < 0 ? token.src : token.src.slice(0, fragmentAt);
+  const fragment = fragmentAt < 0 ? '' : token.src.slice(fragmentAt);
+  const queryAt = base.indexOf('?');
+  const src = queryAt < 0 ? base : base.slice(0, queryAt);
+  const query = queryAt < 0 ? [] : base.slice(queryAt + 1).split(/&(?:amp;)?/);
+  const kept = query.filter(part => part && !/^v(?:=|$)/.test(part));
+  kept.push('v=' + hash);
+  const suffix = src + '?' + kept.join('&amp;') + fragment;
+  const openEnd = token.raw.indexOf('>');
+  if (openEnd < 0) return token.raw;
+  const startTag = token.raw.slice(0, openEnd).replace(SRC_ATTR_RE, (_match, prefix, quote) => prefix + quote + suffix + quote);
+  return startTag + token.raw.slice(openEnd);
+}
 
 let bundleIdx = 0;
 let mergedScripts = 0;
@@ -62,7 +85,7 @@ const outParts = [];
 let i = 0;
 while (i < tokens.length) {
   if (tokens[i].type !== 'script' || !tokens[i].bundleable) {
-    outParts.push(tokens[i].raw);
+    outParts.push(standaloneScript(tokens[i]));
     i++;
     continue;
   }
@@ -81,7 +104,7 @@ while (i < tokens.length) {
     }
   }
   if (run.length < 2) {
-    outParts.push(tokens[i].raw);
+    outParts.push(standaloneScript(tokens[i]));
     i++;
     continue;
   }

@@ -3,6 +3,8 @@
 // 读之前还会先把「正式草稿」同步进这些框。老界面每次重绘都整个重建这些框，所以新前端不拿它们当存稿处：
 // 草稿存于本页内存与本机（按剧本、战役、读档代次隔离），并通过 _tmNewUiEdictBridge 接入内核存读档（GM._savedEdictDrafts）
 // 与附身换人，推演前一刻写进老框（inject）并清掉旧正式草稿免得回灌。
+import { bus } from '../core/bus.js';
+
 const w = window;
 const G = () => w.GM || {};
 
@@ -304,9 +306,38 @@ export async function polish(style = 'elegant') {
   const ta = document.getElementById('edict-polished-text');
   return ta ? String(ta.value || '') : '';
 }
-export function applyPolished(text, mode) {
+const intentReviews = new Set();
+export function retireIntent(ticket) {
+  if (intentReviews.delete(ticket)) w.TM?.EdictConfirmedIntent?.retire(ticket);
+}
+for (const key of ['view:changed','game:entered','game:left']) {
+  bus.on(key, () => { for (const ticket of intentReviews) retireIntent(ticket); });
+}
+export function reviewIntent(originalView) {
+  if (originalView !== true) return null;
+  let review;
+  try { review = w.TM?.EdictConfirmedIntent?.open(G()); }
+  catch (_e) { return null; } // optional proof service cannot block ordinary free-text publication
+  if (review) intentReviews.add(review.ticket);
+  return review;
+}
+export function applyPolished(text, mode, confirmed) {
   const ta = document.getElementById('edict-polished-text');
   if (!ta || typeof w._applyPolishedEdict !== 'function') throw new Error('润色稿已失，请重新润色');
+  let token;
+  if (confirmed) {
+    if (mode !== 'replace' || confirmed.originalView !== true || !intentReviews.has(confirmed.ticket))
+      throw new Error('本位或原意核对已失效，请重新开卷。');
+    token = w.TM?.EdictConfirmedIntent?.prepare(confirmed.ticket, confirmed.choice, text.trim());
+    if (!token) throw new Error('请核对原意、当前席位及一项八十字内的原文，或改为只颁文字。');
+    intentReviews.delete(confirmed.ticket);
+  }
+  const former = ta.value;
   ta.value = text;
-  w._applyPolishedEdict(mode === 'keep' ? 'keep' : 'replace');
+  const row = w._applyPolishedEdict(mode === 'keep' ? 'keep' : 'replace', token);
+  if (token && !row?._confirmedEdictIntent) {
+    ta.value = former;
+    throw new Error('原意未能与本诏同签，未颁行。请重新开卷。');
+  }
+  return row;
 }

@@ -167,17 +167,21 @@ function transit(){
  const y=use(c,'edictTransit',ref);y.read();reject(y.act(row));A.equal(t.outcomes.length,1);
  console.log('PASS 异地乡学诏交驿、到日、缺证、异主与无旁账');
 }
-function polish(c,txt,mode){
+function polish(c,txt,mode,choice){
  const prev=c._edictEl;c._edictEl=n=>n==='edict-polished-text'?{value:txt}:prev(n);
- try{c._applyPolishedEdict(mode);}finally{c._edictEl=prev;}
+ const api=c.TM.EdictConfirmedIntent,review=choice&&api.open(c.GM);
+ const token=choice&&review&&api.prepare(review.ticket,choice,txt);
+ if(choice)A.ok(token,'明确文教原意可选 '+JSON.stringify(choice));
+ try{A.ok(c._applyPolishedEdict(mode,token));}finally{c._edictEl=prev;}
  return c.GM.edicts.at(-1);
 }
-function publish(c,txt){
- polish(c,txt,'replace');
+function publish(c,txt,choice){
+ polish(c,txt,'replace',choice);
  A.equal(c._endTurn_collectInput().edicts.decree,txt);return c.GM.edicts.at(-1);
 }
 function liveTransit(c){
- const e=publish(c,'令毛一鹭核查乡学账册。'),g=c.GM,ref=e.id,t=g._edictTracker.find(x=>x.id===ref);
+ const g=c.GM,to=g.chars.find(x=>x.name==='毛一鹭');
+ const e=publish(c,'命远方有司细阅学籍！',{kind:'dispatch',toId:to.id}),ref=e.id,t=g._edictTracker.find(x=>x.id===ref);
  const l=g.letters.find(x=>x._edictId===ref),saved=plain(l);
  A.ok(e._governanceOrigin,'缺颁诏原证');A.ok(t._dispatchOrigin,'缺交驿原证');
  const b=use(c,'edictTransit',ref);b.read();written(b.act({ref,side:g.playerInfo.factionId,reason:'据实寄诏及交驿日'}));
@@ -346,26 +350,39 @@ function policyTests(){
 }
 async function livePolicy(c){
  const draft=polish(c,startPolicy,"keep");A.equal(draft.status,"draft");
- const first=publish(c,startPolicy),item=c.GM.customPolicies.find(x=>x.name==='崇文兴学');
+ const first=publish(c,'庠序当兴，此为成例！',{kind:'enact',name:'崇文兴学'}),item=c.GM.customPolicies.find(x=>x.name==='崇文兴学');
  A.equal(item._admission.edictId,first.id);A.match(c.getCustomPolicyContext(),/崇文兴学/);
- outcome(c,first);const save=plain(c._buildSaveState({format:'idb',detach:true}));
- await c.fullLoadGame({gameState:save},{source:'referee-policy'});nextTurn(c);
+ outcome(c,first);
+ A.equal(await c.SaveManager.saveToSlot(2,'本机文教原诏'),true);
+ const firstScope=first._confirmedEdictIntent.originTimeline;
+ A.equal(await c.SaveManager.loadFromSlot(2),true);
+ const savedOriginal=c.GM.edicts.find(e=>e.id===first.id);
+ A.equal(savedOriginal._confirmedEdictIntent.originTimeline,firstScope);
+ A.equal(savedOriginal._confirmedEdictIntent.timeline,c.GM._timelineId);
+ // An imported save can retain normal prose without acquiring local evidence.
+ const save=plain(c._buildSaveState({format:'idb',detach:true}));
+ A.equal(await c.TM_SaveDB.save('slot_3',save,{type:'imported',name:'普通副卷'}),true);
+ A.equal(await c.SaveManager.loadFromSlot(3),true);
+ A.equal(c.TM.EdictConfirmedIntent.read(c.GM,c.GM.edicts.find(e=>e.id===first.id)),null);
+ A.equal(await c.SaveManager.loadFromSlot(2),true);nextTurn(c);
  const before=polish(c,stopPolicy,"replace");
- const second=publish(c,stopPolicy),g=c.GM,ref=second.id;
+ const preserved=c.GM.customPolicies.find(x=>x.name==='崇文兴学');
+ const second=publish(c,'原立之策当销，明示有司！',{kind:'repeal',policyId:preserved.id}),g=c.GM,ref=second.id;
  A.equal(before.status,'draft');A.ok(!g._edictTracker.some(t=>t.id===before.id||t.id===draft.id));
  A.ok(c.TM.Referee.Civic.policyRepeal.view(ref).error);outcome(c,second,first.id);
  const b=use(c,'policyRepeal',ref),row={ref,side:g.playerInfo.factionId,reason:'据原颁行与撤诏'};
  A.ok(b.read(),c.TM.Referee.Civic.policyRepeal.view(ref).error);written(b.act(row));
  A.doesNotMatch(c.getCustomPolicyContext(),/崇文兴学/);
- const snap=plain(c._buildSaveState({format:'idb',detach:true}));await c.fullLoadGame({gameState:snap},{source:'referee-policy'});
+ A.equal(await c.SaveManager.saveToSlot(2,'本机文教撤止'),true);
+ A.equal(await c.SaveManager.loadFromSlot(2),true);
  A.doesNotMatch(c.getCustomPolicyContext(),/崇文兴学/);A.equal(c.GM._lastPolicyRemoval,c.GM.turn);
  const z=use(c,'policyRepeal',ref);z.read();reject(z.act(row));
  console.log('PASS 天启原颁诏、两次正式存读、跨轮撤诏与最后一项不复活');
 }
 async function live(){
- const B=require('./smoke-start-game-data-integrity'),c=B.loadGame();
+ const B=require('./smoke-start-game-data-integrity'),book=require('./lib-storage-read-deadlines').fixture(),c=B.loadGame('sc-tianqi7-1627',book.c);
  c.P.ai.key=c.P.ai.url=c.P.ai.model='';c.fetch=async()=>{throw Error('no network');};
- if(c.TM_SaveDB){c.TM_SaveDB.save=async()=>true;c.TM_SaveDB.listChronicleRecords=async()=>[];}
+
  try{
   A.ok(B.attachTianqiMap(c));c.doActualStart('sc-tianqi7-1627');
   for(let i=0;i<180&&!c.__entered;i++)await new Promise(r=>setTimeout(r,30));A.ok(c.__entered);

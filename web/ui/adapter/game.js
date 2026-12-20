@@ -266,7 +266,31 @@ function memMatchesLive(targetGM) {
 }
 const openingReadViews = new WeakMap();
 function ordinaryDocketView() { return perspective().previewing === false && !rehearse()?.partition?.(); }
+const docketDecisions = new WeakMap();
+function docketPaper(g,id) {
+  if (!(typeof id==='string'&&id.length || Number.isSafeInteger(id)) || !Array.isArray(g?.memorials)) return null;
+  const rows=g.memorials.filter(x=>x?.id===id);
+  return rows.length===1 ? rows[0] : null;
+}
+function docketDisplayMatches(m,shown) {
+  return !!m && (m.from||'有司')===shown.from && (m.title||m.subjectLine||'')===shown.title &&
+    String(m.content||m.body||'')===shown.body && (m.status||'pending')===shown.status;
+}
+function docketRoute(m) {
+  return JSON.stringify([m.to,m.toId,m.recipientId,m.fromId,m.senderId,m.factionId,m.organizationId,m.turn,m._sid,
+    m.type,m.subtype,m.category,m.public,m.visibility,m.access,m.accessPolicy,m.audience,m.knownTo,m.recipientIds,
+    m.audienceIds,m.visibleTo,m.reply,m._referredTo,m._remoteFrom,m._invalidPresenter,m.hidden,m._hidden,m.isHidden,
+    m.private,m._private,m.isPrivate,m.secret,m._secret,m.isSecret,m.screened,m._screened]);
+}
 const docket = {
+  offerDecision(shown) {
+    const g=w.GM,id=shown?.id,row=docketPaper(g,id);
+    if (!g?.running || perspective().previewing || !docketDisplayMatches(row,shown)) return null;
+    const token={};
+    docketDecisions.set(token,{g,id,row,shown,p:w.P,gen:w._tmLoadGen,epoch:officeReceiptEpoch,
+      turn:g.turn,actor:g.playerCharacterId,timeline:g._timelineId,campaign:g._campaignId,route:docketRoute(row)});
+    return token;
+  },
   namedOpeningOriginal(id) { return docket.openingReadState(id) !== null; },
   openingReadState(id,displayed) {
     return ordinaryDocketView() ? w.TM?.OpeningMemorialReceipt?.state(id,displayed) ?? null : null;
@@ -527,9 +551,19 @@ const act = {
   // 奏疏批复：approved 准 / rejected 驳 / annotated 批（附朱批）/ referred 交部议（extra._referredTo 人名）/ court_debate 付廷议 / held 留中。
   // 只改奏疏状态，后果在过回合推演前由内核 _commitMemorialDecisions 落地。
   // 付廷议、留中、交部议走老面板同名函数（它们另有排廷议议题、改留中状态等），批语经接缝参数直接给
-  memorial(id, action, reply = '', extra) {
-    const m = ((w.GM && w.GM.memorials) || []).find((x) => x && x.id === id);
-    if (!m) throw new Error('没有这件奏疏：' + id);
+  memorial(id, action, reply = '', extra, token) {
+    if (perspective().previewing) throw new Error('借观不能代人处置。');
+    const g=w.GM,m=docketPaper(g,id);
+    if (!m) throw new Error('此件原纸已变或不能唯一确认，请重开案头。');
+    if (token !== undefined) {
+      const r=docketDecisions.get(token);
+      docketDecisions.delete(token);
+      if (!r || r.id!==id || r.row!==m || r.g!==g || r.p!==w.P || r.gen!==w._tmLoadGen ||
+          r.epoch!==officeReceiptEpoch || r.turn!==g.turn || r.actor!==g.playerCharacterId ||
+          r.campaign!==g._campaignId || r.timeline!==g._timelineId ||
+          !docketDisplayMatches(m,r.shown) || r.route!==docketRoute(m))
+        throw new Error('此件原纸已变或不能唯一确认，请重开案头。');
+    }
     const need = (name) => {
       if (typeof w[name] !== 'function') throw new Error('内核缺 ' + name);
       return w[name];

@@ -439,6 +439,19 @@ function _endTurn_collectInput(ctx) {
   }
   var submitted = typeof TM !== 'undefined' && TM.EdictOutcomes ? TM.EdictOutcomes.collect(GM, edicts, GM.turn) : null;
 
+  // A typed attachment is read only from the exact sole issued original,
+  // not from the tracker text, a draft, or a similar name.
+  var _typedEdict = _thisTurnPromulgated.length===1 && _thisTurnPromulgated[0];
+  var _typedProof = _typedEdict && typeof TM!=='undefined' && TM.EdictConfirmedIntent?.read(GM,_typedEdict);
+  var _typedGovernance = _typedProof && _typedProof.kind!=='quota' &&
+    TM.Referee?.Civic?.originalDeclaration?.(GM,_typedEdict);
+  var _typedQuota = _typedProof?.kind==='quota' && TM.Referee?.Civic?.examPlaces?.origin(GM,_typedEdict);
+  if (_typedProof && (_typedProof.kind==='quota'?
+      !_typedQuota||JSON.stringify(_typedQuota)!==JSON.stringify(_typedEdict._examPlacesOrigin):!_typedGovernance)) _typedProof=null;
+  function isThisTypedEdict(et){
+    return _typedProof&&et.id===_typedEdict.id&&et.turn===_typedEdict.turn&&et.content===_typedEdict.text&&
+      et.category==='诏书'&&GM._edictTracker.filter(t=>t?.id===et.id).length===1;
+  }
   // 1.15: 跨势力识别——检测诏令目标中的非玩家势力（人/势力名）
   // 若涉及，标记为外交文书·AI 须以外交方式处理（对方可接受/拒绝/敷衍/反击）
   var _playerFac = (P.playerInfo && P.playerInfo.factionName) || '';
@@ -446,6 +459,7 @@ function _endTurn_collectInput(ctx) {
   GM._edictTracker.forEach(function(et) {
     if (et.turn !== GM.turn || et._crossFactionChecked) return;
     et._crossFactionChecked = true;
+    if (isThisTypedEdict(et)) return; // the selected jurisdiction is already verified
     var _targetFacs = [], _targetNpcs = [];
     // 1) 势力名命中
     _allFactions.forEach(function(f) {
@@ -481,10 +495,10 @@ function _endTurn_collectInput(ctx) {
       ? TM.EdictOutcomes.courtRecipients(GM, et) : null;
     // 纯任免诏只向实际任免对象传递告身，提及旧奏不算收件。
 
-    var _remoteTargets = [];
+    var _remoteTargets = [], _explicitDestination = isThisTypedEdict(et);
     (GM.chars||[]).forEach(function(c) {
       if (c.alive === false || c.isPlayer) return;
-      if (c.location && !_isSameLocation(c.location, _capital) && (_court ? _court.indexOf(c.name) >= 0 : et.content.indexOf(c.name) >= 0)) {
+      if (c.location && !_isSameLocation(c.location, _capital) && (_explicitDestination ? _typedProof.kind==='dispatch'&&c.id===_typedProof.toId : _court ? _court.indexOf(c.name) >= 0 : et.content.indexOf(c.name) >= 0)) {
         _remoteTargets.push(c);
       }
     });
@@ -532,7 +546,8 @@ function _endTurn_collectInput(ctx) {
         if (typeof addEB === 'function') addEB('诏令传书', '诏令「' + et.content.slice(0,20) + '…」已遣使致' + ch.name + '（' + toLoc + '）');
       });
       // 实际交驿时封存原信号、目的地和日限；旧信不按事后状态追补。
-      if (_ltType==='formal_edict' && _remoteTargets.length===1 && /^令.{2,6}核查乡学账册。$/.test(et.content)) {
+      if (_ltType==='formal_edict' && _remoteTargets.length===1 &&
+          _thisTurnPromulgated.some(e=>e.id===et.id&&e._governanceOrigin?.kind==='dispatch')) {
         try {
           var _civicProof=typeof TM!=='undefined'&&TM.Referee&&TM.Referee.Civic;
           var _dispatchProof=_civicProof&&_civicProof.edictTransit&&_civicProof.edictTransit.dispatch(GM,et);
@@ -582,7 +597,7 @@ function _endTurn_collectInput(ctx) {
   }
 
   // 从诏令文本中提取结构化操作（记录供AI推演参考，由AI决定执行效果）
-  var allEdictText = [edicts.political, edicts.military, edicts.diplomatic, edicts.economic, edicts.other, edicts.decree].join('\n');
+  var allEdictText = [edicts.political, edicts.military, edicts.diplomatic, edicts.economic, edicts.other, _typedProof ? '' : edicts.decree].join('\n');
 
   // 2.2→2.3: 收集执行管线信息注入AI prompt（不做机械效果，效果完全由AI判断）
   if (typeof processEdictEffects === 'function' && allEdictText.trim()) {
@@ -618,7 +633,13 @@ function _endTurn_collectInput(ctx) {
   }
 
   // 从诏令中提取并存储自定义国策
-  var customPols = extractCustomPolicies(allEdictText);
+  var _typedPolicy = _typedProof && _typedProof.kind==='enact' &&
+    _typedGovernance && edicts.decree===_typedEdict.text &&
+    !['political','military','diplomatic','economic','other'].some(k=>edicts[k]) &&
+    GM._edictTracker.some(t=>isThisTypedEdict(t)&&t.status==='pending'&&t._deliveryStatus==='local');
+  var customPols = _typedPolicy ?
+    [{id:'custom_'+uid(),name:_typedProof.name,category:'general',turn:GM.turn}] :
+    extractCustomPolicies(allEdictText);
   if (customPols.length > 0) applyCustomPolicies(customPols);
   // 只在本次新对象确已入册时留号。旧册重名、并诏、分类栏另有指令均不补挂。
   if (customPols.length===1 && _thisTurnPromulgated.length===1) {

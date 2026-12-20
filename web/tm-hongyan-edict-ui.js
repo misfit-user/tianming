@@ -364,7 +364,7 @@ function _renderPolishedEdict(panel, text, buildingBinding) {
     + '</div>';
 }
 
-function _applyPolishedEdict(mode) {
+function _applyPolishedEdict(mode, confirmedIntent) {
   var ta = _edictEl('edict-polished-text');
   if (!ta) return;
   var text = ta.value.trim();
@@ -378,6 +378,46 @@ function _applyPolishedEdict(mode) {
     if (buildingRefs.errors.length) buildingRefs.refs = []; // 手稿可保留文字，但不携带已失效执行绑定。
   }
 
+  var styleEl = _edictEl('edict-polish-style');
+  var style = styleEl ? styleEl.value : 'elegant';
+  var styleLabel = ({elegant:'\u5178\u96C5', concise:'\u7B80\u6D01', ornate:'\u534E\u4E3D', plain:'\u767D\u8BDD'})[style] || '\u5178\u96C5';
+
+  // 本回合已有几次润色
+  var _curTurn = GM.turn || 0;
+  var _thisTurnPolish = (Array.isArray(GM.edicts) ? GM.edicts : []).filter(function(e) { return e && e.turn === _curTurn && e.source === 'polish'; });
+  var polishVersion = _thisTurnPolish.length + 1;
+
+  var status = mode === 'replace' ? 'promulgated' : 'draft';
+  var rec = {
+    id: 'edict-' + _curTurn + '-' + Date.now() + '-' + polishVersion,
+    buildingOrderRefs: buildingRefs.refs,
+    buildingBindingText: buildingRefs.refs.length ? text : '',
+    turn: _curTurn,
+    time: (typeof getTSText === 'function') ? getTSText(_curTurn) : '',
+    text: text,
+    status: status,
+    source: 'polish',
+    style: style,
+    styleLabel: styleLabel,
+    polishVersion: polishVersion,
+    _chainEffects: []
+  };
+  if (confirmedIntent) {
+    if (status !== 'promulgated' || buildingRefs.refs.length) return false;
+    var attached = window.TM?.EdictConfirmedIntent?.bind(confirmedIntent, rec);
+    if (!attached) return false;
+    rec._confirmedEdictIntent = attached;
+    var civic = window.TM?.Referee?.Civic;
+    if (attached.action.kind === 'quota') {
+      var quota = civic?.examPlaces?.origin(GM,rec);
+      if (!quota) return false;
+      rec._examPlacesOrigin = quota;
+    } else {
+      var governance = civic?.declaration(GM,rec);
+      if (!governance) return false;
+      rec._governanceOrigin = governance;
+    }
+  }
   // 升级 GM.edicts 为结构化数组·兼容老字符串数据
   if (!Array.isArray(GM.edicts)) GM.edicts = [];
   for (var _i = 0; _i < GM.edicts.length; _i++) {
@@ -386,18 +426,7 @@ function _applyPolishedEdict(mode) {
     }
   }
 
-  var styleEl = _edictEl('edict-polish-style');
-  var style = styleEl ? styleEl.value : 'elegant';
-  var styleLabel = ({elegant:'\u5178\u96C5', concise:'\u7B80\u6D01', ornate:'\u534E\u4E3D', plain:'\u767D\u8BDD'})[style] || '\u5178\u96C5';
-
-  // 本回合已有几次润色
-  var _curTurn = GM.turn || 0;
-  var _thisTurnPolish = GM.edicts.filter(function(e) { return e.turn === _curTurn && e.source === 'polish'; });
-  var polishVersion = _thisTurnPolish.length + 1;
-
-  var status;
   if (mode === 'replace') {
-    status = 'promulgated';
     // 同回合之前已颁行的·回落为"诏书手稿"(被后润色稿替代)
     GM.edicts.forEach(function(e) {
       if (e.turn === _curTurn && e.status === 'promulgated') e.status = 'draft';
@@ -421,40 +450,9 @@ function _applyPolishedEdict(mode) {
     }
     toast('\u8BCF\u4E66\u9881\u884C\u5929\u4E0B\u00B7\u4F5C\u4E3A\u4E00\u9053\u8BCF\u4E66\u6574\u4F53\u9881\u884C\u00B7\u5F52\u6863\u8D77\u5C45\u6CE8');
   } else {
-    status = 'draft';
     toast('\u8BCF\u4E66\u5DF2\u7F16\u8BA2\u5165\u6863\u00B7\u672A\u9881\u884C\uFF08\u8BCF\u4E66\u624B\u7A3F\uFF09');
   }
 
-  var rec = {
-    id: 'edict-' + _curTurn + '-' + Date.now() + '-' + polishVersion,
-    buildingOrderRefs: buildingRefs.refs,
-    buildingBindingText: buildingRefs.refs.length ? text : '',
-    turn: _curTurn,
-    time: (typeof getTSText === 'function') ? getTSText(_curTurn) : '',
-    text: text,
-    status: status,
-    source: 'polish',
-    style: style,
-    styleLabel: styleLabel,
-    polishVersion: polishVersion,
-    _chainEffects: []
-  };
-  // 仅此种明列原数、新数的诏令，颁行时留下取士制度的原始归属；不在这里执行或代改旧诏。
-  if (status === 'promulgated' && text.indexOf('诏准下科取士名额由') === 0) {
-    try {
-      var civic = window.TM && TM.Referee && TM.Referee.Civic;
-      var origin = civic && civic.examPlaces && civic.examPlaces.origin(GM, rec);
-      if (origin) rec._examPlacesOrigin = origin;
-    } catch (_) { /* 未取到明证不碍原颁行，只是不准按单笔改额 */ }
-  }
-  // 只给能核对颁行当事人的窄类公开文教诏留原号，不在此代办。
-  if (status === 'promulgated') {
-    try {
-      var governance=window.TM && TM.Referee && TM.Referee.Civic;
-      var issued=governance && governance.declaration && governance.declaration(GM,rec);
-      if (issued) rec._governanceOrigin=issued;
-    } catch (_) { /* 缺证不改原颁行 */ }
-  }
   GM.edicts.push(rec);
 
   // 诏书入起居注（"诏令"分类·即时可见）
@@ -471,6 +469,7 @@ function _applyPolishedEdict(mode) {
 
   _hidePolishedEdict();
   if (typeof renderQiju === 'function') renderQiju();
+  return rec;
 }
 
 

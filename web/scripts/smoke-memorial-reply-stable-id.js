@@ -80,7 +80,7 @@ assert(!threw, '④ 对已移除奏疏批复不抛错(优雅 no-op·待重渲清
 // A named opening document is material for the actual current recipient only;
 // the label does not stage a decision, discover another person's item, or mark read.
 ctx.TM.Referee={Writes:{}};
-for(const f of ['tm-seat.js','tm-political-actions.js','tm-referee-pending.js']){
+for(const f of ['tm-office-holder-state.js','tm-seat.js','tm-political-actions.js','tm-referee-pending.js']){
  vm.runInContext(fs.readFileSync(path.join(ROOT,f),'utf8'),ctx,{filename:f});
 }
 const draft={id:'initial-petition',turn:1,to:'在位者',from:'本朝具名呈者',title:'合成首折',content:'合成首折正文',status:'pending'};
@@ -97,7 +97,7 @@ const subs=new Map();
 ctx.bus={on(e,fn){if(!subs.has(e))subs.set(e,[]);subs.get(e).push(fn);},emit(e){for(const fn of subs.get(e)||[])fn();}};
 ctx.select={perspective(as){return {previewing:!!as};}};
 const source=fs.readFileSync(path.join(ROOT,'ui/adapter/game.js'),'utf8').split('export const game =')[0].replace(/^import .*$/gm,'');
-const app=vm.runInContext('(()=>{'+source+'\nreturn {docket,setViewAs};})()',ctx,{filename:'actual-ui-game-adapter'});
+const app=vm.runInContext('(()=>{'+source+'\nreturn {docket,setViewAs,act};})()',ctx,{filename:'actual-ui-game-adapter'});
 const proof=()=>app.docket.namedOpeningOriginal(draft.id);
 const original=JSON.stringify([G,ctx.P]);
 assert(proof(),'⑤ existing named opening document is independently proved on the true current seat');
@@ -488,6 +488,40 @@ for(const format of ['idb','project']){
 }
 
 
+function checkOrdinaryOfficial(){
+ ctx.GM=JSON.parse(beforeRead);
+ const g=ctx.GM,f=g.facs[0],root=ctx.TM.Referee;
+ const pos={id:'minister-seat',name:'管案官',actualHolders:[{characterId:named.id,name:named.name,appointedTurn:1}]};
+ f.leader=other.name;f.leaderId=other.id;
+ f.officeTree=[{id:'registry',name:'当地署',positions:[pos]}];
+ const authority=ctx.TM.Seat.namedPlayerAuthority(g);
+ assert(authority.seat.channels.pi.scope==='official_docket'&&!authority.ruler,'a live non-ruler is recognized by the original office and seat engines');
+ assert(ctx.TM.Referee.Pending.playerSeat(g).ruler===false,'shared identity does not turn an ordinary office into referee sovereignty');
+ delete ctx.TM.Referee;
+ assert(readState()==='unread'&&D.acknowledgeOpeningRead(offer()),'ordinary named official can acknowledge exact original without any referee runtime');
+ const offerKind=k=>D.offerOpeningRead(draft.id,shown(g.memorials[0]),k);
+ const hold=offerKind('held');
+ pos.expiresTurn=1;
+ assert(!D.acknowledgeOpeningRead(hold,'held')&&readState()===null&&g.memorials[0].status==='pending','loss of office rejects old hold and no longer reveals receipt');
+ delete pos.expiresTurn;
+ assert(D.acknowledgeOpeningRead(offerKind('held'),'held')&&readState()==='held','same original office may explicitly retain the public document');
+ assert(D.acknowledgeOpeningRead(offerKind('reopen'),'reopen')&&readState()==='read','same original office can return the retained original to pending');
+ assert(!g.memorials[0]._commitApplied&&!g.memorials[0]._referredTo&&!g.memorials[0].reply,'read, retain and reopen do not send a disposition');
+ pos.authorityFactionId='elsewhere';assert(!proof(),'same name on another organization’s office tree has no original entitlement');delete pos.authorityFactionId;
+ const sc=g.memorials[0];
+ for(const [key,val] of [['toId',other.id],['private',true],['from','有司']]){
+   const saved=sc[key];
+   sc[key]=val;
+   assert(!proof(),'official cannot use a reassigned, sealed or anonymous original: '+key);
+   if(saved===undefined)delete sc[key];else sc[key]=saved;
+ }
+ f.officeTree=[];
+ assert(ctx.TM.Seat.of(null,g).channels.pi.scope==='household_docket'&&!proof(),'a household docket stays on the old generic workflow, without original office receipts');
+ ctx.TM.Referee=root;
+ ctx.GM=JSON.parse(beforeRead);
+}
+checkOrdinaryOfficial();
+
 async function checkDocketScreen(){
  ctx.GM=JSON.parse(beforeRead);
  ctx.document.addEventListener=()=>{};
@@ -641,6 +675,48 @@ async function checkDocketScreen(){
  await settle(changedPaperOpen);
  assert(screen.opened&&button()&&body()==='等字时正文已换','even without a lifecycle notice the final sheet is the reread live projection, not the font request copy');
  await settle(screen.close());
- ctx.P=profileBefore;
+ ctx.P=profileBefore;ctx.GM=JSON.parse(beforeRead);
+ game.act=app.act;
+ let candidate=other, modal;
+ game.select.referCandidates=()=>candidate?[candidate]:[];
+ ctx.zhou=()=>h('face');
+ ctx.juan=options=>{let done;modal=options;return {closed:new Promise(r=>{done=r;}),close:()=>done()};};
+ prof.docket.verdicts.push(['referred','交部议','选当前承办人']);
+ const refer=()=>tree(root).find(n=>n.tag.startsWith('button.slip')&&n.children.includes('交部议')).props.onclick();
+ const pickRefer=()=>tree(modal.content).find(n=>n.tag==='button.pick-item').props.onclick();
+ D.setDraft(draft.id,'未签转呈');
+ await open();
+ let laterRefer=refer();
+ const oldPaper=ctx.GM.memorials[0];
+ ctx.GM.memorials[0]={...oldPaper,title:'同号另一纸',content:'替换原纸后的正文'};
+ pickRefer();await laterRefer;
+ assert(ctx.GM.memorials[0].status==='pending'&&D.draft(draft.id)==='未签转呈',
+   'real former chooser cannot refer a replaced same-ID paper or remove its saved draft');
+ ctx.GM.memorials[0]=oldPaper;
+ await settle(screen.close());await open();
+ ctx.GM.memorials[0]={...oldPaper};
+ laterRefer=refer();pickRefer();await laterRefer;
+ assert(ctx.GM.memorials[0].status==='pending'&&D.draft(draft.id)==='未签转呈',
+   'signing binds the painted source even if another row with identical visible words arrived before the click');
+ ctx.GM.memorials[0]=oldPaper;
+ await settle(screen.close());await open();
+ laterRefer=refer();
+ candidate=null;pickRefer();await laterRefer;
+ assert(oldPaper.status==='pending'&&D.draft(draft.id)==='未签转呈','candidate losing the normal active list does not receive the paper');
+ candidate=other;
+ laterRefer=refer();
+ app.setViewAs(other.id);app.setViewAs(null);pickRefer();await laterRefer;
+ assert(oldPaper.status==='pending'&&D.draft(draft.id)==='未签转呈','old chooser cannot revive after borrow and return');
+ laterRefer=refer();
+ await settle(screen.close());await open();pickRefer();await laterRefer;
+ assert(oldPaper.status==='pending'&&D.draft(draft.id)==='未签转呈','closed and reopened screen cannot commit a detached chooser');
+ let refused=false;ctx.GM.memorials.push({...oldPaper});
+ try{app.act.memorial(draft.id,'approved');}catch(_){refused=true;}
+ assert(refused&&oldPaper.status==='pending','ordinary core adapter rejects an ambiguous duplicate instead of signing the first row');ctx.GM.memorials.pop();
+ laterRefer=refer();
+ pickRefer();await laterRefer;
+ assert(oldPaper.status==='referred'&&oldPaper._referredTo===other.name&&oldPaper.reply==='未签转呈'&&D.draft(draft.id)==null,
+   'unchanged normal UI referral still records the chosen current recipient and consumes only its own draft');
+ await settle(screen.close());
 }
 checkDocketScreen().then(()=>console.log('\nPASS · ' + A + ' assertions'),err=>{console.error(err);process.exitCode=1;});

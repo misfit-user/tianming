@@ -381,8 +381,8 @@ function openEditorHtml(scnId){
 // pre_endturn 优先：标记存在=上回合 AI 推演崩溃·本回合诏令/批复/对话/调动尚未保存
 // autosave 次之：上回合正常完成的快照
 (function _checkAutoRestore() {
-  var localStorage=globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage;
   try {
+    var localStorage=globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage;
     var preMark = null;
     var preInfo = null;
     try {

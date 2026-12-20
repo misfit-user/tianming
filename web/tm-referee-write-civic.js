@@ -216,9 +216,13 @@
     return {actor:me.id,side:f.id};
   }
   function quotaOrigin(g,e){
-    var m=/^诏准下科取士名额由([1-9]\d{1,3})人调至([1-9]\d{1,3})人。$/.exec(e.text);
-    if (e.status!=='promulgated'||e.turn!==g.turn||!m||m[0]!==e.text) return null;
-    var k=global.P&&global.P.keju,from=Number(m[1]),to=Number(m[2]);
+    var hasIntent=Object.prototype.hasOwnProperty.call(e,'_confirmedEdictIntent');
+    var pick=hasIntent&&TM.EdictConfirmedIntent?.read(g,e);
+    // Legacy editions are read only through an existing _examPlacesOrigin.
+    var m=!hasIntent&&/^诏准下科取士名额由([1-9]\d{1,3})人调至([1-9]\d{1,3})人。$/.exec(e.text);
+    if (e.status!=='promulgated'||e.turn!==g.turn||
+        (hasIntent?pick?.kind!=='quota':!m||m[0]!==e.text)) return null;
+    var k=global.P&&global.P.keju,from=hasIntent?pick.from:Number(m[1]),to=hasIntent?pick.to:Number(m[2]);
     if (!obj(k)||k.enabled!==true||k.currentExam!=null||k.currentEnke!=null||k.quotaPerExam!==from||
         !validQuota(from)||!validQuota(to)||from===to||g._savedKeju!=null||
         k._quotaBaseline!=null&&!(Number.isFinite(k._quotaBaseline)&&k._quotaBaseline>=50&&k._quotaBaseline<=1500)||
@@ -231,7 +235,7 @@
       return fail('须备颁行原诏、起居注和送达册');
     var rows=g.edicts.filter(function(x){return x.id===id;}),e=rows[0];
     if (rows.length!==1||!only(e,['id','buildingOrderRefs','buildingBindingText','turn','time','text','status',
-        'source','style','styleLabel','polishVersion','_chainEffects','_examPlacesOrigin'])||
+        'source','style','styleLabel','polishVersion','_chainEffects','_examPlacesOrigin','_confirmedEdictIntent'])||
         id.split('-')[1]!==String(g.turn)||e.source!=='polish'||!line(e.time,80)||!turn(e.polishVersion)||
         id.split('-')[3]!==String(e.polishVersion)||!['典雅','简洁','华丽','白话'].includes(e.styleLabel)||
         json(e._chainEffects)!=='[]'||json(e.buildingOrderRefs)!=='[]'||e.buildingBindingText!==''||

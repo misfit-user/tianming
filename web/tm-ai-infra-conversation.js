@@ -46,6 +46,9 @@
   function endpoint(cfg) {
     var raw = str(cfg.url).trim(), u;
     try { u = new URL(raw); } catch (_) { throw failure('config', 'API地址未配置'); }
+    if ((u.protocol !== 'https:' && u.protocol !== 'http:') || u.username || u.password || u.hash) {
+      throw failure('config', 'API地址格式不安全（仅支持 http/https，且不可内嵌账密或片段）');
+    }
     var host = u.hostname.toLowerCase(), path = u.pathname.replace(/\/+$/, '');
     var model = str(cfg.model).replace(/^models\//, '');
     var wire = 'openai';
@@ -648,8 +651,10 @@
         } else throw e;
       }
       // 中转收了工具清单却没交给模型：模型把调用写成了文字。没走通过原生的，改走文字协议重发这一轮
+      // 若模型已明确拒答、截断或工具格式畸形，直接按对应错误返回，不白切文字协议重试。
       var spent = null;
-      if (transport === 'native' && !switched && !parsed.calls.length && !provenNative(conversation) && (conversation.tools || []).length && looksLikeTextToolCall(parsed.text, names)) {
+      if (transport === 'native' && !switched && !parsed.refused && !parsed.truncated && !parsed.malformed &&
+          !parsed.calls.length && !provenNative(conversation) && (conversation.tools || []).length && looksLikeTextToolCall(parsed.text, names)) {
         spent = usageOf(parsed.usage);
         recordUsage(rawUsage(wire, parsed.data), spent, opts.id);
         switched = { from: 'native', reason: 'tools-ignored' };

@@ -3976,8 +3976,8 @@
     },
     {
       "path": "startup-script-phases.json",
-      "sha256": "03d01f3238e6679d0213c9c833985d724820793a330f03cde304fce7b72a9da3",
-      "size": 419336
+      "sha256": "238a19b5d6274df161857e6a068d18697013c3c52d39f9ea7277bc810fe5ace2",
+      "size": 419384
     },
     {
       "path": "styles.css",
@@ -4026,8 +4026,8 @@
     },
     {
       "path": "tm-ai-infra-conversation.js",
-      "sha256": "fbcc839e0cca4710a9368303bcad28bbaf097bc34bf46bd66b32a04069a289e1",
-      "size": 44869
+      "sha256": "084e449c9578eac62d54822386125cd1f0d6005fd8e4c10292cdb5bd1878b3ce",
+      "size": 45292
     },
     {
       "path": "tm-ai-infra-json.js",
@@ -4871,8 +4871,8 @@
     },
     {
       "path": "tm-faction-diplomacy.js",
-      "sha256": "6bb6e00ee2be1ce0fe147d1e95986e407ec23f40d94f02e4f7dcb88814156188",
-      "size": 30698
+      "sha256": "7a459e4af3ae7432649ebfd81a91c1636b8e7dc8f22b7820c5e48b6da1dc9e97",
+      "size": 34326
     },
     {
       "path": "tm-faction-goal-stack.js",
@@ -5326,8 +5326,8 @@
     },
     {
       "path": "tm-keju-runtime.js",
-      "sha256": "a6ea0e4e81697fb4e0aaa3df2adf6febb56cb945f6bb049ebfdb7067c1773033",
-      "size": 128207
+      "sha256": "cc05f9a4a6a4ba1c8a2fc117e193e4c3f73a3e027d1499b6787f7a06e33db594",
+      "size": 129318
     },
     {
       "path": "tm-keju-scandal.js",
@@ -5791,8 +5791,8 @@
     },
     {
       "path": "tm-office-holder-state.js",
-      "sha256": "5f699572d18af0449fd0a46d1e8e6d33b67d75731ee12e65b48039b120610897",
-      "size": 10167
+      "sha256": "4dcfc762d511315237c3a8a91ad7ee54d0c23a4e671d65447a0b55a4d1f49c9f",
+      "size": 10663
     },
     {
       "path": "tm-office-panel.js",
@@ -5826,8 +5826,8 @@
     },
     {
       "path": "tm-office-system.js",
-      "sha256": "baeb315ea7cb584fd4c4d6c30bb7471c07313e8ee606d859d8ab4e34fe6c593b",
-      "size": 129171
+      "sha256": "bcd9294d8cc5b50fcb84fb54b1f4a656b46345e972c8a0cc8d279cf5db589d27",
+      "size": 132676
     },
     {
       "path": "tm-office-tenure.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "fcbb93d9f3f43f3ef41bdb92cc90bf95041b832997ce31b6ddf609afbf578d22",
+      "sha256": "da8143dc659ed4293fce7d7f7dde28ab929db1de051bfa4c980dbb27a6a1c51e",
       "size": 180101
     },
     {

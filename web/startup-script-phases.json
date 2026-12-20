@@ -3085,6 +3085,7 @@
         "_offDeptCompatible",
         "_offDeptStats",
         "_offDeptTokens",
+        "_offDiscardAmbiguousAppointmentProof",
         "_offDismissCharacter",
         "_offDismissPerson",
         "_offExactPlayerSeat",

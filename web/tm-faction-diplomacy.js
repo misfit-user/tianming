@@ -88,17 +88,24 @@
     if(!Array.isArray(g._pendingFactionProposalsToPlayer))g._pendingFactionProposalsToPlayer=[];
     if(!g._pendingFactionProposalsToPlayer.some(function(x){return x.id===p.id;}))g._pendingFactionProposalsToPlayer.push({id:p.id,proposalRef:p.id,toId:p.toId});
   }
-  function deliver(p,m,to){
+  function deliver(p,m,to,notice){
     m.deliveredTurn=G().turn;p.knowledge[to.id]=Math.max(p.knowledge[to.id]||0,m.version);
     if(!p.knownState)p.knownState={};var known=p.knownState[to.id];
     if(!known||m.version>known.version||m.version===known.version&&m.history>=known.history)p.knownState[to.id]={version:m.version,status:m.state==='in_transit'?'pending':m.state,history:m.history,turn:G().turn,needsResponse:m.state!=='accepted'&&['proposal','private_suggestion','counter','signed_draft','handoff','replanned_draft'].indexOf(m.kind)>=0};
     if(!terminal(p)&&m.version===p.version)p.status=p.status==='draft'?'draft':'pending';
-    remember(to,m,p,'收到'+(person(m.fromId)&&person(m.fromId).name||'使者')+'关于'+TYPE_CN[p.type]+'的第'+m.version+'版文书：'+version(p,m.version).terms.text);
-    if(P().controlled(to,G()))audience(p,m);
+    var sender=person(m.fromId)?.name||'使者';
+    if(notice){
+      // This is an acknowledgement to the named author, not a fresh offer
+      // or a broadcast of the original private terms.
+      remember(to,m,p,'收到'+sender+'递来的原互不侵犯约生效回告。');
+    }else{
+      remember(to,m,p,'收到'+sender+'关于'+TYPE_CN[p.type]+'的第'+m.version+'版文书：'+version(p,m.version).terms.text);
+      if(P().controlled(to,G()))audience(p,m);
+    }
   }
   function advance(){
     if(!P()||!G())return;all().forEach(function(p){if(p.schemaVersion!==2)return;
-      A(p.messages).forEach(function(m){if(m.deliveredTurn!=null||m.deliveryTurn>G().turn)return;var to=person(m.toId);
+      A(p.messages).forEach(function(m){if(m.deliveredTurn!=null||m.deliveryTurn>G().turn||m._nativeDiplomaticOutcome===true)return;var to=person(m.toId);
         if(P().live(to))deliver(p,m,to);
       });
     });refreshCaches(G());
@@ -179,9 +186,39 @@
        A(g._pendingAudiences).some(q=>q?._diplomacyMessageId===root.m.id))return null;
     return {p,m:root.m,to,review:d};
   }
+  function nativeOutcomeDue(g,p){
+    if(p?.status!=='accepted'||!p.treatyId||A(p.messages).length!==2)return null;
+    var root=nativeFirstBasis(g,p),m=p.messages[1],e=A(p.history).at(-1);
+    if(!root||m?._nativeDiplomaticOutcome!==true)return null;
+    var s=root.s,proof=P().signature(root.v.terms),as=signed(p,s.from),bs=signed(p,s.to),id=e?.actionId;
+    if(!id||e.id!==id||e.kind!=='effective'||e.actorId!==s.recipient||e.organizationId!==s.to||e.version!==1||
+       e.termsSignature!==proof||e.treatyId!==p.treatyId||e.turn!==p.effectiveTurn||
+       !Number.isSafeInteger(e.turn)||!Number.isSafeInteger(root.m.deliveredTurn)||root.m.deliveredTurn<root.m.deliveryTurn||
+       e.turn<root.m.deliveredTurn||A(p.decisions).length!==2||
+       as?.actorId!==s.author||as.actionId!==s.action||as.termsSignature!==proof||
+       bs?.actorId!==s.recipient||bs.actionId!==id||bs.termsSignature!==proof||
+       !m.id||m.proposalId!==p.id||m.kind!=='effective'||m.state!=='accepted'||m.version!==1||
+       m.fromId!==s.recipient||m.toId!==s.author||m.history!==p.history.length||
+       m.sentTurn!==e.turn||m.deliveryTurn!==e.turn+1||p.nextTurn!==m.deliveryTurn||
+       m.deliveredTurn!==null||g.turn<m.deliveryTurn||p.recipientId!==s.author||p.knowledge?.[s.author]!==1||
+       all(g).some(x=>A(x.messages).filter(row=>row?.id===m.id).length>(x===p?1:0)))return null;
+    var candidates=A(g.treaties).filter(t=>t?.id===p.treatyId||t?.proposalId===p.id&&t.proposalVersion===1),t=candidates[0];
+    var r=g._npcActionState?.receipts?.[JSON.stringify([id,'execute'])]?.result,refs=A(r?.operationRefs),ref=refs[0];
+    if(candidates.length!==1||t.id!==p.treatyId||t.proposalId!==p.id||t.proposalVersion!==1||t.type!==p.type||
+       t.sourceStatus!=='verified_decision'||t.fromId!==s.from||t.toId!==s.to||t.sourceActionId!==id||
+       t.startTurn!==e.turn||t.effectiveTurn!==e.turn||t.termsSignature!==proof||P().signature(t.terms)!==proof||
+       P().signature(t.signatures)!==P().signature([as,bs])||
+       P().signature(A(t.parties).map(x=>x?.id))!==P().signature([s.from,s.to])||
+       global.TreatySystem?.isActive?.(t,g)!==true||
+       r?.schemaVersion!==2||r.turn!==e.turn||r.actorId!==s.recipient||r.actionId!==id||
+       r.phase!=='execute'||r.behaviorType!=='diplomacy'||r.outcome!=='completed'||
+       refs.length!==1||ref?.kind!=='treaty'||ref.id!==t.id||ref.proposalId!==p.id||ref.version!==1)return null;
+    var to=person(s.author,g),seat=nativeDiplomaticSeat(to,fac({id:s.from},g),p.type);
+    return seat&&P().signature(seat)===P().signature(s.source)?{p,m,to,notice:true}:null;
+  }
   function advanceNativeMonth(g,token){
     if(g!==G()||TM.Clock?.ownsNativeDiplomacyMonth?.(g,token)!==true)return 0;
-    var due=all(g).map(p=>nativeFirstDue(g,p)||nativeReviewDue(g,p)).filter(Boolean);
+    var due=all(g).map(p=>p.status==='accepted'?nativeOutcomeDue(g,p):nativeFirstDue(g,p)||nativeReviewDue(g,p)).filter(Boolean);
     if(!due.length)return 0;
     var result=TM.AIChange?.WriteGuards?.runAtomicMutation?.(function(){
       for(var x of due){
@@ -189,7 +226,7 @@
           var known=x.p.knownState[x.to.id];
           known.turn=g.turn;known.needsResponse=true;
           audience(x.p,x.m,x.review.action);
-        }else deliver(x.p,x.m,x.to);
+        }else deliver(x.p,x.m,x.to,x.notice);
       }
       return {ok:true};
     });
@@ -212,7 +249,7 @@
     return result('submitted',negotiating?'提案已签发，等待实际送达与对方决定':'私人建议已送交有权代表，尚无国家签署',
       [{kind:'diplomacy_step',id:d.actionId,proposalId:p.id,version:p.version}],{proposalId:p.id,proposalVersion:p.version});
   }
-  function lodge(p,d){
+  function lodge(p,d,scope){
     var a=fac({id:p.fromId}),b=fac({id:p.toId}),v=version(p),prior=A(G().treaties).find(function(t){return t.proposalId===p.id&&t.proposalVersion===p.version;});
     if(prior)return result('failed','treaty_already_exists_without_action_receipt');
     var sa=signed(p,a.id),sb=signed(p,b.id),sig=P().signature(v.terms);
@@ -231,7 +268,11 @@
     p.obligations=copy(v.terms.obligations).map(function(o,i){return Object.assign({},o,{id:p.id+':obligation:'+i,status:'unfulfilled'});});
     entry(p,d,'effective',{treatyId:treaty.id});
     var otherOrg=fac({id:d.organizationId===p.fromId?p.toId:p.fromId}),receiver=representative(otherOrg);
-    enqueue(p,person(d.actorId),receiver,'effective');
+    var notice=enqueue(p,person(d.actorId),receiver,'effective'),n=p._nativeFirstDiplomaticProposal;
+    // Hold the named original return on its real route. The marker reserves
+    // the route only; the next month still has to verify the signed originals.
+    if(n&&scope?.message===n.message&&notice.toId===n.author&&notice.deliveryTurn===G().turn+1)
+      notice._nativeDiplomaticOutcome=true;
     log({id:d.actionId,kind:'effective',turn:G().turn,fromId:p.fromId,toId:p.toId,type:p.type,proposalId:p.id,treatyId:treaty.id,sourceKind:'verified_result'});
     return result('completed','双方当前条款已生效；约定的资源义务另待实际履行',[{kind:'treaty',id:treaty.id,proposalId:p.id,version:p.version}],{proposalId:p.id,treatyId:treaty.id,unfulfilledObligations:p.obligations.length});
   }
@@ -274,7 +315,7 @@
       p.knowledge[ch.id]=p.version;p.recipientOrganizationId=other.id;p.status='in_transit';consent(p,ch,org,d);entry(p,d,'counter');enqueue(p,ch,representative(other),'counter');
     }else if(choice==='accept'||choice==='approve'){
       if(!consent(p,ch,org,d))return result('blocked','final_signature_authority_required');
-      if(signed(p,p.fromId)&&signed(p,p.toId))return lodge(p,d);
+      if(signed(p,p.fromId)&&signed(p,p.toId))return lodge(p,d,scope);
       var ownRule=councilRole(ch,org,Object.assign({},d,{treatyType:p.type})),next=!signed(p,org.id)&&ownRule&&nextCouncilMember(p,org,ownRule.collectiveRule);
       p.status='in_transit';p.recipientOrganizationId=next?org.id:other.id;entry(p,d,next?'vote':'sign');enqueue(p,ch,next||representative(other,null,true),'signed_draft');
     }else return result('blocked','explicit_response_required');

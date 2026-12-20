@@ -1616,7 +1616,8 @@ async function nativeDiplomaticArrival(c,mode,read,unexpected){
  assert(B.authority(author(),{organizationId:'fb',actingPositionId:'external-seat'},'diplomacy.negotiate'));
  assert(B.authority(recipient(),{organizationId:'fa',actingPositionId:'local-seat'},'diplomacy.decide'));
  const terms='互通书札，议定互不侵犯，不附任何钱粮交付。';
- const sent=D.recordProposals(org('fb'),[{type:'nonaggression',toFactionId:'fa',recipientId:'player',terms}],g.turn,
+ const sent=D.recordProposals(org('fb'),[{type:'nonaggression',toFactionId:'fa',recipientId:'player',terms,
+   ...(mode.endsWith('-notice-expired')?{durationTurns:1}:{})}],g.turn,
    {binding:B.bind(org('fb'),author().id,{actingPositionId:'external-seat',sourceId:'authored-native-diplomatic-letter'})});
  assert.equal(sent.recorded,1,JSON.stringify(sent));const id=sent.results[0].proposalId;
  const deferred=mode.includes('-defer'),playingAudience=mode.includes('-audience'),alternate='第二件正式文书，约定先互通来函，条目另议。';
@@ -1781,6 +1782,8 @@ async function nativeDiplomaticArrival(c,mode,read,unexpected){
    assert.equal(current().treaties.filter(x=>x.proposalId===id).length,1);
    assert((await K.stepDay(current(),{silent:true,hasKey:false})).ok);
    assert(!rows().length);assert.equal(unexpected(),0);
+   if(mode.includes('-notice'))
+     return checkNativeDiplomaticNotice(c,mode,read,unexpected,{id,author,p,org,treaty});
    return console.log('PASS actual NewUI defers and later signs exactly one reconsidered original, without redelivery',mode);
  }
  if(playingAudience){
@@ -1825,6 +1828,66 @@ async function nativeDiplomaticArrival(c,mode,read,unexpected){
  assert.equal(rows().length,1);assert.equal(p().decisions.length,1);assert(!treaty());assert.equal(unexpected(),0);
  assert((await read())[1].gameState.GM.facs.some(f=>f._incomingProposals?.some(p=>p.id===id)));
  return console.log('PASS authentic peaceful diplomatic letter arrives once through the actual month and ordinary NewUI',mode);
+}
+async function checkNativeDiplomaticNotice(c,mode,read,unexpected,{id,author,p,org,treaty}){
+ const {FactionDiplomacy:D,Clock:K,SimTime:T}=c.TM,actual=()=>c.GM;
+ const returned=()=>p().messages.find(r=>r.kind==='effective'),seen=()=>D.inputView(author(),org('fb')).find(x=>x.id===id);
+ const packet=returned(),seal=treaty(),end=p().history.at(-1);
+ const source=packet?.id,original=seal?.id,action=end.actionId;
+ const notes=()=>[...(author()._memory||[]),...(author()._memArchive||[])].filter(n=>n.sourceId===source);
+ assert(packet?.toId===author().id&&packet.fromId==='player'&&packet.deliveryTurn===4);
+ assert.equal(T.now(actual()),61);assert.equal(packet.deliveredTurn,null);
+ assert.equal(seen().status,'in_transit');assert(!notes().length);
+ const lost=mode.endsWith('-notice-receipt-lost'),left=mode.endsWith('-notice-office'),
+   copy=mode.endsWith('-notice-copy'),expired=mode.endsWith('-notice-expired'),changed=mode.endsWith('-notice-altered'),
+   bad=lost||left||copy||expired||changed;
+ if(lost)delete actual()._npcActionState.receipts[JSON.stringify([action,'execute'])];
+ if(changed)treaty().terms.text='旧档里另一份文字，不是同时双签的那一份。';
+ if(left)c.TM.OfficeHolderState.position(actual(),{organizationId:'fb',positionId:'external-seat'}).pos.enabled=false;
+ if(copy){
+   const [,slot]=await read(),file=JSON.stringify({gameState:slot.gameState});
+   c.FileReader=class{readAsText(){this.onload({target:{result:file}});}};
+   assert(await c.SaveManager.importSave({},2));assert(await c.SaveManager.loadFromSlot(2));
+   assert(!p()._nativeFirstDiplomaticProposal);
+ }
+ for(let day=T.now(actual())+1;day<90;day++){
+   assert((await K.stepDay(actual(),{silent:true,hasKey:false})).ok,'original notice travel day '+day);
+   assert.equal(T.now(actual()),day);assert.equal(returned().deliveredTurn,null);
+   assert.equal(seen().status,'in_transit');assert(!notes().length);
+ }
+ if(mode.endsWith('-notice-retry')){
+   const tail=c._tmRunEndTurnDeterministicTail;
+   c._tmRunEndTurnDeterministicTail=async function(...args){
+     await tail.apply(this,args);throw Error('fixed temporary original notice settlement failure');
+   };
+   const failed=await K.stepDay(actual(),{silent:true,hasKey:false,fromTimer:true});
+   c._tmRunEndTurnDeterministicTail=tail;
+   assert(!failed.ok||!failed.monthlyRan);assert.equal(T.now(actual()),90);assert.equal(actual().turn,3);
+   assert.equal(returned().deliveredTurn,null);assert.equal(seen().status,'in_transit');assert(!notes().length);
+ }
+ const month=await K.stepDay(actual(),{silent:true,hasKey:false});
+ assert(month.ok&&month.monthlyRan);assert.equal(T.now(actual()),90);assert.equal(actual().turn,4);
+ assert.equal(treaty().id,original);assert.equal(treaty().sourceActionId,action);
+ assert.equal(p().decisions.length,2);assert.equal(p().history.filter(e=>e.kind==='effective').length,1);
+ assert.equal(actual().treaties.filter(x=>x.proposalId===id).length,1);
+ assert.equal(returned().id,source);assert(!actual()._pendingAudiences?.some(q=>q._diplomacyMessageId===source));
+ if(bad){
+   assert.equal(returned().deliveredTurn,null);assert.notEqual(seen().status,'accepted');assert(!notes().length);
+   if(expired)assert(!c.TreatySystem.isActive(treaty(),actual()));
+   D.advance();assert.equal(returned().deliveredTurn,null,'legacy delivery cannot turn an unverified original into a notice');
+   assert.equal(unexpected(),0);
+   return console.log('PASS only a valid original same-seat and still-effective notice can arrive',mode);
+ }
+ assert.equal(returned().deliveredTurn,4,'real next month supplies the already signed original fact to the receiving NPC');
+ assert.equal(seen().status,'accepted');assert.equal(notes().length,1);
+ assert.match(notes()[0].event,/原互不侵犯约生效回告/);assert(!notes()[0].event.includes(p().terms));
+ assert(notes()[0].sourceRefs.some(ref=>ref.id===source&&ref.proposalId===id));
+ assert(await c.SaveManager.saveToSlot(0,'双签原约具名回告已达'));assert(await c.SaveManager.loadFromSlot(0));
+ assert.equal(returned().deliveredTurn,4);assert.equal(seen().status,'accepted');assert.equal(notes().length,1);
+ assert((await K.stepDay(actual(),{silent:true,hasKey:false})).ok);
+ D.advance();assert.equal(notes().length,1);assert.equal(actual().treaties.filter(x=>x.proposalId===id).length,1);
+ assert.equal(unexpected(),0);
+ return console.log('PASS genuine next month reports one already effective agreement to the original named NPC',mode);
 }
 async function run(mode){
  const disk=fixture({promptWriteReads:true}),snapshotDisk=fixture();

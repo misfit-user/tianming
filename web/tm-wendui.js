@@ -864,7 +864,10 @@ function _wdEnvoyDecision(kind) {
     ch._pendingEnvoyDisposition=kind;
     if(typeof toast==='function')toast(receipt.reason);
     if(ch._negotiationId&&TM.Negotiation&&kind!=='temporize')TM.Negotiation.resolve(ch._negotiationId,kind==='accept'?'accepted':'rejected');
-    if(typeof closeWenduiModal==='function')setTimeout(closeWenduiModal,600);
+    var _closeWorld = GM, _closeSession = _wdSessionEpoch;
+    if(typeof closeWenduiModal==='function')setTimeout(function(){
+      if(GM===_closeWorld&&_wdSessionEpoch===_closeSession&&GM.wenduiTarget===name)closeWenduiModal();
+    },600);
     return;
   }
   var _ng = (ch._negotiationId != null && typeof window !== 'undefined' && window.TM && window.TM.Negotiation && window.TM.Negotiation.get) ? window.TM.Negotiation.get(ch._negotiationId) : null;
@@ -907,7 +910,10 @@ function _wdEnvoyDecision(kind) {
   var chatEl = _$('wd-modal-chat');
   if (chatEl) { var d = document.createElement('div'); d.style.cssText = 'text-align:center;font-size:0.72rem;color:var(--gold-400);padding:4px;'; d.textContent = '（' + L + '：' + desc + '·' + fac + '邦交' + (relDelta >= 0 ? '+' : '') + relDelta + '）'; chatEl.appendChild(d); chatEl.scrollTop = chatEl.scrollHeight; }
   if (typeof toast === 'function') toast(L + '·' + fac + '邦交' + (relDelta >= 0 ? '+' : '') + relDelta);
-  if (typeof closeWenduiModal === 'function') setTimeout(closeWenduiModal, 600);
+  var _closeWorld2 = GM, _closeSession2 = _wdSessionEpoch;
+  if (typeof closeWenduiModal === 'function') setTimeout(function(){
+    if (GM === _closeWorld2 && _wdSessionEpoch === _closeSession2 && GM.wenduiTarget === name) closeWenduiModal();
+  }, 600);
 }
 // 批己·议和(peace)据当前台面 offer 走边患子系统结算（专线·不走通用邦交效果表）。
 //   民变的招抚(pacify)会话原由旧民变演绎层开、在这里准奏/驳回；11-21 删旧时连演绎层一起删了——民变的招抚走诏令、由推演判
@@ -943,7 +949,10 @@ function _wdSettleNegotiation(kind, ch, fac, ng, playerFac) {
   if (typeof toast === 'function') toast(msg);
   if (keepOpen) return;   // 抚局未成/羁縻→不关窗·可续议或回价
   ch._pendingEnvoyDisposition = kind;
-  if (typeof closeWenduiModal === 'function') setTimeout(closeWenduiModal, 600);
+  var _closeWorld3 = GM, _closeSession3 = _wdSessionEpoch, _closeTarget3 = GM.wenduiTarget;
+  if (typeof closeWenduiModal === 'function') setTimeout(function(){
+    if (GM === _closeWorld3 && _wdSessionEpoch === _closeSession3 && GM.wenduiTarget === _closeTarget3) closeWenduiModal();
+  }, 600);
 }
 // 批己·回价续谈：递还价条款(+可选加银)→playerCounter·势力提议另回写「还价」供其 decideFor 续演
 function _wdEnvoyCounter() {

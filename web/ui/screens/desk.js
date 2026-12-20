@@ -128,6 +128,9 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   tiao(time.querySelector('.date'), dateNote);
   tiao(li, dateNote);
   const inferNote = () => {
+    if (!per.previewing && game.dailyMeeting?.pending()) {
+      return { title: '现场待答', text: '按已到场的原约见亲自作答，无需连接 AI。' };
+    }
     const cs = game.clock.state();
     if (!cs.enabled) return { title: '推演', text: '交出本期所拟，推演天下之变。' };
     const sc = cs.inferenceScale || {};
@@ -880,7 +883,8 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     time.update({
       era: eraText, year: date.year, month: date.month, day: date.day,
       speed: cs.speed, speedEnabled: cs.enabled && !per.previewing,
-      settling: date.busy, monthlySettling: cs.settling
+      settling: date.busy, monthlySettling: cs.settling,
+      label: !per.previewing && game.dailyMeeting?.pending() ? '现场待答' : '推演'
     });
     li.update({ era: eraText, year: date.year, month: date.month, day: date.day, term: date.term, phenology: date.phenology });
     return date;
@@ -918,7 +922,9 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
         const first = Array.isArray(r.items) && r.items[0];
         return first ? `「${first.title || '要事'}」已到，时钟已暂停` : '要事到达，时钟已暂停';
       }
-      return '现场约见待答，时钟已暂停';
+      return game.dailyMeeting?.pending()
+        ? '现场约见待答，时钟已暂停。点「现场待答」处理原件，无需密钥。'
+        : '现场约见待答，时钟已暂停';
     }
     if (r.kind === 'deadline') {
       const first = Array.isArray(r.detail) && r.detail[0];
@@ -1280,11 +1286,49 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     marks.refresh();
   }
 
+  function openLocalMeetingTurn(offer, onDone) {
+    if (!offer || !offer.meeting || typeof offer.current !== 'function' || !offer.current()) return false;
+    const m = offer.meeting;
+    const actions = m.choices.map((c) => ({
+      label: c.label,
+      onclick: ({ close }) => {
+        if (!offer.current()) {
+          close('stale');
+          bus.emit('kernel:toast', { text: '此现场约见状态已有变化，请重新查看。' });
+          onDone?.();
+          return;
+        }
+        const res = offer.submit(c.value);
+        close(res && res.ok ? 'ok' : 'blocked');
+        if (res && res.message) bus.emit('kernel:toast', { text: res.message });
+        onDone?.();
+      }
+    }));
+    let offs = [];
+    const modal = juan({
+      title: '现场约见',
+      note: `${m.other} · ${m.place}`,
+      width: '36rem',
+      content: h('div', { style: { lineHeight: 1.9 } },
+        h('p', { style: { margin: 0, font: '400 var(--fs-5) var(--f-title)', letterSpacing: '.08em' } }, m.topic),
+        m.question ? h('p', { style: { margin: '.5rem 0 0' } }, m.question) : null,
+        m.heard ? h('blockquote', { style: { margin: '.75rem 0 0', padding: '.5rem .75rem', borderLeft: '2px solid var(--gold-dim, var(--ink-faint))', whiteSpace: 'pre-wrap' } }, `对方现场发言：${m.heard}`) : null,
+        h('p', { style: { margin: '.65rem 0 0', color: 'var(--ink-faint)', fontSize: 'var(--fs-2)' } }, '按已到场的原约见亲自作答，提交后继续按正式时间推进，无需连接 AI。')),
+      actions,
+      onclose: () => { offs.forEach((off) => off()); }
+    });
+    const checkAlive = () => { if (!modal.closing && !offer.current()) modal.close('stale'); };
+    offs = ['view:changed', 'game:entered', 'game:left', 'game:changed'].map((ev) => bus.on(ev, checkAlive));
+    return true;
+  }
+
   // ---------- 推演（过回合 / 即时时钟随时推演） ----------
   function confirmAdvance() {
     if (readOnly()) return;
     if (openRehearsalTurn(game,refresh,()=>{ if (!readOnly()) issues.open(); },
       idx=>{ if (!readOnly()) annals(idx); })) return;
+    const meeting = game.dailyMeeting?.offer();
+    if (meeting && openLocalMeetingTurn(meeting, refresh)) return;
     const d = game.select.date();
     const cs = game.clock.state();
     const t = prof.ling;

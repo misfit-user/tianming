@@ -198,6 +198,8 @@ function _yq2_phaseQuestion() {
 }
 
 async function _yq2_startRoundQuery() {
+  var live = typeof _cyInterjectScope === 'function' ? _cyInterjectScope('yuqian') : function(){ return !!(CY && CY._yq2); };
+  if (!live() || !CY._yq2) return;
   CY._yq2.currentPhase = 'roundQuery';
   var footer = _$('cy-footer');
   footer.innerHTML = '<div style="text-align:center;color:var(--color-foreground-muted);font-size:0.72rem;padding:0.4rem;">心腹依次直言……（可在下方输入框插言或打断）</div>';
@@ -216,14 +218,16 @@ async function _yq2_startRoundQuery() {
         CY._yq2._transcript += '\n皇帝：' + _pl;
         // 令心腹应答皇帝插言(治御前只塞 transcript 无人回应)·智能选人·秘议不入纪事
         try { await _cyInterjectRespond(_pl, { kind: 'yuqian', topic: CY._yq2.topic, attendees: CY._yq2.advisors, lastSpeaker: CY._yq2._lastSpeaker, round: _rd, noJishi: CY._yq2.record === 'secret' }); } catch(e){try{window.TM&&TM.errors&&TM.errors.captureSilent(e,'tm-chaoyi-keju');}catch(_){}}
+        if (!live()) return;
       }
       var nm = CY._yq2.advisors[i];
       await _yq2_oneAdvisorSpeak(nm, _rd);
+      if (!live()) return;
     }
     if (CY._abortChaoyi) { CY._abortChaoyi=false; break; }
   }
 
-  _yq2_offerFollowUp();
+  if (live()) _yq2_offerFollowUp();
 }
 
 async function _yq2_oneAdvisorSpeak(name, roundNum) {

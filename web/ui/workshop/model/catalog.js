@@ -59,13 +59,15 @@ export const CHAPTERS = Object.freeze([
 ]);
 
 export const MISC = Object.freeze({ id: 'misc', short: '杂项', title: '杂项 · 未归章的字段', note: '剧本里有、九章里没有的键：原样保留，照样能改', keys: Object.freeze([]) });
+// 总览：开卷落脚的一页（能否开局、主角、体检、试读），不占任何键
+export const GLANCE = Object.freeze({ id: 'glance', short: '总览', title: '总览 · 能否开局', note: '开局要件、主角、运行体检与开场试读', keys: Object.freeze([]) });
 
 const CHAPTER_BY_KEY = new Map();
 for (const c of CHAPTERS) for (const k of c.keys) CHAPTER_BY_KEY.set(k, c.id);
 const SURFACE_BY_FIELD = new Map(FIELD_SURFACES.map((s) => [s.field, s]));
 
 export function chapterById(id) {
-  return CHAPTERS.find((c) => c.id === id) || (id === 'misc' ? MISC : null);
+  return CHAPTERS.find((c) => c.id === id) || (id === 'misc' ? MISC : id === 'glance' ? GLANCE : null);
 }
 
 // 某顶层键归哪一章：先看分章，再看运行时规格，都没有归杂项
@@ -217,12 +219,13 @@ export function newId(prefix, used = new Set()) {
   }
 }
 
+const ID_KEYED = new Set(['characters', 'factions', 'events', 'variables', 'parties', 'classes', 'families', 'items']);
 function idPrefixOf(list, topKey) {
   for (const it of list) {
     const m = it && typeof it.id === 'string' && it.id.match(/^([A-Za-z]+_)/);
     if (m) return m[1];
   }
-  return { characters: 'char_', factions: 'fac_', events: 'evt_', variables: 'var_', parties: 'party_', classes: 'cls_' }[topKey] || 'ws_';
+  return { characters: 'char_', factions: 'fac_', events: 'evt_', variables: 'var_', parties: 'party_', classes: 'cls_', families: 'fam_', items: 'item_' }[topKey] || 'ws_';
 }
 
 export function newEntity(topKey, list, sc) {
@@ -232,7 +235,8 @@ export function newEntity(topKey, list, sc) {
   const sample = rows[0];
   if (sample) for (const k of Object.keys(sample)) out[k] = blankLike(sample[k]);
   if ('name' in out || !sample) out.name = '新' + noun;
-  if (sample && 'id' in sample) out.id = newId(idPrefixOf(rows, topKey), new Set(rows.map((r) => r.id)));
+  // 有 id 的列给新 id；列是空的，凭编号认的几类（人物、势力……开局契约认人认势力凭编号）也给
+  if (sample ? 'id' in sample : ID_KEYED.has(topKey)) out.id = newId(idPrefixOf(rows, topKey), new Set(rows.map((r) => r.id)));
   if (sample && 'sid' in sample) out.sid = str(sc && sc.id) || str(sample.sid);
   if (topKey === 'characters' && 'alive' in out) out.alive = true;
   if (topKey === 'factions' && 'color' in out) out.color = '#8a6d3b';

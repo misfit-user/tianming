@@ -838,6 +838,13 @@ export async function createDock(api) {
     paintFocus();
     fill('关于' + (what.label || what.path) + '：', false);
   }
+  // 主案上「请国师……」：话写在笺上，人看过、改过再呈
+  function say(text) {
+    if (!text) return;
+    if (st.run) { setStatus('国师还在忙：等这一轮停了再请', 'warn'); return; }   // 运行中笺上的话是插话，不往里塞
+    fill(text, false);
+    setStatus('话拟在笺上了：看过再按「呈」');
+  }
   function dispose() {
     disposed = true;
     if (st.run) stop(true);
@@ -846,5 +853,5 @@ export async function createDock(api) {
   paintModes();
   setRunning(false);
   agent.ensure().catch(() => {});   // 先在背后把国师的脚本装上，头一句不必等
-  return { el, setDoc, ask, dispose, refreshFocus: paintFocus };
+  return { el, setDoc, ask, say, dispose, refreshFocus: paintFocus };
 }

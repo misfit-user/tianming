@@ -3,12 +3,15 @@
 import { h, replaceChildren as put } from '../../core/dom.js';
 import { juan, yapai, sealButton, qianzi } from '../../kit/index.js';
 import { createDoc } from '../model/doc.js';
-import { CHAPTERS, MISC, chapterKeys, chapterById, pathLabel, entityTitle } from '../model/catalog.js';
+import { CHAPTERS, MISC, GLANCE, chapterKeys, chapterById, pathLabel, entityTitle } from '../model/catalog.js';
+import { essentials } from '../model/glance.js';
+import * as start from '../../adapter/workshop-start.js';
 import { adminTrees, flattenTree } from '../model/dialect.js';
 import { format } from '../model/path.js';
 import * as src from '../../adapter/workshop.js';
 import { chapterView, countOf, chapterFill } from './chapter.js';
 import { launchView } from './launch.js';
+import { glanceView } from './glance.js';
 import { openFinder } from './finder.js';
 
 const cnt = (n) => String(n);   // 工坊里的数是数据：一律阿拉伯数字，窄处也排得下
@@ -20,7 +23,7 @@ const msg = (err) => String((err && err.message) || err || '未知的错');
 const hhmm = (iso) => { const d = iso ? new Date(iso) : null; return d && !Number.isNaN(d.getTime()) ? String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') : ''; };
 
 export function newUiState() {
-  return { chapter: CHAPTERS[0].id, key: new Map(), sub: new Map(), sel: new Map(), filter: new Map(), raw: new Set(), shown: new Map(), open: new Set() };
+  return { chapter: GLANCE.id, key: new Map(), sub: new Map(), sel: new Map(), filter: new Map(), raw: new Set(), shown: new Map(), open: new Set() };
 }
 
 // session：{ doc, project:{ id, name, source, gameId }, ui, unsaved, savedAt, autosavedRev }
@@ -96,6 +99,12 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
 
   // ---------- 章签 ----------
   function gist(sc, c) {
+    if (c.id === 'glance') {
+      let entry = null;
+      try { entry = start.loaded() ? start.inspect(sc) : null; } catch (_err) { entry = null; }
+      const lack = essentials(sc, entry).filter((it) => it.need === 'must' && it.ok === false).length;
+      return lack ? '缺 ' + cnt(lack) + ' 件' : entry ? '可开局' : '……';
+    }
     if (c.id === 'peopleLineages' && Array.isArray(sc.characters)) return cnt(sc.characters.length) + ' 人';
     if (c.id === 'factionsSociety' && Array.isArray(sc.factions)) return cnt(sc.factions.length) + ' 方';
     if (c.id === 'eventsChronicle' && Array.isArray(sc.events)) return cnt(sc.events.length) + ' 事';
@@ -110,11 +119,11 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     const sc = session.doc && session.doc.scenario;
     if (!sc) { rail.replaceChildren(); el.classList.add('no-rail'); return; }
     el.classList.remove('no-rail');
-    const list = CHAPTERS.slice();
+    const list = [GLANCE].concat(CHAPTERS);
     if (chapterKeys(sc, 'misc').present.length) list.push(MISC);
     rail.replaceChildren(...list.map((c) => {
-      const fill = c.id === 'misc' ? { missing: [] } : chapterFill(sc, c.id);
-      return h('button.ws-slip' + (session.ui.chapter === c.id ? '.on' : '') + (fill.missing.length ? '.gap' : ''),
+      const fill = c.id === 'misc' || c.id === 'glance' ? { missing: [] } : chapterFill(sc, c.id);
+      return h('button.ws-slip' + (c.id === 'glance' ? '.glance' : '') + (session.ui.chapter === c.id ? '.on' : '') + (fill.missing.length ? '.gap' : ''),
         { type: 'button', title: c.title + (fill.missing.length ? '（规格尚缺 ' + fill.missing.length + ' 项）' : ''), onclick: () => navigate({ chapter: c.id }) },
         h('b', c.short), h('small', gist(sc, c)));
     }));
@@ -128,6 +137,11 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
       notice,
       focus: (fk) => { pendingFocus = fk; },
       ask: dock && dock.ask ? (what) => { openDock(); dock.ask(what); } : null,
+      say: dock && dock.say ? (text) => { openDock(); dock.say(text); } : null,
+      navigate,
+      confirm,
+      refresh: () => { paintChrome(); renderMain(); },
+      play: src.env.kernel() && onPlaytest ? () => playtest() : null,
       atlas: extensions.atlas ? atlasPort : null,
       openRaw: null
     };
@@ -147,6 +161,8 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     for (const n of main.querySelectorAll('[data-sk]')) scrolls.set(n.dataset.sk, n.scrollTop);
     if (!session.doc) {
       view = launchView({ open: openSource, notice, confirm, refresh: () => renderMain(), resume: session.resume || null });
+    } else if (session.ui.chapter === GLANCE.id) {
+      view = glanceView(viewCtx());
     } else {
       view = chapterView(viewCtx(), session.ui.chapter);
     }

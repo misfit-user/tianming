@@ -651,15 +651,26 @@
     // the debit, credit and original message, inside the same rollback scope.
     p._pendingOfficePayment = {stepId:receipt.actionId, messageId:delivery.id, transfer:clone(transfers[0])};
   }
-  function pendingOfficeTransfer(p, g, indexed, step, op, message) {
-    // If present, the rolling ledger still wins; ambiguity is not retention.
+  function originalOfficeTransfer(p, g, indexed, step, op, message, messages, requiredDelivery) {
+    // A present row (or ambiguous ID) takes priority over either bounded copy.
     if (indexed.has(op.id)) return indexed.get(op.id);
-    var proof = p._pendingOfficePayment, transfer = proof?.transfer;
-    if (!transfer || proof.stepId!==step.id || proof.messageId!==message.id || transfer.id!==op.id ||
-        p.status!=='awaiting_feedback' || p.cancelRequested || p.nextActorId!==p.actorId ||
-        p.knowledge?.[p.actorId]?.lastMessageId!==message.id || message.fromId!==p.targetId ||
-        !TM.PublicTreasury?.recentTransferMayBePruned?.({game:g,turn:step.turn})) return null;
-    return transfer;
+    if (!TM.PublicTreasury?.recentTransferMayBePruned?.({game:g,turn:step.turn})) return null;
+    function matches(proof) {
+      return proof?.stepId===step.id && proof.messageId===message.id && proof.transfer?.id===op.id;
+    }
+    var proof=p._pendingOfficePayment;
+    if (matches(proof) && p.status==='awaiting_feedback' && !p.cancelRequested && p.nextActorId===p.actorId &&
+        p.knowledge?.[p.actorId]?.lastMessageId===message.id && message.fromId===p.targetId) return proof.transfer;
+    // Historical proof counts for progress only. It never opens another
+    // reply, and must still match the exact feedback to this delivery.
+    if (requiredDelivery) return null;
+    proof=p._acknowledgedOfficePayment;
+    var feedback=matches(proof) ? messages.get(proof.feedbackId) : null;
+    return feedback?.kind==='feedback' && feedback.sourceId===p.id &&
+      feedback.fromId===message.toId && feedback.toId===message.fromId &&
+      feedback.data?.paymentMessageId===message.id &&
+      Number.isSafeInteger(feedback.sentTurn) && feedback.sentTurn>=message.deliveredTurn &&
+      feedback.sentTurn<=g.turn ? proof.transfer : null;
   }
   function receivedOfficePayment(p, actor, g, accrual, indexed, original, history, requiredDelivery) {
     var messages = officeReceiptIndex(p.messages);
@@ -668,7 +679,8 @@
       var rows = _arr(refs).filter(function(ref){return ref && ref.kind === k && safeId(ref.id);});
       return rows.length === 1 ? rows[0] : null;
     }
-    return Array.from(steps.values()).some(function(step){
+    var verified=null;
+    Array.from(steps.values()).some(function(step){
       if (!step || step.kind !== 'public_transfer' || !Number.isSafeInteger(step.turn) ||
           step.turn < original.deliveredTurn || step.turn >= g.turn) return false;
       var op = onlyRef('public_transfer',step.operationRefs), delivery = onlyRef('npc_message',step.operationRefs);
@@ -690,7 +702,7 @@
           receipt.actorId !== message.fromId || receipt.targetId !== actor.id ||
           signedOp?.id !== op.id || signedMessage?.id !== delivery.id) return false;
 
-      var t = pendingOfficeTransfer(p,g,indexed,step,op,message), value = t?.result, facts = t?.dutyEvidence, spec = facts?.executionSpec;
+      var t = originalOfficeTransfer(p,g,indexed,step,op,message,messages,requiredDelivery), value = t?.result, facts = t?.dutyEvidence, spec = facts?.executionSpec;
       var expected = step.requestedTask, ref = original.data?.task?.basis?.matterRef;
       if (!t || t.opening !== false || t.turn !== step.turn || value?.ok !== true || value.transactionId !== op.id ||
           !facts || facts.actorId !== message.fromId || facts.organizationId !== p.organizationId ||
@@ -723,9 +735,12 @@
           paid > Math.round((requested+Number.EPSILON)*10000)/10000 ||
           stable(step.paid)!==stable(value.paid) || requested !== spec.amounts?.money ||
           value.paid.grain !== 0 || value.paid.cloth !== 0) return false;
-      return verifiedOfficeFlow(t,value,spec.fromAccount,spec.toAccount,paid,requested,
-        expected.allowPartial===true || signedPerform.allowPartial===true);
+      if (!verifiedOfficeFlow(t,value,spec.fromAccount,spec.toAccount,paid,requested,
+          expected.allowPartial===true || signedPerform.allowPartial===true)) return false;
+      verified={stepId:step.id,messageId:message.id,transfer:t};
+      return true;
     });
+    return verified;
   }
   // Per synchronous read only. No cached authorization survives a render,
   // a world change, or the later confirmation/write.
@@ -764,13 +779,14 @@
         p.status!=='awaiting_feedback' || p.cancelRequested || p.nextActorId!==actor.id ||
         !Number.isSafeInteger(p.nextTurn) || p.nextTurn>g.turn || known?.stage!=='awaiting_feedback' ||
         !Number.isSafeInteger(p.revision) || p.revision<1 || !Number.isSafeInteger(p.termsVersion) ||
-        p.termsVersion<1 || !safeId(last) ||
-        !receivedOfficePayment(p,actor,g,read.receipts,read.treasury(),original,history,last)) return null;
+        p.termsVersion<1 || !safeId(last)) return null;
+    var proof=receivedOfficePayment(p,actor,g,read.receipts,read.treasury(),original,history,last);
+    if (!proof) return null;
     var letter=read.letters().get(last), delivery=officeReceiptIndex(p.messages).get(last);
     return letter && delivery && letter._npcInitiated===true && !letter._playerReplied &&
       (letter.status==='delivered' || letter.status==='returned') && letter.npcPlanId===p.id &&
       letter.npcMessageId===last && letter.fromId===delivery.fromId && letter.toId===actor.id &&
-      letter.sentTurn===delivery.sentTurn && letter.deliveryTurn===delivery.deliveredTurn ? letter : null;
+      letter.sentTurn===delivery.sentTurn && letter.deliveryTurn===delivery.deliveredTurn ? {letter:letter,proof:proof} : null;
   }
   function scanPlayerOfficeRequests(onOpenReceipt) {
     var out = {submitted:0,accepted:0,conditional:0,deferred:0,rejected:0,paidReceipts:0,canAcknowledge:0};
@@ -790,7 +806,7 @@
       if (!_arr(p.steps).length ||
           !receivedOfficePayment(p,actor,g,read.receipts,read.treasury(),m,history)) return;
       out.paidReceipts++;
-      var letter=openOfficePayment(read,p,actor,m,history);
+      var letter=openOfficePayment(read,p,actor,m,history)?.letter;
       if (letter) {
         out.canAcknowledge++;
         onOpenReceipt?.(actor,p,letter.id,letter);
@@ -824,7 +840,7 @@
     var original=originalOfficeRequest(p,g,read.receipts,true);
     if (!deliveredOfficeRequest(original,g)) return false;
     var history=officeRecipientChain(p,original,g,read.handoffBook);
-    return !!history && openOfficePayment(read,p,actor,original,history)===letter;
+    return !!history && openOfficePayment(read,p,actor,original,history)?.letter===letter;
   }
   function playerOfficeLetterReplyable(letter) {
     return officeLetterReplyable(officeRequestRead(_gm()),letter);
@@ -1085,7 +1101,22 @@
     }
     if (d.phase==='feedback' && p.status==='awaiting_feedback' && id===p.actorId) {
       if (!revisionMatches(p, d)) return result('blocked','plan_revision_mismatch');
-      var feedback=message(p,npc,who,'feedback',d.content||'已收到交付',{});
+      // Count a verified, actually acknowledged payment after recent
+      // transfer pruning without keeping the pending reply authorization.
+      // One original per requester plan is enough for the per-plan count.
+      var proof=null;
+      if (!p._acknowledgedOfficePayment && sourcedOfficeDuty(p.task) && !TM.Referee?.Rehearsal?.partition?.()) {
+        var reader=officeRequestRead(g);
+        if (reader.receipts && reader.actor()===npc && reader.plans().get(p.id)?.count===1) {
+          var original=originalOfficeRequest(p,g,reader.receipts);
+          if (deliveredOfficeRequest(original,g)) {
+            var history=officeRecipientChain(p,original,g,reader.handoffBook);
+            if (history) proof=openOfficePayment(reader,p,npc,original,history)?.proof;
+          }
+        }
+      }
+      var feedback=message(p,npc,who,'feedback',d.content||'已收到交付',proof?{paymentMessageId:proof.messageId}:{});
+      if (proof) p._acknowledgedOfficePayment=Object.assign(clone(proof),{feedbackId:feedback.id});
       if (global.OpinionSystem && /^(satisfied|unsatisfied)$/.test(d.evaluation||'')) global.OpinionSystem.addEventOpinion(npc,who,d.evaluation==='satisfied'?2:-2,feedback.content,{sourceId:feedback.id});
       p.knowledge[id]={stage:'done',lastMessageId:feedback.id};
       delete p._pendingOfficePayment;

@@ -168,11 +168,18 @@ function _edictEl(id) {
   return typeof _$ === 'function' ? _$(id) : document.getElementById(id);
 }
 
+function _retireClassicEdictIntent(panel) {
+  if (!panel || !panel._classicEdictTicket) return;
+  window.TM?.EdictConfirmedIntent?.retire(panel._classicEdictTicket);
+  delete panel._classicEdictTicket;
+}
+
 function _hidePolishedEdict() {
   var pending = _polishEdicts._pending;
   if (pending) { _polishEdicts._pending = null; pending.controller.abort(); }
   var panel = _edictEl('edict-polished');
   if (panel) {
+    _retireClassicEdictIntent(panel);
     panel.classList.remove('show');
     panel.style.display = 'none';
     panel.innerHTML = '';
@@ -215,7 +222,7 @@ function _edictPolishFailure(panel, error, tier) {
   panel.appendChild(card);
 }
 
-async function _polishEdicts() {
+async function _polishEdicts(options) {
   var cats = [
     { id: 'edict-pol', label: '\u653F\u4EE4' },
     { id: 'edict-mil', label: '\u519B\u4EE4' },
@@ -239,6 +246,7 @@ async function _polishEdicts() {
   var previous = _polishEdicts._pending;
   if (previous && previous.panel === panel && previous.current()) return;
   if (previous) previous.controller.abort();
+  _retireClassicEdictIntent(panel);
   panel.classList.add('show');
   panel.style.display = 'block';
   panel.innerHTML = '<div class="ed-polish-card loading">\u6709\u53F8\u6B63\u5728\u6DA6\u8272\u8BCF\u4E66\u2026\u2026</div>';
@@ -257,7 +265,7 @@ async function _polishEdicts() {
   var config = typeof _getAITier === 'function' ? _getAITier(tier) : P.ai;
   if (!config || !config.key) {
     var merged = parts.map(function(p) { return '\u3010' + p.label + '\u3011' + p.content; }).join('\n\n');
-    _renderPolishedEdict(panel, merged, buildingBinding);
+    _renderPolishedEdict(panel, merged, buildingBinding, options);
     return;
   }
 
@@ -332,7 +340,7 @@ async function _polishEdicts() {
       _edictPolishFailure(panel, { code: 'edict-draft-changed' }, tier); return;
     }
     if (typeof result !== 'string' || !result.trim()) { _edictPolishFailure(panel, { code: 'ai-text-empty' }, tier); return; }
-    _renderPolishedEdict(panel, result, buildingBinding);
+    _renderPolishedEdict(panel, result, buildingBinding, options);
   } catch(e) {
     if (request.current()) _edictPolishFailure(panel, e, tier);
   } finally {
@@ -343,7 +351,8 @@ async function _polishEdicts() {
   }
 }
 
-function _renderPolishedEdict(panel, text, buildingBinding) {
+function _renderPolishedEdict(panel, text, buildingBinding, options) {
+  _retireClassicEdictIntent(panel);
   panel._buildingOrderBinding = buildingBinding ? Object.assign({}, buildingBinding, { text: text }) : null;
   // 卷轴式·宣纸底+上下木轴+朱砂御玺+颁行天下
   panel.classList.add('show');
@@ -358,10 +367,74 @@ function _renderPolishedEdict(panel, text, buildingBinding) {
     + '<div class="ed-scroll-actions">'
     +   '<button class="ed-scroll-btn" onclick="_polishEdicts()" title="\u91CD\u65B0\u7531\u6709\u53F8\u6DA6\u8272">\u91CD \u65B0 \u6DA6 \u8272</button>'
     +   '<button class="ed-scroll-btn" onclick="_applyPolishedEdict(\'keep\')" title="\u5B58\u4E3A\u8BCF\u4E66\u624B\u7A3F\u00B7\u5F52\u6863\u8D77\u5C45\u6CE8\u00B7\u672A\u9881\u884C">\u624B \u7A3F \u5165 \u6863</button>'
-    +   '<button class="ed-scroll-btn primary" onclick="_applyPolishedEdict(\'replace\')" title="\u8BCF\u4E66\u9881\u884C\u5929\u4E0B\u00B7\u4F5C\u4E3A\u4E00\u9053\u5B8C\u6574\u8BCF\u4E66\u6574\u4F53\u9881\u884C\u00B7\u5F52\u6863\u8D77\u5C45\u6CE8">\u9881 \u884C \u5929 \u4E0B</button>'
+    +   '<button class="ed-scroll-btn primary" data-edict-publish="" title="\u8BCF\u4E66\u9881\u884C\u5929\u4E0B\u00B7\u4F5C\u4E3A\u4E00\u9053\u5B8C\u6574\u8BCF\u4E66\u6574\u4F53\u9881\u884C\u00B7\u5F52\u6863\u8D77\u5C45\u6CE8">\u9881 \u884C \u5929 \u4E0B</button>'
     +   '<button class="ed-scroll-btn" onclick="_hidePolishedEdict()">\u6536 \u8D77</button>'
     + '</div>'
     + '</div>';
+  // The new UI hosts its own chooser. The otherwise hidden legacy panel
+  // remains a formatting bridge there; only an actual classic view gets this chooser.
+  var publish = panel.querySelector?.('[data-edict-publish]');
+  if (!publish) return;
+  var service = window.TM?.EdictConfirmedIntent, review = null, pick, fields;
+  if (options?.classicIntent !== false) {
+    try { review = service?.open(GM); } catch (_) { /* plain publication remains available */ }
+  }
+  if (review) {
+    var choices = review.choices;
+    panel._classicEdictTicket = review.ticket;
+    function el(tag, text) {
+      var node = document.createElement(tag);
+      if (text) node.textContent = text;
+      return node;
+    }
+    function select(label, rows) {
+      var node = el('select');
+      node.setAttribute('aria-label', label);
+      rows.forEach(function(row) {
+        var option = el('option', row.label);
+        option.value = row.value;
+        node.appendChild(option);
+      });
+      return node;
+    }
+    var kinds = [{value:'',label:'只颁文字（默认）'}];
+    if (choices.quota != null) kinds.push({value:'quota',label:'下科取士名额'});
+    if (choices.dispatch.length) kinds.push({value:'dispatch',label:'异地乡学核查'});
+    if (choices.enact.length) kinds.push({value:'enact',label:'立文教国策'});
+    if (choices.repeal.length) kinds.push({value:'repeal',label:'废已立文教国策'});
+    if (kinds.length>1) {
+      var details = el('details'), detail = el('div'), places = el('input');
+      places.type = 'number'; places.min = '50'; places.max = '1500'; places.step = '1';
+      places.setAttribute('aria-label','下科新取士名额');
+      var placeholder = [{value:'',label:'请选择'}];
+      fields = {
+        quota: places,
+        dispatch: select('具名承办人及所在地', placeholder.concat(choices.dispatch)),
+        enact: select('文教国策', placeholder.concat(choices.enact.map(function(name){return {value:name,label:name};}))),
+        repeal: select('已有文教国策', placeholder.concat(choices.repeal))
+      };
+      pick = select('随诏附记的原意', kinds);
+      pick.addEventListener('change', function(){
+        detail.replaceChildren();
+        if (pick.value==='quota') detail.appendChild(el('p','每科原额 '+choices.quota+' 人；不改地方解额，不开科。'));
+        if (fields[pick.value]) detail.appendChild(fields[pick.value]);
+      });
+      details.append(el('summary','附原意（可不选）'),
+        el('p','可为整篇诏书附一个明确事项；正文可换行，最多四千字。'), pick, detail);
+      panel.querySelector('.ed-scroll-actions')?.before(details);
+    }
+  }
+  publish.addEventListener('click', function(){
+    if (_edictEl('edict-polished')!==panel) return;
+    if (!pick?.value) { _applyPolishedEdict('replace'); return; }
+    var kind = pick.value, v = fields[kind];
+    var choice = kind==='quota'?{kind:kind,to:v.valueAsNumber}:kind==='dispatch'?{kind:kind,toId:v.value}:
+      kind==='enact'?{kind:kind,name:v.value}:{kind:kind,policyId:v.value};
+    var ta = panel.querySelector('#edict-polished-text');
+    var ticket = panel._classicEdictTicket, token = ta && ticket && service.prepare(ticket,choice,ta.value.trim());
+    if (!token) { toast(service.invalidEdition); return; }
+    if (!_applyPolishedEdict('replace',token)) toast('原意未能与本诏同签，未颁行。请重新润色或改为只颁文字。');
+  });
 }
 
 function _applyPolishedEdict(mode, confirmedIntent) {

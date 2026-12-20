@@ -597,15 +597,20 @@ function _endTurn_collectInput(ctx) {
   }
 
   // 从诏令文本中提取结构化操作（记录供AI推演参考，由AI决定执行效果）
-  var allEdictText = [edicts.political, edicts.military, edicts.diplomatic, edicts.economic, edicts.other, _typedProof ? '' : edicts.decree].join('\n');
+  var _categoryTexts = _edictCats.map(function(c){return edicts[c.key];});
+  // Let the confirmed attachment own deterministic effects for its exact
+  // edition. Keep category and decree text intact on the input/Qiju; merely
+  // keep a verbatim category copy from re-entering the legacy text writers.
+  var _parseTexts = _typedProof ? _categoryTexts.map(function(text){return text===_typedEdict.text?'':text;}) : _categoryTexts;
+  var allEdictText = _parseTexts.concat(_typedProof ? '' : edicts.decree).join('\n');
 
   // 2.2→2.3: 收集执行管线信息注入AI prompt（不做机械效果，效果完全由AI判断）
   if (typeof processEdictEffects === 'function' && allEdictText.trim()) {
-    var _edictCategory = edicts.decree ? '诏书' : edicts.political ? '政令' : edicts.military ? '军令' : edicts.diplomatic ? '外交' : edicts.economic ? '经济' : '';
+    var _edictCategory = !_typedProof && edicts.decree ? '诏书' : edicts.political ? '政令' : edicts.military ? '军令' : edicts.diplomatic ? '外交' : edicts.economic ? '经济' : '';
     processEdictEffects(allEdictText, _edictCategory, submitted);
   }
 
-  var edictActions = extractEdictActions(allEdictText, edicts.political);
+  var edictActions = extractEdictActions(allEdictText, _parseTexts[0]);
   // 跨势力过滤：对非玩家势力 NPC 的任命/免职/赐死改为外交意图·不做内政执行
   var _pFacDip = (P.playerInfo && P.playerInfo.factionName) || '';
   ['appointments','dismissals','deaths'].forEach(function(k) {
@@ -633,20 +638,27 @@ function _endTurn_collectInput(ctx) {
   }
 
   // 从诏令中提取并存储自定义国策
+  var _policyRuling=typeof TM!=='undefined'&&TM.Referee?.Civic?.policyRepeal;
   var _typedPolicy = _typedProof && _typedProof.kind==='enact' &&
-    _typedGovernance && edicts.decree===_typedEdict.text &&
-    !['political','military','diplomatic','economic','other'].some(k=>edicts[k]) &&
-    GM._edictTracker.some(t=>isThisTypedEdict(t)&&t.status==='pending'&&t._deliveryStatus==='local');
-  var customPols = _typedPolicy ?
-    [{id:'custom_'+uid(),name:_typedProof.name,category:'general',turn:GM.turn}] :
-    extractCustomPolicies(allEdictText);
+    edicts.decree===_typedEdict.text && _policyRuling?.canEnact(GM,_typedEdict);
+  var customPols = extractCustomPolicies(allEdictText), _admittedPolicy = null;
+  if (_typedPolicy) {
+    var _policyName = _typedProof.name;
+    var _duplicateIndex = customPols.findIndex(p=>p.name===_policyName);
+    customPols = customPols.filter(p=>p.name!==_policyName);
+    if (_parseTexts.some(text=>_policyRuling?.conflictsWithEnact?.(text,_policyName))) {
+      addEB('国策', '「'+_policyName+'」同时有立策与废止明令，暂缓自动入册，请明示后再颁。');
+    } else {
+      _admittedPolicy = {id:'custom_'+uid(),name:_policyName,category:'general',turn:GM.turn};
+      customPols.splice(_duplicateIndex<0?customPols.length:_duplicateIndex,0,_admittedPolicy);
+    }
+  }
   if (customPols.length > 0) applyCustomPolicies(customPols);
-  // 只在本次新对象确已入册时留号。旧册重名、并诏、分类栏另有指令均不补挂。
-  if (customPols.length===1 && _thisTurnPromulgated.length===1) {
-    try {
-      var _policyRuling=typeof TM!=='undefined'&&TM.Referee&&TM.Referee.Civic&&TM.Referee.Civic.policyRepeal;
-      if (_policyRuling) _policyRuling.admitted(GM,_thisTurnPromulgated[0],edicts,customPols[0]);
-    } catch (_) { /* 证不全不改变旧入册 */ }
+  // 保留旧纯正文单诏查证；明确原意只给自己新入册的对象留号。
+  if (!_typedPolicy && customPols.length===1) _admittedPolicy=customPols[0];
+  if (_admittedPolicy && _thisTurnPromulgated.length===1) {
+    try { _policyRuling?.admitted(GM,_thisTurnPromulgated[0],edicts,_admittedPolicy); }
+    catch (_) { /* 证不全不改变旧入册 */ }
   }
 
   // NPC 对玩家诏令的即时反应（在 AI 推演前执行，让 AI 看到反应）

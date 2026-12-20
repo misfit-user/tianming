@@ -423,7 +423,9 @@ function openEditorHtml(scnId){
             if (_preCheck.ok) {
               if (typeof fullLoadGame === 'function') {
                 try {
-                  await fullLoadGame({ gameState: record.gameState }, { source: 'startup-pre-endturn' });
+                  var preOptions = typeof _preEndturnLoadOptions==='function'
+                    ? _preEndturnLoadOptions(record, 'startup-pre-endturn') : { source: 'startup-pre-endturn' };
+                  await fullLoadGame({ gameState: record.gameState }, preOptions);
                   toast('已恢复至过回合前·第' + _preCheck.turn + '回合');
                   try { localStorage.removeItem('tm_pre_endturn_mark'); } catch(_){}
                 } catch (_psrE) {
@@ -470,7 +472,12 @@ function openEditorHtml(scnId){
       TM_SaveDB.load('autosave').then(async function(record) {
         if (record && record.gameState) {
           if (typeof fullLoadGame === 'function') {
-            try { await fullLoadGame({ gameState: record.gameState }, { source: 'startup-autosave' }); toast('已恢复：第' + info.turn + '回合'); }
+            try {
+              var wrapper = { gameState: record.gameState }, autoOptions = { source: 'startup-autosave' };
+              if (record.id==='autosave' && record.type==='auto' && typeof _tmOriginalSaveOptions==='function')
+                autoOptions = _tmOriginalSaveOptions(wrapper, autoOptions);
+              await fullLoadGame(wrapper, autoOptions); toast('已恢复：第' + info.turn + '回合');
+            }
             catch (_asE) { console.error('[autosave] 恢复失败', _asE); toast('恢复失败: ' + (_asE.message||_asE)); }
             finally { hideLoading(); }
           } else { hideLoading(); }

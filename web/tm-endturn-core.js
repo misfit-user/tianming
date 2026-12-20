@@ -572,7 +572,6 @@ function _tmCapturePreEndTurnCommittedState(txn) {
 }
 
 async function _tmCommitPreEndTurnRecoveryPoint(txn, state) {
-  var localStorage=globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage;
   if (!_tmEndTurnTransactionCurrent(txn)) throw new Error('pre_endturn transaction lease expired');
   if (!state || !state.GM || !state.P) throw new Error('pre_endturn click-state unavailable');
   if (typeof TM_SaveDB === 'undefined' || typeof TM_SaveDB.save !== 'function') {
@@ -609,7 +608,9 @@ async function _tmCommitPreEndTurnRecoveryPoint(txn, state) {
     snapshotId: preSnapshotId,
     commitState: 'committed'
   };
+  var markerWritten = false;
   try {
+    var localStorage = globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.() || globalThis.localStorage;
     localStorage.setItem('tm_pre_endturn_mark', JSON.stringify({
       turn: preTurn,
       timestamp: Date.now(),
@@ -619,6 +620,7 @@ async function _tmCommitPreEndTurnRecoveryPoint(txn, state) {
       snapshotId: preSnapshotId,
       commitState: 'pending'
     }));
+    markerWritten = true;
   } catch (markerError) {
     _tmReportEndTurnBoundaryError(markerError, 'pre_endturn pending marker');
   }
@@ -628,14 +630,21 @@ async function _tmCommitPreEndTurnRecoveryPoint(txn, state) {
   txn.pendingPreSnapshotId = null;
   if (preSaved !== true) throw new Error('pre_endturn IndexedDB commit failed');
   if (!preWriteStillCurrent()) throw new Error('pre_endturn world lease expired');
-  var rawPreMark = localStorage.getItem('tm_pre_endturn_mark');
-  var livePreMark = rawPreMark ? JSON.parse(rawPreMark) : null;
-  if (!livePreMark || livePreMark.snapshotId !== preSnapshotId || livePreMark.turn !== preTurn) {
-    throw new Error('pre_endturn marker mismatch');
+  // The durable, lease-checked SaveDB commit is required. The crash
+  // banner is only a hint; its absence must not invalidate that commit.
+  if (markerWritten) {
+    try {
+      var markerStorage = globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.() || globalThis.localStorage;
+      var livePreMark = JSON.parse(markerStorage.getItem('tm_pre_endturn_mark') || 'null');
+      if (livePreMark && livePreMark.snapshotId === preSnapshotId && livePreMark.turn === preTurn) {
+        livePreMark.commitState = 'committed';
+        livePreMark.committedAt = Date.now();
+        markerStorage.setItem('tm_pre_endturn_mark', JSON.stringify(livePreMark));
+      }
+    } catch (markerError) {
+      _tmReportEndTurnBoundaryError(markerError, 'pre_endturn committed marker');
+    }
   }
-  livePreMark.commitState = 'committed';
-  livePreMark.committedAt = Date.now();
-  localStorage.setItem('tm_pre_endturn_mark', JSON.stringify(livePreMark));
   if (typeof _tmAdoptCommittedWorldSnapshot !== 'function'
       || _tmAdoptCommittedWorldSnapshot(state, {
         turn: preTurn,
@@ -1005,7 +1014,7 @@ async function _endTurnCore(options){
 
   // ★ 过回合前自动存档·防 AI 长推演崩溃丢失本回合操作(诏令/奏疏批复/对话/调动)
   // 写入独立 IDB key 'pre_endturn'·与正常 autosave/slot_0 分离·不污染案卷目录
-  // 写入 localStorage 标记 tm_pre_endturn_mark·页面刷新后可检测
+  // localStorage 标记仅用于刷新提示；不可用时仍可从案卷目录读取已提交的恢复点。
   // 恢复点是事务的 prepare 阶段：必须先完整提交，才允许进入有副作用的推演。
   try {
     await _tmPrepareEndTurnBoundary(_turnTxn, _preCommittedState); // 里面在存档之后、校准之前开录

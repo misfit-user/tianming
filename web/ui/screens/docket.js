@@ -264,19 +264,27 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
         type: 'button', disabled: !m, onclick: () => decide(m,key,label,epoch,token), onpointerenter: () => hintOf(note), onpointerleave: () => hintOf('')
       }, label)),
     openingReadSlip(m),
-    m && m.qiaozhi ? h('button.slip.qz', { type: 'button', onclick: () => qiaozhi(m), onpointerenter: () => hintOf('失地之后，其建置撤销、存名或侨置于他处'), onpointerleave: () => hintOf('') }, '侨置') : null);
+    m && m.qiaozhi ? h('button.slip.qz', { type: 'button', onclick: () => qiaozhi(m,epoch,token), onpointerenter: () => hintOf('失地之后，其建置撤销、存名或侨置于他处'), onpointerleave: () => hintOf('') }, '侨置') : null);
   }
 
   // ---------- 侨置（失地急奏） ----------
-  function qiaozhi(m) {
+  function qiaozhi(m, epoch, token) {
+    const current = () => opened && !closing && !departed && items[cur]===m && epoch===formEpoch;
+    if (!current()) return;
+    if (!token) { bus.emit('kernel:toast',{text:'此件原纸已变或不能办理，请重开案头。'}); return; }
     const q = game.select.qiaozhi(m.qiaozhi);
     if (!q) { bus.emit('kernel:toast', { text: '此地侨置已定' }); return renderSlips(); }
     let host = q.hosts[0] || '';
     const pick = (mode, note) => {
-      let ok = false;
-      try { ok = game.act.qiaozhi(q.name, mode, host); } catch (err) { bus.emit('kernel:toast', { text: String(err && err.message || err) }); return; }
+      if (j.closing || !current()) return;
+      try {
+        game.act.docketQiaozhi(m.id,{name:q.name,mode,host,reply:reply.value.trim() || note},token);
+      } catch (err) {
+        bus.emit('kernel:toast', { text: String(err && err.message || err) });
+        return;
+      }
       j.close('ok');
-      if (ok) commit(m, 'approved', reply.value.trim() || note);
+      if (current()) stamp(m);
     };
     const row = (title, desc, onclick, extra) => h('div.qz-opt', h('div', h('b', title), h('small', desc), extra), h('button.q-yapai', { type: 'button', onclick }, '定'));
     const j = juan({
@@ -323,11 +331,14 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
   }
   function commit(m, key, text, extra, token) {
     try {
-      game.act.memorial(m.id,key,text,extra,token);
+      game.act.docketMemorial(m.id,key,text,extra,token);
     } catch (err) {
       bus.emit('kernel:toast', { text: String(err && err.message || err) });
       return;
     }
+    stamp(m);
+  }
+  function stamp(m) {
     game.docket.clearDraft(m.id);
     reload(m.id);
     fold.classList.remove('stamped');

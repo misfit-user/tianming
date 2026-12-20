@@ -7,7 +7,11 @@
   const shape=(o,keys)=>!!o&&typeof o==='object'&&!Array.isArray(o)&&
     Object.keys(o).length===keys.length&&keys.every(k=>own(o,k));
   const stable=s=>typeof s==='string'&&/^[a-zA-Z0-9_.:/-]{1,160}$/.test(s);
-  const body=s=>typeof s==='string'&&s===s.trim()&&s.length>0&&s.length<=80&&!/[<>\u0000-\u001f]/.test(s);
+  // The edition witness is a full historical decree, not a one-line reason.
+  // Admit normal line breaks, but not markup or other control characters.
+  const body=s=>typeof s==='string'&&s===s.trim()&&s.length>0&&s.length<=4000&&
+    !/[<>\u0000-\u0009\u000b-\u000c\u000e-\u001f\u007f-\u009f]|\r(?!\n)/.test(s);
+  const invalidEdition='请核对附记事项与当前席位。正文可换行，须在四千字内且不含标记符号；也可选择只颁文字。';
   const id=e=>/^edict-\d+-\d+-[1-9]\d*$/.test(e?.id)&&e.id.split('-')[1]===String(e.turn)&&
     e.id.split('-')[3]===String(e.polishVersion);
   const allowedName=/^(?:崇文兴学|(?:复兴|振兴|整饬|兴办|修复)(?:乡学|府学|书院))$/;
@@ -99,14 +103,14 @@
   // issued original, not any transient chooser; all authority is read afresh.
   function resumeOriginal(g,parent){
     if(g!==w.GM||!stable(parent)||g._parentTimelineId!==parent||!stable(g._timelineId)||
-       g._timelineId===parent||!Array.isArray(g.edicts))return;
+       g._timelineId===parent||TM.Referee?.Rehearsal?.partition?.()||!Array.isArray(g.edicts))return;
     for(const e of g.edicts){
       const s=e?._confirmedEdictIntent;
       if(!s||s.schema!==schema||!stable(s.originTimeline)||s.campaign!==g._campaignId||s.timeline!==parent||
-         !id(e)||e.status!=='promulgated'||s.ref!==e.id||s.turn!==e.turn||s.version!==e.polishVersion||
+         !id(e)||e.status!=='promulgated'||e.source!=='polish'||s.ref!==e.id||s.turn!==e.turn||s.version!==e.polishVersion||
          !body(e.text)||s.text!==e.text)continue;
       e._confirmedEdictIntent={...s,timeline:g._timelineId};
     }
   }
-  TM.EdictConfirmedIntent={open,prepare,bind,read,resumeOriginal,retire:ticket=>reviews.delete(ticket)};
+  TM.EdictConfirmedIntent={open,prepare,bind,read,resumeOriginal,invalidEdition,retire:ticket=>reviews.delete(ticket)};
 })(typeof window!=='undefined'?window:globalThis);

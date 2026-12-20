@@ -247,6 +247,26 @@
     if (row.allowPublicTransfer !== true && policy.allowMoney !== true && policy.allowPublicTransfer !== true && !pendingTransfer) return { ok: false, reason: 'duty_purpose_not_authorized', matterRef: ref };
     return { ok: true, ref: ref, record: row, version: version, policy: policy, pendingTransfer: pendingTransfer, pendingPolicy: !!(pendingTransfer && policy.allowMoney !== true && policy.allowPublicTransfer !== true && row.allowPublicTransfer !== true), subjectId: subjectId || rowSubject };
   }
+  function dutyMatterCreatedTurn(matter, g) {
+    var row=matter.record, born;
+    if (matter.ref.kind==='duty_matter') {
+      if (!row._requestActionId) return null;
+      var births=arr(g._npcDutyMatterReceipts).filter(function(r){
+        return r && (r.id===row._requestActionId || r.matterId===matter.ref.id);
+      });
+      var birth=births.length===1?births[0]:null;
+      if (birth?.id!==row._requestActionId || birth.matterId!==matter.ref.id || birth.actorId!==row.requestedBy) return null;
+      born=birth.turn;
+    } else if (/^(memorial|document|task|work_item)$/.test(matter.ref.kind)) {
+      // Read the resolved original record's birth, never the new plan's
+      // submission turn or mutable due/updated dates. A memorial's `turn`
+      // is assigned when the paper is issued; other records must explicitly
+      // carry their creation turn. A historical row can have neither.
+      born=row.createdTurn;
+      if (born==null && matter.ref.kind==='memorial') born=row.turn;
+    }
+    return Number.isSafeInteger(born) && born>0 && born<=g.turn ? born : null;
+  }
   function dutyEvidence(task, ch, options) {
     options = options || {};
     var matter = dutyMatter(task, ch);
@@ -307,16 +327,7 @@
     }
     var spent = 0;
     if (quotaKind === 'finite_total') {
-      var born=null, row=matter.record;
-      if (matter.ref.kind==='duty_matter' && row._requestActionId) {
-        var births=arr(root.GM._npcDutyMatterReceipts).filter(function(r){
-          return r && (r.id===row._requestActionId || r.matterId===matter.ref.id);
-        });
-        var birth=births.length===1?births[0]:null;
-        if(birth?.id===row._requestActionId && birth.matterId===matter.ref.id &&
-            birth.actorId===row.requestedBy && Number.isSafeInteger(birth.turn) && birth.turn>0 && birth.turn<=root.GM.turn) born=birth.turn;
-      }
-      spent=TM.PublicTreasury?.dutySpentMoney?.({game:root.GM,matterRef:matter.ref,matterCreatedTurn:born});
+      spent=TM.PublicTreasury?.dutySpentMoney?.({game:root.GM,matterRef:matter.ref,matterCreatedTurn:dutyMatterCreatedTurn(matter,root.GM)});
       if (!Number.isFinite(spent)) return {ok:false,reason:'duty_quota_unknown',matter:matter,checked:checked};
     }
     var remaining = quotaKind === 'finite_total' ? Math.max(0, max - spent) : null;

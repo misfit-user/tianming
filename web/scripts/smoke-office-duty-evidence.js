@@ -282,6 +282,50 @@ async function retainedOfficeReceiptUI() {
   delete c.GM._publicTreasuryDutyCarry;
   assert.equal(quota().reason,'duty_quota_unknown','a full older ring alone cannot establish a clean old cumulative budget');
   assert.equal(c.GM._publicTreasuryDutyCarry,undefined,'reading must not guess or backfill the missing amount');
+  // Existing named records use their own known birth, not the new
+  // request's turn. They do not require a fabricated duty-matter receipt.
+  advance(c);
+  for (const [kind,store,field] of [['memorial','memorials','turn'],['task','tasks','createdTurn'],
+      ['work_item','workItems','createdTurn'],['document','documents','createdTurn']]) {
+    const id='new-'+kind+'-after-old-ring';
+    const row={...c.GM.memorials[0],id,[field]:c.GM.turn,transferPolicy:{allowMoney:true,maxMoney:7}};
+    (c.GM[store]??=[]).push(row);
+    const original={...planNow().task,basis:{...planNow().task.basis,matterRef:{kind,id,version:1}},amounts:{money:7}};
+    let q=duty().dutyEvidence(original,clerk());
+    assert.equal(q.ok,true,kind+': '+q.reason);
+    assert.deepEqual([q.quota.used,q.quota.remaining],[0,7],kind);
+    const submitted=request(c,c.GM.chars.find(x=>x.id==='p'),{
+      actionId:'request-'+id,matter:{kind,id,version:1},amounts:{money:7}
+    },true);
+    assert.equal(submitted.outcome,'submitted',kind+': '+submitted.reason);
+    for(const old of [c.GM._publicTreasuryTransfers[0].turn,undefined,c.GM.turn+1,String(c.GM.turn)]) {
+      row[field]=old;
+      q=duty().dutyEvidence(original,clerk());
+      assert.equal(q.reason,'duty_quota_unknown',kind+' has no proved birth after the missing history');
+    }
+  }
+  assert.equal(c.GM._npcDutyMatterReceipts,undefined,'ordinary named originals do not create birth receipts on lookup');
+  // A real NPC petition writer persists the same creation clock; only
+  // the externally granted fiscal policy/material linkage is a fixture.
+  const author=c.actor('new-late-petitioner','新来上疏人');
+  assert.equal(c.execute(author,'petition',{actionId:'late-real-petition',intent:'新报水利请示'}),true);
+  const petition=c.GM.memorials.find(row=>row._actionId==='late-real-petition');
+  assert.equal(petition.createdTurn,c.GM.turn);
+  assert.equal(petition.turn,c.GM.turn);
+  Object.assign(petition,{
+    public:true,organizationId:'court',subjectId:'water-1',transferPolicy:{allowMoney:true,maxMoney:7},
+    sourceRefs:[{kind:'document',id:'doc-water',version:1}]
+  });
+  const realTask={...planNow().task,basis:{...planNow().task.basis,matterRef:{kind:'memorial',id:petition.id,version:1}},amounts:{money:3}};
+  const realQuota=duty().dutyEvidence(realTask,clerk()).quota;
+  assert.deepEqual([realQuota?.kind,realQuota?.limit,realQuota?.used,realQuota?.remaining],['finite_total',7,0,7]);
+  const namedPay=ledger.ingest({
+    ...realTask,actionId:'pay-late-real-petition',step:'transfer',dutyRequest:true,organizationId:'court',
+    behaviorType:'office_duty',actorId:clerk().id,targetId:'p',actingPositionId:'cashier'
+  },'local-office-duty');
+  assert.equal(namedPay.outcome,'completed',namedPay.reason);
+  assert.equal(c.GM._publicTreasuryTransfers.at(-1).dutyEvidence.matterRef.id,petition.id);
+  assert.equal(duty().dutyEvidence(realTask,clerk()).quota.remaining,4,'real spending remains in the new named matter limit');
   // The same older save can still approve an actually new sourced matter:
   // its writer's unique birth receipt is later than the old cutoff.
   advance(c);
@@ -327,7 +371,17 @@ async function retainedOfficeReceiptUI() {
   c.sendLetter({replyingTo:originalMail().id,content:'收悉原件',planChoice:'ack'});
   assert.equal(planNow().messages.filter(m=>m.kind==='feedback').length,1);
   assert.equal(planNow()._pendingOfficePayment,undefined,'normal Hongyan acknowledgement consumes only pending evidence');
+  assert.equal(raw().paidReceipts,1,'normal Hongyan acknowledgement preserves the verified painted progress after trimming');
+  assert.equal(raw().canAcknowledge,0,'historical progress does not restore a reply button');
+
   assert.deepEqual(physical(),beforeRing);
+  c.GM=JSON.parse(beforeFault);
+  assert.equal(c.GM._publicTreasuryTransfers.find(r=>r.id===proofId)?.id,proofId);
+  c.sendLetter({replyingTo:originalMail().id,content:'裁剪前已收悉',planChoice:'ack'});
+  assert.equal(raw().paidReceipts,1);
+  assert.equal(bookUnrelated(499).ok,true);
+  assert.equal(raw().paidReceipts,1,'a live-ring acknowledgement also retains progress when the later 500th transfer clips it');
+  assert.equal(raw().canAcknowledge,0);
   c.GM=JSON.parse(saved);
   event.get('game:changed')();
   assert(!ack.hidden);assert.equal(ack.style.display,'');
@@ -352,7 +406,20 @@ async function retainedOfficeReceiptUI() {
   assert.equal(await c.SaveManager.loadFromSlot(2),true);
   assert.equal(planNow()._pendingOfficePayment,undefined,'the next save cannot revive a spent witness');
   assert.equal(planNow().messages.filter(m=>m.kind==='feedback').length,1);
+  assert.equal(raw().paidReceipts,1,'the real slot reopen preserves acknowledged progress without restoring a reply');
+  assert.equal(raw().canAcknowledge,0);
   assert.equal(ledger.offerOfficeReceiptAcknowledgement(),null);
+  const afterAck=JSON.stringify(c.GM);
+  for(const change of [
+    ()=>delete planNow()._acknowledgedOfficePayment,
+    ()=>{planNow().messages.find(m=>m.kind==='feedback').data.paymentMessageId='other-delivery';},
+    ()=>{planNow()._acknowledgedOfficePayment.transfer.result.debits[0].amount-=1;},
+  ]) {
+    change();
+    assert.equal(raw().paidReceipts,0,'no historical count without matching original evidence');
+    assert.equal(raw().canAcknowledge,0);
+    c.GM=JSON.parse(afterAck);
+  }
   assert.deepEqual(physical(),beforeRing);
   sameBudget(); // closure drops per-letter evidence, not verified budget expenditure
   const packet=c.GM.letters.find(x=>x.npcPlanId===ownerPlan.id&&x._playerReplied);

@@ -4274,6 +4274,7 @@
         "_polishEdicts",
         "_renderEdictSuggestions",
         "_renderPolishedEdict",
+        "_retireClassicEdictIntent",
         "_showEdictAdoptMenu"
       ],
       "consumes": [],
@@ -4558,6 +4559,7 @@
         "_importToSpecificSlot",
         "_isLoadableGameState",
         "_playJadeSealAnimation",
+        "_preEndturnLoadOptions",
         "_renderSaveManagerUI",
         "_saveEsc",
         "_scrollInkAge",
@@ -4566,6 +4568,7 @@
         "_scrollTitle",
         "_tmBuildTurnPackage",
         "_tmLoadGen",
+        "_tmOriginalSaveOptions",
         "_tmSerializeExportParts",
         "_tmTurnPackageSecrets",
         "_updateSaveIndex",

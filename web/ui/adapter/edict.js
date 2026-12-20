@@ -302,7 +302,7 @@ export async function polish(style = 'elegant') {
   inject();
   const sel = document.getElementById('edict-polish-style');
   if (sel) sel.value = style;
-  await w._polishEdicts();
+  await w._polishEdicts({ classicIntent: false });
   const ta = document.getElementById('edict-polished-text');
   return ta ? String(ta.value || '') : '';
 }
@@ -325,15 +325,16 @@ export function applyPolished(text, mode, confirmed) {
   const ta = document.getElementById('edict-polished-text');
   if (!ta || typeof w._applyPolishedEdict !== 'function') throw new Error('润色稿已失，请重新润色');
   let token;
+  const edition = confirmed ? text.replace(/\r\n?/g, '\n') : text;
   if (confirmed) {
     if (mode !== 'replace' || confirmed.originalView !== true || !intentReviews.has(confirmed.ticket))
       throw new Error('本位或原意核对已失效，请重新开卷。');
-    token = w.TM?.EdictConfirmedIntent?.prepare(confirmed.ticket, confirmed.choice, text.trim());
-    if (!token) throw new Error('请核对原意、当前席位及一项八十字内的原文，或改为只颁文字。');
+    token = w.TM?.EdictConfirmedIntent?.prepare(confirmed.ticket, confirmed.choice, edition.trim());
+    if (!token) throw new Error(w.TM?.EdictConfirmedIntent?.invalidEdition || '原意或正文核对失败，也可只颁文字。');
     intentReviews.delete(confirmed.ticket);
   }
   const former = ta.value;
-  ta.value = text;
+  ta.value = edition;
   const row = w._applyPolishedEdict(mode === 'keep' ? 'keep' : 'replace', token);
   if (token && !row?._confirmedEdictIntent) {
     ta.value = former;

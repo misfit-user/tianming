@@ -1242,8 +1242,7 @@ function _memorialSendReply(m, actionLabel) {
 
 /** 暂存奏疏决定（允许反复修改，末回合提交才落实 NPC 记忆/回传） */
 function _stageMemorialDecision(m, action, reply, extra) {
-  if (!m) return;
-  if (_memMarkIllegalPresenter(m, 'decision')) return;
+  if (!m || _memMarkIllegalPresenter(m, 'decision')) return false;
   _memorialSupersedeOpeningHold(m);
   m.status = action;
   if(m._taskReportId){m._playerRead=true;var report=(GM._imperialReports||[]).find(function(r){return r.id===m._taskReportId;});if(report)report.state='read';}
@@ -1267,6 +1266,7 @@ function _stageMemorialDecision(m, action, reply, extra) {
       GM._kjpL5UserActedCooldown[m.relatedTo + '_' + m.from] = (GM.turn || 0);
     }
   } catch(_l5dE) { try { window.TM && TM.errors && TM.errors.captureSilent(_l5dE, 'memorials:keju-l5-cooldown'); } catch (_) {} }
+  return true;
 }
 
 function _approveMemorial(idx) {
@@ -1333,21 +1333,22 @@ function _referMemorial(idx) {
 
 function _doReferMemorial(idx, referTo) {
   var m = _memResolve(idx);
-  if (!m) return;
+  if (!m) return false;
   // 新前端直接给批语：_doReferMemorial(id, 人, 批语)（web/ui）；老界面不传，照旧读朱批框
   var reply = (typeof arguments[2] === 'string' ? arguments[2] : (_$('mem-reply-' + idx) || {}).value) || '着' + referTo + '议处';
-  _stageMemorialDecision(m, 'referred', reply, { _referredTo: referTo });
+  if (_stageMemorialDecision(m, 'referred', reply, { _referredTo: referTo }) === false) return false;
   renderMemorials();
   toast('已批转给' + referTo + '（未提交，过回合生效）');
+  return true;
 }
 
 // 发廷议——交群臣公议，触发朝议
 function _courtDebateMemorial(idx) {
   var m = _memResolve(idx);
-  if (!m) return;
+  if (!m) return false;
   // 新前端直接给批语：_courtDebateMemorial(id, 批语)（web/ui）；老界面不传，照旧读朱批框
   var reply = (typeof arguments[1] === 'string' ? arguments[1] : (_$('mem-reply-' + idx) || {}).value) || '着廷议';
-  _stageMemorialDecision(m, 'court_debate', reply);
+  if (_stageMemorialDecision(m, 'court_debate', reply) === false) return false;
   // 修：旧版写错 DOM id cy-topic-input + 裸调 startChaoyiSession 不带议题，致议题丢失、弹空白朝议。
   // 改为复用 _pendingTinyiTopics 待议队列，与 phase8-formal-drafts 发廷议同源，下次开廷议自动列入议程。
   try {
@@ -1369,6 +1370,7 @@ function _courtDebateMemorial(idx) {
   } catch (_mctE) { try { window.TM && TM.errors && TM.errors.captureSilent(_mctE, 'memorials:queue-tinyi-topic'); } catch (_) {} }
   renderMemorials();
   toast('已发交廷议（过回合时提交）');
+  return true;
 }
 
 // An ordinary verdict/hold remains ordinary: it can supersede a special
@@ -1382,13 +1384,14 @@ function _memorialHoldFields(reply) {
 }
 function _holdMemorial(idx) {
   var m = _memResolve(idx);
-  if (!m) return;
+  if (!m) return false;
   // 新前端直接给批语：_holdMemorial(id, 批语)（web/ui）；老界面不传，照旧读朱批框
   var reply = (typeof arguments[1] === 'string' ? arguments[1] : (_$('mem-reply-' + idx) || {}).value) || '\u518D\u8BAE';
   _memorialSupersedeOpeningHold(m);
   Object.assign(m,_memorialHoldFields(reply));
   renderMemorials();
   toast('\u7559\u4E2D\u4E0D\u53D1\uFF08\u672A\u63D0\u4EA4\uFF09');
+  return true;
 }
 
 /**

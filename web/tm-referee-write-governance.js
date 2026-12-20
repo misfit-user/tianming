@@ -124,13 +124,13 @@
       {kind:policy[1]?'enact':'repeal',name:name}:null;
   }
   function declaration(g,e){
-    if (!e||e.source!=='polish'||e.status!=='promulgated'||!turn(e.turn)||!line(e.text,80)||!line(e.time,80)||
+    if (!e||e.source!=='polish'||e.status!=='promulgated'||!turn(e.turn)||!line(e.time,80)||
         !line(e.id,96)||!/^edict-\d+-\d+-[1-9]\d*$/.test(e.id)||e.id.split('-')[1]!==String(e.turn)||
         !turn(e.polishVersion)||e.id.split('-')[3]!==String(e.polishVersion)||
         !['典雅','简洁','华丽','白话'].includes(e.styleLabel)||
         json(e._chainEffects)!=='[]'||json(e.buildingOrderRefs)!=='[]'||e.buildingBindingText!=='') return null;
     var hasIntent=Object.prototype.hasOwnProperty.call(e,'_confirmedEdictIntent');
-    var sub=hasIntent?TM.EdictConfirmedIntent?.read(g,e):subject(e.text);
+    var sub=hasIntent?TM.EdictConfirmedIntent?.read(g,e):line(e.text,80)&&subject(e.text);
     var p=sub&&['enact','repeal','dispatch'].includes(sub.kind)&&R.Civic.sovereign(g);
     if (!p) return null;
     var origin={actor:p.actor,side:p.side,id:e.id,turn:e.turn,time:e.time,kind:sub.kind,name:sub.name};
@@ -445,7 +445,8 @@
   }
   function admitted(g,e,edicts,cp){
     if (!obj(e)||!e._governanceOrigin||e._governanceOrigin.kind!=='enact'||e.turn!==g.turn||
-        !obj(edicts)||edicts.decree!==e.text||['political','military','diplomatic','economic','other'].some(function(k){return !!edicts[k];})||
+        !obj(edicts)||edicts.decree!==e.text||
+        (!TM.EdictConfirmedIntent?.read(g,e)&&['political','military','diplomatic','economic','other'].some(function(k){return !!edicts[k];}))||
         !obj(cp)||!only(cp,['id','name','category','turn'])||!singlePolicy(g,cp)||cp.turn!==g.turn) return;
     var a=original(g,e.id);
     if (a&&a.p.kind==='enact'&&a.p.name===cp.name&&g.edicts.includes(e)) cp._admission=policyLink(cp,a.p);
@@ -494,5 +495,16 @@
         '国策与效力账不一致';
     });
   R.Civic.policyRepeal.admitted=admitted;
+  R.Civic.policyRepeal.canEnact=function(g,e){
+    return original(g,e.id)?.p.kind==='enact';
+  };
+  // Only an explicit opposite order about the very same policy is a conflict.
+  // Reuse the existing exact civic wording, not keywords such as “废止” alone.
+  R.Civic.policyRepeal.conflictsWithEnact=function(text,name){
+    return text.split(/[。！？；;\r\n]+/).some(function(clause){
+      var p=subject(clause.trim()+'。');
+      return p?.kind==='repeal'&&p.name===name;
+    });
+  };
 
 })(typeof window!=='undefined'?window:globalThis);

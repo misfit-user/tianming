@@ -191,7 +191,7 @@ export function createEdict({ root, study, game, profile, onClose, onPromulgate 
       choice = () => ({quota:{kind:'quota',to:fields.quota.valueAsNumber},
         dispatch:{kind:'dispatch',toId:fields.dispatch.value},enact:{kind:'enact',name:fields.enact.value},
         repeal:{kind:'repeal',policyId:fields.repeal.value}}[pick.value] || null);
-      form = h('details', h('summary', '附原意（可不选）'), h('p.ed-lead', '仅为一道八十字以内的明诏附一个明确事项；润色文字不替你决定。'),pick,detail);
+      form = h('details', h('summary', '附原意（可不选）'), h('p.ed-lead', '可为整篇诏书附一个明确事项（正文可换行，最多四千字）；润色文字不替你决定。'),pick,detail);
     }
     juan({
       title: prof.ling.polish, note: E.STYLES.find(([v]) => v === style.getValue())[1], width: '50rem', height: 'min(40rem, 82vh)',

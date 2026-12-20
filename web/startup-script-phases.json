@@ -3443,6 +3443,7 @@
         "_offDayCivilAppointmentRetained",
         "_offDayCivilAppointmentSource",
         "_offDayCivilSeat",
+        "_offDayOfficeHistorianSource",
         "_offDismissToEdict",
         "_offGetCharInfo",
         "_offImpeach",

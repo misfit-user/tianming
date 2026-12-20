@@ -319,6 +319,30 @@
     }
     return out.sort((a,b)=>b.day-a.day).slice(0,20);
   }
+  // Capture an authorized as-at claim, not a match on free prose, a
+  // place mentioned in a travel order, or an inference from a missing flag.
+  // Unknown at least one of the five dimensions means no strict folio.
+  function checkedOfficePerson(g,offer,proof,day){
+    const TM=global.TM,seat=R.Pending.playerSeat(g);
+    if(g!==global.GM||seat?.ruler!==true||!Number.isSafeInteger(day)||TM.SimTime?.now?.(g)!==day)return null;
+    const source=global._offDayOfficeHistorianSource?.(g,offer,proof),a=source?.actor,p=source?.office;
+    const label=v=>typeof v==='string'&&v===v.trim()&&v.length>0&&v.length<=72&&!/[\r\n]/.test(v);
+    if(!a?.id||a!==one(g.chars,x=>x?.id===a.id)||!p||p.id!==source.officeId||
+       !label(a.name)||a.name!==source.name||!label(source.department)||!label(source.officeName)||
+       a.alive!==true||a.dead!==undefined&&a.dead!==false||a._fakeDeath||a.fakeDeath||
+       a._travelTo||a._travelLeg||!sourceIsUnrestricted(a.secret===''?{...a,secret:undefined}:a)||
+       !sourceIsUnrestricted(p))return null;
+    const raw=TM.OfficeHolderState.rawHoldersByCharacterId(p).get(a.id),h=raw?.[0];
+    if(raw?.length!==1||h._appointmentEpisode!==source.episode||h.name!==a.name||!sourceIsUnrestricted(h))return null;
+    const map=global.TMMapLocations?.read?.(a,'character',g),region=one(g.mapData?.regions,r=>r?.id===map?.regionId);
+    const faction=one(g.facs,f=>f?.id===source.factionId);
+    if(map?.status!=='resolved'||map.precision!=='region'||!map.regionId||map.regionId!==a.regionId||
+       map.regionId!==a.mapRegionId||!sourceIsUnrestricted(region)||region.name!==map.regionName||!label(region.name)||
+       !sourceIsUnrestricted(faction)||!label(faction.name)||a.factionId!==faction.id||faction.id!==seat.f.id||
+       [a.faction,a.factionName].some(v=>v!=null&&v!==''&&v!==faction.name))return null;
+    return Object.freeze({receipt:proof.stamp.receipt,day,name:a.name,life:'在世',location:region.name,
+      office:source.department+'·'+source.officeName,faction:faction.name});
+  }
   function stageNativeOfficeAnnal(ctx,win,source){
     const ref=R.Turn?.current?.(ctx),selected=ref?.configured,g=ref?.g,offer=selected?.dayOffice;
     const proof=selected?.clockPhase?.officeProof,stamp=proof?.stamp;
@@ -1353,6 +1377,6 @@
       global.TM.PoliticalActions?.hasRefereeCustody(p))out.add(p.sourceId+':0');
     return out;
   }
-  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,stripNativeAnnalProofs,hasConfiguredQuotaProof,withdrawConfiguredQuotaProofs,isCourierReply,isCourierReplyCue,restrictedActions,privateAnnal,stagePersonal,personalRetained,readPersonal,sourceIsUnrestricted,stageNativeCivilAnnal,nativeCivilAnnalRetained,readNativeCivilAnnals,stageNativeOfficeAnnal,retainedNativeOfficeAnnal,readNativeOfficeAnnals,hasLegacyCivilRecall,legacyCivilArchiveProof,archivePolicyChoice,agedPolicyWitness,prepareLegacyCivilRecall,hasNativeMonthRecap,nativeMonthRecapRows,fileNativeDayBody,nativeDayBodyRetained,readNativeDayBodies,prepareNativeMonthRecap,hasPendingReliefRecap,preparePendingReliefRecap,hasOpenReliefThreads,prepareOpenReliefThreads,ordinaryRecallWire,collectNativeSalary,nativeSalaryOffer,stageNativeSalary,retainedNativeSalary,readNativeSalaryAnnals,collectNativeCentralMonth,nativeCentralOffer,stageNativeCentralMonth,retainedNativeCentralMonth,readNativeCentralMonths,collectNativeLandLevy,readNativeLandLevy,collectNativeMintMonth,captureNativeMintCredit,nativeMintOffer,
+  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,stripNativeAnnalProofs,hasConfiguredQuotaProof,withdrawConfiguredQuotaProofs,isCourierReply,isCourierReplyCue,restrictedActions,privateAnnal,stagePersonal,personalRetained,readPersonal,sourceIsUnrestricted,checkedOfficePerson,stageNativeCivilAnnal,nativeCivilAnnalRetained,readNativeCivilAnnals,stageNativeOfficeAnnal,retainedNativeOfficeAnnal,readNativeOfficeAnnals,hasLegacyCivilRecall,legacyCivilArchiveProof,archivePolicyChoice,agedPolicyWitness,prepareLegacyCivilRecall,hasNativeMonthRecap,nativeMonthRecapRows,fileNativeDayBody,nativeDayBodyRetained,readNativeDayBodies,prepareNativeMonthRecap,hasPendingReliefRecap,preparePendingReliefRecap,hasOpenReliefThreads,prepareOpenReliefThreads,ordinaryRecallWire,collectNativeSalary,nativeSalaryOffer,stageNativeSalary,retainedNativeSalary,readNativeSalaryAnnals,collectNativeCentralMonth,nativeCentralOffer,stageNativeCentralMonth,retainedNativeCentralMonth,readNativeCentralMonths,collectNativeLandLevy,readNativeLandLevy,collectNativeMintMonth,captureNativeMintCredit,nativeMintOffer,
     stageNativeMintMonth,retainedNativeMintMonth,readNativeMintMonths};
 })(typeof window!=='undefined'?window:globalThis);

@@ -576,10 +576,12 @@
     // 独立史官只得见限知后的官方实账。它可以安排篇次，不能写新事实或盖过原行动回执。
     const rows = summary.visible;
     if (rows.length > 64) throw message('REFEREE_STORY_LIMIT', '可核材料超过此试验史官的上限');
-    const material = {turn:ref.turn, rows:rows.map(x => ({id:x.id, fact:x.text}))};
+    const material = {turn:ref.turn, rows:rows.map(x => ({id:x.id, fact:x.text})),
+      ...(summary.personCheck?{personCheck:summary.personCheck}:{})};
     const system = '你是本回合另一位史官。你只收到此人物能见的实账。不能添加情节、人物、数字或结论。' +
       '只返回 JSON：{"order":["原编号"],"style":"annal"}。依叙事顺序列出所有编号，每号恰一次；没有编号则给空数组。' +
       'style 只能是 annal 或 plain；系统按此排版原回执。不要输出正文，不调用工具。'+
+      (summary.personCheck?'人事自查只认 personCheck 的同号当日原证。不得另报姓名、存殁、所在、官任或所属，返回格式不变。':'')+
       (correction?'【史官补编】前次编次未能按原凭核准。本次只重交编号和体例，不复核或重办裁判，不写原文之外的话。':'');
     return { system, tools:[], transport:'native', messages:[{role:'user',text:JSON.stringify(material)}] };
   }
@@ -1492,10 +1494,23 @@
     // local consequence, not a made-up entry or made-up historian response.
     // The real rollover and the named historic choice keep their prior path.
     let compilation;
-    if(visible.length||chosen.rolled&&!phase.monthHistoryWithheld||chosen.daySong){
+    const historicalMode=global.P?.conf?.gameMode;
+    const isHistoricalMode=mode=>['light_hist','strict_hist'].includes(mode);
+    const strictPerson=!!dayOffice&&isHistoricalMode(historicalMode);
+    const checkPerson=()=>{
+      try{
+        return historicalMode===global.P?.conf?.gameMode?
+          R.PublicHistory.checkedOfficePerson(ref.g,dayOffice,phase.officeProof,win.toDay):null;
+      }catch(_){return null;} // Optional historic context, never a second office action.
+    };
+    const personCheck=strictPerson?checkPerson():null;
+    if(strictPerson&&!personCheck)phase.annalReceiptOnly=true;
+    else if(visible.length||chosen.rolled&&!phase.monthHistoryWithheld||chosen.daySong){
       const opts={id:'referee-chronicle',maxTokens:160,temperature:0,signal:ref.signal};
       const included=[reliefArrival,completion].filter(Boolean);
-      const changed=()=>included.some(row=>row!==reliefArrival&&row!==completion);
+      const changed=()=>included.some(row=>row!==reliefArrival&&row!==completion)||
+        (dayOffice&&historicalMode!==global.P?.conf?.gameMode&&isHistoricalMode(global.P?.conf?.gameMode))||
+        (strictPerson&&JSON.stringify(personCheck)!==JSON.stringify(checkPerson()));
       let withheld=false;
       const wireMaterial=()=>{
         if(!changed())return;
@@ -1505,7 +1520,7 @@
       const room=()=>chosen.wireLimit-chosen.wireAttempts>=(chosen.relay?2:1);
       async function compile(correction=false){
         try{
-          return await send(summaryFor(ref,{visible},correction),
+          return await send(summaryFor(ref,{visible,personCheck},correction),
             {...opts,maxRetries:0,retryBudget:global._aiCreateRetryBudget({maxAttempts:1})},'chronicle',wireMaterial);
         }catch(error){
           if(!withheld)throw error;

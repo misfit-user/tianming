@@ -363,6 +363,15 @@ function _offDayCivilAppointmentRetained(g,offer,proof,saved) {
   };
   return !!(g===GM&&proof?.ok&&same(g)&&(saved===undefined||same(saved)));
 }
+// This is separate from the original office writer. Historical prose may
+// ask about the person only after the real receipt and holder episode agree.
+function _offDayOfficeHistorianSource(g,offer,proof){
+  if(!_offDayCivilAppointmentRetained(g,offer,proof))return null;
+  const x=_offSelectDayCivilAppointmentSource(g,offer,true);
+  if(!x||x.ch.id!==x.o.incumbent||x.ch.name!==offer.person)return null;
+  return {actor:x.ch,name:x.a.character,office:x.p,officeId:x.a.positionId,
+    officeName:x.a.position,department:x.a.dept,episode:x.episode,factionId:x.o.side};
+}
 function _offRetiredDayCivilAppointment(g,e) {
   var o=e?._nativeDayCivilAppointmentOrigin||e?._refereeSongTravelOrigin,
     t=(Array.isArray(g._edictTracker)?g._edictTracker:[]).filter(r=>r?.id===o?.track),

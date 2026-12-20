@@ -1694,7 +1694,7 @@ async function run(mode){
    try {r=judge({messages,tools:collective?tools.filter(t=>t.name!=='recordDayCloseout'):tools},
      {id:stage,correction:b.messages.some(m=>m.role==='system'&&m.content.includes('【史官补编】'))});}
    catch(error){
-     if(!mode.startsWith('review-read-mixed-')&&!mode.startsWith('grant-day-arrival-')&&!rejection&&!appointment&&!newGranary&&!monthGrant)throw error;
+     if(!mode.startsWith('review-read-mixed-')&&!mode.startsWith('grant-day-arrival-')&&!rejection&&!appointment&&!journey&&!newGranary&&!monthGrant)throw error;
      fixtureError??=error;
      return new Response('fixed fixture assertion failed',{status:400});
    }
@@ -2243,6 +2243,8 @@ async function run(mode){
    return console.log('PASS explicit native-Tang reply delivery, real date, account privacy and unchanged ordinary optional calling',mode);
  }
  if(journey){
+   const strict=mode.includes('-strict-'),strictLate=mode.includes('-strict-private-'),
+     strictUnknown=mode.includes('-strict-unknown-'),strictCorrection=mode.includes('-strict-correct-');
    c.__newui={game:{perspective:desk.perspective}};c.renderGameState=no;c.enterGame=no;
    judge=configuredDayJudge(c,0,1,'',1);
    const first=open();assert(desk.select(first,label),text(first.opts.content));await desk.click(first,label);
@@ -2325,6 +2327,9 @@ async function run(mode){
    assert.equal(episode(),initialEpisode);assert.equal(actor().loyalty,old);assert(seat()._pendingEdict);
    assert.equal(unexpected,0);
    if(submitting){
+     if(strict)c.P.conf.gameMode=mode.includes('-light-')?'light_hist':'strict_hist';
+     if(strictUnknown)delete actor().alive; // Play remains legal, but no affirmative historical life fact.
+     const city=()=>current().mapData.regions.find(r=>r.id==='ssr-0007');
      const liveBefore=await read(),ready=open(),annals=officeArchive(c,desk);
      assert.equal(annals().length,0,'physical arrival alone is not an independently closed appointment');
      assert(desk.select(ready,label),text(ready.opts.content));
@@ -2349,7 +2354,13 @@ async function run(mode){
          return answer(JSON.stringify({accept:true,receipt}));
        }
        if(opts.id==='referee-chronicle'){
-         story++;assert.deepEqual(JSON.parse(packet.messages[0].text),{turn:1,rows:[{id:receipt,fact}]});
+         story++;
+         const expected={turn:1,rows:[{id:receipt,fact}]};
+         if(strict)expected.personCheck={receipt,day:20,name:'吕好问',life:'在世',location:'应天府',office:'礼部 (礼乐·贡举·外交)·礼部尚书',faction:'大宋'};
+         assert.deepEqual(JSON.parse(packet.messages[0].text),expected);
+         if(strictLate)city().accessPolicy='ruler';
+         if(strictCorrection&&story===1)
+           return answer(JSON.stringify({order:[receipt],style:'annal',personCheck:{name:'他人',life:'已殁',location:'宣州',office:'县令',faction:'金'}}));
          return answer(JSON.stringify({order:[receipt],style:'annal'}));
        }
        const next=acts.shift();return next?{...answer(''),assistant:{role:'assistant',
@@ -2369,7 +2380,7 @@ async function run(mode){
          return write.apply(this,args);
        };
      }
-     await desk.click(ready,label);const after=await read();assert.equal(unexpected,0);assert.equal(audits,1);
+     await desk.click(ready,label);assert.ifError(fixtureError);const after=await read();assert.equal(unexpected,0);assert.equal(audits,1);
      if(!mode.endsWith('positive')){
        assert.deepEqual(after.slice(0,2),liveBefore.slice(0,2));assert.equal(track().status,'pending');
        assert.equal(actor().loyalty,old);assert.equal(actor().mapRegionId,'ssr-0007');assert(holder().arrival);
@@ -2377,7 +2388,7 @@ async function run(mode){
        assert.equal(annals().length,0);assert(!track()._nativeDayOfficeAnnal);
        return console.log('PASS original appointment closure rejects restricted/changed arrival without rolling back the original trip',mode);
      }
-     assert.equal(story,1);assert.deepEqual(clocks(after[0]),[1,20,20,2]);
+     assert.equal(story,strictUnknown?0:strictCorrection?2:1);assert.deepEqual(clocks(after[0]),[1,20,20,2]);
      assert.deepEqual(after[0].gameState,after[1].gameState);
      assert.equal(after[0].gameState.GM._aiMemory.find(x=>x._refereeDayCloseout?.sequence===2)?._refereeDayCloseout.kind,'arrived-civil-appointment');
      function committed(G){
@@ -2392,9 +2403,11 @@ async function run(mode){
        const H=annals();assert.equal(H.length,1,'one original closed appointment in the actual archive');
        assert.equal(H[0].when,'第 20 日');assert(H[0].body.includes('第 20 日实到应天府')&&H[0].body.includes('核册'));
        assert(!H[0].body.includes(line));assert(H[0].privateLocal);
-       const folios=annals.folios();assert.equal(folios.length,1,'independent arrangement of an original arrival is a formal local folio');
-       assert(folios[0].privateLocal&&folios[0].when==='第 20 日');
-       assert(folios[0].body.includes('【官任原据】'+H[0].body)&&!folios[0].body.includes(line));
+       const folios=annals.folios();assert.equal(folios.length,strictLate||strictUnknown?0:1,'only an independently arranged, source-checked original arrival is a formal local folio');
+       if(folios.length){
+         assert(folios[0].privateLocal&&folios[0].when==='第 20 日');
+         assert(folios[0].body.includes('【官任原据】'+H[0].body)&&!folios[0].body.includes(line));
+       }
        return H[0].body;
      };
      const originalHistory=checkHistory();

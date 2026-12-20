@@ -592,7 +592,6 @@
     how = how || {};
     if (!cu || !cu.name) return '缺名';
     var p1 = how.batch || {};
-    var _pNameCU = (P.playerInfo && P.playerInfo.characterName) || '';
     var _rawCuName = cu.name, ch = null;
     if (how.referee) {
       ch = _tmRefereeChar(cu.characterId, cu.name);
@@ -601,14 +600,21 @@
         try { cu.name = canonicalizeCharName(cu.name) || cu.name; } catch (_) {}
       }
       if (cu.name !== _rawCuName && !cu.raw_name) cu.raw_name = _rawCuName;
-      ch = (typeof _fuzzyFindChar === 'function' ? _fuzzyFindChar(cu.name) : null) || findCharByName(cu.name);
+      var id = cu.characterId != null && String(cu.characterId).trim() !== '' ? cu.characterId : cu.charId;
+      if (id != null && String(id).trim() !== '') {
+        if (cu.charId != null && String(cu.charId).trim() !== '' && String(cu.charId) !== String(id)) return '认不出人';
+        ch = _tmRefereeChar(id, _rawCuName) || _tmRefereeChar(id, cu.name);
+      } else {
+        ch = (typeof _fuzzyFindChar === 'function' ? _fuzzyFindChar(cu.name) : null) || findCharByName(cu.name);
+        if (ch && !_tmRefereeChar(null, ch.name)) return '同名，须给人物编号';
+      }
     }
     if (!ch) return '认不出人';
     // 记了数的照原数起算（0 照 0），没记、不是数的照缺省（同势力消长、立国、灭亡那几段）。以前写的是「ch.x||50」：
     //   野心、八项能力、正统记 0 的当成没记，升的从 50 起（0 加 2 成 52），压的反倒升到 45
     var _was = function(v, dflt) { return v != null && v !== '' && isFinite(Number(v)) ? Number(v) : dflt; };
     // ── 玩家保护：玩家角色的决策字段(立场/党派/官职) 不允许 AI 修改 ──
-    var _isPlayerTarget = (_pNameCU && (cu.name === _pNameCU || _rawCuName === _pNameCU)) || ch.isPlayer;
+    var _isPlayerTarget = _tmIsPlayerChar(ch);
     if (_isPlayerTarget) {
       // 移除玩家决策字段——只保留状态影响字段(stress/health/能力变化)
       delete cu.new_stance;
@@ -705,8 +711,8 @@
   //   写明的那一个爵（过回合照旧把等级低于新爵的一概去掉，旧毛病交人物旧账 E2）；谁封的照 grantedBy（过回合晋升照旧记「朝廷」）；
   //   玩家所扮的人忠诚不动（同 char_updates 那段的规矩，压力照动）；外方封的、夺的（foreign：宗主封藩王这类，写口照它写的哪一方定）忠诚不动——忠诚是对本方的
   function _tmIsPlayerChar(ch) {
-    var pn = (P.playerInfo && P.playerInfo.characterName) || '';
-    return !!ch.isPlayer || (!!pn && ch.name === pn);
+    var player = global.TM && global.TM.Player;
+    return player && typeof player.isCurrentCharacter === 'function' ? player.isCurrentCharacter(ch, GM) : !!ch.isPlayer;
   }
   function _tmLandTitleChange(tc, how) {
     how = how || {};
@@ -1290,7 +1296,7 @@
   }
   // 裁判的写口那条路（how.referee）：物品照 itemId 认（没编号的照全名，要只有一件叫这个的；认出的名字要对得上），不照名字模糊找。
   //   holder 是 char 的归人：照 characterId 认人（没编号的照全名、要只有一个叫这个的），持有者记他的名字；是 place 的落到处所，照写的字记。
-  //   玩家已得跟着持有者改：归玩家所扮的人（照回写的认法：标了 isPlayer，或名字对上 P.playerInfo.characterName）是已得，别的都不是
+  //   玩家已得跟着持有者改：以当前运行席主为准，其他持有者都不算玩家已得
   //   （两样说的是一件事，归一交人物旧账 D2）。玩家已得变了的照旧记大事记
   function _tmLandItemByReferee(ic) {
     if (!ic || (!ic.name && ic.itemId == null)) return '缺物品';
@@ -1310,42 +1316,29 @@
     _tmItemNews(item, wasAcquired, item.name, ic.reason);
     return true;
   }
-  // 势力自治事件（faction_events）照动作里的字眼转去战事、盟约那本：过回合的回写逐条调它（推演两分·推2b-3 从回写里抽出）。
-  //   宣战、开战转宣战（先照约查违约：两方的约作废），宣战没成（停战期内、已在交战）不报开战；结盟、同盟、和亲、互市转立约；
-  //   停战、讲和的，两方之间有战事照讲和落（landFactionWarPeace：战事都了结、上停战期、立停战之约，同问对准和、诏令议和、外交成约），
-  //   没有战事的只立停战之约。以前讲和只立约、战事照打，宣战没成也报开战。
-  //   写着没成的不转（Codex 12-13 审出：「请求停战，遭拒」也了结了战事，「撕毁停战协定并宣战」刚开战就停战）：
-  //   - 宣战、开战前头写着避免、拒绝、反对、图谋、扬言的不是宣战；是宣战的那一件只转宣战，里头的停战、盟约字眼是来由；
-  //   - 立约、讲和的，动作、结果里写着拒绝、未成、撕毁、背约、离间、期满的不转；动作只是请、求、欲、拟、劝的，结果里写了应允、
-  //     议成、罢兵之类才转。宁可漏转（下回合模型照局势再写），不可错转（错了结的战事要等停战期满才能再打）
+  // 自治叙事留在事件簿；条约只交给选定种类的原写主，未成不挡整回合。
   var _TM_FE_NOWAR = /(?:避免|免于|不敢|不愿|不欲|不肯|不再|无意|拒绝|拒不|反对|劝阻|谏阻|阻止|暂缓|推迟|尚未|并未|未曾|未敢|勿|欲|拟|图谋|谋划|密谋|筹划|请求|奏请|主张|力主|扬言|威胁)[^，。；,;！!？?]{0,6}(?:宣战|开战)/;
-  var _TM_FE_NOT = /拒绝|拒之|拒其|拒不|拒和|拒盟|拒约|拒纳|拒受|遭拒|被拒|见拒|婉拒|峻拒|严拒|回拒|驳回|驳斥|不许|不准|不允|不从|不纳|不受|不肯|不愿|不成|不果|不同意|不置|未(?:允|准|许|成|果|能|遂|决|从|纳|应|答|复|置|同意)|无果|失败|破裂|作罢|罢议|观望|犹豫|迟疑|搁置|撕毁|背弃|背盟|背约|毁约|弃约|废约|违约|违背|违反|无视|不顾|解盟|解约|退盟|解除(?:同盟|盟约|和约|婚约|互市|朝贡)|脱离|断绝|中断|禁止|禁绝|禁运|关闭|离间|挑拨|破坏|期满|届满|到期/;
-  var _TM_FE_ASK = /请|求|乞|欲|拟|谋|企图|提议|倡议|劝|试探/;
-  var _TM_FE_YES = /许之|许和|许其|允许|准许|应许|首肯|允之|应允|允准|允诺|允其|准之|准其|批准|恩准|照准|答应|同意|应之|从之|纳之|议成|和成|约成|盟成|达成|成约|定约|立约|订约|签约|结约|缔约|罢兵|休兵|息兵|讲和|停战|结盟|为盟|盟誓|和好|修好|成功|如愿|告成/;
-  var _TM_FE_PENDING = /未(?:达成|议定|签订|签署|签约|获准|获批|获同意|获批准|停战|讲和|成约|答复)|(?:尚待|有待|仍待|等待|待)(?:答复|批准|商议|回复|议定|答允)|(?:仍在|尚在|正在|继续)(?:协商|商议|商讨|磋商|交涉)|待定/;
-  function _tmEventDeclaresWar(fe) {
-    var act = global.TM.FactionWarEvents.declaringAction(fe);
-    return (act.indexOf('宣战') >= 0 || act.indexOf('开战') >= 0) && !_TM_FE_NOWAR.test(act);
-  }
-  function _tmEventAgreed(fe) {
-    var act = String(fe.action || ''), res = String(fe.result || '');
-    if (_TM_FE_NOT.test(act) || _TM_FE_NOT.test(res) || _TM_FE_PENDING.test(act) || _TM_FE_PENDING.test(res)) return false;
-    return !_TM_FE_ASK.test(act) || _TM_FE_YES.test(res);
-  }
   function _tmRouteFactionEventWar(fe) {
     if (!fe) return;
-    var _act = String(fe.action || '');
-    // 含宣战字样但未成的，不能把来由中的“同盟、停战”再当成立约。
-    if (/宣战|开战/.test(_act)) {
-      if (!_tmEventDeclaresWar(fe)) return 'war not declared';
-      return global.TM.FactionWarEvents.declare(fe, _tmCommitFactionWar, _tmPublishFactionWar);
+    var events = global.TM.FactionWarEvents;
+    var hasOutcome = Object.prototype.hasOwnProperty.call(fe, 'diplomaticOutcome');
+    // 明确的条约结构优先于叙事。未决、矛盾或不认得的结构不能回退猜约/猜战。
+    if (hasOutcome && fe.diplomaticOutcome !== null) {
+      var confirmed = events.pactOutcome(fe);
+      return confirmed ? events.pact(fe, confirmed, _tmWarsBetween) : 'pact not agreed';
     }
-    if (!_tmEventAgreed(fe)) return 'pact not agreed';
-    // 遣使朝贡只记叙事。真有宗藩变更，另走明确指认宗主、藩属的 vassal_changes。
-    var kind = /结盟|同盟/.test(_act) ? 'alliance' : /和亲/.test(_act) ? 'marriage' :
-      /互市/.test(_act) ? 'trade' : /停战|讲和/.test(_act) ? 'truce' : null;
-    if (kind) return global.TM.FactionWarEvents.pact(fe, kind, _tmWarsBetween);
-    if (_act.indexOf('朝贡') >= 0) return 'tribute requires vassal_changes';
+    // 含宣战字样但未成的，不能把来由中的“同盟、停战”再当成立约。
+    var act = String(fe.action || '');
+    if (/宣战|开战/.test(act)) {
+      var canonical = events.declaringAction(fe);
+      if (!/宣战|开战/.test(canonical) || _TM_FE_NOWAR.test(canonical)) return 'war not declared';
+      return events.declare(fe, _tmCommitFactionWar, _tmPublishFactionWar);
+    }
+    // 旧推演结果兼容；显式 null 不是旧格式，不再从文本推断。
+    var legacy = hasOutcome ? null : events.pactOutcome(fe);
+    if (legacy) return events.pact(fe, legacy, _tmWarsBetween);
+    // 遣使朝贡只记叙事；宗藩变更另走 vassal_changes。
+    if (act.indexOf('朝贡') >= 0) return 'tribute requires vassal_changes';
   }
   ns.routeFactionEventWar = _tmRouteFactionEventWar;
   // 确定性到期任务的共同账头。旧模式用原先次序；试验先按同一事实立案，再把其余原待办交旧写主。
@@ -2164,7 +2157,10 @@
               else if (cu.loyalty_delta && cu.loyalty_delta > 5) _emo = '喜';
               else if (cu.stress_delta && cu.stress_delta > 5) _emo = '忧';
               var _imp = Math.min(10, Math.max(1, Math.abs(cu.loyalty_delta||0) + Math.abs(cu.stress_delta||0)));
-              if (_imp >= 3) NpcMemorySystem.remember(cu.name, cu.reason, _emo, _imp, '天子');
+              if (_imp >= 3) {
+                var memoryId = cu.characterId != null && String(cu.characterId).trim() !== '' ? cu.characterId : cu.charId;
+                NpcMemorySystem.remember(cu.name, cu.reason, _emo, _imp, '天子', memoryId == null ? undefined : { characterId: memoryId });
+              }
             }
           });
         }

@@ -83,6 +83,34 @@ async function run() {
       assert.deepEqual(wars(c),['乙→甲']);assert.equal(between(c).length,0);assert.equal(c.WarWeightSystem.truceUntil('甲','乙'),0);
     });
   }
+  await test('普通写回：商谈、格式不明、矛盾、错方只留事件；已经明确签署的另案可以落账',async c=>{
+    assert.equal(c.CasusBelliSystem.declareWar('乙','甲','border').success,true);
+    const row=(action,result,extra={})=>({actor:'乙',target:'甲',action,result,...extra});
+    const pending=[
+      row('讨论停战条件','双方各自带回意见'),
+      row('双方签署停战协定','两国仍在磋商',{diplomaticOutcome:{kind:'truce',state:'effective'}}),
+      row('正式签署停战协定','两国罢兵',{diplomaticOutcome:{kind:'truce',state:'proposed'}}),
+      row('正式签署停战协定','两国罢兵',{diplomaticOutcome:{kind:'unknown',state:'effective'}}),
+      row('正式签署停战协定','两国罢兵',{diplomaticOutcome:null}),
+      row('互换文书','文书已生效',{target:'未知势力',diplomaticOutcome:{kind:'truce',state:'effective'}}),
+      row('正式签署停战协定','',{diplomaticOutcome:{kind:'truce',state:'effective'}})
+    ];
+    await write(c,{faction_events:pending.concat(
+      [{actor:'丙',target:'丁',action:'互换文书',result:'条款由双方签署起行',
+        diplomaticOutcome:{kind:'trade',state:'effective'}}])});
+    assert.deepEqual(wars(c),['乙→甲']);
+    assert.equal(between(c).length,0);
+    assert.equal(c.WarWeightSystem.truceUntil('甲','乙'),0);
+    assert.equal(c.GM.factionEvents.length,pending.length+1);
+    assert.equal(c.GM.factionEvents[0].action,'讨论停战条件');
+    assert.equal(c.TreatySystem.between('丙','丁').length,1);
+
+    const done=row('互换文书','所议条款签字起行',{diplomaticOutcome:{kind:'truce',state:'effective'}});
+    await write(c,{faction_events:[done,done]});
+    assert.deepEqual(wars(c),[]);
+    assert.equal(between(c).length,1);
+    assert.ok(c.WarWeightSystem.truceState('甲','乙').active);
+  });
   for(const [action,success] of [['拒绝劝降并向甲宣战',true],['拒绝劝降，继而向甲开战',true],['拒绝随后金对甲宣战',false],['拒绝向甲宣战',false],['拒绝劝降并拟向甲宣战',false],['拒绝劝降并向丙宣战',false]]) {
     await test('B4 区分拒降与拒战，同句明确他方不借 target '+action,c=>{
       route(c,'乙','甲',action);

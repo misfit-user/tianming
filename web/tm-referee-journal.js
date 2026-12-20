@@ -45,7 +45,9 @@
   // 本机 IndexedDB：只留一份；没有 IndexedDB 回 null
   function browserStore() {
     if(global.TM.RefereeRehearsalStorage?.name)return null;
-    var idb = global.indexedDB;
+    var idb;
+    // 某些窗口会在读取 IndexedDB 属性本身时拒绝访问；按无存储降级。
+    try { idb = global.indexedDB; } catch (_) { return null; }
     if (!idb) return null;
     function run(mode, action) {
       return new Promise(function(resolve, reject) {

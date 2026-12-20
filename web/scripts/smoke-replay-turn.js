@@ -81,6 +81,26 @@ function pkg(over) {
 
   const partial = replay.checkPackage(pkg({ recording: { truncated: { ai: true, dice: true }, late: 2 } }), '1.3.5.3');
   ok(partial.warnings.some((w) => /没录全（ai、dice/.test(w)) && partial.warnings.some((w) => /2 个回答/.test(w)), '没录全、晚到的回答要说');
+  const pagesTape = pkg({ recording: {
+    sites: ['rollDie (tm-pages-bundle-2.0123abcd.js:1:92) <- turn (tm-pages-bundle-2.0123abcd.js:1:419)'],
+    dice: [[0, 0.1]]
+  } });
+  const automatic = replay.checkPackage(pagesTape, '1.3.5.3');
+  eq(automatic.errors, [], 'An existing v3 Pages tape is still supported');
+  eq(automatic.dicePolicy.mode, 'seq', 'The source replay runner must not default to incompatible Pages site keys');
+  ok(automatic.warnings.some(w => /不能按调用点匹配.*不能保证/.test(w)), 'Fallback is explicit and never claimed precise');
+  ok(replay.checkPackage(pagesTape, '', 'site').errors.some(e => /--dice seq/.test(e)), 'An explicitly incompatible site replay fails before boot');
+  eq(replay.checkPackage(pagesTape, '', 'off').dicePolicy.mode, 'off', 'Intentional no-dice option is preserved');
+  const report = {
+    recording:{turn:5,calls:0,dice:3},
+    replay:{app:'',scenario:'fixture',dice:'seq',dicePolicy:automatic.dicePolicy,loadErrors:[],errors:[],ai:{
+      hits:0,miss:[],changed:[],unused:[],dice:{mode:'seq',recorded:3,used:4,miss:1}
+    }}
+  };
+  const printed=replay.printReport(report,{warnings:[]});
+  ok(/实际取自录制 3 个 · 未命中后用现场随机 1 次/.test(printed),'A native random fallback must not be counted as a reproduced draw');
+  ok(/不能保证/.test(printed),'Standalone reports still show the fallback limitation');
+
   const manyDice = replay.checkPackage(pkg({ recording: { truncated: { diceSites: true }, dice: [[0, 0.1], [0, 0.2], [-1, 0.3]] } }), '1.3.5.3');
   ok(manyDice.errors.length === 0 && manyDice.warnings.some((w) => /从第 3 个起只记了先后/.test(w)) && !manyDice.warnings.some((w) => /没录全/.test(w)),
     '随机数超了调用处上限：照放，说从第几个起按先后放 ' + JSON.stringify(manyDice.warnings));
@@ -134,7 +154,7 @@ function pkg(over) {
 
 // ④ 命令行参数
 {
-  eq(replay.parseArgs(['a.json.gz']), { file: 'a.json.gz', dice: 'site', report: '', limit: 40, timeoutMs: 900000 }, '默认值');
+  eq(replay.parseArgs(['a.json.gz']), { file: 'a.json.gz', dice: 'auto', report: '', limit: 40, timeoutMs: 900000 }, '默认值');
   eq(replay.parseArgs(['a.json', '--dice', 'seq', '--limit', '5', '--timeout', '30', '--report', 'r.json']),
     { file: 'a.json', dice: 'seq', report: 'r.json', limit: 5, timeoutMs: 30000 }, '各个选项');
   assert.throws(() => replay.parseArgs(['a.json', '--dice', 'all']), /--dice/); checks++;

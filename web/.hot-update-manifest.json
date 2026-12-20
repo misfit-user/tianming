@@ -4661,8 +4661,8 @@
     },
     {
       "path": "tm-endturn-ai.js",
-      "sha256": "6a11516a926b09e708becdb55bc72c829a548ad024459e6b919673586c417d1b",
-      "size": 402205
+      "sha256": "11a4e5df07a78c4b995472c96ef0f198bfb3cdb323dcd97af8b0947040c33d87",
+      "size": 402785
     },
     {
       "path": "tm-endturn-apply-stages.js",
@@ -4671,8 +4671,8 @@
     },
     {
       "path": "tm-endturn-apply.js",
-      "sha256": "cc7757a4795a50aafe3d9eddc21cb69cc79482fa49c8716f72aee80fb4e9ab00",
-      "size": 364025
+      "sha256": "60f0adf78158fe09702e002e21c66657a8dcd32112db1c35cea3dcc2679b4d40",
+      "size": 361873
     },
     {
       "path": "tm-endturn-core.js",
@@ -4971,8 +4971,8 @@
     },
     {
       "path": "tm-faction-war-events.js",
-      "sha256": "d992048b218e8cc972834e287a797e39d506a8b046507c92f3eae430968a0271",
-      "size": 6727
+      "sha256": "508f4b4675c362170e770ac3fae957d9a5eadc3674a7551bc2dfe3e543b60d88",
+      "size": 10178
     },
     {
       "path": "tm-feature-loader.js",
@@ -5151,8 +5151,8 @@
     },
     {
       "path": "tm-indices.js",
-      "sha256": "6d7498af4f7155876163205ae18b2ed1ac32ec9f2d4edff63f164d2baf839b7d",
-      "size": 79797
+      "sha256": "dcdf4ba56096ef7560e7f03957f88f8fd6371d98511c2aa4f814408dee04a915",
+      "size": 81003
     },
     {
       "path": "tm-influence-groups.js",
@@ -6056,8 +6056,8 @@
     },
     {
       "path": "tm-referee-journal.js",
-      "sha256": "8e581163ec024ed367e876322ce6121faf7910faff984f60df4c77c007e3c083",
-      "size": 9914
+      "sha256": "5fadbe8b413761e5d53961c23d8d0dd9ae6c12f9016f9c1b141d85f1a55b8540",
+      "size": 10052
     },
     {
       "path": "tm-referee-loop.js",
@@ -6141,8 +6141,8 @@
     },
     {
       "path": "tm-referee-write-person.js",
-      "sha256": "8258f276ee859865025498f32d6fe22aa5b6b186b5cb93b2a148cc3f772558d6",
-      "size": 83287
+      "sha256": "3b3839af81045d6882bb7276404c2d5dd51c979c25e70c77d71c5a91152021c8",
+      "size": 83262
     },
     {
       "path": "tm-referee-write-population.js",
@@ -6366,8 +6366,8 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "fcbb93d9f3f43f3ef41bdb92cc90bf95041b832997ce31b6ddf609afbf578d22",
-      "size": 180101
+      "sha256": "632c1b9f72110c48a4b19f44b5e3fc17ff3132b569254729a5a0cf69873aaae3",
+      "size": 180103
     },
     {
       "path": "tm-start-selector.js",
@@ -6516,8 +6516,8 @@
     },
     {
       "path": "tm-turn-recorder.js",
-      "sha256": "68c6ee32a8226722259ef9d903f5c2cecbfc655cde76c82594dd801bae25633d",
-      "size": 22913
+      "sha256": "262a3ff14a8642242caf15145cced3713ebccee4a0e479d78b072eaa5767e3a1",
+      "size": 24934
     },
     {
       "path": "tm-ui-foundation.js",

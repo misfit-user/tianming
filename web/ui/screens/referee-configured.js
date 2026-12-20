@@ -118,7 +118,9 @@ export function openConfiguredTurn(game,offer,refresh=()=>{},openDeviceSetup,ope
           result.worldMeasureOperation==='defined-action'?'已定义本局记量动作，未改数值。':
           result.worldMeasureOperation==='applied-action'?'已按原定义运行记量动作，可在「全部变量」查看。':
           (result.worldMeasureRevised?'已更订':'已登记')+'本局独立记量，可在「全部变量」查看。':'';
-        bus.emit('kernel:toast',{text:providerNote+stopNote+feedback+annalNote+closeoutNote+withheld+measureNote+(result?.gameAppointmentGranted?(result.gameAppointmentOverrode?'裁判收到一次惯例提醒后明示继续。':'')+
+        const stateNote=result?.state==='committed'&&result.nativeStateBoard?
+          (result.nativeStateBoard==='recorded'?'朝堂状态板已记可核原政策。':'未能写状态板，已核原政策照常封存。'):'';
+        bus.emit('kernel:toast',{text:providerNote+stopNote+feedback+annalNote+closeoutNote+withheld+measureNote+stateNote+(result?.gameAppointmentGranted?(result.gameAppointmentOverrode?'裁判收到一次惯例提醒后明示继续。':'')+
           '已册记具名任命权限，未任命任何人。':'')+meter});
       }
       refresh();

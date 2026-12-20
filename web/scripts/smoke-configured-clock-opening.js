@@ -1643,6 +1643,9 @@ async function run(mode){
  const granary=mode.startsWith('granary-')&&!newGranary?await publishGranaryDefer(c,mode):null;
  const tax=mode.startsWith('tax-')?await publishLandRelief(c,mode==='tax-with-local-verdict-extra'?'tax-extra':mode):null;
  const market=mode.startsWith('market-')?await publishSpringMarket(c,mode):null;
+ const stateBoardMode=mode.includes('-state-board-');
+ if(stateBoardMode)g._stateBoard=mode.endsWith('-legacy-shaped')?'不可覆盖的旧状态摘要':
+   {turn:1,mood:'旧卷当面情形',open_loops:['旧卷的一项普通记录']};
  Object.assign(c.P.ai,{key:'fixture-not-a-key',url:'https://offline.invalid/v1',model:'fixture'});
  c.localStorage.setItem('tm_api',JSON.stringify(c.P.ai));
  assert(c.TM.AIConversation.bindPrimary(),'the real primary binding owns only the unit fixture');
@@ -1715,13 +1718,16 @@ async function run(mode){
          leaveOpen=mode.startsWith('grant-day-open-')&&!mode.endsWith('-normal'),
          study=mode.startsWith('quota-day-study-')&&next.input.matter.startsWith('p/1/');
        if(study)assert.equal(fields.lesson?.enum?.[0],mode.endsWith('-zero')?undefined:'separate-quota-and-exam');
+       const useBoard=stateBoardMode&&next.input.matter.startsWith('p/1/');
+       if(useBoard)assert.deepEqual(fields.remember?.enum,['active-policy']);
        if(leaveOpen)assert.deepEqual(fields.followUp?.enum,['pending-relief'],'actual authorized closeout offers a typed pending transfer option');
        outgoing.push({id:'day-closeout-'+(++closeoutCalls),name:'recordDayCloseout',
          input:{matter:next.input.matter.split('/facet/')[0]+'/closeout/day-note',
            receipts:mode==='official-tax-closeout-wrong'?[faces[0].id]:originals.map(x=>x.id),
            ...(leaveOpen?{followUp:'pending-relief'}:{}),
            ...(study&&!mode.endsWith('-zero')?{lesson:'separate-quota-and-exam'}:{}),
-           ...(mode==='grant-day-open-receipts-only'?{disposition:'receipts-only'}:{})}});
+           ...(useBoard?{remember:'active-policy'}:{}),
+           ...(mode==='grant-day-open-receipts-only'||useBoard&&mode.endsWith('-receipt-only')?{disposition:'receipts-only'}:{})}});
      }
    }
    const tool_calls=outgoing.map(e=>({id:e.id,type:'function',function:{name:e.name,arguments:JSON.stringify(e.input)}}));
@@ -5253,6 +5259,8 @@ async function run(mode){
    if(mode==='market-annal-copy')await civilPortable(c,db,read,[mirror,primary],archives,'spring-market',r.annal);
    else assert(await c.SaveManager.loadFromSlot(0));
    assert.equal(archives().length,1);
+   if(stateBoardMode)return require('./lib-referee-state-board').verify({c,mode,edict:market.e.id,original:G,
+     open,desk,label,read,setJudge:f=>judge=f,observe:f=>observeCivilWire=f,unexpected:()=>unexpected});
    if(mode.startsWith('market-recall-configured-')){
      await configuredCivilRecall(c,mode,market,{read,desk,open,label,setJudge:f=>judge=f,setWireObserver:f=>observeCivilWire=f});
      assert.equal(unexpected,0);return;
@@ -5417,6 +5425,8 @@ async function run(mode){
      assert.equal(c.GM.fiscalConfig.taxPolicies.length,1);assert.equal(archives().length,1);
      return console.log('PASS actual independent local signature and public tax are each applied once in successful same native day');
    }
+   if(stateBoardMode)return require('./lib-referee-state-board').verify({c,mode,edict:tax.e.id,original:G,
+     open,desk,label,read,setJudge:f=>judge=f,observe:f=>observeCivilWire=f,unexpected:()=>unexpected});
    if(mode.startsWith('tax-recall-configured-')){
      await configuredCivilRecall(c,mode,tax,{read,desk,open,label,setJudge:f=>judge=f,setWireObserver:f=>observeCivilWire=f});
      assert.equal(unexpected,0);return;

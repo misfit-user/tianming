@@ -478,7 +478,7 @@
     if (TM.MemoryModeBridge) { var shared = TM.MemoryModeBridge.dossier(gm); if (shared) parts.push(shared); }
     // ④ 多回合综合脉络(recall_consolidate 滚动整合·非逐回合罗列)·置最前=贯穿至今的主线·须续接
     try { if (gm._sagaMemory && gm._sagaMemory.text) parts.push('【多回合综合脉络 · 贯穿至今的主线(综合而非罗列·你的推演须接此主线)】\n' + _brief(gm._sagaMemory.text, 700)); } catch (e) {}
-    try { var sb = gm._stateBoard; if (sb) parts.push('【上回合状态盘 · 跨回合连续性】\n' + _brief(typeof sb === 'string' ? sb : JSON.stringify(sb), 3000)); } catch (e) {}
+    try { var scrub=TM.Referee?.StateBoard?.ordinary, sb = scrub ? scrub(gm._stateBoard) : gm._stateBoard; if (sb) parts.push('【上回合状态盘 · 跨回合连续性】\n' + _brief(typeof sb === 'string' ? sb : JSON.stringify(sb), 3000)); } catch (e) {}
     try { var cm = gm._consolidatedMemory || gm._aiMemory; if (cm) { var cmStr; if (typeof cm === 'string') cmStr = cm; else if (Array.isArray(cm)) cmStr = cm.slice(-12).map(function (m) { return '第' + (m && m.turn != null ? m.turn : '?') + '回:' + ((m && (m.summary || m.text)) || (typeof m === 'string' ? m : JSON.stringify(m))); }).join('\n'); else cmStr = JSON.stringify(cm); parts.push('【跨回合固化记忆 · 近回合在后】\n' + _brief(cmStr, 4000)); } } catch (e) {}
     try { var pt = gm._plotThreads; if (Array.isArray(pt) && pt.length) parts.push('【情节线索】\n' + pt.slice(0, 20).map(function (t) { return '· ' + (typeof t === 'string' ? t : (t.title || t.desc || t.content || JSON.stringify(t))); }).join('\n')); } catch (e) {}
     try { var fs = gm._foreshadows; if (Array.isArray(fs) && fs.length) parts.push('【未回收伏笔】\n' + fs.slice(0, 20).map(function (f) { return '· ' + (typeof f === 'string' ? f : (f.content || f.text || JSON.stringify(f))); }).join('\n')); } catch (e) {}

@@ -360,7 +360,7 @@
   }
   // Ordinary SC1 may receive only a fact still in force, not an archive
   // of instructions. This proof is also rebuilt from the two saved bodies.
-  function legacyCivilEntries(g,today,sequence){
+  function legacyCivilEntries(g,today,sequence,stateBoard=false){
     if(!Number.isSafeInteger(today)||today<1||g?.clock?.enabled!==true)return [];
     const items=Object.keys(dayCivilLanes).flatMap(kind=>nativeCivilItems(g,kind).filter(x=>x.record?.annal).map(x=>({kind,...x})));
     if(!items.length)return [];
@@ -374,6 +374,8 @@
       const closeouts=rows(g._aiMemory).filter(n=>n?._refereeDayCloseout?.sequence===a.sequence);
       if(closeouts.length!==1||!sourceIsUnrestricted(closeouts[0])||
          !sourceIsUnrestricted(closeouts[0]._refereeDayCloseout))continue;
+      const board=stateBoard?R.StateBoard?.match(g,a,closeouts[0]):null;
+      if(stateBoard&&!board)continue;
       const found=places.filter(p=>p.id===x.o.region),place=found.length===1&&found[0].node;
       if(!place||place.name!==x.where.name||place.factionId!==x.o.side||!sourceIsUnrestricted(place,{censusPlace:true}))continue;
       const keys=['id','name','owner','currentOwner','controller','factionId','ownerFactionId',
@@ -396,24 +398,24 @@
            !sourceIsUnrestricted(list[0])||JSON.stringify(list[0])!==JSON.stringify(record.effect))continue;
         effect=list[0];
       }
-      out.push({sequence:a.sequence,text:x.fact,proof:JSON.stringify([kind,x.row,x.paper,x.ink,binding,effect,closeouts[0]])});
+      out.push({sequence:a.sequence,text:x.fact,proof:JSON.stringify([kind,x.row,x.paper,x.ink,binding,effect,closeouts[0],...(board?[board]:[])])});
     }
     return out.sort((a,b)=>b.sequence-a.sequence).slice(0,2);
   }
   function hasLegacyCivilRecall(g){
     return Object.keys(dayCivilLanes).some(kind=>nativeCivilItems(g,kind).some(x=>x.record?.annal));
   }
-  function legacyCivilArchiveProof(g,today,sequence){
-    return JSON.stringify(legacyCivilEntries(g,today,sequence).map(x=>x.proof));
+  function legacyCivilArchiveProof(g,today,sequence,stateBoard=false){
+    return JSON.stringify(legacyCivilEntries(g,today,sequence,stateBoard).map(x=>x.proof));
   }
-  async function prepareLegacyCivilRecall(g,previousOnly=false){
+  async function prepareLegacyCivilRecall(g,previousOnly=false,stateBoard=false){
     const TM=global.TM,p=global.P,gen=global._tmLoadGen,db=global.TM_SaveDB;
     if(g!==global.GM||!g?.running||!g.clock?.enabled||g._loadHydrationPending||global._tmActiveLoadTransaction||
        TM.RefereeRehearsalStorage?.name||R.Rehearsal?.partition?.()||
        TM.Endturn?.SaveReconcile?.archiveWritesBlocked?.()||typeof db?.verifyConfiguredLegacyCivilArchive!=='function')return null;
     const today=g._tmTime?.currentDay,turn=g.turn,day=g.clock.lastInferenceDay,sequence=g.clock.inferenceSeq,month=g.clock.monthlySeq;
-    const prior=previousOnly?sequence:undefined;
-    const parent=global.SaveManager?.configuredPhysicalParent?.(g),view=legacyCivilEntries(g,today,prior);
+    const prior=previousOnly&&!stateBoard?sequence:undefined;
+    const parent=global.SaveManager?.configuredPhysicalParent?.(g),view=legacyCivilEntries(g,today,prior,stateBoard);
     if(!parent?.token||!view.length||!Number.isSafeInteger(day)||day>=today||!Number.isSafeInteger(sequence)||sequence<1)return null;
     const proofs=JSON.stringify(view.map(x=>x.proof)),actor=g.playerCharacterId,campaign=g._campaignId;
     const current=()=>global.GM===g&&global.P===p&&global._tmLoadGen===gen&&global.TM_SaveDB===db&&
@@ -421,12 +423,12 @@
       global.__newui?.game?.perspective?.()?.previewing===false&&
       !TM.Endturn?.SaveReconcile?.archiveWritesBlocked?.()&&g.playerCharacterId===actor&&g._campaignId===campaign&&
       g.turn===turn&&g._tmTime?.currentDay===today&&g.clock?.lastInferenceDay===day&&
-      g.clock.inferenceSeq===sequence&&g.clock.monthlySeq===month&&legacyCivilArchiveProof(g,today,prior)===proofs;
+      g.clock.inferenceSeq===sequence&&g.clock.monthlySeq===month&&legacyCivilArchiveProof(g,today,prior,stateBoard)===proofs;
     if(!current())return null;
     const ok=await db.verifyConfiguredLegacyCivilArchive(parent.token,{sid:g.sid,campaignId:campaign,
-      timeline:parent.timeline,turn,actor,today,day,sequence,month,proofs,recallSequence:prior},current);
+      timeline:parent.timeline,turn,actor,today,day,sequence,month,proofs,recallSequence:prior,stateBoard},current);
     if(!ok||!current())return null;
-    const header=previousOnly?'【前窗已核民生·仅作前情】':'【原档已核民生·只读】';
+    const header=stateBoard?'【朝堂状态板·仍有效原政策】':previousOnly?'【前窗已核民生·仅作前情】':'【原档已核民生·只读】';
     return ()=>current()?header+view.map(x=>x.text).join(' ')+' 这些原政策仍在效，不是本次新指令，不另登记或记为今日新办。':'';
   }
   const nativeDayIndex=(g,sequence)=>n=>n?.id==='referee-day-closeout:'+sequence||
@@ -1111,6 +1113,7 @@
         return [key,value];
       })));
     }
+    if(!(retainDayProject&&retainNativeAnnals)&&R.StateBoard)replace('_stateBoard',R.StateBoard.ordinary(g._stateBoard));
     const localKeys=['_refereePublicCarry','_refereePublicFailures'];
     if(!retainDayProject)localKeys.push('_refereeDayProjectReceipt');
     if(!retainDayProject||!retainNativeAnnals)localKeys.push('_refereeMonthSchoolCarry','_refereeDayBodies','_refereeGameAppointments');

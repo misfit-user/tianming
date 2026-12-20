@@ -1419,9 +1419,9 @@ function _ltIsNativeDayLetter(l,g=GM){
       l._replyingTo&&g.sid==='sc-tang840-840'&&(g.letters||[]).some(x=>
         x?.id===l._replyingTo&&(x._nativeDayPosted===l.id||x._nativeDayFollowup===l.id))));
 }
-function _ltNativeDayTerms(g,l,s){
+function _ltNativeDayTerms(g,l,s,landed=false){
   if(s.returnOf===true){
-    const parent=_ltNativeHumanParent(g,s.original),p=parent?.paper;
+    const parent=_ltNativeHumanParent(g,s.original,landed),p=parent?.paper;
     return !!p&&l._replyExpected===false&&l._nativeDayHumanReturn===true&&p._playerReplied===true&&
       p._nativeDayFollowup===l.id&&s.expectReply===undefined&&s.sent>=p._nativeOnlyLetterArrival.day&&
       s.sender===p.toId&&s.recipient===p.fromId;
@@ -1438,22 +1438,27 @@ function _ltOwnOnlyLetterLine(g,l,origin){
 function _ltOnlyLetterLanding(g,l){
   const origin=l._nativeOnlyLetter,arrived=l._nativeOnlyLetterArrival;
   return g.sid==='sc-tang840-840'&&origin?.schema===1&&arrived?.schema===1&&origin.campaign===g._campaignId&&
-    l.status==='delivered'&&_ltOwnOnlyLetterLine(g,l,origin)&&_ltNativeDayTerms(g,l,origin)&&origin.id===l.id&&arrived.id===l.id&&
+    l.status==='delivered'&&!l._nativeOnlyLetterCopy&&!l._isForged&&l._interceptedDay==null&&
+    !(l._recallSent&&!l._recallResolved)&&_ltOwnOnlyLetterLine(g,l,origin)&&
+    origin.id===l.id&&arrived.id===l.id&&origin.original===l._replyingTo&&
     origin.sender===l.fromId&&origin.recipient===l.toId&&arrived.recipient===l.toId&&
+    [l.senderId,l.authorId].every(v=>v==null||v===origin.sender)&&[l.recipientId,l.receiverId].every(v=>v==null||v===origin.recipient)&&
+    Number.isSafeInteger(origin.sent)&&Number.isSafeInteger(origin.due)&&origin.sent<origin.due&&
+    l._sentDay===origin.sent&&l._deliveryDay===origin.due&&l.fromLocation===origin.departure&&l.toLocation===origin.address&&
     Number.isSafeInteger(arrived.day)&&arrived.day>=origin.due&&arrived.day<=TM.SimTime.now(g)&&
-    (g.letters||[]).filter(x=>x?.id===l.id).length===1;
+    (g.letters||[]).filter(x=>x?.id===l.id).length===1&&_ltNativeDayTerms(g,l,origin,true);
 }
-function _ltOnlyLetterOriginal(g,id){
-  if(g!==GM||id!=='tang21-letter-bai'||g.sid!=='sc-tang840-840'||g.clock?.enabled!==true||
-     (P.conf?.gameMode||'yanyi')!=='yanyi'||!g._campaignId||!g._timelineId||g._loadHydrationPending||
-     window._tmActiveLoadTransaction||window.TM?.Referee?.Rehearsal?.partition?.())return null;
+function _ltOnlyLetterOriginal(g,id,landed=false){
+  if(g!==GM||id!=='tang21-letter-bai'||g.sid!=='sc-tang840-840'||!g._campaignId||!g._timelineId||
+     g._loadHydrationPending||window._tmActiveLoadTransaction||window.TM?.Referee?.Rehearsal?.partition?.()||
+     !landed&&(g.clock?.enabled!==true||(P.conf?.gameMode||'yanyi')!=='yanyi'))return null;
   const one=(xs,f)=>{const found=Array.isArray(xs)?xs.filter(f):[];return found.length===1?found[0]:null;};
   const sc=one(P.scenarios,s=>s?.id===g.sid),raw=one(sc?.openingLetters,l=>l?.id===id),l=one(g.letters,x=>x?.id===id);
   const from=one(g.chars,c=>c&&(c.id==='char-e75f49d9605e'||c.name==='李瀍'));
   const to=one(g.chars,c=>c&&(c.id==='char-4db0d950f314'||c.name==='白居易'));
   if(sc?.gameSettings?.gameMode!=='yanyi'||!raw||!l||!from||!to||
      from.id!=='char-e75f49d9605e'||from.name!=='李瀍'||to.id!=='char-4db0d950f314'||to.name!=='白居易'||
-     !TM.PoliticalActions.live(from)||!TM.PoliticalActions.live(to)||from.factionId!=='唐朝廷'||to.factionId!=='唐朝廷'||
+     !landed&&(!TM.PoliticalActions.live(from)||!TM.PoliticalActions.live(to)||from.factionId!=='唐朝廷'||to.factionId!=='唐朝廷')||
      !l._npcInitiated||!l.isOpening||!l._fromOpeningLetter||l._sid!==g.sid||!['delivered','returned'].includes(l.status)||
      l.letterType!=='personal'||!raw.content||l.npcPlanId||l._localActivity||
      ![raw,l].every(x=>x.from===to.name&&x.to===from.name&&x.content===raw.content&&x.subjectLine===raw.subjectLine&&
@@ -1489,11 +1494,13 @@ function _ltOfferOnlyLetter(id){
 }
 // The personal reply follows exactly one already delivered original.
 // Its facts and postal route are independent of which seat is now played.
-function _ltNativeHumanParent(g,id){
+function _ltNativeHumanParent(g,id,landed=false){
   const found=(g.letters||[]).filter(l=>l?.id===id),paper=found[0],seal=paper?._nativeOnlyLetter;
   if(found.length!==1||seal?.expectReply!==true||seal.returnOf!==undefined||
      seal.original!==paper._replyingTo||!_ltOnlyLetterLanding(g,paper))return null;
-  const source=_ltOnlyLetterOriginal(g,seal.original);
+  // An actual completed handoff still has its own two original post/arrival
+  // receipts. Current eligibility applies to a new dispatch, not to history.
+  const source=_ltOnlyLetterOriginal(g,seal.original,landed);
   if(!source||source.from.id!==paper.fromId||source.to.id!==paper.toId||
      source.from.name!==paper.from||source.to.name!==paper.to)return null;
   return {paper,from:source.to,to:source.from,

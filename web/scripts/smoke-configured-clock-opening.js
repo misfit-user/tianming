@@ -2715,6 +2715,19 @@ async function run(mode){
      }
      if(borrowed){desk.borrow(true);ui.events.get('view:changed')?.();}
      assert.equal(K.setAutoPause({interaction:!off},current()).interaction,!off);
+     const authorDeath=()=>{
+       c.applyOneDeath({characterId:'char-4db0d950f314',name:'白居易',reason:'病故（固定离线回归）'});
+       assert.equal(current().chars.find(ch=>ch.id==='char-4db0d950f314').alive,false);
+     };
+     if(mode.endsWith('-history-death-before-due')){
+       authorDeath();
+       const held=await at(26);assert.equal(held.onlyLetterArrived,0);noNotice(held);
+       assert.equal(matches()[0].status,'traveling');
+       assert.equal(ui.letters.letter(sent.id),null);
+       assert(!matches()[0]._nativeOnlyLetterArrival);
+       assert.equal(asked.length+unexpected,0);
+       return console.log('PASS an undelivered personal return does not borrow historical reading eligibility');
+     }
      const received=await at(26);
      assert.equal(received.onlyLetterArrived,1);
      assert.equal(received.newMailArrived,!away&&!borrowed,'only the actual unborrowed recipient gets the arrival signal');
@@ -2730,6 +2743,45 @@ async function run(mode){
      assert.equal(ui.letters.letter(sent.id).can.reply,false);
      assert.equal(matches()[0]._nativeOnlyLetterArrival.day,26);
      assert(ui.letters.letter(id).statusText.includes('另封回书已到'));
+     if(mode.endsWith('-history-sender-dead')||mode.endsWith('-history-strict')){
+       const tick=await at(27);assert.equal(tick.onlyLetterArrived,0);noNotice(tick);
+       if(mode.endsWith('-history-sender-dead'))authorDeath();
+       else c.P.conf.gameMode='strict_hist';
+       const confirmRead=()=>{
+         const paper=ui.letters.letter(sent.id);
+         assert.equal(paper?.content,returnedText,'true past named handoff survives later life or setting changes');
+         assert.equal(paper.can.reply,false);
+         assert(ui.letters.letter(id).statusText.includes('另封回书已到'));
+         assert.equal(matches()[0]._nativeOnlyLetterArrival.day,26);
+         assert(!c.getLocationPromptInjection().includes(returnedText));
+       };
+       confirmRead();
+       assert(await c.SaveManager.saveToSlot(1));assert(await c.SaveManager.loadFromSlot(1));
+       ui.events.get('view:changed')?.();confirmRead();
+       assert((await at(28)).onlyLetterArrived===0);
+       assert(await c.SaveManager.saveToSlot(1));assert(await c.SaveManager.loadFromSlot(1));
+       await ui.book.close();await ui.book.open();
+       confirmRead();
+       assert(paperText(ui.root).includes(returnedText),'normal Hongyan opens the actual archived original');
+       const originalArrival=matches()[0]._nativeOnlyLetterArrival;
+       matches()[0]._nativeOnlyLetterArrival=null;
+       assert.equal(ui.letters.letter(sent.id),null,'without actual arrival proof it cannot enter the mailbox');
+       matches()[0]._nativeOnlyLetterArrival=originalArrival;
+       assert(c.TM.Player.possess(privateDelivery.characters[2].id).ok);
+       ui.events.get('view:changed')?.();assert.equal(ui.letters.letter(sent.id),null);
+       assert(c.TM.Player.possess('char-e75f49d9605e').ok);
+       ui.events.get('view:changed')?.();confirmRead();
+       const slot=await c.TM_SaveDB.load('slot_1');
+       const legacyFile=JSON.stringify({gameState:slot.gameState});
+       c.FileReader=class{readAsText(){this.onload({target:{result:legacyFile}});}};
+       assert(await c.SaveManager.importSave({},2));assert(await c.SaveManager.loadFromSlot(2));
+       assert.equal(ui.letters.letter(sent.id),null);
+       assert(matches()[0]._nativeOnlyLetterCopy);
+       assert(await c.SaveManager.loadFromSlot(1));confirmRead();
+       assert.equal(matches().length,1);
+       assert.equal(asked.length+unexpected,0);
+       return console.log('PASS real reached named original stays in the recipient mailbox, not future sends or transfer copies',mode);
+     }
      assert(!c.getLocationPromptInjection().includes(returnedText));
      assert(!JSON.stringify(current()._memoryArchiveFull||[]).includes(returnedText));
      assert(c.TM.Player.possess(privateDelivery.characters[2].id).ok);

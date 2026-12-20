@@ -112,6 +112,13 @@ export function keyPane(ctx, key) {
 
   if (key === 'adminHierarchy' && isPlain(v)) return treeView(base);
 
+  // 有州县可画的地图：整幅摊开（舆图引擎头一回用到才载）。两份地图都有州县时，后一份在舆图里一并改
+  if ((key === 'map' || key === 'mapData') && ctx.atlas && isPlain(v) && Array.isArray(v.regions)) {
+    const slot = h('div.ws-atlas-slot');
+    ctx.atlas.mount(slot, key, ctx);
+    return { el: slot, light: (e) => ctx.atlas.light(e), where: () => ctx.atlas.where() || { segs: [key] } };
+  }
+
   // 分类的变量（基础 / 其他 / 公式）与两段的时间线（过去 / 将来）：再分小目，各是一列
   if ((key === 'variables' && dialect.variables === 'kinded') || (key === 'timeline' && dialect.timeline === 'pastFuture')) {
     const parts = Object.keys(v).filter((k) => Array.isArray(v[k]));
@@ -141,9 +148,7 @@ export function keyPane(ctx, key) {
       const kb = Math.round(sizeOf(v) / 1024);
       const wrap = h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key } }, keyNote(key),
         h('div.ws-big', h('b', '字段'), h('span', cnt(Object.keys(v).length) + ' 个：' + Object.keys(v).slice(0, 12).join('、') + (Object.keys(v).length > 12 ? '……' : '')),
-          h('b', '大小'), h('span', '约 ' + cnt(kb) + ' KB'),
-          (key === 'map' || key === 'mapData') && ctx.openAtlas ? h('b', '舆图') : null,
-          (key === 'map' || key === 'mapData') && ctx.openAtlas ? h('span', h('button.ws-pb.zhu', { type: 'button', onclick: () => ctx.openAtlas() }, '展开舆图编辑')) : null),
+          h('b', '大小'), h('span', '约 ' + cnt(kb) + ' KB')),
         h('div', { dataset: { slot: 'raw' } }, h('button.ws-pb', { type: 'button', onclick: (e) => e.target.closest('[data-slot]').replaceChildren(rawEditor(base, [key], v, { readonly: kb > 1024 })) }, kb > 1024 ? '看原文（只读）' : '看或改原文')));
       return { el: wrap };
     }

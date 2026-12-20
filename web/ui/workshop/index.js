@@ -25,7 +25,8 @@ function ensureCss() {
 
 // 国师席、舆图各自懒载：不开工坊不载，开了工坊不点舆图也不载
 const extensions = {
-  dock: (api) => import('./agent/dock.js').then((m) => m.createDock(api))
+  dock: (api) => import('./agent/dock.js').then((m) => m.createDock(api)),
+  atlas: (api) => import('./atlas/atlas.js').then((m) => m.createAtlas(api))
 };
 
 export async function openWorkshop({ stage = null, onPlaytest = null, onClose = null } = {}) {

@@ -844,7 +844,7 @@
     on('wheel',e=>{if(api.disabled()) return;e.preventDefault();zoom(Math.exp(-clamp(e.deltaY,-180,180)*.0025),...local(e));},{passive:false});
     const resizeObserver=new ResizeObserver(resize);resizeObserver.observe(canvas);
     return {
-      set,zoom,flyTier,fit:()=>fit(),reviewAt,clearPoint,nudge,repaint:schedule,readCamera,restoreCamera,
+      set,zoom,flyTier,fit:cells=>fit(cells?.length?cells:undefined),reviewAt,clearPoint,nudge,repaint:schedule,readCamera,restoreCamera,
       realmPaint:(color,key)=>shade?.realms.get(key)||ownershipKey(color,key),
       selection:()=>({from:chosen,to:target,step:1/scale}),hasShape:c=>byIndex.has(c.i),
       pan:(x,y)=>{stopFlight();auto=false;tx+=x;ty+=y;limit();schedule();},

@@ -24,7 +24,7 @@ export function newUiState() {
 }
 
 // session：{ doc, project:{ id, name, source, gameId }, ui, unsaved, savedAt, autosavedRev }
-// extensions：{ dock(shellApi) → { el, dispose }, atlas(shellApi) → { el, dispose } }（国师席、舆图，可无）
+// extensions：{ dock(shellApi) → { el, dispose … }, atlas(shellApi) → { mount, light, where, dispose } }（国师席、舆图，可无）
 export function createShell({ session, stage = null, onPlaytest = null, onClose = null, extensions = {} }) {
   const el = h('div.ws.no-dock', { role: 'application', 'aria-label': '剧本工坊' });
   const bar = h('header.ws-bar');
@@ -44,6 +44,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
   let dock = null;
   let histBox = null;
   let finder = null;
+  let atlas = null, atlasLoad = null;
 
   const isDirty = () => !!session.doc && (session.doc.dirty() || session.unsaved);
 
@@ -127,7 +128,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
       notice,
       focus: (fk) => { pendingFocus = fk; },
       ask: dock && dock.ask ? (what) => { openDock(); dock.ask(what); } : null,
-      openAtlas: extensions.atlas ? () => openAtlas() : null,
+      atlas: extensions.atlas ? atlasPort : null,
       openRaw: null
     };
   }
@@ -445,7 +446,21 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
   }
   function toggleDock() { if (!dock) return; el.classList.toggle('no-dock'); }
   function openDock() { el.classList.remove('no-dock'); }
-  function openAtlas() { if (extensions.atlas) extensions.atlas(api); }
+  // 舆图：头一回进有州县的地图一目才载引擎与画幅；此后同一幅画在章页间挪来挪去，镜头与选区不丢
+  const atlasPort = {
+    mount(slot, key, ctx) {
+      if (atlas) { atlas.mount(slot, key, ctx); return; }
+      slot.append(h('div.ws-busy', h('i'), '展开舆图……', h('i')));
+      if (!atlasLoad) {
+        atlasLoad = extensions.atlas(api).then((a) => { if (closed) a.dispose?.(); else atlas = a; },
+          (err) => { atlasLoad = null; throw err; });
+      }
+      atlasLoad.then(() => { if (!closed && slot.isConnected) renderMain(); },
+        (err) => { console.warn('[workshop] 舆图没展开', err); if (slot.isConnected) put(slot, h('div.ws-empty', h('b', '舆图没展开'), h('small', msg(err)))); });
+    },
+    light: (e) => atlas?.light(e),
+    where: () => (atlas ? atlas.where() : null)
+  };
 
   // ---------- 键盘 ----------
   function onKey(e) {
@@ -473,6 +488,8 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     for (const off of docOffs) off();
     docOffs = [];
     dock?.dispose?.();
+    atlas?.dispose?.();
+    atlas = null;
     try { stage?.thaw?.(); } catch (_err) { /* 舞台不在 */ }
     el.classList.remove('on');
     const ms = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--t-3')) || 420;
@@ -482,7 +499,8 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     onClose?.(why);
   }
 
-  const api = { el, session, notice, confirm, navigate, renderMain, paintChrome, close, save, focus, toggleDock, openDock, get doc() { return session.doc; } };
+  // refreshFocus：主案里的视图自己换了选区（不经重绘，如舆图）时，叫国师席重读「眼下」
+  const api = { el, session, notice, confirm, navigate, renderMain, paintChrome, close, save, focus, toggleDock, openDock, refreshFocus: () => dock?.refreshFocus?.(), get doc() { return session.doc; } };
 
   // ---------- 起 ----------
   (async () => {

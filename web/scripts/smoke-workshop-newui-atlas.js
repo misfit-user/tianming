@@ -3,6 +3,8 @@
 // 工作本（web/ui/workshop/model/doc.js）的 applyPaths 照清单写成一笔。
 //   天启官方舆图上改一块州县的名、归属、地形 → 工作本与新稿逐字相同，记一笔「舆图」；撤销回原卷，重做回新稿；
 //   空白卷上绘两块地、分设、并入、撤除（清单里整块重写与逐项写混着）→ 每一步都与新稿逐字相同，一路撤到底回空白卷。
+// 舆图章的选区与检索（web/ui/workshop/atlas/pick.js）对改过的稿子重新索引：
+//   易主后选区跟着州县换到新的一方；改名后用旧名检索仍找得到它；州县撤除后选区退到它原先的道。
 // 工作本是 ES 模块：拷进临时目录（目录标成 ES 模块）再 import。
 'use strict';
 const fs = require('fs');
@@ -24,11 +26,12 @@ const J = (v) => JSON.stringify(v);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-ws-atlas-'));
   try {
     fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
-    for (const rel of ['ui/workshop/model/path.js', 'ui/workshop/model/doc.js']) {
+    for (const rel of ['ui/workshop/model/path.js', 'ui/workshop/model/doc.js', 'ui/workshop/atlas/pick.js']) {
       fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
       fs.copyFileSync(path.join(WEB, rel), path.join(dir, rel));
     }
     const { createDoc } = await import(pathToFileURL(path.join(dir, 'ui/workshop/model/doc.js')).href);
+    const { relocate, search } = await import(pathToFileURL(path.join(dir, 'ui/workshop/atlas/pick.js')).href);
     const commit = (doc, edit) => {
       const p = M.plan(doc.scenario, edit);
       doc.applyPaths(p.next, p.paths, '舆图：' + p.detail);
@@ -54,6 +57,13 @@ const J = (v) => JSON.stringify(v);
     check(J(doc.scenario) === original, '撤销：与原卷逐字相同');
     doc.redo();
     check(J(doc.scenario) === J(p.next), '重做：回到新稿');
+    const again = M.index(doc.scenario);
+    const kept = relocate(again, { realm: cell.realm, slice: cell.slice, cell });
+    check(kept.cell && kept.cell.id === cell.id && kept.realm.key === target.id && kept.slice === kept.cell.slice,
+      '选区跟着州县走：易主后落在「' + (kept.realm && kept.realm.label) + '」');
+    commit(doc, { kind: 'cell', id: cell.id, values: { name: '试改之名' } });
+    const byOld = search(M.index(doc.scenario), cell.label).find((x) => x.kind === 'cell' && x.cell.id === cell.id);
+    check(byOld && byOld.label === '试改之名' && byOld.alias === cell.label, '旧名「' + cell.label + '」检索得到改名后的「' + (byOld && byOld.label) + '」');
 
     // ———— 空白卷：绘地、分设、并入、撤除 ————
     const blank = { id: 'atlas-smoke', factions: [{ id: 'one', name: '南庭', color: '#983827' }] };
@@ -66,7 +76,10 @@ const J = (v) => JSON.stringify(v);
     const three = M.index(d.scenario).cells;
     check(three.length === 3 && three[2].label === '西郊', '分设后三块：' + three.map((c) => c.label).join('、'));
     commit(d, { kind: 'merge', id: three[2].id, into: capital.id });
+    const gone = M.index(d.scenario).byId.get(county.id)[0];
     commit(d, { kind: 'remove', id: county.id });
+    const back = relocate(M.index(d.scenario), { realm: gone.realm, slice: gone.slice, cell: gone });
+    check(!back.cell && back.slice && back.slice.key === gone.slice.key && back.realm.key === 'one', '州县撤除：选区退到它原先的道「' + (back.slice && back.slice.label) + '」');
     check(J(M.index(d.scenario).cells.map((c) => c.label)) === J(['京城']), '并入、撤除后只剩京城');
     check(d.editCount() === 5, '五条命令五笔：' + d.editCount());
     while (d.canUndo()) d.undo();

@@ -35,7 +35,7 @@ console.log('===== Slice 2·结构化死亡清官衔 =====');
   };
   ctx.P = {};
   ctx.findCharByName = (n) => ctx.GM.chars.find(c => c.name === n);
-  vm.runInContext(fs.readFileSync(path.join(ROOT, 'tm-ai-apply-deaths.js'), 'utf8'), ctx, { filename: 'tm-ai-apply-deaths.js' });
+  for (const f of ['tm-ai-change-pathutils.js', 'tm-ai-apply-deaths.js']) vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), ctx, { filename: f });
   ctx.applyCharacterDeaths({ character_deaths: [{ name: '胡廷晏', reason: '遇害' }] });
   const hu = ctx.GM.chars[0];
   assert(hu.alive === false, '死者 alive=false');

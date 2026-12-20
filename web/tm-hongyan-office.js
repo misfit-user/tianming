@@ -203,6 +203,17 @@ function _ltRecipient(l) {
   return typeof findCharByName === 'function' ? findCharByName(l.to) : null;
 }
 
+// 来函已经寄出，发信者此时可以不在世；身份不明的旧信仍留存，不猜它的发信地。
+function _ltQueuedSender(nl) {
+  var id = String(nl.fromId == null ? '' : nl.fromId).trim();
+  var from = String(nl.from || '').trim();
+  var hits = (GM.chars || []).filter(function(ch) {
+    if (!ch) return false;
+    return id ? ch.id != null && String(ch.id).trim() === id : from && String(ch.name || '').trim() === from;
+  });
+  return hits.length === 1 ? hits[0] : null;
+}
+
 // 旧版来书队列省略收件人，或使用“朝廷”。已有明确第三方收件人的信不能因出队而转寄给当前附身者。
 function _ltQueuedToId(nl, route) {
   if (nl.toId != null && String(nl.toId).trim()) return nl.toId;
@@ -1585,7 +1596,7 @@ function _settleLettersAndTravel() {
     GM._pendingNpcLetters.forEach(function(nl) {
       try {
         if (!nl || !nl.from) { _skipped++; return; }
-        var fromCh = findCharByName(nl.from);
+        var fromCh = _ltQueuedSender(nl);
         var fromLoc = fromCh ? (fromCh.location || '远方') : '远方';
         var days = (typeof calcLetterDays === 'function') ? calcLetterDays(fromLoc, capital, nl.urgency || 'normal') : 5;
         if (!isFinite(days) || days < 1) days = 5;
@@ -2346,7 +2357,7 @@ function letterDoctor() {
     _nlBatch.forEach(function(nl) {
       try {
         if (!nl || !nl.from) return;
-        var fromCh = (typeof findCharByName === 'function') ? findCharByName(nl.from) : null;
+        var fromCh = _ltQueuedSender(nl);
         var fromLoc = fromCh ? (fromCh.location || '远方') : '远方';
         GM.letters.push({
           id: (typeof uid === 'function') ? uid() : 'doc_' + Date.now() + '_' + Math.random().toString(36).slice(2,5),

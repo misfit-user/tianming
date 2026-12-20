@@ -161,7 +161,7 @@
     var ch = _tmExactChar(ref);
     if (!ch) return _tmRecordSemanticFailure(kind || 'character_death', ref, 'death target not in active roster');
     if (ch.alive === false || ch.dead === true) return false; // 已由唯一 sink 处理过；调用方不得重复记“死亡”日志
-    var cd = { name:ch.name || String(ref), reason:String(reason || '死亡') };
+    var cd = { name:ch.name || String(ref), characterId:ch.id, reason:String(reason || '死亡') };
     try {
       if (typeof global.applyOneDeath === 'function') global.applyOneDeath(cd);
       else if (typeof global.applyCharacterDeaths === 'function') global.applyCharacterDeaths({ character_deaths:[cd] });
@@ -1857,19 +1857,26 @@
           if (!GM._pendingNpcLetters) GM._pendingNpcLetters = [];
           var _nlAccepted = 0, _nlSkipNoChar = 0, _nlSkipCapital = 0, _nlSkipMissing = 0;
           p1.npc_letters.forEach(function(nl) {
-            if (global.TM && global.TM.NPC && global.TM.NPC.ActionLedger) {
-              var mailActor=global.TM.NPC.ActionLedger.findChar({id:nl.actorId||nl.characterId,name:nl.from},GM);
-              var mailType=mailActor && typeof _npcIsAtPlayerLocation==='function' && _npcIsAtPlayerLocation(mailActor) ? 'petition' : 'send_letter';
-              global.TM.NPC.ActionLedger.ingest(Object.assign(nl,{behaviorType:mailType}),'main_ai:npc_letters');
-              return;
-            }
-            if (!nl.from || !nl.content) { _nlSkipMissing++; return; }
-            // 验证from是远方NPC
-            var _nlCh = findCharByName(nl.from);
-            var _cap = (typeof _ltHerePlace === 'function' ? _ltHerePlace() : (GM._capital || '京城'));
-            if (!_nlCh) { _nlSkipNoChar++; _dbg('[npc_letters] 找不到角色: ' + nl.from + '·跳过'); return; }
+            if (!nl || typeof nl.content !== 'string' || !nl.content.trim()) { _nlSkipMissing++; return; }
+            // fromId 是来信身份；兼容旧编号和唯一全名。两条落地路线共用同一位发信者。
+            var ids = [nl.fromId, nl.actorId, nl.characterId].map(function(id) { return String(id == null ? '' : id).trim(); }).filter(Boolean);
+            var fromId = ids[0];
+            var sender = ids.some(function(id) { return id !== fromId; })
+              ? { entity:null, code:'conflicting-identity' }
+              : TM.AIChange.PathUtils.resolveExactCharacter(GM, fromId, null, nl.from, true);
+            var _nlCh = sender.entity;
+            if (!_nlCh) { _nlSkipNoChar++; _dbg('[npc_letters] 发信人无法确认: ' + sender.code); return; }
             if (_tmIsPlayerChar(_nlCh)) { _nlSkipMissing++; return; }
             if (_nlCh.alive === false || _nlCh.dead) { _nlSkipMissing++; return; }
+            nl = Object.assign({}, nl, { from:_nlCh.name, fromId:_nlCh.id });
+            if (global.TM.NPC && global.TM.NPC.ActionLedger) {
+              var mailType = typeof _npcIsAtPlayerLocation === 'function' && _npcIsAtPlayerLocation(_nlCh) ? 'petition' : 'send_letter';
+              global.TM.NPC.ActionLedger.ingest(Object.assign(nl, {
+                name:_nlCh.name, actor:_nlCh.name, actorId:_nlCh.id, characterId:_nlCh.id, behaviorType:mailType
+              }), 'main_ai:npc_letters');
+              return;
+            }
+            var _cap = (typeof _ltHerePlace === 'function' ? _ltHerePlace() : (GM._capital || '京城'));
             if (_isSameLocation(_nlCh.location, _cap)) {
               // 在京 NPC 不应走鸿雁——但 AI 已生成内容·改投奏疏避免内容浪费
               _nlSkipCapital++;
@@ -1880,14 +1887,14 @@
               _dbg('[npc_letters] 在京NPC ' + nl.from + ' 写信·改投奏疏');
               if (!GM.memorials) GM.memorials = [];
               GM.memorials.push({
-                id: uid(), from: nl.from, title: _nlCh.officialTitle||_nlCh.title||'',
+                id: uid(), from: nl.from, fromId: nl.fromId, title: _nlCh.officialTitle||_nlCh.title||'',
                 type: nl.type === 'impeach' ? '人事' : (nl.type === 'warning' ? '军务' : '政务'),
                 subtype: nl.type === 'intelligence' ? '密折' : '题本',
                 content: nl.content, status: 'pending', turn: GM.turn, reply: '',
                 reliability: 'medium', bias: 'none', priority: nl.urgency === 'extreme' ? 'urgent' : 'normal',
                 _convertedFromLetter: true
               });
-              _tmNpcLedgerRecord({ source: 'main_ai:npc_letters', kind: 'npc_letter', actor: nl.from, type: nl.type || 'report', behaviorType: nl.type || 'report', target: '天子', action: nl.content || '', result: nl.suggestion || '', status: 'converted_to_memorial', uiRoutes: ['memorials', 'memory'] });
+              _tmNpcLedgerRecord({ source: 'main_ai:npc_letters', kind: 'npc_letter', actor: nl.from, characterId: nl.fromId, type: nl.type || 'report', behaviorType: nl.type || 'report', target: '天子', action: nl.content || '', result: nl.suggestion || '', status: 'converted_to_memorial', uiRoutes: ['memorials', 'memory'] });
               return;
             }
             _nlAccepted++;
@@ -1899,14 +1906,14 @@
               suggestion: nl.suggestion || '',
               replyExpected: nl.replyExpected !== false
             });
-            _tmNpcLedgerRecord({ source: 'main_ai:npc_letters', kind: 'npc_letter', actor: nl.from, type: nl.type || 'report', behaviorType: nl.type || 'report', target: '天子', action: nl.content || '', result: nl.suggestion || '', status: 'queued', uiRoutes: ['letters', 'memory'] });
+            _tmNpcLedgerRecord({ source: 'main_ai:npc_letters', kind: 'npc_letter', actor: nl.from, characterId: nl.fromId, type: nl.type || 'report', behaviorType: nl.type || 'report', target: '天子', action: nl.content || '', result: nl.suggestion || '', status: 'queued', uiRoutes: ['letters', 'memory'] });
             // NPC 记一笔·"我写过这封信"·以备日后推演时保持一致
             try {
               if (typeof NpcMemorySystem !== 'undefined' && NpcMemorySystem.remember) {
                 var emoMap = { warning: '忧', plea: '忧', report: '敬', intelligence: '惧', thanks: '敬', impeach: '怒', condolence: '哀', personal: '平', recommend: '敬', greeting: '平' };
                 var emo = emoMap[nl.type] || '平';
                 var memTxt = '自' + (_nlCh.location || '远方') + '上书天子：' + (nl.subjectLine ? '《'+nl.subjectLine.slice(0,20)+'》' : '') + String(nl.content).slice(0, 60);
-                NpcMemorySystem.remember(nl.from, memTxt, emo, nl.urgency === 'extreme' ? 9 : nl.urgency === 'urgent' ? 7 : 5, '天子');
+                _tmRememberResolvedChar(_nlCh, memTxt, emo, nl.urgency === 'extreme' ? 9 : nl.urgency === 'urgent' ? 7 : 5, '天子');
               }
             } catch(_memE) {}
             _dbg('[npc_letters] ' + nl.from + ' 主动来书（' + (nl.type||'report') + '）');

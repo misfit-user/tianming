@@ -82,7 +82,7 @@ load('tm-native-fiscal-ui.js');
 ctx.getCurrentYear = () => 1000;
 ctx.getCurrentMonth = () => 1;
 ctx.getTSText = (t) => 'T' + t;
-['tm-arcs.js', 'tm-mechanics-memory.js', 'tm-ai-apply-deaths.js'].forEach(load);
+['tm-arcs.js', 'tm-mechanics-memory.js', 'tm-ai-change-pathutils.js', 'tm-ai-apply-deaths.js'].forEach(load);
 const helperSource = fs.readFileSync(path.join(__dirname, '../tm-endturn-helpers.js'), 'utf8');
 const helperAst = require('acorn').parse(helperSource, { ecmaVersion: 'latest' });
 ['resolveHeir', '_heirBasisOf', 'adjudicatePlayerDeath'].forEach((name) => {

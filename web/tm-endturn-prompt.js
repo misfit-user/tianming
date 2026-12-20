@@ -3445,6 +3445,7 @@
     sysP += '\n不在京城的 NPC 遇到事件时应主动写信给皇帝——每回合产出 2-5 封·少写无趣·多写过滥';
     sysP += '\n在 npc_letters 数组中输出：';
     sysP += '\n  from: 发信 NPC 名（必须不在京城）';
+    sysP += '\n  fromId: 按在册人物抄录发信人的稳定编号；无编号且全名唯一时可省略。同名必须写编号，找不到编号则不写该信。';
     sysP += '\n  type: report(军情汇报)/plea(陈情求助)/warning(预警告急)/personal(私人书信)/intelligence(情报密信)/thanks(谢恩)/recommend(荐才)/impeach(密告/弹劾)/condolence(吊唁)/greeting(节令问安)';
     sysP += '\n  urgency: normal(驿递)/urgent(加急)/extreme(八百里加急)';
     sysP += '\n  content: 信件正文（100-200 字古典中文·以 NPC 口吻/身份/性格写成·称谓：臣/末将/罪臣/妾身）';

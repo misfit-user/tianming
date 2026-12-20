@@ -304,7 +304,7 @@ function _buildSc1bJsonSchema() {
         additionalProperties: true,
         properties: {
           cultural_works: { type: 'array', items: { type: 'object', additionalProperties: true } },
-          npc_letters: { type: 'array', items: { type: 'object', additionalProperties: true } },
+          npc_letters: { type: 'array', items: { type: 'object', additionalProperties: true, properties: { fromId: { type: 'string' } } } },
           npc_correspondence: { type: 'array', items: { type: 'object', additionalProperties: true } },
           npc_interactions: { type: 'array', items: { type: 'object', additionalProperties: true } }
         },

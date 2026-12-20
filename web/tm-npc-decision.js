@@ -1066,6 +1066,7 @@ function executePetitionBehavior(npc, target, decision, context) {
   var rec = {
     id: _npcGeneratedId('memorial', npc),
     from: npc.name,
+    fromId: npc.id,
     author: npc.name,
     presenter: npc.name,
     title: title,

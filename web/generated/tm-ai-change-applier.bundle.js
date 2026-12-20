@@ -5759,13 +5759,17 @@
       if (nameMatches.length === 1) return { entity: nameMatches[0], via: "unique-name" };
       return { entity: null, code: nameMatches.length > 1 ? "ambiguous-reference" : "identity-not-found", ref: legacy };
     }
+    function _resolveDeathCharacter(G, row) {
+      row = row || {};
+      return global.TM.AIChange.PathUtils.resolveExactCharacter(G, row.characterId, row.charId, row.name);
+    }
     function normalizeAIWriteBackDeaths(aiOutput, opts) {
       opts = opts || {};
       var G = global.GM;
       var result = { added: [], routed: [], failed: [], normalized: 0 };
       if (!G || !aiOutput || typeof aiOutput !== "object" || !Array.isArray(aiOutput.char_updates)) return result;
       if (!Array.isArray(aiOutput.character_deaths)) aiOutput.character_deaths = [];
-      aiOutput.char_updates.forEach(function(cu) {
+      aiOutput.char_updates.forEach(function(cu, index) {
         if (!cu || typeof cu !== "object") return;
         var updates = cu.updates && typeof cu.updates === "object" && !Array.isArray(cu.updates) ? cu.updates : null;
         var wantsDeath = !!(updates && (updates.alive === false || updates.dead === true || updates.isDead === true || updates.deceased === true) || cu.alive === false || cu.dead === true || cu.isDead === true || cu.deceased === true);
@@ -5785,18 +5789,17 @@
         });
         if (!hadSensitive) return;
         if (!wantsDeath) {
-          result.failed.push({ char_update: cu.name || "", reason: "sensitive death fields require character_deaths" });
+          result.failed.push({ char_update: cu.characterId || cu.charId || cu.name || "", index, reason: "sensitive death fields require character_deaths" });
           return;
         }
-        var resolved = _tmResolveStableOrUniqueIdentity(G.chars, cu.characterId || cu.charId, cu.name);
+        var resolved = _resolveDeathCharacter(G, cu);
         var ch = resolved.entity && resolved.entity.alive !== false && !resolved.entity.dead ? resolved.entity : null;
         if (!ch) {
-          result.failed.push({ char_update: cu.name || "", reason: "death target must be an existing living character" });
+          result.failed.push({ char_update: resolved.target, index, reason: "death target must be an existing living character with unambiguous identity" });
           return;
         }
         var existing = aiOutput.character_deaths.find(function(cd) {
-          var ref = cd && String(cd.name || "").trim();
-          return ref && (ref === String(ch.name || "").trim() || ref === String(ch.id || "").trim());
+          return _resolveDeathCharacter(G, cd).entity === ch;
         });
         if (!existing) {
           existing = { name: ch.name || ch.id, reason: reason || "AI人物死亡" };
@@ -5805,9 +5808,8 @@
         } else if (!existing.reason && !existing.cause && !existing.deathReason) {
           existing.reason = reason || "AI人物死亡";
         }
-        if (!result.routed.some(function(cd) {
-          return cd === existing;
-        })) result.routed.push(existing);
+        if (ch.id != null && String(ch.id).trim()) existing.characterId = ch.id;
+        if (result.routed.indexOf(existing) < 0) result.routed.push(existing);
         result.normalized++;
       });
       return result;
@@ -5820,19 +5822,21 @@
         Array.prototype.push.apply(applied.failed, normalization.failed);
       }
       var routed = Array.isArray(normalization.routed) ? normalization.routed : normalization.added || [];
-      if (aiOutput && aiOutput._landCharacterDeaths === true && Array.isArray(aiOutput.character_deaths)) {
-        routed = routed.concat(aiOutput.character_deaths.filter(function(cd) {
-          return cd && routed.indexOf(cd) < 0;
-        }));
+      if (aiOutput && Array.isArray(aiOutput.character_deaths)) {
+        var accepted = aiOutput.character_deaths;
+        routed = aiOutput._landCharacterDeaths === true ? accepted : routed.filter(function(cd) {
+          return accepted.indexOf(cd) >= 0;
+        });
       }
       var appliedChars = [];
       routed.forEach(function(cd) {
-        var ch = _strictLivingChar(G, cd && cd.name);
-        if (!ch) {
-          applied.failed.push({ character_death: cd, reason: "death target no longer living" });
+        var resolved = _resolveDeathCharacter(G, cd);
+        var ch = resolved.entity;
+        if (ch && appliedChars.indexOf(ch) >= 0) return;
+        if (!ch || ch.alive === false || ch.dead === true) {
+          applied.failed.push({ character_death: cd, reason: resolved.code || "death target no longer living" });
           return;
         }
-        if (appliedChars.indexOf(ch) >= 0) return;
         try {
           if (typeof global.applyOneDeath === "function") global.applyOneDeath(cd);
           else if (typeof global.applyCharacterDeaths === "function") global.applyCharacterDeaths({ character_deaths: [cd] });
@@ -6001,13 +6005,13 @@
       if (!G._fakeDeathHolding) G._fakeDeathHolding = {};
       var deathList = Array.isArray(aiOutput.character_deaths) ? aiOutput.character_deaths : [];
       deathList.forEach(function(d) {
-        if (!d || !d.name) return;
-        var ch = _findEntity2(G, "char", d.name);
+        var ch = _resolveDeathCharacter(G, d).entity;
         if (!ch) return;
         var isFake = d.type === "fake" || d.type === "诈死" || /\u8BC8\u6B7B/.test(d.reason || "");
         if (isFake) {
           ch._fakeDeath = true;
-          G._fakeDeathHolding[ch.name] = {
+          var holdingKey = _resolveDeathCharacter(G, { name: ch.name }).entity === ch ? ch.name : ch.id;
+          G._fakeDeathHolding[holdingKey] = {
             turn: G.turn || 0,
             reason: d.reason || "",
             _memorySnapshot: ch._memory ? ch._memory.slice() : []
@@ -6026,6 +6030,11 @@
     function _generateEpitaph(G, ch, reason) {
       if (!ch || ch._epitaphed) return;
       var name = ch.name || "";
+      var unambiguousName = name && _resolveDeathCharacter(G, { name }).entity === ch;
+      function refersToDeceased(entry, text) {
+        if (entry.characterId != null) return ch.id != null && String(entry.characterId) === String(ch.id);
+        return unambiguousName && text.indexOf(name) >= 0;
+      }
       var snippets = [];
       var curTurn = G.turn || 0;
       (G._aiMemory || []).forEach(function(mem) {
@@ -6033,13 +6042,13 @@
         var mtxt = typeof memoryEntryText === "function" ? memoryEntryText(mem) : (mem.text || mem.content || "") + "";
         if (!mtxt) return;
         if (curTurn - (mem.turn || 0) > 30) return;
-        if (mtxt.indexOf(name) >= 0) snippets.push("T" + mem.turn + " " + mtxt.substring(0, 80));
+        if (refersToDeceased(mem, mtxt)) snippets.push("T" + mem.turn + " " + mtxt.substring(0, 80));
       });
       var _evtLen = (G.evtLog || []).length;
       (G.evtLog || []).forEach(function(ev, idx) {
         if (!ev) return;
         var txt = (ev.desc || ev.text || "") + "";
-        if (!txt || txt.indexOf(name) < 0) return;
+        if (!txt || !refersToDeceased(ev, txt)) return;
         if (_evtLen - idx <= 200) {
           snippets.push("T" + (ev.turn || 0) + " " + txt.substring(0, 80));
         }
@@ -6047,6 +6056,7 @@
       });
       var epitaph = {
         char: name,
+        characterId: ch.id,
         diedTurn: curTurn,
         diedAt: ch.diedAt || G.eraState && G.eraState.yearLabel || "",
         reason: reason || ch._deathReason || "",
@@ -6060,7 +6070,7 @@
         G._aiMemory = G._aiMemory.filter(function(mem) {
           var memText = typeof memoryEntryText === "function" ? memoryEntryText(mem) : mem && (mem.text || mem.content) || "";
           if (!mem || !memText) return true;
-          return memText.indexOf(name) < 0;
+          return !refersToDeceased(mem, memText);
         });
       }
       ch._epitaphed = true;
@@ -6525,6 +6535,7 @@
         retryable: /not-found|ambiguous-reference|missing-required-field|invalid-target/.test(overrideCode || _tmGateCode(label, reason)),
         item: item || null
       };
+      if (_tmPreflightCollector && context.field === "character_deaths") payload.alreadyPruned = true;
       if (Array.isArray(identityFields) && identityFields.length) payload.identityFields = identityFields.slice();
       if (Array.isArray(_tmPreflightCollector)) _tmPreflightCollector.push(payload);
       if (!_tmPreflightSideEffects) return false;
@@ -6803,16 +6814,14 @@
         return { present: true, ok: true, name: item[outputField] };
       }
       keepArray("character_deaths", "character_deaths", function(d) {
-        if (!d || !d.name) return _tmGateReason("character_deaths", "missing name", d);
-        var rawDeathName = String(d.name).trim();
-        var ch = (G.chars || []).find(function(c) {
-          return c && (c.name != null && String(c.name).trim() === rawDeathName || c.id != null && String(c.id).trim() === rawDeathName);
-        });
-        if (!ch) return _tmGateReason("character_deaths", "death target not in active roster: " + d.name, d);
+        var resolved = _resolveDeathCharacter(G, d);
+        var ch = resolved.entity;
+        if (!ch) return _tmGateReason("character_deaths", "death target must be an existing, unambiguous character: " + resolved.target, d, resolved.code);
         if (ch.alive === false || ch.dead === true) return _tmGateReason("character_deaths", "char already dead: " + d.name, d);
         var deathReason = d.reason || d.cause || d.deathReason;
         if (!deathReason) return _tmGateReason("character_deaths", "missing cause/reason: " + d.name, d);
-        d.name = ch.name || rawDeathName;
+        d.name = ch.name || resolved.target;
+        if (ch.id != null && String(ch.id).trim()) d.characterId = ch.id;
         if (!d.reason) d.reason = String(deathReason);
         try {
           var _c1bkt = validators;
@@ -7130,7 +7139,7 @@
           if (conflict) failures.push({ field, index, code: "conflicting-identity", target: entity.id, reason: "stable identity conflicts with another supplied identity", retryable: false });
         });
       }
-      ["char_updates", "appointments", "office_assignments", "personnel_changes", "character_deaths"].forEach(function(f) {
+      ["char_updates", "appointments", "office_assignments", "personnel_changes"].forEach(function(f) {
         check(f, G.chars, ["characterId", "charId"], ["name", "charName", "character"]);
       });
       ["faction_updates", "faction_dissolve", "faction_succession"].forEach(function(f) {
@@ -7175,8 +7184,8 @@
       _tmPreflightContext = null;
       try {
         var deathNormalization = normalizeAIWriteBackDeaths(detached, { source: opts.source || "strict-preflight", deferDeaths: true });
-        (deathNormalization.failed || []).forEach(function(failure, index) {
-          failures.push({ field: "char_updates", index, code: "invalid-character-death", target: failure.char_update || "", retryable: true, reason: failure.reason || "invalid character death" });
+        (deathNormalization.failed || []).forEach(function(failure) {
+          failures.push({ field: "char_updates", index: failure.index, code: "invalid-character-death", target: failure.char_update || "", retryable: true, reason: failure.reason || "invalid character death" });
         });
         preflightAIWriteBack(detached, { source: opts.source || "strict-preflight" });
       } finally {
@@ -7279,6 +7288,10 @@
       (failures || []).forEach(function(failure) {
         if (!failure || failure.code === "invalid-writeback-batch") {
           fatal.push(failure);
+          return;
+        }
+        if (failure.alreadyPruned) {
+          dropped.push(Object.assign({ droppedBy: "strict-preflight" }, failure));
           return;
         }
         var field = String(failure.field || ""), index = Number.isInteger(failure.index) ? failure.index : null;

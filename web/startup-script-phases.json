@@ -4262,6 +4262,7 @@
         "_ltOnSearchInput",
         "_ltPlaceCoord",
         "_ltPlayerRoute",
+        "_ltQueuedSender",
         "_ltQueuedToId",
         "_ltQuietError",
         "_ltReadStateMetric",

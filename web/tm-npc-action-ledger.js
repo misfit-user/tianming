@@ -152,8 +152,10 @@
       var p = _p();
       var playerName = p && p.playerInfo && p.playerInfo.characterName;
       var playerId = p && p.playerInfo && p.playerInfo.characterId;
-      var playerMatch = playerId ? _str(ch.id) === _str(playerId) : playerName && ch.name === playerName && actorWorld === _gm() && _arr(actorWorld.chars).filter(function(c){return c.name===playerName;}).length === 1;
-      if (ch.isPlayer || playerMatch) errors.push('player_actor');
+      var playerMatch = TM.Player && typeof TM.Player.isCurrentCharacter === 'function'
+        ? TM.Player.isCurrentCharacter(ch, actorWorld)
+        : ch.isPlayer || (playerId ? _str(ch.id) === _str(playerId) : playerName && ch.name === playerName && actorWorld === _gm() && _arr(actorWorld.chars).filter(function(c){return c && c.name===playerName;}).length === 1);
+      if (playerMatch) errors.push('player_actor');
     }
     if (entry.target) {
       var abstractTarget = /^(?:\u5929\u5b50|\u7687\u5e1d|\u965b\u4e0b|\u671d\u5ef7|\u671d\u5802|\u73a9\u5bb6|\u541b\u4e3b|\u540c\u515a|\u653f\u654c|\u4eac\u5e08|\u4eac\u57ce|\u672c\u90e8|\u5730\u65b9)$/;

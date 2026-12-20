@@ -32,6 +32,7 @@
 
   var KINDS = []; // 登记的写口，create 照登记的先后出工具
   var NEAR = 5;   // 近似候选至多几个
+  var messageSink = null; // 消1 预留消息账落账回调，由消息子系统接入时经 setMessageSink 注册
 
   function str(v) { return v == null ? '' : String(v).trim(); }
   function copy(v) { return v == null ? v : JSON.parse(JSON.stringify(v)); }
@@ -729,6 +730,21 @@
       text: '待决弹章「' + p.title + '」〔' + p.id + '〕，原案有效至第 ' + p.expireTurn + ' 回合：' + p.text },
     'fact', { value: p.signature });
   };
+  THINGS.timeline = function(ref) {
+    var api = Referee.TimelineWrite, p = api && api.view(ref);
+    if (!p || p.error) return null;
+    return Object.defineProperty({ key: p.key, text: p.text }, 'fact', { value: p.signature });
+  };
+  THINGS.measure = function(ref) {
+    var api = Referee.Measures, p = api && api.view(world(), ref);
+    if (!p) return null;
+    return Object.defineProperty({ key: p.key, text: p.text }, 'fact', { value: p.signature });
+  };
+  THINGS.path = function(ref) {
+    var api = Referee.Fallback, p = api && api.viewPath(ref);
+    if (!p || p.error) return null;
+    return Object.defineProperty({ key: p.key, text: p.text }, 'fact', { value: p.signature });
+  };
   /**
    * 一样东西的现值。ref 写「char:编号或全名」「mind:编号或全名」（人的心性）「where:编号或全名」（人的所在）「merit:编号或全名」（人的功名）「goal:编号或全名」（人的目标）「fac:编号或全名」「pair:编号或全名|编号或全名」（两方）「army:编号或全名」「item:编号或全名」（物品）；认不出（没有、同名几个）回 null，不认得的类别抛错。
    * @returns {{key:string, text:string}|null} key 是它的正式键（照编号）
@@ -804,6 +820,24 @@
     };
   }
 
+  // ─── 缺口单（3.16）：任意改、登记新量、报缺口每次调用都记一笔，供开发者按缺口补专口；绝不生成可执行代码 ───
+  var GAP_LIMIT = 200;
+  function makeGapBook() {
+    var rows = [];
+    return {
+      add: function(row) {
+        if (rows.length >= GAP_LIMIT) return { ok: false, reason: '本次缺口单已达上限（' + GAP_LIMIT + '）' };
+        var entry = copy(row || {});
+        entry.seq = rows.length + 1;
+        rows.push(entry);
+        return { ok: true, seq: entry.seq, entry: copy(entry) };
+      },
+      list: function() { return copy(rows); },
+      of: function(id) { id = str(id); return copy(rows.filter(function(r) { return r.matter === id; })); },
+      size: function() { return rows.length; }
+    };
+  }
+
   // 校验器的扫法（推2-5）：一段经过里写到的人和事。跟主写回的人事校验器是同一份，在落账模块里；没装上就报错，不当没写
   function personnelMentions(text) {
     var api = global.AIChangeApplier && global.AIChangeApplier.narrativeChecks;
@@ -870,7 +904,7 @@
     return out;
   }
   // 一笔调用的工具箱：落账照 applyField，真落下的批记进 landed（这一笔世界动没动以它为准）
-  function kitFor(landed) {
+  function kitFor(landed, gaps) {
     var kit = Object.assign({}, KIT);
     kit.applyField = function(field, row, flags, more) {
       var r = applyField(field, row, flags, more);
@@ -894,9 +928,96 @@
       if (r.ok) landed.push({ field: 'timeline_schedules', row: { id: r.id, caseId: caseId, kind: 'deadline', day: r.entry.day } });
       return r;
     };
+    kit.applyTimelineDirective = function(directive, opts) {
+      var api = TM.Timeline;
+      if (!api || typeof api.applyInferenceDirectives !== 'function') return { ok: false, reason: '时间线落账器未装上（TM.Timeline）' };
+      var res = api.applyInferenceDirectives(world(), [directive], Object.assign({ recordUnapplied: false }, opts || {}));
+      if (res && Array.isArray(res.applied) && res.applied.length === 1) {
+        var applied = copy(res.applied[0]);
+        landed.push({ field: 'timeline_schedules', row: applied });
+        return { ok: true, applied: applied };
+      }
+      var rej = res && Array.isArray(res.rejected) && res.rejected[0];
+      return { ok: false, reason: str(rej && rej.reason) || '排期未落' };
+    };
+    kit.publishMessage = function(spec) {
+      spec = spec || {};
+      var g = world();
+      if (!g) return { ok: false, reason: '当前世界未就绪，消息未发' };
+      var layer = str(spec.layer);
+      var text = str(spec.text);
+      var origin = str(spec.origin);
+      var subject = str(spec.subject);
+      var seeds = Array.isArray(spec.seeds) ? spec.seeds.slice() : [];
+      var size = Number(spec.size) || 2;
+      var evidence = str(spec.evidence);
+      var delivered = [];
+      var duplicate = false;
+
+      // 消1 预留接缝：若消息子系统已注册独立消息账回调，优先交它落
+      if (typeof messageSink === 'function') {
+        var nr = messageSink(g, { layer: layer, text: text, origin: origin, subject: subject, seeds: seeds, size: size, evidence: evidence, matter: str(spec.matter) });
+        if (nr && nr.ok) delivered.push('news');
+      }
+      // 暗事风声（rumor）或带明确发端者的消息，进既有风闻队列（不把暗事泄入公开事件簿）
+      if ((layer === 'rumor' || seeds.length > 0) && TM.Gossip && typeof TM.Gossip.enqueue === 'function') {
+        var gossipText = origin ? origin + '：' + text : text;
+        var fact = { text: gossipText, subject: subject || origin || '', seeds: seeds, importance: size, budget: Math.min(6, Math.max(1, size + 1)) };
+        var dedupKey = str(fact.subject) + '|' + str(fact.text) + '|' + fact.seeds.join(',');
+        var queue = Array.isArray(g._gossipQueue) ? g._gossipQueue : [];
+        var existed = queue.some(function(q) {
+          return q && (str(q.subject) + '|' + str(q.text) + '|' + (Array.isArray(q.seeds) ? q.seeds.join(',') : '')) === dedupKey;
+        });
+        if (existed) {
+          duplicate = true;
+        } else {
+          TM.Gossip.enqueue(fact);
+          var afterQ = Array.isArray(g._gossipQueue) ? g._gossipQueue : [];
+          var landedGossip = afterQ.some(function(q) {
+            return q && (str(q.subject) + '|' + str(q.text) + '|' + (Array.isArray(q.seeds) ? q.seeds.join(',') : '')) === dedupKey;
+          });
+          if (landedGossip) delivered.push('gossip');
+        }
+      }
+      // 天下（world）与地方（local）走公开事件簿；暗事（rumor）绝不写入公开事件簿
+      if ((layer === 'world' || layer === 'local') && typeof global.addEB === 'function') {
+        var ebType = layer === 'world' ? '天下' : '风闻';
+        var ebText = (origin ? '【' + origin + '】' : '') + text;
+        var ebOpts = { credibility: layer === 'world' ? 'public' : 'rumor' };
+        if (subject) ebOpts.subject = subject;
+        if (evidence) ebOpts.source = evidence;
+        global.addEB(ebType, ebText, ebOpts);
+        delivered.push('evtLog');
+      }
+      if (!delivered.length) {
+        if (duplicate) return { ok: true, duplicate: true, delivered: [] };
+        return { ok: false, reason: layer === 'rumor' ? '风闻队列未装上（TM.Gossip），暗事消息未落' : '消息落账入口未装上（addEB / TM.Gossip）' };
+      }
+      landed.push({ field: 'fengwen_snippets', row: { layer: layer, origin: origin, subject: subject, size: size, text: text, seeds: seeds, delivered: delivered } });
+      return { ok: true, delivered: delivered };
+    };
+    kit.registerMeasure = function(spec) {
+      var api = Referee.Measures;
+      if (!api || typeof api.register !== 'function') return { ok: false, reason: '自定义记量模块未装上（TM.Referee.Measures）' };
+      var r = api.register(world(), global.P, spec);
+      if (r.ok) landed.push({ field: 'referee_measures', row: { key: r.key, value: r.entry.value, unit: r.entry.unit, min: r.entry.min, max: r.entry.max, owner: r.entry.owner } });
+      return r;
+    };
+    kit.touchMeasure = function(name) {
+      var api = Referee.Measures;
+      return !!(api && typeof api.touch === 'function' && api.touch(world(), name));
+    };
+    kit.recordGap = function(entry) {
+      if (!gaps || typeof gaps.add !== 'function') return { ok: false, reason: '缺口单未初始化' };
+      var r = gaps.add(entry);
+      if (r.ok && TM.TurnRecorder && typeof TM.TurnRecorder.refereeGap === 'function') {
+        try { TM.TurnRecorder.refereeGap(r.entry); } catch (_) { /* 录制侧回调异常不阻断裁判 */ }
+      }
+      return r;
+    };
     return kit;
   }
-  // 过写前闸，过了才交写口落：回写口的回音，或拦下的原因。gate：closed 写前闸关的，book 账簿；
+  // 过写前闸，过了才交写口落：回写口的回音，或拦下的原因。gate：closed 写前闸关的，book 账簿，gaps 缺口单；
   // landed 收这一笔真落下的批，moves 收这一笔报的增减（落了由运行器记进账簿）
   function pass(kind, input, ctx, matter, gate) {
     var closed = gate.closed;
@@ -905,7 +1026,7 @@
     }
     var bad = badNumber(input, '');
     if (bad) return { ok: false, reason: '「' + bad + '」不是有限数，这笔不落' };
-    var how = { matter: matter, ctx: ctx }, kit = kitFor(gate.landed);
+    var how = { matter: matter, ctx: ctx }, kit = kitFor(gate.landed, gate.gaps);
     var look = kind.look(input, kit, how);
     if (!look) throw new Error('写口 ' + kind.name + ' 的 look 没有回音');
     if (look.stop) return Object.assign({}, look.stop, { changed: false });
@@ -936,10 +1057,10 @@
   // 照没落算、账上不记，回执说是写口的毛病；登记了自己报（writes: 'self'，测试的假写口）的才认它自己报的。动了的一律回「已落」、
   // 账簿记一笔，免得模型当没落再写一次（重落）。写口报得不对的——报没落、落了以后出错、没给明细——照落了记，账上标出毛病
   // （slip，连同真落下的批），回执叫模型别再写；这件结案时标未成，以回执为准（closeMatter）
-  function run(kind, input, ctx, book, closed) {
+  function run(kind, input, ctx, book, closed, gaps) {
     var matter = matterOf(input, ctx);
     if (matter.error) return { ok: false, reason: matter.error };
-    var gate = { closed: closed, book: book, landed: [], moves: [] }, landed = gate.landed, out, slip = '';
+    var gate = { closed: closed, book: book, gaps: gaps, landed: [], moves: [] }, landed = gate.landed, out, slip = '';
     try {
       out = pass(kind, input, ctx, matter, gate);
     } catch (e) {
@@ -1051,7 +1172,7 @@
     // 势力待办属于行动账，不冒充 SC1 的收支或官职字段。仅专用案单装这两个工具。
     var intake=opts.intake;
     var kinds=intake?Referee.Pending.kinds(intake):KINDS;
-    var book = makeBook(), names = kinds.map(function(k) { return k.name; }), closed = Object.create(null);
+    var book = makeBook(), gaps = makeGapBook(), names = kinds.map(function(k) { return k.name; }), closed = Object.create(null);
     Object.keys(opts.closed || {}).forEach(function(from) {
       var list = opts.closed[from];
       if (!Array.isArray(list)) throw new Error('写前闸关「' + from + '」要写成写口名的列表');
@@ -1060,15 +1181,19 @@
     });
     var tools = kinds.map(function(kind) {
       return {
-        name: kind.name, description: kind.description, parameters: kind.parameters, effect: 'runtime-write',
-        handler: function(input, ctx) { return run(kind, input || {}, ctx, book, closed); }
+        name: kind.name, description: kind.description, parameters: kind.parameters, effect: kind.effect || 'runtime-write',
+        handler: function(input, ctx) { return run(kind, input || {}, ctx, book, closed, gaps); }
       };
     });
-    return { tools: tools, book: book, closeMatter: function(ctx, id, done) { return closeMatter(ctx, id, done, book, intake); } };
+    return { tools: tools, book: book, gaps: gaps, closeMatter: function(ctx, id, done) { return closeMatter(ctx, id, done, book, intake); } };
   }
-  /** 登记了哪些写口、各折成哪个字段（普查表对它，推2b-1） @returns {{name:string, field:string}[]} */
+  /** 登记了哪些对应输出字段的写口、各折成哪个字段（普查表对它，推2b-1） @returns {{name:string, field:string}[]} */
   function kinds() {
-    return KINDS.map(function(k) { return { name: k.name, field: k.field }; });
+    return KINDS.filter(function(k) { return k.census !== false && !!k.field; }).map(function(k) { return { name: k.name, field: k.field }; });
+  }
+  /** 含非输出字段元工具（登记新量、报缺口）在内的全部已登记写口 @returns {{name:string, field:string, census:boolean}[]} */
+  function allKinds() {
+    return KINDS.map(function(k) { return { name: k.name, field: str(k.field), census: k.census !== false && !!k.field }; });
   }
 
   // 只认现局能互证的旧本方。换扮后不能把未署名的开局账直接改贴给新方。
@@ -1159,6 +1284,8 @@
     return refs.concat([regionId,acct&&acct.schema],aliases);
   }
 
-  Referee.Writes = { placeOwner:function(d){return placeOf(d).fac;}, placeLookup:placeLookup, localLedgerOwner:localLedgerOwner, placeOwnership:placeOwnership, mapAuthority:mapAuthority, regionStatusTarget: regionStatusTarget, goalNumbers: goalNumbers, affinityPair: affinityPair, define: define, create: create, kinds: kinds, now: now, show: show, find: find, missText: missText, degree: degreeOf, DEGREES: Object.keys(DEGREE),
+  function setMessageSink(fn) { messageSink = typeof fn === 'function' ? fn : null; }
+
+  Referee.Writes = { placeOwner:function(d){return placeOf(d).fac;}, placeLookup:placeLookup, localLedgerOwner:localLedgerOwner, placeOwnership:placeOwnership, mapAuthority:mapAuthority, regionStatusTarget: regionStatusTarget, goalNumbers: goalNumbers, affinityPair: affinityPair, define: define, create: create, kinds: kinds, allKinds: allKinds, setMessageSink: setMessageSink, now: now, show: show, find: find, missText: missText, degree: degreeOf, DEGREES: Object.keys(DEGREE),
     ARMY_STATS: ARMY_STATS.map(function(st) { return st.label; }), PERSON_STATS: PERSON_STATS.map(function(st) { return st.label; }) };
 })(typeof window !== 'undefined' ? window : globalThis);

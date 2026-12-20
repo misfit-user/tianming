@@ -503,7 +503,8 @@
       ...(configured?.clockPhase?.annalUnavailable?{annalUnavailable:true}:{}),
       ...(configured?.clockPhase?.closeoutReceiptOnly?{closeoutReceiptOnly:true}:{}),
       ...(configured?.clockPhase?.monthHistoryWithheld?{monthHistoryWithheld:true}:{}),
-      ...(configured?.clockPhase?.worldMeasureWritten?{worldMeasureWritten:true,worldMeasureRevised:configured.clockPhase.worldMeasureRevised===true}:{}),
+      ...(configured?.clockPhase?.worldMeasureWritten?{worldMeasureWritten:true,worldMeasureRevised:configured.clockPhase.worldMeasureOperation==='revised',
+        worldMeasureOperation:configured.clockPhase.worldMeasureOperation}:{}),
       ...(configured?.clockPhase?.gameAppointmentGranted?{gameAppointmentGranted:true,gameAppointmentOverrode:configured.clockPhase.gameAppointmentOverrode===true}:{})};
     if (txn && txn.superseded) return {ok:false, state:'superseded', turn:s.turn};
     if (txn && txn.saveWriteUnconfirmed) return {ok:false, state:'unconfirmed', turn:s.turn,...wire};
@@ -1117,7 +1118,7 @@
       }};
     const tools=[tool];
     if(chosen.worldMeasures)tools.push(...R.WorldMeasures.tools(ctx,win,proof=>{
-      scope.worldMeasure=proof;phase.worldMeasureWritten=true;phase.worldMeasureRevised=proof.operation==='revised';
+      scope.worldMeasure=proof;phase.worldMeasureWritten=true;phase.worldMeasureOperation=proof.operation;
     }));
     if(chosen.gameAppointment)tools.push(...R.GameAuthority.tools(ctx,win,proof=>{
       scope.gameAppointment=proof;phase.gameAppointmentGranted=true;phase.gameAppointmentOverrode=proof.overrode===true;
@@ -1414,7 +1415,7 @@
         granaryStart?'只核已走日窗与原旨定银、定工期的一件义仓。先 inspectDayGranaryStart，另轮 startDayGranary；只报实际付银与立项，未开仓、未完工。五面用 closeMatter 和固定核阅语「'+covered+'」。':
         granary?'只核已走日窗和本位已颁的义仓缓办原案。先 inspectDayGranary，另轮 deferDayGranary，只记缓办。不建设、不拨款，其他五面用 closeMatter 和固定核阅语「'+covered+'」。':'你只核已经走过的日窗。本窗没有政令、人物、账目或新事实可供裁断；如有前窗记要，只作过去事实参阅。五个面分别用 closeMatter 和固定核阅语「'+covered+'」收束。不可报告天下无事或已办理其他政务。')+(closeout&&!project?
         '各原案与五面核毕后，用 recordDayCloseout 只交本窗独立核准的原案回执；不引五面回执、前情或拟定事实。':'')+
-        (chosen.worldMeasures?' 本次另允许登记或更订一项局内公开独立记量：先查名、另轮方可办理。只依原册或本局设定，不是天下发生事件，不代办其他政务。可以不动册。':'')+
+        (chosen.worldMeasures?' 本次另允许办理一项局内公开独立记量事务：登记、更订、给它定义一次固定增减办法，或运行已生效的同名办法。先查名，另轮才办理；定义不等于运行。不代办其他政务，可以不动册。':'')+
         (chosen.gameAppointment?' 另许可从公开政务册授一人一项限期文职实缺任命权。先 inspectGameAppointments，另轮 grantGameAppointment；本窗只授权，不代当事任命。可以不授。':''),
       firstMessage:'已走日序 '+win.fromDay+' 至 '+win.toDay+'，原回合 '+win.turn+'。'+
         (recaps?'\n'+recaps+'\n':'')+(chosen.worldMeasures?'\n本局现可调阅的记量名：'+

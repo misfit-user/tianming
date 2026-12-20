@@ -450,6 +450,7 @@
       if(v?.originKind!=='referee-register')continue;
       if(v._refereeMeasure?.schema===1)add('referee-measure',v._refereeMeasure,v._refereeMeasure.turn);
       if(v._refereeMeasureChange?.schema===1)add('referee-measure-change',v._refereeMeasureChange,v._refereeMeasureChange.turn);
+      if(v._refereeMeasureAction?.schema===1)add('referee-measure-action',v._refereeMeasureAction,v._refereeMeasureAction.turn);
     }
     for(const grant of Array.isArray(g._refereeGameAppointments)?g._refereeGameAppointments:[]){
       if(grant?.schema===1&&!Object.hasOwn(grant,'used')){

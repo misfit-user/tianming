@@ -1739,6 +1739,11 @@ async function run(mode){
    return gameOffice.verify({c,mode,makeDesk:()=>({open,confirm:sheet=>desk.click(sheet,label),notices:desk.notices}),
      reader:read,clock:clocks,initial:before,setJudge:fn=>judge=fn,requests:()=>unexpected});
  }
+ if(mode.startsWith('world-action-')){
+   c.__newui={game:{perspective:desk.perspective}};
+   return require('./lib-referee-world-action').verify({c,mode,desk,open,label,reader:read,
+     clock:clocks,setJudge:fn=>judge=fn,requests:()=>unexpected});
+ }
  if(mode.startsWith('world-measure-')){
    const option='configured-referee-world-measures',core=mode==='world-measure-core',
      name=core?'国库':'河防巡验里程',key='裁判量·'+name,
@@ -1762,7 +1767,7 @@ async function run(mode){
      let tick=0;
      return(packet,opts)=>{
        assert.equal(opts.id,'referee-turn');
-       assert.deepEqual(packet.tools.map(x=>x.name),['closeMatter','readWorldMeasure','declareWorldMeasure',...(!first?['setWorldMeasure']:[])]);
+       assert.deepEqual(packet.tools.map(x=>x.name),['closeMatter','readWorldMeasure','declareWorldMeasure',...(!first?['setWorldMeasure','defineWorldMeasureAction']:[])]);
        assert.match(packet.messages[0].text,new RegExp('日序 '+from+' 至 '+to));
        if(first&&tick===2){
          const receipt=packet.messages.at(-1)?.results?.[0];assert.equal(receipt?.name,'declareWorldMeasure');

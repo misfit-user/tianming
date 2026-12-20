@@ -31,7 +31,7 @@ export function openConfiguredTurn(game,offer,refresh=()=>{},openDeviceSetup,ope
   const measureOption=ready&&offer.mayRegisterMeasure?h('label',
     h('input',{type:'checkbox',id:'configured-referee-world-measures',checked:false,
       onchange:e=>{worldMeasures=e.target.checked===true;if(worldMeasures&&gameAppointment){gameAppointment=false;const other=sheet.el?.querySelector?.('#configured-referee-game-appointment');if(other)other.checked=false;}}}),
-      ' 允许本窗登记或更订一项局内公开记量（可不改，不动国库、官权或其他原账）'):null;
+      ' 允许本窗办理一项公开独立记量：登记、更订、定义或运行其记量动作。不改国库、官权或其他原账。'):null;
   const appointmentOption=ready&&offer.mayGrantGameAppointment?h('label',
     h('input',{type:'checkbox',id:'configured-referee-game-appointment',checked:false,
       onchange:e=>{gameAppointment=e.target.checked===true;if(gameAppointment&&worldMeasures){worldMeasures=false;const other=sheet.el?.querySelector?.('#configured-referee-world-measures');if(other)other.checked=false;}}}),
@@ -115,6 +115,8 @@ export function openConfiguredTurn(game,offer,refresh=()=>{},openDeviceSetup,ope
         const closeoutNote=result?.state==='committed'&&result.closeoutReceiptOnly?'裁判选择仅封原凭、不添记要。':'';
         const withheld=result?.state==='committed'&&result.monthHistoryWithheld?'部分旧史原据未采纳，已核的其他事项照常封存。':'';
         const measureNote=result?.state==='committed'&&result.worldMeasureWritten?
+          result.worldMeasureOperation==='defined-action'?'已定义本局记量动作，未改数值。':
+          result.worldMeasureOperation==='applied-action'?'已按原定义运行记量动作，可在「全部变量」查看。':
           (result.worldMeasureRevised?'已更订':'已登记')+'本局独立记量，可在「全部变量」查看。':'';
         bus.emit('kernel:toast',{text:providerNote+stopNote+feedback+annalNote+closeoutNote+withheld+measureNote+(result?.gameAppointmentGranted?(result.gameAppointmentOverrode?'裁判收到一次惯例提醒后明示继续。':'')+
           '已册记具名任命权限，未任命任何人。':'')+meter});

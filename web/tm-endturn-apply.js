@@ -2268,10 +2268,9 @@
         // 处理党派变化
         if (p1.party_changes && Array.isArray(p1.party_changes)) {
           p1.party_changes.forEach(function(pc) {
-            if (!pc.name) return;
-            var party = null;
-            if (TM.EdictEffects) party=TM.EdictEffects.entity(GM,'parties',pc.id||pc.partyId||pc.name);
-            else if (GM.parties) GM.parties.forEach(function(p) { if (p.name === pc.name) party = p; });
+            if (!pc) return;
+            var party = TM.EdictEffects ? TM.EdictEffects.socialTarget(GM,'parties',pc)
+              : _tmExactEntity(GM.parties,pc.name);
             if (!party) return;
             if (TM.EdictEffects && pc.cohesion_delta) TM.EdictEffects.partyNumeric(GM, party, 'cohesion', Number(pc.cohesion_delta), pc.reason || '诏令推演', pc);
             if (TM.EdictEffects && pc.influence_delta) TM.EdictEffects.partyNumeric(GM, party, 'influence', Number(pc.influence_delta), pc.reason || '诏令推演', pc);
@@ -2306,10 +2305,9 @@
         // 处理阶层变化
         if (p1.class_changes && Array.isArray(p1.class_changes)) {
           p1.class_changes.forEach(function(cc) {
-            if (!cc.name) return;
-            var cls = null;
-            if (TM.EdictEffects) cls=TM.EdictEffects.entity(GM,'classes',cc.id||cc.classId||cc.name);
-            else if (GM.classes) GM.classes.forEach(function(c) { if (c.name === cc.name) cls = c; });
+            if (!cc) return;
+            var cls = TM.EdictEffects ? TM.EdictEffects.socialTarget(GM,'classes',cc)
+              : _tmExactEntity(GM.classes,cc.name);
             if (!cls) return;
             var _classWrite = null;
             if (TM && TM.ClassEngine && typeof TM.ClassEngine.applyClassChange === 'function') {
@@ -5046,7 +5044,7 @@
                       id: _evIid, sourceEventId: gmEvt.id || '',
                       title: gmEvt.name || '\u4E8B\u4EF6', description: gmEvt.narrative || gmEvt.description || '',
                       category: gmEvt.importance === '\u5173\u952E' ? '\u5173\u952E\u51B3\u7B56' : '\u8981\u4E8B',
-                      status: 'pending', raisedTurn: GM.turn, raisedDate: GM._gameDate || '',
+                      status: 'pending', raisedTurn: GM.turn, raisedDate: typeof getTSText === 'function' ? getTSText(GM.turn) : '',
                       choices: _evChoices.slice(),
                       linkedChars: gmEvt.linkedChars || [], linkedFactions: gmEvt.linkedFactions || [],
                       longTermConsequences: gmEvt.longTermConsequences || null,

@@ -25,6 +25,7 @@ function clone(value) { return JSON.parse(JSON.stringify(value)); }
 
 async function main() {
   const writes = [];
+  const warnings = [];
   const preEndturnWrites = [];
   const backgroundTransactions = [];
   const localValues = new Map();
@@ -33,7 +34,7 @@ async function main() {
   let delayNextWrite = false;
   let closeFlushCallback = null;
   const context = {
-    console,
+    console: { ...console, warn(...args) { warnings.push(String(args[0] || '')); console.warn(...args); } },
     Date,
     Math,
     JSON,
@@ -348,6 +349,28 @@ async function main() {
     && blockedClose.code === 'world-transaction-active');
   context.GM.busy = false;
   context.GM._endTurnCommitPending = false;
+
+  delete context.window.tianming;
+  context._tmHasNativeFs = () => false;
+  context.GM._aiMemorySummary = '网页新摘要';
+  const beforeWebCommit = backgroundTransactions.length;
+  const beforeWebWrites = writes.length;
+  const beforeWebWarn = warnings.length;
+  await context.requestBackgroundAutosave({ reason: 'browser-canonical', expectedWorldLease: retryLease, expectedTurn: retryLease.turn });
+  await context._tmAwaitBackgroundAutosaves();
+  check('网页无 IPC 时仍原子写两个 IndexedDB 存档，包含新摘要', backgroundTransactions.length === beforeWebCommit + 1
+    && backgroundTransactions[beforeWebCommit].ids.join(',') === 'autosave,slot_0'
+    && backgroundTransactions[beforeWebCommit].states.every(state => state.GM._aiMemorySummary === '网页新摘要')
+    && context.lastCommittedSnapshot.GM._aiMemorySummary === '网页新摘要');
+  await new Promise(resolve => setTimeout(resolve,0));
+  check('网页 canonical 保存不尝试桌面镜像，也不报桌面存档失败', writes.length === beforeWebWrites
+    && warnings.slice(beforeWebWarn).every(note => !note.startsWith('[autoSave] 桌面自动存档失败'))
+    && !context._autoSaveDeferred && !context._autoSaveFlushTimer);
+  const noBridge = await context._tmRunDesktopAutoSaveTick({ force: true });
+  check('直接或迟到的桌面 tick 缺 IPC 能明确跳过', noBridge.skipped === true && noBridge.reason === 'desktop-autosave-unavailable');
+  context.window.tianming = { getAutoSaveSessionToken: () => sessionToken };
+  const missingWriter = await context._tmRunDesktopAutoSaveTick({ force: true });
+  check('空壳桥没有存档方法时也跳过', missingWriter.skipped === true && missingWriter.reason === 'desktop-autosave-unavailable');
 
   console.log('[smoke-desktop-autosave-committed-world] pass=' + pass);
 }

@@ -125,7 +125,7 @@ const ROWS = [
   ['court_resolution_feedback', '诏令', { kind:'courtStall', note:'只收原跟进摘要中的已采纳公开决议，不代结案' }],
   ['reissue_topics', '诏令', { kind:'heldReissue', note: '公议封驳重提；留中的议题起复再议' }],
   ['regent_decisions', '诏令', { note: '摄政时替君主决断' }],
-  ['edict_relations', '诏令', { note: '诏令之间的关系，推演阶段收进 GM._edictRelations，回写不读' }],
+  ['edict_relations', '诏令', { note: '诏令之间的关系', why: '推演阶段校验并写入 GM._edictRelations；回合写回不再重复读取' }],
 
   // —— 事件 ——
   ['events', '事件'],

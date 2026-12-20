@@ -548,7 +548,7 @@ async function checkDocketScreen(){
  const create=vm.runInContext('(()=>{'+src+'\nreturn createDocket;})()',ctx,{filename:'actual-docket-screen'});
  let selected=0,disposition=0;
  const game={
-   select:{docket(){selected++;return ctx.GM.memorials.map(m=>({...shown(m),group:m.status==='pending_review'?'held':'pending',status:m.status,reply:m.reply||''}));}},
+   select:{docket(){selected++;return ctx.GM.memorials.map(m=>({...shown(m),group:m.status==='pending_review'?'held':m.status==='pending'?'pending':'done',status:m.status,reply:m.reply||''}));}},
    docket:D,on:ctx.bus.on,act:{docketMemorial(){disposition++;}}
  };
  const prof={docket:{title:'折目',name:'折目',empty:'暂无',reply:'批语',hint:'写批语',sign:'{name}',signBare:'{name}',
@@ -730,6 +730,8 @@ async function checkDocketScreen(){
  assert(ctx.GM.memorials[0].status==='pending','a failed kernel precondition leaves the actual paper unsigned');
  await approve();
  assert(ctx.GM.memorials[0].status==='approved','another button works on the same unchanged paper, without reopening');
+ const summary=tree(root).find(n=>n.tag==='div.crumb.q-qi.thin').querySelector('small').textContent;
+ assert(summary.includes('无待批')&&!summary.includes('未批0件'),'actual docket heading makes the zero pending state natural');
  const written=JSON.stringify(ctx.GM);
  await approve();
  assert(JSON.stringify(ctx.GM)===written,'the old successful control cannot be used twice');

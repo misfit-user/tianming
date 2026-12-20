@@ -1122,7 +1122,7 @@ function executeSendLetterBehavior(npc, target, decision, context) {
   letters.push(letter);
   _npcEvent('书信', npc.name + '遣人送出书信。');
   var addressee = recipient && recipient.name || target || '朝廷';
-  if (_npcRemember(npc.name, '遣信致' + addressee + '：' + _npcShortText(decision.intent, '', 50), '平', 5, addressee, npc, true)) {
+  if (_npcRemember(npc.name, '遣信致' + addressee + '：' + _npcShortText(letter.content, '', 60), '平', 5, addressee, npc, true)) {
     letter._senderMemoryRecorded = true;
   }
   return _npcResult('submitted', '信件已寄出，待送达', [{ kind: 'letter_queue', id: letter.id }]);

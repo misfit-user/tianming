@@ -248,7 +248,8 @@ try {
     w._settleLettersAndTravel();
     const note = g.letters.find(l => l.content === body);
     assert.equal(note.toId, li.id);
-    assert(zong._memory.some(m => m.event.includes(body) && m.who === li.name && !m.event.includes('天子')));
+    assert.equal(zong._memory.filter(m => m.event.includes(body) && m.who === li.name && !m.event.includes('天子')).length, 1);
+    assert(!(li._memory || []).some(m => m.event.includes(body)), '信在途中时收件人尚不知道内容');
     note._deliveryDay = w.getCurrentGameDay();
     note._interceptChecked = true;
     w._settleLettersAndTravel();

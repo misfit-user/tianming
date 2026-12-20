@@ -171,16 +171,38 @@
       var actual=list(effects).filter(function(e){return list(e.edictIds).indexOf(t.id)>=0;});
       var previous=list(t.outcomes).find(function(r){return r.turn===turn;});
       if(!actual.length&&previous)actual=copy(previous.effects||[]);
+      // Filtering an unidentified target must not replace the already-posted
+      // evidence of other valid operations when the same turn is re-read.
+      else if(previous&&actual.some(function(e){return e.targetUnresolved===true;})){
+        actual=actual.concat(copy(list(previous.effects).filter(function(e){
+          return e&&e.key&&e.path&&list(t._appliedEffects).some(function(posted){
+            return posted.turn===turn&&posted.key===e.key&&posted.path===e.path;
+          })&&!actual.some(function(now){return now.key===e.key&&now.path===e.path;});
+        })));
+      }
       var unverified=actual.some(function(e){return e.status==='unverified';}),limited=actual.some(function(e){return e.status==='blocked'||e.status==='partial';}),unresolved=unverified||limited;
       var note=inTransit?TRANSIT_NOTE:unverified?'部分效果尚未核实，请见对应事项。':limited?'部分事项受阻或仅部分落实，请见实际执行记录。':status==='completed'&&!actual.length?'报称办结，尚无可核验的落地记录。':'';
       if(status==='completed'&&unresolved)status='partial';
       if(raw.status==='completed'&&status!=='completed'&&!inTransit){var payments=actual.filter(function(e){return e.shortfall&&Number(e.requested)>0;});progress=payments.length===actual.length&&payments.length?Math.round(payments.reduce(function(n,e){return n+Math.abs(e.after-e.before);},0)/payments.reduce(function(n,e){return n+Number(e.requested);},0)*100):previous&&Number(previous.progressPercent)<100?Number(previous.progressPercent):0;}
       t.status=status;t.assignee=str(f.assignee)||t.assignee||'';t.feedback=str(f.feedback);
       t.progressPercent=isFinite(progress)?Math.max(0,Math.min(100,progress)):(status==='completed'?100:0);
-      if(inTransit)t.feedback=note;
+      var corrected=inTransit||raw.status==='completed'&&unresolved;
+      if(corrected)t.feedback=note;
       if(TM.EdictEfficacy)TM.EdictEfficacy.judge(G,t,f);
-      var clauses=copy(list(f.clauses));clauses.forEach(function(c){var linked=actual.filter(function(e){return list(c.effectRefs).indexOf(e.ref)>=0;});if(c.status==='completed'&&linked.some(function(e){return ['blocked','partial','unverified'].indexOf(e.status)>=0;})){c.reportedStatus=c.status;c.status='partial';c.note='此项尚未全部落实，请见实际执行记录。';}});
-      project(t,{turn:turn,edictId:t.id,content:t.content,category:t.category,status:status,reportedStatus:raw.status,assignee:t.assignee,feedback:t.feedback,progressPercent:t.progressPercent,nextStep:str(f.nextStep),note:note,clauses:clauses,effects:actual,coverage:'reported'});
+      var clauses=copy(list(f.clauses).filter(Boolean));clauses.forEach(function(c){
+        if(!c||c.status!=='completed')return;
+        var linked=actual.filter(function(e){return list(c.effectRefs).indexOf(e.ref)>=0;});
+        var bad=linked.filter(function(e){return ['blocked','partial','unverified'].indexOf(e.status)>=0;});
+        var verified=linked.some(function(e){return ['applied','recorded'].indexOf(e.status)>=0;});
+        if(!bad.length&&(!inTransit||verified))return;
+        c.reportedStatus=c.status;c.reportedFeedback=c.feedback;c.status=inTransit&&!verified?'pending_delivery':'partial';
+        c.feedback=inTransit&&!verified?TRANSIT_NOTE:'此项尚未全部落实，请见实际执行记录。';
+        c.note=bad.map(function(e){return e.visibility==='hidden'?'':str(e.note);}).filter(Boolean).join('；');
+      });
+      project(t,{turn:turn,edictId:t.id,content:t.content,category:t.category,status:status,reportedStatus:raw.status,assignee:t.assignee,
+        feedback:t.feedback,reportedFeedback:corrected?raw.feedback:undefined,progressPercent:t.progressPercent,
+        nextStep:corrected?(inTransit?'送达后复核。':'核对未落实事项。'):str(f.nextStep),reportedNextStep:corrected?f.nextStep:undefined,
+        note:note,clauses:clauses,effects:actual,coverage:'reported'});
       if(t.status===status&&!(book&&book.paymentOrder(t,turn))&&!t._reliefCaseId&&(!previous||previous.coverage!=='reported')&&typeof root.addEB==='function'&&['completed','partial','obstructed'].indexOf(status)>=0)root.addEB({completed:'诏令功成',partial:'诏令部行',obstructed:'诏令受阻'}[status],(t.category||'诏令')+'：'+t.content.slice(0,40)+' — '+(note||t.feedback));
     });
     check.missing.forEach(function(t){project(t,{turn:turn,edictId:t.id,content:t.content,category:t.category,status:'pending',assignee:t.assignee||'',feedback:'尚未获得本回合的执行回报。',nextStep:'待补正执行情况。',effects:list(effects).filter(function(e){return list(e.edictIds).indexOf(t.id)>=0;}),coverage:'missing'});});
@@ -235,22 +257,23 @@
     receive(G,{edict_feedback:[input]},[],turn,[]);
     return {ok:true,changed:false,verified:true,path:'_edictTracker.'+t.id+'.outcomes',new:t.status};
   }
-  function publicPaymentReport(row) {
+  function publicOutcomeReport(row) {
     delete row.reportedStatus;delete row.reportedFeedback;delete row.reportedNextStep;delete row.reportedClauses;
     list(row.clauses).forEach(function(c){
-      delete c.reportedStatus;delete c.reportedFeedback;
+      if(c){delete c.reportedStatus;delete c.reportedFeedback;}
     });
     return row;
   }
   function narrativeReports(G,turn,raw) {
-    var verified=forTurn(G,turn).filter(function(r){return r.source==='army-pay-ledger';});
+    var verified=forTurn(G,turn).filter(function(r){return r.source==='army-pay-ledger'||r.status==='pending_delivery'||r.reportedFeedback!==undefined||
+      list(r.clauses).some(function(c){return c&&c.reportedFeedback!==undefined;});});
     return list(raw).map(function(r){
       var t=match(G,r,turn),v=t&&verified.find(function(item){return item.edictId===t.id;});
-      return v?publicPaymentReport(v):r;
+      return v?publicOutcomeReport(v):r;
     });
   }
   function narrativeFacts(G,turn) {
-    return '\n【诏令实际执行回执·成文依据】\n'+JSON.stringify(forTurn(G,turn).map(function(r){return r.source==='army-pay-ledger'?publicPaymentReport(r):r;}))+
+    return '\n【诏令实际执行回执·成文依据】\n'+JSON.stringify(forTurn(G,turn).map(function(r){return publicOutcomeReport(r);}))+
       '\n实录按时序凝练纪事；时政记写传达、执行者、过程、阻力、效果与后续，标注奏报/探报/传闻来源；后人戏说把同一过程化为人物生活、动作、对话及情境。实际落账值约束已确认事实，奏报与传闻可以不符但须保留来源和不确定性，不向玩家直接揭露未知真相。没有回执不等于没有效果；未核实、未送达、未落账不能写成已经完成。叙事不得再次触发已结算效果。\n';
   }
   function finalizeTurn(G,turn){

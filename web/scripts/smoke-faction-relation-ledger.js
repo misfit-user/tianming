@@ -121,6 +121,7 @@ async function run() {
   });
   await test('A1 真实存档只含一本事实，再解包、再存逐字相同', c=>{
     c.generateMemorials=()=>{};
+    load(c,'tm-save-world-validation.js');
     load(c,'tm-save-lifecycle.js');
     c.GM._savedFactionRelations=JSON.parse(JSON.stringify(sides));
     c.GM._savedFactionRelationsMap={'乙->甲':{value:-20,trust:28,spiesTo:1,activeTreaties:[{type:'mystery'}]}};
@@ -140,6 +141,7 @@ async function run() {
 
   for (const form of ['混合键','带历史']) await test('A1 实际读档保住同向种类和在用数、不改实属，重读不丢：'+form,c=>{
     c.generateMemorials=()=>{};
+    load(c,'tm-save-world-validation.js');
     load(c,'tm-save-lifecycle.js');
     const mixed=form==='混合键', history=[{turn:1,event:'旧礼'}];
     if (!mixed) Object.assign(fac(c,'乙'),{liege:'丙',liegeId:'C',vassalType:'fanzhen'});

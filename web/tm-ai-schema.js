@@ -111,7 +111,7 @@
     party_relation_changes: { type: 'array', desc: '党派结盟/交恶（party/target/relation:ally|rival|neutral·对称生效）', requiredSubFields: ['party', 'target'] },
     party_changes: {
       type: 'array',
-      desc: '党派状态修改',
+      desc: '党派状态修改；按 partyId（兼容 id）或唯一原名辨认',
       requiredSubFields: ['name']
     },
     party_updates:   { type: 'array', desc: '党派增量', consumedBy: ['applier:1273'] },
@@ -122,7 +122,7 @@
 
     class_changes: {
       type: 'array',
-      desc: '阶层状态修改，可带 partyOutcomeRef 标注党派胜负来源',
+      desc: '阶层状态修改；按 classId（兼容 id）或唯一原名辨认；可带 partyOutcomeRef',
       requiredSubFields: ['name']
     },
     class_alert_responses: { type: 'array', desc: '阶层临界警报回应', requiredSubFields: ['alertId', 'action'] },
@@ -269,6 +269,21 @@
     //   玩家截图 [unknown] 警告刷屏：`turn_summary`/`shizhengji_basis`/`resource_changes`/`faction_ai_outcomes`
     //   这些字段 prompt 里有引导但 schema 漏认会被误判「AI 幻觉」
     // ──────────────────────────────────────────────
+    // SC1 已有消费方的正式字段；fortLevel/garrison 只属于 faction_events 的围城参数。
+    relation_changes: { type: 'object', desc: '按原关系键记录增减', producedBy: ['subcall1'], consumedBy: ['tm-endturn-apply:relation_changes'] },
+    affinity_changes: { type: 'array', desc: '分别按两人在册身份变化亲疏', producedBy: ['subcall1'], consumedBy: ['tm-endturn-apply:_tmLandAffinityChange'] },
+    goal_updates: { type: 'array', desc: '在册人物目标进展', producedBy: ['subcall1'], consumedBy: ['tm-endturn-apply:_tmLandGoalUpdate'] },
+    office_aggregate: { type: 'array', desc: '有原官署的聚合员额变更', producedBy: ['subcall1'], consumedBy: ['tm-endturn-apply:office_aggregate'] },
+    party_agenda_shift: { type: 'array', desc: '党派议程转变', producedBy: ['subcall1'], consumedBy: ['tm-endturn-apply:_tmLandPartyAgenda'] },
+    revolt_precursor: { type: 'array', desc: '已辨认阶层和地域的民变先兆', producedBy: ['subcall1'], consumedBy: ['tm-endturn-apply:revolt_precursor'] },
+    revolt_suppress: { type: 'array', desc: '按原民变编号受理剿平', producedBy: ['subcall1'], consumedBy: ['tm-endturn-apply:revolt_suppress'] },
+    revolt_amnesty: { type: 'array', desc: '按原民变编号受理招抚', producedBy: ['subcall1'], consumedBy: ['tm-endturn-apply:revolt_amnesty'] },
+    commitment_update: { type: 'array', desc: '交办承诺人自述进展，不等于验收', producedBy: ['subcall1'], consumedBy: ['tm-endturn-apply:TM.ImperialOrders.updates'] },
+    revolt_transform: { type: 'array', desc: '在册民变处置', producedBy: ['subcall1'], consumedBy: ['tm-endturn-apply:revolt_transform'] },
+    autonomy_changes: { type: 'array', desc: '区划自治制度的专门命令', producedBy: ['subcall1'], consumedBy: ['tm-endturn-apply:autonomy_changes'] },
+    palace_changes: { type: 'array', desc: '宫殿管理', producedBy: ['subcall1'], consumedBy: ['tm-endturn-apply:palace_changes'] },
+    edict_relations: { type: 'array', desc: '在册诏令之间的关系', producedBy: ['subcall1'], consumedBy: ['tm-endturn-ai:edict_relations'] },
+    economic_advice: { type: 'string', desc: '财计分析，只读不动账', producedBy: ['subcall1'], consumedBy: ['tm-endturn-followup:sc17'] },
     turn_summary:         { type: 'string', desc: '本回合总结（SC1 主叙事压缩版）' },
     shizhengji_basis:     { type: 'string', desc: '时政记参考依据/出处（人物·地点·事件锚点）' },
     resource_changes:     { type: 'object', desc: '资源调整（人口/财政/物资）·应走 fiscal/population 通道·此字段仅供兼容' },

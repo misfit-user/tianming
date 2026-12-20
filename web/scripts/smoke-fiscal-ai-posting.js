@@ -47,6 +47,79 @@ run('real central-local bridge resolves current division and charges the declare
  eq(JSON.stringify(c.GM),before,'failed transfer leaves world and prior receipts unchanged');
 });
 
+run('one posted palace relief order cannot be charged again by a proven canonical mirror',()=>{
+ const c=fixture();
+ for(const file of ['tm-economy-engine.js','tm-edict-parser.js'])vm.runInContext(fs.readFileSync(path.join(web,file),'utf8'),c,{filename:file});
+ leaf(c).name='陕西布政使司';
+ c.GM.fiscal={regions:{r:{name:'陕西布政使司',ledgers:{money:100,grain:50,cloth:20}}}};leaf(c).fiscal=c.GM.fiscal.regions.r;
+ c.FiscalEngine.addToNeitang({money:3000000},'fixture');
+ const before=c.GM.neitang.money;
+ const result=apply(c,[
+   fa('fa-mirror','expense','money',1000000,'neitang',{operationId:'relief-grant',name:'内帑赈陕转解',purpose:'disaster_relief',sourceTag:'gongting'}),
+   fa('fa-independent','expense','money',1000000,'neitang',{operationId:'separate-relief',name:'另拨赈陕救荒',purpose:'disaster_relief',sourceTag:'gongting'})
+ ],{_strictValidation:true,_commitMode:'per-item',central_local_actions:[
+   {action:'transfer_to_region',region:'陕西布政使司',fromAccount:'neitang.money',amount:1000000,purpose:'disaster_relief',operationId:'relief-grant'}
+ ]});
+ ok(result.ok,JSON.stringify(result.applied.failed));
+ eq(c.GM.neitang.money,before-2000000,'one transfer plus one independent equal relief payment');
+ eq(c.GM.neitang.ledgers.money.thisTurnOut,2000000,'no double debit in the period ledger');
+ eq(c.GM.transferOrders.length,1,'one true transport order');
+ eq(c.GM.neitang.ledgers.money.sinks['宫廷']||0,0,'independent relief does not become palace spending');
+ eq(c.GM.neitang.ledgers.money.sinks['赈济'],1000000,'independent relief booked as relief');
+ eq(c.GM.neitang.ledgers.money.sinks['钱款调拨·赈济'],1000000,'transfer remains correctly recorded');
+ ok(c.GM._turnReport.some(r=>r.type==='fiscal_adj_dedup'&&r.dupOf===c.GM.transferOrders[0].id),'dedup records the real order ID');
+});
+
+run('matching amount and region cannot suppress a separate legacy purchase or explicitly additional relief',()=>{
+ const c=fixture(),g=c.GM;
+ for(const file of ['tm-economy-engine.js','tm-edict-parser.js'])vm.runInContext(fs.readFileSync(path.join(web,file),'utf8'),c,{filename:file});
+ leaf(c).name='陕西布政使司';
+ g.fiscal={regions:{r:{name:'陕西布政使司',ledgers:{money:100,grain:50,cloth:20}}}};leaf(c).fiscal=g.fiscal.regions.r;
+ c.FiscalEngine.addToNeitang({money:1000},'fixture');
+ const before=g.neitang.money;
+ const rows=[
+   {account:'内帑',action:'陕西布政使司购马',amount:200,resource:'money'},
+   fa('additional','expense','money',200,'neitang',{name:'另拨赈陕救荒',purpose:'disaster_relief',operationId:'shared'})
+ ];
+ const result=apply(c,rows,{_strictValidation:true,_commitMode:'per-item',central_local_actions:[
+   {action:'transfer_to_region',region:'陕西布政使司',fromAccount:'neitang.money',amount:200,purpose:'disaster_relief',operationId:'shared'}
+ ]});
+ ok(result.ok,JSON.stringify(result.applied.failed));
+ eq(g.neitang.money,before-600,'all three independent charges remain in the ledger');
+ ok(!g._turnReport.some(r=>r.type==='fiscal_adj_dedup'),'no false relief mirror');
+});
+
+for (const separate of [false,true]) run(separate?'mixed same-kind equal payments on one clause are not guessed to be mirrors':'a single formally linked relief clause has one debit, a real order receipt, and a non-debit mirror receipt',()=>{
+ const c=fixture(),g=c.GM;
+ for(const file of ['tm-economy-engine.js','tm-edict-parser.js','tm-edict-effects.js','tm-edict-outcomes.js'])
+   vm.runInContext(fs.readFileSync(path.join(web,file),'utf8'),c,{filename:file});
+ leaf(c).name='陕西布政使司';
+ g.fiscal={regions:{r:{name:'陕西布政使司',ledgers:{money:100,grain:50,cloth:20}}}};leaf(c).fiscal=g.fiscal.regions.r;
+ c.FiscalEngine.addToNeitang({money:1000},'fixture');
+ const e={id:'relief-edict',content:'发内帑赈济陕西',category:'经济',turn:g.turn,status:'pending'};
+ g._edictTracker=[e];g.letters=[];
+ const ctx={input:{edicts:[e]},apply:{}},before=g.neitang.money;
+ const p={_strictValidation:true,_commitMode:'per-item',central_local_actions:[
+   {action:'transfer_to_region',region:'陕西布政使司',fromAccount:'neitang.money',amount:200,purpose:'disaster_relief'}
+ ],fiscal_adjustments:[
+   fa('mirror','expense','money',200,'neitang',{name:'内帑赈陕转解',purpose:'disaster_relief',regionId:'r'}),
+   fa('unlinked','expense','money',200,'neitang',separate?{name:'另拨赈陕恤民',purpose:'disaster_relief',regionId:'r'}:{name:'另案修堤'})
+ ],edict_feedback:[{edictId:e.id,status:'completed',feedback:'拨银启运。',clauses:[
+   {content:e.content,status:'completed',effectRefs:['central_local_actions[0]','fiscal_adjustments[0]'].concat(separate?['fiscal_adjustments[1]']:[])}
+ ]}]};
+ c.TM.EdictEffects.begin(g,c.P,ctx,p);
+ const result=c.applyAITurnChanges(p);
+ ok(result.ok,JSON.stringify(result.applied.failed));
+ eq(g.neitang.money,before-(separate?600:400),separate?'three unresolved, separately specified payments are not silently merged':'one linked grant and separate same-amount repairs both charged once');
+ if(separate){ok(!g._turnReport.some(r=>r.type==='fiscal_adj_dedup'),'ambiguous same-clause rows must not be discarded');return;}
+ const observed=copy(c.TM.EdictEffects.finish(g,ctx,p));
+ const transfer=observed.find(r=>r.ref==='central_local_actions[0]');
+ const mirror=observed.find(r=>r.ref==='fiscal_adjustments[0]');
+ eq([transfer.status,transfer.before-transfer.after],['applied',200],'actual debit receipt binds the canonical order');
+ eq([mirror.status,mirror.before-mirror.after],['unchanged',0],'mirror is not a second debit receipt');
+ ok(mirror.note.includes(g.transferOrders[0].id),'existing order ID is visible on mirror receipt');
+ eq(c.TM.EdictOutcomes.receive(g,p,[e],g.turn,observed)[0].clauses[0].status,'completed','verified dispatch not delayed or incorrectly downgraded');
+});
 run('v2 actual three resources and raw period/annual category fields',()=>{
  const c=fixture(),out=[10.25,2,.125],inc=[4,3,.25],body=R.flatMap((k,i)=>[fa('out-'+k,'expense',k,out[i]),fa('in-'+k,'income',k,inc[i])]);
  ok(apply(c,body).ok,'three-resource batch commits');

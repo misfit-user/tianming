@@ -462,12 +462,33 @@
         });
       });
     }
+    function isRelief(fa) {
+      return fa.purpose === "disaster_relief" || /^(?:赈济|赈灾|赈恤|救荒|zhenzi)$/.test(String(fa.category || fa.sourceTag || "").trim()) || /^(?:内帑|内承运库|国库|太仓)?赈[^，。； ]{1,12}转解$/.test(String(fa.name || "").trim());
+    }
+    function reliefMirror(fa, receipts, account, amount) {
+      if (!fa || fa.recurring || fa.transferId || fa.resource && fa.resource !== "money" || !/^(?:expense|expenditure|支出|开支|耗费|拨支|出项)$/i.test(String(fa.kind || "").trim()) || String(fa.action || fa.op || "add").toLowerCase() !== "add" || !Number.isFinite(amount) || amount <= 0) return null;
+      var candidates = (receipts || []).filter(function(r) {
+        if (r.purpose !== "disaster_relief" || r.fromAccount !== account || r.amount !== amount) return false;
+        if (fa.purpose && fa.purpose !== "disaster_relief" || fa.toAccount && fa.toAccount !== "regional") return false;
+        var region = fa.regionId || fa.toRegion || fa.region;
+        if (region && region !== r.toRegion && region !== r.regionName && region !== r.regionRef) return false;
+        var wording = [fa.name, fa.reason].join(" ");
+        if (/另拨|另行|追加|加拨|续拨|分别拨/.test(wording)) return false;
+        if (fa.orderId) return fa.orderId === r.id;
+        if (fa.operationId || r.operationId) return !!fa.operationId && fa.operationId === r.operationId;
+        if (region && isRelief(fa) && /转解|调拨|解运/.test(wording) && Array.isArray(fa._edictClauseRefs) && r.clauseRefs.some(function(ref) {
+          return fa._edictClauseRefs.indexOf(ref) >= 0;
+        })) return true;
+        return !!(fa._altShape && fa._dupOfTransfer && r.regionRef && isRelief(fa) && /转解|调拨|解运/.test(wording) && fa._dupOfTransfer === r.regionRef + " " + amount);
+      });
+      return candidates.length === 1 ? candidates[0] : null;
+    }
     function transferPlan(G, list, normTarget, normKind) {
       var plan = [], palace = "(?:内帑|内库|内承运库|帝室库|私帑|御库)", state = "(?:太仓库?|国库|户部库|外库|公帑|公库)";
       var account = "(?:" + palace + "|" + state + ")";
       var simple = new RegExp("^(?:自|从|由)?" + account + "(?:拨入|转入|调入|解入|划入|移入|拨给|拨付|协济|充入)" + account + "$");
       var rows = list.map(function(fa, index) {
-        if (!fa || fa.recurring || fa._dupOfTransfer || /^(stop|remove|cancel|delete|disable)$/i.test(fa.action || fa.op || "")) return null;
+        if (!fa || fa.recurring || /^(stop|remove|cancel|delete|disable)$/i.test(fa.action || fa.op || "")) return null;
         var target = normTarget(fa.target), kind = normKind(fa.kind);
         if (!kind || target !== "guoku" && target !== "neitang") return null;
         if (/^(update|modify|set)$/i.test(fa.action || fa.op || "")) {
@@ -564,7 +585,7 @@
     }
     return { begin: function() {
       pending = [];
-    }, readStock, writeStock, regionResource, identity, findPosted, planAdjustments, checkTransfer, syncStatements };
+    }, readStock, writeStock, regionResource, identity, findPosted, isRelief, reliefMirror, planAdjustments, checkTransfer, syncStatements };
   }
 
   // web/modules/ai-change-applier/faction-roster.js
@@ -1637,7 +1658,22 @@
             var transfer = execution && execution.success === true && execution.order;
             if (field === "central_local_actions" && transfer && Array.isArray(G.transferOrders) && G.transferOrders.indexOf(transfer) >= 0) {
               if (!applied.fiscalTransfers) applied.fiscalTransfers = [];
-              applied.fiscalTransfers.push({ id: transfer.id, fromAccount: transfer.fromAccount, amount: transfer.amount });
+              var receipt = {
+                id: transfer.id,
+                fromAccount: transfer.fromAccount,
+                amount: transfer.amount,
+                purpose: transfer.purpose,
+                toRegion: transfer.toRegion,
+                regionName: transfer.regionName,
+                regionRef: _aiPolicyRegion(item),
+                operationId: item.operationId,
+                clauseRefs: Array.isArray(item._edictClauseRefs) ? item._edictClauseRefs.slice() : []
+              };
+              applied.fiscalTransfers.push(receipt);
+              if (global.TM && TM.EdictEffects && transfer.purpose === "disaster_relief") {
+                var rem = _readFiscalStock(G[transfer.fromAccount.split(".")[0]], "money");
+                TM.EdictEffects.recordApplied(G, item, { ok: true, old: rem + transfer.amount, new: rem, note: "已扣拨并立调拨单 " + transfer.id + "；地方收款仍待运输。" }, transfer.fromAccount);
+              }
             }
             G._turnReport.push({ type: "aiPolicyAction", field, text, turn: G.turn || 0 });
           } else {
@@ -2015,7 +2051,7 @@
                   category: e.category || "要务",
                   status: "pending",
                   raisedTurn: _G2.turn || 1,
-                  raisedDate: _G2._gameDate || "",
+                  raisedDate: typeof global.getTSText === "function" ? global.getTSText(_G2.turn || 1) : "",
                   choices: e.choices.map(function(c) {
                     return { text: c.text || "应对", desc: c.desc || "", aiHint: c.aiHint || "", effect: c.effect || null };
                   })
@@ -2358,10 +2394,6 @@
       var _internalTransfers = _FiscalPosting.planAdjustments(G, aiOutput.fiscal_adjustments);
       function _postFiscalRow(fa, fiscalIndex, internal) {
         if (!fa) return;
-        if (fa._dupOfTransfer) {
-          G._turnReport.push({ type: "fiscal_adj_dedup", target: fa.target, kind: fa.kind, resource: fa.resource || "money", name: fa.name || "", requested: Math.abs(parseFloat(fa.amount) || 0), dupOf: fa._dupOfTransfer, reason: "与同批央地调拨同一笔，按调拨落", turn: G.turn || 0 });
-          return;
-        }
         if (fa.target != null) {
           var _ft = String(fa.target).trim();
           if (/^(太仓|太仓库|国库|户部库|外库|公帑|公库|guoku|taicang|taicangku)$/i.test(_ft)) fa.target = "guoku";
@@ -2382,6 +2414,17 @@
         var amount = Math.abs(parseFloat(fa.amount) || 0);
         if (action === "add" && amount <= 0) return;
         var resource = fa.resource === "grain" || fa.resource === "cloth" ? fa.resource : "money";
+        var mirror = !internal && _FiscalPosting.reliefMirror(fa, applied.fiscalTransfers, fa.target + "." + resource, amount);
+        if (mirror) {
+          (applied.fiscalMirrorIndices || (applied.fiscalMirrorIndices = [])).push(fiscalIndex);
+          var note = "已由调拨单 " + mirror.id + " 实扣，不重复扣款。";
+          if (global.TM && TM.EdictEffects) {
+            var unchanged = _readFiscalStock(G[fa.target], resource);
+            TM.EdictEffects.recordApplied(G, fa, { ok: true, old: unchanged, new: unchanged, note }, mirror.fromAccount);
+          }
+          G._turnReport.push({ type: "fiscal_adj_dedup", target: fa.target, kind: fa.kind, resource, name: fa.name || "", requested: amount, dupOf: mirror.id, reason: note, turn: G.turn || 0 });
+          return;
+        }
         if (action === "add") {
           var _cutLabel = String((fa.name || "") + " " + (fa.category || "") + " " + (fa.reason || ""));
           if (/(裁减|裁革|削减|核减|减省|节省|省减|俭省|裁汰|缩减|撙节)/.test(_cutLabel) && /(用度|开支|支出|费用|经费|浮费|冗费|宫费|糜费|靡费)/.test(_cutLabel)) {
@@ -2397,7 +2440,7 @@
           _postingSignature: posting.signature,
           name: fa.name || "",
           category: fa.category || "",
-          sourceTag: fa.sourceTag || "",
+          sourceTag: fa.target === "neitang" && fa.kind === "expense" && _FiscalPosting.isRelief(fa) ? "zhenzi" : fa.sourceTag || "",
           sourceName: fa.sourceName || "",
           resource,
           amount,
@@ -5191,8 +5234,8 @@
       }
       if (!mentioned.length) return;
       var adjTotal = { income: { money: 0, grain: 0, cloth: 0 }, expense: { money: 0, grain: 0, cloth: 0 } };
-      (aiOutput.fiscal_adjustments || []).forEach(function(fa) {
-        if (!fa) return;
+      (aiOutput.fiscal_adjustments || []).forEach(function(fa, i) {
+        if (!fa || (applied && applied.fiscalMirrorIndices || []).indexOf(i) >= 0) return;
         var res = fa.resource === "grain" || fa.resource === "cloth" ? fa.resource : "money";
         var k = fa.kind === "income" ? "income" : "expense";
         adjTotal[k][res] += Math.abs(parseFloat(fa.amount) || 0);

@@ -800,12 +800,31 @@ function _ty3_localizeCourtTopicText(value) {
   return text;
 }
 
+// 内置民情词条要在截断前汉化；旧档只纠正能辨认的模板前缀，不删任意英文。
+function _ty3_classDemandForDisplay(value) {
+  var templates = [
+    ['clean administration and punish corrupt brokers', 'clean administ', '整饬吏治，惩办贪墨中间人', '整饬吏治'],
+    ['relieve local exactions before revolt spreads', 'relieve local exac', '减免地方苛征，防止民变蔓延', '减免地方苛征'],
+    ['relieve local exactions before unrest spreads', 'relieve local exac', '减免地方苛征，防止动荡蔓延', '减免地方苛征'],
+    ['pay military wage arrears', 'pay military wage arr', '清偿军饷拖欠', '清偿军饷拖欠'],
+    ['military wage arrears', 'military wage arr', '军饷拖欠', '军饷拖欠']
+  ];
+  return String(value || '').replace(/(?:给付\s+)?[a-z]+(?:[ \t]+[a-z]+)*/ig, function(raw) {
+    var paid = /^给付\s+/.test(raw);
+    var words = raw.toLowerCase().replace(/^给付\s+/, '').replace(/\s+/g, ' ');
+    var exact = templates.find(function(t) { return t[0] === words; });
+    var short = templates.find(function(t) { return words.indexOf(t[1]) === 0 && t[0].indexOf(words) === 0; });
+    if (!exact && !short) return raw;
+    return paid && words.indexOf('military wage arr') === 0 ? '清偿军饷拖欠' : exact ? exact[2] : short[3];
+  });
+}
+
 function _ty3_topicDisplayText(raw, maxLen) {
   var value = raw;
   if (raw && typeof raw === 'object') {
     value = raw.topicDisplay || raw.displayTopic || raw.displayTitle || raw.topic || raw.title || raw.name || raw.text || raw.content || raw.summary || raw.desc || raw.agenda || raw.goal || raw.objective || raw.demand || '';
   }
-  var text = _ty3_localizeCourtTopicText(value);
+  var text = _ty3_localizeCourtTopicText(raw && raw.sourceType === 'class_pressure' ? _ty3_classDemandForDisplay(value) : value);
   if (maxLen && text.length > maxLen) return text.slice(0, maxLen);
   return text;
 }
@@ -1004,7 +1023,7 @@ function _ty3_classDemandText(cls) {
   for (var i = 0; i < sources.length; i++) {
     var arr = _ty3_toTinyiArray(sources[i]);
     for (var j = 0; j < arr.length; j++) {
-      var text = _ty3_topicText(arr[j], 42);
+      var text = _ty3_topicText(arr[j], Infinity);
       if (text) return text;
     }
   }
@@ -1013,8 +1032,8 @@ function _ty3_classDemandText(cls) {
 
 function _ty3_classPressureEntry(cls) {
   if (!cls) return null;
-  var demandText = _ty3_classDemandText(cls);
-  if (!demandText) return null;
+  var demandSource = _ty3_classDemandText(cls);
+  if (!demandSource) return null;
   var levels = cls.unrestLevels || {};
   var sat = _ty3_numberOr(cls.satisfaction, 50);
   var grievance = _ty3_numberOr(levels.grievance, 60);
@@ -1024,7 +1043,8 @@ function _ty3_classPressureEntry(cls) {
   var pressure = sat <= 45 || grievance <= 45 || petition <= 45 || strike <= 35 || revolt <= 35;
   if (!pressure) return null;
   return {
-    demandText: demandText,
+    demandText: demandSource.slice(0, 42),
+    demandTextDisplay: _ty3_localizeCourtTopicText(_ty3_classDemandForDisplay(demandSource)).slice(0, 42),
     satisfaction: sat,
     unrestLevels: { grievance: grievance, petition: petition, strike: strike, revolt: revolt }
   };
@@ -1198,12 +1218,14 @@ function _ty3_phase15_scanAndSpawnTopics() {
     var classSupportingParties = _ty3_supportingPartyNamesForClass(cls);
     var t4 = {
       topic: '\u6C11\u60C5\u00B7' + className + '\u00B7' + pressure.demandText + '\u00B7\u8BF7\u4ED8\u5EF7\u8BAE',
+      topicDisplay: '民情·' + className + '·' + pressure.demandTextDisplay + '·请付廷议',
       from: 'ty3-spawn-class-pressure',
       sourceType: 'class_pressure',
       turn: GM.turn,
       className: className,
       sourceClass: className,
       demandText: pressure.demandText,
+      demandTextDisplay: pressure.demandTextDisplay,
       satisfaction: pressure.satisfaction,
       unrestLevels: pressure.unrestLevels,
       origin: _ty3_topicOrigin('class_pressure', className, className),

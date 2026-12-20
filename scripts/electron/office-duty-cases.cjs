@@ -24,8 +24,12 @@ module.exports = async function ({ win, root, check }) {
     P.playerInfo={characterId:'duty-player',characterName:'玩家申请人',factionId:'court',factionName:'朝廷'};
     GM.sid='office-duty-browser';GM.turn=1;GM.running=true;GM.busy=false;GM.playerInfo=P.playerInfo;
     const existingChars=Array.isArray(GM.chars)?GM.chars.filter(c=>c&&c.id&&c.id!=='duty-player'&&c.id!=='duty-cashier'):[];
-    existingChars.forEach(c=>{c.alive=false;c.dead=true;});
+    existingChars.forEach(c=>{c.alive=false;c.dead=true;c.isPlayer=false;});
     GM.chars=existingChars.concat([player,cashier]);
+    // This synthetic roster replaces the character bound by doActualStart.
+    // The stable world ID, not the project name/roster flag, chooses who may sign feedback.
+    GM.playerCharacterId=player.id;
+    if(!TM.Player.isCurrentCharacter(player,GM))throw Error('office-duty fixture did not bind the controlled character');
     const existingFacs=Array.isArray(GM.facs)?GM.facs.filter(f=>f&&f.id):[];
     if(!existingFacs.some(f=>f.id==='court'))existingFacs.push({id:'court',name:'朝廷',isPlayer:true});
     else existingFacs.forEach(f=>{if(f.id==='court'){f.name='朝廷';f.isPlayer=true;}});
@@ -163,9 +167,11 @@ module.exports = async function ({ win, root, check }) {
   timeline.push(await js(`(()=>({stage:'paid-before-save',day:TM.SimTime&&TM.SimTime.now?TM.SimTime.now(GM):GM.turn,turn:GM.turn,planId:GM._npcPlans[0].id,status:GM._npcPlans[0].status,source:GM.officeTree[0].publicTreasury.money.stock,dest:GM.officeTree[1].publicTreasury.money.stock,transfers:(GM._publicTreasuryTransfers||[]).length}))()`));
   const saved = await js(`(async()=>{const x=await tianming.saveProject('正式常务隔离验收',_buildSaveState({format:'project',detach:true}));if(!x.success)throw Error(x.error||'save failed');return x;})()`);
   assert(saved && saved.success);
-  const reloaded = await js(`(async()=>{const list=await tianming.listSaves(),row=list.files.find(x=>x.storageKey===${JSON.stringify(saved.storageKey)});if(!row)throw Error('saved row missing');const loaded=await tianming.loadProject(row);if(!loaded.success)throw Error(loaded.error||'load failed');const before=window._tmLoadGen||0;await fullLoadGame(loaded.data,{source:'office-duty-browser-reload',preserveTimeline:true});return{before,after:window._tmLoadGen||0,turn:GM.turn,status:GM._npcPlans[0]?.status,source:GM.officeTree[0].publicTreasury.money.stock,dest:GM.officeTree[1].publicTreasury.money.stock,transfers:(GM._publicTreasuryTransfers||[]).length};})()`);
+  const reloaded = await js(`(async()=>{const list=await tianming.listSaves(),row=list.files.find(x=>x.storageKey===${JSON.stringify(saved.storageKey)});if(!row)throw Error('saved row missing');const loaded=await tianming.loadProject(row);if(!loaded.success)throw Error(loaded.error||'load failed');const before=window._tmLoadGen||0;await fullLoadGame(loaded.data,{source:'office-duty-browser-reload',preserveTimeline:true});return{before,after:window._tmLoadGen||0,turn:GM.turn,status:GM._npcPlans[0]?.status,source:GM.officeTree[0].publicTreasury.money.stock,dest:GM.officeTree[1].publicTreasury.money.stock,transfers:(GM._publicTreasuryTransfers||[]).length,playerId:GM.playerCharacterId,controlsRequester:TM.Player.isCurrentCharacter(GM.chars.find(c=>c.id==='duty-player'),GM)};})()`);
   timeline.push(Object.assign({stage:'reloaded',saveKey:saved.storageKey}, reloaded));
   assert(reloaded.after > reloaded.before && reloaded.status === 'awaiting_feedback' && reloaded.transfers === 1, JSON.stringify(reloaded));
+  assert.equal(reloaded.playerId,'duty-player',JSON.stringify(reloaded));
+  assert.equal(reloaded.controlsRequester,true,JSON.stringify(reloaded));
   await js(`(()=>{TMPhase8FormalBridge.openPanel('archive');renderOfficeTree(true);})()`); await settle();
   await click('[data-office-duty-response="satisfied"][data-office-duty-plan="' + (await js(`GM._npcPlans[0].id`)) + '"]');
   await fullTurn();

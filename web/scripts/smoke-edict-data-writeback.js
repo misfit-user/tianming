@@ -21,22 +21,48 @@ let checks=0;const ok=(v,m)=>{assert(v,m);checks++;},near=(a,b,m)=>ok(Math.abs(a
  G.vars['军械储备']={value:4,min:0,max:30,unit:'辆'};
  const cls=G.classes.find(x=>typeof x.satisfaction==='number'&&typeof x.influence==='number'),party=G.parties.find(x=>typeof x.influence==='number');ok(cls&&party,'official class and party state available');
  if(typeof party.cohesion!=='number')party.cohesion=50;
+ ok(cls.id&&party.id,'official class and party have stable record IDs');
  const paths=['neitang.money','minxin.trueIndex','corruption.trueIndex','huangwei.index','huangquan.index','vars.河道清淤进度.value','classes.'+(cls.id||cls.name)+'.satisfaction','classes.'+(cls.id||cls.name)+'.influence','parties.'+(party.id||party.name)+'.influence'];
  paths.push('vars.军械储备.value');
  const snapshot=()=>Object.fromEntries(paths.map(p=>[p,E.read(G,p)])),before=snapshot();
- const p1={turn_summary:'有司奉诏督办河道，内帑支银付工。',shizhengji_basis:'督办河道与核查吏弊。',shizhengji:'【朝政】有司奉诏督办河道，已核实首批工程，内帑支银付工。',shilu_text:'上命有司督办河道。',zhengwen:'有司具报首批工役。',changes:[{path:'皇威',delta:1,reason:'督办有成',edictId:'native-edict'},{path:'皇权',delta:1,reason:'督办有成',edictId:'native-edict'},{path:'民心',delta:1,reason:'惠及民户',edictId:'native-edict'},{path:'吏治',delta:-1,reason:'核实贪墨',edictId:'native-edict'}],resource_changes:{'河道清淤进度':7},fiscal_adjustments:[{target:'neitang',kind:'expense',resource:'money',amount:1000,name:'河道首批工银',reason:'奉诏付工',edictId:'native-edict'}],class_changes:[{name:cls.name,satisfaction_delta:2,influence_delta:1,reason:'首批工银发放',edictId:'native-edict'}],party_changes:[{name:party.name,influence_delta:1,reason:'督办公务',edictId:'native-edict'}],edict_lifecycle_update:[{edictId:'native-edict',stage:'execution',stageProgress:.4,currentEffects:{'河道清淤进度':7},classesAffected:{[cls.name]:{impact:2,reason:'首批工银发放'}},partiesAffected:{[party.name]:{influence_delta:1,reason:'督办公务'}}}],edict_feedback:[{edictId:'native-edict',assignee:'有司',status:'partial',feedback:'已完成首批清淤并拨付工银，余段继续办理。',progressPercent:40,effectRefs:['changes[0]','changes[1]','changes[2]','changes[3]','resource_changes.河道清淤进度','fiscal_adjustments[0]','class_changes[0]','party_changes[0]'],clauses:[{clauseId:'payment',content:'拨银付工',feedback:'首批工银已拨',status:'completed',effectRefs:['fiscal_adjustments[0]']},{clauseId:'works',content:'清淤河道',feedback:'首批完成，余段继续',status:'partial',effectRefs:['resource_changes.河道清淤进度']}]}]};
+ const p1={turn_summary:'有司奉诏督办河道，内帑支银付工。',shizhengji_basis:'督办河道与核查吏弊。',shizhengji:'【朝政】有司奉诏督办河道，已核实首批工程，内帑支银付工。',shilu_text:'上命有司督办河道。',zhengwen:'有司具报首批工役。',changes:[{path:'皇威',delta:1,reason:'督办有成',edictId:'native-edict'},{path:'皇权',delta:1,reason:'督办有成',edictId:'native-edict'},{path:'民心',delta:1,reason:'惠及民户',edictId:'native-edict'},{path:'吏治',delta:-1,reason:'核实贪墨',edictId:'native-edict'}],resource_changes:{'河道清淤进度':7},fiscal_adjustments:[{target:'neitang',kind:'expense',resource:'money',amount:1000,name:'河道首批工银',reason:'奉诏付工',edictId:'native-edict'}],class_changes:[{classId:cls.id,satisfaction_delta:2,influence_delta:1,reason:'首批工银发放',edictId:'native-edict'}],party_changes:[{partyId:party.id,influence_delta:1,reason:'督办公务',edictId:'native-edict'}],edict_lifecycle_update:[{edictId:'native-edict',stage:'execution',stageProgress:.4,currentEffects:{'河道清淤进度':7},classesAffected:{[cls.name]:{impact:2,reason:'首批工银发放'}},partiesAffected:{[party.name]:{influence_delta:1,reason:'督办公务'}}}],edict_feedback:[{edictId:'native-edict',assignee:'有司',status:'partial',feedback:'已完成首批清淤并拨付工银，余段继续办理。',progressPercent:40,effectRefs:['changes[0]','changes[1]','changes[2]','changes[3]','resource_changes.河道清淤进度','fiscal_adjustments[0]','class_changes[0]','party_changes[0]'],clauses:[{clauseId:'payment',content:'拨银付工',feedback:'首批工银已拨',status:'completed',effectRefs:['fiscal_adjustments[0]']},{clauseId:'works',content:'清淤河道',feedback:'首批完成，余段继续',status:'partial',effectRefs:['resource_changes.河道清淤进度']}]}]};
  p1.changes.push({path:'vars.军械储备.value',delta:2,edictId:'native-edict',reason:'配发河工器具'},{path:'内帑',delta:-1000,edictId:'native-edict',reason:'同一笔工银的重复字段'});
  p1.edict_feedback[0].effectRefs.push('changes[4]','changes[5]');
+ p1.class_changes.push({satisfaction_delta:13,edictId:'native-edict'},
+   {classId:'absent-class',name:cls.name,satisfaction_delta:13,edictId:'native-edict'});
+ p1.party_changes.push({partyId:party.id,name:'another party',influence_delta:12,edictId:'native-edict'},
+   {influence_delta:12,edictId:'native-edict'});
+ p1.edict_feedback[0].effectRefs.push('class_changes[1]','class_changes[2]','party_changes[1]','party_changes[2]');
+ const schemaExample={relation_changes:{},affinity_changes:[],goal_updates:[],office_aggregate:[],
+   party_agenda_shift:[],revolt_precursor:[],revolt_suppress:[],revolt_amnesty:[],commitment_update:[],
+   revolt_transform:[],autonomy_changes:[],palace_changes:[],edict_relations:[],economic_advice:'实账摘要',
+   fortLevel:4,garrison:500,class_changes:p1.class_changes,party_changes:p1.party_changes};
+ const textBefore=JSON.stringify(schemaExample),validation=c.TM.validateAIOutput(schemaExample,'player-report');
+ ok(JSON.stringify(schemaExample)===textBefore,'the SC1 validator is advisory and never discards fields');
+ ok(validation.stats.unknownKeys===2&&validation.warnings.some(w=>w.includes('fortLevel'))&&
+   validation.warnings.some(w=>w.includes('garrison')),'existing SC1 owners are recognized; misplaced siege fields stay unknown');
+ ok(!validation.warnings.some(w=>/class_changes\[0\]|party_changes\[0\]/.test(w)),'valid IDs do not require a duplicate display name');
+ ok(validation.warnings.some(w=>w.includes('class_changes[1]'))&&validation.warnings.some(w=>w.includes('party_changes[2]')),
+   'unidentified class/party rows retain explicit validation diagnostics');
+
+ G._gameDate='不应复用的开局旧日';
+ p1.current_issues_update=[{action:'add',title:'河工新议',description:'核对实际立案日期'}];
  const original=clone(p1),ctx={input,prompt:{sc},results:{sc1:p1},record:{},apply:{},meta:{warnings:[],requireMainWriteback:true}};
  await c.TM.Endturn.AI.apply.writeBack(ctx);
+ const addedIssue=G.currentIssues.find(row=>row.title==='河工新议');
+ ok(addedIssue&&addedIssue.raisedTurn===G.turn&&addedIssue.raisedDate===c.getTSText(G.turn)&&
+   addedIssue.raisedDate!=='不应复用的开局旧日','ordinary issue uses actual turn calendar');
   const after=snapshot();
  near(after['neitang.money'],before['neitang.money']-1000,'real treasury money posted');
  near(G.neitang.ledgers.money.stock,G.neitang.money,'actual treasury ledger and scalar agree');
  near(after['vars.河道清淤进度.value'],27,'custom variable changes exactly once');
  near(after['vars.军械储备.value'],6,'declared custom variable path survives full preflight and writes to its real state');
  ok(after['huangwei.index']>before['huangwei.index'],'prestige data changes');ok(after['huangquan.index']>before['huangquan.index'],'authority data changes');ok(after['minxin.trueIndex']>before['minxin.trueIndex'],'minxin changes through actual ledger');ok(after['corruption.trueIndex']<before['corruption.trueIndex'],'corruption departments and true index change');
- ok(cls.satisfaction>before[paths[6]],'class satisfaction applied');near(cls.influence,before[paths[7]]+1,'class influence applied');near(party.influence,before[paths[8]]+1,'party influence only once across primary and lifecycle');
+ ok(cls.satisfaction>before[paths[6]],'class satisfaction applied');near(cls.satisfaction,before[paths[6]]+2,'missing or contradictory class identity has no effect');near(cls.influence,before[paths[7]]+1,'class influence applied');near(party.influence,before[paths[8]]+1,'party influence only once across primary and lifecycle');
  const receipts=O.forTurn(G,G.turn);eqSafe(receipts.length,1,'one edict response');ok(receipts[0].effects.length>=9,'receipts cover fiscal core custom class and party data');ok(receipts[0].effects.some(e=>e.path==='neitang.money'&&e.before-e.after===1000),'feedback references actual paid amount');
+ const missingSteps=receipts[0].effects.filter(e=>['class_changes[1]','class_changes[2]','party_changes[1]','party_changes[2]'].includes(e.ref));
+ ok(missingSteps.length===4&&missingSteps.every(e=>e.status==='blocked'&&!e.path&&!e.label.includes('undefined')),
+   'bad identity has a local blocked receipt, never a synthetic undefined target');
  const minxin=G.minxin.trueIndex,corr=G.corruption.trueIndex;c.IntegrationBridge.aggregateRegionsToVariables({strict:true});near(G.minxin.trueIndex,minxin,'minxin survives regional aggregation');near(G.corruption.trueIndex,corr,'corruption survives regional aggregation');
  const retry={input,prompt:{sc},results:{sc1:clone(original)},record:{},apply:{},meta:{warnings:[],requireMainWriteback:true}};
  await c.TM.Endturn.AI.apply.writeBack(retry);const afterRetry=snapshot();for(const p of paths)near(afterRetry[p],after[p],'same-turn writeback retry: '+p);

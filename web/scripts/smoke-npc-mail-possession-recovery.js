@@ -26,8 +26,9 @@ function sendAndPetition() {
   const letter = c.GM._pendingNpcLetters.find(l => l.content === '江防正文');
   assert.equal(letter.toId,player.id,'the actual possessed character gets ordinary incoming mail');
   assert.equal(letter.fromId,sender.id);
-  assert.equal(remembers(sender,'江防原信'),true);
-  assert.equal(remembers(first,'江防原信'),false);
+  assert.equal(remembers(sender,'江防正文'),true,'sender remembers the actual dispatched content');
+  assert.equal(remembers(first,'江防正文'),false,'namesake sender is not given this memory');
+  assert.equal(remembers(player,'江防正文'),false,'the recipient has not received the in-transit letter');
   assert.equal(c.execute(sender,'petition',{title:'赈济事宜',intent:'赈济事宜',content:'赈济奏疏'}),true);
   assert.equal(c.GM.memorials.find(m => m.content === '赈济奏疏').fromId,sender.id);
   assert.equal(remembers(sender,'赈济事宜'),true);

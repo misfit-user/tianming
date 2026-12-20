@@ -56,6 +56,7 @@ web/ui/adapter/
   workshop-fields.js        运行时字段规格 FIELD_SURFACES（来源里写着 GM.xxx / P.xxx 路径，按边界守卫只能放适配层）
   workshop-agent.js         国师内核桥：按需装脚本、编辑器适配器、run/abort/steer、diff/apply、改动账
   workshop-atlas.js         舆图引擎桥（ScrollAtlasModel/View 等经典脚本）
+web/workshop-atlas/         舆图引擎（经典脚本，移植自 Codex 工坊分支，原名不改便于对照）：数据层、形、画幅、设色、题名、浮雕底图
 ```
 
 `lint-ui-boundary`：`web/ui/workshop/**` 不得出现 `GM.`/`P.`/`TM.X`/`window.startGame` 等，一律走适配层。
@@ -116,7 +117,13 @@ web/ui/adapter/
 移植 Codex 的舆图数据层与画幅（`scroll-atlas-model / shape / view / ink / relief / title-core / titles`），
 其「每笔命令只产出路径清单，写回由宿主掌管」正好接工作本事务。界面按新界面器物重写：
 层级印（天下 / 省道 / 州县）、透镜（势力 / 地形）、检索、选区详情（归属、地形、名称）。
-底图浮雕图与题签字体随移植入库（来源与许可文件一并带上）。
+
+- 放处：`web/workshop-atlas/`。不放 `web/preview/`——发版只留 preview 下的 `img/`，脚本会被剔掉。
+- 底图浮雕图随移植入库，来源说明（同目录 `.md`）与生成器（`tools/ui-art/map/build_workshop_relief.py`）一并带上。
+- 题名用新界面器物已装的马善政楷书、霞鹜文楷（kit/fonts.css 的 TM-MaShanZheng / TM-WenKai），不另带字体子集。
+- 写回：命令回 `{ next, paths }`，工作本 `applyPaths` 照清单写一笔。清单里某路径的上级也在清单里时略过（上级整块已带上）；
+  删除放最后、同一列由后往前删。数据层的冒烟（`smoke-workshop-atlas-model`）随移植带来，三卷官方舆图实跑；
+  落进工作本另有 `smoke-workshop-newui-atlas`。
 
 ## 八、写回与试玩
 
@@ -133,7 +140,7 @@ web/ui/adapter/
 1. 设计 + 模型层（词典、分章、路径、工作本、方言、折子归组）+ node 冒烟。
 2. 工坊外壳、开卷台、各章编辑器（适配层 workshop.js）+ 标题页「著卷」接入。
 3. 国师席（适配层 workshop-agent.js、席面 agent/）+ 假模型冒烟（smoke-workshop-newui-guoshi）。
-4. 舆图章（移植 + 新界面）。
+4. 舆图章：先移植引擎与写回（无界面、可测），再做舆图章的界面。
 5. 校验、截图、收尾。
 
 每刀收尾：`node web/scripts/lint-arch-all.js`、`node tools/newui/lint-ui-boundary.cjs`、`lint-ui-identity.cjs`、

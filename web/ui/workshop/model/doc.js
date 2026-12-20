@@ -229,14 +229,22 @@ export function createDoc(scenario, meta = {}) {
         }
       }, Object.assign({ kind: 'guoshi' }, opts));
     },
-    // 取另一份剧本上若干路径的值（舆图命令的路径清单）
+    // 取另一份剧本上若干路径的值（舆图命令的路径清单）。某路径的上级也在清单里时，上级整块已带上它，略过；
+    // 删除放在最后，同一列由后往前删，免得先删的挪动了后删的下标
     applyPaths(next, paths, label, opts = {}) {
+      const list = paths.map(parse);
+      const listed = new Set(list.map(format));
+      const sets = [], drops = [];
+      for (const segs of list) {
+        if (segs.some((_s, i) => i > 0 && listed.has(format(segs.slice(0, i))))) continue;
+        if (has(next, segs)) sets.push(segs);
+        else if (has(sc, segs)) drops.push(segs);
+      }
+      const tail = (segs) => (typeof segs[segs.length - 1] === 'number' ? segs[segs.length - 1] : -1);
+      drops.sort((a, b) => b.length - a.length || tail(b) - tail(a));
       return transact(label, (tx) => {
-        for (const p of paths) {
-          const segs = parse(p);
-          if (has(next, segs)) tx.set(segs, get(next, segs));
-          else if (has(sc, segs)) tx.remove(segs);
-        }
+        for (const segs of sets) tx.set(segs, get(next, segs));
+        for (const segs of drops) tx.remove(segs);
       }, Object.assign({ kind: 'atlas' }, opts));
     },
     undo: stepBack,

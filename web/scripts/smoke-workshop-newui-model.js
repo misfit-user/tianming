@@ -138,6 +138,12 @@ const readScenario = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, 'scena
     check(doc2.get('map.regions.0.name') === '新名' && doc2.history().done[0].kind === 'atlas', '舆图路径清单：只写那条路径，记作舆图改动');
     doc2.undo();
     check(J(doc2.scenario) === originalText, '撤回舆图改动');
+    // 清单里删同一列的末几项（清单按前后排）：先删的会挪动后删的下标——照前后删，会删掉 3 而留下 4
+    const doc3 = createDoc({ id: 'x', list: [1, 2, 3, 4] });
+    doc3.applyPaths({ id: 'x', list: [1, 2] }, [['list', 2], ['list', 3]], '删末两项');
+    check(J(doc3.scenario.list) === '[1,2]', '路径清单删同一列末两项：删的正是 3、4：' + J(doc3.scenario.list));
+    doc3.undo();
+    check(J(doc3.scenario.list) === '[1,2,3,4]', '撤回：四项复原');
 
     // ———— 分章：与盘点脚本同一份分法 ————
     const inv = require(path.join(WEB, 'scripts', 'editor-reset-inventory.js'));

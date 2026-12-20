@@ -1,0 +1,149 @@
+// 剧本工坊 · 国师的内核桥。国师席（ui/workshop/agent/）只经这里碰 TM.*：
+// 按需装国师的经典脚本（共用的工具底座、请求选项、提供方、国师核心、改动账、读网页），
+// 再把「跑一轮 / 停 / 插话 / 比对 / 选用 / 校验 / 体检 / 记账」转交过去。
+// 稿子一律由工坊的工作本掌管：国师只在深拷贝的草稿上动手，落不落笔、落哪几处由席上决定。
+import { FIELD_SURFACES } from './workshop-fields.js';
+
+const w = window;
+const WEB = new URL('../../', import.meta.url);
+
+// 装载序与旧工坊页一致（provider 须在国师核心之前；改动账、读网页在后）。游戏页里前两件已由 index.html 装好
+const SCRIPTS = [
+  ['tm-agent-kernel.js', () => !!(w.TM && w.TM.AgentKernel)],
+  ['tm-ai-request-options.js', () => !!(w.TM && w.TM.AIOptions)],
+  ['editor-authoring-agent-provider.js', () => !!(w.TM && w.TM.__aaParts && w.TM.__aaParts.callWithTools)],
+  ['editor-authoring-agent.js', () => !!(w.TM && w.TM.AuthoringAgent)],
+  ['editor-authoring-agent-ledger.js', () => !!(w.TM && w.TM.AuthoringLedger)],
+  ['editor-authoring-agent-web.js', () => !!(w.TM && w.TM.AuthoringWeb)]
+];
+
+function inject(file) {
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = new URL(file, WEB).href;
+    s.async = false;
+    s.onload = () => resolve();
+    s.onerror = () => reject(new Error('国师的脚本没载入：' + file));
+    document.head.append(s);
+  });
+}
+
+let ready = null;
+export function ensure() {
+  if (!ready) {
+    ready = (async () => {
+      for (const [file, loaded] of SCRIPTS) if (!loaded()) await inject(file);
+      if (!AA() || typeof AA().runAuthoringLoop !== 'function') throw new Error('国师核心没载入');
+      return true;
+    })().catch((err) => { ready = null; throw err; });
+  }
+  return ready;
+}
+export const loaded = () => !!(AA() && typeof AA().runAuthoringLoop === 'function');
+
+const AA = () => w.TM && w.TM.AuthoringAgent;
+const LEDGER = () => w.TM && w.TM.AuthoringLedger;
+
+// ---------- 模型连接 ----------
+// 游戏页：主 API 由「典章」配置（本机 tm_api）；开发页另给一个简表，写法同旧工坊
+export function apiState() {
+  try {
+    const c = AA().loadEditorApiConfig();
+    return { ready: !!c.key, url: c.url || '', model: c.model || '' };
+  } catch (_err) {
+    return { ready: false, url: '', model: '' };
+  }
+}
+export function saveDevApi({ url, key, model }) {
+  let cur = {};
+  try { cur = JSON.parse(w.localStorage.getItem('tm_api') || '{}') || {}; } catch (_err) { cur = {}; }
+  cur.url = String(url || '').trim();
+  cur.key = String(key || '').trim();
+  if (model) cur.model = String(model).trim();
+  w.localStorage.setItem('tm_api', JSON.stringify(cur));
+  return apiState();
+}
+
+// ---------- 跑 ----------
+export const makeDraft = (scenario) => AA().makeDraft(scenario);
+
+// opts 原样转交 runAuthoringLoop；运行时字段规格总是带上（国师据此懂「游戏要什么」）
+export function run(draft, request, opts = {}) {
+  return AA().runAuthoringLoop(draft, request, Object.assign({ fieldSurfaces: FIELD_SURFACES }, opts));
+}
+export const abort = () => !!(AA() && AA().abort && AA().abort());
+export const steer = (text) => !!(AA() && AA().steer && AA().steer(text));
+export const canResume = (state, draft) => !!(AA() && AA().canResume && AA().canResume(state, draft));
+export const partialString = (src, key) => (AA() && AA().partialJsonString ? AA().partialJsonString(src, key) : null);
+
+export function exemplars(scenario) {
+  try { return AA().buildExemplars(scenario, { perColl: 2, capEach: 1100, collections: ['characters', 'factions', 'events'] }) || ''; } catch (_err) { return ''; }
+}
+export function conventions() {
+  try { return AA().loadConventions() || ''; } catch (_err) { return ''; }
+}
+// 建议记住的约定：添进全局约定（与旧工坊同一处），已有的不重复
+export function rememberConvention(text) {
+  const t = String(text || '').trim();
+  if (!t) return false;
+  const cur = conventions();
+  if (cur.split('\n').some((l) => l.replace(/^[-·\s]+/, '').trim() === t)) return true;
+  return AA().saveConventions((cur ? cur.replace(/\s+$/, '') + '\n' : '') + '- ' + t);
+}
+
+// ---------- 比对、选用 ----------
+export const diff = (base, draft) => AA().computeDiff(base, draft);
+export const applySelected = (live, draft, diffs, accept) => AA().applySelectedDiffs(live, draft, diffs, accept);
+
+// ---------- 校验 ----------
+// 落笔前复核的那几组（与旧栏同一口径）：只认「这次新带来的」问题，剧本原有的不拦
+const GROUPS = ['admin-population', 'faction-refs', 'region-coverage', 'timeline-compliance', 'char-completeness', 'relation-consistency', 'runtime-chars', 'runtime-office', 'runtime-boot'];
+
+export function issuesOf(scenario) {
+  try { return new Set((AA().validateDraft(scenario).violations || []).map(String)); } catch (_err) { return null; }
+}
+
+export function newIssues(live, candidate) {
+  const A = AA(), fresh = [];
+  for (const g of GROUPS) {
+    const before = new Set((A.validateDraft(live, g).violations || []).map(String));
+    for (const v of A.validateDraft(candidate, g).violations || []) if (!before.has(String(v))) fresh.push(String(v));
+  }
+  if (A.preflight) {
+    const known = new Set((A.preflight(live).blockers || []).map(String));
+    for (const v of A.preflight(candidate).blockers || []) if (!known.has(String(v))) fresh.push(String(v));
+  }
+  return { ok: !fresh.length, fresh };
+}
+
+// 体检（不连模型）：在副本上跑全部检查
+export function preflight(scenario) {
+  const A = AA();
+  return A.preflight(A.makeDraft(scenario));
+}
+
+// ---------- 改动账（库 tm-guoshi，与旧工坊共用：同一卷两边的记录都在） ----------
+export const ledger = {
+  available: () => !!LEDGER(),
+  record: (entry) => LEDGER().record(entry),
+  list: (fileKey, fileLabel) => LEDGER().list(fileKey, fileLabel),
+  update: (id, patch) => LEDGER().update(id, patch),
+  strip: (diffs) => LEDGER().strip(diffs),
+  summarize: (diffs, after, before) => LEDGER().summarize(diffs, after, before),
+  chainFor: (entries, target) => LEDGER().chainFor(entries, target),
+  applyChain: (scenario, chain, opts) => LEDGER().applyChain(scenario, chain, opts)
+};
+
+// ---------- 读网页：每个网站先问一次（「总是允许」与旧工坊记在同一处） ----------
+const SITES_KEY = 'tm_aa_web_sites';
+export function webAllowed(site) {
+  try { const m = JSON.parse(w.localStorage.getItem(SITES_KEY) || '{}') || {}; return Object.prototype.hasOwnProperty.call(m, site); } catch (_err) { return false; }
+}
+export function webRemember(site) {
+  try {
+    const m = JSON.parse(w.localStorage.getItem(SITES_KEY) || '{}') || {};
+    m[site] = Date.now();
+    w.localStorage.setItem(SITES_KEY, JSON.stringify(m));
+  } catch (_err) { /* 记不下就下回再问 */ }
+}
+export const webReady = () => !!(w.TM && w.TM.AuthoringWeb);

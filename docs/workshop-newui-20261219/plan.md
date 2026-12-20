@@ -46,8 +46,10 @@ web/ui/workshop/            界面（ES 模块；只经适配层碰内核）
     folio.js                国师改动按条目归组、字段中文名、取舍集合
   views/                    各部件：shell（外壳、键盘、存卷/试玩/写回/导出）、launch（开卷台）、chapter（章）、
                             collection（条目目录 + 详情）、tree（行政区划树）、fields（按值的形给编辑器）、finder（检索）
-  agent/                    国师席（对话流、思考折叠、工具签、改动折子、校验差量、权限三档）。
-                            不叫 guoshi：新界面已有 screens/guoshi.js、adapter/guoshi.js，那是「国势」仪表
+  agent/                    国师席。不叫 guoshi：新界面已有 screens/guoshi.js、adapter/guoshi.js，那是「国势」仪表
+    dock.js                 席面：对话流、思考折叠、步子轨迹、改动折子、校验差量、权限三档、改动账
+    commit.js               纯逻辑：折子上的校验判词（verdictOf）与落笔计划（planCommit），node 可测
+    steps.js                工具名、路径、值的中文读法；旁白的轻量 Markdown
   atlas/                    舆图章（移植 Codex 的舆图数据层与画幅，界面重写）
 web/ui/adapter/
   workshop.js               卷源（官方/工坊卷宗/本机/游戏内/导入）、存卷、导出、写回游戏、试玩
@@ -100,6 +102,14 @@ web/ui/adapter/
 - 权限三档：问策（只出计划）、共审（默认，人逐条取舍）、放行（完成且无新问题即自动应用）。
 - 改动账：每次应用记入 `TM.AuthoringLedger`（IndexedDB `tm-guoshi`），按卷列出，可撤回最近一笔。
 - 运行中：停（abort）、插话（steer）；流式正文与思考实时显示，思考可折叠。
+- 折子上的判词与落笔前的复核是同一道闸（`commit.js` 的 `verdictOf` / `planCommit` 都走 `newIssues`）：
+  判词说「会拦住」的，落笔一定拦；判词说可落的，落笔不会再被新问题拦。不信内核回报的 finalValidation（可能缺）。
+- 步子轨迹：一步一行（写动作朱点；写失败、收尾被拦标红，原话留在悬停提示），旁白与插话按时间穿插；
+  连续同名的步子折成「×n」，超过 8 步把前面的折起。正在拟的那一步实时显示目标（从流式参数里先抠出 path / collection / name）。
+- 眼下：各章视图报出 `where()`（当前集合、条目），席面据此生成 editorContext 和输入框上的「眼下」签；
+  条目详情里「问国师」圈定一条，签变成「圈定：…」。
+- 计划：问策出的计划等批。批了从现在的稿子动手，接着同一段对话；再问策是改计划，旧计划的钮作废；
+  不批直接另说，计划作罢，另起对话。
 
 ## 七、舆图
 
@@ -122,7 +132,7 @@ web/ui/adapter/
 
 1. 设计 + 模型层（词典、分章、路径、工作本、方言、折子归组）+ node 冒烟。
 2. 工坊外壳、开卷台、各章编辑器（适配层 workshop.js）+ 标题页「著卷」接入。
-3. 国师席（适配层 workshop-agent.js）+ 假模型冒烟。
+3. 国师席（适配层 workshop-agent.js、席面 agent/）+ 假模型冒烟（smoke-workshop-newui-guoshi）。
 4. 舆图章（移植 + 新界面）。
 5. 校验、截图、收尾。
 

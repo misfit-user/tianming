@@ -3,7 +3,7 @@
 import { h, replaceChildren as put } from '../../core/dom.js';
 import { juan, yapai, sealButton, qianzi } from '../../kit/index.js';
 import { createDoc } from '../model/doc.js';
-import { CHAPTERS, MISC, chapterKeys } from '../model/catalog.js';
+import { CHAPTERS, MISC, chapterKeys, chapterById, pathLabel, entityTitle } from '../model/catalog.js';
 import { adminTrees, flattenTree } from '../model/dialect.js';
 import { format } from '../model/path.js';
 import * as src from '../../adapter/workshop.js';
@@ -150,6 +150,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
       view = chapterView(viewCtx(), session.ui.chapter);
     }
     main.replaceChildren(view.el);
+    dock?.refreshFocus?.();
     for (const n of main.querySelectorAll('[data-sk]')) if (scrolls.has(n.dataset.sk)) n.scrollTop = scrolls.get(n.dataset.sk);
     if (fk) {
       const t = main.querySelector('[data-fk="' + CSS.escape(fk) + '"]');
@@ -425,6 +426,23 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
   }
 
   // ---------- 国师席、舆图（扩展） ----------
+  // 眼下在看哪一处：国师席随话带给国师（写法与旧栏同：当前模块、当前集合/字段、选中第几项）
+  function focus() {
+    const doc = session.doc;
+    if (!doc || !view || typeof view.where !== 'function') return null;
+    const ch = chapterById(session.ui.chapter);
+    const mod = ch ? ch.short : '';
+    let w = null;
+    try { w = view.where(); } catch (_err) { w = null; }
+    if (!w || !w.segs) return { text: '当前模块：' + mod, label: mod, path: '' };
+    const sc = doc.scenario;
+    const segs = w.segs;
+    const list = w.list || segs.slice(0, 1);
+    let text = '当前模块：' + mod + '，当前集合/字段：' + format(list);
+    if (w.index != null) text += '，选中第 ' + w.index + ' 项「' + entityTitle(segs[0], doc.get(segs), w.index) + '」';
+    else if (segs.length > list.length) text += '，选中 ' + format(segs) + '（' + pathLabel(sc, segs) + '）';
+    return { text, label: pathLabel(sc, segs), path: format(segs) };
+  }
   function toggleDock() { if (!dock) return; el.classList.toggle('no-dock'); }
   function openDock() { el.classList.remove('no-dock'); }
   function openAtlas() { if (extensions.atlas) extensions.atlas(api); }
@@ -464,7 +482,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     onClose?.(why);
   }
 
-  const api = { el, session, notice, confirm, navigate, renderMain, paintChrome, close, save, get doc() { return session.doc; } };
+  const api = { el, session, notice, confirm, navigate, renderMain, paintChrome, close, save, focus, toggleDock, openDock, get doc() { return session.doc; } };
 
   // ---------- 起 ----------
   (async () => {

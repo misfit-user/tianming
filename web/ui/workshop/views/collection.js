@@ -151,7 +151,9 @@ export function collectionView(ctx, { segs, top, groupKey = top, noun = entityNo
     const h3 = detail.querySelector('.ws-dhead > h3');
     if (h3 && i >= 0) h3.textContent = entityTitle(top, list()[i], i);
   }
-  return { el, light };
+  // 眼下选中的那一条（国师席据此知道你在看哪一处）
+  const where = () => { const i = selected(); return { segs: i < 0 ? segs : segs.concat(i), list: segs, index: i < 0 ? null : i }; };
+  return { el, light, where };
 }
 
 // 一条的全部字段：有分组的按组列（身份与生平、家族与血亲……），没有的平铺；末尾添字段

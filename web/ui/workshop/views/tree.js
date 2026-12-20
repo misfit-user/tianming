@@ -144,7 +144,8 @@ export function treeView(ctx) {
 
   renderDir();
   renderDetail();
-  return { el, light() { renderDir(); const h3 = detail.querySelector('.ws-dhead > h3'); const p = current(adminTrees(doc.scenario)); if (h3 && p && parse(p).length > 2) h3.textContent = nameOf(doc.get(p)); } };
+  return { el, light() { renderDir(); const h3 = detail.querySelector('.ws-dhead > h3'); const p = current(adminTrees(doc.scenario)); if (h3 && p && parse(p).length > 2) h3.textContent = nameOf(doc.get(p)); },
+    where: () => { const p = current(adminTrees(doc.scenario)); return { segs: p ? parse(p) : [KEY], list: [KEY], index: null }; } };
 }
 
 function countAll(nodes) {

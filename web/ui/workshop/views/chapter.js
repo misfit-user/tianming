@@ -61,7 +61,7 @@ export function chapterView(ctx, chapterId) {
   function go(k) { ui.key.set(chapterId, k); ui.rerender(); }
 
   const page = h('div.ws-page');
-  let light = null;
+  let light = null, where = () => ({ segs: null });
   if (!key) page.append(h('div.ws-empty', h('b', '这一章空着'), h('small', '这份剧本没有属于这一章的字段。')));
   else if (key === BRIEF) page.append(briefPane(ctx, chapterId, brief));
   else if (key === MISSING) page.append(missingPane(ctx, chapterId, missing));
@@ -70,9 +70,10 @@ export function chapterView(ctx, chapterId) {
     const pane = keyPane(ctx, key);
     page.append(pane.el);
     light = pane.light || null;
+    where = pane.where || (() => ({ segs: [key] }));
   }
   const el = h('div.ws-chapter', { style: { display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1 } }, head, tabs, page);
-  return { el, light };
+  return { el, light, where };
 }
 
 // 要目：这一章零碎的字段一页列完（名目用顶层的中文名，悬停看用途）
@@ -124,7 +125,7 @@ export function keyPane(ctx, key) {
       return { el: h('div.ws-page', sub, h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key + '#rest' } }, others.map((k) => fieldRow(base, [key, k], k, v[k])))) };
     }
     const coll = collectionView(base, { segs: [key, part], top: key, noun: key === 'variables' ? '变量' : '条目' });
-    return { el: h('div.ws-page', sub, coll.el), light: coll.light };
+    return { el: h('div.ws-page', sub, coll.el), light: coll.light, where: coll.where };
   }
 
   if (shape === 'list' && (v.length === 0 || v.some(isPlain))) {

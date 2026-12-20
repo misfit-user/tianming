@@ -1,0 +1,850 @@
+// 国师席：工坊右侧常驻的一栏。说要怎么改，国师在草稿上动手；干活的每一步成签，改动成折子，
+// 逐条取舍后整笔落进工作本（一笔「国师」事务，Ctrl+Z 可撤回），并记进改动账。
+// 三档：问策（只读，先拟计划给你批）、共审（默认：人逐条取舍再落笔）、放行（做完且没带来新问题就自动落笔）。
+// 运行中可停、可插话；对话接着上一轮说；请教、进谏、计划、未完成、出错各有去处。
+// 只经 adapter/workshop-agent.js 碰国师核心；稿子只经工作本改。
+import { h, replaceChildren as put } from '../../core/dom.js';
+import { sealButton } from '../../kit/index.js';
+import * as agent from '../../adapter/workshop-agent.js';
+import { env } from '../../adapter/workshop.js';
+import { groupDiffs, countByType, preview } from '../model/folio.js';
+import { verdictOf, planCommit } from './commit.js';
+import { chapterOf, pathLabel } from '../model/catalog.js';
+import { parse, format, has } from '../model/path.js';
+import { stepLabel, WRITES, TOOL_CN, prose, readable, idNames } from './steps.js';
+
+const MODES = [
+  { id: 'plan', label: '问策', short: '只读，先拟计划', tip: '国师只读，先拟计划给你批；批了才动手' },
+  { id: 'review', label: '共审', short: '逐条取舍再落笔', tip: '国师在草稿上动手，改动成折子，你逐条取舍再落笔' },
+  { id: 'auto', label: '放行', short: '没新问题就落笔', tip: '做完且没带来新问题就自动落笔（照样一笔，Ctrl+Z 可撤回）' }
+];
+const MODE_KEY = 'tm_ws_agent_mode';
+const CONTINUE = '继续完成上面尚未完成的改动，全部完成后再调用 finish，不要重复已做的。';
+const EXECUTE = '按上面的计划执行这些改动；改完用 validateDraft 自查后调用 finish。';
+const STOP_CN = { finish: '完成', maxIterations: '轮数用完', tokenBudget: '上下文超限', outputLimit: '单次输出超限', finishBlocked: '校验未过', noToolCalls: '国师没再动手', aborted: '停下了', planned: '已出计划', needsClarification: '要请教', needsConfirmation: '要你定夺', noProgress: '没有进展', taskBudget: '预算用完' };
+// 收尾被拦：按内核给的缘由说人话（原话留在悬停里）
+const FINISH_BLOCKED = { 'quality-gate-worse': '改动带来了新问题', 'unresolved-writes': '还有写入没成', 'todos-pending': '任务清单还没做完', 'steer-pending': '先看你插的话', 'invalid-completion-status': '收尾的写法不对' };
+const uniq = (arr) => [...new Set(arr)];
+const STEPS_SHOWN = 8;
+
+let cssReady = null;
+function ensureCss() {
+  if (!cssReady) {
+    cssReady = new Promise((resolve) => {
+      const href = new URL('./dock.css', import.meta.url).href;
+      if ([...document.querySelectorAll('link[rel="stylesheet"]')].some((l) => l.href === href)) { resolve(); return; }
+      const link = h('link', { rel: 'stylesheet', href });
+      link.onload = () => resolve();
+      link.onerror = () => { console.warn('[workshop] 国师席样式表没载入'); resolve(); };
+      document.head.append(link);
+    });
+  }
+  return cssReady;
+}
+
+const loadMode = () => { try { const m = localStorage.getItem(MODE_KEY); return MODES.some((x) => x.id === m) ? m : 'review'; } catch (_err) { return 'review'; } };
+const hm = () => { const d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+const clip = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n) + '…' : s; };
+const msg = (err) => String((err && err.message) || err || '未知错误');
+const frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+const kTok = (n) => (n >= 1000 ? Math.round(n / 1000) + 'k' : String(n || 0));
+
+// 席上的状态挂在工坊 session 上：掩卷再开，对话、没落笔的折子都还在（换了一卷就重来）
+function stateOf(session) {
+  if (!session.agent) session.agent = { mode: loadMode(), doc: null, log: null, conversation: null, draft: null, base: null, baseIssues: null, lease: null, diffs: null, rejected: new Set(), folio: null, pendingPlan: null, recovery: null, request: '', autoCont: 0, notes: [], run: null, offDoc: null };
+  return session.agent;
+}
+
+export async function createDock(api) {
+  await ensureCss();
+  const st = stateOf(api.session);
+  let disposed = false;
+
+  // ---------- 骨架 ----------
+  const modeNote = h('small');
+  const modeBtns = MODES.map((m) => h('button', { type: 'button', title: m.tip, dataset: { m: m.id }, onclick: () => setMode(m.id) }, m.label));
+  const head = h('header.ag-head',
+    sealButton({ chars: ['国', '师'], size: '2.25rem', rotate: 3, title: '国师' }),
+    h('div.ag-ti', h('b', '国师'), modeNote),
+    h('div.ag-modes', { role: 'radiogroup', 'aria-label': '国师自主几分' }, modeBtns),
+    h('div.ag-tools',
+      h('button', { type: 'button', title: '改动账：国师落过的每一笔', onclick: () => openLedger() }, '账'),
+      h('button', { type: 'button', title: '另起话头：前面的对话不再带上', onclick: () => newThread() }, '新话'),
+      h('button', { type: 'button', title: '收起国师席', onclick: () => api.toggleDock?.() }, '收')));
+  const logBox = h('div.ag-logbox');
+  const status = h('div.ag-status');
+  const focusChip = h('div.ag-focus');
+  const input = h('textarea.ag-in.ws-native-undo', { rows: 2, spellcheck: 'false', placeholder: '说要怎么改：添人物、补字段、核史实、理区划……（Enter 发，Shift+Enter 换行）',
+    onkeydown: (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); }
+    } });
+  const goBtn = h('button.ag-go', { type: 'button', onclick: () => (st.run ? stop() : submit()) }, '呈');
+  const reviewBtn = h('button.ws-pb.bare', { type: 'button', title: '只读巡查，出一份审阅（输入框里的字作审阅重点）', onclick: () => runReview() }, '审阅');
+  const checkBtn = h('button.ws-pb.bare', { type: 'button', title: '运行时体检：不连模型，看这一卷能不能开局', onclick: () => runPreflight() }, '体检');
+  const compose = h('div.ag-compose', focusChip, input, h('div.ag-cbar', reviewBtn, checkBtn, h('span', { style: { flex: '1' } }), goBtn));
+  const el = h('section.ag', { 'aria-label': '国师席' }, head, logBox, status, compose);
+
+  function paintModes() {
+    for (const b of modeBtns) b.classList.toggle('on', b.dataset.m === st.mode);
+    modeNote.textContent = (MODES.find((m) => m.id === st.mode) || MODES[1]).short;
+    input.placeholder = st.run ? '插一句：国师做完手头这一步就看（Enter 发）'
+      : st.mode === 'plan' ? '问策：说要做什么，国师先拟计划（Enter 发）'
+        : '说要怎么改：添人物、补字段、核史实、理区划……（Enter 发，Shift+Enter 换行）';
+  }
+  function setMode(m) {
+    st.mode = m;
+    try { localStorage.setItem(MODE_KEY, m); } catch (_err) { /* 记不下就只这一回 */ }
+    paintModes();
+  }
+  function setStatus(text, tone = '') {
+    status.className = 'ag-status' + (tone ? ' ' + tone : '');
+    put(status, text ? [tone === 'busy' ? h('i.ag-ink') : null, text] : []);
+  }
+  function setRunning(on) {
+    goBtn.textContent = on ? '停' : '呈';
+    goBtn.classList.toggle('stop', !!on);
+    reviewBtn.disabled = checkBtn.disabled = !!on;
+    paintModes();
+  }
+
+  // ---------- 卷与对话流 ----------
+  function attachLog() {
+    if (!st.log) st.log = h('div.ag-log');
+    put(logBox, st.log);
+    if (!st.log.childElementCount) welcome();
+    st.log.scrollTop = st.log.scrollHeight;
+  }
+  function setDoc(doc) {
+    if (doc === st.doc && st.log) { attachLog(); paintFocus(); return; }
+    if (st.run) stop(true);
+    st.offDoc?.();
+    Object.assign(st, { doc, log: null, conversation: null, draft: null, base: null, baseIssues: null, lease: null, diffs: null, folio: null, pendingPlan: null, recovery: null, request: '', autoCont: 0, notes: [], run: null, offDoc: null });
+    st.rejected = new Set();
+    if (doc) {
+      // 你撤销、重做国师的那几笔：下一句告诉国师（以当前稿为准，别当撤掉的还在）
+      st.offDoc = doc.on('change', (c) => {
+        if (c.entry && c.entry.kind === 'guoshi' && (c.kind === 'undo' || c.kind === 'redo')) st.notes.push((c.kind === 'undo' ? '撤销了「' : '又恢复了「') + c.entry.label + '」那一笔');
+        paintFocus();
+      });
+    }
+    attachLog();
+    paintFocus();
+    setRunning(false);
+    setStatus(doc ? '' : '开卷之后，国师才能动手。');
+  }
+  const follow = () => st.log && st.log.scrollHeight - st.log.scrollTop - st.log.clientHeight < 80;
+  const toEnd = (force) => { if (st.log && (force || follow())) st.log.scrollTop = st.log.scrollHeight; };
+  // 一轮收尾：把结果的开头翻到眼前（折子的落笔一栏贴在席底，不必往下找）
+  const reveal = (node) => {
+    if (!st.log || !node || !node.isConnected) return;
+    const top = node.getBoundingClientRect().top - st.log.getBoundingClientRect().top + st.log.scrollTop - 10;
+    st.log.scrollTop = Math.max(0, Math.min(top, st.log.scrollHeight));
+  };
+
+  function welcome() {
+    const sc = st.doc && st.doc.scenario;
+    const chips = [];
+    if (sc) {
+      chips.push(['看看这一卷还缺什么', '看看这一卷离「能开局、好玩」还差什么：先查运行所需的缺口，再挑最要紧的几处补上。']);
+      chips.push(['给人物补小传', '挑小传最短的十个人物，按史实补全生平与性格，拿不准的标待核。']);
+      chips.push(['理一理势力关系', '检查势力之间的关系与人物所属是否一致，补上缺的势力关系。']);
+    }
+    st.log.append(h('div.ag-hello',
+      h('p', sc ? '国师在此。说你想怎么改这一卷——添人物、补字段、核史实、理区划，都可以交代。' : '开卷之后，国师才能动手。'),
+      sc ? h('p.ag-dim', '国师只在草稿上动手；改动先成折子给你过目，你点头才落进稿子。') : null,
+      chips.length ? h('div.ag-chips', chips.map(([label, text]) => h('button', { type: 'button', onclick: () => fill(text) }, label))) : null));
+  }
+  function fill(text, append) {
+    input.value = append && input.value ? input.value.replace(/\s+$/, '') + '\n' + text : text;
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  }
+  function userSlip(text) {
+    st.log.append(h('div.ag-u', h('div', text)));
+    toEnd(true);
+  }
+
+  // ---------- 焦点（眼下在看哪一处，随话带给国师） ----------
+  let pinned = null;   // ask() 圈定的条目：{ path, label }
+  let focusOff = false;
+  function focusNow() {
+    if (pinned) return { text: '用户圈定：' + pinned.label + '（' + pinned.path + '）', label: pinned.label };
+    const f = api.focus ? api.focus() : null;
+    return f && f.text ? f : null;
+  }
+  function paintFocus() {
+    const f = focusNow();
+    if (!f || !st.doc) { put(focusChip); focusChip.hidden = true; return; }
+    focusChip.hidden = false;
+    focusChip.classList.toggle('off', focusOff);
+    put(focusChip, h('span', focusOff ? '不带眼下所在' : (pinned ? '圈定：' : '眼下：') + f.label),
+      h('button', { type: 'button', title: focusOff ? '随话带上眼下所在' : '这一句不带眼下所在', onclick: () => { focusOff = !focusOff; if (focusOff) pinned = null; paintFocus(); } }, focusOff ? '带上' : '×'));
+  }
+  function editorContext() {
+    if (focusOff) return '';
+    const f = focusNow();
+    return f ? f.text : '';
+  }
+
+  // ---------- 一轮国师的回话 ----------
+  function newTurn(label) {
+    const t = { label, steps: 0, hidden: 0 };
+    t.thinkText = '';
+    t.think = h('div.ag-think-t');
+    t.thinkSum = h('summary', '思索');
+    t.thinkBox = h('details.ag-think', { hidden: true }, t.thinkSum, t.think);
+    t.more = h('button.ag-more', { type: 'button', hidden: true, onclick: () => { t.stepsBox.classList.toggle('all'); t.more.textContent = t.stepsBox.classList.contains('all') ? '收起前面的步子' : '前面还有 ' + t.hidden + ' 步'; } });
+    t.pending = h('li.ag-pend', { hidden: true });   // 正在拟的那一步：总在末尾
+    t.stepsBox = h('ol.ag-steps', t.pending);
+    t.live = h('div.ag-live');
+    t.res = h('div.ag-res');
+    t.el = h('article.ag-t', h('header', h('b', '国师'), h('small', label), h('time', hm())), t.thinkBox, t.more, t.stepsBox, t.live, t.res);
+    st.log.append(t.el);
+    toEnd(true);
+    return t;
+  }
+  function addStep(t, step) {
+    const r = step.result || {};
+    let label;
+    if (step.name === 'finish') label = r.ok === false ? '想收尾，被拦下：' + (FINISH_BLOCKED[r.errorCode] || (r.violations ? '草稿还有必修的问题' : '没过收尾检查')) : '收尾';
+    else { try { label = stepLabel(step, st.draft || (st.doc && st.doc.scenario)); } catch (_err) { label = step.name; } }
+    const write = WRITES.has(step.name);
+    const failed = (write || step.name === 'finish') && r.ok === false;   // 只读的步子（校验、体检）报出问题不算失败
+    const tip = r.ok === false && r.reason ? String(r.reason) : null;
+    // 同一句接连出现（国师几次想收尾都被拦）：只记一行，后面标次数
+    const prev = t.pending.previousElementSibling;
+    if (prev && prev.classList.contains('st') && prev.dataset.label === label) {
+      const n = Number(prev.dataset.n || 1) + 1;
+      prev.dataset.n = String(n);
+      prev.textContent = label + ' ×' + n;
+      toEnd();
+      return;
+    }
+    t.steps++;
+    t.stepsBox.insertBefore(h('li.st' + (write ? '.w' : '') + (failed ? '.bad' : ''), { title: tip, dataset: { label } }, label), t.pending);
+    t.hidden = Math.max(0, t.steps - STEPS_SHOWN);   // 折起较早的步子（旁白照留）
+    t.more.hidden = !t.hidden;
+    if (!t.stepsBox.classList.contains('all')) t.more.textContent = '前面还有 ' + t.hidden + ' 步';
+    toEnd();
+  }
+  function onDelta(t, ev) {
+    if (!ev) return;
+    if (ev.kind === 'think') {
+      t.thinkText += ev.text;
+      if (t.thinkText.length < 40000) t.think.textContent = t.thinkText;
+      t.thinkBox.hidden = false;
+      t.thinkSum.textContent = '思索 · ' + t.thinkText.length + ' 字';
+    } else if (ev.kind === 'text') {
+      t.live.textContent += ev.text;
+    } else if (ev.kind === 'tool') {
+      t.tool = { name: ev.name, args: '' };
+      paintPending(t);
+    } else if (ev.kind === 'args' && t.tool) {
+      t.tool.args += ev.text || '';
+      paintPending(t);
+    } else if (ev.kind === 'reset' || ev.kind === 'done') {
+      t.live.textContent = '';
+      t.tool = null;
+      paintPending(t);
+    }
+    toEnd();
+  }
+  function paintPending(t) {
+    if (!t.tool) { t.pending.hidden = true; return; }
+    const pick = (k) => { const v = agent.partialString(t.tool.args, k); return v && v.text ? v.text : ''; };
+    const target = pick('path') || pick('collection') || pick('query') || pick('name') || pick('url');
+    t.pending.textContent = '正在拟：' + (TOOL_CN[t.tool.name] || t.tool.name || '') + (target ? ' ' + clip(target, 40) : '');
+    t.pending.hidden = false;
+  }
+
+  // ---------- 跑一轮 ----------
+  // o：{ kind: 'edit'|'plan'|'execute'|'continue'|'resume'|'review', request, shown（用户笺上的字，空则不出笺） }
+  async function runTurn(o) {
+    const doc = st.doc;
+    if (!doc || st.run) return;
+    if (!(await ready())) return;
+    if (st.doc !== doc || disposed) return;
+    const planOnly = o.kind === 'plan';
+    const reviewOnly = o.kind === 'review';
+    const chain = o.kind === 'execute' || o.kind === 'continue' || o.kind === 'resume';
+    // 接着上一轮说：有对话线程就带上；计划等批时另说一句，就是在改计划
+    const continuing = !reviewOnly && (chain || !!(st.conversation && st.conversation.length && (!st.pendingPlan || planOnly)));
+    if (o.shown) userSlip(o.shown);
+    if (!reviewOnly) {
+      // 接着上一轮的草稿改。问策只读，从现在的稿子看起；批了计划也从现在的稿子动手（问策那份草稿没动过，作者其间可能改了稿）
+      const reuse = continuing && !!st.draft && !planOnly && o.kind !== 'execute';
+      if (st.folio && st.draft) supersede(st.folio, reuse ? '这份折子没落笔，国师接着在它上面改' : '这份折子没落笔，作废了：这一轮从现在的稿子起手');
+      if (st.pendingPlan) dropPlan(planOnly ? '计划改过了，见下一份' : '计划没批，作罢');
+      if (!continuing) { st.conversation = null; st.recovery = null; }
+      if (!reuse) await startDraft();
+    }
+    if (o.kind !== 'continue' && o.kind !== 'resume') st.autoCont = 0;
+    if (o.kind === 'edit' || o.kind === 'plan') st.request = o.request;
+    const draft = reviewOnly ? agent.makeDraft(doc.scenario) : st.draft;
+    const t = newTurn(reviewOnly ? '审阅' : planOnly ? '问策' : o.kind === 'execute' ? '按计划执行' : o.kind === 'continue' || o.kind === 'resume' ? '接着做' : '动手');
+    const run = { t, doc };
+    st.run = run;
+    setRunning(true);
+    setStatus(reviewOnly ? '国师在审阅……只读，不动稿子' : planOnly ? '国师在拟计划……只读，不动稿子' : '国师在动手……', 'busy');
+    const live = () => st.run === run && st.doc === doc && !disposed;
+    const opts = {
+      planOnly, reviewOnly,
+      editorContext: o.context != null ? o.context : editorContext(),
+      exemplars: reviewOnly || planOnly ? '' : agent.exemplars(doc.scenario),
+      stream: true,
+      onDelta: (ev) => { if (live()) onDelta(t, ev); },
+      onStep: (step) => {
+        if (!live()) { agent.abort(); return; }
+        addStep(t, step);
+        setStatus('第 ' + (step.iteration || 1) + ' 轮 · ' + stepLabel(step, draft).slice(0, 24) + (step.tokensUsed ? ' · 上下文 ' + kTok(step.tokensUsed) + (step.budget ? ' / ' + kTok(step.budget) : '') : ''), 'busy');
+      },
+      onText: (text) => { if (live() && text) { t.stepsBox.insertBefore(h('li.say', prose(text)), t.pending); toEnd(); } }
+    };
+    if (continuing && st.conversation) opts.priorConversation = st.conversation;
+    if (st.notes.length) { opts.stateNotes = st.notes.slice(); st.notes = []; }
+    if (agent.webReady()) opts.webAsk = (req) => (live() ? askWeb(t, req) : Promise.resolve(false));
+    if (o.kind === 'resume' && st.recovery && agent.canResume(st.recovery.state, draft)) opts.resumeState = st.recovery.state;
+    let res = null, error = null;
+    try { res = await agent.run(draft, o.request, opts); }
+    catch (err) { error = err; res = err && err.partial ? err.partial : null; }
+    if (st.run !== run) return;    // 停掉、换卷：这一轮作罢
+    st.run = null;
+    setRunning(false);
+    t.live.textContent = '';
+    t.tool = null;
+    paintPending(t);
+    if (disposed || st.doc !== doc) return;
+    if (!reviewOnly && res) {
+      if (Array.isArray(res.conversation) && res.conversation.length) st.conversation = res.conversation;
+      st.recovery = res.resumeState ? { state: res.resumeState, request: o.request } : null;
+    }
+    if (error) { renderError(t, error, o); return; }
+    // 轮数用完而这一轮确有实改：自动接着做，至多三回
+    if (!planOnly && !reviewOnly && !res.finished && res.stopReason === 'maxIterations' && res.progress && res.progress.changedWrites > 0 && st.autoCont < 3) {
+      st.autoCont++;
+      t.res.append(h('p.ag-dim', '这一轮的轮数用完了，已有实改，接着做（第 ' + st.autoCont + '/3 回）……'));
+      setTimeout(() => runTurn({ kind: 'continue', request: CONTINUE }), 60);
+      return;
+    }
+    settle(t, res, o);
+  }
+
+  function settle(t, res, o) {
+    settleInner(t, res, o);
+    reveal(t.res.firstElementChild ? t.res : t.el);
+  }
+  function settleInner(t, res, o) {
+    const why = STOP_CN[res.stopReason] || res.stopReason || '';
+    if (o.kind === 'review') { renderReview(t, res); return; }
+    if (res.clarification) { renderClarify(t, res.clarification); setStatus('国师有几点想先问清楚：在下面作答，发出去就接着干'); return; }
+    if (res.remonstrance) { renderRemonstrance(t, res.remonstrance); setStatus('国师有异议：采纳、坚持（说说理由），或换个要求'); return; }
+    if (res.plan) { renderPlan(t, res.plan); setStatus('计划拟好了：批了就照着做；想改就直接说哪里不对'); return; }
+    if (o.kind === 'plan') { t.res.append(h('p.ag-dim', '问策停下了（' + why + '），没拟出可批的计划，稿子没动。')); setStatus(''); return; }
+    if (!res.finished) { renderIncomplete(t, res, o); return; }
+    renderFinished(t, res);
+  }
+
+  async function ready() {
+    try { await agent.ensure(); }
+    catch (err) { setStatus('国师没就座：' + msg(err), 'warn'); return false; }
+    if (agent.apiState().ready) return true;
+    noKey();
+    return false;
+  }
+
+  let keyCard = null;
+  function noKey() {
+    setStatus('还没接模型', 'warn');
+    if (keyCard && keyCard.isConnected) { keyCard.scrollIntoView({ block: 'nearest' }); return; }
+    const box = keyCard = h('div.ag-t.ag-key', h('header', h('b', '国师'), h('small', '接模型')),
+      h('p', '国师要连一个对话模型才能动手。'));
+    if (env.kernel()) {
+      box.append(h('p.ag-dim', '游戏的 AI 连接在启幕「典章」里设：设好主 API，国师就用同一个。'),
+        h('div.ag-acts', h('button.ws-pb.solid', { type: 'button', onclick: () => import('../../screens/settings.js').then((m) => m.openSettings({ tab: 'ai' })).catch((err) => setStatus('典章打不开：' + msg(err), 'warn')) }, '去典章设置')));
+    } else {
+      const url = h('input.ws-in', { placeholder: '地址，如 https://api.example.com/v1', spellcheck: 'false' });
+      const key = h('input.ws-in', { placeholder: 'Key', type: 'password', spellcheck: 'false' });
+      const model = h('input.ws-in', { placeholder: '模型名', spellcheck: 'false' });
+      const cur = agent.apiState();
+      url.value = cur.url; model.value = cur.model;
+      box.append(h('p.ag-dim', '开发页没有游戏内核：在这里填一个 OpenAI 兼容（或 Anthropic、Gemini）的接口，存在本机。'),
+        h('div.ag-form', url, key, model),
+        h('div.ag-acts', h('button.ws-pb.solid', { type: 'button', onclick: () => {
+          const s = agent.saveDevApi({ url: url.value, key: key.value, model: model.value });
+          if (s.ready) { box.remove(); setStatus('接上了：' + (s.model || '模型') + (input.value.trim() ? '。再按「呈」' : '')); input.focus(); } else setStatus('地址和 Key 都要填', 'warn');
+        } }, '接上')));
+    }
+    st.log.append(box);
+    toEnd(true);
+  }
+
+  // ---------- 草稿 ----------
+  async function startDraft() {
+    setStatus('取一份草稿……', 'busy');
+    await frame();
+    st.base = agent.makeDraft(st.doc.scenario);
+    st.draft = agent.makeDraft(st.base);
+    st.baseIssues = null;
+    st.lease = st.doc.lease();
+    st.diffs = null;
+    st.rejected = new Set();
+    st.folio = null;
+    st.recovery = null;
+  }
+  // 等批的计划作罢：那张计划的钮换成一句话
+  function dropPlan(note) {
+    const p = st.pendingPlan;
+    st.pendingPlan = null;
+    if (p && p.acts) put(p.acts, h('small.ag-dim', note));
+  }
+  function clearDraft() {
+    st.draft = null; st.base = null; st.baseIssues = null; st.lease = null; st.diffs = null; st.folio = null; st.recovery = null;
+    st.rejected = new Set();
+  }
+  function baseIssues() {
+    if (!st.baseIssues && st.base) st.baseIssues = agent.issuesOf(st.base);
+    return st.baseIssues;
+  }
+
+  // ---------- 结果 ----------
+  function summaryBlock(t, res) {
+    if (res.summary) t.res.append(h('div.ag-sum', prose(res.summary)));
+    if (Array.isArray(res.notes) && res.notes.length) t.res.append(h('p.ag-dim', '思路：' + res.notes.slice(0, 4).map((n) => clip(n, 160)).join('；')));
+    const sug = (res.suggestedConventions || []).filter(Boolean).slice(0, 5);
+    if (sug.length) {
+      t.res.append(h('div.ag-conv', h('b', '建议记住的约定'), sug.map((c) => {
+        const b = h('button.ws-pb', { type: 'button', onclick: () => { const ok = agent.rememberConvention(c); b.textContent = ok ? '记住了' : '没记下'; b.disabled = true; } }, '记住');
+        return h('div', h('span', clip(c, 160)), b);
+      })));
+    }
+  }
+
+  function renderFinished(t, res) {
+    summaryBlock(t, res);
+    const diffs = agent.diff(st.base, st.draft);
+    if (!diffs.length) {
+      t.res.append(h('p.ag-dim', res.completion && res.completion.status === 'unchanged' ? '看过了，稿子不用动。' : '这一轮没改稿子。'));
+      clearDraft();
+      setStatus('');
+      return;
+    }
+    const v = verdictNow();
+    folio(t, diffs, res.uncertainties, v, '');
+    setStatus(v.blocking.length ? '改动 ' + diffs.length + ' 处，其中带来 ' + v.blocking.length + ' 处新问题，会拦住落笔' : '改动 ' + diffs.length + ' 处，等你取舍');
+    if (st.mode === 'auto' && res.completion && /^(completed|unchanged)$/.test(res.completion.status)) {
+      if (v.clean) commit(t);
+      else put(st.folio.note, h('p.ag-dim', '放行没自动落笔：这次改动带来了新问题，草稿留着等你看。'));
+    }
+  }
+
+  // 这份草稿带来的问题（与落笔时的拦截同一口径，见 commit.js）
+  const verdictNow = () => verdictOf(st.base, st.draft, baseIssues());
+
+  // 改动折子：按条目归组，逐条取舍
+  function folio(t, diffs, uncertainties, v, applyLabel) {
+    diffs.forEach((d, i) => { d.__idx = i; });
+    st.diffs = diffs;
+    st.rejected = new Set();
+    const unc = new Set((uncertainties || []).map((u) => String((u && u.path) || u)));
+    const groups = groupDiffs(diffs, st.base, st.draft);
+    const c = countByType(diffs);
+    const box = h('section.ag-folio');
+    const goBtn = h('button.ws-pb.zhu', { type: 'button', onclick: () => commit(t) });
+    const dropBtn = h('button.ws-pb', { type: 'button', onclick: () => discard(t) }, '放弃');
+    const paintGo = () => {
+      const n = diffs.length - st.rejected.size;
+      goBtn.textContent = (applyLabel || '落笔') + ' ' + n + ' 处';
+      goBtn.disabled = !n;
+    };
+    const rowsOf = new Map();
+    const syncGroup = (g) => {
+      const rows = rowsOf.get(g.key) || [];
+      const on = g.rows.filter((r) => !st.rejected.has(r.idx)).length;
+      g.box.checked = on === g.rows.length;
+      g.box.indeterminate = on > 0 && on < g.rows.length;
+      for (const r of rows) r.input.checked = !st.rejected.has(r.idx);
+      paintGo();
+    };
+    const groupEls = groups.map((g) => {
+      g.box = h('input', { type: 'checkbox', checked: true, title: '这一组全取／全舍', onclick: (e) => { e.stopPropagation(); const take = g.box.checked; for (const r of g.rows) (take ? st.rejected.delete(r.idx) : st.rejected.add(r.idx)); syncGroup(g); } });
+      const body = h('div.ag-rows');
+      const det = h('details.ag-g', { open: groups.length <= 3 },
+        h('summary', g.box, h('span.ag-gt', g.title), h('small', g.status === 'added' ? '新增' : g.status === 'removed' ? '删去' : g.rows.length + ' 处'), jump(g)),
+        body);
+      const fillRows = () => {
+        if (body.childElementCount) return;
+        const rows = g.rows.map((r) => {
+          const input = h('input', { type: 'checkbox', checked: !st.rejected.has(r.idx), onchange: () => { (input.checked ? st.rejected.delete(r.idx) : st.rejected.add(r.idx)); syncGroup(g); } });
+          const el = h('label.ag-row.' + r.type, input,
+            h('span.ag-rl', r.label, unc.has(r.path) ? h('em', '待核') : null),
+            h('span.ag-rv', r.type === 'added' ? null : h('s', preview(r.before, 80)), r.type === 'removed' ? null : h('ins', preview(r.after, 120))));
+          return { idx: r.idx, input, el };
+        });
+        rowsOf.set(g.key, rows);
+        put(body, rows.map((r) => r.el));
+      };
+      if (det.open) fillRows();
+      det.addEventListener('toggle', () => { if (det.open) fillRows(); });
+      return det;
+    });
+    const all = (take) => { for (const d of diffs) (take ? st.rejected.delete(d.__idx) : st.rejected.add(d.__idx)); for (const g of groups) syncGroup(g); };
+    box.append(h('header', h('b', '改动折子'), h('small', [c.added ? '新增 ' + c.added : '', c.changed ? '修改 ' + c.changed : '', c.removed ? '删去 ' + c.removed : ''].filter(Boolean).join(' · ')),
+      h('span', { style: { flex: '1' } }),
+      h('button.ag-link', { type: 'button', onclick: () => all(true) }, '全取'), h('button.ag-link', { type: 'button', onclick: () => all(false) }, '全舍')),
+      ...groupEls);
+    const note = h('div.ag-note');
+    const acts = h('div.ag-acts.stick', goBtn, dropBtn);
+    const vEl = verdict(v);
+    t.res.append(box, vEl, note, acts);
+    paintGo();
+    // 落了或放弃了：折子与校验定下来，不再可勾
+    const settle = () => { for (const i of box.querySelectorAll('input')) i.disabled = true; box.classList.add('settled'); vEl.classList.add('settled'); for (const b of box.querySelectorAll('header .ag-link')) b.hidden = true; };
+    st.folio = { t, acts, note, settle, reset: () => { put(acts, goBtn, dropBtn); paintGo(); } };
+    toEnd();
+  }
+
+  function jump(g) {
+    const sc = st.doc && st.doc.scenario;
+    const segs = parse(g.key);
+    if (!sc || !has(sc, segs)) return null;
+    return h('button.ag-link', { type: 'button', title: '在主案上翻到这一处', onclick: (e) => { e.preventDefault(); e.stopPropagation(); go(segs); } }, '看');
+  }
+  function go(segs) {
+    const top = segs[0];
+    const chapter = chapterOf(top);
+    if (top === 'adminHierarchy' && segs.length > 1) { api.navigate({ chapter, key: top, node: format(segs) }); return; }
+    if (segs.length >= 3 && typeof segs[2] === 'number') { api.navigate({ chapter, key: top, sub: segs[1], sel: [segs.slice(0, 2), segs[2]] }); return; }
+    if (segs.length >= 2 && typeof segs[1] === 'number') { api.navigate({ chapter, key: top, sel: [segs.slice(0, 1), segs[1]] }); return; }
+    api.navigate({ chapter, key: top });
+  }
+
+  // 校验差量：只认这次新带来的问题；剧本原有的折起来
+  function verdict(v) {
+    const names = idNames(st.draft || (st.doc && st.doc.scenario));
+    const said = (arr) => uniq(arr.map((x) => readable(x, names)));
+    const list = (arr, n) => { const all = said(arr); return [h('ul', all.slice(0, n).map((x) => h('li', x))), all.length > n ? h('small', '还有 ' + (all.length - n) + ' 处') : null]; };
+    const oldList = v.old.length ? h('details.ag-old', h('summary', '剧本原有 ' + v.old.length + ' 处提示，与这次改动无关'), list(v.old, 60)) : null;
+    const fixChip = (arr) => h('div.ag-chips', h('button', { type: 'button', onclick: () => fill('把这次改动带来的这些问题修掉：\n' + said(arr).slice(0, 12).map((x) => '- ' + x).join('\n')) }, '让国师修掉这些'));
+    const parts = [];
+    if (v.blocking.length) {
+      parts.push(h('div.ag-val.bad', h('b', '这次改动带来 ' + said(v.blocking).length + ' 处新问题，会拦住落笔'), list(v.blocking, 8),
+        h('p.ag-dim', '去掉惹出问题的那几条再落，或让国师接着修。'), fixChip(v.blocking.concat(v.warn))));
+    }
+    if (v.warn.length) {
+      parts.push(h('div.ag-val.warn', h('b', (v.blocking.length ? '另有 ' : '带来 ') + said(v.warn).length + ' 处新提示，不拦落笔'), list(v.warn, 6), v.blocking.length ? null : fixChip(v.warn)));
+    }
+    if (!parts.length) parts.push(h('div.ag-val.ok', h('span', v.old.length ? '没有带来新问题' : '校验通过')));
+    return h('div.ag-vals', parts, oldList);
+  }
+
+  function supersede(f, text) {
+    if (!f || !f.acts) return;
+    put(f.acts, h('small.ag-dim', text));
+    f.settle?.();
+    if (st.folio === f) st.folio = null;
+  }
+
+  // ---------- 落笔 ----------
+  async function commit(t) {
+    const doc = st.doc;
+    const f = st.folio;
+    if (!doc || !st.draft || !st.diffs || !f || f.t !== t) return;
+    if (!doc.isLeaseCurrent(st.lease)) { setStatus('卷已经换了，这份草稿落不下去', 'warn'); return; }
+    const take = (d) => !st.rejected.has(d.__idx);
+    if (!st.diffs.some(take)) { setStatus('一处都没取，没落笔'); return; }
+    put(f.acts, h('small.ag-dim', h('i.ag-ink'), '正在落笔……'));
+    await frame();
+    const restore = (note) => { f.reset(); put(f.note, note || null); reveal(f.note); };
+    let plan;
+    try { plan = planCommit(doc.scenario, st.draft, st.diffs, take); } catch (err) { restore(h('p.ag-dim', '没落成：' + msg(err))); return; }
+    if (!plan.ok) {
+      if (plan.reason === 'conflict') {
+        const where = plan.conflicts.slice(0, 4).map((p) => pathLabel(doc.scenario, parse(p)) || p).join('、');
+        restore(h('div.ag-val.bad', h('b', '和你的手改冲突：国师干活期间这几处被改过，一处都没落'), where ? h('p', where) : null,
+          h('div.ag-chips', h('button', { type: 'button', onclick: () => { clearDraft(); supersede(f, '按现在的稿子重做'); runTurn({ kind: 'edit', request: st.request || CONTINUE, shown: '（按现在的稿子重做）' + clip(st.request, 40) }); } }, '按现在的稿子重做'))));
+      } else if (plan.reason === 'issues') {
+        const names = idNames(st.draft);
+        const said = uniq(plan.fresh.map((x) => readable(x, names)));
+        restore(h('div.ag-val.bad', h('b', '照这样取舍，落笔后会多出 ' + said.length + ' 处新问题，没落'), h('ul', said.slice(0, 6).map((x) => h('li', x))),
+          h('p.ag-dim', '去掉惹出问题的那几条再落，或让国师接着修。')));
+      } else restore(null);
+      return;
+    }
+    const { next, accepted, fix } = plan;
+    const label = '国师：' + clip(st.request || '改动', 24);
+    try {
+      doc.replaceKeys(next, plan.keys, label, { kind: 'guoshi' });
+    } catch (err) {
+      restore(h('p.ag-dim', '没落成：' + msg(err)));
+      return;
+    }
+    const skipped = st.diffs.length - accepted.length;
+    put(f.note);
+    f.settle();
+    put(f.acts, h('div.ag-done', h('b', '已落笔 ' + accepted.length + ' 处'), skipped ? h('small', '没要的 ' + skipped + ' 处留在外面') : null,
+      (fix.fixed || fix.dropped) ? h('small', '顺手修好 ' + fix.fixed + ' 条格式不对的条目' + (fix.dropped ? '，丢了 ' + fix.dropped + ' 条读不懂的' : '')) : null,
+      h('small', 'Ctrl+Z 可撤回')));
+    t.el.classList.add('applied');
+    record(accepted, label, next);
+    clearDraft();
+    api.notice('国师的改动已落笔 ' + accepted.length + ' 处', 'ok');
+    setStatus('已落笔。接着说，就在同一段对话里');
+    const first = accepted[0] && parse(accepted[0].path);
+    if (first && first.length) { try { go(first.slice(0, Math.min(first.length, 3))); } catch (_err) { /* 翻不过去不碍事 */ } }
+  }
+  function discard(t) {
+    const f = st.folio;
+    if (!f || f.t !== t) return;
+    put(f.acts, h('small.ag-dim', '这一轮的改动放弃了'));
+    f.settle();
+    t.el.classList.add('dropped');
+    clearDraft();
+    setStatus('放弃了。接着说，国师从现在的稿子起手');
+  }
+
+  function fileKey() {
+    const p = api.session.project;
+    return 'ws:' + ((p && p.id) || (st.doc && st.doc.id) || 'draft');
+  }
+  function record(accepted, label, after) {
+    if (!agent.ledger.available()) return;
+    try {
+      const diffs = agent.ledger.strip(accepted);
+      agent.ledger.record({ fileKey: fileKey(), fileLabel: String((st.doc && st.doc.scenario.name) || ''), request: st.request || '', title: label, diffs, summary: agent.ledger.summarize(diffs, after, st.base) })
+        .catch((err) => console.warn('[workshop] 改动账没记上', err));
+    } catch (err) { console.warn('[workshop] 改动账没记上', err); }
+  }
+
+  // ---------- 请教、进谏、计划、未完成、出错、审阅 ----------
+  function renderClarify(t, c) {
+    const qs = (c && c.questions) || [];
+    t.res.append(h('div.ag-ask', h('b', '要改得准，先弄清几点'),
+      h('ol', (qs.length ? qs : ['（没列出具体问题）']).map((q) => h('li', typeof q === 'string' ? q : (q && (q.question || q.text)) || JSON.stringify(q)))),
+      h('div.ag-chips', h('button', { type: 'button', onclick: () => fill('按你的判断选最合理的做法，直接改。') }, '按你的判断来'), h('button', { type: 'button', onclick: () => fill('先别改，把几种做法各自的利弊列给我。') }, '先列几种做法')),
+      h('p.ag-dim', '在下面作答，发出去就接着干。')));
+    toEnd(true);
+  }
+  function renderRemonstrance(t, r) {
+    r = r || {};
+    const sev = { 史实: '史实存疑', 平衡: '数值失衡', 机制: '跨朝代机制' }[r.severity] || r.severity || '谏';
+    t.res.append(h('div.ag-ask.remon', h('b', '进谏 · ' + sev), h('p', r.concern || '此举恐有不妥。'), r.suggestion ? h('p.ag-sug', '建议：' + r.suggestion) : null,
+      h('div.ag-chips', h('button', { type: 'button', onclick: () => fill('采纳你的建议，照建议改。') }, '采纳建议'), h('button', { type: 'button', onclick: () => fill('我坚持原来的要求，因为：') }, '我坚持'))));
+    toEnd(true);
+  }
+  function renderPlan(t, plan) {
+    const steps = (plan && plan.steps) || [];
+    const mine = () => st.pendingPlan && st.pendingPlan.t === t && !st.run;
+    const acts = h('div.ag-acts',
+      h('button.ws-pb.zhu', { type: 'button', onclick: () => { if (!mine()) return; st.pendingPlan = null; put(acts, h('small.ag-dim', '批了，照着做')); runTurn({ kind: 'execute', request: EXECUTE }); } }, '批准并执行'),
+      h('button.ws-pb', { type: 'button', onclick: () => { if (!mine()) return; dropPlan('这个计划不要了'); clearDraft(); setStatus('计划作罢。接着说就另起'); } }, '不要这个计划'));
+    st.pendingPlan = { t, acts };
+    t.res.append(h('section.ag-plan', h('b', '改动计划 · ' + steps.length + ' 步'), plan && plan.summary ? prose(plan.summary) : null,
+      h('ol', steps.map((s) => h('li', typeof s === 'string' ? s : (s && (s.text || s.step)) || JSON.stringify(s))))), acts);
+    toEnd(true);
+  }
+  function renderIncomplete(t, res, o) {
+    const status = (res.completion && res.completion.status) || 'blocked';
+    const label = status === 'cancelled' ? '停下了，任务没做完' : status === 'partial' ? '只做完了一部分' : '任务没做完';
+    const remaining = ((res.completion && res.completion.unresolved) || []).map((f) => f.tool + '：' + (f.targets || []).join('、')).concat((res.completion && res.completion.pendingTodos) || []);
+    const detail = res.summary || ({
+      tokenBudget: '上下文超过这一回的上限，已停下自动续做。已做的草稿留着；可另起话头把剩下的拆开再做。',
+      finishBlocked: '国师几次想收尾都被拦下：这次的改动让校验比开工时更糟（问题列在折子下面）。可以让国师接着修，或去掉惹出问题的那几条，只落其余的。',
+      maxIterations: '这一回的轮数用完了。已做的草稿留着，可以接着做。',
+      aborted: '你让国师停下了。已做的草稿留着，要的话可以只落其中几处。'
+    })[res.stopReason] || '';
+    const why = res.stopReason === 'aborted' ? '' : STOP_CN[res.stopReason] || '';
+    t.res.append(h('div.ag-inc', h('b', label + (why ? '（' + why + '）' : '')), detail ? prose(detail) : null,
+      remaining.length ? h('div', h('small', '还差：'), h('ul', remaining.slice(0, 8).map((r) => h('li', String(r))))) : null));
+    if (res.clarification) renderClarify(t, res.clarification);
+    else if (res.remonstrance) renderRemonstrance(t, res.remonstrance);
+    const diffs = st.draft ? agent.diff(st.base, st.draft) : [];
+    let restartArmed = false;
+    const restart = h('button.ws-pb', { type: 'button', onclick: () => {
+      if (st.run) return;
+      if (!restartArmed) { restartArmed = true; restart.textContent = '再点一下：扔掉没落笔的草稿，重来'; return; }
+      clearDraft(); st.conversation = null;
+      runTurn({ kind: 'edit', request: o.request === CONTINUE || o.request === EXECUTE ? st.request : o.request, shown: '（从现在的稿子重来）' });
+    } }, '从现在的稿子重来');
+    const goOn = h('button.ws-pb.solid', { type: 'button', onclick: () => { if (st.run) return; runTurn({ kind: st.recovery ? 'resume' : 'continue', request: st.recovery ? st.recovery.request : CONTINUE, shown: '（接着做没做完的）' }); } }, '接着做没做完的');
+    t.res.append(h('div.ag-acts', goOn, restart));
+    if (diffs.length) folio(t, diffs, res.uncertainties, verdictNow(), '只落已有的');
+    setStatus(label + '：草稿留着没落笔，可以接着做，或从现在的稿子重来');
+  }
+  function renderError(t, err, o) {
+    t.el.classList.add('err');
+    const again = h('button.ws-pb.solid', { type: 'button', onclick: () => { if (st.run) return; again.disabled = true; runTurn(Object.assign({}, o, { shown: '' , kind: st.recovery ? 'resume' : o.kind === 'review' ? 'review' : o.kind, request: st.recovery ? st.recovery.request : o.request })); } }, '再试一次');
+    t.res.append(h('div.ag-inc', h('b', '这一轮没跑成'), h('p', msg(err))), h('div.ag-acts', again));
+    setStatus('没跑成：' + clip(msg(err), 40), 'warn');
+    toEnd(true);
+  }
+  function renderReview(t, res) {
+    const rv = res.review;
+    if (!rv) { t.res.append(h('p.ag-dim', '审阅停下了，没出报告，可以再试一次。')); setStatus(''); return; }
+    const RANK = { 高: 0, 中: 1, 低: 2 };
+    const findings = (rv.findings || []).slice().sort((a, b) => (RANK[a && a.severity] ?? 3) - (RANK[b && b.severity] ?? 3));
+    t.res.append(h('section.ag-review', h('b', '审阅'), prose(rv.summary || '（没有总评）'),
+      findings.length ? h('ul', findings.map((f) => h('li', h('em.sev' + (f.severity === '高' ? '.hi' : f.severity === '中' ? '.mid' : ''), f.severity || '提示'), h('b', f.dimension || ''), f.location ? h('small', clip(f.location, 60)) : null,
+        h('div', f.issue || ''), f.suggestion ? h('div.ag-sug', '→ ' + f.suggestion) : null))) : h('p.ag-dim', '没发现明显问题。'),
+      findings.length ? h('div.ag-chips', h('button', { type: 'button', onclick: () => fill('照审阅里的建议改，先改「高」「中」两档：\n' + findings.filter((f) => f.severity !== '低').slice(0, 10).map((f) => '- ' + (f.location ? f.location + '：' : '') + (f.suggestion || f.issue)).join('\n')) }, '照审阅去改')) : null));
+    setStatus('审阅完了，只看不改');
+    toEnd(true);
+  }
+
+  // ---------- 读网页：每个网站先问一回 ----------
+  function askWeb(t, req) {
+    const site = String((req && req.site) || '').toLowerCase();
+    if (!site) return Promise.resolve(false);
+    if (agent.webAllowed(site)) return Promise.resolve('always');
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = (v, note) => { if (done) return; done = true; put(card, h('small.ag-dim', note)); resolve(v); };
+      const card = h('div.ag-ask', h('b', '国师想上网查'), h('p', '想读 ' + site + ' 上的网页：'), h('p.ag-url', clip(req.url, 90)),
+        h('p.ag-dim', '只读公开页面，不登录、不带你的账号；读到的只当资料。'),
+        h('div.ag-acts',
+          h('button.ws-pb.solid', { type: 'button', onclick: () => finish('once', '这次任务里允许读 ' + site) }, '这次允许'),
+          h('button.ws-pb', { type: 'button', onclick: () => { agent.webRemember(site); finish('always', '总是允许读 ' + site); } }, '总是允许这个网站'),
+          h('button.ws-pb.bare', { type: 'button', onclick: () => finish(false, '没许读 ' + site) }, '不许')));
+      t.res.append(card);
+      toEnd(true);
+      if (req && req.signal) req.signal.addEventListener('abort', () => finish(false, '这一问作罢了'), { once: true });
+    });
+  }
+
+  // ---------- 呈、停、插话 ----------
+  let starting = false;
+  async function submit() {
+    const text = input.value.trim();
+    if (starting) return;
+    if (st.run) {
+      if (!text) return;
+      if (agent.steer(text)) {
+        // 插话记在这一轮的步子里：前后的步子照时间排
+        const t = st.run.t;
+        t.stepsBox.insertBefore(h('li.you', h('span', text)), t.pending);
+        toEnd(true);
+        input.value = '';
+        setStatus('插了一句：国师做完手头这一步就看', 'busy');
+      }
+      else setStatus('这句没插进去（这一轮正收尾），等它停了再说', 'warn');
+      return;
+    }
+    if (!text) { input.focus(); return; }
+    if (!st.doc) { setStatus('开卷之后，国师才能动手。', 'warn'); return; }
+    starting = true;
+    let ok = false;
+    try { ok = await ready(); } finally { starting = false; }
+    if (!ok || st.run || !st.doc) return;   // 没接模型：话留在笺上，接上了再呈
+    const context = editorContext();   // 圈定的那一条随这一句带走，再松开
+    input.value = '';
+    pinned = null;
+    paintFocus();
+    runTurn({ kind: st.mode === 'plan' ? 'plan' : 'edit', request: text, shown: text, context });
+  }
+  function stop(silent) {
+    if (!st.run) return;
+    const stopped = agent.abort();
+    if (silent) { st.run = null; setRunning(false); return; }
+    setStatus(stopped ? '正在停下……没做完的改动不会落下' : '眼下没有在跑的', 'busy');
+  }
+  async function runReview() {
+    if (st.run || !st.doc || starting) return;
+    starting = true;
+    let ok = false;
+    try { ok = await ready(); } finally { starting = false; }
+    if (!ok || st.run) return;
+    const focus = input.value.trim();
+    input.value = '';
+    runTurn({ kind: 'review', request: focus, shown: focus ? '审阅：' + focus : '审阅这一卷' });
+  }
+  async function runPreflight() {
+    if (st.run || !st.doc) return;
+    try { await agent.ensure(); } catch (err) { setStatus('国师没就座：' + msg(err), 'warn'); return; }
+    setStatus('体检中……', 'busy');
+    await frame();
+    let pf;
+    try { pf = agent.preflight(st.doc.scenario); } catch (err) { setStatus('体检没跑完：' + msg(err), 'warn'); return; }
+    const names = idNames(st.doc.scenario);
+    const t = newTurn('体检');
+    const blockers = pf.blockers || [], warnings = pf.warnings || [];
+    t.res.append(h('section.ag-review',
+      h('b', pf.bootable ? (warnings.length ? '能正常开局，另有 ' + warnings.length + ' 条建议' : '能正常开局，没发现问题') : blockers.length + ' 处会挡住开局'),
+      h('ul', blockers.map((b) => h('li', h('em.sev.hi', '挡开局'), readable(b, names))), warnings.slice(0, 30).map((x) => h('li', h('em.sev', '建议'), readable(x, names)))),
+      warnings.length > 30 ? h('small', '还有 ' + (warnings.length - 30) + ' 条建议') : null,
+      blockers.length ? h('div.ag-chips', h('button', { type: 'button', onclick: () => fill('修掉这些会挡住开局的问题：\n' + blockers.slice(0, 12).map((b) => '- ' + readable(b, names)).join('\n')) }, '让国师修掉')) : null));
+    setStatus(pf.bootable ? '体检：能开局' : '体检：' + blockers.length + ' 处会挡住开局');
+    toEnd(true);
+  }
+
+  function newThread() {
+    if (st.run) { setStatus('国师还在忙，先停下再另起', 'warn'); return; }
+    const go = () => {
+      clearDraft();
+      st.conversation = null; st.pendingPlan = null; st.autoCont = 0; st.notes = [];
+      st.log = null;
+      attachLog();
+      setStatus('另起话头了');
+    };
+    if (st.folio && st.draft) {
+      api.confirm({ title: '另起话头', text: '还有一份折子没落笔，另起话头就扔掉它。', ok: '扔掉，另起' }).then((ok) => { if (ok) go(); });
+      return;
+    }
+    go();
+  }
+
+  // ---------- 改动账 ----------
+  async function openLedger() {
+    if (!st.doc) return;
+    try { await agent.ensure(); } catch (err) { setStatus('改动账打不开：' + msg(err), 'warn'); return; }
+    if (!agent.ledger.available()) { setStatus('改动账不在', 'warn'); return; }
+    const box = h('div.ag-ledger', h('p.ag-dim', '取账……'));
+    const t = newTurn('改动账');
+    t.res.append(box);
+    let list;
+    try { list = await agent.ledger.list(fileKey(), String(st.doc.scenario.name || '')); } catch (err) { put(box, h('p.ag-dim', '账读不出：' + msg(err))); return; }
+    const rows = (list.mine || []).slice(0, 40);
+    if (!rows.length) { put(box, h('p.ag-dim', '这一卷还没落过国师的改动。')); return; }
+    const when = (ts) => { const d = new Date(ts); return (d.getMonth() + 1) + '-' + d.getDate() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+    put(box, h('ol', rows.map((e) => {
+      const c = (e.summary && e.summary.counts) || {};
+      const btn = e.undone ? h('small.ag-dim', '已撤回') : h('button.ag-link', { type: 'button', onclick: () => revert(e, list.mine, btn) }, '撤回');
+      return h('li', h('b', clip(e.title || e.request || '国师改动', 30)), h('small', when(e.ts) + ' · ' + ((e.diffs || []).length) + ' 处' + (c.added ? ' · 新增 ' + c.added : '') + (c.removed ? ' · 删去 ' + c.removed : '')), btn);
+    })), h('p.ag-dim', '撤回一笔会连带它之后的几笔（从新到旧依次撤）；那几处后来又被手改过的不覆盖。这一回里落的，Ctrl+Z 也能撤。'));
+    toEnd(true);
+  }
+  async function revert(entry, all, btn) {
+    const doc = st.doc;
+    if (!doc || st.run) return;
+    const chain = agent.ledger.chainFor(all, entry);
+    const ok = await api.confirm({ title: '撤回国师改动', ok: '撤回', text: chain.length > 1 ? '撤回这一笔，会连带它之后的 ' + (chain.length - 1) + ' 笔一起撤。' : '撤回这一笔国师改动。' });
+    if (!ok) return;
+    let r;
+    try { r = agent.ledger.applyChain(doc.scenario, chain); } catch (err) { setStatus('撤不回：' + msg(err), 'warn'); return; }
+    if (!r.ok) { setStatus('撤不回：有 ' + r.conflicts.length + ' 处后来又被改过（' + clip(r.conflicts.map((c) => pathLabel(doc.scenario, parse(c.path)) || c.path).join('、'), 60) + '）', 'warn'); return; }
+    const keys = new Set();
+    for (const e of chain) for (const d of e.diffs || []) keys.add(String(d.path).split('.')[0]);
+    doc.replaceKeys(r.scenario, [...keys], '撤回国师：' + clip(entry.title || entry.request, 20), { kind: 'guoshi' });
+    for (const e of chain) agent.ledger.update(e.id, { undone: true }).catch(() => {});
+    st.notes.push('撤回了国师此前落下的 ' + chain.length + ' 笔改动');
+    put(btn.parentNode, h('small.ag-dim', '已撤回'));
+    api.notice('已撤回国师的 ' + chain.length + ' 笔改动', 'ok');
+  }
+
+  // ---------- 对外 ----------
+  // 主案上「问国师」：圈定那一条，输入框起个头
+  function ask(what) {
+    if (!what) return;
+    pinned = { path: what.path, label: what.label || what.path };
+    focusOff = false;
+    paintFocus();
+    fill('关于' + (what.label || what.path) + '：', false);
+  }
+  function dispose() {
+    disposed = true;
+    if (st.run) stop(true);
+  }
+
+  paintModes();
+  setRunning(false);
+  agent.ensure().catch(() => {});   // 先在背后把国师的脚本装上，头一句不必等
+  return { el, setDoc, ask, dispose, refreshFocus: paintFocus };
+}

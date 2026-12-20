@@ -179,17 +179,21 @@ function audit(rows, src) {
       problems.push(f + '：' + (schema.has(f) ? '字段登记表里有' : '模型被要求出') + '、过回合回写不读——写明为什么（why）');
     }
     if (reads.has(f) && e.why && e.to !== '不要了') problems.push(f + '：过回合回写现在读它了，「回写不读」的说明（why）该删了');
-    if (e.kind) {
-      const k = kinds.find((x) => x.name === e.kind);
-      if (!k) problems.push(f + '：标的写口「' + e.kind + '」没有登记');
-      else if (k.field !== f) problems.push(f + '：写口「' + e.kind + '」折成的是 ' + k.field + '，不是这个字段');
+    const listedKinds = Array.isArray(e.kind) ? e.kind : (e.kind ? [e.kind] : []);
+    if (listedKinds.length) {
+      listedKinds.forEach(function (name) {
+        const k = kinds.find((x) => x.name === name);
+        if (!k) problems.push(f + '：标的写口「' + name + '」没有登记');
+        else if (k.field !== f) problems.push(f + '：写口「' + name + '」折成的是 ' + k.field + '，不是这个字段');
+      });
       if (!WRITE_GROUPS.includes(e.to)) problems.push(f + '：有写口的字段，去处要是写口那一组');
     }
   }
   kinds.forEach(function (k) {
     const e = census.get(k.field);
+    const listed = e ? (Array.isArray(e.kind) ? e.kind : (e.kind ? [e.kind] : [])) : [];
     if (!e) problems.push('写口「' + k.name + '」折成的 ' + k.field + '，普查表里没有');
-    else if (e.kind !== k.name) problems.push(k.field + '：已经有写口「' + k.name + '」了，这一行标上 kind');
+    else if (!listed.includes(k.name)) problems.push(k.field + '：已经有写口「' + k.name + '」了，这一行标上 kind');
   });
   return { problems, census };
 }

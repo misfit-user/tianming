@@ -1061,7 +1061,9 @@ export function createReconcile(deps) {
         var _c1classify = _c1bkt && _c1bkt._classifyStructuredDeathKind;
         var _c1sourced = _c1bkt && _c1bkt._narrativeDeathSourced;
         if (_c1classify && _c1sourced && _c1classify(d.reason) === 'bare' &&
-            !_c1sourced(G, aiOutput, ch, { excludeStructuredKey: 'character_deaths' })) {
+            // char_updates can be the very row from which this death was synthesized,
+            // including on another preflight pass. A character patch is not independent evidence.
+            !_c1sourced(G, aiOutput, ch, { excludeStructuredKeys: ['character_deaths', 'char_updates'] })) {
           console.warn('[preflight/character_deaths] 无源孤立结构化死亡·不落库(疑 AI 史实幻觉·转弱自查纸条留痕): ' + d.name + ' ← 「' + String(d.reason).slice(0, 40) + '」');
           return _tmGateReason('character_deaths', '无源孤立结构化死亡(疑史实幻觉·bare 死因无任何源头): ' + d.name + '·死因「' + String(d.reason).slice(0, 30) + '」', d);
         }

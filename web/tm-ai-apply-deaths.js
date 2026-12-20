@@ -93,13 +93,20 @@ function applyOneDeath(cd) {
       });
     })(GM.officeTree);
   }
+  // Death notices already know the subject and recipient from the roster. Never resolve either by name again.
+  function rememberDeath(recipient, event, mood, weight) {
+    var subject = nativeDeath || !uniqueDeathName ? ch.id : cd.name;
+    NpcMemorySystem.remember(recipient.name || recipient.id, event, mood, weight, subject, {
+      characterRef: recipient, deathSubjectRef: ch
+    });
+  }
   // 相关角色记忆此人之死
   if (typeof NpcMemorySystem !== 'undefined') {
     (GM.chars||[]).forEach(function(c2) {
-      if (c2.alive === false || (nativeDeath ? c2.id === ch.id : c2.name === cd.name)) return;
+      if (!c2 || c2 === ch || c2.alive === false || c2.dead === true) return;
       var _rel = (c2.faction === ch.faction) || (c2.party === ch.party) || (c2.family && c2.family === ch.family);
       if (nativeDeath) _rel = (c2.factionId && c2.factionId === ch.factionId) || (c2.familyId && c2.familyId === ch.familyId) || (Array.isArray(c2.relationships) && c2.relationships.some(function(r){return r.targetId===ch.id;}));
-      if (_rel) NpcMemorySystem.remember(nativeDeath ? c2.id : c2.name, cd.name + '离世：' + cd.reason, '忧', 7, nativeDeath ? ch.id : cd.name);
+      if (_rel) rememberDeath(c2, cd.name + '离世：' + cd.reason, '忧', 7);
     });
   }
   addEB('\u6B7B\u4EA1', cd.name + '\uFF1A' + cd.reason);
@@ -113,8 +120,8 @@ function applyOneDeath(cd) {
     // 族人记住此事（AI根据性格决定悲痛/冷漠/窃喜）
     if (GM.chars && typeof NpcMemorySystem !== 'undefined') {
       GM.chars.forEach(function(fm) {
-        if (fm.alive !== false && (nativeDeath ? fm.familyId && fm.familyId===ch.familyId && fm.id!==ch.id : fm.family === ch.family && fm.name !== cd.name)) {
-          NpcMemorySystem.remember(nativeDeath ? fm.id : fm.name, '\u65CF\u4EBA' + cd.name + '\u53BB\u4E16\uFF1A' + cd.reason, '\u5E73', 6, nativeDeath ? ch.id : cd.name);
+        if (fm && fm !== ch && fm.alive !== false && fm.dead !== true && (nativeDeath ? fm.familyId && fm.familyId === ch.familyId : fm.family === ch.family)) {
+          rememberDeath(fm, '\u65CF\u4EBA' + cd.name + '\u53BB\u4E16\uFF1A' + cd.reason, '\u5E73', 6);
         }
       });
     }

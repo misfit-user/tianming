@@ -1099,13 +1099,14 @@ function executeTrainTroopsBehavior(npc, target, decision, context) {
 }
 
 function executeSendLetterBehavior(npc, target, decision, context) {
-  var recipient=_npcTarget(decision);
-  if (decision.planId || recipient && !recipient.isPlayer || decision.task) return TM.NPC.ActionLedger.social(npc,decision);
+  var recipient = _npcTarget(decision), ledger = TM.NPC.ActionLedger;
+  if (decision.targetId && !recipient) return _npcResult('blocked', 'unknown_recipient');
+  if (decision.planId || (recipient && !ledger.isCurrentPlayer(recipient, GM)) || decision.task) return ledger.social(npc,decision);
   var letters = _npcEnsureArray(GM, '_pendingNpcLetters');
   letters.push({
     id: _npcGeneratedId('letter', npc),
     from: npc.name, fromId: npc.id,
-    to: target || '朝廷', toId: recipient ? recipient.id : GM.playerCharacterId,
+    to: recipient && recipient.name || target || '朝廷', toId: recipient ? recipient.id : GM.playerCharacterId,
     type: decision.letterType || 'report',
     urgency: decision.urgency || 'normal',
     subjectLine: decision.title || decision.subject || decision.intent || '',

@@ -12,7 +12,12 @@ function setup() {
   delete c.callAI;
   const first = c.actor('first', '同名', { location:'东城', isPlayer:true });
   const second = c.actor('second', '同名', { location:'西城', isPlayer:false });
-  return { c, first, second };
+  const submit = async (sc1) => {
+    const ctx = { results:{sc1}, record:{}, prompt:{sc:''}, input:{}, meta:{timing:{}}, apply:{applied:{}} };
+    await c.TM.Endturn.AI.apply.writeBack(ctx);
+    return ctx.results.sc1;
+  };
+  return { c, first, second, submit };
 }
 
 function checkRegicide(fallback) {
@@ -40,24 +45,54 @@ function checkRegicide(fallback) {
 }
 
 async function checkDismissal() {
-  const { c, first, second } = setup();
+  const { c, first, second, submit } = setup();
   first.isPlayer = false;
   const player = c.actor('player', '皇帝', { isPlayer:true });
   c.GM.playerCharacterId = player.id;
   c.P.playerInfo = { characterId:player.id, characterName:player.name };
   c.GM._playerDirectives = [{ content:'奉旨赐死同名。' }];
-  const ctx = {
-    results:{ sc1:{ personnel_changes:[{characterId:second.id, name:second.name, change:'赐死', reason:'奉旨赐死'}] } },
-    record:{}, prompt:{sc:''}, input:{}, meta:{timing:{}}, apply:{applied:{}}
-  };
-  await c.TM.Endturn.AI.apply.writeBack(ctx);
+  await submit({ personnel_changes:[{characterId:second.id, name:second.name, change:'赐死', reason:'奉旨赐死'}] });
   assert.equal(first.alive, true);
   assert.equal(second.alive, false);
+}
+
+async function checkSynthesizedDeathEvidence() {
+  const { c, submit } = setup();
+  const target = c.actor('death-target', '赵远');
+  const survivor = c.actor('survivor', '钱医');
+  const patch = () => ({ name:target.name, characterId:target.id, updates:{alive:false, deathReason:'病故'} });
+  await submit({ char_updates:[patch(), {characterId:survivor.id, updates:{stress:28}}] });
+  assert.equal(target.alive, true, 'the synthesized row cannot authorize its own bare cause');
+  assert.equal(survivor.stress, 28, 'independent updates still land');
+  assert((c.GM._unappliedChanges || []).some(row => row.field === 'character_deaths'));
+
+  target._imprisoned = true;
+  await submit({ char_updates:[patch()] });
+  assert.equal(target.alive, false, 'existing judicial state independently supports the same cause');
+}
+
+function checkDeathNoticeRecipients() {
+  const { c, first, second } = setup();
+  first.isPlayer = false;
+  const player = c.actor('player', '新主', {isPlayer:true, faction:'别国', party:'别党'});
+  c.GM.playerCharacterId = player.id;
+  c.P.playerInfo = {characterId:player.id, characterName:player.name};
+  first.family = second.family = '沈氏';
+  const unrelated = c.actor('other-family', '同僚', {faction:'别国', party:'别党'});
+  const colleague = c.actor('colleague', '同僚', {faction:second.faction, party:'本党'});
+  c.applyOneDeath({ characterId:second.id, name:second.name, reason:'阵亡' });
+  assert.equal(first.alive, true);
+  assert(first._memory.some(item => item.event.includes('离世')));
+  assert(first._memory.some(item => item.event.includes('族人同名去世')));
+  assert(colleague._memory.some(item => item.event.includes('离世')));
+  assert.equal((unrelated._memory || []).length, 0, 'namesake not in the deceased’s circle gains no memory');
 }
 
 (async () => {
   checkRegicide(false);
   checkRegicide(true);
   await checkDismissal();
-  console.log('PASS internal death routes: same-name dismissal and current sovereign with direct and fallback sinks');
+  await checkSynthesizedDeathEvidence();
+  checkDeathNoticeRecipients();
+  console.log('PASS internal death routes: same-name dismissal, current sovereign, evidence and death-notice recipients');
 })().catch(err => { console.error(err.stack); process.exitCode = 1; });

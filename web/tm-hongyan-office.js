@@ -1595,13 +1595,15 @@ function _settleLettersAndTravel() {
     var _enqueued = 0, _skipped = 0;
     GM._pendingNpcLetters.forEach(function(nl) {
       try {
-        if (!nl || !nl.from) { _skipped++; return; }
+        if (!nl) { _skipped++; return; }
         var fromCh = _ltQueuedSender(nl);
+        var senderName = fromCh && fromCh.name || nl.from;
+        if (!senderName) { _skipped++; return; }
         var fromLoc = fromCh ? (fromCh.location || '远方') : '远方';
         var days = (typeof calcLetterDays === 'function') ? calcLetterDays(fromLoc, capital, nl.urgency || 'normal') : 5;
         if (!isFinite(days) || days < 1) days = 5;
         var letter = {
-          id: uid(), from: nl.from, fromId: nl.fromId || (fromCh && fromCh.id),
+          id: uid(), from: senderName, fromId: nl.fromId || (fromCh && fromCh.id),
           to: nl.to || '玩家', toId: _ltQueuedToId(nl, route), fromLocation: fromLoc, toLocation: capital,
           content: nl.content||'', sentTurn: GM.turn,
           deliveryTurn: GM.turn + Math.max(1, Math.ceil(days / dpv)),
@@ -2356,12 +2358,14 @@ function letterDoctor() {
     GM._pendingNpcLetters = [];
     _nlBatch.forEach(function(nl) {
       try {
-        if (!nl || !nl.from) return;
+        if (!nl) return;
         var fromCh = _ltQueuedSender(nl);
+        var senderName = fromCh && fromCh.name || nl.from;
+        if (!senderName) return;
         var fromLoc = fromCh ? (fromCh.location || '远方') : '远方';
         GM.letters.push({
           id: (typeof uid === 'function') ? uid() : 'doc_' + Date.now() + '_' + Math.random().toString(36).slice(2,5),
-          from: nl.from, fromId: nl.fromId || (fromCh && fromCh.id),
+          from: senderName, fromId: nl.fromId || (fromCh && fromCh.id),
           to: nl.to || '玩家', toId: _ltQueuedToId(nl, _ltPlayerRoute(GM)), fromLocation: fromLoc, toLocation: _capital,
           content: nl.content||'', sentTurn: nowTurn, deliveryTurn: nowTurn,
           _sentDay: nowDay, _deliveryDay: nowDay, _travelDays: 0,

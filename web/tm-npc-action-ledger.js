@@ -71,6 +71,14 @@
     return matches.length === 1 ? matches[0] : null;
   }
 
+  function isCurrentPlayer(ch, world) {
+    if (!ch) return false;
+    var g = world || _gm();
+    if (TM.Player && typeof TM.Player.isCurrentCharacter === 'function') return TM.Player.isCurrentCharacter(ch, g);
+    var id = _str(g && (g.playerCharacterId || g.playerInfo && g.playerInfo.characterId));
+    return id ? findChar({ id:id }, g) === ch : ch.isPlayer === true;
+  }
+
   function inferKind(raw, opts) {
     raw = raw || {};
     opts = opts || {};
@@ -1180,7 +1188,7 @@
     if (/^(done|rejected|cancelled|failed)$/.test(p.status)) delete p._pendingOfficePayment;
     p.knowledge[m.toId]={stage:p.status,lastMessageId:m.id};
     var playerNext=findChar({id:p.nextActorId},g);
-    if(playerNext&&playerNext.isPlayer) {
+    if(isCurrentPlayer(playerNext,g)) {
       var oneOriginal = playerNext.id===p.actorId && sourcedOfficeDuty(p.task);
       _arr(g.letters).forEach(function(l){
         if (l.npcPlanId!==p.id || oneOriginal && (l.id!==m.id || l.npcMessageId!==m.id)) return;
@@ -1189,7 +1197,7 @@
     }
     rememberPlan(to,from,p,m,'收到'+(from&&from.name||'来人')+'文书：'+m.content,m.kind==='delivery'?'personal_experience':'received_claim');
     // The existing letter UI is a view of the canonical plan/message, never a second executable request.
-    if(to.isPlayer) {
+    if(isCurrentPlayer(to,g)) {
       if(!Array.isArray(g.letters))g.letters=[];
       if(!g.letters.some(function(l){return l.id===m.id;}))g.letters.push({id:m.id,from:from&&from.name||'',fromId:m.fromId,to:to.name,toId:to.id,
         content:m.content,subjectLine:p.intent,letterType:'personal',sentTurn:m.sentTurn,deliveryTurn:m.deliveredTurn,status:'delivered',
@@ -1293,6 +1301,7 @@
 
   TM.NPC.ActionLedger = {
     commitments: commitments,
+    isCurrentPlayer: isCurrentPlayer,
     ingest: ingest, owns: owns, defer: defer, flushDeferred: flushDeferred,
     social: social, advance: advance, planView: planView, playerRespond: playerRespond,
     playerOfficeRequestCount: playerOfficeRequestCount, playerOfficeRequestProgress: playerOfficeRequestProgress,

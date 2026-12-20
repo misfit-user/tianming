@@ -27,7 +27,7 @@ function _wdBoundDiplomaticAudience(ch){
      a.target!==_wdTargetEpoch||a.character!==ch||GM.wenduiTarget!==ch?.name)return null;
   var document=TM.FactionDiplomacy?.audienceDocument?.(a.queue,GM);
   return document?.canRespond&&document.id===a.document.id&&document.message===a.document.message&&
-    document.version===a.document.version?{queue:a.queue,document:document,session:a.session,world:a.world,lease:a}:null;
+    document.version===a.document.version&&document.occurrence===a.document.occurrence?{queue:a.queue,document:document,session:a.session,world:a.world,lease:a}:null;
 }
 
 function _wdFactionValues(src) {

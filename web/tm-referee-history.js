@@ -1136,12 +1136,12 @@
         return postal?{...letter,_nativeOnlyLetterCopy:true}:letter;
       })};
     }
-    const sealedDiplomacy=p=>obj(p)&&Object.hasOwn(p,'_nativeFirstDiplomaticProposal');
+    const sealedDiplomacy=p=>obj(p)&&(Object.hasOwn(p,'_nativeFirstDiplomaticProposal')||Object.hasOwn(p,'_nativeDiplomaticDeferral'));
     if(rows(out?.facs).some(f=>rows(f?._incomingProposals).some(sealedDiplomacy))){
       out={...out,facs:out.facs.map(f=>rows(f?._incomingProposals).some(sealedDiplomacy)?{...f,
         _incomingProposals:f._incomingProposals.map(p=>{
           if(!sealedDiplomacy(p))return p;
-          const {_nativeFirstDiplomaticProposal,...original}=p;
+          const {_nativeFirstDiplomaticProposal,_nativeDiplomaticDeferral,...original}=p;
           return original;
         })}:f)};
     }

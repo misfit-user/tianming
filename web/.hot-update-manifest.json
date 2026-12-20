@@ -4871,8 +4871,8 @@
     },
     {
       "path": "tm-faction-diplomacy.js",
-      "sha256": "98e956b9e07b51c9e9243c2ff313313ab34ca75269ebdead2a9f05cc77bca2aa",
-      "size": 37962
+      "sha256": "8f09f0c1ffdc6155c59f1e9fc94b9447ec957b36a4031828075c7ae6c38bd6fd",
+      "size": 40647
     },
     {
       "path": "tm-faction-goal-stack.js",
@@ -6051,8 +6051,8 @@
     },
     {
       "path": "tm-referee-history.js",
-      "sha256": "7510faa323ab11baa4f6081e466abdc49882c67ab680ed4116ce76c0aa67f1c6",
-      "size": 90870
+      "sha256": "79c44ddf487fbb56da38f7fca3cb1558522edf48854d50f91b8c80e13b9c65be",
+      "size": 90944
     },
     {
       "path": "tm-referee-intake.js",
@@ -6381,7 +6381,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "ef6674812d6421b2ee533939205e78d8d4b575aa8d8385a65a614cb65878c6b3",
+      "sha256": "3557aa3816540d125dd258e551d9c3e0d0a87ecacba56e62b6cd8f9c0d98848f",
       "size": 180817
     },
     {
@@ -6571,8 +6571,8 @@
     },
     {
       "path": "tm-wendui.js",
-      "sha256": "34ae418937cd6f8c2dca955b3b416c617740ab66c24cc41f677eded75b55c7e1",
-      "size": 194968
+      "sha256": "37307ecd11ab30707e1165f5ec386cf6cf34ed21086c5779a86b24502258bc25",
+      "size": 195013
     },
     {
       "path": "tm-wenfeng.js",

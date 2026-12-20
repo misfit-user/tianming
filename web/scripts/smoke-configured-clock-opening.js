@@ -1619,7 +1619,7 @@ async function nativeDiplomaticArrival(c,mode,read,unexpected){
  const sent=D.recordProposals(org('fb'),[{type:'nonaggression',toFactionId:'fa',recipientId:'player',terms}],g.turn,
    {binding:B.bind(org('fb'),author().id,{actingPositionId:'external-seat',sourceId:'authored-native-diplomatic-letter'})});
  assert.equal(sent.recorded,1,JSON.stringify(sent));const id=sent.results[0].proposalId;
- const playingAudience=mode.includes('-audience'),alternate='第二件正式文书，约定先互通来函，条目另议。';
+ const deferred=mode.includes('-defer'),playingAudience=mode.includes('-audience'),alternate='第二件正式文书，约定先互通来函，条目另议。';
  let second;
  if(playingAudience){
    const x=D.recordProposals(org('fb'),[{type:'nonaggression',toFactionId:'fa',recipientId:'player',terms:alternate}],
@@ -1631,7 +1631,7 @@ async function nativeDiplomaticArrival(c,mode,read,unexpected){
  const treaty=()=>c.GM.treaties?.find(t=>t.proposalId===id);
  assert.equal(p().status,'in_transit');assert.equal(m().deliveryTurn,2);assert.equal(m().deliveredTurn,null);
  assert.equal(m().toId,'player');assert(!due()&&!rows().length&&!treaty());
- const copied=mode.endsWith('-copied'),revoked=!playingAudience&&mode.endsWith('-recipient-left');
+ const copied=!deferred&&mode.endsWith('-copied'),revoked=!playingAudience&&!deferred&&mode.endsWith('-recipient-left');
  assert(p()._nativeFirstDiplomaticProposal?.message===m().id,'the genuine original source registers only the actual named dispatch');
  if(copied){
    assert(await c.SaveManager.saveToSlot(0,'原外交文书在途'));
@@ -1656,7 +1656,7 @@ async function nativeDiplomaticArrival(c,mode,read,unexpected){
    assert(manual.ok);assert.equal(m().deliveredTurn,null);assert(!rows().length&&!due()&&!treaty());
    return console.log('PASS no original due delivery on a manually invoked rollover');
  }
- const missing=mode.endsWith('-source-missing'),changed=mode.endsWith('-changed-paper');
+ const missing=!deferred&&mode.endsWith('-source-missing'),changed=mode.endsWith('-changed-paper');
  if(missing)delete current()._npcActionState.receipts[JSON.stringify([p().history[0].actionId,'execute'])];
  if(changed)p().versions[0].terms.text='这不是原来已签发送的邦交条文。';
  if(revoked){
@@ -1694,10 +1694,7 @@ async function nativeDiplomaticArrival(c,mode,read,unexpected){
  const A=vm.runInContext('(function(bus){'+src('ui/adapter/audience.js')+';return {roster,openQueue,session,envoy};})',c)({on:no,emit:no});
  const list=A.roster().pending;
  assert(list.some(row=>row.reason.includes(terms)&&row.envoy&&row.faction==='乙方'));
- if(playingAudience){
-   const secondRow=()=>c.GM._pendingAudiences?.find(q=>q._factionProposalId===second);
-   const own=()=>rows()[0],other=()=>D.get(second),q0=own()._qid,q1=secondRow()._qid;
-   assert(q0&&q1&&q0!==q1&&own().name===secondRow().name);
+ if(playingAudience||deferred){
    const actualOpen=c.document.body.appendChild.bind(c.document.body),byId=c.document.getElementById.bind(c.document);
    const originals=new Map();
    c.document.body.appendChild=el=>{
@@ -1710,6 +1707,86 @@ async function nativeDiplomaticArrival(c,mode,read,unexpected){
    };
    c.document.getElementById=id=>originals.get(id)||byId(id);
    c.MutationObserver=class {observe(){} disconnect(){}};
+ }
+ if(deferred){
+   const firstQ=rows()[0]._qid;
+   current()._energy=80;assert(A.openQueue(firstQ));
+   const oldButton=A.session().diplomaticSelection;assert(oldButton);
+   A.envoy('temporize',oldButton);c.closeWenduiModal();
+   const postponed=p().history.at(-1),postponedId=postponed.actionId;
+   const originalFirst=p().history[0].actionId;
+   assert.equal(postponed.kind,'defer');assert.equal(p().nextTurn,3);assert(!due()?.needsResponse&&!rows().length&&!treaty());
+   assert(await c.SaveManager.saveToSlot(0,'真实羁縻原案次月候议'));
+   assert(await c.SaveManager.loadFromSlot(0));
+   assert(await c.SaveManager.saveToSlot(0,'同槽再次保存原延期'));
+   assert(await c.SaveManager.loadFromSlot(0));
+   assert.equal(p().history.at(-1).actionId,postponedId);assert(!rows().length);
+   const badReceipt=mode.endsWith('-source-missing'),copy=mode.endsWith('-copied'),office=mode.endsWith('-recipient-left');
+   if(badReceipt)delete current()._npcActionState.receipts[JSON.stringify([postponedId,'execute'])];
+   if(office){
+     const a=c.TM.OfficeHolderState.position(current(),{organizationId:'fa',positionId:'local-seat'});
+     a.pos.enabled=false;
+   }
+   if(copy){
+     const [,slot]=await read(),file=JSON.stringify({gameState:slot.gameState});
+     c.FileReader=class{readAsText(){this.onload({target:{result:file}});}};
+     assert(await c.SaveManager.importSave({},2));assert(await c.SaveManager.loadFromSlot(2));
+   }
+   for(let day=31;day<60;day++){
+     assert((await K.stepDay(current(),{silent:true,hasKey:false})).ok,'ordinary day '+day);
+     assert.equal(T.now(current()),day);assert(!rows().length&&!treaty());
+   }
+   if(mode.endsWith('-retry')){
+     const before=p().history.length;
+     const denied=D.recordPlayerResponse({id:'fb'},{id,proposalVersion:1,outcome:'accepted'});
+     assert.equal(denied.outcome,'blocked');assert(!treaty()&&p().history.length===before);
+     const tail=c._tmRunEndTurnDeterministicTail;
+     c._tmRunEndTurnDeterministicTail=async function(...args){
+       await tail.apply(this,args);throw Error('temporary offline failure at the deferred document month boundary');
+     };
+     const failed=await K.stepDay(current(),{silent:true,hasKey:false,fromTimer:true});
+     c._tmRunEndTurnDeterministicTail=tail;
+     assert(!failed.ok||!failed.monthlyRan);assert.equal(T.now(current()),60);assert.equal(current().turn,2);
+     assert(!rows().length&&!due().needsResponse&&!treaty());assert.equal(p().history.at(-1).actionId,postponedId);
+   }
+   const boundary=await K.stepDay(current(),{silent:true,hasKey:false});
+   assert(boundary.ok&&boundary.monthlyRan);assert.equal(T.now(current()),60);assert.equal(current().turn,3);
+   assert.equal(m().id,message);assert.equal(m().deliveredTurn,2);assert.equal(p().messages.length,1);
+   assert.equal(p().history[0].actionId,originalFirst);assert.equal(p().history.at(-1).actionId,postponedId);
+   assert.equal(p().decisions.length,1);assert(!treaty());
+   if(badReceipt||office||copy){
+     assert(!rows().length&&!due().needsResponse);assert.equal(unexpected(),0);
+     return console.log('PASS missing proof, lost office or copied original does not gain a new response window',mode);
+   }
+   assert.equal(rows().length,1,'ordinary next native month must re-present the same genuinely postponed document');
+   assert(due().needsResponse);assert.notEqual(A.roster().pending[0]?.qid,firstQ);
+   assert(await c.SaveManager.saveToSlot(0,'同号第二次具名呈议'));assert(await c.SaveManager.loadFromSlot(0));
+   current()._energy=80;assert(A.openQueue(A.roster().pending[0].qid));
+   A.envoy('accept',oldButton);assert(!treaty()&&rows().length===1);
+   if(mode.endsWith('-twice')){
+     A.envoy('temporize',A.session().diplomaticSelection);c.closeWenduiModal();
+     const secondDefer=p().history.at(-1);
+     assert.equal(secondDefer.kind,'defer');assert.notEqual(secondDefer.actionId,postponedId);assert.equal(p().nextTurn,4);
+     for(let day=61;day<=90;day++){
+       assert((await K.stepDay(current(),{silent:true,hasKey:false})).ok,'ordinary day '+day);
+       assert.equal(T.now(current()),day);if(day<90)assert(!rows().length);
+     }
+     assert.equal(rows().length,1);assert.equal(m().deliveredTurn,2);assert.equal(p().messages.length,1);
+     assert.equal(p().history.filter(x=>x.kind==='defer').length,2);
+     current()._energy=80;assert(A.openQueue(A.roster().pending[0].qid));
+   }
+   A.envoy('accept',A.session().diplomaticSelection);c.closeWenduiModal();
+   assert(treaty()&&p().decisions.length===2&&!rows().length);
+   assert(await c.SaveManager.saveToSlot(0,'真重议亲署同号原约'));assert(await c.SaveManager.loadFromSlot(0));
+   assert.equal(current().treaties.filter(x=>x.proposalId===id).length,1);
+   assert((await K.stepDay(current(),{silent:true,hasKey:false})).ok);
+   assert(!rows().length);assert.equal(unexpected(),0);
+   return console.log('PASS actual NewUI defers and later signs exactly one reconsidered original, without redelivery',mode);
+ }
+ if(playingAudience){
+   const secondRow=()=>c.GM._pendingAudiences?.find(q=>q._factionProposalId===second);
+   const own=()=>rows()[0],other=()=>D.get(second),q0=own()._qid,q1=secondRow()._qid;
+   assert(q0&&q1&&q0!==q1&&own().name===secondRow().name);
    current()._energy=0;
    assert.equal(A.openQueue(q0),false,'real insufficient energy prevents the actual audience from opening');
    assert.equal(own()?._qid,q0,'opening without enough energy must not destroy the real delivered original');

@@ -74,14 +74,17 @@
   function remember(ch,m,p,text){if(!ch||!global.NpcMemorySystem)return;
     global.NpcMemorySystem.remember(ch.name,text,'平',5,'',{characterId:ch.id,_noMirror:true,relationshipHandled:true,sourceId:m.id,sourceRefs:[{kind:'diplomacy_message',id:m.id,proposalId:p.id,version:m.version}],factStatus:'received_document'});
   }
-  function audience(p,m){
+  function audience(p,m,review){
     var g=G(),v=version(p,m.version),from=fac({id:v.fromId});
     if(!Array.isArray(g._pendingAudiences))g._pendingAudiences=[];
     if(g._pendingAudiences.some(function(a){return a._diplomacyMessageId===m.id;}))return;
-    var ng=TM.Negotiation&&TM.Negotiation.enabled()&&TM.Negotiation.open({topic:'diplomacy',initiator:from.name,sourceRef:{kind:'proposal',refId:p.id},offer:{by:'them',terms:v.terms.text},turn:g.turn});
+    var ng=review?TM.Negotiation?.findOpenByRef?.('proposal',p.id):TM.Negotiation&&TM.Negotiation.enabled()&&TM.Negotiation.open({topic:'diplomacy',initiator:from.name,sourceRef:{kind:'proposal',refId:p.id},offer:{by:'them',terms:v.terms.text},turn:g.turn});
     g._pendingAudiences.push({name:from.name+'使节',reason:'【'+TYPE_CN[p.type]+'】'+v.terms.text,turn:g.turn,isEnvoy:true,fromFaction:from.name,
       interactionType:'faction_proposal',_fromFactionId:from.id,_factionProposalId:p.id,_proposalVersion:m.version,_diplomacyType:p.type,_diplomacyMessageId:m.id,_negotiationId:ng?ng.id:undefined});
-    if(p._nativeFirstDiplomaticProposal?.message===m.id)g._pendingAudiences.at(-1)._nativeDiplomaticAudience=true;
+    if(p._nativeFirstDiplomaticProposal?.message===m.id){
+      var paper=g._pendingAudiences.at(-1);paper._nativeDiplomaticAudience=true;
+      if(review)paper._diplomacyResponseOccurrence=review;
+    }
     if(!Array.isArray(g._pendingFactionProposalsToPlayer))g._pendingFactionProposalsToPlayer=[];
     if(!g._pendingFactionProposalsToPlayer.some(function(x){return x.id===p.id;}))g._pendingFactionProposalsToPlayer.push({id:p.id,proposalRef:p.id,toId:p.toId});
   }
@@ -124,33 +127,70 @@
       turn:g.turn,proposal:p.id,message:m.id,author:author.id,recipient:to.id,from:org.id,to:receiver.id,
       source:source,dest:dest,action:d.actionId};
   }
-  function nativeFirstDue(g,p){
-    var s=p?._nativeFirstDiplomaticProposal,m=A(p?.messages)[0],e=A(p?.history)[0],v=version(p,1);
-    if(s?.schema!==1||s.campaign!==g._campaignId||p.schemaVersion!==2||p.status!=='in_transit'||p.type!=='nonaggression'||
+  function nativeStepReceipt(g,p,action,actor,turn){
+    var r=g._npcActionState?.receipts?.[JSON.stringify([action,'execute'])]?.result,refs=A(r?.operationRefs),ref=refs[0];
+    return r?.schemaVersion===2&&r.outcome==='submitted'&&r.turn===turn&&r.actorId===actor&&r.actionId===action&&
+      r.phase==='execute'&&r.behaviorType==='diplomacy'&&refs.length===1&&ref?.kind==='diplomacy_step'&&
+      ref.id===action&&ref.proposalId===p.id&&ref.version===1;
+  }
+  function nativeFirstBasis(g,p){
+    if(!p)return null;
+    var s=p._nativeFirstDiplomaticProposal,m=A(p?.messages)[0],e=A(p?.history)[0],v=version(p,1);
+    if(s?.schema!==1||s.campaign!==g._campaignId||p.schemaVersion!==2||p.type!=='nonaggression'||
        s.timeline!==g._timelineId&&!global.StateSnapshot?.ownsNativeOriginal?.(g,'diplomatic-first-proposal',s,s.turn)||
        p.version!==1||p.turn!==s.turn||s.proposal!==p.id||p.fromId!==s.from||p.toId!==s.to||p.initiatorId!==s.author||
-       p.recipientId!==s.recipient||p.recipientOrganizationId!==s.to||get(p.id,g)!==p||
-       A(p.messages).length!==1||A(p.history).length!==1||m?.id!==s.message||m.proposalId!==p.id||m.kind!=='proposal'||
+       get(p.id,g)!==p||A(p.versions).length!==1||m?.id!==s.message||m.proposalId!==p.id||m.kind!=='proposal'||
        m.state!=='in_transit'||m.version!==1||m.fromId!==s.author||m.toId!==s.recipient||m.sentTurn!==s.turn||
-       m.deliveredTurn!==null||!Number.isSafeInteger(s.turn)||s.turn<1||m.deliveryTurn!==s.turn+1||
-       p.nextTurn!==m.deliveryTurn||g.turn<m.deliveryTurn||
+       !Number.isSafeInteger(s.turn)||s.turn<1||m.deliveryTurn!==s.turn+1||
        e?.id!==s.action||e.actionId!==s.action||e.kind!=='propose'||e.version!==1||e.actorId!==s.author||
        e.organizationId!==s.from||e.turn!==s.turn||!v||v.fromId!==s.from||v.toId!==s.to||v.createdTurn!==s.turn||
        e.termsSignature!==P().signature(v.terms)||
-       all(g).some(q=>q!==p&&A(q.messages).some(x=>x?.id===m.id)))return null;
-    var r=g._npcActionState?.receipts?.[JSON.stringify([s.action,'execute'])]?.result,ref=r?.operationRefs?.[0];
-    if(r?.schemaVersion!==2||r.outcome!=='submitted'||r.turn!==s.turn||r.actorId!==s.author||r.actionId!==s.action||
-       r.phase!=='execute'||r.behaviorType!=='diplomacy'||r.operationRefs.length!==1||ref?.kind!=='diplomacy_step'||
-       ref.id!==s.action||ref.proposalId!==p.id||ref.version!==1)return null;
-    var to=person(s.recipient,g),current=nativeDiplomaticSeat(to,fac({id:s.to},g),p.type);
-    return current&&P().signature(current)===P().signature(s.dest)?{p,m,to}:null;
+       all(g).some(q=>A(q.messages).filter(x=>x?.id===m.id).length>(q===p?1:0))||
+       !nativeStepReceipt(g,p,s.action,s.author,s.turn))return null;
+    return {p,m,s,v};
+  }
+  function nativeOriginalRecipient(g,basis){
+    var {p,s}=basis;
+    if(p.recipientId!==s.recipient||p.recipientOrganizationId!==s.to)return null;
+    var to=person(s.recipient,g),seat=nativeDiplomaticSeat(to,fac({id:s.to},g),p.type);
+    return seat&&P().signature(seat)===P().signature(s.dest)?to:null;
+  }
+  function nativeFirstDue(g,p){
+    var root=nativeFirstBasis(g,p),m=root?.m;
+    if(!root||p.status!=='in_transit'||A(p.messages).length!==1||A(p.history).length!==1||
+       m.deliveredTurn!==null||p.nextTurn!==m.deliveryTurn||g.turn<m.deliveryTurn)return null;
+    var to=nativeOriginalRecipient(g,root);
+    return to?{p,m,to}:null;
+  }
+  function nativeDeferredReview(g,root){
+    var {p,m,s,v}=root,d=p._nativeDiplomaticDeferral,e=A(p.history).at(-1),known=p.knownState?.[s.recipient];
+    if(d?.schema!==1||d.message!==m.id||d.origin!==s.action||p.status!=='pending'||A(p.messages).length!==1||
+       !Number.isSafeInteger(m.deliveredTurn)||m.deliveredTurn<m.deliveryTurn||d.turn<m.deliveredTurn||
+       d.actor!==s.recipient||d.party!==s.to||!d.action||d.action!==e?.actionId||e.id!==d.action||e.kind!=='defer'||
+       e.actorId!==d.actor||e.organizationId!==d.party||e.version!==1||e.turn!==d.turn||e.termsSignature!==P().signature(v.terms)||
+       !Number.isSafeInteger(d.turn)||d.due!==d.turn+1||p.nextTurn!==d.due||
+       known?.version!==1||known.history!==p.history.length||p.knowledge?.[d.actor]!==1||
+       !nativeStepReceipt(g,p,d.action,d.actor,d.turn))return null;
+    return d;
+  }
+  function nativeReviewDue(g,p){
+    var root=nativeFirstBasis(g,p),d=root&&nativeDeferredReview(g,root),to=d&&nativeOriginalRecipient(g,root);
+    if(!to||!P().controlled(to,g)||g.turn<d.due||p.knownState[to.id].needsResponse!==false||
+       A(g._pendingAudiences).some(q=>q?._diplomacyMessageId===root.m.id))return null;
+    return {p,m:root.m,to,review:d};
   }
   function advanceNativeMonth(g,token){
     if(g!==G()||TM.Clock?.ownsNativeDiplomacyMonth?.(g,token)!==true)return 0;
-    var due=all(g).map(p=>nativeFirstDue(g,p)).filter(Boolean);
+    var due=all(g).map(p=>nativeFirstDue(g,p)||nativeReviewDue(g,p)).filter(Boolean);
     if(!due.length)return 0;
     var result=TM.AIChange?.WriteGuards?.runAtomicMutation?.(function(){
-      for(var x of due)deliver(x.p,x.m,x.to);
+      for(var x of due){
+        if(x.review){
+          var known=x.p.knownState[x.to.id];
+          known.turn=g.turn;known.needsResponse=true;
+          audience(x.p,x.m,x.review.action);
+        }else deliver(x.p,x.m,x.to);
+      }
       return {ok:true};
     });
     return result?.ok?due.length:0;
@@ -195,7 +235,7 @@
     log({id:d.actionId,kind:'effective',turn:G().turn,fromId:p.fromId,toId:p.toId,type:p.type,proposalId:p.id,treatyId:treaty.id,sourceKind:'verified_result'});
     return result('completed','双方当前条款已生效；约定的资源义务另待实际履行',[{kind:'treaty',id:treaty.id,proposalId:p.id,version:p.version}],{proposalId:p.id,treatyId:treaty.id,unfulfilledObligations:p.obligations.length});
   }
-  function respond(org,ch,d){
+  function respond(org,ch,d,scope){
     var p=get(d.proposalId),choice=d.response||d.decision;
     if(!p)return result('blocked','unknown_proposal');
     if(p.schemaVersion!==2) {
@@ -212,6 +252,9 @@
     if(terminal(p)&&!(p.status==='accepted'&&choice==='handoff'))return result('noop','proposal_already_resolved');
     if(p.knowledge[ch.id]!==p.version)return result('blocked','current_terms_not_received');
     if([p.fromId,p.toId].indexOf(org.id)<0)return result('blocked','not_a_party');
+    if(p.status==='pending'&&p._nativeDiplomaticDeferral?.actor===ch.id&&
+       scope?.occurrence!==p._nativeDiplomaticDeferral.action)
+      return result('blocked','原件已留待月结，请从届期实呈的待见原件答复。');
     d.treatyType=p.type;var current=version(p),other=fac({id:org.id===p.fromId?p.toId:p.fromId}),negotiating=role(ch,org,d,false);
     if(!negotiating)return result('blocked','current_representative_authority_required');
     if(choice==='handoff'){
@@ -221,6 +264,9 @@
       p.status=choice==='cancel'?'cancelled':'rejected';entry(p,d,choice);enqueue(p,ch,representative(other),'response');
     }else if(choice==='defer'||choice==='temporize'){
       p.status='pending';p.nextTurn=G().turn+1;entry(p,d,'defer');
+      if(scope&&p._nativeFirstDiplomaticProposal?.message===scope.message)
+        p._nativeDiplomaticDeferral={schema:1,message:scope.message,origin:p._nativeFirstDiplomaticProposal.action,
+          action:d.actionId,actor:ch.id,party:org.id,turn:G().turn,due:p.nextTurn};
     }else if(choice==='counter'){
       var next=terms(Object.assign({},d,{terms:d.counterTerms!=null?d.counterTerms:d.terms}),p.type);if(!next)return result('blocked','counter_terms_required');
       p.version++;p.versions.push({version:p.version,fromId:org.id,toId:other.id,terms:next,createdTurn:G().turn});p.terms=next.text;
@@ -352,15 +398,15 @@
        q._fromFactionId!==v.fromId||!v.terms?.text||![p.fromId,p.toId].includes(ch.factionId))return null;
     var org=fac({id:ch.factionId},g),from=fac({id:v.fromId},g),power=org&&role(ch,org,{treatyType:p.type},false);
     if(!power||!from)return null;
-    var n=p._nativeFirstDiplomaticProposal;
-    if(!nativeAudience(q,g)||n?.message!==m.id||n.campaign!==g._campaignId||
-       n.timeline!==g._timelineId&&!global.StateSnapshot?.ownsNativeOriginal?.(g,'diplomatic-first-proposal',n,n.turn))return null;
-    var first=A(p.history).filter(x=>x?.id===n.action&&x?.kind==='propose');
-    var current=nativeDiplomaticSeat(ch,org,p.type);
-    if(first.length!==1||first[0].termsSignature!==P().signature(v.terms)||
-       !current||P().signature(current)!==P().signature(n.dest))return null;
+    var root=nativeAudience(q,g)&&nativeFirstBasis(g,p);
+    if(!root||root.m!==m||nativeOriginalRecipient(g,root)!==ch)return null;
+    var occurrence=q._diplomacyResponseOccurrence??m.id;
+    if(p._nativeDiplomaticDeferral||occurrence!==m.id){
+      var d=nativeDeferredReview(g,root);
+      if(!d||d.action!==occurrence||g.turn<d.due||known.turn<d.due||known.needsResponse!==true)return null;
+    }
     var canRespond=known.needsResponse===true&&!terminal(p)&&p.recipientId===ch.id&&p.recipientOrganizationId===org.id;
-    return {id:p.id,message:m.id,version:m.version,fromId:from.id,fromName:from.name,recipient:ch.id,
+    return {id:p.id,message:m.id,version:m.version,occurrence:occurrence,fromId:from.id,fromName:from.name,recipient:ch.id,
       party:org.id,position:power.positionId||power.pos?.id,reason:'【'+TYPE_CN[p.type]+'】'+v.terms.text,canRespond:canRespond};
   }
   function recordPlayerResponse(from,info){
@@ -370,12 +416,14 @@
     if(info.audience&&(!scope?.canRespond||scope.id!==p.id||scope.version!==info.proposalVersion||
        scope.fromId!==from?.id||scope.recipient!==ch[0].id))
       return result('blocked','原外交文书已变，或此席位不能答复。请核对待见中的原件。');
+    if(!scope&&p.status==='pending'&&p._nativeDiplomaticDeferral?.actor===ch[0].id)
+      return result('blocked','原件已留待月结，请从届期实呈的待见原件答复。');
     if(!scope)advance();
-    var st=L().state(G()),key=JSON.stringify([p.id,info.proposalVersion,info.outcome]);if(!st.playerDiplomacySources)st.playerDiplomacySources={};
+    var st=L().state(G()),key=JSON.stringify(scope?[p.id,info.proposalVersion,scope.occurrence,info.outcome]:[p.id,info.proposalVersion,info.outcome]);if(!st.playerDiplomacySources)st.playerDiplomacySources={};
     if(!st.playerDiplomacySources[key])st.playerDiplomacySources[key]='player-diplomacy:'+ (++st.sequence);
     var org=fac({id:scope?.party||p.recipientOrganizationId}),d={actionId:st.playerDiplomacySources[key],phase:'execute',actorId:ch[0].id,organizationId:org&&org.id,proposalId:p.id,proposalVersion:info.proposalVersion,
       behaviorType:'diplomacy',targetType:'organization',response:({accepted:'accept',rejected:'reject',countered:'counter',temporized:'defer'})[info.outcome],counterTerms:info.counterTerms,terms:info.terms,obligations:info.obligations,actingPositionId:scope?.position||info.actingPositionId};
-    return org?L().executeHuman(ch[0],d,null,function(actor,target,x){return respond(org,actor,x);}):result('blocked','player_party_unresolved');
+    return org?L().executeHuman(ch[0],d,null,function(actor,target,x){return respond(org,actor,x,scope);}):result('blocked','player_party_unresolved');
   }
   // 旧约把期限记作 expiresTurn。保留原先 endOf 认出的截止回合，未知条文、签署人与历史不动。
   function migrateTreaties(g){

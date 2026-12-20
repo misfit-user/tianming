@@ -443,5 +443,89 @@
     }
   }
 
-  global.FiscalStatement={fastClone:clone,captureUnifiedTxn:captureUnifiedTxn,restoreUnifiedTxn:restoreUnifiedTxn,recordArrears:recordArrears,taxCategory:taxCategory,taxSwitches:taxSwitches,previewRevenue:previewRevenue,productionTaxBase:productionTaxBase,productionTaxAmount:productionTaxAmount,taxRevenuePreview:taxRevenuePreview,read:read,sync:sync,flowIsActual:flowIsActual,hasActualLedger:hasActualLedger,expenseKey:expenseKey,expenseLabel:expenseLabel,flowTag:flowTag,recordExpense:recordExpense,recordFlow:recordFlow,repayDeficits:repayDeficits,collectionZero:collectionZero,collectionTax:collectionTax,addCollection:addCollection,budgetFlows:budgetFlows,fixedSummary:fixedSummary,taxThree:taxThree,labels:labels,contextAccount:contextAccount};
+  var MONEY_UNITS = { '两':1, '贯':1, '文':1, '缗':1, '张':1, '钱':1 };
+  function centralMoneyUnitStatus(world, cfg, fac) {
+    if (!world || typeof world !== 'object') return { state:'absent', unit:null };
+    var book = world.guoku || {};
+    var views = [
+      book.unit && book.unit.money,
+      book.accounting && book.accounting.unit && book.accounting.unit.money,
+      book.ledgers && book.ledgers.money && book.ledgers.money.unit,
+      world.fiscalConfig && world.fiscalConfig.unit && world.fiscalConfig.unit.money,
+      world.fiscal && world.fiscal.unit && world.fiscal.unit.money,
+      fac && fac.fiscalConfig && fac.fiscalConfig.unit && fac.fiscalConfig.unit.money,
+      cfg && cfg.unit && cfg.unit.money
+    ];
+    if (world === global.GM || (world._campaignId && global.GM && world._campaignId === global.GM._campaignId && world.sid === global.GM.sid)) {
+      var sc = world.sid && typeof global.findScenarioById === 'function' ? global.findScenarioById(world.sid) : null;
+      if (sc && sc.id === world.sid) views.push(sc.fiscalConfig && sc.fiscalConfig.unit && sc.fiscalConfig.unit.money);
+      views.push(global.P && global.P.fiscalConfig && global.P.fiscalConfig.unit && global.P.fiscalConfig.unit.money);
+      views.push(global.scriptData && global.scriptData.fiscalConfig && global.scriptData.fiscalConfig.unit && global.scriptData.fiscalConfig.unit.money);
+    }
+    var native = global.TM && global.TM.NativeWorld;
+    if (native && typeof native.enabled === 'function' && native.enabled(world)) {
+      var side = world.startContext && world.startContext.playerFactionId;
+      var accounts = Array.isArray(world.nativeWorld && world.nativeWorld.accounts)
+        ? world.nativeWorld.accounts.filter(function(a) { return a && a.ownerFactionId === side && a.kind === 'public' && a.resource === 'money'; })
+        : [];
+      if (!side || accounts.length !== 1) return { state:'conflict', unit:null };
+      views.push(accounts[0].unit);
+    }
+    var declared = [];
+    for (var i = 0; i < views.length; i++) {
+      var v = views[i];
+      if (v == null || v === '') continue;
+      if (!MONEY_UNITS[v]) return { state:'conflict', unit:null };
+      if (declared.indexOf(v) < 0) declared.push(v);
+    }
+    if (!declared.length) return { state:'absent', unit:null };
+    if (declared.length > 1) return { state:'conflict', unit:null };
+    return { state:'explicit', unit:declared[0] };
+  }
+  function explicitCentralMoneyUnit(world, cfg, fac) {
+    var st = centralMoneyUnitStatus(world, cfg, fac);
+    return st.state === 'explicit' ? st.unit : null;
+  }
+
+  // 皇威漏损正式入账：仅在国库实账与标量一致时记账，保留同回合幂等回执并支持失败原子回滚；
+  // 旧无账本或已有三值偏差的存档返回 null，交由调用方沿用原标量路径而不伪造旧流水。
+  function bookAuthorityLeakage(world, turn, assessed) {
+    if (!world || world !== global.GM || !Number.isSafeInteger(turn) || turn !== world.turn || turn < 1 ||
+        !Number.isSafeInteger(assessed) || assessed <= 0 ||
+        (global.TM && global.TM.NativeFiscal && typeof global.TM.NativeFiscal.enabled === 'function' && global.TM.NativeFiscal.enabled(world))) {
+      return null;
+    }
+    var account = world.guoku, money = account && account.ledgers && account.ledgers.money;
+    var previous = account && account._authorityLeakageReceipt;
+    if (previous && previous.turn === turn) {
+      if (Number.isSafeInteger(previous.assessed) && previous.assessed > 0 && Number.isFinite(previous.posted) &&
+          previous.posted >= 0 && previous.posted <= previous.assessed) return previous;
+      throw new Error('原皇威漏损回执不完整，不重复记账');
+    }
+    var before = money && money.stock, tag = '皇威漏损', floor = -9e9;
+    if (!Number.isFinite(before) || before < floor || account.money !== before || account.balance !== before ||
+        !Number.isFinite(money.thisTurnOut) || !money.sinks || typeof money.sinks !== 'object' || Array.isArray(money.sinks) ||
+        (money.sinks[tag] != null && !Number.isFinite(money.sinks[tag]))) return null;
+    var after = Math.max(floor, before - assessed), posted = Math.min(assessed, before - floor);
+    var savedAccount = _snapAccount(account);
+    try {
+      if (posted > 0) {
+        money.stock = after;
+        money.thisTurnOut += posted;
+        money.sinks[tag] = (money.sinks[tag] || 0) + posted;
+        if (Number.isFinite(money.available)) money.available = Math.max(0, money.available - posted);
+        recordFlow(money, 'central', 'out', tag, 'authority-leakage', tag, posted);
+        account.money = after;
+        account.balance = after;
+      }
+      var receipt = { turn: turn, assessed: assessed, posted: posted };
+      account._authorityLeakageReceipt = receipt;
+      return receipt;
+    } catch (error) {
+      _restoreInPlace(account, savedAccount);
+      throw error;
+    }
+  }
+
+  global.FiscalStatement={fastClone:clone,captureUnifiedTxn:captureUnifiedTxn,restoreUnifiedTxn:restoreUnifiedTxn,centralMoneyUnitStatus:centralMoneyUnitStatus,explicitCentralMoneyUnit:explicitCentralMoneyUnit,bookAuthorityLeakage:bookAuthorityLeakage,recordArrears:recordArrears,taxCategory:taxCategory,taxSwitches:taxSwitches,previewRevenue:previewRevenue,productionTaxBase:productionTaxBase,productionTaxAmount:productionTaxAmount,taxRevenuePreview:taxRevenuePreview,read:read,sync:sync,flowIsActual:flowIsActual,hasActualLedger:hasActualLedger,expenseKey:expenseKey,expenseLabel:expenseLabel,flowTag:flowTag,recordExpense:recordExpense,recordFlow:recordFlow,repayDeficits:repayDeficits,collectionZero:collectionZero,collectionTax:collectionTax,addCollection:addCollection,budgetFlows:budgetFlows,fixedSummary:fixedSummary,taxThree:taxThree,labels:labels,contextAccount:contextAccount};
 })(typeof window!=='undefined'?window:globalThis);

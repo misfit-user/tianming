@@ -102,13 +102,32 @@ function _cyAbortChaoyi(){
   try { if(typeof addCYBubble==='function') addCYBubble('内侍','（陛下拊案——群臣噤声。）', true); } catch(e){try{window.TM&&TM.errors&&TM.errors.captureSilent(e,'tm-chaoyi-keju');}catch(_){}}
 }
 
+// 锁定当前朝议/御前会期、主角与读档代数，防止退朝重开或读档后异步回言串台
+function _cyInterjectScope(kind){
+  var room = typeof CY !== 'undefined' ? CY : null;
+  var key = kind === 'yuqian' ? '_yq2' : '_ty2';
+  var sitting = room ? room[key] : null;
+  var world = typeof GM === 'undefined' ? undefined : GM;
+  var actor = world ? world.playerCharacterId : undefined;
+  var gen = typeof window !== 'undefined' ? window._tmLoadGen : undefined;
+  var decision = sitting ? sitting.decision : undefined;
+  return function(){
+    return !!(room && room.open && room === CY && room[key] === sitting &&
+      (sitting ? sitting.decision : undefined) === decision &&
+      (typeof GM === 'undefined' ? undefined : GM) === world &&
+      (world ? world.playerCharacterId : undefined) === actor &&
+      (typeof window !== 'undefined' ? window._tmLoadGen : undefined) === gen);
+  };
+}
+
 /** 共享·玩家插言的 NPC 智能响应器（廷议/御前/任意议事循环通用·令中途插话像常朝一样有的放矢）
  *  选人：点名(话中提到的在场者) > 代词(你/卿→上一发言者) > 相关者(随机 1-2·诸卿则 3)。
  *  opts: { kind:'tinyi'|'yuqian', topic, attendees:[name], stances?:{name:{current}}, lastSpeaker?, round?, max?, noJishi? }
  */
 async function _cyInterjectRespond(playerText, opts){
   opts = opts || {};
-  if(!CY || !CY.open) return;
+  var live = _cyInterjectScope(opts.kind);
+  if(!live() || CY._abortChaoyi) return;
   var attendees = (opts.attendees || []).filter(Boolean);
   if(!attendees.length) return;
   var txt = String(playerText || '');
@@ -134,7 +153,7 @@ async function _cyInterjectRespond(playerText, opts){
   }
   var yuqian = (opts.kind === 'yuqian');
   for(var i = 0; i < responders.length; i++){
-    if(!CY.open || CY._abortChaoyi) break;
+    if(!live() || CY._abortChaoyi) break;
     var nm = responders[i];
     var ch = (typeof findCharByName === 'function') ? findCharByName(nm) : null;
     var stance = (opts.stances && opts.stances[nm] && opts.stances[nm].current) || '';
@@ -162,7 +181,7 @@ async function _cyInterjectRespond(playerText, opts){
     }
     try {
       var raw = await callAI(p, (typeof _aiDialogueTok === 'function' ? _aiDialogueTok('cy', 1) : 400), null, (typeof _useSecondaryTier === 'function' && _useSecondaryTier()) ? 'secondary' : undefined);
-      if(!CY || !CY.open || CY._abortChaoyi) return;  // await 期间玩家退朝/打断→勿写已销毁 DOM、勿再续
+      if(!live() || CY._abortChaoyi) return;  // await 期间退朝、换厅或读档→勿写已销毁或新会期 DOM/纪事
       var obj = (typeof extractJSON === 'function') ? extractJSON(raw) : null;
       if(obj && obj.line){
         addCYBubble(nm, '〔回言〕' + escHtml(obj.line), false, true);

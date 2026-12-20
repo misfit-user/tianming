@@ -8805,6 +8805,7 @@
         "_cyFallbackRankByTitle",
         "_cyGetRank",
         "_cyInterjectRespond",
+        "_cyInterjectScope",
         "_cyPositionHolders",
         "_cyRankLabelFromLevel",
         "_cyRankLabels",

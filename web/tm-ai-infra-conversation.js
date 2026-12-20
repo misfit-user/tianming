@@ -350,6 +350,16 @@
     try { return JSON.parse(raw); } catch (_) { return undefined; }
   }
 
+  function anthropicTermination(out, data, compatible) {
+    var sr = str(data.stop_reason), u = data.usage || {};
+    out.contextFull = sr === 'model_context_window_exceeded';
+    out.stop = sr === 'refusal' ? 'refusal' : (sr === 'max_tokens' || out.contextFull) ? 'length' :
+      compatible ? (out.calls.length ? 'tool_use' : 'end') :
+      sr === 'tool_use' ? 'tool_use' : (sr === 'end_turn' || sr === 'stop_sequence') ? 'end' : 'other';
+    out.usage = { input: +u.input_tokens || 0, output: +u.output_tokens || 0,
+      cacheRead: +u.cache_read_input_tokens || 0, cacheWrite: +u.cache_creation_input_tokens || 0 };
+  }
+
   function parseResponse(wire, data, round) {
     var out = { text: '', thinking: '', calls: [], stop: 'other', refused: false, truncated: false, contextFull: false, malformed: false, rawMessage: null, usage: null };
     if (!data || typeof data !== 'object') throw failure('response-invalid', '回答不是 JSON 对象');
@@ -357,12 +367,8 @@
       if (!Array.isArray(data.content)) throw failure('response-invalid', '回答缺 content');
       var a = parseAnthropicBlocks(data.content);
       out.text = a.text; out.thinking = a.thinking; out.calls = a.calls;
-      var sr = str(data.stop_reason);
-      out.stop = sr === 'tool_use' ? 'tool_use' : (sr === 'end_turn' || sr === 'stop_sequence') ? 'end' : sr === 'refusal' ? 'refusal' : (sr === 'max_tokens' || sr === 'model_context_window_exceeded') ? 'length' : 'other';
-      out.contextFull = sr === 'model_context_window_exceeded';
+      anthropicTermination(out, data, false);
       out.rawMessage = { role: 'assistant', content: cleanAnthropicBlocks(data.content) };
-      var u = data.usage || {};
-      out.usage = { input: +u.input_tokens || 0, output: +u.output_tokens || 0, cacheRead: +u.cache_read_input_tokens || 0, cacheWrite: +u.cache_creation_input_tokens || 0 };
     } else if (wire === 'gemini') {
       var cand = data.candidates && data.candidates[0];
       if (!cand) {
@@ -382,8 +388,8 @@
       });
       out.thinking = thoughts.join('\n');
       var fr = str(cand.finishReason);
-      out.stop = out.calls.length ? 'tool_use' : fr === 'MAX_TOKENS' ? 'length' : REFUSAL_FINISH.test(fr) ? 'refusal' : (fr === 'STOP' || !fr) ? 'end' : 'other';
-      if (fr === 'MAX_TOKENS') out.stop = 'length';
+      out.stop = fr === 'MAX_TOKENS' ? 'length' : REFUSAL_FINISH.test(fr) ? 'refusal' :
+        out.calls.length ? 'tool_use' : (fr === 'STOP' || !fr) ? 'end' : 'other';
       out.malformed = /^(MALFORMED_FUNCTION_CALL|UNEXPECTED_TOOL_CALL)$/.test(fr);
       out.rawMessage = { role: 'model', parts: copy(parts) }; // thoughtSignature 跟着各自的 part 原样带回
       var g = data.usageMetadata || {};
@@ -396,7 +402,9 @@
         if (Array.isArray(data.content)) {
           var x = parseAnthropicBlocks(data.content);
           out.text = x.text; out.thinking = x.thinking; out.calls = x.calls.map(function(c) { return Object.assign({}, c, { nativeId: false }); });
-          out.stop = data.stop_reason === 'max_tokens' ? 'length' : out.calls.length ? 'tool_use' : 'end';
+          anthropicTermination(out, data, true);
+          out.refused = out.stop === 'refusal';
+          out.truncated = out.stop === 'length';
           return out;
         }
         throw failure('response-invalid', '回答缺 choices');

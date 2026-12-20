@@ -31,7 +31,7 @@
     meeting_office_private_purpose_required: '现有安排不涵盖本次私人外出。', meeting_office_leave_not_received: '有关许可尚未实际送达本人。', meeting_office_leave_destination_mismatch: '现有许可不涵盖本次目的地。', meeting_office_leave_time_unknown: '现有许可或行程的时间范围尚不明确。', meeting_office_leave_window_insufficient: '去程、停留与返回不能全部落在当前许可期限内。',
     meeting_office_return_location_mismatch: '当前许可要求返回的地点与本次安排不符。', meeting_office_return_arrangement_required: '本次活动尚未安排返回有关任所。', meeting_office_return_route_unknown: '尚无可核验的归任路线。',
     meeting_office_handoff_required: '本次外出所需的有限代办尚未有效成立。', meeting_office_handoff_not_received: '代办者尚未实际收到并接手必要交代。', meeting_office_handoff_scope_incomplete: '现有代办范围未覆盖本次离开影响的现场职责。', meeting_office_delegate_not_present: '代办者当前未在所需地点，不能承接现场职责。', meeting_office_delegate_unavailable: '代办者当前没有可用的履职时间。', meeting_office_delegate_duty_conflict: '本人现有代办职责与本次私人外出冲突。',
-    schedule_conflict_with_existing_travel: '本人的已有行程与这次安排冲突。', current_location_unknown: '本人的实际位置尚未明确，暂不能安排出发。', current_route_segment_unavailable: '后续路段当前不可通行，行程保留已走过的部分。', meeting_discussion_response_not_due: '现场问题已经提出，尚未到约定回应时点。'
+    schedule_conflict_with_existing_travel: '本人的已有行程与这次安排冲突。', current_location_unknown: '本人的实际位置尚未明确，暂不能安排出发。', current_route_segment_unavailable: '后续路段当前不可通行，行程保留已走过的部分。', meeting_discussion_response_not_due: '现场问题已经提出，尚未到约定回应时点。', meeting_response_not_yet_due: '现场问题已经提出，尚未到约定回应时点。', meeting_or_terms_changed: '约见条款或现场状态已有变化，请重新核对后选择。'
   });
   reasons.route_service_unavailable = '路线服务尚未就绪，事项保持等待。';
   var stages = { sent: '文书已递出', awaiting_response: '待本人答复', awaiting_third: '待本人决定是否接受引见',
@@ -43,6 +43,10 @@
   var choices = { respond: [['accept', '接受'], ['reject', '婉拒'], ['conditions', '提出条件'], ['defer', '延期答复']], depart: [['depart', '按当前安排启程']], reschedule: [['reschedule', '确认改期条款']],
     agree: [['accept', '同意当前条件'], ['reject', '不接受条件']], forward: [['send', '代为转达']], report: [['send', '传回实际答复']],
     confirm: [['send', '确认通书条件']], perform: [['deliver', '整理并交付清单']], question_answer: [['answer', '说明自己的理解'], ['uncertain', '说明尚未确认']], followup_response: [['answer', '回答这一次追问'], ['decline', '说明暂不再答'], ['defer', '稍后再答']], feedback: [['ack', '确认收到'], ['satisfied', '清单有帮助'], ['supplement', '请求补充材料']] };
+  var meetingDiscussionChoices = {
+    discuss: [['explain', '解释要点'], ['question', '先问对方理解'], ['counter', '提出不同看法']],
+    discuss_response: [['answer', '说明自己的理解'], ['uncertain', '说明尚未确认'], ['counter', '提出不同看法']]
+  };
   function D() { return NPC.DailyActivities; }
   function escape(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); }
   function player() { var found = (root.GM && root.GM.chars || []).filter(function (c) { return D().controlled(c); }); return found.length === 1 ? found[0] : null; }
@@ -100,8 +104,7 @@
       var options = choices[v.nextPhase] || [];
       if (v.kind === 'greeting' && v.nextPhase === 'respond') options = [['warm', '关切答复'], ['brief', '简短答复'], ['reject', '婉拒继续往来'], ['defer', '延期答复']];
       if (v.kind === 'meeting' && v.nextPhase === 'respond') options = [['accept', '接受约见'], ['reject', '婉拒约见'], ['defer', '建议改期']];
-      if (v.kind === 'meeting' && v.nextPhase === 'discuss') options = [['explain', '解释要点'], ['question', '先问对方理解'], ['counter', '提出不同看法']];
-      if (v.kind === 'meeting' && v.nextPhase === 'discuss_response') options = [['answer', '说明自己的理解'], ['uncertain', '说明尚未确认'], ['counter', '提出不同看法']];
+      if (v.kind === 'meeting' && Object.prototype.hasOwnProperty.call(meetingDiscussionChoices, v.nextPhase)) options = meetingDiscussionChoices[v.nextPhase];
       if (v.kind === 'consultation' && v.nextPhase === 'respond') options = [['accept', '接受请益'], ['brief', '只作简短切磋'], ['reject', '暂不方便'], ['defer', '改日再议']];
       if (v.kind === 'consultation' && v.nextPhase === 'perform') options = [['explain', '解释要点'], ['question', '先问对方理解'], ['counter', '提出不同看法']];
       if (v.kind === 'consultation' && v.nextPhase === 'question_answer') options = choices.question_answer;
@@ -188,5 +191,78 @@
     var item = panel && Array.from(panel.querySelectorAll('[data-daily-plan]')).find(function (el) { return el.dataset.dailyPlan === planId; });
     if (item) item.scrollIntoView({ block: 'center' });
   }
-  NPC.DailyUI = { render: render, open: open, letterCard: letterCard, close: function () { if (D()) D().revokeTickets(); } };
+  function meetingChoice(ownView) {
+    if (typeof ownView !== 'function' || !ownView() || !D() || !NPC.Meetings || typeof NPC.Meetings.pendingPlayerChoice !== 'function' || !NPC.ActionLedger) return null;
+    function readLive() {
+      if (!ownView()) return null;
+      var g = root.GM, actor = player();
+      if (!g || !actor) return null;
+      var pending = NPC.Meetings.pendingPlayerChoice();
+      if (!pending || String(pending.actorId) !== String(actor.id)) return null;
+      var plan = D().get(pending.planId);
+      var view = plan && D().view(plan, actor);
+      if (!view || view.kind !== 'meeting' || !view.meeting || !view.meeting.discussion) return null;
+      if (pending.phase !== view.nextPhase || !Object.prototype.hasOwnProperty.call(meetingDiscussionChoices, pending.phase)) return null;
+      var m = view.meeting, d = m.discussion;
+      var topicInfo = D().topicInfo && D().topicInfo(d.topicId);
+      var otherId = String(view.actorId) === String(actor.id) ? view.targetId : view.actorId;
+      return {
+        actor: actor, pending: pending, view: view,
+        topic: (topicInfo && topicInfo.title) || d.topicId || '当面请益',
+        question: d.question || (topicInfo && topicInfo.question) || '',
+        heard: d.heardContent || '',
+        place: m.locationName || m.locationId || '约定地点',
+        other: who(otherId),
+        stamp: [view.id, pending.phase, view.revision, view.termsVersion, m.status, d.status].join(':')
+      };
+    }
+    var initial = readLive();
+    if (!initial) return null;
+    var capturedGM = root.GM, capturedP = root.P, capturedGen = root._tmLoadGen || 0;
+    var capturedLease = NPC.ActionLedger.capture();
+    var phase = initial.pending.phase;
+    var consumed = false;
+    function isCurrent() {
+      if (consumed || !ownView()) return false;
+      if (root.GM !== capturedGM || root.P !== capturedP || (root._tmLoadGen || 0) !== capturedGen) return false;
+      if (!capturedLease || !NPC.ActionLedger.current(capturedLease)) return false;
+      var live = readLive();
+      return !!(live && live.stamp === initial.stamp && live.actor === initial.actor);
+    }
+    function submit(value) {
+      if (!isCurrent()) return { ok: false, outcome: 'expired', reason: 'stale_activity_button', message: reasons.stale_activity_button };
+      var allowed = meetingDiscussionChoices[phase].some(function (o) { return o[0] === value; });
+      if (!allowed) {
+        var reqReason = phase === 'discuss' ? 'meeting_discussion_choice_required' : 'meeting_discussion_response_required';
+        return { ok: false, outcome: 'blocked', reason: reqReason, message: reasons[reqReason] };
+      }
+      var token = D().ticket(initial.actor, { planId: initial.view.id, phase: phase });
+      if (!token) {
+        consumed = true;
+        return { ok: false, outcome: 'expired', reason: 'stale_activity_button', message: reasons.stale_activity_button };
+      }
+      var selection = phase === 'discuss' ? { exchangeChoice: value } : { response: value };
+      var receipt = D().submitHuman(token, selection);
+      var ok = !!(receipt && /^(submitted|completed)$/.test(receipt.outcome));
+      if (ok || (receipt && receipt.outcome === 'expired')) consumed = true;
+      if (ok && NPC.LocalAI && typeof NPC.LocalAI.wake === 'function') NPC.LocalAI.wake('response', receipt);
+      var msg = ok
+        ? '本次现场作答已提交；会面后续将按正式时间继续。'
+        : (receipt && receipt.positionName ? receipt.positionName + '：' : '') + (reasons[receipt && receipt.reason] || (/[^\x00-\x7f]/.test((receipt && receipt.reason) || '') ? receipt.reason : '当前现场约见状态已有变化，请重新核对。'));
+      return { ok: ok, outcome: (receipt && receipt.outcome) || 'blocked', reason: (receipt && receipt.reason) || '', message: msg, receipt: receipt };
+    }
+    return {
+      planId: initial.view.id,
+      phase: phase,
+      topic: initial.topic,
+      question: initial.question,
+      heard: initial.heard,
+      place: initial.place,
+      other: initial.other,
+      choices: meetingDiscussionChoices[phase].map(function (o) { return { value: o[0], label: o[1] }; }),
+      current: isCurrent,
+      submit: submit
+    };
+  }
+  NPC.DailyUI = { render: render, open: open, letterCard: letterCard, meetingChoice: meetingChoice, close: function () { if (D()) D().revokeTickets(); } };
 })(typeof window !== 'undefined' ? window : globalThis);

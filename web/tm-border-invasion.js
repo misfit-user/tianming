@@ -207,8 +207,21 @@
   }
 
   // ═══ 批四·外患演绎层（AI 主导·owner重批落地「入不入寇交敌国AI」·阈值 spawner 降兜底）═══
-  function _aiOn() {
-    try { return typeof global.callAI === 'function'; } catch (_) { return false; }
+  function _inferenceTier() {
+    return typeof global._useSecondaryTier === 'function' && global._useSecondaryTier() ? 'secondary' : undefined;
+  }
+  function _aiOn(tier) {
+    try {
+      if (typeof global.callAI !== 'function') return false;
+      var hasTierFn = typeof global._getAITier === 'function';
+      var hasPAi = !!(global.P && global.P.ai && typeof global.P.ai === 'object');
+      if (!hasTierFn && !hasPAi) return true;
+      var resolvedTier = arguments.length > 0 ? tier : _inferenceTier();
+      var cfg = hasTierFn ? global._getAITier(resolvedTier) : global.P.ai;
+      if (!cfg || typeof cfg !== 'object') return false;
+      return typeof cfg.key === 'string' && !!cfg.key.trim() &&
+        typeof cfg.url === 'string' && !!cfg.url.trim();
+    } catch (_) { return false; }
   }
   function _relevantEdicts(G, hostiles) {
     var names = hostiles.map(function (f) { return f.name; });
@@ -294,7 +307,9 @@
     return { applied: applied, blocked: blocked };
   }
   async function tickAI(G) {
-    if (!_aiOn() || !G) return null;
+    var tier = _inferenceTier();
+    if (!G || !_aiOn(tier)) return null;
+    var loadGen = typeof global._tmLoadGen === 'number' ? global._tmLoadGen : 0;
     var IB = global.IntegrationBridge;
     var leaves = (IB && typeof IB.getLeafDivisions === 'function' && G.adminHierarchy) ? (IB.getLeafDivisions(G.adminHierarchy, 'player') || []) : [];
     var hostiles = _hostilesOf(G);
@@ -327,7 +342,9 @@
     lines.push('【铁则】边备无警不得凭空入寇(引擎验)·兵额有顶·一国同时一军·师老无功或朝廷许以厚利可退可挟；索贡须报 silver 数(引擎 clamp 0-30万)。');
     lines.push('只返回 JSON：{"moves":[{"type":"...","fac":"","target":"","soldiers":0,"pretext":"","reason":"","terms":"","silver":0}]}');
     try {
-      var resp = await global.callAI(lines.join('\n'), 900, null, (typeof global._useSecondaryTier === 'function' && global._useSecondaryTier()) ? 'secondary' : undefined, { id: 'border-invasion-ai' });
+      var resp = await global.callAI(lines.join('\n'), 900, null, tier, { id: 'border-invasion-ai' });
+      if ((typeof global._tmLoadGen === 'number' ? global._tmLoadGen : 0) !== loadGen) return null;
+      if (global.GM && global.GM !== G) return null;
       var text = (resp && typeof resp === 'object') ? (resp.text || resp.content || '') : String(resp || '');
       var j = (typeof global.robustParseJSON === 'function') ? global.robustParseJSON(text) : JSON.parse(text);
       return _applyInvasionActions(G, j);

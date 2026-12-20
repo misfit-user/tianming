@@ -715,8 +715,43 @@ const refereeTrial = {
   cancel(ticket) { return !!ticket && rehearse()?.stop(ticket) === true; }
 };
 
+function pendingLocalMeeting(g = w.GM) {
+  if (!g || g !== w.GM || g.running !== true) return null;
+  if (perspective().previewing || rehearse()?.partition?.()) return null;
+  if (g._loadHydrationPending || w._tmActiveLoadTransaction || w._tmWorldRollbackActive) return null;
+  if (g.busy || g._endTurnBusy || g._endTurnCommitPending || g._clockMonthlyBusy) return null;
+  const cs = clock.state();
+  if (cs && cs.enabled && (cs.speed !== 0 || cs.busy || cs.settling)) return null;
+  const pending = w.TM?.NPC?.Meetings?.pendingPlayerChoice?.();
+  const actorId = String(g.playerCharacterId || (g.playerInfo && g.playerInfo.characterId) || '');
+  if (!pending || !actorId || String(pending.actorId) !== actorId) return null;
+  return pending;
+}
+const dailyMeeting = {
+  pending() {
+    return !!pendingLocalMeeting(w.GM);
+  },
+  offer() {
+    const g = w.GM;
+    if (!pendingLocalMeeting(g)) return null;
+    const epoch = officeReceiptEpoch;
+    const ownView = () => officeReceiptEpoch === epoch && !!pendingLocalMeeting(g);
+    const meeting = w.TM?.NPC?.DailyUI?.meetingChoice?.(ownView);
+    if (!meeting) return null;
+    return {
+      current: () => ownView() && meeting.current(),
+      meeting,
+      submit(value) {
+        const res = meeting.submit(value);
+        if (res && res.ok) bus.emit('game:changed', { what: 'daily-meeting', planId: meeting.planId });
+        return res;
+      }
+    };
+  }
+};
+
 export const game = {
-  boot, scenarios, newGame, advance, leave, saves, act, select, custody, refereeTrial, clock, config, edict, docket, letters, audience, offices, fiscal, court, army, guoshi, realm, social, archive, bio, mizhao, prison, endgame, fangzhi, yingzao, ceming, wenyuan, keju, gaizhi, turn, battle, keyi, wentian, gongwei, help, perspective, seat, standing, setViewAs, observe, stopObserving, possess, canPossess,
+  boot, scenarios, newGame, advance, leave, saves, act, select, custody, refereeTrial, dailyMeeting, clock, config, edict, docket, letters, audience, offices, fiscal, court, army, guoshi, realm, social, archive, bio, mizhao, prison, endgame, fangzhi, yingzao, ceming, wenyuan, keju, gaizhi, turn, battle, keyi, wentian, gongwei, help, perspective, seat, standing, setViewAs, observe, stopObserving, possess, canPossess,
   // 书案显隐时告知内核「是否在局中的案前」（内核的 Esc 暂停、Ctrl+S 案卷等快捷键据此生效）
   setSurface: setGameSurface,
   get viewAs() { return viewAs; },

@@ -6,7 +6,7 @@ const fixture=h.fixturePrefix('smoke-fiscal-ai-posting.js',"run('real central-lo
 const short='发太仓银五百万两赈济陕西';
 const known='从太仓拨银五百万两，赈济陕西布政使司。';
 function setup(text=short,legacy=true){
-  const c=fixture(legacy),G=c.GM;
+  const c=fixture(legacy,'两'),G=c.GM;
   Object.assign(G,{vars:{},letters:[],memorials:[],_capital:'京师',_edictTracker:[],edicts:[],activeDisasters:[{region:'陕西'},{region:'河南'}]});
   const region=G.adminHierarchy.player.divisions[0];
   region.name='陕西布政使司';region.disaster={active:true};
@@ -15,6 +15,7 @@ function setup(text=short,legacy=true){
   G.chars=[{id:'b',name:'孙传庭',alive:true,location:'商州',faction:'甲'}];
   c.P.playerInfo.factionName='甲';c.P.conf={};
   c.FiscalEngine.addToGuoku({money:19999000},'实测起始',G);
+  G.guoku.unit={money:'两',grain:'石',cloth:'匹'};
   let n=0,rng=0;
   c.Math=Object.create(Math);c.Math.random=()=>0.37+(++rng)/1000;
   Object.assign(c,{_$:id=>id==='edict-eco'?{value:text}:null,uid:()=>String(++n),recordPlayerDecision(){},addEB(){},_dbg(){},
@@ -100,7 +101,10 @@ tests.push({name:'三官方区划真源：原省名与简称均解析到真实 I
   for(const file of files){
     const data=JSON.parse(fs.readFileSync(path.join(dir,file),'utf8'));
     const region=data.adminHierarchy.player.divisions.find(x=>x.name==='陕西布政使司')||data.adminHierarchy.player.divisions[0];
-    const {c,G}=setup('发太仓银五百万两赈济'+(region.name==='陕西布政使司'?'陕西':region.name));
+    const unit=data.fiscalConfig.unit;
+    const original='发太仓'+(unit.money==='两'?'银':'钱')+'五百万'+unit.money+'赈济'+(region.name==='陕西布政使司'?'陕西':region.name);
+    const {c,G}=setup(original);
+    G.guoku.unit=unit;G.fiscalConfig={unit};
     G.adminHierarchy=data.adminHierarchy;delete G.fiscal;
     G.adminHierarchy.player.divisions.forEach(r=>c.FiscalEngine._ensureRegionFiscal(r,null));
     c._endTurn_collectInput();funds(G,5000000);assert.equal(G.transferOrders[0].toRegion,region.id);

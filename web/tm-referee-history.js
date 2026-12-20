@@ -478,14 +478,36 @@
       global.__newui?.game?.perspective?.()?.previewing===false&&
       !TM.Endturn?.SaveReconcile?.archiveWritesBlocked?.()&&g.playerCharacterId===actor&&g._campaignId===campaign&&
       g.turn===turn&&g._tmTime?.currentDay===today&&g.clock?.lastInferenceDay===day&&
-      g.clock.inferenceSeq===sequence&&g.clock.monthlySeq===month&&legacyCivilArchiveProof(g,today,prior,stateBoard)===proofs;
+      g.clock.inferenceSeq===sequence&&g.clock.monthlySeq===month;
     if(!current())return null;
-    const ok=await db.verifyConfiguredLegacyCivilArchive(parent.token,{sid:g.sid,campaignId:campaign,
+    const approved=await db.verifyConfiguredLegacyCivilArchive(parent.token,{sid:g.sid,campaignId:campaign,
       timeline:parent.timeline,turn,actor,today,day,sequence,month,proofs,recallSequence:prior,stateBoard},current);
-    if(!ok||!current())return null;
+    if(!approved?.length||!current())return null;
+    const vetted=new Set(approved);
+    const currentFacts=()=>current()?legacyCivilEntries(g,today,prior,stateBoard).filter(x=>vetted.has(x.proof)):[];
     const header=stateBoard?'【朝堂状态板·仍有效原政策】':previousOnly?'【前窗已核民生·仅作前情】':'【原档已核民生·只读】';
-    const read=()=>current()?header+view.map(x=>x.text).join(' ')+' 这些原政策仍在效，不是本次新指令，不另登记或记为今日新办。':'';
-    return Object.assign(read,{sequences:Object.freeze(view.map(x=>x.sequence))});
+    const format=facts=>facts.length?header+facts.map(x=>x.text).join(' ')+' 这些原政策仍在效，不是本次新指令，不另登记或记为今日新办。':'';
+    return Object.assign(()=>format(currentFacts()),{facts:currentFacts,format});
+  }
+  function civilRecallParts(board,ordinary,accept=()=>true){
+    const live=read=>{try{return read?.facts()||[];}catch(_){return [];}};
+    const marked=live(board),plain=live(ordinary),used=new Set(),parts=[];
+    function offer(reader,facts){
+      const fresh=facts.filter(r=>!used.has(r.sequence));
+      if(!fresh.length)return false;
+      const note=reader.format(fresh);
+      if(!accept(note))return false;
+      for(const r of fresh)used.add(r.sequence);
+      parts.push(note);
+      return true;
+    }
+    if(plain.every(x=>marked.some(b=>b.sequence===x.sequence))){
+      if(!offer(board,marked))offer(ordinary,plain);
+    }else{
+      offer(ordinary,plain);
+      offer(board,marked);
+    }
+    return parts;
   }
   const nativeDayIndex=(g,sequence)=>n=>n?.id==='referee-day-closeout:'+sequence||
     n?._refereeDayCloseout?.campaign===g?._campaignId&&n?._refereeDayCloseout?.sequence===sequence;
@@ -718,19 +740,19 @@
           const original=body.messages[i].content,anchor='=== state_board 结束 ===',position=original.indexOf(anchor),
             at=position<0?0:position+anchor.length;
           let included=[],payload=null;
-          // Never let a labelled board note replace additional valid
-          // ordinary policies. Prefer it only when it covers the same lane.
-          const boardCovers=civilRead?.sequences.every(s=>boardRead?.sequences.includes(s))!==false;
-          const policies=boardCovers?[boardRead,civilRead]:[civilRead,boardRead];
-          for(const readers of [[schoolRead],policies,[threadRead]])for(const read of readers){
-            let note;
-            try{note=typeof read==='function'?read():null;}catch(_){continue;}
-            if(!note)continue;
+          const optional=read=>{try{return read?.();}catch(_){return null;}};
+          const append=note=>{
+            if(!note)return false;
             const next=included.concat(note),messages=body.messages.slice();
             messages[i]={...messages[i],content:original.slice(0,at)+'\n'+next.join('\n')+'\n'+original.slice(at)};
             const candidate={...body,messages};
-            if(fits(candidate)){included=next;payload=JSON.stringify(candidate);break;}
-          }
+            if(!fits(candidate))return false;
+            included=next;payload=JSON.stringify(candidate);
+            return true;
+          };
+          append(optional(schoolRead));
+          civilRecallParts(boardRead,civilRead,append);
+          append(optional(threadRead));
           return payload;
         }catch(_){return null;}
       };
@@ -1393,6 +1415,6 @@
       global.TM.PoliticalActions?.hasRefereeCustody(p))out.add(p.sourceId+':0');
     return out;
   }
-  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,stripNativeAnnalProofs,hasConfiguredQuotaProof,withdrawConfiguredQuotaProofs,isCourierReply,isCourierReplyCue,restrictedActions,privateAnnal,stagePersonal,personalRetained,readPersonal,sourceIsUnrestricted,checkedOfficePerson,stageNativeCivilAnnal,nativeCivilAnnalRetained,readNativeCivilAnnals,stageNativeOfficeAnnal,retainedNativeOfficeAnnal,readNativeOfficeAnnals,hasLegacyCivilRecall,legacyCivilArchiveProof,archivePolicyChoice,agedPolicyWitness,prepareLegacyCivilRecall,hasNativeMonthRecap,nativeMonthRecapRows,fileNativeDayBody,nativeDayBodyRetained,readNativeDayBodies,prepareNativeMonthRecap,hasPendingReliefRecap,preparePendingReliefRecap,hasOpenReliefThreads,prepareOpenReliefThreads,ordinaryRecallWire,collectNativeSalary,nativeSalaryOffer,stageNativeSalary,retainedNativeSalary,readNativeSalaryAnnals,collectNativeCentralMonth,nativeCentralOffer,stageNativeCentralMonth,retainedNativeCentralMonth,readNativeCentralMonths,collectNativeLandLevy,readNativeLandLevy,collectNativeMintMonth,captureNativeMintCredit,nativeMintOffer,
+  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,stripNativeAnnalProofs,hasConfiguredQuotaProof,withdrawConfiguredQuotaProofs,isCourierReply,isCourierReplyCue,restrictedActions,privateAnnal,stagePersonal,personalRetained,readPersonal,sourceIsUnrestricted,checkedOfficePerson,stageNativeCivilAnnal,nativeCivilAnnalRetained,readNativeCivilAnnals,stageNativeOfficeAnnal,retainedNativeOfficeAnnal,readNativeOfficeAnnals,hasLegacyCivilRecall,legacyCivilArchiveProof,archivePolicyChoice,agedPolicyWitness,prepareLegacyCivilRecall,civilRecallParts,hasNativeMonthRecap,nativeMonthRecapRows,fileNativeDayBody,nativeDayBodyRetained,readNativeDayBodies,prepareNativeMonthRecap,hasPendingReliefRecap,preparePendingReliefRecap,hasOpenReliefThreads,prepareOpenReliefThreads,ordinaryRecallWire,collectNativeSalary,nativeSalaryOffer,stageNativeSalary,retainedNativeSalary,readNativeSalaryAnnals,collectNativeCentralMonth,nativeCentralOffer,stageNativeCentralMonth,retainedNativeCentralMonth,readNativeCentralMonths,collectNativeLandLevy,readNativeLandLevy,collectNativeMintMonth,captureNativeMintCredit,nativeMintOffer,
     stageNativeMintMonth,retainedNativeMintMonth,readNativeMintMonths};
 })(typeof window!=='undefined'?window:globalThis);

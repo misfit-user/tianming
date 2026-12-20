@@ -1414,8 +1414,9 @@
         // Both optional readers recheck the real primary/mirror. A failed
         // reader omits its own past facts without vetoing this window.
         const ready=await Promise.all([
-          history.prepareLegacyCivilRecall(ref.g,true,true).catch(()=>null)
-            .then(board=>board||history.prepareLegacyCivilRecall(ref.g,true).catch(()=>null)),
+          Promise.all([history.prepareLegacyCivilRecall(ref.g,true,true).catch(()=>null),
+            history.prepareLegacyCivilRecall(ref.g,true).catch(()=>null)])
+            .then(([board,civil])=>()=>history.civilRecallParts(board,civil).join('\n')),
           history.prepareNativeMonthRecap(ref.g).catch(()=>null),
           history.prepareOpenReliefThreads(ref.g).catch(()=>null)
             .then(thread=>thread||history.preparePendingReliefRecap(ref.g).catch(()=>null))

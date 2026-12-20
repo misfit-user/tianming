@@ -1979,19 +1979,22 @@ var TM_SaveDB = (function() {
   async function verifyConfiguredLegacyCivilArchive(token,origin,live) {
     const source=_configuredReadSources.get(token);
     if(!source||!origin||typeof live!=='function'||!_archiveMutationAllowed()||
-       source.campaign!==origin.campaignId||source.turn!==origin.turn||source.timeline!==origin.timeline)return false;
+       source.campaign!==origin.campaignId||source.turn!==origin.turn||source.timeline!==origin.timeline)return [];
     try{
       const pair=await _observeConfiguredPair(origin,live,'configured-legacy-civil-source'),c=pair?.clock;
       if(!c||c.timeline!==origin.timeline||c.turn!==origin.turn||c.actor!==origin.actor||
          c.day!==origin.day||c.lastInferenceDay!==c.day||c.inferenceSeq!==origin.sequence||c.monthlySeq!==origin.month||
-         !_configuredRowMatches(source.witness,pair.slot,'slot_0'))return false;
-      const seal=pair.slot._configuredDaySeal,history=globalThis.TM?.Referee?.PublicHistory;
+         !_configuredRowMatches(source.witness,pair.slot,'slot_0'))return [];
+      const seal=pair.slot._configuredDaySeal,history=globalThis.TM?.Referee?.PublicHistory,requested=JSON.parse(origin.proofs);
       if(!seal||JSON.stringify(seal)!==JSON.stringify(pair.mirror._configuredDaySeal)||
-         seal.sequence!==origin.sequence||seal.to!==origin.day||origin.proofs==='[]'||
-         origin.recallSequence!==undefined&&origin.recallSequence!==c.inferenceSeq||
-         history?.legacyCivilArchiveProof?.(pair.state.GM,origin.today,origin.recallSequence,origin.stateBoard===true,true)!==origin.proofs)return false;
-      return await _configuredPairStill(pair,live,'configured-legacy-civil-final');
-    }catch(_){return false;}
+         seal.sequence!==origin.sequence||seal.to!==origin.day||!Array.isArray(requested)||!requested.length||requested.length>2||
+         origin.recallSequence!==undefined&&origin.recallSequence!==c.inferenceSeq)return [];
+      // A still-current archive can prove independent originals separately.
+      // The same untouched physical pair is required even for one fact.
+      const verified=JSON.parse(history?.legacyCivilArchiveProof?.(pair.state.GM,origin.today,origin.recallSequence,origin.stateBoard===true,true)||'[]');
+      const approved=verified.filter(proof=>requested.includes(proof));
+      return approved.length&&await _configuredPairStill(pair,live,'configured-legacy-civil-final')?approved:[];
+    }catch(_){return [];}
   }
 
   // Optional old facts come from the same currently held native archive,

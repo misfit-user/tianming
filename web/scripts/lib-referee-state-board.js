@@ -40,7 +40,7 @@ async function verify({c,mode,edict,original,open,desk,label,read,setJudge,obser
       let exercised=false;
       db.verifyConfiguredLegacyCivilArchive=async function(token,origin,live){
         const ok=await verify.call(this,token,origin,live);
-        if(origin.stateBoard===true&&ok){
+        if(origin.stateBoard===true&&ok?.length){
           exercised=true;c.GM.qijuHistory.find(r=>r._edictRef===edict).accessPolicy='ruler';
         }
         return ok;

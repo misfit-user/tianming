@@ -1207,6 +1207,109 @@ async function ordinaryCivilRecall(c,mode,source,{read,disk,offlineAsset,checkOu
  assert(!old.notices.some(([event])=>event==='game:advanced'));
  console.log('PASS real ordinary SC1 includes only a still-authorized audited civil fact',mode);
 }
+async function ordinaryDualCivilRecall(c,mode,tax,{read,disk,offlineAsset,checkOutward,desk,open,label,setJudge,setWireObserver}){
+ const K=c.TM.Clock,scenario=c.GM.sid,test=mode.split('-legacy-two-')[1],
+   configured=test.startsWith('configured-'),kind=test.replace(/^configured-/,'');
+ assert((await K.stepDay(c.GM,{silent:true,hasKey:false})).ok);
+ tax.form.value='甲州开春市三日，岁入加一成。';
+ tax.E.applyPolished(tax.form.value,'replace');tax.E.clearDraft();tax.form.value='';
+ const market=c.GM.edicts.at(-1).id;assert.notEqual(market,tax.e.id);
+ const matter='p/1/region/day-market',moves=[['inspectDaySpringMarket',{matter}],['openDaySpringMarket',{matter}],
+   ...c.TM.Referee.Intake.dayFacets.map((_,i)=>['closeMatter',{matter:'p/1/facet/day-'+i,account:'本面只核日窗，不追加政务事实'}])];
+ let n=0,receipt;
+ const verdict=(text='',toolCalls=[])=>({ok:true,text,assistant:{role:'assistant',text,toolCalls}});
+ setJudge((packet,opts)=>{
+   if(opts.id==='referee-clock-market-audit'){
+     const checked=JSON.parse(packet.messages[0].text);receipt=checked.receipt;
+     assert.equal(checked.ledger.startDay,2);assert.equal(checked.ledger.endDay,5);
+     return verdict(JSON.stringify({accept:true,receipt}));
+   }
+   if(opts.id==='referee-chronicle')return verdict(JSON.stringify({order:[receipt],style:'annal'}));
+   const move=moves[n++];
+   return move?verdict('',[{id:'dual-native-market-'+n,name:move[0],input:move[1]}]):verdict();
+ });
+ const page=open();assert(desk.select(page,label));await desk.click(page,label);
+ const posted=await read();assert.deepEqual(posted[0].gameState,posted[1].gameState);
+ const sealed=posted[1].gameState.GM;
+ assert.deepEqual([sealed.sid,sealed.turn,sealed._tmTime.currentDay,sealed.clock.inferenceSeq],[scenario,1,2,2]);
+ assert.equal(sealed._stateBoard._refereeNative.length,2);
+ assert.equal(sealed.fiscalConfig.taxPolicies.length,1);assert.equal(sealed._nativeMarketReceipts.length,1);
+ assert(await c.SaveManager.loadFromSlot(0));
+ const g=c.GM;assert((await K.stepDay(g,{silent:true,hasKey:false})).ok);
+ const hide=id=>{g.qijuHistory.find(q=>q._edictRef===id).accessPolicy='ruler';};
+ if(kind==='before-tax')hide(tax.e.id);
+ if(kind==='mirror'){
+   const mirror=(await read())[0],changed=structuredClone(mirror.gameState);
+   changed.GM.fiscalConfig.taxPolicies[0].endDay++;
+   assert(await disk.api.save('autosave',changed,{turn:mirror.turn,type:'auto',campaignId:mirror.campaignId,timelineId:mirror.timelineId}));
+ }
+ const physical=(await read()).slice(0,2),old=openNormalDesk(c);
+ c.__newui={game:{perspective:old.perspective}};
+ let timed=false;
+ const db=c.TM_SaveDB,verify=db.verifyConfiguredLegacyCivilArchive;
+ db.verifyConfiguredLegacyCivilArchive=async function(token,origin,live){
+   const ok=await verify.call(this,token,origin,live);
+   if(!origin.stateBoard&&(Array.isArray(ok)?ok.length:ok)&&!timed&&kind.startsWith('late-')){
+     timed=true;
+     if(kind!=='late-market')hide(tax.e.id);
+     if(kind!=='late-tax')hide(market);
+   }
+   return ok;
+ };
+ const probe='普通状态盘传输标记',taxText='依原旨登记田赋全免',marketText='依原旨登记三日春市',
+   seen=[],count=wire=>[wire.split(taxText).length-1,wire.split(marketText).length-1];
+ if(configured){
+   setWireObserver((body,wire)=>{
+     const first=body.tools?.length&&!body.messages.some(m=>m.role==='assistant'||m.role==='tool'||m.content?.includes('【本窗续核】'));
+     if(first)seen.push(count(wire));
+     else assert.deepEqual(count(wire),[0,0],'prior proof never gets copied to continuation or historian');
+   });
+   setJudge(configuredDayJudge(c,2,3,'',1));
+   const note=open();assert(desk.select(note,label));await desk.click(note,label);
+   assert(timed);assert.deepEqual(seen,kind==='late-market'?[[1,0]]:[[0,1]]);
+   const after=await read();assert.deepEqual(after[0].gameState,after[1].gameState);
+   const saved=after[1].gameState.GM;
+   assert.deepEqual([saved.turn,saved._tmTime.currentDay,saved.clock.inferenceSeq],[1,3,3]);
+   assert.equal(saved.fiscalConfig.taxPolicies.length,1);assert.equal(saved._nativeMarketReceipts.length,1);
+   const currentMemo=saved._aiMemory.find(n=>n?._refereeDayCloseout?.sequence===3);
+   assert.deepEqual(count(JSON.stringify(currentMemo)),[0,0]);
+   return console.log('PASS configured native first wire reads the remaining independently sourced original once, then completes',mode);
+ }
+ c.P.ai={key:'fixture-only',url:'http://localhost/never-called',model:'gpt-4o-mini',stream_sc1:false};
+ Object.assign(c.P.conf,{agentModeEnabled:false,analysisDepth:'lite'});
+ c._runPreSubmitPartyClassCalibration=async()=>{};
+ g._stateBoard={...g._stateBoard,turn:g.turn-1,mood:probe};
+ if(kind==='budget-fallback'){
+   const api=c.TM.Endturn.AI.subcalls,measure=api.measureSc1Request;
+   api.measureSc1Request=(body,...args)=>{
+     const size=measure(body,...args);
+     return JSON.stringify(body.messages).includes('朝堂状态板·仍有效原政策')?{...size,ok:false}:size;
+   };
+ }
+ c.fetch=async(url,req)=>{
+   const asset=offlineAsset(url,req);if(asset)return asset;
+   if(!String(url).startsWith('http://localhost/never-called')){
+     checkOutward(url);throw Object.assign(Error('unexpected outward packet'),{name:'AbortError',code:'AI_ABORTED'});
+   }
+   const wire=JSON.stringify(JSON.parse(req.body).messages);
+   if(wire.includes(probe)){
+     seen.push(count(wire));
+     assert(!wire.includes(tax.e.id)&&!wire.includes(market)&&!wire.includes('_refereeNative'));
+     if(kind==='budget-fallback')assert(wire.includes('原档已核民生·只读')&&!wire.includes('朝堂状态板·仍有效原政策'));
+     if(kind==='retry-tax'&&seen.length===1){hide(tax.e.id);return new Response('fixed local retry',{status:503});}
+   }
+   throw Object.assign(Error('stop after actual normal SC1 handoff'),{name:'AbortError',code:'AI_ABORTED'});
+ };
+ await old.normalAdvance({court:false});
+ assert.equal(timed,kind.startsWith('late-'),'invoke the actual verified-read timing hook');
+ const want={positive:[[1,1]],'budget-fallback':[[1,1]],'late-tax':[[0,1]],'late-market':[[1,0]],'late-both':[[0,0]],
+   'before-tax':[[0,1]],'retry-tax':[[1,1],[0,1]],mirror:[[0,0]]};
+ assert.deepEqual(seen,want[kind],'actual SC1 treats two independently sourced original policies independently');
+ assert.deepEqual((await read()).slice(0,2),physical,'the two last committed originals remain unchanged');
+ assert.equal(g.fiscalConfig.taxPolicies.length,1);assert.equal(g._nativeMarketReceipts.length,1);
+ assert(!old.notices.some(([event])=>event==='game:advanced'));
+ console.log('PASS actual ordinary SC1 preserves the still-authorized one of two true independently checked policies',mode);
+}
 async function ordinaryBoardCleanup(c,mode,tax,{read,unexpected,open,label,setJudge}){
  const g=c.GM,R=c.TM.Referee,K=c.TM.Clock;
  const legacy=mode.endsWith('-classic'),agent=mode.endsWith('-agent');
@@ -6261,6 +6364,11 @@ async function run(mode){
    }
    if(mode.startsWith('tax-state-board-legacy-')){
      assert.equal(G._stateBoard._refereeNative[0].edict,tax.e.id);
+     if(mode.includes('-legacy-two-')){
+       await ordinaryDualCivilRecall(c,mode,tax,{read,disk,offlineAsset,checkOutward:()=>unexpected++,desk,open,label,
+         setJudge:f=>judge=f,setWireObserver:f=>observeCivilWire=f});
+       assert.equal(unexpected,0);return;
+     }
      if(mode.includes('-closeout-'))return ordinaryBoardCleanup(c,mode,tax,{read,unexpected:()=>unexpected,open,label,setJudge:f=>judge=f});
      await ordinaryCivilRecall(c,mode,tax,{read,disk,offlineAsset,checkOutward:()=>unexpected++,stateBoard:true});
      assert.equal(unexpected,0);return;

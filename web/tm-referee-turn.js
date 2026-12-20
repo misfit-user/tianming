@@ -1676,8 +1676,11 @@
       phase.openReliefThread=scope.openReliefThread?'recorded':'unavailable';
     }
     if(compilation){
+      const bookBefore=ref.g._refereeDayBodies;
       scope.nativeDayBody=R.PublicHistory.fileNativeDayBody(ref.g,scope.note);
       if(!scope.nativeDayBody)phase.annalReceiptOnly=true;
+      else if(strictPerson)scope.strictOfficeFolio={mode:historicalMode,personCheck,
+        bookBefore,bookAfter:JSON.stringify(ref.g._refereeDayBodies)};
     }
     beforeWire();
   }
@@ -1976,6 +1979,22 @@
     if(!R.PublicHistory?.stagePersonal)throw message('REFEREE_RESULT_INVALID','本人收件年谱原写口未装载');
     a.personalAnnal=R.PublicHistory.stagePersonal(ref.g,ref.actor,ref.turn);
   }
+  // Only the optional full office folio may be withdrawn. The real
+  // appointment, proof and five-face closeout are not undone or rerun.
+  function omitRejectedOfficeFolio(ctx){
+    const ref=current(ctx,true),day=clockTurns.get(ctx),saved=day?.strictOfficeFolio;
+    if(!saved||!day.officeFolioRejected||day.phase!=='verified'||!day.nativeDayBody||
+       !matchesDayNote(ref.g,day.note)||JSON.stringify(ref.g._refereeDayBodies)!==saved.bookAfter||
+       !R.PublicHistory.nativeDayBodyRetained(ref.g,day.nativeDayBody))return false;
+    const {compilation,...memo}=day.note._refereeDayCloseout;
+    const note=Object.freeze({...day.note,_refereeDayCloseout:Object.freeze(memo)});
+    ref.g._aiMemory=ref.g._aiMemory.map(row=>row?.id===day.note.id?note:row);
+    if(saved.bookBefore===undefined)delete ref.g._refereeDayBodies;
+    else ref.g._refereeDayBodies=saved.bookBefore;
+    day.note=note;delete day.nativeDayBody;delete day.strictOfficeFolio;
+    ref.configured.clockPhase.annalReceiptOnly=true;
+    return true;
+  }
   function assertCommit(ctx,canonical) {
     const ref = current(ctx,true), a=attested(ctx);
     if(ref.configured?.clockWindow){
@@ -2068,6 +2087,17 @@
          !R.PublicHistory.retainedNativeOfficeAnnal(ref.g,day.officeAnnal,canonical)||
          global._offDayCivilAppointmentRetained?.(ref.g,ref.configured.dayOffice,ref.configured.clockPhase.officeProof,canonical)!==true))
         throw message('REFEREE_SOURCE_CHANGED','原文职实名任期、回执或已核后果封盘前改变，未提交。');
+      if(canonical&&day.strictOfficeFolio){
+        const s=day.strictOfficeFolio,phase=ref.configured.clockPhase,expected=JSON.stringify(s.personCheck);
+        const matches=world=>{
+          try{return JSON.stringify(R.PublicHistory.checkedOfficePerson(world,ref.configured.dayOffice,
+            phase.officeProof,s.personCheck.day,ref.g))===expected;}catch(_){return false;}
+        };
+        if(day.officeFolioRejected||s.mode!==global.P?.conf?.gameMode||!matches(ref.g)||!matches(canonical)){
+          day.officeFolioRejected=true;
+          throw message('REFEREE_OPTIONAL_OFFICE_FOLIO','严史原依据封盘前失去可核性，只封原任与短记。');
+        }
+      }
       if(ref.configured.dayQuota){
         const p=ref.configured.clockPhase.quotaProof;
         const retained=g=>{
@@ -2171,6 +2201,6 @@
     return start({signal},port);
   }
   R.LessonLimit=Object.freeze({key:lessonPref,def:lessonDefault,max:lessonMax,parse:parseLessonLimit,request:lessonLimitRequest,read:lessonLimit,set:setLessonLimit,room:lessonRoom});
-  R.Turn = {start:options=>start(options),startOffline,constructedFreshDay,configuredRequest,configuredStart,configuredTransportRoute,configuredLocalSupplements,configuredHistorySettlement,configuredProviderStop,supplementEpoch,takeConfiguredRestoration,readiness,originalCouncilGate,claim, bind, isTrial, current, run, runConfiguredClock, mainResult, publicRefs, storyUncompiled, dispatchId, ownsOriginalCourier, holdsUnverifiedCourier, settleOriginalCourier, settleOriginalRecall, openCourierReplyCues, takeCourierReplyCue, settleCourierReply, takeCourierReplyLanding, settleOriginalReviewDeadlines, applyLocalRejection, stagePersonalAnnals, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicMemoAudit, configuredQuotaAnnals, publicReviewFacts, publicReviewFollowUps, playerCaseRulings, publicCarryEvidence, publicFailureRows, publicFailureFacts,
+  R.Turn = {start:options=>start(options),startOffline,constructedFreshDay,configuredRequest,configuredStart,configuredTransportRoute,configuredLocalSupplements,configuredHistorySettlement,configuredProviderStop,supplementEpoch,takeConfiguredRestoration,readiness,originalCouncilGate,claim, bind, isTrial, current, run, runConfiguredClock, mainResult, publicRefs, storyUncompiled, dispatchId, ownsOriginalCourier, holdsUnverifiedCourier, settleOriginalCourier, settleOriginalRecall, openCourierReplyCues, takeCourierReplyCue, settleCourierReply, takeCourierReplyLanding, settleOriginalReviewDeadlines, applyLocalRejection, stagePersonalAnnals, assertCommit, omitRejectedOfficeFolio, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicMemoAudit, configuredQuotaAnnals, publicReviewFacts, publicReviewFollowUps, playerCaseRulings, publicCarryEvidence, publicFailureRows, publicFailureFacts,
     captureDrafts, restoreDraftFields, assertNoDrafts};
 })(typeof window !== 'undefined' ? window : globalThis);

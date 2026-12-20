@@ -333,16 +333,45 @@ function _endTurn_saveSnapshot(ctx) {
         ...(ctx.meta.transaction?.configuredSaveFence ?
           { configuredFence:{token:ctx.meta.transaction.configuredSaveFence,click:_endturnSavePreId} } : {})
       };
-      var _writeOk;
-      try {
-        _writeOk = await TM_SaveDB.saveManyAtomic([
-          { id: 'autosave', gameState: _autoState, canonicalPayload: _canonicalPayload, meta: _autoMeta },
-          { id: 'slot_0', gameState: _autoState, canonicalPayload: _canonicalPayload, meta: _autoMeta }
-        ], Object.assign({ transactionId: String(ctx.meta.transactionId || '') }, _autoWriteOptions));
-      } catch (error) {
-        var receipt = TM_SaveDB.turnWriteFailure?.(error, _autoWriteOptions.writeGuard);
-        if (receipt?.stage === 'canonical-save' && ctx.meta.transaction) ctx.meta.transaction.turnStorageFailure = { error: error, receipt: receipt };
-        throw error;
+      var _writeOk, _retriedOfficeFolio=false;
+      for(;;){
+        var _writeError=null, _writeFailure=null;
+        try {
+          _writeOk = await TM_SaveDB.saveManyAtomic([
+            { id: 'autosave', gameState: _autoState, canonicalPayload: _canonicalPayload, meta: _autoMeta },
+            { id: 'slot_0', gameState: _autoState, canonicalPayload: _canonicalPayload, meta: _autoMeta }
+          ], Object.assign({ transactionId: String(ctx.meta.transactionId || '') }, _autoWriteOptions));
+        } catch (error) {
+          _writeError=error;
+          _writeFailure=TM_SaveDB.turnWriteFailure?.(error,_autoWriteOptions.writeGuard);
+        }
+        // The real canonical storage guard can notice the optional source
+        // change even after compression, including the last native CAS.
+        // Repack the same day once only after no write or an attested abort.
+        var _officeNoWrite=_writeError?_writeFailure?.stage==='canonical-save'&&
+          _writeFailure.outcome==='aborted'&&_writeFailure.reason==='referee-write-lease':_writeOk===false;
+        if(!_canonicalCommitted&&!_retriedOfficeFolio&&_officeNoWrite&&!ctx.meta.stagedTurnData&&
+           typeof TM_SaveDB.createCanonicalPayload==='function'&&
+           ctx.meta.transaction?.refereeConfiguredClock&&_endturnSaveStillCurrent()&&
+           ctx.meta.refereePreWriteError?.code==='REFEREE_OPTIONAL_OFFICE_FOLIO'&&
+           TM.Referee.Turn.omitRejectedOfficeFolio(ctx)){
+          _retriedOfficeFolio=true;
+          delete ctx.meta.refereePreWriteError;
+          _autoState=_buildSaveState({format:'idb',detach:true,gm:_endturnSaveGM,p:_endturnSaveP});
+          _canonicalPayload=await TM_SaveDB.createCanonicalPayload(_autoState,_canonicalIdentity);
+          if (_captureSession){
+            _captureSession.finalCanonicalState=_autoState;
+            _captureSession.finalPayload=_canonicalPayload;
+          }
+          ctx.meta.canonicalWorldPayload=_canonicalPayload;
+          continue;
+        }
+        if(_writeError){
+          if(_writeFailure?.stage==='canonical-save'&&ctx.meta.transaction)
+            ctx.meta.transaction.turnStorageFailure={error:_writeError,receipt:_writeFailure};
+          throw _writeError;
+        }
+        break;
       }
       if (_writeOk !== true && !_canonicalCommitted) throw ctx.meta.refereePreWriteError || new Error('canonical 回合存档未原子落库');
       if (!_canonicalCommitted) _acceptCommit({ state: 'committed', transactionId: String(ctx.meta.transactionId || ''), slots: ['autosave', 'slot_0'].map(function(id) {

@@ -322,10 +322,12 @@
   // Capture an authorized as-at claim, not a match on free prose, a
   // place mentioned in a travel order, or an inference from a missing flag.
   // Unknown at least one of the five dimensions means no strict folio.
-  function checkedOfficePerson(g,offer,proof,day){
-    const TM=global.TM,seat=R.Pending.playerSeat(g);
-    if(g!==global.GM||seat?.ruler!==true||!Number.isSafeInteger(day)||TM.SimTime?.now?.(g)!==day)return null;
-    const source=global._offDayOfficeHistorianSource?.(g,offer,proof),a=source?.actor,p=source?.office;
+  function checkedOfficePerson(g,offer,proof,day,live=g){
+    const TM=global.TM,seat=R.Pending.playerSeat(live);
+    if(!g||live!==global.GM||seat?.ruler!==true||g.playerCharacterId!==seat.a.id||
+       g.sid!==live.sid||g._campaignId!==live._campaignId||g._timelineId!==live._timelineId||
+       !Number.isSafeInteger(day)||TM.SimTime?.now?.(g)!==day)return null;
+    const source=global._offDayOfficeHistorianSource?.(live,offer,proof,g===live?undefined:g),a=source?.actor,p=source?.office;
     const label=v=>typeof v==='string'&&v===v.trim()&&v.length>0&&v.length<=72&&!/[\r\n]/.test(v);
     if(!a?.id||a!==one(g.chars,x=>x?.id===a.id)||!p||p.id!==source.officeId||
        !label(a.name)||a.name!==source.name||!label(source.department)||!label(source.officeName)||
@@ -1142,7 +1144,12 @@
         _incomingProposals:f._incomingProposals.map(p=>{
           if(!sealedDiplomacy(p))return p;
           const {_nativeFirstDiplomaticProposal,_nativeDiplomaticDeferral,...original}=p;
-          return original;
+          if(!_nativeFirstDiplomaticProposal||!Array.isArray(original.messages))return original;
+          // A portable copy has no native authority. The classification
+          // must survive, or a later ordinary send could deliver this copy.
+          const native=global.TM?.FactionDiplomacy?.usesNativeEnvelope;
+          return {...original,messages:original.messages.map((m,i)=>
+            (native?native(p,m):i===0&&m?.kind==='proposal')?{...m,_nativeDiplomaticOnly:true}:m)};
         })}:f)};
     }
     const events=out?.triggeredHistoryEvents,council=events?.rh_che_jia_nanxing;

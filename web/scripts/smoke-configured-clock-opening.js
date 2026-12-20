@@ -1594,17 +1594,20 @@ function authoredSongCouncil(withPetition=false,withReference=false){
    rigidHistoryEvents:[officialSongEvent(),...(withReference?[reference,prior]:[])]
  };
 }
-function diplomaticNativePocket(){
+function diplomaticNativePocket(mode){
  const powers={diplomacy:true,treatySign:true};
  const office=(id,name,actor)=>({id:id+'-court',name:name+'礼曹',positions:[
-   {id:id+'-seat',name:'通问使',holderId:actor,holder:actor==='player'?'本位':'外方通问使',establishedCount:1,powers}
+   {id:id+'-seat',name:'通问使',holderId:actor,holder:actor==='player'?'本位':actor==='diplomatic-author'?'外方通问使':'外方别任通问使',establishedCount:1,powers}
  ]});
+ const another=mode.includes('-notice-two-');
  return {
   playerInfo:{characterId:'player',characterName:'本位',factionName:'甲方',factionId:'fa',playerRole:'文臣'},
   characters:[{id:'player',name:'本位',isPlayer:true,faction:'甲方',factionId:'fa',alive:true,location:'甲方京师'},
-   {id:'diplomatic-author',name:'外方通问使',alive:true,faction:'乙方',factionId:'fb',location:'乙方治所'}],
+   {id:'diplomatic-author',name:'外方通问使',alive:true,faction:'乙方',factionId:'fb',location:'乙方治所'},
+   ...(another?[{id:'a-second-envoy',name:'外方别任通问使',alive:true,faction:'乙方',factionId:'fb',location:'乙方治所'}]:[])],
   factions:[{id:'fa',name:'甲方',isPlayer:true,officeTree:[office('local','甲方','player')]},
-   {id:'fb',name:'乙方',officeTree:[office('external','乙方','diplomatic-author')]}]
+   {id:'fb',name:'乙方',officeTree:[office('external','乙方','diplomatic-author'),
+     ...(another?[office('external-second','乙方','a-second-envoy')]:[])]}]
  };
 }
 async function nativeDiplomaticArrival(c,mode,read,unexpected){
@@ -1615,13 +1618,25 @@ async function nativeDiplomaticArrival(c,mode,read,unexpected){
    org=id=>B.resolve('organization',{id});
  assert(B.authority(author(),{organizationId:'fb',actingPositionId:'external-seat'},'diplomacy.negotiate'));
  assert(B.authority(recipient(),{organizationId:'fa',actingPositionId:'local-seat'},'diplomacy.decide'));
+ const another=mode.includes('-notice-two-'),flush=mode.includes('-flush-');
+ if(another){
+   const alternate=B.resolve('character',{id:'a-second-envoy'});
+   assert(alternate.id.localeCompare(author().id)<0);
+   assert(B.authority(alternate,{organizationId:'fb',actingPositionId:'external-second-seat'},'diplomacy.negotiate'));
+ }
  const terms='互通书札，议定互不侵犯，不附任何钱粮交付。';
  const sent=D.recordProposals(org('fb'),[{type:'nonaggression',toFactionId:'fa',recipientId:'player',terms,
    ...(mode.endsWith('-notice-expired')?{durationTurns:1}:{})}],g.turn,
    {binding:B.bind(org('fb'),author().id,{actingPositionId:'external-seat',sourceId:'authored-native-diplomatic-letter'})});
  assert.equal(sent.recorded,1,JSON.stringify(sent));const id=sent.results[0].proposalId;
  const deferred=mode.includes('-defer'),playingAudience=mode.includes('-audience'),alternate='第二件正式文书，约定先互通来函，条目另议。';
- let second;
+ let second,old;
+ if(flush){
+   const control=D.recordProposals(org('fb'),[{type:'alliance',toFactionId:'fa',recipientId:'player',terms:'普通旧式同盟来函，不属原日拍专投。'}],g.turn,
+     {binding:B.bind(org('fb'),author().id,{actingPositionId:'external-seat',sourceId:'ordinary-diplomacy-control'})});
+   assert.equal(control.recorded,1,JSON.stringify(control));old=control.results[0].proposalId;
+   assert(!D.get(old)._nativeFirstDiplomaticProposal);
+ }
  if(playingAudience){
    const x=D.recordProposals(org('fb'),[{type:'nonaggression',toFactionId:'fa',recipientId:'player',terms:alternate}],
      g.turn,{binding:B.bind(org('fb'),author().id,{actingPositionId:'external-seat',sourceId:'other-original-native-diplomatic-letter'})});
@@ -1632,8 +1647,10 @@ async function nativeDiplomaticArrival(c,mode,read,unexpected){
  const treaty=()=>c.GM.treaties?.find(t=>t.proposalId===id);
  assert.equal(p().status,'in_transit');assert.equal(m().deliveryTurn,2);assert.equal(m().deliveredTurn,null);
  assert.equal(m().toId,'player');assert(!due()&&!rows().length&&!treaty());
- const copied=!deferred&&mode.endsWith('-copied'),revoked=!playingAudience&&!deferred&&mode.endsWith('-recipient-left');
+ const copied=!deferred&&(mode.endsWith('-copied')||mode.endsWith('-flush-copy')),revoked=!playingAudience&&!deferred&&mode.endsWith('-recipient-left');
  assert(p()._nativeFirstDiplomaticProposal?.message===m().id,'the genuine original source registers only the actual named dispatch');
+ if(mode.endsWith('-flush-manual')||mode.endsWith('-flush-copy'))
+   delete m()._nativeDiplomaticOnly; // existing local shape from before the carrier marker
  if(copied){
    assert(await c.SaveManager.saveToSlot(0,'原外交文书在途'));
    const [,slot]=await read(),file=JSON.stringify({gameState:slot.gameState});
@@ -1642,6 +1659,7 @@ async function nativeDiplomaticArrival(c,mode,read,unexpected){
    c.FileReader=class{readAsText(){this.onload({target:{result:file}});}};
    assert(await c.SaveManager.importSave({},2));assert(await c.SaveManager.loadFromSlot(2));
    assert(!p()._nativeFirstDiplomaticProposal&&m().deliveredTurn===null&&!due());
+   assert.equal(m()._nativeDiplomaticOnly,true,'copy retains the exclusion from ordinary delivery, not native authority');
  }
  if(mode.endsWith('-reopen')){
    assert(await c.SaveManager.saveToSlot(0,'原外交文书在途'));
@@ -1655,9 +1673,10 @@ async function nativeDiplomaticArrival(c,mode,read,unexpected){
  if(mode.endsWith('-manual')){
    const manual=await K.runMonthlySettlement(current(),{silent:true});
    assert(manual.ok);assert.equal(m().deliveredTurn,null);assert(!rows().length&&!due()&&!treaty());
+   if(flush)return checkNativeDiplomaticFlush(c,mode,read,unexpected,id,old,terms);
    return console.log('PASS no original due delivery on a manually invoked rollover');
  }
- const missing=!deferred&&mode.endsWith('-source-missing'),changed=mode.endsWith('-changed-paper');
+ const missing=!deferred&&(mode.endsWith('-source-missing')||mode.endsWith('-flush-missing')),changed=mode.endsWith('-changed-paper');
  if(missing)delete current()._npcActionState.receipts[JSON.stringify([p().history[0].actionId,'execute'])];
  if(changed)p().versions[0].terms.text='这不是原来已签发送的邦交条文。';
  if(revoked){
@@ -1681,6 +1700,7 @@ async function nativeDiplomaticArrival(c,mode,read,unexpected){
  assert(tick.ok&&tick.monthlyRan,JSON.stringify(tick));assert.equal(T.now(current()),30);assert.equal(current().turn,2);
  if(missing||copied||revoked||changed){
    assert.equal(m().deliveredTurn,null);assert(!rows().length&&!due()&&!treaty());
+   if(flush)return checkNativeDiplomaticFlush(c,mode,read,unexpected,id,old,terms);
    assert.equal(unexpected(),0);
    return console.log('PASS unsupported origin or current recipient not silently delivered by native month',mode);
  }
@@ -1776,6 +1796,8 @@ async function nativeDiplomaticArrival(c,mode,read,unexpected){
      assert.equal(p().history.filter(x=>x.kind==='defer').length,2);
      current()._energy=80;assert(A.openQueue(A.roster().pending[0].qid));
    }
+   if(mode.endsWith('-notice-two-author-left'))
+     c.TM.OfficeHolderState.position(current(),{organizationId:'fb',positionId:'external-seat'}).pos.enabled=false;
    A.envoy('accept',A.session().diplomaticSelection);c.closeWenduiModal();
    assert(treaty()&&p().decisions.length===2&&!rows().length);
    assert(await c.SaveManager.saveToSlot(0,'真重议亲署同号原约'));assert(await c.SaveManager.loadFromSlot(0));
@@ -1829,21 +1851,58 @@ async function nativeDiplomaticArrival(c,mode,read,unexpected){
  assert((await read())[1].gameState.GM.facs.some(f=>f._incomingProposals?.some(p=>p.id===id)));
  return console.log('PASS authentic peaceful diplomatic letter arrives once through the actual month and ordinary NewUI',mode);
 }
+async function sealDiplomaticPair(c,read,check){
+ const scheduled=await c.requestBackgroundAutosave({reason:'ordinary-diplomatic-world',expectedTurn:c.GM.turn,immediate:true});
+ assert(scheduled.scheduled,JSON.stringify(scheduled));
+ const result=await c._tmAwaitBackgroundAutosaves();
+ assert(result.ok,JSON.stringify(result));
+ const pair=(await read()).slice(0,2);
+ assert(pair.every(slot=>slot?.gameState?.GM?.turn===c.GM.turn));
+ for(const slot of pair)check(slot.gameState.GM);
+ assert.deepEqual(pair[0].gameState,pair[1].gameState);
+}
+async function checkNativeDiplomaticFlush(c,mode,read,unexpected,id,old,terms){
+ const {FactionDiplomacy:D,PoliticalActions:B}=c.TM,org=B.resolve('organization',{id:'fb'});
+ const A=vm.runInContext('(function(bus){'+src('ui/adapter/audience.js')+';return {roster};})',c)({on:no,emit:no});
+ const sealed=()=>D.get(id),legacy=()=>D.get(old);
+ assert.equal(c.GM.turn,2);
+ assert.equal(sealed().messages[0].deliveredTurn,null);assert.equal(legacy().messages[0].deliveredTurn,null);
+ const posted=D.recordProposals(org,[{type:'alliance',toFactionId:'fa',recipientId:'player',terms:'真实随后另发的普通盟书。'}],c.GM.turn,
+   {binding:B.bind(org,'diplomatic-author',{actingPositionId:'external-seat',sourceId:'subsequent-ordinary-diplomatic-send'})});
+ assert.equal(posted.recorded,1,JSON.stringify(posted));
+ assert.equal(D.get(posted.results[0].proposalId).messages[0].deliveredTurn,null,'new paper still has its actual own route');
+ assert.equal(sealed().messages[0].deliveredTurn,null,'a subsequent actual ordinary send must not deliver the protected older paper');
+ assert.equal(legacy().messages[0].deliveredTurn,2,'ordinary unmarked older paper still uses the ordinary advance route');
+ assert(!A.roster().pending.some(q=>q.reason.includes(terms)));
+ assert(A.roster().pending.some(q=>q.reason.includes('普通旧式同盟来函')));
+ await sealDiplomaticPair(c,read,g=>{
+   const archive=g.facs.find(f=>f.id==='fa')._incomingProposals;
+   assert.equal(archive.find(p=>p.id===id).messages[0].deliveredTurn,null);
+   assert.equal(archive.find(p=>p.id===old).messages[0].deliveredTurn,2);
+   assert(!g._pendingAudiences.some(q=>q._factionProposalId===id));
+ });
+ assert(await c.SaveManager.loadFromSlot(0));D.advance();
+ assert.equal(sealed().messages[0].deliveredTurn,null);assert.equal(legacy().messages[0].deliveredTurn,2);
+ assert(!A.roster().pending.some(q=>q.reason.includes(terms)));assert.equal(unexpected(),0);
+ return console.log('PASS a genuine ordinary send advances the legacy original only, including actual paired saves and reopen',mode);
+}
 async function checkNativeDiplomaticNotice(c,mode,read,unexpected,{id,author,p,org,treaty}){
  const {FactionDiplomacy:D,Clock:K,SimTime:T}=c.TM,actual=()=>c.GM;
  const returned=()=>p().messages.find(r=>r.kind==='effective'),seen=()=>D.inputView(author(),org('fb')).find(x=>x.id===id);
  const packet=returned(),seal=treaty(),end=p().history.at(-1);
  const source=packet?.id,original=seal?.id,action=end.actionId;
  const notes=()=>[...(author()._memory||[]),...(author()._memArchive||[])].filter(n=>n.sourceId===source);
- assert(packet?.toId===author().id&&packet.fromId==='player'&&packet.deliveryTurn===4);
+ assert.equal(packet?.toId,author().id,'the actual signed return must address the named author, not another eligible representative');
+ assert(packet.fromId==='player'&&packet.deliveryTurn===4);
  assert.equal(T.now(actual()),61);assert.equal(packet.deliveredTurn,null);
  assert.equal(seen().status,'in_transit');assert(!notes().length);
- const lost=mode.endsWith('-notice-receipt-lost'),left=mode.endsWith('-notice-office'),
+ const lost=mode.endsWith('-notice-receipt-lost'),left=mode.endsWith('-notice-office')||mode.endsWith('-notice-two-author-left'),
+   another=mode.includes('-notice-two-'),
    copy=mode.endsWith('-notice-copy'),expired=mode.endsWith('-notice-expired'),changed=mode.endsWith('-notice-altered'),
    bad=lost||left||copy||expired||changed;
  if(lost)delete actual()._npcActionState.receipts[JSON.stringify([action,'execute'])];
  if(changed)treaty().terms.text='旧档里另一份文字，不是同时双签的那一份。';
- if(left)c.TM.OfficeHolderState.position(actual(),{organizationId:'fb',positionId:'external-seat'}).pos.enabled=false;
+ if(mode.endsWith('-notice-office'))c.TM.OfficeHolderState.position(actual(),{organizationId:'fb',positionId:'external-seat'}).pos.enabled=false;
  if(copy){
    const [,slot]=await read(),file=JSON.stringify({gameState:slot.gameState});
    c.FileReader=class{readAsText(){this.onload({target:{result:file}});}};
@@ -1871,6 +1930,17 @@ async function checkNativeDiplomaticNotice(c,mode,read,unexpected,{id,author,p,o
  assert.equal(p().decisions.length,2);assert.equal(p().history.filter(e=>e.kind==='effective').length,1);
  assert.equal(actual().treaties.filter(x=>x.proposalId===id).length,1);
  assert.equal(returned().id,source);assert(!actual()._pendingAudiences?.some(q=>q._diplomacyMessageId===source));
+ if(another){
+   const other=actual().chars.find(ch=>ch.id==='a-second-envoy');
+   assert(!p().knownState[other.id]&&!(other._memory||[]).some(m=>m.sourceId===source));
+   await sealDiplomaticPair(c,read,g=>{
+     const original=g.facs.find(f=>f.id==='fa')._incomingProposals.find(p=>p.id===id);
+     assert.equal(original.messages[1].toId,author().id);
+     assert.equal(original.messages[1].deliveredTurn,bad?null:4);
+     assert.equal(g.treaties.filter(t=>t.proposalId===id).length,1);
+     assert(!original.knownState[other.id]);
+   });
+ }
  if(bad){
    assert.equal(returned().deliveredTurn,null);assert.notEqual(seen().status,'accepted');assert(!notes().length);
    if(expired)assert(!c.TreatySystem.isActive(treaty(),actual()));
@@ -1961,7 +2031,7 @@ async function run(mode){
    factions:[{id:'fa',name:'甲方',isPlayer:true,leader:'本位',leaderId:'player'}],
    ...(gameOffice?{officeTree:gameOffice.offices(),publicTreasuryConfig:{schema:'tm-public-treasury/2',accounts:[
      {id:'guoku',kind:'physical',factionId:'fa',source:{kind:'guoku',id:'guoku'}}]}}:{}),
-   ...(mode.startsWith('diplomatic-native-')?diplomaticNativePocket():{}),...(salary||{}),...(central||{}),...(song||{}),...(officialTax||{}),...(mint||{}),...(journey||{}),...(privateDelivery||{})});
+   ...(mode.startsWith('diplomatic-native-')?diplomaticNativePocket(mode):{}),...(salary||{}),...(central||{}),...(song||{}),...(officialTax||{}),...(mint||{}),...(journey||{}),...(privateDelivery||{})});
  await openFirstTitle(c);
  const g=c.GM,K=c.TM.Clock,T=c.TM.SimTime;
  if(denomination)assert.equal(g.guoku.unit.money,denomination.money);
@@ -2602,7 +2672,9 @@ async function run(mode){
  }
  if(journey){
    const strict=mode.includes('-strict-'),strictLate=mode.includes('-strict-private-'),
-     strictUnknown=mode.includes('-strict-unknown-'),strictCorrection=mode.includes('-strict-correct-');
+     strictUnknown=mode.includes('-strict-unknown-'),strictCorrection=mode.includes('-strict-correct-'),
+     strictSeal=mode.includes('-strict-seal-'),detachedSeal=mode.includes('-strict-seal-detached-'),
+     casSeal=mode.includes('-strict-seal-cas-');
    c.__newui={game:{perspective:desk.perspective}};c.renderGameState=no;c.enterGame=no;
    judge=configuredDayJudge(c,0,1,'',1);
    const first=open();assert(desk.select(first,label),text(first.opts.content));await desk.click(first,label);
@@ -2699,7 +2771,7 @@ async function run(mode){
      const historical=G=>G.qijuHistory.find(x=>x.content?.startsWith('【入境】吕好问'));
      const trackOf=G=>G._edictTracker.find(t=>t.id===tid);
      const actOf=G=>G.chars.find(a=>a.id===actor().id);
-     let audits=0,story=0,n=0,receipt;
+     let audits=0,story=0,n=0,receipt,officeWrites=0,heldCompare;
      const answer=text=>({ok:true,text,assistant:{role:'assistant',text,toolCalls:[]}});
      judge=(packet,opts)=>{
        assert(!JSON.stringify(packet).includes(line),'send the short verified fact, never the exact original paper');
@@ -2738,6 +2810,36 @@ async function run(mode){
          return write.apply(this,args);
        };
      }
+     if(strictSeal){
+       const write=db.saveManyAtomic;
+       db.saveManyAtomic=function(entries,opts){
+         if(opts?.clockWindow?.toDay===20){
+           officeWrites++;
+           if(officeWrites===1){
+             assert.equal(story,1,'the real historian replied before the late visibility change');
+             assert(entries.every(x=>x.gameState.GM._refereeDayBodies.some(r=>r._refereeDayCloseout.sequence===2)));
+             if(detachedSeal)entries[0].gameState.GM.mapData.regions.find(r=>r.id==='ssr-0007').accessPolicy='ruler';
+             else if(casSeal){
+               const prior=disk.options.holdReads;
+               disk.options.holdReads=(kind,store)=>{
+                 const req=disk.requests.at(-1);
+                 if(kind!=='get'||store!=='saves'||req?.tx.mode!=='readwrite')return typeof prior==='function'?prior(kind,store):prior;
+                 if(!heldCompare){
+                   heldCompare=req.tx;
+                   queueMicrotask(()=>{
+                     disk.options.holdReads=prior;
+                     city().accessPolicy='ruler';
+                     for(const read of disk.requests.filter(row=>row.tx===heldCompare&&!row.answered))read.succeed();
+                   });
+                 }
+                 return req.tx===heldCompare;
+               };
+             }else city().accessPolicy='ruler';
+           }
+         }
+         return write.call(this,entries,opts);
+       };
+     }
      await desk.click(ready,label);assert.ifError(fixtureError);const after=await read();assert.equal(unexpected,0);assert.equal(audits,1);
      if(!mode.endsWith('positive')){
        assert.deepEqual(after.slice(0,2),liveBefore.slice(0,2));assert.equal(track().status,'pending');
@@ -2757,11 +2859,24 @@ async function run(mode){
      }
      committed(after[0].gameState.GM);committed(c.GM);
      assert(!seat()._pendingEdict);assert.equal(episode(),initialEpisode);
+     if(strictSeal){
+       for(const G of [after[0].gameState.GM,after[1].gameState.GM,c.GM]){
+         const note=G._aiMemory.find(x=>x._refereeDayCloseout?.sequence===2)._refereeDayCloseout;
+         assert.equal(note.receipt,receipt,'the exact verified original receipt remains sealed');
+         assert.equal(note.checked.length,5);
+         assert(!note.compilation&&!G._refereeDayBodies?.some(r=>r._refereeDayCloseout.sequence===2),
+           'actual dual slots and live world must omit the newly unauthorized complete office folio only');
+         if(!detachedSeal)assert.equal(G.mapData.regions.find(r=>r.id==='ssr-0007').accessPolicy,'ruler');
+       }
+       assert.equal(officeWrites,2,'one internal safe refile, not a second day or a second model run');
+       if(casSeal)assert(heldCompare?.aborted&&heldCompare.staged.length===0,
+         'the real fenced original transaction aborted at its final compare, before either slot put');
+     }
      const checkHistory=()=>{
        const H=annals();assert.equal(H.length,1,'one original closed appointment in the actual archive');
        assert.equal(H[0].when,'第 20 日');assert(H[0].body.includes('第 20 日实到应天府')&&H[0].body.includes('核册'));
        assert(!H[0].body.includes(line));assert(H[0].privateLocal);
-       const folios=annals.folios();assert.equal(folios.length,strictLate||strictUnknown?0:1,'only an independently arranged, source-checked original arrival is a formal local folio');
+       const folios=annals.folios();assert.equal(folios.length,strictLate||strictUnknown||strictSeal?0:1,'only an independently arranged, source-checked original arrival is a formal local folio');
        if(folios.length){
          assert(folios[0].privateLocal&&folios[0].when==='第 20 日');
          assert(folios[0].body.includes('【官任原据】'+H[0].body)&&!folios[0].body.includes(line));

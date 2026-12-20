@@ -389,6 +389,13 @@
   var MUTINY_DISBAND_FLOOR = 1000; // 哗变后残部不足此→全军瓦解
   function _troopsOf(a) { if (typeof a.soldiers === 'number') return Math.max(0, a.soldiers); if (typeof a.strength === 'number') return Math.max(0, a.strength); if (typeof a.size === 'number') return Math.max(0, a.size); return 0; }
   function _setTroops(a, v) { v = Math.max(0, Math.round(v)); if (typeof a.soldiers === 'number') a.soldiers = v; else if (typeof a.strength === 'number') a.strength = v; else if (typeof a.size === 'number') a.size = v; else a.soldiers = v; }
+  // Keep the latest muster change with its original unit and commander. The
+  // morale check alone cannot establish pay arrears or responsibility.
+  function _musterLoss(G, a, kind, before, lost) {
+    if (!a.id || !a.commanderId || !a.factionId || !a.name || !Number.isSafeInteger(G.turn)) return;
+    a._lastMusterLoss = { turn:G.turn, unit:a.id, name:a.name, commander:a.commanderId,
+      faction:a.factionId, kind:kind, before:before, lost:lost, remaining:_troopsOf(a) };
+  }
   function _tickArmyMutiny(ctx, mr) {
     var G = global.GM;
     if (!G || !Array.isArray(G.armies)) return;
@@ -400,6 +407,9 @@
       if (!a || a.disbanded) return;
       var morale = Number(a.morale); if (!isFinite(morale)) return;
       var troops = _troopsOf(a); if (troops <= 0) return;
+      // Fractional monthly deductions can leave 12 at 11.999999999999964.
+      // Normalize the comparison locally, without rounding stored morale.
+      if (Math.abs(morale - MUTINY_REVOLT_MORALE) < 1e-9) morale = MUTINY_REVOLT_MORALE;
       if (morale < MUTINY_REVOLT_MORALE && troops >= MUTINY_MIN_ARMY) {
         // 哗变：大部溃散为乱(守恒入逃户→流寇之资)·残部不足则全军瓦解
         var scatter = Math.round(troops * MUTINY_SCATTER * mr), left = troops - scatter;
@@ -407,7 +417,8 @@
         _setTroops(a, left);
         if (taoohu) taoohu.mouths = (Number(taoohu.mouths) || 0) + scatter;
         a._mutiniedTurn = G.turn;
-        if (global.addEB) global.addEB('军务', (a.name || '某军') + '欠饷哗变，' + scatter + '众溃散' + (a.disbanded ? '·全军瓦解' : ''));
+        _musterLoss(G, a, 'mutiny', troops, scatter);
+        if (global.addEB) global.addEB('军务', (a.name || '某军') + '哗变，' + scatter + '众溃散' + (a.disbanded ? '·全军瓦解' : ''));
       } else if (morale < MUTINY_DESERT_MORALE) {
         // 逃营：按 morale 缺口逃散(守恒入逃户)
         var rate = clamp(DESERT_RATE * ((MUTINY_DESERT_MORALE - morale) / MUTINY_DESERT_MORALE) * mr, 0, DESERT_RATE);
@@ -416,7 +427,8 @@
           _setTroops(a, troops - flee);
           if (taoohu) taoohu.mouths = (Number(taoohu.mouths) || 0) + flee;
           a._desertedTurn = G.turn;
-          if (global.addEB && flee >= 500) global.addEB('军务', (a.name || '某军') + '欠饷逃营 ' + flee + ' 卒');
+          _musterLoss(G, a, 'desertion', troops, flee);
+          if (global.addEB && flee >= 500) global.addEB('军务', (a.name || '某军') + '逃营 ' + flee + ' 卒');
         }
       }
     });

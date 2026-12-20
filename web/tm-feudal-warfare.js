@@ -9,16 +9,25 @@ function updateMilitary(timeRatio) {
   if (!Number.isFinite(ratio) || ratio < 0) throw new Error('军事更新 timeRatio 非法');
   var armies = GM && Array.isArray(GM.armies) ? GM.armies : [];
 
+  // 一次抽样同时确定年度整数档和档内余数，不额外消耗随机序列。
+  // 档内余数均匀分布，按比例折算后，小数部分有等比例机会进一。
+  function scaledRoll(min, max) {
+    var draw = Math.min(random(), 1 - Number.EPSILON) * (max - min + 1);
+    var bucket = Math.floor(draw);
+    var remainder = draw - bucket;
+    return Math.floor((min + bucket) * ratio + remainder);
+  }
+
   armies.forEach(function(troop) {
     if (!troop || !troop.name) return;
 
     // 士气变化
     if (troop.morale !== undefined) {
       var oldMorale = troop.morale;
-      var change = Math.floor((random() - 0.5) * 6 * ratio); // 年度±3
+      var change = scaledRoll(-3, 3); // 年度±3
       troop.morale = Math.max(0, Math.min(100, troop.morale + change));
 
-      if (Math.abs(change) > 1) {
+      if (Math.abs(change) > 1 && troop.morale !== oldMorale) {
         recordChange('military', troop.name, 'morale', oldMorale, troop.morale, '日常波动');
       }
     }
@@ -26,7 +35,7 @@ function updateMilitary(timeRatio) {
     // 训练度提升
     if (troop.training !== undefined && troop.training < 100) {
       var oldTraining = troop.training;
-      var inc = Math.floor(random() * 3 * ratio); // 年度+0-2
+      var inc = scaledRoll(0, 2); // 年度+0-2
       troop.training = Math.min(100, troop.training + inc);
 
       if (inc > 0) {
@@ -37,10 +46,10 @@ function updateMilitary(timeRatio) {
     // 忠诚度微调
     if (troop.loyalty !== undefined) {
       var oldLoyalty = troop.loyalty;
-      var change = Math.floor((random() - 0.5) * 4 * ratio); // 年度±2
+      var change = scaledRoll(-2, 2); // 年度±2
       troop.loyalty = Math.max(0, Math.min(100, troop.loyalty + change));
 
-      if (Math.abs(change) > 1) {
+      if (Math.abs(change) > 1 && troop.loyalty !== oldLoyalty) {
         recordChange('military', troop.name, 'loyalty', oldLoyalty, troop.loyalty, '军心变化');
       }
     }

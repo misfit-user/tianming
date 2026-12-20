@@ -29,6 +29,28 @@
       || typeof ns.sc1ProductionCallOptions !== 'function' || typeof ns.recordSc1FinalDiagnostics !== 'function')
     throw new Error('SC1 final-budget provider missing: tm-endturn-ai-sc1-budget.js must load first');
 
+  var FACTION_PACT_OUTPUT_RULE = '条约结果字段 diplomaticOutcome：只在本期双方明确成约且已生效时填对象 {kind:"truce|alliance|trade|marriage",state:"effective"}，kind 从停战、同盟、互市、和亲中选一种；actor 与 target 必须是双方，result 明写已发生的结论。只讨论、提议、成约条件未定、被拒或尚待批准写 diplomaticOutcome:null，仍可照实记录，不落约；正式生效但有次要细节另议，照填 effective 并在 result 中区分。无关事件不填此字段。\n';
+
+  function _tmCharWritePrompt(chars) {
+    var rule = 'char_updates 人物编号 characterId：知道名册编号就照抄；有多位在世同名者必须附唯一编号。只有一位在世同名者且无编号时，可只写全名；无法确认身份时不要猜。\n';
+    var names = new Map(), ids = new Map();
+    (chars || []).forEach(function(ch) {
+      if (!ch || !ch.name) return;
+      var name = String(ch.name).trim(), id = String(ch.id == null ? '' : ch.id).trim();
+      if (id) ids.set(id, (ids.get(id) || 0) + 1);
+      if ((ch.alive === false || ch.dead === true) && ch._fakeDeath !== true) return;
+      if (!names.has(name)) names.set(name, []);
+      names.get(name).push({ id: id, role: [ch.faction, ch.officialTitle || ch.title].filter(Boolean).join('·').slice(0, 36) });
+    });
+    var hints = [];
+    names.forEach(function(rows, name) {
+      if (rows.length < 2 || hints.length >= 12) return;
+      var listed = rows.filter(function(row) { return row.id && row.id.length <= 80 && ids.get(row.id) === 1; }).slice(0, 6);
+      hints.push(name + '：' + (listed.map(function(row) { return (row.role || '身份未详') + '〔' + row.id + '〕'; }).join('／') || '暂无可用唯一编号'));
+    });
+    return rule + (hints.length ? '在世同名名册（仅列可用编号）：\n' + hints.join('\n') + '\n' : '');
+  }
+
   function ensureGroups(ctx) {
     ctx.input = ctx.input || {};
     ctx.prompt = ctx.prompt || {};
@@ -2188,7 +2210,7 @@
       // DA-Q2·史记创作字段(总括/实录/时政记副标题正文总结/玩家状态)提示词改由共享 recordSpecs(ctx) 出·
       // 与 agent deepen_narrative 同源零 drift·输出须字节级不变(见 scripts/verify-recordspecs-byte-identical.js)
       var _rsSpec = TM.Endturn.AI.prompt.recordSpecs(ctx);
-      var tp1 = _sc1Prefix + tp + _preAnalysis + _hardConstraints + "\n请仅返回绝JSON，包含:\n"+
+      var tp1 = _sc1Prefix + tp + _preAnalysis + _hardConstraints + "\n" + _tmCharWritePrompt(GM.chars) + FACTION_PACT_OUTPUT_RULE + "\n请仅返回绝JSON，包含:\n"+
         "{\"turn_summary\":\""+_rsSpec.turnSummary+"\","+
         // 实录：纯文言史官体，仿资治通鉴/历代实录
         "\"shilu_text\":\""+_rsSpec.shilu+"\","+
@@ -2204,8 +2226,8 @@
         "\"event\":{\"title\":\"...\",\"type\":\"...\"}\u6216null,"+
         "\"npc_actions\":[{\"name\":\"\u89D2\u8272\u540D\",\"action\":\"\u505A\u4E86\u4EC0\u4E48(30\u5B57)\",\"target\":\"\u5BF9\u8C01\",\"result\":\"\u7ED3\u679C\",\"behaviorType\":\"\u884C\u4E3A\u7C7B\u578B\",\"publicReason\":\"\u5BF9\u5916\u8BF4\u8F9E\",\"privateMotiv\":\"\u771F\u5B9E\u52A8\u673A\",\"new_location\":\"\u56E0\u884C\u52A8\u8F6C\u79FB\u5230\u4F55\u5904(\u53EF\u9009)\"}],"+
         "\"affinity_changes\":[{\"a\":\"\u89D2\u8272A\",\"b\":\"\u89D2\u8272B\",\"delta\":\u53D8\u5316\u91CF,\"reason\":\"\u539F\u56E0\",\"relType\":\"blood/marriage/mentor/sworn/rival/benefactor/enemy(\u53EF\u9009\uFF0C\u65B0\u589E\u6216\u5F3A\u5316\u5173\u7CFB\u7C7B\u578B)\"}],"+
-        "\"goal_updates\":[{\"name\":\"\u89D2\u8272\u540D\",\"goalId\":\"goal_1\",\"action\":\"update/add/complete/replace\",\"longTerm\":\"\u957F\u671F\u76EE\u6807(add/replace\u65F6\u5FC5\u586B)\",\"shortTerm\":\"\u5F53\u524D\u77ED\u671F\u76EE\u6807\",\"progress\":\"0-100\",\"context\":\"\u5F53\u524D\u884C\u52A8\u65B9\u5411(1\u53E5)\",\"type\":\"power/wealth/revenge/protect/knowledge/faith(add\u65F6\u5FC5\u586B)\",\"priority\":\"1-10\"}],\"character_deaths\":[{\"name\":\"角色名\",\"reason\":\"死因描述\"}],\"char_updates\":[{\"name\":\"角色名\",\"loyalty_delta\":0,\"ambition_delta\":0,\"stress_delta\":0,\"intelligence_delta\":0,\"valor_delta\":0,\"military_delta\":0,\"administration_delta\":0,\"management_delta\":0,\"charisma_delta\":0,\"diplomacy_delta\":0,\"benevolence_delta\":0,\"legitimacy_delta\":0,\"add_traits\":[\"新获得的特质id\"],\"remove_traits\":[\"失去的特质id\"],\"new_location\":\"新所在地(可选,如被贬/外派/召回)\",\"new_stance\":\"新立场(可选)\",\"new_party\":\"新党派(可选)\",\"action_type\":\"行为类型(punish/reward/betray/mercy/declare_war/reform等)\",\"reason\":\"原因\"}],\"faction_changes\":[{\"name\":\"\u52BF\u529B\u540D\",\"strength_delta\":0,\"economy_delta\":0,\"playerRelation_delta\":0,\"reason\":\"\u539F\u56E0\"}],\"party_changes\":[{\"cohesion_delta\":0,\"name\":\"\u515A\u6D3E\u540D\",\"influence_delta\":0,\"new_status\":\"\u6D3B\u8DC3/\u5F0F\u5FAE/\u88AB\u538B\u5236/\u5DF2\u89E3\u6563(\u53EF\u9009)\",\"new_leader\":\"\u65B0\u9996\u9886(\u53EF\u9009)\",\"new_agenda\":\"\u65B0\u8BAE\u7A0B(\u53EF\u9009)\",\"new_shortGoal\":\"\u65B0\u77ED\u671F\u76EE\u6807(\u53EF\u9009)\",\"reason\":\"\u539F\u56E0\"}],"+
-        "\"faction_events\":[{\"actor\":\"\u52BF\u529BA\",\"target\":\"\u52BF\u529BB\u6216\u7A7A(\u5185\u653F\u4E8B\u4EF6\u53EF\u4E0D\u586Btarget)\",\"action\":\"\u5177\u4F53\u884C\u4E3A\u63CF\u8FF0(30\u5B57)\",\"actionType\":\"\u5916\u4EA4/\u5185\u653F/\u519B\u4E8B/\u7ECF\u6D4E\",\"result\":\"\u7ED3\u679C(30\u5B57)\",\"strength_effect\":0,\"geoData\":{\"routeKm\":0,\"terrainDifficulty\":0.5,\"hasOfficialRoad\":true,\"routeDescription\":\"\u7ECF\u2026\u2026\",\"passesAndBarriers\":[],\"fortLevel\":0,\"garrison\":0}}],"+
+        "\"goal_updates\":[{\"name\":\"\u89D2\u8272\u540D\",\"goalId\":\"goal_1\",\"action\":\"update/add/complete/replace\",\"longTerm\":\"\u957F\u671F\u76EE\u6807(add/replace\u65F6\u5FC5\u586B)\",\"shortTerm\":\"\u5F53\u524D\u77ED\u671F\u76EE\u6807\",\"progress\":\"0-100\",\"context\":\"\u5F53\u524D\u884C\u52A8\u65B9\u5411(1\u53E5)\",\"type\":\"power/wealth/revenge/protect/knowledge/faith(add\u65F6\u5FC5\u586B)\",\"priority\":\"1-10\"}],\"character_deaths\":[{\"name\":\"角色名\",\"reason\":\"死因描述\"}],\"char_updates\":[{\"name\":\"角色名\",\"characterId\":\"可选·在世同名时必填\",\"loyalty_delta\":0,\"ambition_delta\":0,\"stress_delta\":0,\"intelligence_delta\":0,\"valor_delta\":0,\"military_delta\":0,\"administration_delta\":0,\"management_delta\":0,\"charisma_delta\":0,\"diplomacy_delta\":0,\"benevolence_delta\":0,\"legitimacy_delta\":0,\"add_traits\":[\"新获得的特质id\"],\"remove_traits\":[\"失去的特质id\"],\"new_location\":\"新所在地(可选,如被贬/外派/召回)\",\"new_stance\":\"新立场(可选)\",\"new_party\":\"新党派(可选)\",\"action_type\":\"行为类型(punish/reward/betray/mercy/declare_war/reform等)\",\"reason\":\"原因\"}],\"faction_changes\":[{\"name\":\"\u52BF\u529B\u540D\",\"strength_delta\":0,\"economy_delta\":0,\"playerRelation_delta\":0,\"reason\":\"\u539F\u56E0\"}],\"party_changes\":[{\"cohesion_delta\":0,\"name\":\"\u515A\u6D3E\u540D\",\"influence_delta\":0,\"new_status\":\"\u6D3B\u8DC3/\u5F0F\u5FAE/\u88AB\u538B\u5236/\u5DF2\u89E3\u6563(\u53EF\u9009)\",\"new_leader\":\"\u65B0\u9996\u9886(\u53EF\u9009)\",\"new_agenda\":\"\u65B0\u8BAE\u7A0B(\u53EF\u9009)\",\"new_shortGoal\":\"\u65B0\u77ED\u671F\u76EE\u6807(\u53EF\u9009)\",\"reason\":\"\u539F\u56E0\"}],"+
+        "\"faction_events\":[{\"actor\":\"\u52BF\u529BA\",\"target\":\"\u52BF\u529BB\u6216\u7A7A(\u5185\u653F\u4E8B\u4EF6\u53EF\u4E0D\u586Btarget)\",\"action\":\"\u5177\u4F53\u884C\u4E3A\u63CF\u8FF0(30\u5B57)\",\"actionType\":\"\u5916\u4EA4/\u5185\u653F/\u519B\u4E8B/\u7ECF\u6D4E\",\"result\":\"\u7ED3\u679C(30\u5B57)\",\"diplomaticOutcome\":null,\"strength_effect\":0,\"geoData\":{\"routeKm\":0,\"terrainDifficulty\":0.5,\"hasOfficialRoad\":true,\"routeDescription\":\"\u7ECF\u2026\u2026\",\"passesAndBarriers\":[],\"fortLevel\":0,\"garrison\":0}}],"+
         "\"faction_ai_outcomes\":[{\"faction\":\"势力名\",\"factionId\":\"可选\",\"intent\":\"势力AI本回合意图\",\"action\":\"实际推动的行动\",\"target\":\"目标势力/地区/人物\",\"motive\":\"依据aiPersonality/aiDecisionWeights/aiConditionalBehaviors和当前局势的动机\",\"result\":\"结果\",\"publicSummary\":\"可进时政记的公开摘要\",\"posterityComment\":\"可进后人戏说的场景线索\",\"recordTarget\":\"shizhengji|houren|both|none\",\"structuralLinks\":[\"faction_events[0]\"]}],"+
         "\"faction_relation_changes\":[{\"from\":\"\u52BF\u529BA\",\"to\":\"\u52BF\u529BB\",\"type\":\"\u65B0\u5173\u7CFB\",\"delta\":\u53D8\u5316\u91CF,\"reason\":\"\u539F\u56E0\"}],"+
         "\"class_changes\":[{\"name\":\"\u9636\u5C42\u540D\",\"satisfaction_delta\":0,\"influence_delta\":0,\"new_demands\":\"\u65B0\u8BC9\u6C42(\u53EF\u9009)\",\"new_status\":\"\u65B0\u5730\u4F4D(\u53EF\u9009)\",\"partyOutcomeRef\":[{\"partyName\":\"\u515A\u6D3E\u540D\",\"outcome\":\"win/lose/blocked\"}],\"reason\":\"\u539F\u56E0\"}],"+
@@ -2399,7 +2421,7 @@
         // ⚠ 任职/官职改动**不要**用 updates.officialTitle（2026-09-18 起官方通道=下方 office_assignments·
         //   内部落账走 _offAddCharOfficeTitle 语义 sink·绕开 _isPathBlocked 禁区）。
         //   updates 里写 officialTitle 已被路由到同款 sink（兼容旧输出），但除非你迫不得已，否则**优先 office_assignments**。
-        "\"char_updates\":[{\"name\":\"角色名(必填)\",\"loyalty_delta\":0,\"ambition_delta\":0,\"new_location\":\"简单改位置\",\"updates\":{\"title\":\"新头衔\",\"age\":45,\"忠诚相关字段\":\"普通属性值(勿写官职)\"},\"careerEvent\":{\"title\":\"新职\",\"dept\":\"部门\",\"action\":\"appoint/dismiss/transfer\",\"reason\":\"原因\",\"summary\":\"仕途概要(会附加到 ch.careerHistory)\"},\"travelTo\":{\"toLocation\":\"目的地\",\"estimatedDays\":30,\"reason\":\"赴任/召回/出使\",\"assignPost\":\"到达后就任的官职(可选)\"}}],"+
+        "\"char_updates\":[{\"name\":\"角色名(必填)\",\"characterId\":\"可选·在世同名时必填\",\"loyalty_delta\":0,\"ambition_delta\":0,\"new_location\":\"简单改位置\",\"updates\":{\"title\":\"新头衔\",\"age\":45,\"忠诚相关字段\":\"普通属性值(勿写官职)\"},\"careerEvent\":{\"title\":\"新职\",\"dept\":\"部门\",\"action\":\"appoint/dismiss/transfer\",\"reason\":\"原因\",\"summary\":\"仕途概要(会附加到 ch.careerHistory)\"},\"travelTo\":{\"toLocation\":\"目的地\",\"estimatedDays\":30,\"reason\":\"赴任/召回/出使\",\"assignPost\":\"到达后就任的官职(可选)\"}}],"+
         // 任命+走位（若 toLocation ≠ ch.location 会自动启动走位·到期自动就任）
         "\"office_assignments\":[{\"name\":\"角色名\",\"post\":\"职位\",\"dept\":\"部门\",\"action\":\"appoint/dismiss/transfer\",\"concurrent\":false,\"fromLocation\":\"原地(可选)\",\"toLocation\":\"任职地(不同于原地则走位)\",\"estimatedDays\":30,\"reason\":\"原因；若为兼职/兼任/加兼须写明并置 concurrent:true\"}],"+
         // 岁入岁出动态增删（派人经商、大工程、新税目等）
@@ -4318,7 +4340,8 @@
         tp1c += '  \u4E00\u81F4\u6027\u5F0F\uFF1A\u80CC\u76DF/\u6BC1\u7EA6/\u523A\u6740\u5F71\u54CD\u6DF1\u8FDC\u4E0D\u53EF\u8F7B\u6613"\u548C\u597D"\uFF1B\u548C\u4EB2/\u8D28\u5B50\u8981\u5177\u4F53\u4EBA\u540D\n\n';
 
         tp1c += '\u25C6 faction_events\uFF08\u52BF\u529B\u95F4/\u5185\u90E8\u4E8B\u4EF6\u00B7\u5E38\u6001 3-6 \u6761\uFF09\u2014\u2014\n';
-        tp1c += '  \u5B57\u6BB5\uFF1A{actor, target?(\u5185\u653F\u4E8B\u4EF6\u53EF\u7701), action(30\u5B57), actionType:"\u5916\u4EA4/\u5185\u653F/\u519B\u4E8B/\u7ECF\u6D4E", result(30\u5B57), strength_effect:0, geoData?:{routeKm, terrainDifficulty:0.5, hasOfficialRoad, routeDescription("\u7ECF\u2026\u2026"), passesAndBarriers[], fortLevel, garrison}}\n';
+        tp1c += '  \u5B57\u6BB5\uFF1A{actor, target?(\u5185\u653F\u4E8B\u4EF6\u53EF\u7701), action(30\u5B57), actionType:"\u5916\u4EA4/\u5185\u653F/\u519B\u4E8B/\u7ECF\u6D4E", result(30\u5B57), diplomaticOutcome?:{kind:"truce|alliance|trade|marriage",state:"effective"}|null, strength_effect:0, geoData?:{routeKm, terrainDifficulty:0.5, hasOfficialRoad, routeDescription("\u7ECF\u2026\u2026"), passesAndBarriers[], fortLevel, garrison}}\n';
+        tp1c += '  ' + FACTION_PACT_OUTPUT_RULE;
         tp1c += '  \u519B\u4E8B\u7C7B geoData \u5FC5\u586B\uFF0C\u5176\u4ED6\u7C7B\u53EF\u7701\n\n';
 
         tp1c += '\u25C6 faction_ai_outcomes\uFF08\u52BF\u529BAI\u4E3B\u5FAA\u73AF\u6865\u8D26\u672C\u00B72-6 \u6761\uFF09\u2014\u2014\n';

@@ -247,6 +247,26 @@
     if (row.allowPublicTransfer !== true && policy.allowMoney !== true && policy.allowPublicTransfer !== true && !pendingTransfer) return { ok: false, reason: 'duty_purpose_not_authorized', matterRef: ref };
     return { ok: true, ref: ref, record: row, version: version, policy: policy, pendingTransfer: pendingTransfer, pendingPolicy: !!(pendingTransfer && policy.allowMoney !== true && policy.allowPublicTransfer !== true && row.allowPublicTransfer !== true), subjectId: subjectId || rowSubject };
   }
+  function dutyMatterCreatedTurn(matter, g) {
+    var row=matter.record, born;
+    if (matter.ref.kind==='duty_matter') {
+      if (!row._requestActionId) return null;
+      var births=arr(g._npcDutyMatterReceipts).filter(function(r){
+        return r && (r.id===row._requestActionId || r.matterId===matter.ref.id);
+      });
+      var birth=births.length===1?births[0]:null;
+      if (birth?.id!==row._requestActionId || birth.matterId!==matter.ref.id || birth.actorId!==row.requestedBy) return null;
+      born=birth.turn;
+    } else if (/^(memorial|document|task|work_item)$/.test(matter.ref.kind)) {
+      // Read the resolved original record's birth, never the new plan's
+      // submission turn or mutable due/updated dates. A memorial's `turn`
+      // is assigned when the paper is issued; other records must explicitly
+      // carry their creation turn. A historical row can have neither.
+      born=row.createdTurn;
+      if (born==null && matter.ref.kind==='memorial') born=row.turn;
+    }
+    return Number.isSafeInteger(born) && born>0 && born<=g.turn ? born : null;
+  }
   function dutyEvidence(task, ch, options) {
     options = options || {};
     var matter = dutyMatter(task, ch);
@@ -306,10 +326,10 @@
       max = Math.floor(rawMax); quotaKind = 'finite_total';
     }
     var spent = 0;
-    if (quotaKind === 'finite_total') list(root.GM && root.GM._publicTreasuryTransfers).forEach(function (receipt) {
-      var ev = receipt && receipt.dutyEvidence, mr = ev && ev.matterRef;
-      if (mr && key(mr.id) === key(matter.ref.id) && key(mr.kind) === key(matter.ref.kind)) spent += Number(receipt.result && receipt.result.paid && receipt.result.paid.money || 0);
-    });
+    if (quotaKind === 'finite_total') {
+      spent=TM.PublicTreasury?.dutySpentMoney?.({game:root.GM,matterRef:matter.ref,matterCreatedTurn:dutyMatterCreatedTurn(matter,root.GM)});
+      if (!Number.isFinite(spent)) return {ok:false,reason:'duty_quota_unknown',matter:matter,checked:checked};
+    }
     var remaining = quotaKind === 'finite_total' ? Math.max(0, max - spent) : null;
     var allowPartial = task.allowPartial === true || basis.allowPartial === true || matter.policy.allowPartial === true;
     if (quotaKind === 'finite_total' && requested > remaining && !(allowPartial && remaining > 0)) return { ok: false, reason: 'duty_amount_exceeds_remaining', matter: matter, checked: checked, maxMoney: max, spentMoney: spent, remainingMoney: remaining, quota: { kind: quotaKind, limit: max, used: spent, remaining: remaining } };

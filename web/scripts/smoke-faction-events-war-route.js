@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// smoke-faction-events-war-route — 过回合的回写照势力自治事件（faction_events）里的字眼转去战事、盟约那本
+// smoke-faction-events-war-route — 自治事件保留叙事；成约事实才交战事、盟约写主
 //   回写里写讲和、停战的，以前只立一份停战之约，两方的战事照打（问对准和、诏令议和、外交成约三条都了结战事）；
 //   写宣战的，宣战没成（停战期内、已在交战）也照报开战。这里装真的回写（tm-endturn-apply.js 的 routeFactionEventWar，
 //   回写逐条调它）和战事那本（tm-feudal-warfare.js），照几样事件转一遍，看战事、停战、约、报开战落成什么样。
@@ -46,7 +46,7 @@ const pacts = (c) => c.GM.treaties.map((t) => [t.typeName, t.parties.map((p) => 
   c.GM.activeWars.push(
     { id: 'w1', attacker: '后金', defender: '明', casusBelli: 'border', casusBelliName: '边境争端', startTurn: 2, truceMonths: 12 },
     { id: 'w2', attacker: '后金', defender: '科尔沁', casusBelli: 'mutual_defense', casusBelliName: '应盟参战', startTurn: 2, truceMonths: 12, _alliedWar: true });
-  route(c, { actor: '明', target: '后金', action: '遣使讲和', terms: { 岁币: 10 } });
+  route(c, { actor: '明', target: '后金', action: '遣使讲和', result: '双方签署和约', terms: { 岁币: 10 } });
   ok(same(wars(c), ['后金→科尔沁']), '讲和了结两方之间的战事，旧档无关联的应盟战不动：' + wars(c).join('、'));
   ok(truce(c, '后金', '明') === 17, '讲和上停战期，至第 17 回合（默认停战约 12 个月）：' + truce(c, '后金', '明'));
   ok(same(pacts(c), [['停战', '明|后金', 17, { 岁币: 10 }]]), '讲和立一份停战之约，约文照事件写的：' + JSON.stringify(pacts(c)));
@@ -103,6 +103,67 @@ const pacts = (c) => c.GM.treaties.map((t) => [t.typeName, t.parties.map((p) => 
   ok(c.GM.treaties.length === 1, '拒绝和亲、背弃同盟、只请没答的互市都不立约：' + JSON.stringify(pacts(c)));
   route(c, { actor: '后金', target: '明', action: '请求互市', result: '明许之' });
   ok(same(pacts(c).slice(1).map((p) => p.slice(0, 2)), [['互市', '后金|明']]), '请了、对方许了的互市才立约：' + JSON.stringify(pacts(c).slice(1)));
+}
+
+// 旧记录：种类词可能只是讨论主题、案由、既有状态，不是本期成约。
+{
+  const c = world();
+  for (const [action, result] of [
+    ['讨论两国互市的可能性', '双方仅交换意见'],
+    ['通报同盟军的行军路线', '使者返程'],
+    ['拟订互市协定', '条款已誊清'],
+    ['遣使讲和', '使者启程'],
+    ['请求互市', '丙国应允'],
+    ['请求互市', '成功递交']
+  ]) route(c, { actor: '明', target: '后金', action, result });
+  ok(same(pacts(c), []), '商议、拟议、通报和第三方答复都不立约');
+  route(c, { actor: '明', target: '后金', action: '签订互市条款', result: '双方开始通商' });
+  ok(same(pacts(c).map(p => p[0]), ['互市']), '旧记录中明确签订互市条款仍落约');
+}
+
+{
+  const c = world();
+  // 用普通的合法势力名和不同的叙事措辞；写口选择来自明确种类，不是从正文抓词。
+  for (const [actor, target, kind, name] of [
+    ['明', '后金', 'trade', '互市'],
+    ['后金', '科尔沁', 'alliance', '同盟'],
+    ['明', '科尔沁', 'marriage', '和亲']
+  ]) {
+    route(c, { actor, target, action: '两国互换文书', result: '所议条款已由双方签署并即时生效',
+      diplomaticOutcome: { kind, state: 'effective' } });
+    ok(pacts(c).some(p => p[0] === name && p[1] === actor + '|' + target), '结构化本期成约落入原账：' + name);
+  }
+}
+
+// 正式成约、非成约和条约与实施细节之间的边界。
+{
+  for (const result of [
+    '双方正式签订互市条约，但辽东互市税率尚未议定',
+    '双方已签互市条约，但互市地点仍待商议，另外停战协定尚未生效'
+  ]) {
+    const c = world();
+    route(c, { actor: '明', target: '后金', action: '交接互市约书', result,
+      diplomaticOutcome: { kind: 'trade', state: 'effective' } });
+    ok(same(pacts(c).map(p => p[0]), ['互市']), '正式互市不受次要细节或其他条约影响：' + result);
+  }
+}
+{
+  const c = world();
+  c.GM.activeWars.push({ id: 'w1', attacker: '后金', defender: '明', startTurn: 2, truceMonths: 12 });
+  for (const result of [
+    '', '双方尚未签署停战协定', '两国继续协商', '协议尚未正式生效', '两国停战协议仍待批准',
+    '后金不允', '双方仍未停战', '两国议和谈判破裂', '双方仅讨论停战协定', '双方尚未正式生效'
+  ]) route(c, { actor: '明', target: '后金', action: '交换停战文书', result,
+    diplomaticOutcome: { kind: 'truce', state: 'effective' } });
+  route(c, { actor: '明', target: '后金', action: '签署停战协定', result: '双方签署文书', diplomaticOutcome: null });
+  route(c, { actor: '明', target: '后金', action: '讲和', result: '' });
+  route(c, { actor: '明', target: '后金', action: '讲和', result: '使者返程' });
+  route(c, { actor: '明', target: '后金', action: '与科尔沁签订停战协定', result: '两国罢兵' });
+  ok(same(wars(c), ['后金→明']) && same(pacts(c), []) && truce(c, '明', '后金') === 0,
+    '明确否认、空结果、显式 null、含糊旧话和第三方签字都不落约或停战');
+  route(c, { actor: '明', target: '后金', action: '与后金签订停战协定' });
+  ok(same(wars(c), []) && truce(c, '明', '后金') === 17 && pacts(c).length === 1,
+    '旧记录行动本身明确签署且点明相对方时，复用原停战与盟约写口');
 }
 
 console.log('[smoke-faction-events-war-route] ' + passed + ' passed');

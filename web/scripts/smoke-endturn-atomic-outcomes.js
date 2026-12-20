@@ -33,7 +33,11 @@ function installUI(c) {
   return load('adapter/game', 'game').game;
 }
 async function world(opts = {}) {
-  const db = fixture(opts); await db.api.open();
+  const db = fixture(opts);
+  const localStorage = db.c.localStorage;
+  if (opts.coldStorageDenied) {
+    Object.defineProperty(db.c, 'localStorage', {get() { throw storageDenied(); }});
+  } else await db.api.open();
   const previous = slots.map(slot => db.seed(slot, 3));
   const events = [], errors = [], nodes = { launch:{ style:{} }, 'btn-end':{ style:{} } };
   const timers = new Map();
@@ -43,7 +47,7 @@ async function world(opts = {}) {
   const c = {
     console: { warn: noop, error: (...args) => errors.push(String(args[1]?.message || args[0])), log: noop },
     Promise, Blob, Date, JSON, structuredClone, deepClone:structuredClone, _safeClone:structuredClone,
-    localStorage: db.c.localStorage, TM_SaveDB: db.api, TM:{}, _tmLoadGen:0,
+    localStorage, TM_SaveDB: db.api, TM:{}, _tmLoadGen:0,
     setTimeout(fn, ms){ timers.set(++id, {fn,ms}); return id; }, clearTimeout(key){ timers.delete(key); },
     setInterval: noop, addEventListener: noop, _$: key => nodes[key] || null,
     document:{ getElementById:key => nodes[key] || null, createElement:elem, body:{append:add, appendChild:add} },
@@ -63,6 +67,7 @@ async function world(opts = {}) {
     if (!scripts.has(file)) scripts.set(file,new vm.Script(read(file+'.js'), {filename:file+'.js'}));
     scripts.get(file).runInContext(c);
   }
+  const renderEndgame = c._showEndgameScreen;
   Object.assign(c, {
     _ensureGMDefaults:noop, _ensurePDefaults:noop, _tmHasOwn:(o,k)=>o && Object.hasOwn(o,k),
     _tmStripAiKeyInPlace:p=>{ delete p.ai; return p; },
@@ -110,7 +115,7 @@ async function world(opts = {}) {
     assert.equal(events.filter(e=>e==='orders').length,1);
     assert.equal(events.filter(e=>e.startsWith('result:')).length,1);
   };
-  return {db,c,E,game,events,errors,nodes,fire,failed,committed,pending,saved,timers};
+  return {db,c,E,game,events,errors,nodes,fire,failed,committed,pending,saved,timers,renderEndgame};
 }
 for (const kind of ['changed-original-receipt','late-new-ui-draft']) {
   test('trial writeGuard checks '+kind+' after canonical serialization', async () => {
@@ -275,6 +280,209 @@ for(const pre of [false,true])for(const commit of [true,false]){
     await x.game.advance();assert.equal(x.c.GM.turn,commit&&!pre?5:4);
   });
 }
+// Control browser storage access without putting the throwing getter on the
+// VM global itself (which can turn a getter exception into undefined).
+function reconcileStorageFixture({ partition, pre, denied, outcome }) {
+  const shelf = partition ? 'a'.repeat(32) : '';
+  const state = { _preEndturn:{ snapshotId:'pre-id' } };
+  const key = 'tm_pre_endturn_mark';
+  const scopedKey = shelf ? 'tm_referee_'+shelf+'_'+key : key;
+  const marker = JSON.stringify({ snapshotId:'pre-id', turn:3, commitState:'pending' });
+  const values = new Map([[key,marker],[scopedKey,marker]]);
+  const calls = { storage:0, acknowledged:0, rollback:0, finalized:0, reads:[] };
+  const host = {
+    GM:{turn:3,_campaignId:'campaign',_timelineId:'timeline'}, P:{}, _tmLoadGen:1,
+    __tmRefereeOfflineShelf:shelf,
+    location:new URL(shelf ? 'http://tm-referee-'+shelf+'.localhost:8410' : 'https://ordinary.invalid'),
+    get localStorage() {
+      calls.storage++;
+      if (denied) throw Object.assign(Error('browser blocked localStorage'),{name:'SecurityError'});
+      return {getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v)};
+    },
+    TM_SaveDB:{
+      writeOutcome:()=>({outcome}), whenWriteSettled:()=>noop,
+      acknowledgeWriteOutcome(){ calls.acknowledged++; return true; },
+      async load(id){ calls.reads.push(id); return {gameState:pre ? state : {GM:{turn:3}}}; }
+    },
+    _tmRollbackEndTurnTransaction(txn){ calls.rollback++; txn.rolledBack=true; return true; },
+    async _tmFinalizeEndTurnTransaction(ctx,txn){ calls.finalized++; txn.committed=true; }
+  };
+  const ctx={meta:{
+    canonicalWorldPayload:{json:JSON.stringify({GM:{turn:3}})},
+    acceptReconciledCommit:async()=>{},saveWriteUnconfirmed:true
+  }};
+  const txn={saveWriteUnconfirmed:true,captureSession:{preEndturnState:state}};
+  if(pre) txn.pendingPreSnapshotId='pre-id';
+  const sandbox=vm.createContext({window:host});
+  for(const file of ['tm-referee-rehearsal-storage.js','tm-endturn-save-reconcile.js'])
+    vm.runInContext(read(file),sandbox,{filename:file});
+  const reconcile=host.TM.Endturn.SaveReconcile;
+  assert.equal(host.TM.RefereeRehearsalStorage.name,shelf);
+  assert(reconcile.watch(ctx,txn,{storageOperationId:'idb-verification'}));
+  return {reconcile,calls,ctx,txn,values,key,scopedKey,setOutcome:v=>{outcome=v;},host};
+}
+
+for(const partition of [false,true]){
+  const scope=partition ? 'rehearsal' : 'ordinary';
+  test(scope+' unconfirmed and aborted IDB outcomes do not touch blocked localStorage',async()=>{
+    for(const pre of [false,true]){
+      const x=reconcileStorageFixture({partition,pre,denied:true,outcome:'unconfirmed'});
+      assert.equal((await x.reconcile.check()).state,'awaiting-terminal-event');
+      assert.equal(x.txn.saveWriteUnconfirmed,true);
+      assert.equal(x.calls.acknowledged,0);
+      x.setOutcome('aborted');
+      assert.equal((await x.reconcile.check()).state,pre?'prepared-only':'aborted');
+      await x.reconcile.check();
+      assert.equal(x.txn.saveWriteUnconfirmed,false);
+      assert.deepEqual(x.calls,{storage:0,acknowledged:1,rollback:1,finalized:0,reads:[]});
+    }
+  });
+
+  test(scope+' matching late dual-slot commit does not require localStorage',async()=>{
+    const x=reconcileStorageFixture({partition,denied:true,outcome:'committed'});
+    assert.equal((await x.reconcile.check()).state,'committed');
+    assert.equal(x.txn.saveWriteUnconfirmed,false);
+    assert.deepEqual(x.calls,{storage:0,acknowledged:1,rollback:0,finalized:1,reads:['autosave','slot_0']});
+  });
+
+  test(scope+' late committed recovery point updates only its own marker or stays protected',async()=>{
+    const x=reconcileStorageFixture({partition,pre:true,outcome:'committed'});
+    assert.equal((await x.reconcile.check()).state,'prepared-only');
+    const marker=JSON.parse(x.values.get(x.scopedKey));
+    assert.equal(marker.commitState,'committed');
+    assert.equal(typeof marker.committedAt,'number');
+    if(partition) assert.equal(JSON.parse(x.values.get(x.key)).commitState,'pending');
+    assert.deepEqual(x.calls,{storage:1,acknowledged:1,rollback:1,finalized:0,reads:['pre_endturn']});
+    const denied=reconcileStorageFixture({partition,pre:true,denied:true,outcome:'committed'});
+    assert.equal((await denied.reconcile.check()).state,'prepared-only');
+    assert.equal(denied.txn.saveWriteUnconfirmed,false);
+    assert.deepEqual(denied.calls,{storage:1,acknowledged:1,rollback:1,finalized:0,reads:['pre_endturn']});
+    const changed=reconcileStorageFixture({partition,pre:true,denied:true,outcome:'committed'});
+    changed.host.TM_SaveDB.load=async()=>({gameState:{},_preEndturn:{snapshotId:'wrong'}});
+    assert.equal((await changed.reconcile.check()).state,'verification-required');
+    assert.equal(changed.txn.saveWriteUnconfirmed,true);
+    assert.deepEqual(changed.calls,{storage:0,acknowledged:0,rollback:0,finalized:0,reads:[]});
+  });
+}
+
+// Simulate storage becoming unavailable after the pre-turn recovery point
+// commits. The genuine origin adapter reads a throwing window getter.
+const storageDenied = () => Object.assign(Error('browser blocked localStorage'), {name:'SecurityError'});
+function markerStorageSwitch(c) {
+  const backing=c.localStorage;
+  let denied=false;
+  const host={
+    location:new URL('https://ordinary.invalid'),
+    get localStorage(){
+      if(denied) throw storageDenied();
+      return backing;
+    }
+  };
+  vm.runInNewContext(read('tm-referee-rehearsal-storage.js'),{window:host});
+  c.TM.RefereeRehearsalStorage=host.TM.RefereeRehearsalStorage;
+  return { setDenied:value=>{denied=value;}, backing };
+}
+
+for (const policy of ['denied getter','denied reads','quota on writes','quota on commit marker']) {
+  test('ordinary turn saves before inference despite '+policy+' at the click',async()=>{
+    const x=await world({coldStorageDenied:policy==='denied getter'});
+    const side=markerStorageSwitch(x.c), backing=side.backing;
+    const get=backing.getItem, set=backing.setItem;
+    if(policy==='denied getter') side.setDenied(true);
+    if(policy==='denied reads') backing.getItem=k=>{
+      if(k==='tm_pre_endturn_mark') throw storageDenied();
+      return get(k);
+    };
+    if(policy.startsWith('quota')) backing.setItem=(k,v)=>{
+      if(k==='tm_pre_endturn_mark' && (policy==='quota on writes' || JSON.parse(v).commitState==='committed'))
+        throw Object.assign(Error('storage quota'),{name:'QuotaExceededError'});
+      return set(k,v);
+    };
+    const run=x.E.AI.subcalls.runMain;
+    x.E.AI.subcalls.runMain=async(...args)=>{
+      const rec=await x.db.api.load('pre_endturn');
+      assert.equal(rec.turn,3);
+      assert.equal(rec.commitState,'committed');
+      assert.equal(rec.gameState._preEndturn.snapshotId,rec.snapshotId);
+      assert.equal(rec.gameState.GM._savedEdictDrafts['edict-pol'],'修桥');
+      return run(...args);
+    };
+    await x.game.advance();
+    await x.committed();
+    assert.equal(x.events.filter(e=>e==='advanced').length,1);
+    const listed=await x.game.saves.list();
+    assert.equal(listed.pre?.turn,3,'IDB recovery point remains in the archive without a local marker');
+  });
+}
+
+test('denial of both persistent media stops before inference and preserves the click state',async()=>{
+  const x=await world({coldStorageDenied:true,noIndexedDB:true});
+  markerStorageSwitch(x.c).setDenied(true);
+  await x.game.advance();
+  assert.equal(x.c.GM.turn,3);
+  assert.equal(x.c.GM.balance,100);
+  assert.equal(x.c.GM.busy,false);
+  assert.equal(x.c.GM._endTurnBusy,false);
+  assert(!x.c.GM._endTurnCommitPending);
+  assert.deepEqual(drafts(x),expected);
+  assert(!x.events.some(e=>e==='advanced'||e==='model'||e.startsWith('result:')));
+  assert.equal(x.db.transactions.length,0);
+  assert.equal(x.db.rows('saves').has('pre_endturn'),false);
+  assert.equal(x.db.rows('saves').get('autosave').turn,3);
+  assert.equal(x.db.rows('saves').get('slot_0').turn,3);
+  assert.match(x.E.lastFailure?.message||'',/localStorage.*恢复失败/,
+    'storage startup, rather than the optional overlay, must reject the turn');
+});
+
+test('endgame skips denied optional history without losing terminal presentation',async()=>{
+  const x=await world(), {c}=x, side=markerStorageSwitch(c), panels=[];
+  c.document.body.insertAdjacentHTML=(_where,html)=>panels.push(html);
+  c._showEndgameScreen=x.renderEndgame;
+  side.setDenied(true);
+  assert.doesNotThrow(()=>c._recordPlaythrough(false,[],{title:'故国倾覆'},null));
+  c._endTurn_updateSystems=async()=>{ ++c.GM.turn; c.GM._playerDead=true; };
+  await x.game.advance();
+  x.fire(400);x.fire(600);
+  assert.equal(c.GM.turn,4);
+  assert.equal(panels.length,1);
+  assert.match(panels[0],/id="_endgame"/);
+  assert.match(panels[0],/天命已尽/);
+  assert.equal(side.backing.getItem('tm_playHistory'),null);
+  side.setDenied(false);
+  const history=JSON.stringify([{sid:'another case'}]);
+  side.backing.setItem('tm_playHistory',history);
+  const get=side.backing.getItem;
+  side.backing.getItem=k=>{ if(k==='tm_playHistory') throw storageDenied(); return get(k); };
+  assert.doesNotThrow(()=>c._recordPlaythrough(false,[],{title:'故国倾覆'},null));
+  assert.equal(get('tm_playHistory'),history,'a denied read cannot replace prior play history');
+});
+
+test('active ordinary turn commits both slots when optional marker storage becomes unavailable',async()=>{
+  const x=await world(),side=markerStorageSwitch(x.c),save=x.c._endTurn_saveSnapshot;
+  x.c._endTurn_saveSnapshot=ctx=>{
+    assert.equal(JSON.parse(side.backing.getItem('tm_pre_endturn_mark')).commitState,'committed');
+    side.setDenied(true);
+    return save(ctx);
+  };
+  await x.game.advance();
+  await x.committed();
+  assert.equal(x.events.filter(e=>e==='advanced').length,1);
+  assert.equal(side.backing.getItem('tm_autosave_mark'),null);
+});
+
+test('ordinary turn failure keeps in-session diagnostic when marker storage is unavailable',async()=>{
+  const x=await world(),side=markerStorageSwitch(x.c);
+  x.E.AI.subcalls.runMain=()=>{
+    side.setDenied(true);
+    throw Object.assign(Error('fixture failed after original recovery point'),{code:'AI_HTTP_ERROR'});
+  };
+  await x.game.advance();
+  await x.failed();
+  assert.match(x.E.lastFailure?.message||'',/fixture failed after original recovery point/);
+  assert.equal(x.E.lastFailure.turn,3);
+  assert.equal(side.backing.getItem('tm_endturn_failures'),null);
+});
+
 for(const kind of ['player_death','dynasty_change','fallback'])for(const outcome of ['failure','success','changed']){
   test('endgame '+kind+' is commit-bound: '+outcome,async()=>{
     const x=await world(), {c}=x;

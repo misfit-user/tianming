@@ -1,7 +1,7 @@
 // Entity public treasuries, read-only pools and custody bindings. Declared scenarios only.
 (function(global){
   'use strict';
-  var TM=global.TM=global.TM||{}, RES=['money','grain','cloth'];
+  var TM=global.TM=global.TM||{}, RES=['money','grain','cloth'], RECENT_TRANSFER_LIMIT=500;
   function game(o){return o&&o.game||global.GM||{};}
   function clone(x){
     if(x===null||x===undefined)return x;
@@ -125,6 +125,85 @@
     var rows=entries.map(function(e,i){var n=i===entries.length-1?left:Math.min(left,round(amount*(total>0?weights[i]/total:1/entries.length)));if(!credit)n=Math.min(n,Math.max(0,resource(e,k).available||0));left=round(left-n);return {entry:e,amount:n};});
     if(left>0&&!credit)rows.forEach(function(r){var extra=Math.min(left,Math.max(0,resource(r.entry,k).available-r.amount));r.amount=round(r.amount+extra);left=round(left-extra);});return rows;
   }
+  function recentTransferMayBePruned(o) {
+    var rows=game(o)._publicTreasuryTransfers, oldest=rows&&rows[0];
+    // A missing row is eligible for the caller's independently retained
+    // original only when the real recent ledger has reached its cutoff.
+    return Array.isArray(rows)&&rows.length===RECENT_TRANSFER_LIMIT&&
+      Number.isSafeInteger(o.turn)&&Number.isSafeInteger(oldest?.turn)&&o.turn<=oldest.turn;
+  }
+  function dutySpendingKey(ref) {
+    var id=typeof ref?.id==='string'&&ref.id.trim(), kind=typeof ref?.kind==='string'&&ref.kind.trim();
+    if(kind==='work_item')kind='task'; // The duty resolver gives both names to the same source record.
+    return id&&/^(memorial|document|task|plan|duty_matter)$/.test(kind)?JSON.stringify([kind,id]):null;
+  }
+  function recentDutyCarry(G,rows) {
+    if (Object.hasOwn(G,'_publicTreasuryDutyCarry')) {
+      var saved=G._publicTreasuryDutyCarry;
+      return saved?.version===1 && saved.spent && typeof saved.spent==='object' && !Array.isArray(saved.spent) &&
+        (saved.legacyCutoff===null || saved.legacyCutoff===false || Number.isSafeInteger(saved.legacyCutoff)) ? saved : null;
+    }
+    // A full old ring cannot prove it is the first 500 entries. No earlier
+    // spending is reconstructed from balances, plan steps, or request text.
+    var oldest=rows[0]?.turn;
+    var cutoff=rows.length<RECENT_TRANSFER_LIMIT?null:false;
+    if(cutoff===false && rows.every(function(t,i){
+      return Number.isSafeInteger(t?.turn) && t.turn>=0 && (!i || t.turn>=rows[i-1].turn);
+    }))cutoff=oldest;
+    return {version:1,legacyCutoff:cutoff,spent:{}};
+  }
+  function dutyPaymentMoney(t) {
+    var r=t?.result, paid=r?.paid?.money, sign;
+    if(t.opening!==false || !t.id || r?.ok!==true || r.transactionId!==t.id ||
+        !Number.isFinite(paid) || paid<=0 || r.paid.grain!==0 || r.paid.cloth!==0 ||
+        !Array.isArray(t.dutyEvidence?.materialRefs) || !t.dutyEvidence.materialRefs.length) return null;
+    try {sign=JSON.parse(t.signature);} catch (_) {return null;}
+    function checkFlow(leg,keys) {
+      var e=Array.isArray(leg)&&leg.length===1?leg[0]:null;
+      return e?.resource==='money' && e.amount===paid && typeof e.physicalKey==='string' && !!e.physicalKey &&
+        Array.isArray(keys) && keys.length===1 && e.physicalKey===keys[0];
+    }
+    return checkFlow(r.debits,sign?.from) && checkFlow(r.credits,sign?.to) && sign.from[0]!==sign.to[0] ? paid : null;
+  }
+  function carryExpiredDutyPayments(G,rows,drop) {
+    var book=recentDutyCarry(G,rows);
+    if (!book) return null;
+    for(var i=0;i<drop;i++){
+      var t=rows[i], key=dutySpendingKey(t?.dutyEvidence?.matterRef);
+      if (!key) continue;
+      var prior=Object.hasOwn(book.spent,key)?book.spent[key]:0;
+      var paid=rows.filter(function(row){return row?.id===t.id;}).length===1?dutyPaymentMoney(t):null;
+      // Immutable replacement also lets outer fiscal transactions roll back
+      // the compact total with the same boundary as the recent transfers.
+      var spent=Object.assign({},book.spent);
+      var total=Number.isFinite(prior)&&prior>=0&&paid!==null?round(prior+paid):null;
+      spent[key]=Number.isFinite(total)?total:null;
+      book=Object.assign({},book,{spent:spent});
+    }
+    return book;
+  }
+  function dutySpentMoney(o) {
+    var G=game(o), rows=G._publicTreasuryTransfers||[], key=dutySpendingKey(o.matterRef);
+    if (!key || !Array.isArray(rows)) return null;
+    var book=recentDutyCarry(G,rows), born=o.matterCreatedTurn;
+    if (!book || book.legacyCutoff===false ||
+        book.legacyCutoff!==null && (!Number.isSafeInteger(born) || born<=book.legacyCutoff)) return null;
+    var paid=Object.hasOwn(book.spent,key)?book.spent[key]:0;
+    if (!Number.isFinite(paid) || paid<0) return null;
+    var ids;
+    for(var i=0;i<rows.length;i++){
+      var t=rows[i];
+      if(dutySpendingKey(t?.dutyEvidence?.matterRef)!==key)continue;
+      if (!ids) {
+        ids=new Map();
+        rows.forEach(function(r){if(r?.id)ids.set(r.id,(ids.get(r.id)||0)+1);});
+      }
+      var money=ids.get(t.id)===1?dutyPaymentMoney(t):null;
+      if(money===null)return null;
+      paid=round(paid+money);
+    }
+    return Number.isFinite(paid)?paid:null;
+  }
   function transact(o){
     o=o||{};var G=game(o),from=o.from||o.ref,to=o.to||null,amounts={},bad=null;
     if(!o.amounts||typeof o.amounts!=='object')return {ok:false,reason:'amounts-required'};
@@ -168,12 +247,15 @@
       var result={ok:true,transactionId:id,paid:paid,shortfall:shortfall,debits:debits.map(function(r){return {accountId:r.entry.id,physicalKey:r.entry.key,resource:r.resource,amount:r.amount};}),credits:credits.map(function(r){return {accountId:r.entry.id,physicalKey:r.entry.key,resource:r.resource,amount:r.amount};})};
       if(!G._publicTreasuryTransfers)G._publicTreasuryTransfers=[]; // arch-ok public treasury transaction entry owns its receipt history
       var receipt={id:id,turn:G.turn||0,opening:!!o.opening,reason:reason,signature:signature,result:clone(result)};
+      var dropped=Math.max(0,G._publicTreasuryTransfers.length+1-RECENT_TRANSFER_LIMIT);
+      var carry=carryExpiredDutyPayments(G,G._publicTreasuryTransfers,dropped);
       G._publicTreasuryTransfers.push(receipt);
       if(o.opening){
         if(!G._publicTreasuryOpeningTransfers)G._publicTreasuryOpeningTransfers={}; // arch-ok opening allocations have durable idempotence independent of daily history retention
         G._publicTreasuryOpeningTransfers[id]=clone(receipt);
       }
-      if(G._publicTreasuryTransfers.length>500)G._publicTreasuryTransfers.splice(0,G._publicTreasuryTransfers.length-500);
+      if(dropped)G._publicTreasuryTransfers.splice(0,dropped);
+      if(carry&&carry!==G._publicTreasuryDutyCarry)G._publicTreasuryDutyCarry=carry; // arch-ok: this transaction owns both the bounded history and its spending carry
       return result;
     }catch(e){affected.forEach(function(x){restore(x.account,x.before);if(x.fiscal)restore(x.entry.target.fiscal,x.fiscal);});return {ok:false,reason:'transaction-rolled-back',error:e.message};}
   }
@@ -325,7 +407,7 @@
     if(invalid)return {ok:false,reason:invalid};if(!paymentId||paymentId==='__proto__'||paymentId==='constructor'||paymentId==='prototype')return {ok:false,reason:'liability-payment-id-required'};
     claim.allocations.forEach(function(a){var e=expand(G,a.ref);if(e.missing.length||e.entries.length!==1){invalid='liability-payment-account-missing:'+a.ref;return;}plans.push({loc:e.entries[0],remaining:a.amounts,amounts:{money:0,grain:0,cloth:0}});});
     RES.forEach(function(k){var left=request[k],eligible=plans.filter(function(p){return p.remaining[k]>0;});eligible.forEach(function(p,i){var portion=i===eligible.length-1?left:Math.min(left,round(request[k]*p.remaining[k]/Math.max(.0001,claim.amounts[k])));p.amounts[k]=portion;left=round(left-portion);var b=box(p.loc,k),r=resource(p.loc,k);if(portion>0&&(!r.known||number(b&&b.deficit)==null||b.deficit+.0001<p.remaining[k]))invalid='liability-book-inconsistent:'+p.loc.id+':'+k;if(o.allowPartial===false&&portion>(r.available||0))invalid='liability-funds-insufficient:'+p.loc.id+':'+k;});});
-    if(invalid)return {ok:false,reason:invalid};var saved=plans.map(function(p){return {loc:p.loc,account:clone(account(p.loc)),fiscal:p.loc.target.fiscal&&clone(p.loc.target.fiscal)};}),hadTransfers=Object.prototype.hasOwnProperty.call(G,'_publicTreasuryTransfers'),oldTransfers=clone(G._publicTreasuryTransfers),hadPayments=Object.prototype.hasOwnProperty.call(G,'_publicLiabilityPayments'),oldPayments=clone(G._publicLiabilityPayments);
+    if(invalid)return {ok:false,reason:invalid};var saved=plans.map(function(p){return {loc:p.loc,account:clone(account(p.loc)),fiscal:p.loc.target.fiscal&&clone(p.loc.target.fiscal)};}),hadTransfers=Object.prototype.hasOwnProperty.call(G,'_publicTreasuryTransfers'),oldTransfers=clone(G._publicTreasuryTransfers),oldDutyCarry=G._publicTreasuryDutyCarry,hadPayments=Object.prototype.hasOwnProperty.call(G,'_publicLiabilityPayments'),oldPayments=clone(G._publicLiabilityPayments);
     try{
       plans.forEach(function(p,i){if(!RES.some(function(k){return p.amounts[k]>0;}))return;var result=transact({game:G,from:p.loc.id,amounts:p.amounts,allowPartial:o.allowPartial!==false,transactionId:'liability:'+paymentId+':'+i,reason:o.reason||claim.name,sinkTag:liabilityCategory(claim.category)});if(!result.ok)throw Error(result.reason);
         RES.forEach(function(k){var amount=number(result.paid[k])||0;if(!amount)return;var b=box(p.loc,k),row=(b.deficitDetails[claim.category]||[]).find(function(r){return r.id===id;});if(!row||row.amount+.0001<amount)throw Error('liability-over-repayment');row.amount=round(Math.max(0,row.amount-amount));b.deficit=round(Math.max(0,b.deficit-amount));paid[k]=round(paid[k]+amount);});sync(p.loc);
@@ -334,7 +416,7 @@
       var remaining=getLiabilities({game:G,id:id}),result={ok:true,id:id,transactionId:paymentId,paid:paid,requested:request,shortfall:{money:round(request.money-paid.money),grain:round(request.grain-paid.grain),cloth:round(request.cloth-paid.cloth)},remaining:remaining.items[0].amounts};
       if(!G._publicLiabilityPayments)G._publicLiabilityPayments={}; // arch-ok the public liability transaction owns its persistent payment receipts
       Object.defineProperty(G._publicLiabilityPayments,paymentId,{value:{signature:signature,result:clone(result)},enumerable:true,writable:true,configurable:true});return result;
-    }catch(e){saved.forEach(function(s){restore(account(s.loc),s.account);if(s.fiscal)restore(s.loc.target.fiscal,s.fiscal);});if(hadTransfers)G._publicTreasuryTransfers=oldTransfers;else delete G._publicTreasuryTransfers;if(hadPayments)G._publicLiabilityPayments=oldPayments;else delete G._publicLiabilityPayments;return {ok:false,reason:'liability-payment-rolled-back',error:e.message};}
+    }catch(e){saved.forEach(function(s){restore(account(s.loc),s.account);if(s.fiscal)restore(s.loc.target.fiscal,s.fiscal);});if(hadTransfers)G._publicTreasuryTransfers=oldTransfers;else delete G._publicTreasuryTransfers;if(oldDutyCarry!==undefined)G._publicTreasuryDutyCarry=oldDutyCarry;else delete G._publicTreasuryDutyCarry;if(hadPayments)G._publicLiabilityPayments=oldPayments;else delete G._publicLiabilityPayments;return {ok:false,reason:'liability-payment-rolled-back',error:e.message};}
   }
 
   function receivePrivateRecovery(o){
@@ -357,5 +439,5 @@
       G._privateRecoveryReceipts.push({id:o.id,signature:signature,result:clone(result)});return result;
     }catch(e){restore(ch.resources,saved);affected.forEach(function(x){restore(account(x.entry),x.before);if(x.fiscal)restore(x.entry.target.fiscal,x.fiscal);});return {ok:false,reason:'recovery-rolled-back',error:e.message};}
   }
-  TM.PublicTreasury={isDeclared:declared,unboundPosition:unboundPosition,initialize:initialize,getAccountView:getAccountView,distinctPhysicalPair:distinctPhysicalPair,getFactionAccountRef:getFactionAccountRef,getRegionAccountRefs:getRegionAccountRefs,listAccountViews:listAccountViews,getConsolidatedView:getConsolidatedView,getCharacterPublicAccounts:getCharacterPublicAccounts,getOpeningAllocations:getOpeningAllocations,transfer:transact,spend:transact,officeAssignmentChanged:officeAssignmentChanged,beginPeriod:beginPeriod,payrollItems:payrollItems,recordSalaryPayments:recordSalaryPayments,getCharacterPayroll:getCharacterPayroll,getCharacterSalaryReceipts:getCharacterSalaryReceipts,receivePrivateRecovery:receivePrivateRecovery,recordLiability:recordLiability,repayLiability:repayLiability,getLiabilities:getLiabilities};
+  TM.PublicTreasury={isDeclared:declared,unboundPosition:unboundPosition,initialize:initialize,getAccountView:getAccountView,distinctPhysicalPair:distinctPhysicalPair,getFactionAccountRef:getFactionAccountRef,getRegionAccountRefs:getRegionAccountRefs,listAccountViews:listAccountViews,getConsolidatedView:getConsolidatedView,getCharacterPublicAccounts:getCharacterPublicAccounts,getOpeningAllocations:getOpeningAllocations,recentTransferMayBePruned:recentTransferMayBePruned,dutySpentMoney:dutySpentMoney,transfer:transact,spend:transact,officeAssignmentChanged:officeAssignmentChanged,beginPeriod:beginPeriod,payrollItems:payrollItems,recordSalaryPayments:recordSalaryPayments,getCharacterPayroll:getCharacterPayroll,getCharacterSalaryReceipts:getCharacterSalaryReceipts,receivePrivateRecovery:receivePrivateRecovery,recordLiability:recordLiability,repayLiability:repayLiability,getLiabilities:getLiabilities};
 })(typeof window!=='undefined'?window:globalThis);

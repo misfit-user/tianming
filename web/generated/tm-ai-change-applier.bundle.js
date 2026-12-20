@@ -1745,7 +1745,12 @@
         }).length,
         _religionsBefore: Array.isArray(G.religions) ? G.religions.length : 0
       };
+      var justDied = /* @__PURE__ */ new Set();
       if (typeof global.applyNormalizedAIWriteBackDeaths === "function") {
+        (_deathNormalization.routed || []).forEach(function(cd) {
+          var deathTarget = _PathUtils.resolveLivingCharacter(G, cd.characterId, null, cd.name).entity;
+          if (deathTarget) justDied.add(deathTarget);
+        });
         global.applyNormalizedAIWriteBackDeaths(G, _deathNormalization, applied, aiOutput);
       }
       if (aiOutput.narrative) {
@@ -2076,17 +2081,10 @@
       var charUpdCount = 0;
       _eachAIRow(aiOutput, "char_updates", aiOutput.char_updates, applied, function(cu) {
         if (!cu) return;
-        var stableRef = String(cu.characterId || cu.charId || "").trim(), ref = stableRef || String(cu.name || "").trim();
-        var candidates = (G.chars || []).filter(function(row) {
-          return row && row.id != null && String(row.id).trim() === ref;
-        });
-        if (!stableRef && !candidates.length) candidates = (G.chars || []).filter(function(row) {
-          return row && row.name === ref;
-        });
-        var ch = candidates.length === 1 ? candidates[0] : null;
-        if (ch && stableRef && cu.name && [String(ch.id), ch.name].concat(ch.aliases || []).indexOf(String(cu.name)) < 0) ch = null;
+        var resolved = _PathUtils.resolveLivingCharacter(G, cu.characterId, cu.charId, cu.name, justDied);
+        var ch = resolved.entity;
         if (!ch) {
-          applied.failed.push({ char_update: cu, reason: "char not found" });
+          applied.failed.push({ char_update: cu, reason: "char not found: " + resolved.code });
           return;
         }
         if (cu.updates) {
@@ -7201,8 +7199,17 @@
         var post = action === "transfer" ? item.toPosition : item.position;
         if ((action === "appoint" || action === "transfer") && !_tmStrictOfficeExists(G, post)) failures.push({ field: "appointments", index, code: "office-not-found", target: post || "", retryable: true, reason: "office position is not declared in current office tree" });
       });
-      validateRefs("char_updates", G.chars, "character", function(item) {
-        return item.characterId || item.charId || item.name;
+      (Array.isArray(detached.char_updates) ? detached.char_updates : []).forEach(function(item, index) {
+        item = item || {};
+        var resolved = global.TM.AIChange.PathUtils.resolveLivingCharacter(G, item.characterId, item.charId, item.name);
+        if (!resolved.entity) failures.push({
+          field: "char_updates",
+          index,
+          code: resolved.code,
+          target: resolved.target,
+          retryable: resolved.code !== "conflicting-identity" && resolved.code !== "target-not-living",
+          reason: resolved.code === "ambiguous-reference" ? "character name or id is ambiguous; use a unique stable id" : "char_updates requires an existing living character"
+        });
       });
       validateRefs("office_assignments", G.chars, "character", function(item) {
         return item.characterId || item.charId || item.name;

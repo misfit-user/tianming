@@ -25,12 +25,12 @@ test('自治事件不重签，反向重复不换约期或约文，旧约期满�
   route('缔结同盟',{terms:{text:'共御外侮'}});
   const first=c.GM.treaties[0], before=JSON.stringify(first);
   c.GM.turn++;
-  route('正式结盟',{actor:'乙国',target:'甲国',terms:{text:'另稿'}});
+  route('正式缔结同盟',{actor:'乙国',target:'甲国',terms:{text:'另稿'}});
   assert.equal(c.GM.treaties.length,1);
   assert.equal(JSON.stringify(c.GM.treaties[0]),before);
   assert.deepEqual(Array.from(c.fa.aiStrategy.allianceIds),['fb']);
   c.GM.turn=first.expiryTurn;
-  route('正式结盟');
+  route('正式缔结同盟');
   assert.equal(c.GM.treaties.length,2);
   assert.notEqual(c.GM.treaties[1].id,first.id);
 });
@@ -59,10 +59,10 @@ test('停战之约没立成，战事、停战期和结算日志都恢复，不�
 test('立约中途失败回滚，未留盟约与盟友；重试只签一份', (c,route)=>{
   const make=c.TreatySystem.createTreaty, before=JSON.stringify(c.GM);
   c.TreatySystem.createTreaty=(...args)=>{make(...args);throw Error('盟书污损');};
-  assert.match(String(route('结盟')),/盟书污损/);
+  assert.match(String(route('签署盟约')),/盟书污损/);
   assert.equal(JSON.stringify(c.GM),before);
   c.TreatySystem.createTreaty=make;
-  route('结盟');route('结盟');
+  route('签署盟约');route('签署盟约');
   assert.equal(c.GM.treaties.length,1);
 });
 console.log('faction-treaty-events: '+pass+' passed, '+fail+' failed');

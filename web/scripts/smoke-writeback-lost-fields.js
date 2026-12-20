@@ -53,10 +53,11 @@ function boot() {
 }
 
 // 写回金样那个小世界（崇祯朝、东林浙党、吏部），补上国库和事件簿；主推演输出只放要测的那一样
-async function runWriteBack(world, sc1) {
+async function runWriteBack(world, sc1, setup) {
   const sandbox = boot();
   sandbox.GM = Object.assign(golden.makeBaseGM(), { evtLog: [], rels: {} }, world || {});
   vm.runInContext('if (typeof P === "undefined" || !P) P = {}; P.playerInfo = P.playerInfo || { characterName: "崇祯" }; GM = this.GM;', sandbox);
+  if (setup) setup(sandbox);
   const ctx = {
     input: {}, prompt: { sc: {} }, subcalls: {}, results: { sc1: Object.assign({ shizhengji: '' }, sc1) }, apply: {}, followup: {}, record: {},
     meta: { errors: [], warnings: [], timing: {}, retries: {} }
@@ -120,6 +121,71 @@ async function main() {
     ok(eventBookMentions(G, /杭州府/), '地方官自办：事件簿记了这件事');
   }
 
+  // 附身后走真实 SC1 回写：开局角色的同名人不能被权限保护或记忆路由误中。
+  {
+    const chars = [
+      { id: 'old', name: '朱由校', alive: true, isPlayer: true, loyalty: 50 },
+      { id: 'new', name: '袁崇焕', alive: true, loyalty: 50 },
+      { id: 'same', name: '朱由校', alive: true, loyalty: 50 },
+      { id: 'dead', name: '王忠', alive: false, loyalty: 31 },
+      { id: 'alive', name: '王忠', alive: true, loyalty: 41 },
+      { id: 'legacy-dead', name: '赵五', alive: true, dead: true, loyalty: 30 },
+      { name: '赵五', alive: true, loyalty: 40 },
+      { id: 'historic-only', name: '高谷', alive: false, dead: true, loyalty: 26 }
+    ];
+    const grants = ['old', 'new', 'same'].map((characterId, i) => ({
+      characterId, name: chars[i].name, action: 'honor', honor: ['功名一', '禁止', '功名二'][i]
+    }));
+    const merits = grants.map((row, i) => ({ characterId: row.characterId, name: row.name, amount: 5 + i, reason: '查账功过' + i }));
+    const modelCalls = [];
+    const { sandbox, G, ctx } = await runWriteBack({
+      chars, playerCharacterId: 'old', playerInfo: { characterId: 'old', characterName: '朱由校' }
+    }, {
+      player_inner: '此事尚须细想', gongming_grants: grants, merit_changes: merits,
+      title_changes: [{ characterId: 'new', character: '袁崇焕', action: 'grant', titleName: '守边侯' }],
+      char_updates: [
+        { characterId: ' ', charId: 'same', name: '朱由校', loyalty_delta: 7, reason: '同名人物所受奖赏' },
+        { characterId: '', charId: '', name: '王忠', loyalty_delta: 6, reason: '在世者所历之事', updates: { age: 38 } },
+        { characterId: ' ', charId: ' ', name: '赵五', loyalty_delta: 5, reason: '无编号旧档人物的经历' },
+        { characterId: 'dead', name: '王忠', loyalty_delta: 9, reason: '已殁不得写' },
+        { name: '高谷', updates: { age: 99 }, loyalty_delta: 9, reason: '只有这一位已殁同名' },
+        { name: '朱由校', loyalty_delta: 11, reason: '两个在世同名不得任意写' },
+        { characterId: 'invalid', name: '王忠', loyalty_delta: 13, reason: '坏编号不得改投同名者' },
+        { characterId: 'old', charId: 'same', name: '朱由校', loyalty_delta: 15, reason: '编号冲突不得写' }
+      ],
+      cultural_works: [
+        { author: '朱由校', authorId: 'same', title: '同名文士之作', content: '虚构短章' },
+        { author: '袁崇焕', title: '不许代作', content: '虚构短章' }
+      ]
+    }, c => {
+      c.P.playerInfo = { characterName: '朱由校' };
+      c.callAI = async (prompt, tokens, signal, tier, options) => { modelCalls.push(options && options.id || String(prompt).slice(0, 50)); throw Error('offline fixture: no model repair'); };
+      ok(c.TM.Player.possess('new').ok, '通过真实附身入口改控对象');
+      // A legacy mirror can still carry the old seat; authoritative id wins.
+      chars[0].isPlayer = true;
+      ok(c.P.playerInfo.characterName === '朱由校' && c.GM.playerCharacterId === 'new', '模板名与运行席位确实分离');
+    });
+    const [old, now, namesake, dead, live, legacyDead, idless, historicOnly] = G.chars;
+    const has = (ch, event) => (ch._memory || []).some(m => m.event === event);
+    const honors = ch => (sandbox.TMGongming.ensureGongming(ch, G).honors || []);
+    const merit = ch => sandbox.CharEconEngine.achievementBalance(ch);
+    ok(honors(old).includes('功名一') && honors(namesake).includes('功名二') && !honors(now).includes('禁止'), '普通授功名只保护当前本位，不按模板名拦所有同名');
+    ok(merit(old) === 5 && merit(namesake) === 7 && merit(now) === 0, '普通记功可落原本位和同名 NPC，当前本位不落');
+    ok(now.loyalty === 50 && now.titles.some(x => x.name === '守边侯'), '普通册封保留爵位效果但不改当前玩家的忠诚');
+    ok(has(now, '此事尚须细想') && !has(old, '此事尚须细想'), '内省写给当前本位，不写开局模板人物');
+    ok(G.culturalWorks.some(x => x.title === '同名文士之作') && namesake.works.length === 1 && !G.culturalWorks.some(x => x.title === '不许代作'), '文事按身份保护本位并写对同名作者');
+    ok(namesake.loyalty === 57 && old.loyalty === 50 && has(namesake, '同名人物所受奖赏') && !has(old, '同名人物所受奖赏'), '空主编号退到合法别名编号，同名状态和记忆只给命中的人');
+    ok(live.age === 38 && live.loyalty === 47 && has(live, '在世者所历之事') && dead.loyalty === 31 && !has(dead, '在世者所历之事'), '一死一活同名可走预检、嵌套更新、扁平更新和真实 NPC 记忆');
+    ok(idless.loyalty === 45 && has(idless, '无编号旧档人物的经历') && legacyDead.loyalty === 30, '旧档在世者没有 ID 也能把记忆写给实际对象，dead 标记不参与');
+    ok(historicOnly.loyalty === 26 && historicOnly.age == null, '仅有一位历史死者的普通属性更新也不应写入');
+    ok(!G.chars.some(ch => ['已殁不得写','只有这一位已殁同名','两个在世同名不得任意写','坏编号不得改投同名者','编号冲突不得写'].some(reason => has(ch, reason))), '死者、活人同名、坏编号、冲突编号都不会误写');
+    const failures = (G._unappliedChanges || []).filter(row => row.field === 'char_updates');
+    for (const [target, code] of [['高谷','target-not-living'], ['dead','target-not-living'], ['朱由校','ambiguous-reference'], ['invalid','character-not-found'], ['old','conflicting-identity']]) {
+      ok(failures.some(row => row.target === target && row.code === code && row.droppedBy === 'strict-preflight'), '坏条目逐条留回执：' + target + ' / ' + code);
+    }
+    ok(ctx.results.sc1.char_updates.length === 3 && !modelCalls.some(x => /identity-normal|主写回定向修复/.test(x)), '坏条目没有要求模型修复或阻断整轮，保留三条合法人物回写：' + JSON.stringify(modelCalls));
+  }
+
   // ── 专项推演（sc1c，势力与 NPC）写的地方官自办，要并进主推演输出 ──
   // sc1c 的提示词在「地方官·辖区治理行为」那段也让写 localActions；推演阶段把它的结果一样样并进主推演输出，原先没并这一样。
   // 借推演阶段金样的罐装世界、上下文、调用桩跑真的推演阶段，让 sc1c 的罐头回答多带一条
@@ -127,6 +193,11 @@ async function main() {
     const sandbox = boot();
     const ns = sandbox.TM.Endturn.AI.subcalls;
     runmain.setupCannedWorld(sandbox);
+    sandbox.GM.chars.push(
+      { id: 'wang-a', name: '王忠', alive: true, faction: '甲', officialTitle: '知县' },
+      { id: 'wang-b', name: '王忠', alive: true, faction: '乙', officialTitle: '司马' },
+      { id: 'wang-dead', name: '王忠', alive: false, officialTitle: '故人' }
+    );
     const fromSc1c = { region: '杭州府', type: 'disaster_relief', amount: 200, reason: '钱塘饥民待赈', proposer: '韩旷' };
     const calls = [];
     runmain.installCallStub(ns, runmain.makeCallStub(calls, function (id, parsed) {
@@ -135,7 +206,12 @@ async function main() {
     }));
     const ctx = runmain.makeCtx();
     await ns.runMain(ctx, async function () {});
-    ok(calls.some((c) => c.id === 'sc1c'), '专项推演 sc1c 调到了');
+    const core = calls.find((c) => c.id === 'sc1');
+    ok(core && core.user.includes('王忠：甲·知县〔wang-a〕／乙·司马〔wang-b〕') && !core.user.includes('故人〔wang-dead〕'), '真实 SC1 prompt 用真实在世编号区分同名，不列已殁旧人');
+    ok(core.user.includes('有多位在世同名者必须附唯一编号') && /"char_updates":\[\{"name":"角色名","characterId":/.test(core.user), 'SC1 人物回写模板显示可选编号，并解释同名时须填写');
+    const sent = calls.find((c) => c.id === 'sc1c');
+    ok(sent && /字段：\{actor,.*diplomaticOutcome\?:\{kind:"truce\|alliance\|trade\|marriage",state:"effective"\}\|null/.test(sent.user), '真实 SC1c 请求的 faction_events 字段表列出结构化成约字段');
+    ok(sent.user.includes('正式生效但有次要细节另议'), 'SC1c 对正式生效和次要未决条款有明确区别');
     const merged = (ctx.results.sc1 && ctx.results.sc1.localActions) || [];
     ok(merged.some((la) => la && la.reason === '钱塘饥民待赈'), '专项推演写的地方官自办并进了主推演输出（主推演输出里有 ' + merged.length + ' 条）');
   }

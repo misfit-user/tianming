@@ -2117,7 +2117,6 @@ importSaveFile=function(){
   };
   inp.click();
 };
-
 // 4. Electron读取（覆盖旧版）——统一使用卷宗UI
 if(_tmHasNativeFs()){
   doLoadSave=function(){
@@ -2144,7 +2143,8 @@ if(_tmHasNativeFs()){
         showLoading("\u6062\u590D...",70);
         try {
           if (read && !read.claim()) return false;
-          if (await fullLoadGame(r.data, { source: isAuto ? 'desktop-autosave-manual' : 'desktop-save', autoSaveSessionToken: isAuto ? (r.sessionToken || '') : '' }) === false) return false;
+          var options = { source: isAuto ? 'desktop-autosave-manual' : 'desktop-save', autoSaveSessionToken: isAuto ? (r.sessionToken || '') : '' };
+          if (await fullLoadGame(r.data, r.continuesOriginal === true && typeof _tmOriginalSaveOptions === 'function' ? _tmOriginalSaveOptions(r.data, options) : options) === false) return false;
           if (isAuto && typeof closeSaveManager === 'function') closeSaveManager();
           return true;
         }

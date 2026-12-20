@@ -755,9 +755,9 @@ function _consumeDynastyEndSignal() {
 // A1\u00B7\u6218\u7EE9\u7559\u75D5\uFF1A\u7EC8\u5C40\u65F6\u628A\u672C\u5C40\u901A\u5173\u8BB0\u5F55\u5199\u5165\u672C\u5730 tm_playHistory\u00B7\u4E2A\u4EBA\u53F2\u5B98\u6863\u6848\u300C\u6218\u7EE9\u00B7\u5386\u4EE3\u4EB2\u5386\u300D\u8BFB\u6E32\u67D3(tm-content-manager.js)\u00B7
 //   \u4E00\u5C40\u4E00\u8BB0(\u540C\u5C40\u7EC8\u5C40\u5C4F\u91CD\u5165\u6309 sid/\u56DE\u5408/\u80DC\u8D25/\u7ED3\u5C40\u53BB\u91CD\u00B7\u4E0D\u76F4\u5199 GM \u5B88\u67B6\u6784\u5B88\u536B\u300C\u5199\u8D70\u8D26\u300D)\u00B7\u7EAF\u5BA2\u6237\u7AEF(\u5355\u673A\u901A\u5173\u672C\u5730\u7559\u75D5\u00B7\u670D\u52A1\u5668\u7248\u540E\u7EED\u63A5\u7BA1\u540C\u6B65\u00B7\u540C\u6536\u85CF\u9601\u8303\u5F0F)\u00B7\u5168 try \u515C\u5E95\u4E0D\u963B\u65AD\u7EC8\u5C40\u5C4F
 function _recordPlaythrough(isVictory, completedGoals, failGoal, sc) {
-  var localStorage=globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage;
   try {
     if (typeof GM === 'undefined' || !GM) return;
+    var localStorage=globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage;
     if (typeof localStorage === 'undefined' || !localStorage) return;
     var outcome = isVictory
       ? ((completedGoals && completedGoals.length) ? completedGoals.map(function (g) { return g.title || g.name; }).join('\u3001') : '\u4E2D\u5174')
@@ -774,8 +774,9 @@ function _recordPlaythrough(isVictory, completedGoals, failGoal, sc) {
       turns: GM.turn || 0, era: (typeof getTSText === 'function' ? getTSText(GM.turn) : ''),
       victory: !!isVictory, outcome: String(outcome).slice(0, 60), territory: territory
     };
+    var rawHistory = localStorage.getItem('tm_playHistory');
     var arr = [];
-    try { arr = JSON.parse(localStorage.getItem('tm_playHistory') || '[]'); if (!Array.isArray(arr)) arr = []; } catch (_pe) { arr = []; }
+    try { arr = JSON.parse(rawHistory || '[]'); if (!Array.isArray(arr)) arr = []; } catch (_pe) { arr = []; }
     // 防重：终局屏若被重入·同局(sid/回合/胜败/结局全同)不重记·免直写 GM 加瞬态 flag
     if (arr.length && arr[0] && arr[0].sid === rec.sid && arr[0].turns === rec.turns && arr[0].victory === rec.victory && arr[0].outcome === rec.outcome) return;
     arr.unshift(rec);

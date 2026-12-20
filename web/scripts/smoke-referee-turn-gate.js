@@ -11,7 +11,8 @@ async function main(){
   c.TM.SimTime={read:()=>({pending:{fromTurn:g.turn,fromDay:30,toDay:60,kind:'turn'}})};
   const ruler={id:'fixture-ruler',name:'甲君',factionId:'fa',faction:'甲国',alive:true,isPlayer:true,role:'headOfState'};
   g.chars.push(ruler);c.fa.leaderId=ruler.id;c.fa.leader=ruler.name;
-  c.TM.Seat={of:()=>({isPlayer:true,ruler:true,channels:{pi:{open:true,level:'full'}},character:{id:ruler.id,alive:true},faction:{id:'fa'}})};
+  c.load('tm-seat.js');
+  c.TM.Seat.of=()=>({isPlayer:true,ruler:true,channels:{pi:{open:true,level:'full'}},character:{id:ruler.id,alive:true},faction:{id:'fa'}});
   g.playerCharacterId='fixture-ruler';g.running=true;
   c.P.ai={key:'offline-only'};
   c.P.conf.experimentalEnabled=true;

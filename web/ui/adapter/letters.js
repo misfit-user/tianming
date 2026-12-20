@@ -194,15 +194,21 @@ function etaOf(l) {
   }
   return '';
 }
-function view({ l, out }) {
+const isReplyCandidate = ({l,out}) => !out && (l.status === 'returned' || l.status === 'delivered') &&
+  !!l._npcInitiated && !l._playerReplied && !l._localActivity;
+function blockedReplies(rows) {
+  const ledger = w.TM?.NPC?.ActionLedger;
+  return ledger?.blockedPlayerOfficeLetters?.(rows.filter(isReplyCandidate).map(row => row.l));
+}
+function view({ l, out }, blocked) {
   const g = G();
   const inFlight = !out && l.status === 'traveling';
   const lost = l.status === 'intercepted' || (l.status === 'traveling' && g.turn > l.deliveryTurn + lateTurns());
   const suspects = g._letterSuspects || [];
   const replied = out && replyIn(l);
   const received = !out && (l.status === 'returned' || l.status === 'delivered') && !!l._npcInitiated;
-  const canReply = received && !l._playerReplied && !l._localActivity &&
-    w.TM?.NPC?.ActionLedger?.playerOfficeLetterReplyable?.(l) !== false;
+  const canReply = isReplyCandidate({l,out}) && (blocked ? !blocked.has(l) :
+    w.TM?.NPC?.ActionLedger?.playerOfficeLetterReplyable?.(l) !== false);
   const st = fn('_ltGetStatusText');
   const showStatus = ['traveling', 'delivered', 'replying', 'blocked', 'intercepted', 'intercepted_forging', 'recalled'].includes(l.status);
   return {
@@ -231,11 +237,9 @@ function view({ l, out }) {
   };
 }
 export function thread(name) {
-  const rows = [];
-  for (const row of correspondence()) {
-    if ((row.out ? row.l.to : row.l.from) === name) rows.push(view(row));
-  }
-  return rows.sort((a, b) => a.day - b.day);
+  const rows = [...correspondence()].filter(row => (row.out ? row.l.to : row.l.from) === name);
+  const blocked = blockedReplies(rows);
+  return rows.map(row => view(row, blocked)).sort((a, b) => a.day - b.day);
 }
 export function letter(id) {
   const row = byId(id);
@@ -257,9 +261,9 @@ export function unreadTotal() {
 }
 // 新到的是谁写来的（书案上的菱章悬停时列名），要紧的在前
 export function freshFrom() {
-  const rows = [];
-  for (const row of correspondence()) if (isFresh(row)) rows.push(view(row));
-  return [...new Set(rows.sort(byUrgency).map((v) => (v.out ? v.to : v.from)))];
+  const rows = [...correspondence()].filter(isFresh);
+  const blocked = blockedReplies(rows);
+  return [...new Set(rows.map(row => view(row, blocked)).sort(byUrgency).map((v) => (v.out ? v.to : v.from)))];
 }
 const byUrgency = (a, b) => (b.hot - a.hot) || (b.at - a.at);
 // 以信为准的几摞（keep：这一趟进来时新到的，读过了也留在原处，不让列表跳）。每条带写信人的像与职衔
@@ -269,9 +273,11 @@ export function inbox(keep = null) {
   const box = { fresh: [], waiting: [], transit: [], trouble: [], starred: [], recent: [] };
   const rest = [];
   const held = (v) => !!(keep && keep.has(v.id));
-  for (const entry of correspondence()) {
+  const rows = [...correspondence()];
+  const blocked = blockedReplies(rows);
+  for (const entry of rows) {
     const { l } = entry;
-    const v = view(entry);
+    const v = view(entry, blocked);
     const c = (G().chars || []).find((x) => x && x.name === (v.out ? v.to : v.from));
     const row = { ...v, who: { name: v.out ? v.to : v.from, title: c ? c.officialTitle || c.title || '' : '', portrait: c ? c.portrait || '' : '' } };
     let filed = false;

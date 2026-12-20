@@ -950,7 +950,7 @@
     var days=getTurnDays(opts,G),divs=ownedBudgetDivisions(G,fac),budget=previewBudget({game:G,faction:fac.id,turnDays:days}),service=global.TM&&global.TM.PublicTreasury;
     var openingPending=!!(service&&fac.id===player.id&&G.guoku&&G.guoku.openingFiscalPending);
     var useFastTxn=!openingPending&&global.FiscalStatement&&typeof global.FiscalStatement.captureUnifiedTxn==='function';
-    var snapshot=useFastTxn?global.FiscalStatement.captureUnifiedTxn(G,fac,divs,{economyBase:true}):_captureFiscalTransaction(G,['adminHierarchy','guoku','neitang','facs','officeTree','_publicTreasuryOpeningTransfers','_publicTreasuryTransfers']);
+    var snapshot=useFastTxn?global.FiscalStatement.captureUnifiedTxn(G,fac,divs,{economyBase:true}):_captureFiscalTransaction(G,['adminHierarchy','guoku','neitang','facs','officeTree','_publicTreasuryOpeningTransfers','_publicTreasuryTransfers','_publicTreasuryDutyCarry']);
     try {
       var account=budgetAccount(G,fac);
       if(service&&fac.id===player.id&&account.openingFiscalPending){var opening=service.initialize({game:G,settleOpening:true});if(!opening.ok)throw Error('opening transfers failed: '+opening.missing.join(','));}if(service)service.beginPeriod({game:G,factionId:fac.id,period:budget.period});
@@ -974,7 +974,7 @@
     var budget=opts.budget || previewBudget(opts),divs=ownedBudgetDivisions(G,fac);
     var hasExtDest=budget.expenses.items.some(function(it){return it&&it.destination&&it.destination!=='neitang'&&it.destination!=='guoku';});
     var useFastTxn=!hasExtDest&&global.FiscalStatement&&typeof global.FiscalStatement.captureUnifiedTxn==='function';
-    var snapshot=useFastTxn?global.FiscalStatement.captureUnifiedTxn(G,fac,divs,{economyBase:false}):_captureFiscalTransaction(G,['adminHierarchy','guoku','neitang','facs','officeTree','_publicTreasuryTransfers']);
+    var snapshot=useFastTxn?global.FiscalStatement.captureUnifiedTxn(G,fac,divs,{economyBase:false}):_captureFiscalTransaction(G,['adminHierarchy','guoku','neitang','facs','officeTree','_publicTreasuryTransfers','_publicTreasuryDutyCarry']);
     try {
       var account=budgetAccount(G,fac),deducted={central:resourceZero(),local:resourceZero(),internal:resourceZero()},deficit=resourceZero(),transferShortfall=resourceZero(),payments=[],service=global.TM&&global.TM.PublicTreasury;
       var regionAccountRefs=service?service.getRegionAccountRefs({game:G,factionId:fac.id}):{};

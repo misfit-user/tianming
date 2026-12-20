@@ -20,7 +20,7 @@
 'use strict';
 const { need, plain, eq, boot, model, stub, fixture, noViolations } = require('./lib-referee-stub');
 
-const BEFORE = ['tm-utils.js', 'tm-map-route-days.js', 'tm-map-locations.js', 'tm-dynamic-systems.js', 'tm-office-system.js', 'tm-start-contracts.js', 'tm-start-world.js', 'tm-change-queue.js', 'tm-indices.js', 'tm-relations.js', 'tm-faction-perspective.js', 'tm-faction-membership.js',
+const BEFORE = ['tm-utils.js', 'tm-map-route-days.js', 'tm-map-locations.js', 'tm-dynamic-systems.js', 'tm-office-system.js', 'tm-start-contracts.js', 'tm-start-world.js', 'tm-change-queue.js', 'tm-indices.js', 'tm-player-possess.js', 'tm-relations.js', 'tm-faction-perspective.js', 'tm-faction-membership.js',
   'tm-ai-change-pathutils.js', 'tm-ai-change-army.js',
   'tm-ai-change-narrative.js', 'generated/tm-ai-change-applier.bundle.js', 'tm-ai-apply-deaths.js', 'tm-endturn-apply.js', 'tm-hongyan-office.js',
   'tm-faction-books.js', 'tm-office-holder-state.js', 'tm-faction-offices.js',
@@ -129,6 +129,71 @@ const sorted = (v) => Array.isArray(v) ? v.map(sorted) : v && typeof v === 'obje
 const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
 
 (async () => {
+  await test('真实换席后，两处人物写口都以本位编号区分原角色与同名 NPC，保留本位保护边界', async () => {
+    const c = withMap(load()), g = c.GM;
+    const a = person(c, 'c-zyj'), b = person(c, 'c-ycw');
+    g.playerCharacterId = a.id;
+    g.playerInfo = { characterId: a.id, characterName: a.name };
+    const npc = { id: 'same-name-npc', name: a.name, alive: true, faction:'明', loyalty: 40, legitimacy: 55, location:'顺天府' };
+    g.chars.push(npc);
+    c.buildIndices();
+    const api = c.TM.Endturn.AI.apply, player = c.TM.Player;
+    const ordinary = row => api.landCharUpdate({ reason:'角色经历', ...row }, { batch:{} });
+    const d = direct(c);
+    eq([player.getCharacter(g).id, api.isRefereeGoalPlayer(a), api.isRefereeGoalPlayer(npc)], [a.id, true, false]);
+    eq(ordinary({ name:a.name, legitimacy_delta:4 }), '同名，须给人物编号');
+    eq(ordinary({ name:a.name, characterId:a.id, charId:npc.id, legitimacy_delta:4 }), '认不出人');
+    eq(ordinary({ name:a.name, characterId:'wrong-id', legitimacy_delta:4 }), '认不出人');
+    eq(ordinary({ name:a.name, charId:npc.id, legitimacy_delta:4 }), true);
+    eq([a.legitimacy, npc.legitimacy], [80, 59]);
+    eq(d.said({ who:npc.id, items:mind([['忠诚','升','中']]) }).slice(0,2), [true,true]);
+    eq(npc.loyalty,45);
+
+    need(player.possess(b.id).ok, '真附身切到袁崇焕');
+    eq([g.playerCharacterId,g.playerInfo.characterName,c.P.playerInfo.characterName], [b.id,b.name,a.name]);
+    // A stale legacy flag cannot outweigh the exact current-world ID.
+    a.isPlayer = true;
+    eq(ordinary({ name:a.name, characterId:a.id, legitimacy_delta:4 }), true);
+    eq([a.legitimacy,npc.legitimacy], [84,59]);
+    delete a.isPlayer;
+    eq(d.said({ who:a.id,items:mind([['正统','升','轻']]) }).slice(0,2), [true,true]);
+    eq(d.said({ who:a.id,kind:'立场',stance:'留守' }).slice(0,2), [true,true]);
+    eq(d.said({ who:a.id,kind:'行止',to:'保定府' }).slice(0,2), [true,true]);
+    eq([a.legitimacy,a.stance,a._travelTo], [86,'留守','保定府']);
+
+    const oldB = [b.loyalty,b.legitimacy,b.location,b.stance,b.party,b.traits];
+    eq(ordinary({ name:b.name, characterId:b.id, legitimacy_delta:7, loyalty_delta:6,
+      new_stance:'变更',new_location:'应天府',new_party:'不应变',add_traits:['不应变'],ambition_delta:3 }),true);
+    eq([b.loyalty,b.legitimacy,b.location,b.stance,b.party,b.traits],plain(oldB));
+    eq(b.ambition,58);need(!b._travelTo,'current player did not start moving');
+    for (const row of [
+      { items:mind([['忠诚','升','轻']]) }, { kind:'立场',stance:'外出' }, { kind:'行止',to:'广州府' },
+      { kind:'立志',aim:'积功',sort:'权位' }
+    ]) need(/玩家所扮的人/.test(d.said({ who:b.id,...row })[2]), '本位保护：'+JSON.stringify(row));
+    eq(d.said({ who:b.id,items:mind([['野心','升','轻']]) }).slice(0,2),[true,true]);
+    eq(b.ambition,60);
+    need(player.possess(a.id).ok, '真附身回到朱由检（按编号）');
+    eq([player.getCharacter(g).id,api.isRefereeGoalPlayer(a),api.isRefereeGoalPlayer(b)],[a.id,true,false]);
+    eq(d.said({ who:a.id,kind:'立场',stance:'不应变' }).slice(0,2),[false,false]);
+  });
+
+  await test('旧档依次认运行镜像、唯一标记、唯一模板名；没有编号的过渡档仍保留同样的玩家保护', async () => {
+    const c=load(), g=c.GM, a=person(c,'c-zyj'), b=person(c,'c-ycw');
+    const check=c.TM.Player.isCurrentCharacter, api=c.TM.Endturn.AI.apply;
+    delete g.playerCharacterId;
+    g.playerInfo={characterId:b.id,characterName:a.name};
+    eq([check(a,g),check(b,g)],[false,true]);
+    delete g.playerInfo;
+    eq([check(a,g),check(b,g)],[true,false]);
+    delete a.isPlayer;
+    delete a.id;
+    c.buildIndices();
+    eq([check(a,g),check(b,g)],[true,false]);
+    eq(api.landCharUpdate({name:a.name,legitimacy_delta:4,reason:'旧档保护'}),true);
+    eq(a.legitimacy,80);
+    need(/玩家所扮的人/.test(direct(c).said({who:a.name,items:mind([['正统','升','轻']])})[2]),'无号旧档原玩家仍保护');
+  });
+
   await test('心性经写口落账：查过这人的心性再写；几样各照轻重折成增减，回执写前后实数（没记的写未记）；账簿记在那件下，现值跟着变', async () => {
     const m = model();
     const s = await stub([

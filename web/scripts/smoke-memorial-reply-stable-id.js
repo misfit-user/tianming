@@ -80,7 +80,7 @@ assert(!threw, '④ 对已移除奏疏批复不抛错(优雅 no-op·待重渲清
 // A named opening document is material for the actual current recipient only;
 // the label does not stage a decision, discover another person's item, or mark read.
 ctx.TM.Referee={Writes:{}};
-for(const f of ['tm-seat.js','tm-political-actions.js','tm-referee-pending.js']){
+for(const f of ['tm-office-holder-state.js','tm-seat.js','tm-political-actions.js','tm-referee-pending.js']){
  vm.runInContext(fs.readFileSync(path.join(ROOT,f),'utf8'),ctx,{filename:f});
 }
 const draft={id:'initial-petition',turn:1,to:'在位者',from:'本朝具名呈者',title:'合成首折',content:'合成首折正文',status:'pending'};
@@ -97,7 +97,7 @@ const subs=new Map();
 ctx.bus={on(e,fn){if(!subs.has(e))subs.set(e,[]);subs.get(e).push(fn);},emit(e){for(const fn of subs.get(e)||[])fn();}};
 ctx.select={perspective(as){return {previewing:!!as};}};
 const source=fs.readFileSync(path.join(ROOT,'ui/adapter/game.js'),'utf8').split('export const game =')[0].replace(/^import .*$/gm,'');
-const app=vm.runInContext('(()=>{'+source+'\nreturn {docket,setViewAs};})()',ctx,{filename:'actual-ui-game-adapter'});
+const app=vm.runInContext('(()=>{'+source+'\nreturn {docket,setViewAs,act};})()',ctx,{filename:'actual-ui-game-adapter'});
 const proof=()=>app.docket.namedOpeningOriginal(draft.id);
 const original=JSON.stringify([G,ctx.P]);
 assert(proof(),'⑤ existing named opening document is independently proved on the true current seat');
@@ -488,6 +488,40 @@ for(const format of ['idb','project']){
 }
 
 
+function checkOrdinaryOfficial(){
+ ctx.GM=JSON.parse(beforeRead);
+ const g=ctx.GM,f=g.facs[0],root=ctx.TM.Referee;
+ const pos={id:'minister-seat',name:'管案官',actualHolders:[{characterId:named.id,name:named.name,appointedTurn:1}]};
+ f.leader=other.name;f.leaderId=other.id;
+ f.officeTree=[{id:'registry',name:'当地署',positions:[pos]}];
+ const authority=ctx.TM.Seat.namedPlayerAuthority(g);
+ assert(authority.seat.channels.pi.scope==='official_docket'&&!authority.ruler,'a live non-ruler is recognized by the original office and seat engines');
+ assert(ctx.TM.Referee.Pending.playerSeat(g).ruler===false,'shared identity does not turn an ordinary office into referee sovereignty');
+ delete ctx.TM.Referee;
+ assert(readState()==='unread'&&D.acknowledgeOpeningRead(offer()),'ordinary named official can acknowledge exact original without any referee runtime');
+ const offerKind=k=>D.offerOpeningRead(draft.id,shown(g.memorials[0]),k);
+ const hold=offerKind('held');
+ pos.expiresTurn=1;
+ assert(!D.acknowledgeOpeningRead(hold,'held')&&readState()===null&&g.memorials[0].status==='pending','loss of office rejects old hold and no longer reveals receipt');
+ delete pos.expiresTurn;
+ assert(D.acknowledgeOpeningRead(offerKind('held'),'held')&&readState()==='held','same original office may explicitly retain the public document');
+ assert(D.acknowledgeOpeningRead(offerKind('reopen'),'reopen')&&readState()==='read','same original office can return the retained original to pending');
+ assert(!g.memorials[0]._commitApplied&&!g.memorials[0]._referredTo&&!g.memorials[0].reply,'read, retain and reopen do not send a disposition');
+ pos.authorityFactionId='elsewhere';assert(!proof(),'same name on another organization’s office tree has no original entitlement');delete pos.authorityFactionId;
+ const sc=g.memorials[0];
+ for(const [key,val] of [['toId',other.id],['private',true],['from','有司']]){
+   const saved=sc[key];
+   sc[key]=val;
+   assert(!proof(),'official cannot use a reassigned, sealed or anonymous original: '+key);
+   if(saved===undefined)delete sc[key];else sc[key]=saved;
+ }
+ f.officeTree=[];
+ assert(ctx.TM.Seat.of(null,g).channels.pi.scope==='household_docket'&&!proof(),'a household docket stays on the old generic workflow, without original office receipts');
+ ctx.TM.Referee=root;
+ ctx.GM=JSON.parse(beforeRead);
+}
+checkOrdinaryOfficial();
+
 async function checkDocketScreen(){
  ctx.GM=JSON.parse(beforeRead);
  ctx.document.addEventListener=()=>{};
@@ -515,7 +549,7 @@ async function checkDocketScreen(){
  let selected=0,disposition=0;
  const game={
    select:{docket(){selected++;return ctx.GM.memorials.map(m=>({...shown(m),group:m.status==='pending_review'?'held':'pending',status:m.status,reply:m.reply||''}));}},
-   docket:D,on:ctx.bus.on,act:{memorial(){disposition++;}}
+   docket:D,on:ctx.bus.on,act:{docketMemorial(){disposition++;}}
  };
  const prof={docket:{title:'折目',name:'折目',empty:'暂无',reply:'批语',hint:'写批语',sign:'{name}',signBare:'{name}',
    verdicts:[['approved','准','准批']],groups:{pending:'待批',held:'留中'}},channels:[],desk:'案头'};
@@ -641,6 +675,175 @@ async function checkDocketScreen(){
  await settle(changedPaperOpen);
  assert(screen.opened&&button()&&body()==='等字时正文已换','even without a lifecycle notice the final sheet is the reread live projection, not the font request copy');
  await settle(screen.close());
- ctx.P=profileBefore;
+ ctx.P=profileBefore;ctx.GM=JSON.parse(beforeRead);
+ game.act=app.act;
+ let candidate=other, modal;
+ game.select.referCandidates=()=>candidate?[candidate]:[];
+ ctx.zhou=()=>h('face');
+ ctx.juan=options=>{let done;modal=options;return {closed:new Promise(r=>{done=r;}),close:()=>done()};};
+ prof.docket.verdicts.push(['referred','交部议','选当前承办人']);
+ const refer=()=>tree(root).find(n=>n.tag.startsWith('button.slip')&&n.children.includes('交部议')).props.onclick();
+ const pickRefer=()=>tree(modal.content).find(n=>n.tag==='button.pick-item').props.onclick();
+ D.setDraft(draft.id,'未签转呈');
+ await open();
+ let laterRefer=refer();
+ const oldPaper=ctx.GM.memorials[0];
+ ctx.GM.memorials[0]={...oldPaper,title:'同号另一纸',content:'替换原纸后的正文'};
+ pickRefer();await laterRefer;
+ assert(ctx.GM.memorials[0].status==='pending'&&D.draft(draft.id)==='未签转呈',
+   'real former chooser cannot refer a replaced same-ID paper or remove its saved draft');
+ ctx.GM.memorials[0]=oldPaper;
+ await settle(screen.close());await open();
+ ctx.GM.memorials[0]={...oldPaper};
+ laterRefer=refer();pickRefer();await laterRefer;
+ assert(ctx.GM.memorials[0].status==='pending'&&D.draft(draft.id)==='未签转呈',
+   'signing binds the painted source even if another row with identical visible words arrived before the click');
+ ctx.GM.memorials[0]=oldPaper;
+ await settle(screen.close());await open();
+ laterRefer=refer();
+ candidate=null;pickRefer();await laterRefer;
+ assert(oldPaper.status==='pending'&&D.draft(draft.id)==='未签转呈','candidate losing the normal active list does not receive the paper');
+ candidate=other;
+ laterRefer=refer();
+ app.setViewAs(other.id);app.setViewAs(null);pickRefer();await laterRefer;
+ assert(oldPaper.status==='pending'&&D.draft(draft.id)==='未签转呈','old chooser cannot revive after borrow and return');
+ laterRefer=refer();
+ await settle(screen.close());await open();pickRefer();await laterRefer;
+ assert(oldPaper.status==='pending'&&D.draft(draft.id)==='未签转呈','closed and reopened screen cannot commit a detached chooser');
+ let refused=false;ctx.GM.memorials.push({...oldPaper});
+ try{app.act.memorial(draft.id,'approved');}catch(_){refused=true;}
+ assert(refused&&oldPaper.status==='pending','ordinary core adapter rejects an ambiguous duplicate instead of signing the first row');ctx.GM.memorials.pop();
+ laterRefer=refer();
+ pickRefer();await laterRefer;
+ assert(oldPaper.status==='referred'&&oldPaper._referredTo===other.name&&oldPaper.reply==='未签转呈'&&D.draft(draft.id)==null,
+   'unchanged normal UI referral still records the chosen current recipient and consumes only its own draft');
+ await settle(screen.close());
+ // One failed precondition must not retire the still-unmodified paper.
+ ctx.GM=JSON.parse(beforeRead);
+ prof.docket.verdicts.push(['court_debate','付廷议','列入议题']);
+ const verdict=label=>tree(root).find(n=>n.tag.startsWith('button.slip')&&n.children.includes(label)).props.onclick;
+ const normalDebate=ctx._courtDebateMemorial;
+ ctx._courtDebateMemorial=()=>{throw Error('廷议尚不能开放');};
+ await open();
+ const approve=verdict('准');
+ await verdict('付廷议')();
+ assert(ctx.GM.memorials[0].status==='pending','a failed kernel precondition leaves the actual paper unsigned');
+ await approve();
+ assert(ctx.GM.memorials[0].status==='approved','another button works on the same unchanged paper, without reopening');
+ const written=JSON.stringify(ctx.GM);
+ await approve();
+ assert(JSON.stringify(ctx.GM)===written,'the old successful control cannot be used twice');
+ // Replaying just the consumed review token also fails independently of the
+ // screen's render epoch.
+ const paper=ctx.GM.memorials[0], signed=D.offerDecision({...shown(paper),status:paper.status});
+ app.act.docketMemorial(paper.id,'approved',paper.reply,undefined,signed);
+ let consumed=false;
+ try { app.act.docketMemorial(paper.id,'approved',paper.reply,undefined,signed); } catch (_) { consumed=true; }
+ assert(consumed,'a successful same-verdict write consumes the exact review token');
+ const ordinary=ctx.GM.memorials[0];
+ app.act.memorial(ordinary.id,'rejected','程序旧入口');
+ assert(ordinary.status==='rejected'&&ordinary.reply==='程序旧入口','the separate ordinary programmatic path does not require an interactive review token');
+ ctx._courtDebateMemorial=normalDebate;
+ await settle(screen.close());
+
+ // Run the real classic territory writer through the real NewUI async modal.
+ for(const name of ['tm-endturn-qiaozhi.js','tm-ai-change-pathutils.js','tm-ai-change-army.js','tm-ai-change-narrative.js','generated/tm-ai-change-applier.bundle.js']){
+   vm.runInContext(fs.readFileSync(path.join(ROOT,name),'utf8'),ctx,{filename:name});
+ }
+ const qiaozhiWriter=ctx.doQiaozhi;
+ let classicCloses=0;
+ ctx.closeGenericModal=()=>{classicCloses++;};
+ ctx.document.querySelector=()=>null;
+ ctx.formatNumber=String;
+ let changes=0;
+ ctx.addEB=()=>{changes++;};
+ ctx.juan=options=>{
+   let done=false,resolve;
+   modal=options;
+   return {closed:new Promise(r=>{resolve=r;}),get closing(){return done;},close(reason){if(!done){done=true;resolve(reason);}}};
+ };
+ const selectDocket=game.select.docket;
+ game.select.docket=()=>selectDocket().map(row=>({...row,qiaozhi:ctx.GM._lostTerritories?.['旧州']?'旧州':''}));
+ game.select.qiaozhi=name=>{
+   const lost=ctx.GM._lostTerritories?.[name];
+   return lost?{name,lostTo:lost.lostTo,turn:lost.turn,population:lost.node.population,prosperity:0,hosts:[]}:null;
+ };
+ const seedLost=()=>{
+   ctx.GM=JSON.parse(beforeRead);
+   ctx.GM._approvedMemorials=[];
+   ctx.GM.memorials[0]._qiaozhiTarget='旧州';
+   ctx.GM._lostTerritories={'旧州':{turn:1,lostTo:'别部',node:{population:100}}};
+ };
+ const askQiaozhi=()=>{
+   verdict('侨置')();
+   return tree(modal.content).find(n=>n.tag.startsWith('button.q-yapai')).props.onclick;
+ };
+ for (const [label,move] of [
+   ['same-ID replacement',()=>{ctx.GM.memorials[0]={...ctx.GM.memorials[0]};}],
+   ['disposition changed',()=>{ctx.GM.memorials[0].status='pending_review';}],
+   ['paper version changed',()=>{ctx.GM.memorials[0].revision=2;}],
+   ['different loaded world',()=>{ctx.GM=JSON.parse(JSON.stringify(ctx.GM));ctx.GM._timelineId='new-world';}],
+ ]) {
+   seedLost();await open();
+   const confirm=askQiaozhi();move();
+   const unchanged=JSON.stringify(ctx.GM);
+   const before=changes;
+   confirm();
+   assert(JSON.stringify(ctx.GM)===unchanged&&changes===before,label+' rejects the obsolete confirmation before either land or paper is written');
+   await settle(screen.close());
+ }
+ seedLost();await open();
+ const statusBefore=JSON.stringify(ctx.GM);
+ const stage=ctx._stageMemorialDecision;
+ ctx._stageMemorialDecision=()=>false;
+ ctx.addEB=(type,text)=>{(ctx.GM.evtLog??=[]).push({type,text});};
+ askQiaozhi()();
+ assert(JSON.stringify(ctx.GM)===statusBefore&&classicCloses===0,
+   'a rejected paper verdict rolls back territorial state and its Chronicle event without running legacy modal callbacks');
+ ctx._stageMemorialDecision=stage;
+ await settle(screen.close());
+
+ seedLost();await open();
+ const mixedVersion=JSON.stringify(ctx.GM);
+ ctx.doQiaozhi=(name,mode,options)=>{qiaozhiWriter(name,mode,options);};
+ askQiaozhi()();
+ assert(JSON.stringify(ctx.GM)===mixedVersion,
+   'an older no-return territory writer cannot leave a partial decision');
+ ctx.doQiaozhi=qiaozhiWriter;
+ await settle(screen.close());
+
+ seedLost();await open();
+ const previous=ctx.GM, replacement=JSON.parse(JSON.stringify(previous));
+ const previousPaper=JSON.stringify(previous), replacementPaper=JSON.stringify(replacement);
+ ctx.addEB=(type,text)=>{
+   (ctx.GM.evtLog??=[]).push({type,text});
+   ctx.GM=replacement;
+ };
+ askQiaozhi()();
+ assert(ctx.GM===replacement&&JSON.stringify(replacement)===replacementPaper&&JSON.stringify(previous)===previousPaper,
+   'a synchronous context change during the territory writer does not approve another sheet or keep the old territorial change');
+ await settle(screen.close());
+
+ seedLost();await open();
+ ctx.addEB=()=>{changes++;};
+ const confirm=askQiaozhi();
+ confirm();confirm();
+ assert(ctx.GM.memorials[0].status==='approved'&&!ctx.GM._lostTerritories['旧州']&&changes===1&&ctx.GM._approvedMemorials.length===1&&classicCloses===0,
+   'a live confirmed qiaozhi dismisses the same named territory and approves the same original exactly once without closing legacy modals');
+ ctx.GM._lostTerritories['旧州']={turn:1,lostTo:'别部',node:{population:100}};
+ assert(app.act.qiaozhi('旧州','none')===true&&classicCloses===1,
+   'ordinary/legacy qiaozhi still commits through the traditional modal path');
+ await settle(screen.close());
+ seedLost();await open();
+ const host={name:'宿主州',population:100,prosperity:60,children:[]};
+ ctx.P.adminHierarchy={player:{divisions:[host]}};
+ const allocating=game.select.qiaozhi;
+ game.select.qiaozhi=name=>({...allocating(name),hosts:['宿主州']});
+ askQiaozhi(); // The third modal choice uses the confirmed host, not the legacy DOM.
+ tree(modal.content).filter(n=>n.tag.startsWith('button.q-yapai'))[2].props.onclick();
+ assert(ctx.GM.memorials[0].status==='approved'&&host.population===80&&host.children[0]?.population===20,
+   'actual allocated qiaozhi posts the chosen host split and signs the original in one confirmation');
+ delete ctx.P.adminHierarchy;
+ await settle(screen.close());
 }
 checkDocketScreen().then(()=>console.log('\nPASS · ' + A + ' assertions'),err=>{console.error(err);process.exitCode=1;});

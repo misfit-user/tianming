@@ -38,6 +38,18 @@ module.exports = async function({win, check}) {
   const startup = Array.from(index.matchAll(/<script>([\s\S]*?)<\/script>/g), m => m[1])
     .find(source => source.includes('window.TM_NEW_UI = true'));
   assert(startup, 'production NewUI switch and hiding rules must be present');
+  // Electron opens production index.html as file://. Bundle unchanged ES modules
+  // to avoid file-origin module loading differences without changing webSecurity.
+  const bundle = require('esbuild').buildSync({
+    stdin:{ resolveDir:root, contents:`
+      export { game } from './ui/adapter/game.js';
+      export { createCourt } from './ui/screens/court.js';
+      export { createIssues } from './ui/screens/issues.js';
+      export { PROFILES } from './ui/model/identity.js';
+      export { installViewport } from './ui/core/viewport.js';
+    ` },
+    bundle:true, write:false, format:'iife', globalName:'issueCourtFixture'
+  }).outputFiles[0].text;
   await js(`(async () => {
     // Run the shipped switch without loading the 3D scene/assets; all component,
     // adapter, court kernel, modal stack and energy logic stay production code.
@@ -54,10 +66,10 @@ module.exports = async function({win, check}) {
       link.dataset.newui='1';link.rel='stylesheet';link.href='./ui/'+file;
       link.onload=resolve;link.onerror=() => reject(Error(file));document.head.append(link);
     })));
-    const [{game},{createCourt},{createIssues},{PROFILES},{installViewport}] = await Promise.all([
-      import('./ui/adapter/game.js'),import('./ui/screens/court.js'),import('./ui/screens/issues.js'),
-      import('./ui/model/identity.js'),import('./ui/core/viewport.js')
-    ]);
+    const moduleScript=document.createElement('script');
+    moduleScript.textContent=${JSON.stringify(bundle)};
+    document.head.append(moduleScript);
+    const {game,createCourt,createIssues,PROFILES,installViewport}=window.issueCourtFixture;
     await game.boot();
     installViewport();
     const root=document.createElement('div');

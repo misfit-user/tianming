@@ -1736,7 +1736,7 @@ async function run(mode){
  },label='确认联网试办本回合';
  if(gameOffice){
    c.__newui={game:{perspective:desk.perspective}};
-   return gameOffice.verify({c,mode,makeDesk:()=>({open,confirm:sheet=>desk.click(sheet,label)}),
+   return gameOffice.verify({c,mode,makeDesk:()=>({open,confirm:sheet=>desk.click(sheet,label),notices:desk.notices}),
      reader:read,clock:clocks,initial:before,setJudge:fn=>judge=fn,requests:()=>unexpected});
  }
  if(mode.startsWith('world-measure-')){

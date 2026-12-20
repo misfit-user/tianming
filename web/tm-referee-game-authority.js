@@ -3,6 +3,7 @@
 (function(root){
   'use strict';
   const TM=root.TM,R=TM.Referee,idPrefix='referee-office-',kind='civil-appointment',cap=40;
+  const usualDays=7,advice='appointment-usual-seven-days';
   const list=x=>Array.isArray(x)?x:[],json=JSON.stringify,n=x=>Number.isSafeInteger(x)&&x>0;
   const id=x=>typeof x==='string'&&/^[\p{L}\p{N}_:-]{1,120}$/u.test(x);
   const receipt=x=>typeof x==='string'&&/^r[1-9]\d{0,9}$/.test(x);
@@ -72,12 +73,18 @@
     return ch&&nominee&&ch!==nominee&&slot&&t&&json(t)===json(r.tenure)?{ch,slot}:null;
   }
   const originalStamp=r=>Object.fromEntries(Object.entries(r).filter(([k])=>k!=='used'));
+  function properJudgement(r){
+    if(!Object.hasOwn(r,'judgement'))return true; // a lawful grant from before this optional advisory
+    const j=r.judgement;
+    return j&&j.mode==='judge-override'&&j.rule===advice&&receipt(j.reminder)&&j.reminder!==r.receipt&&
+      r.expiresDay-r.day>usualDays&&Object.keys(j).length===3;
+  }
   function original(g,r){
     return opens(g)&&r?.schema===1&&r.kind===kind&&r.campaign===g._campaignId&&id(r.side)&&
       [r.actor,r.official,r.actingOffice,r.position,r.department,r.nominee].every(id)&&
       n(r.turn)&&r.turn<=g.turn&&n(r.day)&&r.day<=g.clock.lastInferenceDay&&n(r.sequence)&&r.sequence<=g.clock.inferenceSeq&&
       n(r.expiresDay)&&r.expiresDay>r.day&&r.expiresDay<=r.day+30&&day(g)<=r.expiresDay&&
-      receipt(r.receipt)&&r.id===idPrefix+r.sequence+'-'+r.receipt&&
+      receipt(r.receipt)&&r.id===idPrefix+r.sequence+'-'+r.receipt&&properJudgement(r)&&
       (r.timeline===g._timelineId||root.StateSnapshot?.ownsNativeOriginal?.(g,'referee-game-office',originalStamp(r),r.turn)===true);
   }
   function presents(g,actor,side,office){
@@ -99,7 +106,8 @@
     if(hits.length!==1)return null;
     const r=hits[0];
     return {actorId:actor.id,organizationId:d.organizationId,authorityRef:r.id,power:'appointment',
-      basisSource:'referee_named_civil_vacancy',nativeAuthority:{authorityScope:{positionIds:[r.position],nomineeId:r.nominee,expiresDay:r.expiresDay}}};
+      basisSource:'referee_named_civil_vacancy',nativeAuthority:{authorityScope:{positionIds:[r.position],nomineeId:r.nominee,
+        expiresDay:r.expiresDay,...(r.judgement?{judgement:r.judgement.mode}:{})}}};
   }
   function consume(g,binding,d,holder){
     if(binding?.basisSource!=='referee_named_civil_vacancy')return;
@@ -119,7 +127,9 @@
   const shape=properties=>({type:'object',required:Object.keys(properties),additionalProperties:false,properties});
   const str={type:'string'},int={type:'integer'};
   function tools(ctx,win,remember,keepRead){
-    let read,done=false;
+    let read,advisory,done=false;
+    const grantShape=shape({officialId:str,actingPositionId:str,departmentId:str,positionId:str,nomineeId:str,days:int});
+    grantShape.properties.judgement={type:'string',enum:['force']};
     return [
       {name:'inspectGameAppointments',description:'查看当前同方公开的具名在任经办人、单一文职实缺和本方候选。只调卷，不授权或任命。',
         parameters:shape({}),handler(_,step){
@@ -137,8 +147,8 @@
           return {ok:true,text:'已核本方公开原册；仅可按同窗仍可核的名单另轮具名。'};
         }},
       {name:'grantGameAppointment',effect:'runtime-write',
-        description:'另轮对所读一位实际在任具名同方书吏授予短期权：其本人以后才可经原任命口，为一处文职实缺另行决定是否任命一名具名候选。不加现职权、不当场任命；1到30日。',
-        parameters:shape({officialId:str,actingPositionId:str,departmentId:str,positionId:str,nomineeId:str,days:int}),
+        description:'另轮对所读一位实际在任具名同方官授予短期权：由其本人以后经原任命口决定是否任命所列候选。1至30日，不当场任命。超过七日只回一次惯例提醒；如裁判明断仍要原方案，在另一轮原样重交并加 judgement:force。',
+        parameters:grantShape,
         handler(a,step){
           const ref=R.Turn.current(ctx),g=ref.g,current=possible(g,ref.faction);
           const blocked={ok:false,changed:false,reason:'未授予；仅限另轮确读、本方仍在任具名经办、同一实缺与候选，期为1至30日。可继续核五面。'};
@@ -156,9 +166,23 @@
             turn:win.turn,day:win.toDay,sequence,matter,receipt:step.receiptId,expiresDay:win.toDay+a.days,
             official:official.person,actingOffice:official.office,tenure:official.tenure,position:vac.position,department:vac.dept,nominee:nominee.id};
           if(!scope(g,row))return blocked;
+          const force=a.judgement==='force';
+          if(a.days>usualDays||force){
+            // The one advisory is about in-game discretion, not a waiver
+            // of the original people, scope, typed duration or save proof.
+            const choice=json([read.scope,a.officialId,a.actingPositionId,a.departmentId,a.positionId,a.nomineeId,a.days]);
+            if(!advisory&&!force){
+              advisory=Object.freeze({choice,round:step.round,receipt:step.receiptId});
+              return {ok:false,changed:false,reason:'惯例提醒：单项任命权通常不逾七日；尚未授予。若裁判明断仍要原条款，另轮原样提交并填 judgement:force。'};
+            }
+            if(a.days<=usualDays||!force||!advisory||advisory.choice!==choice||advisory.round>=step.round||
+               advisory.receipt===step.receiptId)return blocked;
+            row.judgement=Object.freeze({mode:'judge-override',rule:advice,reminder:advisory.receipt});
+          }
           g._refereeGameAppointments=book.concat(row);
-          remember(Object.freeze({id,matter,receipt:step.receiptId,row:json(row)}));done=true;
-          return {ok:true,changed:true,text:'仅授所核具名原册的一次任命权限，至第 '+row.expiresDay+' 日；未任任何人。'};
+          remember(Object.freeze({id,matter,receipt:step.receiptId,row:json(row),overrode:!!row.judgement}));done=true;
+          return {ok:true,changed:true,text:(row.judgement?'裁判明断继续。':'')+
+            '仅授所核具名原册的一次任命权限，至第 '+row.expiresDay+' 日；未任任何人。'};
         }}
     ];
   }

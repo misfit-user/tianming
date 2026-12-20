@@ -116,7 +116,8 @@ export function openConfiguredTurn(game,offer,refresh=()=>{},openDeviceSetup,ope
         const withheld=result?.state==='committed'&&result.monthHistoryWithheld?'部分旧史原据未采纳，已核的其他事项照常封存。':'';
         const measureNote=result?.state==='committed'&&result.worldMeasureWritten?
           (result.worldMeasureRevised?'已更订':'已登记')+'本局独立记量，可在「全部变量」查看。':'';
-        bus.emit('kernel:toast',{text:providerNote+stopNote+feedback+annalNote+closeoutNote+withheld+measureNote+(result?.gameAppointmentGranted?'已册记具名任命权限，未任命任何人。':'')+meter});
+        bus.emit('kernel:toast',{text:providerNote+stopNote+feedback+annalNote+closeoutNote+withheld+measureNote+(result?.gameAppointmentGranted?(result.gameAppointmentOverrode?'裁判收到一次惯例提醒后明示继续。':'')+
+          '已册记具名任命权限，未任命任何人。':'')+meter});
       }
       refresh();
     }}]:offer.deviceSetup&&typeof openDeviceSetup==='function'?[{label:'去典章设置本机主模型',onclick:({close})=>{

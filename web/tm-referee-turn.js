@@ -504,7 +504,7 @@
       ...(configured?.clockPhase?.closeoutReceiptOnly?{closeoutReceiptOnly:true}:{}),
       ...(configured?.clockPhase?.monthHistoryWithheld?{monthHistoryWithheld:true}:{}),
       ...(configured?.clockPhase?.worldMeasureWritten?{worldMeasureWritten:true,worldMeasureRevised:configured.clockPhase.worldMeasureRevised===true}:{}),
-      ...(configured?.clockPhase?.gameAppointmentGranted?{gameAppointmentGranted:true}:{})};
+      ...(configured?.clockPhase?.gameAppointmentGranted?{gameAppointmentGranted:true,gameAppointmentOverrode:configured.clockPhase.gameAppointmentOverrode===true}:{})};
     if (txn && txn.superseded) return {ok:false, state:'superseded', turn:s.turn};
     if (txn && txn.saveWriteUnconfirmed) return {ok:false, state:'unconfirmed', turn:s.turn,...wire};
     // 原恢复已复原两份对象并提升加载代次。明确回滚优先于过期的执行租约。
@@ -1120,7 +1120,7 @@
       scope.worldMeasure=proof;phase.worldMeasureWritten=true;phase.worldMeasureRevised=proof.operation==='revised';
     }));
     if(chosen.gameAppointment)tools.push(...R.GameAuthority.tools(ctx,win,proof=>{
-      scope.gameAppointment=proof;phase.gameAppointmentGranted=true;
+      scope.gameAppointment=proof;phase.gameAppointmentGranted=true;phase.gameAppointmentOverrode=proof.overrode===true;
     },read=>{scope.gameAppointmentRead=read;}));
     if(project){
       tools.push({name:lane.inspect,description:'调阅已经确认的本方'+lane.title+'公开原册。',

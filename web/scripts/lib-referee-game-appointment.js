@@ -33,6 +33,10 @@ function setup(c){
 }
 async function verify({c,mode,makeDesk,reader,clock,initial,setJudge,requests}){
   const {vacant,perform}=setup(c),decline=mode.endsWith('-default'),officeChanged=mode.endsWith('-original-changed');
+  const discretion=mode.includes('-override'),overrideOK=mode==='game-appointment-override',
+    direct=mode.endsWith('-direct'),hardCap=mode.endsWith('-hard-cap'),different=mode.endsWith('-different');
+  const long={...inputs,days:15};
+  const forced={...long,judgement:'force',...(hardCap?{days:31}:different?{nomineeId:'day-similar-nominee'}:{})};
   assert(vacant());
   const denied=perform(null,'day-before-authority');
   assert.equal(denied.actions,0);assert.equal(denied.results[0].reason,'appointment_authority_required');
@@ -50,10 +54,12 @@ async function verify({c,mode,makeDesk,reader,clock,initial,setJudge,requests}){
   }));
   assert.equal(option.props.checked,false);
   if(!decline)option.props.onchange({target:{checked:true}});
-  const moves=decline?[]:[['inspectGameAppointments',{}],['grantGameAppointment',inputs],
+  const moves=decline?[]:discretion?[['inspectGameAppointments',{}],
+    ...(!direct?[['grantGameAppointment',long],...(overrideOK?[['grantGameAppointment',long]]:[])]:[]),
+    ['grantGameAppointment',forced]]:[['inspectGameAppointments',{}],['grantGameAppointment',inputs],
     ['grantGameAppointment',inputs]];
   for(let i=0;i<5;i++)moves.push(['closeMatter',{matter:'p/1/facet/day-'+i,account:'本面只核日窗，不追加政务事实'}]);
-  let tick=0;
+  let tick=0,warnings=0,discretionUsed=false;
   setJudge((packet,opts)=>{
     assert.equal(opts.id,'referee-turn');
     assert.deepEqual(packet.tools.map(x=>x.name),['closeMatter',...(!decline?['inspectGameAppointments','grantGameAppointment']:[])]);
@@ -63,13 +69,26 @@ async function verify({c,mode,makeDesk,reader,clock,initial,setJudge,requests}){
       assert.match(packet.messages[0].text,/day-relay-clerk[\s\S]*day-recorder-vacancy/);
       if(officeChanged)c.GM.officeTree[1].positions[0].public=false;
     }
-    if(!decline&&tick===2){
+    if(discretion&&tick>=2){
+      const r=packet.messages.at(-1)?.results?.[0];
+      if(r?.name==='grantGameAppointment'){
+        const notice=r.content.includes('惯例提醒');
+        if(notice)warnings++;
+        if(overrideOK&&tick===4){
+          assert.match(r.content,/已落.*裁判明断继续.*未任/s);discretionUsed=true;
+        }else assert.match(r.content,/未落/);
+        if(!direct&&tick===2)assert(notice,'one real warning, without work yet');
+        if(direct||tick>2)assert(!notice,'do not print a second recommendation');
+        assert(vacant());
+      }
+    }
+    if(!discretion&&!decline&&tick===2){
       const r=packet.messages.at(-1)?.results?.[0];assert.equal(r?.name,'grantGameAppointment');
       assert.match(r.content,officeChanged?/未落/:/已落.*仅授.*未任/s);
       assert(!packet.messages[0].text.includes('day-recorder-vacancy'),'named source is not retained on a later wire');
       assert(vacant(),'the grant does not perform the real appointment');
     }
-    if(!decline&&tick===3)assert.match(packet.messages.at(-1)?.results?.[0]?.content,/未落/);
+    if(!discretion&&!decline&&tick===3)assert.match(packet.messages.at(-1)?.results?.[0]?.content,/未落/);
     const m=moves.shift(),content=m?'':'按原五面收束。';
     return {ok:true,text:content,assistant:{role:'assistant',text:content,toolCalls:m?[{id:'local-authority-'+(++tick),name:m[0],input:m[1]}]:[]}};
   });
@@ -91,13 +110,22 @@ async function verify({c,mode,makeDesk,reader,clock,initial,setJudge,requests}){
   }
   assert.deepEqual(clock(pair[0]),[1,1,1,1]);assert.deepEqual(pair[0].gameState,pair[1].gameState);
   assert.equal(requests(),0);
-  if(decline||officeChanged){
+  if(discretion){
+    assert.equal(warnings,direct?0:1);
+    assert.equal(discretionUsed,overrideOK);
+  }
+  if(decline||officeChanged||discretion&&!overrideOK){
     assert.equal((pair[0].gameState.GM._refereeGameAppointments||[]).length,0);
     assert(vacant());
     return console.log('PASS ordinary referee clock leaves normal offices alone without an eligible explicitly confirmed permit');
   }
   const p=pair[0].gameState.GM._refereeGameAppointments[0],ref=p.id;
-  assert.equal(p.receipt,'r2');assert.equal(p.nominee,inputs.nomineeId);
+  assert.equal(p.receipt,overrideOK?'r4':'r2');assert.equal(p.nominee,inputs.nomineeId);
+  if(overrideOK){
+    assert(desk.notices.some(([name,row])=>name==='kernel:toast'&&row.text.includes('收到一次惯例提醒后明示继续')));
+    assert.equal(p.expiresDay,16);
+    assert.deepEqual(JSON.parse(JSON.stringify(p.judgement)),{mode:'judge-override',rule:'appointment-usual-seven-days',reminder:'r2'});
+  }else assert(!p.judgement);
   assert.equal(pair[0].gameState.GM._aiMemory.at(-1)._refereeDayCloseout.receipt,p.receipt);
   assert(await c.SaveManager.loadFromSlot(0));assert(vacant());
   const G=c.GM,f=G.facs.find(x=>x.id==='fa'),politics=c.TM.PoliticalActions;
@@ -135,6 +163,7 @@ async function verify({c,mode,makeDesk,reader,clock,initial,setJudge,requests}){
   }
   const done=perform(ref);
   assert.equal(done.actions,1,JSON.stringify(done));assert.equal(done.results[0].authorityRef,ref);assert(!vacant());
+  if(overrideOK)assert.equal(done.results[0].authorityBasis.scope.judgement,'judge-override');
   assert.equal(perform(ref).mergedActions,1,'same act repeats receipt, not real work');
   assert.equal(G._refereeGameAppointments[0].used.actionId,done.results[0].actionId);
   assert.equal(requests(),0);

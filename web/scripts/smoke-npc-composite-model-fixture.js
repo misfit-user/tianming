@@ -68,8 +68,11 @@ async function directProducerChecks() {
     return typeof out === 'string' ? out : JSON.stringify(out);
   };
   d.callAIMessages = async messages => d.callAI(messages.map(m => m.content).join('\n'));
+  // The real party gate requires key and URL. All calls still use the local transport above.
+  d.P.ai.url = 'https://fixture.invalid/v1';
   vm.runInContext(functionSource(fs.readFileSync(path.join(web, 'tm-ai-infra.js'), 'utf8'), 'callAISmart'), d);
   d.load('tm-party-inference.js');
+  assert.equal(d.TM.PartyInference.aiOn(), true, 'party fixture must exercise the configured model path, not offline fallback');
   d.GM.parties = [{ name: '测试旧党', ideology: '已有主张', influence: 30 }]; d.GM.classes = [{ name: '测试旧阶层', demands: '已有诉求' }];
   const party = await d.TM.PartyInference.tickInference(d.GM);
   assert.equal(party.applied, 0); assert.equal(party.blocked, 0);

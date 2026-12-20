@@ -1418,7 +1418,7 @@
             if (Array.isArray(GM._foreshadows) && keywordRe) {
               try {
                 var foreHits = GM._foreshadows.filter(function(f) {
-                  if (!f) return false;
+                  if (!f || TM.Referee?.StateBoard?.isThread(f)) return false;
                   var hay = (f.content || f.text || '') + (f.context || '');
                   return keywordRe.test(hay);
                 }).slice(-3);
@@ -1663,7 +1663,7 @@
         // 加入伏笔和AI记忆
         if (GM._foreshadows && GM._foreshadows.length > 0) {
           var _compressedFore = GM._foreshadows.filter(function(f){return f.type==='compressed';});
-          var _activeFore = GM._foreshadows.filter(function(f){return f.type!=='compressed';}).slice(-15);
+          var _activeFore = GM._foreshadows.filter(function(f){return f.type!=='compressed'&&!TM.Referee?.StateBoard?.isThread(f);}).slice(-15);
           _recentHistory += '\n【已埋伏笔】\n';
           if (_compressedFore.length > 0) _recentHistory += _compressedFore.map(function(f){return (typeof memoryEntryText === 'function') ? memoryEntryText(f) : (f.content||f.text||f);}).join('\n') + '\n';
           _recentHistory += _activeFore.map(function(f){return 'T'+(f.turn||'?')+': '+((typeof memoryEntryText === 'function') ? memoryEntryText(f) : (f.content||f.text||f));}).join('\n');

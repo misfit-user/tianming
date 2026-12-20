@@ -423,18 +423,23 @@
       text:'第 '+s.day+' 日，'+x.o.name+'赈银首期净入 '+Number(credit.net.toFixed(8))+' 两，不作全款到账或散赈。',
       proof:json([s,x.originKey,credit])};
   }
-  function pendingReliefRecap(G,sequence){
-    const clock=G?.clock,visible=R.PublicHistory.sourceIsUnrestricted;
-    if(!G?._campaignId||!Number.isSafeInteger(sequence)||sequence<1||clock?.inferenceSeq!==sequence)return [];
+  function pendingReliefRecap(G,sequence,thread){
+    const clock=G?.clock,visible=R.PublicHistory.sourceIsUnrestricted,through=thread?.through??sequence;
+    if(!G?._campaignId||!Number.isSafeInteger(sequence)||sequence<1||clock?.inferenceSeq!==through||
+       sequence>through)return [];
     const id='referee-day-closeout:'+sequence,found=reliefRows(G._aiMemory).filter(row=>row?.id===id||
       row?._refereeDayCloseout?.campaign===G._campaignId&&row._refereeDayCloseout.sequence===sequence);
     if(found.length!==1||found[0].id!==id||found[0].turn!==G.turn)return [];
     const row=found[0],note=row._refereeDayCloseout,follow=note?.pendingRelief;
-    if(note?.kind!=='relief-funds'||note.sequence!==sequence||note.toDay!==clock.lastInferenceDay||
+    const mark=thread?.marker;
+    if(note?.kind!=='relief-funds'||note.sequence!==sequence||
+       (mark?note.toDay!==mark.day||note.toDay>clock.lastInferenceDay||note.openThread!=='relief-unresolved'||
+          note.recordedBy!==mark.witness||note.timeline!==mark.timeline:
+          note.toDay!==clock.lastInferenceDay)||
        !visible(follow)||follow.kind!=='pending-relief'||typeof follow.order!=='string'||!follow.order||
        !reliefReceipt.test(note.recordedBy||'')||note.recordedBy===note.receipt||Object.hasOwn(note,'receiptOnlyBy')||
        !Array.isArray(note.checked)||note.checked.includes(note.recordedBy)||
-       (note.timeline!==G._timelineId&&(note.timeline!==G._parentTimelineId||G._forkTurn!==G.turn)))return [];
+       (!mark&&note.timeline!==G._timelineId&&(note.timeline!==G._parentTimelineId||G._forkTurn!==G.turn)))return [];
     const carriers=reliefRows(G._edictTracker).filter(t=>t?._nativeDayGrant?.order===follow.order||
       t?._nativeDayGrant?.receipt===note.receipt&&t._nativeDayGrant.turn===G.turn&&t._nativeDayGrant.day===note.toDay);
     if(carriers.length!==1)return [];
@@ -443,7 +448,7 @@
        !ownsGrant(G,x)||originalFundingNote(G,x,sequence)!==note||
        x.m.order!==follow.order||!visible(o)||o.status!=='pending'||
        o.processedAmount!==0||o.deliveredAmount!==0||o.lostAmount!==0)return [];
-    return [{from:note.fromDay,proof:json([x.originKey,x.t._reliefReceipts[0],note,o]),
+    return [{from:note.fromDay,proof:json([x.originKey,x.t._reliefReceipts[0],note,o,...(mark?[mark]:[])]),
       text:'第 '+note.toDay+' 日，'+x.o.name+'赈银'+x.o.amount+'两已从太仓实拨。原转运单待起运，未有到账原据。'}];
   }
   R.ReliefGrant={

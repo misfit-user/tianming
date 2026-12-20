@@ -560,6 +560,12 @@
   }
   const pendingReliefRows=(g,sequence)=>R.ReliefGrant?.pendingReliefRecap?.(g,sequence)||[];
   const hasPendingReliefRecap=g=>pendingReliefRows(g,g?.clock?.inferenceSeq).length>0;
+  const openReliefRows=(g,sequence)=>R.StateBoard?.openRelief(g,sequence)||[];
+  const hasOpenReliefThreads=g=>openReliefRows(g,g?.clock?.inferenceSeq).length>0;
+  function prepareOpenReliefThreads(g){
+    return prepareNativeDayRecap(g,openReliefRows,'verifyConfiguredOpenReliefThread','【伏笔簿·未结原赈运】',
+      ' 只待原转运进度，不另立案、不重拨、不报到账。');
+  }
   function preparePendingReliefRecap(g){
     return prepareNativeDayRecap(g,pendingReliefRows,'verifyConfiguredPendingReliefRecap','【前窗留查·赈运未结】',
       ' 只待原转运进度，不另立案、不重拨、不报到账。');
@@ -1113,7 +1119,10 @@
         return [key,value];
       })));
     }
-    if(!(retainDayProject&&retainNativeAnnals)&&R.StateBoard)replace('_stateBoard',R.StateBoard.ordinary(g._stateBoard));
+    if(!(retainDayProject&&retainNativeAnnals)&&R.StateBoard){
+      replace('_stateBoard',R.StateBoard.ordinary(g._stateBoard));
+      for(const k of ['_foreshadows','_savedForeshadows'])replace(k,R.StateBoard.ordinaryThreads(g[k]));
+    }
     const localKeys=['_refereePublicCarry','_refereePublicFailures'];
     if(!retainDayProject)localKeys.push('_refereeDayProjectReceipt');
     if(!retainDayProject||!retainNativeAnnals)localKeys.push('_refereeMonthSchoolCarry','_refereeDayBodies','_refereeGameAppointments');
@@ -1219,6 +1228,6 @@
       global.TM.PoliticalActions?.hasRefereeCustody(p))out.add(p.sourceId+':0');
     return out;
   }
-  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,stripNativeAnnalProofs,hasConfiguredQuotaAudit,withdrawConfiguredQuotaAudits,isCourierReply,isCourierReplyCue,restrictedActions,privateAnnal,stagePersonal,personalRetained,readPersonal,sourceIsUnrestricted,stageNativeCivilAnnal,nativeCivilAnnalRetained,readNativeCivilAnnals,stageNativeOfficeAnnal,retainedNativeOfficeAnnal,readNativeOfficeAnnals,hasLegacyCivilRecall,legacyCivilArchiveProof,prepareLegacyCivilRecall,hasNativeMonthRecap,nativeMonthRecapRows,fileNativeDayBody,nativeDayBodyRetained,readNativeDayBodies,prepareNativeMonthRecap,hasPendingReliefRecap,preparePendingReliefRecap,collectNativeSalary,nativeSalaryOffer,stageNativeSalary,retainedNativeSalary,readNativeSalaryAnnals,collectNativeCentralMonth,nativeCentralOffer,stageNativeCentralMonth,retainedNativeCentralMonth,readNativeCentralMonths,collectNativeLandLevy,readNativeLandLevy,collectNativeMintMonth,captureNativeMintCredit,nativeMintOffer,
+  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,stripNativeAnnalProofs,hasConfiguredQuotaAudit,withdrawConfiguredQuotaAudits,isCourierReply,isCourierReplyCue,restrictedActions,privateAnnal,stagePersonal,personalRetained,readPersonal,sourceIsUnrestricted,stageNativeCivilAnnal,nativeCivilAnnalRetained,readNativeCivilAnnals,stageNativeOfficeAnnal,retainedNativeOfficeAnnal,readNativeOfficeAnnals,hasLegacyCivilRecall,legacyCivilArchiveProof,prepareLegacyCivilRecall,hasNativeMonthRecap,nativeMonthRecapRows,fileNativeDayBody,nativeDayBodyRetained,readNativeDayBodies,prepareNativeMonthRecap,hasPendingReliefRecap,preparePendingReliefRecap,hasOpenReliefThreads,prepareOpenReliefThreads,collectNativeSalary,nativeSalaryOffer,stageNativeSalary,retainedNativeSalary,readNativeSalaryAnnals,collectNativeCentralMonth,nativeCentralOffer,stageNativeCentralMonth,retainedNativeCentralMonth,readNativeCentralMonths,collectNativeLandLevy,readNativeLandLevy,collectNativeMintMonth,captureNativeMintCredit,nativeMintOffer,
     stageNativeMintMonth,retainedNativeMintMonth,readNativeMintMonths};
 })(typeof window!=='undefined'?window:globalThis);

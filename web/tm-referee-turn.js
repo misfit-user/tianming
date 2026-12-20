@@ -506,7 +506,8 @@
       ...(configured?.clockPhase?.worldMeasureWritten?{worldMeasureWritten:true,worldMeasureRevised:configured.clockPhase.worldMeasureOperation==='revised',
         worldMeasureOperation:configured.clockPhase.worldMeasureOperation}:{}),
       ...(configured?.clockPhase?.gameAppointmentGranted?{gameAppointmentGranted:true,gameAppointmentOverrode:configured.clockPhase.gameAppointmentOverrode===true}:{}),
-      ...(configured?.clockPhase?.nativeStateBoard?{nativeStateBoard:configured.clockPhase.nativeStateBoard}:{})};
+      ...(configured?.clockPhase?.nativeStateBoard?{nativeStateBoard:configured.clockPhase.nativeStateBoard}:{}),
+      ...(configured?.clockPhase?.openReliefThread?{openReliefThread:configured.clockPhase.openReliefThread}:{})};
     if (txn && txn.superseded) return {ok:false, state:'superseded', turn:s.turn};
     if (txn && txn.saveWriteUnconfirmed) return {ok:false, state:'unconfirmed', turn:s.turn,...wire};
     // 原恢复已复原两份对象并提升加载代次。明确回滚优先于过期的执行租约。
@@ -1013,7 +1014,8 @@
         ...(proof.pairedConstruction?{pairedConstruction:Object.freeze(proof.pairedConstruction)}:{}),
         ...(compilation?{compilation}:{}),
         ...(closeout?.pendingRelief?{pendingRelief:closeout.pendingRelief}:{}),
-        ...(closeout?.stateBoard?{remember:'active-policy'}:{})})});
+        ...(closeout?.stateBoard?{remember:'active-policy'}:{}),
+        ...(closeout?.openThread?{openThread:'relief-unresolved'}:{})})});
     if(bank.some(row=>row?.id===note.id||own(row)&&row._refereeDayCloseout.sequence===sequence))
       throw message('REFEREE_MEMO_INVALID','本日窗已有同号记要，不能再封。');
     // Ring cap for our own structural notes, not ordinary or older memory.
@@ -1150,13 +1152,14 @@
         canStudy=rule&&!!lessonCandidate(ref.g,ref.turn,{...rule,matter:quotaMatter,
           source:dayQuota.edict},ref.p);
       tools.push({name:'recordDayCloseout',description:'五面和各原案独立核准后，只交本窗原案回执。不添记要但明确决定按原凭封存时，加 disposition 为 receipts-only；不改原案或其回执。'+
-        (dayRelief?'如要记下已实拨但仍待起运的原转运单，另填 followUp: pending-relief；这只是留查，不排动作，无到账结论。选择仅封原凭时不记留查。':'')+
+        (dayRelief?'如要记下已实拨但仍待起运的原转运单，另填 followUp: pending-relief；如同时希望继续在伏笔簿留原凭，再填 remember: open-thread。都不排动作、无到账结论；仅封原凭时不记留查。':'')+
         (canRemember?'如要使本次核定的现行原政策留查，可填 remember: active-policy；只记可追溯原凭，不改原政策。选择仅封原凭时不写状态板。':'')+
         (canStudy?'如认为值得留下分开取士名额与开科的办法，可另填 lesson: '+rule.practice+'；心得另核，既不必提也不改原断。':''),
         parameters:{...shape({matter:str,receipts:{type:'array',items:str,minItems:count,maxItems:count},
           disposition:{type:'string',enum:['receipts-only']},...(dayRelief?{followUp:{type:'string',enum:['pending-relief']}}:{}),
           ...(canStudy?{lesson:{type:'string',enum:[rule.practice]}}:{}),
-          ...(canRemember?{remember:{type:'string',enum:['active-policy']}}:{})}),required:['matter','receipts']},
+          ...(canRemember?{remember:{type:'string',enum:['active-policy']}}:
+             dayRelief?{remember:{type:'string',enum:['open-thread']}}:{})}),required:['matter','receipts']},
         handler(a,step){
           current(ctx);
           const expected=actualCases.map(row=>caseReceipts.get(row.id)),offered=new Set(Array.isArray(a.receipts)?a.receipts:[]);
@@ -1172,7 +1175,8 @@
             pendingRelief?'已交独核原凭；只留查该实拨转运，未报到账':'只收已核原回执'});
           if(result.ok)scope.closeout=Object.freeze({witness:step.receiptId,receiptOnly,pendingRelief,
             quotaLesson:!receiptOnly&&canStudy&&a.lesson===rule.practice,
-            stateBoard:!receiptOnly&&canRemember&&a.remember==='active-policy'});
+            stateBoard:!receiptOnly&&canRemember&&a.remember==='active-policy',
+            openThread:!!pendingRelief&&a.remember==='open-thread'});
           return result;
         }});
     }
@@ -1372,7 +1376,7 @@
       const first=neutral&&!chosen.worldMeasures&&!chosen.gameAppointment&&!chosen.rolled&&!chosen.verdict&&!chosen.daySong&&!ruling&&!remembered&&!recalled&&
         stage==='judge'&&opts.id==='referee-turn'&&conv.messages.length===1&&conv.messages[0].role==='user'&&
         (R.PublicHistory.hasLegacyCivilRecall(ref.g)||R.PublicHistory.hasNativeMonthRecap(ref.g)||
-         R.PublicHistory.hasPendingReliefRecap(ref.g));
+         R.PublicHistory.hasPendingReliefRecap(ref.g)||R.PublicHistory.hasOpenReliefThreads(ref.g));
       const wireOpts=first?{...opts,_prepareConfiguredDayRecall:async()=>{
         const history=R.PublicHistory;
         // Both optional readers recheck the real primary/mirror. A failed
@@ -1381,7 +1385,8 @@
           history.prepareLegacyCivilRecall(ref.g,true,true).catch(()=>null)
             .then(board=>board||history.prepareLegacyCivilRecall(ref.g,true).catch(()=>null)),
           history.prepareNativeMonthRecap(ref.g).catch(()=>null),
-          history.preparePendingReliefRecap(ref.g).catch(()=>null)
+          history.prepareOpenReliefThreads(ref.g).catch(()=>null)
+            .then(thread=>thread||history.preparePendingReliefRecap(ref.g).catch(()=>null))
         ]);
         return ()=>ready.map(f=>f?.()).filter(Boolean).join('\n');
       },_configuredDayRecallSent:()=>{recalledCivil=true;}}:chosen.gameAppointment&&scope.gameAppointmentRead&&stage==='judge'
@@ -1613,6 +1618,10 @@
     if(scope.closeout?.stateBoard){
       scope.nativeStateBoard=R.StateBoard?.stage(ref.g,scope.civilAnnal,scope.note);
       phase.nativeStateBoard=scope.nativeStateBoard?'recorded':'unavailable';
+    }
+    if(scope.closeout?.openThread){
+      scope.openReliefThread=R.StateBoard?.stampThread(ref.g,scope.note);
+      phase.openReliefThread=scope.openReliefThread?'recorded':'unavailable';
     }
     if(compilation){
       scope.nativeDayBody=R.PublicHistory.fileNativeDayBody(ref.g,scope.note);
@@ -1918,6 +1927,8 @@
         throw message('REFEREE_SOURCE_CHANGED','本局具名授权的原职任、实缺或候写不再相合。');
       if(day.nativeStateBoard&&!R.StateBoard.retained(ref.g,day.nativeStateBoard,canonical))
         throw message('REFEREE_MEMO_INVALID','朝堂状态板原凭与候写不符。');
+      if(day.openReliefThread&&!R.StateBoard.threadRetained(ref.g,day.openReliefThread,canonical))
+        throw message('REFEREE_MEMO_INVALID','伏笔簿的已封原据与候写不符。');
       if(day.nativeDayBody&&!R.PublicHistory.nativeDayBodyRetained(ref.g,day.nativeDayBody,canonical))
         throw message('REFEREE_MEMO_INVALID','月结史册候写与本窗编次不符，不冒认该正文已封。');
       if(ref.configured.verdict&&(!ref.configured.choice.applied||!day.localVerdictProof||

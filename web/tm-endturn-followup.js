@@ -2222,7 +2222,7 @@
         try {
           // ① 未了伏笔 → 优先推进/回收·勿种同义新伏笔
           if (Array.isArray(GM._foreshadows) && GM._foreshadows.length) {
-            var _pend25c = GM._foreshadows.filter(function(f){ return f && f.type !== 'compressed'; }).slice(-6);
+            var _pend25c = GM._foreshadows.filter(function(f){ return f && f.type !== 'compressed'&&!TM.Referee?.StateBoard?.isThread(f); }).slice(-6);
             if (_pend25c.length) _ctx25c += '\n未了伏笔(immediate_foreshadow 应优先推进/回收这些·勿另种同义新伏笔)：\n' + _pend25c.map(function(f){ return '  · T' + (f.turn||'?') + ' ' + String(f.content||'').slice(0, 50) + (f.resolveBy ? ('·限T' + f.resolveBy) : ''); }).join('\n') + '\n';
           }
           // ② 上回合状态板 → 悬念/未兑现延续或显式收束·不凭空蒸发
@@ -2459,9 +2459,11 @@
               });
               // 硬上限保护（正常由压缩系统管理，此为兜底；上限随模型动态调整）
               var _foreHardLim = getCompressionParams().foreHardLimit || 60;
-              if (GM._foreshadows.length > _foreHardLim) {
-                var _foreBeforeCap = GM._foreshadows.length;
-                GM._foreshadows = GM._foreshadows.slice(-Math.round(_foreHardLim * 0.8));
+              var _ordinaryF = TM.Referee?.StateBoard?.ordinaryThreads(GM._foreshadows) || GM._foreshadows;
+              if (_ordinaryF.length > _foreHardLim) {
+                var _foreBeforeCap = _ordinaryF.length;
+                var _trimF = _ordinaryF.slice(-Math.round(_foreHardLim * 0.8));
+                GM._foreshadows = TM.Referee?.StateBoard?.mergeThreads(GM._foreshadows,_trimF) || _trimF;
                 try { if (typeof recordMemoryDiagnostic === 'function') recordMemoryDiagnostic('hard_cap', { bucket: 'foreshadows', before: _foreBeforeCap, after: GM._foreshadows.length }); } catch(_) {}
               }
             }
@@ -3360,12 +3362,13 @@
         }
 
         // 压缩伏笔
-        if (!_stewardOn && GM._foreshadows && GM._foreshadows.length > _foreCompressThreshold) {
+        if (!_stewardOn && (TM.Referee?.StateBoard?.ordinaryThreads(GM._foreshadows) || GM._foreshadows || []).length > _foreCompressThreshold) {
           _queuePostTurnSubcall('compress_foreshadows', function(){ return _runSubcall('compress_foreshadows', '整理伏笔', 'lite', async function() {
           await _awaitQueuedPostTurnSubcallsById(['sc25', 'sc25c', 'sc28', 'sc_consolidate']); // sc25c=现役默认记忆写手·漏await曾与压缩并发·整数组替换把本回合turn_memory静默蒸发(2026-07-04 审查定罪)
-          if (!GM._foreshadows || GM._foreshadows.length <= _foreCompressThreshold) return;
-          var _oldFore = GM._foreshadows.slice(0, GM._foreshadows.length - _foreKeepRecent);
-          var _keepFore = GM._foreshadows.slice(-_foreKeepRecent);
+          var _ordinaryFore = TM.Referee?.StateBoard?.ordinaryThreads(GM._foreshadows) || GM._foreshadows || [];
+          if (_ordinaryFore.length <= _foreCompressThreshold) return;
+          var _oldFore = _ordinaryFore.slice(0, _ordinaryFore.length - _foreKeepRecent);
+          var _keepFore = _ordinaryFore.slice(-_foreKeepRecent);
           var _oldForeText = _oldFore.map(function(f){ return 'T'+(f.turn||'?')+': '+((typeof memoryEntryText === 'function') ? memoryEntryText(f) : (f.content||f.text||f)); }).join('\n');
           var _compP2 = _compressPrompt + '【伏笔条目（共'+_oldFore.length+'条）】\n' + _oldForeText + '\n\n';
           _compP2 += '请判断哪些伏笔已被回收（已实现/已失效），哪些仍然活跃。返回JSON：{"active_foreshadows":"仍然活跃的伏笔汇总('+_compressForeSummaryLen+'字)","resolved":"已回收的伏笔简述(100字)","still_pending_count":数字}';
@@ -3381,9 +3384,10 @@
             if (_compP2Parsed && _compP2Parsed.raw) _compC2 = _compP2Parsed.raw;
             var _compP2r = _compP2Parsed ? _compP2Parsed.parsed : null;
             if (_compP2r && _compP2r.active_foreshadows) {
-              GM._foreshadows = [
+              var _newFore = [
                 { turn: GM.turn, content: '【伏笔压缩摘要】' + _compP2r.active_foreshadows + (_compP2r.resolved ? '\n【已回收】' + _compP2r.resolved : ''), type: 'compressed', priority: 'high' }
               ].concat(_keepFore);
+              GM._foreshadows = TM.Referee?.StateBoard?.mergeThreads(GM._foreshadows,_newFore) || _newFore;
               try {
                 if (typeof recordMemoryDiagnostic === 'function') recordMemoryDiagnostic('compress', { bucket: 'foreshadows', status: 'ok', old: _oldFore.length, kept: _keepFore.length, after: GM._foreshadows.length, snapshot: (typeof buildMemoryDiagnosticSnapshot === 'function' ? buildMemoryDiagnosticSnapshot(GM) : null) });
               } catch(_) {}

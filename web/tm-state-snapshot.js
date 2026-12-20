@@ -452,6 +452,9 @@
       if(v._refereeMeasureChange?.schema===1)add('referee-measure-change',v._refereeMeasureChange,v._refereeMeasureChange.turn);
       if(v._refereeMeasureAction?.schema===1)add('referee-measure-action',v._refereeMeasureAction,v._refereeMeasureAction.turn);
     }
+    for(const mark of Array.isArray(g._foreshadows)?g._foreshadows:[]){
+      if(mark?.type==='referee-open-thread'&&mark.schema===1)add(mark.type,mark,mark.turn);
+    }
     for(const grant of Array.isArray(g._refereeGameAppointments)?g._refereeGameAppointments:[]){
       if(grant?.schema===1&&!Object.hasOwn(grant,'used')){
         const stamp=global.TM.Referee?.GameAuthority?.originalStamp(grant);

@@ -2002,7 +2002,10 @@ var TM_SaveDB = (function() {
   function verifyConfiguredPendingReliefRecap(token,origin,live){
     return _verifyConfiguredDayRecap(token,origin,live,false);
   }
-  async function _verifyConfiguredDayRecap(token,origin,live,monthCloseout) {
+  function verifyConfiguredOpenReliefThread(token,origin,live){
+    return _verifyConfiguredDayRecap(token,origin,live,false,true);
+  }
+  async function _verifyConfiguredDayRecap(token,origin,live,monthCloseout,thread=false) {
     const source=_configuredReadSources.get(token);
     if(!source||!origin||typeof live!=='function'||!_archiveMutationAllowed()||
        source.campaign!==origin.campaignId||source.turn!==origin.turn||source.timeline!==origin.timeline)return [];
@@ -2017,7 +2020,8 @@ var TM_SaveDB = (function() {
          seal.sequence!==origin.sequence||seal.to!==origin.day)return [];
       const R=globalThis.TM?.Referee,records=(monthCloseout?
         R?.PublicHistory?.nativeMonthRecapRows?.(pair.state.GM,c.inferenceSeq):
-        R?.ReliefGrant?.pendingReliefRecap?.(pair.state.GM,c.inferenceSeq))?.filter(r=>r.from===seal.from);
+        thread?R?.StateBoard?.openRelief?.(pair.state.GM,c.inferenceSeq,true):
+        R?.ReliefGrant?.pendingReliefRecap?.(pair.state.GM,c.inferenceSeq))?.filter(r=>thread||r.from===seal.from);
       return records?.length&&await _configuredPairStill(pair,live,'configured-day-recap-final')?
         records.map(r=>r.proof):[];
     }catch(_){return [];}
@@ -2551,7 +2555,7 @@ var TM_SaveDB = (function() {
     readConfiguredLatestArchive: readConfiguredLatestArchive,
     verifyConfiguredDayReviewArchive: verifyConfiguredDayReviewArchive,
     verifyConfiguredLegacySchoolArchive:verifyConfiguredLegacySchoolArchive,
-    verifyConfiguredLegacyCivilArchive:verifyConfiguredLegacyCivilArchive,verifyConfiguredNativeMonthRecap,verifyConfiguredPendingReliefRecap,verifyConfiguredSongClockSource:verifyConfiguredSongClockSource,
+    verifyConfiguredLegacyCivilArchive:verifyConfiguredLegacyCivilArchive,verifyConfiguredNativeMonthRecap,verifyConfiguredPendingReliefRecap,verifyConfiguredOpenReliefThread,verifyConfiguredSongClockSource:verifyConfiguredSongClockSource,
     configuredLatestArchiveMatches: configuredLatestArchiveMatches,
     captureConfiguredTurnFence: captureConfiguredTurnFence,
     configuredDayProjectMemory: token=>_configuredFences.get(token)?.dayProjectMemory||null,

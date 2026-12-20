@@ -40,5 +40,39 @@
     const {[field]:local,...out}=board;
     return out;
   }
-  R.StateBoard={match,stage,retained,ordinary};
+  const threadType='referee-open-thread',branch='relief-unresolved';
+  const isThread=row=>row?.type===threadType;
+  const ordinaryThreads=bank=>Array.isArray(bank)&&bank.some(isThread)?bank.filter(x=>!isThread(x)):bank;
+  const mergeThreads=(bank,ordinary)=>list(ordinary).concat(list(bank).filter(isThread));
+  function stampThread(g,note){
+    const m=note?._refereeDayCloseout;
+    if(g!==root.GM||!g||m?.openThread!==branch||g._foreshadows!=null&&!Array.isArray(g._foreshadows)||
+       list(g._foreshadows).some(x=>isThread(x)&&x.sequence===m.sequence)||
+       R.ReliefGrant?.pendingReliefRecap(g,m.sequence).length!==1)return null;
+    const row=Object.freeze({type:threadType,schema:1,campaign:m.campaign,timeline:m.timeline,turn:note.turn,
+      day:m.toDay,sequence:m.sequence,witness:m.recordedBy});
+    g._foreshadows=mergeThreads(list(g._foreshadows).filter(x=>isThread(x)).slice(1-limit),
+      ordinaryThreads(g._foreshadows)).concat(row);
+    return Object.freeze({id:m.sequence,row:json(row)});
+  }
+  function threadRetained(g,entry,saved){
+    const same=x=>{
+      const found=list(x?._foreshadows).filter(r=>isThread(r)&&r.sequence===entry.id);
+      return x?._campaignId===g._campaignId&&x._timelineId===g._timelineId&&x.playerCharacterId===g.playerCharacterId&&
+        found.length===1&&json(found[0])===entry.row;
+    };
+    return !!(entry&&g===root.GM&&same(g)&&(saved===undefined||same(saved)));
+  }
+  function openRelief(g,through,canonical=false){
+    const bank=list(g?._foreshadows);
+    if(!Number.isSafeInteger(through)||through!==g?.clock?.inferenceSeq)return [];
+    return bank.filter(isThread).flatMap(marker=>{
+      if(marker.schema!==1||marker.campaign!==g._campaignId||marker.turn!==g.turn||
+         !Number.isSafeInteger(marker.sequence)||marker.sequence<1||marker.sequence>through||
+         !receipt(marker.witness)||bank.filter(x=>isThread(x)&&x.sequence===marker.sequence).length!==1||
+         !canonical&&marker.timeline!==g._timelineId&&!root.StateSnapshot?.ownsNativeOriginal?.(g,threadType,marker,marker.turn))return [];
+      return R.ReliefGrant?.pendingReliefRecap(g,marker.sequence,{through,marker})||[];
+    }).slice(-limit);
+  }
+  R.StateBoard={match,stage,retained,ordinary,isThread,ordinaryThreads,mergeThreads,stampThread,threadRetained,openRelief};
 })(typeof window==='undefined'?globalThis:window);

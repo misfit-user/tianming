@@ -132,12 +132,15 @@
   function _ordinaryMemos(GM) {
     return TM.Referee?.MemoBank?.ordinary(GM._aiMemory) || GM._aiMemory || [];
   }
+  function _ordinaryThreads(GM) {
+    return TM.Referee?.StateBoard?.ordinaryThreads(GM._foreshadows) || GM._foreshadows || [];
+  }
   function _workCurrent(GM, work) {
     if (!GM || !work || Number(work.turn) !== Number(GM.turn)) return false;
     return (work.tasks || []).every(function(task) {
       if (!task._sourceStamp) return true;
       if (task.old) {
-        var source = task.layer === 'aiMemory' ? _ordinaryMemos(GM) : task.layer === 'foreshadows' ? GM._foreshadows : GM.conv;
+        var source = task.layer === 'aiMemory' ? _ordinaryMemos(GM) : task.layer === 'foreshadows' ? _ordinaryThreads(GM) : GM.conv;
         return _sourceStamp((source || []).slice(0, task.old.length)) === task._sourceStamp;
       }
       return _sourceStamp([task.mems || [], task.shiji || [], task.l2s || []]) === task._sourceStamp;
@@ -198,7 +201,7 @@
       });
     }
     // compress foreshadows（followup.js:3111 同条件）
-    var fore = GM._foreshadows || [];
+    var fore = _ordinaryThreads(GM);
     if (fore.length > cp.foreCompressThreshold) {
       var keepF = cp.foreKeepRecent;
       out.tasks.push({
@@ -315,11 +318,12 @@
           GM._aiMemory = TM.Referee?.MemoBank?.replaceOrdinary(GM._aiMemory, replacement) || replacement;
           applied.push('aiMemory');
         } else if (t.layer === 'foreshadows' && parsed.foreshadows_active) {
-          var keepFore = (GM._foreshadows || []).slice(t.old.length);
+          var keepFore = _ordinaryThreads(GM).slice(t.old.length);
           var fcontent = '【伏笔压缩摘要】' + parsed.foreshadows_active + (parsed.foreshadows_resolved ? '\n【已回收】' + parsed.foreshadows_resolved : '');
           var frec = { turn: turn, content: fcontent, type: 'compressed', priority: 'high' };
           _attachMeta(frec, _provenance(GM, 'memoryCompress.foreshadows', turn, 'T' + turn, fcontent, t.old, 24));
-          GM._foreshadows = [frec].concat(keepFore);
+          var replacementFore = [frec].concat(keepFore);
+          GM._foreshadows = TM.Referee?.StateBoard?.mergeThreads(GM._foreshadows,replacementFore) || replacementFore;
           applied.push('foreshadows');
         } else if (t.layer === 'conv' && parsed.conv_summary) {
           if (!GM._convArchive) GM._convArchive = [];

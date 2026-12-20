@@ -1643,7 +1643,8 @@ async function run(mode){
  const granary=mode.startsWith('granary-')&&!newGranary?await publishGranaryDefer(c,mode):null;
  const tax=mode.startsWith('tax-')?await publishLandRelief(c,mode==='tax-with-local-verdict-extra'?'tax-extra':mode):null;
  const market=mode.startsWith('market-')?await publishSpringMarket(c,mode):null;
- const stateBoardMode=mode.includes('-state-board-');
+ const stateBoardMode=mode.includes('-state-board-'),threadMode=mode.startsWith('grant-day-thread-');
+ if(threadMode)g._foreshadows=[{turn:1,text:'旧卷普通伏笔，不受裁判留查替换。'}];
  if(stateBoardMode)g._stateBoard=mode.endsWith('-legacy-shaped')?'不可覆盖的旧状态摘要':
    {turn:1,mood:'旧卷当面情形',open_loops:['旧卷的一项普通记录']};
  Object.assign(c.P.ai,{key:'fixture-not-a-key',url:'https://offline.invalid/v1',model:'fixture'});
@@ -1715,19 +1716,20 @@ async function run(mode){
        const fields=tools.find(t=>t.name==='recordDayCloseout').parameters.properties,shape=fields.receipts;
        assert.equal(originals.length,shape.minItems,'the fixed lane can only cite real already received case receipts');
        const next=outgoing.find(t=>t.name==='closeMatter'),
-         leaveOpen=mode.startsWith('grant-day-open-')&&!mode.endsWith('-normal'),
+         leaveOpen=threadMode||mode.startsWith('grant-day-open-')&&!mode.endsWith('-normal'),
          study=mode.startsWith('quota-day-study-')&&next.input.matter.startsWith('p/1/');
        if(study)assert.equal(fields.lesson?.enum?.[0],mode.endsWith('-zero')?undefined:'separate-quota-and-exam');
        const useBoard=stateBoardMode&&next.input.matter.startsWith('p/1/');
        if(useBoard)assert.deepEqual(fields.remember?.enum,['active-policy']);
        if(leaveOpen)assert.deepEqual(fields.followUp?.enum,['pending-relief'],'actual authorized closeout offers a typed pending transfer option');
+       if(threadMode)assert.deepEqual(fields.remember?.enum,['open-thread']);
        outgoing.push({id:'day-closeout-'+(++closeoutCalls),name:'recordDayCloseout',
          input:{matter:next.input.matter.split('/facet/')[0]+'/closeout/day-note',
            receipts:mode==='official-tax-closeout-wrong'?[faces[0].id]:originals.map(x=>x.id),
            ...(leaveOpen?{followUp:'pending-relief'}:{}),
            ...(study&&!mode.endsWith('-zero')?{lesson:'separate-quota-and-exam'}:{}),
-           ...(useBoard?{remember:'active-policy'}:{}),
-           ...(mode==='grant-day-open-receipts-only'||useBoard&&mode.endsWith('-receipt-only')?{disposition:'receipts-only'}:{})}});
+           ...(useBoard?{remember:'active-policy'}:threadMode?{remember:'open-thread'}:{}),
+           ...(mode==='grant-day-open-receipts-only'||(useBoard||threadMode)&&mode.endsWith('-receipt-only')?{disposition:'receipts-only'}:{})}});
      }
    }
    const tool_calls=outgoing.map(e=>({id:e.id,type:'function',function:{name:e.name,arguments:JSON.stringify(e.input)}}));
@@ -4709,6 +4711,7 @@ async function run(mode){
    return console.log('PASS actual personally signed local rejection affects only the original NPC once and survives native reopen');
  }
  if(grant){
+   if(threadMode)c.__newui={game:{perspective:desk.perspective}};
    const allowed=desk.select(page,label),initial=await read();
    if(['grant-day-private','grant-day-foreign','grant-day-negated','grant-day-standing','grant-day-short','grant-day-copper'].includes(mode)){
      assert(!allowed,text(page.opts.content));assert.equal(wires,0);assert.deepEqual(await read(),initial);
@@ -4753,7 +4756,7 @@ async function run(mode){
    }
    await desk.click(page,label);
    const arrivalTest=mode.startsWith('grant-day-arrival-'),continuation=mode.startsWith('grant-day-open-');
-   const pair=await read(),ok=arrivalTest||continuation||['grant-day-positive','grant-day-legacy'].includes(mode);
+   const pair=await read(),ok=arrivalTest||continuation||threadMode||['grant-day-positive','grant-day-legacy'].includes(mode);
    assert.equal(unexpected,0);assert.equal(audits,1);
    assert.equal(JSON.stringify([rooms(g).map(cash),g.activeDisasters,g.neitang]),local);
    if(!ok){
@@ -4771,6 +4774,11 @@ async function run(mode){
    assert(await c.SaveManager.loadFromSlot(0));assert.equal(acct(c.GM),before-60);
    assert.equal(order(c.GM).deliveredAmount,0);
    assert.equal(c.TM.EdictOutcomes.collect(c.GM,{decree:grant.original},1).length,0);
+   if(threadMode){
+     c.__newui={game:{perspective:desk.perspective}};
+     return require('./lib-referee-open-threads').verify({c,mode,original:sealed,id,order,stock:acct,open,desk,label,read,
+       setJudge:f=>judge=f,observe:f=>observeCivilWire=f,unexpected:()=>unexpected});
+   }
    if(continuation){
      c.__newui={game:{perspective:desk.perspective}};
      const archived=sealed._aiMemory.at(-1)._refereeDayCloseout,

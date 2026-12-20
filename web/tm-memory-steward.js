@@ -132,6 +132,10 @@
   function _ordinaryMemos(GM) {
     return TM.Referee?.MemoBank?.ordinary(GM._aiMemory) || GM._aiMemory || [];
   }
+  function _ordinaryScenes(GM, turn) {
+    var raw = GM._memoryLayers?.L2 || [], ordinary = TM.Referee?.MemoBank?.ordinary(raw) || raw;
+    return ordinary.filter(function(x){ return x && x.turnBucket >= turn - 29 && x.turnBucket <= turn; });
+  }
   function _ordinaryThreads(GM) {
     return TM.Referee?.StateBoard?.ordinaryThreads(GM._foreshadows) || GM._foreshadows || [];
   }
@@ -143,7 +147,8 @@
         var source = task.layer === 'aiMemory' ? _ordinaryMemos(GM) : task.layer === 'foreshadows' ? _ordinaryThreads(GM) : GM.conv;
         return _sourceStamp((source || []).slice(0, task.old.length)) === task._sourceStamp;
       }
-      return _sourceStamp([task.mems || [], task.shiji || [], task.l2s || []]) === task._sourceStamp;
+      var scenes = task.layer === 'L3' ? _ordinaryScenes(GM, task.turnBucket) : task.l2s || [];
+      return _sourceStamp([task.mems || [], task.shiji || [], scenes]) === task._sourceStamp;
     });
   }
   function _validConsolidation(work, parsed) {
@@ -236,7 +241,7 @@
       var ml3 = GM._memoryLayers || {};
       var doneL3 = (ml3.L3 || []).some(function (x) { return x && x.turnBucket === turn && x.aiGenerated; });
       if (!doneL3) {
-        var bL2 = (ml3.L2 || []).filter(function (x) { return x && x.turnBucket >= l3Start && x.turnBucket <= turn; });
+        var bL2 = _ordinaryScenes(GM, turn);
         if (bL2.length) out.tasks.push({ layer: 'L3', action: 'rollup', range: l3Start + '-' + turn, turnBucket: turn, l2s: bL2 });
       }
     }

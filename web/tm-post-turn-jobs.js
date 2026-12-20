@@ -204,8 +204,13 @@ async function _scL3Condense(turnOverride, lease) {
   if (!GM._memoryLayers) GM._memoryLayers = { L1: [], L2: [], L3: [] };
   var existAI = (GM._memoryLayers.L3 || []).find(function(x){ return x.turnBucket === jobTurn && x.aiGenerated; });
   if (existAI) return;
-  var l3Start = jobTurn - 29;
-  var bucketL2 = (GM._memoryLayers.L2 || []).filter(function(x){ return x.turnBucket >= l3Start && x.turnBucket <= jobTurn; });
+  var l3Start = jobTurn - 29, sourceWorld = GM;
+  function currentL2() {
+    var raw = sourceWorld._memoryLayers?.L2 || [];
+    var ordinary = window.TM?.Referee?.MemoBank?.ordinary(raw) || raw;
+    return ordinary.filter(function(x){ return x && x.turnBucket >= l3Start && x.turnBucket <= jobTurn; });
+  }
+  var bucketL2 = currentL2();
   if (bucketL2.length === 0) return;
   var tpL3 = '【任务·将过去30回合压缩为年代纲要·史书级压缩】\n';
   tpL3 += '时间范围：T' + l3Start + '-T' + jobTurn + '\n\n';
@@ -224,11 +229,12 @@ async function _scL3Condense(turnOverride, lease) {
   tpL3 += '  "keyCharacters": [{"name":"角色","role":"角色弧","emotional_arc":"情感轨迹"}]\n';
   tpL3 += '}\n';
   try {
+    var sourceStamp = JSON.stringify(bucketL2);
     var respL3 = await callAIMessages([
       { role: 'system', content: '你是天命游戏的编年史官·写年代纲要如《资治通鉴》综述·提炼主题与因果·非流水记事。' },
       { role: 'user', content: tpL3 }
     ], 4000, null, 'primary', { priority: 'background' });
-    if (lease && !_tmWorldLeaseCurrent(lease)) return;
+    if ((lease && !_tmWorldLeaseCurrent(lease)) || GM !== sourceWorld || JSON.stringify(currentL2()) !== sourceStamp) return;
     var parsedL3 = extractJSON(respL3);
     if (parsedL3 && parsedL3.theme) {
       var _l3Meta = null;

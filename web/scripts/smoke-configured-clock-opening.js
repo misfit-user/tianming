@@ -1420,7 +1420,7 @@ async function ordinaryBoardCleanup(c,mode,tax,{read,unexpected,open,label,setJu
  assert.equal(unexpected(),0);
  return console.log('PASS actual ordinary cleanup retains the active verified original and refreshes its own state board',mode);
 }
-async function ordinaryScopedMemo(c,read,paper,track,omit,offlineAsset,checkOutward){
+async function ordinaryScopedMemo(c,read,paper,track,omit,offlineAsset,checkOutward,rollup=false){
  const g=c.GM,old=openNormalDesk(c),base=(await read()).slice(0,2);
  const marked=g._aiMemory.find(n=>n._refereeDayCloseout?.kind==='exam-quota-judged');
  const reserved='按裁判明断封存原取士定额；独立核账未同意';
@@ -1444,7 +1444,23 @@ async function ordinaryScopedMemo(c,read,paper,track,omit,offlineAsset,checkOutw
  g._foreshadows=(g._foreshadows||[]).concat({turn:1,type:'compressed',content:oldFore});
  g._memoryLayers={...g._memoryLayers,L2:[{turnRange:'T1',summary:oldScene},
    {turnRange:'T1',summary:compressed,_refereeCloseout:{schema:1}}]};
- const context=c.buildAIContext(false),packets=[];let carried;
+ const context=c.buildAIContext(false),packets=[];let carried,rolled;
+ if(rollup){
+   const originals=[{turnBucket:5,turnRange:'1-5',summary:oldScene},
+     {turnBucket:10,turnRange:'6-10',summary:compressed,_refereeCloseout:{schema:1}}];
+   g._memoryLayers.L2=originals;g._memoryLayers.L3=[];
+   const prev=c._ensureMemoryFreshness;
+   c._ensureMemoryFreshness=function(w){
+     if(w!==g)return prev.call(this,w);
+     const turn=w.turn;w.turn=30; // exercise the existing periodic boundary without jumping the actual game clock
+     try{
+       const result=prev.call(this,w);
+       rolled=JSON.parse(JSON.stringify(w._memoryLayers));
+       assert.equal(JSON.stringify(rolled.L2),JSON.stringify(originals));
+       return result;
+     }finally{w.turn=turn;}
+   };
+ }
  c.fetch=async(url,req)=>{
    const asset=offlineAsset(url,req);if(asset)return asset;
    if(!String(url).startsWith('http://localhost/never-called')){
@@ -1477,6 +1493,10 @@ async function ordinaryScopedMemo(c,read,paper,track,omit,offlineAsset,checkOutw
    'the real judgment closeout must not appear in the generic context or any ordinary request');
  assert(packets.every(([,wire])=>!wire.includes(compressed)),
    'a test-only old tagged layer is not promoted to ordinary causal prose');
+ if(rollup){
+   assert.equal(rolled?.L3?.length,1);
+   assert(rolled.L3[0].summary.includes(oldScene)&&!rolled.L3[0].summary.includes(compressed));
+ }
  assert.deepEqual((await read()).slice(0,2),base,'observing the real wire writes neither committed slot');
  assert.equal(c.P.keju.quotaPerExam,370);assert.equal(track(c.GM).outcomes.length,1);
  return console.log('PASS actual ordinary SC05 uses its usual memories, not reserved referee closeout text',omit?'restricted':'public original');
@@ -5954,7 +5974,7 @@ async function run(mode){
      if(ordinaryMemory){
        await ordinaryScopedMemo(c,read,paper,track,mode.endsWith('-private'),offlineAsset,url=>{
          unexpected++;outOfScope.push({resource:String(url)});
-       });
+       },mode.includes('-rollup'));
        assert.equal(unexpected,0,JSON.stringify(outOfScope));
        return;
      }

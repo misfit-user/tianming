@@ -5511,8 +5511,8 @@
     },
     {
       "path": "tm-memory-anchors.js",
-      "sha256": "384ad887bc710ff46f294d91cf766d6feac8e933597d4390957fe0a5bf0660a1",
-      "size": 14329
+      "sha256": "69a06d903c8bd3d61073b5c526c73c125c3b948d42d503b7f8b9dfa1262bec33",
+      "size": 14535
     },
     {
       "path": "tm-memory-context-compiler.js",
@@ -5571,8 +5571,8 @@
     },
     {
       "path": "tm-memory-steward.js",
-      "sha256": "787ba41af9ee9f74766e0b3a0b333bfb635a850a0e95c5b21b51c00c074479de",
-      "size": 35148
+      "sha256": "bbb1e388a9123fa87777df4eab9823a8856606172e6d7d98899c96207a91d2e6",
+      "size": 35408
     },
     {
       "path": "tm-memory-tables.js",
@@ -5981,8 +5981,8 @@
     },
     {
       "path": "tm-post-turn-jobs.js",
-      "sha256": "cf24c15aa3b9c5385a024fd9806c94f06738f0090116838175076a2a480e0bfe",
-      "size": 35793
+      "sha256": "ebbb94e24af76b9b1db267d1096100e3b525d78a0349ae6b5cbaa39917bd7dd7",
+      "size": 36097
     },
     {
       "path": "tm-power-lines.js",
@@ -6381,7 +6381,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "0662eca3bef55a3304b42cb8d9e90bf77fe0defb1c1282d69fcb91481c498937",
+      "sha256": "39f50fad3955c160179da140db2a6268fb2ac7b9c69465d3eb686ab019173390",
       "size": 180817
     },
     {

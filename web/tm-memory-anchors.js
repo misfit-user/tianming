@@ -318,8 +318,11 @@ function _ensureMemoryFreshness(G) {
     var l3Exists = (ML.L3 || []).some(function(x){ return x && x.turnBucket === curTurn; });
     if (!l3Exists) {
       var l3BucketStart = curTurn - 29;
-      var l3Bucket = (ML.L2 || []).filter(function(x){
-        return x.turnBucket >= l3BucketStart && x.turnBucket <= curTurn;
+      // Do not erase a referee source boundary by lifting a reserved L2
+      // into an ordinary L3 that downstream causal readers would accept.
+      var scenes = memoBank?.ordinary(ML.L2) || ML.L2 || [];
+      var l3Bucket = scenes.filter(function(x){
+        return x && x.turnBucket >= l3BucketStart && x.turnBucket <= curTurn;
       });
       if (l3Bucket.length > 0) {
         var l3Summary = l3Bucket.map(function(x){

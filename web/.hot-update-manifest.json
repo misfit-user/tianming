@@ -6411,7 +6411,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "a2334a4b238671fe19f07be5f269535e889722cd11a2ad87081645d82f9a79f2",
+      "sha256": "e10b1764b2c8122c007117127ff994c182985edc0e19fd77d1e5f5bbac2b653a",
       "size": 182831
     },
     {
@@ -6566,8 +6566,8 @@
     },
     {
       "path": "tm-ui-foundation.js",
-      "sha256": "da205b97b3d544081470ebc52d29d2762ff55897f7fcc4c6fb4f34ac6476061a",
-      "size": 32343
+      "sha256": "92b252aac2d1587a399bc75f003ff223203fe2a5995dd470a07bd40d85dee289",
+      "size": 32730
     },
     {
       "path": "tm-update-card.js",

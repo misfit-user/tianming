@@ -458,7 +458,7 @@ ctx.TM.Referee.Rehearsal={partition:()=>true};assert(history()===null,'public/of
 // large official world, run fullLoadGame lifecycle, or use a player's disk.
 ctx.deepClone=structuredClone;
 ctx.setInterval=()=>0;ctx.addEventListener=()=>{};ctx.document.addEventListener=()=>{};
-for(const file of ['tm-huji-engine.js','tm-save-stable-id-migration.js','tm-save-lifecycle.js'])
+for(const file of ['tm-huji-engine.js','tm-save-stable-id-migration.js','tm-save-world-validation.js','tm-save-lifecycle.js'])
  vm.runInContext(fs.readFileSync(path.join(ROOT,file),'utf8'),ctx,{filename:file});
 // Execute the original sanitizer from the whole utility module in empty
 // storage. Source-text slicing does not verify the normal module contract.

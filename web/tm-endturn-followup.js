@@ -30,6 +30,10 @@
     return global.TM.Referee?.MemoBank?.replaceOrdinary(GM._aiMemory, ordinary) || ordinary;
   }
 
+  function putOrdinaryStateBoard(gm, next) {
+    gm._stateBoard = global.TM.Referee?.StateBoard?.replaceOrdinary?.(gm._stateBoard,next) || next;
+  }
+
   // 同场同方的伤亡归战果：数字不同是冲突，不是另一笔可供均摊的余额。
   // 只处理有战果号且能对应参战方的补报，不猜测无号或无关势力的来源。
   function reportedFactionLoss(fa, G) {
@@ -2295,14 +2299,14 @@
           }
           // state_board → GM._stateBoard·§6.5 R3·加 expiresAt·5 回合后失效·避免老 state 误导
           if (pT.state_board && typeof pT.state_board === 'object') {
-            GM._stateBoard = {
+            putOrdinaryStateBoard(GM, {
               turn: _ptT25c, ts: Date.now(),
               expiresAt: (_ptT25c + 5),  // 5 回合后失效
               mood: String(pT.state_board.mood || '').slice(0, 80),
               open_loops: Array.isArray(pT.state_board.open_loops) ? pT.state_board.open_loops.slice(0, 5).map(function(s){ return String(s).slice(0, 60); }) : [],
               recent_summary: String(pT.state_board.recent_summary || '').slice(0, 250),
               unfulfilled_promises: Array.isArray(pT.state_board.unfulfilled_promises) ? pT.state_board.unfulfilled_promises.slice(0, 5).map(function(s){ return String(s).slice(0, 60); }) : []
-            };
+            });
           }
           if (pT.trend) GM._currentTrend = pT.trend;
           var queued25c = queueImperialCandidates(GM,pT.imperial_candidates,_ptT25c);
@@ -2484,21 +2488,21 @@
             if (p25.trend) GM._currentTrend = p25.trend;
             // P12.1 state_board 4 字段
             if (p25.state_board && typeof p25.state_board === 'object') {
-              GM._stateBoard = {
+              putOrdinaryStateBoard(GM, {
                 turn: _ptTurn25,
                 ts: Date.now(),
                 mood: String(p25.state_board.mood || '').slice(0, 80),
                 open_loops: Array.isArray(p25.state_board.open_loops) ? p25.state_board.open_loops.slice(0, 5).map(function(s){ return String(s).slice(0, 60); }) : [],
                 recent_summary: String(p25.state_board.recent_summary || '').slice(0, 250),
                 unfulfilled_promises: Array.isArray(p25.state_board.unfulfilled_promises) ? p25.state_board.unfulfilled_promises.slice(0, 5).map(function(s){ return String(s).slice(0, 60); }) : []
-              };
+              });
             }
             // Phase 4·sc25c API surface 同步 (Slice 2 scaffold)·下游可读 subcall25c 而非 subcall25/_consolidatedMemory 分散
             // 注·完整双调用 (tactical/strategic) 留下次会话·此处只 mirror·让 cost panel 等下游有统一访问点
             try {
               GM._turnAiResults.subcall25c = GM._turnAiResults.subcall25c || { foreshadow: null, memory: null, state_board: null, _mirrorOnly: true };
               GM._turnAiResults.subcall25c.foreshadow = p25;
-              GM._turnAiResults.subcall25c.state_board = GM._stateBoard || null;
+              GM._turnAiResults.subcall25c.state_board = TM.Referee?.StateBoard?.ordinary(GM._stateBoard) || GM._stateBoard || null;
             } catch(_25cE) {}
 
             var queued25 = queueImperialCandidates(GM,p25.imperial_candidates,_ptTurn25);

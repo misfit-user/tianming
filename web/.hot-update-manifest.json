@@ -4616,8 +4616,8 @@
     },
     {
       "path": "tm-endturn-agent-depth-tools.js",
-      "sha256": "86a1d299108e83d6d54685ee78f60b99aa9bcea0dcf13a98d00dba8b1be06c1e",
-      "size": 77011
+      "sha256": "99b5486a915ed7462be6a1fbd87362122840d9f39298daadc1cf55dbbe1fb1a1",
+      "size": 77115
     },
     {
       "path": "tm-endturn-agent-intent-plan.js",
@@ -4691,8 +4691,8 @@
     },
     {
       "path": "tm-endturn-followup.js",
-      "sha256": "ce6decc120576793bb1aa8aef97d1d0752fd3f35a6553eda66c090060a5d2eea",
-      "size": 291320
+      "sha256": "3ba00a68ae085c9b3160c362e0c3bf0f761d8fb14d75f81470cecb9f913696f1",
+      "size": 291542
     },
     {
       "path": "tm-endturn-helpers.js",
@@ -6086,8 +6086,8 @@
     },
     {
       "path": "tm-referee-state-board.js",
-      "sha256": "be1b16fd29af49606ab037ab3f2bf6e950112f56f40eeca23b053e6a82671528",
-      "size": 8487
+      "sha256": "92904a9f534e819f01525fba2c0704bd3ad52ac0820903b1efc6f256e96ee928",
+      "size": 8830
     },
     {
       "path": "tm-referee-turn.js",
@@ -6381,7 +6381,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "3009348b6cd8b420d17524549d2253b2098b48b0fc5e086d7ae2613f47e3f54e",
+      "sha256": "4902a693f20a3f61733c96da2029598bb5f1f4885a0c4794a340fab078eabb5a",
       "size": 180817
     },
     {

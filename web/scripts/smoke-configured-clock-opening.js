@@ -1207,6 +1207,116 @@ async function ordinaryCivilRecall(c,mode,source,{read,disk,offlineAsset,checkOu
  assert(!old.notices.some(([event])=>event==='game:advanced'));
  console.log('PASS real ordinary SC1 includes only a still-authorized audited civil fact',mode);
 }
+async function ordinaryBoardCleanup(c,mode,tax,{read,unexpected,open,label,setJudge}){
+ const g=c.GM,R=c.TM.Referee,K=c.TM.Clock;
+ const legacy=mode.endsWith('-classic'),agent=mode.endsWith('-agent');
+ const previousAi=c.P.ai,previousConf=c.P.conf;
+ const keep=structuredClone(g._stateBoard._refereeNative);
+ assert.equal(keep.length,1);assert.equal(keep[0].edict,tax.e.id);
+ assert((await K.stepDay(g,{silent:true,hasKey:false})).ok);
+ const board={mood:'普通续记的朝堂氛围',recent_summary:'普通收工更新的既有地方观察',
+   open_loops:['普通尚未办事项'],unfulfilled_promises:['普通朝议待看'],
+   _refereeNative:[{edict:'模型返回的无效指针',sequence:266}]};
+ const seen=[];
+ const output=(kind,body)=>{
+   seen.push(kind);
+   assert(!JSON.stringify(body).includes('_refereeNative'),'ordinary writer does not ingest the reserved original pointer');
+   if(kind==='tactical')return {state_board:board,immediate_foreshadow:[],turn_memory:[]};
+   if(kind==='strategic')return {consolidated:'普通策略续记',key_threads:[],npc_trajectories:[]};
+   if(kind==='classic')return {state_board:board,foreshadow:[],memory:'普通旧式记忆',event_weights:[]};
+   return {state_board:board};
+ };
+ c.P.ai={key:'fixture-only',url:'http://localhost/never-called',model:'gpt-4o-mini',sc25cEnabled:!legacy};
+ c.P.conf={...c.P.conf,agentModeEnabled:agent,analysisDepth:'lite',gameMode:'fiction'};
+ g._charArcs={...g._charArcs,_lastTurn:g.turn}; // unrelated cached arc is already fresh in this memory-writer fixture
+ c._runPreSubmitPartyClassCalibration=async()=>{};
+ const desk=openNormalDesk(c);
+ c.__newui={game:{perspective:desk.perspective}};
+ if(agent){
+   const call=c.callAIMessages;
+   c.callAIMessages=async body=>JSON.stringify(output('agent',body));
+   const result=await c.TM.Endturn.AgentDepthTools.handle('recall_consolidate',{}, {GM:g});
+   c.callAIMessages=call;
+   assert(result.ok,JSON.stringify(result));
+   await sealDiplomaticPair(c,read,value=>assert.equal(value._stateBoard.mood,board.mood));
+ }else{
+   let main=0;
+   c._endTurn_aiInfer=async(_ed,_ratio,_mem,_vars,ctx)=>{
+     main++;
+     ctx.results.sc1={shizhengji:'普通现场使用固定回执',events:[]};
+     ctx.record.shizhengji='普通现场使用固定回执';ctx.record.zhengwen='真实旧记忆写口回归';
+     g._turnAiResults=g._turnAiResults||{};
+     const scheduled=new Map();
+     Object.assign(ctx.subcalls,{url:'http://localhost/never-called',_tok:x=>x,_checkTruncated:no,
+       _modelFamily:'openai',_runSubcall:async(id,_label,_depth,body)=>
+         ['sc25','sc25c'].includes(id)?body():null,
+       _runSubcallBatch:async()=>[],_awaitQueuedPostTurnSubcallsById:async()=>{},
+       _queuePostTurnSubcall:(id,fn)=>{if(['sc25','sc25c'].includes(id))scheduled.set(id,fn);},
+       _flushQueuedPostTurnSubcalls:()=>{
+         for(const [id,fn] of scheduled)c._enqueuePostTurnJob(id,async()=>{
+           const result=await fn();
+           if(legacy&&id==='sc25'){
+             const ordinary=g._turnAiResults?.subcall25c?.state_board;
+             assert(ordinary?.mood===board.mood&&!Object.hasOwn(ordinary,'_refereeNative'));
+           }
+           return result;
+         });
+         scheduled.clear();
+       },
+       _callEndturnAI:async(body,opts)=>{
+         assert(['sc25','sc25c'].includes(opts.id),opts.id);
+         const kind=opts.id==='sc25'?'classic':opts.label.includes('tactical')?'tactical':'strategic';
+         const raw=JSON.stringify(output(kind,body)),data={choices:[{message:{content:raw},finish_reason:'stop'}]};
+         return {ok:true,data,raw};
+       }
+     });
+     await c.TM.Endturn.AI.followup.run(ctx);
+     return {shizhengji:ctx.record.shizhengji,zhengwen:ctx.record.zhengwen,timeRatio:0};
+   };
+   await desk.normalAdvance({court:false});
+   assert.equal(main,1,JSON.stringify(desk.notices));
+   assert(desk.notices.some(([event])=>event==='game:advanced'),JSON.stringify(desk.notices));
+ }
+ assert.deepEqual(seen,agent?['agent']:legacy?['classic']:['tactical','strategic']);
+ assert.equal(g._stateBoard.mood,board.mood,'actual ordinary writer refreshes its own half of the state board');
+ assert.deepEqual(JSON.parse(JSON.stringify(g._stateBoard._refereeNative??null)),keep,
+   'ordinary memory must not consume the source pointer of a still-active, actually audited policy');
+ if(legacy)assert(!g._turnAiResults?.subcall25c?.state_board?._refereeNative);
+ const [mirror,primary]=await read();assert.deepEqual(mirror.gameState,primary.gameState);
+ for(const item of [mirror,primary]){
+   assert.equal(item.gameState.GM._stateBoard.mood,board.mood);
+   assert.deepEqual(JSON.parse(JSON.stringify(item.gameState.GM._stateBoard._refereeNative)),keep);
+   assert.equal(item.gameState.GM.fiscalConfig.taxPolicies.length,1);
+ }
+ assert(await c.SaveManager.loadFromSlot(0));
+ assert.deepEqual(JSON.parse(JSON.stringify(c.GM._stateBoard._refereeNative)),keep);
+ assert(c.TM.TaxPolicy.active(c.GM,c.GM.fiscalConfig.taxPolicies[0]));
+ if(c.TM.SimTime.now(c.GM)<=c.GM.clock.lastInferenceDay)
+   assert((await K.stepDay(c.GM,{silent:true,hasKey:false})).ok);
+ assert.notEqual(R.PublicHistory.legacyCivilArchiveProof(c.GM,c.TM.SimTime.now(c.GM),undefined,true),'[]');
+ const earlier=await R.PublicHistory.prepareLegacyCivilRecall(c.GM,false,true);
+ assert.equal(earlier,null,'ordinary physical saves do not inherit a native verification seal');
+ c.P.ai=previousAi;c.P.conf=previousConf;
+ const day=c.TM.SimTime.now(c.GM),seq=c.GM.clock.inferenceSeq;
+ const lanes=openNormalDesk(c);
+ c.__newui={game:{perspective:lanes.perspective}};
+ await c._tmAwaitBackgroundAutosaves();
+ const next=open();
+ setJudge(configuredDayJudge(c,c.GM.clock.lastInferenceDay,day,'',c.GM.turn));
+ assert(lanes.select(next,label),'the actual next ordinary NewUI can reopen the verified native path');
+ await lanes.click(next,label);
+ assert.equal(c.GM.clock.inferenceSeq,seq+1,JSON.stringify(lanes.notices.slice(-12)));
+ assert.deepEqual(JSON.parse(JSON.stringify(c.GM._stateBoard._refereeNative)),keep);
+ assert((await K.stepDay(c.GM,{silent:true,hasKey:false})).ok);
+ const readCurrent=await R.PublicHistory.prepareLegacyCivilRecall(c.GM,false,true);
+ assert.match(readCurrent?.()||'',/朝堂状态板·仍有效原政策.*田赋全免/);
+ c.GM.qijuHistory.find(q=>q._edictRef===tax.e.id).accessPolicy='ruler';
+ assert.equal(readCurrent(),'','late restriction withholds only the recalled policy');
+ assert.deepEqual(JSON.parse(JSON.stringify(c.GM._stateBoard._refereeNative)),keep);
+ assert(!R.PublicHistory.portableWorld(c.GM)._stateBoard._refereeNative);
+ assert.equal(unexpected(),0);
+ return console.log('PASS actual ordinary cleanup retains the active verified original and refreshes its own state board',mode);
+}
 async function ordinaryScopedMemo(c,read,paper,track,omit,offlineAsset,checkOutward){
  const g=c.GM,old=openNormalDesk(c),base=(await read()).slice(0,2);
  const marked=g._aiMemory.find(n=>n._refereeDayCloseout?.kind==='exam-quota-judged');
@@ -6099,6 +6209,7 @@ async function run(mode){
    }
    if(mode.startsWith('tax-state-board-legacy-')){
      assert.equal(G._stateBoard._refereeNative[0].edict,tax.e.id);
+     if(mode.includes('-closeout-'))return ordinaryBoardCleanup(c,mode,tax,{read,unexpected:()=>unexpected,open,label,setJudge:f=>judge=f});
      await ordinaryCivilRecall(c,mode,tax,{read,disk,offlineAsset,checkOutward:()=>unexpected++,stateBoard:true});
      assert.equal(unexpected,0);return;
    }

@@ -292,7 +292,8 @@
     if (p.state_board) {
       var sb = p.state_board;
       // 刀F(2026-07-02)·形状调和:补 ts/expiresAt(LLM 管线同款·§6.5 R3 五回合失效)——原缺 expiresAt·agent 写的状态盘在消费端永不过期·老悬念误导后续回合
-      gm._stateBoard = { turn: turn, ts: Date.now(), expiresAt: (turn + 5), mood: String(sb.mood || '').slice(0, 60), recent_summary: String(sb.recent_summary || '').slice(0, 250), open_loops: Array.isArray(sb.open_loops) ? sb.open_loops.slice(0, 5) : [], unfulfilled_promises: Array.isArray(sb.unfulfilled_promises) ? sb.unfulfilled_promises.slice(0, 5) : [], _agent: true };
+      var nextBoard = { turn: turn, ts: Date.now(), expiresAt: (turn + 5), mood: String(sb.mood || '').slice(0, 60), recent_summary: String(sb.recent_summary || '').slice(0, 250), open_loops: Array.isArray(sb.open_loops) ? sb.open_loops.slice(0, 5) : [], unfulfilled_promises: Array.isArray(sb.unfulfilled_promises) ? sb.unfulfilled_promises.slice(0, 5) : [], _agent: true };
+      gm._stateBoard = TM.Referee?.StateBoard?.replaceOrdinary?.(gm._stateBoard,nextBoard) || nextBoard;
       did.push('状态盘');
     }
     if (Array.isArray(p.plot_updates) && p.plot_updates.length) {

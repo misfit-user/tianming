@@ -40,6 +40,12 @@
     const {[field]:local,...out}=board;
     return out;
   }
+  // Traditional writers own the ordinary board, not the native pointer.
+  // Keep the currently held pointer verbatim; never take one from a reply.
+  function replaceOrdinary(previous,next){
+    const clean=ordinary(next);
+    return dict(previous)&&Object.hasOwn(previous,field)?{...clean,[field]:previous[field]}:clean;
+  }
   const threadType='referee-open-thread',branch='relief-unresolved',agedType='referee-aged-recall';
   // Carry only the original choice and structured receipt identity when the
   // actual short-memo ring retires it. No narrative or replacement memo.
@@ -125,5 +131,5 @@
       return R.ReliefGrant?.pendingReliefRecap(g,marker.sequence,{through,marker,canonical})||[];
     }).slice(-limit);
   }
-  R.StateBoard={hasPolicies:g=>list(g?._stateBoard?.[field]).length>0,match,stage,retained,ordinary,isThread,ordinaryThreads,mergeThreads,stampThread,threadRetained,openRelief,ownsThread,age,agedRetained,readAged};
+  R.StateBoard={hasPolicies:g=>list(g?._stateBoard?.[field]).length>0,match,stage,retained,ordinary,replaceOrdinary,isThread,ordinaryThreads,mergeThreads,stampThread,threadRetained,openRelief,ownsThread,age,agedRetained,readAged};
 })(typeof window==='undefined'?globalThis:window);

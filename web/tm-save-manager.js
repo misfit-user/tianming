@@ -301,7 +301,7 @@ var SaveManager = {
       // only at the load commit boundary, after all asynchronous hydration.
       var quotaArchive = null, saved = record.gameState.GM;
       var history = TM.Referee?.PublicHistory;
-      var keepPairedQuota = !!(configuredOrigin && history?.hasConfiguredQuotaAudit(saved));
+      var keepPairedQuota = !!(configuredOrigin && history?.hasConfiguredQuotaProof(saved));
       var originals=window.StateSnapshot?.nativeOriginalsAtLoad?.(record,source,slotKey);
       var sourceToken=source==='slot-0'?db.configuredSourceFromRecord?.(record):null;
       var physicalParent = sourceToken && record.id==='slot_0' && record.type==='auto' &&
@@ -312,7 +312,7 @@ var SaveManager = {
           record.id === 'slot_0' && record.turn === saved?.turn &&
           Number.isFinite(record.timestamp) && saved?._campaignId && saved._timelineId &&
           record.campaignId === saved._campaignId && record.timelineId === saved._timelineId &&
-          typeof db.configuredQuotaArchiveMatches === 'function' && history?.hasConfiguredQuotaAudit(saved)) {
+          typeof db.configuredQuotaArchiveMatches === 'function' && history?.hasConfiguredQuotaProof(saved)) {
         quotaArchive = {
           turn: saved.turn, timestamp: record.timestamp, campaignId: saved._campaignId,
           timelineId: saved._timelineId, version: record.archiveWriteVersion, json: JSON.stringify(record.gameState)
@@ -340,7 +340,7 @@ var SaveManager = {
             if (SaveManager.pendingRead !== read || !read.applying ||
                 globalThis._tmActiveLoadTransaction !== transaction || globalThis.GM !== loaded)
               throw new Error('不再是原展卷事务。');
-            if (!verified || TM_SaveDB !== db) history.withdrawConfiguredQuotaAudits(loaded);
+            if (!verified || TM_SaveDB !== db) history.withdrawConfiguredQuotaProofs(loaded);
           };
         }
         if (configuredOrigin) {

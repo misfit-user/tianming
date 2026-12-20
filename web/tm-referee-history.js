@@ -177,13 +177,25 @@
       typeof p.id==='string'&&p.id.startsWith('candidate:referee-courier-reply:'));
   }
   const configuredQuotaAudit=r=>r?.source==='exam-places-ledger'&&[2,3].includes(r._refereeReceipt?.independent?.schema);
-  const hasConfiguredQuotaAudit=g=>rows(g?._edictTracker).some(t=>rows(t?.outcomes).some(configuredQuotaAudit));
-  function withdrawConfiguredQuotaAudits(g){
-    for(const t of rows(g?._edictTracker))for(const r of rows(t?.outcomes))
+  const configuredQuotaJudgement=r=>{
+    if(r?.source!=='exam-places-ledger'||!obj(r._refereeReceipt))return false;
+    const ref=r._refereeReceipt,mark=ref.judgeOverride;
+    return mark?.schema===1&&mark.mode==='judge-override'&&mark.independentVerdict==='rejected'&&
+      !Object.hasOwn(ref,'independent')&&!Object.hasOwn(ref,'nativeLesson')&&
+      ref.number===mark.receipt&&ref.matter===mark.matter&&ref.nativeDay===mark.day&&r.edictId===mark.edict&&
+      /^r[1-9]\d{0,9}$/.test(mark.decision)&&mark.decision!==mark.receipt;
+  };
+  const hasConfiguredQuotaProof=g=>rows(g?._edictTracker).some(t=>rows(t?.outcomes)
+    .some(r=>configuredQuotaAudit(r)||configuredQuotaJudgement(r)));
+  function withdrawConfiguredQuotaProofs(g){
+    for(const t of rows(g?._edictTracker))for(const r of rows(t?.outcomes)){
+      if(!obj(r?._refereeReceipt)||r.source!=='exam-places-ledger')continue;
+      delete r._refereeReceipt.judgeOverride;
       if(configuredQuotaAudit(r)){
         delete r._refereeReceipt.independent;
         delete r._refereeReceipt.nativeLesson;
       }
+    }
   }
   // Keep the ordinary plan, mail and accounting. Only the proof for this
   // owner's local biographical entry cannot be transferred as a copy.
@@ -1193,17 +1205,18 @@
         replace(key,projected);
       }
     }
-    // Keep the public statute outcome; the independent confirmation belongs
-    // to the original shelf, not a portable or ordinary-play copy.
+    // Keep the public statute outcome; its independent or referee-only
+    // provenance belongs to the original shelf, not a transferable copy.
     const source=g._edictTracker;
     const stamped=r=>r?.source==='exam-places-ledger'&&obj(r._refereeReceipt)&&
-      (Object.hasOwn(r._refereeReceipt,'independent')||Object.hasOwn(r._refereeReceipt,'nativeLesson'))&&
-      !(retainConfiguredQuota&&configuredQuotaAudit(r));
+      (Object.hasOwn(r._refereeReceipt,'judgeOverride')&&!(retainConfiguredQuota&&configuredQuotaJudgement(r))||
+       (Object.hasOwn(r._refereeReceipt,'independent')||Object.hasOwn(r._refereeReceipt,'nativeLesson'))&&
+       !(retainConfiguredQuota&&configuredQuotaAudit(r)));
     if(Array.isArray(source)&&source.some(t=>rows(t?.outcomes).some(stamped))){
       replace('_edictTracker',source.map(t=>!rows(t?.outcomes).some(stamped)?t:{
         ...t,outcomes:t.outcomes.map(r=>{
           if(!stamped(r))return r;
-          const {independent,nativeLesson,...receipt}=r._refereeReceipt;
+          const {independent,nativeLesson,judgeOverride,...receipt}=r._refereeReceipt;
           return {...r,_refereeReceipt:receipt};
         })
       }));
@@ -1277,6 +1290,6 @@
       global.TM.PoliticalActions?.hasRefereeCustody(p))out.add(p.sourceId+':0');
     return out;
   }
-  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,stripNativeAnnalProofs,hasConfiguredQuotaAudit,withdrawConfiguredQuotaAudits,isCourierReply,isCourierReplyCue,restrictedActions,privateAnnal,stagePersonal,personalRetained,readPersonal,sourceIsUnrestricted,stageNativeCivilAnnal,nativeCivilAnnalRetained,readNativeCivilAnnals,stageNativeOfficeAnnal,retainedNativeOfficeAnnal,readNativeOfficeAnnals,hasLegacyCivilRecall,legacyCivilArchiveProof,prepareLegacyCivilRecall,hasNativeMonthRecap,nativeMonthRecapRows,fileNativeDayBody,nativeDayBodyRetained,readNativeDayBodies,prepareNativeMonthRecap,hasPendingReliefRecap,preparePendingReliefRecap,hasOpenReliefThreads,prepareOpenReliefThreads,ordinaryRecallWire,collectNativeSalary,nativeSalaryOffer,stageNativeSalary,retainedNativeSalary,readNativeSalaryAnnals,collectNativeCentralMonth,nativeCentralOffer,stageNativeCentralMonth,retainedNativeCentralMonth,readNativeCentralMonths,collectNativeLandLevy,readNativeLandLevy,collectNativeMintMonth,captureNativeMintCredit,nativeMintOffer,
+  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,stripNativeAnnalProofs,hasConfiguredQuotaProof,withdrawConfiguredQuotaProofs,isCourierReply,isCourierReplyCue,restrictedActions,privateAnnal,stagePersonal,personalRetained,readPersonal,sourceIsUnrestricted,stageNativeCivilAnnal,nativeCivilAnnalRetained,readNativeCivilAnnals,stageNativeOfficeAnnal,retainedNativeOfficeAnnal,readNativeOfficeAnnals,hasLegacyCivilRecall,legacyCivilArchiveProof,prepareLegacyCivilRecall,hasNativeMonthRecap,nativeMonthRecapRows,fileNativeDayBody,nativeDayBodyRetained,readNativeDayBodies,prepareNativeMonthRecap,hasPendingReliefRecap,preparePendingReliefRecap,hasOpenReliefThreads,prepareOpenReliefThreads,ordinaryRecallWire,collectNativeSalary,nativeSalaryOffer,stageNativeSalary,retainedNativeSalary,readNativeSalaryAnnals,collectNativeCentralMonth,nativeCentralOffer,stageNativeCentralMonth,retainedNativeCentralMonth,readNativeCentralMonths,collectNativeLandLevy,readNativeLandLevy,collectNativeMintMonth,captureNativeMintCredit,nativeMintOffer,
     stageNativeMintMonth,retainedNativeMintMonth,readNativeMintMonths};
 })(typeof window!=='undefined'?window:globalThis);

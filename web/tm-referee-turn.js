@@ -361,9 +361,10 @@
     const mayRegisterMeasure=!!clockWindow&&!rolled&&!verdict&&!daySong&&!dayReview&&!originalPaper&&!projects.length&&
       R.WorldMeasures?.open?.(g)===true;
     const mayGrantGameAppointment=mayRegisterMeasure&&raw.ruler===true&&!!R.GameAuthority?.possible(g,raw.faction);
-    configuredOffers.set(token,{current,inView,turn,raw,mayRegisterMeasure,mayGrantGameAppointment,relay:bound.relay,permits:bound.permits,order,paper:papers[0]?.id,verdict,choice,clockWindow,clockPhase,opening,rollover,rolled,dayProject,dayReview,granary,landRelief,springMarket,dayQuota,dayRelief,dayOffice,granaryStart,reliefArrival,granaryCompletion,nativeSalary,nativeCentral,nativeMint,daySong});
+    const mayJudgeQuota=!!dayQuota&&!rolled&&!verdict&&!dayReview&&!daySong&&!projects.length;
+    configuredOffers.set(token,{current,inView,turn,raw,mayRegisterMeasure,mayGrantGameAppointment,mayJudgeQuota,relay:bound.relay,permits:bound.permits,order,paper:papers[0]?.id,verdict,choice,clockWindow,clockPhase,opening,rollover,rolled,dayProject,dayReview,granary,landRelief,springMarket,dayQuota,dayRelief,dayOffice,granaryStart,reliefArrival,granaryCompletion,nativeSalary,nativeCentral,nativeMint,daySong});
     const daySpan=clockWindow?Object.freeze({from:clockWindow.fromDay,to:clockWindow.toDay}):null;
-    return {ready:true,token,primaryOrigin:bound.primaryOrigin,relayOrigin:bound.relayOrigin,wireLimits,defaultWireLimit,order,daySpan,mayRegisterMeasure,mayGrantGameAppointment,dayProject:dayProject?{name:dayProject.name,type:dayProject.type}:null,dayCarryOnly:!!rollRead,
+    return {ready:true,token,primaryOrigin:bound.primaryOrigin,relayOrigin:bound.relayOrigin,wireLimits,defaultWireLimit,order,daySpan,mayRegisterMeasure,mayGrantGameAppointment,mayJudgeQuota,dayProject:dayProject?{name:dayProject.name,type:dayProject.type}:null,dayCarryOnly:!!rollRead,
       dayReview:dayReview?{title:dayReview.title,day:dayReview.day,resolvedDay:dayReview.resolvedDay}:null,dayGranary:granary?{region:granary.region}:null,dayLandRelief:landRelief?{region:landRelief.region,day:landRelief.day,end:landRelief.end}:null,
       daySpringMarket:springMarket?{region:springMarket.region,day:springMarket.day,end:springMarket.end}:null,
       dayRelief:dayRelief?{region:dayRelief.name,amount:dayRelief.amount}:null,dayReliefArrival:!!reliefArrival,dayGranaryCompletion:!!granaryCompletion,dayOffice:dayOffice?{person:dayOffice.person,role:dayOffice.role,arrivedDay:dayOffice.arrivedDay,destination:dayOffice.destination}:null,
@@ -383,9 +384,11 @@
       if(!live||live.before!==selected.order.before||live.after!==selected.order.after)return {ok:false,state:'blocked'};
     }
     if(options.worldMeasures===true&&!selected.mayRegisterMeasure||
-       options.gameAppointment===true&&(!selected.mayGrantGameAppointment||options.worldMeasures===true))return {ok:false,state:'blocked'};
+       options.gameAppointment===true&&(!selected.mayGrantGameAppointment||options.worldMeasures===true)||
+       options.quotaJudgement===true&&!selected.mayJudgeQuota)return {ok:false,state:'blocked'};
     selected.worldMeasures=options.worldMeasures===true;
     selected.gameAppointment=options.gameAppointment===true;
+    selected.quotaJudgement=options.quotaJudgement===true;
     selected.wireLimit=options.wireLimit;selected.wireAttempts=0;selected.limitReached=false;
     configuredWire=selected;
     return (async()=>{
@@ -507,7 +510,8 @@
         worldMeasureOperation:configured.clockPhase.worldMeasureOperation}:{}),
       ...(configured?.clockPhase?.gameAppointmentGranted?{gameAppointmentGranted:true,gameAppointmentOverrode:configured.clockPhase.gameAppointmentOverrode===true}:{}),
       ...(configured?.clockPhase?.nativeStateBoard?{nativeStateBoard:configured.clockPhase.nativeStateBoard}:{}),
-      ...(configured?.clockPhase?.openReliefThread?{openReliefThread:configured.clockPhase.openReliefThread}:{})};
+      ...(configured?.clockPhase?.openReliefThread?{openReliefThread:configured.clockPhase.openReliefThread}:{}),
+      ...(configured?.clockPhase?.quotaJudgement?{quotaJudgement:true}:{})};
     if (txn && txn.superseded) return {ok:false, state:'superseded', turn:s.turn};
     if (txn && txn.saveWriteUnconfirmed) return {ok:false, state:'unconfirmed', turn:s.turn,...wire};
     // 原恢复已复原两份对象并提升加载代次。明确回滚优先于过期的执行租约。
@@ -737,23 +741,25 @@
   }
   const auditVerdict=exactReplyPair('true|false|'+replyJsonString);
   const annalVerdict=exactReplyPair(replyJsonString+'|'+replyStringArray);
-  function isReceiptApproval(text,receipt){
+  function isReceiptVerdict(text,receipt,accept){
     if(typeof text!=='string'||text.length>200)return false;
     const fields=auditVerdict.exec(text);
     if(!fields||fields[0].length!==text.length)return false;
     const [,firstName,firstValue,secondName,secondValue]=fields;
     const first=JSON.parse(firstName),second=JSON.parse(secondName);
-    if(first==='accept'&&second==='receipt')return firstValue==='true'&&JSON.parse(secondValue)===receipt;
-    if(first==='receipt'&&second==='accept')return secondValue==='true'&&JSON.parse(firstValue)===receipt;
+    if(first==='accept'&&second==='receipt')return firstValue===accept&&JSON.parse(secondValue)===receipt;
+    if(first==='receipt'&&second==='accept')return secondValue===accept&&JSON.parse(firstValue)===receipt;
     return false;
   }
-  function acceptedReceiptCheck(reply,receipt){
+  function checkedReceiptVerdict(reply,receipt,accept){
     if(typeof receipt!=='string'||!chronicleComplete(reply)||reply.toolCalls?.length||reply.assistant?.toolCalls?.length)return false;
     // Native and text transports can supply either view. When both are
     // present, both must independently express the same exact approval.
     const texts=[reply.text,reply.assistant?.text].filter(text=>text!=null&&text!=='');
-    return texts.length>0&&texts.every(text=>isReceiptApproval(text,receipt));
+    return texts.length>0&&texts.every(text=>isReceiptVerdict(text,receipt,accept));
   }
+  const acceptedReceiptCheck=(reply,receipt)=>checkedReceiptVerdict(reply,receipt,'true');
+  const refusedReceiptCheck=(reply,receipt)=>checkedReceiptVerdict(reply,receipt,'false');
   // Ordinary memory consumers share this ledger. Only a validated public
   // statute can enter it here, not the ruler's wider view of private accounts.
   const neutralCloseout='本期裁判收工；未录可公开且已核的制度实账。';
@@ -1003,7 +1009,8 @@
       throw message('REFEREE_MEMO_INVALID','原记忆册格式不符，日窗未封存。');
     const bank=prior||[],sequence=win.inferenceSeq+1;
     const own=row=>row?._refereeDayCloseout?.schema===1&&row._refereeDayCloseout.campaign===ref.campaign;
-    const text=closeout?.receiptOnly?'裁判明示不添记要，仅封存原核凭。':
+    const text=proof.kind==='exam-quota-judged'?'按裁判明断封存原取士定额；独立核账未同意，未列入独核史。':
+      closeout?.receiptOnly?'裁判明示不添记要，仅封存原核凭。':
       proof.kind==='facets'?'本日窗五面只核阅日序，不追加政务事实。':neutralDayNote;
     const note=Object.freeze({id:'referee-day-closeout:'+sequence,type:'turn',turn:ref.turn,priority:'normal',
       text,content:text,_refereeDayCloseout:Object.freeze({schema:1,campaign:ref.campaign,
@@ -1082,7 +1089,7 @@
     const allowed=new Set(faces.map(x=>x.id)),scope={phase:'running',audited:false,reviewAudited:false,auditFailed:false};
     const faceReceipts=new Map(),caseReceipts=new Map();
     const receiptId=id=>typeof id==='string'&&/^r[1-9]\d{0,9}$/.test(id);
-    function closeAudited(id,receipt,account){
+    function closeOriginalCase(id,receipt,account){
       if(!receiptId(receipt)||caseReceipts.has(id))return {ok:false,reason:'没有该案唯一的审核回执。'};
       const closed=docket.close(id,{account});
       if(closed.ok)caseReceipts.set(id,receipt);
@@ -1116,7 +1123,7 @@
           scope.auditFailed=true;
           return invalid('独立核账未认可原回执，日窗不封存。');
         }
-        const result=closeAudited(matter,original.receipt,a.account);
+        const result=closeOriginalCase(matter,original.receipt,a.account);
         scope.audited=result.ok===true;
         return result;
       }};
@@ -1151,7 +1158,8 @@
       const count=actualCases.length,rule=dayQuota&&R.Intake.nativeQuotaLesson,canRemember=!!(landRelief||springMarket),
         canStudy=rule&&!!lessonCandidate(ref.g,ref.turn,{...rule,matter:quotaMatter,
           source:dayQuota.edict},ref.p);
-      tools.push({name:'recordDayCloseout',description:'五面和各原案独立核准后，只交本窗原案回执。不添记要但明确决定按原凭封存时，加 disposition 为 receipts-only；不改原案或其回执。'+
+      tools.push({name:'recordDayCloseout',description:'五面及各核准原案就绪后，只交本窗原案回执。不添记要但明确决定按原凭封存时，加 disposition 为 receipts-only；不改原案或其回执。'+
+        (chosen.quotaJudgement?'取士经裁判明断仍引用原写回执，不能当独核同意或作为已核心得。':'')+
         (dayRelief?'如要记下已实拨但仍待起运的原转运单，另填 followUp: pending-relief；如同时希望继续在伏笔簿留原凭，再填 remember: open-thread。都不排动作、无到账结论；仅封原凭时不记留查。':'')+
         (canRemember?'如要使本次核定的现行原政策留查，可填 remember: active-policy；只记可追溯原凭，不改原政策。选择仅封原凭时不写状态板。':'')+
         (canStudy?'如认为值得留下分开取士名额与开科的办法，可另填 lesson: '+rule.practice+'；心得另核，既不必提也不改原断。':''),
@@ -1167,14 +1175,15 @@
           if(a.matter!==closeout||scope.closeout||scope.auditFailed||faceReceipts.size!==faces.length||
              !checks.every(receiptId)||new Set(checks).size!==checks.length||
              a.receipts?.length!==count||offered.size!==count||!expected.every(id=>offered.has(id)))
-            return invalid('须先核齐五面及各案，只交本次分别独立核准的原案回执号。');
+            return invalid('须先核齐五面及各案，只交本窗有凭的原案回执号。');
           const receiptOnly=a.disposition==='receipts-only',stamp=dayRelief&&phase.reliefProof?.stamp,
             pendingRelief=!receiptOnly&&a.followUp==='pending-relief'&&stamp?.order&&expected.includes(stamp.receipt)?
               Object.freeze({kind:'pending-relief',order:stamp.order}):null;
           const result=docket.close(closeout,{account:receiptOnly?'裁判明示仅封原凭，不添记要':
-            pendingRelief?'已交独核原凭；只留查该实拨转运，未报到账':'只收已核原回执'});
+            pendingRelief?'已交独核原凭；只留查该实拨转运，未报到账':
+              scope.judgedQuota?'只收取士原回执；明断与独核分开':'只收已核原回执'});
           if(result.ok)scope.closeout=Object.freeze({witness:step.receiptId,receiptOnly,pendingRelief,
-            quotaLesson:!receiptOnly&&canStudy&&a.lesson===rule.practice,
+            quotaLesson:!receiptOnly&&canStudy&&scope.audited&&a.lesson===rule.practice,
             stateBoard:!receiptOnly&&canRemember&&a.remember==='active-policy',
             openThread:!!pendingRelief&&a.remember==='open-thread'});
           return result;
@@ -1203,7 +1212,7 @@
             scope.auditFailed=true;
             return invalid('独立核对未认可提醒签收，本日窗不封存。');
           }
-          const result=closeAudited(reminder,stamp.receipt,readFact);
+          const result=closeOriginalCase(reminder,stamp.receipt,readFact);
           scope.reviewAudited=result.ok===true;
           return result.ok?{ok:true,changed:true,text:readFact,matters:[reminder]}:result;
         }});
@@ -1231,7 +1240,7 @@
             scope.auditFailed=true;
             return invalid('独立核对未认可原缓办回执，不封存。');
           }
-          const result=closeAudited(building,phase.granaryReceipt,out.text);
+          const result=closeOriginalCase(building,phase.granaryReceipt,out.text);
           scope.audited=result.ok===true;
           return result.ok?{ok:true,changed:true,text:out.text,matters:[building]}:result;
         }});
@@ -1307,7 +1316,7 @@
         if(!acceptedReceiptCheck(reply,phase[stamp])){
           scope.auditFailed=true;return invalid('独立核对未认可原旨回执，不封存。');
         }
-        const result=closeAudited(matter,phase[stamp],out.text);scope.audited=result.ok===true;
+        const result=closeOriginalCase(matter,phase[stamp],out.text);scope.audited=result.ok===true;
         return result.ok?{ok:true,changed:true,text:out.text,matters:[matter]}:result;
       }});
     }
@@ -1341,11 +1350,31 @@
             ledger:{field:'本期每科取士定额',before:p.before,after:p.after}}),
             {id:rule[0],maxTokens:160,temperature:0,signal:ref.signal},'audit');
           if(!acceptedReceiptCheck(reply,p.receipt)){
+            if(chosen.quotaJudgement&&refusedReceiptCheck(reply,p.receipt)&&quotaApi.dayRetained(ref.g,p)){
+              scope.quotaAdvisory=Object.freeze({round:step.round,receipt:p.receipt});
+              return {ok:true,changed:true,text:'独立核账明确未同意 '+p.receipt+
+                '；只提醒一次，原旨确数暂留未封。若裁判明断按原旨封存，另轮用 confirmDayQuotaJudgement 明示同案同号。',matters:[quotaMatter]};
+            }
             scope.auditFailed=true;return invalid('独立核对未认可取士原回执，不封存。');
           }
-          const closed=closeAudited(quotaMatter,p.receipt,fact);
+          const closed=closeOriginalCase(quotaMatter,p.receipt,fact);
           scope.audited=closed.ok===true;
           return closed.ok?{ok:true,changed:true,text:fact,matters:[quotaMatter]}:closed;
+        }});
+      if(chosen.quotaJudgement)tools.push({name:'confirmDayQuotaJudgement',effect:'runtime-write',
+        description:'仅在本窗收到同案同号的明确未同意提醒后，裁判可另轮明断只封原取士定额；不记独核、不开科。',
+        parameters:shape({matter:str,receipt:str,judgement:{type:'string',enum:['force']}}),
+        handler(a,step){
+          current(ctx);
+          const v=scope.quotaAdvisory,p=phase.quotaProof;
+          if(a.matter!==quotaMatter||a.judgement!=='force'||!p||!v||a.receipt!==v.receipt||
+             step.round<=v.round||scope.judgedQuota||!receiptId(step.receiptId)||step.receiptId===p.receipt||
+             !quotaApi.dayRetained(ref.g,p))return invalid('没有可明断的本窗同号原据。');
+          const closed=closeOriginalCase(quotaMatter,p.receipt,'裁判明断，未获独核同意；按原旨只封每科名额。');
+          if(!closed.ok)return closed;
+          scope.judgedQuota=Object.freeze({...quotaAuditSeal(ref.g,p,true),schema:1,mode:'judge-override',
+            fromDay:win.fromDay,day:win.toDay,sequence:win.inferenceSeq+1,independentVerdict:'rejected',decision:step.receiptId});
+          return {ok:true,changed:true,text:'裁判明断，未获独核同意。'+quotaApi.trialFact(p),matters:[quotaMatter]};
         }});
     }
     let wireError;
@@ -1440,7 +1469,7 @@
     if(answer?.stop?.reason!=='done'||docket.summary().closed!==faces.length+actualCases.length+(closeout?1:0)||
        closeout&&!scope.closeout||project&&!scope.audited||
        review&&(!scope.reviewAudited||!phase.reviewStamp)||granary&&(!scope.audited||!phase.granaryReceipt)||landRelief&&(!scope.audited||!phase.landTaxReceipt)||springMarket&&(!scope.audited||!phase.marketReceipt)||
-       dayQuota&&(!scope.audited||!phase.quotaProof)||dayRelief&&(!scope.audited||!phase.reliefReceipt||!phase.reliefProof)||
+       dayQuota&&(!phase.quotaProof||!scope.audited&&!scope.judgedQuota)||dayRelief&&(!scope.audited||!phase.reliefReceipt||!phase.reliefProof)||
        dayOffice&&(!scope.audited||!phase.officeReceipt||!phase.officeProof)||
        granaryStart&&(!scope.audited||!phase.granaryStartReceipt||!phase.granaryStartProof))
       throw message('REFEREE_INCOMPLETE','日窗必核事项或原据记要未齐，不能封存。');
@@ -1451,7 +1480,7 @@
       ...(project?[{id:proof().receipt,text:api.trialFact(proof())}]:[]),
       ...(review?[{id:phase.reviewStamp.receipt,text:readFact}]:[])]:
       granary?[{id:phase.granaryReceipt,text:scope.buildingFact}]:landRelief?[{id:phase.landTaxReceipt,text:scope.landTaxFact}]:springMarket?[{id:phase.marketReceipt,text:scope.marketFact}]:
-      dayQuota?[{id:phase.quotaProof.receipt,text:quotaApi.trialFact(phase.quotaProof)}]:
+      dayQuota?(scope.audited?[{id:phase.quotaProof.receipt,text:quotaApi.trialFact(phase.quotaProof)}]:[]):
       dayRelief?[{id:phase.reliefReceipt,text:scope.reliefFact}]:
       dayOffice?[{id:phase.officeReceipt,text:scope.officeFact}]:
       granaryStart?[{id:phase.granaryStartReceipt,text:scope.granaryStartFact}]:ruling?[{id:ruling.receipt,text:ruling.text}]:
@@ -1501,7 +1530,7 @@
       phase.annalReceiptOnly=!selected;
       // The reply arranges a body; only already-verified source types may
       // supply its words. Keep no drafted prose or duplicate ledger in saves.
-      const quotaComposition=dayQuota&&selected?.length===1&&selected[0].id===phase.quotaProof.receipt;
+      const quotaComposition=dayQuota&&scope.audited&&selected?.length===1&&selected[0].id===phase.quotaProof.receipt;
       if(quotaComposition||selected?.length&&included.length===selected.length&&
          selected.every(row=>included.some(source=>source.receipt===row.id))){
         compilation=Object.freeze({style:candidate.style,order:Object.freeze(selected.map(row=>row.id))});
@@ -1534,25 +1563,30 @@
     }
     if(dayQuota){
       const p=phase.quotaProof,stamp=quotaOriginalStamp(ref.g,p.id);
-      if(!stamp||Object.hasOwn(stamp,'independent')||!quotaApi.dayRetained(ref.g,p))
+      if(!stamp||Object.hasOwn(stamp,'independent')||Object.hasOwn(stamp,'judgeOverride')||!quotaApi.dayRetained(ref.g,p))
         throw message('REFEREE_SOURCE_CHANGED','取士原制度和原日序不能同封。');
-      scope.quotaAudit=Object.freeze({...quotaAuditSeal(ref.g,p,true),schema:3,
-        fromDay:win.fromDay,day:win.toDay,sequence:win.inferenceSeq+1});
-      stamp.independent={...scope.quotaAudit};
-      const rule=R.Intake.nativeQuotaLesson,evidence={...rule,matter:p.matter,receipt:p.receipt,source:p.id};
-      const candidate=scope.closeout?.quotaLesson&&lessonCandidate(ref.g,ref.turn,evidence,ref.p);
-      if(candidate&&chosen.wireLimit-chosen.wireAttempts>=(chosen.relay?2:1)){
-        const answer=await send(lessonCheck(candidate,evidence),{id:'referee-lesson-check',maxTokens:160,temperature:0,
-          signal:ref.signal,maxRetries:0,retryBudget:global._aiCreateRetryBudget({maxAttempts:1})},'lesson');
-        if(acceptedReceiptCheck(answer,p.receipt)&&
-           JSON.stringify(lessonCandidate(ref.g,ref.turn,evidence,ref.p))===JSON.stringify(candidate)&&
-           quotaApi.dayRetained(ref.g,p)&&sameQuotaAudit(stamp.independent,scope.quotaAudit)){
-          scope.nativeLesson=Object.freeze({...candidate,schema:2,route:'native-day-quota',timeline:ref.timeline,
-            actor:ref.actor,side:ref.faction,fromDay:win.fromDay,day:win.toDay,sequence:win.inferenceSeq+1,
-            recordedBy:scope.closeout.witness});
-          stamp.nativeLesson=Object.freeze({schema:1,practice:rule.practice,receipt:p.receipt,
-            recordedBy:scope.closeout.witness,sequence:win.inferenceSeq+1});
-          ref.g._refereeLessons=(ref.g._refereeLessons||[]).concat(scope.nativeLesson);
+      if(scope.judgedQuota){
+        stamp.judgeOverride=scope.judgedQuota;
+        phase.quotaJudgement=true;
+      }else{
+        scope.quotaAudit=Object.freeze({...quotaAuditSeal(ref.g,p,true),schema:3,
+          fromDay:win.fromDay,day:win.toDay,sequence:win.inferenceSeq+1});
+        stamp.independent={...scope.quotaAudit};
+        const rule=R.Intake.nativeQuotaLesson,evidence={...rule,matter:p.matter,receipt:p.receipt,source:p.id};
+        const candidate=scope.closeout?.quotaLesson&&lessonCandidate(ref.g,ref.turn,evidence,ref.p);
+        if(candidate&&chosen.wireLimit-chosen.wireAttempts>=(chosen.relay?2:1)){
+          const answer=await send(lessonCheck(candidate,evidence),{id:'referee-lesson-check',maxTokens:160,temperature:0,
+            signal:ref.signal,maxRetries:0,retryBudget:global._aiCreateRetryBudget({maxAttempts:1})},'lesson');
+          if(acceptedReceiptCheck(answer,p.receipt)&&
+             JSON.stringify(lessonCandidate(ref.g,ref.turn,evidence,ref.p))===JSON.stringify(candidate)&&
+             quotaApi.dayRetained(ref.g,p)&&sameQuotaAudit(stamp.independent,scope.quotaAudit)){
+            scope.nativeLesson=Object.freeze({...candidate,schema:2,route:'native-day-quota',timeline:ref.timeline,
+              actor:ref.actor,side:ref.faction,fromDay:win.fromDay,day:win.toDay,sequence:win.inferenceSeq+1,
+              recordedBy:scope.closeout.witness});
+            stamp.nativeLesson=Object.freeze({schema:1,practice:rule.practice,receipt:p.receipt,
+              recordedBy:scope.closeout.witness,sequence:win.inferenceSeq+1});
+            ref.g._refereeLessons=(ref.g._refereeLessons||[]).concat(scope.nativeLesson);
+          }
         }
       }
     }
@@ -1578,7 +1612,7 @@
       granary?{kind:'granary-deferred',matter:building,receipt:phase.granaryReceipt}:
       landRelief?{kind:'land-tax',matter:taxMatter,receipt:phase.landTaxReceipt}:
       springMarket?{kind:'spring-market',matter:marketMatter,receipt:phase.marketReceipt}:
-      dayQuota?{kind:'exam-quota',matter:quotaMatter,receipt:phase.quotaProof.receipt}:
+      dayQuota?{kind:scope.judgedQuota?'exam-quota-judged':'exam-quota',matter:quotaMatter,receipt:phase.quotaProof.receipt}:
       dayRelief?{kind:'relief-funds',matter:reliefMatter,receipt:phase.reliefReceipt}:
       dayOffice?{kind:dayOffice.arrivedDay!=null?'arrived-civil-appointment':'civil-appointment',matter:appointmentMatter,receipt:phase.officeReceipt}:
       granaryStart?{kind:'granary-start',matter:granaryStartMatter,receipt:phase.granaryStartReceipt}:
@@ -2003,9 +2037,13 @@
         throw message('REFEREE_SOURCE_CHANGED','原文职实名任期、回执或已核后果封盘前改变，未提交。');
       if(ref.configured.dayQuota){
         const p=ref.configured.clockPhase.quotaProof;
-        if(!day.audited||!p||!R.Civic.examPlaces.dayRetained(ref.g,p,canonical)||
-           !sameQuotaAudit(quotaOriginalStamp(ref.g,p.id)?.independent,day.quotaAudit)||
-           canonical&&!sameQuotaAudit(quotaOriginalStamp(canonical,p.id)?.independent,day.quotaAudit))
+        const retained=g=>{
+          const stamp=quotaOriginalStamp(g,p.id);
+          return day.judgedQuota?
+            !day.audited&&!stamp?.independent&&!stamp?.nativeLesson&&sameQuotaAudit(stamp?.judgeOverride,day.judgedQuota):
+            day.audited&&!stamp?.judgeOverride&&sameQuotaAudit(stamp?.independent,day.quotaAudit);
+        };
+        if(!p||!R.Civic.examPlaces.dayRetained(ref.g,p,canonical)||!retained(ref.g)||canonical&&!retained(canonical))
           throw message('REFEREE_SOURCE_CHANGED','取士原额、独立核对或原日序封盘前已变，未提交。');
       }
       if(ref.configured.dayProject){

@@ -4991,12 +4991,21 @@ async function run(mode){
    }
    assert(allowed,'real formally promulgated local quota should be eligible for a day window: '+text(page.opts.content));
    assert.match(text(page.opts.content),/350 → 370/);
+   const judgement=mode.startsWith('quota-day-judgement'),consent=judgement&&!mode.endsWith('-default'),
+     approved=mode.endsWith('-accepted'),force=judgement&&!approved,chosen=mode==='quota-day-judgement';
+   if(judgement){
+     const toggle=pick(page.opts.content,n=>n?.props?.id==='configured-referee-quota-judgement');
+     assert(toggle,'the actual per-window NewUI quota decision option is present');
+     assert.equal(toggle.props.checked,false);
+     if(consent)toggle.props.onchange({target:{checked:true}});
+     c.__newui={game:{perspective:desk.perspective}};
+   }
    const id=quota.e.id,fact='每科取士名额 350 → 370，尚未开科。',matter='p/1/order/'+encodeURIComponent('edictTracker:'+id);
    const stock=()=>JSON.stringify([c.GM.guoku,c.GM.neitang,c.GM._kejuPendingAssignment,c.P.keju.currentExam,c.P.keju.currentEnke,c.GM.shijiHistory]);
    const financial=stock(),paper=()=>c.GM.edicts.find(e=>e.id===id),track=G=>G._edictTracker?.find(row=>row.id===id);
    const acts=[['inspectDayQuota',{matter}],['applyDayQuota',{matter}],...
      c.TM.Referee.Intake.dayFacets.map((_,i)=>['closeMatter',{matter:'p/1/facet/day-'+i,account:'本面只核日窗，不追加政务事实'}])];
-   let receipt,step=0,audits=0,stories=0,lessonReviews=0;
+   let receipt,step=0,audits=0,stories=0,lessonReviews=0,warnings=0,explicit=0;
    const study=mode.startsWith('quota-day-study-'),reviewDown=mode.endsWith('-unavailable'),
      learned=study&&!mode.endsWith('-denied')&&!mode.endsWith('-zero')&&!reviewDown,
      folio=mode.includes('-folio'),badFolio=mode.endsWith('-folio-unverified');
@@ -5017,7 +5026,11 @@ async function run(mode){
        assert.deepEqual(x,{receipt,claim:fact,ledger:{field:'本期每科取士定额',before:350,after:370}});
        assert.equal(c.P.keju.quotaPerExam,370);assert.equal(track(c.GM).status,'completed');
        if(mode==='quota-day-late-private')quota.ink.accessPolicy='ruler';
-       return verdict(JSON.stringify({accept:mode!=='quota-day-denied',receipt}));
+       if(judgement&&mode.endsWith('-ambiguous')){
+         return verdict('{"accept":true,"accept":false,"receipt":'+JSON.stringify(receipt)+'}');
+       }
+       return verdict(JSON.stringify({accept:mode!=='quota-day-denied'&&!force,
+         receipt:judgement&&mode.endsWith('-different-receipt')?'r999':receipt}));
      }
      if(opts.id==='referee-chronicle'){
        stories++;
@@ -5032,10 +5045,45 @@ async function run(mode){
        assert.deepEqual(submitted.source,{kind:'settleExamPlaces',receipt});
        return verdict(JSON.stringify({accept:true,receipt:mode.endsWith('-denied')?'r999':receipt}));
      }
-     assert.deepEqual(packet.tools.map(t=>t.name),['closeMatter','readDayQuotaLesson','inspectDayQuota','applyDayQuota']);
+     assert.deepEqual(packet.tools.map(t=>t.name),['closeMatter','readDayQuotaLesson','inspectDayQuota','applyDayQuota',
+       ...(consent?['confirmDayQuotaJudgement']:[])]);
+     if(judgement&&mode.endsWith('-direct')){
+       if(step===0){step++;return {...verdict(''),assistant:{role:'assistant',toolCalls:[{id:'preemptive-quota-decision',
+         name:'confirmDayQuotaJudgement',input:{matter,receipt:'r2',judgement:'force'}}]}};}
+       assert(!packet.messages.at(-1)?.results?.[0]?.content.includes('裁判明断，未获独核同意'));
+       return verdict('无独核原据，不签。');
+     }
+     if(force&&consent&&step===2&&!explicit){
+       const warning=packet.messages.filter(m=>m.role==='tool'&&m.results?.[0]?.content.includes('独立核账明确未同意'));
+       warnings=warning.length;
+       assert.equal(warnings,1,'genuine explicit independent refusal brings exactly one same-case reminder');
+       assert(warning[0].results[0].content.includes(receipt));
+       if(mode.endsWith('-skip'))return verdict('不明断封存。');
+       if(mode.endsWith('-late-private'))quota.ink.accessPolicy='ruler';
+       explicit++;
+       return {...verdict(''),assistant:{role:'assistant',toolCalls:[{id:'judge-quota-confirm',name:'confirmDayQuotaJudgement',
+         input:{matter,receipt:mode.endsWith('-wrong')?'r999':receipt,judgement:'force'}}]}};
+     }
+     if(force&&explicit===1){
+       const ruling=packet.messages.filter(m=>m.role==='tool').at(-1);
+       if(!ruling?.results?.[0]?.content.includes('裁判明断，未获独核同意')){
+         assert(mode.endsWith('-wrong'),'only the wrong original should be refused here');
+         return verdict('不改原案。');
+       }
+       explicit++;
+     }
      const next=acts.shift();
      return next?{...verdict(''),assistant:{role:'assistant',toolCalls:[{id:'day-quota-'+(++step),name:next[0],input:next[1]}]}}:verdict('本日窗只核原案。');
    };
+   if(judgement&&mode.endsWith('-canonical')){
+     const store=db.saveManyAtomic;
+     db.saveManyAtomic=function(...args){
+       const saved=args[0][0].gameState.GM,r=track(saved).outcomes[0]._refereeReceipt;
+       assert(r.judgeOverride&&!r.independent);
+       r.judgeOverride={...r.judgeOverride,decision:'r999'};
+       return store.apply(this,args);
+     };
+   }
    if(mode==='quota-day-canonical'){
      const store=db.saveManyAtomic;
      db.saveManyAtomic=function(...args){
@@ -5044,9 +5092,38 @@ async function run(mode){
      };
    }
    await desk.click(page,label);
-   assert.equal(unexpected,0);assert.equal(audits,1);
-   const slots=await read(),ok=study||folio||mode==='quota-day-positive'||mode==='quota-day-legacy';
+   assert.equal(unexpected,0);assert.equal(audits,judgement&&mode.endsWith('-direct')?0:1);
+   const slots=await read(),ok=study||folio||mode==='quota-day-positive'||mode==='quota-day-legacy'||judgement&&approved;
    assert.equal(stock(),financial);
+   if(chosen){
+     assert.equal(warnings,1);assert.equal(explicit,2);assert.equal(stories,0);assert.equal(lessonReviews,0);
+     assert.deepEqual(slots[0].gameState,slots[1].gameState);assert.deepEqual(clocks(slots[0]),[1,1,1,1]);
+     const g=slots[0].gameState.GM,r=track(g).outcomes[0]._refereeReceipt;
+     assert.equal(g._savedKeju.quotaPerExam,370);assert.equal(g._savedKeju._lastQuotaRuling,1);
+     assert.equal(track(g).outcomes.length,1);
+     assert.equal(r.judgeOverride.mode,'judge-override');assert.equal(r.judgeOverride.receipt,receipt);
+     assert.equal(r.judgeOverride.independentVerdict,'rejected');assert.notEqual(r.judgeOverride.decision,receipt);
+     assert(!r.independent&&!r.nativeLesson);assert.equal(g._aiMemory.at(-1)._refereeDayCloseout.kind,'exam-quota-judged');
+     assert(desk.notices.some(([name,row])=>name==='kernel:toast'&&row.text.includes('未获独核同意')));
+     const portable=c.TM.Referee.PublicHistory.portableWorld(g);
+     assert.equal(portable._savedKeju.quotaPerExam,370);assert(!track(portable).outcomes[0]._refereeReceipt.judgeOverride);
+     assert(await c.SaveManager.loadFromSlot(0));assert.equal(c.P.keju.quotaPerExam,370);assert.equal(folios().length,0);
+     assert.equal(track(c.GM).outcomes[0]._refereeReceipt.judgeOverride.decision,r.judgeOverride.decision);
+     assert.equal(c.TM.EdictOutcomes.collect(c.GM,{decree:paper().text},1).length,0);
+     const disputed=structuredClone(slots[0].gameState);
+     track(disputed.GM).outcomes[0]._refereeReceipt.judgeOverride.decision='r999';
+     assert(await disk.api.save('autosave',disputed,{type:'auto',turn:slots[0].turn,
+       campaignId:slots[0].campaignId,timelineId:slots[0].timelineId}));
+     assert(await c.SaveManager.loadFromSlot(0),'ordinary real primary remains usable if only the judge provenance cannot be corroborated');
+     assert.equal(c.P.keju.quotaPerExam,370);
+     assert(!track(c.GM).outcomes[0]._refereeReceipt.judgeOverride&&!track(c.GM).outcomes[0]._refereeReceipt.independent);
+     return console.log('PASS opted-in actual NewUI seals exactly one authoritative quota by explicit referee judgment, without independent claims');
+   }
+   if(judgement&&!ok){
+     assert.equal(warnings,consent&&!/-(ambiguous|direct|different-receipt)$/.test(mode)?1:0);
+     assert.equal(stories,0);assert.equal(lessonReviews,0);
+     assert(!desk.notices.some(([name,row])=>name==='kernel:toast'&&row.text.includes('明断封存原取士名额')));
+   }
    if(!ok){
      assert.equal(c.P.keju.quotaPerExam,350);assert(!track(c.GM));
      assert.deepEqual(slots.slice(0,2),initial.slice(0,2));assert.equal(c.GM.clock.inferenceSeq,0);

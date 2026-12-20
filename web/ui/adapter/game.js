@@ -757,13 +757,13 @@ const refereeConfigured = {
     return {
       current,ready:request.ready,reason:request.reason,deviceSetup:request.deviceSetup===true,
       primaryOrigin:request.primaryOrigin,relayOrigin:request.relayOrigin,wireLimits:request.wireLimits,defaultWireLimit:request.defaultWireLimit,
-      order:request.order,daySpan:request.daySpan,mayRegisterMeasure:request.mayRegisterMeasure===true,mayGrantGameAppointment:request.mayGrantGameAppointment===true,dayProject:request.dayProject,dayCarryOnly:request.dayCarryOnly===true,dayReview:request.dayReview,dayGranary:request.dayGranary,dayLandRelief:request.dayLandRelief,daySpringMarket:request.daySpringMarket,dayRelief:request.dayRelief,dayReliefArrival:request.dayReliefArrival===true,dayGranaryCompletion:request.dayGranaryCompletion===true,dayOffice:request.dayOffice,dayGranaryStart:request.dayGranaryStart,localRejection:request.localRejection===true,openingCourt:request.openingCourt===true,originalCouncil:request.originalCouncil,
+      order:request.order,daySpan:request.daySpan,mayRegisterMeasure:request.mayRegisterMeasure===true,mayGrantGameAppointment:request.mayGrantGameAppointment===true,mayJudgeQuota:request.mayJudgeQuota===true,dayProject:request.dayProject,dayCarryOnly:request.dayCarryOnly===true,dayReview:request.dayReview,dayGranary:request.dayGranary,dayLandRelief:request.dayLandRelief,daySpringMarket:request.daySpringMarket,dayRelief:request.dayRelief,dayReliefArrival:request.dayReliefArrival===true,dayGranaryCompletion:request.dayGranaryCompletion===true,dayOffice:request.dayOffice,dayGranaryStart:request.dayGranaryStart,localRejection:request.localRejection===true,openingCourt:request.openingCourt===true,originalCouncil:request.originalCouncil,
       meetingChoice:request.meetingChoice===true?()=>current()&&w.TM?.NPC?.DailyUI?.meetingChoice?.(current):null,
       mayPresent:result=>result?.state==='rolled-back'?
         sameAudience()&&port?.takeConfiguredRestoration?.(result)===true:stillHere(),
-      async run(signal,wireLimit,worldMeasures=false,gameAppointment=false){
+      async run(signal,wireLimit,worldMeasures=false,gameAppointment=false,quotaJudgement=false){
         if(!current()||!request.ready)return {state:'blocked'};
-        return await port.configuredStart(request.token,{signal,wireLimit,worldMeasures,gameAppointment,onCommitted:()=>{
+        return await port.configuredStart(request.token,{signal,wireLimit,worldMeasures,gameAppointment,quotaJudgement,onCommitted:()=>{
           if(!stillHere())return;
           if(request.daySpan)bus.emit('game:changed',{what:'configured-clock',turn:g.turn});
           else bus.emit('game:advanced',{turn:g.turn});

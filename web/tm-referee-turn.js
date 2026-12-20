@@ -502,7 +502,7 @@
     const wire=configured?{wireAttempts:configured.wireAttempts,wireLimit:configured.wireLimit,
       wireLimitReached:configured.limitReached}:null;
     if (txn && txn.committed) return {ok:true, state:'committed', turn:s.turn,...wire,
-      ...(configured?.clockPhase?.annalReceiptOnly?{annalReceiptOnly:true}:{}),
+      ...(configured?.annalReceiptOnly||configured?.clockPhase?.annalReceiptOnly?{annalReceiptOnly:true}:{}),
       ...(configured?.clockPhase?.annalUnavailable?{annalUnavailable:true}:{}),
       ...(configured?.clockPhase?.closeoutReceiptOnly?{closeoutReceiptOnly:true}:{}),
       ...(configured?.clockPhase?.monthHistoryWithheld?{monthHistoryWithheld:true}:{}),
@@ -858,7 +858,7 @@
   // native receipt. The latter does not collect new evidence or carry old drafts.
   function configuredQuotaFact(g,record,turn,seat){
     const history=R.PublicHistory;
-    if(!seat?.ruler||!record||record.turn!==turn||record.generatedBy!==history?.tag||record.refereeHistory!==history?.copyTag||
+    if(!seat?.ruler||!record||record._refereeStoryUncompiled===true||record.turn!==turn||record.generatedBy!==history?.tag||record.refereeHistory!==history?.copyTag||
        !history?.sourceIsUnrestricted?.(record)||g.shijiHistory.filter(row=>row?.turn===turn).length!==1)return null;
     const ledgers=Array.isArray(g._edictTracker)?g._edictTracker.filter(row=>row?.turn===turn&&
       Array.isArray(row.outcomes)&&row.outcomes.some(o=>o?._refereeReceipt?.independent?.schema===2)):[];
@@ -1806,11 +1806,23 @@
       proof.before===confirmedOrder.before&&proof.after===confirmedOrder.after))
       throw message('REFEREE_RESULT_INVALID','本期已确认的公开取士原诏未按原数另行核办，试办不提交');
 
-    const reply = await guardedCall(summaryFor(ref,summary),{id:'referee-chronicle',maxTokens:480,temperature:0,signal:ref.signal},summary);
-    const candidate=orderCandidate(reply),selected=parseOrder(candidate,summary.visible);
+    const storyOptions={id:'referee-chronicle',maxTokens:480,temperature:0,signal:ref.signal};
+    const reply=await guardedCall(summaryFor(ref,summary),storyOptions,summary);
+    let candidate=orderCandidate(reply),selected=parseOrder(candidate,summary.visible);
+    if(!selected&&ref.configured&&reply?.ok===true){
+      const room=ref.configured.wireLimit-ref.configured.wireAttempts>=(ref.configured.relay?2:1);
+      if(room){
+        const correction=await guardedCall(summaryFor(ref,summary,true),
+          {...storyOptions,maxRetries:0,retryBudget:global._aiCreateRetryBudget({maxAttempts:1})},summary);
+        candidate=orderCandidate(correction);selected=parseOrder(candidate,summary.visible);
+      }
+      // A received but invalid composition is not a failed adjudication.
+      // Preserve exact adjudicated receipts, never the rejected narrative.
+      tag.storyUncompiled=ref.configured.annalReceiptOnly=!selected;
+    }
     const again = R.Intake.trialSummary(a.intake,modelScope);
     if (JSON.stringify(summary)!==JSON.stringify(again)) throw message('REFEREE_SOURCE_CHANGED','成史期间本期已核账或知情范围改变');
-    if (!selected&&!canKeepNeutralQuota(ref,again,candidate))
+    if (!selected&&!tag.storyUncompiled&&!canKeepNeutralQuota(ref,again,candidate))
       throw message('REFEREE_STORY_UNVERIFIED','史官没有按原回执编次，本回合没有提交');
     if(ref.offline){
       const evidence=R.Intake.lessonEvidence(a.intake,modelScope),candidate=lessonCandidate(ref.g,ref.turn,evidence,ref.p);
@@ -1883,6 +1895,7 @@
     const a=attested(ctx);
     return a ? a.publicRefs.map(x=>({...x})) : [];
   }
+  const storyUncompiled=ctx=>attested(ctx)?.storyUncompiled===true;
   function allowHistorySettingChange(key) {
     if(key!=='rigidHistEventsOff'&&key!=='gameMode')return true;
     // The same native transaction remains current while storage is unconfirmed.
@@ -2141,6 +2154,6 @@
     return start({signal},port);
   }
   R.LessonLimit=Object.freeze({key:lessonPref,def:lessonDefault,max:lessonMax,parse:parseLessonLimit,request:lessonLimitRequest,read:lessonLimit,set:setLessonLimit,room:lessonRoom});
-  R.Turn = {start:options=>start(options),startOffline,constructedFreshDay,configuredRequest,configuredStart,configuredTransportRoute,configuredLocalSupplements,configuredHistorySettlement,configuredProviderStop,supplementEpoch,takeConfiguredRestoration,readiness,originalCouncilGate,claim, bind, isTrial, current, run, runConfiguredClock, mainResult, publicRefs, dispatchId, ownsOriginalCourier, holdsUnverifiedCourier, settleOriginalCourier, settleOriginalRecall, openCourierReplyCues, takeCourierReplyCue, settleCourierReply, takeCourierReplyLanding, settleOriginalReviewDeadlines, applyLocalRejection, stagePersonalAnnals, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicMemoAudit, configuredQuotaAnnals, publicReviewFacts, publicReviewFollowUps, playerCaseRulings, publicCarryEvidence, publicFailureRows, publicFailureFacts,
+  R.Turn = {start:options=>start(options),startOffline,constructedFreshDay,configuredRequest,configuredStart,configuredTransportRoute,configuredLocalSupplements,configuredHistorySettlement,configuredProviderStop,supplementEpoch,takeConfiguredRestoration,readiness,originalCouncilGate,claim, bind, isTrial, current, run, runConfiguredClock, mainResult, publicRefs, storyUncompiled, dispatchId, ownsOriginalCourier, holdsUnverifiedCourier, settleOriginalCourier, settleOriginalRecall, openCourierReplyCues, takeCourierReplyCue, settleCourierReply, takeCourierReplyLanding, settleOriginalReviewDeadlines, applyLocalRejection, stagePersonalAnnals, assertCommit, rollbackCause, allowHistorySettingChange, playerCloseout, publicMemoFact, publicMemoAudit, configuredQuotaAnnals, publicReviewFacts, publicReviewFollowUps, playerCaseRulings, publicCarryEvidence, publicFailureRows, publicFailureFacts,
     captureDrafts, restoreDraftFields, assertNoDrafts};
 })(typeof window !== 'undefined' ? window : globalThis);

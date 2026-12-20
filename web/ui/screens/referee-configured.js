@@ -115,7 +115,7 @@ export function openConfiguredTurn(game,offer,refresh=()=>{},openDeviceSetup,ope
           ?'本回合尝试发送 '+result.wireAttempts+' / '+result.wireLimit+' 次；不代表实际费用。':'';
         const stopNote=result?.state==='rolled-back'&&result.wireLimitReached?'因达到已确认的发送上限而停止。':'';
         const annalNote=result?.state==='committed'&&result.annalReceiptOnly?
-          (result.annalUnavailable?'史官未能成篇，本窗仅保留已核原凭。':'史官编次未采纳，仅保留已核原凭。'):'';
+          (result.annalUnavailable?'史官未能成篇，本窗仅保留已核原凭。':'史官编次未采纳，已核原凭照常封存。'):'';
         const closeoutNote=result?.state==='committed'&&result.closeoutReceiptOnly?'裁判选择仅封原凭、不添记要。':'';
         const withheld=result?.state==='committed'&&result.monthHistoryWithheld?'部分旧史原据未采纳，已核的其他事项照常封存。':'';
         const measureNote=result?.state==='committed'&&result.worldMeasureWritten?

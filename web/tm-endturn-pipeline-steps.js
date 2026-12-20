@@ -739,7 +739,8 @@
           {
             basis_refs: ar.basis_refs || ar.basisRefs || [],
             source: _isRefereeTurn(ctx) ? 'referee-receipts' : 'sc1d',
-            refereeReceipts: _isRefereeTurn(ctx) ? TM.Referee.Turn.publicRefs(ctx) : undefined
+            refereeReceipts: _isRefereeTurn(ctx) ? TM.Referee.Turn.publicRefs(ctx) : undefined,
+            refereeStoryUncompiled: _isRefereeTurn(ctx) && TM.Referee.Turn.storyUncompiled?.(ctx)===true
           }
         ];
         ctx.meta.turnRenderArgs = _renderArgs;

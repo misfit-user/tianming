@@ -675,6 +675,7 @@ function _endTurn_finalizeRecords(shizhengji, zhengwen, playerStatus, playerInne
     basisMaxAuthorityRank: _recordMeta && _recordMeta.basisMaxAuthorityRank,
     generatedBy: _refereeRefs ? 'endturn.referee-receipts' : 'endturn.sc1d',
     ...(_refereePublic ? {refereeHistory:_refereePublic.copyTag} : {}),
+    ...(_refereePublic && recordLineage.refereeStoryUncompiled ? {_refereeStoryUncompiled:true} : {}),
     factStatus: 'recorded_turn',
     edictReports: !_refereePublic && TM.EdictOutcomes ? TM.EdictOutcomes.forTurn(GM,GM.turn-1) : [],
     edictAudit: !_refereePublic && GM._edictEfficacyReport && GM._edictEfficacyReport.turn===GM.turn-1 ? deepClone(GM._edictEfficacyReport) : null,

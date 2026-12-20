@@ -414,9 +414,15 @@
         keys.set(key,{timeline:stamp.timeline,turn});
     };
     if (g.sid === 'sc-tang840-840') {
-      for (const l of Array.isArray(g.letters) ? g.letters : [])
-        if (l?._nativeOnlyLetter?.schema === 1 && (l._replyingTo === 'tang21-letter-bai' || l._nativeOnlyLetter.returnOf === true))
-          add('tang-letter',l._nativeOnlyLetter,l.sentTurn);
+      for (const l of Array.isArray(g.letters) ? g.letters : []){
+        if(l?._nativeOnlyLetter?.schema!==1||
+           l._replyingTo!=='tang21-letter-bai'&&l._nativeOnlyLetter.returnOf!==true)continue;
+        add('tang-letter',l._nativeOnlyLetter,l.sentTurn);
+        const a=l._nativeOnlyLetterArrival,p=l._nativeOnlyLetterPersonalReceipt;
+        if(l.status==='delivered'&&a?.schema===1&&p?.schema===1&&p.kind==='tang-first-personal-return'&&
+           a.id===l.id&&a.recipient===l.toId&&p.id===a.id&&p.recipient===a.recipient&&p.day===a.day&&
+           l._nativeOnlyLetter.original==='tang21-letter-bai')add('tang-letter-arrival',p,p.turn);
+      }
     } else if (g.sid === 'sc-jianyan1-1127-shaosong') {
       const m=g.triggeredHistoryEvents?.rh_che_jia_nanxing;
       if (m?.refereeCouncilMode === 'configured-day' && m.refereeCouncil?.mode === 'configured-day')

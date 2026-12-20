@@ -1079,13 +1079,16 @@
         const {_nativeDayOfficeAnnal,...ordinary}=t;
         return ordinary;
       })};
-    if(rows(out?.letters).some(l=>obj(l)&&(Object.hasOwn(l,'_nativeOnlyLetter')||Object.hasOwn(l,'_nativeOnlyLetterArrival')))){
+    const nativeLetter=l=>obj(l)&&['_nativeOnlyLetter','_nativeOnlyLetterArrival','_nativeOnlyLetterPersonalReceipt']
+      .some(k=>Object.hasOwn(l,k));
+    if(rows(out?.letters).some(nativeLetter)){
       out={...out,letters:out.letters.map(l=>{
-        if(!obj(l)||!Object.hasOwn(l,'_nativeOnlyLetter')&&!Object.hasOwn(l,'_nativeOnlyLetterArrival'))return l;
-        const {_nativeOnlyLetter,_nativeOnlyLetterArrival,...letter}=l;
-        // Keep the actual private paper and its no-reply classification,
-        // not an original domestic post receipt or a second delivery.
-        return {...letter,_nativeOnlyLetterCopy:true};
+        if(!nativeLetter(l))return l;
+        const postal=Object.hasOwn(l,'_nativeOnlyLetter')||Object.hasOwn(l,'_nativeOnlyLetterArrival');
+        const {_nativeOnlyLetter,_nativeOnlyLetterArrival,_nativeOnlyLetterPersonalReceipt,...letter}=l;
+        // Keep the actual private paper and its no-reply classification.
+        // A stray biography field alone cannot reclassify ordinary mail.
+        return postal?{...letter,_nativeOnlyLetterCopy:true}:letter;
       })};
     }
     const events=out?.triggeredHistoryEvents,council=events?.rh_che_jia_nanxing;

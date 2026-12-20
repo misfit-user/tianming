@@ -1534,6 +1534,36 @@ function _ltNativeLetterReceivedInView(g,letter,day,owner){
   const route=_ltPlayerRoute(g);
   return route.playerId===owner&&route(letter)==='in';
 }
+// The biography reads only this authored first handoff, not the generic
+// mailbox or unread notice. No paper, sender or postal details leave here.
+var _ltPersonalFirstReturnProof=new WeakMap();
+function _ltIsTangFirstPersonalReturn(s){
+  return s?.schema===1&&s.returnOf!==true&&s.original==='tang21-letter-bai'&&
+    s.sender==='char-e75f49d9605e'&&s.recipient==='char-4db0d950f314';
+}
+function _ltReadNativePersonalReceiptAnnals(g,cid){
+  if(g!==GM||!g?.running||g.sid!=='sc-tang840-840'||cid!=='char-4db0d950f314'||g.playerCharacterId!==cid||
+     g.busy||g._endTurnBusy||g._endTurnCommitPending||g._clockMonthlyBusy||g._loadHydrationPending||
+     window._tmActiveLoadTransaction||window._tmWorldRollbackActive||
+     window.__newui?.game?.perspective?.()?.previewing!==false||TM.RefereeRehearsalStorage?.name||
+     TM.Referee?.Rehearsal?.partition?.()||TM.Endturn?.SaveReconcile?.archiveWritesBlocked?.())return [];
+  const seat=TM.Referee?.Pending?.playerSeat?.(g),route=_ltPlayerRoute(g);
+  if(!seat||seat.ruler||seat.a.id!==cid||route.playerId!==cid)return [];
+  const found=(Array.isArray(g.letters)?g.letters:[]).filter(l=>_ltIsTangFirstPersonalReturn(l?._nativeOnlyLetter)),l=found[0],
+    s=l?._nativeOnlyLetter,a=l?._nativeOnlyLetterArrival,proof=l?._nativeOnlyLetterPersonalReceipt;
+  if(found.length!==1||a?.schema!==1||proof?.schema!==1||proof.kind!=='tang-first-personal-return'||proof.campaign!==g._campaignId||
+     proof.id!==a?.id||proof.recipient!==a.recipient||proof.day!==a.day||l._deliveryDay!==s.due||
+     !Number.isSafeInteger(proof.turn)||proof.turn<l.sentTurn||proof.turn>g.turn||
+     [l.toId,l.recipientId,l.receiverId].some(id=>id!=null&&id!==cid)||
+     [l.fromId,l.senderId,l.authorId].some(id=>id!=null&&id!==s.sender)||
+     l._nativeOnlyLetterCopy||l._isForged||l._interceptedDay!=null||l._recallSent&&!l._recallResolved||
+     route(l)!=='in'||!_ltOnlyLetterLanding(g,l))return [];
+  if(_ltPersonalFirstReturnProof.get(g)!==JSON.stringify([s,a,proof])&&
+     window.StateSnapshot?.ownsNativeOriginal?.(g,'tang-letter-arrival',proof,proof.turn)!==true)return [];
+  const date='第 '+a.day+' 日',title='本人回书收讫',summary=date+'，本人收到一封原回书。只记送达，书札正文不入谱。';
+  return [{id:'referee-personal-first-return:'+a.day,turn:proof.turn,day:a.day,date,title,summary,privateLocal:true,
+    entries:[{title,text:summary,source:'本人实递原据',channel:'direct'}]}];
+}
 function _ltDeliverOnlyLetterOnDay(g,day,token,observed){
   if(TM.Clock?.ownsNativeLetterDay?.(g,day,token)!==true)return 0;
   let arrived=0;
@@ -1556,7 +1586,14 @@ function _ltDeliverOnlyLetterOnDay(g,day,token,observed){
        calcLetterDays(l.fromLocation,l.toLocation,'normal')!==l._travelDays)return;
     // One physical handoff on the original letter. Not a reading mark, an
     // NPC decision, a generated reply or free-form material for inference.
-    l.status='delivered';l._nativeOnlyLetterArrival={schema:1,id:l.id,day,recipient:s.recipient};
+    l.status='delivered';
+    const receipt={schema:1,id:l.id,day,recipient:s.recipient};
+    if(_ltIsTangFirstPersonalReturn(s)){
+      const proof=Object.freeze({...receipt,kind:'tang-first-personal-return',campaign:g._campaignId,timeline:g._timelineId,turn:g.turn});
+      l._nativeOnlyLetterPersonalReceipt=proof;
+      _ltPersonalFirstReturnProof.set(g,JSON.stringify([s,receipt,proof]));
+    }
+    l._nativeOnlyLetterArrival=receipt;
     arrived++;
     if(typeof observed==='function')observed(l);
   });

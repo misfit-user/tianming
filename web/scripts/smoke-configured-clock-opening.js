@@ -2000,9 +2000,14 @@ async function run(mode){
      delete row()._nativeOnlyLetter;
      delete row()._nativeDayReplyExpected;
    }
-   if(mode==='tang-only-letter-default-notice-first'){
-     assert(c.TM.Player.possess('char-4db0d950f314').ok);
+   if(mode==='tang-only-letter-default-notice-first'||mode==='tang-only-letter-default-personal-annal'){
+     const personal=mode.endsWith('-personal-annal'),receiver='char-4db0d950f314',title='本人回书收讫';
+     const biography=personal&&vm.runInContext('(function(num,turnTag){'+src('ui/adapter/bio.js')+';return person;})',c)(String,String);
+     const annals=(who=author)=>biography(who).personalAnnals.filter(r=>r.title===title);
+     if(personal)assert.equal(annals().length,0,'the outgoing sender cannot read the recipient biography receipt');
+     assert(c.TM.Player.possess(receiver).ok);
      ui.events.get('view:changed')?.();
+     if(personal)assert.equal(annals().length,0,'post in transit is not a personal annal');
      assert(K.setAutoPause({interaction:true},current()).interaction);
      const pauses=[],off=K.on('clock:pause',event=>pauses.push(event.reason));
      assert.equal(K.setSpeed(1).speed,1);
@@ -2018,11 +2023,55 @@ async function run(mode){
      assert.notEqual(row()._playerRead,true);
      assert.equal(ui.letters.letter(id).content,body);assert(!c._ltPlayerRoute(current()).readable(row()));
      assert(!c.getLocationPromptInjection().includes(body));
+     if(personal){
+       assert.equal(annals().length,1,'the normal biography shows only the actual named receiver the original dated handoff');
+       assert.equal(annals()[0].date,'第 13 日');assert.match(annals()[0].summary,/收到一封原回书/);
+       const exposed=JSON.stringify(annals());
+       for(const secret of [row().id,body,'李瀍','邮路','已读'])assert(!exposed.includes(secret));
+       assert(!row()._playerRead,'reading biography does not read the correspondence');
+       assert(!JSON.stringify(current().shijiHistory).includes(title));
+       assert(!JSON.stringify(current()._courtCoarseReceipts||[]).includes(title));
+       const canvas=h('main'),listeners=new Map(),node=(...args)=>Object.assign(h(...args),{addEventListener:no,remove:no,click:no});
+       let exported;
+       const ports={h:node,replaceChildren:(el,...kids)=>el.replaceChildren(...kids),bus:{emit:no},
+         num:String,turnTag:String,pinned:()=>false,zhou:()=>node('span'),window:{addEventListener:no},
+         document:{body:node('body'),querySelector:()=>null},
+         URL:{createObjectURL(blob){exported=blob.text();return 'fixture-personal-biography';},revokeObjectURL:no},setTimeout:no};
+       const load=vm.runInContext('(function('+Object.keys(ports).join(',')+'){'+src('ui/screens/bio.js')+';return createBio;})',c);
+       const game={bio:{person:biography,note:()=>''},on(k,f){listeners.set(k,f);}};
+       const screen=load(...Object.values(ports))({root:canvas,game,profile:()=>({tier:'official'})});
+       screen.show(author,'career');assert(text(canvas).includes(title));
+       pick(canvas,n=>n.tag?.startsWith('button')&&text(n)==='导出').props.onclick();
+       assert(!(await exported).includes(title),'actual open biography TXT leaves out private local mail annal');
+       desk.borrow(true);listeners.get('view:changed')();assert.equal(annals().length,0);assert(!text(canvas).includes(title));
+       desk.borrow(false);listeners.get('view:changed')();assert.equal(annals().length,1);
+     }
      assert(await c.SaveManager.saveToSlot(1));assert(await c.SaveManager.loadFromSlot(1));
      assert.equal(row()._nativeOnlyLetterArrival.day,13);assert.notEqual(row()._playerRead,true);
      const next=await at(14);assert.equal(next.onlyLetterArrived,0);noNotice(next);
+     if(personal){
+       assert.equal(annals().length,1);assert.equal(annals()[0].day,13);
+       const landed=row()._nativeOnlyLetterArrival,proof=row()._nativeOnlyLetterPersonalReceipt;
+       assert.deepEqual(JSON.parse(JSON.stringify(landed)),{schema:1,id,day:13,recipient:receiver});
+       row()._nativeOnlyLetterArrival={...landed,day:14};
+       assert.equal(annals().length,0,'mailbox shape alone cannot revise the proven arrival date');
+       row()._nativeOnlyLetterArrival=landed;assert.equal(annals().length,1);
+       delete row()._nativeOnlyLetterPersonalReceipt;
+       assert.equal(annals().length,0,'an older genuine arrival never becomes a newly certified personal annal');
+       assert.equal(ui.letters.letter(id).content,body);row()._nativeOnlyLetterPersonalReceipt=proof;
+       assert.equal(annals().length,1);
+       ui.letters.markRead(id);assert.equal(row()._playerRead,true);assert.equal(annals().length,1);
+       assert(c.TM.Player.possess('char-e75f49d9605e').ok);assert.equal(annals().length,0);assert.equal(annals('李瀍').length,0);
+       assert(c.TM.Player.possess(receiver).ok);assert.equal(annals().length,1);
+       assert(await c.SaveManager.saveToSlot(1));assert(await c.SaveManager.loadFromSlot(1));assert.equal(annals().length,1);
+       const real=await c.TM_SaveDB.load('slot_1');
+       c.FileReader=class{readAsText(){this.onload({target:{result:JSON.stringify({name:'旧式副卷',gameState:real.gameState})}});}};
+       assert(await c.SaveManager.importSave({},2));assert(await c.SaveManager.loadFromSlot(2));
+       assert.equal(row().content,body);assert.equal(annals().length,0,'a copy may retain its ordinary paper but not its local annal');
+       assert(await c.SaveManager.loadFromSlot(1));assert.equal(annals().length,1);
+     }
      assert.equal(asked.length+unexpected,0);
-     return console.log('PASS original first leg notifies only its current named recipient, without reading or replaying it');
+     return console.log('PASS original first leg notifies only its current named recipient, without reading or replaying it',mode);
    }
    const landed=await at(13);
    noNotice(landed); // The sender does not receive an arrival notice for their own dispatch.

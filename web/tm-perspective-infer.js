@@ -1431,7 +1431,8 @@
     });
     var native=TM.NPC?.ActionLedger?.playerNativeOfficeClosureAnnals?.(G,cid)||[];
     var salary=TM.Referee?.PublicHistory?.readNativeSalaryAnnals?.(G,cid)||[];
-    return ordinary.concat(salary,native.map(function(fact){
+    var letters=global._ltReadNativePersonalReceiptAnnals?.(G,cid)||[];
+    return ordinary.concat(salary,letters,native.map(function(fact){
       var title='公库请示·原案收悉',date='第 '+fact.day+' 日';
       var summary=date+'，本人收到'+(fact.count>1?fact.count+' 件':'')+'原案实付的收悉回函，原案已结。收悉不等于满意。';
       return {id:'referee-native-office-close:'+fact.turn+':'+fact.day,turn:fact.turn,day:fact.day,date,

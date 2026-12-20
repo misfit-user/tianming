@@ -1326,6 +1326,7 @@ function _npcPersonnel(npc, target, d) {
     _offAddCharOfficeTitle(who,seat.pos.name,{concurrent:true,keepConcurrent:true});
     if (!hs.read(GM,seat.pos).characters.some(function(h){return h.char===who;})) throw Error('appointment_postcondition');
     if (appointed.holder) appointed.holder.appointmentId = d.actionId;
+    if(auth.basisSource==='referee_named_civil_vacancy')TM.Referee.GameAuthority.consume(GM,auth,d,appointed.holder);
   }
   _npcEvent('任职', npc.name + '办理' + who.name + '·' + seat.pos.name);
   if (typeof NpcMemorySystem !== 'undefined') {

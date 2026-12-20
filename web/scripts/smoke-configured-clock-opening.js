@@ -1567,6 +1567,7 @@ async function run(mode){
    const asset=offlineAsset(url,req);if(asset)return asset;
    unexpected++;throw Error('No outward requests during first title fixture');
  };
+ const gameOffice=mode.startsWith('game-appointment-')?require('./lib-referee-game-appointment'):null;
  const monthGrant=mode.startsWith('grant-next-month-'),legacyRegion=mode.startsWith('grant-next-month-legacy-');
  const salary=mode.startsWith('salary-native-')?authoredCivilSalary():null;
  const central=mode.startsWith('central-month-')?authoredCentralMonth():null;
@@ -1591,8 +1592,10 @@ async function run(mode){
    playerInfo:{characterId:'player',characterName:'本位',factionName:'甲方',factionId:'fa'},
    characters:[{id:'player',name:'本位',isPlayer:true,faction:'甲方',factionId:'fa',alive:true},
      ...((mixedTax||mode.startsWith('rejection-day-')||mode.startsWith('appoint-day-'))?[{id:'day-memorial-author',name:'本地陈疏者',faction:'甲方',
-       factionId:'fa',alive:true,loyalty:60,stress:5}]:[])],
-   factions:[{id:'fa',name:'甲方',isPlayer:true,leader:'本位',leaderId:'player'}],...(salary||{}),...(central||{}),...(song||{}),...(officialTax||{}),...(mint||{}),...(journey||{}),...(privateDelivery||{})});
+       factionId:'fa',alive:true,loyalty:60,stress:5}]:[]),...(gameOffice?.roster??[])],
+   factions:[{id:'fa',name:'甲方',isPlayer:true,leader:'本位',leaderId:'player'}],
+   ...(gameOffice?{officeTree:gameOffice.offices(),publicTreasuryConfig:{schema:'tm-public-treasury/2',accounts:[
+     {id:'guoku',kind:'physical',factionId:'fa',source:{kind:'guoku',id:'guoku'}}]}}:{}),...(salary||{}),...(central||{}),...(song||{}),...(officialTax||{}),...(mint||{}),...(journey||{}),...(privateDelivery||{})});
  await openFirstTitle(c);
  const g=c.GM,K=c.TM.Clock,T=c.TM.SimTime;
  if(denomination)assert.equal(g.guoku.unit.money,denomination.money);
@@ -1731,6 +1734,11 @@ async function run(mode){
    const show=desk.last();assert(desk.select(show,'联网裁判试办'));
    desk.click(show,'联网裁判试办');return desk.last();
  },label='确认联网试办本回合';
+ if(gameOffice){
+   c.__newui={game:{perspective:desk.perspective}};
+   return gameOffice.verify({c,mode,makeDesk:()=>({open,confirm:sheet=>desk.click(sheet,label)}),
+     reader:read,clock:clocks,initial:before,setJudge:fn=>judge=fn,requests:()=>unexpected});
+ }
  if(mode.startsWith('world-measure-')){
    const option='configured-referee-world-measures',core=mode==='world-measure-core',
      name=core?'国库':'河防巡验里程',key='裁判量·'+name,

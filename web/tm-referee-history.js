@@ -1102,7 +1102,7 @@
     }
     const localKeys=['_refereePublicCarry','_refereePublicFailures'];
     if(!retainDayProject)localKeys.push('_refereeDayProjectReceipt');
-    if(!retainDayProject||!retainNativeAnnals)localKeys.push('_refereeMonthSchoolCarry','_refereeDayBodies');
+    if(!retainDayProject||!retainNativeAnnals)localKeys.push('_refereeMonthSchoolCarry','_refereeDayBodies','_refereeGameAppointments');
     for(const key of localKeys)if(Object.hasOwn(g,key)){
       if(out===g)out={...g};
       delete out[key];

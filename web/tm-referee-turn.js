@@ -360,9 +360,10 @@
           (g.turn!==turn||!pendingMeetingChoice()));
     const mayRegisterMeasure=!!clockWindow&&!rolled&&!verdict&&!daySong&&!dayReview&&!originalPaper&&!projects.length&&
       R.WorldMeasures?.open?.(g)===true;
-    configuredOffers.set(token,{current,inView,turn,raw,mayRegisterMeasure,relay:bound.relay,permits:bound.permits,order,paper:papers[0]?.id,verdict,choice,clockWindow,clockPhase,opening,rollover,rolled,dayProject,dayReview,granary,landRelief,springMarket,dayQuota,dayRelief,dayOffice,granaryStart,reliefArrival,granaryCompletion,nativeSalary,nativeCentral,nativeMint,daySong});
+    const mayGrantGameAppointment=mayRegisterMeasure&&raw.ruler===true&&!!R.GameAuthority?.possible(g,raw.faction);
+    configuredOffers.set(token,{current,inView,turn,raw,mayRegisterMeasure,mayGrantGameAppointment,relay:bound.relay,permits:bound.permits,order,paper:papers[0]?.id,verdict,choice,clockWindow,clockPhase,opening,rollover,rolled,dayProject,dayReview,granary,landRelief,springMarket,dayQuota,dayRelief,dayOffice,granaryStart,reliefArrival,granaryCompletion,nativeSalary,nativeCentral,nativeMint,daySong});
     const daySpan=clockWindow?Object.freeze({from:clockWindow.fromDay,to:clockWindow.toDay}):null;
-    return {ready:true,token,primaryOrigin:bound.primaryOrigin,relayOrigin:bound.relayOrigin,wireLimits,defaultWireLimit,order,daySpan,mayRegisterMeasure,dayProject:dayProject?{name:dayProject.name,type:dayProject.type}:null,dayCarryOnly:!!rollRead,
+    return {ready:true,token,primaryOrigin:bound.primaryOrigin,relayOrigin:bound.relayOrigin,wireLimits,defaultWireLimit,order,daySpan,mayRegisterMeasure,mayGrantGameAppointment,dayProject:dayProject?{name:dayProject.name,type:dayProject.type}:null,dayCarryOnly:!!rollRead,
       dayReview:dayReview?{title:dayReview.title,day:dayReview.day,resolvedDay:dayReview.resolvedDay}:null,dayGranary:granary?{region:granary.region}:null,dayLandRelief:landRelief?{region:landRelief.region,day:landRelief.day,end:landRelief.end}:null,
       daySpringMarket:springMarket?{region:springMarket.region,day:springMarket.day,end:springMarket.end}:null,
       dayRelief:dayRelief?{region:dayRelief.name,amount:dayRelief.amount}:null,dayReliefArrival:!!reliefArrival,dayGranaryCompletion:!!granaryCompletion,dayOffice:dayOffice?{person:dayOffice.person,role:dayOffice.role,arrivedDay:dayOffice.arrivedDay,destination:dayOffice.destination}:null,
@@ -381,8 +382,10 @@
       const live=R.Civic?.examPlaces?.configuredPaper?.(selected.raw.g,selected.paper);
       if(!live||live.before!==selected.order.before||live.after!==selected.order.after)return {ok:false,state:'blocked'};
     }
-    if(options.worldMeasures===true&&!selected.mayRegisterMeasure)return {ok:false,state:'blocked'};
+    if(options.worldMeasures===true&&!selected.mayRegisterMeasure||
+       options.gameAppointment===true&&(!selected.mayGrantGameAppointment||options.worldMeasures===true))return {ok:false,state:'blocked'};
     selected.worldMeasures=options.worldMeasures===true;
+    selected.gameAppointment=options.gameAppointment===true;
     selected.wireLimit=options.wireLimit;selected.wireAttempts=0;selected.limitReached=false;
     configuredWire=selected;
     return (async()=>{
@@ -500,7 +503,8 @@
       ...(configured?.clockPhase?.annalUnavailable?{annalUnavailable:true}:{}),
       ...(configured?.clockPhase?.closeoutReceiptOnly?{closeoutReceiptOnly:true}:{}),
       ...(configured?.clockPhase?.monthHistoryWithheld?{monthHistoryWithheld:true}:{}),
-      ...(configured?.clockPhase?.worldMeasureWritten?{worldMeasureWritten:true,worldMeasureRevised:configured.clockPhase.worldMeasureRevised===true}:{})};
+      ...(configured?.clockPhase?.worldMeasureWritten?{worldMeasureWritten:true,worldMeasureRevised:configured.clockPhase.worldMeasureRevised===true}:{}),
+      ...(configured?.clockPhase?.gameAppointmentGranted?{gameAppointmentGranted:true}:{})};
     if (txn && txn.superseded) return {ok:false, state:'superseded', turn:s.turn};
     if (txn && txn.saveWriteUnconfirmed) return {ok:false, state:'unconfirmed', turn:s.turn,...wire};
     // 原恢复已复原两份对象并提升加载代次。明确回滚优先于过期的执行租约。
@@ -1115,6 +1119,9 @@
     if(chosen.worldMeasures)tools.push(...R.WorldMeasures.tools(ctx,win,proof=>{
       scope.worldMeasure=proof;phase.worldMeasureWritten=true;phase.worldMeasureRevised=proof.operation==='revised';
     }));
+    if(chosen.gameAppointment)tools.push(...R.GameAuthority.tools(ctx,win,proof=>{
+      scope.gameAppointment=proof;phase.gameAppointmentGranted=true;
+    },read=>{scope.gameAppointmentRead=read;}));
     if(project){
       tools.push({name:lane.inspect,description:'调阅已经确认的本方'+lane.title+'公开原册。',
         parameters:shape({matter:str}),handler(a,step){
@@ -1356,7 +1363,7 @@
     async function send(conv,opts,stage='judge',checkMaterial){
       beforeWire();
       let recalledCivil=false;
-      const first=neutral&&!chosen.worldMeasures&&!chosen.rolled&&!chosen.verdict&&!chosen.daySong&&!ruling&&!remembered&&!recalled&&
+      const first=neutral&&!chosen.worldMeasures&&!chosen.gameAppointment&&!chosen.rolled&&!chosen.verdict&&!chosen.daySong&&!ruling&&!remembered&&!recalled&&
         stage==='judge'&&opts.id==='referee-turn'&&conv.messages.length===1&&conv.messages[0].role==='user'&&
         (R.PublicHistory.hasLegacyCivilRecall(ref.g)||R.PublicHistory.hasNativeMonthRecap(ref.g)||
          R.PublicHistory.hasPendingReliefRecap(ref.g));
@@ -1370,7 +1377,9 @@
           history.preparePendingReliefRecap(ref.g).catch(()=>null)
         ]);
         return ()=>ready.map(f=>f?.()).filter(Boolean).join('\n');
-      },_configuredDayRecallSent:()=>{recalledCivil=true;}}:opts;
+      },_configuredDayRecallSent:()=>{recalledCivil=true;}}:chosen.gameAppointment&&scope.gameAppointmentRead&&stage==='judge'
+        ?{...opts,_prepareConfiguredDayRecall:()=>scope.gameAppointmentRead,_configuredDayRecallSent:()=>{}}
+        :opts;
       const packet=neutral&&stage==='judge'?withoutCivilPrelude(conv,docket):conv;
       let reply=await configuredCall(ref,packet,wireOpts,checkMaterial?()=>{beforeWire();checkMaterial();}:beforeWire);
       if(recalledCivil)reply=neutralRecapAnswer(reply,allowed,covered);
@@ -1405,7 +1414,8 @@
         granaryStart?'只核已走日窗与原旨定银、定工期的一件义仓。先 inspectDayGranaryStart，另轮 startDayGranary；只报实际付银与立项，未开仓、未完工。五面用 closeMatter 和固定核阅语「'+covered+'」。':
         granary?'只核已走日窗和本位已颁的义仓缓办原案。先 inspectDayGranary，另轮 deferDayGranary，只记缓办。不建设、不拨款，其他五面用 closeMatter 和固定核阅语「'+covered+'」。':'你只核已经走过的日窗。本窗没有政令、人物、账目或新事实可供裁断；如有前窗记要，只作过去事实参阅。五个面分别用 closeMatter 和固定核阅语「'+covered+'」收束。不可报告天下无事或已办理其他政务。')+(closeout&&!project?
         '各原案与五面核毕后，用 recordDayCloseout 只交本窗独立核准的原案回执；不引五面回执、前情或拟定事实。':'')+
-        (chosen.worldMeasures?' 本次另允许登记或更订一项局内公开独立记量：先查名、另轮方可办理。只依原册或本局设定，不是天下发生事件，不代办其他政务。可以不动册。':''),
+        (chosen.worldMeasures?' 本次另允许登记或更订一项局内公开独立记量：先查名、另轮方可办理。只依原册或本局设定，不是天下发生事件，不代办其他政务。可以不动册。':'')+
+        (chosen.gameAppointment?' 另许可从公开政务册授一人一项限期文职实缺任命权。先 inspectGameAppointments，另轮 grantGameAppointment；本窗只授权，不代当事任命。可以不授。':''),
       firstMessage:'已走日序 '+win.fromDay+' 至 '+win.toDay+'，原回合 '+win.turn+'。'+
         (recaps?'\n'+recaps+'\n':'')+(chosen.worldMeasures?'\n本局现可调阅的记量名：'+
           (R.WorldMeasures.names(ref.g).join('、')||'无')+'。每窗最多办理一项独立记量，不改原账。\n':'')+(project&&review?'只核这五面、一项原在办学堂和一条到期原提醒：':project?'只核这五面和一份原在办'+lane.title+'：':review?'只核这五面和一条到期原提醒：':granary?'只核这五面和一项原义仓缓办：':landRelief?'只核这五面和一项本方原定田赋减免：':springMarket?'只核这五面和一项原旨春市：':dayQuota?'只核这五面和一项原旨取士定额：':dayRelief?'只核这五面和一项原旨太仓赈款：':dayOffice?'只核这五面和一项已颁原文职任命：':granaryStart?'只核这五面和一项原旨确定的义仓营造：':'只核这五个面：')+'\n'+docket.render()});
@@ -1568,6 +1578,7 @@
       chosen.verdict?{kind:'local-rejection',matter:'p/'+ref.turn+'/closeout/day-local-rejection',receipt:null}:
       rollover?{kind:'school-carry',matter:'p/'+ref.turn+'/closeout/day-school-carry',receipt:scope.schoolCarry.receipt}:
       scope.worldMeasure?{kind:'world-measure',matter:scope.worldMeasure.matter,receipt:scope.worldMeasure.receipt}:
+      scope.gameAppointment?{kind:'game-appointment-authority',matter:scope.gameAppointment.matter,receipt:scope.gameAppointment.receipt}:
       {kind:'facets',matter:'p/'+ref.turn+'/closeout/day-note',receipt:null};
     // No prompt, tool, second payment or public narrative for this receipt.
     if(chosen.nativeSalary)scope.salary=R.PublicHistory.stageNativeSalary(ref.g,win,chosen.rolled,chosen.nativeSalary);
@@ -1888,6 +1899,8 @@
         throw message('REFEREE_MEMO_INVALID','日窗封存前丢失本窗核阅记要或原日序，不提交。');
       if(day.worldMeasure&&!R.WorldMeasures.retained(ref.g,day.worldMeasure,canonical))
         throw message('REFEREE_MEMO_INVALID','本局登记量的原回执或双槽候写不符。');
+      if(day.gameAppointment&&!R.GameAuthority.retained(ref.g,day.gameAppointment,canonical))
+        throw message('REFEREE_SOURCE_CHANGED','本局具名授权的原职任、实缺或候写不再相合。');
       if(day.nativeDayBody&&!R.PublicHistory.nativeDayBodyRetained(ref.g,day.nativeDayBody,canonical))
         throw message('REFEREE_MEMO_INVALID','月结史册候写与本窗编次不符，不冒认该正文已封。');
       if(ref.configured.verdict&&(!ref.configured.choice.applied||!day.localVerdictProof||

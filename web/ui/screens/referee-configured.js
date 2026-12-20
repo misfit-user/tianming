@@ -27,10 +27,15 @@ export function openConfiguredTurn(game,offer,refresh=()=>{},openDeviceSetup,ope
     }},choice.label)),
     meetingStatus):null;
   const limits=Array.isArray(offer.wireLimits)?offer.wireLimits:[];
-  let wireLimit=offer.defaultWireLimit,worldMeasures=false;
+  let wireLimit=offer.defaultWireLimit,worldMeasures=false,gameAppointment=false;
   const measureOption=ready&&offer.mayRegisterMeasure?h('label',
     h('input',{type:'checkbox',id:'configured-referee-world-measures',checked:false,
-      onchange:e=>{worldMeasures=e.target.checked===true;}}),' 允许本窗登记或更订一项局内公开记量（可不改，不动国库、官权或其他原账）'):null;
+      onchange:e=>{worldMeasures=e.target.checked===true;if(worldMeasures&&gameAppointment){gameAppointment=false;const other=sheet.el?.querySelector?.('#configured-referee-game-appointment');if(other)other.checked=false;}}}),
+      ' 允许本窗登记或更订一项局内公开记量（可不改，不动国库、官权或其他原账）'):null;
+  const appointmentOption=ready&&offer.mayGrantGameAppointment?h('label',
+    h('input',{type:'checkbox',id:'configured-referee-game-appointment',checked:false,
+      onchange:e=>{gameAppointment=e.target.checked===true;if(gameAppointment&&worldMeasures){worldMeasures=false;const other=sheet.el?.querySelector?.('#configured-referee-world-measures');if(other)other.checked=false;}}}),
+      ' 或：允许本窗按公开原册新增一项具名、限期的同方任命职权；不在本窗任命。'):null;
   const limitInput=ready?h('label','本回合最多尝试发送 ',
     h('select',{id:'configured-referee-wire-limit',onchange:e=>{
       const n=Number(e.target.value);
@@ -62,7 +67,7 @@ export function openConfiguredTurn(game,offer,refresh=()=>{},openDeviceSetup,ope
       ready&&offer.order?h('p','本期公开取士原诏：每科 '+offer.order.before+' → '+offer.order.after+' 人。另行核账，不开科。'):null,
       ready&&offer.localRejection?h('p','本期会按原账提交一份你已驳回的本地原奏。奏疏和朱批不交模型。'):null,
       ready&&offer.openingCourt?h('p','同时封存你已发交廷议的原奏及待议条。不会代开廷议；奏疏与朱批不交模型。'):null,
-      measureOption,limitInput,ready?h('p','重试和经中转重新发送也计入；次数不是实际费用。'+
+      measureOption,appointmentOption,limitInput,ready?h('p','重试和经中转重新发送也计入；次数不是实际费用。'+
         (offer.daySpan?'上限内仍未核完原案与实账则不提交；若只剩成史，可封已核原凭。':'超过上限前若仍未核完，本回合不提交。')):null,
       h('p','只确认这一回，不换时序，不改默认推演方式。未成也不会自动改走普通推演。'),
       ready?null:h('p',offer.reason||'此时不能试办。'),
@@ -80,7 +85,7 @@ export function openConfiguredTurn(game,offer,refresh=()=>{},openDeviceSetup,ope
       }},'请求停止');
       progress=juan({title:'联网裁判试办进行中',content:h('div',h('p','正在核对本回合原案。已发送的请求可能已计费。'),cancel),closable:false});
       let result;
-      try{result=await offer.run(controller.signal,wireLimit,worldMeasures);}
+      try{result=await offer.run(controller.signal,wireLimit,worldMeasures,gameAppointment);}
       catch(_){result={state:'unconfirmed'};}
       progress.close('done');done();
       if(!offer.mayPresent(result))return;
@@ -111,7 +116,7 @@ export function openConfiguredTurn(game,offer,refresh=()=>{},openDeviceSetup,ope
         const withheld=result?.state==='committed'&&result.monthHistoryWithheld?'部分旧史原据未采纳，已核的其他事项照常封存。':'';
         const measureNote=result?.state==='committed'&&result.worldMeasureWritten?
           (result.worldMeasureRevised?'已更订':'已登记')+'本局独立记量，可在「全部变量」查看。':'';
-        bus.emit('kernel:toast',{text:providerNote+stopNote+feedback+annalNote+closeoutNote+withheld+measureNote+meter});
+        bus.emit('kernel:toast',{text:providerNote+stopNote+feedback+annalNote+closeoutNote+withheld+measureNote+(result?.gameAppointmentGranted?'已册记具名任命权限，未任命任何人。':'')+meter});
       }
       refresh();
     }}]:offer.deviceSetup&&typeof openDeviceSetup==='function'?[{label:'去典章设置本机主模型',onclick:({close})=>{

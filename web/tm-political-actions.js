@@ -32,6 +32,8 @@
   function authority(actor,d,power,subject,world){
     var g=world||G(),hs=TM.OfficeHolderState,org=resolve('organization',{id:d.organizationId},g);
     if(!live(actor)||!org||!hs)return null;
+    if(TM.Referee?.GameAuthority?.refers(d.authorityRef))
+      return power==='appointment'?TM.Referee.GameAuthority.authority(g,actor,d,subject):null;
     var rows=d.authorityRef?[]:hs.activeAssignments(g,actor,{organizationId:org.id});
     if(d.actingPositionId)rows=rows.filter(function(a){return S(a.pos.id)===S(d.actingPositionId);});
     if(d.appointmentId)rows=rows.filter(function(a){return a.appointmentId===S(d.appointmentId);});
@@ -300,7 +302,9 @@
     var papers=context.actingPositionId&&fac.id===context.organizationId&&resolve('organization',{id:fac.id},g)===fac&&
       TM.Referee?.Civic?.edictTransit?.receivedCourtPapers?.(g,actor,fac,context.actingPositionId);
     var replyCues=papers?.length&&TM.Referee.Civic.edictTransit.replyCues?.(g,actor,fac,context.actingPositionId);
+    var added=TM.Referee?.GameAuthority?.forActor(g,actor,fac.id,context.actingPositionId);
     return {actorId:actor.id,organizationId:fac.id,organization:fac.name,actingPositionId:context.actingPositionId,person:own,
+      ...(added?.length?{refereeAppointments:added}:{}),
       ...(replyCues?.length?{courierReplyCues:replyCues}:{}),
       ...(papers?.length?{receivedCourtPapers:papers}:{}),
       organizations:A(g.facs).filter(function(f){return f.id===fac.id||publicOrganization(f);}).map(function(f){return {type:'organization',id:f.id,name:f.name};}),
@@ -422,7 +426,7 @@
   function prompt(fac,context){
     var input=context&&valid(context)?view(fac,context):{organization:{id:fac.id,name:fac.name},publicOnly:true};
     return {system:'你是当前绑定的真实人物，以列出的本次职任思考。你可以建议、拒绝、还价、履行或等待。组织不是另一个全知人格。仅用已知材料；战略建议不等于已成立命令。无具体权限和材料时不要声称完成。collectiveRules 列出本人参与的议事程序；accept/approve 是本人的一票，达到程序条件后才可能形成组织签署。输出 JSON。',
-      user:JSON.stringify(input)+'\n输出 {rationale,actions,proposals,proposalResponses}；各不超过 4 项，也可为空。actions 支持 office_change {kind, targetId, positionId, actingPositionId}、fiscal_policy {fromAccount,toAccount,amounts,purpose,actingPositionId}；履行 proposals 的 public_transfer 义务时，还须引用 proposalId、proposalVersion、obligationId，与原条款完全一致、diplomacy {toFactionId,proposalType,terms,durationTurns,actingPositionId}；memorial/edict/court_alignment {targetId,content} 表示提交文书或协商，不能自行通过命令。actions 也支持 military_order {armyId,commanderId或destinationId,actingPositionId}、declare_war/join_war {targetOrganizationId,casusBelliId,actingPositionId,warId}，须具备对应权限。对 candidates 可填 sourcePlanId、decision(reject/defer)、reason 明确拒绝或暂缓。若采纳 candidates 中的事项，填对应 sourcePlanId，并补充自己选择的人选或办法。proposalResponses 须含 proposalId、proposalVersion、decision(accept/reject/counter/defer/approve)、actingPositionId；counter 须含完整 counterTerms。captivesHeld 是本方所执的别家之人：可经 diplomacy 递交易、媾和或最后通牒，索赎或议放，条款写明其人与赎金（银、粮、布各几何）；条款只是约定，人放不放、几时放由推演按局势判。只是材料，不得填写完成凭据或财政/人数差额。'};
+      user:JSON.stringify(input)+'\n输出 {rationale,actions,proposals,proposalResponses}；各不超过 4 项，也可为空。actions 支持 office_change {kind, targetId, positionId, actingPositionId}、fiscal_policy {fromAccount,toAccount,amounts,purpose,actingPositionId}；履行 proposals 的 public_transfer 义务时，还须引用 proposalId、proposalVersion、obligationId，与原条款完全一致、diplomacy {toFactionId,proposalType,terms,durationTurns,actingPositionId}；memorial/edict/court_alignment {targetId,content} 表示提交文书或协商，不能自行通过命令。actions 也支持 military_order {armyId,commanderId或destinationId,actingPositionId}、declare_war/join_war {targetOrganizationId,casusBelliId,actingPositionId,warId}，须具备对应权限。对 candidates 可填 sourcePlanId、decision(reject/defer)、reason 明确拒绝或暂缓。若采纳 candidates 中的事项，填对应 sourcePlanId，并补充自己选择的人选或办法。proposalResponses 须含 proposalId、proposalVersion、decision(accept/reject/counter/defer/approve)、actingPositionId；counter 须含完整 counterTerms。captivesHeld 是本方所执的别家之人：可经 diplomacy 递交易、媾和或最后通牒，索赎或议放，条款写明其人与赎金（银、粮、布各几何）；条款只是约定，人放不放、几时放由推演按局势判。只是材料，不得填写完成凭据或财政/人数差额。'+(input.refereeAppointments?.length?' refereeAppointments 仅列确已授予本人一项任命权，愿亲自用这一权时，用 office_change 的原 kind:appoint、targetId、positionId、actingPositionId 及此处 authorityRef。不得代别人决定或改成调职。':'')};
   }
   // 给职位定稳定 id（没有的按官制路径生成）、按唯一姓名补任职人 id；迁移旧档与补回外藩职任共用这一套
   function identifyPositions(g,tree,organizationId,ids){

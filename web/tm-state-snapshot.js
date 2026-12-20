@@ -451,6 +451,12 @@
       if(v._refereeMeasure?.schema===1)add('referee-measure',v._refereeMeasure,v._refereeMeasure.turn);
       if(v._refereeMeasureChange?.schema===1)add('referee-measure-change',v._refereeMeasureChange,v._refereeMeasureChange.turn);
     }
+    for(const grant of Array.isArray(g._refereeGameAppointments)?g._refereeGameAppointments:[]){
+      if(grant?.schema===1&&!Object.hasOwn(grant,'used')){
+        const stamp=global.TM.Referee?.GameAuthority?.originalStamp(grant);
+        if(stamp)add('referee-game-office',stamp,grant.turn);
+      }
+    }
     return keys.size ? {campaign:g._campaignId,sid:g.sid,parent:g._timelineId,turn:g.turn,source,keys} : null;
   }
   async function bindNativeOriginalsAtLoad(g, origin, current) {

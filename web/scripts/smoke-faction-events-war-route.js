@@ -135,4 +135,35 @@ const pacts = (c) => c.GM.treaties.map((t) => [t.typeName, t.parties.map((p) => 
   }
 }
 
+// 正式成约、非成约和条约与实施细节之间的边界。
+{
+  for (const result of [
+    '双方正式签订互市条约，但辽东互市税率尚未议定',
+    '双方已签互市条约，但互市地点仍待商议，另外停战协定尚未生效'
+  ]) {
+    const c = world();
+    route(c, { actor: '明', target: '后金', action: '交接互市约书', result,
+      diplomaticOutcome: { kind: 'trade', state: 'effective' } });
+    ok(same(pacts(c).map(p => p[0]), ['互市']), '正式互市不受次要细节或其他条约影响：' + result);
+  }
+}
+{
+  const c = world();
+  c.GM.activeWars.push({ id: 'w1', attacker: '后金', defender: '明', startTurn: 2, truceMonths: 12 });
+  for (const result of [
+    '', '双方尚未签署停战协定', '两国继续协商', '协议尚未正式生效', '两国停战协议仍待批准',
+    '后金不允', '双方仍未停战', '两国议和谈判破裂', '双方仅讨论停战协定', '双方尚未正式生效'
+  ]) route(c, { actor: '明', target: '后金', action: '交换停战文书', result,
+    diplomaticOutcome: { kind: 'truce', state: 'effective' } });
+  route(c, { actor: '明', target: '后金', action: '签署停战协定', result: '双方签署文书', diplomaticOutcome: null });
+  route(c, { actor: '明', target: '后金', action: '讲和', result: '' });
+  route(c, { actor: '明', target: '后金', action: '讲和', result: '使者返程' });
+  route(c, { actor: '明', target: '后金', action: '与科尔沁签订停战协定', result: '两国罢兵' });
+  ok(same(wars(c), ['后金→明']) && same(pacts(c), []) && truce(c, '明', '后金') === 0,
+    '明确否认、空结果、显式 null、含糊旧话和第三方签字都不落约或停战');
+  route(c, { actor: '明', target: '后金', action: '与后金签订停战协定' });
+  ok(same(wars(c), []) && truce(c, '明', '后金') === 17 && pacts(c).length === 1,
+    '旧记录行动本身明确签署且点明相对方时，复用原停战与盟约写口');
+}
+
 console.log('[smoke-faction-events-war-route] ' + passed + ' passed');

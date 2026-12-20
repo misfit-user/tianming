@@ -590,26 +590,18 @@
   }
   function _tmLandCharUpdate(cu, how) {
     how = how || {};
-    if (!cu || !cu.name) return '缺名';
+    if (!cu) return '缺人';
     var p1 = how.batch || {};
-    var _rawCuName = cu.name, ch = null;
+    var ch;
     if (how.referee) {
       ch = _tmRefereeChar(cu.characterId, cu.name);
     } else {
-      if (typeof canonicalizeCharName === 'function') {
-        try { cu.name = canonicalizeCharName(cu.name) || cu.name; } catch (_) {}
-      }
-      if (cu.name !== _rawCuName && !cu.raw_name) cu.raw_name = _rawCuName;
-      var id = cu.characterId != null && String(cu.characterId).trim() !== '' ? cu.characterId : cu.charId;
-      if (id != null && String(id).trim() !== '') {
-        if (cu.charId != null && String(cu.charId).trim() !== '' && String(cu.charId) !== String(id)) return '认不出人';
-        ch = _tmRefereeChar(id, _rawCuName) || _tmRefereeChar(id, cu.name);
-      } else {
-        ch = (typeof _fuzzyFindChar === 'function' ? _fuzzyFindChar(cu.name) : null) || findCharByName(cu.name);
-        if (ch && !_tmRefereeChar(null, ch.name)) return '同名，须给人物编号';
-      }
+      var ref = _tmLivingWriteTarget(cu.characterId, cu.charId, cu.name);
+      ch = ref.entity;
+      if (!ch) return ref.code === 'ambiguous-reference' ? '同名，须给人物编号' : ref.code === 'target-not-living' ? '人物已殁' : '认不出人';
     }
     if (!ch) return '认不出人';
+    var name = ch.name;
     // 记了数的照原数起算（0 照 0），没记、不是数的照缺省（同势力消长、立国、灭亡那几段）。以前写的是「ch.x||50」：
     //   野心、八项能力、正统记 0 的当成没记，升的从 50 起（0 加 2 成 52），压的反倒升到 45
     var _was = function(v, dflt) { return v != null && v !== '' && isFinite(Number(v)) ? Number(v) : dflt; };
@@ -634,7 +626,7 @@
         adjustCharacterLoyalty(ch, _loyDelta, cu.reason || '', { source:'ai-char-updates', ai:true, defaultReason:'AI\u63A8\u6F14', maxAbs:_loyClamp });
       } else if (cu.reason) {
         ch.loyalty = clamp(((typeof ch.loyalty === 'number' && isFinite(ch.loyalty)) ? ch.loyalty : 50) + _loyDelta, 0, 100);
-        if (Math.abs(cu.loyalty_delta) >= 5) recordChange('characters', cu.name, 'loyalty', oldL, ch.loyalty, cu.reason || 'AI推演');
+        if (Math.abs(cu.loyalty_delta) >= 5) recordChange('characters', name, 'loyalty', oldL, ch.loyalty, cu.reason || 'AI推演');
       }
     }
     if (cu.ambition_delta) {
@@ -679,8 +671,8 @@
       if (typeof _tmMoveCharToward === 'function') _tmMoveCharToward(ch, cu.new_location, cu.reason || ''); else { ch.location = cu.new_location; if (window.TMMapLocations) window.TMMapLocations.sync(ch, 'character', undefined, cu.new_location); }
       ch._locationExplicit = false; // AI设置的非编辑器显式
       if (_oldLoc !== cu.new_location) {
-        recordChange('characters', cu.name, 'location', _oldLoc, cu.new_location, cu.reason || 'AI推演');
-        if (typeof addEB === 'function') addEB('人事', cu.name + '从' + _oldLoc + '赴' + cu.new_location);
+        recordChange('characters', name, 'location', _oldLoc, cu.new_location, cu.reason || 'AI推演');
+        if (typeof addEB === 'function') addEB('人事', name + '从' + _oldLoc + '赴' + cu.new_location);
       }
     }
     // 立场变化 ── 刀C·返工issue1(2026-07-19)·扁平 new_stance/new_party 是真实 SC1 消费点(此前 C3 只识别嵌套 updates.{}·扁平绕过)。
@@ -700,9 +692,12 @@
         ch.stress = clamp(_was(ch.stress, 0) + _stressDelta, 0, 100);
       }
     }
-    return true;
+    return ch;
   }
-  ns.landCharUpdate = _tmLandCharUpdate;
+  ns.landCharUpdate = function(cu, how) {
+    var outcome = _tmLandCharUpdate(cu, how);
+    return typeof outcome === 'string' ? outcome : true;
+  };
   // 爵位（推演两分·推2b-3 人物五，从回写里原样抽出 title_changes 那段）：过回合的回写照旧逐条调它；裁判的写口「人物」（封爵、夺爵、晋爵、袭爵）
   //   经落账器在一次原子写里调它（设 _landTitleChanges，web/modules/ai-change-applier/reconcile.js）。一条一件，action 是哪件：
   //   grant 册封（已有同名的不封；忠诚 +5）；revoke 剥夺（忠诚 −15、压力 +10）；promote 晋升（忠诚 +3）；inherit 承袭（from 是出处那人：
@@ -710,17 +705,24 @@
   //   how.referee：裁判的写口那条路——照 characterId 认人（出处照 fromId），没编号的照全名、要只有一个叫这个的，不照名字模糊找；晋升只去 fromTitle
   //   写明的那一个爵（过回合照旧把等级低于新爵的一概去掉，旧毛病交人物旧账 E2）；谁封的照 grantedBy（过回合晋升照旧记「朝廷」）；
   //   玩家所扮的人忠诚不动（同 char_updates 那段的规矩，压力照动）；外方封的、夺的（foreign：宗主封藩王这类，写口照它写的哪一方定）忠诚不动——忠诚是对本方的
+  function _tmLivingWriteTarget(id, legacyId, name) {
+    return TM.AIChange.PathUtils.resolveLivingCharacter(GM, id, legacyId, name);
+  }
   function _tmIsPlayerChar(ch) {
+    if (!ch) return false;
     var player = global.TM && global.TM.Player;
     return player && typeof player.isCurrentCharacter === 'function' ? player.isCurrentCharacter(ch, GM) : !!ch.isPlayer;
+  }
+  function _tmRememberResolvedChar(ch, event, emotion, importance, who) {
+    NpcMemorySystem.remember(ch.name, event, emotion, importance, who, { characterRef: ch });
   }
   function _tmLandTitleChange(tc, how) {
     how = how || {};
     if (!tc || !tc.action || !tc.character) return '缺 action 或人';
-    var _tch = how.referee ? _tmRefereeChar(tc.characterId, tc.character) : findCharByName(tc.character);
+    var _tch = how.referee ? _tmRefereeChar(tc.characterId, tc.character) : _tmLivingWriteTarget(tc.characterId, tc.charId, tc.character).entity;
     if (!_tch) return '认不出人';
     if (!_tch.titles) _tch.titles = [];
-    var _loy = !(how.referee && (_tmIsPlayerChar(_tch) || tc.foreign === true));
+    var _loy = !_tmIsPlayerChar(_tch) && !(how.referee && tc.foreign === true);
 
     if (tc.action === 'grant') {
       // 册封头衔
@@ -806,16 +808,15 @@
   var _TM_GONGMING_ACT_LABEL = { menyin: '荫叙', nazi: '捐纳例监', junggong: '录军功', lijin: '吏员升流', enci: '特赐进士出身' };
   function _tmLandGongmingGrant(gg, how) {
     how = how || {};
-    if (!gg || !gg.name || !gg.action) return '缺人或 action';
+    if (!gg || !gg.action) return '缺人或 action';
     if (!global.TMGongming) return '出身那本没装上';
-    var _gmPName = (P.playerInfo && P.playerInfo.characterName) || '';
-    if (!how.referee && _gmPName && gg.name === _gmPName) { addEB('过滤', 'AI 试图改君上功名出身，已过滤'); return '玩家所扮的人，过回合不改'; }
-    var _gch = how.referee ? _tmRefereeChar(gg.characterId, gg.name) : ((typeof findCharByName === 'function') ? findCharByName(gg.name) : null);
+    var _gch = how.referee ? _tmRefereeChar(gg.characterId, gg.name) : _tmLivingWriteTarget(gg.characterId, gg.charId, gg.name).entity;
     if (!_gch) return '认不出人';
+    if (!how.referee && _tmIsPlayerChar(_gch)) { addEB('过滤', 'AI 试图改玩家功名出身，已过滤'); return '玩家所扮的人，过回合不改'; }
     try {
       if (gg.action === 'honor' && gg.honor) {
         TMGongming.addHonor(_gch, String(gg.honor), GM);
-        addEB('功名', gg.name + ' 加衔「' + gg.honor + '」' + (gg.reason ? '·' + gg.reason : ''));
+        addEB('功名', _gch.name + ' 加衔「' + gg.honor + '」' + (gg.reason ? '·' + gg.reason : ''));
         return true;
       } else if (TMGongming.PRODUCTION_PRESETS && TMGongming.PRODUCTION_PRESETS[gg.action]) {
         var _gmHonors = gg.honor ? [String(gg.honor)] : undefined;
@@ -823,7 +824,7 @@
         var granted = TMGongming.grantPreset(_gch, gg.action, { tier: gg.tier, honors: _gmHonors, turn: GM.turn }, GM);
         if (!granted || !granted.tier) return '没有授予出身';
         var via = gg.action === 'enci' ? '特赐' + granted.tier + '出身' : _TM_GONGMING_ACT_LABEL[gg.action] || gg.action;
-        addEB('功名', gg.name + ' 由' + via + '授功名' + (gg.reason ? '·' + gg.reason : ''));
+        addEB('功名', _gch.name + ' 由' + via + '授功名' + (gg.reason ? '·' + gg.reason : ''));
         return true;
       }
       return gg.action === 'honor' ? '缺荣衔' : '不认得的 action';
@@ -838,19 +839,12 @@
   //   how.referee：照 characterId 认人（没编号的照全名、要只有一个叫这个的）；玩家所扮的人照落（功过是别人评的，不是他自己定的）
   function _tmLandMeritChange(mc, how) {
     how = how || {};
-    if (!mc || (!mc.name && mc.characterId == null)) return '缺人';
+    if (!mc) return '缺人';
     if (!global.CharEconEngine) return '人物经济那本没装上';
-    var _mcPName = (P.playerInfo && P.playerInfo.characterName) || '', _mch;
-    if (how.referee) {
-      _mch = _tmRefereeChar(mc.characterId, mc.name);
-      if (!_mch) return '认不出人';
-      if (mc.kind === 'failure' && !global.TMPromotion) return '升迁那本没装上';
-    } else {
-      if (_mcPName && mc.name === _mcPName) return '玩家所扮的人，过回合不改'; // 君上功名不受 AI 改
-      _mch = global.TM && global.TM.OfficeHolderState ? global.TM.OfficeHolderState.identity(GM, mc.characterId, mc.name).char : ((typeof findCharByName === 'function') ? findCharByName(mc.name) : null);
-      if (!_mch) return '认不出人';
-      if (_mch.isPlayer || (_mcPName && _mch.name === _mcPName)) return '玩家所扮的人，过回合不改';
-    }
+    var _mch = how.referee ? _tmRefereeChar(mc.characterId, mc.name) : _tmLivingWriteTarget(mc.characterId, mc.charId, mc.name).entity;
+    if (!_mch) return '认不出人';
+    if (!how.referee && _tmIsPlayerChar(_mch)) return '玩家所扮的人，过回合不改';
+    if (how.referee && mc.kind === 'failure' && !global.TMPromotion) return '升迁那本没装上';
     try {
       if (mc.kind === 'failure' && window.TMPromotion) {
         var _fd = TMPromotion.failureDelta(mc.failureType || 'task_botched');
@@ -1434,9 +1428,12 @@
           }
         } catch(_faiBridgeE) { try { console.warn('[faction-ai-mainloop] apply failed', _faiBridgeE); } catch(_) {} }
         // 将主角内省记入角色记忆（兼容旧逻辑）
-        if (playerInner && typeof NpcMemorySystem !== 'undefined' && P.playerInfo && P.playerInfo.characterName) {
-          var _innerEmo = /痛|苦|忧|恨|怒|惧|恐|悲|泪/.test(playerInner) ? '忧' : /喜|乐|慰|畅|笑/.test(playerInner) ? '喜' : '平';
-          NpcMemorySystem.remember(P.playerInfo.characterName, playerInner, _innerEmo, 6);
+        if (playerInner && typeof NpcMemorySystem !== 'undefined') {
+          var _innerChar = (GM.chars || []).find(_tmIsPlayerChar);
+          if (_innerChar) {
+            var _innerEmo = /痛|苦|忧|恨|怒|惧|恐|悲|泪/.test(playerInner) ? '忧' : /喜|乐|慰|畅|笑/.test(playerInner) ? '喜' : '平';
+            _tmRememberResolvedChar(_innerChar, playerInner, _innerEmo, 6);
+          }
         }
         if (TM.EdictEffects) TM.EdictEffects.applyAuxiliary(GM, ctx);
         if(!TM.EdictEffects && p1.resource_changes){
@@ -1871,7 +1868,7 @@
             var _nlCh = findCharByName(nl.from);
             var _cap = (typeof _ltHerePlace === 'function' ? _ltHerePlace() : (GM._capital || '京城'));
             if (!_nlCh) { _nlSkipNoChar++; _dbg('[npc_letters] 找不到角色: ' + nl.from + '·跳过'); return; }
-            if (_nlCh.isPlayer) { _nlSkipMissing++; return; }
+            if (_tmIsPlayerChar(_nlCh)) { _nlSkipMissing++; return; }
             if (_nlCh.alive === false || _nlCh.dead) { _nlSkipMissing++; return; }
             if (_isSameLocation(_nlCh.location, _cap)) {
               // 在京 NPC 不应走鸿雁——但 AI 已生成内容·改投奏疏避免内容浪费
@@ -2149,18 +2146,16 @@
         if (p1.char_updates && Array.isArray(p1.char_updates)) {
           // 落法抽成了 landCharUpdate（推演两分·推2b-3 人物一，见文件开头），这里逐条调它；记忆那句照旧留在这里
           p1.char_updates.forEach(function(cu) {
-            if (_tmLandCharUpdate(cu, { batch: p1 }) !== true) return;
-            // NPC记忆：记录重大变化
+            var ch = _tmLandCharUpdate(cu, { batch: p1 });
+            if (typeof ch === 'string') return;
+            // NPC记忆只交给这一笔真正写入的角色，不再解析模型提供的名字或编号。
             if (typeof NpcMemorySystem !== 'undefined' && cu.reason) {
               var _emo = '平';
               if (cu.loyalty_delta && cu.loyalty_delta < -5) _emo = '怒';
               else if (cu.loyalty_delta && cu.loyalty_delta > 5) _emo = '喜';
               else if (cu.stress_delta && cu.stress_delta > 5) _emo = '忧';
               var _imp = Math.min(10, Math.max(1, Math.abs(cu.loyalty_delta||0) + Math.abs(cu.stress_delta||0)));
-              if (_imp >= 3) {
-                var memoryId = cu.characterId != null && String(cu.characterId).trim() !== '' ? cu.characterId : cu.charId;
-                NpcMemorySystem.remember(cu.name, cu.reason, _emo, _imp, '天子', memoryId == null ? undefined : { characterId: memoryId });
-              }
+              if (_imp >= 3) _tmRememberResolvedChar(ch, cu.reason, _emo, _imp, '天子');
             }
           });
         }
@@ -2575,7 +2570,7 @@
             if (_ccDelta !== 0) {
               var _ccN = 0;
               (GM.chars || []).forEach(function(c) {
-                if (!c || c.isPlayer || c.alive === false || _ccTargets[c.name]) return;
+                if (!c || _tmIsPlayerChar(c) || c.alive === false || _ccTargets[c.name]) return;
                 if (typeof _wdIsAtCapital === 'function' && !_wdIsAtCapital(c)) return;
                 if (typeof adjustCharacterLoyalty === 'function') adjustCharacterLoyalty(c, _ccDelta, '帝王治术·' + _ccTag, { source:'wendui-court-conduct' });
                 else c.loyalty = Math.max(0, Math.min(100, ((typeof c.loyalty === 'number') ? c.loyalty : 50) + _ccDelta));
@@ -2593,7 +2588,7 @@
           if (_rcThis.length >= 2) {
             var _silN = 0;
             (GM.chars || []).forEach(function(c){
-              if (!c || c.isPlayer || c.alive === false) return;
+              if (!c || _tmIsPlayerChar(c) || c.alive === false) return;
               if (typeof _wdIsAtCapital === 'function' && !_wdIsAtCapital(c)) return;
               if ((c.loyalty || 50) < 55) return;  // 只忠正之臣会因"进言无用"心灰
               if (typeof adjustCharacterLoyalty === 'function') adjustCharacterLoyalty(c, -1, '帝屡拒忠谏·群臣噤声自保', { source:'wendui-counsel-chill' });
@@ -4136,22 +4131,25 @@
         // 处理文事作品（诗词文赋画等）
         if (p1.cultural_works && Array.isArray(p1.cultural_works) && p1.cultural_works.length > 0) {
           if (!GM.culturalWorks) GM.culturalWorks = [];
-          var _pNameW = (P.playerInfo && P.playerInfo.characterName) || '';
           p1.cultural_works.forEach(function(w) {
             if (!w || !w.author || !w.content || !w.title) return;
             if (typeof _tmFindPresetCulturalWork === 'function' && _tmFindPresetCulturalWork(GM,w)) return;
             // ── 玩家保护：作者是玩家——除非玩家在本回合诏令中明确命自己作，否则过滤 ──
-            if (_pNameW && w.author === _pNameW) {
+            var authorRef = _tmLivingWriteTarget(w.authorId, null, w.author);
+            var authorCh = authorRef.entity;
+            // Do not credit an unnamed choice among living namesakes or a dead/incorrect ID.
+            if (!authorCh && (authorRef.code !== 'character-not-found' || (w.authorId != null && String(w.authorId).trim()))) return;
+            if (_tmIsPlayerChar(authorCh)) {
               // 检查 motivation 是否 commissioned（由玩家诏令命作）
               if (w.motivation !== 'commissioned' && w.motivation !== 'duty') {
-                addEB('\u8FC7\u6EE4', 'AI 试图让玩家 ' + _pNameW + ' 擅自代行 ' + w.title + '，已过滤');
+                addEB('\u8FC7\u6EE4', 'AI 试图让玩家 ' + authorCh.name + ' 擅自代行 ' + w.title + '，已过滤');
                 return;
               }
             }
             // 补全字段
             var work = {
               id: 'work_T' + GM.turn + '_' + Math.random().toString(36).slice(2, 8),
-              author: w.author,
+              author: authorCh ? authorCh.name : w.author,
               turn: GM.turn,
               date: (typeof getTSText === 'function' ? getTSText(GM.turn) : (w.date || '')),  // engine-deterministic year for this-turn works; ignore AI-hallucinated dates
               location: w.location || '',
@@ -4183,7 +4181,6 @@
               authorTraits: []
             };
             // 记录作者特质快照
-            var authorCh = (typeof _fuzzyFindChar === 'function' ? _fuzzyFindChar(w.author) : null) || findCharByName(w.author);
             if (authorCh) {
               work.authorTraits = Array.isArray(authorCh.traits) ? authorCh.traits.slice() : [];
               // 作者索引
@@ -4198,7 +4195,7 @@
                 var _memText = '作《' + work.title + '》于' + (work.location || '此地') + '——' +
                                (work.mood ? work.mood + '之作' : '') +
                                (work.narrativeContext ? '：' + work.narrativeContext.substring(0, 50) : '');
-                NpcMemorySystem.remember(authorCh.name, _memText, _authorMood, _importance);
+                _tmRememberResolvedChar(authorCh, _memText, _authorMood, _importance);
               }
             }
             GM.culturalWorks.push(work);
@@ -4487,7 +4484,6 @@
 
         // 处理 NPC 互动
         if (p1.npc_interactions && Array.isArray(p1.npc_interactions) && p1.npc_interactions.length > 0) {
-          var _pName = (P.playerInfo && P.playerInfo.characterName) || '';
           p1.npc_interactions.forEach(function(it) {
             if (!it || !it.type || !it.actor || !it.target) return;
             var _interactionLedger = global.TM && global.TM.NPC && global.TM.NPC.ActionLedger;
@@ -4496,8 +4492,13 @@
               return;
             }
             // ── 玩家保护：actor=玩家的 autonomous 互动一律过滤（玩家应通过诏令/批奏疏/问对自行操作）──
-            if (_pName && (it.actor === _pName)) {
-              addEB('\u8FC7\u6EE4', 'AI 试图替玩家 ' + _pName + ' 擅自互动(' + it.type + '→' + it.target + ')，已过滤');
+            // The old relations writer uses names; do not let it guess between namesakes.
+            var _actorRef = _tmLivingWriteTarget(null, null, it.actor);
+            var _targetRef = _tmLivingWriteTarget(null, null, it.target);
+            var _actorCh = _actorRef.entity, _targetCh = _targetRef.entity;
+            if (!_actorCh || !_targetCh) return;
+            if (_tmIsPlayerChar(_actorCh)) {
+              addEB('\u8FC7\u6EE4', 'AI 试图替玩家 ' + _actorCh.name + ' 擅自互动(' + it.type + '→' + it.target + ')，已过滤');
               return;
             }
             if (!_tmNpcLedgerPreflight({ source: 'main_ai:npc_interactions', kind: 'npc_interaction', actor: it.actor, type: it.type, behaviorType: it.type, target: it.target, action: it.description || '' }, 'AI NPC互动已阻止')) return;
@@ -4513,8 +4514,6 @@
                 var _typeDef = (typeof NPC_INTERACTION_TYPES !== 'undefined' && NPC_INTERACTION_TYPES[it.type]) ? NPC_INTERACTION_TYPES[it.type] : null;
                 var _cEng = (typeof CharEconEngine !== 'undefined') ? CharEconEngine : null;
                 if (_typeDef && _cEng) {
-                  var _actorCh = (typeof findCharByName==='function') ? findCharByName(it.actor) : null;
-                  var _targetCh = (typeof findCharByName==='function') ? findCharByName(it.target) : null;
                   if (_actorCh && _typeDef.fameActor) _cEng.adjustFame(_actorCh, _typeDef.fameActor, typeInfo+'→'+it.target);
                   if (_targetCh && _typeDef.fameTarget) _cEng.adjustFame(_targetCh, _typeDef.fameTarget, '被'+it.actor+typeInfo);
                   // 功名×SCALE 对齐 0-15000 尺度·仅正政绩(举荐/调和/师徒等)入功名;负的(构陷/背叛)属政治品行·#3 功名=政绩不直接扣
@@ -4528,11 +4527,9 @@
                 var _friendly = ['recommend','guarantee','petition_jointly','private_visit','invite_banquet','gift_present','duel_poetry','celebrate_birthday','propose_match','seek_instruction','gift_medicine','welcome_feast','express_gratitude'].indexOf(it.type) >= 0;
                 var _emo = _aggressive ? '怒' : (_friendly ? '喜' : '平');
                 var _wt = _aggressive ? 6 : (_friendly ? 4 : 3);
-                if (it.actor && it.actor !== _pName) {
-                  NpcMemorySystem.remember(it.actor, '我对 ' + it.target + ' ' + typeInfo + (it.description ? '：' + it.description.slice(0,30) : ''), _emo, _wt);
-                }
-                if (it.target && it.target !== _pName) {
-                  NpcMemorySystem.remember(it.target, ' ' + it.actor + ' 对我 ' + typeInfo + (it.description ? '——' + it.description.slice(0,30) : ''), _aggressive ? '恨' : _emo, _wt);
+                _tmRememberResolvedChar(_actorCh, '我对 ' + it.target + ' ' + typeInfo + (it.description ? '：' + it.description.slice(0,30) : ''), _emo, _wt);
+                if (!_tmIsPlayerChar(_targetCh)) {
+                  _tmRememberResolvedChar(_targetCh, ' ' + it.actor + ' 对我 ' + typeInfo + (it.description ? '——' + it.description.slice(0,30) : ''), _aggressive ? '恨' : _emo, _wt);
                 }
               }
               // 涉及第三方——记入他们的记忆·并与 actor 结轻社交纽带（批辛·多人雅集：宴集/诗会/饯行的与会者同席之谊）
@@ -4900,7 +4897,7 @@
                 // NPC记忆：所有在朝NPC记住新国策
                 if (typeof NpcMemorySystem !== 'undefined') {
                   (GM.chars || []).forEach(function(c) {
-                    if (c.alive !== false && !c.isPlayer && c.officialTitle) {
+                    if (c.alive !== false && !_tmIsPlayerChar(c) && c.officialTitle) {
                       NpcMemorySystem.remember(c.name, '朝廷推行新国策：' + pc.name, '平', 4);
                     }
                   });
@@ -4913,7 +4910,7 @@
                 // NPC记忆：在朝NPC记住国策废除
                 if (typeof NpcMemorySystem !== 'undefined') {
                   (GM.chars || []).forEach(function(c) {
-                    if (c.alive !== false && !c.isPlayer && c.officialTitle) {
+                    if (c.alive !== false && !_tmIsPlayerChar(c) && c.officialTitle) {
                       NpcMemorySystem.remember(c.name, '朝廷废除国策：' + pc.name, '平', 4);
                     }
                   });

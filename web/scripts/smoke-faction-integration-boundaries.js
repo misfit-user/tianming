@@ -71,7 +71,7 @@ async function run() {
   });
   await test('B1 同批先和后宣，未明言背约不毁刚成的和约，不复战',async c=>{
     assert.equal(c.CasusBelliSystem.declareWar('乙','甲','border').success,true);
-    await write(c,{faction_events:[{actor:'乙',target:'甲',action:'讲和'},{actor:'甲',target:'乙',action:'宣战'}]});
+    await write(c,{faction_events:[{actor:'乙',target:'甲',action:'讲和',result:'双方签署停战协定',diplomaticOutcome:{kind:'truce',state:'effective'}},{actor:'甲',target:'乙',action:'宣战'}]});
     assert.deepEqual(wars(c),[]);assert.equal(between(c).length,1);
     assert.ok(c.WarWeightSystem.truceState('甲','乙').active);
     assert.equal(c.GM.treaties[0].brokenBy,undefined);

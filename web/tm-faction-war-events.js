@@ -49,49 +49,83 @@
   }
   // 新输出用结构化种类、状态；正文不再是选择写口的依据。
   var PACT_KINDS = ['truce', 'alliance', 'trade', 'marriage'];
-  // 阻止结果明确否认成约的自相矛盾行。结果是说明，不凭它猜结构化种类。
-  var UNSETTLED = /拒(?:绝|之|和|盟|约|不)|不(?:准|允|成|同意)|未(?:能|成|果|(?:能|曾)?(?:达成|议定|签订|签署|签约|获准|获批|答复|同意|停战|成约))|无果|作罢|谈判破裂|待(?:定|答复|批准|议定|商议)|(?:仍在|尚在|正在|继续)(?:协商|商议|商讨|磋商|交涉)|仅(?:交换意见|商议|讨论|磋商)|有待|没有(?:签订|签署|达成)|尚需(?:批准|商议)|(?:尚未|并未|仍未|暂未)/;
+  // 正文只否决明确针对这份条约的矛盾；“税率尚未议定”不是“互市条约未生效”。
+  var PACT_TERMS = {
+    truce: /停战|休战|议和|讲和|和约|罢兵/,
+    alliance: /同盟|盟约|结盟/,
+    trade: /互市|开市|通商/,
+    marriage: /和亲|婚约|成亲/
+  };
+  var PACT_VETO_AFTER = /(?:被拒|遭拒|作罢|告吹|未成|无果|破裂|(?:尚|仍)?待(?:批准|议定|商议)|尚需(?:批准|商议)|(?:尚|并|仍|暂)?未(?:能|曾)?(?:正式|即时)?(?:生效|签订|签署|达成|议定|批准)|(?:仍在|尚在|正在|继续)(?:协商|商议|商讨|磋商|交涉))/;
+  var PACT_VETO_BEFORE = /(?:拒绝|反对|不(?:允|同意|批准)|没有|(?:尚|并|仍|暂)?未(?:能|曾)?|仅(?:在)?(?:商议|讨论|磋商))(?:正式|最终|即时)?(?:达成|议定|签订|签署|缔结|落实|批准|同意|实行|开始)?(?:关于|有关)?/;
+  function compileVeto(subject) {
+    // The accord must be adjacent to its qualifier. “互市税率/日期尚未议定”
+    // and “互市条约仍待批准” are different grammatical subjects.
+    return new RegExp('(?:' + subject + ')(?:本身|一事|一案)?(?:' + PACT_VETO_AFTER.source + ')|' +
+      '(?:' + PACT_VETO_BEFORE.source + ')(?:' + subject + ')(?=$|本身|一事|之事|之议|谈判|方案|生效|告吹|作罢)');
+  }
+  var GENERIC_VETO = compileVeto('条约|协定|协议|约书|签约|缔约|成约');
+  var PACT_VETO = {};
+  PACT_KINDS.forEach(function(kind) {
+    PACT_VETO[kind] = compileVeto('(?:' + PACT_TERMS[kind].source + ')(?:条约|协定|协议|约定|条款|文书|谈判)?');
+  });
   // 兼容旧推演记录：只认单条完整的成约动作或明确答允，不从“讨论停战”“通报同盟军”等字眼推断。
   var LEGACY_COMPLETE = [
-    ['truce', /^(?:(?:约定|同意)停战|讲和|停战|议和告成|罢兵休战|(?:签订|签署|缔结|达成)(?:(?:停战|休战)(?:协定|条约|约定|协议|条款)?|和约|和议))$/],
-    ['alliance', /^(?:缔结同盟|结盟|(?:签订|签署|缔结|订立)(?:同盟(?:协定|协议|条约|条款)?|盟约))$/],
+    ['truce', /^(?:(?:约定|同意)停战|议和告成|罢兵休战|(?:签订|签署|缔结|达成)(?:(?:停战|休战)(?:协定|条约|约定|协议|条款)?|和约|和议))$/],
+    ['alliance', /^(?:缔结同盟|(?:签订|签署|缔结|订立)(?:同盟(?:协定|协议|条约|条款)?|盟约))$/],
     ['trade', /^(?:开(?:设|通)互市|准许互市|(?:签订|签署|缔结|达成)互市(?:协定|协议|条约|条款)?)$/],
-    ['marriage', /^(?:和亲|成亲|(?:签订|签署|缔结|达成)和亲(?:协定|协议|条约|婚约)?)$/]
+    ['marriage', /^(?:成亲|(?:签订|签署|缔结|达成)和亲(?:协定|协议|条约|婚约)?)$/]
   ];
   var LEGACY_REQUEST = [
-    ['truce', /^(?:请求停战|请求讲和|遣使求和|遣使讲和)$/],
-    ['alliance', /^(?:请求结盟|请求缔结同盟)$/],
+    ['truce', /^(?:停战|讲和|请求停战|请求讲和|遣使求和|遣使讲和)$/],
+    ['alliance', /^(?:结盟|请求结盟|请求缔结同盟)$/],
     ['trade', /^(?:请求互市|请求开设互市)$/],
-    ['marriage', /^(?:请求和亲|遣使求亲)$/]
+    ['marriage', /^(?:和亲|请求和亲|遣使求亲)$/]
   ];
-  function narrowClause(text) {
-    return text.trim().replace(/[。！!]+$/, '').replace(/^(?:双方|两国)(?:已)?|^(?:已经|已)/, '').replace(/^正式/, '');
+  function narrowClause(text, fe) {
+    var clause = text.trim().replace(/[。！!]+$/, '');
+    var actor = typeof fe.actor === 'string' ? fe.actor.trim() : '';
+    var target = typeof fe.target === 'string' ? fe.target.trim() : '';
+    if (actor && target && clause.indexOf(actor + '与' + target) === 0) clause = clause.slice(actor.length);
+    if (target && clause.indexOf('与' + target) === 0) clause = clause.slice(target.length + 1);
+    return clause.trim().replace(/^(?:双方|两国|两方)\s*/, '').replace(/^(?:已经|已)\s*/, '').replace(/^正式\s*/, '');
   }
   function matchPact(table, text) {
     for (var i = 0; i < table.length; i++) if (table[i][1].test(text)) return table[i][0];
     return null;
   }
+  function contradictsPact(kind, outcome, fe) {
+    return outcome.split(/[，,。；;！!？?]/).some(function(text) {
+      var clause = narrowClause(text.trim().replace(/^(?:但是|但|然而|不过)/, ''), fe);
+      var target = typeof fe.target === 'string' ? fe.target.trim() : '';
+      if (target && clause.indexOf(target) === 0) clause = clause.slice(target.length).trim();
+      if (PACT_VETO[kind].test(clause)) return true;
+      if (PACT_KINDS.some(function(other) { return other !== kind && PACT_TERMS[other].test(clause); })) return false;
+      return GENERIC_VETO.test(clause) ||
+        /^(?:(?:被|遭)拒(?:绝)?|拒之|不允|不成|不准|不予批准|未成|未果|作罢|无果|暂无定论|尚无共识|谈判(?:破裂|无果)|(?:尚|仍|暂|并)?未(?:能|曾)?(?:正式|即时)?(?:议定|答复|生效|获批|批准|签订|签署|达成)|(?:仍在|尚在|正在|继续)(?:协商|商议|商讨|磋商|交涉)|仅(?:交换意见|商议|讨论|磋商))$/.test(clause);
+    });
+  }
   function pactOutcome(fe) {
     var outcome = String(fe.result || '').trim();
-    if (UNSETTLED.test(outcome)) return null;
     if (Object.prototype.hasOwnProperty.call(fe, 'diplomaticOutcome')) {
       var op = fe.diplomaticOutcome;
       return op && typeof op === 'object' && !Array.isArray(op) &&
-        op.state === 'effective' && PACT_KINDS.indexOf(op.kind) >= 0 && outcome ? op.kind : null;
+        op.state === 'effective' && PACT_KINDS.indexOf(op.kind) >= 0 && outcome && !contradictsPact(op.kind, outcome, fe) ? op.kind : null;
     }
-    var action = narrowClause(String(fe.action || '')), result = narrowClause(outcome);
-    var kind = matchPact(LEGACY_COMPLETE, action);
-    if (kind) return kind;
-    kind = matchPact(LEGACY_REQUEST, action);
+    var action = narrowClause(String(fe.action || ''), fe), result = narrowClause(outcome, fe);
+    var complete = matchPact(LEGACY_COMPLETE, action);
+    // An explicitly signed legacy action can itself be the result; a generic label or proposal cannot.
+    if (complete) return contradictsPact(complete, outcome, fe) ? null : complete;
+    var kind = matchPact(LEGACY_REQUEST, action);
     var other = typeof fe.target === 'string' ? fe.target.trim() : '';
-    if (!kind || !other) return null;
+    if (!kind || !outcome || !other || contradictsPact(kind, outcome, fe)) return null;
     if (matchPact(LEGACY_COMPLETE, result) === kind) return kind;
     // 只有本次磋商明确的相对方答允才算；“使者返程”“使者宣称成功”都不是答允。
     if (outcome.indexOf(other) !== 0) return null;
     var parts = outcome.slice(other.length).trim().replace(/[。！!]+$/, '').split(/[，,；;]/);
     if (!/^(?:许之|应允|同意|允准|照准)$/.test(parts[0].trim()) || parts.length > 2) return null;
-    if (parts.length === 2 && !(kind === 'truce' && /^(?:罢兵|息兵|休兵)$/.test(narrowClause(parts[1]))) &&
-        matchPact(LEGACY_COMPLETE, narrowClause(parts[1])) !== kind) return null;
+    if (parts.length === 2 && !(kind === 'truce' && /^(?:罢兵|息兵|休兵)$/.test(narrowClause(parts[1], fe))) &&
+        matchPact(LEGACY_COMPLETE, narrowClause(parts[1], fe)) !== kind) return null;
     return kind;
   }
 

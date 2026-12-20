@@ -3126,8 +3126,8 @@
     },
     {
       "path": "generated/tm-ai-change-applier.bundle.js",
-      "sha256": "f1cc99ca0ae693ea38dd824ea861f60dc695e24bcff45fca28f5e92aca19f348",
-      "size": 442723
+      "sha256": "1168ff0bcbd248aa9637179ed951cbc1853a55637424d613dffe88fc760aa69c",
+      "size": 443116
     },
     {
       "path": "icon.png",
@@ -3596,8 +3596,8 @@
     },
     {
       "path": "modules/ai-change-applier/core.js",
-      "sha256": "415543382b92a5ffd85cbe040620d445919d71c5668b5fab1ee97f90b14e9389",
-      "size": 189142
+      "sha256": "bb60e8d598d99cf9b5d92b49bb1322f4115ccbeb13853cd6ff9254840c1107ad",
+      "size": 189343
     },
     {
       "path": "modules/ai-change-applier/faction-roster.js",
@@ -3631,8 +3631,8 @@
     },
     {
       "path": "modules/ai-change-applier/reconcile.js",
-      "sha256": "27967e511345029b2c0fe77110abdbc5efe55c14ccf94334efd36b97038dd3ff",
-      "size": 139824
+      "sha256": "a65de2f17801443b35243be6038ac4648b6cdac0abe5eb3e30c68d84b7ab5e66",
+      "size": 140379
     },
     {
       "path": "modules/ai-change-applier/validators.js",
@@ -4016,8 +4016,8 @@
     },
     {
       "path": "tm-ai-change-pathutils.js",
-      "sha256": "82b4cf5fdaf2432200a255c0d28bcfc5b81908db92bddb8f97997193614cd276",
-      "size": 43293
+      "sha256": "66c0a5b2ecf1f2cad8093b54a6a7744048afa57a6993797d51e643e0b9d8b82c",
+      "size": 45079
     },
     {
       "path": "tm-ai-continuation.js",
@@ -4661,8 +4661,8 @@
     },
     {
       "path": "tm-endturn-ai.js",
-      "sha256": "11a4e5df07a78c4b995472c96ef0f198bfb3cdb323dcd97af8b0947040c33d87",
-      "size": 402785
+      "sha256": "35bb498ce09141c3bc2cf769969a03aad4871f43c65b43c9df7e49322e49a78c",
+      "size": 404457
     },
     {
       "path": "tm-endturn-apply-stages.js",
@@ -4671,8 +4671,8 @@
     },
     {
       "path": "tm-endturn-apply.js",
-      "sha256": "60f0adf78158fe09702e002e21c66657a8dcd32112db1c35cea3dcc2679b4d40",
-      "size": 361873
+      "sha256": "d47beeb032dc47b8b23c19e0fe79cff647023d3f17d063a86992f413767c8f85",
+      "size": 361358
     },
     {
       "path": "tm-endturn-core.js",
@@ -4971,8 +4971,8 @@
     },
     {
       "path": "tm-faction-war-events.js",
-      "sha256": "508f4b4675c362170e770ac3fae957d9a5eadc3674a7551bc2dfe3e543b60d88",
-      "size": 10178
+      "sha256": "f4f1f0b4194e6c3d5e7eaf074af9f102c2994011d0e44962a60db975576d63af",
+      "size": 12870
     },
     {
       "path": "tm-feature-loader.js",
@@ -5476,8 +5476,8 @@
     },
     {
       "path": "tm-mechanics-memory.js",
-      "sha256": "9907a8795a8904faa24e38f7986cad724aa3df809d66ee0adf685726ec35daa6",
-      "size": 85933
+      "sha256": "cad91fda1b32c65d77c4677093582ecf48b6217ae2e20eea55a85ef6c79a0c5a",
+      "size": 86345
     },
     {
       "path": "tm-mechanics-world.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "632c1b9f72110c48a4b19f44b5e3fc17ff3132b569254729a5a0cf69873aaae3",
+      "sha256": "9485d2c9f248007ae3761cba420971ed4258efcd6aed81ff950b670b24870f0c",
       "size": 180103
     },
     {

@@ -1126,7 +1126,7 @@ async function configuredCivilRecall(c,mode,source,{read,desk,open,label,setJudg
  assert.equal(c.GM.clock.lastInferenceDay,last);
  return console.log('PASS optional preceding civil fact at actual configured day wire; no second effect, story or raw replay',mode);
 }
-async function ordinaryCivilRecall(c,mode,source,{read,disk,offlineAsset,checkOutward}){
+async function ordinaryCivilRecall(c,mode,source,{read,disk,offlineAsset,checkOutward,stateBoard=false}){
  const g=c.GM,market=mode.startsWith('market-'),rest=mode.split('-legacy-')[1];
  const hide=()=>g.qijuHistory.find(q=>q._edictRef===source.e.id).accessPolicy='ruler';
  const K=c.TM.Clock;
@@ -1148,11 +1148,11 @@ async function ordinaryCivilRecall(c,mode,source,{read,disk,offlineAsset,checkOu
  Object.assign(c.P.conf,{agentModeEnabled:false,analysisDepth:'lite'});
  c._runPreSubmitPartyClassCalibration=async()=>{}; // Isolate the actual ordinary SC1, not an unrelated legacy supplement.
  const memory='普通旧状态盘回读观测';
- g._stateBoard={turn:g.turn-1,mood:memory,open_loops:[],unfulfilled_promises:[]};
+ g._stateBoard={...g._stateBoard,turn:g.turn-1,mood:memory,open_loops:[],unfulfilled_promises:[]};
  const old=openNormalDesk(c),physical=(await read()).slice(0,2),sent=[];
  c.__newui={game:{perspective:old.perspective}};
  assert(c.SaveManager.configuredPhysicalParent(g)?.token);
- const marker='原档已核民生·只读',fact=market?'登记三日春市，岁入乘数加一成':'登记田赋全免，原定第 31 日恢复原规';
+ const marker=stateBoard?'朝堂状态板·仍有效原政策':'原档已核民生·只读',fact=market?'登记三日春市，岁入乘数加一成':'登记田赋全免，原定第 31 日恢复原规';
  let release,entered,compressCalls=0,restoredAtWire;
  const waiting=new Promise(r=>{entered=r;}),allowCompression=new Promise(r=>{release=r;});
  if(compressed){
@@ -1199,6 +1199,7 @@ async function ordinaryCivilRecall(c,mode,source,{read,disk,offlineAsset,checkOu
  for(const [i,wire] of sent.entries()){
    assert.equal(wire.split(marker).length-1,authorized&&i===0?1:0);
    if(authorized&&i===0){assert(wire.includes(fact));assert(wire.includes('不是本次新指令'));}
+   if(stateBoard)assert(!wire.includes('原档已核民生·只读')&&!wire.includes('_refereeNative'));
    assert(wire.includes(memory));assert(!wire.includes(source.e.id)&&!wire.includes('_nativeLandRelief.annal')&&!wire.includes('_refereeDayCloseout'));
    if(compressed)assert(wire.includes('固定民生财政压缩观测'));
  }
@@ -4777,7 +4778,7 @@ async function run(mode){
    if(threadMode){
      c.__newui={game:{perspective:desk.perspective}};
      return require('./lib-referee-open-threads').verify({c,mode,original:sealed,id,order,stock:acct,open,desk,label,read,
-       setJudge:f=>judge=f,observe:f=>observeCivilWire=f,unexpected:()=>unexpected});
+       setJudge:f=>judge=f,observe:f=>observeCivilWire=f,offlineAsset,checkOutward:()=>unexpected++,unexpected:()=>unexpected});
    }
    if(continuation){
      c.__newui={game:{perspective:desk.perspective}};
@@ -5432,6 +5433,11 @@ async function run(mode){
      assert.equal(originalActor(c.GM).loyalty,rejection.loyalty-3);
      assert.equal(c.GM.fiscalConfig.taxPolicies.length,1);assert.equal(archives().length,1);
      return console.log('PASS actual independent local signature and public tax are each applied once in successful same native day');
+   }
+   if(mode.startsWith('tax-state-board-legacy-')){
+     assert.equal(G._stateBoard._refereeNative[0].edict,tax.e.id);
+     await ordinaryCivilRecall(c,mode,tax,{read,disk,offlineAsset,checkOutward:()=>unexpected++,stateBoard:true});
+     assert.equal(unexpected,0);return;
    }
    if(stateBoardMode)return require('./lib-referee-state-board').verify({c,mode,edict:tax.e.id,original:G,
      open,desk,label,read,setJudge:f=>judge=f,observe:f=>observeCivilWire=f,unexpected:()=>unexpected});

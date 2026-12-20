@@ -74,5 +74,5 @@
       return R.ReliefGrant?.pendingReliefRecap(g,marker.sequence,{through,marker})||[];
     }).slice(-limit);
   }
-  R.StateBoard={match,stage,retained,ordinary,isThread,ordinaryThreads,mergeThreads,stampThread,threadRetained,openRelief};
+  R.StateBoard={hasPolicies:g=>list(g?._stateBoard?.[field]).length>0,match,stage,retained,ordinary,isThread,ordinaryThreads,mergeThreads,stampThread,threadRetained,openRelief};
 })(typeof window==='undefined'?globalThis:window);

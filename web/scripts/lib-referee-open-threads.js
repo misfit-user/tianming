@@ -1,10 +1,10 @@
 'use strict';
 const assert=require('node:assert/strict');
-const {configuredDayJudge}=require('./smoke-referee-turn-wire');
+const {configuredDayJudge,openNormalDesk}=require('./smoke-referee-turn-wire');
 const local=x=>x?.type==='referee-open-thread';
 const facts='甲州赈银60两已从太仓实拨',header='【伏笔簿·未结原赈运】';
 
-async function verify({c,mode,original,id,order,stock,open,desk,label,read,setJudge,observe,unexpected}){
+async function verify({c,mode,original,id,order,stock,open,desk,label,read,setJudge,observe,offlineAsset,checkOutward,unexpected}){
   const gm=()=>c.GM,n=original._aiMemory.at(-1)._refereeDayCloseout,old='旧卷普通伏笔，不受裁判留查替换。',
     markers=world=>(world._foreshadows||[]).filter(local),only=mode.endsWith('-receipt-only'),late=mode.endsWith('-late-private');
   assert(original._foreshadows.some(row=>row.text===old));
@@ -59,6 +59,47 @@ async function verify({c,mode,original,id,order,stock,open,desk,label,read,setJu
     const pair=await read();assert.deepEqual(pair[0].gameState,pair[1].gameState);
     assert.equal(pair[0].gameState.GM.clock.inferenceSeq,d);assert.equal(markers(pair[0].gameState.GM).length,1);
     assert(await c.SaveManager.loadFromSlot(0));assert.deepEqual(shape(),baseline);
+  }
+  if(mode.includes('-legacy-')){
+    const retry=mode.endsWith('-retry-private'),arrived=mode.endsWith('-delivered');
+    for(let d=4;d<=(arrived?31:4);d++)assert((await c.TM.Clock.stepDay(gm(),{silent:true,hasKey:false})).ok);
+    assert.equal(c.TM.Referee.PublicHistory.hasOpenReliefThreads(gm()),!arrived);
+    const originalPair=(await read()).slice(0,2),physicalShape=shape(),oldDesk=openNormalDesk(c),shots=[],other=[];
+    const sentinel='旧状态板仍走原推演';
+    gm()._stateBoard={turn:gm().turn-1,mood:sentinel};
+    c.P.ai={key:'fixture-only',url:'http://localhost/never-called',model:'gpt-4o-mini',stream_sc1:false};
+    Object.assign(c.P.conf,{agentModeEnabled:false,analysisDepth:'lite'});
+    c._runPreSubmitPartyClassCalibration=async()=>{};
+    c.__newui={game:{perspective:oldDesk.perspective}};
+    c.fetch=async(url,req)=>{
+      const asset=offlineAsset(url,req);if(asset)return asset;
+      if(!String(url).startsWith('http://localhost/never-called'))checkOutward(url);
+      else{
+        const wire=JSON.stringify(JSON.parse(req.body).messages);
+        if(wire.includes(sentinel)){
+          shots.push(wire);
+          if(retry&&shots.length===1){
+            gm().qijuHistory.find(row=>row._edictRef===id).accessPolicy='ruler';
+            return new Response('fixture retry',{status:503});
+          }
+        }else other.push(wire);
+      }
+      throw Object.assign(Error('stop after actual ordinary SC1 packet'),{name:'AbortError',code:'AI_ABORTED'});
+    };
+    await oldDesk.normalAdvance({court:false});
+    assert.equal(shots.length,retry?2:1,'only the original SC1 request and its ordinary retry');
+    assert(other.every(wire=>!wire.includes(header)&&!wire.includes('referee-open-thread')));
+    if(!arrived)assert.equal(other.length,3,'same three ordinary preparation calls as before optional native memory');
+    for(const [i,wire] of shots.entries()){
+      assert.equal(wire.split(header).length-1,!arrived&&i===0?1:0);
+      if(!arrived&&i===0){assert(wire.includes(facts));assert(wire.includes('不另立案、不重拨、不报到账'));}
+      assert(wire.includes(sentinel)&&wire.includes(old));
+      assert(!wire.includes('referee-open-thread')&&!wire.includes('_refereeDayCloseout'));
+    }
+    assert.deepEqual((await read()).slice(0,2),originalPair);
+    assert.deepEqual(shape(),physicalShape);
+    assert.equal(unexpected(),0);
+    return console.log('PASS actual ordinary SC1 reads only proven original outstanding relief',mode);
   }
   if(!late){
     for(let d=4;d<=30;d++)assert((await c.TM.Clock.stepDay(gm(),{silent:true,hasKey:false})).ok);

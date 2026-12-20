@@ -3556,50 +3556,8 @@
       ns.recordSc1FinalDiagnostics(_sc1Finalized.diagnostics);
       // Keep optional original recall out of the base, compression, diagnostics
       // and replay/continuation bodies. Prepare it afresh at each actual send.
-      var _recallWorld=GM,_recallRef=global.TM?.Referee;
-      var _schoolRecall=_recallWorld?._refereeMonthSchoolCarry?.schema===1;
-      var _civilRecall=_recallRef?.PublicHistory?.hasLegacyCivilRecall?.(_recallWorld);
-      var _prepareRecallWire=(_schoolRecall||_civilRecall) ? async function(body) {
-        async function bounded(prepare){
-          var timer;
-          try {
-            return await Promise.race([Promise.resolve().then(prepare),
-              new Promise(resolve=>{timer=setTimeout(()=>resolve(null),350);})]);
-          } catch (_) { return null; }
-          finally { clearTimeout(timer); }
-        }
-        try {
-          // Each optional note has bounded time and its own authoritative
-          // read before and after other async work. A missing one is not
-          // a transport failure, and the ordinary packet remains intact.
-          var readers=await Promise.all([
-            _schoolRecall?bounded(()=>_recallRef.ProjectProgress?.prepareLegacySchoolRecall?.(_recallWorld)):null,
-            _civilRecall?bounded(()=>_recallRef.PublicHistory?.prepareLegacyCivilRecall?.(_recallWorld)):null
-          ]);
-          if(!readers.some(Boolean))return null;
-          return function(){
-            try {
-              var i=body.messages.findIndex(m=>m?.role==='user'&&typeof m.content==='string');
-              if(i<0)return null;
-              var original=body.messages[i].content,anchor='=== state_board 结束 ===';
-              var at=original.indexOf(anchor),included=[],payload=null;
-              at=at<0?0:at+anchor.length;
-              // A new optional note must not displace the original school
-              // recall, any base text, or reserved output. Check each note.
-              for(var read of readers){
-                var note;
-                try{note=typeof read==='function'?read():null;}catch(_){continue;}
-                if(!note)continue;
-                var next=included.concat(note),messages=body.messages.slice();
-                messages[i]={...messages[i],content:original.slice(0,at)+'\n'+next.join('\n')+'\n'+original.slice(at)};
-                var candidate={...body,messages};
-                if(ns.measureSc1Request(candidate,_sc1FinalBudgetOptions).ok){included=next;payload=JSON.stringify(candidate);}
-              }
-              return payload;
-            } catch (_) { return null; }
-          };
-        } catch (_) { return null; }
-      }:null;
+      var _prepareRecallWire=global.TM?.Referee?.PublicHistory?.ordinaryRecallWire?.(GM,
+        candidate=>ns.measureSc1Request(candidate,_sc1FinalBudgetOptions).ok);
       var _sc1OrdinaryOptions=function(label){
         var options=ns.sc1ProductionCallOptions(label,_sc1OverflowReducer);
         if(_prepareRecallWire)options._prepareSc1RecallWire=_prepareRecallWire;

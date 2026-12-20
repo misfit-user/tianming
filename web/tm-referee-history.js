@@ -429,7 +429,8 @@
       timeline:parent.timeline,turn,actor,today,day,sequence,month,proofs,recallSequence:prior,stateBoard},current);
     if(!ok||!current())return null;
     const header=stateBoard?'【朝堂状态板·仍有效原政策】':previousOnly?'【前窗已核民生·仅作前情】':'【原档已核民生·只读】';
-    return ()=>current()?header+view.map(x=>x.text).join(' ')+' 这些原政策仍在效，不是本次新指令，不另登记或记为今日新办。':'';
+    const read=()=>current()?header+view.map(x=>x.text).join(' ')+' 这些原政策仍在效，不是本次新指令，不另登记或记为今日新办。':'';
+    return Object.assign(read,{sequences:Object.freeze(view.map(x=>x.sequence))});
   }
   const nativeDayIndex=(g,sequence)=>n=>n?.id==='referee-day-closeout:'+sequence||
     n?._refereeDayCloseout?.campaign===g?._campaignId&&n?._refereeDayCloseout?.sequence===sequence;
@@ -596,6 +597,54 @@
     return ()=>{
       const facts=current()?read(g,sequence).filter(r=>approved.includes(r.proof)).map(r=>r.text):[];
       return facts.length?header+facts.join(' ')+ending:'';
+    };
+  }
+  // The original ordinary SC1 body is the fallback on time, proof or budget
+  // failure. Never leave optional facts in compression, diagnostics, or retry
+  // bodies: prepare each source against the actual original at each send.
+  function ordinaryRecallWire(g,fits){
+    const available=check=>{try{return !!check();}catch(_){return false;}},
+      school=g?._refereeMonthSchoolCarry?.schema===1,civil=available(()=>hasLegacyCivilRecall(g)),
+      board=civil&&available(()=>R.StateBoard?.hasPolicies(g)),thread=available(()=>hasOpenReliefThreads(g));
+    if(!school&&!civil&&!thread)return null;
+    async function bounded(prepare){
+      let timer;
+      try{return await Promise.race([Promise.resolve().then(prepare),
+        new Promise(resolve=>{timer=setTimeout(()=>resolve(null),350);})]);}
+      catch(_){return null;}
+      finally{clearTimeout(timer);}
+    }
+    return async body=>{
+      const [schoolRead,boardRead,civilRead,threadRead]=await Promise.all([
+        school?bounded(()=>R.ProjectProgress?.prepareLegacySchoolRecall?.(g)):null,
+        board?bounded(()=>prepareLegacyCivilRecall(g,false,true)):null,
+        civil?bounded(()=>prepareLegacyCivilRecall(g)):null,
+        thread?bounded(()=>prepareOpenReliefThreads(g)):null
+      ]);
+      if(!schoolRead&&!boardRead&&!civilRead&&!threadRead)return null;
+      return ()=>{
+        try{
+          const i=body.messages.findIndex(m=>m?.role==='user'&&typeof m.content==='string');
+          if(i<0)return null;
+          const original=body.messages[i].content,anchor='=== state_board 结束 ===',position=original.indexOf(anchor),
+            at=position<0?0:position+anchor.length;
+          let included=[],payload=null;
+          // Never let a labelled board note replace additional valid
+          // ordinary policies. Prefer it only when it covers the same lane.
+          const boardCovers=civilRead?.sequences.every(s=>boardRead?.sequences.includes(s))!==false;
+          const policies=boardCovers?[boardRead,civilRead]:[civilRead,boardRead];
+          for(const readers of [[schoolRead],policies,[threadRead]])for(const read of readers){
+            let note;
+            try{note=typeof read==='function'?read():null;}catch(_){continue;}
+            if(!note)continue;
+            const next=included.concat(note),messages=body.messages.slice();
+            messages[i]={...messages[i],content:original.slice(0,at)+'\n'+next.join('\n')+'\n'+original.slice(at)};
+            const candidate={...body,messages};
+            if(fits(candidate)){included=next;payload=JSON.stringify(candidate);break;}
+          }
+          return payload;
+        }catch(_){return null;}
+      };
     };
   }
   function stripNativeCivilAnnalProofs(g){
@@ -1228,6 +1277,6 @@
       global.TM.PoliticalActions?.hasRefereeCustody(p))out.add(p.sourceId+':0');
     return out;
   }
-  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,stripNativeAnnalProofs,hasConfiguredQuotaAudit,withdrawConfiguredQuotaAudits,isCourierReply,isCourierReplyCue,restrictedActions,privateAnnal,stagePersonal,personalRetained,readPersonal,sourceIsUnrestricted,stageNativeCivilAnnal,nativeCivilAnnalRetained,readNativeCivilAnnals,stageNativeOfficeAnnal,retainedNativeOfficeAnnal,readNativeOfficeAnnals,hasLegacyCivilRecall,legacyCivilArchiveProof,prepareLegacyCivilRecall,hasNativeMonthRecap,nativeMonthRecapRows,fileNativeDayBody,nativeDayBodyRetained,readNativeDayBodies,prepareNativeMonthRecap,hasPendingReliefRecap,preparePendingReliefRecap,hasOpenReliefThreads,prepareOpenReliefThreads,collectNativeSalary,nativeSalaryOffer,stageNativeSalary,retainedNativeSalary,readNativeSalaryAnnals,collectNativeCentralMonth,nativeCentralOffer,stageNativeCentralMonth,retainedNativeCentralMonth,readNativeCentralMonths,collectNativeLandLevy,readNativeLandLevy,collectNativeMintMonth,captureNativeMintCredit,nativeMintOffer,
+  R.PublicHistory={text,title,tag,copyTag,publicTurn,cleanIncoming,blockedYear,portableWorld,stripNativeAnnalProofs,hasConfiguredQuotaAudit,withdrawConfiguredQuotaAudits,isCourierReply,isCourierReplyCue,restrictedActions,privateAnnal,stagePersonal,personalRetained,readPersonal,sourceIsUnrestricted,stageNativeCivilAnnal,nativeCivilAnnalRetained,readNativeCivilAnnals,stageNativeOfficeAnnal,retainedNativeOfficeAnnal,readNativeOfficeAnnals,hasLegacyCivilRecall,legacyCivilArchiveProof,prepareLegacyCivilRecall,hasNativeMonthRecap,nativeMonthRecapRows,fileNativeDayBody,nativeDayBodyRetained,readNativeDayBodies,prepareNativeMonthRecap,hasPendingReliefRecap,preparePendingReliefRecap,hasOpenReliefThreads,prepareOpenReliefThreads,ordinaryRecallWire,collectNativeSalary,nativeSalaryOffer,stageNativeSalary,retainedNativeSalary,readNativeSalaryAnnals,collectNativeCentralMonth,nativeCentralOffer,stageNativeCentralMonth,retainedNativeCentralMonth,readNativeCentralMonths,collectNativeLandLevy,readNativeLandLevy,collectNativeMintMonth,captureNativeMintCredit,nativeMintOffer,
     stageNativeMintMonth,retainedNativeMintMonth,readNativeMintMonths};
 })(typeof window!=='undefined'?window:globalThis);

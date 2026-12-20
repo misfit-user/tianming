@@ -1,5 +1,5 @@
 import { openRehearsalTurn } from './referee-rehearsal.js';
-import { openConfiguredTurn } from './referee-configured.js';
+import { openConfiguredTurn, openLocalMeetingTurn } from './referee-configured.js';
 // 书案：俯看案面。顶栏一条账簿、四品读数、时间件与推演；左列案前诸人、舆图签、邸报刻本；右列瓦当书目；
 // 案底五渠道漆牌（令、批、书、见、行）与本档的印；案上器物各系牙牌。点案上绢图俯身入图（立体青绿舆图）。
 // 案上陈设、名目、读数、舆图视野一律从身份档取（ui/model/identity.js）：同一副骨架，看书案就知道你是谁。
@@ -129,6 +129,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   tiao(time.querySelector('.date'), dateNote);
   tiao(li, dateNote);
   const inferNote = () => {
+    if(!per.previewing&&game.dailyMeeting?.pending())return {title:'现场待答',text:'按已到场的原约见亲自作答，无需连接 AI。'};
     const cs = game.clock.state();
     if (!cs.enabled) return { title: '推演', text: '交出本期所拟，推演天下之变。' };
     const sc = cs.inferenceScale || {};
@@ -881,7 +882,8 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     time.update({
       era: eraText, year: date.year, month: date.month, day: date.day,
       speed: cs.speed, speedEnabled: cs.enabled && !per.previewing,
-      settling: date.busy, monthlySettling: cs.settling
+      settling: date.busy, monthlySettling: cs.settling,
+      label: !per.previewing&&game.dailyMeeting?.pending()?'现场待答':'推演'
     });
     li.update({ era: eraText, year: date.year, month: date.month, day: date.day, term: date.term, phenology: date.phenology });
     return date;
@@ -919,7 +921,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
         const first = Array.isArray(r.items) && r.items[0];
         return first ? `「${first.title || '要事'}」已到，时钟已暂停` : '要事到达，时钟已暂停';
       }
-      return '现场约见待答，时钟已暂停';
+      return game.dailyMeeting?.pending()?'现场约见待答，时钟已暂停。点「现场待答」处理原件，无需密钥。':'现场约见待答，时钟已暂停';
     }
     if (r.kind === 'deadline') {
       const first = Array.isArray(r.detail) && r.detail[0];
@@ -1286,6 +1288,8 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     if (readOnly()) return;
     if (openRehearsalTurn(game,refresh,()=>{ if (!readOnly()) issues.open(); },
       idx=>{ if (!readOnly()) annals(idx); },()=>{ if (!readOnly()) issues.open(); })) return;
+    const meeting=game.dailyMeeting?.offer();
+    if(meeting&&openLocalMeetingTurn(meeting,refresh))return;
     const d = game.select.date();
     const cs = game.clock.state();
     const t = prof.ling;

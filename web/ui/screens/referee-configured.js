@@ -3,29 +3,47 @@ import { h } from '../core/dom.js';
 import { bus } from '../core/bus.js';
 import { juan } from '../kit/index.js';
 
+function meetingChoices(meeting,maySubmit,submitted){
+  if(!meeting)return null;
+  const status=h('p',{role:'status'});
+  return h('div',h('h3','现场交流'),h('p',[meeting.place,meeting.other,meeting.topic].filter(Boolean).join(' · ')),
+    meeting.question?h('p',meeting.question):null,
+    meeting.heard?h('p','对方现场所言：'+meeting.heard):null,
+    meeting.choices.map(choice=>h('button',{type:'button',onclick:()=>{
+      if(!maySubmit())return;
+      if(!meeting.submit(choice.value)){
+        status.textContent='现场原案已经变化或不可办理，请合卷后重新核对。';
+        return;
+      }
+      submitted();
+    }},choice.label)),
+    status);
+}
+
+export function openLocalMeetingTurn(offer,refresh=()=>{}){
+  if(!offer?.current()||!offer.meeting)return false;
+  const content=meetingChoices(offer.meeting,()=>!sheet.closing&&offer.current(),()=>{
+    sheet.close('meeting-choice');
+    bus.emit('game:changed',{what:'daily-meeting'});
+    bus.emit('kernel:toast',{text:'现场答复已记。当日未推进，日钟仍暂停，可自行续行。'});
+    refresh();
+  });
+  const sheet=juan({title:'现场待答',note:'原约见 · 当日办理',width:'32rem',content,
+    actions:[{label:'合卷',onclick:({close})=>close('cancel')}]});
+  return true;
+}
+
 export function openConfiguredTurn(game,offer,refresh=()=>{},openDeviceSetup,openPolitics){
   if(!offer?.current())return false;
   let confirmed=false,progress=null,controller=null,stop=false,unsub=[];
   const done=()=>unsub.splice(0).forEach(off=>off());
   const ready=offer.ready===true;
-  const meeting=offer.meetingChoice?.();
-  const meetingStatus=meeting?h('p', { role:'status' }):null;
-  const meetingOptions=meeting?h('div',
-    h('h3','现场交流'), h('p',[meeting.place,meeting.other,meeting.topic].filter(Boolean).join(' · ')),
-    meeting.question?h('p',meeting.question):null,
-    meeting.heard?h('p','对方现场所言：'+meeting.heard):null,
-    meeting.choices.map(choice=>h('button',{type:'button',onclick:()=>{
-      if(sheet.closing||!offer.current())return;
-      if(!meeting.submit(choice.value)){
-        meetingStatus.textContent='现场原案已经变化或不可办理，请合卷后重新核对。';
-        return;
-      }
-      sheet.close('meeting-choice');
-      bus.emit('game:changed',{what:'daily-meeting'});
-      bus.emit('kernel:toast',{text:'现场发言已提交。仍未开始裁判；要推演请重新打开确认卷。'});
-      refresh();
-    }},choice.label)),
-    meetingStatus):null;
+  const meetingOptions=meetingChoices(offer.meetingChoice?.(),()=>!sheet.closing&&offer.current(),()=>{
+    sheet.close('meeting-choice');
+    bus.emit('game:changed',{what:'daily-meeting'});
+    bus.emit('kernel:toast',{text:'现场发言已提交。仍未开始裁判；要推演请重新打开确认卷。'});
+    refresh();
+  });
   const limits=Array.isArray(offer.wireLimits)?offer.wireLimits:[];
   let wireLimit=offer.defaultWireLimit,worldMeasures=false,gameAppointment=false,quotaJudgement=false;
   const measureOption=ready&&offer.mayRegisterMeasure?h('label',

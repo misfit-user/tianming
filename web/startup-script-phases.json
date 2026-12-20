@@ -8969,6 +8969,7 @@
         "_cyGetRank",
         "_cyInterjectRespond",
         "_cyInterjectScope",
+        "_cyMountHost",
         "_cyPositionHolders",
         "_cyRankLabelFromLevel",
         "_cyRankLabels",

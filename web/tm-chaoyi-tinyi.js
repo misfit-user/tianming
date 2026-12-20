@@ -154,7 +154,7 @@ function _ty2_openSetup() {
   html += '<button class="bt" onclick="_ty2_cancelSetup()">取消</button>';
   html += '</div></div>';
   bg.innerHTML = html;
-  document.body.appendChild(bg);
+  _cyMountHost(bg);
 
   // 类型选择联动显示自定义输入
   bg.querySelectorAll('input[name="ty2-type"]').forEach(function(r) {

@@ -114,9 +114,13 @@ function render(c,turn=4){return c._composeShijiHtml({turn,shiluText:'上命核�
  {
   const c=fixture(),i=register(c),O=c.TM.EdictOutcomes;O.receive(c.GM,report(c,i),i,4,[]);c.GM.turn=5;c.GM.shijiHistory=[{turn:4,html:render(c)}];
   const source=fs.readFileSync(path.join(WEB,'tm-endturn-ai-helpers.js'),'utf8'),ast=acorn.parse(source,{ecmaVersion:'latest'}),node=ast.body.find(n=>n.type==='FunctionDeclaration'&&n.id.name==='aiEdictEfficacyAudit');ok(node,'actual audit entry found');vm.runInContext(source.slice(node.start,node.end),c);
+  const entries=[];c.TM.Chronicle={record:row=>entries.push(row)};
   let resolve;c.callAISmart=()=>new Promise(r=>resolve=r);const p=c.aiEdictEfficacyAudit({shizhengji:'有司奉命查勘。'},i);ok(resolve,'offline audit is in flight');c.GM.turn=6;
   resolve(JSON.stringify({reports:[{content:'真实异步回听',status:'partial'}],overallEfficacy:50}));await p;
   eq(c.GM._edictEfficacyReport.turn,4,'async function retains original resolution turn');ok(c.GM.shijiHistory[0].html.includes('真实异步回听'),'actual async completion updates original archived section');
+  eq(entries.length,1,'official audit writes one chronicle record');
+  eq(entries[0].turn,4,'archive uses the original turn even after the clock advances');
+  ok(/^第4回合 1 条诏令/.test(entries[0].text),'new stored audit uses an absolute turn label');
   const followup=ast.body.find(n=>n.type==='FunctionDeclaration'&&n.id.name==='buildEdictEfficacyFollowUp');vm.runInContext(source.slice(followup.start,followup.end),c);ok(c.buildEdictEfficacyFollowUp().includes('上回合御批回听'),'next turn reads the committed report through its real helper');
  }
  console.log('[smoke-edict-outcomes] PASS '+checks+' assertions');

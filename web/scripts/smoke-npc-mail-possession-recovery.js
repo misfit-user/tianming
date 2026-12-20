@@ -95,6 +95,61 @@ function exactMemoryMirrorAndMailBoundary() {
 }
 
 
+function playerLetterReceipt(withNamesake) {
+  const c = fixture();
+  c.console = { ...console, log() {}, warn() {} };
+  ['tm-ai-infra.js','tm-change-queue.js','tm-indices.js','tm-hongyan-office.js','tm-player-possess.js'].forEach(c.load);
+  c._$ = () => null;
+  c.toast = () => {};
+  c.P.ai.key = '';
+  const player = c.actor('player-sender', '写信人', { isPlayer:true });
+  c.GM.playerCharacterId = player.id;
+  c.GM.playerInfo = { characterId:player.id, characterName:player.name };
+  const recipient = c.actor('player-letter-recipient', '异地收信人', { location:'吴州' });
+  const content = '请回信告知仓册页数';
+  let day = 30;
+  c.getCurrentGameDay = () => day;
+  function settle() {
+    const step = c.SettlementPipeline.runBySchedule('perturn', { turn:c.GM.turn }).find(s => s.id === 'letters');
+    assert.equal(step?.ok, true, step?.error || 'registered letters settlement must run');
+  }
+
+  c.sendLetter({ targets:[recipient.name], content, letterType:'personal' });
+  assert.equal(c.GM.letters.length, 1, 'normal composer posts exactly one letter');
+  const letter = c.GM.letters[0];
+  assert.equal(letter.fromId, player.id);
+  assert.equal(letter.toId, recipient.id);
+  // The letter retains its original destination even if the name index changes while it travels.
+  const namesake = withNamesake && c.actor('player-letter-namesake', recipient.name, { location:'蜀州' });
+  if (namesake) {
+    c.buildIndices();
+    assert.equal(c.findCharByName(recipient.name), namesake, 'fixture must make a name lookup pick the other person');
+  }
+  const records = ch => (ch?._memory || []).filter(m => m.event.includes(content));
+  day = letter._deliveryDay - 1;
+  settle();
+  assert.equal(letter.status, 'traveling');
+  assert.equal(records(player).length, 1, 'the sender already has their own dispatch memory');
+  assert.equal(records(recipient).length, 0, 'recipient cannot remember a letter that has not arrived');
+  assert.equal(records(namesake).length, 0);
+
+  day = letter._deliveryDay;
+  c.GM.turn++;
+  settle();
+  assert.equal(letter.status, 'replying');
+  assert.equal(records(recipient).length, 1, 'arrival belongs to the recipient ID, not a name match');
+  assert.equal(records(namesake).length, 0, 'receipt must not be written to the namesake');
+  assert.equal(records(player).length, 1, 'receipt must not mirror a second memory to the sender');
+  const receipt = records(recipient)[0];
+  assert.equal(receipt.actorId, recipient.id);
+  assert.equal(receipt.who, player.name);
+  assert.equal(receipt.emotion, '喜');
+  assert.equal(receipt.credibility, 100);
+  assert.equal(recipient._impressions[player.name].favor, 4, 'receiving a personal letter still changes the recipient’s impression of the sender');
+  settle();
+  assert.equal(records(recipient).length, 1, 'repeated settlement does not record the same arrival twice');
+}
+
 function deliver() {
   const { c, old, player, sender } = setup();
   for (const person of [old, player]) {
@@ -123,6 +178,8 @@ for (const [label, test] of [
   ['NPC mail and petition memory follow the exact sender; explicit addressee follows possession', sendAndPetition],
   ['Saved ID-only queue and recovery retain sender; bad/ambiguous identity writes no memory', savedQueues],
   ['Exact mirrored memory belongs to the other person and mail is private before delivery', exactMemoryMirrorAndMailBoundary],
+  ['Ordinary player mail gives no mirrored receipt to the sender', () => playerLetterReceipt(false)],
+  ['Ordinary player mail receipt follows the persisted recipient ID after a namesake appears', () => playerLetterReceipt(true)],
   ['NPC plan delivery and replies use the currently possessed character', deliver]
 ]) {
   try { test(); console.log('PASS ' + label); }

@@ -63,10 +63,14 @@ export const jurisdictions = (sc, idx) => M().jurisdictions(sc, idx);
 export const circuitOptions = (sc, idx, cell, j) => M().circuitOptions(sc, idx, cell, j);
 export const canDraw = (sc) => M().canDraw(sc);
 export const canReshape = (sc) => M().canReshape(sc);
+// 绘地途中试一试：这一圈点眼下收笔，能不能在这幅图上成一块地。回 '' 或引擎说的缘故；什么也不写
+export function ringProblem(idx, points) {
+  try { M().shape.makePolygon(idx.map, points); return ''; } catch (err) { return String((err && err.message) || err); }
+}
 
 // ---------- 画幅 ----------
-// api：{ choose(cell), hover(cell, xy), disabled(), titleScenario(), zoomed(k, fitted, flying), notice(text, bad), point(from, to) }
-// 回 { set(idx, scene, refit), zoom, flyTier, fit, pan, repaint, readCamera, restoreCamera, realmPaint, selection, dispose … }
+// api：{ choose(cell), hover(cell, xy), disabled(), titleScenario(), zoomed(k, fitted, flying), notice(text, bad), point(from, to), addCorner(xy) }
+// 回 { set(idx, scene, refit), zoom, flyTier, fit, pan, nudge, clearPoint, repaint, readCamera, restoreCamera, realmPaint, selection, hasShape, dispose … }
 export const createView = (canvas, api) => V().create(canvas, api);
 export const terrainKey = (name) => V().terrainKey(name);
 export const ownershipKey = (color, key) => V().ownershipKey(color, key);

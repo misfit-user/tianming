@@ -58,6 +58,7 @@ function undoOp(root, op) {
     const host = hostOf(root, segs, '撤销');
     const key = segs[segs.length - 1];
     if (op.had) host[key] = op.before;
+    else if (Array.isArray(host) && key === host.length - 1) host.length = key;   // 列尾添的那项：列缩回去，不留空位
     else delete host[key];
   } else if (op.t === 'del') {
     const host = hostOf(root, segs, '撤销');

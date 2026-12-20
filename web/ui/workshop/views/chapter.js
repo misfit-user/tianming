@@ -2,6 +2,7 @@
 // 编辑处按值的形分派：成列的条目走名录与详情，区划走树，长文走笺，配置走账册，太大的给摘要与原文。
 import { h } from '../../core/dom.js';
 import { chapterById, chapterKeys, topTitle, topNote, contextOf, entityNoun, surfaceOf, blankValue, shapeOf, pathLabel } from '../model/catalog.js';
+import { blankMap } from '../atlas/sketch.js';
 import { describe, variableKindLabel } from '../model/dialect.js';
 import { FIELD_SURFACES } from '../../adapter/workshop-fields.js';
 import { fieldRow, rawEditor, addFieldControl, sizeOf, BIG_CHARS, chipsEditor, originId } from './fields.js';
@@ -84,13 +85,20 @@ function briefPane(ctx, chapterId, keys) {
     keys.map((k) => fieldRow(base, [k], k, sc[k], { label: topTitle(k), note: topNote(k) })));
 }
 
-// 尚缺：运行时会读、这份剧本没有的字段，一条一条可补
+// 尚缺：运行时会读、这份剧本没有的字段，一条一条可补。
+// 两份地图都没有州县时，「地图配置」补的是一张舆图认得的白纸，补上就摊开舆图、在图上绘地
 function missingPane(ctx, chapterId, keys) {
+  const sc = ctx.doc.scenario;
+  const atlasStart = (k) => k === 'map' && ctx.atlas && !(isPlain(sc.mapData) && Array.isArray(sc.mapData.regions));
   const rows = keys.map((k) => {
     const s = surfaceOf(k);
+    const atlas = atlasStart(k);
+    const value = atlas ? blankMap() : blankValue(k);
     return h('div.ws-f', h('label', topTitle(k), h('code', k)),
-      h('div.ws-v', h('p.ws-hint', { style: { margin: '.25rem 0 0', fontSize: 'var(--fs-2)', lineHeight: 1.8 } }, topNote(k) || '这份剧本没有这一项。', s && s.panel ? '（运行时：' + s.panel + '）' : '')),
-      h('button.ws-pb.zhu', { type: 'button', style: { alignSelf: 'center' }, onclick: () => { ctx.doc.set([k], blankValue(k), '补上「' + topTitle(k) + '」'); ctx.ui.key.set(chapterId, isBrief(k, blankValue(k)) ? BRIEF : k); } }, '补上'));
+      h('div.ws-v', h('p.ws-hint', { style: { margin: '.25rem 0 0', fontSize: 'var(--fs-2)', lineHeight: 1.8 } }, topNote(k) || '这份剧本没有这一项。', s && s.panel ? '（运行时：' + s.panel + '）' : '',
+        atlas ? '补上就摊开舆图：在图上铺起始图，或一块一块绘地。' : '')),
+      // 先记下要开的页，再写稿：写稿当即重画这一章
+      h('button.ws-pb.zhu', { type: 'button', style: { alignSelf: 'center' }, onclick: () => { ctx.ui.key.set(chapterId, isBrief(k, value) ? BRIEF : k); ctx.doc.set([k], value, atlas ? '铺开舆图' : '补上「' + topTitle(k) + '」'); } }, atlas ? '铺开舆图' : '补上'));
   });
   return h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + chapterId + '#missing' } },
     h('p.ws-keynote', '运行时会读、这份剧本没有的字段。缺着不一定出错（多有缺省），补上后照它的形给一个空值，再填。'), rows);

@@ -144,6 +144,14 @@ const readScenario = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, 'scena
     check(J(doc3.scenario.list) === '[1,2]', '路径清单删同一列末两项：删的正是 3、4：' + J(doc3.scenario.list));
     doc3.undo();
     check(J(doc3.scenario.list) === '[1,2,3,4]', '撤回：四项复原');
+    // 清单在列尾添项（绘地新设一道、新添一处）：撤回要把列缩回去——留个空位，读图时 new Map 当场出错
+    const doc4 = createDoc({ id: 'y', list: [1] });
+    doc4.applyPaths({ id: 'y', list: [1, 2, 3] }, [['list', 1], ['list', 2]], '添两项');
+    check(J(doc4.scenario.list) === '[1,2,3]', '路径清单在列尾添两项');
+    doc4.undo();
+    check(doc4.scenario.list.length === 1, '撤回列尾添项：列缩回一项，不留空位（长 ' + doc4.scenario.list.length + '）');
+    doc4.redo();
+    check(J(doc4.scenario.list) === '[1,2,3]', '重做：两项又添上');
 
     // ———— 分章：与盘点脚本同一份分法 ————
     const inv = require(path.join(WEB, 'scripts', 'editor-reset-inventory.js'));

@@ -5,6 +5,8 @@
 //   空白卷上绘两块地、分设、并入、撤除（清单里整块重写与逐项写混着）→ 每一步都与新稿逐字相同，一路撤到底回空白卷。
 // 舆图章的选区与检索（web/ui/workshop/atlas/pick.js）对改过的稿子重新索引：
 //   易主后选区跟着州县换到新的一方；改名后用旧名检索仍找得到它；州县撤除后选区退到它原先的道。
+// 起始图（web/ui/workshop/atlas/sketch.js）：铺开的白纸引擎认得出可以绘地；五个势力各铺一块，
+//   州县名取都城（撞名、缺名、与势力名相混的改叫「某某治所」），相邻的共界接壤、体检无误；分设出的新块可并回原块。
 // 工作本是 ES 模块：拷进临时目录（目录标成 ES 模块）再 import。
 'use strict';
 const fs = require('fs');
@@ -26,12 +28,13 @@ const J = (v) => JSON.stringify(v);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-ws-atlas-'));
   try {
     fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
-    for (const rel of ['ui/workshop/model/path.js', 'ui/workshop/model/doc.js', 'ui/workshop/atlas/pick.js']) {
+    for (const rel of ['ui/workshop/model/path.js', 'ui/workshop/model/doc.js', 'ui/workshop/atlas/pick.js', 'ui/workshop/atlas/sketch.js']) {
       fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
       fs.copyFileSync(path.join(WEB, rel), path.join(dir, rel));
     }
     const { createDoc } = await import(pathToFileURL(path.join(dir, 'ui/workshop/model/doc.js')).href);
     const { relocate, search } = await import(pathToFileURL(path.join(dir, 'ui/workshop/atlas/pick.js')).href);
+    const sketch = await import(pathToFileURL(path.join(dir, 'ui/workshop/atlas/sketch.js')).href);
     const commit = (doc, edit) => {
       const p = M.plan(doc.scenario, edit);
       doc.applyPaths(p.next, p.paths, '舆图：' + p.detail);
@@ -84,6 +87,39 @@ const J = (v) => JSON.stringify(v);
     check(d.editCount() === 5, '五条命令五笔：' + d.editCount());
     while (d.canUndo()) d.undo();
     check(J(d.scenario) === J(blank), '一路撤到底：回到空白卷');
+
+    // ———— 白纸上铺起始图 ————
+    const factions = [
+      { id: 'a', name: '北朝', color: '#983827', capital: '平城' },
+      { id: 'b', name: '南朝', color: '#3f6f8f', capital: '建康' },
+      { id: 'c', name: '西凉', color: '#9a7a2a', capital: '建康' },
+      { id: 'd', name: '北燕', color: '#5a7f4a' },
+      { id: 'e', name: '吐谷浑', color: '#6b4c8a', capital: '北朝' }
+    ];
+    check(M.canDraw({ id: 'paper', factions, map: sketch.blankMap() }) && !M.canDraw({ id: 'paper', factions, map: {} }),
+      '铺开的白纸引擎认得出可以绘地（光一个空对象不行）');
+    const sd = createDoc(JSON.parse(J({ id: 'seed-smoke', factions, map: sketch.blankMap() })));
+    const seed = sketch.seedPlan(M.index(sd.scenario));
+    check(!seed.why && seed.operations.length === factions.length, '五个势力，起始图五笔绘地：' + (seed.why || seed.operations.length));
+    commit(sd, { kind: 'atlasBatch', origin: 'manual', operations: seed.operations });
+    check(sd.editCount() === 1, '成批的绘地记作一笔');
+    const seeded = M.index(sd.scenario);
+    const nameOf = (id) => (seeded.realms.get(id).cells.map((c) => c.label).join('、'));
+    check(J(factions.map((f) => nameOf(f.id))) === J(['平城', '建康', '西凉治所', '北燕治所', '吐谷浑治所']),
+      '各方一块，名取都城，撞名缺名的叫治所：' + factions.map((f) => nameOf(f.id)).join(' / '));
+    const lonely = seeded.cells.filter((c) => !(c.r.neighbors || []).length).map((c) => c.label);
+    check(!lonely.length, '每块都与邻块共界接壤' + (lonely.length ? '：孤悬 ' + lonely.join('、') : ''));
+    const report = M.audit(sd.scenario);
+    check(report.ok && !report.problems.length, '体检无误：' + J(report.problems.slice(0, 2)));
+    check(!!sketch.seedPlan(seeded).why, '图上有了州县，不再铺起始图');
+    const pingcheng = seeded.realms.get('a').cells[0];
+    const sp = commit(sd, { kind: 'split', id: pingcheng.id, name: '新分' });
+    const after = M.index(sd.scenario);
+    const fresh = after.byId.get(sp.id)[0];
+    const into = sketch.mergeTargets(after, fresh).map((c) => c.label);
+    check(J(into) === J([pingcheng.label]), '分设出的「' + fresh.label + '」只可并回同属一方的「' + pingcheng.label + '」：' + into.join('、'));
+    check(sketch.circuitChoices(after, 'a').some((s) => s.id === pingcheng.slice.id) && !sketch.circuitChoices(after, 'a').some((s) => s.realm.key !== 'a'),
+      '隶属可选的只是本方的道');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

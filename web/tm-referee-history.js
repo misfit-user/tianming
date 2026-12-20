@@ -392,7 +392,7 @@
          a.matter!=='p/'+a.turn+'/office/day-civil'||!a.timeline||a.timeline!==g._timelineId&&!native||
          tags.filter(q=>q._nativeDayOfficeAnnal.sequence===a.sequence).length!==1||
          !civilCloseout(g,a)&&(noteExists||!native))return [];
-      const fact=global._offCivilAppointmentAnnalBasis?.(g,a);
+      const fact=global._offCivilAppointmentAnnalBasis?.(g,a,true);
       return fact?[{id:'native-civil-office:'+a.tracker,day:a.day,turn:a.turn,text:fact.text}]:[];
     }).sort((a,b)=>b.day-a.day).slice(0,20);
   }
@@ -569,7 +569,7 @@
     return refs.length&&order.length===refs.length&&new Set(order).size===order.length&&
       order.every(id=>typeof id==='string'&&refs.some(({source})=>source.receipt===id))?{refs,recipe}:null;
   }
-  function nativeFolioSources(g,note,refs){
+  function nativeFolioSources(g,note,refs,archived=false){
     const source=note.memo,kind=source.kind;
     if(nativeCivilKind(kind)){
       const choices=Object.keys(dayCivilLanes).flatMap(k=>nativeCivilItems(g,k)
@@ -586,7 +586,7 @@
       if(a?.schema!==1||a.tracker!==t.id||!a.incumbent||!a.name||a.timeline!==source.timeline||
          a.kind!==kind||a.receipt!==source.receipt||a.matter!==source.matter||
          a.day!==note.day||a.turn!==note.turn)return [];
-      const historical=global._offCivilAppointmentAnnalBasis?.(g,a);
+      const historical=global._offCivilAppointmentAnnalBasis?.(g,a,archived);
       return historical?[{kind,source,text:historical.text}]:[];
     }
     if(kind!=='exam-quota')return nativeMonthSources(g,note,refs);
@@ -654,7 +654,7 @@
       const note=archivedDayNote(g,sequence,book),material=nativeMonthComposition(note);
       if(!material)return [];
       const {refs,recipe}=material,order=recipe.order;
-      const facts=new Map(nativeFolioSources(g,note,refs).map(row=>[row.source.receipt,row]));
+      const facts=new Map(nativeFolioSources(g,note,refs,true).map(row=>[row.source.receipt,row]));
       const body=order.flatMap(id=>{
         const r=facts.get(id);
         if(!r)return [];

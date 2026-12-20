@@ -2272,7 +2272,8 @@ async function run(mode){
    characters:[{id:'player',name:'本位',isPlayer:true,faction:'甲方',factionId:'fa',alive:true},
      ...((mixedTax||mode.startsWith('rejection-day-')||mode.startsWith('appoint-day-'))?[{id:'day-memorial-author',name:'本地陈疏者',faction:'甲方',
        factionId:'fa',alive:true,loyalty:60,stress:5}]:[]),...(gameOffice?.roster??[])],
-   factions:[{id:'fa',name:'甲方',isPlayer:true,leader:'本位',leaderId:'player'}],
+   factions:[{id:'fa',name:'甲方',isPlayer:true,leader:'本位',leaderId:'player'},
+     ...(mode==='appoint-day-allegiance-positive'?[{id:'fb-office-transfer',name:'乙方',isPlayer:false}]:[])],
    ...(gameOffice?{officeTree:gameOffice.offices(),publicTreasuryConfig:{schema:'tm-public-treasury/2',accounts:[
      {id:'guoku',kind:'physical',factionId:'fa',source:{kind:'guoku',id:'guoku'}}]}}:{}),
    ...(mode.startsWith('diplomatic-native-')?diplomaticNativePocket(mode):{}),...(salary||{}),...(central||{}),...(song||{}),...(officialTax||{}),...(mint||{}),...(journey||{}),...(privateDelivery||{})});
@@ -5500,6 +5501,28 @@ async function run(mode){
    judge=configuredDayJudge(c,1,2,'',1);await desk.click(page,label);assert.ifError(fixtureError);
    assert.equal(incumbent(c.GM).loyalty,loyalty+3);assert.equal(tracker(c.GM).outcomes.length,1);
    assert.deepEqual(clocks((await read())[0]),[1,2,2,2]);
+   if(mode==='appoint-day-allegiance-positive'){
+     while(c.GM.turn===1){
+       const tick=await K.stepDay(c.GM,{silent:true,hasKey:false});assert(tick.ok,JSON.stringify(tick));
+     }
+     const active=c.GM,named=incumbent(active),counts=()=>[annals().length,annals.folios().length];
+     assert.equal(active.turn,2);assert.equal(T.now(active),30);assert.deepEqual(counts(),[1,1]);
+     const proof=G=>JSON.stringify([tracker(G)._nativeDayOfficeAnnal,tracker(G)._nativeDayCivilAppointment,
+       tracker(G)._appointmentAction,incumbent(G).careerHistory,readSeat(G)._history]);
+     const head=proof(active);
+     const result=c.applyAITurnChanges({narrative:'',allegiance_changes:[{
+       character:named.id,newFaction:'fb-office-transfer',reason:'因家属先行归附乙方，今由两方议定改籍',type:'return'
+     }]});
+     assert.equal(named.factionId,'fb-office-transfer',JSON.stringify(result));assert.equal(proof(active),head);
+     assert.deepEqual(counts(),[1,1],'a verified tenure is not erased by a later legitimate allegiance change');
+     assert(await c.SaveManager.saveToSlot(0,'研读已核原任与后月改籍'));assert(await c.SaveManager.loadFromSlot(0));
+     assert.equal(incumbent(c.GM).factionId,'fb-office-transfer');
+     assert.equal(tracker(c.GM)._nativeDayOfficeAnnal.turn,1);assert.equal(c.TM.Referee.Pending.playerSeat(c.GM).f.id,'fa');
+     assert.equal(proof(c.GM),head);assert.deepEqual(counts(),[1,1]);
+     incumbent(c.GM).public=false;assert.deepEqual(counts(),[0,0]);assert.equal(proof(c.GM),head);
+     assert.equal(unexpected,0);
+     return console.log('PASS actual subsequent allegiance change preserves the cited office history without widening visibility');
+   }
    return console.log('PASS native exact civil seat is verified without appointing again, then reopened and continued');
  }
  if(rejection&&!mixedTax){

@@ -521,7 +521,7 @@ function _offReadSongJourneyArrival(g,pos,character){
 
 // Historical proof re-reads the authored paper and signed register, not
 // whoever fills the seat today. It cannot be used to submit or reappoint.
-function _offCivilAppointmentAnnalBasis(g,mark){
+function _offCivilAppointmentAnnalBasis(g,mark,archived=false){
   const R=TM.Referee,source=R.PublicHistory.sourceIsUnrestricted,seat=R.Pending.playerSeat(GM);
   const one=(items,t)=>{const found=(Array.isArray(items)?items:[]).filter(t);return found.length===1?found[0]:null;};
   const arrived=mark?.kind==='arrived-civil-appointment';
@@ -548,7 +548,10 @@ function _offCivilAppointmentAnnalBasis(g,mark){
      out.edictId!==t.id||out.characterId!==o.incumbent||out.departmentId!==a.departmentId||out.positionId!==a.positionId)
     return null;
   const place=_offExactPlayerSeat(g,a),pos=place?.pos,ch=one(g.chars,x=>x?.id===a.characterId);
-  if(!pos||!ch||ch.name!==a.character||ch.factionId!==mark.side||!source(pos)||!source(place.node)||
+  // A sealed, named historical appointment carries its original side.
+  // Current affiliation still matters when staging or retaining a new one.
+  const datedIncumbent=archived&&mark.incumbent===o.incumbent&&mark.name===a.character&&!!mark.name;
+  if(!pos||!ch||ch.name!==a.character||(!datedIncumbent&&ch.factionId!==mark.side)||!source(pos)||!source(place.node)||
      !source(ch.secret===''?{...ch,secret:undefined}:ch)||!TM.NativeWorld?.officePermission?.(g,pos))return null;
   const oldSeat=one(pos._history,q=>q?.appointmentOrderId===t.id);
   const writing=one(ch.careerHistory,q=>q?.appointmentOrderId===t.id);

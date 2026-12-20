@@ -3136,8 +3136,8 @@
     },
     {
       "path": "index.html",
-      "sha256": "96a7b270cd9688ab0af583692f7911da476323932a81cf9611f21e0df259eb67",
-      "size": 111928
+      "sha256": "a4f6aeb8d071714bf7879f18b058bb9657d4f9f7de4b63aaf93cddcc056ed41f",
+      "size": 111994
     },
     {
       "path": "INDEX.md",
@@ -3976,8 +3976,8 @@
     },
     {
       "path": "startup-script-phases.json",
-      "sha256": "49f2b0df5d260c15a09fdcfd6cb656c25cd37c1495c423582c35b5c05fcf16f8",
-      "size": 419307
+      "sha256": "33efb44a4bf023d379fa2b0d1bf4fcf5e726182664cd29b9e88116fe140fd593",
+      "size": 419869
     },
     {
       "path": "styles.css",
@@ -4570,6 +4570,11 @@
       "size": 31237
     },
     {
+      "path": "tm-edict-confirmed-intent.js",
+      "sha256": "78028ea805e752055d2d85e393633b9d91d303589b4261c4cfe706732b3053e0",
+      "size": 7111
+    },
+    {
       "path": "tm-edict-effects.js",
       "sha256": "63360f09b174f129fc16d31cd840ad79e01c862e07fd9641c15eb640fbb1d9da",
       "size": 31889
@@ -4726,8 +4731,8 @@
     },
     {
       "path": "tm-endturn-prep.js",
-      "sha256": "3a7b85c6b2df238f3eaec9ffbcbeb140b644d1a85eaaa3aa8eb9e657d97b0246",
-      "size": 44354
+      "sha256": "ab5109465af548c9ca0c245c48422dbeb6e36ce3f21b7563db019b900e3dee26",
+      "size": 46014
     },
     {
       "path": "tm-endturn-progress.js",
@@ -5101,8 +5106,8 @@
     },
     {
       "path": "tm-hongyan-edict-ui.js",
-      "sha256": "dfb52f23c5da82db41a482faffcde0aab3d15edc7717bd1399e4bd01f6a5caa5",
-      "size": 29967
+      "sha256": "e7d388e8c382a747ab94be10b0aa354021c1c3d4295b4b9caab5601433891c80",
+      "size": 29751
     },
     {
       "path": "tm-hongyan-office.js",
@@ -6101,8 +6106,8 @@
     },
     {
       "path": "tm-referee-write-civic.js",
-      "sha256": "6fc2b6beee130c337fdc59cf789ff1517b0b45fcbacda12adf0fc5676239574b",
-      "size": 25993
+      "sha256": "d9e25b6da102626adea885ba0907a5a0b2db917fa2d50065e709ed6f46ea78c0",
+      "size": 26328
     },
     {
       "path": "tm-referee-write-class-demand.js",
@@ -6121,8 +6126,8 @@
     },
     {
       "path": "tm-referee-write-governance.js",
-      "sha256": "6a8ef54a72fb2ff6cceffe59a9dc0eb5b62ec6faf572f7e91c6dea16e7adb9f8",
-      "size": 34314
+      "sha256": "e4007da2f23ba0ad5eca79f4435822b49663e1a3cbe7f62455ab556bbfdadd85",
+      "size": 35821
     },
     {
       "path": "tm-referee-write-item.js",
@@ -6261,8 +6266,8 @@
     },
     {
       "path": "tm-save-manager.js",
-      "sha256": "5a71efe5ae92545295bdcf93d3557cbe6e8f5341415a3a3859ddd7412f1596d9",
-      "size": 63114
+      "sha256": "926a4f11024c7decac5951c23c3774d6767e6ec57d7230f8f4057b98099fb78b",
+      "size": 63408
     },
     {
       "path": "tm-save-stable-id-migration.js",
@@ -6366,8 +6371,8 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "f9134cc8b9efa8a3a8715730ccf283787e4394f03dbb5f15829d0ccd2d519b59",
-      "size": 180101
+      "sha256": "7f23271c47ed24f746f36c388910fb145d47cf9c3388617e0f250aa35efd92af",
+      "size": 180291
     },
     {
       "path": "tm-start-selector.js",
@@ -6691,8 +6696,8 @@
     },
     {
       "path": "ui/adapter/edict.js",
-      "sha256": "f171cafc748108c7c2eac2e0acd2ecfb12143dba5cc075419339c1661c557ab7",
-      "size": 14695
+      "sha256": "d9a7408197930a706e1388c79f93979b12a2e2aef74aa34e08e0f634613c2de4",
+      "size": 16077
     },
     {
       "path": "ui/adapter/endgame.js",
@@ -7281,8 +7286,8 @@
     },
     {
       "path": "ui/screens/edict.js",
-      "sha256": "cad7d0b55da48aaadb86bec8855ba63874bc8e94d972c70594766d86a18160fa",
-      "size": 10951
+      "sha256": "2548ac1d5114afa74a93cfbe35eb70c25adaf5004767cb3e6e3280dec2f1c1ec",
+      "size": 13287
     },
     {
       "path": "ui/screens/endgame.css",

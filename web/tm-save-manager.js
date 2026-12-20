@@ -220,7 +220,12 @@ var SaveManager = {
 
       if (!read.claim()) return false;
       if (typeof fullLoadGame === 'function') {
-        if (await fullLoadGame(saveWrapper, { source: 'slot-' + slotId }) === false) return false;
+        var options = { source: 'slot-' + slotId };
+        if (record.type === 'auto' || record.type === 'manual') {
+          var parentTimeline = saveWrapper.gameState.GM?._timelineId;
+          options.beforeCommit = world => window.TM?.EdictConfirmedIntent?.resumeOriginal(world.GM, parentTimeline);
+        }
+        if (await fullLoadGame(saveWrapper, options) === false) return false;
       } else {
         var gs = record.gameState;
         GM = deepClone(gs.GM || gs);

@@ -12,7 +12,7 @@ function setup(fetch) {
   math.random = () => 0.013;
   const c = boot('https://example.invalid/v1/messages', {
     after: ['tm-player-core.js', 'tm-corruption-engine.js', 'tm-corruption-cases.js',
-      'tm-sim-time.js', 'tm-timeline.js', 'tm-clock.js', 'tm-referee-writes.js', 'tm-referee-write-case-review.js'],
+      'tm-sim-time.js', 'tm-timeline.js', 'tm-clock.js', 'tm-referee-writes.js', 'tm-referee-write-case-review.js', 'tm-referee-harness.js'],
     globals: {
       GM: gm, Math: math, getTSText: (turn) => '第' + turn + '回合',
       document: { addEventListener() {} }, _$: () => null,
@@ -82,6 +82,16 @@ async function realLoopAndDay() {
   assert.match(receipts[1].content, /未处置原案/);
   assert.equal(w.book.of('m1').length, 1);
   assert.equal(w.book.of('m1')[0].field, 'timeline_schedules');
+
+  let historyCalls = 0;
+  const history = () => x.R.Harness.compileHistory(x.gm, {}, { writes: w }, { historianCall: () => { historyCalls++; } });
+  const publicHistory = await history();
+  assert.match(publicHistory.result.shizhengji, /第 2 日复核，未处置原案/);
+  assert(!publicHistory.result.shizhengji.includes(x.row.name), '原案细目不需要进入共享史录');
+  x.gm.evtLog[0].visibility = 'hidden'; // A live public witness must still exist at the time of compilation.
+  assert.equal((await history()).visibleReceipts.length, 0);
+  delete x.gm.evtLog[0].visibility;
+  assert.equal(historyCalls, 0, '无回执或只有一条回执时，无须另请模型编次');
 
   const row = x.t.listPending(x.gm, { kind: 'deadline', visibility: 'public', matterId: 'm1' })[0];
   assert.equal(row.id, 'case-review:' + x.row.id);

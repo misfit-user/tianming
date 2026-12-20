@@ -1022,11 +1022,13 @@ function _npcShortText(text, fallback, maxLen) {
   return raw.length > n ? raw.slice(0, n) : raw;
 }
 
-function _npcRemember(name, text, emotion, importance, who) {
-  if (!name || typeof NpcMemorySystem === 'undefined' || !NpcMemorySystem.remember) return;
+function _npcRemember(name, text, emotion, importance, who, characterRef, senderOnly) {
+  if (!name || typeof NpcMemorySystem === 'undefined' || !NpcMemorySystem.remember) return false;
   try {
-    NpcMemorySystem.remember(name, text, emotion || '平', importance || 5, who || '自主行动');
-  } catch (_) {}
+    var meta = characterRef ? { characterRef: characterRef, _noMirror: senderOnly === true } : undefined;
+    NpcMemorySystem.remember(name, text, emotion || '平', importance || 5, who || '自主行动', meta);
+    return true;
+  } catch (_) { return false; }
 }
 
 function _recordNpcInternalAction(kind, item) {
@@ -1066,6 +1068,7 @@ function executePetitionBehavior(npc, target, decision, context) {
   var rec = {
     id: _npcGeneratedId('memorial', npc),
     from: npc.name,
+    fromId: npc.id,
     author: npc.name,
     presenter: npc.name,
     title: title,
@@ -1083,7 +1086,7 @@ function executePetitionBehavior(npc, target, decision, context) {
   if (decision._npcFundingRequest) rec._npcFundingRequest = decision._npcFundingRequest;
   list.push(rec);
   _npcEvent('奏疏', npc.name + '递上一封奏疏：' + title);
-  _npcRemember(npc.name, '自主上疏：' + title, '敬', 5, '朝堂');
+  _npcRemember(npc.name, '自主上疏：' + title, '敬', 5, '朝堂', npc, true);
   return _npcResult('submitted', '奏疏已提交，待批复', [{ kind: 'memorial', id: rec.id }]);
 }
 
@@ -1098,13 +1101,14 @@ function executeTrainTroopsBehavior(npc, target, decision, context) {
 }
 
 function executeSendLetterBehavior(npc, target, decision, context) {
-  var recipient=_npcTarget(decision);
-  if (decision.planId || recipient && !recipient.isPlayer || decision.task) return TM.NPC.ActionLedger.social(npc,decision);
+  var recipient = _npcTarget(decision), ledger = TM.NPC.ActionLedger;
+  if (decision.targetId && !recipient) return _npcResult('blocked', 'unknown_recipient');
+  if (decision.planId || (recipient && !ledger.isCurrentPlayer(recipient, GM)) || decision.task) return ledger.social(npc,decision);
   var letters = _npcEnsureArray(GM, '_pendingNpcLetters');
-  letters.push({
+  var letter = {
     id: _npcGeneratedId('letter', npc),
     from: npc.name, fromId: npc.id,
-    to: target || '朝廷', toId: recipient ? recipient.id : GM.playerCharacterId,
+    to: recipient && recipient.name || target || '朝廷', toId: recipient ? recipient.id : GM.playerCharacterId,
     type: decision.letterType || 'report',
     urgency: decision.urgency || 'normal',
     subjectLine: decision.title || decision.subject || decision.intent || '',
@@ -1114,11 +1118,14 @@ function executeSendLetterBehavior(npc, target, decision, context) {
     turn: GM.turn,
     _npcAutonomous: true,
     _actionId: decision.actionId || ''
-  });
+  };
+  letters.push(letter);
   _npcEvent('书信', npc.name + '遣人送出书信。');
   var addressee = recipient && recipient.name || target || '朝廷';
-  _npcRemember(npc.name, '遣信致' + addressee + '：' + _npcShortText(decision.intent, '', 50), '平', 5, addressee);
-  return _npcResult('submitted', '信件已寄出，待送达', [{ kind: 'letter_queue', id: letters[letters.length - 1].id }]);
+  if (_npcRemember(npc.name, '遣信致' + addressee + '：' + _npcShortText(decision.intent, '', 50), '平', 5, addressee, npc, true)) {
+    letter._senderMemoryRecorded = true;
+  }
+  return _npcResult('submitted', '信件已寄出，待送达', [{ kind: 'letter_queue', id: letter.id }]);
 }
 
 function executePrivateCorrespondenceBehavior(npc, target, decision, context) {

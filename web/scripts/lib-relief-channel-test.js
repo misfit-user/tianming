@@ -18,6 +18,8 @@ function context(){let seq=0;const elements={};const c={console,Promise,setTimeo
   document:{getElementById:id=>elements[id]||null,querySelectorAll:()=>[]},elements};
   c.window=c;c.globalThis=c;c.global=c;c.findCharByName=n=>c.GM.chars.find(x=>x.name===n)||null;
   vm.createContext(c);
+  // Match runtime startup: the edict money-unit guard uses the production number parser.
+  load(c,'tm-number-parser.js');
   load(c,'tm-fiscal-engine.js');load(c,'tm-economy-engine.js');load(c,'tm-edict-parser.js');load(c,'tm-relief-governance.js');load(c,'tm-edict-oversight.js');
   return c;}
 function prep(c){functions(c,'tm-endturn-edict.js',['extractEdictActions','extractCustomPolicies'],['_officePickerEdicts']);functions(c,'tm-endturn-prep.js',['_endTurn_collectInput']);}

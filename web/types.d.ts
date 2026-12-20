@@ -1512,7 +1512,9 @@ interface AICharUpdate {
 
 /** 角色死亡 (character_deaths 元素) */
 interface AICharacterDeath {
-  name: string;
+  name?: string;
+  characterId?: string;
+  charId?: string;
   reason?: string;
   cause?: string;
   epitaph?: string;

@@ -204,7 +204,7 @@
     if (basisCheck.list !== undefined) { rDir.basis = basisCheck.list; hasField = true; }
     if (str(input.eventText) || str(input.overdueNote)) {
       var nextPayload = prev.entry.payload && typeof prev.entry.payload === 'object' ? JSON.parse(JSON.stringify(prev.entry.payload)) : {};
-      delete nextPayload.aiChanges;
+      // 只合并本次允许提交的两段记事文字；旧条目已登记的兑现动作原样保留。
       if (str(input.eventText)) nextPayload.eventText = str(input.eventText);
       if (str(input.overdueNote)) nextPayload.overdueNote = str(input.overdueNote);
       rDir.payload = nextPayload;
@@ -218,7 +218,8 @@
     return {
       keys: [prev.key],
       action: 'reschedule',
-      prev: prev,
+      previousDay: prev.entry.day,
+      previousTitle: prev.entry.title,
       requestedDay: isFinite(targetDay) ? targetDay : prev.entry.day,
       directive: rDir
     };
@@ -255,9 +256,9 @@
     return {
       ok: true,
       changed: true,
-      text: '已改判排期〔' + ap.id + '〕：第 ' + lk.prev.entry.day + ' 日 → 第 ' + ap.day + ' 日' + shiftNote +
+      text: '已改判排期〔' + ap.id + '〕：第 ' + lk.previousDay + ' 日 → 第 ' + ap.day + ' 日' + shiftNote +
         (after ? '；现为「' + after.entry.title + '」。' : '。'),
-      entry: { action: 'reschedule', id: ap.id, oldDay: lk.prev.entry.day, day: ap.day, title: after ? after.entry.title : lk.prev.entry.title }
+      entry: { action: 'reschedule', id: ap.id, oldDay: lk.previousDay, day: ap.day, title: after ? after.entry.title : lk.previousTitle }
     };
   }
 

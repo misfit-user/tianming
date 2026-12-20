@@ -737,11 +737,10 @@
           ar.szjSummary || '',
           ar.personnelChanges || [],
           ar.hourenXishuo || '',
-          {
-            basis_refs: ar.basis_refs || ar.basisRefs || [],
-            source: _isRefereeTurn(ctx) ? 'referee-receipts' : 'sc1d',
-            refereeReceipts: _isRefereeTrial(ctx) ? TM.Referee.Turn.publicRefs(ctx) : (_isRefereeTurn(ctx) && TM.Referee && TM.Referee.Harness ? TM.Referee.Harness.publicRefs(ctx) : undefined)
-          }
+          _isRefereeTrial(ctx)
+            ? { basis_refs: [], source: 'referee-receipts', refereeReceipts: TM.Referee.Turn.publicRefs(ctx) }
+            : (_isRefereeTurn(ctx) ? TM.Referee.Harness.recordLineage(ctx)
+              : { basis_refs: ar.basis_refs || ar.basisRefs || [], source: 'sc1d' })
         ];
         ctx.meta.turnRenderArgs = _renderArgs;
         // [slice 6.5·2026-05-07] deferred 路径·shijiModal 后朝进行中

@@ -749,6 +749,8 @@ function _offAppointCharacter(pos, characterOrId, options) {
   options = options || {};
   var resolved = _offCheckAppointment(pos, characterOrId, options);
   if (!resolved.ok) return resolved;
+  var tenureWorld = _offRuntimeWorld(options.world);
+  var appointedTurn = (tenureWorld && tenureWorld.turn) || 0;
   _offMigratePosition(pos, options.world);
   if (!Array.isArray(pos.actualHolders)) pos.actualHolders = [];
   // ── 幽灵 holder 净化 ── 老剧本/老存档 holder 字段写了名字但 GM.chars 无此人·
@@ -774,15 +776,18 @@ function _offAppointCharacter(pos, characterOrId, options) {
     slot.name = resolved.name;
     slot.characterId = resolved.characterId;
     slot.generated = true;
-    slot.appointedTurn = (typeof GM!=='undefined' && GM.turn) || 0;
+    slot.appointedTurn = appointedTurn;
     delete slot.identityStatus;
+    delete slot.appointmentId;
+    delete slot.expiresTurn;
+    delete slot.endedTurn;
   } else {
     // 无占位——扩展一个（编制可能因此增加）
     slot = {
       characterId: resolved.characterId,
       name: resolved.name,
       generated: true,
-      appointedTurn: (typeof GM!=='undefined' && GM.turn) || 0
+      appointedTurn: appointedTurn
     };
     pos.actualHolders.push(slot);
     if (pos.actualHolders.length > pos.establishedCount) pos.establishedCount = pos.actualHolders.length;
@@ -794,7 +799,6 @@ function _offAppointCharacter(pos, characterOrId, options) {
   _offSyncLegacyHolderFields(pos, options.world);
   _offTreasuryHandover(pos,null,resolved.characterId,options.world,'任命交割');
   // 真实任命单独签发单调递增任期编号；幂等重调不会开新任期，同回合先免后任会开新任期。
-  var tenureWorld = _offRuntimeWorld(options.world);
   delete slot._appointmentEpisode;
   if (tenureWorld && Number.isSafeInteger(slot.appointedTurn) && slot.appointedTurn >= 1) {
     var seq = Object.hasOwn(tenureWorld, '_officeAppointmentSequence') ? tenureWorld._officeAppointmentSequence : 0;

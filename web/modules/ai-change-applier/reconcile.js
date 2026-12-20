@@ -57,6 +57,11 @@ export function createReconcile(deps) {
     return { entity:null, code:nameMatches.length > 1 ? 'ambiguous-reference' : 'identity-not-found', ref:legacy };
   }
 
+  function _resolveDeathCharacter(G, row) {
+    row = row || {};
+    return global.TM.AIChange.PathUtils.resolveExactCharacter(G, row.characterId, row.charId, row.name);
+  }
+
   function normalizeAIWriteBackDeaths(aiOutput, opts) {
     opts = opts || {};
     var G = global.GM;
@@ -64,7 +69,7 @@ export function createReconcile(deps) {
     if (!G || !aiOutput || typeof aiOutput !== 'object' || !Array.isArray(aiOutput.char_updates)) return result;
     if (!Array.isArray(aiOutput.character_deaths)) aiOutput.character_deaths = [];
 
-    aiOutput.char_updates.forEach(function(cu) {
+    aiOutput.char_updates.forEach(function(cu, index) {
       if (!cu || typeof cu !== 'object') return;
       var updates = (cu.updates && typeof cu.updates === 'object' && !Array.isArray(cu.updates)) ? cu.updates : null;
       var wantsDeath = !!((updates && (updates.alive === false || updates.dead === true || updates.isDead === true || updates.deceased === true)) ||
@@ -81,18 +86,17 @@ export function createReconcile(deps) {
       });
       if (!hadSensitive) return;
       if (!wantsDeath) {
-        result.failed.push({ char_update: cu.name || '', reason: 'sensitive death fields require character_deaths' });
+        result.failed.push({ char_update: cu.characterId || cu.charId || cu.name || '', index: index, reason: 'sensitive death fields require character_deaths' });
         return;
       }
-      var resolved = _tmResolveStableOrUniqueIdentity(G.chars, cu.characterId || cu.charId, cu.name);
+      var resolved = _resolveDeathCharacter(G, cu);
       var ch = resolved.entity && resolved.entity.alive !== false && !resolved.entity.dead ? resolved.entity : null;
       if (!ch) {
-        result.failed.push({ char_update: cu.name || '', reason: 'death target must be an existing living character' });
+        result.failed.push({ char_update: resolved.target, index: index, reason: 'death target must be an existing living character with unambiguous identity' });
         return;
       }
       var existing = aiOutput.character_deaths.find(function(cd) {
-        var ref = cd && String(cd.name || '').trim();
-        return ref && (ref === String(ch.name || '').trim() || ref === String(ch.id || '').trim());
+        return _resolveDeathCharacter(G, cd).entity === ch;
       });
       if (!existing) {
         existing = { name: ch.name || ch.id, reason: reason || 'AI人物死亡' };
@@ -101,7 +105,8 @@ export function createReconcile(deps) {
       } else if (!existing.reason && !existing.cause && !existing.deathReason) {
         existing.reason = reason || 'AI人物死亡';
       }
-      if (!result.routed.some(function(cd) { return cd === existing; })) result.routed.push(existing);
+      if (ch.id != null && String(ch.id).trim()) existing.characterId = ch.id;
+      if (result.routed.indexOf(existing) < 0) result.routed.push(existing);
       result.normalized++;
     });
     return result;
@@ -119,14 +124,16 @@ export function createReconcile(deps) {
       Array.prototype.push.apply(applied.failed, normalization.failed);
     }
     var routed = Array.isArray(normalization.routed) ? normalization.routed : (normalization.added || []);
-    if (aiOutput && aiOutput._landCharacterDeaths === true && Array.isArray(aiOutput.character_deaths)) {
-      routed = routed.concat(aiOutput.character_deaths.filter(function(cd) { return cd && routed.indexOf(cd) < 0; }));
+    if (aiOutput && Array.isArray(aiOutput.character_deaths)) {
+      var accepted = aiOutput.character_deaths;
+      routed = aiOutput._landCharacterDeaths === true ? accepted : routed.filter(function(cd) { return accepted.indexOf(cd) >= 0; });
     }
     var appliedChars = [];
     routed.forEach(function(cd) {
-      var ch = _strictLivingChar(G, cd && cd.name);
-      if (!ch) { applied.failed.push({ character_death: cd, reason: 'death target no longer living' }); return; }
-      if (appliedChars.indexOf(ch) >= 0) return;
+      var resolved = _resolveDeathCharacter(G, cd);
+      var ch = resolved.entity;
+      if (ch && appliedChars.indexOf(ch) >= 0) return;
+      if (!ch || ch.alive === false || ch.dead === true) { applied.failed.push({ character_death: cd, reason: resolved.code || 'death target no longer living' }); return; }
       try {
         if (typeof global.applyOneDeath === 'function') global.applyOneDeath(cd);
         else if (typeof global.applyCharacterDeaths === 'function') global.applyCharacterDeaths({ character_deaths: [cd] });
@@ -227,14 +234,14 @@ export function createReconcile(deps) {
     // 处理本回合 character_deaths
     var deathList = Array.isArray(aiOutput.character_deaths) ? aiOutput.character_deaths : [];
     deathList.forEach(function(d){
-      if (!d || !d.name) return;
-      var ch = _findEntity(G, 'char', d.name);
+      var ch = _resolveDeathCharacter(G, d).entity;
       if (!ch) return;
       var isFake = (d.type === 'fake' || d.type === '诈死' || /\u8BC8\u6B7B/.test(d.reason || ''));
       if (isFake) {
         ch._fakeDeath = true;
         // holding：保留该角色过往 aiMemory/evtLog 引用·不摘要不清理
-        G._fakeDeathHolding[ch.name] = {
+        var holdingKey = _resolveDeathCharacter(G, { name:ch.name }).entity === ch ? ch.name : ch.id;
+        G._fakeDeathHolding[holdingKey] = {
           turn: G.turn || 0,
           reason: d.reason || '',
           _memorySnapshot: (ch._memory ? ch._memory.slice() : [])
@@ -257,6 +264,12 @@ export function createReconcile(deps) {
   function _generateEpitaph(G, ch, reason) {
     if (!ch || ch._epitaphed) return;
     var name = ch.name || '';
+    var unambiguousName = name && _resolveDeathCharacter(G, { name:name }).entity === ch;
+    // 旧文字只在全名唯一时归档；同名人物不能分享同一批记忆/事迹标签。
+    function refersToDeceased(entry, text) {
+      if (entry.characterId != null) return ch.id != null && String(entry.characterId) === String(ch.id);
+      return unambiguousName && text.indexOf(name) >= 0;
+    }
     // 摘要：取过去30回合内 aiMemory/evtLog 中涉及该角色的事件
     var snippets = [];
     var curTurn = G.turn || 0;
@@ -265,13 +278,13 @@ export function createReconcile(deps) {
       var mtxt = (typeof memoryEntryText === 'function') ? memoryEntryText(mem) : ((mem.text || mem.content || '') + '');
       if (!mtxt) return;
       if ((curTurn - (mem.turn||0)) > 30) return;
-      if (mtxt.indexOf(name) >= 0) snippets.push('T'+mem.turn+' '+mtxt.substring(0,80));
+      if (refersToDeceased(mem, mtxt)) snippets.push('T'+mem.turn+' '+mtxt.substring(0,80));
     });
     var _evtLen = (G.evtLog || []).length;
     (G.evtLog || []).forEach(function(ev, idx){
       if (!ev) return;
       var txt = (ev.desc || ev.text || '') + '';
-      if (!txt || txt.indexOf(name) < 0) return;
+      if (!txt || !refersToDeceased(ev, txt)) return;
       // 最近200条采样入墓志铭
       if ((_evtLen - idx) <= 200) {
         snippets.push('T'+(ev.turn||0)+' '+txt.substring(0,80));
@@ -281,6 +294,7 @@ export function createReconcile(deps) {
     });
     var epitaph = {
       char: name,
+      characterId: ch.id,
       diedTurn: curTurn,
       diedAt: ch.diedAt || (G.eraState && G.eraState.yearLabel) || '',
       reason: reason || ch._deathReason || '',
@@ -294,7 +308,7 @@ export function createReconcile(deps) {
       G._aiMemory = G._aiMemory.filter(function(mem){
         var memText = (typeof memoryEntryText === 'function') ? memoryEntryText(mem) : ((mem && (mem.text || mem.content)) || '');
         if (!mem || !memText) return true;
-        return memText.indexOf(name) < 0;
+        return !refersToDeceased(mem, memText);
       });
     }
     ch._epitaphed = true;
@@ -750,6 +764,7 @@ export function createReconcile(deps) {
       retryable: /not-found|ambiguous-reference|missing-required-field|invalid-target/.test(overrideCode || _tmGateCode(label, reason)),
       item: item || null
     };
+    if (_tmPreflightCollector && context.field === 'character_deaths') payload.alreadyPruned = true;
     if (Array.isArray(identityFields) && identityFields.length) payload.identityFields=identityFields.slice();
     if (Array.isArray(_tmPreflightCollector)) _tmPreflightCollector.push(payload);
     if (!_tmPreflightSideEffects) return false;
@@ -1028,17 +1043,14 @@ export function createReconcile(deps) {
     }
 
     keepArray('character_deaths', 'character_deaths', function(d) {
-      if (!d || !d.name) return _tmGateReason('character_deaths', 'missing name', d);
-      // 死亡是不可逆语义：只接受当前 GM.chars 精确 name/id；不使用 alias/fuzzy/scenario 库外候选。
-      var rawDeathName = String(d.name).trim();
-      var ch = (G.chars || []).find(function(c) {
-        return c && ((c.name != null && String(c.name).trim() === rawDeathName) || (c.id != null && String(c.id).trim() === rawDeathName));
-      });
-      if (!ch) return _tmGateReason('character_deaths', 'death target not in active roster: ' + d.name, d);
+      var resolved = _resolveDeathCharacter(G, d);
+      var ch = resolved.entity;
+      if (!ch) return _tmGateReason('character_deaths', 'death target must be an existing, unambiguous character: ' + resolved.target, d, resolved.code);
       if (ch.alive === false || ch.dead === true) return _tmGateReason('character_deaths', 'char already dead: ' + d.name, d);
       var deathReason = d.reason || d.cause || d.deathReason;
       if (!deathReason) return _tmGateReason('character_deaths', 'missing cause/reason: ' + d.name, d);
-      d.name = ch.name || rawDeathName;
+      d.name = ch.name || resolved.target;
+      if (ch.id != null && String(ch.id).trim()) d.characterId = ch.id;
       if (!d.reason) d.reason = String(deathReason);
       // ── 刀C·C1(2026-07-19)·结构化死亡来源判据(裸伏诛/自缢/纯病故=bare·无源→疑史实幻觉·不落库) ──
       //   复用刀9：_classifyStructuredDeathKind 分类 bare/active·仅 gate bare 且本回合无任何源头(玩家诏令三源/司法危难态/
@@ -1049,7 +1061,9 @@ export function createReconcile(deps) {
         var _c1classify = _c1bkt && _c1bkt._classifyStructuredDeathKind;
         var _c1sourced = _c1bkt && _c1bkt._narrativeDeathSourced;
         if (_c1classify && _c1sourced && _c1classify(d.reason) === 'bare' &&
-            !_c1sourced(G, aiOutput, ch, { excludeStructuredKey: 'character_deaths' })) {
+            // char_updates can be the very row from which this death was synthesized,
+            // including on another preflight pass. A character patch is not independent evidence.
+            !_c1sourced(G, aiOutput, ch, { excludeStructuredKeys: ['character_deaths', 'char_updates'] })) {
           console.warn('[preflight/character_deaths] 无源孤立结构化死亡·不落库(疑 AI 史实幻觉·转弱自查纸条留痕): ' + d.name + ' ← 「' + String(d.reason).slice(0, 40) + '」');
           return _tmGateReason('character_deaths', '无源孤立结构化死亡(疑史实幻觉·bare 死因无任何源头): ' + d.name + '·死因「' + String(d.reason).slice(0, 30) + '」', d);
         }
@@ -1356,7 +1370,7 @@ export function createReconcile(deps) {
         if (conflict) failures.push({field:field,index:index,code:'conflicting-identity',target:entity.id,reason:'stable identity conflicts with another supplied identity',retryable:false});
       });
     }
-    ['char_updates','appointments','office_assignments','personnel_changes','character_deaths'].forEach(function(f) { check(f,G.chars,['characterId','charId'],['name','charName','character']); });
+    ['char_updates','appointments','office_assignments','personnel_changes'].forEach(function(f) { check(f,G.chars,['characterId','charId'],['name','charName','character']); });
     ['faction_updates','faction_dissolve','faction_succession'].forEach(function(f) { check(f,G.facs,['factionId','id'],['name','faction']); });
     check('faction_succession',G.chars,['newLeaderId'],['newLeader']);
   }
@@ -1391,8 +1405,8 @@ export function createReconcile(deps) {
     _tmPreflightContext = null;
     try {
       var deathNormalization = normalizeAIWriteBackDeaths(detached, { source: opts.source || 'strict-preflight', deferDeaths: true });
-      (deathNormalization.failed || []).forEach(function(failure, index) {
-        failures.push({ field: 'char_updates', index: index, code: 'invalid-character-death', target: failure.char_update || '', retryable: true, reason: failure.reason || 'invalid character death' });
+      (deathNormalization.failed || []).forEach(function(failure) {
+        failures.push({ field: 'char_updates', index: failure.index, code: 'invalid-character-death', target: failure.char_update || '', retryable: true, reason: failure.reason || 'invalid character death' });
       });
       preflightAIWriteBack(detached, { source: opts.source || 'strict-preflight' });
     } finally {
@@ -1481,6 +1495,8 @@ export function createReconcile(deps) {
     var drops = Object.create(null), dropped = [], fatal = [];
     (failures || []).forEach(function(failure) {
       if (!failure || failure.code === 'invalid-writeback-batch') { fatal.push(failure); return; }
+      // Death preflight already filtered these rows. Its original index no longer points at the same row.
+      if (failure.alreadyPruned) { dropped.push(Object.assign({ droppedBy: 'strict-preflight' }, failure)); return; }
       var field = String(failure.field || ''), index = Number.isInteger(failure.index) ? failure.index : null;
       var dot = field.indexOf('.');
       if (dot > 0) {

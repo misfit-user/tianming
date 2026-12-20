@@ -438,6 +438,21 @@ function buildWorldChangeDigest() {
 
 function _endTurn_finalizeRecords(shizhengji, zhengwen, playerStatus, playerInner, edicts, xinglu, oldVars, changeReportHtml, queueResult, suggestions, tyrantResult, turnSummary, shiluText, szjTitle, szjSummary, personnelChanges, hourenXishuo, recordLineage) {
   var _refereePublic = recordLineage && recordLineage.source==='referee-receipts' && TM.Referee?.PublicHistory;
+  var _formalReferee = recordLineage && recordLineage.source === 'referee-formal-receipts';
+  var _formalProof = _formalReferee && TM.Referee?.Harness?.recordProof(recordLineage);
+  var _refereeRefs = _formalProof ? _formalProof.publicRefs : (_refereePublic ? [] : null);
+  if (_formalReferee) {
+    if (!_formalProof) throw Error('正式裁判史录缺同事务公开回执');
+    var _formal = _formalProof.result;
+    shizhengji = _formal.shizhengji;
+    zhengwen = _formal.zhengwen;
+    turnSummary = _formal.turnSummary;
+    shiluText = _formal.shiluText;
+    szjSummary = _formal.szjSummary;
+    szjTitle = _formal.szjTitle;
+    playerStatus = playerInner = hourenXishuo = xinglu = '';
+    personnelChanges = suggestions = []; edicts = {};
+  }
   if(recordLineage && recordLineage.source==='referee-receipts'){
     if(!_refereePublic)throw Error('裁判公开史写口未装载');
     shizhengji=zhengwen=turnSummary=shiluText=szjSummary=_refereePublic.text;
@@ -560,7 +575,7 @@ function _endTurn_finalizeRecords(shizhengji, zhengwen, playerStatus, playerInne
   var reportError = null, shijiHtml;
   var reportData = {
         turn: GM.turn-1,
-        edictReports: !_refereePublic && TM.EdictOutcomes ? TM.EdictOutcomes.forTurn(GM,GM.turn-1) : [],
+        edictReports: !_refereeRefs && TM.EdictOutcomes ? TM.EdictOutcomes.forTurn(GM,GM.turn-1) : [],
         shizhengji: shizhengji,
         playerStatus: playerStatus,
         playerInner: playerInner,
@@ -572,7 +587,7 @@ function _endTurn_finalizeRecords(shizhengji, zhengwen, playerStatus, playerInne
         personnelChanges: personnelChanges,
         hourenXishuo: hourenXishuo
       };
-  try { if (typeof _composeShijiHtml === 'function') shijiHtml = _composeShijiHtml(reportData); }
+  try { if (!_formalReferee && typeof _composeShijiHtml === 'function') shijiHtml = _composeShijiHtml(reportData); }
   catch (error) { reportError = error; }
   if (!shijiHtml) shijiHtml = '<div style="padding:1rem;line-height:1.8;white-space:pre-wrap;">' + escHtml(shizhengji || turnSummary || '') + '</div>';
 
@@ -581,9 +596,9 @@ function _endTurn_finalizeRecords(shizhengji, zhengwen, playerStatus, playerInne
   // 收集本回合玩家下的诏令（edicts 参数存的是按分类的原文）
   var _thisTurnEdicts = edicts || {};
   var _lineageBasisRefs = [];
-  var _refereeRefs = _refereePublic ? [] : null;
   try {
-    if (recordLineage && Array.isArray(recordLineage.basis_refs)) _lineageBasisRefs = recordLineage.basis_refs;
+    if (_formalProof) _lineageBasisRefs = _formalProof.result.basis_refs;
+    else if (recordLineage && Array.isArray(recordLineage.basis_refs)) _lineageBasisRefs = recordLineage.basis_refs;
     else if (recordLineage && Array.isArray(recordLineage.basisRefs)) _lineageBasisRefs = recordLineage.basisRefs;
   } catch(_) { _lineageBasisRefs = []; }
   var _recordMeta = null;
@@ -641,11 +656,12 @@ function _endTurn_finalizeRecords(shizhengji, zhengwen, playerStatus, playerInne
     evidenceRefs: _evidenceRefs,
     contentHash: _recordMeta && _recordMeta.contentHash,
     basisMaxAuthorityRank: _recordMeta && _recordMeta.basisMaxAuthorityRank,
-    generatedBy: _refereeRefs ? 'endturn.referee-receipts' : 'endturn.sc1d',
+    generatedBy: _formalReferee ? 'endturn.referee-formal-receipts' : (_refereeRefs ? 'endturn.referee-receipts' : 'endturn.sc1d'),
+    ...(_formalReferee ? { refereeReceipts: _refereeRefs } : {}),
     ...(_refereePublic ? {refereeHistory:_refereePublic.copyTag} : {}),
     factStatus: 'recorded_turn',
-    edictReports: !_refereePublic && TM.EdictOutcomes ? TM.EdictOutcomes.forTurn(GM,GM.turn-1) : [],
-    edictAudit: !_refereePublic && GM._edictEfficacyReport && GM._edictEfficacyReport.turn===GM.turn-1 ? deepClone(GM._edictEfficacyReport) : null,
+    edictReports: !_refereeRefs && TM.EdictOutcomes ? TM.EdictOutcomes.forTurn(GM,GM.turn-1) : [],
+    edictAudit: !_refereeRefs && GM._edictEfficacyReport && GM._edictEfficacyReport.turn===GM.turn-1 ? deepClone(GM._edictEfficacyReport) : null,
     edicts: _thisTurnEdicts,  // 保留玩家诏令全文以便史记回顾+下回合 AI 上下文
     html: _fullHtml
   });
@@ -700,7 +716,7 @@ function _endTurn_finalizeRecords(shizhengji, zhengwen, playerStatus, playerInne
     evidenceRefs: _qijuMeta ? _qijuMeta.basisRefs : [],
     contentHash: _qijuMeta && _qijuMeta.contentHash,
     factStatus: 'recorded_narrative',
-    generatedBy: _refereePublic ? _refereePublic.tag : 'endturn.finalize'
+    generatedBy: _formalReferee ? 'endturn.referee-formal-receipts' : (_refereePublic ? _refereePublic.tag : 'endturn.finalize')
   });
   // 9. 新回合奏疏；属于记录最终化，异常必须触发整回合回滚。
   generateMemorials();
@@ -769,7 +785,7 @@ function _endTurn_finalizeRecords(shizhengji, zhengwen, playerStatus, playerInne
     var turnCtx={turn:GM.turn-1,time:getTSText(GM.turn-1),shizhengji:shizhengji,zhengwen:zhengwen,playerStatus:playerStatus,playerInner:playerInner,vars:deepClone(GM.vars),rels:deepClone(GM.rels),chars:deepClone(GM.chars),officeTree:deepClone(GM.officeTree||[]),families:GM.families?deepClone(GM.families):null,harem:GM.harem?deepClone(GM.harem):null};
     var playerInput={edicts:edicts,xinglu:xinglu,memorialResponses:(GM.memorials||[]).map(function(m){return{from:m.from,type:m.type,status:m.status,reply:m.reply};}),tyrantActivities:GM._turnTyrantActivities||[]};
     if (_refereeRefs) {
-      var aiResults={refereeReceipts:_refereeRefs.map(function(r){return {receipt:r.receipt,actionId:r.actionId};})};
+      var aiResults={refereeReceipts:_formalReferee ? _refereeRefs : _refereeRefs.map(function(r){return {receipt:r.receipt,actionId:r.actionId};})};
     } else {
       var aiResults=GM._turnAiResults||{};
     }

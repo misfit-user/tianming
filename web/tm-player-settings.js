@@ -436,6 +436,34 @@ function _setExperimentalMode(mode) {
   try { closeSettings(); openSettings(); } catch (_) {}
 }
 
+// 裁判推演模式（推演两分·M3，缺省关）与上限设置
+function _toggleRefereeModeEnabled(on) {
+  if (!P.conf) P.conf = {}; // arch-ok 设置面板 setter 初始化 P.conf
+  P.conf.refereeModeEnabled = !!on; // arch-ok 玩家显式切换裁判推演模式
+  if (typeof saveP === 'function') saveP({ light: true });
+  if (typeof toast === 'function') {
+    toast(P.conf.refereeModeEnabled
+      ? '⚖️ 已开启裁判推演模式（多轮工具核办＋独立成史；关闭后即恢复默认推演）'
+      : '✅ 已关闭裁判推演模式，恢复默认推演方式');
+  }
+}
+
+function _setRefereeMeasureCap(v) {
+  if (!P.conf) P.conf = {}; // arch-ok 设置面板 setter 初始化 P.conf
+  var n = Math.max(1, Math.min(parseInt(v, 10) || 100, 500));
+  P.conf.refereeMeasureCap = n; // arch-ok 玩家配置自定义记量上限
+  if (typeof saveP === 'function') saveP({ light: true });
+  if (typeof toast === 'function') toast('✅ 裁判自定义记量上限设为 ' + n + ' 条');
+}
+
+function _setRefereeInsightCap(v) {
+  if (!P.conf) P.conf = {}; // arch-ok 设置面板 setter 初始化 P.conf
+  var n = Math.max(1, Math.min(parseInt(v, 10) || 200, 1000));
+  P.conf.refereeInsightCap = n; // arch-ok 玩家配置裁判心得上限
+  if (typeof saveP === 'function') saveP({ light: true });
+  if (typeof toast === 'function') toast('✅ 裁判本局心得上限设为 ' + n + ' 条');
+}
+
 
 // 测试次 API 连接·发一条极短请求验证 key/url/model 可达
 function _renderMemoryDiagnosticsButton() {

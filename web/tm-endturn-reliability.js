@@ -24,8 +24,12 @@
         need('AgentMode.run', TM.Endturn.AgentMode && TM.Endturn.AgentMode.run);
         need('AgentIntentPlan.commitSpecialistProposal', TM.Endturn.AgentIntentPlan && TM.Endturn.AgentIntentPlan.commitSpecialistProposal);
       } else if (mode === 'referee') {
-        need('Referee.Turn.run', TM.Referee && TM.Referee.Turn && TM.Referee.Turn.run);
-        need('Referee.Intake.prepare', TM.Referee && TM.Referee.Intake && TM.Referee.Intake.prepare);
+        if (modeOverride === 'referee') {
+          need('Referee.Turn.run', TM.Referee && TM.Referee.Turn && TM.Referee.Turn.run);
+          need('Referee.Intake.prepare', TM.Referee && TM.Referee.Intake && TM.Referee.Intake.prepare);
+        } else {
+          need('Referee.Harness.run', TM.Referee && TM.Referee.Harness && TM.Referee.Harness.run);
+        }
         need('callAIConversation', root.callAIConversation);
       } else need('_endTurn_aiInfer', root._endTurn_aiInfer);
     }

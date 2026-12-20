@@ -161,7 +161,7 @@ function needOf(ex) {
   if (ex.stage === 'examiner_select') return ex.chiefExaminer ? '' : 'examiner';
   if (ex.stage === 'huishi_draft') return ex.huishiTopic ? '' : 'topic';
   if (ex.stage === 'huishi') return 'open';
-  if (ex.stage === 'dianshi_draft' || ex.stage === 'dianshi') return (ex.dianshiResults || []).length ? '' : ex.playerQuestion ? 'start' : 'question';
+  if (ex.stage === 'dianshi_draft' || ex.stage === 'dianshi') return ex.playerQuestion ? 'start' : 'question';
   if (ex.stage === 'finished') {
     const rs = ex.dianshiResults || [];
     if (palace && rs.length >= 3 && !ex.finalRanking) return 'rank';

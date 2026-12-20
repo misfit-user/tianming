@@ -60,16 +60,18 @@ function fixture(tiers = national, opts = {}) {
         rank:i+1,ethnicity:'汉',class:i%2?'寒门':'士族',party:'',score:90-i,
         personalityHint:'问学勤恳',isHistorical:false}));
       if (opts.historical) roster[0] = {...roster[0], ...opts.historical};
+      if (opts.metaAnswers) for(const entry of roster)entry.fullAnswer=('此为名册多附的文字，尚非正式答卷。').repeat(40);
       return JSON.stringify(opts.duplicate ? roster.map(c=>({...c,name:'同名'})) : roster);
     }
     if (prompt.startsWith('请按')) {
+      if(opts.noPapers)return '[]';
       const names = [...prompt.matchAll(/第(\d+)名：([^（\n]+)（/g)];
       return JSON.stringify(names.map(m=>({rank:Number(m[1]),name:m[2],
         fullAnswer:opts.shortAnswer?'短卷':('臣闻治民者先明本业，而后责其赋役。').repeat(45),evaluation:'先陈农事，次议赋役，条贯尚明。'})));
     }
     if (prompt.includes('各写一则批语')) return JSON.stringify(roster.map(c=>({name:c.name,rank:c.rank,chiefExaminerComment:'所论有据，尚须辨轻重。'})));
     if (prompt.includes('地方选拔模拟器')) return JSON.stringify({totalApplicants:100,passedToNational:20});
-    if (prompt.includes('会试评判系统')) return JSON.stringify({passedCount:10,dianshiCount:4,quality:'良好',classRatio:{寒门:0.5}});
+    if (prompt.includes('会试评判系统')) return opts.emptyHuishi?'{}':JSON.stringify({passedCount:10,dianshiCount:4,quality:'良好',classRatio:{寒门:0.5}});
     if (prompt.includes('科举进士档案')) return JSON.stringify({bio:'少习经义，客居京师，应本场考试而及第。',appearance:'衣冠整洁。'});
     throw new Error('Unexpected fixture prompt: '+prompt.slice(0,80));
   };
@@ -148,15 +150,81 @@ async function run() {
   await enke.c._finalizeStageAndAdvance(enke.exam,'currentEnke');
   ok(enke.exam.stage==='finished'&&enke.c.P.keju.currentExam===undefined,'automatic extra examination updates its own slot');
 
+  const actualCentralBill=fs.readFileSync(path.join(WEB,'tm-keju.js'),'utf8');
+  const realCost=actualCentralBill.slice(actualCentralBill.indexOf('function _kejuSettleCentralCost('),
+    actualCentralBill.indexOf('\n}',actualCentralBill.indexOf('function _kejuSettleCentralCost('))+2);
+  const adapter=fs.readFileSync(path.join(WEB,'ui/adapter/keju.js'),'utf8').replace(/^import .*$/gm,'').replace(/^export /gm,'');
+  const central=(options={})=>{
+    const x=fixture(imperial,options),charges=[];
+    x.c.GM.guoku={money:20000};
+    x.c.FiscalEngine={spendFromGuoku(assets,kind){charges.push([assets.money,kind]);x.c.GM.guoku.money-=assets.money;}};
+    vm.runInContext(realCost,x.c);
+    x.c.bus={emit(){},on(){}};x.c.claimOverlays=()=>{};
+    vm.runInContext('kejuAdapter=(()=>{'+adapter+'\nreturn {openHuishi,setQuestion,startDianshi};})()',x.c);
+    x.c._kejuOpenDianshiProgress=()=>{};
+    x.c._kejuCloseDianshiProgress=()=>{};
+    x.c._kejuUpdateDianshiProgress=()=>{};
+    return {...x,charges};
+  };
+  const waiting=central();waiting.exam.stage='huishi';waiting.c.P.ai.key='';
+  for(let i=0;i<2;i++){
+    waiting.c.advanceKejuByDays(18);await new Promise(resolve=>setImmediate(resolve));
+    ok(waiting.exam.stage==='huishi'&&waiting.exam.stageElapsedDays>=18&&waiting.exam.huishiPassed.length===0,'due keyless ordinary days leave the original imperial 会试 open');
+  }
+  ok(!waiting.calls.prompts.length&&!waiting.charges.length&&waiting.c.GM.guoku.money===20000,'keyless original phase has no invented result, payment or request');
+  waiting.c.P.ai.key='fixture';
+  await waiting.c.kejuAdapter.openHuishi();
+  ok(waiting.exam.stage==='dianshi'&&waiting.exam.dianshiCandidates.length===4&&waiting.c.GM.guoku.money===10000,'same-date normal NewUI retries exact original exam and pays authentic 会试 only once');
+  waiting.c.kejuAdapter.setQuestion('请论田租、军粮与农时，当如何调平？');
+  waiting.c.P.ai.key='';
+  waiting.c.advanceKejuByDays(9);await new Promise(resolve=>setImmediate(resolve));
+  ok(waiting.exam.stage==='dianshi'&&!waiting.exam.finalRanking&&!waiting.exam.dianshiResults.length&&waiting.c.GM.guoku.money===10000,'keyless 殿试 cannot close, rank or collect a second fee');
+  waiting.c.P.ai.key='fixture';
+  await waiting.c.kejuAdapter.startDianshi();
+  ok(waiting.exam.stage==='finished'&&waiting.exam.dianshiResults.length===4&&waiting.exam.dianshiResults.every(c=>c.fullAnswer.length>=200)&&waiting.c.GM.guoku.money===6000,'actual ordinary 开殿试 retries same day, the fee follows real answer proof');
+  ok(waiting.charges.map(a=>a[0]).join(',')==='10000,4000'&&!waiting.exam.finalRanking,'fees are exactly one each, manual candidate ranking remains available');
+  waiting.c.advanceKejuByDays(30);await new Promise(resolve=>setImmediate(resolve));
+  ok(waiting.charges.length===2&&waiting.c.GM.guoku.money===6000,'ordinary days do not recharge finished papers');
+
+  const empty=central({emptyHuishi:true});empty.exam.stage='huishi';
+  await empty.c._finalizeStageAndAdvance(empty.exam);
+  ok(empty.exam.stage==='huishi'&&!empty.exam.huishiPassed.length&&!empty.charges.length,'blank structured 会试 response is not turned into default admissions and fees');
+  const sentBefore=empty.calls.prompts.length;empty.c.advanceKejuByDays(18);
+  await new Promise(resolve=>setImmediate(resolve));
+  ok(empty.calls.prompts.length===sentBefore,'a known failed automatic exam offers manual retry without respending every day');
+  const partial=central({shortAnswer:true});partial.exam.stage='huishi';
+  await partial.c.kejuAdapter.openHuishi();partial.c.kejuAdapter.setQuestion('请详陈治水之方。');
+  partial.exam.dianshiResults=[{name:'旧残卷',rank:1}];
+  await partial.c._finalizeStageAndAdvance(partial.exam);
+  ok(partial.exam.stage==='dianshi'&&!partial.exam.finalRanking&&partial.charges.length===1,'old incomplete answers and new insufficient real papers leave only this phase due');
+  const rosterOnly=central({metaAnswers:true,noPapers:true});rosterOnly.exam.stage='huishi';
+  await rosterOnly.c.kejuAdapter.openHuishi();rosterOnly.c.kejuAdapter.setQuestion('请论更均田租。');
+  await rosterOnly.c._finalizeStageAndAdvance(rosterOnly.exam);
+  ok(rosterOnly.exam.stage==='dianshi'&&!rosterOnly.exam.dianshiResults.length&&rosterOnly.charges.length===1,
+    'extra text in the admissions roster cannot masquerade as missing answer sheets');
+  const noQuestion=central();noQuestion.exam.stage='dianshi_draft';noQuestion.c.P.ai.key='';
+  await noQuestion.c._finalizeStageAndAdvance(noQuestion.exam);
+  ok(noQuestion.exam.stage==='dianshi_draft'&&!noQuestion.exam.playerQuestion&&!noQuestion.calls.penalties.length,'no actual draft means no automatic progress or penalty');
+  const slow=central();slow.exam.stage='huishi';
+  const transport=slow.c.callAISmart;let release,started;
+  slow.c.callAISmart=prompt=>{started=true;return new Promise(resolve=>{release=()=>resolve(transport(prompt));});};
+  const active=slow.c._finalizeStageAndAdvance(slow.exam);assert(started);
+  const replacement={...slow.exam,huishiPassed:[],dianshiCandidates:[],costsPaid:{}};slow.c.P.keju.currentExam=replacement;
+  release();await active;
+  ok(slow.exam.stage==='huishi'&&replacement.stage==='huishi'&&!slow.exam.huishiPassed.length&&!slow.charges.length,'a queued result cannot write to either discarded old exam or current replacement');
+
   const old=fixture(imperial);old.exam.stage='huishi';
   await old.c._finalizeStageAndAdvance(old.exam);
   ok(old.exam.stage==='dianshi_draft'&&old.calls.notices.includes('dianshi_draft'),'imperial automatic route still requests palace questions');
   const oldManual=fixture(imperial);oldManual.exam.stage='huishi';
   await oldManual.c.generateHuishiResults();
   ok(oldManual.exam.stage==='dianshi'&&oldManual.exam.dianshiCandidates.length===4,'imperial manual route retains its palace candidates');
-  oldManual.exam.dianshiResults=[{name:'甲'},{name:'乙'},{name:'丙'}];
+  oldManual.exam.playerQuestion='天下田赋，当何以养民？';
+  oldManual.c._kejuOpenDianshiProgress=()=>{};
+  oldManual.c._kejuCloseDianshiProgress=()=>{};
+  oldManual.c._kejuUpdateDianshiProgress=()=>{};
   await oldManual.c._finalizeStageAndAdvance(oldManual.exam);
-  ok(oldManual.exam.stage==='finished'&&oldManual.exam.finalRanking.zhuangyuan==='甲','imperial ranking remains supported');
+  ok(oldManual.exam.stage==='finished'&&oldManual.exam.finalRanking.zhuangyuan==='举子1','fixed actual answer sheets retain automatic imperial ranking');
   ok(oldManual.calls.costs.includes('dianshi'),'imperial route still settles its own cost');
 
   for (const flag of ['failAI','shortAnswer','duplicate']) {

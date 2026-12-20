@@ -126,6 +126,62 @@ async function verify({c,mode,original,id,order,stock,open,desk,label,read,setJu
     assert.equal(unexpected(),0);
     return console.log('PASS actual ordinary SC1 reads only proven original outstanding relief',mode);
   }
+  if(mode.includes('-aged-arrival')){
+    assert.equal(finale,29);
+    assert((await c.TM.Clock.stepDay(gm(),{silent:true,hasKey:false})).ok);
+    const tracker=world=>world._edictTracker.find(t=>t.id===id),
+      credit=tracker(gm())._nativeDayGrantArrival,arrivals=()=>c.TM.Referee.ReliefGrant.readArrivalAnnals(gm()),
+      afterMonth=JSON.stringify([gm().guoku,gm().neitang,gm().adminHierarchy,gm().transferOrders]),
+      sealPrivate=mode.endsWith('-private-at-seal'),withheld=beforePrivate||mode.endsWith('-tampered')||sealPrivate,
+      lateStamp=mode.endsWith('-late-witness');
+    if(sealPrivate)gm().qijuHistory.find(row=>row._edictRef===id).accessPolicy='ruler';
+    assert.equal(gm().turn,2);
+    assert(credit?.net>0&&credit.gross>credit.net);
+    assert.equal(credit.order,baseline[1]);assert.equal(order(gm()).deliveredAmount,credit.net);
+    assert(!gm()._aiMemory.some(r=>r._refereeDayCloseout?.sequence===1));
+    assert(!tracker(gm())._nativeDayGrantArrival.annal);assert.equal(arrivals().length,0);
+    const routine=configuredDayJudge(c,29,30,'',2);
+    let stories=0;
+    setJudge((packet,opts)=>{
+      if(opts.id!=='referee-chronicle')return routine(packet,opts);
+      const body=JSON.parse(packet.messages[0].text);
+      if(!body.rows.length)return routine(packet,opts);
+      stories++;
+      assert.equal(body.rows.length,1);assert(!withheld);
+      assert.equal(body.rows[0].id,'first-credit:'+credit.order+':30');
+      assert(body.rows[0].fact.includes('首期净入 '+Number(credit.net.toFixed(8))+' 两'));
+      assert(body.rows[0].fact.includes('原尚未处理款仍在途'));
+      if(lateStamp)tracker(gm())._nativeDayGrantThread={...tracker(gm())._nativeDayGrantThread,day:22};
+      const reply=JSON.stringify({order:[body.rows[0].id],style:'annal'});
+      return {ok:true,text:reply,assistant:{role:'assistant',text:reply,toolCalls:[]}};
+    });
+    const next=open();assert(desk.select(next,label));await desk.click(next,label);
+    assert.equal(stories,withheld?0:1,'one actual historian shares only the native first-credit receipt after old memo eviction');
+    const sealed=await read();
+    assert.deepEqual(sealed[0].gameState,sealed[1].gameState);
+    const world=sealed[0].gameState.GM,proven=!withheld&&!lateStamp;
+    assert.equal(world.clock.inferenceSeq,30);assert.equal(world.clock.lastInferenceDay,30);
+    const stamp=tracker(world)._nativeDayGrantArrival?.annal;
+    assert.equal(!!stamp,proven);
+    if(proven){assert.equal(stamp.receipt,'first-credit:'+credit.order+':30');assert.equal(stamp.sequence,30);}
+    assert.equal(JSON.stringify([gm().guoku,gm().neitang,gm().adminHierarchy,gm().transferOrders]),afterMonth);
+    assert.equal(arrivals().length,proven?1:0);
+    assert(await c.SaveManager.loadFromSlot(0));
+    assert.equal(order(gm()).deliveredAmount,credit.net);assert.equal(arrivals().length,proven?1:0);
+    assert.equal(c.TM.Referee.PublicHistory.readNativeDayBodies(gm()).filter(r=>r.body.includes('首期净入')).length,proven?1:0);
+    const portable=c.TM.Referee.PublicHistory.portableWorld(world);
+    assert(!tracker(portable)._nativeDayGrantThread&&!tracker(portable)._nativeDayGrantArrival?.annal);
+    assert.equal(order(portable).deliveredAmount,credit.net);
+    assert((await c.TM.Clock.stepDay(gm(),{silent:true,hasKey:false})).ok);
+    setJudge(configuredDayJudge(c,30,31,'',2));
+    const again=open();assert(desk.select(again,label));await desk.click(again,label);
+    const pair=await read();assert.deepEqual(pair[0].gameState,pair[1].gameState);assert.equal(pair[0].gameState.GM.clock.inferenceSeq,31);
+    assert.equal(arrivals().length,proven?1:0);assert.equal(gm().transferOrders.length,1);
+    assert.equal(order(gm()).deliveredAmount,credit.net);
+    assert(!c.TM.Referee.PublicHistory.hasOpenReliefThreads(gm()));
+    assert.equal(unexpected(),0);
+    return console.log('PASS aged real original first credit archives once without repeating economics',mode);
+  }
   if(!late&&!(aged&&mode.endsWith('-private'))){
     for(let d=finale+1;d<=30;d++)assert((await c.TM.Clock.stepDay(gm(),{silent:true,hasKey:false})).ok);
     assert(order(gm()).deliveredAmount>0);assert(order(gm()).processedAmount>0);

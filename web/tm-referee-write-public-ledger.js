@@ -388,20 +388,45 @@
       eligibleCredit(G,historicGrant(G,t.id),rolled)).filter(Boolean);
     return found.length===1?Object.freeze(found[0]):null;
   }
+  function agedFundingEvidence(G,x,through,canonical=false){
+    const board=R.StateBoard,w=x?.t._nativeDayGrantThread,visible=R.PublicHistory.sourceIsUnrestricted;
+    if(!w||!board||w.at>through||!ownsGrant(G,x))return null;
+    const row=board.readAged(G,w,'relief-unresolved',canonical),note=row&&fundingNote(G,x,through,row);
+    if(!note||note.openThread!=='relief-unresolved'||!visible(note.pendingRelief)||
+       note.pendingRelief.kind!=='pending-relief'||note.pendingRelief.order!==x.m.order||
+       !reliefReceipt.test(note.recordedBy||'')||note.recordedBy===note.receipt||
+       note.checked.includes(note.recordedBy)||Object.hasOwn(note,'receiptOnlyBy')||
+       reliefRows(G._aiMemory).some(r=>r?.id===row.id||
+         r?._refereeDayCloseout?.campaign===G._campaignId&&r._refereeDayCloseout.sequence===note.sequence))return null;
+    const trackers=reliefRows(G._edictTracker).filter(t=>t?._nativeDayGrantThread?.source?._refereeDayCloseout?.sequence===note.sequence);
+    const markers=reliefRows(G._foreshadows).filter(m=>board.isThread(m)&&m.sequence===note.sequence),m=markers[0];
+    if(trackers.length!==1||trackers[0]!==x.t||markers.length!==1||!visible(m)||m.schema!==1||
+       m.campaign!==note.campaign||m.timeline!==note.timeline||m.turn!==row.turn||
+       m.day!==note.toDay||m.witness!==note.recordedBy||!canonical&&!board.ownsThread(G,m))return null;
+    return json([w,m]);
+  }
   function pastFunding(G,seal){
     if(!seal||!Number.isSafeInteger(seal.sequence)||seal.sequence<1)return null;
-    var found=reliefRows(G._edictTracker).filter(t=>t?._nativeDayGrant).map(t=>{
-      var x=historicGrant(G,t.id),o=x&&exactOrder(G,x);
-      return x&&x.m.turn===G.turn&&x.m.day<=seal.to&&originalFundingNote(G,x,seal.sequence)&&
-        o?.status==='pending'&&o.processedAmount===0&&o.deliveredAmount===0&&o.lostAmount===0?
-        Object.freeze({id:x.id,origin:x.originKey,order:o.id}):null;
-    }).filter(Boolean);
+    var found=reliefRows(G._edictTracker).flatMap(t=>{
+      const x=t?._nativeDayGrant&&historicGrant(G,t.id),o=x&&exactOrder(G,x);
+      if(!x||x.m.turn!==G.turn||x.m.day>seal.to||o?.status!=='pending'||
+         o.processedAmount!==0||o.deliveredAmount!==0||o.lostAmount!==0)return [];
+      // The predecessor comes from the byte-identical authorized pair.
+      // Aged recall supplies the original payment witness, never a credit.
+      const short=originalFundingNote(G,x,seal.sequence),aged=short?null:agedFundingEvidence(G,x,seal.sequence,true);
+      return short||aged?[Object.freeze({id:x.id,origin:x.originKey,order:o.id,
+        ...(aged?{aged,through:seal.sequence}:{})})]:[];
+    });
     return found.length===1?found[0]:null;
+  }
+  function sameAgedFunding(G,x,basis,canonical=false){
+    return !basis.aged||agedFundingEvidence(G,x,basis.through,canonical)===basis.aged;
   }
   function arrivalRetained(G,basis,stamp,saved){
     const verify=world=>{
       var x=historicGrant(world,basis.id),arr=reachedGrant(world,x);
-      if(!arr||!ownsGrant(world,x)||x.originKey!==basis.origin||arr.a.timeline!==world._timelineId||
+      if(!arr||!ownsGrant(world,x)||!sameAgedFunding(world,x,basis,world!==G)||
+         x.originKey!==basis.origin||arr.a.timeline!==world._timelineId||
          arr.o.status!=='transit'||arr.o.processedAmount!==arr.a.gross||
          arr.o.deliveredAmount!==arr.a.net||arr.o.lostAmount!==arr.a.loss)return false;
       var {annal,...credit}=arr.a;
@@ -479,12 +504,14 @@
     archiveThreadChoice,agedThreadWitness:(g,id)=>agedThreadRecord(g,id)?._nativeDayGrantThread,
     arrivalPreview,pastFunding,arrivalRetained,filedReliefRecap,pendingReliefRecap,
     arrivalCandidate(G,rolled,funding,seen){
-      var now=funding&&seen&&arrivalPreview(G,rolled);
-      return now&&now.id===funding.id&&now.origin===funding.origin&&json(now)===json(seen)?now:null;
+      const now=funding&&seen&&arrivalPreview(G,rolled);
+      if(!now||now.id!==funding.id||now.origin!==funding.origin||json(now)!==json(seen)||
+         !sameAgedFunding(G,historicGrant(G,now.id),funding))return null;
+      return funding.aged?{...now,aged:funding.aged,through:funding.through}:now;
     },
     fileArrival(G,win,basis){
       var x=historicGrant(G,basis.id),y=reachedGrant(G,x);
-      if(!y||y.a.annal||!ownsGrant(G,x)||x.originKey!==basis.origin||json(y.a)!==basis.credit)return null;
+      if(!y||y.a.annal||!ownsGrant(G,x)||!sameAgedFunding(G,x,basis)||x.originKey!==basis.origin||json(y.a)!==basis.credit)return null;
       var stamp=Object.freeze({schema:1,receipt:basis.receipt,actor:x.m.actor,side:x.m.side,
         day:y.a.day,turn:y.a.turn,sequence:win.inferenceSeq+1,settledLedger:json(y.a)});
       x.t._nativeDayGrantArrival=Object.freeze({...y.a,annal:stamp});

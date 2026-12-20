@@ -6176,8 +6176,8 @@
     },
     {
       "path": "tm-referee-write-public-ledger.js",
-      "sha256": "60091977269ea97c27cc6e89459fbae51a04f4a96bc1ceb34491027e9c31a898",
-      "size": 38998
+      "sha256": "6c8283a13f8064dad8311fc2cb28987079aa7284d79e608662d0f89650703d76",
+      "size": 41067
     },
     {
       "path": "tm-referee-write-region-status.js",
@@ -6381,7 +6381,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "44503f38d7e30faf60201e8f817662877cec8c929536af3a45da9ed1e6d2dff5",
+      "sha256": "a6b838f6fc812e097725ccddb1d3621887f2be28662ad7d210d6cc2cba240b0d",
       "size": 180817
     },
     {

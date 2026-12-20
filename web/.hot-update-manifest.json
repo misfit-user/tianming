@@ -4436,8 +4436,8 @@
     },
     {
       "path": "tm-clock.js",
-      "sha256": "47ac2eb9a707aed20b70091dcd9dda95bd9f6157366cd99444f78d93c17e3545",
-      "size": 65428
+      "sha256": "dbb2a47c5f6699a463dd2d91c8f55f5cd425d8f89bf9dc60d7daf9bdfa2c0c7b",
+      "size": 66108
     },
     {
       "path": "tm-coastal-raid.js",
@@ -5736,8 +5736,8 @@
     },
     {
       "path": "tm-npc-local-ai.js",
-      "sha256": "b988d50fb1629da4ebd96ee94966e6992de2d6180b6f0dcee70a5bcfdeb81383",
-      "size": 103686
+      "sha256": "696e50ca8b0af2280aca0b6c60e5dd492d0f7b68888c114813758811fe2f5ee0",
+      "size": 107204
     },
     {
       "path": "tm-npc-travel.js",
@@ -6381,7 +6381,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "7eabf46c8f2541cdb184f6aaedc6d2a4887e727c0382413408cfc0f94e7387df",
+      "sha256": "98601985c91f16fb578915d844e10b42652d5a53d073d6ab1e5a256e577f000b",
       "size": 180817
     },
     {

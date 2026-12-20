@@ -1083,7 +1083,55 @@
     if(options.length!==1||options[0].action.phase!=='respond')return null;
     return D.submitNPC(to,Object.assign({actionId:'present-reply:'+m.actionId},options[0].action),{inlineDelivery:true});
   }
-  NPC.LocalAI = { config: config, wake: wake, meetingEvent: meetingEvent, replyPresentGreeting:replyPresentGreeting, candidates: candidates, inclination: inclination, officialReceiptReply:officialReceiptReply, scheduleEntry: scheduleEntry, localOnlyDue: localOnlyDue, routingStatus: routingStatus,
+  function assistanceAcceptance(g,p){
+    var a=p.localActivity,receipts=g._npcActionState?.receipts;
+    var accepted=arr(p.messages).filter(function(m){
+      var response=m?.kind==='response'&&m.phase==='respond'&&m.fromId===p.targetId&&m.toId===p.actorId;
+      var agreement=m?.kind==='agreement'&&m.phase==='agree'&&m.fromId===p.actorId&&m.toId===p.targetId;
+      if(!(response||agreement)||m.sourceId!==p.id||m.status!=='delivered'||m.data?.response!=='accept'||
+         m.termsVersion!==a.termsVersion||m.deliveredDay!==a.acceptedDay||m.deliveredTurn!==a.acceptedTurn||
+         JSON.stringify(m.data.task)!==JSON.stringify(a.task))return false;
+      var r=m.deliveryRef,receipt=receipts?.[JSON.stringify([m.actionId,m.phase])]?.result;
+      if(!r||r.id!=='daily-delivery:'+m.id||r.sourceMessageId!==m.id||r.fromId!==m.fromId||
+         r.toId!==m.toId||r.termsVersion!==m.termsVersion||receipt?.schemaVersion!==2||
+         receipt.outcome!=='submitted'||receipt.actorId!==m.fromId||receipt.actionId!==m.actionId||
+         receipt.phase!==m.phase||receipt.activityKind!=='assistance'||receipt.planId!==p.id||
+         !['daily-human','daily-local'].includes(receipt.source))return false;
+      var stepId=m.actionId+':'+m.phase;
+      return arr(receipt.operationRefs).some(function(ref){return ref.kind==='daily_step'&&ref.id===stepId&&ref.planId===p.id;})&&
+        arr(p.steps).filter(function(step){return step.id===stepId&&step.actorId===m.fromId&&step.termsVersion===m.termsVersion;}).length===1;
+    });
+    return accepted.length===1;
+  }
+  // Native daily continuation, not a general wake: do not scan for new
+  // opportunities, run an office duty, start an exchange, or choose for a player.
+  function continueAcceptedAssistance(g,today){
+    var D=domain();
+    if(!D||g!==root.GM||!g.running||!g.clock?.enabled||D.day(g)!==today||
+       g.busy||g._endTurnBusy||g._endTurnCommitPending||g._clockMonthlyBusy||g._loadHydrationPending)return 0;
+    var pending=D.plans(g).filter(function(p){return p.status==='working'&&p.localActivity.kind==='assistance';})
+      .sort(function(a,b){return a.localActivity.acceptedDay-b.localActivity.acceptedDay||order(a.id,b.id);});
+    var count=0,attempts=0;
+    for(var original of pending){
+      if(attempts>=config.decisionsPerBatch||g!==root.GM||D.day(g)!==today)break;
+      var p=D.get(original.id,g),a=p?.localActivity;
+      if(!p||p.status!=='working'||a.kind!=='assistance'||p.nextActorId!==p.targetId||a.cancelSenderId||
+         arr(a.documents).some(function(doc){return doc?.taskVersion===a.termsVersion;})||
+         !Number.isSafeInteger(a.acceptedTurn)||a.acceptedTurn<1||g.turn<=a.acceptedTurn||
+         !Number.isSafeInteger(a.acceptedDay)||a.acceptedDay<0||!Number.isSafeInteger(a.workDays)||a.workDays<1||
+         a.readyDay!==a.acceptedDay+a.workDays||today<a.readyDay)continue;
+      var from=D.person(p.actorId,g),to=D.person(p.targetId,g);
+      if(!from||!to||D.controlled(to,g)||D.budget(to,g).steps>=D.config.dailySteps||!D.canDeliver(to,from,g)||
+         !assistanceAcceptance(g,p))continue;
+      var choice=dueCandidates(to,[p])[0];
+      if(choice?.action.phase!=='perform')continue;
+      attempts++;
+      var receipt=D.submitNPC(to,Object.assign({actionId:'daily-work:'+p.id+':'+a.revision},choice.action),{inlineDelivery:true});
+      if(receipt?.outcome==='submitted'&&!receipt.duplicate&&receipt.deliveryRefs?.length===1)count++;
+    }
+    return count;
+  }
+  NPC.LocalAI = { config: config, wake: wake, continueAcceptedAssistance:continueAcceptedAssistance, meetingEvent: meetingEvent, replyPresentGreeting:replyPresentGreeting, candidates: candidates, inclination: inclination, officialReceiptReply:officialReceiptReply, scheduleEntry: scheduleEntry, localOnlyDue: localOnlyDue, routingStatus: routingStatus,
     requestPublicTransfer: requestPublicTransfer, createDutyMatter: createDutyMatter, authorizeDutyMatter: authorizeDutyMatter,
     officeRequestPreparation: officeRequestPreparation,offerOfficeDispatch:offerOfficeDispatch,
     confirmOfficeDispatch:confirmOfficeDispatch,mayDeliverOriginalOfficeRequest:mayDeliverOriginalOfficeRequest,takeOriginalOfficeIntake:takeOriginalOfficeIntake,mayReturnOriginalOfficeAcceptance:mayReturnOriginalOfficeAcceptance,mayFileOriginalOfficePayment:mayFileOriginalOfficePayment,cancelOfficeDispatch:token=>officeRequests.delete(token), renderDutyPanel: renderDutyPanel, runDutyChoices: runDutyChoices,

@@ -936,6 +936,12 @@
     return reminderHit;
   }
 
+  function _continueNativeDailyWork(G,today,gen) {
+    if(G!==_gm()||global._tmLoadGen!==gen||_nowDay(G)!==today)return false;
+    try { return TM.NPC?.LocalAI?.continueAcceptedAssistance?.(G,today)>0; }
+    catch (_) { return false; } // Optional local work never rolls back a real day/month.
+  }
+
   // ── 日拍（每日推进 1 天）──
   async function stepDay(G, opts) {
     G = _gm(G);
@@ -961,7 +967,8 @@
       if(G!==_gm()||gen!==global._tmLoadGen)return {ok:false,reason:'world-changed'};
       var after=ensure(G),pauses=[],ap=getAutoPause(G);
       captureNaturalRollover(G,debt.prior,resumed);
-      var arrived=resumed.nativeOfficeMail===true&&_newUnreadMail(G,unread,gen);
+      var localWork=_continueNativeDailyWork(G,debt.day,gen);
+      var arrived=(resumed.nativeOfficeMail===true||localWork)&&_newUnreadMail(G,unread,gen);
       if(ap.interaction&&arrived)pauses.push({kind:'interaction',detail:'new-letter'});
       var autoInfer=monthlyPause(G,opts,ap,pauses);
       var enforce=typeof opts.enforceMaxInterval==='boolean'?opts.enforceMaxInterval:hasInferenceKey();
@@ -1167,8 +1174,13 @@
         // survive an intervening seat, document or visible-scope change.
         newMailArrived=ordinaryMailArrived||nativeMailHere();
         if(!newMailArrived&&nativeMailPause)pauseReasons=pauseReasons.filter(row=>row!==nativeMailPause);
-        if(monthlyRan)autoInferTriggered=monthlyPause(G,opts,ap,pauseReasons);
       }
+      if((!monthlyDue||monthlyRan)&&_continueNativeDailyWork(G,toDay,mailLoadGen)&&_newUnreadMail(G,prevUnread,mailLoadGen)){
+        newMailArrived=true;
+        if(ap.interaction&&!pauseReasons.some(q=>q.kind==='interaction'))
+          pauseReasons.push({kind:'interaction',detail:'new-letter'});
+      }
+      if(monthlyRan)autoInferTriggered=monthlyPause(G,opts,ap,pauseReasons);
 
       // 8. 满三节（90 日）温和提醒与 180 日上限强制停钟（总纲 5.7）
       var postDay = _nowDay(G);

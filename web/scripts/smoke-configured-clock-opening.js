@@ -2009,6 +2009,11 @@ async function nativeDiplomaticArrival(c,mode,read,unexpected){
      assert.equal(p().history.filter(x=>x.kind==='defer').length,2);
      current()._energy=80;assert(A.openQueue(A.roster().pending[0].qid));
    }
+   if(mode.includes('-notice-two-reject-')){
+     A.envoy('reject',A.session().diplomaticSelection);c.closeWenduiModal();
+     return require('./lib-referee-native-diplomatic-rejection').verify(c,mode,
+       {read,unexpected,id,p,author,org,treaty,sealPair:sealDiplomaticPair});
+   }
    if(mode.endsWith('-notice-two-author-left'))
      c.TM.OfficeHolderState.position(current(),{organizationId:'fb',positionId:'external-seat'}).pos.enabled=false;
    A.envoy('accept',A.session().diplomaticSelection);c.closeWenduiModal();
@@ -2049,6 +2054,12 @@ async function nativeDiplomaticArrival(c,mode,read,unexpected){
      assert(!treaty());assert.equal(p().decisions.length,1);
      assert.equal(own()?._qid,q0);assert.equal(secondRow()?._qid,q1);
      return console.log('PASS a stale original diplomatic decision cannot sign after actual office is lost');
+   }
+   if(mode.endsWith('-notice-two-reject-direct')){
+     A.envoy('reject',A.session().diplomaticSelection);c.closeWenduiModal();
+     assert.equal(secondRow()?._qid,q1,'refusing this original leaves the other original undisturbed');
+     return require('./lib-referee-native-diplomatic-rejection').verify(c,mode,
+       {read,unexpected,id,p,author,org,treaty,sealPair:sealDiplomaticPair});
    }
    A.envoy('accept');assert(treaty(),'actual existing envoy action records the authorized bilateral signature');
    assert.equal(p().decisions.length,2);assert.equal(other().decisions.length,1);

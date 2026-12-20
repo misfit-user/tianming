@@ -4871,8 +4871,8 @@
     },
     {
       "path": "tm-faction-diplomacy.js",
-      "sha256": "f3304f6aa3cf7bcaac9d680194d61083ace779f80e3535bb9eb8ef38e2711057",
-      "size": 45008
+      "sha256": "94bdf98a206094a6188e77d003ee0a2b67d5ebdd085d591ec8adb86a78e0b5f9",
+      "size": 47791
     },
     {
       "path": "tm-faction-goal-stack.js",
@@ -6381,7 +6381,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "c9fe0e7874316cec7abeece3b7330608b3b10a0d9355b4925568afbeca73f17a",
+      "sha256": "0662eca3bef55a3304b42cb8d9e90bf77fe0defb1c1282d69fcb91481c498937",
       "size": 180817
     },
     {

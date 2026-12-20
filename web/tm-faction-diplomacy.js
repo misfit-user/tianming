@@ -99,7 +99,7 @@
     if(notice){
       // This is an acknowledgement to the named author, not a fresh offer
       // or a broadcast of the original private terms.
-      remember(to,m,p,'收到'+sender+'递来的原互不侵犯约生效回告。');
+      remember(to,m,p,'收到'+sender+'递来的'+(m.state==='rejected'?'原互不侵犯议案驳回回告。':'原互不侵犯约生效回告。'));
     }else{
       remember(to,m,p,'收到'+sender+'关于'+TYPE_CN[p.type]+'的第'+m.version+'版文书：'+version(p,m.version).terms.text);
       if(P().controlled(to,G()))audience(p,m);
@@ -231,9 +231,35 @@
     var to=person(s.author,g),seat=nativeDiplomaticSeat(to,fac({id:s.from},g),p.type);
     return seat&&P().signature(seat)===P().signature(s.source)?{p,m,to,notice:true}:null;
   }
+  function nativeRejectionDue(g,p){
+    if(p?.status!=='rejected'||p.treatyId||p.effectiveTurn||A(p.obligations).length||A(p.messages).length!==2||
+       A(g.treaties).some(t=>t?.proposalId===p.id))return null;
+    const root=nativeFirstBasis(g,p),m=p.messages[1],e=A(p.history).at(-1);
+    if(!root||m?._nativeDiplomaticOutcome!==true)return null;
+    const {s,v}=root,proof=P().signature(v.terms),original=signed(p,s.from),id=e?.actionId;
+    if(!id||e.id!==id||e.kind!=='reject'||e.actorId!==s.recipient||e.organizationId!==s.to||e.version!==1||
+       e.termsSignature!==proof||!Number.isSafeInteger(e.turn)||!Number.isSafeInteger(root.m.deliveredTurn)||
+       root.m.deliveredTurn<root.m.deliveryTurn||e.turn<root.m.deliveredTurn||
+       A(p.history).filter(x=>x?.kind==='reject').length!==1||A(p.decisions).length!==1||
+       original?.actorId!==s.author||original.actionId!==s.action||original.termsSignature!==proof||
+       !m.id||m.proposalId!==p.id||m.kind!=='response'||m.state!=='rejected'||m.version!==1||
+       m.fromId!==s.recipient||m.toId!==s.author||m.history!==p.history.length||
+       m.sentTurn!==e.turn||m.deliveryTurn!==e.turn+1||p.nextTurn!==m.deliveryTurn||
+       m.deliveredTurn!==null||g.turn<m.deliveryTurn||p.recipientId!==s.author||p.knowledge?.[s.author]!==1||
+       all(g).some(x=>A(x.messages).filter(row=>row?.id===m.id).length>(x===p?1:0))||
+       !nativeStepReceipt(g,p,id,s.recipient,e.turn))return null;
+    let signature;
+    try{signature=JSON.parse(g._npcActionState.receipts[JSON.stringify([id,'execute'])].signature);}
+    catch(_){return null;}
+    if(signature?.actorId!==s.recipient||signature.organizationId!==s.to||signature.actingPositionId!==s.dest?.[0]||
+       signature.behaviorType!=='diplomacy'||signature.proposalId!==p.id||signature.proposalVersion!==1||signature.response!=='reject')return null;
+    const to=person(s.author,g),seat=nativeDiplomaticSeat(to,fac({id:s.from},g),p.type);
+    return seat&&P().signature(seat)===P().signature(s.source)?{p,m,to,notice:true}:null;
+  }
   function advanceNativeMonth(g,token){
     if(g!==G()||TM.Clock?.ownsNativeDiplomacyMonth?.(g,token)!==true)return 0;
-    var due=all(g).map(p=>p.status==='accepted'?nativeOutcomeDue(g,p):nativeFirstDue(g,p)||nativeReviewDue(g,p)).filter(Boolean);
+    var due=all(g).map(p=>p.status==='accepted'?nativeOutcomeDue(g,p):p.status==='rejected'?nativeRejectionDue(g,p):
+      nativeFirstDue(g,p)||nativeReviewDue(g,p)).filter(Boolean);
     if(!due.length)return 0;
     var result=TM.AIChange?.WriteGuards?.runAtomicMutation?.(function(){
       for(var x of due){
@@ -323,7 +349,15 @@
       var successor=representative(org,d.successorId)||person(d.successorId);if(!P().live(successor))return result('blocked','successor_identity_unresolved');
       enqueue(p,ch,successor,'handoff');entry(p,d,'handoff');
     }else if(choice==='cancel'||choice==='reject'){
-      p.status=choice==='cancel'?'cancelled':'rejected';entry(p,d,choice);enqueue(p,ch,representative(other),'response');
+      const original=scope&&choice==='reject'?nativeFirstBasis(G(),p):null;
+      if(scope&&choice==='reject'&&(!original||scope.message!==original.m.id||original.s.recipient!==ch.id))
+        return result('blocked','无法核对原邦交文书或具名发件人。');
+      p.status=choice==='cancel'?'cancelled':'rejected';entry(p,d,choice);
+      if(original){
+        enqueue(p,ch,null,'response',original.s.author)._nativeDiplomaticOutcome=true;
+        return result('submitted','已驳回原件，回告按原驿路送具名发件人，未成约。',[{kind:'diplomacy_step',id:d.actionId,proposalId:p.id,version:p.version}],{proposalId:p.id,proposalVersion:p.version});
+      }
+      enqueue(p,ch,representative(other),'response');
     }else if(choice==='defer'||choice==='temporize'){
       p.status='pending';p.nextTurn=G().turn+1;entry(p,d,'defer');
       if(scope&&p._nativeFirstDiplomaticProposal?.message===scope.message)

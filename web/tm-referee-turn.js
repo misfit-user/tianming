@@ -1489,7 +1489,8 @@
       phase.annalReceiptOnly=!selected;
       // The reply arranges a body; only already-verified source types may
       // supply its words. Keep no drafted prose or duplicate ledger in saves.
-      if(selected?.length&&included.length===selected.length&&
+      const quotaComposition=dayQuota&&selected?.length===1&&selected[0].id===phase.quotaProof.receipt;
+      if(quotaComposition||selected?.length&&included.length===selected.length&&
          selected.every(row=>included.some(source=>source.receipt===row.id))){
         compilation=Object.freeze({style:candidate.style,order:Object.freeze(selected.map(row=>row.id))});
       }
@@ -1602,7 +1603,10 @@
       throw message('REFEREE_TRIAL_CLOCK','原日窗在封存前已改变。');
     chosen.clockPhase.staged=true;
     ctx.meta.clockInferenceMarked=true;
-    if(compilation)scope.nativeDayBody=R.PublicHistory.fileNativeDayBody(ref.g,scope.note);
+    if(compilation){
+      scope.nativeDayBody=R.PublicHistory.fileNativeDayBody(ref.g,scope.note);
+      if(!scope.nativeDayBody)phase.annalReceiptOnly=true;
+    }
     beforeWire();
   }
   async function run(ctx) {

@@ -436,15 +436,16 @@
     if(!Number.isSafeInteger(sequence)||sequence<1||!Number.isSafeInteger(clock?.inferenceSeq)||
        clock.inferenceSeq<sequence)return null;
     const memo=row?._refereeDayCloseout,day=memo?.toDay,turn=row?.turn;
+    const quota=memo?.kind==='exam-quota';
     if(memo?.schema!==1||row.id!=='referee-day-closeout:'+sequence||
        memo.sequence!==sequence||memo.campaign!==g._campaignId||
-       typeof memo.timeline!=='string'||!memo.timeline||!Number.isSafeInteger(day)||day<30||
+       typeof memo.timeline!=='string'||!memo.timeline||!Number.isSafeInteger(day)||day<(quota?1:30)||
        !Number.isSafeInteger(clock.lastInferenceDay)||clock.lastInferenceDay<day||
-       !Number.isSafeInteger(turn)||turn<2||turn>g.turn||
-       !Number.isSafeInteger(memo.fromDay)||memo.fromDay<day-30||memo.fromDay>=day||
+       !Number.isSafeInteger(turn)||turn<(quota?1:2)||turn>g.turn||
+       !Number.isSafeInteger(memo.fromDay)||memo.fromDay<Math.max(0,day-30)||memo.fromDay>=day||
        !sourceIsUnrestricted(row)||!sourceIsUnrestricted(memo)||
        !Array.isArray(memo.checked)||memo.checked.length!==5||new Set(memo.checked).size!==5||
-       !memo.checked.every(r=>/^r[1-9]\d{0,9}$/.test(r)))return null;
+       !memo.checked.every(r=>/^r[1-9]\d{0,9}$/.test(r))||quota&&memo.checked.includes(memo.receipt))return null;
     return {memo,sequence,day,turn};
   }
   function nativeMonthReferences({memo,turn}){
@@ -480,9 +481,15 @@
   function nativeMonthComposition(note){
     const recipe=note?.memo.compilation;
     if(!sourceIsUnrestricted(recipe)||!['annal','plain'].includes(recipe.style)||!Array.isArray(recipe.order))return null;
-    const refs=nativeMonthReferences(note),order=recipe.order;
+    const refs=note.memo.kind==='exam-quota'?[{kind:'quota',source:note.memo}]:nativeMonthReferences(note),order=recipe.order;
     return refs.length&&order.length===refs.length&&new Set(order).size===order.length&&
       order.every(id=>typeof id==='string'&&refs.some(({source})=>source.receipt===id))?{refs,recipe}:null;
+  }
+  function nativeFolioSources(g,note,refs){
+    if(note.memo.kind!=='exam-quota')return nativeMonthSources(g,note,refs);
+    const source=note.memo;
+    const text=R.Civic?.examPlaces?.nativeAnnalFact(g,source,note.turn);
+    return text?[{kind:'quota',source,text}]:[];
   }
   // Formal folios retain only the independently checked arrangement and
   // original references. Keep their index separate from the short prompt bank.
@@ -493,7 +500,7 @@
        one(g._aiMemory,nativeDayIndex(g,sequence))!==row||rows(book).some(nativeDayIndex(g,sequence)))return null;
     const note=nativeMonthNote(g,sequence,row),material=nativeMonthComposition(note);
     if(!material||note.day!==g.clock.lastInferenceDay||note.turn!==g.turn||note.memo.timeline!==g._timelineId||
-       nativeMonthSources(g,note,material.refs).length!==material.refs.length)return null;
+       nativeFolioSources(g,note,material.refs).length!==material.refs.length)return null;
     const entry=Object.freeze({schema:1,id:row.id,turn:row.turn,_refereeDayCloseout:row._refereeDayCloseout});
     g._refereeDayBodies=rows(book).slice(1-nativeDayBookLimit).concat(entry);
     return entry;
@@ -510,7 +517,10 @@
     const match=nativeDayIndex(g,sequence),filed=book.filter(match);
     // An older genuine short-bank-only body remains readable until that
     // note ages out. Do not try to infer a missing old composition.
-    if(!filed.length)return nativeMonthNote(g,sequence);
+    if(!filed.length){
+      const recent=nativeMonthNote(g,sequence);
+      return recent?.memo.kind==='exam-quota'?null:recent;
+    }
     const row=filed.length===1&&filed[0],note=row?.schema===1&&nativeMonthNote(g,sequence,row);
     if(!note||note.memo.timeline!==g._timelineId&&
        !global.StateSnapshot?.ownsNativeOriginal?.(g,'native-day-book',note.memo,note.turn))return null;
@@ -532,14 +542,15 @@
       const note=archivedDayNote(g,sequence,book),material=nativeMonthComposition(note);
       if(!material)return [];
       const {refs,recipe}=material,order=recipe.order;
-      const facts=new Map(nativeMonthSources(g,note,refs).map(row=>[row.source.receipt,row]));
+      const facts=new Map(nativeFolioSources(g,note,refs).map(row=>[row.source.receipt,row]));
       const body=order.flatMap(id=>{
         const r=facts.get(id);
         if(!r)return [];
-        const label=r.kind==='relief'?'赈运原据':'工程原据';
+        const label=r.kind==='relief'?'赈运原据':r.kind==='quota'?'取士原据':'工程原据';
         return [recipe.style==='annal'?'【'+label+'】'+r.text:r.text];
       }).join('\n');
-      return body?[{id:'referee-day-text:'+sequence,day:note.day,turn:note.turn,body}]:[];
+      return body?[{id:'referee-day-text:'+sequence,day:note.day,turn:note.turn,body,
+        ...(note.memo.kind==='exam-quota'?{folioTitle:'取士实录'}:{})}]:[];
     }).sort((a,b)=>b.day-a.day).slice(0,nativeDayBookLimit);
   }
   function hasNativeMonthRecap(g){

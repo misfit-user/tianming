@@ -371,6 +371,40 @@
       Number.isSafeInteger(receipt?.nativeDay)&&receipt.nativeDay>0&&/^r[1-9]\d{0,9}$/.test(receipt.number)&&
       receipt.matter==='p/'+e.turn+'/order/'+encodeURIComponent('edictTracker:'+id);
   };
+  // Shared proof for previous native quota facts. Read the real statute,
+  // published ink, exact accounting effect and its separate audit signature;
+  // neither today's quota nor a study note can prove a previous settlement.
+  function nativeQuotaArchive(g,ref){
+    if(!ref||!list(g?.edicts)||!list(g.qijuHistory)||!list(g._edictTracker)||
+       ref.campaign!==g._campaignId||!ref.campaign||typeof ref.timeline!=='string'||!ref.timeline||
+       !Number.isSafeInteger(g.clock?.inferenceSeq)||!Number.isSafeInteger(g.clock?.lastInferenceDay)||
+       !Number.isSafeInteger(ref.turn)||ref.turn<1||ref.turn>g.turn||
+       !Number.isSafeInteger(ref.sequence)||ref.sequence<1||ref.sequence>g.clock?.inferenceSeq||
+       !Number.isSafeInteger(ref.fromDay)||ref.fromDay<0||!Number.isSafeInteger(ref.day)||
+       ref.day<=ref.fromDay||ref.day>g.clock?.lastInferenceDay||!/^r[1-9]\d{0,9}$/.test(ref.receipt))return null;
+    const {turn,matter,receipt}=ref,prefix='p/'+turn+'/order/'+encodeURIComponent('edictTracker:');
+    if(typeof matter!=='string'||!matter.startsWith(prefix))return null;
+    let id;
+    try{id=decodeURIComponent(matter.slice(prefix.length));}catch(_){return null;}
+    const e=g.edicts.find(x=>x?.id===id),ink=g.qijuHistory.find(x=>x?._edictRef===id),o=e?._examPlacesOrigin;
+    if(matter!==prefix+encodeURIComponent(id)||!quotaOriginalPaper(e,ink,id,turn,true)||
+       !only(o,['actor','side','ref','from','to'])||o.ref!==id||!o.actor||!o.side||
+       !validQuota(o.from)||!validQuota(o.to)||o.from===o.to||
+       e.text!=='诏准下科取士名额由'+o.from+'人调至'+o.to+'人。')return null;
+    const p={id,turn,actor:o.actor,side:o.side,before:o.from,after:o.to,original:json(e),ink:json(ink),
+      matter,receipt,nativeDay:ref.day};
+    if(!quotaBookProof(g,p,true))return null;
+    const actual=g._edictTracker.find(x=>x?.id===id)?.outcomes?.[0]?._refereeReceipt,audit=actual?.independent;
+    const expected={schema:3,timeline:ref.timeline,campaign:ref.campaign,turn,edict:id,matter,receipt,
+      before:o.from,after:o.to,fromDay:ref.fromDay,day:ref.day,sequence:ref.sequence};
+    return audit&&Object.keys(audit).length===Object.keys(expected).length&&
+      Object.keys(expected).every(k=>Object.hasOwn(audit,k)&&audit[k]===expected[k])?
+      {id,actor:o.actor,side:o.side,receipt:actual,text:trialQuotaFact(p)}:null;
+  }
+  R.Civic.examPlaces.nativeAnnalFact=function(g,source,turn){
+    if(source?.kind!=='exam-quota'||!R.PublicHistory?.sourceIsUnrestricted(source))return null;
+    return nativeQuotaArchive(g,{...source,turn,day:source.toDay})?.text??null;
+  };
   // A procedure learned at a native closeout uses the original archived
   // assertion, not P.keju today or a similarly worded replacement decree.
   R.Civic.examPlaces.nativeLessonBasis=function(g,method){
@@ -386,24 +420,12 @@
        method.day<=method.fromDay||method.day>g.clock?.lastInferenceDay||
        !rx.test(method.receipt)||!rx.test(method.recordedBy)||method.receipt===method.recordedBy||
        !R.PublicHistory?.sourceIsUnrestricted(method))return false;
-    const id=method.source,turn=method.turn,matter='p/'+turn+'/order/'+encodeURIComponent('edictTracker:'+id);
-    const e=g.edicts?.find(x=>x?.id===id),ink=g.qijuHistory?.find(x=>x?._edictRef===id),o=e?._examPlacesOrigin;
-    if(method.matter!==matter||!quotaOriginalPaper(e,ink,id,turn,true)||
-       !only(o,['actor','side','ref','from','to'])||o.ref!==id||!o.actor||!o.side||
-       o.actor!==method.actor||o.side!==method.side||!validQuota(o.from)||!validQuota(o.to)||o.from===o.to||
-       e.text!=='诏准下科取士名额由'+o.from+'人调至'+o.to+'人。')return false;
-    const p={id,turn,actor:o.actor,side:o.side,before:o.from,after:o.to,original:json(e),ink:json(ink),
-      matter,receipt:method.receipt,nativeDay:method.day};
-    if(!quotaBookProof(g,p,true))return false;
-    const receipt=g._edictTracker.find(x=>x?.id===id)?.outcomes?.[0]?._refereeReceipt,audit=receipt?.independent;
-    // A learned row cannot attest its own review. A separate marker was
-    // written on this exact original receipt after the optional verifier.
-    if(json(receipt?.nativeLesson)!==json({schema:1,practice:method.practice,receipt:method.receipt,
+    const {turn,matter}=method,archive=nativeQuotaArchive(g,method);
+    if(!archive||archive.id!==method.source||archive.actor!==method.actor||archive.side!==method.side)return false;
+    // A learned row cannot attest its own review. Its original receipt
+    // separately records approval of this exact procedural practice.
+    if(json(archive.receipt?.nativeLesson)!==json({schema:1,practice:method.practice,receipt:method.receipt,
        recordedBy:method.recordedBy,sequence:method.sequence}))return false;
-    const expected={schema:3,timeline:method.timeline,campaign:method.campaign,turn,edict:id,matter,
-      receipt:method.receipt,before:o.from,after:o.to,fromDay:method.fromDay,day:method.day,sequence:method.sequence};
-    if(!audit||Object.keys(audit).length!==Object.keys(expected).length||
-       !Object.keys(expected).every(k=>audit[k]===expected[k]))return false;
     const noteId='referee-day-closeout:'+method.sequence,bank=list(g._aiMemory)?g._aiMemory:[],
       hits=bank.filter(row=>row?.id===noteId||
         row?._refereeDayCloseout?.campaign===method.campaign&&row._refereeDayCloseout.sequence===method.sequence);

@@ -106,7 +106,7 @@ test('自治议和处理应盟战途中报错，主战、应盟战、禁战和�
   const before=JSON.stringify(c.GM);
   const emit=c.addEB;
   c.addEB=(kind,text)=>{ if(text.includes('丁国')&&text.includes('停战'))throw Error('盟军撤兵失败'); emit(kind,text); };
-  const result=c.TM.Endturn.AI.apply.routeFactionEventWar({actor:'甲国',target:'乙国',action:'讲和'});
+  const result=c.TM.Endturn.AI.apply.routeFactionEventWar({actor:'甲国',target:'乙国',action:'讲和',result:'双方签署停战协定',diplomaticOutcome:{kind:'truce',state:'effective'}});
   assert.match(String(result),/盟军撤兵失败/);
   assert.ok(JSON.stringify(c.GM)===before);
 });

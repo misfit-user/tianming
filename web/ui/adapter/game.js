@@ -266,7 +266,64 @@ function memMatchesLive(targetGM) {
 }
 const openingReadViews = new WeakMap();
 function ordinaryDocketView() { return perspective().previewing === false && !rehearse()?.partition?.(); }
+const docketDecisions = new WeakMap();
+const staleDocketPaper = '此件原纸已变或不能唯一确认，请重开案头。';
+function docketPaper(g,id) {
+  if (!(typeof id==='string'&&id.length || Number.isSafeInteger(id)) || !Array.isArray(g?.memorials)) return null;
+  const rows=g.memorials.filter(x=>x?.id===id);
+  return rows.length===1 ? rows[0] : null;
+}
+function docketDisplayMatches(m,shown) {
+  return !!m && (m.from||'有司')===shown.from && (m.title||m.subjectLine||'')===shown.title &&
+    String(m.content||m.body||'')===shown.body && (m.status||'pending')===shown.status;
+}
+function docketRoute(m) {
+  return JSON.stringify([m.to,m.toId,m.recipientId,m.fromId,m.senderId,m.factionId,m.organizationId,m.turn,m._sid,
+    m.type,m.subtype,m.category,m.version,m.revision,m._qiaozhiTarget,m.public,m.visibility,m.access,m.accessPolicy,m.audience,m.knownTo,m.recipientIds,
+    m.audienceIds,m.visibleTo,m.reply,m._referredTo,m._remoteFrom,m._invalidPresenter,m.hidden,m._hidden,m.isHidden,
+    m.private,m._private,m.isPrivate,m.secret,m._secret,m.isSecret,m.screened,m._screened]);
+}
+function currentDocketDecision(r,id) {
+  const g=w.GM;
+  return !!r && r.id===id && r.g===g && g.running && ordinaryDocketView() &&
+    !g.busy && !g._endTurnCommitPending && !g._loadHydrationPending &&
+    r.row===docketPaper(g,id) && r.p===w.P && r.gen===w._tmLoadGen &&
+    r.epoch===officeReceiptEpoch && r.turn===g.turn && r.actor===g.playerCharacterId &&
+    r.campaign===g._campaignId && r.timeline===g._timelineId &&
+    docketDisplayMatches(r.row,r.shown) && r.route===docketRoute(r.row);
+}
+function useDocketDecision(id,token,commit) {
+  const r=docketDecisions.get(token);
+  if (r?.running) throw new Error('此件原纸正在办理。');
+  if (!currentDocketDecision(r,id)) {
+    docketDecisions.delete(token);
+    throw new Error(staleDocketPaper);
+  }
+  // Reserve against re-entrant handlers. A precondition failure may retry
+  // only after revalidating the exact unchanged paper and context.
+  r.running=true;
+  let completed=false;
+  try {
+    const result=commit(r);
+    if (result===false || result?.ok===false) throw new Error('此签未能办理，请检查前置条件。');
+    completed=true;
+    return result;
+  } finally {
+    if (completed || !currentDocketDecision(r,id)) docketDecisions.delete(token);
+    else r.running=false;
+  }
+}
 const docket = {
+  offerDecision(shown) {
+    const g=w.GM,id=shown?.id,row=docketPaper(g,id);
+    if (!g?.running || !ordinaryDocketView() || !docketDisplayMatches(row,shown)) return null;
+    const token={};
+    const qiaozhi=(row._qiaozhiTarget && g._lostTerritories?.[row._qiaozhiTarget]) || null;
+    docketDecisions.set(token,{g,id,row,shown:{...shown},p:w.P,gen:w._tmLoadGen,epoch:officeReceiptEpoch,
+      turn:g.turn,actor:g.playerCharacterId,timeline:g._timelineId,campaign:g._campaignId,route:docketRoute(row),
+      qiaozhi:shown.qiaozhi===row._qiaozhiTarget ? qiaozhi : null});
+    return token;
+  },
   namedOpeningOriginal(id) { return docket.openingReadState(id) !== null; },
   openingReadState(id,displayed) {
     return ordinaryDocketView() ? w.TM?.OpeningMemorialReceipt?.state(id,displayed) ?? null : null;
@@ -463,7 +520,8 @@ const saves = {
         const chk = typeof w._validatePreEndturnSnapshot === 'function' ? w._validatePreEndturnSnapshot(rec, null, false) : { ok: false, reason: 'validator-missing' };
         if (!chk.ok) throw new Error(`过回合前快照校验失败（${chk.reason}）`);
         if (!read.claim()) throw new Error('已切换卷宗，本次读档取消');
-        loaded = await w.fullLoadGame({ gameState: rec.gameState }, { source: 'pre-endturn' });
+        const options = w._preEndturnLoadOptions?.(rec, 'pre-endturn') || { source: 'pre-endturn' };
+        loaded = await w.fullLoadGame({ gameState: rec.gameState }, options);
         if (loaded !== false) {
           try { (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).removeItem('tm_pre_endturn_mark'); } catch (_e) { /* 标记清不掉不碍 */ }
         }
@@ -508,6 +566,38 @@ for (const event of ['view:changed','game:entered','game:left']) bus.on(event, (
 function currentOfficeReceiptView() {
   return perspective().previewing === false && !rehearse()?.partition?.();
 }
+function writeMemorial(m,action,reply,extra) {
+  const need=name=>{
+    if (typeof w[name] !== 'function') throw new Error('内核缺 ' + name);
+    return w[name];
+  };
+  if (action==='court_debate') return need('_courtDebateMemorial')(m.id,reply);
+  if (action==='held') return need('_holdMemorial')(m.id,reply);
+  if (action==='referred') return need('_doReferMemorial')(m.id,extra?._referredTo,reply);
+  return need('_stageMemorialDecision')(m,action,reply,extra);
+}
+// 划出治所时经典内核从下拉框取宿主，临时垫一个，用毕撤去。
+function writeQiaozhi(name,mode,host) {
+  if (typeof w.doQiaozhi !== 'function') throw new Error('内核缺 doQiaozhi');
+  let pad = null;
+  if (mode === 'allocated') {
+    pad = document.createElement('select');
+    pad.id = 'qiaozhi-host';
+    pad.hidden = true;
+    const o = document.createElement('option');
+    o.value = String(host || '');
+    o.selected = true;
+    pad.append(o);
+    document.body.append(pad);
+  }
+  const g=w.GM;
+  try {
+    w.doQiaozhi(name,mode);
+  } finally {
+    if (pad) pad.remove();
+  }
+  return !g?._lostTerritories?.[name];
+}
 const act = {
   offerOfficeReceiptAcknowledgement() {
     if (!currentOfficeReceiptView()) return null;
@@ -527,42 +617,50 @@ const act = {
   // 奏疏批复：approved 准 / rejected 驳 / annotated 批（附朱批）/ referred 交部议（extra._referredTo 人名）/ court_debate 付廷议 / held 留中。
   // 只改奏疏状态，后果在过回合推演前由内核 _commitMemorialDecisions 落地。
   // 付廷议、留中、交部议走老面板同名函数（它们另有排廷议议题、改留中状态等），批语经接缝参数直接给
-  memorial(id, action, reply = '', extra) {
-    const m = ((w.GM && w.GM.memorials) || []).find((x) => x && x.id === id);
-    if (!m) throw new Error('没有这件奏疏：' + id);
-    const need = (name) => {
-      if (typeof w[name] !== 'function') throw new Error('内核缺 ' + name);
-      return w[name];
-    };
-    let r;
-    if (action === 'court_debate') r = need('_courtDebateMemorial')(id, reply);
-    else if (action === 'held') r = need('_holdMemorial')(id, reply);
-    else if (action === 'referred') r = need('_doReferMemorial')(id, extra && extra._referredTo, reply);
-    else r = need('_stageMemorialDecision')(m, action, reply, extra);
+  memorial(id, action, reply = '', extra, token) {
+    // Preserve the ordinary programmatic/legacy route. NewUI never uses
+    // the optional-token route: all of its signing goes through docketMemorial.
+    if (token!==undefined) return act.docketMemorial(id,action,reply,extra,token);
+    if (perspective().previewing) throw new Error('借观不能代人处置。');
+    const m=docketPaper(w.GM,id);
+    if (!m) throw new Error(staleDocketPaper);
+    const r=writeMemorial(m,action,reply,extra);
     bus.emit('game:changed', { what: 'memorial', id });
     return r;
   },
-  // 侨置：mode 为 none（撤销）、nominal（纯名义）、allocated（划出治所，须给宿主 host）。
-  // 内核 doQiaozhi 划治所时从 #qiaozhi-host 下拉取宿主——临时垫一个，用毕撤去
+  docketMemorial(id, action, reply, extra, token) {
+    const r=useDocketDecision(id,token,entry=>writeMemorial(entry.row,action,reply,extra));
+    bus.emit('game:changed', { what: 'memorial', id });
+    return r;
+  },
+  docketQiaozhi(id, {name, mode, host, reply}, token) {
+    useDocketDecision(id,token,entry=>{
+      if (!entry.qiaozhi || name!==entry.row._qiaozhiTarget ||
+          entry.qiaozhi!==entry.g._lostTerritories?.[name]) throw new Error(staleDocketPaper);
+      const guard=w.TM?.AIChange?.WriteGuards;
+      if (!guard?.runAtomicMutation || typeof w.doQiaozhi!=='function' ||
+          typeof w._stageMemorialDecision!=='function') throw new Error('侨置前置条件未满足。');
+      const tx=guard.runAtomicMutation(()=>{
+        if (!currentDocketDecision(entry,id)) throw new Error(staleDocketPaper);
+        // A rejected territorial precondition performs no write; do not
+        // replace the deck's live paper reference with a rollback clone.
+        const placed=w.doQiaozhi(name,mode,{host,docket:true});
+        if (placed===false) return {ok:true,committed:false};
+        // An older cached classic writer may not return a result despite
+        // changing territory. Treat it as an incompatible write, not a no-op.
+        if (placed!==true || entry.g._lostTerritories?.[name]) throw new Error('此件侨置未能确认入账。');
+        if (!currentDocketDecision(entry,id)) throw new Error(staleDocketPaper);
+        if (writeMemorial(entry.row,'approved',reply)!==true) throw new Error('此件侨置批签未能办理。');
+        return {ok:true,committed:true};
+      });
+      if (!tx.ok) throw new Error(tx.reason || '此件侨置未能办理。');
+      return tx.committed;
+    });
+    bus.emit('game:changed', { what: 'qiaozhi', name });
+    bus.emit('game:changed', { what: 'memorial', id });
+  },
   qiaozhi(name, mode, host) {
-    if (typeof w.doQiaozhi !== 'function') throw new Error('内核缺 doQiaozhi');
-    let pad = null;
-    if (mode === 'allocated') {
-      pad = document.createElement('select');
-      pad.id = 'qiaozhi-host';
-      pad.hidden = true;
-      const o = document.createElement('option');
-      o.value = String(host || '');
-      o.selected = true;
-      pad.append(o);
-      document.body.append(pad);
-    }
-    try {
-      w.doQiaozhi(name, mode);
-    } finally {
-      if (pad) pad.remove();
-    }
-    const done = !((w.GM && w.GM._lostTerritories) || {})[name];
+    const done=writeQiaozhi(name,mode,host);
     bus.emit('game:changed', { what: 'qiaozhi', name });
     return done;
   },

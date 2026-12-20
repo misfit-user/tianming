@@ -12,7 +12,8 @@ function world(){
   let side='fb',work;
   const ruler={id:'fixture-ruler',name:'乙君',factionId:'fb',faction:'乙国',alive:true,isPlayer:true,role:'headOfState'};
   g.chars.push(ruler);c.fb.leaderId=ruler.id;c.fb.leader=ruler.name;
-  c.TM.Seat={of:()=>({isPlayer:true,ruler:true,channels:{pi:{open:true,level:'full'}},character:{id:ruler.id,alive:true},faction:{id:side}})};
+  c.load('tm-seat.js');
+  c.TM.Seat.of=()=>({isPlayer:true,ruler:true,channels:{pi:{open:true,level:'full'}},character:{id:ruler.id,alive:true},faction:{id:side}});
   c.TM.SimTime={read:()=>({pending:{fromTurn:g.turn,toTurn:g.turn+1,fromDay:30,toDay:60,kind:'turn'}})};
   c._tmEndTurnTransactionCurrent=t=>t===work;
   function run(body){

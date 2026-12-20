@@ -30,12 +30,21 @@ module.exports = async function({ win, root, temp, mode, controls, check }) {
     for (const name of ['甲?乙', '甲*乙']) assert.equal((await call('saveProject', name, payload)).success, true);
     const listed = await call('listSaves'); assert.equal(listed.success, true);
     for (const row of listed.files) assert.equal((await call('loadProject', row)).success, true, row.name);
-    assert.equal((await call('loadProject', { name: '旧中文档' })).success, true);
+    const legacyRead=await call('loadProject', { name: '旧中文档' });
+    assert.equal(legacyRead.success, true);
+    assert.equal(legacyRead.continuesOriginal, false);
     assert.deepEqual(fs.readFileSync(path.join(saveDir, '旧中文档.json')), original, 'legacy read stays read-only');
     const hashed = listed.files.filter(r => r.storageKey.startsWith('save-') || !r.legacy);
     assert.equal(hashed.length, 2); assert.notEqual(hashed[0].storageKey, hashed[1].storageKey);
     assert.equal((await call('deleteSave', hashed[0])).success, true);
-    assert.equal((await call('loadProject', hashed[1])).success, true);
+    const localRead=await call('loadProject', hashed[1]);
+    assert.equal(localRead.success, true);
+    assert.equal(localRead.continuesOriginal, true);
+    const copied={...localRead.data,continuesOriginal:true};
+    fs.writeFileSync(path.join(saveDir, '外卷副本.json'),JSON.stringify(copied));
+    const copyRead=await call('loadProject',{storageKey:'外卷副本'});
+    assert.equal(copyRead.success,true);
+    assert.equal(copyRead.continuesOriginal,false,'body may not assert native continuation');
     assert.equal((await call('loadProject', { storageKey: '../escape' })).success, false);
   });
   await check('autosave-text-bridge-real-ipc-and-invalid-input-preserves-disk', async () => {
@@ -50,10 +59,17 @@ module.exports = async function({ win, root, temp, mode, controls, check }) {
     assert.equal(envelope.sessionToken, objectEnvelope.sessionToken);
     assert.equal(envelope.__tmAutoSaveEnvelope, 1);
     assert(text.toString('utf8').startsWith('{"__tmDesktopSaveGeneration":'));
+    assert.equal((await call('loadAutoSave')).continuesOriginal,true,'the native auto-save has an independent local commit');
+    fs.writeFileSync(file,JSON.stringify({...envelope,copiedEnvelope:true}));
+    const foreignAuto=await call('loadAutoSave');
+    assert.equal(foreignAuto.success,true,'unverified file remains readable under prior compatibility');
+    assert.equal(foreignAuto.continuesOriginal,false,'matching autosave session and generation alone do not prove this payload');
+    assert.equal((await call('autoSaveJson',JSON.stringify(data))).success,true);
+    const committedText=fs.readFileSync(file);
     const sessionBefore=await call('getAutoSaveSessionToken');
     for (const invalid of ['{bad', 'null', '[]']) {
       await assert.rejects(call('autoSaveJson', invalid));
-      assert.deepEqual(fs.readFileSync(file), text, 'invalid text must not alter the committed file');
+      assert.deepEqual(fs.readFileSync(file), committedText, 'invalid text must not alter the committed file');
       assert.equal(await call('getAutoSaveSessionToken'),sessionBefore,'main validation failure must not rotate the current preload session');
     }
   });

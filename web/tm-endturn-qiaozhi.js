@@ -107,18 +107,25 @@ function openQiaozhiPanel(lostName) {
  * 执行侨置操作
  * mode: 'none' | 'nominal' | 'allocated'
  */
-function doQiaozhi(lostName, mode) {
-  if (!GM._lostTerritories || !GM._lostTerritories[lostName]) { closeGenericModal(); return; }
+function doQiaozhi(lostName, mode, options) {
+  // The NewUI pair owns modal lifecycle; never run classic close/refresh
+  // callbacks while those two synchronous writes are in flight.
+  var quiet = options && options.docket === true, game = GM, config = P;
+  if (['none','nominal','allocated'].indexOf(mode) < 0) return false;
+  if (!game._lostTerritories || !game._lostTerritories[lostName]) {
+    if (!quiet) closeGenericModal();
+    return false;
+  }
 
-  var lostData = GM._lostTerritories[lostName];
+  var lostData = game._lostTerritories[lostName];
   var lostNode = lostData.node;
 
-  var _ahKey = P.adminHierarchy ? (P.adminHierarchy.player ? 'player' : Object.keys(P.adminHierarchy)[0]) : null;
-  var _ahData = _ahKey ? P.adminHierarchy[_ahKey] : null;
+  var _ahKey = config.adminHierarchy ? (config.adminHierarchy.player ? 'player' : Object.keys(config.adminHierarchy)[0]) : null;
+  var _ahData = _ahKey ? config.adminHierarchy[_ahKey] : null;
 
   if (mode === 'none') {
     // 不侨置，彻底撤销
-    delete GM._lostTerritories[lostName];
+    delete game._lostTerritories[lostName];
     addEB('\u884C\u653F', '\u64A4\u9500' + lostName + '\u884C\u653F\u533A\u5212\uFF0C\u4E0D\u4FA8\u7F6E');
 
   } else if (mode === 'nominal') {
@@ -143,15 +150,18 @@ function doQiaozhi(lostName, mode) {
 
   } else if (mode === 'allocated') {
     // 划出治所侨置
-    var hostName = '';
-    var hostEl = document.getElementById('qiaozhi-host');
-    if (hostEl) hostName = hostEl.value;
-    if (!hostName || !_ahData) { toast('\u8BF7\u9009\u62E9\u5BBF\u4E3B'); return; }
+    var hostName = quiet ? options.host : (document.getElementById('qiaozhi-host') || {}).value;
+    if (!hostName || !_ahData) {
+      if (!quiet) toast('\u8BF7\u9009\u62E9\u5BBF\u4E3B');
+      return false;
+    }
 
     // 从宿主划出20%人口和经济
     var hostFound = _qiaozhiFindDivisionByName(_ahData.divisions, hostName);
-
-    if (!hostFound) { toast('\u5BBF\u4E3B\u4E0D\u5B58\u5728'); return; }
+    if (!hostFound) {
+      if (!quiet) toast('\u5BBF\u4E3B\u4E0D\u5B58\u5728');
+      return false;
+    }
 
     var transferPop = Math.floor((hostFound.population || 0) * 0.2);
     var transferPros = Math.floor((hostFound.prosperity || 0) * 0.15);
@@ -179,9 +189,9 @@ function doQiaozhi(lostName, mode) {
     hostFound.children.push(qzNode);
 
     // 同步provinceStats
-    if (!GM.provinceStats) GM.provinceStats = {};
-    var _pfn = (P.playerInfo && P.playerInfo.factionName) || '';
-    GM.provinceStats[qzNode.name] = {
+    if (!game.provinceStats) game.provinceStats = {};
+    var _pfn = (config.playerInfo && config.playerInfo.factionName) || '';
+    game.provinceStats[qzNode.name] = {
       name: qzNode.name, owner: _pfn,
       population: transferPop, wealth: qzNode.prosperity,
       stability: 45, development: 30,
@@ -191,8 +201,8 @@ function doQiaozhi(lostName, mode) {
       governor: qzNode.governor, taxLevel: '\u4E2D'
     };
     // 更新宿主provinceStats
-    if (GM.provinceStats[hostName]) {
-      GM.provinceStats[hostName].population = Math.max(0, (GM.provinceStats[hostName].population || 0) - transferPop);
+    if (game.provinceStats[hostName]) {
+      game.provinceStats[hostName].population = Math.max(0, (game.provinceStats[hostName].population || 0) - transferPop);
     }
 
     addEB('\u884C\u653F', lostName + '\u4FA8\u7F6E\u4E8E' + hostName + '\uFF0C\u5212\u51FA\u4EBA\u53E3' + formatNumber(transferPop));
@@ -213,12 +223,14 @@ function doQiaozhi(lostName, mode) {
     }
   }
 
-  delete GM._lostTerritories[lostName];
+  delete game._lostTerritories[lostName];
+  if (quiet) return true;
   closeGenericModal();
   // 刷新省级经济面板（如果当前打开的话）
   var _peOverlay = document.querySelector('.generic-modal-overlay');
   if (_peOverlay) { try { _peRefreshContent(); } catch(e){try{window.TM&&TM.errors&&TM.errors.captureSilent(e,'tm-endturn-province');}catch(_){}} }
   toast('\u4FA8\u7F6E\u64CD\u4F5C\u5B8C\u6210');
+  return true;
 }
 
 /**

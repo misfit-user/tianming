@@ -48,6 +48,26 @@ function _validatePreEndturnSnapshot(record, marker, requireMarker) {
 }
 if (typeof window !== 'undefined') window._validatePreEndturnSnapshot = _validatePreEndturnSnapshot;
 
+// Opt-in only at a verified local storage reader, never inferred from a file's
+// embedded markers or from a generic fullLoadGame source string.
+function _tmOriginalSaveOptions(data, options) {
+  var state = data && data.gameState;
+  var savedGM = state && state.GM && state.P ? state.GM : state;
+  var parentTimeline = savedGM && savedGM._timelineId;
+  if (!parentTimeline) return options;
+  return Object.assign({}, options, {
+    beforeCommit: function(world) { window.TM?.EdictConfirmedIntent?.resumeOriginal(world.GM, parentTimeline); }
+  });
+}
+
+// Call after validating the record/envelope (and crash marker on startup).
+// Only the actual private IDB pre-turn slot can continue an original.
+function _preEndturnLoadOptions(record, source) {
+  var options = { source: source };
+  return record?.id==='pre_endturn' && record.type==='pre_endturn' && typeof _tmOriginalSaveOptions==='function'
+    ? _tmOriginalSaveOptions({ gameState: record.gameState }, options) : options;
+}
+
 // 读档形状守卫（纵深防御）：交给 SaveMigrations/fullLoadGame 前先验 record.gameState 形状，
 // 让历史上写了半截的坏档（解压后解析失败置空、残留压缩 Blob / 字符串 / 空对象 / 畸形嵌套）明确报损，
 // 而不是把坏数据塞进游戏造成二次崩溃。判别必须与 fullLoadGame(tm-save-lifecycle.js:816) 的分派镜像，
@@ -220,7 +240,11 @@ var SaveManager = {
 
       if (!read.claim()) return false;
       if (typeof fullLoadGame === 'function') {
-        if (await fullLoadGame(saveWrapper, { source: 'slot-' + slotId }) === false) return false;
+        var options = { source: 'slot-' + slotId };
+        if ((record.type === 'auto' || record.type === 'manual') && typeof _tmOriginalSaveOptions === 'function') {
+          options = _tmOriginalSaveOptions(saveWrapper, options);
+        }
+        if (await fullLoadGame(saveWrapper, options) === false) return false;
       } else {
         var gs = record.gameState;
         GM = deepClone(gs.GM || gs);
@@ -895,7 +919,7 @@ function loadPreEndturnSnapshot() {
           : { ok: false, reason: 'validator-missing' };
         if (_preCheck.ok) {
           try {
-            if (!read.claim() || await fullLoadGame({ gameState: record.gameState }, { source: 'pre-endturn' }) === false) return;
+            if (!read.claim() || await fullLoadGame({ gameState: record.gameState }, _preEndturnLoadOptions(record, 'pre-endturn')) === false) return;
             try { (globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage).removeItem('tm_pre_endturn_mark'); } catch(_){}
             toast('已恢复至过回合前·第' + _preCheck.turn + '回合');
             closeSaveManager();

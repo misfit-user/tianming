@@ -85,7 +85,7 @@ test('当局模板改名、缺期限用十二个月；写明 0 才不限期，�
   assert.equal(W.hasTruce('甲国','乙国'),true);
   T.breakTreaty(a,'乙国'); config(c,0);
   const route=c.TM.Endturn.AI.apply.routeFactionEventWar;
-  assert.equal(route({actor:'甲国',target:'乙国',action:'停战'}),true);
+  assert.equal(route({actor:'甲国',target:'乙国',action:'停战',result:'双方签署停战协定',diplomaticOutcome:{kind:'truce',state:'effective'}}),true);
   const save=JSON.stringify(c.GM);
   c.GM=JSON.parse(save); W.deserialize(c.GM._warTruces,c.GM);
   assert.equal(W.truceUntil('甲国','乙国'),-1);

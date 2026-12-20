@@ -625,8 +625,10 @@ async function runDynamicLeaseSmokes() {
   {
     const a = mainImpl.indexOf('const AUTO_SAVE_FILE =');
     const b = mainImpl.indexOf('// --- 系统对话框：导出 ---', a);
-    const src = mainImpl.slice(a, b);
-    const files = new Map(), handles = {}, syncHandles = {};
+    const src = ['desktopSavePayloadStamp','desktopSavePayloadStampMatches'].map(name=>
+      sliceFn(mainImpl,'function '+name+'(')).join('\n')+'\n'+mainImpl.slice(a, b);
+    const files = new Map(), metadata = new Map(), handles = {}, syncHandles = {};
+    let alterDuringRead = false, rotateDuringRead = null;
     let releaseFirstWrite, firstWriteStarted;
     const firstStarted = new Promise(resolve => { firstWriteStarted = resolve; });
     let delayFirst = true, autoRenames = 0;
@@ -643,7 +645,8 @@ async function runDynamicLeaseSmokes() {
           files.set(file, String(data));
         },
         async rename(from, to) { if (/__autosave__\.json$/.test(to)) autoRenames++; files.set(to, files.get(from)); files.delete(from); },
-        async unlink(file) { files.delete(file); }
+        async unlink(file) { files.delete(file); },
+        async stat(file) { return {size:Buffer.byteLength(fakeFs.readFileSync(file)),mtimeMs:1}; }
       }
     };
     const ipcMain = { handle(name, fn) { handles[name] = fn; }, on(name, fn) { syncHandles[name] = fn; } };
@@ -654,10 +657,19 @@ async function runDynamicLeaseSmokes() {
         data.__tmDesktopSaveGeneration = data.__tmDesktopSaveGeneration || 'payload-generation-test-0001';
         return { data, generation: data.__tmDesktopSaveGeneration, text: JSON.stringify(data) };
       },
-      async readJsonFileOffMainThread(file) { return JSON.parse(fakeFs.readFileSync(file, 'utf8')); },
+      async readJsonFileOffMainThread(file) {
+        const data=JSON.parse(fakeFs.readFileSync(file,'utf8'));
+        if(alterDuringRead) files.set(file,JSON.stringify({...data,modified:true}));
+        return data;
+      },
       desktopSaveGenerationFromData(data) { return data && data.__tmDesktopSaveGeneration || ''; },
       invalidateDesktopSaveGeneration() {},
-      writeDesktopSaveMetadata() {}
+      writeDesktopSaveMetadata(key,_data,stat,generation) { metadata.set(key,{stat,generation}); },
+      async readDesktopSaveMetadata(key,stat,generation) {
+        if(rotateDuringRead) rotate(rotateDuringRead);
+        const local=metadata.get(key);
+        return {_payloadCurrent:local?.generation===generation&&ctx.desktopSavePayloadStampMatches(local.stat,stat)};
+      }
     };
     vm.createContext(ctx); vm.runInContext(src, ctx);
     const rotate = token => { const event = {}; syncHandles['auto-save-session-rotate'](event, token); return event.returnValue; };
@@ -673,6 +685,14 @@ async function runDynamicLeaseSmokes() {
     const newResult = await handles['auto-save'](null, { __tmAutoSaveEnvelope: 1, sessionToken: tokenB, data: { gameState: { turn: 21 } } });
     const loaded = await handles['load-auto-save']();
     ok(newResult.success === true && autoRenames === 1 && loaded.success === true && loaded.sessionToken === tokenB && loaded.data.gameState.turn === 21, 'current session writes and reloads the canonical envelope');
+    ok(loaded.continuesOriginal === true,'current native auto-save requires a matching local commit to continue an original');
+    alterDuringRead=true;
+    const overwritten=await handles['load-auto-save']();
+    ok(overwritten.success===true&&overwritten.continuesOriginal===false,'auto-save changed while reading cannot gain continuation from old session/generation');
+    alterDuringRead=false;
+    rotateDuringRead='session-token-C-00000003';
+    const rotated=await handles['load-auto-save']();
+    ok(rotated.success===false&&rotated.stale===true,'a session rotation during metadata read is rechecked');
   }
 }
 

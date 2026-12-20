@@ -18,7 +18,7 @@
 // 语义记忆模型在 node 里起不来，记忆检索退回关键词，提示词会因此与当时不同（回答照给）。
 //
 // 用法：node scripts/replay-turn.js <录制包.json 或 .json.gz> [选项]
-//   --dice site|seq|off  随机数怎么照放：site 按调用处（默认）；seq 按总顺序；off 不照放（看换一组随机数会怎样）
+//   --dice auto|site|seq|off  默认 auto：源码盘按调用处，Pages 盘对源码只按顺序（不保证同一动作）；off 不照放
 //   --report <文件>      完整报告另存一份 JSON
 //   --limit <n>          世界差异最多列几处（默认 40）
 //   --timeout <秒>       等这一回合跑完最多几秒（默认 900）
@@ -71,8 +71,19 @@ function localAppVersion() {
   } catch (_) { return ''; }
 }
 
+// CLI 跑源码；提前用与游戏相同的策略判断，别起整轮才发现工件不相配。
+let sourceDicePolicy;
+function resolveDicePolicy(recording, requested) {
+  if (!sourceDicePolicy) {
+    const context = { window: {} };
+    vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'tm-turn-recorder.js'), 'utf8'), context, {filename:'tm-turn-recorder.js'});
+    sourceDicePolicy = context.window.TM.TurnRecorder.resolveDicePolicy;
+  }
+  return sourceDicePolicy(recording,requested);
+}
+
 // 包能不能重放：errors 非空就不放；warnings 照放但要说
-function checkPackage(pkg, localVersion) {
+function checkPackage(pkg, localVersion, dice) {
   const errors = [], warnings = [];
   if (!pkg || pkg.format !== PACKAGE_FORMAT || pkg.version !== PACKAGE_VERSION) {
     errors.push('不是回合录制包（要 ' + PACKAGE_FORMAT + ' v' + PACKAGE_VERSION + '）');
@@ -84,6 +95,9 @@ function checkPackage(pkg, localVersion) {
   if (!before || !before.GM || !before.P) errors.push('包里缺过回合前存档');
   if (errors.length) return { errors, warnings, compareAfter: false };
 
+  const dicePolicy = resolveDicePolicy(rec,dice);
+  if (dicePolicy.error) errors.push(dicePolicy.error);
+  if (dicePolicy.warning) warnings.push(dicePolicy.warning);
   const snap = before._preEndturn && before._preEndturn.snapshotId || '';
   if (rec.snapshotId && snap && rec.snapshotId !== snap) errors.push('过回合前存档与录制不是同一回合（快照 ' + snap.slice(0, 8) + ' ≠ ' + rec.snapshotId.slice(0, 8) + '）');
   else if (!rec.snapshotId || !snap) warnings.push('录制或存档上没有快照号，认不出两者是否同一回合');
@@ -93,7 +107,7 @@ function checkPackage(pkg, localVersion) {
   if (rec.outcome !== 'committed') warnings.push('这一回合当时没有提交（结局：' + (rec.outcome || '未收尾') + (rec.error ? '，' + rec.error.message : '') + '）');
   const truncated = Object.keys(rec.truncated || {}).filter((k) => k !== 'diceSites');
   if (truncated.length) warnings.push('录制没录全（' + truncated.join('、') + ' 超了上限），超出的部分重放时走原路');
-  if (rec.truncated && rec.truncated.diceSites) {
+  if (rec.truncated && rec.truncated.diceSites && dicePolicy.mode === 'site') {
     const from = (rec.dice || []).findIndex((d) => Array.isArray(d) && d[0] < 0) + 1;
     warnings.push('随机数掷得多，从第 ' + from + ' 个起只记了先后、没记调用处：重放时这一段按先后照放，先后变了就对不上');
   }
@@ -106,7 +120,7 @@ function checkPackage(pkg, localVersion) {
   else if (rec.outcome !== 'committed') warnings.push('当时这一回合没提交，回合后的存档不是它的结果，不比世界');
   else if (Number(after.GM.turn) !== Number(rec.endTurn)) warnings.push('回合后的存档是第 ' + after.GM.turn + ' 回合，不是这一回合提交后的第 ' + rec.endTurn + ' 回合，不比世界');
   else compareAfter = true;
-  return { errors, warnings, compareAfter };
+  return { errors, warnings, compareAfter, dicePolicy };
 }
 
 // ── 比世界 ───────────────────────────────────────
@@ -294,8 +308,10 @@ function loadGame(flow, sid) {
 // ── 重放 ─────────────────────────────────────────
 
 async function replayTurn(pkg, options) {
-  const opts = Object.assign({ dice: 'site', timeoutMs: 900000 }, options || {});
+  const opts = Object.assign({ dice: 'auto', timeoutMs: 900000 }, options || {});
   const rec = pkg.recording, before = JSON.parse(JSON.stringify(pkg.before));
+  const dicePolicy = resolveDicePolicy(rec,opts.dice);
+  if (dicePolicy.error) throw new Error(dicePolicy.error);
   if (before.P && before.P.ai) { delete before.P.ai.key; if (before.P.ai.secondary && typeof before.P.ai.secondary === 'object') delete before.P.ai.secondary.key; }
   const flow = { warns: [], errors: [], loadErrors: [], blocked: [], local: [], unhandled: [] };
   const onUnhandled = (reason) => flow.unhandled.push(String(reason && reason.stack || reason));
@@ -306,7 +322,7 @@ async function replayTurn(pkg, options) {
   const report = {
     recording: { app: rec.app || '', turn: rec.turn, endTurn: rec.endTurn, outcome: rec.outcome || '', court: !!rec.court, calls: (rec.calls || []).length, dice: (rec.dice || []).length, truncated: rec.truncated || {}, late: rec.late || 0 },
     // error：重放本身没跑完（超时、起不来）；turnError：游戏这一回合自己报的错（当时也失败的回合，重放出同样的错正是要的）
-    replay: { app: localAppVersion(), dice: opts.dice, scenario: scenario || '（不在官方剧本目录里，随存档）', outcome: '', turn: 0, error: '', turnError: '', ai: null, network: null, errors: [], loadErrors: flow.loadErrors, seconds: 0 },
+    replay: { app: localAppVersion(), dice: dicePolicy.mode, dicePolicy, scenario: scenario || '（不在官方剧本目录里，随存档）', outcome: '', turn: 0, error: '', turnError: '', ai: null, network: null, errors: [], loadErrors: flow.loadErrors, seconds: 0 },
     world: null
   };
   let commitSave = null;
@@ -318,7 +334,7 @@ async function replayTurn(pkg, options) {
     await delay(700);
     S.__replayDrafts = JSON.stringify(before.GM._savedEdictDrafts || {});
     S.__replayRecording = JSON.stringify(rec);
-    S.__replayDice = opts.dice;
+    S.__replayDice = dicePolicy.mode;
     S.__replayCourt = !!rec.court;
     S.__replayNoKey = NO_KEY;
     vm.runInContext(`
@@ -419,7 +435,9 @@ function printReport(report, check) {
   const r = report.recording, p = report.replay, ai = p.ai || {};
   out.push('══ 回合重放 ══');
   out.push('录制：第 ' + r.turn + ' 回合 → ' + (r.endTurn || '?') + ' · 当时结局 ' + (r.outcome || '未收尾') + (r.court ? ' · 开了朔朝' : '') + ' · AI ' + r.calls + ' 次 · 随机数 ' + r.dice + ' 个 · 出自 ' + (r.app || '未知版本'));
-  (check.warnings || []).forEach((w) => out.push('  ! ' + w));
+  const warnings = check.warnings || [];
+  warnings.forEach((w) => out.push('  ! ' + w));
+  if (p.dicePolicy?.warning && !warnings.includes(p.dicePolicy.warning)) out.push('  ! ' + p.dicePolicy.warning);
   out.push('重放：本机 ' + (p.app || '未知版本') + ' · 剧本 ' + p.scenario + ' · 随机数照放 ' + p.dice + ' · 用时 ' + p.seconds + ' 秒');
   if (p.loadErrors.length) out.push('  ! 起游戏时 ' + p.loadErrors.length + ' 个脚本报错：' + p.loadErrors.slice(0, 3).join('；'));
   out.push('  结局：' + (p.outcome || '没收尾') + (p.outcome && r.outcome && p.outcome !== r.outcome ? '（当时是 ' + r.outcome + '）' : '') + ' · 现在第 ' + p.turn + ' 回合'
@@ -428,7 +446,8 @@ function printReport(report, check) {
     out.push('  AI：照录下的回 ' + ai.hits + ' 次 · 录里没有 ' + ai.miss.length + ' 次' + (ai.miss.length ? ' ' + JSON.stringify(ai.miss.slice(0, 8)) : '')
       + ' · 提示词与当时不同 ' + ai.changed.length + ' 次' + (ai.changed.length ? ' ' + JSON.stringify(ai.changed.slice(0, 8)) : '')
       + ' · 录了没用上 ' + ai.unused.length + ' 次' + (ai.unused.length ? ' ' + JSON.stringify(ai.unused.slice(0, 8)) : ''));
-    out.push('  随机数：录 ' + ai.dice.recorded + ' 个 · 照放 ' + ai.dice.used + ' 个 · 没对上 ' + ai.dice.miss + ' 次（' + ai.dice.mode + '）');
+    out.push('  随机数：录 ' + ai.dice.recorded + ' 个 · 实际取自录制 ' + (ai.dice.used - ai.dice.miss) +
+      ' 个 · 未命中后用现场随机 ' + ai.dice.miss + ' 次（' + ai.dice.mode + '）');
   }
   const n = p.network;
   if (n) {
@@ -462,7 +481,7 @@ function printReport(report, check) {
 // ── 命令行 ───────────────────────────────────────
 
 function parseArgs(argv) {
-  const args = { file: '', dice: 'site', report: '', limit: 40, timeoutMs: 900000 };
+  const args = { file: '', dice: 'auto', report: '', limit: 40, timeoutMs: 900000 };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--dice') args.dice = argv[++i];
@@ -474,7 +493,7 @@ function parseArgs(argv) {
     else throw new Error('多给了一个文件：' + a);
   }
   if (!args.file) throw new Error('要给录制包文件');
-  if (['site', 'seq', 'off'].indexOf(args.dice) < 0) throw new Error('--dice 只能是 site、seq、off');
+  if (['auto', 'site', 'seq', 'off'].indexOf(args.dice) < 0) throw new Error('--dice 只能是 auto、site、seq、off');
   if (!(args.limit >= 0)) throw new Error('--limit 要是不小于 0 的数');
   if (!(args.timeoutMs > 0)) throw new Error('--timeout 要是正数（秒）');
   return args;
@@ -487,10 +506,10 @@ async function main() {
     pkg = readPackage(args.file);
   } catch (error) {
     console.error('[replay-turn] ' + error.message);
-    console.error('用法：node scripts/replay-turn.js <录制包.json 或 .json.gz> [--dice site|seq|off] [--report 报告.json] [--limit 40] [--timeout 900]');
+    console.error('用法：node scripts/replay-turn.js <录制包.json 或 .json.gz> [--dice auto|site|seq|off] [--report 报告.json] [--limit 40] [--timeout 900]');
     process.exit(2);
   }
-  const check = checkPackage(pkg, localAppVersion());
+  const check = checkPackage(pkg, localAppVersion(), args.dice);
   if (check.errors.length) {
     check.errors.forEach((e) => console.error('[replay-turn] ' + e));
     process.exit(2);

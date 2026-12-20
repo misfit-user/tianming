@@ -168,12 +168,45 @@ export function createEdict({ root, study, game, profile, onClose, onPromulgate 
     if (!text) { toast('有司未呈润色稿'); return; }
     const ta = h('textarea.ed-polished', { spellcheck: false }, text);
     ta.value = text;
+    const review = E.reviewIntent?.(game.perspective?.()?.previewing === false);
+    const choose = (label, rows) => h('select', { 'aria-label': label },
+      h('option', { value: '' }, '请选择'), rows.map(({ value, label: name }) => h('option', {value}, name)));
+    let form = null, choice = () => null, active = true;
+    if (review) {
+      const { quota, dispatch, enact, repeal } = review.choices;
+      const option = (kind, name) => h('option', {value:kind}, name);
+      const pick = h('select', { 'aria-label':'随诏附记的原意' }, option('', '只颁文字（默认）'),
+        quota != null && option('quota', '下科取士名额'), !!dispatch.length && option('dispatch', '异地乡学核查'),
+        !!enact.length && option('enact', '立文教国策'), !!repeal.length && option('repeal', '废已立文教国策'));
+      const fields = {
+        quota: h('input', {type:'number', min:50, max:1500, step:1, 'aria-label':'下科新取士名额'}),
+        dispatch: choose('具名承办人及所在地',dispatch),
+        enact: choose('文教国策',enact.map(name=>({value:name,label:name}))),
+        repeal: choose('已有文教国策',repeal),
+      };
+      const detail = h('div');
+      pick.addEventListener('change', () => replaceChildren(detail,
+        fields[pick.value] ? [h('p.ed-lead', pick.value==='quota' ? '每科原额 '+num(quota)+' 人；不改地方解额，不开科。' :
+          '仅记录选中的原意，原交驿、入册和效力核办仍照旧。'), fields[pick.value]] : []));
+      choice = () => ({quota:{kind:'quota',to:fields.quota.valueAsNumber},
+        dispatch:{kind:'dispatch',toId:fields.dispatch.value},enact:{kind:'enact',name:fields.enact.value},
+        repeal:{kind:'repeal',policyId:fields.repeal.value}}[pick.value] || null);
+      form = h('details', h('summary', '附原意（可不选）'), h('p.ed-lead', '可为整篇诏书附一个明确事项（正文可换行，最多四千字）；润色文字不替你决定。'),pick,detail);
+    }
     juan({
       title: prof.ling.polish, note: E.STYLES.find(([v]) => v === style.getValue())[1], width: '50rem', height: 'min(40rem, 82vh)',
-      content: h('div', h('p.ed-lead', '可再改定。颁行则整篇并入此回推演；入档则只存为手稿。'), ta),
+      content: h('div', h('p.ed-lead', '可再改定。颁行则整篇并入此回推演；入档则只存为手稿。'), ta, form),
+      onClosing: () => { active = false; if (review) E.retireIntent?.(review.ticket); },
       actions: [
-        { label: '颁行', onclick: ({ close }) => { try { E.applyPolished(ta.value, 'replace'); close('ok'); renderDone(); toast('已颁行，此回推演整篇并入'); } catch (e) { toast(e.message); } } },
-        { label: '入档', onclick: ({ close }) => { try { E.applyPolished(ta.value, 'keep'); close('ok'); toast('已存为手稿'); } catch (e) { toast(e.message); } } }
+        { label: '颁行', onclick: ({ close }) => {
+          if (!active) return;
+          const selected = choice();
+          try {
+            E.applyPolished(ta.value, 'replace', selected && {ticket:review.ticket, choice:selected, originalView:game.perspective?.()?.previewing===false});
+            close('ok'); renderDone(); toast('已颁行，此回推演整篇并入');
+          } catch (e) { toast(e.message); }
+        } },
+        { label: '入档', onclick: ({ close }) => { if (active) try { E.applyPolished(ta.value, 'keep'); close('ok'); toast('已存为手稿'); } catch (e) { toast(e.message); } } }
       ]
     });
   }

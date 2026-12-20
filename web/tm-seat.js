@@ -1046,6 +1046,38 @@
     return _computeSeat(G, ch, null);
   }
 
+  // Current named authority, stricter than a display/borrowed seat or legacy
+  // title. Ordinary document actions and referee checks share this read-only
+  // identity; each caller still selects its own authorized channel.
+  function namedPlayerAuthority(g){
+    if(!g||g!==global.GM||!Number.isSafeInteger(g.turn)||g.turn<1)return null;
+    const P=TM.PoliticalActions, s=TM.Seat.of(null,g), id=g.playerCharacterId;
+    if(!P)return null;
+    const one=(xs,pred)=>{
+      const found=Array.isArray(xs)?xs.filter(x=>x&&typeof x==='object'&&!Array.isArray(x)&&pred(x)):[];
+      return found.length===1?found[0]:null;
+    };
+    const a=one(g.chars,x=>x.id===id),f=one(g.facs,x=>x.id===s?.faction?.id);
+    if(!a||!f||!s?.isPlayer||s.character?.id!==id||s.character.alive!==true||!P.live(a)||!P.controlled(a,g)||
+       ['_extinct','extinct','_destroyed','destroyed','_dissolved','dissolved'].some(k=>f[k])||
+       f._dissolvedTurn!=null||['extinct','destroyed','dissolved','abolished'].includes(f.status)||
+       a.factionId!==f.id||(a.faction&&![f.id,f.name].includes(a.faction))||(a.factionName&&a.factionName!==f.name)||
+       typeof TM.Player?.getCharacter==='function'&&TM.Player.getCharacter(g)!==a||
+       (g.currentPlayerCharacterId&&g.currentPlayerCharacterId!==id)||
+       [a.status,a._status].some(v=>['dead','missing','fled','captured','captive','exiled','imprisoned','retired','banished','mourning','deposed'].includes(v))||
+       (Array.isArray(s.constraints)?s.constraints:[]).some(why=>['dead','deposed','captive','captured','prisoner','imprisoned','mourning','exiled','fled','retired','deposed-ruler','puppet'].includes(why?.id||why?.type||why?.kind||why))||
+       ['_dead','_captured','captured','capturedBy','_captive','_retired','retired','_banished','banished','_fled','fled',
+         '_fakeDeath','_mourning','_exiled','exiled','missing','_deposed','deposed'].some(k=>a[k]))return null;
+    const revoked=g.nativeWorld?.revokedAuthorityCharacters;
+    if(revoked!=null&&(!Array.isArray(revoked)||revoked.includes(id)))return null;
+    // Seat's sovereign inference has legacy fallbacks; require the same actual faction's named leader as well.
+    const heads=[f.leaderId,f.leaderCharacterId].filter(x=>x!=null&&x!=='');
+    const ruler=s.ruler===true&&s.channels?.pi?.open===true&&s.channels.pi.level==='full'&&
+      (heads.length?heads.every(x=>x===a.id):f.leader===a.name&&one(g.chars,c=>c.name===f.leader)===a)&&
+      (!f.leader||f.leader===a.name||f.leader===a.id)&&!f._extinct&&!f.extinct&&!f.dissolved;
+    return {g,a,f,ruler,seat:s};
+  }
+
   function all(world) {
     var G = _gm(world);
     if (!G || !Array.isArray(G.chars)) return [];
@@ -1068,6 +1100,7 @@
 
   TM.Seat = {
     of: of,
+    namedPlayerAuthority: namedPlayerAuthority,
     all: all,
     canUseChannel: canUseChannel,
     CHANNEL_KEYS: CHANNEL_KEYS.slice()

@@ -169,9 +169,11 @@ function quotaFixture(){
 function quotaOk(c){
  const g=c.GM,el=c._edictEl;
  if(el){
-  c._edictEl=n=>n==='edict-polished-text'?{value:quotaText}:el(n);
-  try{c._applyPolishedEdict('replace');}finally{c._edictEl=el;}
-  A.equal(c._endTurn_collectInput().edicts.decree,quotaText);
+  const text='下科增额，取士从公！', api=c.TM.EdictConfirmedIntent;
+  const review=api.open(g);A.ok(review,'本位取士确认可用');A.equal(review.choices.quota,350);
+  c._edictEl=n=>n==='edict-polished-text'?{value:text}:el(n);
+  try{A.ok(c._applyPolishedEdict('replace',api.prepare(review.ticket,{kind:'quota',to:370},text)));}finally{c._edictEl=el;}
+  A.equal(c._endTurn_collectInput().edicts.decree,text);
  }
  const ref=g.edicts.at(-1).id,b=use(c,'examPlaces',ref),row={ref,side:g.playerInfo.factionId,reason:'按原诏取士'};
  reject(b.act(row));A.ok(b.read(),c.TM.Referee.Civic.examPlaces.view(ref).error);
@@ -189,7 +191,8 @@ function nextQuota(c){
  A.equal(k.quotaPerExam,370);A.equal(k._lastQuotaRuling,g.turn-1);
  if(el){
   c._edictEl=n=>n==='edict-polished-text'?{value:cmd}:el(n);
-  try{c._applyPolishedEdict('replace');}finally{c._edictEl=el;}
+  const api=c.TM.EdictConfirmedIntent,review=api.open(g);A.ok(review);
+  try{A.ok(c._applyPolishedEdict('replace',api.prepare(review.ticket,{kind:'quota',to:380},cmd)));}finally{c._edictEl=el;}
   A.equal(c._endTurn_collectInput().edicts.decree,cmd);
  }else{
   const id='edict-'+g.turn+'-200-1',e={...g.edicts.at(-1),id,turn:g.turn,text:cmd};

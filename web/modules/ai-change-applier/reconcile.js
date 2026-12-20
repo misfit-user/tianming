@@ -1414,7 +1414,15 @@ export function createReconcile(deps) {
       var post = action === 'transfer' ? item.toPosition : item.position;
       if ((action === 'appoint' || action === 'transfer') && !_tmStrictOfficeExists(G, post)) failures.push({ field: 'appointments', index: index, code: 'office-not-found', target: post || '', retryable: true, reason: 'office position is not declared in current office tree' });
     });
-    validateRefs('char_updates', G.chars, 'character', function(item) { return item.characterId || item.charId || item.name; });
+    (Array.isArray(detached.char_updates) ? detached.char_updates : []).forEach(function(item, index) {
+      item = item || {};
+      var resolved = global.TM.AIChange.PathUtils.resolveLivingCharacter(G, item.characterId, item.charId, item.name);
+      if (!resolved.entity) failures.push({
+        field: 'char_updates', index: index, code: resolved.code, target: resolved.target,
+        retryable: resolved.code !== 'conflicting-identity' && resolved.code !== 'target-not-living',
+        reason: resolved.code === 'ambiguous-reference' ? 'character name or id is ambiguous; use a unique stable id' : 'char_updates requires an existing living character'
+      });
+    });
     validateRefs('office_assignments', G.chars, 'character', function(item) { return item.characterId || item.charId || item.name; }, function(item, entity, index) {
       var action = String(item.action || 'appoint').toLowerCase();
       if ((action === 'appoint' || action === 'transfer' || action === 'concurrent') && !_tmStrictOfficeExists(G, item.post)) failures.push({ field: 'office_assignments', index: index, code: 'office-not-found', target: item.post || '', retryable: true, reason: 'office position is not declared in current office tree' });

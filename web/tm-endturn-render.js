@@ -18,8 +18,8 @@
 // ============================================================
 
 function _clearPreEndturnMarkerAfterSave(expectedId) {
-  var localStorage=globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage;
   try {
+    var localStorage=globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage;
     if (expectedId == null) expectedId = (typeof window !== 'undefined') ? window._tmActivePreEndturnSnapshotId : '';
     var raw = localStorage.getItem('tm_pre_endturn_mark');
     var marker = raw ? JSON.parse(raw) : null;
@@ -170,7 +170,6 @@ function _endTurn_startPostTurnMemorySave(ctx, stillCurrent, turn) {
 // 回合存档唯一入口：必须由 core 在全部状态写入和记录最终化后触发。
 // autosave/slot_0 共用一个数据库事务；桌面分卷只在该事务提交后发布。
 function _endTurn_saveSnapshot(ctx) {
-  var localStorage=globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage;
   if (typeof TM_SaveDB === 'undefined' || typeof TM_SaveDB.saveManyAtomic !== 'function' || typeof _buildSaveState !== 'function') return Promise.resolve(false);
   ctx = ctx || { meta: {} };
   ctx.meta = ctx.meta || {};
@@ -298,8 +297,10 @@ function _endTurn_saveSnapshot(ctx) {
         if (!_endturnSaveStillCurrent()) throw new Error('附加快照期间世界已变化');
         try { _clearPreEndturnMarkerAfterSave(_endturnSavePreId); } catch (_) {}
         try { if (typeof _updateSaveIndex === 'function') _updateSaveIndex(0, _autoMeta); } catch (_) {}
-        try { localStorage.setItem('tm_autosave_mark', JSON.stringify({ turn: _autoMeta.turn, timestamp: Date.now(), scenarioName: _autoMeta.scenarioName, eraName: _autoMeta.eraName })); }
-        catch (_) { /* The verified canonical slots remain authoritative if a UI marker cannot be persisted. */ }
+        try {
+          var localStorage=globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage;
+          localStorage.setItem('tm_autosave_mark', JSON.stringify({ turn: _autoMeta.turn, timestamp: Date.now(), scenarioName: _autoMeta.scenarioName, eraName: _autoMeta.eraName }));
+        } catch (_) { /* The verified canonical slots remain authoritative if a UI marker cannot be persisted. */ }
       };
       var _autoWriteOptions = {
         writeGuard: function() {
@@ -330,6 +331,7 @@ function _endTurn_saveSnapshot(ctx) {
       try { _clearPreEndturnMarkerAfterSave(_endturnSavePreId); } catch (_) {}
       try { if (typeof _updateSaveIndex === 'function') _updateSaveIndex(0, _autoMeta); } catch (_) {}
       try {
+        var localStorage=globalThis.TM?.RefereeRehearsalStorage?.scopedStorage?.()||globalThis.localStorage;
         localStorage.setItem('tm_autosave_mark', JSON.stringify({
           turn: _autoMeta.turn, timestamp: Date.now(),
           scenarioName: _autoMeta.scenarioName, eraName: _autoMeta.eraName

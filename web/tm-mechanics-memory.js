@@ -392,9 +392,14 @@ var NpcMemorySystem = {
       if (Array.isArray(meta.participants)) meta.participants = _tmMemoryCanonNameArray(meta.participants);
       if (Array.isArray(meta.witnesses)) meta.witnesses = _tmMemoryCanonNameArray(meta.witnesses);
     }
-    var ch = meta && meta.characterId != null && typeof TM !== 'undefined' && TM.NPC && TM.NPC.ActionLedger
-      ? TM.NPC.ActionLedger.findChar({id:meta.characterId},GM) : _tmMemoryFindChar(charName);
+    // Internal writeback may supply the actual roster object (also works for old ID-less characters).
+    // A stale object must not silently fall back to a different person with the same name.
+    var ch = meta && meta.characterRef
+      ? (GM.chars.indexOf(meta.characterRef) >= 0 ? meta.characterRef : null)
+      : meta && meta.characterId != null && typeof TM !== 'undefined' && TM.NPC && TM.NPC.ActionLedger
+        ? TM.NPC.ActionLedger.findChar({id:meta.characterId},GM) : _tmMemoryFindChar(charName);
     if (!ch || ch.alive === false) return;
+    if (meta && meta.characterRef) charName = GM.startContext && ch.id != null ? ch.id : ch.name;
     // 刀B·写闸：生死矛盾检测——AI 幻觉「X已伏诛」而本局 X 在世等，拒写（不落 _memory / _memoryArchiveFull /
     //   _impressions / _relationHistory / 不镜像），只落弱提示账 + console.warn 留痕。宁误放勿误杀。
     var _vitalConflict = (typeof _tmDetectVitalConflict === "function") ? _tmDetectVitalConflict(event) : null;

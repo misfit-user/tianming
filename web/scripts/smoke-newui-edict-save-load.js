@@ -38,6 +38,8 @@ function check(cond, msg) {
   try {
     fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
     fs.mkdirSync(path.join(dir, 'ui/adapter'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'ui/core'), { recursive: true });
+    fs.copyFileSync(path.join(WEB, 'ui/core/bus.js'), path.join(dir, 'ui/core/bus.js'));
     fs.copyFileSync(path.join(WEB, 'ui/adapter/edict.js'), path.join(dir, 'ui/adapter/edict.js'));
 
     // 最小假浏览器环境（ESM 模块读写 globalThis.window / localStorage / document）
@@ -106,6 +108,27 @@ function check(cond, msg) {
 
     const edict = await import(pathToFileURL(path.join(dir, 'ui/adapter/edict.js')).href);
     edict.installBridge();
+    const { bus } = await import(pathToFileURL(path.join(dir,'ui/core/bus.js')).href);
+    const proofCalls=[];
+    windowStub.TM.EdictConfirmedIntent={
+      open:()=>({ticket:{},choices:{quota:350}}),
+      prepare:(t,payload,text)=>{proofCalls.push([t,payload,text]);return {typed:true};},
+      retire:t=>proofCalls.push(t)
+    };
+    domInputs['edict-polished-text']={value:''};
+    windowStub._applyPolishedEdict=(mode,token)=>({status:mode==='keep'?'draft':'promulgated',_confirmedEdictIntent:token});
+    check(edict.reviewIntent(false)===null,'借观不能获得明确原意选择');
+    const review=edict.reviewIntent(true), input={ticket:review.ticket,choice:{kind:'quota',to:370},originalView:true};
+    bus.emit('view:changed',{});bus.emit('view:changed',{});
+    assert.throws(()=>edict.applyPolished('已改定。','replace',input),/失效/);
+    check(proofCalls.length===1,'借观归位不续旧入口');
+    const fresh=edict.reviewIntent(true);
+    const result=edict.applyPolished('已改定！','replace',{...input,ticket:fresh.ticket});
+    check(!!result._confirmedEdictIntent&&proofCalls[1][2]==='已改定！','新界面显式按最终稿交单');
+    const ordinary=edict.applyPolished('普通自由诏。','replace');
+    check(!ordinary._confirmedEdictIntent,'普通颁行不会继承上一笔选择');
+    delete windowStub.TM.EdictConfirmedIntent;delete windowStub._applyPolishedEdict;
+
     check(!!windowStub._tmNewUiEdictBridge, 'installBridge 注册了 window._tmNewUiEdictBridge');
 
     // 在 VM 中装入真实内核函数（共享同一个 windowStub）

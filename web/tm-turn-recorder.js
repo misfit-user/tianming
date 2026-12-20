@@ -20,7 +20,8 @@
   //   重放只认同一版本：拿 v1 的录制照 v2 放，随机数全对不上，每次请求都报「提示词有变」。v1（12-01）没有发布过。
   // v3（12-06）：推演两分的多轮调法（callAIConversation）每一轮也进录制，种类 conversation。v2 的录制里没有这一种，
   //   照 v3 放时裁判那几轮会走真模型、对不上；推1 就升，旧录制明确拒绝（同志 12-06 定）。指纹与调用处的写法没变。
-  //   改指纹或调用处的写法、或录下的种类变了，就升这个号，并在 smoke-turn-recorder.js 补一份新版本的金样。
+  //   改指纹或源码调用处的写法、或录下的种类变了，就升这个号，并在 smoke-turn-recorder.js 补一份新版本的金样。
+  // Pages 可选标记只说明合包调用点的命名空间；v3 源码金样不变，旧 Pages 盘仍能按先后放。
   var VERSION = 3;
   // 上限：一回合常见几十次 AI、几百上千次随机数；超出的部分不录，并在录制上标明
   var LIMITS = Object.freeze({ calls: 400, callChars: 2000000, totalChars: 24000000, dice: 300000, diceSites: 4000 });
@@ -109,14 +110,43 @@
       return file + ':' + row + ':' + col;
     });
   }
-  var OWN_FILE = 'tm-turn-recorder.js';
+  var PAGES_ASSET = /^tm-pages-bundle-\d+\.[0-9a-f]{8}\.js$/;
+  function basename(src) { return String(src || '').split(/[?#]/)[0].split(/[\/\\]/).pop(); }
+  var recorderFile = basename(root.document?.currentScript?.src);
+  function pagesLayout() {
+    if (!PAGES_ASSET.test(recorderFile)) return null;
+    var assets = new Set([recorderFile]);
+    Array.from(root.document?.scripts || []).forEach(function(tag) {
+      var file=basename(tag.src);
+      if (PAGES_ASSET.test(file)) assets.add(file);
+    });
+    return {kind:'pages-callers-v1',assets:Array.from(assets).sort()};
+  }
+  function resolveDicePolicy(recording, requested) {
+    requested = requested || 'auto';
+    var current = pagesLayout(), layout = recording?.diceSiteLayout;
+    var recordedPages = !!layout || (Array.isArray(recording?.sites) && recording.sites.some(function(site) {
+      return /\btm-pages-bundle-\d+\.[0-9a-f]{8}\.js:\d+:\d+\b/.test(site);
+    }));
+    var samePages = current && layout?.kind==='pages-callers-v1' && Array.isArray(layout.assets) &&
+      current.assets.length===layout.assets.length && current.assets.every(function(asset,i){return asset===layout.assets[i];});
+    var different = (recordedPages || current) && !samePages;
+    if (requested==='off') return {mode:'off',precision:'none',warning:''};
+    if (different && requested==='site') return {error:'Pages 合包与本机调用点不能直接匹配；请使用 --dice seq（仅按先后）或 off'};
+    if (different || requested==='seq') return {
+      mode:'seq',precision:'order-only',
+      warning:(different?'Pages 旧录或不同运行工件不能按调用点匹配；':'')+
+        '随机数只按录制先后重放，掷骰顺序改变时不能保证同一动作或整轮结果一致。'
+    };
+    return {mode:'site',precision:'site',warning:''};
+  }
   function formatV8Site(cs) {
     if (!cs) return '';
     var fn = '';
     try { fn = cs.getFunctionName() || ''; } catch (_) {}
     var raw = '';
     try { raw = String(cs.getFileName() || ''); } catch (_) {}
-    var file = raw.split('?')[0].split('#')[0].split(/[\/\\]/).pop();
+    var file = basename(raw);
     var loc = file + ':' + (cs.getLineNumber() || 0) + ':' + (cs.getColumnNumber() || 0);
     return fn ? fn + ' (' + loc + ')' : loc;
   }
@@ -128,41 +158,38 @@
         Error.stackTraceLimit = 5;
         Error.prepareStackTrace = function(_, structured) { return structured; };
         var holder = {};
-        Error.captureStackTrace(holder, callSite);
+        // V8 removes frames through this exact function, even if all of
+        // them were minified into the same file as the game caller.
+        Error.captureStackTrace(holder, recordedRandom);
         sites = holder.stack;
       } catch (_) { sites = null; }
       finally {
         Error.prepareStackTrace = prevPrepare;
         Error.stackTraceLimit = limit;
       }
-      if (Array.isArray(sites)) {
-        var picked = [];
-        for (var i = 0; i < sites.length && picked.length < 2; i++) {
-          var fname = '';
-          try { fname = String(sites[i].getFileName() || ''); } catch (_) {}
-          if (fname.indexOf(OWN_FILE) >= 0) continue;
-          picked.push(formatV8Site(sites[i]));
-        }
-        return (picked[0] || '') + ' <- ' + (picked[1] || '');
-      }
+      if (Array.isArray(sites)) return formatV8Site(sites[0]) + ' <- ' + formatV8Site(sites[1]);
     }
     var stack = '';
     try { Error.stackTraceLimit = 6; stack = String(new Error().stack || ''); }
     catch (_) { stack = ''; /* 取不到调用处时各掷都记在同一处，退化为按总顺序 */ }
     finally { Error.stackTraceLimit = limit; }
-    // 跳过本模块自己的几帧（录与放走的内部函数不同），取掷骰的函数与它的调用方
-    var frames = stack.split('\n').slice(1).filter(function(line) { return line.indexOf(OWN_FILE) < 0; });
-    return frameName(frames[0]) + ' <- ' + frameName(frames[1]);
+    // stack 文本可能从 Error 标题开始，也可能首行就是帧。先取帧，再跳过
+    // callSite、recordDie/replayDie、recordedRandom；不能按合包文件名筛。
+    var frames = stack.split('\n').filter(function(line) {
+      return /^\s*at\s/.test(line) || /@.+:\d+:\d+\s*$/.test(line);
+    });
+    return frameName(frames[3]) + ' <- ' + frameName(frames[4]);
   }
 
+  function recordedRandom() {
+    if (mode === 'record' && work && !work.diceFull) return recordDie();
+    if (mode === 'replay' && work && play && play.dice !== 'off') return replayDie();
+    return nativeRandom();
+  }
   function installDice() {
     if (nativeRandom) return;
     nativeRandom = Math.random;
-    Math.random = function random() {
-      if (mode === 'record' && work && !work.diceFull) return recordDie();
-      if (mode === 'replay' && work && play && play.dice !== 'off') return replayDie();
-      return nativeRandom();
-    };
+    Math.random = recordedRandom;
   }
 
   function recordDie() {
@@ -314,6 +341,8 @@
         startedAt: Date.now(), endedAt: 0, outcome: '', endTurn: 0, snapshotId: '',
         calls: [], sites: [], dice: [], truncated: {}
       };
+      var layout=pagesLayout();
+      if (layout) tape.diceSiteLayout=layout;
       work.refereeDeveloper = meta.refereeDeveloper === true;
       mode = 'record';
       return true;
@@ -348,11 +377,13 @@
     }
   }
 
-  // 开发侧：照这一盘重放。dice = site（按调用处，默认）| seq（按总顺序）| off（不照放随机数）
+  // 开发侧：默认按可比较的调用处放；不同 Pages 工件只按先后，并报告限制。
   function replay(recording, options) {
     if(offline)throw new Error('离线预演不读取或重放普通回合录制');
     if (!recording || recording.format !== FORMAT || recording.version !== VERSION) throw new Error('不是可重放的回合录制（要 ' + FORMAT + ' v' + VERSION + (recording && recording.format === FORMAT ? '，这一盘是 v' + recording.version : '') + '）');
     options = options || {};
+    var policy = resolveDicePolicy(recording,options.dice);
+    if (policy.error) throw new Error(policy.error);
     var index = new Map(), siteIndex = new Map(), bySite = [], unsited = [], seq = [];
     (recording.calls || []).forEach(function(entry) {
       if (entry && KINDS[entry.kind]) index.set(entry.kind + '|' + entry.id + '#' + entry.n, entry);
@@ -366,7 +397,7 @@
     });
     play = {
       index: index, siteIndex: siteIndex, bySite: bySite, unsited: unsited, seq: seq, sited: seq.length - unsited.length,
-      dice: options.dice === 'seq' || options.dice === 'off' ? options.dice : 'site',
+      dice: policy.mode, dicePolicy: policy,
       hits: 0, miss: [], changed: [], used: new Set(), outcome: '',
       diceUsed: 0, diceMiss: 0, siteCursor: [], unsitedCursor: 0, seqCursor: 0
     };
@@ -378,6 +409,7 @@
     play.index.forEach(function(entry, key) { if (!play.used.has(key)) unused.push(key); });
     return {
       outcome: play.outcome, hits: play.hits, miss: play.miss.slice(), changed: play.changed.slice(), unused: unused,
+      dicePolicy: play.dicePolicy,
       dice: { mode: play.dice, recorded: play.seq.length, used: play.diceUsed, miss: play.diceMiss }
     };
   }
@@ -457,6 +489,6 @@
     begin: begin, finish: finish, call: call, refereeGap: refereeGap,
     active: function() { return !!work; },
     last: function() { return last; }, loadLast: loadLast,
-    replay: replay, replayReport: replayReport, stopReplay: stopReplay
+    replay: replay, resolveDicePolicy: resolveDicePolicy, replayReport: replayReport, stopReplay: stopReplay
   };
 })(typeof window !== 'undefined' ? window : globalThis);

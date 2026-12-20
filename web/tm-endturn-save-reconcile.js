@@ -9,7 +9,6 @@
   async function check() {
     var job = active; if (!job || job.checking) return status();
     if (!current(job)) { if (job.dispose) job.dispose(); active = null; last = { state: 'stale' }; return status(); }
-    var media=root.TM?.RefereeRehearsalStorage?.scopedStorage?.()||root.localStorage;
     var db = root.TM_SaveDB, outcome = job.confirmedOutcome || db && db.writeOutcome && db.writeOutcome(job.id);
     if (!outcome || outcome.outcome === 'unconfirmed') return status();
     job.confirmedOutcome = outcome;
@@ -21,6 +20,7 @@
           var pre = await db.load('pre_endturn'), click = job.txn.captureSession.preEndturnState;
           if (!current(job) || !pre || !click || !click._preEndturn || click._preEndturn.snapshotId !== job.pre ||
               JSON.stringify(pre.gameState) !== JSON.stringify(click)) throw new Error('恢复点与本次点击不一致');
+          var media=root.TM?.RefereeRehearsalStorage?.scopedStorage?.()||root.localStorage;
           var marker = JSON.parse(media.getItem('tm_pre_endturn_mark') || 'null');
           if (marker && marker.snapshotId === job.pre && marker.turn === job.turn) {
             marker.commitState = 'committed'; marker.committedAt = Date.now();

@@ -4781,8 +4781,8 @@
     },
     {
       "path": "tm-endturn-save-reconcile.js",
-      "sha256": "b0c4d35885010b2b56ec10c03559cf21db1781471d52239d0a85723e3438607d",
-      "size": 6770
+      "sha256": "a2c73c2104721550f43f492c1193189c5433f5e2657419b21a96e99832b6e839",
+      "size": 6776
     },
     {
       "path": "tm-endturn-shiji-compose.js",
@@ -6366,7 +6366,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "f9134cc8b9efa8a3a8715730ccf283787e4394f03dbb5f15829d0ccd2d519b59",
+      "sha256": "e20bee8d82382021ebb9d62c3a49aa1723d63f10d945bfcd4db20c37990a800c",
       "size": 180101
     },
     {

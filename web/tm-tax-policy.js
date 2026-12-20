@@ -20,6 +20,9 @@ function turnDays(g){
  (sc&&sc.gameSettings&&sc.gameSettings.daysPerTurn)||(p.time&&p.time.daysPerTurn))||30;
 }
 function now(g){
+ if(root.TM&&root.TM.SimTime&&typeof root.TM.SimTime.now==='function'&&g&&g._tmTime){
+  var s=root.TM.SimTime.now(g);if(Number.isFinite(s))return s;
+ }
  if(g===root.GM&&typeof root.getCurrentGameDay==='function'){
   var n=root.getCurrentGameDay();if(Number.isFinite(n))return n;
  }return Math.max(0,(Number(g.turn)||0)-1)*turnDays(g);
@@ -93,10 +96,32 @@ function rateAt(g,n,t,base,day,ctx){
   if(p.operation==='restore')r=Number(base);else if(p.operation==='set')r=p.bound==='down'?Math.min(r,p.value):p.bound==='up'?Math.max(r,p.value):p.value;else r*=p.value;
  }return Math.max(0,r);
 }
+function assessmentWindow(g,ctx){
+ var days=Number(ctx&&ctx.turnDays)||0;
+ var win=ctx&&(ctx.taxWindow||ctx.settlementWindow);
+ if(win&&Number.isFinite(Number(win.startDay))&&Number.isFinite(Number(win.endDay))&&Number(win.endDay)>Number(win.startDay)){
+  var ws=Number(win.startDay),we=Number(win.endDay);
+  return {start:ws,end:we,days:we-ws};
+ }
+ var st=root.TM&&root.TM.SimTime&&typeof root.TM.SimTime.read==='function'&&g&&g._tmTime?root.TM.SimTime.read(g):null;
+ var p=st&&st.pending;
+ var inMonthly=!!(g&&g._clockMonthlyBusy&&p&&p.kind==='monthly'&&(
+  (p.status==='prepared'&&Number(g.turn)===p.fromTurn)||
+  (p.status==='committed'&&Number(g.turn)===p.toTurn)
+ ));
+ if(inMonthly&&days>0&&Math.abs(days-Number(p.days||0))<1e-6){
+  var start=Number(p.cycleStartDay),end=Number(p.toDay);
+  if(Number.isFinite(start)&&Number.isFinite(end)&&end>start){
+   return {start:start,end:end,days:end-start};
+  }
+ }
+ var cur=now(g);
+ return {start:cur,end:cur+days,days:days};
+}
 function effectiveTax(g,n,t,ctx){
  if(!g||!policies(g).length)return t;
- var base=own(t,'_policyBaseRate')?t._policyBaseRate:t.rate,start=now(g);
- var days=Number(ctx&&ctx.turnDays)||0,end=start+days,points=[start,end],r;
+ var base=own(t,'_policyBaseRate')?t._policyBaseRate:t.rate;
+ var w=assessmentWindow(g,ctx),start=w.start,end=w.end,days=w.days,points=[start,end],r;
  if(days>0){policies(g).forEach(p=>{if(p.startDay>start&&p.startDay<end)points.push(p.startDay);if(p.endDay>start&&p.endDay<end)points.push(p.endDay);});
   points=Array.from(new Set(points)).sort((a,b)=>a-b);r=0;
   for(var i=1;i<points.length;i++)r+=rateAt(g,n,t,base,(points[i-1]+points[i])/2,ctx)*(points[i]-points[i-1])/days;
@@ -399,6 +424,6 @@ function describe(g,query){
  return list.slice(-12).map(p=>'['+p.id+'] '+p.text+'；'+(active(g,p)?'现行有效':'已到期或未生效')+'；生效日'+p.startDay+(p.endDay==null?'，长期有效':'，截至第'+p.endDay+'日')+'；范围：'+p.regionNames.slice(0,8).join('、')).join('\n');
 }
 function staticFactor(g,n,ctx){return effectiveTax(g,n,{id:'__static_all_tax',name:'合并税收',rate:1},ctx).rate;}
-TM.TaxPolicy={coversTask:coversTask,parse:parse,actionMood:actionMood,apply:apply,effectiveTax:effectiveTax,receipts:receipts,describe:describe,
+TM.TaxPolicy={coversTask:coversTask,parse:parse,actionMood:actionMood,apply:apply,effectiveTax:effectiveTax,assessmentWindow:assessmentWindow,receipts:receipts,describe:describe,
  active:active,now:now,turnDays:turnDays,number:number,player:player,catalog:catalog,staticFactor:staticFactor};
 })(typeof window!=='undefined'?window:globalThis);

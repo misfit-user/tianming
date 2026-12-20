@@ -53,10 +53,15 @@ function fixture(tiers = national, opts = {}) {
   let roster = [];
   c.callAISmart = async prompt => {
     calls.prompts.push(prompt);
+    if (opts.onPrompt) {
+      const custom = await opts.onPrompt(prompt, { c, calls, roster });
+      if (custom !== undefined) return custom;
+    }
     if (opts.failAI) throw new Error('fixture transport failure');
     if (prompt.includes('暂不写答卷')) {
       const count = Number(prompt.match(/生成(\d+)名合格/)[1]);
-      roster = Array.from({length:count},(_,i)=>({name:'举子'+(i+1),age:25+i,origin:'州'+(i+1),
+      const actualCount = opts.metaShortCount != null ? opts.metaShortCount : count;
+      roster = Array.from({length:actualCount},(_,i)=>({name:'举子'+(i+1),age:25+i,origin:'州'+(i+1),
         rank:i+1,ethnicity:'汉',class:i%2?'寒门':'士族',party:'',score:90-i,
         personalityHint:'问学勤恳',isHistorical:false}));
       if (opts.historical) roster[0] = {...roster[0], ...opts.historical};
@@ -64,12 +69,17 @@ function fixture(tiers = national, opts = {}) {
     }
     if (prompt.startsWith('请按')) {
       const names = [...prompt.matchAll(/第(\d+)名：([^（\n]+)（/g)];
-      return JSON.stringify(names.map(m=>({rank:Number(m[1]),name:m[2],
+      const slice = opts.dropLastPaper ? names.slice(0, -1) : names;
+      return JSON.stringify(slice.map(m=>({rank:Number(m[1]),name:m[2],
         fullAnswer:opts.shortAnswer?'短卷':('臣闻治民者先明本业，而后责其赋役。').repeat(45),evaluation:'先陈农事，次议赋役，条贯尚明。'})));
     }
     if (prompt.includes('各写一则批语')) return JSON.stringify(roster.map(c=>({name:c.name,rank:c.rank,chiefExaminerComment:'所论有据，尚须辨轻重。'})));
+    if (prompt.includes('殿试出策问题目')) return '昔管仲相齐，先实仓廪而后严边防；今国家多故，民力渐竭，子其试为朕对之。';
     if (prompt.includes('地方选拔模拟器')) return JSON.stringify({totalApplicants:100,passedToNational:20});
-    if (prompt.includes('会试评判系统')) return JSON.stringify({passedCount:10,dianshiCount:4,quality:'良好',classRatio:{寒门:0.5}});
+    if (prompt.includes('会试评判系统')) {
+      if (opts.huishiResponse !== undefined) return JSON.stringify(opts.huishiResponse);
+      return JSON.stringify({passedCount:opts.passedCount != null ? opts.passedCount : 10, dianshiCount:opts.dianshiCount != null ? opts.dianshiCount : 4, quality:'良好', classRatio:{寒门:0.5}});
+    }
     if (prompt.includes('科举进士档案')) return JSON.stringify({bio:'少习经义，客居京师，应本场考试而及第。',appearance:'衣冠整洁。'});
     throw new Error('Unexpected fixture prompt: '+prompt.slice(0,80));
   };
@@ -151,13 +161,119 @@ async function run() {
   const old=fixture(imperial);old.exam.stage='huishi';
   await old.c._finalizeStageAndAdvance(old.exam);
   ok(old.exam.stage==='dianshi_draft'&&old.calls.notices.includes('dianshi_draft'),'imperial automatic route still requests palace questions');
+  const validPaper = ('臣闻治民者先明本业，而后责其赋役。').repeat(45);
   const oldManual=fixture(imperial);oldManual.exam.stage='huishi';
   await oldManual.c.generateHuishiResults();
   ok(oldManual.exam.stage==='dianshi'&&oldManual.exam.dianshiCandidates.length===4,'imperial manual route retains its palace candidates');
-  oldManual.exam.dianshiResults=[{name:'甲'},{name:'乙'},{name:'丙'}];
+  oldManual.exam.dianshiResults=[
+    {name:'甲',fullAnswer:validPaper,_kejuAdmissionId:'candidate_0'},
+    {name:'乙',fullAnswer:validPaper,_kejuAdmissionId:'candidate_1'},
+    {name:'丙',fullAnswer:validPaper,_kejuAdmissionId:'candidate_2'},
+    {name:'丁',fullAnswer:validPaper,_kejuAdmissionId:'candidate_3'}
+  ];
   await oldManual.c._finalizeStageAndAdvance(oldManual.exam);
   ok(oldManual.exam.stage==='finished'&&oldManual.exam.finalRanking.zhuangyuan==='甲','imperial ranking remains supported');
   ok(oldManual.calls.costs.includes('dianshi'),'imperial route still settles its own cost');
+
+  // Imperial huishi offline / AI failure / invalid counts: stay parked, 0 central charge, no retry spam, clean recovery.
+  const impHuishiOff=fixture(imperial);impHuishiOff.exam.stage='huishi';impHuishiOff.exam.stageElapsedDays=18;impHuishiOff.c.P.ai.key='';
+  await impHuishiOff.c._finalizeStageAndAdvance(impHuishiOff.exam);
+  ok(impHuishiOff.exam.stage==='huishi'&&impHuishiOff.exam.stageElapsedDays===18,'imperial huishi offline keeps exam parked without resetting elapsed days');
+  ok(!impHuishiOff.calls.costs.includes('huishi')&&!impHuishiOff.exam.huishiPassed.length,'imperial huishi offline charges no central fee and creates no empty roster');
+  impHuishiOff.c.advanceKejuByDays(1);
+  ok(impHuishiOff.calls.prompts.length===0&&impHuishiOff.exam.stage==='huishi','offline huishi does not spam calls on subsequent daily ticks');
+  impHuishiOff.c.P.ai.key='fixture';
+  const okHuishiRetry = await impHuishiOff.c.generateHuishiResults();
+  ok(okHuishiRetry&&impHuishiOff.exam.stage==='dianshi'&&impHuishiOff.calls.costs.filter(x=>x==='huishi').length===1,'manual huishi retry succeeds once and charges fee once');
+
+  const impHuishiFail=fixture(imperial,{failAI:true});impHuishiFail.exam.stage='huishi';impHuishiFail.exam.stageElapsedDays=18;
+  await impHuishiFail.c._finalizeStageAndAdvance(impHuishiFail.exam);
+  ok(impHuishiFail.exam.stage==='huishi'&&!impHuishiFail.calls.costs.includes('huishi'),'imperial huishi AI failure stays on huishi with zero central charge');
+  const failPromptsAfter = impHuishiFail.calls.prompts.length;
+  impHuishiFail.c.advanceKejuByDays(1);
+  ok(impHuishiFail.calls.prompts.length===failPromptsAfter,'failed imperial huishi does not hammer AI on next daily tick');
+
+  const impHuishiZero=fixture(imperial,{huishiResponse:{passedCount:0,dianshiCount:0}});impHuishiZero.exam.stage='huishi';
+  await impHuishiZero.c._finalizeStageAndAdvance(impHuishiZero.exam);
+  ok(impHuishiZero.exam.stage==='huishi'&&!impHuishiZero.calls.costs.includes('huishi'),'invalid zero-count huishi response is rejected without charging');
+
+  // Imperial dianshi_draft offline / failure: stays on dianshi_draft, 0 huangwei penalty; success penalizes once when AI drafts.
+  const impDraftOff=fixture(imperial);impDraftOff.exam.stage='dianshi_draft';impDraftOff.c.P.ai.key='';
+  await impDraftOff.c._finalizeStageAndAdvance(impDraftOff.exam);
+  ok(impDraftOff.exam.stage==='dianshi_draft'&&!impDraftOff.calls.penalties.length&&!impDraftOff.exam.playerQuestion,'offline dianshi_draft neither advances nor deducts huangwei');
+  const impDraftFail=fixture(imperial,{failAI:true});impDraftFail.exam.stage='dianshi_draft';
+  await impDraftFail.c._finalizeStageAndAdvance(impDraftFail.exam);
+  ok(impDraftFail.exam.stage==='dianshi_draft'&&!impDraftFail.calls.penalties.length,'failed AI dianshi_draft neither advances nor deducts huangwei');
+  impDraftFail.opts.failAI=false;
+  await impDraftFail.c._finalizeStageAndAdvance(impDraftFail.exam);
+  ok(impDraftFail.exam.stage==='dianshi'&&impDraftFail.exam.playerQuestion.length>20&&impDraftFail.calls.penalties.length===1,'recovered AI dianshi_draft writes question, advances, and applies penalty once');
+
+  // Imperial dianshi incomplete / short / duplicate / partial / offline: no placeholder, no charge, no finish.
+  for (const cfg of [
+    {label:'offline', mutate:f=>{f.c.P.ai.key='';}},
+    {label:'failAI', opts:{failAI:true}},
+    {label:'shortAnswer', opts:{shortAnswer:true}},
+    {label:'dropLastPaper', opts:{dropLastPaper:true}},
+    {label:'metaShortCount', opts:{metaShortCount:3}},
+    {label:'duplicate', opts:{duplicate:true}}
+  ]) {
+    const f = fixture(imperial, cfg.opts || {});
+    f.exam.stage = 'dianshi';
+    f.exam.playerQuestion = '请论边饷与民力之衡。';
+    f.exam.dianshiCandidates = [{id:'c0',rank:1},{id:'c1',rank:2},{id:'c2',rank:3},{id:'c3',rank:4}];
+    if (cfg.mutate) cfg.mutate(f);
+    await f.c._finalizeStageAndAdvance(f.exam);
+    ok(f.exam.stage==='dianshi','imperial dianshi '+cfg.label+' stays parked on dianshi');
+    ok(!f.calls.costs.includes('dianshi'),'imperial dianshi '+cfg.label+' charges zero central cost');
+    ok(!f.exam.finalRanking&&!(f.exam.dianshiResults||[]).some(r=>String(r.fullAnswer||'').includes('本卷因提早投卷')),'imperial dianshi '+cfg.label+' emits no fake ranking or placeholder paper');
+  }
+
+  // Partial pre-existing dianshiResults (3 of 4 admitted seats) cannot sneak past _finalizeStageAndAdvance.
+  const partialPre=fixture(imperial);partialPre.exam.stage='dianshi';partialPre.c.P.ai.key='';
+  partialPre.exam.playerQuestion='策问';
+  partialPre.exam.dianshiCandidates=[{id:'c0',rank:1},{id:'c1',rank:2},{id:'c2',rank:3},{id:'c3',rank:4}];
+  partialPre.exam.dianshiResults=[{name:'甲',fullAnswer:validPaper},{name:'乙',fullAnswer:validPaper},{name:'丙',fullAnswer:validPaper}];
+  await partialPre.c._finalizeStageAndAdvance(partialPre.exam);
+  ok(partialPre.exam.stage==='dianshi'&&!partialPre.calls.costs.includes('dianshi'),'partial 3-of-4 palace roster cannot finish or charge');
+
+  // Imperial small (1-seat, 2-seat) and >20 (23-seat) palace rosters complete accurately without 20-paper truncation.
+  for (const seatCount of [1, 2, 23]) {
+    const sized = fixture(imperial, {passedCount: Math.max(seatCount, 30), dianshiCount: seatCount});
+    sized.exam.stage = 'huishi';
+    await sized.c._finalizeStageAndAdvance(sized.exam);
+    ok(sized.exam.stage==='dianshi_draft'&&sized.exam.dianshiCandidates.length===seatCount,'imperial huishi admits exact '+seatCount+' palace seats');
+    sized.exam.playerQuestion = '请陈当务之急，何以教朕？';
+    await sized.c._finalizeStageAndAdvance(sized.exam);
+    ok(sized.exam.stage==='dianshi','player-authored question advances to dianshi with zero penalty');
+    ok(sized.calls.penalties.length===0,'player-authored question incurs no huangwei penalty');
+    await sized.c._finalizeStageAndAdvance(sized.exam);
+    ok(sized.exam.stage==='finished'&&sized.exam.dianshiResults.length===seatCount,'imperial dianshi generates exact '+seatCount+' complete papers');
+    ok(sized.exam.dianshiResults.every(r=>r.fullAnswer&&r.fullAnswer.length>=200),'all '+seatCount+' palace papers are full length');
+    ok(sized.calls.costs.filter(x=>x==='dianshi').length===1,'imperial dianshi '+seatCount+' settles central cost exactly once');
+    if (seatCount < 3) ok(sized.exam.finalRanking===null,'small '+seatCount+'-seat palace exam does not fabricate missing top-3 titles');
+    else ok(sized.exam.finalRanking&&sized.exam.finalRanking.zhuangyuan==='举子1','23-seat palace exam auto-ranks top 3 cleanly');
+  }
+
+  // Stale async response after save reload (_tmLoadGen bump) never mutates exam or charges cost, and no _finalizing leaks to JSON.
+  let releaseStale;
+  const stale = fixture(imperial, {
+    onPrompt: (prompt) => {
+      if (prompt.includes('会试评判系统')) {
+        return new Promise(resolve => {
+          releaseStale = () => resolve(JSON.stringify({passedCount:10,dianshiCount:4,quality:'良好'}));
+        });
+      }
+    }
+  });
+  stale.c._tmLoadGen = 1;
+  stale.exam.stage = 'huishi';
+  const inflight = stale.c._finalizeStageAndAdvance(stale.exam);
+  await Promise.resolve();
+  ok(!JSON.stringify(stale.exam).includes('_finalizing'),'transient finalizing lock never serializes onto exam');
+  stale.c._tmLoadGen = 2;
+  releaseStale();
+  await inflight;
+  ok(stale.exam.stage==='huishi'&&!stale.exam.huishiPassed.length&&!stale.calls.costs.includes('huishi'),'stale async response after save reload mutates nothing and charges nothing');
 
   for (const flag of ['failAI','shortAnswer','duplicate']) {
     const failed=fixture(national,{[flag]:true});failed.exam.stage='huishi';

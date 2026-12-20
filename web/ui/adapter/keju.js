@@ -161,7 +161,10 @@ function needOf(ex) {
   if (ex.stage === 'examiner_select') return ex.chiefExaminer ? '' : 'examiner';
   if (ex.stage === 'huishi_draft') return ex.huishiTopic ? '' : 'topic';
   if (ex.stage === 'huishi') return 'open';
-  if (ex.stage === 'dianshi_draft' || ex.stage === 'dianshi') return (ex.dianshiResults || []).length ? '' : ex.playerQuestion ? 'start' : 'question';
+  if (ex.stage === 'dianshi_draft' || ex.stage === 'dianshi') {
+    const ready = fn('_kejuPalacePapersReady') ? w._kejuPalacePapersReady(ex) : !!(ex.dianshiResults || []).length;
+    return ready ? '' : ex.playerQuestion ? 'start' : 'question';
+  }
   if (ex.stage === 'finished') {
     const rs = ex.dianshiResults || [];
     if (palace && rs.length >= 3 && !ex.finalRanking) return 'rank';
@@ -240,8 +243,8 @@ function needAi() {
 }
 export function selectExaminer(name) { cur(); call('selectExaminer', name); changed(); }
 export function toHuishi() { const ex = cur(); if (!ex.chiefExaminer) throw new Error('请先选主考官'); call('proceedToHuishi'); changed(); }
-export function setTopic(text) { const ex = cur(); ex.huishiTopic = String(text || '').trim(); const a = alignment(ex.huishiTopic); if (a) ex._topicAlignment = a.score; }
-export function setQuestion(text) { const ex = cur(); ex.playerQuestion = String(text || '').trim(); const a = alignment(ex.playerQuestion); if (a) ex._topicAlignment = a.score; }
+export function setTopic(text) { const ex = cur(); ex.huishiTopic = String(text || '').trim(); delete ex._centralRetryStage; delete ex._centralRetryReason; const a = alignment(ex.huishiTopic); if (a) ex._topicAlignment = a.score; }
+export function setQuestion(text) { const ex = cur(); ex.playerQuestion = String(text || '').trim(); delete ex._centralRetryStage; delete ex._centralRetryReason; const a = alignment(ex.playerQuestion); if (a) ex._topicAlignment = a.score; }
 export async function genMemorial() { const ex = cur(); needAi(); await call('_kejuGenChiefExaminerMemorial', ex); changed(); }
 export async function proposeTopic() { cur(); needAi(); await call('examinerProposeTopic'); changed(); }
 export async function openHuishi() { cur(); needAi(); await call('generateHuishiResults'); changed(); }

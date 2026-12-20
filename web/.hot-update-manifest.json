@@ -3976,8 +3976,8 @@
     },
     {
       "path": "startup-script-phases.json",
-      "sha256": "327e66430a84bee3180b207830f65aad599c59fbffe530ae69b8ef464d089773",
-      "size": 426599
+      "sha256": "ac709146d3de80f6dc77f8f06a9cbff9a1f413142df53288d4ad165dc694106b",
+      "size": 426693
     },
     {
       "path": "styles.css",
@@ -5326,8 +5326,8 @@
     },
     {
       "path": "tm-keju-runtime.js",
-      "sha256": "c46a49d1b81ad7a23bd7194fda5d8c0a6f04a287b125d41f1f9839c83eceeda5",
-      "size": 120229
+      "sha256": "8dd240b53a7991014641336ed7f01c9dbca277a3692b821a6681d066b8db1b02",
+      "size": 124179
     },
     {
       "path": "tm-keju-scandal.js",
@@ -6381,7 +6381,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "029c1830a05c4c383bdd4f18f09820da1b9482fa7c9a4acea7c762e1d8d51638",
+      "sha256": "24f4823935c5fb8cee76d0c38ec1991408da80d00d5cb38cd4a4aa81cc7bee3a",
       "size": 180817
     },
     {
@@ -6751,8 +6751,8 @@
     },
     {
       "path": "ui/adapter/keju.js",
-      "sha256": "36b39599fe729313e9a6dfbf1fcb0ad0aa671c0d6734f64408369b715aea4133",
-      "size": 20205
+      "sha256": "ef397226e91e2b2b43e69af4b588ec707d00dac078fdb50382857307ffb81ea7",
+      "size": 20298
     },
     {
       "path": "ui/adapter/kernel.js",
@@ -7391,8 +7391,8 @@
     },
     {
       "path": "ui/screens/keju.js",
-      "sha256": "e703ae1e4692885f49658d58e1d066d56be45b23cb281cf5308996d2221d2cdc",
-      "size": 24460
+      "sha256": "0cdfd8264fb42513dd3f214ee4e455f2541a19e183a943ea3ce5d0e5ef0a1de5",
+      "size": 24629
     },
     {
       "path": "ui/screens/keyi.css",

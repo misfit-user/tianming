@@ -200,6 +200,7 @@ function exam(ex) {
     stats: ex.statistics ? { passed: n0(st.passedCount), quality: st.quality || '', note: st.note || '', local: st.localEffect || '',
       ethnic: ratio(st.ethnicRatio), classes: ratio(st.classRatio), parties: ratio(st.partyRatio) } : null,
     dianshiCount: (ex.dianshiCandidates || []).length,
+    palaceRetry: ex._centralRetryStage==='dianshi'||ex._centralRetryStage==='dianshi_draft',
     results: (ex.dianshiResults || []).map((c, i) => ({ i, name: c.name, age: c.age, origin: c.origin || '', klass: c.class || '', party: c.party || '', score: n0(c.score),
       rank: c.rank || i + 1, historical: !!c.isHistorical, evaluation: c.evaluation || '', comment: c.chiefExaminerComment || '', style: c.style || '', hint: c.personalityHint || '',
       hasAnswer: !!c.fullAnswer, slot: slotOf(c.name), inChars: !!findChar(c.name), office: (findChar(c.name) || {}).officialTitle || '' })),

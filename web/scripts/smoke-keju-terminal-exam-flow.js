@@ -56,22 +56,30 @@ function fixture(tiers = national, opts = {}) {
     if (opts.failAI) throw new Error('fixture transport failure');
     if (prompt.includes('暂不写答卷')) {
       const count = Number(prompt.match(/生成(\d+)名合格/)[1]);
-      roster = Array.from({length:count},(_,i)=>({name:'举子'+(i+1),age:25+i,origin:'州'+(i+1),
-        rank:i+1,ethnicity:'汉',class:i%2?'寒门':'士族',party:'',score:90-i,
-        personalityHint:'问学勤恳',isHistorical:false}));
-      if (opts.historical) roster[0] = {...roster[0], ...opts.historical};
-      if (opts.metaAnswers) for(const entry of roster)entry.fullAnswer=('此为名册多附的文字，尚非正式答卷。').repeat(40);
-      return JSON.stringify(opts.duplicate ? roster.map(c=>({...c,name:'同名'})) : roster);
+      const slots=[...prompt.matchAll(/原第(\d+)位：/g)].map(m=>Number(m[1]));
+      const next=Array.from({length:count},(_,i)=>{const rank=slots[i]||i+1;return {name:'举子'+rank,age:25+i,origin:'州'+rank,
+        rank,ethnicity:'汉',class:i%2?'寒门':'士族',party:'',score:90-rank,
+        personalityHint:'问学勤恳',isHistorical:false};});
+      if (opts.historical) next[0] = {...next[0], ...opts.historical};
+      if (opts.metaAnswers) for(const entry of next)entry.fullAnswer=('此为名册多附的文字，尚非正式答卷。').repeat(40);
+      roster=slots.length?roster.filter(c=>!slots.includes(c.rank)).concat(next):next;
+      return JSON.stringify(opts.duplicate ? next.map(c=>({...c,name:'同名'})) : next);
     }
     if (prompt.startsWith('请按')) {
       if(opts.noPapers)return '[]';
       const names = [...prompt.matchAll(/第(\d+)名：([^（\n]+)（/g)];
-      return JSON.stringify(names.map(m=>({rank:Number(m[1]),name:m[2],
-        fullAnswer:opts.shortAnswer?'短卷':('臣闻治民者先明本业，而后责其赋役。').repeat(45),evaluation:'先陈农事，次议赋役，条贯尚明。'})));
+      const papers=names.map(m=>({rank:Number(m[1]),name:m[2],
+        fullAnswer:opts.shortAnswer?'短卷':('臣闻治民者先明本业，而后责其赋役。').repeat(45),evaluation:'先陈农事，次议赋役，条贯尚明。'}));
+      if(opts.wrongRank&&papers.length>1)papers[1].rank=papers[0].rank;
+      if(opts.duplicatedPaper&&papers.length>1)papers[1]={...papers[0]};
+      return JSON.stringify(papers);
     }
     if (prompt.includes('各写一则批语')) return JSON.stringify(roster.map(c=>({name:c.name,rank:c.rank,chiefExaminerComment:'所论有据，尚须辨轻重。'})));
     if (prompt.includes('地方选拔模拟器')) return JSON.stringify({totalApplicants:100,passedToNational:20});
-    if (prompt.includes('会试评判系统')) return opts.emptyHuishi?'{}':JSON.stringify({passedCount:10,dianshiCount:4,quality:'良好',classRatio:{寒门:0.5}});
+    if (prompt.includes('会试评判系统')) {
+      const admission=opts.admissions||4;
+      return opts.emptyHuishi?'{}':JSON.stringify({passedCount:Math.max(admission,10),dianshiCount:admission,quality:'良好',classRatio:{寒门:0.5}});
+    }
     if (prompt.includes('科举进士档案')) return JSON.stringify({bio:'少习经义，客居京师，应本场考试而及第。',appearance:'衣冠整洁。'});
     throw new Error('Unexpected fixture prompt: '+prompt.slice(0,80));
   };
@@ -202,6 +210,26 @@ async function run() {
   await rosterOnly.c._finalizeStageAndAdvance(rosterOnly.exam);
   ok(rosterOnly.exam.stage==='dianshi'&&!rosterOnly.exam.dianshiResults.length&&rosterOnly.charges.length===1,
     'extra text in the admissions roster cannot masquerade as missing answer sheets');
+  for(const count of [1,2,23]){
+    const legal=central({admissions:count});legal.exam.stage='huishi';
+    await legal.c.kejuAdapter.openHuishi();legal.c.kejuAdapter.setQuestion('请论治水用工与税粮周转。');
+    const enrolled=JSON.stringify(legal.exam.dianshiCandidates);
+    await legal.c._finalizeStageAndAdvance(legal.exam);
+    ok(legal.exam.stage==='finished'&&legal.exam.dianshiResults.length===count&&legal.charges.length===2&&legal.c.GM.guoku.money===6000,
+      'a complete real admission cohort of '+count+' gets precisely one palace fee and one result per seat');
+    ok(JSON.stringify(legal.exam.dianshiCandidates)===enrolled&&
+      legal.exam.dianshiResults.every((x,i)=>x._kejuAdmissionRank===i+1)&&!!legal.exam.finalRanking===(count>=3),
+      'the original paperwork stays intact; the timed report only offers a full three-place ranking if there were three');
+  }
+  for(const field of ['wrongRank','duplicatedPaper']){
+    const wrong=central({[field]:true});wrong.exam.stage='huishi';
+    await wrong.c.kejuAdapter.openHuishi();wrong.c.kejuAdapter.setQuestion('请论更均田租。');
+    const enrolled=JSON.stringify(wrong.exam.dianshiCandidates);
+    await wrong.c.kejuAdapter.startDianshi();
+    ok(wrong.exam.stage==='dianshi'&&wrong.exam._centralRetryStage==='dianshi'&&wrong.charges.length===1&&
+      JSON.stringify(wrong.exam.dianshiCandidates)===enrolled&&!wrong.exam.dianshiResults.length&&!wrong.exam.finalRanking,
+      'the right answer count does not substitute for the correct original seat, '+field);
+  }
   const noQuestion=central();noQuestion.exam.stage='dianshi_draft';noQuestion.c.P.ai.key='';
   await noQuestion.c._finalizeStageAndAdvance(noQuestion.exam);
   ok(noQuestion.exam.stage==='dianshi_draft'&&!noQuestion.exam.playerQuestion&&!noQuestion.calls.penalties.length,'no actual draft means no automatic progress or penalty');

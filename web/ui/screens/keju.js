@@ -155,12 +155,13 @@ export function createKeju({ root, game, profile, onPerson, onReform }) {
       }
       case 'dianshi_draft': case 'dianshi': {
         out.push(head(ex.stageName, `会试取中，${num(ex.dianshiCount)}名佳士入大殿，待亲发策问，试其治国经世之才。`), statsBlock(ex.stats));
+        if(ex.palaceRetry)out.push(h('p.dim','原入场册仍在，上次未完成，未扣本次殿试经费。可在此重试。'));
         const box = topicBox(ex.question, '例：朝廷积弊日深，外患未已。昔管仲相齐……何以教之？', (v) => K.setQuestion(v));
         out.push(h('section.kj-block', h('h5', t.question || '策问'), box.el));
         out.push(acts([
           ['代拟策问', () => run(() => K.genQuestion(), '代拟策问')],
           [t.libu || '召礼部商议', () => { try { box.save(); K.libuReview(); } catch (er) { toast(er.message); } }],
-          ['开殿试', () => run(async () => { box.save(); await K.startDianshi(); }, '殿试'), 'main']
+          [ex.palaceRetry ? '重试殿试' : '开殿试', () => run(async () => { box.save(); await K.startDianshi(); }, '殿试'), 'main']
         ]));
         if (ex.stage === 'dianshi_draft') out.push(...progressStage(ex, '').slice(1));
         break;

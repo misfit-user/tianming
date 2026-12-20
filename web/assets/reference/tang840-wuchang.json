@@ -3967,6 +3967,656 @@
           "book": "新唐書卷二百二十二下（環王）"
         }
       ]
+    },
+    "char_tang840_han_junxiong": {
+      "name": "韩君雄",
+      "kind": "historical-inference",
+      "initialScores": {
+        "仁": 56,
+        "义": 62,
+        "礼": 54,
+        "智": 64,
+        "信": 62
+      },
+      "confidence": {
+        "仁": "L",
+        "义": "L",
+        "礼": "L",
+        "智": "L",
+        "信": "L"
+      },
+      "note": "开成五年时年二十六，尚在魏博军中任校尉，史载早年事迹简略；依其河朔军校身份与沉毅人设给审慎起点，不将晚年节镇行迹倒灌。",
+      "sources": [
+        {
+          "book": "《旧唐书》卷一百八十一·韩允中传",
+          "url": "https://zh.wikisource.org/wiki/舊唐書/卷181"
+        }
+      ]
+    },
+    "char_tang840_le_xingda": {
+      "name": "乐行达",
+      "kind": "historical-inference",
+      "initialScores": {
+        "仁": 48,
+        "义": 54,
+        "礼": 46,
+        "智": 55,
+        "信": 54
+      },
+      "confidence": {
+        "仁": "L",
+        "义": "L",
+        "礼": "L",
+        "智": "L",
+        "信": "L"
+      },
+      "note": "开成五年时尚为魏博年轻亲兵队将，史无早年细载；依其悍勇好胜的河朔牙军人设给审慎起点，不倒灌后期事迹。",
+      "sources": [
+        {
+          "book": "《旧唐书》卷一百八十一·乐彦祯传",
+          "url": "https://zh.wikisource.org/wiki/舊唐書/卷181"
+        }
+      ]
+    },
+    "char_tang840_li_gongdu": {
+      "name": "李公度",
+      "kind": "historical-inference",
+      "initialScores": {
+        "仁": 60,
+        "义": 64,
+        "礼": 68,
+        "智": 72,
+        "信": 66
+      },
+      "confidence": {
+        "仁": "L",
+        "义": "L",
+        "礼": "L",
+        "智": "L",
+        "信": "L"
+      },
+      "note": "河朔幕府资深文吏，熟于簿书表章与州县调停；史籍早年记述有限，五项取老成幕僚的审慎可调起点。",
+      "sources": [
+        {
+          "book": "《旧唐书》卷一百八十一·魏博列传",
+          "url": "https://zh.wikisource.org/wiki/舊唐書/卷181"
+        }
+      ]
+    },
+    "char_tang840_shouan_princess": {
+      "name": "寿安公主",
+      "kind": "historical-inference",
+      "initialScores": {
+        "仁": 68,
+        "义": 66,
+        "礼": 78,
+        "智": 70,
+        "信": 72
+      },
+      "confidence": {
+        "仁": "L",
+        "义": "M",
+        "礼": "M",
+        "智": "L",
+        "信": "M"
+      },
+      "note": "绛王李悟之女，太和九年下嫁王元逵和亲镇州；开局已婚五年，维系宗室礼仪与朝藩和睦有据，余项从稳妥人设起评。",
+      "sources": [
+        {
+          "book": "《新唐书》卷八十三·诸帝公主传",
+          "url": "https://zh.wikisource.org/wiki/新唐書/卷083"
+        }
+      ]
+    },
+    "char_tang840_wang_shaoding": {
+      "name": "王绍鼎",
+      "kind": "historical-inference",
+      "initialScores": {
+        "仁": 50,
+        "义": 56,
+        "礼": 54,
+        "智": 58,
+        "信": 56
+      },
+      "confidence": {
+        "仁": "L",
+        "义": "L",
+        "礼": "L",
+        "智": "L",
+        "信": "L"
+      },
+      "note": "王元逵长子，开成五年时尚在镇州父帅麾下，独立主政记录尚未发生；五项给审慎起点，不将日后骄纵失行提前写入。",
+      "sources": [
+        {
+          "book": "《旧唐书》卷一百四十二·王廷凑传附王绍鼎",
+          "url": "https://zh.wikisource.org/wiki/舊唐書/卷142"
+        }
+      ]
+    },
+    "char_tang840_wang_shaoyi": {
+      "name": "王绍懿",
+      "kind": "historical-inference",
+      "initialScores": {
+        "仁": 68,
+        "义": 64,
+        "礼": 66,
+        "智": 66,
+        "信": 68
+      },
+      "confidence": {
+        "仁": "L",
+        "义": "L",
+        "礼": "L",
+        "智": "L",
+        "信": "L"
+      },
+      "note": "王元逵次子，开局年少协理镇州军务，史称性宽简得军心；开局尚未独自治镇，五项均标低置信度并保持克制。",
+      "sources": [
+        {
+          "book": "《旧唐书》卷一百四十二·王廷凑传附王绍懿",
+          "url": "https://zh.wikisource.org/wiki/舊唐書/卷142"
+        }
+      ]
+    },
+    "char_tang840_chen_xingtai": {
+      "name": "陈行泰",
+      "kind": "historical-inference",
+      "initialScores": {
+        "仁": 42,
+        "义": 44,
+        "礼": 40,
+        "智": 58,
+        "信": 40
+      },
+      "confidence": {
+        "仁": "L",
+        "义": "L",
+        "礼": "L",
+        "智": "L",
+        "信": "L"
+      },
+      "note": "开成五年时尚为幽州军将，未发兵变；依幽州骄将蓄谋生事之背景给保守偏低起点，不把会昌元年弑帅后事视作既成。",
+      "sources": [
+        {
+          "book": "《资治通鉴》卷二百四十六·唐纪六十二",
+          "url": "https://zh.wikisource.org/wiki/資治通鑑/卷246"
+        }
+      ]
+    },
+    "char_tang840_zhang_jiang": {
+      "name": "张绛",
+      "kind": "historical-inference",
+      "initialScores": {
+        "仁": 44,
+        "义": 46,
+        "礼": 44,
+        "智": 62,
+        "信": 42
+      },
+      "confidence": {
+        "仁": "L",
+        "义": "L",
+        "礼": "L",
+        "智": "L",
+        "信": "L"
+      },
+      "note": "幽州次将，开成五年时在诸营倾轧间伺隙观望；独立史料均在会昌初年，开局仅按人设给审慎初值。",
+      "sources": [
+        {
+          "book": "《资治通鉴》卷二百四十六·唐纪六十二",
+          "url": "https://zh.wikisource.org/wiki/資治通鑑/卷246"
+        }
+      ]
+    },
+    "char_tang840_wu_zhongshu": {
+      "name": "吴仲舒",
+      "kind": "historical-inference",
+      "initialScores": {
+        "仁": 60,
+        "义": 68,
+        "礼": 68,
+        "智": 76,
+        "信": 70
+      },
+      "confidence": {
+        "仁": "L",
+        "义": "M",
+        "礼": "L",
+        "智": "M",
+        "信": "L"
+      },
+      "note": "卢龙雄武军吏，精熟幽州边情与朝堂脉络，为张仲武所倚重；开局尚未奉使长安，五项依其幕僚才干给适中起点。",
+      "sources": [
+        {
+          "book": "《资治通鉴》卷二百四十六·唐纪六十二",
+          "url": "https://zh.wikisource.org/wiki/資治通鑑/卷246"
+        }
+      ]
+    },
+    "char_tang840_zhang_zhifang": {
+      "name": "张直方",
+      "kind": "historical-inference",
+      "initialScores": {
+        "仁": 44,
+        "义": 50,
+        "礼": 46,
+        "智": 52,
+        "信": 50
+      },
+      "confidence": {
+        "仁": "L",
+        "义": "L",
+        "礼": "L",
+        "智": "L",
+        "信": "L"
+      },
+      "note": "张仲武长子，开成五年时年二十左右随父驻蓟州，尚无独镇记录；依其尚武暴躁人设给审慎低置信起点。",
+      "sources": [
+        {
+          "book": "《旧唐书》卷一百八十·张仲武传附张直方",
+          "url": "https://zh.wikisource.org/wiki/舊唐書/卷180"
+        }
+      ]
+    },
+    "char_tang840_guo_yi": {
+      "name": "郭谊",
+      "kind": "historical-inference",
+      "initialScores": {
+        "仁": 48,
+        "义": 48,
+        "礼": 54,
+        "智": 70,
+        "信": 46
+      },
+      "confidence": {
+        "仁": "L",
+        "义": "L",
+        "礼": "L",
+        "智": "M",
+        "信": "L"
+      },
+      "note": "昭义军老将都押牙，久随刘氏经营泽潞而极重身家利害；开局时刘从谏犹在，不提前计入后来斩稹降唐之举。",
+      "sources": [
+        {
+          "book": "《资治通鉴》卷二百四十七·唐纪六十三",
+          "url": "https://zh.wikisource.org/wiki/資治通鑑/卷247"
+        }
+      ]
+    },
+    "char_tang840_wang_xie": {
+      "name": "王协",
+      "kind": "historical-inference",
+      "initialScores": {
+        "仁": 44,
+        "义": 48,
+        "礼": 50,
+        "智": 68,
+        "信": 50
+      },
+      "confidence": {
+        "仁": "L",
+        "义": "L",
+        "礼": "L",
+        "智": "M",
+        "信": "L"
+      },
+      "note": "昭义大将，长于聚敛军资、控扼山外三州联络；开局尚辅刘从谏治镇，五项按精明严苛武吏给审慎初值。",
+      "sources": [
+        {
+          "book": "《资治通鉴》卷二百四十七·唐纪六十三",
+          "url": "https://zh.wikisource.org/wiki/資治通鑑/卷247"
+        }
+      ]
+    },
+    "char_tang840_gao_wenduan": {
+      "name": "高文端",
+      "kind": "historical-inference",
+      "initialScores": {
+        "仁": 58,
+        "义": 62,
+        "礼": 66,
+        "智": 76,
+        "信": 64
+      },
+      "confidence": {
+        "仁": "L",
+        "义": "L",
+        "礼": "L",
+        "智": "M",
+        "信": "L"
+      },
+      "note": "昭义军府参谋，熟知太行五州险易与河朔唇齿大局；开局仅据其幕僚谋议身份作低中置信度评定。",
+      "sources": [
+        {
+          "book": "《资治通鉴》卷二百四十七·唐纪六十三",
+          "url": "https://zh.wikisource.org/wiki/資治通鑑/卷247"
+        }
+      ]
+    },
+    "char_tang840_li_pi": {
+      "name": "李丕",
+      "kind": "historical-inference",
+      "initialScores": {
+        "仁": 62,
+        "义": 68,
+        "礼": 70,
+        "智": 74,
+        "信": 66
+      },
+      "confidence": {
+        "仁": "L",
+        "义": "L",
+        "礼": "L",
+        "智": "M",
+        "信": "L"
+      },
+      "note": "出身士族的昭义节度判官，心向朝廷法统而暂居泽潞幕中；开局尚未归朝献策，五项以审慎可调起点记之。",
+      "sources": [
+        {
+          "book": "《资治通鉴》卷二百四十七·唐纪六十三",
+          "url": "https://zh.wikisource.org/wiki/資治通鑑/卷247"
+        }
+      ]
+    },
+    "char_tang840_duan_zongbang": {
+      "name": "段宗榜",
+      "kind": "historical-inference",
+      "initialScores": {
+        "仁": 64,
+        "义": 70,
+        "礼": 66,
+        "智": 74,
+        "信": 70
+      },
+      "confidence": {
+        "仁": "L",
+        "义": "L",
+        "礼": "L",
+        "智": "M",
+        "信": "L"
+      },
+      "note": "南诏劝丰祐朝白蛮大姓重将、清平官，兼具兵略与大姓声望；早年独立文献有限，五项取稳健起点。",
+      "sources": [
+        {
+          "book": "《新唐书》卷二百二十二中·南诏传",
+          "url": "https://zh.wikisource.org/wiki/新唐書/卷222中"
+        }
+      ]
+    },
+    "char_tang840_du_yuanzhong": {
+      "name": "杜元忠",
+      "kind": "historical-inference",
+      "initialScores": {
+        "仁": 68,
+        "义": 66,
+        "礼": 72,
+        "智": 78,
+        "信": 72
+      },
+      "confidence": {
+        "仁": "L",
+        "义": "L",
+        "礼": "L",
+        "智": "M",
+        "信": "L"
+      },
+      "note": "南诏清平官，通晓汉文典章并主理蜀中百工安置与政务；史载简略，五项据其文治实务人设评定。",
+      "sources": [
+        {
+          "book": "《蛮书》卷八·蛮夷风俗及官职记",
+          "url": "https://zh.wikisource.org/wiki/蠻書"
+        }
+      ]
+    },
+    "char_tang840_dong_cheng": {
+      "name": "董成",
+      "kind": "historical-inference",
+      "initialScores": {
+        "仁": 54,
+        "义": 62,
+        "礼": 58,
+        "智": 66,
+        "信": 62
+      },
+      "confidence": {
+        "仁": "L",
+        "义": "L",
+        "礼": "L",
+        "智": "L",
+        "信": "L"
+      },
+      "note": "南诏拓东节度、大军将，控扼滇东通往安南黔中要冲；文献仅见职任，五项取边镇干将审慎初值。",
+      "sources": [
+        {
+          "book": "《蛮书》卷六·云南城镇",
+          "url": "https://zh.wikisource.org/wiki/蠻書"
+        }
+      ]
+    },
+    "char_tang840_da_qianhuang": {
+      "name": "大虔晃",
+      "kind": "historical-inference",
+      "initialScores": {
+        "仁": 66,
+        "义": 70,
+        "礼": 76,
+        "智": 76,
+        "信": 74
+      },
+      "confidence": {
+        "仁": "L",
+        "义": "L",
+        "礼": "M",
+        "智": "M",
+        "信": "L"
+      },
+      "note": "渤海王大彝震之弟，开成五年时尚以宗室大臣参理政堂省政务，尚未即位；五项取稳重亲王起点。",
+      "sources": [
+        {
+          "book": "《新唐书》卷二百一十九·渤海传",
+          "url": "https://zh.wikisource.org/wiki/新唐書/卷219"
+        }
+      ]
+    },
+    "char_tang840_he_fuyan": {
+      "name": "贺福延",
+      "kind": "historical-inference",
+      "initialScores": {
+        "仁": 62,
+        "义": 66,
+        "礼": 76,
+        "智": 74,
+        "信": 72
+      },
+      "confidence": {
+        "仁": "L",
+        "义": "L",
+        "礼": "M",
+        "智": "M",
+        "信": "M"
+      },
+      "note": "渤海文臣，善汉诗与邦交礼仪，翌年即奉命出使日本；开局已掌对外使务筹办，礼智信略高而标中低置信。",
+      "sources": [
+        {
+          "book": "《续日本后纪》卷十·承和八年条",
+          "url": "https://zh.wikisource.org/wiki/續日本後紀"
+        }
+      ]
+    },
+    "char_tang840_wang_wenju": {
+      "name": "王文矩",
+      "kind": "historical-inference",
+      "initialScores": {
+        "仁": 66,
+        "义": 72,
+        "礼": 78,
+        "智": 76,
+        "信": 76
+      },
+      "confidence": {
+        "仁": "L",
+        "义": "M",
+        "礼": "M",
+        "智": "M",
+        "信": "M"
+      },
+      "note": "渤海历仕两朝的老臣，曾屡次出使日本与长安，谙熟海东外交与边防旧例，五项按资深使臣老成形象评定。",
+      "sources": [
+        {
+          "book": "《新唐书》卷二百一十九·渤海传",
+          "url": "https://zh.wikisource.org/wiki/新唐書/卷219"
+        }
+      ]
+    },
+    "char_tang840_zhuwu_hesu": {
+      "name": "注吾合素",
+      "kind": "historical-inference",
+      "initialScores": {
+        "仁": 52,
+        "义": 64,
+        "礼": 54,
+        "智": 68,
+        "信": 66
+      },
+      "confidence": {
+        "仁": "L",
+        "义": "L",
+        "礼": "L",
+        "智": "L",
+        "信": "L"
+      },
+      "note": "黠戛斯大将，开成五年时在阿热可汗麾下备战回鹘，尚未入唐献马；五项按悍勇边将给审慎低置信初值。",
+      "sources": [
+        {
+          "book": "《新唐书》卷二百一十七下·黠戛斯传",
+          "url": "https://zh.wikisource.org/wiki/新唐書/卷217下"
+        }
+      ]
+    },
+    "char_tang840_tabu_hezu": {
+      "name": "踏布合祖",
+      "kind": "historical-inference",
+      "initialScores": {
+        "仁": 56,
+        "义": 62,
+        "礼": 62,
+        "智": 76,
+        "信": 68
+      },
+      "confidence": {
+        "仁": "L",
+        "义": "L",
+        "礼": "L",
+        "智": "M",
+        "信": "L"
+      },
+      "note": "黠戛斯汗庭重臣，长于远交葛逻禄与筹划通唐事宜；独立史载多见于会昌年间，开局以审慎起点计之。",
+      "sources": [
+        {
+          "book": "《新唐书》卷二百一十七下·黠戛斯传",
+          "url": "https://zh.wikisource.org/wiki/新唐書/卷217下"
+        }
+      ]
+    },
+    "char_tang840_jayavarman2": {
+      "name": "阇耶跋摩二世",
+      "kind": "historical-inference",
+      "initialScores": {
+        "仁": 58,
+        "义": 64,
+        "礼": 74,
+        "智": 78,
+        "信": 66
+      },
+      "confidence": {
+        "仁": "L",
+        "义": "L",
+        "礼": "M",
+        "智": "M",
+        "信": "L"
+      },
+      "note": "吴哥王朝奠基君主，约公元八〇二年一统真腊、定都诃里诃罗阿赖耶，开局已临御近四十载，具立国治水与祭仪威望。",
+      "sources": [
+        {
+          "book": "《斯多克·卡克通碑铭》（Sdok Kak Thom）二手史学综述",
+          "url": "https://en.wikipedia.org/wiki/Jayavarman_II"
+        }
+      ]
+    },
+    "char_tang840_ajitapida": {
+      "name": "阿吉陀毗陀",
+      "kind": "historical-inference",
+      "initialScores": {
+        "仁": 56,
+        "义": 58,
+        "礼": 64,
+        "智": 66,
+        "信": 58
+      },
+      "confidence": {
+        "仁": "L",
+        "义": "L",
+        "礼": "L",
+        "智": "L",
+        "信": "L"
+      },
+      "note": "迦湿弥罗羯罗拘陀王朝后期君主，史称久受外戚贵卿掣肘；年代与行迹依赖《王河》二手考订，五项标低置信。",
+      "sources": [
+        {
+          "book": "《王河》（Rajatarangini）第四卷二手史学综述",
+          "url": "https://en.wikipedia.org/wiki/Karkota_dynasty"
+        }
+      ]
+    },
+    "char_tang840_baladeva_nepal": {
+      "name": "拔罗提婆",
+      "kind": "historical-inference",
+      "initialScores": {
+        "仁": 64,
+        "义": 64,
+        "礼": 70,
+        "智": 72,
+        "信": 68
+      },
+      "confidence": {
+        "仁": "L",
+        "义": "L",
+        "礼": "L",
+        "智": "L",
+        "信": "L"
+      },
+      "note": "泥婆罗九世纪中叶谷地王主，在吐蕃与波罗王朝之间靠越山商路与工坊存身；文献极少，五项据山谷小国人设取稳健初值。",
+      "sources": [
+        {
+          "book": "《新唐书》卷二百二十一上·泥婆罗传",
+          "url": "https://zh.wikisource.org/wiki/新唐書/卷221上"
+        }
+      ]
+    },
+    "char_tang840_karluk_yabghu": {
+      "name": "葛逻禄叶护",
+      "kind": "historical-inference",
+      "initialScores": {
+        "仁": 54,
+        "义": 60,
+        "礼": 56,
+        "智": 74,
+        "信": 64
+      },
+      "confidence": {
+        "仁": "L",
+        "义": "L",
+        "礼": "L",
+        "智": "M",
+        "信": "L"
+      },
+      "note": "葛逻禄三姓叶护，以女嫁黠戛斯阿热可汗结盟抗回鹘，据碎叶河谷控西域北道；本名未载汉史，五项据其外交结盟实迹标审慎初值。",
+      "sources": [
+        {
+          "book": "《新唐书》卷二百一十七下·黠戛斯传及葛逻禄条",
+          "url": "https://zh.wikisource.org/wiki/新唐書/卷217下"
+        }
+      ]
     }
   }
 }

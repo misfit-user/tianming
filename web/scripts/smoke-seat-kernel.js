@@ -212,7 +212,7 @@ async function testAllThreeRealOfficialScenarios() {
       }
     }
   }
-  ok(grandTotal === 872, 'verified all 872 real registered characters across 3 official scenarios (got ' + grandTotal + ')');
+  ok(grandTotal === 940, 'verified all 940 real registered characters across 3 official scenarios (got ' + grandTotal + ')');
 }
 
 async function testConstraintsCloseChannels() {

@@ -1708,7 +1708,7 @@
     office: {
       id: '', name: '', desc: '',
       positions: [{
-        name: '', rank: '', holder: '', establishedCount: 1, vacancyCount: 0,
+        id: '', name: '', rank: '', holder: '', holderId: '', establishedCount: 1, vacancyCount: 0,
         authority: '', succession: 'appointment', duties: '',
         perPersonSalary: '', salary: 0,
         bindingHint: '',
@@ -1719,7 +1719,7 @@
       subs: []
     },
     officePosition: {
-      name: '', rank: '', holder: '', establishedCount: 1, vacancyCount: 0,
+      id: '', name: '', rank: '', holder: '', holderId: '', establishedCount: 1, vacancyCount: 0,
       authority: '', succession: 'appointment', duties: '',
       perPersonSalary: '', salary: 0,
       bindingHint: '',

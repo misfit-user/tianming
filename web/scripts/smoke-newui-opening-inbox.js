@@ -70,7 +70,7 @@ try {
 
   test('开场鸿雁：本人收件、署名去信、他人私信、无名册来信各归其位', () => {
     g.turn = 1;
-    assert.equal(g.letters.length, 13, '原信完整保留');
+    assert.equal(g.letters.length, 21, '原信完整保留');
     const box = L.inbox();
     assert.equal(box.fresh.length, 6);
     assert.equal(L.unreadTotal(), 6);
@@ -231,7 +231,7 @@ try {
     L.act.verify(sent.id);
     L.act.recall(sent.id);
     L.act.star(sent.id);
-    assert(!sent._starred && !sent._resendIssued && !sent._recallSent && g.letters.length === 16);
+    assert(!sent._starred && !sent._resendIssued && !sent._recallSent && g.letters.length === 24);
     const reply = '李纲另致宗泽的密信丙';
     assert(L.send({ targets: [zong.name], content: reply }).ok);
     const other = g.letters.at(-1);
@@ -286,7 +286,7 @@ try {
     assert(!own.used);
     const archive = { source: '鸿雁', from: zong.name, content: advice };
     assert.equal(w._ltSuggestionRows(w.GM, [archive])[0], null, '旧档建议按原函核验');
-    assert.equal(w.GM.letters.length, 18, '他人原信仍随世界存档');
+    assert.equal(w.GM.letters.length, 26, '他人原信仍随世界存档');
     const pending = w.GM.letters.find(l => l.id === sent.id);
     pending.status = 'replying';
     pending.reply = '未到的回信丁';

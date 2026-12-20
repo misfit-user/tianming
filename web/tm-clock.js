@@ -631,7 +631,12 @@
     return !!(x&&_tickBusy&&G===_gm()&&x.game===G&&x.day===day&&day===_nowDay(G)&&x.gen===_loadGen());
   }
   // This evidence lives only during the original synchronous levy write.
-  const _nativeTaxRequests=new WeakMap(),_nativeCourtFollowCloses=new WeakMap();
+  const _nativeTaxRequests=new WeakMap(),_nativeCourtFollowCloses=new WeakMap(),_nativeDiplomacyCloses=new WeakMap();
+  function ownsNativeDiplomacyMonth(G,token){
+    const x=token&&_nativeDiplomacyCloses.get(token);
+    return !!(x&&x.G===G&&G===_gm()&&_monthlyBusy&&G._clockMonthlyBusy&&
+      x.month===configuredMonthlyReceipt(G)&&G.turn===x.turn+1);
+  }
   function isClosingNativeCourtFollow(G,prior,day,month){
     const x=_nativeCourtFollowCloses.get(G);
     return !!(x&&G===_gm()&&_monthlyBusy&&G._clockMonthlyBusy&&x.prior===prior&&x.day===day&&x.month===month&&
@@ -812,6 +817,11 @@
         try { landMonth?.seal(configuredMonthlyReceipt(G),levied); }
         catch (_) { /* No estimated or partial local receipt; keep the ordinary month. */ }
         _nativeMonthDebts.delete(G); // Only a successful original boundary may release the in-memory fallback guard.
+        const diplomacy={};
+        _nativeDiplomacyCloses.set(diplomacy,{G,turn:debt.prior.turn,month:configuredMonthlyReceipt(G)});
+        try { TM.FactionDiplomacy?.advanceNativeMonth?.(G,diplomacy); }
+        catch (_) { /* Only actual original delivery inserts a notice; it cannot undo the month. */ }
+        finally { _nativeDiplomacyCloses.delete(diplomacy); }
         // Source readers can now inspect the completed original world. There
         // is no await here; the native month still owns its synchronous lock.
         if(G.sid==='sc-jianyan1-1127-shaosong'){
@@ -1328,6 +1338,7 @@
     runMonthlySettlement: runMonthlySettlement,
     takeNativeOfficeArrival: takeNativeOfficeArrival,
     nativeMonthPending: nativeMonthPending,nativeTaxAssessmentStart:nativeTaxAssessmentStart,ownsNativeLetterDay:ownsNativeLetterDay,
+    ownsNativeDiplomacyMonth:ownsNativeDiplomacyMonth,
     isClosingNativeCourtFollow:isClosingNativeCourtFollow,
     getInferenceWindow: getInferenceWindow,
     captureInferenceWindow: captureInferenceWindow,

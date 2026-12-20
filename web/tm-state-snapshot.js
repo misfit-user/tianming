@@ -442,6 +442,12 @@
         if(follow?.schema===1&&follow.track===e.topicId)add('song-court-follow-up',follow,follow.dueTurn);
       }
     }
+    for(const f of Array.isArray(g.facs)?g.facs:[]){
+      for(const p of Array.isArray(f?._incomingProposals)?f._incomingProposals:[]){
+        const s=p?._nativeFirstDiplomaticProposal;
+        if(s?.schema===1&&s.proposal===p.id&&s.to===f.id)add('diplomatic-first-proposal',s,s.turn);
+      }
+    }
     for(const t of Array.isArray(g._edictTracker)?g._edictTracker:[]){
       const a=t?._nativeDayOfficeAnnal;
       if(a?.schema===1&&a.tracker===t.id)add('civil-office-annal',a,a.turn);

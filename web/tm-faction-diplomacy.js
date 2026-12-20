@@ -84,17 +84,75 @@
     if(!Array.isArray(g._pendingFactionProposalsToPlayer))g._pendingFactionProposalsToPlayer=[];
     if(!g._pendingFactionProposalsToPlayer.some(function(x){return x.id===p.id;}))g._pendingFactionProposalsToPlayer.push({id:p.id,proposalRef:p.id,toId:p.toId});
   }
+  function deliver(p,m,to){
+    m.deliveredTurn=G().turn;p.knowledge[to.id]=Math.max(p.knowledge[to.id]||0,m.version);
+    if(!p.knownState)p.knownState={};var known=p.knownState[to.id];
+    if(!known||m.version>known.version||m.version===known.version&&m.history>=known.history)p.knownState[to.id]={version:m.version,status:m.state==='in_transit'?'pending':m.state,history:m.history,turn:G().turn,needsResponse:m.state!=='accepted'&&['proposal','private_suggestion','counter','signed_draft','handoff','replanned_draft'].indexOf(m.kind)>=0};
+    if(!terminal(p)&&m.version===p.version)p.status=p.status==='draft'?'draft':'pending';
+    remember(to,m,p,'收到'+(person(m.fromId)&&person(m.fromId).name||'使者')+'关于'+TYPE_CN[p.type]+'的第'+m.version+'版文书：'+version(p,m.version).terms.text);
+    if(P().controlled(to,G()))audience(p,m);
+  }
   function advance(){
     if(!P()||!G())return;all().forEach(function(p){if(p.schemaVersion!==2)return;
       A(p.messages).forEach(function(m){if(m.deliveredTurn!=null||m.deliveryTurn>G().turn)return;var to=person(m.toId);
-        if(!P().live(to))return;m.deliveredTurn=G().turn;p.knowledge[to.id]=Math.max(p.knowledge[to.id]||0,m.version);
-        if(!p.knownState)p.knownState={};var known=p.knownState[to.id];
-        if(!known||m.version>known.version||m.version===known.version&&m.history>=known.history)p.knownState[to.id]={version:m.version,status:m.state==='in_transit'?'pending':m.state,history:m.history,turn:G().turn,needsResponse:m.state!=='accepted'&&['proposal','private_suggestion','counter','signed_draft','handoff','replanned_draft'].indexOf(m.kind)>=0};
-        if(!terminal(p)&&m.version===p.version)p.status=p.status==='draft'?'draft':'pending';
-        remember(to,m,p,'收到'+(person(m.fromId)&&person(m.fromId).name||'使者')+'关于'+TYPE_CN[p.type]+'的第'+m.version+'版文书：'+version(p,m.version).terms.text);
-        if(P().controlled(to,G()))audience(p,m);
+        if(P().live(to))deliver(p,m,to);
       });
     });refreshCaches(G());
+  }
+  // The ordinary native clock delivers a named, already authored first
+  // document. It does not pick a replacement representative or make a pact.
+  function nativeDiplomaticSeat(ch,org,type){
+    var g=G(),a=ch&&org&&role(ch,org,{treatyType:type},false),pos=a?.pos;
+    if(!pos?.id||a.delegated||a.collectiveRule||ch.factionId!==org.id)return null;
+    var H=TM.OfficeHolderState,raw=H.rawHoldersByCharacterId(pos).get(ch.id),h=raw?.length===1&&raw[0];
+    // Native authored faction seats may still use a single explicit holder
+    // ID. Do not fall back if a roster exists, even if its old ID agrees.
+    if(!h&&!raw&&!Object.hasOwn(pos,'actualHolders')&&pos.holderId===ch.id){
+      var read=H.read(g,pos);
+      if(read.characters.length===1&&read.characters[0].char===ch)h=read.characters[0].row;
+    }
+    if(!h)return null;
+    return [pos.id,a.appointmentId??null,h._appointmentEpisode??null,h.appointedTurn??null];
+  }
+  function markNativeFirst(g,p,m,author,to,org,receiver,d){
+    if(g.clock?.enabled!==true||!g._campaignId||!g._timelineId||p.type!=='nonaggression'||
+       m.kind!=='proposal'||m.deliveryTurn!==g.turn+1||
+       TM.RefereeRehearsalStorage?.name||TM.Referee?.Rehearsal?.partition?.())return;
+    var source=nativeDiplomaticSeat(author,org,p.type),dest=nativeDiplomaticSeat(to,receiver,p.type);
+    if(source&&dest)p._nativeFirstDiplomaticProposal={schema:1,campaign:g._campaignId,timeline:g._timelineId,
+      turn:g.turn,proposal:p.id,message:m.id,author:author.id,recipient:to.id,from:org.id,to:receiver.id,
+      source:source,dest:dest,action:d.actionId};
+  }
+  function nativeFirstDue(g,p){
+    var s=p?._nativeFirstDiplomaticProposal,m=A(p?.messages)[0],e=A(p?.history)[0],v=version(p,1);
+    if(s?.schema!==1||s.campaign!==g._campaignId||p.schemaVersion!==2||p.status!=='in_transit'||p.type!=='nonaggression'||
+       s.timeline!==g._timelineId&&!global.StateSnapshot?.ownsNativeOriginal?.(g,'diplomatic-first-proposal',s,s.turn)||
+       p.version!==1||p.turn!==s.turn||s.proposal!==p.id||p.fromId!==s.from||p.toId!==s.to||p.initiatorId!==s.author||
+       p.recipientId!==s.recipient||p.recipientOrganizationId!==s.to||get(p.id,g)!==p||
+       A(p.messages).length!==1||A(p.history).length!==1||m?.id!==s.message||m.proposalId!==p.id||m.kind!=='proposal'||
+       m.state!=='in_transit'||m.version!==1||m.fromId!==s.author||m.toId!==s.recipient||m.sentTurn!==s.turn||
+       m.deliveredTurn!==null||!Number.isSafeInteger(s.turn)||s.turn<1||m.deliveryTurn!==s.turn+1||
+       p.nextTurn!==m.deliveryTurn||g.turn<m.deliveryTurn||
+       e?.id!==s.action||e.actionId!==s.action||e.kind!=='propose'||e.version!==1||e.actorId!==s.author||
+       e.organizationId!==s.from||e.turn!==s.turn||!v||v.fromId!==s.from||v.toId!==s.to||v.createdTurn!==s.turn||
+       e.termsSignature!==P().signature(v.terms)||
+       all(g).some(q=>q!==p&&A(q.messages).some(x=>x?.id===m.id)))return null;
+    var r=g._npcActionState?.receipts?.[JSON.stringify([s.action,'execute'])]?.result,ref=r?.operationRefs?.[0];
+    if(r?.schemaVersion!==2||r.outcome!=='submitted'||r.turn!==s.turn||r.actorId!==s.author||r.actionId!==s.action||
+       r.phase!=='execute'||r.behaviorType!=='diplomacy'||r.operationRefs.length!==1||ref?.kind!=='diplomacy_step'||
+       ref.id!==s.action||ref.proposalId!==p.id||ref.version!==1)return null;
+    var to=person(s.recipient,g),current=nativeDiplomaticSeat(to,fac({id:s.to},g),p.type);
+    return current&&P().signature(current)===P().signature(s.dest)?{p,m,to}:null;
+  }
+  function advanceNativeMonth(g,token){
+    if(g!==G()||TM.Clock?.ownsNativeDiplomacyMonth?.(g,token)!==true)return 0;
+    var due=all(g).map(p=>nativeFirstDue(g,p)).filter(Boolean);
+    if(!due.length)return 0;
+    var result=TM.AIChange?.WriteGuards?.runAtomicMutation?.(function(){
+      for(var x of due)deliver(x.p,x.m,x.to);
+      return {ok:true};
+    });
+    return result?.ok?due.length:0;
   }
   function create(org,ch,d){
     var target=fac({id:d.toFactionId||d.targetOrganizationId||d.targetId,name:d.toFaction||d.targetFaction||d.target}),type=d.proposalType||d.treatyType||(TYPES[d.type]?d.type:d.relationType),t=terms(d,type);
@@ -107,7 +165,8 @@
     if(!Array.isArray(target._incomingProposals))target._incomingProposals=[];
     target._incomingProposals.push(p);
     if(negotiating)consent(p,ch,org,d);
-    enqueue(p,ch,receiver,negotiating?'proposal':'private_suggestion');entry(p,d,negotiating?'propose':'suggest');
+    var m=enqueue(p,ch,receiver,negotiating?'proposal':'private_suggestion');entry(p,d,negotiating?'propose':'suggest');
+    markNativeFirst(G(),p,m,ch,receiver,org,target,d);
     remember(ch,{id:d.actionId},p,'提出'+TYPE_CN[type]+'文书：'+t.text);
     return result('submitted',negotiating?'提案已签发，等待实际送达与对方决定':'私人建议已送交有权代表，尚无国家签署',
       [{kind:'diplomacy_step',id:d.actionId,proposalId:p.id,version:p.version}],{proposalId:p.id,proposalVersion:p.version});
@@ -307,7 +366,7 @@
   }
   if(global.TreatySystem)global.TreatySystem.onChange=function(){refreshCaches(G());};
   function diplomacyLog(g){return A((g||G())._factionDiplomacyLog);}
-  TM.FactionDiplomacy={recordProposals:recordProposals,applyResponses:applyResponses,submit:submit,advance:advance,visible:visible,inputView:inputView,due:due,get:get,verifyEvidence:verify,migrate:migrate,migrateTreaties:migrateTreaties,refreshCaches:refreshCaches,
+  TM.FactionDiplomacy={recordProposals:recordProposals,applyResponses:applyResponses,submit:submit,advance:advance,advanceNativeMonth:advanceNativeMonth,visible:visible,inputView:inputView,due:due,get:get,verifyEvidence:verify,migrate:migrate,migrateTreaties:migrateTreaties,refreshCaches:refreshCaches,
     resourceObligation:resourceObligation,fulfillResourceObligation:fulfillResourceObligation,recordPlayerProposal:recordPlayerProposal,recordPlayerResponse:recordPlayerResponse,formatIncomingProposals:formatIncomingProposals,formatPlayerProposalOutcomes:function(org,turn,actor){return actor?visible(actor,org).filter(function(p){return /^(accepted|rejected|cancelled)$/.test(p.status);}).map(function(p){return JSON.stringify(p);}):[];},diplomacyLog:diplomacyLog,
     summarize:function(g){return {recentEvents:diplomacyLog(g).length,pending:all(g).filter(function(p){return !terminal(p);}).length};},TYPE_CN:TYPE_CN};
 })(typeof window!=='undefined'?window:globalThis);

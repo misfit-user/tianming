@@ -4436,8 +4436,8 @@
     },
     {
       "path": "tm-clock.js",
-      "sha256": "62f14a6754d5487076f9e872474f1d81a8289a9860fce3441b4a8c6d47fe5f01",
-      "size": 64724
+      "sha256": "47ac2eb9a707aed20b70091dcd9dda95bd9f6157366cd99444f78d93c17e3545",
+      "size": 65428
     },
     {
       "path": "tm-coastal-raid.js",
@@ -4871,8 +4871,8 @@
     },
     {
       "path": "tm-faction-diplomacy.js",
-      "sha256": "6bb6e00ee2be1ce0fe147d1e95986e407ec23f40d94f02e4f7dcb88814156188",
-      "size": 30698
+      "sha256": "a973d8979bfab9c8918475032762d80eabdef58ecc8e21d8033831f9891458bb",
+      "size": 34747
     },
     {
       "path": "tm-faction-goal-stack.js",
@@ -6051,8 +6051,8 @@
     },
     {
       "path": "tm-referee-history.js",
-      "sha256": "6918e214bf6551a4fefe19a0833f8e0051d1ac5b2d00d68b744924e164804d87",
-      "size": 90388
+      "sha256": "7510faa323ab11baa4f6081e466abdc49882c67ab680ed4116ce76c0aa67f1c6",
+      "size": 90870
     },
     {
       "path": "tm-referee-intake.js",
@@ -6381,7 +6381,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "ec64c5897d4c02e29ee4cc29b76956f225ef4953023530e2eb2b600762c1526a",
+      "sha256": "2d2bcab0861f78c01e0d638901a33f753b7643cb7b728ae71ed60d6d679d9a68",
       "size": 180817
     },
     {
@@ -6406,8 +6406,8 @@
     },
     {
       "path": "tm-state-snapshot.js",
-      "sha256": "5f35bd460d5a9e67e5ce9f4d4d0daf4332b7a9586c1a742c82188cfe1ef721f3",
-      "size": 49370
+      "sha256": "309d148449c570c726e30a435ecf2f3fa1a30824f9efcb9e3ec1bbfe674c8c7e",
+      "size": 49672
     },
     {
       "path": "tm-state.js",

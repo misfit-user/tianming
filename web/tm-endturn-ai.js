@@ -1660,21 +1660,26 @@
           });
           _recentHistory += _epitaphSection;
         }
-        // 加入伏笔和AI记忆
-        if (GM._foreshadows && GM._foreshadows.length > 0) {
-          var _compressedFore = GM._foreshadows.filter(function(f){return f.type==='compressed';});
-          var _activeFore = GM._foreshadows.filter(function(f){return f.type!=='compressed'&&!TM.Referee?.StateBoard?.isThread(f);}).slice(-15);
+        // Generic causal synthesis can be recorded and reused as plain
+        // prose. Only ordinary memory goes here, including its old layers.
+        // Scoped referee books have their own physically checked readers.
+        var _ordinaryBank = TM.Referee?.MemoBank;
+        var _ordinaryFore = TM.Referee?.StateBoard?.ordinaryThreads(GM._foreshadows) || GM._foreshadows;
+        if (_ordinaryFore && _ordinaryFore.length > 0) {
+          var _compressedFore = _ordinaryFore.filter(function(f){return f.type==='compressed';});
+          var _activeFore = _ordinaryFore.filter(function(f){return f.type!=='compressed';}).slice(-15);
           _recentHistory += '\n【已埋伏笔】\n';
           if (_compressedFore.length > 0) _recentHistory += _compressedFore.map(function(f){return (typeof memoryEntryText === 'function') ? memoryEntryText(f) : (f.content||f.text||f);}).join('\n') + '\n';
           _recentHistory += _activeFore.map(function(f){return 'T'+(f.turn||'?')+': '+((typeof memoryEntryText === 'function') ? memoryEntryText(f) : (f.content||f.text||f));}).join('\n');
         }
-        if (GM._aiMemory && GM._aiMemory.length > 0) {
+        var _ordinaryMemos = _ordinaryBank?.ordinary(GM._aiMemory) || GM._aiMemory;
+        if (_ordinaryMemos && _ordinaryMemos.length > 0) {
           // 使用动态探测的上下文参数决定注入量
           var _injCp = getCompressionParams();
           var _memInjectCount = _injCp.memInjectCount;
           // 优先注入压缩摘要（type=compressed），再注入最近记忆
-          var _compressedMem = GM._aiMemory.filter(function(m){return m.type==='compressed';});
-          var _recentMem = GM._aiMemory.filter(function(m){return m.type!=='compressed';}).slice(-_memInjectCount);
+          var _compressedMem = _ordinaryMemos.filter(function(m){return m.type==='compressed';});
+          var _recentMem = _ordinaryMemos.filter(function(m){return m.type!=='compressed';}).slice(-_memInjectCount);
           _recentHistory += '\n【AI记忆】\n';
           if (_compressedMem.length > 0) _recentHistory += _compressedMem.map(function(m){return (typeof memoryEntryText === 'function') ? memoryEntryText(m) : (m.content||m.text||m);}).join('\n') + '\n';
           _recentHistory += _recentMem.map(function(m){return 'T'+(m.turn||'?')+': '+((typeof memoryEntryText === 'function') ? memoryEntryText(m) : (m.content||m.text||m));}).join('\n');
@@ -1682,11 +1687,13 @@
         // —— A1 三层记忆金字塔：L3 年代纲要 + L2 情景摘要（XML 结构化·永不丢失的历史根）——
         if (GM._memoryLayers) {
           var _ML = GM._memoryLayers;
+          var _ordinaryEra = _ordinaryBank?.ordinary(_ML.L3) || _ML.L3;
+          var _ordinaryScene = _ordinaryBank?.ordinary(_ML.L2) || _ML.L2;
           // XML 转义辅助（统一防注入）
           var _xE2 = (typeof _escXML === 'function') ? _escXML : function(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;'); };
-          if (Array.isArray(_ML.L3) && _ML.L3.length > 0) {
+          if (Array.isArray(_ordinaryEra) && _ordinaryEra.length > 0) {
             _recentHistory += '\n<era-outline>\n';
-            _ML.L3.slice(-4).forEach(function(x){
+            _ordinaryEra.slice(-4).forEach(function(x){
               if (x.aiGenerated) {
                 _recentHistory += '  <era range="' + _xE2(x.turnRange) + '" theme="' + _xE2(x.theme||'') + '" atmosphere="' + _xE2(x.atmosphere||'') + '">\n';
                 if (x.mainThreads) _recentHistory += '    <threads>' + _xE2(x.mainThreads) + '</threads>\n';
@@ -1699,9 +1706,9 @@
             });
             _recentHistory += '</era-outline>\n';
           }
-          if (Array.isArray(_ML.L2) && _ML.L2.length > 0) {
+          if (Array.isArray(_ordinaryScene) && _ordinaryScene.length > 0) {
             _recentHistory += '\n<scene-summaries>\n';
-            _ML.L2.slice(-6).forEach(function(x){
+            _ordinaryScene.slice(-6).forEach(function(x){
               if (x.aiGenerated) {
                 _recentHistory += '  <scene range="' + _xE2(x.turnRange) + '" mood="' + _xE2(x.mood||'') + '">' + _xE2(x.summary) + '</scene>\n';
               } else {

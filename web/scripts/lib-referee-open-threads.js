@@ -114,7 +114,10 @@ async function verify({c,mode,original,id,order,stock,open,desk,label,read,setJu
     await oldDesk.normalAdvance({court:false});
     assert.equal(shots.length,retry?2:1,'only the original SC1 request and its ordinary retry');
     assert(other.every(wire=>!wire.includes(header)&&!wire.includes('referee-open-thread')));
-    if(!arrived)assert.equal(other.length,3,'same three ordinary preparation calls as before optional native memory');
+    // The only prior supplementary recall was triggered by the
+    // referee-only closeout text. This small ordinary cue needs no SC05;
+    // the separate real main fixture covers substantive ordinary synthesis.
+    if(!arrived)assert.equal(other.length,2,'ordinary preparation has no synthesis for isolated closeout text');
     for(const [i,wire] of shots.entries()){
       assert.equal(wire.split(header).length-1,!arrived&&i===0?1:0);
       if(!arrived&&i===0){assert(wire.includes(facts));assert(wire.includes('不另立案、不重拨、不报到账'));}

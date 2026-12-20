@@ -1207,6 +1207,67 @@ async function ordinaryCivilRecall(c,mode,source,{read,disk,offlineAsset,checkOu
  assert(!old.notices.some(([event])=>event==='game:advanced'));
  console.log('PASS real ordinary SC1 includes only a still-authorized audited civil fact',mode);
 }
+async function ordinaryScopedMemo(c,read,paper,track,omit,offlineAsset,checkOutward){
+ const g=c.GM,old=openNormalDesk(c),base=(await read()).slice(0,2);
+ const marked=g._aiMemory.find(n=>n._refereeDayCloseout?.kind==='exam-quota-judged');
+ const reserved='按裁判明断封存原取士定额；独立核账未同意';
+ assert(marked?.content.startsWith(reserved),'the genuine same-slot reopened note includes the procedure');
+ if(omit){
+   paper().accessPolicy='ruler';
+   g.qijuHistory.find(q=>q._edictRef===paper().id).accessPolicy='ruler';
+ }
+ assert.equal(track(g).outcomes.length,1);assert.equal(c.P.keju.quotaPerExam,370);
+ assert((await c.TM.Clock.stepDay(g,{silent:true,hasKey:false})).ok);
+ c.__newui={game:{perspective:old.perspective}};
+ c.P.ai={key:'fixture-only',url:'http://localhost/never-called',model:'gpt-4o-mini',stream_sc1:false};
+ Object.assign(c.P.conf,{agentModeEnabled:false,analysisDepth:'standard'});
+ c._runPreSubmitPartyClassCalibration=async()=>{};
+ const oldMemo='普通记忆原可继续进入因果合成。', oldFore='普通伏笔内容照旧可交下一窗整理。';
+ const oldScene='合法早年情景概述不因专册分流而删除。';
+ const compressed='人工测试标记：不应被误归普通层的压缩专册。';
+ const mainMarker='普通状态盘只送原主推演识别';
+ g._stateBoard={...g._stateBoard,turn:g.turn-1,mood:mainMarker,open_loops:[],unfulfilled_promises:[]};
+ g._aiMemory.push({turn:1,type:'turn',content:oldMemo});
+ g._foreshadows=(g._foreshadows||[]).concat({turn:1,type:'compressed',content:oldFore});
+ g._memoryLayers={...g._memoryLayers,L2:[{turnRange:'T1',summary:oldScene},
+   {turnRange:'T1',summary:compressed,_refereeCloseout:{schema:1}}]};
+ const context=c.buildAIContext(false),packets=[];let carried;
+ c.fetch=async(url,req)=>{
+   const asset=offlineAsset(url,req);if(asset)return asset;
+   if(!String(url).startsWith('http://localhost/never-called')){
+     checkOutward(url);throw Object.assign(Error('outside the fixed local fixture'),{name:'AbortError',code:'AI_ABORTED'});
+   }
+   const body=JSON.parse(req.body),wire=JSON.stringify(body.messages),input=body.messages.at(-1)?.content||'';
+   const reply=value=>new Response(JSON.stringify({choices:[{message:{content:JSON.stringify(value)},finish_reason:'stop'}]}),
+     {status:200,headers:{'content-type':'application/json'}});
+   if(wire.includes(mainMarker)){
+     packets.push(['sc1',wire]);
+     carried=g._turnAiResults?.memoryReview;
+   }else if(typeof input==='string'&&input.startsWith('以下是近期的完整事件记录')){
+     packets.push(['sc05',wire]);
+     return reply({causal_chains:'本次普通合成仍能提供旧因果。'});
+   }else if(typeof input==='string'&&input.includes('{"tensions":"当前5个最大')){
+     packets.push(['sc0',wire]);
+     return reply({memoryQueries:[],tensions:'正常旧局势'});
+   }
+   throw Object.assign(Error('stop after actual normal request'),{name:'AbortError',code:'AI_ABORTED'});
+ };
+ await old.normalAdvance({court:false});
+ const sc0=packets.find(x=>x[0]==='sc0'),sc05=packets.find(x=>x[0]==='sc05'),sc1=packets.find(x=>x[0]==='sc1');
+ assert(sc0&&sc05&&sc1,'ordinary NewUI standard analysis must actually send its three real stages: '+packets.map(x=>x[0]).join(','));
+ assert(context.includes(oldMemo)&&context.includes(oldFore));
+ assert(sc05[1].includes(oldMemo)&&sc05[1].includes(oldFore)&&sc05[1].includes(oldScene));
+ assert((carried||'').includes('本次普通合成仍能提供旧因果。')||sc1[1].includes('本次普通合成仍能提供旧因果。'),
+   'legitimate SC05 synthesis is still available to ordinary SC1');
+ assert(context.includes('370'),'plain current original quota is usable as a gameplay fact');
+ assert(!context.includes(reserved)&&packets.every(([,wire])=>!wire.includes(reserved)),
+   'the real judgment closeout must not appear in the generic context or any ordinary request');
+ assert(packets.every(([,wire])=>!wire.includes(compressed)),
+   'a test-only old tagged layer is not promoted to ordinary causal prose');
+ assert.deepEqual((await read()).slice(0,2),base,'observing the real wire writes neither committed slot');
+ assert.equal(c.P.keju.quotaPerExam,370);assert.equal(track(c.GM).outcomes.length,1);
+ return console.log('PASS actual ordinary SC05 uses its usual memories, not reserved referee closeout text',omit?'restricted':'public original');
+}
 function civilArchive(c,desk){
  c.__newui={game:{perspective:desk.perspective}};
  const catalog=vm.runInContext('(function(turnTag,distinctVol){'+src('ui/adapter/archive.js')+';return catalog;})',c)(String,x=>x);
@@ -5083,7 +5144,8 @@ async function run(mode){
    assert(allowed,'real formally promulgated local quota should be eligible for a day window: '+text(page.opts.content));
    assert.match(text(page.opts.content),/350 → 370/);
    const judgement=mode.startsWith('quota-day-judgement'),consent=judgement&&!mode.endsWith('-default'),
-     approved=mode.endsWith('-accepted'),force=judgement&&!approved,chosen=mode==='quota-day-judgement';
+     approved=mode.endsWith('-accepted'),force=judgement&&!approved,ordinaryMemory=mode.includes('-ordinary-memory'),
+     chosen=mode==='quota-day-judgement'||ordinaryMemory;
    if(judgement){
      const toggle=pick(page.opts.content,n=>n?.props?.id==='configured-referee-quota-judgement');
      assert(toggle,'the actual per-window NewUI quota decision option is present');
@@ -5201,6 +5263,13 @@ async function run(mode){
      assert(await c.SaveManager.loadFromSlot(0));assert.equal(c.P.keju.quotaPerExam,370);assert.equal(folios().length,0);
      assert.equal(track(c.GM).outcomes[0]._refereeReceipt.judgeOverride.decision,r.judgeOverride.decision);
      assert.equal(c.TM.EdictOutcomes.collect(c.GM,{decree:paper().text},1).length,0);
+     if(ordinaryMemory){
+       await ordinaryScopedMemo(c,read,paper,track,mode.endsWith('-private'),offlineAsset,url=>{
+         unexpected++;outOfScope.push({resource:String(url)});
+       });
+       assert.equal(unexpected,0,JSON.stringify(outOfScope));
+       return;
+     }
      const disputed=structuredClone(slots[0].gameState);
      track(disputed.GM).outcomes[0]._refereeReceipt.judgeOverride.decision='r999';
      assert(await disk.api.save('autosave',disputed,{type:'auto',turn:slots[0].turn,

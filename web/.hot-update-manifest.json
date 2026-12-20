@@ -4661,8 +4661,8 @@
     },
     {
       "path": "tm-endturn-ai.js",
-      "sha256": "926e138c2098a047302579991aa54e01395250108a9c8321cd4383b696390661",
-      "size": 402850
+      "sha256": "536da1eeb30cd295e3d6b4eb5490e46aaa881ae29b8e44bed2c10bb5a9295382",
+      "size": 403421
     },
     {
       "path": "tm-endturn-apply-stages.js",
@@ -6381,7 +6381,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "8f0b3fe5c81ff23b1855fc5add715fc50a372e11de38c2952f61659d61f1825b",
+      "sha256": "ec64c5897d4c02e29ee4cc29b76956f225ef4953023530e2eb2b600762c1526a",
       "size": 180817
     },
     {
@@ -6641,8 +6641,8 @@
     },
     {
       "path": "tm-world.js",
-      "sha256": "74cdeba9a049b129841741caba7aa3f12969a0dd6b0cdeb01704b99aa5f3428e",
-      "size": 80580
+      "sha256": "3062993b2fab541f68901cb8746c477be8f90a95e9edc307e0cba8efe5b3b1e1",
+      "size": 80850
     },
     {
       "path": "tm-xinjun-observe.js",

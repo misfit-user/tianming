@@ -1558,18 +1558,21 @@ function buildAIContext(deepMode) {
     });
   }
   // AI伏笔（前几回合埋下的线索，本回合应有回应或发展）
-  if (GM._foreshadows && GM._foreshadows.length > 0) {
+  var scopedMemory = typeof TM !== 'undefined' && TM.Referee;
+  var ordinaryForeshadows = scopedMemory?.StateBoard?.ordinaryThreads(GM._foreshadows) || GM._foreshadows;
+  if (ordinaryForeshadows && ordinaryForeshadows.length > 0) {
     ctx += '\u3010\u672A\u7ADF\u4F0F\u7B14\u3011\n';
-    GM._foreshadows.forEach(function(f) {
+    ordinaryForeshadows.forEach(function(f) {
       ctx += '  T' + f.turn + ': ' + _memText(f) + '\n';
     });
     ctx += '  \u203B \u4EE5\u4E0A\u4F0F\u7B14\u5E94\u5728\u672C\u56DE\u5408\u6216\u672A\u67652-3\u56DE\u5408\u5185\u5F97\u5230\u56DE\u5E94/\u53D1\u5C55\u3002\u5DF2\u5B9E\u73B0\u7684\u4F0F\u7B14\u4F1A\u81EA\u52A8\u6E05\u9664\u3002\n';
   }
 
   // AI压缩记忆（跨回合的关键信息链）
-  if (GM._aiMemory && GM._aiMemory.length > 0) {
+  var ordinaryMemos = scopedMemory?.MemoBank?.ordinary(GM._aiMemory) || GM._aiMemory;
+  if (ordinaryMemos && ordinaryMemos.length > 0) {
     ctx += '\u3010AI\u5386\u53F2\u8BB0\u5FC6\u3011\n';
-    GM._aiMemory.slice(-8).forEach(function(m) {
+    ordinaryMemos.slice(-8).forEach(function(m) {
       ctx += '  T' + m.turn + ': ' + _memText(m) + '\n';
     });
   }

@@ -71,6 +71,14 @@
     return matches.length === 1 ? matches[0] : null;
   }
 
+  function isCurrentPlayer(ch, world) {
+    if (!ch) return false;
+    var g = world || _gm();
+    if (TM.Player && typeof TM.Player.isCurrentCharacter === 'function') return TM.Player.isCurrentCharacter(ch, g);
+    var id = _str(g && (g.playerCharacterId || g.playerInfo && g.playerInfo.characterId));
+    return id ? findChar({ id:id }, g) === ch : ch.isPlayer === true;
+  }
+
   function inferKind(raw, opts) {
     raw = raw || {};
     opts = opts || {};
@@ -152,8 +160,10 @@
       var p = _p();
       var playerName = p && p.playerInfo && p.playerInfo.characterName;
       var playerId = p && p.playerInfo && p.playerInfo.characterId;
-      var playerMatch = playerId ? _str(ch.id) === _str(playerId) : playerName && ch.name === playerName && actorWorld === _gm() && _arr(actorWorld.chars).filter(function(c){return c.name===playerName;}).length === 1;
-      if (ch.isPlayer || playerMatch) errors.push('player_actor');
+      var playerMatch = TM.Player && typeof TM.Player.isCurrentCharacter === 'function'
+        ? TM.Player.isCurrentCharacter(ch, actorWorld)
+        : ch.isPlayer || (playerId ? _str(ch.id) === _str(playerId) : playerName && ch.name === playerName && actorWorld === _gm() && _arr(actorWorld.chars).filter(function(c){return c && c.name===playerName;}).length === 1);
+      if (playerMatch) errors.push('player_actor');
     }
     if (entry.target) {
       var abstractTarget = /^(?:\u5929\u5b50|\u7687\u5e1d|\u965b\u4e0b|\u671d\u5ef7|\u671d\u5802|\u73a9\u5bb6|\u541b\u4e3b|\u540c\u515a|\u653f\u654c|\u4eac\u5e08|\u4eac\u57ce|\u672c\u90e8|\u5730\u65b9)$/;
@@ -1178,7 +1188,7 @@
     if (/^(done|rejected|cancelled|failed)$/.test(p.status)) delete p._pendingOfficePayment;
     p.knowledge[m.toId]={stage:p.status,lastMessageId:m.id};
     var playerNext=findChar({id:p.nextActorId},g);
-    if(playerNext&&playerNext.isPlayer) {
+    if(isCurrentPlayer(playerNext,g)) {
       var oneOriginal = playerNext.id===p.actorId && sourcedOfficeDuty(p.task);
       _arr(g.letters).forEach(function(l){
         if (l.npcPlanId!==p.id || oneOriginal && (l.id!==m.id || l.npcMessageId!==m.id)) return;
@@ -1187,7 +1197,7 @@
     }
     rememberPlan(to,from,p,m,'收到'+(from&&from.name||'来人')+'文书：'+m.content,m.kind==='delivery'?'personal_experience':'received_claim');
     // The existing letter UI is a view of the canonical plan/message, never a second executable request.
-    if(to.isPlayer) {
+    if(isCurrentPlayer(to,g)) {
       if(!Array.isArray(g.letters))g.letters=[];
       if(!g.letters.some(function(l){return l.id===m.id;}))g.letters.push({id:m.id,from:from&&from.name||'',fromId:m.fromId,to:to.name,toId:to.id,
         content:m.content,subjectLine:p.intent,letterType:'personal',sentTurn:m.sentTurn,deliveryTurn:m.deliveredTurn,status:'delivered',
@@ -1232,7 +1242,8 @@
     return respondToPlan(planId,response,content,details);
   }
   function respondToPlan(planId,response,content,details,onReply) {
-    var g=_gm(),p=planById(planId,g),player=_arr(g.chars).filter(function(c){return c&&c.isPlayer;});
+    var g = _gm(), p = planById(planId,g);
+    var player = _arr(g && g.chars).filter(function(c) { return isCurrentPlayer(c,g); });
     if(p&&p.localActivity)return result('blocked','use_current_activity_controls');
     if(!p||player.length!==1)return result('blocked','player_or_plan_unknown');
     var ch=player[0],view=planView(p,ch);
@@ -1291,6 +1302,7 @@
 
   TM.NPC.ActionLedger = {
     commitments: commitments,
+    isCurrentPlayer: isCurrentPlayer,
     ingest: ingest, owns: owns, defer: defer, flushDeferred: flushDeferred,
     social: social, advance: advance, planView: planView, playerRespond: playerRespond,
     playerOfficeRequestCount: playerOfficeRequestCount, playerOfficeRequestProgress: playerOfficeRequestProgress,

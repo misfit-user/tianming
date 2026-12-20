@@ -143,6 +143,14 @@ function _tmModalFocusables(ov){
 }
 function _tmPresentModal(ov, onCancel, initialFocus){
   if (!ov) return;
+  // NewUI mirrors these off-screen kernel hosts in its own visible dialog.
+  // Keep layout and scripted controls, but never trap or move keyboard focus here.
+  if (window.TM_NEW_UI && ov.parentNode === document.body &&
+      /^(?:chaoyi-modal|cy-stage|ty2-setup-bg|yq2-setup-bg)$/.test(ov.id)) {
+    ov.inert = true;
+    ov.setAttribute('aria-hidden', 'true');
+    return;
+  }
   _tmTopModalLayer();
   var own = typeof window.getComputedStyle === 'function' ? window.getComputedStyle(ov) : ov.style || {};
   var top = Math.max(1100, Number(own.zIndex) || 0), opener = document.activeElement;

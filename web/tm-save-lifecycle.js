@@ -100,69 +100,6 @@ function _tmReconcileFactionLivingWorld(gm, p) {
   delete gm._factionLivingWorldSetByUser;
 }
 
-function _tmNormalizeCoreWorldCollections(gm, p) {
-  if (!gm || typeof gm !== 'object') {
-    var rootError = new Error('存档 gameState 不是可恢复的对象');
-    rootError.code = 'save-core-schema-invalid';
-    throw rootError;
-  }
-  var diagnostics = [];
-  function normalizeArray(key) {
-    var value = gm[key];
-    if (value === undefined || value === null) {
-      gm[key] = [];
-      diagnostics.push({ field: key, action: 'default-array' });
-      return;
-    }
-    if (Array.isArray(value)) return;
-    if (typeof value === 'object' && Object.keys(value).length === 0) {
-      gm[key] = [];
-      diagnostics.push({ field: key, action: 'repair-empty-object-to-array' });
-      return;
-    }
-    var error = new Error('存档核心集合 GM.' + key + ' 应为数组，且含有无法安全迁移的数据');
-    error.code = 'save-core-schema-invalid';
-    error.field = key;
-    throw error;
-  }
-  function normalizeObject(key) {
-    var value = gm[key];
-    if (value === undefined || value === null) {
-      gm[key] = {};
-      diagnostics.push({ field: key, action: 'default-object' });
-      return;
-    }
-    if (typeof value === 'object' && !Array.isArray(value)) return;
-    if (Array.isArray(value) && value.length === 0) {
-      gm[key] = {};
-      diagnostics.push({ field: key, action: 'repair-empty-array-to-object' });
-      return;
-    }
-    var error = new Error('存档核心集合 GM.' + key + ' 应为对象，且含有无法安全迁移的数据');
-    error.code = 'save-core-schema-invalid';
-    error.field = key;
-    throw error;
-  }
-  normalizeObject('vars');
-  normalizeObject('rels');
-  if (typeof _tmDropMisimportedScenarioRelation === 'function' && _tmDropMisimportedScenarioRelation(gm, p)) {
-    diagnostics.push({ field: 'rels', action: 'remove-unnamed-scenario-pair-key' });
-  }
-  normalizeArray('chars');
-  normalizeArray('facs');
-  normalizeArray('officeTree');
-  if (diagnostics.length) {
-    if (!Array.isArray(gm._schemaNormalizationDiagnostics)) gm._schemaNormalizationDiagnostics = [];
-    Array.prototype.push.apply(gm._schemaNormalizationDiagnostics, diagnostics.map(function(row) {
-      return { turn: Number(gm.turn) || 0, field: row.field, action: row.action };
-    }));
-    if (gm._schemaNormalizationDiagnostics.length > 50) {
-      gm._schemaNormalizationDiagnostics = gm._schemaNormalizationDiagnostics.slice(-50);
-    }
-  }
-  return { ok: true, diagnostics: diagnostics };
-}
-if (typeof window !== 'undefined') window._tmNormalizeCoreWorldCollections = _tmNormalizeCoreWorldCollections;
 // 完整设置晚于世界恢复时，仍统一采用正式势力世界，不恢复退役关闭值。
 try {
   if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
@@ -2376,8 +2313,10 @@ async function _tmCommitBackgroundWorld(request){
   if (!_tmAdoptCommittedWorldSnapshot(state,{turn:state.GM.turn,transactionId:transactionId,takeOwnership:true})) {
     throw new Error('background committed snapshot adoption failed');
   }
-  _autoSaveDeferred=true;
-  _tmRequestDeferredDesktopAutoSaveFlush('background-canonical-save');
+  if (_tmDesktopAutoSaveBridge()) {
+    _autoSaveDeferred=true;
+    _tmRequestDeferredDesktopAutoSaveFlush('background-canonical-save');
+  }
   return {ok:true,turn:Number(state.GM.turn)||0,transactionId:transactionId,reasons:Array.from(request.reasons)};
 }
 
@@ -2799,7 +2738,16 @@ function _tmCommittedSnapshotProjectEnvelope(){
   return payload;
 }
 
+// Browser/Capacitor saves use IndexedDB; only a preload with an actual IPC writer
+// may mirror a committed snapshot into the desktop recovery file.
+function _tmDesktopAutoSaveBridge(){
+  var bridge = typeof window !== 'undefined' && window.tianming;
+  return bridge && (typeof bridge.autoSaveJson === 'function' || typeof bridge.autoSave === 'function') ? bridge : null;
+}
+
 async function _tmRunDesktopAutoSaveTick(options){
+  var bridge = _tmDesktopAutoSaveBridge();
+  if (!bridge) return { ok: false, skipped: true, reason: 'desktop-autosave-unavailable' };
   if(typeof TM_SaveDB!=='undefined'&&TM_SaveDB.assertWritable)TM_SaveDB.assertWritable();
   options = options || {};
   if (!GM || !GM.running) return { ok: false, skipped: true, reason: 'not-running' };
@@ -2835,7 +2783,7 @@ async function _tmRunDesktopAutoSaveTick(options){
 
   var sourceSnapshot = lastCommittedSnapshot;
   var sourceIdentity = _lastCommittedSnapshotIdentity;
-  var targetGM=GM,targetP=P,targetGeneration=window._tmLoadGen||0,bridge=window.tianming;
+  var targetGM=GM,targetP=P,targetGeneration=window._tmLoadGen||0;
   function snapshotStillCurrent(){return GM===targetGM&&P===targetP&&(window._tmLoadGen||0)===targetGeneration
     &&window.tianming===bridge&&lastCommittedSnapshot===sourceSnapshot&&_lastCommittedSnapshotIdentity===sourceIdentity
     &&_tmCommittedSnapshotMatchesLive();}

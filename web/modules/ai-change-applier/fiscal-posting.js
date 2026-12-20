@@ -257,6 +257,33 @@ export function createFiscalPosting(global) {
     });
   }
 
+  function isRelief(fa) {
+    return fa.purpose === 'disaster_relief' || /^(?:赈济|赈灾|赈恤|救荒|zhenzi)$/.test(String(fa.category || fa.sourceTag || '').trim()) ||
+      /^(?:内帑|内承运库|国库|太仓)?赈[^，。； ]{1,12}转解$/.test(String(fa.name || '').trim());
+  }
+  // 核验已实拨的同一订单，不以同额作为身份。旧输入的文本标记仍须有实际订单及唯一去向。
+  function reliefMirror(fa, receipts, account, amount) {
+    if (!fa || fa.recurring || fa.transferId || (fa.resource && fa.resource !== 'money') ||
+        !/^(?:expense|expenditure|支出|开支|耗费|拨支|出项)$/i.test(String(fa.kind || '').trim()) ||
+        String(fa.action || fa.op || 'add').toLowerCase() !== 'add' || !Number.isFinite(amount) || amount <= 0) return null;
+    var candidates = (receipts || []).filter(function(r) {
+      if (r.purpose !== 'disaster_relief' || r.fromAccount !== account || r.amount !== amount) return false;
+      if (fa.purpose && fa.purpose !== 'disaster_relief' || fa.toAccount && fa.toAccount !== 'regional') return false;
+      var region = fa.regionId || fa.toRegion || fa.region;
+      if (region && region !== r.toRegion && region !== r.regionName && region !== r.regionRef) return false;
+      var wording = [fa.name, fa.reason].join(' ');
+      if (/另拨|另行|追加|加拨|续拨|分别拨/.test(wording)) return false;
+      if (fa.orderId) return fa.orderId === r.id;
+      if (fa.operationId || r.operationId) return !!fa.operationId && fa.operationId === r.operationId;
+      if (region && isRelief(fa) && /转解|调拨|解运/.test(wording) &&
+          Array.isArray(fa._edictClauseRefs) && r.clauseRefs.some(function(ref) { return fa._edictClauseRefs.indexOf(ref) >= 0; })) return true;
+      return !!(fa._altShape && fa._dupOfTransfer && r.regionRef &&
+        isRelief(fa) && /转解|调拨|解运/.test(wording) &&
+        fa._dupOfTransfer === r.regionRef + ' ' + amount);
+    });
+    return candidates.length === 1 ? candidates[0] : null;
+  }
+
   // 只拦明确指向两库互拨的一次性项目。一般补助、常年、地方调拨仍用各自原有写口。
   // 两腿须同币、精确等额且一一配对；同批两个普通收支“近似同额”仍只提示，不拿来凑对。
   function transferPlan(G, list, normTarget, normKind) {
@@ -264,7 +291,7 @@ export function createFiscalPosting(global) {
     var account = '(?:' + palace + '|' + state + ')';
     var simple = new RegExp('^(?:自|从|由)?' + account + '(?:拨入|转入|调入|解入|划入|移入|拨给|拨付|协济|充入)' + account + '$');
     var rows = list.map(function(fa, index) {
-      if (!fa || fa.recurring || fa._dupOfTransfer || /^(stop|remove|cancel|delete|disable)$/i.test(fa.action || fa.op || '')) return null;
+      if (!fa || fa.recurring || /^(stop|remove|cancel|delete|disable)$/i.test(fa.action || fa.op || '')) return null;
       var target = normTarget(fa.target), kind = normKind(fa.kind);
       if (!kind || (target !== 'guoku' && target !== 'neitang')) return null;
       // update 找不到旧条目时，原写口降为 add；此时也必须守恒。
@@ -346,5 +373,5 @@ export function createFiscalPosting(global) {
     });
     pending = [];
   }
-  return { begin: function() { pending = []; }, readStock: readStock, writeStock: writeStock, regionResource: regionResource, identity: identity, findPosted: findPosted, planAdjustments: planAdjustments, checkTransfer: checkTransfer, syncStatements: syncStatements };
+  return { begin: function() { pending = []; }, readStock: readStock, writeStock: writeStock, regionResource: regionResource, identity: identity, findPosted: findPosted, isRelief: isRelief, reliefMirror: reliefMirror, planAdjustments: planAdjustments, checkTransfer: checkTransfer, syncStatements: syncStatements };
 }

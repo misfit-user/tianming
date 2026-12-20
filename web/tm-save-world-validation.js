@@ -1,4 +1,68 @@
 // Canonical save-world validators, extracted without behavior changes.
+function _tmNormalizeCoreWorldCollections(gm, p) {
+  if (!gm || typeof gm !== 'object') {
+    var rootError = new Error('存档 gameState 不是可恢复的对象');
+    rootError.code = 'save-core-schema-invalid';
+    throw rootError;
+  }
+  var diagnostics = [];
+  function normalizeArray(key) {
+    var value = gm[key];
+    if (value === undefined || value === null) {
+      gm[key] = [];
+      diagnostics.push({ field: key, action: 'default-array' });
+      return;
+    }
+    if (Array.isArray(value)) return;
+    if (typeof value === 'object' && Object.keys(value).length === 0) {
+      gm[key] = [];
+      diagnostics.push({ field: key, action: 'repair-empty-object-to-array' });
+      return;
+    }
+    var error = new Error('存档核心集合 GM.' + key + ' 应为数组，且含有无法安全迁移的数据');
+    error.code = 'save-core-schema-invalid';
+    error.field = key;
+    throw error;
+  }
+  function normalizeObject(key) {
+    var value = gm[key];
+    if (value === undefined || value === null) {
+      gm[key] = {};
+      diagnostics.push({ field: key, action: 'default-object' });
+      return;
+    }
+    if (typeof value === 'object' && !Array.isArray(value)) return;
+    if (Array.isArray(value) && value.length === 0) {
+      gm[key] = {};
+      diagnostics.push({ field: key, action: 'repair-empty-array-to-object' });
+      return;
+    }
+    var error = new Error('存档核心集合 GM.' + key + ' 应为对象，且含有无法安全迁移的数据');
+    error.code = 'save-core-schema-invalid';
+    error.field = key;
+    throw error;
+  }
+  normalizeObject('vars');
+  normalizeObject('rels');
+  if (typeof _tmDropMisimportedScenarioRelation === 'function' && _tmDropMisimportedScenarioRelation(gm, p)) {
+    diagnostics.push({ field: 'rels', action: 'remove-unnamed-scenario-pair-key' });
+  }
+  normalizeArray('chars');
+  normalizeArray('facs');
+  normalizeArray('officeTree');
+  if (diagnostics.length) {
+    if (!Array.isArray(gm._schemaNormalizationDiagnostics)) gm._schemaNormalizationDiagnostics = [];
+    Array.prototype.push.apply(gm._schemaNormalizationDiagnostics, diagnostics.map(function(row) {
+      return { turn: Number(gm.turn) || 0, field: row.field, action: row.action };
+    }));
+    if (gm._schemaNormalizationDiagnostics.length > 50) {
+      gm._schemaNormalizationDiagnostics = gm._schemaNormalizationDiagnostics.slice(-50);
+    }
+  }
+  return { ok: true, diagnostics: diagnostics };
+}
+if (typeof window !== 'undefined') window._tmNormalizeCoreWorldCollections = _tmNormalizeCoreWorldCollections;
+
 function _tmValidateUniqueStableIds(label, list) {
   if (!Array.isArray(list)) return;
   var seen = Object.create(null);

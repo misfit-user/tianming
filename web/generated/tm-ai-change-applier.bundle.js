@@ -462,12 +462,33 @@
         });
       });
     }
+    function isRelief(fa) {
+      return fa.purpose === "disaster_relief" || /^(?:赈济|赈灾|赈恤|救荒|zhenzi)$/.test(String(fa.category || fa.sourceTag || "").trim()) || /^(?:内帑|内承运库|国库|太仓)?赈[^，。； ]{1,12}转解$/.test(String(fa.name || "").trim());
+    }
+    function reliefMirror(fa, receipts, account, amount) {
+      if (!fa || fa.recurring || fa.transferId || fa.resource && fa.resource !== "money" || !/^(?:expense|expenditure|支出|开支|耗费|拨支|出项)$/i.test(String(fa.kind || "").trim()) || String(fa.action || fa.op || "add").toLowerCase() !== "add" || !Number.isFinite(amount) || amount <= 0) return null;
+      var candidates = (receipts || []).filter(function(r) {
+        if (r.purpose !== "disaster_relief" || r.fromAccount !== account || r.amount !== amount) return false;
+        if (fa.purpose && fa.purpose !== "disaster_relief" || fa.toAccount && fa.toAccount !== "regional") return false;
+        var region = fa.regionId || fa.toRegion || fa.region;
+        if (region && region !== r.toRegion && region !== r.regionName && region !== r.regionRef) return false;
+        var wording = [fa.name, fa.reason].join(" ");
+        if (/另拨|另行|追加|加拨|续拨|分别拨/.test(wording)) return false;
+        if (fa.orderId) return fa.orderId === r.id;
+        if (fa.operationId || r.operationId) return !!fa.operationId && fa.operationId === r.operationId;
+        if (region && isRelief(fa) && /转解|调拨|解运/.test(wording) && Array.isArray(fa._edictClauseRefs) && r.clauseRefs.some(function(ref) {
+          return fa._edictClauseRefs.indexOf(ref) >= 0;
+        })) return true;
+        return !!(fa._altShape && fa._dupOfTransfer && r.regionRef && isRelief(fa) && /转解|调拨|解运/.test(wording) && fa._dupOfTransfer === r.regionRef + " " + amount);
+      });
+      return candidates.length === 1 ? candidates[0] : null;
+    }
     function transferPlan(G, list, normTarget, normKind) {
       var plan = [], palace = "(?:内帑|内库|内承运库|帝室库|私帑|御库)", state = "(?:太仓库?|国库|户部库|外库|公帑|公库)";
       var account = "(?:" + palace + "|" + state + ")";
       var simple = new RegExp("^(?:自|从|由)?" + account + "(?:拨入|转入|调入|解入|划入|移入|拨给|拨付|协济|充入)" + account + "$");
       var rows = list.map(function(fa, index) {
-        if (!fa || fa.recurring || fa._dupOfTransfer || /^(stop|remove|cancel|delete|disable)$/i.test(fa.action || fa.op || "")) return null;
+        if (!fa || fa.recurring || /^(stop|remove|cancel|delete|disable)$/i.test(fa.action || fa.op || "")) return null;
         var target = normTarget(fa.target), kind = normKind(fa.kind);
         if (!kind || target !== "guoku" && target !== "neitang") return null;
         if (/^(update|modify|set)$/i.test(fa.action || fa.op || "")) {
@@ -564,7 +585,7 @@
     }
     return { begin: function() {
       pending = [];
-    }, readStock, writeStock, regionResource, identity, findPosted, planAdjustments, checkTransfer, syncStatements };
+    }, readStock, writeStock, regionResource, identity, findPosted, isRelief, reliefMirror, planAdjustments, checkTransfer, syncStatements };
   }
 
   // web/modules/ai-change-applier/faction-roster.js
@@ -1258,7 +1279,7 @@
         if (ch.alive === false) {
           _routedDeath = true;
         } else {
-          var _deathCd = { name: ch.name, reason: _reasonStr };
+          var _deathCd = { name: ch.name, characterId: ch.id, reason: _reasonStr };
           try {
             if (typeof global.applyOneDeath === "function") {
               global.applyOneDeath(_deathCd);
@@ -1637,7 +1658,22 @@
             var transfer = execution && execution.success === true && execution.order;
             if (field === "central_local_actions" && transfer && Array.isArray(G.transferOrders) && G.transferOrders.indexOf(transfer) >= 0) {
               if (!applied.fiscalTransfers) applied.fiscalTransfers = [];
-              applied.fiscalTransfers.push({ id: transfer.id, fromAccount: transfer.fromAccount, amount: transfer.amount });
+              var receipt = {
+                id: transfer.id,
+                fromAccount: transfer.fromAccount,
+                amount: transfer.amount,
+                purpose: transfer.purpose,
+                toRegion: transfer.toRegion,
+                regionName: transfer.regionName,
+                regionRef: _aiPolicyRegion(item),
+                operationId: item.operationId,
+                clauseRefs: Array.isArray(item._edictClauseRefs) ? item._edictClauseRefs.slice() : []
+              };
+              applied.fiscalTransfers.push(receipt);
+              if (global.TM && TM.EdictEffects && transfer.purpose === "disaster_relief") {
+                var rem = _readFiscalStock(G[transfer.fromAccount.split(".")[0]], "money");
+                TM.EdictEffects.recordApplied(G, item, { ok: true, old: rem + transfer.amount, new: rem, note: "已扣拨并立调拨单 " + transfer.id + "；地方收款仍待运输。" }, transfer.fromAccount);
+              }
             }
             G._turnReport.push({ type: "aiPolicyAction", field, text, turn: G.turn || 0 });
           } else {
@@ -2015,7 +2051,7 @@
                   category: e.category || "要务",
                   status: "pending",
                   raisedTurn: _G2.turn || 1,
-                  raisedDate: _G2._gameDate || "",
+                  raisedDate: typeof global.getTSText === "function" ? global.getTSText(_G2.turn || 1) : "",
                   choices: e.choices.map(function(c) {
                     return { text: c.text || "应对", desc: c.desc || "", aiHint: c.aiHint || "", effect: c.effect || null };
                   })
@@ -2358,10 +2394,6 @@
       var _internalTransfers = _FiscalPosting.planAdjustments(G, aiOutput.fiscal_adjustments);
       function _postFiscalRow(fa, fiscalIndex, internal) {
         if (!fa) return;
-        if (fa._dupOfTransfer) {
-          G._turnReport.push({ type: "fiscal_adj_dedup", target: fa.target, kind: fa.kind, resource: fa.resource || "money", name: fa.name || "", requested: Math.abs(parseFloat(fa.amount) || 0), dupOf: fa._dupOfTransfer, reason: "与同批央地调拨同一笔，按调拨落", turn: G.turn || 0 });
-          return;
-        }
         if (fa.target != null) {
           var _ft = String(fa.target).trim();
           if (/^(太仓|太仓库|国库|户部库|外库|公帑|公库|guoku|taicang|taicangku)$/i.test(_ft)) fa.target = "guoku";
@@ -2382,6 +2414,17 @@
         var amount = Math.abs(parseFloat(fa.amount) || 0);
         if (action === "add" && amount <= 0) return;
         var resource = fa.resource === "grain" || fa.resource === "cloth" ? fa.resource : "money";
+        var mirror = !internal && _FiscalPosting.reliefMirror(fa, applied.fiscalTransfers, fa.target + "." + resource, amount);
+        if (mirror) {
+          (applied.fiscalMirrorIndices || (applied.fiscalMirrorIndices = [])).push(fiscalIndex);
+          var note = "已由调拨单 " + mirror.id + " 实扣，不重复扣款。";
+          if (global.TM && TM.EdictEffects) {
+            var unchanged = _readFiscalStock(G[fa.target], resource);
+            TM.EdictEffects.recordApplied(G, fa, { ok: true, old: unchanged, new: unchanged, note }, mirror.fromAccount);
+          }
+          G._turnReport.push({ type: "fiscal_adj_dedup", target: fa.target, kind: fa.kind, resource, name: fa.name || "", requested: amount, dupOf: mirror.id, reason: note, turn: G.turn || 0 });
+          return;
+        }
         if (action === "add") {
           var _cutLabel = String((fa.name || "") + " " + (fa.category || "") + " " + (fa.reason || ""));
           if (/(裁减|裁革|削减|核减|减省|节省|省减|俭省|裁汰|缩减|撙节)/.test(_cutLabel) && /(用度|开支|支出|费用|经费|浮费|冗费|宫费|糜费|靡费)/.test(_cutLabel)) {
@@ -2397,7 +2440,7 @@
           _postingSignature: posting.signature,
           name: fa.name || "",
           category: fa.category || "",
-          sourceTag: fa.sourceTag || "",
+          sourceTag: fa.target === "neitang" && fa.kind === "expense" && _FiscalPosting.isRelief(fa) ? "zhenzi" : fa.sourceTag || "",
           sourceName: fa.sourceName || "",
           resource,
           amount,
@@ -5191,8 +5234,8 @@
       }
       if (!mentioned.length) return;
       var adjTotal = { income: { money: 0, grain: 0, cloth: 0 }, expense: { money: 0, grain: 0, cloth: 0 } };
-      (aiOutput.fiscal_adjustments || []).forEach(function(fa) {
-        if (!fa) return;
+      (aiOutput.fiscal_adjustments || []).forEach(function(fa, i) {
+        if (!fa || (applied && applied.fiscalMirrorIndices || []).indexOf(i) >= 0) return;
         var res = fa.resource === "grain" || fa.resource === "cloth" ? fa.resource : "money";
         var k = fa.kind === "income" ? "income" : "expense";
         adjTotal[k][res] += Math.abs(parseFloat(fa.amount) || 0);
@@ -5759,13 +5802,17 @@
       if (nameMatches.length === 1) return { entity: nameMatches[0], via: "unique-name" };
       return { entity: null, code: nameMatches.length > 1 ? "ambiguous-reference" : "identity-not-found", ref: legacy };
     }
+    function _resolveDeathCharacter(G, row) {
+      row = row || {};
+      return global.TM.AIChange.PathUtils.resolveExactCharacter(G, row.characterId, row.charId, row.name);
+    }
     function normalizeAIWriteBackDeaths(aiOutput, opts) {
       opts = opts || {};
       var G = global.GM;
       var result = { added: [], routed: [], failed: [], normalized: 0 };
       if (!G || !aiOutput || typeof aiOutput !== "object" || !Array.isArray(aiOutput.char_updates)) return result;
       if (!Array.isArray(aiOutput.character_deaths)) aiOutput.character_deaths = [];
-      aiOutput.char_updates.forEach(function(cu) {
+      aiOutput.char_updates.forEach(function(cu, index) {
         if (!cu || typeof cu !== "object") return;
         var updates = cu.updates && typeof cu.updates === "object" && !Array.isArray(cu.updates) ? cu.updates : null;
         var wantsDeath = !!(updates && (updates.alive === false || updates.dead === true || updates.isDead === true || updates.deceased === true) || cu.alive === false || cu.dead === true || cu.isDead === true || cu.deceased === true);
@@ -5785,18 +5832,17 @@
         });
         if (!hadSensitive) return;
         if (!wantsDeath) {
-          result.failed.push({ char_update: cu.name || "", reason: "sensitive death fields require character_deaths" });
+          result.failed.push({ char_update: cu.characterId || cu.charId || cu.name || "", index, reason: "sensitive death fields require character_deaths" });
           return;
         }
-        var resolved = _tmResolveStableOrUniqueIdentity(G.chars, cu.characterId || cu.charId, cu.name);
+        var resolved = _resolveDeathCharacter(G, cu);
         var ch = resolved.entity && resolved.entity.alive !== false && !resolved.entity.dead ? resolved.entity : null;
         if (!ch) {
-          result.failed.push({ char_update: cu.name || "", reason: "death target must be an existing living character" });
+          result.failed.push({ char_update: resolved.target, index, reason: "death target must be an existing living character with unambiguous identity" });
           return;
         }
         var existing = aiOutput.character_deaths.find(function(cd) {
-          var ref = cd && String(cd.name || "").trim();
-          return ref && (ref === String(ch.name || "").trim() || ref === String(ch.id || "").trim());
+          return _resolveDeathCharacter(G, cd).entity === ch;
         });
         if (!existing) {
           existing = { name: ch.name || ch.id, reason: reason || "AI人物死亡" };
@@ -5805,9 +5851,8 @@
         } else if (!existing.reason && !existing.cause && !existing.deathReason) {
           existing.reason = reason || "AI人物死亡";
         }
-        if (!result.routed.some(function(cd) {
-          return cd === existing;
-        })) result.routed.push(existing);
+        if (ch.id != null && String(ch.id).trim()) existing.characterId = ch.id;
+        if (result.routed.indexOf(existing) < 0) result.routed.push(existing);
         result.normalized++;
       });
       return result;
@@ -5820,19 +5865,21 @@
         Array.prototype.push.apply(applied.failed, normalization.failed);
       }
       var routed = Array.isArray(normalization.routed) ? normalization.routed : normalization.added || [];
-      if (aiOutput && aiOutput._landCharacterDeaths === true && Array.isArray(aiOutput.character_deaths)) {
-        routed = routed.concat(aiOutput.character_deaths.filter(function(cd) {
-          return cd && routed.indexOf(cd) < 0;
-        }));
+      if (aiOutput && Array.isArray(aiOutput.character_deaths)) {
+        var accepted = aiOutput.character_deaths;
+        routed = aiOutput._landCharacterDeaths === true ? accepted : routed.filter(function(cd) {
+          return accepted.indexOf(cd) >= 0;
+        });
       }
       var appliedChars = [];
       routed.forEach(function(cd) {
-        var ch = _strictLivingChar(G, cd && cd.name);
-        if (!ch) {
-          applied.failed.push({ character_death: cd, reason: "death target no longer living" });
+        var resolved = _resolveDeathCharacter(G, cd);
+        var ch = resolved.entity;
+        if (ch && appliedChars.indexOf(ch) >= 0) return;
+        if (!ch || ch.alive === false || ch.dead === true) {
+          applied.failed.push({ character_death: cd, reason: resolved.code || "death target no longer living" });
           return;
         }
-        if (appliedChars.indexOf(ch) >= 0) return;
         try {
           if (typeof global.applyOneDeath === "function") global.applyOneDeath(cd);
           else if (typeof global.applyCharacterDeaths === "function") global.applyCharacterDeaths({ character_deaths: [cd] });
@@ -6001,13 +6048,13 @@
       if (!G._fakeDeathHolding) G._fakeDeathHolding = {};
       var deathList = Array.isArray(aiOutput.character_deaths) ? aiOutput.character_deaths : [];
       deathList.forEach(function(d) {
-        if (!d || !d.name) return;
-        var ch = _findEntity2(G, "char", d.name);
+        var ch = _resolveDeathCharacter(G, d).entity;
         if (!ch) return;
         var isFake = d.type === "fake" || d.type === "诈死" || /\u8BC8\u6B7B/.test(d.reason || "");
         if (isFake) {
           ch._fakeDeath = true;
-          G._fakeDeathHolding[ch.name] = {
+          var holdingKey = _resolveDeathCharacter(G, { name: ch.name }).entity === ch ? ch.name : ch.id;
+          G._fakeDeathHolding[holdingKey] = {
             turn: G.turn || 0,
             reason: d.reason || "",
             _memorySnapshot: ch._memory ? ch._memory.slice() : []
@@ -6026,6 +6073,11 @@
     function _generateEpitaph(G, ch, reason) {
       if (!ch || ch._epitaphed) return;
       var name = ch.name || "";
+      var unambiguousName = name && _resolveDeathCharacter(G, { name }).entity === ch;
+      function refersToDeceased(entry, text) {
+        if (entry.characterId != null) return ch.id != null && String(entry.characterId) === String(ch.id);
+        return unambiguousName && text.indexOf(name) >= 0;
+      }
       var snippets = [];
       var curTurn = G.turn || 0;
       (G._aiMemory || []).forEach(function(mem) {
@@ -6033,13 +6085,13 @@
         var mtxt = typeof memoryEntryText === "function" ? memoryEntryText(mem) : (mem.text || mem.content || "") + "";
         if (!mtxt) return;
         if (curTurn - (mem.turn || 0) > 30) return;
-        if (mtxt.indexOf(name) >= 0) snippets.push("T" + mem.turn + " " + mtxt.substring(0, 80));
+        if (refersToDeceased(mem, mtxt)) snippets.push("T" + mem.turn + " " + mtxt.substring(0, 80));
       });
       var _evtLen = (G.evtLog || []).length;
       (G.evtLog || []).forEach(function(ev, idx) {
         if (!ev) return;
         var txt = (ev.desc || ev.text || "") + "";
-        if (!txt || txt.indexOf(name) < 0) return;
+        if (!txt || !refersToDeceased(ev, txt)) return;
         if (_evtLen - idx <= 200) {
           snippets.push("T" + (ev.turn || 0) + " " + txt.substring(0, 80));
         }
@@ -6047,6 +6099,7 @@
       });
       var epitaph = {
         char: name,
+        characterId: ch.id,
         diedTurn: curTurn,
         diedAt: ch.diedAt || G.eraState && G.eraState.yearLabel || "",
         reason: reason || ch._deathReason || "",
@@ -6060,7 +6113,7 @@
         G._aiMemory = G._aiMemory.filter(function(mem) {
           var memText = typeof memoryEntryText === "function" ? memoryEntryText(mem) : mem && (mem.text || mem.content) || "";
           if (!mem || !memText) return true;
-          return memText.indexOf(name) < 0;
+          return !refersToDeceased(mem, memText);
         });
       }
       ch._epitaphed = true;
@@ -6525,6 +6578,7 @@
         retryable: /not-found|ambiguous-reference|missing-required-field|invalid-target/.test(overrideCode || _tmGateCode(label, reason)),
         item: item || null
       };
+      if (_tmPreflightCollector && context.field === "character_deaths") payload.alreadyPruned = true;
       if (Array.isArray(identityFields) && identityFields.length) payload.identityFields = identityFields.slice();
       if (Array.isArray(_tmPreflightCollector)) _tmPreflightCollector.push(payload);
       if (!_tmPreflightSideEffects) return false;
@@ -6803,22 +6857,22 @@
         return { present: true, ok: true, name: item[outputField] };
       }
       keepArray("character_deaths", "character_deaths", function(d) {
-        if (!d || !d.name) return _tmGateReason("character_deaths", "missing name", d);
-        var rawDeathName = String(d.name).trim();
-        var ch = (G.chars || []).find(function(c) {
-          return c && (c.name != null && String(c.name).trim() === rawDeathName || c.id != null && String(c.id).trim() === rawDeathName);
-        });
-        if (!ch) return _tmGateReason("character_deaths", "death target not in active roster: " + d.name, d);
+        var resolved = _resolveDeathCharacter(G, d);
+        var ch = resolved.entity;
+        if (!ch) return _tmGateReason("character_deaths", "death target must be an existing, unambiguous character: " + resolved.target, d, resolved.code);
         if (ch.alive === false || ch.dead === true) return _tmGateReason("character_deaths", "char already dead: " + d.name, d);
         var deathReason = d.reason || d.cause || d.deathReason;
         if (!deathReason) return _tmGateReason("character_deaths", "missing cause/reason: " + d.name, d);
-        d.name = ch.name || rawDeathName;
+        d.name = ch.name || resolved.target;
+        if (ch.id != null && String(ch.id).trim()) d.characterId = ch.id;
         if (!d.reason) d.reason = String(deathReason);
         try {
           var _c1bkt = validators;
           var _c1classify = _c1bkt && _c1bkt._classifyStructuredDeathKind;
           var _c1sourced = _c1bkt && _c1bkt._narrativeDeathSourced;
-          if (_c1classify && _c1sourced && _c1classify(d.reason) === "bare" && !_c1sourced(G, aiOutput, ch, { excludeStructuredKey: "character_deaths" })) {
+          if (_c1classify && _c1sourced && _c1classify(d.reason) === "bare" && // char_updates can be the very row from which this death was synthesized,
+          // including on another preflight pass. A character patch is not independent evidence.
+          !_c1sourced(G, aiOutput, ch, { excludeStructuredKeys: ["character_deaths", "char_updates"] })) {
             console.warn("[preflight/character_deaths] 无源孤立结构化死亡·不落库(疑 AI 史实幻觉·转弱自查纸条留痕): " + d.name + " ← 「" + String(d.reason).slice(0, 40) + "」");
             return _tmGateReason("character_deaths", "无源孤立结构化死亡(疑史实幻觉·bare 死因无任何源头): " + d.name + "·死因「" + String(d.reason).slice(0, 30) + "」", d);
           }
@@ -7130,7 +7184,7 @@
           if (conflict) failures.push({ field, index, code: "conflicting-identity", target: entity.id, reason: "stable identity conflicts with another supplied identity", retryable: false });
         });
       }
-      ["char_updates", "appointments", "office_assignments", "personnel_changes", "character_deaths"].forEach(function(f) {
+      ["char_updates", "appointments", "office_assignments", "personnel_changes"].forEach(function(f) {
         check(f, G.chars, ["characterId", "charId"], ["name", "charName", "character"]);
       });
       ["faction_updates", "faction_dissolve", "faction_succession"].forEach(function(f) {
@@ -7175,8 +7229,8 @@
       _tmPreflightContext = null;
       try {
         var deathNormalization = normalizeAIWriteBackDeaths(detached, { source: opts.source || "strict-preflight", deferDeaths: true });
-        (deathNormalization.failed || []).forEach(function(failure, index) {
-          failures.push({ field: "char_updates", index, code: "invalid-character-death", target: failure.char_update || "", retryable: true, reason: failure.reason || "invalid character death" });
+        (deathNormalization.failed || []).forEach(function(failure) {
+          failures.push({ field: "char_updates", index: failure.index, code: "invalid-character-death", target: failure.char_update || "", retryable: true, reason: failure.reason || "invalid character death" });
         });
         preflightAIWriteBack(detached, { source: opts.source || "strict-preflight" });
       } finally {
@@ -7279,6 +7333,10 @@
       (failures || []).forEach(function(failure) {
         if (!failure || failure.code === "invalid-writeback-batch") {
           fatal.push(failure);
+          return;
+        }
+        if (failure.alreadyPruned) {
+          dropped.push(Object.assign({ droppedBy: "strict-preflight" }, failure));
           return;
         }
         var field = String(failure.field || ""), index = Number.isInteger(failure.index) ? failure.index : null;

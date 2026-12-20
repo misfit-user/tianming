@@ -52,6 +52,28 @@ function render(c,turn=4){return c._composeShijiHtml({turn,shiluText:'上命核�
   eq(c.GM.vars['水利进度'].value,20,'undelivered order leaves state intact');eq(c.GM._edictTracker[0].status,'pending_delivery','in-transit status enforced');ok(render(c).includes('信使尚在途中'),'delivery blocker visible');
  }
  {
+  const c=fixture(),i=register(c,'发内帑银一百万两赈济陕西，令有司查勘灾情。'),E=c.TM.EdictEffects,O=c.TM.EdictOutcomes;
+  const ctx={input:{edicts:i},apply:{}};
+  c.GM.neitang={money:2393600};c.GM._edictTracker[0]._letterIds=['on-road'];c.GM.letters=[{id:'on-road',status:'traveling'}];
+  const unverified='内承运库如数拨银百万，交部转解。';
+  const p=report(c,i,{status:'completed',feedback:unverified,effectRefs:['fiscal_adjustments[0]'],clauses:[
+   {content:'发内帑银一百万两赈济陕西',status:'completed',feedback:unverified},
+   {content:'令有司查勘灾情',status:'completed',feedback:'勘灾已结。'}
+  ]});
+  p.fiscal_adjustments=[{edictId:'published',target:'neitang',kind:'expense',resource:'money',amount:1000000,name:'赈济陕西'}];
+  E.begin(c.GM,c.P,ctx,p);
+  eq(p.fiscal_adjustments.length,0,'courier blocks the actual debit');
+  const row=O.receive(c.GM,p,i,4,E.finish(c.GM,ctx,p))[0];
+  eq(c.GM.neitang.money,2393600,'no deduction before delivery');
+  eq(row.effects[0].status,'blocked','per-effect blocker remains available');
+  eq(row.status,'pending_delivery','order status stays pending');
+  ok(row.clauses.every(v=>v.status==='pending_delivery'),'unlinked completion claims not treated as performed before delivery');
+  eq(row.clauses[0].reportedFeedback,unverified,'original model claim retained for inspection');
+  ok(!O.feedbackHtml([row],4).includes(unverified),'player sees actual delivery/financial status, not optimistic text');
+  ok(!JSON.stringify(O.narrativeReports(c.GM,4,p.edict_feedback)).includes(unverified),'historian projection does not repeat optimistic text as fact');
+  ok(!O.narrativeFacts(c.GM,4).includes(unverified),'actual receipt prompt excludes unsupported original claim');
+ }
+ {
   const c=fixture(),O=c.TM.EdictOutcomes,base={changes:[{path:'x',delta:1}]};
   O.mergeSupplement(base,{changes:[{path:'y',delta:2,edictId:'missing'},{path:'z',delta:3,edictId:'other'}],edict_feedback:[{edictId:'missing',feedback:'已办理',effectRefs:['changes[0]']},{edictId:'other',feedback:'越界'}]},['missing']);
   eq(base.changes.length,2,'repair adds only missing edict operations');eq(base.edict_feedback.length,1,'repair scoped to missing ids');eq(base.edict_feedback[0].effectRefs[0],'changes[1]','supplement reference index rebased');

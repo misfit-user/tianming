@@ -977,12 +977,14 @@
       var minTravel = Math.max(Number(d.minTravelDays) || 0, routeMin);
 
       if (act === 'reschedule' || act === 'update') {
-        if (isFinite(targetDay) && targetDay > curDay + horizon) {
+        // 先算实际兑现日再验排演期；因路程顺延也不可越过上限。
+        var rescheduledDay = isFinite(targetDay) ? Math.max(targetDay, curDay + Math.ceil(minTravel)) : NaN;
+        if (isFinite(rescheduledDay) && rescheduledDay > curDay + horizon) {
           out.rejected.push({ index: i, action: 'reschedule', id: d.id || '', reason: '改判日期超出排演期上限（至多 ' + horizon + ' 日），留待下次推演' });
           continue;
         }
-        var patch = { minTravelDays: minTravel > 0 ? minTravel : undefined };
-        if (isFinite(targetDay)) patch.day = targetDay;
+        var patch = {};
+        if (isFinite(rescheduledDay)) patch.day = rescheduledDay;
         if (d.title !== undefined) patch.title = d.title;
         if (d.summary !== undefined) patch.summary = d.summary;
         if (Array.isArray(d.basis)) patch.basis = d.basis;

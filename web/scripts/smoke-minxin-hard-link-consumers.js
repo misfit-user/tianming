@@ -149,4 +149,38 @@ assert(/hukouConsumer/.test(prompt) && /executionConsumer/.test(prompt), 'prompt
 const snap = HC.snapshot(sandbox.GM, { limit: 4 });
 assert(snap.summary && snap.events.length >= 4, 'snapshot should expose summary and events');
 
-console.log('[smoke-minxin-hard-link-consumers] PASS hard-link consumers');
+// Drive the actual pre-submit hard-link producer with the authored opening hierarchy.
+load('tm-fiscal-statements.js', sandbox);
+const source = JSON.parse(fs.readFileSync(path.join(ROOT, '../scenarios/天启七年·九月（官方）.json'), 'utf8'));
+const opening = {
+  turn: 1,
+  adminHierarchy: { player: source.adminHierarchy.player },
+  guoku: { money: 850000, balance: 850000, turnDays: 30, flowBasis: 'forecast', openingFiscalPending: true,
+    turnIncome: 450484, monthlyIncome: 450484, annualIncome: 5480950, turnExpense: 928000, monthlyExpense: 928000,
+    ledgers: { money: { stock: 850000, thisTurnIn: 0, thisTurnOut: 0 } } },
+  fiscal: {}
+};
+const before = JSON.stringify(opening.guoku.ledgers);
+HL.tick(opening, { turn: 1, source: 'pre-submit-minxin-hard-links' });
+assert(opening._minxinHardLinks.summary.fiscal.remittedToCenter > 450484 * 10, 'regional estimate reproduces an order-of-magnitude overflow');
+const forecast = HC.consume(opening, { turn: 1, source: 'pre-submit-minxin-hard-link-consumers' }).summary.fiscal;
+assert(forecast.flowBasis === 'forecast' && forecast.actualIncome === null && forecast.remittedIncome === null, 'an unsettled forecast is not a cash receipt or an actual zero');
+assert(opening.guoku.monthlyIncome === 450484 && opening.guoku.turnIncome === 450484 && opening.guoku.annualIncome === 5480950, 'consumer keeps established period forecast, not the raw annual region estimate');
+assert(sandbox.FiscalStatement.read({ game: opening, account: opening.guoku, scope: 'central' }).account.turnIncome === 450484, 'topbar fiscal statement sees the same forecast');
+assert(/actual=未结算/.test(HC.formatForPrompt(opening)), 'prompt labels missing settlement rather than asserting zero');
+assert(opening.fiscal.effectiveRevenue === undefined, 'a forecast must not write effective collected revenue');
+assert(opening.guoku.money === 850000 && opening.guoku.balance === 850000 && JSON.stringify(opening.guoku.ledgers) === before, 'forecast consumer never posts cash');
+
+for (const actual of [0, 17]) {
+  // The period is now closed even if gross income was exactly zero.
+  opening.guoku.flowBasis = 'actual';
+  opening.guoku.openingFiscalPending = false;
+  opening.guoku.ledgers.money.thisTurnIn = actual;
+  const recordedBefore = JSON.stringify(opening.guoku.ledgers);
+  const settled = HC.consume(opening, { turn: 1 }).summary.fiscal;
+  assert(settled.flowBasis === 'actual' && settled.actualIncome === actual && settled.remittedIncome === actual, 'the actual ledger, including zero, outranks regional estimates');
+  assert(opening.guoku.turnIncome === actual && opening.guoku.monthlyIncome === actual, 'settled period reads back its real income');
+  assert(opening.guoku.money === 850000 && opening.guoku.balance === 850000 && JSON.stringify(opening.guoku.ledgers) === recordedBefore, 'consumer sync preserves banked stock and the original receipt');
+}
+
+console.log('[smoke-minxin-hard-link-consumers] PASS hard-link consumers, opening forecast and actual zero/low ledger');

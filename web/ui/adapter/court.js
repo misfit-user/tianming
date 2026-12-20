@@ -510,10 +510,16 @@ export function todayCount() {
 // 时政「御前召对群臣」：内核把议题记入待议，开廷议筹备并填好议题（_shizhengConvene）
 export function convene(issueId) {
   if (typeof w._shizhengConvene !== 'function') throw new Error('内核缺 _shizhengConvene');
+  const before = snapshot();
   active = true;
   watch();
-  w._shizhengConvene(issueId);
+  const accepted = w._shizhengConvene(issueId);
   const s = snapshot();
+  if (accepted !== true || s.setup?.kind !== 'tinyi') {
+    // A legacy host alone is not a meeting. Undo only a failed new opening.
+    if (!before.open) close();
+    return false;
+  }
   bus.emit('court:changed', s);
-  return s.open;
+  return true;
 }

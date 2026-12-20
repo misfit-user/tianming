@@ -150,7 +150,7 @@ function _tmVitalNegatedAfter(sent, deathEndAbs) {
 
 /** 确定性生死矛盾检测·返回首个冲突 {claimTarget, claimType} 或 null（无冲突/放行）
  *  claimType: 'death_of_living'（称在世者已死） | 'alive_of_dead'（称已故者仍在）。gm 缺省取全局 GM。 */
-function _tmDetectVitalConflict(text, gm) {
+function _tmDetectVitalConflict(text, gm, deathSubject) {
   try {
     if (!text || typeof text !== "string") return null;
     var full = text.length > _TM_VITAL_SCAN_CAP ? text.slice(0, _TM_VITAL_SCAN_CAP) : text;
@@ -167,6 +167,14 @@ function _tmDetectVitalConflict(text, gm) {
       if (!sent) continue;
       if (!_TM_VITAL_ANY_RE.test(sent) && !(prevDeathAssertion && _TM_ANAPHORA_ANY_RE.test(sent))) continue;
       var mentions = _tmVitalScanMentions(sent, gm);
+      if (si === 0 && deathSubject && (deathSubject.alive === false || deathSubject.dead === true) &&
+          Array.isArray(gm.chars) && gm.chars.indexOf(deathSubject) >= 0) {
+        var subjectStart = sent.indexOf('族人' + deathSubject.name + '去世') === 0 ? 2 :
+          sent.indexOf(deathSubject.name + '离世') === 0 ? 0 : -1;
+        if (subjectStart >= 0) mentions.forEach(function(mention) {
+          if (mention.pos === subjectStart && mention.name === deathSubject.name) mention.char = deathSubject;
+        });
+      }
       var sentHadDeath = false;
       // —— 并列主语预判：名A与/及/、名B（+…）+ 俱/皆/均 + 死/活词 → 组内每名同判（治「客氏与魏忠贤俱已伏诛」）——
       for (var gi = 0; gi < mentions.length;) {
@@ -402,7 +410,7 @@ var NpcMemorySystem = {
     if (meta && meta.characterRef) charName = GM.startContext && ch.id != null ? ch.id : ch.name;
     // 刀B·写闸：生死矛盾检测——AI 幻觉「X已伏诛」而本局 X 在世等，拒写（不落 _memory / _memoryArchiveFull /
     //   _impressions / _relationHistory / 不镜像），只落弱提示账 + console.warn 留痕。宁误放勿误杀。
-    var _vitalConflict = (typeof _tmDetectVitalConflict === "function") ? _tmDetectVitalConflict(event) : null;
+    var _vitalConflict = (typeof _tmDetectVitalConflict === "function") ? _tmDetectVitalConflict(event, GM, meta && meta.deathSubjectRef) : null;
     if (_vitalConflict) { _tmRecordVitalConflictHint(charName, _vitalConflict, event); return; }
     if (!ch._memory) ch._memory = [];
     if (!ch._memArchive) ch._memArchive = [];
@@ -535,7 +543,7 @@ var NpcMemorySystem = {
     // importance 稍衰减（非亲历者记忆稍浅）
     var mirroredImp = Math.max(0.5, (importance || 5) - (asParticipant ? 0 : 1));
     // 镜像 meta·标记 _noMirror 防止死循环
-    var mirroredMeta = Object.assign({}, meta || {}, { _noMirror: true, characterId: other.id });
+    var mirroredMeta = Object.assign({}, meta || {}, { _noMirror: true, characterId: other.id, characterRef: other });
     // 递归调用 remember·但关闭 mirror
     NpcMemorySystem.remember(otherName, mirroredEvent, mirroredEmotion, mirroredImp, originName, mirroredMeta);
   },

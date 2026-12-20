@@ -158,6 +158,34 @@ test('permit scope, real return deadline, and appointment binding cannot be borr
   assert.equal(expired.invite({ actorOfficeConstraint: { positionId: 'seat-0' } }).localActivity.meeting.actorJourneyStatus, 'meeting_office_constraint_identity_mismatch');
 });
 
+test('same-turn dismissal and real ordinary reappointment expires the old private leave', () => {
+  const c = world(), seat = c.GM.officeTree[0].positions[1];
+  seat.officeTenure.leave.requiresApproval = false;
+  assert.equal(c._offDismissCharacter(seat, 'a', { world: c.GM }).ok, true);
+  const first = c._offAppointCharacter(seat, 'a', { world: c.GM });
+  assert.equal(first.ok, true);
+  const now = c.TM.SimTime.now(c.GM);
+  const leave = c.office('requestLeave', c.a, { positionId: 'seat-0', destinationId: 'west',
+    startDay: now, latestReturnDay: now + 20, kind: 'private' });
+  assert.equal(leave.outcome, 'started', leave.reason);
+  const opts = { world: c.GM, actorId: 'a', positionId: 'seat-0', organizationId: 'court',
+    appointmentId: '', destinationId: 'west', returnLocationId: 'east', departureDay: now + 1, returnDay: now + 8 };
+  assert.equal(c.TM.OfficeTenure.privateTravelPermission(opts).ok, true, 'standing rule is effective during the original appointment');
+  const repeated = c._offAppointCharacter(seat, 'a', { world: c.GM });
+  assert.equal(repeated.alreadyAppointed, true);
+  assert.equal(c.TM.OfficeTenure.privateTravelPermission(opts).ok, true, 'idempotent record does not break permission');
+  assert.equal(c._offDismissCharacter(seat, 'a', { world: c.GM }).ok, true);
+  const second = c._offAppointCharacter(seat, 'a', { world: c.GM });
+  assert.equal(second.ok, true);
+  assert.equal(first.holder.appointedTurn, second.holder.appointedTurn);
+  assert.notEqual(first.holder._appointmentEpisode, second.holder._appointmentEpisode);
+  const linkedMeeting = c.TM.OfficeTenure.privateTravelPermission(opts);
+  const ordinary = c.office('beginLeave', c.a, { positionId: 'seat-0', leaveId: leave.leaveId });
+  assert.deepEqual([ordinary.outcome, linkedMeeting.ok], ['blocked', false]);
+  assert.equal(ordinary.reason, 'leave_appointment_changed');
+  assert.equal(linkedMeeting.reason, 'meeting_office_leave_required');
+});
+
 test('field assignment is not a private exemption, but a real private arrangement works', () => {
   const c = world({ mode: 'field' }); c.a._officeFieldDuty = true;
   let p = c.invite(); assert.equal(p.localActivity.meeting.actorJourneyStatus, 'meeting_office_leave_required');

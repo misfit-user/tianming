@@ -184,7 +184,8 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
   function renderCrumb() {
     const pending = items.filter((m) => m.group === 'urgent' || m.group === 'pending').length;
     crumbName.textContent = (prof.channels.find((c) => c.key === 'pi') || {}).title || prof.docket.name;
-    crumbNote.textContent = items.length ? `今日${num(items.length)}件 · 未批${num(pending)}件 · 第${num(cur + 1)}件` : '今日无';
+    const pendingNote = pending ? `未批${num(pending)}件` : '无待批';
+    crumbNote.textContent = items.length ? `今日${num(items.length)}件 · ${pendingNote} · 第${num(cur + 1)}件` : '今日无';
     back.querySelector('b').textContent = '回' + prof.desk;
   }
 

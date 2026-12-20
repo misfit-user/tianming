@@ -40,6 +40,17 @@ function _officePickerEdicts(text, political, appointments) {
   return text;
 }
 
+// 旧式诏令任命按姓名写回。查名会命中生者或故人，故同名一律不能自动授职。
+function _edictAmbiguousAppointmentName(name) {
+  var seen = false;
+  return (GM.chars || []).some(function(ch) {
+    if (!ch || ch.name !== name) return false;
+    if (seen) return true;
+    seen = true;
+    return false;
+  });
+}
+
 function extractEdictActions(edictText, political) {
   if (!edictText || edictText.length < 4) return { appointments: [], dismissals: [], deaths: [], rewards: [], armyBuilds: [], payArrears: [], pardons: [] };
   var actions = { appointments: [], dismissals: [], deaths: [], rewards: [], armyBuilds: [], payArrears: [], pardons: [] };
@@ -92,11 +103,36 @@ function extractEdictActions(edictText, political) {
   // 动词：任/命/擢/拜/召/授/令/起用/起复/加/封/册/迁/进/升/改任/转/除
   var appointVerbs = '(?:任命|擢升|擢任|擢拜|改任|起用|起复|授任|着任|特命|特授|授|命|令|擢|拜|召|迁|进|升|加|封|册封|册立|加封|除授|除|转)';
   var appointLinks = '(?:为|任|出任|担任|兼任|兼|领|主|掌|督|统|行|权|摄)';
+  var namedOrder = new RegExp('(' + appointVerbs + ')([\\u4e00-\\u9fa5]{2,6}?)' + appointLinks + '([\\u4e00-\\u9fa5]{2,14})', 'g');
+  var titledOrderLink = /^(改任|调任|迁任|转任|出任|担任|就任|加兼|兼任|兼职|兼领|兼署|兼管|兼摄|为|任|兼|领|主|掌|督|统|行|权|摄)([\u4e00-\u9fa5]{2,14})/;
+
+  // 非贪婪兜底可能把现职中的「督/掌」截成任命连接词。仅凭现职和姓名连续命中纠正。
+  function _splitTitledAppointee(text, nameLength) {
+    var best = null;
+    (GM.chars || []).forEach(function(ch) {
+      if (!ch || !ch.name || ch.alive === false) return;
+      var titles = String(ch.officialTitle || '').split(/[·、，,；;\s]+/)
+        .concat(ch.officialTitles || [], ch.concurrentTitles || []);
+      titles.forEach(function(title) {
+        title = String(title || '').replace(/^兼(?:任)?/, '');
+        if (title.length <= nameLength || !text.startsWith(title)) return;
+        var tail = text.slice(title.length);
+        [ch.name, ch.zi, ch.haoName, ch.milkName].concat(ch.aliases || []).forEach(function(name) {
+          if (!name || name.length < 2 || !tail.startsWith(name)) return;
+          var length = title.length + name.length;
+          if (!best || length > best.length) best = { ch: ch, length: length, ambiguous: false };
+          else if (length === best.length && best.ch !== ch) best.ambiguous = true;
+        });
+      });
+    });
+    return best;
+  }
+
   var appointPatterns = [
     // 兼任/加兼：命 X 以旧职加兼新职 / X 兼任新职
     new RegExp('(?:命|令|着|使|诏)?([\\u4e00-\\u9fa5]{2,6}?)(?:以[\\u4e00-\\u9fa5]{2,14})?(?:加兼|兼任|兼职|兼领|兼署|兼管|兼摄|兼)([\\u4e00-\\u9fa5]{2,14})', 'g'),
     // V + 名 + 连接词 + 职
-    new RegExp(appointVerbs + '([\\u4e00-\\u9fa5]{2,6}?)' + appointLinks + '([\\u4e00-\\u9fa5]{2,14})', 'g'),
+    namedOrder,
     // 着/令 + 名 + 职（无连接词·如"着韩爌内阁首辅"）
     new RegExp('(?:着|令|使)([\\u4e00-\\u9fa5]{2,6}?)((?:内阁|翰林|都察|五军|六部|中书|礼部|户部|吏部|兵部|刑部|工部|司礼|锦衣|光禄|太仆|鸿胪|国子)[\\u4e00-\\u9fa5]{2,12})', 'g'),
     // 名 + 连接词 + 职（"韩爌出任首辅"）
@@ -106,8 +142,9 @@ function extractEdictActions(edictText, political) {
   appointPatterns.forEach(function(pat) {
     var m;
     while ((m = pat.exec(appointText)) !== null) {
-      var rawName = m[1].replace(/[，。、的]/g, '');
-      var rawPos = m[2].replace(/[，。、]/g, '');
+      var named = pat === namedOrder, rawMatch = m[0];
+      var rawName = m[named ? 2 : 1].replace(/[，。、的]/g, '');
+      var rawPos = m[named ? 3 : 2].replace(/[，。、]/g, '');
       // 已知名字匹配 — 若原 regex 截长了·取最末的已知名
       var char = rawName;
       if (knownChars.length) {
@@ -117,9 +154,26 @@ function extractEdictActions(edictText, political) {
         }
         if (best) char = knownMap[best]; // 字号→主名
       }
+      if (named && !knownMap[rawName]) {
+        var start = m.index + m[1].length;
+        var titled = _splitTitledAppointee(appointText.slice(start), m[2].length);
+        if (titled) {
+          var suffix = titledOrderLink.exec(appointText.slice(start + titled.length));
+          if (!suffix || titled.ambiguous) continue;
+          if (typeof findCharByName === 'function' && findCharByName(titled.ch.name) !== titled.ch) continue;
+          // 「督办赈务」等是交办；弱连接词只有确切的新职才能表示任命。
+          if (/^[领主掌督统行权摄]$/.test(suffix[1]) && knownPosts.indexOf(suffix[2]) < 0 &&
+              !depts.some(function(d) { return suffix[2].startsWith(d) && knownPosts.indexOf(suffix[2].slice(d.length)) >= 0; })) continue;
+          char = titled.ch.name;
+          rawPos = suffix[2];
+          rawMatch = m[1] + char + suffix[0];
+          pat.lastIndex = Math.max(pat.lastIndex, start + titled.length + suffix[0].length);
+        }
+      }
       // 已知职位匹配
       var pos = _findKnownPosition(rawPos);
-      if (char.length < 2 || pos.length < 2) continue;
+      // 全部匹配式共用，同一句不能由兼任/出任等另一匹配式补回同名者。
+      if (char.length < 2 || pos.length < 2 || _edictAmbiguousAppointmentName(char)) continue;
       var dept = depts.find(function(d){ return rawPos.indexOf(d) === 0 && (pos.indexOf(d) === 0 || rawPos.indexOf(pos) === d.length); });
       var key = char + '→' + (dept || '') + '/' + pos;
       if (_appointSet[key]) continue;
@@ -128,8 +182,8 @@ function extractEdictActions(edictText, political) {
         character: char,
         position: pos, dept:dept,
         concurrent: (typeof _offIsConcurrentAppointment === 'function')
-          ? _offIsConcurrentAppointment({ raw: m[0] }, m[0])
-          : /兼任|兼职|加兼|兼领|兼署|兼管|兼摄/.test(m[0])
+          ? _offIsConcurrentAppointment({ raw: rawMatch }, rawMatch)
+          : /兼任|兼职|加兼|兼领|兼署|兼管|兼摄/.test(rawMatch)
       });
     }
   });
@@ -584,6 +638,10 @@ function applyEdictActions(actions) {
   }
   actions.appointments = actions.appointments.filter(function(a) {
     if (!a || a.source === 'office-tree') return false;
+    if (_edictAmbiguousAppointmentName(a.character)) {
+      officeFailure('edict_appointment', a.character, a.character + '有同名者，未能确定任命对象，未更改任职。');
+      return false;
+    }
     var result = {}, hit = _findPositionInOfficeTree(a.position, a.dept, result);
     if (result.ambiguous || (a.dept && !hit)) {
       officeFailure('edict_appointment', a.character, a.character + '所授“' + (a.dept || '') + a.position + '”未能唯一确定官署与职位，未更改任职。');

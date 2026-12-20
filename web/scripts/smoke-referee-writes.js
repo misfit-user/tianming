@@ -401,16 +401,14 @@ function conclude(w) {
     need(yuan.alive === true && !yuan.dead && yuan.officialTitle === '蓟辽督师', '人原样');
     need(c.GM.officeTree[0].positions[1].actualHolders.some((h) => h && h.characterId === 'c-ycw'), '席位原样');
     need(!(c.GM._epitaphs || []).some((e) => JSON.stringify(e).indexOf('袁崇焕') >= 0), '没留墓志铭');
-    // 死亡落账认人和写口对不上（人没真死）：也整笔回滚
+    // 死亡落账未成功（人没真死）：也整笔回滚；写口不再依赖模糊姓名查询。
     delete c.GameEventBus;
-    const find = c._fuzzyFindChar;
-    c._fuzzyFindChar = () => null;
-    c.findCharByName = () => null;
+    const landDeath = c.applyOneDeath;
+    c.applyOneDeath = () => {};
     const lost = d.call({ who: '袁崇焕', kind: '死', cause: '被斩' });
     need(!lost.ok && lost.reason === '落账没收，整笔没落：死亡落账没有落下', lost.reason);
     need(person(c, '袁崇焕').alive === true && !(c.GM._epitaphs || []).some((e) => JSON.stringify(e).indexOf('袁崇焕') >= 0), '认人对不上：墓志铭也回滚了');
-    c._fuzzyFindChar = find;
-    delete c.findCharByName;
+    c.applyOneDeath = landDeath;
     need(d.w.book.size() === 0, '账簿不记');
     need(d.call({ who: '袁崇焕', kind: '死', cause: '被斩' }).changed === true, '修好了就落');
   });

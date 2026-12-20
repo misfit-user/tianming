@@ -203,4 +203,33 @@ assert(Array.isArray(reformers.agenda_history), 'party goal result should write 
 assert(reformers.agenda_history.some(h => h && h.source === 'tinyi-party-goal' && h.goalText === 'salt reform' && h.sealStatus === 'issued'), 'agenda_history should record tinyi party-goal outcome');
 assert(reformers.lastTinyiGoalOutcome && reformers.lastTinyiGoalOutcome.sealStatus === 'issued', 'party should keep last tinyi goal outcome snapshot');
 
+
+// Exact symptom: typed template fragments were cut before localization, in the
+// same producer and option formatter used by the 议前预审 pending menu.
+const classInputs = [
+  ['士大夫', '整饬地方吏治并审理原牍·受邀御史请清查诸处簿册细项·clean administration and punish corrupt brokers', /整饬吏治/],
+  ['自耕农', '蠲免陕西加派并速发赈粮，勿使饥民与欠饷边卒合流·relieve local exactions before revolt spreads', /减免地方苛征/],
+  ['军户', '先补关宁、延绥欠饷三月，明发饷期以安军心·pay military wage arrears', /清偿军饷拖欠/],
+  ['商人', '核对 East India Company 与本地商路', /East India Company/]
+];
+sandbox.GM.turn += 4;
+sandbox.GM.classes = classInputs.map(([name,demands]) => ({name,demands,satisfaction:31,representativeNpcs:['Merchant Voice']}));
+sandbox._ty3_phase15_scanAndSpawnTopics();
+for (const [name, source, expected] of classInputs) {
+  const item = sandbox.GM._pendingTinyiTopics.find(t=>t.className===name && t.sourceType==='class_pressure');
+  assert(item && item.demandText===source.slice(0,42), name+' preserves the original matching key');
+  assert(expected.test(item.topicDisplay), name+' localizes before clipping: '+item.topicDisplay);
+  assert(!/clean administ|relieve local exac|military wage arr/i.test(sandbox._ty3_topicDisplayText(item,50)), name+' cannot leak an untranslated template into pending options');
+}
+const saved = [
+  ['民情·士大夫·clean administ·请付', /整饬吏治/],
+  ['民情·自耕农·relieve local exac·请付', /减免地方苛征/],
+  ['民情·军户·给付 military wage arr·请付', /清偿军饷拖欠/],
+  ['民情·商人·核对 East India Company·请付', /East India Company/]
+];
+for (const [topicDisplay,expected] of saved) {
+  assert(expected.test(sandbox._ty3_topicDisplayText({sourceType:'class_pressure',topicDisplay})), 'legacy display: '+topicDisplay);
+}
+assert(sandbox._ty3_topicDisplayText({sourceType:'other',topic:'史料·Clean Administration League'}).includes('Clean Administration League'));
+
 console.log('[smoke-tinyi-party-class-agenda] PASS party/class agenda tinyi loop');

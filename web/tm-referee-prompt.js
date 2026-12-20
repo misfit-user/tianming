@@ -438,6 +438,10 @@
       var scale = cw.scale && cw.scale.scale ? cw.scale.scale : 'full';
       var scaleLabel = scale === 'light' ? '短跨度轻推' : scale === 'medium' ? '中段推演' : '整月/跨月全推';
       sections.push('【本期时段】第 ' + turn + ' 回合 · 即时时钟窗口（第 ' + (cw.fromDay || 0) + ' 日 → 第 ' + (cw.toDay || 0) + ' 日，实经 ' + (cw.elapsedDays || 0) + ' 日，尺度：' + scaleLabel + '）。');
+    } else if (opts.turnWindow && Number.isFinite(opts.turnWindow.fromDay) && Number.isFinite(opts.turnWindow.toDay) &&
+               opts.turnWindow.toDay >= opts.turnWindow.fromDay) {
+      sections.push('【本期时段】第 ' + turn + ' 回合 · 传统回合（第 ' + opts.turnWindow.fromDay +
+        ' 日 → 第 ' + opts.turnWindow.toDay + ' 日）。本期既成事实只能发生在这一时段，之后只作计划或预期。');
     } else {
       sections.push('【本期时段】第 ' + turn + ' 回合（传统回合推演）。');
     }

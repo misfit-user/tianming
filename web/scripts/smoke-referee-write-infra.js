@@ -250,6 +250,64 @@ function makeDirect(c) {
     assert.match(touchReview.reason, /待决弹章/);
   });
 
+  await test('改判实报旧日及新日，不把旧日读成刚写下的新日', () => {
+    const c = loadWorld();
+    const d = makeDirect(c);
+    const made = d.call('timeline', { action: 'schedule', id: 'road-due', afterDays: 7, title: '军粮转送' });
+    assert.equal(made.ok, true, made.reason);
+    d.show('timeline:road-due');
+    const changed = d.call('timeline', { action: 'reschedule', id: 'road-due', afterDays: 12 });
+    assert.equal(changed.ok, true, changed.reason);
+    assert.match(changed.text, /第 97 日 → 第 102 日/);
+    const receipts = d.w.book.of('m1');
+    assert.equal(receipts[receipts.length - 1].oldDay, 97);
+    assert.equal(receipts[receipts.length - 1].day, 102);
+  });
+
+  await test('改判按路程计算后的实际日期受上限约束，拒绝只影响本笔', () => {
+    const c = loadWorld();
+    const d = makeDirect(c);
+    assert.equal(d.call('timeline', { action: 'schedule', id: 'too-far', afterDays: 7, title: '跨境转送' }).ok, true);
+    c.TM.MapRouteDays.planRoute = () => ({ status: 'reachable', km: 3500 });
+    d.show('timeline:too-far');
+    const rejected = d.call('timeline', {
+      action: 'reschedule', id: 'too-far', afterDays: 2, title: '不应换标题',
+      fromRegion: '西川州', toRegion: '东海州'
+    });
+    assert.equal(rejected.ok, false);
+    assert.match(rejected.reason, /排演期上限/);
+    const pending = c.TM.Timeline.listPending(c.GM);
+    assert.equal(pending[0].day, 97);
+    assert.equal(pending[0].title, '跨境转送');
+    assert.equal(c.GM._unappliedChanges.length, 0);
+    assert.equal(d.call('timeline', { action: 'schedule', id: 'nearby', afterDays: 3, title: '近地转送' }).ok, true);
+  });
+
+  await test('裁判改记事不擦除旧排期的已登记动作，原动作到期只执行一次', () => {
+    const c = loadWorld();
+    const d = makeDirect(c);
+    const oldAction = { fiscal_adjustments: [{ target: 'guoku', kind: 'expense', amount: 100 }] };
+    assert.equal(c.TM.Timeline.schedule(c.GM, {
+      id: 'legacy-pay', day: 97, kind: 'due', title: '旧档赈济',
+      payload: { aiChanges: oldAction, eventText: '旧记事' }
+    }).ok, true);
+    d.show('timeline:legacy-pay');
+    const changed = d.call('timeline', {
+      action: 'reschedule', id: 'legacy-pay', eventText: '赈济另行核验之后照发'
+    });
+    assert.equal(changed.ok, true, changed.reason);
+    const entry = c.TM.Timeline.listPending(c.GM)[0];
+    assert.deepEqual(plain(entry.payload.aiChanges), oldAction);
+    assert.equal(entry.payload.eventText, '赈济另行核验之后照发');
+    const calls = [];
+    c.applyAITurnChanges = (changes) => { calls.push(plain(changes)); return { ok: true }; };
+    const settled = c.TM.Timeline.advanceToDay(c.GM, 97);
+    assert.equal(settled.executed.length, 1);
+    assert.deepEqual(calls, [oldAction]);
+    assert.equal(c.TM.Timeline.advanceToDay(c.GM, 97).executed.length, 0);
+    assert.equal(calls.length, 1);
+  });
+
   await test('发消息（message）：三层知情隔离、暗事禁无源造谣、死人不可发端、同源去重', async () => {
     const c = loadWorld();
     const d = makeDirect(c);

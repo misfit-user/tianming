@@ -34,7 +34,13 @@ const card = (c) => ({ name: c.name, title: c.officialTitle || c.title || '', po
 export function roster() {
   const g = G();
   try { if (fn('_wdPrepareAudienceRenderState')) w._wdPrepareAudienceRenderState(); } catch (_e) { /* 清洗失败不碍列名 */ }
-  const pending = (g._pendingAudiences || []).filter((q) => q && q.name).map((q) => ({ qid: q._qid || '', name: q.name, reason: String(q.reason || ''), envoy: !!q.isEnvoy, faction: q.fromFaction || '' }));
+  const pending = (g._pendingAudiences || []).filter((q) => q && q.name).flatMap((q) => {
+    const native=w.TM?.FactionDiplomacy?.nativeAudience?.(q,g);
+    const paper=native?w.TM.FactionDiplomacy.audienceDocument(q,g):null;
+    if(native&&!paper)return [];
+    return [{ qid: q._qid || '', name: q.name, reason: paper?.reason || String(q.reason || ''),
+      envoy: !!q.isEnvoy, faction: paper?.fromName || q.fromFaction || '' }];
+  });
   const people = (g.chars || []).filter((c) => c && sideOf(c));
   const here = people.filter(atCourt);
   const away = people.filter((c) => !atCourt(c));
@@ -155,8 +161,8 @@ export function openSeeking(name) {
 // 阶下待见：使节等（内核为使节临时立人）
 export function openQueue(qid) {
   const q = (G()._pendingAudiences || []).find((x) => x && x._qid === qid);
-  own(() => call('_wdOpenAudienceQueue', qid));
-  return q ? opened(q.name) : false;
+  const accepted = own(() => call('_wdOpenAudienceQueue', qid));
+  return q && (!w.TM?.FactionDiplomacy?.nativeAudience?.(q,G()) || accepted === true) ? opened(q.name) : false;
 }
 
 // 问对诸式之名：两式可选；策对（cedui）由科举改制、恩科、书院等处径开
@@ -168,6 +174,7 @@ export function session() {
   if (!name) return null;
   const c = findChar(name) || {};
   const st = (g._wdState || {})[name] || {};
+  const diplomaticSelection = c._nativeDiplomaticAudience?w._wdBoundDiplomaticAudience?.(c)?.lease:null;
   let counterable = false;
   try {
     const N = w.TM && w.TM.Negotiation;
@@ -180,7 +187,8 @@ export function session() {
     name, mode: w._wenduiMode || 'formal', modeName: MODE_NAME[w._wenduiMode] || MODE_NAME.formal,
     title: c.officialTitle || c.title || '', portrait: c.portrait || '', loyalty: Math.round(Number(c.loyalty) || 50),
     emotion: st.emotion || 3, turns: st.turns || 0, ceremony: !!$('wd-ceremony'), screened: !!w._wdScreened, sending: !!w._wenduiSending,
-    envoy: !!(c._envoy || c.fromFaction), faction: c.fromFaction || c.faction || '', mission: c.envoyMission || '', counterable,
+    envoy: !!(c._envoy || c.fromFaction), envoyActionable:!c._nativeDiplomaticAudience||!!diplomaticSelection, diplomaticSelection,
+    faction: c.fromFaction || c.faction || '', mission: c._nativeDiplomaticAudience&&!diplomaticSelection?'':c.envoyMission || '', counterable,
     topics: [...document.querySelectorAll('#wd-topics button')].map((b) => b.textContent.trim()).filter(Boolean),
     recap: recap.replace(/^上次问对要点：/, ''), greeting: greetingIn(chat), opening: openingIn(chat),
     confronters: Array.isArray(w._wdConfronters) ? w._wdConfronters.slice() : [],
@@ -241,8 +249,8 @@ export const reward = (type) => call('_wdDoReward', type);
 export const punish = (type) => call('_wdDoPunish', type);
 export const adopt = () => call('_wdAdoptCounsel');
 export const excerpt = () => call('_wdAddToEdict');           // 读页面上的划选
-export const envoy = (kind) => call('_wdEnvoyDecision', kind);
-export const counter = () => call('_wdEnvoyCounter');          // 回价：内核自开一卷（老通用弹窗，经兜底挪进新前端）
+export const envoy = (kind, selection) => call('_wdEnvoyDecision', kind, selection);
+export const counter = (selection) => call('_wdEnvoyCounter', selection);          // 回价：内核自开一卷（老通用弹窗，经兜底挪进新前端）
 // 面谕差遣：内核读 #wd-order-task 与 #wd-order-deadline，临时补两个隐形的
 export function order(task, deadline = 3) {
   const made = [];

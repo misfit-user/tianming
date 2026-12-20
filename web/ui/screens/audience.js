@@ -156,10 +156,11 @@ export function createAudience({ root, study, game, profile, onClose, onLetter, 
       btn(t.reward, () => openPick(t.reward, A.REWARDS, (k) => A.reward(k))),
       btn(t.punish, () => openPick(t.punish, A.PUNISHES, (k) => A.punish(k), true))
     ];
-    if (s.envoy) {
-      list.push(btn(t.envoy.accept, run(() => A.envoy('accept')), '.go'), btn(t.envoy.reject, run(() => A.envoy('reject'))), btn(t.envoy.temporize, run(() => A.envoy('temporize'))));
-      if (s.counterable) list.push(btn(t.envoy.counter, run(() => A.counter())));
-    } else {
+    if (s.envoy && s.envoyActionable!==false) {
+      const selection=s.diplomaticSelection;
+      list.push(btn(t.envoy.accept, run(() => A.envoy('accept',selection)), '.go'), btn(t.envoy.reject, run(() => A.envoy('reject',selection))), btn(t.envoy.temporize, run(() => A.envoy('temporize',selection))));
+      if (s.counterable) list.push(btn(t.envoy.counter, run(() => A.counter(selection))));
+    } else if (!s.envoy) {
       list.push(btn(t.adopt, run(() => A.adopt())));
     }
     replaceChildren(acts, list);

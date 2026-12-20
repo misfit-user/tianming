@@ -1619,12 +1619,19 @@ async function nativeDiplomaticArrival(c,mode,read,unexpected){
  const sent=D.recordProposals(org('fb'),[{type:'nonaggression',toFactionId:'fa',recipientId:'player',terms}],g.turn,
    {binding:B.bind(org('fb'),author().id,{actingPositionId:'external-seat',sourceId:'authored-native-diplomatic-letter'})});
  assert.equal(sent.recorded,1,JSON.stringify(sent));const id=sent.results[0].proposalId;
+ const playingAudience=mode.includes('-audience'),alternate='第二件正式文书，约定先互通来函，条目另议。';
+ let second;
+ if(playingAudience){
+   const x=D.recordProposals(org('fb'),[{type:'nonaggression',toFactionId:'fa',recipientId:'player',terms:alternate}],
+     g.turn,{binding:B.bind(org('fb'),author().id,{actingPositionId:'external-seat',sourceId:'other-original-native-diplomatic-letter'})});
+   assert.equal(x.recorded,1,JSON.stringify(x));second=x.results[0].proposalId;
+ }
  const p=()=>D.get(id),m=()=>p().messages[0],due=()=>p().knownState?.player;
  const rows=()=>c.GM._pendingAudiences?.filter(x=>x._diplomacyMessageId===m().id)||[];
  const treaty=()=>c.GM.treaties?.find(t=>t.proposalId===id);
  assert.equal(p().status,'in_transit');assert.equal(m().deliveryTurn,2);assert.equal(m().deliveredTurn,null);
  assert.equal(m().toId,'player');assert(!due()&&!rows().length&&!treaty());
- const copied=mode.endsWith('-copied'),revoked=mode.endsWith('-recipient-left');
+ const copied=mode.endsWith('-copied'),revoked=!playingAudience&&mode.endsWith('-recipient-left');
  assert(p()._nativeFirstDiplomaticProposal?.message===m().id,'the genuine original source registers only the actual named dispatch');
  if(copied){
    assert(await c.SaveManager.saveToSlot(0,'原外交文书在途'));
@@ -1684,8 +1691,59 @@ async function nativeDiplomaticArrival(c,mode,read,unexpected){
  assert(await c.SaveManager.loadFromSlot(0));
  assert.equal(m().id,message);assert.equal(m().deliveredTurn,2);assert.equal(rows().length,1);assert(!treaty());
  // Same NewUI pending list, not a synthetic view of the delivery queue.
- const list=vm.runInContext('(function(bus){'+src('ui/adapter/audience.js')+';return roster();})',c)({on:no,emit:no}).pending;
+ const A=vm.runInContext('(function(bus){'+src('ui/adapter/audience.js')+';return {roster,openQueue,session,envoy};})',c)({on:no,emit:no});
+ const list=A.roster().pending;
  assert(list.some(row=>row.reason.includes(terms)&&row.envoy&&row.faction==='乙方'));
+ if(playingAudience){
+   const secondRow=()=>c.GM._pendingAudiences?.find(q=>q._factionProposalId===second);
+   const own=()=>rows()[0],other=()=>D.get(second),q0=own()._qid,q1=secondRow()._qid;
+   assert(q0&&q1&&q0!==q1&&own().name===secondRow().name);
+   const actualOpen=c.document.body.appendChild.bind(c.document.body),byId=c.document.getElementById.bind(c.document);
+   const originals=new Map();
+   c.document.body.appendChild=el=>{
+     if(el.id==='wendui-modal'){
+       originals.set(el.id,el);
+       const remove=el.remove?.bind(el);
+       el.remove=()=>{originals.delete(el.id);remove?.();};
+     }
+     return actualOpen(el);
+   };
+   c.document.getElementById=id=>originals.get(id)||byId(id);
+   c.MutationObserver=class {observe(){} disconnect(){}};
+   current()._energy=0;
+   assert.equal(A.openQueue(q0),false,'real insufficient energy prevents the actual audience from opening');
+   assert.equal(own()?._qid,q0,'opening without enough energy must not destroy the real delivered original');
+   assert.equal(secondRow()?._qid,q1);assert(!treaty()&&p().decisions.length===1);
+   current()._energy=80;
+   assert(A.openQueue(q0),'real audience opens after restoring the ordinary energy point balance');
+   assert(A.session()?.mission.includes(terms)&&!A.session()?.mission.includes(alternate));
+   const oldButton=A.session().diplomaticSelection;assert(oldButton);
+   assert.equal(A.openQueue(q1),false,'same envoy must exit the selected paper before opening a different original');
+   assert(A.session()?.mission.includes(terms)&&!A.session()?.mission.includes(alternate));
+   c.closeWenduiModal();
+   assert.equal(own()?._qid,q0,'leaving without a decision must preserve precisely this original');
+   assert.equal(secondRow()?._qid,q1,'leaving must not erase the other authoritatively delivered same-name envoy');
+   assert(A.openQueue(q1));A.envoy('accept',oldButton);
+   assert(!treaty()&&other().decisions.length===1,'real old NewUI button scope must not sign a different active original');
+   c.closeWenduiModal();
+   assert(A.openQueue(q0));
+   if(mode.endsWith('-recipient-left')){
+     const a=c.TM.OfficeHolderState.position(current(),{organizationId:'fa',positionId:'local-seat'});
+     a.pos.enabled=false;A.envoy('accept');
+     assert.equal(A.session()?.mission,'','a seat no longer entitled cannot continue reading the original mission');
+     assert(!treaty());assert.equal(p().decisions.length,1);
+     assert.equal(own()?._qid,q0);assert.equal(secondRow()?._qid,q1);
+     return console.log('PASS a stale original diplomatic decision cannot sign after actual office is lost');
+   }
+   A.envoy('accept');assert(treaty(),'actual existing envoy action records the authorized bilateral signature');
+   assert.equal(p().decisions.length,2);assert.equal(other().decisions.length,1);
+   assert.equal(own(),undefined);assert.equal(secondRow()?._qid,q1);
+   assert.equal(current().treaties.filter(t=>t.proposalId===id).length,1);
+   A.envoy('accept');
+   assert.equal(current().treaties.filter(t=>t.proposalId===id).length,1);
+   assert.equal(unexpected(),0);
+   return console.log('PASS real NewUI keeps undecided documents and signs exactly the selected original once');
+ }
  assert((await K.stepDay(current(),{silent:true,hasKey:false})).ok);
  assert.equal(rows().length,1);assert.equal(p().decisions.length,1);assert(!treaty());assert.equal(unexpected(),0);
  assert((await read())[1].gameState.GM.facs.some(f=>f._incomingProposals?.some(p=>p.id===id)));

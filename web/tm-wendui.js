@@ -20,6 +20,15 @@ var _wenduiSending = false;
 // 异步问对写回代际：每次真正打开目标时递增；承诺抽取 await 后必须仍属于同一局/回合/会话/目标。
 var _wdSessionEpoch = 0;
 var _wdTargetEpoch = 0;
+var _wdDiplomaticAudience = null;
+function _wdBoundDiplomaticAudience(ch){
+  var a=_wdDiplomaticAudience;
+  if(!a||a.world!==GM||a.generation!==(window._tmLoadGen||0)||a.session!==_wdSessionEpoch||
+     a.target!==_wdTargetEpoch||a.character!==ch||GM.wenduiTarget!==ch?.name)return null;
+  var document=TM.FactionDiplomacy?.audienceDocument?.(a.queue,GM);
+  return document?.canRespond&&document.id===a.document.id&&document.message===a.document.message&&
+    document.version===a.document.version?{queue:a.queue,document:document,session:a.session,world:a.world,lease:a}:null;
+}
 
 function _wdFactionValues(src) {
   var out = [];
@@ -491,7 +500,7 @@ function openWenduiModal(name, mode, prefillMsg) {
     + '<button class="bt bsm" style="color:var(--celadon-400);" onclick="_wdReward()" title="\u5F53\u573A\u8D4F\u8D50">\u8D4F</button>'
     + '<button class="bt bsm" style="color:var(--vermillion-400);" onclick="_wdPunish()" title="\u5F53\u573A\u5904\u7F5A">\u7F5A</button>'
     + ((ch && !ch._envoy && !ch.fromFaction) ? '<button class="bt bsm" style="color:var(--gold-400);" onclick="_wdAdoptCounsel()" title="\u5609\u7EB3\u5176\u8A00\u00B7\u660E\u541B\u7EB3\u8C0F\uFF08\u7687\u5A01+\u00B7\u8FDB\u8A00\u8005\u77E5\u9047\u00B7\u5165\u8D77\u5C45\u6CE8\u5F85\u529E\uFF09">\u7EB3\u8C0F</button>' : '')
-    + ((ch && (ch._envoy || ch.fromFaction)) ? ('<button class="bt bsm" style="color:var(--gold-400);" onclick="_wdEnvoyDecision(\'accept\')" title="\u51C6\u5176\u6240\u8BF7\u00B7\u6539\u5584\u90A6\u4EA4\uFF08\u6309\u4F7F\u547D\u5B9A\u6548\u679C\u00B7\u548C\u4EB2/\u8BF7\u548C/\u7ED3\u76DF/\u7EB3\u8D21\uFF09">\u51C6\u594F</button>'
+    + ((ch && (ch._envoy || ch.fromFaction) && !ch._diplomacyReadOnly) ? ('<button class="bt bsm" style="color:var(--gold-400);" onclick="_wdEnvoyDecision(\'accept\')" title="\u51C6\u5176\u6240\u8BF7\u00B7\u6539\u5584\u90A6\u4EA4\uFF08\u6309\u4F7F\u547D\u5B9A\u6548\u679C\u00B7\u548C\u4EB2/\u8BF7\u548C/\u7ED3\u76DF/\u7EB3\u8D21\uFF09">\u51C6\u594F</button>'
         + '<button class="bt bsm" style="color:var(--vermillion-400);" onclick="_wdEnvoyDecision(\'reject\')" title="\u9A73\u5176\u6240\u8BF7\u00B7\u90A6\u4EA4\u8F6C\u51B7\u6216\u751F\u8FB9\u8845\uFF08\u7D22\u8D21\u53EF\u65A5\u9000\u7ACB\u5A01\uFF09">\u9A73\u56DE</button>'
         + '<button class="bt bsm" onclick="_wdEnvoyDecision(\'temporize\')" title="\u7F81\u7E3B\u6577\u884D\u00B7\u4E0D\u5373\u5B9A\u593A\u00B7\u5C0F\u635F\u90A6\u4EA4\u4EE5\u6362\u65F6\u95F4">\u7F81\u7E3B</button>'
         + (_ngCounterable ? '<button class="bt bsm" style="color:var(--celadon-400);" onclick="_wdEnvoyCounter()" title="\u56DE\u4EF7\u7EED\u8C08\u00B7\u9012\u8FD8\u4EF7\u6761\u6B3E\uFF08\u53EF\u9009\u52A0\u94F6\uFF09\u00B7\u4FDF\u5176\u56DE\u97F3">\u56DE\u4EF7</button>' : '')) : '')
@@ -848,23 +857,29 @@ var _WD_ENVOY_EFFECTS = {
   },
   temporize: { _default: { rel: -4, desc: '羁縻敷衍·未即定夺' } }
 };
-function _wdEnvoyDecision(kind) {
+function _wdEnvoyDecision(kind, selection) {
   var name = GM.wenduiTarget; if (!name) return;
   var ch = (typeof findCharByName === 'function') ? findCharByName(name) : null;
   if (!ch || !(ch._envoy || ch.fromFaction)) { if (typeof toast === 'function') toast('此人非外藩使节'); return; }
   var fac = ch.fromFaction || ch.faction || '';
   var itype = ch.interactionType || '';
   var playerFac = (typeof P !== 'undefined' && (P.playerFactionName || (P.playerInfo && P.playerInfo.factionName))) || GM.playerFactionName || GM.playerFaction || '本朝';
+  if(selection&&!ch._nativeDiplomaticAudience)return;
   var L = ({ accept: '准奏', reject: '驳回', temporize: '羁縻' })[kind] || kind;
   // 批己·谈判会话专线：议和(peace)据当前台面 offer 走边患子系统结算·不走下方通用邦交效果表（民变招抚会话 11-21 随旧演绎层删）
   if(ch._factionProposalId) {
-    var dip=window.TM&&TM.FactionDiplomacy;
-    var receipt=dip&&dip.recordPlayerResponse({id:ch._fromFactionId,name:fac},{id:ch._factionProposalId,proposalVersion:ch._proposalVersion,outcome:({accept:'accepted',reject:'rejected',temporize:'temporized'})[kind]});
+    var dip=window.TM&&TM.FactionDiplomacy,bound=_wdBoundDiplomaticAudience(ch);
+    if(ch._nativeDiplomaticAudience&&(!bound||selection&&bound.lease!==selection)){toast('原外交文书已变，或本席不能答复。请核对待见中的原件。');return;}
+    var receipt=dip&&dip.recordPlayerResponse({id:ch._fromFactionId,name:fac},{id:ch._factionProposalId,
+      proposalVersion:ch._proposalVersion,audience:bound?.queue,outcome:({accept:'accepted',reject:'rejected',temporize:'temporized'})[kind]});
     if(!receipt||['completed','submitted','waiting'].indexOf(receipt.outcome)<0){if(typeof toast==='function')toast(receipt&&receipt.reason||'外交事项尚不能办理');return;}
+    if(bound)_wdRemovePendingAudience(bound.queue);
     ch._pendingEnvoyDisposition=kind;
     if(typeof toast==='function')toast(receipt.reason);
     if(ch._negotiationId&&TM.Negotiation&&kind!=='temporize')TM.Negotiation.resolve(ch._negotiationId,kind==='accept'?'accepted':'rejected');
-    if(typeof closeWenduiModal==='function')setTimeout(closeWenduiModal,600);
+    if(typeof closeWenduiModal==='function')setTimeout(function(){
+      if(!bound||GM===bound.world&&_wdSessionEpoch===bound.session&&GM.wenduiTarget===name)closeWenduiModal();
+    },600);
     return;
   }
   var _ng = (ch._negotiationId != null && typeof window !== 'undefined' && window.TM && window.TM.Negotiation && window.TM.Negotiation.get) ? window.TM.Negotiation.get(ch._negotiationId) : null;
@@ -946,7 +961,7 @@ function _wdSettleNegotiation(kind, ch, fac, ng, playerFac) {
   if (typeof closeWenduiModal === 'function') setTimeout(closeWenduiModal, 600);
 }
 // 批己·回价续谈：递还价条款(+可选加银)→playerCounter·势力提议另回写「还价」供其 decideFor 续演
-function _wdEnvoyCounter() {
+function _wdEnvoyCounter(selection) {
   var name = GM.wenduiTarget; if (!name) return;
   var ch = (typeof findCharByName === 'function') ? findCharByName(name) : null;
   if (!ch || ch._negotiationId == null) { if (typeof toast === 'function') toast('此使无可续谈之议'); return; }
@@ -959,6 +974,9 @@ function _wdEnvoyCounter() {
     + '<textarea id="wd-ng-counter-terms" rows="3" maxlength="12000" placeholder="完整还价条款" style="width:100%;"></textarea>'
     + '<div style="display:flex;align-items:center;gap:6px;"><span style="font-size:0.75rem;color:var(--txt-d);">加银(可选)</span><input type="number" id="wd-ng-counter-silver" min="0" placeholder="两" style="width:120px;"></div>'
     + '</div>';
+  if(selection&&!ch._nativeDiplomaticAudience)return;
+  var audienceAtOffer=_wdBoundDiplomaticAudience(ch);
+  if(ch._nativeDiplomaticAudience&&(!audienceAtOffer||selection&&audienceAtOffer.lease!==selection)){toast('原外交文书已变，暂不能回价。');return;}
   openGenericModal('回价·续谈', body, function () {
     var tEl = _$('wd-ng-counter-terms'), sEl = _$('wd-ng-counter-silver');
     var terms = (tEl && tEl.value || '').trim();
@@ -966,8 +984,15 @@ function _wdEnvoyCounter() {
     if (!terms && !silver) { if (typeof toast === 'function') toast('请填还价条款或加银'); return; }
     var counterTerms = terms || ('加银' + silver + '两');
     if(ch._factionProposalId) {
-      var dip=window.TM&&TM.FactionDiplomacy,r=dip&&dip.recordPlayerResponse({id:ch._fromFactionId,name:_from},{id:ch._factionProposalId,proposalVersion:ch._proposalVersion,outcome:'countered',counterTerms:counterTerms,obligations:silver>0?[{kind:'delivery',resource:'money',amount:silver,status:'unfulfilled'}]:[]});
+      var bound=_wdBoundDiplomaticAudience(ch);
+      if((audienceAtOffer||ch._nativeDiplomaticAudience)&&(!bound||bound.queue!==audienceAtOffer?.queue||bound.session!==audienceAtOffer?.session)){
+        toast('打开回价后原文书已变，未提交。');return;
+      }
+      var dip=window.TM&&TM.FactionDiplomacy,r=dip&&dip.recordPlayerResponse({id:ch._fromFactionId,name:_from},{id:ch._factionProposalId,
+        proposalVersion:ch._proposalVersion,audience:bound?.queue,outcome:'countered',counterTerms:counterTerms,
+        obligations:silver>0?[{kind:'delivery',resource:'money',amount:silver,status:'unfulfilled'}]:[]});
       if(!r||r.outcome!=='submitted'){if(typeof toast==='function')toast(r&&r.reason||'还价未提交');return;}
+      if(bound)_wdRemovePendingAudience(bound.queue);
       if(typeof closeGenericModal==='function')closeGenericModal();
       if(typeof toast==='function')toast(r.reason);
       if(typeof closeWenduiModal==='function')closeWenduiModal();return;
@@ -1549,9 +1574,14 @@ function _wdDenyAudience(name) {
 /** 接见 AI 推送的待见队列中的某条 */
 function _wdOpenAudienceQueue(ref) {
   var q = _wdResolvePending(ref); if (!q) return;   // 按 _qid 主键解析(非 render-time index)
+  var native=TM.FactionDiplomacy?.nativeAudience?.(q,GM);
+  var documentProof=native?TM.FactionDiplomacy.audienceDocument(q,GM):null;
+  if(native&&!documentProof){toast('这封原外交文书已变，或当前席位不能阅。');return false;}
+  if(documentProof&&GM.wenduiTarget&&_$('wendui-modal')){toast('请先退出当前问对，待见原文书仍在。');return false;}
   var name = q.name;
   // 若是外藩使节，记入 NPC（否则可能角色不存在）
   var ch = findCharByName(name);
+  if(documentProof&&ch&&(!ch.isTemp||!ch._envoy)){toast('使节席与现有人物重名，原文书仍在待见。');return;}
   if (!ch && q.isEnvoy) {
     // 为使节创建临时角色对象，挂钩势力+保留来意/外交类型供 AI 使用
     var _factionObj = q.fromFaction ? _wdFindFaction(q.fromFaction) : null;
@@ -1622,6 +1652,20 @@ function _wdOpenAudienceQueue(ref) {
       return;
     }
   }
+  if(documentProof){
+    ch._nativeDiplomaticAudience=true;
+    ch._diplomacyReadOnly=!documentProof.canRespond;
+    ch.envoyMission=documentProof.reason;
+    var epoch=_wdSessionEpoch,world=GM;
+    openWenduiModal(name,'formal');
+    if(GM!==world||GM.wenduiTarget!==name||_wdSessionEpoch===epoch||!_$('wendui-modal'))return;
+    if(documentProof.canRespond)_wdDiplomaticAudience={world:GM,generation:window._tmLoadGen||0,session:_wdSessionEpoch,
+      target:_wdTargetEpoch,character:ch,queue:q,document:documentProof};
+    else _wdRemovePendingAudience(q); // A delivered outcome is an informational notice, not a fresh negotiation.
+    // The rendered mission is the actual delivered document, not a fresh model-generated opening.
+    return true;
+  }
+  if(ch){delete ch._nativeDiplomaticAudience;delete ch._diplomacyReadOnly;}
   // 移出队列
   _wdRemovePendingAudience(q);
   // 后妃请见：标记情绪/留宿上下文
@@ -1939,6 +1983,7 @@ function closeWenduiModal() {
   _wdScreened = false; // E2·清除屏退态
   var m = _$('wendui-modal'); if (m) m.remove();
   GM.wenduiTarget = null;
+  _wdDiplomaticAudience=null;
   // L4·b2·若关 cedui mode·调 hook 应用政治后果
   // G2·step 0a·若 G2 enke wendui context active·优先路由 G2 hook (避误调 L4 改革 handler)
   if (_closingMode === 'cedui' && _targetName && typeof window !== 'undefined') {
@@ -1953,7 +1998,7 @@ function closeWenduiModal() {
   // ── 已见：移出待接见队列、压抑动态求见到下一回合 ──
   if (_targetName) {
     if (Array.isArray(GM._pendingAudiences) && GM._pendingAudiences.length) {
-      _wdCleansePendingAudiences(function(q){ return q && q.name !== _targetName; });
+      _wdCleansePendingAudiences(function(q){ return q && (q.name !== _targetName || TM.FactionDiplomacy?.nativeAudience?.(q,GM)); });
     }
     var _ch = findCharByName(_targetName);
     if (_ch) {
@@ -1963,7 +2008,7 @@ function closeWenduiModal() {
         _ch._lastEmperorVisitTurn = GM.turn;
       }
       // ⑨ 使节问对收尾:留痕(起居注+事件板·可见)+结构化记录(供外交层/endturn 演绎后续邦交反应·完整准/拒→关系/岁币/边境效果归外交子系统)
-      if (_ch._envoy) {
+      if (_ch._envoy && !_ch._nativeDiplomaticAudience) {
         var _envFac = _ch.fromFaction || _ch.faction || '外藩';
         var _envMission = String(_ch.envoyMission || _ch.interactionType || '外交使命').slice(0, 40);
         if (!Array.isArray(GM._envoyAudiences)) GM._envoyAudiences = [];

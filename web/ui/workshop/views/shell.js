@@ -160,7 +160,8 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     const scrolls = new Map();
     for (const n of main.querySelectorAll('[data-sk]')) scrolls.set(n.dataset.sk, n.scrollTop);
     if (!session.doc) {
-      view = launchView({ open: openSource, notice, confirm, refresh: () => renderMain(), resume: session.resume || null });
+      view = launchView({ open: openSource, notice, confirm, refresh: () => renderMain(), resume: session.resume || null,
+        say: dock && dock.say ? (text, o) => { openDock(); dock.say(text, o); } : null });
     } else if (session.ui.chapter === GLANCE.id) {
       view = glanceView(viewCtx());
     } else {
@@ -249,7 +250,8 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     renderMain();
   }
 
-  async function openSource(source, loader, { slow = false } = {}) {
+  // unsaved：读进来就算没存（立意起稿起的稿没有底本可回）；then：开好卷之后接着做的事（如把交代呈给国师）
+  async function openSource(source, loader, { slow = false, unsaved = false, then = null } = {}) {
     if (isDirty()) {
       const r = await askUnsaved();
       if (!r) return;
@@ -267,12 +269,14 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
         setDoc(sc, { source: orig, projectId: orig.projectId || null, gameId: meta.gameId || '', unsaved: true });
         notice('接着上回的稿子写', 'ok');
       } else {
-        setDoc(sc, { source, projectId: source.kind === 'project' ? source.ref : null, gameId: source.gameId || meta.gameId || '' });
+        setDoc(sc, { source, projectId: source.kind === 'project' ? source.ref : null, gameId: source.gameId || meta.gameId || '', unsaved });
       }
     } catch (err) {
       notice('开卷失败：' + msg(err));
       renderMain();
+      return;
     }
+    try { then?.(); } catch (err) { console.warn('[workshop] 开卷之后的事没做成', err); }
   }
 
   async function goHome() {

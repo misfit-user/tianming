@@ -838,11 +838,15 @@ export async function createDock(api) {
     paintFocus();
     fill('关于' + (what.label || what.path) + '：', false);
   }
-  // 主案上「请国师……」：话写在笺上，人看过、改过再呈
-  function say(text) {
+  // 主案上「请国师……」：话写在笺上，人看过、改过再呈。send：人在别处已点了头（立意起稿勾了要国师铺开的），
+  // 写上就呈；没接模型时 submit 照常示接模型，话留在笺上
+  function say(text, { send = false } = {}) {
     if (!text) return;
     if (st.run) { setStatus('国师还在忙：等这一轮停了再请', 'warn'); return; }   // 运行中笺上的话是插话，不往里塞
     fill(text, false);
+    // 分了行的长交代从头看起（光标仍在末尾，接着写不受影响）
+    if (text.includes('\n')) input.scrollTop = 0;
+    if (send) { submit(); return; }
     setStatus('话拟在笺上了：看过再按「呈」');
   }
   function dispose() {

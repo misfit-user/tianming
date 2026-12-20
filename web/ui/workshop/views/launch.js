@@ -3,6 +3,7 @@
 // 官方卷拿来的是深拷贝：改的是自己的一份，官方卷原样不动。
 import { h } from '../../core/dom.js';
 import * as src from '../../adapter/workshop.js';
+import { openIdea } from './idea.js';
 
 const cnt = (n) => String(n);   // 工坊里的数是数据：一律阿拉伯数字，窄处也排得下
 
@@ -16,7 +17,8 @@ const when = (iso) => {
 const mb = (bytes) => (bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(bytes / 1024)) + ' KB');
 const short = (name) => String(name || '').replace(/（官方）/g, '').split(/[·—]/)[0].slice(0, 6);
 
-// ctx：{ open(source, loader)，notice(text)，confirm({ title, text, ok }) → Promise<bool>，resume：上回未存的稿（可空） }
+// ctx：{ open(source, loader, opts)，notice(text)，confirm({ title, text, ok }) → Promise<bool>，resume：上回未存的稿（可空），
+//        say(text, { send })：交国师席（立意起稿起完稿把铺开的交代呈上，可空） }
 export function launchView(ctx) {
   const el = h('div.ws-launch.ws-scroll', { dataset: { sk: 'launch' } });
   const left = h('div');
@@ -56,9 +58,12 @@ export function launchView(ctx) {
     ctx.open({ kind: 'file', ref: f.name, label: f.name }, async () => src.parseImport(await f.text()));
   } });
   right.append(section('新起', '从零写，或从文件来', h('div.ws-lrows',
+    h('div.ws-lrow.idea',
+      h('div', h('b', '立意起稿'), h('small', '答几句：朝代、开局年月、主角是谁、归哪一方、想写什么。得一副能开局的骨架；要国师铺开的勾上，起稿后国师接着写。')),
+      h('button.ws-pb.solid', { type: 'button', onclick: () => openIdea(ctx) }, '起稿')),
     h('div.ws-lrow',
       h('div', h('b', '空白卷'), h('small', '只有骨架：名目、开局时日、几张空表。人物、势力、区划自己添，或请国师代拟。')),
-      h('button.ws-pb', { type: 'button', onclick: () => ctx.open({ kind: 'blank', ref: '', label: '空白卷' }, async () => src.blankScenario()) }, '起稿')),
+      h('button.ws-pb', { type: 'button', onclick: () => ctx.open({ kind: 'blank', ref: '', label: '空白卷' }, async () => src.blankScenario()) }, '展纸')),
     h('div.ws-lrow',
       h('div', h('b', '导入剧本文件'), h('small', '.json，旧工坊导出的也认；读进来是一份新稿，原文件不动。')),
       h('button.ws-pb', { type: 'button', onclick: () => fileIn.click() }, '选文件')),

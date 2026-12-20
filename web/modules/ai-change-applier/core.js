@@ -537,7 +537,7 @@ export function createCore(deps) {
       if (ch.alive === false) {
         _routedDeath = true;  // 已死·死亡管线此前已跑·不重投(防双落账)
       } else {
-        var _deathCd = { name: ch.name, reason: _reasonStr };
+        var _deathCd = { name: ch.name, characterId: ch.id, reason: _reasonStr };
         try {
           if (typeof global.applyOneDeath === 'function') { global.applyOneDeath(_deathCd); _routedDeath = ch.alive === false || ch.dead === true; }
           else if (typeof global.applyCharacterDeaths === 'function') { global.applyCharacterDeaths({ character_deaths: [_deathCd] }); _routedDeath = ch.alive === false || ch.dead === true; }

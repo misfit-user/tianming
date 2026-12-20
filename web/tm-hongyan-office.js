@@ -1618,12 +1618,12 @@ function _settleLettersAndTravel() {
         };
         // NPC 来函先进入在途状态；截获判定交给到达阶段统一处理，避免刚入队即随机变成 intercepted。
         // NPC记住自己写了什么（防止续奏/来函前后矛盾）
-        if (nl.from && typeof NpcMemorySystem !== 'undefined' && NpcMemorySystem.remember) {
+        if (fromCh && typeof NpcMemorySystem !== 'undefined' && NpcMemorySystem.remember) {
           var _typeLabels = {report:'奏报',plea:'陈情',warning:'急报',intelligence:'密信',personal:'私函'};
           var receiver = _ltRecipient(letter);
           var who = receiver && receiver.name || (!letter.toId && letter.to !== '玩家' ? letter.to : '');
-          NpcMemorySystem.remember(nl.from, (who ? '致' + who : '寄出') + (_typeLabels[nl.type]||'书') + '：' +
-            (nl.content||'').slice(0,60), '平', 5, who, { characterId: letter.fromId, relationshipHandled: true });
+          NpcMemorySystem.remember(fromCh.name, (who ? '致' + who : '寄出') + (_typeLabels[nl.type]||'书') + '：' +
+            (nl.content||'').slice(0,60), '平', 5, who, { characterRef: fromCh, relationshipHandled: true });
         }
         if (!GM.letters) GM.letters = [];
         GM.letters.push(letter);

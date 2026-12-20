@@ -1258,7 +1258,7 @@
         if (ch.alive === false) {
           _routedDeath = true;
         } else {
-          var _deathCd = { name: ch.name, reason: _reasonStr };
+          var _deathCd = { name: ch.name, characterId: ch.id, reason: _reasonStr };
           try {
             if (typeof global.applyOneDeath === "function") {
               global.applyOneDeath(_deathCd);

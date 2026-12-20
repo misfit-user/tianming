@@ -414,8 +414,8 @@ inst._imprisonedTurn = GM.turn||0;
                     var _regicideReason = '为' + (e.instigator || '逆党') + '所弑';
                     var _regicideRouteFailed = false;
                     try {
-                      if (typeof global.applyOneDeath === 'function') global.applyOneDeath({ name:_sov.name, reason:_regicideReason });
-                      else if (typeof global.applyCharacterDeaths === 'function') global.applyCharacterDeaths({ character_deaths:[{ name:_sov.name, reason:_regicideReason }] });
+                      if (typeof global.applyOneDeath === 'function') global.applyOneDeath({ name:_sov.name, characterId:_sov.id, reason:_regicideReason });
+                      else if (typeof global.applyCharacterDeaths === 'function') global.applyCharacterDeaths({ character_deaths:[{ name:_sov.name, characterId:_sov.id, reason:_regicideReason }] });
                       else { _regicideRouteFailed = true; _stageSemanticFailure('conspiracy_events.regicide', _sov.name, 'death pipeline unavailable'); }
                     } catch (_regicideE) {
                       _regicideRouteFailed = true;

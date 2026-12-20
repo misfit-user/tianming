@@ -1022,10 +1022,10 @@ function _npcShortText(text, fallback, maxLen) {
   return raw.length > n ? raw.slice(0, n) : raw;
 }
 
-function _npcRemember(name, text, emotion, importance, who) {
+function _npcRemember(name, text, emotion, importance, who, characterRef) {
   if (!name || typeof NpcMemorySystem === 'undefined' || !NpcMemorySystem.remember) return;
   try {
-    NpcMemorySystem.remember(name, text, emotion || '平', importance || 5, who || '自主行动');
+    NpcMemorySystem.remember(name, text, emotion || '平', importance || 5, who || '自主行动', characterRef ? { characterRef: characterRef } : undefined);
   } catch (_) {}
 }
 
@@ -1084,7 +1084,7 @@ function executePetitionBehavior(npc, target, decision, context) {
   if (decision._npcFundingRequest) rec._npcFundingRequest = decision._npcFundingRequest;
   list.push(rec);
   _npcEvent('奏疏', npc.name + '递上一封奏疏：' + title);
-  _npcRemember(npc.name, '自主上疏：' + title, '敬', 5, '朝堂');
+  _npcRemember(npc.name, '自主上疏：' + title, '敬', 5, '朝堂', npc);
   return _npcResult('submitted', '奏疏已提交，待批复', [{ kind: 'memorial', id: rec.id }]);
 }
 
@@ -1118,7 +1118,7 @@ function executeSendLetterBehavior(npc, target, decision, context) {
   });
   _npcEvent('书信', npc.name + '遣人送出书信。');
   var addressee = recipient && recipient.name || target || '朝廷';
-  _npcRemember(npc.name, '遣信致' + addressee + '：' + _npcShortText(decision.intent, '', 50), '平', 5, addressee);
+  _npcRemember(npc.name, '遣信致' + addressee + '：' + _npcShortText(decision.intent, '', 50), '平', 5, addressee, npc);
   return _npcResult('submitted', '信件已寄出，待送达', [{ kind: 'letter_queue', id: letters[letters.length - 1].id }]);
 }
 

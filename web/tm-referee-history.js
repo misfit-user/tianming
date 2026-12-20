@@ -1160,6 +1160,16 @@
         return postal?{...letter,_nativeOnlyLetterCopy:true}:letter;
       })};
     }
+    const scopedPost=p=>obj(p)&&(Object.hasOwn(p,'_nativeMemorialDispatch')||Object.hasOwn(p,'_nativeMemorialRefusal'));
+    // The old loader restores its saved plan mirror over the live field.
+    // De-authorize both representations of a portable private envelope.
+    for(const key of ['_npcPlans','_savedNpcPlans'])if(rows(out?.[key]).some(scopedPost)){
+      out={...out,[key]:out[key].map(p=>{
+        if(!scopedPost(p))return p;
+        const {_nativeMemorialDispatch,_nativeMemorialRefusal,...copy}=p;
+        return {...copy,_nativeMemorialCopy:true}; // classification conveys no original authority
+      })};
+    }
     const sealedDiplomacy=p=>obj(p)&&(Object.hasOwn(p,'_nativeFirstDiplomaticProposal')||Object.hasOwn(p,'_nativeDiplomaticDeferral'));
     if(rows(out?.facs).some(f=>rows(f?._incomingProposals).some(sealedDiplomacy))){
       out={...out,facs:out.facs.map(f=>rows(f?._incomingProposals).some(sealedDiplomacy)?{...f,

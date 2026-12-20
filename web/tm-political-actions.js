@@ -185,7 +185,7 @@
   }
   // Recognition only: the request has already passed the named political
   // writer. A suggestion, a side's copy, or a line of text is not a dispatch.
-  function originalMemorialDispatch(g,p,m){
+  function originalMemorialDispatch(g,p,m,afterChoice=false){
     const prefix='plan:political-plan:',id=typeof p?.id==='string'&&p.id.startsWith(prefix)&&p.id.slice(prefix.length);
     if(!id||!g||g!==G()||!m||p.task?.kind!=='document'||Object.keys(p.task).length!==1)return null;
     const key='political-plan:'+id,st=g._npcActionState,
@@ -196,7 +196,7 @@
        source.kind!=='political_candidate'||source.operation?.type!=='memorial'||source.status!=='waiting'||
        source.actorId!==p.actorId||source.organizationId!==p.organizationId||source.lastActionId!==key||
        source.receiptPhase!=='execute'||source.linkedPlanId!==p.id||
-       !org||!signer||!live(recipient)||recipient.missing||recipient.factionId!==org.id||signer.id===recipient.id)return null;
+       !org||!signer||!recipient||(!afterChoice&&(!live(recipient)||recipient.missing||recipient.factionId!==org.id))||signer.id===recipient.id)return null;
     const slot=JSON.stringify([key,'execute']),record=st.receipts?.[slot],r=record?.result,refs=A(r?.operationRefs),ref=refs[0];
     if(r?.schemaVersion!==2||r.actionId!==key||r.planId!==p.id||r.phase!=='execute'||r.outcome!=='submitted'||
        r.behaviorType!=='private_correspondence'||r.actorId!==signer.id||r.targetId!==recipient.id||
@@ -414,6 +414,14 @@
       if(!org||!field)throw Error('document_organization_changed');if(!Array.isArray(org[field]))org[field]=[];
       var sender=resolve('character',{id:r.actorId},g),recipient=resolve('character',{id:d.targetId},g),seat=d.actingPositionId&&TM.OfficeHolderState.position(g,{organizationId:org.id,positionId:d.actingPositionId});
       org[field].push({id:r.actionId,sourceActionId:r.actionId,sourceKind:'narrative',planId:r.planId,fromId:r.actorId,from:sender.name,fromRole:seat&&seat.pos.name||'本人',to:recipient&&recipient.name,issuer:sender.name,targetId:d.targetId,type:d.documentType,content:d.intent,summary:d.intent,ruling:'等待对方回应',effects:{},status:r.outcome,applied:false,turn:g.turn});
+      if(d.documentType==='memorial'&&d.sourcePlanId&&g.sid==='sc-tianqi7-1627'&&g.clock?.enabled&&
+         g._tmTurnTiming!=='traditional'&&recipient?.id===g.playerCharacterId&&controlled(recipient,g)&&
+         g._campaignId&&g._timelineId&&!TM.RefereeRehearsalStorage?.name&&!TM.Referee?.Rehearsal?.partition?.()){
+        const p=ledger().ensurePlans(g).find(x=>x.id===r.planId),m=p?.messages?.[0],ref=A(r.operationRefs)[0];
+        if(r.outcome==='submitted'&&m?.id===ref?.id&&ref?.kind==='npc_message'&&ref?.planId===p.id)
+          p._nativeMemorialDispatch={schema:1,campaign:g._campaignId,timeline:g._timelineId,turn:g.turn,
+            plan:p.id,request:m.id,action:r.actionId,author:r.actorId,desk:r.targetId};
+      }
     }
     if(!d.sourcePlanId||d.behaviorType==='political_review')return;var p=ledger().ensurePlans(g).find(function(x){return x.id===d.sourcePlanId&&x.kind==='political_candidate';});
     if(!p||p.actorId!==d.actorId||p.organizationId!==d.organizationId)throw Error('candidate_source_changed');

@@ -1627,14 +1627,16 @@ function sendLetter() {
     var responseChoice=_opt ? { value: _opt.planChoice || '' } : _$('npc-plan-reply-choice');
     if(!responseChoice||!responseChoice.value){toast('请明确选择接受、拒绝或调整条件');return;}
     var doc=_ltDocumentPaper.check(original), ticket=_opt ? _opt.documentReplyTicket : responseChoice._documentReplyTicket;
+    var ledger=TM.NPC.ActionLedger,nativeRefusal=responseChoice.value==='reject'&&ledger.nativeMemorialRefusalType?.(original);
     if (doc || ticket) {
       if (!doc?.ready || _opt && (!Array.isArray(_opt.targets) || _opt.targets.length!==1 || _opt.targets[0]!==original.from)) {
         _ltDocumentPaper.retire(ticket);toast('请重新核对原函及收件人');return;
       }
       if (!_ltDocumentPaper.choices(doc.kind).some(row=>row[0]===responseChoice.value)) {toast('请选择当前原函可用的回应');return;}
-      if (!_ltDocumentPaper.consume(ticket,doc)) {toast('原函或视角已变，请重新展开');return;}
+      if (!nativeRefusal&&!_ltDocumentPaper.consume(ticket,doc)) {toast('原函或视角已变，请重新展开');return;}
     }
-    var response=TM.NPC.ActionLedger.playerRespond(originalPlanLetter.npcPlanId,responseChoice.value,content);
+    var response=nativeRefusal?ledger.playerNativeMemorialRefusal(original,ticket,content):
+      ledger.playerRespond(originalPlanLetter.npcPlanId,responseChoice.value,content);
     if(!response||!/^(submitted|completed)$/.test(response.outcome)){toast(response&&response.reason||'此事项暂不能回应');return;}
     originalPlanLetter._playerReplied=true;
     if(textarea)textarea.value='';
@@ -1866,6 +1868,7 @@ function _ltMakeNpcCourier(nl, fromCh, fromLoc, capital, toId, sentTurn, nowDay,
 
 function _settleLettersAndTravel() {
   var route = _ltPlayerRoute(GM);
+  var nativeMemorial=l=>window.TM?.NPC?.ActionLedger?.isNativeMemorialLetter?.(l,GM);
   var dpv = _getDaysPerTurn();
   if (!Array.isArray(GM.letters)) GM.letters = [];
   if (!Array.isArray(GM._pendingNpcLetters)) GM._pendingNpcLetters = [];
@@ -1900,7 +1903,7 @@ function _settleLettersAndTravel() {
   GM.letters.forEach(function(l) {
     if (!l) return;
     var _arr = _ltArrivalDay(l);
-    if (window.TM?.Referee?.PublicHistory?.isCourierReply(l)||_ltIsNativeDayLetter(l)) return;
+    if (window.TM?.Referee?.PublicHistory?.isCourierReply(l)||_ltIsNativeDayLetter(l)||nativeMemorial(l)) return;
     if (l.status === 'traveling' && nowDay > _arr + 30 && !window.TM?.Referee?.Turn?.ownsOriginalCourier?.(GM,l)) {
       l._autoHealed = true;
       l._deliveryDay = nowDay; // 触发本轮 Section 1/Section 3 处理
@@ -1939,7 +1942,7 @@ function _settleLettersAndTravel() {
 
   // 1. 推进玩家信件（日制判定·跨剧本一致）
   (GM.letters||[]).forEach(function(l) {
-    if(_ltIsNativeDayLetter(l))return;
+    if(_ltIsNativeDayLetter(l)||nativeMemorial(l))return;
     if (window.TM?.Referee?.PublicHistory?.isCourierReply(l)) {
       if(l.status==='traveling'&&nowDay>=l._deliveryDay) window.TM.Referee.Turn?.settleCourierReply(GM,l);
       return;
@@ -2146,7 +2149,9 @@ function _settleLettersAndTravel() {
   // 把 NPC 来函卡死在 delivered 上·导致整条到达流水线静默断掉）
   var _npcArrived = 0;
   (GM.letters||[]).forEach(function(l) {
-    if (l && l._npcInitiated && (l.status === 'traveling' || l.status === 'delivered') && nowDay >= _ltArrivalDay(l) && route(l) === 'in') {
+    // A canonical native envelope has already been delivered by its one
+    // named ledger; the old incoming queue must not reclassify or announce it.
+    if (l && !nativeMemorial(l) && l._npcInitiated && (l.status === 'traveling' || l.status === 'delivered') && nowDay >= _ltArrivalDay(l) && route(l) === 'in') {
       l.status = 'returned';
       _npcArrived++;
       var ad = (typeof getTSText === 'function') ? getTSText(GM.turn) : '';

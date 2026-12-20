@@ -1580,6 +1580,109 @@
     }
     return rows;
   }
+  // These mail lanes use existing post and monthly writers. An envelope's
+  // classification only prevents the fallback post; it is not a receipt.
+  function nativeMemorialPostOwned(p,m) {
+    if(!m)return false;
+    if(m._nativeMemorialRefusalOnly===true||p._nativeMemorialRefusal?.reply===m.id)return true;
+    if(!p._nativeMemorialDispatch&&!p._nativeMemorialCopy)return false;
+    return m===p.messages?.[0]&&m.kind==='request'||
+      m===p.messages?.[1]&&m.kind==='response'&&m.data?.response==='reject';
+  }
+  function isNativeMemorialLetter(l,g=_gm()){
+    if(!l?.npcPlanId||l.id!==l.npcMessageId)return false;
+    return _arr(g?._npcPlans).some(p=>p?.id===l.npcPlanId&&_arr(p.messages)
+      .some(m=>m?.id===l.npcMessageId&&nativeMemorialPostOwned(p,m)));
+  }
+  function ownsMemorialStamp(g,kind,s){
+    return g.sid==='sc-tianqi7-1627'&&g.clock?.enabled&&g._tmTurnTiming!=='traditional'&&
+      !TM.RefereeRehearsalStorage?.name&&!TM.Referee?.Rehearsal?.partition?.()&&s?.schema===1&&
+      s.campaign===g._campaignId&&!!s.timeline&&Number.isSafeInteger(s.turn)&&s.turn>0&&s.turn<=g.turn&&
+      (s.timeline===g._timelineId||global.StateSnapshot?.ownsNativeOriginal?.(g,kind,s,s.turn));
+  }
+  function nativeMemorialOrigin(g,p,m){
+    const s=p?._nativeMemorialDispatch;
+    return !p?._nativeMemorialCopy&&ownsMemorialStamp(g,'native-memorial-dispatch',s)&&s.plan===p.id&&
+      s.request===m?.id&&s.action==='political-plan:'+p.id.slice('plan:political-plan:'.length)&&
+      p.id.startsWith('plan:political-plan:')&&s.turn===m.sentTurn&&s.author===m.fromId&&s.desk===m.toId?s:null;
+  }
+  function nativeMemorialBasis(g,p,first,letter,afterChoice=false){
+    const origin=nativeMemorialOrigin(g,p,first),B=TM.PoliticalActions;
+    if(!origin||_arr(g._npcPlans).filter(x=>x?.id===p.id).length!==1||
+       _arr(g._npcPlans).flatMap(x=>_arr(x?.messages)).filter(x=>x?.id===first.id).length!==1||
+       p.revision!==1||p.termsVersion!==1||p.cancelRequested||p.progress!==0||p.steps?.length!==0||
+       first.kind!=='request'||first.status!=='delivered'||first.sourceId!==p.id||
+       first.data?.revision!==1||first.data?.termsVersion!==1||B.signature(first.data.task)!==B.signature(p.task)||
+       !letter||_oneOfficeMail(g,first.id)!==letter||letter.npcMessageId!==first.id||letter.npcPlanId!==p.id||
+       letter.toId!==origin.desk||letter.fromId!==origin.author||letter.status!=='delivered'||
+       letter.deliveryDay!==first.deliveredDay||letter.deliveryTurn!==first.deliveredTurn||letter.content!==first.content||
+       officeNativeArrivalDay(g,first)!==letter.deliveryDay)return null;
+    const desk=B.originalMemorialDispatch(g,p,first,afterChoice),author=B.resolve('character',{id:origin.author},g);
+    return desk&&author&&desk.id===origin.desk&&B.live(author)&&!author.missing?{origin,desk,author}:null;
+  }
+  function nativeMemorialRefusalType(letter,g=_gm()){
+    const p=planById(letter?.npcPlanId,g);
+    return !!p&&!!(p._nativeMemorialDispatch||p._nativeMemorialCopy)&&p.messages?.[0]?.id===letter.id;
+  }
+  function playerNativeMemorialRefusal(letter,ticket,content){
+    const g=_gm(),paper=global._ltDocumentPaper,choice=paper?.check(letter);
+    if(!choice?.ready||choice.kind!=='request'||!nativeMemorialRefusalType(letter,g)||!paper.consume(ticket,choice))
+      return result('blocked','请重新展开原函，核对收件人与答复。');
+    const {p,m,me}=choice,guard=TM.AIChange?.WriteGuards;
+    if(!guard)return result('blocked','该原回书暂不能核办。');
+    let answer;
+    const tx=guard.runAtomicMutation(()=>{
+      const q=nativeMemorialBasis(g,p,m,letter);
+      if(!q||g!==_gm()||q.desk!==me||me!==exactPlayer(g)||p.messages.length!==1||p._nativeMemorialRefusal||
+         p.status!=='awaiting_response'||letter._playerReplied||p.nextTurn!==m.deliveredTurn)return {ok:false,reason:'该原函无可核的本机原证，回书未寄。'};
+      answer=social(me,{planId:p.id,phase:'respond',response:'reject',content,terms:content,expectedRevision:1,termsVersion:1});
+      const reply=p.messages[1],ref=answer?.operationRefs?.[0];
+      if(answer?.outcome!=='submitted'||answer.operationRefs.length!==1||ref?.kind!=='npc_message'||ref.planId!==p.id||
+         !reply||p.messages.length!==2||reply.id!==ref.id||reply.kind!=='response'||reply.fromId!==me.id||
+         reply.toId!==q.author.id||reply.status!=='in_transit'||reply.data?.response!=='reject'||
+         reply.sentTurn!==g.turn||reply.deliveryTurn!==g.turn+1)return {ok:false,reason:'原回书未能核对寄件。'};
+      // Kept in the same private thread and committed with this exact
+      // player-authored reply, never published as an action or chronicle.
+      reply._nativeMemorialRefusalOnly=true;
+      p._nativeMemorialRefusal={schema:1,campaign:g._campaignId,timeline:g._timelineId,turn:g.turn,
+        plan:p.id,request:m.id,reply:reply.id,author:q.author.id,desk:me.id,due:reply.deliveryTurn,body:reply.content};
+      letter._playerReplied=true;
+      return {ok:true};
+    });
+    return tx.ok?answer:result('blocked',tx.reason);
+  }
+  function deliverNativeMemorialRefusals(g,due){
+    let visible=false;
+    const plans=_arr(g._npcPlans),messages=plans.flatMap(p=>_arr(p?.messages));
+    const guard=TM.AIChange?.WriteGuards;
+    if(!guard)return false;
+    for(const p of plans){
+      const s=p?._nativeMemorialRefusal,[first,m]=_arr(p?.messages);
+      if(!ownsMemorialStamp(g,'native-memorial-refusal',s)||s.plan!==p.id||s.request!==first?.id||s.reply!==m?.id||
+         p.status!=='in_transit'||p.nextActorId!==''||p.nextTurn!==due.turn||p.messages.length!==2||
+         s.turn!==due.priorTurn||s.due!==due.turn||m.sentTurn!==s.turn||m.deliveryTurn!==s.due||
+         m.sourceId!==p.id||m.kind!=='response'||m.status!=='in_transit'||m._nativeMemorialRefusalOnly!==true||m.content!==s.body||
+         m.data?.response!=='reject'||m.data?.revision!==1||m.data?.termsVersion!==1||m.fromId!==s.desk||m.toId!==s.author||
+         messages.filter(x=>x?.id===m.id).length!==1||Object.hasOwn(m,'deliveredDay')||Object.hasOwn(m,'deliveredTurn')||
+         _arr(g.letters).some(l=>l?.id===m.id||l?.npcMessageId===m.id)||
+         p.knowledge?.[s.author]?.lastMessageId!==first.id||p.knowledge?.[s.desk]?.lastMessageId!==m.id||
+         p.knowledge?.[s.desk]?.stage!=='responded')continue;
+      const l=_oneOfficeMail(g,first.id),q=nativeMemorialBasis(g,p,first,l,true);
+      if(!q||!l._playerReplied||q.author.id!==s.author||q.desk.id!==s.desk)continue;
+      const tx=guard.runAtomicMutation(()=>{
+        deliver(p,m,g,due.day);
+        const delivered=_oneOfficeMail(g,m.id);
+        if(p.status!=='rejected'||m.status!=='delivered'||m.deliveredTurn!==due.turn||
+           p.knowledge[s.author]?.lastMessageId!==m.id||delivered?.toId!==s.author||delivered.deliveryDay!==due.day)
+          return {ok:false};
+        m.deliveredDay=due.day; // arch-ok real original month owns this delivery
+        delivered._replyExpected=false;
+        return {ok:true};
+      });
+      if(tx.ok&&q.author===exactPlayer(g))visible=true;
+    }
+    return visible;
+  }
   function deliverNativeMemorialRequests(g,due){
     const B=TM.PoliticalActions,plans=_arr(g._npcPlans),counts=new Map(),ids=new Map(),held=[];
     if(!B?.originalMemorialDispatch)return false;
@@ -1598,6 +1701,7 @@
          m.data.requestKind||m.data.basis!=null||Object.hasOwn(m,'deliveredTurn')||Object.hasOwn(m,'deliveredDay')||
          from?.stage!=='awaiting_delivery'||from.lastMessageId!==m.id||Object.hasOwn(p.knowledge,m.toId)||
          _arr(g.letters).some(l=>l?.id===m.id||l?.npcMessageId===m.id))continue;
+      if((p._nativeMemorialDispatch||p._nativeMemorialCopy)&&!nativeMemorialOrigin(g,p,m))continue;
       let recipient;
       try{recipient=B.originalMemorialDispatch(g,p,m);}
       catch(_){continue;} // A bad source leaves only this original pending.
@@ -1622,7 +1726,8 @@
   function deliverNativeOfficeRequests(g,ticket) {
     var due=TM.Clock?.takeNativeOfficeArrival?.(g,ticket),local=TM.NPC.LocalAI;
     if(!due||g!==_gm())return;
-    if(!local?.mayDeliverOriginalOfficeRequest)return deliverNativeMemorialRequests(g,due);
+    const memorialRefusals=deliverNativeMemorialRefusals(g,due);
+    if(!local?.mayDeliverOriginalOfficeRequest)return deliverNativeMemorialRequests(g,due)||memorialRefusals;
     var originals=[],ids=new Map(),counts=new Map(),sig=TM.PoliticalActions?.signature,st=g._npcActionState,currentMail=false;
     var plans=_arr(g._npcPlans);
     plans.forEach(p=>{
@@ -1708,7 +1813,7 @@
         q.acknowledged._nativeOfficeClosure={schema:1,campaign:g._campaignId,recipient:q.recipient.id,turn:due.turn,day:due.day};
       if(q.recipient===exactPlayer(g))currentMail=true;
     }
-    return deliverNativeMemorialRequests(g,due)||currentMail;
+    return deliverNativeMemorialRequests(g,due)||currentMail||memorialRefusals;
   }
   function playerNativeOfficeClosureAnnals(g,viewer) {
     var R=TM.Referee;
@@ -1777,7 +1882,7 @@
       if(options&&options.localOnly)return {ok:true};
       ensurePlans(g).filter(function(p){return p&&p.version===2&&!p.localActivity&&!/^(done|rejected|cancelled|failed)$/.test(p.status);}).forEach(function(p){
         p.messages.filter(function(m){return m.status==='in_transit'&&m.deliveryTurn<=_turn(g)&&
-          !nativeOfficePostOwned(p,m,g)&&!(/^(delivery|feedback)$/.test(m.kind)&&requiresNativeOfficePayment(p,g));}).forEach(function(m){deliver(p,m,g);});
+          !nativeOfficePostOwned(p,m,g)&&!nativeMemorialPostOwned(p,m)&&!(/^(delivery|feedback)$/.test(m.kind)&&requiresNativeOfficePayment(p,g));}).forEach(function(m){deliver(p,m,g);});
       });
       return {ok:true};
     });
@@ -1863,7 +1968,7 @@
     commitments: commitments,
     ingest: ingest, owns: owns, defer: defer, flushDeferred: flushDeferred,
     social: social, advance: advance, deliverNativeOfficeRequests:deliverNativeOfficeRequests, planView: planView, playerRespond: playerRespond,
-    playerNativeOfficeClosureAnnals:playerNativeOfficeClosureAnnals,
+    isNativeMemorialLetter,nativeMemorialRefusalType,playerNativeMemorialRefusal,playerNativeOfficeClosureAnnals:playerNativeOfficeClosureAnnals,
     nativeOfficeRequestActionId:nativeOfficeRequestActionId,
     isNativeOfficeRequestLetter:isNativeOfficeRequestLetter,
     playerOfficeRequestCount: playerOfficeRequestCount, playerOfficeRequestProgress: playerOfficeRequestProgress,

@@ -442,6 +442,14 @@
         if(follow?.schema===1&&follow.track===e.topicId)add('song-court-follow-up',follow,follow.dueTurn);
       }
     }
+    if(g.sid==='sc-tianqi7-1627')for(const p of Array.isArray(g._npcPlans)?g._npcPlans:[]){
+      const s=p?._nativeMemorialDispatch,r=p?._nativeMemorialRefusal;
+      if(s?.schema===1&&s.plan===p.id&&s.request===p.messages?.[0]?.id&&!p._nativeMemorialCopy){
+        add('native-memorial-dispatch',s,s.turn);
+        if(r?.schema===1&&r.plan===p.id&&r.request===s.request&&r.reply===p.messages?.[1]?.id)
+          add('native-memorial-refusal',r,r.turn);
+      }
+    }
     for(const f of Array.isArray(g.facs)?g.facs:[]){
       for(const p of Array.isArray(f?._incomingProposals)?f._incomingProposals:[]){
         const s=p?._nativeFirstDiplomaticProposal;

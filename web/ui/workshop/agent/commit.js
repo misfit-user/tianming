@@ -3,7 +3,8 @@
 // 席上（dock.js）只管画和问；这里的结论与落笔时的拦截同一口径——折子上说「不拦」，落笔时就不会被拦。
 import * as agent from '../../adapter/workshop-agent.js';
 import { diff, merge, invert } from '../model/align.js';
-import { coerceCollections, groupDiffs } from '../model/folio.js';
+import { coerceCollections } from '../model/folio.js';
+import { land, groupsOf } from './mapwork.js';
 
 const uniq = (arr) => [...new Set(arr)];
 const msg = (err) => String((err && err.message) || err || '未知错误');
@@ -20,34 +21,45 @@ export function verdictOf(base, draft, baseIssues) {
   return { blocking, warn, old: baseIssues ? [...baseIssues] : [], clean: !blocking.length && !warn.length };
 }
 
-// live：工作本里此刻的稿；diffs：草稿相对开工时的改动（align.js 的 diff）；take(d)：这一条取不取。
+// live：工作本里此刻的稿；work：折子上的一处一处（mapwork.js 的 layOut）；take(d, i)：这一条取不取。
 // 成：{ ok:true, next, keys, accepted, fix }——next 是落笔后的整卷（没动到的枝与现稿共用），keys 是要整键换进工作本的顶层键。
-// 不成：{ ok:false, reason }，reason 为 'empty'（一条没取）、'conflict'（国师干活期间这几处被手改过，conflicts 列 { hunk, why }，见 align.js 的 merge）、
-// 'issues'（照这样取舍会带来新问题，fresh 列出来）
-export function planCommit(live, diffs, take) {
-  const accepted = diffs.filter(take);
+// 不成：{ ok:false, reason }，reason 为 'empty'（一条没取）、'issues'（照这样取舍会带来新问题，fresh 列出来）、
+// 'conflict'（有几处落不下，conflicts 列 { hunk, why, note }：手改过的、引擎不收的见 mapwork.js 的 land，另有 'tied'：离不开没取的那几处）
+export function planCommit(live, work, take) {
+  const accepted = work.entries.filter(take);
   if (!accepted.length) return { ok: false, reason: 'empty' };
-  const { next, conflicts } = merge(live, accepted);
-  if (conflicts.length) return { ok: false, reason: 'conflict', conflicts };
+  const { next, tops, conflicts } = land(live, work, new Set(accepted));
+  if (conflicts.length) {
+    // 没取全时撞上、取全了就不撞的，不是谁手改过，是它要靠没取的那几处
+    if (accepted.length < work.entries.length) {
+      const still = new Set(land(live, work, new Set(work.entries)).conflicts.map((c) => c.hunk));
+      for (const c of conflicts) if (!still.has(c.hunk)) c.why = 'tied';
+    }
+    return { ok: false, reason: 'conflict', conflicts };
+  }
   const fix = coerceCollections(next, live);
   let fresh;
   try { fresh = agent.newIssues(live, next).fresh; } catch (err) { fresh = ['校验没跑完：' + msg(err)]; }
   if (fresh.length) return { ok: false, reason: 'issues', fresh: uniq(fresh) };
-  const keys = new Set(accepted.map((d) => d.at.segs[0]));
-  for (const k of fix.touched) keys.add(k);
-  return { ok: true, next, keys: [...keys], accepted, fix };
+  return { ok: true, next, keys: uniq([...tops, ...fix.touched]), accepted, fix };
 }
 
 // ---------- 改动账 ----------
-// 落下的一笔记什么：前后两份实际差了哪些（按条目，撤回就照它反着并），与几条几名（两边工坊的改动账都照这个称呼）
-export function ledgerEntry(before, after) {
-  const diffs = diff(before, after), counts = { add: 0, chg: 0, rm: 0 };
-  const names = groupDiffs(diffs, before, after).map((g) => {
+// 落下的一笔记什么：前后两份实际差了哪些（按条目，撤回就照它反着并；舆图连带改好的账目也在内），
+// 与折子上取了的几处怎么称（两边工坊的改动账都照这个）：几条几名、几处，其中舆图几笔（maps）
+export function ledgerEntry(before, after, work, accepted) {
+  const taken = new Set(accepted), counts = { add: 0, chg: 0, rm: 0 }, names = [], places = [];
+  let maps = 0;
+  for (const g of groupsOf(work)) {
+    const rows = g.rows.filter((r) => taken.has(work.entries[r.idx]));
+    if (!rows.length) continue;
     const op = g.status === 'added' ? 'add' : g.status === 'removed' ? 'rm' : 'chg';
+    if (g.atlas) { maps = rows.length; places.push(...uniq(rows.map((r) => r.place)).map((name) => ({ op, top: g.top, name }))); continue; }
     counts[op]++;
-    return { op, top: g.top, name: g.name };
-  });
-  return { diffs, aligned: true, counts, names: names.slice(0, 24), total: diffs.length };
+    names.push({ op, top: g.top, name: g.name });
+  }
+  counts.chg += places.length;
+  return { diffs: diff(before, after), aligned: true, counts, names: names.concat(places).slice(0, 24), total: accepted.length, maps };
 }
 // 撤回几笔（chain：从新到旧）。那几处后来又被改过就停下，一处不撤 → { ok:false, conflicts }；成 → { ok:true, next, keys }
 export function planRevert(live, chain) {

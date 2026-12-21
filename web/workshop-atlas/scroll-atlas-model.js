@@ -268,6 +268,27 @@
     });
     return {rows,why:rows.length?'':'本势力没有可接收此地的其他省道。'};
   }
+  // 省道上的户口、田亩、赋税、仓储、产出，记的是下属之和：州县搬了家，这几样随它走，
+  // 原来的几层上级减去、新的上级加上。比率、指数一类不是和，不动；写着 0 而下属有数的是「未汇总」，也不动。
+  const SUMS=/^(population(\.(mouths|total|households|ding))?|populationDetail\.(?!mouthsPerDing$)\w+|byGender\.(male|female)|byAge\.\w+\.count|bySettlement\.[^.]+\.mouths|baojia\.\w+Count|carryingCapacity\.(arable|water|historicalCap)|fiscalDetail\.(claimedRevenue|actualRevenue|remittedToCenter|retainedBudget)|publicTreasuryInit\.\w+|economyBase\.(?!commerceCoefficient$|roadQuality$).+)$/;
+  function sumsOf(node) {
+    const out=[],look=(v,p)=>{
+      if(typeof v==='number'){if(v&&SUMS.test(p.join('.')))out.push([p,v]);}
+      else if(obj(v)&&p.length<4)for(const k of Object.keys(v))look(v[k],p.concat(k));
+    };
+    for(const k of ['population','populationDetail','byGender','byAge','bySettlement','baojia','carryingCapacity','fiscalDetail','publicTreasuryInit','economyBase'])look(node[k],[k]);
+    return out;
+  }
+  // 路径在这一层及以上的几层，由近而远（path 从势力根算起）
+  const above=(root,path)=>{const out=[];for(let n=path.length-2;n>1;n-=2)out.push(at(root,path.slice(0,n)));return out;};
+  function carry(node,from,to) {
+    const sums=sumsOf(node),peek=(o,p)=>p.reduce((x,k)=>x==null?undefined:x[k],o);
+    const put=(o,p,n)=>{at(o,p.slice(0,-1))[p.at(-1)]=+n.toFixed(6);};
+    for(const [p,v] of sums) {
+      for(const a of from)if(!to.includes(a)&&peek(a,p)>=v)put(a,p,peek(a,p)-v);
+      for(const b of to)if(!from.includes(b)&&typeof peek(b,p)==='number'&&(peek(b,p)||![...arr(b.children),...arr(b.divisions)].some(x=>x!==node&&peek(x,p))))put(b,p,peek(b,p)+v);
+    }
+  }
   function stageJurisdiction(sc,all,edit,tx) {
     const idx=all[0],c=checkCell(idx,edit.id),j=jurisdictions(sc,idx);
     const options=circuitOptions(sc,idx,c,j),dest=options.rows.find(o=>o.id===edit.circuitId);
@@ -325,6 +346,7 @@
       if(a[list]?.filter(x=>x===node).length!==1||!node||!b)throw Error('原行政位置不唯一，无法迁移。');
       if(oldParent)move(a,b,'mappedRegions',false);
       else if(Array.isArray(b.mappedRegions)&&!b.mappedRegions.includes(c.id))b.mappedRegions.push(c.id);
+      carry(node,above(root,slot.path.slice(2)),[b,...above(root,newParent.path.slice(2))]);
       a[list]=a[list].filter(x=>x!==node);
       Object.assign(node,relink(node));
       b.children.push(node);
@@ -473,7 +495,7 @@
       if(destKey!==slot.key) {
         const source=edit(slot.key),dest=edit(destKey);
         if(!Array.isArray(dest.divisions)) throw Error('目标势力的行政树无法接收此地。');
-        const parent=at(source,slot.path.slice(0,-2)),listKey=slot.path[slot.path.length-2];
+        const parent=at(source,slot.path.slice(0,-2)),listKey=slot.path[slot.path.length-2],over=above(source,slot.path);
         const [node]=parent[listKey].splice(slot.path.at(-1),1);
         if(node.id&&listKey==='children'&&parent.capitalChildId===node.id)delete parent.capitalChildId;
         if(listKey==='children'&&Array.isArray(parent.mappedRegions))parent.mappedRegions=parent.mappedRegions.filter(id=>id!==c.id);
@@ -501,6 +523,7 @@
         // Physical jurisdiction does not rewrite historical de jure claims, governor,
         // tax amounts, or the geographic province. Keep ungrouped transferred accounts
         // at the receiving root rather than folding them under an arbitrary capital.
+        carry(node,over,destParent?[destParent]:[]);
         if(destParent) {
           destParent.children.push(node);
           if(Array.isArray(destParent.mappedRegions)&&!destParent.mappedRegions.includes(c.id))destParent.mappedRegions.push(c.id);

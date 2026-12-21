@@ -2309,7 +2309,7 @@
       default: throw Error('不认得的舆图操作「' + kind + '」：只收 cell、circuit、jurisdiction、route、split、merge、remove');
     }
   }
-  // 一批交给引擎：全批校验通过才写进草稿。写下的路径记在本次运行上（席上据此把这几处作为一件舆图改动呈上），不进给模型的回执
+  // 一批交给引擎：全批校验通过才写进草稿。这几笔引擎命令记在本次运行上（席上据此一笔一条呈上、重放、取舍），不进给模型的回执
   function _atlasRun(M, draft, rawOps, runCtx, tool) {
     if (!Array.isArray(rawOps) || !rawOps.length) return { ok: false, errorCode: 'atlas-invalid', reason: 'operations 须是 1 至 64 笔的数组' };
     if (rawOps.length > 64) return { ok: false, errorCode: 'atlas-invalid', reason: '一批至多 64 笔，请分几次改' };
@@ -2327,11 +2327,30 @@
     if (stray.length) return { ok: false, errorCode: 'atlas-roots', reason: '舆图引擎要写到未登记的区段（' + stray.join('、') + '），整批拒写' };
     tops.forEach(function (t) { if (Object.prototype.hasOwnProperty.call(p.next, t)) draft[t] = p.next[t]; else delete draft[t]; });
     var changes = (p.results || []).map(function (r) { return r.detail; });
-    if (runCtx && Array.isArray(runCtx.atlasWrites)) runCtx.atlasWrites.push({ tool: tool, detail: p.detail, changes: changes, paths: p.paths.map(function (segs) { return segs.slice(); }) });
+    if (runCtx && Array.isArray(runCtx.atlasWrites)) runCtx.atlasWrites.push({ tool: tool, ops: _agentClone(ops), changes: changes.slice() });
     var out = { ok: true, detail: p.detail, changes: changes, written: p.paths.length, note: '已经舆图引擎写入草稿；区划账目、势力辖地名单、驻地名随之同步' };
     var made = (p.results || []).map(function (r) { return r.id; }).filter(function (id, j) { return id && ops[j] && ops[j].kind === 'split'; });
     if (made.length) out.newIds = made;
     return out;
+  }
+  // 引擎在场时，地块的归属、地名、地形、所属省道只经引擎改：直写这些字段，区划账目、势力辖地名单、驻地名都跟不上。
+  // 地块的别的字段（人口、说明、颜色……）照旧直写
+  var _ATLAS_FIELD = /^(name|terrain|circuitId|circuitName|parentId|groupKey|(initial|current|stable|sovereign|map)?(owner|controller|faction)?(owner|controller|faction)(id|key|name)?)$/i;
+  function _atlasOwned(path) {
+    var k = String(path || '').replace(/\[["']?([^\]"']*)["']?\]/g, '.$1').split('.').filter(Boolean);
+    if (k[0] !== 'map' && k[0] !== 'mapData') return false;
+    if (k.length === 1 || k[1] === 'circuitRegistry') return true;
+    return k[1] === 'regions' && (k.length <= 3 || _ATLAS_FIELD.test(k[k[3] === 'data' ? 4 : 3] || ''));
+  }
+  function _atlasGuard(draft, name, input) {
+    if (!_MUT_TOOLS[name] || !_atlasFor(draft)) return null;
+    var paths = name === 'multiEdit' ? (Array.isArray(input.edits) ? input.edits : []).map(function (e) { return e && e.path; })
+      : name === 'bulkUpdate' ? [String(input.collection || '') + '.0.' + String(input.field || '')]
+      : name === 'applyPush' || name === 'bulkAdd' ? [String(input.path || input.collection || '') + '.0']
+      : name === 'copyField' ? [input.to] : name === 'applyAttachmentField' ? [input.draftPath]
+      : name === 'applyEdit' || name === 'removeEntity' || name === 'generateImage' ? [input.path] : [];
+    var hit = paths.filter(_atlasOwned)[0];
+    return hit ? { ok: false, errorCode: 'atlas-owned-field', reason: '「' + hit + '」归舆图引擎管，没写：归属、地名、地形用 editAtlas 的 cell，省道改名用 circuit，州县改隶用 jurisdiction，地块增并删用 split、merge、remove（官方底图的地块不增删）。它会把区划账目、势力辖地名单、驻地名一并改好；地块的别的字段照旧用本工具' } : null;
   }
   // 引擎版地图总览：一律按编号列，给出改图要用的势力、省道、地形清单
   function _atlasOverview(M, draft, input) {
@@ -2626,6 +2645,7 @@
     if (name === 'multiEdit' && Array.isArray(input.edits) && input.edits.length) return input.edits.map(function(e) { return field(e && e.path); });
     if (name === 'applyPush' || name === 'bulkAdd') return ['append:' + String(input.path || input.collection || '')];
     if (name === 'saveMemory' || name === 'saveSkill') return [name + ':' + String(input.name || '')];
+    if (name === 'editAtlas' || (name === 'mapAssignOwner' || name === 'renameRegion') && _atlasEngine()) return ['atlas'];   // 没写成的一批，改对了重交，编号、势力都不同：凡改图写成了就算补上
     var copy = Object.assign({}, input); delete copy.reason;
     return [name + ':' + _fpOf(copy)]; // 跨集合/条件批改只认同一操作重试，不以同一顶层集合抵消别的失败。
   }
@@ -2817,7 +2837,8 @@
     var items = Array.isArray(initial) ? _agentClone(initial).slice(-MAX_KEEP) : [];
     var seq = items.length;
     var active = null;
-    function beginRound(iter) { active = { id: 'cp-' + iter + '-' + (++seq), iteration: iter, tools: [], roots: {}, fullSnapshot: null }; }
+    // atlasMark：这一轮开始时记了几批舆图改动，回滚时一并退回
+    function beginRound(iter, atlasMark) { active = { id: 'cp-' + iter + '-' + (++seq), iteration: iter, tools: [], roots: {}, fullSnapshot: null, atlasMark: atlasMark || 0 }; }
     function capture(draft, toolName, roots) {
       if (!active || !draft || typeof draft !== 'object') return;
       if (active.tools.indexOf(toolName) < 0) active.tools.push(toolName);
@@ -2836,7 +2857,7 @@
       if (!cur || !mutated) return null;
       var rootKeys = Object.keys(cur.roots);
       if (!rootKeys.length && cur.fullSnapshot == null) return null;
-      items.push({ id: cur.id, iteration: cur.iteration, tools: cur.tools.slice(), rootKeys: cur.fullSnapshot != null ? ['*'] : rootKeys, roots: cur.roots, fullSnapshot: cur.fullSnapshot, undone: false });
+      items.push({ id: cur.id, iteration: cur.iteration, tools: cur.tools.slice(), rootKeys: cur.fullSnapshot != null ? ['*'] : rootKeys, roots: cur.roots, fullSnapshot: cur.fullSnapshot, atlasMark: cur.atlasMark, undone: false });
       if (items.length > MAX_KEEP) items.shift();
       return cur.id;
     }
@@ -2867,7 +2888,7 @@
         cp.undone = true;
         rolled.push(cp.id);
       }
-      return { ok: true, rolledBack: rolled, targetId: items[targetIdx].id, targetIteration: items[targetIdx].iteration };
+      return { ok: true, rolledBack: rolled, targetId: items[targetIdx].id, targetIteration: items[targetIdx].iteration, atlasMark: items[targetIdx].atlasMark || 0 };
     }
     function exportState() { return _agentClone(items); }
     return { beginRound: beginRound, capture: capture, commitRound: commitRound, list: list, rollback: rollback, exportState: exportState };
@@ -2931,6 +2952,8 @@
       if(!runCtx||!runCtx.workbench)return {ok:false,errorCode:'workbench-context-required',reason:'工作台工具只能在已保存案卷的真实国师运行中调用'};
       return _WORKBENCH.dispatch(name,input,draft,runCtx.workbench);
     }
+    var _owned = _atlasGuard(draft, name, input);
+    if (_owned) return _owned;
     switch (name) {
       case 'applyEdit': return applyEdit(draft, input.path, input.value, { reason: input.reason });
       case 'applyPush': return applyPush(draft, input.path, input.value);
@@ -3297,6 +3320,8 @@
         if (!_ckr || typeof _ckr.rollback !== 'function') return { ok: false, reason: '当前上下文未启用轮内检查点，无法回滚' };
         var _rb = _ckr.rollback(draft, input.id ? String(input.id).trim() : '');
         if (_rb && _rb.ok && runCtx && Array.isArray(runCtx.failures)) runCtx.failures.length = 0;
+        if (_rb && _rb.ok && runCtx && Array.isArray(runCtx.atlasWrites)) runCtx.atlasWrites.length = Math.min(runCtx.atlasWrites.length, _rb.atlasMark);
+        if (_rb) delete _rb.atlasMark;
         return _rb;
       }
       case 'finish': return { ok: true, finish: true, summary: input.summary || '' };
@@ -4283,7 +4308,7 @@
           var _executedCalls = [];
           var _postDiagOn = opts.postEditDiagnostics !== false;
           var _maxReadConc = Math.max(1, Math.min(12, Number(opts.maxReadConcurrency) || 6));
-          _draftCheckpoints.beginRound(iterations);
+          _draftCheckpoints.beginRound(iterations, control.atlasWrites.length);
 
           function _executeOneCall(c) {
             var _t0 = Date.now();
@@ -4425,7 +4450,7 @@
               control.toolReceipts.push(_receipt);
               delete c._stateJsonBefore; // 完整比较值只活于这一次调用，不进入对话/回执/日志。
               if (_editingMode && (_MUT_TOOLS[c.name] || _spec.effect === 'memory-write' || _spec.effect === 'project-stage') && !result.aborted) {
-                var targets = _writeTargets(c.name, c.input);
+                var targets = result.errorCode === 'atlas-owned-field' ? ['atlas'] : _writeTargets(c.name, c.input);   // 直写被引擎挡下的，改由引擎写成了也算补上
                 if (_ok && _verified) {
                   control.failures.forEach(function(f) { f.targets = f.targets.filter(function(t) { return targets.indexOf(t) < 0; }); });
                   control.failures = control.failures.filter(function(f) { return f.targets.length; });
@@ -4629,7 +4654,7 @@
         diagnosticsCount: _diagnosticsCount,   // Harness · 写后轻量自检触发的新问题总数
         sideEffects: control.sideEffects.slice(),   // 记忆/技能等待玩家应用草稿后再提交
         toolReceipts: control.toolReceipts.slice(),   // attempted/ok/changed/verified 标准回执
-        atlasWrites: control.atlasWrites.slice(),     // 经舆图引擎写下的各批：{ tool, detail, changes, paths }，席上据此把这些路径作为一件舆图改动呈上
+        atlasWrites: control.atlasWrites.slice(),     // 经舆图引擎写下的各批：{ tool, ops, changes }，ops 是引擎命令原样；回滚掉的不在内
         runTrace: _kernelRun ? _kernelRun.snapshot() : null,
         todos: control.todoState.list.slice(),
         completion: completion(state), resumed: !!resume,

@@ -154,8 +154,9 @@ function rowOf(d, n, before, after) {
   return row;
 }
 
-// diffs：align.js 的 diff(before, after)。一组一个条目：{ key, top, chapter, entity, title, name, status, rows, pos }；
+// diffs：align.js 的 diff(before, after)。一组一个条目：{ key, top, chapter, entity, title, name, status, rows, pos, seat }；
 // status：整条添的 'added'、整条删的 'removed'，余为 'changed'；pos：它在改前那份里的位置（relocate 据此在现稿里找），新添的没有；
+// seat：它在改后那份里的路径（删了的没有）；
 // 每行的 idx 是它在 diffs 里的第几处
 export function groupDiffs(diffs, before, after) {
   const groups = new Map();
@@ -169,7 +170,7 @@ export function groupDiffs(diffs, before, after) {
       const it = at(gone ? before : after, segs);
       const name = entity ? entityTitle(top, it, segs[n - 1]) : n > 1 ? (it && it.factionName) || String(segs[1]) : '';
       groups.set(key, { key, top, chapter: chapterOf(top), entity, title: (entity ? entityNoun(top) : topTitle(top)) + (name ? ' · ' + name : ''), name, status: 'changed', rows: [],
-        pos: key[0] === '+' ? null : { segs: d.at.segs.slice(0, n), keys: d.at.keys.slice(0, n) } });
+        pos: key[0] === '+' ? null : { segs: d.at.segs.slice(0, n), keys: d.at.keys.slice(0, n) }, seat: gone ? '' : format(d.to.segs.slice(0, n)) });
     }
     const g = groups.get(key);
     g.rows.push(Object.assign({ idx }, rowOf(d, n, before, after)));

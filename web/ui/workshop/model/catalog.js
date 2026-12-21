@@ -2,7 +2,7 @@
 // 九章的顶层键与 web/scripts/editor-reset-inventory.js 的 RESET_BLUEPRINT_MODULES 同一份分法（冒烟测试逐键对照）；
 // 剧本里出现、却不在九章里的键一律归「杂项」，不藏。
 import { FIELD_NOTES, CHARACTER_NEST, FACTION, GENERIC, EVENT, FISCAL, CORRUPTION, ECONOMY,
-  GAME_SETTINGS, PLAYER_INFO, MILITARY, TROOP, GOVERNMENT, OFFICE, VARIABLE, ADMIN_DIVISION, SPECIALIST, TRAITS, WUCHANG, VALUES } from './labels.js';
+  GAME_SETTINGS, PLAYER_INFO, MILITARY, TROOP, GOVERNMENT, OFFICE, MAP, VARIABLE, ADMIN_DIVISION, SPECIALIST, TRAITS, WUCHANG, VALUES } from './labels.js';
 import { FIELD_SURFACES } from '../../adapter/workshop-fields.js';
 import { parse } from './path.js';
 
@@ -123,7 +123,7 @@ const CONTEXT_BY_TOP = {
   characters: 'character', factions: 'faction', events: 'event', rigidHistoryEvents: 'event',
   variables: 'variable', adminHierarchy: 'admin', fiscalConfig: 'fiscal', economyConfig: 'economy',
   gameSettings: 'gameSettings', playerInfo: 'playerInfo', military: 'military', government: 'government',
-  corruption: 'corruption', officeTree: 'office'
+  corruption: 'corruption', officeTree: 'office', map: 'map', mapData: 'map'
 };
 const BOOKS = {
   character: [SPECIALIST, CHARACTER_NEST, PLAYER_INFO],
@@ -138,7 +138,8 @@ const BOOKS = {
   military: [MILITARY, TROOP],
   government: [GOVERNMENT],
   corruption: [CORRUPTION],
-  office: [OFFICE]
+  office: [OFFICE],
+  map: [MAP, ADMIN_DIVISION]
 };
 
 export function contextOf(topKey) {

@@ -3,14 +3,17 @@
 // 再把「跑一轮 / 停 / 插话 / 比对 / 选用 / 校验 / 体检 / 记账」转交过去。
 // 稿子一律由工坊的工作本掌管：国师只在深拷贝的草稿上动手，落不落笔、落哪几处由席上决定。
 import { FIELD_SURFACES } from './workshop-fields.js';
+import { ensureData as atlasData } from './workshop-atlas.js';
 
 const w = window;
 const WEB = new URL('../../', import.meta.url);
 
-// 装载序与旧工坊页一致（provider 须在国师核心之前；改动账、读网页在后）。游戏页里前两件已由 index.html 装好
+// 装载序与旧工坊页一致（provider 须在国师核心之前；改动账、读网页在后）。游戏页里前两件已由 index.html 装好。
+// 能力边界（AuthoringExtensions）在国师核心之前：舆图引擎经它登记给国师
 const SCRIPTS = [
   ['tm-agent-kernel.js', () => !!(w.TM && w.TM.AgentKernel)],
   ['tm-ai-request-options.js', () => !!(w.TM && w.TM.AIOptions)],
+  ['tm-authoring-extensions.js', () => !!(w.TM && w.TM.AuthoringExtensions)],
   ['editor-authoring-agent-provider.js', () => !!(w.TM && w.TM.__aaParts && w.TM.__aaParts.callWithTools)],
   ['editor-authoring-agent.js', () => !!(w.TM && w.TM.AuthoringAgent)],
   ['editor-authoring-agent-ledger.js', () => !!(w.TM && w.TM.AuthoringLedger)],
@@ -34,12 +37,26 @@ export function ensure() {
     ready = (async () => {
       for (const [file, loaded] of SCRIPTS) if (!loaded()) await inject(file);
       if (!AA() || typeof AA().runAuthoringLoop !== 'function') throw new Error('国师核心没载入');
+      await lendAtlas();
       return true;
     })().catch((err) => { ready = null; throw err; });
   }
   return ready;
 }
 export const loaded = () => !!(AA() && typeof AA().runAuthoringLoop === 'function');
+
+// 把「舆图」章那套引擎借给国师：登记了，国师才有 editAtlas，归属、改名也照引擎的规矩改（区划账目、驻地名随之同步）。
+// 引擎装不上不拦国师——只是这一回没有改舆图的工具
+async function lendAtlas() {
+  try {
+    const X = w.TM && w.TM.AuthoringExtensions;
+    if (!X || typeof X.registerAtlas !== 'function') return;
+    const engine = await atlasData();
+    if (X.getAtlas() !== engine) X.registerAtlas(engine);
+  } catch (err) {
+    console.warn('[剧本工坊] 舆图引擎没借给国师：', err);
+  }
+}
 
 const AA = () => w.TM && w.TM.AuthoringAgent;
 const LEDGER = () => w.TM && w.TM.AuthoringLedger;

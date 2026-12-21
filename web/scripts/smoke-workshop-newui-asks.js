@@ -36,7 +36,7 @@ const official = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, 'scenarios
   try {
     fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
     const files = ['path', 'labels', 'catalog', 'doc', 'links', 'asks', 'align', 'folio'].map((f) => 'ui/workshop/model/' + f + '.js')
-      .concat(['ui/adapter/workshop-fields.js', 'ui/adapter/workshop-agent.js', 'ui/workshop/agent/kinds.js']);
+      .concat(['ui/adapter/workshop-fields.js', 'ui/adapter/workshop-agent.js', 'ui/adapter/workshop-atlas.js', 'ui/workshop/agent/kinds.js']);
     for (const rel of files) {
       fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
       fs.copyFileSync(path.join(WEB, rel), path.join(dir, rel));

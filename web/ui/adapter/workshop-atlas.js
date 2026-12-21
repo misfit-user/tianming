@@ -31,11 +31,27 @@ function inject(file) {
   });
 }
 
+// 前四件是数据层（分级模块、形、数据层）：国师经它改图，用不着画幅、设色、题名
+const DATA = 4;
+let dataReady = null;
+// 只装数据层 → 舆图引擎本体（国师桥拿去登记给国师的地图工具）
+export function ensureData() {
+  if (!dataReady) {
+    dataReady = (async () => {
+      for (const [file, loaded] of SCRIPTS.slice(0, DATA)) if (!loaded()) await inject(file);
+      if (!M()) throw new Error('舆图引擎没载入');
+      return M();
+    })().catch((err) => { dataReady = null; throw err; });
+  }
+  return dataReady;
+}
+
 let ready = null;
 export function ensure() {
   if (!ready) {
     ready = (async () => {
-      for (const [file, loaded] of SCRIPTS) if (!loaded()) await inject(file);
+      await ensureData();
+      for (const [file, loaded] of SCRIPTS.slice(DATA)) if (!loaded()) await inject(file);
       if (!M() || !V()) throw new Error('舆图引擎没载入');
       return true;
     })().catch((err) => { ready = null; throw err; });
@@ -59,6 +75,7 @@ export const audit = (sc) => M().audit(sc);
 export const terrainOptions = (idx) => M().terrainOptions(idx);
 export const terrainLabel = (t) => M().terrainLabel(t);
 export const routes = (idx, id) => M().routes(idx, id);
+export const route = (idx, id, to) => M().route(idx, id, to);   // 两处之间的那一条；不相邻会抛
 export const jurisdictions = (sc, idx) => M().jurisdictions(sc, idx);
 export const circuitOptions = (sc, idx, cell, j) => M().circuitOptions(sc, idx, cell, j);
 export const canDraw = (sc) => M().canDraw(sc);

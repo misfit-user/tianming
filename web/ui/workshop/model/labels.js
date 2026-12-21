@@ -849,6 +849,38 @@ export const OFFICE = Object.freeze({
 });
 
 // 变量
+// 舆图里的几列，与一处州县上的常见字段；data 底下照区划字段称呼
+export const MAP = Object.freeze({
+  regions: "州县",
+  circuitRegistry: "省道",
+  roads: "通路",
+  factions: "图例",
+  localityLayer: "地名注记",
+  locationAliases: "旧名对照",
+  oceans: "海域",
+  terrains: "地形表",
+  items: "地块存根",
+  data: "账目",
+  development: "开发",
+  prosperity: "繁荣",
+  troops: "驻军",
+  mood: "民心",
+  unrest: "动荡",
+  taxPressure: "赋税之压",
+  taxBurden: "赋税之压",
+  armyPressure: "军需之压",
+  officeRisk: "吏治之险",
+  neighbors: "四邻",
+  center: "中心",
+  factionColor: "势力色",
+  ownerHistory: "归属沿革",
+  adminBinding: "对应区划",
+  mutable: "许改",
+  province: "省道",
+  provinceName: "省道名",
+  events: "事件"
+});
+
 export const VARIABLE = Object.freeze({
   name: "变量名",
   value: "当前值",

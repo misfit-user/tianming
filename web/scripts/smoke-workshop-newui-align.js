@@ -32,7 +32,7 @@ const names = (list) => list.map((x) => x.name);
   try {
     fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
     for (const rel of ['path', 'labels', 'catalog', 'align', 'folio'].map((f) => 'ui/workshop/model/' + f + '.js')
-      .concat(['ui/adapter/workshop-fields.js', 'ui/adapter/workshop-agent.js', 'ui/workshop/agent/commit.js'])) {
+      .concat(['ui/adapter/workshop-fields.js', 'ui/adapter/workshop-agent.js', 'ui/adapter/workshop-atlas.js', 'ui/workshop/agent/mapwork.js', 'ui/workshop/agent/commit.js'])) {
       fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
       fs.copyFileSync(path.join(WEB, rel), path.join(dir, rel));
     }
@@ -40,6 +40,7 @@ const names = (list) => list.map((x) => x.name);
     const { diff, merge, invert, sameValue } = await load('ui/workshop/model/align.js');
     const { groupDiffs } = await load('ui/workshop/model/folio.js');
     const { planCommit, ledgerEntry, planRevert } = await load('ui/workshop/agent/commit.js');
+    const { layOut } = await load('ui/workshop/agent/mapwork.js');
 
     // ———— 天启卷：删中间一人 ————
     const base = JSON.parse(fs.readFileSync(path.join(WEB, '..', 'scenarios', '天启七年·九月（官方）.json'), 'utf8'));
@@ -54,7 +55,7 @@ const names = (list) => list.map((x) => x.name);
     check(hs.length === 2 && gs.length === 2 && gs[0].status === 'removed' && gs[0].title === '人物 · ' + roster[gone] && gs[1].title === '人物 · ' + roster[changed],
       '删一人、改一人：两处两组，点的是这两个人：' + J(gs.map((g) => [g.title, g.status, g.rows.length])));
     // 只取改职的那一组：名册一人不多一人不少
-    const plan = planCommit(clone(base), hs, (d) => d.type === 'changed');
+    const plan = planCommit(clone(base), layOut(base, draft), (d) => d.type === 'changed');
     check(plan.ok && J(names(plan.next.characters)) === J(roster) && plan.next.characters[changed].title === '试职', '只取改职那一组：名册原样，职改在他身上');
 
     // ———— 作者其间手改：别的条目增删过，仍落在原来那一条上 ————
@@ -65,7 +66,7 @@ const names = (list) => list.map((x) => x.name);
     const troop = base.military.initialTroops[army];
     live.military.initialTroops[army].composition.splice(0, 1);                // 作者删了一种兵
     draft.military.initialTroops[army].composition[1].count = 777;             // 国师改的是第二种兵
-    const both = planCommit(live, diff(base, draft), () => true);
+    const work = layOut(base, draft), both = planCommit(live, work, () => true);
     check(both.ok && J(names(both.next.characters)) === J(roster.filter((_n, i) => i !== gone - 1 && i !== gone)) && both.next.characters.find((c) => c.name === roster[changed]).title === '试职' && both.next.characters[0].bio === '作者手改',
       '作者其间删了前面一人：国师删的、改的仍是原来那两人，作者的手改留着');
     const comp = both.next.military.initialTroops[army].composition;
@@ -77,14 +78,14 @@ const names = (list) => list.map((x) => x.name);
     const asked = clone(small);
     asked.characters[1].title = '郎中';
     asked.characters.push({ id: 'd', name: '丁', title: '主簿' });
-    const why = (edit) => { const l = clone(small); edit(l.characters); const was = J(l); const r = planCommit(l, diff(small, asked), () => true); return !r.ok && r.reason === 'conflict' && J(l) === was ? r.conflicts.map((c) => c.why).join() : '没判冲突'; };
+    const why = (edit) => { const l = clone(small); edit(l.characters); const was = J(l); const r = planCommit(l, layOut(small, asked), () => true); return !r.ok && r.reason === 'conflict' && J(l) === was ? r.conflicts.map((c) => c.why).join() : '没判冲突'; };
     check(why((l) => { l[1].title = '太尉'; }) === 'changed', '同一处被手改');
     check(why((l) => { l.splice(1, 1); }) === 'gone', '要改的那一条作者删了');
     check(why((l) => { l.push({ id: 'd', name: '作者的丁', title: '' }); }) === 'taken', '两边各添了同号的一条');
 
     // ———— 改动账：撤得回，别处的手改留着；旧工坊不撤这种账 ————
-    const landed = planCommit(clone(base), diff(base, draft), () => true);
-    const entry = clone(ledgerEntry(base, landed.next));                       // 账存在库里，取出来是另一份
+    const landed = planCommit(clone(base), work, () => true);
+    const entry = clone(ledgerEntry(base, landed.next, work, landed.accepted)); // 账存在库里，取出来是另一份
     check(entry.counts.rm === 1 && entry.counts.chg === 2 && entry.names.some((n) => n.op === 'rm' && n.name === roster[gone]), '账上记着删一条改两条、名字：' + J([entry.counts, entry.names]));
     const later = clone(landed.next);
     later.characters.splice(0, 1);

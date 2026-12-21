@@ -248,6 +248,14 @@ export function invert(hunks) {
   });
 }
 
+// 一个位置连同沿途各项是谁（relocate 据此在别的稿子里找回它）
+export function posOf(root, segs) {
+  begin();
+  let o = root;
+  const keys = segs.map((s) => { const k = Array.isArray(o) && s < o.length ? whoIs(o, s) : null; o = o == null ? undefined : o[s]; return k; });
+  return { segs: segs.slice(), keys };
+}
+
 // 一个位置在这份稿子里眼下是哪儿（各段按身份找回）；中途断了，回还找得到的那一截
 export function relocate(root, pos) {
   begin();

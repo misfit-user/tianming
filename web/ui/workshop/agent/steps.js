@@ -11,13 +11,13 @@ export const TOOL_CN = {
   statsAggregate: '统计', readQuickTestReport: '读快测报告', validateDraft: '校验', preflight: '运行时体检', checkHistory: '核对史实', webFetch: '读网页',
   listCheckpoints: '看检查点', rollbackCheckpoint: '回滚检查点', applyEdit: '修改', applyPush: '新增', removeEntity: '删除', renameEntity: '改名',
   multiEdit: '批量修改', bulkAdd: '批量新增', bulkUpdate: '按条件批改', applyAttachmentField: '从附件取字段', copyField: '复制字段',
-  mapAssignOwner: '改归属', renameRegion: '改地名', generateImage: '生成图像', note: '记一笔', todoWrite: '任务清单', askClarification: '请教你',
+  editAtlas: '改舆图', mapAssignOwner: '改归属', renameRegion: '改地名', generateImage: '生成图像', note: '记一笔', todoWrite: '任务清单', askClarification: '请教你',
   remonstrate: '进谏', flagUncertain: '标记待核', recordConvention: '记下约定', saveMemory: '记下记忆', useSkill: '展开技能', saveSkill: '存技能',
   requestTools: '申请工具', finish: '收尾', proposePlan: '拟计划', submitReview: '交审阅', submitAnswer: '作答', submitExplanation: '讲解', macroCompact: '压缩前情'
 };
 
 // 写剧本的工具（步子前点朱）
-export const WRITES = new Set(['applyEdit', 'applyPush', 'removeEntity', 'renameEntity', 'multiEdit', 'bulkAdd', 'bulkUpdate', 'applyAttachmentField', 'copyField', 'mapAssignOwner', 'renameRegion', 'generateImage', 'rollbackCheckpoint']);
+export const WRITES = new Set(['applyEdit', 'applyPush', 'removeEntity', 'renameEntity', 'multiEdit', 'bulkAdd', 'bulkUpdate', 'applyAttachmentField', 'copyField', 'editAtlas', 'mapAssignOwner', 'renameRegion', 'generateImage', 'rollbackCheckpoint']);
 
 const COLL_CN = {
   characters: '人物', factions: '势力', parties: '党派', classes: '阶层', items: '物品', events: '事件', rigidHistoryEvents: '史实事件', timeline: '编年',
@@ -51,6 +51,8 @@ export function friendlyPath(sc, path) {
   }
 }
 
+// 舆图上几笔改了什么：引擎逐笔回的话，头一笔与笔数
+const mapSteps = (r, i) => { const done = r.changes || [], n = done.length || (Array.isArray(i.operations) ? i.operations.length : 0); return done.length ? '：' + shortVal(done[0], 40) + (n > 1 ? ' 等 ' + n + ' 笔' : '') : n ? ' ' + n + ' 笔' : ''; };
 const entName = (o) => (o && typeof o === 'object' ? String(o.name || o.title || o.label || o.displayName || o.id || '') : '');
 
 export function stepLabel(step, sc) {
@@ -77,8 +79,10 @@ export function stepLabel(step, sc) {
     case 'multiEdit': return '一次改 ' + (r.applied != null ? r.applied : (i.edits || []).length) + ' 处';
     case 'copyField': return '复制 ' + fp(i.from) + ' → ' + fp(i.to);
     case 'statsAggregate': return '统计' + coll(i.collection);
-    case 'mapAssignOwner': return '把「' + (i.region || i.regionId || '') + '」划归「' + (i.owner || i.faction || '') + '」';
-    case 'renameRegion': return '地名「' + (i.region || i.regionId || '') + '」改作「' + (i.name || i.newName || '') + '」';
+    case 'editAtlas': return '改舆图' + mapSteps(r, i);
+    case 'mapOverview': return '看舆图' + (r.filter ? '：' + shortVal(r.filter, 30) : '') + (r.count != null ? '（' + r.count + ' 处）' : '');
+    case 'mapAssignOwner': return r.changes ? '改归属' + mapSteps(r, i) : '把「' + (i.region || i.regionId || '') + '」划归「' + (i.owner || i.faction || '') + '」';
+    case 'renameRegion': return r.changes ? '改地名' + mapSteps(r, i) : '地名「' + (i.region || i.regionId || '') + '」改作「' + (i.name || i.newName || '') + '」';
     case 'webFetch': return '读网页 ' + site(i.url) + (r.title ? '「' + shortVal(r.title, 24) + '」' : '') + (r.ok === false && r.reason ? '：' + shortVal(r.reason, 40) : '');
     case 'checkHistory': return '核对史实 ' + ((i.facts || []).length || '') + ' 条' + (r.lowConfidence ? '，' + r.lowConfidence + ' 条存疑' : '');
     case 'note': return '记一笔：' + shortVal(i.text, 60);

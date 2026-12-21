@@ -134,6 +134,18 @@ export async function createAtlas(shell) {
     if (st.field !== key) { st.field = key; st.idx = null; }
     slot.append(root);
     refresh();
+    arrive(viewCtx.ui.sel);
+  }
+
+  // 从别处点名来看的一处（国师的折子、落笔之后）：地块表里的第几处，或省道登记里的第几条。看过就抹掉，往后重画不再跳回去
+  function arrive(sel) {
+    const take = (list) => { const k = format([st.field, list]), i = sel.get(k); sel.delete(k); return i; };
+    const cell = take('regions'), reg = take('circuitRegistry');
+    if (!st.idx || st.draft) return;
+    const c = cell != null && st.idx.cells.find((x) => x.i === cell);
+    const s = reg != null && [...st.idx.slices.values()].find((x) => { const r = regOf(x); return r && r.i === reg; });
+    if (c) go(2, c.realm, c.slice, c);
+    else if (s) go(2, s.realm, s);
   }
 
   function reset(doc) {

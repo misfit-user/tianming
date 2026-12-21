@@ -2,7 +2,7 @@
 'use strict';
 // 国师改舆图走舆图引擎（剧本工坊新界面·十九）。
 // 宿主页把舆图引擎（新界面「舆图」章用的那一套）登记进 AuthoringExtensions 后，国师的地图工具按地块编号经引擎写，与「舆图」章手改是同一套：
-// 只认本卷登记的势力，一批全过才写，并同步区划账目、人物与驻军的驻地名；经引擎写下的路径随运行结果交回（席上据此成一件舆图改动），
+// 只认本卷登记的势力，一批全过才写，并同步区划账目、人物与驻军的驻地名；写下的几笔引擎命令随运行结果交回（席上据此一笔一条呈上、重放、取舍），
 // 不进给模型的回执。没登记引擎的页面（旧编辑器）不给 editAtlas，地图工具照旧。
 // 全程在天启官方剧本上跑真内核、真引擎：国师改出来的草稿，逐字等于引擎对同一笔改动算出的新稿。
 const fs = require('fs');
@@ -59,7 +59,7 @@ function scripted(seq, seen) {
   const r1 = AA.dispatchTool(d1, 'mapAssignOwner', { region: '顺天府', owner: '后金' }, null, ctx1);
   const p1 = M.plan(fresh(), { kind: 'cell', id: SHUNTIAN, values: { ownerId: HOUJIN } });
   ok(r1.ok && J(d1) === J(p1.next), '国师改出的草稿逐字等于引擎对同一笔算出的新稿（' + r1.detail + '）');
-  ok(ctx1.atlasWrites.length === 1 && J(ctx1.atlasWrites[0].paths) === J(p1.paths) && p1.paths.some((s) => s[0] === 'adminHierarchy'), '写下的路径记在运行上，含区划账目');
+  ok(ctx1.atlasWrites.length === 1 && J(ctx1.atlasWrites[0].ops) === J([{ kind: 'cell', id: SHUNTIAN, values: { ownerId: HOUJIN } }]) && p1.paths.some((s) => s[0] === 'adminHierarchy'), '这一笔引擎命令记在运行上（势力名已换成编号）；区划账目随之同步');
 
   console.log('— 改名：人物与驻军的驻地名随之改 —');
   const d2 = fresh();
@@ -90,14 +90,25 @@ function scripted(seq, seen) {
   ] });
   ok(r5.ok && J(d5) === J(p5.next) && r5.detail === p5.detail && r5.changes.length === 3, '三笔一批，逐字等于引擎的新稿（' + r5.detail + '）');
 
-  console.log('— 跑一轮：路径随运行结果交回，不进给模型的回执；危险写入关着时改名被拦 —');
+  console.log('— 直写归属、地名这些字段：引擎在场时不收，指去 editAtlas；地块别的字段照写 —');
+  const d8 = fresh(), before8 = J(d8), owner8 = '后金';
+  const raw = [
+    ['applyEdit', { path: 'map.regions[0].owner', value: owner8 }], ['applyEdit', { path: 'map.regions.顺天府.data.ownerName', value: owner8 }],
+    ['multiEdit', { edits: [{ path: 'map.regions.0.color', value: '#123456' }, { path: 'map.regions.0.name', value: '北京' }] }],
+    ['bulkUpdate', { collection: 'map.regions', where: { id: SHUNTIAN }, field: 'terrain', op: 'set', value: '丘陵' }],
+    ['removeEntity', { path: 'map.regions.0' }], ['applyPush', { path: 'map.regions', value: { id: 'x' } }]
+  ].map(([n, i]) => AA.dispatchTool(d8, n, i, null, {}));
+  ok(raw.every((r) => !r.ok && r.errorCode === 'atlas-owned-field' && /editAtlas/.test(r.reason)) && J(d8) === before8, '六种直写都不收，草稿不动');
+  ok(AA.dispatchTool(d8, 'applyEdit', { path: 'map.regions.0.color', value: '#123456' }, null, {}).ok && d8.map.regions[0].color === '#123456', '颜色照旧直写');
+
+  console.log('— 跑一轮：命令随运行结果交回，不进给模型的回执；危险写入关着时改名被拦 —');
   const seen6 = [];
   const res6 = await AA.runAuthoringLoop(fresh(), '把顺天府划给后金', { caller: scripted([
     { toolCalls: [{ id: 'e1', name: 'editAtlas', input: { operations: [{ kind: 'cell', id: SHUNTIAN, ownerId: HOUJIN }] } }] }
   ], seen6) });
   const toolText = res6.conversation.filter((m) => m.role === 'tool').map((m) => m.toolResults.map((t) => t.content).join('')).join('');
   ok(seen6[0].tools.includes('editAtlas'), '登记了引擎：国师拿得到 editAtlas');
-  ok(res6.atlasWrites.length === 1 && J(res6.atlasWrites[0].paths) === J(p1.paths) && /顺天府/.test(toolText) && !toolText.includes('"paths"'), '运行结果交回这一批的路径；给模型的回执只有改了什么，不带路径');
+  ok(res6.atlasWrites.length === 1 && J(res6.atlasWrites[0].ops) === J(ctx1.atlasWrites[0].ops) && /顺天府/.test(toolText) && !toolText.includes('"ops"'), '运行结果交回这一批的命令；给模型的回执只有改了什么');
   const d7 = fresh();
   const res7 = await AA.runAuthoringLoop(d7, '顺天府改名北京', { allowDestructive: false, caller: scripted([
     { toolCalls: [{ id: 'e2', name: 'editAtlas', input: { operations: [{ kind: 'cell', id: SHUNTIAN, name: '北京' }] } }] },
@@ -106,6 +117,21 @@ function scripted(seq, seen) {
   const tries = res7.transcript.filter((t) => t.name === 'editAtlas');
   ok(tries.length === 2 && !tries[0].result.ok && /危险操作/.test(tries[0].result.reason) && tries[1].result.ok, '危险写入关着：改名被拦，改地形照写');
   ok(d7.map.regions.find((r) => r.id === SHUNTIAN).name === '顺天府' && res7.atlasWrites.length === 1, '被拦的那笔没写、没记');
+
+  console.log('— 写错了改对重交就能收尾；回滚了的不留在账上 —');
+  const res8 = await AA.runAuthoringLoop(fresh(), '顺天府划给后金', { caller: scripted([
+    { toolCalls: [{ id: 'f1', name: 'applyEdit', input: { path: 'map.regions.0.owner', value: '后金' } }] },
+    { toolCalls: [{ id: 'f2', name: 'editAtlas', input: { operations: [{ kind: 'cell', id: '顺天', ownerId: '后金汗国' }] } }] },
+    { toolCalls: [{ id: 'f3', name: 'editAtlas', input: { operations: [{ kind: 'cell', id: '顺天府', ownerId: '后金' }] } }] }
+  ]) });
+  ok(res8.finished && res8.completion.status === 'completed' && res8.atlasWrites.length === 1, '直写被拦、编号写错，第三次写成：照常收尾，不算「仍有失败写入」');
+  const d9 = fresh();
+  const res9 = await AA.runAuthoringLoop(d9, '改图又回滚', { caller: scripted([
+    { toolCalls: [{ id: 'g1', name: 'editAtlas', input: { operations: [{ kind: 'cell', id: '顺天府', ownerId: '后金' }] } }] },
+    { toolCalls: [{ id: 'g2', name: 'editAtlas', input: { operations: [{ kind: 'cell', id: '保定府', terrain: '丘陵' }] } }] },
+    { toolCalls: [{ id: 'g3', name: 'rollbackCheckpoint', input: {} }] }
+  ]) });
+  ok(J(d9) === J(p1.next) && J(res9.atlasWrites.map((w) => w.ops)) === J([ctx1.atlasWrites[0].ops]), '回滚了第二批：草稿退回，账上只剩第一批');
 
   console.log('\n✅ smoke-authoring-atlas-engine 通过 ' + pass + ' 项');
 })().catch((e) => { console.error(e); process.exit(1); });

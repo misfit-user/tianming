@@ -63,6 +63,10 @@ export function saveDevApi({ url, key, model }) {
   w.localStorage.setItem('tm_api', JSON.stringify(cur));
   return apiState();
 }
+// 试连：真发一次最小的工具调用（聊得通不等于国师能用工具）→ { ok, detail }
+export function testConnection() {
+  return AA().testConnection();
+}
 
 // ---------- 跑 ----------
 export const makeDraft = (scenario) => AA().makeDraft(scenario);

@@ -37,6 +37,7 @@ export const FIELD_NOTES = Object.freeze({
   id: "剧本唯一 id · 通常用拼音或英文",
   name: "剧本中文展示名",
   dynasty: "朝代名（明 / 宋 / 唐 …）",
+  worldKind: "世界类型 · historical 史实、fictional 虚构（架空）；国师席笺下的「史实 / 虚构」切的就是它：虚构的，国师不拿正史卡人物与年代，校验也不要史实人物的五常",
   dynastyPhaseHint: "朝代阶段提示 · 用于 AI 演绎的语气基调",
   era: "年号（天启 / 建炎 …）",
   emperor: "在位君主姓名",

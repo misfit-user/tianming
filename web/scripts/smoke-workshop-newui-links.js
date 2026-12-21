@@ -110,7 +110,7 @@ function eachPosition(tree, fn, segs = ['officeTree']) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-ws-links-'));
   try {
     fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
-    const files = ['path', 'labels', 'catalog', 'doc', 'links', 'glance', 'help'].map((f) => 'ui/workshop/model/' + f + '.js')
+    const files = ['path', 'labels', 'catalog', 'doc', 'links', 'glance', 'help', 'asks'].map((f) => 'ui/workshop/model/' + f + '.js')
       .concat(['ui/adapter/workshop-fields.js', 'ui/adapter/workshop-schema.js', 'ui/core/dom.js', 'ui/workshop/views/fields.js']);
     for (const rel of files) {
       fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });

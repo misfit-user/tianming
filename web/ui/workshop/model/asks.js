@@ -1,4 +1,4 @@
-// 剧本工坊 · 请国师的话：章里的起手建议、长文的「拟 / 润色」。
+// 剧本工坊 · 请国师的话：章里的起手建议、条目头的「请国师」、长文旁的「拟 / 润色 / 续写」。
 // 这里只拟话、不动稿子：话交国师席，国师在草稿上动手，改动照常成折子给人取舍。
 // 要改的那一条 / 那一段由席上「圈定」随话带去（pin：路径），话里再点一遍名，免得国师认错。
 // 起手建议照稿子说话：缺的劝补（几位没写小传、几支兵马的统领认不出），齐全的劝核（开局那年在不在世、官职对不对）。
@@ -21,6 +21,10 @@ export const isProse = (segs, value) => {
   const key = Array.isArray(segs) && segs.length ? segs[segs.length - 1] : null;
   return typeof key === 'string' && PROSE_KEYS.has(key) && (value == null || typeof value === 'string');
 };
+
+// 史实说得上话的几张表：「核史实」只在这些条目上给（变量、规则、特质定义之类不给）
+const HISTORIC = new Set(['characters', 'factions', 'parties', 'classes', 'families', 'events', 'rigidHistoryEvents', 'cities', 'items', 'externalForces',
+  'relations', 'factionRelations', 'adminHierarchy', 'military', 'officeTree', 'culturalWorks']);
 
 const KEEP = '事实、人名、年月一概不改，篇幅大致不变';
 const UNSURE = '拿不准的标待核';
@@ -47,6 +51,28 @@ export function proseAsks(sc, segs, value) {
     { id: 'polish', label: '润色', pin, text: '润色圈定的这一段（' + where + '）：文从字顺、贴合时代口吻；' + KEEP + '。' },
     { id: 'extend', label: '续写', pin, text: '接着圈定的这一段（' + where + '）往下续写一段：承接原文的事与口吻，不重复已写的，不与本卷别处矛盾；原文一字不动，新写的接在末尾。' }
   ];
+}
+
+// ---------- 一整条 ----------
+// 补全此条（都给）；核史实（史实说得上话的表）；润色文字（这一条里有成段的字才给）。hint：单子上的一句小字
+export function entryAsks(sc, segs) {
+  const item = at(sc, segs);
+  if (!isPlain(item) || !segs.length) return [];
+  const where = pathLabel(sc, segs);
+  const pin = segs.slice();
+  const out = [{ id: 'fill', label: '补全此条', hint: '空着、缺的字段补上，已写的不动', pin,
+    text: '补全圈定的这一条（' + where + '）：对照同列写得较全的几条，把空着、缺的字段补上，按史实与本卷设定写，口吻贴合时代；已写的不动。' + UNSURE + '。' }];
+  if (HISTORIC.has(segs[0])) {
+    out.push({ id: 'verify', label: '核史实', hint: '对着史书查：写错的改，存疑的标', pin,
+      text: '核对圈定的这一条（' + where + '）的史实：逐项看人名、年月、官职、地名、事迹与史书是否相符。写错的改正，存疑的标待核；收尾时逐条说明改了什么、依据何在。' });
+  }
+  const prose = Object.keys(item).filter((k) => PROSE_KEYS.has(k) && str(item[k]));
+  if (prose.length) {
+    const names = prose.slice(0, 6).map((k) => pathLabel(sc, segs.concat(k)).split(' · ').pop()).join('、');
+    out.push({ id: 'polish', label: '润色文字', hint: names + (prose.length > 6 ? '等' : '') + '；不改事实', pin,
+      text: '润色圈定的这一条（' + where + '）里成段的文字（' + names + (prose.length > 6 ? '等' : '') + '）：文从字顺、贴合时代口吻；' + KEEP + '。' });
+  }
+  return out;
 }
 
 // ---------- 起手建议：随章换 ----------

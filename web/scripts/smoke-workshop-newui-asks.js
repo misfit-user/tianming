@@ -4,6 +4,8 @@
 //   照建议把统领改好（写名录里的人、本不归一人的留空），这一条就不再提，运行时也都认得了；
 //   势力首领只数真空着的（开局契约先认的 headOfStateIds、leaderCharacterId 写了就不算），诸部一类的话里交代留空；
 //   空卷劝「拟」、齐全的卷劝「核」；卷首有开场白劝润色、空着劝拟（连同圈定的那一格）。
+//   条目头「请国师」：补全都给，核史实只给史书说得上话的表，润色只给有成段文字的；长文旁空着给拟、有字给润色与续写；
+//   折子「全文」：改前改后逐字对照（一段里改几处标几处，生僻字不劈开，巧合的零碎并掉），预览截短了才给。
 //   问、讲解、审阅三种只读跑法用的开关名，真国师内核认：脚本化的模型交回答话、讲解、审阅，稿子一字不动；
 //   问的时候模型想动手，内核不让，稿子照旧。
 // 模块是 ES 模块：拷进临时目录（目录标成 ES 模块）再 import；内核按浏览器写（window.TM），这里把 window 指向全局。
@@ -33,7 +35,7 @@ const official = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, 'scenarios
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-ws-asks-'));
   try {
     fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
-    const files = ['path', 'labels', 'catalog', 'doc', 'links', 'asks'].map((f) => 'ui/workshop/model/' + f + '.js')
+    const files = ['path', 'labels', 'catalog', 'doc', 'links', 'asks', 'folio'].map((f) => 'ui/workshop/model/' + f + '.js')
       .concat(['ui/adapter/workshop-fields.js', 'ui/adapter/workshop-agent.js', 'ui/workshop/agent/kinds.js']);
     for (const rel of files) {
       fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
@@ -44,6 +46,7 @@ const official = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, 'scenarios
     const L = await load('ui/workshop/model/links.js');
     const { createDoc } = await load('ui/workshop/model/doc.js');
     const K = await load('ui/workshop/agent/kinds.js');
+    const F = await load('ui/workshop/model/folio.js');
     const agent = await load('ui/adapter/workshop-agent.js');
     const labels = (sc, ch) => A.chapterAsks(sc, ch).map((a) => a.label);
     const find = (sc, ch, re) => A.chapterAsks(sc, ch).find((a) => re.test(a.label));
@@ -119,6 +122,44 @@ const official = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, 'scenarios
         check(asks.length >= 1 && asks.length <= 3 && asks.every((a) => a.label && (a.kind === 'explain' || a.text)), name + ' ' + ch + '：一到三条，条条有话');
       }
     }
+
+    // ---- 条目头「请国师」：补全都给；核史实只给史书说得上话的表；润色只给有成段文字的 ----
+    const ids = (sc, segs) => A.entryAsks(sc, segs).map((a) => a.id);
+    const c0 = tq.characters[0];
+    const ch0 = A.entryAsks(tq, ['characters', 0]);
+    check(J(ch0.map((a) => a.id)) === J(['fill', 'verify', 'polish']) && ch0.every((a) => J(a.pin) === J(['characters', 0]) && a.hint && a.text.includes('「' + c0.name + '」')),
+      '天启人物头一位：补全、核史实、润色三条，都圈定这一条、话里点名：' + J(ch0.map((a) => a.label)));
+    check(String(c0.bio || '').trim() && /小传/.test(ch0[2].hint) && /小传/.test(ch0[2].text), '润色那条点出要润的是哪几段（小传在内）：' + ch0[2].hint);
+    check(J(ids(tq, ['variables', 0])) === J(['fill', 'polish']), '变量不是史事：不给核史实：' + J(ids(tq, ['variables', 0])));
+    const bare = { name: '卷', characters: [{ id: 'c1', name: '丁' }], factions: [{ id: 'f1', name: '某方', description: '   ' }] };
+    check(J(ids(bare, ['characters', 0])) === J(['fill', 'verify']) && J(ids(bare, ['factions', 0])) === J(['fill', 'verify']), '没有成段文字（空白不算）：不给润色');
+    check(!ids(tq, []).length && !ids(tq, ['characters', 0, 'name']).length && !ids(tq, ['characters', 99999]).length, '整卷、单个字、不存在的条：不给');
+    // ---- 长文旁：空着给拟，有字给润色、续写；不是长文的不给 ----
+    const bioSegs = ['characters', 0, 'bio'];
+    const pa = A.proseAsks(tq, bioSegs, c0.bio);
+    check(J(pa.map((a) => a.id)) === J(['polish', 'extend']) && pa.every((a) => J(a.pin) === J(bioSegs) && /小传/.test(a.text)), '有字的小传：润色、续写，圈定这一格：' + J(pa.map((a) => a.label)));
+    const pd = A.proseAsks(tq, bioSegs, '');
+    check(pd.length === 1 && pd[0].id === 'draft' && pd[0].label === '请国师拟' && J(pd[0].pin) === J(bioSegs), '空着的小传：请国师拟');
+    check(!A.proseAsks(tq, ['openingText'], tq.openingText).length && !A.proseAsks(tq, ['characters', 0, 'name'], c0.name).length && !A.proseAsks(tq, ['background'], { era: '某' }).length,
+      '开场白的镜像、名字、写成别的样子的背景：都不给');
+
+    // ---- 折子「全文」：逐字对照 ----
+    const side = (d, op) => d.filter((x) => x.op === '=' || x.op === op).map((x) => x.s).join('');
+    const shape = (d) => d.map((x) => x.op + x.s).join('|');
+    const bio = String(c0.bio);
+    const k = bio.indexOf('，', Math.floor(bio.length / 3));
+    const polished = bio.slice(0, k) + '；' + bio.slice(k + 1);
+    const pairs = [[bio, polished], [bio, bio + '\n后来的事，又添一段。'], [bio, bio], ['', bio], [bio, ''], [null, '新写的'], ['𠀀甲', '𠀁甲'], ['aa', 'aaa'], ['好好', '好'],
+      ['天启七年八月入继大统，年十七，性格刚烈', '天启七年八月即位，年方十七，性格刚烈'], ['甲乙丙丁戊', '子丑丙寅卯'], ['字'.repeat(2100) + '甲', '乙' + '字'.repeat(2100) + '丙'], ['A'.repeat(2100), 'B'.repeat(2100)]];
+    check(k > 0 && pairs.every(([b, a]) => { const d = F.textDiff(b, a); return side(d, '-') === (b || '') && side(d, '+') === a && d.every((x) => x.s); }), '删的连上相同的正是改前，添的连上相同的正是改后');
+    check(shape(F.textDiff(bio, polished)) === shape([{ op: '=', s: bio.slice(0, k) }, { op: '-', s: '，' }, { op: '+', s: '；' }, { op: '=', s: bio.slice(k + 1) }]), '润色改了一个标点：只标那一个');
+    check(shape(F.textDiff('天启七年八月入继大统，年十七，性格刚烈', '天启七年八月即位，年方十七，性格刚烈')) === '=天启七年八月|-入继大统|+即位|=，年|+方|=十七，性格刚烈', '一段里改了两处：两处各标各的，中间没改的照常');
+    check(shape(F.textDiff('甲乙丙丁戊', '子丑丙寅卯')) === '-甲乙丙丁戊|+子丑丙寅卯', '整句换了、只巧合剩一个相同字：并成一处，不碎');
+    check(shape(F.textDiff(bio, bio + '\n后来的事，又添一段。')) === shape([{ op: '=', s: bio }, { op: '+', s: '\n后来的事，又添一段。' }]), '续写：只标尾上添的');
+    check(shape(F.textDiff('𠀀甲', '𠀁甲')) === '-𠀀|+𠀁|=甲', '生僻字（两个码元）整字标出，不劈开');
+    check([79, 80, 81].every((n) => F.clipped('字'.repeat(n), undefined) === F.preview('字'.repeat(n), F.CLIP_BEFORE).endsWith('…'))
+      && [119, 120, 121].every((n) => F.clipped(undefined, '字'.repeat(n)) === F.preview('字'.repeat(n), F.CLIP_AFTER).endsWith('…')) && !F.clipped({ a: 1 }, ['字'.repeat(200)]),
+      '预览截短了才给「全文」');
 
     // ---- 三种只读跑法：开关名真内核认，稿子一字不动 ----
     const base = { id: 'sc-asks', name: '冒烟卷', characters: [{ id: 'c1', name: '甲', title: '尚书' }], factions: [{ id: 'f1', name: '朝廷', leader: '甲' }] };

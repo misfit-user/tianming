@@ -170,6 +170,15 @@
 .ws-f:hover > .ws-x { visibility: visible; }
 /* 字段说人话：用途写在落笔处下面；英文原键收起，开了「原键」才显 */
 .ws-fnote { display: block; margin: .0625rem 0 0 .25rem; font-size: var(--fs-1); line-height: 1.65; color: var(--ink-faint); letter-spacing: .02em; }
+/* 成段的文字：说明那一行的右端请国师（有字的指着这一行才显；空着的「请国师拟」总显着） */
+.ws-fline { display: flex; align-items: baseline; gap: .5rem; }
+.ws-fline > .ws-fnote { flex: 1; min-width: 0; }
+.ws-gs { flex: none; margin-left: auto; display: inline-flex; align-items: baseline; gap: .0625rem; font-size: var(--fs-1); line-height: 1.65; }
+.ws-gs > i { margin-right: .125rem; font-style: normal; color: var(--ink-faint); letter-spacing: .08em; }
+.ws-gs > button { padding: 0 .3125rem; border: 0; cursor: pointer; background: none; color: var(--ink-soft); font: inherit; letter-spacing: .06em; }
+.ws-gs > button:hover, .ws-gs > button:focus-visible { color: var(--verm); }
+.ws-fline.blank .ws-gs > button { color: var(--verm); }
+.ws-f:not(:hover):not(:focus-within) > .ws-v > .ws-fline:not(.blank) > .ws-gs { visibility: hidden; }
 .ws:not(.show-keys) .ws-f > label > code, .ws:not(.show-keys) .ws-keynote > code { display: none; }
 /* 有定数的：下拉选 */
 select.ws-sel { width: auto; min-width: 9rem; max-width: 100%; cursor: pointer; border-bottom-color: var(--ws-line-2); font: var(--fs-3)/1.5 var(--f-kai); }
@@ -198,6 +207,13 @@ select.ws-sel { width: auto; min-width: 9rem; max-width: 100%; cursor: pointer; 
 .ws-pick-none { padding: .5rem .75rem; font-size: var(--fs-2); color: var(--ink-faint); }
 .ws-pick-foot { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: .375rem; padding: .375rem .625rem .5rem; border-top: 1px solid var(--ws-line); }
 .ws-pick-foot > small { margin-left: auto; font-size: var(--fs-1); color: var(--ink-faint); }
+/* 钮带的小单（条目头「请国师」）：贴钮的右缘开，两行一条（名、小字） */
+.ws-mn { position: relative; display: inline-flex; }
+.ws-menu { left: auto; right: 0; width: min(18rem, 80vw); max-height: none; }
+.ws-menu .ws-pick-row { flex-direction: column; align-items: flex-start; gap: 0; padding: .375rem .875rem .4375rem; }
+.ws-menu .ws-pick-row > small { white-space: normal; }
+.ws-menu .ws-pick-row:hover, .ws-menu .ws-pick-row:focus-visible { background: var(--ws-tint); outline: 0; }
+.ws-menu .ws-pick-row:hover > b, .ws-menu .ws-pick-row:focus-visible > b { color: var(--verm); }
 /* 空着的：一道淡线、淡字「未填」，看得出这里能落笔 */
 .ws-in::placeholder { color: rgba(90, 70, 50, .38); }
 .ws-in:placeholder-shown { border-bottom-color: var(--ws-line); }

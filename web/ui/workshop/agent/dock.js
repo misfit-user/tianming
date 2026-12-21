@@ -9,7 +9,7 @@ import { h, replaceChildren as put } from '../../core/dom.js';
 import { sealButton } from '../../kit/index.js';
 import * as agent from '../../adapter/workshop-agent.js';
 import { env } from '../../adapter/workshop.js';
-import { groupDiffs, countByType, preview } from '../model/folio.js';
+import { groupDiffs, countByType, preview, textDiff, clipped, CLIP_BEFORE, CLIP_AFTER } from '../model/folio.js';
 import { verdictOf, planCommit } from './commit.js';
 import { chapterOf, pathLabel } from '../model/catalog.js';
 import { chapterAsks } from '../model/asks.js';
@@ -523,9 +523,22 @@ export async function createDock(api) {
         if (body.childElementCount) return;
         const rows = g.rows.map((r) => {
           const input = h('input', { type: 'checkbox', checked: !st.rejected.has(r.idx), onchange: () => { (input.checked ? st.rejected.delete(r.idx) : st.rejected.add(r.idx)); syncGroup(g); } });
+          const rv = h('span.ag-rv', r.type === 'added' ? null : h('s', preview(r.before, CLIP_BEFORE)), r.type === 'removed' ? null : h('ins', preview(r.after, CLIP_AFTER)));
+          // 长文（润色、续写）截短了看不出改在哪：「全文」摊开，逐字对照，删的划掉、添的衬绿
+          const full = clipped(r.before, r.after) ? h('button.ag-link.ag-fullbtn', { type: 'button', onclick: (e) => {
+            e.preventDefault();
+            const on = !el.classList.contains('full');
+            el.classList.toggle('full', on);
+            full.textContent = on ? '收起' : '全文';
+            if (on && !rv.dataset.full) {
+              const d = textDiff(r.type === 'added' ? '' : r.before, r.type === 'removed' ? '' : r.after);
+              rv.dataset.full = '1';
+              rv.append(h('span.ag-full', d.map((x) => (x.op === '=' ? x.s : h(x.op === '-' ? 'del' : 'ins', x.s)))));
+            }
+          } }, '全文') : null;
           const el = h('label.ag-row.' + r.type, input,
-            h('span.ag-rl', r.label, unc.has(r.path) ? h('em', '待核') : null),
-            h('span.ag-rv', r.type === 'added' ? null : h('s', preview(r.before, 80)), r.type === 'removed' ? null : h('ins', preview(r.after, 120))));
+            h('span.ag-rl', r.label, unc.has(r.path) ? h('em', '待核') : null, full),
+            rv);
           return { idx: r.idx, input, el };
         });
         rowsOf.set(g.key, rows);

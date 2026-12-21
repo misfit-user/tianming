@@ -6,6 +6,7 @@ import { newEntity } from '../model/catalog.js';
 import { parse, format } from '../model/path.js';
 import { rawEditor } from './fields.js';
 import { entityForm } from './collection.js';
+import { guoshiMenu } from './menu.js';
 
 const cnt = (n) => String(n);   // 工坊里的数是数据：一律阿拉伯数字，窄处也排得下
 
@@ -101,7 +102,7 @@ export function treeView(ctx) {
         isRoot ? null : h('button.ws-pb.bare', { type: 'button', disabled: idx === 0, onclick: () => { doc.move(parentSegs, idx, idx - 1, '挪区划「' + title + '」'); select(format(parentSegs.concat(idx - 1))); } }, '上移'),
         isRoot ? null : h('button.ws-pb.bare', { type: 'button', disabled: idx >= siblings.length - 1, onclick: () => { doc.move(parentSegs, idx, idx + 1, '挪区划「' + title + '」'); select(format(parentSegs.concat(idx + 1))); } }, '下移'),
         h('button.ws-pb', { type: 'button', onclick: () => { if (raw) ui.raw.delete(path); else ui.raw.add(path); ui.rerender(); } }, raw ? '逐项' : '原文'),
-        ctx.ask ? h('button.ws-pb', { type: 'button', onclick: () => ctx.ask({ path, label: '行政区划 · ' + title }) }, '问国师') : null,
+        guoshiMenu(ctx, segs, { label: '行政区划 · ' + title }),
         isRoot ? null : h('button.ws-pb.zhu', { type: 'button', onclick: () => { doc.remove(segs, '删区划「' + title + '」'); ui.sel.set(KEY, parentSegs.length > 2 ? format(parentSegs.slice(0, -1)) : format(segs.slice(0, 2))); ctx.notice('已删区划「' + title + '」——Ctrl+Z 可撤销'); } }, '删除')));
     const body = h('div.ws-dbody.ws-scroll', { dataset: { sk: 'd:' + path } });
     if (raw || !isPlain(node)) body.append(rawEditor(ctx, segs, node));

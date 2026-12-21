@@ -14,6 +14,7 @@
 //   「请教」  先问你两个问题（askClarification）
 //   「长文」  收尾说明很长（标题、列表、表格、代码），看排版
 //   「报错」  回 401，看错误卡
+//   新界面工坊的「请国师」（话里圈定了一处）：读那一格 → 润色（中间改一处）/ 续写（尾上添一段）/ 拟 / 补全空格 / 核史实（不改）→ 收尾
 // 环境变量 MOCK_DELAY_MS=毫秒：每次回复前等一会儿，好截「运行中」。
 // 请求带 stream:true 时回 OpenAI 事件流（带想法 reasoning_content），MOCK_STREAM_MS 调吐字快慢。
 
@@ -61,6 +62,8 @@ function decide(messages, toolNames, allText, userText) {
   if (m) return m;
   const w = webDemo(messages.slice(lastUser + 1), has, turnsSince, userText);
   if (w) return w;
+  const pd = pinDemo(messages.slice(lastUser + 1), has, turnsSince, userText);
+  if (pd) return pd;
   // 会审修订阶段
   if (/三堂会审[··].*修订|据.*意见.*修订/.test(userText)) {
     if (!didMutate && has('applyEdit')) return [tc('applyEdit', { path: 'worldSettings.note', value: '（mock）已据史官·谏官意见修订：纪年改保守措辞、新势力资源下调一档' })];
@@ -107,6 +110,44 @@ function mapDemo(messages, has, aTurns, userText) {
   return [tc('finish', { summary: rename
     ? '把「' + ((divs[0] && divs[0].name) || '第一块地') + '」改名为「' + rename[1] + '」，其余属性没动。'
     : (names.length ? '这张图上有 ' + divs.length + ' 块：' + names.join('、') + (divs.length > 12 ? ' 等' : '') + '。' : '这张图上还没有地块。') })];
+}
+
+// 新界面工坊的「请国师」：话里「圈定的这一段 / 这一条」，上下文里带着路径（用户圈定：名（路径））
+function pinDemo(messages, has, aTurns, userText) {
+  const req = (/【(?:用户需求|追加需求)】\n([^\n]*)/.exec(userText) || [])[1] || '';
+  const kind = /^润色圈定的这一段/.test(req) ? 'polish' : /^接着圈定的这一段/.test(req) ? 'extend' : /^替圈定的这一处/.test(req) ? 'draft'
+    : /^补全圈定的这一条/.test(req) ? 'fill' : /^核对圈定的这一条/.test(req) ? 'verify' : /^润色圈定的这一条/.test(req) ? 'polishEntry' : '';
+  const path = (/用户圈定：.*（([A-Za-z0-9_.]+)）/.exec(userText) || [])[1];
+  if (!kind || !path || !has('getField')) return null;
+  if (aTurns === 0) return Object.assign([tc('getField', { path: path })], { content: '先看圈定的这一处。' });
+  let got = null;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].role !== 'tool') continue;
+    try { const o = JSON.parse(messages[i].content); if (o && o.ok && o.path === path) { got = o.value; break; } } catch (e) {}
+  }
+  if (aTurns === 1) {
+    // 润色改两处：三分之一后头一个逗号换分号，三分之二后头一个句号前添两字（看逐字对照标得出几处）
+    const polish = function (t) {
+      t = String(t || '');
+      const k = t.indexOf('，', Math.floor(t.length / 3));
+      if (k <= 0) return t + '（mock 润色）';
+      t = t.slice(0, k) + '；' + t.slice(k + 1);
+      const q = t.indexOf('。', Math.floor(t.length * 2 / 3));
+      return q > 0 ? t.slice(0, q) + '云云' + t.slice(q) : t;
+    };
+    if (kind === 'polish') return [tc('applyEdit', { path: path, value: polish(got) })];
+    if (kind === 'extend') return [tc('applyEdit', { path: path, value: String(got || '') + '\n（mock 续写）后来的事，又添一段。' })];
+    if (kind === 'draft') return [tc('applyEdit', { path: path, value: '（mock 拟）一段新写的文字，照这一条与本卷的设定。' })];
+    if (kind === 'fill' && got && typeof got === 'object') {
+      const k = Object.keys(got).find(function (x) { return got[x] === '' || got[x] == null; });
+      return [tc('applyEdit', { path: path + '.' + (k || 'note'), value: '（mock 补全）' })];
+    }
+    if (kind === 'polishEntry' && got && typeof got === 'object') {
+      const k = ['bio', 'desc', 'description'].find(function (x) { return typeof got[x] === 'string' && got[x]; });
+      if (k) return [tc('applyEdit', { path: path + '.' + k, value: polish(got[k]) })];
+    }
+  }
+  return [tc('finish', { summary: kind === 'verify' ? '（mock）核过了，这一条与史书相合，没改。' : '（mock）圈定的这一处改好了。' })];
 }
 
 // 「查证：X」：先上维基百科读 X（跳到「生平」），再据读到的收尾；玩家不许读或读不到就照实说

@@ -6,6 +6,7 @@ import { format, parse } from '../model/path.js';
 import { fieldLabel, pathLabel, traitLabel, valueLabel, entityTitle, shapeOf, newEntity } from '../model/catalog.js';
 import { fieldHelp, choiceLabel, rangeText, outOfRange } from '../model/help.js';
 import { linkOf, linkAt, rosterOf, searchRoster, pickOps, LINK_NOUN } from '../model/links.js';
+import { proseAsks } from '../model/asks.js';
 import * as schema from '../../adapter/workshop-schema.js';
 
 let seq = 0;
@@ -43,12 +44,23 @@ export function fieldRow(ctx, segs, key, value, { removable = true, label = '', 
   const named = !!lab && lab !== String(key);
   const help = helpOf(segs);
   const text = note === undefined ? help.note : note || '';
+  const asks = ctx.say ? proseAsks(ctx.doc.scenario, segs, value) : [];
   const row = h('div.ws-f', { dataset: { path: format(segs) } },
     h('label', named ? lab : String(key), named ? h('code', { title: String(key).length > 14 ? String(key) : null }, String(key)) : null),
-    h('div.ws-v', valueEditor(Object.assign({}, ctx, { depth: (ctx.depth || 0) + 1 }), segs, value, key, help), text ? h('small.ws-fnote', text) : null),
+    h('div.ws-v', valueEditor(Object.assign({}, ctx, { depth: (ctx.depth || 0) + 1 }), segs, value, key, help),
+      asks.length ? proseLine(ctx, asks, text) : text ? h('small.ws-fnote', text) : null),
     removable ? h('button.ws-x', { type: 'button', title: '删去这一项（可撤销）', onclick: () => ctx.doc.remove(segs, say(ctx, segs, '删')) }, '×') : h('span'));
   if (ctx.changed && ctx.changed(segs)) row.classList.add('changed');
   return row;
+}
+
+// 成段的文字：说明那一行的右端请国师——空着「请国师拟」（总显着）；有字「润色 · 续写」（指着这一行、在这一格里写时才显）。
+// 点了话就呈，圈定这一格；改动照常成折子，看过再落
+function proseLine(ctx, asks, note) {
+  const blank = asks[0].id === 'draft';
+  return h('div.ws-fline' + (blank ? '.blank' : ''), note ? h('small.ws-fnote', note) : h('span'),
+    h('span.ws-gs', blank ? null : h('i', '国师'),
+      asks.map((a) => h('button', { type: 'button', title: a.text, onclick: () => ctx.say(a.text, { send: true, pin: a.pin }) }, a.label))));
 }
 
 export function valueEditor(ctx, segs, value, key, help = helpOf(segs)) {

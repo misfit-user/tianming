@@ -1,8 +1,9 @@
 // 剧本工坊 · 名录与详情：成列的条目（人物、势力、事件、变量……）左边一列名录，右边一条的全部字段。
 // 区划另走 tree.js。
 import { h } from '../../core/dom.js';
-import { entityTitle, entitySub, entityNoun, newEntity, newId, groupFields, FIELD_GROUPS, pathLabel } from '../model/catalog.js';
+import { entityTitle, entitySub, entityNoun, newEntity, newId, groupFields, FIELD_GROUPS } from '../model/catalog.js';
 import { fieldRow, addFieldControl, rawEditor, format, clone } from './fields.js';
+import { guoshiMenu } from './menu.js';
 
 const cnt = (n) => String(n);   // 工坊里的数是数据：一律阿拉伯数字，窄处也排得下
 
@@ -125,7 +126,7 @@ export function collectionView(ctx, { segs, top, groupKey = top, noun = entityNo
         h('button.ws-pb.bare', { type: 'button', title: '下移', disabled: i >= items.length - 1, onclick: () => { doc.move(segs, i, i + 1, '挪' + noun + '「' + entityTitle(top, item, i) + '」'); ui.sel.set(key, i + 1); ui.rerender(); } }, '下移'),
         h('button.ws-pb', { type: 'button', onclick: () => copyOne(i) }, '复制'),
         h('button.ws-pb', { type: 'button', title: raw ? '回到逐项编辑' : '看这一条的原文（JSON）', onclick: () => { if (raw) ui.raw.delete(format(p)); else ui.raw.add(format(p)); ui.rerender(); } }, raw ? '逐项' : '原文'),
-        ctx.ask ? h('button.ws-pb', { type: 'button', title: '把这一条交国师参详', onclick: () => ctx.ask({ path: format(p), label: pathLabel(doc.scenario, p) }) }, '问国师') : null,
+        guoshiMenu(ctx, p),
         h('button.ws-pb.zhu', { type: 'button', onclick: () => removeOne(i) }, '删除')));
     const body = h('div.ws-dbody.ws-scroll', { dataset: { sk: 'd:' + format(p) } });
     if (raw || !isPlain(item)) body.append(rawEditor(ctx, p, item));

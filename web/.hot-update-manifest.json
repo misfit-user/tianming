@@ -7661,13 +7661,13 @@
     },
     {
       "path": "ui/workshop/agent/dock.css",
-      "sha256": "d969e2cbf42c90594124d927322e106125db8773085c00b7b19e6f01efe617be",
-      "size": 21035
+      "sha256": "cce374cc2e06172979cc70bf2b6a0860e9f48535467b24e20f33d03feef1041d",
+      "size": 21589
     },
     {
       "path": "ui/workshop/agent/dock.js",
-      "sha256": "bafa00ba74a18be1132226d9cfeace5e373ccd3da6a477c610539980502e4012",
-      "size": 58397
+      "sha256": "8844a40f3dafb283e597b9917219cfd23680237be07b6f4c538c215054a1a61b",
+      "size": 59282
     },
     {
       "path": "ui/workshop/agent/kinds.js",
@@ -7706,8 +7706,8 @@
     },
     {
       "path": "ui/workshop/model/asks.js",
-      "sha256": "46626af7feeb28d8f3cbbd6a60f2a22c34cf0bc18087b327122bfe488f389e76",
-      "size": 12868
+      "sha256": "2d5d478a46833e28c0e35b7257a3dcd3fb2413802d496a148947c82b3fa380f1",
+      "size": 14924
     },
     {
       "path": "ui/workshop/model/catalog.js",
@@ -7726,8 +7726,8 @@
     },
     {
       "path": "ui/workshop/model/folio.js",
-      "sha256": "529a9f1d2ad0e393b1d3bf6606871bf1708e86500c8925df070f04cf7be75c5d",
-      "size": 5429
+      "sha256": "ae1148545b12f49012980f3bfbe68296bfcf6b33eb07ddef767a8652709ac19c",
+      "size": 8738
     },
     {
       "path": "ui/workshop/model/glance.js",
@@ -7766,13 +7766,13 @@
     },
     {
       "path": "ui/workshop/views/collection.js",
-      "sha256": "36695b21440453ac82e1f83523119cd460350286afe1400811401dd457c46150",
-      "size": 9704
+      "sha256": "c5665894d2a4c3e03de5000de092b1d5958e68cc1fdcd1fb63a0a0a2a4497559",
+      "size": 9566
     },
     {
       "path": "ui/workshop/views/fields.js",
-      "sha256": "b52528dd76878059fe0e36f9daab5597e5829f463bdd862f63d1a643b2c83082",
-      "size": 27204
+      "sha256": "cc5b4dbc50721ea2e0383786d92ccbe2028271e2f115d8b34943346d0b5e3ee3",
+      "size": 28007
     },
     {
       "path": "ui/workshop/views/finder.js",
@@ -7795,19 +7795,24 @@
       "size": 8751
     },
     {
+      "path": "ui/workshop/views/menu.js",
+      "sha256": "d511ec9e77773cea1d49356c409bf5a9d27115055fa222a4382c67c05c66655b",
+      "size": 3506
+    },
+    {
       "path": "ui/workshop/views/shell.js",
       "sha256": "dac10f86361f53a6c70752afd660fe8f6a2881d81431cc2397db8a11d7437d44",
       "size": 28350
     },
     {
       "path": "ui/workshop/views/tree.js",
-      "sha256": "610094cc8e24e34c48664881bb53b76141194c22142d901a40d70bc42a4b3dff",
-      "size": 8682
+      "sha256": "89e7919bfc2c199b5249626e9c903e7e8d44ba5c5cadff0a475e60cf48768249",
+      "size": 8646
     },
     {
       "path": "ui/workshop/workshop.css",
-      "sha256": "303fbd23b549a7d8e57022f66ce5e407322784db7667d46f9f22beac08c60c56",
-      "size": 44800
+      "sha256": "4c96eff1e91280848b1d767652f37b69759321617df5dbe4e6c0ba5bc7b71c12",
+      "size": 46297
     },
     {
       "path": "vendor/models/README.md",

@@ -24,6 +24,70 @@ function groupKeyOf(segs, before, after) {
   return { key: segs.slice(0, 1), entity: false };
 }
 
+// 两段文字逐字对照：[{ op: '=' | '-' | '+', s }]，'=' 与 '-' 连起来是改前，'=' 与 '+' 连起来是改后。
+// 按字（码点）比，不劈开生僻字。先去相同的头尾，中间按最长公共子序列对齐（润色常在一段里改好几处，处处标出来）；
+// 中间太长（两边字数相乘超过 DIFF_LIMIT）就整截对照。夹在两处改动之间、比两边改动都短的巧合相同字并进改动，免得满屏碎块
+const DIFF_LIMIT = 4e6;
+export function textDiff(before, after) {
+  const a = Array.from(typeof before === 'string' ? before : ''), b = Array.from(typeof after === 'string' ? after : '');
+  const n0 = Math.min(a.length, b.length);
+  let i = 0;
+  while (i < n0 && a[i] === b[i]) i++;
+  let j = 0;
+  while (j < n0 - i && a[a.length - 1 - j] === b[b.length - 1 - j]) j++;
+  // 块：{ eq } 或 { del, ins }，相同与改动相间
+  const blocks = [];
+  const put = (op, s) => {
+    if (!s) return;
+    const last = blocks[blocks.length - 1];
+    if (op === '=') { if (last && last.eq != null) last.eq += s; else blocks.push({ eq: s }); return; }
+    const c = last && last.eq == null ? last : (blocks.push({ del: '', ins: '' }), blocks[blocks.length - 1]);
+    if (op === '-') c.del += s; else c.ins += s;
+  };
+  put('=', a.slice(0, i).join(''));
+  const A = a.slice(i, a.length - j), B = b.slice(i, b.length - j);
+  const n = A.length, m = B.length;
+  if (n && m && n * m <= DIFF_LIMIT) {
+    // L[x][y]：A[x..] 与 B[y..] 的最长公共子序列长（min(n, m) ≤ 2000，Uint16 够）
+    const w = m + 1, L = new Uint16Array((n + 1) * w);
+    for (let x = n - 1; x >= 0; x--) {
+      for (let y = m - 1; y >= 0; y--) L[x * w + y] = A[x] === B[y] ? L[(x + 1) * w + y + 1] + 1 : Math.max(L[(x + 1) * w + y], L[x * w + y + 1]);
+    }
+    let x = 0, y = 0;
+    while (x < n && y < m) {
+      if (A[x] === B[y]) { put('=', A[x]); x++; y++; }
+      else if (L[(x + 1) * w + y] >= L[x * w + y + 1]) put('-', A[x++]);
+      else put('+', B[y++]);
+    }
+    put('-', A.slice(x).join(''));
+    put('+', B.slice(y).join(''));
+  } else {
+    put('-', A.join(''));
+    put('+', B.join(''));
+  }
+  put('=', a.slice(a.length - j).join(''));
+  const len = (s) => Array.from(s).length;
+  for (let k = 1; k < blocks.length - 1; k++) {
+    const p = blocks[k - 1], e = blocks[k], q = blocks[k + 1];
+    if (e.eq == null || p.eq != null || q.eq != null) continue;
+    const l = len(e.eq);
+    if (l <= Math.max(len(p.del), len(p.ins)) && l <= Math.max(len(q.del), len(q.ins))) {
+      blocks.splice(k - 1, 3, { del: p.del + e.eq + q.del, ins: p.ins + e.eq + q.ins });
+      k = Math.max(0, k - 3);   // 并出来的这一块，左边那段相同的也要再看一遍
+    }
+  }
+  const out = [];
+  for (const c of blocks) {
+    if (c.eq != null) out.push({ op: '=', s: c.eq });
+    else { if (c.del) out.push({ op: '-', s: c.del }); if (c.ins) out.push({ op: '+', s: c.ins }); }
+  }
+  return out;
+}
+// 折子里一处的预览：改前截到 80 字、改后截到 120 字；截短了（长文的润色、续写）给「全文」
+export const CLIP_BEFORE = 80;
+export const CLIP_AFTER = 120;
+export const clipped = (before, after) => (typeof before === 'string' && before.length > CLIP_BEFORE) || (typeof after === 'string' && after.length > CLIP_AFTER);
+
 export function preview(v, max = 140) {
   if (v === undefined) return '（无）';
   if (v === null) return '（空）';

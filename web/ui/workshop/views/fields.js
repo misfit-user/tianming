@@ -3,7 +3,7 @@
 // ctx：{ doc, top（顶层键）, context（词典语境）, changed(segs)（自打开以来改过没有）, notice(text) }
 import { h } from '../../core/dom.js';
 import { format, parse } from '../model/path.js';
-import { fieldLabel, contextAt, pathLabel, traitLabel, valueLabel, entityTitle, shapeOf, newEntity } from '../model/catalog.js';
+import { fieldLabel, contextAt, labelAt, pathLabel, traitLabel, valueLabel, entityTitle, shapeOf, newEntity } from '../model/catalog.js';
 import { fieldHelp, choiceLabel, rangeText, outOfRange } from '../model/help.js';
 import { linkOf, linkAt, rosterOf, searchRoster, pickOps, LINK_NOUN } from '../model/links.js';
 import { proseAsks } from '../model/asks.js';
@@ -40,7 +40,7 @@ const helpOf = (segs) => fieldHelp(segs, { kernel: schema.characterFields() });
 // 一行：左名目（中文名；英文原键只在开了「原键」时显出），右落笔处，落笔处下面一行说明，尾一个删键的叉。
 // note：给了就用它（'' 即不要说明）；不给照字段查
 export function fieldRow(ctx, segs, key, value, { removable = true, label = '', note } = {}) {
-  const lab = label || fieldLabel(key, contextAt(segs, ctx.context));
+  const lab = label || labelAt(ctx.doc.scenario, segs, ctx.context);
   const named = !!lab && lab !== String(key);
   const help = helpOf(segs);
   const text = note === undefined ? help.note : note || '';

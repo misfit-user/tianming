@@ -152,6 +152,28 @@ export function contextAt(path, fallback) {
   return fallback !== undefined ? fallback : contextOf(segs[0]);
 }
 
+// 钱粮设置里某税目的名：运行时的税目表取 taxList（旧卷 taxes），另并上 customTaxes（tm-fiscal-engine.js taxPolicyCatalog）。
+// 卷里一份税目表都没写的，运行时用内置税目，这里不认（返回 null）；写了而查不到返回 ''
+function taxNameOf(sc, id) {
+  const fc = sc && sc.fiscalConfig;
+  const lists = fc && typeof fc === 'object' ? [fc.taxList, fc.taxes, fc.customTaxes].filter(Array.isArray) : [];
+  if (!lists.length) return null;
+  for (const list of lists) for (const t of list) if (t && String(t.id) === String(id)) return String(t.name || t.id);
+  return '';
+}
+
+// 卷中这一处的键怎么称：分税目改设（taxOverrides）底下的键是税目编号，照卷中的税目称名，查不到的注明；其余照字段名
+export function labelAt(sc, path, fallback) {
+  const segs = parse(path);
+  const n = segs.length, key = segs[n - 1];
+  if (n > 1 && segs[n - 2] === 'taxOverrides' && typeof key === 'string') {
+    const name = taxNameOf(sc, key);
+    if (name) return name;
+    if (name === '') return key + '（钱粮设置里无此税目）';
+  }
+  return fieldLabel(key, contextAt(segs, fallback));
+}
+
 // 某语境下一个键的中文名；查不到返回 ''（界面另显原键）
 export function fieldLabel(key, context) {
   if (typeof key === 'number') return '第' + (key + 1) + '项';
@@ -364,7 +386,6 @@ export function pathLabel(sc, path) {
   const segs = parse(path);
   if (!segs.length) return '整卷';
   const top = segs[0];
-  let ctx = contextOf(top);
   let out = topTitle(top);
   let node = sc ? sc[top] : undefined;
   for (let i = 1; i < segs.length; i++) {
@@ -377,8 +398,7 @@ export function pathLabel(sc, path) {
     if ((s === 'divisions' || s === 'children') && Array.isArray(node) && top === 'adminHierarchy') continue;
     if (top === 'adminHierarchy' && i === 1) { out += ' · ' + (str(node && node.factionName) || s); continue; }
     if (top === 'variables' && i === 1 && VARIABLE_KIND[s]) { out += ' · ' + VARIABLE_KIND[s]; continue; }
-    out += ' · ' + (fieldLabel(s, ctx) || s);
-    if (s === 'officeTree') ctx = 'office';   // 一方势力自己的官署树：往下按官制称呼
+    out += ' · ' + (labelAt(sc, segs.slice(0, i + 1)) || s);   // 过了官署树往下按官制称呼（contextAt）
   }
   return out;
 }

@@ -1,7 +1,7 @@
 // 剧本工坊 · 改动折子：把国师草稿相对当前剧本的改动（AuthoringAgent.computeDiff 的结果）
 // 按条目归组、配中文字段名，供逐条取舍；另有应用前的集合整形。
 import { parse } from './path.js';
-import { topTitle, fieldLabel, contextOf, contextAt, entityTitle, entityNoun, chapterOf } from './catalog.js';
+import { topTitle, labelAt, contextOf, entityTitle, entityNoun, chapterOf } from './catalog.js';
 
 const obj = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 
@@ -117,7 +117,7 @@ function labelChain(segs, from, fallback, before, after) {
       const item = at(after, upto) ?? at(before, upto);
       if (obj(item)) return entityTitle('', item, s);
     }
-    return fieldLabel(s, contextAt(upto, fallback)) || String(s);
+    return labelAt(after ?? before, upto, fallback) || String(s);
   }).join(' › ');
 }
 

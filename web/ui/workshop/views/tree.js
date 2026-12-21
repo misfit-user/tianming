@@ -2,7 +2,7 @@
 // 选中的是路径；增删挪都在原路径上做，写法不互转。
 import { h } from '../../core/dom.js';
 import { adminTrees } from '../model/dialect.js';
-import { newEntity } from '../model/catalog.js';
+import { newEntity, valueLabel } from '../model/catalog.js';
 import { parse, format } from '../model/path.js';
 import { rawEditor } from './fields.js';
 import { entityForm } from './collection.js';
@@ -73,7 +73,8 @@ export function treeView(ctx) {
     const kids = n.children.length;
     const open = expanded(n.path, n.depth);
     const arrow = kids ? h('u', { onclick: (e) => { e.stopPropagation(); toggle(n.path, n.depth); } }, open ? '▾' : '▸') : h('u', '·');
-    const level = isPlain(n.node) ? (n.node.level || n.node.type || '') : '';
+    const raw = isPlain(n.node) ? String(n.node.level || n.node.type || '') : '';
+    const level = valueLabel(raw) || raw;   // 层级多写 prefecture、province 之类：照常见值称中文
     return h('button.ws-tnode' + (cur === n.path ? '.on' : ''), { type: 'button', style: { '--d': depth }, dataset: { path: n.path }, onclick: () => select(n.path) },
       crumb ? h('u', '·') : arrow, h('span', crumb || nameOf(n.node)), h('small', [level, kids ? cnt(kids) + ' 下辖' : ''].filter(Boolean).join(' · ')));
   }

@@ -8,6 +8,8 @@
 //   官署树（顶层的与各方势力自己的）：三卷里每个键都有中文名；权限、专项权限的称呼与推演的职权舆图（tm-office-powermap.js）一致，
 //   下拉不列的权限值舆图也照原样（认不得）；职类的别写在推演里与它同义的那一项起一样的作用（_officeApplyBindingHint，原样取出来跑），
 //   不在下拉的推演也不认；在任状态、月俸发什么照发俸（TM.PublicTreasury.payrollItems）的认法。
+//   区划：三卷里每个键都有中文名；「分税目改设」底下的税目编号照运行时的税目表（tm-fiscal-engine.js taxPolicyCatalog，原样载入）
+//   称名，表里没有的（推演不认的改设）注明。
 // 工坊的模块是 ES 模块：拷进临时目录（目录标成 ES 模块）再 import。
 'use strict';
 const fs = require('fs');
@@ -25,6 +27,18 @@ function check(cond, msg) {
   passed++;
 }
 const J = (v) => JSON.stringify(v);
+
+// 钱粮引擎原样载入（只要它的税目表 taxPolicyCatalog）
+function fiscalEngine() {
+  const ctx = { console, Math, JSON, Date, Object, Array, String, Number, Boolean, RegExp, isFinite, isNaN, parseInt, parseFloat,
+    Promise, Symbol, Map, Set, WeakMap, WeakSet, Error, TypeError, RangeError, setTimeout: () => 0, clearTimeout: () => {} };
+  ctx.window = ctx; ctx.global = ctx; ctx.globalThis = ctx;
+  ctx.TM = { errors: { capture() {}, captureSilent() {} } };
+  ctx.GM = {};
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(WEB, 'tm-fiscal-engine.js'), 'utf8'), ctx, { filename: 'tm-fiscal-engine.js' });
+  return ctx.FiscalEngine;
+}
 
 // 从内核源码里按名取出函数（套在 IIFE 里的也找；function 声明与 var x = function 两种写法都认），放进一个沙箱里跑
 function kernelFunctions(file, names) {
@@ -68,7 +82,7 @@ function kernelFunctions(file, names) {
     const load = (rel) => import(pathToFileURL(path.join(dir, rel)).href);
     const H = await load('ui/workshop/model/help.js');
     const schema = await load('ui/adapter/workshop-schema.js');
-    const { groupFields, isMetaKey, entitySub, fieldLabel, contextAt, pathLabel } = await load('ui/workshop/model/catalog.js');
+    const { groupFields, isMetaKey, entitySub, fieldLabel, contextAt, pathLabel, labelAt } = await load('ui/workshop/model/catalog.js');
     const { OFFICE } = await load('ui/workshop/model/labels.js');
 
     // ---- 内核规格转成工坊的形 ----
@@ -257,6 +271,38 @@ function kernelFunctions(file, names) {
       (sc.factions || []).forEach((f, i) => { if (f && Array.isArray(f.officeTree)) { trees++; visit(f.officeTree, ['factions', i, 'officeTree']); } });
       check(keys > 0 && !unnamed.size, tag + '：' + trees + ' 棵官署树里 ' + keys + ' 处键都有中文名' + (unnamed.size ? '（没有的：' + [...unnamed].join('、') + '）' : ''));
       check(!outOff.length, tag + '：官署树里的数值都落在给的范围里' + (outOff.length ? '（超出：' + outOff.slice(0, 5).join(' ') + '）' : ''));
+    }
+
+    // 三卷官方剧本的区划：每个键都有中文名；分税目改设底下的键照运行时的税目表称名，表里没有的注明（推演不认这一笔改设）
+    const fiscal = fiscalEngine();
+    for (const file of fs.readdirSync(path.join(ROOT, 'scenarios')).filter((f) => f.endsWith('（官方）.json')).sort()) {
+      const tag = file.split('（')[0];
+      const sc = JSON.parse(fs.readFileSync(path.join(ROOT, 'scenarios', file), 'utf8'));
+      const taxes = new Map(fiscal.taxPolicyCatalog({ fiscalConfig: sc.fiscalConfig, facs: [], _isFreshNewGame: true }).map((t) => [String(t.id), String(t.name || t.id)]));
+      const unnamed = new Set(), wrongTax = new Set(), dead = new Set();
+      let keys = 0, overrides = 0;
+      const visit = (v, segs) => {
+        if (Array.isArray(v)) { v.forEach((x, i) => visit(x, segs.concat(i))); return; }
+        if (!v || typeof v !== 'object') return;
+        for (const [k, x] of Object.entries(v)) {
+          const at = segs.concat(k);
+          if (!/^\d+$/.test(k) && !/[\u4e00-\u9fff]/.test(k) && !k.startsWith('_')) {   // 数据当键的（族名、信仰名）与程序自记的不算
+            keys++;
+            const lab = labelAt(sc, at);
+            if (segs[segs.length - 1] === 'taxOverrides') {
+              overrides++;
+              const want = taxes.has(k) ? taxes.get(k) : k + '（钱粮设置里无此税目）';
+              if (lab !== want) wrongTax.add(k + '：' + lab + ' ≠ ' + want);
+              if (!taxes.has(k)) dead.add(k);
+            } else if (!/[\u4e00-\u9fff]/.test(lab)) unnamed.add(k);
+          }
+          visit(x, at);
+        }
+      };
+      for (const [fk, tree] of Object.entries(sc.adminHierarchy || {})) visit(tree, ['adminHierarchy', fk]);
+      check(keys > 0 && !unnamed.size, tag + '：区划里 ' + keys + ' 处键都有中文名' + (unnamed.size ? '（没有的：' + [...unnamed].join('、') + '）' : ''));
+      check(!wrongTax.size, tag + '：' + overrides + ' 处分税目改设照运行时的税目表称名' + (dead.size ? '，表里没有的 ' + [...dead].join('、') + ' 注明' : '')
+        + (wrongTax.size ? '（不符：' + [...wrongTax].slice(0, 5).join('；') + '）' : ''));
     }
 
     const flat = groupFields('', { name: '某事', type: 'story', id: 'e1', _src: 'x' });

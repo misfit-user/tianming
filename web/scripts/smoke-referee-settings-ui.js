@@ -399,6 +399,122 @@ async function main() {
     }
   });
 
+  await test('4. 删心得与在途普通后台存档重叠：旧后台存档落盘接管后，关窗仍把删除重放并持久化到双槽、桌面镜像与已提交快照', async () => {
+    const desktopWrites = [];
+    const canonicalWrites = [];
+    let closeFlushCallback = null;
+    let holdNextOrdinarySave = false;
+    let releaseOrdinarySave = null;
+    const sessionToken = 'ins-overlap-session';
+    const clone = (v) => JSON.parse(JSON.stringify(v));
+    const ctx = {
+      console: { log() {}, warn() {}, error() {} },
+      Number, Math, Array, Object, String, RegExp, Date, Error, Promise, Map, Set, WeakMap, JSON, parseInt, parseFloat, isFinite, isNaN,
+      setTimeout, clearTimeout,
+      setInterval() { return 0; }, clearInterval() {},
+      addEventListener() {}, removeEventListener() {},
+      crypto: { randomUUID: () => 'ins-overlap-uuid' },
+      document: { getElementById() { return null; }, addEventListener() {}, body: null },
+      localStorage: { _m: {}, getItem(k) { return this._m[k] ?? null; }, setItem(k, v) { this._m[k] = String(v); }, removeItem(k) { delete this._m[k]; } },
+      deepClone: clone,
+      _tmStripAiKeyInPlace: (v) => v,
+      _tmStripAiKeyView: (v) => v,
+      _tmLiteSafeConf: (v) => v,
+      _tmHasNativeFs: () => true,
+      findScenarioById: () => ({ name: '并发存档测试局' }),
+      getTSText: (t) => '第' + t + '回合',
+      escHtml: String,
+      saveP() {},
+      toast() {},
+      generateMemorials() {},
+      TM: {},
+      P: { conf: {}, ai: {}, scenarios: [] },
+      GM: {
+        running: true, turn: 4, sid: 'sc-ins-overlap', saveName: '并发测试',
+        _campaignId: 'camp-ov', _timelineId: 'tl-ov', treasury: 100, _refereeInsights: []
+      },
+      _tmLoadGen: 3,
+      tianming: {
+        isDesktop: true,
+        getAutoSaveSessionToken: () => sessionToken,
+        async autoSaveJson(jsonStr) {
+          desktopWrites.push(JSON.parse(jsonStr));
+          return { success: true, sessionToken };
+        },
+        onAppCloseFlushRequest(cb) {
+          closeFlushCallback = cb;
+          return () => { closeFlushCallback = null; return true; };
+        }
+      },
+      TM_SaveDB: {
+        async createCanonicalPayload(state, identity) {
+          return { state: clone(state), identity: clone(identity), json: JSON.stringify(state), checksum: 'ov-chk' };
+        },
+        async saveManyAtomic(entries, options) {
+          assert.equal(options && typeof options.writeGuard === 'function' && options.writeGuard(), true);
+          if (holdNextOrdinarySave && String(options.transactionId || '').startsWith('background:')) {
+            holdNextOrdinarySave = false;
+            await new Promise((resolve) => { releaseOrdinarySave = resolve; });
+          }
+          canonicalWrites.push({
+            txId: options.transactionId,
+            ids: entries.map((e) => e.id),
+            states: entries.map((e) => clone(e.gameState))
+          });
+          return true;
+        }
+      }
+    };
+    ctx.window = ctx;
+    ctx.globalThis = ctx;
+    vm.createContext(ctx);
+    for (const rel of ['tm-save-lifecycle.js', 'tm-save-close-flush.js', 'tm-endturn-mode-contract.js', 'tm-referee-prompt.js', 'tm-referee-harness.js', 'tm-player-settings.js']) {
+      vm.runInContext(fs.readFileSync(path.join(WEB, rel), 'utf8'), ctx, { filename: rel });
+    }
+    ctx._prepareGMForSave = (gm, p) => ({ GM: gm, P: p });
+    ctx._tmHasNativeFs = () => true;
+
+    const k1 = ctx.TM.Referee.Prompt.addInsight(ctx.GM, ctx.P, { name: '并发心得甲', when: '时机甲', body: '内容甲', sources: ['T4:r1'] });
+    const k2 = ctx.TM.Referee.Prompt.addInsight(ctx.GM, ctx.P, { name: '并发心得乙', when: '时机乙', body: '内容乙', sources: ['T4:r2'] });
+    assert.ok(k1.ok && k2.ok);
+    assert.equal(ctx._tmCaptureCommittedWorldSnapshotFromLive('turn-4-base'), true);
+
+    // 1. Kick an ordinary background save that snapshots 2 insights + new memory summary, and pause it mid-write
+    ctx.GM._aiMemorySummary = '重叠期间完成的后台摘要';
+    holdNextOrdinarySave = true;
+    const lease = { gmRef: ctx.GM, pRef: ctx.P, campaignId: ctx.GM._campaignId, sid: ctx.GM.sid, turn: ctx.GM.turn, loadGen: ctx._tmLoadGen };
+    await ctx.requestBackgroundAutosave({ reason: 'ai-memory-summary-complete', expectedWorldLease: lease, expectedTurn: ctx.GM.turn, immediate: true });
+    for (let spin = 0; !releaseOrdinarySave && spin < 40; spin++) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    assert.equal(typeof releaseOrdinarySave, 'function', 'ordinary background save paused mid-write after snapshotting 2 insights');
+
+    // 2. While ordinary background save is in-flight, delete 1 insight -> live GM now has 1 insight (k2)
+    const delRes = ctx._deleteRefereeInsight(k1.insight.id);
+    assert.equal(delRes.ok, true);
+    assert.equal(ctx.GM._refereeInsights.length, 1);
+
+    // 3. Initiate close handshake and release the older ordinary background save (which temporarily overwrites lastCommittedSnapshot with 2 insights!)
+    const closePromise = closeFlushCallback({ reason: 'window-close' });
+    releaseOrdinarySave();
+    const closeRes = await closePromise;
+    assert.equal(closeRes.ok, true, 'close handshake succeeds cleanly after re-applying insight deletion');
+
+    // 4. Verify ALL FOUR persisted/committed targets keep strictly 1 insight (k2) AND retain the ordinary save's new summary!
+    const lastCan = canonicalWrites[canonicalWrites.length - 1];
+    assert.equal(lastCan.ids.join(','), 'autosave,slot_0');
+    assert.equal(lastCan.states[0].GM._refereeInsights.length, 1, 'autosave must NOT resurrect deleted insight after overlapping background save');
+    assert.equal(lastCan.states[0].GM._refereeInsights[0].id, k2.insight.id);
+    assert.equal(lastCan.states[0].GM._aiMemorySummary, '重叠期间完成的后台摘要');
+    assert.equal(lastCan.states[1].GM._refereeInsights.length, 1, 'slot_0 must NOT resurrect deleted insight');
+    assert.equal(lastCan.states[1].GM._refereeInsights[0].id, k2.insight.id);
+    assert.equal(desktopWrites[desktopWrites.length - 1].gameState._refereeInsights.length, 1, 'desktop mirror must NOT resurrect deleted insight');
+    assert.equal(desktopWrites[desktopWrites.length - 1].gameState._refereeInsights[0].id, k2.insight.id);
+    assert.equal(desktopWrites[desktopWrites.length - 1].gameState._aiMemorySummary, '重叠期间完成的后台摘要');
+    assert.equal(ctx.lastCommittedSnapshot.GM._refereeInsights.length, 1, 'lastCommittedSnapshot must NOT resurrect deleted insight');
+    assert.equal(ctx.lastCommittedSnapshot.GM._refereeInsights[0].id, k2.insight.id);
+  });
+
   await test('2. 新界面典章设置：玩法页展示新裁判开关、上限与本局心得列表，点击删除与清空即时同步', async () => {
     const { ctx } = bootLegacyRuntime();
     const a1 = ctx.TM.Referee.Prompt.addInsight(ctx.GM, ctx.P, {

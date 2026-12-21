@@ -194,9 +194,9 @@
       ? arr(G.letters).find(function (x) { return x && x.id === letter._replyLetterId; })
       : null;
     if (linked) {
-      if (linked.status === 'recalled') return PHASES.DELIVERED_AWAITING_DECISION;
+      if (linked.status === 'recalled' || linked._courierPhase === PHASES.RECALLED) return PHASES.DELIVERED_AWAITING_DECISION;
       if (linked.status === 'intercepted' || linked.status === 'intercepted_forging' || linked.status === 'undelivered' ||
-          linked._isForged || linked._deliveryOutcome === 'recipient_unavailable') {
+          linked._courierPhase === PHASES.INTERCEPTED || linked._isForged || linked._deliveryOutcome === 'recipient_unavailable') {
         return PHASES.NO_REPLY;
       }
       if (linked.status === 'delivered' || linked.status === 'returned') return PHASES.REPLIED;

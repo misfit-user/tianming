@@ -1165,6 +1165,8 @@ function _ltResend(letterId, mode) {
   var dpv = _getDaysPerTurn();
   var deliveryTurns = Math.max(1, Math.ceil(days / dpv));
   var _nowDayR = (typeof getCurrentGameDay === 'function') ? getCurrentGameDay() : (GM.turn-1)*dpv;
+  var _authenticResend = !!(l._courierMode === 'authentic' ||
+    (typeof TM !== 'undefined' && TM.CourierLetters && typeof TM.CourierLetters.isAuthenticMode === 'function' && TM.CourierLetters.isAuthenticMode(GM, P, l)));
   var newLetter = {
     id: (typeof uid === 'function') ? uid() : 'rs_' + Date.now() + '_' + Math.random().toString(36).slice(2,5),
     from: '玩家', to: l.to,
@@ -1181,12 +1183,27 @@ function _ltResend(letterId, mode) {
     urgency: _newUrgency, letterType: l.letterType,
     _cipher: 'cipher_substitution', // 重发自动加密·防再次被读
     _sendMode: mode,
-    _replyExpected: true,
+    _replyExpected: l._replyExpected !== undefined ? l._replyExpected : !l._replyingTo,
+    _replyingTo: l._replyingTo || undefined,
+    _threadId: l._threadId || l._replyingTo || undefined,
+    _courierMode: _authenticResend ? 'authentic' : undefined,
+    _courierPhase: _authenticResend ? 'in_transit' : undefined,
     _resentFrom: letterId
   };
   if (!Array.isArray(GM.letters)) GM.letters = [];
   GM.letters.push(_ltAddressOutgoing(newLetter, ch));
   l._resendIssued = true;
+  if (newLetter._replyingTo) {
+    var _parentLetter = GM.letters.find(function(x) { return x && x.id === newLetter._replyingTo; });
+    if (_parentLetter && !_parentLetter._repliedByLetterId) {
+      _parentLetter._replyLetterId = newLetter.id;
+      _parentLetter._courierPhase = 'reply_in_transit';
+      _parentLetter._playerReplied = true;
+      delete _parentLetter._deliveryOutcome;
+      if (!GM._courierStatus) GM._courierStatus = {};
+      GM._courierStatus[_parentLetter.id] = '前次截获回函已改道重发，回函在途……';
+    }
+  }
   // 起居注 + 编年
   var _date = (typeof getTSText === 'function') ? getTSText(GM.turn) : '';
   if (Array.isArray(GM.qijuHistory)) {
@@ -1590,7 +1607,10 @@ function _settleLettersAndTravel() {
       l.deliveryTurn = GM.turn; // 同步保留兼容字段
       if (typeof addEB === 'function') addEB('传书', '逾期信件自愈：致' + (l.to||l.from) + '的信件强制送达（驿递晚到）');
     }
-    if (l.status === 'intercepted' && nowDay > _arr + 60) {
+    // 真实驿递与回函途程遇劫为明确终态（可通过重发改道处理），绝不由旧版 60 日兜底伪造成「辗转送达/已回」
+    var _isAuthIntercept = !!(l._courierMode === 'authentic' || l._replyingTo ||
+      (typeof TM !== 'undefined' && TM.CourierLetters && typeof TM.CourierLetters.isAuthenticMode === 'function' && TM.CourierLetters.isAuthenticMode(GM, P, l)));
+    if (l.status === 'intercepted' && !_isAuthIntercept && nowDay > _arr + 60) {
       l._autoHealed = true;
       l.status = 'returned';
       if (!l.reply) l.reply = '（信使遗失多日·辗转送达·原文已部分残缺）';

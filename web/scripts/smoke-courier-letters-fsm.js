@@ -869,6 +869,113 @@ async function main() {
     assert.equal(l2._courierPhase, 'no_reply');
   });
 
+  await test('14. 被截真实回函推进 65 日绝不被旧版 60 日自愈误转为已回或可读', async () => {
+    const { c, player, rcvA } = makeClockWorld();
+    c.TM.Clock.disable(c.GM);
+    c.P.conf.authenticCourierLetters = true;
+    c.P.conf.gameMode = 'strict_hist';
+    c.TM.Factions = { relationTo: (f) => (f && f.playerRelation) || 0 };
+    c.GM.facs = [{ id: 'f-enemy', name: '敌部', isPlayer: false, playerRelation: -90 }];
+    c._ltCalcInterceptRate = () => 1;
+    const origRand = c.Math.random;
+    c.Math.random = () => 0;
+    try {
+      const inc = {
+        id: 'inc-65', from: rcvA.name, fromId: rcvA.id, to: player.name, toId: player.id,
+        content: '东州军情急报', status: 'returned', _npcInitiated: true, _courierMode: 'authentic',
+        _courierPhase: 'delivered_awaiting_decision', _playerRead: true
+      };
+      c.GM.letters.push(inc);
+      c.sendLetter({ targets: [rcvA.name], targetIds: [rcvA.id], replyingTo: inc.id, content: '密复东州方略', urgency: 'extreme' });
+      const rep = c.GM.letters.find((x) => x._replyingTo === inc.id);
+      assert.equal(rep._deliveryDay, 1);
+
+      // Day 2: intercepted during traditional settlement
+      c.TM.SimTime.advanceDay(c.GM, 2);
+      c._settleLettersAndTravel();
+      assert.equal(rep.status, 'intercepted');
+      assert.equal(inc._courierPhase, 'no_reply');
+      assert.equal(inc._deliveryOutcome, 'reply_intercepted');
+
+      // Advance to Day 65 (> _deliveryDay + 60): legacy 60-day auto-heal MUST NOT flip authentic intercepted reply to returned/replied!
+      c.TM.SimTime.advanceDay(c.GM, 63);
+      assert.equal(c.TM.SimTime.now(c.GM), 65);
+      c._settleLettersAndTravel();
+      assert.equal(rep.status, 'intercepted', 'authentic intercepted reply must stay intercepted past 60 days');
+      assert.equal(rep._autoHealed, undefined);
+      assert.equal(rep.reply, '');
+      assert.equal(inc._courierPhase, 'no_reply');
+      assert.equal(c.TM.CourierLetters.phaseOf(inc, c.GM), 'no_reply', 'parent must stay no_reply and never flip to replied');
+      assert.equal((rcvA._memory || []).filter((m) => m.event.includes('密复东州方略')).length, 0);
+
+      // Switch perspective to recipient rcvA -> intercepted reply body MUST NOT be readable!
+      player.isPlayer = false; rcvA.isPlayer = true;
+      c.GM.playerCharacterId = rcvA.id;
+      c.GM.playerInfo = { characterId: rcvA.id, characterName: rcvA.name, playerRole: 'character' };
+      assert.equal(c._ltPlayerRoute(c.GM).readable(rep), '', 'intercepted reply must not become readable to recipient after 65 days');
+    } finally {
+      c.Math.random = origRand;
+    }
+  });
+
+  await test('15. 界面重发被截回函：保留原信关联与 _replyExpected=false，送达后原信改标已回且不触发多余 NPC 酌覆', async () => {
+    const { c, player, rcvA } = makeClockWorld();
+    c.P.conf.gameMode = 'strict_hist';
+    c.P.ai = { key: 'stub-resend-key' };
+    c.TM.Factions = { relationTo: (f) => (f && f.playerRelation) || 0 };
+    c.GM.facs = [{ id: 'f-enemy', name: '敌部', isPlayer: false, playerRelation: -90 }];
+    let npcCalls = 0;
+    c.callAI = async () => {
+      npcCalls++;
+      return JSON.stringify({ action: 'reply', content: '不应被回函重发触发', urgency: 'extreme' });
+    };
+    c._ltCalcInterceptRate = () => 1;
+    c.renderLetterPanel = () => {};
+    const origRand = c.Math.random;
+    c.Math.random = () => 0;
+    try {
+      const inc = {
+        id: 'inc-rs', from: rcvA.name, fromId: rcvA.id, to: player.name, toId: player.id,
+        content: '请示边防调度', status: 'returned', _npcInitiated: true, _courierMode: 'authentic',
+        _courierPhase: 'delivered_awaiting_decision', _playerRead: true
+      };
+      c.GM.letters.push(inc);
+      c.sendLetter({ targets: [rcvA.name], targetIds: [rcvA.id], replyingTo: inc.id, content: '准依原议布防', urgency: 'extreme' });
+      const rep1 = c.GM.letters.find((x) => x._replyingTo === inc.id);
+
+      // Day 1: rep1 intercepted -> parent is no_reply (reply_intercepted)
+      await c.TM.Clock.stepDay(c.GM, { silent: true, skipMonthly: true });
+      assert.equal(rep1.status, 'intercepted');
+      assert.equal(inc._courierPhase, 'no_reply');
+      assert.equal(inc._deliveryOutcome, 'reply_intercepted');
+
+      // Resend via UI entry _ltResend (shared by NewUI L.action.resend)
+      c._ltCalcInterceptRate = () => 0;
+      c._ltResend(rep1.id, 'multi_courier');
+      const rep2 = c.GM.letters.find((x) => x._resentFrom === rep1.id);
+      assert.ok(rep2, 'resend created a new in-transit letter');
+      assert.equal(rep2._replyingTo, inc.id, 'resent reply must preserve _replyingTo');
+      assert.equal(rep2._replyExpected, false, 'resent reply must preserve _replyExpected=false');
+      assert.equal(rep2._courierMode, 'authentic');
+      assert.equal(rep2.toId, rcvA.id);
+      assert.equal(inc._courierPhase, 'reply_in_transit', 'parent re-enters reply_in_transit upon resend');
+      assert.equal(inc._replyLetterId, rep2.id);
+      assert.equal(inc._deliveryOutcome, undefined);
+
+      // Day 2: rep2 arrives at rcvA -> parent transitions cleanly to replied, ZERO unwanted NPC reply decisions!
+      await c.TM.Clock.stepDay(c.GM, { silent: true, skipMonthly: true });
+      await c.TM.CourierLetters.whenDecisionsIdle(c.GM);
+      assert.equal(rep2.status, 'delivered');
+      assert.equal(rep2._courierPhase, 'replied');
+      assert.equal(inc._courierPhase, 'replied', 'parent must mark replied once resent reply arrives');
+      assert.equal(inc._repliedByLetterId, rep2.id);
+      assert.equal(c.TM.CourierLetters.phaseOf(inc, c.GM), 'replied');
+      assert.equal(npcCalls, 0, 'resent reply must NOT be treated as a new letter awaiting NPC reply');
+    } finally {
+      c.Math.random = origRand;
+    }
+  });
+
   console.log(`\n[smoke-courier-letters-fsm] PASS ${passed} suites`);
 }
 

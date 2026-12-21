@@ -137,6 +137,17 @@ async function main() {
     assert.equal(ctx.TM.Referee.Harness.isEnabled(ctx.P), false, 'referee mode must default OFF');
     assert.equal(ctx.TM.Endturn.ModeContract.selectedMode(ctx.P), 'llm');
 
+    // Legacy ai.refereeModeEnabled=true MUST be reliably turned OFF by toggling OFF
+    ctx.P.ai.refereeModeEnabled = true;
+    ctx.P.conf.refereeModeEnabled = undefined;
+    assert.equal(ctx.TM.Referee.Harness.isEnabled(ctx.P), true, 'legacy ai.refereeModeEnabled honored when conf unset');
+    assert.equal(ctx.TM.Endturn.ModeContract.selectedMode(ctx.P), 'referee');
+    ctx._toggleRefereeModeEnabled(false);
+    assert.equal(ctx.P.conf.refereeModeEnabled, false);
+    assert.equal(ctx.P.ai.refereeModeEnabled, false, 'legacy ai.refereeModeEnabled synced to false');
+    assert.equal(ctx.TM.Referee.Harness.isEnabled(ctx.P), false, 'Harness.isEnabled must be false after turning off');
+    assert.equal(ctx.TM.Endturn.ModeContract.selectedMode(ctx.P), 'llm', 'ModeContract must return llm after turning off');
+
     // Toggle ON -> persists & switches mode contract
     ctx._toggleRefereeModeEnabled(true);
     assert.equal(ctx.P.conf.refereeModeEnabled, true);
@@ -156,7 +167,7 @@ async function main() {
     ctx._setRefereeInsightCap(120);
     assert.equal(ctx.P.conf.refereeInsightCap, 120);
 
-    // Add 2 insights via Prompt API
+    // Add 3 insights on same turn, delete middle, add 4th -> ID MUST NOT collide!
     const a1 = ctx.TM.Referee.Prompt.addInsight(ctx.GM, ctx.P, {
       name: '边饷折损门道',
       when: '拨付边军粮饷时',
@@ -169,16 +180,58 @@ async function main() {
       body: '先查工部与州府专账，不足再议调拨。',
       sources: ['T4:r2']
     });
-    assert.ok(a1.ok && a2.ok);
+    const a3 = ctx.TM.Referee.Prompt.addInsight(ctx.GM, ctx.P, {
+      name: '盐课核销口径',
+      when: '查验两淮盐引时',
+      body: '实入以到库回执为准。',
+      sources: ['T4:r3']
+    });
+    assert.ok(a1.ok && a2.ok && a3.ok);
+    const delMid = ctx.TM.Referee.Prompt.removeInsight(ctx.GM, a2.insight.id);
+    assert.equal(delMid.ok, true);
+    const a4 = ctx.TM.Referee.Prompt.addInsight(ctx.GM, ctx.P, {
+      name: '驿传加急折耗',
+      when: '八百里加急连发时',
+      body: '驿马疲敝须计损。',
+      sources: ['T4:r4']
+    });
+    assert.ok(a4.ok);
+    assert.notEqual(a4.insight.id, a3.insight.id, 'same-turn delete-middle + add-new MUST NOT reuse existing insight ID');
+    const delA3 = ctx.TM.Referee.Prompt.removeInsight(ctx.GM, a3.insight.id);
+    assert.equal(delA3.ok, true);
+    assert.equal(delA3.remaining, 2, 'single delete must remove strictly 1 insight');
     assert.equal(ctx.GM._refereeInsights.length, 2);
 
-    const box = { innerHTML: '' };
+    // Inject special-character ID into save data: Old UI renders ZERO inline onclick and deletes via delegated listener
+    const specialId = `ins_4_'"<img src=x onerror=alert(1)>`;
+    ctx.GM._refereeInsights.push({ id: specialId, name: '特殊符号心得', when: '测试转义', body: '正文', sources: ['T4:r5'], turn: 4, updatedTurn: 4 });
+
+    const listeners = {};
+    const box = {
+      innerHTML: '',
+      addEventListener(type, fn) { (listeners[type] ||= []).push(fn); }
+    };
     domById['s-referee-insights-box'] = box;
     box.innerHTML = ctx._renderRefereeInsightsHtml();
-    assert.match(box.innerHTML, /2 \/ 120 条/);
+    ctx._bindRefereeInsightsEvents(box);
+    assert.match(box.innerHTML, /3 \/ 120 条/);
     assert.match(box.innerHTML, /边饷折损门道/);
-    assert.match(box.innerHTML, /河防抢修先看库/);
+    assert.match(box.innerHTML, /驿传加急折耗/);
     assert.match(box.innerHTML, /s-referee-insights-clear/);
+    assert.doesNotMatch(box.innerHTML, /\bonclick=/i, 'Old UI must NEVER embed save fields inside inline onclick handlers');
+
+    // Simulate delegated click on the special-character delete button (ID passed strictly as attribute data)
+    const fakeDelBtn = {
+      parentNode: box,
+      getAttribute(k) {
+        if (k === 'data-referee-insight-action') return 'delete';
+        if (k === 'data-delete-referee-insight') return specialId;
+        return null;
+      }
+    };
+    listeners.click.forEach((fn) => fn({ target: fakeDelBtn }));
+    assert.equal(ctx.GM._refereeInsights.some((x) => x.id === specialId), false, 'delegated click safely removes special-char insight');
+    assert.equal(ctx.GM._refereeInsights.length, 2);
 
     // Delete single insight -> DOM refreshes in place, other insight remains
     const del1 = ctx._deleteRefereeInsight(a1.insight.id);
@@ -186,16 +239,44 @@ async function main() {
     assert.equal(del1.remaining, 1);
     assert.equal(ctx.GM._refereeInsights.length, 1);
     assert.doesNotMatch(box.innerHTML, /边饷折损门道/);
-    assert.match(box.innerHTML, /河防抢修先看库/);
+    assert.match(box.innerHTML, /驿传加急折耗/);
     assert.match(box.innerHTML, /1 \/ 120 条/);
 
-    // Clear all -> DOM refreshes to empty hint
-    const cleared = ctx._clearRefereeInsights();
-    assert.equal(cleared, 1);
+    // Clear all via delegated clear button -> DOM refreshes to empty hint
+    const fakeClearBtn = {
+      parentNode: box,
+      getAttribute(k) { return k === 'data-referee-insight-action' ? 'clear' : null; }
+    };
+    listeners.click.forEach((fn) => fn({ target: fakeClearBtn }));
     assert.equal(ctx.GM._refereeInsights.length, 0);
     assert.match(box.innerHTML, /0 \/ 120 条/);
     assert.match(box.innerHTML, /尚无裁判心得/);
     assert.ok(toasts.some((t) => t.includes('已清空本局裁判心得')));
+  });
+
+  await test('3. 删改心得后立即保存退出并读回存档：删除结果与单调编号完整持久', async () => {
+    const { ctx } = bootLegacyRuntime();
+    const x1 = ctx.TM.Referee.Prompt.addInsight(ctx.GM, ctx.P, { name: '存盘心得甲', when: '时机甲', body: '内容甲', sources: ['T4:r1'] });
+    const x2 = ctx.TM.Referee.Prompt.addInsight(ctx.GM, ctx.P, { name: '存盘心得乙', when: '时机乙', body: '内容乙', sources: ['T4:r2'] });
+    assert.ok(x1.ok && x2.ok);
+    ctx._deleteRefereeInsight(x1.insight.id);
+    assert.equal(ctx.GM._refereeInsights.length, 1);
+
+    // Simulate save -> exit -> reload from serialized snapshot into a fresh runtime
+    const savedJson = JSON.stringify({ GM: ctx.GM, P: ctx.P });
+    const { ctx: ctx2 } = bootLegacyRuntime();
+    const loaded = JSON.parse(savedJson);
+    ctx2.GM = loaded.GM;
+    ctx2.P = loaded.P;
+    const listAfterReload = ctx2.TM.Referee.Prompt.listInsights(ctx2.GM);
+    assert.equal(listAfterReload.length, 1, 'deleted insight remains absent after save/reload');
+    assert.equal(listAfterReload[0].id, x2.insight.id);
+
+    // Adding a new insight after reload continues monotonic sequence without colliding with x2
+    const x3 = ctx2.TM.Referee.Prompt.addInsight(ctx2.GM, ctx2.P, { name: '读档后新增心得丙', when: '时机丙', body: '内容丙', sources: ['T4:r3'] });
+    assert.ok(x3.ok);
+    assert.notEqual(x3.insight.id, x2.insight.id, 'post-reload insight ID must not collide with surviving insight');
+    assert.equal(ctx2.TM.Referee.Prompt.listInsights(ctx2.GM).length, 2);
   });
 
   await test('2. 新界面典章设置：玩法页展示新裁判开关、上限与本局心得列表，点击删除与清空即时同步', async () => {

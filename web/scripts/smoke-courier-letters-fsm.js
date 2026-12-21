@@ -283,6 +283,206 @@ async function main() {
     }
   });
 
+  await test('5. 日拍自动触发 NPC 酌覆闭环：发信后只推日钟（不手调决策口）即自动调模型、实程回邮并停钟提醒', async () => {
+    const { c, player, rcvA } = makeClockWorld();
+    c.P.ai = { key: 'stub-live-key' };
+    let aiCalls = 0;
+    c.callAI = async (prompt) => {
+      aiCalls++;
+      assert.match(prompt, /核查东州军饷/);
+      return JSON.stringify({ action: 'reply', content: '东州实存军饷四万两，谨此实报。', urgency: 'urgent' });
+    };
+
+    c.sendLetter({ targets: [rcvA.name], targetIds: [rcvA.id], content: '核查东州军饷实存', letterType: 'personal', urgency: 'normal' });
+    const orig = c.GM.letters[0];
+    assert.equal(orig._deliveryDay, 4);
+
+    // Days 1..3: in transit -> 0 model calls
+    for (let d = 1; d <= 3; d++) {
+      await c.TM.Clock.stepDay(c.GM, { silent: true, skipMonthly: true });
+      assert.equal(aiCalls, 0, `day ${d} must not call AI before delivery`);
+    }
+
+    // Day 4: delivered -> clock automatically invokes NPC decision once -> dispatches real return leg (urgent = 2 days -> day 6)
+    await c.TM.Clock.stepDay(c.GM, { silent: true, skipMonthly: true });
+    assert.equal(aiCalls, 1, 'delivery day automatically invokes NPC decision exactly once');
+    assert.equal(orig._courierPhase, 'reply_in_transit');
+    const ret = c.GM.letters.find((x) => x._replyingTo === orig.id);
+    assert.ok(ret && ret.status === 'traveling' && ret.fromId === rcvA.id && ret.toId === player.id);
+    assert.equal(ret._deliveryDay, 6);
+
+    // Day 5: still in transit, no duplicate AI call
+    c.TM.Clock.setSpeed(1);
+    try {
+      const r5 = await c.TM.Clock.stepDay(c.GM, { silent: true, skipMonthly: true });
+      assert.equal(aiCalls, 1, 'no duplicate NPC decision calls');
+      assert.equal(ret.status, 'traveling');
+      assert.equal(r5.pauseReasons.length, 0);
+
+      // Day 6: return letter arrives at player inbox and triggers interaction pause
+      const r6 = await c.TM.Clock.stepDay(c.GM, { silent: true, skipMonthly: true });
+      assert.equal(ret.status, 'returned');
+      assert.equal(ret.content, '东州实存军饷四万两，谨此实报。');
+      assert.equal(orig._courierPhase, 'replied');
+      assert.equal(orig._repliedByLetterId, ret.id);
+      assert.ok(r6.pauseReasons.some((p) => p.kind === 'interaction' && p.detail === 'new-letter'));
+    } finally {
+      c.TM.Clock.pause('test-done');
+    }
+  });
+
+  await test('6. 反向路径一致性：玩家回函抵 NPC 后原信改标已复；换角后原寄件人亡故绝不标已回', async () => {
+    const { c, player, rcvA } = makeClockWorld();
+
+    // 6A: NPC initiates incoming letter -> arrives at player -> player replies -> reply arrives at NPC -> parent becomes replied!
+    c.GM._pendingNpcLetters.push({ from: rcvA.name, fromId: rcvA.id, to: player.name, toId: player.id, content: '请示东州屯田章程', urgency: 'extreme' });
+    await c.TM.Clock.stepDay(c.GM, { silent: true, skipMonthly: true }); // day 1 flushed (deliveryDay = 2)
+    await c.TM.Clock.stepDay(c.GM, { silent: true, skipMonthly: true }); // day 2 delivered to player
+    const incoming = c.GM.letters[0];
+    assert.equal(incoming.status, 'returned');
+    assert.equal(incoming.fromId, rcvA.id);
+
+    c.sendLetter({ targets: [rcvA.name], targetIds: [rcvA.id], replyingTo: incoming.id, content: '准按旧例屯田，速办。', urgency: 'extreme' });
+    assert.equal(incoming._courierPhase, 'reply_in_transit');
+    const playerReply = c.GM.letters.find((x) => x._replyingTo === incoming.id);
+    assert.ok(playerReply && playerReply.status === 'traveling' && playerReply._replyExpected === false);
+
+    // Day 3: player reply reaches NPC -> parent transitions cleanly from reply_in_transit -> replied!
+    await c.TM.Clock.stepDay(c.GM, { silent: true, skipMonthly: true });
+    assert.equal(playerReply.status, 'delivered');
+    assert.equal(incoming._courierPhase, 'replied', 'parent incoming letter must update from reply_in_transit to replied on NPC delivery');
+    assert.equal(incoming._repliedByLetterId, playerReply.id);
+    assert.equal(c.TM.CourierLetters.phaseOf(incoming, c.GM), 'replied');
+    assert.match(c.TM.CourierLetters.statusText(incoming, 'in', c.GM), /已复/);
+
+    // 6B: Player A sends letter to B -> delivered -> switch to B -> B replies -> A dies in transit -> parent MUST NOT be marked replied!
+    const { c: c2, player: pA, rcvA: pB } = makeClockWorld();
+    c2.sendLetter({ targets: [pB.name], targetIds: [pB.id], content: '速赴中京议事', urgency: 'extreme' });
+    const origAB = c2.GM.letters[0];
+    await c2.TM.Clock.stepDay(c2.GM, { silent: true, skipMonthly: true }); // day 1 delivered to B
+
+    // Possess B and reply to A (urgent = 2 days -> arrives day 3)
+    pA.isPlayer = false; pB.isPlayer = true;
+    c2.GM.playerCharacterId = pB.id;
+    c2.GM.playerInfo = { characterId: pB.id, characterName: pB.name, playerRole: 'character' };
+    c2.sendLetter({ targets: [pA.name], targetIds: [pA.id], replyingTo: origAB.id, content: '遵命即刻启程', urgency: 'urgent' });
+    const replyBA = c2.GM.letters.find((x) => x._replyingTo === origAB.id);
+    assert.equal(origAB._courierPhase, 'reply_in_transit');
+
+    // Original sender A dies before replyBA arrives!
+    pA.alive = false;
+    await c2.TM.Clock.stepDay(c2.GM, { silent: true, skipMonthly: true }); // day 2
+    await c2.TM.Clock.stepDay(c2.GM, { silent: true, skipMonthly: true }); // day 3 arrival attempt
+    assert.equal(replyBA._deliveryOutcome, 'recipient_unavailable');
+    assert.notEqual(origAB._courierPhase, 'replied', 'undeliverable reply to dead sender must NEVER mark original replied');
+    assert.equal(origAB._courierPhase, 'no_reply');
+    assert.equal(origAB._deliveryOutcome, 'reply_recipient_unavailable');
+    assert.equal(c2.TM.CourierLetters.phaseOf(origAB, c2.GM), 'no_reply');
+    assert.match(c2.TM.CourierLetters.statusText(origAB, 'out', c2.GM), /已故|未能交付/);
+  });
+
+  await test('7. 同名人物回复：不误投、不假报成功，新旧 UI 均按稳定 fromId 准确投给第二个同名人物', async () => {
+    const { c, player, rcvA, rcvB } = makeClockWorld();
+    const toasts = [];
+    c.toast = (m) => toasts.push(String(m));
+    c.GM._pendingNpcLetters.push({ from: rcvB.name, fromId: rcvB.id, to: player.name, toId: player.id, content: '西州周同呈报边情', urgency: 'extreme' });
+    await c.TM.Clock.stepDay(c.GM, { silent: true, skipMonthly: true });
+    await c.TM.Clock.stepDay(c.GM, { silent: true, skipMonthly: true });
+    const letterFromB = c.GM.letters[0];
+    assert.equal(letterFromB.from, '周同');
+    assert.equal(letterFromB.fromId, rcvB.id);
+
+    // 7A: Submitting wrong namesake ID (rcvA.id) against letterFromB MUST reject with 0 added letters AND must NOT toast success!
+    const beforeCount = c.GM.letters.length;
+    const beforeMem = (player._memory || []).length;
+    const beforeQiju = (c.GM.qijuHistory || []).length;
+    toasts.length = 0;
+    c.sendLetter({ targets: ['周同'], targetIds: [rcvA.id], replyingTo: letterFromB.id, content: '错投给第一个同名周同', urgency: 'normal' });
+    assert.equal(c.GM.letters.length, beforeCount, 'wrong namesake ID adds 0 letters');
+    assert.equal((player._memory || []).length, beforeMem, 'rejected send writes 0 player memory');
+    assert.equal((c.GM.qijuHistory || []).length, beforeQiju, 'rejected send writes 0 Qiju');
+    assert.equal(toasts.some((t) => t.includes('信函已发出')), false, 'rejected send must NEVER falsely toast success');
+    assert.equal(toasts.some((t) => /不符|未发出/.test(t)), true, 'rejected send surfaces honest failure toast');
+
+    // 7B: New UI adapter person(from, fromId) & thread(from, fromId) & send() accurately target second namesake rcvB
+    const prevWin = global.window;
+    global.window = c;
+    try {
+      const L = await import(pathToFileURL(path.join(WEB, 'ui', 'adapter', 'letters.js')).href + '?suite=7');
+      const viewB = L.letter(letterFromB.id);
+      assert.equal(viewB.fromId, rcvB.id);
+      const resolvedP = L.person(viewB.from, viewB.fromId);
+      assert.equal(resolvedP.id, rcvB.id, 'L.person(name, id) must select second namesake by stable ID');
+      assert.equal(resolvedP.location, '西州');
+      assert.equal(L.thread(resolvedP.name, resolvedP.id).length, 1);
+      assert.equal(L.thread(rcvA.name, rcvA.id).length, 0, 'first namesake thread must not mix second namesake letters');
+
+      toasts.length = 0;
+      const sentOk = L.send({ targets: [resolvedP.name], targetIds: [resolvedP.id], replyingTo: letterFromB.id, content: '准西州周同所请', urgency: 'normal', letterType: 'personal' });
+      assert.equal(sentOk.ok, true);
+      assert.equal(sentOk.count, 1);
+      const outB = c.GM.letters.find((x) => x._replyingTo === letterFromB.id);
+      assert.ok(outB && outB.toId === rcvB.id && outB.toLocation === '西州', 'reply lands on exact second namesake');
+      assert.equal(toasts.some((t) => t.includes('信函已发出')), true);
+    } finally {
+      global.window = prevWin;
+    }
+
+    // 7C: Old UI _ltReplyToNpc records _pendingLetterToId so sendLetter() targets exact second namesake
+    c.GM._pendingNpcLetters.push({ from: rcvB.name, fromId: rcvB.id, to: player.name, toId: player.id, content: '西州周同再报', urgency: 'extreme' });
+    await c.TM.Clock.stepDay(c.GM, { silent: true, skipMonthly: true });
+    await c.TM.Clock.stepDay(c.GM, { silent: true, skipMonthly: true });
+    const letterFromB2 = c.GM.letters.find((x) => x.content === '西州周同再报');
+    c._ltReplyToNpc(letterFromB2.id);
+    assert.equal(c.GM._pendingLetterToId, rcvB.id);
+    const fakeTa = { value: '旧面板回复西州周同', focus() {}, placeholder: '' };
+    c._$ = (id) => (id === 'letter-textarea' ? fakeTa : null);
+    c.renderLetterPanel = () => {};
+    c.sendLetter();
+    const outB2 = c.GM.letters.find((x) => x._replyingTo === letterFromB2.id);
+    assert.ok(outB2 && outB2.toId === rcvB.id && outB2.toLocation === '西州', 'Old UI reply targets exact second namesake');
+  });
+
+  await test('8. 旧档回函兼容：尚无正文旧回函不空返且必走原有验伪分支，无旧结算器时不提前吞掉', async () => {
+    const { c, player, rcvA } = makeClockWorld();
+    // Legacy save with forged original letter + legacy verification letter in status='replying' with empty reply body
+    const origForged = {
+      id: 'leg-forged', from: '玩家', fromId: player.id, to: rcvA.name, toId: rcvA.id,
+      content: '旧档密令', reply: '伪造回信', status: 'returned', _isForged: true, _forgedRevealed: false
+    };
+    const verifyLegacy = {
+      id: 'leg-verify', from: '玩家', fromId: player.id, to: rcvA.name, toId: rcvA.id,
+      content: '遣使核实前函真伪', reply: '', status: 'replying', _verifyTarget: origForged.id,
+      _sentDay: 0, _deliveryDay: 1, _replyDay: 2, sentTurn: 1, deliveryTurn: 1, replyTurn: 1
+    };
+    const emptyLegacy = {
+      id: 'leg-empty', from: '玩家', fromId: player.id, to: rcvA.name, toId: rcvA.id,
+      content: '旧档寻常问候', reply: '', status: 'replying',
+      _sentDay: 0, _deliveryDay: 1, _replyDay: 2, sentTurn: 1, deliveryTurn: 1, replyTurn: 1
+    };
+    c.GM.letters.push(origForged, verifyLegacy, emptyLegacy);
+
+    await c.TM.Clock.stepDay(c.GM, { silent: true, skipMonthly: true }); // day 1
+    assert.equal(verifyLegacy.status, 'replying');
+    await c.TM.Clock.stepDay(c.GM, { silent: true, skipMonthly: true }); // day 2 arrival
+    assert.equal(verifyLegacy.status, 'returned');
+    assert.equal(origForged._forgedRevealed, true, 'legacy verification branch MUST reveal forged letter');
+    assert.match(verifyLegacy.reply, /伪造/, 'legacy verification reply must contain forgery disclosure');
+    assert.equal(emptyLegacy.status, 'returned');
+    assert.ok(emptyLegacy.reply.trim().length > 0 && emptyLegacy._fallbackReply === true, 'empty legacy reply receives fallback body instead of blank returned');
+
+    // Without legacy settler loaded, empty-body or _verifyTarget legacy replying letter must NOT be marked returned
+    const { c: cIso, player: pIso, rcvA: rIso } = makeClockWorld();
+    cIso._ltSettleLegacyReplyArrival = undefined;
+    const isoVerify = {
+      id: 'iso-v', from: '玩家', fromId: pIso.id, to: rIso.name, toId: rIso.id,
+      content: '核实', reply: '', status: 'replying', _verifyTarget: 'x', _replyDay: 1
+    };
+    cIso.GM.letters.push(isoVerify);
+    await cIso.TM.Clock.stepDay(cIso.GM, { silent: true, skipMonthly: true });
+    assert.equal(isoVerify.status, 'replying', 'without legacy settler, empty/verify legacy reply stays replying instead of bypassing verification');
+  });
+
   console.log(`\n[smoke-courier-letters-fsm] PASS ${passed} suites`);
 }
 

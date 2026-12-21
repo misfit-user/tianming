@@ -3981,8 +3981,8 @@
     },
     {
       "path": "startup-script-phases.json",
-      "sha256": "616faad24b7620e0487fe552ccc6cf5d5002806c1a57875ca7d825541f774c97",
-      "size": 425482
+      "sha256": "ea3535a52d2d4f618f8d1e8c0d136df20674f89149ac9da1e874f5f0e1ef3d90",
+      "size": 425586
     },
     {
       "path": "styles.css",
@@ -4441,8 +4441,8 @@
     },
     {
       "path": "tm-clock.js",
-      "sha256": "6eedb95bc572d6e9892ed5f777c3e7530f4057de4e7c466c9040230d8b70c3a9",
-      "size": 50866
+      "sha256": "002e77e6734fb89bb2bf1d47a0c18974e222676a6eadb5f7f92a9cb9b4e47dec",
+      "size": 51865
     },
     {
       "path": "tm-coastal-raid.js",
@@ -4491,8 +4491,8 @@
     },
     {
       "path": "tm-courier-letters.js",
-      "sha256": "55bbefc6a56e4c19edd76aaa20a25c931612374226ab7e698253595b48010359",
-      "size": 41670
+      "sha256": "455df8bc07e0c01b5b4202ffc0076091fd8501e7052b2d78f01cfa12339566aa",
+      "size": 48372
     },
     {
       "path": "tm-court-meter.js",
@@ -4721,8 +4721,8 @@
     },
     {
       "path": "tm-endturn-mode-contract.js",
-      "sha256": "59ad811ab1711a3af76234497f928b78606c397c693d9cb10616605342f3fe58",
-      "size": 5436
+      "sha256": "2938e874bac620e38be40e8ca40891e17667160f4e787b8c96012a9bf9c63c28",
+      "size": 5498
     },
     {
       "path": "tm-endturn-pipeline-executor.js",
@@ -5121,8 +5121,8 @@
     },
     {
       "path": "tm-hongyan-office.js",
-      "sha256": "a5a5de054283eb546b4c226282aae341dbf195a7bd7cf4932f73e426cabd0e05",
-      "size": 147223
+      "sha256": "7be14b91da114ba2d0e38d0b90ed42cae09abfe57b34c84c4493ff3f7d05b447",
+      "size": 149072
     },
     {
       "path": "tm-hooks-tracker.js",
@@ -5926,8 +5926,8 @@
     },
     {
       "path": "tm-patches.js",
-      "sha256": "9606780eb9c74d0aa8c1c2314d936fc53382366148d45dd4c1409dab101027d2",
-      "size": 195201
+      "sha256": "bed5c799e8a60a2a1d1d0131dc72014fd7475e482f0afa8496de8864ff5311eb",
+      "size": 195287
     },
     {
       "path": "tm-pause-fab.js",
@@ -5981,8 +5981,8 @@
     },
     {
       "path": "tm-player-settings.js",
-      "sha256": "3bda758ebbaa965f6d55082abce13470944aaa04f8d408f58909bdd21d2956d0",
-      "size": 41427
+      "sha256": "9145d5c0aa4dd1b11d97535cbcac9b5d9a85917208452e76c8485f23531ed29e",
+      "size": 42732
     },
     {
       "path": "tm-player-tools.js",
@@ -6066,8 +6066,8 @@
     },
     {
       "path": "tm-referee-harness.js",
-      "sha256": "7e609908fe4b0aeb8188a3181618979d664decd8f5b6292d30857a4f7f280a79",
-      "size": 30454
+      "sha256": "f71b9d56d43f101a5d4a6a2c7b4aa604e0cb78ffc49f6e42c3d180d6a3e9448c",
+      "size": 30408
     },
     {
       "path": "tm-referee-history.js",
@@ -6101,8 +6101,8 @@
     },
     {
       "path": "tm-referee-prompt.js",
-      "sha256": "d7ac8c8a7246de5c47d5b99dfe0cec56b35889c95dbc1a1e5c9a2fcbc84725f3",
-      "size": 30111
+      "sha256": "4ea895b13097bc0f5c1e961613dcb49cbd8ffc2e8a774fd99bb417de803fdee7",
+      "size": 31021
     },
     {
       "path": "tm-referee-read-tools.js",
@@ -6436,7 +6436,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "b5dd107043845c726e33739feee6e45f2c9ad196d80dca9afab7273d8a356423",
+      "sha256": "4324309257a37b85049521d9edd46eb6c97fddc71a84c4f65c9cc972ef2f8867",
       "size": 182994
     },
     {
@@ -6746,8 +6746,8 @@
     },
     {
       "path": "ui/adapter/config.js",
-      "sha256": "c1236f4c816bdddc907f704aefb3f04f35fee095ba7e0667166603648b648da9",
-      "size": 27148
+      "sha256": "330f97cb789454a02b2fda01ffd0ae6bc145907c6ef10d7526ad11325c760796",
+      "size": 27324
     },
     {
       "path": "ui/adapter/court.js",
@@ -6821,8 +6821,8 @@
     },
     {
       "path": "ui/adapter/letters.js",
-      "sha256": "6e40d3bb9805d88d51ad19a533045f3df54b14ff18c9d07190ace923ac0c0fda",
-      "size": 26325
+      "sha256": "2c42de371ae94bd1902030376badaeddf8c79153095ab80ad2ea4b8747e4ba3a",
+      "size": 27842
     },
     {
       "path": "ui/adapter/mizhao.js",
@@ -7466,8 +7466,8 @@
     },
     {
       "path": "ui/screens/letters.js",
-      "sha256": "a9b6acc15e0313189bd70d5487fb02dba5278083fa3ea15e26bb43edf4f90b2d",
-      "size": 30694
+      "sha256": "e0f5304e8c79d52474a47772aea772248bc43f4ec22b2fb822933821004f4b1c",
+      "size": 31671
     },
     {
       "path": "ui/screens/loading.js",

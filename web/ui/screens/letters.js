@@ -181,7 +181,8 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     replaceChildren(list, order.map(([g, people]) => h('section',
       h('h4', h('span', g), h('small', `${num(people.length)}人`)),
       [...people].sort((a, b) => (b.fresh - a.fresh) || (b.transit - a.transit)).map((c) => {
-        const on = multi ? picked.has(c.name) : person && person.name === c.name;
+        const key = c.id ? String(c.id) : c.name;
+        const on = multi ? picked.has(key) : person && (person.id && c.id ? String(person.id) === String(c.id) : person.name === c.name);
         const marks = [
           c.fresh ? h('em.fresh', { title: '新到来函' }, num(c.fresh)) : null,
           c.transit ? h('em.transit', { title: '在途' }, num(c.transit)) : null,
@@ -198,7 +199,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
   function leaveMulti() {
     multi = false;
     picked.clear();
-    mode = person ? (L.thread(person.name).length ? 'read' : 'compose') : 'idle';
+    mode = person ? (L.thread(person.name, person.id).length ? 'read' : 'compose') : 'idle';
     render();
   }
   function toggleMulti() {
@@ -211,13 +212,14 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
   }
   function choose(c) {
     if (multi) {
-      if (picked.has(c.name)) picked.delete(c.name); else picked.add(c.name);
+      const key = c.id ? String(c.id) : c.name;
+      if (picked.has(key)) picked.delete(key); else picked.add(key);
       render();
       return;
     }
     person = c;
     replyTo = null;
-    const th = L.thread(c.name);
+    const th = L.thread(c.name, c.id);
     if (th.length) {
       const fresh = [...th].reverse().find((v) => (v.unread && !v.inFlight) || v.replyNew);
       current = (fresh || th[th.length - 1]).id;
@@ -228,11 +230,11 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     }
     render();
   }
-  // 从来函、在途点一封：连人带信一起摊开
+  // 从来函、在途点一封：连人带信一起摊开（优先按稳定 ID 认人，防止同名人物串投）
   function openLetter(v) {
     multi = false;
     picked.clear();
-    person = L.person(v.out ? v.to : v.from);
+    person = L.person(v.out ? v.to : v.from, v.out ? v.toId : v.fromId);
     current = v.id;
     replyTo = null;
     mode = 'read';
@@ -268,14 +270,18 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     if (c.away === 'unknown') return '名册中查无此人，暂无法回信';
     if (c.away === 'near') return prof.letters.atCourt;
     if (c.blocked) return '驿路阻断，书信难达';
-    const r = L.reach(c.name, 'normal');
+    const r = L.reach(c.name, 'normal', undefined, c.id);
     return r ? `驿递约${num(r.days)}日可达` : '';
   }
   function renderRight() {
     const t = prof.letters;
     if (multi) {
+      const pickedEntries = [...picked].map((k) => {
+        const hit = roster.find((c) => (c.id ? String(c.id) === k : c.name === k));
+        return { key: k, name: hit ? hit.name : k };
+      });
       replaceChildren(right, h('h3.q-ti', h('span.q-gold', '群发'), h('small', picked.size ? `${num(picked.size)}人` : '')),
-        h('div.lt-thread.q-scroll', picked.size ? [...picked].map((name) => h('button.lt-mi.pick', { type: 'button', title: '点一下从收信人里去掉', onclick: () => { picked.delete(name); render(); } }, h('b', name), h('i', '×')))
+        h('div.lt-thread.q-scroll', pickedEntries.length ? pickedEntries.map(({ key, name }) => h('button.lt-mi.pick', { type: 'button', title: '点一下从收信人里去掉', onclick: () => { picked.delete(key); render(); } }, h('b', name), h('i', '×')))
           : h('p.lt-none', '在左列点选收信人，再于笺上拟书。')));
       return;
     }
@@ -287,7 +293,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
         h('p.lt-none', t.idle));
       return;
     }
-    const th = L.thread(person.name);
+    const th = L.thread(person.name, person.id);
     const note = reachNote(person);
     const head = h('div.lt-who',
       avatar('av', person, onPerson),
@@ -375,7 +381,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     if (replyTo && L.planChoices(replyTo)) return '';
     if (multi) return picked.size ? `群发${num(picked.size)}人，各按路程送达` : '';
     if (!person || !urgPick) return '';
-    const r = L.reach(person.name, urgPick.getValue(), modePick.getValue());
+    const r = L.reach(person.name, urgPick.getValue(), modePick.getValue(), person.id);
     if (!r) return '';
     const cipher = L.ciphers().find((c) => c.key === cipherPick.getValue());
     const auth = typeof L.isAuthentic === 'function' && L.isAuthentic();
@@ -441,14 +447,27 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     sealTimer = setTimeout(() => fold.classList.remove('sent'), 1500);
   }
   function send() {
-    const names = multi ? [...picked] : person ? [person.name] : [];
+    const origV = replyTo ? L.letter(replyTo) : null;
+    let names;
+    let targetIds;
+    if (multi) {
+      const pickedEntries = [...picked].map((k) => roster.find((c) => (c.id ? String(c.id) === k : c.name === k)) || { id: '', name: k });
+      names = pickedEntries.map((c) => c.name);
+      targetIds = pickedEntries.map((c) => (c.id ? String(c.id) : ''));
+    } else if (origV && !origV.out && origV.fromId) {
+      names = [origV.from];
+      targetIds = [String(origV.fromId)];
+    } else if (person) {
+      names = [person.name];
+      targetIds = person.id ? [String(person.id)] : undefined;
+    } else {
+      names = [];
+      targetIds = undefined;
+    }
     if (!names.length) { toast('请先在左列择定收信人'); return; }
     const plan = replyTo ? L.planChoices(replyTo) : null;
     const content = ta.value.trim() || (plan ? '谨复。' : '');
     if (!content) { toast('请写下信函内容'); ta.focus(); return; }
-    const targetIds = multi
-      ? names.map((nm) => (roster.find((c) => c.name === nm) || {}).id || '')
-      : (person && person.id ? [person.id] : undefined);
     const opts = plan
       ? { content, targets: names, targetIds, replyingTo: replyTo, planChoice: planPick.getValue() }
       : { content, targets: names, targetIds, replyingTo: replyTo || undefined, letterType: typePick.getValue(), urgency: urgPick.getValue(), cipher: cipherPick.getValue(),
@@ -462,7 +481,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     replyTo = null;
     if (multi) { multi = false; picked.clear(); mode = person ? 'read' : 'idle'; }
     if (person) {
-      const th = L.thread(person.name);
+      const th = L.thread(person.name, person.id);
       current = th.length ? th[th.length - 1].id : null;
       mode = current ? 'read' : 'compose';
     }
@@ -480,7 +499,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
   }
   function refreshAll() {
     roster = L.contacts();
-    if (person) person = L.person(person.name);
+    if (person) person = L.person(person.name, person.id);
     render();
   }
   function fill() {
@@ -529,7 +548,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     const rows = [...box.fresh, ...box.waiting, ...box.transit, ...box.trouble];
     const text = roster.map((c) => c.name + c.title + c.location + c.group).join('')
       + rows.map((v) => v.who.name + v.who.title + v.content + v.reply + v.type + v.date).join('')
-      + (person ? L.thread(person.name).map((v) => v.content + v.reply + v.type + v.date).join('') : '');
+      + (person ? L.thread(person.name, person.id).map((v) => v.content + v.reply + v.type + v.date).join('') : '');
     const t = prof.letters;
     await loadFonts({ 'TM-WenKai': text + t.idle + t.hint + '〔信使在途尚未送抵〕卷未尽', 'TM-Xing': text + t.mine + t.hint, 'TM-MaShanZheng': text });
     opened = true;

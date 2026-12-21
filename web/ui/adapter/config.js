@@ -342,7 +342,11 @@ export function setRefereeEnabled(on) {
   if (typeof w._toggleRefereeModeEnabled === 'function') w._toggleRefereeModeEnabled(next);
   else if (harness && typeof harness.setEnabled === 'function') harness.setEnabled(next, Pj());
   else {
+    const p = Pj();
     conf().refereeModeEnabled = next;
+    if (p.ai && typeof p.ai === 'object' && Object.prototype.hasOwnProperty.call(p.ai, 'refereeModeEnabled')) {
+      p.ai.refereeModeEnabled = next;
+    }
     if (typeof w.saveP === 'function') w.saveP({ light: true });
   }
   return { ok: true, enabled: referee().enabled };

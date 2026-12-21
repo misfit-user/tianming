@@ -1417,6 +1417,7 @@ openSettings=function(){ if (globalThis.TM?.RefereeRehearsalStorage?.name) retur
 
   if (window.TM && TM.APISettings) TM.APISettings.mount();
   if (window.TM && TM.CallBudgetSettings) TM.CallBudgetSettings.mount();
+  if (typeof _bindRefereeInsightsEvents === 'function') _bindRefereeInsightsEvents();
   _settingsBuildTabs();
   setTimeout(function(){
     var p=_$("s-prov");if(p&&P.ai.provider)p.value=P.ai.provider;

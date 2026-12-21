@@ -25,7 +25,8 @@
     cfg = cfg || global.P || {};
     var conf = cfg.conf || {};
     var ai = cfg.ai || {};
-    return conf.refereeModeEnabled === true || ai.refereeModeEnabled === true;
+    if (typeof conf.refereeModeEnabled === 'boolean') return conf.refereeModeEnabled;
+    return ai.refereeModeEnabled === true;
   }
 
   function setEnabled(on, cfg) {
@@ -33,6 +34,9 @@
     if (!cfg || typeof cfg !== 'object') return false;
     if (!cfg.conf || typeof cfg.conf !== 'object') cfg.conf = {}; // arch-ok TM.Referee.Harness owns refereeModeEnabled toggle
     cfg.conf.refereeModeEnabled = !!on; // arch-ok TM.Referee.Harness owns refereeModeEnabled toggle
+    if (cfg.ai && typeof cfg.ai === 'object' && Object.prototype.hasOwnProperty.call(cfg.ai, 'refereeModeEnabled')) {
+      cfg.ai.refereeModeEnabled = !!on; // arch-ok TM.Referee.Harness clears legacy ai.refereeModeEnabled flag
+    }
     if (typeof global.saveP === 'function') {
       try { global.saveP({ light: true }); } catch (_e) { /* 离线或测试态无存储时跳过 */ }
     }
@@ -62,19 +66,29 @@
     return v;
   }
 
-  function findLiveFaction(game, ref) {
+  function findLiveFactionStrict(game, ref) {
     var list = arr(game && game.facs);
-    var id = ref && typeof ref === 'object' ? str(ref.id) : '';
-    var name = ref && typeof ref === 'object' ? str(ref.name) : str(ref);
-    if (id) {
-      var byId = list.find(function(f) { return f && str(f.id) === id; });
-      if (byId) return byId;
-    }
-    if (name) {
-      var byName = list.find(function(f) { return f && str(f.name) === name; });
-      if (byName) return byName;
-    }
-    return null;
+    if (!ref || typeof ref !== 'object') return null;
+    var id = str(ref.id);
+    var name = str(ref.name);
+    if (!id) return null;
+    var hits = list.filter(function(f) { return f && str(f.id) === id; });
+    if (hits.length !== 1) return null;
+    if (name && str(hits[0].name) !== name) return null;
+    return hits[0];
+  }
+
+  function hasPublicEvt(game, turn, types, fragments) {
+    var allow = Array.isArray(types) ? types : [types];
+    var parts = Array.isArray(fragments) ? fragments.filter(Boolean) : [fragments].filter(Boolean);
+    return arr(game && game.evtLog).some(function(e) {
+      if (!e || typeof e !== 'object') return false;
+      if (Number(e.turn) !== turn) return false;
+      var tp = str(e.type || e.category);
+      if (allow.indexOf(tp) < 0) return false;
+      var txt = str(e.text || e.msg || e.content);
+      return !!txt && parts.every(function(p) { return txt.indexOf(p) >= 0; });
+    });
   }
 
   function isFactionFallen(f) {
@@ -101,34 +115,54 @@
     });
   }
 
-  function publicDiplomaticFact(game, row) {
+  function treatyTurn(t) {
+    if (!t || typeof t !== 'object') return NaN;
+    var v = t.signedTurn != null ? t.signedTurn : (t.startTurn != null ? t.startTurn : t.turn);
+    return Number(v);
+  }
+
+  function publicDiplomaticFact(game, row, turn) {
     var kind = str(row.kind);
     if (['宣战', '讲和', '立约', '毁约', '称臣', '脱离', '改贡'].indexOf(kind) < 0) return '';
     if (!Array.isArray(row.sides) || row.sides.length !== 2) return '';
-    var fa = findLiveFaction(game, row.sides[0]);
-    var fb = findLiveFaction(game, row.sides[1]);
+    var fa = findLiveFactionStrict(game, row.sides[0]);
+    var fb = findLiveFactionStrict(game, row.sides[1]);
     var aName = fa ? safeLabel(fa.name, 40) : '';
     var bName = fb ? safeLabel(fb.name, 40) : '';
-    if (!aName || !bName || aName === bName) return '';
+    if (!aName || !bName || aName === bName || isFactionFallen(fa) || isFactionFallen(fb)) return '';
 
     if (kind === '宣战') {
       var declared = arr(game && game.activeWars).some(function(w) {
-        return w && w.status !== 'ended' && str(w.attacker) === aName && str(w.defender) === bName;
+        return w && w.status !== 'ended' && str(w.attacker) === aName && str(w.defender) === bName &&
+          (w.startTurn == null || Number(w.startTurn) === turn);
       });
-      return declared ? (aName + '向' + bName + '正式宣战。') : '';
+      if (!declared || !hasPublicEvt(game, turn, ['外交'], [aName, '向' + bName + '宣战'])) return '';
+      return aName + '向' + bName + '正式宣战。';
     }
     if (kind === '讲和') {
-      return activeWarsOf(game, aName, bName).length === 0 ? (aName + '与' + bName + '正式讲和息兵。') : '';
+      // 须同时具备：前态确实了结了战事、现态两方无在战、本期新立停战之约，以及公开事件簿记录
+      if (!Array.isArray(row.ended) || row.ended.length === 0) return '';
+      if (activeWarsOf(game, aName, bName).length !== 0) return '';
+      var truce = activeTreatiesOf(game, aName, bName).find(function(t) {
+        var isTruce = str(t.type) === 'truce' || (global.TreatySystem && typeof global.TreatySystem.isTruce === 'function' && global.TreatySystem.isTruce(t));
+        return isTruce && treatyTurn(t) === turn;
+      });
+      if (!truce) return '';
+      if (!hasPublicEvt(game, turn, ['外交'], [aName, bName, '缔结'])) return '';
+      return aName + '与' + bName + '正式讲和息兵。';
     }
     if (kind === '立约') {
       var wantType = str(row.pact && row.pact.type);
       var wantName = str(row.pact && row.pact.typeName);
+      if (!wantType && !wantName) return '';
       var hit = activeTreatiesOf(game, aName, bName).find(function(t) {
         var tn = global.TreatySystem && typeof global.TreatySystem.nameOf === 'function' ? str(global.TreatySystem.nameOf(t)) : str(t.typeName || t.type);
-        return (wantType && str(t.type) === wantType) || (wantName && tn === wantName);
+        var typeMatch = (wantType && str(t.type) === wantType) || (wantName && tn === wantName);
+        return typeMatch && treatyTurn(t) === turn;
       });
       if (!hit) return '';
-      var pactLabel = safeLabel((global.TreatySystem && typeof global.TreatySystem.nameOf === 'function' ? global.TreatySystem.nameOf(hit) : (hit.typeName || hit.type)), 32) || '盟约';
+      var pactLabel = safeLabel((global.TreatySystem && typeof global.TreatySystem.nameOf === 'function' ? global.TreatySystem.nameOf(hit) : (hit.typeName || hit.type)), 32);
+      if (!pactLabel || !hasPublicEvt(game, turn, ['外交'], [aName, bName, '缔结' + pactLabel])) return '';
       return aName + '与' + bName + '正式订立「' + pactLabel + '」。';
     }
     if (kind === '毁约') {
@@ -139,10 +173,14 @@
         var bid = str(b && b.id);
         return bid && stillActive.some(function(t) { return str(t && t.id) === bid; });
       });
-      return brokenStillLive ? '' : (aName + '废止与' + bName + '之既有盟约。');
+      if (brokenStillLive) return '';
+      var hasBreakEvt = hasPublicEvt(game, turn, ['外交'], [aName + '废除了与' + bName]) ||
+        hasPublicEvt(game, turn, ['违约'], [aName + '背弃与' + bName]);
+      return hasBreakEvt ? (aName + '废止与' + bName + '之既有盟约。') : '';
     }
     if (kind === '称臣') {
-      return str(fa.liege) === bName ? (aName + '奉' + bName + '为宗主。') : '';
+      if (str(fa.liege) !== bName) return '';
+      return hasPublicEvt(game, turn, ['封臣'], [aName, '奉' + bName + '为宗主']) ? (aName + '奉' + bName + '为宗主。') : '';
     }
     if (kind === '脱离') {
       var wasV = str(row.was && row.was.vassal);
@@ -150,135 +188,71 @@
       var vFac = wasV === aName ? fa : (wasV === bName ? fb : null);
       var lName = wasL === aName ? aName : (wasL === bName ? bName : '');
       if (!vFac || !lName || str(vFac.liege) === lName) return '';
-      return safeLabel(vFac.name, 40) + '与' + lName + '解除宗藩之属。';
+      var vName = safeLabel(vFac.name, 40);
+      if (!vName || !hasPublicEvt(game, turn, ['封臣'], [vName + '不再奉' + lName + '为宗主'])) return '';
+      return vName + '与' + lName + '解除宗藩之属。';
     }
     if (kind === '改贡') {
       var vassalFac = str(fa.liege) === bName ? fa : (str(fb.liege) === aName ? fb : null);
       var liegeName = vassalFac === fa ? bName : (vassalFac === fb ? aName : '');
-      return vassalFac && liegeName ? (safeLabel(vassalFac.name, 40) + '与' + liegeName + '更定朝贡之制。') : '';
+      var changed = !!(row.was && row.bond && (row.was.tribute !== row.bond.tribute || row.was.type !== row.bond.type));
+      if (!vassalFac || !liegeName || !changed) return '';
+      var vfName = safeLabel(vassalFac.name, 40);
+      if (!vfName || !hasPublicEvt(game, turn, ['封臣'], [vfName + '奉' + liegeName + '为宗主'])) return '';
+      return vfName + '与' + liegeName + '更定朝贡之制。';
     }
     return '';
   }
 
-  function publicRegimeFact(game, row) {
+  function publicRegimeFact(game, row, turn) {
     if (row.tool === 'succession') {
-      var fac = findLiveFaction(game, row.faction);
-      var facName = fac ? safeLabel(fac.name, 40) : '';
-      var heirName = safeLabel(row.heir && row.heir.name, 40);
+      var fac = findLiveFactionStrict(game, row.faction);
+      var facName = fac && !isFactionFallen(fac) ? safeLabel(fac.name, 40) : '';
       var heirId = str(row.heir && row.heir.id);
-      if (!fac || !facName || !heirName) return '';
-      var matched = str(fac.leader) === heirName || (heirId && str(fac.leaderId) === heirId);
-      return matched ? (facName + '更易首领，由' + heirName + '继位掌政。') : '';
+      if (!fac || !facName || !heirId) return '';
+      var heirHits = arr(game && game.chars).filter(function(c) { return c && str(c.id) === heirId; });
+      if (heirHits.length !== 1) return '';
+      var heir = heirHits[0];
+      if (heir.alive === false || heir.dead === true) return '';
+      var heirName = safeLabel(heir.name, 40);
+      if (!heirName || (row.heir && str(row.heir.name) && str(row.heir.name) !== heirName)) return '';
+      if (str(row.was) && str(row.was) === heirName) return '';
+      // 严格按稳定 ID 核对现任首领：有 leaderId/leaderCharacterId 须逐字相等；无编号时仅允许全局无同名歧义
+      var liveLeaderId = str(fac.leaderId || fac.leaderCharacterId);
+      var matched = liveLeaderId
+        ? (liveLeaderId === heirId && (!str(fac.leader) || str(fac.leader) === heirName))
+        : (str(fac.leader) === heirName && arr(game && game.chars).filter(function(c) { return c && str(c.name) === heirName; }).length === 1);
+      if (!matched) return '';
+      if (!hasPublicEvt(game, turn, ['继承'], ['【' + facName + '】', '→' + heirName])) return '';
+      return facName + '更易首领，由' + heirName + '继位掌政。';
     }
     if (row.tool === 'establish') {
-      var created = findLiveFaction(game, row.faction);
+      var created = findLiveFactionStrict(game, row.faction);
       var cName = created && !isFactionFallen(created) ? safeLabel(created.name, 40) : '';
-      return cName ? ('天下新立势力「' + cName + '」。') : '';
+      if (!cName || !hasPublicEvt(game, turn, ['势力'], ['【新势力竖起】' + cName])) return '';
+      return '天下新立势力「' + cName + '」。';
     }
     if (row.tool === 'fall') {
       var ref = row.faction;
-      var fName = safeLabel(ref && ref.name, 40);
-      if (!fName) return '';
-      var live = findLiveFaction(game, ref);
-      return isFactionFallen(live) ? ('势力「' + fName + '」覆亡。') : '';
+      var refId = ref && typeof ref === 'object' ? str(ref.id) : '';
+      var fName = ref && typeof ref === 'object' ? safeLabel(ref.name, 40) : '';
+      if (!refId || !fName) return '';
+      var live = arr(game && game.facs).find(function(f) { return f && str(f.id) === refId; }) || null;
+      if (!isFactionFallen(live)) return '';
+      if (!hasPublicEvt(game, turn, ['势力'], ['【势力覆灭】' + fName])) return '';
+      return '势力「' + fName + '」覆亡。';
     }
     return '';
-  }
-
-  function findLivePlace(game, divId) {
-    var ah = game && game.adminHierarchy;
-    if (!ah || !divId) return null;
-    var facs = arr(game && game.facs);
-    var playerFac = (typeof global._tmPlayerFaction === 'function' ? global._tmPlayerFaction(game, global.P) : null) ||
-      facs.find(function(f) { return f && f.isPlayer; }) || null;
-    var treeFac = function(key, tree) {
-      var id = tree && tree.factionId;
-      var name = tree && str(tree.factionName || tree.faction || tree.name);
-      return (id != null && facs.find(function(f) { return f && f.id === id; })) ||
-        (name && facs.find(function(f) { return f && (f.name === name || f.id === name); })) ||
-        (key === 'player' ? playerFac : facs.find(function(f) { return f && (f.id === key || f.name === key); })) || null;
-    };
-    var found = null;
-    var seen = new Set();
-    function walk(list, fac) {
-      if (!Array.isArray(list) || found) return;
-      for (var i = 0; i < list.length && !found; i++) {
-        var d = list[i];
-        if (!d || typeof d !== 'object' || seen.has(d)) continue;
-        seen.add(d);
-        if (str(d.id) === divId) { found = { div: d, owner: fac }; return; }
-        walk(d.children, fac);
-        walk(d.divisions, fac);
-        walk(d.subRegions, fac);
-      }
-    }
-    if (Array.isArray(ah)) walk(ah, playerFac);
-    else if (typeof ah === 'object') {
-      Object.keys(ah).forEach(function(k) {
-        if (!found && ah[k]) walk(ah[k].divisions, treeFac(k, ah[k]));
-      });
-    }
-    return found;
-  }
-
-  function publicTerritoryFact(game, row) {
-    var divId = str(row.division);
-    var toRef = str(row.to);
-    if (!divId || !toRef) return '';
-    var hit = findLivePlace(game, divId);
-    if (!hit || !hit.div || !hit.owner) return '';
-    if (str(hit.owner.id) !== toRef && str(hit.owner.name) !== toRef) return '';
-    var placeName = safeLabel(hit.div.name, 40);
-    var ownerName = safeLabel(hit.owner.name, 40);
-    return placeName && ownerName ? ('「' + placeName + '」归属易主，改隶' + ownerName + '。') : '';
-  }
-
-  function publicPostRouteFact(game, row) {
-    var action = str(row.action);
-    var recId = str(row.id);
-    var regionId = str(row.region);
-    var sideId = str(row.side);
-    if ((action !== 'block' && action !== 'restore') || !recId || !regionId || !sideId) return '';
-    var hit = arr(game && game._routeDisruptions).find(function(r) {
-      return r && str(r.id) === recId && str(r.divisionId) === regionId && str(r.side) === sideId &&
-        Boolean(r.resolved) === (action === 'restore');
-    });
-    if (!hit) return '';
-    var placed = findLivePlace(game, regionId);
-    var placeName = safeLabel((placed && placed.div && placed.div.name) || hit.from, 40);
-    return placeName ? (placeName + '驿路' + (action === 'block' ? '受阻。' : '复通。')) : '';
-  }
-
-  function publicRegionStatusFact(game, row) {
-    var RS = TM.RegionStatus;
-    var action = str(row.action);
-    var regionId = str(row.region);
-    var st = row.status;
-    if ((action !== 'add' && action !== 'remove') || !regionId || !st || typeof st !== 'object') return '';
-    var kind = str(st.kind);
-    if (kind !== 'disaster' && kind !== 'event') return '';
-    var statusId = str(st.id);
-    if (!RS || typeof RS.list !== 'function' || !statusId) return '';
-    var placed = findLivePlace(game, regionId);
-    if (!placed || !placed.div) return '';
-    var liveList = arr(RS.list(placed.div));
-    var liveHit = liveList.find(function(fx) { return fx && fx.source === 'ai' && str(fx.id) === statusId; });
-    if (action === 'add' && !liveHit) return '';
-    if (action === 'remove' && liveHit) return '';
-    var placeName = safeLabel(placed.div.name, 40);
-    var statusName = safeLabel((liveHit && liveHit.name) || st.name, 24);
-    var kindLabel = kind === 'disaster' ? '灾异' : '风云';
-    if (!placeName || !statusName) return '';
-    return action === 'add'
-      ? (placeName + '录得地方' + kindLabel + '「' + statusName + '」。')
-      : (placeName + '地方' + kindLabel + '「' + statusName + '」解除。');
   }
 
   // The shared record writer also publishes history into memory, yearbooks and
   // desktop exports. A landed write is not proof that its details are public.
-  // Unknown receipt kinds, local/secret news, internal character/faction drifts
-  // and free-form model prose stay in their owner ledgers.
+  // Only facts backed by explicit public delivery (evtLog / public timeline) AND
+  // strict live-ledger verification enter publicMaterial(); internal/silent writes
+  // (regionStatus, postRoute, silent territory transfers, local/secret news, drifts
+  // and free-form model prose) stay in their owner ledgers.
   function publicMaterial(game, asm) {
+    var turn = Number(game && game.turn) || 1;
     var pending = TM.Timeline && typeof TM.Timeline.listPending === 'function'
       ? TM.Timeline.listPending(game, { visibility: 'public' }) : [];
     var scheduleDays = new Map(pending.map(function(entry) { return [str(entry.id), entry.day]; }));
@@ -300,15 +274,9 @@
         // listPending has already cross-checked the original public corruption case and event notice.
         fact = '本期为公开待决弹章议定第 ' + row.after + ' 日复核，未处置原案。';
       } else if (row.tool === 'diplomacy') {
-        fact = publicDiplomaticFact(game, row);
+        fact = publicDiplomaticFact(game, row, turn);
       } else if (row.tool === 'succession' || row.tool === 'establish' || row.tool === 'fall') {
-        fact = publicRegimeFact(game, row);
-      } else if (row.tool === 'territory') {
-        fact = publicTerritoryFact(game, row);
-      } else if (row.tool === 'postRoute') {
-        fact = publicPostRouteFact(game, row);
-      } else if (row.tool === 'regionStatus') {
-        fact = publicRegionStatusFact(game, row);
+        fact = publicRegimeFact(game, row, turn);
       }
       if (!fact) return;
       used.add(id);

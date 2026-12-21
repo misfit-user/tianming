@@ -920,13 +920,30 @@
       }
       c.totalDaysWalked = (Number(c.totalDaysWalked) || 0) + 1; // arch-ok TM.Clock tracks walked days
 
-      // 1b. 按日投信（演0：先于时间线到期投递今日到期信件，不看模式都跑）
+      // 1b. 按日投信（演0：先于时间线到期投递今日到期信件，并触发已送达 NPC 的真实酌覆决策）
       var courierResult = null;
+      var courierStartGen = _loadGen();
+      var courierWasLive = (G === global.GM);
       if (TM.CourierLetters && typeof TM.CourierLetters.stepDay === 'function') {
         try {
           courierResult = TM.CourierLetters.stepDay(G, toDay, { silent: opts.silent === true });
         } catch (_crErr) {
           if (global.console && console.warn) console.warn('[TM.Clock] courier:', _crErr);
+        }
+        if (courierResult && Array.isArray(courierResult.pendingNpcDecisions) && courierResult.pendingNpcDecisions.length > 0 &&
+            opts.skipNpcDecisions !== true && typeof TM.CourierLetters.processPendingNpcDecisions === 'function') {
+          try {
+            courierResult.npcDecisions = await TM.CourierLetters.processPendingNpcDecisions(G, toDay, {
+              P: opts.P || global.P,
+              call: opts.call,
+              worldCheck: function () { return !courierWasLive || (_loadGen() === courierStartGen && global.GM === G); }
+            });
+          } catch (_decErr) {
+            if (global.console && console.warn) console.warn('[TM.Clock] courier npc decision:', _decErr);
+          }
+          if (courierWasLive && (_loadGen() !== courierStartGen || global.GM !== G)) {
+            return { ok: false, reason: 'world-changed' };
+          }
         }
       }
 

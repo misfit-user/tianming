@@ -441,6 +441,9 @@ function _setExperimentalMode(mode) {
 function _toggleRefereeModeEnabled(on) {
   if (!P.conf) P.conf = {}; // arch-ok 设置面板 setter 初始化 P.conf
   P.conf.refereeModeEnabled = !!on; // arch-ok 玩家显式切换裁判推演模式
+  if (P.ai && typeof P.ai === 'object' && Object.prototype.hasOwnProperty.call(P.ai, 'refereeModeEnabled')) {
+    P.ai.refereeModeEnabled = !!on; // arch-ok 同步清理旧配置 P.ai.refereeModeEnabled 避免关闭失效
+  }
   if (typeof saveP === 'function') saveP({ light: true });
   if (typeof toast === 'function') {
     toast(P.conf.refereeModeEnabled
@@ -465,8 +468,20 @@ function _setRefereeInsightCap(v) {
   if (typeof toast === 'function') toast('✅ 裁判本局心得上限设为 ' + n + ' 条');
   try {
     var box = typeof document !== 'undefined' && document.getElementById && document.getElementById('s-referee-insights-box');
-    if (box) box.innerHTML = _renderRefereeInsightsHtml();
+    if (box) {
+      box.innerHTML = _renderRefereeInsightsHtml();
+      _bindRefereeInsightsEvents(box);
+    }
   } catch (_eRefresh) { /* 无设置面板 DOM 时跳过刷新 */ }
+}
+
+function _escRefereeAttr(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 function _renderRefereeInsightsHtml() {
@@ -478,19 +493,16 @@ function _renderRefereeInsightsHtml() {
   var cap = promptMod && typeof promptMod.insightCapOf === 'function'
     ? promptMod.insightCapOf(gm, typeof P !== 'undefined' ? P : null)
     : Math.max(1, Math.min(parseInt((typeof P !== 'undefined' && P && P.conf && P.conf.refereeInsightCap), 10) || 200, 1000));
-  var esc = typeof escHtml === 'function' ? escHtml : function (s) {
-    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  };
+  var esc = _escRefereeAttr;
   var head = '<div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;margin-bottom:0.3rem;">' +
     '<span style="font-size:var(--text-xs);color:var(--gold-d);">本局裁判心得（' + list.length + ' / ' + cap + ' 条）</span>' +
-    (list.length ? '<button type="button" class="bt bs bsm" id="s-referee-insights-clear" onclick="_clearRefereeInsights()">清空全部</button>' : '') +
+    (list.length ? '<button type="button" class="bt bs bsm" id="s-referee-insights-clear" data-referee-insight-action="clear">清空全部</button>' : '') +
     '</div>';
   if (!list.length) {
     return head + '<div style="font-size:var(--text-xs);color:var(--txt-d);line-height:1.5;">本局尚无裁判心得；开启新裁判推演模式后，裁判沉淀的裁决门道会列在此处，可随时单条删除或清空。</div>';
   }
   var rows = list.map(function (ins) {
     var key = String(ins.id || ins.name || '');
-    var safeArg = key.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
     var turnTag = ins.updatedTurn != null ? ('第' + ins.updatedTurn + '回合') : (ins.turn != null ? ('第' + ins.turn + '回合') : '');
     var bodyPreview = String(ins.body || '').slice(0, 90) + (String(ins.body || '').length > 90 ? '…' : '');
     return '<div data-referee-insight-id="' + esc(key) + '" style="display:flex;align-items:flex-start;justify-content:space-between;gap:0.5rem;padding:0.35rem 0;border-top:1px dotted var(--bdr);">' +
@@ -501,10 +513,29 @@ function _renderRefereeInsightsHtml() {
         (ins.when ? '<div style="font-size:var(--text-xs);color:var(--txt-d);">适用：' + esc(ins.when) + '</div>' : '') +
         (bodyPreview ? '<div style="font-size:var(--text-xs);color:var(--txt-d);opacity:0.9;margin-top:0.1rem;">' + esc(bodyPreview) + '</div>' : '') +
       '</div>' +
-      '<button type="button" class="bt bs bsm" data-delete-referee-insight="' + esc(key) + '" onclick="_deleteRefereeInsight(\'' + safeArg + '\')" style="flex-shrink:0;">删除</button>' +
+      '<button type="button" class="bt bs bsm" data-referee-insight-action="delete" data-delete-referee-insight="' + esc(key) + '" style="flex-shrink:0;">删除</button>' +
     '</div>';
   }).join('');
   return head + '<div style="max-height:12rem;overflow:auto;">' + rows + '</div>';
+}
+
+function _bindRefereeInsightsEvents(targetBox) {
+  var box = targetBox || (typeof document !== 'undefined' && document.getElementById ? document.getElementById('s-referee-insights-box') : null);
+  if (!box || box._refereeInsightsBound || typeof box.addEventListener !== 'function') return;
+  box._refereeInsightsBound = true;
+  box.addEventListener('click', function (ev) {
+    var el = ev && ev.target;
+    while (el && el !== box && !(typeof el.getAttribute === 'function' && el.getAttribute('data-referee-insight-action'))) {
+      el = el.parentNode;
+    }
+    if (!el || el === box || typeof el.getAttribute !== 'function') return;
+    var action = el.getAttribute('data-referee-insight-action');
+    if (action === 'clear') {
+      _clearRefereeInsights();
+    } else if (action === 'delete') {
+      _deleteRefereeInsight(el.getAttribute('data-delete-referee-insight') || '');
+    }
+  });
 }
 
 function _deleteRefereeInsight(idOrName) {
@@ -518,7 +549,10 @@ function _deleteRefereeInsight(idOrName) {
   }
   try {
     var box = typeof document !== 'undefined' && document.getElementById && document.getElementById('s-referee-insights-box');
-    if (box) box.innerHTML = _renderRefereeInsightsHtml();
+    if (box) {
+      box.innerHTML = _renderRefereeInsightsHtml();
+      _bindRefereeInsightsEvents(box);
+    }
   } catch (_eBox) { /* 无设置面板 DOM 时跳过刷新 */ }
   return res;
 }
@@ -530,13 +564,17 @@ function _clearRefereeInsights() {
   if (typeof toast === 'function') toast('✅ 已清空本局裁判心得（共 ' + removed + ' 条）');
   try {
     var box = typeof document !== 'undefined' && document.getElementById && document.getElementById('s-referee-insights-box');
-    if (box) box.innerHTML = _renderRefereeInsightsHtml();
+    if (box) {
+      box.innerHTML = _renderRefereeInsightsHtml();
+      _bindRefereeInsightsEvents(box);
+    }
   } catch (_eClr) { /* 无设置面板 DOM 时跳过刷新 */ }
   return removed;
 }
 if (typeof window !== 'undefined') {
   try {
     window._renderRefereeInsightsHtml = _renderRefereeInsightsHtml;
+    window._bindRefereeInsightsEvents = _bindRefereeInsightsEvents;
     window._deleteRefereeInsight = _deleteRefereeInsight;
     window._clearRefereeInsights = _clearRefereeInsights;
   } catch (_eExp) { /* 只读全局环境忽略导出 */ }

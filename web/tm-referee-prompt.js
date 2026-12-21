@@ -151,8 +151,27 @@
       return { ok: false, reason: '本局心得已达上限（' + list.length + '/' + cap + '），请先合并或删除旧心得再新增' };
     }
     var turn = Number(game.turn) || 0;
+    var insightId = existingIdx >= 0 && list[existingIdx].id ? str(list[existingIdx].id) : '';
+    if (!insightId) {
+      var usedIds = Object.create(null);
+      var maxSeq = Number(game._refereeInsightSeq) || 0;
+      for (var ui = 0; ui < list.length; ui++) {
+        var eid = list[ui] && str(list[ui].id);
+        if (!eid) continue;
+        usedIds[eid] = true;
+        var mSeq = /^ins_\d+_(\d+)$/.exec(eid);
+        if (mSeq) maxSeq = Math.max(maxSeq, Number(mSeq[1]) || 0);
+      }
+      var nextSeq = maxSeq + 1;
+      insightId = 'ins_' + turn + '_' + nextSeq;
+      while (usedIds[insightId]) {
+        nextSeq++;
+        insightId = 'ins_' + turn + '_' + nextSeq;
+      }
+      game._refereeInsightSeq = nextSeq; // arch-ok TM.Referee.Prompt tracks monotonic insight sequence
+    }
     var record = {
-      id: existingIdx >= 0 && list[existingIdx].id ? list[existingIdx].id : ('ins_' + turn + '_' + (list.length + 1)),
+      id: insightId,
       name: name,
       when: when,
       body: body,
@@ -174,11 +193,18 @@
     if (!game || !Array.isArray(game._refereeInsights)) return { ok: false, reason: '本局尚无心得' };
     var target = str(idOrName);
     if (!target) return { ok: false, reason: '须指定要删除的心得编号或名称' };
-    var before = game._refereeInsights.length;
-    var next = game._refereeInsights.filter(function(r) {
-      return !(r && (str(r.id) === target || str(r.name) === target));
-    });
-    if (next.length === before) return { ok: false, reason: '未找到心得「' + target + '」' };
+    var list = game._refereeInsights;
+    var hitIdx = -1;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && str(list[i].id) === target) { hitIdx = i; break; }
+    }
+    if (hitIdx < 0) {
+      for (var j = 0; j < list.length; j++) {
+        if (list[j] && str(list[j].name) === target) { hitIdx = j; break; }
+      }
+    }
+    if (hitIdx < 0) return { ok: false, reason: '未找到心得「' + target + '」' };
+    var next = list.slice(0, hitIdx).concat(list.slice(hitIdx + 1));
     game._refereeInsights = next; // arch-ok TM.Referee.Prompt deletes user/referee insight
     return { ok: true, remaining: next.length };
   }

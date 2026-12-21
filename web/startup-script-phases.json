@@ -4143,8 +4143,10 @@
       "platform": "any",
       "sideEffects": "legacy-unknown",
       "provides": [
+        "_bindRefereeInsightsEvents",
         "_clearRefereeInsights",
         "_deleteRefereeInsight",
+        "_escRefereeAttr",
         "_probeClearCache",
         "_probeRunContext",
         "_probeRunEvidence",
@@ -4368,6 +4370,7 @@
         "_ltRouteCaches",
         "_ltRouteKm",
         "_ltSelectTarget",
+        "_ltSettleLegacyReplyArrival",
         "_ltSongEra",
         "_ltStar",
         "_ltStateMultiplier",

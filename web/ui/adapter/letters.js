@@ -116,12 +116,16 @@ export function contacts() {
   const myFaction = me ? me.faction : '';
   const here = herePlace();
   const late = lateTurns();
-  const cnt = Object.create(null);
-  const bump = (name) => cnt[name] || (cnt[name] = { unread: 0, fresh: 0, transit: 0, lost: 0 });
+  const cntById = Object.create(null);
+  const cntByName = Object.create(null);
+  const bump = (map, key) => map[key] || (map[key] = { unread: 0, fresh: 0, transit: 0, lost: 0 });
   for (const { l, out } of correspondence(g)) {
-    if (l.from && !out && !l._playerRead && l.status !== 'traveling') { const c = bump(l.from); c.unread++; c.fresh++; }
+    if (l.from && !out && !l._playerRead && l.status !== 'traveling') {
+      const c = l.fromId ? bump(cntById, String(l.fromId)) : bump(cntByName, l.from);
+      c.unread++; c.fresh++;
+    }
     if (l.to && out) {
-      const c = bump(l.to);
+      const c = l.toId ? bump(cntById, String(l.toId)) : bump(cntByName, l.to);
       if (replyNew(l)) c.fresh++;
       if (l.status === 'traveling' || l.status === 'replying') c.transit++;
       if (l.status === 'intercepted' || (l.status === 'traveling' && g.turn > l.deliveryTurn + late)) c.lost++;
@@ -134,10 +138,18 @@ export function contacts() {
     const foreign = !!(myFaction && c.faction && c.faction !== myFaction);
     const region = foreign ? c.faction : placeOf(c);
     const travel = c._travelTo ? (typeof c._travelTo === 'string' ? c._travelTo : c._travelTo.toLocation || '') : '';
+    const byIdCnt = c.id != null ? cntById[String(c.id)] : null;
+    const byNameCnt = cntByName[c.name] || null;
+    const counts = {
+      unread: (byIdCnt ? byIdCnt.unread : 0) + (byNameCnt ? byNameCnt.unread : 0),
+      fresh: (byIdCnt ? byIdCnt.fresh : 0) + (byNameCnt ? byNameCnt.fresh : 0),
+      transit: (byIdCnt ? byIdCnt.transit : 0) + (byNameCnt ? byNameCnt.transit : 0),
+      lost: (byIdCnt ? byIdCnt.lost : 0) + (byNameCnt ? byNameCnt.lost : 0)
+    };
     out.push({
       id: c.id, name: c.name, title: c.officialTitle || c.title || c.role || '', location: c.location || '', portrait: c.portrait || '',
       group: region || (foreign ? '外方' : '四方'), foreign, travel, travelDays: c._travelRemainingDays > 0 ? c._travelRemainingDays : 0,
-      blocked: routeBlocked(c.location), ...(cnt[c.name] || { unread: 0, fresh: 0, transit: 0, lost: 0 })
+      blocked: routeBlocked(c.location), ...counts
     });
   }
   return out;
@@ -149,12 +161,19 @@ export function agents() {
     .map((c) => ({ name: c.name, title: c.officialTitle || c.title || '' }));
 }
 
-// 一个写过信的人：在名册里就用名册那条；回了京、故去的不在名册，信照样要读得到（away 说明为何不能再传书）
-export function person(name) {
-  const hit = contacts().find((c) => c.name === name);
+// 一个写过信的人：有稳定 id 时优先按 id 精确匹配（防同名人物串人）；回了京、故去的不在名册，信照样要读得到
+export function person(name, id) {
+  const wantId = id != null && String(id).trim() ? String(id).trim() : '';
+  const all = contacts();
+  const hit = wantId
+    ? all.find((c) => c.id != null && String(c.id) === wantId)
+    : all.find((c) => c.name === name);
   if (hit) return hit;
-  const c = (G().chars || []).find((x) => x && x.name === name);
-  return { id: c ? c.id : '', name, title: c ? c.officialTitle || c.title || c.role || '' : '', location: c ? c.location || '' : '', portrait: c ? c.portrait || '' : '',
+  const chars = G().chars || [];
+  const c = wantId
+    ? chars.find((x) => x && x.id != null && String(x.id) === wantId)
+    : chars.find((x) => x && x.name === name);
+  return { id: c ? c.id : wantId, name: (c && c.name) || name, title: c ? c.officialTitle || c.title || c.role || '' : '', location: c ? c.location || '' : '', portrait: c ? c.portrait || '' : '',
     group: '', foreign: false, travel: '', travelDays: 0, blocked: false, unread: 0, fresh: 0, transit: 0, lost: 0, away: !c ? 'unknown' : c.alive === false || c.dead === true ? 'dead' : 'near' };
 }
 
@@ -242,8 +261,13 @@ function view({ l, out }, blocked) {
     awaiting: canReply && l._replyExpected !== false
   };
 }
-export function thread(name) {
-  const rows = [...correspondence()].filter(row => (row.out ? row.l.to : row.l.from) === name);
+export function thread(name, id) {
+  const wantId = id != null && String(id).trim() ? String(id).trim() : '';
+  const rows = [...correspondence()].filter((row) => {
+    const cid = row.out ? row.l.toId : row.l.fromId;
+    if (wantId && cid != null && String(cid).trim()) return String(cid).trim() === wantId;
+    return (row.out ? row.l.to : row.l.from) === name;
+  });
   const blocked = blockedReplies(rows);
   return rows.map(row => view(row, blocked)).sort((a, b) => a.day - b.day);
 }
@@ -284,8 +308,12 @@ export function inbox(keep = null) {
   for (const entry of rows) {
     const { l } = entry;
     const v = view(entry, blocked);
-    const c = (G().chars || []).find((x) => x && x.name === (v.out ? v.to : v.from));
-    const row = { ...v, who: { name: v.out ? v.to : v.from, title: c ? c.officialTitle || c.title || '' : '', portrait: c ? c.portrait || '' : '' } };
+    const targetId = v.out ? v.toId : v.fromId;
+    const chars = G().chars || [];
+    const c = targetId
+      ? chars.find((x) => x && x.id != null && String(x.id) === String(targetId))
+      : chars.find((x) => x && x.name === (v.out ? v.to : v.from));
+    const row = { ...v, who: { id: c ? c.id : (targetId || ''), name: v.out ? v.to : v.from, title: c ? c.officialTitle || c.title || '' : '', portrait: c ? c.portrait || '' : '' } };
     let filed = false;
     if (v.out) {
       if (v.replyNew || (held(v) && v.reply)) { box.fresh.push(row); filed = true; }
@@ -315,9 +343,13 @@ export function markAllRead() {
   for (const row of correspondence()) if (isFresh(row)) read(row);
 }
 // 这封信几日能到、回书几日可望：同内核 sendLetter 的算法（密使一倍半，回书路程两倍加三日）
-export function reach(name, urgency, sendMode) {
+export function reach(name, urgency, sendMode, id) {
   const f = fn('calcLetterDays');
-  const c = (G().chars || []).find((x) => x && x.name === name);
+  const wantId = id != null && String(id).trim() ? String(id).trim() : '';
+  const chars = G().chars || [];
+  const c = wantId
+    ? chars.find((x) => x && x.id != null && String(x.id) === wantId)
+    : chars.find((x) => x && x.name === name);
   if (!f || !c) return null;
   const here = herePlace();
   const base = f(here, c.location || here, urgency);

@@ -557,6 +557,16 @@ function receipt(r, contentOf) {
       const rok = await cok.callAIConversation(conversation({ tools: bigTools }), {});
       assert.equal(rok.ok, true); assert.equal(rok.switched, null); assert.equal(rok.transport, 'native'); assert.equal(sok.seen.length, 1);
     } finally { await sok.close(); }
+
+    // 漏报/零报或轻度少报 usage 的代理不得误触静默丢工具切换
+    for (const usage of [undefined, { prompt_tokens: 0, completion_tokens: 8 }, { prompt_tokens: 900, completion_tokens: 8 }]) {
+      const sp = await stub(() => ({ json: { choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: '本期无事。' } }], ...(usage ? { usage } : {}) } }));
+      try {
+        const cp = boot({ url: sp.base + '/v1', model: 'partial-usage-proxy' });
+        const rp = await cp.callAIConversation(conversation({ tools: bigTools }), {});
+        assert.equal(rp.ok, true); assert.equal(rp.switched, null); assert.equal(rp.transport, 'native'); assert.equal(sp.seen.length, 1);
+      } finally { await sp.close(); }
+    }
   });
 
   await test('端点：按地址判格式（与设置里拉模型列表同一判法）', async () => {

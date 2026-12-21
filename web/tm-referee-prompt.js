@@ -95,7 +95,7 @@
       when: '排未来（30日内）、改判或撤销未兑现排期、三层消息投递（天下/地方/暗事）、登记新量、任意改与报缺口',
       keywords: /排期|未来|期限|时间线|消息|风闻|传闻|密|新量|缺口|路径|timeline|message|rumor|measure|gap|anyPath/i,
       body: [
-        '1. 排未来（timeline）只排未来 1 至 30 日内事项，路程由系统按舆图自动兜底；改判/撤销须先查该排期；不得碰 case-review:* 弹章复核。',
+        '1. 排未来（timeline）只排未来 1 至 30 日内事项，路程由系统按舆图自动兜底；朝廷明令期限、公开公文回报或公开调运须明写 visibility="public"（入公开时间线与公开史录），暗查密谋用 hidden（缺省）；改判/撤销须先查该排期；不得碰 case-review:* 弹章复核。',
         '2. 发消息（message）须给出事实依据（evidence）：world/local 进公开事件簿，rumor（暗事风声）只进风闻扩散队列且须有在世发端人，绝不泄入公开卷。',
         '3. 现有专门写口盖不住时：先看已有字段（inspect_path）→ 可落标量走 anyPath → 世界尚无此数值量走 registerMeasure（带「裁判量·」前缀、不撞核心账本）→ 仍办不了走 reportGap 留缺口单。',
         '4. 严禁在任何参数中输出可执行代码或伪造工具；缺工具如实报缺口，由开发后续补专口。'
@@ -359,49 +359,55 @@
     return '【当前视角约束】世界层身份中立，各势力、各角色一视同仁；玩家仅是当前受操控的角色与势力，没有特权账本或豁免规则。';
   }
 
-  function buildRuleIndexBlock(game, opts) {
-    var packs = listRulePacks(game);
-    var official = packs.filter(function(p) { return p.origin === 'official'; });
-    var insights = packs.filter(function(p) { return p.origin === 'insight'; });
+  function buildOfficialRuleIndexBlock() {
     var lines = ['【规矩包清单（办到对应领域时调 get_rule_pack 展开正文）】'];
-    official.forEach(function(p) {
+    RULE_PACKS.forEach(function(p) {
       lines.push('· ' + p.name + '（' + p.label + '）：' + p.when);
     });
-    if (insights.length) {
-      var budgetChars = Number(opts && opts.indexBudgetChars) || 12000;
-      var fullLines = insights.map(function(i) { return '· ' + i.name + '：' + i.when; });
-      var fullText = fullLines.join('\n');
-      lines.push('【本局心得清单（经验参考，冲突时以问天指令与官方规矩为准）】');
-      if (fullText.length > budgetChars) {
-        lines.push('（心得条目较多，仅列名称，需要时调 get_rule_pack 取正文）' + insights.map(function(i) { return i.name; }).join('、'));
-      } else {
-        lines.push(fullText);
-      }
+    return lines.join('\n');
+  }
+
+  function buildInsightsIndexBlock(game, opts) {
+    var insights = listInsights(game);
+    if (!insights.length) return '';
+    var budgetChars = Number(opts && opts.indexBudgetChars) || 12000;
+    var fullLines = insights.map(function(i) { return '· ' + i.name + '：' + i.when; });
+    var fullText = fullLines.join('\n');
+    var lines = ['【本局心得清单（经验参考，冲突时以问天指令与官方规矩为准）】'];
+    if (fullText.length > budgetChars) {
+      lines.push('（心得条目较多，仅列名称，需要时调 get_rule_pack 取正文）' + insights.map(function(i) { return i.name; }).join('、'));
+    } else {
+      lines.push(fullText);
     }
     return lines.join('\n');
   }
 
   /**
    * 构建一次推演内逐字不变的系统词（§3.4）
+   * 严格按「最静态 → 最易变」排布，确保跨回合新增问天指令或本局心得时不击穿前段前缀缓存。
    */
   function buildSystemPrompt(game, cfg, opts) {
     opts = opts || {};
     var sections = [];
     sections.push([
       '【你是本局的裁判（Harness 持续对话模式）】',
-      '1. 工作法：第一轮先写简短通盘判断（核心矛盾、先后次序、可能波及方），再逐件调卷（openMatter）→ 查实情（inspect_*）→ 逐笔调写口落账 → 看回执核对 → 调 closeMatter 结案。案单上必办件（含五必审面）全部结案前不收工。',
+      '1. 工作法：第一条消息已附完整案单，无需首轮空跑 viewDocket。首轮先写简短通盘判断，并将多件调卷（openMatter）与所需只读查询（inspect_* / search_world / get_rule_pack）在同一轮内批量并发发出，2～3 轮内即转入写口落账 → 看回执核对 → closeMatter 结案（切忌逐轮零散单查：连着 8 轮只查不写不结会触发当前件自动留案）。案单上必办件（含五必审面）全部结案前不收工。',
       '2. 文字不是动作：只写进正文却没调写口的变动一律不生效；结案核会退回与实账不符的经过。写前必先看现值，写后按回执实数往下判。',
       '3. 裁判管天下、各方一视同仁：玩家所扮角色与势力只是天下一方，外方与下属均有独立利益、阻力与次生反应。',
       '4. 铁律：有证据才裁、阻力与费效为度、隐藏议程与危机分岔、严守时间粒度与路程约束、严禁直改聚合汇总量、严禁凭空造词或夹带可执行代码。',
-      '5. 若遇缺专门写口：先试 anyPath（仅改非禁区已有标量）或 registerMeasure（登记带「裁判量·」前缀的新数），仍办不了则调 reportGap 记缺口单，不可假装办妥。'
+      '5. 若遇缺专门写口：先试 anyPath（仅改非禁区已有标量）或 registerMeasure（登记带「裁判量·」前缀的新数），仍办不了则调 reportGap 记缺口单，不可假装办妥。',
+      '6. 公开与限知分明：朝廷明令的回报期限、公开调运等须在 timeline 明写 visibility="public"，需通告天下的公文公告调 message(layer="world")；暗查、密谋与私下风闻一律用 hidden/rumor，绝不标公开。'
     ].join('\n'));
+
+    sections.push(buildOfficialRuleIndexBlock());
+    sections.push(buildScenarioBlock(game, cfg));
+    sections.push(buildPerspectiveBlock(game));
 
     var dirBlock = buildDirectivesBlock(game);
     if (dirBlock) sections.push(dirBlock);
 
-    sections.push(buildScenarioBlock(game, cfg));
-    sections.push(buildPerspectiveBlock(game));
-    sections.push(buildRuleIndexBlock(game, opts));
+    var insBlock = buildInsightsIndexBlock(game, opts);
+    if (insBlock) sections.push(insBlock);
 
     if (str(opts.extraSystem)) sections.push(str(opts.extraSystem));
     return sections.join('\n\n');

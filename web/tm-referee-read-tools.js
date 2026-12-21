@@ -156,6 +156,7 @@
         if (fa && fa.it && fb && fb.it) {
           var pr = showPairByKind(ctx, 'pair', entityRef(fa.it), entityRef(fb.it));
           if (pr && pr.text) lines.push('【势力关系与和战】' + pr.text);
+          else lines.push('【势力关系与和战】' + str(fa.it.name) + ' 与 ' + str(fb.it.name) + ' 暂无双边关系细账。');
         } else if (kind === 'fac') {
           if (fa && !fa.it) return { ok: false, reason: W.missText('fac', a, fa) };
           if (fb && !fb.it) return { ok: false, reason: W.missText('fac', b, fb) };
@@ -376,7 +377,10 @@
       var ps = Array.isArray(g.parties) ? g.parties : [];
       lines.push('【党派一览（共 ' + ps.length + ' 个）】');
       ps.slice(0, 16).forEach(function(p) {
-        lines.push('· ' + str(p.name) + '（影响 ' + (p.influence != null ? p.influence : '?') + '，凝聚 ' + (p.cohesion != null ? p.cohesion : '?') + (p.leader ? '，党首 ' + p.leader : '') + '）');
+        if (!p) return;
+        var pKey = entityRef(p);
+        if (pKey) safeShow(ctx, 'partyFortune:' + pKey);
+        lines.push('· ' + str(p.name) + (p.id != null ? '〔' + p.id + '〕' : '') + '（影响 ' + (p.influence != null ? p.influence : '?') + '，凝聚 ' + (p.cohesion != null ? p.cohesion : '?') + (p.leader ? '，党首 ' + p.leader : '') + '）');
       });
       return { ok: true, text: lines.join('\n') };
     }
@@ -386,7 +390,7 @@
         var fc = W.find('class', ref, side);
         if (!fc.it) return { ok: false, reason: W.missText('class', ref, fc, side) };
         var cRef = entityRef(fc.it);
-        lines.push('【阶层档案】' + str(fc.it.name));
+        lines.push('【阶层档案】' + str(fc.it.name) + (fc.it.id != null ? '〔' + fc.it.id + '〕' : ''));
         ['classInfluence', 'classAlert', 'classDemand'].forEach(function(k) {
           var got = safeShow(ctx, k + ':' + cRef);
           if (got && got.text) lines.push('· ' + got.text);
@@ -396,7 +400,10 @@
       var cs = Array.isArray(g.classes) ? g.classes : [];
       lines.push('【阶层一览（共 ' + cs.length + ' 个）】');
       cs.slice(0, 16).forEach(function(c) {
-        lines.push('· ' + str(c.name) + '（满意 ' + (c.satisfaction != null ? c.satisfaction : '?') + '，影响 ' + (c.influence != null ? c.influence : '?') + '）');
+        if (!c) return;
+        var cKey = entityRef(c);
+        if (cKey) safeShow(ctx, 'classInfluence:' + cKey);
+        lines.push('· ' + str(c.name) + (c.id != null ? '〔' + c.id + '〕' : '') + '（满意 ' + (c.satisfaction != null ? c.satisfaction : '?') + '，影响 ' + (c.influence != null ? c.influence : '?') + '）');
       });
       return { ok: true, text: lines.join('\n') };
     }

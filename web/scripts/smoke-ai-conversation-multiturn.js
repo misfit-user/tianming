@@ -444,6 +444,121 @@ function receipt(r, contentOf) {
     } finally { await sg.close(); }
   });
 
+  await test('Gemini 工具模式：默认发 parametersJsonSchema 保留 additionalProperties；旧中转 400 拒收时自动清洗为 parameters 重试', async () => {
+    const toolsWithStrict = [{
+      name: 'viewDocket',
+      description: '看案单',
+      parameters: { type: 'object', additionalProperties: false, properties: {} }
+    }, {
+      name: 'inspect_person',
+      description: '查人',
+      parameters: { type: 'object', additionalProperties: false, properties: { who: { type: ['string', 'number'] } }, required: ['who'] }
+    }];
+    const s = await stub((row, n) => {
+      const decls = row.body.tools && row.body.tools[0] && row.body.tools[0].functionDeclarations;
+      need(Array.isArray(decls) && decls.length === 2, '工具清单不对');
+      if (n === 1) {
+        need(decls[0].parametersJsonSchema && decls[0].parametersJsonSchema.additionalProperties === false, '首轮应发 parametersJsonSchema');
+        need(decls[0].parameters === undefined, '首轮不应同时发 parameters');
+        return { status: 400, json: { error: { message: 'Unknown name "parametersJsonSchema" at tools[0].function_declarations[0]' } } };
+      }
+      need(decls[0].parametersJsonSchema === undefined, '回退后应移除 parametersJsonSchema');
+      need(decls[0].parameters === undefined, '空属性工具回退后应省略空 parameters');
+      need(decls[1].parameters && decls[1].parameters.additionalProperties === undefined && decls[1].parameters.properties.who.type === 'string', '回退后应清洗 additionalProperties 与数组 type');
+      return { json: { candidates: [{ content: { role: 'model', parts: [{ functionCall: { name: 'viewDocket', args: {} } }] }, finishReason: 'STOP' }] } };
+    });
+    try {
+      const c = boot({ url: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-3-flash-preview' });
+      c.fetch = (url, init) => fetch(String(url).replace('https://generativelanguage.googleapis.com', s.base), init);
+      const r = await c.callAIConversation(conversation({ tools: toolsWithStrict }), {});
+      assert.equal(r.ok, true, JSON.stringify(r.error));
+      assert.equal(r.transport, 'native', '旧中转回退清洗 parameters 后应仍保持原生工具调用，不降级文字协议');
+      assert.equal(r.switched, null);
+      assert.equal(r.toolCalls[0].name, 'viewDocket');
+      assert.equal(s.seen.length, 2);
+      assert.ok(s.seen.every((x) => !x.violation), s.seen.map((x) => x.violation).join('; '));
+    } finally { await s.close(); }
+  });
+
+  await test('前缀缓存优化：Anthropic 三断点（tools/静系统词/末条）、OpenAI 路径 Claude 缓存与 400 拍平自愈、OpenAI 官方 prompt_cache_key', async () => {
+    // 1. Anthropic：工具末尾 + 静系统词拆分断点 + 末条消息三断点（总计 ≤3）
+    const sysWithVolatile = '【你是本局的裁判】静前缀规则\n\n【层0·问天在册指令】易变规则\n\n【本局心得清单】\n· 心得一：战时';
+    const sa = await stub((row) => {
+      need(row.body.tools[row.body.tools.length - 1].cache_control?.type === 'ephemeral', 'Anthropic 工具清单末尾应打缓存断点');
+      need(row.body.system.length === 2, '带易变尾段的系统词应拆成静前缀与动尾段两块');
+      need(row.body.system[0].cache_control?.type === 'ephemeral' && !row.body.system[1].cache_control, '只有静前缀 system[0] 打断点');
+      need(row.body.system[0].text === '【你是本局的裁判】静前缀规则' && row.body.system[1].text.startsWith('【层0·'), '静动切分位置不对');
+      return { json: { content: [{ type: 'text', text: '好。' }], stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 2, cache_read_input_tokens: 80 } } };
+    });
+    try {
+      const ca = boot({ url: sa.base + '/v1/messages', model: 'claude-sonnet-4-6' });
+      const ra = await ca.callAIConversation(conversation({ system: sysWithVolatile }), {});
+      assert.equal(ra.ok, true, JSON.stringify(ra.error));
+      assert.equal(ra.usage.cacheRead, 80);
+    } finally { await sa.close(); }
+
+    // 2. OpenAI 兼容接口跑 Claude：打 cache_control，遇代理 400 脱标记并拍回纯字符串自愈，且完整解析 cache_read/cache_creation
+    const so = await stub((row, n) => {
+      const sysMsg = row.body.messages[0];
+      if (n === 1) {
+        need(Array.isArray(sysMsg.content) && sysMsg.content[0].cache_control?.type === 'ephemeral', 'OpenAI 路径 Claude 应给系统词打 cache_control');
+        need(row.body.prompt_cache_key === undefined, '三方中转不发 prompt_cache_key');
+        return { status: 400, json: { error: { message: 'cache_control not supported on this proxy' } } };
+      }
+      need(typeof sysMsg.content === 'string', '400 自愈后系统词应拍回纯字符串');
+      need(!JSON.stringify(row.body).includes('cache_control'), '400 自愈后不应残留 cache_control');
+      return { json: { choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: '好。' } }], usage: { prompt_tokens: 100, completion_tokens: 5, cache_read_input_tokens: 60, cache_creation_input_tokens: 20 } } };
+    });
+    try {
+      const co = boot({ url: so.base + '/v1', model: 'claude-sonnet-4-6' });
+      const ro = await co.callAIConversation(conversation({ system: sysWithVolatile }), { cacheKey: 'tm-ref-camp1' });
+      assert.equal(ro.ok, true, JSON.stringify(ro.error));
+      assert.equal(ro.usage.cacheRead, 60);
+      assert.equal(ro.usage.cacheWrite, 20);
+      assert.equal(so.seen.length, 2);
+    } finally { await so.close(); }
+
+    // 3. OpenAI 官方地址：带 prompt_cache_key 路由到同缓存分片
+    const sop = await stub((row) => {
+      need(row.body.prompt_cache_key === 'tm-ref-camp1', 'OpenAI 官方地址应附带 prompt_cache_key');
+      return { json: { choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: '好。' } }], usage: { prompt_tokens: 100, completion_tokens: 5, prompt_tokens_details: { cached_tokens: 75 } } } };
+    });
+    try {
+      const cop = boot({ url: 'https://api.openai.com/v1', model: 'gpt-4.1' });
+      cop.fetch = (url, init) => fetch(String(url).replace('https://api.openai.com', sop.base), init);
+      const rop = await cop.callAIConversation(conversation(), { cacheKey: 'tm-ref-camp1' });
+      assert.equal(rop.ok, true, JSON.stringify(rop.error));
+      assert.equal(rop.usage.cacheRead, 75);
+    } finally { await sop.close(); }
+    // 4. 中转静默丢弃大型工具清单（HTTP 200 且 prompt_tokens 远小于 tools 体积）：自动切文字协议重发；实收够大时不误触
+    const bigTools = Array.from({ length: 18 }, (_, i) => ({
+      name: 'tool_' + i,
+      description: '用于模拟大型裁判工具清单的说明文字，确保整组工具定义序列化长度超过两千字符。',
+      parameters: { type: 'object', properties: { id: { type: 'string', description: '目标编号' }, note: { type: 'string', description: '附注说明' } }, required: ['id'], additionalProperties: false }
+    }));
+    const ss = await stub((row, n) => {
+      if (n === 1) return { json: { choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: '当前环境没有挂载任何工具。' } }], usage: { prompt_tokens: 180, completion_tokens: 20 } } };
+      need(!row.body.tools, '静默丢工具自愈重发时应改走文字协议');
+      return { json: { choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: '<tool_calls>[{"name":"tool_0","input":{"id":"m1"}}]</tool_calls>' } }], usage: { prompt_tokens: 1600, completion_tokens: 18 } } };
+    });
+    try {
+      const cs = boot({ url: ss.base + '/v1', model: 'relay-strip-tools' });
+      const rs = await cs.callAIConversation(conversation({ tools: bigTools }), {});
+      assert.equal(rs.ok, true, JSON.stringify(rs.error));
+      eq(rs.switched, { from: 'native', reason: 'tools-stripped' });
+      assert.equal(rs.transport, 'text');
+      assert.equal(rs.toolCalls[0].name, 'tool_0');
+      assert.equal(ss.seen.length, 2);
+    } finally { await ss.close(); }
+
+    const sok = await stub(() => ({ json: { choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: '本期无事。' } }], usage: { prompt_tokens: 2200, completion_tokens: 8 } } }));
+    try {
+      const cok = boot({ url: sok.base + '/v1', model: 'real-native' });
+      const rok = await cok.callAIConversation(conversation({ tools: bigTools }), {});
+      assert.equal(rok.ok, true); assert.equal(rok.switched, null); assert.equal(rok.transport, 'native'); assert.equal(sok.seen.length, 1);
+    } finally { await sok.close(); }
+  });
+
   await test('端点：按地址判格式（与设置里拉模型列表同一判法）', async () => {
     const c = boot({});
     const ep = (url, model) => { const e = c.TM.AIConversation.endpoint({ url, model, key: 'k' }); return [e.wire, e.url]; };

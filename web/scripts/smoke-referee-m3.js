@@ -313,6 +313,8 @@ function makeStubCaller(opts) {
     assert.equal(ctx.results.aiResult.mode, 'referee');
     assert.equal(ctx.results.aiResult.agentMode, false);
     assert.match(ctx.results.refereeCloseout.badge, /结 .* 件，落账 .* 条/);
+    assert.ok(ctx.results.refereeCloseout.usage && typeof ctx.results.refereeCloseout.usage.cacheHitRate === 'number', 'closeout 应暴露用量与缓存命中率');
+    assert.ok(ctx.results.refereeCloseout.usage.promptTotal > 0);
 
     // 断言独立史官未见到暗事风声或隐秘排期
     assert.equal(stub.historianPrompts.length, 1);
@@ -464,6 +466,65 @@ function makeStubCaller(opts) {
       assert.equal(c.TM.Endturn.Validity.validateBeforeCommit(ctx).ok, true, '未核验如实提示，不撤已验证的结果');
       if (landed) assert.equal(c.GM.vars['裁判量·冬防薪炭'].value, 900);
     }
+  });
+
+  await test('公开大事核验入史：战和盟约、继统兴亡、易主、驿路与灾异经实账互证入史，私密改动与伪造回执严格拦截，静默回合摘要自然可读', async () => {
+    const c = setup();
+    const g = c.GM;
+    // 在实时世界里落地一批可互证的公开事实，同时留一份未落账的伪造条目测试互证拦截
+    g.activeWars.push({ id: 'w-1', attacker: '甲朝', defender: '乙国', status: 'active' });
+    g.treaties.push({ id: 'tr-1', type: 'trade', typeName: '互市之约', parties: ['甲朝', '乙国'], status: 'active' });
+    g.facs[0].leader = '甲君';
+    g.facs.push({ id: 'f-new', name: '丙镇', strength: 40 });
+    g.facs.push({ id: 'f-dead', name: '丁部', dissolved: true });
+    g._routeDisruptions = [{ id: 'post:f-a:d-1:3:0', divisionId: 'd-1', side: 'f-a', from: '边城', resolved: false }];
+    g.adminHierarchy.player.divisions[0].statusEffects = [{ id: 'fx-drought', source: 'ai', kind: 'disaster', name: '秋旱' }];
+    c.TM.RegionStatus = { list: (div) => (div && Array.isArray(div.statusEffects) ? div.statusEffects : []) };
+
+    const bookRows = [
+      // 合法可互证公开事实
+      { receipt: 'r1', tool: 'diplomacy', kind: '宣战', sides: [{ id: 'f-a', name: '甲朝' }, { id: 'f-b', name: '乙国' }], reason: '私密理由不可入史' },
+      { receipt: 'r2', tool: 'diplomacy', kind: '立约', sides: [{ id: 'f-a', name: '甲朝' }, { id: 'f-b', name: '乙国' }], pact: { type: 'trade', typeName: '互市之约' }, reason: '条约私密备注' },
+      { receipt: 'r3', tool: 'succession', faction: { id: 'f-a', name: '甲朝' }, heir: { id: 'c-lord', name: '甲君' } },
+      { receipt: 'r4', tool: 'establish', faction: { id: 'f-new', name: '丙镇' } },
+      { receipt: 'r5', tool: 'fall', faction: { id: 'f-dead', name: '丁部' } },
+      { receipt: 'r6', tool: 'territory', division: 'd-1', to: 'f-a', reason: '易主私密说明' },
+      { receipt: 'r7', tool: 'postRoute', region: 'd-1', side: 'f-a', id: 'post:f-a:d-1:3:0', action: 'block', reason: '阻路私密说明' },
+      { receipt: 'r8', tool: 'regionStatus', region: 'd-1', action: 'add', status: { id: 'fx-drought', kind: 'disaster', name: '秋旱' }, reason: '灾异私密说明' },
+      // 必须严格排除的条目：外交关系暗漂、人物心性、未互证的伪造宣战、未解除的伪造毁约
+      { receipt: 'r9', tool: 'diplomacy', kind: '交恶', sides: [{ id: 'f-a', name: '甲朝' }, { id: 'f-b', name: '乙国' }] },
+      { receipt: 'r10', tool: 'person', who: '沈甲', reason: '暗中怨怼' },
+      { receipt: 'r11', tool: 'diplomacy', kind: '宣战', sides: [{ id: 'f-b', name: '乙国' }, { id: 'f-a', name: '甲朝' }] },
+      { receipt: 'r12', tool: 'diplomacy', kind: '毁约', sides: [{ id: 'f-a', name: '甲朝' }, { id: 'f-b', name: '乙国' }], broke: [{ id: 'tr-1' }] }
+    ];
+    const fakeAsm = { writes: { book: { list: () => bookRows, size: () => bookRows.length } } };
+
+    let fencedPrompt = '';
+    const histFenced = await c.TM.Referee.Harness.compileHistory(g, { meta: {} }, fakeAsm, {
+      historianCall: async (conv) => {
+        fencedPrompt = conv.messages[0].text;
+        const ids = JSON.parse(fencedPrompt).rows.map((r) => r.id);
+        return { ok: true, text: '```json\n' + JSON.stringify({ order: ids.reverse(), style: 'annal' }) + '\n```' };
+      }
+    }, { summary: { total: 6, closed: 6 }, unverifiedFacets: [] });
+
+    assert.equal(histFenced.historianFallback, false, '纯 JSON 代码块包裹的史官合法编次应正常解析');
+    assert.deepEqual(Array.from(histFenced.visibleReceipts, (r) => r.id), ['r8', 'r7', 'r6', 'r5', 'r4', 'r3', 'r2', 'r1']);
+    assert.doesNotMatch(fencedPrompt, /私密理由|条约私密|易主私密|阻路私密|灾异私密|暗中怨怼/);
+    assert.match(histFenced.result.shizhengji, /甲朝向乙国正式宣战/);
+    assert.match(histFenced.result.shizhengji, /甲朝与乙国正式订立「互市之约」/);
+    assert.match(histFenced.result.shizhengji, /甲朝更易首领，由甲君继位掌政/);
+    assert.match(histFenced.result.shizhengji, /天下新立势力「丙镇」/);
+    assert.match(histFenced.result.shizhengji, /势力「丁部」覆亡/);
+    assert.match(histFenced.result.shizhengji, /「边城」归属易主，改隶甲朝/);
+    assert.match(histFenced.result.shizhengji, /边城驿路受阻/);
+    assert.match(histFenced.result.shizhengji, /边城录得地方灾异「秋旱」/);
+
+    // 静默回合（仅有内账落账、无公开大事）：给出自然可读摘要且绝不泄露内账细节
+    const quietAsm = { writes: { book: { list: () => [{ receipt: 'r1', tool: 'person', who: '沈甲', secret: '内部密事' }], size: () => 1 } } };
+    const quietHist = await c.TM.Referee.Harness.compileHistory(g, { meta: {} }, quietAsm, { skipHistorianModel: true }, { summary: { total: 6, closed: 6 }, unverifiedFacets: [] });
+    assert.match(quietHist.result.shizhengji, /本期朝野暂无公开大事入史；内账核办已落归原簿（已核结 6\/6 件，落账 1 条）/);
+    assert.doesNotMatch(quietHist.result.shizhengji, /沈甲|内部密事/);
   });
 
   // 4. 三部官方剧本（天启七年、绍宋、晚唐）真实数据加载 + 新旧两窗口（传统回合 + 日钟窗口）端到端实跑

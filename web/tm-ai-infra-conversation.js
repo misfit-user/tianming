@@ -75,7 +75,7 @@
     } else if (wire === 'gemini') {
       if (!u.searchParams.has('key')) headers['x-goog-api-key'] = key;
     } else headers.Authorization = 'Bearer ' + key;
-    return { wire: wire, url: u.href, headers: headers, model: model };
+    return { wire: wire, url: u.href, host: host, headers: headers, model: model };
   }
 
   function tierConfig(tier) {
@@ -209,6 +209,24 @@
     (m.toolCalls || []).forEach(function(c) { content.push({ type: 'tool_use', id: c.id, name: c.name, input: c.input && typeof c.input === 'object' ? c.input : {} }); });
     return { role: 'assistant', content: content };
   }
+  function splitVolatileSystem(system) {
+    var s = str(system);
+    if (!s) return [];
+    // 若系统词尾段带「层0·问天」或「本局心得清单」等跨回合易变段，拆成「静前缀 + 动尾段」，
+    // 让 Anthropic 把缓存断点钉在静前缀上，新增问天指令或心得时不击穿前段缓存。
+    var cut = -1;
+    var markers = ['\n\n【层0·', '\n\n【本局心得清单】'];
+    markers.forEach(function(m) {
+      var idx = s.indexOf(m);
+      if (idx > 0 && (cut < 0 || idx < cut)) cut = idx;
+    });
+    if (cut > 0) {
+      var head = s.slice(0, cut);
+      var tail = s.slice(cut + 2);
+      if (head.trim() && tail.trim()) return [head, tail];
+    }
+    return [s];
+  }
   function buildAnthropic(conv, transport, ctx) {
     var list = conv.messages, out = [];
     // 后补的话各占一块：发过的块一字不改，缓存按块往前找得到
@@ -230,13 +248,19 @@
     var system = transport === 'text' ? textProtocol.system(conv.system, conv.tools) : str(conv.system);
     var body = { model: ctx.model, max_tokens: ctx.maxTokens, messages: out };
     if (ctx.temperature != null) body.temperature = ctx.temperature;
-    if (system) body.system = [{ type: 'text', text: system }];
+    if (system) {
+      var sysParts = transport === 'text' ? [system] : splitVolatileSystem(system);
+      body.system = sysParts.map(function(part) { return { type: 'text', text: part }; });
+    }
     if (transport !== 'text' && (conv.tools || []).length) {
       body.tools = conv.tools.map(function(t) { return { name: t.name, description: str(t.description), input_schema: t.parameters || { type: 'object', properties: {} } }; });
     }
-    // 前缀缓存（3.9）：系统词一处、对话末尾一处，下一轮读到这里为止的缓存；会话里撞过 400 就不再打
+    // 前缀缓存（3.9）：三断点（≤4 上限）——工具清单末尾一处、静系统词一处、对话末尾一处；会话里撞过 400 就不再打
     if (!(typeof _aiCacheCtrlDisabled !== 'undefined' && _aiCacheCtrlDisabled)) {
-      if (body.system) body.system[0].cache_control = { type: 'ephemeral' };
+      if (Array.isArray(body.tools) && body.tools.length) {
+        body.tools[body.tools.length - 1].cache_control = { type: 'ephemeral' };
+      }
+      if (body.system && body.system.length) body.system[0].cache_control = { type: 'ephemeral' };
       var last = out[out.length - 1], blocks = last && last.content;
       if (Array.isArray(blocks) && blocks.length) blocks[blocks.length - 1] = Object.assign({}, blocks[blocks.length - 1], { cache_control: { type: 'ephemeral' } });
     }
@@ -277,8 +301,30 @@
         if (said) out.push({ role: 'user', content: said });
       }
     });
+    // 走 OpenAI 兼容接口的 Claude 模型也支持显式 cache_control（撞 400 由 stripCacheMarks 脱回纯字串并本会话停用）
+    if (/claude/i.test(str(ctx.model)) && !(typeof _aiCacheCtrlDisabled !== 'undefined' && _aiCacheCtrlDisabled)) {
+      if (out.length && out[0].role === 'system' && typeof out[0].content === 'string' && out[0].content) {
+        var sysSegs = transport === 'text' ? [out[0].content] : splitVolatileSystem(out[0].content);
+        out[0] = {
+          role: 'system',
+          content: sysSegs.map(function(part, idx) {
+            return idx === 0 ? { type: 'text', text: part, cache_control: { type: 'ephemeral' } } : { type: 'text', text: part };
+          })
+        };
+      }
+      for (var ui = out.length - 1; ui >= 0; ui--) {
+        if (out[ui] && out[ui].role === 'user' && typeof out[ui].content === 'string' && out[ui].content.trim()) {
+          out[ui] = { role: 'user', content: [{ type: 'text', text: out[ui].content, cache_control: { type: 'ephemeral' } }] };
+          break;
+        }
+      }
+    }
     var body = { model: ctx.model, messages: out, max_tokens: ctx.maxTokens };
     if (ctx.temperature != null) body.temperature = ctx.temperature;
+    // OpenAI 官方接口支持 prompt_cache_key 路由到同一 KV 缓存分片；三方中转不发以免撞 400
+    if (ctx.host === 'api.openai.com' && str(ctx.cacheKey)) {
+      body.prompt_cache_key = str(ctx.cacheKey).slice(0, 64);
+    }
     // 不发 tool_choice：有工具时各家缺省就是 auto，由模型自己选调不调；也免了思考模式拒收 tool_choice
     if (transport !== 'text' && (conv.tools || []).length) {
       body.tools = conv.tools.map(function(t) { return { type: 'function', function: { name: t.name, description: str(t.description), parameters: t.parameters || { type: 'object', properties: {} } } }; });
@@ -317,7 +363,9 @@
     if (ctx.temperature != null) body.generationConfig.temperature = ctx.temperature;
     if (system) body.systemInstruction = { parts: [{ text: system }] };
     if (transport !== 'text' && (conv.tools || []).length) {
-      body.tools = [{ functionDeclarations: conv.tools.map(function(t) { return { name: t.name, description: str(t.description), parameters: t.parameters || { type: 'object', properties: {} } }; }) }];
+      // Gemini REST v1beta 的 parameters（OpenAPI 子集）拒收 additionalProperties 与数组 type；
+      // 正式 JSON Schema 须经 parametersJsonSchema 传，若旧中转不认再在 400 自愈里清洗回 parameters。
+      body.tools = [{ functionDeclarations: conv.tools.map(function(t) { return { name: t.name, description: str(t.description), parametersJsonSchema: t.parameters || { type: 'object', properties: {} } }; }) }];
     }
     return body;
   }
@@ -435,8 +483,11 @@
       }
       out.rawMessage = raw;
       var o = data.usage || {};
-      var cachedO = +((o.prompt_tokens_details && o.prompt_tokens_details.cached_tokens) || o.prompt_cache_hit_tokens || 0);
-      out.usage = { input: Math.max(0, (+o.prompt_tokens || 0) - cachedO), output: +o.completion_tokens || 0, cacheRead: cachedO, cacheWrite: 0 };
+      var cachedO = +((o.prompt_tokens_details && o.prompt_tokens_details.cached_tokens) ||
+        (o.input_tokens_details && o.input_tokens_details.cached_tokens) ||
+        o.prompt_cache_hit_tokens || o.cache_read_input_tokens || o.cached_tokens || 0);
+      var writeO = +(o.cache_creation_input_tokens || o.prompt_cache_write_tokens || 0);
+      out.usage = { input: Math.max(0, (+o.prompt_tokens || 0) - cachedO), output: +o.completion_tokens || 0, cacheRead: cachedO, cacheWrite: writeO };
     }
     out.refused = out.stop === 'refusal';
     out.truncated = out.stop === 'length';
@@ -444,16 +495,61 @@
   }
 
   // ─── 发一次：排队、首响应与总时长期限、429/5xx 重试、协议自愈（缓存标记、思考字段各脱一次） ───
-  function stripCacheMarks(body) {
+  function stripCacheMarks(body, wire) {
     var found = false;
     function scrub(blocks) { (blocks || []).forEach(function(b) { if (b && b.cache_control) { delete b.cache_control; found = true; } }); }
+    if (Array.isArray(body.tools)) scrub(body.tools);
     if (Array.isArray(body.system)) scrub(body.system);
-    (body.messages || []).forEach(function(m) { if (Array.isArray(m.content)) scrub(m.content); });
+    (body.messages || []).forEach(function(m) {
+      if (!m || !Array.isArray(m.content)) return;
+      var had = m.content.some(function(b) { return b && b.cache_control; });
+      scrub(m.content);
+      // OpenAI 兼容接口里专为 cache_control 包装的纯 text 数组块，脱标记后拍回纯字符串以防代理拒收数组型 content
+      if (had && wire === 'openai' && m.content.every(function(b) { return b && b.type === 'text' && typeof b.text === 'string'; })) {
+        m.content = m.content.map(function(b) { return b.text; }).join('\n\n');
+      }
+    });
     return found;
   }
   function stripReasoning(body) {
     var found = false;
     (body.messages || []).forEach(function(m) { OPENAI_REASONING.forEach(function(k) { if (m && m[k] !== undefined) { delete m[k]; found = true; } }); });
+    return found;
+  }
+  function sanitizeGeminiSchema(node) {
+    if (!node || typeof node !== 'object') return node;
+    if (Array.isArray(node)) return node.map(sanitizeGeminiSchema);
+    var out = {};
+    Object.keys(node).forEach(function(k) {
+      if (k === 'additionalProperties' || k === '$schema' || k === 'default' || k === 'title') return;
+      var v = node[k];
+      if (k === 'type' && Array.isArray(v)) {
+        out.type = v.find(function(x) { return x && x !== 'null'; }) || 'string';
+        return;
+      }
+      if (k === 'properties' && v && typeof v === 'object') {
+        var props = {};
+        Object.keys(v).forEach(function(pk) { props[pk] = sanitizeGeminiSchema(v[pk]); });
+        if (Object.keys(props).length) out.properties = props;
+        return;
+      }
+      if (k === 'items' && v && typeof v === 'object') { out.items = sanitizeGeminiSchema(v); return; }
+      out[k] = copy(v);
+    });
+    return out;
+  }
+  function fallbackGeminiParameters(body) {
+    var found = false;
+    (body && Array.isArray(body.tools) ? body.tools : []).forEach(function(tg) {
+      (tg && Array.isArray(tg.functionDeclarations) ? tg.functionDeclarations : []).forEach(function(fd) {
+        if (fd && fd.parametersJsonSchema !== undefined) {
+          var clean = sanitizeGeminiSchema(fd.parametersJsonSchema);
+          delete fd.parametersJsonSchema;
+          if (clean && clean.properties && Object.keys(clean.properties).length) fd.parameters = clean;
+          found = true;
+        }
+      });
+    });
     return found;
   }
 
@@ -516,13 +612,22 @@
           continue;
         }
         var contextLength = _isContextLengthResponse(resp.status, errText);
-        if (resp.status === 400 && !contextLength && !repaired.cache && stripCacheMarks(body)) {
+        if (resp.status === 400 && !contextLength && !repaired.cache && stripCacheMarks(body, target.wire)) {
           repaired.cache = true;
           if (typeof _aiCacheCtrlDisabled !== 'undefined') _aiCacheCtrlDisabled = true; // 与旧调法同一个会话闸：代理不认缓存标记，整局不再打
           continue;
         }
+        if (resp.status === 400 && !contextLength && !repaired.cacheKey && body.prompt_cache_key) {
+          delete body.prompt_cache_key;
+          repaired.cacheKey = true;
+          continue;
+        }
         if (resp.status === 400 && !contextLength && !repaired.reasoning && /reasoning/i.test(errText) && stripReasoning(body)) {
           repaired.reasoning = true;
+          continue;
+        }
+        if (resp.status === 400 && !contextLength && !repaired.geminiSchema && /parametersJsonSchema|parameters_json_schema/i.test(errText) && fallbackGeminiParameters(body)) {
+          repaired.geminiSchema = true;
           continue;
         }
         var retryAfter = backoff;
@@ -592,6 +697,16 @@
     if (/<tool_calls>/.test(t)) textProtocol.parse(t, 0).calls.forEach(function(c) { found.push(c.name); });
     return found.some(function(n) { return names[n]; });
   }
+  // 中转静默丢弃了 body.tools：发了较长的原生工具清单（≥2000 字符），接口实报输入 token 却不到工具清单字数的 1/12（正常至少 1/4）
+  function toolsSilentlyDropped(conv, parsed) {
+    var tools = conv && Array.isArray(conv.tools) ? conv.tools : [];
+    if (!tools.length || !parsed || !parsed.usage) return false;
+    var ctxTok = (Number(parsed.usage.input) || 0) + (Number(parsed.usage.cacheRead) || 0) + (Number(parsed.usage.cacheWrite) || 0);
+    if (ctxTok <= 0) return false;
+    var toolsChars = 0;
+    try { toolsChars = JSON.stringify(tools).length; } catch (_) { return false; }
+    return toolsChars >= 2000 && ctxTok < Math.floor(toolsChars / 12);
+  }
 
   async function round(conv, target, transport, ctx, opts) {
     var body = BUILD[target.wire](conv, transport, ctx);
@@ -635,7 +750,8 @@
       var ai = (typeof P !== 'undefined' && P && P.ai) || {};
       var temperature = opts.temperature != null ? Number(opts.temperature) : (typeof ai.temp === 'number' ? ai.temp : 0.7);
       var ctx = {
-        cfg: cfg, model: target.model,
+        cfg: cfg, model: target.model, host: target.host,
+        cacheKey: str(opts.cacheKey || (conversation && conversation.cacheKey)),
         maxTokens: Math.max(1, Math.floor(Number(opts.maxTokens) || DEFAULT_MAX_TOKENS)),
         temperature: Number.isFinite(temperature) ? temperature : null,
         round: Number(opts.round) >= 1 ? Math.floor(Number(opts.round)) : conversation.messages.filter(function(m) { return m.role === 'assistant'; }).length + 1
@@ -650,14 +766,16 @@
           parsed = await round(conversation, target, transport, ctx, opts);
         } else throw e;
       }
-      // 中转收了工具清单却没交给模型：模型把调用写成了文字。没走通过原生的，改走文字协议重发这一轮
-      // 若模型已明确拒答、截断或工具格式畸形，直接按对应错误返回，不白切文字协议重试。
+      // 中转收了工具清单却没交给模型：模型把调用写成了文字，或接口实报输入 token 远小于工具清单（静默丢弃了 body.tools）。
+      // 没走通过原生的，改走文字协议重发这一轮；若模型已明确拒答、截断或工具格式畸形，直接按对应错误返回。
       var spent = null;
+      var textLike = looksLikeTextToolCall(parsed.text, names);
+      var stripped = !textLike && toolsSilentlyDropped(conversation, parsed);
       if (transport === 'native' && !switched && !parsed.refused && !parsed.truncated && !parsed.malformed &&
-          !parsed.calls.length && !provenNative(conversation) && (conversation.tools || []).length && looksLikeTextToolCall(parsed.text, names)) {
+          !parsed.calls.length && !provenNative(conversation) && (conversation.tools || []).length && (textLike || stripped)) {
         spent = usageOf(parsed.usage);
         recordUsage(rawUsage(wire, parsed.data), spent, opts.id);
-        switched = { from: 'native', reason: 'tools-ignored' };
+        switched = { from: 'native', reason: stripped ? 'tools-stripped' : 'tools-ignored' };
         transport = 'text';
         parsed = await round(conversation, target, transport, ctx, opts);
       }

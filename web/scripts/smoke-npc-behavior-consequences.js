@@ -37,7 +37,8 @@ ok(ctx._npcBehaviorVerbCN('petition_jointly') === '联名上书', 'petition_join
 const applyWrap = 'function applyOne(act, env) {\n' +
   '  var GM = env.GM, AffinityMap = env.AffinityMap, findCharByName = env.findCharByName,\n' +
   '      adjustCharacterLoyalty = env.adjustCharacterLoyalty, NpcMemorySystem = env.NpcMemorySystem, FaceSystem = env.FaceSystem;\n' +
-  '  var mechanicallyExecuted = false;\n' +
+  '  var mechanicallyExecuted = false, _harmTarget = findCharByName(act.target);\n' +
+  '  var _tmNpcUniqueRosterName = ch => !!ch, _tmRememberResolvedChar = (ch, ...args) => NpcMemorySystem.remember(ch.name, ...args);\n' +
   '  ' + chain + '\n' +
   '  return mechanicallyExecuted;\n' +
   '}';

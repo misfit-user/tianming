@@ -76,4 +76,30 @@ async function legacyNpcSettlement(){
   eq(b._face,60-loss,behaviorType+' uses the actual FaceSystem write path');
  }
 }
-(async()=>{await legacyNpcSettlement();saveRoundtrip(await social());saveRoundtrip(await office());console.log('[smoke-npc-action-entrypoints] PASS '+checks+' assertions');})().catch(e=>{console.error(e.stack);process.exitCode=1;});
+async function namesakeSettlement(){
+ const c=fixture(); c.initDataListeners=()=>{}; c.load('tm-indices.js');
+ const a=c.actor('a','甲'), wrong=c.actor('wrong','同名乙',{_face:60}), right=c.actor('right','同名乙',{_face:60});
+ const witness=c.actor('w','见证人'), second=c.actor('w2','另一见证人');
+ const apply=formal(c);
+ const act={name:a.name,target:right.name,targetId:right.id,action:'构陷案',behaviorType:'frame_up'};
+ await apply({npc_actions:[act]});
+ eq(right._face,48,'direct consequence follows targetId');eq(wrong._face,60,'namesake face unchanged');
+ eq(right.stress,12,'direct consequence affects only the target');eq(wrong.stress,undefined,'namesake stress unchanged');
+ eq(right._memory.some(m=>/构陷/.test(m.event)),true,'victim memory follows resolved object');
+ eq((wrong._memory||[]).length,0,'namesake receives no victim memory');
+ await apply({npc_actions:[{...act,targetId:undefined},{...act,targetId:'unknown'},{...act,target:a.name}]});
+ eq(right._face,48,'ambiguous, unknown and mismatched references do not apply');
+ eq(wrong._face,60,'ambiguous references do not fall back to first namesake');
+ const interact={actor:a.name,target:right.name,targetId:right.id,type:'frame_up',description:'二人对质',involvedOthers:[...Array(7).fill(witness.name),second.name]};
+ await apply({npc_interactions:[interact]});
+ eq(right.relations[a.name].hostility,30,'real relationship write targets the chosen living person');
+ eq(wrong.relations,undefined,'another living namesake receives no relationship');
+ eq(!!a.relations[right.id],true,'reverse relationship uses stable key when name is ambiguous');
+ eq(c.AffinityMap.get(a.name,witness.name),2,'duplicate witnesses count once');
+ eq(c.AffinityMap.get(a.name,second.name),2,'duplicate witnesses do not crowd out others');
+ wrong.alive=false; c.buildIndices();
+ await apply({npc_interactions:[{...interact,description:'次日对质',involvedOthers:[]}]});
+ eq(right.relations[a.name].hostility,60,'deceased namesake does not steal the living target write');
+ eq(wrong.relations,undefined,'deceased namesake remains untouched');
+}
+(async()=>{await namesakeSettlement();await legacyNpcSettlement();saveRoundtrip(await social());saveRoundtrip(await office());console.log('[smoke-npc-action-entrypoints] PASS '+checks+' assertions');})().catch(e=>{console.error(e.stack);process.exitCode=1;});

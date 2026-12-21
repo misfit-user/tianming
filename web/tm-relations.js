@@ -152,11 +152,11 @@ function _tmRelationCanonName(name) {
   return name;
 }
 
-function ensureCharRelation(charA, charB) {
+function ensureCharRelation(charA, charB, ownerRef) {
   charA = _tmRelationCanonName(charA);
   charB = _tmRelationCanonName(charB);
   if (!charA || !charB || charA === charB) return null;
-  var a = (typeof findCharByName === 'function') ? findCharByName(charA) : null;
+  var a = ownerRef || ((typeof findCharByName === 'function') ? findCharByName(charA) : null);
   if (!a) return null;
   if (!a.relations) a.relations = {};
   if (!a.relations[charB]) {
@@ -259,8 +259,18 @@ function applyNpcInteraction(actor, target, type, extra) {
   target = _tmRelationCanonName(target);
   var def = NPC_INTERACTION_TYPES[type];
   if (!def) return false;
-  var rAB = ensureCharRelation(actor, target);
-  var rBA = ensureCharRelation(target, actor);
+  var roster = typeof GM !== 'undefined' && GM && GM.chars;
+  var aRef = extra.actorRef, bRef = extra.targetRef;
+  var aKey = actor, bKey = target;
+  if (aRef || bRef) {
+    if (!Array.isArray(roster) || roster.indexOf(aRef) < 0 || roster.indexOf(bRef) < 0 || aRef === bRef) return false;
+    if (aRef.alive === false || bRef.alive === false || aRef.dead === true || bRef.dead === true) return false;
+    if (roster.filter(function(ch) { return ch && ch.name === actor; }).length > 1) aKey = aRef.id;
+    if (roster.filter(function(ch) { return ch && ch.name === target; }).length > 1) bKey = bRef.id;
+    if (!aKey || !bKey || aKey === bKey) return false;
+  }
+  var rAB = ensureCharRelation(aKey, bKey, aRef);
+  var rBA = ensureCharRelation(bKey, aKey, bRef);
   if (!rAB || !rBA) return false;
   var turn = (typeof GM !== 'undefined' && GM.turn) || 1;
 
@@ -330,9 +340,9 @@ function applyNpcInteraction(actor, target, type, extra) {
   recordNpcRelationEvent({
     turn: turn,
     source: 'tm-relations.applyNpcInteraction',
-    actor: actor,
-    target: target,
-    participants: [actor, target],
+    actor: aKey,
+    target: bKey,
+    participants: [aKey, bKey],
     kind: type,
     delta: eff,
     metrics: {
@@ -353,8 +363,8 @@ function applyNpcInteraction(actor, target, type, extra) {
   if (typeof NpcMemorySystem !== 'undefined' && NpcMemorySystem.remember) {
     var mood = def.mood || '平';
     var imp = def.important || 5;
-    NpcMemorySystem.remember(actor, '对' + target + ' ' + (extra.description || def.label), mood, imp, target);
-    NpcMemorySystem.remember(target, actor + '对己行' + def.label + (extra.description ? '——' + extra.description.substring(0, 30) : ''), mood, imp, actor);
+    NpcMemorySystem.remember(actor, '对' + target + ' ' + (extra.description || def.label), mood, imp, target, aRef ? { characterRef: aRef, _noMirror: true } : undefined);
+    NpcMemorySystem.remember(target, actor + '对己行' + def.label + (extra.description ? '——' + extra.description.substring(0, 30) : ''), mood, imp, actor, bRef ? { characterRef: bRef, _noMirror: true } : undefined);
   }
   return true;
 }

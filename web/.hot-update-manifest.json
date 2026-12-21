@@ -7746,8 +7746,8 @@
     },
     {
       "path": "ui/workshop/model/help.js",
-      "sha256": "971014ae80c832ec747ebc2f46333f60ce6edff4ae52787e65dbd9ec43a84015",
-      "size": 15629
+      "sha256": "d22e3b054e6197b94e51f900c999a9a451618c2af7b750b72b2c1d56f4b5e78a",
+      "size": 17389
     },
     {
       "path": "ui/workshop/model/idea.js",

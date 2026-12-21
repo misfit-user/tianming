@@ -9,7 +9,9 @@
 //   下拉不列的权限值舆图也照原样（认不得）；职类的别写在推演里与它同义的那一项起一样的作用（_officeApplyBindingHint，原样取出来跑），
 //   不在下拉的推演也不认；在任状态、月俸发什么照发俸（TM.PublicTreasury.payrollItems）的认法。
 //   区划：三卷里每个键都有中文名；「分税目改设」底下的税目编号照运行时的税目表（tm-fiscal-engine.js taxPolicyCatalog，原样载入）
-//   称名，表里没有的（推演不认的改设）注明。
+//   称名，表里没有的（推演不认的改设）注明。级别的下拉照推演舆图的叫法（phase8-formal-map.js cleanDisplayValue），区划类型的下拉
+//   照方志称这一处的叫法（同文件 regionLevel）——两支都原样取出来跑；认不得的英文写法方志只称「政区」，下拉注「原值」；
+//   三卷里每一处区划的级别都在下拉里，区划类型不在下拉的注「原值」。
 // 工坊的模块是 ES 模块：拷进临时目录（目录标成 ES 模块）再 import。
 'use strict';
 const fs = require('fs');
@@ -40,8 +42,9 @@ function fiscalEngine() {
   return ctx.FiscalEngine;
 }
 
-// 从内核源码里按名取出函数（套在 IIFE 里的也找；function 声明与 var x = function 两种写法都认），放进一个沙箱里跑
-function kernelFunctions(file, names) {
+// 从内核源码里按名取出函数（套在 IIFE 里的也找；function 声明与 var x = function 两种写法都认），放进一个沙箱里跑；
+// globals：它们要用、又不在要取的几支里的（转义之类），垫进沙箱
+function kernelFunctions(file, names, globals = {}) {
   const src = fs.readFileSync(path.join(WEB, file), 'utf8');
   const found = new Map();
   (function walk(node) {
@@ -57,10 +60,30 @@ function kernelFunctions(file, names) {
     }
   })(acorn.parse(src, { ecmaVersion: 'latest' }));
   for (const n of names) if (!found.has(n)) throw new Error('[smoke-workshop-newui-help] 内核里找不到函数 ' + n + '（' + file + '）');
-  const box = {};
+  const box = Object.assign({}, globals);
   vm.createContext(box);
   vm.runInContext(names.map((n) => found.get(n)).join('\n'), box);
   return box;
+}
+
+// 内核源码里某个对象字面量（var name = { … }）的键：照它列的那几样逐一去跑
+function kernelObjectKeys(file, name) {
+  const src = fs.readFileSync(path.join(WEB, file), 'utf8');
+  let keys = null;
+  (function walk(node) {
+    if (keys || !node || typeof node.type !== 'string') return;
+    if (node.type === 'VariableDeclarator' && node.id && node.id.name === name && node.init && node.init.type === 'ObjectExpression') {
+      keys = node.init.properties.map((p) => p.key.name || p.key.value);
+      return;
+    }
+    for (const k of Object.keys(node)) {
+      const v = node[k];
+      if (Array.isArray(v)) v.forEach(walk);
+      else if (v && typeof v.type === 'string') walk(v);
+    }
+  })(acorn.parse(src, { ecmaVersion: 'latest' }));
+  if (!keys) throw new Error('[smoke-workshop-newui-help] 内核里找不到 ' + name + '（' + file + '）');
+  return keys;
 }
 
 (async () => {
@@ -303,6 +326,55 @@ function kernelFunctions(file, names) {
       check(keys > 0 && !unnamed.size, tag + '：区划里 ' + keys + ' 处键都有中文名' + (unnamed.size ? '（没有的：' + [...unnamed].join('、') + '）' : ''));
       check(!wrongTax.size, tag + '：' + overrides + ' 处分税目改设照运行时的税目表称名' + (dead.size ? '，表里没有的 ' + [...dead].join('、') + ' 注明' : '')
         + (wrongTax.size ? '（不符：' + [...wrongTax].slice(0, 5).join('；') + '）' : ''));
+    }
+
+    // 区划的级别、区划类型：下拉给的称呼就是运行时的叫法。级别照推演舆图（cleanDisplayValue），
+    // 区划类型照方志称这一处的（regionLevel 原样跑：它认得的几类各有其名，认不得的英文写法只称「政区」，中文写法照写）
+    const { cleanDisplayValue } = kernelFunctions('phase8-formal-map.js', ['cleanDisplayValue']);
+    const { regionLevel } = kernelFunctions('phase8-formal-map.js', ['regionLevel', 'firstValue'],
+      { regionBundle: (r) => ({ data: r }), ownerName: () => '' });
+    const nameOf = (regionType) => regionLevel({ regionType });
+    const level = help(['adminHierarchy', 'player', 'divisions', 0, 'level']);
+    check(level.options && level.options.length === 3 && level.options.every(([v, l]) => l === cleanDisplayValue(v)),
+      '区划的级别下拉照推演舆图的叫法：' + J(level.options));
+    const rtype = help(['adminHierarchy', 'player', 'divisions', 3, 'children', 1, 'regionType']);
+    // regionLevel 的名表里 province 是没写类型时拿级别垫的，归级别那边
+    const named = kernelObjectKeys('phase8-formal-map.js', 'TYPE_CN').filter((v) => !level.options.some(([x]) => x === v));
+    check(rtype.options && rtype.options.every(([v, l]) => nameOf(v) === l) && named.every((v) => rtype.options.some(([x]) => x === v)),
+      '方志认得的 ' + named.length + ' 类区划类型都在下拉里，称呼一样：' + J(rtype.options));
+    check(nameOf('frontier_defense') === '政区' && H.choiceLabel(rtype, 'frontier_defense') === 'frontier_defense（原值）'
+      && nameOf('府州辖区') === '府州辖区' && H.choiceLabel(rtype, '府州辖区') === '府州辖区（原值）',
+      '认不得的英文写法方志只称「政区」、中文写法照写，下拉都注「原值」');
+    check(['divisions', 'children', 'prefectures'].every((k) => help(['adminHierarchy', 'player', 'divisions', 0, k, 2, 'level']).options === level.options)
+      && help(['adminHierarchy', 'player', 'children', 0, 'level']).options === level.options,
+      '下辖写 divisions、children、prefectures 都认（同方志）');
+    check(help(['adminHierarchy', 'player', 'divisions', 0, 'population', 'level']) === help(['adminHierarchy', 'player', 'level'])
+      && !help(['adminHierarchy', 'player', 'level']).options, '区划里套着的同名键、一方区划本身的键不给区划的下拉');
+    for (const file of fs.readdirSync(path.join(ROOT, 'scenarios')).filter((f) => f.endsWith('（官方）.json')).sort()) {
+      const tag = file.split('（')[0];
+      const sc = JSON.parse(fs.readFileSync(path.join(ROOT, 'scenarios', file), 'utf8'));
+      let levels = 0, types = 0;
+      const offLevel = new Set(), noChoice = new Set(), ownTypes = new Set();
+      const walk = (list, segs) => list.forEach((d, i) => {
+        if (!d || typeof d !== 'object') return;
+        const at = segs.concat(i);
+        if (d.level != null) {
+          levels++;
+          const hp = help(at.concat('level'));
+          if (!hp.options || !hp.options.some(([v]) => v === d.level)) offLevel.add(d.level);
+        }
+        if (d.regionType != null) {
+          types++;
+          const hp = help(at.concat('regionType'));
+          if (!hp.options) noChoice.add(at.join('.'));
+          else if (!hp.options.some(([v]) => v === d.regionType)) ownTypes.add(H.choiceLabel(hp, d.regionType));
+        }
+        for (const k of ['divisions', 'children', 'prefectures']) if (Array.isArray(d[k])) walk(d[k], at.concat(k));
+      });
+      for (const [fk, tree] of Object.entries(sc.adminHierarchy || {})) if (tree && Array.isArray(tree.divisions)) walk(tree.divisions, ['adminHierarchy', fk, 'divisions']);
+      check(levels > 0 && !offLevel.size, tag + '：' + levels + ' 处区划的级别都在下拉里' + (offLevel.size ? '（不在的：' + [...offLevel].join('、') + '）' : ''));
+      check(!noChoice.size, tag + '：' + types + ' 处区划类型都给下拉' + (ownTypes.size ? '，不在下拉的照原值标出（' + [...ownTypes].slice(0, 4).join('、') + (ownTypes.size > 4 ? '等 ' + ownTypes.size + ' 种' : '') + '）' : '')
+        + (noChoice.size ? '（没给的：' + [...noChoice].slice(0, 3).join('；') + '）' : ''));
     }
 
     const flat = groupFields('', { name: '某事', type: 'story', id: 'e1', _src: 'x' });

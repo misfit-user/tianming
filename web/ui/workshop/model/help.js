@@ -19,6 +19,7 @@ export function slotOf(segs) {
   if (n === 1) return { kind: 'top', key };
   const top = segs[0];
   if (top === 'officeTree') return officeSlot(segs, 0);
+  if (top === 'adminHierarchy') return divisionSlot(segs);
   if (top === 'factions' && typeof segs[1] === 'number' && segs[2] === 'officeTree' && n > 3) return officeSlot(segs, 2);
   if (n === 2 && BLOCK[top]) return { kind: BLOCK[top], key };
   const kind = ENTRY[top];
@@ -42,6 +43,17 @@ function officeSlot(segs, at) {
   if (i + 2 === n - 1) return { kind: 'officePos', key };
   if (i + 3 === n - 1 && OFFICE_PARTS[segs[i + 2]]) return { kind: OFFICE_PARTS[segs[i + 2]], key };
   return null;
+}
+
+// 行政区划：adminHierarchy.<一方>.divisions[i].children[j]… 上的一处区划（下辖写 divisions、children、prefectures 都认，
+// 同方志 ui/adapter/fangzhi.js）；再深的套层（人口明细之类）不认
+const NEST = new Set(['divisions', 'children', 'prefectures']);
+function divisionSlot(segs) {
+  const n = segs.length, key = segs[n - 1];
+  if (typeof segs[1] !== 'string') return null;
+  let i = 2;
+  while (NEST.has(segs[i]) && typeof segs[i + 1] === 'number' && i + 2 < n) i += 2;
+  return i > 2 && i === n - 1 ? { kind: 'division', key } : null;
 }
 
 const NOTES = Object.freeze({
@@ -119,6 +131,10 @@ const NOTES = Object.freeze({
     role: '这一职对公库是收掌、承办支给，还是监临核议',                            // tm-char-economy-ui.js 的叫法
     accountRefs: '经手哪几个库（库的编号）',
     allowUnbudgetedInternalTransfer: '库里没定年额时，也许这一职在本方库间调拨'     // tm-public-treasury.js transfer：quota 空着时看这一项
+  }),
+  division: Object.freeze({
+    level: '省道一级当一道看（所掌读通志），其下读方志；科举照它逐级扣地方考费，下级出不起的往上一级回落',  // ui/adapter/standing.js；tm-keju.js
+    regionType: '方志照它称这一处；认不得的英文写法只称「政区」，中文写法照写；推演给 AI 的区划摘要也带着它'     // phase8-formal-map.js regionLevel；tm-endturn-ai.js
   })
 });
 
@@ -140,6 +156,14 @@ const OPTIONS = Object.freeze({
     fiscalFunding: Object.freeze([['central', '中央'], ['local', '地方'], ['internal', '内帑']])
   }),
   officePrivate: Object.freeze({ illicitRisk: Object.freeze([['low', '低'], ['medium', '中'], ['high', '高']]) }),
+  division: Object.freeze({
+    // 推演舆图称这一级的叫法（phase8-formal-map.js cleanDisplayValue）
+    level: Object.freeze(['province', 'prefecture', 'county'].map((v) => Object.freeze([v, valueLabel(v)]))),
+    // 方志称这一处的叫法（phase8-formal-map.js regionLevel 的 TYPE_CN；其中 province 是没写类型时拿级别垫的，归级别）；
+    // 卷里写的别的类型照原值留着
+    regionType: Object.freeze([['normal', '直辖政区'], ['jimi', '羁縻之地'], ['tusi', '土司辖地'], ['fanbang', '藩属之邦'], ['fanguo', '藩国'],
+      ['imperial_clan', '宗藩封地'], ['military', '军镇'], ['capital', '京畿']])
+  }),
   officeBinding: Object.freeze({ role: Object.freeze([['none', '不经手'], ['custodian', '收掌'], ['disburser', '承办支给'], ['oversight', '监临核议']]) })
 });
 // 原卷里的别写：官方卷写「君主」，与 emperor 同义（总览也这么认）

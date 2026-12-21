@@ -4436,13 +4436,13 @@
     },
     {
       "path": "tm-class-mobility.js",
-      "sha256": "aaa65ea032037c540d714d280f83a8d838c08d8fa5e7f613a586edcfde688711",
-      "size": 27689
+      "sha256": "445b745580aea81d67653a2bc3e468f7160b629d2c10eb8c9004346b42836329",
+      "size": 27721
     },
     {
       "path": "tm-clock.js",
-      "sha256": "09e898a9ec6dc967a8e8f6df15574f11e5b753b23eb04f58e9968ffa217a7319",
-      "size": 50181
+      "sha256": "387951e83bf83dd55912df7a19db3d5de87f1b3ca5325e9cf366767b022a8297",
+      "size": 52898
     },
     {
       "path": "tm-coastal-raid.js",
@@ -4801,8 +4801,8 @@
     },
     {
       "path": "tm-endturn-systems.js",
-      "sha256": "2fdec6da105e30f856b67af364c1043070b339f3310b7e3142cbcc5496da7251",
-      "size": 45772
+      "sha256": "fa63fc6db0dc69eca1613fa2dadf08fa179c4afeee2f7ace5915b7725f6aabd3",
+      "size": 46487
     },
     {
       "path": "tm-endturn-timing-ledger.js",
@@ -5481,8 +5481,8 @@
     },
     {
       "path": "tm-matters.js",
-      "sha256": "154dacbd0ba5403b32e7327ecad514918d7b7cce3fc11819d7c427cd90d0c49a",
-      "size": 47170
+      "sha256": "353f16efceab14eb475001c4d10aed21feed4c957cfc21db025a677991228047",
+      "size": 48068
     },
     {
       "path": "tm-mechanics-memory.js",
@@ -5966,8 +5966,8 @@
     },
     {
       "path": "tm-player-core.js",
-      "sha256": "aeb1c48c590a982c07572aa0ea582bba3ff332453f6b1bf39036fe46cc053e5a",
-      "size": 170409
+      "sha256": "9b85467b8ad2afec679a969d3dd2057c867dc43938d948d391b81df8caf33883",
+      "size": 170521
     },
     {
       "path": "tm-player-possess.js",
@@ -6321,8 +6321,8 @@
     },
     {
       "path": "tm-save-lifecycle.js",
-      "sha256": "4f5e54dcfdf5875e02b2c00c94194239db76a41ce5328dc51555ff826d6f23f7",
-      "size": 176982
+      "sha256": "f5d31d2653815b0734a878ba2b386a794478a95e5e134a4fd0fdf6d8a8cb42a7",
+      "size": 177294
     },
     {
       "path": "tm-save-manager.js",
@@ -6431,7 +6431,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "e25217645ce3ab4039afcbb6924daf1bc5382a084ba1e0a9a1e6b1827a60a5da",
+      "sha256": "142aafbcdc55890370c64b23db209ad1213268e44f820e5b8040e1e09930ec8c",
       "size": 182831
     },
     {

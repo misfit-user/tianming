@@ -126,6 +126,50 @@ const P = { conf: { mattersLedgerEnabled: false } };
   eq(by('edictTracker:e-now').stakeholders.map((s) => s.ref), ['杨鹤'], '经手人拆开，衙门不算利害人');
 }
 
+// ── 军务实报：真实逃营仍立案，不把军名、未核叙事或无实账旧报当作事实 ──
+{
+  const d = sandbox();
+  const gm = d.GM = {
+    turn: 5,
+    chars: [{ id: 'player', isPlayer: true }],
+    armies: [
+      { id: 'g1', name: '哗变军', commanderId: 'a', factionId: 'x', payArrearsMonths: 0, morale: 15, soldiers: 30000 },
+      { id: 'g2', name: '塞军', morale: 40, soldiers: 9500,
+        _lastMusterLoss: { turn: 5, unit: 'g2', name: '塞军', commander: 'b', faction: 'x', kind: 'desertion', before: 10000, lost: 500, remaining: 9500 } }
+    ],
+    population: { byLegalStatus: { taoohu: { mouths: 0 } } },
+    evtLog: []
+  };
+  const addEvent = read('tm-player-core.js').match(/^function addEB\(type,text,opts\)\{[\s\S]*?^\}/m);
+  ok(addEvent, '使用游戏的事件日志写入口');
+  d.getTSText = () => '';
+  d._$ = () => null;
+  vm.runInContext(addEvent[0], d, { filename: 'tm-player-core.js' });
+  vm.runInContext(read('tm-class-mobility.js'), d, { filename: 'tm-class-mobility.js' });
+  d.PhaseF3._tickArmyMutiny({ turn: 5 }, 1);
+  eq(gm.armies[0].soldiers, 29280, '真实逃营结算减少 720 卒');
+  eq(gm.evtLog.map((e) => [e.type, e.text, e.eventKind]), [['军务', '哗变军逃营 720 卒', 'army-desertion']], '中性军报绑定真实结算类型，军名不当作事件性质');
+  d.addEB('军务', '塞军逃营 500 卒');
+  d.addEB('军务', '塞军逃营 499 卒');
+  d.addEB('军务', '塞军逃营 501 卒');
+  d.addEB('军务', '未核军逃营 900 卒');
+  d.addEB('军务', '传闻：北军逃营 900 卒', { source: 'spy', credibility: 'low' });
+  d.addEB('军务', '尚未证实北军逃营 900 卒', { source: 'spy', credibility: 'low' });
+  d.addEB('军务', '塞军逃营 500 卒', { credibility: 'high' });
+  d.addEB('军务', '别部逃营 900 卒', { subject: 'a', ref: 'private-log' });
+  d.addEB('边闻', '西军逃营 1200 卒', { eventKind: 'army-desertion' });
+  eq(gm.evtLog[5].credibility, 'low', '事件日志保留明确未核标注');
+  ok(gm.evtLog[gm.evtLog.length - 1].eventKind == null, '非军务类型不能写入结算标识');
+  const matters = d.TM.Matters;
+  const signals = matters.collect(gm, { periodDays: 30 }).filter((x) => x.origin.source === 'evtLog');
+  eq(signals.map((x) => [x._text, x._severity, x.verification]), [
+    ['哗变军逃营 720 卒', 'high', 'confirmed'],
+    ['塞军逃营 500 卒', 'high', 'confirmed']
+  ], '新报与可互证的中性旧报能立案，未核和无实账不立案');
+  eq(matters.file(gm, { periodDays: 30 }).filed, 1, '第一条实际入案，后续同类仍按显著度');
+  ok(matters.docket(gm, { periodDays: 30 }).optional.some((x) => /哗变军逃营/.test(x.narrative.title)), '真实逃营进入玩家择办案单');
+}
+
 // ── 2. 草稿：诏令还没登记时，按类各立一件必办；某类全文包在另一类里的，从长的那件扣掉 ──
 {
   const gm = world();

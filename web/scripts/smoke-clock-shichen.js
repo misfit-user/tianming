@@ -99,6 +99,220 @@ function world(saved) {
     console.log('PASS 旧档、跨时辰读档、改期、路程、推演排期和整日调用');
   }
   {
+    const { C, T, g, read } = world();
+    const deadline = T.schedule(g, { kind: 'deadline', day: 0, shichen: 8, title: '期限' });
+    const later = T.schedule(g, { day: 0, shichen: 10, payload: { handler: 'issue' } });
+    assert(deadline.ok && later.ok);
+    const [first, second] = await Promise.all([C.stepDay(g), C.stepDay(g)]);
+    assert.equal(g.stock, 100, '并发整日推进不得越过申时暂停并支用戌时款项');
+    assert.equal(first.pauseReasons[0].kind, 'deadline');
+    assert.equal(second.reason, 'busy');
+    assert.equal(C.getState().day, 0);
+    assert.equal(C.getState().shichen, 8);
+    assert.equal(read().ticks, 8);
+    assert.equal(read().days, 0);
+    assert.deepEqual(Array.from(g.timeline.history, e => e.id), [deadline.id]);
+    assert.deepEqual(Array.from(g.timeline.entries, e => e.id), [later.id]);
+
+    assert.equal((await C.stepDay(g)).toDay, 1);
+    assert.equal(g.stock, 80);
+    assert.equal(read().days, 1);
+    assert.deepEqual(Array.from(g.timeline.history, e => e.id), [deadline.id, later.id]);
+    console.log('PASS 并发整日推进仅执行一笔，申时停下，主动续走才兑现戌时款项');
+  }
+  {
+    const { C, T, g, fire, read } = world();
+    assert(T.schedule(g, { day: 0, shichen: 10, payload: { handler: 'issue' } }).ok);
+    C.setSpeed(5);
+    const batch = C.stepDay(g);
+    const slot = C.stepShichen(g);
+    const settle = C.runMonthlySettlement(g);
+    const timer = fire();
+    assert.equal(C.getState().shichen, 1, '单步和计时器不能插进仍在执行的整日批次');
+    const [day, reentry, earlyMonth] = await Promise.all([batch, slot, settle, timer]);
+    assert.equal(reentry.reason, 'busy');
+    assert.equal(earlyMonth.reason, 'busy');
+    assert.equal(day.toDay, 1);
+    assert.equal(g.stock, 80);
+    assert.equal(read().ticks, 12);
+    assert.equal(read().months, 0);
+    assert.equal(C.getState().speed, 5, '计时器撞忙应稍候，而不是停钟');
+    await fire();
+    assert.equal(read().ticks, 13);
+    assert.equal(C.getState().day, 1);
+    assert.equal(C.getState().shichen, 1);
+    console.log('PASS 整日批次挡住同时到来的手动时辰、直接月结与自动走钟，之后计时器恢复');
+  }
+  {
+    const { C, T, g, ctx } = world();
+    assert(T.schedule(g, { day: 0, shichen: 10, payload: { handler: 'issue' } }).ok);
+    const stale = C.stepDay(g);
+    ctx._tmLoadGen = 1;
+    assert.equal((await stale).reason, 'world-changed');
+    assert.equal(C.getState().day, 0);
+    assert.equal(C.getState().shichen, 1);
+    assert.equal(g.stock, 100);
+    assert.equal((await C.stepDay(g)).toDay, 1);
+    assert.equal(g.stock, 80);
+    console.log('PASS 日内批次让步期间读档代数变化，旧批次不能继续');
+  }
+  {
+    const { C, g, ctx, read } = world();
+    const travel = [];
+    let keju = 0;
+    ctx.advanceCharTravelByDays = () => new Promise(resolve => travel.push(resolve));
+    ctx.advanceKejuByDays = () => keju++;
+    const stale = C.stepDay(g);
+    assert.equal(travel.length, 1);
+
+    const replacement = { turn: 1, stock: 100 };
+    ctx.GM = replacement;
+    ctx._tmLoadGen = 1;
+    C._resetRuntimeForWorldChange();
+    const fresh = C.stepDay(replacement);
+    assert.equal(travel.length, 2);
+    travel[0]();
+    assert.equal((await stale).reason, 'world-changed');
+    assert.equal(keju, 0, '旧局的日拍不能续办全局科举');
+    assert.equal(read().days, 0, '旧局不能发出日拍完成通知');
+    assert.equal((await C.stepShichen(replacement)).reason, 'busy', '旧批次不得释放新批次的锁');
+    travel[1]();
+    assert.equal((await fresh).toDay, 1);
+    assert.equal(keju, 1);
+    assert.equal(read().days, 1);
+    assert.equal(C.getState().busy, false);
+    console.log('PASS 异步日拍撞上换档时不续办旧局，也不影响新局批次的保护');
+  }
+  {
+    const { C, T, g, ctx, fire, read } = world();
+    assert(T.schedule(g, { day: 0, shichen: 2, payload: { handler: 'issue' } }).ok);
+    C.setSpeed(5);
+    ctx._tmActiveLoadTransaction = {};
+    await fire(4);
+    assert.equal(C.getState().shichen, 0);
+    assert.equal(g.stock, 100);
+    assert.equal((await C.stepDay(g)).reason, 'busy');
+    assert.equal((await C.stepShichen(g)).reason, 'busy');
+    assert.equal((await C.runMonthlySettlement(g)).reason, 'busy');
+    assert(read().running, '读档尚未落地时计时器等待，不在旧局启动月结');
+    ctx._tmActiveLoadTransaction = null;
+    g._loadHydrationPending = true;
+    await fire();
+    assert.equal(C.getState().shichen, 0);
+    delete g._loadHydrationPending;
+    await fire(2);
+    assert.equal(C.getState().shichen, 2);
+    assert.equal(g.stock, 80);
+    console.log('PASS 读档先占事务时单步、整日及月结不能启动，加载撤销后定时器继续');
+  }
+  {
+    const { C, g, ctx, read } = world();
+    ctx.setInterval = () => 1;
+    ctx.addEventListener = () => {};
+    ctx.generateMemorials = () => {};
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'tm-save-lifecycle.js'), 'utf8'), ctx,
+      { filename: 'tm-save-lifecycle.js' });
+    ctx._tmRebindRuntimeWorld = () => {};
+    let startLoad = 0, rejectLoad, finishTravel, keju = 0;
+    ctx._fullLoadGameApplyImpl = () => {
+      startLoad++;
+      return new Promise((_, reject) => { rejectLoad = reject; });
+    };
+    ctx.advanceCharTravelByDays = () => new Promise(resolve => { finishTravel = resolve; });
+    ctx.advanceKejuByDays = () => keju++;
+
+    const stepping = C.stepDay(g);
+    assert.equal(C.getState().day, 1);
+    assert.equal(read().days, 0);
+    const denied = ctx.fullLoadGame({});
+    const rejection = assert.rejects(denied, /走钟中，请稍后再读档/);
+    rejection.catch(() => {}); // 基线未阻挡时下面的同步断言先报错
+    assert.equal(startLoad, 0, '日拍半途时，真实读档入口不得开始捕获/水合事务');
+    assert(!ctx._tmActiveLoadTransaction);
+    await rejection;
+    finishTravel();
+    assert.equal((await stepping).toDay, 1);
+    assert.equal(keju, 1);
+    assert.equal(read().days, 1);
+
+    const failedLoad = ctx.fullLoadGame({});
+    assert.equal(startLoad, 1, '日拍已完成，真实读档入口仍可正常进入');
+    assert(ctx._tmActiveLoadTransaction);
+    await assert.rejects(ctx.fullLoadGame({}), /已有读档正在完成/);
+    assert.equal((await C.stepDay(g)).reason, 'busy');
+    rejectLoad(new Error('hydrate failed'));
+    await assert.rejects(failedLoad, err => err.message === 'hydrate failed' && err._tmLoadRollbackComplete === true);
+    assert.equal(ctx.GM, g, '真实回滚沿用原世界');
+    assert.equal(ctx._tmLoadGen, 1, '真实回滚撤销读取但仍推进世代');
+    delete ctx.advanceCharTravelByDays;
+    assert.equal((await C.stepDay(g)).toDay, 2);
+    assert.equal(keju, 2);
+    assert.equal(read().days, 2);
+    console.log('PASS 真实读档入口与日拍互斥；先读档、失败回滚后仍可续走，不漏日常科举');
+  }
+  {
+    const { C, g, ctx, read } = world();
+    for (let i = 0; i < 29; i++) await C.stepDay(g);
+    let release;
+    ctx.advanceCharTravelByDays = () => new Promise(resolve => { release = resolve; });
+    const admitted = C.stepDay(g);
+    ctx._tmActiveLoadTransaction = {};
+    assert.equal((await C.stepDay(g)).reason, 'busy');
+    release();
+    const day = await admitted;
+    assert.equal(day.toDay, 30);
+    assert.equal(day.monthlyRan, true);
+    assert.equal(read().months, 1, '世界和世代没换，已受理的日拍不能漏做第30日月结');
+    console.log('PASS 加载标志不截断同世界已受理的第30日日拍与自动月结');
+  }
+  for (const withPaint of [false, true]) {
+    const { C, g, ctx, read } = world();
+    const labels = [];
+    if (withPaint) C.setMonthlyPaint(label => labels.push(label));
+    for (let i = 0; i < 29; i++) await C.stepDay(g);
+    let resumeOld, entered;
+    const oldGate = new Promise(resolve => { resumeOld = resolve; });
+    const systemEntered = new Promise(resolve => { entered = resolve; });
+    let biannian = 0, tail = 0, indices = 0;
+    ctx.SubTickRunner = { run() { entered(); return oldGate; } };
+    ctx.processBiannian = () => { biannian++; };
+    ctx._tmRunEndTurnDeterministicTail = () => { tail++; ctx.GM.stock -= 30; };
+    ctx.buildIndices = () => { indices++; };
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'tm-endturn-systems.js'), 'utf8'), ctx,
+      { filename: 'tm-endturn-systems.js' });
+    const oldMonth = C.stepDay(g);
+    await systemEntered;
+    assert.equal(g._clockMonthlyBusy, true);
+    const fresh = { turn: 1, stock: 100 };
+    ctx.GM = fresh;
+    ctx._tmLoadGen = 1;
+    C._resetRuntimeForWorldChange();
+    let releaseNew, newEntered;
+    const newGate = new Promise(resolve => { releaseNew = resolve; });
+    const newStarted = new Promise(resolve => { newEntered = resolve; });
+    ctx._endTurn_updateSystems = async () => { newEntered(); await newGate; };
+    const newMonth = C.runMonthlySettlement(fresh);
+    await newStarted;
+    const newPaint = labels.slice();
+    resumeOld();
+    assert.equal((await oldMonth).reason, 'world-changed');
+    assert.equal(fresh.turn, 1, '旧月结不可推进新局回合');
+    assert.equal(fresh._tmTime.turn, 1);
+    assert.equal(fresh.stock, 100, '旧月结尾扫不可触碰新局存量');
+    assert.equal(biannian, 0);
+    assert.equal(tail, 0);
+    assert.equal(indices, 0, '回滚旧局不能重建新局索引');
+    assert.equal(read().months, 0, '不得发出旧局月结完成通知');
+    assert.equal(g._clockMonthlyBusy, undefined);
+    assert.equal(fresh._clockMonthlyBusy, true, '旧月结不能解开新局月结锁');
+    assert.deepEqual(labels, newPaint, '旧月结不能收起新局界面进度');
+    releaseNew();
+    assert((await newMonth).ok);
+    assert.equal(fresh._clockMonthlyBusy, undefined);
+    assert.equal(read().months, 1);
+    console.log('PASS 换档中止真实月结流水线及编年、尾扫，保留新锁与界面：', withPaint ? '节流让帧' : '无界面');
+  }
+  {
     const { C, T, g } = world();
     const id = T.schedule(g, { day: 0, shichen: 2, payload: { handler: 'issue' } }).id;
     C.holdDecision(g, id);

@@ -487,7 +487,24 @@
       var text = str(e.text).trim();
       if (SIGNAL_SKIP_TYPE.test(str(e.type)) || SIGNAL_SKIP_TEXT.test(text)) return;
       var head = text.slice(0, SIGNAL_HEAD);
-      var sev = SIGNAL_URGENT.test(head) ? 'urgent' : SIGNAL_HIGH.test(head) ? 'high' : SIGNAL_NORMAL.test(head) ? 'normal' : null;
+      var desertion = e.type === '军务' && /^(.+)逃营 ([1-9]\d*) 卒$/.exec(text);
+      var sev;
+      if (desertion) {
+        // 军名不是警讯。优先核事件来路，旧档只认同回合的军中减员实账，不从措辞或可信度推断。
+        var lost = Number(desertion[2]);
+        if (!Number.isSafeInteger(lost) || lost < 500 || e.source || e.ref || e.subject ||
+            (e.credibility != null && e.credibility !== 'high')) return;
+        var recorded = e.eventKind === 'army-desertion' || (e.eventKind == null && e.credibility == null &&
+          arr(gm.armies).some(function (a) {
+            var loss = a && a._lastMusterLoss;
+            return loss && loss.kind === 'desertion' && loss.turn === e.turn &&
+              loss.name === desertion[1] && loss.lost === lost;
+          }));
+        if (!recorded) return;
+        sev = 'high';
+      } else {
+        sev = SIGNAL_URGENT.test(head) ? 'urgent' : SIGNAL_HIGH.test(head) ? 'high' : SIGNAL_NORMAL.test(head) ? 'normal' : null;
+      }
       if (!sev) return;
       var rumor = RUMOR_TYPE.test(str(e.type));
       if (rumor) sev = sev === 'urgent' ? 'high' : 'normal';

@@ -38,7 +38,7 @@ bus.on('kernel:ready', install);
 // 每回合主推演后，内核固定起一场「回合复核」（kind turn-review，回合已存档后在后台续跑）；主推演某一调用重试用尽时另起「应急恢复」。
 // 二者都在 window 上发 tm-emergency-recovery（detail 是状态行），老界面 tm-emergency-recovery-settings.js 据此在右下角挂 #tm-recovery-progress。
 // 新前端认领它、藏起来，转成 turn:review 由推演幕与书案角上的小签画；「失败后询问」一式的问话（TM.RecoverySettings.ask）也换成新前端的卷。
-claimOverlays((n) => n.id === 'tm-recovery-progress');
+claimOverlays((n) => n.id === 'tm-recovery-progress' || n.id === 'tm-referee-pause-modal');
 const PHASE = { starting: '起', awaiting_permission: '候准', investigating: '查证', prepared: '拟修', verifying: '核验', verified: '已毕', stopped: '已止', pending: '候', applying: '施行', applied: '已行', deferred: '暂缓' };
 const n0 = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 w.addEventListener('tm-emergency-recovery', (e) => {
@@ -71,6 +71,55 @@ function installAsk() {
 }
 installAsk();
 bus.on('kernel:ready', installAsk);
+
+// ---------- 新裁判线运行期脱敏进度、暂停与三选（tm-referee-harness.js）----------
+w.addEventListener('tm-referee-session', (e) => {
+  const d = (e && e.detail) || {};
+  bus.emit('turn:referee', {
+    id: String(d.id || ''),
+    state: String(d.state || 'idle'),
+    round: n0(d.round),
+    settled: n0(d.settled),
+    total: n0(d.total),
+    doing: Array.isArray(d.doing) ? d.doing.map(String) : [],
+    text: String(d.text || ''),
+    waiting: String(d.waiting || ''),
+    replaying: !!d.replaying,
+    resumedFromJournal: !!d.resumedFromJournal,
+    canStop: !!d.canStop,
+    stopReason: String(d.stopReason || ''),
+    stopMessage: String(d.stopMessage || '')
+  });
+});
+export function stopReferee() {
+  const H = w.TM && w.TM.Referee && w.TM.Referee.Harness;
+  if (H && typeof H.stopActive === 'function') return !!H.stopActive('player-stop');
+  return false;
+}
+function installRefereePause() {
+  const H = w.TM && w.TM.Referee && w.TM.Referee.Harness;
+  if (!H || typeof H.setPauseHandler !== 'function' || H.__newuiPause) return;
+  H.__newuiPause = true;
+  H.setPauseHandler((info, signal) => new Promise((resolve) => {
+    let done = false;
+    const finish = (choice) => { if (done) return; done = true; resolve(choice || 'keep-journal'); bus.emit('turn:referee-paused', {}); };
+    if (signal && signal.aborted) { finish('keep-journal'); return; }
+    if (signal) signal.addEventListener('abort', () => finish('keep-journal'), { once: true });
+    bus.emit('turn:referee-pause', {
+      id: String((info && info.id) || ''),
+      reason: String((info && info.reason) || ''),
+      message: String((info && info.message) || ''),
+      status: n0(info && info.status),
+      limit: (info && info.limit) || null,
+      progressText: String((info && info.progress && info.progress.text) || ''),
+      rounds: n0(info && info.rounds),
+      hasJournal: !!(info && info.hasJournal),
+      answer: finish
+    });
+  }), { priority: 10 });
+}
+installRefereePause();
+bus.on('kernel:ready', installRefereePause);
 
 // 回合中朝会（推演后召集朝会）在开时，推演幕让开（照老加载层的 courtBlocked）
 export function courtHeld() {

@@ -874,6 +874,9 @@ async function _tmFinalizeEndTurnTransaction(ctx, txn) {
     ctx.meta.canonicalWorldSnapshot = null;
     ctx.meta.canonicalWorldSnapshotMeta = null;
   }
+  if (globalThis.TM && TM.Referee && TM.Referee.Harness && typeof TM.Referee.Harness.clearCommittedJournal === 'function') {
+    try { await TM.Referee.Harness.clearCommittedJournal(ctx); } catch (_rjErr) { /* 推演日志清理失败不影响已提交回合 */ }
+  }
   try {
     if (typeof _endTurn_publishStagedTurnData === 'function') await _endTurn_publishStagedTurnData(ctx);
   } catch (publishError) {
@@ -1359,7 +1362,12 @@ async function _endTurnCore(options){
     // 两个助手是本文件顶层函数；只抽 _endTurnCore 单函数装载的测试夹具里没有它们，按 typeof 守卫退回旧提示。
     var _errWhere = (typeof _tmEndTurnErrorLocation === 'function') ? _tmEndTurnErrorLocation(error) : '';
     try { if (typeof _tmRememberEndTurnFailure === 'function') _tmRememberEndTurnFailure(error, _errWhere); } catch (_remErr) {}
-    if (!_refereeTrial?.offline) toast((_ehuman ? ('回合中断 · ' + _ehuman) : ('回合处理出错: ' + error.message + (_errWhere ? '（出错处：' + _errWhere + '，详情见回合耗时诊断）' : ''))) + _recoveryHint);
+    var _refMeta = error && error.meta;
+    var _refHint = (_refMeta && _refMeta.journalKept === true) ? '；已保留本次推演进度，调整设置后再次结束回合可从断点续办。' : '';
+    if (!_refereeTrial?.offline) {
+      if (_refMeta && _refMeta.undone === true) toast('已撤回本次裁判推演并清空进度。');
+      else toast((_ehuman ? ('回合中断 · ' + _ehuman) : ('回合处理出错: ' + error.message + (_errWhere ? '（出错处：' + _errWhere + '，详情见回合耗时诊断）' : ''))) + _recoveryHint + _refHint);
+    }
     GM.busy = false;
     GM._endTurnBusy=false;
     if (typeof _tmRefreshEndTurnButtonState === 'function') _tmRefreshEndTurnButtonState();

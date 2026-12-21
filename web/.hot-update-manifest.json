@@ -4691,8 +4691,8 @@
     },
     {
       "path": "tm-endturn-core.js",
-      "sha256": "ae4e97ab796b6b1ccf14bbf856cbac42e5dc14b29e7457a93347d9a9a04b5d0e",
-      "size": 125837
+      "sha256": "d0d780a7711affd0756325fa685820696a8c884a94062de52744a983c11ecc82",
+      "size": 126440
     },
     {
       "path": "tm-endturn-edict.js",
@@ -4716,8 +4716,8 @@
     },
     {
       "path": "tm-endturn-loading.js",
-      "sha256": "9043a1956faec03f838a6008434b6f428290965e2e1a28a10414ea5827c98f27",
-      "size": 40716
+      "sha256": "0fbe99b798d547b8aabdafe42e558029f8c3fdd517a40e34ef36d35bae9e16fc",
+      "size": 49502
     },
     {
       "path": "tm-endturn-mode-contract.js",
@@ -4746,8 +4746,8 @@
     },
     {
       "path": "tm-endturn-progress.js",
-      "sha256": "750011513e049004447d0f8d27b4b025e1d2dd9120528676fcd4919882b146ee",
-      "size": 11366
+      "sha256": "4348df38c01db465c314662a559b635100061765320a13ccbe18db73486233a6",
+      "size": 12858
     },
     {
       "path": "tm-endturn-prompt.js",
@@ -6066,8 +6066,8 @@
     },
     {
       "path": "tm-referee-harness.js",
-      "sha256": "b6df9f1f6736064acc039e2f9a24110237b020567a8ba074a1930ea01fa8c5bb",
-      "size": 34949
+      "sha256": "0f3c65f1a1cea62fa1fbba1ca93e99255b7a464cb9b0f64214bf5f768d6cac22",
+      "size": 53005
     },
     {
       "path": "tm-referee-history.js",
@@ -6086,8 +6086,8 @@
     },
     {
       "path": "tm-referee-loop.js",
-      "sha256": "35fe7e3bc5811fa3433f2d126187dbe3c7a1c7997f1272dc6a7adda61854d28e",
-      "size": 64990
+      "sha256": "a93124d913e7a79c87a03b1e39a8ea83233ef01e72eabc8d778bb3457d758fe6",
+      "size": 65253
     },
     {
       "path": "tm-referee-measures.js",
@@ -6436,7 +6436,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "b8aab8f75ad20fe54969168a4cc52eb3a2fe0f3d825d05e20d2d93a14c3d4e8d",
+      "sha256": "529f51a620fdaa2219b204c056a081f375dee32fbd07c1c7b5a9ffd7d09b2877",
       "size": 182995
     },
     {
@@ -6861,8 +6861,8 @@
     },
     {
       "path": "ui/adapter/turn.js",
-      "sha256": "e75b23949392dcfc23090e499fe98eb00031d04e7897ad99b79a7eb387092efc",
-      "size": 6053
+      "sha256": "34740190be68a3da3fda319f897f87c19b3aaaa6df3651276599b11aa8ff644e",
+      "size": 8122
     },
     {
       "path": "ui/adapter/wentian.js",
@@ -7581,13 +7581,13 @@
     },
     {
       "path": "ui/screens/turnveil.css",
-      "sha256": "6b724645971d0bfc33128d02f8bc76aa6998beadcd43e7bcbcf7bcad08bae430",
-      "size": 9596
+      "sha256": "e55def5f33871cf5dfb5ab2059109a23b6c2ee3e9637c71f45d44588660e8e49",
+      "size": 10093
     },
     {
       "path": "ui/screens/turnveil.js",
-      "sha256": "621e91929b6a032bcad8ce4ca3e675b4b76a74cf098953a3cb87e96013d03e24",
-      "size": 13730
+      "sha256": "81f905fcc5b9a4e87eaed240937b196c3cd557bdd43842fa3c4a9ea0bf9e7470",
+      "size": 16620
     },
     {
       "path": "ui/screens/welcome.js",

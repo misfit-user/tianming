@@ -328,8 +328,12 @@
       state.stopped = stop;
       if (FINAL[reason]) closed = stop;
       emit('stop', stop);
-      // 了了的清掉日志（没有可续的了）；别的停法留着，关了游戏重开还能续
-      if (journal) { if (FINAL[reason]) journal.clear(); else jsave(); }
+      // 了了的清掉日志（没有可续的了）；若调用方要求等成史落盘后再清（deferJournalClear），
+      // 仅 undone 立刻清，done/wrapped 保留到正式提交后再由外层清；别的停法留着，关了游戏重开还能续
+      if (journal) {
+        var clearNow = FINAL[reason] && (reason === 'undone' || opts.deferJournalClear !== true);
+        if (clearNow) journal.clear(); else jsave();
+      }
       // 子裁判停了就不再办：日志里记一笔停在哪，续办时照原样停；没放完的日志不放了
       if (sub) {
         entries.push({ end: { reason: reason, message: stop.message } });

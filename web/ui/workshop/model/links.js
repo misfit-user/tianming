@@ -49,7 +49,9 @@ export function linkOf(segs) {
   const top = segs[0];
   if (n === 3 && typeof segs[1] === 'number' && ENTRY[top]) return ENTRY[top][key] || null;
   if (top === 'military' && n === 4 && segs[1] === 'initialTroops' && typeof segs[2] === 'number') return TROOP[key] || null;
-  if (top === 'officeTree' && n >= 5 && segs[n - 3] === 'positions' && typeof segs[n - 2] === 'number') return key === 'holder' ? HOLDER : key === 'additionalHolders' ? HOLDER_MANY : null;
+  // 官署树里职位的任职者：顶层的官署树，或某一方势力自己的（factions.2.officeTree…）
+  const office = top === 'officeTree' ? 1 : top === 'factions' && typeof segs[1] === 'number' && segs[2] === 'officeTree' ? 3 : 0;
+  if (office && n >= office + 4 && segs[n - 3] === 'positions' && typeof segs[n - 2] === 'number') return key === 'holder' ? HOLDER : key === 'additionalHolders' ? HOLDER_MANY : null;
   if (top === 'events' && (n === 3 ? typeof segs[1] === 'number' : n === 4 && typeof segs[1] === 'string' && typeof segs[2] === 'number')) return EVENT_MANY[key] || null;
   return null;
 }

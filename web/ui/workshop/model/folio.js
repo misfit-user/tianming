@@ -1,7 +1,7 @@
 // 剧本工坊 · 改动折子：把国师草稿相对当前剧本的改动（AuthoringAgent.computeDiff 的结果）
 // 按条目归组、配中文字段名，供逐条取舍；另有应用前的集合整形。
 import { parse } from './path.js';
-import { topTitle, fieldLabel, contextOf, entityTitle, entityNoun, chapterOf } from './catalog.js';
+import { topTitle, fieldLabel, contextOf, contextAt, entityTitle, entityNoun, chapterOf } from './catalog.js';
 
 const obj = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 
@@ -106,11 +106,19 @@ export function preview(v, max = 140) {
   return (typeof name === 'string' && name ? '「' + name + '」' : '') + n + ' 个字段';
 }
 
-// 一条路径在组内的字段名链：career › 第3项 › 头衔
-function labelChain(segs, from, context) {
+// 一条路径在组内的字段名链：仕途履历 › 第3项 › 头衔。每一节照它所在的那一类称呼（一方势力自己的官署树称「本方官署」，往下按官制）；
+// 列里的一项有名字的称名字（本方官署 › 魏博节度使府 › 职位 › 魏博节度使 › 简述），找不到名字的称第几项
+function labelChain(segs, from, fallback, before, after) {
   const rest = segs.slice(from);
   if (!rest.length) return '整条';
-  return rest.map((s) => fieldLabel(s, context) || String(s)).join(' › ');
+  return rest.map((s, j) => {
+    const upto = segs.slice(0, from + j + 1);
+    if (typeof s === 'number') {
+      const item = at(after, upto) ?? at(before, upto);
+      if (obj(item)) return entityTitle('', item, s);
+    }
+    return fieldLabel(s, contextAt(upto, fallback)) || String(s);
+  }).join(' › ');
 }
 
 // diffs：[{ path, type, before, after, __idx? }]；before / after：两份剧本
@@ -136,7 +144,7 @@ export function groupDiffs(diffs, before, after) {
     }
     const g = groups.get(gk);
     const idx = d.__idx != null ? d.__idx : i;
-    g.rows.push({ idx, path: d.path, type: d.type, label: labelChain(segs, key.length, contextOf(g.top)), before: d.before, after: d.after });
+    g.rows.push({ idx, path: d.path, type: d.type, label: labelChain(segs, key.length, contextOf(g.top), before, after), before: d.before, after: d.after });
     if (segs.length === key.length) g.status = d.type;
   });
   return Array.from(groups.values());

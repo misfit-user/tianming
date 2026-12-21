@@ -2,7 +2,7 @@
 // 九章的顶层键与 web/scripts/editor-reset-inventory.js 的 RESET_BLUEPRINT_MODULES 同一份分法（冒烟测试逐键对照）；
 // 剧本里出现、却不在九章里的键一律归「杂项」，不藏。
 import { FIELD_NOTES, CHARACTER_NEST, FACTION, GENERIC, EVENT, FISCAL, CORRUPTION, ECONOMY,
-  GAME_SETTINGS, PLAYER_INFO, MILITARY, TROOP, GOVERNMENT, VARIABLE, ADMIN_DIVISION, SPECIALIST, TRAITS, WUCHANG, VALUES } from './labels.js';
+  GAME_SETTINGS, PLAYER_INFO, MILITARY, TROOP, GOVERNMENT, OFFICE, VARIABLE, ADMIN_DIVISION, SPECIALIST, TRAITS, WUCHANG, VALUES } from './labels.js';
 import { FIELD_SURFACES } from '../../adapter/workshop-fields.js';
 import { parse } from './path.js';
 
@@ -123,7 +123,7 @@ const CONTEXT_BY_TOP = {
   characters: 'character', factions: 'faction', events: 'event', rigidHistoryEvents: 'event',
   variables: 'variable', adminHierarchy: 'admin', fiscalConfig: 'fiscal', economyConfig: 'economy',
   gameSettings: 'gameSettings', playerInfo: 'playerInfo', military: 'military', government: 'government',
-  corruption: 'corruption'
+  corruption: 'corruption', officeTree: 'office'
 };
 const BOOKS = {
   character: [SPECIALIST, CHARACTER_NEST, PLAYER_INFO],
@@ -137,11 +137,19 @@ const BOOKS = {
   playerInfo: [PLAYER_INFO],
   military: [MILITARY, TROOP],
   government: [GOVERNMENT],
-  corruption: [CORRUPTION]
+  corruption: [CORRUPTION],
+  office: [OFFICE]
 };
 
 export function contextOf(topKey) {
   return CONTEXT_BY_TOP[topKey] || null;
+}
+
+// 一条路径上的字段按哪一类称呼：过了官署树（顶层的，或某一方势力自己的 officeTree）就按官制，否则按顶层键
+export function contextAt(path, fallback) {
+  const segs = parse(path);
+  for (let i = 0; i < segs.length - 1; i++) if (segs[i] === 'officeTree') return 'office';
+  return fallback !== undefined ? fallback : contextOf(segs[0]);
 }
 
 // 某语境下一个键的中文名；查不到返回 ''（界面另显原键）
@@ -356,7 +364,7 @@ export function pathLabel(sc, path) {
   const segs = parse(path);
   if (!segs.length) return '整卷';
   const top = segs[0];
-  const ctx = contextOf(top);
+  let ctx = contextOf(top);
   let out = topTitle(top);
   let node = sc ? sc[top] : undefined;
   for (let i = 1; i < segs.length; i++) {
@@ -370,6 +378,7 @@ export function pathLabel(sc, path) {
     if (top === 'adminHierarchy' && i === 1) { out += ' · ' + (str(node && node.factionName) || s); continue; }
     if (top === 'variables' && i === 1 && VARIABLE_KIND[s]) { out += ' · ' + VARIABLE_KIND[s]; continue; }
     out += ' · ' + (fieldLabel(s, ctx) || s);
+    if (s === 'officeTree') ctx = 'office';   // 一方势力自己的官署树：往下按官制称呼
   }
   return out;
 }

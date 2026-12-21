@@ -288,7 +288,8 @@ export const FACTION = Object.freeze({
   sourceRefs: "史料出处",
   isSupplement: "补充条目",
   sid: "剧本ID",
-  id: "编号"
+  id: "编号",
+  officeTree: "本方官署"   // 新加：一方势力自己的官署树（晚唐各方都有），字段名见下面的 OFFICE
 });
 
 // 通用键名（未知对象的字段）
@@ -753,6 +754,93 @@ export const GOVERNMENT = Object.freeze({
   selectionSystem: "选才制度",
   promotionSystem: "升迁制度",
   historicalReference: "史实参照"
+});
+
+// 官制：官署树（顶层的 officeTree，或某一方势力自己的 officeTree）。官署一层层套着（subs），职位挂在官署上（positions），
+// 职位里的俸、公库、权限各是一小块。这一本是新加的，不从旧工坊抽：名目先照游戏里的叫法——官制屏的「额 / 缺 / 按制不除」
+// （ui/screens/offices.js）、权力图的权限与专项权限（tm-office-powermap.js）、方志的「掌藏记」（ui/adapter/fangzhi.js）、
+// 钱粮账的「收掌 / 承办支给 / 监临核议」（tm-char-economy-ui.js）；游戏里没叫法的照旧工坊的官制表单
+// （editor-government.js、editor-office-deep.js），换成朝代中立的词（钱、粮、布帛；权力图的「票拟」这里作「草拟」）
+export const OFFICE = Object.freeze({
+  officeTree: "官署",
+  positions: "职位",
+  subs: "下属官署",
+  desc: "简述",
+  description: "说明",
+  functions: "职能",
+  custodyNote: "掌藏记",
+  faction: "所属势力",
+  factionId: "所属势力编号",
+  ownerFactionId: "归属势力编号",
+  rankLevel: "品级数",
+  holder: "任职者",
+  holderId: "任职者编号",
+  additionalHolders: "另几位任职者",
+  additionalHolderIds: "另几位任职者编号",
+  actualHolders: "在任者",
+  establishedCount: "员额",
+  headCount: "员额（旧写法）",
+  vacancyCount: "缺员",
+  actualCount: "实有人数",
+  vacantByRule: "按制不除",
+  occupancyStatus: "在任状态",
+  unrecordedCount: "姓名未详的在任者",
+  occupancyNote: "在任说明",
+  authority: "权限",
+  succession: "继任方式",
+  salary: "月俸",
+  perPersonSalary: "俸禄",
+  monthlyPay: "月俸细目",
+  salaryKind: "月俸发什么",
+  salaryUnit: "俸禄单位",
+  salaryHeadcount: "发俸人数",
+  salaryPriority: "兼职取俸次序",
+  salaryStacking: "兼俸",
+  fiscalFunding: "俸从何出",
+  regionId: "所在区划编号",
+  bindingHint: "职类",
+  publicTreasuryInit: "公库初值",
+  treasuryBinding: "公库经手",
+  role: "经手之职",
+  accountRefs: "经手的库",
+  money: "钱",
+  grain: "粮",
+  cloth: "布帛",
+  quotaMoney: "年额·钱",
+  quotaGrain: "年额·粮",
+  quotaCloth: "年额·布帛",
+  privateIncome: "俸外所得",
+  legalSalary: "法定俸",
+  bonusType: "常例名目",
+  bonusNote: "常例说明",
+  illicitRisk: "贪腐风险",
+  powers: "专项权限",
+  taxCollect: "征税",
+  militaryCommand: "调兵",
+  appointment: "辟署",
+  impeach: "弹劾",
+  supervise: "监察",
+  yinBu: "荐荫",
+  judicial: "刑狱",
+  works: "营造",
+  drafting: "草拟",
+  diplomacy: "外交谈判",       // tm-power-lines.js：旧键 diplomacy 算外交一线的「谈判」，treatySign 算「署名」加「定夺」
+  treatySign: "缔约定夺",
+  govern: "治理",
+  treasurySpend: "调拨公库",
+  authoritySource: "权限依据",
+  authorityScope: "权限所及",
+  positionIds: "所及职位编号",
+  departmentIds: "所及官署编号",
+  armyIds: "所及部队编号",
+  organizationIds: "所及势力编号",
+  treatyTypes: "可缔之约",
+  signLevel: "署名分级",
+  allowUnbudgetedInternalTransfer: "无年额也许调拨",
+  authorityFactionId: "授权势力编号",
+  partyStandingWeight: "党派声势分量",
+  powerMinisterEligible: "可为权臣",
+  historicalRecord: "史料出处"
 });
 
 // 变量

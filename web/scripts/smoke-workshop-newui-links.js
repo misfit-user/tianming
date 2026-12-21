@@ -125,6 +125,8 @@ function eachPosition(tree, fn, segs = ['officeTree']) {
     // ---- 哪些格是关联 ----
     check(L.linkOf(['officeTree', 0, 'subs', 1, 'positions', 2, 'holder']).idKey === 'holderId' && L.linkOf(['officeTree', 0, 'positions', 2, 'additionalHolders']).multi,
       '套在下级官署里的任职者也认得；兼任的几位是成串的');
+    check(L.linkOf(['factions', 3, 'officeTree', 0, 'subs', 1, 'positions', 2, 'holder']).idKey === 'holderId' && !L.linkOf(['factions', 3, 'officeTree', 0, 'holder'])
+      && !L.linkOf(['factions', 'x', 'officeTree', 0, 'positions', 2, 'holder']), '一方势力自己官署里的任职者也是关联；官署本身的、路径不成形的不是');
     check(L.linkOf(['events', 'historical', 2, 'linkedChars']).multi && L.linkOf(['events', 2, 'linkedFactions']).kind === 'faction', '事件分桶不分桶，牵涉的人与势力都是成串的关联');
     check(!L.linkOf(['characters', 0, 'career', 0, 'title']) && !L.linkOf(['characters', 'faction']) && !L.linkOf(['playerInfo', 'characterName']), '更深的、不是条目里的、玩家档案（总览里换主角）都不当关联');
     check(L.linkOf(['characters', 0, 'faction']).strict && !L.linkOf(['characters', 0, 'father']).strict && !L.linkOf(['characters', 0, 'party']).strict,
@@ -137,18 +139,24 @@ function eachPosition(tree, fn, segs = ['officeTree']) {
       const sc = JSON.parse(fs.readFileSync(path.join(ROOT, 'scenarios', file), 'utf8'));
       const chars = sc.characters;
 
-      // 任职者：我们说认得的，运行时认的正是这一位；说认不得的，运行时也认不得（同一种认不得）
+      // 任职者：我们说认得的，运行时认的正是这一位；说认不得的，运行时也认不得（同一种认不得）。
+      // 顶层的官署树之外，各方势力自己的官署树（factions.2.officeTree…）也一样认
       const holderSame = { ok: 'resolved', badId: 'invalid-id', missing: 'unrecorded', ambiguous: 'ambiguous' };
       const bad = [];
-      let n = 0;
-      eachPosition(sc.officeTree, (p, segs) => {
-        if (!p.holder && !p.holderId) return;
-        n++;
-        const st = L.linkAt(sc, segs.concat('holder'));
-        const rt = OHS.identity({ chars }, p.holderId, p.holder);
-        if (rt.status !== holderSame[st.res.status] || (st.res.status === 'ok' && rt.char !== chars[st.res.entry.index])) bad.push(p.name + '：' + st.res.status + '/' + rt.status);
-      });
-      check(n > 0 && !bad.length, tag + '：' + n + ' 个有任职者的职位，认得与否都和 OfficeHolderState 一致' + (bad.length ? '；不合：' + bad.slice(0, 5).join('，') : ''));
+      let n = 0, nFac = 0;
+      const trees = [[sc.officeTree, ['officeTree']]].concat((sc.factions || []).map((f, i) => [f && f.officeTree, ['factions', i, 'officeTree']]));
+      for (const [tree, base] of trees) {
+        eachPosition(tree, (p, segs) => {
+          if (!p.holder && !p.holderId) return;
+          n++;
+          if (base[0] === 'factions') nFac++;
+          const st = L.linkAt(sc, segs.concat('holder'));
+          const rt = OHS.identity({ chars }, p.holderId, p.holder);
+          if (!st) { bad.push(p.name + '：不当关联'); return; }
+          if (rt.status !== holderSame[st.res.status] || (st.res.status === 'ok' && rt.char !== chars[st.res.entry.index])) bad.push(p.name + '：' + st.res.status + '/' + rt.status);
+        }, base);
+      }
+      check(n > 0 && nFac > 0 && !bad.length, tag + '：' + n + ' 个有任职者的职位（各方势力自己官署里的 ' + nFac + ' 个），认得与否都和 OfficeHolderState 一致' + (bad.length ? '；不合：' + bad.slice(0, 5).join('，') : ''));
 
       // 统帅
       const troops = (sc.military && sc.military.initialTroops) || [];

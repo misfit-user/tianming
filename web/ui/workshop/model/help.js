@@ -18,11 +18,29 @@ export function slotOf(segs) {
   if (!n || typeof key !== 'string') return null;
   if (n === 1) return { kind: 'top', key };
   const top = segs[0];
+  if (top === 'officeTree') return officeSlot(segs, 0);
+  if (top === 'factions' && typeof segs[1] === 'number' && segs[2] === 'officeTree' && n > 3) return officeSlot(segs, 2);
   if (n === 2 && BLOCK[top]) return { kind: BLOCK[top], key };
   const kind = ENTRY[top];
   if (!kind) return null;
   if (n === 3 && typeof segs[1] === 'number') return { kind, key };
   if (n === 4 && typeof segs[1] === 'string' && typeof segs[2] === 'number') return { kind, key };
+  return null;
+}
+
+// 官署树（顶层的，或某一方势力自己的；at 是 officeTree 那一节）：官署一层层套着（subs），职位挂在官署上（positions），
+// 职位里的公库、俸、私入、权限、公库经手各是一小块
+const OFFICE_PARTS = Object.freeze({ publicTreasuryInit: 'officeFund', monthlyPay: 'officeFund', privateIncome: 'officePrivate', powers: 'officePowers', treasuryBinding: 'officeBinding' });
+function officeSlot(segs, at) {
+  const n = segs.length, key = segs[n - 1];
+  let i = at + 1;
+  if (typeof segs[i] !== 'number') return null;
+  i++;
+  while (segs[i] === 'subs' && typeof segs[i + 1] === 'number' && i + 2 < n) i += 2;
+  if (i === n - 1) return { kind: 'officeNode', key };
+  if (segs[i] !== 'positions' || typeof segs[i + 1] !== 'number') return null;
+  if (i + 2 === n - 1) return { kind: 'officePos', key };
+  if (i + 3 === n - 1 && OFFICE_PARTS[segs[i + 2]]) return { kind: OFFICE_PARTS[segs[i + 2]], key };
   return null;
 }
 
@@ -60,6 +78,47 @@ const NOTES = Object.freeze({
     factionName: '主角一方的名字',
     playerRole: '玩家身份：回合推演按它写主角的身份',                            // tm-endturn-prompt.js 主角·双重身份
     playerRoleCustom: '玩家身份选「自定」时，写在这里'
+  }),
+  officeNode: Object.freeze({
+    desc: '官制屏上官署名下的一段说明',                                           // ui/screens/offices.js p.of-desc
+    functions: '这一署管的几样事',
+    custodyNote: '这一署收掌库藏的说明；方志里「掌藏记」照它'                    // ui/adapter/fangzhi.js
+  }),
+  officePos: Object.freeze({
+    desc: '官制屏上指着职名时显示这一项；空着就显示「职责」',                     // ui/adapter/offices.js duties: desc || duties
+    duties: '这一职管什么；推演交代官制时先读这一项',                             // tm-office-powermap.js：先 duties 后 desc
+    rank: '写成「正三品」之类；推演按它排高下',                                   // tm-office-authority.js _rankLvl → getRankLevel(p.rank)
+    holderId: '写了编号就只认编号，名字一格只作显示',                             // tm-office-holder-state.js identity：有编号只认编号
+    establishedCount: '这一职额定几人；在岗 = 员额 − 缺员',                       // tm-office-system.js _offMigratePosition
+    vacancyCount: '员额里空着几个',
+    vacantByRule: '按当时制度不除人：空着的员额不算缺官',                         // tm-office-system.js、ui/adapter/offices.js「按制不除」
+    occupancyStatus: '「在岗而姓名未详」开局按员额满员算；「空缺」的不发俸',      // _offMigratePosition；tm-public-treasury.js payrollItems
+    unrecordedCount: '在岗而史无其名的有几人',                                    // tm-office-holder-state.js 的匿名在岗数
+    salary: '每人每月的俸，写数',                                                 // tm-fiscal-engine.js calcSalary、payrollItems 都当月俸乘人数
+    perPersonSalary: '俸禄的史料写法；「月俸」空着时才拿它当数读（写成文字读不出数）', // 两处都先读 salary，空着才读这一项；读成数不成的算 0
+    monthlyPay: '每人每月的钱、粮、布帛各几何',
+    salaryKind: '「月俸」那个数发的是钱、粮还是布帛',                             // payrollItems pay[salaryKind]；calcSalary total[salaryKind]
+    salaryPriority: '一人兼几职时，先发这个数大的那一职的俸',                      // payrollItems：同一人只取 salaryPriority 最大的一职
+    fiscalFunding: '俸从中央、地方还是内帑出；地方出的记到「所在区划编号」那一处',   // payrollItems funding、regionId；tm-fiscal-engine.js 分三处出账
+    partyStandingWeight: '任职者所属党派算声势时，这一职算几分（不写算 1）',       // tm-three-systems-ext.js
+    authority: '「决策」之位算握实权；推演认权臣时看谁握着实权',                   // tm-authority-engines.js readPowerMinisterEligibility
+    powerMinisterEligible: '写「是」：任职者可成权臣，不看权限',
+    bindingHint: '党人被罢时：地方官本人损忠诚，部司则整署震荡',                   // tm-office-runtime.js _officeApplyBindingHint
+    powers: '推演凭这几项判定任职者能否行相应的事；握调兵或辟署的，也算握实权',   // tm-office-system.js canPerformAction、tm-political-actions.js
+    rankLevel: '1 为最高，18 为最低；0 是不入品级'
+  }),
+  officePrivate: Object.freeze({
+    illicitRisk: '清要之职低，肥缺高'
+  }),
+  // 外交一线的权能照 tm-power-lines.js 的说法
+  officePowers: Object.freeze({
+    diplomacy: '收对方的书、见对方的使、递条款；谈出来的只是草约，不算本方答应',
+    treatySign: '以本方名义署外交文书，并定本方答不答应'
+  }),
+  officeBinding: Object.freeze({
+    role: '这一职对公库是收掌、承办支给，还是监临核议',                            // tm-char-economy-ui.js 的叫法
+    accountRefs: '经手哪几个库（库的编号）',
+    allowUnbudgetedInternalTransfer: '库里没定年额时，也许这一职在本方库间调拨'     // tm-public-treasury.js transfer：quota 空着时看这一项
   })
 });
 
@@ -68,12 +127,34 @@ const OPTIONS = Object.freeze({
   event: Object.freeze({ type: EVENT_KINDS }),
   // tm-utils.js 的 unitDays：日 1、周 7、月 30、季 90、年 365
   gameSettings: Object.freeze({ turnUnit: Object.freeze([['日', '日'], ['周', '周'], ['月', '月'], ['季', '季'], ['年', '年']]) }),
-  playerInfo: Object.freeze({ playerRole: Object.freeze(PLAYER_ROLES.filter(([k]) => k)) })
+  playerInfo: Object.freeze({ playerRole: Object.freeze(PLAYER_ROLES.filter(([k]) => k)) }),
+  officePos: Object.freeze({
+    // 权力图的叫法（tm-office-powermap.js AUTH_LABEL）
+    authority: Object.freeze([['decision', '决策'], ['execution', '执行'], ['advisory', '咨询'], ['supervision', '纠察']]),
+    // 旧工坊官制表单的几种
+    succession: Object.freeze([['appointment', '任命'], ['hereditary', '世袭'], ['examination', '科举'], ['military', '军功'], ['recommendation', '举荐']]),
+    // 推演只分地方（region）、部司（ministry）两类起作用；军旅、内廷照记
+    bindingHint: Object.freeze([['region', '地方'], ['ministry', '部司'], ['military', '军旅'], ['imperial', '内廷']]),
+    occupancyStatus: Object.freeze([['occupied', '有人在任'], ['unrecorded', '在岗而姓名未详'], ['vacant', '空缺']]),
+    salaryKind: Object.freeze([['money', '钱'], ['grain', '粮'], ['cloth', '布帛']]),
+    fiscalFunding: Object.freeze([['central', '中央'], ['local', '地方'], ['internal', '内帑']])
+  }),
+  officePrivate: Object.freeze({ illicitRisk: Object.freeze([['low', '低'], ['medium', '中'], ['high', '高']]) }),
+  officeBinding: Object.freeze({ role: Object.freeze([['none', '不经手'], ['custodian', '收掌'], ['disburser', '承办支给'], ['oversight', '监临核议']]) })
 });
 // 原卷里的别写：官方卷写「君主」，与 emperor 同义（总览也这么认）
-const ALIAS = Object.freeze({ playerInfo: Object.freeze({ playerRole: Object.freeze({ 君主: 'emperor' }) }) });
+// 职类的别写：推演把 local、province 与 region 一样算地方，dept、central 与 ministry 一样算部司（_officeApplyBindingHint）
+const ALIAS = Object.freeze({
+  playerInfo: Object.freeze({ playerRole: Object.freeze({ 君主: 'emperor' }) }),
+  officePos: Object.freeze({ bindingHint: Object.freeze({ local: 'region', province: 'region', dept: 'ministry', central: 'ministry' }) })
+});
 // 内核规格写品级 1–18，官方卷与内核的人物表都拿 0 记「不入品级」：0 不算超出
-const RANGES = Object.freeze({ character: Object.freeze({ rankLevel: Object.freeze([0, 18]) }), gameSettings: Object.freeze({ startMonth: Object.freeze([1, 12]) }) });
+const RANGES = Object.freeze({
+  character: Object.freeze({ rankLevel: Object.freeze([0, 18]) }),
+  gameSettings: Object.freeze({ startMonth: Object.freeze([1, 12]) }),
+  officePos: Object.freeze({ rankLevel: Object.freeze([0, 18]), establishedCount: Object.freeze([0, null]), vacancyCount: Object.freeze([0, null]),
+    unrecordedCount: Object.freeze([0, null]), salaryHeadcount: Object.freeze([0, null]), partyStandingWeight: Object.freeze([0, null]) })
+});
 
 const EMPTY = Object.freeze({ note: '', options: null, min: null, max: null, alias: null });
 const byKey = new WeakMap();

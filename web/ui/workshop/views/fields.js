@@ -3,7 +3,7 @@
 // ctx：{ doc, top（顶层键）, context（词典语境）, changed(segs)（自打开以来改过没有）, notice(text) }
 import { h } from '../../core/dom.js';
 import { format, parse } from '../model/path.js';
-import { fieldLabel, pathLabel, traitLabel, valueLabel, entityTitle, shapeOf, newEntity } from '../model/catalog.js';
+import { fieldLabel, contextAt, pathLabel, traitLabel, valueLabel, entityTitle, shapeOf, newEntity } from '../model/catalog.js';
 import { fieldHelp, choiceLabel, rangeText, outOfRange } from '../model/help.js';
 import { linkOf, linkAt, rosterOf, searchRoster, pickOps, LINK_NOUN } from '../model/links.js';
 import { proseAsks } from '../model/asks.js';
@@ -40,7 +40,7 @@ const helpOf = (segs) => fieldHelp(segs, { kernel: schema.characterFields() });
 // 一行：左名目（中文名；英文原键只在开了「原键」时显出），右落笔处，落笔处下面一行说明，尾一个删键的叉。
 // note：给了就用它（'' 即不要说明）；不给照字段查
 export function fieldRow(ctx, segs, key, value, { removable = true, label = '', note } = {}) {
-  const lab = label || fieldLabel(key, ctx.context);
+  const lab = label || fieldLabel(key, contextAt(segs, ctx.context));
   const named = !!lab && lab !== String(key);
   const help = helpOf(segs);
   const text = note === undefined ? help.note : note || '';
@@ -323,7 +323,7 @@ export function chipsEditor(ctx, segs, list, key) {
 
 // 平的小条目：一张小表
 function tableEditor(ctx, segs, list, keys) {
-  const head = h('tr', keys.map((k) => h('th', { title: k }, fieldLabel(k, ctx.context) || k)), h('th', ''));
+  const head = h('tr', keys.map((k) => h('th', { title: k }, fieldLabel(k, contextAt(segs.concat(0, k), ctx.context)) || k)), h('th', ''));
   const rows = list.map((it, i) => h('tr', keys.map((k) => {
     const cell = segs.concat(i, k);
     const v = it[k];
@@ -426,7 +426,7 @@ export function addFieldControl(ctx, segs, obj, { suggest = [], sample = null } 
   const open = () => {
     const input = h('input.ws-in', { placeholder: '键名（英文）', list: cands.length ? listId : null, spellcheck: 'false', style: { width: '14rem' },
       onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } if (e.key === 'Escape') { e.stopPropagation(); reset(); } } });
-    const dl = cands.length ? h('datalist', { id: listId }, cands.map((k) => h('option', { value: k }, fieldLabel(k, ctx.context) || k))) : null;
+    const dl = cands.length ? h('datalist', { id: listId }, cands.map((k) => h('option', { value: k }, fieldLabel(k, contextAt(segs.concat(k), ctx.context)) || k))) : null;
     const go = () => {
       const k = input.value.trim();
       if (!k) return reset();

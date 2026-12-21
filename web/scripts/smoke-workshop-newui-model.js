@@ -214,6 +214,16 @@ const readScenario = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, 'scena
     const gGov = groups.find((g) => g.key === 'government');
     check(gGov && !gGov.entity && gGov.rows[0].label === '政体名', '配置类按顶层键归组，字段名：政体名');
     check(groups.reduce((n, g) => n + g.rows.length, 0) === diffs.length, '每条改动都在折子里');
+    // 一方势力自己官署树里的改动：字段名链照官制称呼，官署、职位称名字（不是「第1项」）
+    const fi = tang.factions.findIndex((f) => f && Array.isArray(f.officeTree) && f.officeTree[0] && Array.isArray(f.officeTree[0].positions) && f.officeTree[0].positions.length);
+    const tDraft = AA.makeDraft(tang);
+    tDraft.factions[fi].officeTree[0].positions[0].desc = '改过的简述';
+    tDraft.factions[fi].officeTree[0].positions[0].monthlyPay = { money: 9, grain: 1, cloth: 0 };
+    const tGroup = folio.groupDiffs(AA.computeDiff(tang, tDraft), tang, tDraft).find((g) => g.key === 'factions.' + fi);
+    const dept = tang.factions[fi].officeTree[0], seat = dept.positions[0];
+    const want = '本方官署 › ' + dept.name + ' › 职位 › ' + seat.name + ' › ';
+    check(tGroup && tGroup.rows.length >= 2 && tGroup.rows.every((r) => r.label.startsWith(want) && !/[a-z]{3,}|第\d+项/i.test(r.label)) && tGroup.rows.some((r) => r.label === want + '简述'),
+      '一方势力官署里的改动，字段名链：' + (tGroup ? tGroup.rows.map((r) => r.label).join('；') : '（没归到那一方）'));
     const live = AA.applySelectedDiffs(base, draft, diffs, (d) => d.path !== 'government.name');
     check(live.government.name === base.government.name && live.characters[5].loyalty === 1, '取舍：舍掉的那条不落（真内核 applySelectedDiffs）');
 

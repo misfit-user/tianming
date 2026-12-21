@@ -1,0 +1,317 @@
+#!/usr/bin/env node
+// scripts/smoke-referee-settings-ui.js — 新裁判线设置页开关与本局心得删除 UI（新旧双界面行为回归）
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { pathToFileURL } = require('node:url');
+
+const WEB = path.resolve(__dirname, '..');
+
+let passed = 0;
+async function test(name, fn) {
+  await fn();
+  passed++;
+  console.log('PASS ' + name);
+}
+
+class MiniNode {
+  constructor(tag) {
+    this.tagName = String(tag || 'div').toUpperCase();
+    this.className = '';
+    this.children = [];
+    this.dataset = {};
+    this.attrs = {};
+    this.style = { setProperty(k, v) { this[k] = v; } };
+    this.listeners = {};
+    this.value = '';
+    this.checked = false;
+    this.disabled = false;
+    this.hidden = false;
+    this.parentNode = null;
+    this.classList = {
+      add: (...cs) => { const s = new Set((this.className || '').split(/\s+/).filter(Boolean)); cs.forEach((c) => s.add(c)); this.className = [...s].join(' '); },
+      remove: (...cs) => { const s = new Set((this.className || '').split(/\s+/).filter(Boolean)); cs.forEach((c) => s.delete(c)); this.className = [...s].join(' '); },
+      toggle: (c, f) => { const s = new Set((this.className || '').split(/\s+/).filter(Boolean)); const n = f === undefined ? !s.has(c) : !!f; if (n) s.add(c); else s.delete(c); this.className = [...s].join(' '); return n; },
+      contains: (c) => (this.className || '').split(/\s+/).includes(c)
+    };
+  }
+  append(...kids) {
+    for (const k of kids) {
+      if (k == null || k === false) continue;
+      if (typeof k !== 'string') k.parentNode = this;
+      this.children.push(k);
+    }
+  }
+  replaceChildren(...kids) { this.children = []; this.append(...kids); }
+  setAttribute(k, v) { this.attrs[k] = String(v); }
+  getAttribute(k) { return Object.prototype.hasOwnProperty.call(this.attrs, k) ? this.attrs[k] : null; }
+  addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+  removeEventListener(type, fn) { if (this.listeners[type]) this.listeners[type] = this.listeners[type].filter((x) => x !== fn); }
+  dispatch(type, ev = {}) { (this.listeners[type] || []).forEach((fn) => fn(Object.assign({ target: this, preventDefault() {}, stopPropagation() {} }, ev))); }
+  click() { this.dispatch('click'); }
+  focus() {}
+  getBoundingClientRect() { return { top: 0, left: 0, width: 600, height: 400, right: 600, bottom: 400 }; }
+  scrollTo() {}
+  remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((x) => x !== this); this.parentNode = null; }
+  closest() { return null; }
+  set textContent(t) { this.children = [String(t)]; }
+  get textContent() { return this.children.map((c) => typeof c === 'string' ? c : c.textContent).join(''); }
+  _matches(sel) {
+    const attrRe = /\[([^=\]]+)(?:=["']?([^"'\]]+)["']?)?\]/g;
+    let rest = sel.trim(), m;
+    while ((m = attrRe.exec(sel)) !== null) {
+      const k = m[1], v = m[2];
+      let actual;
+      if (k.startsWith('data-')) {
+        const camel = k.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+        actual = this.dataset[camel];
+      } else actual = this.getAttribute(k);
+      if (v === undefined ? actual == null : String(actual) !== v) return false;
+      rest = rest.replace(m[0], '');
+    }
+    const segs = rest.split('.');
+    if (segs[0] && this.tagName !== segs[0].toUpperCase()) return false;
+    for (let i = 1; i < segs.length; i++) if (segs[i] && !this.classList.contains(segs[i])) return false;
+    return true;
+  }
+  querySelectorAll(sel) {
+    const chain = sel.trim().split(/\s+/);
+    if (chain.length > 1) {
+      let roots = [this];
+      for (const part of chain) {
+        const next = [];
+        for (const r of roots) next.push(...r.querySelectorAll(part));
+        roots = next;
+      }
+      return [...new Set(roots)];
+    }
+    const out = [];
+    const walk = (node) => {
+      if (typeof node === 'string') return;
+      for (const ch of node.children) {
+        if (typeof ch === 'string') continue;
+        if (ch._matches(sel)) out.push(ch);
+        walk(ch);
+      }
+    };
+    walk(this);
+    return out;
+  }
+  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+}
+
+function bootLegacyRuntime() {
+  const toasts = [];
+  let saveCalls = 0;
+  const domById = {};
+  const ctx = {
+    console: { log() {}, warn() {}, error() {} },
+    Number, Math, Array, Object, String, RegExp, Date, Error, Promise, Map, Set, WeakMap, JSON, parseInt, parseFloat, isFinite, isNaN,
+    setTimeout() {}, clearTimeout() {},
+    document: {
+      getElementById(id) { return domById[id] || null; }
+    },
+    localStorage: { _m: {}, getItem(k) { return this._m[k] ?? null; }, setItem(k, v) { this._m[k] = String(v); }, removeItem(k) { delete this._m[k]; } },
+    P: { conf: {}, ai: {} },
+    GM: { running: true, turn: 4, _refereeInsights: [] },
+    TM: {},
+    escHtml: (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'),
+    saveP() { saveCalls++; },
+    toast(msg) { toasts.push(String(msg)); }
+  };
+  ctx.window = ctx;
+  ctx.globalThis = ctx;
+  vm.createContext(ctx);
+  for (const rel of ['tm-endturn-mode-contract.js', 'tm-referee-prompt.js', 'tm-referee-harness.js', 'tm-player-settings.js']) {
+    vm.runInContext(fs.readFileSync(path.join(WEB, rel), 'utf8'), ctx, { filename: rel });
+  }
+  return { ctx, toasts, domById, getSaveCalls: () => saveCalls };
+}
+
+async function main() {
+  await test('1. 旧界面设置页：新裁判开关默认关、切换持久化、上限校验与本局心得逐条删除/清空', async () => {
+    const { ctx, toasts, domById, getSaveCalls } = bootLegacyRuntime();
+    assert.equal(ctx.TM.Referee.Harness.isEnabled(ctx.P), false, 'referee mode must default OFF');
+    assert.equal(ctx.TM.Endturn.ModeContract.selectedMode(ctx.P), 'llm');
+
+    // Toggle ON -> persists & switches mode contract
+    ctx._toggleRefereeModeEnabled(true);
+    assert.equal(ctx.P.conf.refereeModeEnabled, true);
+    assert.equal(ctx.TM.Endturn.ModeContract.selectedMode(ctx.P), 'referee');
+    assert.ok(getSaveCalls() >= 1);
+
+    // Toggle OFF -> restores LLM
+    ctx._toggleRefereeModeEnabled(false);
+    assert.equal(ctx.P.conf.refereeModeEnabled, false);
+    assert.equal(ctx.TM.Endturn.ModeContract.selectedMode(ctx.P), 'llm');
+
+    // Caps clamp cleanly
+    ctx._setRefereeInsightCap(2500);
+    assert.equal(ctx.P.conf.refereeInsightCap, 1000);
+    ctx._setRefereeMeasureCap(999);
+    assert.equal(ctx.P.conf.refereeMeasureCap, 500);
+    ctx._setRefereeInsightCap(120);
+    assert.equal(ctx.P.conf.refereeInsightCap, 120);
+
+    // Add 2 insights via Prompt API
+    const a1 = ctx.TM.Referee.Prompt.addInsight(ctx.GM, ctx.P, {
+      name: '边饷折损门道',
+      when: '拨付边军粮饷时',
+      body: '长途转运损耗须按实距与吏治双扣。',
+      sources: ['T3:r1']
+    });
+    const a2 = ctx.TM.Referee.Prompt.addInsight(ctx.GM, ctx.P, {
+      name: '河防抢修先看库',
+      when: '汛期河工请款时',
+      body: '先查工部与州府专账，不足再议调拨。',
+      sources: ['T4:r2']
+    });
+    assert.ok(a1.ok && a2.ok);
+    assert.equal(ctx.GM._refereeInsights.length, 2);
+
+    const box = { innerHTML: '' };
+    domById['s-referee-insights-box'] = box;
+    box.innerHTML = ctx._renderRefereeInsightsHtml();
+    assert.match(box.innerHTML, /2 \/ 120 条/);
+    assert.match(box.innerHTML, /边饷折损门道/);
+    assert.match(box.innerHTML, /河防抢修先看库/);
+    assert.match(box.innerHTML, /s-referee-insights-clear/);
+
+    // Delete single insight -> DOM refreshes in place, other insight remains
+    const del1 = ctx._deleteRefereeInsight(a1.insight.id);
+    assert.equal(del1.ok, true);
+    assert.equal(del1.remaining, 1);
+    assert.equal(ctx.GM._refereeInsights.length, 1);
+    assert.doesNotMatch(box.innerHTML, /边饷折损门道/);
+    assert.match(box.innerHTML, /河防抢修先看库/);
+    assert.match(box.innerHTML, /1 \/ 120 条/);
+
+    // Clear all -> DOM refreshes to empty hint
+    const cleared = ctx._clearRefereeInsights();
+    assert.equal(cleared, 1);
+    assert.equal(ctx.GM._refereeInsights.length, 0);
+    assert.match(box.innerHTML, /0 \/ 120 条/);
+    assert.match(box.innerHTML, /尚无裁判心得/);
+    assert.ok(toasts.some((t) => t.includes('已清空本局裁判心得')));
+  });
+
+  await test('2. 新界面典章设置：玩法页展示新裁判开关、上限与本局心得列表，点击删除与清空即时同步', async () => {
+    const { ctx } = bootLegacyRuntime();
+    const a1 = ctx.TM.Referee.Prompt.addInsight(ctx.GM, ctx.P, {
+      name: '赈灾实拨核验',
+      when: '灾荒开仓放粮时',
+      body: '只按有实拨回执的条目计入已办。',
+      sources: ['T4:r3']
+    });
+    const a2 = ctx.TM.Referee.Prompt.addInsight(ctx.GM, ctx.P, {
+      name: '同名官职按号查',
+      when: '朝中出现同名官员时',
+      body: '任免与传书一律传稳定人物编号。',
+      sources: ['T4:r5']
+    });
+    assert.ok(a1.ok && a2.ok);
+
+    const head = new MiniNode('head');
+    const body = new MiniNode('body');
+    const doc = {
+      head, body,
+      createElement: (tag) => new MiniNode(tag),
+      getElementById: () => null,
+      querySelector: (sel) => body.querySelector(sel),
+      querySelectorAll: (sel) => body.querySelectorAll(sel)
+    };
+    const prevWin = global.window;
+    const prevDoc = global.document;
+    const prevNode = global.Node;
+    const prevLS = global.localStorage;
+    const prevSetTimeout = global.setTimeout;
+    const prevRAF = global.requestAnimationFrame;
+    const prevGCS = global.getComputedStyle;
+
+    global.Node = MiniNode;
+    global.document = doc;
+    global.localStorage = ctx.localStorage;
+    global.setTimeout = () => 0;
+    global.requestAnimationFrame = () => 0;
+    global.getComputedStyle = () => ({ transitionDuration: '0s', getPropertyValue: () => '' });
+    ctx.addEventListener = () => {};
+    ctx.removeEventListener = () => {};
+    ctx.document = doc;
+    ctx.matchMedia = () => ({ matches: false });
+    ctx.navigator = { userAgent: 'node' };
+    global.window = ctx;
+
+    try {
+      const cfgMod = await import(pathToFileURL(path.join(WEB, 'ui', 'adapter', 'config.js')).href);
+      // Verify adapter state & rehearsal guard
+      assert.equal(cfgMod.referee().enabled, false);
+      assert.equal(cfgMod.referee().insights.length, 2);
+
+      // Mount actual New UI settings screen on tab='play'
+      const settingsMod = await import(pathToFileURL(path.join(WEB, 'ui', 'screens', 'settings.js')).href);
+      const j = settingsMod.openSettings({ tab: 'play' });
+
+      // Toggle referee mode ON via real checkbox in DOM
+      const modeInput = body.querySelector('[data-referee-mode-toggle="1"] input');
+      assert.ok(modeInput, 'New UI play tab must render referee mode toggle');
+      assert.equal(modeInput.checked, false, 'toggle starts unchecked by default');
+      modeInput.checked = true;
+      modeInput.dispatch('change');
+      assert.equal(ctx.P.conf.refereeModeEnabled, true);
+      assert.equal(cfgMod.referee().enabled, true);
+
+      // Verify both insights rendered
+      let items = body.querySelectorAll('[data-referee-insight-id]');
+      assert.equal(items.length, 2, 'both insights rendered in New UI settings');
+
+      // Click single delete button on a1
+      const delBtn = body.querySelector(`[data-delete-referee-insight="${a1.insight.id}"]`);
+      assert.ok(delBtn, 'delete button rendered for insight 1');
+      delBtn.click();
+      items = body.querySelectorAll('[data-referee-insight-id]');
+      assert.equal(items.length, 1, 'insight 1 removed from DOM immediately');
+      assert.equal(items[0].dataset.refereeInsightId, a2.insight.id);
+      assert.equal(ctx.GM._refereeInsights.length, 1);
+
+      // Click clear-all button
+      const clearBtn = body.querySelector('[data-referee-insights-clear="1"]');
+      assert.ok(clearBtn, 'clear-all button rendered when insights exist');
+      clearBtn.click();
+      items = body.querySelectorAll('[data-referee-insight-id]');
+      assert.equal(items.length, 0, 'all insights cleared from DOM');
+      assert.equal(ctx.GM._refereeInsights.length, 0);
+
+      // Turn referee mode back OFF
+      const modeInput2 = body.querySelector('[data-referee-mode-toggle="1"] input');
+      modeInput2.checked = false;
+      modeInput2.dispatch('change');
+      assert.equal(ctx.P.conf.refereeModeEnabled, false);
+
+      // Verify offline rehearsal isolation blocks toggling
+      ctx.TM.RefereeRehearsalStorage = { name: 'rehearsal-slot' };
+      const blocked = cfgMod.setRefereeEnabled(true);
+      assert.equal(blocked.ok, false, 'offline rehearsal cannot mutate normal referee toggle');
+      assert.equal(ctx.P.conf.refereeModeEnabled, false);
+      delete ctx.TM.RefereeRehearsalStorage;
+      if (j && typeof j.close === 'function') j.close();
+    } finally {
+      global.window = prevWin;
+      global.document = prevDoc;
+      global.Node = prevNode;
+      global.localStorage = prevLS;
+      global.setTimeout = prevSetTimeout;
+      global.requestAnimationFrame = prevRAF;
+      global.getComputedStyle = prevGCS;
+    }
+  });
+
+  console.log(`\n[smoke-referee-settings-ui] PASS ${passed} suites`);
+}
+
+main().catch((err) => {
+  console.error(err && err.stack || err);
+  process.exitCode = 1;
+});

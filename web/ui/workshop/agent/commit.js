@@ -63,7 +63,7 @@ export function mergeEffects(pending, incoming) {
 }
 
 // 折子上一条怎么称：记忆分四类（内核 saveMemory 的 type；不认得的内核按 project 存）
-const MEMORY_KIND = { user: '你的偏好', feedback: '你的反馈', project: '未尽之事', reference: '资料指引' };
+export const MEMORY_KIND = { user: '你的偏好', feedback: '你的反馈', project: '未尽之事', reference: '资料指引' };
 export function effectRows(effects) {
   return (effects || []).map((f) => {
     const x = (f && f.input) || {};

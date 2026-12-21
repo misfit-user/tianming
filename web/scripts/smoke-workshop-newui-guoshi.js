@@ -5,7 +5,8 @@
 //   草稿添了重名人物 → 折子的结论就报「会拦住落笔」（不靠国师交回的校验报告），全取落笔被拦，去掉那条就能落；
 //   草稿往人物列里混进 JSON 字串 → 落笔时解析回条目，整键换进工作本；
 //   一轮里 saveMemory / saveSkill 只暂存（席上原先没收这一批，落笔也不存）：并起来同名不重复，
-//   落笔后只存取了的那几条，一条不成形整批不存、本机原样。
+//   落笔后只存取了的那几条，一条不成形整批不存、本机原样；
+//   「国师记着的」：技能分清内置、能力包、存下的（只有存下的删得掉），记忆删得掉，存下的约定下一轮就进了系统提示。
 // 模块是 ES 模块：拷进临时目录（目录标成 ES 模块）再 import；内核桥按浏览器写（window.TM），这里把 window 指向全局。
 'use strict';
 const fs = require('fs');
@@ -154,6 +155,22 @@ const BASE = {
     const memBefore = store.get('tm_aa_memdir');
     const bad = landEffects([{ id: 'x:0', type: 'memory', input: { name: 'ok-one', description: '一条好的', body: '好的' } }, { id: 'x:1', type: 'memory', input: { name: 'no-body', description: '缺正文' } }]);
     check(!bad.ok && /必填/.test(bad.error) && store.get('tm_aa_memdir') === memBefore, '一条不成形（缺正文）：整批不存，本机原样，说出缘由：' + J(bad));
+
+    // ———— 国师记着的：约定、记忆、技能 ————
+    landEffects(pending.filter((f) => f.type === 'skill'));
+    const src = (name) => { const x = agent.skillList().find((k) => k.name === name); return x ? x.source + (x.pack ? '·' + x.pack : '') : '无'; };
+    check(src('人物塑造章法') === 'builtin' && src('人物立绘生成规范') === 'pack·立绘工坊' && src('补官职') === 'mine',
+      '技能分清三处来：' + J(['人物塑造章法', '人物立绘生成规范', '补官职'].map(src)));
+    check(agent.removeSkill('人物塑造章法').ok === false && src('人物塑造章法') === 'builtin' && agent.removeSkill('补官职').ok && src('补官职') === '无',
+      '内置的删不掉，存下的删得掉');
+    check(agent.memoryList().some((m) => m.name === 'bio-length') && agent.removeMemory('bio-length').ok && !agent.memoryList().some((m) => m.name === 'bio-length'), '记忆删得掉');
+    check(agent.saveConventions('- 人名照正史写法') && agent.conventions() === '- 人名照正史写法', '约定存得下、读得回');
+    let sys = '';
+    await agent.run(agent.makeDraft(BASE), '看看', {
+      noMemoryRecall: true, maxIterations: 2,
+      caller: (conv, offered, tracked) => { sys = (tracked && tracked.system) || sys; return Promise.resolve({ toolCalls: [{ name: 'finish', input: { summary: '看过了' } }] }); }
+    });
+    check(sys.includes('人名照正史写法'), '存下的约定，下一轮国师动手时就在系统提示里');
     console.log('[smoke-workshop-newui-guoshi] PASS ' + passed + ' 项');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

@@ -6871,8 +6871,8 @@
     },
     {
       "path": "ui/adapter/workshop-agent.js",
-      "sha256": "d6e6a2d75d65c9e09d0818d98ad34f4a3c7fe110d7ceae1565e10387d4424549",
-      "size": 7639
+      "sha256": "d1059d3aa0b940c7710f213aa0157d05a6e4a3d53212fa9f592261d6efe53bda",
+      "size": 9170
     },
     {
       "path": "ui/adapter/workshop-atlas.js",
@@ -7656,8 +7656,8 @@
     },
     {
       "path": "ui/workshop/agent/commit.js",
-      "sha256": "afe25fc38b33f5aa374802f4c8b3cc9b3ff0fb0628c03a1dff0772b1bd8db8f7",
-      "size": 5130
+      "sha256": "67c97c38a127981f9baef5afd88398377a048214ce14ed29c734de6da15ffede",
+      "size": 5137
     },
     {
       "path": "ui/workshop/agent/compose.js",
@@ -7666,13 +7666,18 @@
     },
     {
       "path": "ui/workshop/agent/dock.css",
-      "sha256": "84af613d37ab7472e3601f03e571cf4bd4c280d17d6101042d6267c780a98731",
-      "size": 29027
+      "sha256": "67964fc66e6219b3863e088a39338cea26f06cdd46917ad2c2b27c0e40b2f4ea",
+      "size": 34515
     },
     {
       "path": "ui/workshop/agent/dock.js",
-      "sha256": "e64cd55e1c42a9f07b3a57523c004d12ac215b86f1dbaa05f0859c44673d65ba",
-      "size": 81478
+      "sha256": "3f12b687d043c1274d8de9cf5689698d49d54a37b91523ad7c11d6d44f0a6655",
+      "size": 92280
+    },
+    {
+      "path": "ui/workshop/agent/icons.js",
+      "sha256": "dad3e93f69032576ff791b02014d0078dfe200a1809cc8d67bd15e785ef71a0e",
+      "size": 2665
     },
     {
       "path": "ui/workshop/agent/kinds.js",

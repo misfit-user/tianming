@@ -73,6 +73,33 @@ export function commitEffects(effects) {
   return AA().commitSideEffects(effects);
 }
 
+// ---------- 国师记着的：约定、记忆、技能（都存在本机，各卷通用） ----------
+// 约定：内核每回动手都读来带上
+export function saveConventions(text) {
+  try { return AA().saveConventions(String(text == null ? '' : text)) !== false; } catch (_err) { return false; }
+}
+export function memoryList() {
+  try { return (AA().memories.list() || []).filter((m) => m && m.name); } catch (_err) { return []; }
+}
+export const removeMemory = (name) => AA().memories.remove(name);
+// 技能三处来：内置、启用的能力包、存下的（只有存下的能删）
+// → [{ name, description, whenToUse, body, source: 'builtin'|'pack'|'mine', pack }]
+export function skillList() {
+  const A = AA();
+  const builtin = new Set((A.skills.builtin || []).map((s) => s && s.name));
+  const packOf = new Map();
+  for (const p of (A.packs && A.packs.list ? A.packs.list() : []).filter((x) => x && x.enabled)) {
+    let skills = [];
+    try { skills = JSON.parse(A.packs.exportJSON(p.name) || '{}').skills || []; } catch (_err) { skills = []; }
+    for (const s of skills) if (s && s.name && !packOf.has(s.name)) packOf.set(s.name, p.name);
+  }
+  return (A.skills.list() || []).filter((s) => s && s.name).map((s) => ({
+    name: s.name, description: s.description || '', whenToUse: s.whenToUse || '', body: s.body || '',
+    source: builtin.has(s.name) ? 'builtin' : packOf.has(s.name) ? 'pack' : 'mine', pack: packOf.get(s.name) || ''
+  }));
+}
+export const removeSkill = (name) => AA().skills.remove(name);
+
 // ---------- 跑 ----------
 export const makeDraft = (scenario) => AA().makeDraft(scenario);
 

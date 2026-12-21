@@ -678,7 +678,11 @@
     var route = arr.length && typeof _ltPlayerRoute === 'function' && _ltPlayerRoute(G);
     var n = 0;
     for (var i = 0; i < arr.length; i++) {
-      if (arr[i] && arr[i]._npcInitiated && arr[i]._playerRead === false && (!route || route.readable(arr[i]) === 'in')) n++;
+      var l = arr[i];
+      if (!l) continue;
+      var dir = route ? route.readable(l) : (l._npcInitiated && l.status !== 'traveling' ? 'in' : '');
+      if (dir === 'in' && l._playerRead === false) n++;
+      else if (dir === 'out' && l.status === 'returned' && l.reply && !l._replySeen && !l._replyRead) n++;
     }
     return n;
   }
@@ -916,6 +920,16 @@
       }
       c.totalDaysWalked = (Number(c.totalDaysWalked) || 0) + 1; // arch-ok TM.Clock tracks walked days
 
+      // 1b. 按日投信（演0：先于时间线到期投递今日到期信件，不看模式都跑）
+      var courierResult = null;
+      if (TM.CourierLetters && typeof TM.CourierLetters.stepDay === 'function') {
+        try {
+          courierResult = TM.CourierLetters.stepDay(G, toDay, { silent: opts.silent === true });
+        } catch (_crErr) {
+          if (global.console && console.warn) console.warn('[TM.Clock] courier:', _crErr);
+        }
+      }
+
       // 2. 时间线今日到期（5.3 第 2 步：到达 / 带日子的账兑现与依据核验 / 期限到期 / 地方状态按日到期）
       var timelineResult = { dueCount: 0, executed: [], arrivals: [], deadlines: [], invalidated: [] };
       if (TM.Timeline && typeof TM.Timeline.advanceToDay === 'function') {
@@ -1050,6 +1064,7 @@
         fromDay: fromDay,
         toDay: postDay,
         turn: G.turn,
+        courier: courierResult,
         timeline: timelineResult,
         armiesMoved: armiesMoved,
         marchMoved: marchMoved,

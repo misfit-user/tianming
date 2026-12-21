@@ -251,8 +251,14 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
 
   // ---------- 右列 ----------
   const MARK = { traveling: '在途', delivered: '已达', replying: '回函在途', intercepted_forging: '回函在途', intercepted: '失踪', blocked: '受阻', recalled: '已追回' };
+  const PHASE_MARK = { delivered_awaiting_decision: '待覆', reply_in_transit: '回函在途', replied: '已复', no_reply: '未复' };
   function markOf(v) {
-    if (v.out) return v.replyNew ? '新回书' : v.reply ? '有回书' : MARK[v.status] || '';
+    if (v.out) {
+      if (v.replyNew) return '新回书';
+      if (v.reply) return '有回书';
+      if (v.authentic && v.phase && PHASE_MARK[v.phase]) return PHASE_MARK[v.phase];
+      return MARK[v.status] || '';
+    }
     if (v.inFlight) return '在途';
     return v.unread ? '新' : '';
   }
@@ -372,7 +378,8 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     const r = L.reach(person.name, urgPick.getValue(), modePick.getValue());
     if (!r) return '';
     const cipher = L.ciphers().find((c) => c.key === cipherPick.getValue());
-    return [`约${num(r.days)}日送达`, `回书约${num(r.back)}日可望`, person.location ? `${person.name}在${person.location}` : '', cipher && cipher.note ? `${cipher.label}：${cipher.note}` : ''].filter(Boolean).join('　·　');
+    const auth = typeof L.isAuthentic === 'function' && L.isAuthentic();
+    return [`约${num(r.days)}日送达`, auth ? '抵后待对方酌覆' : `回书约${num(r.back)}日可望`, person.location ? `${person.name}在${person.location}` : '', cipher && cipher.note ? `${cipher.label}：${cipher.note}` : ''].filter(Boolean).join('　·　');
   }
   // 拟书的几组签：在 open 时按身份档建好
   let typePick = null, urgPick = null, cipherPick = null, modePick = null, planPick = null;
@@ -439,9 +446,12 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     const plan = replyTo ? L.planChoices(replyTo) : null;
     const content = ta.value.trim() || (plan ? '谨复。' : '');
     if (!content) { toast('请写下信函内容'); ta.focus(); return; }
+    const targetIds = multi
+      ? names.map((nm) => (roster.find((c) => c.name === nm) || {}).id || '')
+      : (person && person.id ? [person.id] : undefined);
     const opts = plan
-      ? { content, targets: names, replyingTo: replyTo, planChoice: planPick.getValue() }
-      : { content, targets: names, replyingTo: replyTo || undefined, letterType: typePick.getValue(), urgency: urgPick.getValue(), cipher: cipherPick.getValue(),
+      ? { content, targets: names, targetIds, replyingTo: replyTo, planChoice: planPick.getValue() }
+      : { content, targets: names, targetIds, replyingTo: replyTo || undefined, letterType: typePick.getValue(), urgency: urgPick.getValue(), cipher: cipherPick.getValue(),
         sendMode: modePick.getValue(), agent: modePick.getValue() === 'secret_agent' ? agentSel.value : '' };
     let r;
     try { r = L.send(opts); } catch (e) { toast(e.message); return; }

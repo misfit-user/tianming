@@ -195,7 +195,11 @@ function etaOf(l) {
   return '';
 }
 const isReplyCandidate = ({l,out}) => !out && (l.status === 'returned' || l.status === 'delivered') &&
-  !!l._npcInitiated && !l._playerReplied && !l._localActivity;
+  (!!l._npcInitiated || l._courierMode === 'authentic' || !!l._courierPhase) &&
+  !l._playerReplied && !l._repliedByLetterId && !l._replyLetterId && !l._replyDeclined && !l._localActivity;
+export function isAuthentic() {
+  return !!(w.TM && w.TM.CourierLetters && typeof w.TM.CourierLetters.isAuthenticMode === 'function' && w.TM.CourierLetters.isAuthenticMode(G(), w.P, null));
+}
 function blockedReplies(rows) {
   const ledger = w.TM?.NPC?.ActionLedger;
   return ledger?.blockedPlayerOfficeLetters?.(rows.filter(isReplyCandidate).map(row => row.l));
@@ -206,13 +210,14 @@ function view({ l, out }, blocked) {
   const lost = l.status === 'intercepted' || (l.status === 'traveling' && g.turn > l.deliveryTurn + lateTurns());
   const suspects = g._letterSuspects || [];
   const replied = out && replyIn(l);
-  const received = !out && (l.status === 'returned' || l.status === 'delivered') && !!l._npcInitiated;
+  const received = !out && (l.status === 'returned' || l.status === 'delivered') && (!!l._npcInitiated || l._courierMode === 'authentic' || !!l._courierPhase);
   const canReply = isReplyCandidate({l,out}) && (blocked ? !blocked.has(l) :
     w.TM?.NPC?.ActionLedger?.playerOfficeLetterReplyable?.(l) !== false);
   const st = fn('_ltGetStatusText');
+  const courierPhase = w.TM?.CourierLetters?.phaseOf ? w.TM.CourierLetters.phaseOf(l, g) : (l._courierPhase || '');
   const showStatus = ['traveling', 'delivered', 'replying', 'blocked', 'intercepted', 'intercepted_forging', 'recalled'].includes(l.status);
   return {
-    id: l.id, out, from: l.from, to: l.to, typeKey: l.letterType || 'personal', type: typeLabel(l.letterType || 'personal'),
+    id: l.id, out, from: l.from, to: l.to, fromId: l.fromId || '', toId: l.toId || '', typeKey: l.letterType || 'personal', type: typeLabel(l.letterType || 'personal'),
     urgency: URG[l.urgency] || '驿递', cipher: l._cipher && l._cipher !== 'none' ? label('LETTER_CIPHERS', l._cipher) || '' : '',
     token: l._tokenUsed ? label('LETTER_TOKENS', l._tokenUsed) : '',
     mode: l._sendMode === 'secret_agent' ? `密使${l._agentName ? '·' + l._agentName : ''}` : l._sendMode === 'multi_courier' ? '多路' : '',
@@ -222,7 +227,8 @@ function view({ l, out }, blocked) {
     at: (out ? dayOf(l._replyDay, l.replyTurn) : dayOf(l._deliveryDay, l.deliveryTurn)) ?? dayOf(l._sentDay, l.sentTurn) ?? 0, replyNew: out && replyNew(l),
     reply: replied ? String(l.reply) : '', replyDate: replied ? dateOf(l.replyTurn || g.turn) : '',
     suspected: replied && suspects.includes(l.id), forged: !!l._forgedRevealed,
-    status: l.status || '', statusText: showStatus && st ? plain(st(l, out ? 'out' : 'in')) : '', lost,
+    status: l.status || '', phase: courierPhase, authentic: l._courierMode === 'authentic',
+    statusText: showStatus && st ? plain(st(l, out ? 'out' : 'in')) : '', lost,
     unread: !out && !inFlight && !l._playerRead, starred: !!l._starred, plan: !!l.npcPlanId, local: !!l._localActivity,
     can: {
       bypass: l.status === 'blocked' && out,

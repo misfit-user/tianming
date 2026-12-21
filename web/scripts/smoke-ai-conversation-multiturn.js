@@ -383,6 +383,12 @@ function receipt(r, contentOf) {
       if (auth === 'Bearer gemini-429') {
         return { status: 429, headers: { 'Retry-After': '0' }, json: { error: { code: 429, message: 'You exceeded your current quota, please check your plan and billing details.', status: 'RESOURCE_EXHAUSTED' } } };
       }
+      if (auth === 'Bearer rl-code-429') {
+        return { status: 429, headers: { 'Retry-After': '0' }, json: { error: { code: 'rate_limit_exceeded', message: 'Rate limit reached, this is not an insufficient_balance error.' } } };
+      }
+      if (auth === 'Bearer quota-429-not-rl') {
+        return { status: 429, headers: { 'Retry-After': '0' }, json: { error: { code: 'insufficient_quota', type: 'insufficient_quota', message: 'You exceeded your current quota; this is not a rate limit.' } } };
+      }
       return { status: 429, headers: { 'Retry-After': '0' }, json: { error: { message: 'You exceeded your current quota (balance: ¥0.01)', type: 'insufficient_quota', code: 'insufficient_quota' } } };
     });
     try {
@@ -409,8 +415,8 @@ function receipt(r, contentOf) {
       assert.match(rf.error.message, /拒绝访问（403）/);
       assert.ok(!JSON.stringify(rf).includes('model not allowed'), '普通 403 不得泄露接口原文');
 
-      // 3. callAIConversation: HTTP 429 TPM rate limit & Gemini RESOURCE_EXHAUSTED -> STILL retry when maxRetries=1 and stay 429 rate-limit!
-      for (const k429 of ['tpm-429', 'gemini-429']) {
+      // 3. callAIConversation: HTTP 429 TPM / Gemini RESOURCE_EXHAUSTED / structured rate_limit_exceeded -> STILL retry when maxRetries=1 and stay 429 rate-limit!
+      for (const k429 of ['tpm-429', 'gemini-429', 'rl-code-429']) {
         const before = hits['Bearer ' + k429] || 0;
         const ct = boot({ url: s.base + '/v1', model: 'm', key: k429 });
         const rt = await ct.callAIConversation(conversation(), { maxRetries: 1 });
@@ -421,16 +427,20 @@ function receipt(r, contentOf) {
         assert.match(rt.error.message, /429/);
       }
 
-      // 4. callAIConversation: HTTP 429 unambiguous insufficient_quota with maxRetries=1 -> fails fast (1 request, 0 retries) & redacts body!
-      const beforeQ429 = hits['Bearer quota-429'] || 0;
-      const c429q = boot({ url: s.base + '/v1', model: 'm', key: 'quota-429' });
-      const r429q = await c429q.callAIConversation(conversation(), { maxRetries: 1 });
-      assert.equal(r429q.ok, false);
-      assert.equal(r429q.error.status, 429);
-      assert.equal(r429q.error.quotaExhausted, true);
-      assert.equal(hits['Bearer quota-429'] - beforeQ429, 1, 'unambiguous billing 429 must fail fast without retrying');
-      assert.match(r429q.error.message, /额度不足|欠费/);
-      assert.ok(!JSON.stringify(r429q).includes('0.01'));
+      // 4. callAIConversation: HTTP 429 unambiguous insufficient_quota (even if message says "not a rate limit") with maxRetries=1 -> fails fast (1 request, 0 retries)!
+      for (const kq429 of ['quota-429', 'quota-429-not-rl']) {
+        const beforeQ429 = hits['Bearer ' + kq429] || 0;
+        const c429qLoop = boot({ url: s.base + '/v1', model: 'm', key: kq429 });
+        const r429q = await c429qLoop.callAIConversation(conversation(), { maxRetries: 1 });
+        assert.equal(r429q.ok, false);
+        assert.equal(r429q.error.status, 429);
+        assert.equal(r429q.error.quotaExhausted, true, kq429 + ' structured insufficient_quota must take priority over prose');
+        assert.equal(hits['Bearer ' + kq429] - beforeQ429, 1, kq429 + ' billing 429 must fail fast without retrying');
+        assert.match(r429q.error.message, /额度不足|欠费/);
+        assert.doesNotMatch(r429q.error.message, /稍后再试/);
+        assert.ok(!JSON.stringify(r429q).includes('0.01') && !JSON.stringify(r429q).includes('not a rate limit'));
+      }
+      const c429q = boot({ url: s.base + '/v1', model: 'm', key: 'quota-429-not-rl' });
 
       // 5. Legacy callAI, callAIWithTools & stream transport: 403 redacts raw relay body (including balance echo); 429 billing fails fast (1 request); 429 TPM still retries!
       cq._buildAIUrl = () => s.base + '/v1/chat/completions';
@@ -452,18 +462,18 @@ function receipt(r, contentOf) {
       assert.equal(legacyForbidErr.message, 'HTTP 403', '旧版 callAI 普通 403 亦不塞原文');
       assert.match(cf._tmAiErrHuman(legacyForbidErr), /拒绝访问（403）/);
 
-      const beforeLegacyQ429 = hits['Bearer quota-429'] || 0;
+      const beforeLegacyQ429 = hits['Bearer quota-429-not-rl'] || 0;
       let legacyQ429Err = null;
       try { await c429q.callAI('测试旧通道欠费429', 64, null, { maxRetries: 1 }); } catch (e) { legacyQ429Err = e; }
       assert.ok(legacyQ429Err && legacyQ429Err.status === 429 && legacyQ429Err.quotaExhausted === true);
       assert.equal(legacyQ429Err.message, 'HTTP 429', '旧版 callAI 明确欠费 429 不塞原文');
-      assert.equal(hits['Bearer quota-429'] - beforeLegacyQ429, 1, '旧版 callAI 明确欠费 429 不退避重试');
+      assert.equal(hits['Bearer quota-429-not-rl'] - beforeLegacyQ429, 1, '旧版 callAI 明确欠费 429 不退避重试');
       assert.match(c429q._tmAiErrHuman(legacyQ429Err), /额度不足|欠费/);
 
-      const beforeToolsQ429 = hits['Bearer quota-429'] || 0;
+      const beforeToolsQ429 = hits['Bearer quota-429-not-rl'] || 0;
       const toolsQ429Res = await c429q.callAIWithTools('测试工具欠费429', TOOLS, { maxRetries: 1 });
       assert.ok(toolsQ429Res && toolsQ429Res.error && toolsQ429Res.error.status === 429 && toolsQ429Res.error.quotaExhausted === true);
-      assert.equal(hits['Bearer quota-429'] - beforeToolsQ429, 1, 'callAIWithTools 明确欠费 429 不退避重试');
+      assert.equal(hits['Bearer quota-429-not-rl'] - beforeToolsQ429, 1, 'callAIWithTools 明确欠费 429 不退避重试');
       assert.match(c429q._tmAiErrHuman(toolsQ429Res.error), /额度不足|欠费/);
 
       const beforeLegacyTpm = hits['Bearer tpm-429'] || 0;

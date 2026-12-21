@@ -1038,6 +1038,17 @@ async function main() {
     assert.equal(outerPlusLiteralRes.ok, true);
     const ret3 = c.GM.letters.find((x) => x._replyingTo === orig3.id);
     assert.ok(ret3 && ret3.content === '正文亦含<think>字样，原样呈报。');
+
+    // Fenced valid JSON whose content quotes triple backticks must also parse intact (while two fenced blocks above stay rejected)
+    const d4 = c.TM.CourierLetters.dispatch(c.GM, { toChar: rcvA, content: '四询旧例原文', urgency: 'extreme' });
+    const orig4 = d4.letter;
+    await c.TM.Clock.stepDay(c.GM, { silent: true, skipMonthly: true });
+    const fencedBackticksRes = await c.TM.CourierLetters.requestNpcReply(c.GM, orig4.id, {
+      call: async () => '```json\n' + JSON.stringify({ action: 'reply', content: '来函附```旧例```三字，臣已核清。', urgency: 'normal' }) + '\n```'
+    });
+    assert.equal(fencedBackticksRes.ok, true, 'fenced valid JSON quoting triple backticks in content must parse intact');
+    const ret4 = c.GM.letters.find((x) => x._replyingTo === orig4.id);
+    assert.ok(ret4 && ret4.content === '来函附```旧例```三字，臣已核清。');
   });
 
   console.log(`\n[smoke-courier-letters-fsm] PASS ${passed} suites`);

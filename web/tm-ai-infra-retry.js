@@ -351,6 +351,29 @@ function _isQuotaExhaustedResponse(status, text) {
   if (s === 402) return true;
   if (s !== 403 && s !== 429) return false;
   var t = String(text || '');
+  // 优先解析结构化错误码（如 error.code / error.type），避免说明文案中出现 "not a rate limit" 等否定句导致误判
+  var structCodes = [];
+  if (t && t.indexOf('{') >= 0) {
+    try {
+      var parsed = JSON.parse(t);
+      if (parsed && typeof parsed === 'object') {
+        var eo = (parsed.error && typeof parsed.error === 'object') ? parsed.error : parsed;
+        ['code', 'type', 'error_code', 'reason'].forEach(function(k) {
+          if (typeof eo[k] === 'string' && eo[k]) structCodes.push(eo[k]);
+        });
+        if (Array.isArray(eo.details)) {
+          eo.details.forEach(function(d) {
+            if (d && typeof d.reason === 'string' && d.reason) structCodes.push(d.reason);
+          });
+        }
+      }
+    } catch (_e) {}
+  }
+  var codeStr = structCodes.join(' ');
+  if (codeStr) {
+    if (/\b(?:insufficient[_ ]?(?:user[_ ]?)?quota|insufficient[_ ]?balance|quota[_ ]?not[_ ]?enough|billing[_ ]?hard[_ ]?limit(?:_reached)?|credit[_ ]?balance[_ ]?too[_ ]?low)\b/i.test(codeStr)) return true;
+    if (s === 429 && /\b(?:rate[_ ]?limit(?:_exceeded)?|too[_ ]?many[_ ]?requests|tpm[_ ]?limit|rpm[_ ]?limit)\b/i.test(codeStr)) return false;
+  }
   if (s === 403) {
     return /insufficient[_ ]?(?:user[_ ]?)?quota|insufficient[_ ]?balance|exceeded your current quota|quota[_ ]?(?:not[_ ]?enough|exhausted|exceeded)|credit balance is too low|billing.{0,12}(?:limit|disabled)|out of credits|预扣费额度失败|额度不足|余额不足|欠费/i.test(t);
   }

@@ -735,7 +735,7 @@ function _tmAiErrHuman(err) {
     if (err && err.code === 'AI_TIMEOUT') return 'AI 请求在' + (err.phase === 'body' ? '读取完整正文' : '等待响应头') + '时超过 ' + Math.round(err.timeoutMs / 1000) + ' 秒期限，未收到完整结果；这不能单凭日志判断为模型故障，可检查诊断后重试。';
     if (/API未配置|API地址未配置|未配置可用 API|未配置 API key/.test(msg)) return '尚未配置 AI 密钥或接口地址——请到「设置 → AI · 模型」填写 API 地址、模型名与密钥。';
     if (status === 401 || /invalid[ _]?api[ _]?key|incorrect api key|unauthorized|authentication/i.test(msg)) return 'AI 密钥无效或已过期（401）——请到「设置 → AI · 模型」核对密钥是否填对、是否仍有效。';
-    if (status === 429 && /tpm|rate.?limit|too many requests/i.test(msg)) return 'AI 接口速率或每分钟额度受限（429），请稍后再试。';
+    if (!(err && err.quotaExhausted) && status === 429 && /tpm|rate.?limit|too many requests/i.test(msg)) return 'AI 接口速率或每分钟额度受限（429），请稍后再试。';
     if ((err && err.quotaExhausted) || status === 402 || /insufficient[_ ]?(?:user[_ ]?)?quota|insufficient[_ ]?balance|exceeded your current quota|credit balance is too low|预扣费额度失败|欠费|余额不足|额度不足|quota/i.test(msg)) return 'AI 账户额度不足或欠费——请前往所用 API 平台查看余额充值，或更换密钥。';
     if (status === 403) return 'AI 接口拒绝访问（403）——密钥无权调用该模型，或所在网络/中转不被允许；请核对模型权限或更换中转。';
     if (status === 404 || /model.{0,20}(not.{0,8}found|does not exist)|无此模型/i.test(msg)) return '接口路径或模型名不存在（404）——请到「设置 → AI · 模型」核对 API 地址与模型名拼写。';

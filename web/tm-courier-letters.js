@@ -803,9 +803,9 @@
     var afterThink = parseStrictDecisionObj(outer);
     if (afterThink) return afterThink;
 
-    // 3. 仅剥离单一外层 fenced 围栏（内部不得再含其他围栏）；遇到散文夹示例或多份决策绝不猜测
-    var fenced = outer.match(/^```(?:json)?[ \t]*\r?\n?([\s\S]*?)\r?\n?[ \t]*```$/i);
-    if (fenced && fenced[1].indexOf('```') < 0) {
+    // 3. 仅剥离单一外层 fenced 围栏并交给严格 JSON.parse 核验：正文合法引用 ``` 可正常通过，双围栏/多份决策因语法非法直接拒收
+    var fenced = outer.match(/^```(?:json)?[ \t]*\r?\n?([\s\S]*)\r?\n?[ \t]*```$/i);
+    if (fenced) {
       return parseStrictDecisionObj(fenced[1]);
     }
     return null;

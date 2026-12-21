@@ -601,11 +601,12 @@
           if (scoped._streamGuard) scoped._streamGuard();
           return data;
         }
-        var backoff = _aiRateGate.observe(resp, scoped.tier, retried, target.url);
         var errText = '';
         try { errText = str(await Promise.race([resp.text(), deadline])); }
         catch (readError) { if (ctrl.signal.aborted) throw readError; errText = ''; }
-        if ((resp.status === 429 || resp.status >= 500) && retried < maxRetries) {
+        var quotaExhausted = typeof _isQuotaExhaustedResponse === 'function' ? _isQuotaExhaustedResponse(resp.status, errText) : (resp.status === 402);
+        var backoff = (resp.status === 429 && quotaExhausted) ? null : _aiRateGate.observe(resp, scoped.tier, retried, target.url);
+        if (((resp.status === 429 && !quotaExhausted) || resp.status >= 500) && retried < maxRetries) {
           wait.dispose();
           await _aiBudgetedRetryWait(backoff != null ? backoff : _aiRetryDelay(resp, retried), scoped.signal, scoped.retryBudget);
           retried++;
@@ -631,7 +632,6 @@
           continue;
         }
         var retryAfter = backoff;
-        var quotaExhausted = typeof _isQuotaExhaustedResponse === 'function' ? _isQuotaExhaustedResponse(resp.status, errText) : (resp.status === 402);
         var errExtra = { status: resp.status, retryAfterMs: retryAfter };
         if (quotaExhausted) errExtra.quotaExhausted = true;
         throw failure(contextLength ? 'context-length' : 'http', 'HTTP ' + resp.status, errExtra);

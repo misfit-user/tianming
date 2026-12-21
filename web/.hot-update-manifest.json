@@ -4031,8 +4031,8 @@
     },
     {
       "path": "tm-ai-infra-conversation.js",
-      "sha256": "f2c2ada0d62cbb3c46db3873dca7c799de5e8a3ebce0124e1f34c5104fa59431",
-      "size": 52148
+      "sha256": "78cdce4c20ba0ef95e1f44d19738848d2f54a009bee7ddf4052aa5488607b2fc",
+      "size": 52218
     },
     {
       "path": "tm-ai-infra-json.js",
@@ -4046,13 +4046,13 @@
     },
     {
       "path": "tm-ai-infra-retry.js",
-      "sha256": "ba8a9fd0172fc2fc140f47437dff0035e161ed9c1ef07ffbc805032a50f65918",
-      "size": 47795
+      "sha256": "2b5fd3dc2d8712c023b965af01c926cf7e261e7de19177560597b2df1da7682d",
+      "size": 47880
     },
     {
       "path": "tm-ai-infra.js",
-      "sha256": "47216124bf11f509a5b7016167fdcd53b02ae11d62661e5971772d39763d18db",
-      "size": 172790
+      "sha256": "ec4bc940d613a229c94cebaadbda0c733cb0d55074756344494d8dd1b8b2f643",
+      "size": 173291
     },
     {
       "path": "tm-ai-narrative-guards.js",
@@ -4221,8 +4221,8 @@
     },
     {
       "path": "tm-call-retry-policy.js",
-      "sha256": "9e6d4a6561566a64e4edd6545ef07f56ee46d50737f968327f8d9c7953287675",
-      "size": 4336
+      "sha256": "04dc22671ec1318532463bea5d7c135f48cc333c5f883b1b0de1e0a6cf4dec1c",
+      "size": 4354
     },
     {
       "path": "tm-capacitor-boot.js",
@@ -4491,8 +4491,8 @@
     },
     {
       "path": "tm-courier-letters.js",
-      "sha256": "fa94dfde640da42ad83435db87b253a21d8f452bb4288b2b80b3b191291cca30",
-      "size": 56099
+      "sha256": "2b7ff1e2ae2c530947218d76b82d3ead62b35ef88ba3fccd560a38444511d17c",
+      "size": 56691
     },
     {
       "path": "tm-court-meter.js",
@@ -6086,8 +6086,8 @@
     },
     {
       "path": "tm-referee-loop.js",
-      "sha256": "f47188c6464513acb4d10aba553a82aa7bbcbda2e0d7f3b9e022ea7f4768161e",
-      "size": 64967
+      "sha256": "35fe7e3bc5811fa3433f2d126187dbe3c7a1c7997f1272dc6a7adda61854d28e",
+      "size": 64990
     },
     {
       "path": "tm-referee-measures.js",
@@ -6436,7 +6436,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "718e0d9dc273c4b906bde9691f8b0b97856281bb3db18bb828c27cd9bf71e7a6",
+      "sha256": "ccd3b5b444d44aa5caff20a0aa06f1cfbbe5f6f4102ee7cd23f7ff5f178ac1c4",
       "size": 182995
     },
     {

@@ -686,7 +686,6 @@ async function _callAIMessagesStreamDirect(messages, maxTok, opts) {
       console.warn('[AI] 流式 400 且含 cache_control·已脱字段重试并本会话停用 prompt 缓存标记');
       resp = await _streamFetch();
     }
-    var streamBackoff = _aiRateGate.observe(resp, opts.tier, 0, url);
     if (opts._streamGuard) opts._streamGuard();
     responseWait.headers(resp.ok, resp.status);
     streamPhase = "body"; if (diag) diag.requestPhase(opts._requestTicket, "body");
@@ -696,8 +695,10 @@ async function _callAIMessagesStreamDirect(messages, maxTok, opts) {
         try { errTextS = String(await Promise.race([resp.text(), streamDeadline]) || ''); }
         catch (_se) { if (ctrl.signal.aborted) throw _se; errTextS = ''; }
       }
+      var streamQuota = _isQuotaExhaustedResponse(resp.status, errTextS);
+      var streamBackoff = (resp.status === 429 && streamQuota) ? null : _aiRateGate.observe(resp, opts.tier, 0, url);
       var httpError = new Error('HTTP ' + resp.status); httpError.status = resp.status; httpError.retryAfterMs = streamBackoff != null ? streamBackoff : _aiRetryDelay(resp, 0);
-      if (_isQuotaExhaustedResponse(resp.status, errTextS)) httpError.quotaExhausted = true;
+      if (streamQuota) httpError.quotaExhausted = true;
       throw httpError;
     }
     // 非流式回退（部分代理不支持stream）

@@ -772,24 +772,41 @@
 
   var NPC_DECISION_MAX_TOKENS = 2048;
 
+  function parseStrictDecisionObj(text) {
+    var t = str(text).trim();
+    if (!t || t[0] !== '{' || t[t.length - 1] !== '}') return null;
+    try {
+      var parsed = JSON.parse(t);
+      return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : null;
+    } catch (_parseErr) {
+      return null;
+    }
+  }
+
   function parseNpcDecisionJson(rawText) {
-    // 剔除内联思考块（含未闭合思考块，绝不把思考草稿误当正式回信正文）
-    var cleaned = str(rawText)
-      .replace(/<think>[\s\S]*?<\/think>/gi, '')
-      .replace(/<think>[\s\S]*$/i, '')
-      .trim();
-    if (!cleaned) return null;
-    var candidates = [];
-    var fenced = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
-    if (fenced && fenced[1]) candidates.push(fenced[1].trim());
-    candidates.push(cleaned);
-    var braced = cleaned.match(/\{[\s\S]*\}/);
-    if (braced && braced[0]) candidates.push(braced[0]);
-    for (var i = 0; i < candidates.length; i++) {
-      try {
-        var parsed = JSON.parse(candidates[i]);
-        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
-      } catch (_parseErr) {}
+    var raw = str(rawText).replace(/^\uFEFF/, '').trim();
+    if (!raw) return null;
+
+    // 1. 先解析完整 JSON：正文里字面提及 <think> 或代码围栏时保持原样，绝不误截断
+    var direct = parseStrictDecisionObj(raw);
+    if (direct) return direct;
+
+    // 2. 仅剥离外层前置 <think>...</think> 思考块；若开头未闭合则整条拒收，绝不把草稿当正式决定
+    var outer = raw;
+    while (/^<think>/i.test(outer)) {
+      var closeIdx = outer.search(/<\/think>/i);
+      if (closeIdx < 0) return null;
+      outer = outer.slice(closeIdx + 8).trim();
+    }
+    if (!outer) return null;
+
+    var afterThink = parseStrictDecisionObj(outer);
+    if (afterThink) return afterThink;
+
+    // 3. 仅剥离单一外层 fenced 围栏（内部不得再含其他围栏）；遇到散文夹示例或多份决策绝不猜测
+    var fenced = outer.match(/^```(?:json)?[ \t]*\r?\n?([\s\S]*?)\r?\n?[ \t]*```$/i);
+    if (fenced && fenced[1].indexOf('```') < 0) {
+      return parseStrictDecisionObj(fenced[1]);
     }
     return null;
   }

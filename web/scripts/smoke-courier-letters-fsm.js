@@ -976,7 +976,7 @@ async function main() {
     }
   });
 
-  await test('16. 思考型模型驿递酌覆：默认输出预算≥2048，剥离内联 <think> 块后正确解析 JSON，未闭合思考或空正文绝不编造回信', async () => {
+  await test('16. 思考型模型驿递酌覆：默认输出预算≥2048，仅剥离外层思考块与单围栏，不误发示例、不截断正文内字面 <think>', async () => {
     const { c, rcvA } = makeClockWorld();
     c.P.ai = { key: 'stub-reasoning-key' };
     const capturedMaxToks = [];
@@ -994,31 +994,50 @@ async function main() {
     assert.ok(capturedMaxToks[0] >= 2048, `NPC decision maxTokens must reserve headroom for reasoning models (got ${capturedMaxToks[0]})`);
     assert.equal(orig._courierPhase, 'reply_in_transit');
     const ret = c.GM.letters.find((x) => x._replyingTo === orig.id);
-    assert.ok(ret, 'reply created after stripping <think> block with braces');
+    assert.ok(ret, 'reply created after stripping outer <think> block and single fence');
     assert.equal(ret.content, '东州常平仓实存新谷五万石，账册另驿呈报。');
     assert.equal(ret.urgency, 'urgent');
 
-    // Unclosed <think> or reasoning-exhausted empty content must NEVER promote draft thoughts or fabricate a reply
+    // 16B: Example fenced JSON + final decision, multiple fenced blocks, unclosed <think>, or empty body must NEVER be guessed/sent!
     c.P.ai = { key: '' }; // disable auto-decision during delivery stepDay so we can drive requestNpcReply explicitly
     const d2 = c.TM.CourierLetters.dispatch(c.GM, { toChar: rcvA, content: '再询西陲兵粮', urgency: 'extreme' });
     const orig2 = d2.letter;
     await c.TM.Clock.stepDay(c.GM, { silent: true, skipMonthly: true });
     assert.equal(orig2.status, 'delivered');
     assert.equal(orig2._courierPhase, 'delivered_awaiting_decision');
-    const unclosedRes = await c.TM.CourierLetters.requestNpcReply(c.GM, orig2.id, {
-      call: async () => '<think>尚未想完，草拟 {"action":"reply","content":"草稿绝不可发出"}'
-    });
-    assert.equal(unclosedRes.ok, false);
-    assert.equal(unclosedRes.reason, 'invalid_decision_json');
-    assert.equal(orig2._courierPhase, 'delivered_awaiting_decision');
 
-    const emptyRes = await c.TM.CourierLetters.requestNpcReply(c.GM, orig2.id, {
-      call: async () => ''
+    const badSamples = [
+      '示例，不要发送：\n```json\n{"action":"reply","content":"这是示例正文，绝对不要寄出","urgency":"normal"}\n```\n最终正式决定：\n```json\n{"action":"decline","reason":"事涉敏感，暂不作复"}\n```',
+      '```json\n{"action":"reply","content":"第一份示例"}\n```\n\n```json\n{"action":"decline","reason":"第二份决定"}\n```',
+      '{"action":"reply","content":"第一份"}\n{"action":"decline","reason":"第二份"}',
+      '<think>尚未想完，草拟 {"action":"reply","content":"草稿绝不可发出"}',
+      ''
+    ];
+    for (const sample of badSamples) {
+      const bad = await c.TM.CourierLetters.requestNpcReply(c.GM, orig2.id, { call: async () => sample });
+      assert.equal(bad.ok, false, 'ambiguous/unclosed/empty decision must be rejected');
+      assert.equal(bad.reason, 'invalid_decision_json');
+      assert.equal(orig2._courierPhase, 'delivered_awaiting_decision', 'original letter must stay delivered_awaiting_decision');
+    }
+    assert.equal(c.GM.letters.some((x) => x._replyingTo === orig2.id), false, 'rejected outputs must create 0 reply letters');
+
+    // 16C: Valid JSON whose content literally mentions "<think>" (directly or after an outer <think>...</think>) must parse intact!
+    const literalRes = await c.TM.CourierLetters.requestNpcReply(c.GM, orig2.id, {
+      call: async () => JSON.stringify({ action: 'reply', content: '来函所载<think>字样颇奇，臣已核实无误。', urgency: 'normal' })
     });
-    assert.equal(emptyRes.ok, false);
-    assert.equal(emptyRes.reason, 'invalid_decision_json');
-    assert.equal(orig2._courierPhase, 'delivered_awaiting_decision');
-    assert.equal(c.GM.letters.some((x) => x._replyingTo === orig2.id), false, 'failed reasoning output must create 0 reply letters');
+    assert.equal(literalRes.ok, true, 'valid JSON containing literal <think> in content must NOT be truncated');
+    const retLiteral = c.GM.letters.find((x) => x._replyingTo === orig2.id);
+    assert.ok(retLiteral && retLiteral.content === '来函所载<think>字样颇奇，臣已核实无误。');
+
+    const d3 = c.TM.CourierLetters.dispatch(c.GM, { toChar: rcvA, content: '三询北镇粮储', urgency: 'extreme' });
+    const orig3 = d3.letter;
+    await c.TM.Clock.stepDay(c.GM, { silent: true, skipMonthly: true });
+    const outerPlusLiteralRes = await c.TM.CourierLetters.requestNpcReply(c.GM, orig3.id, {
+      call: async () => '<think>先思索片刻</think>\n' + JSON.stringify({ action: 'reply', content: '正文亦含<think>字样，原样呈报。', urgency: 'extreme' })
+    });
+    assert.equal(outerPlusLiteralRes.ok, true);
+    const ret3 = c.GM.letters.find((x) => x._replyingTo === orig3.id);
+    assert.ok(ret3 && ret3.content === '正文亦含<think>字样，原样呈报。');
   });
 
   console.log(`\n[smoke-courier-letters-fsm] PASS ${passed} suites`);

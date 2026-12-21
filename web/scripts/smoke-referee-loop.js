@@ -217,6 +217,18 @@ async function test(name, fn) {
       }
       await t.s.close();
     }
+    // 明确欠费的 429（insufficient_quota）同样立刻停、不退避空转；充值/恢复后可续办
+    {
+      const m = model();
+      const t = await session([m.use([['grain', { delta: -10 }], ['close', { id: 'm1', account: '拨粮' }]]), m.fail(429, 'insufficient_quota balance ¥0.01'), m.use([['close', { id: 'm2', account: '议和' }]]), m.say('收工。')]);
+      const r = await t.run.go();
+      noViolations(t.s);
+      need(r.stop.reason === 'http' && r.stop.status === 429 && r.requests === 2 && t.s.seen.length === 2, JSON.stringify(r));
+      need(/额度不足|欠费/.test(r.stop.message) && !/0\.01/.test(r.stop.message), r.stop.message);
+      const again = await t.run.go();
+      need(again.stop.reason === 'done' && again.requests === 4 && t.run.docket.get('m2').status === 'closed', JSON.stringify(again));
+      await t.s.close();
+    }
   });
 
   await test('只查不写不结：3 轮提醒，8 轮把当前件留案换下一件', async () => {

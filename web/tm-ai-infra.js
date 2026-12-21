@@ -603,23 +603,22 @@ async function _aiFetchWithRetryInner(url, body, signal, opts) {
       responseWait.headers(resp.ok, resp.status);
       requestPhase = 'body';
       if (reliability) reliability.requestPhase(opts._requestTicket, 'body');
-      var delay429 = _aiRateGate.observe(resp, opts.tier, attempt, url);
-      if (resp.status === 429 && attempt < maxRetries) {
-        clearTimeout(timer);
-        if (resp.body && typeof resp.body.cancel === 'function') resp.body.cancel().catch(function() {});
-        console.warn('[AI] 429 速率限制，等待 ' + delay429 + 'ms 后重试 (' + (attempt+1) + '/' + maxRetries + ')');
-        await _aiBudgetedRetryWait(delay429, ctrl.signal, opts.retryBudget);
-        continue;
-      }
       if (!resp.ok) {
         var errText = '';
-        try { errText = await Promise.race([resp.text(), deadline]); } catch(_e) {}
+        try { errText = typeof resp.text === 'function' ? await Promise.race([resp.text(), deadline]) : ''; } catch(_e) {}
         if (timedOut) throw timeoutError;
         if (signal && signal.aborted) throw _aiCancelledError(signal);
         clearTimeout(timer);
-        lastError = new Error('HTTP ' + resp.status + (errText ? ': ' + errText.substring(0, 300) : ''));
-        lastError.status = resp.status; if (typeof _isQuotaExhaustedResponse === 'function' && _isQuotaExhaustedResponse(resp.status, errText)) lastError.quotaExhausted = true;
-        _aiLastRaw = { url: url, body: body, response: errText, error: lastError.message, ts: Date.now() };
+        var _isQuota = typeof _isQuotaExhaustedResponse === 'function' && _isQuotaExhaustedResponse(resp.status, errText);
+        var delay429 = (resp.status === 429 && _isQuota) ? null : _aiRateGate.observe(resp, opts.tier, attempt, url);
+        if (resp.status === 429 && !_isQuota && attempt < maxRetries) {
+          console.warn('[AI] 429 速率限制，等待 ' + delay429 + 'ms 后重试 (' + (attempt+1) + '/' + maxRetries + ')');
+          await _aiBudgetedRetryWait(delay429, ctrl.signal, opts.retryBudget);
+          continue;
+        }
+        lastError = new Error((_isQuota || resp.status === 403) ? ('HTTP ' + resp.status) : ('HTTP ' + resp.status + (errText ? ': ' + errText.substring(0, 300) : '')));
+        lastError.status = resp.status; if (_isQuota) lastError.quotaExhausted = true;
+        _aiLastRaw = { url: url, body: body, response: (_isQuota || resp.status === 403) ? '' : errText, error: lastError.message, ts: Date.now() };
         var _isContextLength = _isContextLengthResponse(resp.status, errText);
         if (_isContextLength) {
           lastError.code = 'context_length_exceeded';
@@ -683,7 +682,7 @@ async function _aiFetchWithRetryInner(url, body, signal, opts) {
       // 外部 signal 主动中断——不重试
       if (signal && signal.aborted) throw e;
       // 明确的 4xx（429/408 已在响应分支处理）是请求错误；不得被通用网络重试再次原样发送。
-      if (e && e.status >= 400 && e.status < 500 && e.status !== 429 && e.status !== 408) {
+      if (e && ((e.status >= 400 && e.status < 500 && e.status !== 429 && e.status !== 408) || e.quotaExhausted)) {
         if (!e.lastRaw) e.lastRaw = _aiLastRaw;
         throw e;
       }
@@ -902,7 +901,7 @@ async function _callAIWithToolsScoped(prompt, tools, opts) {
       (error && error.code === 'tool-timeout') ? 'tool-timeout' :
       (error && error.code === 'tool-choice-unsupported') ? 'tool-choice-unsupported' :
       status ? 'tool-http-error' : 'tool-call-failed';
-    return { code: code, status: status, message: status ? ('HTTP ' + status) : code };
+    var toolErrInfo = { code: code, status: status, message: status ? ('HTTP ' + status) : code }; if (error && error.quotaExhausted) toolErrInfo.quotaExhausted = true; return toolErrInfo;
   }
   // ─── fallback：把 schema 注入 prompt → 普通 callAI → 解析 JSON 映射回 toolCalls ───
   async function _runFallback(cause) {
@@ -1002,14 +1001,15 @@ async function _callAIWithToolsScoped(prompt, tools, opts) {
         timer = responseWait.headerTimer;
         var diag = window.TM && window.TM.Endturn && window.TM.Endturn.Reliability; if (diag) diag.requestPhase(opts._requestTicket, "request");
         var resp = await Promise.race([(typeof _tmAIFetch === 'function' ? _tmAIFetch : fetch)(url, { method: 'POST', headers: headers, body: JSON.stringify(body), signal: ctrl.signal, timeoutMs: _aiFirstResponseTimeout(maxTok, opts), waitForCompleteResponse: true, totalResponseTimeoutMs: _aiTotalResponseTimeout(opts) }), toolDeadline]);
-        var toolBackoff = _aiRateGate.observe(resp, opts.tier, transportRetries, url);
         if (opts._streamGuard) opts._streamGuard();
         responseWait.headers(resp.ok, resp.status);
         if (diag) diag.requestPhase(opts._requestTicket, 'body');
         if (!resp.ok) {
           var errT = '';
-          try { errT = await Promise.race([resp.text(), toolDeadline]); } catch(_){ if (ctrl.signal.aborted) throw _aiCancelledError(opts.signal); }
-          if ((resp.status === 408 || resp.status === 429 || resp.status >= 500) && (opts._toolRetryState ? opts._toolRetryState.remaining > 0 : transportRetries < toolRetryLimit)) {
+          try { errT = typeof resp.text === 'function' ? await Promise.race([resp.text(), toolDeadline]) : ''; } catch(_){ if (ctrl.signal.aborted) throw _aiCancelledError(opts.signal); }
+          var toolQuota = typeof _isQuotaExhaustedResponse === 'function' && _isQuotaExhaustedResponse(resp.status, errT);
+          var toolBackoff = (resp.status === 429 && toolQuota) ? null : _aiRateGate.observe(resp, opts.tier, transportRetries, url);
+          if ((resp.status === 408 || (resp.status === 429 && !toolQuota) || resp.status >= 500) && (opts._toolRetryState ? opts._toolRetryState.remaining > 0 : transportRetries < toolRetryLimit)) {
             if (opts._toolRetryState) opts._toolRetryState.remaining--;
             responseWait.dispose();
             await _aiBudgetedRetryWait(toolBackoff != null ? toolBackoff : _aiRetryDelay(resp, transportRetries), ctrl.signal, opts.retryBudget);
@@ -1027,7 +1027,7 @@ async function _callAIWithToolsScoped(prompt, tools, opts) {
           }
           console.warn('[callAIWithTools] HTTP ' + resp.status + ' (parseMode=' + parseMode + ')');
           var err = new Error('HTTP ' + resp.status);
-          err.status = resp.status;
+          err.status = resp.status; if (toolQuota) err.quotaExhausted = true;
           if (_isContextLengthResponse(resp.status, errT)) err.code = 'context_length_exceeded';
           if (choiceUnsupported) err.code = 'tool-choice-unsupported';
           throw err;

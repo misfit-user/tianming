@@ -7,6 +7,8 @@
 //   易主后选区跟着州县换到新的一方；改名后用旧名检索仍找得到它；州县撤除后选区退到它原先的道。
 // 起始图（web/ui/workshop/atlas/sketch.js）：铺开的白纸引擎认得出可以绘地；五个势力各铺一块，
 //   州县名取都城（撞名、缺名、与势力名相混的改叫「某某治所」），相邻的共界接壤、体检无误；分设出的新块可并回原块。
+// 舆图章（web/ui/workshop/atlas/atlas.js，挂在一份只够它开起来的假文档上）：一卷里 map、mapData 两份都有州县，翻到后一份是一页说明——
+//   说与哪一份各存一套、钮到哪一份看图，都用那一份的中文名（原先写着「到「map」看图」）。
 // 工作本是 ES 模块：拷进临时目录（目录标成 ES 模块）再 import。
 'use strict';
 const fs = require('fs');
@@ -17,6 +19,7 @@ const { pathToFileURL } = require('url');
 const WEB = path.resolve(__dirname, '..');
 const ROOT = path.resolve(WEB, '..');
 const M = require(path.join(WEB, 'workshop-atlas', 'scroll-atlas-model.js'));
+const { installFakeDom, importClosure } = require('./lib/workshop-fake-dom.js');
 let passed = 0;
 function check(cond, msg) {
   if (!cond) throw new Error('[smoke-workshop-newui-atlas] FAIL ' + msg);
@@ -120,6 +123,34 @@ const J = (v) => JSON.stringify(v);
     check(J(into) === J([pingcheng.label]), '分设出的「' + fresh.label + '」只可并回同属一方的「' + pingcheng.label + '」：' + into.join('、'));
     check(sketch.circuitChoices(after, 'a').some((s) => s.id === pingcheng.slice.id) && !sketch.circuitChoices(after, 'a').some((s) => s.realm.key !== 'a'),
       '隶属可选的只是本方的道');
+
+    // ———— 舆图章：map、mapData 两份都有州县，翻到 mapData ————
+    // 数据层用真的；画幅、设色、题名这些只要「已载入」（不在这里画图）
+    installFakeDom();
+    window.TM = { MapCircuits: {}, ScrollAtlasShape: {}, ScrollAtlasModel: M, ScrollAtlasInk: {}, ScrollAtlasRelief: {}, ScrollAtlasTitles: {},
+      ScrollAtlasView: { create: () => ({ dispose() {} }) } };
+    window.TMMapRealmLayout = {};
+    window.TMAtlasTitleCore = {};
+    for (const rel of importClosure('ui/workshop/atlas/atlas.js')) {
+      fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+      fs.copyFileSync(path.join(WEB, rel), path.join(dir, rel));
+    }
+    const { createAtlas } = await import(pathToFileURL(path.join(dir, 'ui/workshop/atlas/atlas.js')).href);
+    const { topTitle } = await import(pathToFileURL(path.join(dir, 'ui/workshop/model/catalog.js')).href);
+    const went = [];
+    const atlas = await createAtlas({ navigate: (to) => went.push(to), notice() {} });
+    const cells = { regions: [{ id: 'r1', name: '甲州' }] };
+    const twin = createDoc(JSON.parse(J({ id: 'twin-smoke', map: cells, mapData: cells })));
+    check(J(M.mapsOf(twin.scenario)) === J(['map', 'mapData']), '两份都有州县，画图的是 map');
+    const slot = document.createElement('div');
+    atlas.mount(slot, 'mapData', { doc: twin });
+    const name = topTitle('map');
+    const go = slot.find((e) => e.tagName === 'BUTTON');
+    check(/[\u4e00-\u9fff]/.test(name) && go && go.textContent === '到「' + name + '」看图' && slot.textContent.includes('与「' + name + '」各存一套')
+      && !slot.textContent.includes('「map」'), '说明页用中文名称画图的那一份：' + J(slot.textContent));
+    go.click();
+    check(J(went) === J([{ key: 'map' }]), '钮到画图的那一份：' + J(went));
+    atlas.dispose();
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

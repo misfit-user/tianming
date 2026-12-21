@@ -7696,8 +7696,8 @@
     },
     {
       "path": "ui/workshop/atlas/atlas.js",
-      "sha256": "8dec33447273a89633bfb42309801bfa53119d0a87080c3e6be455f63832bdd4",
-      "size": 54884
+      "sha256": "bafbd96e45a868617c393a7d68ff348408037591208d6304e2a7cbfff08c09cd",
+      "size": 54952
     },
     {
       "path": "ui/workshop/atlas/pick.js",

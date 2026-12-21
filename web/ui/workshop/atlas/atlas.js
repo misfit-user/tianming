@@ -10,6 +10,7 @@
 import { h, replaceChildren as put } from '../../core/dom.js';
 import { sealButton, qianzi } from '../../kit/index.js';
 import { format } from '../model/path.js';
+import { topTitle } from '../model/catalog.js';
 import { originId } from '../views/fields.js';
 import * as eng from '../../adapter/workshop-atlas.js';
 import { relocate, tierAt, search } from './pick.js';
@@ -960,9 +961,9 @@ export async function createAtlas(shell) {
   function mirrorPane(key, primary) {
     const v = st.doc.scenario[key];
     return h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key } },
-      h('p.ws-keynote', '这一份与「' + primary + '」各存一套州县，游戏两处都可能读。舆图上的改动两份一并写进，这里不必另改。', h('code', key)),
+      h('p.ws-keynote', '这一份与「' + topTitle(primary) + '」各存一套州县，游戏两处都可能读。舆图上的改动两份一并写进，这里不必另改。', h('code', key)),
       h('div.ws-big', h('b', '州县'), h('span', cnt(Array.isArray(v.regions) ? v.regions.length : 0) + ' 处'),
-        h('b', '舆图'), h('span', h('button.ws-pb.zhu', { type: 'button', onclick: () => shell.navigate({ key: primary }) }, '到「' + primary + '」看图'))));
+        h('b', '舆图'), h('span', h('button.ws-pb.zhu', { type: 'button', onclick: () => shell.navigate({ key: primary }) }, '到「' + topTitle(primary) + '」看图'))));
   }
 
   // 国师席随话带的「眼下在看哪一处」

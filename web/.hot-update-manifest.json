@@ -7671,8 +7671,8 @@
     },
     {
       "path": "ui/workshop/agent/dock.js",
-      "sha256": "3f12b687d043c1274d8de9cf5689698d49d54a37b91523ad7c11d6d44f0a6655",
-      "size": 92280
+      "sha256": "fddb57bf5fa0840a3baf9ef70a2d618a8c25d320679dc56b3ddfb014dfe9536f",
+      "size": 92928
     },
     {
       "path": "ui/workshop/agent/icons.js",

@@ -78,13 +78,17 @@ const ringIcon = () => svgEl('svg', { viewBox: '0 0 18 18', 'aria-hidden': 'true
 // 席上的状态挂在工坊 session 上：掩卷再开，对话、没落笔的折子都还在（换了一卷就重来）
 function stateOf(session) {
   if (!session.agent) session.agent = { mode: loadMode(), doc: null, log: null, conversation: null, draft: null, base: null, baseIssues: null, lease: null, diffs: null, rejected: new Set(), folio: null, pendingPlan: null, recovery: null, request: '', autoCont: 0, notes: [], run: null, offDoc: null,
-    destructive: loadDestructive(), att: { files: [], images: [] }, carry: [], told: new Set(), ctx: null, ctxParts: null, usage: null, speed: null, fx: [], fxOff: new Set() };
+    destructive: loadDestructive(), att: { files: [], images: [] }, carry: [], told: new Set(), ctx: null, ctxParts: null, usage: null, speed: null, fx: [], fxOff: new Set(), dock: null };
   return session.agent;
 }
 
-export async function createDock(api) {
+export async function createDock(shellApi) {
   await ensureCss();
-  const st = stateOf(api.session);
+  const st = stateOf(shellApi.session);
+  // 掩卷再开、试玩回来：席还是那一席。记事里的钮（折子的落笔、请教的快答……）认的是它，
+  // 另起一席的话，它们就把话写进扔下的旧笺、提示落在旧席上；这里只换上新开的工作台
+  if (st.dock) { st.dock.revive(shellApi); return st.dock; }
+  let api = shellApi;
   let disposed = false;
 
   // ---------- 骨架 ----------
@@ -1428,9 +1432,18 @@ export async function createDock(api) {
     window.removeEventListener('focus', onBack);
     if (st.run) stop(true);
   }
+  // 工作台重开：席上的钮从此找新的那一个（翻主案、收席、提示、问你）
+  function revive(next) {
+    api = next;
+    if (!disposed) return;
+    disposed = false;
+    window.addEventListener('focus', onBack);
+    paintAll();
+  }
 
   paintAll();
   setRunning(false);
   agent.ensure().then(() => { if (!disposed) paintModel(); }, () => {});   // 先在背后把国师的脚本装上，头一句不必等
-  return { el, setDoc, ask, say, explain, dispose, refreshFocus: paintFocus };
+  st.dock = { el, setDoc, ask, say, explain, dispose, revive, refreshFocus: paintFocus };
+  return st.dock;
 }

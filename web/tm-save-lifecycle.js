@@ -1512,6 +1512,10 @@ function fullLoadGame(data, loadOptions) {
   if (typeof window !== 'undefined' && window._tmActiveLoadTransaction) {
     return Promise.reject(new Error('已有读档正在完成，请稍候再切换存档'));
   }
+  // 日拍跨异步子步骤时已推进日序。先等其收尾，避免失败读档回滚世代后漏做其余日课。
+  if (typeof GM !== 'undefined' && GM && typeof window !== 'undefined' && window.TM?.Clock?.isAdvancing?.(GM)) {
+    return Promise.reject(new Error('走钟中，请稍后再读档'));
+  }
   var promise = _fullLoadGameImpl(data, loadOptions);
   var barrier = promise.then(function() { return true; });
   barrier.catch(function() {}); // barrier 本身保持 rejected；这里只防止无人等待时产生 unhandled rejection。

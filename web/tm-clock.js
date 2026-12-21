@@ -27,8 +27,8 @@
   var _speed = 0;
   var _lastNonZeroSpeed = 1;
   var _timer = null;
-  var _tickBusy = false;
-  var _monthlyBusy = false;
+  var _stepOwner = null; // 一次请求独占所有日内时辰、日界和月结后的暂停判定
+  var _monthlyOwner = null;
   var _monthlyPaint = null; // 新前端登记短暂让帧，非浏览器保持原路径
   var _lastPauseReason = null;
   var _modalLocks = Object.create(null);
@@ -37,6 +37,24 @@
 
   function _gm(G) { return G || global.GM || null; }
   function _loadGen() { return (typeof global._tmLoadGen === 'number') ? global._tmLoadGen : 0; }
+  function _loadInProgress() {
+    return !!(global._tmActiveLoadTransaction || global._tmWorldRollbackActive || global.GM?._loadHydrationPending);
+  }
+  function _sameWorld(owner) {
+    return owner.gen === _loadGen() && owner.world === _gm();
+  }
+  function _ownsStep(step) {
+    return _stepOwner === step && _sameWorld(step);
+  }
+  function isAdvancing(G) {
+    return !!(_stepOwner && _stepOwner.world === _gm(G) && _ownsStep(_stepOwner));
+  }
+  function _releaseMonthly(owner) {
+    if (_monthlyOwner !== owner) return false;
+    delete owner.game._clockMonthlyBusy; // arch-ok TM.Clock clears only the matching month's barrier lock
+    _monthlyOwner = null;
+    return true;
+  }
   function _nowDay(G) {
     if (TM.SimTime && typeof TM.SimTime.now === 'function') return TM.SimTime.now(G);
     if (typeof global.getCurrentGameDay === 'function') return Number(global.getCurrentGameDay()) || 0;
@@ -319,8 +337,8 @@
       shichenName: SHICHEN.charAt(c ? c.shichen : 0) + '时',
       paused: _speed === 0,
       waitingForDecision: _waiting,
-      busy: _tickBusy || _monthlyBusy || !!(G && (G.busy || G._endTurnBusy)),
-      settling: _monthlyBusy,
+      busy: !!_stepOwner || !!_monthlyOwner || _loadInProgress() || !!(G && (G.busy || G._endTurnBusy)),
+      settling: !!(_monthlyOwner && !_monthlyOwner.finished),
       modalSuspended: _hasModalLocks(),
       day: day,
       turn: G ? (Number(G.turn) || 1) : 1,
@@ -407,7 +425,7 @@
         }
         return;
       }
-      if (curG.busy || curG._endTurnBusy || _tickBusy || _monthlyBusy) {
+      if (curG.busy || curG._endTurnBusy || _stepOwner || _monthlyOwner || _loadInProgress()) {
         _scheduleNext(expectedGen, expectedGM);
         return;
       }
@@ -449,7 +467,7 @@
       if (!G) return getState(null);
       ensure(G);
       if (!G.clock.enabled) enable(G);
-      if (G.busy || G._endTurnBusy || _monthlyBusy) return getState(G);
+      if (G.busy || G._endTurnBusy || _monthlyOwner || _loadInProgress()) return getState(G);
       if (TM.NPC && TM.NPC.Meetings && typeof TM.NPC.Meetings.pendingPlayerChoice === 'function' && TM.NPC.Meetings.pendingPlayerChoice()) {
         _lastPauseReason = { kind: 'interaction', detail: 'pending-meeting' };
         _emit('clock:pause', { reason: _lastPauseReason, state: getState(G) });
@@ -518,7 +536,7 @@
     if (!_hasModalLocks() && _speedBeforeModal > 0) {
       var restore = _speedBeforeModal;
       _speedBeforeModal = 0;
-      if (G && G.clock && G.clock.enabled && !G.busy && !G._endTurnBusy && !_monthlyBusy) {
+      if (G && G.clock && G.clock.enabled && !G.busy && !G._endTurnBusy && !_monthlyOwner) {
         setSpeed(restore);
       }
     }
@@ -530,7 +548,7 @@
     path: 1, svgPath: 1, d: 1, points: 1, baseImage: 1, backgroundImage: 1,
     tiles: 1, elevationGrid: 1, heightmap: 1
   };
-  var SKIP_GM_KEYS = { _indices: 1, _listeners: 1, _postTurnJobs: 1, _postTurnDetachedJobs: 1 };
+  var SKIP_GM_KEYS = { _indices: 1, _listeners: 1, _postTurnJobs: 1, _postTurnDetachedJobs: 1, _clockMonthlyBusy: 1 };
 
   function _cloneVal(v) {
     if (v === null || v === undefined || typeof v !== 'object') return v;
@@ -620,7 +638,7 @@
     };
   }
 
-  function _restoreMonthlySnapshot(G, snap) {
+  function _restoreMonthlySnapshot(G, snap, detached) {
     if (!G || !snap) return;
     if (snap.mapSnap) _restoreMapDynamic(snap.mapSnap);
     if (snap.altMapSnap) _restoreMapDynamic(snap.altMapSnap);
@@ -635,6 +653,7 @@
       if (SKIP_GM_KEYS[k]) continue;
       G[k] = snap.values[k]; // arch-ok TM.Clock atomic monthly rollback restores pre-settlement snapshot
     }
+    if (detached) return; // 旧局回滚不得用全局入口重建新局索引
     try {
       if (typeof global.buildIndices === 'function') global.buildIndices();
       else if (TM.Indices && typeof TM.Indices.invalidate === 'function') TM.Indices.invalidate(G, global.P);
@@ -688,35 +707,40 @@
   }
 
   // ── 统一 30 日月结（无密钥可跑、节首→节尾、失败整月原子回滚）──
-  async function runMonthlySettlement(G, opts) {
+  async function _runMonthlySettlement(G, opts, step) {
     G = _gm(G);
     opts = opts || {};
     if (!G) return { ok: false, reason: 'no-game' };
-    if (_monthlyBusy) return { ok: false, reason: 'monthly-busy' };
+    if (_monthlyOwner) return { ok: false, reason: 'monthly-busy' };
+    // 已取得日拍所有权的月结是同一次推进；读档标志只挡新请求。
+    if ((!step && _loadInProgress()) || (_stepOwner && _stepOwner !== step)) return { ok: false, reason: 'busy' };
     var c = ensure(G);
     var days = MONTHLY_DAYS;
     var t0 = Date.now();
     var snap = null;
-    var gen = _loadGen();
     var paint = _monthlyPaint;
+    var owner = _monthlyOwner = { gen: _loadGen(), world: _gm(), game: G, paint: paint };
     var lastPaint = 0;
-    // 只在完整的子系统之间交还主线程。返回后复核世界，旧局的异步续办不能落到新局。
+    function ownsMonthly() { return _monthlyOwner === owner && _sameWorld(owner); }
+    function assertWorld() { if (!ownsMonthly()) throw new Error('月结期间已切换存档'); }
+    // 世界校验不依赖界面或让帧节流；无界面、甚至两次让帧之间也不能续跑旧局。
     async function checkpoint(label, force) {
+      assertWorld();
       if (!paint || (!force && Date.now() - lastPaint < 48)) return;
       await paint(label);
-      if (_loadGen() !== gen || (global.GM && global.GM !== G)) throw new Error('月结期间已切换存档');
+      assertWorld();
       lastPaint = Date.now();
     }
     var interval = null;
-
-    _monthlyBusy = true;
     G._clockMonthlyBusy = true; // arch-ok TM.Clock monthly barrier lock
     _emit('clock:monthly:start', { day: _nowDay(G), turn: G.turn, monthlySeq: c.monthlySeq + 1, days: days });
 
     try {
       if (paint) await checkpoint('封存月初账目', true);
+      assertWorld();
       snap = _captureMonthlySnapshot(G);
       if (paint) await checkpoint('核收钱粮');
+      assertWorld();
       if (TM.SimTime && typeof TM.SimTime.prepareMonthly === 'function') {
         interval = TM.SimTime.prepareMonthly(G, days);
       }
@@ -738,10 +762,12 @@
 
       // 节尾：完整确定性系统管线（跳过已在日拍逐日推进的 regionMarch；精力平滑回复不重跳）
       if (paint) await checkpoint('核对各司簿册');
+      assertWorld();
       if (typeof global._endTurn_updateSystems === 'function') {
         await global._endTurn_updateSystems(days / 360, '', {
           clockMonthly: true,
-          monthlyCheckpoint: paint ? checkpoint : null,
+          monthlyCheckpoint: checkpoint,
+          monthlyAssertWorld: assertWorld,
           days: days,
           silent: opts.silent !== false,
           skipSteps: { regionMarch: true }
@@ -752,23 +778,26 @@
         if (typeof global._tmSyncGMCalendar === 'function') global._tmSyncGMCalendar(G, G.turn);
       }
       if (paint) await checkpoint('核定营造与人力');
+      assertWorld();
       // 军工供应链 + 月末确定性尾步（营造/人才/州府状态/管线/人力/道官/总聚合/将领对账）
       if (global.TMArmory && typeof global.TMArmory.runTurn === 'function') {
         await Promise.resolve(global.TMArmory.runTurn(G, {}));
+        assertWorld();
       }
       if (typeof global._tmRunEndTurnDeterministicTail === 'function') {
         await global._tmRunEndTurnDeterministicTail();
+        assertWorld();
       }
       if (typeof opts._faultInjector === 'function') opts._faultInjector('after-tail', G);
 
       if (paint) await checkpoint('汇总本月变动');
+      assertWorld();
       var curClock = ensure(G);
       curClock.lastMonthlyDay = _nowDay(G); // arch-ok TM.Clock commits completed monthly boundary
       curClock.monthlySeq = (Number(curClock.monthlySeq) || 0) + 1; // arch-ok TM.Clock increments monthly sequence
       curClock.lastMonthlyMs = Math.max(0, Date.now() - t0); // arch-ok TM.Clock records monthly duration
 
-      delete G._clockMonthlyBusy; // arch-ok TM.Clock clears monthly barrier lock
-      _monthlyBusy = false;
+      owner.finished = true;
 
       var result = {
         ok: true,
@@ -779,30 +808,30 @@
         ms: curClock.lastMonthlyMs
       };
       _emit('clock:month', result);
-      _emit('clock:state', getState(G));
       return result;
     } catch (err) {
-      if (_loadGen() !== gen || (global.GM && global.GM !== G)) {
-        if (snap && global.GM !== G) _restoreMonthlySnapshot(G, snap);
-        delete G._clockMonthlyBusy; // arch-ok TM.Clock releases only the previous world
-        if (!_gm() || !_gm()._clockMonthlyBusy) _monthlyBusy = false;
+      if (!ownsMonthly()) {
+        if (snap && _gm() !== G) _restoreMonthlySnapshot(G, snap, true);
         return { ok: false, reason: 'world-changed' };
       }
       if (TM.SimTime && interval && typeof TM.SimTime.discardPrepared === 'function') {
         try { TM.SimTime.discardPrepared(G, interval); } catch (_dErr) { /* 回滚将覆写 _tmTime */ }
       }
       _restoreMonthlySnapshot(G, snap);
-      try { delete G._clockMonthlyBusy; } catch (_delErr) { /* 清理月结锁 */ } // arch-ok TM.Clock clears monthly barrier lock
-      _monthlyBusy = false;
+      owner.finished = true;
       _speed = 0;
       stopTimer();
       _lastPauseReason = { kind: 'error', detail: String((err && err.message) || err) };
       _emit('clock:error', { phase: 'monthly', error: err, state: getState(G) });
-      _emit('clock:state', getState(G));
       if (opts.throwOnError !== false) throw err;
       return { ok: false, reason: 'monthly-failed', error: err };
     } finally {
-      if (paint && paint === _monthlyPaint) paint(null);
+      var notify = ownsMonthly();
+      if (_releaseMonthly(owner)) {
+        // 仍持有月结才收自己的进度；旧局不能替新局发状态。
+        if (paint && paint === _monthlyPaint) paint(null);
+        if (notify && _sameWorld(owner)) _emit('clock:state', getState(G));
+      }
     }
   }
 
@@ -829,61 +858,99 @@
   }
 
   // 日内只处理到点的时间线项。普通时辰不读全局统计、不扫描人物。
-  function _intraday(G, c, opts) {
-    _tickBusy = true;
-    try {
-      c.shichen += 1; // arch-ok TM.Clock owns time within the current day
-      var day = _nowDay(G);
-      var tick = { ok: true, day: day, shichen: c.shichen, shichenName: SHICHEN.charAt(c.shichen) + '时' };
-      var entries = G.timeline && G.timeline.entries;
-      if (entries && entries.length && entries[0] && entries[0].day <= day && TM.Timeline && TM.Timeline.advanceToDay &&
-          entries.some(function (e) { return e && e.day <= day && e.shichen !== undefined && e.shichen <= c.shichen; })) {
-        var before = _countUnreadLetters(G);
-        var timeline = TM.Timeline.advanceToDay(G, day, { shichen: c.shichen, silent: !!opts.silent });
-        if (timeline && timeline.dueCount) {
-          var reasons = [];
-          _collectTimelinePauses(getAutoPause(G), timeline, G, before, reasons);
-          if (reasons.length && (_speed > 0 || _speedBeforeModal > 0)) pause(reasons[0]);
-          tick.timeline = timeline;
-          tick.pauseReasons = reasons;
-        }
-      }
-      _emit('clock:shichen', { day: day, shichen: tick.shichen, shichenName: tick.shichenName });
-      return tick;
-    } finally {
-      _tickBusy = false;
-    }
-  }
-
-  async function stepShichen(G, opts) {
-    return _advance(_gm(G), opts || {}, true);
-  }
-
-  async function stepDay(G, opts) {
-    G = _gm(G);
-    opts = opts || {};
-    // 兼容整日调用。若当天尚有定时项，逐时兑现至下一日界，不能直接跳过。
-    if (G && G.timeline && G.timeline.entries && G.timeline.entries.some(function (e) {
-      return e && e.day === _nowDay(G) && e.shichen !== undefined;
-    })) {
-      var c = ensure(G);
-      while (c.shichen < SHICHEN.length - 1) {
-        var tick = await stepShichen(G, opts);
-        if (!tick.ok || (tick.pauseReasons && tick.pauseReasons.length)) return tick;
+  function _intraday(G, c, opts, step) {
+    c.shichen += 1; // arch-ok TM.Clock owns time within the current day
+    var day = _nowDay(G);
+    var tick = { ok: true, day: day, shichen: c.shichen, shichenName: SHICHEN.charAt(c.shichen) + '时' };
+    var entries = G.timeline && G.timeline.entries;
+    if (entries && entries.length && entries[0] && entries[0].day <= day && TM.Timeline && TM.Timeline.advanceToDay &&
+        entries.some(function (e) { return e && e.day <= day && e.shichen !== undefined && e.shichen <= c.shichen; })) {
+      var before = _countUnreadLetters(G);
+      var timeline = TM.Timeline.advanceToDay(G, day, { shichen: c.shichen, silent: !!opts.silent });
+      if (!_ownsStep(step)) return { ok: false, reason: 'world-changed' };
+      if (timeline && timeline.dueCount) {
+        var reasons = [];
+        _collectTimelinePauses(getAutoPause(G), timeline, G, before, reasons);
+        if (reasons.length && (_speed > 0 || _speedBeforeModal > 0)) pause(reasons[0]);
+        tick.timeline = timeline;
+        tick.pauseReasons = reasons;
       }
     }
-    return _advance(G, opts, false);
+    if (_ownsStep(step)) _emit('clock:shichen', { day: day, shichen: tick.shichen, shichenName: tick.shichenName });
+    return tick;
   }
 
-  async function _advance(G, opts, singleSlot) {
+  function stepShichen(G, opts) {
+    return _step(G, opts, true);
+  }
+
+  function stepDay(G, opts) {
+    return _step(G, opts, false);
+  }
+
+  async function _step(G, opts, singleSlot) {
     G = _gm(G);
     opts = opts || {};
     if (!G) return { ok: false, reason: 'no-game' };
     if (G === global.GM && TM.Referee?.Rehearsal?.partition?.()) return { ok: false, reason: 'rehearsal' };
-    if (_tickBusy || _monthlyBusy || G.busy || G._endTurnBusy) return { ok: false, reason: 'busy' };
+    if (_stepOwner || _monthlyOwner || _loadInProgress() || G.busy || G._endTurnBusy) return { ok: false, reason: 'busy' };
+
+    var step = _stepOwner = { gen: _loadGen(), world: _gm() };
+    var result;
+    try {
+      // 整日调用在同一把锁内兑现今日定时项；重入请求不排队，不得越过暂停点。
+      if (!singleSlot && G.timeline && G.timeline.entries && G.timeline.entries.some(function (e) {
+        return e && e.day === _nowDay(G) && e.shichen !== undefined;
+      })) {
+        var c = ensure(G);
+        while (c.shichen < SHICHEN.length - 1) {
+          var tick = await _advance(G, opts, true, step);
+          if (!_ownsStep(step)) return { ok: false, reason: 'world-changed' };
+          if (!tick.ok || (tick.pauseReasons && tick.pauseReasons.length)) return tick;
+        }
+      }
+      result = await _advance(G, opts, singleSlot, step);
+      return _ownsStep(step) ? result : { ok: false, reason: 'world-changed' };
+    } finally {
+      if (_stepOwner === step) {
+        var completedDay = _ownsStep(step) && result && result.ok && typeof result.toDay === 'number';
+        _stepOwner = null;
+        if (completedDay) {
+          _kickCourierDecisions(G, opts, step, result);
+          if (_sameWorld(step)) _emit('clock:state', getState(G));
+          // 让已就绪的回信继续落账；不等待模型或整个驿递任务。
+          await Promise.resolve();
+        }
+      }
+    }
+  }
+
+  // 正式日拍先投递、再结算时间线；决策在日拍解锁后异步发起。
+  function _kickCourierDecisions(G, opts, step, result) {
+    var courier = result.courier;
+    var engine = TM.CourierLetters;
+    if (!_sameWorld(step) || !courier || !Array.isArray(courier.pendingNpcDecisions) ||
+        !courier.pendingNpcDecisions.length || opts.skipNpcDecisions === true ||
+        !engine || typeof engine.kickPendingNpcDecisions !== 'function') return;
+    try {
+      var kicked = engine.kickPendingNpcDecisions(G, result.toDay, {
+        P: opts.P || global.P,
+        call: opts.call,
+        worldCheck: function () { return _sameWorld(step); }
+      });
+      courier.npcDecisionKick = { started: !!(kicked && kicked.started), count: (kicked && kicked.count) || 0 };
+    } catch (_decErr) {
+      if (global.console && console.warn) console.warn('[TM.Clock] courier npc decision:', _decErr);
+    }
+  }
+
+  async function _advance(G, opts, singleSlot, step) {
+    if (G === global.GM && TM.Referee?.Rehearsal?.partition?.()) return { ok: false, reason: 'rehearsal' };
+    if (G.busy || G._endTurnBusy) return { ok: false, reason: 'busy' };
 
     var c = ensure(G);
     if (!c.enabled) enable(G);
+    if (!_ownsStep(step)) return { ok: false, reason: 'world-changed' };
 
     // 若现场约见正在等玩家作答，立即停钟并提示
     if (TM.NPC && TM.NPC.Meetings && typeof TM.NPC.Meetings.pendingPlayerChoice === 'function' && TM.NPC.Meetings.pendingPlayerChoice()) {
@@ -898,9 +965,8 @@
     }
 
     if (_decisionDistance(G) <= 1) return { ok: false, reason: 'decision-pending' };
-    if (singleSlot && c.shichen < SHICHEN.length - 1) return _intraday(G, c, opts);
+    if (singleSlot && c.shichen < SHICHEN.length - 1) return _intraday(G, c, opts, step);
 
-    _tickBusy = true;
     var t0 = Date.now();
     try {
       var prevBlocked = _snapshotBlockedMap(G);
@@ -922,8 +988,6 @@
 
       // 1b. 按日投信（演0：先于时间线到期投递今日到期信件；远端 NPC 酌覆在本拍释放锁后非阻塞触发，绝不卡死当日时间线）
       var courierResult = null;
-      var courierStartGen = _loadGen();
-      var courierWasLive = (G === global.GM);
       if (TM.CourierLetters && typeof TM.CourierLetters.stepDay === 'function') {
         try {
           courierResult = TM.CourierLetters.stepDay(G, toDay, { silent: opts.silent === true });
@@ -968,10 +1032,12 @@
         try { TM.NPC.Meetings.beforeTravelAdvance(); }
         catch (_mbErr) { /* 约见前置钩子异常不阻断赶路 */ }
       }
+      if (!_ownsStep(step)) return { ok: false, reason: 'world-changed' };
       if (typeof global.advanceCharTravelByDays === 'function') {
         try { await Promise.resolve(global.advanceCharTravelByDays(1)); }
         catch (_trErr) { /* 人物赶路异常记录告警 */ if (global.console && console.warn) console.warn('[TM.Clock] travel:', _trErr); }
       }
+      if (!_ownsStep(step)) return { ok: false, reason: 'world-changed' };
       if (TM.OfficeTenure && typeof TM.OfficeTenure.tick === 'function') {
         try { TM.OfficeTenure.tick(G, { toDay: toDay }); }
         catch (_otErr) { /* 任期推进异常记录告警 */ if (global.console && console.warn) console.warn('[TM.Clock] tenure:', _otErr); }
@@ -980,6 +1046,8 @@
         try { await Promise.resolve(global.advanceKejuByDays(1)); }
         catch (_kjErr) { /* 科举日推异常记录告警 */ if (global.console && console.warn) console.warn('[TM.Clock] keju:', _kjErr); }
       }
+
+      if (!_ownsStep(step)) return { ok: false, reason: 'world-changed' };
 
       // 4. NPC 日常往来（按日推进，仅在有待办时执行）
       if (TM.NPC && TM.NPC.ActionLedger && typeof TM.NPC.ActionLedger.advance === 'function' &&
@@ -1020,11 +1088,12 @@
       var monthlyRan = false;
       var monthlyResult = null;
       var monthlyDue = (toDay - c.lastMonthlyDay) >= c.monthlyDays;
-      _tickBusy = false;
+      if (!_ownsStep(step)) return { ok: false, reason: 'world-changed' };
 
       var autoInferTriggered = false;
       if (monthlyDue && !opts.skipMonthly) {
-        monthlyResult = await runMonthlySettlement(G, { silent: opts.silent !== false, throwOnError: !opts.fromTimer });
+        monthlyResult = await _runMonthlySettlement(G, { silent: opts.silent !== false, throwOnError: !opts.fromTimer }, step);
+        if (!_ownsStep(step)) return { ok: false, reason: 'world-changed' };
         if (monthlyResult && monthlyResult.reason === 'world-changed') return monthlyResult;
         monthlyRan = !!(monthlyResult && monthlyResult.ok);
         if (monthlyRan) {
@@ -1061,21 +1130,7 @@
         pause(pauseReasons[0]);
       }
 
-      // 1b 续：今日同步事务全部落毕且已释放 _tickBusy 后，非阻塞触发已送达 NPC 的异步酌覆决策
-      if (courierResult && Array.isArray(courierResult.pendingNpcDecisions) && courierResult.pendingNpcDecisions.length > 0 &&
-          opts.skipNpcDecisions !== true && TM.CourierLetters && typeof TM.CourierLetters.kickPendingNpcDecisions === 'function') {
-        try {
-          var kicked = TM.CourierLetters.kickPendingNpcDecisions(G, postDay, {
-            P: opts.P || global.P,
-            call: opts.call,
-            worldCheck: function () { return !courierWasLive || (_loadGen() === courierStartGen && global.GM === G); }
-          });
-          courierResult.npcDecisionKick = { started: !!(kicked && kicked.started), count: (kicked && kicked.count) || 0 };
-        } catch (_decErr) {
-          if (global.console && console.warn) console.warn('[TM.Clock] courier npc decision:', _decErr);
-        }
-      }
-
+      if (!_ownsStep(step)) return { ok: false, reason: 'world-changed' };
       var dayResult = {
         ok: true,
         fromDay: fromDay,
@@ -1094,12 +1149,11 @@
         ms: Math.max(0, Date.now() - t0)
       };
       _emit('clock:shichen', { day: postDay, shichen: 0, shichenName: '子时' });
-      _emit('clock:day', dayResult);
-      if (autoInferTriggered) _emit('clock:auto-infer', { day: postDay, monthlySeq: c.monthlySeq, scale: estimateInferenceScale(G) });
-      _emit('clock:state', getState(G));
+      if (_ownsStep(step)) _emit('clock:day', dayResult);
+      if (_ownsStep(step) && autoInferTriggered) _emit('clock:auto-infer', { day: postDay, monthlySeq: c.monthlySeq, scale: estimateInferenceScale(G) });
       return dayResult;
     } catch (err) {
-      _tickBusy = false;
+      if (!_ownsStep(step)) return { ok: false, reason: 'world-changed' };
       pause({ kind: 'error', detail: String((err && err.message) || err) });
       _emit('clock:error', { phase: 'day', error: err });
       throw err;
@@ -1148,11 +1202,13 @@
     _speed = 0;
     _waiting = false;
     _pendingDecisions.clear();
-    _tickBusy = false;
-    _monthlyBusy = false;
+    _stepOwner = null;
+    var monthly = _monthlyOwner;
+    if (monthly) _releaseMonthly(monthly);
     _lastPauseReason = null;
     _modalLocks = Object.create(null);
     _speedBeforeModal = 0;
+    if (monthly && monthly.paint && monthly.paint === _monthlyPaint) monthly.paint(null);
   }
 
   if (global.GameHooks && typeof global.GameHooks.on === 'function') {
@@ -1186,8 +1242,9 @@
     resumeFromModal: resumeFromModal,
     stepDay: stepDay,
     stepShichen: stepShichen,
+    isAdvancing: isAdvancing,
     holdDecision: holdDecision,
-    runMonthlySettlement: runMonthlySettlement,
+    runMonthlySettlement: function (G, opts) { return _runMonthlySettlement(G, opts); },
     setMonthlyPaint: function (fn) { _monthlyPaint = typeof fn === 'function' ? fn : null; },
     getInferenceWindow: getInferenceWindow,
     markInferenceDone: markInferenceDone,

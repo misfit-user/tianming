@@ -1253,6 +1253,7 @@
           '1. 先 mapOverview 看清现有地块/归属/势力全局，再动手；大批调整先 todoWrite 列清单逐块核对。',
           '2. 改归属用 mapAssignOwner(地块名+势力名)——自动上色并同步 map/mapData 双镜像，别绕道 applyEdit 拼路径。',
           '3. 地块/省改名用 renameRegion（同步双镜像）；若剧本其他文字还引用旧名，再补 renameEntity(旧名,新名) 联动。',
+          '3b. 工具里有 editAtlas（舆图引擎在场）时：先 mapOverview 取编号，再把归属、改名、地形、省道改名、州县改隶、驿道成批交给 editAtlas（一批全过才写）；它会同步区划账目、势力辖地名单与驻地名，不必再补 renameEntity。',
           '4. 行政区划(adminHierarchy)与地图是两层：区划改了归属/名称，要检查地图侧是否呼应，反之亦然。',
           '5. 收尾 validateDraft + 抽查 2-3 个改过的地块归属确认落地。'
         ].join('\n')
@@ -1340,12 +1341,19 @@
   var AGENT_TOOLS = [
     {
       name: 'mapOverview',
-      description: '查看当前剧本地图：返回各地块的 名称/当前归属势力/行政绑定 + 可用势力列表。改地图归属、回答"某地归谁"前先用它看清有哪些地块、现在归谁、有哪些势力。',
-      parameters: { type: 'object', properties: { limit: { type: 'number', description: '最多返回多少地块（默认80）' } } }
+      description: '查看当前剧本地图：返回各地块的 名称/当前归属势力/行政绑定 + 可用势力列表。改地图归属、回答"某地归谁"前先用它看清有哪些地块、现在归谁、有哪些势力。舆图引擎在场时（工具里有 editAtlas）改按编号列：地块 id/名称/归属势力 id/所属省道 id/地形，另给本卷登记的势力、省道、地形清单；可按 query（名称或编号片段）、owner（势力）、circuit（省道）筛，或 around 某地块看它与四邻的通路。',
+      parameters: { type: 'object', properties: {
+        limit: { type: 'number', description: '最多返回多少地块（默认80）' },
+        offset: { type: 'number', description: '舆图引擎在场时：从第几块起（翻页，接着上次给的 next）' },
+        query: { type: 'string', description: '舆图引擎在场时：只列名称或编号含这段字的地块' },
+        owner: { type: 'string', description: '舆图引擎在场时：只列归这一势力（id 或名称）的地块' },
+        circuit: { type: 'string', description: '舆图引擎在场时：只列这一省道（id 或名称）的地块' },
+        around: { type: 'string', description: '舆图引擎在场时：只看这一地块（id 或名称）与它的四邻，并给出它的通路' }
+      } }
     },
     {
       name: 'mapAssignOwner',
-      description: '把某地块划归某势力（改地图归属，预览会按新势力上色）。region 传地块名/id（如"青州"/"ming-03"，模糊匹配名称与行政绑定）；owner 传势力名或键（如"朝廷"/"明朝廷"/"fac-ming"，自动解析为 ownerKey）；可选 adminBinding 改行政绑定。会同步 map/mapData。先用 mapOverview 确认地块与势力名。',
+      description: '把某地块划归某势力（改地图归属，预览会按新势力上色）。region 传地块名/id（如"青州"/"ming-03"，模糊匹配名称与行政绑定）；owner 传势力名或键（如"朝廷"/"明朝廷"/"fac-ming"，自动解析为 ownerKey）；可选 adminBinding 改行政绑定。会同步 map/mapData。先用 mapOverview 确认地块与势力名。舆图引擎在场时：region 写地块编号或唯一的地块名，owner 须是本卷登记的势力（id 或名称），经引擎改并同步区划账目与势力辖地名单；此时不收 adminBinding（州县改隶别的省道用 editAtlas 的 jurisdiction）。',
       parameters: { type: 'object', properties: {
         region: { type: 'string', description: '地块名或 id（模糊匹配 name/adminBinding）' },
         owner: { type: 'string', description: '势力名或键（自动解析为 ownerKey）' },
@@ -1354,11 +1362,30 @@
     },
     {
       name: 'renameRegion',
-      description: '给地图地块改名（改 map.regions 里某地块的显示 name，并同步 map/mapData 双镜像）。region 传现在的地块名/id/行政绑定（模糊匹配定位）；newName 传新名。专改地图地块/省名用它，比绕道 applyEdit 拼路径稳。注意：这只改这一块的 name；若还想把剧本里其他引用旧名的字符串一并联动改掉，改完再用 renameEntity(oldName,newName)。',
+      description: '给地图地块改名（改 map.regions 里某地块的显示 name，并同步 map/mapData 双镜像）。region 传现在的地块名/id/行政绑定（模糊匹配定位）；newName 传新名。专改地图地块/省名用它，比绕道 applyEdit 拼路径稳。注意：这只改这一块的 name；若还想把剧本里其他引用旧名的字符串一并联动改掉，改完再用 renameEntity(oldName,newName)。舆图引擎在场时经引擎改名，区划、势力辖地名单、人物与驻军的驻地名一并同步，不必再补 renameEntity。',
       parameters: { type: 'object', properties: {
         region: { type: 'string', description: '现地块名或 id（模糊匹配 name/adminBinding）' },
         newName: { type: 'string', description: '新地块名' }
       }, required: ['region', 'newName'] }
+    },
+    {
+      name: 'editAtlas',
+      description: '经舆图引擎（与「舆图」章手改是同一套）成批改地图：一批 1-64 笔，全批先校验，有一笔不对整批不写，并说明第几笔为何不对。地块、势力、省道写 mapOverview 给的 id（名称唯一时也认）。每笔 kind：cell 改一块地（name 改名、ownerId 改归属、terrain 改地形，可同给）；circuit 省道改名（id 为省道 id，name）；jurisdiction 州县改隶同一势力的另一省道（id，circuitId）；route 两块相邻地块间的通路（id，to，name 路名，hasPostRoad 驿道 true/false）；split 一块地一分为二（id，name 新州县名，可选 circuitId 或 circuitName、terrain）；merge 并入相邻地块（id，into）；remove 删去一块地（id）。拆、并、删只适用于工坊自绘的简单地图。引擎会一并同步区划账目、势力辖地名单、人物与驻军的驻地名。',
+      parameters: { type: 'object', properties: {
+        operations: { type: 'array', minItems: 1, maxItems: 64, description: '依次执行的各笔', items: { type: 'object', properties: {
+          kind: { type: 'string', enum: ['cell', 'circuit', 'jurisdiction', 'route', 'split', 'merge', 'remove'] },
+          id: { type: 'string', description: '地块 id（circuit 时为省道 id）' },
+          name: { type: 'string', description: 'cell、circuit：新名；split：新州县名；route：路名' },
+          ownerId: { type: 'string', description: 'cell：新归属势力 id' },
+          terrain: { type: 'string', description: 'cell、split：地形，取 mapOverview 的地形清单' },
+          circuitId: { type: 'string', description: 'jurisdiction、split：省道 id' },
+          circuitName: { type: 'string', description: 'split：新设省道的名字（不给 circuitId 时）' },
+          to: { type: 'string', description: 'route：相邻地块 id' },
+          hasPostRoad: { type: 'boolean', description: 'route：设为驿道 true，取消 false' },
+          into: { type: 'string', description: 'merge：并入哪一块相邻地块（id）' }
+        }, required: ['kind', 'id'] } },
+        reason: { type: 'string', description: '简短理由（可选）' }
+      }, required: ['operations'] }
     },
     {
       name: 'applyEdit',
@@ -1665,7 +1692,7 @@
     },
     {
       name: 'requestTools',
-      description: '需要未展示的既有工具时先申请，下一轮才可使用。不扩展本次权限。可申请：findReferences/listGaps/genReference/readSource/listSource/grepSource/checkHistory/webFetch/useSkill/recordConvention/preflight/validateDraft/removeEntity/renameEntity/multiEdit/bulkAdd/bulkUpdate/statsAggregate/mapOverview/mapAssignOwner/renameRegion/copyField/generateImage/saveMemory/saveSkill/readQuickTestReport。',
+      description: '需要未展示的既有工具时先申请，下一轮才可使用。不扩展本次权限。可申请：findReferences/listGaps/genReference/readSource/listSource/grepSource/checkHistory/webFetch/useSkill/recordConvention/preflight/validateDraft/removeEntity/renameEntity/multiEdit/bulkAdd/bulkUpdate/statsAggregate/mapOverview/mapAssignOwner/renameRegion/editAtlas/copyField/generateImage/saveMemory/saveSkill/readQuickTestReport。',
       parameters: { type: 'object', properties: { names: { type: 'array', items: { type: 'string' }, maxItems: 8 } }, required: ['names'] }
     },
     {
@@ -2186,6 +2213,167 @@
     try { if (draft && draft.map && typeof draft.map === 'object' && draft.mapData && typeof draft.mapData === 'object') draft.mapData = JSON.parse(JSON.stringify(draft.map)); } catch (e) {}
   }
 
+  // 舆图引擎（剧本工坊新界面「舆图」章用的那一套，宿主页经 AuthoringExtensions.registerAtlas 登记）在场时，地图工具一律经它：
+  // 地块凭编号定位、归属只认本卷登记的势力、一批命令全数校验过才写，并同步区划账目、势力辖地名单、人物与驻军驻地名。
+  // 没登记（旧编辑器）时地图工具照旧。
+  function _atlasEngine() {
+    var X = global.TM && global.TM.AuthoringExtensions;
+    return X && typeof X.getAtlas === 'function' ? X.getAtlas() : null;
+  }
+  // 草稿里有可经引擎改的地块（map 或 mapData 有 regions）才走引擎
+  function _atlasFor(draft) {
+    var M = _atlasEngine();
+    try { return M && M.mapsOf(draft || {}).length ? M : null; } catch (e) { return null; }
+  }
+  // 引擎会写到的顶层区段。写前新鲜度对照、回滚快照、写后诊断都按它；引擎要写出这个范围的，整批拒写
+  var _ATLAS_ROOTS = ['map', 'mapData', 'adminHierarchy', 'cities', 'factions', 'publicTreasuryConfig', 'characters', 'military'];
+  function _atlasText(v) { return v == null ? '' : String(v).trim(); }
+  function _atlasMsg(e) { return String((e && e.message) || e); }
+  // 地块：编号，或唯一的地块名。名不唯一、找不到时报出候选，不猜
+  function _atlasCell(idx, q, what) {
+    var k = _atlasText(q), label = what || '地块';
+    if (!k) throw Error(label + '没写');
+    if (idx.byId.has(k)) return k;
+    var named = idx.byName.get(k) || [];
+    if (named.length === 1) return named[0].id;
+    if (named.length > 1) throw Error('名为「' + k + '」的地块不止一块（' + named.slice(0, 6).map(function (c) { return c.id; }).join('、') + '），请写编号');
+    var near = idx.cells.filter(function (c) { return c.label.indexOf(k) >= 0 || k.indexOf(c.label) >= 0; }).slice(0, 8);
+    throw Error('没找到' + label + '「' + k + '」' + (near.length ? '；相近的有 ' + near.map(function (c) { return c.label + '(' + c.id + ')'; }).join('、') : '（用 mapOverview 查编号）'));
+  }
+  // 势力：本卷登记的势力编号，或唯一的势力名
+  function _atlasFaction(idx, q) {
+    var k = _atlasText(q), hit = [], all = [];
+    if (!k) throw Error('势力没写');
+    if (idx.factions.has(k)) return k;
+    idx.factions.forEach(function (f, id) { all.push(f.name + '(' + id + ')'); if (f.name === k) hit.push(id); });
+    if (hit.length === 1) return hit[0];
+    if (hit.length > 1) throw Error('名为「' + k + '」的势力不止一个（' + hit.join('、') + '），请写编号');
+    throw Error('本卷没有登记名为「' + k + '」的势力' + (all.length ? '；登记的有 ' + all.slice(0, 24).join('、') : ''));
+  }
+  // 省道：编号，或唯一的省道名
+  function _atlasCircuit(idx, q) {
+    var k = _atlasText(q), ids = [], named = [];
+    if (!k) throw Error('省道没写');
+    idx.slices.forEach(function (sl) {
+      if (sl.id == null || sl.id === '') return;
+      var sid = String(sl.id);
+      if (ids.indexOf(sid) < 0) ids.push(sid);
+      if (sl.label === k && named.indexOf(sid) < 0) named.push(sid);
+    });
+    if (ids.indexOf(k) >= 0) return k;
+    if (named.length === 1) return named[0];
+    if (named.length > 1) throw Error('名为「' + k + '」的省道不止一个（' + named.join('、') + '），请写编号');
+    throw Error('没找到省道「' + k + '」（用 mapOverview 查省道编号）');
+  }
+  // 地形：本卷地形表里的写法，或它的中文名
+  function _atlasTerrain(M, idx, q) {
+    var k = _atlasText(q), pal = M.terrainOptions(idx);
+    if (pal.indexOf(k) >= 0) return k;
+    var hit = pal.filter(function (t) { return M.terrainLabel(t) === k; });
+    if (hit.length === 1) return hit[0];
+    throw Error('本卷没有地形「' + k + '」；可选：' + pal.map(function (t) { var l = M.terrainLabel(t); return l === t ? t : t + '(' + l + ')'; }).join('、'));
+  }
+  // 国师给的一笔（扁平写法）→ 引擎命令
+  function _atlasOp(M, idx, q) {
+    if (!q || typeof q !== 'object' || Array.isArray(q)) throw Error('每一笔须是对象');
+    var kind = _atlasText(q.kind), has = function (k) { return q[k] != null && q[k] !== ''; };
+    switch (kind) {
+      case 'cell': {
+        var v = {};
+        if (has('name')) v.name = String(q.name);
+        if (has('ownerId')) v.ownerId = _atlasFaction(idx, q.ownerId);
+        if (has('terrain')) v.terrain = _atlasTerrain(M, idx, q.terrain);
+        if (!Object.keys(v).length) throw Error('cell 要给 name、ownerId、terrain 里至少一项');
+        return { kind: 'cell', id: _atlasCell(idx, q.id), values: v };
+      }
+      case 'circuit':
+        if (!has('name')) throw Error('省道改名要给新名 name');
+        return { kind: 'circuit', id: _atlasCircuit(idx, q.id), name: String(q.name) };
+      case 'jurisdiction':
+        return { kind: 'jurisdiction', id: _atlasCell(idx, q.id), circuitId: _atlasCircuit(idx, q.circuitId) };
+      case 'route': {
+        var rv = {};
+        if (q.name != null) rv.name = String(q.name);
+        if (q.hasPostRoad != null) rv.hasPostRoad = q.hasPostRoad === true || q.hasPostRoad === 'true' ? true : q.hasPostRoad === false || q.hasPostRoad === 'false' ? false : q.hasPostRoad;
+        return { kind: 'route', id: _atlasCell(idx, q.id), to: _atlasCell(idx, q.to, '相邻地块'), values: rv };
+      }
+      case 'split': {
+        var sp = { kind: 'split', id: _atlasCell(idx, q.id), name: _atlasText(q.name) };
+        if (has('circuitId')) sp.circuitId = _atlasCircuit(idx, q.circuitId);
+        else if (has('circuitName')) sp.circuitName = String(q.circuitName);
+        if (has('terrain')) sp.terrain = _atlasTerrain(M, idx, q.terrain);
+        return sp;
+      }
+      case 'merge': return { kind: 'merge', id: _atlasCell(idx, q.id), into: _atlasCell(idx, q.into, '并入的地块') };
+      case 'remove': return { kind: 'remove', id: _atlasCell(idx, q.id) };
+      default: throw Error('不认得的舆图操作「' + kind + '」：只收 cell、circuit、jurisdiction、route、split、merge、remove');
+    }
+  }
+  // 一批交给引擎：全批校验通过才写进草稿。写下的路径记在本次运行上（席上据此把这几处作为一件舆图改动呈上），不进给模型的回执
+  function _atlasRun(M, draft, rawOps, runCtx, tool) {
+    if (!Array.isArray(rawOps) || !rawOps.length) return { ok: false, errorCode: 'atlas-invalid', reason: 'operations 须是 1 至 64 笔的数组' };
+    if (rawOps.length > 64) return { ok: false, errorCode: 'atlas-invalid', reason: '一批至多 64 笔，请分几次改' };
+    var idx, ops = [], p;
+    try { idx = M.index(draft); } catch (e) { return { ok: false, errorCode: 'atlas-unavailable', reason: '舆图读不了：' + _atlasMsg(e) }; }
+    for (var i = 0; i < rawOps.length; i++) {
+      try { ops.push(_atlasOp(M, idx, rawOps[i])); }
+      catch (e) { return { ok: false, errorCode: 'atlas-invalid', reason: '第 ' + (i + 1) + ' 笔：' + _atlasMsg(e) + '（整批未写）' }; }
+    }
+    try { p = M.plan(draft, { kind: 'atlasBatch', operations: ops, origin: 'agent' }); }
+    catch (e) { return { ok: false, errorCode: 'atlas-invalid', reason: _atlasMsg(e) + '（整批未写）' }; }
+    var tops = [];
+    p.paths.forEach(function (segs) { var t = String(segs[0]); if (tops.indexOf(t) < 0) tops.push(t); });
+    var stray = tops.filter(function (t) { return _ATLAS_ROOTS.indexOf(t) < 0; });
+    if (stray.length) return { ok: false, errorCode: 'atlas-roots', reason: '舆图引擎要写到未登记的区段（' + stray.join('、') + '），整批拒写' };
+    tops.forEach(function (t) { if (Object.prototype.hasOwnProperty.call(p.next, t)) draft[t] = p.next[t]; else delete draft[t]; });
+    var changes = (p.results || []).map(function (r) { return r.detail; });
+    if (runCtx && Array.isArray(runCtx.atlasWrites)) runCtx.atlasWrites.push({ tool: tool, detail: p.detail, changes: changes, paths: p.paths.map(function (segs) { return segs.slice(); }) });
+    var out = { ok: true, detail: p.detail, changes: changes, written: p.paths.length, note: '已经舆图引擎写入草稿；区划账目、势力辖地名单、驻地名随之同步' };
+    var made = (p.results || []).map(function (r) { return r.id; }).filter(function (id, j) { return id && ops[j] && ops[j].kind === 'split'; });
+    if (made.length) out.newIds = made;
+    return out;
+  }
+  // 引擎版地图总览：一律按编号列，给出改图要用的势力、省道、地形清单
+  function _atlasOverview(M, draft, input) {
+    var idx = M.index(draft), rows = idx.cells, scope = [], out = { ok: true, engine: true };
+    var around = _atlasText(input.around), aid = '';
+    if (around) {
+      aid = _atlasCell(idx, around);
+      var me = idx.byId.get(aid)[0], ns = (Array.isArray(me.r.neighbors) ? me.r.neighbors : []).map(String);
+      rows = [me].concat(rows.filter(function (c) { return c !== me && ns.indexOf(c.id) >= 0; }));
+      scope.push(me.label + '及四邻');
+    }
+    var q = _atlasText(input.query);
+    if (q) { rows = rows.filter(function (c) { return c.label.indexOf(q) >= 0 || c.id.indexOf(q) >= 0; }); scope.push('名含「' + q + '」'); }
+    if (_atlasText(input.owner)) { var fq = _atlasFaction(idx, input.owner); rows = rows.filter(function (c) { return c.owner === fq; }); scope.push('归 ' + fq); }
+    if (_atlasText(input.circuit)) { var cq = _atlasCircuit(idx, input.circuit); rows = rows.filter(function (c) { return String(c.slice.id) === cq; }); scope.push('属 ' + cq); }
+    var off = Math.max(0, Math.floor(Number(input.offset) || 0)), lim = Math.min(200, Math.max(1, Math.floor(Number(input.limit) || 80)));
+    var page = rows.slice(off, off + lim);
+    out.count = rows.length; out.total = idx.cells.length; out.offset = off; out.shown = page.length;
+    if (scope.length) out.filter = scope.join('，');
+    if (off + page.length < rows.length) out.next = off + page.length;
+    out.regions = page.map(function (c) {
+      var r = { id: c.id, name: c.label, owner: c.owner, ownerName: c.realm.label, circuitId: c.slice.id == null ? '' : String(c.slice.id), circuit: c.slice.label, terrain: c.r.terrain || '' };
+      if (c.why) r.locked = c.why;
+      return r;
+    });
+    if (!idx.cells.length) out.note = '本卷还没有地块：先请作者在「舆图」章绘地或导入地图';
+    if (aid) out.routes = M.routes(idx, aid).map(function (r) { return r.why ? { to: r.to, toName: r.target, problem: r.why } : { to: r.to, toName: r.target, type: r.type, postRoad: !!r.hasPostRoad, name: r.name || '' }; });
+    var facs = [];
+    idx.factions.forEach(function (f, id) { var realm = idx.realms.get(id); facs.push({ id: id, name: f.name, cells: realm ? realm.cells.length : 0 }); });
+    out.factions = facs.slice(0, 80);
+    var circ = [], seen = {};
+    idx.slices.forEach(function (sl) {
+      var sid = sl.id == null ? '' : String(sl.id);
+      if (!seen[sid]) { seen[sid] = { id: sid, name: sl.label, owners: [], cells: 0 }; circ.push(seen[sid]); }
+      if (seen[sid].owners.indexOf(sl.owner) < 0) seen[sid].owners.push(sl.owner);
+      seen[sid].cells += sl.cells.length;
+    });
+    out.circuits = circ.slice(0, 150);
+    out.terrains = M.terrainOptions(idx).map(function (t) { var l = M.terrainLabel(t); return l === t ? t : t + '(' + l + ')'; });
+    return out;
+  }
+
   // 截断过大值给 LLM 看(原始小值原样返回·大对象/数组转成截断预览+规模提示·控上下文)
   function _truncForLLM(v, max) {
     max = max || 600;
@@ -2336,14 +2524,14 @@
   var _WORKBENCH = global.TM && global.TM.AuthoringExtensions && global.TM.AuthoringExtensions.getWorkbench();
   var _WORKBENCH_TOOLS = _WORKBENCH ? _WORKBENCH.specs : [];
   AGENT_TOOLS = AGENT_TOOLS.concat(_WORKBENCH_TOOLS);
-  var _MUT_TOOLS = { applyEdit: 1, applyPush: 1, multiEdit: 1, bulkAdd: 1, bulkUpdate: 1, removeEntity: 1, mapAssignOwner: 1, renameRegion: 1, renameEntity: 1, generateImage: 1, copyField: 1, applyAttachmentField: 1, rollbackCheckpoint: 1 };
+  var _MUT_TOOLS = { applyEdit: 1, applyPush: 1, multiEdit: 1, bulkAdd: 1, bulkUpdate: 1, removeEntity: 1, mapAssignOwner: 1, renameRegion: 1, editAtlas: 1, renameEntity: 1, generateImage: 1, copyField: 1, applyAttachmentField: 1, rollbackCheckpoint: 1 };
   var _WRITE_TOOLS = _MUT_TOOLS;   // 兼容旧内部命名；不得另建第二份名单
   // 刀G3(2026-07-02·CC 对照) · 只读/致变工具表：重复读去重与"纯勘察打转"检测共用。
   //   validateDraft/preflight 亦只读——结果随草稿变·但去重有"期间零写入"守卫·天然安全。
   var _READ_TOOLS = { getField: 1, getFields: 1, searchEntities: 1, globalSearch: 1, findReferences: 1, listCollection: 1, describeSchema: 1, listGaps: 1, fieldContract: 1, genReference: 1, readSource: 1, readAttachment: 1, searchAttachment: 1, readAttachmentJson: 1, listSource: 1, grepSource: 1, mapOverview: 1, checkHistory: 1, webFetch: 1, validateDraft: 1, preflight: 1, statsAggregate: 1, readQuickTestReport: 1, listCheckpoints: 1 };
   _WORKBENCH_TOOLS.forEach(function(t){if(t.effect==='read')_READ_TOOLS[t.name]=1;if(t.effect==='draft-write')_MUT_TOOLS[t.name]=1;});
   var _TOOL_PACK_BY_NAME = {
-    mapOverview: 'map', mapAssignOwner: 'map', renameRegion: 'map',
+    mapOverview: 'map', mapAssignOwner: 'map', renameRegion: 'map', editAtlas: 'map',
     genReference: 'history', readSource: 'history', listSource: 'history', grepSource: 'history', checkHistory: 'history', webFetch: 'history',
     generateImage: 'media', copyField: 'media',
     bulkAdd: 'bulk', bulkUpdate: 'bulk', multiEdit: 'bulk', statsAggregate: 'bulk',
@@ -2358,7 +2546,7 @@
     var q = String(request || '').toLowerCase(), packs = ['core'];
     function add(p) { if (packs.indexOf(p) < 0) packs.push(p); }
     if ((opts.worldKind || '') === 'historical' || /史实|史料|考据|年代|年号|生卒|官职|历史|正史/.test(q)) add('history');
-    if (/地图|地块|疆域|归属|版图|行政绑定|省份|州县/.test(q)) add('map');
+    if (/地图|舆图|地块|疆域|归属|版图|行政绑定|省份|州县|省道|地形|驿道|通路/.test(q)) add('map');
     if (/图片|图像|立绘|头像|肖像|生图|插画|portrait/.test(q)) add('media');
     if (/批量|全部|统一|聚合|平均|统计|平衡数值|成批/.test(q)) add('bulk');
     if (/快测|沙盒|实跑|运行报告|回合测试/.test(q)) add('sandbox');
@@ -2389,7 +2577,7 @@
     var effect = t.effect || (t.name === 'generateImage' ? 'external' : (_MUT_TOOLS[t.name] ? 'draft-write' : ((t.name === 'saveMemory' || t.name === 'saveSkill') ? 'memory-write' : (_READ_TOOLS[t.name] ? 'read' : 'control'))));
     return Object.assign({}, t, {
       effect: effect, domain: _toolPack(t.name), pack: _toolPack(t.name),
-      risk: /removeEntity|renameEntity|renameRegion/.test(t.name) ? 'high' : (effect === 'read' || effect === 'control' ? 'low' : 'medium'),
+      risk: /removeEntity|renameEntity|renameRegion|editAtlas/.test(t.name) ? 'high' : (effect === 'read' || effect === 'control' ? 'low' : 'medium'),
       idempotent: effect === 'read', rollback: effect === 'draft-write' ? 'draft-snapshot' : (effect === 'memory-write' ? 'staged-commit' : 'none')
     });
   });
@@ -2450,7 +2638,8 @@
       case 'copyField': roots = [_pathRoot(input.to)]; break;
       case 'multiEdit': roots = (Array.isArray(input.edits) ? input.edits : []).map(function (e) { return _pathRoot(e && e.path); }); break;
       case 'bulkAdd': case 'bulkUpdate': roots = [_pathRoot(input.collection)]; break;
-      case 'mapAssignOwner': case 'renameRegion': roots = ['map', 'mapData']; break;
+      case 'mapAssignOwner': case 'renameRegion': roots = _atlasEngine() ? _ATLAS_ROOTS.slice() : ['map', 'mapData']; break;
+      case 'editAtlas': roots = _ATLAS_ROOTS.slice(); break;   // 引擎会同步的各区段（_atlasRun 拒写这之外的）
       default: return null;   // renameEntity 等跨区段·不做写前对照(写后全量刷新)
     }
     // map↔mapData 同步镜像:写一个连带另一个(_mapSyncMirror)·指纹须成双·否则自家写误报外部修改
@@ -2920,6 +3109,8 @@
       case 'applyAttachmentField': return _applyAttachmentFieldTool(draft, input.name, input.attachmentPath, input.draftPath, input.reason, runCtx);
       case 'genReference': return _genReferenceTool(input.part, (draft && draft.worldKind === 'fictional') ? 'fictional' : 'historical');
       case 'mapOverview': {
+        var _AO = _atlasFor(draft);
+        if (_AO) { try { return _atlasOverview(_AO, draft, input); } catch (eAo) { return { ok: false, errorCode: 'atlas-unavailable', reason: '舆图读不了：' + _atlasMsg(eAo) }; } }
         var _m = (draft && draft.map) || (draft && draft.mapData) || {};
         var _rg = Array.isArray(_m.regions) ? _m.regions : [];
         if (!_rg.length) return { ok: true, regions: [], note: '当前剧本没有 map.regions（可先去地图编辑器或新建地图）' };
@@ -2936,6 +3127,11 @@
         return { ok: true, count: _rg.length, shown: _rows.length, factions: _facList.slice(0, 40), regions: _rows };
       }
       case 'mapAssignOwner': {
+        var _AA = _atlasFor(draft);
+        if (_AA) {
+          if (_atlasText(input.adminBinding)) return { ok: false, errorCode: 'atlas-admin-binding', reason: '舆图引擎在场时不在这里改行政绑定：地块与区划账目的对应由引擎维护。去掉 adminBinding 再调一次即可改归属；州县改隶别的省道用 editAtlas 的 jurisdiction' };
+          return _atlasRun(_AA, draft, [{ kind: 'cell', id: input.region, ownerId: input.owner }], runCtx, 'mapAssignOwner');
+        }
         var _mp = draft && draft.map;
         if (!_mp || !Array.isArray(_mp.regions) || !_mp.regions.length) return { ok: false, reason: '当前剧本没有 map.regions，无法改归属' };
         var _idx = _mapFindRegionIndex(_mp.regions, input.region);
@@ -2953,6 +3149,8 @@
         return { ok: true, region: _region.name || _region.id || ('#' + _idx), from: _before, to: _fac.key + (_fac.label && _fac.label !== _fac.key ? '(' + _fac.label + ')' : ''), note: '已改归属（地图预览会按新势力上色）' };
       }
       case 'renameRegion': {
+        var _AR = _atlasFor(draft);
+        if (_AR) return _atlasRun(_AR, draft, [{ kind: 'cell', id: input.region, name: input.newName }], runCtx, 'renameRegion');
         var _mpr = draft && draft.map;
         if (!_mpr || !Array.isArray(_mpr.regions) || !_mpr.regions.length) return { ok: false, reason: '当前剧本没有 map.regions，无法改地块名' };
         var _to = String(input.newName == null ? '' : input.newName).trim();
@@ -2967,6 +3165,12 @@
         if (_rg2.adminBinding != null && String(_rg2.adminBinding) === _oldNm) { _rg2.adminBinding = _to; _abSynced = true; }
         _mapSyncMirror(draft);
         return { ok: true, region: _rg2.id || ('#' + _ridx), from: _oldNm, to: _to, adminBinding: _rg2.adminBinding || '', note: '已改地块名并同步 map/mapData' + (_abSynced ? '（行政绑定一并更新）' : '') + '。如需把剧本里所有引用旧名「' + _oldNm + '」处都联动改掉，再用 renameEntity。' };
+      }
+      case 'editAtlas': {
+        if (!_atlasEngine()) return { ok: false, errorCode: 'atlas-engine-missing', reason: '这个页面没装舆图引擎：改归属用 mapAssignOwner，地块改名用 renameRegion' };
+        var _AE = _atlasFor(draft);
+        if (!_AE) return { ok: false, errorCode: 'atlas-empty', reason: '本卷还没有地块：先请作者在「舆图」章绘地或导入地图' };
+        return _atlasRun(_AE, draft, input.operations, runCtx, 'editAtlas');
       }
       case 'listSource': return _listSourceTool(input.filter);
       case 'grepSource': return _grepSourceTool(input.query, { maxFiles: input.maxFiles, glob: input.glob });
@@ -3394,7 +3598,7 @@
         + (microPlanOn ? '\n⓪½【歧义先对齐·微计划】需求有多解、或影响面大（批量改/删除/结构性重构）而你对玩家真意把握不足时——别硬猜：第一轮就用 askClarification·questions 只放一条「我准备这么做：〈2-3 句具体到实体/字段的做法〉。回复"继续"即照此执行·或直接说你要的改法」。仅限新需求的第一轮；对话延续、玩家已确认过方向、或需求明确的单点小改一律不问直接做——此机制治的是"猜错方向白干一场"，不是让你事事请示。' : ''),
       '规则：① 只用工具修改/查询，不要直接输出 JSON 剧本正文。② 中文显示名（人物/势力/地名）保持中文，禁止英译。',
       '③【勘察】先查后改：getField（单路径）/getFields（批量·一次读多个路径省往返，需同时核对多处时优先用它）/listCollection/describeSchema 看清现状与字段；searchEntities/listGaps 查实体与规格缺口；不确定东西在哪个集合时用 globalSearch 全局检索定位。想确认正式游戏怎么读某字段、读不读它，用 fieldContract 查契约（按需查，别凭印象）；想看游戏 UI/逻辑的源码实现，用 listSource 找文件、readSource 读、grepSource 全局搜——可直接读整个代码库。生成或大改某部分(人物/势力/经济/官制/封臣…)前，先 genReference 看老编辑器对该部分的生成范式(设定深度/字段形状/朝代逻辑/参数区间)，借鉴后再动手。',
-      '④【落改】bulkAdd/multiEdit 一次多改提效；同一字段按条件成批调（「辽东诸将武力+5」类）用 bulkUpdate 一步到位（先 limit:3 试跑核对再放开）；配平数值前先 statsAggregate 读真账。改名优先 renameEntity（联动所有引用、不留死链）；地图地块/省名改名用 renameRegion（同步 map/mapData 双镜像·如需联动其他引用再补 renameEntity）；删除实体前先 findReferences 查谁引用了它，再 removeEntity。改地图归属（把某地块划给某势力、调整疆域）先 mapOverview 看清地块/归属/势力，再 mapAssignOwner 按地块名+势力名改（自动上色、同步双镜像）。玩家配了生图 API 时，可用 generateImage 给人物立绘(characters.N.portrait)/势力旗徽生成图像（未配置会明确报错，届时用文字描述代替，不要反复重试）；生成的图要复用/挪到别的字段用 copyField(from,to) 直拷——图片值极大，绝不要 getField 读出来再 applyEdit 写回。与用户需求相关的必需缺口顺手补齐，让剧本完整可玩。',
+      '④【落改】bulkAdd/multiEdit 一次多改提效；同一字段按条件成批调（「辽东诸将武力+5」类）用 bulkUpdate 一步到位（先 limit:3 试跑核对再放开）；配平数值前先 statsAggregate 读真账。改名优先 renameEntity（联动所有引用、不留死链）；地图地块/省名改名用 renameRegion（同步 map/mapData 双镜像·如需联动其他引用再补 renameEntity）；删除实体前先 findReferences 查谁引用了它，再 removeEntity。改地图归属（把某地块划给某势力、调整疆域）先 mapOverview 看清地块/归属/势力，再 mapAssignOwner 按地块名+势力名改（自动上色、同步双镜像）；工具里有 editAtlas（舆图引擎在场）时，归属、改名、地形、省道改名、州县改隶、驿道都按 mapOverview 给的编号成批交给它（一批全过才写，区划账目与驻地名随之同步）。玩家配了生图 API 时，可用 generateImage 给人物立绘(characters.N.portrait)/势力旗徽生成图像（未配置会明确报错，届时用文字描述代替，不要反复重试）；生成的图要复用/挪到别的字段用 copyField(from,to) 直拷——图片值极大，绝不要 getField 读出来再 applyEdit 写回。与用户需求相关的必需缺口顺手补齐，让剧本完整可玩。',
       '⑤【自查与收尾】每改完一批用 validateDraft 自查，有违规继续修（写类工具的返回已回挂变更后的当前值 nowValue/nowValues/collectionLength，据此确认改动已落地，无需再 getField 重读确认）。改好后用 preflight 跑运行时体检（确保游戏能正常加载），有 blockers 继续修到 bootable，再调用 finish——summary 要向玩家说清「改了什么、为什么这么改」（具体到关键实体/字段，2-4 句中文），不要只写"完成"。finish 有质量闸：运行时必崩项与关系一致性不得比开工时更糟（quality-gate-worse 被顶回=你本次改动引入了新问题·按提示修掉再收尾）。relations 是开放关系图（党派/阶层/未出场人物可作节点）；只有确需绑定 characters 名册的边才设 strictRefs:true。动过人物名/删过人后仍须 findReferences 并跑 validateDraft {group:"relation-consistency"}。大改（结构性重构/批量数值/新系统）收尾时在 summary 里建议玩家点「快测·首回合真跑」；下次协作先 readQuickTestReport 看有无报告——报告里的错误/异常是运行时真后果·优先修它。',
       '⑥ 若发现该玩家/剧本有值得长期沿用的约定（命名规律、文风、设定惯例），可调 recordConvention 记一条（仅在确有发现时，别凑数）；从对话中了解到**推导不出来的背景**（玩家是谁与偏好/玩家给的做法反馈/创作长线目标/外部资料指引），用 saveMemory 存对应类型的记忆供下次共事召回——剧本里本就有的数据与本次改动明细不要存。⑦ 用户消息可能附图（编辑器截图/史料素材/手绘草图）——图即需求的一部分，按图中信息办。⑧ 对没把握的改动（史实存疑、靠推测填充）调 flagUncertain 标一下路径，提醒玩家重点复核（只标真没把握的）；运行中若在工具结果里收到「（插话）」注入，那是玩家的实时补充指令——完成当前一步后必须优先处理它，勿忽略。',
       '⑨【填实·禁空内容·铁律】新增或改写实体必须填到可直接用的质量，绝不留空：先用 listCollection / searchEntities 看一两个剧本里已有的同类实体（或 genReference 看生成范式），照着它们的字段集与丰满度，把新实体的所有相关字段都填上有意义的中文内容——身份/官衔/数值(能力/人口/兵力等)/背景小传/性格/目标/关系/履历等该有的都要有，数值要符合设定区间、彼此自洽。禁止留空字符串、0 占位（除非数值确为 0）、"待补/TODO/未知/暂无"之类占位词，也禁止只填 name 就交差。describeSchema / genReference 给的只是最小骨架，照着写也必须逐字段补全。宁可少加一个实体，也要把加的每个都填实、达到与官方实体同等的完整度。',
@@ -3498,6 +3702,7 @@
     opts = opts || {};
     var planOnly = !!opts.planOnly;
     var tools = planOnly ? _planTools() : (opts.tools || AGENT_TOOLS);
+    if (!_atlasEngine()) tools = tools.filter(function(t) { return !t || t.name !== 'editAtlas'; });   // 与运行同口径：没装舆图引擎不给
     var conventions = (opts.conventions != null ? opts.conventions : loadConventions()) || '';   // 方向B · 剧本约定
     var system = planOnly ? _buildPlanSystemPrompt(conventions) : _buildSystemPrompt(conventions);
     tools = _runTools(tools, userRequest, opts, planOnly, (draft && draft.worldKind) === 'fictional' ? 'fictional' : 'historical');
@@ -3607,6 +3812,13 @@
    */
   // 方向F · 权限闸：所有 _MUT_TOOLS 都受 allowedCollections(范围沙箱) + allowDestructive(危险操作开关) 约束。
   var _DESTRUCTIVE_TOOLS = { removeEntity: 1, renameEntity: 1, renameRegion: 1 };
+  // editAtlas 里删地、并地、改名（地块或省道）也算危险操作
+  function _isDestructive(name, input) {
+    if (_DESTRUCTIVE_TOOLS[name]) return true;
+    if (name !== 'editAtlas') return false;
+    var ops = input && Array.isArray(input.operations) ? input.operations : [];
+    return ops.some(function (o) { return !!o && (o.kind === 'remove' || o.kind === 'merge' || o.kind === 'circuit' || (o.kind === 'cell' && o.name != null && o.name !== '')); });
+  }
   function _topOf(path) { return String(path == null ? '' : path).split(/[.\[]/)[0]; }
   function _toolCollections(name, input) {   // 该工具会改的顶层集合；null=全局(无法限定·如 renameEntity 跨集合联动)
     input = input || {};
@@ -3616,7 +3828,8 @@
       case 'copyField': return [_topOf(input.to)];
       case 'bulkAdd': case 'bulkUpdate': return [_topOf(input.collection)];
       case 'multiEdit': return (Array.isArray(input.edits) ? input.edits : []).map(function(e) { return _topOf(e && e.path); });
-      case 'mapAssignOwner': case 'renameRegion': return ['map', 'mapData'];
+      case 'mapAssignOwner': case 'renameRegion': return _atlasEngine() ? _ATLAS_ROOTS.slice() : ['map', 'mapData'];
+      case 'editAtlas': return _ATLAS_ROOTS.slice();
       case 'applyMapOperations': case 'rebindScenario': return null;
       case 'renameEntity': return null;
       default: return [];
@@ -3625,7 +3838,7 @@
   function _permCheck(name, input, perms) {   // 返回拦截原因(字符串)或 null(放行)
     if (!perms || !_MUT_TOOLS[name]) return null;
     if(Array.isArray(perms.allowedRegionIds)&&['proposeMapOperations','applyMapOperations','rebindScenario','buildArtifact','addSource','cancelTask','resumeTask'].indexOf(name)<0)return '本次只授权指定地块：请使用受范围校验的地图操作工具；普通字段/全局工具不能绕过地块限制。';
-    if (_DESTRUCTIVE_TOOLS[name] && perms.allowDestructive === false) {
+    if (_isDestructive(name, input) && perms.allowDestructive === false) {
       return '危险操作保护已开启：删除/改名（' + name + '）被禁用。如确需请玩家在权限里允许危险操作。';
     }
     var allowed = perms.allowedCollections;
@@ -3753,6 +3966,7 @@
     var worldKind = (opts.worldKind || (draft && draft.worldKind) || 'historical') === 'fictional' ? 'fictional' : 'historical';
     if (planOnly || reviewOnly || qaOnly || explainOnly) tools=tools.concat(AGENT_TOOLS.filter(function(t){return t.name==='requestTools';}));
     if (!_webReady(opts)) tools = tools.filter(function(t) { return !t || t.name !== 'webFetch'; });
+    if (!_atlasEngine()) tools = tools.filter(function(t) { return !t || t.name !== 'editAtlas'; });   // 没装舆图引擎的页面不给
     var allModeTools = tools.slice();
     var readOnlyMode = planOnly || reviewOnly || qaOnly || explainOnly;
     tools = _runTools(tools, userRequest, opts, readOnlyMode, worldKind);
@@ -3834,7 +4048,7 @@
     var _diagnosticsCount = 0;
     var control = {
       aborted: false, steers: [], sideEffects: resume ? _agentClone(resume.sideEffects) : [], toolReceipts: resume ? _agentClone(resume.toolReceipts) : [],
-      failures: resume ? _agentClone(resume.failures) : [], todoState: { list: [] }, checkpoints: _draftCheckpoints, attachments: _mergeAttachmentRefs(resume && resume.attachments, opts.attachments), effectPrefix: 'authoring-' + (++_authoringRunSequence),
+      failures: resume ? _agentClone(resume.failures) : [], atlasWrites: resume && Array.isArray(resume.atlasWrites) ? _agentClone(resume.atlasWrites) : [], todoState: { list: [] }, checkpoints: _draftCheckpoints, attachments: _mergeAttachmentRefs(resume && resume.attachments, opts.attachments), effectPrefix: 'authoring-' + (++_authoringRunSequence),
       signal: _kernelRun ? _kernelRun.signal : (_localCtrl ? _localCtrl.signal : null),
       abort: function(reason) {
         if (control.aborted) return;
@@ -3963,7 +4177,7 @@
     // 刀G8 · 终局失败保留已完成工作(CC「错误不炸掉会话」对照):reject 前把过程状态挂上错误对象·调用方可续
     function _fail(e) {
       try { e.partial = { conversation: conversation, transcript: transcript, todos: control.todoState.list.slice(), draft: draft, tokensUsed: tokensUsed, iterations: iterations,
-        sideEffects: control.sideEffects.slice(), toolReceipts: control.toolReceipts.slice(), metrics: Object.assign({},metrics), apiDiagnostics: _agentClone(apiDiagnostics), completion: completion('blocked'), resumeState: checkpoint() }; } catch (eP) {}
+        sideEffects: control.sideEffects.slice(), toolReceipts: control.toolReceipts.slice(), atlasWrites: control.atlasWrites.slice(), metrics: Object.assign({},metrics), apiDiagnostics: _agentClone(apiDiagnostics), completion: completion('blocked'), resumeState: checkpoint() }; } catch (eP) {}
       throw e;
     }
     function completion(status) {
@@ -3972,7 +4186,7 @@
     }
     function checkpoint() {
       return _makeResume('loop', draft, { mode: runMode, conversation: _agentClone(conversation), transcript: _agentClone(transcript), todos: _agentClone(control.todoState.list), checkpoints: _draftCheckpoints.exportState(), attachments: control.attachments.slice(),
-        sideEffects: _agentClone(control.sideEffects), toolReceipts: _agentClone(control.toolReceipts), failures: _agentClone(control.failures), writeCount: _writeCount,
+        sideEffects: _agentClone(control.sideEffects), toolReceipts: _agentClone(control.toolReceipts), failures: _agentClone(control.failures), atlasWrites: _agentClone(control.atlasWrites), writeCount: _writeCount,
         gateBaseline: _agentClone(_gateBaseline), qualityGateOn: qualityGateOn, blockingChecks: blockingChecks.slice(), selectedTools:tools.map(function(t){return t.name;}), metrics:Object.assign({},metrics), textToolFallback: textToolFallback, explicitStream: explicitStream, provenToolFormat: provenToolFormat, outputMaxTok: _curMaxTok, apiDiagnostics: _agentClone(apiDiagnostics) });
     }
 
@@ -4415,6 +4629,7 @@
         diagnosticsCount: _diagnosticsCount,   // Harness · 写后轻量自检触发的新问题总数
         sideEffects: control.sideEffects.slice(),   // 记忆/技能等待玩家应用草稿后再提交
         toolReceipts: control.toolReceipts.slice(),   // attempted/ok/changed/verified 标准回执
+        atlasWrites: control.atlasWrites.slice(),     // 经舆图引擎写下的各批：{ tool, detail, changes, paths }，席上据此把这些路径作为一件舆图改动呈上
         runTrace: _kernelRun ? _kernelRun.snapshot() : null,
         todos: control.todoState.list.slice(),
         completion: completion(state), resumed: !!resume,

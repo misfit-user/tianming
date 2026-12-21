@@ -88,7 +88,7 @@ html { font-size: var(--ui-rem, 16px) !important; }   /* 根字号归 core/viewp
 
   /* 调速「停」钮与推演印（kit/qi.css、screens/world.css 用）：书案为家的顶栏与舆图为家的右下共用 */
   --key-s: max(1.75rem, 22px);      /* 「停」钮的直径 */
-  --speed-w: calc(var(--key-s) + 3.5rem);   /* 调速凹槽的宽：「停」钮加三道竖条与内边（kit/qi.css 的 .q-clock > .speed） */
+  --speed-w: calc(var(--key-s) + 5rem);   /* 调速凹槽的宽：「停」钮加五道竖条与内边（kit/qi.css 的 .q-clock > .speed） */
   --seal: 5rem;                     /* 推演印的直径（舆图为家，钤在历牌左下角） */
   --gold-ln: rgba(214, 178, 98, .78);        /* 签条与钮环的金线 */
   --gold-ln-dim: rgba(201, 164, 92, .28);    /* 内圈的暗金线 */

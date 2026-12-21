@@ -85,6 +85,7 @@ function _tmForkLoadedTimeline(gm, reason) {
 }
 
 function _tmAwaitLoadBarrier() {
+  if (typeof GM !== 'undefined' && GM && GM._clockMonthlyBusy) return Promise.reject(new Error('月结中，请稍后再保存'));
   var barrier = (typeof window !== 'undefined') ? window._tmLoadBarrier : null;
   return (barrier && typeof barrier.then === 'function' ? barrier : Promise.resolve(true)).then(function(result) {
     if (result !== true) throw new Error('读档尚未完整完成，保存与过回合已阻止');
@@ -1507,6 +1508,7 @@ function _tmRestoreLoadTransaction(txn) {
 }
 
 function fullLoadGame(data, loadOptions) {
+  if (typeof GM !== 'undefined' && GM && GM._clockMonthlyBusy) return Promise.reject(new Error('月结中，请稍后再读档'));
   if (typeof window !== 'undefined' && window._tmActiveLoadTransaction) {
     return Promise.reject(new Error('已有读档正在完成，请稍候再切换存档'));
   }
@@ -2217,7 +2219,7 @@ function isWorldTransactionActive(){
   var liveGM = (typeof GM !== 'undefined') ? GM : null;
   var root = (typeof window !== 'undefined') ? window : null;
   return !!(
-    (liveGM && (liveGM.busy || liveGM._endTurnBusy || liveGM._endTurnCommitPending || liveGM._loadHydrationPending)) ||
+    (liveGM && (liveGM.busy || liveGM._endTurnBusy || liveGM._endTurnCommitPending || liveGM._clockMonthlyBusy || liveGM._loadHydrationPending)) ||
     (root && (root._tmActiveLoadTransaction || root._tmWorldRollbackActive || root._tmActiveTimeTravelTransaction)) ||
     (typeof endTurn !== 'undefined' && endTurn && endTurn._preSubmitInFlight)
   );
@@ -2600,6 +2602,7 @@ function _buildSaveState(options){
   }
   var liveGM = (typeof GM !== 'undefined' ? GM : null);
   var sourceGM = options.gm || liveGM;
+  if (sourceGM && sourceGM._clockMonthlyBusy) throw new Error('月结中，请稍后再保存');
   var sourceP = options.p || (typeof P !== 'undefined' ? P : {});
   if (!sourceGM) return null;
   var gmSnapshot = _autoSaveSnapshotGM(sourceGM, { detach: options.detach === true });

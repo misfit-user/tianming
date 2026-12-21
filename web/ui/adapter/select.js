@@ -21,7 +21,7 @@ function stock(account, res) {
 export function date() {
   const g = G();
   const turn = num(g.turn, 1);
-  const out = { turn, running: !!g.running, busy: !!g.busy };
+  const out = { turn, running: !!g.running, busy: !!(g.busy || g._clockMonthlyBusy) };
   const calc = fn('calcDateFromTurn');
   try {
     const c = calc ? calc(turn) : null;

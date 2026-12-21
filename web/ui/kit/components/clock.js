@@ -1,27 +1,32 @@
-// 时间件：日期（年号、干支、季、月日）＋调速（停、一、二、三）＋「推演」键；另有一面历牌（舆图为家时立在右下角，日期字都写在它上面）。
-// 内核眼下是回合制：调速诸签禁用，推演键＝过回合。将来「即时＋结算」上线后，调速签启用、推演键＝推演结算。
-// clock({ onSettle, onSpeed }) → el；el.update({ era, year, month, day, speed, speedEnabled, settling, label })
-// lipai() → el；el.update({ era, year, month, day, term, phenology })——月令、物候由适配层按日期推好递来，这里只排版
+// 日内只更新时辰。普通钟面、紧凑钟面与舆图历牌共用同一时刻。
 import { h } from '../../core/dom.js';
 import { hant } from '../../core/hant.js';
 import { ganzhi, monthName, season, dayName, yearNum } from '../../core/numerals.js';
 
 const SPEEDS = [
   [0, '停', '暂停', '暂停（空格）'],
-  [1, '一', '一速', '一速 · 二秒一日（数字键 1）'],
-  [2, '二', '二速', '二速 · 零点八秒一日（数字键 2）'],
-  [3, '三', '三速', '三速 · 零点二五秒一日（数字键 3）']
+  [1, '一', '一速', '一速 · 细察 · 二十四秒一日（数字键 1）'],
+  [2, '二', '二速', '二速 · 从容 · 十二秒一日（数字键 2）'],
+  [3, '三', '三速', '三速 · 常速 · 六秒一日（数字键 3）'],
+  [4, '四', '四速', '四速 · 疾行 · 三秒一日（数字键 4）'],
+  [5, '五', '五速', '五速 · 飞逝 · 一秒一日（数字键 5）']
 ];
 
 export function clock({ onSettle, onSpeed } = {}) {
   const era = h('b.q-gold');
   const sub = h('span');
+  const hour = h('span.q-shichen');
   const speed = h('div.speed', { role: 'radiogroup', 'aria-label': '时速' },
     SPEEDS.map(([v, ch, name, tip]) => h('button', { type: 'button', role: 'radio', 'aria-checked': 'false', 'aria-label': name, title: tip, dataset: { v }, onclick: () => onSpeed?.(v) }, ch)));
   const go = h('button.tuiyan', { type: 'button', onclick: () => onSettle?.() }, '推演');
-  const el = h('div.q-clock', h('div.date', era, sub), speed, go);
-  el.update = ({ era: e, year, month, day, speed: sp = 0, speedEnabled = false, settling = false, monthlySettling = false, label = '推演' } = {}) => {
+  const el = h('div.q-clock', h('div.date', era, sub, hour), speed, go);
+  el.updateHour = (text) => {
+    hour.textContent = text || '';
+    hour.hidden = !text;
+  };
+  el.update = ({ era: e, year, month, day, shichenName, waiting = false, speed: sp = 0, speedEnabled = false, settling = false, monthlySettling = false, label = '推演' } = {}) => {
     era.textContent = e || '';
+    el.updateHour(shichenName);
     const parts = [];
     if (year) parts.push(ganzhi(year));
     if (month) parts.push(season(month), monthName(month) + (day ? dayName(day) : ''));
@@ -36,8 +41,8 @@ export function clock({ onSettle, onSpeed } = {}) {
     }
     speed.dataset.tiaoTitle = '时速';
     speed.dataset.tiao = speedEnabled ? '' : '眼下按回合推演，不分时速；点「推演」即过一回合';
-    go.disabled = busy;
-    go.textContent = monthlySettling ? '月结中' : settling ? '推演中' : label;
+    go.disabled = busy || waiting;
+    go.textContent = waiting && !busy ? '思量中' : monthlySettling ? '月结中' : settling ? '推演中' : label;
     go.style.setProperty('--n', String([...go.textContent].length || 1));   // 字数：舆图为家时它是右下的大朱印，竖排两三个字，样式里按字数缩字
   };
   return el;
@@ -59,13 +64,16 @@ export function lipai() {
     if (node.textContent !== text) { node.textContent = text; node.style.setProperty('--n', String([...text].length || 1)); }   // 没变就不动（refresh 常来）
     node.hidden = !text;
   };
-  el.update = ({ era: e, year, month, day, term: t, phenology: p } = {}) => {
+  let yearLabel = '';
+  el.updateHour = (text) => put(gz, yearLabel + (text ? hant((yearLabel ? '·' : '') + text) : ''));
+  el.update = ({ era: e, year, month, day, shichenName, term: t, phenology: p } = {}) => {
     const was = md.textContent;
     put(era, hant(e || (year ? `公元${year < 0 ? '前' : ''}${yearNum(year)}年` : '')));
     put(md, month ? hant(monthName(month) + (day ? dayName(day) : '')) : '');
     // 过了一回合，新日期的字淡入（首回不动；典章「减少动效」时样式里关掉）
     if (was && md.textContent && was !== md.textContent) { el.classList.remove('flip'); void el.offsetWidth; el.classList.add('flip'); }
-    put(gz, year ? hant(`${ganzhi(year)}岁`) : '');
+    yearLabel = year ? hant(ganzhi(year) + '岁') : '';
+    el.updateHour(shichenName);
     put(term, hant(t || ''));
     put(ph, hant(p || ''));
     lc.hidden = !t && !p;

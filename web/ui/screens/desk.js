@@ -639,7 +639,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     if (!homeMap()) return dive.rise();
     if (!document.querySelector('.q-juan-veil, .ce-ov.on')) pause();
   });
-  // 空格：时钟暂停/继续；数字键 1/2/3 在时钟启用时切一/二/三速（其余数字键仍开右侧书目）
+  // 空格：时钟暂停/继续；数字键 1–5 在时钟启用时切五档速度（其余数字键仍开右侧书目）
   window.addEventListener('keydown', (e) => {
     if (e.code !== 'Space' && e.key !== ' ') return;
     if (e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
@@ -652,7 +652,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     e.preventDefault();
     game.clock.togglePause();
   });
-  // 数字键一至九、〇：时钟启用时 1/2/3 切时速，其余键开右侧书目第几册（案前、无卷无册开着、不在输入时）
+  // 数字键一至九、〇：时钟启用时 1–5 切时速，其余键开右侧书目第几册（案前、无卷无册开着、不在输入时）
   window.addEventListener('keydown', (e) => {
     if (!/^[0-9]$/.test(e.key) || e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
     const t = e.target;
@@ -660,7 +660,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     if (!el.classList.contains('on') && dive.mode !== 'map') return;
     const blocking = booksDocked() ? '.q-juan-veil:not(.side)' : '.ce-ov.on, .q-juan-veil';
     if (document.querySelector(blocking) || game.select.date().busy) return;
-    if (/^[123]$/.test(e.key) && !per.previewing && game.clock.state().enabled) {
+    if (/^[1-5]$/.test(e.key) && !per.previewing && game.clock.state().enabled) {
       e.preventDefault();
       game.clock.setSpeed(Number(e.key));
       return;
@@ -880,13 +880,14 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     const date = d || game.select.date();
     const cs = game.clock.state();
     const eraText = `${date.era || ''}${date.reignYear ? num(date.reignYear) + '年' : ''}`;
+    const shichenName = cs.enabled ? cs.shichenName : '';
     time.update({
-      era: eraText, year: date.year, month: date.month, day: date.day,
+      shichenName, waiting: cs.waitingForDecision, era: eraText, year: date.year, month: date.month, day: date.day,
       speed: cs.speed, speedEnabled: cs.enabled && !per.previewing,
       settling: date.busy, monthlySettling: cs.settling,
       label: !per.previewing && game.dailyMeeting?.pending() ? '现场待答' : '推演'
     });
-    li.update({ era: eraText, year: date.year, month: date.month, day: date.day, term: date.term, phenology: date.phenology });
+    li.update({ shichenName, era: eraText, year: date.year, month: date.month, day: date.day, term: date.term, phenology: date.phenology });
     return date;
   }
   function refreshClockDay(ev) {
@@ -1900,17 +1901,58 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     if (await askLeave('退出游戏', '退出游戏。未封存的进度将会失去。', '退出')) game.config.quit();
   }
 
+  // 月结跨帧时不能点击半结算的案卷，历史事件保留到收尾后再处理。
+  let monthlyNotice = null;
+  let previousInert = false;
+  const stopMonthlyKey = e => { e.preventDefault(); e.stopImmediatePropagation(); };
+  function monthlyPaint(label) {
+    if (!label) {
+      if (monthlyNotice) {
+        monthlyNotice.remove();
+        monthlyNotice = null;
+        root.inert = previousInert;
+        window.removeEventListener('keydown', stopMonthlyKey, true);
+      }
+      return;
+    }
+    if (!monthlyNotice) {
+      previousInert = root.inert;
+      root.inert = true;
+      window.addEventListener('keydown', stopMonthlyKey, true);
+      monthlyNotice = h('div.q-monthly-notice', { role: 'status' });
+      document.body.append(monthlyNotice);
+    }
+    monthlyNotice.textContent = '月结 · ' + label;
+    if (document.hidden) return;
+    return new Promise(resolve => {
+      // 等一帧绘制提示。窗口最小化或掉帧时也能继续。
+      const frame = requestAnimationFrame(() => {
+        clearTimeout(limit);
+        setTimeout(resolve, 0);
+      });
+      const limit = setTimeout(() => { cancelAnimationFrame(frame); resolve(); }, 120);
+    });
+  }
+
   const offs = [];
   return {
     async show() {
       arrange();
       deskVisit = false;
       await loadWorld();
-      if (!game.refereeTrial?.isWorld()) game.clock.enable();
+      if (!game.refereeTrial?.isWorld()) {
+        game.clock.enable();
+        game.clock.setMonthlyPaint(monthlyPaint);
+        offs.push(() => { game.clock.setMonthlyPaint(null); monthlyPaint(null); });
+      }
       refresh();
       el.classList.add('on');
       game.setSurface(true);
       offs.push(game.on('game:changed', refresh), game.on('game:advanced', refresh), game.on('game:advanced', syncOwnership), game.on('game:advanced', () => applySettlements()), game.on('view:changed', refresh),
+        game.on('clock:shichen', ({ shichenName }) => {
+          time.updateHour(shichenName);
+          li.updateHour(shichenName);
+        }),
         game.on('clock:day', refreshClockDay),
         game.on('clock:month', () => { sceneCache.clear(); refresh(); syncOwnership(); applySettlements(); }),
         game.on('clock:monthly:start', () => paintClockTime()),

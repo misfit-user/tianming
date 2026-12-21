@@ -242,11 +242,12 @@
 
     if (lk.action === 'schedule') {
       var shifted = ap.day > lk.requestedDay ? '（按路程顺延自第 ' + lk.requestedDay + ' 日）' : '';
+      var visLabel = lk.directive.visibility === 'public' ? '公开·入公开时间线' : '隐秘·不入公开史录';
       return {
         ok: true,
         changed: true,
         text: '已排定未来事项〔' + ap.id + '〕「' + ap.title + '」：定于第 ' + ap.day + ' 日' + shifted +
-          '（' + lk.directive.kind + '/' + (lk.directive.visibility === 'public' ? '公开' : '隐秘') + '）。',
+          '（' + lk.directive.kind + '/' + visLabel + '）。',
         entry: { action: 'schedule', id: ap.id, day: ap.day, kind: lk.directive.kind, title: ap.title, visibility: lk.directive.visibility }
       };
     }
@@ -265,7 +266,7 @@
   W.define({
     name: 'timeline',
     field: 'timeline_schedules',
-    description: '排未来：安排未来 1 至 30 日内的待兑现事项（schedule）、改判未到日排期（reschedule）或撤销未到日排期（cancel）。按路程自动校核最早到达日；改判与撤销须先看该排期（timeline:编号）。不可代立或改动待决弹章复核（case-review:*）。',
+    description: '排未来：安排未来 1 至 30 日内的待兑现事项（schedule）、改判未到日排期（reschedule）或撤销未到日排期（cancel）。按路程自动校核最早到达日；改判与撤销须先看该排期（timeline:编号）。明颁朝廷令旨的期限或公开调运应明写 visibility="public" 以便入公开时间线与史录；暗查密谋用 hidden（缺省）。不可代立或改动待决弹章复核（case-review:*）。',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -277,7 +278,7 @@
         kind: { type: 'string', enum: VALID_KINDS, description: '排期类型：due 到期事件（缺省）、deadline 期限回案、arrival 人物/文书到达。' },
         title: { type: 'string', description: '标题（80 字以内；schedule 必填）。' },
         summary: { type: 'string', description: '概要（300 字以内）。' },
-        visibility: { type: 'string', enum: VALID_VIS, description: '公开（public）或隐秘（hidden，缺省）。' },
+        visibility: { type: 'string', enum: VALID_VIS, description: '公开（public：朝廷明令、公文回报期限、公开行军/调运等天下或当事方可知事项，入公开时间线与公开史录）或隐秘（hidden，缺省：暗查、密谋、私下动向，绝不泄入公开史录）。' },
         autoPause: { type: 'boolean', description: '到日是否自动暂停日拍。' },
         fromRegion: { type: 'string', description: '起运地块编号或名称（用于按路程校核最早到达日）。' },
         toRegion: { type: 'string', description: '目的地块编号或名称（与 fromRegion 配对）。' },

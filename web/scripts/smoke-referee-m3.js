@@ -313,6 +313,8 @@ function makeStubCaller(opts) {
     assert.equal(ctx.results.aiResult.mode, 'referee');
     assert.equal(ctx.results.aiResult.agentMode, false);
     assert.match(ctx.results.refereeCloseout.badge, /结 .* 件，落账 .* 条/);
+    assert.ok(ctx.results.refereeCloseout.usage && typeof ctx.results.refereeCloseout.usage.cacheHitRate === 'number', 'closeout 应暴露用量与缓存命中率');
+    assert.ok(ctx.results.refereeCloseout.usage.promptTotal > 0);
 
     // 断言独立史官未见到暗事风声或隐秘排期
     assert.equal(stub.historianPrompts.length, 1);
@@ -464,6 +466,249 @@ function makeStubCaller(opts) {
       assert.equal(c.TM.Endturn.Validity.validateBeforeCommit(ctx).ok, true, '未核验如实提示，不撤已验证的结果');
       if (landed) assert.equal(c.GM.vars['裁判量·冬防薪炭'].value, 900);
     }
+  });
+
+  await test('公开大事核验入史：严格凭公开事件簿与稳定编号/前后实账互证，未公开地方状态、同名顶替与空战讲和全部拦截', async () => {
+    const c = setup();
+    const g = c.GM;
+    const turn = g.turn;
+
+    // 真实实时世界与公开 evtLog 凭据（模拟正式写口落账后的世界状态）
+    g.facs.push({ id: 'f-c', name: '戊部', strength: 45, liege: '' });
+    g.facs.push({ id: 'f-new', name: '丙镇', strength: 40 });
+    g.facs.push({ id: 'f-dead', name: '丁部', dissolved: true });
+    g.chars.push({ id: 'c-lord-impostor', name: '甲君', faction: '甲朝', alive: true }); // 同名不同 ID 顶替者
+    g.facs[0].leader = '甲君';
+    g.facs[0].leaderId = 'c-lord';
+    g.activeWars.push({ id: 'w-1', attacker: '甲朝', defender: '乙国', status: 'active', startTurn: turn });
+    g.treaties.push(
+      { id: 'tr-1', type: 'trade', typeName: '互市之约', parties: ['甲朝', '乙国'], status: 'active', signedTurn: turn },
+      { id: 'tr-peace', type: 'truce', typeName: '停战之约', parties: ['甲朝', '戊部'], status: 'active', signedTurn: turn },
+      { id: 'tr-peace-only', type: 'truce', typeName: '停战之约', parties: ['乙国', '戊部'], status: 'active', signedTurn: turn }
+    );
+    // 未公开的内部地方账：不入 evtLog，不得渗入公开史录
+    g._routeDisruptions = [{ id: 'post:f-a:d-1:3:0', divisionId: 'd-1', side: 'f-a', from: '边城', resolved: false }];
+    g.adminHierarchy.player.divisions[0].statusEffects = [{ id: 'fx-drought', source: 'ai', kind: 'disaster', name: '秋旱' }];
+    c.TM.RegionStatus = { list: (div) => (div && Array.isArray(div.statusEffects) ? div.statusEffects : []) };
+
+    // 官方写口落账同步写入的公开 evtLog 凭据
+    g.evtLog.push(
+      { turn, type: '外交', text: '甲朝以"边衅"为由向乙国宣战' },
+      { turn, type: '外交', text: '甲朝与乙国缔结互市之约（期限12回合）' },
+      { turn, type: '外交', text: '甲朝与戊部停战，至第10回合' },
+      { turn, type: '外交', text: '甲朝与戊部缔结停战之约（期限6回合）' },
+      { turn, type: '外交', text: '乙国与戊部缔结停战之约（期限6回合）' },
+      { turn, type: '外交', text: '丙镇与丁部停战，至第10回合' },
+      { turn, type: '继承', text: '【甲朝】旧君→甲君(平稳承袭)' },
+      { turn, type: '势力', text: '【新势力竖起】丙镇成立（藩镇）' },
+      { turn, type: '势力', text: '【势力覆灭】丁部（被征服）' }
+    );
+
+    const bookRows = [
+      // 合法可互证公开事实（稳定 ID + 前后实账 + 本期公开 evtLog 凭据）
+      { receipt: 'r1', tool: 'diplomacy', field: 'faction_war_declare', kind: '宣战', sides: [{ id: 'f-a', name: '甲朝' }, { id: 'f-b', name: '乙国' }], row: { attacker: '甲朝', defender: '乙国' }, reason: '私密理由不可入史' },
+      { receipt: 'r2', tool: 'diplomacy', field: 'faction_pact_make', kind: '立约', sides: [{ id: 'f-a', name: '甲朝' }, { id: 'f-b', name: '乙国' }], pact: { type: 'trade', typeName: '互市之约' }, row: { from: '甲朝', to: '乙国', fromId: 'f-a', toId: 'f-b' }, reason: '条约私密备注' },
+      { receipt: 'r3', tool: 'diplomacy', field: 'faction_war_peace', kind: '讲和', sides: [{ id: 'f-a', name: '甲朝' }, { id: 'f-c', name: '戊部' }], ended: [{ id: 'w-old', attacker: '甲朝', defender: '戊部' }], pact: { type: 'truce', typeName: '停战之约' }, row: { from: '甲朝', to: '戊部', fromId: 'f-a', toId: 'f-c' } },
+      { receipt: 'r4', tool: 'succession', faction: { id: 'f-a', name: '甲朝' }, heir: { id: 'c-lord', name: '甲君' }, was: '旧君' },
+      { receipt: 'r5', tool: 'establish', faction: { id: 'f-new', name: '丙镇' } },
+      { receipt: 'r6', tool: 'fall', faction: { id: 'f-dead', name: '丁部' } },
+
+      // 必须严格拦截：未公开的地方状态/驿路/静默易主（无公开广播凭据）
+      { receipt: 'r7', tool: 'territory', division: 'd-1', to: 'f-a', reason: '易主私密说明' },
+      { receipt: 'r8', tool: 'postRoute', region: 'd-1', side: 'f-a', id: 'post:f-a:d-1:3:0', action: 'block', reason: '阻路私密说明' },
+      { receipt: 'r9', tool: 'regionStatus', region: 'd-1', action: 'add', status: { id: 'fx-drought', kind: 'disaster', name: '秋旱' }, reason: '灾异私密说明' },
+      // 必须严格拦截：同名不同 ID 继位顶替者
+      { receipt: 'r10', tool: 'succession', faction: { id: 'f-a', name: '甲朝' }, heir: { id: 'c-lord-impostor', name: '甲君' }, was: '旧君' },
+      // 必须严格拦截：空战争列表且无 ended / 停战约的伪造讲和
+      { receipt: 'r11', tool: 'diplomacy', kind: '讲和', sides: [{ id: 'f-b', name: '乙国' }, { id: 'f-c', name: '戊部' }] },
+      // 必须严格拦截：串拼他方已结战争（乙国与戊部虽有停战约与缔结公告，但 ended 给的是丙镇与丁部的战争）
+      { receipt: 'r17', tool: 'diplomacy', field: 'faction_war_peace', kind: '讲和', sides: [{ id: 'f-b', name: '乙国' }, { id: 'f-c', name: '戊部' }], ended: [{ id: 'w-cd', attacker: '丙镇', defender: '丁部' }], pact: { type: 'truce', typeName: '停战之约' }, row: { from: '乙国', to: '戊部', fromId: 'f-b', toId: 'f-c' } },
+      // 必须严格拦截：ended 只有裸编号、未绑定两方攻守名号
+      { receipt: 'r18', tool: 'diplomacy', field: 'faction_war_peace', kind: '讲和', sides: [{ id: 'f-b', name: '乙国' }, { id: 'f-c', name: '戊部' }], ended: [{ id: 'w-bare' }], pact: { type: 'truce', typeName: '停战之约' } },
+      // 必须严格拦截：缺少该场战争对应的「乙国与戊部停战」公开停战公告（仅有缔结停战之约）
+      { receipt: 'r19', tool: 'diplomacy', field: 'faction_war_peace', kind: '讲和', sides: [{ id: 'f-b', name: '乙国' }, { id: 'f-c', name: '戊部' }], ended: [{ id: 'w-bc', attacker: '乙国', defender: '戊部' }], pact: { type: 'truce', typeName: '停战之约' } },
+      // 必须严格拦截：row 载荷双方编号与 sides 不一致的串拼讲和
+      { receipt: 'r20', tool: 'diplomacy', field: 'faction_war_peace', kind: '讲和', sides: [{ id: 'f-a', name: '甲朝' }, { id: 'f-c', name: '戊部' }], ended: [{ id: 'w-old', attacker: '甲朝', defender: '戊部' }], pact: { type: 'truce', typeName: '停战之约' }, row: { from: '甲朝', to: '戊部', fromId: 'f-a', toId: 'f-b' } },
+      // 必须严格拦截：无公开 evtLog 凭据的称臣、关系暗漂、人物心性、未互证伪造宣战与未解除伪造毁约
+      { receipt: 'r12', tool: 'diplomacy', kind: '称臣', sides: [{ id: 'f-c', name: '戊部' }, { id: 'f-a', name: '甲朝' }] },
+      { receipt: 'r13', tool: 'diplomacy', kind: '交恶', sides: [{ id: 'f-a', name: '甲朝' }, { id: 'f-b', name: '乙国' }] },
+      { receipt: 'r14', tool: 'person', who: '沈甲', reason: '暗中怨怼' },
+      { receipt: 'r15', tool: 'diplomacy', kind: '宣战', sides: [{ id: 'f-b', name: '乙国' }, { id: 'f-a', name: '甲朝' }] },
+      { receipt: 'r16', tool: 'diplomacy', kind: '毁约', sides: [{ id: 'f-a', name: '甲朝' }, { id: 'f-b', name: '乙国' }], broke: [{ id: 'tr-1' }] }
+    ];
+    const fakeAsm = { writes: { book: { list: () => bookRows, size: () => bookRows.length } } };
+
+    let fencedPrompt = '';
+    const histFenced = await c.TM.Referee.Harness.compileHistory(g, { meta: {} }, fakeAsm, {
+      historianCall: async (conv) => {
+        fencedPrompt = conv.messages[0].text;
+        const ids = JSON.parse(fencedPrompt).rows.map((r) => r.id);
+        return { ok: true, text: '```json\n' + JSON.stringify({ order: ids.reverse(), style: 'annal' }) + '\n```' };
+      }
+    }, { summary: { total: 6, closed: 6 }, unverifiedFacets: [] });
+
+    assert.equal(histFenced.historianFallback, false, '纯 JSON 代码块包裹的史官合法编次应正常解析');
+    assert.deepEqual(Array.from(histFenced.visibleReceipts, (r) => r.id), ['r6', 'r5', 'r4', 'r3', 'r2', 'r1']);
+    assert.doesNotMatch(fencedPrompt, /私密理由|条约私密|易主私密|阻路私密|灾异私密|暗中怨怼|秋旱|驿路受阻|归属易主/);
+    assert.match(histFenced.result.shizhengji, /甲朝向乙国正式宣战/);
+    assert.match(histFenced.result.shizhengji, /甲朝与乙国正式订立「互市之约」/);
+    assert.match(histFenced.result.shizhengji, /甲朝与戊部正式讲和息兵/);
+    assert.match(histFenced.result.shizhengji, /甲朝更易首领，由甲君继位掌政/);
+    assert.match(histFenced.result.shizhengji, /天下新立势力「丙镇」/);
+    assert.match(histFenced.result.shizhengji, /势力「丁部」覆亡/);
+    assert.doesNotMatch(histFenced.result.shizhengji, /乙国与戊部正式讲和|秋旱|驿路受阻|归属易主/);
+
+    // 静默回合（仅有内账落账、无公开大事）：给出自然可读摘要且绝不泄露内账细节
+    const quietAsm = { writes: { book: { list: () => [{ receipt: 'r1', tool: 'person', who: '沈甲', secret: '内部密事' }], size: () => 1 } } };
+    const quietHist = await c.TM.Referee.Harness.compileHistory(g, { meta: {} }, quietAsm, { skipHistorianModel: true }, { summary: { total: 6, closed: 6 }, unverifiedFacets: [] });
+    assert.match(quietHist.result.shizhengji, /本期朝野暂无公开大事入史；内账核办已落归原簿（已核结 6\/6 件，落账 1 条）/);
+    assert.doesNotMatch(quietHist.result.shizhengji, /沈甲|内部密事/);
+  });
+
+  await test('正式写口端到端成史：真调用 diplomacy/succession/establish/fall 落账并自动互证入史，不泄自由缘由正文', async () => {
+    const e2eBefore = [
+      'tm-sim-time.js', 'tm-timeline.js', 'tm-clock.js', 'tm-utils.js', 'tm-dynamic-systems.js',
+      'tm-office-system.js', 'tm-start-contracts.js', 'tm-start-world.js', 'tm-change-queue.js',
+      'tm-indices.js', 'tm-relations.js', 'tm-faction-perspective.js', 'tm-faction-membership.js',
+      'tm-ai-change-pathutils.js', 'tm-ai-change-army.js', 'tm-ai-change-narrative.js',
+      'generated/tm-ai-change-applier.bundle.js', 'tm-ai-apply-deaths.js', 'tm-endturn-apply.js',
+      'tm-endturn-mode-contract.js', 'tm-endturn-validity.js', 'tm-endturn-reliability.js'
+    ];
+    const e2eAfter = [
+      'tm-political-actions.js', 'tm-vassal-ledger.js', 'tm-feudal.js', 'tm-feudal-warfare.js',
+      'tm-faction-diplomacy.js', 'tm-referee-writes.js', 'tm-referee-write-faction.js',
+      'tm-referee-write-timeline.js', 'tm-referee-write-message.js', 'tm-referee-write-fallback.js',
+      'tm-referee-read-tools.js', 'tm-referee-prompt.js', 'tm-referee-casebook.js',
+      'tm-referee-harness.js', 'tm-referee-history.js'
+    ];
+    const gm = {
+      turn: 4, simDay: 120, sid: 'sc-e2e-chronicle', _campaignId: 'camp-e2e', _timelineId: 'tl-e2e',
+      playerCharacterId: 'c-p',
+      chars: [
+        { id: 'c-p', name: '甲帝', isPlayer: true, alive: true, officialTitle: '君主', faction: '甲朝' },
+        { id: 'c-b1', name: '乙旧主', alive: true, title: '国主', faction: '乙国' },
+        { id: 'c-b2', name: '乙嗣君', alive: true, title: '世子', faction: '乙国' },
+        { id: 'c-b2-dup', name: '乙嗣君', alive: true, title: '宗室', faction: '甲朝' },
+        { id: 'c-new', name: '丙帅', alive: true, title: '节度', faction: '乙国' },
+        { id: 'c-d', name: '丁酋', alive: true, title: '酋长', faction: '丁部' }
+      ],
+      facs: [
+        { id: 'f-a', name: '甲朝', leader: '甲帝', leaderId: 'c-p', isPlayer: true, strength: 80, economy: 70, cohesion: { political: 60, military: 60 } },
+        { id: 'f-b', name: '乙国', leader: '乙旧主', leaderId: 'c-b1', strength: 65, economy: 60, succession: { rule: 'primogeniture', designatedHeir: '', stability: 50 }, historicalEvents: [] },
+        { id: 'f-d', name: '丁部', leader: '丁酋', leaderId: 'c-d', strength: 25, economy: 20, historicalEvents: [] }
+      ],
+      armies: [], parties: [], classes: [], items: [], vars: {},
+      adminHierarchy: {}, provinceStats: {}, _provinceToFaction: {},
+      guoku: { money: 5000, grain: 2000 }, neitang: { money: 1000 },
+      minxin: { trueIndex: 55, revolts: [] }, corruption: { trueIndex: 20, activeCases: [] },
+      activeWars: [], treaties: [], activeDisasters: [], activeEdicts: [], activeProjects: [],
+      memorials: [], currentIssues: [], evtLog: [], shijiHistory: [], qijuHistory: [],
+      _turnReport: [], turnChanges: { variables: [], characters: [] }, _aiMemory: [], _edictTracker: [], _playerDirectives: []
+    };
+    const c = boot('http://127.0.0.1:9/v1/messages', {
+      before: e2eBefore,
+      after: e2eAfter,
+      globals: {
+        GM: gm,
+        P: { conf: { refereeModeEnabled: true }, ai: { key: 'k' }, scenarios: [{ id: gm.sid, name: '端到端测试局' }] },
+        addEB(type, text) { gm.evtLog.push({ turn: gm.turn, type, text }); },
+        getTSText(t) { return '第' + t + '回合'; },
+        escHtml: String,
+        deepClone: structuredClone,
+        findCharByName(n) { return gm.chars.find((x) => x.name === n) || null; },
+        _dbg() {}, toast() {}, saveP() {},
+        checkPersonalityEvolution() {},
+        addTurnReport(e) { gm._turnReport.push(Object.assign({ turn: gm.turn }, e)); },
+        SettlementPipeline: { register() {} },
+        EndTurnHooks: { register() {}, registerFragment() {} },
+        GameHooks: { on() {}, emit() {} }
+      }
+    });
+    if (typeof c.buildIndices === 'function') c.buildIndices();
+
+    let round = 0;
+    let histInput = '';
+    const call = async (conv, opts) => {
+      if (opts && opts.id === 'referee-historian') {
+        histInput = conv.messages[0].text;
+        const ids = JSON.parse(histInput).rows.map((r) => r.id);
+        return { ok: true, text: JSON.stringify({ order: ids, style: 'annal' }) };
+      }
+      round++;
+      if (round === 1) {
+        return {
+          ok: true, stop: 'tool_use', usage: { input: 200, output: 80 },
+          assistant: {
+            role: 'assistant', text: '先查各方现值。',
+            toolCalls: [
+              { id: 't1', name: 'openMatter', input: { matter: 'm1' } },
+              { id: 't2', name: 'inspect_faction', input: { faction: 'f-a' } },
+              { id: 't3', name: 'inspect_faction', input: { faction: 'f-b' } },
+              { id: 't4', name: 'inspect_faction', input: { faction: 'f-d' } },
+              { id: 't5', name: 'inspect_relation', input: { a: 'f-a', b: 'f-b' } },
+              { id: 't6', name: 'inspect_person', input: { who: 'c-b2' } },
+              { id: 't7', name: 'inspect_person', input: { who: 'c-new' } }
+            ]
+          }
+        };
+      }
+      if (round === 2) {
+        return {
+          ok: true, stop: 'tool_use', usage: { input: 300, output: 120 },
+          assistant: {
+            role: 'assistant', text: '依次落宣战、关系暗漂、继统、立国、灭亡。',
+            toolCalls: [
+              { id: 'w1', name: 'diplomacy', input: { faction: 'f-a', other: 'f-b', kind: '宣战', reason: '绝密战前密议原文不得入史' } },
+              { id: 'w2', name: 'diplomacy', input: { faction: 'f-a', other: 'f-b', kind: '交恶', degree: '轻', reason: '私下冷淡不得入史' } },
+              { id: 'w3', name: 'succession', input: { faction: 'f-b', heir: 'c-b2', how: '平稳承袭', reason: '乙国宫闱密语不得入史' } },
+              { id: 'w4', name: 'establish', input: { name: '丙镇', type: '藩镇', leader: 'c-new', reason: '丙帅私下密谋自立不得入史' } },
+              { id: 'w5', name: 'fall', input: { faction: 'f-d', how: '被征服', by: 'f-a', reason: '丁部密档不得入史' } }
+            ]
+          }
+        };
+      }
+      if (round === 3) {
+        return {
+          ok: true, stop: 'tool_use', usage: { input: 320, output: 100 },
+          assistant: {
+            role: 'assistant', text: '再查战况后正式讲和。',
+            toolCalls: [
+              { id: 'r_rel', name: 'inspect_relation', input: { a: 'f-a', b: 'f-b' } }
+            ]
+          }
+        };
+      }
+      if (round === 4) {
+        return {
+          ok: true, stop: 'tool_use', usage: { input: 340, output: 120 },
+          assistant: {
+            role: 'assistant', text: '讲和停兵并结案。',
+            toolCalls: [
+              { id: 'w6', name: 'diplomacy', input: { faction: 'f-a', other: 'f-b', kind: '讲和', reason: '密约条款细节不得入史' } },
+              { id: 'cl1', name: 'closeMatter', input: { matter: 'm1', account: '各方战和、继统、立国与灭亡均按实账核结。', result: '已办' } },
+              { id: 'cf1', name: 'closeMatter', input: { matter: 'facet-diplomacy', account: '见战和实账。', result: '已办' } },
+              { id: 'cf2', name: 'closeMatter', input: { matter: 'facet-military', account: '本期无其余军情。', result: '本期无事' } },
+              { id: 'cf3', name: 'closeMatter', input: { matter: 'facet-fiscal', account: '本期无其余财计。', result: '本期无事' } },
+              { id: 'cf4', name: 'closeMatter', input: { matter: 'facet-personnel', account: '见乙国继统与丙镇新立。', result: '已办' } },
+              { id: 'cf5', name: 'closeMatter', input: { matter: 'facet-livelihood', account: '本期无其余民生异动。', result: '本期无事' } }
+            ]
+          }
+        };
+      }
+      return { ok: true, stop: 'end_turn', usage: { input: 100, output: 20 }, assistant: { role: 'assistant', text: '收工。', toolCalls: [] } };
+    };
+
+    const ctx = { input: { edicts: { diplomacy: '与乙国宣战后议和，并定周边诸部' } }, results: {}, meta: { aiMode: 'referee' } };
+    await c.TM.Referee.Harness.run(ctx, { call, historianCall: call, skipPoliticalAdvance: true });
+
+    const out = ctx.results.aiResult;
+    assert.equal(ctx.results.refereeCloseout.historianFallback, false, '端到端真实写口应产出合法公开回执并由史官编次');
+    // 宣战之后在同一回合讲和，w1 战事已被讲和了结（不再活跃），讲和/继统/立国/灭亡四项经前后实账+公开evtLog全部入史！
+    assert.match(out.shizhengji, /甲朝与乙国正式讲和息兵/);
+    assert.match(out.shizhengji, /乙国更易首领，由乙嗣君继位掌政/);
+    assert.match(out.shizhengji, /天下新立势力「丙镇」/);
+    assert.match(out.shizhengji, /势力「丁部」覆亡/);
+    assert.doesNotMatch(histInput + '\n' + out.shizhengji, /绝密战前密议|私下冷淡|宫闱密语|密谋自立|丁部密档|密约条款细节|交恶/, '任何模型自由缘由正文与关系暗漂都不得渗入史官或史录');
   });
 
   // 4. 三部官方剧本（天启七年、绍宋、晚唐）真实数据加载 + 新旧两窗口（传统回合 + 日钟窗口）端到端实跑

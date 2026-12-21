@@ -140,11 +140,11 @@ const P = { conf: { mattersLedgerEnabled: false } };
     population: { byLegalStatus: { taoohu: { mouths: 0 } } },
     evtLog: []
   };
-  const addEvent = read('tm-player-core.js').match(/^function addEB\(type,text,opts\)\{[\s\S]*?^\}/m);
-  ok(addEvent, '使用游戏的事件日志写入口');
+  d.document = { addEventListener() {} };
   d.getTSText = () => '';
   d._$ = () => null;
-  vm.runInContext(addEvent[0], d, { filename: 'tm-player-core.js' });
+  vm.runInContext(read('tm-player-core.js'), d, { filename: 'tm-player-core.js' });
+  ok(typeof d.addEB === 'function', '使用游戏的事件日志写入口');
   vm.runInContext(read('tm-class-mobility.js'), d, { filename: 'tm-class-mobility.js' });
   d.PhaseF3._tickArmyMutiny({ turn: 5 }, 1);
   eq(gm.armies[0].soldiers, 29280, '真实逃营结算减少 720 卒');

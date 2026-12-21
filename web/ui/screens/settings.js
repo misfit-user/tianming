@@ -271,6 +271,68 @@ export function openSettings({ tab = 'ai' } = {}) {
   }
 
   // ---------- 玩法 ----------
+  function refereeSection() {
+    if (typeof cfg.referee !== 'function') return null;
+    const sec = h('section.st-group');
+    function draw() {
+      const ref = cfg.referee();
+      const insCap = input(String(ref.insightCap), { type: 'number', width: '5.5rem' });
+      insCap.dataset.refereeInsightCap = '1';
+      insCap.addEventListener('change', () => { insCap.value = String(cfg.setRefereeInsightCap(insCap.value)); draw(); });
+      const msrCap = input(String(ref.measureCap), { type: 'number', width: '5.5rem' });
+      msrCap.dataset.refereeMeasureCap = '1';
+      msrCap.addEventListener('change', () => { msrCap.value = String(cfg.setRefereeMeasureCap(msrCap.value)); });
+      const modeSwitch = kaiguan('新裁判推演模式（默认关·实验）', {
+        checked: ref.enabled,
+        onchange: (on) => {
+          const r = cfg.setRefereeEnabled(on);
+          if (r && r.ok === false) toast(r.error);
+          draw();
+        }
+      });
+      modeSwitch.dataset.refereeModeToggle = '1';
+      const insBox = h('div.st-ref-insights',
+        h('div.st-inline',
+          h('small.st-note', `本局心得 ${num(ref.insights.length)} / ${num(ref.insightCap)} 条`),
+          ref.insights.length ? h('button.st-mini', {
+            type: 'button',
+            dataset: { refereeInsightsClear: '1' },
+            onclick: () => { const n = cfg.clearRefereeInsights(); toast(`已清空本局裁判心得（共 ${num(n)} 条）`); draw(); }
+          }, '清空全部') : null),
+        ref.insights.length
+          ? h('ol.st-tracks.st-insights', ref.insights.map((ins) => {
+            const key = String(ins.id || ins.name || '');
+            const turnText = ins.updatedTurn != null ? `第${num(ins.updatedTurn)}回合` : (ins.turn != null ? `第${num(ins.turn)}回合` : '');
+            const body = String(ins.body || '');
+            const preview = body.length > 72 ? body.slice(0, 72) + '…' : body;
+            return h('li', { dataset: { refereeInsightId: key } },
+              h('div.st-ins-main',
+                h('div.st-ins-head', h('b', ins.name || key), turnText ? h('small', turnText) : null),
+                ins.when ? h('small.st-ins-when', `适用：${ins.when}`) : null,
+                preview ? h('small.st-ins-body', preview) : null),
+              h('button.del', {
+                type: 'button',
+                title: '删除此条心得',
+                dataset: { deleteRefereeInsight: key },
+                onclick: () => {
+                  const res = cfg.removeRefereeInsight(key);
+                  toast(res && res.ok ? `已删除心得（余 ${num(res.remaining)} 条）` : ((res && res.reason) || '删除失败'));
+                  draw();
+                }
+              }, '删'));
+          }))
+          : h('small.st-note', '本局尚无裁判心得；开启新裁判模式推演后，裁判沉淀的裁决门道会列在此处，可随时删除。'));
+      replaceChildren(sec,
+        h('h5', '新裁判线（实验）'),
+        row('推演方式', modeSwitch, '过回合改由多轮工具核办案单＋独立史官按公开回执成史，不混入旧主写回。关闭即恢复默认推演。'),
+        row('上限', h('div.st-nums', h('label.st-num', h('span', '心得上限'), insCap), h('label.st-num', h('span', '记量上限'), msrCap)),
+          '心得上限 1–1000（默认 200）；自定义记量上限 1–500（默认 100）。'),
+        row('本局心得', insBox));
+    }
+    draw();
+    return sec;
+  }
+
   function playPane() {
     const monthlyRow = row('走满三十日',
       qianzi([
@@ -281,6 +343,7 @@ export function openSettings({ tab = 'ai' } = {}) {
       '每走满三十日自动完成代码月结后的动作；选「自动推演」而未配密钥时自动降级为停钟提示。');
     return h('div.st-form',
       h('p.st-lead', '诸开关随点随存，作用于此后的推演。标「实验」者尚在试行。'),
+      refereeSection(),
       cfg.toggles().map((g) => h('section.st-group', h('h5', g.group),
         g.group === '即时时钟' ? monthlyRow : null,
         h('div.st-toggles', g.rows.map((r) => kaiguan(r.label, { checked: r.on, onchange: (on) => { try { cfg.setToggle(r.key, on); if (r.key === 'clock:monthly') render(); } catch (e) { toast(e.message); } } }))))));

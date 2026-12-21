@@ -268,6 +268,15 @@ function setup() {
     assert.match(sysCompact, /仅列名称/);
     assert.doesNotMatch(sysCompact, /冬季北方调兵时/);
 
+    // 跨回合前缀缓存稳定：静段（核心工作法+官方规矩包+剧本时代+视角）在问天指令与本局心得之前，新增易变条目不破坏前段逐字一致
+    const cClean = setup();
+    cClean.GM._playerDirectives = [];
+    const sysBefore = cClean.TM.Referee.Prompt.buildSystemPrompt(cClean.GM, cClean.P);
+    cClean.GM._playerDirectives.push({ id: 'd-new', type: 'rule', content: '次期新增问天持久规则' });
+    cClean.TM.Referee.Prompt.addInsight(cClean.GM, cClean.P, { name: '次期新心得', when: '战时', body: '新增心得正文', sources: ['T6 r1'] });
+    const sysAfter = cClean.TM.Referee.Prompt.buildSystemPrompt(cClean.GM, cClean.P);
+    assert.equal(sysAfter.startsWith(sysBefore + '\n\n'), true, '新增问天指令与心得只应追加在静前缀之后，保持 100% 跨回合前缀一致');
+
     // 收工记要 + 自定义新量 → 进入下次推演第一条消息，且玩家令与案单进 keep
     assert.equal(PAPI.saveMemo(c.GM, {
       summary: '边镇初冬告急，乙国陈兵北塞。',

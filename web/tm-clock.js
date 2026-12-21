@@ -697,7 +697,11 @@
     var route = arr.length && typeof _ltPlayerRoute === 'function' && _ltPlayerRoute(G);
     var n = 0;
     for (var i = 0; i < arr.length; i++) {
-      if (arr[i] && arr[i]._npcInitiated && arr[i]._playerRead === false && (!route || route.readable(arr[i]) === 'in')) n++;
+      var l = arr[i];
+      if (!l || l._deliveryOutcome === 'recipient_unavailable') continue;
+      var dir = route ? route.readable(l) : (l._npcInitiated && l.status !== 'traveling' ? 'in' : '');
+      if (dir === 'in' && l._playerRead === false) n++;
+      else if (dir === 'out' && l.status === 'returned' && l.reply && !l._replySeen && !l._replyRead) n++;
     }
     return n;
   }
@@ -823,9 +827,10 @@
       return { ok: false, reason: 'monthly-failed', error: err };
     } finally {
       var notify = ownsMonthly();
-      if (_releaseMonthly(owner) && notify) {
+      if (_releaseMonthly(owner)) {
+        // 仍持有月结才收自己的进度；旧局不能替新局发状态。
         if (paint && paint === _monthlyPaint) paint(null);
-        if (_sameWorld(owner)) _emit('clock:state', getState(G));
+        if (notify && _sameWorld(owner)) _emit('clock:state', getState(G));
       }
     }
   }
@@ -910,8 +915,32 @@
       if (_stepOwner === step) {
         var completedDay = _ownsStep(step) && result && result.ok && typeof result.toDay === 'number';
         _stepOwner = null;
-        if (completedDay) _emit('clock:state', getState(G));
+        if (completedDay) {
+          _kickCourierDecisions(G, opts, step, result);
+          if (_sameWorld(step)) _emit('clock:state', getState(G));
+          // 让已就绪的回信继续落账；不等待模型或整个驿递任务。
+          await Promise.resolve();
+        }
       }
+    }
+  }
+
+  // 正式日拍先投递、再结算时间线；决策在日拍解锁后异步发起。
+  function _kickCourierDecisions(G, opts, step, result) {
+    var courier = result.courier;
+    var engine = TM.CourierLetters;
+    if (!_sameWorld(step) || !courier || !Array.isArray(courier.pendingNpcDecisions) ||
+        !courier.pendingNpcDecisions.length || opts.skipNpcDecisions === true ||
+        !engine || typeof engine.kickPendingNpcDecisions !== 'function') return;
+    try {
+      var kicked = engine.kickPendingNpcDecisions(G, result.toDay, {
+        P: opts.P || global.P,
+        call: opts.call,
+        worldCheck: function () { return _sameWorld(step); }
+      });
+      courier.npcDecisionKick = { started: !!(kicked && kicked.started), count: (kicked && kicked.count) || 0 };
+    } catch (_decErr) {
+      if (global.console && console.warn) console.warn('[TM.Clock] courier npc decision:', _decErr);
     }
   }
 
@@ -956,6 +985,16 @@
         catch (_calErr) { /* 历法镜像同步异常记告警不中断日拍 */ if (global.console && console.warn) console.warn('[TM.Clock] calendar sync:', _calErr); }
       }
       c.totalDaysWalked = (Number(c.totalDaysWalked) || 0) + 1; // arch-ok TM.Clock tracks walked days
+
+      // 1b. 按日投信（演0：先于时间线到期投递今日到期信件；远端 NPC 酌覆在本拍释放锁后非阻塞触发，绝不卡死当日时间线）
+      var courierResult = null;
+      if (TM.CourierLetters && typeof TM.CourierLetters.stepDay === 'function') {
+        try {
+          courierResult = TM.CourierLetters.stepDay(G, toDay, { silent: opts.silent === true });
+        } catch (_crErr) {
+          if (global.console && console.warn) console.warn('[TM.Clock] courier:', _crErr);
+        }
+      }
 
       // 2. 时间线今日到期（5.3 第 2 步：到达 / 带日子的账兑现与依据核验 / 期限到期 / 地方状态按日到期）
       var timelineResult = { dueCount: 0, executed: [], arrivals: [], deadlines: [], invalidated: [] };
@@ -1097,6 +1136,7 @@
         fromDay: fromDay,
         toDay: postDay,
         turn: G.turn,
+        courier: courierResult,
         timeline: timelineResult,
         armiesMoved: armiesMoved,
         marchMoved: marchMoved,

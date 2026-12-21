@@ -43,6 +43,36 @@ function world(saved) {
 }
 
 (async function main() {
+  {
+    const { C, T, g, ctx } = world();
+    const order = [];
+    T.registerHandler('courier-order', () => { order.push('timeline'); return { ok: true }; });
+    T.schedule(g, { day: 1, shichen: 0, payload: { handler: 'courier-order' } });
+    let guard;
+    ctx.TM.CourierLetters = {
+      stepDay(game, day) {
+        assert.equal(game, g); assert.equal(day, 1);
+        order.push('delivery');
+        return { pendingNpcDecisions: ['npc-letter'] };
+      },
+      kickPendingNpcDecisions(game, day, options) {
+        assert.equal(game, g); assert.equal(day, 1);
+        assert.equal(C.getState().busy, false, 'NPC 酌覆必须在日拍解锁后');
+        guard = options.worldCheck;
+        order.push('kick');
+        return { started: true, count: 1 };
+      }
+    };
+    const [result, duplicate] = await Promise.all([C.stepDay(g), C.stepDay(g)]);
+    assert.equal(duplicate.reason, 'busy');
+    assert(result.ok && result.courier.npcDecisionKick.started);
+    assert.deepEqual(order, ['delivery', 'timeline', 'kick']);
+    assert.equal(guard(), true);
+    ctx._tmLoadGen = 1;
+    assert.equal(guard(), false, '换档后旧决定不能回写');
+    console.log('PASS 送信先于同刻时间线，解锁后才发起酌覆，换档后旧决策失效');
+  }
+
   for (const [speed, dayMs] of [24000, 12000, 6000, 3000, 1000].entries()) {
     const { C, g, T, fire, read } = world();
     const names = [];
@@ -264,6 +294,31 @@ function world(saved) {
     assert.equal(day.monthlyRan, true);
     assert.equal(read().months, 1, '世界和世代没换，已受理的日拍不能漏做第30日月结');
     console.log('PASS 加载标志不截断同世界已受理的第30日日拍与自动月结');
+  }
+  for (const replaceWorld of [false, true]) {
+    const { C, g, ctx, read } = world();
+    const labels = [];
+    let notified = 0, release;
+    C.on('clock:state', () => notified++);
+    const wait = new Promise(resolve => { release = resolve; });
+    C.setMonthlyPaint(label => { labels.push(label); return label === null ? undefined : wait; });
+    const old = C.runMonthlySettlement(g);
+    assert.equal(labels.length, 1);
+    assert(labels[0], '应已显示旧月结进度');
+    assert.equal(g._clockMonthlyBusy, true);
+
+    if (replaceWorld) ctx.GM = { turn: 1, stock: 100 };
+    else ctx._tmLoadGen = 1; // 世界对象不变，只有读档代数变化
+    // 故意不调用重置钩子：仍由旧月结持有的界面必须在释放时关闭。
+    release();
+    assert.equal((await old).reason, 'world-changed');
+    assert.equal(labels.at(-1), null, '仍持有旧进度的月结不能在换档后遗留遮罩');
+    assert.equal(labels.filter(label => label === null).length, 1);
+    assert.equal(g._clockMonthlyBusy, undefined);
+    assert.equal(C.getState().settling, false);
+    assert.equal(read().months, 0);
+    assert.equal(notified, 0, '旧月结不得发出时钟状态通知');
+    console.log('PASS 换档未触发重置时，旧月结收起自己的遮罩，不发状态：', replaceWorld ? '换世界对象' : '换读档代数');
   }
   for (const withPaint of [false, true]) {
     const { C, g, ctx, read } = world();

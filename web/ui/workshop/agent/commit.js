@@ -1,4 +1,5 @@
-// 国师席 · 落笔的判断（纯逻辑，不碰界面）：草稿带来了哪些问题；按你的取舍拼出要落进工作本的那一份。
+// 国师席 · 落笔的判断（纯逻辑，不碰界面）：草稿带来了哪些问题；按你的取舍拼出要落进工作本的那一份；
+// 国师想记下的记忆、技能怎么并、怎么称、怎么存。
 // 席上（dock.js）只管画和问；这里的结论与落笔时的拦截同一口径——折子上说「不拦」，落笔时就不会被拦。
 import * as agent from '../../adapter/workshop-agent.js';
 import { coerceCollections } from '../model/folio.js';
@@ -39,4 +40,46 @@ export function planCommit(live, draft, diffs, take) {
   const keys = new Set(accepted.map((d) => String(d.path).split('.')[0]));
   for (const k of fix.touched) keys.add(k);
   return { ok: true, next, keys: [...keys], accepted, fix };
+}
+
+// ---------- 国师想记下的：记忆、技能 ----------
+// 内核在一轮里遇到 saveMemory / saveSkill 只暂存，交回结果的 sideEffects（{ id, type: 'memory'|'skill', input }），
+// 等草稿真落进稿子才存，草稿放弃了就不存。接着同一份草稿干的几轮各交各的：并起来，同类同名的只留最后一份
+// （存的时候同名本就后者覆盖前者），接着做时内核把先前那批原样交回来也不会重复。
+const fxKey = (f) => {
+  const name = String((f && f.input && f.input.name) || '').trim();
+  return name ? f.type + ':' + name : 'id:' + (f && f.id);
+};
+export function mergeEffects(pending, incoming) {
+  const out = [];
+  const at = new Map();
+  for (const f of (pending || []).concat(incoming || [])) {
+    if (!f) continue;
+    const k = fxKey(f);
+    if (at.has(k)) out[at.get(k)] = f;
+    else { at.set(k, out.length); out.push(f); }
+  }
+  return out;
+}
+
+// 折子上一条怎么称：记忆分四类（内核 saveMemory 的 type；不认得的内核按 project 存）
+const MEMORY_KIND = { user: '你的偏好', feedback: '你的反馈', project: '未尽之事', reference: '资料指引' };
+export function effectRows(effects) {
+  return (effects || []).map((f) => {
+    const x = (f && f.input) || {};
+    const name = String(x.name || '').trim() || '（没起名）';
+    const body = String(x.body || '').trim();
+    if (f.type === 'memory') return { id: f.id, type: 'memory', name, tag: '记忆 · ' + (MEMORY_KIND[x.type] || MEMORY_KIND.project), note: String(x.description || '').trim(), body };
+    if (f.type === 'skill') return { id: f.id, type: 'skill', name, tag: '技能', note: String(x.whenToUse || x.description || '').trim(), body };
+    return { id: f.id, type: String(f.type), name, tag: String(f.type), note: '', body };
+  });
+}
+
+// 存下取了的那几条 → { ok, committed, error }。一条存不上整批不存（本机原样）
+export function landEffects(effects) {
+  if (!effects || !effects.length) return { ok: true, committed: 0 };
+  let r;
+  try { r = agent.commitEffects(effects); } catch (err) { return { ok: false, committed: 0, error: msg(err) }; }
+  if (r && r.ok === true) return { ok: true, committed: r.committed || effects.length };
+  return { ok: false, committed: 0, error: (r && r.error) || '没存上' };
 }

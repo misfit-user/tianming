@@ -14,6 +14,7 @@
 //   「请教」  先问你两个问题（askClarification）
 //   「长文」  收尾说明很长（标题、列表、表格、代码），看排版
 //   「报错」  回 401，看错误卡
+//   「演示记忆」记下一条记忆、一项技能，再改头一位人物的小传（看折子里「国师想记下」一组）；「演示只记」只记不改
 //   新界面工坊的「请国师」（话里圈定了一处）：读那一格 → 润色（中间改一处）/ 续写（尾上添一段）/ 拟 / 补全空格 / 核史实（不改）→ 收尾
 // 环境变量 MOCK_DELAY_MS=毫秒：每次回复前等一会儿，好截「运行中」。
 // 请求带 stream:true 时回 OpenAI 事件流（带想法 reasoning_content），MOCK_STREAM_MS 调吐字快慢。
@@ -178,6 +179,14 @@ function demo(messages, has, aTurns, userText) {
   }
   if (/长文/.test(userText)) {
     return [tc('finish', { summary: '## 开局格局\n\n天启七年九月，**新君初立**，权阉当国。玩家要在三条线上同时用力：\n\n1. 内廷：魏忠贤一党把持司礼监与东厂；\n2. 外朝：东林余脉散在南北，阉党占着要津；\n3. 边事：辽东宁锦一线，后金虎视。\n\n### 几个关键数字\n\n| 项 | 数 | 说明 |\n|---|---:|---|\n| 太仓存银 | 80 万两 | 一年辽饷就要 500 万 |\n| 九边兵额 | 88 万 | 实额远低于此 |\n| 内帑 | 200 万两 | 可调，但要皇帝点头 |\n\n### 上手建议\n\n- 先稳住内廷，别急着动魏忠贤；\n- 辽东用人看`袁崇焕`、`孙承宗`两条线；\n- 财政先查**辽饷**与**矿税**。\n\n```json\n{ "startYear": 1627, "turnUnit": "月" }\n```' })];
+  }
+  if (/演示记忆|演示只记/.test(userText)) {
+    if (aTurns > 0) return [tc('finish', { summary: /演示只记/.test(userText) ? '稿子不用动，记下两条：小传的长短，补官职的做法。' : '小传照一百五十字上下重写了；另记下两条，往后照着来。' })];
+    var keep = [];
+    if (has('saveMemory')) keep.push(tc('saveMemory', { name: 'bio-length', type: 'feedback', description: '人物小传写一百五十字上下', body: '作者嫌小传太长：一百五十字上下，出身、要事、处境各一两句。' }));
+    if (has('saveSkill')) keep.push(tc('saveSkill', { name: '补官职', description: '给缺官职的人物补上', whenToUse: '补人物官职时', body: '1. 先看同势力的官署树，找空着的职位。\n2. 照人物的品级与出身补，拿不准的标出来请作者核。' }));
+    if (!/演示只记/.test(userText) && has('applyEdit')) keep.push(tc('applyEdit', { path: 'characters.0.desc', value: '（演示）小传照一百五十字上下重写：出身、要事、处境各一两句。' }));
+    return say('记下两条，往后照着来。', keep);
   }
   if (!/演示/.test(userText)) return null;
   var toolMsgs = messages.filter(function (m) { return m.role === 'tool'; });

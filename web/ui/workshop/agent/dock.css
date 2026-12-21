@@ -142,6 +142,17 @@
 .ag-row.added .ag-rv > ins::before { content: '＋ '; }
 .ag-row.removed .ag-rv > s::before { content: '－ '; color: var(--verm); }
 .ag-row:has(> input:not(:checked)) .ag-rl, .ag-row:has(> input:not(:checked)) .ag-rv { opacity: .45; }
+/* 国师想记下的：勾选与名目同一个 label（铺进行格），说明、正文另起 */
+.ag-row.fx { cursor: default; }
+.ag-row.fx > label { display: contents; cursor: pointer; }
+.ag-row.fx > label > input { flex: none; margin: .3125rem 0 0; accent-color: var(--verm); }
+.ag-row.fx > .ag-rv { color: var(--ink-soft); }
+.ag-row.fx:has(input:not(:checked)) .ag-rl, .ag-row.fx:has(input:not(:checked)) > .ag-rv, .ag-row.fx:has(input:not(:checked)) > .ag-fxbody { opacity: .45; }
+.ag-fxbody { grid-column: 2; }
+.ag-fxbody > summary { width: max-content; cursor: pointer; font-size: var(--fs-1); color: var(--ink-faint); }
+.ag-fxbody > p { margin: .125rem 0 0; max-height: 9rem; overflow: auto; white-space: pre-wrap; font-size: var(--fs-1); color: var(--ink-soft); }
+.ag-fx > p.ag-dim { margin: 0 0 .375rem 1.0625rem; font-size: var(--fs-1); }
+.ag-fxfail { color: var(--verm); }
 
 /* 校验差量 */
 .ag-val { padding: .375rem .5rem; font-size: var(--fs-2); line-height: 1.7; }

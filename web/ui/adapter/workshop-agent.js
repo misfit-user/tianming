@@ -67,6 +67,11 @@ export function saveDevApi({ url, key, model }) {
 export function testConnection() {
   return AA().testConnection();
 }
+// 国师一轮里想记下的记忆、技能：运行时内核只暂存（结果的 sideEffects），草稿落进稿子后才由这里存进本机；
+// 内核先逐条核过再存，一条存不上就把本机恢复原样 → { ok, committed, error }
+export function commitEffects(effects) {
+  return AA().commitSideEffects(effects);
+}
 
 // ---------- 跑 ----------
 export const makeDraft = (scenario) => AA().makeDraft(scenario);

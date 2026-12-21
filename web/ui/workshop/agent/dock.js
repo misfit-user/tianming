@@ -11,7 +11,7 @@ import { sealButton } from '../../kit/index.js';
 import * as agent from '../../adapter/workshop-agent.js';
 import { env } from '../../adapter/workshop.js';
 import { groupDiffs, countByType, preview, textDiff, clipped, CLIP_BEFORE, CLIP_AFTER } from '../model/folio.js';
-import { verdictOf, planCommit } from './commit.js';
+import { verdictOf, planCommit, mergeEffects, effectRows, landEffects } from './commit.js';
 import { chapterOf, pathLabel } from '../model/catalog.js';
 import { chapterAsks } from '../model/asks.js';
 import { READ_ONLY, runFlags, answerOf, explanationOf } from './kinds.js';
@@ -75,7 +75,7 @@ const ringIcon = () => svgEl('svg', { viewBox: '0 0 18 18', 'aria-hidden': 'true
 // 席上的状态挂在工坊 session 上：掩卷再开，对话、没落笔的折子都还在（换了一卷就重来）
 function stateOf(session) {
   if (!session.agent) session.agent = { mode: loadMode(), doc: null, log: null, conversation: null, draft: null, base: null, baseIssues: null, lease: null, diffs: null, rejected: new Set(), folio: null, pendingPlan: null, recovery: null, request: '', autoCont: 0, notes: [], run: null, offDoc: null,
-    destructive: loadDestructive(), att: { files: [], images: [] }, carry: [], told: new Set(), ctx: null, usage: null };
+    destructive: loadDestructive(), att: { files: [], images: [] }, carry: [], told: new Set(), ctx: null, usage: null, fx: [], fxOff: new Set() };
   return session.agent;
 }
 
@@ -284,9 +284,13 @@ export async function createDock(api) {
 
   // ---------- 栏下：待审几处、上下文用了多少 ----------
   function paintPend() {
-    const show = !!(st.folio && st.draft && st.diffs && st.diffs.length);
+    const n = st.diffs ? st.diffs.length : 0;
+    const m = st.fx.length;
+    const show = !!(st.folio && st.draft && (n || m));
     pendBtn.hidden = !show;
-    if (show) pendBtn.textContent = '待审 ' + (st.diffs.length - st.rejected.size) + ' 处';
+    if (!show) return;
+    const fxOn = st.fx.filter((f) => !st.fxOff.has(f.id)).length;
+    pendBtn.textContent = n ? '待审 ' + (n - st.rejected.size) + ' 处' + (fxOn ? ' · 记 ' + fxOn + ' 条' : '') : '待记 ' + fxOn + ' 条';
   }
   function paintMeter() {
     const m = st.ctx && ctxMeter(st.ctx.used, st.ctx.budget);
@@ -415,7 +419,7 @@ export async function createDock(api) {
     if (st.run) stop(true);
     st.offDoc?.();
     Object.assign(st, { doc, log: null, conversation: null, draft: null, base: null, baseIssues: null, lease: null, diffs: null, folio: null, pendingPlan: null, recovery: null, request: '', autoCont: 0, notes: [], run: null, offDoc: null,
-      att: { files: [], images: [] }, carry: [], told: new Set(), ctx: null, usage: null });
+      att: { files: [], images: [] }, carry: [], told: new Set(), ctx: null, usage: null, fx: [], fxOff: new Set() });
     st.rejected = new Set();
     if (doc) {
       // 你撤销、重做国师的那几笔：下一句告诉国师（以当前稿为准，别当撤掉的还在）
@@ -647,6 +651,7 @@ export async function createDock(api) {
     if (!ro && res) {
       if (Array.isArray(res.conversation) && res.conversation.length) st.conversation = res.conversation;
       st.recovery = res.resumeState ? { state: res.resumeState, request: o.request } : null;
+      if (st.draft) st.fx = mergeEffects(st.fx, res.sideEffects);   // 想记下的跟着这份草稿：落笔才存，放弃就不存
       if (typeof res.tokensUsed === 'number' && res.tokensUsed > 0) { st.ctx = { used: res.tokensUsed, budget: (st.ctx && st.ctx.budget) || 0 }; paintMeter(); }
     }
     addUsage(res && res.metrics);
@@ -700,6 +705,8 @@ export async function createDock(api) {
     st.rejected = new Set();
     st.folio = null;
     st.recovery = null;
+    st.fx = [];
+    st.fxOff = new Set();
   }
   // 等批的计划作罢：那张计划的钮换成一句话
   function dropPlan(note) {
@@ -710,6 +717,7 @@ export async function createDock(api) {
   function clearDraft() {
     st.draft = null; st.base = null; st.baseIssues = null; st.lease = null; st.diffs = null; st.folio = null; st.recovery = null;
     st.rejected = new Set();
+    st.fx = []; st.fxOff = new Set();
     paintPend();
   }
   function baseIssues() {
@@ -735,6 +743,11 @@ export async function createDock(api) {
     const diffs = agent.diff(st.base, st.draft);
     if (!diffs.length) {
       t.res.append(h('p.ag-dim', res.completion && res.completion.status === 'unchanged' ? '看过了，稿子不用动。' : '这一轮没改稿子。'));
+      if (st.fx.length) {
+        folio(t, [], res.uncertainties, null, '');
+        setStatus('国师想记下 ' + st.fx.length + ' 条，记不记你定');
+        return;
+      }
       clearDraft();
       setStatus('');
       return;
@@ -743,7 +756,9 @@ export async function createDock(api) {
     folio(t, diffs, res.uncertainties, v, '');
     setStatus(v.blocking.length ? '改动 ' + diffs.length + ' 处，其中带来 ' + v.blocking.length + ' 处新问题，会拦住落笔' : '改动 ' + diffs.length + ' 处，等你取舍');
     if (st.mode === 'auto' && res.completion && /^(completed|unchanged)$/.test(res.completion.status)) {
-      if (v.clean) commit(t);
+      // 记下的记忆、技能存在本机，Ctrl+Z 撤不回：放行只替你落稿子，碰到要记下的就停下等你过目
+      if (st.fx.length) put(st.folio.note, h('p.ag-dim', '放行没自动落笔：国师还想记下 ' + st.fx.length + ' 条记忆或技能，这类存下了 Ctrl+Z 撤不回，等你过目。'));
+      else if (v.clean) commit(t);
       else put(st.folio.note, h('p.ag-dim', '放行没自动落笔：这次改动带来了新问题，草稿留着等你看。'));
     }
   }
@@ -751,21 +766,24 @@ export async function createDock(api) {
   // 这份草稿带来的问题（与落笔时的拦截同一口径，见 commit.js）
   const verdictNow = () => verdictOf(st.base, st.draft, baseIssues());
 
-  // 改动折子：按条目归组，逐条取舍
+  // 改动折子：按条目归组，逐条取舍；国师想记下的记忆、技能另成一组，也逐条取舍（v 为空：稿子没改，只有要记下的）
   function folio(t, diffs, uncertainties, v, applyLabel) {
     diffs.forEach((d, i) => { d.__idx = i; });
     st.diffs = diffs;
     st.rejected = new Set();
+    st.fxOff = new Set();
     const unc = new Set((uncertainties || []).map((u) => String((u && u.path) || u)));
     const groups = groupDiffs(diffs, st.base, st.draft);
     const c = countByType(diffs);
     const box = h('section.ag-folio');
     const goBtn = h('button.ws-pb.zhu', { type: 'button', onclick: () => commit(t) });
     const dropBtn = h('button.ws-pb', { type: 'button', onclick: () => discard(t) }, '放弃');
+    const fxRows = effectRows(st.fx);
     const paintGo = () => {
       const n = diffs.length - st.rejected.size;
-      goBtn.textContent = (applyLabel || '落笔') + ' ' + n + ' 处';
-      goBtn.disabled = !n;
+      const m = fxRows.length - st.fxOff.size;
+      goBtn.textContent = n ? (applyLabel || '落笔') + ' ' + n + ' 处' + (m ? ' · 记下 ' + m + ' 条' : '') : m ? '记下 ' + m + ' 条' + (diffs.length ? '（稿子不动）' : '') : (applyLabel || '落笔') + ' 0 处';
+      goBtn.disabled = !n && !m;
       paintPend();
     };
     const rowsOf = new Map();
@@ -812,18 +830,40 @@ export async function createDock(api) {
       det.addEventListener('toggle', () => { if (det.open) fillRows(); });
       return det;
     });
-    const all = (take) => { for (const d of diffs) (take ? st.rejected.delete(d.__idx) : st.rejected.add(d.__idx)); for (const g of groups) syncGroup(g); };
-    box.append(h('header', h('b', '改动折子'), h('small', [c.added ? '新增 ' + c.added : '', c.changed ? '修改 ' + c.changed : '', c.removed ? '删去 ' + c.removed : ''].filter(Boolean).join(' · ')),
+    // 想记下的：一条一行，勾去的不存；正文点开看
+    const fxInputs = fxRows.map((r) => h('input', { type: 'checkbox', checked: true, onchange: (e) => { (e.target.checked ? st.fxOff.delete(r.id) : st.fxOff.add(r.id)); syncFx(); } }));
+    const fxAll = fxRows.length ? h('input', { type: 'checkbox', checked: true, title: '这一组全取／全舍', onclick: (e) => { e.stopPropagation(); for (const r of fxRows) (fxAll.checked ? st.fxOff.delete(r.id) : st.fxOff.add(r.id)); syncFx(); } }) : null;
+    const syncFx = () => {
+      if (!fxAll) return;
+      const on = fxRows.filter((r) => !st.fxOff.has(r.id)).length;
+      fxAll.checked = on === fxRows.length;
+      fxAll.indeterminate = on > 0 && on < fxRows.length;
+      fxRows.forEach((r, i) => { fxInputs[i].checked = !st.fxOff.has(r.id); });
+      paintGo();
+    };
+    const fxEl = fxRows.length ? h('details.ag-g.ag-fx', { open: true },
+      h('summary', fxAll, h('span.ag-gt', '国师想记下'), h('small', fxRows.length + ' 条')),
+      h('div.ag-rows', fxRows.map((r, i) => h('div.ag-row.fx', h('label', fxInputs[i], h('span.ag-rl', r.name, h('em', r.tag))),
+        r.note ? h('span.ag-rv', r.note) : null,
+        r.body ? h('details.ag-fxbody', h('summary', '正文'), h('p', r.body)) : null))),
+      h('p.ag-dim', '存在本机，往后共事国师按需想起；随这份折子落下才存，放弃就不存。存下了 Ctrl+Z 撤不回。')) : null;
+    const all = (take) => {
+      for (const d of diffs) (take ? st.rejected.delete(d.__idx) : st.rejected.add(d.__idx));
+      for (const r of fxRows) (take ? st.fxOff.delete(r.id) : st.fxOff.add(r.id));
+      for (const g of groups) syncGroup(g);
+      syncFx();
+    };
+    box.append(h('header', h('b', diffs.length ? '改动折子' : '折子'), h('small', [c.added ? '新增 ' + c.added : '', c.changed ? '修改 ' + c.changed : '', c.removed ? '删去 ' + c.removed : '', fxRows.length ? '记下 ' + fxRows.length : '', diffs.length ? '' : '稿子不动'].filter(Boolean).join(' · ')),
       h('span', { style: { flex: '1' } }),
       h('button.ag-link', { type: 'button', onclick: () => all(true) }, '全取'), h('button.ag-link', { type: 'button', onclick: () => all(false) }, '全舍')),
-      ...groupEls);
+      ...groupEls, ...(fxEl ? [fxEl] : []));
     const note = h('div.ag-note');
     const acts = h('div.ag-acts.stick', goBtn, dropBtn);
-    const vEl = verdict(v);
-    t.res.append(box, vEl, note, acts);
+    const vEl = v ? verdict(v) : null;
+    t.res.append(...[box, vEl, note, acts].filter(Boolean));   // 原生 append 会把 null 写成字
     paintGo();
     // 落了或放弃了：折子与校验定下来，不再可勾
-    const settle = () => { for (const i of box.querySelectorAll('input')) i.disabled = true; box.classList.add('settled'); vEl.classList.add('settled'); for (const b of box.querySelectorAll('header .ag-link')) b.hidden = true; };
+    const settle = () => { for (const i of box.querySelectorAll('input')) i.disabled = true; box.classList.add('settled'); vEl?.classList.add('settled'); for (const b of box.querySelectorAll('header .ag-link')) b.hidden = true; };
     st.folio = { t, box, acts, note, settle, reset: () => { put(acts, goBtn, dropBtn); paintGo(); } };
     paintPend();
     toEnd();
@@ -878,10 +918,24 @@ export async function createDock(api) {
     if (!doc || !st.draft || !st.diffs || !f || f.t !== t) return;
     if (!doc.isLeaseCurrent(st.lease)) { setStatus('卷已经换了，这份草稿落不下去', 'warn'); return; }
     const take = (d) => !st.rejected.has(d.__idx);
-    if (!st.diffs.some(take)) { setStatus('一处都没取，没落笔'); return; }
+    const fx = st.fx.filter((x) => !st.fxOff.has(x.id));
+    const restore = (note) => { f.reset(); put(f.note, note || null); reveal(f.note); };
+    if (!st.diffs.some(take)) {
+      if (!fx.length) { setStatus('一处都没取，没落笔'); return; }
+      // 稿子一处不动，只存要记下的
+      const r = landEffects(fx);
+      if (!r.ok) { restore(h('p.ag-dim', '没存上：' + r.error + '（一条都没存，本机原样）')); return; }
+      put(f.note);
+      f.settle();
+      put(f.acts, h('div.ag-done', h('b', '记下了 ' + r.committed + ' 条'), h('small', '稿子没动')));
+      t.el.classList.add('applied');
+      clearDraft();
+      api.notice('国师记下了 ' + r.committed + ' 条', 'ok');
+      setStatus('记下了。接着说，就在同一段对话里');
+      return;
+    }
     put(f.acts, h('small.ag-dim', h('i.ag-ink'), '正在落笔……'));
     await frame();
-    const restore = (note) => { f.reset(); put(f.note, note || null); reveal(f.note); };
     let plan;
     try { plan = planCommit(doc.scenario, st.draft, st.diffs, take); } catch (err) { restore(h('p.ag-dim', '没落成：' + msg(err))); return; }
     if (!plan.ok) {
@@ -908,9 +962,12 @@ export async function createDock(api) {
     const skipped = st.diffs.length - accepted.length;
     put(f.note);
     f.settle();
+    // 稿子落下了，再存要记下的；存不上不回退稿子，说清楚，可再存一次
+    const fxr = fx.length ? landEffects(fx) : null;
     put(f.acts, h('div.ag-done', h('b', '已落笔 ' + accepted.length + ' 处'), skipped ? h('small', '没要的 ' + skipped + ' 处留在外面') : null,
       (fix.fixed || fix.dropped) ? h('small', '顺手修好 ' + fix.fixed + ' 条格式不对的条目' + (fix.dropped ? '，丢了 ' + fix.dropped + ' 条读不懂的' : '')) : null,
-      h('small', 'Ctrl+Z 可撤回')));
+      fxr ? (fxr.ok ? h('small', '另记下 ' + fxr.committed + ' 条') : fxFail(fx, fxr)) : null,
+      h('small', fxr && fxr.ok ? 'Ctrl+Z 可撤回（只撤稿子，记下的留着）' : 'Ctrl+Z 可撤回')));
     t.el.classList.add('applied');
     record(accepted, label, next);
     clearDraft();
@@ -918,6 +975,17 @@ export async function createDock(api) {
     setStatus('已落笔。接着说，就在同一段对话里');
     const first = accepted[0] && parse(accepted[0].path);
     if (first && first.length) { try { go(first.slice(0, Math.min(first.length, 3))); } catch (_err) { /* 翻不过去不碍事 */ } }
+  }
+  // 稿子落了、要记下的没存上：说缘由，给「再存一次」（稿子不回退）
+  function fxFail(fx, r) {
+    const box = h('small.ag-fxfail');
+    const again = h('button.ag-link', { type: 'button', onclick: () => {
+      const r2 = landEffects(fx);
+      box.classList.toggle('ag-fxfail', !r2.ok);
+      put(box, r2.ok ? '另记下 ' + r2.committed + ' 条' : [fx.length + ' 条还是没存上：' + r2.error + ' ', again]);
+    } }, '再存一次');
+    put(box, fx.length + ' 条记忆或技能没存上：' + r.error + ' ', again);
+    return box;
   }
   function discard(t) {
     const f = st.folio;
@@ -994,7 +1062,7 @@ export async function createDock(api) {
     } }, '从现在的稿子重来');
     const goOn = h('button.ws-pb.solid', { type: 'button', onclick: () => { if (st.run) return; runTurn({ kind: st.recovery ? 'resume' : 'continue', request: st.recovery ? st.recovery.request : CONTINUE, shown: '（接着做没做完的）' }); } }, '接着做没做完的');
     t.res.append(h('div.ag-acts', goOn, restart));
-    if (diffs.length) folio(t, diffs, res.uncertainties, verdictNow(), '只落已有的');
+    if (diffs.length || st.fx.length) folio(t, diffs, res.uncertainties, diffs.length ? verdictNow() : null, '只落已有的');
     setStatus(label + '：草稿留着没落笔，可以接着做，或从现在的稿子重来');
   }
   function renderError(t, err, o) {

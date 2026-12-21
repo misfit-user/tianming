@@ -256,3 +256,9 @@ select.st-in:disabled { opacity: .45; cursor: default; }
 .st-tracks li > button:first-child small { margin-left: .5rem; color: var(--ink-faint); font-size: var(--fs-1); }
 .st-tracks li.on > button:first-child { color: #a3301f; box-shadow: inset .1875rem 0 0 #a3301f; }
 .st-tracks li button.del { flex: none; padding: .25rem .5rem; color: #a3301f; font-size: var(--fs-1); }
+.st-ref-insights { display: grid; gap: .375rem; }
+.st-insights li { align-items: flex-start; gap: .5rem; padding: .375rem .5rem; }
+.st-ins-main { flex: 1; min-width: 0; display: grid; gap: .125rem; }
+.st-ins-head { display: flex; align-items: baseline; gap: .5rem; font: var(--fs-2) var(--f-kai); color: var(--ink); }
+.st-ins-head small { color: var(--ink-faint); font-size: var(--fs-1); }
+.st-ins-when, .st-ins-body { color: var(--ink-faint); font-size: var(--fs-1); line-height: 1.45; word-break: break-word; }

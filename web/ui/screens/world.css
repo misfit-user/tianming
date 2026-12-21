@@ -211,3 +211,10 @@ html[data-layout='compact'] .scr-desk.home-map .hm-corner .q-clock > .date > b {
 html[data-layout='compact'] .scr-desk.home-map .hm-corner .q-clock > .date > span { letter-spacing: .1em; }
 html[data-layout='compact'] .scr-desk.home-map .hm-corner .q-clock > .tuiyan { right: calc(var(--hm-edge) - var(--hm-side-r)); }
 html[data-layout='compact'] .scr-map.home-map .mm-panel { bottom: calc(var(--hm-foot) + .125rem + 2.75rem + .25rem + 1.75rem + .625rem); }
+
+.q-monthly-notice {
+  position: fixed; z-index: 2147483646; left: 50%; bottom: 12vh; transform: translateX(-50%);
+  padding: .6rem 1.5rem; color: #f5e4ba; background: rgba(35, 29, 22, .95);
+  border: 1px solid #b69a67; box-shadow: inset 0 0 0 3px #2c231e, inset 0 0 0 4px #80684b, 0 .25rem 1rem #0006;
+  font: 1.125rem/1.6 var(--f-kai, KaiTi, serif); letter-spacing: .12em; white-space: nowrap;
+}

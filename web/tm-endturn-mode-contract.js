@@ -31,7 +31,8 @@
     if (ctx && TM.Referee && TM.Referee.Turn && TM.Referee.Turn.isTrial(ctx)) return 'referee';
     P = P || root.P || {};
     var conf = P.conf || {}, ai = P.ai || {};
-    if (conf.refereeModeEnabled === true || ai.refereeModeEnabled === true) return 'referee';
+    var refOn = typeof conf.refereeModeEnabled === 'boolean' ? conf.refereeModeEnabled : (ai.refereeModeEnabled === true);
+    if (refOn) return 'referee';
     var byMode = !!((conf.experimentalEnabled || ai.experimentalEnabled) && ((conf.experimentalMode || ai.experimentalMode) === 'agent'));
     return (byMode || conf.agentModeEnabled || ai.agentModeEnabled) ? 'agent' : 'llm';
   }

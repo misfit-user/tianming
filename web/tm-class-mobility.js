@@ -428,7 +428,7 @@
           if (taoohu) taoohu.mouths = (Number(taoohu.mouths) || 0) + flee;
           a._desertedTurn = G.turn;
           _musterLoss(G, a, 'desertion', troops, flee);
-          if (global.addEB && flee >= 500) global.addEB('军务', (a.name || '某军') + '逃营 ' + flee + ' 卒');
+          if (global.addEB && flee >= 500) global.addEB('军务', (a.name || '某军') + '逃营 ' + flee + ' 卒', { eventKind:'army-desertion' });
         }
       }
     });

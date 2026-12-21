@@ -334,7 +334,7 @@ function _fmtEvt(e){
 // 风闻录事（原"大事记"）
 // @param {string} type - 事件类型（朝代/人事/…/告状/风议/密札/耳报）
 // @param {string} text - 事件文本
-// @param {Object} [opts] - 可选字段：{credibility, subject, source, ref}
+// @param {Object} [opts] - 可选字段：{credibility, subject, source, ref, eventKind}
 //   credibility: 'high'|'medium'|'low'|'biased' —— 风闻四类建议填写
 //   subject: 被指涉的角色ID（可点击查看）
 //   source: 情报来源角色ID（门生/御史/宦官）
@@ -346,6 +346,7 @@ function addEB(type,text,opts){
     if (opts.subject)     entry.subject     = opts.subject;
     if (opts.source)      entry.source      = opts.source;
     if (opts.ref)         entry.ref         = opts.ref;
+    if (type === '军务' && opts.eventKind === 'army-desertion') entry.eventKind = opts.eventKind;
   }
   GM.evtLog.push(entry);
   // 防止evtLog无限增长——保留最近500条

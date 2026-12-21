@@ -323,6 +323,7 @@ function _togglePConf(confKey, on) {
   }
   var labels = {
     mattersLedgerEnabled: { on: '已启用事的容器·过回合时只读整理案单，不改世界', off: '已关闭事的容器' },
+    refereeModeEnabled: { on: '已开启新裁判推演模式（多轮工具核办＋独立成史）', off: '已关闭新裁判推演模式，恢复默认推演' },
     personUnifiedEnabled: { on: '已启用人物统一底子·各场合扮演人物读同一份性情与口吻', off: '已关闭人物统一底子·各场合照旧' },
     recallGateEnabled: { on: '已启用召回节流·常规回合跳过 SC_RECALL 节省 API', off: '已关闭召回节流·每回合都全跑 5 源召回' },
     consolidationEnabled: { on: '已启用后台记忆固化', off: '已关闭后台记忆固化·sc_consolidate 不再调用' },
@@ -440,6 +441,9 @@ function _setExperimentalMode(mode) {
 function _toggleRefereeModeEnabled(on) {
   if (!P.conf) P.conf = {}; // arch-ok 设置面板 setter 初始化 P.conf
   P.conf.refereeModeEnabled = !!on; // arch-ok 玩家显式切换裁判推演模式
+  if (P.ai && typeof P.ai === 'object' && Object.prototype.hasOwnProperty.call(P.ai, 'refereeModeEnabled')) {
+    P.ai.refereeModeEnabled = !!on; // arch-ok 同步清理旧配置 P.ai.refereeModeEnabled 避免关闭失效
+  }
   if (typeof saveP === 'function') saveP({ light: true });
   if (typeof toast === 'function') {
     toast(P.conf.refereeModeEnabled
@@ -462,6 +466,124 @@ function _setRefereeInsightCap(v) {
   P.conf.refereeInsightCap = n; // arch-ok 玩家配置裁判心得上限
   if (typeof saveP === 'function') saveP({ light: true });
   if (typeof toast === 'function') toast('✅ 裁判本局心得上限设为 ' + n + ' 条');
+  try {
+    var box = typeof document !== 'undefined' && document.getElementById && document.getElementById('s-referee-insights-box');
+    if (box) {
+      box.innerHTML = _renderRefereeInsightsHtml();
+      _bindRefereeInsightsEvents(box);
+    }
+  } catch (_eRefresh) { /* 无设置面板 DOM 时跳过刷新 */ }
+}
+
+function _escRefereeAttr(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function _renderRefereeInsightsHtml() {
+  var gm = (typeof GM !== 'undefined' && GM) ? GM : null;
+  var promptMod = (typeof TM !== 'undefined' && TM && TM.Referee && TM.Referee.Prompt) ? TM.Referee.Prompt : null;
+  var list = promptMod && typeof promptMod.listInsights === 'function'
+    ? promptMod.listInsights(gm)
+    : (gm && Array.isArray(gm._refereeInsights) ? gm._refereeInsights.filter(function (x) { return x && x.name; }) : []);
+  var cap = promptMod && typeof promptMod.insightCapOf === 'function'
+    ? promptMod.insightCapOf(gm, typeof P !== 'undefined' ? P : null)
+    : Math.max(1, Math.min(parseInt((typeof P !== 'undefined' && P && P.conf && P.conf.refereeInsightCap), 10) || 200, 1000));
+  var esc = _escRefereeAttr;
+  var head = '<div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;margin-bottom:0.3rem;">' +
+    '<span style="font-size:var(--text-xs);color:var(--gold-d);">本局裁判心得（' + list.length + ' / ' + cap + ' 条）</span>' +
+    (list.length ? '<button type="button" class="bt bs bsm" id="s-referee-insights-clear" data-referee-insight-action="clear">清空全部</button>' : '') +
+    '</div>';
+  if (!list.length) {
+    return head + '<div style="font-size:var(--text-xs);color:var(--txt-d);line-height:1.5;">本局尚无裁判心得；开启新裁判推演模式后，裁判沉淀的裁决门道会列在此处，可随时单条删除或清空。</div>';
+  }
+  var rows = list.map(function (ins) {
+    var key = String(ins.id || ins.name || '');
+    var turnTag = ins.updatedTurn != null ? ('第' + ins.updatedTurn + '回合') : (ins.turn != null ? ('第' + ins.turn + '回合') : '');
+    var bodyPreview = String(ins.body || '').slice(0, 90) + (String(ins.body || '').length > 90 ? '…' : '');
+    return '<div data-referee-insight-id="' + esc(key) + '" style="display:flex;align-items:flex-start;justify-content:space-between;gap:0.5rem;padding:0.35rem 0;border-top:1px dotted var(--bdr);">' +
+      '<div style="flex:1;min-width:0;">' +
+        '<div style="font-size:var(--text-sm);color:var(--gold);font-weight:600;">' + esc(ins.name || key) +
+          (turnTag ? ' <span style="font-size:var(--text-xs);color:var(--txt-d);font-weight:400;">· ' + esc(turnTag) + '</span>' : '') +
+        '</div>' +
+        (ins.when ? '<div style="font-size:var(--text-xs);color:var(--txt-d);">适用：' + esc(ins.when) + '</div>' : '') +
+        (bodyPreview ? '<div style="font-size:var(--text-xs);color:var(--txt-d);opacity:0.9;margin-top:0.1rem;">' + esc(bodyPreview) + '</div>' : '') +
+      '</div>' +
+      '<button type="button" class="bt bs bsm" data-referee-insight-action="delete" data-delete-referee-insight="' + esc(key) + '" style="flex-shrink:0;">删除</button>' +
+    '</div>';
+  }).join('');
+  return head + '<div style="max-height:12rem;overflow:auto;">' + rows + '</div>';
+}
+
+function _bindRefereeInsightsEvents(targetBox) {
+  var box = targetBox || (typeof document !== 'undefined' && document.getElementById ? document.getElementById('s-referee-insights-box') : null);
+  if (!box || box._refereeInsightsBound || typeof box.addEventListener !== 'function') return;
+  box._refereeInsightsBound = true;
+  box.addEventListener('click', function (ev) {
+    var el = ev && ev.target;
+    while (el && el !== box && !(typeof el.getAttribute === 'function' && el.getAttribute('data-referee-insight-action'))) {
+      el = el.parentNode;
+    }
+    if (!el || el === box || typeof el.getAttribute !== 'function') return;
+    var action = el.getAttribute('data-referee-insight-action');
+    if (action === 'clear') {
+      _clearRefereeInsights();
+    } else if (action === 'delete') {
+      _deleteRefereeInsight(el.getAttribute('data-delete-referee-insight') || '');
+    }
+  });
+}
+
+function _deleteRefereeInsight(idOrName) {
+  var gm = (typeof GM !== 'undefined' && GM) ? GM : null;
+  var promptMod = (typeof TM !== 'undefined' && TM && TM.Referee && TM.Referee.Prompt) ? TM.Referee.Prompt : null;
+  var res = promptMod && typeof promptMod.removeInsight === 'function'
+    ? promptMod.removeInsight(gm, idOrName)
+    : { ok: false, reason: '裁判心得模块未加载' };
+  if (res && res.ok && typeof _tmPersistRefereeInsightsUpdate === 'function') {
+    _tmPersistRefereeInsightsUpdate(gm, 'referee-insights-delete');
+  }
+  if (typeof toast === 'function') {
+    toast(res && res.ok ? ('✅ 已删除该条裁判心得（余 ' + res.remaining + ' 条）') : ('⚠️ ' + ((res && res.reason) || '删除失败')));
+  }
+  try {
+    var box = typeof document !== 'undefined' && document.getElementById && document.getElementById('s-referee-insights-box');
+    if (box) {
+      box.innerHTML = _renderRefereeInsightsHtml();
+      _bindRefereeInsightsEvents(box);
+    }
+  } catch (_eBox) { /* 无设置面板 DOM 时跳过刷新 */ }
+  return res;
+}
+
+function _clearRefereeInsights() {
+  var gm = (typeof GM !== 'undefined' && GM) ? GM : null;
+  var promptMod = (typeof TM !== 'undefined' && TM && TM.Referee && TM.Referee.Prompt) ? TM.Referee.Prompt : null;
+  var removed = promptMod && typeof promptMod.clearInsights === 'function' ? promptMod.clearInsights(gm) : 0;
+  if (removed > 0 && typeof _tmPersistRefereeInsightsUpdate === 'function') {
+    _tmPersistRefereeInsightsUpdate(gm, 'referee-insights-clear');
+  }
+  if (typeof toast === 'function') toast('✅ 已清空本局裁判心得（共 ' + removed + ' 条）');
+  try {
+    var box = typeof document !== 'undefined' && document.getElementById && document.getElementById('s-referee-insights-box');
+    if (box) {
+      box.innerHTML = _renderRefereeInsightsHtml();
+      _bindRefereeInsightsEvents(box);
+    }
+  } catch (_eClr) { /* 无设置面板 DOM 时跳过刷新 */ }
+  return removed;
+}
+if (typeof window !== 'undefined') {
+  try {
+    window._renderRefereeInsightsHtml = _renderRefereeInsightsHtml;
+    window._bindRefereeInsightsEvents = _bindRefereeInsightsEvents;
+    window._deleteRefereeInsight = _deleteRefereeInsight;
+    window._clearRefereeInsights = _clearRefereeInsights;
+  } catch (_eExp) { /* 只读全局环境忽略导出 */ }
 }
 
 

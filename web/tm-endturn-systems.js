@@ -21,6 +21,8 @@
 /** Step 3: 系统更新 — 动态数据更新 + NPC + ChangeQueue 结算 */
 async function _endTurn_updateSystems(timeRatio, zhengwen, opts) {
   var _clockMonthly = !!(opts && opts.clockMonthly);
+  var monthlyPaint = _clockMonthly && opts.monthlyCheckpoint;
+  var monthlyAssertWorld = _clockMonthly && opts.monthlyAssertWorld;
   var showLoading = (opts && opts.silent) ? function() {} : function(msg, pct) {
     if (typeof globalThis !== 'undefined' && typeof globalThis.showLoading === 'function') globalThis.showLoading(msg, pct);
   };
@@ -45,8 +47,10 @@ async function _endTurn_updateSystems(timeRatio, zhengwen, opts) {
   if (typeof BattleEngine !== 'undefined' && BattleEngine._getConfig().enabled) {
     try { await Promise.resolve(BattleEngine.resolveAllBattles()); } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'BattleEngine] 结算失败:') : console.error('[BattleEngine] 结算失败:', e); throw e; }
   }
+  if (monthlyAssertWorld) monthlyAssertWorld();
   // 旧引擎本阶段新产的会战也须在推进回合/财政结算前裁决；SC18已清空时为空操作。
   if (window.TMBattleTurn && window.TMBattleTurn.runPending) await window.TMBattleTurn.runPending(GM);
+  if (monthlyAssertWorld) monthlyAssertWorld();
   if (window.GuokuEngine && window.GuokuEngine.syncBattleCasualtyBonus) window.GuokuEngine.syncBattleCasualtyBonus(GM);
   // 3.0 续 胜仗主将记功（民2d-1 续，同志 11-15）：本回合打赢那一方领兵的主将记名望、贤能（tm-battle-contract.js honorBattleVictors）。判错只记、不拦过回合。
   try { if (window.MilitarySystems && MilitarySystems.honorBattleVictors) MilitarySystems.honorBattleVictors(GM); } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'battle] 胜仗记功失败:') : console.error('[battle] 胜仗记功失败:', e); }
@@ -82,6 +86,7 @@ async function _endTurn_updateSystems(timeRatio, zhengwen, opts) {
     }
   }
 
+  if (monthlyPaint) { await monthlyPaint('核对编年'); if (monthlyAssertWorld) monthlyAssertWorld(); }
   // 3.5 NPC 行为推演:旧 NPC 决策驱动 IIFE 已切除(2026-06-16 死簇切除)·此处孤儿调用一并删除。
   //   ⚠ 之前残留该孤儿调用·而 P.npcEngine.enabled 默认 true → 每回合抛 ReferenceError(引擎未定义)被 try/catch 吞作"NPC行为推演失败"。
   //   NPC 行为现由势力 NPC 系统(faction-npc decideFor 等)承载·不再走此引擎。
@@ -97,10 +102,12 @@ async function _endTurn_updateSystems(timeRatio, zhengwen, opts) {
   catch (_calendarSyncE) { try { console.warn('[endTurn] calendar sync failed:', _calendarSyncE); } catch (_) {} throw _calendarSyncE; }
   if (GM._reliefPilot && GM._reliefPilot.enabled) {
     if (!TM.ReliefGovernance) await TM.Features.ensureRecoverable('reliefGovernance');
+    if (monthlyAssertWorld) monthlyAssertWorld();
     var reliefClock = TM.ReliefGovernance.tick(GM, { days: monthRatio * 30, turn: GM.turn });
     if (!reliefClock.ok) throw new Error(reliefClock.reason || reliefClock.code);
   }
 
+  if (monthlyPaint) { await monthlyPaint('核对户籍'); if (monthlyAssertWorld) monthlyAssertWorld(); }
   // 6.01 腐败引擎回合演化（九源累积/衰减/真实感知更新/后果传导/揭发概率）
   try {
     if (typeof CorruptionEngine !== 'undefined') {
@@ -144,6 +151,7 @@ async function _endTurn_updateSystems(timeRatio, zhengwen, opts) {
   } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'endTurn] HujiRuntimeBridge failed:') : console.error('[endTurn] HujiRuntimeBridge failed:', e); throw e; }
   GM._hujiEarlyTicked = true;
 
+  if (monthlyPaint) { await monthlyPaint('核计收支'); if (monthlyAssertWorld) monthlyAssertWorld(); }
   // 6.02 帑廪引擎回合结算（八源+八支+月度流水+年末决算）
   try {
     if (typeof GuokuEngine !== 'undefined') {
@@ -231,6 +239,7 @@ async function _endTurn_updateSystems(timeRatio, zhengwen, opts) {
     }
   } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'endTurn] HujiEngine.tick 失败:') : console.error('[endTurn] HujiEngine.tick 失败:', e); throw e; }
 
+  if (monthlyPaint) { await monthlyPaint('核查地方情势'); if (monthlyAssertWorld) monthlyAssertWorld(); }
   // 6.08 环境承载力（五维/疤痕/过载/危机/技术/政策）
   try {
     if (typeof EnvCapacityEngine !== 'undefined') {
@@ -268,6 +277,7 @@ async function _endTurn_updateSystems(timeRatio, zhengwen, opts) {
     }
   } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'endTurn] EnvRecoveryFill.tick 失败:') : console.error('[endTurn] EnvRecoveryFill.tick 失败:', e); throw e; }
 
+  if (monthlyPaint) { await monthlyPaint('汇集民情'); if (monthlyAssertWorld) monthlyAssertWorld(); }
   // 6.13 皇威/皇权/民心 tick + 42 项变量联动
   try {
     if (typeof AuthorityEngines !== 'undefined') {
@@ -310,6 +320,7 @@ async function _endTurn_updateSystems(timeRatio, zhengwen, opts) {
     if (window.TM && TM.RevoltGuerrilla) TM.RevoltGuerrilla.tick(GM, { turn: GM.turn, monthRatio: monthRatio });
   } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'endTurn] RevoltGuerrilla.tick 失败:') : console.error('[endTurn] RevoltGuerrilla.tick 失败:', e); }
 
+  if (monthlyPaint) { await monthlyPaint('核录人物'); if (monthlyAssertWorld) monthlyAssertWorld(); }
   // 6.15 历史补完（年龄金字塔精细化+疫病战亡字段维护）
   try {
     if (typeof HistoricalPresets !== 'undefined') {
@@ -343,6 +354,7 @@ async function _endTurn_updateSystems(timeRatio, zhengwen, opts) {
   try {
     if (typeof PhaseE !== 'undefined') PhaseE.tick({ turn: GM.turn, monthRatio: monthRatio, _monthRatio: monthRatio });
   } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'endTurn] PhaseE.tick 失败:') : console.error('[endTurn] PhaseE.tick 失败:', e); throw e; }
+  if (monthlyPaint) { await monthlyPaint('整理政务'); if (monthlyAssertWorld) monthlyAssertWorld(); }
   // 6.17 F 阶段全部补丁 tick
   try { if (typeof PhaseF1 !== 'undefined') PhaseF1.tick({ turn: GM.turn, monthRatio: monthRatio, _monthRatio: monthRatio }); } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'endTurn] PhaseF1.tick 失败:') : console.error('[endTurn] PhaseF1.tick 失败:', e); throw e; }
   try { if (typeof PhaseF2 !== 'undefined') PhaseF2.tick({ turn: GM.turn, monthRatio: monthRatio, _monthRatio: monthRatio }); } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'endTurn] PhaseF2.tick 失败:') : console.error('[endTurn] PhaseF2.tick 失败:', e); throw e; }
@@ -356,6 +368,7 @@ async function _endTurn_updateSystems(timeRatio, zhengwen, opts) {
   try { if (typeof PhaseG3 !== 'undefined') PhaseG3.tick({ turn: GM.turn, monthRatio: monthRatio, _monthRatio: monthRatio }); } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'endTurn] PhaseG3.tick 失败:') : console.error('[endTurn] PhaseG3.tick 失败:', e); throw e; }
   try { if (typeof PhaseG4 !== 'undefined') PhaseG4.tick({ turn: GM.turn, monthRatio: monthRatio, _monthRatio: monthRatio }); } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'endTurn] PhaseG4.tick 失败:') : console.error('[endTurn] PhaseG4.tick 失败:', e); throw e; }
   if (!_currencyFullTicked) {
+  if (monthlyPaint) { await monthlyPaint('核对诸司'); if (monthlyAssertWorld) monthlyAssertWorld(); }
   // 6.19 H 阶段·原 PhaseH.tick 拆为 7 项原生调用 (R10 collapse·delete tm-tax-atomic.js·redistribute → CurrencyEngine·FiscalEngine·FeudalCore·EdictComplete)
   try { if (typeof CurrencyEngine !== 'undefined' && typeof CurrencyEngine._updatePaperStateAtomic === 'function') CurrencyEngine._updatePaperStateAtomic(GM, monthRatio); } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'endTurn] CurrencyEngine._updatePaperStateAtomic 失败:') : console.error('[endTurn] CurrencyEngine._updatePaperStateAtomic 失败:', e); throw e; }
   try { if (typeof CurrencyEngine !== 'undefined' && typeof CurrencyEngine._updateGrainPriceAtomic === 'function') CurrencyEngine._updateGrainPriceAtomic(GM, monthRatio); } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'endTurn] CurrencyEngine._updateGrainPriceAtomic 失败:') : console.error('[endTurn] CurrencyEngine._updateGrainPriceAtomic 失败:', e); throw e; }
@@ -418,6 +431,7 @@ async function _endTurn_updateSystems(timeRatio, zhengwen, opts) {
     CentralizationSystem.runSettlement();
   }
 
+  if (monthlyPaint) { await monthlyPaint('核定政令'); if (monthlyAssertWorld) monthlyAssertWorld(); }
   // 6.82-6.85 国策/议程/省经济（已注册到 pipeline，此处仅补充未注册的部分）
   // 这些步骤在 pipeline 中按优先级自动执行，此处保留为兜底
   try { if (typeof evaluateThresholdTriggers === 'function') evaluateThresholdTriggers(); } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'endTurn] 阈值触发检查失败:') : console.error('[endTurn] 阈值触发检查失败:', e); throw e; }
@@ -511,6 +525,7 @@ async function _endTurn_updateSystems(timeRatio, zhengwen, opts) {
 
   // 6.87 检查历史事件触发
   showLoading("检查历史事件", 93.4);
+  if (monthlyPaint) { await monthlyPaint('整理史事'); if (monthlyAssertWorld) monthlyAssertWorld(); }
   var _historyChecksTimingStart = Date.now();
   try {
     if (typeof checkHistoryEvents === 'function') checkHistoryEvents();

@@ -346,6 +346,41 @@ function _isContextLengthResponse(status, text) {
   return /context(?:_|\s|-)*(?:length|window)|maximum context|too many (?:input )?tokens|prompt (?:is )?too long|token limit|上下文.{0,8}(?:过长|超限)|超出.{0,8}(?:上下文|token)/i.test(String(text || ''));
 }
 
+function _isQuotaExhaustedResponse(status, text) {
+  var s = Number(status) || 0;
+  if (s === 402) return true;
+  if (s !== 403 && s !== 429) return false;
+  var t = String(text || '');
+  // 优先解析结构化错误码（如 error.code / error.type），避免说明文案中出现 "not a rate limit" 等否定句导致误判
+  var structCodes = [];
+  if (t && t.indexOf('{') >= 0) {
+    try {
+      var parsed = JSON.parse(t);
+      if (parsed && typeof parsed === 'object') {
+        var eo = (parsed.error && typeof parsed.error === 'object') ? parsed.error : parsed;
+        ['code', 'type', 'error_code', 'reason'].forEach(function(k) {
+          if (typeof eo[k] === 'string' && eo[k]) structCodes.push(eo[k]);
+        });
+        if (Array.isArray(eo.details)) {
+          eo.details.forEach(function(d) {
+            if (d && typeof d.reason === 'string' && d.reason) structCodes.push(d.reason);
+          });
+        }
+      }
+    } catch (_e) {}
+  }
+  var codeStr = structCodes.join(' ');
+  if (codeStr) {
+    if (/\b(?:insufficient[_ ]?(?:user[_ ]?)?quota|insufficient[_ ]?balance|quota[_ ]?not[_ ]?enough|billing[_ ]?hard[_ ]?limit(?:_reached)?|credit[_ ]?balance[_ ]?too[_ ]?low)\b/i.test(codeStr)) return true;
+    if (s === 429 && /\b(?:rate[_ ]?limit(?:_exceeded)?|too[_ ]?many[_ ]?requests|tpm[_ ]?limit|rpm[_ ]?limit)\b/i.test(codeStr)) return false;
+  }
+  if (s === 403) {
+    return /insufficient[_ ]?(?:user[_ ]?)?quota|insufficient[_ ]?balance|exceeded your current quota|quota[_ ]?(?:not[_ ]?enough|exhausted|exceeded)|credit balance is too low|billing.{0,12}(?:limit|disabled)|out of credits|预扣费额度失败|额度不足|余额不足|欠费/i.test(t);
+  }
+  if (/tpm|rpm|qpm|qps|rate[_ .-]?limit|too many requests|per[_ ]?(?:minute|second|day)/i.test(t)) return false;
+  return /insufficient[_ ]?(?:user[_ ]?)?quota|insufficient[_ ]?balance|credit balance is too low|billing.{0,12}(?:limit|disabled)|out of credits|预扣费额度失败|余额不足|欠费/i.test(t);
+}
+
 // Mobile API transport: keep browser/Electron fetch untouched; native requests use
 // the core HTTP plugin explicitly, not Capacitor 6's implicit fetch patch.
 function _tmAINativePlatform() {
@@ -674,11 +709,21 @@ async function _callAIMessagesStreamDirect(messages, maxTok, opts) {
       console.warn('[AI] 流式 400 且含 cache_control·已脱字段重试并本会话停用 prompt 缓存标记');
       resp = await _streamFetch();
     }
-    var streamBackoff = _aiRateGate.observe(resp, opts.tier, 0, url);
     if (opts._streamGuard) opts._streamGuard();
     responseWait.headers(resp.ok, resp.status);
     streamPhase = "body"; if (diag) diag.requestPhase(opts._requestTicket, "body");
-    if (!resp.ok) { var httpError = new Error('HTTP ' + resp.status); httpError.status = resp.status; httpError.retryAfterMs = streamBackoff != null ? streamBackoff : _aiRetryDelay(resp, 0); throw httpError; }
+    if (!resp.ok) {
+      var errTextS = '';
+      if (typeof resp.text === 'function' && (resp.status === 403 || resp.status === 429)) {
+        try { errTextS = String(await Promise.race([resp.text(), streamDeadline]) || ''); }
+        catch (_se) { if (ctrl.signal.aborted) throw _se; errTextS = ''; }
+      }
+      var streamQuota = _isQuotaExhaustedResponse(resp.status, errTextS);
+      var streamBackoff = (resp.status === 429 && streamQuota) ? null : _aiRateGate.observe(resp, opts.tier, 0, url);
+      var httpError = new Error('HTTP ' + resp.status); httpError.status = resp.status; httpError.retryAfterMs = streamBackoff != null ? streamBackoff : _aiRetryDelay(resp, 0);
+      if (streamQuota) httpError.quotaExhausted = true;
+      throw httpError;
+    }
     // 非流式回退（部分代理不支持stream）
     var ct = resp.headers.get('content-type') || '';
     if (ct.indexOf('application/json') >= 0) {

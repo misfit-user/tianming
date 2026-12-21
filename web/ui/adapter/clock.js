@@ -152,13 +152,28 @@ export async function stepDay(opts) {
   return clk.stepDay(G(), opts);
 }
 
+export function setMonthlyPaint(fn) {
+  C()?.setMonthlyPaint?.(fn);
+}
+
 let bridged = false;
 export function installClockBridge(bus) {
   if (bridged || !bus) return;
   const clk = C();
   if (!clk || typeof clk.on !== 'function') return;
   bridged = true;
-  for (const ev of ['clock:day', 'clock:month', 'clock:monthly:start', 'clock:state', 'clock:pause', 'clock:reminder', 'clock:auto-infer', 'clock:error']) {
+  // 历史事件等旧弹窗被接到新界面根下，不经过展卷栈。最后一层收起才释放自己的暂停。
+  const root = w.document?.getElementById('tm-newui-root');
+  if (root && w.MutationObserver) {
+    const syncLegacy = () => {
+      if (root.querySelector(':scope > .generic-modal-overlay.tm-legacy-pass')) suspendForModal('legacy-dialog');
+      else resumeFromModal('legacy-dialog');
+    };
+    new w.MutationObserver(syncLegacy).observe(root, { childList: true });
+    bus.on?.('game:entered', syncLegacy);
+    syncLegacy();
+  }
+  for (const ev of ['clock:shichen', 'clock:day', 'clock:month', 'clock:monthly:start', 'clock:state', 'clock:pause', 'clock:reminder', 'clock:auto-infer', 'clock:error']) {
     clk.on(ev, (payload) => bus.emit(ev, payload || {}));
   }
 }

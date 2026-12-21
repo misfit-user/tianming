@@ -100,7 +100,7 @@ function* correspondence(g = G()) {
   for (const l of g.letters || []) {
     const dir = route(l);
     if (!dir) continue;
-    if (dir === 'in' && ['blocked', 'intercepted', 'intercepted_forging', 'recalled'].includes(l.status)) continue;
+    if (dir === 'in' && (['blocked', 'intercepted', 'intercepted_forging', 'recalled', 'undelivered'].includes(l.status) || l._deliveryOutcome === 'recipient_unavailable')) continue;
     yield { l, out: dir === 'out' };
   }
 }
@@ -116,12 +116,16 @@ export function contacts() {
   const myFaction = me ? me.faction : '';
   const here = herePlace();
   const late = lateTurns();
-  const cnt = Object.create(null);
-  const bump = (name) => cnt[name] || (cnt[name] = { unread: 0, fresh: 0, transit: 0, lost: 0 });
+  const cntById = Object.create(null);
+  const cntByName = Object.create(null);
+  const bump = (map, key) => map[key] || (map[key] = { unread: 0, fresh: 0, transit: 0, lost: 0 });
   for (const { l, out } of correspondence(g)) {
-    if (l.from && !out && !l._playerRead && l.status !== 'traveling') { const c = bump(l.from); c.unread++; c.fresh++; }
+    if (l.from && !out && !l._playerRead && l.status !== 'traveling' && l._deliveryOutcome !== 'recipient_unavailable') {
+      const c = l.fromId ? bump(cntById, String(l.fromId)) : bump(cntByName, l.from);
+      c.unread++; c.fresh++;
+    }
     if (l.to && out) {
-      const c = bump(l.to);
+      const c = l.toId ? bump(cntById, String(l.toId)) : bump(cntByName, l.to);
       if (replyNew(l)) c.fresh++;
       if (l.status === 'traveling' || l.status === 'replying') c.transit++;
       if (l.status === 'intercepted' || (l.status === 'traveling' && g.turn > l.deliveryTurn + late)) c.lost++;
@@ -134,10 +138,18 @@ export function contacts() {
     const foreign = !!(myFaction && c.faction && c.faction !== myFaction);
     const region = foreign ? c.faction : placeOf(c);
     const travel = c._travelTo ? (typeof c._travelTo === 'string' ? c._travelTo : c._travelTo.toLocation || '') : '';
+    const byIdCnt = c.id != null ? cntById[String(c.id)] : null;
+    const byNameCnt = cntByName[c.name] || null;
+    const counts = {
+      unread: (byIdCnt ? byIdCnt.unread : 0) + (byNameCnt ? byNameCnt.unread : 0),
+      fresh: (byIdCnt ? byIdCnt.fresh : 0) + (byNameCnt ? byNameCnt.fresh : 0),
+      transit: (byIdCnt ? byIdCnt.transit : 0) + (byNameCnt ? byNameCnt.transit : 0),
+      lost: (byIdCnt ? byIdCnt.lost : 0) + (byNameCnt ? byNameCnt.lost : 0)
+    };
     out.push({
       id: c.id, name: c.name, title: c.officialTitle || c.title || c.role || '', location: c.location || '', portrait: c.portrait || '',
       group: region || (foreign ? '外方' : '四方'), foreign, travel, travelDays: c._travelRemainingDays > 0 ? c._travelRemainingDays : 0,
-      blocked: routeBlocked(c.location), ...(cnt[c.name] || { unread: 0, fresh: 0, transit: 0, lost: 0 })
+      blocked: routeBlocked(c.location), ...counts
     });
   }
   return out;
@@ -149,12 +161,19 @@ export function agents() {
     .map((c) => ({ name: c.name, title: c.officialTitle || c.title || '' }));
 }
 
-// 一个写过信的人：在名册里就用名册那条；回了京、故去的不在名册，信照样要读得到（away 说明为何不能再传书）
-export function person(name) {
-  const hit = contacts().find((c) => c.name === name);
+// 一个写过信的人：有稳定 id 时优先按 id 精确匹配（防同名人物串人）；回了京、故去的不在名册，信照样要读得到
+export function person(name, id) {
+  const wantId = id != null && String(id).trim() ? String(id).trim() : '';
+  const all = contacts();
+  const hit = wantId
+    ? all.find((c) => c.id != null && String(c.id) === wantId)
+    : all.find((c) => c.name === name);
   if (hit) return hit;
-  const c = (G().chars || []).find((x) => x && x.name === name);
-  return { id: c ? c.id : '', name, title: c ? c.officialTitle || c.title || c.role || '' : '', location: c ? c.location || '' : '', portrait: c ? c.portrait || '' : '',
+  const chars = G().chars || [];
+  const c = wantId
+    ? chars.find((x) => x && x.id != null && String(x.id) === wantId)
+    : chars.find((x) => x && x.name === name);
+  return { id: c ? c.id : wantId, name: (c && c.name) || name, title: c ? c.officialTitle || c.title || c.role || '' : '', location: c ? c.location || '' : '', portrait: c ? c.portrait || '' : '',
     group: '', foreign: false, travel: '', travelDays: 0, blocked: false, unread: 0, fresh: 0, transit: 0, lost: 0, away: !c ? 'unknown' : c.alive === false || c.dead === true ? 'dead' : 'near' };
 }
 
@@ -195,24 +214,30 @@ function etaOf(l) {
   return '';
 }
 const isReplyCandidate = ({l,out}) => !out && (l.status === 'returned' || l.status === 'delivered') &&
-  !!l._npcInitiated && !l._playerReplied && !l._localActivity;
+  (!!l._npcInitiated || l._courierMode === 'authentic' || !!l._courierPhase) &&
+  l._deliveryOutcome !== 'recipient_unavailable' &&
+  !l._playerReplied && !l._repliedByLetterId && !l._replyLetterId && !l._replyDeclined && !l._localActivity;
+export function isAuthentic() {
+  return !!(w.TM && w.TM.CourierLetters && typeof w.TM.CourierLetters.isAuthenticMode === 'function' && w.TM.CourierLetters.isAuthenticMode(G(), w.P, null));
+}
 function blockedReplies(rows) {
   const ledger = w.TM?.NPC?.ActionLedger;
   return ledger?.blockedPlayerOfficeLetters?.(rows.filter(isReplyCandidate).map(row => row.l));
 }
 function view({ l, out }, blocked) {
   const g = G();
-  const inFlight = !out && l.status === 'traveling';
+  const inFlight = !out && (l.status === 'traveling' || l.status === 'undelivered' || l._deliveryOutcome === 'recipient_unavailable');
   const lost = l.status === 'intercepted' || (l.status === 'traveling' && g.turn > l.deliveryTurn + lateTurns());
   const suspects = g._letterSuspects || [];
   const replied = out && replyIn(l);
-  const received = !out && (l.status === 'returned' || l.status === 'delivered') && !!l._npcInitiated;
+  const received = !out && (l.status === 'returned' || l.status === 'delivered') && l._deliveryOutcome !== 'recipient_unavailable' && (!!l._npcInitiated || l._courierMode === 'authentic' || !!l._courierPhase);
   const canReply = isReplyCandidate({l,out}) && (blocked ? !blocked.has(l) :
     w.TM?.NPC?.ActionLedger?.playerOfficeLetterReplyable?.(l) !== false);
   const st = fn('_ltGetStatusText');
-  const showStatus = ['traveling', 'delivered', 'replying', 'blocked', 'intercepted', 'intercepted_forging', 'recalled'].includes(l.status);
+  const courierPhase = w.TM?.CourierLetters?.phaseOf ? w.TM.CourierLetters.phaseOf(l, g) : (l._courierPhase || '');
+  const showStatus = ['traveling', 'delivered', 'undelivered', 'replying', 'blocked', 'intercepted', 'intercepted_forging', 'recalled'].includes(l.status);
   return {
-    id: l.id, out, from: l.from, to: l.to, typeKey: l.letterType || 'personal', type: typeLabel(l.letterType || 'personal'),
+    id: l.id, out, from: l.from, to: l.to, fromId: l.fromId || '', toId: l.toId || '', typeKey: l.letterType || 'personal', type: typeLabel(l.letterType || 'personal'),
     urgency: URG[l.urgency] || '驿递', cipher: l._cipher && l._cipher !== 'none' ? label('LETTER_CIPHERS', l._cipher) || '' : '',
     token: l._tokenUsed ? label('LETTER_TOKENS', l._tokenUsed) : '',
     mode: l._sendMode === 'secret_agent' ? `密使${l._agentName ? '·' + l._agentName : ''}` : l._sendMode === 'multi_courier' ? '多路' : '',
@@ -222,8 +247,9 @@ function view({ l, out }, blocked) {
     at: (out ? dayOf(l._replyDay, l.replyTurn) : dayOf(l._deliveryDay, l.deliveryTurn)) ?? dayOf(l._sentDay, l.sentTurn) ?? 0, replyNew: out && replyNew(l),
     reply: replied ? String(l.reply) : '', replyDate: replied ? dateOf(l.replyTurn || g.turn) : '',
     suspected: replied && suspects.includes(l.id), forged: !!l._forgedRevealed,
-    status: l.status || '', statusText: showStatus && st ? plain(st(l, out ? 'out' : 'in')) : '', lost,
-    unread: !out && !inFlight && !l._playerRead, starred: !!l._starred, plan: !!l.npcPlanId, local: !!l._localActivity,
+    status: l.status || '', phase: courierPhase, authentic: l._courierMode === 'authentic',
+    statusText: showStatus && st ? plain(st(l, out ? 'out' : 'in')) : '', lost,
+    unread: !out && !inFlight && !l._playerRead && l._deliveryOutcome !== 'recipient_unavailable', starred: !!l._starred, plan: !!l.npcPlanId, local: !!l._localActivity,
     can: {
       bypass: l.status === 'blocked' && out,
       recall: l.status === 'traveling' && out && !l._recallSent,
@@ -236,8 +262,13 @@ function view({ l, out }, blocked) {
     awaiting: canReply && l._replyExpected !== false
   };
 }
-export function thread(name) {
-  const rows = [...correspondence()].filter(row => (row.out ? row.l.to : row.l.from) === name);
+export function thread(name, id) {
+  const wantId = id != null && String(id).trim() ? String(id).trim() : '';
+  const rows = [...correspondence()].filter((row) => {
+    const cid = row.out ? row.l.toId : row.l.fromId;
+    if (wantId && cid != null && String(cid).trim()) return String(cid).trim() === wantId;
+    return (row.out ? row.l.to : row.l.from) === name;
+  });
   const blocked = blockedReplies(rows);
   return rows.map(row => view(row, blocked)).sort((a, b) => a.day - b.day);
 }
@@ -253,7 +284,7 @@ export function intercepted() {
   return (g._npcCorrespondence || []).filter((c) => c && g.turn - c.turn <= span)
     .map((c) => ({ from: c.from || '', to: c.to || '', date: dateOf(c.turn), content: String(c.content || c.summary || ''), implication: c.implication || '' })).reverse();
 }
-const isFresh = ({ l, out }) => out ? replyNew(l) : !l._playerRead && l.status !== 'traveling';
+const isFresh = ({ l, out }) => out ? replyNew(l) : !l._playerRead && l.status !== 'traveling' && l._deliveryOutcome !== 'recipient_unavailable';
 export function unreadTotal() {
   let total = 0;
   for (const row of correspondence()) if (isFresh(row)) total++;
@@ -278,8 +309,12 @@ export function inbox(keep = null) {
   for (const entry of rows) {
     const { l } = entry;
     const v = view(entry, blocked);
-    const c = (G().chars || []).find((x) => x && x.name === (v.out ? v.to : v.from));
-    const row = { ...v, who: { name: v.out ? v.to : v.from, title: c ? c.officialTitle || c.title || '' : '', portrait: c ? c.portrait || '' : '' } };
+    const targetId = v.out ? v.toId : v.fromId;
+    const chars = G().chars || [];
+    const c = targetId
+      ? chars.find((x) => x && x.id != null && String(x.id) === String(targetId))
+      : chars.find((x) => x && x.name === (v.out ? v.to : v.from));
+    const row = { ...v, who: { id: c ? c.id : (targetId || ''), name: v.out ? v.to : v.from, title: c ? c.officialTitle || c.title || '' : '', portrait: c ? c.portrait || '' : '' } };
     let filed = false;
     if (v.out) {
       if (v.replyNew || (held(v) && v.reply)) { box.fresh.push(row); filed = true; }
@@ -309,9 +344,13 @@ export function markAllRead() {
   for (const row of correspondence()) if (isFresh(row)) read(row);
 }
 // 这封信几日能到、回书几日可望：同内核 sendLetter 的算法（密使一倍半，回书路程两倍加三日）
-export function reach(name, urgency, sendMode) {
+export function reach(name, urgency, sendMode, id) {
   const f = fn('calcLetterDays');
-  const c = (G().chars || []).find((x) => x && x.name === name);
+  const wantId = id != null && String(id).trim() ? String(id).trim() : '';
+  const chars = G().chars || [];
+  const c = wantId
+    ? chars.find((x) => x && x.id != null && String(x.id) === wantId)
+    : chars.find((x) => x && x.name === name);
   if (!f || !c) return null;
   const here = herePlace();
   const base = f(here, c.location || here, urgency);

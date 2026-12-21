@@ -265,8 +265,8 @@ function applyNpcInteraction(actor, target, type, extra) {
   if (aRef || bRef) {
     if (!Array.isArray(roster) || roster.indexOf(aRef) < 0 || roster.indexOf(bRef) < 0 || aRef === bRef) return false;
     if (aRef.alive === false || bRef.alive === false || aRef.dead === true || bRef.dead === true) return false;
-    if (roster.filter(function(ch) { return ch && ch.name === actor; }).length > 1) aKey = aRef.id;
-    if (roster.filter(function(ch) { return ch && ch.name === target; }).length > 1) bKey = bRef.id;
+    if ((bRef.relations && aRef.id && Object.hasOwn(bRef.relations, aRef.id)) || roster.filter(function(ch) { return ch && ch.name === actor; }).length > 1) aKey = aRef.id;
+    if ((aRef.relations && bRef.id && Object.hasOwn(aRef.relations, bRef.id)) || roster.filter(function(ch) { return ch && ch.name === target; }).length > 1) bKey = bRef.id;
     if (!aKey || !bKey || aKey === bKey) return false;
   }
   var rAB = ensureCharRelation(aKey, bKey, aRef);

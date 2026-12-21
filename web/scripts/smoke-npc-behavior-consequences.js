@@ -38,7 +38,7 @@ const applyWrap = 'function applyOne(act, env) {\n' +
   '  var GM = env.GM, AffinityMap = env.AffinityMap, findCharByName = env.findCharByName,\n' +
   '      adjustCharacterLoyalty = env.adjustCharacterLoyalty, NpcMemorySystem = env.NpcMemorySystem, FaceSystem = env.FaceSystem;\n' +
   '  var mechanicallyExecuted = false, _harmTarget = findCharByName(act.target);\n' +
-  '  var _tmNpcUniqueRosterName = ch => !!ch, _tmRememberResolvedChar = (ch, ...args) => NpcMemorySystem.remember(ch.name, ...args);\n' +
+  '  var _harmActor = null, _harmUniquePair = !!_harmTarget, _tmRememberResolvedChar = (ch, ...args) => NpcMemorySystem.remember(ch.name, ...args);\n' +
   '  ' + chain + '\n' +
   '  return mechanicallyExecuted;\n' +
   '}';

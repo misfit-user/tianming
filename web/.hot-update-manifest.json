@@ -4686,8 +4686,8 @@
     },
     {
       "path": "tm-endturn-apply.js",
-      "sha256": "1ca562e12dc61b78e9204d4a4f496dff5fd49e737436da817b752cceaaddd5ae",
-      "size": 363077
+      "sha256": "9ec57c3f5567205a19cf37d955dfd2957a3e7ee96b40bca3f486db70166f8cb3",
+      "size": 364361
     },
     {
       "path": "tm-endturn-core.js",
@@ -6261,8 +6261,8 @@
     },
     {
       "path": "tm-relations.js",
-      "sha256": "0bdadcea35717512ba1ebacde481557a56d3f99260cb922bcc0fb74ac713fbd2",
-      "size": 71874
+      "sha256": "b3c8efe9f612a967d90de71af8fe5da575741de582c24b58f65dce5eca8c74b1",
+      "size": 72020
     },
     {
       "path": "tm-relief-governance-ui.js",
@@ -6436,7 +6436,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "1206456de11417876219ad5aea33d2c313b7f583a711934e3e23a6ffde2cc73d",
+      "sha256": "5dc9718e4b27b1cc095a4687fd7100941a4f6e5882ea346f68f2f082bf08f226",
       "size": 182995
     },
     {

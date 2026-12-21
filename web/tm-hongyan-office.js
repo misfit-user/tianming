@@ -954,11 +954,11 @@ function _ltGetStatusText(l, direction) {
     return '信使在途……';
   }
   if (l.status === 'delivered') {
-    if (direction === 'in') return (l._playerReplied || l._repliedByLetterId) ? '来函已复' : '来函已收';
-    if (l.isOpening || l._fromOpeningLetter) return '已送达';
     if (typeof TM !== 'undefined' && TM.CourierLetters && typeof TM.CourierLetters.statusText === 'function' && (l._courierMode === 'authentic' || l._courierPhase)) {
       return TM.CourierLetters.statusText(l, direction, typeof GM !== 'undefined' ? GM : null);
     }
+    if (direction === 'in') return (l._playerReplied || l._repliedByLetterId) ? '来函已复' : '来函已收';
+    if (l.isOpening || l._fromOpeningLetter) return '已送达';
     return '已送达，等待回函……';
   }
   if (l.status === 'replying') return '回函在途……';
@@ -967,6 +967,9 @@ function _ltGetStatusText(l, direction) {
   if (l.status === 'recalled') return '信使已追回';
   if (l.status === 'blocked') return '⚠ 中书门下阻止，未能下达';
   if (l.status === 'returned') {
+    if (direction === 'in' && typeof TM !== 'undefined' && TM.CourierLetters && typeof TM.CourierLetters.statusText === 'function' && (l._courierMode === 'authentic' || l._courierPhase)) {
+      return TM.CourierLetters.statusText(l, direction, typeof GM !== 'undefined' ? GM : null);
+    }
     var note = (GM._courierStatus||{})[l.id];
     return note || '信使已归';
   }
@@ -1598,6 +1601,10 @@ function _settleLettersAndTravel() {
       l._recallResolved = true;
       if (Math.random() < (l._recallChance||0.5)) {
         l.status = 'recalled';
+        l._courierPhase = 'recalled';
+        if (typeof TM !== 'undefined' && TM.CourierLetters && typeof TM.CourierLetters.syncParentOnReplyStopped === 'function') {
+          TM.CourierLetters.syncParentOnReplyStopped(GM, l, nowDay, 'recalled');
+        }
         if (typeof addEB === 'function') addEB('传书', '致' + l.to + '的信使已追回');
         toast('信使已追回——致' + l.to + '的函未送达');
       } else {
@@ -1623,6 +1630,9 @@ function _settleLettersAndTravel() {
         var _rate = _ltCalcInterceptRate(l, _hostileFacs);
         if (Math.random() < _rate) {
           _ltDoIntercept(l, _hostileFacs);
+          if (l._replyingTo && l.status === 'intercepted' && typeof TM !== 'undefined' && TM.CourierLetters && typeof TM.CourierLetters.syncParentOnReplyStopped === 'function') {
+            TM.CourierLetters.syncParentOnReplyStopped(GM, l, nowDay, 'intercepted');
+          }
           return;
         }
       }
@@ -1779,7 +1789,16 @@ function _settleLettersAndTravel() {
   // 把 NPC 来函卡死在 delivered 上·导致整条到达流水线静默断掉）
   var _npcArrived = 0;
   (GM.letters||[]).forEach(function(l) {
-    if (l && l._npcInitiated && (l.status === 'traveling' || l.status === 'delivered') && nowDay >= _ltArrivalDay(l) && route(l) === 'in') {
+    if (l && l._npcInitiated && !l._arrivalAnnounced && l._deliveryOutcome !== 'recipient_unavailable' &&
+        (l.status === 'traveling' || l.status === 'delivered') && nowDay >= _ltArrivalDay(l) && route(l) === 'in') {
+      if (typeof TM !== 'undefined' && TM.CourierLetters && typeof TM.CourierLetters.deliverLetter === 'function' &&
+          TM.CourierLetters.isAuthenticMode(GM, P, l)) {
+        if (l.status === 'traveling') {
+          var _dr = TM.CourierLetters.deliverLetter(GM, l, { nowDay: nowDay, route: route, P: P, hostileFacs: _hostileFacs });
+          if (_dr && _dr.playerArrival) _npcArrived++;
+        }
+        return;
+      }
       l.status = 'returned';
       _npcArrived++;
       var ad = (typeof getTSText === 'function') ? getTSText(GM.turn) : '';
@@ -1835,6 +1854,19 @@ function _settleLettersAndTravel() {
       if (typeof TM !== 'undefined' && TM.Qiju) TM.Qiju.recordEntry({ turn: GM.turn, date: ad, content: '【驿递奏疏】收到' + mem.from + '自' + (mem._remoteFrom||'远方') + '所上奏疏。' });
     });
     if (_arrivedMems.length > 0 && typeof renderMemorials === 'function') renderMemorials();
+  }
+
+  // 5b. 真实驿递模式（传统回合制或独立结算入口）：非阻塞触发已送达 NPC 的独立酌覆，避免只投递不回信
+  if (typeof TM !== 'undefined' && TM.CourierLetters && typeof TM.CourierLetters.kickPendingNpcDecisions === 'function') {
+    var _courierWorldRef = GM;
+    var _courierLoadGen = (typeof window !== 'undefined' && window._tmLoadGen) || 0;
+    TM.CourierLetters.kickPendingNpcDecisions(GM, nowDay, {
+      P: typeof P !== 'undefined' ? P : undefined,
+      worldCheck: function() {
+        return (typeof GM !== 'undefined' && GM === _courierWorldRef) &&
+          (((typeof window !== 'undefined' && window._tmLoadGen) || 0) === _courierLoadGen);
+      }
+    });
   }
 
   // 6. 角色赶路统一交 advanceCharTravelByDays 处理

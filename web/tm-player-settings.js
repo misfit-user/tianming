@@ -544,6 +544,9 @@ function _deleteRefereeInsight(idOrName) {
   var res = promptMod && typeof promptMod.removeInsight === 'function'
     ? promptMod.removeInsight(gm, idOrName)
     : { ok: false, reason: '裁判心得模块未加载' };
+  if (res && res.ok && typeof _tmPersistRefereeInsightsUpdate === 'function') {
+    _tmPersistRefereeInsightsUpdate(gm, 'referee-insights-delete');
+  }
   if (typeof toast === 'function') {
     toast(res && res.ok ? ('✅ 已删除该条裁判心得（余 ' + res.remaining + ' 条）') : ('⚠️ ' + ((res && res.reason) || '删除失败')));
   }
@@ -561,6 +564,9 @@ function _clearRefereeInsights() {
   var gm = (typeof GM !== 'undefined' && GM) ? GM : null;
   var promptMod = (typeof TM !== 'undefined' && TM && TM.Referee && TM.Referee.Prompt) ? TM.Referee.Prompt : null;
   var removed = promptMod && typeof promptMod.clearInsights === 'function' ? promptMod.clearInsights(gm) : 0;
+  if (removed > 0 && typeof _tmPersistRefereeInsightsUpdate === 'function') {
+    _tmPersistRefereeInsightsUpdate(gm, 'referee-insights-clear');
+  }
   if (typeof toast === 'function') toast('✅ 已清空本局裁判心得（共 ' + removed + ' 条）');
   try {
     var box = typeof document !== 'undefined' && document.getElementById && document.getElementById('s-referee-insights-box');

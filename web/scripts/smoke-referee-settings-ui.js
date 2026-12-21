@@ -254,29 +254,140 @@ async function main() {
     assert.ok(toasts.some((t) => t.includes('已清空本局裁判心得')));
   });
 
-  await test('3. 删改心得后立即保存退出并读回存档：删除结果与单调编号完整持久', async () => {
-    const { ctx } = bootLegacyRuntime();
+  await test('3. 删改心得走正式自动存档与关闭握手：不手动存盘也同步 lastCommittedSnapshot、canonical 双槽与桌面恢复档', async () => {
+    const desktopWrites = [];
+    const canonicalWrites = [];
+    let closeFlushCallback = null;
+    const sessionToken = 'ins-session-1';
+    const clone = (v) => JSON.parse(JSON.stringify(v));
+    const ctx = {
+      console: { log() {}, warn() {}, error() {} },
+      Number, Math, Array, Object, String, RegExp, Date, Error, Promise, Map, Set, WeakMap, JSON, parseInt, parseFloat, isFinite, isNaN,
+      setTimeout, clearTimeout,
+      setInterval() { return 0; }, clearInterval() {},
+      addEventListener() {}, removeEventListener() {},
+      crypto: { randomUUID: () => 'ins-autosave-uuid' },
+      document: { getElementById() { return null; }, addEventListener() {}, body: null },
+      localStorage: { _m: {}, getItem(k) { return this._m[k] ?? null; }, setItem(k, v) { this._m[k] = String(v); }, removeItem(k) { delete this._m[k]; } },
+      deepClone: clone,
+      _tmStripAiKeyInPlace: (v) => v,
+      _tmStripAiKeyView: (v) => v,
+      _tmLiteSafeConf: (v) => v,
+      _prepareGMForSave: (gm, p) => ({ GM: gm, P: p }),
+      _tmHasNativeFs: () => true,
+      findScenarioById: () => ({ name: '心得持久测试局' }),
+      getTSText: (t) => '第' + t + '回合',
+      escHtml: String,
+      saveP() {},
+      toast() {},
+      generateMemorials() {},
+      TM: {},
+      P: { conf: {}, ai: {}, scenarios: [] },
+      GM: {
+        running: true, turn: 4, sid: 'sc-ins-test', saveName: '心得测试',
+        _campaignId: 'camp-ins', _timelineId: 'tl-ins', treasury: 100, _refereeInsights: []
+      },
+      _tmLoadGen: 2,
+      tianming: {
+        isDesktop: true,
+        getAutoSaveSessionToken: () => sessionToken,
+        async autoSaveJson(jsonStr) {
+          desktopWrites.push(JSON.parse(jsonStr));
+          return { success: true, sessionToken };
+        },
+        onAppCloseFlushRequest(cb) {
+          closeFlushCallback = cb;
+          return () => { closeFlushCallback = null; return true; };
+        }
+      },
+      TM_SaveDB: {
+        async createCanonicalPayload(state, identity) {
+          return { state: clone(state), identity: clone(identity), json: JSON.stringify(state), checksum: 'ins-chk' };
+        },
+        async saveManyAtomic(entries, options) {
+          assert.equal(options && typeof options.writeGuard === 'function' && options.writeGuard(), true);
+          canonicalWrites.push({
+            ids: entries.map((e) => e.id),
+            states: entries.map((e) => clone(e.gameState))
+          });
+          return true;
+        }
+      }
+    };
+    ctx.window = ctx;
+    ctx.globalThis = ctx;
+    vm.createContext(ctx);
+    for (const rel of ['tm-save-lifecycle.js', 'tm-save-close-flush.js', 'tm-endturn-mode-contract.js', 'tm-referee-prompt.js', 'tm-referee-harness.js', 'tm-player-settings.js']) {
+      vm.runInContext(fs.readFileSync(path.join(WEB, rel), 'utf8'), ctx, { filename: rel });
+    }
+    ctx._prepareGMForSave = (gm, p) => ({ GM: gm, P: p });
+    ctx._tmHasNativeFs = () => true;
+    assert.equal(typeof closeFlushCallback, 'function', 'close flush handler installed');
+
     const x1 = ctx.TM.Referee.Prompt.addInsight(ctx.GM, ctx.P, { name: '存盘心得甲', when: '时机甲', body: '内容甲', sources: ['T4:r1'] });
     const x2 = ctx.TM.Referee.Prompt.addInsight(ctx.GM, ctx.P, { name: '存盘心得乙', when: '时机乙', body: '内容乙', sources: ['T4:r2'] });
     assert.ok(x1.ok && x2.ok);
-    ctx._deleteRefereeInsight(x1.insight.id);
+
+    // Commit initial world snapshot with 2 insights and write desktop autosave #1 (becomes idle baseline)
+    assert.equal(ctx._tmCaptureCommittedWorldSnapshotFromLive('turn-4-committed'), true);
+    const baseTick = await ctx._tmRunDesktopAutoSaveTick({ force: true });
+    assert.equal(baseTick.ok, true);
+    assert.equal(desktopWrites.length, 1);
+    assert.equal(desktopWrites[0].gameState._refereeInsights.length, 2);
+
+    // Mutate an unrelated mid-turn draft field AND delete 1 insight without manual save
+    ctx.GM.treasury = 777;
+    const delRes = ctx._deleteRefereeInsight(x1.insight.id);
+    assert.equal(delRes.ok, true);
     assert.equal(ctx.GM._refereeInsights.length, 1);
 
-    // Simulate save -> exit -> reload from serialized snapshot into a fresh runtime
-    const savedJson = JSON.stringify({ GM: ctx.GM, P: ctx.P });
-    const { ctx: ctx2 } = bootLegacyRuntime();
-    const loaded = JSON.parse(savedJson);
-    ctx2.GM = loaded.GM;
-    ctx2.P = loaded.P;
-    const listAfterReload = ctx2.TM.Referee.Prompt.listInsights(ctx2.GM);
-    assert.equal(listAfterReload.length, 1, 'deleted insight remains absent after save/reload');
-    assert.equal(listAfterReload[0].id, x2.insight.id);
+    // Immediately verify lastCommittedSnapshot updated cleanly (only insights synced, not stale 2-item snapshot, and draft treasury untouched)
+    assert.equal(ctx.lastCommittedSnapshot.GM._refereeInsights.length, 1, 'lastCommittedSnapshot must immediately reflect insight deletion');
+    assert.equal(ctx.lastCommittedSnapshot.GM._refereeInsights[0].id, x2.insight.id);
+    assert.equal(ctx.lastCommittedSnapshot.GM.treasury, 100, 'immediate snapshot sync must not leak unrelated mid-turn draft fields');
 
-    // Adding a new insight after reload continues monotonic sequence without colliding with x2
+    // Run non-forced desktop autosave tick (must NOT return idle-unchanged!) -> persists updated snapshot!
+    const afterDelTick = await ctx._tmRunDesktopAutoSaveTick();
+    assert.equal(afterDelTick.ok, true, 'non-forced desktop autosave must write after insight deletion instead of idle-unchanged');
+    const latestDesktop = desktopWrites[desktopWrites.length - 1];
+    assert.equal(latestDesktop.gameState._refereeInsights.length, 1);
+    assert.equal(latestDesktop.gameState._refereeInsights[0].id, x2.insight.id);
+
+    // Drain canonical background save & close handshake -> both IDB slots (autosave + slot_0) and desktop recovery file reflect deletion
+    const closeAfterDelete = await closeFlushCallback({ reason: 'window-close' });
+    assert.equal(closeAfterDelete.ok, true, 'close flush drains canonical and desktop mirror cleanly');
+    assert.ok(canonicalWrites.length >= 1, 'canonical background autosave wrote autosave+slot_0');
+    const lastCanonical = canonicalWrites[canonicalWrites.length - 1];
+    assert.equal(lastCanonical.ids.join(','), 'autosave,slot_0');
+    assert.equal(lastCanonical.states[0].GM._refereeInsights.length, 1);
+    assert.equal(lastCanonical.states[0].GM._refereeInsights[0].id, x2.insight.id);
+
+    // Restore from the actual persisted desktop recovery payload into a fresh runtime -> deletion survives & sequence stays monotonic!
+    const recoveredDesktop = desktopWrites[desktopWrites.length - 1];
+    const { ctx: ctx2 } = bootLegacyRuntime();
+    ctx2.GM = clone(recoveredDesktop.gameState);
+    ctx2.P = clone(recoveredDesktop);
+    delete ctx2.P.gameState;
+    const listAfterReload = ctx2.TM.Referee.Prompt.listInsights(ctx2.GM);
+    assert.equal(listAfterReload.length, 1, 'deleted insight remains absent after desktop autosave recovery');
+    assert.equal(listAfterReload[0].id, x2.insight.id);
     const x3 = ctx2.TM.Referee.Prompt.addInsight(ctx2.GM, ctx2.P, { name: '读档后新增心得丙', when: '时机丙', body: '内容丙', sources: ['T4:r3'] });
     assert.ok(x3.ok);
     assert.notEqual(x3.insight.id, x2.insight.id, 'post-reload insight ID must not collide with surviving insight');
-    assert.equal(ctx2.TM.Referee.Prompt.listInsights(ctx2.GM).length, 2);
+
+    // New UI adapter clearRefereeInsights() -> immediate window close handshake persists empty insights to both canonical IDB and desktop recovery
+    const prevWin = global.window;
+    global.window = ctx;
+    try {
+      const cfgMod = await import(pathToFileURL(path.join(WEB, 'ui', 'adapter', 'config.js')).href + '?autosave=1');
+      assert.equal(cfgMod.clearRefereeInsights(), 1);
+      const closeAfterClear = await closeFlushCallback({ reason: 'window-close' });
+      assert.equal(closeAfterClear.ok, true);
+      assert.equal(canonicalWrites[canonicalWrites.length - 1].states[0].GM._refereeInsights.length, 0);
+      assert.equal(desktopWrites[desktopWrites.length - 1].gameState._refereeInsights.length, 0);
+    } finally {
+      global.window = prevWin;
+    }
   });
 
   await test('2. 新界面典章设置：玩法页展示新裁判开关、上限与本局心得列表，点击删除与清空即时同步', async () => {

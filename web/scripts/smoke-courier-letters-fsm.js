@@ -483,6 +483,218 @@ async function main() {
     assert.equal(isoVerify.status, 'replying', 'without legacy settler, empty/verify legacy reply stays replying instead of bypassing verification');
   });
 
+  await test('9. 传统回合入口闭环：开新裁判、关日钟，经正式 SettlementPipeline 回合结算推进日期即可自动送达、触发 NPC 酌覆并收真回函', async () => {
+    const { c, player, rcvA } = makeClockWorld();
+    const savedCalcDays = c.calcLetterDays;
+    const registeredSteps = [];
+    c.SettlementPipeline = {
+      register(id, label, fn) { registeredSteps.push({ id, label, fn }); },
+      runAll() { registeredSteps.forEach((s) => s.fn()); }
+    };
+    c.load('tm-hongyan-office.js');
+    c.calcLetterDays = savedCalcDays;
+    c.load('tm-referee-harness.js');
+    assert.ok(registeredSteps.some((s) => s.id === 'letters'), 'formal letters step registered into SettlementPipeline');
+    c.TM.Clock.disable(c.GM);
+    assert.equal(c.GM.clock.enabled, false, 'clock must be OFF for traditional turn regression');
+    c.P.conf.refereeModeEnabled = true;
+    c.P.ai = { key: 'stub-traditional-key' };
+
+    let aiCalls = 0;
+    c.callAI = async (prompt) => {
+      aiCalls++;
+      assert.match(prompt, /查报东州秋粮/);
+      return JSON.stringify({ action: 'reply', content: '东州秋粮已足数入仓，特此具复。', urgency: 'urgent' });
+    };
+
+    // Start at day 2 via real TM.SimTime, send letter -> _deliveryDay = 6 (4 days normal)
+    c.TM.SimTime.advanceDay(c.GM, 2);
+    c.sendLetter({ targets: [rcvA.name], targetIds: [rcvA.id], content: '查报东州秋粮实收', letterType: 'personal', urgency: 'normal' });
+    const orig = c.GM.letters[0];
+    assert.equal(orig._courierMode, 'authentic');
+    assert.equal(orig._deliveryDay, 6);
+
+    // Traditional turn 1 settlement via SettlementPipeline at day 2 -> still traveling, 0 model calls; commit -> day 32
+    const iv1 = c.TM.SimTime.prepare(c.GM);
+    c.SettlementPipeline.runAll();
+    c.GM.turn++;
+    c.TM.SimTime.commit(c.GM, iv1);
+    await c.TM.CourierLetters.whenDecisionsIdle(c.GM);
+    assert.equal(orig.status, 'traveling');
+    assert.equal(aiCalls, 0);
+
+    // Traditional turn 2 settlement via SettlementPipeline at day 32 -> delivered + auto-triggers NPC decision -> return leg traveling
+    const iv2 = c.TM.SimTime.prepare(c.GM);
+    c.SettlementPipeline.runAll();
+    c.GM.turn++;
+    c.TM.SimTime.commit(c.GM, iv2);
+    await c.TM.CourierLetters.whenDecisionsIdle(c.GM);
+    assert.equal(orig.status, 'delivered');
+    assert.equal(aiCalls, 1, 'traditional turn settlement must automatically invoke NPC decision once');
+    assert.equal(orig._courierPhase, 'reply_in_transit');
+    const ret = c.GM.letters.find((x) => x._replyingTo === orig.id);
+    assert.ok(ret && ret.status === 'traveling' && ret.fromId === rcvA.id && ret.toId === player.id);
+
+    // Traditional turn 3 settlement via SettlementPipeline at day 62 -> return leg arrives in player inbox (commit -> day 92)
+    const iv3 = c.TM.SimTime.prepare(c.GM);
+    c.SettlementPipeline.runAll();
+    c.GM.turn++;
+    c.TM.SimTime.commit(c.GM, iv3);
+    await c.TM.CourierLetters.whenDecisionsIdle(c.GM);
+    assert.equal(c.TM.SimTime.now(c.GM), 92);
+    assert.equal(aiCalls, 1, 'no duplicate NPC decision calls on later turns');
+    assert.equal(ret.status, 'returned');
+    assert.equal(ret.content, '东州秋粮已足数入仓，特此具复。');
+    assert.equal(orig._courierPhase, 'replied');
+    assert.equal(orig._repliedByLetterId, ret.id);
+  });
+
+  await test('10. 回程终态核验：回函追回/被截不再停在「回函在途」；原寄件人已故且仍为当前视角时不误报送达或停钟', async () => {
+    // 10A: Reply recalled in clock mode -> parent reverts from reply_in_transit to delivered_awaiting_decision & can reply again
+    const { c, player, rcvA } = makeClockWorld();
+    c.GM._pendingNpcLetters.push({ from: rcvA.name, fromId: rcvA.id, to: player.name, toId: player.id, content: '请示边仓调拨', urgency: 'extreme' });
+    await c.TM.Clock.stepDay(c.GM, { silent: true, skipMonthly: true });
+    await c.TM.Clock.stepDay(c.GM, { silent: true, skipMonthly: true });
+    const inc = c.GM.letters[0];
+    assert.equal(inc.status, 'returned');
+
+    c.sendLetter({ targets: [rcvA.name], targetIds: [rcvA.id], replyingTo: inc.id, content: '先发一函再追回', urgency: 'normal' });
+    const rep = c.GM.letters.find((x) => x._replyingTo === inc.id);
+    assert.equal(inc._courierPhase, 'reply_in_transit');
+    c.renderLetterPanel = () => {};
+    c._ltRecall(rep.id);
+    rep._recallChance = 1;
+    await c.TM.Clock.stepDay(c.GM, { silent: true, skipMonthly: true });
+    assert.equal(rep.status, 'recalled');
+    assert.equal(inc._courierPhase, 'delivered_awaiting_decision', 'recalled reply must clear parent reply_in_transit');
+    assert.equal(c.TM.CourierLetters.phaseOf(inc, c.GM), 'delivered_awaiting_decision');
+    assert.doesNotMatch(c.TM.CourierLetters.statusText(inc, 'in', c.GM), /回函在途/);
+    assert.doesNotMatch(c._ltGetStatusText(inc, 'in'), /回函在途/);
+    assert.equal(c.TM.CourierLetters.canReply(c.GM, inc, player), true, 'player can send a new reply after recalling previous reply');
+
+    // 10B: Reply recalled in traditional turn settlement -> same parent state cleanup
+    const { c: cTrad, player: pTrad, rcvA: rTrad } = makeClockWorld();
+    cTrad.TM.Clock.disable(cTrad.GM);
+    cTrad.P.conf.authenticCourierLetters = true;
+    const incT = {
+      id: 'inc-t', from: rTrad.name, fromId: rTrad.id, to: pTrad.name, toId: pTrad.id,
+      content: '传统回合来函', status: 'returned', _npcInitiated: true, _courierMode: 'authentic',
+      _courierPhase: 'delivered_awaiting_decision', _playerRead: true
+    };
+    cTrad.GM.letters.push(incT);
+    cTrad.sendLetter({ targets: [rTrad.name], targetIds: [rTrad.id], replyingTo: incT.id, content: '传统回函将追回', urgency: 'normal' });
+    const repT = cTrad.GM.letters.find((x) => x._replyingTo === incT.id);
+    repT._recallSent = true;
+    repT._recallChance = 1;
+    cTrad._settleLettersAndTravel();
+    assert.equal(repT.status, 'recalled');
+    assert.equal(incT._courierPhase, 'delivered_awaiting_decision');
+    assert.doesNotMatch(cTrad.TM.CourierLetters.statusText(incT, 'in', cTrad.GM), /回函在途/);
+
+    // 10C: Reply intercepted -> parent moves from reply_in_transit to no_reply (reply_intercepted)
+    const { c: cInt, player: pInt, rcvA: rInt } = makeClockWorld();
+    cInt.P.conf.gameMode = 'strict_hist';
+    cInt._ltCalcInterceptRate = () => 1;
+    cInt._ltDoIntercept = (l) => { l.status = 'intercepted'; l.interceptedBy = '敌骑'; };
+    const incI = {
+      id: 'inc-i', from: rInt.name, fromId: rInt.id, to: pInt.name, toId: pInt.id,
+      content: '请报军情', status: 'returned', _npcInitiated: true, _courierMode: 'authentic',
+      _courierPhase: 'delivered_awaiting_decision', _playerRead: true
+    };
+    cInt.GM.letters.push(incI);
+    cInt.sendLetter({ targets: [rInt.name], targetIds: [rInt.id], replyingTo: incI.id, content: '机密回函', urgency: 'extreme' });
+    assert.equal(incI._courierPhase, 'reply_in_transit');
+    await cInt.TM.Clock.stepDay(cInt.GM, { silent: true, skipMonthly: true });
+    assert.equal(incI._courierPhase, 'no_reply');
+    assert.equal(incI._deliveryOutcome, 'reply_intercepted');
+    assert.doesNotMatch(cInt.TM.CourierLetters.statusText(incI, 'in', cInt.GM), /回函在途/);
+
+    // 10D: Dead original sender STILL current player perspective (dir === 'in') -> MUST NOT mark arrived, replied, or pause clock!
+    const { c: cDead, player: pDead, rcvA: rDead } = makeClockWorld();
+    cDead.sendLetter({ targets: [rDead.name], targetIds: [rDead.id], content: '请速复', urgency: 'extreme' });
+    const origD = cDead.GM.letters[0];
+    await cDead.TM.Clock.stepDay(cDead.GM, { silent: true, skipMonthly: true }); // day 1 delivered to rDead
+    const subD = cDead.TM.CourierLetters.submitReply(cDead.GM, origD.id, {
+      actorId: rDead.id, content: '已遵办', urgency: 'extreme'
+    });
+    assert.equal(subD.ok, true);
+    const retD = subD.replyLetter;
+    // Original sender dies while STILL remaining current player perspective!
+    pDead.alive = false;
+    assert.equal(cDead.GM.playerCharacterId, pDead.id);
+    cDead.TM.Clock.setSpeed(1);
+    try {
+      const rDay = await cDead.TM.Clock.stepDay(cDead.GM, { silent: true, skipMonthly: true }); // day 2 arrival attempt
+      assert.notEqual(retD.status, 'returned', 'dead current-player perspective must NEVER receive reply as returned');
+      assert.equal(retD._deliveryOutcome, 'recipient_unavailable');
+      assert.equal(retD._courierPhase, 'no_reply');
+      assert.equal(retD._arrivalAnnounced, undefined, 'must not announce arrival for dead recipient');
+      assert.equal(origD._courierPhase, 'no_reply', 'parent must transition to no_reply instead of replied');
+      assert.equal(origD._deliveryOutcome, 'reply_recipient_unavailable');
+      assert.equal(rDay.pauseReasons.some((p) => p.detail === 'new-letter'), false, 'undeliverable reply must not trigger new-letter pause');
+    } finally {
+      cDead.TM.Clock.pause('test-done');
+    }
+
+    // Also verify traditional _settleLettersAndTravel Section 3 does NOT revive dead dir==='in' reply!
+    const { c: cDeadT, player: pDeadT, rcvA: rDeadT } = makeClockWorld();
+    cDeadT.TM.Clock.disable(cDeadT.GM);
+    cDeadT.P.conf.authenticCourierLetters = true;
+    const origDT = {
+      id: 'orig-dt', from: pDeadT.name, fromId: pDeadT.id, to: rDeadT.name, toId: rDeadT.id,
+      content: '传统问讯', status: 'delivered', _courierMode: 'authentic', _courierPhase: 'reply_in_transit'
+    };
+    const retDT = {
+      id: 'ret-dt', from: rDeadT.name, fromId: rDeadT.id, to: pDeadT.name, toId: pDeadT.id,
+      content: '传统回函', status: 'traveling', _npcInitiated: true, _replyingTo: origDT.id,
+      _courierMode: 'authentic', _courierPhase: 'in_transit', _deliveryDay: 1, _playerRead: false
+    };
+    origDT._replyLetterId = retDT.id;
+    cDeadT.GM.letters.push(origDT, retDT);
+    pDeadT.alive = false;
+    cDeadT.TM.SimTime.advanceDay(cDeadT.GM, 5);
+    cDeadT._settleLettersAndTravel();
+    assert.notEqual(retDT.status, 'returned', 'traditional settlement must not override dead recipient_unavailable to returned');
+    assert.equal(retDT._deliveryOutcome, 'recipient_unavailable');
+    assert.equal(origDT._courierPhase, 'no_reply');
+  });
+
+  await test('11. 挂起模型不阻塞当日时间线，也不导致下一日拍返回 busy 或重复发包', async () => {
+    const { c, rcvA } = makeClockWorld();
+    c.P.ai = { key: 'stub-hanging-key' };
+    let hangCalls = 0;
+    c.callAI = () => {
+      hangCalls++;
+      return new Promise(() => {}); // intentionally never resolves
+    };
+    const timelineDays = [];
+    c.TM.Timeline = {
+      ensure() {},
+      stats() { return { pending: 0, pendingPublic: 0, pendingReview: 0, history: 0 }; },
+      advanceToDay(_G, day) {
+        timelineDays.push(day);
+        return { dueCount: 0, executed: [], arrivals: [], deadlines: [], invalidated: [] };
+      }
+    };
+
+    c.sendLetter({ targets: [rcvA.name], targetIds: [rcvA.id], content: '测试挂起模型不卡日钟', urgency: 'extreme' });
+    const orig = c.GM.letters[0];
+    assert.equal(orig._deliveryDay, 1);
+
+    // Day 1: letter delivers and kicks hanging model asynchronously -> stepDay resolves immediately & timeline runs!
+    const d1 = await c.TM.Clock.stepDay(c.GM, { silent: true, skipMonthly: true });
+    assert.equal(d1.ok, true, 'stepDay must resolve immediately even when NPC decision model hangs');
+    assert.deepEqual(timelineDays, [1], 'today timeline must execute without waiting for remote model');
+    assert.equal(hangCalls, 1, 'hanging model kicked once');
+
+    // Day 2: next stepDay must NOT return busy, must advance timeline to day 2, and must NOT duplicate the in-flight call!
+    const d2 = await c.TM.Clock.stepDay(c.GM, { silent: true, skipMonthly: true });
+    assert.equal(d2.ok, true, 'next stepDay must NOT return busy while NPC decision is hanging');
+    assert.notEqual(d2.reason, 'busy');
+    assert.deepEqual(timelineDays, [1, 2], 'day 2 timeline runs normally');
+    assert.equal(hangCalls, 1, 'in-flight hanging letter must not be called twice');
+  });
+
   console.log(`\n[smoke-courier-letters-fsm] PASS ${passed} suites`);
 }
 

@@ -190,6 +190,15 @@
 
   function phaseOf(letter, G) {
     if (!letter) return '';
+    var linked = (letter._replyLetterId && G)
+      ? arr(G.letters).find(function (x) { return x && x.id === letter._replyLetterId; })
+      : null;
+    if (linked) {
+      if (linked.status === 'recalled') return PHASES.DELIVERED_AWAITING_DECISION;
+      if (linked.status === 'intercepted' || linked._deliveryOutcome === 'recipient_unavailable') return PHASES.NO_REPLY;
+      if (linked.status === 'delivered' || linked.status === 'returned') return PHASES.REPLIED;
+      if (linked.status === 'traveling') return PHASES.REPLY_IN_TRANSIT;
+    }
     if (letter._courierPhase) return letter._courierPhase;
     if (letter.status === 'blocked') return PHASES.BLOCKED;
     if (letter.status === 'recalled') return PHASES.RECALLED;
@@ -197,17 +206,10 @@
     if (letter.status === 'traveling') return PHASES.IN_TRANSIT;
     if (letter.status === 'replying') return PHASES.REPLY_IN_TRANSIT;
     if (letter._repliedByLetterId || (letter.status === 'returned' && str(letter.reply))) return PHASES.REPLIED;
-    if (letter._replyLetterId) {
-      var linked = G && arr(G.letters).find(function (x) { return x && x.id === letter._replyLetterId; });
-      if (linked) {
-        if (linked._deliveryOutcome === 'recipient_unavailable') return PHASES.NO_REPLY;
-        if (linked.status === 'traveling') return PHASES.REPLY_IN_TRANSIT;
-        if (linked.status === 'delivered' || linked.status === 'returned') return PHASES.REPLIED;
-      }
-      return PHASES.REPLY_IN_TRANSIT;
-    }
+    if (letter._replyLetterId) return PHASES.REPLY_IN_TRANSIT;
     if (letter._replyDeclined || letter._deliveryOutcome === 'recipient_unavailable' ||
-        letter._deliveryOutcome === 'recipient_constrained' || letter._deliveryOutcome === 'reply_recipient_unavailable') {
+        letter._deliveryOutcome === 'recipient_constrained' || letter._deliveryOutcome === 'reply_recipient_unavailable' ||
+        letter._deliveryOutcome === 'reply_intercepted') {
       return PHASES.NO_REPLY;
     }
     if (letter.status === 'delivered' || letter.status === 'returned') return PHASES.DELIVERED_AWAITING_DECISION;
@@ -234,14 +236,18 @@
       return '信使在途……';
     }
     if (direction === 'in') {
+      if (letter._deliveryOutcome === 'recipient_unavailable') return '原收件人已故，此函未能交付';
       if (letter._deliveryOutcome === 'reply_recipient_unavailable') return '原寄件人已故，回函未能交付';
-      if (letter._courierPhase === PHASES.REPLY_IN_TRANSIT) return '回函在途……';
-      if (letter._courierPhase === PHASES.REPLIED || letter._repliedByLetterId) return '来函已复';
+      if (letter._deliveryOutcome === 'reply_intercepted') return '回函信使在途失踪，未能抵达';
+      if (phase === PHASES.REPLY_IN_TRANSIT) return '回函在途……';
+      if (phase === PHASES.REPLIED || letter._repliedByLetterId) return '来函已复';
       if (letter._playerReplied) return '来函已复';
+      if (letter._recalledReplyId && !letter._replyLetterId && !letter._repliedByLetterId) return '回函已追回，仍待作复';
       return '来函已收';
     }
     if (phase === PHASES.NO_REPLY) {
       if (letter._deliveryOutcome === 'reply_recipient_unavailable') return '原寄件人已故，回函未能交付';
+      if (letter._deliveryOutcome === 'reply_intercepted') return '回函信使在途失踪，未能抵达';
       if (letter._deliveryOutcome === 'recipient_unavailable') return '收件人已故或去向不明，未能交付';
       if (letter._deliveryOutcome === 'recipient_constrained') return '信函已递抵，然收件人受制难复';
       return '对方已收阅，暂未作复';
@@ -253,6 +259,7 @@
     }
     if (phase === PHASES.DELIVERED_AWAITING_DECISION) {
       if (letter.isOpening || letter._fromOpeningLetter) return '已送达';
+      if (letter._recalledReplyId && !letter._replyLetterId && !letter._repliedByLetterId) return '回函信使已追回，仍待对方酌覆';
       return '已送达，待对方酌覆';
     }
     return '';
@@ -308,6 +315,27 @@
     G._courierStatus[parent.id] = '信使回报：原寄件人已故或去向不明，回函未能交付。'; // arch-ok TM.CourierLetters records undeliverable reply note
   }
 
+  function syncParentOnReplyStopped(G, replyLetter, nowDay, kind) {
+    if (!G || !replyLetter || !replyLetter._replyingTo) return;
+    var parent = arr(G.letters).find(function (x) { return x && x.id === replyLetter._replyingTo; });
+    if (!parent) return;
+    if (!G._courierStatus) G._courierStatus = {}; // arch-ok TM.CourierLetters records stopped reply note
+    if (kind === 'recalled') {
+      if (parent._replyLetterId === replyLetter.id) delete parent._replyLetterId;
+      parent._recalledReplyId = replyLetter.id;
+      parent._playerReplied = false;
+      parent._courierPhase = PHASES.DELIVERED_AWAITING_DECISION;
+      G._courierStatus[parent.id] = '回函信使已追回，原函仍待酌覆。'; // arch-ok TM.CourierLetters records recalled reply note
+      return;
+    }
+    if (kind === 'intercepted') {
+      parent._courierPhase = PHASES.NO_REPLY;
+      parent._deliveryOutcome = 'reply_intercepted';
+      parent._replyFailedDay = nowDay;
+      G._courierStatus[parent.id] = '信使回报：回函信使在途失踪，未能抵达。'; // arch-ok TM.CourierLetters records intercepted reply note
+    }
+  }
+
   function announcePlayerArrival(G, letter, route, opts) {
     if (!letter || letter._arrivalAnnounced) return;
     letter._arrivalAnnounced = true;
@@ -358,6 +386,9 @@
       if (Math.random() < rate) {
         global._ltDoIntercept(letter, hostileFacs);
         letter._courierPhase = PHASES.INTERCEPTED;
+        if (letter._replyingTo && letter.status === 'intercepted') {
+          syncParentOnReplyStopped(G, letter, nowDay, 'intercepted');
+        }
         return { changed: true, outcome: 'intercepted' };
       }
     }
@@ -367,13 +398,21 @@
     letter._deliveredDay = nowDay;
     letter._deliveredTurn = Number(G.turn) || 1;
 
-    // 1. 发给当前玩家所扮角色的来函或回函
+    // 1. 发给当前玩家所扮角色的来函或回函（原寄件人/当前视角角色已故时绝不标为送达或已回）
     if (dir === 'in') {
+      var pc = str(letter.toId) ? resolveChar(G, letter.toId, '') : currentPlayerChar(G);
+      if (!isAlive(pc)) {
+        letter.status = 'delivered';
+        letter._courierPhase = PHASES.NO_REPLY;
+        letter._deliveryOutcome = 'recipient_unavailable';
+        letter._playerRead = true;
+        syncParentOnReplyUndelivered(G, letter, nowDay, 'recipient_unavailable');
+        return { changed: true, outcome: 'recipient_unavailable', playerArrival: false };
+      }
       letter.status = (letter._npcInitiated || letter._replyingTo) ? 'returned' : 'delivered';
       letter._courierPhase = PHASES.DELIVERED_AWAITING_DECISION;
       letter._playerRead = false;
-      var pc = currentPlayerChar(G);
-      if (pc && !letter._npcInitiated) recordDeliveryReceipt(G, letter, pc);
+      if (!letter._npcInitiated) recordDeliveryReceipt(G, letter, pc);
       syncParentOnReplyArrival(G, letter, nowDay);
       announcePlayerArrival(G, letter, route, opts);
       return { changed: true, outcome: 'delivered_to_player', playerArrival: true };
@@ -785,9 +824,15 @@
   }
 
   var _inFlightDecisions = new WeakMap();
+  var _activeDecisionPromises = new WeakMap();
   function inFlightSet(G) {
     var s = _inFlightDecisions.get(G);
     if (!s) { s = new Set(); _inFlightDecisions.set(G, s); }
+    return s;
+  }
+  function activePromiseSet(G) {
+    var s = _activeDecisionPromises.get(G);
+    if (!s) { s = new Set(); _activeDecisionPromises.set(G, s); }
     return s;
   }
 
@@ -856,6 +901,42 @@
   }
 
   /**
+   * 非阻塞触发已真送达 NPC 的独立酌覆：绝不阻塞当日时间线或传统回合结算，
+   * 同封信在途期间按 _inFlightDecisions 同步去重不重发。
+   */
+  function kickPendingNpcDecisions(G, nowDay, opts) {
+    opts = opts || {};
+    var empty = { ok: true, processed: 0, replied: 0, declined: 0, failed: 0, skipped: 0 };
+    if (!G || typeof G !== 'object') return { started: false, count: 0, promise: Promise.resolve(empty) };
+    var cfg = opts.P || global.P || {};
+    var caller = opts.call || (typeof global.callAI === 'function' ? global.callAI : null);
+    var hasKey = !!(opts.call || (cfg.ai && str(cfg.ai.key)) || (cfg.api && str(cfg.api.key || cfg.api.apiKey)));
+    if (!caller || !hasKey || (!opts.call && TM.RefereeRehearsalStorage && TM.RefereeRehearsalStorage.name)) {
+      return { started: false, count: 0, promise: Promise.resolve(empty) };
+    }
+    var day = nowDayOf(G, nowDay);
+    var due = listDueNpcDecisions(G, day, cfg);
+    if (!due.length) return { started: false, count: 0, promise: Promise.resolve(empty) };
+
+    var tracked = activePromiseSet(G);
+    var wrapped = processPendingNpcDecisions(G, day, opts).catch(function (err) {
+      if (TM.errors && typeof TM.errors.captureSilent === 'function') TM.errors.captureSilent(err, 'courier:npc-decision');
+      return empty;
+    });
+    tracked.add(wrapped);
+    wrapped.then(function () { tracked.delete(wrapped); }, function () { tracked.delete(wrapped); });
+    return { started: true, count: due.length, promise: wrapped };
+  }
+
+  async function whenDecisionsIdle(G) {
+    if (!G || typeof G !== 'object') return;
+    var tracked = _activeDecisionPromises.get(G);
+    while (tracked && tracked.size > 0) {
+      await Promise.all(Array.from(tracked));
+    }
+  }
+
+  /**
    * 推进旧版 replying / intercepted_forging 到达（兼容既有旧档在时钟下运行，严守原有验伪与空正文回退分支）。
    */
   function settleLegacyReplying(G, nowDay, route) {
@@ -918,6 +999,7 @@
         if (Math.random() < (l._recallChance || 0.5)) {
           l.status = 'recalled';
           l._courierPhase = PHASES.RECALLED;
+          syncParentOnReplyStopped(G, l, nowDay, 'recalled');
           out.recalled.push(l.id);
           if (typeof global.addEB === 'function') global.addEB('传书', '致' + (l.to || '') + '的信使已追回');
         } else {
@@ -991,6 +1073,9 @@
     requestNpcReply: requestNpcReply,
     listDueNpcDecisions: listDueNpcDecisions,
     processPendingNpcDecisions: processPendingNpcDecisions,
+    kickPendingNpcDecisions: kickPendingNpcDecisions,
+    whenDecisionsIdle: whenDecisionsIdle,
+    syncParentOnReplyStopped: syncParentOnReplyStopped,
     stepDay: stepDay
   };
 })(typeof window !== 'undefined' ? window : globalThis);

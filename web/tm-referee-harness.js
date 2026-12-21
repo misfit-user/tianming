@@ -103,16 +103,69 @@
     });
   }
 
-  function activeTreatiesOf(game, aName, bName) {
-    var ts = global.TreatySystem;
-    if (ts && typeof ts.between === 'function') {
-      try { return arr(ts.between(aName, bName)); } catch (_e) { /* 回退直读 treaties */ }
+  function partyMatchesFaction(p, fac) {
+    if (!p || !fac) return false;
+    var fid = str(fac.id), fname = str(fac.name);
+    if (typeof p === 'object') {
+      var pid = str(p.id), pname = str(p.name);
+      if (pid && fid) return pid === fid && (!pname || pname === fname);
+      return !!pname && pname === fname;
     }
-    return arr(game && game.treaties).filter(function(t) {
-      if (!t || t.status === 'broken' || t.status === 'expired' || t.active === false) return false;
-      var parties = Array.isArray(t.parties) ? t.parties.map(str) : [str(t.a || t.from || t.factionA), str(t.b || t.to || t.factionB)];
-      return parties.indexOf(aName) >= 0 && parties.indexOf(bName) >= 0;
-    });
+    var ps = str(p);
+    return ps === fname || (!!fid && ps === fid);
+  }
+
+  function treatyMatchesPair(t, fa, fb) {
+    if (!t || t.status === 'broken' || t.status === 'expired' || t.active === false) return false;
+    var parties = Array.isArray(t.parties) ? t.parties : [t.a || t.from || t.factionA, t.b || t.to || t.factionB];
+    return parties.some(function(p) { return partyMatchesFaction(p, fa); }) &&
+      parties.some(function(p) { return partyMatchesFaction(p, fb); });
+  }
+
+  function activeTreatiesOf(game, fa, fb) {
+    var aName = str(fa && fa.name), bName = str(fb && fb.name);
+    var ts = global.TreatySystem;
+    var raw = null;
+    if (ts && typeof ts.between === 'function') {
+      try { raw = arr(ts.between(fa, fb)); } catch (_e) { raw = null; }
+      if ((!raw || !raw.length) && aName && bName) {
+        try { raw = arr(ts.between(aName, bName)); } catch (_e2) { raw = null; }
+      }
+    }
+    var source = raw && raw.length ? raw : arr(game && game.treaties);
+    return source.filter(function(t) { return treatyMatchesPair(t, fa, fb); });
+  }
+
+  function samePairNames(x, y, aName, bName) {
+    return (x === aName && y === bName) || (x === bName && y === aName);
+  }
+
+  function samePairIds(x, y, aId, bId) {
+    return (x === aId && y === bId) || (x === bId && y === aId);
+  }
+
+  function rowPayloadMatches(row, fa, fb, directed) {
+    var r = row && row.row;
+    if (!r || typeof r !== 'object') return true;
+    var aName = str(fa.name), bName = str(fb.name), aId = str(fa.id), bId = str(fb.id);
+    if (r.attacker != null || r.defender != null) {
+      return str(r.attacker) === aName && str(r.defender) === bName;
+    }
+    if (r.from != null || r.to != null) {
+      var rf = str(r.from), rt = str(r.to);
+      var okName = directed ? (rf === aName && rt === bName) : samePairNames(rf, rt, aName, bName);
+      if (!okName) return false;
+      var rfId = str(r.fromId), rtId = str(r.toId);
+      if (rfId || rtId) {
+        if (!rfId || !rtId) return false;
+        return directed ? (rfId === aId && rtId === bId) : samePairIds(rfId, rtId, aId, bId);
+      }
+      return true;
+    }
+    if (r.vassal != null || r.liege != null) {
+      return samePairNames(str(r.vassal), str(r.liege), aName, bName);
+    }
+    return true;
   }
 
   function treatyTurn(t) {
@@ -132,6 +185,8 @@
     if (!aName || !bName || aName === bName || isFactionFallen(fa) || isFactionFallen(fb)) return '';
 
     if (kind === '宣战') {
+      if (row.field && str(row.field) !== 'faction_war_declare') return '';
+      if (!rowPayloadMatches(row, fa, fb, true)) return '';
       var declared = arr(game && game.activeWars).some(function(w) {
         return w && w.status !== 'ended' && str(w.attacker) === aName && str(w.defender) === bName &&
           (w.startTurn == null || Number(w.startTurn) === turn);
@@ -140,35 +195,65 @@
       return aName + '向' + bName + '正式宣战。';
     }
     if (kind === '讲和') {
-      // 须同时具备：前态确实了结了战事、现态两方无在战、本期新立停战之约，以及公开事件簿记录
+      // 须将同一笔落账、两方、已结主战、现态无战、本期停战之约与公开停战/缔约事件簿全部绑定互证
+      if (row.field && str(row.field) !== 'faction_war_peace') return '';
+      if (!rowPayloadMatches(row, fa, fb, false)) return '';
       if (!Array.isArray(row.ended) || row.ended.length === 0) return '';
-      if (activeWarsOf(game, aName, bName).length !== 0) return '';
-      var truce = activeTreatiesOf(game, aName, bName).find(function(t) {
+      if (!row.pact || typeof row.pact !== 'object') return '';
+      var pactType = str(row.pact.type);
+      var pactName = str(row.pact.typeName);
+      if (pactType && pactType !== 'truce') return '';
+      if (!pactType && pactName !== '停战' && pactName !== '停战之约') return '';
+      var liveWars = arr(game && game.activeWars).filter(function(w) { return w && w.status !== 'ended'; });
+      var anyEndedStillActive = row.ended.some(function(w) {
+        var wid = str(w && w.id);
+        return wid && liveWars.some(function(lw) { return str(lw.id) === wid; });
+      });
+      if (anyEndedStillActive || activeWarsOf(game, aName, bName).length !== 0) return '';
+      var matchedPrimaryWar = row.ended.find(function(w) {
+        if (!w || typeof w !== 'object') return false;
+        var at = str(w.attacker), df = str(w.defender);
+        if (!at || !df || !samePairNames(at, df, aName, bName)) return false;
+        return hasPublicEvt(game, turn, ['外交'], [at + '与' + df + '停战']);
+      });
+      if (!matchedPrimaryWar) return '';
+      var truce = activeTreatiesOf(game, fa, fb).find(function(t) {
         var isTruce = str(t.type) === 'truce' || (global.TreatySystem && typeof global.TreatySystem.isTruce === 'function' && global.TreatySystem.isTruce(t));
-        return isTruce && treatyTurn(t) === turn;
+        if (!isTruce || treatyTurn(t) !== turn) return false;
+        if (row.pact.expiryTurn != null && Number(t.expiryTurn || 0) !== Number(row.pact.expiryTurn)) return false;
+        return true;
       });
       if (!truce) return '';
-      if (!hasPublicEvt(game, turn, ['外交'], [aName, bName, '缔结'])) return '';
+      var truceLabel = safeLabel((global.TreatySystem && typeof global.TreatySystem.nameOf === 'function' ? global.TreatySystem.nameOf(truce) : (truce.typeName || truce.type)), 32);
+      var hasTruceEvt = hasPublicEvt(game, turn, ['外交'], [aName + '与' + bName + '缔结' + truceLabel]) ||
+        hasPublicEvt(game, turn, ['外交'], [bName + '与' + aName + '缔结' + truceLabel]);
+      if (!truceLabel || !hasTruceEvt) return '';
       return aName + '与' + bName + '正式讲和息兵。';
     }
     if (kind === '立约') {
+      if (row.field && str(row.field) !== 'faction_pact_make') return '';
+      if (!rowPayloadMatches(row, fa, fb, false)) return '';
       var wantType = str(row.pact && row.pact.type);
       var wantName = str(row.pact && row.pact.typeName);
       if (!wantType && !wantName) return '';
-      var hit = activeTreatiesOf(game, aName, bName).find(function(t) {
+      var hit = activeTreatiesOf(game, fa, fb).find(function(t) {
         var tn = global.TreatySystem && typeof global.TreatySystem.nameOf === 'function' ? str(global.TreatySystem.nameOf(t)) : str(t.typeName || t.type);
         var typeMatch = (wantType && str(t.type) === wantType) || (wantName && tn === wantName);
         return typeMatch && treatyTurn(t) === turn;
       });
       if (!hit) return '';
       var pactLabel = safeLabel((global.TreatySystem && typeof global.TreatySystem.nameOf === 'function' ? global.TreatySystem.nameOf(hit) : (hit.typeName || hit.type)), 32);
-      if (!pactLabel || !hasPublicEvt(game, turn, ['外交'], [aName, bName, '缔结' + pactLabel])) return '';
+      var hasMakeEvt = hasPublicEvt(game, turn, ['外交'], [aName + '与' + bName + '缔结' + pactLabel]) ||
+        hasPublicEvt(game, turn, ['外交'], [bName + '与' + aName + '缔结' + pactLabel]);
+      if (!pactLabel || !hasMakeEvt) return '';
       return aName + '与' + bName + '正式订立「' + pactLabel + '」。';
     }
     if (kind === '毁约') {
+      if (row.field && str(row.field) !== 'faction_pact_break') return '';
+      if (!rowPayloadMatches(row, fa, fb, true)) return '';
       var broken = arr(row.broke);
       if (!broken.length) return '';
-      var stillActive = activeTreatiesOf(game, aName, bName);
+      var stillActive = activeTreatiesOf(game, fa, fb);
       var brokenStillLive = broken.some(function(b) {
         var bid = str(b && b.id);
         return bid && stillActive.some(function(t) { return str(t && t.id) === bid; });
@@ -179,10 +264,14 @@
       return hasBreakEvt ? (aName + '废止与' + bName + '之既有盟约。') : '';
     }
     if (kind === '称臣') {
+      if (row.field && str(row.field) !== 'vassal_changes') return '';
+      if (!rowPayloadMatches(row, fa, fb, false)) return '';
       if (str(fa.liege) !== bName) return '';
       return hasPublicEvt(game, turn, ['封臣'], [aName, '奉' + bName + '为宗主']) ? (aName + '奉' + bName + '为宗主。') : '';
     }
     if (kind === '脱离') {
+      if (row.field && str(row.field) !== 'vassal_changes') return '';
+      if (!rowPayloadMatches(row, fa, fb, false)) return '';
       var wasV = str(row.was && row.was.vassal);
       var wasL = str(row.was && row.was.liege);
       var vFac = wasV === aName ? fa : (wasV === bName ? fb : null);
@@ -193,6 +282,8 @@
       return vName + '与' + lName + '解除宗藩之属。';
     }
     if (kind === '改贡') {
+      if (row.field && str(row.field) !== 'vassal_changes') return '';
+      if (!rowPayloadMatches(row, fa, fb, false)) return '';
       var vassalFac = str(fa.liege) === bName ? fa : (str(fb.liege) === aName ? fb : null);
       var liegeName = vassalFac === fa ? bName : (vassalFac === fb ? aName : '');
       var changed = !!(row.was && row.bond && (row.was.tribute !== row.bond.tribute || row.was.type !== row.bond.type));

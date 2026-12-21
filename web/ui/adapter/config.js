@@ -374,24 +374,41 @@ export function setRefereeMeasureCap(value) {
 export function removeRefereeInsight(idOrName) {
   const g = w.GM || null;
   const promptMod = w.TM && w.TM.Referee && w.TM.Referee.Prompt;
-  if (promptMod && typeof promptMod.removeInsight === 'function') return promptMod.removeInsight(g, idOrName);
-  if (!g || !Array.isArray(g._refereeInsights)) return { ok: false, reason: '本局尚无心得' };
-  const target = String(idOrName == null ? '' : idOrName).trim();
-  if (!target) return { ok: false, reason: '须指定要删除的心得编号或名称' };
-  const before = g._refereeInsights.length;
-  const next = g._refereeInsights.filter((r) => !(r && (String(r.id || '').trim() === target || String(r.name || '').trim() === target)));
-  if (next.length === before) return { ok: false, reason: '未找到指定心得' };
-  g._refereeInsights = next;
-  return { ok: true, remaining: next.length };
+  let res;
+  if (promptMod && typeof promptMod.removeInsight === 'function') {
+    res = promptMod.removeInsight(g, idOrName);
+  } else if (!g || !Array.isArray(g._refereeInsights)) {
+    return { ok: false, reason: '本局尚无心得' };
+  } else {
+    const target = String(idOrName == null ? '' : idOrName).trim();
+    if (!target) return { ok: false, reason: '须指定要删除的心得编号或名称' };
+    const before = g._refereeInsights.length;
+    const next = g._refereeInsights.filter((r) => !(r && (String(r.id || '').trim() === target || String(r.name || '').trim() === target)));
+    if (next.length === before) return { ok: false, reason: '未找到指定心得' };
+    g._refereeInsights = next;
+    res = { ok: true, remaining: next.length };
+  }
+  if (res && res.ok && typeof w._tmPersistRefereeInsightsUpdate === 'function') {
+    w._tmPersistRefereeInsightsUpdate(g, 'referee-insights-delete');
+  }
+  return res;
 }
 export function clearRefereeInsights() {
   const g = w.GM || null;
   const promptMod = w.TM && w.TM.Referee && w.TM.Referee.Prompt;
-  if (promptMod && typeof promptMod.clearInsights === 'function') return promptMod.clearInsights(g);
-  if (!g || !Array.isArray(g._refereeInsights)) return 0;
-  const n = g._refereeInsights.length;
-  g._refereeInsights = [];
-  return n;
+  let removed;
+  if (promptMod && typeof promptMod.clearInsights === 'function') {
+    removed = promptMod.clearInsights(g);
+  } else if (!g || !Array.isArray(g._refereeInsights)) {
+    return 0;
+  } else {
+    removed = g._refereeInsights.length;
+    g._refereeInsights = [];
+  }
+  if (removed > 0 && typeof w._tmPersistRefereeInsightsUpdate === 'function') {
+    w._tmPersistRefereeInsightsUpdate(g, 'referee-insights-clear');
+  }
+  return removed;
 }
 
 // ---------- 推演之法（老设置面板的文风、模式、AI 深度、篇幅、省道长官、记忆容量、回合读取、预算档位诸节） ----------

@@ -483,7 +483,8 @@ function makeStubCaller(opts) {
     g.activeWars.push({ id: 'w-1', attacker: '甲朝', defender: '乙国', status: 'active', startTurn: turn });
     g.treaties.push(
       { id: 'tr-1', type: 'trade', typeName: '互市之约', parties: ['甲朝', '乙国'], status: 'active', signedTurn: turn },
-      { id: 'tr-peace', type: 'truce', typeName: '停战之约', parties: ['甲朝', '戊部'], status: 'active', signedTurn: turn }
+      { id: 'tr-peace', type: 'truce', typeName: '停战之约', parties: ['甲朝', '戊部'], status: 'active', signedTurn: turn },
+      { id: 'tr-peace-only', type: 'truce', typeName: '停战之约', parties: ['乙国', '戊部'], status: 'active', signedTurn: turn }
     );
     // 未公开的内部地方账：不入 evtLog，不得渗入公开史录
     g._routeDisruptions = [{ id: 'post:f-a:d-1:3:0', divisionId: 'd-1', side: 'f-a', from: '边城', resolved: false }];
@@ -494,7 +495,10 @@ function makeStubCaller(opts) {
     g.evtLog.push(
       { turn, type: '外交', text: '甲朝以"边衅"为由向乙国宣战' },
       { turn, type: '外交', text: '甲朝与乙国缔结互市之约（期限12回合）' },
+      { turn, type: '外交', text: '甲朝与戊部停战，至第10回合' },
       { turn, type: '外交', text: '甲朝与戊部缔结停战之约（期限6回合）' },
+      { turn, type: '外交', text: '乙国与戊部缔结停战之约（期限6回合）' },
+      { turn, type: '外交', text: '丙镇与丁部停战，至第10回合' },
       { turn, type: '继承', text: '【甲朝】旧君→甲君(平稳承袭)' },
       { turn, type: '势力', text: '【新势力竖起】丙镇成立（藩镇）' },
       { turn, type: '势力', text: '【势力覆灭】丁部（被征服）' }
@@ -502,9 +506,9 @@ function makeStubCaller(opts) {
 
     const bookRows = [
       // 合法可互证公开事实（稳定 ID + 前后实账 + 本期公开 evtLog 凭据）
-      { receipt: 'r1', tool: 'diplomacy', kind: '宣战', sides: [{ id: 'f-a', name: '甲朝' }, { id: 'f-b', name: '乙国' }], reason: '私密理由不可入史' },
-      { receipt: 'r2', tool: 'diplomacy', kind: '立约', sides: [{ id: 'f-a', name: '甲朝' }, { id: 'f-b', name: '乙国' }], pact: { type: 'trade', typeName: '互市之约' }, reason: '条约私密备注' },
-      { receipt: 'r3', tool: 'diplomacy', kind: '讲和', sides: [{ id: 'f-a', name: '甲朝' }, { id: 'f-c', name: '戊部' }], ended: [{ id: 'w-old' }], pact: { type: 'truce', typeName: '停战之约' } },
+      { receipt: 'r1', tool: 'diplomacy', field: 'faction_war_declare', kind: '宣战', sides: [{ id: 'f-a', name: '甲朝' }, { id: 'f-b', name: '乙国' }], row: { attacker: '甲朝', defender: '乙国' }, reason: '私密理由不可入史' },
+      { receipt: 'r2', tool: 'diplomacy', field: 'faction_pact_make', kind: '立约', sides: [{ id: 'f-a', name: '甲朝' }, { id: 'f-b', name: '乙国' }], pact: { type: 'trade', typeName: '互市之约' }, row: { from: '甲朝', to: '乙国', fromId: 'f-a', toId: 'f-b' }, reason: '条约私密备注' },
+      { receipt: 'r3', tool: 'diplomacy', field: 'faction_war_peace', kind: '讲和', sides: [{ id: 'f-a', name: '甲朝' }, { id: 'f-c', name: '戊部' }], ended: [{ id: 'w-old', attacker: '甲朝', defender: '戊部' }], pact: { type: 'truce', typeName: '停战之约' }, row: { from: '甲朝', to: '戊部', fromId: 'f-a', toId: 'f-c' } },
       { receipt: 'r4', tool: 'succession', faction: { id: 'f-a', name: '甲朝' }, heir: { id: 'c-lord', name: '甲君' }, was: '旧君' },
       { receipt: 'r5', tool: 'establish', faction: { id: 'f-new', name: '丙镇' } },
       { receipt: 'r6', tool: 'fall', faction: { id: 'f-dead', name: '丁部' } },
@@ -517,6 +521,14 @@ function makeStubCaller(opts) {
       { receipt: 'r10', tool: 'succession', faction: { id: 'f-a', name: '甲朝' }, heir: { id: 'c-lord-impostor', name: '甲君' }, was: '旧君' },
       // 必须严格拦截：空战争列表且无 ended / 停战约的伪造讲和
       { receipt: 'r11', tool: 'diplomacy', kind: '讲和', sides: [{ id: 'f-b', name: '乙国' }, { id: 'f-c', name: '戊部' }] },
+      // 必须严格拦截：串拼他方已结战争（乙国与戊部虽有停战约与缔结公告，但 ended 给的是丙镇与丁部的战争）
+      { receipt: 'r17', tool: 'diplomacy', field: 'faction_war_peace', kind: '讲和', sides: [{ id: 'f-b', name: '乙国' }, { id: 'f-c', name: '戊部' }], ended: [{ id: 'w-cd', attacker: '丙镇', defender: '丁部' }], pact: { type: 'truce', typeName: '停战之约' }, row: { from: '乙国', to: '戊部', fromId: 'f-b', toId: 'f-c' } },
+      // 必须严格拦截：ended 只有裸编号、未绑定两方攻守名号
+      { receipt: 'r18', tool: 'diplomacy', field: 'faction_war_peace', kind: '讲和', sides: [{ id: 'f-b', name: '乙国' }, { id: 'f-c', name: '戊部' }], ended: [{ id: 'w-bare' }], pact: { type: 'truce', typeName: '停战之约' } },
+      // 必须严格拦截：缺少该场战争对应的「乙国与戊部停战」公开停战公告（仅有缔结停战之约）
+      { receipt: 'r19', tool: 'diplomacy', field: 'faction_war_peace', kind: '讲和', sides: [{ id: 'f-b', name: '乙国' }, { id: 'f-c', name: '戊部' }], ended: [{ id: 'w-bc', attacker: '乙国', defender: '戊部' }], pact: { type: 'truce', typeName: '停战之约' } },
+      // 必须严格拦截：row 载荷双方编号与 sides 不一致的串拼讲和
+      { receipt: 'r20', tool: 'diplomacy', field: 'faction_war_peace', kind: '讲和', sides: [{ id: 'f-a', name: '甲朝' }, { id: 'f-c', name: '戊部' }], ended: [{ id: 'w-old', attacker: '甲朝', defender: '戊部' }], pact: { type: 'truce', typeName: '停战之约' }, row: { from: '甲朝', to: '戊部', fromId: 'f-a', toId: 'f-b' } },
       // 必须严格拦截：无公开 evtLog 凭据的称臣、关系暗漂、人物心性、未互证伪造宣战与未解除伪造毁约
       { receipt: 'r12', tool: 'diplomacy', kind: '称臣', sides: [{ id: 'f-c', name: '戊部' }, { id: 'f-a', name: '甲朝' }] },
       { receipt: 'r13', tool: 'diplomacy', kind: '交恶', sides: [{ id: 'f-a', name: '甲朝' }, { id: 'f-b', name: '乙国' }] },

@@ -120,7 +120,7 @@ export function contacts() {
   const cntByName = Object.create(null);
   const bump = (map, key) => map[key] || (map[key] = { unread: 0, fresh: 0, transit: 0, lost: 0 });
   for (const { l, out } of correspondence(g)) {
-    if (l.from && !out && !l._playerRead && l.status !== 'traveling') {
+    if (l.from && !out && !l._playerRead && l.status !== 'traveling' && l._deliveryOutcome !== 'recipient_unavailable') {
       const c = l.fromId ? bump(cntById, String(l.fromId)) : bump(cntByName, l.from);
       c.unread++; c.fresh++;
     }
@@ -215,6 +215,7 @@ function etaOf(l) {
 }
 const isReplyCandidate = ({l,out}) => !out && (l.status === 'returned' || l.status === 'delivered') &&
   (!!l._npcInitiated || l._courierMode === 'authentic' || !!l._courierPhase) &&
+  l._deliveryOutcome !== 'recipient_unavailable' &&
   !l._playerReplied && !l._repliedByLetterId && !l._replyLetterId && !l._replyDeclined && !l._localActivity;
 export function isAuthentic() {
   return !!(w.TM && w.TM.CourierLetters && typeof w.TM.CourierLetters.isAuthenticMode === 'function' && w.TM.CourierLetters.isAuthenticMode(G(), w.P, null));
@@ -248,7 +249,7 @@ function view({ l, out }, blocked) {
     suspected: replied && suspects.includes(l.id), forged: !!l._forgedRevealed,
     status: l.status || '', phase: courierPhase, authentic: l._courierMode === 'authentic',
     statusText: showStatus && st ? plain(st(l, out ? 'out' : 'in')) : '', lost,
-    unread: !out && !inFlight && !l._playerRead, starred: !!l._starred, plan: !!l.npcPlanId, local: !!l._localActivity,
+    unread: !out && !inFlight && !l._playerRead && l._deliveryOutcome !== 'recipient_unavailable', starred: !!l._starred, plan: !!l.npcPlanId, local: !!l._localActivity,
     can: {
       bypass: l.status === 'blocked' && out,
       recall: l.status === 'traveling' && out && !l._recallSent,
@@ -283,7 +284,7 @@ export function intercepted() {
   return (g._npcCorrespondence || []).filter((c) => c && g.turn - c.turn <= span)
     .map((c) => ({ from: c.from || '', to: c.to || '', date: dateOf(c.turn), content: String(c.content || c.summary || ''), implication: c.implication || '' })).reverse();
 }
-const isFresh = ({ l, out }) => out ? replyNew(l) : !l._playerRead && l.status !== 'traveling';
+const isFresh = ({ l, out }) => out ? replyNew(l) : !l._playerRead && l.status !== 'traveling' && l._deliveryOutcome !== 'recipient_unavailable';
 export function unreadTotal() {
   let total = 0;
   for (const row of correspondence()) if (isFresh(row)) total++;

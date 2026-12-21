@@ -10159,7 +10159,8 @@
       "provides": [
         "_tmAwaitDesktopAutoSaveForClose",
         "_tmFlushBackgroundAutosavesForClose",
-        "_tmInstallDesktopCloseFlushBridge"
+        "_tmInstallDesktopCloseFlushBridge",
+        "_tmPersistRefereeInsightsUpdate"
       ],
       "consumes": [],
       "dependsOn": [],

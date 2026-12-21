@@ -91,6 +91,63 @@
     return true;
   }
 
+  function persistRefereeInsightsUpdate(gm, reason){
+    var liveGM = (typeof GM !== 'undefined') ? GM : null;
+    if (!gm || !liveGM || gm !== liveGM || !liveGM.running) {
+      return { ok: false, skipped: true, reason: 'not-live-running-world' };
+    }
+    if (isWorldTransactionActive()) {
+      return { ok: false, deferred: true, reason: 'world-transaction-active' };
+    }
+    var cloneFn = typeof deepClone === 'function' ? deepClone : function(v){ return JSON.parse(JSON.stringify(v)); };
+    var insightsCopy = cloneFn(Array.isArray(liveGM._refereeInsights) ? liveGM._refereeInsights : []);
+    var seq = liveGM._refereeInsightSeq;
+    var syncedSnapshot = false;
+    if (lastCommittedSnapshot && lastCommittedSnapshot.GM && _tmCommittedSnapshotMatchesLive()) {
+      // 构造新的不可变快照根与 GM 浅副本，仅同步裁判心得与单调序号：
+      // 绝不原地篡改在途 IPC 的 sourceSnapshot，也不将其他未提交草稿带入 committed snapshot。
+      var nextGM = Object.assign({}, lastCommittedSnapshot.GM, { _refereeInsights: insightsCopy });
+      if (seq !== undefined) nextGM._refereeInsightSeq = seq;
+      else delete nextGM._refereeInsightSeq;
+      lastCommittedSnapshot = Object.assign({}, lastCommittedSnapshot, { GM: nextGM });
+      _autoSaveCommittedRevision++;
+      syncedSnapshot = true;
+    }
+    var backgroundScheduled = false;
+    if (typeof TM_SaveDB !== 'undefined' && TM_SaveDB && typeof TM_SaveDB.saveManyAtomic === 'function' &&
+        typeof requestBackgroundAutosave === 'function') {
+      var lease = typeof _tmCaptureWorldLease === 'function' ? _tmCaptureWorldLease() : {
+        gmRef: liveGM,
+        pRef: (typeof P !== 'undefined') ? P : null,
+        campaignId: String(liveGM._campaignId || ''),
+        sid: String(liveGM.sid || ''),
+        turn: Number(liveGM.turn) || 0,
+        loadGen: (typeof global !== 'undefined' && global._tmLoadGen) || 0
+      };
+      if (lease && lease.pRef) {
+        requestBackgroundAutosave({
+          reason: String(reason || 'referee-insights-updated'),
+          expectedWorldLease: lease,
+          expectedTurn: liveGM.turn
+        });
+        backgroundScheduled = true;
+      }
+    }
+    var desktopFlushScheduled = false;
+    if (syncedSnapshot && _tmDesktopAutoSaveBridge()) {
+      _autoSaveDeferred = true;
+      _tmRequestDeferredDesktopAutoSaveFlush(String(reason || 'referee-insights-updated'));
+      desktopFlushScheduled = true;
+    }
+    return {
+      ok: syncedSnapshot || backgroundScheduled,
+      syncedSnapshot: syncedSnapshot,
+      backgroundScheduled: backgroundScheduled,
+      desktopFlushScheduled: desktopFlushScheduled
+    };
+  }
+
+  global._tmPersistRefereeInsightsUpdate=persistRefereeInsightsUpdate;
   global._tmAwaitDesktopAutoSaveForClose=awaitDesktopAutoSave;
   global._tmFlushBackgroundAutosavesForClose=flushForClose;
   global._tmInstallDesktopCloseFlushBridge=install;

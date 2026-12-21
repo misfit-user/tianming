@@ -33,9 +33,130 @@
     return {ok:true,reason:'desktop-autosave-flushed',result:result,drains:drains};
   }
 
+  var _insightsCanonicalPending=null;
+  var _insightsCanonicalInFlight=null;
+  var _insightsCanonicalTimer=null;
+  var _insightsCanonicalSeq=0;
+
+  function cloneVal(v){
+    return typeof deepClone==='function'?deepClone(v):JSON.parse(JSON.stringify(v));
+  }
+
   function closeSaveQueuesQuiet(){
     return !_backgroundSavePending&&!_backgroundSaveInFlight&&!_backgroundSaveTimer
+      &&!_insightsCanonicalPending&&!_insightsCanonicalInFlight&&!_insightsCanonicalTimer
       &&!_autoSaveDeferred&&!_autoSaveFlushTimer&&!_autoSaveInFlight&&!_autoSaveInFlightPromise&&!nativeWritePending();
+  }
+
+  function scheduleInsightsCanonical(delay){
+    if (_insightsCanonicalTimer||_insightsCanonicalInFlight) return;
+    _insightsCanonicalTimer=setTimeout(function(){
+      _insightsCanonicalTimer=null;
+      drainInsightsCanonical().catch(function(error){
+        if (typeof _tmReportDesktopAutoSaveBoundaryError==='function') {
+          _tmReportDesktopAutoSaveBoundaryError(error,'referee-insights canonical save');
+        }
+      });
+    },Math.max(0,Number(delay)||0));
+  }
+
+  async function commitInsightsSnapshot(request){
+    if (!request||!request.snapshot) return {ok:false,skipped:true,reason:'no-snapshot'};
+    if (!_tmCommittedSnapshotMatchesLive()||!_tmBackgroundSaveLeaseCurrent({lease:request.lease})) {
+      return {ok:false,stale:true,reason:'world-lease-stale'};
+    }
+    if (lastCommittedSnapshot!==request.snapshot) {
+      // 已被更新的已提交快照（如后一次删改或其它 canonical 提交）取代，跳过旧快照避免倒写
+      return {ok:true,superseded:true,reason:'snapshot-superseded'};
+    }
+    if (isWorldTransactionActive()) return {ok:false,deferred:true,reason:'world-transaction-active'};
+    if (!(typeof TM_SaveDB!=='undefined'&&TM_SaveDB&&typeof TM_SaveDB.saveManyAtomic==='function')) {
+      return {ok:false,skipped:true,reason:'canonical-save-unavailable'};
+    }
+    var writeGuard=function(){
+      return _tmCommittedSnapshotMatchesLive()
+        &&lastCommittedSnapshot===request.snapshot
+        &&_tmBackgroundSaveLeaseCurrent({lease:request.lease})
+        &&!isWorldTransactionActive();
+    };
+    // 严格从已提交快照（仅含本次心得变更）深拷落双槽，绝不回读实时 GM 夹带无关未提交草稿
+    var state=cloneVal(request.snapshot);
+    if (!state||!state.GM||!state.P) return {ok:false,skipped:true,reason:'invalid-committed-snapshot'};
+    if (!writeGuard()) return {ok:false,stale:true,reason:'world-changed-before-write'};
+    var transactionId='insights:'+String(state.GM._campaignId||'')+':'+String(state.GM._timelineId||'')+':'+String(state.GM.turn||0)+':'+String(++_insightsCanonicalSeq);
+    var identity={
+      campaignId:String(state.GM._campaignId||''),
+      timelineId:String(state.GM._timelineId||''),
+      turn:Number(state.GM.turn)||0,
+      transactionId:transactionId,
+      schemaVersion:1
+    };
+    var payload=typeof TM_SaveDB.createCanonicalPayload==='function'
+      ?await TM_SaveDB.createCanonicalPayload(state,identity)
+      :null;
+    if (!writeGuard()) return {ok:false,stale:true,reason:'world-changed-before-write'};
+    var meta=typeof _tmBackgroundSaveMeta==='function'
+      ?_tmBackgroundSaveMeta({reasons:request.reasons})
+      :{name:'自动封存·T'+Number(state.GM.turn||0),type:'auto',turn:Number(state.GM.turn||0),backgroundReasons:Array.from(request.reasons).slice(0,8)};
+    var saved=await TM_SaveDB.saveManyAtomic([
+      {id:'autosave',gameState:state,canonicalPayload:payload,meta:meta},
+      {id:'slot_0',gameState:state,canonicalPayload:payload,meta:meta}
+    ],{transactionId:transactionId,writeGuard:writeGuard});
+    if (saved!==true) throw new Error('referee-insights canonical slots were not committed atomically');
+    return {ok:true,turn:Number(state.GM.turn)||0,transactionId:transactionId,reasons:Array.from(request.reasons)};
+  }
+
+  async function drainInsightsCanonical(){
+    if (_insightsCanonicalInFlight) return _insightsCanonicalInFlight;
+    if (!_insightsCanonicalPending) return {ok:true,skipped:true,reason:'no-insights-save'};
+    var request=_insightsCanonicalPending;
+    _insightsCanonicalPending=null;
+    _insightsCanonicalInFlight=(async function(){
+      if (_backgroundSaveInFlight) {
+        try { await _backgroundSaveInFlight; } catch(_bgWaitErr) { /* 背景槽错误由原队列处理 */ }
+      }
+      if (isWorldTransactionActive()) {
+        _insightsCanonicalPending=request;
+        scheduleInsightsCanonical(50);
+        return {ok:false,deferred:true,reason:'world-transaction-active'};
+      }
+      return commitInsightsSnapshot(request);
+    })();
+    try { return await _insightsCanonicalInFlight; }
+    finally {
+      _insightsCanonicalInFlight=null;
+      if (_insightsCanonicalPending) scheduleInsightsCanonical(0);
+    }
+  }
+
+  async function awaitInsightsCanonical(){
+    if (_insightsCanonicalTimer) {
+      clearTimeout(_insightsCanonicalTimer);
+      _insightsCanonicalTimer=null;
+    }
+    var result={ok:true,skipped:true,reason:'no-insights-save'};
+    var drains=0;
+    while (_insightsCanonicalPending||_insightsCanonicalInFlight) {
+      if (_insightsCanonicalTimer) {
+        clearTimeout(_insightsCanonicalTimer);
+        _insightsCanonicalTimer=null;
+      }
+      result=_insightsCanonicalInFlight?await _insightsCanonicalInFlight:await drainInsightsCanonical();
+      drains++;
+      if (result&&result.deferred) return result;
+      if (drains>4) return {ok:false,error:new Error('referee-insights save drain exceeded limit')};
+    }
+    return result;
+  }
+
+  async function drainCanonicalForClose(){
+    var result=await _tmAwaitBackgroundAutosaves();
+    if (result&&result.error) return {stop:{ok:false,code:'background-save-flush-failed',reason:result.error&&result.error.message||String(result.error)}};
+    if (result&&result.deferred) return {stop:{ok:false,code:'background-save-deferred',reason:String(result.reason||'后台保存因世界事务延迟')}};
+    var insResult=await awaitInsightsCanonical();
+    if (insResult&&insResult.error) return {stop:{ok:false,code:'background-save-flush-failed',reason:insResult.error&&insResult.error.message||String(insResult.error)}};
+    if (insResult&&insResult.deferred) return {stop:{ok:false,code:'background-save-deferred',reason:String(insResult.reason||'心得保存因世界事务延迟')}};
+    return {result:result};
   }
 
   async function flushForClose(){
@@ -45,12 +166,10 @@
       var desktopResult={ok:true,skipped:true,reason:'desktop-autosave-not-pending'};
       for (var pass=1;pass<=4;pass++) {
         if (isWorldTransactionActive()) return {ok:false,code:'world-transaction-active',reason:'回合、读档或回滚事务仍在进行'};
-        result=await _tmAwaitBackgroundAutosaves();
-        if (result&&result.error) return {ok:false,code:'background-save-flush-failed',reason:result.error&&result.error.message||String(result.error)};
-        if (result&&result.deferred) return {ok:false,code:'background-save-deferred',reason:String(result.reason||'后台保存因世界事务延迟')};
-        // A newly completed summary may enqueue another canonical save while the
-        // previous drain is resuming. Do not mirror an already superseded state.
-        if (_backgroundSavePending||_backgroundSaveInFlight||_backgroundSaveTimer) continue;
+        var drained=await drainCanonicalForClose();
+        if (drained.stop) return drained.stop;
+        result=drained.result;
+        if (_backgroundSavePending||_backgroundSaveInFlight||_backgroundSaveTimer||_insightsCanonicalPending||_insightsCanonicalInFlight||_insightsCanonicalTimer) continue;
         desktopResult=await awaitDesktopAutoSave('application-close');
         if (!(desktopResult&&desktopResult.ok===true)) {
           return {
@@ -99,23 +218,22 @@
     if (isWorldTransactionActive()) {
       return { ok: false, deferred: true, reason: 'world-transaction-active' };
     }
-    var cloneFn = typeof deepClone === 'function' ? deepClone : function(v){ return JSON.parse(JSON.stringify(v)); };
-    var insightsCopy = cloneFn(Array.isArray(liveGM._refereeInsights) ? liveGM._refereeInsights : []);
-    var seq = liveGM._refereeInsightSeq;
-    var syncedSnapshot = false;
-    if (lastCommittedSnapshot && lastCommittedSnapshot.GM && _tmCommittedSnapshotMatchesLive()) {
-      // 构造新的不可变快照根与 GM 浅副本，仅同步裁判心得与单调序号：
-      // 绝不原地篡改在途 IPC 的 sourceSnapshot，也不将其他未提交草稿带入 committed snapshot。
-      var nextGM = Object.assign({}, lastCommittedSnapshot.GM, { _refereeInsights: insightsCopy });
-      if (seq !== undefined) nextGM._refereeInsightSeq = seq;
-      else delete nextGM._refereeInsightSeq;
-      lastCommittedSnapshot = Object.assign({}, lastCommittedSnapshot, { GM: nextGM });
-      _autoSaveCommittedRevision++;
-      syncedSnapshot = true;
+    if (!lastCommittedSnapshot || !lastCommittedSnapshot.GM || !_tmCommittedSnapshotMatchesLive()) {
+      return { ok: false, skipped: true, reason: 'no-committed-snapshot' };
     }
-    var backgroundScheduled = false;
-    if (typeof TM_SaveDB !== 'undefined' && TM_SaveDB && typeof TM_SaveDB.saveManyAtomic === 'function' &&
-        typeof requestBackgroundAutosave === 'function') {
+    var insightsCopy = cloneVal(Array.isArray(liveGM._refereeInsights) ? liveGM._refereeInsights : []);
+    var seq = liveGM._refereeInsightSeq;
+    // 构造新的不可变快照根与 GM 浅副本，仅同步裁判心得与单调序号：
+    // 绝不原地篡改在途 IPC 的 sourceSnapshot，也绝不从实时 GM 顺带落盘无关草稿。
+    var nextGM = Object.assign({}, lastCommittedSnapshot.GM, { _refereeInsights: insightsCopy });
+    if (seq !== undefined) nextGM._refereeInsightSeq = seq;
+    else delete nextGM._refereeInsightSeq;
+    var nextSnapshot = Object.assign({}, lastCommittedSnapshot, { GM: nextGM });
+    lastCommittedSnapshot = nextSnapshot;
+    _autoSaveCommittedRevision++;
+
+    var canonicalScheduled = false;
+    if (typeof TM_SaveDB !== 'undefined' && TM_SaveDB && typeof TM_SaveDB.saveManyAtomic === 'function') {
       var lease = typeof _tmCaptureWorldLease === 'function' ? _tmCaptureWorldLease() : {
         gmRef: liveGM,
         pRef: (typeof P !== 'undefined') ? P : null,
@@ -125,29 +243,33 @@
         loadGen: (typeof global !== 'undefined' && global._tmLoadGen) || 0
       };
       if (lease && lease.pRef) {
-        requestBackgroundAutosave({
-          reason: String(reason || 'referee-insights-updated'),
-          expectedWorldLease: lease,
-          expectedTurn: liveGM.turn
-        });
-        backgroundScheduled = true;
+        var rLabel = String(reason || 'referee-insights-updated');
+        var samePending = _insightsCanonicalPending && typeof _tmBackgroundSaveLeaseSame === 'function'
+          ? _tmBackgroundSaveLeaseSame(_insightsCanonicalPending.lease, lease)
+          : !!(_insightsCanonicalPending && _insightsCanonicalPending.lease && _insightsCanonicalPending.lease.gmRef === lease.gmRef);
+        var reasons = (samePending && _insightsCanonicalPending.reasons) ? _insightsCanonicalPending.reasons : new Set();
+        reasons.add(rLabel);
+        _insightsCanonicalPending = { snapshot: nextSnapshot, lease: lease, reasons: reasons };
+        scheduleInsightsCanonical(25);
+        canonicalScheduled = true;
       }
     }
     var desktopFlushScheduled = false;
-    if (syncedSnapshot && _tmDesktopAutoSaveBridge()) {
+    if (_tmDesktopAutoSaveBridge()) {
       _autoSaveDeferred = true;
       _tmRequestDeferredDesktopAutoSaveFlush(String(reason || 'referee-insights-updated'));
       desktopFlushScheduled = true;
     }
     return {
-      ok: syncedSnapshot || backgroundScheduled,
-      syncedSnapshot: syncedSnapshot,
-      backgroundScheduled: backgroundScheduled,
+      ok: true,
+      syncedSnapshot: true,
+      canonicalScheduled: canonicalScheduled,
       desktopFlushScheduled: desktopFlushScheduled
     };
   }
 
   global._tmPersistRefereeInsightsUpdate=persistRefereeInsightsUpdate;
+  global._tmAwaitRefereeInsightsSaves=awaitInsightsCanonical;
   global._tmAwaitDesktopAutoSaveForClose=awaitDesktopAutoSave;
   global._tmFlushBackgroundAutosavesForClose=flushForClose;
   global._tmInstallDesktopCloseFlushBridge=install;

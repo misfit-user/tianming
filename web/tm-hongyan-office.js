@@ -132,7 +132,7 @@ function _ltPlayerRoute(g) {
     if (!l || (l._sid && g.sid && l._sid !== g.sid)) return '';
     var from = key(l.from || l.sender || l.author), to = key(l.to || l.recipient || l.receiver), toId = key(l.toId || l.recipientId);
     if (mine(key(l.fromId || l.senderId), from)) return 'out';
-    if (/^(blocked|intercepted|intercepted_forging|recalled)$/.test(l.status)) return '';
+    if (/^(blocked|intercepted|intercepted_forging|recalled|undelivered)$/.test(l.status) || l._deliveryOutcome === 'recipient_unavailable') return '';
     if (mine(toId, to)) return 'in';
     if (toId) return '';
     var opening = l.isOpening || l._fromOpeningLetter;
@@ -150,7 +150,7 @@ function _ltPlayerRoute(g) {
   // 已知往来不等于已知内容；在途来书只能显示邮路，未到回信也不能进推演。
   route.readable = function(l) {
     var dir = route(l);
-    return dir === 'in' && l.status === 'traveling' ? '' : dir;
+    return dir === 'in' && (l.status === 'traveling' || l.status === 'undelivered' || l._deliveryOutcome === 'recipient_unavailable') ? '' : dir;
   };
   route.action = function(l) {
     return route(l) === 'out' && !l.isOpening && !l._fromOpeningLetter && !l._npcInitiated;
@@ -953,6 +953,12 @@ function _ltGetStatusText(l, direction) {
     }
     return '信使在途……';
   }
+  if (l.status === 'undelivered') {
+    if (typeof TM !== 'undefined' && TM.CourierLetters && typeof TM.CourierLetters.statusText === 'function') {
+      return TM.CourierLetters.statusText(l, direction, typeof GM !== 'undefined' ? GM : null);
+    }
+    return '未能交付';
+  }
   if (l.status === 'delivered') {
     if (typeof TM !== 'undefined' && TM.CourierLetters && typeof TM.CourierLetters.statusText === 'function' && (l._courierMode === 'authentic' || l._courierPhase)) {
       return TM.CourierLetters.statusText(l, direction, typeof GM !== 'undefined' ? GM : null);
@@ -1525,6 +1531,9 @@ function _ltSettleLegacyReplyArrival(l, nowDay, route, world) {
     l._isForged = true;
     l.reply = '臣谨奉诏。诸事安好，请陛下放心。臣当继续勉力。';
     g._courierStatus[l.id] = '信使回报：' + (l.to||'') + '已收函。';
+    if (l._replyingTo && typeof TM !== 'undefined' && TM.CourierLetters && typeof TM.CourierLetters.syncParentOnReplyStopped === 'function') {
+      TM.CourierLetters.syncParentOnReplyStopped(g, l, nowDay, 'intercepted');
+    }
     var _fd = (typeof getTSText === 'function') ? getTSText(g.turn) : '';
     if (r(l) === 'out' && typeof addEB === 'function') addEB('传书', l.to + '的回信已到达');
     if (r(l) === 'out' && typeof TM !== 'undefined' && TM.Qiju) TM.Qiju.recordEntry({ turn: g.turn, date: _fd, content: '【鸿雁传书】' + l.to + '回函到达。' });
@@ -1630,7 +1639,7 @@ function _settleLettersAndTravel() {
         var _rate = _ltCalcInterceptRate(l, _hostileFacs);
         if (Math.random() < _rate) {
           _ltDoIntercept(l, _hostileFacs);
-          if (l._replyingTo && l.status === 'intercepted' && typeof TM !== 'undefined' && TM.CourierLetters && typeof TM.CourierLetters.syncParentOnReplyStopped === 'function') {
+          if (l._replyingTo && (l.status === 'intercepted' || l.status === 'intercepted_forging') && typeof TM !== 'undefined' && TM.CourierLetters && typeof TM.CourierLetters.syncParentOnReplyStopped === 'function') {
             TM.CourierLetters.syncParentOnReplyStopped(GM, l, nowDay, 'intercepted');
           }
           return;
@@ -2121,8 +2130,8 @@ function _ltDoIntercept(l, hostileFacs) {
   // ── 反应链 2：UI 状态条立即显示截获方（不再只说"失踪"）──
   GM._courierStatus[l.id] = '⚠ 信使于 ' + _int + ' 控制区遇袭·去向不明';
 
-  // ── 反应链 3：伪造回信·让玩家可能上当（已有机制·维持）──
-  if (!l._npcInitiated) {
+  // ── 反应链 3：伪造回信·让玩家可能上当（仅传统去函适用；真实驿递与回函途程不伪造假回信占位）──
+  if (!l._npcInitiated && !l._replyingTo && l._courierMode !== 'authentic') {
     var _iFac = (GM.facs||[]).find(function(f){ return f.name === _int; });
     if (_iFac && Math.random() < 0.3) {
       l._forgedReply = true; l.status = 'intercepted_forging'; l.replyTurn = GM.turn + 1;

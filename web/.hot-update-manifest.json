@@ -3981,8 +3981,8 @@
     },
     {
       "path": "startup-script-phases.json",
-      "sha256": "218713632bc9d223e3b13fdbd61fe01b72a9279f318db71752c10576de60c357",
-      "size": 425629
+      "sha256": "997cb72cfc19e6ce0c816052007166da76c1207fa423ec7a8f95f1a00e6def18",
+      "size": 425669
     },
     {
       "path": "styles.css",
@@ -4491,8 +4491,8 @@
     },
     {
       "path": "tm-courier-letters.js",
-      "sha256": "730219433ae4ba37d853cddb2662ed5812a8c0a5b78b4983657dfbada6f6fb29",
-      "size": 53141
+      "sha256": "8530c8bcad871ec8e219af8edfd2d6a3350346920aabd66ac29a1ec72b2ddf0b",
+      "size": 54932
     },
     {
       "path": "tm-court-meter.js",
@@ -5121,8 +5121,8 @@
     },
     {
       "path": "tm-hongyan-office.js",
-      "sha256": "aab1df997936d3c009621b46950ba6235db5d2659ad538265587f1d1f263d0ed",
-      "size": 151123
+      "sha256": "e732768f6d3dfc7f151c79b1b6da1fe483806aa7890494db4a1124a6abaa6fda",
+      "size": 151923
     },
     {
       "path": "tm-hooks-tracker.js",
@@ -6321,8 +6321,8 @@
     },
     {
       "path": "tm-save-close-flush.js",
-      "sha256": "a1f8cb3fa9f92baa9e0252113d221bde17524cad73d09336013c78469b24e4f1",
-      "size": 8634
+      "sha256": "2b73f489fc5d77d17e3cba0a2a8e95fc9f778b84c58135d57d1a68f7c2f0c130",
+      "size": 14823
     },
     {
       "path": "tm-save-lifecycle.js",
@@ -6436,8 +6436,8 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "943659c6be132bf7f0a395c1d7aa751195324b013bc02da3d70be4aac2eb38df",
-      "size": 182994
+      "sha256": "9db690ac78a22b46234b2d13b9e3f35b0255409c950d12491381ead2bbb72e09",
+      "size": 182995
     },
     {
       "path": "tm-start-selector.js",
@@ -6821,8 +6821,8 @@
     },
     {
       "path": "ui/adapter/letters.js",
-      "sha256": "e6abdf6cab91227ec891a23aaececbde53c6a1036883eaeb4fe353ce9520dd91",
-      "size": 28044
+      "sha256": "3dbc551e38da1c6d3f8a8ba8d8cb2ed4e90a4069250dff9a889b6ca420a835ab",
+      "size": 28258
     },
     {
       "path": "ui/adapter/mizhao.js",

@@ -353,17 +353,23 @@ async function main() {
     assert.equal(latestDesktop.gameState._refereeInsights.length, 1);
     assert.equal(latestDesktop.gameState._refereeInsights[0].id, x2.insight.id);
 
-    // Drain canonical background save & close handshake -> both IDB slots (autosave + slot_0) and desktop recovery file reflect deletion
+    // Drain canonical background save & close handshake -> both IDB slots (autosave + slot_0), desktop mirror AND committed snapshot MUST reflect deletion WITHOUT sweeping mid-turn draft treasury=777!
     const closeAfterDelete = await closeFlushCallback({ reason: 'window-close' });
     assert.equal(closeAfterDelete.ok, true, 'close flush drains canonical and desktop mirror cleanly');
-    assert.ok(canonicalWrites.length >= 1, 'canonical background autosave wrote autosave+slot_0');
+    assert.ok(canonicalWrites.length >= 1, 'canonical insights autosave wrote autosave+slot_0');
     const lastCanonical = canonicalWrites[canonicalWrites.length - 1];
     assert.equal(lastCanonical.ids.join(','), 'autosave,slot_0');
     assert.equal(lastCanonical.states[0].GM._refereeInsights.length, 1);
     assert.equal(lastCanonical.states[0].GM._refereeInsights[0].id, x2.insight.id);
+    assert.equal(lastCanonical.states[0].GM.treasury, 100, 'autosave slot MUST NOT sweep unrelated mid-turn draft treasury=777');
+    assert.equal(lastCanonical.states[1].GM.treasury, 100, 'slot_0 MUST NOT sweep unrelated mid-turn draft treasury=777');
+    assert.equal(ctx.lastCommittedSnapshot.GM.treasury, 100, 'lastCommittedSnapshot MUST remain 100 after close flush');
+    assert.equal(desktopWrites[desktopWrites.length - 1].gameState.treasury, 100, 'desktop recovery mirror MUST remain 100 after close flush');
+    assert.equal(ctx.GM.treasury, 777, 'live mid-turn draft remains untouched in memory');
 
-    // Restore from the actual persisted desktop recovery payload into a fresh runtime -> deletion survives & sequence stays monotonic!
+    // Restore from the actual persisted desktop recovery payload into a fresh runtime -> deletion survives, draft absent & sequence stays monotonic!
     const recoveredDesktop = desktopWrites[desktopWrites.length - 1];
+    assert.equal(recoveredDesktop.gameState.treasury, 100);
     const { ctx: ctx2 } = bootLegacyRuntime();
     ctx2.GM = clone(recoveredDesktop.gameState);
     ctx2.P = clone(recoveredDesktop);
@@ -375,7 +381,7 @@ async function main() {
     assert.ok(x3.ok);
     assert.notEqual(x3.insight.id, x2.insight.id, 'post-reload insight ID must not collide with surviving insight');
 
-    // New UI adapter clearRefereeInsights() -> immediate window close handshake persists empty insights to both canonical IDB and desktop recovery
+    // New UI adapter clearRefereeInsights() -> immediate window close handshake persists empty insights to both canonical IDB and desktop recovery WITHOUT sweeping draft treasury=777
     const prevWin = global.window;
     global.window = ctx;
     try {
@@ -384,7 +390,10 @@ async function main() {
       const closeAfterClear = await closeFlushCallback({ reason: 'window-close' });
       assert.equal(closeAfterClear.ok, true);
       assert.equal(canonicalWrites[canonicalWrites.length - 1].states[0].GM._refereeInsights.length, 0);
+      assert.equal(canonicalWrites[canonicalWrites.length - 1].states[0].GM.treasury, 100, 'clearRefereeInsights close flush MUST NOT leak draft treasury');
       assert.equal(desktopWrites[desktopWrites.length - 1].gameState._refereeInsights.length, 0);
+      assert.equal(desktopWrites[desktopWrites.length - 1].gameState.treasury, 100, 'desktop mirror after clear MUST NOT leak draft treasury');
+      assert.equal(ctx.lastCommittedSnapshot.GM.treasury, 100, 'committed snapshot after clear MUST remain 100');
     } finally {
       global.window = prevWin;
     }

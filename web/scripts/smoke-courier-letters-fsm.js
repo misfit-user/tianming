@@ -514,39 +514,48 @@ async function main() {
     assert.equal(orig._courierMode, 'authentic');
     assert.equal(orig._deliveryDay, 6);
 
-    // Traditional turn 1 settlement via SettlementPipeline at day 2 -> still traveling, 0 model calls; commit -> day 32
-    const iv1 = c.TM.SimTime.prepare(c.GM);
+    // Traditional turn 1 at day 2 -> still traveling, 0 model calls; advance to day 32
     c.SettlementPipeline.runAll();
-    c.GM.turn++;
-    c.TM.SimTime.commit(c.GM, iv1);
     await c.TM.CourierLetters.whenDecisionsIdle(c.GM);
     assert.equal(orig.status, 'traveling');
     assert.equal(aiCalls, 0);
 
-    // Traditional turn 2 settlement via SettlementPipeline at day 32 -> delivered + auto-triggers NPC decision -> return leg traveling
-    const iv2 = c.TM.SimTime.prepare(c.GM);
-    c.SettlementPipeline.runAll();
+    // Traditional turn 2 at day 32 -> delivered + auto-triggers NPC decision -> dispatches return leg (_sentDay=32, _deliveryDay=34)
+    const iv1 = c.TM.SimTime.prepare(c.GM);
     c.GM.turn++;
-    c.TM.SimTime.commit(c.GM, iv2);
+    c.TM.SimTime.commit(c.GM, iv1);
+    assert.equal(c.TM.SimTime.now(c.GM), 32);
+    c.SettlementPipeline.runAll();
     await c.TM.CourierLetters.whenDecisionsIdle(c.GM);
     assert.equal(orig.status, 'delivered');
     assert.equal(aiCalls, 1, 'traditional turn settlement must automatically invoke NPC decision once');
     assert.equal(orig._courierPhase, 'reply_in_transit');
     const ret = c.GM.letters.find((x) => x._replyingTo === orig.id);
     assert.ok(ret && ret.status === 'traveling' && ret.fromId === rcvA.id && ret.toId === player.id);
+    assert.equal(ret._sentDay, 32);
+    assert.equal(ret._deliveryDay, 34);
 
-    // Traditional turn 3 settlement via SettlementPipeline at day 62 -> return leg arrives in player inbox (commit -> day 92)
-    const iv3 = c.TM.SimTime.prepare(c.GM);
-    c.SettlementPipeline.runAll();
+    // Traditional turn 3 at day 62 -> return leg arrives in player inbox, parent becomes replied, no duplicate model call
+    const iv2 = c.TM.SimTime.prepare(c.GM);
     c.GM.turn++;
-    c.TM.SimTime.commit(c.GM, iv3);
+    c.TM.SimTime.commit(c.GM, iv2);
+    assert.equal(c.TM.SimTime.now(c.GM), 62);
+    c.SettlementPipeline.runAll();
     await c.TM.CourierLetters.whenDecisionsIdle(c.GM);
-    assert.equal(c.TM.SimTime.now(c.GM), 92);
     assert.equal(aiCalls, 1, 'no duplicate NPC decision calls on later turns');
     assert.equal(ret.status, 'returned');
     assert.equal(ret.content, '东州秋粮已足数入仓，特此具复。');
     assert.equal(orig._courierPhase, 'replied');
     assert.equal(orig._repliedByLetterId, ret.id);
+
+    // Advance to day 92 -> remains idempotent
+    const iv3 = c.TM.SimTime.prepare(c.GM);
+    c.GM.turn++;
+    c.TM.SimTime.commit(c.GM, iv3);
+    c.SettlementPipeline.runAll();
+    await c.TM.CourierLetters.whenDecisionsIdle(c.GM);
+    assert.equal(c.TM.SimTime.now(c.GM), 92);
+    assert.equal(aiCalls, 1);
   });
 
   await test('10. 回程终态核验：回函追回/被截不再停在「回函在途」；原寄件人已故且仍为当前视角时不误报送达或停钟', async () => {
@@ -609,13 +618,71 @@ async function main() {
     assert.equal(incI._deliveryOutcome, 'reply_intercepted');
     assert.doesNotMatch(cInt.TM.CourierLetters.statusText(incI, 'in', cInt.GM), /回函在途/);
 
-    // 10D: Dead original sender STILL current player perspective (dir === 'in') -> MUST NOT mark arrived, replied, or pause clock!
+    // 10C-2: Real _ltDoIntercept with forced Math.random=0 (hits <0.3 intercepted_forging branch) in BOTH Clock & Traditional modes!
+    for (const clockOn of [true, false]) {
+      const { c: cFg, player: pFg, rcvA: rFg } = makeClockWorld();
+      if (!clockOn) {
+        cFg.TM.Clock.disable(cFg.GM);
+        cFg.P.conf.authenticCourierLetters = true;
+      }
+      cFg.P.conf.gameMode = 'strict_hist';
+      cFg.TM.Factions = { relationTo: (f) => (f && f.playerRelation) || 0 };
+      cFg.GM.facs = [{ id: 'f-hostile', name: '北虏', isPlayer: false, playerRelation: -90 }];
+      cFg._ltCalcInterceptRate = () => 1;
+      const origRand = cFg.Math.random;
+      cFg.Math.random = () => 0; // guarantees both intercept (<1) AND _ltDoIntercept's <0.3 forge roll
+      try {
+        const incF = {
+          id: 'inc-fg', from: rFg.name, fromId: rFg.id, to: pFg.name, toId: pFg.id,
+          content: '急问边军调动', status: 'returned', _npcInitiated: true, _courierMode: 'authentic',
+          _courierPhase: 'delivered_awaiting_decision', _playerRead: true
+        };
+        cFg.GM.letters.push(incF);
+        cFg.sendLetter({ targets: [rFg.name], targetIds: [rFg.id], replyingTo: incF.id, content: '密复调兵方略', urgency: 'extreme' });
+        const repF = cFg.GM.letters.find((x) => x._replyingTo === incF.id);
+        assert.equal(incF._courierPhase, 'reply_in_transit');
+        if (clockOn) {
+          await cFg.TM.Clock.stepDay(cFg.GM, { silent: true, skipMonthly: true });
+        } else {
+          cFg.TM.SimTime.advanceDay(cFg.GM, 5);
+          cFg._settleLettersAndTravel();
+        }
+        assert.equal(repF.status, 'intercepted', `real _ltDoIntercept on authentic reply (${clockOn ? 'clock' : 'trad'}) must not leave intercepted_forging`);
+        assert.equal(incF._courierPhase, 'no_reply', `parent must leave reply_in_transit (${clockOn ? 'clock' : 'trad'})`);
+        assert.equal(incF._deliveryOutcome, 'reply_intercepted');
+        assert.equal(cFg.TM.CourierLetters.phaseOf(incF, cFg.GM), 'no_reply');
+        assert.doesNotMatch(cFg.TM.CourierLetters.statusText(incF, 'in', cFg.GM), /回函在途/);
+      } finally {
+        cFg.Math.random = origRand;
+      }
+    }
+
+    // 10C-3: Custom/legacy interceptor setting intercepted_forging on reply leg STILL resolves parent out of reply_in_transit!
+    {
+      const { c: cLegF, player: pLegF, rcvA: rLegF } = makeClockWorld();
+      cLegF.P.conf.gameMode = 'strict_hist';
+      cLegF._ltCalcInterceptRate = () => 1;
+      cLegF._ltDoIntercept = (l) => { l.status = 'intercepted_forging'; l._forgedReply = true; l.interceptedBy = '敌骑'; };
+      const incLF = {
+        id: 'inc-lf', from: rLegF.name, fromId: rLegF.id, to: pLegF.name, toId: pLegF.id,
+        content: '问询', status: 'returned', _npcInitiated: true, _courierMode: 'authentic',
+        _courierPhase: 'delivered_awaiting_decision', _playerRead: true
+      };
+      cLegF.GM.letters.push(incLF);
+      cLegF.sendLetter({ targets: [rLegF.name], targetIds: [rLegF.id], replyingTo: incLF.id, content: '回函', urgency: 'extreme' });
+      await cLegF.TM.Clock.stepDay(cLegF.GM, { silent: true, skipMonthly: true });
+      assert.equal(incLF._courierPhase, 'no_reply');
+      assert.equal(incLF._deliveryOutcome, 'reply_intercepted');
+      assert.doesNotMatch(cLegF.TM.CourierLetters.statusText(incLF, 'in', cLegF.GM), /回函在途/);
+    }
+
+    // 10D: Dead original sender STILL current player perspective (dir === 'in') -> MUST NOT mark arrived, replied, readable, or pause clock!
     const { c: cDead, player: pDead, rcvA: rDead } = makeClockWorld();
     cDead.sendLetter({ targets: [rDead.name], targetIds: [rDead.id], content: '请速复', urgency: 'extreme' });
     const origD = cDead.GM.letters[0];
     await cDead.TM.Clock.stepDay(cDead.GM, { silent: true, skipMonthly: true }); // day 1 delivered to rDead
     const subD = cDead.TM.CourierLetters.submitReply(cDead.GM, origD.id, {
-      actorId: rDead.id, content: '已遵办', urgency: 'extreme'
+      actorId: rDead.id, content: '已遵办·机密正文不得泄露给已故视角', urgency: 'extreme'
     });
     assert.equal(subD.ok, true);
     const retD = subD.replyLetter;
@@ -623,16 +690,27 @@ async function main() {
     pDead.alive = false;
     assert.equal(cDead.GM.playerCharacterId, pDead.id);
     cDead.TM.Clock.setSpeed(1);
+    const prevWinDead = global.window;
+    global.window = cDead;
     try {
       const rDay = await cDead.TM.Clock.stepDay(cDead.GM, { silent: true, skipMonthly: true }); // day 2 arrival attempt
-      assert.notEqual(retD.status, 'returned', 'dead current-player perspective must NEVER receive reply as returned');
+      assert.equal(retD.status, 'undelivered', 'dead current-player perspective must mark reply undelivered');
       assert.equal(retD._deliveryOutcome, 'recipient_unavailable');
       assert.equal(retD._courierPhase, 'no_reply');
       assert.equal(retD._arrivalAnnounced, undefined, 'must not announce arrival for dead recipient');
       assert.equal(origD._courierPhase, 'no_reply', 'parent must transition to no_reply instead of replied');
       assert.equal(origD._deliveryOutcome, 'reply_recipient_unavailable');
       assert.equal(rDay.pauseReasons.some((p) => p.detail === 'new-letter'), false, 'undeliverable reply must not trigger new-letter pause');
+      // Inbox route & NewUI adapter MUST NOT expose undelivered body as readable!
+      const rtDead = cDead._ltPlayerRoute(cDead.GM);
+      assert.equal(rtDead(retD), '', 'undelivered reply must not route into dead perspective inbox');
+      assert.equal(rtDead.readable(retD), '', 'undelivered reply body must NOT be readable in inbox');
+      const LDead = await import(pathToFileURL(path.join(WEB, 'ui', 'adapter', 'letters.js')).href + '?suite=dead10d');
+      assert.equal(LDead.letter(retD.id), null, 'NewUI adapter must not expose undelivered reply body');
+      assert.equal(LDead.inbox().fresh.some((x) => x.id === retD.id), false);
+      assert.equal(LDead.unreadTotal(), 0);
     } finally {
+      global.window = prevWinDead;
       cDead.TM.Clock.pause('test-done');
     }
 
@@ -654,9 +732,10 @@ async function main() {
     pDeadT.alive = false;
     cDeadT.TM.SimTime.advanceDay(cDeadT.GM, 5);
     cDeadT._settleLettersAndTravel();
-    assert.notEqual(retDT.status, 'returned', 'traditional settlement must not override dead recipient_unavailable to returned');
+    assert.equal(retDT.status, 'undelivered', 'traditional settlement must mark dead recipient_unavailable as undelivered');
     assert.equal(retDT._deliveryOutcome, 'recipient_unavailable');
     assert.equal(origDT._courierPhase, 'no_reply');
+    assert.equal(cDeadT._ltPlayerRoute(cDeadT.GM).readable(retDT), '', 'traditional dead perspective inbox must not mark undelivered readable');
   });
 
   await test('11. 挂起模型不阻塞当日时间线，也不导致下一日拍返回 busy 或重复发包', async () => {
@@ -693,6 +772,101 @@ async function main() {
     assert.notEqual(d2.reason, 'busy');
     assert.deepEqual(timelineDays, [1, 2], 'day 2 timeline runs normally');
     assert.equal(hangCalls, 1, 'in-flight hanging letter must not be called twice');
+  });
+
+  await test('12. 异步延迟回信日期：第 1 日发起决策、第 5 日才生成回信时，按第 5 日起程而非倒填第 1 日跳过回程', async () => {
+    const { c, rcvA } = makeClockWorld();
+    c.P.ai = { key: 'stub-delayed-key' };
+    let resolveModel = null;
+    c.callAI = () => new Promise((resolve) => { resolveModel = resolve; });
+
+    c.sendLetter({ targets: [rcvA.name], targetIds: [rcvA.id], content: '请核实边关库存', urgency: 'extreme' });
+    const orig = c.GM.letters[0];
+    assert.equal(orig._deliveryDay, 1);
+
+    // Day 1: delivered and decision kicked, model stays pending while clock advances to day 5
+    await c.TM.Clock.stepDay(c.GM, { silent: true, skipMonthly: true });
+    assert.equal(typeof resolveModel, 'function');
+    for (let d = 2; d <= 5; d++) {
+      const r = await c.TM.Clock.stepDay(c.GM, { silent: true, skipMonthly: true });
+      assert.equal(r.ok, true);
+    }
+    assert.equal(c.TM.SimTime.now(c.GM), 5);
+
+    // Resolve on Day 5 with extreme urgency (1 day travel) -> MUST dispatch on day 5 and arrive on day 6, NOT backdated to day 1/2!
+    resolveModel(JSON.stringify({ action: 'reply', content: '第五日方核清库册，谨此具复。', urgency: 'extreme' }));
+    await c.TM.CourierLetters.whenDecisionsIdle(c.GM);
+    const ret = c.GM.letters.find((x) => x._replyingTo === orig.id);
+    assert.ok(ret, 'delayed reply letter created');
+    assert.equal(ret._sentDay, 5, 'delayed async reply must record live dispatch day (5), not stale kick day (1)');
+    assert.equal(ret._deliveryDay, 6, 'delayed async reply must travel full return distance (5 + 1 = 6)');
+    assert.equal(ret.status, 'traveling', 'reply must still be in transit on day 5');
+    assert.equal(orig._courierPhase, 'reply_in_transit');
+
+    // Day 6: return leg arrives cleanly
+    await c.TM.Clock.stepDay(c.GM, { silent: true, skipMonthly: true });
+    assert.equal(ret.status, 'returned');
+    assert.equal(orig._courierPhase, 'replied');
+  });
+
+  await test('13. 两封信交叠决策队列：前封挂起至次日且后封已被次日拍试过失败时，后封绝不同日重发或倒写重试日', async () => {
+    const { c, rcvA, rcvB } = makeClockWorld();
+    c.P.ai = { key: 'stub-overlap-key' };
+    let resolveL1 = null;
+    let callsL1 = 0;
+    let callsL2 = 0;
+    let failL2 = true;
+    c.callAI = (prompt) => {
+      if (prompt.includes('信一正文')) {
+        callsL1++;
+        return new Promise((resolve) => { resolveL1 = resolve; });
+      }
+      if (prompt.includes('信二正文')) {
+        callsL2++;
+        if (failL2) return Promise.resolve('非 JSON 触发首次失败');
+        return Promise.resolve(JSON.stringify({ action: 'decline', reason: '冷却满后复核暂不具复' }));
+      }
+      return Promise.resolve('unexpected');
+    };
+
+    c.sendLetter({ targets: [rcvA.name], targetIds: [rcvA.id], content: '信一正文', urgency: 'extreme' });
+    c.sendLetter({ targets: [rcvB.name], targetIds: [rcvB.id], content: '信二正文', urgency: 'extreme' });
+    const l1 = c.GM.letters[0];
+    const l2 = c.GM.letters[1];
+
+    // Day 1: both delivered; Day 1 batch starts L1 (pending), L2 waits behind L1
+    await c.TM.Clock.stepDay(c.GM, { silent: true, skipMonthly: true });
+    assert.equal(callsL1, 1);
+    assert.equal(callsL2, 0);
+    assert.equal(typeof resolveL1, 'function');
+
+    // Day 2: L1 still pending -> Day 2 kick picks up L2 -> L2 fails once on Day 2 (attempts=1, lastDay=2)
+    await c.TM.Clock.stepDay(c.GM, { silent: true, skipMonthly: true });
+    assert.equal(callsL2, 1, 'Day 2 invokes L2 once');
+    assert.equal(l2._npcDecisionAttempts, 1);
+    assert.equal(l2._npcDecisionLastDay, 2);
+
+    // Still Day 2: now L1 resolves -> Day 1 batch resumes to item #2 (L2) and MUST skip L2 instead of double-calling or backdating!
+    resolveL1(JSON.stringify({ action: 'decline', reason: '信一暂不具复' }));
+    await c.TM.CourierLetters.whenDecisionsIdle(c.GM);
+    assert.equal(callsL1, 1);
+    assert.equal(callsL2, 1, 'overlapping Day 1 batch MUST NOT call L2 a second time on Day 2');
+    assert.equal(l2._npcDecisionAttempts, 1, 'L2 must retain its second retry attempt instead of burning both on Day 2');
+    assert.equal(l2._npcDecisionLastDay, 2, 'L2 retry date must NEVER roll backward from 2 to 1');
+
+    // Day 3 & Day 4: cooldown (< 2 + 3) still holds -> 0 calls
+    await c.TM.Clock.stepDay(c.GM, { silent: true, skipMonthly: true });
+    await c.TM.Clock.stepDay(c.GM, { silent: true, skipMonthly: true });
+    assert.equal(callsL2, 1);
+
+    // Day 5 (2 + 3): cooldown elapsed -> L2 cleanly uses its 2nd attempt and settles
+    failL2 = false;
+    await c.TM.Clock.stepDay(c.GM, { silent: true, skipMonthly: true });
+    await c.TM.CourierLetters.whenDecisionsIdle(c.GM);
+    assert.equal(callsL2, 2);
+    assert.equal(l2._npcDecisionAttempts, 2);
+    assert.equal(l2._npcDecisionLastDay, 5);
+    assert.equal(l2._courierPhase, 'no_reply');
   });
 
   console.log(`\n[smoke-courier-letters-fsm] PASS ${passed} suites`);

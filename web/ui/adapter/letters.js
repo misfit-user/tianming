@@ -100,7 +100,7 @@ function* correspondence(g = G()) {
   for (const l of g.letters || []) {
     const dir = route(l);
     if (!dir) continue;
-    if (dir === 'in' && ['blocked', 'intercepted', 'intercepted_forging', 'recalled'].includes(l.status)) continue;
+    if (dir === 'in' && (['blocked', 'intercepted', 'intercepted_forging', 'recalled', 'undelivered'].includes(l.status) || l._deliveryOutcome === 'recipient_unavailable')) continue;
     yield { l, out: dir === 'out' };
   }
 }
@@ -226,16 +226,16 @@ function blockedReplies(rows) {
 }
 function view({ l, out }, blocked) {
   const g = G();
-  const inFlight = !out && l.status === 'traveling';
+  const inFlight = !out && (l.status === 'traveling' || l.status === 'undelivered' || l._deliveryOutcome === 'recipient_unavailable');
   const lost = l.status === 'intercepted' || (l.status === 'traveling' && g.turn > l.deliveryTurn + lateTurns());
   const suspects = g._letterSuspects || [];
   const replied = out && replyIn(l);
-  const received = !out && (l.status === 'returned' || l.status === 'delivered') && (!!l._npcInitiated || l._courierMode === 'authentic' || !!l._courierPhase);
+  const received = !out && (l.status === 'returned' || l.status === 'delivered') && l._deliveryOutcome !== 'recipient_unavailable' && (!!l._npcInitiated || l._courierMode === 'authentic' || !!l._courierPhase);
   const canReply = isReplyCandidate({l,out}) && (blocked ? !blocked.has(l) :
     w.TM?.NPC?.ActionLedger?.playerOfficeLetterReplyable?.(l) !== false);
   const st = fn('_ltGetStatusText');
   const courierPhase = w.TM?.CourierLetters?.phaseOf ? w.TM.CourierLetters.phaseOf(l, g) : (l._courierPhase || '');
-  const showStatus = ['traveling', 'delivered', 'replying', 'blocked', 'intercepted', 'intercepted_forging', 'recalled'].includes(l.status);
+  const showStatus = ['traveling', 'delivered', 'undelivered', 'replying', 'blocked', 'intercepted', 'intercepted_forging', 'recalled'].includes(l.status);
   return {
     id: l.id, out, from: l.from, to: l.to, fromId: l.fromId || '', toId: l.toId || '', typeKey: l.letterType || 'personal', type: typeLabel(l.letterType || 'personal'),
     urgency: URG[l.urgency] || '驿递', cipher: l._cipher && l._cipher !== 'none' ? label('LETTER_CIPHERS', l._cipher) || '' : '',

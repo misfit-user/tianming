@@ -10158,6 +10158,7 @@
       "sideEffects": "legacy-unknown",
       "provides": [
         "_tmAwaitDesktopAutoSaveForClose",
+        "_tmAwaitRefereeInsightsSaves",
         "_tmFlushBackgroundAutosavesForClose",
         "_tmInstallDesktopCloseFlushBridge",
         "_tmPersistRefereeInsightsUpdate"

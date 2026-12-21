@@ -1,7 +1,9 @@
 // 国师席：工坊右侧常驻的一栏。说要怎么改，国师在草稿上动手；干活的每一步成签，改动成折子，
 // 逐条取舍后整笔落进工作本（一笔「国师」事务，Ctrl+Z 可撤回），并记进改动账。
 // 三档：问策（只读，先拟计划给你批）、共审（默认：人逐条取舍再落笔）、放行（做完且没带来新问题就自动落笔）。
+// 另有三种只读的：问（查清了作答）、讲解（把这一卷讲一遍）、审阅；体检不连模型。
 // 运行中可停、可插话；对话接着上一轮说；请教、进谏、计划、未完成、出错各有去处。
+// 笺上一排起手建议随所在的章换（照稿子说话：缺的劝补、齐全的劝核）；席头示接的是哪个模型。
 // 只经 adapter/workshop-agent.js 碰国师核心；稿子只经工作本改。
 import { h, replaceChildren as put } from '../../core/dom.js';
 import { sealButton } from '../../kit/index.js';
@@ -10,6 +12,8 @@ import { env } from '../../adapter/workshop.js';
 import { groupDiffs, countByType, preview } from '../model/folio.js';
 import { verdictOf, planCommit } from './commit.js';
 import { chapterOf, pathLabel } from '../model/catalog.js';
+import { chapterAsks } from '../model/asks.js';
+import { READ_ONLY, runFlags, answerOf, explanationOf } from './kinds.js';
 import { parse, format, has } from '../model/path.js';
 import { stepLabel, WRITES, TOOL_CN, prose, readable, idNames } from './steps.js';
 
@@ -21,7 +25,7 @@ const MODES = [
 const MODE_KEY = 'tm_ws_agent_mode';
 const CONTINUE = '继续完成上面尚未完成的改动，全部完成后再调用 finish，不要重复已做的。';
 const EXECUTE = '按上面的计划执行这些改动；改完用 validateDraft 自查后调用 finish。';
-const STOP_CN = { finish: '完成', maxIterations: '轮数用完', tokenBudget: '上下文超限', outputLimit: '单次输出超限', finishBlocked: '校验未过', noToolCalls: '国师没再动手', aborted: '停下了', planned: '已出计划', needsClarification: '要请教', needsConfirmation: '要你定夺', noProgress: '没有进展', taskBudget: '预算用完' };
+const STOP_CN = { answered: '答了', explained: '讲完了', finish: '完成', maxIterations: '轮数用完', tokenBudget: '上下文超限', outputLimit: '单次输出超限', finishBlocked: '校验未过', noToolCalls: '国师没再动手', aborted: '停下了', planned: '已出计划', needsClarification: '要请教', needsConfirmation: '要你定夺', noProgress: '没有进展', taskBudget: '预算用完' };
 // 收尾被拦：按内核给的缘由说人话（原话留在悬停里）
 const FINISH_BLOCKED = { 'quality-gate-worse': '改动带来了新问题', 'unresolved-writes': '还有写入没成', 'todos-pending': '任务清单还没做完', 'steer-pending': '先看你插的话', 'invalid-completion-status': '收尾的写法不对' };
 const uniq = (arr) => [...new Set(arr)];
@@ -62,11 +66,13 @@ export async function createDock(api) {
 
   // ---------- 骨架 ----------
   const modeNote = h('small');
+  const modelTag = h('button.ag-model', { type: 'button', hidden: true, onclick: () => keyCard() });
   const modeBtns = MODES.map((m) => h('button', { type: 'button', title: m.tip, dataset: { m: m.id }, onclick: () => setMode(m.id) }, m.label));
   const head = h('header.ag-head',
     sealButton({ chars: ['国', '师'], size: '2.25rem', rotate: 3, title: '国师' }),
     h('div.ag-ti', h('b', '国师'), modeNote),
     h('div.ag-modes', { role: 'radiogroup', 'aria-label': '国师自主几分' }, modeBtns),
+    modelTag,
     h('div.ag-tools',
       h('button', { type: 'button', title: '改动账：国师落过的每一笔', onclick: () => openLedger() }, '账'),
       h('button', { type: 'button', title: '另起话头：前面的对话不再带上', onclick: () => newThread() }, '新话'),
@@ -74,14 +80,18 @@ export async function createDock(api) {
   const logBox = h('div.ag-logbox');
   const status = h('div.ag-status');
   const focusChip = h('div.ag-focus');
+  const sugg = h('div.ag-sugg', { hidden: true });
   const input = h('textarea.ag-in.ws-native-undo', { rows: 2, spellcheck: 'false', placeholder: '说要怎么改：添人物、补字段、核史实、理区划……（Enter 发，Shift+Enter 换行）',
     onkeydown: (e) => {
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); }
-    } });
+    },
+    oninput: () => paintSugg() });
   const goBtn = h('button.ag-go', { type: 'button', onclick: () => (st.run ? stop() : submit()) }, '呈');
+  const askBtn = h('button.ws-pb.bare', { type: 'button', title: '只读：把笺上的话当问题问国师，查清了作答，不动稿子', onclick: () => runAsk() }, '问');
+  const explainBtn = h('button.ws-pb.bare', { type: 'button', title: '只读：请国师把这一卷讲一遍——玩家处境、核心矛盾、关键人物、上手建议（笺上的字作讲解侧重）', onclick: () => runExplain() }, '讲解');
   const reviewBtn = h('button.ws-pb.bare', { type: 'button', title: '只读巡查，出一份审阅（输入框里的字作审阅重点）', onclick: () => runReview() }, '审阅');
   const checkBtn = h('button.ws-pb.bare', { type: 'button', title: '运行时体检：不连模型，看这一卷能不能开局', onclick: () => runPreflight() }, '体检');
-  const compose = h('div.ag-compose', focusChip, input, h('div.ag-cbar', reviewBtn, checkBtn, h('span', { style: { flex: '1' } }), goBtn));
+  const compose = h('div.ag-compose', sugg, focusChip, input, h('div.ag-cbar', askBtn, explainBtn, reviewBtn, checkBtn, h('span', { style: { flex: '1' } }), goBtn));
   const el = h('section.ag', { 'aria-label': '国师席' }, head, logBox, status, compose);
 
   function paintModes() {
@@ -103,8 +113,20 @@ export async function createDock(api) {
   function setRunning(on) {
     goBtn.textContent = on ? '停' : '呈';
     goBtn.classList.toggle('stop', !!on);
-    reviewBtn.disabled = checkBtn.disabled = !!on;
+    askBtn.disabled = explainBtn.disabled = reviewBtn.disabled = checkBtn.disabled = !!on;
     paintModes();
+    paintSugg();
+  }
+  // 席头：接的是哪个模型（没接时一眼看得见，点了就地接上；接了的点了可换）
+  function paintModel() {
+    if (!agent.loaded()) { modelTag.hidden = true; return; }
+    const s = agent.apiState();
+    let host = '';
+    try { host = s.url ? new URL(s.url).host : ''; } catch (_err) { host = ''; }
+    modelTag.hidden = false;
+    modelTag.classList.toggle('warn', !s.ready);
+    modelTag.textContent = s.ready ? clip(s.model || '已接模型', 18) : '未接模型';
+    modelTag.title = s.ready ? '对话模型：' + (s.model || '没写模型名') + (host ? ' · ' + host : '') + '（点此换）' : '国师要连一个对话模型才能动手：点此接上';
   }
 
   // ---------- 卷与对话流 ----------
@@ -143,21 +165,37 @@ export async function createDock(api) {
 
   function welcome() {
     const sc = st.doc && st.doc.scenario;
-    const chips = [];
-    if (sc) {
-      chips.push(['看看这一卷还缺什么', '看看这一卷离「能开局、好玩」还差什么：先查运行所需的缺口，再挑最要紧的几处补上。']);
-      chips.push(['给人物补小传', '挑小传最短的十个人物，按史实补全生平与性格，拿不准的标待核。']);
-      chips.push(['理一理势力关系', '检查势力之间的关系与人物所属是否一致，补上缺的势力关系。']);
-    }
     st.log.append(h('div.ag-hello',
       h('p', sc ? '国师在此。说你想怎么改这一卷——添人物、补字段、核史实、理区划，都可以交代。' : '开卷之后，国师才能动手。'),
-      sc ? h('p.ag-dim', '国师只在草稿上动手；改动先成折子给你过目，你点头才落进稿子。') : null,
-      chips.length ? h('div.ag-chips', chips.map(([label, text]) => h('button', { type: 'button', onclick: () => fill(text) }, label))) : null));
+      sc ? h('p.ag-dim', '国师只在草稿上动手；改动先成折子给你过目，你点头才落进稿子。不熟这一卷，先请国师「讲解」；只想打听，写下来按「问」。') : null));
   }
   function fill(text, append) {
     input.value = append && input.value ? input.value.replace(/\s+$/, '') + '\n' + text : text;
     input.focus();
     input.setSelectionRange(input.value.length, input.value.length);
+  }
+  // ---------- 起手建议（随所在的章换；笺上有字、国师在忙时收起） ----------
+  let suggKey = '';
+  function paintSugg() {
+    const sc = st.doc && st.doc.scenario;
+    const chapter = (api.session && api.session.ui && api.session.ui.chapter) || '';
+    const show = !!sc && !st.run && !input.value.trim();
+    sugg.hidden = !show;
+    if (!show) return;
+    const key = st.doc.revision + '|' + chapter;
+    if (key === suggKey) return;
+    suggKey = key;
+    const items = chapterAsks(sc, chapter);
+    put(sugg, items.map((a) => h('button', { type: 'button', title: a.tip || a.text, onclick: () => pickSugg(a) }, a.label)));
+    sugg.hidden = !items.length;
+  }
+  function pickSugg(a) {
+    if (a.kind === 'explain') { runExplain(); return; }
+    if (a.pin && st.doc) { pinned = { path: format(a.pin), label: pathLabel(st.doc.scenario, a.pin) }; focusOff = false; }
+    fill(a.text, false);
+    paintFocus();
+    paintSugg();
+    setStatus('话拟在笺上了：看过、改过再按「呈」');
   }
   function userSlip(text) {
     st.log.append(h('div.ag-u', h('div', text)));
@@ -173,6 +211,7 @@ export async function createDock(api) {
     return f && f.text ? f : null;
   }
   function paintFocus() {
+    paintSugg();
     const f = focusNow();
     if (!f || !st.doc) { put(focusChip); focusChip.hidden = true; return; }
     focusChip.hidden = false;
@@ -258,19 +297,19 @@ export async function createDock(api) {
   }
 
   // ---------- 跑一轮 ----------
-  // o：{ kind: 'edit'|'plan'|'execute'|'continue'|'resume'|'review', request, shown（用户笺上的字，空则不出笺） }
+  // o：{ kind: 'edit'|'plan'|'execute'|'continue'|'resume'|'review'|'qa'|'explain', request, shown（用户笺上的字，空则不出笺） }
   async function runTurn(o) {
     const doc = st.doc;
     if (!doc || st.run) return;
     if (!(await ready())) return;
     if (st.doc !== doc || disposed) return;
     const planOnly = o.kind === 'plan';
-    const reviewOnly = o.kind === 'review';
+    const ro = READ_ONLY[o.kind] || null;   // 审阅、问、讲解：新取一份草稿只读，不接对话、不出折子
     const chain = o.kind === 'execute' || o.kind === 'continue' || o.kind === 'resume';
     // 接着上一轮说：有对话线程就带上；计划等批时另说一句，就是在改计划
-    const continuing = !reviewOnly && (chain || !!(st.conversation && st.conversation.length && (!st.pendingPlan || planOnly)));
+    const continuing = !ro && (chain || !!(st.conversation && st.conversation.length && (!st.pendingPlan || planOnly)));
     if (o.shown) userSlip(o.shown);
-    if (!reviewOnly) {
+    if (!ro) {
       // 接着上一轮的草稿改。问策只读，从现在的稿子看起；批了计划也从现在的稿子动手（问策那份草稿没动过，作者其间可能改了稿）
       const reuse = continuing && !!st.draft && !planOnly && o.kind !== 'execute';
       if (st.folio && st.draft) supersede(st.folio, reuse ? '这份折子没落笔，国师接着在它上面改' : '这份折子没落笔，作废了：这一轮从现在的稿子起手');
@@ -280,17 +319,16 @@ export async function createDock(api) {
     }
     if (o.kind !== 'continue' && o.kind !== 'resume') st.autoCont = 0;
     if (o.kind === 'edit' || o.kind === 'plan') st.request = o.request;
-    const draft = reviewOnly ? agent.makeDraft(doc.scenario) : st.draft;
-    const t = newTurn(reviewOnly ? '审阅' : planOnly ? '问策' : o.kind === 'execute' ? '按计划执行' : o.kind === 'continue' || o.kind === 'resume' ? '接着做' : '动手');
+    const draft = ro ? agent.makeDraft(doc.scenario) : st.draft;
+    const t = newTurn(ro ? ro.label : planOnly ? '问策' : o.kind === 'execute' ? '按计划执行' : o.kind === 'continue' || o.kind === 'resume' ? '接着做' : '动手');
     const run = { t, doc };
     st.run = run;
     setRunning(true);
-    setStatus(reviewOnly ? '国师在审阅……只读，不动稿子' : planOnly ? '国师在拟计划……只读，不动稿子' : '国师在动手……', 'busy');
+    setStatus(ro ? ro.busy : planOnly ? '国师在拟计划……只读，不动稿子' : '国师在动手……', 'busy');
     const live = () => st.run === run && st.doc === doc && !disposed;
-    const opts = {
-      planOnly, reviewOnly,
+    const opts = Object.assign(runFlags(o.kind), {
       editorContext: o.context != null ? o.context : editorContext(),
-      exemplars: reviewOnly || planOnly ? '' : agent.exemplars(doc.scenario),
+      exemplars: ro || planOnly ? '' : agent.exemplars(doc.scenario),
       stream: true,
       onDelta: (ev) => { if (live()) onDelta(t, ev); },
       onStep: (step) => {
@@ -299,7 +337,7 @@ export async function createDock(api) {
         setStatus('第 ' + (step.iteration || 1) + ' 轮 · ' + stepLabel(step, draft).slice(0, 24) + (step.tokensUsed ? ' · 上下文 ' + kTok(step.tokensUsed) + (step.budget ? ' / ' + kTok(step.budget) : '') : ''), 'busy');
       },
       onText: (text) => { if (live() && text) { t.stepsBox.insertBefore(h('li.say', prose(text)), t.pending); toEnd(); } }
-    };
+    });
     if (continuing && st.conversation) opts.priorConversation = st.conversation;
     if (st.notes.length) { opts.stateNotes = st.notes.slice(); st.notes = []; }
     if (agent.webReady()) opts.webAsk = (req) => (live() ? askWeb(t, req) : Promise.resolve(false));
@@ -314,13 +352,13 @@ export async function createDock(api) {
     t.tool = null;
     paintPending(t);
     if (disposed || st.doc !== doc) return;
-    if (!reviewOnly && res) {
+    if (!ro && res) {
       if (Array.isArray(res.conversation) && res.conversation.length) st.conversation = res.conversation;
       st.recovery = res.resumeState ? { state: res.resumeState, request: o.request } : null;
     }
     if (error) { renderError(t, error, o); return; }
     // 轮数用完而这一轮确有实改：自动接着做，至多三回
-    if (!planOnly && !reviewOnly && !res.finished && res.stopReason === 'maxIterations' && res.progress && res.progress.changedWrites > 0 && st.autoCont < 3) {
+    if (!planOnly && !ro && !res.finished && res.stopReason === 'maxIterations' && res.progress && res.progress.changedWrites > 0 && st.autoCont < 3) {
       st.autoCont++;
       t.res.append(h('p.ag-dim', '这一轮的轮数用完了，已有实改，接着做（第 ' + st.autoCont + '/3 回）……'));
       setTimeout(() => runTurn({ kind: 'continue', request: CONTINUE }), 60);
@@ -336,6 +374,8 @@ export async function createDock(api) {
   function settleInner(t, res, o) {
     const why = STOP_CN[res.stopReason] || res.stopReason || '';
     if (o.kind === 'review') { renderReview(t, res); return; }
+    if (o.kind === 'qa') { renderAnswer(t, res, why); return; }
+    if (o.kind === 'explain') { renderExplain(t, res, why); return; }
     if (res.clarification) { renderClarify(t, res.clarification); setStatus('国师有几点想先问清楚：在下面作答，发出去就接着干'); return; }
     if (res.remonstrance) { renderRemonstrance(t, res.remonstrance); setStatus('国师有异议：采纳、坚持（说说理由），或换个要求'); return; }
     if (res.plan) { renderPlan(t, res.plan); setStatus('计划拟好了：批了就照着做；想改就直接说哪里不对'); return; }
@@ -347,30 +387,38 @@ export async function createDock(api) {
   async function ready() {
     try { await agent.ensure(); }
     catch (err) { setStatus('国师没就座：' + msg(err), 'warn'); return false; }
+    paintModel();
     if (agent.apiState().ready) return true;
-    noKey();
+    keyCard();
     return false;
   }
 
-  let keyCard = null;
-  function noKey() {
-    setStatus('还没接模型', 'warn');
-    if (keyCard && keyCard.isConnected) { keyCard.scrollIntoView({ block: 'nearest' }); return; }
-    const box = keyCard = h('div.ag-t.ag-key', h('header', h('b', '国师'), h('small', '接模型')),
-      h('p', '国师要连一个对话模型才能动手。'));
+  // 接模型的卡：没接时呈话、点席头都出它；接了的点席头出它，好换一个
+  let keyBox = null;
+  async function keyCard() {
+    if (!st.log) return;
+    try { await agent.ensure(); } catch (err) { setStatus('国师没就座：' + msg(err), 'warn'); return; }
+    const cur = agent.apiState();
+    paintModel();
+    if (!cur.ready) setStatus('还没接模型', 'warn');
+    // 同一张卡还在（填了一半的字别丢）：翻到眼前；接没接上变了才换一张
+    if (keyBox && keyBox.isConnected && keyBox.dataset.ready === String(cur.ready)) { keyBox.scrollIntoView({ block: 'nearest' }); return; }
+    if (keyBox) keyBox.remove();
+    const box = keyBox = h('div.ag-t.ag-key', { dataset: { ready: String(cur.ready) } }, h('header', h('b', '国师'), h('small', cur.ready ? '换模型' : '接模型')),
+      h('p', cur.ready ? '眼下接的是「' + (cur.model || '没写模型名') + '」。' : '国师要连一个对话模型才能动手。'));
     if (env.kernel()) {
       box.append(h('p.ag-dim', '游戏的 AI 连接在启幕「典章」里设：设好主 API，国师就用同一个。'),
         h('div.ag-acts', h('button.ws-pb.solid', { type: 'button', onclick: () => import('../../screens/settings.js').then((m) => m.openSettings({ tab: 'ai' })).catch((err) => setStatus('典章打不开：' + msg(err), 'warn')) }, '去典章设置')));
     } else {
       const url = h('input.ws-in', { placeholder: '地址，如 https://api.example.com/v1', spellcheck: 'false' });
-      const key = h('input.ws-in', { placeholder: 'Key', type: 'password', spellcheck: 'false' });
+      const key = h('input.ws-in', { placeholder: cur.ready ? 'Key（不改就留空）' : 'Key', type: 'password', spellcheck: 'false' });
       const model = h('input.ws-in', { placeholder: '模型名', spellcheck: 'false' });
-      const cur = agent.apiState();
       url.value = cur.url; model.value = cur.model;
       box.append(h('p.ag-dim', '开发页没有游戏内核：在这里填一个 OpenAI 兼容（或 Anthropic、Gemini）的接口，存在本机。'),
         h('div.ag-form', url, key, model),
         h('div.ag-acts', h('button.ws-pb.solid', { type: 'button', onclick: () => {
           const s = agent.saveDevApi({ url: url.value, key: key.value, model: model.value });
+          paintModel();
           if (s.ready) { box.remove(); setStatus('接上了：' + (s.model || '模型') + (input.value.trim() ? '。再按「呈」' : '')); input.focus(); } else setStatus('地址和 Key 都要填', 'warn');
         } }, '接上')));
     }
@@ -689,6 +737,25 @@ export async function createDock(api) {
     setStatus('审阅完了，只看不改');
     toEnd(true);
   }
+  // 问：一段答话
+  function renderAnswer(t, res, why) {
+    const a = answerOf(res);
+    if (!a) { t.res.append(h('p.ag-dim', '国师没答上来（' + (why || '停下了') + '），稿子没动；换个问法再问。')); setStatus(''); return; }
+    t.res.append(h('div.ag-sum', prose(a)));
+    setStatus('答了，只看不改');
+  }
+  // 讲解：总览一段，逐题一节；讲完给两条接着走的路
+  function renderExplain(t, res, why) {
+    const e = explanationOf(res);
+    if (!e) { t.res.append(h('p.ag-dim', '讲解停下了（' + (why || '没讲出东西') + '），稿子没动，可以再试一次。')); setStatus(''); return; }
+    t.res.append(h('section.ag-explain',
+      e.summary ? h('div.ag-sum', prose(e.summary)) : null,
+      e.points.map((p) => h('section', h('h5', p.topic), h('div.ag-sum', prose(p.detail)))),
+      h('div.ag-chips',
+        h('button', { type: 'button', title: '写下想问的，按「问」', onclick: () => { input.focus(); setStatus('写下想问的，按「问」'); } }, '接着问'),
+        h('button', { type: 'button', onclick: () => fill('看看这一卷离「能开局、好玩」还差什么：先查运行所需的缺口，再挑最要紧的几处补上。') }, '看看还缺什么'))));
+    setStatus('讲完了，只看不改');
+  }
 
   // ---------- 读网页：每个网站先问一回 ----------
   function askWeb(t, req) {
@@ -755,6 +822,28 @@ export async function createDock(api) {
     const focus = input.value.trim();
     input.value = '';
     runTurn({ kind: 'review', request: focus, shown: focus ? '审阅：' + focus : '审阅这一卷' });
+  }
+  // 问、讲解：笺上的字（连同圈定的那一处）随这一句带走
+  async function readOnlyTurn(kind, request, shown) {
+    if (st.run || !st.doc || starting) return;
+    starting = true;
+    let ok = false;
+    try { ok = await ready(); } finally { starting = false; }
+    if (!ok || st.run || !st.doc) return;
+    const context = editorContext();
+    input.value = '';
+    pinned = null;
+    paintFocus();
+    runTurn({ kind, request, shown, context });
+  }
+  function runAsk() {
+    const q = input.value.trim();
+    if (!q) { input.focus(); setStatus('先在笺上写下要问的，再按「问」', 'warn'); return; }
+    readOnlyTurn('qa', q, '问：' + q);
+  }
+  function runExplain(focus) {
+    const f = focus != null ? String(focus).trim() : input.value.trim();
+    readOnlyTurn('explain', f, f ? '讲解：' + f : '讲讲这一卷');
   }
   async function runPreflight() {
     if (st.run || !st.doc) return;
@@ -840,22 +929,35 @@ export async function createDock(api) {
   }
   // 主案上「请国师……」：话写在笺上，人看过、改过再呈。send：人在别处已点了头（立意起稿勾了要国师铺开的），
   // 写上就呈；没接模型时 submit 照常示接模型，话留在笺上
-  function say(text, { send = false } = {}) {
+  // pin：圈定的那一处（路径），话里点名的就是它
+  function say(text, { send = false, pin = null } = {}) {
     if (!text) return;
     if (st.run) { setStatus('国师还在忙：等这一轮停了再请', 'warn'); return; }   // 运行中笺上的话是插话，不往里塞
+    if (Array.isArray(pin) && pin.length && st.doc) { pinned = { path: format(pin), label: pathLabel(st.doc.scenario, pin) }; focusOff = false; paintFocus(); }
     fill(text, false);
+    paintSugg();
     // 分了行的长交代从头看起（光标仍在末尾，接着写不受影响）
     if (text.includes('\n')) input.scrollTop = 0;
     if (send) { submit(); return; }
     setStatus('话拟在笺上了：看过再按「呈」');
   }
+  // 主案上「请国师讲讲这一卷」
+  function explain(focus = '') {
+    if (st.run) { setStatus('国师还在忙：等这一轮停了再请', 'warn'); return; }
+    runExplain(focus);
+  }
+  // 去典章设好再回来、换了窗口再回来：席头的模型跟着改
+  const onBack = () => paintModel();
+  el.addEventListener('pointerenter', onBack);
+  window.addEventListener('focus', onBack);
   function dispose() {
     disposed = true;
+    window.removeEventListener('focus', onBack);
     if (st.run) stop(true);
   }
 
   paintModes();
   setRunning(false);
-  agent.ensure().catch(() => {});   // 先在背后把国师的脚本装上，头一句不必等
-  return { el, setDoc, ask, say, dispose, refreshFocus: paintFocus };
+  agent.ensure().then(() => { if (!disposed) paintModel(); }, () => {});   // 先在背后把国师的脚本装上，头一句不必等
+  return { el, setDoc, ask, say, explain, dispose, refreshFocus: paintFocus };
 }

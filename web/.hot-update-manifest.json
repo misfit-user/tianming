@@ -6871,8 +6871,8 @@
     },
     {
       "path": "ui/adapter/workshop-agent.js",
-      "sha256": "45bcbf99c976d6776a607997cd5921e4cc92930f2d9849a7204e89f981401383",
-      "size": 7025
+      "sha256": "08ea9ff21a4a9a2e91f08bbdbb7ce863f39508f80b18dc34ba4734f7ea149596",
+      "size": 7126
     },
     {
       "path": "ui/adapter/workshop-atlas.js",
@@ -7661,13 +7661,18 @@
     },
     {
       "path": "ui/workshop/agent/dock.css",
-      "sha256": "1d2f823c9b055b7837fe3620d63d9eb33444a03e66eeb35cda247e24ad36ddcf",
-      "size": 19745
+      "sha256": "d969e2cbf42c90594124d927322e106125db8773085c00b7b19e6f01efe617be",
+      "size": 21035
     },
     {
       "path": "ui/workshop/agent/dock.js",
-      "sha256": "0457a971156a5f143929ab6e37bf18279008787c8079224b74926473a82d7cbd",
-      "size": 52306
+      "sha256": "bafa00ba74a18be1132226d9cfeace5e373ccd3da6a477c610539980502e4012",
+      "size": 58397
+    },
+    {
+      "path": "ui/workshop/agent/kinds.js",
+      "sha256": "ca70fdbbb60e7997c88be477d83b49035bee5963d3dd6d08e2db8f9932ab660d",
+      "size": 1738
     },
     {
       "path": "ui/workshop/agent/steps.js",
@@ -7698,6 +7703,11 @@
       "path": "ui/workshop/index.js",
       "sha256": "80e102bf58c2e880e75a5786d943d9ecf192ef34a9693c16cdea7ce5347d3b1d",
       "size": 1849
+    },
+    {
+      "path": "ui/workshop/model/asks.js",
+      "sha256": "46626af7feeb28d8f3cbbd6a60f2a22c34cf0bc18087b327122bfe488f389e76",
+      "size": 12868
     },
     {
       "path": "ui/workshop/model/catalog.js",
@@ -7771,8 +7781,8 @@
     },
     {
       "path": "ui/workshop/views/glance.js",
-      "sha256": "7939f5bb6051cf1a670588b533439f271aa373c65a9e30575d9bcde764e11637",
-      "size": 21869
+      "sha256": "e3d6e29b6e7e0685fef878d126727fc48f58e819a751137ea1bf3b8988f54f38",
+      "size": 21837
     },
     {
       "path": "ui/workshop/views/idea.js",
@@ -7786,8 +7796,8 @@
     },
     {
       "path": "ui/workshop/views/shell.js",
-      "sha256": "cf028008753c49c457d623becc2f13a14ddcadd46531f8469e93f9fd05595fec",
-      "size": 28250
+      "sha256": "dac10f86361f53a6c70752afd660fe8f6a2881d81431cc2397db8a11d7437d44",
+      "size": 28350
     },
     {
       "path": "ui/workshop/views/tree.js",
@@ -7796,8 +7806,8 @@
     },
     {
       "path": "ui/workshop/workshop.css",
-      "sha256": "ed63b898de22f7e6d1f4cac729ec559c6a733dc61410b3b886a58c6805623066",
-      "size": 44747
+      "sha256": "303fbd23b549a7d8e57022f66ce5e407322784db7667d46f9f22beac08c60c56",
+      "size": 44800
     },
     {
       "path": "vendor/models/README.md",

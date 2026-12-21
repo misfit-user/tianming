@@ -17,10 +17,15 @@
 .ag-ti { grid-row: 1; grid-column: 2; min-width: 0; display: flex; align-items: baseline; gap: .5rem; }
 .ag-ti > b { flex: none; font: 400 var(--fs-5)/1 var(--f-title); letter-spacing: .18em; }
 .ag-ti > small { min-width: 0; font-size: var(--fs-1); color: var(--ink-faint); letter-spacing: .04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 接的是哪个模型（第二行，三档右边）：没接时朱字带框，一眼看得见 */
+.ag-model { grid-row: 2; grid-column: 3; justify-self: end; max-width: 6.5rem; padding: .125rem .3125rem; border: 0; cursor: pointer; background: none; color: var(--ink-faint);
+  font: var(--fs-1) var(--ws-mono, monospace); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ag-model:hover { color: var(--verm); }
+.ag-model.warn { color: var(--verm); font-family: inherit; letter-spacing: .06em; box-shadow: inset 0 0 0 1px rgba(163, 40, 27, .5); }
 .ag-tools { grid-row: 1; grid-column: 3; display: flex; gap: .125rem; }
 .ag-tools > button { padding: .125rem .4375rem; border: 0; cursor: pointer; background: none; color: var(--ink-soft); font-size: var(--fs-2); letter-spacing: .08em; }
 .ag-tools > button:hover { color: var(--verm); background: var(--ws-hover); }
-.ag-modes { grid-row: 2; grid-column: 2 / span 2; display: flex; box-shadow: inset 0 0 0 1px var(--ws-line-2); }
+.ag-modes { grid-row: 2; grid-column: 2; display: flex; box-shadow: inset 0 0 0 1px var(--ws-line-2); }
 .ag-modes > button { flex: 1; padding: .1875rem 0 .25rem; border: 0; cursor: pointer; background: none; color: var(--ink-soft); font-size: var(--fs-2); letter-spacing: .3em; text-indent: .3em;
   transition: background var(--t-1), color var(--t-1); }
 .ag-modes > button + button { box-shadow: inset 1px 0 0 var(--ws-line-2); }
@@ -179,6 +184,9 @@
 .ag-inc { box-shadow: inset 3px 0 0 rgba(160, 110, 30, .7), inset 0 0 0 1px var(--ws-line-2); }
 .ag-inc small { color: var(--ink-faint); }
 .ag-review ul { list-style: none; padding-left: 0; }
+/* 讲解：总览一段，逐题一节 */
+.ag-explain > section { margin-top: .375rem; padding-top: .3125rem; border-top: 1px solid var(--ws-line); }
+.ag-explain h5 { margin: 0 0 .125rem; font: 400 var(--fs-3) var(--f-title); letter-spacing: .14em; color: var(--ink-soft); }
 .ag-review li { padding: .25rem 0; border-top: 1px solid var(--ws-line); font-size: var(--fs-2); }
 .ag-review li > b { font-weight: 400; margin-right: .375rem; color: var(--ink-soft); }
 .ag-review li > small { color: var(--ink-faint); }
@@ -205,13 +213,17 @@
 .ag-ink { flex: none; width: 1.75rem; height: 1px; background: linear-gradient(90deg, transparent, var(--verm), transparent); animation: ws-ink 1.4s var(--ease-in-out) infinite alternate; }
 .ag-done .ag-ink, .ag-acts .ag-ink, small.ag-dim > .ag-ink { display: inline-block; vertical-align: middle; margin-right: .375rem; }
 
+.ag-sugg { display: flex; flex-wrap: wrap; gap: .25rem; }
+.ag-sugg > button { padding: .0625rem .5rem .125rem; border: 0; cursor: pointer; color: var(--ink-soft); font-size: var(--fs-1); letter-spacing: .04em; background: rgba(255, 252, 244, .6);
+  box-shadow: inset 0 0 0 1px var(--ws-line-2); }
+.ag-sugg > button:hover { color: var(--verm); background: rgba(255, 252, 244, .95); box-shadow: inset 0 0 0 1px rgba(163, 40, 27, .5); }
 .ag-compose { flex: none; display: flex; flex-direction: column; gap: .3125rem; padding: .5rem .75rem .625rem; border-top: 1px solid var(--ws-zhu); background: linear-gradient(180deg, rgba(255, 250, 238, .45), rgba(255, 250, 238, .25)); }
 .ag-focus { display: flex; align-items: center; gap: .25rem; align-self: flex-start; max-width: 100%; padding: 0 .125rem 0 .5rem; font-size: var(--fs-1); color: var(--ink-soft); box-shadow: inset 0 0 0 1px var(--ws-line-2); }
 .ag-focus > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ag-focus > button { flex: none; padding: 0 .3125rem; border: 0; cursor: pointer; background: none; color: var(--ink-faint); font-size: var(--fs-1); }
 .ag-focus > button:hover { color: var(--verm); }
 .ag-focus.off > span { color: var(--ink-faint); text-decoration: line-through rgba(120, 90, 50, .4); }
-.ag-in { display: block; width: 100%; min-height: 3.75rem; max-height: 14rem; field-sizing: content; resize: none; padding: .4375rem .5625rem; border: 0; outline: 0; color: var(--ink);
+.ag-in { display: block; box-sizing: border-box; width: 100%; min-height: 3.75rem; max-height: 14rem; field-sizing: content; resize: none; padding: .4375rem .5625rem; border: 0; outline: 0; color: var(--ink);
   font: var(--fs-3)/1.75 var(--f-kai); letter-spacing: .03em; background: rgba(255, 253, 247, .82); box-shadow: inset 0 0 0 1px var(--ws-line-2), inset 0 .0625rem .25rem rgba(80, 50, 20, .08); }
 .ag-in:focus { box-shadow: inset 0 0 0 1px rgba(163, 40, 27, .6), inset 0 .0625rem .25rem rgba(80, 50, 20, .08); }
 .ag-in::placeholder { color: rgba(124, 106, 79, .7); }

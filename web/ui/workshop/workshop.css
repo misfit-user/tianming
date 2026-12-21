@@ -381,6 +381,7 @@ textarea.ws-in.long:focus { box-shadow: inset 0 0 0 1px rgba(163, 40, 27, .5); }
 .ws-g-title > h2 { margin: 0; font: 400 var(--fs-7)/1.15 var(--f-title); letter-spacing: .2em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ws-g-title > p { margin: .25rem 0 0; font-size: var(--fs-2); letter-spacing: .08em; color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ws-g-title > p.sub { font-size: var(--fs-3); color: var(--ink-soft); }
+.ws-g-title > .ws-g-explain { margin-top: .375rem; }
 .ws-g-stats { display: flex; gap: 1.25rem; margin: 0; }
 .ws-g-stats > div { text-align: center; }
 .ws-g-stats dt { font-size: var(--fs-1); letter-spacing: .2em; color: var(--ink-faint); }

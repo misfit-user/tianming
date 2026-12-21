@@ -1,0 +1,166 @@
+// 剧本工坊 · 请国师的话：章里的起手建议、长文的「拟 / 润色」。
+// 这里只拟话、不动稿子：话交国师席，国师在草稿上动手，改动照常成折子给人取舍。
+// 要改的那一条 / 那一段由席上「圈定」随话带去（pin：路径），话里再点一遍名，免得国师认错。
+// 起手建议照稿子说话：缺的劝补（几位没写小传、几支兵马的统领认不出），齐全的劝核（开局那年在不在世、官职对不对）。
+import { pathLabel } from './catalog.js';
+import { linkOf, linkAt, rosterOf } from './links.js';
+import { get } from './path.js';
+
+const isPlain = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
+const str = (v) => (typeof v === 'string' ? v.trim() : '');
+const arr = (v) => (Array.isArray(v) ? v : []);
+const at = (sc, segs) => { try { return get(sc, segs); } catch (_err) { return undefined; } };
+
+// 成段的文字（传记、描述、开场……）：旁边给「拟 / 润色 / 续写」。条文、提示词、触发条件、公式、图形路径不算；
+// openingText 是 opening 的镜像（开场文本镜像），只认 opening
+export const PROSE_KEYS = new Set(['bio', 'desc', 'description', 'background', 'overview', 'opening', 'openingHook', 'appearance', 'innerThought', 'secret',
+  'personalGoal', 'speechStyle', 'diction', 'persona', 'aiPersonaText', 'history', 'strategy', 'longTermStrategy', 'aiStrategy', 'ideology', 'narrative',
+  'narrativeContext', 'content', 'text', 'context', 'historicalContext', 'historicalNote', 'historicalFallNote', 'stateDescription', 'economyDescription',
+  'attitudeDetail', 'valueSystem', 'currentAgenda', 'duties', 'summary', 'detail', 'mainstream']);
+export const isProse = (segs, value) => {
+  const key = Array.isArray(segs) && segs.length ? segs[segs.length - 1] : null;
+  return typeof key === 'string' && PROSE_KEYS.has(key) && (value == null || typeof value === 'string');
+};
+
+const KEEP = '事实、人名、年月一概不改，篇幅大致不变';
+const UNSURE = '拿不准的标待核';
+
+// 开场白：以主角的处境起笔（总览、卷首都用这一句）
+export function openingBrief(sc) {
+  const pi = isPlain(sc && sc.playerInfo) ? sc.playerInfo : {};
+  return '替这一卷拟开场白（写进 opening）：以' + (str(pi.characterName) ? '「' + str(pi.characterName) + '」' : '主角') + '的处境起笔，交代开局时的局势与眼前最急的几件事，'
+    + '三五百字，文白相间，不剧透开局之后的史事。拿不准的史实宁可写虚，不要编造。';
+}
+
+// ---------- 一段长文 ----------
+// 空着：请国师拟；有字：润色、续写。each：{ id, label, text, pin }
+export function proseAsks(sc, segs, value) {
+  if (!isProse(segs, value)) return [];
+  const where = pathLabel(sc, segs);
+  const pin = segs.slice();
+  if (!str(value)) {
+    if (segs.length === 1 && segs[0] === 'opening') return [{ id: 'draft', label: '请国师拟', text: openingBrief(sc), pin }];
+    return [{ id: 'draft', label: '请国师拟', pin,
+      text: '替圈定的这一处拟一段（' + where + '）：照这一条已写的内容、本卷的时代与设定来写，口吻贴合时代，不与本卷别处矛盾；' + UNSURE + '，宁可写虚，不要编造。' }];
+  }
+  return [
+    { id: 'polish', label: '润色', pin, text: '润色圈定的这一段（' + where + '）：文从字顺、贴合时代口吻；' + KEEP + '。' },
+    { id: 'extend', label: '续写', pin, text: '接着圈定的这一段（' + where + '）往下续写一段：承接原文的事与口吻，不重复已写的，不与本卷别处矛盾；原文一字不动，新写的接在末尾。' }
+  ];
+}
+
+// ---------- 起手建议：随章换 ----------
+// each：{ label, text, pin? }；kind: 'explain' 的那一条不拟话，直接请国师讲解（只读）
+export const EXPLAIN = Object.freeze({ kind: 'explain', label: '讲讲这一卷', tip: '只读：请国师把这一卷讲一遍——玩家处境、核心矛盾、关键人物、上手建议' });
+const GAPS = Object.freeze({ label: '看看还缺什么', text: '看看这一卷离「能开局、好玩」还差什么：先查运行所需的缺口，再挑最要紧的几处补上。' });
+
+// 一张表里有几条的某格认不出（关联选择那一套认法，只数运行时凭它去找的几处）
+function flaggedIn(sc, listSegs, key) {
+  const list = at(sc, listSegs);
+  if (!Array.isArray(list)) return 0;
+  const lk = linkOf(listSegs.concat(0, key));
+  if (!lk || lk.multi || !lk.strict) return 0;
+  const roster = rosterOf(sc, lk.kind);
+  let n = 0;
+  list.forEach((it, i) => {
+    if (!isPlain(it) || !str(it[key])) return;
+    const r = linkAt(sc, listSegs.concat(i, key), roster);
+    if (r && r.word) n++;
+  });
+  return n;
+}
+// 官职树上的职位：几个、几个空着、几个任职者认不出
+function officeFacts(sc) {
+  const roster = rosterOf(sc, 'person');
+  const f = { positions: 0, flagged: 0 };
+  const walk = (tree, segs, depth) => {
+    if (depth > 12) return;
+    arr(tree).forEach((d, i) => {
+      if (!isPlain(d)) return;
+      arr(d.positions).forEach((p, j) => {
+        if (!isPlain(p)) return;
+        f.positions++;
+        if (!str(p.holder)) return;
+        const r = linkAt(sc, segs.concat(i, 'positions', j, 'holder'), roster);
+        if (r && r.word) f.flagged++;
+      });
+      walk(d.subs, segs.concat(i, 'subs'), depth + 1);
+    });
+  };
+  walk(sc.officeTree, ['officeTree'], 0);
+  return f;
+}
+const countEvents = (v) => (Array.isArray(v) ? v.length : isPlain(v) ? Object.values(v).reduce((n, b) => n + arr(b).length, 0) : 0);
+const blank = (v) => v == null || (typeof v === 'string' && !v.trim());   // 文字格空着（写成了别的样子的不算空）
+const isEmpty = (v) => v == null || (typeof v === 'string' ? !v.trim() : Array.isArray(v) ? !v.length : isPlain(v) ? !Object.keys(v).length : false);
+
+export function chapterAsks(sc, chapterId) {
+  if (!isPlain(sc)) return [];
+  const out = [];
+  const chars = arr(sc.characters).filter(isPlain);
+  switch (chapterId) {
+    case 'glance':
+      out.push(EXPLAIN, GAPS);
+      break;
+    case 'scenarioOpening': {
+      const op = proseAsks(sc, ['opening'], sc.opening)[0];   // 有字是润色，空着是拟
+      if (op) out.push({ label: op.id === 'draft' ? '拟开场白' : '润色开场白', text: op.text, pin: ['opening'] });
+      if (blank(sc.background)) out.push({ label: '补时代背景', text: proseAsks(sc, ['background'], '')[0].text, pin: ['background'] });
+      if (blank(sc.overview)) out.push({ label: '补剧本概述', text: proseAsks(sc, ['overview'], '')[0].text, pin: ['overview'] });
+      break;
+    }
+    case 'peopleLineages': {
+      const thin = chars.filter((c) => str(c.bio).length < 20).length;
+      if (thin) out.push({ label: '给 ' + thin + ' 位补小传', text: '给小传空着或不足二十字的人物补小传（共 ' + thin + ' 位' + (thin > 10 ? '，这一轮先补最要紧的十位' : '') + '）：按史实写生平、性格与开局时的处境，口吻贴合时代；' + UNSURE + '。' });
+      const bad = flaggedIn(sc, ['characters'], 'faction');
+      if (bad) out.push({ label: '理清 ' + bad + ' 处所属', text: '人物里有 ' + bad + ' 位的所属势力认不出（势力名录里没有这一方，或名与编号不合）：逐一查明，写错的改成势力名录里那一方（名连编号），确是另一方的先在势力里补上。' });
+      if (chars.length < 12) out.push({ label: '添几位要角', text: '照本卷的时代与开局形势，添几位当时举足轻重、名录里还没有的人物：先列名单与理由，再逐个写全（所属势力、官职、小传），所属势力从势力名录里取。' });
+      else out.push({ label: '核生死与官职', text: '核对人物在开局那年是否在世、官职对不对得上（先看主角身边与各方首领），不合的改正，存疑的标待核；收尾时说明依据。' });
+      break;
+    }
+    case 'factionsSociety': {
+      const facs = arr(sc.factions).filter(isPlain);
+      // 开局契约先认 headOfStateIds、leaderCharacterId，写了这两样的不算缺；诸部、诸城一类本就没有一个首领，话里交代留空
+      const own = (f, k) => Object.prototype.hasOwnProperty.call(f, k);
+      const noLead = facs.filter((f) => !own(f, 'headOfStateIds') && !own(f, 'leaderCharacterId') && !str(f.leader)).length + flaggedIn(sc, ['factions'], 'leader');
+      if (!facs.length) out.push({ label: '立几方势力', text: '照本卷的时代与开局形势，立起当时举足轻重的几方势力：每方写名、类型、首领（从人物名录里取，名录没有的先补人物）、都城与简述。' });
+      if (noLead) out.push({ label: '核 ' + noLead + ' 方首领', text: '有 ' + noLead + ' 方势力的首领空着或认不出：逐一查明——史有其人的补上（从人物名录里取，名录没有的先补人物）；本就没有一个首领的（诸部、诸城之类的联合），留空不补，收尾时说明哪几方留空、为何。' });
+      if (facs.length > 1) out.push({ label: '理一理势力关系', text: '检查势力之间的关系与人物所属是否一致，补上缺的势力关系。' });
+      break;
+    }
+    case 'courtInstitutions': {
+      const f = officeFacts(sc);
+      if (!f.positions) out.push({ label: '拟一套官制', text: '照本卷的时代与开局年份，拟一套官职树：中枢、地方、军职各列主要官署与职位，写明职掌；任职者从人物名录里取，名录没有的先空着。' });
+      else {
+        if (f.flagged) out.push({ label: '理清 ' + f.flagged + ' 处任职者', text: '官职树上有 ' + f.flagged + ' 个职位的任职者认不出（名录里没有这人，或编号不合）：逐一查明，改成人物名录里那人（名连编号），确有其人而名录没有的先补人物。' });
+        out.push({ label: '核任职者', text: '核对官职树上开局那年各职位的任职者（先看中枢要职）：任职者不合史实的改正，史有其人而空着的补上，' + UNSURE + '；收尾时说明依据。' });
+      }
+      break;
+    }
+    case 'adminMap':
+      if (isEmpty(sc.adminHierarchy)) out.push({ label: '拟行政区划', text: '照本卷的疆域与开局年份，拟一份行政区划：按势力分树，各级区划写名与治所，归属与开局形势相合。' });
+      else out.push({ label: '核区划归属', text: '核对行政区划在开局那年各归哪一方、名与治所对不对，不合的改正并说明依据，' + UNSURE + '。' });
+      break;
+    case 'economyPopulation':
+      if (['economyConfig', 'fiscalConfig', 'guoku', 'populationConfig'].every((k) => isEmpty(sc[k]))) {
+        out.push({ label: '定钱粮大数', text: '照开局那年的史料，定下国库钱粮、岁入岁出、户口这几项大数，写进钱粮这一章对应的几处；拿不准的取保守之数，标待核。' });
+      } else out.push({ label: '核钱粮大数', text: '核对钱粮这一章的几项大数（国库钱粮、岁入岁出、户口），与开局那年的史料对一对，明显不合的改正并说明依据，' + UNSURE + '。' });
+      break;
+    case 'militaryFrontier': {
+      const troops = arr(at(sc, ['military', 'initialTroops']));
+      const bad = flaggedIn(sc, ['military', 'initialTroops'], 'commander');
+      if (bad) out.push({ label: '认清 ' + bad + ' 支的统领', text: '兵马里有 ' + bad + ' 支的统领认不出（写成了注，或名录里没有这个人）：能落到一个人的，改写成人物名录里那人的名（名录没有就先补人物）；本就不归一人统领的，统领留空，注挪进该支的说明。' });
+      if (!troops.length) out.push({ label: '拟开局兵马', text: '照开局那年的形势，拟各方的主要兵马：每支写所属、驻地、兵种与人数、统领（从人物名录里取）。' });
+      else out.push({ label: '核兵数与驻地', text: '核对各支兵马开局那年的驻地与人数（先看各方主力），明显不合的改正并说明依据，' + UNSURE + '。' });
+      break;
+    }
+    case 'eventsChronicle':
+      if (countEvents(sc.events) < 5) out.push({ label: '添开局事件', text: '照开局那年的形势，拟三到五个开局后一两年内可能发生的事件（史实或剧情），写明触发时机、条件与选项，牵涉的人与势力从名录里取。' });
+      else out.push({ label: '核事件时序', text: '核对史实事件的年月与先后，与开局年份对一对，不合的改正，' + UNSURE + '。' });
+      break;
+    default:
+      break;
+  }
+  if (out.length < 2 && chapterId !== 'glance') out.push(GAPS);
+  return out.filter(Boolean).slice(0, 3);
+}

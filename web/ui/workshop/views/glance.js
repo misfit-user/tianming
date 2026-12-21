@@ -1,7 +1,7 @@
 // 剧本工坊 · 总览：开卷先落在这一页。卷面、下一步、开局要件、主角、运行体检、开场试读。
 // 认主角、算是不是一方之主照运行时的开局契约（适配层 workshop-start.js）；体检是国师内核的 preflight
 // （免模型，只读一份草稿副本，与国师席「体检」同一套）；试读用开局仪典的同一份数据、同一套样子（screens.css 的 .opening）。
-// ctx：{ doc, ui, notice, navigate({chapter,key}), say(text)（交国师席，可空）, play()（试玩，可空）, confirm }
+// ctx：{ doc, ui, notice, navigate({chapter,key}), say(text)（交国师席，可空）, explain()（请国师讲解，可空）, play()（试玩，可空）, confirm }
 import { h, append, replaceChildren as put } from '../../core/dom.js';
 import { juan, zhou } from '../../kit/index.js';
 import { essentials, nextStep, entryFacts, roleKindLabel, protagonistPlan, currentIndex, findPeople, factionOf, hasLeader, PLAYER_ROLES } from '../model/glance.js';
@@ -9,6 +9,7 @@ import { newEntity, entityTitle } from '../model/catalog.js';
 import * as start from '../../adapter/workshop-start.js';
 import * as agent from '../../adapter/workshop-agent.js';
 import { idNames, readable } from '../agent/steps.js';
+import { openingBrief } from '../model/asks.js';
 
 const cnt = (n) => String(n);   // 工坊里的数是数据：一律阿拉伯数字
 const isPlain = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
@@ -38,13 +39,13 @@ export function glanceView(ctx) {
   const items = essentials(sc, entry);
   const facts = entryFacts(sc, entry);
 
-  el.append(head(sc), nextLine(ctx, items, entry), h('div.ws-g-grid', listCard(ctx, items, entry), whoCard(ctx, facts, entry)),
+  el.append(head(ctx, sc), nextLine(ctx, items, entry), h('div.ws-g-grid', listCard(ctx, items, entry), whoCard(ctx, facts, entry)),
     checkCard(ctx), readCard(ctx, entry));
   return { el, where: () => ({ segs: null }) };
 }
 
 // ---------- 卷面 ----------
-function head(sc) {
+function head(ctx, sc) {
   const [title, sub] = splitName(sc.name);
   const seal = [...String(sc.dynasty || sc.name || '卷')][0];
   const evs = Array.isArray(sc.events) ? sc.events.length : isPlain(sc.events) ? Object.values(sc.events).reduce((n, x) => n + arr(x).length, 0) : 0;
@@ -52,7 +53,8 @@ function head(sc) {
   const meta = [sc.dynasty, sc.era].filter((x) => typeof x === 'string' && x.trim()).join(' · ');
   return h('header.ws-g-head',
     h('div.ws-g-seal', seal),
-    h('div.ws-g-title', h('h2', title || '未命名剧本'), sub ? h('p.sub', sub) : null, meta ? h('p.meta', meta) : null),
+    h('div.ws-g-title', h('h2', title || '未命名剧本'), sub ? h('p.sub', sub) : null, meta ? h('p.meta', meta) : null,
+      ctx.explain ? h('button.ws-pb.bare.ws-g-explain', { type: 'button', title: '只读：玩家处境、核心矛盾、关键人物、上手建议，讲在国师席上', onclick: () => ctx.explain() }, '请国师讲讲这一卷') : null),
     h('dl.ws-g-stats', stat('人物', arr(sc.characters).length), stat('势力', arr(sc.factions).length), stat('事件', evs)));
 }
 
@@ -99,7 +101,7 @@ function actionsOf(ctx, it, entry, primary) {
     case 'date': return b(it.ok ? '去改' : '去定', go('scenarioOpening', 'gameSettings' in ctx.doc.scenario ? 'gameSettings' : '#missing'), primary && !it.ok);
     case 'opening': return [
       b(it.ok ? '去改' : '去写', () => writeOpening(ctx), primary && !it.ok),
-      !it.ok && ctx.say ? b('请国师拟', () => ctx.say(openingBrief(ctx.doc.scenario))) : null];
+      !it.ok && ctx.say ? b('请国师拟', () => ctx.say(openingBrief(ctx.doc.scenario), { pin: ['opening'] })) : null];
     case 'atlas': return b(it.ok ? '看舆图' : '去舆图章', go('adminMap', null));
     default: return null;
   }
@@ -125,12 +127,6 @@ function writeOpening(ctx) {
     doc.set(['opening'], '', '补上「开场白」');
   }
   ctx.navigate({ chapter: 'scenarioOpening', key: 'opening' });
-}
-
-function openingBrief(sc) {
-  const pi = isPlain(sc.playerInfo) ? sc.playerInfo : {};
-  return '替这一卷拟开场白（写进 opening）：以' + (pi.characterName ? '「' + pi.characterName + '」' : '主角') + '的处境起笔，交代开局时的局势与眼前最急的几件事，'
-    + '三五百字，文白相间，不剧透开局之后的史事。拿不准的史实宁可写虚，不要编造。';
 }
 
 // ---------- 主角 ----------
@@ -317,7 +313,7 @@ function readCard(ctx, entry) {
   if (!String(o.opening || '').trim()) {
     add(card, h('p.ws-g-note', '还没写开场白。开新局时，玩家头一眼读到的就是它。'),
       h('div.acts', h('button.ws-pb', { type: 'button', onclick: () => writeOpening(ctx) }, '去写'),
-        ctx.say ? h('button.ws-pb.bare', { type: 'button', onclick: () => ctx.say(openingBrief(doc.scenario)) }, '请国师拟') : null));
+        ctx.say ? h('button.ws-pb.bare', { type: 'button', onclick: () => ctx.say(openingBrief(doc.scenario), { pin: ['opening'] }) }, '请国师拟') : null));
     return card;
   }
   add(card, openingBody(o, true), h('div.acts',

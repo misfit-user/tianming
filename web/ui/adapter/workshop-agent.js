@@ -58,7 +58,7 @@ export function saveDevApi({ url, key, model }) {
   let cur = {};
   try { cur = JSON.parse(w.localStorage.getItem('tm_api') || '{}') || {}; } catch (_err) { cur = {}; }
   cur.url = String(url || '').trim();
-  cur.key = String(key || '').trim();
+  if (String(key || '').trim() || !cur.key) cur.key = String(key || '').trim();   // 只换地址、模型时 Key 留空：照用原来的
   if (model) cur.model = String(model).trim();
   w.localStorage.setItem('tm_api', JSON.stringify(cur));
   return apiState();

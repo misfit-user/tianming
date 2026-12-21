@@ -7811,8 +7811,8 @@
     },
     {
       "path": "ui/workshop/views/shell.js",
-      "sha256": "dac10f86361f53a6c70752afd660fe8f6a2881d81431cc2397db8a11d7437d44",
-      "size": 28350
+      "sha256": "614d82e4ff3f9ada8dd39504de34b66f5ed4a4100dd975a156fc535d782cd7d5",
+      "size": 29167
     },
     {
       "path": "ui/workshop/views/tree.js",

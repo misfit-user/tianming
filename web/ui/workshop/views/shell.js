@@ -131,18 +131,33 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     }
     return cnt(chapterKeys(sc, c.id).present.length) + ' 项';
   }
+  // 一章一枚签，重绘只改签上的字与样子，不换签：换了签，刚点过的那一枚底下指针没动，悬停提示又冒出来
+  const railSlips = new Map();
   function renderRail() {
     const sc = session.doc && session.doc.scenario;
-    if (!sc) { rail.replaceChildren(); el.classList.add('no-rail'); return; }
+    if (!sc) { rail.replaceChildren(); railSlips.clear(); el.classList.add('no-rail'); return; }
     el.classList.remove('no-rail');
     const list = [GLANCE].concat(CHAPTERS);
     if (chapterKeys(sc, 'misc').present.length) list.push(MISC);
-    rail.replaceChildren(...list.map((c) => {
+    const slips = list.map((c) => {
       const fill = c.id === 'misc' || c.id === 'glance' ? { missing: [] } : chapterFill(sc, c.id);
-      return h('button.ws-slip' + (c.id === 'glance' ? '.glance' : '') + (session.ui.chapter === c.id ? '.on' : '') + (fill.missing.length ? '.gap' : ''),
-        { type: 'button', title: c.title + (fill.missing.length ? '（规格尚缺 ' + fill.missing.length + ' 项）' : ''), onclick: () => navigate({ chapter: c.id }) },
-        h('b', c.short), h('small', gist(sc, c)));
-    }));
+      let slip = railSlips.get(c.id);
+      if (!slip) {
+        const g = h('small');
+        slip = { b: h('button', { type: 'button', onclick: () => navigate({ chapter: c.id }) }, h('b', c.short), g), g };
+        railSlips.set(c.id, slip);
+      }
+      const { b } = slip;
+      b.className = 'ws-slip' + (c.id === 'glance' ? ' glance' : '') + (session.ui.chapter === c.id ? ' on' : '') + (fill.missing.length ? ' gap' : '');
+      // 悬停提示收编过 title（挪进 data-tiao）的，话没变就不再写回去
+      const tip = c.title + (fill.missing.length ? '（规格尚缺 ' + fill.missing.length + ' 项）' : '');
+      if (b.dataset.tiao === tip) b.removeAttribute('title');
+      else if (b.getAttribute('title') !== tip) b.setAttribute('title', tip);
+      const g = gist(sc, c);
+      if (slip.g.textContent !== g) slip.g.textContent = g;
+      return b;
+    });
+    if (slips.length !== rail.children.length || slips.some((b, i) => rail.children[i] !== b)) rail.replaceChildren(...slips);
   }
 
   // ---------- 主案 ----------

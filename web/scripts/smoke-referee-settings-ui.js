@@ -515,6 +515,198 @@ async function main() {
     assert.equal(ctx.lastCommittedSnapshot.GM._refereeInsights[0].id, k2.insight.id);
   });
 
+  await test('5. 心得双槽首写失败后有界重试与持续失败阻断关窗：瞬时失败自动补写成功，重试仍失败绝不假报关窗成功', async () => {
+    const clone = (v) => JSON.parse(JSON.stringify(v));
+    function makeFailureFixture(mode) {
+      const desktopWrites = [];
+      const canonicalWrites = [];
+      let closeFlushCallback = null;
+      let saveAttempts = 0;
+      let failAlways = mode === 'always';
+      let failCount = mode === 'once' ? 1 : 0;
+      let attemptWaiters = [];
+      const waitForAttempt = (n) => saveAttempts >= n
+        ? Promise.resolve()
+        : new Promise((resolve) => attemptWaiters.push({ n, resolve }));
+      const sessionToken = 'ins-fail-' + mode;
+      const ctx = {
+        console: { log() {}, warn() {}, error() {} },
+        Number, Math, Array, Object, String, RegExp, Date, Error, Promise, Map, Set, WeakMap, JSON, parseInt, parseFloat, isFinite, isNaN,
+        setTimeout, clearTimeout,
+        setInterval() { return 0; }, clearInterval() {},
+        addEventListener() {}, removeEventListener() {},
+        crypto: { randomUUID: () => 'ins-fail-uuid-' + mode },
+        document: { getElementById() { return null; }, addEventListener() {}, body: null },
+        localStorage: { _m: {}, getItem(k) { return this._m[k] ?? null; }, setItem(k, v) { this._m[k] = String(v); }, removeItem(k) { delete this._m[k]; } },
+        deepClone: clone,
+        _tmStripAiKeyInPlace: (v) => v,
+        _tmStripAiKeyView: (v) => v,
+        _tmLiteSafeConf: (v) => v,
+        _tmHasNativeFs: () => true,
+        findScenarioById: () => ({ name: '心得写入故障回归局' }),
+        getTSText: (t) => '第' + t + '回合',
+        escHtml: String,
+        saveP() {},
+        toast() {},
+        generateMemorials() {},
+        TM: {},
+        P: { conf: {}, ai: {}, scenarios: [] },
+        GM: {
+          running: true, turn: 4, sid: 'sc-ins-fail', saveName: '写入故障测试',
+          _campaignId: 'camp-fail', _timelineId: 'tl-fail', treasury: 100, _refereeInsights: []
+        },
+        _tmLoadGen: 5,
+        tianming: {
+          isDesktop: true,
+          getAutoSaveSessionToken: () => sessionToken,
+          async autoSaveJson(jsonStr) {
+            desktopWrites.push(JSON.parse(jsonStr));
+            return { success: true, sessionToken };
+          },
+          onAppCloseFlushRequest(cb) {
+            closeFlushCallback = cb;
+            return () => { closeFlushCallback = null; return true; };
+          }
+        },
+        TM_SaveDB: {
+          async createCanonicalPayload(state, identity) {
+            return { state: clone(state), identity: clone(identity), json: JSON.stringify(state), checksum: 'fail-chk' };
+          },
+          async saveManyAtomic(entries, options) {
+            saveAttempts++;
+            attemptWaiters = attemptWaiters.filter((w) => {
+              if (saveAttempts >= w.n) { w.resolve(); return false; }
+              return true;
+            });
+            assert.equal(options && typeof options.writeGuard === 'function' && options.writeGuard(), true);
+            if (failAlways || saveAttempts <= failCount) {
+              throw new Error('simulated-idb-write-error-' + saveAttempts);
+            }
+            canonicalWrites.push({
+              txId: options.transactionId,
+              ids: entries.map((e) => e.id),
+              states: entries.map((e) => clone(e.gameState))
+            });
+            return true;
+          }
+        }
+      };
+      ctx.window = ctx;
+      ctx.globalThis = ctx;
+      vm.createContext(ctx);
+      for (const rel of ['tm-save-lifecycle.js', 'tm-save-close-flush.js', 'tm-endturn-mode-contract.js', 'tm-referee-prompt.js', 'tm-referee-harness.js', 'tm-player-settings.js']) {
+        vm.runInContext(fs.readFileSync(path.join(WEB, rel), 'utf8'), ctx, { filename: rel });
+      }
+      ctx._prepareGMForSave = (gm, p) => ({ GM: gm, P: p });
+      ctx._tmHasNativeFs = () => true;
+      const i1 = ctx.TM.Referee.Prompt.addInsight(ctx.GM, ctx.P, { name: '故障心得甲', when: '时机甲', body: '内容甲', sources: ['T4:r1'] });
+      const i2 = ctx.TM.Referee.Prompt.addInsight(ctx.GM, ctx.P, { name: '故障心得乙', when: '时机乙', body: '内容乙', sources: ['T4:r2'] });
+      assert.ok(i1.ok && i2.ok);
+      assert.equal(ctx._tmCaptureCommittedWorldSnapshotFromLive('turn-4-base'), true);
+      ctx.GM.treasury = 777; // unrelated live mid-turn draft must never leak
+      return {
+        ctx, i1, i2, desktopWrites, canonicalWrites,
+        getAttempts: () => saveAttempts,
+        waitForAttempt,
+        setFailAlways: (v) => { failAlways = !!v; },
+        closeFlush: () => closeFlushCallback({ reason: 'window-close' })
+      };
+    }
+
+    // 5A: First canonical write throws once; wait for background retry to finish, then close -> both slots succeed!
+    {
+      const f = makeFailureFixture('once');
+      assert.equal(f.ctx._deleteRefereeInsight(f.i1.insight.id).ok, true);
+      for (let spin = 0; f.canonicalWrites.length < 1 && spin < 120; spin++) {
+        await new Promise((r) => setTimeout(r, 15));
+      }
+      assert.equal(f.getAttempts(), 2, 'transient 1st failure automatically retried once and succeeded in background');
+      assert.equal(f.canonicalWrites.length, 1, 'canonical autosave+slot_0 succeeded on retry');
+      const closeRes = await f.closeFlush();
+      assert.equal(closeRes.ok, true, 'close succeeds after retry committed both canonical slots');
+      assert.equal(f.canonicalWrites[0].ids.join(','), 'autosave,slot_0');
+      assert.equal(f.canonicalWrites[0].states[0].GM._refereeInsights.length, 1);
+      assert.equal(f.canonicalWrites[0].states[0].GM._refereeInsights[0].id, f.i2.insight.id);
+      assert.equal(f.canonicalWrites[0].states[0].GM.treasury, 100, 'retry must not sweep live draft treasury=777');
+      assert.equal(f.desktopWrites[f.desktopWrites.length - 1].gameState._refereeInsights.length, 1);
+      assert.equal(f.desktopWrites[f.desktopWrites.length - 1].gameState.treasury, 100);
+    }
+
+    // 5B: First canonical write throws once; close immediately after 1st failure settles (before 100ms retry timer) -> close drives retry cleanly!
+    {
+      const f = makeFailureFixture('once');
+      const attempt1Hit = f.waitForAttempt(1);
+      assert.equal(f.ctx._deleteRefereeInsight(f.i1.insight.id).ok, true);
+      await attempt1Hit;
+      // Let attempt #1 rejection settle through drainInsightsCanonical finally without waiting for the 100ms retry timer
+      for (let i = 0; i < 6; i++) await Promise.resolve();
+      assert.equal(f.getAttempts(), 1, '1st canonical write failed');
+      assert.equal(f.canonicalWrites.length, 0);
+      const closeRes = await f.closeFlush();
+      assert.equal(closeRes.ok, true, 'close handshake immediately retries pending failed request and succeeds');
+      assert.equal(f.getAttempts(), 2);
+      assert.equal(f.canonicalWrites.length, 1);
+      assert.equal(f.canonicalWrites[0].states[0].GM._refereeInsights.length, 1);
+      assert.equal(f.canonicalWrites[0].states[0].GM.treasury, 100);
+    }
+
+    // 5C: Persistent canonical write failure -> background retries stay bounded, desktop mirror may succeed,
+    //     yet close MUST return ok:false (never false success); once storage recovers, next close succeeds!
+    {
+      const f = makeFailureFixture('always');
+      const attempt2Hit = f.waitForAttempt(2);
+      assert.equal(f.ctx._deleteRefereeInsight(f.i1.insight.id).ok, true);
+      await attempt2Hit;
+      await new Promise((r) => setTimeout(r, 160));
+      assert.equal(f.getAttempts(), 2, 'background retries MUST be bounded (no infinite retry loop)');
+      assert.equal(f.canonicalWrites.length, 0, 'no canonical slot write succeeded');
+      // Even if desktop recovery mirror already wrote successfully, close MUST NOT claim success!
+      const desktopTick = await f.ctx._tmRunDesktopAutoSaveTick({ force: true });
+      assert.equal(desktopTick.ok, true);
+      assert.ok(f.desktopWrites.length >= 1, 'desktop recovery mirror updated');
+
+      const closeFail1 = await f.closeFlush();
+      assert.equal(closeFail1.ok, false, 'close MUST NOT report success when canonical insight write failed');
+      assert.equal(closeFail1.code, 'background-save-flush-failed');
+      assert.match(String(closeFail1.reason || ''), /simulated-idb-write-error/);
+      assert.equal(f.getAttempts(), 3, 'close performs at most 1 bounded final recovery attempt');
+      assert.equal(f.canonicalWrites.length, 0);
+
+      // A second close attempt while storage is still broken MUST still fail cleanly
+      const closeFail2 = await f.closeFlush();
+      assert.equal(closeFail2.ok, false, 'repeated close while storage broken still refuses false success');
+      assert.equal(f.getAttempts(), 4);
+
+      // Once storage recovers, closing again commits both canonical slots cleanly without leaking live draft
+      f.setFailAlways(false);
+      const closeRecovered = await f.closeFlush();
+      assert.equal(closeRecovered.ok, true, 'after storage recovers, close commits failed insight edit cleanly');
+      assert.equal(f.canonicalWrites.length, 1);
+      assert.equal(f.canonicalWrites[0].ids.join(','), 'autosave,slot_0');
+      assert.equal(f.canonicalWrites[0].states[0].GM._refereeInsights.length, 1);
+      assert.equal(f.canonicalWrites[0].states[0].GM._refereeInsights[0].id, f.i2.insight.id);
+      assert.equal(f.canonicalWrites[0].states[0].GM.treasury, 100, 'recovered close write must not leak live draft treasury=777');
+    }
+
+    // 5D: Stale failure from a previous world (after load/turn change) MUST NOT block closing the new world
+    {
+      const f = makeFailureFixture('always');
+      const attempt2Hit = f.waitForAttempt(2);
+      assert.equal(f.ctx._deleteRefereeInsight(f.i1.insight.id).ok, true);
+      await attempt2Hit;
+      for (let i = 0; i < 6; i++) await Promise.resolve();
+      assert.equal(f.getAttempts(), 2);
+      // Advance to a new loaded world / turn and commit its snapshot
+      f.ctx._tmLoadGen++;
+      f.ctx.GM.turn = 5;
+      f.ctx.GM.treasury = 250;
+      assert.equal(f.ctx._tmCaptureCommittedWorldSnapshotFromLive('turn-5-loaded'), true);
+      const closeNewWorld = await f.closeFlush();
+      assert.equal(closeNewWorld.ok, true, 'stale insight failure from previous world must not block closing the new world');
+      assert.equal(f.getAttempts(), 2, 'stale failed request must not write to the new world');
+    }
+  });
+
   await test('2. 新界面典章设置：玩法页展示新裁判开关、上限与本局心得列表，点击删除与清空即时同步', async () => {
     const { ctx } = bootLegacyRuntime();
     const a1 = ctx.TM.Referee.Prompt.addInsight(ctx.GM, ctx.P, {

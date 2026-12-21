@@ -6321,8 +6321,8 @@
     },
     {
       "path": "tm-save-close-flush.js",
-      "sha256": "e3f92867cb087f3c74622c8f3dbf46d651f28681aa1ed79880d39b7e1186a997",
-      "size": 17285
+      "sha256": "31f3ee2729e471fbcd656b84266def8eb3a6b8d2ae6c76f5ed363e1ff65c15ad",
+      "size": 21431
     },
     {
       "path": "tm-save-lifecycle.js",
@@ -6436,7 +6436,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "4ba533b4ca580224805d9f09ba1cf9474fc3ee1c48e12b1464591005cdac23b1",
+      "sha256": "424e1fa3abf295ae3542bc157183ca5443f352e7ccfc2e2fd9e6a53f2759165d",
       "size": 182995
     },
     {

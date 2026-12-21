@@ -261,7 +261,7 @@ const TOGGLES = [
     ['talentCohortEnabled', '人才范式渗透', false]
   ]]
 ];
-// 即时时钟自动暂停开关（全剧本统一三档时速 + 三十日统一月结）
+// 即时时钟自动暂停开关（全剧本统一五档时速 + 三十日统一月结）
 const CLOCK_TOGGLES = ['即时时钟', [
   ['clock:monthly', '月结完成自动停钟（每满三十日结算后暂停）', 'monthly'],
   ['clock:battle', '行军遇敌自动停钟', 'battle'],

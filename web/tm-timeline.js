@@ -64,6 +64,8 @@
     }
   }
 
+  // 读档或重新挂入世界时只校正一次，兼容未排序的历史队列。
+  var _orderedTimelines = new WeakSet();
   function ensure(G) {
     G = _gm(G);
     if (!G) return null;
@@ -83,19 +85,42 @@
       if (!Array.isArray(tl.history)) tl.history = []; // arch-ok TM.Timeline normalizes GM.timeline schema
       if (!Array.isArray(tl.pendingReview)) tl.pendingReview = []; // arch-ok TM.Timeline normalizes GM.timeline schema
     }
+    if (!_orderedTimelines.has(G.timeline)) {
+      G.timeline.entries.sort(_compareEntries);
+      _orderedTimelines.add(G.timeline);
+    }
     return G.timeline;
   }
 
-  function _sortEntries(entries) {
-    entries.sort(function (a, b) {
-      var da = Number(a && a.day) || 0;
-      var db = Number(b && b.day) || 0;
-      if (da !== db) return da - db;
-      var sa = Number(a && a.seq) || 0;
-      var sb = Number(b && b.seq) || 0;
-      if (sa !== sb) return sa - sb;
-      return String((a && a.id) || '').localeCompare(String((b && b.id) || ''));
-    });
+  // 日内排期用 0..11（子至亥）。旧的整日条目仍在日界处理。
+  function _slot(entry) {
+    return entry && Number.isInteger(entry.shichen) && entry.shichen >= 0 && entry.shichen < 12 ? entry.shichen : 0;
+  }
+
+  function _compareEntries(a, b) {
+    var da = Number(a && a.day) || 0;
+    var db = Number(b && b.day) || 0;
+    if (da !== db) return da - db;
+    if (_slot(a) !== _slot(b)) return _slot(a) - _slot(b);
+    var sa = Number(a && a.seq) || 0;
+    var sb = Number(b && b.seq) || 0;
+    if (sa !== sb) return sa - sb;
+    return String((a && a.id) || '').localeCompare(String((b && b.id) || ''));
+  }
+
+  // 收件时常成批排出同一时辰的答复。按序追加，插队只二分定位一次。
+  function _insertEntry(entries, entry) {
+    var lo = 0, hi = entries.length;
+    if (!hi || _compareEntries(entries[hi - 1], entry) <= 0) {
+      entries.push(entry);
+      return;
+    }
+    while (lo < hi) {
+      var mid = Math.floor((lo + hi) / 2);
+      if (_compareEntries(entries[mid], entry) <= 0) lo = mid + 1;
+      else hi = mid;
+    }
+    entries.splice(lo, 0, entry);
   }
 
   function _pushBounded(arr, item, limit) {
@@ -505,6 +530,12 @@
       if (targetDay < earliest) targetDay = earliest;
     }
 
+    if (spec.shichen !== undefined) {
+      if (minTravel > 0 && targetDay === curDay + Math.ceil(minTravel) && spec.shichen < _slot(G.clock)) targetDay++;
+      if (_slot(spec) !== spec.shichen) return { ok: false, reason: 'invalid-shichen' };
+      if (targetDay === curDay && spec.shichen <= _slot(G.clock)) return { ok: false, reason: 'elapsed-shichen' };
+    }
+
     tl.seq += 1; // arch-ok TM.Timeline advances monotonic entry sequence
     var id = requestedId || ('tl-' + tl.seq);
     for (var i = 0; i < tl.entries.length; i++) {
@@ -547,8 +578,8 @@
       if (!tl.caseReviewOnce || typeof tl.caseReviewOnce !== 'object' || Array.isArray(tl.caseReviewOnce)) tl.caseReviewOnce = {};
       tl.caseReviewOnce[id] = { day: entry.day, matterId: entry.source.matterId, signature: caseEvidence };
     }
-    tl.entries.push(entry);
-    _sortEntries(tl.entries);
+    if (spec.shichen !== undefined) entry.shichen = spec.shichen;
+    _insertEntry(tl.entries, entry);
     _emit('timeline:scheduled', { entry: _clone(entry) });
     return { ok: true, id: entry.id, entry: caseEvidence !== null ? _clone(entry) : entry };
   }
@@ -570,23 +601,33 @@
     if (idx < 0) return { ok: false, reason: 'not-pending' };
     var entry = tl.entries[idx];
     var curDay = _nowDay(G);
-    if (patch.day !== undefined) {
-      var nextDay = Math.floor(Number(patch.day));
+    if (patch.day !== undefined || patch.shichen !== undefined) {
+      var nextDay = patch.day === undefined ? entry.day : Math.floor(Number(patch.day));
       if (!isFinite(nextDay) || nextDay < curDay) nextDay = curDay;
       var minTravel = Number(patch.minTravelDays);
       if (isFinite(minTravel) && minTravel > 0) {
         var earliest = curDay + Math.ceil(minTravel);
         if (nextDay < earliest) nextDay = earliest;
       }
+      var slot = patch.shichen === undefined ? entry.shichen : patch.shichen;
+      if (slot !== undefined) {
+        if (!Number.isInteger(slot) || slot < 0 || slot >= 12) return { ok: false, reason: 'invalid-shichen' };
+        if (minTravel > 0 && nextDay === curDay + Math.ceil(minTravel) && slot < _slot(G.clock)) nextDay++;
+        if (nextDay === curDay && slot <= _slot(G.clock)) return { ok: false, reason: 'elapsed-shichen' };
+        entry.shichen = slot;
+      }
       entry.day = nextDay;
     }
     if (patch.title !== undefined) entry.title = _clip(patch.title, 80);
     if (patch.summary !== undefined) entry.summary = _clip(patch.summary, 300);
     if (Array.isArray(patch.basis)) entry.basis = _clone(patch.basis);
-    if (patch.payload !== undefined) entry.payload = patch.payload != null ? _clone(patch.payload) : null;
+    if (patch.payload !== undefined) {
+      entry.payload = patch.payload != null ? _clone(patch.payload) : null;
+      delete entry.awaitingDecision;
+    }
     if (patch.visibility === 'public' || patch.visibility === 'hidden') entry.visibility = patch.visibility;
     if (typeof patch.autoPause === 'boolean') entry.autoPause = patch.autoPause;
-    _sortEntries(tl.entries);
+    tl.entries.sort(_compareEntries);
     return { ok: true, entry: entry };
   }
 
@@ -675,22 +716,37 @@
     var day = isFinite(Number(toDay)) ? Math.floor(Number(toDay)) : _nowDay(G);
     if (!tl.entries.length) return empty;
 
-    _sortEntries(tl.entries);
+    // 只看已排序队首，空闲时辰不扫描或排序整份时间线。
+    var slot = opts.shichen;
+    if (slot !== undefined && _slot(opts) !== slot) return empty;
+    if (slot === undefined && G.clock && G.clock.enabled && day === _nowDay(G)) slot = _slot(G.clock);
+    var timed = Number.isInteger(slot) && slot >= 0 && slot < 12;
+    if (timed && tl.entries[0] && tl.entries[0].day > day) return empty;
+    if (!timed) tl.entries.sort(_compareEntries);
     var dueEntries = [];
     var remaining = [];
     for (var i = 0; i < tl.entries.length; i++) {
       var e = tl.entries[i];
       if (!e || e.status !== 'pending') continue;
-      if ((Number(e.day) || 0) <= day) dueEntries.push(e);
+      var when = Number(e.day) || 0;
+      // 日内只收显式标时辰的项。旧版当日整日项仍在下一次日拍处理。
+      var atTime = !timed || ((slot === 0 || e.shichen !== undefined) && _slot(e) <= slot);
+      if (when < day || (when === day && atTime)) dueEntries.push(e);
       else remaining.push(e);
     }
     if (!dueEntries.length) return empty;
     tl.entries = remaining; // arch-ok TM.Timeline dequeues due entries atomically
 
+    // 同一时辰的到达先于兑现，使新来件能改变后续动作的依据。旧日序调用保留原顺序。
+    if (timed) dueEntries.sort(function (a, b) {
+      return a.day - b.day || _slot(a) - _slot(b) ||
+        Number(b.kind === 'arrival') - Number(a.kind === 'arrival') || a.seq - b.seq;
+    });
     var out = { dueCount: dueEntries.length, executed: [], arrivals: [], deadlines: [], invalidated: [] };
 
     for (var j = 0; j < dueEntries.length; j++) {
       var entry = dueEntries[j];
+      if (timed) entry.resolvedShichen = slot;
       var isCaseReview = _reservedReviewId(entry.id);
       var basisRes;
       if (isCaseReview) {
@@ -709,6 +765,7 @@
         }
       } else {
         basisRes = checkBasis(G, entry.basis);
+        if (basisRes.ok && entry.awaitingDecision) basisRes = { ok: false, reason: '原定答复未收到，须重新办理' };
       }
 
       if (!basisRes.ok) {
@@ -909,7 +966,7 @@
     if (pending.length) {
       lines.push('【已排未兑现的后续事项（未到日者可留、可改、可撤；已兑现者不再改动）】');
       pending.slice(0, PROMPT_CAP).forEach(function (e) {
-        lines.push('  [' + e.id + ' · 第 ' + e.day + ' 日 · ' + e.kind + '] ' + e.title +
+        lines.push('  [' + e.id + ' · 第 ' + e.day + ' 日' + (e.shichen === undefined ? '' : '子丑寅卯辰巳午未申酉戌亥'[_slot(e)] + '时') + ' · ' + e.kind + '] ' + e.title +
         (_reservedReviewId(e.id) ? '（只候复核，不可改判或撤销）' : '') +
           (e.summary && e.summary !== e.title ? '：' + e.summary : ''));
       });
@@ -978,13 +1035,18 @@
 
       if (act === 'reschedule' || act === 'update') {
         // 先算实际兑现日再验排演期；因路程顺延也不可越过上限。
+        var prior = G.timeline.entries[_findPendingIndex(G.timeline, d.id)];
+        var requestedSlot = d.shichen === undefined && prior ? prior.shichen : d.shichen;
+        if (!isFinite(targetDay) && d.shichen !== undefined && prior) targetDay = prior.day;
         var rescheduledDay = isFinite(targetDay) ? Math.max(targetDay, curDay + Math.ceil(minTravel)) : NaN;
+        if (minTravel > 0 && rescheduledDay === curDay + Math.ceil(minTravel) && requestedSlot < _slot(G.clock)) rescheduledDay++;
         if (isFinite(rescheduledDay) && rescheduledDay > curDay + horizon) {
           out.rejected.push({ index: i, action: 'reschedule', id: d.id || '', reason: '改判日期超出排演期上限（至多 ' + horizon + ' 日），留待下次推演' });
           continue;
         }
         var patch = {};
         if (isFinite(rescheduledDay)) patch.day = rescheduledDay;
+        if (d.shichen !== undefined) patch.shichen = d.shichen;
         if (d.title !== undefined) patch.title = d.title;
         if (d.summary !== undefined) patch.summary = d.summary;
         if (Array.isArray(d.basis)) patch.basis = d.basis;
@@ -1006,7 +1068,8 @@
         continue;
       }
       var effDay = targetDay;
-      if (minTravel > 0 && effDay < curDay + minTravel) effDay = curDay + minTravel;
+      if (minTravel > 0) effDay = Math.max(effDay, curDay + Math.ceil(minTravel));
+      if (minTravel > 0 && effDay === curDay + Math.ceil(minTravel) && d.shichen < _slot(G.clock)) effDay++;
       if (effDay > curDay + horizon) {
         out.rejected.push({ index: i, action: 'schedule', title: d.title || '', day: effDay, reason: '超出排演期上限（至多 ' + horizon + ' 日），留待下次推演' });
         continue;
@@ -1014,6 +1077,7 @@
       var sRes = schedule(G, {
         id: d.id,
         day: effDay,
+        shichen: d.shichen,
         minTravelDays: minTravel,
         kind: d.kind || 'due',
         title: d.title || d.summary || '推演排期',

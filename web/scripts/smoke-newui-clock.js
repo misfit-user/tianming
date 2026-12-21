@@ -66,7 +66,7 @@ globalThis.document = { createElement: (tag) => new FakeEl(tag), getElementById:
   try {
     fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
     // 照仓里的相对位置摆（hant.js 引 ../../vendor/opencc/s2t.js）
-    for (const f of ['ui/core/dom.js', 'ui/core/numerals.js', 'ui/core/hant.js', 'ui/kit/components/clock.js', 'vendor/opencc/s2t.js']) {
+    for (const f of ['ui/adapter/clock.js', 'ui/core/dom.js', 'ui/core/numerals.js', 'ui/core/hant.js', 'ui/kit/components/clock.js', 'vendor/opencc/s2t.js']) {
       fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
       fs.copyFileSync(path.join(WEB, f), path.join(dir, f));
     }
@@ -130,26 +130,26 @@ globalThis.document = { createElement: (tag) => new FakeEl(tag), getElementById:
     const keys = speed.children;
     const go = clk.find((n) => n.has('tuiyan'))[0];
     check(speed.attrs.role === 'radiogroup' && speed.attrs['aria-label'] === '时速', '调速是一组单选，名「时速」');
-    check(keys.length === 4 && keys.map((k) => k.textContent).join('') === '停一二三', '四钮：停一二三');
-    check(keys.every((k) => k.attrs.role === 'radio') && keys.map((k) => k.attrs['aria-label']).join('|') === '暂停|一速|二速|三速', '每钮是单选、有读屏名：' + keys.map((k) => k.attrs['aria-label']).join('|'));
+    check(keys.length === 6 && keys.map((k) => k.textContent).join('') === '停一二三四五', '六钮：停一二三四五');
+    check(keys.every((k) => k.attrs.role === 'radio') && keys.map((k) => k.attrs['aria-label']).join('|') === '暂停|一速|二速|三速|四速|五速', '每钮是单选、有读屏名：' + keys.map((k) => k.attrs['aria-label']).join('|'));
 
     clk.update({ era: '天启七年', year: 1627, month: 8, day: 1 });
     check(clk.find((n) => n.tag === 'b')[0].textContent === '天启七年', '年号写在日期里');
     check(clk.find((n) => n.has('date'))[0].children[1].textContent === '丁卯 · 秋 · 八月初一', '日期小字：' + clk.find((n) => n.has('date'))[0].children[1].textContent);
-    check(keys.every((k) => k.disabled === true && !k.has('on') && !k.has('lit') && k.attrs['aria-checked'] === 'false'), '回合制：四钮全禁用、无选中、无亮');
+    check(keys.every((k) => k.disabled === true && !k.has('on') && !k.has('lit') && k.attrs['aria-checked'] === 'false'), '回合制：六钮全禁用、无选中、无亮');
     check(speed.dataset.tiaoTitle === '时速' && /回合/.test(speed.dataset.tiao), '回合制：说明挂在整组上：' + speed.dataset.tiao);
     check(go.textContent === '推演' && go.disabled === false, '推演键：平时写「推演」、可按');
     check(go.vars['--n'] === '2', '推演键写下字数 --n=2（舆图为家时它是竖排的大朱印，样式按字数缩字）：' + go.vars['--n']);
 
     clk.update({ era: '天启七年', year: 1627, month: 8, day: 1, speedEnabled: true, speed: 2 });
-    check(keys.every((k) => k.disabled === false), '即时制：四钮可按');
+    check(keys.every((k) => k.disabled === false), '即时制：六钮可按');
     check(keys.filter((k) => k.has('lit')).map((k) => k.dataset.v).join('') === '12', '二速：一、二两道竖条亮（亮到几道是几速）：' + keys.filter((k) => k.has('lit')).map((k) => k.dataset.v).join(''));
     check(keys.filter((k) => k.has('on')).map((k) => k.dataset.v).join('') === '2' && keys.filter((k) => k.attrs['aria-checked'] === 'true').map((k) => k.dataset.v).join('') === '2', '二速：只有二是选中');
     check(speed.dataset.tiao === '', '即时制：回合制的说明撤去');
     clk.update({ era: '天启七年', year: 1627, month: 8, day: 1, speedEnabled: true, speed: 0 });
     check(keys[0].has('on') && keys[0].attrs['aria-checked'] === 'true' && keys.every((k) => !k.has('lit')), '暂停：「停」选中，竖条全不亮');
     clk.update({ era: '天启七年', year: 1627, month: 8, day: 1, speedEnabled: true, speed: 3 });
-    check(keys.filter((k) => k.has('lit')).map((k) => k.dataset.v).join('') === '123' && !keys[0].has('on'), '三速：三道全亮、「停」不选中');
+    check(keys.filter((k) => k.has('lit')).map((k) => k.dataset.v).join('') === '123' && !keys[0].has('on'), '三速：前三道亮、「停」不选中');
 
     clk.update({ era: '天启七年', year: 1627, month: 8, day: 1, settling: true });
     check(go.disabled === true && go.textContent === '推演中', '推演中：键禁用、写「推演中」');
@@ -159,11 +159,49 @@ globalThis.document = { createElement: (tag) => new FakeEl(tag), getElementById:
     check(go.vars['--n'] === '2', '换了两个字的键面：--n 跟着回到 2：' + go.vars['--n']);
 
     go.click();
+    clk.update({ speedEnabled: true, speed: 5, shichenName: '子时' });
+    check(keys[5].has('on') && keys.filter(k => k.has('lit')).length === 5, '五速亮五道');
+    check(col(clk, 'q-shichen').textContent === '子时', '钟面显示时辰');
+    clk.updateHour('巳时');
+    li.updateHour('巳时');
+    check(col(clk, 'q-shichen').textContent === '巳时' && c.gz.textContent.endsWith('巳時'), '钟面与历牌同步更新时辰');
+    keys[4].click();
+    keys[5].click();
     keys[2].click();
     keys[0].click();
-    check(calls.settle === 1 && calls.speed.join(',') === '2,0', '推演键触发 onSettle，调速钮触发 onSpeed(档)：' + calls.settle + '／' + calls.speed.join(','));
+    check(calls.settle === 1 && calls.speed.join(',') === '4,5,2,0', '推演键触发 onSettle，调速钮触发 onSpeed(档)：' + calls.settle + '／' + calls.speed.join(','));
     clk.update();
     check(true, 'clock.update() 不带参也不抛');
+
+    // 新界面的旧事件层不进展卷栈，各自释放锁，不能关掉一层就恢复时钟。
+    const vm = require('node:vm');
+    let overlays = 0, notify;
+    const root = { querySelector() { return overlays ? {} : null; } };
+    const w = { GM: { turn: 1 }, P: { conf: {} }, document: { getElementById: () => root },
+      MutationObserver: class { constructor(f) { notify = f; } observe(host) { check(host === root, '只观察新界面根节点'); } },
+      setTimeout() { return 1; }, clearTimeout() {} };
+    w.window = w;
+    globalThis.window = w;
+    vm.runInNewContext(fs.readFileSync(path.join(WEB, 'tm-clock.js'), 'utf8'), w);
+    const a = await import(pathToFileURL(path.join(dir, 'ui/adapter/clock.js')).href);
+    a.installClockBridge({ emit() {}, on() {} });
+    a.setSpeed(4);
+    overlays = 2; notify();
+    check(a.state().paused, '历史事件暂停');
+    overlays = 1; notify();
+    check(a.state().paused, '第二层收起仍暂停');
+    overlays = 0; notify();
+    check(a.state().speed === 4, '全部收起恢复原速');
+    overlays = 1; notify(); a.pause('manual');
+    overlays = 0; notify();
+    check(a.state().paused, '手动暂停不重开');
+    a.setSpeed(2); a.suspendForModal('juan'); overlays = 1; notify(); a.resumeFromModal('juan');
+    check(a.state().paused, '展卷与旧事件叠加，事件还在不能恢复');
+    overlays = 0; notify();
+    check(a.state().speed === 2, '最后一个锁释放恢复二速');
+    w.TM.Clock.setAutoPause({ modal: false }, w.GM);
+    overlays = 1; notify();
+    check(a.state().speed === 2, '关闭弹窗暂停时尊重原设置');
 
     console.log(`[smoke-newui-clock] PASS ${passed} 项`);
   } finally {

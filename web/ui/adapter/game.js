@@ -164,6 +164,7 @@ async function newGame(sid, { difficulty, useMap = true, gameMode = 'yanyi', ref
 // 过回合（推演）。court：推演后是否召集朝会（老界面在此弹「召集朝会／静候有司」）
 async function advance({ court = false } = {}) {
   await boot();
+  if (w.GM?._clockMonthlyBusy) throw new Error('正在月结，请稍候');
   const g = w.GM;
   if (!g || !g.running) throw new Error('尚未开局');
   if (rehearse()?.partition()) throw new Error('此卷是隔离的离线预演，请使用裁判预演入口。');
@@ -206,6 +207,7 @@ async function advance({ court = false } = {}) {
 // 离局回启幕：走内核 backToLaunch（作废未完的开局、收拾运行壳），发 game:left 由应用壳切回启幕
 async function leave() {
   await boot();
+  if (w.GM?._clockMonthlyBusy) throw new Error('正在月结，请稍候');
   if (w.GM && w.GM.busy) throw new Error('推演进行中，不能离开');
   clock.pause('leave');
   if (typeof w.backToLaunch !== 'function') throw new Error('内核缺 backToLaunch');
@@ -483,6 +485,7 @@ const saves = {
   // 封存：给了槽就存那一槽（重新封缄）；不给就取最早的空手存槽，满了覆盖最旧的手存
   async save(name, { slot } = {}) {
     await boot();
+    if (w.GM?._clockMonthlyBusy) throw new Error('正在月结，请稍候');
     const sm = w.SaveManager;
     if (!sm || typeof sm.saveToSlot !== 'function') throw new Error('内核缺 SaveManager');
     let target = slot;
@@ -498,6 +501,7 @@ const saves = {
   },
   async load(key, archiveView) {
     await boot();
+    if (w.GM?._clockMonthlyBusy) throw new Error('正在月结，请稍候');
     // 这些入口都已等待各自的 fullLoadGame。不能再借用其他开局或读档的 game:entered 事件。
     if (w.GM && (w.GM._endTurnBusy || w.GM._endTurnCommitPending)) throw new Error('回合尚未提交，请稍候再读档');
     const view = rehearse()?.partition?.() ? archiveView : null;

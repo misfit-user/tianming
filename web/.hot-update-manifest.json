@@ -2,7 +2,7 @@
   "type": "tianming-hot-update",
   "version": "1.3.5.3",
   "entry": "index.html",
-  "generatedAt": "2026-12-20T15:51:32.844Z",
+  "generatedAt": "2026-12-21T06:33:16.564Z",
   "files": [
     {
       "path": "ARCHITECTURE.md",
@@ -4441,8 +4441,8 @@
     },
     {
       "path": "tm-clock.js",
-      "sha256": "ac383a1c49aaaac991ab46141124b488204da46237c652ed6efee5c5e4f625e6",
-      "size": 42051
+      "sha256": "09e898a9ec6dc967a8e8f6df15574f11e5b753b23eb04f58e9968ffa217a7319",
+      "size": 50181
     },
     {
       "path": "tm-coastal-raid.js",
@@ -4746,8 +4746,8 @@
     },
     {
       "path": "tm-endturn-prompt.js",
-      "sha256": "1dbdce2f23c5e5217b5cde7b348248af4c6512d74c4244250cd3252b356093e4",
-      "size": 375307
+      "sha256": "75a2ef28fabd14c6076834bda7b6281cb3f2b23d1a2f87f65d8526a2ea52454b",
+      "size": 375483
     },
     {
       "path": "tm-endturn-province.js",
@@ -4801,8 +4801,8 @@
     },
     {
       "path": "tm-endturn-systems.js",
-      "sha256": "3ab965ac646d8cf6fcc448d714f1030deaf9dee68e9426392445dbbdaf89daec",
-      "size": 45144
+      "sha256": "2fdec6da105e30f856b67af364c1043070b339f3310b7e3142cbcc5496da7251",
+      "size": 45772
     },
     {
       "path": "tm-endturn-timing-ledger.js",
@@ -6321,8 +6321,8 @@
     },
     {
       "path": "tm-save-lifecycle.js",
-      "sha256": "d5b3238e28e6208cd90edc14734abe9044a5705479b6c184d3bbbd0e94aab9a0",
-      "size": 176595
+      "sha256": "4f5e54dcfdf5875e02b2c00c94194239db76a41ce5328dc51555ff826d6f23f7",
+      "size": 176982
     },
     {
       "path": "tm-save-manager.js",
@@ -6431,7 +6431,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "e6b0a3ca678af34f3ffd66587a198f6c6d09ff681689259dbc3c945e03ab1610",
+      "sha256": "e25217645ce3ab4039afcbb6924daf1bc5382a084ba1e0a9a1e6b1827a60a5da",
       "size": 182831
     },
     {
@@ -6526,8 +6526,8 @@
     },
     {
       "path": "tm-timeline.js",
-      "sha256": "5e333307467b83d2e9cb8c3cc24771f287d764724329364a75dcd9a9c00846e8",
-      "size": 48920
+      "sha256": "67488a9dc516258dea4091c93b46f58b53cedc669897aba908c6aa7259d6c9b7",
+      "size": 52778
     },
     {
       "path": "tm-tinyi-v3-edict-personnel.js",
@@ -6736,12 +6736,12 @@
     },
     {
       "path": "ui/adapter/clock.js",
-      "sha256": "785b621d0a15296c5eb6984db0d122c103bd493872d518e9a2bf2fa973cb4b37",
-      "size": 5422
+      "sha256": "c411005a18f731f11f9189a28768908bc2453ee9d8158a746dff56af9cdb3f76",
+      "size": 6065
     },
     {
       "path": "ui/adapter/config.js",
-      "sha256": "f1415b000e52432a0b94e966e078cdbad39039b99c6b6984d8dd93c4bc6e88ef",
+      "sha256": "b72a13dcebc49a5a57fd8633f7e6e8affdb333c9af22981cf73043227befcecf",
       "size": 23574
     },
     {
@@ -6781,8 +6781,8 @@
     },
     {
       "path": "ui/adapter/game.js",
-      "sha256": "4bab13c2be2c0a9db0d931afa05aab041e2d6636a78a51fe4227958ab9fdba42",
-      "size": 43415
+      "sha256": "2b151928222a9de613b44deece41c5ac6b96d98014924a1fb72dc5becef866ce",
+      "size": 43723
     },
     {
       "path": "ui/adapter/gongwei.js",
@@ -6841,8 +6841,8 @@
     },
     {
       "path": "ui/adapter/select.js",
-      "sha256": "d5618d77e6fdc747a4ea97f5d44566df53a1fea71aecd864f77949fc4320262e",
-      "size": 64659
+      "sha256": "55efac8921c0a22062a7d2164124a2e124b9a871f8ae3d6d217bf9b76b94cef9",
+      "size": 64684
     },
     {
       "path": "ui/adapter/social.js",
@@ -7016,8 +7016,8 @@
     },
     {
       "path": "ui/kit/components/clock.js",
-      "sha256": "8926dca2bce8ec0d85928a71aba497abc1e1abaa176fc92c46d05652ab23ae9d",
-      "size": 4638
+      "sha256": "c2ba5af8af5119f7eff9ca735e53abd32c9b7efe179adc5072af063d9e152b66",
+      "size": 4697
     },
     {
       "path": "ui/kit/components/controls.js",
@@ -7076,8 +7076,8 @@
     },
     {
       "path": "ui/kit/qi.css",
-      "sha256": "441513fc19915059144805434a310463030453ca0df19a36f913a3f6abab04af",
-      "size": 33447
+      "sha256": "46e864e4c6ce136c0fa7fd1fac23576b8d257ec620e8d0b2330c1813bee6596d",
+      "size": 33703
     },
     {
       "path": "ui/kit/readout.css",
@@ -7086,8 +7086,8 @@
     },
     {
       "path": "ui/kit/tokens.css",
-      "sha256": "125f1e4e70ea3e74519e4452aae78e204d3c395ebbe656c2fb6a96ffa3108abb",
-      "size": 6170
+      "sha256": "a3eab752c6def78ed0a8363c465d73b83e8ac29e789b97954d337bd121175ad9",
+      "size": 6168
     },
     {
       "path": "ui/kit/zhangbu.css",
@@ -7326,8 +7326,8 @@
     },
     {
       "path": "ui/screens/desk.js",
-      "sha256": "11454fc3bf6a829c62a63a550a40471eb135bd032001238eb7af4261b356601e",
-      "size": 132105
+      "sha256": "ef55628bec457133f53cc03bd002d462a51779de05787029c0acfde5b873da53",
+      "size": 133716
     },
     {
       "path": "ui/screens/docket.css",
@@ -7611,8 +7611,8 @@
     },
     {
       "path": "ui/screens/world.css",
-      "sha256": "d47505cea4f047d269f150e2d24c1c9a0cae2dd87e715fe00c7efde94259a586",
-      "size": 24653
+      "sha256": "388b8b632f04fbd5904af6cbed629d80b5481efec54e084b15fce1d46a6234f9",
+      "size": 25051
     },
     {
       "path": "ui/screens/xunren.js",

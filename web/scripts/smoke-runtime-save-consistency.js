@@ -179,6 +179,20 @@ ok(!/tianming\.autoSave\(/.test(savePSrc + '\n' + saveAndBackSrc), 'saveP / 编�
 }
 
 async function runDynamicLeaseSmokes() {
+  {
+    const ctx = vm.createContext({ GM: { _clockMonthlyBusy: true }, P: {}, window: {} });
+    vm.runInContext([builderSrc, ...['fullLoadGame', 'isWorldTransactionActive', '_tmAwaitLoadBarrier'].map(
+      name => sliceFn(lifecycle, 'function ' + name + '(')
+    )].join('\n'), ctx);
+    const assert = require('node:assert/strict');
+    assert.equal(ctx.isWorldTransactionActive(), true);
+    assert.throws(() => ctx._buildSaveState({format:'idb'}), /月结/);
+    await assert.rejects(ctx.fullLoadGame({}), /月结/);
+    await assert.rejects(ctx._tmAwaitLoadBarrier(), /月结/);
+    delete ctx.GM._clockMonthlyBusy;
+    assert.equal(ctx.isWorldTransactionActive(), false);
+    ok(await ctx._tmAwaitLoadBarrier(), '跨帧月结期间阻止快照、读档和后台存储，完成后恢复');
+  }
   console.log('=== 4. dynamic write lease regressions ===');
   {
     let releaseBarrier;

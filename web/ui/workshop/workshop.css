@@ -174,6 +174,30 @@
 /* 有定数的：下拉选 */
 select.ws-sel { width: auto; min-width: 9rem; max-width: 100%; cursor: pointer; border-bottom-color: var(--ws-line-2); font: var(--fs-3)/1.5 var(--f-kai); }
 .ws-in.warn { border-bottom-color: var(--verm); }
+/* 关联：像落笔处的一格，点开从名录里挑；认不出的下面一行朱字 */
+.ws-lkw { display: block; }
+.ws-lkw > .ws-hint { display: block; }
+.ws-lk { position: relative; display: inline-block; max-width: 100%; vertical-align: top; }
+.ws-link { display: inline-flex; align-items: baseline; gap: .5rem; width: auto; min-width: 9rem; max-width: 100%; cursor: pointer; text-align: left; border-bottom-color: var(--ws-line-2); }
+.ws-link::after { content: '▾'; margin-left: auto; padding-left: .375rem; font-size: var(--fs-1); color: var(--ink-faint); }
+.ws-link > span, .ws-link > small { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ws-link > small { font-size: var(--fs-1); color: var(--ink-faint); }
+.ws-link > .ws-ph { color: rgba(90, 70, 50, .38); }
+.ws-pick { position: absolute; z-index: 30; left: 0; top: calc(100% + .25rem); width: min(24rem, 80vw); max-height: 20rem; display: flex; flex-direction: column; color: var(--ink);
+  background: var(--paper-grain), linear-gradient(180deg, #f6efdf, #e9ddc0); box-shadow: var(--sh-deep), inset 0 0 0 1px rgba(120, 90, 50, .4); }
+.ws-pick.up { top: auto; bottom: calc(100% + .25rem); }
+.ws-pick > .ws-in { flex: none; width: auto; margin: .5rem .625rem .25rem; border-bottom-color: var(--verm); }
+.ws-pick-list { flex: 1; min-height: 0; overflow: auto; padding: .125rem 0; }
+.ws-pick-row { display: flex; align-items: baseline; gap: .5rem; width: 100%; padding: .3125rem .75rem; border: 0; cursor: pointer; text-align: left; background: none; color: var(--ink); font: var(--fs-3) var(--f-kai); }
+.ws-pick-row > b { flex: none; font-weight: 400; }
+.ws-pick-row > small { min-width: 0; font-size: var(--fs-1); color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ws-pick-row > em { flex: none; font-style: normal; font-size: var(--fs-1); color: var(--verm-soft); }
+.ws-pick-row > code { flex: none; margin-left: auto; font: var(--fs-1) var(--ws-mono); color: rgba(124, 106, 79, .72); }
+.ws-pick-row.on { background: var(--ws-tint); }
+.ws-pick-row.dead > b { color: var(--ink-soft); }
+.ws-pick-none { padding: .5rem .75rem; font-size: var(--fs-2); color: var(--ink-faint); }
+.ws-pick-foot { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: .375rem; padding: .375rem .625rem .5rem; border-top: 1px solid var(--ws-line); }
+.ws-pick-foot > small { margin-left: auto; font-size: var(--fs-1); color: var(--ink-faint); }
 /* 空着的：一道淡线、淡字「未填」，看得出这里能落笔 */
 .ws-in::placeholder { color: rgba(90, 70, 50, .38); }
 .ws-in:placeholder-shown { border-bottom-color: var(--ws-line); }

@@ -5,6 +5,7 @@ import { h } from '../../core/dom.js';
 import { format, parse } from '../model/path.js';
 import { fieldLabel, pathLabel, traitLabel, valueLabel, entityTitle, shapeOf, newEntity } from '../model/catalog.js';
 import { fieldHelp, choiceLabel, rangeText, outOfRange } from '../model/help.js';
+import { linkOf, linkAt, rosterOf, searchRoster, pickOps, LINK_NOUN } from '../model/links.js';
 import * as schema from '../../adapter/workshop-schema.js';
 
 let seq = 0;
@@ -24,6 +25,9 @@ const isPrim = (v) => v == null || ['string', 'number', 'boolean'].includes(type
 export const sizeOf = (v) => { try { return JSON.stringify(v).length; } catch (_err) { return Infinity; } };
 const wan = (n) => (Math.abs(n) >= 1e8 ? (n / 1e8).toFixed(2).replace(/\.?0+$/, '') + '亿' : (n / 1e4).toFixed(1).replace(/\.0$/, '') + '万');
 export const deepCopy = (v) => (v == null || typeof v !== 'object' ? v : JSON.parse(JSON.stringify(v)));
+
+// 展开了哪几条（套着的条目、套着的一层）：记在本回开卷的 ui.open 里，改一笔重绘以后照旧开着
+const opened = (ctx) => (ctx.ui && ctx.ui.open instanceof Set ? ctx.ui.open : null);
 
 function say(ctx, segs, verb = '') {
   try { return (verb ? verb + ' ' : '') + pathLabel(ctx.doc.scenario, segs); } catch (_err) { return (verb ? verb + ' ' : '') + format(segs); }
@@ -49,6 +53,8 @@ export function fieldRow(ctx, segs, key, value, { removable = true, label = '', 
 
 export function valueEditor(ctx, segs, value, key, help = helpOf(segs)) {
   const shape = shapeOf(value);
+  const lk = shape === 'text' || shape === 'none' ? linkOf(segs) : null;
+  if (lk && !lk.multi) return linkEditor(ctx, segs, value, key, lk);
   if (help.options && (shape === 'text' || shape === 'none')) return choiceEditor(ctx, segs, value, key, help);
   if (shape === 'text') return textEditor(ctx, segs, value, key);
   if (shape === 'number') return numberEditor(ctx, segs, value, help);
@@ -122,6 +128,99 @@ export function choiceEditor(ctx, segs, value, key, help) {
   return sel;
 }
 
+// ---------- 关联：从名录里选 ----------
+// 名录跟着工作本的版次缓存：改一笔重排一次，不每个字段各排一遍
+const rosterMemo = new WeakMap();
+function rosterFor(doc, kind) {
+  let m = rosterMemo.get(doc);
+  if (!m || m.rev !== doc.revision) { m = { rev: doc.revision, kinds: new Map() }; rosterMemo.set(doc, m); }
+  if (!m.kinds.has(kind)) m.kinds.set(kind, rosterOf(doc.scenario, kind));
+  return m.kinds.get(kind);
+}
+
+// 引用别的表的一格（所属势力、首领、任职者、统帅、关系两头……）：点开从名录里挑，按名、编号、头衔都寻得到；
+// 落笔写名，照运行时的规矩一并写编号（model/links.js）。名录里没有的也能照写——师承、父母多是史上的人；
+// 运行时凭它找人的几处，认不出就在下面标「未匹配」
+export function linkEditor(ctx, segs, value, key, lk) {
+  const doc = ctx.doc;
+  const path = format(segs);
+  const noun = LINK_NOUN[lk.kind];
+  const ownerSegs = segs.slice(0, -1);
+  const { roster, res, word } = linkAt(doc.scenario, segs, rosterFor(doc, lk.kind));
+  const cur = value == null ? '' : String(value);
+  const off = !!word && res.status !== 'ok';
+  let pop = null, q = null, list = null, foot = null, hits = [], at = 0;
+
+  const put = (entry, verb) => {
+    close();
+    face.focus({ preventScroll: true });                 // 重绘以后焦点回到这一格
+    const ops = pickOps(segs, lk, doc.get(ownerSegs), entry);
+    doc.transact(say(ctx, segs, verb), (tx) => { for (const o of ops) tx.set(o.segs, o.value); });
+  };
+  const typed = () => (q ? q.value.trim() : '');
+  const write = () => { const t = typed(); if (t) put({ name: t, id: '' }, '填'); };
+  const mark = () => {
+    [...list.children].forEach((b, i) => b.classList.toggle('on', i === at));
+    const on = list.children[at];
+    if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest' });
+  };
+  const paint = () => {
+    hits = searchRoster(roster, typed());
+    at = Math.min(at, Math.max(0, hits.length - 1));
+    list.replaceChildren(...hits.map((r, i) => h('button.ws-pick-row' + (r.dead ? '.dead' : ''), { type: 'button', role: 'option', tabindex: '-1',
+      onclick: () => put(r, '选'), onmouseenter: () => { at = i; mark(); } },
+      h('b', r.name), r.dead ? h('em', '已故') : null, r.sub ? h('small', r.sub) : null, ctx.ui && ctx.ui.keys && r.id ? h('code', r.id) : null)));
+    if (!hits.length) list.append(h('div.ws-pick-none', roster.length ? '名录里没有合的' : noun + '名录还是空的'));
+    mark();
+    const t = typed();
+    const exact = !!t && roster.some((r) => r.name === t);
+    foot.replaceChildren(...[                               // 原生 replaceChildren 不滤空，空的会写成「null」
+      t && !exact ? h('button.ws-pb', { type: 'button', onclick: write }, '照写「' + (t.length > 12 ? t.slice(0, 12) + '…' : t) + '」') : null,
+      cur ? h('button.ws-pb.bare', { type: 'button', onclick: () => put(null, '清空') }, '清空') : null,
+      h('small', '↑↓ 挑 · 回车定 · Esc 罢')].filter(Boolean));
+  };
+  const outside = (e) => { if (!wrap.isConnected || !wrap.contains(e.target)) close(); };
+  function close() {
+    if (!pop) return;
+    pop.remove();
+    pop = q = list = foot = null;
+    document.removeEventListener('pointerdown', outside, true);
+    face.setAttribute('aria-expanded', 'false');
+  }
+  function open() {
+    q = h('input.ws-in', { placeholder: '寻' + noun + '：名、编号、头衔', spellcheck: 'false', 'aria-label': '寻' + noun,
+      oninput: () => { at = 0; paint(); },
+      onkeydown: (e) => {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); at = Math.max(0, Math.min(hits.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1))); mark(); }
+        else if (e.key === 'Enter') { e.preventDefault(); if (hits[at]) put(hits[at], '选'); else write(); }
+        else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); face.focus({ preventScroll: true }); }
+      } });
+    list = h('div.ws-pick-list', { role: 'listbox', 'aria-label': noun + '名录' });
+    foot = h('div.ws-pick-foot');
+    pop = h('div.ws-pick', q, list, foot);
+    // 下面放不下就朝上开（滚动区的底边为准）
+    const pane = face.closest('[data-sk]');
+    const r = face.getBoundingClientRect();
+    const floor = pane ? pane.getBoundingClientRect().bottom : window.innerHeight;
+    if (floor - r.bottom < 300 && r.top - (pane ? pane.getBoundingClientRect().top : 0) > floor - r.bottom) pop.classList.add('up');
+    wrap.append(pop);
+    if (res.status === 'ok') at = Math.max(0, roster.indexOf(res.entry));
+    paint();
+    face.setAttribute('aria-expanded', 'true');
+    document.addEventListener('pointerdown', outside, true);
+    q.focus({ preventScroll: true });
+  }
+
+  const face = h('button.ws-in.ws-link' + (off ? '.warn' : ''), { type: 'button', title: '从' + noun + '名录里选', dataset: { fk: path },
+    'aria-haspopup': 'listbox', 'aria-expanded': 'false', onclick: () => (pop ? close() : open()) },
+    cur ? h('span', cur) : h('span.ws-ph', '未选'),
+    res.status === 'ok' && res.entry.sub ? h('small', res.entry.sub) : null);
+  const wrap = h('span.ws-lk', face);
+  if (!word) return wrap;
+  return h('span.ws-lkw', wrap, h('small.ws-hint' + (off ? '.bad' : ''), word,
+    res.renamed ? h('button.ws-pb.bare', { type: 'button', title: '名照编号改；要换人就点上面重选，名与编号一并换', onclick: () => put(res.entry, '照编号改') }, '名改作「' + res.entry.name + '」') : null));
+}
+
 // ---------- 数 ----------
 export function numberEditor(ctx, segs, value, help = null) {
   const origin = originId();
@@ -165,7 +264,7 @@ function noneEditor(ctx, segs, value) {
 
 // ---------- 成列 ----------
 function listEditor(ctx, segs, list, key) {
-  if (!list.length) return emptyList(ctx, segs);
+  if (!list.length) return linkOf(segs) ? chipsEditor(ctx, segs, list, key) : emptyList(ctx, segs);
   if (list.every((v) => typeof v === 'string' || typeof v === 'number')) return chipsEditor(ctx, segs, list, key);
   if (list.every(isPlain)) {
     const keys = new Set();
@@ -187,14 +286,17 @@ function emptyList(ctx, segs) {
     h('button.ws-pb.bare', { type: 'button', onclick: () => ctx.doc.insert(segs, 0, { name: '' }, label) }, '添一条目'));
 }
 
-// 一串字：牙签一枚一枚，回车或顿号添
+// 一串字：牙签一枚一枚，回车或顿号添。牵涉的人、势力（事件）给名录作候选
 export function chipsEditor(ctx, segs, list, key) {
   const traitish = key === 'traits' || key === 'traitIds';
   const numeric = list.length > 0 && list.every((v) => typeof v === 'number');
+  const lk = linkOf(segs);
+  const listId = lk ? 'ws-roster-' + originId() : null;
+  const roster = lk ? h('datalist', { id: listId }, rosterFor(ctx.doc, lk.kind).map((r) => h('option', { value: r.name }, r.sub || null))) : null;
   const chips = list.map((v, i) => h('span.ws-chip', String(v),
     traitish && traitLabel(v) ? h('small', traitLabel(v)) : null,
     h('button', { type: 'button', title: '去掉', onclick: () => ctx.doc.remove(segs.concat(i), say(ctx, segs, '去一项')) }, '×')));
-  const add = h('input.ws-chip-in', { placeholder: '添一项…', spellcheck: 'false', dataset: { fk: format(segs) + '#chip' },
+  const add = h('input.ws-chip-in', { placeholder: lk ? '添' + LINK_NOUN[lk.kind] + '…' : '添一项…', list: listId, spellcheck: 'false', dataset: { fk: format(segs) + '#chip' },
     onkeydown: (e) => {
       if (e.key !== 'Enter' && e.key !== '、' && e.key !== ',') return;
       e.preventDefault();
@@ -204,7 +306,7 @@ export function chipsEditor(ctx, segs, list, key) {
       const cur = ctx.doc.get(segs) || [];
       ctx.doc.transact(say(ctx, segs, '添'), (tx) => { vals.forEach((v, j) => tx.insert(segs, cur.length + j, v)); });
     } });
-  return h('div.ws-chips', chips, add);
+  return h('div.ws-chips', chips, add, roster);
 }
 
 // 平的小条目：一张小表
@@ -251,20 +353,21 @@ function addItem(ctx, segs) {
   const item = newEntity(segs[segs.length - 1], list, ctx.doc.scenario);
   if ('name' in item && typeof item.name === 'string' && item.name.startsWith('新条目')) item.name = '';
   ctx.doc.insert(segs, list.length, item, say(ctx, segs, '添'));
-  if (ctx.open) ctx.open.add(format(segs.concat(list.length)));
+  opened(ctx)?.add(format(segs.concat(list.length)));
 }
 
 // 套着的条目成列：每条一个可展开的小节，展开才铺字段
 function itemsEditor(ctx, segs, list) {
   const top = ctx.top;
+  const open = opened(ctx);
   const body = list.map((it, i) => {
     const p = segs.concat(i);
     const key = format(p);
-    const det = h('details.ws-sub', { open: ctx.open && ctx.open.has(key) ? true : null },
+    const det = h('details.ws-sub', { open: open && open.has(key) ? true : null },
       h('summary', h('span', entityTitle(top, it, i)), h('em', it.id ? String(it.id) : ''), itemControls(ctx, segs, i, list.length)));
     let filled = false;
     const fill = () => { if (filled) return; filled = true; det.append(h('div.ws-subbody', formRows(ctx, p, it))); };
-    det.addEventListener('toggle', () => { if (det.open) { fill(); ctx.open?.add(key); } else ctx.open?.delete(key); });
+    det.addEventListener('toggle', () => { if (det.open) { fill(); open?.add(key); } else open?.delete(key); });
     if (det.open) fill();
     return det;
   });
@@ -285,12 +388,13 @@ function preview(v) {
 function mapEditor(ctx, segs, obj, key) {
   const path = format(segs);
   const n = Object.keys(obj).length;
-  const open = ctx.open ? (ctx.open.has(path) || (!ctx.open.has('!' + path) && n <= 6)) : n <= 6;
+  const seen = opened(ctx);
+  const open = seen ? (seen.has(path) || (!seen.has('!' + path) && n <= 6)) : n <= 6;
   const det = h('details.ws-sub', { open: open ? true : null }, h('summary', h('span', n ? '' : '（空）'), h('em', preview(obj))));
   let filled = false;
   const fill = () => { if (filled) return; filled = true; det.append(h('div.ws-subbody', formRows(ctx, segs, obj), addFieldControl(ctx, segs, obj))); };
   det.addEventListener('toggle', () => {
-    if (det.open) { fill(); ctx.open?.add(path); ctx.open?.delete('!' + path); } else { ctx.open?.delete(path); ctx.open?.add('!' + path); }
+    if (det.open) { fill(); seen?.add(path); seen?.delete('!' + path); } else { seen?.delete(path); seen?.add('!' + path); }
   });
   if (open) fill();
   return det;

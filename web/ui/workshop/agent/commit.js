@@ -1,8 +1,9 @@
 // 国师席 · 落笔的判断（纯逻辑，不碰界面）：草稿带来了哪些问题；按你的取舍拼出要落进工作本的那一份；
-// 国师想记下的记忆、技能怎么并、怎么称、怎么存。
+// 落下的一笔怎么记账、怎么撤回；国师想记下的记忆、技能怎么并、怎么称、怎么存。
 // 席上（dock.js）只管画和问；这里的结论与落笔时的拦截同一口径——折子上说「不拦」，落笔时就不会被拦。
 import * as agent from '../../adapter/workshop-agent.js';
-import { coerceCollections } from '../model/folio.js';
+import { diff, merge, invert } from '../model/align.js';
+import { coerceCollections, groupDiffs } from '../model/folio.js';
 
 const uniq = (arr) => [...new Set(arr)];
 const msg = (err) => String((err && err.message) || err || '未知错误');
@@ -19,27 +20,46 @@ export function verdictOf(base, draft, baseIssues) {
   return { blocking, warn, old: baseIssues ? [...baseIssues] : [], clean: !blocking.length && !warn.length };
 }
 
-// live：工作本里此刻的稿；draft：草稿；diffs：草稿相对开工时的改动；take(d)：这一条取不取。
-// 成：{ ok:true, next, keys, accepted, fix }——next 是落笔后的整卷（深拷贝），keys 是要整键换进工作本的顶层键。
-// 不成：{ ok:false, reason }，reason 为 'empty'（一条没取）、'conflict'（国师干活期间这几处被手改过，conflicts 列路径）、
-// 'issues'（照这样取舍会带来新问题，fresh 列出来）。草稿被截断等别的错照常抛出。
-export function planCommit(live, draft, diffs, take) {
+// live：工作本里此刻的稿；diffs：草稿相对开工时的改动（align.js 的 diff）；take(d)：这一条取不取。
+// 成：{ ok:true, next, keys, accepted, fix }——next 是落笔后的整卷（没动到的枝与现稿共用），keys 是要整键换进工作本的顶层键。
+// 不成：{ ok:false, reason }，reason 为 'empty'（一条没取）、'conflict'（国师干活期间这几处被手改过，conflicts 列 { hunk, why }，见 align.js 的 merge）、
+// 'issues'（照这样取舍会带来新问题，fresh 列出来）
+export function planCommit(live, diffs, take) {
   const accepted = diffs.filter(take);
   if (!accepted.length) return { ok: false, reason: 'empty' };
-  let next;
-  try {
-    next = agent.applySelected(live, draft, diffs, take);
-  } catch (err) {
-    if (err && err.code === 'edit-conflict') return { ok: false, reason: 'conflict', conflicts: (err.conflicts || []).map((c) => String(c.path || c)) };
-    throw err;
-  }
+  const { next, conflicts } = merge(live, accepted);
+  if (conflicts.length) return { ok: false, reason: 'conflict', conflicts };
   const fix = coerceCollections(next, live);
   let fresh;
   try { fresh = agent.newIssues(live, next).fresh; } catch (err) { fresh = ['校验没跑完：' + msg(err)]; }
   if (fresh.length) return { ok: false, reason: 'issues', fresh: uniq(fresh) };
-  const keys = new Set(accepted.map((d) => String(d.path).split('.')[0]));
+  const keys = new Set(accepted.map((d) => d.at.segs[0]));
   for (const k of fix.touched) keys.add(k);
   return { ok: true, next, keys: [...keys], accepted, fix };
+}
+
+// ---------- 改动账 ----------
+// 落下的一笔记什么：前后两份实际差了哪些（按条目，撤回就照它反着并），与几条几名（两边工坊的改动账都照这个称呼）
+export function ledgerEntry(before, after) {
+  const diffs = diff(before, after), counts = { add: 0, chg: 0, rm: 0 };
+  const names = groupDiffs(diffs, before, after).map((g) => {
+    const op = g.status === 'added' ? 'add' : g.status === 'removed' ? 'rm' : 'chg';
+    counts[op]++;
+    return { op, top: g.top, name: g.name };
+  });
+  return { diffs, aligned: true, counts, names: names.slice(0, 24), total: diffs.length };
+}
+// 撤回几笔（chain：从新到旧）。那几处后来又被改过就停下，一处不撤 → { ok:false, conflicts }；成 → { ok:true, next, keys }
+export function planRevert(live, chain) {
+  let next = live;
+  const keys = new Set();
+  for (const e of chain) {
+    const back = invert(e.diffs), r = merge(next, back);
+    if (r.conflicts.length) return { ok: false, conflicts: r.conflicts };
+    next = r.next;
+    for (const d of back) keys.add(d.at.segs[0]);
+  }
+  return { ok: true, next, keys: [...keys] };
 }
 
 // ---------- 国师想记下的：记忆、技能 ----------

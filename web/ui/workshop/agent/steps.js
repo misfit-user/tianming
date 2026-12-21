@@ -2,7 +2,7 @@
 // 纯函数（短文排版只用 h 造节点，不拼 HTML）；词与旧栏同一套，元首专属词换中立词。
 import { h } from '../../core/dom.js';
 import { pathLabel } from '../model/catalog.js';
-import { parse } from '../model/path.js';
+import { resolve } from '../model/path.js';
 
 export const TOOL_CN = {
   getField: '查看', getFields: '查看', searchEntities: '搜索', globalSearch: '全文检索', findReferences: '查引用', listCollection: '浏览',
@@ -40,18 +40,12 @@ export function shortVal(v, max = 48) {
   return s.length > max ? s.slice(0, max) + '…' : s;
 }
 
-// 国师给的路径可能是 characters.3.loyalty，也可能按名取：characters.袁崇焕.loyalty。认得出的说人话，认不出照原样
+// 国师给的路径说成人话，认不出照原样
 export function friendlyPath(sc, path) {
   const p = String(path || '');
   if (!p) return '剧本';
   try {
-    const segs = parse(p);
-    const top = segs[0], list = sc && sc[top];
-    if (Array.isArray(list) && typeof segs[1] === 'string') {
-      const i = list.findIndex((x) => x && typeof x === 'object' && (x.name === segs[1] || x.id === segs[1]));
-      if (i >= 0) segs[1] = i;
-    }
-    return pathLabel(sc, segs) || p;
+    return pathLabel(sc, resolve(sc, p)) || p;
   } catch (_err) {
     return p;
   }

@@ -12,13 +12,14 @@ import { h, replaceChildren as put } from '../../core/dom.js';
 import { sealButton } from '../../kit/index.js';
 import * as agent from '../../adapter/workshop-agent.js';
 import { env } from '../../adapter/workshop.js';
-import { groupDiffs, countByType, preview, textDiff, clipped, CLIP_BEFORE, CLIP_AFTER } from '../model/folio.js';
-import { verdictOf, planCommit, mergeEffects, effectRows, landEffects, MEMORY_KIND } from './commit.js';
+import { diff, relocate } from '../model/align.js';
+import { groupDiffs, countByType, doubtOf, preview, textDiff, clipped, CLIP_BEFORE, CLIP_AFTER } from '../model/folio.js';
+import { verdictOf, planCommit, ledgerEntry, planRevert, mergeEffects, effectRows, landEffects, MEMORY_KIND } from './commit.js';
 import { chapterOf, pathLabel } from '../model/catalog.js';
 import { chapterAsks } from '../model/asks.js';
 import { READ_ONLY, runFlags, answerOf, explanationOf } from './kinds.js';
 import { PERMS, permOf, nextPerm, worldKindOf, admit, withAttachments, composeOpts, ctxMeter } from './compose.js';
-import { parse, format, has } from '../model/path.js';
+import { format } from '../model/path.js';
 import { stepLabel, WRITES, TOOL_CN, prose, readable, idNames } from './steps.js';
 import { icon } from './icons.js';
 
@@ -861,7 +862,7 @@ export async function createDock(shellApi) {
 
   function renderFinished(t, res) {
     summaryBlock(t, res);
-    const diffs = agent.diff(st.base, st.draft);
+    const diffs = diff(st.base, st.draft);
     if (!diffs.length) {
       t.res.append(h('p.ag-dim', res.completion && res.completion.status === 'unchanged' ? '看过了，稿子不用动。' : '这一轮没改稿子。'));
       if (st.fx.length) {
@@ -889,11 +890,10 @@ export async function createDock(shellApi) {
 
   // 改动折子：按条目归组，逐条取舍；国师想记下的记忆、技能另成一组，也逐条取舍（v 为空：稿子没改，只有要记下的）
   function folio(t, diffs, uncertainties, v, applyLabel) {
-    diffs.forEach((d, i) => { d.__idx = i; });
     st.diffs = diffs;
-    st.rejected = new Set();
+    st.rejected = new Set();   // 舍掉的：在 diffs 里的第几处
     st.fxOff = new Set();
-    const unc = new Set((uncertainties || []).map((u) => String((u && u.path) || u)));
+    const doubt = doubtOf(uncertainties, st.draft);
     const groups = groupDiffs(diffs, st.base, st.draft);
     const c = countByType(diffs);
     const box = h('section.ag-folio');
@@ -919,14 +919,18 @@ export async function createDock(shellApi) {
     const groupEls = groups.map((g) => {
       g.box = h('input', { type: 'checkbox', checked: true, title: '这一组全取／全舍', onclick: (e) => { e.stopPropagation(); const take = g.box.checked; for (const r of g.rows) (take ? st.rejected.delete(r.idx) : st.rejected.add(r.idx)); syncGroup(g); } });
       const body = h('div.ag-rows');
+      const shaky = g.rows.filter((r) => doubt(diffs[r.idx])).length;
       const det = h('details.ag-g', { open: groups.length <= 3 },
-        h('summary', g.box, h('span.ag-gt', g.title), h('small', g.status === 'added' ? '新增' : g.status === 'removed' ? '删去' : g.rows.length + ' 处'), jump(g)),
+        h('summary', g.box, h('span.ag-gt', g.title), h('small', (g.status === 'added' ? '新增' : g.status === 'removed' ? '删去' : g.rows.length + ' 处') + (shaky ? ' · 待核' + (g.rows.length > 1 ? ' ' + shaky : '') : '')), jump(g)),
         body);
       const fillRows = () => {
         if (body.childElementCount) return;
         const rows = g.rows.map((r) => {
           const input = h('input', { type: 'checkbox', checked: !st.rejected.has(r.idx), onchange: () => { (input.checked ? st.rejected.delete(r.idx) : st.rejected.add(r.idx)); syncGroup(g); } });
-          const rv = h('span.ag-rv', r.type === 'added' ? null : h('s', preview(r.before, CLIP_BEFORE)), r.type === 'removed' ? null : h('ins', preview(r.after, CLIP_AFTER)));
+          // 名目列（派系、特性一类）只列去了的、添了的；列里换了先后的说一句
+          const rv = h('span.ag-rv', r.note ? h('span', r.note) : null,
+            r.note || r.type === 'added' || (r.list && !r.before) ? null : h('s', preview(r.before, CLIP_BEFORE)),
+            r.note || r.type === 'removed' || (r.list && !r.after) ? null : h('ins', preview(r.after, CLIP_AFTER)));
           // 长文（润色、续写）截短了看不出改在哪：「全文」摊开，逐字对照，删的划掉、添的衬绿
           const full = clipped(r.before, r.after) ? h('button.ag-link.ag-fullbtn', { type: 'button', onclick: (e) => {
             e.preventDefault();
@@ -939,8 +943,9 @@ export async function createDock(shellApi) {
               rv.append(h('span.ag-full', d.map((x) => (x.op === '=' ? x.s : h(x.op === '-' ? 'del' : 'ins', x.s)))));
             }
           } }, '全文') : null;
-          const el = h('label.ag-row.' + r.type, input,
-            h('span.ag-rl', r.label, unc.has(r.path) ? h('em', '待核') : null, full),
+          const u = doubt(diffs[r.idx]);
+          const el = h('label.ag-row.' + r.type + (r.list ? '.list' : ''), input,
+            h('span.ag-rl', r.label, u ? h('em', { title: u.reason || '国师自己标了没把握' }, '待核') : null, full),
             rv);
           return { idx: r.idx, input, el };
         });
@@ -969,13 +974,12 @@ export async function createDock(shellApi) {
         r.body ? h('details.ag-fxbody', h('summary', '正文'), h('p', r.body)) : null))),
       h('p.ag-dim', '存在本机，往后共事国师按需想起；随这份折子落下才存，放弃就不存。存下了 Ctrl+Z 撤不回；不要了，点笺下右边那一圈，在「会话上下文」里删。')) : null;
     const all = (take) => {
-      for (const d of diffs) (take ? st.rejected.delete(d.__idx) : st.rejected.add(d.__idx));
+      diffs.forEach((_d, i) => (take ? st.rejected.delete(i) : st.rejected.add(i)));
       for (const r of fxRows) (take ? st.fxOff.delete(r.id) : st.fxOff.add(r.id));
       for (const g of groups) syncGroup(g);
       syncFx();
     };
     box.append(h('header', h('b', diffs.length ? '改动折子' : '折子'), h('small', [c.added ? '新增 ' + c.added : '', c.changed ? '修改 ' + c.changed : '', c.removed ? '删去 ' + c.removed : '', fxRows.length ? '记下 ' + fxRows.length : '', diffs.length ? '' : '稿子不动'].filter(Boolean).join(' · ')),
-      h('span', { style: { flex: '1' } }),
       h('button.ag-link', { type: 'button', onclick: () => all(true) }, '全取'), h('button.ag-link', { type: 'button', onclick: () => all(false) }, '全舍')),
       ...groupEls, ...(fxEl ? [fxEl] : []));
     const note = h('div.ag-note');
@@ -990,11 +994,11 @@ export async function createDock(shellApi) {
     toEnd();
   }
 
+  // 折子上的一组在主案上是哪一处：凭它是谁在现稿里找（其间增删过别的条目也翻得对）；新添的还没落，没得看
   function jump(g) {
-    const sc = st.doc && st.doc.scenario;
-    const segs = parse(g.key);
-    if (!sc || !has(sc, segs)) return null;
-    return h('button.ag-link', { type: 'button', title: '在主案上翻到这一处', onclick: (e) => { e.preventDefault(); e.stopPropagation(); go(segs); } }, '看');
+    const find = () => { const segs = st.doc && g.pos ? relocate(st.doc.scenario, g.pos) : []; return g.pos && segs.length === g.pos.segs.length ? segs : null; };
+    if (!find()) return null;
+    return h('button.ag-link', { type: 'button', title: '在主案上翻到这一处', onclick: (e) => { e.preventDefault(); e.stopPropagation(); const segs = find(); if (segs) go(segs); } }, '看');
   }
   function go(segs) {
     const top = segs[0];
@@ -1033,12 +1037,15 @@ export async function createDock(shellApi) {
   }
 
   // ---------- 落笔 ----------
+  const CLASH = { changed: '手改过', gone: '不在了', taken: '已有同一条', unsafe: '键名不收' };
+  // 没落成、没撤成的几处怎么说：人物「甲」· 头衔（手改过）
+  const clashes = (list, label) => list.slice(0, 4).map(({ hunk, why }) => label(hunk) + '（' + CLASH[why] + '）').join('、') + (list.length > 4 ? ' 等 ' + list.length + ' 处' : '');
   async function commit(t) {
     const doc = st.doc;
     const f = st.folio;
     if (!doc || !st.draft || !st.diffs || !f || f.t !== t) return;
     if (!doc.isLeaseCurrent(st.lease)) { setStatus('卷已经换了，这份草稿落不下去', 'warn'); return; }
-    const take = (d) => !st.rejected.has(d.__idx);
+    const take = (_d, i) => !st.rejected.has(i);
     const fx = st.fx.filter((x) => !st.fxOff.has(x.id));
     const restore = (note) => { f.reset(); put(f.note, note || null); reveal(f.note); };
     if (!st.diffs.some(take)) {
@@ -1058,11 +1065,11 @@ export async function createDock(shellApi) {
     put(f.acts, h('small.ag-dim', h('i.ag-ink'), '正在落笔……'));
     await frame();
     let plan;
-    try { plan = planCommit(doc.scenario, st.draft, st.diffs, take); } catch (err) { restore(h('p.ag-dim', '没落成：' + msg(err))); return; }
+    try { plan = planCommit(doc.scenario, st.diffs, take); } catch (err) { restore(h('p.ag-dim', '没落成：' + msg(err))); return; }
     if (!plan.ok) {
       if (plan.reason === 'conflict') {
-        const where = plan.conflicts.slice(0, 4).map((p) => pathLabel(doc.scenario, parse(p)) || p).join('、');
-        restore(h('div.ag-val.bad', h('b', '和你的手改冲突：国师干活期间这几处被改过，一处都没落'), where ? h('p', where) : null,
+        const where = clashes(plan.conflicts, (d) => (d.type === 'added' ? pathLabel(st.draft, d.to.segs) : pathLabel(st.base, d.at.segs)));
+        restore(h('div.ag-val.bad', h('b', '和你的手改冲突：国师干活期间这几处被改过，一处都没落'), h('p', where),
           h('div.ag-chips', h('button', { type: 'button', onclick: () => { clearDraft(); supersede(f, '按现在的稿子重做'); runTurn({ kind: 'edit', request: st.request || CONTINUE, shown: '（按现在的稿子重做）' + clip(st.request, 40) }); } }, '按现在的稿子重做'))));
       } else if (plan.reason === 'issues') {
         const names = idNames(st.draft);
@@ -1074,6 +1081,7 @@ export async function createDock(shellApi) {
     }
     const { next, accepted, fix } = plan;
     const label = '国师：' + clip(st.request || '改动', 24);
+    const before = Object.assign({}, doc.scenario);   // 整键换掉之前的那一份：记账要拿它比
     try {
       doc.replaceKeys(next, plan.keys, label, { kind: 'guoshi' });
     } catch (err) {
@@ -1090,12 +1098,12 @@ export async function createDock(shellApi) {
       fxr ? (fxr.ok ? h('small', '另记下 ' + fxr.committed + ' 条') : fxFail(fx, fxr)) : null,
       h('small', fxr && fxr.ok ? 'Ctrl+Z 可撤回（只撤稿子，记下的留着）' : 'Ctrl+Z 可撤回')));
     t.el.classList.add('applied');
-    record(accepted, label, next);
+    record(before, label);
     clearDraft();
     api.notice('国师的改动已落笔 ' + accepted.length + ' 处', 'ok');
     setStatus('已落笔。接着说，就在同一段对话里');
-    const first = accepted[0] && parse(accepted[0].path);
-    if (first && first.length) { try { go(first.slice(0, Math.min(first.length, 3))); } catch (_err) { /* 翻不过去不碍事 */ } }
+    const { to, type, item } = accepted[0], n = to.segs.length - (type === 'removed' && item ? 1 : 0);   // 删掉的那一项没处可翻，翻到它那一列
+    try { go(relocate(doc.scenario, { segs: to.segs.slice(0, n), keys: to.keys.slice(0, n) }).slice(0, 3)); } catch (_err) { /* 翻不过去不碍事 */ }
   }
   // 稿子落了、要记下的没存上：说缘由，给「再存一次」（稿子不回退）
   function fxFail(fx, r) {
@@ -1122,11 +1130,10 @@ export async function createDock(shellApi) {
     const p = api.session.project;
     return 'ws:' + ((p && p.id) || (st.doc && st.doc.id) || 'draft');
   }
-  function record(accepted, label, after) {
+  function record(before, label) {
     if (!agent.ledger.available()) return;
     try {
-      const diffs = agent.ledger.strip(accepted);
-      agent.ledger.record({ fileKey: fileKey(), fileLabel: String((st.doc && st.doc.scenario.name) || ''), request: st.request || '', title: label, diffs, summary: agent.ledger.summarize(diffs, after, st.base) })
+      agent.ledger.record(Object.assign({ fileKey: fileKey(), fileLabel: String(st.doc.scenario.name || ''), request: st.request || '', title: label }, ledgerEntry(before, st.doc.scenario)))
         .catch((err) => console.warn('[workshop] 改动账没记上', err));
     } catch (err) { console.warn('[workshop] 改动账没记上', err); }
   }
@@ -1173,7 +1180,7 @@ export async function createDock(shellApi) {
       remaining.length ? h('div', h('small', '还差：'), h('ul', remaining.slice(0, 8).map((r) => h('li', String(r))))) : null));
     if (res.clarification) renderClarify(t, res.clarification);
     else if (res.remonstrance) renderRemonstrance(t, res.remonstrance);
-    const diffs = st.draft ? agent.diff(st.base, st.draft) : [];
+    const diffs = st.draft ? diff(st.base, st.draft) : [];
     let restartArmed = false;
     const restart = h('button.ws-pb', { type: 'button', onclick: () => {
       if (st.run) return;
@@ -1370,28 +1377,31 @@ export async function createDock(shellApi) {
     const rows = (list.mine || []).slice(0, 40);
     if (!rows.length) { put(box, h('p.ag-dim', '这一卷还没落过国师的改动。')); return; }
     const when = (ts) => { const d = new Date(ts); return (d.getMonth() + 1) + '-' + d.getDate() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
-    put(box, h('ol', rows.map((e) => {
-      const c = (e.summary && e.summary.counts) || {};
-      const btn = e.undone ? h('small.ag-dim', '已撤回') : h('button.ag-link', { type: 'button', onclick: () => revert(e, list.mine, btn) }, '撤回');
-      return h('li', h('b', clip(e.title || e.request || '国师改动', 30)), h('small', when(e.ts) + ' · ' + ((e.diffs || []).length) + ' 处' + (c.added ? ' · 新增 ' + c.added : '') + (c.removed ? ' · 删去 ' + c.removed : '')), btn);
+    const paint = () => put(box, h('ol', rows.map((e) => {
+      const c = e.counts || {};
+      const btn = e.undone ? h('small.ag-dim', '已撤回') : h('button.ag-link', { type: 'button', onclick: () => revert(e, list.mine, paint) }, '撤回');
+      const who = (e.names || []).filter((n) => n.name).map((n) => ({ add: '添 ', rm: '删 ' }[n.op] || '') + n.name);
+      return h('li', h('b', clip(e.title || e.request || '国师改动', 30)),
+        h('small', [when(e.ts), (e.total || (e.diffs || []).length) + ' 处', c.add ? '新增 ' + c.add : '', c.chg ? '修改 ' + c.chg : '', c.rm ? '删去 ' + c.rm : ''].filter(Boolean).join(' · ')),
+        who.length ? h('small', { title: who.join('、') }, who.slice(0, 5).join('、') + (who.length > 5 ? '……' : '')) : null, btn);
     })), h('p.ag-dim', '撤回一笔会连带它之后的几笔（从新到旧依次撤）；那几处后来又被手改过的不覆盖。这一回里落的，Ctrl+Z 也能撤。'));
+    paint();
     toEnd(true);
   }
-  async function revert(entry, all, btn) {
+  async function revert(entry, all, repaint) {
     const doc = st.doc;
     if (!doc || st.run) return;
     const chain = agent.ledger.chainFor(all, entry);
     const ok = await api.confirm({ title: '撤回国师改动', ok: '撤回', text: chain.length > 1 ? '撤回这一笔，会连带它之后的 ' + (chain.length - 1) + ' 笔一起撤。' : '撤回这一笔国师改动。' });
     if (!ok) return;
     let r;
-    try { r = agent.ledger.applyChain(doc.scenario, chain); } catch (err) { setStatus('撤不回：' + msg(err), 'warn'); return; }
-    if (!r.ok) { setStatus('撤不回：有 ' + r.conflicts.length + ' 处后来又被改过（' + clip(r.conflicts.map((c) => pathLabel(doc.scenario, parse(c.path)) || c.path).join('、'), 60) + '）', 'warn'); return; }
-    const keys = new Set();
-    for (const e of chain) for (const d of e.diffs || []) keys.add(String(d.path).split('.')[0]);
-    doc.replaceKeys(r.scenario, [...keys], '撤回国师：' + clip(entry.title || entry.request, 20), { kind: 'guoshi' });
-    for (const e of chain) agent.ledger.update(e.id, { undone: true }).catch(() => {});
+    try { r = planRevert(doc.scenario, chain); } catch (err) { setStatus('撤不回：' + msg(err), 'warn'); return; }
+    if (!r.ok) { setStatus('撤不回：这几处后来又动过，' + clip(clashes(r.conflicts, (d) => pathLabel(doc.scenario, relocate(doc.scenario, d.at))), 90), 'warn'); return; }
+    doc.replaceKeys(r.next, r.keys, '撤回国师：' + clip(entry.title || entry.request, 20), { kind: 'guoshi' });
+    for (const e of chain) { e.undone = true; agent.ledger.update(e.id, { undone: true }).catch(() => {}); }
     st.notes.push('撤回了国师此前落下的 ' + chain.length + ' 笔改动');
-    put(btn.parentNode, h('small.ag-dim', '已撤回'));
+    repaint();
+    setStatus('');
     api.notice('已撤回国师的 ' + chain.length + ' 笔改动', 'ok');
   }
 

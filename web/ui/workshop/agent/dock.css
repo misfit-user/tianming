@@ -122,9 +122,9 @@
 .ag-folio::before, .ag-folio::after { content: ''; position: absolute; left: .375rem; right: .375rem; height: 3px; border-top: 1px solid rgba(163, 40, 27, .55); border-bottom: 1px solid rgba(163, 40, 27, .3); }
 .ag-folio::before { top: .1875rem; }
 .ag-folio::after { bottom: .1875rem; }
-.ag-folio > header { display: flex; align-items: baseline; gap: .5rem; padding: .25rem 0 .375rem; border-bottom: 1px solid var(--ws-line); }
-.ag-folio > header > b { font: 400 var(--fs-4) var(--f-title); letter-spacing: .2em; }
-.ag-folio > header > small { font-size: var(--fs-1); color: var(--ink-faint); }
+.ag-folio > header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .5rem; padding: .25rem 0 .375rem; border-bottom: 1px solid var(--ws-line); white-space: nowrap; }
+.ag-folio > header > b { flex: 1; font: 400 var(--fs-4) var(--f-title); letter-spacing: .2em; }
+.ag-folio > header > small { order: 1; flex: 0 0 100%; white-space: normal; font-size: var(--fs-1); color: var(--ink-faint); }
 .ag-link { padding: 0 .1875rem; border: 0; cursor: pointer; background: none; color: var(--ink-soft); font-size: var(--fs-1); letter-spacing: .08em; text-decoration: underline rgba(120, 90, 50, .35); text-underline-offset: .1875em; }
 .ag-link:hover { color: var(--verm); text-decoration-color: currentColor; }
 
@@ -153,8 +153,8 @@
 .ag-rv > s { color: var(--ink-faint); text-decoration-color: rgba(163, 40, 27, .5); }
 .ag-rv > ins { text-decoration: none; color: var(--ink); }
 .ag-rv > ins::before { content: '→ '; color: var(--verm); }
-.ag-row.added .ag-rv > ins::before { content: '＋ '; }
-.ag-row.removed .ag-rv > s::before { content: '－ '; color: var(--verm); }
+.ag-row.added .ag-rv > ins::before, .ag-row.list .ag-rv > ins::before { content: '＋ '; }
+.ag-row.removed .ag-rv > s::before, .ag-row.list .ag-rv > s::before { content: '－ '; color: var(--verm); }
 .ag-row:has(> input:not(:checked)) .ag-rl, .ag-row:has(> input:not(:checked)) .ag-rv { opacity: .45; }
 /* 国师想记下的：勾选与名目同一个 label（铺进行格），说明、正文另起 */
 .ag-row.fx { cursor: default; }

@@ -127,10 +127,6 @@ export function rememberConvention(text) {
   return AA().saveConventions((cur ? cur.replace(/\s+$/, '') + '\n' : '') + '- ' + t);
 }
 
-// ---------- 比对、选用 ----------
-export const diff = (base, draft) => AA().computeDiff(base, draft);
-export const applySelected = (live, draft, diffs, accept) => AA().applySelectedDiffs(live, draft, diffs, accept);
-
 // ---------- 校验 ----------
 // 落笔前复核的那几组（与旧栏同一口径）：只认「这次新带来的」问题，剧本原有的不拦
 const GROUPS = ['admin-population', 'faction-refs', 'region-coverage', 'timeline-compliance', 'char-completeness', 'relation-consistency', 'runtime-chars', 'runtime-office', 'runtime-boot'];
@@ -158,16 +154,13 @@ export function preflight(scenario) {
   return A.preflight(A.makeDraft(scenario));
 }
 
-// ---------- 改动账（库 tm-guoshi，与旧工坊共用：同一卷两边的记录都在） ----------
+// ---------- 改动账（库 tm-guoshi，与旧工坊共用：同一卷两边的记录都在；撤回各撤各的，这边按条目，见 agent/commit.js） ----------
 export const ledger = {
   available: () => !!LEDGER(),
   record: (entry) => LEDGER().record(entry),
   list: (fileKey, fileLabel) => LEDGER().list(fileKey, fileLabel),
   update: (id, patch) => LEDGER().update(id, patch),
-  strip: (diffs) => LEDGER().strip(diffs),
-  summarize: (diffs, after, before) => LEDGER().summarize(diffs, after, before),
-  chainFor: (entries, target) => LEDGER().chainFor(entries, target),
-  applyChain: (scenario, chain, opts) => LEDGER().applyChain(scenario, chain, opts)
+  chainFor: (entries, target) => LEDGER().chainFor(entries, target)
 };
 
 // ---------- 读网页：每个网站先问一次（「总是允许」与旧工坊记在同一处） ----------

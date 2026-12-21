@@ -14,6 +14,18 @@ export function format(segs) {
   return parse(segs).join('.');
 }
 
+// 国师写的路径有三种样子：characters.3.bio、characters[3].bio、characters.张三.bio（按名字或编号取）。
+// 换成在这份剧本里的段数组；认不出的那一段照原样留着
+export function resolve(root, path) {
+  let o = root;
+  return parse(String(path == null ? '' : path).replace(/\[["']?([^\]"']*)["']?\]/g, '.$1')).map((s) => {
+    const i = Array.isArray(o) && typeof s === 'string' ? o.findIndex((x) => x && typeof x === 'object' && (x.name === s || x.id === s || x.title === s)) : -1;
+    const k = i >= 0 ? i : s;
+    o = o == null ? undefined : o[k];
+    return k;
+  });
+}
+
 export function isSafe(path) {
   return parse(path).every((s) => typeof s === 'number' || (s.length > 0 && !UNSAFE.has(s) && !s.includes('.')));
 }

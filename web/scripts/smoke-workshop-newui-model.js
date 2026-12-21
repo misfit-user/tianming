@@ -4,7 +4,7 @@
 //   国师整笔（replaceKeys）与舆图路径清单（applyPaths）可撤销；
 //   分章与 editor-reset-inventory.js 同一份分法（逐键对照），每个顶层键恰归一章；字段分组与盘点脚本同一份；
 //   两种写法（天启数组变量、绍宋分类变量、递归区划、timeline 两种形状）逐条读出且路径可回读；
-//   改动折子用真国师内核的 computeDiff 产出归组；集合整形不改方言（timeline {past,future} 不动）。
+//   改动折子归组、配中文字段名；集合整形不改方言（timeline {past,future} 不动）。
 // 模块是 ES 模块：拷进临时目录（目录标成 ES 模块）再 import。
 'use strict';
 const fs = require('fs');
@@ -26,7 +26,7 @@ const readScenario = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, 'scena
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-ws-model-'));
   try {
     fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
-    for (const rel of ['path', 'labels', 'catalog', 'doc', 'dialect', 'folio'].map((f) => 'ui/workshop/model/' + f + '.js').concat(['ui/adapter/workshop-fields.js'])) {
+    for (const rel of ['path', 'labels', 'catalog', 'doc', 'dialect', 'align', 'folio'].map((f) => 'ui/workshop/model/' + f + '.js').concat(['ui/adapter/workshop-fields.js'])) {
       fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
       fs.copyFileSync(path.join(WEB, rel), path.join(dir, rel));
     }
@@ -35,6 +35,7 @@ const readScenario = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, 'scena
     const catalog = await load('catalog');
     const dialect = await load('dialect');
     const folio = await load('folio');
+    const { diff, merge } = await load('align');
     const P = await load('path');
 
     // ———— 工作本：天启官方剧本 ————
@@ -194,38 +195,44 @@ const readScenario = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, 'scena
     const tl = dialect.timelineRows(tianqi);
     check(tl.length === tianqi.timeline.past.length + tianqi.timeline.future.length && tl.every((r) => P.get(tianqi, r.path) === r.item), '天启 timeline 两段逐条');
 
-    // ———— 改动折子：用真国师内核算 diff ————
-    const AA = require(path.join(WEB, 'editor-authoring-agent.js'));
+    // ———— 改动折子 ————
     const base = JSON.parse(originalText);
-    const draft = AA.makeDraft(base);
+    const draft = JSON.parse(originalText);
     draft.characters[5].loyalty = 1;
     draft.characters[5].career = (draft.characters[5].career || []).concat([{ title: '新职' }]);
     draft.characters.push({ name: '新人', faction: '明朝廷' });
     draft.government.name = '新政体名';
     draft.factions.splice(1, 1);
-    const diffs = AA.computeDiff(base, draft);
+    const diffs = diff(base, draft);
     const groups = folio.groupDiffs(diffs, base, draft);
     const g5 = groups.find((g) => g.key === 'characters.5');
     check(g5 && g5.entity && g5.title === '人物 · ' + base.characters[5].name, '同一人物的改动归一组，组名带人名：' + (g5 && g5.title));
     check(g5.rows.some((r) => r.label === '忠诚' && r.before === base.characters[5].loyalty && r.after === 1), '字段中文名：忠诚，前后值');
     check(g5.rows.some((r) => /^仕途履历 › /.test(r.label)), '嵌套字段：仕途履历 › …');
-    const gNew = groups.find((g) => g.key === 'characters.' + base.characters.length);
-    check(gNew && gNew.status === 'added' && gNew.title === '人物 · 新人', '新增整条：组状态为新增');
+    const gNew = groups.find((g) => g.top === 'characters' && g.status === 'added');
+    check(gNew && gNew.title === '人物 · 新人' && gNew.rows.length === 1, '新增整条：组状态为新增');
+    const gFac = groups.filter((g) => g.top === 'factions');
+    check(gFac.length === 1 && gFac[0].status === 'removed' && gFac[0].title === '势力 · ' + base.factions[1].name, '删去中间一方势力：只有这一方一组，后面的不算改过：' + J(gFac.map((g) => g.title)));
     const gGov = groups.find((g) => g.key === 'government');
     check(gGov && !gGov.entity && gGov.rows[0].label === '政体名', '配置类按顶层键归组，字段名：政体名');
     check(groups.reduce((n, g) => n + g.rows.length, 0) === diffs.length, '每条改动都在折子里');
+    // 国师标了没把握的，照工具说明写成 characters[5].loyalty，也有按名字写的：都要落到那一行上（原先只认点号，「待核」从不亮）
+    const doubt = folio.doubtOf([{ path: 'characters[5].loyalty', reason: '史无明文' }, { path: 'characters.新人.birthYear', reason: '生年待考' }], draft);
+    const marked = diffs.filter((d) => doubt(d));
+    check(marked.length === 2 && marked[0].path === 'characters.5.loyalty' && doubt(marked[0]).reason === '史无明文' && marked[1].type === 'added' && marked[1].after.name === '新人',
+      '「待核」落在那两行上，带着缘由：' + J(marked.map((d) => d.path)));
     // 一方势力自己官署树里的改动：字段名链照官制称呼，官署、职位称名字（不是「第1项」）
     const fi = tang.factions.findIndex((f) => f && Array.isArray(f.officeTree) && f.officeTree[0] && Array.isArray(f.officeTree[0].positions) && f.officeTree[0].positions.length);
-    const tDraft = AA.makeDraft(tang);
+    const tDraft = JSON.parse(J(tang));
     tDraft.factions[fi].officeTree[0].positions[0].desc = '改过的简述';
     tDraft.factions[fi].officeTree[0].positions[0].monthlyPay = { money: 9, grain: 1, cloth: 0 };
-    const tGroup = folio.groupDiffs(AA.computeDiff(tang, tDraft), tang, tDraft).find((g) => g.key === 'factions.' + fi);
+    const tGroup = folio.groupDiffs(diff(tang, tDraft), tang, tDraft).find((g) => g.key === 'factions.' + fi);
     const dept = tang.factions[fi].officeTree[0], seat = dept.positions[0];
     const want = '本方官署 › ' + dept.name + ' › 职位 › ' + seat.name + ' › ';
     check(tGroup && tGroup.rows.length >= 2 && tGroup.rows.every((r) => r.label.startsWith(want) && !/[a-z]{3,}|第\d+项/i.test(r.label)) && tGroup.rows.some((r) => r.label === want + '简述'),
       '一方势力官署里的改动，字段名链：' + (tGroup ? tGroup.rows.map((r) => r.label).join('；') : '（没归到那一方）'));
-    const live = AA.applySelectedDiffs(base, draft, diffs, (d) => d.path !== 'government.name');
-    check(live.government.name === base.government.name && live.characters[5].loyalty === 1, '取舍：舍掉的那条不落（真内核 applySelectedDiffs）');
+    const live = merge(base, diffs.filter((d) => d.path !== 'government.name')).next;
+    check(live.government.name === base.government.name && live.characters[5].loyalty === 1, '取舍：舍掉的那条不落');
 
     // ———— 集合整形：不改方言 ————
     const shaped = JSON.parse(originalText);

@@ -798,6 +798,7 @@
         "_applyAnthropicCacheBreakpoints",
         "_callAIMessagesStreamDirect",
         "_isContextLengthResponse",
+        "_isQuotaExhaustedResponse",
         "_stripCacheControlFromBody",
         "_tmAIFetch",
         "_tmAINativePlatform",

@@ -771,7 +771,7 @@
       if (code === 'network' || code === 'queue-timeout' || code === 'retry-budget') return wait(code, null, signal); // 一个字没收到：不计，定时再探
       if (code === 'http') {
         var status = Number(e.status) || 0;
-        if (status === 408 || status === 425 || status === 429 || status >= 500) return wait('http-' + status, e.retryAfterMs, signal); // 限流、对方出错：按对方给的时间等，不计
+        if (!e.quotaExhausted && (status === 408 || status === 425 || status === 429 || status >= 500)) return wait('http-' + status, e.retryAfterMs, signal); // 限流、对方出错：按对方给的时间等，不计
         return finish('http', { status: status, message: (str(e.message) || 'HTTP ' + status) + '。已办的保留，修好后可以继续。' });
       }
       if (code === 'context-length') return compactAndRetry('context-length');

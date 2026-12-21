@@ -770,6 +770,47 @@
     return { ok: true, original: orig };
   }
 
+  var NPC_DECISION_MAX_TOKENS = 2048;
+
+  function parseStrictDecisionObj(text) {
+    var t = str(text).trim();
+    if (!t || t[0] !== '{' || t[t.length - 1] !== '}') return null;
+    try {
+      var parsed = JSON.parse(t);
+      return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : null;
+    } catch (_parseErr) {
+      return null;
+    }
+  }
+
+  function parseNpcDecisionJson(rawText) {
+    var raw = str(rawText).replace(/^\uFEFF/, '').trim();
+    if (!raw) return null;
+
+    // 1. 先解析完整 JSON：正文里字面提及 <think> 或代码围栏时保持原样，绝不误截断
+    var direct = parseStrictDecisionObj(raw);
+    if (direct) return direct;
+
+    // 2. 仅剥离外层前置 <think>...</think> 思考块；若开头未闭合则整条拒收，绝不把草稿当正式决定
+    var outer = raw;
+    while (/^<think>/i.test(outer)) {
+      var closeIdx = outer.search(/<\/think>/i);
+      if (closeIdx < 0) return null;
+      outer = outer.slice(closeIdx + 8).trim();
+    }
+    if (!outer) return null;
+
+    var afterThink = parseStrictDecisionObj(outer);
+    if (afterThink) return afterThink;
+
+    // 3. 仅剥离单一外层 fenced 围栏并交给严格 JSON.parse 核验：正文合法引用 ``` 可正常通过，双围栏/多份决策因语法非法直接拒收
+    var fenced = outer.match(/^```(?:json)?[ \t]*\r?\n?([\s\S]*)\r?\n?[ \t]*```$/i);
+    if (fenced) {
+      return parseStrictDecisionObj(fenced[1]);
+    }
+    return null;
+  }
+
   /**
    * 可选异步入口：请真实模型替已真正收信的 NPC 独立决定「回信」或「不回」。
    * 绝不在无模型/失败时编造假回信；失败则原信保持 delivered_awaiting_decision。
@@ -802,9 +843,13 @@
       '若回信：{"action":"reply","content":"100-200字合乎身份的回信正文","urgency":"normal|urgent|extreme"}\n' +
       '若暂不回信：{"action":"decline","reason":"一句简短缘由"}';
 
+    // 为思考型模型留足 reasoning_content + JSON 输出余量（非思考模型遇 EOS 即停，不额外消耗）
+    var maxTokens = (typeof opts.maxTokens === 'number' && isFinite(opts.maxTokens) && opts.maxTokens > 0)
+      ? Math.floor(opts.maxTokens)
+      : NPC_DECISION_MAX_TOKENS;
     var raw;
     try {
-      raw = await caller(prompt, 500, null, (typeof global._useSecondaryTier === 'function' && global._useSecondaryTier()) ? 'secondary' : undefined);
+      raw = await caller(prompt, maxTokens, null, (typeof global._useSecondaryTier === 'function' && global._useSecondaryTier()) ? 'secondary' : undefined);
     } catch (err) {
       return { ok: false, reason: 'model_failed', error: String((err && err.message) || err) };
     }
@@ -818,11 +863,8 @@
       return { ok: false, reason: 'state_changed_while_waiting' };
     }
     var txt = typeof raw === 'string' ? raw : (raw && (raw.text || (raw.assistant && raw.assistant.text))) || '';
-    var m = txt.match(/\{[\s\S]*\}/);
-    if (!m) return { ok: false, reason: 'invalid_decision_json' };
-    var decision;
-    try { decision = JSON.parse(m[0]); }
-    catch (_parseErr) { return { ok: false, reason: 'invalid_decision_json' }; }
+    var decision = parseNpcDecisionJson(txt);
+    if (!decision) return { ok: false, reason: 'invalid_decision_json' };
 
     // 异步回信/拒复须以模型实际完成时的当下日期起算（绝不倒填发起日而跳过实程回邮）
     var liveFinishDay = nowDayOf(G);

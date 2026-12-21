@@ -603,23 +603,22 @@ async function _aiFetchWithRetryInner(url, body, signal, opts) {
       responseWait.headers(resp.ok, resp.status);
       requestPhase = 'body';
       if (reliability) reliability.requestPhase(opts._requestTicket, 'body');
-      var delay429 = _aiRateGate.observe(resp, opts.tier, attempt, url);
-      if (resp.status === 429 && attempt < maxRetries) {
-        clearTimeout(timer);
-        if (resp.body && typeof resp.body.cancel === 'function') resp.body.cancel().catch(function() {});
-        console.warn('[AI] 429 速率限制，等待 ' + delay429 + 'ms 后重试 (' + (attempt+1) + '/' + maxRetries + ')');
-        await _aiBudgetedRetryWait(delay429, ctrl.signal, opts.retryBudget);
-        continue;
-      }
       if (!resp.ok) {
         var errText = '';
-        try { errText = await Promise.race([resp.text(), deadline]); } catch(_e) {}
+        try { errText = typeof resp.text === 'function' ? await Promise.race([resp.text(), deadline]) : ''; } catch(_e) {}
         if (timedOut) throw timeoutError;
         if (signal && signal.aborted) throw _aiCancelledError(signal);
         clearTimeout(timer);
-        lastError = new Error('HTTP ' + resp.status + (errText ? ': ' + errText.substring(0, 300) : ''));
-        lastError.status = resp.status;
-        _aiLastRaw = { url: url, body: body, response: errText, error: lastError.message, ts: Date.now() };
+        var _isQuota = typeof _isQuotaExhaustedResponse === 'function' && _isQuotaExhaustedResponse(resp.status, errText);
+        var delay429 = (resp.status === 429 && _isQuota) ? null : _aiRateGate.observe(resp, opts.tier, attempt, url);
+        if (resp.status === 429 && !_isQuota && attempt < maxRetries) {
+          console.warn('[AI] 429 速率限制，等待 ' + delay429 + 'ms 后重试 (' + (attempt+1) + '/' + maxRetries + ')');
+          await _aiBudgetedRetryWait(delay429, ctrl.signal, opts.retryBudget);
+          continue;
+        }
+        lastError = new Error((_isQuota || resp.status === 403) ? ('HTTP ' + resp.status) : ('HTTP ' + resp.status + (errText ? ': ' + errText.substring(0, 300) : '')));
+        lastError.status = resp.status; if (_isQuota) lastError.quotaExhausted = true;
+        _aiLastRaw = { url: url, body: body, response: (_isQuota || resp.status === 403) ? '' : errText, error: lastError.message, ts: Date.now() };
         var _isContextLength = _isContextLengthResponse(resp.status, errText);
         if (_isContextLength) {
           lastError.code = 'context_length_exceeded';
@@ -683,7 +682,7 @@ async function _aiFetchWithRetryInner(url, body, signal, opts) {
       // 外部 signal 主动中断——不重试
       if (signal && signal.aborted) throw e;
       // 明确的 4xx（429/408 已在响应分支处理）是请求错误；不得被通用网络重试再次原样发送。
-      if (e && e.status >= 400 && e.status < 500 && e.status !== 429 && e.status !== 408) {
+      if (e && ((e.status >= 400 && e.status < 500 && e.status !== 429 && e.status !== 408) || e.quotaExhausted)) {
         if (!e.lastRaw) e.lastRaw = _aiLastRaw;
         throw e;
       }
@@ -736,8 +735,8 @@ function _tmAiErrHuman(err) {
     if (err && err.code === 'AI_TIMEOUT') return 'AI 请求在' + (err.phase === 'body' ? '读取完整正文' : '等待响应头') + '时超过 ' + Math.round(err.timeoutMs / 1000) + ' 秒期限，未收到完整结果；这不能单凭日志判断为模型故障，可检查诊断后重试。';
     if (/API未配置|API地址未配置|未配置可用 API|未配置 API key/.test(msg)) return '尚未配置 AI 密钥或接口地址——请到「设置 → AI · 模型」填写 API 地址、模型名与密钥。';
     if (status === 401 || /invalid[ _]?api[ _]?key|incorrect api key|unauthorized|authentication/i.test(msg)) return 'AI 密钥无效或已过期（401）——请到「设置 → AI · 模型」核对密钥是否填对、是否仍有效。';
-    if (status === 429 && /tpm|rate.?limit|too many requests/i.test(msg)) return 'AI 接口速率或每分钟额度受限（429），请稍后再试。';
-    if (status === 402 || /insufficient_quota|insufficient balance|exceeded your current quota|欠费|余额不足|quota/i.test(msg)) return 'AI 账户额度不足或欠费——请前往所用 API 平台查看余额充值，或更换密钥。';
+    if (!(err && err.quotaExhausted) && status === 429 && /tpm|rate.?limit|too many requests/i.test(msg)) return 'AI 接口速率或每分钟额度受限（429），请稍后再试。';
+    if ((err && err.quotaExhausted) || status === 402 || /insufficient[_ ]?(?:user[_ ]?)?quota|insufficient[_ ]?balance|exceeded your current quota|credit balance is too low|预扣费额度失败|欠费|余额不足|额度不足|quota/i.test(msg)) return 'AI 账户额度不足或欠费——请前往所用 API 平台查看余额充值，或更换密钥。';
     if (status === 403) return 'AI 接口拒绝访问（403）——密钥无权调用该模型，或所在网络/中转不被允许；请核对模型权限或更换中转。';
     if (status === 404 || /model.{0,20}(not.{0,8}found|does not exist)|无此模型/i.test(msg)) return '接口路径或模型名不存在（404）——请到「设置 → AI · 模型」核对 API 地址与模型名拼写。';
     if (status === 429 || /rate.?limit|too many requests/i.test(msg)) return 'AI 接口限速（429）且重试后仍被拒——稍候片刻再试；频繁出现可换中转或升级所用平台套餐。';
@@ -902,7 +901,7 @@ async function _callAIWithToolsScoped(prompt, tools, opts) {
       (error && error.code === 'tool-timeout') ? 'tool-timeout' :
       (error && error.code === 'tool-choice-unsupported') ? 'tool-choice-unsupported' :
       status ? 'tool-http-error' : 'tool-call-failed';
-    return { code: code, status: status, message: status ? ('HTTP ' + status) : code };
+    var toolErrInfo = { code: code, status: status, message: status ? ('HTTP ' + status) : code }; if (error && error.quotaExhausted) toolErrInfo.quotaExhausted = true; return toolErrInfo;
   }
   // ─── fallback：把 schema 注入 prompt → 普通 callAI → 解析 JSON 映射回 toolCalls ───
   async function _runFallback(cause) {
@@ -1002,14 +1001,15 @@ async function _callAIWithToolsScoped(prompt, tools, opts) {
         timer = responseWait.headerTimer;
         var diag = window.TM && window.TM.Endturn && window.TM.Endturn.Reliability; if (diag) diag.requestPhase(opts._requestTicket, "request");
         var resp = await Promise.race([(typeof _tmAIFetch === 'function' ? _tmAIFetch : fetch)(url, { method: 'POST', headers: headers, body: JSON.stringify(body), signal: ctrl.signal, timeoutMs: _aiFirstResponseTimeout(maxTok, opts), waitForCompleteResponse: true, totalResponseTimeoutMs: _aiTotalResponseTimeout(opts) }), toolDeadline]);
-        var toolBackoff = _aiRateGate.observe(resp, opts.tier, transportRetries, url);
         if (opts._streamGuard) opts._streamGuard();
         responseWait.headers(resp.ok, resp.status);
         if (diag) diag.requestPhase(opts._requestTicket, 'body');
         if (!resp.ok) {
           var errT = '';
-          try { errT = await Promise.race([resp.text(), toolDeadline]); } catch(_){ if (ctrl.signal.aborted) throw _aiCancelledError(opts.signal); }
-          if ((resp.status === 408 || resp.status === 429 || resp.status >= 500) && (opts._toolRetryState ? opts._toolRetryState.remaining > 0 : transportRetries < toolRetryLimit)) {
+          try { errT = typeof resp.text === 'function' ? await Promise.race([resp.text(), toolDeadline]) : ''; } catch(_){ if (ctrl.signal.aborted) throw _aiCancelledError(opts.signal); }
+          var toolQuota = typeof _isQuotaExhaustedResponse === 'function' && _isQuotaExhaustedResponse(resp.status, errT);
+          var toolBackoff = (resp.status === 429 && toolQuota) ? null : _aiRateGate.observe(resp, opts.tier, transportRetries, url);
+          if ((resp.status === 408 || (resp.status === 429 && !toolQuota) || resp.status >= 500) && (opts._toolRetryState ? opts._toolRetryState.remaining > 0 : transportRetries < toolRetryLimit)) {
             if (opts._toolRetryState) opts._toolRetryState.remaining--;
             responseWait.dispose();
             await _aiBudgetedRetryWait(toolBackoff != null ? toolBackoff : _aiRetryDelay(resp, transportRetries), ctrl.signal, opts.retryBudget);
@@ -1027,7 +1027,7 @@ async function _callAIWithToolsScoped(prompt, tools, opts) {
           }
           console.warn('[callAIWithTools] HTTP ' + resp.status + ' (parseMode=' + parseMode + ')');
           var err = new Error('HTTP ' + resp.status);
-          err.status = resp.status;
+          err.status = resp.status; if (toolQuota) err.quotaExhausted = true;
           if (_isContextLengthResponse(resp.status, errT)) err.code = 'context_length_exceeded';
           if (choiceUnsupported) err.code = 'tool-choice-unsupported';
           throw err;

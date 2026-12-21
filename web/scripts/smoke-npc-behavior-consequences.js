@@ -53,7 +53,7 @@ function mkEnv(chars, armies) {
     findCharByName: function (n) { return chars.find(function (c) { return c.name === n; }) || null; },
     adjustCharacterLoyalty: function (ch, d, r, o) { ch.loyalty = Math.max(0, Math.min(100, (ch.loyalty == null ? 50 : ch.loyalty) + d)); ch._lastLoyR = r; return { ok: true }; },
     NpcMemorySystem: { remember: function (who, ev, emo, imp, src) { var c = chars.find(function (x) { return x.name === who; }); if (c) { c._memory = c._memory || []; c._memory.push({ event: ev, emotion: emo, importance: imp }); } } },
-    FaceSystem: { loseFace: function (ch, amt, r) { ch._face = (ch._face == null ? 100 : ch._face) - amt; } },
+    FaceSystem: { changeFace: function (ch, delta, r) { ch._face = (ch._face == null ? 100 : ch._face) + delta; } },
     _aff: aff
   };
   return env;

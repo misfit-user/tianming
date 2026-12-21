@@ -43,4 +43,37 @@ function saveRoundtrip(c){
  eq(c.GM._npcPlans.length,count,'actual save builder and restore preserve plans');eq(Object.keys(c.GM._npcActionState.receipts).length,receipts,'actual save builder preserves durable operation index');eq(c.GM.guoku.money,money,'load has no inferred monetary effects');
  const before=JSON.stringify(c.GM._npcActionState);c.TM.NPC.ActionLedger.migrate(c.GM);eq(JSON.stringify(c.GM._npcActionState),before,'migration is repeatable');
 }
-(async()=>{saveRoundtrip(await social());saveRoundtrip(await office());console.log('[smoke-npc-action-entrypoints] PASS '+checks+' assertions');})().catch(e=>{console.error(e.stack);process.exitCode=1;});
+async function legacyNpcSettlement(){
+ const c=fixture(), a=c.actor('a','甲'), b=c.actor('b','乙',{_face:60}), witness=c.actor('w','见证人');
+ const player=c.actor('p','今主'), former=c.actor('old','前主',{isPlayer:true});
+ c.actor('dup-a','同名旁人'); c.actor('dup-b','同名旁人'); c.actor('dead','已故旁人',{alive:false});
+ c.P.playerInfo.characterName=former.name;
+ c.GM.playerCharacterId=player.id;
+ c.TM.Player={isCurrentCharacter:(ch,g)=>ch.id===g.playerCharacterId};
+ const apply=formal(c), memories=[], ties=[];
+ c.NpcMemorySystem.remember=(name,_txt,_mood,_weight,_who,opts)=>memories.push([name,opts?.characterRef?.id]);
+ c.AffinityMap.add=(...args)=>ties.push(args);
+ c.applyNpcInteraction=()=>true;
+ const type='frame_up';
+ eq(c.TM.NPC.ActionLedger.owns(type),false,'test reaches the ordinary settlement branch');
+ await apply({npc_interactions:[
+  {actor:a.name,target:b.name,type,description:'议论',involvedOthers:[player.name,witness.name,'同名旁人','已故旁人']},
+  {actor:a.name,target:player.name,type,description:'弹劾'},
+  {actor:a.name,target:former.name,type,description:'不送给现视角'}
+ ]});
+ eq(memories.some(m=>m[1]===witness.id),true,'witness gets memory bound to the resolved character');
+ eq(memories.some(m=>m[0]===player.name),false,'current player is not a third-party NPC memory recipient');
+ eq(ties.some(x=>x[1]===player.name),false,'current player is skipped for third-party affinity');
+ eq(memories.some(m=>['同名旁人','已故旁人'].includes(m[0])),false,'ambiguous/deceased witnesses receive no memory');
+ eq(ties.some(x=>['同名旁人','已故旁人'].includes(x[1])),false,'ambiguous/deceased witnesses are not linked');
+ eq(c.GM.memorials.length,1,'dispatch only when target is the current player, not the stale player name');
+ // Exercise the legacy route when the optional registered slander handler is absent.
+ const ledger=c.TM.NPC.ActionLedger, owns=ledger.owns;
+ ledger.owns=type=>type==='slander'?false:owns(type);
+ for (const [behaviorType,loss] of [['frame_up',12],['expose_secret',12],['slander',10]]) {
+  b._face=60;
+  await apply({npc_actions:[{name:a.name,target:b.name,action:'人物活动',behaviorType}]});
+  eq(b._face,60-loss,behaviorType+' uses the actual FaceSystem write path');
+ }
+}
+(async()=>{await legacyNpcSettlement();saveRoundtrip(await social());saveRoundtrip(await office());console.log('[smoke-npc-action-entrypoints] PASS '+checks+' assertions');})().catch(e=>{console.error(e.stack);process.exitCode=1;});

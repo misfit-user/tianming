@@ -1615,7 +1615,7 @@
                   _slCh.stress = Math.min(100, (_slCh.stress||0) + 10);
                 }
                 if (typeof AffinityMap !== 'undefined') AffinityMap.add(act.target, act.name, -12, '被中伤');
-                if (typeof FaceSystem !== 'undefined' && _slCh) FaceSystem.loseFace(_slCh, 10, act.name + '造谣');
+                if (typeof FaceSystem !== 'undefined' && typeof FaceSystem.changeFace === 'function' && _slCh) FaceSystem.changeFace(_slCh, -10, act.name + '造谣');
               }
               mechanicallyExecuted = true;
             } else if (act.behaviorType === 'reconcile' || act.behaviorType === 'mentor') {
@@ -1701,7 +1701,7 @@
                 if (_fuCh) {
                   if (typeof adjustCharacterLoyalty === 'function') adjustCharacterLoyalty(_fuCh, -6, (act.name || 'NPC') + _npcBehaviorVerbCN(act.behaviorType), { source: 'npc-action-frameup' });
                   _fuCh.stress = Math.min(100, (_fuCh.stress || 0) + 12);
-                  if (typeof FaceSystem !== 'undefined') FaceSystem.loseFace(_fuCh, 12, act.name + _npcBehaviorVerbCN(act.behaviorType));
+                  if (typeof FaceSystem !== 'undefined' && typeof FaceSystem.changeFace === 'function') FaceSystem.changeFace(_fuCh, -12, act.name + _npcBehaviorVerbCN(act.behaviorType));
                 }
                 if (typeof AffinityMap !== 'undefined') AffinityMap.add(act.target, act.name, -15, '被' + _npcBehaviorVerbCN(act.behaviorType));
                 if (typeof NpcMemorySystem !== 'undefined') NpcMemorySystem.remember(act.target, '遭' + act.name + _npcBehaviorVerbCN(act.behaviorType), '怒', 7, act.name);
@@ -4543,16 +4543,16 @@
               if (Array.isArray(it.involvedOthers) && typeof NpcMemorySystem !== 'undefined') {
                 var _tieN = 0;   // 走 AffinityMap 因其为玩家可见系统(图志关系页读)·+2 轻纽带·封顶6人·死者/玩家跳过
                 it.involvedOthers.forEach(function(n) {
-                  if (!n || n === _pName) return;
-                  NpcMemorySystem.remember(n, '见 ' + it.actor + ' 对 ' + it.target + ' ' + typeInfo, '平', 3);
-                  if (n !== it.actor && _tieN < 6 && typeof AffinityMap !== 'undefined') {
-                    var _invCh = (typeof findCharByName === 'function') ? findCharByName(n) : null;
-                    if (!_invCh || _invCh.alive !== false) { AffinityMap.add(it.actor, n, 2, '同席·' + typeInfo); _tieN++; }
+                  var _invCh = _tmLivingWriteTarget(null, null, n).entity;
+                  if (!_invCh || _tmIsPlayerChar(_invCh)) return;
+                  _tmRememberResolvedChar(_invCh, '见 ' + it.actor + ' 对 ' + it.target + ' ' + typeInfo, '平', 3);
+                  if (_invCh !== _actorCh && _tieN < 6 && typeof AffinityMap !== 'undefined') {
+                    AffinityMap.add(it.actor, _invCh.name, 2, '同席·' + typeInfo); _tieN++;
                   }
                 });
               }
               // ── NPC 对玩家行为的分发 ──
-              if (_pName && it.target === _pName) {
+              if (_tmIsPlayerChar(_targetCh)) {
                 _dispatchNpcActionToPlayer(it, typeInfo);
               }
               // ── publicKnown 的 NPC 间互动 → 起居注风闻 + 风闻录事 ──

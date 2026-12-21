@@ -363,6 +363,88 @@ function receipt(r, contentOf) {
     } finally { await s.close(); }
   });
 
+  await test('HTTP 403/429 额度耗尽分类：403 预扣费额度失败/insufficient_user_quota 归入欠费且不泄原文，普通 403 仍归权限拒绝，429 限速不误判', async () => {
+    const s = await stub((row) => {
+      const auth = row.headers.authorization || '';
+      if (auth === 'Bearer quota-403') {
+        return {
+          status: 403,
+          json: { error: { message: '预扣费额度失败，用户剩余额度: ¥1.825692，需要预扣费额度: ¥2.400000 (echo: 本次推演机密)', type: 'new_api_error', code: 'insufficient_user_quota' } }
+        };
+      }
+      if (auth === 'Bearer forbid-403') {
+        return { status: 403, json: { error: { message: 'model not allowed for this token', code: 'forbidden' } } };
+      }
+      if (auth === 'Bearer tpm-429') {
+        return { status: 429, json: { error: { message: 'resource pool tpm exhausted, quota_exceeded_error' } } };
+      }
+      if (auth === 'Bearer gemini-429') {
+        return { status: 429, json: { error: { code: 429, message: 'You exceeded your current quota, please check your plan and billing details.', status: 'RESOURCE_EXHAUSTED' } } };
+      }
+      return { status: 429, json: { error: { message: 'You exceeded your current quota', type: 'insufficient_quota', code: 'insufficient_quota' } } };
+    });
+    try {
+      // 1. callAIConversation: HTTP 403 insufficient_user_quota -> quota message, no raw body leak, status=403
+      const cq = boot({ url: s.base + '/v1', model: 'm', key: 'quota-403' });
+      const rq = await cq.callAIConversation(conversation(), { maxRetries: 0 });
+      assert.equal(rq.ok, false);
+      assert.equal(rq.error.code, 'http');
+      assert.equal(rq.error.status, 403);
+      assert.equal(rq.error.quotaExhausted, true);
+      assert.match(rq.error.message, /额度不足|欠费/);
+      assert.doesNotMatch(rq.error.message, /无权调用该模型|拒绝访问（403）/);
+      assert.ok(!JSON.stringify(rq).includes('1.825692') && !JSON.stringify(rq).includes('本次推演机密'), '403 额度报错不得泄露接口原文或请求正文');
+      assert.match(cq._tmAiErrHuman(rq.error), /额度不足|欠费/, '下游再次调用 _tmAiErrHuman(r.error) 仍归入额度不足');
+
+      // 2. callAIConversation: ordinary HTTP 403 forbidden -> still 403 permission error
+      const cf = boot({ url: s.base + '/v1', model: 'm', key: 'forbid-403' });
+      const rf = await cf.callAIConversation(conversation(), { maxRetries: 0 });
+      assert.equal(rf.ok, false);
+      assert.equal(rf.error.code, 'http');
+      assert.equal(rf.error.status, 403);
+      assert.equal(rf.error.quotaExhausted, undefined);
+      assert.match(rf.error.message, /拒绝访问（403）/);
+      assert.ok(!JSON.stringify(rf).includes('model not allowed'), '普通 403 不得泄露接口原文');
+
+      // 3. callAIConversation: HTTP 429 TPM rate limit & Gemini RESOURCE_EXHAUSTED -> stay 429 rate-limit, NOT misclassified as billing exhaustion
+      for (const k429 of ['tpm-429', 'gemini-429']) {
+        const ct = boot({ url: s.base + '/v1', model: 'm', key: k429 });
+        const rt = await ct.callAIConversation(conversation(), { maxRetries: 0 });
+        assert.equal(rt.ok, false);
+        assert.equal(rt.error.status, 429);
+        assert.equal(rt.error.quotaExhausted, undefined, k429 + ' must not trigger billing quotaExhausted');
+        assert.match(rt.error.message, /429/);
+      }
+
+      // 4. callAIConversation: HTTP 429 genuine insufficient_quota -> quota exhaustion
+      const c429q = boot({ url: s.base + '/v1', model: 'm', key: 'quota-429' });
+      const r429q = await c429q.callAIConversation(conversation(), { maxRetries: 0 });
+      assert.equal(r429q.ok, false);
+      assert.equal(r429q.error.status, 429);
+      assert.equal(r429q.error.quotaExhausted, true);
+      assert.match(r429q.error.message, /额度不足|欠费/);
+
+      // 5. Legacy callAI & stream transport on HTTP 403 insufficient_user_quota vs ordinary 403 -> tag quotaExhausted cleanly
+      cq._buildAIUrl = () => s.base + '/v1/chat/completions';
+      cf._buildAIUrl = () => s.base + '/v1/chat/completions';
+      let legacyErr = null;
+      try { await cq.callAI('测试旧通道', 64, null, { maxRetries: 0 }); } catch (e) { legacyErr = e; }
+      assert.ok(legacyErr && legacyErr.status === 403 && legacyErr.quotaExhausted === true, 'legacy callAI 403 quota: ' + (legacyErr && legacyErr.message));
+      assert.match(cq._tmAiErrHuman(legacyErr), /额度不足|欠费/);
+
+      let streamErr = null;
+      try { await cq._callAIMessagesStreamDirect([{ role: 'user', content: '测试流式通道' }], 64, { maxRetries: 0 }); } catch (e) { streamErr = e; }
+      assert.ok(streamErr && streamErr.status === 403 && streamErr.quotaExhausted === true, 'stream 403 quota: ' + (streamErr && streamErr.message));
+      assert.equal(streamErr.message, 'HTTP 403', '流式错误原文不塞进 message');
+      assert.match(cq._tmAiErrHuman(streamErr), /额度不足|欠费/);
+
+      let streamForbidErr = null;
+      try { await cf._callAIMessagesStreamDirect([{ role: 'user', content: '测试流式普通403' }], 64, { maxRetries: 0 }); } catch (e) { streamForbidErr = e; }
+      assert.ok(streamForbidErr && streamForbidErr.status === 403 && !streamForbidErr.quotaExhausted);
+      assert.match(cf._tmAiErrHuman(streamForbidErr), /拒绝访问（403）/);
+    } finally { await s.close(); }
+  });
+
   await test('代理不认缓存标记：撞 400 脱掉重发一次，本会话之后不再打', async () => {
     const s = await stub((row) => {
       const marked = JSON.stringify(row.body).includes('cache_control');

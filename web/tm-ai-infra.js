@@ -618,7 +618,7 @@ async function _aiFetchWithRetryInner(url, body, signal, opts) {
         if (signal && signal.aborted) throw _aiCancelledError(signal);
         clearTimeout(timer);
         lastError = new Error('HTTP ' + resp.status + (errText ? ': ' + errText.substring(0, 300) : ''));
-        lastError.status = resp.status;
+        lastError.status = resp.status; if (typeof _isQuotaExhaustedResponse === 'function' && _isQuotaExhaustedResponse(resp.status, errText)) lastError.quotaExhausted = true;
         _aiLastRaw = { url: url, body: body, response: errText, error: lastError.message, ts: Date.now() };
         var _isContextLength = _isContextLengthResponse(resp.status, errText);
         if (_isContextLength) {
@@ -737,7 +737,7 @@ function _tmAiErrHuman(err) {
     if (/API未配置|API地址未配置|未配置可用 API|未配置 API key/.test(msg)) return '尚未配置 AI 密钥或接口地址——请到「设置 → AI · 模型」填写 API 地址、模型名与密钥。';
     if (status === 401 || /invalid[ _]?api[ _]?key|incorrect api key|unauthorized|authentication/i.test(msg)) return 'AI 密钥无效或已过期（401）——请到「设置 → AI · 模型」核对密钥是否填对、是否仍有效。';
     if (status === 429 && /tpm|rate.?limit|too many requests/i.test(msg)) return 'AI 接口速率或每分钟额度受限（429），请稍后再试。';
-    if (status === 402 || /insufficient_quota|insufficient balance|exceeded your current quota|欠费|余额不足|quota/i.test(msg)) return 'AI 账户额度不足或欠费——请前往所用 API 平台查看余额充值，或更换密钥。';
+    if ((err && err.quotaExhausted) || status === 402 || /insufficient[_ ]?(?:user[_ ]?)?quota|insufficient[_ ]?balance|exceeded your current quota|credit balance is too low|预扣费额度失败|欠费|余额不足|额度不足|quota/i.test(msg)) return 'AI 账户额度不足或欠费——请前往所用 API 平台查看余额充值，或更换密钥。';
     if (status === 403) return 'AI 接口拒绝访问（403）——密钥无权调用该模型，或所在网络/中转不被允许；请核对模型权限或更换中转。';
     if (status === 404 || /model.{0,20}(not.{0,8}found|does not exist)|无此模型/i.test(msg)) return '接口路径或模型名不存在（404）——请到「设置 → AI · 模型」核对 API 地址与模型名拼写。';
     if (status === 429 || /rate.?limit|too many requests/i.test(msg)) return 'AI 接口限速（429）且重试后仍被拒——稍候片刻再试；频繁出现可换中转或升级所用平台套餐。';

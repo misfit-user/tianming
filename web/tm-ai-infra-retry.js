@@ -346,6 +346,18 @@ function _isContextLengthResponse(status, text) {
   return /context(?:_|\s|-)*(?:length|window)|maximum context|too many (?:input )?tokens|prompt (?:is )?too long|token limit|上下文.{0,8}(?:过长|超限)|超出.{0,8}(?:上下文|token)/i.test(String(text || ''));
 }
 
+function _isQuotaExhaustedResponse(status, text) {
+  var s = Number(status) || 0;
+  if (s === 402) return true;
+  if (s !== 403 && s !== 429) return false;
+  var t = String(text || '');
+  if (s === 403) {
+    return /insufficient[_ ]?(?:user[_ ]?)?quota|insufficient[_ ]?balance|exceeded your current quota|quota[_ ]?(?:not[_ ]?enough|exhausted|exceeded)|credit balance is too low|billing.{0,12}(?:limit|disabled)|out of credits|预扣费额度失败|额度不足|余额不足|欠费/i.test(t);
+  }
+  if (/tpm|rpm|qpm|qps|rate[_ .-]?limit|too many requests|per[_ ]?(?:minute|second|day)/i.test(t)) return false;
+  return /insufficient[_ ]?(?:user[_ ]?)?quota|insufficient[_ ]?balance|credit balance is too low|billing.{0,12}(?:limit|disabled)|out of credits|预扣费额度失败|余额不足|欠费/i.test(t);
+}
+
 // Mobile API transport: keep browser/Electron fetch untouched; native requests use
 // the core HTTP plugin explicitly, not Capacitor 6's implicit fetch patch.
 function _tmAINativePlatform() {
@@ -678,7 +690,16 @@ async function _callAIMessagesStreamDirect(messages, maxTok, opts) {
     if (opts._streamGuard) opts._streamGuard();
     responseWait.headers(resp.ok, resp.status);
     streamPhase = "body"; if (diag) diag.requestPhase(opts._requestTicket, "body");
-    if (!resp.ok) { var httpError = new Error('HTTP ' + resp.status); httpError.status = resp.status; httpError.retryAfterMs = streamBackoff != null ? streamBackoff : _aiRetryDelay(resp, 0); throw httpError; }
+    if (!resp.ok) {
+      var errTextS = '';
+      if (typeof resp.text === 'function' && (resp.status === 403 || resp.status === 429)) {
+        try { errTextS = String(await Promise.race([resp.text(), streamDeadline]) || ''); }
+        catch (_se) { if (ctrl.signal.aborted) throw _se; errTextS = ''; }
+      }
+      var httpError = new Error('HTTP ' + resp.status); httpError.status = resp.status; httpError.retryAfterMs = streamBackoff != null ? streamBackoff : _aiRetryDelay(resp, 0);
+      if (_isQuotaExhaustedResponse(resp.status, errTextS)) httpError.quotaExhausted = true;
+      throw httpError;
+    }
     // 非流式回退（部分代理不支持stream）
     var ct = resp.headers.get('content-type') || '';
     if (ct.indexOf('application/json') >= 0) {

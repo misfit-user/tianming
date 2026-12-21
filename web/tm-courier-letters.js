@@ -770,6 +770,30 @@
     return { ok: true, original: orig };
   }
 
+  var NPC_DECISION_MAX_TOKENS = 2048;
+
+  function parseNpcDecisionJson(rawText) {
+    // 剔除内联思考块（含未闭合思考块，绝不把思考草稿误当正式回信正文）
+    var cleaned = str(rawText)
+      .replace(/<think>[\s\S]*?<\/think>/gi, '')
+      .replace(/<think>[\s\S]*$/i, '')
+      .trim();
+    if (!cleaned) return null;
+    var candidates = [];
+    var fenced = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
+    if (fenced && fenced[1]) candidates.push(fenced[1].trim());
+    candidates.push(cleaned);
+    var braced = cleaned.match(/\{[\s\S]*\}/);
+    if (braced && braced[0]) candidates.push(braced[0]);
+    for (var i = 0; i < candidates.length; i++) {
+      try {
+        var parsed = JSON.parse(candidates[i]);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+      } catch (_parseErr) {}
+    }
+    return null;
+  }
+
   /**
    * 可选异步入口：请真实模型替已真正收信的 NPC 独立决定「回信」或「不回」。
    * 绝不在无模型/失败时编造假回信；失败则原信保持 delivered_awaiting_decision。
@@ -802,9 +826,13 @@
       '若回信：{"action":"reply","content":"100-200字合乎身份的回信正文","urgency":"normal|urgent|extreme"}\n' +
       '若暂不回信：{"action":"decline","reason":"一句简短缘由"}';
 
+    // 为思考型模型留足 reasoning_content + JSON 输出余量（非思考模型遇 EOS 即停，不额外消耗）
+    var maxTokens = (typeof opts.maxTokens === 'number' && isFinite(opts.maxTokens) && opts.maxTokens > 0)
+      ? Math.floor(opts.maxTokens)
+      : NPC_DECISION_MAX_TOKENS;
     var raw;
     try {
-      raw = await caller(prompt, 500, null, (typeof global._useSecondaryTier === 'function' && global._useSecondaryTier()) ? 'secondary' : undefined);
+      raw = await caller(prompt, maxTokens, null, (typeof global._useSecondaryTier === 'function' && global._useSecondaryTier()) ? 'secondary' : undefined);
     } catch (err) {
       return { ok: false, reason: 'model_failed', error: String((err && err.message) || err) };
     }
@@ -818,11 +846,8 @@
       return { ok: false, reason: 'state_changed_while_waiting' };
     }
     var txt = typeof raw === 'string' ? raw : (raw && (raw.text || (raw.assistant && raw.assistant.text))) || '';
-    var m = txt.match(/\{[\s\S]*\}/);
-    if (!m) return { ok: false, reason: 'invalid_decision_json' };
-    var decision;
-    try { decision = JSON.parse(m[0]); }
-    catch (_parseErr) { return { ok: false, reason: 'invalid_decision_json' }; }
+    var decision = parseNpcDecisionJson(txt);
+    if (!decision) return { ok: false, reason: 'invalid_decision_json' };
 
     // 异步回信/拒复须以模型实际完成时的当下日期起算（绝不倒填发起日而跳过实程回邮）
     var liveFinishDay = nowDayOf(G);

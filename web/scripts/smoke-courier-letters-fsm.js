@@ -976,6 +976,51 @@ async function main() {
     }
   });
 
+  await test('16. 思考型模型驿递酌覆：默认输出预算≥2048，剥离内联 <think> 块后正确解析 JSON，未闭合思考或空正文绝不编造回信', async () => {
+    const { c, rcvA } = makeClockWorld();
+    c.P.ai = { key: 'stub-reasoning-key' };
+    const capturedMaxToks = [];
+    c.callAI = async (_prompt, maxTok) => {
+      capturedMaxToks.push(maxTok);
+      return '<think>先斟酌措辞，若写成 {"action":"decline","reason":"推托"} 未免失礼，还是据实具复。</think>\n```json\n{"action":"reply","content":"东州常平仓实存新谷五万石，账册另驿呈报。","urgency":"urgent"}\n```';
+    };
+
+    c.sendLetter({ targets: [rcvA.name], targetIds: [rcvA.id], content: '密核东州常平仓实存', letterType: 'personal', urgency: 'extreme' });
+    const orig = c.GM.letters[0];
+    await c.TM.Clock.stepDay(c.GM, { silent: true, skipMonthly: true });
+    await c.TM.CourierLetters.whenDecisionsIdle(c.GM);
+
+    assert.equal(capturedMaxToks.length, 1);
+    assert.ok(capturedMaxToks[0] >= 2048, `NPC decision maxTokens must reserve headroom for reasoning models (got ${capturedMaxToks[0]})`);
+    assert.equal(orig._courierPhase, 'reply_in_transit');
+    const ret = c.GM.letters.find((x) => x._replyingTo === orig.id);
+    assert.ok(ret, 'reply created after stripping <think> block with braces');
+    assert.equal(ret.content, '东州常平仓实存新谷五万石，账册另驿呈报。');
+    assert.equal(ret.urgency, 'urgent');
+
+    // Unclosed <think> or reasoning-exhausted empty content must NEVER promote draft thoughts or fabricate a reply
+    c.P.ai = { key: '' }; // disable auto-decision during delivery stepDay so we can drive requestNpcReply explicitly
+    const d2 = c.TM.CourierLetters.dispatch(c.GM, { toChar: rcvA, content: '再询西陲兵粮', urgency: 'extreme' });
+    const orig2 = d2.letter;
+    await c.TM.Clock.stepDay(c.GM, { silent: true, skipMonthly: true });
+    assert.equal(orig2.status, 'delivered');
+    assert.equal(orig2._courierPhase, 'delivered_awaiting_decision');
+    const unclosedRes = await c.TM.CourierLetters.requestNpcReply(c.GM, orig2.id, {
+      call: async () => '<think>尚未想完，草拟 {"action":"reply","content":"草稿绝不可发出"}'
+    });
+    assert.equal(unclosedRes.ok, false);
+    assert.equal(unclosedRes.reason, 'invalid_decision_json');
+    assert.equal(orig2._courierPhase, 'delivered_awaiting_decision');
+
+    const emptyRes = await c.TM.CourierLetters.requestNpcReply(c.GM, orig2.id, {
+      call: async () => ''
+    });
+    assert.equal(emptyRes.ok, false);
+    assert.equal(emptyRes.reason, 'invalid_decision_json');
+    assert.equal(orig2._courierPhase, 'delivered_awaiting_decision');
+    assert.equal(c.GM.letters.some((x) => x._replyingTo === orig2.id), false, 'failed reasoning output must create 0 reply letters');
+  });
+
   console.log(`\n[smoke-courier-letters-fsm] PASS ${passed} suites`);
 }
 

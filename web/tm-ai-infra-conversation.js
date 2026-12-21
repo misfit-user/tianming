@@ -631,7 +631,10 @@
           continue;
         }
         var retryAfter = backoff;
-        throw failure(contextLength ? 'context-length' : 'http', 'HTTP ' + resp.status, { status: resp.status, retryAfterMs: retryAfter });
+        var quotaExhausted = typeof _isQuotaExhaustedResponse === 'function' ? _isQuotaExhaustedResponse(resp.status, errText) : (resp.status === 402);
+        var errExtra = { status: resp.status, retryAfterMs: retryAfter };
+        if (quotaExhausted) errExtra.quotaExhausted = true;
+        throw failure(contextLength ? 'context-length' : 'http', 'HTTP ' + resp.status, errExtra);
       } catch (e) {
         if (timedOut && !(scoped.signal && scoped.signal.aborted) && e && !e.code) e.code = 'AI_TIMEOUT';
         throw e;
@@ -657,7 +660,9 @@
       : status ? 'http' : 'failed';
     // 只回分类、状态码和人话，不回请求正文、接口原话或密钥
     var human = mapped === 'conversation-invalid' || mapped === 'response-invalid' ? null : typeof _tmAiErrHuman === 'function' ? _tmAiErrHuman(e) : null;
+    if (!human && e && e.quotaExhausted) human = 'AI 账户额度不足或欠费——请前往所用 API 平台查看余额充值，或更换密钥。';
     var info = { code: mapped, status: status, message: human || str(e && e.message).slice(0, 200) };
+    if (e && e.quotaExhausted) info.quotaExhausted = true;
     if (e && e.retryAfterMs != null) info.retryAfterMs = e.retryAfterMs;
     return info;
   }

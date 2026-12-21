@@ -206,7 +206,21 @@ export function entitySub(topKey, item) {
   if (topKey === 'variables') return item.value != null ? '当前 ' + str(item.value) : (item.initial != null ? '初值 ' + str(item.initial) : '');
   if (topKey === 'relations' || topKey === 'factionRelations') return str(item.type) || str(item.relation);
   if (topKey === 'timeline' || topKey === 'goals') return str(item.date) || str(item.category);
+  if (topKey === 'initialTroops' || topKey === 'armies') {
+    const n = Number(item.soldiers);
+    return [str(item.faction), str(item.garrison) || str(item.location), Number.isFinite(n) && n > 0 ? n + ' 人' : ''].filter(Boolean).join(' · ');
+  }
   return str(item.type) || str(item.category) || str(item.kind);
+}
+
+// 一大块（整块超过铺开的字数）怎么铺：成列的条目各开一目（同人物库一样有名录可寻、可添），其余字段逐项铺开、
+// 各看各的大小；键成百上千的（多半是一张对照表）才只给原文
+export const BIG_MAP_KEYS = 300;
+export function bigLayout(v) {
+  const keys = v && typeof v === 'object' && !Array.isArray(v) ? Object.keys(v) : [];
+  if (keys.length > BIG_MAP_KEYS) return { mode: 'raw', parts: [] };
+  const parts = keys.filter((k) => Array.isArray(v[k]) && v[k].length > 0 && v[k].some((x) => x != null && typeof x === 'object' && !Array.isArray(x)));
+  return { mode: parts.length ? 'parts' : 'rows', parts };
 }
 
 // 新条目的骨架：照同列已有条目的键，值按类型置空；有 id 的列给新 id，有 sid 的随剧本

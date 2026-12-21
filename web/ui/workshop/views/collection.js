@@ -9,11 +9,11 @@ const cnt = (n) => String(n);   // 工坊里的数是数据：一律阿拉伯数
 const PAGE = 300;
 const isPlain = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 
-// 名录前一点颜色：势力用自身的色，人物用所属势力的色
+// 名录前一点颜色：势力用自身的色，人物、部队……有所属势力的用那一家的色
 function dotColorOf(top, item, sc) {
   if (!isPlain(item)) return '';
   if (top === 'factions') return typeof item.color === 'string' ? item.color : '';
-  if (top === 'characters' && item.faction && Array.isArray(sc.factions)) {
+  if (item.faction && Array.isArray(sc.factions)) {
     const f = sc.factions.find((x) => x && (x.name === item.faction || x.id === item.faction));
     return f && typeof f.color === 'string' ? f.color : '';
   }

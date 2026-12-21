@@ -1,7 +1,7 @@
 // 剧本工坊 · 一章：章头、章内目（这一章的顶层键），以及当前一项的编辑处。
 // 编辑处按值的形分派：成列的条目走名录与详情，区划走树，长文走笺，配置走账册，太大的给摘要与原文。
 import { h } from '../../core/dom.js';
-import { chapterById, chapterKeys, topTitle, topNote, contextOf, entityNoun, surfaceOf, blankValue, shapeOf, pathLabel, isMetaKey, META_TITLE } from '../model/catalog.js';
+import { chapterById, chapterKeys, topTitle, topNote, contextOf, entityNoun, surfaceOf, blankValue, shapeOf, pathLabel, isMetaKey, META_TITLE, fieldLabel, bigLayout } from '../model/catalog.js';
 import { blankMap } from '../atlas/sketch.js';
 import { describe, variableKindLabel } from '../model/dialect.js';
 import { FIELD_SURFACES } from '../../adapter/workshop-fields.js';
@@ -132,18 +132,10 @@ export function keyPane(ctx, key) {
 
   // 分类的变量（基础 / 其他 / 公式）与两段的时间线（过去 / 将来）：再分小目，各是一列
   if ((key === 'variables' && dialect.variables === 'kinded') || (key === 'timeline' && dialect.timeline === 'pastFuture')) {
-    const parts = Object.keys(v).filter((k) => Array.isArray(v[k]));
-    const others = Object.keys(v).filter((k) => !Array.isArray(v[k]));
-    let part = ui.sub.get(key);
-    if (!parts.includes(part) && part !== '#rest') part = parts[0] || '#rest';
-    const labelOf = (k) => (key === 'variables' ? variableKindLabel(k) : ({ past: '过去', future: '将来' })[k] || k);
-    const sub = h('nav.ws-tabs.sub', parts.map((k) => h('button.ws-tab' + (k === part ? '.on' : ''), { type: 'button', onclick: () => { ui.sub.set(key, k); ui.rerender(); } }, labelOf(k), h('small', cnt(v[k].length)))),
-      others.length ? h('button.ws-tab' + (part === '#rest' ? '.on' : ''), { type: 'button', onclick: () => { ui.sub.set(key, '#rest'); ui.rerender(); } }, '其余') : null);
-    if (part === '#rest') {
-      return { el: h('div.ws-page', sub, h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key + '#rest' } }, others.map((k) => fieldRow(base, [key, k], k, v[k])))) };
-    }
-    const coll = collectionView(base, { segs: [key, part], top: key, noun: key === 'variables' ? '变量' : '条目' });
-    return { el: h('div.ws-page', sub, coll.el), light: coll.light, where: coll.where };
+    return partsPane(base, key, v, Object.keys(v).filter((k) => Array.isArray(v[k])), {
+      labelOf: (k) => (key === 'variables' ? variableKindLabel(k) : ({ past: '过去', future: '将来' })[k] || k),
+      nounOf: () => (key === 'variables' ? '变量' : '条目'), topOf: () => key
+    });
   }
 
   if (shape === 'list' && (v.length === 0 || v.some(isPlain))) {
@@ -154,8 +146,14 @@ export function keyPane(ctx, key) {
     return { el: h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key } }, keyNote(key), chipsEditor(base, [key], v, key)) };
   }
   if (shape === 'map') {
-    const big = sizeOf(v) > BIG_CHARS;
-    if (big) {
+    const lay = sizeOf(v) > BIG_CHARS ? bigLayout(v) : { mode: 'rows', parts: [] };
+    // 太大的一块（兵事的部队动辄几百支）：成列的条目各开一目，同人物库一样有名录；其余字段归「其余」逐项铺开
+    if (lay.mode === 'parts') {
+      const named = (k) => { const l = fieldLabel(k, base.context); return l && l !== k ? l : ''; };
+      const parts = lay.parts.slice().sort((a, b) => v[b].length - v[a].length);   // 条目最多的那一目是这块的正文：排头，开卷先见
+      return partsPane(base, key, v, parts, { labelOf: (k) => named(k) || k, nounOf: (k) => named(k) || '条目', topOf: (k) => k });
+    }
+    if (lay.mode === 'raw') {
       const kb = Math.round(sizeOf(v) / 1024);
       const wrap = h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key } }, keyNote(key),
         h('div.ws-big', h('b', '字段'), h('span', cnt(Object.keys(v).length) + ' 个：' + Object.keys(v).slice(0, 12).join('、') + (Object.keys(v).length > 12 ? '……' : '')),
@@ -168,6 +166,22 @@ export function keyPane(ctx, key) {
   }
   if (shape === 'text' && (PROSE_KEYS.has(key) || v.length > 120 || v.includes('\n'))) return prosePane(base, key, v);
   return { el: h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key } }, keyNote(key), fieldRow(base, [key], key, v, { removable: true, note: '' })) };
+}
+
+// 再分小目：几列条目各是一目（名录＋详情），不是列的字段归「其余」。labelOf 目名、nounOf 条目称谓、topOf 按哪种条目称呼与分组
+function partsPane(ctx, key, v, parts, { labelOf, nounOf, topOf }) {
+  const { ui } = ctx;
+  const others = Object.keys(v).filter((k) => !parts.includes(k));
+  let part = ui.sub.get(key);
+  if (!parts.includes(part) && part !== '#rest') part = parts[0] || '#rest';
+  const go = (k) => { ui.sub.set(key, k); ui.rerender(); };
+  const sub = h('nav.ws-tabs.sub', parts.map((k) => h('button.ws-tab' + (k === part ? '.on' : ''), { type: 'button', onclick: () => go(k) }, labelOf(k), h('small', cnt(v[k].length)))),
+    others.length ? h('button.ws-tab' + (part === '#rest' ? '.on' : ''), { type: 'button', onclick: () => go('#rest') }, '其余', h('small', cnt(others.length))) : null);
+  if (part === '#rest') {
+    return { el: h('div.ws-page', sub, h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key + '#rest' } }, others.map((k) => fieldRow(ctx, [key, k], k, v[k])))) };
+  }
+  const coll = collectionView(ctx, { segs: [key, part], top: topOf(part), noun: nounOf(part) });
+  return { el: h('div.ws-page', sub, coll.el), light: coll.light, where: coll.where };
 }
 
 // 大块文章：整幅朱丝栏笺，字数随写随数

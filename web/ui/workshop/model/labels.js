@@ -293,6 +293,7 @@ export const FACTION = Object.freeze({
 
 // 通用键名（未知对象的字段）
 export const GENERIC = Object.freeze({
+  accounts: "账户",
   name: "名称",
   title: "头衔",
   label: "名目",
@@ -580,6 +581,7 @@ export const FISCAL = Object.freeze({
   silverToCoin: "银钱兑率",
   taxesEnabled: "税种开关",
   taxes: "税目",
+  taxList: "税目表",
   customTaxes: "自定义税",
   centralLocalRules: "央地分成",
   currencyRules: "货币制度",

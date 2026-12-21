@@ -7681,8 +7681,8 @@
     },
     {
       "path": "ui/workshop/model/catalog.js",
-      "sha256": "121dfaa5ad210e2a6cf1f22627656247cf15f06f23289c6c4f174ce2309e016c",
-      "size": 21884
+      "sha256": "05258aac67ddb968647157f570549699c108c5b8d42027a83126ab898d9f7b80",
+      "size": 22819
     },
     {
       "path": "ui/workshop/model/dialect.js",
@@ -7716,8 +7716,8 @@
     },
     {
       "path": "ui/workshop/model/labels.js",
-      "sha256": "be85f5fbaf0401785ebc4a15be5b9d4226e72dea4be4c4021f65bd3130854619",
-      "size": 28344
+      "sha256": "99f654798ca07804ba12eb648bcaf79b6606918e4ecca3026db30f46e2b3a4b9",
+      "size": 28390
     },
     {
       "path": "ui/workshop/model/links.js",
@@ -7731,13 +7731,13 @@
     },
     {
       "path": "ui/workshop/views/chapter.js",
-      "sha256": "59cdf9feae3cd43376c13f82b37c6a27670d0ff4e96d2e5b92150cc95b006821",
-      "size": 11960
+      "sha256": "97280abbd44ee7e125e7693c1bd77fd2a9a81e56822a547b10bc6d5ce93448f5",
+      "size": 12987
     },
     {
       "path": "ui/workshop/views/collection.js",
-      "sha256": "22de9c4c612dcc9fabe2707bb0b8e35d7d03ca533d3c77cf8466304a0ad249b2",
-      "size": 9698
+      "sha256": "36695b21440453ac82e1f83523119cd460350286afe1400811401dd457c46150",
+      "size": 9704
     },
     {
       "path": "ui/workshop/views/fields.js",

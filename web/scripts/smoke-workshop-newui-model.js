@@ -227,6 +227,18 @@ const readScenario = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, 'scena
     check(Array.isArray(shaped.goals) && shaped.goals.length === 2 && r.touched.has('goals'), '数字键对象还原成列表');
     check(!Array.isArray(shaped.timeline) && Array.isArray(shaped.timeline.past) && !r.touched.has('timeline'), '天启 timeline {past,future} 原样不动');
 
+    // 太大的一块怎么铺：成列的条目各开一目。兵事一块原先整块只给原文，部队与它们的统帅在界面上点不到
+    for (const file of fs.readdirSync(path.join(ROOT, 'scenarios')).filter((f) => f.endsWith('（官方）.json')).sort()) {
+      const mil = readScenario(file).military;
+      const lay = catalog.bigLayout(mil);
+      check(lay.mode === 'parts' && lay.parts.includes('initialTroops') && lay.parts.every((k) => Array.isArray(mil[k]) && mil[k].length),
+        file.split('（')[0] + '：兵事里的部队（' + mil.initialTroops.length + ' 支）单开一目，' + lay.parts.length + ' 目');
+    }
+    check(catalog.bigLayout({ note: 'x'.repeat(10), nested: { a: 1 }, tags: ['甲', '乙'] }).mode === 'rows', '大块里没有成列的条目：逐项铺开，各看各的大小');
+    const dict = {};
+    for (let i = 0; i <= catalog.BIG_MAP_KEYS; i++) dict['k' + i] = i;
+    check(catalog.bigLayout(dict).mode === 'raw', '键成百上千的对照表：只给原文');
+
     console.log('[smoke-workshop-newui-model] PASS ' + passed + ' 项');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

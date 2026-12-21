@@ -6,7 +6,6 @@ const path = require('path');
 const vm = require('vm');
 
 const ROOT = path.resolve(__dirname, '..');
-const saveSource = fs.readFileSync(path.join(ROOT, 'tm-save-lifecycle.js'), 'utf8');
 const officeSource = fs.readFileSync(path.join(ROOT, 'tm-office-system.js'), 'utf8');
 const applySource = fs.readFileSync(path.join(ROOT, 'tm-endturn-apply.js'), 'utf8');
 let passed = 0;
@@ -15,11 +14,12 @@ function assert(condition, message) {
   passed++;
 }
 
-const normalizeStart = saveSource.indexOf('function _tmNormalizeCoreWorldCollections(');
-const normalizeEnd = saveSource.indexOf('\nif (typeof window !==', normalizeStart);
+const validationSource = fs.readFileSync(path.join(ROOT, 'tm-save-world-validation.js'), 'utf8');
+const normalizeStart = validationSource.indexOf('function _tmNormalizeCoreWorldCollections(');
+const normalizeEnd = validationSource.indexOf('\nif (typeof window !==', normalizeStart);
 assert(normalizeStart >= 0 && normalizeEnd > normalizeStart, 'core world normalizer is locatable');
 const normalizeCtx = { Number, Array, Object, Error };
-vm.runInNewContext(saveSource.slice(normalizeStart, normalizeEnd), normalizeCtx, { filename: 'tm-save-core-normalizer.js' });
+vm.runInNewContext(validationSource.slice(normalizeStart, normalizeEnd), normalizeCtx, { filename: 'tm-save-core-normalizer.js' });
 
 const missing = { turn: 2 };
 const repaired = normalizeCtx._tmNormalizeCoreWorldCollections(missing);

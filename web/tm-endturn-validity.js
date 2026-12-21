@@ -162,7 +162,9 @@
   ns.renderArgs=function(ctx){var r=ns.preserveNarrative(ctx),i=ctx.input||{};
     var referee=global.TM&&TM.Referee&&TM.Referee.Turn,trial=referee&&referee.isTrial(ctx);
     var harness=global.TM&&TM.Referee&&TM.Referee.Harness,isHarness=!trial&&harness&&harness.isHarnessCtx(ctx);
-    return [r.shizhengji,r.zhengwen||r.shizhengji,r.playerStatus,r.playerInner,i.edicts,i.xinglu,i.oldVars,'',ctx.results.queueResult,r.suggestions,ctx.results.tyrantResult,r.turnSummary,r.shiluText,r.szjTitle,r.szjSummary,r.personnelChanges,r.hourenXishuo,{basis_refs:r.basis_refs||[],source:(trial||isHarness)?'referee-receipts':'sc1d',refereeReceipts:trial?referee.publicRefs(ctx):(isHarness?harness.publicRefs(ctx):undefined)}];};
+    var lineage=trial?{basis_refs:[],source:'referee-receipts',refereeReceipts:referee.publicRefs(ctx)}:
+      (isHarness?harness.recordLineage(ctx):{basis_refs:r.basis_refs||[],source:'sc1d'});
+    return [r.shizhengji,r.zhengwen||r.shizhengji,r.playerStatus,r.playerInner,i.edicts,i.xinglu,i.oldVars,'',ctx.results.queueResult,r.suggestions,ctx.results.tyrantResult,r.turnSummary,r.shiluText,r.szjTitle,r.szjSummary,r.personnelChanges,r.hourenXishuo,lineage];};
   ns.minimalPresentation=function(ctx){
     var r=ns.preserveNarrative(ctx),turn=Number(GM.turn)-1;
     var esc=function(s){return String(s||'').replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});};

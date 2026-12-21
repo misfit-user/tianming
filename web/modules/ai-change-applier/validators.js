@@ -1534,8 +1534,8 @@ export function createValidators(deps) {
 
     // 比对 fiscal_adjustments 总量·分 income/expense 两边
     var adjTotal = { income: { money:0, grain:0, cloth:0 }, expense: { money:0, grain:0, cloth:0 } };
-    (aiOutput.fiscal_adjustments || []).forEach(function(fa){
-      if (!fa) return;
+    (aiOutput.fiscal_adjustments || []).forEach(function(fa,i){
+      if (!fa || (applied && applied.fiscalMirrorIndices || []).indexOf(i)>=0) return;
       var res = (fa.resource === 'grain' || fa.resource === 'cloth') ? fa.resource : 'money';
       var k = (fa.kind === 'income') ? 'income' : 'expense';
       adjTotal[k][res] += Math.abs(parseFloat(fa.amount) || 0);

@@ -145,6 +145,19 @@ function main() {
   runFile(ctx, 'tm-ai-change-narrative.js');
   runFile(ctx, 'generated/tm-ai-change-applier.bundle.js');
 
+  // Runtime promotion of a new critical AI event dates the new issue by
+  // the current turn, not by a stale opening-date compatibility mirror.
+  ctx.GM._gameDate = '开局旧日';
+  ctx.GM.currentIssues = [{ id: 'opening-old', raisedTurn: 1, raisedDate: '开局旧日' }];
+  ctx._eventAdjudicationOn = () => true;
+  ctx.applyAITurnChanges({ events: [{ id: 'date-check', title: '新时局', text: '待议', critical: true,
+    choices: [{ text: '核对' }] }] });
+  const datedIssue = ctx.GM.currentIssues.find(i => i.id === 'aiev_date-check');
+  assert(datedIssue, 'critical event reaches actual currentIssues writer');
+  assert(datedIssue.raisedTurn === 5, 'new issue carries its raised turn');
+  assert(datedIssue.raisedDate === 'T5', 'new issue date must come from the turn calendar, got ' + datedIssue.raisedDate);
+  assert(ctx.GM.currentIssues[0].raisedDate === '开局旧日', 'existing issue keeps its actual opening date');
+
   // [A] structural ─────
   assert(ctx.AIChangeApplier, 'global.AIChangeApplier missing');
   assert(typeof ctx.AIChangeApplier === 'object', 'AIChangeApplier should be object');

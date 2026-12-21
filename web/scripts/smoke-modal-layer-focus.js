@@ -74,6 +74,7 @@ context.window = context;
 vm.createContext(context);
 const ui = read('tm-ui-foundation.js');
 vm.runInContext(ui.slice(ui.indexOf('function gv('), ui.indexOf('/* === Source: tm-settings-ui.js === */')), context);
+vm.runInContext(read('tm-chaoyi.js'), context);
 const office = read('tm-office-panel.js');
 vm.runInContext(office.slice(office.indexOf('function confirmEndTurn(){'), office.indexOf('// Phase 3 (2026-05-03)')), context);
 const utils = read('tm-utils.js');
@@ -131,5 +132,36 @@ check('save confirmation uses its higher base layer and cancels once', () => {
 });
 check('closing modal never closes formal surface or clears any edict category', () => {
   assert.equal(document.getElementById('tm-action-edict-overlay'), formal); assert.deepEqual(drafts.map(n => n.value), draftValues); assert.equal(context.GM, sourceState); assert.equal(context._tmModalLayers.length, 0);
+});
+check('NewUI offscreen court hosts do not steal Tab, while old UI retains its modal focus', () => {
+  const visible = document.createElement('textarea');
+  formal.appendChild(visible);
+  context.TM_NEW_UI = true;
+  for (const id of ['chaoyi-modal', 'cy-stage', 'ty2-setup-bg', 'yq2-setup-bg']) {
+    const host = document.createElement('div');
+    host.id = id;
+    context._cyMountHost(host);
+    host.appendChild(document.createElement('input'));
+    visible.focus();
+    context._tmPresentModal(host, () => {});
+    assert.equal(host.inert, true, id);
+    assert.equal(host.getAttribute('aria-hidden'), 'true', id);
+    assert.equal(context._tmTopModalLayer(), null, id);
+    assert(!key('Tab').prevented, id);
+    assert.equal(document.activeElement, visible, id);
+    context._tmCloseModalLayer(host);
+  }
+  context.TM_NEW_UI = false;
+  const old = document.createElement('div');
+  old.id = 'chaoyi-modal';
+  document.body.appendChild(old);
+  const input = document.createElement('input');
+  old.appendChild(input);
+  context._tmPresentModal(old, () => context._tmCloseModalLayer(old));
+  assert.equal(context._tmTopModalLayer().node, old);
+  assert.equal(document.activeElement, input);
+  assert(key('Tab').prevented);
+  key('Escape');
+  assert(!old.isConnected);
 });
 console.log('[smoke-modal-layer-focus] PASS ' + passed + ' cases; CSS formal=' + zFormal + ', generic=' + zGeneric + '; detached DOM only');

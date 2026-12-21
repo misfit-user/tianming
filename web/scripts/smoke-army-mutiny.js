@@ -66,7 +66,45 @@ global.GM = { turn: 5, armies: [] };
 F3._tickArmyMutiny({ turn: 5 }, 1);
 ok(true, '7·无 armies→不崩');
 
-// ── T8 装配/导出契约 ──
+// T8. The event reports the loss, without inferring a payroll cause from morale.
+var events = [];
+global.addEB = function (kind, text) { events.push([kind, text]); };
+var own = { id:'g1', name:'南军', commanderId:'a', factionId:'x', funding:{selfSupplied:true}, payArrearsMonths:0, morale:10, soldiers:10000 };
+var away = { id:'g2', name:'北军', commanderId:'b', factionId:'x', morale:15, soldiers:30000 };
+global.GM = gm([own, away]);
+F3._tickArmyMutiny({ turn:5 }, 1);
+ok(events.length === 2 && events[0][1] === '南军哗变，7000众溃散' && events[1][1] === '北军逃营 720 卒', '8·不从低士气推断欠饷');
+var restored = JSON.parse(JSON.stringify(global.GM.armies));
+var change = restored[0]._lastMusterLoss;
+ok(change && change.kind === 'mutiny' && change.turn === 5 && change.name === '南军' &&
+  change.unit === 'g1' && change.faction === 'x' && change.commander === 'a', '8·点验绑定原军与原帅');
+ok(change && change.before === 10000 && change.lost === 7000 && change.remaining === restored[0].soldiers, '8·兵变前后人数');
+var flight = restored[1]._lastMusterLoss;
+ok(flight && flight.kind === 'desertion' && flight.lost === 720 &&
+  flight.remaining === flight.before - flight.lost && flight.remaining === restored[1].soldiers, '8·逃营前后人数');
+ok(tao(global.GM) === 7720 && own.payArrearsMonths === 0, '8·逃户守恒且未造欠饷');
+global.GM.turn = 6;
+F3._tickArmyMutiny({ turn:6 }, 1);
+ok(own.disbanded && own._lastMusterLoss.turn === 6 && own._lastMusterLoss.before === 3000 &&
+  own._lastMusterLoss.lost === 3000 && own._lastMusterLoss.remaining === 0, '8·残部瓦解保留最后一次点验');
+
+// Replayed monthly deductions may leave an exact 12 a few ulps below 12.
+function nearLimit(morale) {
+  var unit = { id:'border', name:'关军', commanderId:'c', factionId:'x', morale:morale, soldiers:46816 };
+  global.GM = gm([unit]);
+  F3._tickArmyMutiny({ turn:5 }, 1);
+  ok(unit.morale === morale, '临界处理不改写实存士气');
+  ok(unit.soldiers + tao(global.GM) === 46816, '临界案例人数守恒');
+  return unit;
+}
+var edge = nearLimit(11.999999999999964);
+var exact = nearLimit(12);
+ok(!edge._mutiniedTurn && edge._desertedTurn === 5 && edge.soldiers === 45356, '浮点尾差不应将逃营升级为哗变');
+ok(edge.soldiers === exact.soldiers && edge._lastMusterLoss.kind === 'desertion', '临界两侧记录一致');
+ok(nearLimit(11.999999).soldiers === 14045, '真正低于门槛仍哗变');
+ok(nearLimit(12.000001).soldiers === 45356, '高于门槛仍按逃营结算');
+
+// ── T9 装配/导出契约 ──
 var fs = require('fs'), path = require('path');
 
 console.log('\n[smoke-army-mutiny] ' + pass + ' 通过 / ' + fail + ' 失败');

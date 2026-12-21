@@ -263,6 +263,30 @@ async function run() {
     assert.equal(c.GM._officeAppointmentSequence, 2);
   });
 
+  await test('office: a detached appointment uses its own world turn and episode counter', () => {
+    const c = makeOfficeCtx();
+    const detached = JSON.parse(JSON.stringify(c.GM));
+    detached.turn = 11;
+    const pos = { id: 'detached', name: '外局实缺', establishedCount: 1, actualHolders: [] };
+    const r = c._offAppointCharacter(pos, 'c3', { world: detached });
+    assert.equal(r.ok, true);
+    assert.equal(r.holder.appointedTurn, 11);
+    assert.equal(r.holder._appointmentEpisode, 1);
+    assert.equal(detached._officeAppointmentSequence, 1);
+    assert.equal(c.GM._officeAppointmentSequence, undefined);
+  });
+
+  await test('office: filling a vacant former row does not inherit its previous appointment identity or dates', () => {
+    const c = makeOfficeCtx();
+    const pos = { id: 'former', name: '前官已不在册的空缺', establishedCount: 1,
+      actualHolders: [{ characterId: 'removed', name: '旧任', generated: true,
+        appointmentId: 'former-action', appointedTurn: 1, expiresTurn: 3, endedTurn: 3, _appointmentEpisode: 9 }] };
+    const r = c._offAppointCharacter(pos, 'c3', { world: c.GM });
+    assert.equal(r.ok, true);
+    assert.equal(r.holder.characterId, 'c3');
+    for (const key of ['appointmentId', 'expiresTurn', 'endedTurn']) assert.equal(Object.hasOwn(r.holder, key), false, key);
+  });
+
   await test('office: _offSyncHoldersFromChars preserves proofs only for Pass 1 locked continuous incumbents', () => {
     const c = makeOfficeCtx();
     const posLocked = {

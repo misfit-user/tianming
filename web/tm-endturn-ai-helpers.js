@@ -473,7 +473,7 @@ async function aiEdictEfficacyAudit(aiResult, edicts) {
     if (typeof TM !== 'undefined' && TM.Chronicle) TM.Chronicle.record({
       turn: _auditTurn, date: _auditDate,
       type: '御批回听',
-      text: '本回合 ' + edictLines.length + ' 条诏令·完全执行 ' + ex + '·部分 ' + pa + '·延宕 ' + dl + '·忽略 ' + ig + '·效能 ' + (parsed.overallEfficacy || 0) + '%',
+      text: '第' + _auditTurn + '回合 ' + edictLines.length + ' 条诏令·完全执行 ' + ex + '·部分 ' + pa + '·延宕 ' + dl + '·忽略 ' + ig + '·效能 ' + (parsed.overallEfficacy || 0) + '%',
       tags: ['御批', '诏令', '问责']
     });
     console.log('[御批回听] 已生成·' + edictLines.length + ' 条诏令审查·效能 ' + parsed.overallEfficacy + '%');

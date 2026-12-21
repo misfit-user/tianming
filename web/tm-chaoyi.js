@@ -17,6 +17,16 @@
 //   §5[L126]_cy_pickMode·§6[L142]startChaoyiSession·§7[L144]addCYBubble·§8[L165]_cc2 prompts
 // ============================================================
 
+// NewUI reads these legacy court hosts and invokes their controls programmatically.
+// Mark them before mounting so they stay laid out without taking focus or appearing to AT.
+function _cyMountHost(host) {
+  if (typeof window !== 'undefined' && window.TM_NEW_UI) {
+    host.inert = true;
+    host.setAttribute('aria-hidden', 'true');
+  }
+  document.body.appendChild(host);
+}
+
 function openChaoyi(){
   // 频率计数初始化；具体限制在 _cy_pickMode 按模式判断，御前会议不限。
   if (!GM._chaoyiCount) GM._chaoyiCount = {};
@@ -37,7 +47,7 @@ function openChaoyi(){
       +'<button class="bt bsm" style="color:var(--vermillion-400);" onclick="_cyAbortChaoyi()" title="立即停止当前发言序列">⏸ 打断</button>'
     +'</div>'
     +'<div id="cy-footer" style="padding:0.6rem 1rem;border-top:1px solid var(--bdr);"></div></div>';
-  document.body.appendChild(modal);
+  _cyMountHost(modal);
   showChaoyiSetup();
 }
 

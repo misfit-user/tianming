@@ -76,7 +76,7 @@ function makeDeathContext() {
   ctx.global = ctx;
   ctx.globalThis = ctx;
   vm.createContext(ctx);
-  vm.runInContext(fs.readFileSync(path.join(ROOT, 'tm-ai-apply-deaths.js'), 'utf8'), ctx, { filename: 'tm-ai-apply-deaths.js' });
+  for (const f of ['tm-ai-change-pathutils.js', 'tm-ai-apply-deaths.js']) vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), ctx, { filename: f });
   return ctx;
 }
 

@@ -146,8 +146,8 @@ function run(fiscal) {
     ctx.GM = freshGM();
     ctx.applyAITurnChanges({ fiscal_adjustments: [Object.assign({}, batch.fiscal_adjustments[0])], central_local_actions: batch.central_local_actions.map(x => Object.assign({}, x)) });
     const g2 = ctx.GM;
-    assert(g2.guoku.extraExpense.length === 0, '案11 ★与同批调拨同一笔：财政这条不再扣一次');
-    assert(g2._turnReport.some(r => r.type === 'fiscal_adj_dedup' && r.requested === 100000), '案11 跳过留痕 fiscal_adj_dedup');
+    assert(g2.guoku.extraExpense.length === 1, '案11 只有调拨提案、无实际调拨单时仍执行合法财政支出');
+    assert(!g2._turnReport.some(r => r.type === 'fiscal_adj_dedup'), '案11 无实拨回执，不能报已去重');
   }
 
   console.log('\nsmoke-fiscal-target-alias-preflight: ' + passed + ' assertions PASS');

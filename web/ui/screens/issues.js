@@ -142,7 +142,7 @@ export function createIssues({ game, profile, onConvene, onSecret }) {
     const meta = it.raised || '';
     const j = juan({
       title: it.title, note: meta, width: '50rem', height: 'min(44rem, 84vh)', content,
-      actions: it.group === 'open' ? [onConvene ? { label: t.convene, onclick: ({ close }) => { close('ok'); onConvene(it.id); } } : null,
+      actions: it.group === 'open' ? [onConvene ? { label: t.convene, onclick: ({ close }) => { if (onConvene(it.id)) close('ok'); } } : null,
         onSecret ? { label: t.secret, onclick: ({ close }) => { close('ok'); onSecret(it.id); } } : null].filter(Boolean) : []
     });
 

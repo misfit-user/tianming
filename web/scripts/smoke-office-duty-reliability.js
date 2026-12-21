@@ -102,7 +102,10 @@ function basis(material) { return { matterRef: { kind: 'memorial', id: 'matter-w
 
 {
   const { c, cashier } = setup();
+  c.load('tm-indices.js');
+  const former = c.actor('former', '旧局主视角', { alive:false, dead:true, isPlayer:false });
   const player = c.actor('p', '玩家申请人', { isPlayer: true });
+  c.GM.playerCharacterId = player.id;
   c.GM.playerInfo = { characterId: player.id, factionId: 'court' };
   const created = c.TM.NPC.LocalAI.createDutyMatter(player, { actionId: 'formal-matter-1', title: '登记春耕水利事项', purpose: '春耕水利', amount: 8, organizationId: 'court', subjectId: 'water-1', sourceRefs: [{ kind: 'document', id: 'doc-related', version: 1 }] }, true);
   assert.equal(created.outcome, 'submitted', created.reason);
@@ -111,8 +114,16 @@ function basis(material) { return { matterRef: { kind: 'memorial', id: 'matter-w
   const request = c.TM.NPC.LocalAI.requestPublicTransfer(player, { actionId: 'formal-transfer-1', targetId: cashier.id, organizationId: 'court', fromAccount: 'source', toAccount: 'dest', amounts: { money: 8 }, purpose: '春耕水利', subjectId: 'water-1', matter: { kind: 'duty_matter', id: matter.id, version: 1 }, sourceRefs: [{ kind: 'document', id: 'doc-related', version: 1 }] }, true);
   assert.equal(request.outcome, 'submitted', request.reason);
   for (let i = 0; i < 12 && !/^(done|awaiting_feedback)$/.test(c.GM._npcPlans.find(p => p.id === request.planId).status); i++) { c.GM.turn += 1; c.TM.NPC.LocalAI.wake('turn'); c.TM.NPC.ActionLedger.advance(c.GM); }
+  c.GM = JSON.parse(JSON.stringify(c.GM));
   const plan = c.GM._npcPlans.find(p => p.id === request.planId);
   assert.equal(plan.status, 'awaiting_feedback');
+  // Reproduce the unbound replacement roster without relaxing feedback ownership.
+  c.GM.playerCharacterId = former.id;
+  const beforeFeedback = plan.messages.length;
+  assert.equal(c.TM.NPC.ActionLedger.playerRespond(plan.id, 'satisfied', '旧档标记不能授权').outcome, 'blocked');
+  assert.equal(plan.messages.length, beforeFeedback);
+  c.GM.playerCharacterId = player.id;
+  assert.equal(c.TM.Player.isCurrentCharacter(c.GM.chars.find(ch => ch.id === player.id),c.GM),true);
   const feedback = c.TM.NPC.ActionLedger.playerRespond(plan.id, 'satisfied', '已收到实际交割');
   assert.equal(feedback.outcome, 'completed');
   c.GM.turn += 1;

@@ -101,7 +101,12 @@
   document.head.appendChild(im);
   document.documentElement.classList.add('tm-newui');
   var st = document.createElement('style');
-  st.textContent = 'html.tm-newui body > *:not(#tm-newui-root):not(#tm-boot-splash):not(#tm-mobile-orient-bar){display:none!important}html.tm-newui,html.tm-newui body{background:#120a06}';
+  // Court mounts are real legacy hosts rendered offscreen from browser startup.
+  // Do not hide them here: the readiness guard checks display and layout boxes.
+  var courtHosts = '#chaoyi-modal,#cy-stage,#ty2-setup-bg,#yq2-setup-bg';
+  st.textContent = 'html.tm-newui body > *:not(#tm-newui-root):not(#tm-boot-splash):not(#tm-mobile-orient-bar):not(:where(' + courtHosts + ')){display:none!important}' +
+    'html.tm-newui body > :is(' + courtHosts + '){display:flex!important;position:fixed!important;left:-300vw!important;top:0!important;width:1200px!important;height:860px!important;opacity:0!important;pointer-events:none!important}' +
+    'html.tm-newui,html.tm-newui body{background:#120a06}';
   document.head.appendChild(st);
 })();
 </script>

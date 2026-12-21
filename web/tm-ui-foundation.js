@@ -142,7 +142,7 @@ function _tmModalFocusables(ov){
   });
 }
 function _tmPresentModal(ov, onCancel, initialFocus){
-  if (!ov) return;
+  if (!ov || ov.inert) return;
   _tmTopModalLayer();
   var own = typeof window.getComputedStyle === 'function' ? window.getComputedStyle(ov) : ov.style || {};
   var top = Math.max(1100, Number(own.zIndex) || 0), opener = document.activeElement;

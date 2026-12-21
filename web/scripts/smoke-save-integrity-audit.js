@@ -75,6 +75,7 @@ console.log('=== save integrity audit ===');
   const snapshot = sliceFn(lifecycle, 'function _tmSaveSnapshotSkipKeys(') + '\n' + sliceFn(lifecycle, 'function _autoSaveSnapshotGM(');
   const builder = sliceFn(lifecycle, 'function _buildSaveState(');
   const stableIdHelpers = [
+    'function _tmNormalizeCoreWorldCollections(',
     'function _tmStableIdMissing(',
     'function _tmStableIdHash(',
     'function _tmStableIdentityParts(',

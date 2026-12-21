@@ -1,8 +1,3 @@
-/* 朝议的老弹层：内核要它「看得见」才肯往下走（_ty2_courtReady 查 display 与 getClientRects），
-   所以不随老界面一并 display:none，而是挪到画外、全透明、点不着；画面由新前端镜出来 */
-html.tm-newui body > div#chaoyi-modal, html.tm-newui body > div#cy-stage, html.tm-newui body > div#ty2-setup-bg, html.tm-newui body > div#yq2-setup-bg {
-  display: flex !important; position: fixed !important; left: -300vw !important; top: 0 !important; width: 1200px !important; height: 860px !important;
-  opacity: 0 !important; pointer-events: none !important; }
 /* 见：朝议。景同召对（压暗两侧）；左列朝班，中挂出班者立轴，右展实录（沿用召对的 .au-rec / .au-flow），案底签与插言 */
 .scr-court { z-index: 8; --ct-rec-w: min(56vw, 66rem); --ct-left: calc(2.25rem + 15.5rem); --ct-top: 6.25rem; --ct-foot: 12rem;
   /* 朝班与实录之间这块空当：轴按它算，宽够高不够的窗口以高为准；轴下紧跟名牌，三栏上下齐平 */

@@ -114,6 +114,17 @@
       root.guoku.minxinConsumer=recorded;root.fiscal.minxinConsumer=clone(recorded);root.fiscal.effectiveRevenue=account.turnIncome;
       return clone(recorded);
     }
+    if (S && typeof S.read === 'function') {
+      // 郡县估计尚未入中央账，更不能直接拿估计岁入覆盖期入。保留开局财政预估。
+      var view = S.read(options), projected = view.account;
+      var pending = {
+        turn: turn, plannedIncome: view.forecast && Number.isFinite(projected.turnIncome) ? projected.turnIncome : null,
+        actualIncome: null, remittedIncome: null, flowBasis: 'forecast',
+        periodDays: projected.turnDays, source: 'fiscal-ledger-forecast'
+      };
+      root.guoku.minxinConsumer=pending;root.fiscal.minxinConsumer=clone(pending);
+      return clone(pending);
+    }
     var hard = snapshot.summary && snapshot.summary.fiscal || {};
     var planned = numFirst([
       root.guoku._preMinxinTurnIncome,
@@ -398,7 +409,7 @@
     var execution = summary.execution || {};
     var lines = [
       '=== Minxin Hard Link Consumers ===',
-      'fiscalConsumer: planned=' + (fiscal.plannedIncome || 0) + ' actual=' + (fiscal.actualIncome || 0) + ' loss=' + (fiscal.revenueLoss || 0) + ' collection=' + (fiscal.collectionMultiplier || 0),
+      'fiscalConsumer: planned=' + (fiscal.plannedIncome || 0) + ' actual=' + (fiscal.actualIncome == null ? '未结算' : fiscal.actualIncome) + ' loss=' + (fiscal.revenueLoss || 0) + ' collection=' + (fiscal.collectionMultiplier || 0),
       'recruitmentConsumer: requested=' + (military.requestedRecruits || 0) + ' approved=' + (military.approvedRecruits || 0) + ' shortfall=' + (military.shortfall || 0) + ' resistance=' + (military.avgDraftResistance || 0),
       'hukouConsumer: registeredHouseholds=' + (hukou.registeredHouseholds || 0) + ' effectiveTaxHouseholds=' + (hukou.effectiveTaxHouseholds || 0) + ' hidden=' + (hukou.hiddenHouseholds || 0) + ' refugees=' + (hukou.refugees || 0),
       'executionConsumer: base=' + (execution.baseExecutionRate || 0) + ' cap=' + (execution.hardLinkCap || 0) + ' effective=' + (execution.effectiveExecutionRate || 0) + ' policies=' + (execution.affectedPolicies || 0)

@@ -90,6 +90,11 @@
     houren_xishuo: 'string',          // 后人戏说（sc2 可选）
     basis_refs: 'array',              // sc1d 依据列表（只读追溯）
     // 其他
+    relation_changes: 'object', affinity_changes: 'array', goal_updates: 'array',
+    office_aggregate: 'array', party_agenda_shift: 'array', revolt_precursor: 'array',
+    revolt_suppress: 'array', revolt_amnesty: 'array', commitment_update: 'array',
+    revolt_transform: 'array', autonomy_changes: 'array', palace_changes: 'array',
+    edict_relations: 'array', economic_advice: 'string',
     geoData: 'object', memorials: 'array', letters: 'array',
     bigyear: 'object', bigYearEvent: 'object'
   };
@@ -131,6 +136,10 @@
     if (v === null || v === undefined) return 'null';
     if (Array.isArray(v)) return 'array';
     return typeof v;
+  }
+
+  function usableRef(v) {
+    return typeof v === 'string' ? v.trim().length > 0 : Number.isSafeInteger(v);
   }
 
   function validate(output, tag, mode) {
@@ -204,6 +213,13 @@
             return;
           }
           required.forEach(function(sub) {
+            if (sub === 'name' && (key === 'class_changes' || key === 'party_changes')) {
+              var idKey = key === 'class_changes' ? 'classId' : 'partyId';
+              if (!usableRef(item.name) && !usableRef(item[idKey]) && !usableRef(item.id)) {
+                warnings.push('[missing] ' + key + '[' + idx + '] 缺在册 name 或 ' + idKey);
+              }
+              return;
+            }
             if (item[sub] === undefined || item[sub] === null || item[sub] === '') {
               warnings.push('[missing] ' + key + '[' + idx + '].' + sub + ' 缺失');
             }

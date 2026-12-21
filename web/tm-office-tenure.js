@@ -277,11 +277,19 @@
       return { status: 'resolved', rows: out };
     } catch (_) { return { status: 'unknown', reason: 'office_constraint_query_failed', rows: [] }; }
   }
+  function appointmentEpisode(a) {
+    var value = a && a.holder && a.holder._appointmentEpisode;
+    return Number.isSafeInteger(value) && value > 0 ? value : null;
+  }
   function permissionIdentity(leave, ch, pos, a) {
     if (!leave || key(leave.holderId) !== key(ch.id) || key(leave.positionId) !== key(pos.pos.id) || key(leave.organizationId) !== key(pos.organizationId)) return false;
     // A legacy permit without an appointment identity cannot be rebound to a
     // subsequently identified appointment. Completed history is not rewritten.
     if (key(leave.appointmentId) !== key(a.appointmentId)) return false;
+    // 同回合先免后任时日期和人物都可能相同，必须仍是签发准假时的那次任期。
+    var episode = appointmentEpisode(a);
+    if (leave.appointmentEpisode != null ? leave.appointmentEpisode !== episode :
+        episode !== null && !(leave.appointmentId && key(a.holder.appointmentId) === key(leave.appointmentId))) return false;
     var appointed = n(a.holder && a.holder.appointedTurn, n(a.pos.appointedTurn, null));
     return leave.appointmentStartedTurn == null ? appointed == null : Number(leave.appointmentStartedTurn) === appointed;
   }
@@ -362,6 +370,7 @@
     if (!alive(authority)) return result('waiting', 'leave_authority_unavailable', [{ kind: 'plan', id: 'office-tenure:' + pos.pos.id }]);
     var st = state(pos, true), leave = { id: d.leaveId || nextId(g, 'office-leave'), positionId: key(pos.pos.id), organizationId: key(pos.organizationId), holderId: key(actor.id),
       appointmentId: key(a.appointmentId), appointmentStartedTurn: n(a.holder && a.holder.appointedTurn, n(pos.pos.appointedTurn, null)),
+      appointmentEpisode: appointmentEpisode(a),
       kind: d.kind || 'private', reason: s(d.reason || '个人事务'), destinationId: destination, startDay: start, latestReturnDay: end,
       requestedDay: now, termsVersion: 1, status: c.leave.requiresApproval ? 'requested' : 'approved', deciderId: authority.id,
       approvalBasis: c.leave.requiresApproval ? 'decision' : 'standing_rule',
@@ -438,6 +447,8 @@
     var pos = position(g, d.positionId, d.organizationId), leave = findLeave(pos, d.leaveId), c = cfg(pos), now = day(g);
     if (!pos || !leave) return result('blocked', 'leave_request_unknown');
     if (leave.holderId !== key(actor.id)) return result('blocked', 'leave_holder_required');
+    var a = assignment(g, actor, pos);
+    if (!currentAppointment(g, a) || a.delegated || !permissionIdentity(leave, actor, pos, a)) return result('blocked', 'leave_appointment_changed');
     if (!/^(approved|at_destination)$/.test(leave.status)) return result('blocked', 'leave_not_ready_to_depart');
     var p = leavePlan(g, leave); if (!p || !deliveredTo(p, actor.id)) return result('waiting', 'leave_decision_not_received');
     if (now < leave.startDay) return result('waiting', 'leave_start_day_not_reached');

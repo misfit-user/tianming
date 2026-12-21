@@ -299,6 +299,10 @@
     (Array.isArray(gm._chronicle) ? gm._chronicle : []).forEach(function(c, i){
       c = c || {};
       var turn = Number(c.turn || 0);
+      var text = c.content || c.text || c.desc || '';
+      if ((c.type || c.category) === '御批回听' && Number.isInteger(turn) && turn > 0) {
+        text = String(text).replace(/^本回合(?=\s+\d+\s*条诏令)/, '第' + turn + '回合');
+      }
       rows.push({
         id: c.id || ('bn-chronicle-' + i),
         kind: 'biannian',
@@ -308,7 +312,7 @@
         date: formalRecordDate(c, turn),
         type: c.category || c.type || '史册',
         title: c.title || c.name || '编年条目',
-        text: c.content || c.text || c.desc || '',
+        text: text,
         tags: [c.category || c.type || '史册'],
         source: '永久编年',
         seal: '年'

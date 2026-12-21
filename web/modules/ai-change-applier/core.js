@@ -537,7 +537,7 @@ export function createCore(deps) {
       if (ch.alive === false) {
         _routedDeath = true;  // 已死·死亡管线此前已跑·不重投(防双落账)
       } else {
-        var _deathCd = { name: ch.name, reason: _reasonStr };
+        var _deathCd = { name: ch.name, characterId: ch.id, reason: _reasonStr };
         try {
           if (typeof global.applyOneDeath === 'function') { global.applyOneDeath(_deathCd); _routedDeath = ch.alive === false || ch.dead === true; }
           else if (typeof global.applyCharacterDeaths === 'function') { global.applyCharacterDeaths({ character_deaths: [_deathCd] }); _routedDeath = ch.alive === false || ch.dead === true; }
@@ -925,7 +925,14 @@ export function createCore(deps) {
           var transfer = execution && execution.success === true && execution.order;
           if (field === 'central_local_actions' && transfer && Array.isArray(G.transferOrders) && G.transferOrders.indexOf(transfer) >= 0) {
             if (!applied.fiscalTransfers) applied.fiscalTransfers = [];
-            applied.fiscalTransfers.push({ id:transfer.id, fromAccount:transfer.fromAccount, amount:transfer.amount });
+            var receipt = { id:transfer.id, fromAccount:transfer.fromAccount, amount:transfer.amount, purpose:transfer.purpose,
+              toRegion:transfer.toRegion, regionName:transfer.regionName, regionRef:_aiPolicyRegion(item), operationId:item.operationId,
+              clauseRefs:Array.isArray(item._edictClauseRefs)?item._edictClauseRefs.slice():[] };
+            applied.fiscalTransfers.push(receipt);
+            if (global.TM && TM.EdictEffects && transfer.purpose === 'disaster_relief') {
+              var rem = _readFiscalStock(G[transfer.fromAccount.split('.')[0]], 'money');
+              TM.EdictEffects.recordApplied(G,item,{ok:true,old:rem+transfer.amount,new:rem,note:'已扣拨并立调拨单 '+transfer.id+'；地方收款仍待运输。'},transfer.fromAccount);
+            }
           }
           G._turnReport.push({ type: 'aiPolicyAction', field: field, text: text, turn: G.turn || 0 });
         } else {
@@ -1286,7 +1293,7 @@ export function createCore(deps) {
                 category: e.category || '要务',
                 status: 'pending',
                 raisedTurn: _G2.turn || 1,
-                raisedDate: _G2._gameDate || '',
+                raisedDate: typeof global.getTSText === 'function' ? global.getTSText(_G2.turn || 1) : '',
                 choices: e.choices.map(function(c){ return { text: c.text || '应对', desc: c.desc || '', aiHint: c.aiHint || '', effect: c.effect || null }; })
               });
               if (global.addEB) global.addEB(e.category || '要务', '临御案：' + (e.title || e.text || ''), { credibility: e.credibility || 'medium' });
@@ -1661,11 +1668,6 @@ export function createCore(deps) {
     var _internalTransfers = _FiscalPosting.planAdjustments(G, aiOutput.fiscal_adjustments);
     function _postFiscalRow(fa, fiscalIndex, internal) {
       if (!fa) return;
-      // 与同批央地调拨是同一笔钱（_normalizeFiscalAltShape 认出的），按调拨落，这里不再扣一次
-      if (fa._dupOfTransfer) {
-        G._turnReport.push({ type: 'fiscal_adj_dedup', target: fa.target, kind: fa.kind, resource: fa.resource || 'money', name: fa.name || '', requested: Math.abs(parseFloat(fa.amount) || 0), dupOf: fa._dupOfTransfer, reason: '与同批央地调拨同一笔，按调拨落', turn: G.turn || 0 });   // arch-ok(事件簿留痕·与本段 fiscal_adj_rejected 同一写法)
-        return;
-      }
       // ★ fiscal 容差归一(2026-06-02·bug A)：AI 常用中文/自然名指账户与收支·若不归一则 target 解析为 null·
       //   此条 fiscal 静默漏账(财政死账真凶之一)。映射常见别名到 guoku/neitang/province: 与 income/expense。
       //   ★别名表镜像·改须与 _normTarget(fiscal-posting.js:planAdjustments 内)及 tm-ai-change-applier-reconcile.js:
@@ -1690,6 +1692,17 @@ export function createCore(deps) {
       var amount = Math.abs(parseFloat(fa.amount) || 0);
       if (action === 'add' && amount <= 0) return;
       var resource = (fa.resource === 'grain' || fa.resource === 'cloth') ? fa.resource : 'money';
+      var mirror = !internal && _FiscalPosting.reliefMirror(fa, applied.fiscalTransfers, fa.target+'.'+resource, amount);
+      if (mirror) {
+        (applied.fiscalMirrorIndices || (applied.fiscalMirrorIndices=[])).push(fiscalIndex);
+        var note='已由调拨单 '+mirror.id+' 实扣，不重复扣款。';
+        if (global.TM && TM.EdictEffects) {
+          var unchanged=_readFiscalStock(G[fa.target],resource);
+          TM.EdictEffects.recordApplied(G,fa,{ok:true,old:unchanged,new:unchanged,note:note},mirror.fromAccount);
+        }
+        G._turnReport.push({ type:'fiscal_adj_dedup', target:fa.target, kind:fa.kind, resource:resource, name:fa.name||'', requested:amount, dupOf:mirror.id, reason:note, turn:G.turn||0 }); // arch-ok 财政写口的回执
+        return;
+      }
       // ★ 裁减语义守卫(2026-07-12·居平内帑案)：「裁减/节省用度」类旨意是降常例支出率的节流令·不是帑银调拨——
       //   本 schema 只有 income/expense 两个库存动词·LLM 只能错映射成「支出 N 两」(内帑侧被真扣)或
       //   「节省 N 两入库」(国库侧凭空进账)·一对条目=巨款凭空搬家(实证:后宫裁减用度 1300 万·内帑掏空+国库虚增)。
@@ -1716,7 +1729,7 @@ export function createCore(deps) {
         _postingSignature: posting.signature,
         name: fa.name || '',
         category: fa.category || '',
-        sourceTag: fa.sourceTag || '',
+        sourceTag: fa.target==='neitang'&&fa.kind==='expense'&&_FiscalPosting.isRelief(fa)?'zhenzi':fa.sourceTag||'',
         sourceName: fa.sourceName || '',
         resource: resource,
         amount: amount,

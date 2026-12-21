@@ -52,6 +52,28 @@ function render(c,turn=4){return c._composeShijiHtml({turn,shiluText:'上命核�
   eq(c.GM.vars['水利进度'].value,20,'undelivered order leaves state intact');eq(c.GM._edictTracker[0].status,'pending_delivery','in-transit status enforced');ok(render(c).includes('信使尚在途中'),'delivery blocker visible');
  }
  {
+  const c=fixture(),i=register(c,'发内帑银一百万两赈济陕西，令有司查勘灾情。'),E=c.TM.EdictEffects,O=c.TM.EdictOutcomes;
+  const ctx={input:{edicts:i},apply:{}};
+  c.GM.neitang={money:2393600};c.GM._edictTracker[0]._letterIds=['on-road'];c.GM.letters=[{id:'on-road',status:'traveling'}];
+  const unverified='内承运库如数拨银百万，交部转解。';
+  const p=report(c,i,{status:'completed',feedback:unverified,effectRefs:['fiscal_adjustments[0]'],clauses:[
+   {content:'发内帑银一百万两赈济陕西',status:'completed',feedback:unverified},
+   {content:'令有司查勘灾情',status:'completed',feedback:'勘灾已结。'}
+  ]});
+  p.fiscal_adjustments=[{edictId:'published',target:'neitang',kind:'expense',resource:'money',amount:1000000,name:'赈济陕西'}];
+  E.begin(c.GM,c.P,ctx,p);
+  eq(p.fiscal_adjustments.length,0,'courier blocks the actual debit');
+  const row=O.receive(c.GM,p,i,4,E.finish(c.GM,ctx,p))[0];
+  eq(c.GM.neitang.money,2393600,'no deduction before delivery');
+  eq(row.effects[0].status,'blocked','per-effect blocker remains available');
+  eq(row.status,'pending_delivery','order status stays pending');
+  ok(row.clauses.every(v=>v.status==='pending_delivery'),'unlinked completion claims not treated as performed before delivery');
+  eq(row.clauses[0].reportedFeedback,unverified,'original model claim retained for inspection');
+  ok(!O.feedbackHtml([row],4).includes(unverified),'player sees actual delivery/financial status, not optimistic text');
+  ok(!JSON.stringify(O.narrativeReports(c.GM,4,p.edict_feedback)).includes(unverified),'historian projection does not repeat optimistic text as fact');
+  ok(!O.narrativeFacts(c.GM,4).includes(unverified),'actual receipt prompt excludes unsupported original claim');
+ }
+ {
   const c=fixture(),O=c.TM.EdictOutcomes,base={changes:[{path:'x',delta:1}]};
   O.mergeSupplement(base,{changes:[{path:'y',delta:2,edictId:'missing'},{path:'z',delta:3,edictId:'other'}],edict_feedback:[{edictId:'missing',feedback:'已办理',effectRefs:['changes[0]']},{edictId:'other',feedback:'越界'}]},['missing']);
   eq(base.changes.length,2,'repair adds only missing edict operations');eq(base.edict_feedback.length,1,'repair scoped to missing ids');eq(base.edict_feedback[0].effectRefs[0],'changes[1]','supplement reference index rebased');
@@ -92,9 +114,13 @@ function render(c,turn=4){return c._composeShijiHtml({turn,shiluText:'上命核�
  {
   const c=fixture(),i=register(c),O=c.TM.EdictOutcomes;O.receive(c.GM,report(c,i),i,4,[]);c.GM.turn=5;c.GM.shijiHistory=[{turn:4,html:render(c)}];
   const source=fs.readFileSync(path.join(WEB,'tm-endturn-ai-helpers.js'),'utf8'),ast=acorn.parse(source,{ecmaVersion:'latest'}),node=ast.body.find(n=>n.type==='FunctionDeclaration'&&n.id.name==='aiEdictEfficacyAudit');ok(node,'actual audit entry found');vm.runInContext(source.slice(node.start,node.end),c);
+  const entries=[];c.TM.Chronicle={record:row=>entries.push(row)};
   let resolve;c.callAISmart=()=>new Promise(r=>resolve=r);const p=c.aiEdictEfficacyAudit({shizhengji:'有司奉命查勘。'},i);ok(resolve,'offline audit is in flight');c.GM.turn=6;
   resolve(JSON.stringify({reports:[{content:'真实异步回听',status:'partial'}],overallEfficacy:50}));await p;
   eq(c.GM._edictEfficacyReport.turn,4,'async function retains original resolution turn');ok(c.GM.shijiHistory[0].html.includes('真实异步回听'),'actual async completion updates original archived section');
+  eq(entries.length,1,'official audit writes one chronicle record');
+  eq(entries[0].turn,4,'archive uses the original turn even after the clock advances');
+  ok(/^第4回合 1 条诏令/.test(entries[0].text),'new stored audit uses an absolute turn label');
   const followup=ast.body.find(n=>n.type==='FunctionDeclaration'&&n.id.name==='buildEdictEfficacyFollowUp');vm.runInContext(source.slice(followup.start,followup.end),c);ok(c.buildEdictEfficacyFollowUp().includes('上回合御批回听'),'next turn reads the committed report through its real helper');
  }
  console.log('[smoke-edict-outcomes] PASS '+checks+' assertions');

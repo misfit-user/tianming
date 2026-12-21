@@ -12,6 +12,7 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const BEFORE = [
   'tm-sim-time.js',
   'tm-timeline.js',
+  'tm-clock.js',
   'tm-mechanics-world.js',
   'tm-matters.js',
   'tm-office-system.js',
@@ -40,6 +41,9 @@ const AFTER = [
   'tm-referee-prompt.js',
   'tm-referee-casebook.js',
   'tm-referee-harness.js',
+  'tm-referee-history.js',
+  'tm-endturn-core.js',
+  'tm-endturn-render.js',
   'tm-player-settings.js',
   'tm-endturn-pipeline-steps.js'
 ];
@@ -125,6 +129,7 @@ function setup(customWorld) {
       P: p,
       addEB(type, text) { gm.evtLog.push({ turn: gm.turn, type, text }); },
       SettlementPipeline: { register() {} },
+      EndTurnHooks: { register() {}, registerFragment() {} },
       GameHooks: { on() {}, emit() {} },
       checkPersonalityEvolution() {},
       findCharByName(n) { return gm.chars.find((x) => x.name === n) || null; },
@@ -132,6 +137,11 @@ function setup(customWorld) {
       saveP() {},
       toast(m) { toasts.push(m); },
       _dbg() {},
+      _$(id) { return id === 'launch' ? { style: {} } : null; },
+      escHtml(text) { return String(text).replaceAll('<', '&lt;'); },
+      deepClone: structuredClone,
+      ChronicleSystem: { addMonthDraft() {} },
+      generateMemorials() {},
       getTSText(t) { return '第' + t + '回合'; },
       _endTurn_aiInfer() { legacyInferCalls++; throw new Error('裁判模式下绝不应回退调用 _endTurn_aiInfer'); },
       applyEdictActions() { edictActionsCalls++; },
@@ -157,18 +167,12 @@ function makeStubCaller(opts) {
       historianPrompts.push(conv);
       if (opts.historianThrows) throw new Error('模拟史官模型网络超时');
       if (opts.historianBadJson) return { ok: true, text: '这不是合法JSON文本' };
+      const ids = JSON.parse(conv.messages[0].text).rows.map(row => row.id);
       return {
         ok: true,
-        text: JSON.stringify({
-          szjTitle: '边城核查·诸案皆定',
-          szjSummary: '本期核查边城并登记炭薪专账，诸面均已核结。',
-          shizhengji: '本期经实账核查，已妥处边防令旨并登记边城炭薪储备，余面平稳。',
-          shiluText: '是月核查边防，立炭薪之账，朝野晏然。',
-          turnSummary: '边城令旨落账，五必审面均核结。',
-          playerStatus: '坐镇朝堂',
-          playerInner: '审慎图治',
-          hourenXishuo: ''
-        })
+        text: JSON.stringify(opts.historianInvents ? {
+          order: ids, style: 'annal', shizhengji: '越期无据文本：两个月后撤军且立约。'
+        } : { order: ids.reverse(), style: 'annal' })
       };
     }
 
@@ -205,7 +209,9 @@ function makeStubCaller(opts) {
       const calls = [
         { id: 'w1', name: 'registerMeasure', input: { name: '冬防薪炭', unit: '件', min: 0, max: 5000, value: 900, description: '冬防物资储量', owner: '全局', reason: '无冬防物资专账', matter: mainMatter } },
         { id: 'w2', name: 'timeline', input: { action: 'schedule', afterDays: 7, kind: 'due', visibility: 'hidden', title: '绝密暗查期限', matter: mainMatter } },
-        { id: 'w3', name: 'message', input: { layer: 'world', text: '朝廷颁令核查边防军储', evidence: '本期颁行令旨', matter: mainMatter } }
+        { id: 'w3', name: 'message', input: { layer: 'world', text: '朝廷颁令核查边防军储', evidence: '本期颁行令旨', matter: mainMatter } },
+        { id: 'w5', name: 'timeline', input: { action: 'schedule', afterDays: 8, kind: 'due', visibility: 'public', title: '排期自由文本不可当成史实', matter: mainMatter } },
+        { id: 'w6', name: 'message', input: { layer: 'local', text: '地方风闻仅供当事人参考', evidence: '本期办件', matter: mainMatter } }
       ];
       if (opts.rumorSeed) {
         calls.push({ id: 'w4', name: 'message', input: { layer: 'rumor', text: '绝密风声：有人私通敌营密谋', seeds: [opts.rumorSeed], evidence: '暗探密报', matter: mainMatter } });
@@ -216,7 +222,7 @@ function makeStubCaller(opts) {
       };
     }
 
-    if (judgeRound === 3) {
+    if (judgeRound === 3 && !opts.leaveWithoutReview) {
       const calls = [];
       if (nonFacets.length) {
         calls.push({ id: 'cl0', name: 'closeMatter', input: { matter: nonFacets[0].id, account: '已核查令旨并登记冬防薪炭专账、发公开通告。', result: '已办' } });
@@ -228,7 +234,7 @@ function makeStubCaller(opts) {
         calls.push({
           id: 'cf' + idx,
           name: 'closeMatter',
-          input: { matter: f.id, account: '本期无事，因' + f.title.replace(/^必审·/, '') + '诸项平稳且无新增异常。', result: '本期无事' }
+          input: { matter: f.id, account: '本期无事，因核查依据只可回原卷。', result: '本期无事' }
         });
       });
       return {
@@ -313,7 +319,13 @@ function makeStubCaller(opts) {
     const histInput = stub.historianPrompts[0].messages[0].text;
     assert.doesNotMatch(histInput, /私通敌营密谋/, '暗事风声（rumor）绝不可泄入独立史官输入');
     assert.doesNotMatch(histInput, /绝密暗查期限/, '隐秘排期（hidden）绝不可泄入独立史官输入');
-    assert.match(histInput, /边防军储/, '公开消息与已结案摘要应传入史官');
+    assert.match(histInput, /公开消息登记入簿/, '史官只得知公开消息已经投递');
+    assert.match(histInput, /拟定第 \d+ 日；未记为既成事实/, '排期永远明记为拟定的未来事项');
+    assert.doesNotMatch(histInput, /冬防薪炭|朝廷颁令核查边防军储|排期自由文本|地方风闻|核查依据只可回原卷|上回边城初定/);
+    assert.deepEqual(JSON.parse(histInput).rows.map(row => row.tool), ['message', 'timeline']);
+    assert.equal(ctx.results.refereeCloseout.historianFallback, false);
+    assert.match(ctx.results.aiResult.shizhengji, /^〔r\d+〕本期登记一项公开排期/);
+    assert.equal(ctx.results.refereeCloseout.landedCount > ctx.results.refereeCloseout.receiptIds.length, true);
 
     // Step 3: post-ai-edict 不重复走旧 applyEdictActions
     await stepOf('post-ai-edict').fn(ctx);
@@ -357,6 +369,101 @@ function makeStubCaller(opts) {
     assert.equal(ctx2.results.refereeCloseout.historianFallback, true);
     assert.ok(ctx2.results.aiResult.shizhengji.length > 10);
     assert.equal(c2.TM.Endturn.Validity.validateBeforeCommit(ctx2).ok, true);
+  });
+
+  await test('传统回合向裁判发送引擎已经锁定的起止日，不重新推算', async () => {
+    const c = setup();
+    c.P.time = { daysPerTurn: 12 };
+    const original = c.TM.SimTime.prepare(c.GM);
+    c.P.time.daysPerTurn = 30;
+    const stub = makeStubCaller();
+    let firstMessage = '';
+    const call = async (conv, options) => {
+      if (!firstMessage) firstMessage = JSON.stringify(conv.messages);
+      return stub.call(conv, options);
+    };
+    await c.TM.Referee.Harness.run({ input: {}, results: {}, meta: {} }, { call, skipHistorianModel:true });
+    assert.match(firstMessage, new RegExp('传统回合（第 ' + original.fromDay + ' 日 → 第 ' + original.toDay + ' 日）'));
+  });
+
+  await test('同一正式事务存史：公开回执进入史卷和桌面分卷，试验仍遮蔽，日钟只进位一次', async () => {
+    const c = setup();
+    c.P.conf.refereeModeEnabled = true;
+    c.P.time = { year: 840, startMonth: 1, startDay: 1 };
+    c.GM.saveName = 'formal-test';
+    c.tianming = { isDesktop: true };
+    c.TM.PerspectiveInfer = { isSovereignMode: () => true, applyPerspectiveOutcome() {} };
+    c._composeShijiHtml = () => { throw Error('正式裁判正文绝不能从旧全局分卷补料'); };
+    c.GM._turnAiResults = { legacy: '仅供识别的旧批' };
+    c._endTurn_saveSnapshot = async () => true;
+    c._endTurn_render = () => {};
+    // This fixture isolates the real history finalizer; the separate
+    // smoke-referee-m3-political-ledger suite runs the actual accounting prelude.
+    const aiNamespace = c.TM.Endturn.AI = c.TM.Endturn.AI || {};
+    const apply = aiNamespace.apply = aiNamespace.apply || {};
+    apply.advancePoliticalLedger = () => {};
+    apply.settlePoliticalLedger = () => {};
+    const clock = c.TM.Clock.ensure(c.GM);
+    const seq = clock.inferenceSeq;
+    const txn = { gmRef: c.GM, pRef: c.P, loadGen: 0, turn: c.GM.turn };
+    const ctx = { input: { edicts: { military: '仅供识别的诏令原稿' } }, results: {}, meta: {
+      transaction: txn, clockDriven: true,
+      clockWindow: { fromDay: 45, toDay: 60, elapsedDays: 15 }
+    } };
+    c.callAIConversation = makeStubCaller({ historianInvents: true }).call;
+    const ai = c.TM.Endturn.PipelineSteps.list.find(step => step.name === 'ai');
+    await ai.fn(ctx);
+    assert.equal(clock.inferenceSeq, seq, '裁判不提前进位，统一交给正式提交');
+    assert.equal(ctx.results.refereeCloseout.historianFallback, true);
+    assert.equal(ctx.meta.deferredIssues[0].stage, 'referee-historian');
+    assert.doesNotMatch(ctx.results.aiResult.shizhengji, /越期无据文本/);
+    const args = c.TM.Endturn.Validity.renderArgs(ctx);
+    assert.equal(args.at(-1).source, 'referee-formal-receipts');
+    assert.throws(() => c._endTurn_finalizeRecords(...args.slice(0, -1), { ...args.at(-1) }), /同事务公开回执/);
+    args[0] = '另一条不入史的正文';
+    ctx.meta.turnRenderArgs = args;
+    assert.equal(await c._tmFinalizeEndTurnTransaction(ctx, txn), true);
+    assert.equal(clock.inferenceSeq, seq + 1);
+    assert.equal(txn.committed, true);
+    const row = c.GM.shijiHistory.at(-1);
+    assert.equal(row.generatedBy, 'endturn.referee-formal-receipts');
+    assert.equal(row.shizhengji, ctx.results.aiResult.shizhengji);
+    assert.equal(row.szjTitle, ctx.results.aiResult.szjTitle);
+    assert.match(row.html, /公开消息登记入簿/);
+    assert.doesNotMatch(JSON.stringify(row), /隔离原稿|另一条不入史|仅供识别|越期无据文本/);
+    assert.equal(row.refereeReceipts.length, 2);
+    assert.equal(c.TM.Referee.PublicHistory.publicTurn(row), row, '载入后仍保留真正的正式史录');
+    assert.equal(ctx.meta.turnPresentation.turnData.aiResults.refereeReceipts.length, 2);
+    assert.doesNotMatch(JSON.stringify(ctx.meta.turnPresentation.turnData.aiResults), /仅供识别/);
+
+    c._composeShijiHtml = undefined;
+    const trial = c._endTurn_finalizeRecords(...args.slice(0, -1), { source: 'referee-receipts', refereeReceipts: [{ receipt: 'r9' }] });
+    assert.equal(c.GM.shijiHistory.at(-1).shizhengji, c.TM.Referee.PublicHistory.text);
+    assert.equal(trial.turnData.aiResults.refereeReceipts.length, 0);
+  });
+
+  await test('收工闸自动留案不冒充五面已核：按未成记账，已落的部分成功不回滚也不进重办队列', async () => {
+    for (const landed of [false, true]) {
+      const c = setup();
+      const ctx = { input: landed ? { edicts: { military: '核验待办' } } : {}, results: {}, meta: { aiMode: 'referee' } };
+      const stub = makeStubCaller({ leaveWithoutReview: true });
+      const call = landed ? stub.call : async () => ({
+        ok: true, stop: 'end_turn', usage: { input: 10, output: 10 },
+        assistant: { role: 'assistant', text: '建议先收工。', toolCalls: [] }
+      });
+      await c.TM.Referee.Harness.run(ctx, { call, skipHistorianModel: true });
+      const out = ctx.results.refereeCloseout;
+      assert.equal(out.docketSummary.closed, 0);
+      assert.equal(out.docketSummary.deferred, 0);
+      assert.equal(out.docketSummary.failed, landed ? 6 : 5);
+      assert.equal(out.unverifiedFacets.length, 5);
+      assert.equal(out.landedUnclosedCount, landed ? 1 : 0);
+      assert.equal(c.GM._refereeDeferred.length, 0);
+      assert.match(out.badge, /已核结 0\/\d+ 件/);
+      assert.match(ctx.results.aiResult.shizhengji, /5 个必审面未获核验/);
+      assert.equal(c.TM.Endturn.Validity.validateBeforeCommit(ctx).ok, true, '未核验如实提示，不撤已验证的结果');
+      if (landed) assert.equal(c.GM.vars['裁判量·冬防薪炭'].value, 900);
+    }
   });
 
   // 4. 三部官方剧本（天启七年、绍宋、晚唐）真实数据加载 + 新旧两窗口（传统回合 + 日钟窗口）端到端实跑

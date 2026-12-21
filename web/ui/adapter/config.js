@@ -318,6 +318,99 @@ export function setClockMonthlyMode(mode) {
   return clock.setMonthlyMode(mode);
 }
 
+// ---------- 新裁判线（默认关）：模式开关、上限与本局心得管理 ----------
+export function referee() {
+  const p = Pj();
+  const c = conf();
+  const g = w.GM || null;
+  const harness = w.TM && w.TM.Referee && w.TM.Referee.Harness;
+  const promptMod = w.TM && w.TM.Referee && w.TM.Referee.Prompt;
+  const enabled = harness && typeof harness.isEnabled === 'function' ? !!harness.isEnabled(p) : c.refereeModeEnabled === true;
+  const insightCap = promptMod && typeof promptMod.insightCapOf === 'function'
+    ? promptMod.insightCapOf(g, p)
+    : Math.max(1, Math.min(parseInt(c.refereeInsightCap, 10) || 200, 1000));
+  const measureCap = Math.max(1, Math.min(parseInt(c.refereeMeasureCap, 10) || 100, 500));
+  const insights = promptMod && typeof promptMod.listInsights === 'function'
+    ? promptMod.listInsights(g)
+    : (g && Array.isArray(g._refereeInsights) ? g._refereeInsights.filter((r) => r && r.name).map((r) => ({ ...r })) : []);
+  return { enabled, insightCap, measureCap, insights, inGame: !!(g && g.running) };
+}
+export function setRefereeEnabled(on) {
+  if (rehearsal()) return offlineError();
+  const next = !!on;
+  const harness = w.TM && w.TM.Referee && w.TM.Referee.Harness;
+  if (typeof w._toggleRefereeModeEnabled === 'function') w._toggleRefereeModeEnabled(next);
+  else if (harness && typeof harness.setEnabled === 'function') harness.setEnabled(next, Pj());
+  else {
+    const p = Pj();
+    conf().refereeModeEnabled = next;
+    if (p.ai && typeof p.ai === 'object' && Object.prototype.hasOwnProperty.call(p.ai, 'refereeModeEnabled')) {
+      p.ai.refereeModeEnabled = next;
+    }
+    if (typeof w.saveP === 'function') w.saveP({ light: true });
+  }
+  return { ok: true, enabled: referee().enabled };
+}
+export function setRefereeInsightCap(value) {
+  if (rehearsal()) return referee().insightCap;
+  const n = Math.max(1, Math.min(parseInt(value, 10) || 200, 1000));
+  if (typeof w._setRefereeInsightCap === 'function') w._setRefereeInsightCap(n);
+  else {
+    conf().refereeInsightCap = n;
+    if (typeof w.saveP === 'function') w.saveP({ light: true });
+  }
+  return referee().insightCap;
+}
+export function setRefereeMeasureCap(value) {
+  if (rehearsal()) return referee().measureCap;
+  const n = Math.max(1, Math.min(parseInt(value, 10) || 100, 500));
+  if (typeof w._setRefereeMeasureCap === 'function') w._setRefereeMeasureCap(n);
+  else {
+    conf().refereeMeasureCap = n;
+    if (typeof w.saveP === 'function') w.saveP({ light: true });
+  }
+  return referee().measureCap;
+}
+export function removeRefereeInsight(idOrName) {
+  const g = w.GM || null;
+  const promptMod = w.TM && w.TM.Referee && w.TM.Referee.Prompt;
+  let res;
+  if (promptMod && typeof promptMod.removeInsight === 'function') {
+    res = promptMod.removeInsight(g, idOrName);
+  } else if (!g || !Array.isArray(g._refereeInsights)) {
+    return { ok: false, reason: '本局尚无心得' };
+  } else {
+    const target = String(idOrName == null ? '' : idOrName).trim();
+    if (!target) return { ok: false, reason: '须指定要删除的心得编号或名称' };
+    const before = g._refereeInsights.length;
+    const next = g._refereeInsights.filter((r) => !(r && (String(r.id || '').trim() === target || String(r.name || '').trim() === target)));
+    if (next.length === before) return { ok: false, reason: '未找到指定心得' };
+    g._refereeInsights = next;
+    res = { ok: true, remaining: next.length };
+  }
+  if (res && res.ok && typeof w._tmPersistRefereeInsightsUpdate === 'function') {
+    w._tmPersistRefereeInsightsUpdate(g, 'referee-insights-delete');
+  }
+  return res;
+}
+export function clearRefereeInsights() {
+  const g = w.GM || null;
+  const promptMod = w.TM && w.TM.Referee && w.TM.Referee.Prompt;
+  let removed;
+  if (promptMod && typeof promptMod.clearInsights === 'function') {
+    removed = promptMod.clearInsights(g);
+  } else if (!g || !Array.isArray(g._refereeInsights)) {
+    return 0;
+  } else {
+    removed = g._refereeInsights.length;
+    g._refereeInsights = [];
+  }
+  if (removed > 0 && typeof w._tmPersistRefereeInsightsUpdate === 'function') {
+    w._tmPersistRefereeInsightsUpdate(g, 'referee-insights-clear');
+  }
+  return removed;
+}
+
 // ---------- 推演之法（老设置面板的文风、模式、AI 深度、篇幅、省道长官、记忆容量、回合读取、预算档位诸节） ----------
 // 键名与取值照老「保存所有设置」与 _tmSetCircuitGovernor*：写 P.conf 后 saveP；数值照老面板的上下限收拢
 export const STYLES = ['文学化', '史书体', '戏剧化', '章回体', '纪传体', '白话文'];

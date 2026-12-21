@@ -1106,10 +1106,28 @@ openSettings=function(){ if (globalThis.TM?.RefereeRehearsalStorage?.name) retur
       return h;
     })()+
 
-    // ── 新推演施工·事的容器（甲1a·2026-11-07）：只读整理旧账成案单，不改世界；默认关。不挂实验模式总闸（开它不必连带打开实验玩法）──
+    // ── 新推演施工·事的容器（甲1a·2026-11-07）＋ 新裁判推演模式开关与心得管理（默认关）──
     (function(){
       var _mlOn = !!(P.conf && P.conf.mattersLedgerEnabled === true);
+      var _refOn = !!(typeof TM !== 'undefined' && TM.Referee && TM.Referee.Harness && typeof TM.Referee.Harness.isEnabled === 'function'
+        ? TM.Referee.Harness.isEnabled(P)
+        : (P.conf && P.conf.refereeModeEnabled === true));
+      var _refInsCap = Math.max(1, Math.min(parseInt((P.conf && P.conf.refereeInsightCap), 10) || 200, 1000));
+      var _refMsrCap = Math.max(1, Math.min(parseInt((P.conf && P.conf.refereeMeasureCap), 10) || 100, 500));
+      var _insHtml = typeof _renderRefereeInsightsHtml === 'function' ? _renderRefereeInsightsHtml() : '';
       return '<div class="settings-section"><h4>新推演施工（实验）</h4>' +
+        '<label style="display:flex;align-items:flex-start;gap:0.5rem;padding:0.4rem 0;border-bottom:1px dotted var(--bdr);cursor:pointer;">' +
+          '<input type="checkbox" id="s-referee-mode" ' + (_refOn?'checked ':'') + 'onchange="_toggleRefereeModeEnabled(this.checked)" style="margin-top:0.15rem;flex-shrink:0;">' +
+          '<div style="flex:1;">' +
+            '<div style="font-size:0.82rem;color:var(--gold);font-weight:600;">⚖️ 新裁判推演模式（默认关·实验）</div>' +
+            '<div style="font-size:0.7rem;color:var(--txt-d);line-height:1.55;margin-top:0.15rem;">过回合改由多轮工具核办案单＋独立史官按公开回执成史，不混入旧主写回。关闭即恢复默认推演。</div>' +
+          '</div>' +
+        '</label>' +
+        '<div style="display:flex;flex-wrap:wrap;gap:0.75rem;align-items:center;padding:0.4rem 0;border-bottom:1px dotted var(--bdr);font-size:0.74rem;color:var(--txt-d);">' +
+          '<label style="display:inline-flex;align-items:center;gap:0.35rem;">心得上限 <input type="number" id="s-referee-insight-cap" min="1" max="1000" value="' + _refInsCap + '" onchange="_setRefereeInsightCap(this.value)" style="width:4.5rem;"></label>' +
+          '<label style="display:inline-flex;align-items:center;gap:0.35rem;">记量上限 <input type="number" id="s-referee-measure-cap" min="1" max="500" value="' + _refMsrCap + '" onchange="_setRefereeMeasureCap(this.value)" style="width:4.5rem;"></label>' +
+        '</div>' +
+        '<div id="s-referee-insights-box" style="padding:0.45rem 0;border-bottom:1px dotted var(--bdr);">' + _insHtml + '</div>' +
         '<label style="display:flex;align-items:flex-start;gap:0.5rem;padding:0.4rem 0;cursor:pointer;">' +
           '<input type="checkbox" id="s-matters-ledger" ' + (_mlOn?'checked ':'') + 'onchange="_togglePConf(\'mattersLedgerEnabled\',this.checked)" style="margin-top:0.15rem;flex-shrink:0;">' +
           '<div style="flex:1;">' +
@@ -1399,6 +1417,7 @@ openSettings=function(){ if (globalThis.TM?.RefereeRehearsalStorage?.name) retur
 
   if (window.TM && TM.APISettings) TM.APISettings.mount();
   if (window.TM && TM.CallBudgetSettings) TM.CallBudgetSettings.mount();
+  if (typeof _bindRefereeInsightsEvents === 'function') _bindRefereeInsightsEvents();
   _settingsBuildTabs();
   setTimeout(function(){
     var p=_$("s-prov");if(p&&P.ai.provider)p.value=P.ai.provider;

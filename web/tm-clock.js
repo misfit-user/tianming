@@ -678,7 +678,11 @@
     var route = arr.length && typeof _ltPlayerRoute === 'function' && _ltPlayerRoute(G);
     var n = 0;
     for (var i = 0; i < arr.length; i++) {
-      if (arr[i] && arr[i]._npcInitiated && arr[i]._playerRead === false && (!route || route.readable(arr[i]) === 'in')) n++;
+      var l = arr[i];
+      if (!l || l._deliveryOutcome === 'recipient_unavailable') continue;
+      var dir = route ? route.readable(l) : (l._npcInitiated && l.status !== 'traveling' ? 'in' : '');
+      if (dir === 'in' && l._playerRead === false) n++;
+      else if (dir === 'out' && l.status === 'returned' && l.reply && !l._replySeen && !l._replyRead) n++;
     }
     return n;
   }
@@ -916,6 +920,18 @@
       }
       c.totalDaysWalked = (Number(c.totalDaysWalked) || 0) + 1; // arch-ok TM.Clock tracks walked days
 
+      // 1b. 按日投信（演0：先于时间线到期投递今日到期信件；远端 NPC 酌覆在本拍释放锁后非阻塞触发，绝不卡死当日时间线）
+      var courierResult = null;
+      var courierStartGen = _loadGen();
+      var courierWasLive = (G === global.GM);
+      if (TM.CourierLetters && typeof TM.CourierLetters.stepDay === 'function') {
+        try {
+          courierResult = TM.CourierLetters.stepDay(G, toDay, { silent: opts.silent === true });
+        } catch (_crErr) {
+          if (global.console && console.warn) console.warn('[TM.Clock] courier:', _crErr);
+        }
+      }
+
       // 2. 时间线今日到期（5.3 第 2 步：到达 / 带日子的账兑现与依据核验 / 期限到期 / 地方状态按日到期）
       var timelineResult = { dueCount: 0, executed: [], arrivals: [], deadlines: [], invalidated: [] };
       if (TM.Timeline && typeof TM.Timeline.advanceToDay === 'function') {
@@ -1045,11 +1061,27 @@
         pause(pauseReasons[0]);
       }
 
+      // 1b 续：今日同步事务全部落毕且已释放 _tickBusy 后，非阻塞触发已送达 NPC 的异步酌覆决策
+      if (courierResult && Array.isArray(courierResult.pendingNpcDecisions) && courierResult.pendingNpcDecisions.length > 0 &&
+          opts.skipNpcDecisions !== true && TM.CourierLetters && typeof TM.CourierLetters.kickPendingNpcDecisions === 'function') {
+        try {
+          var kicked = TM.CourierLetters.kickPendingNpcDecisions(G, postDay, {
+            P: opts.P || global.P,
+            call: opts.call,
+            worldCheck: function () { return !courierWasLive || (_loadGen() === courierStartGen && global.GM === G); }
+          });
+          courierResult.npcDecisionKick = { started: !!(kicked && kicked.started), count: (kicked && kicked.count) || 0 };
+        } catch (_decErr) {
+          if (global.console && console.warn) console.warn('[TM.Clock] courier npc decision:', _decErr);
+        }
+      }
+
       var dayResult = {
         ok: true,
         fromDay: fromDay,
         toDay: postDay,
         turn: G.turn,
+        courier: courierResult,
         timeline: timelineResult,
         armiesMoved: armiesMoved,
         marchMoved: marchMoved,

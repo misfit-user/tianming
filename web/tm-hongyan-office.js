@@ -132,7 +132,7 @@ function _ltPlayerRoute(g) {
     if (!l || (l._sid && g.sid && l._sid !== g.sid)) return '';
     var from = key(l.from || l.sender || l.author), to = key(l.to || l.recipient || l.receiver), toId = key(l.toId || l.recipientId);
     if (mine(key(l.fromId || l.senderId), from)) return 'out';
-    if (/^(blocked|intercepted|intercepted_forging|recalled)$/.test(l.status)) return '';
+    if (/^(blocked|intercepted|intercepted_forging|recalled|undelivered)$/.test(l.status) || l._deliveryOutcome === 'recipient_unavailable') return '';
     if (mine(toId, to)) return 'in';
     if (toId) return '';
     var opening = l.isOpening || l._fromOpeningLetter;
@@ -150,7 +150,7 @@ function _ltPlayerRoute(g) {
   // 已知往来不等于已知内容；在途来书只能显示邮路，未到回信也不能进推演。
   route.readable = function(l) {
     var dir = route(l);
-    return dir === 'in' && l.status === 'traveling' ? '' : dir;
+    return dir === 'in' && (l.status === 'traveling' || l.status === 'undelivered' || l._deliveryOutcome === 'recipient_unavailable') ? '' : dir;
   };
   route.action = function(l) {
     return route(l) === 'out' && !l.isOpening && !l._fromOpeningLetter && !l._npcInitiated;
@@ -225,7 +225,11 @@ function _ltQueuedToId(nl, route) {
 function _ltHerePlace() {
   var cap = GM._capital || '京城';
   var here = '';
-  try { if (typeof _getPlayerLocation === 'function') here = _getPlayerLocation(); } catch (_) {}
+  try { if (typeof _getPlayerLocation === 'function') here = _getPlayerLocation(); } catch (_eLoc) { /* 无 _getPlayerLocation 时回退当前附身角色所在 */ }
+  if (!here && typeof TM !== 'undefined' && TM.Player && typeof TM.Player.getCharacter === 'function') {
+    var pc = TM.Player.getCharacter(GM);
+    if (pc && pc.location) here = pc.location;
+  }
   if (!here) return cap;
   var atCapital = (typeof _isSameLocation === 'function') ? _isSameLocation(here, cap) : here === cap;
   return atCapital ? cap : here;
@@ -909,8 +913,10 @@ function _ltRenderLetterCard(l, target, direction, blocked) {
     }
     acts += '<button class="hy-filter-btn" onclick="_ltVerify(\'' + l.id + '\')" title="\u518D\u9063\u4FE1\u4F7F\u6838\u5B9E">\u9063\u4F7F\u6838\u5B9E</button>';
   }
-  if (!isOutgoing && l.status === 'returned' && l._npcInitiated) {
-    if (!l._playerReplied && _ltCanReplyToOriginal(l, blocked)) {
+  var _canReplyIn = !isOutgoing && (l.status === 'returned' || l.status === 'delivered') &&
+    (!!l._npcInitiated || l._courierMode === 'authentic' || !!l._courierPhase);
+  if (_canReplyIn) {
+    if (!l._playerReplied && !l._repliedByLetterId && !l._replyLetterId && !l._replyDeclined && _ltCanReplyToOriginal(l, blocked)) {
       acts += '<button class="hy-filter-btn active" onclick="_ltReplyToNpc(\'' + l.id + '\')" title="\u56DE\u590D\u6B64\u51FD">\u56DE\u3000\u4E66</button>';
     }
     acts += '<button class="hy-filter-btn" onclick="_ltExcerptToEdict(\'' + l.id + '\')" title="\u5212\u9009\u4FE1\u4E2D\u6587\u5B57\u540E\u70B9\u6B64\uFF0C\u6458\u5165\u8BCF\u4E66\u5EFA\u8BAE\u5E93">\u6458\u3000\u5165</button>';
@@ -947,8 +953,17 @@ function _ltGetStatusText(l, direction) {
     }
     return '信使在途……';
   }
+  if (l.status === 'undelivered') {
+    if (typeof TM !== 'undefined' && TM.CourierLetters && typeof TM.CourierLetters.statusText === 'function') {
+      return TM.CourierLetters.statusText(l, direction, typeof GM !== 'undefined' ? GM : null);
+    }
+    return '未能交付';
+  }
   if (l.status === 'delivered') {
-    if (direction === 'in') return '来函已收';
+    if (typeof TM !== 'undefined' && TM.CourierLetters && typeof TM.CourierLetters.statusText === 'function' && (l._courierMode === 'authentic' || l._courierPhase)) {
+      return TM.CourierLetters.statusText(l, direction, typeof GM !== 'undefined' ? GM : null);
+    }
+    if (direction === 'in') return (l._playerReplied || l._repliedByLetterId) ? '来函已复' : '来函已收';
     if (l.isOpening || l._fromOpeningLetter) return '已送达';
     return '已送达，等待回函……';
   }
@@ -958,6 +973,9 @@ function _ltGetStatusText(l, direction) {
   if (l.status === 'recalled') return '信使已追回';
   if (l.status === 'blocked') return '⚠ 中书门下阻止，未能下达';
   if (l.status === 'returned') {
+    if (direction === 'in' && typeof TM !== 'undefined' && TM.CourierLetters && typeof TM.CourierLetters.statusText === 'function' && (l._courierMode === 'authentic' || l._courierPhase)) {
+      return TM.CourierLetters.statusText(l, direction, typeof GM !== 'undefined' ? GM : null);
+    }
     var note = (GM._courierStatus||{})[l.id];
     return note || '信使已归';
   }
@@ -965,7 +983,7 @@ function _ltGetStatusText(l, direction) {
 }
 
 /** NPC选择（单选/多选模式） */
-function _ltSelectTarget(name) {
+function _ltSelectTarget(name, charId) {
   if (GM._ltMultiMode) {
     if (!GM._ltMultiTargets) GM._ltMultiTargets = [];
     var idx = GM._ltMultiTargets.indexOf(name);
@@ -973,6 +991,7 @@ function _ltSelectTarget(name) {
     else GM._ltMultiTargets.push(name);
   } else {
     GM._pendingLetterTo = name;
+    GM._pendingLetterToId = charId != null ? String(charId).trim() : ''; // arch-ok letter composer tracks stable target character ID alongside _pendingLetterTo
   }
   renderLetterPanel();
 }
@@ -1075,10 +1094,14 @@ function _ltReplyToNpc(letterId) {
   var l = (GM.letters||[]).find(function(x){ return x.id === letterId; });
   if (!l) return;
   if(l._localActivity){if(TM.NPC.DailyUI)TM.NPC.DailyUI.render();toast('请在日常往来的当前事项内选择回应');return;}
-  // 守卫：仅 NPC 来函可调此函·防止误传玩家信件 id 把发信目标设成"玩家"自己
-  if (!l._npcInitiated || !l.from || _ltPlayerRoute(GM).readable(l) !== 'in' || !_ltCanReplyToOriginal(l)) return;
-  // 设置当前目标为该NPC，并在textarea中预填回复提示
+  // 守卫：仅已送达的收件可调此函（含换角附身后回复原玩家所发私信）·防止误传发出信件 id 把发信目标设成自己
+  var _replyableKind = !!l._npcInitiated || l._courierMode === 'authentic' || !!l._courierPhase;
+  if (!_replyableKind || !l.from || (l.status !== 'returned' && l.status !== 'delivered') ||
+      l._playerReplied || l._repliedByLetterId || l._replyLetterId || l._replyDeclined ||
+      _ltPlayerRoute(GM).readable(l) !== 'in' || !_ltCanReplyToOriginal(l)) return;
+  // 设置当前目标为该NPC（含稳定 ID 防同名错投），并在textarea中预填回复提示
   GM._pendingLetterTo = l.from;
+  GM._pendingLetterToId = l.fromId != null ? String(l.fromId).trim() : ''; // arch-ok letter composer preserves exact sender ID when replying
   GM._ltReplyingTo = letterId;
   renderLetterPanel();
   var ta = _$('letter-textarea');
@@ -1142,6 +1165,8 @@ function _ltResend(letterId, mode) {
   var dpv = _getDaysPerTurn();
   var deliveryTurns = Math.max(1, Math.ceil(days / dpv));
   var _nowDayR = (typeof getCurrentGameDay === 'function') ? getCurrentGameDay() : (GM.turn-1)*dpv;
+  var _authenticResend = !!(l._courierMode === 'authentic' ||
+    (typeof TM !== 'undefined' && TM.CourierLetters && typeof TM.CourierLetters.isAuthenticMode === 'function' && TM.CourierLetters.isAuthenticMode(GM, P, l)));
   var newLetter = {
     id: (typeof uid === 'function') ? uid() : 'rs_' + Date.now() + '_' + Math.random().toString(36).slice(2,5),
     from: '玩家', to: l.to,
@@ -1158,12 +1183,27 @@ function _ltResend(letterId, mode) {
     urgency: _newUrgency, letterType: l.letterType,
     _cipher: 'cipher_substitution', // 重发自动加密·防再次被读
     _sendMode: mode,
-    _replyExpected: true,
+    _replyExpected: l._replyExpected !== undefined ? l._replyExpected : !l._replyingTo,
+    _replyingTo: l._replyingTo || undefined,
+    _threadId: l._threadId || l._replyingTo || undefined,
+    _courierMode: _authenticResend ? 'authentic' : undefined,
+    _courierPhase: _authenticResend ? 'in_transit' : undefined,
     _resentFrom: letterId
   };
   if (!Array.isArray(GM.letters)) GM.letters = [];
   GM.letters.push(_ltAddressOutgoing(newLetter, ch));
   l._resendIssued = true;
+  if (newLetter._replyingTo) {
+    var _parentLetter = GM.letters.find(function(x) { return x && x.id === newLetter._replyingTo; });
+    if (_parentLetter && !_parentLetter._repliedByLetterId) {
+      _parentLetter._replyLetterId = newLetter.id;
+      _parentLetter._courierPhase = 'reply_in_transit';
+      _parentLetter._playerReplied = true;
+      delete _parentLetter._deliveryOutcome;
+      if (!GM._courierStatus) GM._courierStatus = {};
+      GM._courierStatus[_parentLetter.id] = '前次截获回函已改道重发，回函在途……';
+    }
+  }
   // 起居注 + 编年
   var _date = (typeof getTSText === 'function') ? getTSText(GM.turn) : '';
   if (Array.isArray(GM.qijuHistory)) {
@@ -1218,7 +1258,9 @@ function sendLetter() {
   if (!content) { toast('请写下信函内容'); return; }
   var _replyTo = _opt ? _opt.replyingTo : GM._ltReplyingTo;
   var original = _replyTo && (GM.letters||[]).find(function(l){ return l && l.id === _replyTo; });
-  if (_replyTo && (!original || !original._npcInitiated || original._playerReplied ||
+  var _replyableOrig = original && (!!original._npcInitiated || original._courierMode === 'authentic' || !!original._courierPhase);
+  if (_replyTo && (!_replyableOrig || original._playerReplied || original._repliedByLetterId || original._replyLetterId ||
+      (original.status !== 'returned' && original.status !== 'delivered') ||
       _ltPlayerRoute(GM).readable(original) !== 'in' || !_ltCanReplyToOriginal(original))) { toast('此函已不可回复'); return; }
   var originalPlanLetter = original && original.npcPlanId && original;
   if(originalPlanLetter && typeof TM!=='undefined' && TM.NPC && TM.NPC.ActionLedger) {
@@ -1236,8 +1278,9 @@ function sendLetter() {
   var cipher = _opt ? (_opt.cipher || 'none') : (_$('letter-cipher') ? _$('letter-cipher').value : 'none');
   var sendMode = _opt ? (_opt.sendMode || 'normal') : (_$('letter-sendmode') ? _$('letter-sendmode').value : 'normal');
 
-  // 确定收信人列表
+  // 确定收信人列表（可选 targetIds 与 targets 对齐，同名人物优先按稳定 ID 认人）
   var targets = [];
+  var targetIds = (_opt && Array.isArray(_opt.targetIds)) ? _opt.targetIds.slice() : null;
   if (_opt) {
     targets = Array.isArray(_opt.targets) ? _opt.targets.slice() : [];
   } else if (GM._ltMultiMode && GM._ltMultiTargets && GM._ltMultiTargets.length > 0) {
@@ -1246,15 +1289,27 @@ function sendLetter() {
     targets = [GM._pendingLetterTo];
   }
   if (targets.length === 0) { toast('请先选择收信人'); return; }
+  var targetEntries = targets.map(function(tn, idx) {
+    var tid = targetIds && targetIds[idx] != null ? String(targetIds[idx]).trim() : '';
+    if (!tid && !_opt && !GM._ltMultiMode && GM._pendingLetterToId && GM._pendingLetterTo === tn) {
+      tid = String(GM._pendingLetterToId).trim();
+    }
+    if (!tid && original && original.fromId && original.from === tn) tid = String(original.fromId).trim();
+    return { name: tn, id: tid };
+  });
   // 自检·剔除自己 + 与玩家同地者（宜召对）；玩家不在京时，在京的臣子正该写信
   try {
     var _selfCh2 = (typeof TM !== 'undefined' && TM.Player && typeof TM.Player.getCharacter === 'function') ? TM.Player.getCharacter(GM) : null;
+    var _selfId2 = _selfCh2 && _selfCh2.id != null ? String(_selfCh2.id).trim() : '';
     var _selfNm2 = (_selfCh2 && _selfCh2.name) || (typeof getRuntimePlayerInfo === 'function' && getRuntimePlayerInfo().characterName) || (P.playerInfo && P.playerInfo.characterName) || '';
     var _capSelf = _ltHerePlace();
     var _drop = [];
-    targets = targets.filter(function(tn) {
-      if (_selfNm2 && tn === _selfNm2) { _drop.push(tn + '(自己)'); return false; }
-      var _ch = (typeof findCharByName === 'function') ? findCharByName(tn) : null;
+    targetEntries = targetEntries.filter(function(entry) {
+      var tn = entry.name;
+      if ((_selfId2 && entry.id && entry.id === _selfId2) || (!entry.id && _selfNm2 && tn === _selfNm2)) { _drop.push(tn + '(自己)'); return false; }
+      var _ch = entry.id
+        ? (GM.chars || []).find(function(c) { return c && String(c.id) === entry.id; })
+        : ((typeof findCharByName === 'function') ? findCharByName(tn) : null);
       if (_ch) {
         // 用 _isSameLocation·走规范化别名表（京师/紫禁城/顺天府=京城）·
         // 避免硬编码 /京/ 误伤 南京/京口/京广路 等含"京"字异地
@@ -1263,6 +1318,7 @@ function sendLetter() {
       }
       return true;
     });
+    targets = targetEntries.map(function(e) { return e.name; });
     if (_drop.length > 0) toast('已剔除：' + _drop.join('·') + '·宜面陈或召对');
     if (targets.length === 0) return;
   } catch(_){}
@@ -1310,9 +1366,18 @@ function sendLetter() {
   if (!sendMode || sendMode === 'normal') sendMode = 'multi_courier';
   var nowDay = (typeof getCurrentGameDay === 'function') ? getCurrentGameDay() : (GM.turn-1)*dpv;
 
-  targets.forEach(function(target) {
-    var ch = findCharByName(target);
-    if (original && original.fromId && original.from === target && (!ch || String(ch.id) !== String(original.fromId))) return;
+  var _authenticCourier = !!(typeof TM !== 'undefined' && TM.CourierLetters && typeof TM.CourierLetters.isAuthenticMode === 'function' && TM.CourierLetters.isAuthenticMode(GM, P, null));
+  var sentEntries = [];
+  var rejectedMismatch = 0;
+  targetEntries.forEach(function(entry) {
+    var target = entry.name;
+    var ch = entry.id
+      ? (GM.chars || []).find(function(c) { return c && String(c.id) === entry.id; })
+      : findCharByName(target);
+    if (original && original.fromId && original.from === target && (!ch || String(ch.id) !== String(original.fromId))) {
+      rejectedMismatch++;
+      return;
+    }
     var toLoc = ch ? (ch.location || capital) : capital;
     var days = calcLetterDays(capital, toLoc, urgency);
     // 密使模式速度更慢但更安全
@@ -1322,8 +1387,9 @@ function sendLetter() {
     var replyDays = days * 2 + 3;
     var replyTurns = Math.max(deliveryTurns + 1, Math.ceil(replyDays / dpv));
 
+    var newId = uid();
     var letter = {
-      id: uid(), from: '玩家', to: target,
+      id: newId, from: '玩家', to: target,
       fromLocation: capital, toLocation: toLoc,
       content: content, sentTurn: GM.turn,
       deliveryTurn: GM.turn + deliveryTurns,
@@ -1339,11 +1405,18 @@ function sendLetter() {
       _tokenUsed: tokenUsed, _agentName: agentName,
       _multiRecipients: multiCount > 0 ? multiCount : undefined,
       _replyingTo: _replyTo || undefined,
-      _replyExpected: true
+      _threadId: (original && (original._threadId || original.id)) || newId,
+      _courierMode: _authenticCourier ? 'authentic' : undefined,
+      _courierPhase: _formalBlocked ? 'blocked' : 'in_transit',
+      _replyExpected: !original
     };
 
-    // 如果是回复NPC来函，标记原函已回复
-    if (original && original.from === target) original._playerReplied = true;
+    // 如果是回复来函，标记原函已回复并挂接回函号
+    if (original && (original.from === target || (original.fromId && ch && String(original.fromId) === String(ch.id)))) {
+      original._playerReplied = true;
+      original._replyLetterId = newId;
+      original._courierPhase = 'reply_in_transit';
+    }
 
     // 征调令/密旨→自动注册诏令追踪
     if (letterType === 'military_order' || letterType === 'secret_decree' || letterType === 'formal_edict') {
@@ -1357,29 +1430,37 @@ function sendLetter() {
 
     if (!GM.letters) GM.letters = [];
     GM.letters.push(_ltAddressOutgoing(letter, ch));
+    sentEntries.push(entry);
   });
 
+  if (sentEntries.length === 0) {
+    toast(rejectedMismatch > 0 ? '⚠ 收信人身份与原寄件人不符，信函未发出' : '⚠ 未匹配到有效收信人，信函未发出');
+    return;
+  }
+
+  var sentNames = sentEntries.map(function(e) { return e.name; });
   if (typeof TM !== 'undefined' && TM.Player && typeof TM.Player.recordActionMemory === 'function') {
     TM.Player.recordActionMemory(GM, {
       type: 'letter',
       emotion: '平',
       importance: 6,
-      related: targets.length === 1 ? targets[0] : '',
-      participants: targets,
-      event: '致书' + targets.join('、') + '（' + typeLabel + '）：' + content.slice(0, 80)
+      related: sentNames.length === 1 ? sentNames[0] : '',
+      participants: sentNames,
+      event: '致书' + sentNames.join('、') + '（' + typeLabel + '）：' + content.slice(0, 80)
     });
   }
 
   if (GM.qijuHistory) {
-    var _targetNames = targets.join('、');
+    var _targetNames = sentNames.join('、');
     if (typeof TM !== 'undefined' && TM.Qiju) TM.Qiju.recordEntry({ turn: GM.turn, date: sentDate, content: '【鸿雁传书】遣' + (urgLabels[urgency]||'驿递') + '致' + _targetNames + '（' + typeLabel + (cipher !== 'none' ? '·' + (LETTER_CIPHERS[cipher]||{}).label : '') + '）。' });
   }
 
   if (textarea) textarea.value = '';
   GM._ltReplyingTo = undefined;
+  GM._pendingLetterToId = ''; // arch-ok letter composer clears consumed target ID after send
   GM._ltMultiMode = false;
   GM._ltMultiTargets = [];
-  toast(targets.length > 1 ? '已群发' + targets.length + '函' : '信函已发出（' + (urgLabels[urgency]||'驿递') + '）');
+  toast(sentNames.length > 1 ? '已群发' + sentNames.length + '函' : '信函已发出（' + (urgLabels[urgency]||'驿递') + '）');
   // 卡死修·防线：信已发出落账·渲染若炸不得把发送观感拖成「点了卡死」——面板下次打开自愈
   try { renderLetterPanel(); } catch (_eRp) { try { console.warn('[鸿雁] 发送后面板渲染异常(信已发出):', _eRp); } catch (_) {} }
 }
@@ -1398,6 +1479,86 @@ function _ltFindPrimeMinister() {
     }
   }
   return null;
+}
+
+/** 结算旧版 replying / intercepted_forging 到达（保留空正文回退、核实伪信与虎符校验） */
+function _ltSettleLegacyReplyArrival(l, nowDay, route, world) {
+  var g = world || GM;
+  if (!g || !l) return false;
+  var dpv = typeof _getDaysPerTurn === 'function' ? _getDaysPerTurn() : 30;
+  var arrDay = typeof l._deliveryDay === 'number'
+    ? l._deliveryDay
+    : (typeof l.deliveryTurn === 'number' ? (l.deliveryTurn - 1) * dpv : Infinity);
+  var replyArrDay = typeof l._replyDay === 'number'
+    ? l._replyDay
+    : (typeof l.replyTurn === 'number' ? (l.replyTurn - 1) * dpv : arrDay + Math.max(7, dpv));
+  if (nowDay < replyArrDay) return false;
+  if (!g._courierStatus) g._courierStatus = {}; // arch-ok legacy letter arrival status cache
+  var r = route || _ltPlayerRoute(g);
+  var resolveNpc = function(letter) {
+    if (letter.toId != null && String(letter.toId).trim()) {
+      return (g.chars || []).find(function(c) { return c && String(c.id) === String(letter.toId).trim(); }) || null;
+    }
+    return (g.chars || []).find(function(c) { return c && c.name === letter.to; }) || null;
+  };
+  if (l.status === 'replying') {
+    l.status = 'returned';
+    var _replyNpc = resolveNpc(l);
+    var _dem = _replyNpc ? (_replyNpc.loyalty > 80 ? '恭敬拜读' : _replyNpc.loyalty < 30 ? '面色凝重' : _replyNpc.stress > 70 ? '神色疲惫' : '速具回书') : '已收函';
+    g._courierStatus[l.id] = '信使回报：' + (l.to||'') + _dem + '。';
+    if (!l.reply || !String(l.reply).trim()) {
+      var _toneTxt = '臣' + (l.to||'') + '叩首拜读圣函。';
+      if (_replyNpc) {
+        var _favorR = 0;
+        try { if (_replyNpc._impressions && _replyNpc._impressions['玩家']) _favorR = _replyNpc._impressions['玩家'].favor || 0; } catch(_){}
+        if ((_replyNpc.loyalty||50) >= 75 && _favorR >= 0) {
+          _toneTxt = '臣' + _replyNpc.name + '谨奉圣函·披沥肝胆·当尽心承命。容臣详察具复·必不负圣意。';
+        } else if ((_replyNpc.loyalty||50) < 35 || _favorR <= -10) {
+          _toneTxt = '臣' + _replyNpc.name + '已得圣函·容臣三思后再行回奏。圣意所指·臣自当揣度·然事有缓急·不敢轻断。';
+        } else if ((_replyNpc.stress||0) > 70) {
+          _toneTxt = '臣' + _replyNpc.name + '俯读圣函·近日忧劳形于心·容臣定神后详禀。';
+        } else {
+          _toneTxt = '臣' + _replyNpc.name + '拜领圣函·谨当详察·不日具复。';
+        }
+      }
+      l.reply = _toneTxt;
+      l._fallbackReply = true;
+    }
+    if (l._verifyTarget) {
+      var _orig = (g.letters||[]).find(function(x){ return x && x.id === l._verifyTarget; });
+      if (_orig && _orig._isForged) {
+        l.reply = '臣' + l.to + '惶恐顿首——臣从未收到前日来函，更未曾回书！此前所谓回信必是伪造！请陛下明察！';
+        _orig._forgedRevealed = true;
+        if (typeof addEB === 'function') addEB('传书', '⚠ ' + l.to + '证实前函回信系伪造！');
+      }
+    }
+    var _needsTally = (LETTER_TYPES[l.letterType]||{}).needsToken === 'tally';
+    if (_needsTally && l.letterType === 'military_order' && l._tokenUsed !== 'tally') {
+      if (_replyNpc && (_replyNpc.loyalty||50) < 60) {
+        l.reply = (l.reply||'') + '\n（按：' + l.to + '以未见虎符为由，暂未奉行征调。）';
+      }
+    }
+    var replyDate = (typeof getTSText === 'function') ? getTSText(g.turn) : '';
+    if (r(l) === 'out' && typeof addEB === 'function') addEB('传书', l.to + '的回信已到达');
+    if (r(l) === 'out' && typeof TM !== 'undefined' && TM.Qiju) TM.Qiju.recordEntry({ turn: g.turn, date: replyDate, content: '【鸿雁传书】' + l.to + '回函到达。' });
+    return true;
+  }
+  if (l.status === 'intercepted_forging') {
+    l.status = 'returned';
+    l._isForged = true;
+    l.reply = '臣谨奉诏。诸事安好，请陛下放心。臣当继续勉力。';
+    g._courierStatus[l.id] = '信使回报：' + (l.to||'') + '已收函。';
+    if (l._replyingTo && typeof TM !== 'undefined' && TM.CourierLetters && typeof TM.CourierLetters.syncParentOnReplyStopped === 'function') {
+      TM.CourierLetters.syncParentOnReplyStopped(g, l, nowDay, 'intercepted');
+    }
+    var _fd = (typeof getTSText === 'function') ? getTSText(g.turn) : '';
+    if (r(l) === 'out' && typeof addEB === 'function') addEB('传书', l.to + '的回信已到达');
+    if (r(l) === 'out' && typeof TM !== 'undefined' && TM.Qiju) TM.Qiju.recordEntry({ turn: g.turn, date: _fd, content: '【鸿雁传书】' + l.to + '回函到达。' });
+    if (!g._interceptedIntel) g._interceptedIntel = []; // arch-ok legacy forged letter intel log
+    g._interceptedIntel.push({ turn: g.turn, interceptor: l.interceptedBy||'敌方', from: '伪造', to: '皇帝', content: '敌方已伪造' + l.to + '的回信欺骗玩家', urgency: 'forged' });
+    return true;
+  }
+  return false;
 }
 
 /** 每回合结算信件传递+角色赶路 (注册到SettlementPipeline)
@@ -1446,7 +1607,10 @@ function _settleLettersAndTravel() {
       l.deliveryTurn = GM.turn; // 同步保留兼容字段
       if (typeof addEB === 'function') addEB('传书', '逾期信件自愈：致' + (l.to||l.from) + '的信件强制送达（驿递晚到）');
     }
-    if (l.status === 'intercepted' && nowDay > _arr + 60) {
+    // 真实驿递与回函途程遇劫为明确终态（可通过重发改道处理），绝不由旧版 60 日兜底伪造成「辗转送达/已回」
+    var _isAuthIntercept = !!(l._courierMode === 'authentic' || l._replyingTo ||
+      (typeof TM !== 'undefined' && TM.CourierLetters && typeof TM.CourierLetters.isAuthenticMode === 'function' && TM.CourierLetters.isAuthenticMode(GM, P, l)));
+    if (l.status === 'intercepted' && !_isAuthIntercept && nowDay > _arr + 60) {
       l._autoHealed = true;
       l.status = 'returned';
       if (!l.reply) l.reply = '（信使遗失多日·辗转送达·原文已部分残缺）';
@@ -1466,6 +1630,10 @@ function _settleLettersAndTravel() {
       l._recallResolved = true;
       if (Math.random() < (l._recallChance||0.5)) {
         l.status = 'recalled';
+        l._courierPhase = 'recalled';
+        if (typeof TM !== 'undefined' && TM.CourierLetters && typeof TM.CourierLetters.syncParentOnReplyStopped === 'function') {
+          TM.CourierLetters.syncParentOnReplyStopped(GM, l, nowDay, 'recalled');
+        }
         if (typeof addEB === 'function') addEB('传书', '致' + l.to + '的信使已追回');
         toast('信使已追回——致' + l.to + '的函未送达');
       } else {
@@ -1479,12 +1647,21 @@ function _settleLettersAndTravel() {
     if (l.status === 'blocked') return; // 被中书阻挠
     if (l.status === 'recalled') return;
     if (l.status === 'traveling' && nowDay >= _ltArrivalDay(l)) {
+      // 真实驿递状态机（启用时钟/裁判线/authentic 信件）：真送达、绝不替收件人编回信
+      if (typeof TM !== 'undefined' && TM.CourierLetters && typeof TM.CourierLetters.deliverLetter === 'function' &&
+          TM.CourierLetters.isAuthenticMode(GM, P, l)) {
+        TM.CourierLetters.deliverLetter(GM, l, { nowDay: nowDay, route: route, P: P, hostileFacs: _hostileFacs });
+        return;
+      }
       // 截获判定
       if (_canIntercept && !l._interceptChecked) {
         l._interceptChecked = true;
         var _rate = _ltCalcInterceptRate(l, _hostileFacs);
         if (Math.random() < _rate) {
           _ltDoIntercept(l, _hostileFacs);
+          if (l._replyingTo && (l.status === 'intercepted' || l.status === 'intercepted_forging') && typeof TM !== 'undefined' && TM.CourierLetters && typeof TM.CourierLetters.syncParentOnReplyStopped === 'function') {
+            TM.CourierLetters.syncParentOnReplyStopped(GM, l, nowDay, 'intercepted');
+          }
           return;
         }
       }
@@ -1498,12 +1675,13 @@ function _settleLettersAndTravel() {
       }
       l.status = 'delivered';
       if (route(l) && typeof addEB === 'function') addEB('传书', '致' + (l.to||l.from) + '的信已送达' + (l.toLocation||''));
+      var _rcvCh = !l._npcInitiated && l.to ? _ltRecipient(l) : null;
       // 收信者记忆（玩家→NPC 的信件，无论是否回信都记入记忆）
-      if (!l._npcInitiated && l.to) {
+      if (!l._npcInitiated && l.to && !l._receiptRecorded) {
         try {
           if (typeof NpcMemorySystem !== 'undefined' && NpcMemorySystem.remember) {
-            var _rcvCh = _ltRecipient(l);
             if (_rcvCh && _rcvCh.alive !== false) {
+              l._receiptRecorded = true;
               var _typeLabel = (typeof LETTER_TYPES !== 'undefined' && LETTER_TYPES[l.letterType]) ? LETTER_TYPES[l.letterType].label : '来函';
               var _urgLabel = l.urgency === 'extreme' ? '八百里加急' : l.urgency === 'urgent' ? '加急' : '驿递';
               var _subj = l.subjectLine ? ('《' + String(l.subjectLine).slice(0,20) + '》') : '';
@@ -1531,63 +1709,11 @@ function _settleLettersAndTravel() {
           }
         } catch(_memE) {}
       }
-      if (!l._npcInitiated) _generateLetterReply(l);
+      // 有明确 toId 但收件人亡故或查无此人时，绝不伪造回信
+      if (!l._npcInitiated && (!l.toId || (_rcvCh && _rcvCh.alive !== false))) _generateLetterReply(l);
     }
-    if (l.status === 'replying' && nowDay >= _ltReplyArrivalDay(l)) {
-      l.status = 'returned';
-      var _replyNpc = _ltRecipient(l);
-      var _dem = _replyNpc ? (_replyNpc.loyalty > 80 ? '恭敬拜读' : _replyNpc.loyalty < 30 ? '面色凝重' : _replyNpc.stress > 70 ? '神色疲惫' : '速具回书') : '已收函';
-      GM._courierStatus[l.id] = '信使回报：' + (l.to||'') + _dem + '。';
-      // 兜底：AI 异步未返回时·按 NPC 性格态度合成简短回信·避免空白回信
-      if (!l.reply || !String(l.reply).trim()) {
-        var _toneTxt = '臣' + (l.to||'') + '叩首拜读圣函。';
-        if (_replyNpc) {
-          var _favorR = 0;
-          try { if (_replyNpc._impressions && _replyNpc._impressions['玩家']) _favorR = _replyNpc._impressions['玩家'].favor || 0; } catch(_){}
-          if ((_replyNpc.loyalty||50) >= 75 && _favorR >= 0) {
-            _toneTxt = '臣' + _replyNpc.name + '谨奉圣函·披沥肝胆·当尽心承命。容臣详察具复·必不负圣意。';
-          } else if ((_replyNpc.loyalty||50) < 35 || _favorR <= -10) {
-            _toneTxt = '臣' + _replyNpc.name + '已得圣函·容臣三思后再行回奏。圣意所指·臣自当揣度·然事有缓急·不敢轻断。';
-          } else if ((_replyNpc.stress||0) > 70) {
-            _toneTxt = '臣' + _replyNpc.name + '俯读圣函·近日忧劳形于心·容臣定神后详禀。';
-          } else {
-            _toneTxt = '臣' + _replyNpc.name + '拜领圣函·谨当详察·不日具复。';
-          }
-        }
-        l.reply = _toneTxt;
-        l._fallbackReply = true;
-      }
-      // 核实信处理
-      if (l._verifyTarget) {
-        var _orig = (GM.letters||[]).find(function(x){ return x.id === l._verifyTarget; });
-        if (_orig && _orig._isForged) {
-          l.reply = '臣' + l.to + '惶恐顿首——臣从未收到前日来函，更未曾回书！此前所谓回信必是伪造！请陛下明察！';
-          _orig._forgedRevealed = true;
-          if (typeof addEB === 'function') addEB('传书', '⚠ ' + l.to + '证实前函回信系伪造！');
-        }
-      }
-      // 征调令未附信物→NPC可能不从
-      // 改以信件类型派生"是否需要虎符"·而非依赖 _tokenUsed（后者已改为"实际附带"语义）
-      var _needsTally = (LETTER_TYPES[l.letterType]||{}).needsToken === 'tally';
-      if (_needsTally && l.letterType === 'military_order' && l._tokenUsed !== 'tally') {
-        if (_replyNpc && (_replyNpc.loyalty||50) < 60) {
-          l.reply = (l.reply||'') + '\n（按：' + l.to + '以未见虎符为由，暂未奉行征调。）';
-        }
-      }
-      var replyDate = (typeof getTSText === 'function') ? getTSText(GM.turn) : '';
-      if (route(l) === 'out' && typeof addEB === 'function') addEB('传书', l.to + '的回信已到达');
-      if (route(l) === 'out' && typeof TM !== 'undefined' && TM.Qiju) TM.Qiju.recordEntry({ turn: GM.turn, date: replyDate, content: '【鸿雁传书】' + l.to + '回函到达。' });
-    }
-    // 伪造回信
-    if (l.status === 'intercepted_forging' && nowDay >= _ltReplyArrivalDay(l)) {
-      l.status = 'returned'; l._isForged = true;
-      l.reply = '臣谨奉诏。诸事安好，请陛下放心。臣当继续勉力。';
-      GM._courierStatus[l.id] = '信使回报：' + (l.to||'') + '已收函。';
-      var _fd = (typeof getTSText === 'function') ? getTSText(GM.turn) : '';
-      if (route(l) === 'out' && typeof addEB === 'function') addEB('传书', l.to + '的回信已到达');
-      if (route(l) === 'out' && typeof TM !== 'undefined' && TM.Qiju) TM.Qiju.recordEntry({ turn: GM.turn, date: _fd, content: '【鸿雁传书】' + l.to + '回函到达。' });
-      if (!GM._interceptedIntel) GM._interceptedIntel = [];
-      GM._interceptedIntel.push({ turn: GM.turn, interceptor: l.interceptedBy||'敌方', from: '伪造', to: '皇帝', content: '敌方已伪造' + l.to + '的回信欺骗玩家', urgency: 'forged' });
+    if (l.status === 'replying' || l.status === 'intercepted_forging') {
+      _ltSettleLegacyReplyArrival(l, nowDay, route, GM);
     }
   });
 
@@ -1692,7 +1818,16 @@ function _settleLettersAndTravel() {
   // 把 NPC 来函卡死在 delivered 上·导致整条到达流水线静默断掉）
   var _npcArrived = 0;
   (GM.letters||[]).forEach(function(l) {
-    if (l && l._npcInitiated && (l.status === 'traveling' || l.status === 'delivered') && nowDay >= _ltArrivalDay(l) && route(l) === 'in') {
+    if (l && l._npcInitiated && !l._arrivalAnnounced && l._deliveryOutcome !== 'recipient_unavailable' &&
+        (l.status === 'traveling' || l.status === 'delivered') && nowDay >= _ltArrivalDay(l) && route(l) === 'in') {
+      if (typeof TM !== 'undefined' && TM.CourierLetters && typeof TM.CourierLetters.deliverLetter === 'function' &&
+          TM.CourierLetters.isAuthenticMode(GM, P, l)) {
+        if (l.status === 'traveling') {
+          var _dr = TM.CourierLetters.deliverLetter(GM, l, { nowDay: nowDay, route: route, P: P, hostileFacs: _hostileFacs });
+          if (_dr && _dr.playerArrival) _npcArrived++;
+        }
+        return;
+      }
       l.status = 'returned';
       _npcArrived++;
       var ad = (typeof getTSText === 'function') ? getTSText(GM.turn) : '';
@@ -1748,6 +1883,19 @@ function _settleLettersAndTravel() {
       if (typeof TM !== 'undefined' && TM.Qiju) TM.Qiju.recordEntry({ turn: GM.turn, date: ad, content: '【驿递奏疏】收到' + mem.from + '自' + (mem._remoteFrom||'远方') + '所上奏疏。' });
     });
     if (_arrivedMems.length > 0 && typeof renderMemorials === 'function') renderMemorials();
+  }
+
+  // 5b. 真实驿递模式（传统回合制或独立结算入口）：非阻塞触发已送达 NPC 的独立酌覆，避免只投递不回信
+  if (typeof TM !== 'undefined' && TM.CourierLetters && typeof TM.CourierLetters.kickPendingNpcDecisions === 'function') {
+    var _courierWorldRef = GM;
+    var _courierLoadGen = (typeof window !== 'undefined' && window._tmLoadGen) || 0;
+    TM.CourierLetters.kickPendingNpcDecisions(GM, nowDay, {
+      P: typeof P !== 'undefined' ? P : undefined,
+      worldCheck: function() {
+        return (typeof GM !== 'undefined' && GM === _courierWorldRef) &&
+          (((typeof window !== 'undefined' && window._tmLoadGen) || 0) === _courierLoadGen);
+      }
+    });
   }
 
   // 6. 角色赶路统一交 advanceCharTravelByDays 处理
@@ -2002,8 +2150,8 @@ function _ltDoIntercept(l, hostileFacs) {
   // ── 反应链 2：UI 状态条立即显示截获方（不再只说"失踪"）──
   GM._courierStatus[l.id] = '⚠ 信使于 ' + _int + ' 控制区遇袭·去向不明';
 
-  // ── 反应链 3：伪造回信·让玩家可能上当（已有机制·维持）──
-  if (!l._npcInitiated) {
+  // ── 反应链 3：伪造回信·让玩家可能上当（仅传统去函适用；真实驿递与回函途程不伪造假回信占位）──
+  if (!l._npcInitiated && !l._replyingTo && l._courierMode !== 'authentic') {
     var _iFac = (GM.facs||[]).find(function(f){ return f.name === _int; });
     if (_iFac && Math.random() < 0.3) {
       l._forgedReply = true; l.status = 'intercepted_forging'; l.replyTurn = GM.turn + 1;

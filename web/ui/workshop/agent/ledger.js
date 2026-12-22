@@ -8,6 +8,7 @@ import { drawChapters } from './items.js';
 import { linkBtn } from './values.js';
 import { whoLine, againTip } from './landed.js';
 import { icon } from './icons.js';
+import { yin } from './seals.js';
 
 const msg = (err) => String((err && err.message) || err || '未知错误');
 const nameOf = (row) => String(row.title || row.request || '').replace(/^国师：/, '');
@@ -124,7 +125,7 @@ export function createLedger(o) {
   }
   function rowEl(e, all) {
     const c = e.counts || {}, d = new Date(e.ts), who = (e.names || []).filter((n) => n.name).map((n) => ({ op: n.op, name: n.name, run: goer(n.to, n.name) }));
-    return h('li' + (e.undone ? '.undone' : ''), h('b', { title: e.request || null }, e.request || nameOf(e) || '国师改动'), action(e, all),
+    return h('li' + (e.undone ? '.undone' : ''), e.undone ? yin('撤', { paste: 'hui' }) : yin('落'), h('b', { title: e.request || null }, e.request || nameOf(e) || '国师改动'), action(e, all),
       h('small', [pad(d.getHours()) + ':' + pad(d.getMinutes()), ...gistOf(e)].map((x) => x.replace(/ /g, '\u00a0')).join(' · ')), whoLine(who, (c.add || 0) + (c.chg || 0) + (c.rm || 0)), details(e, all));
   }
   async function refresh() {

@@ -46,9 +46,11 @@ const { installFakeDom, importClosure } = require('./lib/workshop-fake-dom.js');
     const status = shown.find((e) => e.className.includes('ag-status'));
     check(input && status, '眼前这一席有笺、有状态行');
 
+    const go = shown.find((e) => e.className.includes('ag-go')), empty = go.dataset.yin;
     a.say('给主角一方补两位文臣');   // 掩卷前那一席留下的钮
     check(input.value === '给主角一方补两位文臣', '记事里留下的钮把话写在眼前的笺上（笺上：' + JSON.stringify(input.value) + '）');
     check(status.textContent.includes('话拟在笺上了'), '提示落在眼前这一席的状态行（状态行：' + JSON.stringify(status.textContent) + '）');
+    check(empty.startsWith('呈') && go.dataset.yin.startsWith('呈') && go.dataset.yin !== empty, '「呈」印看得出笺上有没有字：空着一方，有字换一方（' + empty + ' → ' + go.dataset.yin + '）');
 
     const fold = shown.find((e) => e.tagName === 'BUTTON' && e.textContent === '收');
     check(fold, '席头有「收」');

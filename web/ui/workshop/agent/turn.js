@@ -2,6 +2,7 @@
 // 跑着的时候步子摊开、正写的字跟着走；停了就把步子折成一行（做了几步、用了多久），把地方让给结果，要看再展开。
 import { h, replaceChildren as put } from '../../core/dom.js';
 import { icon } from './icons.js';
+import { yin } from './seals.js';
 import { stepLabel, stepKind, tallyOf, SILENT, isAside, prose } from './steps.js';
 import { createReader, writingOf } from './writing.js';
 
@@ -31,7 +32,7 @@ export function createTurn(label, { scene, moved }) {
   const live = h('div.ag-live');
   const pend = h('div.ag-pend', { hidden: true });
   const res = h('div.ag-res');
-  const el = h('article.ag-t', h('header', h('b', '国师'), h('small', label), h('time', hm(new Date(began)))), todo, trail, live, pend, res);
+  const el = h('article.ag-t', { 'aria-label': '国师：' + label }, h('header', yin('师'), h('b', label), h('time', hm(new Date(began)))), todo, trail, live, pend, res);
 
   // ---------- 步子 ----------
   function paintMore() {

@@ -10,19 +10,20 @@ export const kTok = (n) => (n >= 1000 ? Math.round(n / 1000) + 'k' : String(n ||
 export const sizeOf = (n) => (n >= 10000 ? Math.round(n / 1000) / 10 + ' 万字' : n + ' 字');
 const note = (...kids) => h('p.ag-pnote', kids);
 
-// 用量：总数随服务商回报的走；三样各占多少是照字数估的，只看比例
+// 用量：一轴手卷，写到哪了（卷长是这个模型装得下的量）。总数随服务商回报的走；三样各占多少是照字数估的，只看比例
 function gauge(st) {
   const m = st.ctx && ctxMeter(st.ctx.used, st.ctx.budget), p = st.ctxParts;
   if (!m) return note('还没跑过：国师答过一回，这里就有这段对话的用量。');
   const parts = p ? [['系统提示', p.system, 'sys'], ['工具说明', p.tools, 'tool'], ['对话', p.conversation, 'conv']].filter((x) => x[1] > 0) : [];
   const sum = parts.reduce((a, x) => a + x[1], 0) || 1;
   const pct = (n) => { const v = n * 100 / sum; return v < 1 ? '<1%' : Math.round(v) + '%'; };
+  const full = m.pct != null ? m.pct : 100;   // 卷长不明：只看三样的比例
   const u = st.usage, sp = st.speed;
   const tally = [u && (u.input || u.output) ? ['累计送去', '约 ' + kTok(u.input)] : null, u && u.output ? ['回来', '约 ' + kTok(u.output)] : null,
     u && u.cache != null ? ['缓存命中', Math.round(u.cache * 100) + '%'] : null, sp ? ['生成', '每秒约 ' + sp.tps.toFixed(1)] : null].filter(Boolean);
   return h('section.ag-cx', h('div.ag-cxsum', h('b', '约 ' + m.text + ' token'), m.pct != null ? h('small', '占上下文 ' + m.label) : null),
     parts.length ? h('div.ag-cxbar', { role: 'img', 'aria-label': parts.map((x) => x[0] + pct(x[1])).join('、') },
-      parts.map((x) => h('i.' + x[2], { style: { width: (x[1] * 100 / sum).toFixed(2) + '%' }, title: x[0] + '：估约 ' + kTok(x[1]) + ' token' }))) : null,
+      parts.map((x) => h('i.' + x[2], { style: { width: (x[1] * full / sum).toFixed(2) + '%' }, title: x[0] + '：估约 ' + kTok(x[1]) + ' token' }))) : null,
     parts.length ? h('ul.ag-cxkey', parts.map((x) => h('li', { title: '估约 ' + kTok(x[1]) + ' token' }, h('i.' + x[2]), x[0], h('small', pct(x[1]))))) : null,
     tally.length ? h('dl.ag-cxtally', tally.map(([k, v]) => h('div', h('dt', k), h('dd', v)))) : null,
     note((p && p.contextSource === 'api' ? '总数是服务商回报的，三样各占多少是估的。' : '都是估的。') + '快满时国师会把前情压成摘要。'));

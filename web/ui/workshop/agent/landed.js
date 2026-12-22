@@ -1,6 +1,7 @@
 // 国师席 · 折子定了之后：落了的收成一张短笺——落了几处、动了谁（点名翻过去），撤得回、也落得回；放弃的、作废的收成一行。折子都折在底下，要看再展开。
 import { h } from '../../core/dom.js';
 import { tiao } from '../../kit/index.js';
+import { yin, press } from './seals.js';
 
 const NAMES = 12;
 // 动了谁：点名翻过去；添的前头一枚＋，删的划去。who：[{ op, name, noun, run }]（run 缺：翻不过去）；total：共几样（只记了前头一截的）
@@ -18,15 +19,16 @@ export const shelved = (text, folio) => h('div.ag-shelved', h('span', text), fol
 // onback()：撤回；onagain()：落回 → { el, set({ undone, again }), quiet() }。again：眼下一步落得回几笔（0：落不回）；quiet：接着说别的了，「接下来」收掉
 export function landedCard({ n, extras = [], who = [], folio, next = [], onback, onagain }) {
   let gone = false, some = 0;
-  const head = h('b'), act = h('button.ag-link.ag-back', { type: 'button', onclick: () => (gone ? onagain() : onback()) });
+  const seal = yin('落', { cls: '.stamp' }), head = h('b'), act = h('button.ag-link.ag-back', { type: 'button', onclick: () => (gone ? onagain() : onback()) });
   tiao(act, () => ({ text: gone ? againTip(some) : '这一笔整个退回去；落得回来' }));
   const more = next.length ? h('div.ag-next', h('small', '接下来'), next.map((x) => h('button', { type: 'button', title: x.tip || null, onclick: () => x.run() }, x.label))) : null;
-  const el = h('section.ag-landed', h('header', head, act), whoLine(who),
+  const el = h('section.ag-landed', h('header', seal, head, act), whoLine(who),
     extras.length ? h('p.ag-extra', extras) : null, folio ? past('折子', folio) : null, more);
   function set({ undone, again }) {
     gone = undone;
     some = again;
     el.classList.toggle('undone', undone);
+    press(seal, undone ? '撤' : '落', { paste: undone ? 'hui' : 'zhu' });
     head.textContent = (undone ? '撤回了这 ' : '已落笔 ') + n + ' 处';
     act.textContent = undone ? '落回去' : '撤回';
     act.hidden = undone && !again;

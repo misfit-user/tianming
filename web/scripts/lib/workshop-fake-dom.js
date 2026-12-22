@@ -39,6 +39,7 @@ function installFakeDom() {
     }
     replaceChildren(...ns) { for (const c of this.childNodes) c.parentNode = null; this.childNodes = []; this.append(...ns); }
     remove() { Text.prototype.remove.call(this); }
+    insertBefore(n, at) { if (n.parentNode) n.remove(); this.childNodes.splice(at ? this.childNodes.indexOf(at) : this.childNodes.length, 0, n); n.parentNode = this; return n; }
     after(n) { const p = this.parentNode; if (!p) return; if (n.parentNode) n.remove(); p.childNodes.splice(p.childNodes.indexOf(this) + 1, 0, n); n.parentNode = p; }
     get nextSibling() { const p = this.parentNode; return (p && p.childNodes[p.childNodes.indexOf(this) + 1]) || null; }
     replaceWith(...ns) { const p = this.parentNode; if (!p) return; for (const n of ns) if (n.parentNode) n.remove(); p.childNodes.splice(p.childNodes.indexOf(this), 1, ...ns); for (const n of ns) n.parentNode = p; this.parentNode = null; }
@@ -46,6 +47,7 @@ function installFakeDom() {
     set open(v) { if (v) this.attrs.set('open', ''); else this.attrs.delete('open'); }
     get children() { return this.childNodes.filter((c) => c instanceof Element); }
     get childElementCount() { return this.children.length; }
+    get lastElementChild() { return this.children.pop() || null; }
     get textContent() { return this.childNodes.map((c) => c.textContent).join(''); }
     set textContent(t) { this.replaceChildren(String(t)); }
     get isConnected() { let x = this; while (x.parentNode) x = x.parentNode; return x === document.documentElement; }

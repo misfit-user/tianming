@@ -88,7 +88,7 @@ const BOOK = () => ({
     const went = [], asks = [];
     const { dock, doc, st, say } = await seatDock(load, model, BOOK(), { navigate: (to) => went.push(to), confirm: async (x) => { asks.push(x); return true; } });
     const note = () => all(st.log, (e) => e.has('ag-landed')).map((e) => (e.has('undone') ? '撤' : '落') + e.find((x) => x.tagName === 'B').textContent.replace(/\D/g, ''));
-    const book = async () => { await tick(20); return (await ledger.list('ws:' + doc.id, '冒烟卷')).mine.map((e) => (e.undone ? '撤' : '落') + e.total).reverse(); };
+    const book = async () => { await tick(20); return (await ledger.list('ws:' + doc.scenario.id, '冒烟卷')).mine.map((e) => (e.undone ? '撤' : '落') + e.total).reverse(); };
     const same = async (want, what) => { const a = note(), b = await book(); check(J(a) === J(want) && J(b) === J(want), what + '：短笺 ' + J(a) + '，改动账 ' + J(b)); };
     const c = (i) => doc.scenario.characters[i], status = () => dock.el.find((e) => e.has('ag-status')).textContent;
     model.play([[{ name: 'multiEdit', input: { edits: [{ path: 'characters.1.title', value: '尚书' }, { path: 'characters.2.loyalty', value: 90 }] } }], [{ name: 'finish', input: { status: 'completed', summary: '改好了。' } }]]);

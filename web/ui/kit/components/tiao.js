@@ -66,10 +66,10 @@ export function installTiao(root = document) {
   root.addEventListener('pointerover', (e) => {
     adoptTitle(e.target);
     const el = e.target.closest?.('[data-tiao],[data-tiao-title]') || findTiao(e.target);
-    if (!el || el === current) return;
+    if (!el || el === current) { if (current && !current.contains(e.target)) hide(); return; }   // 挂签条的那个撤了（不会再报移出），指针底下换了别的：收
     current = el;
     clearTimeout(showTimer);
-    showTimer = setTimeout(() => current === el && show(el, e.clientX, e.clientY), 380);
+    showTimer = setTimeout(() => current === el && el.isConnected && show(el, e.clientX, e.clientY), 380);
   });
   root.addEventListener('pointermove', (e) => { if (current && slip?.classList.contains('on')) place(e.clientX, e.clientY); });
   root.addEventListener('pointerout', (e) => { if (current && !current.contains(e.relatedTarget)) hide(); });

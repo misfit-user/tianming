@@ -1,8 +1,8 @@
-// 国师席 · 一轮话怎么摆：题头、任务单、步子（查看、动笔、国师的话、你的插话，依先后）、正写着的那一格、结果。
+// 国师席 · 一轮话怎么摆：题头、步子（办哪一件差事、查看、动笔、国师的话、你的插话，依先后）、正写着的那一格、结果。
 // 跑着的时候步子摊开、正写的字跟着走；停了就把步子折成一行（做了几步、用了多久），把地方让给结果，要看再展开。
 import { h, replaceChildren as put } from '../../core/dom.js';
-import { icon } from './icons.js';
 import { yin } from './seals.js';
+import { nameOf } from '../model/charges.js';
 import { stepLabel, stepKind, tallyOf, SILENT, isAside, prose } from './steps.js';
 import { createReader, writingOf } from './writing.js';
 
@@ -10,12 +10,13 @@ const STEPS_SHOWN = 8;      // 跑着时只留末尾这几步，前面的折着
 const SLOW = new Set(['webFetch', 'generateImage']);   // 办起来要等的几样：参数写完了还摆着，到有了结果为止
 const THINK_MAX = 40000;
 // 收尾被拦：按内核给的缘由说人话（原话留在悬停里）
-const FINISH_BLOCKED = { 'quality-gate-worse': '改动带来了新问题', 'unresolved-writes': '还有写入没成', 'todos-pending': '任务清单还没做完', 'steer-pending': '先看你插的话', 'invalid-completion-status': '收尾的写法不对' };
+const FINISH_BLOCKED = { 'quality-gate-worse': '改动带来了新问题', 'unresolved-writes': '还有写入没成', 'todos-pending': '差事单还没办完', 'steer-pending': '先看你插的话', 'invalid-completion-status': '收尾的写法不对' };
 const hm = (d) => String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
 export const spell = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? s + ' 秒' : Math.floor(s / 60) + ' 分' + (s % 60 ? ' ' + s % 60 + ' 秒' : ''); };
 
-// scene()：照哪一份稿子称呼（草稿，或工作本）；moved()：长高了，席上跟着滚
-export function createTurn(label, { scene, moved }) {
+// scene()：照哪一份稿子称呼（草稿，或工作本）；moved()：长高了，席上跟着滚；
+// charge(国师报的整张任务表) → { began, done }：对进差事单（charges.js），这一报里新开办、新办讫的几件
+export function createTurn(label, { scene, moved, charge }) {
   const began = Date.now();
   const kinds = [];                       // 各步是哪一样
   const readers = new Map();              // 一回调几样工具，各收各的参数
@@ -28,11 +29,10 @@ export function createTurn(label, { scene, moved }) {
   const more = h('button.ag-more', { type: 'button', hidden: true, onclick: () => { steps.classList.toggle('all'); paintMore(); } });
   const gist = h('span'), tally = h('small');
   const trail = h('details.ag-trail', { open: true, hidden: true }, h('summary', gist, tally), h('div', think, more, steps));
-  const todo = h('section.ag-todo', { hidden: true });
   const live = h('div.ag-live');
   const pend = h('div.ag-pend', { hidden: true });
   const res = h('div.ag-res');
-  const el = h('article.ag-t', { 'aria-label': '国师：' + label }, h('header', yin('师'), h('b', label), h('time', hm(new Date(began)))), todo, trail, live, pend, res);
+  const el = h('article.ag-t', { 'aria-label': '国师：' + label }, h('header', yin('师'), h('b', label), h('time', hm(new Date(began)))), trail, live, pend, res);
 
   // ---------- 步子 ----------
   function paintMore() {
@@ -43,15 +43,17 @@ export function createTurn(label, { scene, moved }) {
   // 折起来的那一行：做了几步、用了多久，各样几步。只在想、还没动的时候不摆（正想着的字在下面那一格里）
   function paintGist() {
     trail.hidden = !steps.childElementCount && (think.hidden || !done);
-    gist.textContent = [kinds.length ? (done ? '做了 ' : '第 ') + kinds.length + ' 步' : steps.childElementCount ? '国师的话' : '思索', done ? spell(Date.now() - began) : ''].filter(Boolean).join(' · ');
+    const over = [...heads.values()].filter((x) => x.classList.contains('done')).length;
+    gist.textContent = [kinds.length ? (done ? '做了 ' : '第 ') + kinds.length + ' 步' : steps.childElementCount ? '国师的话' : '思索', done && over ? '办讫 ' + over + ' 件' : '', done ? spell(Date.now() - began) : ''].filter(Boolean).join(' · ');
     tally.textContent = tally.title = tallyOf(kinds);
     paintMore();
   }
   let last = null;   // 末尾那一步：同一句接连出现（几次想收尾都被拦）只记一行，后面标次数
   function step(s) {
     if (now && now.name === s.name) quiet();
-    if (s.name === 'todoWrite') { paintTodo(s.input && s.input.todos); return; }
     const r = s.result || {}, bad = r.ok === false;
+    if (s.name === 'steer') { for (const el of unread.splice(0)) el.classList.add('seen'); return; }   // 插的话国师看到了
+    if (s.name === 'todoWrite') { if (!bad) charged(charge(s.input && s.input.todos)); return; }
     if (SILENT.has(s.name) || (s.name === 'finish' && !bad)) return;
     const kind = s.name === 'finish' ? 'check' : stepKind(s.name);
     let text;
@@ -70,13 +72,17 @@ export function createTurn(label, { scene, moved }) {
     moved();
   }
 
-  // ---------- 任务单 ----------
-  function paintTodo(list) {
-    const rows = (Array.isArray(list) ? list : []).filter((x) => x && x.content);
-    const n = rows.filter((x) => x.status === 'completed').length;
-    todo.hidden = !rows.length;
-    put(todo, h('h4', '任务单', h('small', n + ' / ' + rows.length), h('i', { '--at': rows.length ? n / rows.length : 0 })),
-      h('ul', rows.map((x) => h('li.' + (x.status === 'completed' ? 'done' : x.status === 'in_progress' ? 'now' : 'wait'), h('i', x.status === 'completed' ? icon('check') : null), h('span', x.content)))));
+  // ---------- 差事 ----------
+  // 开办一件，步子里起一行题头；办讫了盖上「讫」。没见它开办就办讫的，补一行；起了头一步没走就换了别件的，那行撤掉
+  const heads = new Map();
+  function charged({ began = [], done: over = [] }) {
+    const at = (x) => { if (!heads.has(x.id)) { const el = h('li.job', nameOf(x)); heads.set(x.id, el); steps.append(el); } return heads.get(x.id); };
+    for (const x of over) { const el = at(x); if (el.classList.contains('done')) continue; el.classList.add('done'); el.append(yin('讫', { cls: '.stamp' })); }
+    const idle = steps.lastElementChild;
+    if (began.length) for (const [id, el] of heads) if (el === idle && !el.classList.contains('done') && !began.some((x) => x.id === id)) { el.remove(); heads.delete(id); }
+    for (const x of began) at(x);
+    if (!began.length && !over.length) return;
+    paintGist();
     moved();
   }
 
@@ -128,21 +134,21 @@ export function createTurn(label, { scene, moved }) {
     paintGist();
     moved();
   }
-  function you(text) { steps.append(h('li.you', h('span', text))); paintGist(); }
+  const unread = [];   // 插了、国师还没看到的几句
+  function you(text) { const el = h('li.you', h('span', text)); unread.push(el); steps.append(el); paintGist(); }
 
   // ---------- 停了 ----------
-  // 步子折成一行，任务单收进去。step 之外国师最后说的话由席上看要不要摆出来（spoken）
+  // 步子折成一行。step 之外国师最后说的话由席上看要不要摆出来（spoken）
   function close() {
     if (done) return;
     done = true;
     think.open = !steps.childElementCount;   // 只想没做：展开就是想的那些
     quiet();
     steps.classList.add('all');
-    if (!todo.hidden) trail.children[1].append(todo);
     trail.open = false;
     paintGist();
   }
 
   // wait()：话交出去了，等着——模型头一个字没到之前也看得出没停
-  return { label, el, res, step, delta, say, you, close, wait: paintPend, spoken: () => spoken };
+  return { label, el, res, step, charged, delta, say, you, close, wait: paintPend, spoken: () => spoken };
 }

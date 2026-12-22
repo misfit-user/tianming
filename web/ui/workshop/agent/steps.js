@@ -100,7 +100,7 @@ export function stepLabel(step, sc) {
     case 'mapAssignOwner': return r.changes ? '改归属' + mapSteps(r, i) : '把「' + (i.region || i.regionId || '') + '」划归「' + (i.owner || i.faction || '') + '」';
     case 'renameRegion': return r.changes ? '改地名' + mapSteps(r, i) : '地名「' + (i.region || i.regionId || '') + '」改作「' + (i.name || i.newName || '') + '」';
     case 'webFetch': return '读网页 ' + site(i.url) + (r.title ? '「' + shortVal(r.title, 24) + '」' : '') + (r.ok === false && r.reason ? '：' + shortVal(r.reason, 40) : '');
-    case 'checkHistory': return '核对史实 ' + ((i.facts || []).length || '') + ' 条' + (r.lowConfidence ? '，' + r.lowConfidence + ' 条存疑' : '');
+    case 'checkHistory': return '核对史实' + ((i.facts || []).length ? ' ' + i.facts.length + ' 条' : '') + (r.lowConfidence ? '，' + r.lowConfidence + ' 条存疑' : '');
     case 'note': return '记一笔：' + shortVal(i.text, 60);
     case 'flagUncertain': return '标记待核 ' + fp(i.path) + (i.reason ? '：' + shortVal(i.reason, 40) : '');
     case 'recordConvention': return '想记下约定：' + shortVal(i.convention, 50);

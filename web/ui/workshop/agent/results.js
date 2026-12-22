@@ -52,11 +52,12 @@ export function remonCard(r, { send, fill }) {
 }
 
 // ---------- 计划 ----------
-// 一步一勾：勾去的不做。approve(勾去的那几步 [{ n, text }], 一共几步)
+// 一步一勾：勾去的不做。approve(留着的几步, 勾去的几步)，每步 { n, text }
 export function planCard(plan, { approve, drop }) {
   const steps = ((plan && plan.steps) || []).map((s) => (typeof s === 'string' ? s : (s && (s.text || s.step)) || JSON.stringify(s)));
   const ticks = steps.map(() => h('input', { type: 'checkbox', checked: true, onchange: () => sync() }));
-  const go = btn('', () => approve(steps.map((text, i) => ({ n: i + 1, text })).filter((_x, i) => !ticks[i].checked), steps.length), '.solid');
+  const picked = (on) => steps.map((text, i) => ({ n: i + 1, text })).filter((_x, i) => ticks[i].checked === on);
+  const go = btn('', () => approve(picked(true), picked(false)), '.solid');
   const sync = () => { const n = ticks.filter((t) => t.checked).length; go.textContent = '照此动手' + (n < steps.length ? ' · ' + n + ' 步' : ''); go.disabled = !n && steps.length > 0; };
   const foot = footOf(go, btn('不要了', drop, '', '这份计划作罢，稿子没动'));
   const el = card('.plan', '改动计划', steps.length + ' 步', plan && plan.summary ? h('div.ag-sum', prose(plan.summary)) : null,
@@ -67,13 +68,13 @@ export function planCard(plan, { approve, drop }) {
 
 // ---------- 审阅 ----------
 const RANK = { 高: 0, 中: 1, 低: 2 };
-// find(国师写的定位) → { label, go } | null；send(交给国师的话, 笺上显的话)
+// find(国师写的定位) → { label, go } | null；send(交给国师的话, 笺上显的话, { goals }（勾上的几条，一条一件差事）)
 export function reviewCard(rv, { find, send }) {
   const rows = ((rv && rv.findings) || []).filter((f) => f && (f.issue || f.suggestion)).sort((a, b) => (RANK[a.severity] ?? 3) - (RANK[b.severity] ?? 3));
   const ticks = rows.map((f) => h('input', { type: 'checkbox', checked: f.severity !== '低', onchange: () => sync() }));
   const go = btn('', () => {
     const list = rows.filter((_f, i) => ticks[i].checked);
-    send('照审阅里的这几条改：\n' + list.map((f, i) => (i + 1) + '. ' + (f.location ? f.location + '：' : '') + [f.issue, f.suggestion].filter(Boolean).join('　改法：')).join('\n'), '照审阅的 ' + list.length + ' 条改：\n' + list.slice(0, 4).map((f) => '· ' + clip(f.suggestion || f.issue, 36)).join('\n') + (list.length > 4 ? '\n……' : ''));
+    send('照审阅里的这几条改：\n' + list.map((f, i) => (i + 1) + '. ' + (f.location ? f.location + '：' : '') + [f.issue, f.suggestion].filter(Boolean).join('　改法：')).join('\n'), '照审阅的 ' + list.length + ' 条改：\n' + list.slice(0, 4).map((f) => '· ' + clip(f.suggestion || f.issue, 36)).join('\n') + (list.length > 4 ? '\n……' : ''), { goals: list.map((f) => f.suggestion || f.issue) });
   }, '.solid');
   const sync = () => { const n = ticks.filter((t) => t.checked).length; go.textContent = '照勾上的 ' + n + ' 条去改'; go.disabled = !n; };
   const tally = ['高', '中', '低'].map((k) => [k, rows.filter((f) => f.severity === k).length]).filter((x) => x[1]).map((x) => x[0] + ' ' + x[1]).join(' · ');

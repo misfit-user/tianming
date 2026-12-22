@@ -11,7 +11,6 @@
 import { h, replaceChildren as put } from '../../core/dom.js';
 import { sealButton } from '../../kit/index.js';
 import * as agent from '../../adapter/workshop-agent.js';
-import { env } from '../../adapter/workshop.js';
 import { relocate } from '../model/align.js';
 import { doubtOf } from '../model/folio.js';
 import { layOut, labelOf } from './mapwork.js';
@@ -24,6 +23,7 @@ import { PERMS, permOf, nextPerm, worldKindOf, admit, withAttachments, composeOp
 import { format } from '../model/path.js';
 import { stepLabel, WRITES, TOOL_CN, prose, readable, idNames } from './steps.js';
 import { icon } from './icons.js';
+import { modelState, connectPane } from './connect.js';
 
 const MODE_KEY = 'tm_ws_agent_mode';
 const DESTRUCTIVE_KEY = 'tm_ws_agent_destructive';
@@ -169,14 +169,12 @@ export async function createDock(shellApi) {
   }
   // 栏右：接的是哪个模型（没接时小图朱色、一点闪着；点开就地接上，接了的可换、可试连）
   function paintModel() {
-    if (!agent.loaded()) { modelTag.hidden = true; return; }
-    const s = agent.apiState();
-    let host = '';
-    try { host = s.url ? new URL(s.url).host : ''; } catch (_err) { host = ''; }
-    modelTag.hidden = false;
+    const s = modelState();
+    modelTag.hidden = !s.loaded;
+    if (!s.loaded) return;
     modelTag.classList.toggle('warn', !s.ready);
-    modelTag.setAttribute('aria-label', s.ready ? '对话模型：' + (s.model || '已接') : '未接模型');
-    modelTag.title = s.ready ? '对话模型：' + (s.model || '没写模型名') + (host ? ' · ' + host : '') + '（点开可换、可试连）' : '国师要连一个对话模型才能动手：点此接上';
+    modelTag.setAttribute('aria-label', s.label);
+    modelTag.title = s.tip;
   }
   // 席上换了一卷、重开了席：各处照现状重画
   function paintAll() {
@@ -460,44 +458,15 @@ export async function createDock(shellApi) {
         h('ul', skills.map((x) => item(x.name, SRC[x.source] + (x.pack ? ' · ' + x.pack : ''), x.whenToUse || x.description, x.body,
           x.source === 'mine' ? del('技能「' + x.name + '」', () => agent.removeSkill(x.name)) : null))))];
   }
-  // 模型：游戏页去典章设；开发页就地填。接了的可「试一下」（真发一次工具调用，看国师能不能用）
+  // 模型：接的是哪个、换一个、试一下（agent/connect.js）
   function modelPane() {
-    const cur = agent.apiState();
-    const res = h('p.ag-pnote', { hidden: true });
-    const test = h('button.ws-pb', { type: 'button', title: '发一次最小的调用：看能不能连上、模型能不能用工具', onclick: async () => {
-      test.disabled = true;
-      res.hidden = false;
-      res.className = 'ag-pnote';
-      put(res, h('i.ag-ink'), '试连中……');
-      let r;
-      try { r = await agent.testConnection(); } catch (err) { r = { ok: false, detail: msg(err) }; }
-      if (!res.isConnected) return;
-      test.disabled = false;
-      res.className = 'ag-pnote ' + (r.ok ? 'ok' : 'bad');
-      put(res, (r.ok ? '连上了：' : '没连上：') + (r.detail || ''));
-    } }, '试一下');
-    const out = [h('header', h('b', cur.ready ? '对话模型' : '还没接模型'), cur.ready ? h('small', clip(cur.model || '没写模型名', 30)) : null)];
-    if (env.kernel()) {
-      out.push(h('p.ag-pnote', '国师用游戏的主 API：在启幕「典章」里设好，国师就用同一个。'),
-        h('div.ag-acts', h('button.ws-pb.solid', { type: 'button', onclick: () => { closePop(); import('../../screens/settings.js').then((m) => m.openSettings({ tab: 'ai' })).catch((err) => setStatus('典章打不开：' + msg(err), 'warn')); } }, '去典章设置'),
-          cur.ready ? test : null), res);
-      return out;
-    }
-    const url = h('input.ws-in', { placeholder: '地址，如 https://api.example.com/v1', spellcheck: 'false' });
-    const key = h('input.ws-in', { placeholder: cur.ready ? 'Key（不改就留空）' : 'Key', type: 'password', spellcheck: 'false' });
-    const model = h('input.ws-in', { placeholder: '模型名', spellcheck: 'false' });
-    url.value = cur.url; model.value = cur.model;
-    out.push(h('p.ag-pnote', '开发页没有游戏内核：填一个 OpenAI 兼容（或 Anthropic、Gemini）的接口，存在本机。'),
-      h('div.ag-form', url, key, model),
-      h('div.ag-acts', h('button.ws-pb.solid', { type: 'button', onclick: () => {
-        const s = agent.saveDevApi({ url: url.value, key: key.value, model: model.value });
-        paintModel();
-        if (!s.ready) { setStatus('地址和 Key 都要填', 'warn'); return; }
-        closePop();
-        setStatus('接上了：' + (s.model || '模型') + (input.value.trim() ? '。再按 ↑ 呈上' : ''));
-        input.focus();
-      } }, '接上'), cur.ready ? test : null), res);
-    return out;
+    const pane = connectPane({ leave: () => closePop(), say: setStatus, saved: (s) => {
+      paintModel();
+      closePop();
+      setStatus('接上了：' + (s.model || '模型') + (input.value.trim() ? '。再按 ↑ 呈上' : ''));
+      input.focus();
+    } });
+    return [h('header', h('b', pane.title), pane.note ? h('small', clip(pane.note, 30)) : null), ...pane.nodes];
   }
   // ---------- 卷与对话流 ----------
   function attachLog() {

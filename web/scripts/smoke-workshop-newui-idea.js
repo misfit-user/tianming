@@ -4,7 +4,8 @@
 //   国师内核的体检（preflight）不挡，总览的开局要件「必」项齐、找得到主角；
 //   一方之主写进势力的首领；主角不是一方之主时，写了的首领另立一位，没写就空着，契约照样认；
 //   年号纪年「某某七年」起出的年号表，运行时的 getEraDisplay（tm-ai-infra.js 里那一段原样载入）在开局那天读成第七年；
-//   勾了要国师铺开的几样才拟交代，交代按勾的分步；表单上没填、填错的几样认得出，起不了稿。
+//   勾了要国师铺开的几样才拟交代，交代按勾的分步；表单上没填、填错的几样认得出，起不了稿；
+//   国师照卷面填回来的（写得不规整、越了界、整个不对的都有）只收认得出的几格；参数写到哪一半都读得，写全了与整份读的一样。
 // 立意起稿是 ES 模块：拷进临时目录（目录标成 ES 模块）再 import。
 'use strict';
 const fs = require('fs');
@@ -61,6 +62,7 @@ function runtimeEra(eraNames) {
       const e = I.parseEra(t);
       check(e && e.name === name && e.n === n, '年号纪年「' + t + '」读成 ' + name + ' 第 ' + n + ' 年（' + J(e) + '）');
     }
+    check(I.eraLabel(I.parseEra('至德二载')) === '至德二载' && I.parseEra('天宝十四载').n === 14, '纪年称「载」的照认，写回去还是「载」');
     check(I.parseEra('') === null && I.parseEra('天启').bad && I.parseEra('十年').bad && I.parseEra('天启七年九月').bad, '年号纪年：空着不算错；只有年号、只有数、带了月份都认不出');
 
     // ---- 一方之主，带年号 ----
@@ -124,6 +126,30 @@ function runtimeEra(eraNames) {
     let threw = false;
     try { I.ideaScenario({}, blankScenario()); } catch (_e) { threw = true; }
     check(threw, '没填齐就起稿：报错，不起半副骨架');
+    check(I.ideaScenario(Object.assign({ fictional: true }, ok), blankScenario()).worldKind === 'fictional' && !('worldKind' in I.ideaScenario(ok, blankScenario())), '架空的记在稿上，史实的不另记');
+
+    // ---- 国师填回来的卷面 ----
+    const got = (input) => I.coverFields(input).fields;
+    const neat = { fictional: false, dynasty: '东甲', year: 196, month: 8, day: 1, era: '某安元年', hero: '子', heroTitle: '国君', heroRole: 'emperor', faction: '东甲', leads: true, rivals: ['丑', '寅', '丑'], title: '某安元年·某都', pitch: '名分在我，兵权不在我。\n一步走错便是祸。', doubt: '月份有两说。' };
+    const full = I.coverFields(neat);
+    check(J(full.fields) === J({ fictional: false, dynasty: '东甲', year: '196', month: '8', day: '1', era: '某安元年', heroName: '子', heroTitle: '国君', faction: '东甲', lead: true, role: 'emperor', rivals: '丑、寅', name: '某安元年·某都', pitch: neat.pitch }) && full.doubt === '月份有两说。',
+      '填得规整的一张：一格一格对上（' + J(full) + '）');
+    const loose = got({ dynasty: ' 秦 ', year: '公元前210年', month: '0', day: 31, era: '无', hero: '卯', faction: '秦', leads: '否', leader: '卯', heroRole: '将军', rivals: '辰、巳', fictional: '是' });
+    check(loose.year === '-210' && !('month' in loose) && !('day' in loose) && !('era' in loose) && loose.lead === true && loose.role === 'emperor' && loose.rivals === '辰、巳' && loose.fictional === true && loose.dynasty === '秦',
+      '写得随意的：公元前的年认得，越界的月日、认不出的年号丢开，首领就是主角的照一方之主算（' + J(loose) + '）');
+    check(got({ heroRole: 'custom' }).role === undefined && got({ heroRole: 'custom', heroCustom: '一县之令' }).custom === '一县之令', '自定身份没写是谁的不收');
+    for (const junk of [null, 'x', [], { year: {}, rivals: 7, pitch: null, leads: 'maybe' }]) check(J(got(junk)) === '{}', '整个不对的一格不收（' + J(junk) + '）');
+
+    // 写到哪一半都读得，读到的都是写完了的；写全了与整份读的一样
+    const src = J(neat);
+    let sound = true, seen = 0;
+    for (let i = 0; i <= src.length; i++) {
+      const f = got(I.coverSoFar(src.slice(0, i), A.partialJsonString));
+      seen = Math.max(seen, Object.keys(f).length);
+      for (const [k, v] of Object.entries(f)) if (k === 'pitch' ? !neat.pitch.startsWith(v) : k !== 'role' && v !== full.fields[k]) sound = false;
+    }
+    check(sound && seen === Object.keys(full.fields).length, '半截参数读出的各格都不走样');
+    check(J(I.coverFields(I.coverSoFar(src, A.partialJsonString))) === J(full), '写全了，与整份读的一样');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

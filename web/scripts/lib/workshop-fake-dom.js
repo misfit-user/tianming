@@ -87,6 +87,38 @@ function installFakeDom() {
   globalThis.requestAnimationFrame = (fn) => setTimeout(fn, 0);
 }
 
+// 假本机库：只够工坊的卷宗（一库几张表，按编号存取整条）。存进去的是拷贝，同真库一样
+function installFakeIdb() {
+  const dbs = new Map();
+  const later = (fn) => setTimeout(fn, 0);
+  const request = (run) => { const r = {}; later(() => { r.result = run(); r.onsuccess?.(); }); return r; };
+  const copy = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
+  globalThis.indexedDB = {
+    open(name) {
+      const req = {};
+      later(() => {
+        const fresh = !dbs.has(name);
+        if (fresh) dbs.set(name, new Map());
+        const tables = dbs.get(name);
+        req.result = {
+          objectStoreNames: { contains: (t) => tables.has(t) }, createObjectStore: (t) => { tables.set(t, new Map()); }, close() {},
+          transaction() {
+            const tx = { objectStore: (t) => ({
+              get: (id) => request(() => copy(tables.get(t).get(id))), getAll: () => request(() => copy([...tables.get(t).values()])),
+              put: (row) => { tables.get(t).set(row.id, copy(row)); return request(() => row.id); }, delete: (id) => { tables.get(t).delete(id); return request(() => undefined); }
+            }) };
+            later(() => later(() => tx.oncomplete?.()));
+            return tx;
+          }
+        };
+        if (fresh) req.onupgradeneeded?.();
+        req.onsuccess?.();
+      });
+      return req;
+    }
+  };
+}
+
 // 一个模块一路 import（静态）到的文件（相对 web 根）
 function importClosure(entry) {
   const seen = new Set();
@@ -109,4 +141,4 @@ function copyModules(dir, entries) {
   return (rel) => import(pathToFileURL(path.join(dir, rel)).href);
 }
 
-module.exports = { installFakeDom, importClosure, copyModules };
+module.exports = { installFakeDom, installFakeIdb, importClosure, copyModules };

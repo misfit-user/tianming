@@ -18,7 +18,7 @@ import { createRail } from './rail.js';
 import { createHistory } from './history.js';
 import { createGrip } from './grip.js';
 
-const AUTOSAVE = '__autosave__';
+const DRAFT = '__autosave__';   // 暂存在卷宗里的编号都以它打头，一卷一份
 const AUTOSAVE_MS = 120000;
 const NO_KERNEL = '这里没有游戏内核：从游戏启幕的「著卷」进来才能写回、试玩';
 const msg = (err) => String((err && err.message) || err || '未知的错');
@@ -141,7 +141,8 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     const scrolls = new Map();
     for (const n of main.querySelectorAll('[data-sk]')) scrolls.set(n.dataset.sk, n.scrollTop);
     if (!session.doc) {
-      view = launchView({ open: openSource, notice, confirm, refresh: () => renderMain(), resume: session.resume || null, say: viewSay() });
+      view = launchView({ open: openSource, notice, confirm, refresh: async () => { await loadDrafts(); renderMain(); }, drafts: session.drafts || [], say: viewSay(), guoshi: !!dock,
+        memo: session.launch || (session.launch = { line: '', seed: 0, all: false }) });
     } else if (session.ui.chapter === GLANCE.id) {
       view = glanceView(viewCtx());
     } else {
@@ -167,7 +168,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
 
   function paintBar() {
     const s = session;
-    if (!s.doc) { bar.paint({ sc: null, dock: !!dock, docked: docked() }); return; }
+    if (!s.doc) { bar.paint({ sc: null, dock: false, docked: false }); return; }
     const prev = trail().peek(-1), next = trail().peek(1);
     bar.paint({ sc: s.doc.scenario, project: s.project, doc: s.doc, saving, dirty: isDirty(), savedAt: s.savedAt ? hhmm(s.savedAt) : '',
       prev: prev && prev.label, next: next && next.label, dock: !!dock, docked: docked() });
@@ -175,6 +176,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
   function paintChrome() {
     paintBar();
     el.classList.toggle('no-rail', !session.doc);
+    el.classList.toggle('no-doc', !session.doc);   // 没开卷：国师席收着（席上的话要有一卷才说得），正中那一格就是跟国师说话的地方
     rail.paint(session.doc ? session.doc.scenario : null, session.ui);
     hist.paint();
   }
@@ -192,7 +194,8 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     ];
   }
 
-  function setDoc(sc, { source, projectId = null, gameId = '', unsaved = false }) {
+  // draftId：续写暂存的一份时是那一份的编号，往后还暂存在原处
+  function setDoc(sc, { source, projectId = null, gameId = '', unsaved = false, draftId = '' }) {
     const doc = createDoc(sc, { source });
     session.doc = doc;
     session.project = { id: projectId, name: sc.name || '', source, gameId: gameId || '' };
@@ -200,7 +203,8 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     session.unsaved = unsaved;
     session.savedAt = null;
     session.autosavedRev = -1;
-    session.resume = null;
+    session.draftId = draftId || DRAFT + (projectId || src.newProjectId());
+    session.drafts = null;
     bindDoc(doc);
     dock?.setDoc?.(doc);
     paintChrome();
@@ -209,11 +213,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
 
   // unsaved：读进来就算没存（立意起稿起的稿没有底本可回）；then：开好卷之后接着做的事（如把交代呈给国师）
   async function openSource(source, loader, { slow = false, unsaved = false, then = null } = {}) {
-    if (isDirty()) {
-      const r = await askUnsaved();
-      if (!r) return;
-      if (r === 'save') await save();
-    }
+    if (!(await letGo())) return;
     busy(slow ? '展卷中……这一卷大，稍候' : '展卷中……');
     try {
       const got = await loader();
@@ -223,7 +223,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
       if (!sc || typeof sc !== 'object' || Array.isArray(sc)) throw new Error('读到的不是一份剧本');
       if (source.kind === 'resume') {
         const orig = meta.source || {};
-        setDoc(sc, { source: orig, projectId: orig.projectId || null, gameId: meta.gameId || '', unsaved: true });
+        setDoc(sc, { source: orig, projectId: orig.projectId || null, gameId: meta.gameId || '', unsaved: true, draftId: source.ref });
         notice('接着上回的稿子写', 'ok');
       } else {
         setDoc(sc, { source, projectId: source.kind === 'project' ? source.ref : null, gameId: source.gameId || meta.gameId || '', unsaved });
@@ -236,13 +236,19 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     try { then?.(); } catch (err) { console.warn('[workshop] 开卷之后的事没做成', err); }
   }
 
+  // 要放下眼下这一卷：没存的先问；说不存，暂存的那一份也一并去掉。回 false：不放
+  async function letGo() {
+    if (!isDirty()) return true;
+    const r = await askUnsaved();
+    if (!r) return false;
+    if (r === 'save') return save();
+    await src.deleteProject(session.draftId).catch(() => {});
+    return true;
+  }
+
   async function goHome() {
     if (!session.doc) return;
-    if (isDirty()) {
-      const r = await askUnsaved();
-      if (!r) return;
-      if (r === 'save') await save();
-    }
+    if (!(await letGo())) return;
     for (const off of docOffs) off();
     docOffs = [];
     session.doc = null;
@@ -250,16 +256,14 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     session.unsaved = false;
     hist.close();
     dock?.setDoc?.(null);
-    await loadResume();
+    await loadDrafts();
     paintChrome();
     renderMain();
   }
 
-  async function loadResume() {
-    try {
-      const rows = await src.listProjects();
-      session.resume = rows.find((r) => r.id === AUTOSAVE) || null;
-    } catch (_err) { session.resume = null; }
+  async function loadDrafts() {
+    try { session.drafts = (await src.listProjects()).filter((r) => String(r.id).startsWith(DRAFT)); }
+    catch (_err) { session.drafts = null; }
   }
 
   // ---------- 存卷、暂存 ----------
@@ -274,7 +278,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
       s.doc.markSaved();
       s.unsaved = false;
       s.savedAt = meta.updatedAt;
-      src.deleteProject(AUTOSAVE).catch(() => {});
+      src.deleteProject(s.draftId).catch(() => {});
       if (!quiet) notice('已存进工坊卷宗', 'ok');
       return true;
     } catch (err) {
@@ -286,16 +290,18 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     }
   }
 
-  // 没存的稿子每两分钟、掩卷时、试玩前悄悄暂存一份（只留一份，下回开卷可续写）
+  // 没存的稿子每两分钟、窗子收起时、掩卷时、试玩前悄悄暂存一份（一卷留一份，下回开卷可续写）
   async function autosave() {
     const s = session;
     if (!s.doc || !isDirty() || s.autosavedRev === s.doc.revision) return;
     try {
-      await src.saveProject({ id: AUTOSAVE, name: s.doc.scenario.name || '未命名剧本', source: Object.assign({}, s.project.source, { projectId: s.project.id || '' }), scenario: s.doc.scenario, gameId: s.project.gameId });
+      await src.saveProject({ id: s.draftId, name: s.doc.scenario.name || '未命名剧本', source: Object.assign({}, s.project.source, { projectId: s.project.id || '' }), scenario: s.doc.scenario, gameId: s.project.gameId });
       s.autosavedRev = s.doc.revision;
     } catch (err) { console.warn('[workshop] 暂存失败', err); }
   }
   const autosaveTimer = setInterval(autosave, AUTOSAVE_MS);
+  const onHide = () => { if (document.visibilityState === 'hidden') autosave(); };
+  document.addEventListener('visibilitychange', onHide);
 
   // ---------- 撤销、重做、改动史 ----------
   function undo() { const e = session.doc && session.doc.undo(); if (e) notice('撤销：' + e.label); }
@@ -480,6 +486,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     await autosave();
     closed = true;
     clearInterval(autosaveTimer);
+    document.removeEventListener('visibilitychange', onHide);
     window.removeEventListener('keydown', onKey, true);
     for (const off of docOffs) off();
     docOffs = [];
@@ -510,7 +517,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
         if (dock && dock.el) { dockSlot.append(dock.el); el.classList.remove('no-dock'); }
       } catch (err) { console.warn('[workshop] 国师席没起来', err); dock = null; }
     }
-    if (!session.doc) await loadResume();
+    if (!session.doc) await loadDrafts();
     else bindDoc(session.doc);
     dock?.setDoc?.(session.doc || null);
     paintChrome();

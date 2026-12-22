@@ -129,6 +129,22 @@ export const steer = (text) => !!(AA() && AA().steer && AA().steer(text));
 export const canResume = (state, draft) => !!(AA() && AA().canResume && AA().canResume(state, draft));
 export const partialString = (src, key) => (AA() && AA().partialJsonString ? AA().partialJsonString(src, key) : null);
 
+// 一问一答：不开国师一轮、不动稿子，给它一张表要它照着填回来（立意起稿读那句话用）→ 填回来的参数。
+// onArgs(写到哪的原文)：边写边到；中转不认流式的，末了整段到。没照着填就抛
+export async function fillForm(tool, { system = '', text, signal, onArgs } = {}) {
+  await ensure();
+  let buf = '';
+  const onDelta = (ev) => {
+    if (ev.kind === 'reset') buf = '';
+    else if (ev.kind === 'args' && ev.text) { buf += ev.text; onArgs(buf); }
+  };
+  const r = await AA().callWithTools([{ role: 'user', text }], [tool], Object.assign({ system, signal, maxTok: 6000, maxRetries: 1 }, onArgs ? { stream: true, onDelta } : {}));
+  const call = ((r && r.toolCalls) || []).find((c) => c && c.name === tool.name && c.input && typeof c.input === 'object');
+  if (call) return call.input;
+  const said = String((r && r.text) || '').replace(/\s+/g, ' ').trim();
+  throw new Error(r && r.truncated ? '回话太长，断在半截' : said ? '国师没照卷面填，只说了：' + said.slice(0, 60) : '国师没照卷面填回来');
+}
+
 export function exemplars(scenario) {
   try { return AA().buildExemplars(scenario, { perColl: 2, capEach: 1100, collections: ['characters', 'factions', 'events'] }) || ''; } catch (_err) { return ''; }
 }

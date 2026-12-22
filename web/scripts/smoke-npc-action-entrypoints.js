@@ -268,4 +268,75 @@ async function nativeMemoryEndpoints() {
     eq(b._memory.find(m=>m.event.includes('另作对质')&&m.who)?.who,a.id,'native interaction victim memory carries the confirmed actor ID');
   }
 }
-(async()=>{await nativeMemoryEndpoints();await crossNamespaceSettlement();await strictHarmLabels();await opaqueRelationKeys();await rippleEndpoints();await namesakeSettlement();await legacyNpcSettlement();saveRoundtrip(await social());saveRoundtrip(await office());console.log('[smoke-npc-action-entrypoints] PASS '+checks+' assertions');})().catch(e=>{console.error(e.stack);process.exitCode=1;});
+async function unboundAliasIdentity() {
+  for (const title of [false,true]) {
+    const c=identityRuntime(), apply=formal(c);
+    const alias=title?'皇帝':'子明', name=title?'今主':'同名';
+    const player=c.actor('p', '今主', {isPlayer:true});
+    const actual=title?player:c.actor('real',name,{zi:alias}), other=c.actor(alias,name);
+    const actor=c.actor('a','主簿'); c.GM.playerCharacterId=player.id; c.buildIndices();
+    actor.relations={[alias]:{trust:88,history:[{event:'前任旧交'}]}};
+    const interact=(n)=>apply({npc_interactions:[{actor:actor.name,actorId:actor.id,target:other.name,targetId:other.id,type:'frame_up',description:n}]});
+    await interact('本日新事');
+    eq(actor.relations[alias].peerCharacterId,undefined,'an unmarked courtesy/title slot cannot be claimed by the namesake ID');
+    eq(actor.relations[alias].history.length,1,'new relationship never appends to unproven history');
+    const slot=Object.keys(actor.relations).find(k=>actor.relations[k].peerCharacterId===other.id);
+    eq(!!slot && slot!==alias,true,'a distinct stable slot was created');
+    c.GM.turn++; c.buildIndices(); await interact('隔日新事');
+    eq(actor.relations[slot].history.length,2,'second interaction stays in same new slot');
+    const old=actor.relations[title?player.name:alias];
+    eq(old?.trust,88,'old relationship survives next turn');
+    eq(old?.history[0].event,'前任旧交','old history is preserved');
+    eq(actual.relations,undefined,'the true namesake is not updated by the new interaction');
+  }
+}
+async function nativeTitleIdentity() {
+  const c=identityRuntime(), apply=formal(c); c.load('tm-start-contracts.js');
+  const p=c.actor('seat','今主',{isPlayer:true}), actor=c.actor('皇帝','主事'), friend=c.actor('f','挚友');
+  const b=c.actor('v','案中人',{_face:60,_impressions:{f:{favor:21}}});
+  c.GM.playerCharacterId=p.id; c.GM.startContext={characterId:p.id}; c.buildIndices();
+  await apply({npc_actions:[{name:actor.name,actorId:actor.id,target:b.name,targetId:b.id,action:'立案',behaviorType:'frame_up'}]});
+  const read=() => {
+    const find=id=>c.GM.chars.find(ch=>ch.id===id), selected=find(b.id), witness=find(friend.id);
+    eq(selected._memory.find(m=>m.event.includes('遭'))?.who,actor.id,'victim memory keeps original native counterparty');
+    eq(witness._memory.find(m=>m.event.includes(b.name))?.who,actor.id,'friend remembers native actor id');
+    eq(Object.hasOwn(witness._impressions,actor.id),true,'friend impression stays on original person');
+    eq(Object.hasOwn(selected._impressions,actor.id),true,'victim impression stays on original person');
+    eq(Object.hasOwn(selected._relationHistory||{},actor.id),true,'victim relationship history stays under actual actor id');
+    eq(c.GM._memoryArchiveFull.some(m=>m.char===actor.id&&m.who===b.id),true,'archived actor id unmodified');
+    eq(c.GM._memoryArchiveFull.some(m=>m.char===b.id&&m.who===actor.id),true,'archived related person id unmodified');
+    eq(Object.hasOwn(selected._impressions,p.name),false,'no player-name impression manufactured');
+  };
+  read(); c.GM.turn++; c.buildIndices(); read();
+  // Both full/archive memory arrays carry native identities. An *unclaimed* legacy title can still be migrated.
+  const mark={who:actor.id,char:actor.id,participants:[actor.id,'陛下'],witnesses:[actor.id,'陛下']};
+  b._memArchive=[{...mark}]; b._scars=[{...mark}]; b._impressions['陛下']={favor:6}; b._relationHistory['陛下']=[{turn:1,marker:true}];
+  c.GM._memoryArchiveFull.push({...mark}); c.GM.turn++; c.buildIndices();
+  for (const row of [b._memArchive[0],b._scars[0],c.GM._memoryArchiveFull.at(-1)]) {
+    eq(row.who,actor.id,'title ID in compressed memory stays put');eq(row.char,actor.id,'title ID as owner stays put');
+    eq(JSON.stringify(row.participants),JSON.stringify([actor.id,p.id]),'participants preserve ID and convert actual title to correct native player ID');
+    eq(JSON.stringify(row.witnesses),JSON.stringify([actor.id,p.id]),'witnesses preserve both distinctions');
+  }
+  eq(b._impressions[p.id]?.favor,6,'unclaimed legacy title migrates to the native player identity'); eq(b._relationHistory[p.id]?.[0].marker,true,'legacy history migrates correctly');
+  c.setTimeout=()=>0;c.clearTimeout=()=>{};c.localStorage={getItem:()=>null,setItem(){},removeItem(){}};c.generateMemorials=()=>{};
+  ['tm-save-stable-id-migration.js','tm-save-world-validation.js','tm-save-lifecycle.js'].forEach(c.load);
+  const snapshot=c._buildSaveState({format:'idb',prepare:false,detach:true}); c.GM=JSON.parse(JSON.stringify(snapshot.GM));c._restoreSavedFields({});c.GM.turn++;c.buildIndices();read();
+}
+async function nameVersusPlayerTitle() {
+  const c=identityRuntime(),apply=formal(c),p=c.actor('p','今主',{isPlayer:true,officialTitle:'司马'}),a=c.actor('a','甲');
+  const n=c.actor('n','司马',{_face:60}),f=c.actor('f','同席友人'),b=c.actor('b','案中人',{_face:60,_impressions:{司马:{favor:21},同席友人:{favor:21}}});
+  c.GM.playerCharacterId=p.id; c.buildIndices();
+  await apply({npc_interactions:[{actor:a.name,actorId:a.id,target:b.name,targetId:b.id,type:'frame_up',involvedOthers:[n.name,f.name]}]});
+  eq(c.AffinityMap.get(a.name,n.name),0,'ambiguous witness receives no name-only tie');
+  eq(c.AffinityMap.get(a.name,f.name),2,'ordinary witness keeps the normal tie');
+  await apply({npc_actions:[{name:a.name,actorId:a.id,target:b.name,targetId:b.id,behaviorType:'frame_up',action:'另案'}]});
+  eq(c.AffinityMap.get(a.name,n.name),0,'ambiguous bystander receives no anonymous ripple affinity');
+  eq((n._memory||[]).some(m=>m.event.includes(b.name)),true,'identified NPC keeps the bystander memory');
+  eq(c.AffinityMap.get(a.name,f.name),-1,'ordinary friend receives the normal -3 ripple');
+  await apply({npc_actions:[{name:a.name,actorId:a.id,target:n.name,targetId:n.id,behaviorType:'frame_up',action:'实人受罚'}]});
+  eq(n._face,48,'direct damage still applies to the named NPC'); eq(c.AffinityMap.get(a.name,n.name),0,'ambiguous direct pair is not written');
+  c.GM.affinityMap['司马|甲']=11; c.GM.affinityMap['甲|陛下']=4; c.GM.turn++;c.buildIndices();
+  eq(c.AffinityMap.get(a.name,n.name),11,'old ambiguous edge is preserved, never silently reassigned');
+  eq(c.AffinityMap.get(a.name,p.name),4,'only the genuine unclaimed historical title migrates');
+}
+(async()=>{await unboundAliasIdentity();await nativeTitleIdentity();await nameVersusPlayerTitle();await nativeMemoryEndpoints();await crossNamespaceSettlement();await strictHarmLabels();await opaqueRelationKeys();await rippleEndpoints();await namesakeSettlement();await legacyNpcSettlement();saveRoundtrip(await social());saveRoundtrip(await office());console.log('[smoke-npc-action-entrypoints] PASS '+checks+' assertions');})().catch(e=>{console.error(e.stack);process.exitCode=1;});

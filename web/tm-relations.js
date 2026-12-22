@@ -170,7 +170,7 @@ function _tmNpcRelationSlot(owner, peer, roster) {
     if (row.peerCharacterId) return row.peerCharacterId === id;
     // An unmarked legacy title is a name, not evidence that a coincidentally named ID owns that history.
     var canonical = _tmRelationCanonName(key);
-    return canonical === key || canonical === name;
+    return canonical === key;
   }
   if (id && own(rows, id) && usable(id)) return id;
   if (usable(name)) return name;

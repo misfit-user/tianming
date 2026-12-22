@@ -740,6 +740,13 @@
   function _tmNpcUniqueRosterName(ch) {
     return ch && (GM.chars || []).filter(function(c) { return c && c.name === ch.name; }).length === 1;
   }
+  function _tmNpcAffinityNameSafe(ch) {
+    if (!_tmNpcUniqueRosterName(ch) || !ch.name || ch.name.indexOf('|') >= 0) return false;
+    if (typeof _tmPlayerCharAliases !== 'function' || typeof _tmFindPlayerCharRaw !== 'function') return true;
+    var player = _tmFindPlayerCharRaw();
+    // If this NPC shares the player's title/alias, the name-only social ledger cannot encode this endpoint.
+    return !player || ch === player || _tmPlayerCharAliases().indexOf(ch.name) < 0;
+  }
   function _tmRememberResolvedChar(ch, event, emotion, importance, who, senderOnly) {
     NpcMemorySystem.remember(ch.name, event, emotion, importance, who, { characterRef: ch, _noMirror: senderOnly === true });
   }
@@ -1510,7 +1517,7 @@
               }
               act.name = _harmActor.name;
               act.target = _harmTarget.name;
-              _harmUniquePair = _tmNpcUniqueRosterName(_harmActor) && _tmNpcUniqueRosterName(_harmTarget);
+              _harmUniquePair = _tmNpcAffinityNameSafe(_harmActor) && _tmNpcAffinityNameSafe(_harmTarget);
             } else {
               var _officeIdentity = global.TM && global.TM.OfficeHolderState;
               if (_officeIdentity && (act.characterId != null || act.actorId != null)) {
@@ -1888,12 +1895,11 @@
                       var _rippleText = act.target + '\u88AB' + act.name + _npcBehaviorVerbCN(act.behaviorType);
                       if (_directHarm) {
                         // A bystander's recollection must not mirror to a namesake or create an ambiguous impression.
-                        var _actorUnique = _tmNpcUniqueRosterName(_harmActor);
                         _tmRememberResolvedChar(_rpCh, _rippleText, _rpEmo, 4, _harmActor, true);
                       } else {
                         NpcMemorySystem.remember(_rpn, _rippleText, _rpEmo, 4, act.name);
                       }
-                      if (typeof AffinityMap !== 'undefined' && (!_directHarm || (_actorUnique && _tmNpcUniqueRosterName(_rpCh)))) {
+                      if (typeof AffinityMap !== 'undefined' && (!_directHarm || (_tmNpcAffinityNameSafe(_harmActor) && _tmNpcAffinityNameSafe(_rpCh)))) {
                         AffinityMap.add(_directHarm ? _rpCh.name : _rpn, act.name, _rpDelta, act.target + '\u88AB' + _npcBehaviorVerbCN(act.behaviorType));
                       }
                     }
@@ -4599,7 +4605,7 @@
                   if (!_invCh || _tmIsPlayerChar(_invCh) || _seenWitnesses.has(_invCh)) return;
                   _seenWitnesses.add(_invCh);
                   _tmRememberResolvedChar(_invCh, '见 ' + it.actor + ' 对 ' + it.target + ' ' + typeInfo, '平', 3);
-                  if (_invCh !== _actorCh && _tieN < 6 && typeof AffinityMap !== 'undefined' && _tmNpcUniqueRosterName(_invCh) && _tmNpcUniqueRosterName(_actorCh)) {
+                  if (_invCh !== _actorCh && _tieN < 6 && typeof AffinityMap !== 'undefined' && _tmNpcAffinityNameSafe(_invCh) && _tmNpcAffinityNameSafe(_actorCh)) {
                     AffinityMap.add(_actorCh.name, _invCh.name, 2, '同席·' + typeInfo); _tieN++;
                   }
                 });

@@ -9,8 +9,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { installFakeDom, copyModules } = require('./lib/workshop-fake-dom.js');
+const { installFakeModel, seatDock, all, button, until } = require('./lib/workshop-fake-model.js');
 
-const WEB = path.resolve(__dirname, '..');
 let passed = 0;
 function check(cond, msg) {
   if (!cond) throw new Error('[smoke-workshop-newui-turn] FAIL ' + msg);
@@ -25,36 +25,9 @@ const BOOK = () => ({
   factions: [{ id: 'f1', name: '朝廷', leader: '甲' }], parties: [{ id: 'p1', name: '清议党' }]
 });
 
-// 假模型：照本子一轮轮念。每轮几样：{ think } 思索、{ say } 说话、{ name, input } 调工具、{ fail: 码, message } 出错
-const asked = [];   // 每回交到模型手里的话
-let script = [];
-function reply(url, init) {
-  const body = JSON.parse(init.body), items = script.shift() || [{ name: 'finish', input: { status: 'completed', summary: '好了' } }];
-  asked.push(J(body.messages));
-  const bad = items.find((x) => x.fail);
-  if (bad) return new Response(J({ error: { message: bad.message } }), { status: bad.fail, headers: { 'content-type': 'application/json' } });
-  const frame = (delta, end) => 'data: ' + J({ id: 'm', object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason: end || null }] }) + '\n\n';
-  let out = frame({ role: 'assistant', content: '' }), n = -1;
-  const cut = (s, size) => s.match(new RegExp('[^]{1,' + size + '}', 'g')) || [];
-  for (const x of items) {
-    if (x.think) for (const s of cut(x.think, 5)) out += frame({ reasoning_content: s });
-    if (x.say) for (const s of cut(x.say, 5)) out += frame({ content: s });
-    if (x.name) {
-      n++;
-      out += frame({ tool_calls: [{ index: n, id: 'c' + asked.length + '_' + n, type: 'function', function: { name: x.name, arguments: '' } }] });
-      for (const s of cut(J(x.input), 7)) out += frame({ tool_calls: [{ index: n, function: { arguments: s } }] });
-    }
-  }
-  out += frame({}, items.some((x) => x.name) ? 'tool_calls' : 'stop') + 'data: [DONE]\n\n';
-  return new Response(out, { status: 200, headers: { 'content-type': 'text/event-stream' } });
-}
-
 (async () => {
   installFakeDom();
-  localStorage.setItem('tm_api', J({ url: 'http://model.test/v1', key: 'k', model: 'm' }));
-  globalThis.fetch = async (url, init) => reply(url, init);
-  // 国师的几件脚本先装好（浏览器里由内核桥按需装）；舆图引擎装不上，这一支不动舆图；没有本机库，改动账记在内存里
-  for (const f of ['tm-agent-kernel.js', 'tm-ai-request-options.js', 'tm-authoring-extensions.js', 'editor-authoring-agent-provider.js', 'editor-authoring-agent.js', 'editor-authoring-agent-ledger.js', 'editor-authoring-agent-web.js']) require(path.join(WEB, f));
+  const model = installFakeModel(), { asked } = model;
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-ws-turn-'));
   try {
@@ -92,24 +65,14 @@ function reply(url, init) {
     check(faultOf(null).ways.length > 0 && faultOf('怪事').raw === '怪事', '没见过的错也有话说、有路走');
 
     // ———— 开席 ————
-    const { createDock } = await load('ui/workshop/agent/dock.js');
-    const { createDoc } = await load('ui/workshop/model/doc.js');
-    const doc = createDoc(BOOK());
-    const api = { session: { doc, ui: { chapter: 'glance', key: new Map(), sub: new Map(), sel: new Map() } }, notice() {}, confirm: async () => true, navigate() {}, focus() {}, toggleDock() {} };
-    const dock = await createDock(api);
-    document.body.append(dock.el);
-    dock.setDoc(doc);
-    const st = api.session.agent, all = (el, fn, out = []) => { for (const c of el.children) { if (fn(c)) out.push(c); all(c, fn, out); } return out; };
-    const settled = async () => { for (let i = 0; i < 600; i++) { await new Promise((ok) => setTimeout(ok, 5)); if (!st.run && !dock.el.find((e) => e.has('stop'))) return; } throw new Error('一轮没停下来'); };
-    const say = async (text) => { const n = asked.length; dock.say(text, { send: true }); for (let i = 0; i < 600 && asked.length === n; i++) await new Promise((ok) => setTimeout(ok, 5)); await settled(); return all(st.log, (e) => e.has('ag-t')).pop(); };
-    const button = (el, label) => el.find((e) => e.tagName === 'BUTTON' && e.textContent.startsWith(label));
+    const { doc, st, say, settled } = await seatDock(load, model, BOOK());
 
     // ———— 一轮做完 ————
-    script = [
+    model.play([
       [{ think: '先看看名录。' }, { say: '先查一查。' }, { name: 'searchEntities', input: { collection: 'characters', query: '乙' } }],
       [{ name: 'todoWrite', input: { todos: [{ content: '改乙的头衔', status: 'in_progress' }] } }, { name: 'applyEdit', input: { path: 'characters.1.title', value: '尚书右仆射' } }],
       [{ name: 'todoWrite', input: { todos: [{ content: '改乙的头衔', status: 'completed' }] } }, { name: 'finish', input: { status: 'completed', summary: '乙升了一级。' } }]
-    ];
+    ]);
     let t = await say('把乙升一级');
     const trail = t.find((e) => e.has('ag-trail')), steps = all(trail, (e) => e.has('st')).map((e) => e.textContent);
     check(!trail.open && !trail.hidden && /做了 2 步/.test(trail.textContent), '做完了，步子折成一行：' + trail.children[0].textContent);
@@ -117,28 +80,28 @@ function reply(url, init) {
     check(t.find((e) => e.has('ag-sum')).textContent.includes('乙升了一级'), '国师的收尾话摆在外面');
     check(doc.scenario.characters[1].title === '侍郎', '没落笔，稿子不动');
     button(t, '落笔').click();
-    for (let i = 0; i < 100 && doc.scenario.characters[1].title === '侍郎'; i++) await new Promise((ok) => setTimeout(ok, 5));
+    await until(() => doc.scenario.characters[1].title !== '侍郎', '落笔');
     check(doc.scenario.characters[1].title === '尚书右仆射', '落了笔，稿子就变了');
     doc.undo();
     check(doc.scenario.characters[1].title === '侍郎', '一笔撤得回');
 
     // ———— 请教，作答，接着做 ————
-    script = [[{ name: 'askClarification', input: { questions: ['放在朝中还是外放？', '要不要有党派？'] } }]];
+    model.play([[{ name: 'askClarification', input: { questions: ['放在朝中还是外放？', '要不要有党派？'] } }]]);
     t = await say('添一个人');
     const card = t.find((e) => e.has('ask')), boxes = all(card, (e) => e.tagName === 'TEXTAREA');
     check(boxes.length === 2, '一问一格');
     boxes[1].value = '归清议党';
     const n = asked.length;
-    script = [[{ name: 'applyPush', input: { path: 'characters', value: person('c3', '丙', '主事') } }], [{ name: 'finish', input: { status: 'completed', summary: '添了丙。' } }]];
+    model.play([[{ name: 'applyPush', input: { path: 'characters', value: person('c3', '丙', '主事') } }], [{ name: 'finish', input: { status: 'completed', summary: '添了丙。' } }]]);
     button(card, '答好了').click();
-    for (let i = 0; i < 600 && asked.length === n; i++) await new Promise((ok) => setTimeout(ok, 5));
+    await until(() => asked.length > n, '答的话交出去');
     await settled();
     check(asked[n].includes('要不要有党派？') && asked[n].includes('归清议党'), '答的话交到了模型手里');
     check(card.has('settled') && boxes.every((b) => b.disabled) && !button(card, '答好了'), '答过的那张卡不能再点');
     check(st.work && st.work.entries.some((d) => J(d).includes('丙')), '接着做出来的改动在折子里');
 
     // ———— 余额不足 ————
-    script = [[{ fail: 402, message: 'Insufficient Balance' }]];
+    model.play([[{ fail: 402, message: 'Insufficient Balance' }]]);
     t = await say('再添一个');
     check(t.has('err') && /模型账户没钱了/.test(t.textContent) && button(t, '再试一次') && button(t, '换模型'), '说的是人话，给得出下一步：' + t.find((e) => e.has('fault'))?.textContent);
 

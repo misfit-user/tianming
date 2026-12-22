@@ -6,7 +6,9 @@
 import * as atlas from '../../adapter/workshop-atlas.js';
 import { diff, merge, posOf } from '../model/align.js';
 import { groupDiffs } from '../model/folio.js';
+import { chaptersOf } from '../model/bundles.js';
 import { chapterOf, pathLabel } from '../model/catalog.js';
+import { format } from '../model/path.js';
 
 const msg = (err) => String((err && err.message) || err || '未知错误');
 const word = (v) => (typeof v === 'string' ? v.trim() : v);
@@ -121,12 +123,33 @@ function firstOf(base, draft, ops) {
   });
 }
 
+// 名旁跟着的编号（统帅与统帅编号、成员与成员编号）：国师连名带号一并改的，折子上是一处，一同取舍——只取一样，名与号就对不上了。
+// → Map：编号那一处 → 名那一处（都是在 entries 里的第几处）
+function pairsOf(entries) {
+  const plain = (d) => d.type !== 'atlas' && !d.item, at = new Map(), out = new Map();
+  entries.forEach((d, i) => { if (plain(d)) at.set(format(d.to.segs), i); });
+  entries.forEach((d, i) => {
+    const m = plain(d) && /^(.+?)Id(s?)$/.exec(String(d.to.segs[d.to.segs.length - 1]));
+    if (!m) return;
+    const main = (m[2] ? [m[1] + 's', m[1] + 'Names', m[1]] : [m[1]]).map((k) => at.get(format(d.to.segs.slice(0, -1).concat(k)))).find((j) => j !== undefined);
+    if (main !== undefined) out.set(i, main);
+  });
+  return out;
+}
+// 折子上有几处（跟着名走的编号不另算）；off：舍掉的
+export const spotsOf = (work, off = null) => work.entries.reduce((n, _d, i) => n + (work.pairs.has(i) || (off && off.has(i)) ? 0 : 1), 0);
+
 // base：开工时的稿；draft：国师的草稿；log：这份草稿上记下的各批舆图改动（{ ops }，依先后）。
-// → { entries, first, maps, rest, whole, base, draft, ground, after, seen }：entries 是折子上的一处一处，
-// 先是先决的几处（first），再是舆图的几笔（maps），后是其余（rest，相对 seen 而言）。
+// → { entries, first, maps, rest, whole, base, draft, ground, after, seen, pairs }：entries 是折子上的一处一处，
+// 先是先决的几处（first），再是舆图的几笔（maps），后是其余（rest，相对 seen 而言）；pairs 见上。
 // 舆图的一笔：{ type: 'atlas', op, at, to, path, place, what, before, after, note, first }；其余见 align.js 的 diff。
 // whole：那几笔重放不出来（与别的改动缠在一处），只好照叶子列，且要整份取舍
 export function layOut(base, draft, log) {
+  const work = spread(base, draft, log);
+  work.pairs = pairsOf(work.entries);
+  return work;
+}
+function spread(base, draft, log) {
   const all = (log || []).flatMap((w) => (w && w.ops) || []).flatMap(parts);
   if (all.length) {
     const first = firstOf(base, draft, all), ground = first.length ? merge(base, first).next : base;
@@ -151,14 +174,14 @@ function sequels(work) {
     count('characters', 2) && count('characters', 2) + ' 个人物的所在', count('military', 3) && count('military', 3) + ' 支驻军的驻地', count('cities', 2) && count('cities', 2) + ' 座城'].filter(Boolean);
 }
 
-// 折子上的组（形状见 folio.js 的 groupDiffs，行里的 idx 是它在 work.entries 里的第几处）。舆图的几笔自成一组，行里另有 place、what；
-// 同一个条目先后两截都有改动的并成一组
+// 折子上的组（形状见 folio.js 的 groupDiffs，行里的 idx 是它在 work.entries 里的第几处；idxs：一同取舍的各处，它自己在头一个）。
+// 舆图的几笔自成一组，行里另有 place、what；同一个条目先后两截都有改动的并成一组
 export function groupsOf(work) {
   const before = groupDiffs(work.first, work.base, work.draft), rest = groupDiffs(work.rest, work.seen, work.draft);
   const out = before.slice(), base = work.first.length;
   if (work.maps.length) {
     const top = work.maps[0].at.segs[0];
-    out.push({ key: '', top, chapter: chapterOf(top), entity: false, title: '舆图', name: '', status: 'changed', atlas: true, also: sequels(work), pos: work.maps[0].at,
+    out.push({ key: '', top, kind: 'atlas', chapter: chapterOf(top), entity: false, noun: '舆图', title: '舆图', name: '', of: '', status: 'changed', atlas: true, also: sequels(work), pos: work.maps[0].at,
       rows: work.maps.map((d, i) => ({ idx: base + i, type: 'atlas', label: d.place + ' · ' + d.what, place: d.place, what: d.what, before: d.before, after: d.after, note: d.note })) });
   }
   for (const g of rest) {
@@ -166,8 +189,27 @@ export function groupsOf(work) {
     const same = g.seat && before.find((x) => x.seat === g.seat);
     if (same) same.rows.push(...g.rows); else out.push(g);
   }
-  out.forEach((g, i) => { g.key = String(i); });
+  const tail = new Map();
+  for (const [i, main] of work.pairs) { if (!tail.has(main)) tail.set(main, []); tail.get(main).push(i); }
+  out.forEach((g, i) => {
+    g.key = String(i);
+    g.rows = g.rows.filter((r) => !work.pairs.has(r.idx));
+    for (const r of g.rows) r.idxs = [r.idx, ...(tail.get(r.idx) || [])];
+  });
   return out;
+}
+
+// 一处改动的记认：两份折子里是不是同一处、同一个改法（上一份里舍掉的，下一份里仍旧舍着）
+export const signOf = (d) => JSON.stringify(d.type === 'atlas' ? [d.op] : [d.type, d.to.segs.map((s, i) => d.to.keys[i] || s), d.after]);
+// 取了的几处动了谁，照折子上的先后，一个条目一个：[{ op: 'add' | 'chg' | 'rm', top, noun, name, to }]；舆图的一处州县一个。
+// to：落下之后在哪儿（relocate 据此在现稿里找；删了的没有）
+export function touchedBy(work, take) {
+  const out = new Map();
+  for (const { g, row } of chaptersOf(groupsOf(work)).flatMap((c) => c.units).flatMap((u) => u.rows)) {
+    if (out.has(g) || !take(work.entries[row.idx], row.idx)) continue;
+    out.set(g, { op: { added: 'add', removed: 'rm' }[g.status] || 'chg', top: g.top, noun: g.noun, name: g.name || g.title, to: g.atlas ? work.entries[row.idx].to : g.to });
+  }
+  return [...out.values()];
 }
 
 // 一处叫什么（没落成时点名用）

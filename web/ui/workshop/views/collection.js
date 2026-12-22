@@ -3,6 +3,7 @@
 import { h, replaceChildren as put } from '../../core/dom.js';
 import { entityTitle, entitySub, entityNoun, newEntity, newId } from '../model/catalog.js';
 import { valueName } from '../model/naming.js';
+import { factsOf } from '../model/digest.js';
 import { rawEditor, format, clone } from './fields.js';
 import { entityForm, sectionsOf } from './blocks.js';
 import { badge, colorOf } from './face.js';
@@ -22,14 +23,6 @@ function matches(item, i, top, q, sc) {
   if (!q) return true;
   const hay = [entityTitle(top, item, i, sc), entitySub(top, item, sc), isPlain(item) ? item.id : '', isPlain(item) ? item.zi : ''].join(' ').toLowerCase();
   return hay.includes(q);
-}
-
-// 题头上人的几样：官职、所属势力、党派、年岁、在哪
-function factsOf(top, item, sc) {
-  if (top !== 'characters' || !isPlain(item)) return [entitySub(top, item, sc)].filter(Boolean);
-  const s = (v) => (typeof v === 'string' && v.trim() ? v.trim() : '');
-  return [[s(item.zi) && '字 ' + s(item.zi), s(item.haoName) && '号 ' + s(item.haoName)].filter(Boolean).join(' '), s(item.officialTitle) || s(item.title), s(item.faction), s(item.party),
-    Number(item.age) > 0 ? item.age + ' 岁' : '', s(item.location) && '在' + s(item.location)].filter(Boolean);
 }
 
 // 排不下时先压长的，短的（方、党、年岁）不动

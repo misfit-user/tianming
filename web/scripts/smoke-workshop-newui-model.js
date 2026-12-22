@@ -207,10 +207,11 @@ const readScenario = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, 'scena
     check(gGov && !gGov.entity && gGov.rows[0].label === '政体名', '配置类按顶层键归组，字段名：政体名');
     check(groups.reduce((n, g) => n + g.rows.length, 0) === diffs.length, '每条改动都在折子里');
     // 国师标了没把握的，照工具说明写成 characters[5].loyalty，也有按名字写的：都要落到那一行上（原先只认点号，「待核」从不亮）
-    const doubt = folio.doubtOf([{ path: 'characters[5].loyalty', reason: '史无明文' }, { path: 'characters.新人.birthYear', reason: '生年待考' }], draft);
-    const marked = diffs.filter((d) => doubt(d));
-    check(marked.length === 2 && marked[0].path === 'characters.5.loyalty' && doubt(marked[0]).reason === '史无明文' && marked[1].type === 'added' && marked[1].after.name === '新人',
-      '「待核」落在那两行上，带着缘由：' + J(marked.map((d) => d.path)));
+    const doubts = folio.doubtsOf([{ path: 'characters[5].loyalty', reason: '史无明文' }, { path: 'characters.新人.birthYear', reason: '生年待考' }], draft);
+    const marked = diffs.filter((d) => doubts(d).length);
+    check(marked.length === 2 && marked[0].path === 'characters.5.loyalty' && J(doubts(marked[0])) === J([{ label: '', reason: '史无明文' }])
+      && marked[1].type === 'added' && marked[1].after.name === '新人' && J(doubts(marked[1])) === J([{ label: '生年', reason: '生年待考' }]),
+      '「待核」落在那两行上，带着缘由；整条新添的，说清是哪一项：' + J(marked.map((d) => [d.path, doubts(d)])));
     // 一方势力自己官署树里的改动：字段名链照官制称呼，官署、职位称名字（不是「第1项」）
     const fi = tang.factions.findIndex((f) => f && Array.isArray(f.officeTree) && f.officeTree[0] && Array.isArray(f.officeTree[0].positions) && f.officeTree[0].positions.length);
     const tDraft = JSON.parse(J(tang));

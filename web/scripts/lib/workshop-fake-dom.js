@@ -41,7 +41,7 @@ function installFakeDom() {
     remove() { Text.prototype.remove.call(this); }
     after(n) { const p = this.parentNode; if (!p) return; if (n.parentNode) n.remove(); p.childNodes.splice(p.childNodes.indexOf(this) + 1, 0, n); n.parentNode = p; }
     get nextSibling() { const p = this.parentNode; return (p && p.childNodes[p.childNodes.indexOf(this) + 1]) || null; }
-    replaceWith(n) { const p = this.parentNode; if (!p) return; if (n.parentNode) n.remove(); p.childNodes[p.childNodes.indexOf(this)] = n; n.parentNode = p; this.parentNode = null; }
+    replaceWith(...ns) { const p = this.parentNode; if (!p) return; for (const n of ns) if (n.parentNode) n.remove(); p.childNodes.splice(p.childNodes.indexOf(this), 1, ...ns); for (const n of ns) n.parentNode = p; this.parentNode = null; }
     get open() { return this.attrs.has('open'); }
     set open(v) { if (v) this.attrs.set('open', ''); else this.attrs.delete('open'); }
     get children() { return this.childNodes.filter((c) => c instanceof Element); }

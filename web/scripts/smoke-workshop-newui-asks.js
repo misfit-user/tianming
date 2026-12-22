@@ -150,9 +150,13 @@ const official = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, 'scenarios
     check(shape(F.textDiff('甲乙丙丁戊', '子丑丙寅卯')) === '-甲乙丙丁戊|+子丑丙寅卯', '整句换了、只巧合剩一个相同字：并成一处，不碎');
     check(shape(F.textDiff(bio, bio + '\n后来的事，又添一段。')) === shape([{ op: '=', s: bio }, { op: '+', s: '\n后来的事，又添一段。' }]), '续写：只标尾上添的');
     check(shape(F.textDiff('𠀀甲', '𠀁甲')) === '-𠀀|+𠀁|=甲', '生僻字（两个码元）整字标出，不劈开');
-    check([79, 80, 81].every((n) => F.clipped('字'.repeat(n), undefined) === F.preview('字'.repeat(n), F.CLIP_BEFORE).endsWith('…'))
-      && [119, 120, 121].every((n) => F.clipped(undefined, '字'.repeat(n)) === F.preview('字'.repeat(n), F.CLIP_AFTER).endsWith('…')) && !F.clipped({ a: 1 }, ['字'.repeat(200)]),
-      '预览截短了才给「全文」');
+    // 折子上先看的那一截：改动处一字不少，没动的长段略去几字说几字；大半换了的不逐字对照
+    const cmp = F.compareText(bio, polished), text = (ops, op) => ops.filter((x) => x.op === op).map((x) => x.s).join('');
+    check(cmp.kind === 'edit' && cmp.cut && text(cmp.brief, '-') === '，' && text(cmp.brief, '+') === '；' && cmp.brief.reduce((n, x) => n + (x.op === '…' ? x.n : Array.from(x.s).length), 0) === Array.from(bio).length + 1,
+      '改了一个标点：两边各留几个字，略去的字数加得回来：' + shape(cmp.brief).slice(0, 120));
+    check(F.compareText('', bio).kind === 'new' && F.compareText(bio, '').kind === 'gone' && F.compareText('甲乙丙丁戊己庚辛', '子丑寅卯辰巳午未申').kind === 'rewrite', '空着的是新写，清空的是删去，大半换了的算重写');
+    const two = '一句到这儿完。' + '字'.repeat(30) + '。余下的不必看了，' + '尾'.repeat(40), cl = F.clipText(two, 42);
+    check(cl.cut && cl.text === '一句到这儿完。' + '字'.repeat(30) + '。' && J(F.clipText('甲\n乙', 42)) === J({ text: '甲\n乙', cut: false }), '截短断在句末；不必截的原样分段');
 
     // ---- 三种只读跑法：开关名真内核认，稿子一字不动 ----
     const base = { id: 'sc-asks', name: '冒烟卷', characters: [{ id: 'c1', name: '甲', title: '尚书' }], factions: [{ id: 'f1', name: '朝廷', leader: '甲' }] };

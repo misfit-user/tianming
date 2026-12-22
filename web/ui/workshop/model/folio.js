@@ -1,5 +1,5 @@
 // 剧本工坊 · 改动折子：把国师草稿相对当前剧本的改动（align.js 的 diff 结果，按条目认人）
-// 归组、配中文字段名，供逐条取舍；另有应用前的集合整形。
+// 归组、配中文字段名，供逐条取舍（怎么并捆、怎么分章见 bundles.js）；两段文字怎么对照着看；另有应用前的集合整形。
 import { format, resolve } from './path.js';
 import { relocate } from './align.js';
 import { topTitle, labelAt, contextOf, entityTitle, entityNoun, chapterOf } from './catalog.js';
@@ -16,14 +16,18 @@ function at(root, segs) {
   return o;
 }
 
-// 一处改动归哪一组，看它路径的前几段：顶层数组的一项是一组（一个人物、一个事件）；区划按势力分组；其余按顶层键
+// 一处改动算在谁头上，看它的路径：顶层列里的一项（一个人物、一件事）；官署树、区划树、兵马一层套一层，算在最里头那一项
+// （一个职位、一处州县、一支兵马）；分了几段的列（变量的基础与其他、年表的过去与将来）算在段里那一项；
+// 区划树上不在哪一处州县名下的按势力，其余按顶层键。n：认到第几段；kind：哪一类（怎么称、有哪几样要紧的，都照它）
+const NEST = { adminHierarchy: { divisions: 'divisions', children: 'divisions', prefectures: 'divisions' }, officeTree: { subs: 'officeTree', positions: 'positions' }, military: { initialTroops: 'initialTroops' } };
+const PARTED = new Set(['variables', 'events', 'timeline']);
 function scopeOf(segs, before, after) {
-  const top = segs[0];
+  const top = segs[0], nest = NEST[top];
+  if (nest) for (let n = segs.length; n > 2; n--) if (typeof segs[n - 1] === 'number' && nest[segs[n - 2]]) return { n, entity: true, kind: nest[segs[n - 2]] };
   const tv = Array.isArray(after && after[top]) ? after[top] : before && before[top];
-  if (Array.isArray(tv) && typeof segs[1] === 'number') return { n: 2, entity: true };
-  if (top === 'adminHierarchy' && segs.length > 1) return { n: 2, entity: false };
-  if (top === 'variables' && obj(tv) && typeof segs[2] === 'number') return { n: 3, entity: true };
-  return { n: 1, entity: false };
+  if (Array.isArray(tv) && typeof segs[1] === 'number') return { n: 2, entity: true, kind: top };
+  if (PARTED.has(top) && obj(tv) && typeof segs[2] === 'number') return { n: 3, entity: true, kind: top };
+  return { n: top === 'adminHierarchy' && segs.length > 1 ? 2 : 1, entity: false, kind: top };
 }
 
 // 两段文字逐字对照：[{ op: '=' | '-' | '+', s }]，'=' 与 '-' 连起来是改前，'=' 与 '+' 连起来是改后。
@@ -85,27 +89,39 @@ export function textDiff(before, after) {
   }
   return out;
 }
-// 折子里一处的预览：改前截到 80 字、改后截到 120 字；截短了（长文的润色、续写）给「全文」
-export const CLIP_BEFORE = 80;
-export const CLIP_AFTER = 120;
-export const clipped = (before, after) => (typeof before === 'string' && before.length > CLIP_BEFORE) || (typeof after === 'string' && after.length > CLIP_AFTER);
 
-export function preview(v, max = 140) {
-  if (v === undefined) return '（无）';
-  if (v === null) return '（空）';
-  if (typeof v === 'string') return v.length > max ? v.slice(0, max) + '…' : (v || '（空字串）');
-  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
-  if (Array.isArray(v)) {
-    if (!v.length) return '（空列）';
-    if (v.every((x) => typeof x === 'string' || typeof x === 'number')) {
-      const s = v.join('、');
-      return s.length > max ? s.slice(0, max) + '…' : s;
-    }
-    return '共 ' + v.length + ' 项';
-  }
-  const name = v.name || v.title || v.label;
-  const n = Object.keys(v).length;
-  return (typeof name === 'string' && name ? '「' + name + '」' : '') + n + ' 个字段';
+const len = (s) => Array.from(s).length;
+// 截一段话，尽量断在一句的末尾 → { text, cut }。没截的原样（分段照旧），截了的不分段
+export function clipText(s, max) {
+  const cs = Array.from(String(s).replace(/\s*\n\s*/g, ' ').trim());
+  if (cs.length <= max * 1.15) return { text: String(s).trim(), cut: false };
+  let n = max;
+  for (let i = max; i > max * 0.7; i--) if ('。！？；'.includes(cs[i - 1])) { n = i; break; }
+  return { text: cs.slice(0, n).join(''), cut: true };
+}
+// 一段话改成另一段，怎么给人看：
+//   new 原先空着｜gone 清空了｜edit 改了几处（润色、续写）：逐字对照，没动的长段略去（brief 里 op 为 '…' 的一截，n 是略去几字），
+//   cut：略去过，另给全文｜rewrite 大半换了：逐字对照只剩碎块，不如看新的，旧的另给
+const KEEP = 12, RUN = 160, ALIKE = 0.5;
+export function compareText(before, after) {
+  const was = typeof before === 'string' ? before : '', now = typeof after === 'string' ? after : '';
+  if (!was.trim()) return { kind: 'new' };
+  if (!now.trim()) return { kind: 'gone' };
+  const ops = textDiff(was, now), same = ops.reduce((n, x) => n + (x.op === '=' ? len(x.s) : 0), 0);
+  if (same / Math.min(len(was), len(now)) < ALIKE) return { kind: 'rewrite' };
+  const brief = [];
+  let cut = false;
+  const skip = (n) => { cut = true; brief.push({ op: '…', n }); };
+  ops.forEach((x, i) => {
+    const cs = Array.from(x.s), n = cs.length;
+    if (x.op !== '=') { brief.push({ op: x.op, s: n > RUN ? cs.slice(0, RUN).join('') : x.s }); if (n > RUN) skip(n - RUN); return; }
+    const head = i === 0 ? 0 : KEEP, tail = i === ops.length - 1 ? 0 : KEEP;
+    if (n <= head + tail + 6) { brief.push(x); return; }
+    if (head) brief.push({ op: '=', s: cs.slice(0, head).join('') });
+    skip(n - head - tail);
+    if (tail) brief.push({ op: '=', s: cs.slice(-tail).join('') });
+  });
+  return { kind: 'edit', ops, brief, cut };
 }
 
 // 一条路径在组内的字段名链：仕途履历 › 第3项 › 头衔。每一节照它所在的那一类称呼（一方势力自己的官署树称「本方官署」，往下按官制）；
@@ -131,47 +147,52 @@ function listDelta(before, after) {
   return { minus: left, plus };
 }
 
-// 给人看的值：英文代号照位置称中文，编号称它在那份卷里的名，真假称是否
-function inWords(root, segs, v) {
+// 给人看的值：英文代号照位置称中文，编号称它在那份卷里的名，真假称是否。成块的（一项履历、一整条）原样，画的时候再说
+function named(root, segs, v) {
   if (typeof v === 'boolean') return v ? '是' : '否';
   if (typeof v === 'string') return valueName(root, segs, v) || v;
-  return flat(v) ? v.map((x) => inWords(root, segs, x)) : v;
+  return flat(v) ? v.map((x) => named(root, segs, x)) : v;
 }
 
-// 折子上的一行：type 见 align.js；before、after 是要给人看的两截（undefined：不必看）；note：两截都不看时说的一句
+// 折子上的一行：type 见 align.js；before、after 是要给人看的两截（undefined：不必看）；note：两截都不看时说的一句；
+// here：这一处在哪一份稿子的哪儿（画成块的东西时，照那里称呼）
 function rowOf(d, n, before, after) {
   // 看哪一份：删去的在改前那份里，其余都在改后那份里；两份各用各的下标
   const root = d.type === 'removed' ? before : after, segs = (d.type === 'removed' ? d.at : d.to).segs;
-  const was = inWords(before, d.at.segs, d.before), now = inWords(after, segs, d.after);
-  const row = { type: d.type, label: labelChain(root, segs, n, contextOf(segs[0])), before: was, after: now };
+  let was = named(before, d.at.segs, d.before), now = named(after, segs, d.after);
+  if (was === now && d.before !== d.after) { was = d.before; now = d.after; }   // 两个编号称的是同名的两样：照原样写，不然看不出改了什么
+  const row = { type: d.type, label: labelChain(root, segs, n, contextOf(segs[0])), before: was, after: now, here: { sc: root, segs } };
   if (d.type === 'order') {
     const names = (d.moved || []).map((k) => { const p = relocate(after, { segs: [...segs, -1], keys: [...d.to.keys, k] }); return p.length > segs.length ? entityTitle(segs[0], at(after, p), p[p.length - 1], after) : ''; }).filter(Boolean);
     return Object.assign(row, { label: segs.length > n ? row.label + ' › 先后' : '先后', before: undefined, after: undefined, note: '挪了 ' + names.length + ' 条：' + names.slice(0, 8).join('、') + (names.length > 8 ? '……' : '') });
   }
   if (d.type === 'changed' && flat(was) && flat(now) && was.length && now.length) {
     const { minus, plus } = listDelta(was, now);
-    return Object.assign(row, { list: true, before: minus.length ? minus : undefined, after: plus.length ? plus : undefined }, minus.length || plus.length ? null : { note: '换了先后：' + preview(now, CLIP_AFTER) });
+    return Object.assign(row, { list: true, before: minus.length ? minus : undefined, after: plus.length ? plus : undefined }, minus.length || plus.length ? null : { note: '换了先后：' + clipText(now.join('、'), 120).text });
   }
   return row;
 }
 
-// diffs：align.js 的 diff(before, after)。一组一个条目：{ key, top, chapter, entity, title, name, status, rows, pos, seat }；
+// diffs：align.js 的 diff(before, after)。一组一个条目：{ key, top, kind, chapter, entity, noun, name, of, title, status, rows, pos, to, seat }；
+// noun、name：它是什么、叫什么（不是条目的只有 title）；of：套在里头的，在谁名下（职位的官署、州县的上一级）；
 // status：整条添的 'added'、整条删的 'removed'，余为 'changed'；pos：它在改前那份里的位置（relocate 据此在现稿里找），新添的没有；
-// seat：它在改后那份里的路径（删了的没有）；
+// to、seat：它在改后那份里的位置、路径（删了的没有）；
 // 每行的 idx 是它在 diffs 里的第几处
 export function groupDiffs(diffs, before, after) {
   const groups = new Map();
   (diffs || []).forEach((d, idx) => {
-    const fresh = d.type === 'added', { n, entity } = scopeOf((fresh ? d.to : d.at).segs, before, after);
+    const fresh = d.type === 'added', { n, entity, kind } = scopeOf((fresh ? d.to : d.at).segs, before, after);
     const whole = (fresh ? d.to : d.at).segs.length === n;
     // 新添的一项还没有改前的位置，另立一组，免得与原先占着那个下标的并到一处
     const key = whole && fresh && d.item ? '+' + format(d.to.segs) : format(d.at.segs.slice(0, n));
     if (!groups.has(key)) {
       const gone = whole && d.type === 'removed', top = d.at.segs[0], segs = (gone ? d.at : d.to).segs.slice(0, n);
-      const it = at(gone ? before : after, segs);
-      const name = entity ? entityTitle(top, it, segs[n - 1], gone ? before : after) : n > 1 ? (it && it.factionName) || String(segs[1]) : '';
-      groups.set(key, { key, top, chapter: chapterOf(top), entity, title: (entity ? entityNoun(top) : topTitle(top)) + (name ? ' · ' + name : ''), name, status: 'changed', rows: [],
-        pos: key[0] === '+' ? null : { segs: d.at.segs.slice(0, n), keys: d.at.keys.slice(0, n) }, seat: gone ? '' : format(d.to.segs.slice(0, n)) });
+      const sc = gone ? before : after, it = at(sc, segs), noun = entity ? entityNoun(kind) : topTitle(top);
+      const name = entity ? entityTitle(kind, it, segs[n - 1], sc) : n > 1 ? (it && it.factionName) || String(segs[1]) : '';
+      const over = n > 2 ? at(sc, segs.slice(0, n - 2)) : null;
+      groups.set(key, { key, top, kind, chapter: chapterOf(top), entity, noun, name, of: obj(over) ? over.name || over.factionName || '' : '', title: noun + (name ? ' · ' + name : ''), status: 'changed', rows: [],
+        pos: key[0] === '+' ? null : { segs: d.at.segs.slice(0, n), keys: d.at.keys.slice(0, n) },
+        to: gone ? null : { segs: d.to.segs.slice(0, n), keys: d.to.keys.slice(0, n) }, seat: gone ? '' : format(d.to.segs.slice(0, n)) });
     }
     const g = groups.get(key);
     g.rows.push(Object.assign({ idx }, rowOf(d, n, before, after)));
@@ -180,16 +201,15 @@ export function groupDiffs(diffs, before, after) {
   return Array.from(groups.values());
 }
 
-export function countByType(diffs) {
-  const c = { added: 0, removed: 0, changed: 0 };
-  for (const d of diffs || []) c[c[d.type] == null ? 'changed' : d.type]++;
-  return c;
-}
-
-// 国师自己标了「没把握」的几处（flagUncertain 的 path、reason，照草稿写的）落在哪几行上：同一处、它的上级或下级都算 → (d) => { path, reason } | null
-export function doubtOf(uncertainties, draft) {
-  const list = (uncertainties || []).map((u) => ({ path: format(resolve(draft, u && u.path)), reason: String((u && u.reason) || '') })).filter((u) => u.path);
-  return (d) => { const p = format(d.to.segs); return list.find((u) => u.path === p || u.path.startsWith(p + '.') || p.startsWith(u.path + '.')) || null; };
+// 国师自己标了「没把握」的几处（flagUncertain 的 path、reason，照草稿写的）落在哪几行上：同一处、它的上级或下级都算
+// → (d) => [{ label, reason }]，label：说的是这一行里头的哪一项（就是这一处的，空着）
+export function doubtsOf(uncertainties, draft) {
+  const list = (uncertainties || []).map((u) => { const segs = resolve(draft, u && u.path); return { segs, path: format(segs), reason: String((u && u.reason) || '') }; }).filter((u) => u.path);
+  return (d) => {
+    const n = d.to.segs.length, p = format(d.to.segs);
+    return list.filter((u) => u.path === p || u.path.startsWith(p + '.') || p.startsWith(u.path + '.'))
+      .map((u) => ({ label: u.segs.length > n ? labelChain(draft, u.segs, n, contextOf(u.segs[0])) : '', reason: u.reason }));
+  };
 }
 
 // 应用前的集合整形（承旧栏同一用意，但不改方言）：

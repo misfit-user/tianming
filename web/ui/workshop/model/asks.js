@@ -2,7 +2,7 @@
 // 这里只拟话、不动稿子：话交国师席，国师在草稿上动手，改动照常成折子给人取舍。
 // 要改的那一条 / 那一段由席上「圈定」随话带去（pin：路径），话里再点一遍名，免得国师认错。
 // 起手建议照稿子说话：缺的劝补（几位没写小传、几支兵马的统领认不出），齐全的劝核（开局那年在不在世、官职对不对）。
-import { pathLabel } from './catalog.js';
+import { pathLabel, chapterOf } from './catalog.js';
 import { linkOf, linkAt, rosterOf } from './links.js';
 import { get } from './path.js';
 
@@ -101,6 +101,20 @@ export function entryAsks(sc, segs) {
       text: '润色圈定的这一条（' + where + '）里成段的文字（' + names + (prose.length > 6 ? '等' : '') + '）：文从字顺、贴合时代口吻；' + KEEP + '。' });
   }
   return out;
+}
+
+// ---------- 落了笔之后 ----------
+// 接着做什么（至多三样）：新添的条目核一核史实（史实卷里、国师这一轮没核过的），再是动过的几章里还缺着的。
+// landed：[{ op: 'add' | 'chg' | 'rm', segs }]，在现稿里的位置；checked：国师这一轮已经核过史实
+export function nextAsks(sc, landed, { historical = true, checked = false } = {}) {
+  const out = [], fresh = landed.filter((x) => x.op === 'add' && x.segs && HISTORIC.has(x.segs[0]));
+  if (historical && !checked && fresh.length) {
+    const names = fresh.slice(0, 8).map((x) => pathLabel(sc, x.segs));
+    out.push({ id: 'verify', label: '核一核新添的' + (fresh.length > 1 ? ' ' + fresh.length + ' 条' : '这一条'), pin: fresh.length === 1 ? fresh[0].segs : undefined,
+      text: '核对刚添的' + (fresh.length > 1 ? '这 ' + fresh.length + ' 条' : '这一条') + '（' + names.join('、') + (fresh.length > names.length ? '……' : '') + '）的史实：逐项看人名、年月、官职、地名、事迹与史书是否相符。写错的改正，存疑的标待核；收尾时逐条说明改了什么、依据何在。' });
+  }
+  for (const id of new Set(landed.map((x) => x.segs && chapterOf(x.segs[0])).filter(Boolean))) for (const a of chapterAsks(sc, id)) if (a.found) out.push(a);
+  return out.slice(0, 3);
 }
 
 // ---------- 起手建议：随章换 ----------

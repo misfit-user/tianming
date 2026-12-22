@@ -226,7 +226,8 @@ const ENTITY_NOUN = {
   factionRelations: '势力关系', items: '器物', events: '事件', rigidHistoryEvents: '史事', goals: '目标', initialEnYuan: '恩怨', initialPatronNetwork: '师门',
   officeTree: '官署', cities: '城池', variables: '变量', externalForces: '域外势力', openingLetters: '书信', memorials: '章奏', openingRumors: '风闻',
   openingAudiences: '召对', currentIssues: '议题', timeline: '大事', traitDefinitions: '特质', culturalWorks: '作品', techTree: '技术', civicTree: '举措',
-  histAnchors: '结局', imperialEdicts: '政令', winCond: '胜利条件', loseCond: '失败条件'
+  histAnchors: '结局', imperialEdicts: '政令', winCond: '胜利条件', loseCond: '失败条件',
+  positions: '职位', divisions: '区划', initialTroops: '兵马'   // 套在里头的几类
 };
 
 export function entityNoun(topKey) {

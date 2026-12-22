@@ -4,7 +4,7 @@
 import * as agent from '../../adapter/workshop-agent.js';
 import { diff, merge, invert } from '../model/align.js';
 import { coerceCollections } from '../model/folio.js';
-import { land, groupsOf } from './mapwork.js';
+import { land, touchedBy } from './mapwork.js';
 
 const uniq = (arr) => [...new Set(arr)];
 const msg = (err) => String((err && err.message) || err || '未知错误');
@@ -48,18 +48,9 @@ export function planCommit(live, work, take) {
 // 落下的一笔记什么：前后两份实际差了哪些（按条目，撤回就照它反着并；舆图连带改好的账目也在内），
 // 与折子上取了的几处怎么称（两边工坊的改动账都照这个）：几条几名、几处，其中舆图几笔（maps）
 export function ledgerEntry(before, after, work, accepted) {
-  const taken = new Set(accepted), counts = { add: 0, chg: 0, rm: 0 }, names = [], places = [];
-  let maps = 0;
-  for (const g of groupsOf(work)) {
-    const rows = g.rows.filter((r) => taken.has(work.entries[r.idx]));
-    if (!rows.length) continue;
-    const op = g.status === 'added' ? 'add' : g.status === 'removed' ? 'rm' : 'chg';
-    if (g.atlas) { maps = rows.length; places.push(...uniq(rows.map((r) => r.place)).map((name) => ({ op, top: g.top, name }))); continue; }
-    counts[op]++;
-    names.push({ op, top: g.top, name: g.name });
-  }
-  counts.chg += places.length;
-  return { diffs: diff(before, after), aligned: true, counts, names: names.concat(places).slice(0, 24), total: accepted.length, maps };
+  const taken = new Set(accepted), who = touchedBy(work, (d) => taken.has(d)), n = (op) => who.filter((x) => x.op === op).length;
+  return { diffs: diff(before, after), aligned: true, counts: { add: n('add'), chg: n('chg'), rm: n('rm') }, names: who.map(({ op, top, name }) => ({ op, top, name })).slice(0, 24),
+    total: accepted.filter((d) => !work.pairs.has(work.entries.indexOf(d))).length, maps: accepted.filter((d) => d.type === 'atlas').length };
 }
 // 撤回几笔（chain：从新到旧）。那几处后来又被改过就停下，一处不撤 → { ok:false, conflicts }；成 → { ok:true, next, keys }
 export function planRevert(live, chain) {

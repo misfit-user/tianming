@@ -8,6 +8,7 @@ import { juan, zhou } from '../../kit/index.js';
 import { essentials, startDate, entryFacts, roleKindLabel, protagonistPlan, currentIndex, findPeople, rulersOf, factionOf, hasLeader, workList, PLAYER_ROLES } from '../model/glance.js';
 import { CHAPTERS, chapterById, chapterFill, newEntity, entityTitle, labelAt, placeOf, topTitle } from '../model/catalog.js';
 import { readIssues } from '../model/checkup.js';
+import { ABILITIES } from '../model/digest.js';
 import { chapterAsks, entryAsks, openingBrief, officeFacts, countEvents } from '../model/asks.js';
 import * as start from '../../adapter/workshop-start.js';
 import * as agent from '../../adapter/workshop-agent.js';
@@ -210,12 +211,11 @@ function writeOpening(ctx) {
 }
 
 // ---------- 主角 ----------
-const GAUGES = ['intelligence', 'administration', 'military', 'valor', 'charisma', 'diplomacy', 'management', 'benevolence', 'integrity'];
 // 一个人的样子：画像、名、年岁、身份、性格与所求、能力、小传（主角卡、定主角的右边同用）。of：身份那一行；at：在名录里第几位
 function portrait(sc, c, at, of) {
   const label = (key) => labelAt(sc, ['characters', at, key]) || key;
   const line = (key) => (text(c[key]) ? h('p', h('i', label(key)), h('span', { title: text(c[key]) }, text(c[key]))) : null);
-  const bars = GAUGES.filter((k) => typeof c[k] === 'number' && c[k] >= 0 && c[k] <= 100);
+  const bars = ABILITIES.filter((k) => typeof c[k] === 'number' && c[k] >= 0 && c[k] <= 100);
   return [h('div.ws-g-person', zhou({ name: String(c.name || ''), src: start.portrait(c.portrait) }),
     h('div', h('h4', String(c.name || '（未名）'), h('small', [Number.isFinite(c.age) ? c.age + ' 岁' : '', text(c.gender)].filter(Boolean).join(' · '))),
       h('p.of', of.filter(Boolean).join(' · ')), line('personality'), line('personalGoal'))),
@@ -248,7 +248,7 @@ function whoCard(ctx, facts, entry) {
   const kind = roleKindLabel(facts.who && facts.who.roleKind);
   const role = PLAYER_ROLES.find(([v]) => v && v === String(pi.playerRole || ''));
   const as = role ? role[1] : /^君主$/.test(pi.playerRole || '') ? '一方之主' : text(pi.playerRole);
-  const thin = [text(c.bio) ? '' : '小传', GAUGES.some((k) => typeof c[k] === 'number') ? '' : '能力'].filter(Boolean);
+  const thin = [text(c.bio) ? '' : '小传', ABILITIES.some((k) => typeof c[k] === 'number') ? '' : '能力'].filter(Boolean);
   const fill = ctx.say && thin.length ? entryAsks(sc, ['characters', ci])[0] : null;   // 只有个名字的：请国师补全这一条
   add(card, title(h('button.ws-pb.bare', { type: 'button', onclick: () => ctx.navigate(placeOf(['characters', ci])) }, '看此人'), pick('换主角')),
     portrait(sc, c, ci, [text(c.officialTitle) || text(c.title), fac, kind && kind !== '臣属身份' ? kind : '', as && as !== kind ? '玩家身份：' + as : '']),

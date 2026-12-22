@@ -1,13 +1,14 @@
 // 剧本工坊 · 名录与详情：成列的条目（人物、势力、事件、变量……）左边一列名录，右边一条的案头：
-// 题头（像、名、要紧的几样）、章节的小目、全部字段。区划另走 tree.js，题头与小目同一副。
+// 题头（像、名、要紧的几样）、章节的小目、全部字段；中间隔着版心，鱼尾翻上一条、下一条。区划另走 tree.js，题头与小目同一副。
 import { h, replaceChildren as put } from '../../core/dom.js';
-import { entityTitle, entitySub, entityNoun, newEntity, newId } from '../model/catalog.js';
+import { entityTitle, entitySub, entityNoun, newEntity, newId, chapterById } from '../model/catalog.js';
 import { valueName } from '../model/naming.js';
 import { factsOf } from '../model/digest.js';
 import { rawEditor, format, clone } from './fields.js';
 import { entityForm, sectionsOf } from './blocks.js';
 import { badge, colorOf } from './face.js';
 import { guoshiMenu, menuButton } from './menu.js';
+import { createSpine } from './spine.js';
 
 const cnt = (n) => String(n);   // 工坊里的数是数据：一律阿拉伯数字，窄处也排得下
 
@@ -36,21 +37,33 @@ export function entryHead({ pic = null, title, tags = [], facts = [], acts, sect
     sections.length > 1 ? h('nav.ws-secs', { 'aria-label': '章节' }, sections.map((s) => h('button', { type: 'button', dataset: { to: s.id }, onclick: () => onSection(s.id) }, s.title))) : null);
 }
 
-// 章节的小目跟着滚动走：看到哪一节，哪一枚亮着；点了滚过去
-export function followSections(head, body) {
+// 章节的小目跟着滚动走：看到哪一节，哪一枚亮着；点了滚过去。
+// spot() 说眼下看到哪一节的哪一处；stay 是上一条看到的那一处：换了一条，还停在同一节（一位位对着看才具，不必回回重新滚下去）
+export function followSections(head, body, stay = null) {
   const secs = [...body.querySelectorAll('.ws-grp[data-grp]')];
   const tabs = [...head.querySelectorAll('.ws-secs > button')];
-  if (!tabs.length) return { go() {} };
-  const mark = () => {
+  if (!tabs.length) return { go() {}, spot: () => null };
+  const seen = () => {
     const at = body.scrollTop + 24;
     let cur = secs[0];
     for (const s of secs) if (s.offsetTop <= at) cur = s;   // 案头自己是定位的，offsetTop 就从它的内容顶上量起
+    return cur;
+  };
+  const mark = () => {
+    let cur = seen();
     if (body.scrollTop + body.clientHeight >= body.scrollHeight - 4 && body.scrollTop > 0) cur = secs[secs.length - 1];
     for (const t of tabs) t.classList.toggle('on', !!cur && t.dataset.to === cur.dataset.grp);
   };
   body.addEventListener('scroll', mark, { passive: true });
-  requestAnimationFrame(mark);
-  return { go(id) { const s = secs.find((x) => x.dataset.grp === id); if (s) body.scrollTo({ top: s.offsetTop - 8, behavior: 'smooth' }); } };
+  requestAnimationFrame(() => {
+    const s = stay && !body.contains(document.activeElement) ? secs.find((x) => x.dataset.grp === stay.grp) : null;   // 焦点已落在哪一格的，照那一格
+    if (s) body.scrollTop = s.offsetTop + Math.min(stay.by, Math.max(0, s.offsetHeight - 80));
+    mark();
+  });
+  return {
+    go(id) { const s = secs.find((x) => x.dataset.grp === id); if (s) body.scrollTo({ top: s.offsetTop - 8, behavior: 'smooth' }); },
+    spot() { const s = seen(); return s ? { grp: s.dataset.grp, by: body.scrollTop - s.offsetTop } : null; }
+  };
 }
 
 // ctx：{ doc, notice, focus(fk), ui:{ sel, filter, facet, raw, shown, open } }
@@ -64,7 +77,21 @@ export function collectionView(ctx, { segs, top, groupKey = top, noun = entityNo
     const i = ui.sel.has(key) ? ui.sel.get(key) : 0;
     return n ? Math.max(0, Math.min(n - 1, i)) : -1;
   };
-  const select = (i) => { ui.sel.set(key, i); ui.rerender(); };
+  let follow = null;
+  const select = (i) => { ui.sel.set(key, i); ui.stay = follow && follow.spot(); ui.rerender(); };
+
+  // 翻到名录里的上一条、下一条（照眼下寻得的次序）。正写着哪一格，翻过去还在那一格
+  const near = { prev: null, next: null };
+  function turn(by) {
+    const cur = selected(), to = by < 0 ? near.prev : near.next;
+    if (to == null) return;
+    const on = document.activeElement, fk = (on && on.dataset && on.dataset.fk) || '', at = format(segs.concat(cur)) + '.';
+    if (fk.startsWith(at)) ctx.focus([format(segs.concat(to)) + '.' + fk.slice(at.length), key + '#' + to]);
+    else if (fk === key + '#' + cur) ctx.focus(key + '#' + to);
+    select(to);
+    requestAnimationFrame(() => document.querySelector('.ws-row.on')?.scrollIntoView({ block: 'nearest' }));
+  }
+  const spine = createSpine({ chapter: (chapterById(ui.chapter) || { short: noun }).short, book: doc.scenario.name, onTurn: turn });
 
   const facetKey = FACET[top] || '';
   const facetOf = (it) => (isPlain(it) && typeof it[facetKey] === 'string' ? it[facetKey] : '');
@@ -92,7 +119,7 @@ export function collectionView(ctx, { segs, top, groupKey = top, noun = entityNo
   } });
   const dir = h('div.ws-dir', h('div.ws-dir-tools', search, h('button.ws-pb.zhu', { type: 'button', title: '在名录末尾添一' + noun, onclick: () => addOne() }, '＋ 添' + noun)), count, listBox);
   const detail = h('div.ws-detail');
-  const el = h('div.ws-coll', dir, detail);
+  const el = h('div.ws-coll', dir, spine.el, detail);
 
   function renderList() {
     const q = (ui.filter.get(key) || '').trim().toLowerCase();
@@ -106,8 +133,12 @@ export function collectionView(ctx, { segs, top, groupKey = top, noun = entityNo
     const only = facets.get(key);
     const hits = [];
     items.forEach((it, i) => { if ((only === undefined || facetOf(it) === only) && matches(it, i, top, q, sc)) hits.push(i); });
-    const limit = ui.shown.get(key) || PAGE;
-    const cur = selected();
+    const cur = selected(), pos = hits.indexOf(cur);
+    const limit = Math.max(ui.shown.get(key) || PAGE, Math.ceil((pos + 1) / PAGE) * PAGE);   // 眼下这一条总在单子里
+    const title = (i) => '「' + entityTitle(top, items[i], i, sc) + '」';
+    near.prev = hits.filter((i) => i < cur).pop() ?? null;   // 眼下这一条不在寻得的里头，也往它前后最近的翻
+    near.next = hits.find((i) => i > cur) ?? null;
+    spine.paint({ at: pos + 1, of: hits.length, prev: near.prev == null ? '' : '上一条' + title(near.prev), next: near.next == null ? '' : '下一条' + title(near.next) });
     let pick = null;
     if (sorted.length) {
       pick = h('select.ws-facet', { title: '只看哪一类', onchange: () => { if (pick.value === '') facets.delete(key); else facets.set(key, sorted[Number(pick.value)][0]); renderList(); } },
@@ -172,7 +203,6 @@ export function collectionView(ctx, { segs, top, groupKey = top, noun = entityNo
     const plain = !raw && isPlain(item);
     if (plain) body.append(...entityForm(ctx, p, item, { groupKey, siblings: items }));
     else body.append(rawEditor(ctx, p, item));
-    let follow = null;
     const head = entryHead({ title, facts: factsOf(top, item, sc), pic: badge(top, item, colorOf(top, item, sc), 'ws-pic'),
       tags: isPlain(item) && top === 'characters' ? [item.isPlayer === true ? '主角' : '', item.alive === false ? '已故' : ''].filter(Boolean) : [],
       sections: plain ? sectionsOf(groupKey, item) : [], onSection: (id) => follow.go(id),
@@ -183,7 +213,8 @@ export function collectionView(ctx, { segs, top, groupKey = top, noun = entityNo
         { label: raw ? '回到逐项编辑' : '看原文', hint: raw ? '' : '这一条的 JSON，可直接改', onpick: () => { if (raw) ui.raw.delete(path); else ui.raw.add(path); ui.rerender(); } },
         { label: '删去这一条', hint: '可撤销', danger: true, onpick: () => removeOne(i) }].filter(Boolean), { title: '挪移、复制、原文、删除' })] });
     detail.replaceChildren(head, body);
-    follow = followSections(head, body);
+    follow = followSections(head, body, ui.stay);
+    ui.stay = null;
   }
 
   renderList();
@@ -202,5 +233,5 @@ export function collectionView(ctx, { segs, top, groupKey = top, noun = entityNo
   }
   // 眼下选中的那一条（国师席据此知道你在看哪一处）
   const where = () => { const i = selected(); return { segs: i < 0 ? segs : segs.concat(i), list: segs, index: i < 0 ? null : i }; };
-  return { el, light, where };
+  return { el, light, where, turn, spined: true };
 }

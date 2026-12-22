@@ -36,6 +36,7 @@ import { faultOf } from './faults.js';
 import { contextPane, kTok, sizeOf } from './context.js';
 import { icon } from './icons.js';
 import { yin, press, MODE_YIN } from './seals.js';
+import { upright } from '../views/upright.js';
 import { modelState, connectPane } from './connect.js';
 
 const MODE_KEY = 'tm_ws_agent_mode';
@@ -526,7 +527,7 @@ export async function createDock(shellApi) {
     startsKey = key;
     const asks = chapterAsks(st.doc.scenario, chapter);
     const told = new Set(asks.map((a) => SAME[a.label] || a.label));
-    const line = (x, run) => h('button', { type: 'button', title: x.tip || x.text, disabled: !!st.run, onclick: run }, h('span', x.label));
+    const line = (x, run) => h('button', { type: 'button', title: x.tip || x.text, disabled: !!st.run, onclick: run }, h('span', upright(x.label)));
     put(startsBox, asks.map((a) => line(a, () => pickSugg(a)))
       .concat(STOCK.filter((x) => !told.has(x.label)).map((x) => line(x, () => (x.run ? x.run() : pickStock(x))))).slice(0, STARTS));
   }

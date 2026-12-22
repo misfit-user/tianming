@@ -51,7 +51,7 @@
 
 /* 图例 */
 .wa-legend { position: absolute; left: 1.125rem; bottom: 1.125rem; display: flex; flex-direction: column; gap: .0625rem; min-width: 8.5rem; max-height: calc(100% - 12rem); overflow: auto; padding: .4375rem .375rem .5rem;
-  scrollbar-width: thin; background: var(--wa-card); box-shadow: inset 0 0 0 1px rgba(80, 52, 30, .4), 0 .125rem .375rem rgba(60, 35, 15, .22); }
+  background: var(--wa-card); box-shadow: inset 0 0 0 1px rgba(80, 52, 30, .4), 0 .125rem .375rem rgba(60, 35, 15, .22); }
 .wa-legend > b { margin: 0 .25rem .25rem; padding-bottom: .25rem; font: 400 var(--fs-3) var(--f-title); letter-spacing: .2em; color: var(--ink); border-bottom: 1px solid var(--ws-line); }
 .wa-legend > button { display: grid; grid-template-columns: .875rem minmax(0, 1fr) auto; gap: .4375rem; align-items: center; padding: .125rem .3125rem; border: 0; cursor: pointer; background: none; color: var(--ink-soft); font: var(--fs-2) var(--f-kai); text-align: left; }
 .wa-legend > button > i { width: .875rem; height: .625rem; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .25); }

@@ -222,7 +222,7 @@ export const RANGE_AT = Object.freeze({
     factions/economy factions/strength factions/courtInfluence factions/popularInfluence factions/prestige factions/cultureLevel factions/loyaltyToSong factions/currentMorale factions/cohesion.*
     authorityConfig/huangquan authorityConfig/huangwei authorityConfig/minxin huangquanSubDims.* huangweiSubDims.* minxinByClass.* huangquan/index huangquan/value huangwei/index huangwei/perceivedIndex huangwei/value
     minxin/trueIndex minxin/perceivedIndex minxin/true corruption/trueIndex corruption/perceivedIndex corruption/true corruption/perceived supervision.level institutions.radius institutions.independence institutions.corruption
-    characters/affinity characters/trust characters/respect characters/fear characters/hostility characters/health characters/stress characters/clanPrestige characters/partyInfluence
+    characters/affinity characters/trust characters/respect characters/fear characters/hostility characters/health characters/stress characters/clanPrestige characters/partyInfluence characters/integrity
     relations/affinity relations/trust relations/respect relations/fear relations/hostility relations/strength families/prestige vassalRelations.loyalty entrenchedFactions.strength`),
   ...span(0, 1, `eraState/politicalUnity eraState/centralControl eraState/socialStability eraState/economicProsperity eraState/culturalVibrancy eraState/bureaucracyStrength
     eraState/militaryProfessionalism powerMinister.controlLevel`),

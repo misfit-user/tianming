@@ -18,6 +18,7 @@ import { createTopbar } from './topbar.js';
 import { createRail } from './rail.js';
 import { createHistory } from './history.js';
 import { createGrip } from './grip.js';
+import { hangShi } from '../agent/seals.js';
 
 const DRAFT = '__autosave__';   // 暂存在卷宗里的编号都以它打头，一卷一份
 const AUTOSAVE_MS = 120000;
@@ -36,6 +37,7 @@ export function newUiState() {
 // extensions：{ dock(shellApi) → { el, dispose … }, atlas(shellApi) → { mount, light, where, dispose } }（国师席、舆图，可无）
 export function createShell({ session, stage = null, onPlaytest = null, onClose = null, extensions = {} }) {
   const el = h('div.ws.no-dock', { role: 'application', 'aria-label': '剧本工坊' });
+  hangShi();
   const bar = createTopbar({ on: {
     home: () => goHome(), back: () => stroll(-1), forward: () => stroll(1), find: () => find(), undo: () => undo(), redo: () => redo(), history: () => hist.toggle(),
     save: () => save(), play: () => playtest(), dock: () => toggleDock(), close: () => close()
@@ -118,7 +120,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
       doc: session.doc,
       ui: Object.assign(session.ui, { rerender: renderMain, keys: shown.keys }),
       notice,
-      focus: (fk) => { pendingFocus = fk; },
+      focus: (fk) => { pendingFocus = fk; },   // 一处，或几处（落在头一处在的上头）
       ask: dock && dock.ask ? (what) => { openDock(); dock.ask(what); } : null,
       say: viewSay(),
       explain: dock && dock.explain ? (focus) => { openDock(); dock.explain(focus); } : null,
@@ -157,10 +159,11 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     dock?.refreshFocus?.();
     for (const n of main.querySelectorAll('[data-sk]')) if (scrolls.has(n.dataset.sk)) n.scrollTop = scrolls.get(n.dataset.sk);
     if (fk) {
-      const t = main.querySelector('[data-fk="' + CSS.escape(fk) + '"]');
+      const t = [].concat(fk).reduce((got, k) => got || main.querySelector('[data-fk="' + CSS.escape(k) + '"]'), null);
       if (t) {
         t.focus({ preventScroll: !explicit });
-        if (explicit && t.select) t.select();
+        if (explicit && t.tagName === 'TEXTAREA') t.setSelectionRange(t.value.length, t.value.length);   // 成段的字不全选：一敲就没了
+        else if (explicit && t.select) t.select();
         else if (a != null && t.setSelectionRange) { try { t.setSelectionRange(a, b); } catch (_err) { /* 数字框不认选区 */ } }
       }
     }
@@ -474,6 +477,13 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     if (e.altKey && !mod && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !(t && t.closest && t.closest('input, textarea, select'))) {
       e.preventDefault();
       stroll(e.key === 'ArrowLeft' ? -1 : 1);
+      return;
+    }
+    // Alt ↑↓：翻到上一条、下一条（没有名录的翻页），正写着哪一格还在哪一格。下拉的单子不抢（Alt ↓ 是展开它）
+    if (e.altKey && !mod && !e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && session.doc && view && view.turn && !(t && t.closest && t.closest('select, .ws-pick, .ws-float, .ws-dock-slot'))) {
+      e.preventDefault();
+      e.stopPropagation();
+      view.turn(e.key === 'ArrowUp' ? -1 : 1);
       return;
     }
     if (!mod || e.altKey) return;

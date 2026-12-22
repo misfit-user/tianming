@@ -1,13 +1,14 @@
-// 剧本工坊 · 区划树：每个势力一棵树（divisions 或 children 两路都认），左树右详。
+// 剧本工坊 · 区划树：每个势力一棵树（divisions 或 children 两路都认），左树右详，中间的版心照树上露着的次序翻。
 // 选中的是路径；增删挪都在原路径上做，写法不互转。
 import { h, replaceChildren as put } from '../../core/dom.js';
 import { adminTrees } from '../model/dialect.js';
-import { newEntity } from '../model/catalog.js';
+import { newEntity, chapterById } from '../model/catalog.js';
 import { valueName } from '../model/naming.js';
 import { parse, format } from '../model/path.js';
 import { rawEditor, entityForm, sectionsOf } from './blocks.js';
 import { entryHead, followSections } from './collection.js';
 import { guoshiMenu, menuButton } from './menu.js';
+import { createSpine } from './spine.js';
 
 const cnt = (n) => String(n);   // 工坊里的数是数据：一律阿拉伯数字，窄处也排得下
 
@@ -41,7 +42,10 @@ export function treeView(ctx) {
     } else if (segs.length > 2) to = listBox.querySelector('[data-path="' + CSS.escape(format(segs.slice(0, -2))) + '"]');
     if (to && to.dataset.path) { ctx.focus(to.dataset.fk); select(to.dataset.path); }
   } });
-  const el = h('div.ws-coll', h('div.ws-dir', h('div.ws-dir-tools', search), count, listBox), detail);
+  let follow = null;
+  const near = { prev: '', next: '' };
+  const spine = createSpine({ chapter: (chapterById(ui.chapter) || { short: '区划' }).short, book: doc.scenario.name, onTurn: (by) => turn(by) });
+  const el = h('div.ws-coll', h('div.ws-dir', h('div.ws-dir-tools', search), count, listBox), spine.el, detail);
 
   const expanded = (path, depth) => ui.open.has('t:' + path) || (!ui.open.has('t!' + path) && depth < 1);
   const toggle = (path, depth) => {
@@ -54,7 +58,17 @@ export function treeView(ctx) {
     const t = trees[0];
     return t ? (t.nodes[0] ? t.nodes[0].path : t.path) : null;
   }
-  const select = (path) => { ui.sel.set(KEY, path); ui.rerender(); };
+  const select = (path) => { ui.sel.set(KEY, path); ui.stay = follow && follow.spot(); ui.rerender(); };
+  // 翻到树上露着的上一处、下一处；正写着哪一格，翻过去还在那一格
+  function turn(by) {
+    const cur = current(adminTrees(doc.scenario)), to = by < 0 ? near.prev : near.next;
+    if (!to) return;
+    const on = document.activeElement, fk = (on && on.dataset && on.dataset.fk) || '';
+    if (cur && fk.startsWith(cur + '.')) ctx.focus([to + fk.slice(cur.length), KEY + '#' + to]);
+    else if (fk === KEY + '#' + cur) ctx.focus(KEY + '#' + to);
+    select(to);
+    requestAnimationFrame(() => document.querySelector('.ws-tnode.on')?.scrollIntoView({ block: 'nearest' }));
+  }
 
   function renderDir() {
     const trees = adminTrees(doc.scenario);
@@ -82,6 +96,10 @@ export function treeView(ctx) {
       walk(t.nodes, []);
     }
     put(count, h('span', '共 ' + cnt(trees.length) + ' 方 · ' + cnt(total) + ' 处'));
+    const paths = rows.map((r) => r.dataset.path), at = paths.indexOf(cur), named = (p) => { const n = p && doc.get(p); return n ? '「' + (n.factionName && parse(p).length === 2 ? n.factionName : nameOf(n)) + '」' : ''; };
+    near.prev = at > 0 ? paths[at - 1] : '';
+    near.next = paths[at + 1] || '';
+    spine.paint({ at: at + 1, of: rows.length, prev: near.prev && '上一处' + named(near.prev), next: near.next && '下一处' + named(near.next) });
     put(listBox, rows.length ? rows : h('p.ws-hint', '没有合的区划'));
   }
 
@@ -129,7 +147,6 @@ export function treeView(ctx) {
     if (view && ck) delete view[ck];
     if (plain) body.append(...entityForm(ctx, segs, view, { groupKey: 'adminDivision', siblings }));
     else body.append(rawEditor(ctx, segs, node));
-    let follow = null;
     const crumbs = [];
     for (let n = 4; n < segs.length; n += 2) crumbs.push(nameOf(doc.get(segs.slice(0, n))));
     const kids = ck ? node[ck].length : 0;
@@ -145,7 +162,8 @@ export function treeView(ctx) {
           { label: raw ? '回到逐项编辑' : '看原文', hint: raw ? '' : '这一处的 JSON，可直接改', onpick: () => { if (raw) ui.raw.delete(path); else ui.raw.add(path); ui.rerender(); } },
           isRoot ? null : { label: '删去这一处', hint: '连同它的下辖；可撤销', danger: true, onpick: drop }].filter(Boolean), { title: '添同级、挪移、原文、删除' })] });
     detail.replaceChildren(head, body);
-    follow = followSections(head, body);
+    follow = followSections(head, body, ui.stay);
+    ui.stay = null;
   }
 
   function addChild(segs, node) {
@@ -178,7 +196,7 @@ export function treeView(ctx) {
 
   renderDir();
   renderDetail();
-  return { el, light() { renderDir(); const name = detail.querySelector('.ws-dname > h3 > span'); const p = current(adminTrees(doc.scenario)); if (name && p && parse(p).length > 2) name.textContent = nameOf(doc.get(p)); },
+  return { el, turn, spined: true, light() { renderDir(); const name = detail.querySelector('.ws-dname > h3 > span'); const p = current(adminTrees(doc.scenario)); if (name && p && parse(p).length > 2) name.textContent = nameOf(doc.get(p)); },
     where: () => { const p = current(adminTrees(doc.scenario)); return { segs: p ? parse(p) : [KEY], list: [KEY], index: null }; } };
 }
 

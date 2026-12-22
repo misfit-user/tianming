@@ -56,5 +56,5 @@ export function guoshiMenu(ctx, segs, { label = '' } = {}) {
   const sc = ctx.doc.scenario;
   const items = ctx.say ? entryAsks(sc, segs).map((a) => ({ label: a.label, hint: a.hint, title: a.text, onpick: () => ctx.say(a.text, { send: true, pin: a.pin }) })) : [];
   if (ctx.ask) items.push({ label: '自己说…', hint: '圈定这一条，话自己写', onpick: () => ctx.ask({ path: format(segs), label: label || pathLabel(sc, segs) }) });
-  return menuButton('请国师', items, { title: '把这一条交国师：补全、核史实、润色，或自己说', cls: '.ws-mn-btn' });
+  return menuButton('请国师', items, { title: '把这一条交国师：补全、核史实、润色，或自己说', cls: '.shi' });
 }

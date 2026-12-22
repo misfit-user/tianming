@@ -29,5 +29,10 @@ export function press(el, chars, { style = 'bai', paste = 'zhu' } = {}) {
 // 一枚印文：只看，不能点。cls 如 '.stamp'（盖下去的那一下）
 export const yin = (chars, { cls = '', ...o } = {}) => press(h('i.ag-yin' + cls, { 'aria-hidden': 'true' }), chars, o);
 
+// 一方小「师」挂在根上（--yin-shi）：主案里凡是把话交国师的钮，前头都钤它（样式里的 .shi）
+export function hangShi() {
+  carve('师|bai|zhu', '师', 'bai', 'zhu').then((url) => document.documentElement.style.setProperty('--yin-shi', 'url(' + url + ')'));
+}
+
 // 三档权限各一方：[字, 泥色]
 export const MODE_YIN = Object.freeze({ plan: ['策', { paste: 'qing' }], review: ['审', { paste: 'zhe' }], auto: ['行', { paste: 'zhu' }] });

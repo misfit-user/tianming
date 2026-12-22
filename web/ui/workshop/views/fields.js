@@ -81,7 +81,7 @@ export function fieldRow(ctx, segs, key, value, { removable = true, label = '', 
 // 点了话就呈，圈定这一格；改动照常成折子，看过再落
 function proseTag(ctx, asks) {
   const blank = asks[0].id === 'draft';
-  return h('span.ws-gs' + (blank ? '.blank' : ''), blank ? null : h('i', '国师'),
+  return h('span.ws-gs' + (blank ? '.blank' : ''), h('i.shi'),
     asks.map((a) => h('button', { type: 'button', title: a.text, onclick: () => ctx.say(a.text, { send: true, pin: a.pin }) }, a.label)));
 }
 
@@ -302,11 +302,18 @@ function ownRange(ctx, segs, help) {
 }
 
 // ---------- 是否 ----------
+let circled = '';   // 正圈的是哪一格：圈只在落笔那一下画出来，换条目、翻页时已圈的不再一齐重画一遍
 export function boolEditor(ctx, segs, value) {
-  const label = say(ctx, segs, '改');
-  const yes = h('button' + (value ? '.on' : ''), { type: 'button', 'aria-pressed': String(!!value), dataset: { fk: format(segs) }, onclick: () => ctx.doc.set(segs, true, label) }, '是');
-  const no = h('button' + (!value ? '.on' : ''), { type: 'button', 'aria-pressed': String(!value), onclick: () => ctx.doc.set(segs, false, label) }, '否');
-  return h('span.ws-tg', yes, no);
+  const label = say(ctx, segs, '改'), path = format(segs);
+  const circle = (v) => {
+    if (ctx.doc.get(segs) === v) return;
+    circled = path;
+    ctx.focus?.(path);   // 写稿当即重画这一页，键盘落回圈着的那个字
+    ctx.doc.set(segs, v, label);
+    circled = '';
+  };
+  const side = (v, text) => { const on = !!value === v; return h('button' + (on ? '.on' + (circled === path ? '.now' : '') : ''), { type: 'button', 'aria-pressed': String(on), dataset: on ? { fk: path } : null, onclick: () => circle(v) }, text); };
+  return h('span.ws-tg', side(true, '是'), side(false, '否'));
 }
 
 function noneEditor(ctx, segs, value) {

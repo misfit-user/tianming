@@ -1,7 +1,7 @@
-// 剧本工坊 · 一章：章里分几页（目录照它列），眼下这一页的页首与编辑处。
+// 剧本工坊 · 一章：章里分几页（目录照它列），眼下这一页是一叶稿本——天头写页名，版框里是编辑处，版心的鱼尾翻条目、翻页。
 // 编辑处按值的形分派：成列的条目走名录与详情，区划走树，长文走笺，配置走账册，太大的给摘要与原文。
 import { h } from '../../core/dom.js';
-import { chapterById, chapterKeys, chapterFill, topTitle, topNote, contextOf, entityNoun, blankValue, shapeOf, pathLabel, isMetaKey, META_TITLE, labelAt, bigLayout } from '../model/catalog.js';
+import { CHAPTERS, MISC, GLANCE, chapterById, chapterKeys, chapterFill, topTitle, topNote, contextOf, entityNoun, blankValue, shapeOf, pathLabel, isMetaKey, META_TITLE, labelAt, bigLayout } from '../model/catalog.js';
 import { blankMap } from '../atlas/sketch.js';
 import { describe, variableKindLabel } from '../model/dialect.js';
 import { proseAsks, pageAsk } from '../model/asks.js';
@@ -9,6 +9,7 @@ import { fieldRow, fieldGrid, sizeOf, BIG_CHARS, chipsEditor, originId } from '.
 import { rawEditor, addFieldControl, foldGroup } from './blocks.js';
 import { collectionView } from './collection.js';
 import { treeView } from './tree.js';
+import { createSpine } from './spine.js';
 
 const cnt = (n) => String(n);   // 工坊里的数是数据：一律阿拉伯数字，窄处也排得下
 
@@ -58,20 +59,35 @@ export function chapterView(ctx, chapterId) {
   const key = pageAt(sc, ui, chapterId, pages);
   const page = pages.find((p) => p.id === key) || null;
 
-  const body = h('div.ws-page');
-  let light = null, where = () => ({ segs: null }), full = false;
-  if (!page) body.append(h('div.ws-empty', h('b', '这一章空着'), h('small', '这份剧本没有属于这一章的字段。')));
-  else if (key === BRIEF) body.append(briefPane(ctx, chapterId, page.keys));
-  else if (key === MISSING) body.append(missingPane(ctx, chapterId, page.keys));
-  else {
-    const pane = keyPane(ctx, key);
-    body.append(pane.el);
-    light = pane.light || null;
-    where = pane.where || (() => ({ segs: [key] }));
-    full = !!pane.full;
-  }
-  const el = h('div.ws-chapter', full ? null : pageHead(ctx, ch, page), body);
-  return { el, light, where };
+  let pane = null, where = () => ({ segs: null });
+  if (!page) pane = { el: h('div.ws-empty', h('b', '这一章空着'), h('small', '这份剧本没有属于这一章的字段。')) };
+  else if (key === BRIEF) pane = { el: briefPane(ctx, chapterId, page.keys) };
+  else if (key === MISSING) pane = { el: missingPane(ctx, chapterId, page.keys) };
+  else { pane = keyPane(ctx, key); where = pane.where || (() => ({ segs: [key] })); }
+
+  // 舆图整幅摊开，不套版框；成列的自带版心（翻条目），别的在版框左缘立一道（翻页）
+  const fold = pane.full || pane.spined ? null : pageSpine(ctx, ch, pages, page, pane.parts);
+  const el = h('div.ws-chapter', pane.full ? null : pageHead(ctx, ch, page), pane.ears,
+    h('div.ws-page' + (pane.full ? '.full' : ''), fold && fold.el, pane.el));
+  return { el, light: pane.light || null, where, turn: fold ? fold.turn : pane.turn || null };
+}
+
+// 没有名录的一页怎么翻：一章一章、一页一页排下去；页里分了小目的先翻小目，翻过章首、章末，接着上一章的末页、下一章的头页
+function pageSpine(ctx, ch, pages, page, parts) {
+  const sc = ctx.doc.scenario;
+  const leaves = [{ go: { chapter: GLANCE.id }, ch: GLANCE, title: GLANCE.short }].concat(CHAPTERS, chapterKeys(sc, MISC.id).present.length ? [MISC] : [])
+    .flatMap((c) => (c.go ? [c] : pagesOf(sc, c.id).map((p) => ({ go: { chapter: c.id, key: p.id }, ch: c, title: p.title }))));
+  const at = page ? leaves.findIndex((l) => l.ch === ch && l.go.key === page.id) : -1;
+  const near = { prev: parts && parts.prev ? parts.prev : leaves[at - 1], next: at < 0 ? null : leaves[at + 1] };
+  const turn = (by) => { const to = by < 0 ? near.prev : near.next; if (!to) return; if (to.pick) to.pick(); else ctx.navigate?.(to.go); };
+  const spine = createSpine({ chapter: ch.short, book: sc.name, onTurn: turn });
+  const say = (l, word) => {
+    if (!l) return '';
+    if (l.pick) return word + '目「' + l.title + '」';
+    return l.ch === ch ? word + '页「' + l.title + '」' : word + '章「' + (l.ch.short === l.title ? '' : l.ch.short + ' · ') + l.title + '」';
+  };
+  spine.paint({ at: page ? pages.indexOf(page) + 1 : 0, of: pages.length, prev: say(near.prev, '上一'), next: say(near.next, '下一') });
+  return { el: spine.el, turn };
 }
 
 // 页首一行：页名（与章同名的只写一遍）、做什么用；右边缺着必填的点了就到，「讲讲这一页」请国师讲
@@ -83,7 +99,7 @@ function pageHead(ctx, ch, page) {
   return h('header.ws-head', h('h2', title === ch.short ? null : h('small', ch.short), title),
     h('p', (page && (NOTE[page.id] || topNote(page.id))) || ch.note, page && !page.keys ? h('code', page.id) : null),
     lack.length && page && page.id !== MISSING ? h('button.ws-pb.zhu', { type: 'button', title: '运行时要读、这份剧本还没有：' + lack.map(topTitle).join('、'), onclick: () => ctx.navigate({ chapter: ch.id, key: MISSING }) }, '缺 ' + cnt(lack.length) + ' 项必填') : null,
-    ask ? h('button.ws-pb', { type: 'button', title: ask.text, onclick: () => ctx.say(ask.text, { send: true, pin: ask.pin }) }, ask.label) : null);
+    ask ? h('button.ws-pb.shi', { type: 'button', title: ask.text, onclick: () => ctx.say(ask.text, { send: true, pin: ask.pin }) }, ask.label) : null);
 }
 
 // 要目：这一章零碎的字段一页列完（名目用顶层的中文名，用途写在下面）；编号与注记折在末尾
@@ -93,8 +109,9 @@ function briefPane(ctx, chapterId, keys) {
   const meta = keys.filter(isMetaKey);
   return h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + chapterId + '#brief' } },
     grid(keys.filter((k) => !isMetaKey(k))),
-    meta.length ? foldGroup(ctx, 'fold:' + chapterId + '#brief', META_TITLE, meta.length, grid(meta), '剧本的编号与编者注记。一般不用动') : null);
+    metaFold(ctx, 'fold:' + chapterId + '#brief', meta, grid(meta)));
 }
+const metaFold = (ctx, id, keys, body) => (keys.length ? foldGroup(ctx, id, META_TITLE, keys.length, body, '剧本的编号与编者注记。一般不用动') : null);
 
 // 尚缺：运行时会读、这份剧本没有的字段，一条一条可补。
 // 两份地图都没有州县时，「地图配置」补的是一张舆图认得的白纸，补上就摊开舆图、在图上绘地
@@ -162,7 +179,9 @@ export function keyPane(ctx, key) {
         h('div', { dataset: { slot: 'raw' } }, h('button.ws-pb', { type: 'button', onclick: (e) => e.target.closest('[data-slot]').replaceChildren(rawEditor(base, [key], v, { readonly: kb > 1024 })) }, kb > 1024 ? '看原文（只读）' : '看或改原文')));
       return { el: wrap };
     }
-    return { el: h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key } }, fieldGrid(base, [key], v), addFieldControl(base, [key], v).el) };
+    const keys = Object.keys(v), meta = keys.filter(isMetaKey);
+    return { el: h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key } }, fieldGrid(base, [key], v, { keys: keys.filter((k) => !isMetaKey(k)) }), addFieldControl(base, [key], v).el,
+      metaFold(ctx, 'fold:' + key, meta, fieldGrid(base, [key], v, { keys: meta }))) };
   }
   if (shape === 'text' && (PROSE_KEYS.has(key) || v.length > 120 || v.includes('\n'))) return prosePane(base, key, v);
   return { el: h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key } }, fieldRow(base, [key], key, v, { removable: true, note: '' })) };
@@ -175,13 +194,16 @@ function partsPane(ctx, key, v, parts, { labelOf, nounOf, topOf }) {
   let part = ui.sub.get(key);
   if (!parts.includes(part) && part !== '#rest') part = parts[0] || '#rest';
   const go = (k) => { ui.sub.set(key, k); ui.rerender(); };
-  const sub = h('nav.ws-tabs.sub', parts.map((k) => h('button.ws-tab' + (k === part ? '.on' : ''), { type: 'button', onclick: () => go(k) }, labelOf(k), h('small', cnt(v[k].length)))),
-    others.length ? h('button.ws-tab' + (part === '#rest' ? '.on' : ''), { type: 'button', onclick: () => go('#rest') }, '其余', h('small', cnt(others.length))) : null);
+  // 小目写在版框外头的书耳上：眼下这一目是贴着版框的一只，别的只写名
+  const ears = h('nav.ws-ears', { 'aria-label': '小目' }, parts.map((k) => h('button' + (k === part ? '.on' : ''), { type: 'button', 'aria-current': k === part ? 'true' : null, onclick: () => go(k) }, labelOf(k), h('small', cnt(v[k].length)))),
+    others.length ? h('button' + (part === '#rest' ? '.on' : ''), { type: 'button', 'aria-current': part === '#rest' ? 'true' : null, onclick: () => go('#rest') }, '其余', h('small', cnt(others.length))) : null);
   if (part === '#rest') {
-    return { el: h('div.ws-page', sub, h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key + '#rest' } }, fieldGrid(ctx, [key], v, { keys: others }))) };
+    const last = parts[parts.length - 1], meta = others.filter(isMetaKey);
+    return { ears, el: h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key + '#rest' } }, fieldGrid(ctx, [key], v, { keys: others.filter((k) => !isMetaKey(k)) }),
+      metaFold(ctx, 'fold:' + key + '#rest', meta, fieldGrid(ctx, [key], v, { keys: meta }))),
+      parts: last ? { prev: { title: labelOf(last), pick: () => go(last) } } : null };
   }
-  const coll = collectionView(ctx, { segs: [key, part], top: topOf(part), noun: nounOf(part) });
-  return { el: h('div.ws-page', sub, coll.el), light: coll.light, where: coll.where };
+  return Object.assign(collectionView(ctx, { segs: [key, part], top: topOf(part), noun: nounOf(part) }), { ears });
 }
 
 // 大块文章：左一幅朱丝栏笺（随字数长），右一条旁注：做什么用、多少字、请国师拟或润色
@@ -197,7 +219,7 @@ function prosePane(ctx, key, value) {
   const asks = ctx.say ? proseAsks(sc, [key], value) : [];
   return { el: h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key } }, h('div.ws-prose', ta,
     h('aside', count,
-      asks.length ? h('div', h('i', '请国师'), asks.map((a) => h('button.ws-pb', { type: 'button', title: a.text, onclick: () => ctx.say(a.text, { send: true, pin: a.pin }) }, a.label === '请国师拟' ? '拟一篇' : a.label))) : null))) };
+      asks.length ? h('div', asks.map((a, i) => h('button.ws-pb' + (i ? '' : '.shi'), { type: 'button', title: a.text, onclick: () => ctx.say(a.text, { send: true, pin: a.pin }) }, a.id === 'draft' ? '请国师拟一篇' : a.label))) : null))) };
 }
 
 export { entityNoun };

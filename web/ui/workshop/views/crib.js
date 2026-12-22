@@ -8,6 +8,7 @@ import { fieldAsks } from '../model/asks.js';
 import { helpOf } from './fields.js';
 
 const IDLE = '指着名目，这里说它做什么用；点进去写，这里可请国师讲解或代填。';
+const TURN = 'Alt ↑↓ 翻上一条、下一条，正写着哪一格就还在哪一格。';
 const NAMED = '.ws-f > label, .ws-bt, .ws-tbl th[data-path], .ws-mini > i';
 
 // 一条路径说人话：{ name 名目, where 在哪一条里, range 上下限, note 用途 }；末尾是第几项的，说它那一列
@@ -24,9 +25,10 @@ export function tell(sc, segs) {
 export function createCrib({ main, session, say }) {
   const name = h('b'), range = h('em'), note = h('span'), key = h('code'), acts = h('span.ws-pbs');
   const el = h('footer.ws-crib', name, range, note, key, acts);
-  let held = '', over = '', shown = null;
+  let held = '', over = '', shown = null, roster = false;   // roster：这一页有名录，鱼尾翻的是条目
 
   const pathOf = (t) => {
+    if (t.closest('.ws-dir, .ws-xin')) return '';   // 名录、鱼尾不是字段
     const fk = t.closest('[data-fk]');
     const raw = (fk && fk.dataset.fk) || (t.closest('[data-path]') || { dataset: {} }).dataset.path || '';
     return raw.split('#')[0];
@@ -37,7 +39,7 @@ export function createCrib({ main, session, say }) {
     if (!doc || !path) {
       shown = '';
       el.classList.add('idle');
-      put(name); put(range); put(key); put(acts); put(note, IDLE);
+      put(name); put(range); put(key); put(acts); put(note, roster ? IDLE + TURN : IDLE);
       return;
     }
     const mark = path + (over ? '' : '|' + doc.revision);
@@ -52,6 +54,7 @@ export function createCrib({ main, session, say }) {
     put(key, String(t.segs[t.segs.length - 1]));
     put(acts, held && !over && say() ? fieldAsks(doc.scenario, t.segs, doc.get(t.segs)).map((a) =>
       h('button.ws-pb.bare', { type: 'button', title: a.text, onclick: () => say()(a.text, { send: true, pin: a.pin }) }, a.label)) : null);
+    acts.classList.toggle('shi', acts.childNodes.length > 0);
   }
 
   main.addEventListener('focusin', (e) => { if (el.contains(e.target)) return; held = pathOf(e.target); paint(); });
@@ -65,6 +68,6 @@ export function createCrib({ main, session, say }) {
   return {
     el,
     // 主案换了一页：这一页有落笔处才摆；眼下的焦点由主案放回去，随之重报
-    sync(view) { over = ''; shown = null; const on = !!view.querySelector('.ws-f'); paint(); return on ? el : null; }
+    sync(view) { over = ''; shown = null; roster = !!view.querySelector('.ws-dir'); const on = !!view.querySelector('.ws-f'); paint(); return on ? el : null; }
   };
 }

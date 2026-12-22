@@ -78,6 +78,13 @@ export const WORDS = Object.freeze(read(`
   openingTransfer=开局划拨 amounts=数额
   // 编者注记
   elements=改编要素 completedBatches=已成批次 currentBatch=当前批次 notIncluded=未收内容 ready=可用
+  // 编者、程序自记的（下划线起头，都收在「编号与注记」里）
+  _memory=记得的事 _scars=刻骨的事 _impressions=对各人的印象 _dingyou=丁忧中 _tenureMonths=在任月数 _historicalArc=史上行迹 _dormant=年幼未出 _latentFaction=日后所归 _bespoke=逐条专写 _intellectScore=原定智力
+  _travelFrom=启程之地 _travelTo=所往之地 _travelRemainingDays=余程天数 _travelReason=此行缘由 _travelStartTurn=启程回合
+  _playerRead=已阅 _npcInitiated=对方先来信 _fromOpeningLetter=开局所寄 _replyExpected=盼回信 _cipher=密写方式 _historicalRef=史料所本 _background=来信缘起 _source=出处
+  _membershipNote=成员说明 _adminNote=区划说明 _potentialMembers=可归附之人 _historicalLeader=史上首领 _independenceLevel=自主程度 _fromExternalForce=由外部势力转来
+  _templateKey=所用模板 _templateAppliedAt=套用模板之时 _basedOn=所据底本 _note=编者说明 _titleKeywordsExcluded=不计的官衔字眼 _relationKeywordsExcluded=不计的关系字眼
+  _historicalNotes=史料附记 _alreadyHappened=开局前已发生 _opening=开局召见
   // 权威、朝会
   accounting=账式 schema=格式版本 initial=开局值 huangquan=皇权 huangquanSubDims=皇权分项 central=中央 imperial=内廷 provincial=地方 huangwei=皇威 huangweiSubDims=皇威分项 court=朝廷 foreign=外邦
   minxin=民心 minxinByClass=各阶层民心 gongjiang=工匠 nong=农 shang=商 shidafu=士大夫 youmin=游民 powerMinister=权臣 characterId=人物编号 innerCourt=身在内廷 officeIds=所居职位编号 tyrant=暴君化

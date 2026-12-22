@@ -57,6 +57,18 @@ function panchang(color) {
     `<path d='M6.5 10H13.5M10 6.5V13.5'/><circle cx='10' cy='1.8' r='1.2'/><circle cx='10' cy='18.2' r='1.2'/><circle cx='1.8' cy='10' r='1.2'/><circle cx='18.2' cy='10' r='1.2'/></g>`);
 }
 
+// 平铺的料子：一笔出了边，在对边把那一截补上，铺开时接缝处不断。box：这一笔占的 [左, 上, 右, 下]
+function wrapped(g, side, [x0, y0, x1, y1], draw) {
+  for (const dx of [-side, 0, side]) {
+    for (const dy of [-side, 0, side]) {
+      if (x1 + dx <= 0 || x0 + dx >= side || y1 + dy <= 0 || y0 + dy >= side) continue;
+      g.setTransform(1, 0, 0, 1, dx, dy);
+      draw();
+    }
+  }
+  g.setTransform(1, 0, 0, 1, 0, 0);
+}
+
 // 纸纹：细纤维与淡斑（叠在纸色渐变上）
 function paperGrain(seed = 7) {
   const c = document.createElement('canvas');
@@ -69,16 +81,18 @@ function paperGrain(seed = 7) {
     grad.addColorStop(0, `rgba(140,105,60,${r() * 0.06})`);
     grad.addColorStop(1, 'rgba(140,105,60,0)');
     g.fillStyle = grad;
-    g.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+    wrapped(g, 256, [x - rad, y - rad, x + rad, y + rad], () => g.fillRect(x - rad, y - rad, rad * 2, rad * 2));
   }
   for (let i = 0; i < 1400; i++) {
-    const x = r() * 256, y = r() * 256, a = r() * Math.PI, len = 2 + r() * 10;
+    const x = r() * 256, y = r() * 256, a = r() * Math.PI, len = 2 + r() * 10, u = x + Math.cos(a) * len, v = y + Math.sin(a) * len;
     g.strokeStyle = r() < 0.5 ? `rgba(255,252,240,${r() * 0.3})` : `rgba(110,85,50,${r() * 0.12})`;
     g.lineWidth = 0.6;
-    g.beginPath();
-    g.moveTo(x, y);
-    g.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len);
-    g.stroke();
+    wrapped(g, 256, [Math.min(x, u) - 1, Math.min(y, v) - 1, Math.max(x, u) + 1, Math.max(y, v) + 1], () => {
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(u, v);
+      g.stroke();
+    });
   }
   return `url(${c.toDataURL('image/png')})`;
 }

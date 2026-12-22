@@ -690,9 +690,44 @@ function makeCtx(edicts, txnGmSnapshot) {
       assert.ok(danglingPause, 'pause prompt opened before world switch');
       assert.equal(closedCount, 2, 'aborting signal while paused emits turn:referee-paused to auto-close dialog');
 
+      // 7D. Normal New UI pause answer explicitly removes the abort listener on signal
+      let abortAdded = 0;
+      let abortRemoved = 0;
+      let capturedHandler = null;
+      const OrigAC = c.AbortController;
+      c.AbortController = function SpyAbortController() {
+        const inner = new OrigAC();
+        const sig = inner.signal;
+        const origAdd = sig.addEventListener.bind(sig);
+        const origRem = sig.removeEventListener.bind(sig);
+        sig.addEventListener = (type, fn, opts) => {
+          if (type === 'abort') { abortAdded++; capturedHandler = fn; }
+          return origAdd(type, fn, opts);
+        };
+        sig.removeEventListener = (type, fn, opts) => {
+          if (type === 'abort' && fn === capturedHandler) abortRemoved++;
+          return origRem(type, fn, opts);
+        };
+        return { signal: sig, abort: (r) => inner.abort(r) };
+      };
+      offPause2();
+      const offPause3 = busMod.bus.on('turn:referee-pause', (q) => q.answer('wrap-up'));
+      try {
+        await c.TM.Referee.Harness.run(makeCtx([{ id: 'ed1', category: '政务', text: '监听清理验证' }]), {
+          skipPoliticalAdvance: true,
+          skipHistorianModel: true,
+          includeFacets: false,
+          disableJournal: true,
+          call: async () => ({ ok: false, error: { code: 'http', status: 403, message: '额度不足' } })
+        });
+      } finally {
+        c.AbortController = OrigAC;
+        offPause3();
+      }
+      assert.ok(abortAdded >= 1 && abortRemoved === abortAdded, 'normal New UI pause resolution removes every registered abort listener');
+
       offSess();
       offPaused();
-      offPause2();
     } finally {
       global.window = prevWin;
     }
@@ -764,11 +799,19 @@ function makeCtx(edicts, txnGmSnapshot) {
     assert.equal(await store.load(), null);
   });
 
-  await test('9. 正式事务最终化（_tmFinalizeEndTurnTransaction）：保存失败保留日志；提交成功同步采纳基线后再清日志', async () => {
+  await test('9. 正式事务最终化（_tmFinalizeEndTurnTransaction）：保存失败、基线采纳失败或恢复契约未齐均保留日志；全部成立后同步采纳基线再清日志', async () => {
     const { c } = makeEnv(['tm-endturn-core.js']);
     const store = c.TM.Referee.Journal.memoryStore();
     const snapS0 = JSON.parse(JSON.stringify(c.GM));
     const edicts = [{ id: 'ed1', category: '政务', text: '核查边城税赋' }];
+    const makeDualSlotReceipt = (txn) => ({
+      state: 'committed',
+      transactionId: txn.transactionId,
+      slots: [
+        { id: 'autosave', turn: c.GM.turn, campaignId: txn.campaignId, timelineId: txn.timelineId },
+        { id: 'slot_0', turn: c.GM.turn, campaignId: txn.campaignId, timelineId: txn.timelineId }
+      ]
+    });
 
     // Run referee turn with a real captured transaction
     const txn1 = c._tmCaptureEndTurnTransaction();
@@ -798,7 +841,62 @@ function makeCtx(edicts, txnGmSnapshot) {
     await assert.rejects(c._tmFinalizeEndTurnTransaction(ctx1, txn1));
     assert.ok(await store.load(), 'failed final save MUST preserve journal for 0-call replay');
 
-    // Case 9B: rollback to S0, retry -> 0 live calls -> _tmFinalizeEndTurnTransaction succeeds -> adopts baseline synchronously before clearing journal
+    // Case 9B: main save succeeds WITH valid dual-slot receipt, BUT desktop baseline adoption returns false -> committedSnapshotAdopted is NOT true -> journal MUST stay intact!
+    c.GM = JSON.parse(JSON.stringify(snapS0));
+    const txnFailAdopt = c._tmCaptureEndTurnTransaction();
+    const ctxFailAdopt = makeCtx(edicts);
+    ctxFailAdopt.meta.transaction = txnFailAdopt;
+    ctxFailAdopt.meta.turnRenderArgs = [];
+    ctxFailAdopt.meta.canonicalWorldSnapshot = { GM: c.GM, P: c.P };
+    let callsFailAdopt = 0;
+    await c.TM.Referee.Harness.run(ctxFailAdopt, {
+      skipPoliticalAdvance: true,
+      skipHistorianModel: true,
+      includeFacets: false,
+      journalStore: store,
+      call: async () => { callsFailAdopt++; return replyOf([], '不应调用'); }
+    });
+    assert.equal(callsFailAdopt, 0, 'retry before failed baseline adoption replays 0 live calls');
+    c._tmAdoptCommittedWorldSnapshot = () => false;
+    c._endTurn_saveSnapshot = async (x) => {
+      const receipt = makeDualSlotReceipt(txnFailAdopt);
+      txnFailAdopt.canonicalSaveReceipt = receipt;
+      x.meta.canonicalSaveReceipt = receipt;
+      return true;
+    };
+    await c._tmFinalizeEndTurnTransaction(ctxFailAdopt, txnFailAdopt);
+    assert.notEqual(ctxFailAdopt.meta.committedSnapshotAdopted, true, 'failed baseline adoption leaves committedSnapshotAdopted unset');
+    assert.notEqual(ctxFailAdopt.meta.committedCaptureReleased, true, 'recovery captures remain retained on failed baseline adoption');
+    assert.ok(await store.load(), 'journal MUST NOT be cleared when desktop baseline adoption returns false');
+
+    // Case 9C: baseline adopts true, BUT canonicalSaveReceipt missing or stagedTurnData unpublished -> journal MUST stay intact!
+    c.GM = JSON.parse(JSON.stringify(snapS0));
+    const txnUnsettled = c._tmCaptureEndTurnTransaction();
+    const ctxUnsettled = makeCtx(edicts);
+    ctxUnsettled.meta.transaction = txnUnsettled;
+    ctxUnsettled.meta.turnRenderArgs = [];
+    ctxUnsettled.meta.canonicalWorldSnapshot = { GM: c.GM, P: c.P };
+    ctxUnsettled.meta.stagedTurnData = { transactionId: txnUnsettled.transactionId };
+    await c.TM.Referee.Harness.run(ctxUnsettled, {
+      skipPoliticalAdvance: true,
+      skipHistorianModel: true,
+      includeFacets: false,
+      journalStore: store,
+      call: async () => { throw new Error('不应调用'); }
+    });
+    c._tmAdoptCommittedWorldSnapshot = () => true;
+    c._endTurn_saveSnapshot = async (x) => {
+      const receipt = makeDualSlotReceipt(txnUnsettled);
+      txnUnsettled.canonicalSaveReceipt = receipt;
+      x.meta.canonicalSaveReceipt = receipt;
+      return true;
+    };
+    await c._tmFinalizeEndTurnTransaction(ctxUnsettled, txnUnsettled);
+    assert.equal(ctxUnsettled.meta.committedSnapshotAdopted, true);
+    assert.notEqual(ctxUnsettled.meta.committedCaptureReleased, true, 'unpublished stagedTurnData prevents releasing recovery contract');
+    assert.ok(await store.load(), 'journal MUST NOT be cleared while stagedTurnData remains unpublished');
+
+    // Case 9D: rollback to S0, retry -> 0 live calls -> full dual-slot receipt + baseline adoption true + published -> adopts baseline synchronously before clearing journal
     c.GM = JSON.parse(JSON.stringify(snapS0));
     const txn2 = c._tmCaptureEndTurnTransaction();
     const ctx2 = makeCtx(edicts);
@@ -822,10 +920,247 @@ function makeCtx(edicts, txnGmSnapshot) {
       order.push('clear-journal');
       return origClear(x);
     };
-    c._endTurn_saveSnapshot = async () => true;
+    c._endTurn_saveSnapshot = async (x) => {
+      const receipt = makeDualSlotReceipt(txn2);
+      txn2.canonicalSaveReceipt = receipt;
+      x.meta.canonicalSaveReceipt = receipt;
+      return true;
+    };
     await c._tmFinalizeEndTurnTransaction(ctx2, txn2);
+    assert.equal(ctx2.meta.committedSnapshotAdopted, true);
+    assert.equal(ctx2.meta.committedCaptureReleased, true);
     assert.deepEqual(order, ['adopt-baseline', 'clear-journal'], 'desktop baseline adopted synchronously before async journal clear');
-    assert.equal(await store.load(), null, 'journal cleared cleanly after formal commit');
+    assert.equal(await store.load(), null, 'journal cleared cleanly once full commit & baseline adoption contract holds');
+  });
+
+  await test('10. 日志存储写入失败不谎报「已保留进度」：空存储报 hasJournal=false/journalKept=false；首轮已落盘次轮写败仍如实识别首轮检查点', async () => {
+    // 10A. Round 1 succeeds, Round 2 hits HTTP 403, journal store.save ALWAYS fails -> store is empty -> hasJournal=false & journalKept=false
+    const { c } = makeEnv();
+    const baseStore = c.TM.Referee.Journal.memoryStore();
+    const failingStore = {
+      load: () => baseStore.load(),
+      save: () => Promise.reject(new Error('QuotaExceededError')),
+      clear: (fp) => baseStore.clear(fp)
+    };
+    const edicts = [{ id: 'ed1', category: '政务', text: '清查边仓粮草' }];
+    let callsA = 0;
+    let pauseHasJournalA = null;
+    let errA = null;
+    try {
+      await c.TM.Referee.Harness.run(makeCtx(edicts), {
+        skipPoliticalAdvance: true,
+        skipHistorianModel: true,
+        includeFacets: false,
+        journalStore: failingStore,
+        onPause: async (info) => {
+          pauseHasJournalA = info.hasJournal;
+          return 'keep-journal';
+        },
+        call: async () => {
+          callsA++;
+          if (callsA === 1) {
+            return replyOf([['openMatter', { matter: 'm1' }]]);
+          }
+          return { ok: false, error: { code: 'http', status: 403, quotaExhausted: true, message: '额度不足' } };
+        }
+      });
+    } catch (e) { errA = e; }
+    assert.equal(callsA, 2);
+    assert.equal(pauseHasJournalA, false, 'pause modal MUST report hasJournal=false when journal writes failed and store is empty');
+    assert.ok(errA && errA.meta && errA.meta.journalKept === false, 'exit MUST report journalKept=false when no persisted checkpoint exists');
+    assert.equal(await baseStore.load(), null, 'store truly remains empty');
+
+    // 10B. Round 1 succeeds & persists to store; Round 2 save fails & hits HTTP 403 -> persisted Round 1 checkpoint IS genuine -> hasJournal=true & journalKept=true & resumes!
+    const envB = makeEnv();
+    const snapB = JSON.parse(JSON.stringify(envB.c.GM));
+    const memB = envB.c.TM.Referee.Journal.memoryStore();
+    let saveAttempts = 0;
+    const flakyStore = {
+      load: () => memB.load(),
+      save: (row) => {
+        saveAttempts++;
+        if (saveAttempts <= 2) return memB.save(row); // Round 1 response + post-round-1 receipt succeed
+        return Promise.reject(new Error('DiskFull'));
+      },
+      clear: (fp) => memB.clear(fp)
+    };
+    let callsB1 = 0;
+    let pauseHasJournalB = null;
+    let errB = null;
+    try {
+      await envB.c.TM.Referee.Harness.run(makeCtx(edicts, snapB), {
+        skipPoliticalAdvance: true,
+        skipHistorianModel: true,
+        includeFacets: false,
+        journalStore: flakyStore,
+        onPause: async (info) => {
+          pauseHasJournalB = info.hasJournal;
+          return 'keep-journal';
+        },
+        call: async () => {
+          callsB1++;
+          if (callsB1 === 1) {
+            return replyOf([
+              ['openMatter', { matter: 'm1' }],
+              ['timeline', { action: 'schedule', afterDays: 6, kind: 'due', visibility: 'public', title: '公开清查边仓粮草', matter: 'm1' }]
+            ]);
+          }
+          return { ok: false, error: { code: 'http', status: 403, quotaExhausted: true, message: '额度不足' } };
+        }
+      });
+    } catch (e) { errB = e; }
+    assert.equal(pauseHasJournalB, true, 'when Round 1 actually persisted before Round 2 write failure, hasJournal=true');
+    assert.ok(errB && errB.meta && errB.meta.journalKept === true, 'persisted Round 1 checkpoint truthfully reports journalKept=true');
+
+    // Retry on restored S0 actually replays Round 1 from that persisted checkpoint!
+    envB.c.GM = JSON.parse(JSON.stringify(snapB));
+    let callsB2 = 0;
+    const ctxB2 = makeCtx(edicts, envB.c.GM);
+    await envB.c.TM.Referee.Harness.run(ctxB2, {
+      skipPoliticalAdvance: true,
+      skipHistorianModel: true,
+      includeFacets: false,
+      journalStore: memB,
+      call: async () => {
+        callsB2++;
+        if (callsB2 === 1) return replyOf([['closeMatter', { matter: 'm1', account: '已续办清查完毕。', result: '已办' }]]);
+        return replyOf([], '收工。');
+      }
+    });
+    assert.equal(ctxB2.results.refereeCloseout.resumedFromJournal, true);
+    assert.equal(callsB2, 2, 'Round 1 replayed from persisted checkpoint, only Round 2+ called live');
+    assert.equal(envB.c.TM.Timeline.listPending(envB.c.GM).length, 1);
+  });
+
+  await test('11. 玩家选「就此收束（wrap-up）」后正式保存失败 → 回滚重试恢复原收束决定：零额外模型调用、零重复弹窗、账与留案均一致', async () => {
+    // 11A. 2-matter docket: Round 1 settles m1, Round 2 hits 403 -> player chooses wrap-up (m2 deferred) -> formal save fails -> retry on S0
+    const { c } = makeEnv(['tm-endturn-core.js']);
+    const store = c.TM.Referee.Journal.memoryStore();
+    const snapS0 = JSON.parse(JSON.stringify(c.GM));
+    const edicts = [{ id: 'ed1', category: '政务', text: '公开立限修筑河堤' }];
+    const extraItems = [{ title: '核议关中屯田', from: '边务', kind: 'order', known: true, keys: ['guanzhong-tuntian'] }];
+
+    const txn1 = c._tmCaptureEndTurnTransaction();
+    const ctx1 = makeCtx(edicts, snapS0);
+    ctx1.meta.transaction = txn1;
+    let calls1 = 0;
+    let pauses1 = 0;
+    await c.TM.Referee.Harness.run(ctx1, {
+      skipPoliticalAdvance: true,
+      skipHistorianModel: true,
+      includeFacets: false,
+      extraItems,
+      journalStore: store,
+      onPause: async () => { pauses1++; return 'wrap-up'; },
+      call: async () => {
+        calls1++;
+        if (calls1 === 1) {
+          return replyOf([
+            ['openMatter', { matter: 'm1' }],
+            ['timeline', { action: 'schedule', afterDays: 10, kind: 'due', visibility: 'public', title: '公开立限十日修筑河堤', matter: 'm1' }],
+            ['closeMatter', { matter: 'm1', account: '已排定公开期限修筑河堤。', result: '已办' }]
+          ]);
+        }
+        return { ok: false, error: { code: 'http', status: 403, quotaExhausted: true, message: '额度不足' } };
+      }
+    });
+    assert.equal(calls1, 2);
+    assert.equal(pauses1, 1);
+    assert.equal(ctx1.results.refereeCloseout.wrapped, true);
+    assert.equal(c.TM.Timeline.listPending(c.GM).length, 1);
+    assert.ok(c.GM._refereeDeferred.some((d) => d.title.includes('核议关中屯田') && d.reason === '玩家就此收束'));
+
+    // Formal save fails -> rollback to S0 -> journal MUST retain wrapped stop
+    c._endTurn_finalizeRecords = () => ({ shijiIndex: -1 });
+    ctx1.meta.turnRenderArgs = [];
+    c._endTurn_saveSnapshot = async () => false;
+    await assert.rejects(c._tmFinalizeEndTurnTransaction(ctx1, txn1));
+    const persistedWrapped = await store.load();
+    assert.ok(persistedWrapped && persistedWrapped.stop && persistedWrapped.stop.reason === 'wrapped', 'wrapped decision persisted in journal');
+
+    // Retry on restored S0: MUST replay Round 1 and restore wrap-up with ZERO live model calls and ZERO pause modals!
+    c.GM = JSON.parse(JSON.stringify(snapS0));
+    const txn2 = c._tmCaptureEndTurnTransaction();
+    const ctx2 = makeCtx(edicts, c.GM);
+    ctx2.meta.transaction = txn2;
+    ctx2.meta.turnRenderArgs = [];
+    ctx2.meta.canonicalWorldSnapshot = { GM: c.GM, P: c.P };
+    let calls2 = 0;
+    let pauses2 = 0;
+    await c.TM.Referee.Harness.run(ctx2, {
+      skipPoliticalAdvance: true,
+      skipHistorianModel: true,
+      includeFacets: false,
+      extraItems,
+      journalStore: store,
+      onPause: async () => { pauses2++; return 'wrap-up'; },
+      call: async () => { calls2++; return replyOf([], '不应调模型'); }
+    });
+    assert.equal(calls2, 0, 'resuming wrapped journal MUST make ZERO live model calls');
+    assert.equal(pauses2, 0, 'resuming wrapped journal MUST NOT reopen pause modal');
+    assert.equal(ctx2.results.refereeCloseout.wrapped, true);
+    assert.equal(ctx2.results.refereeCloseout.resumedFromJournal, true);
+    assert.equal(c.TM.Timeline.listPending(c.GM).length, 1, 'settled write landed exactly once on retry');
+    assert.ok(c.GM._refereeDeferred.some((d) => d.title.includes('核议关中屯田') && d.reason === '玩家就此收束'), 'unfinished matter stays deferred as player wrap-up');
+    const stillWrapped = await store.load();
+    assert.ok(stillWrapped && stillWrapped.stop && stillWrapped.stop.reason === 'wrapped', 'wrapped stop not clobbered by transient http during replay');
+
+    // Now formal save + baseline adoption succeed -> journal clears
+    c._tmAdoptCommittedWorldSnapshot = () => true;
+    c._endTurn_saveSnapshot = async (x) => {
+      const receipt = {
+        state: 'committed',
+        transactionId: txn2.transactionId,
+        slots: [
+          { id: 'autosave', turn: c.GM.turn, campaignId: txn2.campaignId, timelineId: txn2.timelineId },
+          { id: 'slot_0', turn: c.GM.turn, campaignId: txn2.campaignId, timelineId: txn2.timelineId }
+        ]
+      };
+      txn2.canonicalSaveReceipt = receipt;
+      x.meta.canonicalSaveReceipt = receipt;
+      return true;
+    };
+    await c._tmFinalizeEndTurnTransaction(ctx2, txn2);
+    assert.equal(await store.load(), null, 'wrapped journal cleared after verified commit & baseline adoption');
+
+    // 11B. 0-completed-round wrap-up (aborted before first response -> wrap-up -> save fails -> retry restores wrap-up with 0 calls / 0 pauses)
+    const env0 = makeEnv();
+    const store0 = env0.c.TM.Referee.Journal.memoryStore();
+    const snap0 = JSON.parse(JSON.stringify(env0.c.GM));
+    const ctx0A = makeCtx(edicts, snap0);
+    await env0.c.TM.Referee.Harness.run(ctx0A, {
+      skipPoliticalAdvance: true,
+      skipHistorianModel: true,
+      includeFacets: false,
+      journalStore: store0,
+      deferJournalClear: true,
+      onPause: async () => 'wrap-up',
+      call: async () => {
+        env0.c.TM.Referee.Harness.stopActive('player-stop');
+        return { ok: false, error: { code: 'aborted', message: '已叫停' } };
+      }
+    });
+    assert.equal(ctx0A.results.refereeCloseout.wrapped, true);
+    const saved0 = await store0.load();
+    assert.ok(saved0 && saved0.stop && saved0.stop.reason === 'wrapped');
+
+    env0.c.GM = JSON.parse(JSON.stringify(snap0));
+    let calls0B = 0;
+    let pauses0B = 0;
+    const ctx0B = makeCtx(edicts);
+    await env0.c.TM.Referee.Harness.run(ctx0B, {
+      skipPoliticalAdvance: true,
+      skipHistorianModel: true,
+      includeFacets: false,
+      journalStore: store0,
+      onPause: async () => { pauses0B++; return 'wrap-up'; },
+      call: async () => { calls0B++; return replyOf([], '不应调模型'); }
+    });
+    assert.equal(calls0B, 0, '0-round wrapped journal retry makes ZERO live model calls');
+    assert.equal(pauses0B, 0, '0-round wrapped journal retry opens ZERO pause modals');
+    assert.equal(ctx0B.results.refereeCloseout.wrapped, true);
+    assert.equal(ctx0B.results.refereeCloseout.resumedFromJournal, true);
+    assert.equal(await store0.load(), null, 'standalone retry without outer transaction clears journal cleanly');
   });
 
   console.log('[smoke-referee-runtime-ux] ' + pass + ' pass / ' + fail + ' fail');

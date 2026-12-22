@@ -874,9 +874,6 @@ async function _tmFinalizeEndTurnTransaction(ctx, txn) {
     ctx.meta.canonicalWorldSnapshot = null;
     ctx.meta.canonicalWorldSnapshotMeta = null;
   }
-  if (globalThis.TM && TM.Referee && TM.Referee.Harness && typeof TM.Referee.Harness.clearCommittedJournal === 'function') {
-    try { await TM.Referee.Harness.clearCommittedJournal(ctx); } catch (_rjErr) { /* 推演日志清理失败不影响已提交回合 */ }
-  }
   try {
     if (typeof _endTurn_publishStagedTurnData === 'function') await _endTurn_publishStagedTurnData(ctx);
   } catch (publishError) {
@@ -910,6 +907,10 @@ async function _tmFinalizeEndTurnTransaction(ctx, txn) {
     ctx.meta.canonicalWorldPayload = null;
     ctx.meta.acceptReconciledCommit = null;
     ctx.meta.committedCaptureReleased = true;
+    if (globalThis.TM && TM.Referee && TM.Referee.Harness && typeof TM.Referee.Harness.clearCommittedJournal === 'function') {
+      try { await TM.Referee.Harness.clearCommittedJournal(ctx); } catch (_rjErr) { /* 推演日志清理失败不影响已提交回合 */ }
+    }
+    if (!ownsCommit()) return true;
   }
   if (globalThis.TM && globalThis.TM.TurnRecorder) globalThis.TM.TurnRecorder.finish('committed', { transactionId: txn.transactionId, snapshotId: txn.preEndTurnSnapshotId });
   try { if (!txn.refereeTrial && typeof _endTurn_clearCommittedInputs === 'function') _endTurn_clearCommittedInputs(); }

@@ -213,7 +213,8 @@
     var replay = opts.resume ? {
       queue: mine, total: mine.length, used: 0, ended: false, diverged: false, diffs: [],
       was: indexById(opts.resume.receipts), clock: null, liveAt: null, elapsed: Number(opts.resume.elapsed) || 0,
-      subs: bySub(opts.resume.entries)
+      subs: bySub(opts.resume.entries),
+      wrappedStop: (!sub && opts.resume.stop && opts.resume.stop.reason === 'wrapped') ? copy(opts.resume.stop) : null
     } : null;
     var startedAt = (opts.resume && Number(opts.resume.at)) || Date.now();
     var state = {
@@ -332,7 +333,8 @@
       // 仅 undone 立刻清，done/wrapped 保留到正式提交后再由外层清；别的停法留着，关了游戏重开还能续
       if (journal) {
         var clearNow = FINAL[reason] && (reason === 'undone' || opts.deferJournalClear !== true);
-        if (clearNow) journal.clear(); else jsave();
+        if (clearNow) journal.clear();
+        else if (!(state.fromLog && !FINAL[reason] && !sub)) jsave();
       }
       // 子裁判停了就不再办：日志里记一笔停在哪，续办时照原样停；没放完的日志不放了
       if (sub) {
@@ -784,6 +786,23 @@
       return finish('failed', { message: str(e.message) || '调用失败（' + str(code) + '）' });
     }
 
+    function applyWrapUp() {
+      var left = docket.unfinished();
+      left.forEach(function(item) { docket.defer(item.id, '玩家就此收束', 'player'); });
+      emit('wrap', { deferred: left.map(function(i) { return i.id; }) });
+      return finish('wrapped', { message: left.length ? '就此收束，没结的 ' + left.length + ' 件已留案' : '' });
+    }
+    function finishReplayIfDone() {
+      if (!replay || replay.ended || replay.queue.length) return null;
+      var resumeWrapped = !replay.diverged && replay.wrappedStop;
+      endReplay(false);
+      if (resumeWrapped) {
+        state.retry = null;
+        return applyWrapUp();
+      }
+      return null;
+    }
+
     // 办到停为止；交回之前等日志写完
     async function go(goOpts) {
       var out = await drive(goOpts);
@@ -807,13 +826,15 @@
           if (signal.aborted) return finish('aborted');
           var ended = loggedEnd();
           if (ended) return ended;
-          // 拒答单办：放日志时也照样开（日志里有它那份就交给它照放），所以排在「日志放完」前头，它那份才不被丢开
-          if (state.retry) {
+          // 拒答单办：放日志时也照样开（日志里有它那份就交给它照放），所以排在「日志放完」前头，它那份才不被丢开；
+          // 若日志已记录主裁判就此收束且该单办在原日志里并未开过，不新调模型，直接落到收束恢复
+          if (state.retry && !(replay && !replay.ended && replay.wrappedStop && !resumeFor(state.retry.name))) {
             var alone = await retryAlone(signal);
             if (alone) return alone;
             continue;
           }
-          if (replay && !replay.ended && !replay.queue.length) endReplay(false);
+          var replayDone = finishReplayIfDone();
+          if (replayDone) return replayDone;
           // 放日志的那几轮是旧账，不花钱，不按上限拦；放完了再按设置里的上限算
           var over = replaying() ? null : overLimit();
           if (over) return limitStop(over);
@@ -823,6 +844,10 @@
           flushNotes(); // 压前情当中新添的提醒（续办写摘要那一次对不上日志）接在这次要发的最后一条后面
           ended = loggedEnd(); // 子裁判原来写完摘要就停了
           if (ended) return ended;
+          if (replay && !replay.ended && !replay.queue.length && !replay.diverged && replay.wrappedStop) {
+            replayDone = finishReplayIfDone();
+            if (replayDone) return replayDone;
+          }
           over = replaying() ? null : overLimit(); // 压前情写摘要那一次也花钱；花过了线就不再发这一轮
           if (over) return limitStop(over);
           var sent = Context.weigh(conversation);
@@ -852,10 +877,7 @@
     async function wrapUp() {
       if (running) throw new Error('裁判还在办，先停下');
       if (closed) return report(closed);
-      var left = docket.unfinished();
-      left.forEach(function(item) { docket.defer(item.id, '玩家就此收束', 'player'); });
-      emit('wrap', { deferred: left.map(function(i) { return i.id; }) });
-      var out = finish('wrapped', { message: left.length ? '就此收束，没结的 ' + left.length + ' 件已留案' : '' });
+      var out = applyWrapUp();
       if (journal) await journal.idle();
       return out;
     }

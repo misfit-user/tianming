@@ -102,9 +102,16 @@ function installRefereePause() {
   H.__newuiPause = true;
   H.setPauseHandler((info, signal) => new Promise((resolve) => {
     let done = false;
-    const finish = (choice) => { if (done) return; done = true; resolve(choice || 'keep-journal'); bus.emit('turn:referee-paused', {}); };
+    const onAbort = () => finish('keep-journal');
+    const finish = (choice) => {
+      if (done) return;
+      done = true;
+      if (signal && typeof signal.removeEventListener === 'function') signal.removeEventListener('abort', onAbort);
+      resolve(choice || 'keep-journal');
+      bus.emit('turn:referee-paused', {});
+    };
     if (signal && signal.aborted) { finish('keep-journal'); return; }
-    if (signal) signal.addEventListener('abort', () => finish('keep-journal'), { once: true });
+    if (signal && typeof signal.addEventListener === 'function') signal.addEventListener('abort', onAbort, { once: true });
     bus.emit('turn:referee-pause', {
       id: String((info && info.id) || ''),
       reason: String((info && info.reason) || ''),

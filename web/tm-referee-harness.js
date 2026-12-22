@@ -598,6 +598,27 @@
     return true;
   }
 
+  function isResumableJournal(row) {
+    if (!row || typeof row !== 'object') return false;
+    if (hasResumableEntries(row.entries)) return true;
+    return !!(row.stop && row.stop.reason === 'wrapped');
+  }
+
+  async function hasPersistedCheckpoint(target) {
+    if (!target || !target.fingerprint) return false;
+    if (!Referee.Journal || typeof Referee.Journal.find !== 'function') return false;
+    try {
+      var persisted = await Referee.Journal.find(target.store || null, {
+        fingerprint: target.fingerprint,
+        world: target.world
+      });
+      return isResumableJournal(persisted);
+    } catch (_e) {
+      /* 校验持久化检查点失败时按无可用日志处理 */
+      return false;
+    }
+  }
+
   function activeSession() {
     if (!_activeSession) return null;
     return clone(_activeSession.snapshot);
@@ -688,7 +709,7 @@
       if (journalIdentity && journalIdentity.fingerprint) {
         try {
           var loadedLog = await Referee.Journal.find(journalStore, journalIdentity);
-          foundResumeLog = (loadedLog && hasResumableEntries(loadedLog.entries)) ? loadedLog : null;
+          foundResumeLog = isResumableJournal(loadedLog) ? loadedLog : null;
         } catch (_jfErr) { foundResumeLog = null; }
         assertWorldOwner(ctx);
         journalOpt = { store: journalStore, fingerprint: journalIdentity.fingerprint, world: journalIdentity.world };
@@ -697,6 +718,11 @@
         ctx.meta.refereeJournal = { fingerprint: journalIdentity.fingerprint, world: journalIdentity.world, store: journalStore, resumed: !!foundResumeLog };
       }
     }
+    var journalTarget = (journalOpt && journalOpt.fingerprint)
+      ? { store: journalOpt.store || journalStore, fingerprint: journalOpt.fingerprint, world: journalOpt.world }
+      : (journalIdentity && journalIdentity.fingerprint
+        ? { store: journalStore, fingerprint: journalIdentity.fingerprint, world: journalIdentity.world }
+        : null);
 
     safeShowLoading(foundResumeLog ? '⟨裁判⟩立卷核案（续办进度）' : '⟨裁判⟩立卷核案', 36);
 
@@ -754,7 +780,7 @@
         stopMessage: '',
         stopStatus: 0,
         limit: null,
-        hasJournal: !!(journalOpt || journalIdentity)
+        hasJournal: !!foundResumeLog
       }
     };
     function publishSession(patch) {
@@ -833,8 +859,9 @@
         if (typeof pauseHandler !== 'function') break;
 
         sessionRec.stopping = false;
-        var loggedEntries = runner && typeof runner.logged === 'function' ? runner.logged().entries : [];
-        var hasSavedProgress = !!(journalOpt || journalIdentity) && ((Number(got.rounds) || 0) > 0 || hasResumableEntries(loggedEntries));
+        var hasSavedProgress = await hasPersistedCheckpoint(journalTarget);
+        assertWorldOwner(ctx);
+        if (parentSignal && parentSignal.aborted) break;
         publishSession({
           state: 'paused',
           canStop: false,
@@ -931,14 +958,11 @@
         var stopReason = str(got && got.stop && got.stop.reason) || 'failed';
         var why = str(got && got.stop && (got.stop.message || got.stop.reason)) || '裁判未能完成全部必办案单';
         var isUndone = stopReason === 'undone';
-        var finalLogged = runner && typeof runner.logged === 'function' ? runner.logged().entries : [];
-        var finalHasProgress = !!(journalOpt || journalIdentity) && ((Number(got && got.rounds) || 0) > 0 || hasResumableEntries(finalLogged));
+        var finalHasProgress = (!isUndone && stopReason !== 'stale-world') ? await hasPersistedCheckpoint(journalTarget) : false;
+        assertWorldOwner(ctx);
         var journalKept = !isUndone && stopReason !== 'stale-world' && finalHasProgress;
-        if (!isUndone && !finalHasProgress && (journalOpt || journalIdentity) && Referee.Journal && typeof Referee.Journal.clear === 'function') {
-          var emptyTarget = (journalOpt && journalOpt.fingerprint) ? journalOpt : journalIdentity;
-          if (emptyTarget && emptyTarget.fingerprint) {
-            try { await Referee.Journal.clear(emptyTarget.store || journalStore, emptyTarget.fingerprint); } catch (_ece) { /* 清理空日志失败不阻断中止 */ }
-          }
+        if (!isUndone && stopReason !== 'stale-world' && !finalHasProgress && journalTarget && Referee.Journal && typeof Referee.Journal.clear === 'function') {
+          try { await Referee.Journal.clear(journalTarget.store || journalStore, journalTarget.fingerprint); } catch (_ece) { /* 清理空日志失败不阻断中止 */ }
         }
         publishSession({ state: 'stopped', canStop: false, stopReason: stopReason, stopMessage: why });
         throw makeModeError(isUndone ? 'referee-undone' : 'referee-incomplete', why, {

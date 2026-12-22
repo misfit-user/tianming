@@ -4691,8 +4691,8 @@
     },
     {
       "path": "tm-endturn-core.js",
-      "sha256": "d0d780a7711affd0756325fa685820696a8c884a94062de52744a983c11ecc82",
-      "size": 126440
+      "sha256": "e8347735bbdf28341ba076bff18b8eeb8ac570959da7c404e7aef60136a0c83a",
+      "size": 126482
     },
     {
       "path": "tm-endturn-edict.js",
@@ -6066,8 +6066,8 @@
     },
     {
       "path": "tm-referee-harness.js",
-      "sha256": "0f3c65f1a1cea62fa1fbba1ca93e99255b7a464cb9b0f64214bf5f768d6cac22",
-      "size": 53005
+      "sha256": "b0050f7fc62b108b76929d4d29a58e86a577e6d09b0ccf39b8aefeea5ba2effc",
+      "size": 53727
     },
     {
       "path": "tm-referee-history.js",
@@ -6086,8 +6086,8 @@
     },
     {
       "path": "tm-referee-loop.js",
-      "sha256": "a93124d913e7a79c87a03b1e39a8ea83233ef01e72eabc8d778bb3457d758fe6",
-      "size": 65253
+      "sha256": "a040b1bfc633ef8556ba31a3aaa61c2813aa46f9ceceb313cbc82801d3b50256",
+      "size": 66258
     },
     {
       "path": "tm-referee-measures.js",
@@ -6436,7 +6436,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "529f51a620fdaa2219b204c056a081f375dee32fbd07c1c7b5a9ffd7d09b2877",
+      "sha256": "76b39da05014243f93ca781592f8edc2bc88354adf4f5577022dff4ab5edfcb4",
       "size": 182995
     },
     {
@@ -6861,8 +6861,8 @@
     },
     {
       "path": "ui/adapter/turn.js",
-      "sha256": "34740190be68a3da3fda319f897f87c19b3aaaa6df3651276599b11aa8ff644e",
-      "size": 8122
+      "sha256": "a59a981d3dc5650ba2a333cd8b93ca421281f2f469f9e655b5b901822dfee195",
+      "size": 8344
     },
     {
       "path": "ui/adapter/wentian.js",

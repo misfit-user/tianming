@@ -78,7 +78,11 @@
     'agent-engine':   { name: '引擎结算',       line: '硬核先定，钱粮兵甲入账。' },
     'agent-perceive': { name: '亲览局面',       line: '御目所及，天下尽收。' },
     'agent-loop':     { name: '亲裁推演',       line: '乾纲独断，逐事落子。' },
-    'agent-narrate':  { name: '撰史定章',       line: '御笔亲裁，史册自成。' }
+    'agent-narrate':  { name: '撰史定章',       line: '御笔亲裁，史册自成。' },
+    // ── 模式 c · 裁判模式拍（推演两分·复用电影化视觉）──
+    'referee-assemble': { name: '立卷核案',     line: '诸司呈卷，案单既立。' },
+    'referee-loop':     { name: '裁判核办',     line: '逐件查实，核账落笔。' },
+    'referee-history':  { name: '史官成文',     line: '实账既定，史笔编次。' }
   };
 
   var GROUP_TITLES = {
@@ -238,6 +242,28 @@
     '  transform:rotate(-8deg);animation:tm-etl-stamp 300ms cubic-bezier(.3,.8,.2,1) both;}',
     '.tm-etl-step.is-active{color:rgba(245,234,208,.9);border-color:rgba(245,234,208,.64);text-shadow:0 0 14px rgba(var(--acc),.42);}',
     '.tm-etl-step.is-active::before{background:rgba(var(--acc),.98);box-shadow:0 0 14px rgba(var(--acc),.7);}',
+    /* 裁判运行期脱敏进度条与暂停键 */
+    '.tm-etl-ref{display:none;align-items:center;justify-content:space-between;gap:var(--space-3);width:min(520px,100%);margin-top:var(--space-3);',
+    '  padding:var(--space-2) var(--space-3);border:1px solid rgba(var(--acc),.3);background:rgba(var(--lacquer-0-rgb),.76);',
+    '  font-family:var(--etl-sans);font-size:var(--text-xs);color:var(--ink-50);}',
+    '.tm-etl-ref.show{display:flex;}',
+    '.tm-etl-ref-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
+    '.tm-etl-ref-stop{flex:none;padding:var(--space-1) var(--space-3);border:1px solid rgba(var(--vermillion-300-rgb),.75);border-radius:var(--radius-sm);cursor:pointer;',
+    '  background:rgba(var(--vermillion-500-rgb),.88);color:var(--ink-50);font-family:var(--etl-sans);font-size:var(--text-xs);font-weight:var(--weight-bold);letter-spacing:.05em;}',
+    '.tm-etl-ref-stop:hover{background:rgba(var(--vermillion-400-rgb),.96);}',
+    '.tm-etl-ref-stop:disabled{opacity:.5;cursor:default;}',
+    '#tm-referee-pause-modal{position:fixed;inset:0;z-index:1005;display:flex;align-items:center;justify-content:center;padding:var(--space-4);',
+    '  background:rgba(var(--lacquer-0-rgb),.76);font-family:var(--etl-sans);color:var(--ink-50);}',
+    '.tm-ref-pause-card{width:min(460px,100%);padding:var(--space-5);border:1px solid rgba(var(--gold-300-rgb),.45);border-radius:var(--radius-md);',
+    '  background:linear-gradient(180deg,var(--lacquer-1),var(--lacquer-0));box-shadow:var(--shadow-xl);}',
+    '.tm-ref-pause-title{margin:0 0 var(--space-2);font-size:var(--text-md);font-weight:var(--weight-bold);color:var(--gold-200);}',
+    '.tm-ref-pause-msg{margin:0 0 var(--space-2);font-size:var(--text-sm);line-height:var(--leading-normal);color:var(--ink-100);}',
+    '.tm-ref-pause-prog{margin:0 0 var(--space-4);font-size:var(--text-xs);color:var(--gold-300);}',
+    '.tm-ref-pause-acts{display:flex;flex-wrap:wrap;gap:var(--space-2);justify-content:flex-end;}',
+    '.tm-ref-pause-btn{padding:var(--space-2) var(--space-3);border:1px solid rgba(var(--gold-300-rgb),.38);border-radius:var(--radius-sm);cursor:pointer;',
+    '  background:var(--lacquer-2);color:var(--ink-50);font-size:var(--text-xs);font-weight:var(--weight-medium);}',
+    '.tm-ref-pause-btn.primary{border-color:rgba(var(--gold-200-rgb),.8);background:rgba(var(--vermillion-500-rgb),.9);color:var(--ink-50);}',
+    '.tm-ref-pause-btn.danger{border-color:rgba(var(--vermillion-300-rgb),.65);color:var(--vermillion-300);}',
     /* 落印 */
     '.tm-etl-seal{position:absolute;left:50%;top:50%;z-index:6;width:132px;height:132px;display:grid;place-items:center;',
     '  border-radius:8px;opacity:0;pointer-events:none;color:#fff0e2;font-family:var(--etl-display);font-size:30px;font-weight:900;',
@@ -329,17 +355,22 @@
 
   function sceneUrl(i) { return SCENE_BASE + SCENES[i].f; }
 
-  function build() {
-    if (built) return;
-    built = true;
-    builtLen = BEATS.length;
-    groupKeys.length = 0;   // 【模式 b】重建时清零(切拍表后 start 先 teardown 再 build·防 group 累积)
+  function ensureStyle() {
+    if (typeof document === 'undefined' || !document.head) return;
     if (!document.getElementById('tm-etl-style')) {   // 样式只注一次(重建复用)
       var style = document.createElement('style');
       style.id = 'tm-etl-style';
       style.textContent = CSS;
       document.head.appendChild(style);
     }
+  }
+
+  function build() {
+    if (built) return;
+    built = true;
+    builtLen = BEATS.length;
+    groupKeys.length = 0;   // 【模式 b】重建时清零(切拍表后 start 先 teardown 再 build·防 group 累积)
+    ensureStyle();
 
     // 组序（拍表出现顺序）+ 呈览收尾签
     var seen = {};
@@ -378,6 +409,7 @@
           '<div class="tm-etl-rail" id="tm-etl-rail" style="--mc:' + BEATS.length + ';">' + cells + '</div>' +
           '<div class="tm-etl-queue"><span id="tm-etl-qi">推演项 1/' + BEATS.length + '</span><span class="now" id="tm-etl-qn"></span><span id="tm-etl-qx"></span></div>' +
           '<div class="tm-etl-flow" style="--fc:' + groupKeys.length + ';">' + chips + '</div>' +
+          '<div class="tm-etl-ref" id="tm-etl-ref"><span class="tm-etl-ref-text" id="tm-etl-ref-text"></span><button type="button" class="tm-etl-ref-stop" id="tm-etl-ref-stop">暂停推演</button></div>' +
         '</div>' +
       '</div></div>' +
       '<div class="tm-etl-ink"></div>' +
@@ -399,8 +431,22 @@
       rail: document.getElementById('tm-etl-rail'),
       qi: document.getElementById('tm-etl-qi'),
       qn: document.getElementById('tm-etl-qn'),
-      qx: document.getElementById('tm-etl-qx')
+      qx: document.getElementById('tm-etl-qx'),
+      refBox: document.getElementById('tm-etl-ref'),
+      refText: document.getElementById('tm-etl-ref-text'),
+      refStop: document.getElementById('tm-etl-ref-stop')
     };
+    if (els.refStop && typeof els.refStop.addEventListener === 'function') {
+      els.refStop.addEventListener('click', function() {
+        els.refStop.disabled = true;
+        els.refStop.textContent = '暂停中…';
+        try {
+          if (window.TM && TM.Referee && TM.Referee.Harness && typeof TM.Referee.Harness.stopActive === 'function') {
+            TM.Referee.Harness.stopActive('player-stop');
+          }
+        } catch (_e) { /* 暂停调用失败不影响界面状态 */ }
+      });
+    }
   }
 
   function setAccent(groupKey) {
@@ -592,6 +638,10 @@
     els.qn.textContent = '正：时移事去';
     els.qx.textContent = '候：' + (META[BEATS[1].id] || {}).name;
     els.qi.textContent = '推演项 1/' + BEATS.length;
+    if (window.TM && TM.Referee && TM.Referee.Harness && typeof TM.Referee.Harness.setPauseHandler === 'function') {
+      TM.Referee.Harness.setPauseHandler(openOldUiPauseModal, { priority: 1 });
+    }
+    if (els.refBox) { els.refBox.classList.remove('show'); els.refText.textContent = ''; }
     deck = shuffle(SCENES.length);
     setScene(nextSceneIndex(), true);
     startMirror();                       // 哨兵常开：朝会窗口期开闸时由它延迟上屏
@@ -663,12 +713,14 @@
     stopTimers();
     swapping = false;        // 中途打断交叉淡化须复位，否则复出后场景轮换永久卡死
     pendingScene = -1;
+    if (els.refBox) els.refBox.classList.remove('show');
     root.classList.remove('show', 'is-finishing', 'is-swapping');
     unsuppress();
   }
 
   function finish() {
     if (!root) return;
+    if (els.refBox) els.refBox.classList.remove('show');
     unsuppress();  // 立即解除抑制：落幕期间若有新加载（科举弹窗等）旧框可正常接管
     els.fill.style.width = '100%';
     els.pct.textContent = '100%';
@@ -701,6 +753,110 @@
       } catch (e2) {}
     }
   });
+
+  function updateRefereeBar(d) {
+    if (!els.refBox || !els.refText || !els.refStop) return;
+    if (!d || d.state === 'idle' || d.state === 'done' || d.state === 'stopped') {
+      els.refBox.classList.remove('show');
+      els.refText.textContent = '';
+      els.refStop.disabled = false;
+      els.refStop.textContent = '暂停推演';
+      return;
+    }
+    var parts = [];
+    if (d.text) parts.push(d.text);
+    if (d.state === 'historian') parts.push('史官编次成文中');
+    else if (d.waiting) parts.push(d.waiting);
+    else if (d.replaying) parts.push('续办重放已完成轮次');
+    els.refText.textContent = parts.join(' · ') || '裁判核办中…';
+    if (d.state === 'stopping') {
+      els.refStop.style.display = '';
+      els.refStop.disabled = true;
+      els.refStop.textContent = '暂停中…';
+    } else {
+      els.refStop.style.display = d.canStop ? '' : 'none';
+      if (d.canStop) {
+        els.refStop.disabled = false;
+        els.refStop.textContent = '暂停推演';
+      }
+    }
+    els.refBox.classList.add('show');
+  }
+
+  if (typeof window.addEventListener === 'function') {
+    window.addEventListener('tm-referee-session', function(ev) {
+      try { updateRefereeBar(ev && ev.detail); } catch (_e) { /* 进度条更新异常不影响主流程 */ }
+    });
+  }
+
+  function openOldUiPauseModal(info, signal) {
+    return new Promise(function(resolve) {
+      if (typeof document === 'undefined' || !document.body) { resolve('keep-journal'); return; }
+      ensureStyle();
+      var settled = false;
+      var modal = null;
+      function done(val) {
+        if (settled) return;
+        settled = true;
+        if (signal) signal.removeEventListener('abort', onAbort);
+        try { if (modal && modal.parentNode) modal.parentNode.removeChild(modal); } catch (_e) { /* 节点已卸载时忽略 */ }
+        resolve(val);
+      }
+      function onAbort() { done('keep-journal'); }
+      if (signal && signal.aborted) { done('keep-journal'); return; }
+      if (signal) signal.addEventListener('abort', onAbort, { once: true });
+
+      var prev = document.getElementById('tm-referee-pause-modal');
+      if (prev && prev.parentNode) prev.parentNode.removeChild(prev);
+
+      modal = document.createElement('div');
+      modal.id = 'tm-referee-pause-modal';
+      var card = document.createElement('div');
+      card.className = 'tm-ref-pause-card';
+
+      var titleEl = document.createElement('h3');
+      titleEl.className = 'tm-ref-pause-title';
+      titleEl.textContent = info.reason === 'aborted' ? '裁判推演已暂停'
+        : info.reason === 'limit' ? '裁判推演已达上限' : '裁判推演中断';
+
+      var msgEl = document.createElement('p');
+      msgEl.className = 'tm-ref-pause-msg';
+      msgEl.textContent = info.message || '本次裁判推演已停下，可选择继续、收束或撤回。';
+
+      var progEl = document.createElement('p');
+      progEl.className = 'tm-ref-pause-prog';
+      var progText = (info.progress && info.progress.text) ? info.progress.text : '';
+      progEl.textContent = progText + (info.rounds ? ('（已推 ' + info.rounds + ' 轮）') : '');
+
+      var acts = document.createElement('div');
+      acts.className = 'tm-ref-pause-acts';
+      function addBtn(label, val, cls) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'tm-ref-pause-btn' + (cls ? ' ' + cls : '');
+        b.textContent = label;
+        b.addEventListener('click', function() { done(val); });
+        acts.appendChild(b);
+      }
+      var needConfigFix = info.reason === 'http' || info.reason === 'config';
+      if (info.reason === 'limit') addBtn('放宽上限并继续', 'raise-limit', 'primary');
+      else addBtn('继续推演', 'continue', needConfigFix ? '' : 'primary');
+      addBtn('就此收束', 'wrap-up', '');
+      if (info.hasJournal) addBtn('先退回（保留进度）', 'keep-journal', needConfigFix ? 'primary' : '');
+      addBtn('撤回整次', 'undo', 'danger');
+
+      card.appendChild(titleEl);
+      card.appendChild(msgEl);
+      if (progEl.textContent) card.appendChild(progEl);
+      card.appendChild(acts);
+      modal.appendChild(card);
+      document.body.appendChild(modal);
+    });
+  }
+
+  if (window.TM && TM.Referee && TM.Referee.Harness && typeof TM.Referee.Harness.setPauseHandler === 'function') {
+    TM.Referee.Harness.setPauseHandler(openOldUiPauseModal, { priority: 1 });
+  }
 
   TM.Endturn.Loading = {
     isShown: function() { return !!(root && root.classList.contains('show')); }

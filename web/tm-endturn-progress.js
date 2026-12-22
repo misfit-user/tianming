@@ -78,6 +78,20 @@
     { id: 'render-shiji',   pct: 97,   group: 'render',   match: '生成史记弹窗' }
   ];
 
+  // ── 模式 c · 裁判模式拍表（推演两分·复用同款电影化视觉，中段展示立卷/核办/成文）──
+  var REFEREE_BEATS = [
+    { id: 'core-start',       pct: 10,   group: 'entry',    match: '时移事去' },
+    { id: 'step-1',           pct: 18,   group: 'prep',     match: '回合阶段 1/', prefix: true },
+    { id: 'step-2',           pct: 28,   group: 'prefetch', match: '回合阶段 2/', prefix: true },
+    { id: 'referee-assemble', pct: 36,   group: 'ai',       match: '⟨裁判⟩立卷核案', prefix: true },
+    { id: 'referee-loop',     pct: 42,   group: 'deepsim',  match: '⟨裁判⟩推演核办', prefix: true, stream: true, bandMax: 84 },
+    { id: 'referee-history',  pct: 86,   group: 'deepsim',  match: '⟨裁判⟩史官成文', prefix: true },
+    { id: 'step-4',           pct: 91,   group: 'edict',    match: '回合阶段 4/', prefix: true },
+    { id: 'step-5',           pct: 92,   group: 'systems',  match: '回合阶段 5/', prefix: true },
+    { id: 'step-6',           pct: 95.2, group: 'render',   match: '回合阶段 6/', prefix: true },
+    { id: 'render-shiji',     pct: 97,   group: 'render',   match: '生成史记弹窗' }
+  ];
+
   var active = false;
   var beatIdx = -1;
   var listeners = [];
@@ -122,8 +136,9 @@
       if (m && m.beat.id === 'core-start') {
         active = true;
         beatIdx = -1;
-        // 【模式 b】按 agent 模式切换生效拍表(core-start 在两表均为 index 0·切后重 match 保险)
-        activeBeats = (typeof agentModeOn === 'function' && agentModeOn()) ? AGENT_BEATS : BEATS;
+        // 【模式 b/c】按当前推演模式切换生效拍表（裁判优先于 Agent，与 ModeContract 一致）
+        var _refOn = !!(window.TM && TM.Referee && TM.Referee.Harness && typeof TM.Referee.Harness.isEnabled === 'function' && TM.Referee.Harness.isEnabled(typeof P !== 'undefined' ? P : null));
+        activeBeats = _refOn ? REFEREE_BEATS : ((typeof agentModeOn === 'function' && agentModeOn()) ? AGENT_BEATS : BEATS);
         m = matchBeat(msg);
         // 上回合若异常未走 hideLoading，钳制残值会卡住新回合——开闸时清零
         if (typeof window._loadingMaxPct === 'number') window._loadingMaxPct = 0;
@@ -185,6 +200,7 @@
   TM.Endturn.Progress = {
     BEATS: BEATS,                 // LLM 拍表(消费端初始默认·实际生效见 'start' 事件 payload.beats)
     AGENT_BEATS: AGENT_BEATS,     // 模式 b 拍表
+    REFEREE_BEATS: REFEREE_BEATS, // 模式 c（裁判）拍表
     activeBeats: function() { return activeBeats; },
     isActive: function() { return active; },
     current: function() {

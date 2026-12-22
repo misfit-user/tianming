@@ -49,6 +49,8 @@ export const PLACE = Object.freeze({
   ...under(['offendThresholds'], 'score=触怒到几分 warning=警戒线 hostile=敌对线 war=开战线'), 'aiAggressionProfile.score': '攻击性',
   ...under(['warState'], 'active=现战 pending=将起 recent=近役 enemy=交战对手'), 'warState.*.enemy': '交战对手', 'techLevel.cavalry': '骑射',
   'parties/base': '根基', 'parties/org': '组织', 'parties/longGoal': '长远之图',
+  ...each(['parties/desc', 'families/desc', 'culturalWorks/desc', 'traitDefinitions/desc'], '简述'), ...each(['parties/description', 'families/description', 'culturalWorks/description', 'traitDefinitions/description'], '详述'),
+  'parties/memberNames': '成员名录', 'playerInfo/factionCulture': '一方的文化', 'playerInfo/characterCulture': '主角的文化', 'postSystem/_reformRisk': '改制之险',
   // 官制
   ...under(['topicSpecificRequired', 'topicSpecificForbidden'], 'succession=立储承袭 regicide-pursuit=追究弑逆 military-command=兵权 finance=财用 justice=刑名 appointment=用人'),
   'rankSystem.level': '位次', 'titleRanks.level': '爵等', 'titleRanks.priority': '先后次序', 'characterTitles.title': '爵位', 'keju/tiers.level': '考级', 'notableExaminers.holder': '主考官',
@@ -82,7 +84,7 @@ export const WORDS = Object.freeze(read(`
   enabled=启用 audienceHall=朝会之所 chaoName=常朝名称 deptOptions=奏事衙门 directSpeakRank=几品以内可径奏 enabledTypes=议题种类 factionMap=各派态度 allyClass=班次 tone=语气 fixedAgenda=例行议程
   openingRites=开朝仪节 shuoChaoName=朔望朝名称 strictThreshold=肃朝门槛 power=权势
   // 战斗、行军
-  fortLevelBonus=城防各级守方加成 marchConfig=行军 baseSpeeds=行军速度 cavalry=骑兵 infantry=步兵 siege=攻城器械 schemaVersion=格式版本 seasonMod=四季战力系数 supplyConfig=补给 distanceDecay=每远一程补给递减
+  fortLevelBonus=各级城防加成 marchConfig=行军 baseSpeeds=行军速度 cavalry=骑兵 infantry=步兵 siege=攻城器械 schemaVersion=格式版本 seasonMod=四季战力系数 supplyConfig=补给 distanceDecay=远程补给递减
   thresholds=胜负分界 decisive=大胜 stalemate=相持 victory=得胜 types=种类 varianceRange=胜负随机幅度
   // 营造
   buildingTypes=建筑种类 baseCost=造价 buildTime=工期 abs=定额增减 defenseBonus=守备加成 postRelays=驿站 roadQuality=道路 fortLevel=城防等级 officialSupply=官需供给 corruption=贪腐 pct=按比例增减
@@ -111,8 +113,8 @@ export const WORDS = Object.freeze(read(`
   active=启用
   // 阶层
   craftsman=工匠 debased=贱民 landlord=地主 merchant=商贾 peasant_self=自耕农 peasant_tenant=佃农 scholar=寒门士人 imperial_clan=宗室 gentry_high=世家门阀 privileges=特权 regionalVariants=各地情形
-  distinguishing=与别处不同在哪 satisfaction=满意度 representativeNpcs=代表人物 revoltState=动荡情形 lastTurn=上次变动在第几回合 turns=回合数 supportingParties=所倚党派 unrestLevels=各级动荡的界线 grievance=怨望
-  petition=陈情 revolt=起事 strike=罢市罢工 unrestThreshold=满意度低于几何起动荡
+  distinguishing=与别处不同在哪 satisfaction=满意度 representativeNpcs=代表人物 revoltState=动荡情形 lastTurn=上次变动回合 turns=回合数 supportingParties=所倚党派 unrestLevels=各级动荡的界线 grievance=怨望
+  petition=陈情 revolt=起事 strike=罢市罢工 unrestThreshold=动荡线
   // 吏治
   departmentWeights=各处所占分量 fiscal=税司 judicial=司法 displayBasis=所示取哪一套数 countermeasures=防治之举 publicAppeal=许民上告 rotation=轮任 standingSupervision=常设监察 perceivedIndex=朝廷所见
   perceived=朝廷所见 trend=走向 true=实情 institutions=监察衙门 coverage=所察范围 independence=独立程度 radius=察及的远近 vacancies=缺员比例 recentReports=近来奏报
@@ -121,13 +123,13 @@ export const WORDS = Object.freeze(read(`
   // 当前议题
   affectedRegion=牵涉之地 choices=可选之策 historicalNote=史料备注 narrative=叙述 raisedDate=提出日期 raisedTurn=提出回合
   // 预设与法度
-  corveeTypes=徭役种类 deathRate=死亡率 militarySystems=军制 decisions=决策项 treatyTypes=条约种类 examples=范例 styleNote=体例说明 aiAdjustClamp=推演每次最多改几成 concurrentTitleCatalog=兼衔名录
+  corveeTypes=徭役种类 deathRate=死亡率 militarySystems=军制 decisions=决策项 treatyTypes=条约种类 examples=范例 styleNote=体例说明 aiAdjustClamp=每次至多改几成 concurrentTitleCatalog=兼衔名录
   politicalWeight=政治分量 dynastyKey=朝代代号 dynastyPhaseHint=朝代阶段提示 eunuchOfficeMap=内侍机构 compareToMing=与明制之别 compareToTang=与唐制之别 primary=主 proximityToEmperor=与君主远近 ranks=品阶
   secondary=次 influenceGroupCatalog=势力集团名录 consort=后宫 influenceBaseline=起步影响力 keyOffices=要紧职位 officeWeight=官职分量 relationKeywords=凭亲属认人 titleKeywords=凭头衔认人 eunuch=宦官
   occupationKeywords=凭职业认人 waiqi=外戚 inquiryBodyCatalog=监察机构名录 structure=构成 loyaltyAttribution=军心归谁 mobilizationDelay=动员要几回合 peacetimeRole=平时差使 recruitmentType=兵从何来
-  salaryType=饷从何来 officialRanks=官品次序 presenceStateEnum=在场情形有哪几种 presenceStateRules=各种情形能做什么 discoverable=能否被找到 interactable=能否往来 quanxuan=铨选之法 finalDecision=终选
+  salaryType=饷从何来 officialRanks=官品次序 presenceStateEnum=在场情形 presenceStateRules=各情形能做什么 discoverable=能否被找到 interactable=能否往来 quanxuan=铨选之法 finalDecision=终选
   initialScreen=初选 refinedSelection=复选 regentRule=摄政之制 candidates=人选 rationale=理由 limitsOfAuthority=权不及处 scopeOfAuthority=权所及处 shaosongNote=本卷用法
-  songSpecificFlags=本朝特有的开关 northernCaptiveFamilyAsLeverage=被掳宗亲可作要挟 supportsCrossover=许小说人物入卷 supportsEunuchTwoOffice=内侍两省制 supportsRegentByTaihou=许太后摄政
+  songSpecificFlags=本朝特有的开关 northernCaptiveFamilyAsLeverage=宗亲可作要挟 supportsCrossover=许小说人物入卷 supportsEunuchTwoOffice=内侍两省制 supportsRegentByTaihou=许太后摄政
   supportsThreeParty=三派制衡 supportsYiJunIntegration=许收编义军 supportsYueWildHistory=许用野史 tactics=战法 threePartyBalance=三派制衡 axes=各派 axisProperties=各派情形 axis=派别
   currentState=现状 balanceMode=制衡方式 primaryAxis=主要分歧
   // 环境
@@ -164,7 +166,7 @@ export const WORDS = Object.freeze(read(`
   seignioragePerUnit=每文铸利 staffing=人手充足程度 mints=铸钱局 output=岁产 paperCurrency=纸钞 actualRate=实际兑价 currentStatus=现状 issueYear=始行之年 privateCoinage=民间私铸 prevalence=盛行程度
   silverSourceShares=白银从何来
   // 岁入岁出
-  daysPerTurn=每回合日数 fixedExpense=固定岁出 administrativeStaff=属吏 funding=从何处出钱 monthlyPay=每人每月支给 sourceName=入账名目 includeNamedOfficeSalaries=具名官员的俸另计 recurringExpenses=经常支出
+  daysPerTurn=每回合日数 fixedExpense=固定岁出 administrativeStaff=属吏 funding=从何处出钱 monthlyPay=每人每月支给 sourceName=入账名目 includeNamedOfficeSalaries=具名官俸另计 recurringExpenses=经常支出
   destination=拨给何处 legacyTaxConfig=旧税制（对照） customTaxes=自定税目 taxList=税目 registrationAdjusted=已按在册折算 taxes=税目（旧式） taxesEnabled=各税开关 logisticsLoss=路损
   productionTaxVersion=产课算法版本 taxBasePolicy=税基怎么定 collectionLoss=征收折损 armyMonthlyPay=每兵每月饷 earmarkedArmyAccounts=专款军饷 fromTaxes=由哪几项税支给 imperialMonthly=宫中每月常用
   salaryAnnualOverride=全年俸禄定数 salaryHistorical=俸制沿革 salaryMonthlyPerRank=各品月俸 salaryNote=俸禄说明 armyAnnualOverride=全年军饷定数 huangzhuangIncome=皇庄收入 acres=田亩 ratePerAcre=每亩所入
@@ -211,22 +213,22 @@ export const WORDS = Object.freeze(read(`
   // 舆图对接（程序数据）
   aiApplyFunction=推演改图的函数 aiReadFunction=推演读图的函数 aiReadable=推演可读 liveState=运行时存处 mirrors=镜像 mutable=可变 mutableFields=可变字段 ownershipFields=归属字段 ownershipMutable=归属可变
   // 机制
-  executionPipeline=政令怎么走完 functionKey=归哪一类职司 functionKeyByCategory=按政令类别分归 partyPolitics=党争 governingWeightFloor=官职分量到几算执政 initialStrife=开局党争 specialMechanics=特别机制
+  executionPipeline=政令怎么走完 functionKey=归哪一类职司 functionKeyByCategory=按政令类别分归 partyPolitics=党争 governingWeightFloor=执政门槛 initialStrife=开局党争 specialMechanics=特别机制
   // 章奏
   bias=偏向 read=已阅 reliability=可信程度 reply=批复 sentDate=发出日期 subject=事由 subtype=文体 urgency=缓急 mapVersion=舆图版本 playerFaction=玩家一方 revision=修订号
   // 军伍
   tertiary=再次 commandAuthority=谁能调遣 commandChain=传令之制 custodians=经手人 officeId=职位编号 dispatchDays=军令在途日数 commanderId=统帅编号 composition=兵种构成 unitTypeId=兵种 dispersed=散驻各地
-  account=出自哪个户头 feast=依例犒设 everyDays=隔几日一次 perSoldier=每人几何 grainCommute=每石折钱 interceptRegionIds=截留哪几处的上供 localShare=地方负担几成 localShareByResource=地方负担几成（分项）
+  account=出自哪个户头 feast=依例犒设 everyDays=隔几日一次 perSoldier=每人几何 grainCommute=每石折钱 interceptRegionIds=截留何处上供 localShare=地方负担几成 localShareByResource=地方负担几成（分项）
   selfSupplied=自给不领饷 garrisonName=驻地名 garrisonRegionId=驻地地块编号 garrisonRegionName=驻地地块名 locationName=所在地名 militarySystemId=军制编号 monthlyClothPayPerSoldier=每人月给布帛
   monthlyGrainPayPerSoldier=每人月粮 monthlyMoneyPayPerSoldier=每人月饷 monthlyUpkeep=每月所需 ownerFactionId=所属势力编号 payingFactionId=发饷势力编号 payrollStrength=计饷兵额 regionHint=大约在何处
   salary=饷额 commandStructure=统属 currentDoctrine=眼下战法 strategicIntent=战略意图 supplyDoctrine=粮饷之法 actuallyAvailable=实可用兵 avgArrearsMonths=平均欠饷月数 eliteCore=精锐 noShow=虚额
   onPaper=在册兵额 bow=弓 cottonArmor=棉甲 crossbow=弩 foLangJi=佛郎机 halberd=戟 heavyArtillery=重炮 ironArmor=铁甲 lance=长枪 niaoChong=鸟铳 paperArmor=纸甲 redWesternCannon=红夷大炮
-  sanYanChong=三眼铳 shenJiChong=神机铳 shipFu=福船 shipShaXiaCang=沙船与苍船 sword=刀剑 warHorse=战马 battlePhases=交战次第 desertionRateHigh=逃亡率（高时） familyGuardCombatMultiplier=家丁战力倍数
-  familyGuardRatio=家丁占比 fortressDefenseMultiplier=各级城防倍数 moraleDecayPerArrearsMonth=每欠饷一月降士气 mutinyThresholdMonths=欠饷几月会哗变 redCannonSiegeBonus=大炮攻城加成
-  reinforcementTurns=援军几回合到 seasonModifier=四季战力系数 unitTypes=兵种
+  sanYanChong=三眼铳 shenJiChong=神机铳 shipFu=福船 shipShaXiaCang=沙船与苍船 sword=刀剑 warHorse=战马 battlePhases=交战次第 desertionRateHigh=高时逃亡率 familyGuardCombatMultiplier=家丁战力倍数
+  familyGuardRatio=家丁占比 fortressDefenseMultiplier=各级城防倍数 moraleDecayPerArrearsMonth=欠饷每月降士气 mutinyThresholdMonths=欠饷几月哗变 redCannonSiegeBonus=大炮攻城加成
+  reinforcementTurns=援军几时到 seasonModifier=四季战力系数 unitTypes=兵种
   // 民心
   byClass=各阶层 bing=兵 gong=工 haoqiang=豪强 liumin=流民 seng=僧 shi=士 xuyi=胥役 omens=天象人言 auspiciousSigns=祥瑞 heavenlySigns=天象 prophecies=谶谣 trueIndex=实情 uprisings=民变
-  batchPersonaMaxLen=每人提示至多几字 minContextK=至少能读（千词元） minOutputK=至少能写（千词元） needsChineseClassical=须通文言 recommendedModels=推荐模型
+  batchPersonaMaxLen=每人提示上限 minContextK=至少能读 minOutputK=至少能写 needsChineseClassical=须通文言 recommendedModels=推荐模型
   // 开征哪几类税
   tianfu=田赋 dingshui=丁税 yanlizhuan=盐铁茶 shipaiShui=市舶 quanShui=榷税 juanNa=捐纳 qita=其他
   // 模型、内库

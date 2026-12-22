@@ -10,6 +10,7 @@ import * as start from '../../adapter/workshop-start.js';
 import * as agent from '../../adapter/workshop-agent.js';
 import { idNames, readable } from '../agent/steps.js';
 import { openingBrief } from '../model/asks.js';
+import { badge, colorOf } from './face.js';
 
 const cnt = (n) => String(n);   // 工坊里的数是数据：一律阿拉伯数字
 const isPlain = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
@@ -189,7 +190,7 @@ function pickProtagonist(ctx) {
       const dead = !start.isAlive(c);
       return h('button.ws-row' + (i === chosen ? '.on' : '') + (dead ? '.dead' : ''), { type: 'button', disabled: dead, title: dead ? '已故：不能做主角' : null,
         onclick: () => { chosen = i; role = undefined; assign = undefined; lead = true; paintList(); paintSide(); } },
-        h('i.none'), h('b', String(c.name || '（未名）')), h('small', [c.officialTitle || c.title, c.faction].filter(Boolean).map(String).join(' · ') || ' '));
+        badge('characters', c, colorOf('characters', c, sc)), h('span', h('b', String(c.name || '（未名）')), h('small', [c.officialTitle || c.title, c.faction].filter(Boolean).map(String).join(' · ') || ' ')));
     }), hits.length >= 300 ? h('p.ws-hint', '只列前 300 位，再输几个字缩小范围。') : null);
   }
   let plan = null;

@@ -261,6 +261,7 @@ const SUBS = {
   currentIssues: (x, w) => [w('category'), w('severity')],
   externalForces: (x) => [str(x.ruler)],
   officeTree: (x) => [str(x.faction), count(x.positions) ? count(x.positions) + ' 职' : '', count(x.subs) ? '下辖 ' + count(x.subs) + ' 署' : ''],
+  positions: (x, w) => [w('rank') || str(x.rank), str(x.holder) || (x.vacantByRule === true ? '按制不除' : '无人在任')],
   culturalWorks: (x, w) => [str(x.author), w('type')],
   histAnchors: (x) => [str(x.histDate)],
   imperialEdicts: (x) => [str(x.condition)],
@@ -326,56 +327,7 @@ export function newEntity(topKey, list, sc) {
   return out;
 }
 
-// 字段分组（与 editor-reset-inventory.js 同一份分法）
-const group = (id, title, fields) => Object.freeze({ id, title, fields: Object.freeze(fields) });
-export const FIELD_GROUPS = Object.freeze({
-  characters: Object.freeze([
-    group('identity', '身份与生平', ['id', 'sid', 'name', 'zi', 'haoName', 'gender', 'age', 'birthYear', 'birthTime', 'birthplace', 'ethnicity', 'culture', 'faith', 'bio', 'appearance', 'portrait', 'isHistorical']),
-    group('familyKinship', '家族与血亲', ['family', 'familyRole', 'familyStatus', 'familyTier', 'familyMembers', 'father', 'mother', 'spouse', 'relations', 'rels', 'royalRelation', 'isRoyal', 'clanPrestige']),
-    group('officeCareer', '官职、阶层与履历', ['officialTitle', 'occupation', 'rankLevel', 'career', 'class', 'faction', 'party', 'partyRank', 'location', 'administration', 'vassalType', 'title', 'role', 'type']),
-    group('abilitiesTraits', '能力、特质与价值观', ['intelligence', 'learning', 'management', 'military', 'valor', 'charisma', 'diplomacy', 'integrity', 'benevolence', 'loyalty', 'skills', 'traits', 'traitIds', 'valueSystem', 'wuchangOverride']),
-    group('aiPersona', 'AI 人格与行为', ['aiPersonaText', 'persona', 'personality', 'behaviorMode', 'innerThought', 'ambition', 'personalGoal', 'personalGoals', 'stance', 'speechStyle', 'diction', 'dialogues', 'secret', 'stressSources']),
-    group('resourcesMemory', '资源、记忆与出处', ['resources', '_memory', 'historicalSources', 'hobbies', 'mentor', 'playerRelation', 'alive'])
-  ]),
-  factions: Object.freeze([
-    group('identity', '身份与领土根基', ['id', 'sid', 'name', 'type', 'desc', 'description', 'color', 'capital', 'territory', 'culture', 'ideology', 'mainstream', 'history', 'historicalEvents']),
-    group('leadership', '首领与成员', ['leader', 'leaderInfo', 'leaderTitle', 'leadership', 'heirInfo', 'members', 'internalParties', 'partyRelations']),
-    group('npcStrategy', 'NPC 策略与决策提示', ['aiProfile', 'personality', 'goal', 'strategy', 'longTermStrategy', 'strategicPriorities', 'decisionHints', 'npcDecisionHints', 'openingProblems', 'tabooMoves', 'strengths', 'weaknesses']),
-    group('diplomacy', '外交与玩家关系', ['attitude', 'attitudeDetail', 'relations', 'playerRelation', 'knownSpies', 'publicOpinion', 'popularInfluence', 'courtInfluence']),
-    group('economyMilitary', '经济、军事与资源', ['economy', 'economicPolicy', 'economicStructure', 'treasury', 'resources', 'mainResources', 'population', 'militaryStrength', 'militaryBreakdown', 'warState', 'techLevel', 'cultureLevel', 'strength', 'cohesion']),
-    group('succession', '继承与终局条件', ['succession', 'victoryConditions', 'defeatConditions', 'offendThresholds', 'traits'])
-  ]),
-  adminDivision: Object.freeze([
-    group('divisionIdentity', '区划身份与层级', ['id', 'name', 'level', 'type', 'children', 'divisions', 'parent', 'capital']),
-    group('divisionStats', '人口、财政与地方状况', ['population', 'economy', 'tax', 'grain', 'military', 'publicOrder', 'minxin', 'corruption', 'resources'])
-  ])
-});
-
-// 编号与注记：别处凭编号认它，或是程序自记的（下划线起头）——一般不用动手，归一组折起
-export function isMetaKey(key) {
-  return key === 'id' || key === 'sid' || key === 'stableId' || key === 'uid' || /^_/.test(String(key));
-}
-export const META_TITLE = '编号与注记';
-
-// 按分组排一个条目的键：组内按定义次序（条目里有的），组外剩下的归「其余」；编号与注记归末一组（fold：折起）
-export function groupFields(topKey, item) {
-  const groups = FIELD_GROUPS[topKey];
-  const all = Object.keys(item || {});
-  const meta = all.filter(isMetaKey).sort((a, b) => Number(a.startsWith('_')) - Number(b.startsWith('_')));   // 编号在前，程序自记的在后
-  const keys = all.filter((k) => !isMetaKey(k));
-  const tail = meta.length ? [{ id: 'meta', title: META_TITLE, fields: meta, fold: true }] : [];
-  if (!groups) return (keys.length ? [{ id: 'all', title: '', fields: keys }] : []).concat(tail);
-  const used = new Set();
-  const out = [];
-  for (const g of groups) {
-    const fields = g.fields.filter((f) => keys.includes(f) && !used.has(f));
-    fields.forEach((f) => used.add(f));
-    if (fields.length) out.push({ id: g.id, title: g.title, fields });
-  }
-  const rest = keys.filter((k) => !used.has(k));
-  if (rest.length) out.push({ id: 'rest', title: '其余字段', fields: rest });
-  return out.concat(tail);
-}
+export { FIELD_GROUPS, isMetaKey, isPairedId, META_TITLE, groupFields } from './groups.js';
 
 // ---- 顶层键的形制：三份官方剧本里各键是什么形（列 / 条目 / 文 / 数 / 是否）；
 // 三卷不一的（变量、时间线、通则……）取天启卷的形。给「补上缺着的键」一个合宜的空值 ----

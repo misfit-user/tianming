@@ -1,0 +1,338 @@
+// 剧本工坊 · 套着的东西：题在上、内容在下的一块（可折起）。成列的平条目与字典摆成小表，一句句话一行一条，
+// 复杂的条目一条条折着、点开铺字段；再有太大的给摘要与原文。摆法由 model/layout.js 定，落笔处在 fields.js。
+import { h } from '../../core/dom.js';
+import { format } from '../model/path.js';
+import { labelAt, entityTitle, entitySub, shapeOf, newEntity, FIELD_GROUPS, groupFields, isMetaKey, isPairedId } from '../model/catalog.js';
+import { choicesAt, valueName } from '../model/naming.js';
+import { looksLikeId } from '../model/known.js';
+import { sampleAt } from '../model/samples.js';
+import { listForm, mapForm, columnsOf, rowsOf, wideOf, JOINT } from '../model/layout.js';
+import { fieldGrid, textEditor, numberEditor, boolEditor, choiceEditor, chipsEditor, helpOf, say, opened, originId, isPlain, sizeOf, grow } from './fields.js';
+
+const MAX_DEPTH = 7;       // 再深的套层直接看原文
+const OPEN_ROWS = 14;      // 铺开来不过这么几行的，一来就开着
+
+const cnt = (n) => String(n);
+
+// 条目多的一回只列一批，末尾一枚钮再列；列到第几条记在本回开卷的 ui.shown 里。
+// make(i) 起第 i 条的那一行；host 装行的节点；返回那枚钮（列完了的为 null）
+const BATCH = 60;
+function inBatches(ctx, segs, n, host, make) {
+  const key = 'b:' + format(segs), memo = ctx.ui && ctx.ui.shown instanceof Map ? ctx.ui.shown : null;
+  let at = 0;
+  const upto = (m) => { const add = []; for (; at < Math.min(n, m); at++) add.push(make(at)); host.append(...add); };
+  // 焦点要落在后面某一条（刚在末尾添的）：列到那一条为止
+  upto(Math.max((memo && memo.get(key)) || BATCH, 0));
+  if (at >= n) return null;
+  const more = h('button.ws-pb.bare', { type: 'button', onclick: () => { upto(at + BATCH); if (memo) memo.set(key, at); if (at >= n) more.remove(); else label(); } });
+  const label = () => { more.textContent = '再列 ' + cnt(Math.min(BATCH, n - at)) + ' 条（共 ' + cnt(n) + ' 条，已列 ' + cnt(at) + '）'; };
+  label();
+  return more;
+}
+// 往单子末尾添一条之前：先记下要列到它，添上以后才看得见
+function reach(ctx, segs, i) { if (i >= BATCH && ctx.ui && ctx.ui.shown instanceof Map) ctx.ui.shown.set('b:' + format(segs), i + 1); }
+
+// ---------- 一块 ----------
+// 题：折叠的箭头、名目、概要；右端（指着才显）：添字段、删去。内容折着时不铺
+export function blockBody(ctx, segs, value, key, { name, note = '', drop = null }) {
+  const path = format(segs);
+  const seen = opened(ctx);
+  const isMap = shapeOf(value) === 'map';
+  const small = rowsOf(value) <= OPEN_ROWS;
+  const open = seen ? seen.has(path) || (!seen.has('!' + path) && small) : small;
+  const deep = (ctx.depth || 0) > MAX_DEPTH;
+  const body = h('div.ws-bb');
+  let addf = null;
+  const fill = () => {
+    if (deep) { body.replaceChildren(rawEditor(ctx, segs, value, { compact: true })); return; }
+    const parts = isMap ? mapBody(ctx, segs, value) : [listBody(ctx, segs, value, key)];
+    if (isMap && mapForm(value, optionsUnder(segs, '*')) !== 'table') { addf = addFieldControl(ctx, segs, value, { quiet: true }); parts.push(addf.el); }
+    body.replaceChildren(...parts);
+  };
+  const btn = h('button.ws-bt', { type: 'button', 'aria-expanded': String(open), onclick: () => turn(!row.classList.contains('open')) },
+    h('i'), h('b', name), h('small', gist(ctx, segs, value)));
+  const turn = (on) => {
+    row.classList.toggle('open', on);
+    btn.setAttribute('aria-expanded', String(on));
+    if (seen) { seen.delete(on ? '!' + path : path); seen.add(on ? path : '!' + path); }
+    if (on) fill(); else body.replaceChildren();
+  };
+  const plus = isMap ? h('button.ws-x', { type: 'button', title: '在这一块里添一个字段', onclick: () => { if (!row.classList.contains('open')) turn(true); if (addf) addf.open(); } }, '＋') : null;
+  const row = h('section.ws-f.block' + (open ? '.open' : ''), { dataset: { path } },
+    h('header.ws-bh', btn, note ? h('small.ws-fnote', note) : null, h('span.ws-bc', plus, drop)), body);
+  if (open) fill();
+  return row;
+}
+
+// 题旁的概要：几条、头几样叫什么
+function gist(ctx, segs, value) {
+  const names = [];
+  const list = Array.isArray(value);
+  const keys = Object.keys(value);
+  for (const k of keys.slice(0, 3)) {
+    const at = segs.concat(list ? Number(k) : k);
+    const s = !list ? labelAt(ctx.doc.scenario, at, ctx.context) || k : isPlain(value[k]) ? entityTitle(segs[segs.length - 1], value[k], Number(k), ctx.doc.scenario) : '';
+    if (s) names.push(s.length > 10 ? s.slice(0, 10) + '…' : s);
+  }
+  return cnt(keys.length) + (list ? ' 条' : ' 项') + (names.length ? ' · ' + names.join('、') + (keys.length > names.length ? '……' : '') : '');
+}
+
+const optionsUnder = (segs, i) => (k) => choicesAt(segs.concat(i, k));
+
+function listBody(ctx, segs, list, key) {
+  const form = listForm(list, optionsUnder(segs, 0));
+  if (form === 'lines') return linesEditor(ctx, segs, list);
+  if (form === 'table') return tableEditor(ctx, segs, list.map((value, i) => ({ value, i })), columnsOf(list, optionsUnder(segs, 0)), { keyed: false });
+  if (form === 'items') return itemsEditor(ctx, segs, list);
+  if (form === 'chips' || form === 'empty') return chipsEditor(ctx, segs, list, key);
+  return rawEditor(ctx, segs, list, { compact: true });
+}
+
+function mapBody(ctx, segs, map) {
+  if (mapForm(map, optionsUnder(segs, '*')) === 'table') {
+    const rows = Object.keys(map).map((k) => ({ value: map[k], i: k }));
+    return [tableEditor(ctx, segs, rows, columnsOf(Object.values(map), optionsUnder(segs, '*'), 8), { keyed: true })];
+  }
+  return [fieldGrid(ctx, segs, map)];
+}
+
+// ---------- 小表 ----------
+// 一条一行；字典的头一列是它的键（州名、税目、人名）。挪移、删去指着那一行才显；回车跳到下一行同一列
+function tableEditor(ctx, segs, rows, cols, { keyed }) {
+  const sc = ctx.doc.scenario;
+  const nameOf = (c) => labelAt(sc, segs.concat(rows[0].i, c.key), ctx.context) || c.key;
+  const cls = (c) => (c.kind === 'num' ? '.num' : '') + (c.meta ? '.meta' : '');
+  const head = h('tr', keyed ? h('th') : null, cols.map((c) => h('th' + cls(c), { dataset: { path: format(segs.concat(rows[0].i, c.key)) } }, nameOf(c))), h('th'));
+  const line = ({ value, i }, r) => h('tr',
+    keyed ? h('th', { scope: 'row' }, labelAt(sc, segs.concat(i), ctx.context) || String(i)) : null,
+    cols.map((c) => h('td' + cls(c), cellEditor(ctx, segs.concat(i, c.key), value, c, rows[r + 1] ? segs.concat(rows[r + 1].i, c.key) : null))),
+    h('td.ctl', keyed ? h('span.ws-ctl', h('button', { type: 'button', title: '删去这一行（可撤销）', onclick: () => ctx.doc.remove(segs.concat(i), say(ctx, segs.concat(i), '删')) }, '×')) : itemControls(ctx, segs, i, rows.length)));
+  const tbody = h('tbody');
+  const more = inBatches(ctx, segs, rows.length, tbody, (r) => line(rows[r], r));
+  // 各列都有定宽的，表只占那么宽；有伸缩的长字列才铺满（排不下时左右拖）。列头的名目也得放得下
+  const lead = keyed ? Math.min(12, Math.max(5, ...rows.map((r) => wideOf(labelAt(sc, segs.concat(r.i), ctx.context) || r.i) * 1.04 + 1))) : 0, ctl = keyed ? 2.25 : 5.25;
+  const wide = cols.map((c) => c.w && Math.max(c.w, wideOf(nameOf(c)) + 0.75));
+  const flex = wide.some((w) => !w);
+  const sum = wide.reduce((n, w, i) => n + (cols[i].meta ? 0 : w || 12), lead + ctl);
+  const col = (w, i) => h('col' + (i != null && cols[i].meta ? '.meta' : ''), w ? { style: { width: w.toFixed(2) + 'em' } } : null);
+  const table = h('table.ws-tbl' + (keyed ? '.keyed' : ''), { style: flex ? { minWidth: sum.toFixed(2) + 'em' } : { width: sum.toFixed(2) + 'em' } },
+    h('colgroup', keyed ? col(lead) : null, wide.map((w, i) => col(w, i)), col(ctl)),
+    h('thead', head), tbody);
+  return h('div.ws-tblw', table, more, keyed ? addKeyRow(ctx, segs, rows, cols) : h('button.ws-pb.bare', { type: 'button', onclick: () => addItem(ctx, segs, (cols.find((c) => !c.meta) || cols[0]).key) }, '＋ 添一行'));
+}
+
+const blankOf = (col) => (col.kind === 'num' ? 0 : col.kind === 'bool' ? false : col.kind === 'words' ? [] : '');
+
+// 一格里成串的短字：「甲、乙」连着写，顿号隔开
+function wordsCell(ctx, segs, list) {
+  const origin = originId(), path = format(segs), label = say(ctx, segs, '改');
+  return h('input.ws-in', { value: list.join(JOINT), placeholder: '—', title: '几样写在一格里，顿号隔开', spellcheck: 'false', dataset: { fk: path },
+    oninput: (e) => { ctx.doc.set(segs, e.target.value.split(/[、,，]/).map((s) => s.trim()).filter(Boolean), label, { coalesce: path, origin }); } });
+}
+
+function cellEditor(ctx, segs, row, col, below) {
+  const v = row[col.key];
+  if (!(col.key in row) || v == null) {
+    return h('button.ws-cellgap', { type: 'button', title: '填上这一格', dataset: { fk: format(segs) }, onclick: () => { ctx.focus?.(format(segs)); ctx.doc.set(segs, blankOf(col), say(ctx, segs, '填')); } }, '—');
+  }
+  if (typeof v === 'boolean') return boolEditor(ctx, segs, v);
+  if (Array.isArray(v)) return wordsCell(ctx, segs, v);
+  const help = helpOf(segs);
+  const go = (e) => {
+    if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+    e.preventDefault();
+    const next = below && e.target.closest('table')?.querySelector('[data-fk="' + CSS.escape(format(below)) + '"]');
+    if (next) next.focus(); else e.target.blur();
+  };
+  if (typeof v === 'number') { const el = numberEditor(ctx, segs, v, null); el.addEventListener('keydown', go); return el; }
+  if (help.options) return choiceEditor(ctx, segs, v, col.key, help);
+  if (col.w) { const el = textEditor(ctx, segs, v, '', null); el.addEventListener('keydown', go); return el; }
+  const origin = originId(), path = format(segs), label = say(ctx, segs, '改');
+  return h('textarea.ws-in', { value: v, rows: Math.max(1, Math.ceil(v.length / 22)), spellcheck: 'false', dataset: { fk: path }, onkeydown: go,
+    oninput: (e) => { ctx.doc.set(segs, e.target.value, label, { coalesce: path, origin }); grow(e.target); } });
+}
+
+export function itemControls(ctx, segs, i, n) {
+  const act = (fn) => (e) => { e.preventDefault(); e.stopPropagation(); fn(); };
+  return h('span.ws-ctl',
+    h('button', { type: 'button', title: '上移', disabled: i === 0, onclick: act(() => ctx.doc.move(segs, i, i - 1, say(ctx, segs, '挪'))) }, '↑'),
+    h('button', { type: 'button', title: '下移', disabled: i >= n - 1, onclick: act(() => ctx.doc.move(segs, i, i + 1, say(ctx, segs, '挪'))) }, '↓'),
+    h('button', { type: 'button', title: '删去这一条（可撤销）', onclick: act(() => ctx.doc.remove(segs.concat(i), say(ctx, segs.concat(i), '删'))) }, '×'));
+}
+
+// 添一条：字段照同列的头一条；单子还空着，照同一位置别处写过的样（model/samples.js）
+export function addItem(ctx, segs, first = 'name') {
+  const list = ctx.doc.get(segs) || [];
+  const like = list.length ? null : sampleAt(ctx.doc.scenario, segs);
+  const item = newEntity(segs[segs.length - 1], isPlain(like) ? [like] : list, ctx.doc.scenario);
+  if ('name' in item && typeof item.name === 'string' && item.name.startsWith('新条目')) item.name = '';
+  opened(ctx)?.add(format(segs.concat(list.length)));
+  reach(ctx, segs, list.length);
+  ctx.focus?.(format(segs.concat(list.length, first)));
+  ctx.doc.insert(segs, list.length, item, say(ctx, segs, '添'));
+}
+
+// 字典添一行：先写它的键（州名、人名、税目编号），其余照同列别的行给空值
+function addKeyRow(ctx, segs, rows, cols) {
+  const wrap = h('div.ws-addf');
+  const reset = () => wrap.replaceChildren(h('button.ws-pb.bare', { type: 'button', onclick: open }, '＋ 添一行'));
+  function open() {
+    const input = h('input.ws-in', { placeholder: '这一行叫什么', spellcheck: 'false',
+      onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); reset(); } } });
+    const go = () => {
+      const k = input.value.trim();
+      if (!k) { reset(); return; }
+      if (/[.\[\]"']/.test(k)) { ctx.notice?.('名里不能带点、方括号与引号'); return; }
+      if (rows.some((r) => r.i === k)) { ctx.notice?.('已有这一行：' + k); return; }
+      const blank = {};
+      for (const c of cols) if (c.key in rows[0].value) blank[c.key] = blankOf(c);
+      reach(ctx, segs, rows.length);
+      ctx.focus?.(format(segs.concat(k, (cols.find((c) => !c.meta) || cols[0]).key)));
+      ctx.doc.set(segs.concat(k), blank, say(ctx, segs.concat(k), '添'));
+    };
+    wrap.replaceChildren(h('span.ws-pbs', input, h('button.ws-pb', { type: 'button', onclick: go }, '添上'), h('button.ws-pb.bare', { type: 'button', onclick: reset }, '罢了')));
+    input.focus();
+  }
+  reset();
+  return wrap;
+}
+
+// ---------- 一行一条 ----------
+// 一句句话（诉求、近事、心结）：各占一行，写长了自己换行。回车在下面添一行，空行里退格去掉这一行
+function linesEditor(ctx, segs, list) {
+  const at = (i) => format(segs.concat(i));
+  const insert = (i) => { ctx.focus?.(at(i)); ctx.doc.insert(segs, i, '', say(ctx, segs, '添')); };
+  const rows = list.map((v, i) => {
+    const origin = originId(), path = at(i), label = say(ctx, segs, '改');
+    const ta = h('textarea.ws-in', { value: String(v), rows: Math.max(1, rowsOf(String(v))), spellcheck: 'false', dataset: { fk: path },
+      oninput: () => { ctx.doc.set(segs.concat(i), ta.value, label, { coalesce: path, origin }); grow(ta); },
+      onkeydown: (e) => {
+        if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); insert(i + 1); }
+        else if (e.key === 'Backspace' && ta.value === '' && list.length > 1) { e.preventDefault(); ctx.focus?.(at(Math.max(0, i - 1))); ctx.doc.remove(segs.concat(i), say(ctx, segs, '去一条')); }
+      } });
+    return h('li', h('i', cnt(i + 1)), ta, itemControls(ctx, segs, i, list.length));
+  });
+  return h('div', h('ol.ws-lines', rows), h('button.ws-pb.bare', { type: 'button', onclick: () => insert(list.length) }, '＋ 添一条'));
+}
+
+// ---------- 一条条折着 ----------
+// 折着的一条，名旁给一句概要：有专门说法的（势力、党派……）照它，没有的挑几样短的（品秩、任职者、分数带名目）
+function subOf(ctx, segs, kind, it) {
+  const told = entitySub(kind, it, ctx.doc.scenario);
+  if (told || !isPlain(it)) return told;
+  const out = [];
+  for (const [k, v] of Object.entries(it)) {
+    if (out.length > 2) break;
+    if (k === 'name' || (k === 'title' && !it.name) || isMetaKey(k) || isPairedId(k, it)) continue;
+    const at = segs.concat(k);
+    if (typeof v === 'string' && v && wideOf(v) <= 14) { const t = valueName(ctx.doc.scenario, at, v); if (t || !looksLikeId(v)) out.push(t || v); }
+    else if (typeof v === 'number') out.push((labelAt(ctx.doc.scenario, at, ctx.context) || k) + ' ' + v);
+  }
+  return out.join(' · ');
+}
+
+function itemsEditor(ctx, segs, list) {
+  const open = opened(ctx);
+  const kind = segs[segs.length - 1];
+  const host = h('div.ws-items');
+  const more = inBatches(ctx, segs, list.length, host, (i) => {
+    const it = list[i], p = segs.concat(i);
+    const key = format(p);
+    const det = h('details.ws-sub', { open: open && open.has(key) ? true : null },
+      h('summary', h('b', entityTitle(kind, it, i, ctx.doc.scenario)), h('em', subOf(ctx, p, kind, it)), itemControls(ctx, segs, i, list.length)));
+    let filled = false;
+    const fill = () => { if (filled) return; filled = true; det.append(h('div.ws-subbody', ...entityForm(ctx, p, it, { groupKey: kind, siblings: list }))); };
+    det.addEventListener('toggle', () => { if (det.open) { fill(); open?.add(key); } else open?.delete(key); });
+    if (det.open) fill();
+    return det;
+  });
+  return h('div', host, more, h('button.ws-pb.bare', { type: 'button', onclick: () => addItem(ctx, segs) }, '＋ 添一条'));
+}
+
+// ---------- 一条的全部字段 ----------
+// 有分组的按组列（其人、才具……，model/groups.js），没有的平铺；编号与注记折在末尾；最后一行添字段
+export function entityForm(ctx, segs, item, { groupKey = '', siblings = [] } = {}) {
+  const groups = groupFields(groupKey, item);
+  const titled = sectionsOf(groupKey, item).length > 0;
+  const out = groups.map((g) => {
+    const grid = fieldGrid(ctx, segs, item, { keys: g.fields });
+    if (g.fold) return foldGroup(ctx, 'fold:' + format(segs), g.title, g.fields.length, grid, '别处凭编号认它，另有程序与修史的自记。一般不用动');
+    return h('section.ws-grp', { dataset: { grp: g.id } }, titled ? h('h4', g.title, h('small', cnt(g.fields.length))) : null, grid);
+  });
+  const suggest = new Set();
+  for (const g of (Object.hasOwn(FIELD_GROUPS, groupKey) && FIELD_GROUPS[groupKey]) || []) g.fields.forEach((f) => suggest.add(f));
+  const sample = {};
+  for (const s of siblings.slice(0, 60)) if (isPlain(s)) for (const k of Object.keys(s)) { suggest.add(k); if (!(k in sample)) sample[k] = s[k]; }
+  out.push(addFieldControl(ctx, segs, item, { suggest: [...suggest], sample }).el);
+  return out;
+}
+
+// 这一条分了哪几节（题头下的小目照它）；只有一节的不分
+export function sectionsOf(groupKey, item) {
+  const secs = groupFields(groupKey, item).filter((g) => !g.fold && g.title);
+  return secs.length > 1 ? secs.map((g) => ({ id: g.id, title: g.title })) : [];
+}
+
+// 折起的一组（编号与注记）：点开才见，开合记在 ui.open
+export function foldGroup(ctx, key, title, n, body, note = '') {
+  const open = opened(ctx);
+  const det = h('details.ws-grp.fold', { open: open && open.has(key) ? true : null },
+    h('summary', h('b', title), h('small', cnt(n) + ' 项' + (note ? ' · ' + note : ''))), body);
+  det.addEventListener('toggle', () => { if (!open) return; if (det.open) open.add(key); else open.delete(key); });
+  return det;
+}
+
+// ---------- 添字段 ----------
+// 单子里给同列别的条目有、这一条没有的，按中文名挑；也认英文键名（模组自己加的）。quiet：平时不摆钮，由块题上的「＋」叫开
+export function addFieldControl(ctx, segs, obj, { suggest = [], sample = null, quiet = false } = {}) {
+  const el = h('div.ws-addf');
+  const nameOf = (k) => labelAt(ctx.doc.scenario, segs.concat(k), ctx.context) || k;
+  const cands = suggest.filter((k) => !(k in obj)).map((k) => [k, nameOf(k)]);
+  const reset = () => el.replaceChildren(...(quiet ? [] : [h('button.ws-pb.bare', { type: 'button', onclick: open }, '＋ 添字段')]));
+  function open() {
+    const listId = 'ws-sugg-' + originId();
+    const input = h('input.ws-in', { placeholder: cands.length ? '挑一个，或写英文键名' : '英文键名', list: cands.length ? listId : null, spellcheck: 'false',
+      onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); reset(); } } });
+    const dl = cands.length ? h('datalist', { id: listId }, cands.map(([k, name]) => h('option', { value: name }, name === k ? null : k))) : null;
+    const go = () => {
+      const t = input.value.trim();
+      if (!t) { reset(); return; }
+      const hit = cands.find(([k, name]) => name === t || k === t);
+      const k = hit ? hit[0] : t;
+      if (!/^[A-Za-z_$][\w$]*$/.test(k)) { ctx.notice?.('认不得「' + t + '」：从单子里挑，或写英文键名'); return; }
+      const actual = ctx.doc.get(segs);
+      if (k in obj || (actual && typeof actual === 'object' && k in actual)) { ctx.notice?.('已有这一项：' + nameOf(k)); return; }
+      const like = sample && k in sample ? sample[k] : undefined;
+      const v = like === undefined ? '' : Array.isArray(like) ? [] : isPlain(like) ? {} : typeof like === 'number' ? 0 : typeof like === 'boolean' ? false : '';
+      ctx.focus?.(format(segs.concat(k)));
+      ctx.doc.set(segs.concat(k), v, say(ctx, segs.concat(k), '添'));
+    };
+    el.replaceChildren(h('span.ws-pbs', input, dl, h('button.ws-pb', { type: 'button', onclick: go }, '添上'), h('button.ws-pb.bare', { type: 'button', onclick: reset }, '罢了')));
+    input.focus();
+  }
+  reset();
+  return { el, open };
+}
+
+// ---------- 太大的值、原文 ----------
+export function bigValue(ctx, segs, value) {
+  const kb = Math.round(sizeOf(value) / 1024);
+  const what = Array.isArray(value) ? '共 ' + value.length + ' 条' : Object.keys(value).length + ' 项';
+  const wrap = h('div', h('span.ws-ro', what + ' · 约 ' + kb + ' KB，太大，不逐项铺开'),
+    h('button.ws-pb.bare', { type: 'button', onclick: () => wrap.replaceChildren(rawEditor(ctx, segs, value, { readonly: kb > 1024 })) }, kb > 1024 ? '看原文' : '看或改原文'));
+  return wrap;
+}
+
+// 原文：一段 JSON，改了点「照此改」才落到工作本
+export function rawEditor(ctx, segs, value, { readonly = false, compact = false } = {}) {
+  const text = JSON.stringify(value, null, 2);
+  const ta = h('textarea.ws-raw', { value: text, spellcheck: 'false', readonly: readonly ? true : null, style: compact ? { minHeight: '8rem' } : null });
+  const msg = h('small.ws-hint');
+  const apply = h('button.ws-pb.zhu', { type: 'button', disabled: true, onclick: () => {
+    let v;
+    try { v = JSON.parse(ta.value); } catch (err) { msg.textContent = '不是合法的 JSON：' + err.message; msg.classList.add('bad'); return; }
+    ctx.doc.set(segs, v, say(ctx, segs, '改原文'));
+  } }, '照此改');
+  ta.addEventListener('input', () => { apply.disabled = ta.value === text; msg.textContent = ''; msg.classList.remove('bad'); });
+  return h('div', ta, readonly ? h('small.ws-hint', '只读：这一块太大，请在专门的编辑处改') : h('div.ws-pbs', { style: { marginTop: '.375rem' } }, apply, msg));
+}

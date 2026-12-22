@@ -1,25 +1,22 @@
-// 剧本工坊 · 名录与详情：成列的条目（人物、势力、事件、变量……）左边一列名录，右边一条的全部字段。
-// 区划另走 tree.js。
-import { h } from '../../core/dom.js';
-import { entityTitle, entitySub, entityNoun, newEntity, newId, groupFields, FIELD_GROUPS } from '../model/catalog.js';
-import { fieldRow, addFieldControl, rawEditor, format, clone } from './fields.js';
-import { guoshiMenu } from './menu.js';
+// 剧本工坊 · 名录与详情：成列的条目（人物、势力、事件、变量……）左边一列名录，右边一条的案头：
+// 题头（像、名、要紧的几样）、章节的小目、全部字段。区划另走 tree.js，题头与小目同一副。
+import { h, replaceChildren as put } from '../../core/dom.js';
+import { entityTitle, entitySub, entityNoun, newEntity, newId } from '../model/catalog.js';
+import { valueName } from '../model/naming.js';
+import { rawEditor, format, clone } from './fields.js';
+import { entityForm, sectionsOf } from './blocks.js';
+import { badge, colorOf } from './face.js';
+import { guoshiMenu, menuButton } from './menu.js';
 
 const cnt = (n) => String(n);   // 工坊里的数是数据：一律阿拉伯数字，窄处也排得下
 
 const PAGE = 300;
 const isPlain = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 
-// 名录前一点颜色：势力用自身的色，人物、部队……有所属势力的用那一家的色
-function dotColorOf(top, item, sc) {
-  if (!isPlain(item)) return '';
-  if (top === 'factions') return typeof item.color === 'string' ? item.color : '';
-  if (item.faction && Array.isArray(sc.factions)) {
-    const f = sc.factions.find((x) => x && (x.name === item.faction || x.id === item.faction));
-    return f && typeof f.color === 'string' ? f.color : '';
-  }
-  return '';
-}
+// 名录可照哪一样分拣（条目多、那一样又不止一种时才给）
+const FACET = { characters: 'faction', factions: 'type', events: 'type', items: 'type', parties: 'faction', classes: 'faction', initialTroops: 'faction', relations: 'type',
+  factionRelations: 'type', cities: 'faction', families: 'tier', rigidHistoryEvents: 'type', openingLetters: 'type', culturalWorks: 'type', externalForces: 'type' };
+const FACET_FROM = 12, FACET_KINDS = 60;
 
 function matches(item, i, top, q, sc) {
   if (!q) return true;
@@ -27,17 +24,44 @@ function matches(item, i, top, q, sc) {
   return hay.includes(q);
 }
 
-// ctx：{ doc, notice, focus(fk), ui:{ sel, filter, raw, shown, open } }
+// 题头上人的几样：官职、所属势力、党派、年岁、在哪
+function factsOf(top, item, sc) {
+  if (top !== 'characters' || !isPlain(item)) return [entitySub(top, item, sc)].filter(Boolean);
+  const s = (v) => (typeof v === 'string' && v.trim() ? v.trim() : '');
+  return [[s(item.zi) && '字 ' + s(item.zi), s(item.haoName) && '号 ' + s(item.haoName)].filter(Boolean).join(' '), s(item.officialTitle) || s(item.title), s(item.faction), s(item.party),
+    Number(item.age) > 0 ? item.age + ' 岁' : '', s(item.location) && '在' + s(item.location)].filter(Boolean);
+}
+
+// 题头：像、名与印、要紧的几样，右端几枚钮，下面是章节的小目。sections：[{ id, title }]
+export function entryHead({ pic = null, title, tags = [], facts = [], acts, sections = [], onSection }) {
+  return h('header.ws-dhead' + (pic ? '.pic' : ''), pic,
+    h('div.ws-dname', h('h3', h('span', title), tags.map((t) => h('em', t))), h('p', facts.map((f) => h('span', f)))),
+    h('span.ws-pbs', acts),
+    sections.length > 1 ? h('nav.ws-secs', { 'aria-label': '章节' }, sections.map((s) => h('button', { type: 'button', dataset: { to: s.id }, onclick: () => onSection(s.id) }, s.title))) : null);
+}
+
+// 章节的小目跟着滚动走：看到哪一节，哪一枚亮着；点了滚过去
+export function followSections(head, body) {
+  const secs = [...body.querySelectorAll('.ws-grp[data-grp]')];
+  const tabs = [...head.querySelectorAll('.ws-secs > button')];
+  if (!tabs.length) return { go() {} };
+  const mark = () => {
+    const at = body.scrollTop + 24;
+    let cur = secs[0];
+    for (const s of secs) if (s.offsetTop <= at) cur = s;   // 案头自己是定位的，offsetTop 就从它的内容顶上量起
+    if (body.scrollTop + body.clientHeight >= body.scrollHeight - 4 && body.scrollTop > 0) cur = secs[secs.length - 1];
+    for (const t of tabs) t.classList.toggle('on', !!cur && t.dataset.to === cur.dataset.grp);
+  };
+  body.addEventListener('scroll', mark, { passive: true });
+  requestAnimationFrame(mark);
+  return { go(id) { const s = secs.find((x) => x.dataset.grp === id); if (s) body.scrollTo({ top: s.offsetTop - 8, behavior: 'smooth' }); } };
+}
+
+// ctx：{ doc, notice, focus(fk), ui:{ sel, filter, facet, raw, shown, open } }
 // segs：这一列在剧本里的路径；top：顶层键（决定称谓、分组）；groupKey：用哪套字段分组
 export function collectionView(ctx, { segs, top, groupKey = top, noun = entityNoun(top) }) {
   const { doc, ui } = ctx;
   const key = format(segs);
-  const el = h('div.ws-coll');
-  const dir = h('div.ws-dir');
-  const detail = h('div.ws-detail');
-  el.append(dir, detail);
-  let listBox = null;
-
   const list = () => (Array.isArray(doc.get(segs)) ? doc.get(segs) : []);
   const selected = () => {
     const n = list().length;
@@ -46,32 +70,52 @@ export function collectionView(ctx, { segs, top, groupKey = top, noun = entityNo
   };
   const select = (i) => { ui.sel.set(key, i); ui.rerender(); };
 
-  function renderDir() {
+  const facetKey = FACET[top] || '';
+  const facetOf = (it) => (isPlain(it) && typeof it[facetKey] === 'string' ? it[facetKey] : '');
+  const facets = ui.facet || (ui.facet = new Map());
+
+  function rowOf(it, i, cur) {
+    const sc = doc.scenario;
+    const color = colorOf(top, it, sc);
+    const dead = top === 'characters' && isPlain(it) && it.alive === false;
+    return h('button.ws-row' + (i === cur ? '.on' : '') + (dead ? '.dead' : ''), { type: 'button', dataset: { i: String(i) }, onclick: () => select(i) },
+      badge(top, it, color), h('span', h('b', entityTitle(top, it, i, sc)), h('small', entitySub(top, it, sc) || ' ')));
+  }
+
+  // 寻的框、分拣的单子只起一回：打字（尤其拼音没定字时）不能把框换掉，换掉的只是下面的名录
+  const search = h('input.ws-search', { placeholder: '寻' + noun, title: '按名、号、官衔、编号寻', value: ui.filter.get(key) || '', spellcheck: 'false', dataset: { fk: key + '#search' },
+    oninput: () => { ui.filter.set(key, search.value); renderList(); } });
+  const count = h('div.ws-dir-count');
+  const listBox = h('div.ws-list.ws-scroll', { dataset: { sk: 'l:' + key } });
+  const dir = h('div.ws-dir', h('div.ws-dir-tools', search, h('button.ws-pb.zhu', { type: 'button', title: '在名录末尾添一' + noun, onclick: () => addOne() }, '＋ 添' + noun)), count, listBox);
+  const detail = h('div.ws-detail');
+  const el = h('div.ws-coll', dir, detail);
+
+  function renderList() {
     const q = (ui.filter.get(key) || '').trim().toLowerCase();
     const items = list();
     const sc = doc.scenario;
+    const unit = noun === '人物' ? '人' : '条';
+    const kinds = new Map();
+    if (facetKey && items.length >= FACET_FROM) for (const it of items) { const v = facetOf(it); kinds.set(v, (kinds.get(v) || 0) + 1); }
+    const sorted = kinds.size > 1 && kinds.size <= FACET_KINDS ? [...kinds].sort((a, b) => b[1] - a[1]) : [];
+    if (facets.has(key) && !sorted.some(([v]) => v === facets.get(key))) facets.delete(key);
+    const only = facets.get(key);
     const hits = [];
-    items.forEach((it, i) => { if (matches(it, i, top, q, sc)) hits.push(i); });
+    items.forEach((it, i) => { if ((only === undefined || facetOf(it) === only) && matches(it, i, top, q, sc)) hits.push(i); });
     const limit = ui.shown.get(key) || PAGE;
     const cur = selected();
-    const rows = hits.slice(0, limit).map((i) => {
-      const it = items[i];
-      const color = dotColorOf(top, it, sc);
-      const dead = top === 'characters' && isPlain(it) && it.alive === false;
-      return h('button.ws-row' + (i === cur ? '.on' : '') + (dead ? '.dead' : ''), { type: 'button', dataset: { i: String(i) }, onclick: () => select(i) },
-        h('i' + (color ? '' : '.none'), { style: color ? { background: color } : null }),
-        h('b', entityTitle(top, it, i, sc)), h('small', entitySub(top, it, sc) || ' '));
-    });
-    const more = hits.length > limit ? h('button.ws-pb.ws-more', { type: 'button', onclick: () => { ui.shown.set(key, limit + PAGE); renderDir(); } }, '再显 ' + cnt(Math.min(PAGE, hits.length - limit)) + ' 条') : null;
-    const search = h('input.ws-search', { placeholder: '寻' + noun + '：名、号、编号', value: ui.filter.get(key) || '', spellcheck: 'false', dataset: { fk: key + '#search' },
-      oninput: () => { ui.filter.set(key, search.value); renderDir(); } });
-    const add = h('button.ws-pb.zhu', { type: 'button', title: '在名录末尾添一' + noun, onclick: addOne }, '＋ 添' + noun);
-    const scrollTop = listBox ? listBox.scrollTop : 0;
-    listBox = h('div.ws-list.ws-scroll', { dataset: { sk: 'l:' + key } }, rows, more);
-    dir.replaceChildren(h('div.ws-dir-tools', search, add),
-      h('div.ws-dir-count', q ? '寻得 ' + cnt(hits.length) + ' / ' + cnt(items.length) : '共 ' + cnt(items.length) + ' ' + (noun === '人物' ? '人' : '条')),
-      listBox);
-    listBox.scrollTop = scrollTop;
+    let pick = null;
+    if (sorted.length) {
+      pick = h('select.ws-facet', { title: '只看哪一类', onchange: () => { if (pick.value === '') facets.delete(key); else facets.set(key, sorted[Number(pick.value)][0]); renderList(); } },
+        h('option', { value: '' }, '全部 ' + cnt(items.length) + ' ' + unit),
+        sorted.map(([v, n], i) => h('option', { value: String(i) }, (v ? valueName(sc, segs.concat(0, facetKey), v) || v : '未填') + ' · ' + cnt(n))));
+      if (only !== undefined) pick.value = String(sorted.findIndex(([v]) => v === only));
+    }
+    put(count, pick || h('span', '共 ' + cnt(items.length) + ' ' + unit), q || only !== undefined ? h('small', '寻得 ' + cnt(hits.length)) : null);
+    put(listBox, hits.slice(0, limit).map((i) => rowOf(items[i], i, cur)),
+      hits.length > limit ? h('button.ws-pb.ws-more', { type: 'button', onclick: () => { ui.shown.set(key, limit + PAGE); renderList(); } }, '再显 ' + cnt(Math.min(PAGE, hits.length - limit)) + ' 条') : null,
+      items.length && !hits.length ? h('p.ws-hint', '没有合的' + noun) : null);
   }
 
   function addOne() {
@@ -79,10 +123,10 @@ export function collectionView(ctx, { segs, top, groupKey = top, noun = entityNo
     const item = newEntity(top, items, doc.scenario);
     doc.insert(segs, items.length, item, '添' + noun + '「' + entityTitle(top, item, items.length) + '」');
     ui.filter.set(key, '');
+    facets.delete(key);
     ui.sel.set(key, items.length);
     ctx.focus(format(segs.concat(items.length, 'name')));
     ui.rerender();
-    ctx.scrollListTo = items.length;
   }
 
   function copyOne(i) {
@@ -116,68 +160,44 @@ export function collectionView(ctx, { segs, top, groupKey = top, noun = entityNo
     }
     const item = items[i];
     const p = segs.concat(i);
-    const raw = ui.raw.has(format(p));
-    const head = h('div.ws-dhead',
-      h('h3', entityTitle(top, item, i, doc.scenario)), h('small.ws-dsub', entitySub(top, item, doc.scenario)),
-      h('span.ws-spacer'),
-      h('span.ws-pbs',
-        h('button.ws-pb.bare', { type: 'button', title: '上移', disabled: i === 0, onclick: () => { doc.move(segs, i, i - 1, '挪' + noun + '「' + entityTitle(top, item, i) + '」'); ui.sel.set(key, i - 1); ui.rerender(); } }, '上移'),
-        h('button.ws-pb.bare', { type: 'button', title: '下移', disabled: i >= items.length - 1, onclick: () => { doc.move(segs, i, i + 1, '挪' + noun + '「' + entityTitle(top, item, i) + '」'); ui.sel.set(key, i + 1); ui.rerender(); } }, '下移'),
-        h('button.ws-pb', { type: 'button', onclick: () => copyOne(i) }, '复制'),
-        h('button.ws-pb', { type: 'button', title: raw ? '回到逐项编辑' : '看这一条的原文（JSON）', onclick: () => { if (raw) ui.raw.delete(format(p)); else ui.raw.add(format(p)); ui.rerender(); } }, raw ? '逐项' : '原文'),
-        guoshiMenu(ctx, p),
-        h('button.ws-pb.zhu', { type: 'button', onclick: () => removeOne(i) }, '删除')));
-    const body = h('div.ws-dbody.ws-scroll', { dataset: { sk: 'd:' + format(p) } });
-    if (raw || !isPlain(item)) body.append(rawEditor(ctx, p, item));
-    else body.append(...entityForm(ctx, p, item, { groupKey, siblings: items }));
+    const path = format(p);
+    const raw = ui.raw.has(path);
+    const sc = doc.scenario;
+    const title = entityTitle(top, item, i, sc);
+    const shift = (to) => { doc.move(segs, i, to, '挪' + noun + '「' + entityTitle(top, item, i) + '」'); ui.sel.set(key, to); ui.rerender(); };
+    const body = h('div.ws-dbody.ws-scroll', { dataset: { sk: 'd:' + path } });
+    const plain = !raw && isPlain(item);
+    if (plain) body.append(...entityForm(ctx, p, item, { groupKey, siblings: items }));
+    else body.append(rawEditor(ctx, p, item));
+    let follow = null;
+    const head = entryHead({ title, facts: factsOf(top, item, sc), pic: badge(top, item, colorOf(top, item, sc), 'ws-pic'),
+      tags: isPlain(item) && top === 'characters' ? [item.isPlayer === true ? '主角' : '', item.alive === false ? '已故' : ''].filter(Boolean) : [],
+      sections: plain ? sectionsOf(groupKey, item) : [], onSection: (id) => follow.go(id),
+      acts: [guoshiMenu(ctx, p), menuButton('更多', [
+        i > 0 ? { label: '上移', hint: '名录里往前挪一位', onpick: () => shift(i - 1) } : null,
+        i < items.length - 1 ? { label: '下移', hint: '名录里往后挪一位', onpick: () => shift(i + 1) } : null,
+        { label: '复制一条', hint: '照样另起一条，编号另给', onpick: () => copyOne(i) },
+        { label: raw ? '回到逐项编辑' : '看原文', hint: raw ? '' : '这一条的 JSON，可直接改', onpick: () => { if (raw) ui.raw.delete(path); else ui.raw.add(path); ui.rerender(); } },
+        { label: '删去这一条', hint: '可撤销', danger: true, onpick: () => removeOne(i) }].filter(Boolean), { title: '挪移、复制、原文、删除' })] });
     detail.replaceChildren(head, body);
+    follow = followSections(head, body);
   }
 
-  function render() {
-    renderDir();
-    renderDetail();
-    if (ctx.scrollListTo != null) {
-      const row = listBox && listBox.querySelector('[data-i="' + ctx.scrollListTo + '"]');
-      if (row) row.scrollIntoView({ block: 'nearest' });
-      ctx.scrollListTo = null;
-    }
-  }
-  render();
+  renderList();
+  renderDetail();
 
-  // 字段里打字时（工作本已改、编辑器自己不重画）：名录与题头跟上
+  // 字段里打字时（工作本已改、编辑器自己不重画）：名录上这一行与题头跟上，别的行不动
   function light() {
-    renderDir();
     const i = selected();
-    const h3 = detail.querySelector('.ws-dhead > h3');
-    if (h3 && i >= 0) h3.textContent = entityTitle(top, list()[i], i, doc.scenario);
+    if (i < 0) { renderList(); return; }
+    const item = list()[i];
+    const old = listBox.querySelector('[data-i="' + i + '"]');
+    if (old) old.replaceWith(rowOf(item, i, i));
+    const name = detail.querySelector('.ws-dname > h3 > span'), facts = detail.querySelector('.ws-dname > p');
+    if (name) name.textContent = entityTitle(top, item, i, doc.scenario);
+    if (facts) facts.replaceChildren(...factsOf(top, item, doc.scenario).map((f) => h('span', f)));
   }
   // 眼下选中的那一条（国师席据此知道你在看哪一处）
   const where = () => { const i = selected(); return { segs: i < 0 ? segs : segs.concat(i), list: segs, index: i < 0 ? null : i }; };
   return { el, light, where };
-}
-
-// 一条的全部字段：有分组的按组列（身份与生平、家族与血亲……），没有的平铺；编号与注记折在末尾；末尾添字段
-export function entityForm(ctx, segs, item, { groupKey = '', siblings = [] } = {}) {
-  const ctxF = Object.assign({}, ctx, { depth: 0 });
-  const groups = groupFields(FIELD_GROUPS[groupKey] ? groupKey : '', item);
-  const out = groups.map((g) => {
-    const rows = g.fields.map((k) => fieldRow(ctxF, segs.concat(k), k, item[k]));
-    if (g.fold) return foldGroup(ctx, 'fold:' + format(segs), g.title, rows, '别处凭编号认它；下划线起头的是程序自记的。一般不用动');
-    return g.title ? h('section.ws-grp', h('h4', g.title, h('small', cnt(g.fields.length) + ' 项')), rows) : h('section.ws-grp', rows);
-  });
-  const suggest = new Set();
-  for (const g of FIELD_GROUPS[groupKey] || []) g.fields.forEach((f) => suggest.add(f));
-  const sample = {};
-  for (const s of siblings.slice(0, 60)) if (isPlain(s)) for (const k of Object.keys(s)) { suggest.add(k); if (!(k in sample)) sample[k] = s[k]; }
-  out.push(addFieldControl(ctxF, segs, item, { suggest: [...suggest], sample }));
-  return out;
-}
-
-// 折起的一组（编号与注记）：点开才见，开合记在 ui.open
-export function foldGroup(ctx, key, title, rows, note = '') {
-  const open = ctx.ui && ctx.ui.open;
-  const det = h('details.ws-grp.fold', { open: open && open.has(key) ? true : null },
-    h('summary', h('b', title), h('small', cnt(rows.length) + ' 项' + (note ? ' · ' + note : ''))), rows);
-  det.addEventListener('toggle', () => { if (!open) return; if (det.open) open.add(key); else open.delete(key); });
-  return det;
 }

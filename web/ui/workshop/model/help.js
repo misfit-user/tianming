@@ -3,13 +3,13 @@
 //  ① 内核的人物字段规格（经 adapter/workshop-schema.js 交来：提示、选项、取值范围）；
 //  ② 下面几张表：只记查实过运行时怎么读的，各条注了出处，改动时照出处复核；
 //  ③ 顶层键的用途（words.js TOPS，经 catalog.topNote）；
-//  ④ 别处写英文代号的几处，有哪几种可选照 codes.js。
+//  ④ 别处写英文代号的几处，有哪几种可选照 codes.js；分数的上下限也在那里。
 import { topNote, valueLabel, EVENT_KINDS } from './catalog.js';
-import { choicesAt, isHan } from './naming.js';
+import { choicesAt, rangeAt, isHan } from './naming.js';
 import { PLAYER_ROLES } from './glance.js';
 
 // 某列一条的字段归哪一类（events 分了五类的，events.historical.2.type 也认）
-const ENTRY = { characters: 'character', factions: 'faction', events: 'event' };
+const ENTRY = { characters: 'character', factions: 'faction', events: 'event', classes: 'class' };
 // 一块配置里的字段
 const BLOCK = { gameSettings: 'gameSettings', playerInfo: 'playerInfo' };
 
@@ -80,6 +80,9 @@ const NOTES = Object.freeze({
   }),
   event: Object.freeze({
     type: '运行时按这五类分拣事件'                                               // tm-start-contracts.js / tm-launch.js / tm-world.js
+  }),
+  class: Object.freeze({
+    unrestThreshold: '满意度低于此数，这一阶层便起动荡'                         // tm-world.js（满意度低于它就记一次动荡）
   }),
   gameSettings: Object.freeze({
     startYear: '开局之年，写公元纪年；公元前写负数（如 -221）',                  // tm-patches-start.js 以 gameSettings 覆盖 P.time
@@ -173,8 +176,9 @@ function kernelEntry(kernel, key) {
 
 // 一个字段的说明、选项与范围。kernel：内核的人物字段规格（adapter/workshop-schema.js characterFields()）
 export function fieldHelp(segs, { kernel = [] } = {}) {
-  const slot = slotOf(segs), listed = choicesAt(segs);
-  if (!slot) return listed ? Object.freeze(Object.assign({}, EMPTY, { options: listed })) : EMPTY;
+  const slot = slotOf(segs), listed = choicesAt(segs), span = rangeAt(segs);
+  const plain = listed || span ? { options: listed, min: span && span[0], max: span && span[1] } : null;
+  if (!slot) return plain ? Object.freeze(Object.assign({}, EMPTY, plain)) : EMPTY;
   const { kind, key } = slot;
   if (kind === 'top') {
     const note = topNote(key);
@@ -183,7 +187,7 @@ export function fieldHelp(segs, { kernel = [] } = {}) {
   const k = kind === 'character' ? kernelEntry(kernel, key) : null;
   const note = [NOTES[kind] && NOTES[kind][key], k && k.hint].filter(Boolean).join('；');
   const options = (OPTIONS[kind] && OPTIONS[kind][key]) || (k && k.options && k.options.length ? k.options : null) || listed;
-  const range = (RANGES[kind] && RANGES[kind][key]) || (k && (k.min != null || k.max != null) ? [k.min, k.max] : null);
+  const range = (RANGES[kind] && RANGES[kind][key]) || (k && (k.min != null || k.max != null) ? [k.min, k.max] : null) || span;
   const alias = (ALIAS[kind] && ALIAS[kind][key]) || null;
   if (!note && !options && !range) return EMPTY;
   return Object.freeze({ note, options, min: range ? range[0] : null, max: range ? range[1] : null, alias });

@@ -2,7 +2,7 @@
 // 新界面剧本工坊 · 模型层（web/ui/workshop/model/）：拿真官方剧本实跑。
 //   工作本：改值 / 增删挪 / 删键后撤销键序复原 / 打字合并成一笔 / 事务出错整笔回滚 / 撤销到底与原卷逐字相同 / 租约 / 存卷标记；
 //   国师整笔（replaceKeys）与舆图路径清单（applyPaths）可撤销；
-//   分章与 editor-reset-inventory.js 同一份分法（逐键对照），每个顶层键恰归一章；字段分组与盘点脚本同一份；
+//   分章与 editor-reset-inventory.js 同一份分法（逐键对照），每个顶层键恰归一章；
 //   两种写法（天启数组变量、绍宋分类变量、递归区划、timeline 两种形状）逐条读出且路径可回读；
 //   改动折子归组、配中文字段名；集合整形不改方言（timeline {past,future} 不动）。
 // 模块是 ES 模块：拷进临时目录（目录标成 ES 模块）再 import。
@@ -157,12 +157,6 @@ const readScenario = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, 'scena
       const c = catalog.chapterById(m.id);
       check(c && J(c.keys) === J(m.topLevelKeys), '章「' + m.id + '」的顶层键与盘点脚本逐个相同');
     }
-    const bp = inv.buildResetBlueprint({}, { keys: [] }, { panelIds: [] });
-    const groupsOf = (g) => g.groups.map((x) => [x.id, x.title, x.missingFields]);
-    check(J(groupsOf(bp.nestedFieldGroups.character)) === J(catalog.FIELD_GROUPS.characters.map((g) => [g.id, g.title, g.fields])), '人物字段分组与盘点脚本同一份');
-    check(J(groupsOf(bp.nestedFieldGroups.faction)) === J(catalog.FIELD_GROUPS.factions.map((g) => [g.id, g.title, g.fields])), '势力字段分组与盘点脚本同一份');
-    check(J(groupsOf(bp.nestedFieldGroups.adminDivision)) === J(catalog.FIELD_GROUPS.adminDivision.map((g) => [g.id, g.title, g.fields])), '区划字段分组与盘点脚本同一份');
-
     const shaosong = readScenario('绍宋·建炎元年八月（官方）.json');
     const tang = readScenario('晚唐·开成五年（官方）.json');
     for (const [label, sc] of [['天启', tianqi], ['绍宋', shaosong], ['晚唐', tang]]) {

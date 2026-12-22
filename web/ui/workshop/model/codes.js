@@ -209,6 +209,26 @@ export const CHOICES = Object.freeze({
   'time/calendar': [['lunar', '农历'], ['solar', '公历']]                                            // tm-ai-infra.js：不是农历的都当公历
 });
 
+// ---------- 分数的上下限 ----------
+// 位置 → [下限, 上限]：落笔处据此给一道尺。人物的五常与才具照内核规格（help.js），不在这里。
+// 前几行运行时自会夹在这个数里：党派与阶层 tm-social-formation.js、兵马 tm-military.js 与 tm-ai-change-army.js、区划 tm-fiscal-engine.js 等、
+// 势力的经济与邦交 tm-endturn-apply.js、权威 tm-authority-engines.js、吏治 tm-corruption-engine.js；其余照三份官方卷里写的都在这个数内
+const span = (lo, hi, places) => Object.fromEntries(places.trim().split(/\s+/).map((p) => [p, Object.freeze([lo, hi])]));
+export const RANGE_AT = Object.freeze({
+  ...span(0, 100, `parties/influence parties/cohesion parties/satisfaction classes/influence classes/satisfaction classes/unrestThreshold unrestLevels.*
+    initialTroops.morale initialTroops.training initialTroops.loyalty initialTroops.control initialTroops.controlLevel initialTroops.mutinyRisk
+    armies.morale armies.training armies.loyalty armies.control armies.controlLevel armies.mutinyRisk
+    adminHierarchy/minxin adminHierarchy/minxinLocal adminHierarchy/corruption adminHierarchy/corruptionLocal adminHierarchy/prosperity adminHierarchy/unrest adminHierarchy/taxPressure adminHierarchy/satisfaction
+    factions/economy factions/strength factions/courtInfluence factions/popularInfluence factions/prestige factions/cultureLevel factions/loyaltyToSong factions/currentMorale factions/cohesion.*
+    authorityConfig/huangquan authorityConfig/huangwei authorityConfig/minxin huangquanSubDims.* huangweiSubDims.* minxinByClass.* huangquan/index huangquan/value huangwei/index huangwei/perceivedIndex huangwei/value
+    minxin/trueIndex minxin/perceivedIndex minxin/true corruption/trueIndex corruption/perceivedIndex corruption/true corruption/perceived supervision.level institutions.radius institutions.independence institutions.corruption
+    characters/affinity characters/trust characters/respect characters/fear characters/hostility characters/health characters/stress characters/clanPrestige characters/partyInfluence
+    relations/affinity relations/trust relations/respect relations/fear relations/hostility relations/strength families/prestige vassalRelations.loyalty entrenchedFactions.strength`),
+  ...span(0, 1, `eraState/politicalUnity eraState/centralControl eraState/socialStability eraState/economicProsperity eraState/culturalVibrancy eraState/bureaucracyStrength
+    eraState/militaryProfessionalism powerMinister.controlLevel`),
+  ...span(-100, 100, 'relations/value factionRelations/value factionRelations/reverseValue factions/playerRelation')
+});
+
 export const CODE_NAMES = Object.freeze({
   'playerInfo/factionType': { core: '核心势力' },
   // 区划的承载与自主、灾异（tm-endturn-province.js REGIME_INFO；推演分组 tm-endturn-prompt.js）

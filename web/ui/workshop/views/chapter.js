@@ -5,8 +5,10 @@ import { chapterById, chapterKeys, topTitle, topNote, contextOf, entityNoun, bla
 import { blankMap } from '../atlas/sketch.js';
 import { describe, variableKindLabel } from '../model/dialect.js';
 import { FIELD_SURFACES } from '../../adapter/workshop-fields.js';
-import { fieldRow, rawEditor, addFieldControl, sizeOf, BIG_CHARS, chipsEditor, originId } from './fields.js';
-import { collectionView, foldGroup } from './collection.js';
+import { proseAsks } from '../model/asks.js';
+import { fieldRow, fieldGrid, sizeOf, BIG_CHARS, chipsEditor, originId } from './fields.js';
+import { rawEditor, addFieldControl, foldGroup } from './blocks.js';
+import { collectionView } from './collection.js';
 import { treeView } from './tree.js';
 
 const cnt = (n) => String(n);   // 工坊里的数是数据：一律阿拉伯数字，窄处也排得下
@@ -79,13 +81,12 @@ export function chapterView(ctx, chapterId) {
 
 // 要目：这一章零碎的字段一页列完（名目用顶层的中文名，用途写在下面）；编号与注记折在末尾
 function briefPane(ctx, chapterId, keys) {
-  const sc = ctx.doc.scenario;
   const base = Object.assign({}, ctx, { top: '', context: null, depth: 0 });
-  const row = (k) => fieldRow(base, [k], k, sc[k], { label: topTitle(k), note: topNote(k) });
+  const grid = (ks) => fieldGrid(base, [], ctx.doc.scenario, { keys: ks, labelOf: topTitle, noteOf: topNote, noted: true });
   const meta = keys.filter(isMetaKey);
   return h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + chapterId + '#brief' } },
-    keys.filter((k) => !isMetaKey(k)).map(row),
-    meta.length ? foldGroup(ctx, 'fold:' + chapterId + '#brief', META_TITLE, meta.map(row), '剧本的编号与编者注记。一般不用动') : null);
+    grid(keys.filter((k) => !isMetaKey(k))),
+    meta.length ? foldGroup(ctx, 'fold:' + chapterId + '#brief', META_TITLE, meta.length, grid(meta), '剧本的编号与编者注记。一般不用动') : null);
 }
 
 // 尚缺：运行时会读、这份剧本没有的字段，一条一条可补。
@@ -96,11 +97,10 @@ function missingPane(ctx, chapterId, keys) {
   const rows = keys.map((k) => {
     const atlas = atlasStart(k);
     const value = atlas ? blankMap() : blankValue(k);
-    return h('div.ws-f', h('label', topTitle(k), h('code', k)),
-      h('div.ws-v', h('p.ws-hint', { style: { margin: '.25rem 0 0', fontSize: 'var(--fs-2)', lineHeight: 1.8 } }, topNote(k) || '这份剧本没有这一项。',
-        atlas ? '补上就摊开舆图：在图上铺起始图，或一块一块绘地。' : '')),
+    return h('div.ws-lack', h('b', topTitle(k), h('code', k)),
+      h('p', topNote(k) || '这份剧本没有这一项。', atlas ? '补上就摊开舆图：在图上铺起始图，或一块一块绘地。' : ''),
       // 先记下要开的页，再写稿：写稿当即重画这一章
-      h('button.ws-pb.zhu', { type: 'button', style: { alignSelf: 'center' }, onclick: () => { ctx.ui.key.set(chapterId, isBrief(k, value) ? BRIEF : k); ctx.doc.set([k], value, atlas ? '铺开舆图' : '补上「' + topTitle(k) + '」'); } }, atlas ? '铺开舆图' : '补上'));
+      h('button.ws-pb.zhu', { type: 'button', onclick: () => { ctx.ui.key.set(chapterId, isBrief(k, value) ? BRIEF : k); ctx.doc.set([k], value, atlas ? '铺开舆图' : '补上「' + topTitle(k) + '」'); } }, atlas ? '铺开舆图' : '补上'));
   });
   return h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + chapterId + '#missing' } },
     h('p.ws-keynote', '运行时会读、这份剧本没有的字段。缺着不一定出错（多有缺省），补上后照它的形给一个空值，再填。'), rows);
@@ -160,8 +160,7 @@ export function keyPane(ctx, key) {
         h('div', { dataset: { slot: 'raw' } }, h('button.ws-pb', { type: 'button', onclick: (e) => e.target.closest('[data-slot]').replaceChildren(rawEditor(base, [key], v, { readonly: kb > 1024 })) }, kb > 1024 ? '看原文（只读）' : '看或改原文')));
       return { el: wrap };
     }
-    const rows = Object.keys(v).map((k) => fieldRow(base, [key, k], k, v[k]));
-    return { el: h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key } }, keyNote(key), rows, addFieldControl(base, [key], v)) };
+    return { el: h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key } }, keyNote(key), fieldGrid(base, [key], v), addFieldControl(base, [key], v).el) };
   }
   if (shape === 'text' && (PROSE_KEYS.has(key) || v.length > 120 || v.includes('\n'))) return prosePane(base, key, v);
   return { el: h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key } }, keyNote(key), fieldRow(base, [key], key, v, { removable: true, note: '' })) };
@@ -177,22 +176,26 @@ function partsPane(ctx, key, v, parts, { labelOf, nounOf, topOf }) {
   const sub = h('nav.ws-tabs.sub', parts.map((k) => h('button.ws-tab' + (k === part ? '.on' : ''), { type: 'button', onclick: () => go(k) }, labelOf(k), h('small', cnt(v[k].length)))),
     others.length ? h('button.ws-tab' + (part === '#rest' ? '.on' : ''), { type: 'button', onclick: () => go('#rest') }, '其余', h('small', cnt(others.length))) : null);
   if (part === '#rest') {
-    return { el: h('div.ws-page', sub, h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key + '#rest' } }, others.map((k) => fieldRow(ctx, [key, k], k, v[k])))) };
+    return { el: h('div.ws-page', sub, h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key + '#rest' } }, fieldGrid(ctx, [key], v, { keys: others }))) };
   }
   const coll = collectionView(ctx, { segs: [key, part], top: topOf(part), noun: nounOf(part) });
   return { el: h('div.ws-page', sub, coll.el), light: coll.light, where: coll.where };
 }
 
-// 大块文章：整幅朱丝栏笺，字数随写随数
+// 大块文章：左一幅朱丝栏笺（随字数长），右一条旁注：做什么用、多少字、请国师拟或润色
 function prosePane(ctx, key, value) {
   const origin = originId();
-  const label = '改 ' + pathLabel(ctx.doc.scenario, [key]);
+  const sc = ctx.doc.scenario;
+  const label = '改 ' + pathLabel(sc, [key]);
   const count = h('small');
-  const show = (t) => { count.textContent = cnt(t.length) + ' 字' + (t.split('\n').length > 1 ? ' · ' + cnt(t.split('\n').length) + ' 段' : ''); };
-  const ta = h('textarea', { value, spellcheck: 'false', dataset: { fk: key },
+  const show = (t) => { const n = t.split('\n').filter((x) => x.trim()).length; count.textContent = cnt(t.replace(/\s/g, '').length) + ' 字' + (n > 1 ? ' · ' + cnt(n) + ' 段' : ''); };
+  const ta = h('textarea', { value, spellcheck: 'false', placeholder: '在这里写', dataset: { fk: key },
     oninput: () => { ctx.doc.set([key], ta.value, label, { coalesce: key, origin }); show(ta.value); } });
   show(value);
-  return { el: h('div.ws-pane', { style: { display: 'flex', flexDirection: 'column' } }, keyNote(key), h('div.ws-prose', { style: { flex: 1, minHeight: 0 } }, ta, count)) };
+  const asks = ctx.say ? proseAsks(sc, [key], value) : [];
+  return { el: h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key } }, h('div.ws-prose', ta,
+    h('aside', h('p', topNote(key) || '', h('code', key)), count,
+      asks.length ? h('div', h('i', '请国师'), asks.map((a) => h('button.ws-pb', { type: 'button', title: a.text, onclick: () => ctx.say(a.text, { send: true, pin: a.pin }) }, a.label === '请国师拟' ? '拟一篇' : a.label))) : null))) };
 }
 
 export { entityNoun };

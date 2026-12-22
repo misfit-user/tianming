@@ -14,6 +14,7 @@ import { chapterView, countOf, chapterFill } from './chapter.js';
 import { launchView } from './launch.js';
 import { glanceView } from './glance.js';
 import { openFinder } from './finder.js';
+import { createCrib } from './crib.js';
 
 const cnt = (n) => String(n);   // 工坊里的数是数据：一律阿拉伯数字，窄处也排得下
 
@@ -42,6 +43,9 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
   el.append(bar, h('div.ws-body', rail, main, dockSlot), foot);
   const host = document.getElementById('tm-newui-root') || document.body;
   host.append(el);
+
+  const crib = createCrib({ main, session, say: () => viewSay() });
+  const viewSay = () => (dock && dock.say ? (text, o) => { openDock(); dock.say(text, o); } : null);
 
   let view = null;          // 主案上的当前视图（{ el, light }）
   let pendingFocus = null;
@@ -168,7 +172,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
       notice,
       focus: (fk) => { pendingFocus = fk; },
       ask: dock && dock.ask ? (what) => { openDock(); dock.ask(what); } : null,
-      say: dock && dock.say ? (text, o) => { openDock(); dock.say(text, o); } : null,
+      say: viewSay(),
       explain: dock && dock.explain ? (focus) => { openDock(); dock.explain(focus); } : null,
       navigate,
       confirm,
@@ -192,14 +196,13 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     const scrolls = new Map();
     for (const n of main.querySelectorAll('[data-sk]')) scrolls.set(n.dataset.sk, n.scrollTop);
     if (!session.doc) {
-      view = launchView({ open: openSource, notice, confirm, refresh: () => renderMain(), resume: session.resume || null,
-        say: dock && dock.say ? (text, o) => { openDock(); dock.say(text, o); } : null });
+      view = launchView({ open: openSource, notice, confirm, refresh: () => renderMain(), resume: session.resume || null, say: viewSay() });
     } else if (session.ui.chapter === GLANCE.id) {
       view = glanceView(viewCtx());
     } else {
       view = chapterView(viewCtx(), session.ui.chapter);
     }
-    main.replaceChildren(view.el);
+    put(main, view.el, session.doc ? crib.sync(view.el) : null);
     dock?.refreshFocus?.();
     for (const n of main.querySelectorAll('[data-sk]')) if (scrolls.has(n.dataset.sk)) n.scrollTop = scrolls.get(n.dataset.sk);
     if (fk) {

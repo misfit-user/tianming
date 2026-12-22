@@ -5,7 +5,7 @@ import { entryAsks } from '../model/asks.js';
 import { format } from '../model/path.js';
 import { pathLabel } from '../model/catalog.js';
 
-// items：[{ label, hint, onpick }]
+// items：[{ label, hint, onpick, danger（删去之类，朱字） }]
 export function menuButton(label, items, { title = '', cls = '' } = {}) {
   const btn = h('button.ws-pb' + cls, { type: 'button', title: title || null, 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, label);
   const wrap = h('span.ws-mn', btn);
@@ -20,7 +20,7 @@ export function menuButton(label, items, { title = '', cls = '' } = {}) {
     if (refocus) btn.focus();
   }
   function open() {
-    const rows = items.map((it) => h('button.ws-pick-row', { type: 'button', role: 'menuitem', title: it.title || null,
+    const rows = items.map((it) => h('button.ws-pick-row' + (it.danger ? '.danger' : ''), { type: 'button', role: 'menuitem', title: it.title || null,
       onclick: () => { close(true); it.onpick(); } }, h('b', it.label), it.hint ? h('small', it.hint) : null));
     pop = h('div.ws-pick.ws-menu', { role: 'menu' }, h('div.ws-pick-list', rows));
     pop.addEventListener('keydown', (e) => {

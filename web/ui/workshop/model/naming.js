@@ -1,8 +1,8 @@
 // 剧本工坊 · 取值怎么称、有哪几种可选：英文代号照位置给中文名（codes.js），编号给它在卷里的名（known.js），
 // 特质、常见的取值照旧词典。落笔处、名录、折子、整条预览都从这里问，免得同一个值各处叫法不一。
 import { TRAITS, VALUES } from './labels.js';
-import { CHOICES, CODE_NAMES, ALSO } from './codes.js';
-import { placesOf, own } from './words.js';
+import { CHOICES, CODE_NAMES, ALSO, RANGE_AT } from './codes.js';
+import { placesOf, own, pick } from './words.js';
 import { nameOfId, taxNameAt } from './known.js';
 
 const HAN = /[㐀-鿿]/;
@@ -16,6 +16,9 @@ export function choicesAt(segs) {
   }
   return null;
 }
+
+// 这一处的分数有没有上下限：[下限, 上限]，没有的返回 null
+export const rangeAt = (segs) => pick(RANGE_AT, segs) || null;
 
 const TRAIT_KEYS = new Set(['traits', 'traitIds', 'opposite']);
 const TAX_LISTS = new Set(['fromTaxes', 'taxIds']);

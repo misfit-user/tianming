@@ -1,13 +1,13 @@
 // 剧本工坊 · 区划树：每个势力一棵树（divisions 或 children 两路都认），左树右详。
 // 选中的是路径；增删挪都在原路径上做，写法不互转。
-import { h } from '../../core/dom.js';
+import { h, replaceChildren as put } from '../../core/dom.js';
 import { adminTrees } from '../model/dialect.js';
 import { newEntity } from '../model/catalog.js';
 import { valueName } from '../model/naming.js';
 import { parse, format } from '../model/path.js';
-import { rawEditor } from './fields.js';
-import { entityForm } from './collection.js';
-import { guoshiMenu } from './menu.js';
+import { rawEditor, entityForm, sectionsOf } from './blocks.js';
+import { entryHead, followSections } from './collection.js';
+import { guoshiMenu, menuButton } from './menu.js';
 
 const cnt = (n) => String(n);   // 工坊里的数是数据：一律阿拉伯数字，窄处也排得下
 
@@ -18,11 +18,13 @@ const childKeyOf = (n) => (isPlain(n) ? (Array.isArray(n.divisions) ? 'divisions
 
 export function treeView(ctx) {
   const { doc, ui } = ctx;
-  const el = h('div.ws-coll');
-  const dir = h('div.ws-dir');
   const detail = h('div.ws-detail');
-  el.append(dir, detail);
-  let listBox = null;
+  // 寻的框只起一回，打字时只换下面的树（拼音没定字时换掉框，字就断了）
+  const search = h('input.ws-search', { placeholder: '寻区划', title: '按名、编号寻', value: ui.filter.get(KEY) || '', spellcheck: 'false', dataset: { fk: KEY + '#search' },
+    oninput: () => { ui.filter.set(KEY, search.value); renderDir(); } });
+  const count = h('div.ws-dir-count');
+  const listBox = h('div.ws-list.ws-scroll.ws-tree', { dataset: { sk: 'l:' + KEY } });
+  const el = h('div.ws-coll', h('div.ws-dir', h('div.ws-dir-tools', search), count, listBox), detail);
 
   const expanded = (path, depth) => ui.open.has('t:' + path) || (!ui.open.has('t!' + path) && depth < 1);
   const toggle = (path, depth) => {
@@ -44,7 +46,7 @@ export function treeView(ctx) {
     const rows = [];
     let total = 0;
     for (const t of trees) {
-      rows.push(h('button.ws-tnode' + (cur === t.path ? '.on' : ''), { type: 'button', style: { '--d': 0 }, onclick: () => select(t.path) },
+      rows.push(h('button.ws-tnode' + (cur === t.path ? '.on' : ''), { type: 'button', '--d': 0, onclick: () => select(t.path) },
         h('u', '◆'), h('span', { style: { fontFamily: 'var(--f-title)', letterSpacing: '.16em' } }, t.factionName), h('small', cnt(countAll(t.nodes)) + ' 处')));
       const walk = (nodes, trail) => {
         for (const n of nodes) {
@@ -62,21 +64,21 @@ export function treeView(ctx) {
       };
       walk(t.nodes, []);
     }
-    const search = h('input.ws-search', { placeholder: '寻区划：名、id', value: ui.filter.get(KEY) || '', spellcheck: 'false', dataset: { fk: KEY + '#search' },
-      oninput: () => { ui.filter.set(KEY, search.value); renderDir(); } });
-    const scrollTop = listBox ? listBox.scrollTop : 0;
-    listBox = h('div.ws-list.ws-scroll.ws-tree', { dataset: { sk: 'l:' + KEY } }, rows);
-    dir.replaceChildren(h('div.ws-dir-tools', search), h('div.ws-dir-count', '共 ' + cnt(trees.length) + ' 方 · ' + cnt(total) + ' 处区划'), listBox);
-    listBox.scrollTop = scrollTop;
+    put(count, h('span', '共 ' + cnt(trees.length) + ' 方 · ' + cnt(total) + ' 处'));
+    put(listBox, rows.length ? rows : h('p.ws-hint', '没有合的区划'));
   }
+
+  const levelOf = (node, segs) => {
+    const raw = isPlain(node) ? String(node.level || node.type || '') : '';
+    return valueName(doc.scenario, segs.concat('level'), raw) || raw;
+  };
 
   function nodeRow(n, cur, depth, crumb) {
     const kids = n.children.length;
     const open = expanded(n.path, n.depth);
     const arrow = kids ? h('u', { onclick: (e) => { e.stopPropagation(); toggle(n.path, n.depth); } }, open ? '▾' : '▸') : h('u', '·');
-    const raw = isPlain(n.node) ? String(n.node.level || n.node.type || '') : '';
-    const level = valueName(doc.scenario, parse(n.path).concat('level'), raw) || raw;
-    return h('button.ws-tnode' + (cur === n.path ? '.on' : ''), { type: 'button', style: { '--d': depth }, dataset: { path: n.path }, onclick: () => select(n.path) },
+    const level = levelOf(n.node, parse(n.path));
+    return h('button.ws-tnode' + (cur === n.path ? '.on' : ''), { type: 'button', '--d': depth, dataset: { path: n.path }, onclick: () => select(n.path) },
       crumb ? h('u', '·') : arrow, h('span', crumb || nameOf(n.node)), h('small', [level, kids ? cnt(kids) + ' 下辖' : ''].filter(Boolean).join(' · ')));
   }
 
@@ -97,24 +99,36 @@ export function treeView(ctx) {
     const siblings = parentSegs ? doc.get(parentSegs) || [] : [];
     const raw = ui.raw.has(path);
     const title = isRoot ? String((node && node.factionName) || segs[1]) : nameOf(node);
-    const head = h('div.ws-dhead', h('h3', title), isPlain(node) && node.id ? h('code', String(node.id)) : h('code', isRoot ? segs[1] : ''), h('span.ws-spacer'),
-      h('span.ws-pbs',
-        h('button.ws-pb', { type: 'button', title: '在这一处之下添一处', onclick: () => addChild(segs, node) }, '添下辖'),
-        isRoot ? null : h('button.ws-pb', { type: 'button', onclick: () => addSibling(parentSegs, idx) }, '添同级'),
-        isRoot ? null : h('button.ws-pb.bare', { type: 'button', disabled: idx === 0, onclick: () => { doc.move(parentSegs, idx, idx - 1, '挪区划「' + title + '」'); select(format(parentSegs.concat(idx - 1))); } }, '上移'),
-        isRoot ? null : h('button.ws-pb.bare', { type: 'button', disabled: idx >= siblings.length - 1, onclick: () => { doc.move(parentSegs, idx, idx + 1, '挪区划「' + title + '」'); select(format(parentSegs.concat(idx + 1))); } }, '下移'),
-        h('button.ws-pb', { type: 'button', onclick: () => { if (raw) ui.raw.delete(path); else ui.raw.add(path); ui.rerender(); } }, raw ? '逐项' : '原文'),
-        guoshiMenu(ctx, segs, { label: '行政区划 · ' + title }),
-        isRoot ? null : h('button.ws-pb.zhu', { type: 'button', onclick: () => { doc.remove(segs, '删区划「' + title + '」'); ui.sel.set(KEY, parentSegs.length > 2 ? format(parentSegs.slice(0, -1)) : format(segs.slice(0, 2))); ctx.notice('已删区划「' + title + '」——Ctrl+Z 可撤销'); } }, '删除')));
+    const shift = (to) => { doc.move(parentSegs, idx, to, '挪区划「' + title + '」'); select(format(parentSegs.concat(to))); };
+    const drop = () => {
+      doc.remove(segs, '删区划「' + title + '」');
+      ui.sel.set(KEY, parentSegs.length > 2 ? format(parentSegs.slice(0, -1)) : format(segs.slice(0, 2)));
+      ctx.notice('已删「' + title + '」——Ctrl+Z 可撤销');
+      ui.rerender();
+    };
     const body = h('div.ws-dbody.ws-scroll', { dataset: { sk: 'd:' + path } });
-    if (raw || !isPlain(node)) body.append(rawEditor(ctx, segs, node));
-    else {
-      const view = Object.assign({}, node);
-      if (ck) delete view[ck];
-      body.append(...entityForm(ctx, segs, view, { groupKey: 'adminDivision', siblings }));
-      if (ck) body.append(h('p.ws-hint', '下辖 ' + cnt(node[ck].length) + ' 处，在左侧树里点开编辑。'));
-    }
+    const plain = !raw && isPlain(node);
+    const view = plain ? Object.assign({}, node) : null;
+    if (view && ck) delete view[ck];
+    if (plain) body.append(...entityForm(ctx, segs, view, { groupKey: 'adminDivision', siblings }));
+    else body.append(rawEditor(ctx, segs, node));
+    let follow = null;
+    const crumbs = [];
+    for (let n = 4; n < segs.length; n += 2) crumbs.push(nameOf(doc.get(segs.slice(0, n))));
+    const kids = ck ? node[ck].length : 0;
+    const head = entryHead({ title,
+      facts: [isRoot ? '这一方的疆土' : [String((doc.get(segs.slice(0, 2)) || {}).factionName || segs[1])].concat(crumbs).join(' › '), levelOf(node, segs), kids ? '下辖 ' + cnt(kids) + ' 处' : ''].filter(Boolean),
+      sections: plain ? sectionsOf('adminDivision', view) : [], onSection: (id) => follow.go(id),
+      acts: [h('button.ws-pb', { type: 'button', title: '在这一处之下添一处', onclick: () => addChild(segs, node) }, '＋ 添下辖'),
+        guoshiMenu(ctx, segs, { label: '行政区划 · ' + title }),
+        menuButton('更多', [
+          isRoot ? null : { label: '添同级', hint: '在它后面另起一处', onpick: () => addSibling(parentSegs, idx) },
+          !isRoot && idx > 0 ? { label: '上移', hint: '同级里往前挪一位', onpick: () => shift(idx - 1) } : null,
+          !isRoot && idx < siblings.length - 1 ? { label: '下移', hint: '同级里往后挪一位', onpick: () => shift(idx + 1) } : null,
+          { label: raw ? '回到逐项编辑' : '看原文', hint: raw ? '' : '这一处的 JSON，可直接改', onpick: () => { if (raw) ui.raw.delete(path); else ui.raw.add(path); ui.rerender(); } },
+          isRoot ? null : { label: '删去这一处', hint: '连同它的下辖；可撤销', danger: true, onpick: drop }].filter(Boolean), { title: '添同级、挪移、原文、删除' })] });
     detail.replaceChildren(head, body);
+    follow = followSections(head, body);
   }
 
   function addChild(segs, node) {
@@ -147,7 +161,7 @@ export function treeView(ctx) {
 
   renderDir();
   renderDetail();
-  return { el, light() { renderDir(); const h3 = detail.querySelector('.ws-dhead > h3'); const p = current(adminTrees(doc.scenario)); if (h3 && p && parse(p).length > 2) h3.textContent = nameOf(doc.get(p)); },
+  return { el, light() { renderDir(); const name = detail.querySelector('.ws-dname > h3 > span'); const p = current(adminTrees(doc.scenario)); if (name && p && parse(p).length > 2) name.textContent = nameOf(doc.get(p)); },
     where: () => { const p = current(adminTrees(doc.scenario)); return { segs: p ? parse(p) : [KEY], list: [KEY], index: null }; } };
 }
 

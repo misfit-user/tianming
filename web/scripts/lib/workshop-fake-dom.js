@@ -39,6 +39,9 @@ function installFakeDom() {
     }
     replaceChildren(...ns) { for (const c of this.childNodes) c.parentNode = null; this.childNodes = []; this.append(...ns); }
     remove() { Text.prototype.remove.call(this); }
+    replaceWith(n) { const p = this.parentNode; if (!p) return; if (n.parentNode) n.remove(); p.childNodes[p.childNodes.indexOf(this)] = n; n.parentNode = p; this.parentNode = null; }
+    get open() { return this.attrs.has('open'); }
+    set open(v) { if (v) this.attrs.set('open', ''); else this.attrs.delete('open'); }
     get children() { return this.childNodes.filter((c) => c instanceof Element); }
     get childElementCount() { return this.children.length; }
     get textContent() { return this.childNodes.map((c) => c.textContent).join(''); }
@@ -51,7 +54,10 @@ function installFakeDom() {
     querySelectorAll() { return []; }
     focus() { document.activeElement = this; }
     setSelectionRange() {}
-    click() { for (const fn of this.listeners.click || []) fn({ type: 'click', target: this, preventDefault() {}, stopPropagation() {} }); }
+    select() {}
+    fire(t, init) { for (const fn of this.listeners[t] || []) fn(Object.assign({ type: t, target: this, preventDefault() {}, stopPropagation() {} }, init)); }
+    click() { this.fire('click'); }
+    has(cls) { return this.classList.contains(cls); }
     find(fn) { for (const c of this.children) { if (fn(c)) return c; const d = c.find(fn); if (d) return d; } return null; }
   }
   const document = {

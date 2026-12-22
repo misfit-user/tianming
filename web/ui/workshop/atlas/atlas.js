@@ -651,14 +651,15 @@ export async function createAtlas(shell) {
     }
     return out;
   }
+  const dotOf = (color) => h('i.ws-dot', { style: { background: color } });
   const realmRow = (r) => h('button.ws-row', { type: 'button', onclick: () => go(1, r) },
-    h('i', { style: { background: r.color } }), h('b', r.label), h('small', cnt(r.slices.length) + ' 省道 · ' + cnt(r.cells.length) + ' 州县'));
+    dotOf(r.color), h('span', h('b', r.label), h('small', cnt(r.slices.length) + ' 省道 · ' + cnt(r.cells.length) + ' 州县')));
   const sliceRow = (s) => h('button.ws-row', { type: 'button', onclick: () => go(2, s.realm, s) },
-    h('i', { style: { background: s.realm.color } }), h('b', s.label),
-    h('small', (st.realm ? '' : s.realm.label + ' · ') + cnt(s.cells.length) + ' 州县' + (s.registered ? '' : ' · 省道未登记')));
+    dotOf(s.realm.color), h('span', h('b', s.label),
+      h('small', (st.realm ? '' : s.realm.label + ' · ') + cnt(s.cells.length) + ' 州县' + (s.registered ? '' : ' · 省道未登记'))));
   const cellRow = (c) => h('button.ws-row', { type: 'button', onclick: () => go(2, c.realm, c.slice, c) },
-    h('i', { style: { background: c.color } }), h('b', c.label),
-    h('small', [st.slice ? null : c.slice.label, eng.terrainLabel(c.r.terrain) || null, c.why ? '只读' : null].filter(Boolean).join(' · ') || c.id));
+    dotOf(c.color), h('span', h('b', c.label),
+      h('small', [st.slice ? null : c.slice.label, eng.terrainLabel(c.r.terrain) || null, c.why ? '只读' : null].filter(Boolean).join(' · ') || c.id)));
 
   // 绘地的入口：只在肯动地界的图上有
   const drawBtn = (opts) => (caps().draw

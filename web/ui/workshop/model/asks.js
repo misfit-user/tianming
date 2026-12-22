@@ -53,6 +53,22 @@ export function proseAsks(sc, segs, value) {
   ];
 }
 
+// ---------- 一项（页脚的说明栏） ----------
+// 讲讲这一项：只讲不改；空着的另给「替我填」
+export function fieldAsks(sc, segs, value) {
+  if (!segs.length) return [];
+  const where = pathLabel(sc, segs);
+  const pin = segs.slice();
+  const out = [{ id: 'tell', label: '讲讲这一项', pin,
+    text: '讲讲圈定的这一项（' + where + '）：它在本卷里管什么、推演怎么用它、眼下这样写合不合适，拿本卷里的人和事举例。只讲，不改稿。' }];
+  const empty = blank(value) || (typeof value === 'object' && !Object.keys(value).length);
+  if (empty) {
+    out.push({ id: 'fill', label: '替我填', pin,
+      text: '替圈定的这一项拟一个合适的（' + where + '）：照这一条已写的内容、同列别的条目的写法、本卷的时代与设定来，只动这一项。' + UNSURE + '，宁可写虚，不要编造。' });
+  }
+  return out;
+}
+
 // ---------- 一整条 ----------
 // 补全此条（都给）；核史实（史实说得上话的表）；润色文字（这一条里有成段的字才给）。hint：单子上的一句小字
 export function entryAsks(sc, segs) {

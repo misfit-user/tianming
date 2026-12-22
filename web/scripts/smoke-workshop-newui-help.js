@@ -18,7 +18,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const vm = require('vm');
-const { pathToFileURL } = require('url');
+const { copyModules } = require('./lib/workshop-fake-dom.js');
 const acorn = require('acorn');
 
 const WEB = path.resolve(__dirname, '..');
@@ -95,14 +95,7 @@ function kernelObjectKeys(file, name) {
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-ws-help-'));
   try {
-    fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
-    const files = ['path', 'labels', 'catalog', 'glance', 'help'].map((f) => 'ui/workshop/model/' + f + '.js')
-      .concat(['ui/adapter/workshop-fields.js', 'ui/adapter/workshop-schema.js']);
-    for (const rel of files) {
-      fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
-      fs.copyFileSync(path.join(WEB, rel), path.join(dir, rel));
-    }
-    const load = (rel) => import(pathToFileURL(path.join(dir, rel)).href);
+    const load = copyModules(dir, ['ui/workshop/model/help.js', 'ui/workshop/model/catalog.js', 'ui/workshop/model/labels.js', 'ui/adapter/workshop-schema.js']);
     const H = await load('ui/workshop/model/help.js');
     const schema = await load('ui/adapter/workshop-schema.js');
     const { groupFields, isMetaKey, entitySub, fieldLabel, contextAt, pathLabel, labelAt } = await load('ui/workshop/model/catalog.js');
@@ -144,8 +137,8 @@ function kernelObjectKeys(file, name) {
     check(rows.length === kinds.length && kinds.every((k, i) => rows.some((r) => r.id === 'e' + i)), '事件的 ' + kinds.length + ' 类，开局契约分类收事件时一类不落（' + kinds.join('、') + '）');
     check(!rows.some((r) => r.id === 'stray'), '不在这几类里的（military）开局契约不收：下拉不给它');
     const kindName = new Map(help(['events', 0, 'type']).options);
-    check(entitySub('events', { type: 'story', importance: '关键' }) === kindName.get('story') + ' · 关键' && entitySub('events', { type: 'military' }) === 'military',
-      '事件名录的小字按类称（' + entitySub('events', { type: 'story', importance: '关键' }) + '），认不得的类照原样');
+    check(entitySub('events', { type: 'story', importance: '关键' }) === kindName.get('story') + ' · 关键' && entitySub('events', { type: 'military' }) === '军事' && entitySub('events', { type: 'no_such_kind' }) === '',
+      '事件名录的小字按类称（' + entitySub('events', { type: 'story', importance: '关键' }) + '），另写的类也给中文，认不得的代号不露给人看');
 
     const units = help(['gameSettings', 'turnUnit']).options.map(([v]) => v);
     const { normalizeTimeConfigFromGameSettings: norm } = kernelFunctions('tm-utils.js', ['normalizeTimeConfigFromGameSettings']);
@@ -343,8 +336,8 @@ function kernelObjectKeys(file, name) {
     check(rtype.options && rtype.options.every(([v, l]) => nameOf(v) === l) && named.every((v) => rtype.options.some(([x]) => x === v)),
       '方志认得的 ' + named.length + ' 类区划类型都在下拉里，称呼一样：' + J(rtype.options));
     check(nameOf('frontier_defense') === '政区' && H.choiceLabel(rtype, 'frontier_defense') === 'frontier_defense（原值）'
-      && nameOf('府州辖区') === '府州辖区' && H.choiceLabel(rtype, '府州辖区') === '府州辖区（原值）',
-      '认不得的英文写法方志只称「政区」、中文写法照写，下拉都注「原值」');
+      && nameOf('府州辖区') === '府州辖区' && H.choiceLabel(rtype, '府州辖区') === '府州辖区',
+      '认不得的英文写法方志只称「政区」，下拉注「原值」；中文写法两处都照写');
     check(['divisions', 'children', 'prefectures'].every((k) => help(['adminHierarchy', 'player', 'divisions', 0, k, 2, 'level']).options === level.options)
       && help(['adminHierarchy', 'player', 'children', 0, 'level']).options === level.options,
       '下辖写 divisions、children、prefectures 都认（同方志）');

@@ -11,7 +11,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { pathToFileURL } = require('url');
+const { copyModules } = require('./lib/workshop-fake-dom.js');
 
 const WEB = path.resolve(__dirname, '..');
 const ROOT = path.resolve(WEB, '..');
@@ -31,14 +31,7 @@ const J = (v) => JSON.stringify(v);
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-ws-glance-'));
   try {
-    fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
-    const files = ['path', 'labels', 'catalog', 'doc', 'glance'].map((f) => 'ui/workshop/model/' + f + '.js')
-      .concat(['ui/adapter/workshop-fields.js', 'ui/adapter/workshop.js']);
-    for (const rel of files) {
-      fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
-      fs.copyFileSync(path.join(WEB, rel), path.join(dir, rel));
-    }
-    const load = (rel) => import(pathToFileURL(path.join(dir, rel)).href);
+    const load = copyModules(dir, ['ui/workshop/model/glance.js', 'ui/workshop/model/doc.js', 'ui/workshop/model/catalog.js', 'ui/adapter/workshop.js']);
     const G = await load('ui/workshop/model/glance.js');
     const { createDoc } = await load('ui/workshop/model/doc.js');
     const { newEntity } = await load('ui/workshop/model/catalog.js');

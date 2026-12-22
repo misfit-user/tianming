@@ -21,9 +21,9 @@ function dotColorOf(top, item, sc) {
   return '';
 }
 
-function matches(item, i, top, q) {
+function matches(item, i, top, q, sc) {
   if (!q) return true;
-  const hay = [entityTitle(top, item, i), entitySub(top, item), isPlain(item) ? item.id : '', isPlain(item) ? item.zi : ''].join(' ').toLowerCase();
+  const hay = [entityTitle(top, item, i, sc), entitySub(top, item, sc), isPlain(item) ? item.id : '', isPlain(item) ? item.zi : ''].join(' ').toLowerCase();
   return hay.includes(q);
 }
 
@@ -51,7 +51,7 @@ export function collectionView(ctx, { segs, top, groupKey = top, noun = entityNo
     const items = list();
     const sc = doc.scenario;
     const hits = [];
-    items.forEach((it, i) => { if (matches(it, i, top, q)) hits.push(i); });
+    items.forEach((it, i) => { if (matches(it, i, top, q, sc)) hits.push(i); });
     const limit = ui.shown.get(key) || PAGE;
     const cur = selected();
     const rows = hits.slice(0, limit).map((i) => {
@@ -60,10 +60,10 @@ export function collectionView(ctx, { segs, top, groupKey = top, noun = entityNo
       const dead = top === 'characters' && isPlain(it) && it.alive === false;
       return h('button.ws-row' + (i === cur ? '.on' : '') + (dead ? '.dead' : ''), { type: 'button', dataset: { i: String(i) }, onclick: () => select(i) },
         h('i' + (color ? '' : '.none'), { style: color ? { background: color } : null }),
-        h('b', entityTitle(top, it, i)), h('small', entitySub(top, it) || (isPlain(it) && it.id ? String(it.id) : ' ')));
+        h('b', entityTitle(top, it, i, sc)), h('small', entitySub(top, it, sc) || ' '));
     });
     const more = hits.length > limit ? h('button.ws-pb.ws-more', { type: 'button', onclick: () => { ui.shown.set(key, limit + PAGE); renderDir(); } }, '再显 ' + cnt(Math.min(PAGE, hits.length - limit)) + ' 条') : null;
-    const search = h('input.ws-search', { placeholder: '寻' + noun + '：名、号、id', value: ui.filter.get(key) || '', spellcheck: 'false', dataset: { fk: key + '#search' },
+    const search = h('input.ws-search', { placeholder: '寻' + noun + '：名、号、编号', value: ui.filter.get(key) || '', spellcheck: 'false', dataset: { fk: key + '#search' },
       oninput: () => { ui.filter.set(key, search.value); renderDir(); } });
     const add = h('button.ws-pb.zhu', { type: 'button', title: '在名录末尾添一' + noun, onclick: addOne }, '＋ 添' + noun);
     const scrollTop = listBox ? listBox.scrollTop : 0;
@@ -118,8 +118,7 @@ export function collectionView(ctx, { segs, top, groupKey = top, noun = entityNo
     const p = segs.concat(i);
     const raw = ui.raw.has(format(p));
     const head = h('div.ws-dhead',
-      h('h3', entityTitle(top, item, i)),
-      isPlain(item) && item.id ? h('code', String(item.id)) : null,
+      h('h3', entityTitle(top, item, i, doc.scenario)), h('small.ws-dsub', entitySub(top, item, doc.scenario)),
       h('span.ws-spacer'),
       h('span.ws-pbs',
         h('button.ws-pb.bare', { type: 'button', title: '上移', disabled: i === 0, onclick: () => { doc.move(segs, i, i - 1, '挪' + noun + '「' + entityTitle(top, item, i) + '」'); ui.sel.set(key, i - 1); ui.rerender(); } }, '上移'),
@@ -150,7 +149,7 @@ export function collectionView(ctx, { segs, top, groupKey = top, noun = entityNo
     renderDir();
     const i = selected();
     const h3 = detail.querySelector('.ws-dhead > h3');
-    if (h3 && i >= 0) h3.textContent = entityTitle(top, list()[i], i);
+    if (h3 && i >= 0) h3.textContent = entityTitle(top, list()[i], i, doc.scenario);
   }
   // 眼下选中的那一条（国师席据此知道你在看哪一处）
   const where = () => { const i = selected(); return { segs: i < 0 ? segs : segs.concat(i), list: segs, index: i < 0 ? null : i }; };

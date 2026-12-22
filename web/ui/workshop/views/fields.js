@@ -3,7 +3,8 @@
 // ctx：{ doc, top（顶层键）, context（词典语境）, changed(segs)（自打开以来改过没有）, notice(text) }
 import { h } from '../../core/dom.js';
 import { format, parse } from '../model/path.js';
-import { fieldLabel, contextAt, labelAt, pathLabel, traitLabel, valueLabel, entityTitle, shapeOf, newEntity } from '../model/catalog.js';
+import { labelAt, pathLabel, entityTitle, entitySub, shapeOf, newEntity } from '../model/catalog.js';
+import { valueName, choicesAt } from '../model/naming.js';
 import { fieldHelp, choiceLabel, rangeText, outOfRange } from '../model/help.js';
 import { linkOf, linkAt, rosterOf, searchRoster, pickOps, LINK_NOUN } from '../model/links.js';
 import { proseAsks } from '../model/asks.js';
@@ -107,10 +108,11 @@ export function textEditor(ctx, segs, value, key) {
     return h('span', pick, input);
   }
   if (!long) {
-    const hint = valueLabel(value);
-    const input = h('input.ws-in', { value, placeholder: '未填', spellcheck: 'false', dataset: { fk: path }, oninput: () => { commit(input.value); tag.textContent = valueLabel(input.value) ? '（' + valueLabel(input.value) + '）' : ''; } });
-    const tag = h('small.ws-hint', { style: { display: 'inline', marginLeft: '.375rem' } }, hint ? '（' + hint + '）' : '');
-    return hint ? h('span', { style: { display: 'flex', alignItems: 'baseline' } }, input, tag) : input;
+    const named = (t) => valueName(ctx.doc.scenario, segs, t);
+    const hint = named(value);
+    const input = h('input.ws-in', { value, placeholder: '未填', spellcheck: 'false', dataset: { fk: path }, oninput: () => { commit(input.value); tag.textContent = named(input.value); } });
+    const tag = h('small.ws-named', hint);
+    return hint ? h('span.ws-inline', input, tag) : input;
   }
   const ta = h('textarea.ws-in' + (value.length > 360 ? '.long' : ''), { value, rows: autoRows(value), placeholder: '未填', spellcheck: 'false', dataset: { fk: path }, oninput: () => { commit(ta.value); if (!ta.classList.contains('long')) grow(ta); } });
   return ta;
@@ -126,7 +128,7 @@ export function choiceEditor(ctx, segs, value, key, help) {
   const listed = help.options.some(([v]) => v === cur);
   const keys = !!(ctx.ui && ctx.ui.keys);
   const sel = h('select.ws-in.ws-sel', { dataset: { fk: path } },
-    listed ? null : h('option', { value: cur }, choiceLabel(help, cur)),
+    listed ? null : h('option', { value: cur }, choiceLabel(help, cur, valueName(ctx.doc.scenario, segs, cur))),
     help.options.map(([v, l]) => h('option', { value: v }, keys && v !== l ? l + ' · ' + v : l)),
     h('option', { value: CUSTOM }, '自填…'));
   sel.value = cur;
@@ -300,21 +302,22 @@ function emptyList(ctx, segs) {
 
 // 一串字：牙签一枚一枚，回车或顿号添。牵涉的人、势力（事件）给名录作候选
 export function chipsEditor(ctx, segs, list, key) {
-  const traitish = key === 'traits' || key === 'traitIds';
   const numeric = list.length > 0 && list.every((v) => typeof v === 'number');
   const lk = linkOf(segs);
-  const listId = lk ? 'ws-roster-' + originId() : null;
-  const roster = lk ? h('datalist', { id: listId }, rosterFor(ctx.doc, lk.kind).map((r) => h('option', { value: r.name }, r.sub || null))) : null;
-  const chips = list.map((v, i) => h('span.ws-chip', String(v),
-    traitish && traitLabel(v) ? h('small', traitLabel(v)) : null,
-    h('button', { type: 'button', title: '去掉', onclick: () => ctx.doc.remove(segs.concat(i), say(ctx, segs, '去一项')) }, '×')));
+  const known = lk ? null : choicesAt(segs);   // 有定数的：候选给中文名，落笔写代号
+  const listId = lk || known ? 'ws-roster-' + originId() : null;
+  const roster = lk ? h('datalist', { id: listId }, rosterFor(ctx.doc, lk.kind).map((r) => h('option', { value: r.name }, r.sub || null)))
+    : known ? h('datalist', { id: listId }, known.filter(([v]) => !list.includes(v)).map(([, name]) => h('option', { value: name }))) : null;
+  const codeOf = (s) => { const hit = known && known.find(([, name]) => name === s); return hit ? hit[0] : s; };
+  const chips = list.map((v, i) => { const name = valueName(ctx.doc.scenario, segs, v); return h('span.ws-chip', { title: name ? String(v) : null }, name || String(v),
+    h('button', { type: 'button', title: '去掉', onclick: () => ctx.doc.remove(segs.concat(i), say(ctx, segs, '去一项')) }, '×')); });
   const add = h('input.ws-chip-in', { placeholder: lk ? '添' + LINK_NOUN[lk.kind] + '…' : '添一项…', list: listId, spellcheck: 'false', dataset: { fk: format(segs) + '#chip' },
     onkeydown: (e) => {
       if (e.key !== 'Enter' && e.key !== '、' && e.key !== ',') return;
       e.preventDefault();
       const parts = add.value.split(/[、,，\n]/).map((s) => s.trim()).filter(Boolean);
       if (!parts.length) return;
-      const vals = parts.map((s) => (numeric && Number.isFinite(Number(s)) ? Number(s) : s));
+      const vals = parts.map((s) => (numeric && Number.isFinite(Number(s)) ? Number(s) : codeOf(s)));
       const cur = ctx.doc.get(segs) || [];
       ctx.doc.transact(say(ctx, segs, '添'), (tx) => { vals.forEach((v, j) => tx.insert(segs, cur.length + j, v)); });
     } });
@@ -323,7 +326,7 @@ export function chipsEditor(ctx, segs, list, key) {
 
 // 平的小条目：一张小表
 function tableEditor(ctx, segs, list, keys) {
-  const head = h('tr', keys.map((k) => h('th', { title: k }, fieldLabel(k, contextAt(segs.concat(0, k), ctx.context)) || k)), h('th', ''));
+  const head = h('tr', keys.map((k) => h('th', labelAt(ctx.doc.scenario, segs.concat(0, k), ctx.context) || k)), h('th', ''));
   const rows = list.map((it, i) => h('tr', keys.map((k) => {
     const cell = segs.concat(i, k);
     const v = it[k];
@@ -331,7 +334,8 @@ function tableEditor(ctx, segs, list, keys) {
     if (typeof v === 'boolean') return h('td', boolEditor(ctx, cell, v));
     if (typeof v === 'number') return h('td', cellInput(ctx, cell, v, true));
     if (v == null) return h('td', h('span.ws-ro', '空'));
-    return h('td', cellInput(ctx, cell, String(v), false));
+    const help = helpOf(cell);
+    return h('td', help.options ? choiceEditor(ctx, cell, v, k, help) : cellInput(ctx, cell, String(v), false));
   }), h('td.ctl', itemControls(ctx, segs, i, list.length))));
   const add = h('button.ws-pb.bare', { type: 'button', onclick: () => addItem(ctx, segs) }, '＋ 添一行');
   return h('div', h('table.ws-tbl', h('thead', head), h('tbody', rows)), add);
@@ -376,7 +380,7 @@ function itemsEditor(ctx, segs, list) {
     const p = segs.concat(i);
     const key = format(p);
     const det = h('details.ws-sub', { open: open && open.has(key) ? true : null },
-      h('summary', h('span', entityTitle(top, it, i)), h('em', it.id ? String(it.id) : ''), itemControls(ctx, segs, i, list.length)));
+      h('summary', h('span', entityTitle(top, it, i, ctx.doc.scenario)), h('em', entitySub(segs[segs.length - 1], it, ctx.doc.scenario)), itemControls(ctx, segs, i, list.length)));
     let filled = false;
     const fill = () => { if (filled) return; filled = true; det.append(h('div.ws-subbody', formRows(ctx, p, it))); };
     det.addEventListener('toggle', () => { if (det.open) { fill(); open?.add(key); } else open?.delete(key); });
@@ -426,7 +430,7 @@ export function addFieldControl(ctx, segs, obj, { suggest = [], sample = null } 
   const open = () => {
     const input = h('input.ws-in', { placeholder: '键名（英文）', list: cands.length ? listId : null, spellcheck: 'false', style: { width: '14rem' },
       onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } if (e.key === 'Escape') { e.stopPropagation(); reset(); } } });
-    const dl = cands.length ? h('datalist', { id: listId }, cands.map((k) => h('option', { value: k }, fieldLabel(k, contextAt(segs.concat(k), ctx.context)) || k))) : null;
+    const dl = cands.length ? h('datalist', { id: listId }, cands.map((k) => h('option', { value: k }, labelAt(ctx.doc.scenario, segs.concat(k), ctx.context) || k))) : null;
     const go = () => {
       const k = input.value.trim();
       if (!k) return reset();

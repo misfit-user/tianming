@@ -2,7 +2,8 @@
 // 归组、配中文字段名，供逐条取舍；另有应用前的集合整形。
 import { format, resolve } from './path.js';
 import { relocate } from './align.js';
-import { topTitle, labelAt, contextOf, entityTitle, entityNoun, chapterOf, traitLabel, valueLabel } from './catalog.js';
+import { topTitle, labelAt, contextOf, entityTitle, entityNoun, chapterOf } from './catalog.js';
+import { valueName } from './naming.js';
 
 const obj = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 
@@ -116,7 +117,7 @@ function labelChain(root, segs, from, fallback) {
     const upto = segs.slice(0, from + j + 1);
     if (typeof s === 'number') {
       const item = at(root, upto);
-      if (obj(item)) return entityTitle('', item, s);
+      if (obj(item)) return entityTitle('', item, s, root);
     }
     return labelAt(root, upto, fallback) || String(s);
   }).join(' › ');
@@ -130,21 +131,21 @@ function listDelta(before, after) {
   return { minus: left, plus };
 }
 
-// 给人看的值：特质的编号、常见的英文取值（hostile、high 一类）称中文，真假称是否
-function inWords(v, key) {
+// 给人看的值：英文代号照位置称中文，编号称它在那份卷里的名，真假称是否
+function inWords(root, segs, v) {
   if (typeof v === 'boolean') return v ? '是' : '否';
-  if (typeof v === 'string') return (key === 'traits' || key === 'traitIds' ? traitLabel(v) : valueLabel(v)) || v;
-  return flat(v) ? v.map((x) => inWords(x, key)) : v;
+  if (typeof v === 'string') return valueName(root, segs, v) || v;
+  return flat(v) ? v.map((x) => inWords(root, segs, x)) : v;
 }
 
 // 折子上的一行：type 见 align.js；before、after 是要给人看的两截（undefined：不必看）；note：两截都不看时说的一句
 function rowOf(d, n, before, after) {
   // 看哪一份：删去的在改前那份里，其余都在改后那份里；两份各用各的下标
   const root = d.type === 'removed' ? before : after, segs = (d.type === 'removed' ? d.at : d.to).segs;
-  const key = segs[segs.length - 1], was = inWords(d.before, key), now = inWords(d.after, key);
+  const was = inWords(before, d.at.segs, d.before), now = inWords(after, segs, d.after);
   const row = { type: d.type, label: labelChain(root, segs, n, contextOf(segs[0])), before: was, after: now };
   if (d.type === 'order') {
-    const names = (d.moved || []).map((k) => { const p = relocate(after, { segs: [...segs, -1], keys: [...d.to.keys, k] }); return p.length > segs.length ? entityTitle(segs[0], at(after, p), p[p.length - 1]) : ''; }).filter(Boolean);
+    const names = (d.moved || []).map((k) => { const p = relocate(after, { segs: [...segs, -1], keys: [...d.to.keys, k] }); return p.length > segs.length ? entityTitle(segs[0], at(after, p), p[p.length - 1], after) : ''; }).filter(Boolean);
     return Object.assign(row, { label: segs.length > n ? row.label + ' › 先后' : '先后', before: undefined, after: undefined, note: '挪了 ' + names.length + ' 条：' + names.slice(0, 8).join('、') + (names.length > 8 ? '……' : '') });
   }
   if (d.type === 'changed' && flat(was) && flat(now) && was.length && now.length) {
@@ -168,7 +169,7 @@ export function groupDiffs(diffs, before, after) {
     if (!groups.has(key)) {
       const gone = whole && d.type === 'removed', top = d.at.segs[0], segs = (gone ? d.at : d.to).segs.slice(0, n);
       const it = at(gone ? before : after, segs);
-      const name = entity ? entityTitle(top, it, segs[n - 1]) : n > 1 ? (it && it.factionName) || String(segs[1]) : '';
+      const name = entity ? entityTitle(top, it, segs[n - 1], gone ? before : after) : n > 1 ? (it && it.factionName) || String(segs[1]) : '';
       groups.set(key, { key, top, chapter: chapterOf(top), entity, title: (entity ? entityNoun(top) : topTitle(top)) + (name ? ' · ' + name : ''), name, status: 'changed', rows: [],
         pos: key[0] === '+' ? null : { segs: d.at.segs.slice(0, n), keys: d.at.keys.slice(0, n) }, seat: gone ? '' : format(d.to.segs.slice(0, n)) });
     }

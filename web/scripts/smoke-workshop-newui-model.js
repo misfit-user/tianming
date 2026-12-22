@@ -10,7 +10,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { pathToFileURL } = require('url');
+const { copyModules } = require('./lib/workshop-fake-dom.js');
 
 const WEB = path.resolve(__dirname, '..');
 const ROOT = path.resolve(WEB, '..');
@@ -25,12 +25,8 @@ const readScenario = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, 'scena
 (async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-ws-model-'));
   try {
-    fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
-    for (const rel of ['path', 'labels', 'catalog', 'doc', 'dialect', 'align', 'folio'].map((f) => 'ui/workshop/model/' + f + '.js').concat(['ui/adapter/workshop-fields.js'])) {
-      fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
-      fs.copyFileSync(path.join(WEB, rel), path.join(dir, rel));
-    }
-    const load = (f) => import(pathToFileURL(path.join(dir, 'ui/workshop/model/' + f + '.js')).href);
+    const loadAt = copyModules(dir, ['ui/workshop/model/doc.js', 'ui/workshop/model/catalog.js', 'ui/workshop/model/dialect.js', 'ui/workshop/model/folio.js', 'ui/workshop/model/align.js', 'ui/workshop/model/path.js']);
+    const load = (f) => loadAt('ui/workshop/model/' + f + '.js');
     const { createDoc } = await load('doc');
     const catalog = await load('catalog');
     const dialect = await load('dialect');
@@ -177,7 +173,7 @@ const readScenario = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, 'scena
     check(catalog.chapterKeys(tianqi, 'misc').present.length === 0, '天启的键全在九章里');
     const miscS = catalog.chapterKeys(shaosong, 'misc').present;
     check(miscS.includes('_adminNote') && miscS.includes('memorials') && miscS.every((k) => catalog.chapterOf(k) === 'misc'), '绍宋九章外的键归杂项（不藏）：' + miscS.slice(0, 6).join('、'));
-    check(catalog.topTitle('playerInfo') === '玩家入口' && catalog.topTitle('memorials') === '开局章奏', '顶层中文名：玩家入口、开局章奏');
+    check(catalog.topTitle('playerInfo') === '主角' && catalog.topTitle('memorials') === '开局章奏', '顶层中文名：主角、开局章奏');
     check(catalog.fieldLabel('loyalty', 'character') === '忠诚' && catalog.fieldLabel('leader', 'faction') === '首领' && catalog.fieldLabel(2, 'event') === '第3项', '字段中文名按语境取');
     check(catalog.entityTitle('relations', { from: '甲', to: '乙' }) === '甲 — 乙' && catalog.entityTitle('x', {}, 4) === '第5项', '条目名：关系两端、无名按序');
 

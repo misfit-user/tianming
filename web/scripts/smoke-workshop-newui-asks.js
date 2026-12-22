@@ -13,7 +13,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { pathToFileURL } = require('url');
+const { copyModules } = require('./lib/workshop-fake-dom.js');
 
 const WEB = path.resolve(__dirname, '..');
 const ROOT = path.resolve(WEB, '..');
@@ -34,14 +34,7 @@ const official = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, 'scenarios
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-ws-asks-'));
   try {
-    fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
-    const files = ['path', 'labels', 'catalog', 'doc', 'links', 'asks', 'align', 'folio'].map((f) => 'ui/workshop/model/' + f + '.js')
-      .concat(['ui/adapter/workshop-fields.js', 'ui/adapter/workshop-agent.js', 'ui/adapter/workshop-atlas.js', 'ui/workshop/agent/kinds.js']);
-    for (const rel of files) {
-      fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
-      fs.copyFileSync(path.join(WEB, rel), path.join(dir, rel));
-    }
-    const load = (rel) => import(pathToFileURL(path.join(dir, rel)).href);
+    const load = copyModules(dir, ['ui/workshop/model/asks.js', 'ui/workshop/model/links.js', 'ui/workshop/model/doc.js', 'ui/workshop/model/folio.js', 'ui/workshop/agent/kinds.js', 'ui/adapter/workshop-agent.js']);
     const A = await load('ui/workshop/model/asks.js');
     const L = await load('ui/workshop/model/links.js');
     const { createDoc } = await load('ui/workshop/model/doc.js');

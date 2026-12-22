@@ -1,18 +1,20 @@
 // 剧本工坊 · 检索（Ctrl K）：章、字段、条目、区划一并检，回车即到。
 import { h } from '../../core/dom.js';
-import { CHAPTERS, MISC, chapterKeys, chapterOf, topTitle, entityTitle, entitySub, entityNoun } from '../model/catalog.js';
+import { CHAPTERS, MISC, chapterKeys, chapterOf, topTitle, topNote, entityTitle, entitySub, entityNoun } from '../model/catalog.js';
+import { valueName } from '../model/naming.js';
 import { adminTrees, flattenTree, variableRows, timelineRows } from '../model/dialect.js';
 
 const isPlain = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 const MAX = 80;
 
-// 检索的底册：[{ kind, text, sub, go }]，go 交给 navigate
+const levelName = (v) => (v ? valueName(null, ['adminHierarchy', 'divisions', 0, 'level'], String(v)) || String(v) : '');
+// 检索的底册：[{ kind, text, sub, find, go }]：sub 显在名后，find 只供检索（编号、原键），go 交给 navigate
 function index(sc) {
   const rows = [];
   for (const c of CHAPTERS.concat([MISC])) {
     rows.push({ kind: '章', text: c.short, sub: c.title, go: { chapter: c.id } });
     const { present } = chapterKeys(sc, c.id);
-    for (const k of present) rows.push({ kind: '字段', text: topTitle(k), sub: k + ' · ' + c.short, go: { chapter: c.id, key: k } });
+    for (const k of present) rows.push({ kind: '字段', text: topTitle(k), sub: c.short, find: k + ' ' + topNote(k), go: { chapter: c.id, key: k } });
   }
   for (const k of Object.keys(sc)) {
     const v = sc[k];
@@ -20,7 +22,7 @@ function index(sc) {
     const ch = chapterOf(k);
     v.forEach((it, i) => {
       if (!isPlain(it)) return;
-      rows.push({ kind: entityNoun(k), text: entityTitle(k, it, i), sub: [entitySub(k, it), it.id].filter(Boolean).join(' · '), go: { chapter: ch, key: k, sel: [k, i] } });
+      rows.push({ kind: entityNoun(k), text: entityTitle(k, it, i, sc), sub: entitySub(k, it, sc), find: String(it.id || ''), go: { chapter: ch, key: k, sel: [k, i] } });
     });
   }
   if (isPlain(sc.variables)) for (const r of variableRows(sc)) {
@@ -34,7 +36,7 @@ function index(sc) {
   for (const t of adminTrees(sc)) {
     for (const n of flattenTree(t.nodes)) {
       if (!isPlain(n.node)) continue;
-      rows.push({ kind: '区划', text: String(n.node.name || n.node.id || ''), sub: t.factionName + (n.node.level ? ' · ' + n.node.level : ''), go: { chapter: chapterOf('adminHierarchy'), key: 'adminHierarchy', node: n.path } });
+      rows.push({ kind: '区划', text: String(n.node.name || n.node.id || ''), sub: [t.factionName, levelName(n.node.level)].filter(Boolean).join(' · '), find: String(n.node.id || ''), go: { chapter: chapterOf('adminHierarchy'), key: 'adminHierarchy', node: n.path } });
     }
   }
   return rows;
@@ -49,6 +51,7 @@ function score(row, q) {
   if (t.startsWith(q)) return 1 + bias;
   if (t.includes(q)) return 2 + bias;
   if (row.sub && row.sub.toLowerCase().includes(q)) return 3 + bias;
+  if (row.find && row.find.toLowerCase().includes(q)) return 4 + bias;
   return -1;
 }
 

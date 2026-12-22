@@ -7741,8 +7741,13 @@
     },
     {
       "path": "ui/workshop/model/catalog.js",
-      "sha256": "788179b96946b91e4299fa89f3351a898abf2521cb34649b2e7874419aa7fc51",
-      "size": 24543
+      "sha256": "45fe0df0f293697b088cdb1567b0d64cde7165665842c0f3c45d10a8d0f645e8",
+      "size": 27231
+    },
+    {
+      "path": "ui/workshop/model/codes.js",
+      "sha256": "c5da5c6b619e2ad7f6e3de8be3e041b84d56059c627a1e9e895eddf1f9eebc78",
+      "size": 34295
     },
     {
       "path": "ui/workshop/model/dialect.js",
@@ -7756,8 +7761,8 @@
     },
     {
       "path": "ui/workshop/model/folio.js",
-      "sha256": "f13fd113ef2b549974065c22cb25f6e441e11ca79217a7065be79f2ea08359c8",
-      "size": 12647
+      "sha256": "b2f477126654e971961a6f884b087ee039d1d956042280409acce20fb63ea1b4",
+      "size": 12650
     },
     {
       "path": "ui/workshop/model/glance.js",
@@ -7766,13 +7771,18 @@
     },
     {
       "path": "ui/workshop/model/help.js",
-      "sha256": "d22e3b054e6197b94e51f900c999a9a451618c2af7b750b72b2c1d56f4b5e78a",
-      "size": 17389
+      "sha256": "d56f2eb4d4152ad37a11f1b1ec77299116b7bc677aefc5ee31cd76da2264b05c",
+      "size": 15917
     },
     {
       "path": "ui/workshop/model/idea.js",
       "sha256": "0afaeb04450af8015fcf87f3f520efd44d6839c9e9a4ff7a8d1f83550d083667",
       "size": 11623
+    },
+    {
+      "path": "ui/workshop/model/known.js",
+      "sha256": "6e65fdb2fb89b994d7df28f15ea2ab0f9893c72d8057b680ec1a0115b35c3710",
+      "size": 5220
     },
     {
       "path": "ui/workshop/model/labels.js",
@@ -7781,8 +7791,13 @@
     },
     {
       "path": "ui/workshop/model/links.js",
-      "sha256": "18a4bbfa12420438c641826f8b5331b3c5769098a46b1ed15931fe9a7d1af698",
-      "size": 9929
+      "sha256": "7e66e82ecc047783dbe0a084a1ab9f731d2650490d66e5f66d82c16fae2bfbe6",
+      "size": 9787
+    },
+    {
+      "path": "ui/workshop/model/naming.js",
+      "sha256": "d381717214d9e4f79e08d6aea75fc74bc31339f184607648b8315babbf2e3d3f",
+      "size": 1895
     },
     {
       "path": "ui/workshop/model/path.js",
@@ -7790,24 +7805,29 @@
       "size": 2503
     },
     {
+      "path": "ui/workshop/model/words.js",
+      "sha256": "f398b812da56ebc3c904ad56bb3b2eae092ae4f0185b19505bc10e0a8a08e279",
+      "size": 48704
+    },
+    {
       "path": "ui/workshop/views/chapter.js",
-      "sha256": "97280abbd44ee7e125e7693c1bd77fd2a9a81e56822a547b10bc6d5ce93448f5",
-      "size": 12987
+      "sha256": "dfa688a6418cfa1cf1f704ef553ecfbfca418a843ddb7f96baa60236e5bbfd19",
+      "size": 12873
     },
     {
       "path": "ui/workshop/views/collection.js",
-      "sha256": "c5665894d2a4c3e03de5000de092b1d5958e68cc1fdcd1fb63a0a0a2a4497559",
-      "size": 9566
+      "sha256": "d5875bcb70f2b1d2be4322adde5c44ca14663172874119287f2848b018ee56aa",
+      "size": 9569
     },
     {
       "path": "ui/workshop/views/fields.js",
-      "sha256": "4ab6cce6cb127cdeac0ea9cfa86f15c66011a9d641360ca12da641618414828c",
-      "size": 28100
+      "sha256": "287c048c7f76f18fc2df8ac2ac2d30cabecc477a698b6d060d081d8de6ce258a",
+      "size": 28505
     },
     {
       "path": "ui/workshop/views/finder.js",
-      "sha256": "ca0f9b7f7a732476aa94ae3adbe8548d402f2c98d86f7a671579b21e3a39dc28",
-      "size": 4933
+      "sha256": "989df282d1da9d55df15bbfdc55b80dba74204b7f6977e78d6582355e5c65bba",
+      "size": 5302
     },
     {
       "path": "ui/workshop/views/glance.js",
@@ -7836,13 +7856,13 @@
     },
     {
       "path": "ui/workshop/views/tree.js",
-      "sha256": "80cf49b9df7ce95877c33b715b583f6ad4beece2078fd26c453c98f90af24955",
-      "size": 8775
+      "sha256": "d3cc3c772b467a3f6860f3bfe4bdea93411e4da0fb5b067543a1594d2b4bbd00",
+      "size": 8784
     },
     {
       "path": "ui/workshop/workshop.css",
-      "sha256": "4c96eff1e91280848b1d767652f37b69759321617df5dbe4e6c0ba5bc7b71c12",
-      "size": 46297
+      "sha256": "92198e6410726182fa15bf924be2da403fc52d17ea186c6ac0dd08bddf57cbf7",
+      "size": 46737
     },
     {
       "path": "vendor/models/README.md",

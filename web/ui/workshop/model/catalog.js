@@ -4,8 +4,12 @@
 import { FIELD_NOTES, CHARACTER_NEST, FACTION, GENERIC, EVENT, FISCAL, CORRUPTION, ECONOMY,
   GAME_SETTINGS, PLAYER_INFO, MILITARY, TROOP, GOVERNMENT, OFFICE, MAP, VARIABLE, ADMIN_DIVISION, SPECIALIST, TRAITS, WUCHANG, VALUES } from './labels.js';
 import { FIELD_SURFACES } from '../../adapter/workshop-fields.js';
-import { parse } from './path.js';
+import { parse, get } from './path.js';
+import { PLACE, WORDS, TOPS, pick, own } from './words.js';
+import { nameOfId, taxNameAt, looksLikeId } from './known.js';
+import { valueName, isHan } from './naming.js';
 
+const str = (v) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '');
 const chapter = (id, short, title, note, keys) => Object.freeze({ id, short, title, note, keys: Object.freeze(keys) });
 
 export const CHAPTERS = Object.freeze([
@@ -92,30 +96,28 @@ export function surfaceOf(key) {
 }
 
 // 顶层键的中文名与说明
-// 旧工坊词典里没有、三份官方剧本里却有的顶层键（工坊新补的名；以下划线起头的注记统称编者注记）
+// 编者留在卷里的几条注记（以下划线起头，别的统称编者注记）
 const EXTRA_TITLES = {
-  historicalFallYear: '史载覆亡之年', historicalFallMonth: '史载覆亡之月', historicalFallNote: '覆亡注记',
-  renliPilot: '人力试点', histAnchors: '史实锚点', officeRegistryByFaction: '各方官署名录', scenarioCompatibility: '剧本兼容声明',
-  metadata: '元数据', openingRumors: '开局风闻', characterEconomyConfig: '人物经济配置', publicTreasuryConfig: '公库配置',
   _mapReplaceNote: '舆图替换注记', _adminNote: '区划注记', _dataNote: '数据注记', _popNote: '人口注记', _fieldsNote: '字段注记',
   _charNote: '人物注记', _charNote2: '人物注记二', _charNote3: '人物注记三', _songAdminNote: '区划注记（宋）', _militaryRegionHintNote: '军区提示注记'
 };
 
 export function topTitle(key) {
+  const t = own(TOPS, key);
+  if (t) return t.title;
   const s = SURFACE_BY_FIELD.get(key);
   if (s && s.title) return s.title;
   const note = FIELD_NOTES[key];
   if (note) return String(note).split(' · ')[0];
-  return GENERIC[key] || SPECIALIST[key] || EXTRA_TITLES[key] || (/^_\w*Note\d*$/.test(key) ? '编者注记' : key);
+  return GENERIC[key] || SPECIALIST[key] || EXTRA_TITLES[key] || (/^_\w*Note\d*$/.test(key) ? '编者注记' : own(WORDS, key) || key);
 }
 
+// 这一块做什么用（一句话；没有的返回 ''）
 export function topNote(key) {
+  const t = own(TOPS, key);
+  if (t) return t.use;
   const note = FIELD_NOTES[key];
-  const s = SURFACE_BY_FIELD.get(key);
-  const parts = [];
-  if (note && note.includes(' · ')) parts.push(note.split(' · ').slice(1).join(' · '));
-  if (s && s.detail) parts.push(s.detail);
-  return parts.join(' ');
+  return note && note.includes(' · ') ? note.split(' · ').slice(1).join(' · ') : '';
 }
 
 // 字段所在语境（决定用哪本词典）
@@ -146,33 +148,39 @@ export function contextOf(topKey) {
   return CONTEXT_BY_TOP[topKey] || null;
 }
 
-// 一条路径上的字段按哪一类称呼：过了官署树（顶层的，或某一方势力自己的 officeTree）就按官制，否则按顶层键
+// 一条路径上的字段按哪一类称呼：过了官署树（顶层的，或某一方势力自己的）就按官制，过了钱粮设置按财政，否则按顶层键
+const INNER = { officeTree: 'office', officeRegistryByFaction: 'office', fiscalConfig: 'fiscal' };
 export function contextAt(path, fallback) {
   const segs = parse(path);
-  for (let i = 0; i < segs.length - 1; i++) if (segs[i] === 'officeTree') return 'office';
+  for (let i = segs.length - 2; i >= 0; i--) if (own(INNER, segs[i])) return INNER[segs[i]];
   return fallback !== undefined ? fallback : contextOf(segs[0]);
 }
 
-// 钱粮设置里某税目的名：运行时的税目表取 taxList（旧卷 taxes），另并上 customTaxes（tm-fiscal-engine.js taxPolicyCatalog）。
-// 卷里一份税目表都没写的，运行时用内置税目，这里不认（返回 null）；写了而查不到返回 ''
-function taxNameOf(sc, id) {
-  const fc = sc && sc.fiscalConfig;
-  const lists = fc && typeof fc === 'object' ? [fc.taxList, fc.taxes, fc.customTaxes].filter(Array.isArray) : [];
-  if (!lists.length) return null;
-  for (const list of lists) for (const t of list) if (t && String(t.id) === String(id)) return String(t.name || t.id);
-  return '';
-}
-
-// 卷中这一处的键怎么称：分税目改设（taxOverrides）底下的键是税目编号，照卷中的税目称名，查不到的注明；其余照字段名
+// 卷中这一处的键怎么称；称不出的返回 ''（界面显原键）。
+// 分税目的几处，键是税目编号，照税目表称名，查不到的注明；其余先看这个位置有没有专名，再照字段名；
+// 「某某编号」跟着「某某」称
+const BY_TAX = new Set(['taxOverrides', 'perTax', 'defaultPerTax']);
+const BY_REGION = new Set(['byRegion', 'regionOverrides', 'regionCapacity', 'initialCarrying', 'initialScars']);
 export function labelAt(sc, path, fallback) {
   const segs = parse(path);
   const n = segs.length, key = segs[n - 1];
-  if (n > 1 && segs[n - 2] === 'taxOverrides' && typeof key === 'string') {
-    const name = taxNameOf(sc, key);
+  if (typeof key === 'number') return '第' + (key + 1) + '项';
+  if (n === 1) { const t = topTitle(key); return t === key ? '' : t; }
+  if (key.includes('.')) return labelAt(sc, segs.slice(0, -1).concat(key.split('.')), fallback);   // 营造的增减写成「economyBase.commerceVolume」一整个键
+  if (BY_TAX.has(segs[n - 2])) {
+    const name = taxNameAt(sc, segs, key, segs[n - 2] !== 'taxOverrides');
     if (name) return name;
     if (name === '') return key + '（钱粮设置里无此税目）';
   }
-  return fieldLabel(key, contextAt(segs, fallback));
+  const at = pick(PLACE, segs) || fieldLabel(key, contextAt(segs, fallback));
+  if (at) return at;
+  const m = /^(.+?)Ids?$/.exec(key);
+  if (m) { const base = labelAt(sc, segs.slice(0, -1).concat(m[1]), fallback); if (base) return base + '编号'; }
+  // 键是编号：某处区划、某一道称它在卷里的名；或这一条自己写着名字（史事触发一类）
+  const byId = nameOfId(sc, key, BY_REGION.has(segs[n - 2]));
+  if (byId) return byId;
+  const v = get(sc, segs);
+  return v && typeof v === 'object' && !Array.isArray(v) ? str(v.name) || str(v.title) || str(v.factionName) : '';
 }
 
 // 某语境下一个键的中文名；查不到返回 ''（界面另显原键）
@@ -182,7 +190,7 @@ export function fieldLabel(key, context) {
   if (context === 'character') {
     if (WUCHANG[key]) return WUCHANG[key];
   }
-  return GENERIC[key] || SPECIALIST[key] || '';
+  return GENERIC[key] || SPECIALIST[key] || own(WORDS, key) || '';
 }
 
 export function traitLabel(id) {
@@ -195,30 +203,32 @@ export function valueLabel(v) {
 
 // ---- 条目集合：命名、简介、新建 ----
 const ENTITY_NOUN = {
-  characters: '人物', factions: '势力', parties: '党派', classes: '阶层', families: '家族', relations: '关系',
-  factionRelations: '势力关系', items: '器物', events: '事件', rigidHistoryEvents: '硬历史', goals: '目标',
-  officeTree: '官署', cities: '城市', variables: '变量', externalForces: '外部力量', openingLetters: '开场书信',
-  memorials: '开局章奏', timeline: '时间线条目', traitDefinitions: '特质', culturalWorks: '文化作品', winCond: '胜利条件', loseCond: '失败条件'
+  characters: '人物', factions: '势力', parties: '党派', classes: '阶层', families: '家族', relations: '关系', presetRelations: '关系',
+  factionRelations: '势力关系', items: '器物', events: '事件', rigidHistoryEvents: '史事', goals: '目标', initialEnYuan: '恩怨', initialPatronNetwork: '师门',
+  officeTree: '官署', cities: '城池', variables: '变量', externalForces: '域外势力', openingLetters: '书信', memorials: '章奏', openingRumors: '风闻',
+  openingAudiences: '召对', currentIssues: '议题', timeline: '大事', traitDefinitions: '特质', culturalWorks: '作品', techTree: '技术', civicTree: '举措',
+  histAnchors: '结局', imperialEdicts: '政令', winCond: '胜利条件', loseCond: '失败条件'
 };
 
 export function entityNoun(topKey) {
   return ENTITY_NOUN[topKey] || '条目';
 }
 
-const str = (v) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '');
-
-export function entityTitle(topKey, item, index = 0) {
+const firstOf = (item, keys) => { for (const k of keys) { const s = str(item[k]); if (s) return s; } return ''; };
+const clip = (s, n = 24) => (s.length > n ? s.slice(0, n) + '…' : s);
+// 一条叫什么：有名称名；两头的（关系、恩怨、师门）称「甲 — 乙」；再取正文的头一截。sc：两头写的是编号时，凭它换成名
+export function entityTitle(topKey, item, index = 0, sc = null) {
   if (item == null || typeof item !== 'object') {
     const s = str(item);
-    return s ? (s.length > 24 ? s.slice(0, 24) + '…' : s) : '第' + (index + 1) + '项';
+    return s ? clip(s) : '第' + (index + 1) + '项';
   }
-  const name = str(item.name) || str(item.title) || str(item.label) || str(item.factionName);
+  const name = firstOf(item, ['name', 'title', 'label', 'factionName', 'subjectLine', 'subject']);
   if (name) return name;
-  const a = str(item.from) || str(item.charA) || str(item.a) || str(item.source) || str(item.factionA);
-  const b = str(item.to) || str(item.charB) || str(item.b) || str(item.target) || str(item.factionB);
-  if (a && b) return a + ' — ' + b;
-  const text = str(item.text) || str(item.desc) || str(item.description) || str(item.note);
-  if (text) return text.length > 24 ? text.slice(0, 24) + '…' : text;
+  const a = firstOf(item, ['from', 'charA', 'a', 'source', 'factionA', 'patron', '座主']);
+  const b = firstOf(item, ['to', 'charB', 'b', 'target', 'factionB', 'client', '门生']);
+  if (a && b) return (nameOfId(sc, a) || a) + ' — ' + (nameOfId(sc, b) || b);
+  const text = firstOf(item, ['text', 'desc', 'description', 'note', 'content', 'event', 'region']);
+  if (text) return clip(text);
   return str(item.id) || '第' + (index + 1) + '项';
 }
 
@@ -226,22 +236,43 @@ export function entityTitle(topKey, item, index = 0) {
 export const EVENT_KINDS = Object.freeze([['historical', '史实'], ['random', '随机'], ['conditional', '条件'], ['story', '剧情'], ['chain', '事件链']]);
 const EVENT_KIND_NAME = new Map(EVENT_KINDS);
 
-export function entitySub(topKey, item) {
+// 名录上名字旁的一行小字：谁家的、哪一类、轻重如何。英文代号照位置称中文，称不出的不写；没什么可说的返回 ''
+const count = (v) => (Array.isArray(v) ? v.length : 0);
+const signed = (v) => (typeof v === 'number' && Number.isFinite(v) ? (v > 0 ? '+' + v : String(v)) : '');
+const between = (x, w) => [w('type'), signed(x.value)];
+const SUBS = {
+  characters: (x) => [str(x.officialTitle) || str(x.title), str(x.faction)],
+  factions: (x, w) => [w('type'), str(x.leader)],
+  parties: (x) => [str(x.faction), str(x.leader)],
+  classes: (x) => [str(x.faction), typeof x.satisfaction === 'number' ? '满意 ' + x.satisfaction : ''],
+  families: (x, w) => [w('tier'), str(x.ancestralSeat)],
+  items: (x, w) => [w('type'), str(x.owner)],
+  relations: between, factionRelations: between, presetRelations: between,
+  initialEnYuan: (x, w) => [w('type'), str(x['事由']) || str(x.reason)],
+  initialPatronNetwork: (x, w) => [str(x['关系类型']) || w('type')],
+  events: (x, w) => [EVENT_KIND_NAME.get(str(x.type) || str(x.category)) || w('type') || w('category'), w('importance')],
+  rigidHistoryEvents: (x, w) => [typeof x.triggerTurn === 'number' ? '第 ' + x.triggerTurn + ' 回合' : '', w('importance')],
+  timeline: (x, w) => [str(x.date) || (str(x.year) ? str(x.year) + ' 年' : ''), w('category')],
+  variables: (x) => [x.value != null ? '当前 ' + str(x.value) : x.initial != null ? '初值 ' + str(x.initial) : ''],
+  openingLetters: (x, w) => [str(x.from) && str(x.to) ? str(x.from) + ' 致 ' + str(x.to) : '', w('letterType')],
+  memorials: (x, w) => [str(x.from), w('category') || w('subtype') || w('type')],
+  openingRumors: (x, w) => [w('type'), x.credibility != null && w('credibility') ? '可信' + w('credibility') : ''],
+  openingAudiences: (x) => [str(x.fromFaction), x.isEnvoy === true ? '来使' : ''],
+  currentIssues: (x, w) => [w('category'), w('severity')],
+  externalForces: (x) => [str(x.ruler)],
+  officeTree: (x) => [str(x.faction), count(x.positions) ? count(x.positions) + ' 职' : '', count(x.subs) ? '下辖 ' + count(x.subs) + ' 署' : ''],
+  culturalWorks: (x, w) => [str(x.author), w('type')],
+  histAnchors: (x) => [str(x.histDate)],
+  imperialEdicts: (x) => [str(x.condition)],
+  cities: (x, w) => [str(x.faction), w('type')]
+};
+const troop = (x) => { const n = Number(x.soldiers); return [str(x.faction), str(x.garrison) || str(x.location), Number.isFinite(n) && n > 0 ? n + ' 人' : '']; };
+SUBS.initialTroops = SUBS.armies = troop;
+export function entitySub(topKey, item, sc = null) {
   if (!item || typeof item !== 'object') return '';
-  if (topKey === 'characters') return [str(item.officialTitle) || str(item.title), str(item.faction)].filter(Boolean).join(' · ');
-  if (topKey === 'factions') return [str(item.type), str(item.leader)].filter(Boolean).join(' · ');
-  if (topKey === 'events' || topKey === 'rigidHistoryEvents') {
-    const kind = str(item.type) || str(item.category);
-    return [EVENT_KIND_NAME.get(kind) || kind, str(item.importance)].filter(Boolean).join(' · ');
-  }
-  if (topKey === 'variables') return item.value != null ? '当前 ' + str(item.value) : (item.initial != null ? '初值 ' + str(item.initial) : '');
-  if (topKey === 'relations' || topKey === 'factionRelations') return str(item.type) || str(item.relation);
-  if (topKey === 'timeline' || topKey === 'goals') return str(item.date) || str(item.category);
-  if (topKey === 'initialTroops' || topKey === 'armies') {
-    const n = Number(item.soldiers);
-    return [str(item.faction), str(item.garrison) || str(item.location), Number.isFinite(n) && n > 0 ? n + ' 人' : ''].filter(Boolean).join(' · ');
-  }
-  return str(item.type) || str(item.category) || str(item.kind);
+  const w = (k) => { const v = str(item[k]); return v ? valueName(sc, [topKey, 0, k], v) || (isHan(v) ? v : '') : ''; };
+  const parts = own(SUBS, topKey) ? SUBS[topKey](item, w) : [w('type') || w('category') || w('kind')];
+  return parts.map((s) => (looksLikeId(s) ? nameOfId(sc, s) : s)).filter(Boolean).join(' · ');
 }
 
 // 一大块（整块超过铺开的字数）怎么铺：成列的条目各开一目（同人物库一样有名录可寻、可添），其余字段逐项铺开、
@@ -393,7 +424,7 @@ export function pathLabel(sc, path) {
     const s = segs[i];
     node = node != null && typeof node === 'object' ? node[s] : undefined;
     if (typeof s === 'number') {
-      out += node && typeof node === 'object' && !Array.isArray(node) ? '「' + entityTitle(top, node, s) + '」' : ' · 第' + (s + 1) + '项';
+      out += node && typeof node === 'object' && !Array.isArray(node) ? '「' + entityTitle(top, node, s, sc) + '」' : ' · 第' + (s + 1) + '项';
       continue;
     }
     if ((s === 'divisions' || s === 'children') && Array.isArray(node) && top === 'adminHierarchy') continue;

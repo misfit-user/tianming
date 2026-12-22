@@ -12,7 +12,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { pathToFileURL } = require('url');
+const { copyModules } = require('./lib/workshop-fake-dom.js');
 
 const WEB = path.resolve(__dirname, '..');
 let passed = 0;
@@ -41,14 +41,7 @@ const BASE = {
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-ws-guoshi-'));
   try {
-    fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
-    const files = ['path', 'labels', 'catalog', 'doc', 'dialect', 'align', 'folio'].map((f) => 'ui/workshop/model/' + f + '.js')
-      .concat(['ui/adapter/workshop-fields.js', 'ui/adapter/workshop-agent.js', 'ui/adapter/workshop-atlas.js', 'ui/workshop/agent/mapwork.js', 'ui/workshop/agent/commit.js']);
-    for (const rel of files) {
-      fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
-      fs.copyFileSync(path.join(WEB, rel), path.join(dir, rel));
-    }
-    const load = (rel) => import(pathToFileURL(path.join(dir, rel)).href);
+    const load = copyModules(dir, ['ui/workshop/model/doc.js', 'ui/workshop/model/dialect.js', 'ui/workshop/model/folio.js', 'ui/workshop/model/align.js', 'ui/adapter/workshop-agent.js', 'ui/workshop/agent/commit.js', 'ui/workshop/agent/mapwork.js']);
     const agent = await load('ui/adapter/workshop-agent.js');
     const { verdictOf, planCommit, mergeEffects, effectRows, landEffects } = await load('ui/workshop/agent/commit.js');
     const { createDoc } = await load('ui/workshop/model/doc.js');

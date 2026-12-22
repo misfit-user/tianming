@@ -12,7 +12,7 @@ const os = require('os');
 const path = require('path');
 const vm = require('vm');
 const acorn = require('acorn');
-const { pathToFileURL } = require('url');
+const { copyModules } = require('./lib/workshop-fake-dom.js');
 
 const WEB = path.resolve(__dirname, '..');
 let passed = 0;
@@ -42,14 +42,7 @@ function runtimeEra(eraNames) {
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-ws-idea-'));
   try {
-    fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
-    const files = ['path', 'labels', 'catalog', 'doc', 'glance', 'idea'].map((f) => 'ui/workshop/model/' + f + '.js')
-      .concat(['ui/adapter/workshop-fields.js', 'ui/adapter/workshop.js']);
-    for (const rel of files) {
-      fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
-      fs.copyFileSync(path.join(WEB, rel), path.join(dir, rel));
-    }
-    const load = (rel) => import(pathToFileURL(path.join(dir, rel)).href);
+    const load = copyModules(dir, ['ui/workshop/model/idea.js', 'ui/workshop/model/glance.js', 'ui/adapter/workshop.js']);
     const I = await load('ui/workshop/model/idea.js');
     const G = await load('ui/workshop/model/glance.js');
     const { blankScenario } = await load('ui/adapter/workshop.js');

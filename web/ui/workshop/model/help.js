@@ -2,8 +2,10 @@
 // 来源按此先后，查不到的不编（留白）：
 //  ① 内核的人物字段规格（经 adapter/workshop-schema.js 交来：提示、选项、取值范围）；
 //  ② 下面几张表：只记查实过运行时怎么读的，各条注了出处，改动时照出处复核；
-//  ③ 顶层键的「中文名 · 用途」与运行时规格（catalog.topNote）。
+//  ③ 顶层键的用途（words.js TOPS，经 catalog.topNote）；
+//  ④ 别处写英文代号的几处，有哪几种可选照 codes.js。
 import { topNote, valueLabel, EVENT_KINDS } from './catalog.js';
+import { choicesAt, isHan } from './naming.js';
 import { PLAYER_ROLES } from './glance.js';
 
 // 某列一条的字段归哪一类（events 分了五类的，events.historical.2.type 也认）
@@ -21,6 +23,7 @@ export function slotOf(segs) {
   if (top === 'officeTree') return officeSlot(segs, 0);
   if (top === 'adminHierarchy') return divisionSlot(segs);
   if (top === 'factions' && typeof segs[1] === 'number' && segs[2] === 'officeTree' && n > 3) return officeSlot(segs, 2);
+  if (top === 'officeRegistryByFaction' && n > 2) return officeSlot(segs, 1);
   if (n === 2 && BLOCK[top]) return { kind: BLOCK[top], key };
   const kind = ENTRY[top];
   if (!kind) return null;
@@ -138,33 +141,12 @@ const NOTES = Object.freeze({
   })
 });
 
-// 有定数的：运行时认得的几种（值, 名）
+// 有定数的：运行时认得的几种（值, 名）。职位、区划与别处的几种在 codes.js
 const OPTIONS = Object.freeze({
   event: Object.freeze({ type: EVENT_KINDS }),
   // tm-utils.js 的 unitDays：日 1、周 7、月 30、季 90、年 365
   gameSettings: Object.freeze({ turnUnit: Object.freeze([['日', '日'], ['周', '周'], ['月', '月'], ['季', '季'], ['年', '年']]) }),
-  playerInfo: Object.freeze({ playerRole: Object.freeze(PLAYER_ROLES.filter(([k]) => k)) }),
-  officePos: Object.freeze({
-    // 权力图的叫法（tm-office-powermap.js AUTH_LABEL）
-    authority: Object.freeze([['decision', '决策'], ['execution', '执行'], ['advisory', '咨询'], ['supervision', '纠察']]),
-    // 旧工坊官制表单的几种
-    succession: Object.freeze([['appointment', '任命'], ['hereditary', '世袭'], ['examination', '科举'], ['military', '军功'], ['recommendation', '举荐']]),
-    // 推演只分地方（region）、部司（ministry）两类起作用；军旅、内廷照记
-    bindingHint: Object.freeze([['region', '地方'], ['ministry', '部司'], ['military', '军旅'], ['imperial', '内廷']]),
-    occupancyStatus: Object.freeze([['occupied', '有人在任'], ['unrecorded', '在岗而姓名未详'], ['vacant', '空缺']]),
-    salaryKind: Object.freeze([['money', '钱'], ['grain', '粮'], ['cloth', '布帛']]),
-    fiscalFunding: Object.freeze([['central', '中央'], ['local', '地方'], ['internal', '内帑']])
-  }),
-  officePrivate: Object.freeze({ illicitRisk: Object.freeze([['low', '低'], ['medium', '中'], ['high', '高']]) }),
-  division: Object.freeze({
-    // 推演舆图称这一级的叫法（phase8-formal-map.js cleanDisplayValue）
-    level: Object.freeze(['province', 'prefecture', 'county'].map((v) => Object.freeze([v, valueLabel(v)]))),
-    // 方志称这一处的叫法（phase8-formal-map.js regionLevel 的 TYPE_CN；其中 province 是没写类型时拿级别垫的，归级别）；
-    // 卷里写的别的类型照原值留着
-    regionType: Object.freeze([['normal', '直辖政区'], ['jimi', '羁縻之地'], ['tusi', '土司辖地'], ['fanbang', '藩属之邦'], ['fanguo', '藩国'],
-      ['imperial_clan', '宗藩封地'], ['military', '军镇'], ['capital', '京畿']])
-  }),
-  officeBinding: Object.freeze({ role: Object.freeze([['none', '不经手'], ['custodian', '收掌'], ['disburser', '承办支给'], ['oversight', '监临核议']]) })
+  playerInfo: Object.freeze({ playerRole: Object.freeze(PLAYER_ROLES.filter(([k]) => k)) })
 });
 // 原卷里的别写：官方卷写「君主」，与 emperor 同义（总览也这么认）
 // 职类的别写：推演把 local、province 与 region 一样算地方，dept、central 与 ministry 一样算部司（_officeApplyBindingHint）
@@ -191,24 +173,25 @@ function kernelEntry(kernel, key) {
 
 // 一个字段的说明、选项与范围。kernel：内核的人物字段规格（adapter/workshop-schema.js characterFields()）
 export function fieldHelp(segs, { kernel = [] } = {}) {
-  const slot = slotOf(segs);
-  if (!slot) return EMPTY;
+  const slot = slotOf(segs), listed = choicesAt(segs);
+  if (!slot) return listed ? Object.freeze(Object.assign({}, EMPTY, { options: listed })) : EMPTY;
   const { kind, key } = slot;
   if (kind === 'top') {
     const note = topNote(key);
-    return note ? Object.freeze(Object.assign({}, EMPTY, { note })) : EMPTY;
+    return note || listed ? Object.freeze(Object.assign({}, EMPTY, { note, options: listed })) : EMPTY;
   }
   const k = kind === 'character' ? kernelEntry(kernel, key) : null;
   const note = [NOTES[kind] && NOTES[kind][key], k && k.hint].filter(Boolean).join('；');
-  const options = (OPTIONS[kind] && OPTIONS[kind][key]) || (k && k.options && k.options.length ? k.options : null);
+  const options = (OPTIONS[kind] && OPTIONS[kind][key]) || (k && k.options && k.options.length ? k.options : null) || listed;
   const range = (RANGES[kind] && RANGES[kind][key]) || (k && (k.min != null || k.max != null) ? [k.min, k.max] : null);
   const alias = (ALIAS[kind] && ALIAS[kind][key]) || null;
   if (!note && !options && !range) return EMPTY;
   return Object.freeze({ note, options, min: range ? range[0] : null, max: range ? range[1] : null, alias });
 }
 
-// 下拉里眼下这个值怎么称：在选项里的给名；别写的照它同义的那一项称；常见的英文值给中文；都不是的原样，注「原值」
-export function choiceLabel(help, v) {
+// 下拉里眼下这个值怎么称：在选项里的给名；别写的照它同义的那一项称；英文代号给中文（name：照位置查得的名，naming.valueName）；
+// 本就写着中文的照写；都不是的原样，注「原值」
+export function choiceLabel(help, v, name = '') {
   const s = v == null ? '' : String(v);
   if (!s) return '（未填）';
   const hit = help.options && help.options.find(([x]) => x === s);
@@ -216,8 +199,8 @@ export function choiceLabel(help, v) {
   const to = help.alias && help.alias[s];
   const same = to && help.options && help.options.find(([x]) => x === to);
   if (same) return same[1] + '（原写「' + s + '」）';
-  const zh = valueLabel(s);
-  return zh ? zh + '（原写「' + s + '」）' : s + '（原值）';
+  const zh = name || valueLabel(s);
+  return zh ? zh + '（原写「' + s + '」）' : isHan(s) ? s : s + '（原值）';
 }
 
 // 范围的人话：0–100、1 起、至多 18

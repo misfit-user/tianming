@@ -139,6 +139,7 @@
 .ws-dhead { flex: none; display: flex; align-items: baseline; gap: .75rem; padding: .875rem 1.75rem .625rem; border-bottom: 1px solid var(--ws-line); }
 .ws-dhead > h3 { margin: 0; min-width: 0; font: 400 var(--fs-6)/1.15 var(--f-title); letter-spacing: .14em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ws-dhead > code { flex: none; font: var(--fs-1) var(--ws-mono); color: var(--ink-faint); }
+.ws-dhead > .ws-dsub { min-width: 0; font-size: var(--fs-2); color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ws-dhead > .ws-spacer { min-width: .5rem; }
 .ws-dbody { flex: 1; min-height: 0; padding: .5rem 1.75rem 2.5rem; }
 .ws-empty { display: flex; flex-direction: column; align-items: center; gap: .875rem; padding: min(7rem, 14vh) 2rem 0; text-align: center; color: var(--ink-faint); }
@@ -247,6 +248,9 @@ textarea.ws-in.long { min-height: 6rem; max-height: 60vh; padding: .375rem .625r
 textarea.ws-in.long:focus { box-shadow: inset 0 0 0 1px rgba(163, 40, 27, .5); }
 .ws-hint { margin: .125rem 0 0; font-size: var(--fs-1); color: var(--ink-faint); }
 .ws-hint.bad { color: var(--verm); }
+/* 文本框里写的是代号或编号：旁边注上它叫什么 */
+.ws-inline { display: flex; align-items: baseline; gap: .5rem; }
+.ws-named { flex: none; max-width: 60%; font-size: var(--fs-2); color: var(--shiqing); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ws-ro { padding: .1875rem .25rem; font-size: var(--fs-2); color: var(--ink-faint); }
 
 /* 是否：两格的签，选中的朱 */

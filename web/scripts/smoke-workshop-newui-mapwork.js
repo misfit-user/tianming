@@ -11,7 +11,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { pathToFileURL } = require('url');
+const { copyModules } = require('./lib/workshop-fake-dom.js');
 
 const WEB = path.resolve(__dirname, '..');
 let passed = 0;
@@ -32,13 +32,7 @@ const clone = (v) => JSON.parse(J(v));
   globalThis.TM.AuthoringExtensions.registerAtlas(M);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-ws-mapwork-'));
   try {
-    fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
-    for (const rel of ['path', 'labels', 'catalog', 'align', 'folio'].map((f) => 'ui/workshop/model/' + f + '.js')
-      .concat(['ui/adapter/workshop-fields.js', 'ui/adapter/workshop-agent.js', 'ui/adapter/workshop-atlas.js', 'ui/workshop/agent/mapwork.js', 'ui/workshop/agent/commit.js'])) {
-      fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
-      fs.copyFileSync(path.join(WEB, rel), path.join(dir, rel));
-    }
-    const load = (rel) => import(pathToFileURL(path.join(dir, rel)).href);
+    const load = copyModules(dir, ['ui/workshop/model/align.js', 'ui/workshop/model/folio.js', 'ui/adapter/workshop-agent.js', 'ui/workshop/agent/mapwork.js', 'ui/workshop/agent/commit.js']);
     const agent = await load('ui/adapter/workshop-agent.js');
     const { diff, sameValue } = await load('ui/workshop/model/align.js');
     const { layOut, groupsOf, labelOf } = await load('ui/workshop/agent/mapwork.js');

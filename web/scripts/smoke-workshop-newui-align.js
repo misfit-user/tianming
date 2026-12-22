@@ -11,7 +11,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { pathToFileURL } = require('url');
+const { copyModules } = require('./lib/workshop-fake-dom.js');
 
 const WEB = path.resolve(__dirname, '..');
 let passed = 0;
@@ -30,13 +30,7 @@ const names = (list) => list.map((x) => x.name);
   const oldLedger = require(path.join(WEB, 'editor-authoring-agent-ledger.js'));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-ws-align-'));
   try {
-    fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
-    for (const rel of ['path', 'labels', 'catalog', 'align', 'folio'].map((f) => 'ui/workshop/model/' + f + '.js')
-      .concat(['ui/adapter/workshop-fields.js', 'ui/adapter/workshop-agent.js', 'ui/adapter/workshop-atlas.js', 'ui/workshop/agent/mapwork.js', 'ui/workshop/agent/commit.js'])) {
-      fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
-      fs.copyFileSync(path.join(WEB, rel), path.join(dir, rel));
-    }
-    const load = (rel) => import(pathToFileURL(path.join(dir, rel)).href);
+    const load = copyModules(dir, ['ui/workshop/model/align.js', 'ui/workshop/model/folio.js', 'ui/workshop/agent/commit.js', 'ui/workshop/agent/mapwork.js']);
     const { diff, merge, invert, sameValue } = await load('ui/workshop/model/align.js');
     const { groupDiffs } = await load('ui/workshop/model/folio.js');
     const { planCommit, ledgerEntry, planRevert } = await load('ui/workshop/agent/commit.js');

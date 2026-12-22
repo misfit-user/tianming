@@ -4,7 +4,7 @@
 //   党魁凭名找人（tm-endturn-helpers.js、tm-three-systems-ext.js），部队、城池、党派的所属势力凭名找势力（tm-data-access.js 等）；
 //   人物关系的 from / to 只认名（tm-patches-start.js _dispatchScenarioRelations：哪一头名录里没有，哪一头开局时就落空）。
 // strict 的这几处认不出要标；其余（党派、家族、师承、父母、事件牵涉的人与势力……）多是史料原文或只作记述，给名录可选，认不出也不标。
-import { entityTitle } from './catalog.js';
+import { entityTitle, entitySub } from './catalog.js';
 import { get } from './path.js';
 
 const arr = (v) => (Array.isArray(v) ? v : []);
@@ -57,17 +57,14 @@ export function linkOf(segs) {
 }
 
 // 一张名录：{ index, id, name, sub }（sub：人物的头衔与所属势力、势力的类型与首领……选的时候认人用）
+const ROSTER_TOP = Object.freeze({ person: 'characters', faction: 'factions', party: 'parties', family: 'families' });
 export function rosterOf(sc, kind) {
   const rows = kind === 'person' ? sc && sc.characters : kind === 'faction' ? sc && sc.factions : kind === 'party' ? sc && sc.parties : kind === 'family' ? sc && sc.families : null;
   return arr(rows).map((it, index) => {
     if (!isPlain(it)) return null;
     const name = text(it.name);
     if (!name && !text(it.id)) return null;
-    const sub = kind === 'person' ? [text(it.officialTitle) || text(it.title), text(it.faction)]
-      : kind === 'faction' ? [text(it.type), text(it.leader)]
-        : kind === 'party' ? [text(it.faction), text(it.leader)]
-          : [text(it.tier), text(it.currentHead)];
-    return { index, id: text(it.id), name: name || entityTitle('', it, index), sub: sub.filter(Boolean).join(' · '), dead: kind === 'person' && it.alive === false };
+    return { index, id: text(it.id), name: name || entityTitle('', it, index), sub: entitySub(ROSTER_TOP[kind], it, sc), dead: kind === 'person' && it.alive === false };
   }).filter(Boolean);
 }
 

@@ -2,6 +2,7 @@
 // 新界面剧本工坊几支冒烟共用：一份只够工坊的界面（国师席、舆图章）开起来的假文档；把一个 ES 模块连同它一路 import 的文件找出来。
 const fs = require('fs');
 const path = require('path');
+const { pathToFileURL } = require('url');
 
 const WEB = path.resolve(__dirname, '..', '..');
 
@@ -84,4 +85,14 @@ function importClosure(entry) {
   return [...seen];
 }
 
-module.exports = { installFakeDom, importClosure };
+// 工坊是 ES 模块，仓里没有 type:module：把几处入口连同它们一路引用的文件拷进临时目录，返回 load(rel)。目录用完自己删
+function copyModules(dir, entries) {
+  fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
+  for (const rel of new Set(entries.flatMap(importClosure))) {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.copyFileSync(path.join(WEB, rel), path.join(dir, rel));
+  }
+  return (rel) => import(pathToFileURL(path.join(dir, rel)).href);
+}
+
+module.exports = { installFakeDom, importClosure, copyModules };

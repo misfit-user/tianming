@@ -1,7 +1,7 @@
 // 剧本工坊 · 一章：章头、章内目（这一章的顶层键），以及当前一项的编辑处。
 // 编辑处按值的形分派：成列的条目走名录与详情，区划走树，长文走笺，配置走账册，太大的给摘要与原文。
 import { h } from '../../core/dom.js';
-import { chapterById, chapterKeys, topTitle, topNote, contextOf, entityNoun, surfaceOf, blankValue, shapeOf, pathLabel, isMetaKey, META_TITLE, fieldLabel, bigLayout } from '../model/catalog.js';
+import { chapterById, chapterKeys, topTitle, topNote, contextOf, entityNoun, blankValue, shapeOf, pathLabel, isMetaKey, META_TITLE, labelAt, bigLayout } from '../model/catalog.js';
 import { blankMap } from '../atlas/sketch.js';
 import { describe, variableKindLabel } from '../model/dialect.js';
 import { FIELD_SURFACES } from '../../adapter/workshop-fields.js';
@@ -54,7 +54,7 @@ export function chapterView(ctx, chapterId) {
       '运行所需', h('i', h('u', { style: { width: Math.round((fill.have / fill.total) * 100) + '%' } })), cnt(fill.have) + ' / ' + cnt(fill.total)) : null);
 
   const tabs = h('nav.ws-tabs', { role: 'tablist' });
-  const tab = (k, label, n, extra = '') => h('button.ws-tab' + extra + (k === key ? '.on' : ''), { type: 'button', role: 'tab', title: k.startsWith('#') ? null : (topNote(k) ? topNote(k) + '（' + k + '）' : k), onclick: () => go(k) },
+  const tab = (k, label, n, extra = '') => h('button.ws-tab' + extra + (k === key ? '.on' : ''), { type: 'button', role: 'tab', title: k.startsWith('#') ? null : topNote(k) || null, onclick: () => go(k) },
     extra === '.miss' ? h('span', label) : label, n != null ? h('small', cnt(n)) : null);
   if (brief.length) tabs.append(tab(BRIEF, '要目', brief.length));
   for (const k of own) tabs.append(tab(k, topTitle(k), countOf(sc, k)));
@@ -94,11 +94,10 @@ function missingPane(ctx, chapterId, keys) {
   const sc = ctx.doc.scenario;
   const atlasStart = (k) => k === 'map' && ctx.atlas && !(isPlain(sc.mapData) && Array.isArray(sc.mapData.regions));
   const rows = keys.map((k) => {
-    const s = surfaceOf(k);
     const atlas = atlasStart(k);
     const value = atlas ? blankMap() : blankValue(k);
     return h('div.ws-f', h('label', topTitle(k), h('code', k)),
-      h('div.ws-v', h('p.ws-hint', { style: { margin: '.25rem 0 0', fontSize: 'var(--fs-2)', lineHeight: 1.8 } }, topNote(k) || '这份剧本没有这一项。', s && s.panel ? '（运行时：' + s.panel + '）' : '',
+      h('div.ws-v', h('p.ws-hint', { style: { margin: '.25rem 0 0', fontSize: 'var(--fs-2)', lineHeight: 1.8 } }, topNote(k) || '这份剧本没有这一项。',
         atlas ? '补上就摊开舆图：在图上铺起始图，或一块一块绘地。' : '')),
       // 先记下要开的页，再写稿：写稿当即重画这一章
       h('button.ws-pb.zhu', { type: 'button', style: { alignSelf: 'center' }, onclick: () => { ctx.ui.key.set(chapterId, isBrief(k, value) ? BRIEF : k); ctx.doc.set([k], value, atlas ? '铺开舆图' : '补上「' + topTitle(k) + '」'); } }, atlas ? '铺开舆图' : '补上'));
@@ -149,14 +148,14 @@ export function keyPane(ctx, key) {
     const lay = sizeOf(v) > BIG_CHARS ? bigLayout(v) : { mode: 'rows', parts: [] };
     // 太大的一块（兵事的部队动辄几百支）：成列的条目各开一目，同人物库一样有名录；其余字段归「其余」逐项铺开
     if (lay.mode === 'parts') {
-      const named = (k) => { const l = fieldLabel(k, base.context); return l && l !== k ? l : ''; };
+      const named = (k) => labelAt(sc, [key, k], base.context);
       const parts = lay.parts.slice().sort((a, b) => v[b].length - v[a].length);   // 条目最多的那一目是这块的正文：排头，开卷先见
       return partsPane(base, key, v, parts, { labelOf: (k) => named(k) || k, nounOf: (k) => named(k) || '条目', topOf: (k) => k });
     }
     if (lay.mode === 'raw') {
       const kb = Math.round(sizeOf(v) / 1024);
       const wrap = h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key } }, keyNote(key),
-        h('div.ws-big', h('b', '字段'), h('span', cnt(Object.keys(v).length) + ' 个：' + Object.keys(v).slice(0, 12).join('、') + (Object.keys(v).length > 12 ? '……' : '')),
+        h('div.ws-big', h('b', '字段'), h('span', cnt(Object.keys(v).length) + ' 个：' + Object.keys(v).slice(0, 12).map((k) => labelAt(sc, [key, k], base.context) || k).join('、') + (Object.keys(v).length > 12 ? '……' : '')),
           h('b', '大小'), h('span', '约 ' + cnt(kb) + ' KB')),
         h('div', { dataset: { slot: 'raw' } }, h('button.ws-pb', { type: 'button', onclick: (e) => e.target.closest('[data-slot]').replaceChildren(rawEditor(base, [key], v, { readonly: kb > 1024 })) }, kb > 1024 ? '看原文（只读）' : '看或改原文')));
       return { el: wrap };

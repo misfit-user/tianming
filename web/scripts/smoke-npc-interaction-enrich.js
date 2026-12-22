@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // smoke-npc-interaction-enrich.js
 // 批辛·「NPC 交互活动丰富」五刀契约 smoke。
-// 手法:tm-relations.js 整体 vm 实跑(新型 effect/effectActor)·apply/tuzhi/memorials 真源切片包函数实跑·
+// 手法:tm-relations.js 整体 vm 实跑(新型 effect/effectActor)·多人雅集走正式 SC1 写回·tuzhi/memorials 真源切片包函数实跑·
 //       ai.js/apply.js prompt 与散点登记走源码契约正则——把「新型登记散点」变成受检契约。
 'use strict';
 const fs = require('fs');
@@ -110,37 +110,42 @@ ok(missDt.length === 0, '契约:每型均在 _DT_BEHAVIOR_CN 有词条·缺=' + 
   ok(!!W0.NPC_INTERACTION_TYPES[t], '新型已注册 NPC_INTERACTION_TYPES:' + t);
 });
 
-// ════════ ④ 多人雅集：involvedOthers 真源切片实跑（建边封顶6/死者跳过/玩家跳过）════════
-(function () {
-  var s = applySrc.indexOf('// 涉及第三方——记入他们的记忆·并与 actor');
-  var e = applySrc.indexOf('NPC 对玩家行为的分发', s);
-  ok(s >= 0 && e > s, '能定位 involvedOthers 轻边切片');
-  var block = applySrc.slice(s, e);
-  var ctx = { Math: Math, Array: Array, String: String };
-  vm.createContext(ctx);
-  vm.runInContext('function tieBuild(it,_pName,typeInfo,env){var NpcMemorySystem=env.NpcMemorySystem,AffinityMap=env.AffinityMap,findCharByName=env.findCharByName;\n' + block + '\n}', ctx, { filename: 'tieBuild.js' });
-  ok(typeof ctx.tieBuild === 'function', 'tieBuild(真切片) 装载');
-  // env：spy AffinityMap + 名册（含死者与玩家）
-  function mkTieEnv(chars) {
-    var adds = [];
-    return { adds: adds, NpcMemorySystem: { remember: function () {} },
-      AffinityMap: { add: function (a, b, d, r) { adds.push({ a: a, b: b, d: d, r: r }); } },
-      findCharByName: function (n) { return chars.find(function (c) { return c.name === n; }) || null; } };
+// ════════ ④ 多人雅集：正式 SC1 写回并读取实际亲疏账 ════════
+async function checkWitnessTies() {
+  const { fixture } = require('./lib-npc-action-fixture');
+  const c = fixture();
+  const actor = c.actor('actor', '东道主'), target = c.actor('target', '客人');
+  const dead = c.actor('dead', '亡者', { alive: false });
+  const player = c.actor('player', '今主');
+  const witnesses = Array.from({ length: 8 }, (_, i) => c.actor('w' + i, '见证人' + i));
+  c.actor('d1', '同名旁人');
+  c.actor('d2', '同名旁人');
+  c.GM.playerCharacterId = player.id;
+  c.P.playerInfo.characterName = witnesses[0].name; // 旧档的开局名并非当前视角
+  c.initDataListeners = () => {};
+  ['tm-indices.js', 'tm-ai-apply-deaths.js', 'tm-endturn-apply.js', 'tm-endturn-apply-stages.js'].forEach(c.load);
+  c.buildIndices();
+
+  const names = witnesses.map(w => w.name);
+  const interaction = {
+    actor: actor.name, actorId: actor.id, target: target.name, targetId: target.id,
+    type: 'frame_up', description: '席间对质', publicKnown: true,
+    involvedOthers: [dead.name, actor.name, player.name, '同名旁人', names[0], ...names]
+  };
+  await c.TM.Endturn.AI.apply.writeBack({
+    results: { sc1: { npc_interactions: [interaction] } }, record: {}, prompt: { sc: '' },
+    input: {}, meta: { timing: {} }, apply: { applied: {} }
+  });
+
+  const ties = c.AffinityMap.getRelations(actor.name);
+  ok(ties.length === 6, '建边封顶 6·实=' + ties.length);
+  for (const name of names.slice(0, 6)) {
+    ok(c.AffinityMap.get(actor.name, name) === 2, name + ' 仅与行动人结一条 +2 轻边');
   }
-  // 8 位与会者(含 1 死 + 玩家)·活着非玩家非actor者取前6
-  var chars = [{ name: '主' }];
-  var involved = [];
-  for (var i = 1; i <= 8; i++) { var nm = 'k' + i; chars.push({ name: nm, alive: i === 3 ? false : true }); involved.push(nm); }
-  involved.push('王'); chars.push({ name: '王' });   // 玩家名=王
-  var env = mkTieEnv(chars);
-  ctx.tieBuild({ actor: '主', target: '乙', involvedOthers: involved.concat(['主']), publicKnown: true }, '王', '宴集', env);
-  ok(env.adds.length === 6, '建边封顶 6·实=' + env.adds.length);
-  ok(env.adds.every(function (x) { return x.d === 2; }), '每条轻边 +2');
-  ok(env.adds.every(function (x) { return x.a === '主'; }), '都以 actor(主) 为一端');
-  ok(!env.adds.some(function (x) { return x.b === 'k3'; }), '死者 k3 不建边');
-  ok(!env.adds.some(function (x) { return x.b === '王'; }), '玩家王 不建边');
-  ok(!env.adds.some(function (x) { return x.b === '主'; }), 'actor 不自建边');
-})();
+  for (const name of [dead.name, actor.name, player.name, '同名旁人', ...names.slice(6)]) {
+    ok(c.AffinityMap.get(actor.name, name) === 0, name + ' 不应建边');
+  }
+}
 
 // ════════ ⑥ 乞休批红接线：真源切片实跑（准→_retired+饯行忆·留→挽留忆+忠诚+3）════════
 (function () {
@@ -218,5 +223,10 @@ ok(missDt.length === 0, '契约:每型均在 _DT_BEHAVIOR_CN 有词条·缺=' + 
 // ════════ ⑧ sc1b prompt 注入段：囚者至交 / 关系网 cue / 前瞻 / 预算截断 / 路由提示 ════════
 // 路由提示行含中文·tp1b 块统一 \u 转义风格·故按 ASCII 型名锚点断言(转义无关)
 
-console.log('[smoke-npc-interaction-enrich] ' + pass + ' passed / ' + fail + ' failed');
-process.exit(fail ? 1 : 0);
+checkWitnessTies().then(() => {
+  console.log('[smoke-npc-interaction-enrich] ' + pass + ' passed / ' + fail + ' failed');
+  process.exitCode = fail ? 1 : 0;
+}).catch(err => {
+  console.error(err.stack || err);
+  process.exitCode = 1;
+});

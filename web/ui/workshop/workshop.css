@@ -250,7 +250,6 @@
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6' fill='none' stroke='%237c6a4f' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 1.25 5 4.75l3.5-3.5'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right .375rem center; background-size: .625rem .375rem; }
 .ws-facet { max-width: 12rem; padding: .125rem 1.375rem .125rem .125rem; border: 0; outline: 0; cursor: pointer; background-color: transparent; font: var(--fs-1) var(--f-kai); letter-spacing: .04em; color: var(--ink-soft); }
 .ws-facet:hover, .ws-facet:focus-visible { color: var(--verm); }
-.ws-main select option { color: var(--ink); background: #f3ead6; }
 
 /* 题头：像、名与印、要紧的几样，右端几枚钮；底下一排章节 */
 .ws-detail { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
@@ -308,7 +307,6 @@
 /* ---------- 一项一格：半栏的并排，长的整行，套着的自成一块 ---------- */
 /* 栏与栏之间一道界行：画在每一格的左缘外头，头一栏的落在框外、裁掉 */
 .ws-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(22rem, 100%), 1fr)); column-gap: 2.25rem; align-items: stretch; clip-path: inset(-100vh -100vw -100vh 0); }
-.ws-grid:has(.ws-pick) { position: relative; z-index: 3; }   /* clip-path 使每一格栅自成一层：开着挑选单的这一格要在后面各节之上 */
 .ws-f.cell::after { content: ''; position: absolute; left: -1.125rem; top: 0; bottom: -1px; width: 1px; background: var(--ws-line); }
 .ws-f { position: relative; display: grid; grid-template-columns: var(--ws-label-w) minmax(0, 1fr); gap: .5rem; align-items: start; padding: .25rem 0 .3125rem; border-bottom: 1px solid var(--ws-line); }
 .ws-f.wide, .ws-f.block { grid-column: 1 / -1; }
@@ -361,46 +359,71 @@
 .ws-swatch::-webkit-color-swatch-wrapper { padding: 0; }
 .ws-swatch::-webkit-color-swatch { border: 0; }
 
-/* 有定数的：下拉选 */
-select.ws-in.ws-sel { width: auto; min-width: 7rem; max-width: 100%; padding-right: 1.375rem; cursor: pointer; font: var(--fs-3)/1.5 var(--f-kai); text-overflow: ellipsis; }
 .ws-in.warn { border-bottom-color: var(--verm); }
 /* 关联：像落笔处的一格，点开从名录里挑；认不出的下面一行朱字 */
 .ws-lkw { display: block; }
 .ws-lkw > .ws-hint { display: block; }
-.ws-lk { position: relative; display: inline-block; max-width: 100%; vertical-align: top; }
 .ws-in.ws-link { display: inline-flex; align-items: baseline; gap: .5rem; width: auto; min-width: 7rem; max-width: 100%; padding-right: 1.375rem; cursor: pointer; text-align: left; }
 .ws-link > span, .ws-link > small { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ws-link > span { flex: none; max-width: 100%; }
 .ws-link > small { font-size: var(--fs-1); color: var(--ink-faint); }
 .ws-link > .ws-ph { color: rgba(90, 70, 50, .38); }
-.ws-pick { position: absolute; z-index: 30; left: 0; top: calc(100% + .25rem); width: min(24rem, 80vw); max-height: 20rem; display: flex; flex-direction: column; color: var(--ink);
-  background: var(--paper-grain), linear-gradient(180deg, #f6efdf, #e9ddc0); box-shadow: var(--sh-deep), inset 0 0 0 1px rgba(120, 90, 50, .4); }
-.ws-pick.up { top: auto; bottom: calc(100% + .25rem); }
-.ws-pick > .ws-in { flex: none; width: auto; margin: .5rem .625rem .25rem; border-bottom-color: var(--verm); }
-.ws-pick-list { flex: 1; min-height: 0; overflow: auto; padding: .125rem 0; }
-.ws-pick-row { display: flex; align-items: baseline; gap: .5rem; width: 100%; padding: .3125rem .75rem; border: 0; cursor: pointer; text-align: left; background: none; color: var(--ink); font: var(--fs-3) var(--f-kai); }
-.ws-pick-row > b { flex: none; font-weight: 400; }
+/* ---------- 点开的单子（views/slip.js）：一小片同样的纸，双线版框；墨线是稿本自己的，国师的单子用朱线 ---------- */
+.ws-sl { display: inline-block; max-width: 100%; min-width: 0; vertical-align: top; }
+.ws-pick { --xian: 42, 29, 20; --cap: 22rem; position: fixed; inset: auto; z-index: 40; box-sizing: border-box; display: flex; flex-direction: column; width: max-content; min-width: 7rem; max-width: min(26rem, 80vw); max-height: min(var(--cap), var(--room, 100vh)); margin: 0; padding: .3125rem; overflow: hidden;
+  font: var(--fs-3) var(--f-kai); letter-spacing: .03em; text-align: left; white-space: normal; color: var(--ink); cursor: default;
+  border: .125rem solid rgba(var(--xian), .72); outline: 1px solid rgba(var(--xian), .38); outline-offset: -.3125rem;
+  background: var(--paper-grain), #f1e7cf; box-shadow: 0 .125rem .25rem rgba(60, 35, 15, .24), 0 .625rem 1.5rem rgba(60, 35, 15, .3); animation: ws-drop var(--t-1) var(--ease-out); }
+.ws-pick.zhu { --xian: 163, 40, 27; border-color: rgba(var(--xian), .6); }
+.ws-pick.up { animation-name: ws-rise; }
+@keyframes ws-drop { from { clip-path: inset(-1rem -2rem 100% -2rem); } to { clip-path: inset(-1rem -2rem -2.5rem -2rem); } }
+@keyframes ws-rise { from { clip-path: inset(100% -2rem -2.5rem -2rem); } to { clip-path: inset(-1rem -2rem -2.5rem -2rem); } }
+/* 做一件事：横行，一行一个圈点（开着的填实），名下一句小字 */
+.ws-pick:has(> .ws-menu) { --cap: 40rem; }
+.ws-menu { width: 18.5rem; min-height: 0; overflow: auto; }
+.ws-menu > button { position: relative; display: block; width: 100%; padding: .4375rem .75rem .5rem 1.875rem; border: 0; cursor: pointer; text-align: left; background: none; color: var(--ink); font: inherit; }
+.ws-menu > button + button { border-top: 1px solid rgba(var(--xian), .15); }
+.ws-menu > button::before { content: ''; position: absolute; left: .75rem; top: .9375rem; width: .4375rem; height: .4375rem; border-radius: 50%; box-shadow: inset 0 0 0 .09375rem rgba(var(--xian), .62); }
+.ws-menu > button.on::before { background: var(--verm); box-shadow: none; }
+.ws-menu > button > b { display: block; font-weight: 400; letter-spacing: .08em; }
+.ws-menu > button > small { display: block; font-size: var(--fs-1); line-height: 1.6; color: var(--ink-faint); }
+.ws-menu > button:is(:hover, :focus-visible):not(.off) { background: var(--ws-tint); outline: 0; }
+.ws-menu > button:is(:hover, :focus-visible):not(.off)::before { background: rgba(var(--xian), .62); }
+.ws-menu > button:is(:hover, :focus-visible, .danger):not(.off) > b { color: var(--verm); }
+.ws-menu > button.off { cursor: not-allowed; }
+.ws-menu > button.off > b { color: var(--ink-faint); }
+/* 选一个词：竖签，自右往左，一签一栏；从右往左展开 */
+.ws-pick.rack { min-width: 0; max-width: 90vw; animation-name: ws-unfurl; }
+@keyframes ws-unfurl { from { clip-path: inset(-1rem -2rem -2.5rem 100%); } to { clip-path: inset(-1rem -2rem -2.5rem -2rem); } }
+.ws-lots { display: grid; grid-template-columns: repeat(var(--per), auto); direction: rtl; min-height: 0; overflow: auto; }
+.ws-lot { writing-mode: vertical-rl; direction: ltr; display: flex; align-items: center; min-width: 2.125rem; padding: .5rem .25rem .625rem; border: 0; border-left: 1px solid rgba(var(--xian), .2); cursor: pointer; background: none; color: var(--ink); font: inherit; letter-spacing: .14em; }
+.ws-lot::before { content: ''; flex: none; width: .4375rem; height: .4375rem; margin-bottom: .375rem; border-radius: 50%; box-shadow: inset 0 0 0 .09375rem rgba(var(--xian), .55); }
+.ws-lot > small { margin-top: .375rem; writing-mode: horizontal-tb; font-size: var(--fs-1); letter-spacing: 0; color: var(--ink-faint); }
+.ws-lot:is(:hover, :focus-visible) { background: var(--ws-tint); color: var(--verm); outline: 0; }
+.ws-lot:is(:hover, :focus-visible)::before { background: rgba(var(--xian), .55); }
+.ws-lot.on { color: var(--verm); }
+.ws-lot.on::before { background: var(--verm); box-shadow: none; }
+.ws-lot.own { color: var(--ink-faint); }
+.ws-lot.end { border-left: 0; }   /* 最左一签挨着版框，不再画界行 */
+.ws-lot.low { border-top: 1px solid rgba(var(--xian), .2); }
+/* 名录单：上头寻字，一行一条，脚下照写、清空 */
+.ws-pick.roll { --cap: 24rem; width: 21rem; }
+.ws-pick > .ws-in { flex: none; width: auto; margin: .3125rem .5rem .3125rem; border-bottom-color: rgba(var(--xian), .3); }
+.ws-pick > .ws-in:focus { background: none; border-bottom-color: var(--verm); outline: 0; }
+.ws-pick-list { flex: 1; min-height: 0; overflow: auto; }
+.ws-pick-row { display: flex; align-items: baseline; gap: .5rem; width: 100%; padding: .25rem .625rem .3125rem; border: 0; cursor: pointer; text-align: left; background: none; color: var(--ink); font: inherit; }
+.ws-pick-row + .ws-pick-row { border-top: 1px solid rgba(var(--xian), .1); }
+.ws-pick-row > .ws-dot { flex: none; align-self: center; width: .5rem; height: .5rem; background: var(--c, transparent); }
+.ws-pick-row > b { flex: none; max-width: 70%; font-weight: 400; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ws-pick-row > small { min-width: 0; font-size: var(--fs-1); color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ws-pick-row > small.n { margin-left: auto; }
 .ws-pick-row > em { flex: none; font-style: normal; font-size: var(--fs-1); color: var(--verm-soft); }
 .ws-pick-row > code { flex: none; margin-left: auto; font: var(--fs-1) var(--ws-mono); color: rgba(124, 106, 79, .72); }
 .ws-pick-row.on { background: var(--ws-tint); }
-.ws-pick-row.dead > b { color: var(--ink-soft); }
-.ws-pick-none { padding: .5rem .75rem; font-size: var(--fs-2); color: var(--ink-faint); }
-.ws-pick-foot { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: .375rem; padding: .375rem .625rem .5rem; border-top: 1px solid var(--ws-line); }
+.ws-pick-row.on > b { color: var(--verm); }
+.ws-pick-none { margin: 0; padding: .375rem .625rem .5rem; font-size: var(--fs-1); line-height: 1.6; color: var(--ink-faint); }
+.ws-pick-foot { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: .375rem; margin: 0 .3125rem; padding: .3125rem .3125rem .1875rem; border-top: 1px solid rgba(var(--xian), .2); }
 .ws-pick-foot > small { margin-left: auto; font-size: var(--fs-1); color: var(--ink-faint); }
-/* 钮带的小单（条目头「请国师」「更多」）：贴钮的右缘开，两行一条（名、小字） */
-.ws-mn { position: relative; display: inline-flex; }
-.ws-menu { left: auto; right: 0; width: min(18rem, 80vw); max-height: none; }
-.ws-dir-tools .ws-menu { width: 15rem; max-height: 24rem; }
-.ws-menu .ws-pick-row { flex-direction: column; align-items: flex-start; gap: 0; padding: .375rem .875rem .4375rem; }
-.ws-menu .ws-pick-row > small { white-space: normal; }
-.ws-menu .ws-pick-row:hover, .ws-menu .ws-pick-row:focus-visible { background: var(--ws-tint); outline: 0; }
-.ws-menu .ws-pick-row:hover > b, .ws-menu .ws-pick-row:focus-visible > b, .ws-menu .ws-pick-row.danger > b { color: var(--verm); }
-.ws-menu .ws-pick-row.danger { border-top: 1px solid var(--ws-line); }
-.ws-menu .ws-pick-row { position: relative; }
-.ws-menu .ws-pick-row > .ag-ic { position: absolute; right: .75rem; top: .5rem; width: 1rem; height: 1rem; color: var(--verm); }
-.ws-menu .ws-pick-row.off { cursor: not-allowed; }
-.ws-menu .ws-pick-row.off > b { color: var(--ink-faint); }
 /* 空着的：淡字，看得出这里能落笔 */
 .ws-in::placeholder { color: rgba(90, 70, 50, .38); }
 /* 编号与注记：折在末尾，点开才见 */
@@ -467,15 +490,18 @@ textarea.ws-in.long:focus { box-shadow: inset 0 0 0 1px rgba(163, 40, 27, .5); }
 .ws-mini .ws-numv.ruled > .num { width: 2.5rem; }
 .ws-mini > .ws-in, .ws-mini > .ws-inline > .ws-in { width: 7rem; }
 
-/* 是否：两个字都写着，取哪个圈哪个。是用朱圈，否用墨圈 */
+/* 圈选：几个词都写着，取哪个圈哪个——朱笔圈墨字；是否的「否」用墨圈。指着没圈的，先露一圈淡痕 */
 .ws-tg { --ring: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 28' preserveAspectRatio='none' fill='none' stroke='%23a3281b' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M27 3.4C18 1.6 5.4 4.6 4 13.6c-1.2 8 9.6 11.6 18 10.9 8.6-.7 15.6-5 14.4-12C35.2 5.6 24 2.6 15.6 4.4'/%3E%3C/svg%3E");
   --ring-mo: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 28' preserveAspectRatio='none' fill='none' stroke='%2342301f' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M26 3.8C16 1.8 4.800 6 4.200 14.400c-.500 7.500 10 10.800 18.200 9.900 8.400-1 14.600-5.600 13.200-12.200C34 5.800 23.600 3.200 15 5.200'/%3E%3C/svg%3E");
-  display: inline-flex; gap: .125rem; margin: .0625rem 0 0; }
-.ws-tg > button { padding: .125rem .5625rem .1875rem; border: 0; cursor: pointer; background: none; color: rgba(90, 70, 50, .55); font-size: var(--fs-2); line-height: 1.45; }
-.ws-tg > button.on { color: var(--verm); background: var(--ring) 50% 50% / 100% 100% no-repeat; }
+  --ring-hint: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 28' preserveAspectRatio='none' fill='none' stroke='%23a3281b' stroke-opacity='.32' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M26 3.8C16 1.8 4.800 6 4.200 14.400c-.500 7.500 10 10.800 18.200 9.900 8.400-1 14.600-5.600 13.200-12.200C34 5.800 23.600 3.200 15 5.200'/%3E%3C/svg%3E");
+  display: inline-flex; flex-wrap: wrap; gap: .125rem; margin: .0625rem 0 0; }
+.ws-tg > button { padding: .125rem .5625rem .1875rem; border: 0; cursor: pointer; background: none 50% 50% / 100% 100% no-repeat; color: rgba(90, 70, 50, .55); font-size: var(--fs-2); line-height: 1.45; letter-spacing: .03em; }
+.ws-tg > button.on { color: var(--ink); background-image: var(--ring); }
 .ws-tg > button.now { animation: ws-ring var(--t-2) var(--ease-out); }
-.ws-tg > button:last-child.on { color: var(--ink); background-image: var(--ring-mo); }
-.ws-tg > button:not(.on):hover { color: var(--ink); }
+.ws-tg.yn > button:last-child.on { background-image: var(--ring-mo); }
+.ws-tg > button:not(.on):hover { color: var(--ink); background-image: var(--ring-hint); }
+.ws-f > .ws-v > .ws-tg { margin: -.0625rem 0 0 -.25rem; }
+.ws-f > .ws-v > .ws-tg > button { padding: .1875rem .5rem .25rem; font-size: var(--fs-3); }
 @keyframes ws-ring { from { clip-path: inset(-10% 100% -10% -10%); } to { clip-path: inset(-10%); } }
 
 /* 成串的字：一枚枚牙签 */
@@ -524,7 +550,8 @@ textarea.ws-in.long:focus { box-shadow: inset 0 0 0 1px rgba(163, 40, 27, .5); }
 .ws-tbl td { padding: 0; border-bottom: 1px solid var(--ws-line); vertical-align: top; }
 .ws-tbl td .ws-in { font-size: var(--fs-2); padding: .1875rem .25rem .25rem; }
 .ws-tbl td textarea.ws-in { min-height: 1.75rem; line-height: 1.6; }
-.ws-tbl td select.ws-sel { width: 100%; min-width: 0; padding-right: 1.125rem; }
+.ws-tbl td .ws-sl { display: block; }
+.ws-tbl td .ws-link { width: 100%; min-width: 0; padding-right: 1.125rem; }
 .ws-tbl .num, .ws-tbl td.num .ws-in { text-align: right; }
 .ws-tbl th.num { padding-right: .375rem; }
 .ws-tbl td.num .ws-numv > .num { flex: 1; }
@@ -537,7 +564,7 @@ textarea.ws-in.long:focus { box-shadow: inset 0 0 0 1px rgba(163, 40, 27, .5); }
 .ws-cellgap:hover { color: var(--verm); }
 .ws-addf { margin-top: .375rem; }
 .ws-addf:empty { display: none; }
-.ws-addf .ws-in { width: 15rem; border-bottom-color: var(--verm); }
+.ws-addf > .ws-pbs > .ws-in { width: 15rem; border-bottom-color: var(--verm); }
 
 /* 地脚：指着、点进哪一项，说它叫什么、做什么用、能填多少；右端请国师 */
 .ws-crib { flex: none; display: flex; align-items: center; gap: .625rem; min-height: 2.375rem; padding: .125rem 1.125rem .25rem 1.25rem; font-size: var(--fs-2); line-height: 1.6; color: var(--ink-soft); }

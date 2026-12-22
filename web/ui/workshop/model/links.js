@@ -57,7 +57,7 @@ export function linkOf(segs) {
 }
 
 // 一张名录：{ index, id, name, sub }（sub：人物的头衔与所属势力、势力的类型与首领……选的时候认人用）
-const ROSTER_TOP = Object.freeze({ person: 'characters', faction: 'factions', party: 'parties', family: 'families' });
+export const ROSTER_TOP = Object.freeze({ person: 'characters', faction: 'factions', party: 'parties', family: 'families' });
 export function rosterOf(sc, kind) {
   const rows = kind === 'person' ? sc && sc.characters : kind === 'faction' ? sc && sc.factions : kind === 'party' ? sc && sc.parties : kind === 'family' ? sc && sc.families : null;
   return arr(rows).map((it, index) => {
@@ -108,7 +108,7 @@ export function linkWord(res, kind) {
 }
 
 // 名录里按字找：名、编号、小字（头衔、所属……）都认；先列名起头的
-export function searchRoster(roster, q, limit = 60) {
+export function searchRoster(roster, q, limit = 600) {
   const s = text(q).toLowerCase();
   if (!s) return roster.slice(0, limit);
   const head = [], rest = [];

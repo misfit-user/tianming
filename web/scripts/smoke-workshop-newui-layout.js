@@ -165,11 +165,12 @@ const all = (root, fn, out = []) => { for (const c of root.children) { if (fn(c)
     const giver = sc.characters.find((c) => Array.isArray(c[key]) && c[key].length);
     const at = ['characters', 1];
     if (doc.has(at.concat(key))) doc.remove(at.concat(key), '腾出一格');
-    const ctl = B.addFieldControl(ctxOf(doc, 'characters'), at, doc.get(at), { suggest: [key], sample: { [key]: giver[key] } });
-    ctl.open();
-    const input = ctl.el.find((e) => e.tagName === 'INPUT');
+    const adder = h('div', B.addField(ctxOf(doc, 'characters'), at, doc.get(at), { suggest: [key], sample: { [key]: giver[key] } }));
+    adder.find((e) => e.tagName === 'BUTTON').click();
+    const input = adder.find((e) => e.tagName === 'INPUT');
     input.value = labelAt(sc, at.concat(key), contextOf('characters'));
     check(/[\u4e00-\u9fff]/.test(input.value), '单子里给的是中文名：' + input.value);
+    input.fire('input');
     input.fire('keydown', { key: 'Enter' });
     check(JSON.stringify(doc.get(at.concat(key))) === '[]', '按中文名添上的是 ' + key + '，成串的给空单子');
 

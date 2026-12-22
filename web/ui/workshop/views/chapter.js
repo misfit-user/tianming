@@ -6,7 +6,7 @@ import { blankMap } from '../atlas/sketch.js';
 import { describe, variableKindLabel } from '../model/dialect.js';
 import { proseAsks, pageAsk } from '../model/asks.js';
 import { fieldRow, fieldGrid, sizeOf, BIG_CHARS, chipsEditor, originId } from './fields.js';
-import { rawEditor, addFieldControl, foldGroup } from './blocks.js';
+import { rawEditor, addField, foldGroup } from './blocks.js';
 import { collectionView } from './collection.js';
 import { treeView } from './tree.js';
 import { createSpine } from './spine.js';
@@ -180,7 +180,7 @@ export function keyPane(ctx, key) {
       return { el: wrap };
     }
     const keys = Object.keys(v), meta = keys.filter(isMetaKey);
-    return { el: h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key } }, fieldGrid(base, [key], v, { keys: keys.filter((k) => !isMetaKey(k)) }), addFieldControl(base, [key], v).el,
+    return { el: h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key } }, fieldGrid(base, [key], v, { keys: keys.filter((k) => !isMetaKey(k)) }), h('div.ws-addf', addField(base, [key], v)),
       metaFold(ctx, 'fold:' + key, meta, fieldGrid(base, [key], v, { keys: meta }))) };
   }
   if (shape === 'text' && (PROSE_KEYS.has(key) || v.length > 120 || v.includes('\n'))) return prosePane(base, key, v);

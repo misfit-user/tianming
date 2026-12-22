@@ -54,7 +54,7 @@ function check(cond, msg) {
 
     doc.insert(['factions'], 2, { id: 'fac_c', name: '丙方' }, '再立一方');
     press('一方');
-    main.find((e) => e.has('ws-pick-row')).click();
+    main.find((e) => e.has('ws-menu')).children[0].click();
     check(doc.get(['adminHierarchy', 'fac_c', 'factionName']) === '丙方' && main.find((e) => e.has('ws-dname')).textContent.startsWith('丙方'), '后来添的丙方也补上一棵，眼下就在看它');
     doc.undo();
     check(!doc.has(['adminHierarchy', 'fac_c']), '起树是一笔，可撤销');

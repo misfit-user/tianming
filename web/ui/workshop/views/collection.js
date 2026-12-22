@@ -9,6 +9,9 @@ import { rawEditor, format, clone } from './fields.js';
 import { entityForm, sectionsOf } from './blocks.js';
 import { badge, colorOf } from './face.js';
 import { guoshiMenu, menuButton } from './menu.js';
+import { slip } from './slip.js';
+import { roster } from './roster.js';
+import { lots, ROW } from './choice.js';
 import { createSpine } from './spine.js';
 
 const cnt = (n) => String(n);   // 工坊里的数是数据：一律阿拉伯数字，窄处也排得下
@@ -140,17 +143,21 @@ export function collectionView(ctx, { segs, top, groupKey = top, noun = entityNo
     near.prev = hits.filter((i) => i < cur).pop() ?? null;   // 眼下这一条不在寻得的里头，也往它前后最近的翻
     near.next = hits.find((i) => i > cur) ?? null;
     spine.paint({ at: pos + 1, of: hits.length, prev: near.prev == null ? '' : '上一条' + title(near.prev), next: near.next == null ? '' : '下一条' + title(near.next) });
-    let pick = null;
-    if (sorted.length) {
-      pick = h('select.ws-facet', { title: '只看哪一类', onchange: () => { if (pick.value === '') facets.delete(key); else facets.set(key, sorted[Number(pick.value)][0]); renderList(); } },
-        h('option', { value: '' }, '全部 ' + cnt(items.length) + ' ' + unit),
-        sorted.map(([v, n], i) => h('option', { value: String(i) }, (v ? valueName(sc, segs.concat(0, facetKey), v) || v : '未填') + ' · ' + cnt(n))));
-      if (only !== undefined) pick.value = String(sorted.findIndex(([v]) => v === only));
-    }
-    put(count, pick || h('span', '共 ' + cnt(items.length) + ' ' + unit), q || only !== undefined ? h('small', '寻得 ' + cnt(hits.length)) : null);
+    put(count, sorted.length ? facetPick(sorted, only, cnt(items.length) + ' ' + unit) : h('span', '共 ' + cnt(items.length) + ' ' + unit), q || only !== undefined ? h('small', '寻得 ' + cnt(hits.length)) : null);
     put(listBox, hits.slice(0, limit).map((i) => rowOf(items[i], i, cur)),
       hits.length > limit ? h('button.ws-pb.ws-more', { type: 'button', onclick: () => { ui.shown.set(key, limit + PAGE); renderList(); } }, '再显 ' + cnt(Math.min(PAGE, hits.length - limit)) + ' 条') : null,
       items.length && !hits.length ? h('p.ws-hint', '没有合的' + noun) : null);
+  }
+
+  // 分拣：只看哪一类。几类的一排竖签，几十类的（各方势力）一张名录单
+  function facetPick(kinds, only, all) {
+    const rows = [[undefined, '全部', all]].concat(kinds.map(([v, n]) => [v, v ? valueName(doc.scenario, segs.concat(0, facetKey), v) || v : '未填', cnt(n)]));
+    const now = Math.max(0, rows.findIndex(([v]) => v === only));
+    const face = h('button.ws-facet', { type: 'button', title: '只看哪一类', 'aria-haspopup': 'listbox' }, rows[now][1] + ' ' + rows[now][2]);
+    const take = (v) => { if (v === undefined) facets.delete(key); else facets.set(key, v); s.close(); renderList(); count.querySelector('button')?.focus({ preventScroll: true }); };
+    const s = rows.length <= ROW ? slip(face, () => lots(rows, only, take), { cls: '.rack' })
+      : roster(face, { hint: () => '寻一类', find: (t) => rows.filter((r) => !t || r[1].includes(t)), row: ([v, name, n]) => [facetKey === 'faction' ? h('i.ws-dot', { '--c': colorOf('', { faction: v }, doc.scenario) || null }) : null, h('b', name), h('small.n', n)], start: () => now, pick: ([v]) => take(v) });
+    return s.el;
   }
 
   function addOne() {

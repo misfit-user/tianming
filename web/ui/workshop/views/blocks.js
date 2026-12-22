@@ -5,9 +5,11 @@ import { format } from '../model/path.js';
 import { labelAt, entityTitle, entitySub, shapeOf, newEntity, FIELD_GROUPS, groupFields, isMetaKey, isPairedId } from '../model/catalog.js';
 import { choicesAt, valueName } from '../model/naming.js';
 import { looksLikeId } from '../model/known.js';
-import { sampleAt } from '../model/samples.js';
+import { sampleAt, keysAt } from '../model/samples.js';
 import { listForm, mapForm, columnsOf, rowsOf, wideOf, JOINT } from '../model/layout.js';
-import { fieldGrid, textEditor, numberEditor, boolEditor, choiceEditor, chipsEditor, helpOf, say, opened, originId, isPlain, sizeOf, grow } from './fields.js';
+import { fieldGrid, textEditor, numberEditor, chipsEditor, helpOf, say, opened, originId, isPlain, sizeOf, grow } from './fields.js';
+import { choiceEditor, boolEditor } from './choice.js';
+import { roster } from './roster.js';
 
 const MAX_DEPTH = 7;       // 再深的套层直接看原文
 const OPEN_ROWS = 14;      // 铺开来不过这么几行的，一来就开着
@@ -42,12 +44,9 @@ export function blockBody(ctx, segs, value, key, { name, note = '', drop = null 
   const open = seen ? seen.has(path) || (!seen.has('!' + path) && small) : small;
   const deep = (ctx.depth || 0) > MAX_DEPTH;
   const body = h('div.ws-bb');
-  let addf = null;
   const fill = () => {
     if (deep) { body.replaceChildren(rawEditor(ctx, segs, value, { compact: true })); return; }
-    const parts = isMap ? mapBody(ctx, segs, value) : [listBody(ctx, segs, value, key)];
-    if (isMap && mapForm(value, optionsUnder(segs, '*')) !== 'table') { addf = addFieldControl(ctx, segs, value, { quiet: true }); parts.push(addf.el); }
-    body.replaceChildren(...parts);
+    body.replaceChildren(...(isMap ? mapBody(ctx, segs, value) : [listBody(ctx, segs, value, key)]));
   };
   const btn = h('button.ws-bt', { type: 'button', 'aria-expanded': String(open), onclick: () => turn(!row.classList.contains('open')) },
     h('i'), h('b', name), h('small', gist(ctx, segs, value)));
@@ -57,7 +56,8 @@ export function blockBody(ctx, segs, value, key, { name, note = '', drop = null 
     if (seen) { seen.delete(on ? '!' + path : path); seen.add(on ? path : '!' + path); }
     if (on) fill(); else body.replaceChildren();
   };
-  const plus = isMap ? h('button.ws-x', { type: 'button', title: '在这一块里添一个字段', onclick: () => { if (!row.classList.contains('open')) turn(true); if (addf) addf.open(); } }, '＋') : null;
+  const plus = isMap && !deep && mapForm(value, optionsUnder(segs, '*')) !== 'table'
+    ? addField(ctx, segs, value, { label: h('button.ws-x', { type: 'button', title: '在这一块里添一个字段', 'aria-haspopup': 'listbox' }, '＋'), before: () => { if (!row.classList.contains('open')) turn(true); } }) : null;
   const row = h('section.ws-f.block' + (open ? '.open' : ''), { dataset: { path } },
     h('header.ws-bh', btn, note ? h('small.ws-fnote', note) : null, h('span.ws-bc', plus, drop)), body);
   if (open) fill();
@@ -180,7 +180,7 @@ function addKeyRow(ctx, segs, rows, cols) {
   const reset = () => wrap.replaceChildren(h('button.ws-pb.bare', { type: 'button', onclick: open }, '＋ 添一行'));
   function open() {
     const input = h('input.ws-in', { placeholder: '这一行叫什么', spellcheck: 'false',
-      onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); reset(); } } });
+      onkeydown: (e) => { if (e.isComposing) return; if (e.key === 'Enter') { e.preventDefault(); go(); } if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); reset(); } } });
     const go = () => {
       const k = input.value.trim();
       if (!k) { reset(); return; }
@@ -265,7 +265,7 @@ export function entityForm(ctx, segs, item, { groupKey = '', siblings = [] } = {
   for (const g of (Object.hasOwn(FIELD_GROUPS, groupKey) && FIELD_GROUPS[groupKey]) || []) g.fields.forEach((f) => suggest.add(f));
   const sample = {};
   for (const s of siblings.slice(0, 60)) if (isPlain(s)) for (const k of Object.keys(s)) { suggest.add(k); if (!(k in sample)) sample[k] = s[k]; }
-  out.push(addFieldControl(ctx, segs, item, { suggest: [...suggest], sample }).el);
+  out.push(h('div.ws-addf', addField(ctx, segs, item, { suggest: [...suggest], sample })));
   return out;
 }
 
@@ -285,35 +285,37 @@ export function foldGroup(ctx, key, title, n, body, note = '') {
 }
 
 // ---------- 添字段 ----------
-// 单子里给同列别的条目有、这一条没有的，按中文名挑；也认英文键名（模组自己加的）。quiet：平时不摆钮，由块题上的「＋」叫开
-export function addFieldControl(ctx, segs, obj, { suggest = [], sample = null, quiet = false } = {}) {
-  const el = h('div.ws-addf');
-  const nameOf = (k) => labelAt(ctx.doc.scenario, segs.concat(k), ctx.context) || k;
-  const cands = suggest.filter((k) => !(k in obj)).map((k) => [k, nameOf(k)]);
-  const reset = () => el.replaceChildren(...(quiet ? [] : [h('button.ws-pb.bare', { type: 'button', onclick: open }, '＋ 添字段')]));
-  function open() {
-    const listId = 'ws-sugg-' + originId();
-    const input = h('input.ws-in', { placeholder: cands.length ? '挑一个，或写英文键名' : '英文键名', list: cands.length ? listId : null, spellcheck: 'false',
-      onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); reset(); } } });
-    const dl = cands.length ? h('datalist', { id: listId }, cands.map(([k, name]) => h('option', { value: name }, name === k ? null : k))) : null;
-    const go = () => {
-      const t = input.value.trim();
-      if (!t) { reset(); return; }
-      const hit = cands.find(([k, name]) => name === t || k === t);
-      const k = hit ? hit[0] : t;
-      if (!/^[A-Za-z_$][\w$]*$/.test(k)) { ctx.notice?.('认不得「' + t + '」：从单子里挑，或写英文键名'); return; }
-      const actual = ctx.doc.get(segs);
-      if (k in obj || (actual && typeof actual === 'object' && k in actual)) { ctx.notice?.('已有这一项：' + nameOf(k)); return; }
-      const like = sample && k in sample ? sample[k] : undefined;
-      const v = like === undefined ? '' : Array.isArray(like) ? [] : isPlain(like) ? {} : typeof like === 'number' ? 0 : typeof like === 'boolean' ? false : '';
-      ctx.focus?.(format(segs.concat(k)));
-      ctx.doc.set(segs.concat(k), v, say(ctx, segs.concat(k), '添'));
-    };
-    el.replaceChildren(h('span.ws-pbs', input, dl, h('button.ws-pb', { type: 'button', onclick: go }, '添上'), h('button.ws-pb.bare', { type: 'button', onclick: reset }, '罢了')));
-    input.focus();
-  }
-  reset();
-  return { el, open };
+// 点开一张单子：同列别的条目有、这一条没有的，按中文名挑，跟一句做什么用；也认英文键名（模组自己加的）。
+// label：钮上的字，或叫开它的那枚钮；suggest 不给就照同一位置别处写过的；before：落笔之前先做什么（折着的一块先展开）
+export function addField(ctx, segs, obj, { label = '＋ 添字段', suggest = null, sample = null, before = null } = {}) {
+  const sc = ctx.doc.scenario;
+  const nameOf = (k) => labelAt(sc, segs.concat(k), ctx.context) || k;
+  let like = sample, rows = null;
+  const all = () => {
+    if (rows) return rows;
+    if (!suggest) like = keysAt(sc, segs);
+    rows = (suggest || Object.keys(like)).filter((k) => !(k in obj) && ((ctx.ui && ctx.ui.keys) || !isMetaKey(k))).map((k) => ({ k, name: nameOf(k), note: helpOf(segs.concat(k)).note || '' }));
+    return rows;
+  };
+  const isKey = (t) => /^[A-Za-z_$][\w$]*$/.test(t);
+  const put = (k) => {
+    if (!isKey(k) && !all().some((r) => r.k === k)) { ctx.notice?.('认不得「' + k + '」：从单子里挑，或写英文键名'); return; }
+    const actual = ctx.doc.get(segs);
+    if (k in obj || (actual && typeof actual === 'object' && k in actual)) { ctx.notice?.('已有这一项：' + nameOf(k)); return; }
+    const v = like && k in like ? like[k] : '';
+    s.close(true);
+    before?.();
+    ctx.focus?.(format(segs.concat(k)));
+    ctx.doc.set(segs.concat(k), Array.isArray(v) ? [] : isPlain(v) ? {} : typeof v === 'number' ? 0 : typeof v === 'boolean' ? false : '', say(ctx, segs.concat(k), '添'));
+  };
+  const face = typeof label === 'string' ? h('button.ws-pb.bare', { type: 'button', 'aria-haspopup': 'listbox' }, label) : label;
+  const s = roster(face, {
+    hint: () => (all().length ? '寻一项，或写英文键名' : '写英文键名'), none: (t) => (t ? '单子里没有合的；写的是英文键名就照写' : '别处也没写过别的'),
+    find: (q) => { const t = q.toLowerCase(); return all().filter((r) => !t || r.name.includes(q) || r.k.toLowerCase().includes(t) || r.note.includes(q)); },
+    row: (r) => [h('b', r.name), r.note ? h('small', r.note) : null, ctx.ui && ctx.ui.keys && r.name !== r.k ? h('code', r.k) : null],
+    pick: (r) => put(r.k), write: put, known: (t) => !isKey(t)
+  });
+  return s.el;
 }
 
 // ---------- 太大的值、原文 ----------

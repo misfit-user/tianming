@@ -1233,15 +1233,18 @@ function makeCtx(edicts, txnGmSnapshot) {
     assert.equal(c.TM.Timeline.listPending(c.GM).length, 1);
     assert.equal(await mem.load(), null, 'standalone completion clears journal once done');
 
-    // 12B. When both save() and load() fail (no confirmed writes at all), report false AND still do NOT call clear().
+    // 12B. Round 1 immediately hits HTTP 403 (0 completed rounds) and error record saves, while store.load() transiently fails.
+    // Unified resumability MUST NOT treat { ok: false } as resumable progress, AND unreadable store must NOT be cleared.
     const envB = makeEnv();
+    const memB = envB.c.TM.Referee.Journal.memoryStore();
+    let failLoadB = false;
+    let saveCountB = 0;
     let clearCountB = 0;
-    const brokenStore = {
-      load: () => Promise.reject(new Error('storage offline')),
-      save: () => Promise.reject(new Error('storage offline')),
-      clear: async () => { clearCountB++; }
+    const round1FailStore = {
+      load: () => (failLoadB ? Promise.reject(new Error('transient read fail')) : memB.load()),
+      save: async (row) => { saveCountB++; return memB.save(row); },
+      clear: async (fp) => { clearCountB++; return memB.clear(fp); }
     };
-    let callsB = 0;
     let pauseHasJournalB = null;
     let errB = null;
     try {
@@ -1249,20 +1252,20 @@ function makeCtx(edicts, txnGmSnapshot) {
         skipPoliticalAdvance: true,
         skipHistorianModel: true,
         includeFacets: false,
-        journalStore: brokenStore,
+        journalStore: round1FailStore,
         onPause: async (info) => {
           pauseHasJournalB = info.hasJournal;
           return 'keep-journal';
         },
         call: async () => {
-          callsB++;
-          if (callsB === 1) return replyOf([['openMatter', { matter: 'm1' }]]);
+          failLoadB = true;
           return { ok: false, error: { code: 'http', status: 403, quotaExhausted: true, message: '额度不足' } };
         }
       });
     } catch (e) { errB = e; }
-    assert.equal(pauseHasJournalB, false, 'unreadable store with zero confirmed writes must NOT claim hasJournal=true');
-    assert.ok(errB && errB.meta && errB.meta.journalKept === false && errB.meta.journalUnverified === true);
+    assert.ok(saveCountB >= 1, 'Round 1 error record actually saved to store');
+    assert.equal(pauseHasJournalB, false, '0-completed-round error record must NOT claim hasJournal=true when load fails');
+    assert.ok(errB && errB.meta && errB.meta.journalKept === false && errB.meta.journalUnverified === true, '0-completed-round error must report journalKept=false & journalUnverified=true');
     assert.equal(clearCountB, 0, 'unreadable store must never receive destructive clear');
 
     // 12C. Confirmed empty 0-round record for this fingerprint IS cleaned up when readable.
@@ -1317,6 +1320,100 @@ function makeCtx(edicts, txnGmSnapshot) {
     assert.equal(secondClear, true, 'clearCommittedJournal returns true once clear succeeds');
     assert.equal(ctxD.meta.refereeJournal.cleared, true, 'meta.cleared marked true only after confirmed clear');
     assert.equal(await memD.load(), null, 'journal actually removed');
+  });
+
+  await test('13. 重新开办启动阶段日志存储暂时不可读：不发模型请求、不覆写也不删既有进度；存储恢复后原断点零损失续办', async () => {
+    const { c } = makeEnv();
+    const snapS0 = JSON.parse(JSON.stringify(c.GM));
+    const mem = c.TM.Referee.Journal.memoryStore();
+    let failLoad = false;
+    let saveCount = 0;
+    let clearCount = 0;
+    const guardedStore = {
+      load: () => (failLoad ? Promise.reject(new Error('IDB startup read busy')) : mem.load()),
+      save: async (row) => { saveCount++; return mem.save(row); },
+      clear: async (fp) => { clearCount++; return mem.clear(fp); }
+    };
+    const edicts = [{ id: 'ed1', category: '政务', text: '公开立限修筑河闸' }];
+
+    // Run 1: Round 1 succeeds and persists; Round 2 hits HTTP 403 -> keep journal.
+    let calls1 = 0;
+    let err1 = null;
+    try {
+      await c.TM.Referee.Harness.run(makeCtx(edicts, snapS0), {
+        skipPoliticalAdvance: true,
+        skipHistorianModel: true,
+        includeFacets: false,
+        journalStore: guardedStore,
+        onPause: async () => 'keep-journal',
+        call: async () => {
+          calls1++;
+          if (calls1 === 1) {
+            return replyOf([
+              ['openMatter', { matter: 'm1' }],
+              ['timeline', { action: 'schedule', afterDays: 9, kind: 'due', visibility: 'public', title: '公开修筑河闸九日限', matter: 'm1' }]
+            ]);
+          }
+          return { ok: false, error: { code: 'http', status: 403, quotaExhausted: true, message: '额度不足' } };
+        }
+      });
+    } catch (e) { err1 = e; }
+    assert.equal(calls1, 2);
+    assert.ok(err1 && err1.meta && err1.meta.journalKept === true);
+    const savedBeforeRetry = await mem.load();
+    assert.ok(savedBeforeRetry && JSON.parse(savedBeforeRetry.data).entries.some((e) => e && e.res && e.res.ok === true));
+
+    // Run 2 (retry on S0 while store.load() fails at startup): MUST fail fast BEFORE any model call, save, or clear!
+    c.GM = JSON.parse(JSON.stringify(snapS0));
+    failLoad = true;
+    const savesBeforeRun2 = saveCount;
+    const clearsBeforeRun2 = clearCount;
+    let calls2 = 0;
+    let pauses2 = 0;
+    let err2 = null;
+    try {
+      await c.TM.Referee.Harness.run(makeCtx(edicts), {
+        skipPoliticalAdvance: true,
+        skipHistorianModel: true,
+        includeFacets: false,
+        journalStore: guardedStore,
+        onPause: async () => { pauses2++; return 'keep-journal'; },
+        call: async () => {
+          calls2++;
+          return { ok: false, error: { code: 'http', status: 403, quotaExhausted: true, message: '额度不足' } };
+        }
+      });
+    } catch (e) { err2 = e; }
+    assert.ok(err2 && err2.meta && err2.meta.stop && err2.meta.stop.reason === 'journal-unreadable', 'startup unreadable fails cleanly with journal-unreadable stop');
+    assert.equal(err2.meta.journalKept, false);
+    assert.equal(err2.meta.journalUnverified, true);
+    assert.equal(calls2, 0, 'startup unreadable MUST NOT invoke live model');
+    assert.equal(pauses2, 0, 'startup unreadable MUST NOT open pause modal');
+    assert.equal(saveCount, savesBeforeRun2, 'startup unreadable MUST NOT overwrite persisted journal');
+    assert.equal(clearCount, clearsBeforeRun2, 'startup unreadable MUST NOT clear persisted journal');
+
+    // Run 3 (storage recovers): original Round 1 checkpoint is STILL completely intact and replays cleanly!
+    failLoad = false;
+    const stillIntact = await mem.load();
+    assert.deepEqual(stillIntact, savedBeforeRetry, 'persisted journal byte-identical after blocked unreadable retry');
+    c.GM = JSON.parse(JSON.stringify(snapS0));
+    let calls3 = 0;
+    const ctx3 = makeCtx(edicts);
+    await c.TM.Referee.Harness.run(ctx3, {
+      skipPoliticalAdvance: true,
+      skipHistorianModel: true,
+      includeFacets: false,
+      journalStore: guardedStore,
+      call: async () => {
+        calls3++;
+        if (calls3 === 1) return replyOf([['closeMatter', { matter: 'm1', account: '已续办修筑河闸。', result: '已办' }]]);
+        return replyOf([], '收工。');
+      }
+    });
+    assert.equal(ctx3.results.refereeCloseout.resumedFromJournal, true, 'Run 3 resumes from untouched Round 1 checkpoint');
+    assert.equal(calls3, 2, 'Round 1 replayed from checkpoint, only Round 2+ called live');
+    assert.equal(c.TM.Timeline.listPending(c.GM).length, 1);
+    assert.equal(await mem.load(), null, 'completed standalone run clears journal cleanly');
   });
 
   console.log('[smoke-referee-runtime-ux] ' + pass + ' pass / ' + fail + ' fail');

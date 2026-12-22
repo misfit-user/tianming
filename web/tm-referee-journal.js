@@ -91,6 +91,13 @@
     };
   }
 
+  function isResumable(row) {
+    if (!row || typeof row !== 'object') return false;
+    var list = Array.isArray(row.entries) ? row.entries : [];
+    if (list.some(function(e) { return !!(e && e.res && e.res.ok === true); })) return true;
+    return !!(row.stop && row.stop.reason === 'wrapped');
+  }
+
   /**
    * 一次推演的日志。save 每次存整份（只留一份，覆盖上一份），按先后排队写；clear 了结时清掉。
    * @param {{store?:object, fingerprint:string, world:string}} cfg  store 缺省用本机 IndexedDB
@@ -114,8 +121,7 @@
         var resumable = false;
         try {
           var entriesList = Array.isArray(log.entries) ? log.entries : [];
-          resumable = entriesList.some(function(e) { return !!(e && e.res && typeof e.res === 'object'); }) ||
-            !!(log.stop && log.stop.reason === 'wrapped');
+          resumable = isResumable({ entries: entriesList, stop: log.stop });
           var data = JSON.stringify({ entries: entriesList, receipts: log.receipts || [], elapsed: Number(log.elapsed) || 0 });
           if (data.length > LIMIT) { stopped = true; state = 'too-large'; error = '日志超过 ' + LIMIT + ' 字，这次推演不再往里写'; return chain; }
           row = { format: FORMAT, version: VERSION, fingerprint: fingerprint, world: world, at: Number(log.at) || Date.now(), updated: Date.now(),
@@ -181,5 +187,5 @@
     return Promise.resolve().then(function() { return late(store.clear(str(fingerprint)), '推演日志存储'); }).then(function() { return true; }, function() { return false; });
   }
 
-  Referee.Journal = { FORMAT: FORMAT, VERSION: VERSION, LIMIT: LIMIT, memoryStore: memoryStore, store: browserStore, writer: writer, inspect: inspect, find: find, clear: clear };
+  Referee.Journal = { FORMAT: FORMAT, VERSION: VERSION, LIMIT: LIMIT, memoryStore: memoryStore, store: browserStore, writer: writer, isResumable: isResumable, inspect: inspect, find: find, clear: clear };
 })(typeof window !== 'undefined' ? window : globalThis);

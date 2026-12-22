@@ -55,7 +55,11 @@ async function unavailable(J) {
   assert.equal(unreadable.row, null);
   assert.equal(unreadable.sameOwner, false);
   assert.match(unreadable.error, /transient read lock/);
-  console.log('PASS normal IndexedDB writes, reads, inspect states and clears only the matching record');
+  assert.equal(normal.isResumable({ entries: [{ req: 1, purpose: 'round', res: { ok: false, error: { code: 'http', status: 403 } } }], stop: { reason: 'http' } }), false);
+  assert.equal(normal.isResumable({ entries: [{ req: 1, purpose: 'round', res: { ok: true, text: 'ok' } }], stop: { reason: 'http' } }), true);
+  assert.equal(normal.isResumable({ entries: [], stop: { reason: 'wrapped' } }), true);
+  assert.equal(normal.isResumable({ entries: [], stop: { reason: 'aborted' } }), false);
+  console.log('PASS normal IndexedDB writes, reads, inspect states, isResumable and clears only the matching record');
 
   let consulted = 0;
   await unavailable(journal(() => { consulted++; return db.api; }, 'rehearsal-fixture'));

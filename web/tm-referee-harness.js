@@ -599,36 +599,37 @@
   }
 
   function isResumableJournal(row) {
+    if (Referee.Journal && typeof Referee.Journal.isResumable === 'function') return Referee.Journal.isResumable(row);
     if (!row || typeof row !== 'object') return false;
     if (hasResumableEntries(row.entries)) return true;
     return !!(row.stop && row.stop.reason === 'wrapped');
   }
 
   async function inspectPersistedCheckpoint(target) {
-    if (!target || !target.fingerprint) return { state: 'absent', resumable: false, canClear: false };
-    if (!Referee.Journal) return { state: 'absent', resumable: false, canClear: false };
+    if (!target || !target.fingerprint) return { state: 'absent', row: null, resumable: false, canClear: false, error: '' };
+    if (!Referee.Journal) return { state: 'absent', row: null, resumable: false, canClear: false, error: '' };
     var match = { fingerprint: target.fingerprint, world: target.world };
     if (typeof Referee.Journal.inspect === 'function') {
       try {
         var res = await Referee.Journal.inspect(target.store || null, match);
-        if (!res || res.state === 'unavailable') return { state: 'unavailable', resumable: false, canClear: false };
-        if (res.state === 'unreadable') return { state: 'unreadable', resumable: false, canClear: false, error: str(res.error) };
+        if (!res || res.state === 'unavailable') return { state: 'unavailable', row: null, resumable: false, canClear: false, error: str(res && res.error) };
+        if (res.state === 'unreadable') return { state: 'unreadable', row: null, resumable: false, canClear: false, error: str(res.error) };
         if (res.state === 'found') {
           var ok = isResumableJournal(res.row);
-          return { state: ok ? 'present' : 'empty', resumable: ok, canClear: !ok };
+          return { state: ok ? 'present' : 'empty', row: ok ? res.row : null, resumable: ok, canClear: !ok, error: '' };
         }
-        return { state: 'absent', resumable: false, canClear: !!res.sameOwner };
+        return { state: 'absent', row: null, resumable: false, canClear: !!res.sameOwner, error: '' };
       } catch (_ie) {
-        return { state: 'unreadable', resumable: false, canClear: false };
+        return { state: 'unreadable', row: null, resumable: false, canClear: false, error: str(_ie && _ie.message || _ie) };
       }
     }
-    if (typeof Referee.Journal.find !== 'function') return { state: 'absent', resumable: false, canClear: false };
+    if (typeof Referee.Journal.find !== 'function') return { state: 'absent', row: null, resumable: false, canClear: false, error: '' };
     try {
       var persisted = await Referee.Journal.find(target.store || null, match);
       var okLegacy = isResumableJournal(persisted);
-      return { state: okLegacy ? 'present' : 'absent', resumable: okLegacy, canClear: false };
+      return { state: okLegacy ? 'present' : 'absent', row: okLegacy ? persisted : null, resumable: okLegacy, canClear: false, error: '' };
     } catch (_e) {
-      return { state: 'unreadable', resumable: false, canClear: false };
+      return { state: 'unreadable', row: null, resumable: false, canClear: false, error: str(_e && _e.message || _e) };
     }
   }
 
@@ -721,15 +722,29 @@
       journalIdentity = opts.journalIdentity || await computeJournalIdentity(game, cfg, ctx);
       assertWorldOwner(ctx);
       if (journalIdentity && journalIdentity.fingerprint) {
-        try {
-          var loadedLog = await Referee.Journal.find(journalStore, journalIdentity);
-          foundResumeLog = isResumableJournal(loadedLog) ? loadedLog : null;
-        } catch (_jfErr) { foundResumeLog = null; }
+        var startupCheck = await inspectPersistedCheckpoint({
+          store: journalStore,
+          fingerprint: journalIdentity.fingerprint,
+          world: journalIdentity.world
+        });
         assertWorldOwner(ctx);
-        journalOpt = { store: journalStore, fingerprint: journalIdentity.fingerprint, world: journalIdentity.world };
-        if (foundResumeLog) resumeOpt = foundResumeLog;
-        ctx.meta = ctx.meta || {};
-        ctx.meta.refereeJournal = { fingerprint: journalIdentity.fingerprint, world: journalIdentity.world, store: journalStore, resumed: !!foundResumeLog };
+        if (startupCheck.state === 'unreadable') {
+          var readWhy = '推演日志存储暂时无法读取，为避免覆盖已有进度或重复请求已暂停本次启动，请稍后重试' +
+            (startupCheck.error ? '（' + startupCheck.error + '）' : '');
+          throw makeModeError('referee-incomplete', readWhy, {
+            stop: { reason: 'journal-unreadable', message: readWhy },
+            undone: false,
+            journalKept: false,
+            journalUnverified: true
+          });
+        }
+        if (startupCheck.state !== 'unavailable') {
+          foundResumeLog = startupCheck.state === 'present' ? startupCheck.row : null;
+          journalOpt = { store: journalStore, fingerprint: journalIdentity.fingerprint, world: journalIdentity.world };
+          if (foundResumeLog) resumeOpt = foundResumeLog;
+          ctx.meta = ctx.meta || {};
+          ctx.meta.refereeJournal = { fingerprint: journalIdentity.fingerprint, world: journalIdentity.world, store: journalStore, resumed: !!foundResumeLog };
+        }
       }
     }
     var journalTarget = (journalOpt && journalOpt.fingerprint)

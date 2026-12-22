@@ -32,7 +32,7 @@ export function newUiState() {
   return { chapter: GLANCE.id, key: new Map(), sub: new Map(), sel: new Map(), filter: new Map(), raw: new Set(), shown: new Map(), open: new Set(), trail: createTrail() };
 }
 
-// session：{ doc, project:{ id, name, source, gameId }, ui, unsaved, savedAt, autosavedRev }
+// session：{ doc, book（这一卷的编号）, project:{ id（存过才有，就是 book）, name, source, gameId }, ui, unsaved, savedAt, autosavedRev }
 // extensions：{ dock(shellApi) → { el, dispose … }, atlas(shellApi) → { mount, light, where, dispose } }（国师席、舆图，可无）
 export function createShell({ session, stage = null, onPlaytest = null, onClose = null, extensions = {} }) {
   const el = h('div.ws.no-dock', { role: 'application', 'aria-label': '剧本工坊' });
@@ -73,22 +73,24 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     clearTimeout(noticeTimer);
     noticeTimer = setTimeout(() => noticeEl && noticeEl.classList.remove('on'), 3600);
   }
+  // 卷展开了，键盘落在当先的那一下上：回车就应，Esc 就罢
+  const lead = (j) => { setTimeout(() => { if (!j.closing) j.el.querySelector('footer .q-yapai')?.focus({ preventScroll: true }); }, 360); };
   function confirm({ title, text, ok = '好' }) {
     return new Promise((resolve) => {
       let yes = false;
-      juan({ title, width: '32rem', content: h('div.ws-form', [].concat(text).map((t) => (typeof t === 'string' ? h('p', t) : t))),
+      lead(juan({ title, width: '32rem', content: h('div.ws-form', [].concat(text).map((t) => (typeof t === 'string' ? h('p', t) : t))),
         actions: [{ label: ok, onclick: ({ close }) => { yes = true; close('ok'); } }],
-        onClosing: () => resolve(yes) });
+        onClosing: () => resolve(yes) }));
     });
   }
   function askUnsaved() {
     return new Promise((resolve) => {
       let r = null;
       const name = (session.doc && session.doc.scenario.name) || '这一卷';
-      juan({ title: '未存的改动', width: '32rem',
+      lead(juan({ title: '未存的改动', width: '32rem',
         content: h('div.ws-form', h('p', '「' + name + '」还有改动没存进卷宗。'), h('p', { style: { color: 'var(--ink-faint)', fontSize: 'var(--fs-2)' } }, '不存就换卷，这些改动便没了。')),
         actions: [{ label: '存卷', onclick: ({ close }) => { r = 'save'; close('ok'); } }, { label: '不存', onclick: ({ close }) => { r = 'discard'; close('ok'); } }],
-        onClosing: () => resolve(r) });
+        onClosing: () => resolve(r) }));
     });
   }
 
@@ -200,12 +202,14 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
   function setDoc(sc, { source, projectId = null, gameId = '', unsaved = false, draftId = '' }) {
     const doc = createDoc(sc, { source });
     session.doc = doc;
+    // 开卷时就定下，头一次存卷、续写暂存都还是它：改动账、暂存都认它
+    session.book = projectId || draftId.slice(DRAFT.length) || src.newProjectId();
     session.project = { id: projectId, name: sc.name || '', source, gameId: gameId || '' };
     session.ui = newUiState();
     session.unsaved = unsaved;
     session.savedAt = null;
     session.autosavedRev = -1;
-    session.draftId = draftId || DRAFT + (projectId || src.newProjectId());
+    session.draftId = draftId || DRAFT + session.book;
     session.drafts = null;
     bindDoc(doc);
     dock?.setDoc?.(doc);
@@ -275,7 +279,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     saving = true;
     paintBar();
     try {
-      if (!s.project.id) s.project.id = src.newProjectId();
+      if (!s.project.id) s.project.id = s.book;
       const meta = await src.saveProject({ id: s.project.id, name: s.doc.scenario.name || s.project.name, source: s.project.source, scenario: s.doc.scenario, gameId: s.project.gameId });
       s.doc.markSaved();
       s.unsaved = false;

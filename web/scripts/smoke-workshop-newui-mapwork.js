@@ -5,7 +5,7 @@
 //   折子上一笔一条，全取与草稿一字不差；舍两处，那两处图上、账上都还归原主，体检不添毛病；
 //   新立的势力接州县：舍掉几处，它的辖地名单里也没有；舍掉这个势力却要它的州县，说「离不开没取的那几处」；
 //   同一处改来改去只列最后一回；作者其间手改过同一处的判冲突，已改成一样的不算；
-//   直写地块归属的被内核挡下；记的账撤得回；重放不出来的整份取舍；
+//   直写地块归属的被内核挡下；记的账撤得回，摊开来仍是一笔一条；重放不出来的整份取舍；
 //   改隶、划归时省道的户口钱粮随州县走（少了这一步，改隶必因「上级人口少于下级之和」落不了笔）。
 'use strict';
 const fs = require('fs');
@@ -27,6 +27,7 @@ const clone = (v) => JSON.parse(J(v));
   globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
   require(path.join(WEB, 'tm-authoring-extensions.js'));
   require(path.join(WEB, 'editor-authoring-agent.js'));
+  require(path.join(WEB, 'editor-authoring-agent-ledger.js'));
   const M = require(path.join(WEB, 'workshop-atlas/scroll-atlas-model.js'));
   globalThis.TM.ScrollAtlasModel = M;
   globalThis.TM.AuthoringExtensions.registerAtlas(M);
@@ -36,7 +37,7 @@ const clone = (v) => JSON.parse(J(v));
     const agent = await load('ui/adapter/workshop-agent.js');
     const { diff, sameValue } = await load('ui/workshop/model/align.js');
     const { layOut, groupsOf, labelOf } = await load('ui/workshop/agent/mapwork.js');
-    const { planCommit, ledgerEntry, planRevert } = await load('ui/workshop/agent/commit.js');
+    const { planCommit, ledgerEntry, planRevert, recount } = await load('ui/workshop/agent/commit.js');
 
     const BASE = agent.makeDraft(JSON.parse(fs.readFileSync(path.join(WEB, '..', 'scenarios', '天启七年·九月（官方）.json'), 'utf8')));
     const at0 = M.index(BASE), realms = [...at0.realms.values()].filter((r) => r.fac && !r.fac.why).sort((a, b) => b.cells.length - a.cells.length);
@@ -81,6 +82,13 @@ const clone = (v) => JSON.parse(J(v));
     const later = Object.assign({}, some.next, { characters: some.next.characters.map((c, i) => (i === 5 ? Object.assign({}, c, { bio: '后来手改' }) : c)) });
     const back = planRevert(later, [entry]);
     check(back.ok && back.next.characters[5].bio === '后来手改' && J(whose(back.next, ten[0].id)) === J(whose(BASE, ten[0].id)) && sameValue(back.next.map, BASE.map) && sameValue(back.next.adminHierarchy, BASE.adminHierarchy), '撤回这一笔：图与账都回到原样，后来的手改留着');
+    // 改动账里摊开这一笔：照折子的样子，图上一笔一行；连带改好的账目差出上百处，一处也不摊
+    const seen = (sc, undone) => { const e = Object.assign({ id: 'L1', fileKey: 'k', ts: 1, undone }, entry), cs = recount(sc, [e], e); return { rows: cs.flatMap((c) => c.rows), also: cs.flatMap((c) => c.also) }; };
+    for (const [what, s] of [['落着', seen(later, false)], ['撤了', seen(back.next, true)]]) {
+      const maps = s.rows.filter((r) => r.type === 'atlas');
+      check(entry.diffs.length > 80 && s.rows.length === 10 && maps.length === 9 && maps.some((r) => r.place === ten[0].label && r.after === theirs.label) && s.rows.some((r) => r.label === '头衔' && r.after === '试职') && s.also.includes('区划账目'),
+        what + '的一笔摊开：' + J(s.rows.map((r) => [r.place || r.label, r.before, r.after])));
+    }
 
     // ———— 作者其间手改 ————
     const hand = (command) => Object.assign(clone(BASE), M.plan(BASE, command).next);

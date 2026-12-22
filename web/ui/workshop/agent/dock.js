@@ -14,7 +14,8 @@ import { relocate } from '../model/align.js';
 import { doubtsOf } from '../model/folio.js';
 import { layOut, labelOf, spotsOf, touchedBy, signOf } from './mapwork.js';
 import { createSheet, verdictView, fixBrief } from './sheet.js';
-import { landedCard, shelved, createStrokes } from './landed.js';
+import { landedCard, shelved } from './landed.js';
+import { createStrokes, createLedger } from './ledger.js';
 import { verdictOf, planCommit, ledgerEntry, mergeEffects, effectRows, landEffects } from './commit.js';
 import { placeOf, pathLabel } from '../model/catalog.js';
 import { readIssues, issueLine } from '../model/checkup.js';
@@ -96,10 +97,11 @@ export async function createDock(shellApi) {
   // ---------- 骨架 ----------
   const topic = h('small');   // 这段对话说的是什么：头一句话
   const tool = (label, ic, title, run) => h('button', { type: 'button', title, onclick: run }, icon(ic), h('span', label));
+  const ledgerBtn = tool('改动账', 'list', '改动账：国师落过的每一笔，可撤回', () => ledger.toggle());
   const head = h('header.ag-head',
     h('div.ag-ti', h('b', '国师'), topic),
     h('div.ag-tools',
-      tool('改动账', 'list', '改动账：国师落过的每一笔，可撤回', () => openLedger()),
+      ledgerBtn,
       tool('新话', 'chat', '另起话头：前面的对话与附过的资料不再带上', () => newThread()),
       tool('收', 'fold', '收起国师席', () => api.toggleDock?.())));
   const latest = h('button.ag-latest', { type: 'button', hidden: true, title: '翻到最末，跟着看', onclick: () => toEnd(true) }, '到最新');
@@ -132,7 +134,7 @@ export async function createDock(shellApi) {
   const pop = h('div.ag-pop', { hidden: true, tabindex: '-1' });
   const box = h('div.ag-box', pop, attRow, input, bar);
   const status = h('span.ag-status', { 'aria-live': 'polite' });
-  const pendBtn = h('button.ag-pendbtn', { type: 'button', hidden: true, title: '翻到等你取舍的折子', onclick: () => { if (st.folio && st.folio.box) reveal(st.folio.box); } });
+  const pendBtn = h('button.ag-pendbtn', { type: 'button', hidden: true, title: '翻到等你取舍的折子', onclick: () => { ledger.close(); if (st.folio && st.folio.box) reveal(st.folio.box); } });
   // 三枚计量：生成快慢、缓存命中、上下文一圈；点哪一枚都开「会话上下文」
   const metric = (cls, ic, label) => { const b = h('button.ag-mt' + cls, { type: 'button', hidden: true, 'aria-label': label, 'aria-haspopup': 'dialog', 'aria-expanded': 'false', onclick: () => openCtx(b) }, ic); return b; };
   const speedBtn = metric('', icon('gauge'), '生成快慢');
@@ -391,7 +393,7 @@ export async function createDock(shellApi) {
     const i = rows.indexOf(document.activeElement), n = rows.length;
     rows[i < 0 ? 0 : (i + (e.key === 'ArrowDown' ? 1 : n - 1)) % n].focus();
   });
-  el.addEventListener('keydown', (e) => { if (e.key === 'Escape' && popKind) { e.preventDefault(); e.stopPropagation(); closePop(true); } });
+  el.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; if (popKind) closePop(true); else if (!ledger.close()) return; e.preventDefault(); e.stopPropagation(); });
   // ＋：只读的几样（笺上的字作问题或侧重）、附上资料
   function plusPane() {
     const idle = !st.run && !!st.doc;
@@ -418,7 +420,7 @@ export async function createDock(shellApi) {
   // ---------- 卷与对话流 ----------
   function attachLog() {
     if (!st.log) st.log = h('div.ag-log', { onscroll: () => { riding = follow(); latest.hidden = riding || !st.run; } });
-    put(logBox, st.log, latest);
+    put(logBox, st.log, latest, ledger.el);
     // 席心照现状重画：问候随时辰，起手的事随稿子
     st.log.querySelector(':scope > .ag-empty')?.remove();
     if (!st.log.childElementCount) welcome();
@@ -555,6 +557,7 @@ export async function createDock(shellApi) {
 
   // 开一轮：题头、步子、任务单、正写着的字、结果（怎么摆见 turn.js）。scene：步子里提到的东西照哪一份稿子称呼
   function newTurn(label, scene) {
+    ledger.close();
     clearEmpty();
     const t = createTurn(label, { scene: () => scene || (st.doc && st.doc.scenario), moved: () => toEnd() });
     st.log.append(t.el);
@@ -911,11 +914,15 @@ export async function createDock(shellApi) {
   }
 
   function fileKey() {
-    const p = api.session.project;
-    return 'ws:' + ((p && p.id) || (st.doc && st.doc.id) || 'draft');
+    return 'ws:' + (api.session.book || (st.doc && st.doc.id) || 'draft');
   }
-  const strokes = createStrokes({ doc: () => st.doc, fileKey, label: () => String((st.doc && st.doc.scenario.name) || ''), status: setStatus, confirm: (x) => api.confirm(x), notice: (...a) => api.notice(...a), told: (text) => st.notes.push(text),
+  const strokes = createStrokes({ doc: () => st.doc, fileKey, label: () => String((st.doc && st.doc.scenario.name) || ''), status: setStatus, confirm: (x) => api.confirm(x), notice: (...a) => api.notice(...a), told: (text) => st.notes.push(text), onchange: () => ledger.refresh(),
     said: (conflicts) => clip(clashes(conflicts, (x) => pathLabel(st.doc.scenario, relocate(st.doc.scenario, x.at))), 90) });
+
+  // 改动账：盖在对话上头的一栏；另起一轮就收起，让出对话来
+  const ledger = createLedger({ strokes, doc: () => st.doc, go, status: setStatus, busy: () => { if (st.run) setStatus('国师还在忙：等这一轮停了再撤、再落', 'warn'); return !!st.run; },
+    onshow: (on) => { ledgerBtn.classList.toggle('on', on); ledgerBtn.setAttribute('aria-expanded', String(on)); if (!on) input.focus(); } });
+  ledgerBtn.setAttribute('aria-expanded', 'false');
 
   // ---------- 计划、未完成、出错、审阅、问、讲解 ----------
   function renderPlan(t, plan) {
@@ -1120,6 +1127,7 @@ export async function createDock(shellApi) {
       st.conversation = null; st.pendingPlan = null; st.asking = null; st.title = ''; st.autoCont = 0; st.notes = [];
       st.carry = []; st.told = new Set(); st.ctx = null; st.ctxParts = null; st.usage = null; st.speed = null;
       st.log = null;
+      ledger.close();
       attachLog();
       paintTopic();
       paintAtt();
@@ -1131,31 +1139,6 @@ export async function createDock(shellApi) {
       return;
     }
     go();
-  }
-
-  // ---------- 改动账 ----------
-  async function openLedger() {
-    if (!st.doc) return;
-    try { await agent.ensure(); } catch (err) { setStatus('改动账打不开：' + msg(err), 'warn'); return; }
-    if (!agent.ledger.available()) { setStatus('改动账不在', 'warn'); return; }
-    const box = h('div.ag-ledger', h('p.ag-dim', '取账……'));
-    const t = newTurn('改动账');
-    t.res.append(box);
-    let list;
-    try { list = await agent.ledger.list(fileKey(), String(st.doc.scenario.name || '')); } catch (err) { put(box, h('p.ag-dim', '账读不出：' + msg(err))); return; }
-    const rows = (list.mine || []).slice(0, 40);
-    if (!rows.length) { put(box, h('p.ag-dim', '这一卷还没落过国师的改动。')); return; }
-    const when = (ts) => { const d = new Date(ts); return (d.getMonth() + 1) + '-' + d.getDate() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
-    const paint = () => put(box, h('ol', rows.map((e) => {
-      const c = e.counts || {};
-      const btn = e.undone ? h('small.ag-dim', '已撤回') : h('button.ag-link', { type: 'button', onclick: async () => { if (!st.run && await strokes.revert(e, list.mine)) paint(); } }, '撤回');
-      const who = (e.names || []).filter((n) => n.name).map((n) => ({ add: '添 ', rm: '删 ' }[n.op] || '') + n.name);
-      return h('li', h('b', clip(e.title || e.request || '国师改动', 30)),
-        h('small', [when(e.ts), (e.total || (e.diffs || []).length) + ' 处', c.add ? '新增 ' + c.add : '', c.chg ? '修改 ' + c.chg + (e.maps ? '（舆图 ' + e.maps + ' 笔）' : '') : '', c.rm ? '删去 ' + c.rm : ''].filter(Boolean).join(' · ')),
-        who.length ? h('small', { title: who.join('、') }, who.slice(0, 5).join('、') + (who.length > 5 ? '……' : '')) : null, btn);
-    })), h('p.ag-dim', '撤回一笔会连带它之后的几笔（从新到旧依次撤）；那几处后来又被手改过的不覆盖。这一回里落的，Ctrl+Z 也能撤。'));
-    paint();
-    toEnd(true);
   }
 
   // ---------- 对外 ----------

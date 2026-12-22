@@ -174,6 +174,23 @@ function sequels(work) {
     count('characters', 2) && count('characters', 2) + ' 个人物的所在', count('military', 3) && count('military', 3) + ' 支驻军的驻地', count('cities', 2) && count('cities', 2) + ' 座城'].filter(Boolean);
 }
 
+// ---------- 账上怎么记舆图的几笔 ----------
+// 记账记的是前后两份实际差了哪些（撤回照它反着并）。经舆图引擎落的，连带改好的账目也在里头：那几样标上 by: 'atlas'，
+// 给人看的另记一份（图上哪一处、改了哪一样、随着改好了什么）——改动账摊开一笔时，照折子的样子摆，不摊那些连带的叶子。
+// → { atlas, also }；work、taken 见 land；diffs 是记账要记的那几样（就地标记）
+export function mapsOf(work, taken, diffs) {
+  const maps = work.maps.filter((d) => taken.has(d));
+  if (!maps.length) return null;
+  const seat = (d) => JSON.stringify(d.to.segs.map((s, i) => d.to.keys[i] || s)), own = new Set([...taken].filter((d) => d.type !== 'atlas').map(seat));
+  for (const d of diffs) if (!own.has(seat(d))) d.by = 'atlas';
+  return { atlas: maps.map(({ type, at, to, place, what, before, after, note }) => ({ type, at, to, place, what, before, after, note })), also: sequels(work) };
+}
+// 账上的一笔 → 照它摆折子用的（groupsOf 收的那一份）；before、after：它落下前后的两份稿
+export function workOf(row, before, after) {
+  const rest = row.diffs.filter((d) => d.by !== 'atlas'), maps = row.atlas || [];
+  return { entries: [...maps, ...rest], first: [], maps, rest, whole: false, base: before, draft: after, seen: before, also: row.also || [], pairs: pairsOf([...maps, ...rest]) };
+}
+
 // 折子上的组（形状见 folio.js 的 groupDiffs，行里的 idx 是它在 work.entries 里的第几处；idxs：一同取舍的各处，它自己在头一个）。
 // 舆图的几笔自成一组，行里另有 place、what；同一个条目先后两截都有改动的并成一组
 export function groupsOf(work) {
@@ -181,8 +198,8 @@ export function groupsOf(work) {
   const out = before.slice(), base = work.first.length;
   if (work.maps.length) {
     const top = work.maps[0].at.segs[0];
-    out.push({ key: '', top, kind: 'atlas', chapter: chapterOf(top), entity: false, noun: '舆图', title: '舆图', name: '', of: '', status: 'changed', atlas: true, also: sequels(work), pos: work.maps[0].at,
-      rows: work.maps.map((d, i) => ({ idx: base + i, type: 'atlas', label: d.place + ' · ' + d.what, place: d.place, what: d.what, before: d.before, after: d.after, note: d.note })) });
+    out.push({ key: '', top, kind: 'atlas', chapter: chapterOf(top), entity: false, noun: '舆图', title: '舆图', name: '', of: '', status: 'changed', atlas: true, also: work.also || sequels(work), pos: work.maps[0].at,
+      rows: work.maps.map((d, i) => ({ idx: base + i, type: 'atlas', label: d.place + ' · ' + d.what, place: d.place, what: d.what, before: d.before, after: d.after, note: d.note, hunk: d })) });
   }
   for (const g of rest) {
     for (const r of g.rows) r.idx += base + work.maps.length;

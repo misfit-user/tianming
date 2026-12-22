@@ -101,7 +101,7 @@ function installFakeIdb() {
         if (fresh) dbs.set(name, new Map());
         const tables = dbs.get(name);
         req.result = {
-          objectStoreNames: { contains: (t) => tables.has(t) }, createObjectStore: (t) => { tables.set(t, new Map()); }, close() {},
+          objectStoreNames: { contains: (t) => tables.has(t) }, createObjectStore: (t) => { tables.set(t, new Map()); return { createIndex() {} }; }, close() {},
           transaction() {
             const tx = { objectStore: (t) => ({
               get: (id) => request(() => copy(tables.get(t).get(id))), getAll: () => request(() => copy([...tables.get(t).values()])),

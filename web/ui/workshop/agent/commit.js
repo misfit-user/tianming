@@ -4,7 +4,8 @@
 import * as agent from '../../adapter/workshop-agent.js';
 import { diff, merge, invert } from '../model/align.js';
 import { coerceCollections } from '../model/folio.js';
-import { land, touchedBy } from './mapwork.js';
+import { chaptersOf } from '../model/bundles.js';
+import { land, touchedBy, groupsOf, mapsOf, workOf } from './mapwork.js';
 
 const uniq = (arr) => [...new Set(arr)];
 const msg = (err) => String((err && err.message) || err || '未知错误');
@@ -45,12 +46,21 @@ export function planCommit(live, work, take) {
 }
 
 // ---------- 改动账 ----------
-// 落下的一笔记什么：前后两份实际差了哪些（按条目，撤回就照它反着并；舆图连带改好的账目也在内），
-// 与折子上取了的几处怎么称（两边工坊的改动账都照这个）：几条几名、几处，其中舆图几笔（maps）
+// 落下的一笔记什么：前后两份实际差了哪些（按条目，撤回就照它反着并；舆图连带改好的账目也在内，标了 by），
+// 与折子上取了的几处怎么称（两边工坊的改动账都照这个）：几条几名、几处，其中舆图几笔（maps）、图上改了什么（atlas、also）；
+// 名下另记它落在哪儿（to），账上点名翻得过去
 export function ledgerEntry(before, after, work, accepted) {
-  const taken = new Set(accepted), who = touchedBy(work, (d) => taken.has(d)), n = (op) => who.filter((x) => x.op === op).length;
-  return { diffs: diff(before, after), aligned: true, counts: { add: n('add'), chg: n('chg'), rm: n('rm') }, names: who.map(({ op, top, name }) => ({ op, top, name })).slice(0, 24),
-    total: accepted.filter((d) => !work.pairs.has(work.entries.indexOf(d))).length, maps: accepted.filter((d) => d.type === 'atlas').length };
+  const taken = new Set(accepted), who = touchedBy(work, (d) => taken.has(d)), n = (op) => who.filter((x) => x.op === op).length, diffs = diff(before, after);
+  return Object.assign({ diffs, aligned: true, counts: { add: n('add'), chg: n('chg'), rm: n('rm') }, names: who.map(({ op, top, name, to }) => ({ op, top, name, to })).slice(0, 24),
+    total: accepted.filter((d) => !work.pairs.has(work.entries.indexOf(d))).length, maps: accepted.filter((d) => d.type === 'atlas').length }, mapsOf(work, taken, diffs));
+}
+// 账上一笔改了什么，照折子的样子分章（bundles.js 的 chaptersOf）。all：账上的各笔；live：现稿——从现稿一笔一笔往回退，
+// 退出它落下前后的两份来，称呼照那两份；后来手改过的几处退不动就不退，只碍着称呼
+export function recount(live, all, row) {
+  const undo = (sc, e) => merge(sc, invert(e.diffs)).next;
+  const now = agent.ledger.chainFor(all, row).filter((e) => e.id !== row.id).reduce(undo, live);
+  const [before, after] = row.undone ? [now, merge(now, row.diffs).next] : [undo(now, row), now];
+  return chaptersOf(groupsOf(workOf(row, before, after)));
 }
 // 撤回几笔（chain：从新到旧）。那几处后来又被改过就停下，一处不撤 → { ok:false, conflicts }；成 → { ok:true, next, keys }
 export function planRevert(live, chain) {

@@ -155,13 +155,13 @@ function named(root, segs, v) {
 }
 
 // 折子上的一行：type 见 align.js；before、after 是要给人看的两截（undefined：不必看）；note：两截都不看时说的一句；
-// here：这一处在哪一份稿子的哪儿（画成块的东西时，照那里称呼）
+// here：这一处在哪一份稿子的哪儿（画成块的东西时，照那里称呼）；hunk：差出来的那一处本身
 function rowOf(d, n, before, after) {
   // 看哪一份：删去的在改前那份里，其余都在改后那份里；两份各用各的下标
   const root = d.type === 'removed' ? before : after, segs = (d.type === 'removed' ? d.at : d.to).segs;
   let was = named(before, d.at.segs, d.before), now = named(after, segs, d.after);
   if (was === now && d.before !== d.after) { was = d.before; now = d.after; }   // 两个编号称的是同名的两样：照原样写，不然看不出改了什么
-  const row = { type: d.type, label: labelChain(root, segs, n, contextOf(segs[0])), before: was, after: now, here: { sc: root, segs } };
+  const row = { type: d.type, label: labelChain(root, segs, n, contextOf(segs[0])), before: was, after: now, here: { sc: root, segs }, hunk: d };
   if (d.type === 'order') {
     const names = (d.moved || []).map((k) => { const p = relocate(after, { segs: [...segs, -1], keys: [...d.to.keys, k] }); return p.length > segs.length ? entityTitle(segs[0], at(after, p), p[p.length - 1], after) : ''; }).filter(Boolean);
     return Object.assign(row, { label: segs.length > n ? row.label + ' › 先后' : '先后', before: undefined, after: undefined, note: '挪了 ' + names.length + ' 条：' + names.slice(0, 8).join('、') + (names.length > 8 ? '……' : '') });

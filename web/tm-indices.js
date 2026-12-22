@@ -417,11 +417,11 @@ function _tmMergeObjectAliasKey(obj, alias, canonical) {
   delete obj[alias];
 }
 
-function _tmCanonicalizeNameArray(list, aliasMap, canonical) {
+function _tmCanonicalizeNameArray(list, aliasMap, canonical, nativeIds) {
   if (!Array.isArray(list)) return list;
   var out = [];
   list.forEach(function(v) {
-    var n = _tmCleanCharLookupName(v);
+    var n = nativeIds && nativeIds.has(String(v)) ? v : _tmCleanCharLookupName(v);
     if (aliasMap[n]) n = canonical;
     if (n && out.indexOf(n) < 0) out.push(n);
   });
@@ -435,12 +435,28 @@ function normalizePlayerCharacterNameLedgers() {
   if (!player || !player.name) return;
   var aliases = _tmPlayerCharAliases().filter(function(n) { return n && n !== player.name; });
   if (!aliases.length) return;
-  var sig = player.name + '|' + aliases.slice().sort().join('|') + '|T' + (G.turn || 0);
+  var nativeMemory = !!(G.startContext && typeof TM !== 'undefined' && TM.StartContracts);
+  var sig = (nativeMemory ? 'I:' : 'N:') + String(player.id) + '|' + player.name + '|' + aliases.slice().sort().join('|') + '|T' + (G.turn || 0);
   if (G._playerAliasLedgerNormalizeSig === sig) return;
   G._playerAliasLedgerNormalizeSig = sig;
 
-  var aliasMap = {};
-  aliases.forEach(function(a) { aliasMap[a] = true; });
+  // Name-only stores cannot prove that a player's title, also borne by another character, means the player.
+  var otherNames = new Set(G.chars.filter(function(ch) { return ch && ch !== player; }).map(function(ch) { return ch.name; }));
+  var aliasMap = Object.create(null);
+  aliases.forEach(function(a) { if (!otherNames.has(a)) aliasMap[a] = true; });
+  // Native memories store IDs; a matching ID (including a deceased person's) is never a title.
+  var nativeIds = nativeMemory && new Set(G.chars.filter(function(ch) { return ch && ch.id != null; }).map(function(ch) { return String(ch.id); }));
+  var memoryAliases = Object.create(null), memoryPlayer = nativeMemory ? player.id : player.name;
+  Object.keys(aliasMap).forEach(function(a) {
+    if (memoryPlayer != null && memoryPlayer !== '' && !(nativeIds && nativeIds.has(a))) memoryAliases[a] = true;
+  });
+  function normalizeMemoryRow(m) {
+    if (!m || typeof m !== 'object') return;
+    if (memoryAliases[m.who]) m.who = memoryPlayer;
+    if (memoryAliases[m.char]) m.char = memoryPlayer;
+    if (Array.isArray(m.participants)) m.participants = _tmCanonicalizeNameArray(m.participants, memoryAliases, memoryPlayer, nativeIds);
+    if (Array.isArray(m.witnesses)) m.witnesses = _tmCanonicalizeNameArray(m.witnesses, memoryAliases, memoryPlayer, nativeIds);
+  }
 
   if (G.affinityMap && typeof G.affinityMap === 'object') {
     Object.keys(G.affinityMap).forEach(function(key) {
@@ -459,32 +475,25 @@ function normalizePlayerCharacterNameLedgers() {
   G.chars.forEach(function(ch) {
     if (!ch) return;
     aliases.forEach(function(a) {
-      _tmMergeObjectAliasKey(ch.relations, a, player.name);
-      _tmMergeObjectAliasKey(ch._relationships, a, player.name);
-      _tmMergeObjectAliasKey(ch._impressions, a, player.name);
-      _tmMergeObjectAliasKey(ch._relationHistory, a, player.name);
+      var relation = ch.relations && ch.relations[a];
+      var destination = ch.relations && ch.relations[player.name];
+      // A bound row is an individual, not an alias. Only ordinary legacy title slots migrate.
+      if (aliasMap[a] && !(relation && relation.peerCharacterId) && !(destination && destination.peerCharacterId && destination.peerCharacterId !== String(player.id))) {
+        _tmMergeObjectAliasKey(ch.relations, a, player.name);
+      }
+      if (aliasMap[a]) _tmMergeObjectAliasKey(ch._relationships, a, player.name);
+      if (memoryAliases[a]) {
+        _tmMergeObjectAliasKey(ch._impressions, a, memoryPlayer);
+        _tmMergeObjectAliasKey(ch._relationHistory, a, memoryPlayer);
+      }
     });
     ['_memory','_memArchive','_scars'].forEach(function(k) {
       if (!Array.isArray(ch[k])) return;
-      ch[k].forEach(function(m) {
-        if (!m || typeof m !== 'object') return;
-        if (aliasMap[m.who]) m.who = player.name;
-        if (aliasMap[m.char]) m.char = player.name;
-        if (Array.isArray(m.participants)) m.participants = _tmCanonicalizeNameArray(m.participants, aliasMap, player.name);
-        if (Array.isArray(m.witnesses)) m.witnesses = _tmCanonicalizeNameArray(m.witnesses, aliasMap, player.name);
-      });
+      ch[k].forEach(normalizeMemoryRow);
     });
   });
 
-  if (Array.isArray(G._memoryArchiveFull)) {
-    G._memoryArchiveFull.forEach(function(m) {
-      if (!m || typeof m !== 'object') return;
-      if (aliasMap[m.char]) m.char = player.name;
-      if (aliasMap[m.who]) m.who = player.name;
-      if (Array.isArray(m.participants)) m.participants = _tmCanonicalizeNameArray(m.participants, aliasMap, player.name);
-      if (Array.isArray(m.witnesses)) m.witnesses = _tmCanonicalizeNameArray(m.witnesses, aliasMap, player.name);
-    });
-  }
+  if (Array.isArray(G._memoryArchiveFull)) G._memoryArchiveFull.forEach(normalizeMemoryRow);
 }
 
 if (typeof window !== 'undefined') {

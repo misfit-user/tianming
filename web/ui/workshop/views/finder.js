@@ -1,4 +1,4 @@
-// 剧本工坊 · 检索（Ctrl K）：章、字段、条目、区划一并检，回车即到。
+// 剧本工坊 · 检索（Ctrl K）：章、字段、条目、区划一并检，回车即到；还没写字时列近来看过的几处。
 import { h } from '../../core/dom.js';
 import { CHAPTERS, MISC, chapterKeys, chapterOf, topTitle, topNote, entityTitle, entitySub, entityNoun } from '../model/catalog.js';
 import { valueName } from '../model/naming.js';
@@ -31,7 +31,7 @@ function index(sc) {
   }
   if (isPlain(sc.timeline)) for (const r of timelineRows(sc)) {
     const [, part, i] = r.path.split('.');
-    rows.push({ kind: '时间线', text: entityTitle('timeline', r.item, Number(i)), sub: part === 'past' ? '过去' : part === 'future' ? '将来' : part, go: { chapter: chapterOf('timeline'), key: 'timeline', sub: part, sel: ['timeline.' + part, Number(i)] } });
+    rows.push({ kind: '年表', text: entityTitle('timeline', r.item, Number(i)), sub: part === 'past' ? '过去' : part === 'future' ? '将来' : part, go: { chapter: chapterOf('timeline'), key: 'timeline', sub: part, sel: ['timeline.' + part, Number(i)] } });
   }
   for (const t of adminTrees(sc)) {
     for (const n of flattenTree(t.nodes)) {
@@ -55,9 +55,16 @@ function score(row, q) {
   return -1;
 }
 
-// 打开检索：navigate(go) 由外壳给；关了返回
-export function openFinder({ host, doc, navigate, onClose = null }) {
+// 名里合着的那几个字点朱
+const lit = (text, q) => {
+  const i = q ? text.toLowerCase().indexOf(q) : -1;
+  return i < 0 ? text : [text.slice(0, i), h('mark', text.slice(i, i + q.length)), text.slice(i + q.length)];
+};
+
+// 打开检索：navigate(go) 由外壳给；anchor：横栏上那一格，框就开在它的位置上；recent：近来看过的几处 [{ go, label }]
+export function openFinder({ host, doc, navigate, anchor = null, recent = [], onClose = null }) {
   const all = index(doc.scenario);
+  const idle = recent.map((p) => ({ kind: '近来', text: p.label, go: p.go })).concat(all.filter((r) => r.kind === '章'));
   let hits = [];
   let at = 0;
   const veil = h('div.ws-veil', { onpointerdown: () => close() });
@@ -70,14 +77,19 @@ export function openFinder({ host, doc, navigate, onClose = null }) {
       else if (e.key === 'Enter') { e.preventDefault(); if (hits[at]) pick(hits[at]); }
       else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
     } });
-  const foot = h('footer', '↑↓ 挑　回车 到　Esc 罢');
+  const foot = h('footer', '↑↓ 挑，回车到，Esc 罢');
   const box = h('div.ws-float.ws-find', { role: 'dialog', 'aria-label': '检索' }, input, ol, foot);
+  if (anchor) {
+    const a = anchor.getBoundingClientRect();
+    box.classList.add('at');
+    Object.assign(box.style, { left: a.left - 8 + 'px', top: a.top - 7 + 'px', minWidth: a.width + 16 + 'px' });
+  }
   host.append(veil, box);
   input.focus();
 
   function run() {
     const q = input.value.trim().toLowerCase();
-    if (!q) { hits = all.filter((r) => r.kind === '章'); paint(); return; }
+    if (!q) { hits = idle; paint(); return; }
     const scored = [];
     for (const r of all) { const s = score(r, q); if (s >= 0) scored.push([s, r]); }
     scored.sort((a, b) => a[0] - b[0]);
@@ -85,8 +97,9 @@ export function openFinder({ host, doc, navigate, onClose = null }) {
     paint();
   }
   function paint() {
+    const q = input.value.trim().toLowerCase();
     ol.replaceChildren(...hits.map((r, i) => h('li', h('button' + (i === at ? '.on' : ''), { type: 'button', onclick: () => pick(r) },
-      h('small', r.kind), h('span', r.text || '（无名）', r.sub ? h('em', r.sub) : null)))));
+      h('small', r.kind), h('span', lit(r.text || '（无名）', q), r.sub ? h('em', lit(r.sub, q)) : null)))));
     if (!hits.length) ol.replaceChildren(h('li', h('div.ws-none', '没有检到。')));
     const on = ol.querySelector('.on');
     if (on) on.scrollIntoView({ block: 'nearest' });

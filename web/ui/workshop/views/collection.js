@@ -32,10 +32,13 @@ function factsOf(top, item, sc) {
     Number(item.age) > 0 ? item.age + ' 岁' : '', s(item.location) && '在' + s(item.location)].filter(Boolean);
 }
 
+// 排不下时先压长的，短的（方、党、年岁）不动
+const factSpans = (facts) => facts.map((f) => h('span' + (f.length <= 8 ? '.keep' : ''), f));
+
 // 题头：像、名与印、要紧的几样，右端几枚钮，下面是章节的小目。sections：[{ id, title }]
 export function entryHead({ pic = null, title, tags = [], facts = [], acts, sections = [], onSection }) {
   return h('header.ws-dhead' + (pic ? '.pic' : ''), pic,
-    h('div.ws-dname', h('h3', h('span', title), tags.map((t) => h('em', t))), h('p', facts.map((f) => h('span', f)))),
+    h('div.ws-dname', h('h3', h('span', title), tags.map((t) => h('em', t))), h('p', factSpans(facts))),
     h('span.ws-pbs', acts),
     sections.length > 1 ? h('nav.ws-secs', { 'aria-label': '章节' }, sections.map((s) => h('button', { type: 'button', dataset: { to: s.id }, onclick: () => onSection(s.id) }, s.title))) : null);
 }
@@ -78,7 +81,7 @@ export function collectionView(ctx, { segs, top, groupKey = top, noun = entityNo
     const sc = doc.scenario;
     const color = colorOf(top, it, sc);
     const dead = top === 'characters' && isPlain(it) && it.alive === false;
-    return h('button.ws-row' + (i === cur ? '.on' : '') + (dead ? '.dead' : ''), { type: 'button', dataset: { i: String(i) }, onclick: () => select(i) },
+    return h('button.ws-row' + (i === cur ? '.on' : '') + (dead ? '.dead' : ''), { type: 'button', dataset: { i: String(i), fk: key + '#' + i }, onclick: () => select(i) },
       badge(top, it, color), h('span', h('b', entityTitle(top, it, i, sc)), h('small', entitySub(top, it, sc) || ' ')));
   }
 
@@ -86,7 +89,14 @@ export function collectionView(ctx, { segs, top, groupKey = top, noun = entityNo
   const search = h('input.ws-search', { placeholder: '寻' + noun, title: '按名、号、官衔、编号寻', value: ui.filter.get(key) || '', spellcheck: 'false', dataset: { fk: key + '#search' },
     oninput: () => { ui.filter.set(key, search.value); renderList(); } });
   const count = h('div.ws-dir-count');
-  const listBox = h('div.ws-list.ws-scroll', { dataset: { sk: 'l:' + key } });
+  // ↑↓ 在名录里一条条走
+  const listBox = h('div.ws-list.ws-scroll', { dataset: { sk: 'l:' + key }, onkeydown: (e) => {
+    const row = e.key === 'ArrowDown' || e.key === 'ArrowUp' ? e.target.closest('.ws-row') : null;
+    if (!row) return;
+    e.preventDefault();
+    const to = e.key === 'ArrowDown' ? row.nextElementSibling : row.previousElementSibling;
+    if (to && to.dataset.i) { ctx.focus(to.dataset.fk); select(Number(to.dataset.i)); }
+  } });
   const dir = h('div.ws-dir', h('div.ws-dir-tools', search, h('button.ws-pb.zhu', { type: 'button', title: '在名录末尾添一' + noun, onclick: () => addOne() }, '＋ 添' + noun)), count, listBox);
   const detail = h('div.ws-detail');
   const el = h('div.ws-coll', dir, detail);
@@ -195,7 +205,7 @@ export function collectionView(ctx, { segs, top, groupKey = top, noun = entityNo
     if (old) old.replaceWith(rowOf(item, i, i));
     const name = detail.querySelector('.ws-dname > h3 > span'), facts = detail.querySelector('.ws-dname > p');
     if (name) name.textContent = entityTitle(top, item, i, doc.scenario);
-    if (facts) facts.replaceChildren(...factsOf(top, item, doc.scenario).map((f) => h('span', f)));
+    if (facts) facts.replaceChildren(...factSpans(factsOf(top, item, doc.scenario)));
   }
   // 眼下选中的那一条（国师席据此知道你在看哪一处）
   const where = () => { const i = selected(); return { segs: i < 0 ? segs : segs.concat(i), list: segs, index: i < 0 ? null : i }; };

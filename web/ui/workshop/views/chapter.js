@@ -1,11 +1,11 @@
-// 剧本工坊 · 一章：章头、章内目（这一章的顶层键），以及当前一项的编辑处。
+// 剧本工坊 · 一章：章里分几页（目录照它列），眼下这一页的页首与编辑处。
 // 编辑处按值的形分派：成列的条目走名录与详情，区划走树，长文走笺，配置走账册，太大的给摘要与原文。
 import { h } from '../../core/dom.js';
 import { chapterById, chapterKeys, topTitle, topNote, contextOf, entityNoun, blankValue, shapeOf, pathLabel, isMetaKey, META_TITLE, labelAt, bigLayout } from '../model/catalog.js';
 import { blankMap } from '../atlas/sketch.js';
 import { describe, variableKindLabel } from '../model/dialect.js';
 import { FIELD_SURFACES } from '../../adapter/workshop-fields.js';
-import { proseAsks } from '../model/asks.js';
+import { proseAsks, pageAsk } from '../model/asks.js';
 import { fieldRow, fieldGrid, sizeOf, BIG_CHARS, chipsEditor, originId } from './fields.js';
 import { rawEditor, addFieldControl, foldGroup } from './blocks.js';
 import { collectionView } from './collection.js';
@@ -18,7 +18,7 @@ const PROSE_KEYS = new Set(['background', 'overview', 'opening', 'openingText', 
   'scnStyleRule', 'refFilesContent', 'winCond', 'loseCond']);
 const isPlain = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 
-// 一个顶层键的条数（章内目、章签上的小字）
+// 一个顶层键的条数（目录里的小字）
 export function countOf(sc, key) {
   const v = sc[key];
   if (Array.isArray(v)) return v.length;
@@ -34,49 +34,64 @@ export function chapterFill(sc, chapterId) {
   return { have: have.length, total: req.length, missing: req.filter((s) => !have.includes(s)).map((s) => s.field) };
 }
 
-// 一章里的顶层键分两类：零碎的（数、是否、短文）并成一页「要目」；成列、成套、长文的各占一目
-const BRIEF = '#brief', MISSING = '#missing';
+// 一章分几页：零碎的（数、是否、短文）并成一页「要目」；成列、成套、长文的各占一页；运行时会读而卷里没有的归「尚缺」
+export const BRIEF = '#brief';
+export const MISSING = '#missing';
 const isBrief = (k, v) => v === null || typeof v === 'number' || typeof v === 'boolean' || (typeof v === 'string' && !PROSE_KEYS.has(k) && v.length <= 400);
+export function pagesOf(sc, chapterId) {
+  const { present, missing } = chapterKeys(sc, chapterId);
+  const brief = present.filter((k) => isBrief(k, sc[k]));
+  return [].concat(
+    brief.length ? { id: BRIEF, title: '要目', count: brief.length, keys: brief } : [],
+    present.filter((k) => !brief.includes(k)).map((k) => ({ id: k, title: topTitle(k), count: countOf(sc, k) })),
+    missing.length ? { id: MISSING, title: '尚缺', count: missing.length, keys: missing } : []);
+}
+// 眼下是哪一页：记着的那一页还在就是它；那一键改了样、没了，落到收着它的那一页；都不是就头一页
+export function pageAt(sc, ui, chapterId, pages = pagesOf(sc, chapterId)) {
+  const key = ui.key.get(chapterId);
+  const hit = pages.find((p) => p.id === key) || pages.find((p) => p.keys && p.keys.includes(key)) || pages[0];
+  return hit ? hit.id : null;
+}
+
+const NOTE = {
+  [BRIEF]: '这一章零碎的几样，并在一页写。',
+  [MISSING]: '运行时会读、这份剧本没有的。缺着不一定出错（多有缺省）；补上后照它的形给一个空值，再填。'
+};
 
 export function chapterView(ctx, chapterId) {
   const { doc, ui } = ctx;
   const sc = doc.scenario;
   const ch = chapterById(chapterId);
-  const { present, missing } = chapterKeys(sc, chapterId);
-  const brief = present.filter((k) => isBrief(k, sc[k]));
-  const own = present.filter((k) => !brief.includes(k));
-  const order = (brief.length ? [BRIEF] : []).concat(own, missing.length ? [MISSING] : []);
-  let key = ui.key.get(chapterId);
-  if (key && !order.includes(key)) key = brief.includes(key) ? BRIEF : missing.includes(key) ? MISSING : null;
-  if (!key) key = order[0] || null;
+  const pages = pagesOf(sc, chapterId);
+  const key = pageAt(sc, ui, chapterId, pages);
+  const page = pages.find((p) => p.id === key) || null;
 
-  const fill = chapterFill(sc, chapterId);
-  const head = h('header.ws-head', h('h2', ch.short), h('p', ch.note), h('span.ws-spacer'),
-    fill.total ? h('div.ws-fill', { title: fill.missing.length ? '运行时要读、这份剧本尚缺：' + fill.missing.map(topTitle).join('、') : '运行时要读的字段都在' },
-      '运行所需', h('i', h('u', { style: { width: Math.round((fill.have / fill.total) * 100) + '%' } })), cnt(fill.have) + ' / ' + cnt(fill.total)) : null);
-
-  const tabs = h('nav.ws-tabs', { role: 'tablist' });
-  const tab = (k, label, n, extra = '') => h('button.ws-tab' + extra + (k === key ? '.on' : ''), { type: 'button', role: 'tab', title: k.startsWith('#') ? null : topNote(k) || null, onclick: () => go(k) },
-    extra === '.miss' ? h('span', label) : label, n != null ? h('small', cnt(n)) : null);
-  if (brief.length) tabs.append(tab(BRIEF, '要目', brief.length));
-  for (const k of own) tabs.append(tab(k, topTitle(k), countOf(sc, k)));
-  if (missing.length) tabs.append(tab(MISSING, '尚缺', missing.length, '.miss'));
-  function go(k) { ui.key.set(chapterId, k); ui.rerender(); }
-
-  const page = h('div.ws-page');
-  let light = null, where = () => ({ segs: null });
-  if (!key) page.append(h('div.ws-empty', h('b', '这一章空着'), h('small', '这份剧本没有属于这一章的字段。')));
-  else if (key === BRIEF) page.append(briefPane(ctx, chapterId, brief));
-  else if (key === MISSING) page.append(missingPane(ctx, chapterId, missing));
-  else if (!(key in sc)) page.append(missingPane(ctx, chapterId, [key]));
+  const body = h('div.ws-page');
+  let light = null, where = () => ({ segs: null }), full = false;
+  if (!page) body.append(h('div.ws-empty', h('b', '这一章空着'), h('small', '这份剧本没有属于这一章的字段。')));
+  else if (key === BRIEF) body.append(briefPane(ctx, chapterId, page.keys));
+  else if (key === MISSING) body.append(missingPane(ctx, chapterId, page.keys));
   else {
     const pane = keyPane(ctx, key);
-    page.append(pane.el);
+    body.append(pane.el);
     light = pane.light || null;
     where = pane.where || (() => ({ segs: [key] }));
+    full = !!pane.full;
   }
-  const el = h('div.ws-chapter', { style: { display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1 } }, head, tabs, page);
+  const el = h('div.ws-chapter', full ? null : pageHead(ctx, ch, page), body);
   return { el, light, where };
+}
+
+// 页首一行：页名（与章同名的只写一遍）、做什么用；右边缺着必填的点了就到，「讲讲这一页」请国师讲
+function pageHead(ctx, ch, page) {
+  const sc = ctx.doc.scenario;
+  const lack = chapterFill(sc, ch.id).missing;
+  const ask = ctx.say && page ? pageAsk(sc, ch, page) : null;
+  const title = page ? page.title : ch.short;
+  return h('header.ws-head', h('h2', title === ch.short ? null : h('small', ch.short), title),
+    h('p', (page && (NOTE[page.id] || topNote(page.id))) || ch.note, page && !page.keys ? h('code', page.id) : null),
+    lack.length && page && page.id !== MISSING ? h('button.ws-pb.zhu', { type: 'button', title: '运行时要读、这份剧本还没有：' + lack.map(topTitle).join('、'), onclick: () => ctx.navigate({ chapter: ch.id, key: MISSING }) }, '缺 ' + cnt(lack.length) + ' 项必填') : null,
+    ask ? h('button.ws-pb', { type: 'button', title: ask.text, onclick: () => ctx.say(ask.text, { send: true, pin: ask.pin }) }, ask.label) : null);
 }
 
 // 要目：这一章零碎的字段一页列完（名目用顶层的中文名，用途写在下面）；编号与注记折在末尾
@@ -103,12 +118,7 @@ function missingPane(ctx, chapterId, keys) {
       h('button.ws-pb.zhu', { type: 'button', onclick: () => { ctx.ui.key.set(chapterId, isBrief(k, value) ? BRIEF : k); ctx.doc.set([k], value, atlas ? '铺开舆图' : '补上「' + topTitle(k) + '」'); } }, atlas ? '铺开舆图' : '补上'));
   });
   return h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + chapterId + '#missing' } },
-    h('p.ws-keynote', '运行时会读、这份剧本没有的字段。缺着不一定出错（多有缺省），补上后照它的形给一个空值，再填。'), rows);
-}
-
-function keyNote(key) {
-  const note = topNote(key);
-  return h('p.ws-keynote', note || '', h('code', key));
+    rows);
 }
 
 // 一个顶层键的编辑处
@@ -126,7 +136,7 @@ export function keyPane(ctx, key) {
   if ((key === 'map' || key === 'mapData') && ctx.atlas && isPlain(v) && Array.isArray(v.regions)) {
     const slot = h('div.ws-atlas-slot');
     ctx.atlas.mount(slot, key, ctx);
-    return { el: slot, light: (e) => ctx.atlas.light(e), where: () => ctx.atlas.where() || { segs: [key] } };
+    return { el: slot, full: true, light: (e) => ctx.atlas.light(e), where: () => ctx.atlas.where() || { segs: [key] } };
   }
 
   // 分类的变量（基础 / 其他 / 公式）与两段的时间线（过去 / 将来）：再分小目，各是一列
@@ -142,7 +152,7 @@ export function keyPane(ctx, key) {
     return coll;
   }
   if (shape === 'list') {
-    return { el: h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key } }, keyNote(key), chipsEditor(base, [key], v, key)) };
+    return { el: h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key } }, chipsEditor(base, [key], v, key)) };
   }
   if (shape === 'map') {
     const lay = sizeOf(v) > BIG_CHARS ? bigLayout(v) : { mode: 'rows', parts: [] };
@@ -154,16 +164,16 @@ export function keyPane(ctx, key) {
     }
     if (lay.mode === 'raw') {
       const kb = Math.round(sizeOf(v) / 1024);
-      const wrap = h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key } }, keyNote(key),
+      const wrap = h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key } },
         h('div.ws-big', h('b', '字段'), h('span', cnt(Object.keys(v).length) + ' 个：' + Object.keys(v).slice(0, 12).map((k) => labelAt(sc, [key, k], base.context) || k).join('、') + (Object.keys(v).length > 12 ? '……' : '')),
           h('b', '大小'), h('span', '约 ' + cnt(kb) + ' KB')),
         h('div', { dataset: { slot: 'raw' } }, h('button.ws-pb', { type: 'button', onclick: (e) => e.target.closest('[data-slot]').replaceChildren(rawEditor(base, [key], v, { readonly: kb > 1024 })) }, kb > 1024 ? '看原文（只读）' : '看或改原文')));
       return { el: wrap };
     }
-    return { el: h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key } }, keyNote(key), fieldGrid(base, [key], v), addFieldControl(base, [key], v).el) };
+    return { el: h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key } }, fieldGrid(base, [key], v), addFieldControl(base, [key], v).el) };
   }
   if (shape === 'text' && (PROSE_KEYS.has(key) || v.length > 120 || v.includes('\n'))) return prosePane(base, key, v);
-  return { el: h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key } }, keyNote(key), fieldRow(base, [key], key, v, { removable: true, note: '' })) };
+  return { el: h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key } }, fieldRow(base, [key], key, v, { removable: true, note: '' })) };
 }
 
 // 再分小目：几列条目各是一目（名录＋详情），不是列的字段归「其余」。labelOf 目名、nounOf 条目称谓、topOf 按哪种条目称呼与分组
@@ -194,7 +204,7 @@ function prosePane(ctx, key, value) {
   show(value);
   const asks = ctx.say ? proseAsks(sc, [key], value) : [];
   return { el: h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key } }, h('div.ws-prose', ta,
-    h('aside', h('p', topNote(key) || '', h('code', key)), count,
+    h('aside', count,
       asks.length ? h('div', h('i', '请国师'), asks.map((a) => h('button.ws-pb', { type: 'button', title: a.text, onclick: () => ctx.say(a.text, { send: true, pin: a.pin }) }, a.label === '请国师拟' ? '拟一篇' : a.label))) : null))) };
 }
 

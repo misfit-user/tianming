@@ -23,7 +23,24 @@ export function treeView(ctx) {
   const search = h('input.ws-search', { placeholder: '寻区划', title: '按名、编号寻', value: ui.filter.get(KEY) || '', spellcheck: 'false', dataset: { fk: KEY + '#search' },
     oninput: () => { ui.filter.set(KEY, search.value); renderDir(); } });
   const count = h('div.ws-dir-count');
-  const listBox = h('div.ws-list.ws-scroll.ws-tree', { dataset: { sk: 'l:' + KEY } });
+  // ↑↓ 一处处走；→ 展开、再按进到下辖，← 收起、再按回到上一级
+  const listBox = h('div.ws-list.ws-scroll.ws-tree', { dataset: { sk: 'l:' + KEY }, onkeydown: (e) => {
+    const row = /^Arrow/.test(e.key) ? e.target.closest('.ws-tnode') : null;
+    if (!row) return;
+    e.preventDefault();
+    const path = row.dataset.path, segs = parse(path), depth = (segs.length - 4) / 2;
+    const isOpen = row.dataset.kids === 'open';
+    let to = null;
+    if (e.key === 'ArrowDown' || (e.key === 'ArrowRight' && (isOpen || segs.length === 2))) to = row.nextElementSibling;
+    else if (e.key === 'ArrowUp') to = row.previousElementSibling;
+    else if (e.key === 'ArrowRight' || isOpen) {
+      if (!row.dataset.kids) return;
+      toggle(path, depth);
+      listBox.querySelector('[data-path="' + CSS.escape(path) + '"]')?.focus();
+      return;
+    } else if (segs.length > 2) to = listBox.querySelector('[data-path="' + CSS.escape(format(segs.slice(0, -2))) + '"]');
+    if (to && to.dataset.path) { ctx.focus(to.dataset.fk); select(to.dataset.path); }
+  } });
   const el = h('div.ws-coll', h('div.ws-dir', h('div.ws-dir-tools', search), count, listBox), detail);
 
   const expanded = (path, depth) => ui.open.has('t:' + path) || (!ui.open.has('t!' + path) && depth < 1);
@@ -46,7 +63,7 @@ export function treeView(ctx) {
     const rows = [];
     let total = 0;
     for (const t of trees) {
-      rows.push(h('button.ws-tnode' + (cur === t.path ? '.on' : ''), { type: 'button', '--d': 0, onclick: () => select(t.path) },
+      rows.push(h('button.ws-tnode' + (cur === t.path ? '.on' : ''), { type: 'button', '--d': 0, dataset: { path: t.path, fk: KEY + '#' + t.path }, onclick: () => select(t.path) },
         h('u', '◆'), h('span', { style: { fontFamily: 'var(--f-title)', letterSpacing: '.16em' } }, t.factionName), h('small', cnt(countAll(t.nodes)) + ' 处')));
       const walk = (nodes, trail) => {
         for (const n of nodes) {
@@ -78,7 +95,7 @@ export function treeView(ctx) {
     const open = expanded(n.path, n.depth);
     const arrow = kids ? h('u', { onclick: (e) => { e.stopPropagation(); toggle(n.path, n.depth); } }, open ? '▾' : '▸') : h('u', '·');
     const level = levelOf(n.node, parse(n.path));
-    return h('button.ws-tnode' + (cur === n.path ? '.on' : ''), { type: 'button', '--d': depth, dataset: { path: n.path }, onclick: () => select(n.path) },
+    return h('button.ws-tnode' + (cur === n.path ? '.on' : ''), { type: 'button', '--d': depth, dataset: { path: n.path, fk: KEY + '#' + n.path, kids: kids && !crumb ? (open ? 'open' : 'shut') : '' }, onclick: () => select(n.path) },
       crumb ? h('u', '·') : arrow, h('span', crumb || nameOf(n.node)), h('small', [level, kids ? cnt(kids) + ' 下辖' : ''].filter(Boolean).join(' · ')));
   }
 

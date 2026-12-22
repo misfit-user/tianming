@@ -1,7 +1,12 @@
 /* 剧本工坊 · 国师席：主案右边另一张纸——国师的手札。
    你的话是一张张小笺，国师的每一轮是一段记事：步子成签、改动成折子，落笔与否由你。 */
 
-.ws-dock-slot { width: var(--ws-dock-w); }
+.ws-dock-slot { position: relative; min-height: 0; display: flex; width: var(--ws-dock-w); }
+/* 主案与席之间的一道缝：拖它定席的宽窄 */
+.ws-grip { position: absolute; z-index: 2; left: 0; top: .75rem; bottom: .75rem; width: .625rem; cursor: col-resize; touch-action: none; }
+.ws-grip::after { content: ''; position: absolute; left: 50%; top: 50%; width: .1875rem; height: 2.5rem; margin: -1.25rem 0 0 -.09375rem; border-radius: 1px; background: var(--gold-line); transition: height var(--t-2) var(--ease-out), background var(--t-2); }
+.ws-grip:hover::after, .ws-grip:focus-visible::after, .ws.gripping .ws-grip::after { height: 6rem; background: var(--gold-hi); }
+.ws.gripping, .ws.gripping * { cursor: col-resize !important; user-select: none; }
 .ws.no-dock .ws-dock-slot { display: none !important; }
 
 .ag { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; margin: .75rem .75rem .75rem .625rem; color: var(--ink);
@@ -9,9 +14,6 @@
   box-shadow: var(--sh-paper), inset 0 0 0 1px rgba(120, 90, 50, .34), inset 0 0 2.5rem rgba(150, 110, 60, .12); }
 .ag button { font-family: inherit; }
 .ag :focus-visible { outline: 2px solid var(--verm); outline-offset: 1px; }
-
-/* 小图：线描不填，随字色（icons.js） */
-.ag-ic { flex: none; width: 1.125rem; height: 1.125rem; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 
 /* ---------- 席头：名（卷名）、三枚小钮 ---------- */
 .ag-head { flex: none; display: flex; align-items: center; gap: .625rem; padding: .375rem .4375rem .375rem .875rem; border-bottom: 1px solid var(--ws-line-2); }

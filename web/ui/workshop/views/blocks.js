@@ -111,7 +111,9 @@ function tableEditor(ctx, segs, rows, cols, { keyed }) {
   const more = inBatches(ctx, segs, rows.length, tbody, (r) => line(rows[r], r));
   // 各列都有定宽的，表只占那么宽；有伸缩的长字列才铺满（排不下时左右拖）。列头的名目也得放得下
   const lead = keyed ? Math.min(12, Math.max(5, ...rows.map((r) => wideOf(labelAt(sc, segs.concat(r.i), ctx.context) || r.i) * 1.04 + 1))) : 0, ctl = keyed ? 2.25 : 5.25;
-  const wide = cols.map((c) => c.w && Math.max(c.w, wideOf(nameOf(c)) + 0.75));
+  // 显着英文原键时，有定数的一列后头还跟着代码
+  const code = (c) => (ctx.ui && ctx.ui.keys && choicesAt(segs.concat(rows[0].i, c.key)) ? 1.5 + Math.max(...rows.map((r) => wideOf(r.value[c.key] || ''))) : 0);
+  const wide = cols.map((c) => c.w && Math.max(c.w + code(c), wideOf(nameOf(c)) + 0.75));
   const flex = wide.some((w) => !w);
   const sum = wide.reduce((n, w, i) => n + (cols[i].meta ? 0 : w || 12), lead + ctl);
   const col = (w, i) => h('col' + (i != null && cols[i].meta ? '.meta' : ''), w ? { style: { width: w.toFixed(2) + 'em' } } : null);

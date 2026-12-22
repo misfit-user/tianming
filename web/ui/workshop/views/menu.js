@@ -4,10 +4,12 @@ import { h } from '../../core/dom.js';
 import { entryAsks } from '../model/asks.js';
 import { format } from '../model/path.js';
 import { pathLabel } from '../model/catalog.js';
+import { icon } from '../agent/icons.js';
 
-// items：[{ label, hint, onpick, danger（删去之类，朱字） }]
-export function menuButton(label, items, { title = '', cls = '' } = {}) {
-  const btn = h('button.ws-pb' + cls, { type: 'button', title: title || null, 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, label);
+// items：[{ label, hint, onpick, danger（删去之类，朱字）, on（开着没有：前面打勾）, off（做不了的缘由：灰着，点了不动） }]，
+// 或一个点开时现取的函数；base：钮的样子（纸上的 ws-pb、横栏的 ws-key）
+export function menuButton(label, items, { title = '', cls = '', base = 'ws-pb' } = {}) {
+  const btn = h('button.' + base + cls, { type: 'button', title: title || null, 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, label);
   const wrap = h('span.ws-mn', btn);
   let pop = null;
   const onDoc = (e) => { if (pop && !wrap.contains(e.target)) close(false); };
@@ -20,8 +22,9 @@ export function menuButton(label, items, { title = '', cls = '' } = {}) {
     if (refocus) btn.focus();
   }
   function open() {
-    const rows = items.map((it) => h('button.ws-pick-row' + (it.danger ? '.danger' : ''), { type: 'button', role: 'menuitem', title: it.title || null,
-      onclick: () => { close(true); it.onpick(); } }, h('b', it.label), it.hint ? h('small', it.hint) : null));
+    const rows = (typeof items === 'function' ? items() : items).map((it) => h('button.ws-pick-row' + (it.danger ? '.danger' : '') + (it.off ? '.off' : '') + (it.on ? '.on1' : ''), {
+      type: 'button', role: it.on === undefined ? 'menuitem' : 'menuitemcheckbox', 'aria-checked': it.on === undefined ? null : String(!!it.on), 'aria-disabled': it.off ? 'true' : null, title: it.title || null,
+      onclick: () => { if (it.off) return; close(true); it.onpick(); } }, it.on ? icon('check') : null, h('b', it.label), it.off || it.hint ? h('small', it.off || it.hint) : null));
     pop = h('div.ws-pick.ws-menu', { role: 'menu' }, h('div.ws-pick-list', rows));
     pop.addEventListener('keydown', (e) => {
       const i = rows.indexOf(document.activeElement);

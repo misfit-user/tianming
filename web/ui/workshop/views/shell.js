@@ -1,46 +1,50 @@
-// 剧本工坊 · 外壳：卷首横栏、章签、主案、国师席、案脚；键盘；开卷、存卷、写回、试玩、导出。
+// 剧本工坊 · 外壳：卷首横栏、目录、主案、国师席；键盘；开卷、存卷、写回、试玩、导出。
 // 稿子（工作本）由 session 持有：掩卷不丢，试玩回来、再点「著卷」原样在。
 import { h, replaceChildren as put } from '../../core/dom.js';
-import { juan, yapai, sealButton, qianzi } from '../../kit/index.js';
+import { juan, qianzi } from '../../kit/index.js';
 import { createDoc } from '../model/doc.js';
-import { CHAPTERS, MISC, GLANCE, chapterKeys, chapterById, pathLabel, entityTitle } from '../model/catalog.js';
-import { essentials } from '../model/glance.js';
-import * as start from '../../adapter/workshop-start.js';
+import { GLANCE, chapterById, pathLabel, entityTitle } from '../model/catalog.js';
+import { createTrail } from '../model/trail.js';
 import * as schema from '../../adapter/workshop-schema.js';
-import { adminTrees, flattenTree } from '../model/dialect.js';
 import { format } from '../model/path.js';
 import * as src from '../../adapter/workshop.js';
-import { chapterView, countOf, chapterFill } from './chapter.js';
+import { chapterView, pagesOf, pageAt } from './chapter.js';
 import { launchView } from './launch.js';
 import { glanceView } from './glance.js';
 import { openFinder } from './finder.js';
 import { createCrib } from './crib.js';
-
-const cnt = (n) => String(n);   // 工坊里的数是数据：一律阿拉伯数字，窄处也排得下
+import { createTopbar } from './topbar.js';
+import { createRail } from './rail.js';
+import { createHistory } from './history.js';
+import { createGrip } from './grip.js';
 
 const AUTOSAVE = '__autosave__';
 const AUTOSAVE_MS = 120000;
 const NO_KERNEL = '这里没有游戏内核：从游戏启幕的「著卷」进来才能写回、试玩';
 const msg = (err) => String((err && err.message) || err || '未知的错');
-// 「原键」：字段的英文键显不显（改模组、对照代码的人打开；记在本机）
-const KEYS_PREF = 'tm.workshop.showKeys';
-const loadKeys = () => { try { return localStorage.getItem(KEYS_PREF) === '1'; } catch (_err) { return false; } };
+// 字段怎么显：用途都摆在字段下面、英文原键跟在名后（改模组、对照代码的人打开）；各记在本机
+const SHOWN = { notes: ['tm.workshop.showNotes', 'show-notes'], keys: ['tm.workshop.showKeys', 'show-keys'] };
+const loadShown = (k) => { try { return localStorage.getItem(SHOWN[k][0]) === '1'; } catch (_err) { return false; } };
 const hhmm = (iso) => { const d = iso ? new Date(iso) : null; return d && !Number.isNaN(d.getTime()) ? String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') : ''; };
 
 export function newUiState() {
-  return { chapter: GLANCE.id, key: new Map(), sub: new Map(), sel: new Map(), filter: new Map(), raw: new Set(), shown: new Map(), open: new Set() };
+  return { chapter: GLANCE.id, key: new Map(), sub: new Map(), sel: new Map(), filter: new Map(), raw: new Set(), shown: new Map(), open: new Set(), trail: createTrail() };
 }
 
 // session：{ doc, project:{ id, name, source, gameId }, ui, unsaved, savedAt, autosavedRev }
 // extensions：{ dock(shellApi) → { el, dispose … }, atlas(shellApi) → { mount, light, where, dispose } }（国师席、舆图，可无）
 export function createShell({ session, stage = null, onPlaytest = null, onClose = null, extensions = {} }) {
   const el = h('div.ws.no-dock', { role: 'application', 'aria-label': '剧本工坊' });
-  const bar = h('header.ws-bar');
-  const rail = h('nav.ws-rail', { 'aria-label': '章' });
+  const bar = createTopbar({ on: {
+    home: () => goHome(), back: () => stroll(-1), forward: () => stroll(1), find: () => find(), undo: () => undo(), redo: () => redo(), history: () => hist.toggle(),
+    save: () => save(), play: () => playtest(), dock: () => toggleDock(), close: () => close()
+  }, menu: () => moreItems(), noPlay: src.env.kernel() && onPlaytest ? '' : NO_KERNEL });
+  const rail = createRail({ go: (to) => navigate(to) });
   const main = h('main.ws-main');
-  const dockSlot = h('aside.ws-dock-slot', { style: { minHeight: 0, display: 'flex' } });
-  const foot = h('footer.ws-foot');
-  el.append(bar, h('div.ws-body', rail, main, dockSlot), foot);
+  const grip = createGrip(el);
+  const dockSlot = h('aside.ws-dock-slot', grip.el);
+  const hist = createHistory({ host: el, session, anchor: bar.hist });
+  el.append(bar.el, h('div.ws-body', rail.el, main, dockSlot));
   const host = document.getElementById('tm-newui-root') || document.body;
   host.append(el);
 
@@ -53,8 +57,8 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
   let closed = false;
   let docOffs = [];
   let dock = null;
-  let histBox = null;
   let finder = null;
+  let strolling = false;    // 这一回重画是退、进过来的
   let atlas = null, atlasLoad = null;
 
   const isDirty = () => !!session.doc && (session.doc.dirty() || session.unsaved);
@@ -87,88 +91,29 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     });
   }
 
-  // ---------- 卷首横栏 ----------
-  const home = sealButton({ chars: ['著', '卷'], size: '2.5rem', title: '卷源：换一卷', rotate: -4, onclick: () => goHome() });
-  home.classList.add('ws-home');
-  const nameB = h('b'), nameS = h('small');
-  const offBtn = (label, reason) => h('button.q-yapai.off', { type: 'button', 'aria-disabled': 'true', title: reason, onclick: () => notice(label + '：' + reason) }, label);
-  const bSave = yapai('存卷', { onclick: () => save(), title: '存进工坊卷宗（Ctrl S）' });
-  const bPlay = src.env.kernel() && onPlaytest ? yapai('试玩', { onclick: () => playtest(), title: '以此稿开一局试玩' }) : offBtn('试玩', NO_KERNEL);
-  const bBack = src.env.kernel() ? yapai('写回', { onclick: () => writeBack(), title: '装进游戏的开卷目录' }) : offBtn('写回', NO_KERNEL);
-  const bExport = yapai('导出', { onclick: () => exportDialog(), title: '导出剧本文件' });
-  const acts = h('div.ws-acts', bSave, bPlay, bBack, bExport);
-  const kUndo = h('button.ws-key', { type: 'button', title: '撤销（Ctrl Z）', onclick: () => undo() }, '撤销');
-  const kRedo = h('button.ws-key', { type: 'button', title: '重做（Ctrl Shift Z）', onclick: () => redo() }, '重做');
-  const kFind = h('button.ws-key', { type: 'button', title: '检索（Ctrl K）', onclick: () => find() }, '检索', h('kbd', 'Ctrl K'));
-  const kRaw = h('button.ws-key', { type: 'button', title: '显出字段的英文原键（对照代码、改模组时用）', onclick: () => setKeys(!showKeys) }, '原键');
-  const kDock = h('button.ws-key', { type: 'button', title: '国师席：开合', hidden: true, onclick: () => toggleDock() }, '国师');
-  const keys = h('div.ws-keys', kUndo, kRedo, kFind, kRaw, kDock);
-  let showKeys = false;
-  function setKeys(on, { quiet = false } = {}) {
-    showKeys = !!on;
-    el.classList.toggle('show-keys', showKeys);
-    kRaw.classList.toggle('on', showKeys);
-    kRaw.setAttribute('aria-pressed', String(showKeys));
+  // ---------- 字段怎么显、⋯ 里的几条 ----------
+  const shown = { notes: false, keys: false };
+  function show(k, on, { quiet = false } = {}) {
+    shown[k] = !!on;
+    el.classList.toggle(SHOWN[k][1], shown[k]);
     if (quiet) return;
-    try { localStorage.setItem(KEYS_PREF, showKeys ? '1' : '0'); } catch (_err) { /* 记不下就只这一回 */ }
+    try { localStorage.setItem(SHOWN[k][0], shown[k] ? '1' : '0'); } catch (_err) { /* 记不下就只这一回 */ }
     if (session.doc) renderMain();
   }
-  setKeys(loadKeys(), { quiet: true });
-  const bClose = yapai('掩卷', { onclick: () => close(), title: '收起工坊（稿子留着，再点「著卷」回来）' });
-  bar.append(home, h('div.ws-name', nameB, nameS), h('span.ws-spacer'), acts, keys, h('div.ws-acts', bClose));
-
-  // ---------- 章签 ----------
-  function gist(sc, c) {
-    if (c.id === 'glance') {
-      let entry = null;
-      try { entry = start.loaded() ? start.inspect(sc) : null; } catch (_err) { entry = null; }
-      const lack = essentials(sc, entry).filter((it) => it.need === 'must' && it.ok === false).length;
-      return lack ? '缺 ' + cnt(lack) + ' 件' : entry ? '可开局' : '……';
-    }
-    if (c.id === 'peopleLineages' && Array.isArray(sc.characters)) return cnt(sc.characters.length) + ' 人';
-    if (c.id === 'factionsSociety' && Array.isArray(sc.factions)) return cnt(sc.factions.length) + ' 方';
-    if (c.id === 'eventsChronicle' && Array.isArray(sc.events)) return cnt(sc.events.length) + ' 事';
-    if (c.id === 'adminMap') {
-      let n = 0;
-      for (const t of adminTrees(sc)) n += flattenTree(t.nodes).length;
-      if (n) return cnt(n) + ' 处';
-    }
-    return cnt(chapterKeys(sc, c.id).present.length) + ' 项';
-  }
-  // 一章一枚签，重绘只改签上的字与样子，不换签：换了签，刚点过的那一枚底下指针没动，悬停提示又冒出来
-  const railSlips = new Map();
-  function renderRail() {
-    const sc = session.doc && session.doc.scenario;
-    if (!sc) { rail.replaceChildren(); railSlips.clear(); el.classList.add('no-rail'); return; }
-    el.classList.remove('no-rail');
-    const list = [GLANCE].concat(CHAPTERS);
-    if (chapterKeys(sc, 'misc').present.length) list.push(MISC);
-    const slips = list.map((c) => {
-      const fill = c.id === 'misc' || c.id === 'glance' ? { missing: [] } : chapterFill(sc, c.id);
-      let slip = railSlips.get(c.id);
-      if (!slip) {
-        const g = h('small');
-        slip = { b: h('button', { type: 'button', onclick: () => navigate({ chapter: c.id }) }, h('b', c.short), g), g };
-        railSlips.set(c.id, slip);
-      }
-      const { b } = slip;
-      b.className = 'ws-slip' + (c.id === 'glance' ? ' glance' : '') + (session.ui.chapter === c.id ? ' on' : '') + (fill.missing.length ? ' gap' : '');
-      // 悬停提示收编过 title（挪进 data-tiao）的，话没变就不再写回去
-      const tip = c.title + (fill.missing.length ? '（规格尚缺 ' + fill.missing.length + ' 项）' : '');
-      if (b.dataset.tiao === tip) b.removeAttribute('title');
-      else if (b.getAttribute('title') !== tip) b.setAttribute('title', tip);
-      const g = gist(sc, c);
-      if (slip.g.textContent !== g) slip.g.textContent = g;
-      return b;
-    });
-    if (slips.length !== rail.children.length || slips.some((b, i) => rail.children[i] !== b)) rail.replaceChildren(...slips);
-  }
+  for (const k of Object.keys(SHOWN)) show(k, loadShown(k), { quiet: true });
+  const moreItems = () => [
+    { label: '写回游戏', hint: '装进开卷目录，开局时就能选', off: src.env.kernel() ? '' : NO_KERNEL, onpick: () => writeBack() },
+    { label: '导出文件', hint: '这一卷的全部内容，一份 JSON', onpick: () => exportDialog() },
+    { label: '换一卷', hint: '回到卷源；没存的先问你', onpick: () => goHome() },
+    { label: '字段说明都摆出来', hint: '每一项底下写着它做什么用', on: shown.notes, onpick: () => show('notes', !shown.notes) },
+    { label: '显出英文原键', hint: '对照代码、改模组时用', on: shown.keys, onpick: () => show('keys', !shown.keys) }
+  ];
 
   // ---------- 主案 ----------
   function viewCtx() {
     return {
       doc: session.doc,
-      ui: Object.assign(session.ui, { rerender: renderMain, keys: showKeys }),
+      ui: Object.assign(session.ui, { rerender: renderMain, keys: shown.keys }),
       notice,
       focus: (fk) => { pendingFocus = fk; },
       ask: dock && dock.ask ? (what) => { openDock(); dock.ask(what); } : null,
@@ -203,6 +148,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
       view = chapterView(viewCtx(), session.ui.chapter);
     }
     put(main, view.el, session.doc ? crib.sync(view.el) : null);
+    if (session.doc) { trail().visit(placeNow(), { moved: strolling }); paintBar(); }
     dock?.refreshFocus?.();
     for (const n of main.querySelectorAll('[data-sk]')) if (scrolls.has(n.dataset.sk)) n.scrollTop = scrolls.get(n.dataset.sk);
     if (fk) {
@@ -219,42 +165,18 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     main.replaceChildren(h('div.ws-busy', h('i'), text, h('i')));
   }
 
-  // ---------- 案脚 ----------
-  function renderFoot() {
+  function paintBar() {
     const s = session;
-    if (!s.doc) { put(foot, h('span', '剧本工坊'), h('span', '择一卷起手')); return; }
-    const n = s.doc.editCount();
-    const dirty = isDirty();
-    const srcLabel = s.project.source && s.project.source.label ? s.project.source.label : '';
-    put(foot, 
-      srcLabel ? h('span', '底本 ', h('b', srcLabel)) : null,
-      h('span', '改动 ', h('b', cnt(n)), ' 笔'),
-      saving ? h('span', '存卷中……') : dirty ? h('span.warn', '未存') : h('span.ok', s.savedAt ? '已存 · ' + hhmm(s.savedAt) : '未改'),
-      s.project.gameId ? h('span', '已写回游戏') : null,
-      h('span.ws-spacer'),
-      h('button', { type: 'button', onclick: () => toggleHistory() }, '改动史'),
-      h('button', { type: 'button', onclick: () => find() }, '检索 · Ctrl K'));
+    if (!s.doc) { bar.paint({ sc: null, dock: !!dock, docked: docked() }); return; }
+    const prev = trail().peek(-1), next = trail().peek(1);
+    bar.paint({ sc: s.doc.scenario, project: s.project, doc: s.doc, saving, dirty: isDirty(), savedAt: s.savedAt ? hhmm(s.savedAt) : '',
+      prev: prev && prev.label, next: next && next.label, dock: !!dock, docked: docked() });
   }
-
   function paintChrome() {
-    const s = session;
-    const sc = s.doc && s.doc.scenario;
-    nameB.textContent = sc ? (sc.name || '未命名剧本') : '剧本工坊';
-    nameS.replaceChildren();
-    if (sc) {
-      nameS.append([sc.dynasty, sc.era, sc.role].filter(Boolean).join(' · ') || '（时代未填）');
-      if (s.project.source && s.project.source.kind === 'official') nameS.append(h('i', '官方底本的副本'));
-      else if (!s.project.id) nameS.append(h('i', '新稿 · 未入卷宗'));
-    } else nameS.append('著卷：改一卷，或另起一卷');
-    acts.hidden = !sc;
-    keys.hidden = !sc;
-    kUndo.disabled = !(sc && s.doc.canUndo());
-    kRedo.disabled = !(sc && s.doc.canRedo());
-    bSave.classList.toggle('dirty', isDirty());
-    kDock.hidden = !dock;
-    renderRail();
-    renderFoot();
-    if (histBox) paintHistory();
+    paintBar();
+    el.classList.toggle('no-rail', !session.doc);
+    rail.paint(session.doc ? session.doc.scenario : null, session.ui);
+    hist.paint();
   }
 
   // ---------- 开卷、换卷 ----------
@@ -326,6 +248,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     session.doc = null;
     session.project = null;
     session.unsaved = false;
+    hist.close();
     dock?.setDoc?.(null);
     await loadResume();
     paintChrome();
@@ -344,7 +267,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     const s = session;
     if (!s.doc || saving) return false;
     saving = true;
-    renderFoot();
+    paintBar();
     try {
       if (!s.project.id) s.project.id = src.newProjectId();
       const meta = await src.saveProject({ id: s.project.id, name: s.doc.scenario.name || s.project.name, source: s.project.source, scenario: s.doc.scenario, gameId: s.project.gameId });
@@ -378,33 +301,43 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
   function undo() { const e = session.doc && session.doc.undo(); if (e) notice('撤销：' + e.label); }
   function redo() { const e = session.doc && session.doc.redo(); if (e) notice('重做：' + e.label); }
 
-  function toggleHistory() {
-    if (histBox) { histBox.remove(); histBox = null; return; }
-    if (!session.doc) return;
-    histBox = h('div.ws-float.ws-hist', { role: 'dialog', 'aria-label': '改动史' });
-    el.append(histBox);
-    paintHistory();
-  }
-  function paintHistory() {
-    if (!histBox || !session.doc) return;
-    const { done, undone } = session.doc.history();
-    const t = (at) => { const d = new Date(at); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
-    const rows = [];
-    undone.slice().reverse().forEach((e, k) => {
-      const steps = undone.length - k;
-      rows.push(h('li.undone.k-' + e.kind, { title: '点了重做到这一笔' }, h('i', t(e.at)), h('span', e.label), h('button.ws-pb.bare', { type: 'button', onclick: () => { for (let i = 0; i < steps; i++) session.doc.redo(); } }, '重做')));
-    });
-    done.slice().reverse().forEach((e) => {
-      rows.push(h('li.k-' + e.kind, h('i', t(e.at)), h('span', e.label), h('button.ws-pb.bare', { type: 'button', title: '撤回到这一笔之前', onclick: () => session.doc.undoTo(e.id) }, '撤回')));
-    });
-    histBox.replaceChildren(h('h4', '改动史', h('small', '新的在上 · 撤回了的灰着，可重做')),
-      h('ol.ws-scroll', rows.length ? rows : h('li', h('span', { style: { color: 'var(--ink-faint)' } }, '还没有改动'))));
-  }
-
   // ---------- 检索、跳转 ----------
   function find() {
     if (!session.doc || finder) return;
-    finder = openFinder({ host: el, doc: session.doc, navigate, onClose: () => { finder = null; } });
+    finder = openFinder({ host: el, doc: session.doc, anchor: bar.find, recent: trail().recent(8), navigate, onClose: () => { finder = null; } });
+  }
+
+  // 眼下这一处：退回来、检索框里再点，都照它走。item：那一条本身（前面增删过了，凭它认出挪到第几）
+  const trail = () => session.ui.trail || (session.ui.trail = createTrail());
+  function placeNow() {
+    const doc = session.doc, ui = session.ui, chapter = ui.chapter;
+    if (chapter === GLANCE.id) return { go: { chapter }, label: GLANCE.short, item: null };
+    const sc = doc.scenario, short = chapterById(chapter).short;
+    const key = pageAt(sc, ui, chapter);
+    let w = null;
+    try { w = view && view.where ? view.where() : null; } catch (_err) { w = null; }
+    const segs = (w && w.segs) || [];
+    if (segs[0] === key && key === 'adminHierarchy' && segs.length > 1) return { go: { chapter, key, node: format(segs) }, label: pathLabel(sc, segs), item: null };
+    if (segs[0] === key && w.index != null && doc.has(segs)) {
+      const go = { chapter, key, sel: [w.list, w.index] };
+      if (w.list.length === 2 && ui.sub.has(key)) go.sub = w.list[1];
+      return { go, label: pathLabel(sc, segs), item: doc.get(segs) };
+    }
+    const page = pagesOf(sc, chapter).find((p) => p.id === key);
+    return { go: Object.assign({ chapter, key }, ui.sub.has(key) ? { sub: ui.sub.get(key) } : null), label: page && page.title !== short ? short + ' · ' + page.title : short, item: null };
+  }
+  function stroll(by) {
+    if (!session.doc) return;
+    const p = trail().step(by);
+    if (!p) return;
+    const go = Object.assign({}, p.go);
+    if (go.sel && p.item) {
+      const list = session.doc.get(go.sel[0]);
+      const i = Array.isArray(list) ? list.indexOf(p.item) : -1;
+      if (i >= 0) go.sel = [go.sel[0], i];
+    }
+    strolling = true;
+    try { navigate(go); } finally { strolling = false; }
   }
 
   // go：{ chapter, key, sub, sel:[listPath, index], node }
@@ -421,6 +354,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
       for (let i = 4; i < parts.length; i += 2) ui.open.add('t:' + parts.slice(0, i).join('.'));
     }
     paintChrome();
+    rail.reveal();
     renderMain();
     const on = main.querySelector('.ws-row.on, .ws-tnode.on');
     if (on) on.scrollIntoView({ block: 'center' });
@@ -499,8 +433,9 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     else if (segs.length > list.length) text += '，选中 ' + format(segs) + '（' + pathLabel(sc, segs) + '）';
     return { text, label: pathLabel(sc, segs), path: format(segs) };
   }
-  function toggleDock() { if (!dock) return; el.classList.toggle('no-dock'); }
-  function openDock() { el.classList.remove('no-dock'); }
+  const docked = () => !!dock && !el.classList.contains('no-dock');
+  function toggleDock() { if (!dock) return; el.classList.toggle('no-dock'); paintBar(); }
+  function openDock() { if (!dock || docked()) return; el.classList.remove('no-dock'); paintBar(); }
   // 舆图：头一回进有州县的地图一目才载引擎与画幅；此后同一幅画在章页间挪来挪去，镜头与选区不丢
   const atlasPort = {
     mount(slot, key, ctx) {
@@ -520,11 +455,17 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
   // ---------- 键盘 ----------
   function onKey(e) {
     if (closed || document.querySelector('.q-juan-veil')) return;
-    if (e.key === 'Escape' && histBox) { histBox.remove(); histBox = null; return; }
+    if (e.key === 'Escape' && hist.close()) return;
     const mod = e.ctrlKey || e.metaKey;
+    const t = e.target;
+    // Alt ←→：退回、再往前（写字的地方不抢：那是逐词挪光标）
+    if (e.altKey && !mod && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !(t && t.closest && t.closest('input, textarea, select'))) {
+      e.preventDefault();
+      stroll(e.key === 'ArrowLeft' ? -1 : 1);
+      return;
+    }
     if (!mod || e.altKey) return;
     const k = e.key.toLowerCase();
-    const t = e.target;
     const native = t && t.closest && t.closest('.ws-raw, .ws-native-undo');
     if (k === 's') { e.preventDefault(); e.stopPropagation(); save(); }
     else if (k === 'k') { e.preventDefault(); e.stopPropagation(); find(); }
@@ -542,6 +483,8 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     window.removeEventListener('keydown', onKey, true);
     for (const off of docOffs) off();
     docOffs = [];
+    hist.close();
+    grip.dispose();
     dock?.dispose?.();
     atlas?.dispose?.();
     atlas = null;
@@ -555,7 +498,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
   }
 
   // refreshFocus：主案里的视图自己换了选区（不经重绘，如舆图）时，叫国师席重读「眼下」
-  const api = { el, session, notice, confirm, navigate, renderMain, paintChrome, close, save, focus, toggleDock, openDock, refreshFocus: () => dock?.refreshFocus?.(), get doc() { return session.doc; } };
+  const api = { el, session, notice, confirm, navigate, renderMain, paintChrome, close, save, focus, toggleDock, openDock, widenDock: (w) => grip.widen(w), refreshFocus: () => dock?.refreshFocus?.(), get doc() { return session.doc; } };
 
   // ---------- 起 ----------
   // 人物字段的说明、选项与范围照内核的人物字段规格：开发页没有内核，按需载入，载好重画一遍

@@ -39,6 +39,8 @@ function installFakeDom() {
     }
     replaceChildren(...ns) { for (const c of this.childNodes) c.parentNode = null; this.childNodes = []; this.append(...ns); }
     remove() { Text.prototype.remove.call(this); }
+    after(n) { const p = this.parentNode; if (!p) return; if (n.parentNode) n.remove(); p.childNodes.splice(p.childNodes.indexOf(this) + 1, 0, n); n.parentNode = p; }
+    get nextSibling() { const p = this.parentNode; return (p && p.childNodes[p.childNodes.indexOf(this) + 1]) || null; }
     replaceWith(n) { const p = this.parentNode; if (!p) return; if (n.parentNode) n.remove(); p.childNodes[p.childNodes.indexOf(this)] = n; n.parentNode = p; this.parentNode = null; }
     get open() { return this.attrs.has('open'); }
     set open(v) { if (v) this.attrs.set('open', ''); else this.attrs.delete('open'); }
@@ -54,6 +56,9 @@ function installFakeDom() {
     querySelectorAll() { return []; }
     focus() { document.activeElement = this; }
     setSelectionRange() {}
+    scrollIntoView() {}
+    getBoundingClientRect() { return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }; }
+    get offsetWidth() { return 0; }
     select() {}
     fire(t, init) { for (const fn of this.listeners[t] || []) fn(Object.assign({ type: t, target: this, preventDefault() {}, stopPropagation() {} }, init)); }
     click() { this.fire('click'); }
@@ -74,6 +79,9 @@ function installFakeDom() {
   globalThis.window = globalThis;
   globalThis.addEventListener = () => {};
   globalThis.removeEventListener = () => {};
+  globalThis.innerWidth = 1920;
+  globalThis.innerHeight = 1080;
+  globalThis.getComputedStyle = () => ({ fontSize: '16px', getPropertyValue: () => '' });
   const store = new Map();
   globalThis.localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => { store.set(k, String(v)); }, removeItem: (k) => { store.delete(k); } };
   globalThis.requestAnimationFrame = (fn) => setTimeout(fn, 0);

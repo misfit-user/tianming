@@ -1,9 +1,10 @@
 // 剧本工坊 · 区划树：每个势力一棵树（divisions 或 children 两路都认），左树右详，中间的版心照树上露着的次序翻。
 // 选中的是路径；增删挪都在原路径上做，写法不互转。
 import { h, replaceChildren as put } from '../../core/dom.js';
-import { adminTrees } from '../model/dialect.js';
+import { adminTrees, bareRoots } from '../model/dialect.js';
 import { newEntity, chapterById } from '../model/catalog.js';
 import { valueName } from '../model/naming.js';
+import { chapterAsks } from '../model/asks.js';
 import { parse, format } from '../model/path.js';
 import { rawEditor, entityForm, sectionsOf } from './blocks.js';
 import { entryHead, followSections } from './collection.js';
@@ -45,7 +46,14 @@ export function treeView(ctx) {
   let follow = null;
   const near = { prev: '', next: '' };
   const spine = createSpine({ chapter: (chapterById(ui.chapter) || { short: '区划' }).short, book: doc.scenario.name, onTurn: (by) => turn(by) });
-  const el = h('div.ws-coll', h('div.ws-dir', h('div.ws-dir-tools', search), count, listBox), spine.el, detail);
+  // 名录里有、这里还没有树的几方：一方一方添，或一回起齐
+  const bare = bareRoots(doc.scenario);
+  function plant(roots) {
+    ui.sel.set(KEY, KEY + '.' + roots[0].key);   // 先记下要看哪一棵，再写稿：写稿当即重画
+    doc.transact(roots.length > 1 ? '给 ' + cnt(roots.length) + ' 方各起一棵区划树' : '起「' + roots[0].name + '」的区划树', (tx) => { for (const r of roots) tx.set([KEY, r.key], r.root); });
+  }
+  const more = bare.length && adminTrees(doc.scenario).length ? menuButton('＋ 一方', bare.map((r) => ({ label: r.name, onpick: () => plant([r]) })), { title: '给名录里还没有区划的势力起一棵树', cls: '.zhu' }) : null;
+  const el = h('div.ws-coll', h('div.ws-dir', h('div.ws-dir-tools', search, more), count, listBox), spine.el, detail);
 
   const expanded = (path, depth) => ui.open.has('t:' + path) || (!ui.open.has('t!' + path) && depth < 1);
   const toggle = (path, depth) => {
@@ -100,7 +108,7 @@ export function treeView(ctx) {
     near.prev = at > 0 ? paths[at - 1] : '';
     near.next = paths[at + 1] || '';
     spine.paint({ at: at + 1, of: rows.length, prev: near.prev && '上一处' + named(near.prev), next: near.next && '下一处' + named(near.next) });
-    put(listBox, rows.length ? rows : h('p.ws-hint', '没有合的区划'));
+    put(listBox, rows.length ? rows : q ? h('p.ws-hint', '没有合的区划') : null);
   }
 
   const levelOf = (node, segs) => {
@@ -121,8 +129,11 @@ export function treeView(ctx) {
     const trees = adminTrees(doc.scenario);
     const path = current(trees);
     if (!path) {
-      detail.replaceChildren(h('div.ws-empty', h('b', '尚无区划'), h('small', '行政区划按势力分树。可从原文起一份，或请国师代拟。'),
-        h('button.ws-pb.zhu', { type: 'button', onclick: () => ctx.openRaw?.(KEY) }, '看原文')));
+      const ask = ctx.say ? chapterAsks(doc.scenario, 'adminMap')[0] : null;
+      detail.replaceChildren(h('div.ws-empty', h('b', '尚无区划'), h('small', bare.length ? '区划按势力分树：先各起一棵空树，再一处处往下添' : '区划按势力分树，得先有势力'),
+        h('div.ws-pbs', bare.length ? h('button.ws-pb.zhu', { type: 'button', onclick: () => plant(bare) }, '＋ 给 ' + cnt(bare.length) + ' 方各起一树')
+          : h('button.ws-pb.zhu', { type: 'button', onclick: () => ctx.navigate({ chapter: 'factionsSociety', key: 'factions' }) }, '先去立势力'),
+        ask ? h('button.ws-pb.shi', { type: 'button', title: ask.text, onclick: () => ctx.say(ask.text, { send: true, pin: ask.pin }) }, '请国师' + ask.label) : null)));
       return;
     }
     const segs = parse(path);

@@ -49,6 +49,20 @@ export function adminTrees(sc) {
   return trees;
 }
 
+// 势力名录里有、区划里还没有树的几方，各给一个空根。写法同舆图引擎落新地时一样：玩家这一方记在 player 下，别的记在势力编号下
+export function bareRoots(sc) {
+  const trees = adminTrees(sc), pi = (sc && sc.playerInfo) || {}, taken = new Set(trees.map((t) => t.key)), out = [];
+  for (const f of Array.isArray(sc && sc.factions) ? sc.factions : []) {
+    if (!obj(f) || !f.name) continue;
+    const id = f.id || f.name, mine = pi.factionId === id || pi.factionName === f.name;
+    const key = mine ? 'player' : String(id);
+    if (key.includes('.') || taken.has(key) || trees.some((t) => t.factionId === id || t.factionName === f.name || t.key === f.name)) continue;
+    taken.add(key);
+    out.push({ key, name: f.name, root: { factionId: id, factionName: f.name, divisions: [] } });
+  }
+  return out;
+}
+
 function childKeyOf(node) {
   if (Array.isArray(node.divisions)) return 'divisions';
   if (Array.isArray(node.children)) return 'children';

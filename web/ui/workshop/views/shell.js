@@ -129,8 +129,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
       refresh: () => { paintChrome(); renderMain(); },
       idea: (line) => openIdea({ open: openSource, notice, confirm, say: viewSay(), guoshi: !!dock }, { line, read: !!line }),
       play: src.env.kernel() && onPlaytest ? () => playtest() : null,
-      atlas: extensions.atlas ? atlasPort : null,
-      openRaw: null
+      atlas: extensions.atlas ? atlasPort : null
     };
   }
 

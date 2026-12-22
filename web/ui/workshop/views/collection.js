@@ -4,6 +4,7 @@ import { h, replaceChildren as put } from '../../core/dom.js';
 import { entityTitle, entitySub, entityNoun, newEntity, newId, chapterById } from '../model/catalog.js';
 import { valueName } from '../model/naming.js';
 import { factsOf } from '../model/digest.js';
+import { emptyAsk } from '../model/asks.js';
 import { rawEditor, format, clone } from './fields.js';
 import { entityForm, sectionsOf } from './blocks.js';
 import { badge, colorOf } from './face.js';
@@ -153,13 +154,13 @@ export function collectionView(ctx, { segs, top, groupKey = top, noun = entityNo
   }
 
   function addOne() {
-    const items = list();
+    const items = list(), at = items.length;   // 先数好：插进去之后这一列就长了一位
     const item = newEntity(top, items, doc.scenario);
-    doc.insert(segs, items.length, item, '添' + noun + '「' + entityTitle(top, item, items.length) + '」');
+    doc.insert(segs, at, item, '添' + noun + '「' + entityTitle(top, item, at) + '」');
     ui.filter.set(key, '');
     facets.delete(key);
-    ui.sel.set(key, items.length);
-    ctx.focus(format(segs.concat(items.length, 'name')));
+    ui.sel.set(key, at);
+    ctx.focus(format(segs.concat(at, 'name')));
     ui.rerender();
   }
 
@@ -189,7 +190,9 @@ export function collectionView(ctx, { segs, top, groupKey = top, noun = entityNo
     const items = list();
     const i = selected();
     if (i < 0) {
-      detail.replaceChildren(h('div.ws-empty', h('b', '尚无' + noun), h('small', '点左上「添' + noun + '」起一条，或请国师代拟。')));
+      const ask = ctx.say ? emptyAsk(doc.scenario, segs, noun) : null;
+      detail.replaceChildren(h('div.ws-empty', h('b', '尚无' + noun), h('div.ws-pbs', h('button.ws-pb.zhu', { type: 'button', onclick: () => addOne() }, '＋ 添' + noun),
+        ask ? h('button.ws-pb.shi', { type: 'button', title: ask.text, onclick: () => ctx.say(ask.text, { send: true, pin: ask.pin }) }, ask.label) : null)));
       return;
     }
     const item = items[i];

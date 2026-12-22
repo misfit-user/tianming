@@ -54,8 +54,10 @@ function installFakeDom() {
     addEventListener(t, fn) { (this.listeners[t] = this.listeners[t] || []).push(fn); }
     removeEventListener() {}
     contains(n) { for (let x = n; x; x = x.parentNode) if (x === this) return true; return false; }
-    querySelector() { return null; }
+    // 只认一种选择器：[data-某="值"]（工作台重画之后凭它把光标送回去），别的一律当作没有
+    querySelector(sel) { const m = /^\[data-([a-z]+)="(.*)"\]$/.exec(sel); return m ? this.find((e) => String(e.dataset[m[1]]) === m[2]) : null; }
     querySelectorAll() { return []; }
+    closest() { return null; }
     focus() { document.activeElement = this; }
     setSelectionRange() {}
     scrollIntoView() {}
@@ -81,6 +83,7 @@ function installFakeDom() {
   globalThis.window = globalThis;
   globalThis.addEventListener = () => {};
   globalThis.removeEventListener = () => {};
+  globalThis.CSS = { escape: (s) => String(s) };
   globalThis.innerWidth = 1920;
   globalThis.innerHeight = 1080;
   globalThis.getComputedStyle = () => ({ fontSize: '16px', getPropertyValue: () => '' });

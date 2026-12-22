@@ -7796,8 +7796,8 @@
     },
     {
       "path": "ui/workshop/model/asks.js",
-      "sha256": "aacbebc6715ae11fc6500d0aca439e9416236064169fa725901309712a7ef523",
-      "size": 21035
+      "sha256": "9fd5e808dad0ea14fcd28f6fbafdcdfff0dc36600d89486abea3d556472938d3",
+      "size": 21792
     },
     {
       "path": "ui/workshop/model/bundles.js",
@@ -7826,8 +7826,8 @@
     },
     {
       "path": "ui/workshop/model/dialect.js",
-      "sha256": "8ca96b0872515518fd2bcea78c77fa828012b7e9edcda7c5ae7defb3faadf2a9",
-      "size": 3243
+      "sha256": "1e0f2650c561302c74d28eac156beae78636ef7cde279401b309a03b753974b0",
+      "size": 4104
     },
     {
       "path": "ui/workshop/model/digest.js",
@@ -7926,8 +7926,8 @@
     },
     {
       "path": "ui/workshop/views/collection.js",
-      "sha256": "f6a92c4b3726b78b89489facd79e675e5db207d7f536a84f70553728060d957b",
-      "size": 14250
+      "sha256": "67680b18a00de3e65d12dd0a114f44ae3f1ef0c4efb94dcacbd57cc2f5cc88c6",
+      "size": 14582
     },
     {
       "path": "ui/workshop/views/cover.js",
@@ -7991,8 +7991,8 @@
     },
     {
       "path": "ui/workshop/views/shell.js",
-      "sha256": "ea0da3b95b590b171d7dd3261d3fc934684dfb01314841022741a92e605756e1",
-      "size": 28059
+      "sha256": "ede01267d6cea5a7ec6666f5293691c6b33b68f47f5be1db00667f9ac6e6cd64",
+      "size": 28038
     },
     {
       "path": "ui/workshop/views/spine.js",
@@ -8006,8 +8006,8 @@
     },
     {
       "path": "ui/workshop/views/tree.js",
-      "sha256": "d57d2498c3cc87f38259d954a731a784eafc1120b9de668d6357165d400c8d69",
-      "size": 12041
+      "sha256": "a0369d118a76192b79296ad7378bd8cf530cd0157f5a2f8fcca2d7437def774a",
+      "size": 13339
     },
     {
       "path": "ui/workshop/views/upright.js",
@@ -8016,8 +8016,8 @@
     },
     {
       "path": "ui/workshop/workshop.css",
-      "sha256": "4ac95da039c823a164fe5b7522bb91c67568e444abc8174981a9d073b5fd49d2",
-      "size": 91000
+      "sha256": "07d9f58c09897b26a5d7b9c8f81d61ad50c59e8b4dc9f4b61b2fbae42511cd8a",
+      "size": 91060
     },
     {
       "path": "vendor/models/README.md",

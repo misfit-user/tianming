@@ -103,6 +103,15 @@ export function entryAsks(sc, segs) {
   return out;
 }
 
+// ---------- 一列还空着 ----------
+// 这一章起手就劝添的那一列（人物、势力、事件……）用那一句话；别的照时代起个头
+export function emptyAsk(sc, segs, noun) {
+  const known = segs.length === 1 && chapterAsks(sc, chapterOf(segs[0])).find((a) => a.found && a.at && a.at.length === 1 && a.at[0] === segs[0]);
+  if (known) return { label: '请国师' + known.label, text: known.text };
+  return { label: '请国师拟几条', pin: segs.slice(),
+    text: '给圈定的这一列（' + pathLabel(sc, segs) + '）起个头：照本卷的时代、人物与开局形势拟几条' + noun + '，先挑最要紧的，字段写全，人名、势力取名录里已有的。' + UNSURE + '，宁可写虚，不要编造。' };
+}
+
 // ---------- 落了笔之后 ----------
 // 接着做什么（至多三样）：新添的条目核一核史实（史实卷里、国师这一轮没核过的），再是动过的几章里还缺着的。
 // landed：[{ op: 'add' | 'chg' | 'rm', segs }]，在现稿里的位置；checked：国师这一轮已经核过史实

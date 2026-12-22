@@ -3981,8 +3981,8 @@
     },
     {
       "path": "startup-script-phases.json",
-      "sha256": "daa233c5184f8914d888db6150544f2229c5258cdf18a5d2e5a483ae4fcf217b",
-      "size": 425706
+      "sha256": "7bc2f3eca2f3aae711eed2259666568bb89f62274bc01e611cb45a8b5a1eb21c",
+      "size": 425736
     },
     {
       "path": "styles.css",
@@ -4681,13 +4681,13 @@
     },
     {
       "path": "tm-endturn-apply-stages.js",
-      "sha256": "06ac1518239333485b03e80c5bf9f082562ca46754bd473fc8ae4edbc2ec8747",
-      "size": 99675
+      "sha256": "2b33b648eafbbfa591cadd82978d8aef256fff098b22fbdd75d94389acb7b2e9",
+      "size": 99717
     },
     {
       "path": "tm-endturn-apply.js",
-      "sha256": "9ec57c3f5567205a19cf37d955dfd2957a3e7ee96b40bca3f486db70166f8cb3",
-      "size": 364361
+      "sha256": "ca0fbf556b23795a81ed41eccc92ef738e8f391e7b3999cf92898b3dbcb7f209",
+      "size": 366213
     },
     {
       "path": "tm-endturn-core.js",
@@ -5166,8 +5166,8 @@
     },
     {
       "path": "tm-indices.js",
-      "sha256": "dcdf4ba56096ef7560e7f03957f88f8fd6371d98511c2aa4f814408dee04a915",
-      "size": 81003
+      "sha256": "1cee7657551b000dcaa47728b1b25a83648c1e8d8c4219bb6d28cb3ec859c633",
+      "size": 81384
     },
     {
       "path": "tm-influence-groups.js",
@@ -5491,8 +5491,8 @@
     },
     {
       "path": "tm-mechanics-memory.js",
-      "sha256": "96e09746521cea70ac766f31fc44473085712b3467ad58ba3a2db63b2a86f8e6",
-      "size": 86961
+      "sha256": "4de86628ae694002d3379cdf09aa015b55e18914c2c9b95759fc8db052bdb143",
+      "size": 87469
     },
     {
       "path": "tm-mechanics-world.js",
@@ -6261,8 +6261,8 @@
     },
     {
       "path": "tm-relations.js",
-      "sha256": "b3c8efe9f612a967d90de71af8fe5da575741de582c24b58f65dce5eca8c74b1",
-      "size": 72020
+      "sha256": "3dd60e19d97c8beb117f6a09ee87ccad2b10caf1b9c322ffff91991098e8a307",
+      "size": 73740
     },
     {
       "path": "tm-relief-governance-ui.js",
@@ -6436,7 +6436,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "5dc9718e4b27b1cc095a4687fd7100941a4f6e5882ea346f68f2f082bf08f226",
+      "sha256": "791514b903a266bd7f8539aaa2df085403a1a15bec79dcd7e86e4c41e6e81fd9",
       "size": 182995
     },
     {

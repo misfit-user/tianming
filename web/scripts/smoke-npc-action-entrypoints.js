@@ -129,4 +129,143 @@ async function namesakeSettlement(){
  eq(!!a.relations[right.id],true,'existing stable relationship key survives roster disambiguation');
  eq(a.relations[right.name],undefined,'do not fork a parallel relationship under the now unique name');
 }
-(async()=>{await namesakeSettlement();await legacyNpcSettlement();saveRoundtrip(await social());saveRoundtrip(await office());console.log('[smoke-npc-action-entrypoints] PASS '+checks+' assertions');})().catch(e=>{console.error(e.stack);process.exitCode=1;});
+function identityRuntime() {
+  const c = fixture();
+  c.initDataListeners = () => {};
+  c.localStorage = {getItem: () => null};
+  c.DebugLog = {log(){}, warn(){}};
+  c.setTimeout = () => 0;
+  ['tm-utils.js', 'tm-indices.js', 'tm-player-core.js'].forEach(c.load);
+  return c;
+}
+async function strictHarmLabels() {
+  const c = identityRuntime(), apply = formal(c);
+  const a = c.actor('maker','陆伯安',{zi:'思远'}), b = c.actor('chosen','张仲景',{zi:'仲明',haoName:'山居',_face:60});
+  const harm = (fields) => apply({npc_actions:[{name:a.name, actorId:a.id, target:b.name, targetId:b.id, action:'构陷一事', behaviorType:'frame_up', ...fields}]});
+  c.buildIndices();
+  // Both tools are live: the legacy fuzzy reader actually WOULD choose this person.
+  eq(c._fuzzyFindChar('张仲达'), b, 'control: real fuzzy reader guesses by prefix');
+  const rejected = await harm({target:'张仲达'});
+  eq(rejected.results.sc1.npc_actions.length,0,'rejected harm is not presented as a completed act');
+  await harm({target:'张仲达', targetId:undefined});
+  await harm({name:'陆伯德'}); await harm({name:'陆伯德', actorId:undefined});
+  await harm({characterId:'wrong'}); await harm({target:'仲明', targetId:'missing'});
+  eq(b._face,60,'wrong labels, missing ids and prefix guesses cannot spend face');
+  eq(b.stress,undefined,'rejected harms do not add stress');
+  eq((c.GM._npcActionLedger||[]).length,0,'rejected harms do not create receipts');
+  await harm({name:a.zi,target:b.zi}); eq(b._face,48,'matching actor and target ids accept declared courtesy names');
+  await harm({target:b.zi,targetId:undefined}); eq(b._face,36,'unique declared courtesy name works without id');
+  const twin=c.actor('twin','旁人',{zi:b.zi,_face:60});
+  c.buildIndices(); await harm({target:b.zi,targetId:undefined});
+  eq(b._face,36,'a shared courtesy name alone cannot spend face');
+  await harm({target:b.zi}); eq(b._face,24,'id disambiguates two declared courtesy names');
+  eq(twin._face,60,'other courtesy-name bearer is untouched');
+  c.actor('dead-prior',a.name,{alive:false}); c.buildIndices();
+  await harm({actorId:undefined, target:b.haoName});
+  eq(b._face,12,'one living actor with a deceased namesake still files a receipt');
+}
+async function opaqueRelationKeys() {
+  const c = identityRuntime(), apply = formal(c);
+  const player=c.actor('seat','今主',{isPlayer:true}), a=c.actor('a','司马'), aliasTarget=c.actor('皇帝','同名乙'), other=c.actor('b2','同名乙');
+  c.GM.playerCharacterId=player.id; c.P.playerInfo.characterName=player.name; c.buildIndices();
+  eq(c.canonicalizeCharName(aliasTarget.id), player.name, 'control: runtime interprets this text as a player title');
+  const interact=(actor,target)=>apply({npc_interactions:[{actor:actor.name, actorId:actor.id, target:target.name, targetId:target.id, type:'frame_up',description:'二人议事'}]});
+  await interact(a,aliasTarget);
+  eq(a.relations[aliasTarget.id]?.history.length,1,'stable id matching player title remains literal in forward key');
+  eq(a.relations[player.name],undefined,'player is not inserted as relation endpoint');
+  eq(aliasTarget.relations[a.name]?.hostility,30,'reverse relation belongs to correct namesake');
+  eq(other.relations,undefined,'unchosen namesake remains unchanged');
+  a.relations['陛下']={hostility:4}; // old, genuinely name-keyed player relation
+  other.name='王司业'; c.GM.turn++; c.buildIndices();
+  eq(a.relations[aliasTarget.id]?.history.length,1,'turn change and alias-ledger normalization preserve the stable key');
+  eq(a.relations[player.name]?.hostility,4,'ordinary legacy player alias still normalizes');
+  await interact(a,aliasTarget);
+  eq(a.relations[aliasTarget.id]?.history.length,2,'existing opaque key reused after namesake renamed');
+  eq(a.relations[aliasTarget.name],undefined,'no parallel name key');
+  eq(c.ensureCharRelation(a.name,'皇帝'),a.relations[player.name],'legacy name APIs still resolve player titles');
+}
+async function rippleEndpoints() {
+  for (const duplicate of [true,false]) {
+    const c=identityRuntime(), apply=formal(c);
+    const actual=c.actor('actual','行动人'), rival=duplicate?c.actor('rival',actual.name):null;
+    const friend=c.actor('friend','挚友'), same1=c.actor('f1','同名友'), same2=c.actor('f2',same1.name);
+    const player=c.actor('p','今主'), ghost=c.actor('d','亡人',{alive:false});
+    const b=c.actor('subject','案中人',{_face:60,_impressions:{挚友:{favor:20},同名友:{favor:20},今主:{favor:-20},亡人:{favor:20}}});
+    c.GM.playerCharacterId=player.id; c.buildIndices();
+    await apply({npc_actions:[{name:actual.name, actorId:actual.id, target:b.name, targetId:b.id, action:'一桩构陷',behaviorType:'frame_up'}]});
+    eq(b._face,48,'real frame_up applies');
+    eq((friend._memory||[]).some(m=>m.actorId===friend.id&&m.event.includes(b.name)),true,'unambiguous friend gets real ripple memory');
+    if (rival) {
+      eq((rival._memory||[]).length,0,'wrong actor never receives mirrored ripple');
+      eq(rival._impressions,undefined,'wrong actor impressions remain untouched');
+      eq(friend._impressions?.[actual.name],undefined,'friend does not attach a name-only impression to ambiguous actor');
+    }
+    for (const excluded of [same1,same2,player,ghost]) {
+      eq((excluded._memory||[]).length,0,'excluded recipient gets no memory: '+excluded.id);
+      eq(c.AffinityMap.get(excluded.name,actual.name),0,'excluded recipient gets no ripple affinity: '+excluded.id);
+    }
+    eq(c.AffinityMap.get(friend.name,actual.name),duplicate?0:-3,'unique pair alone receives distinct -3 ripple');
+  }
+}
+async function crossNamespaceSettlement() {
+  const c=identityRuntime(), apply=formal(c);
+  const player=c.actor('p','今主',{isPlayer:true}), a=c.actor('a','徐州');
+  const friend=c.actor('third','司马',{zi:'季民',_face:60}), side=c.actor('司马','李卿',{_face:60});
+  const twin=c.actor('徐州','李卿',{_face:60}), ziCollision=c.actor('季民','其他',{_face:60});
+  const owner=c.actor('old','旧主簿',{relations:{皇帝:{trust:73,history:[{event:'旧事'}]}}});
+  const target=c.actor('v','案中人',{_face:60,_impressions:{司马:{favor:21}}});
+  c.actor('皇帝','商人');
+  c.GM.playerCharacterId=player.id; c.P.playerInfo.characterName=player.name;
+  a.relations={司马:{trust:72,history:[{event:'来源不明的旧事'}]}};
+  c.buildIndices();
+  eq(owner.relations[player.name]?.trust,73,'legacy title remains the player even if someone else has that literal ID');
+  eq(owner.relations[player.name]?.history[0].event,'旧事','legacy history retained');
+  eq(owner.relations['皇帝'],undefined,'legacy title migrates normally');
+  const interact=(to,description)=>apply({npc_interactions:[{actor:a.name,actorId:a.id,target:to.name,targetId:to.id,type:'frame_up',description}]});
+  const row=to=>Object.values(a.relations).filter(r=>r.peerCharacterId===to.id);
+  for (const [i,to] of [friend,side,twin].entries()) {
+    await interact(to,'本次第'+i+'事');
+    eq(row(to).length,1,'exactly one slot for each resolved person');
+    eq(row(to)[0].history[0].event,'本次第'+i+'事','only intended event exists in their own slot');
+    eq(Object.values(to.relations).some(r=>r.peerCharacterId===a.id&&r.hostility===30),true,'reverse relation not lost to false self-check');
+  }
+  eq(a.relations['司马'].trust,72,'unproven legacy collision is preserved unchanged');
+  eq(a.relations['司马'].history.length,1,'no new action overwrites old unbound history');
+  a.relations=JSON.parse(JSON.stringify(a.relations)); c.GM.turn++; c.buildIndices();
+  await interact(side,'次日之事'); eq(row(side).length,1,'same person reuses bound slot after serialized round trip');
+  eq(row(side)[0].history.length,2,'exactly one new event for chosen target');
+  eq(row(friend)[0].history.length,1,'unique friend did not acquire another person’s event');
+  eq(row(twin)[0].history.length,1,'actor-name/id collision remains independent');
+  const harm=(label,id)=>apply({npc_actions:[{name:a.name,actorId:a.id,target:label,targetId:id,action:'行事·'+label,behaviorType:'frame_up'}]});
+  await harm(friend.name); await harm(friend.zi);
+  eq(friend._face,36,'name and courtesy name select their bearer, not a coincidentally equal ID');
+  eq(side._face,60,'name-collision ID never receives face loss');
+  eq(ziCollision._face,60,'courtesy-name-collision ID never receives face loss');
+  const marker=(ch)=>(ch._memory||[]).filter(m=>m.event.includes(target.name)).length;
+  const before=marker(friend), wrong=marker(side), rightAffinity=c.AffinityMap.get(a.name,friend.name);
+  await harm(target.name,target.id);
+  eq(marker(friend),before+1,'name-keyed legacy impression reaches actual friend');
+  eq(marker(side),wrong,'unrelated ID collision gets no ripple memory');
+  eq(c.AffinityMap.get(a.name,friend.name),rightAffinity-3,'only the named friend receives the ripple');
+}
+async function nativeMemoryEndpoints() {
+  for (const collision of [false,true]) {
+    const c=identityRuntime(), apply=formal(c);
+    c.load('tm-start-contracts.js');
+    const a=c.actor('a-real','主事'), b=c.actor('v-real','被害者',{_face:60}), f=c.actor(collision?a.name:'f-real','好友');
+    c.actor('other-a','主事'); // explicit IDs also work when there are display namesakes
+    c.actor(b.name,'无关人'); if (!collision) c.actor(a.name,'无关二人');
+    c.GM.startContext={characterId:'p'}; b._impressions={[f.id]:{favor:21}}; c.buildIndices();
+    await apply({npc_actions:[{name:a.name,actorId:a.id,target:b.name,targetId:b.id,behaviorType:'frame_up',action:'一桩构陷'}]});
+    eq(b._face,48,'native settlement debits the real victim');
+    eq(b._memory.find(m=>m.event.includes('遭'))?.who,a.id,'victim knows the actor ID, not their namesake');
+    eq(a._memory.find(m=>m.event==='一桩构陷')?.who,b.id,'actor knows the actual victim ID');
+    eq(f._memory.find(m=>m.event.includes(b.name))?.who,a.id,'native friend impression key is the actual actor ID');
+    eq(Object.hasOwn(f._impressions,a.id),true,'native impression owned by intended actor');
+    eq(Object.hasOwn(f._impressions,a.name),false,'native impression not attached to matching name or ID');
+    await apply({npc_interactions:[{actor:a.name,actorId:a.id,target:b.name,targetId:b.id,type:'frame_up',description:'另作对质'}]});
+    eq(a._memory.find(m=>m.event.includes('另作对质')&&m.who)?.who,b.id,'native interaction actor memory carries the confirmed target ID');
+    eq(b._memory.find(m=>m.event.includes('另作对质')&&m.who)?.who,a.id,'native interaction victim memory carries the confirmed actor ID');
+  }
+}
+(async()=>{await nativeMemoryEndpoints();await crossNamespaceSettlement();await strictHarmLabels();await opaqueRelationKeys();await rippleEndpoints();await namesakeSettlement();await legacyNpcSettlement();saveRoundtrip(await social());saveRoundtrip(await office());console.log('[smoke-npc-action-entrypoints] PASS '+checks+' assertions');})().catch(e=>{console.error(e.stack);process.exitCode=1;});

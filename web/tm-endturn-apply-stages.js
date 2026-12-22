@@ -1117,6 +1117,7 @@ inst._imprisonedTurn = GM.turn||0;
         var _aliveSet = {};
         (GM.chars || []).forEach(function(c) { if (c.alive !== false) _aliveSet[c.name] = true; });
         p1.npc_actions.forEach(function(act) {
+          if (act._hallucinated) return;
           if (global.TM && global.TM.OfficeHolderState && (act.characterId != null || act.actorId != null)) {
             var stableActor = global.TM.OfficeHolderState.identity(GM, act.characterId != null ? act.characterId : act.actorId, '').char;
             if (!stableActor || stableActor.alive === false || stableActor.dead) { act._hallucinated = true; return; }

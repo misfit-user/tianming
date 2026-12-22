@@ -459,7 +459,12 @@ function normalizePlayerCharacterNameLedgers() {
   G.chars.forEach(function(ch) {
     if (!ch) return;
     aliases.forEach(function(a) {
-      _tmMergeObjectAliasKey(ch.relations, a, player.name);
+      var relation = ch.relations && ch.relations[a];
+      var destination = ch.relations && ch.relations[player.name];
+      // A bound row is an individual, not an alias. Only ordinary legacy title slots migrate.
+      if (!(relation && relation.peerCharacterId) && !(destination && destination.peerCharacterId && destination.peerCharacterId !== String(player.id))) {
+        _tmMergeObjectAliasKey(ch.relations, a, player.name);
+      }
       _tmMergeObjectAliasKey(ch._relationships, a, player.name);
       _tmMergeObjectAliasKey(ch._impressions, a, player.name);
       _tmMergeObjectAliasKey(ch._relationHistory, a, player.name);

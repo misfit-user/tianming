@@ -152,10 +152,43 @@ function _tmRelationCanonName(name) {
   return name;
 }
 
+function _tmNpcRelationSlot(owner, peer, roster) {
+  var rows = owner.relations || {}, name = peer.name, id = peer.id == null ? '' : String(peer.id);
+  var own = Object.hasOwn;
+  // Only this record, not its spelling, proves which person owns an already disambiguated slot.
+  if (id) {
+    var bound = Object.keys(rows).find(function(key) { return rows[key] && rows[key].peerCharacterId === id; });
+    if (bound) return bound;
+  }
+  function usable(key) {
+    if (!key || key in Object.prototype || roster.some(function(ch) {
+      return ch && ch !== peer && (ch.name === key || (ch.id != null && String(ch.id) === key));
+    })) return false;
+    if (!own(rows, key)) return true;
+    var row = rows[key];
+    if (!row || typeof row !== 'object') return false;
+    if (row.peerCharacterId) return row.peerCharacterId === id;
+    // An unmarked legacy title is a name, not evidence that a coincidentally named ID owns that history.
+    var canonical = _tmRelationCanonName(key);
+    return canonical === key || canonical === name;
+  }
+  if (id && own(rows, id) && usable(id)) return id;
+  if (usable(name)) return name;
+  if (usable(id)) return id;
+  if (!id) return null;
+  // Both legacy spellings collide. Preserve unproven old data without guessing its owner.
+  var key = '@npc:' + id;
+  while (own(rows, key) || roster.some(function(ch) { return ch && (ch.name === key || String(ch.id) === key); })) key = '@' + key;
+  return key;
+}
+
 function ensureCharRelation(charA, charB, ownerRef) {
-  charA = _tmRelationCanonName(charA);
-  charB = _tmRelationCanonName(charB);
-  if (!charA || !charB || charA === charB) return null;
+  // The resolved-reference caller already selected the final storage key; an ID is not a name or a title.
+  if (!ownerRef) {
+    charA = _tmRelationCanonName(charA);
+    charB = _tmRelationCanonName(charB);
+  }
+  if (!charA || !charB || (!ownerRef && charA === charB)) return null;
   var a = ownerRef || ((typeof findCharByName === 'function') ? findCharByName(charA) : null);
   if (!a) return null;
   if (!a.relations) a.relations = {};
@@ -265,13 +298,15 @@ function applyNpcInteraction(actor, target, type, extra) {
   if (aRef || bRef) {
     if (!Array.isArray(roster) || roster.indexOf(aRef) < 0 || roster.indexOf(bRef) < 0 || aRef === bRef) return false;
     if (aRef.alive === false || bRef.alive === false || aRef.dead === true || bRef.dead === true) return false;
-    if ((bRef.relations && aRef.id && Object.hasOwn(bRef.relations, aRef.id)) || roster.filter(function(ch) { return ch && ch.name === actor; }).length > 1) aKey = aRef.id;
-    if ((aRef.relations && bRef.id && Object.hasOwn(aRef.relations, bRef.id)) || roster.filter(function(ch) { return ch && ch.name === target; }).length > 1) bKey = bRef.id;
-    if (!aKey || !bKey || aKey === bKey) return false;
+    aKey = _tmNpcRelationSlot(bRef, aRef, roster);
+    bKey = _tmNpcRelationSlot(aRef, bRef, roster);
+    if (!aKey || !bKey) return false;
   }
   var rAB = ensureCharRelation(aKey, bKey, aRef);
   var rBA = ensureCharRelation(bKey, aKey, bRef);
   if (!rAB || !rBA) return false;
+  if (bRef && bRef.id != null) rAB.peerCharacterId = String(bRef.id);
+  if (aRef && aRef.id != null) rBA.peerCharacterId = String(aRef.id);
   var turn = (typeof GM !== 'undefined' && GM.turn) || 1;
 
   // 双向应用 effect（可能方向不对称——actor的行为对target的情感 != 反之）
@@ -363,8 +398,8 @@ function applyNpcInteraction(actor, target, type, extra) {
   if (typeof NpcMemorySystem !== 'undefined' && NpcMemorySystem.remember) {
     var mood = def.mood || '平';
     var imp = def.important || 5;
-    NpcMemorySystem.remember(actor, '对' + target + ' ' + (extra.description || def.label), mood, imp, target, aRef ? { characterRef: aRef, _noMirror: true } : undefined);
-    NpcMemorySystem.remember(target, actor + '对己行' + def.label + (extra.description ? '——' + extra.description.substring(0, 30) : ''), mood, imp, actor, bRef ? { characterRef: bRef, _noMirror: true } : undefined);
+    NpcMemorySystem.remember(actor, '对' + target + ' ' + (extra.description || def.label), mood, imp, bRef || target, aRef ? { characterRef: aRef, _noMirror: true } : undefined);
+    NpcMemorySystem.remember(target, actor + '对己行' + def.label + (extra.description ? '——' + extra.description.substring(0, 30) : ''), mood, imp, aRef || actor, bRef ? { characterRef: bRef, _noMirror: true } : undefined);
   }
   return true;
 }
@@ -400,7 +435,7 @@ function inheritBloodFeuds() {
     Object.keys(parent.relations).forEach(function(enemyName) {
       var r = parent.relations[enemyName];
       if (!r || r.conflictLevel < 4) return;
-      var enemy = findCharByName(enemyName);
+      var enemy = r.peerCharacterId ? GM.chars.find(function(c) { return c && String(c.id) === r.peerCharacterId; }) : findCharByName(enemyName);
       if (!enemy || !Array.isArray(enemy.children) || enemy.children.length === 0) return;
       // 双方子代间建立 conflictLevel=2
       parent.children.forEach(function(pcName) {
@@ -438,7 +473,8 @@ function getTopRelations(charName, n) {
     if (!r) return;
     // 强度分数：绝对情感+冲突级加成+标签数
     var score = Math.abs((r.affinity||50)-50) + Math.abs(r.hostility||0) + (r.conflictLevel||0)*15 + (r.labels||[]).length*3 + (r.owesFavor||0)*5 + (r.holdsSecret||0)*7;
-    rels.push({ name: other, score: score, rel: r });
+    var peer = r.peerCharacterId && GM.chars.find(function(c) { return c && String(c.id) === r.peerCharacterId; });
+    rels.push({ name: peer ? peer.name : other, score: score, rel: r });
   });
   rels.sort(function(a, b) { return b.score - a.score; });
   return rels.slice(0, n);

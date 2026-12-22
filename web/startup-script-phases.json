@@ -1367,6 +1367,7 @@
         "_tmFactionReferenceMatcher",
         "_tmFactionResolve",
         "_tmFactionStableId",
+        "_tmNpcRelationSlot",
         "_tmRelationCanonName",
         "_tmRelationHash",
         "_trustBase",

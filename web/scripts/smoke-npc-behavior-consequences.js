@@ -37,7 +37,8 @@ ok(ctx._npcBehaviorVerbCN('petition_jointly') === '联名上书', 'petition_join
 const applyWrap = 'function applyOne(act, env) {\n' +
   '  var GM = env.GM, AffinityMap = env.AffinityMap, findCharByName = env.findCharByName,\n' +
   '      adjustCharacterLoyalty = env.adjustCharacterLoyalty, NpcMemorySystem = env.NpcMemorySystem, FaceSystem = env.FaceSystem;\n' +
-  '  var mechanicallyExecuted = false;\n' +
+  '  var mechanicallyExecuted = false, _harmTarget = findCharByName(act.target);\n' +
+  '  var _harmActor = null, _harmUniquePair = !!_harmTarget, _tmRememberResolvedChar = (ch, ...args) => NpcMemorySystem.remember(ch.name, ...args);\n' +
   '  ' + chain + '\n' +
   '  return mechanicallyExecuted;\n' +
   '}';
@@ -53,7 +54,7 @@ function mkEnv(chars, armies) {
     findCharByName: function (n) { return chars.find(function (c) { return c.name === n; }) || null; },
     adjustCharacterLoyalty: function (ch, d, r, o) { ch.loyalty = Math.max(0, Math.min(100, (ch.loyalty == null ? 50 : ch.loyalty) + d)); ch._lastLoyR = r; return { ok: true }; },
     NpcMemorySystem: { remember: function (who, ev, emo, imp, src) { var c = chars.find(function (x) { return x.name === who; }); if (c) { c._memory = c._memory || []; c._memory.push({ event: ev, emotion: emo, importance: imp }); } } },
-    FaceSystem: { loseFace: function (ch, amt, r) { ch._face = (ch._face == null ? 100 : ch._face) - amt; } },
+    FaceSystem: { changeFace: function (ch, delta, r) { ch._face = (ch._face == null ? 100 : ch._face) + delta; } },
     _aff: aff
   };
   return env;

@@ -713,6 +713,40 @@
     var player = global.TM && global.TM.Player;
     return player && typeof player.isCurrentCharacter === 'function' ? player.isCurrentCharacter(ch, GM) : !!ch.isPlayer;
   }
+  // A name field is not an ID field. A connected person's name can itself be another person's ID.
+  function _tmExactNpcName(label, allowAliases) {
+    if (!label) return null;
+    var chars = GM.chars || [];
+    var matches = chars.filter(function(ch) { return ch && ch.name === label; });
+    if (!matches.length && allowAliases) matches = chars.filter(function(ch) { return ch && _tmNpcAlias(ch, label); });
+    var living = matches.filter(function(ch) { return ch.alive !== false && ch.dead !== true; });
+    return living.length === 1 ? living[0] : null;
+  }
+  function _tmNpcAlias(ch, label) {
+    return !!label && ([ch.zi, ch.haoName, ch.milkName].indexOf(label) >= 0 ||
+      [ch.aliases, ch.formerNames, ch._aliases].some(function(list) { return Array.isArray(list) && list.indexOf(label) >= 0; }));
+  }
+  function _tmResolveNpcPerson(id, legacyId, name) {
+    var label = name == null ? '' : String(name).trim();
+    if (![id, legacyId].some(function(value) { return value != null && String(value).trim(); })) return _tmExactNpcName(label, true);
+    var ch = _tmLivingWriteTarget(id, legacyId, null).entity;
+    if (!ch || !label || label === ch.name || _tmNpcAlias(ch, label)) return ch;
+    // Bare ID echoes are compatible only if that spelling does not identify another person's name or alias.
+    return label === String(ch.id) && !(GM.chars || []).some(function(c) {
+      return c && c !== ch && (c.name === label || _tmNpcAlias(c, label));
+    }) ? ch : null;
+  }
+  // Legacy AffinityMap stores display-name pairs; do not write an ambiguous pair.
+  function _tmNpcUniqueRosterName(ch) {
+    return ch && (GM.chars || []).filter(function(c) { return c && c.name === ch.name; }).length === 1;
+  }
+  function _tmNpcAffinityNameSafe(ch) {
+    if (!_tmNpcUniqueRosterName(ch) || !ch.name || ch.name.indexOf('|') >= 0) return false;
+    if (typeof _tmPlayerCharAliases !== 'function' || typeof _tmFindPlayerCharRaw !== 'function') return true;
+    var player = _tmFindPlayerCharRaw();
+    // If this NPC shares the player's title/alias, the name-only social ledger cannot encode this endpoint.
+    return !player || ch === player || _tmPlayerCharAliases().indexOf(ch.name) < 0;
+  }
   function _tmRememberResolvedChar(ch, event, emotion, importance, who, senderOnly) {
     NpcMemorySystem.remember(ch.name, event, emotion, importance, who, { characterRef: ch, _noMirror: senderOnly === true });
   }
@@ -1472,25 +1506,38 @@
               _actionLedger.ingest(act, 'main_ai:npc_actions');
               return;
             }
-            var _officeIdentity = global.TM && global.TM.OfficeHolderState;
-            if (_officeIdentity && (act.characterId != null || act.actorId != null)) {
-              var _stableActor = _officeIdentity.identity(GM, act.characterId != null ? act.characterId : act.actorId, '').char;
-              if (!_stableActor) return;
-              act.name = _stableActor.name;
+            var _directHarm = act.behaviorType === 'slander' || act.behaviorType === 'frame_up' || act.behaviorType === 'expose_secret';
+            var _harmActor, _harmTarget, _harmUniquePair;
+            if (_directHarm) {
+              _harmActor = _tmResolveNpcPerson(act.actorId, act.characterId, act.name);
+              _harmTarget = _tmResolveNpcPerson(act.targetId, null, act.target);
+              if (!_harmActor || !_harmTarget || _tmIsPlayerChar(_harmActor)) {
+                act._hallucinated = true; // Exclude rejected acts from downstream inference and reports, too.
+                return;
+              }
+              act.name = _harmActor.name;
+              act.target = _harmTarget.name;
+              _harmUniquePair = _tmNpcAffinityNameSafe(_harmActor) && _tmNpcAffinityNameSafe(_harmTarget);
+            } else {
+              var _officeIdentity = global.TM && global.TM.OfficeHolderState;
+              if (_officeIdentity && (act.characterId != null || act.actorId != null)) {
+                var _stableActor = _officeIdentity.identity(GM, act.characterId != null ? act.characterId : act.actorId, '').char;
+                if (!_stableActor) return;
+                act.name = _stableActor.name;
+              }
+              if (!act.name) return;
+              // 2.3: 模糊匹配名称（防止AI用字/号/略称导致匹配失败）
+              var _ff = typeof _fuzzyFindChar === 'function' ? _fuzzyFindChar : null;
+              if (_ff && act.name && !findCharByName(act.name)) {
+                var _fm = _ff(act.name);
+                if (_fm) act.name = _fm.name;
+              }
+              if (_ff && act.target && !findCharByName(act.target)) {
+                var _ft = _ff(act.target);
+                if (_ft) act.target = _ft.name;
+              }
             }
-            if (!act.name) return;
-            // 2.3: 模糊匹配名称（防止AI用字/号/略称导致匹配失败）
-            var _ff = typeof _fuzzyFindChar === 'function' ? _fuzzyFindChar : null;
-            if (_ff && act.name && !findCharByName(act.name)) {
-              var _fm = _ff(act.name);
-              if (_fm) act.name = _fm.name;
-            }
-            if (_ff && act.target && !findCharByName(act.target)) {
-              var _ft = _ff(act.target);
-              if (_ft) act.target = _ft.name;
-            }
-
-            if (!_tmNpcLedgerPreflight({ source: 'main_ai:npc_actions', kind: 'npc_action', actor: act.name, characterId: act.characterId != null ? act.characterId : act.actorId, behaviorType: act.behaviorType || act.type || 'unknown', type: act.type || act.behaviorType || 'unknown', target: act.target || '', action: act.action || '' }, 'AI NPC行动已阻止')) return;
+            if (!_tmNpcLedgerPreflight({ source: 'main_ai:npc_actions', kind: 'npc_action', actor: act.name, characterId: _harmActor ? _harmActor.id : (act.characterId != null ? act.characterId : act.actorId), behaviorType: act.behaviorType || act.type || 'unknown', type: act.type || act.behaviorType || 'unknown', target: act.target || '', targetId: _harmTarget ? _harmTarget.id : act.targetId, action: act.action || '' }, 'AI NPC行动已阻止')) return;
 
             // 官制活化 ④B·npc_action → 履职反哺（开 officeDutyStateEnabled·官的本回合行止定性回调其履职度·与才五常基线漂移叠加·关则零回归）
             try {
@@ -1608,14 +1655,14 @@
             } else if (act.behaviorType === 'slander') {
               // NPC 造谣中伤
               if (act.target) {
-                var _slCh = findCharByName(act.target);
+                var _slCh = _harmTarget;
                 if (_slCh) {
                   if (typeof adjustCharacterLoyalty === 'function') adjustCharacterLoyalty(_slCh, -5, (act.name || 'NPC') + '\u9020\u8C23\u4E2D\u4F24', { source:'npc-action-slander' });
                   else _slCh.loyalty = Math.max(0, ((typeof _slCh.loyalty === 'number' && isFinite(_slCh.loyalty)) ? _slCh.loyalty : 50) - 5);
                   _slCh.stress = Math.min(100, (_slCh.stress||0) + 10);
                 }
-                if (typeof AffinityMap !== 'undefined') AffinityMap.add(act.target, act.name, -12, '被中伤');
-                if (typeof FaceSystem !== 'undefined' && _slCh) FaceSystem.loseFace(_slCh, 10, act.name + '造谣');
+                if (typeof AffinityMap !== 'undefined' && _harmUniquePair) AffinityMap.add(act.target, act.name, -12, '被中伤');
+                if (typeof FaceSystem !== 'undefined' && typeof FaceSystem.changeFace === 'function' && _slCh) FaceSystem.changeFace(_slCh, -10, act.name + '造谣');
               }
               mechanicallyExecuted = true;
             } else if (act.behaviorType === 'reconcile' || act.behaviorType === 'mentor') {
@@ -1697,14 +1744,14 @@
             } else if (act.behaviorType === 'frame_up' || act.behaviorType === 'expose_secret') {
               // 构陷/揭发——重于中伤:损忠诚/加压力/掉面子/亲疏崩
               if (act.target) {
-                var _fuCh = findCharByName(act.target);
+                var _fuCh = _harmTarget;
                 if (_fuCh) {
                   if (typeof adjustCharacterLoyalty === 'function') adjustCharacterLoyalty(_fuCh, -6, (act.name || 'NPC') + _npcBehaviorVerbCN(act.behaviorType), { source: 'npc-action-frameup' });
                   _fuCh.stress = Math.min(100, (_fuCh.stress || 0) + 12);
-                  if (typeof FaceSystem !== 'undefined') FaceSystem.loseFace(_fuCh, 12, act.name + _npcBehaviorVerbCN(act.behaviorType));
+                  if (typeof FaceSystem !== 'undefined' && typeof FaceSystem.changeFace === 'function') FaceSystem.changeFace(_fuCh, -12, act.name + _npcBehaviorVerbCN(act.behaviorType));
                 }
-                if (typeof AffinityMap !== 'undefined') AffinityMap.add(act.target, act.name, -15, '被' + _npcBehaviorVerbCN(act.behaviorType));
-                if (typeof NpcMemorySystem !== 'undefined') NpcMemorySystem.remember(act.target, '遭' + act.name + _npcBehaviorVerbCN(act.behaviorType), '怒', 7, act.name);
+                if (typeof AffinityMap !== 'undefined' && _harmUniquePair) AffinityMap.add(act.target, act.name, -15, '被' + _npcBehaviorVerbCN(act.behaviorType));
+                if (typeof NpcMemorySystem !== 'undefined') _tmRememberResolvedChar(_fuCh, '遭' + act.name + _npcBehaviorVerbCN(act.behaviorType), '怒', 7, _harmActor, true);
               }
               mechanicallyExecuted = true;
             } else if (act.behaviorType === 'confront' || act.behaviorType === 'rival_compete') {
@@ -1795,7 +1842,8 @@
               var _isCovert = act.behaviorType === 'slander' || act.behaviorType === 'betray' || act.behaviorType === 'frame_up' || act.behaviorType === 'expose_secret';
               // 行动者自己的记忆(显式写 B 或 covert 时关自动镜像)
               var _actEmo = (act.behaviorType === 'reward' || act.behaviorType === 'appoint') ? '喜' : (act.behaviorType === 'punish' || act.behaviorType === 'dismiss') ? '平' : (act.behaviorType === 'declare_war') ? '怒' : '平';
-              NpcMemorySystem.remember(act.name, act.action, _actEmo, 5, act.target || '', (_hasBKnow || _isCovert) ? { _noMirror: true } : undefined);
+              if (_harmActor) _tmRememberResolvedChar(_harmActor, act.action, _actEmo, 5, _harmTarget, true);
+              else NpcMemorySystem.remember(act.name, act.action, _actEmo, 5, act.target || '', (_hasBKnow || _isCovert) ? { _noMirror: true } : undefined);
               // 当事人(B)按 B 视角留一条 imp6 知情记忆
               if (_hasBKnow) {
                 try { NpcMemorySystem.remember(act.target, _bKnow[act.behaviorType][0], _bKnow[act.behaviorType][1], 6, act.name, { _noMirror: true, source: 'witnessed', type: 'general' }); } catch(_bkE) {}
@@ -1818,13 +1866,13 @@
             var _pubReason = act.publicReason || act.intent || '';
             var _evtText = act.name + '：' + act.action + (act.target ? '（对象：' + act.target + '）' : '') + (act.result ? ' → ' + act.result : '');
             if (_pubReason) _evtText += '（' + _pubReason + '）';
-            _tmNpcLedgerRecord({ source: 'main_ai:npc_actions', kind: 'npc_action', actor: act.name, characterId: act.characterId != null ? act.characterId : act.actorId, behaviorType: act.behaviorType || act.type || 'unknown', type: act.type || act.behaviorType || 'unknown', target: act.target || '', action: act.action || '', result: act.result || '', publicReason: _pubReason, motivePrivate: act.privateMotiv || act.innerThought || '', intent: act.intent || '', status: mechanicallyExecuted ? 'applied' : 'narrative_only', uiRoutes: ['event', 'memory'] });
+            _tmNpcLedgerRecord({ source: 'main_ai:npc_actions', kind: 'npc_action', actor: act.name, characterId: _harmActor ? _harmActor.id : (act.characterId != null ? act.characterId : act.actorId), behaviorType: act.behaviorType || act.type || 'unknown', type: act.type || act.behaviorType || 'unknown', target: act.target || '', targetId: _harmTarget ? _harmTarget.id : act.targetId, action: act.action || '', result: act.result || '', publicReason: _pubReason, motivePrivate: act.privateMotiv || act.innerThought || '', intent: act.intent || '', status: mechanicallyExecuted ? 'applied' : 'narrative_only', uiRoutes: ['event', 'memory'] });
             addEB('NPC自主', _evtText);
             // 角色弧线记录真实动机（玩家通过人物志可窥见深层故事）
             var _arcDesc = act.action;
             if (act.privateMotiv) _arcDesc += '——' + act.privateMotiv;
             else if (act.innerThought) _arcDesc += '——' + act.innerThought;
-            if (typeof recordCharacterArc === 'function') recordCharacterArc(act.name, 'autonomous', _arcDesc);
+            if (typeof recordCharacterArc === 'function' && (!_directHarm || _tmNpcUniqueRosterName(_harmActor))) recordCharacterArc(act.name, 'autonomous', _arcDesc);
 
             if (!mechanicallyExecuted && act.behaviorType && act.behaviorType !== 'none') {
               _dbg('[npc_actions] ' + act.name + ' 行为 ' + act.behaviorType + ' 无法机械执行，仅记录叙事');
@@ -1832,18 +1880,28 @@
 
             // 3.1: 涟漪效应——与被影响者关系密切的人额外触发记忆
             if (act.target && typeof NpcMemorySystem !== 'undefined' && GM.chars) {
-              var _targetCh = findCharByName(act.target);
+              var _targetCh = _harmTarget || findCharByName(act.target);
               if (_targetCh && _targetCh._impressions) {
                 for (var _rpn in _targetCh._impressions) {
-                  if (_rpn === act.name || _rpn === act.target) continue;
+                  if (!_directHarm && (_rpn === act.name || _rpn === act.target)) continue;
                   var _rpImp = _targetCh._impressions[_rpn];
                   if (Math.abs(_rpImp.favor) >= 15) {
-                    var _rpCh = findCharByName(_rpn);
+                    var _rpCh = !_directHarm ? findCharByName(_rpn) : GM.startContext && TM.StartContracts
+                      ? _tmLivingWriteTarget(_rpn, null, null).entity : _tmExactNpcName(_rpn, false);
+                    if (_directHarm && (!_rpCh || _tmIsPlayerChar(_rpCh) || _rpCh === _harmActor || _rpCh === _harmTarget)) continue;
                     if (_rpCh && _rpCh.alive !== false) {
                       var _rpEmo = _rpImp.favor > 0 ? (act.behaviorType === 'punish' || act.behaviorType === 'dismiss' || act.behaviorType === 'slander' ? '\u6012' : '\u559C') : '\u5E73';
                       var _rpDelta = _rpImp.favor > 0 ? -3 : 2; // 友被害→怨施害者；敌被害→对施害者好感
-                      NpcMemorySystem.remember(_rpn, act.target + '\u88AB' + act.name + _npcBehaviorVerbCN(act.behaviorType), _rpEmo, 4, act.name);
-                      if (typeof AffinityMap !== 'undefined') AffinityMap.add(_rpn, act.name, _rpDelta, act.target + '\u88AB' + _npcBehaviorVerbCN(act.behaviorType));
+                      var _rippleText = act.target + '\u88AB' + act.name + _npcBehaviorVerbCN(act.behaviorType);
+                      if (_directHarm) {
+                        // A bystander's recollection must not mirror to a namesake or create an ambiguous impression.
+                        _tmRememberResolvedChar(_rpCh, _rippleText, _rpEmo, 4, _harmActor, true);
+                      } else {
+                        NpcMemorySystem.remember(_rpn, _rippleText, _rpEmo, 4, act.name);
+                      }
+                      if (typeof AffinityMap !== 'undefined' && (!_directHarm || (_tmNpcAffinityNameSafe(_harmActor) && _tmNpcAffinityNameSafe(_rpCh)))) {
+                        AffinityMap.add(_directHarm ? _rpCh.name : _rpn, act.name, _rpDelta, act.target + '\u88AB' + _npcBehaviorVerbCN(act.behaviorType));
+                      }
                     }
                   }
                 }
@@ -4500,21 +4558,20 @@
             }
             // ── 玩家保护：actor=玩家的 autonomous 互动一律过滤（玩家应通过诏令/批奏疏/问对自行操作）──
             // The old relations writer uses names; do not let it guess between namesakes.
-            var _actorRef = _tmLivingWriteTarget(null, null, it.actor);
-            var _targetRef = _tmLivingWriteTarget(null, null, it.target);
-            var _actorCh = _actorRef.entity, _targetCh = _targetRef.entity;
+            var _actorCh = _tmResolveNpcPerson(it.actorId, it.characterId, it.actor);
+            var _targetCh = _tmResolveNpcPerson(it.targetId, null, it.target);
             if (!_actorCh || !_targetCh) return;
             if (_tmIsPlayerChar(_actorCh)) {
               addEB('\u8FC7\u6EE4', 'AI 试图替玩家 ' + _actorCh.name + ' 擅自互动(' + it.type + '→' + it.target + ')，已过滤');
               return;
             }
-            if (!_tmNpcLedgerPreflight({ source: 'main_ai:npc_interactions', kind: 'npc_interaction', actor: it.actor, type: it.type, behaviorType: it.type, target: it.target, action: it.description || '' }, 'AI NPC互动已阻止')) return;
+            if (!_tmNpcLedgerPreflight({ source: 'main_ai:npc_interactions', kind: 'npc_interaction', actor: _actorCh.name, characterId: _actorCh.id, type: it.type, behaviorType: it.type, target: _targetCh.name, targetId: _targetCh.id, action: it.description || '' }, 'AI NPC互动已阻止')) return;
             if (typeof applyNpcInteraction !== 'function') return;
-            var extra = { description: it.description || '' };
-            var ok = applyNpcInteraction(it.actor, it.target, it.type, extra);
+            var extra = { description: it.description || '', actorRef: _actorCh, targetRef: _targetCh };
+            var ok = applyNpcInteraction(_actorCh.name, _targetCh.name, it.type, extra);
             if (ok) {
               var typeInfo = (typeof NPC_INTERACTION_TYPES !== 'undefined' && NPC_INTERACTION_TYPES[it.type]) ? NPC_INTERACTION_TYPES[it.type].label : it.type;
-              _tmNpcLedgerRecord({ source: 'main_ai:npc_interactions', kind: 'npc_interaction', actor: it.actor, type: it.type, behaviorType: it.type, target: it.target, action: it.description || typeInfo || '', result: it.result || '', status: 'applied', uiRoutes: ['relations', 'memory'] });
+              _tmNpcLedgerRecord({ source: 'main_ai:npc_interactions', kind: 'npc_interaction', actor: _actorCh.name, characterId: _actorCh.id, type: it.type, behaviorType: it.type, target: _targetCh.name, targetId: _targetCh.id, action: it.description || typeInfo || '', result: it.result || '', status: 'applied', uiRoutes: ['relations', 'memory'] });
               addEB('\u4EBA\u7269', it.actor + '→' + it.target + ' ' + typeInfo + (it.description ? '：' + it.description : ''));
               // ── 名望/贤能涨跌（由行为定义查询）──
               try {
@@ -4542,18 +4599,20 @@
               // 涉及第三方——记入他们的记忆·并与 actor 结轻社交纽带（批辛·多人雅集：宴集/诗会/饯行的与会者同席之谊）
               if (Array.isArray(it.involvedOthers) && typeof NpcMemorySystem !== 'undefined') {
                 var _tieN = 0;   // 走 AffinityMap 因其为玩家可见系统(图志关系页读)·+2 轻纽带·封顶6人·死者/玩家跳过
+                var _seenWitnesses = new Set();
                 it.involvedOthers.forEach(function(n) {
-                  if (!n || n === _pName) return;
-                  NpcMemorySystem.remember(n, '见 ' + it.actor + ' 对 ' + it.target + ' ' + typeInfo, '平', 3);
-                  if (n !== it.actor && _tieN < 6 && typeof AffinityMap !== 'undefined') {
-                    var _invCh = (typeof findCharByName === 'function') ? findCharByName(n) : null;
-                    if (!_invCh || _invCh.alive !== false) { AffinityMap.add(it.actor, n, 2, '同席·' + typeInfo); _tieN++; }
+                  var _invCh = _tmExactNpcName(n, false);
+                  if (!_invCh || _tmIsPlayerChar(_invCh) || _seenWitnesses.has(_invCh)) return;
+                  _seenWitnesses.add(_invCh);
+                  _tmRememberResolvedChar(_invCh, '见 ' + it.actor + ' 对 ' + it.target + ' ' + typeInfo, '平', 3);
+                  if (_invCh !== _actorCh && _tieN < 6 && typeof AffinityMap !== 'undefined' && _tmNpcAffinityNameSafe(_invCh) && _tmNpcAffinityNameSafe(_actorCh)) {
+                    AffinityMap.add(_actorCh.name, _invCh.name, 2, '同席·' + typeInfo); _tieN++;
                   }
                 });
               }
               // ── NPC 对玩家行为的分发 ──
-              if (_pName && it.target === _pName) {
-                _dispatchNpcActionToPlayer(it, typeInfo);
+              if (_tmIsPlayerChar(_targetCh) && _tmNpcUniqueRosterName(_actorCh)) {
+                _dispatchNpcActionToPlayer(it, typeInfo, _actorCh);
               }
               // ── publicKnown 的 NPC 间互动 → 起居注风闻 + 风闻录事 ──
               if (it.publicKnown) {
@@ -4595,14 +4654,14 @@
         }
 
         // 辅助：NPC 对玩家的互动分发到相应 tab
-        function _dispatchNpcActionToPlayer(it, typeInfo) {
+        function _dispatchNpcActionToPlayer(it, typeInfo, actorCh) {
           if (!GM) return;
-          var actor = it.actor, desc = it.description || typeInfo;
+          var actor = actorCh.name, desc = it.description || typeInfo;
           var turn = GM.turn;
           var date = typeof getTSText==='function'?getTSText(turn):'';
           // 势力守卫(owner 2026-06)：弹章/荐表=臣→君奏疏·须本朝臣子。异势力角色不上奏疏给玩家(其私信/通报仍可走鸿雁·见下分支)。
           // actor 解析为真实角色且非本朝→视为「非本朝臣」;无名职衔(解析为 null)属本朝官·放行。
-          var _actorChDp = (typeof findCharByName==='function') ? findCharByName(actor) : null;
+          var _actorChDp = actorCh;
           var _actorNonCourt = !!(_actorChDp && typeof _memSameFactionAsPlayer === 'function' && !_memSameFactionAsPlayer(_actorChDp));
           // 按 type 分发
           if (it.type === 'impeach' || it.type === 'slander' || it.type === 'expose_secret') {
@@ -4636,7 +4695,7 @@
             // R: 旧版只填 from/to/letterType/content/turn/status·缺 _npcInitiated/sentTurn/deliveryTurn/
             //    fromLocation·导致 Section 3 不接管·UI 不显示「回书/摘入」按钮·日期渲染异常
             if (!GM.letters) GM.letters = [];
-            var _actorCh = (typeof findCharByName === 'function') ? findCharByName(actor) : null;
+            var _actorCh = actorCh;
             var _capital = (typeof _ltHerePlace === 'function' ? _ltHerePlace() : (GM._capital || '京城'));
             var _fromLoc = (_actorCh && _actorCh.location) || '远方';
             var _dpv1 = (typeof _getDaysPerTurn === 'function') ? _getDaysPerTurn() : 30;

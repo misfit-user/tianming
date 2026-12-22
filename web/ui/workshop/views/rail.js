@@ -1,4 +1,4 @@
-// 剧本工坊 · 目录：左边漆地上一列章名，当前那一章是一枝朱签，底下列它的各页；眼下这一页是一截纸签，连着右边那张纸。
+// 剧本工坊 · 目录：漆案左手一函书，平摞着，书根朝外，一册一章，章名题在书根上。眼下那一册抽了出来，连着右边摊开的那叶，底下是它的目录。
 // 重绘只改字与样子，不换节点、不挪章签：换了、挪了，刚点过的那一枚就丢了焦点，悬停的样子也断了。
 import { h } from '../../core/dom.js';
 import { CHAPTERS, MISC, GLANCE, chapterKeys, chapterFill } from '../model/catalog.js';
@@ -42,7 +42,7 @@ export function createRail({ go }) {
   } });
   const slips = new Map();                       // 章 → { b, g }
   const box = h('div.ws-pages', { role: 'group' });
-  let rows = new Map(), boxOf = '';              // 当前章的各页 → { b, t, n }
+  let rows = new Map(), boxOf = '', out = '';    // 当前章的各页 → { b, t, n }；眼下抽出来的是哪一册
 
   function paintSlip(sc, ui, c) {
     let s = slips.get(c.id);
@@ -81,8 +81,23 @@ export function createRail({ go }) {
     return pages.length > 1;
   }
 
+  // 换了一册：目录收在旧处、展在新处，底下几册的位置都要变。先记下各册原在哪，摆定之后从原处滑过去，不是一跳
+  function settle(change) {
+    const books = document.documentElement.dataset.motion === 'less' ? [] : [...slips.values()].map(({ b }) => [b, b.getBoundingClientRect().top]);
+    change();
+    for (const [b, was] of books) {
+      const d = was - b.getBoundingClientRect().top;
+      if (d && b.isConnected) b.animate([{ translate: '0 ' + d + 'px' }, { translate: '0 0' }], { duration: 260, easing: 'cubic-bezier(.2, .8, .3, 1)' });
+    }
+  }
+
   function paint(sc, ui) {
-    if (!sc) { el.replaceChildren(); slips.clear(); boxOf = ''; return; }
+    if (!sc) { el.replaceChildren(); slips.clear(); boxOf = out = ''; return; }
+    if (out && out !== ui.chapter) settle(() => stack(sc, ui)); else stack(sc, ui);
+    out = ui.chapter;
+  }
+
+  function stack(sc, ui) {
     const misc = chapterKeys(sc, MISC.id).present.length > 0;
     for (const c of [GLANCE].concat(CHAPTERS, misc ? [MISC] : [])) {
       const b = paintSlip(sc, ui, c);

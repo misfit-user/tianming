@@ -1276,6 +1276,6 @@ export async function createDock(shellApi) {
   paintAll();
   setRunning(false);
   agent.ensure().then(() => { if (!disposed) paintModel(); }, () => {});   // 先在背后把国师的脚本装上，头一句不必等
-  st.dock = { el, setDoc, ask, say, explain, dispose, revive, refreshFocus: paintFocus };
+  st.dock = { el, setDoc, ask, say, explain, dispose, revive, refreshFocus: paintFocus, wake: () => input.focus() };
   return st.dock;
 }

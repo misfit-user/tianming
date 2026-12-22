@@ -10,14 +10,15 @@ export function splitName(name) {
 // 题签竖着写，大的排得下六个字、小的四个：先取题里头一截（「甲·乙」取甲）
 export const slipText = (name, room = 6) => [...splitName(name)[0].split('·')[0].replace(/\s+/g, '')].slice(0, room).join('');
 
-// 布色：给了第几种照给的；没给随卷名走（同一卷回回同一色）
+// 布色随题走（副题、尾注不算）：开卷页的书、工作台左边那一摞、总览的书衣，同一卷到哪儿都是同一色
 const TONES = 5;
 export function toneOf(name) {
   let n = 0;
-  for (const c of String(name || '')) n = (n * 31 + c.codePointAt(0)) >>> 0;
+  for (const c of splitName(name)[0]) n = (n * 183 + c.codePointAt(0)) >>> 0;
   return n % TONES;
 }
 
+// tone：第几种布；null 是随外头（工作台里）那一色
 export function cover(name, { tone = toneOf(name), small = false } = {}) {
-  return h('span.ws-cover.t' + (tone % TONES) + (small ? '.small' : ''), { 'aria-hidden': 'true' }, h('b', slipText(name, small ? 4 : 6) || '新稿'));
+  return h('span.ws-cover' + (small ? '.small' : ''), { 'aria-hidden': 'true', dataset: tone == null ? null : { tone: String(tone) } }, h('b', slipText(name, small ? 4 : 6) || '新稿'));
 }

@@ -152,7 +152,7 @@ function paintOfficial(ctx, s) {
   put(s.body, h('div.ws-busy', h('i'), '取目录', h('i')));
   src.officialList().then((list) => put(s.body, list.length ? list.map((e, i) => {
     const [title, sub] = splitName(e.name);
-    return book({ face: cover(e.name, { tone: i }), title, sub, lines: [[e.era, e.role].filter(Boolean).join(' · '), tally(e.counts || {})], text: e.background,
+    return book({ face: cover(e.name), title, sub, lines: [[e.era, e.role].filter(Boolean).join(' · '), tally(e.counts || {})], text: e.background,
       tip: '以「' + e.name + '」为底本起一卷', open: () => ctx.open({ kind: 'official', ref: e.id, label: e.name }, () => src.openOfficial(e.id), { slow: e.bytes > 8e6 }) });
   }) : h('p.ws-none', '没有找到官方剧本目录。')), (err) => put(s.body, h('p.ws-none', '官方剧本目录读不出：' + msg(err))));
 }

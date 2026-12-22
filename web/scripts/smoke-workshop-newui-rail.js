@@ -6,7 +6,9 @@
 //   · 点「人物」换章，点的那一枚还在、亮起，别的签也没换；它的各页列在它底下，点「尚缺」到那一页，页签也还是原来那几枚；
 //   · 添一个人，「人物」签上的人数跟着变；多出未归章的键，排尾多一枚「杂项」，撤销了收回去；
 //   · 退回：回到刚才看的那一条，前面添过人、它挪了一位也认得；再往前又回来；
-//   · 改动史：连撤三笔，单子最上头是最远的那一笔，点它的「重做」三笔都回来。
+//   · 改动史：连撤三笔，单子最上头是最远的那一笔，点它的「重做」三笔都回来；
+//   · 题签：点它到「要目」，光标在卷名上；左边那一摞书的布色，与开卷页上同一卷的书封是同一色；
+//   · 国师席收了，横栏上多一方国师的印、光标在它上头，再按一下席又回来。
 // 模块是 ES 模块：把 shell.js 连同它一路 import 的文件拷进临时目录（目录标成 ES 模块）再 import。
 'use strict';
 const fs = require('fs');
@@ -76,6 +78,28 @@ function check(cond, msg) {
     check(rows[0].textContent.includes('改成 33') && rows[2].textContent.includes('改成 31'), '撤回了的列在上头，越远的越靠上（' + rows.map((r) => r.textContent).join(' / ') + '）');
     rows[0].find((e) => e.tagName === 'BUTTON').click();
     check(doc.get(['factions', 0, 'strength']) === 33 && !doc.canRedo(), '点最上头那一笔的「重做」，三笔都回来');
+
+    // 题签、布色
+    shell.el.find((e) => e.has('ws-name')).click();
+    check(session.ui.chapter === 'scenarioOpening' && document.activeElement.dataset.fk === 'name', '点题签，到了「要目」，光标在卷名上');
+    const { cover } = await load('ui/workshop/views/cover.js');
+    const tones = ['甲卷', '乙卷', '丙卷'].map((name) => {
+      const s = createShell({ session: { doc: createDoc({ name: name + '——副题', relations: [] }), ui: newUiState(), project: {} } });
+      return new Promise((r) => setTimeout(() => r([s.el.dataset.tone, cover(name + '（官方）').dataset.tone]), 0));
+    });
+    const got = await Promise.all(tones);
+    check(got.every(([a, b]) => a && a === b) && new Set(got.map(([a]) => a)).size > 1, '工作台与书封同一色，副题、尾注不算（' + JSON.stringify(got) + '）');
+
+    // 国师印
+    let woken = 0;
+    const seat = createShell({ session: { doc, ui: newUiState(), project: {} }, extensions: { dock: async () => ({ el: document.createElement('div'), wake: () => { woken++; } }) } });
+    await new Promise((r) => setTimeout(r, 0));
+    const seal = seat.el.find((e) => e.has('ws-dockkey'));
+    check(seal.hidden === true, '席开着，横栏上没有这方印');
+    seat.toggleDock();
+    check(seal.hidden === false && document.activeElement === seal, '收了席，印在横栏上，光标也在它上头');
+    seal.click();
+    check(seal.hidden === true && woken === 1, '按一下，席回来了，光标交给笺');
 
     console.log('[smoke-workshop-newui-rail] PASS ' + passed + ' 项');
   } finally {

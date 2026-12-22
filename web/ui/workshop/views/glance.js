@@ -57,7 +57,7 @@ function head(ctx, sc, bare) {
   const d = startDate(sc);
   const meta = [text(sc.dynasty), text(sc.era), d.ok ? d.text + '开局' : '', Number.isFinite(d.perTurn) ? '每回合 ' + d.perTurn + ' 日' : ''].filter(Boolean).join(' · ');
   const from = text(sc.overview) ? 'overview' : text(sc.background) ? 'background' : '';
-  return h('header.ws-g-head', cover(sc.name),
+  return h('header.ws-g-head', cover(sc.name, { tone: null }),
     h('div.ws-g-title', h('h2', title || '未命名剧本'), sub ? h('p.sub', sub) : null, meta ? h('p.meta', meta) : null,
       from ? h('button.ws-g-gist', { type: 'button', title: '翻到「' + topTitle(from) + '」', onclick: () => ctx.navigate({ chapter: 'scenarioOpening', key: from }) }, text(sc[from]).slice(0, 240)) : null),
     h('div.ws-g-do', ctx.explain && !bare ? h('button.ws-pb.zhu', { type: 'button', title: '只读：玩家处境、核心矛盾、关键人物、上手建议，讲在国师席上', onclick: () => ctx.explain() }, icon('book'), '请国师讲讲这一卷') : null,

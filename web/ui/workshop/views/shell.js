@@ -18,6 +18,7 @@ import { createTopbar } from './topbar.js';
 import { createRail } from './rail.js';
 import { createHistory } from './history.js';
 import { createGrip } from './grip.js';
+import { toneOf } from './cover.js';
 import { hangShi } from '../agent/seals.js';
 
 const DRAFT = '__autosave__';   // 暂存在卷宗里的编号都以它打头，一卷一份
@@ -40,7 +41,8 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
   hangShi();
   const bar = createTopbar({ on: {
     home: () => goHome(), back: () => stroll(-1), forward: () => stroll(1), find: () => find(), undo: () => undo(), redo: () => redo(), history: () => hist.toggle(),
-    save: () => save(), play: () => playtest(), dock: () => toggleDock(), close: () => close()
+    save: () => save(), play: () => playtest(), dock: () => toggleDock(), close: () => close(),
+    title: () => { pendingFocus = 'name'; navigate({ chapter: 'scenarioOpening', key: 'name' }); }
   }, menu: () => moreItems(), noPlay: src.env.kernel() && onPlaytest ? '' : NO_KERNEL });
   const rail = createRail({ go: (to) => navigate(to) });
   const main = h('main.ws-main');
@@ -190,6 +192,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
   // ---------- 开卷、换卷 ----------
   function bindDoc(doc) {
     for (const off of docOffs) off();
+    el.dataset.tone = String(toneOf(doc.scenario.name));   // 书衣的布色：开卷时定下，写着卷名时不跟着变
     docOffs = [
       doc.on('change', (e) => {
         paintChrome();
@@ -264,6 +267,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     session.unsaved = false;
     hist.close();
     dock?.setDoc?.(null);
+    delete el.dataset.tone;
     await loadDrafts();
     paintChrome();
     renderMain();
@@ -448,7 +452,13 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     return { text, label: pathLabel(sc, segs), path: format(segs) };
   }
   const docked = () => !!dock && !el.classList.contains('no-dock');
-  function toggleDock() { if (!dock) return; el.classList.toggle('no-dock'); paintBar(); }
+  // 收了，光标到横栏那方印上（再按一下又请回来）；开了，光标到笺上，接着就能说
+  function toggleDock() {
+    if (!dock) return;
+    el.classList.toggle('no-dock');
+    paintBar();
+    if (docked()) dock.wake?.(); else bar.dock.focus();
+  }
   function openDock() { if (!dock || docked()) return; el.classList.remove('no-dock'); paintBar(); }
   // 舆图：头一回进有州县的地图一目才载引擎与画幅；此后同一幅画在章页间挪来挪去，镜头与选区不丢
   const atlasPort = {

@@ -17,10 +17,17 @@
   --ws-mo: rgba(42, 29, 20, .82);      /* 墨栏：版框、鱼尾 */
   --ws-mo-2: rgba(42, 29, 20, .46);    /* 细栏：框里那一道、版心两侧 */
   --ws-mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  --ca: #3e5170; --cb: #2a3a55;        /* 书衣的布，明面与暗面：石青。随卷走的另四色在下面 */
+  --shugen: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='360' height='60'%3E%3Cfilter id='a' x='0' y='0' width='1' height='1'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.0028 .62' numOctaves='2' seed='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .27 0 0 0 0 .18 0 0 0 0 .08 0 0 0 2.3 -1.12'/%3E%3C/filter%3E%3Cfilter id='b' x='0' y='0' width='1' height='1'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.004 .19' numOctaves='1' seed='8' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 .97 0 0 0 0 .86 0 0 0 2.2 -1.02'/%3E%3C/filter%3E%3Crect width='360' height='60' filter='url(%23a)'/%3E%3Crect width='360' height='60' filter='url(%23b)' opacity='.6'/%3E%3C/svg%3E");  /* 书根：一叠纸的边口 */
 }
+:is(.ws, .ws-cover)[data-tone='0'] { --ca: #3e5170; --cb: #2a3a55; }
+:is(.ws, .ws-cover)[data-tone='1'] { --ca: #7c3226; --cb: #551c13; }
+:is(.ws, .ws-cover)[data-tone='2'] { --ca: #4b6250; --cb: #2f4336; }
+:is(.ws, .ws-cover)[data-tone='3'] { --ca: #7f5c35; --cb: #573c20; }
+:is(.ws, .ws-cover)[data-tone='4'] { --ca: #4d4841; --cb: #2f2b26; }
 .ws {
-  --ws-bar-h: 3.5rem;
-  --ws-rail-w: 11rem;
+  --ws-bar-h: max(3.5rem, 48px);   /* 小窗里字缩到底了，题签还是两行 */
+  --ws-rail-w: 11.5rem;
   --ws-dock-w: 27rem;
   --ws-dir-w: 18.5rem;
   --ws-label-w: 7rem;
@@ -42,11 +49,23 @@
 /* ---------- 卷首横栏 ---------- */
 .ws-bar { position: relative; z-index: 3; display: flex; align-items: center; gap: .875rem; padding: 0 .75rem 0 .875rem; min-width: 0;
   background: var(--lac-grain), linear-gradient(180deg, #34211a, #1a0f09); box-shadow: 0 .25rem .75rem rgba(0, 0, 0, .55), inset 0 -1px 0 var(--gold-line); }
-.ws-home { flex: none; width: 2.5rem; height: 2.5rem; }
-.ws-name { flex: 1 1 0; min-width: 8rem; display: flex; flex-direction: column; gap: .125rem; }
-.ws-name > b { font: 400 var(--fs-5)/1.15 var(--f-title); letter-spacing: .12em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ws-name > small { font-size: var(--fs-1); letter-spacing: .06em; color: var(--ivory-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ws-name > small > i { font-style: normal; margin-left: .625rem; padding: 0 .375rem; border: 1px solid var(--gold-faint); color: var(--gold-hi); }
+/* 两头各一方印，钤在一小片纸上（漆是暗的，字口空着就看不清）。国师那方：席收起来时在这里等着叫，席开着时在手札头上 */
+.ws-yin { flex: none; width: 2.375rem; height: 2.375rem; padding: 0; border: 0; cursor: pointer; background: #e8dab8 center / 100% 100% no-repeat; filter: drop-shadow(0 .125rem .1875rem rgba(0, 0, 0, .5)); transition: rotate var(--t-2) var(--ease-out), scale var(--t-2) var(--ease-out); }
+.ws-yin:hover { rotate: 0deg; scale: 1.06; }
+.ws-yin:active { scale: .96; }
+.ws-home { rotate: -4deg; }
+.ws-dockkey { margin-left: .25rem; rotate: 3deg; animation: ws-fade var(--t-3) var(--ease-out); }
+.ws:has(.ag.running) .ws-dockkey { animation: ag-breath 1.6s var(--ease-in-out) infinite alternate; }
+@keyframes ws-fade { from { opacity: 0; } }
+/* 卷名是漆面上贴的一张题签：双栏里两行字，点它去改 */
+.ws-name { flex: 0 1 auto; min-width: 8rem; margin-right: auto; display: flex; flex-direction: column; gap: 1px; padding: .25rem 1rem .3125rem; border: 0; cursor: pointer; text-align: left; color: var(--ink);
+  background: var(--paper-grain), linear-gradient(180deg, #f3e8cc, #dccba0); box-shadow: inset 0 0 0 2px #efe3c4, inset 0 0 0 3px var(--ws-mo-2), 0 .125rem .375rem rgba(0, 0, 0, .55); transition: color var(--t-2); }
+.ws-name > * { display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ws-name > b { font: 400 var(--fs-4)/1.25 var(--f-title); letter-spacing: .14em; }
+.ws-name > small { font-size: var(--fs-1); line-height: 1.35; letter-spacing: .04em; color: var(--ink-soft); }
+.ws-name > small > i { font-style: normal; margin-left: .5rem; padding-left: .5rem; border-left: 1px solid var(--ws-line-2); color: var(--ink-faint); }
+.ws-name:hover:not(:disabled) > b { color: var(--verm); }
+.ws-name:disabled { cursor: default; }
 .ws-way { flex: 0 1 30rem; display: flex; align-items: center; gap: .125rem; min-width: 0; }
 .ws-acts { display: flex; align-items: center; gap: .25rem; flex: none; }
 .ws-acts + .ws-acts { padding-left: .875rem; border-left: 1px solid var(--gold-faint); }
@@ -64,7 +83,6 @@
   transition: color var(--t-2), background var(--t-2); }
 .ws-key:hover:not(:disabled), .ws-key[aria-expanded='true'] { color: var(--gold-hi); background: rgba(236, 210, 154, .1); }
 .ws-key:disabled { opacity: .3; cursor: default; }
-.ws-key.on { color: var(--gold-hi); background: rgba(236, 210, 154, .1); box-shadow: inset 0 0 0 1px rgba(201, 164, 92, .45); }
 .ws-key[aria-haspopup='menu'] > .ag-ic { stroke-width: 2.6; }
 .ws-count { font-size: var(--fs-1); color: var(--ws-ivory-dim); }
 .ws-state { margin-right: .25rem; font-size: var(--fs-1); letter-spacing: .04em; color: var(--ws-ivory-dim); white-space: nowrap; }
@@ -81,32 +99,36 @@
 .ws.no-rail .ws-body { grid-template-columns: .75rem minmax(0, 1fr) auto; }
 .ws.no-rail .ws-rail { visibility: hidden; }
 
-/* 目录：漆地金字一列章名；当前那一章一枝朱签，底下列它的各页；眼下这一页是从纸边伸出来的一截签 */
-.ws-rail { position: relative; z-index: 1; display: flex; flex-direction: column; gap: .125rem; margin-right: -1px; padding: .75rem 0 .75rem .5rem; min-height: 0; overflow: hidden auto; scrollbar-width: none; }
+/* 目录：左手一函书，平摞着，书根朝外：纸边一道道，上下是书衣，右头包角、一道订线；章名题在书根上。
+   眼下那一册抽了出来，抵着右边摊开的那叶；底下是它的目录，写在同一张纸上。
+   书都往左缩着一截（translateX），抽出来就是不缩；左缘参差的那一点用 margin，两样各管各的 */
+.ws-rail { position: relative; z-index: 1; display: flex; flex-direction: column; gap: .125rem; margin-right: -1px; padding: .9375rem 0 .75rem 1rem; min-height: 0; overflow: hidden auto; scrollbar-width: none; }
 .ws-rail::-webkit-scrollbar { display: none; }
-.ws-slip { position: relative; flex: none; display: flex; align-items: baseline; gap: .5rem; padding: .4375rem .75rem .5rem .875rem; border: 0; cursor: pointer; text-align: left; background: none; color: var(--ivory);
-  transition: color var(--t-1), background var(--t-1); }
-.ws-slip::after { content: ''; position: absolute; left: .875rem; right: .75rem; bottom: -1px; height: 1px; background: linear-gradient(90deg, rgba(201, 164, 92, .28), transparent); }
-.ws-slip > b { font: 400 var(--fs-5)/1.1 var(--f-title); letter-spacing: .2em; }
-.ws-slip > small { margin-left: auto; font-size: var(--fs-1); letter-spacing: .02em; color: var(--ws-ivory-dim); white-space: nowrap; }
-.ws-slip:hover { color: var(--gold-hi); background: linear-gradient(90deg, transparent, rgba(236, 210, 154, .09)); }
-.ws-slip.gap > small { color: var(--verm-soft); }
-.ws-slip.on { color: #f9ead2; border-radius: 2px 0 0 2px; background: linear-gradient(180deg, #b13423, #7d1d12); box-shadow: 0 .1875rem .5rem rgba(0, 0, 0, .45), inset 0 0 0 1px rgba(236, 210, 154, .45); }
-.ws-slip.on::before { content: ''; position: absolute; left: .3125rem; top: 50%; width: .25rem; height: .25rem; margin-top: -.125rem; border-radius: 50%; background: #e8c982; }
+.ws-slip { --rim: inset 0 .1875rem 0 -.0625rem var(--ca), inset 0 -.1875rem 0 -.0625rem var(--cb), inset 0 .25rem .1875rem -.0625rem rgba(40, 20, 6, .35);
+  position: relative; flex: none; box-sizing: border-box; display: flex; align-items: center; gap: .5rem; height: 2.5rem; padding: 0 1.625rem 0 .75rem; border: 0; border-radius: 1px 0 0 1px; cursor: pointer; text-align: left; color: #2a1a0f; transform: translateX(-.625rem);
+  background: linear-gradient(90deg, transparent calc(100% - .875rem), var(--ca) 0), linear-gradient(90deg, rgba(40, 20, 6, .4), rgba(40, 20, 6, .06) .5rem, transparent 1.25rem calc(100% - 3rem), rgba(40, 20, 6, .18)), var(--shugen) var(--at, 0) 0 / 22.5rem 3.75rem, linear-gradient(180deg, #ddcfa9, #c5b18a);
+  box-shadow: var(--rim), 0 .1875rem .375rem rgba(0, 0, 0, .5); transition: transform var(--t-2) var(--ease-out), filter var(--t-2), color var(--t-1); }
+.ws-slip:nth-of-type(3n) { --at: -5rem; margin-left: .125rem; }
+.ws-slip:nth-of-type(3n+1) { --at: -11rem; margin-left: .25rem; }
+.ws-slip::after { content: ''; position: absolute; right: .8125rem; top: .125rem; bottom: .125rem; width: .125rem; background: linear-gradient(90deg, #cfc2a2, #f4ecd8 50%, #cfc2a2); box-shadow: -1px 0 1px rgba(40, 20, 6, .35); }
+.ws-slip > b { font: 400 var(--fs-5)/1.1 var(--f-title); letter-spacing: .2em; white-space: nowrap; }
+.ws-slip > small { margin-left: auto; font-size: var(--fs-1); letter-spacing: .02em; color: rgba(42, 26, 15, .74); white-space: nowrap; }
+.ws-slip.gap > small { color: #97210f; }
+.ws-slip:hover { transform: translateX(-.375rem); filter: brightness(1.08); }
+.ws-slip.on { transform: none; filter: none; padding-right: .875rem; color: #8e2416;
+  background: linear-gradient(90deg, rgba(40, 20, 6, .3), transparent .75rem), var(--shugen) var(--at, 0) 0 / 22.5rem 3.75rem, linear-gradient(180deg, #f3e9cf, #e4d6b0); }
 .ws-slip.on::after { display: none; }
-.ws-slip.on > small { color: rgba(249, 234, 210, .8); }
-.ws-slip.glance { margin-bottom: .25rem; }
-.ws-pages { flex: none; display: flex; flex-direction: column; margin: .1875rem 0 .5rem .875rem; box-shadow: inset 1px 0 0 var(--gold-faint); animation: ws-unroll var(--t-2) var(--ease-out); }
-@keyframes ws-unroll { from { opacity: 0; transform: translateY(-.375rem); } }
-.ws-pg { position: relative; display: flex; align-items: baseline; gap: .5rem; padding: .1875rem .75rem .25rem .8125rem; border: 0; cursor: pointer; text-align: left; background: none; color: var(--ivory-soft); font-size: var(--fs-2); line-height: 1.45; letter-spacing: .08em; transition: color var(--t-1); }
+.ws-slip.on > small { color: #8e2416; }
+.ws-pages { flex: none; display: flex; flex-direction: column; margin: -.0625rem 0 .5rem .875rem; padding: .375rem 0 .5rem; box-shadow: -.125rem .125rem .375rem rgba(0, 0, 0, .5); animation: ws-unroll .26s var(--ease-out);
+  background: linear-gradient(90deg, rgba(90, 60, 25, .16), transparent .75rem), linear-gradient(180deg, rgba(90, 60, 25, .2), transparent .375rem), var(--paper-grain), linear-gradient(180deg, var(--ws-paper-a), var(--ws-paper-b)) fixed; }
+@keyframes ws-unroll { from { clip-path: inset(0 0 100% -1rem); } to { clip-path: inset(0 0 -1rem -1rem); } }
+.ws-pg { position: relative; display: flex; align-items: baseline; gap: .5rem; padding: .1875rem .875rem .25rem 1.125rem; border: 0; cursor: pointer; text-align: left; background: none; color: var(--ink-soft); font-size: var(--fs-2); line-height: 1.45; letter-spacing: .08em; transition: color var(--t-1); }
 .ws-pg > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ws-pg > small { margin-left: auto; font-size: var(--fs-1); letter-spacing: 0; color: rgba(241, 230, 207, .42); }
-.ws-pg:hover { color: var(--gold-hi); }
-.ws-pg.on { margin-left: 1px; border-radius: 3px 0 0 3px; color: var(--ink); background: var(--paper-grain), linear-gradient(180deg, var(--ws-paper-a), var(--ws-paper-b)) fixed; box-shadow: -.125rem .0625rem .3125rem rgba(0, 0, 0, .4); }
-.ws-pg.on::before { content: ''; position: absolute; left: .3125rem; top: 50%; width: .25rem; height: .25rem; margin-top: -.125rem; background: var(--verm); transform: rotate(45deg); }
-.ws-pg.on > small { color: var(--ink-faint); }
-.ws-pg.miss { color: rgba(241, 230, 207, .5); }
-.ws-pg.miss.on { color: var(--ink-soft); }
+.ws-pg > small { margin-left: auto; font-size: var(--fs-1); letter-spacing: 0; color: var(--ink-faint); }
+.ws-pg.miss { color: var(--ink-faint); }
+.ws-pg:hover, .ws-pg.on, .ws-pg.on > small { color: var(--verm); }
+.ws-pg.on::before { content: ''; position: absolute; left: .5rem; top: 50%; width: .25rem; height: .25rem; margin-top: -.125rem; background: var(--verm); transform: rotate(45deg); }
+.ws-pages :focus-visible { outline-color: var(--verm); outline-offset: -2px; }
 
 /* 主案：一张摊开的纸 */
 .ws-main { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; margin: .75rem 0 .75rem 0; color: var(--ink);
@@ -626,12 +648,8 @@ textarea.ws-in.long:focus { box-shadow: inset 0 0 0 1px rgba(163, 40, 27, .5); }
 .ws-book:hover > .ws-book-x, .ws-book-x:focus-visible { opacity: 1; }
 .ws-book-x:hover { color: var(--verm); background: rgba(163, 40, 27, .1); }
 /* 书封：布面、订线、题签 */
-.ws-cover { --ca: #3e5170; --cb: #2a3a55; flex: none; display: block; position: relative; width: 5.5rem; height: 7.5rem; background: var(--paper-grain), linear-gradient(135deg, var(--ca), var(--cb)); transition: transform var(--t-2) var(--ease-out);
+.ws-cover { flex: none; display: block; position: relative; width: 5.5rem; height: 7.5rem; background: var(--paper-grain), linear-gradient(135deg, var(--ca), var(--cb)); transition: transform var(--t-2) var(--ease-out);
   box-shadow: 0 .375rem .875rem rgba(10, 5, 2, .38), inset 0 0 0 1px rgba(0, 0, 0, .35), inset -3px 0 0 rgba(0, 0, 0, .25); }
-.ws-cover.t1 { --ca: #7c3226; --cb: #551c13; }
-.ws-cover.t2 { --ca: #4b6250; --cb: #2f4336; }
-.ws-cover.t3 { --ca: #7f5c35; --cb: #573c20; }
-.ws-cover.t4 { --ca: #4d4841; --cb: #2f2b26; }
 .ws-cover::before { content: ''; position: absolute; right: .4375rem; top: .5rem; bottom: .5rem; width: 1px; background: repeating-linear-gradient(180deg, transparent 0 .625rem, rgba(240, 232, 214, .8) .625rem .875rem, transparent .875rem 1.5rem); }
 .ws-cover > b { position: absolute; left: .625rem; top: .625rem; bottom: 1.125rem; width: 1.5rem; overflow: hidden; background: linear-gradient(180deg, #f3ead6, #e2d3b2); box-shadow: inset 0 0 0 1px rgba(120, 90, 50, .35);
   writing-mode: vertical-rl; font: 400 max(.9375rem, 11px)/1.5rem var(--f-kai); color: var(--ink); letter-spacing: .1em; padding-top: .3125rem; white-space: nowrap; }

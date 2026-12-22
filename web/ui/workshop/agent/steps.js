@@ -1,8 +1,9 @@
 // 国师席 · 人话：国师每一步做了什么（工具签）、国师写的短文排成段落。校验提示怎么说见 model/checkup.js。
 // 纯函数（短文排版只用 h 造节点，不拼 HTML）；词与旧栏同一套，元首专属词换中立词。
 import { h } from '../../core/dom.js';
-import { pathLabel } from '../model/catalog.js';
-import { resolve } from '../model/path.js';
+import { pathLabel, entityNoun, topTitle, labelAt, contextOf } from '../model/catalog.js';
+import { valueName } from '../model/naming.js';
+import { parse, resolve } from '../model/path.js';
 
 export const TOOL_CN = {
   getField: '查看', getFields: '查看', searchEntities: '搜索', globalSearch: '全文检索', findReferences: '查引用', listCollection: '浏览',
@@ -11,21 +12,23 @@ export const TOOL_CN = {
   statsAggregate: '统计', readQuickTestReport: '读快测报告', validateDraft: '校验', preflight: '运行时体检', checkHistory: '核对史实', webFetch: '读网页',
   listCheckpoints: '看检查点', rollbackCheckpoint: '回滚检查点', applyEdit: '修改', applyPush: '新增', removeEntity: '删除', renameEntity: '改名',
   multiEdit: '批量修改', bulkAdd: '批量新增', bulkUpdate: '按条件批改', applyAttachmentField: '从附件取字段', copyField: '复制字段',
-  editAtlas: '改舆图', mapAssignOwner: '改归属', renameRegion: '改地名', generateImage: '生成图像', note: '记一笔', todoWrite: '任务清单', askClarification: '请教你',
-  remonstrate: '进谏', flagUncertain: '标记待核', recordConvention: '记下约定', saveMemory: '记下记忆', useSkill: '展开技能', saveSkill: '存技能',
-  requestTools: '申请工具', finish: '收尾', proposePlan: '拟计划', submitReview: '交审阅', submitAnswer: '作答', submitExplanation: '讲解', macroCompact: '压缩前情'
+  editAtlas: '改舆图', mapAssignOwner: '改归属', renameRegion: '改地名', generateImage: '生成图像', note: '记一笔', todoWrite: '列任务', askClarification: '有几点要请教',
+  remonstrate: '有话要说', flagUncertain: '标记待核', recordConvention: '记下约定', saveMemory: '记下记忆', useSkill: '照技能做', saveSkill: '存技能',
+  requestTools: '取工具', finish: '收尾', proposePlan: '拟计划', submitReview: '写审阅', submitAnswer: '作答', submitExplanation: '写讲解', macroCompact: '压缩前情'
 };
 
-// 写剧本的工具（步子前点朱）
-export const WRITES = new Set(['applyEdit', 'applyPush', 'removeEntity', 'renameEntity', 'multiEdit', 'bulkAdd', 'bulkUpdate', 'applyAttachmentField', 'copyField', 'editAtlas', 'mapAssignOwner', 'renameRegion', 'generateImage', 'rollbackCheckpoint']);
-
-const COLL_CN = {
-  characters: '人物', factions: '势力', parties: '党派', classes: '阶层', items: '物品', events: '事件', rigidHistoryEvents: '史实事件', timeline: '编年',
-  families: '家族', cities: '城市', traitDefinitions: '特质', adminHierarchy: '行政区划', military: '军务', variables: '变量', relations: '关系',
-  factionRelations: '势力关系', openingLetters: '开场书信', government: '官制', officeTree: '官职树', goals: '目标', playerInfo: '玩家设定',
-  gameSettings: '开局设置', worldSettings: '世界设定', map: '舆图', mapData: '舆图数据'
-};
-const coll = (c) => COLL_CN[c] || String(c || '');
+// 步子分四样：动稿子的、核对的、记事的，其余是查看
+const WRITES = new Set(['applyEdit', 'applyPush', 'removeEntity', 'renameEntity', 'multiEdit', 'bulkAdd', 'bulkUpdate', 'applyAttachmentField', 'copyField', 'editAtlas', 'mapAssignOwner', 'renameRegion', 'generateImage', 'rollbackCheckpoint']);
+const CHECKS = new Set(['validateDraft', 'preflight', 'checkHistory', 'readQuickTestReport']);
+const NOTED = new Set(['note', 'flagUncertain', 'recordConvention', 'saveMemory', 'saveSkill', 'useSkill', 'macroCompact']);
+export const stepKind = (name) => (WRITES.has(name) ? 'write' : CHECKS.has(name) ? 'check' : NOTED.has(name) ? 'note' : 'read');
+// 这几样不列在步子里：交上来就是结果的（席上另画一张卡）、任务单（另有一张单子跟着走）、国师自己取用工具
+export const SILENT = new Set(['askClarification', 'remonstrate', 'proposePlan', 'submitReview', 'submitAnswer', 'submitExplanation', 'todoWrite', 'requestTools', 'listCheckpoints']);
+// 内核在国师的话里插的几句（正在重试、压缩前情……）：整句套在圆括号里、以省略号收尾。不是国师说的，席上小一号淡着写
+export const isAside = (text) => /^（[^]*…）$/.test(String(text || '').trim());
+// 一轮的步子合成一句：查看 3 · 动笔 4 · 核对 1
+const KIND_CN = [['read', '查看'], ['write', '动笔'], ['check', '核对'], ['note', '记事']];
+export const tallyOf = (kinds) => KIND_CN.map(([k, label]) => [label, kinds.filter((x) => x === k).length]).filter(([, n]) => n).map(([label, n]) => label + ' ' + n).join(' · ');
 
 export function shortVal(v, max = 48) {
   if (v == null || v === '') return '空';
@@ -35,68 +38,75 @@ export function shortVal(v, max = 48) {
     if (v.every((x) => x == null || typeof x !== 'object')) { const s = v.join('、'); return s.length > max ? s.slice(0, max) + '…' : s; }
     return v.length + ' 项';
   }
-  if (typeof v === 'object') { const n = v.name || v.title || v.label || v.id; return n ? '「' + String(n).slice(0, max) + '」' : Object.keys(v).length + ' 个字段'; }
+  if (typeof v === 'object') { const n = v.name || v.title || v.label || v.id; return n ? '「' + String(n).slice(0, max) + '」' : Object.keys(v).length + ' 样'; }
   const s = String(v).replace(/\s+/g, ' ');
   return s.length > max ? s.slice(0, max) + '…' : s;
 }
 
 // 国师给的路径说成人话，认不出照原样
-export function friendlyPath(sc, path) {
+export function whereOf(sc, path) {
   const p = String(path || '');
-  if (!p) return '剧本';
+  if (!p) return '整卷';
   try {
     return pathLabel(sc, resolve(sc, p)) || p;
   } catch (_err) {
     return p;
   }
 }
+// 一张表里的一条叫什么：人物、势力、兵马……（看路径末了那一列）
+const LIST_NOUN = { initialTroops: '兵马', armies: '兵马', positions: '职位', divisions: '区划', children: '区划', regions: '州县' };
+export function nounOf(path) {
+  const segs = parse(path), key = segs.filter((s) => typeof s === 'string').pop() || '';
+  const noun = LIST_NOUN[key] || entityNoun(key);
+  if (noun !== '条目') return noun;
+  const t = segs.length > 1 ? labelAt(null, segs, contextOf(segs[0])) : topTitle(key);
+  return t && t !== key ? t : '条目';
+}
 
 // 舆图上几笔改了什么：引擎逐笔回的话，头一笔与笔数
 const mapSteps = (r, i) => { const done = r.changes || [], n = done.length || (Array.isArray(i.operations) ? i.operations.length : 0); return done.length ? '：' + shortVal(done[0], 40) + (n > 1 ? ' 等 ' + n + ' 笔' : '') : n ? ' ' + n + ' 笔' : ''; };
 const entName = (o) => (o && typeof o === 'object' ? String(o.name || o.title || o.label || o.displayName || o.id || '') : '');
+const total = (n, unit) => (n == null ? '' : n === 0 ? '：没有' : '（' + n + ' ' + unit + '）');
+const none = (r) => (r.ok === false ? '：没找着' : '');
+// 写进去的值：英文代号照位置称中文，编号称它在卷里的名
+const valued = (sc, path, v, max) => { const s = typeof v === 'string' ? valueName(sc, resolve(sc, path), v) : ''; return s || shortVal(v, max); };
 
 export function stepLabel(step, sc) {
   const n = step.name, i = step.input || {}, r = step.result || {};
-  const fp = (p) => friendlyPath(sc, p);
+  const fp = (p) => whereOf(sc, p);
   switch (n) {
-    case 'applyEdit': return '修改 ' + fp(i.path) + ' ＝ ' + shortVal(i.value, 36);
-    case 'getFields': return '查看 ' + ((i.paths || []).slice(0, 3).map(fp).join('、') || '多处') + ((i.paths || []).length > 3 ? ' 等 ' + i.paths.length + ' 处' : '');
-    case 'getField': return '查看 ' + fp(i.path);
-    case 'applyPush': return '新增 ' + coll(i.path) + '「' + (entName(i.value) || shortVal(i.value, 24)) + '」';
-    case 'removeEntity': return '删除 ' + fp(i.path);
-    case 'searchEntities': return '在' + coll(i.collection) + '里搜' + (i.query ? '「' + i.query + '」' : '') + (r.total != null ? '（' + r.total + ' 条）' : r.count != null ? '（' + r.count + ' 条）' : '');
-    case 'globalSearch': return '全文检索「' + (i.query || '') + '」' + (r.total != null ? '（' + r.total + ' 处）' : '');
-    case 'findReferences': return '查「' + (i.name || '') + '」被谁引用' + (r.exactCount != null ? '（' + r.exactCount + ' 处）' : '');
+    case 'applyEdit': return '改 ' + fp(i.path) + '：' + valued(sc, i.path, i.value, 36);
+    case 'getFields': return '查看 ' + ((i.paths || []).slice(0, 3).map(fp).join('、') || '几处') + ((i.paths || []).length > 3 ? ' 等 ' + i.paths.length + ' 处' : '');
+    case 'getField': return '查看 ' + fp(i.path) + none(r);
+    case 'applyPush': return '添' + nounOf(i.path) + '「' + (entName(i.value) || valued(sc, i.path, i.value, 24)) + '」';
+    case 'removeEntity': return '删 ' + fp(i.path);
+    case 'searchEntities': return (i.collection ? '在' + nounOf(i.collection) + '里搜' : '搜') + (i.query ? '「' + i.query + '」' : '') + total(r.count, '条') + none(r);
+    case 'globalSearch': return '通卷搜「' + (i.query || '') + '」' + total(r.total, '处');
+    case 'findReferences': return '查「' + (i.name || '') + '」被谁引用' + total(r.exactCount, '处');
     case 'renameEntity': return '改名「' + (i.oldName || '') + '」→「' + (i.newName || '') + '」' + (r.changed != null ? '（连带 ' + r.changed + ' 处）' : '');
-    case 'listCollection': return '浏览' + coll(i.collection) + (r.count != null ? '（共 ' + r.count + '）' : '');
-    case 'describeSchema': return '查字段形状 ' + (i.kind ? coll(i.kind) : '');
-    case 'fieldContract': return '查「' + coll(i.field) + '」在游戏里怎么用';
+    case 'listCollection': return '翻看' + nounOf(i.collection) + '名录' + total(r.count, '条') + none(r);
+    case 'describeSchema': return '查' + (i.kind ? nounOf(i.kind) : '') + '有哪些字段';
+    case 'fieldContract': return '查「' + (topTitle(String(i.field || '')) || i.field || '') + '」在游戏里怎么用';
     case 'listGaps': return '查缺口' + (r.requiredMissing ? '：运行所需缺 ' + r.requiredMissing.length + ' 处' : '');
     case 'validateDraft': return '校验' + (r.ok === false ? '：' + (r.violations || []).length + ' 处问题' : r.ok === true ? '：通过' : '');
     case 'preflight': return '运行时体检' + (r.bootable === false ? '：' + (r.blockers || []).length + ' 处会挡住开局' : r.bootable === true ? '：能开局' : '');
-    case 'bulkAdd': return '批量新增 ' + (r.added != null ? r.added + ' 个' : '') + coll(i.collection);
-    case 'bulkUpdate': return '按条件批改' + coll(i.collection) + (r.updated != null ? ' ' + r.updated + ' 条' : '');
+    case 'bulkAdd': return '添' + (r.added != null ? ' ' + r.added + ' 条' : '') + nounOf(i.collection);
+    case 'bulkUpdate': return '按条件批改' + nounOf(i.collection) + (r.updated != null ? ' ' + r.updated + ' 条' : '');
     case 'multiEdit': return '一次改 ' + (r.applied != null ? r.applied : (i.edits || []).length) + ' 处';
-    case 'copyField': return '复制 ' + fp(i.from) + ' → ' + fp(i.to);
-    case 'statsAggregate': return '统计' + coll(i.collection);
+    case 'copyField': return '照 ' + fp(i.from) + ' 抄到 ' + fp(i.to);
+    case 'statsAggregate': return '统计' + nounOf(i.collection);
     case 'editAtlas': return '改舆图' + mapSteps(r, i);
-    case 'mapOverview': return '看舆图' + (r.filter ? '：' + shortVal(r.filter, 30) : '') + (r.count != null ? '（' + r.count + ' 处）' : '');
+    case 'mapOverview': return '看舆图' + (r.filter ? '：' + shortVal(r.filter, 30) : '') + total(r.count, '处');
     case 'mapAssignOwner': return r.changes ? '改归属' + mapSteps(r, i) : '把「' + (i.region || i.regionId || '') + '」划归「' + (i.owner || i.faction || '') + '」';
     case 'renameRegion': return r.changes ? '改地名' + mapSteps(r, i) : '地名「' + (i.region || i.regionId || '') + '」改作「' + (i.name || i.newName || '') + '」';
     case 'webFetch': return '读网页 ' + site(i.url) + (r.title ? '「' + shortVal(r.title, 24) + '」' : '') + (r.ok === false && r.reason ? '：' + shortVal(r.reason, 40) : '');
     case 'checkHistory': return '核对史实 ' + ((i.facts || []).length || '') + ' 条' + (r.lowConfidence ? '，' + r.lowConfidence + ' 条存疑' : '');
     case 'note': return '记一笔：' + shortVal(i.text, 60);
-    case 'todoWrite': {
-      const todos = i.todos || [];
-      const done = todos.filter((t) => t && t.status === 'completed').length;
-      return '任务清单 ' + todos.length + ' 项' + (done ? '，已完成 ' + done : '');
-    }
     case 'flagUncertain': return '标记待核 ' + fp(i.path) + (i.reason ? '：' + shortVal(i.reason, 40) : '');
-    case 'recordConvention': return '建议记下约定：' + shortVal(i.convention, 50);
-    case 'requestTools': return '申请工具 ' + (i.tools || i.names || []).join('、');
-    case 'askClarification': return '请教你 ' + ((i.questions || []).length || '') + ' 个问题';
-    case 'remonstrate': return '进谏：' + shortVal(i.concern, 40);
-    case 'finish': return '收尾：' + shortVal(String(i.summary || '').replace(/\*\*|__|`|^#+\s*|^\s*[-*]\s+/gm, ''), 60);
+    case 'recordConvention': return '想记下约定：' + shortVal(i.convention, 50);
+    case 'saveMemory': return '想记下「' + shortVal(i.name, 30) + '」';
+    case 'saveSkill': return '想存下技能「' + shortVal(i.name, 30) + '」';
+    case 'useSkill': return '照技能「' + shortVal(i.name, 30) + '」做';
     default: {
       const k = i && typeof i === 'object' ? Object.keys(i)[0] : null;
       return (TOOL_CN[n] || n) + (k ? ' ' + shortVal(i[k], 40) : '');

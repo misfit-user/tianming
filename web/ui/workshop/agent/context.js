@@ -1,0 +1,70 @@
+// 国师席 · 会话上下文：每回交给国师的是哪几样、多大——系统提示、工具说明、对话，连同约定（每回都带上）、
+// 记忆（挑相关的带上）、技能（只带名目，用到才展开）、附着的资料，都在这一张里看、改、删。约定、记忆、技能存在本机，各卷通用。
+import { h } from '../../core/dom.js';
+import * as agent from '../../adapter/workshop-agent.js';
+import { MEMORY_KIND } from './commit.js';
+import { ctxMeter } from './compose.js';
+
+const msg = (err) => String((err && err.message) || err || '未知错误');
+export const kTok = (n) => (n >= 1000 ? Math.round(n / 1000) + 'k' : String(n || 0));
+export const sizeOf = (n) => (n >= 10000 ? Math.round(n / 1000) / 10 + ' 万字' : n + ' 字');
+const note = (...kids) => h('p.ag-pnote', kids);
+
+// 用量：总数随服务商回报的走；三样各占多少是照字数估的，只看比例
+function gauge(st) {
+  const m = st.ctx && ctxMeter(st.ctx.used, st.ctx.budget), p = st.ctxParts;
+  if (!m) return note('还没跑过：国师答过一回，这里就有这段对话的用量。');
+  const parts = p ? [['系统提示', p.system, 'sys'], ['工具说明', p.tools, 'tool'], ['对话', p.conversation, 'conv']].filter((x) => x[1] > 0) : [];
+  const sum = parts.reduce((a, x) => a + x[1], 0) || 1;
+  const pct = (n) => { const v = n * 100 / sum; return v < 1 ? '<1%' : Math.round(v) + '%'; };
+  const u = st.usage, sp = st.speed;
+  const tally = [u && (u.input || u.output) ? ['累计送去', '约 ' + kTok(u.input)] : null, u && u.output ? ['回来', '约 ' + kTok(u.output)] : null,
+    u && u.cache != null ? ['缓存命中', Math.round(u.cache * 100) + '%'] : null, sp ? ['生成', '每秒约 ' + sp.tps.toFixed(1)] : null].filter(Boolean);
+  return h('section.ag-cx', h('div.ag-cxsum', h('b', '约 ' + m.text + ' token'), m.pct != null ? h('small', '占上下文 ' + m.label) : null),
+    parts.length ? h('div.ag-cxbar', { role: 'img', 'aria-label': parts.map((x) => x[0] + pct(x[1])).join('、') },
+      parts.map((x) => h('i.' + x[2], { style: { width: (x[1] * 100 / sum).toFixed(2) + '%' }, title: x[0] + '：估约 ' + kTok(x[1]) + ' token' }))) : null,
+    parts.length ? h('ul.ag-cxkey', parts.map((x) => h('li', { title: '估约 ' + kTok(x[1]) + ' token' }, h('i.' + x[2]), x[0], h('small', pct(x[1]))))) : null,
+    tally.length ? h('dl.ag-cxtally', tally.map(([k, v]) => h('div', h('dt', k), h('dd', v)))) : null,
+    note((p && p.contextSource === 'api' ? '总数是服务商回报的，三样各占多少是估的。' : '都是估的。') + '快满时国师会把前情压成摘要。'));
+}
+
+// 删：点两下才删（存在本机，删了 Ctrl+Z 撤不回）
+function dropBtn(what, run, { done, status }) {
+  let armed = false;
+  const b = h('button.ag-link', { type: 'button', onclick: () => {
+    if (!armed) { armed = true; b.textContent = '再点一下删掉'; b.classList.add('warn'); return; }
+    let r;
+    try { r = run(); } catch (err) { r = { ok: false, error: msg(err) }; }
+    if (r && r.ok !== false) { done(); status('删掉了' + what); return; }
+    b.textContent = '没删成：' + ((r && r.error) || '不明');
+    b.disabled = true;
+  } }, '删');
+  return b;
+}
+
+// st：席上的状态；done()：重画这一张；status(话)；thread()：另起话头
+export function contextPane(st, { done, status, thread }) {
+  const conv = h('textarea.ag-convin', { rows: 3, spellcheck: false, 'aria-label': '约定', placeholder: '一行一条，比如：人名照正史写法；人物小传一百五十字上下', value: agent.conventions() });
+  const saved = h('small.ag-dim');
+  let timer = 0;
+  const saveNow = () => { clearTimeout(timer); timer = 0; saved.textContent = agent.saveConventions(conv.value) ? '存好了，下回动手照着做' : '没存上（本机存储满了？）'; };
+  conv.addEventListener('input', () => { clearTimeout(timer); saved.textContent = '……'; timer = setTimeout(saveNow, 500); });
+  conv.addEventListener('blur', () => { if (timer) saveNow(); });
+
+  const item = (name, tag, line, body, del) => h('li.ag-mrow', h('div', h('b', name), tag ? h('em', tag) : null, h('span.ag-sp'), del),
+    line ? h('small', line) : null, body ? h('details', h('summary', '正文'), h('p', body)) : null);
+  const part = (title, hint, ...body) => h('section.ag-mem', h('h4', title, h('small', hint)), body);
+  const SRC = { builtin: '内置', pack: '能力包', mine: '存下的' };
+  const mems = agent.memoryList(), skills = agent.skillList();
+  const lines = agent.conventions().split('\n').filter((l) => l.trim()).length;
+  return [h('header', h('b', '会话上下文'), h('small', '每回交给国师的，都在这里')), gauge(st),
+    part('约定' + (lines ? ' · ' + lines + ' 条' : ''), '每回都带上', conv, saved),
+    part('记忆' + (mems.length ? ' · ' + mems.length + ' 条' : ''), mems.length > 3 ? '每回挑最相关的，至多五条' : '每回都带上',
+      mems.length ? h('ul', mems.map((m) => item(m.name, MEMORY_KIND[m.type] || MEMORY_KIND.project, m.description, m.body, dropBtn('记忆「' + m.name + '」', () => agent.removeMemory(m.name), { done, status }))))
+        : note('还没有。你的偏好、反馈、没做完的事，国师想记下时随折子给你过目。')),
+    part('技能 · ' + skills.length + ' 项', '用到才展开全文',
+      h('ul', skills.map((x) => item(x.name, SRC[x.source] + (x.pack ? ' · ' + x.pack : ''), x.whenToUse || x.description, x.body,
+        x.source === 'mine' ? dropBtn('技能「' + x.name + '」', () => agent.removeSkill(x.name), { done, status }) : null)))),
+    st.carry.length ? part('附着的资料 · ' + st.carry.length + ' 份', '随这段对话，国师随时可查', note(st.carry.map((f) => f.name + '（' + sizeOf(f.text.length) + '）').join('、'))) : null,
+    h('div.ag-acts', h('button.ws-pb', { type: 'button', disabled: !!st.run, title: '前面的对话与附过的资料不再带上', onclick: thread }, '另起话头'))];
+}

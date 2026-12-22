@@ -232,8 +232,3 @@ export function coerceCollections(next, live) {
   }
   return { fixed, dropped, touched };
 }
-
-// 名词（给状态行用）
-export function nounOf(top) {
-  return entityNoun(top);
-}

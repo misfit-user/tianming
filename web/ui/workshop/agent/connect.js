@@ -44,11 +44,12 @@ export function connectPane({ leave, say, saved }) {
       } }, '去典章设置'), cur.ready ? test : null), res] });
   }
   const field = (attrs) => h('input.ws-in', Object.assign({ spellcheck: 'false', autocomplete: 'off' }, attrs));
-  const url = field({ placeholder: '地址，如 https://api.example.com/v1', value: cur.url });
-  const key = field({ placeholder: cur.ready ? 'Key（不改就留空）' : 'Key', type: 'password' });
-  const model = field({ placeholder: '模型名', value: cur.model });
+  const url = field({ placeholder: 'https://api.example.com/v1', value: cur.url });
+  const key = field({ placeholder: cur.ready ? '不改就留空' : 'sk-……', type: 'password' });
+  const model = field({ placeholder: '服务商给的模型名', value: cur.model });
+  const line = (label, box) => h('label', h('span', label), box);
   return Object.assign(head, { nodes: [h('p.ag-pnote', '开发页没有游戏内核：填一个 OpenAI 兼容（或 Anthropic、Gemini）的接口，存在本机。'),
-    h('div.ag-form', url, key, model),
+    h('div.ag-form', line('接口地址', url), line('Key', key), line('模型名', model)),
     h('div.ag-acts', h('button.ws-pb.solid', { type: 'button', onclick: () => {
       const s = agent.saveDevApi({ url: url.value, key: key.value, model: model.value });
       if (!s.ready) { say('地址和 Key 都要填', 'warn'); return; }

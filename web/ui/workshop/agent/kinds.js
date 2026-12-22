@@ -2,9 +2,9 @@
 // 只读的三种各取一份新草稿、不接对话线程、不出折子；开关名照国师核心 runAuthoringLoop 的 opts。
 // 交回来的东西也在这里取成席上要摆的样子（问：一段答话；讲解：总览一段 + 逐题）。
 export const READ_ONLY = Object.freeze({
-  review: Object.freeze({ label: '审阅', busy: '国师在审阅……只读，不动稿子' }),
-  qa: Object.freeze({ label: '问', busy: '国师在查……只读，不动稿子' }),
-  explain: Object.freeze({ label: '讲解', busy: '国师在通读这一卷……只读，不动稿子' })
+  review: Object.freeze({ label: '审阅', busy: '国师在审阅，不动稿子' }),
+  qa: Object.freeze({ label: '问', busy: '国师在查，不动稿子' }),
+  explain: Object.freeze({ label: '讲解', busy: '国师在通读这一卷' })
 });
 
 export function runFlags(kind) {

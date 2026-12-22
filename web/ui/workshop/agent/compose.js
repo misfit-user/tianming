@@ -3,9 +3,9 @@
 // 附件：文本资料随这段对话附着（新附的把开头一段写进话里，全文由国师用 readAttachment 分段读）；图片只随附上的那一句。
 
 export const PERMS = Object.freeze([
-  Object.freeze({ id: 'plan', label: '问策', tip: '只读勘察，先拟一份计划给你批；批了才动稿子。' }),
-  Object.freeze({ id: 'review', label: '共审', tip: '国师在草稿上动手，改动成折子，你逐条取舍再落笔。（默认，最稳）' }),
-  Object.freeze({ id: 'auto', label: '放行', tip: '做完且没带来新问题就直接落笔（照样一笔，Ctrl+Z 可撤回）。适合信得过的批量活。' })
+  Object.freeze({ id: 'plan', label: '问策', tip: '只看不动，先拟一份计划；你批了才动稿子。' }),
+  Object.freeze({ id: 'review', label: '共审', tip: '改动先成折子，你逐条取舍再落笔。（默认）' }),
+  Object.freeze({ id: 'auto', label: '放行', tip: '做完了、没带来新毛病，就直接落笔；照样一笔，Ctrl+Z 可撤回。' })
 ]);
 export const permOf = (id) => PERMS.find((p) => p.id === id) || PERMS[1];
 // Shift+Tab：问策 → 共审 → 放行 → 问策

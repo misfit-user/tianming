@@ -103,7 +103,7 @@ const J = (v) => JSON.stringify(v);
     const blank = createDoc(blankScenario());
     const b = blank.scenario;
     let items = G.essentials(b, SC.inspect(b));
-    check(G.nextStep(items).id === 'factions', '空白卷：下一步先立势力');
+    check(G.workList(b, { items })[0].key === 'factions', '空白卷：头一件是立势力');
     check(items.filter((it) => it.need === 'must' && it.ok === false).length === 3, '空白卷：势力、人物、主角三件都缺');
     check(A.preflight(A.makeDraft(b)).blockers.length > 0, '空白卷：体检挡开局');
     const fac = newEntity('factions', b.factions, b);
@@ -113,7 +113,7 @@ const J = (v) => JSON.stringify(v);
     check(typeof person.id === 'string' && person.id.length > 0, '空列添的头一位人物带编号（' + person.id + '）');
     person.name = '甲';
     blank.insert(['characters'], 0, person, '添人物');
-    check(G.nextStep(G.essentials(b, SC.inspect(b))).id === 'protagonist', '有了势力与人物：下一步定主角');
+    check(G.workList(b, { items: G.essentials(b, SC.inspect(b)) })[0].key === 'protagonist', '有了势力与人物：下一步定主角');
     check(G.factionOf(b, b.characters[0]) < 0 && !G.protagonistPlan(b, 0, { inspect: SC.inspect }).faction, '人还没归哪一方：不归就认不出势力');
     const p3 = G.protagonistPlan(b, 0, { inspect: SC.inspect, assignFaction: 0, lead: true });
     apply(blank, p3, '定主角');
@@ -125,7 +125,7 @@ const J = (v) => JSON.stringify(v);
     check(items.filter((it) => it.need === 'must').every((it) => it.ok === true), '空白卷：开局要件的「必」项齐了');
     const pf = A.preflight(A.makeDraft(b));
     check(pf.bootable && pf.blockers.length === 0, '空白卷：体检不再挡开局（' + J(pf.blockers) + '）');
-    check(G.nextStep(items) && G.nextStep(items).id === 'opening', '空白卷：剩下的下一步是写开场白');
+    check(G.workList(b, { items })[0].key === 'opening', '空白卷：剩下的头一件是写开场白');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

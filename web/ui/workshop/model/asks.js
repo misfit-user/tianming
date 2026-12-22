@@ -104,29 +104,33 @@ export function entryAsks(sc, segs) {
 }
 
 // ---------- 起手建议：随章换 ----------
-// each：{ label, text, pin? }；kind: 'explain' 的那一条不拟话，直接请国师讲解（只读）
+// each：{ label, text, pin? }；kind: 'explain' 的那一条不拟话，直接请国师讲解（只读）。
+// 查出了缺漏才有的那几条（不是例行的「核一核」）另带 found：查出了什么（一句话）、names：头几个是谁、at：头一处在卷里哪儿、go：自己动手的钮叫什么（缺省「去看」）、
+// key：是哪一种毛病（与体检说的是同一回事的，用体检的名目，见 checkup.js）——总览的单子照这几样列
 export const EXPLAIN = Object.freeze({ kind: 'explain', label: '讲讲这一卷', tip: '只读：请国师把这一卷讲一遍——玩家处境、核心矛盾、关键人物、上手建议' });
 const GAPS = Object.freeze({ label: '看看还缺什么', text: '看看这一卷离「能开局、好玩」还差什么：先查运行所需的缺口，再挑最要紧的几处补上。' });
 
-// 一张表里有几条的某格认不出（关联选择那一套认法，只数运行时凭它去找的几处）
+// 一张表里哪几条的某格认不出（关联选择那一套认法，只数运行时凭它去找的几处）→ 下标
 function flaggedIn(sc, listSegs, key) {
   const list = at(sc, listSegs);
-  if (!Array.isArray(list)) return 0;
+  if (!Array.isArray(list)) return [];
   const lk = linkOf(listSegs.concat(0, key));
-  if (!lk || lk.multi || !lk.strict) return 0;
+  if (!lk || lk.multi || !lk.strict) return [];
   const roster = rosterOf(sc, lk.kind);
-  let n = 0;
-  list.forEach((it, i) => {
-    if (!isPlain(it) || !str(it[key])) return;
+  return list.flatMap((it, i) => {
+    if (!isPlain(it) || !str(it[key])) return [];
     const r = linkAt(sc, listSegs.concat(i, key), roster);
-    if (r && r.word) n++;
+    return r && r.word ? [i] : [];
   });
-  return n;
 }
-// 官职树上的职位：几个、几个空着、几个任职者认不出
-function officeFacts(sc) {
+// 查出来的一样：一句话、头几个是谁、头一处在哪儿
+const SHOWN = 6;
+const foundIn = (sc, listSegs, idxs, found, key) => ({ key, found, at: listSegs.concat(idxs[0]), more: idxs.length > SHOWN,
+  names: idxs.slice(0, SHOWN).map((i) => str((at(sc, listSegs)[i] || {}).name) || '（未名）') });
+// 官职树上的职位：几个、哪几个的任职者认不出
+export function officeFacts(sc) {
   const roster = rosterOf(sc, 'person');
-  const f = { positions: 0, flagged: 0 };
+  const f = { positions: 0, flagged: [] };
   const walk = (tree, segs, depth) => {
     if (depth > 12) return;
     arr(tree).forEach((d, i) => {
@@ -136,7 +140,7 @@ function officeFacts(sc) {
         f.positions++;
         if (!str(p.holder)) return;
         const r = linkAt(sc, segs.concat(i, 'positions', j, 'holder'), roster);
-        if (r && r.word) f.flagged++;
+        if (r && r.word) f.flagged.push({ segs: segs.concat(i, 'positions', j), name: str(p.holder) });
       });
       walk(d.subs, segs.concat(i, 'subs'), depth + 1);
     });
@@ -144,7 +148,7 @@ function officeFacts(sc) {
   walk(sc.officeTree, ['officeTree'], 0);
   return f;
 }
-const countEvents = (v) => (Array.isArray(v) ? v.length : isPlain(v) ? Object.values(v).reduce((n, b) => n + arr(b).length, 0) : 0);
+export const countEvents = (v) => (Array.isArray(v) ? v.length : isPlain(v) ? Object.values(v).reduce((n, b) => n + arr(b).length, 0) : 0);
 const blank = (v) => v == null || (typeof v === 'string' && !v.trim());   // 文字格空着（写成了别的样子的不算空）
 const isEmpty = (v) => v == null || (typeof v === 'string' ? !v.trim() : Array.isArray(v) ? !v.length : isPlain(v) ? !Object.keys(v).length : false);
 
@@ -158,17 +162,19 @@ export function chapterAsks(sc, chapterId) {
       break;
     case 'scenarioOpening': {
       const op = proseAsks(sc, ['opening'], sc.opening)[0];   // 有字是润色，空着是拟
-      if (op) out.push({ label: op.id === 'draft' ? '拟开场白' : '润色开场白', text: op.text, pin: ['opening'] });
-      if (blank(sc.background)) out.push({ label: '补时代背景', text: proseAsks(sc, ['background'], '')[0].text, pin: ['background'] });
-      if (blank(sc.overview)) out.push({ label: '补剧本概述', text: proseAsks(sc, ['overview'], '')[0].text, pin: ['overview'] });
+      if (op) out.push({ label: op.id === 'draft' ? '拟开场白' : '润色开场白', ...(op.id === 'draft' ? { key: 'opening', found: '还没写开场白', at: ['opening'], go: '去写' } : null), text: op.text, pin: ['opening'] });
+      if (blank(sc.background)) out.push({ label: '补时代背景', key: 'background', found: '还没写时代背景', at: ['background'], go: '去写', text: proseAsks(sc, ['background'], '')[0].text, pin: ['background'] });
+      if (blank(sc.overview)) out.push({ label: '补剧本概述', key: 'overview', found: '还没写剧本概述', at: ['overview'], go: '去写', text: proseAsks(sc, ['overview'], '')[0].text, pin: ['overview'] });
       break;
     }
     case 'peopleLineages': {
-      const thin = chars.filter((c) => str(c.bio).length < 20).length;
-      if (thin) out.push({ label: '给 ' + thin + ' 位补小传', text: '给小传空着或不足二十字的人物补小传（共 ' + thin + ' 位' + (thin > 10 ? '，这一轮先补最要紧的十位' : '') + '）：按史实写生平、性格与开局时的处境，口吻贴合时代；' + UNSURE + '。' });
-      const bad = flaggedIn(sc, ['characters'], 'faction');
-      if (bad) out.push({ label: '理清 ' + bad + ' 处所属', text: '人物里有 ' + bad + ' 位的所属势力认不出（势力名录里没有这一方，或名与编号不合）：逐一查明，写错的改成势力名录里那一方（名连编号），确是另一方的先在势力里补上。' });
-      if (chars.length < 12) out.push({ label: '添几位要角', text: '照本卷的时代与开局形势，添几位当时举足轻重、名录里还没有的人物：先列名单与理由，再逐个写全（所属势力、官职、小传），所属势力从势力名录里取。' });
+      const bare = arr(sc.characters).flatMap((c, i) => (isPlain(c) && str(c.bio).length < 20 ? [i] : []));
+      const thin = bare.length;
+      if (thin) out.push({ label: '给 ' + thin + ' 位补小传', ...foundIn(sc, ['characters'], bare, thin + ' 位人物的小传空着，或不足二十字', 'bio'), text: '给小传空着或不足二十字的人物补小传（共 ' + thin + ' 位' + (thin > 10 ? '，这一轮先补最要紧的十位' : '') + '）：按史实写生平、性格与开局时的处境，口吻贴合时代；' + UNSURE + '。' });
+      const lost = flaggedIn(sc, ['characters'], 'faction');
+      const bad = lost.length;
+      if (bad) out.push({ label: '理清 ' + bad + ' 处所属', ...foundIn(sc, ['characters'], lost, bad + ' 位人物的所属势力认不出', 'person-faction'), text: '人物里有 ' + bad + ' 位的所属势力认不出（势力名录里没有这一方，或名与编号不合）：逐一查明，写错的改成势力名录里那一方（名连编号），确是另一方的先在势力里补上。' });
+      if (chars.length < 12) out.push({ label: '添几位要角', key: 'few-characters', found: chars.length ? '名录里只有 ' + chars.length + ' 位人物' : '还没有人物', at: ['characters'], go: '去添', text: '照本卷的时代与开局形势，添几位当时举足轻重、名录里还没有的人物：先列名单与理由，再逐个写全（所属势力、官职、小传），所属势力从势力名录里取。' });
       else out.push({ label: '核生死与官职', text: '核对人物在开局那年是否在世、官职对不对得上（先看主角身边与各方首领），不合的改正，存疑的标待核；收尾时说明依据。' });
       break;
     }
@@ -176,40 +182,43 @@ export function chapterAsks(sc, chapterId) {
       const facs = arr(sc.factions).filter(isPlain);
       // 开局契约先认 headOfStateIds、leaderCharacterId，写了这两样的不算缺；诸部、诸城一类本就没有一个首领，话里交代留空
       const own = (f, k) => Object.prototype.hasOwnProperty.call(f, k);
-      const noLead = facs.filter((f) => !own(f, 'headOfStateIds') && !own(f, 'leaderCharacterId') && !str(f.leader)).length + flaggedIn(sc, ['factions'], 'leader');
-      if (!facs.length) out.push({ label: '立几方势力', text: '照本卷的时代与开局形势，立起当时举足轻重的几方势力：每方写名、类型、首领（从人物名录里取，名录没有的先补人物）、都城与简述。' });
-      if (noLead) out.push({ label: '核 ' + noLead + ' 方首领', text: '有 ' + noLead + ' 方势力的首领空着或认不出：逐一查明——史有其人的补上（从人物名录里取，名录没有的先补人物）；本就没有一个首领的（诸部、诸城之类的联合），留空不补，收尾时说明哪几方留空、为何。' });
+      const headless = arr(sc.factions).flatMap((f, i) => (isPlain(f) && !own(f, 'headOfStateIds') && !own(f, 'leaderCharacterId') && !str(f.leader) ? [i] : [])).concat(flaggedIn(sc, ['factions'], 'leader'));
+      const noLead = headless.length;
+      if (facs.length < 2) out.push({ label: facs.length ? '再立几方势力' : '立几方势力', key: 'few-factions', found: facs.length ? '只有一方势力' : '还没有势力', at: ['factions'], go: '去添', text: '照本卷的时代与开局形势，' + (facs.length ? '在已有的「' + str(facs[0].name) + '」之外，' : '') + '立起当时举足轻重的几方势力：每方写名、类型、首领（从人物名录里取，名录没有的先补人物）、都城与简述。' });
+      if (noLead) out.push({ label: '核 ' + noLead + ' 方首领', ...foundIn(sc, ['factions'], headless, noLead + ' 方势力的首领空着或认不出', 'faction-leader'), text: '有 ' + noLead + ' 方势力的首领空着或认不出：逐一查明——史有其人的补上（从人物名录里取，名录没有的先补人物）；本就没有一个首领的（诸部、诸城之类的联合），留空不补，收尾时说明哪几方留空、为何。' });
       if (facs.length > 1) out.push({ label: '理一理势力关系', text: '检查势力之间的关系与人物所属是否一致，补上缺的势力关系。' });
       break;
     }
     case 'courtInstitutions': {
       const f = officeFacts(sc);
-      if (!f.positions) out.push({ label: '拟一套官制', text: '照本卷的时代与开局年份，拟一套官职树：中枢、地方、军职各列主要官署与职位，写明职掌；任职者从人物名录里取，名录没有的先空着。' });
+      if (!f.positions) out.push({ label: '拟一套官制', key: 'no-offices', found: '官职树还空着', at: ['officeTree'], go: '去添', text: '照本卷的时代与开局年份，拟一套官职树：中枢、地方、军职各列主要官署与职位，写明职掌；任职者从人物名录里取，名录没有的先空着。' });
       else {
-        if (f.flagged) out.push({ label: '理清 ' + f.flagged + ' 处任职者', text: '官职树上有 ' + f.flagged + ' 个职位的任职者认不出（名录里没有这人，或编号不合）：逐一查明，改成人物名录里那人（名连编号），确有其人而名录没有的先补人物。' });
+        const lost = f.flagged.length;
+        if (lost) out.push({ label: '理清 ' + lost + ' 处任职者', key: 'holder', found: lost + ' 个职位的任职者认不出', at: f.flagged[0].segs, names: f.flagged.slice(0, SHOWN).map((x) => x.name), more: lost > SHOWN, text: '官职树上有 ' + lost + ' 个职位的任职者认不出（名录里没有这人，或编号不合）：逐一查明，改成人物名录里那人（名连编号），确有其人而名录没有的先补人物。' });
         out.push({ label: '核任职者', text: '核对官职树上开局那年各职位的任职者（先看中枢要职）：任职者不合史实的改正，史有其人而空着的补上，' + UNSURE + '；收尾时说明依据。' });
       }
       break;
     }
     case 'adminMap':
-      if (isEmpty(sc.adminHierarchy)) out.push({ label: '拟行政区划', text: '照本卷的疆域与开局年份，拟一份行政区划：按势力分树，各级区划写名与治所，归属与开局形势相合。' });
+      if (isEmpty(sc.adminHierarchy)) out.push({ label: '拟行政区划', key: 'no-divisions', found: '还没有行政区划', at: ['adminHierarchy'], go: '去添', text: '照本卷的疆域与开局年份，拟一份行政区划：按势力分树，各级区划写名与治所，归属与开局形势相合。' });
       else out.push({ label: '核区划归属', text: '核对行政区划在开局那年各归哪一方、名与治所对不对，不合的改正并说明依据，' + UNSURE + '。' });
       break;
     case 'economyPopulation':
       if (['economyConfig', 'fiscalConfig', 'guoku', 'populationConfig'].every((k) => isEmpty(sc[k]))) {
-        out.push({ label: '定钱粮大数', text: '照开局那年的史料，定下国库钱粮、岁入岁出、户口这几项大数，写进钱粮这一章对应的几处；拿不准的取保守之数，标待核。' });
+        out.push({ label: '定钱粮大数', key: 'no-money', found: '国库、岁入、户口的大数都还没定', at: ['guoku'], go: '去定', text: '照开局那年的史料，定下国库钱粮、岁入岁出、户口这几项大数，写进钱粮这一章对应的几处；拿不准的取保守之数，标待核。' });
       } else out.push({ label: '核钱粮大数', text: '核对钱粮这一章的几项大数（国库钱粮、岁入岁出、户口），与开局那年的史料对一对，明显不合的改正并说明依据，' + UNSURE + '。' });
       break;
     case 'militaryFrontier': {
       const troops = arr(at(sc, ['military', 'initialTroops']));
-      const bad = flaggedIn(sc, ['military', 'initialTroops'], 'commander');
-      if (bad) out.push({ label: '认清 ' + bad + ' 支的统领', text: '兵马里有 ' + bad + ' 支的统领认不出（写成了注，或名录里没有这个人）：能落到一个人的，改写成人物名录里那人的名（名录没有就先补人物）；本就不归一人统领的，统领留空，注挪进该支的说明。' });
-      if (!troops.length) out.push({ label: '拟开局兵马', text: '照开局那年的形势，拟各方的主要兵马：每支写所属、驻地、兵种与人数、统领（从人物名录里取）。' });
+      const lost = flaggedIn(sc, ['military', 'initialTroops'], 'commander');
+      const bad = lost.length;
+      if (bad) out.push({ label: '认清 ' + bad + ' 支的统领', ...foundIn(sc, ['military', 'initialTroops'], lost, bad + ' 支兵马的统领认不出', 'troop-commander'), text: '兵马里有 ' + bad + ' 支的统领认不出（写成了注，或名录里没有这个人）：能落到一个人的，改写成人物名录里那人的名（名录没有就先补人物）；本就不归一人统领的，统领留空，注挪进该支的说明。' });
+      if (!troops.length) out.push({ label: '拟开局兵马', key: 'no-troops', found: '还没有兵马', at: ['military'], go: '去添', text: '照开局那年的形势，拟各方的主要兵马：每支写所属、驻地、兵种与人数、统领（从人物名录里取）。' });
       else out.push({ label: '核兵数与驻地', text: '核对各支兵马开局那年的驻地与人数（先看各方主力），明显不合的改正并说明依据，' + UNSURE + '。' });
       break;
     }
     case 'eventsChronicle':
-      if (countEvents(sc.events) < 5) out.push({ label: '添开局事件', text: '照开局那年的形势，拟三到五个开局后一两年内可能发生的事件（史实或剧情），写明触发时机、条件与选项，牵涉的人与势力从名录里取。' });
+      if (countEvents(sc.events) < 5) out.push({ label: '添开局事件', key: 'few-events', found: countEvents(sc.events) ? '只有 ' + countEvents(sc.events) + ' 件事件' : '还没有事件', at: ['events'], go: '去添', text: '照开局那年的形势，拟三到五个开局后一两年内可能发生的事件（史实或剧情），写明触发时机、条件与选项，牵涉的人与势力从名录里取。' });
       else out.push({ label: '核事件时序', text: '核对史实事件的年月与先后，与开局年份对一对，不合的改正，' + UNSURE + '。' });
       break;
     default:

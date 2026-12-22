@@ -1,29 +1,31 @@
-// 剧本工坊 · 总览：开卷先落在这一页。卷面、下一步、开局要件、主角、运行体检、开场试读。
+// 剧本工坊 · 总览：开卷先落在这一页。卷面；九样大数（开局要件缺哪样，那一格是红的）；还可以办的事（体检、各章的缺漏归成一张单子，
+// 每件写清是什么、怎么办，能交国师的一点就把话拟好）；主角；开场试读。
 // 认主角、算是不是一方之主照运行时的开局契约（适配层 workshop-start.js）；体检是国师内核的 preflight
-// （免模型，只读一份草稿副本，与国师席「体检」同一套）；试读用开局仪典的同一份数据、同一套样子（screens.css 的 .opening）。
-// ctx：{ doc, ui, notice, navigate({chapter,key}), say(text)（交国师席，可空）, explain()（请国师讲解，可空）, play()（试玩，可空）, confirm }
+// （免模型，只读一份草稿副本，与国师席「体检」同一套），话怎么说见 model/checkup.js；试读用开局仪典的同一份数据、同一套样子（screens.css 的 .opening）。
+// ctx：{ doc, ui, notice, navigate(去哪一页), say(text, { pin })（交国师席，可空）, explain()（请国师讲解，可空）, idea(line)（立意起稿）, play()（试玩，可空）, confirm }
 import { h, append, replaceChildren as put } from '../../core/dom.js';
 import { juan, zhou } from '../../kit/index.js';
-import { essentials, nextStep, entryFacts, roleKindLabel, protagonistPlan, currentIndex, findPeople, factionOf, hasLeader, PLAYER_ROLES } from '../model/glance.js';
-import { newEntity, entityTitle } from '../model/catalog.js';
+import { essentials, startDate, entryFacts, roleKindLabel, protagonistPlan, currentIndex, findPeople, rulersOf, factionOf, hasLeader, workList, PLAYER_ROLES } from '../model/glance.js';
+import { CHAPTERS, chapterById, chapterFill, newEntity, entityTitle, labelAt, placeOf, topTitle } from '../model/catalog.js';
+import { readIssues } from '../model/checkup.js';
+import { chapterAsks, entryAsks, openingBrief, officeFacts, countEvents } from '../model/asks.js';
 import * as start from '../../adapter/workshop-start.js';
 import * as agent from '../../adapter/workshop-agent.js';
-import { idNames, readable } from '../agent/steps.js';
-import { openingBrief } from '../model/asks.js';
+import { icon } from '../agent/icons.js';
 import { badge, colorOf } from './face.js';
+import { cover, splitName } from './cover.js';
+import { MISSING } from './chapter.js';
 
 const cnt = (n) => String(n);   // 工坊里的数是数据：一律阿拉伯数字
 const isPlain = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 const arr = (v) => (Array.isArray(v) ? v : []);
+const text = (v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '');
 const msg = (err) => String((err && err.message) || err || '未知错误');
 const add = (el, ...kids) => append(el, kids);   // 略过空的子节点
-const SHOWN = 3;    // 体检的建议每类先列这么多条，其余折起
+const FIRST = 7;    // 单子先列这么多件，余下收着
 
 // 体检挂在稿子上：同一修订号只跑一回（大卷取副本要一秒上下），稿子改了再到总览来才重跑
 const checks = new WeakMap();
-
-// 卷名「甲——乙」：甲是题，乙是副题
-const splitName = (name) => { const [a, ...b] = String(name || '').split(/——|—/); return [a.trim(), b.join('—').trim()]; };
 
 export function glanceView(ctx) {
   const { doc } = ctx;
@@ -40,72 +42,149 @@ export function glanceView(ctx) {
   const items = essentials(sc, entry);
   const facts = entryFacts(sc, entry);
 
-  el.append(head(ctx, sc), nextLine(ctx, items, entry), h('div.ws-g-grid', listCard(ctx, items, entry), whoCard(ctx, facts, entry)),
-    checkCard(ctx), readCard(ctx, entry));
+  const bare = !arr(sc.factions).length && !arr(sc.characters).length;   // 还是一卷空白
+  const read = readCard(ctx), written = !!text(sc.opening);
+  el.append(head(ctx, sc, bare), strip(ctx, items, facts, entry),
+    h('div.ws-g-cols', workCard(ctx, items, entry, bare), h('div.ws-g-aside', whoCard(ctx, facts, entry), written ? null : read)));
+  if (written) el.append(read);
   return { el, where: () => ({ segs: null }) };
 }
 
 // ---------- 卷面 ----------
-function head(ctx, sc) {
+function head(ctx, sc, bare) {
   const [title, sub] = splitName(sc.name);
-  const seal = [...String(sc.dynasty || sc.name || '卷')][0];
-  const evs = Array.isArray(sc.events) ? sc.events.length : isPlain(sc.events) ? Object.values(sc.events).reduce((n, x) => n + arr(x).length, 0) : 0;
-  const stat = (label, n) => h('div', h('dt', label), h('dd', cnt(n)));
-  const meta = [sc.dynasty, sc.era].filter((x) => typeof x === 'string' && x.trim()).join(' · ');
-  return h('header.ws-g-head',
-    h('div.ws-g-seal', seal),
+  const d = startDate(sc);
+  const meta = [text(sc.dynasty), text(sc.era), d.ok ? d.text + '开局' : '', Number.isFinite(d.perTurn) ? '每回合 ' + d.perTurn + ' 日' : ''].filter(Boolean).join(' · ');
+  const from = text(sc.overview) ? 'overview' : text(sc.background) ? 'background' : '';
+  return h('header.ws-g-head', cover(sc.name),
     h('div.ws-g-title', h('h2', title || '未命名剧本'), sub ? h('p.sub', sub) : null, meta ? h('p.meta', meta) : null,
-      ctx.explain ? h('button.ws-pb.bare.ws-g-explain', { type: 'button', title: '只读：玩家处境、核心矛盾、关键人物、上手建议，讲在国师席上', onclick: () => ctx.explain() }, '请国师讲讲这一卷') : null),
-    h('dl.ws-g-stats', stat('人物', arr(sc.characters).length), stat('势力', arr(sc.factions).length), stat('事件', evs)));
+      from ? h('button.ws-g-gist', { type: 'button', title: '翻到「' + topTitle(from) + '」', onclick: () => ctx.navigate({ chapter: 'scenarioOpening', key: from }) }, text(sc[from]).slice(0, 240)) : null),
+    h('div.ws-g-do', ctx.explain && !bare ? h('button.ws-pb.zhu', { type: 'button', title: '只读：玩家处境、核心矛盾、关键人物、上手建议，讲在国师席上', onclick: () => ctx.explain() }, icon('book'), '请国师讲讲这一卷') : null,
+      h('button.ws-pb.bare', { type: 'button', title: '剧本名、朝代、年号、难度……都在卷首的「要目」一页', onclick: () => ctx.navigate({ chapter: 'scenarioOpening', key: 'name' }) }, icon('pen'), '改卷面')));
 }
 
-// ---------- 下一步：只提一件 ----------
-const STEP_TEXT = {
-  factions: '立一方势力：开局至少要有一方。',
-  characters: '添一位人物：开局至少要有一人。',
-  protagonist: '定主角：玩家扮演谁。',
-  date: '定开局的年、月。',
-  opening: '写开场白：开局时玩家头一眼读到的那段话。'
-};
-function nextLine(ctx, items, entry) {
-  const step = nextStep(items);
-  if (!step) {
-    return h('section.ws-g-next.done', h('b', '要件齐了'), h('span', '这一卷能开局。'),
-      h('span.ws-spacer'), ctx.play ? h('button.ws-pb.solid', { type: 'button', onclick: () => ctx.play() }, '试玩') : null);
-  }
-  const text = step.id === 'protagonist' && step.ok === false ? '定主角：' + step.detail : STEP_TEXT[step.id] || step.label;
-  return h('section.ws-g-next', h('b', '下一步'), h('span', text), h('span.ws-spacer'), actionsOf(ctx, step, entry, true));
+// ---------- 九样大数 ----------
+// 头六样是开局要件：齐了的带一枚勾，缺的整格是朱色（点它就去补）；后三样只报数。点哪一格去哪一页
+function strip(ctx, items, facts, entry) {
+  const sc = ctx.doc.scenario;
+  const by = Object.fromEntries(items.map((it) => [it.id, it]));
+  const d = startDate(sc);
+  const troops = arr(isPlain(sc.military) ? sc.military.initialTroops : null).length;
+  const cell = (label, value, unit, to, it) => {
+    const lost = it && it.ok === false;
+    return h('button.ws-g-cell' + (it ? (it.ok ? '.ok' : lost ? '.' + it.need : '.wait') : value === '0' ? '.nil' : ''), { type: 'button',
+      title: lost ? it.detail : '翻到「' + label + '」', onclick: lost ? () => fillItem(ctx, it, entry) : () => ctx.navigate(to) },
+    h('small', label, it && it.ok ? icon('check') : null), h('b' + (value.length > 4 ? '.long' : ''), value, unit ? h('i', unit) : null));
+  };
+  const who = by.protagonist, name = facts.native ? cnt(facts.profiles.filter((p) => p.enabled).length) : (facts.who && facts.who.characterName) || '';
+  const cells = isPlain(sc.map) || !isPlain(sc.mapData) ? 'map' : 'mapData';
+  const count = (it) => (/^\d+/.exec(it.detail) || ['0'])[0];
+  return h('nav.ws-g-strip', { 'aria-label': '这一卷的大数' },
+    cell('主角', who.ok ? name : who.ok === null ? '……' : '未定', facts.native ? '个身份' : '', facts.native ? { chapter: 'misc', key: 'nativeStart' } : placeOf(['characters', Math.max(0, currentIndex(sc, entry))]), who),
+    cell('开局', by.date.ok ? (d.year < 0 ? '前' + -d.year : cnt(d.year)) : '未定', by.date.ok ? '年' + d.month + '月' : '', { chapter: 'scenarioOpening', key: 'gameSettings' }, by.date),
+    cell('开场白', by.opening.ok ? count(by.opening) : '未写', by.opening.ok ? '字' : '', { chapter: 'scenarioOpening', key: 'opening' }, by.opening),
+    cell('势力', count(by.factions), '方', { chapter: 'factionsSociety', key: 'factions' }, by.factions),
+    cell('人物', count(by.characters), '人', { chapter: 'peopleLineages', key: 'characters' }, by.characters),
+    cell('州县', count(by.atlas), '处', { chapter: 'adminMap', key: cells }, by.atlas),
+    cell('官职', cnt(officeFacts(sc).positions), '职', { chapter: 'courtInstitutions', key: 'officeTree' }),
+    cell('兵马', cnt(troops), '支', { chapter: 'militaryFrontier', key: 'military', sub: 'initialTroops' }),
+    cell('事件', cnt(countEvents(sc.events)), '件', { chapter: 'eventsChronicle', key: 'events' }));
 }
 
-// ---------- 开局要件 ----------
-const MARK = { must: '必', should: '宜', may: '可' };
-function listCard(ctx, items, entry) {
-  return h('section.ws-g-card.ws-g-list', h('h3', '开局要件', h('small', '必：缺了开不了局 · 宜：缺了能开、玩家看着空 · 可：可有可无')),
-    h('ol', items.map((it) => h('li' + (it.ok === true ? '.ok' : it.ok === false ? '.' + it.need : '.wait'),
-      h('i', { title: it.ok === true ? '齐了' : it.ok === false ? '缺' : '核对中' }, it.ok === true ? '✓' : MARK[it.need]),
-      h('b', it.label), h('span', it.detail), h('span.acts', actionsOf(ctx, it, entry, false))))));
-}
-
-function actionsOf(ctx, it, entry, primary) {
-  const b = (label, fn, solid) => h('button.ws-pb' + (solid ? '.solid' : primary ? '.zhu' : '.bare'), { type: 'button', onclick: fn }, label);
+// 缺的那一样自己动手怎么补 → { label, run }；这会儿没法补的（还没有人物时定主角）回 null
+function fillItem0(ctx, it, entry) {
   const go = (chapter, key) => () => ctx.navigate({ chapter, key });
   switch (it.id) {
-    case 'factions': return it.ok ? b('去势力', go('factionsSociety', 'factions')) : b('立一方势力', () => addFirst(ctx, 'factions', 'factionsSociety'), primary);
-    case 'characters': return it.ok ? b('去人物', go('peopleLineages', 'characters')) : b('添一位人物', () => addFirst(ctx, 'characters', 'peopleLineages'), primary);
-    case 'protagonist': {
-      if (it.ok === null) return null;
-      const facts = entryFacts(ctx.doc.scenario, entry);
-      if (facts.native) return b('看原生开局', go('misc', 'nativeStart'));
-      if (!arr(ctx.doc.scenario.characters).length) return null;
-      return b(it.ok ? '换主角' : '定主角', () => pickProtagonist(ctx), primary && !it.ok);
-    }
-    case 'date': return b(it.ok ? '去改' : '去定', go('scenarioOpening', 'gameSettings' in ctx.doc.scenario ? 'gameSettings' : '#missing'), primary && !it.ok);
-    case 'opening': return [
-      b(it.ok ? '去改' : '去写', () => writeOpening(ctx), primary && !it.ok),
-      !it.ok && ctx.say ? b('请国师拟', () => ctx.say(openingBrief(ctx.doc.scenario), { pin: ['opening'] })) : null];
-    case 'atlas': return b(it.ok ? '看舆图' : '去舆图章', go('adminMap', null));
+    case 'factions': return { label: '立一方势力', run: () => addFirst(ctx, 'factions', 'factionsSociety') };
+    case 'characters': return { label: '添一位人物', run: () => addFirst(ctx, 'characters', 'peopleLineages') };
+    case 'protagonist':
+      if (entryFacts(ctx.doc.scenario, entry).native) return { label: '看原生开局', run: go('misc', 'nativeStart') };
+      return arr(ctx.doc.scenario.characters).length ? { label: '定主角', run: () => pickProtagonist(ctx) } : null;
+    case 'date': return { label: '去定', run: go('scenarioOpening', 'gameSettings' in ctx.doc.scenario ? 'gameSettings' : MISSING) };
+    case 'opening': return { label: '去写', run: () => writeOpening(ctx) };
+    case 'atlas': return { label: '去舆图章', run: go('adminMap', null) };
     default: return null;
   }
+}
+function fillItem(ctx, it, entry) {
+  const f = fillItem0(ctx, it, entry);
+  if (f) f.run();
+  else ctx.notice('先添一位人物，再从名录里定主角');
+}
+
+// ---------- 可以办的事 ----------
+// 左栏一张单子：能不能开局、还有哪几件可办；底下是例行的「核一核」。体检跑完（一秒上下）单子上再添它说的那几件
+function workCard(ctx, items, entry, bare) {
+  const { doc } = ctx, sc = doc.scenario;
+  const asks = CHAPTERS.flatMap((ch) => chapterAsks(sc, ch.id).map((x) => Object.assign({ chapter: ch.id }, x)));
+  const lacks = CHAPTERS.flatMap((ch) => chapterFill(sc, ch.id).missing.map((key) => ({ chapter: ch.id, key, title: topTitle(key) })));
+  const routine = asks.filter((x, i) => !x.found && asks.findIndex((y) => y.label === x.label) === i).sort((x, y) => /^看看/.test(y.label) - /^看看/.test(x.label));
+  const card = h('section.ws-g-card.ws-g-work');
+  const first = bare ? 3 : FIRST;
+  let all = false;
+
+  const paint = () => {
+    const c = checks.get(doc), pf = c && c.pf;
+    const rows = workList(sc, { items, asks, lacks, issues: pf ? [...readIssues(sc, pf.blockers, 'block'), ...readIssues(sc, pf.warnings)] : [] });
+    const must = rows.filter((r) => r.level === 'must').length, block = rows.filter((r) => r.level === 'block').length;
+    const running = !c || c.running;
+    const [cls, verdict, note] = must ? ['.bad', '还开不了局', '缺 ' + must + ' 样要紧的，从头一件办起']
+      : block ? ['.bad', '还开不了局', block + ' 样毛病挡着']
+        : running && !pf ? ['', '体检中', '不连模型，查开局会不会被挡住']
+          : c.err ? ['.bad', '体检没跑完', msg(c.err)] : ['.ok', '能开局', rows.length ? '下面 ' + rows.length + ' 件办了更好' : '没查出毛病'];
+    const shown = all || rows.length <= first + 1 ? rows : rows.slice(0, first);
+    const blocks = rows.filter((r) => r.level === 'block');
+    put(card,
+      h('h3' + cls, verdict, h('small', note), running ? h('i.ag-ink', { title: '体检中' }) : null, h('span.ws-spacer'),
+        running ? null : h('button.ws-pb.bare', { type: 'button', title: '不连模型，把这一卷再查一遍', onclick: () => run(true) }, '重查'),
+        ctx.say && blocks.length > 1 ? h('button.ws-pb.zhu', { type: 'button', onclick: () => ctx.say('修掉这些会挡住开局的毛病：\n' + blocks.map((r) => '- ' + (r.ask || r.text)).join('\n')) }, '一并请国师修') : null,
+        ctx.play && !must ? h('button.ws-pb.solid', { type: 'button', title: '拿眼下这份稿子开一局试试，不影响存档', onclick: () => ctx.play() }, icon('play'), '试玩') : null),
+      bare && ctx.idea ? seedBox(ctx) : null,
+      rows.length ? h('ol', shown.map((r, i) => workRow(ctx, r, entry, { first: i === 0 && r.level === 'must' && !bare, hand: !bare }))) : null,
+      shown.length < rows.length ? h('button.ws-pb.bare.ws-g-more', { type: 'button', onclick: () => { all = true; paint(); } }, '还有 ' + cnt(rows.length - shown.length) + ' 件') : null,
+      ctx.say && routine.length && !bare ? h('footer', h('span', '再请国师'), routine.map((x) => h('button', { type: 'button', title: x.text, onclick: () => ctx.say(x.text, { pin: x.pin }) }, x.label))) : null);
+  };
+  const run = (again) => {
+    let c = checks.get(doc);
+    if (!c || again || (!c.running && c.rev !== doc.revision)) {
+      c = { rev: doc.revision, pf: c && !again ? c.pf : null, err: null, running: true, cards: new Set() };   // 重跑的工夫先照上一回的列着，免得单子一缩一伸
+      checks.set(doc, c);
+      const done = () => { c.running = false; for (const k of c.cards) if (k.isConnected) k.paint(); c.cards.clear(); };
+      agent.ensure().then(() => new Promise((r) => setTimeout(r, 40))).then(() => {
+        if (checks.get(doc) !== c) return;
+        c.rev = doc.revision;
+        try { c.pf = agent.preflight(doc.scenario); } catch (err) { c.pf = null; c.err = err; }
+        done();
+      }, (err) => { c.pf = null; c.err = err; done(); });
+    }
+    if (c.running) { card.paint = paint; c.cards.add(card); }
+    paint();
+  };
+  run(false);
+  return card;
+}
+
+// 单子上的一件：哪一章、是什么、牵到谁；右边是办法——照补的、自己去的、请国师的（一卷空白时国师无从照起，走上头那一句话）
+function workRow(ctx, r, entry, { first, hand }) {
+  const { doc } = ctx;
+  const b = (label, run, cls = '.bare', title = null) => h('button.ws-pb' + cls, { type: 'button', title, onclick: run }, label);
+  const own = r.item ? fillItem0(ctx, r.item, entry) : null;
+  const names = r.names.slice(0, 6).join('、') + (r.names.length > 6 || r.more ? '……' : '');
+  return h('li.' + r.level, h('i', (chapterById(r.chapter) || {}).short === '总览' ? '体检' : chapterById(r.chapter).short),
+    h('div', h('b', r.text), names ? h('small', { title: names }, names) : null),
+    h('span.acts',
+      r.fix ? b(r.fix.label, () => { doc.transact('补正：' + r.text, (tx) => { for (const o of r.fix.ops) tx.set(o.segs, o.value); }); ctx.notice('补上了，可撤销', 'ok'); }, '.zhu') : null,
+      own ? b(own.label, own.run, first ? '.solid' : '') : r.key === 'lacks' ? b('去看', () => ctx.navigate({ chapter: r.chapter, key: MISSING })) : r.at ? b(r.go || '去看', () => ctx.navigate(placeOf(r.at))) : null,
+      hand && ctx.say && r.ask ? b('请国师', () => ctx.say(r.ask, { pin: r.pin }), '.zhu', '把这件事拟成话放到国师席的笺上，看过再呈：' + r.ask) : null));
+}
+
+// 空白卷：一句话起稿，与开卷页正中那一格同一条路
+function seedBox(ctx) {
+  const go = () => ctx.idea(input.value.trim());
+  const input = h('input.ws-in', { type: 'text', maxlength: '2000', spellcheck: 'false', 'aria-label': '写一句想写什么', placeholder: '比如：建安元年，我是刚被迎到许都的汉献帝',
+    onkeydown: (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); go(); } } });
+  return h('div.ws-g-seed', h('p', '还是空白的一卷。写一句想写什么，国师替你把朝代、年月、主角、各方势力拟好，过目再起稿；也可以照下面一样一样自己添。'),
+    h('div', input, h('button.ws-pb.solid', { type: 'button', onclick: go }, '起稿')));
 }
 
 // 名录是空的：添头一条（带编号——开局契约认人认势力凭编号），选中它，翻到那一章
@@ -131,12 +210,25 @@ function writeOpening(ctx) {
 }
 
 // ---------- 主角 ----------
+const GAUGES = ['intelligence', 'administration', 'military', 'valor', 'charisma', 'diplomacy', 'management', 'benevolence', 'integrity'];
+// 一个人的样子：画像、名、年岁、身份、性格与所求、能力、小传（主角卡、定主角的右边同用）。of：身份那一行；at：在名录里第几位
+function portrait(sc, c, at, of) {
+  const label = (key) => labelAt(sc, ['characters', at, key]) || key;
+  const line = (key) => (text(c[key]) ? h('p', h('i', label(key)), h('span', { title: text(c[key]) }, text(c[key]))) : null);
+  const bars = GAUGES.filter((k) => typeof c[k] === 'number' && c[k] >= 0 && c[k] <= 100);
+  return [h('div.ws-g-person', zhou({ name: String(c.name || ''), src: start.portrait(c.portrait) }),
+    h('div', h('h4', String(c.name || '（未名）'), h('small', [Number.isFinite(c.age) ? c.age + ' 岁' : '', text(c.gender)].filter(Boolean).join(' · '))),
+      h('p.of', of.filter(Boolean).join(' · ')), line('personality'), line('personalGoal'))),
+  bars.length ? h('div.ws-g-bars', bars.map((k) => h('span', { '--at': c[k] / 100 }, h('i', label(k)), h('b', cnt(c[k]))))) : null,
+  text(c.bio) ? h('p.ws-g-bio', text(c.bio)) : null];
+}
 function whoCard(ctx, facts, entry) {
   const sc = ctx.doc.scenario;
-  const card = h('section.ws-g-card.ws-g-who', h('h3', '主角', h('small', '玩家扮演的那一位')));
-  if (facts.state === 'pending') { add(card, h('p.ws-hint', '核对中……')); return card; }
+  const card = h('section.ws-g-card.ws-g-who');
+  const title = (...acts) => h('h3', '主角', h('small', '玩家扮演的那一位'), h('span.ws-spacer'), acts);
+  if (facts.state === 'pending') { add(card, title(), h('p.ws-hint', '核对中……')); return card; }
   if (facts.native) {
-    add(card, h('p.ws-g-note', '这一卷用原生开局（nativeStart）：开局身份在那里登记，可有几个。'),
+    add(card, title(), h('p.ws-g-note', '这一卷用原生开局（nativeStart）：开局身份在那里登记，可有几个。'),
       h('ul.ws-g-profiles', facts.profiles.map((p) => h('li' + (p.enabled && p.valid ? '' : '.off'), h('b', p.characterName || p.characterId || '？'), h('small', [p.factionName, roleKindLabel(p.roleKind)].filter(Boolean).join(' · '))))),
       facts.problems.length ? h('ul.ws-g-probs', facts.problems.map((t) => h('li', t))) : null,
       h('div.acts', h('button.ws-pb', { type: 'button', onclick: () => ctx.navigate({ chapter: 'misc', key: 'nativeStart' }) }, '看原生开局')));
@@ -145,25 +237,23 @@ function whoCard(ctx, facts, entry) {
   const ci = currentIndex(sc, entry);
   const c = ci >= 0 ? sc.characters[ci] : null;
   const pi = isPlain(sc.playerInfo) ? sc.playerInfo : {};
-  if (c) {
-    const fi = factionOf(sc, c);
-    const fac = fi >= 0 ? sc.factions[fi] : null;
-    const role = PLAYER_ROLES.find(([v]) => v === String(pi.playerRole || ''));
-    add(card, h('div.ws-g-person',
-      zhou({ name: String(c.name || ''), src: start.portrait(c.portrait) }),
-      h('div',
-        h('h4', String(c.name || '')), c.officialTitle || c.title ? h('p', String(c.officialTitle || c.title)) : null,
-        h('p', [fac ? String(fac.name || '') : String(c.faction || ''), roleKindLabel(facts.who && facts.who.roleKind)].filter(Boolean).join(' · ')),
-        h('p.ws-hint', '玩家身份：' + (role ? role[1] : String(pi.playerRole) === '君主' ? '一方之主' : String(pi.playerRole || '未指定'))))));
-  } else {
-    add(card, h('p.ws-g-note', facts.problems[0] || '还没定主角。'));
+  const pick = (label, cls = '.bare') => h('button.ws-pb' + cls, { type: 'button', onclick: () => pickProtagonist(ctx) }, label);
+  if (!c) {
+    add(card, title(), h('p.ws-g-note', facts.problems[0] || '还没定主角。'), facts.problems.length > 1 ? h('ul.ws-g-probs', facts.problems.slice(1).map((t) => h('li', t))) : null,
+      h('div.acts', arr(sc.characters).length ? pick('从名录里选主角', '.solid') : h('button.ws-pb', { type: 'button', onclick: () => addFirst(ctx, 'characters', 'peopleLineages') }, '先添一位人物')));
+    return card;
   }
-  if (facts.problems.length > 1) add(card, h('ul.ws-g-probs', facts.problems.slice(1).map((t) => h('li', t))));
-  const acts = h('div.acts');
-  if (arr(sc.characters).length) add(acts, h('button.ws-pb' + (c ? '' : '.solid'), { type: 'button', onclick: () => pickProtagonist(ctx) }, c ? '换主角' : '从名录里选主角'));
-  else add(acts, h('button.ws-pb.solid', { type: 'button', onclick: () => addFirst(ctx, 'characters', 'peopleLineages') }, '先添一位人物'));
-  if (c) add(acts, h('button.ws-pb.bare', { type: 'button', onclick: () => { ctx.ui.sel.set('characters', ci); ctx.navigate({ chapter: 'peopleLineages', key: 'characters' }); } }, '看此人'));
-  add(card, acts);
+  const fi = factionOf(sc, c);
+  const fac = fi >= 0 ? text(sc.factions[fi].name) : text(c.faction);
+  const kind = roleKindLabel(facts.who && facts.who.roleKind);
+  const role = PLAYER_ROLES.find(([v]) => v && v === String(pi.playerRole || ''));
+  const as = role ? role[1] : /^君主$/.test(pi.playerRole || '') ? '一方之主' : text(pi.playerRole);
+  const thin = [text(c.bio) ? '' : '小传', GAUGES.some((k) => typeof c[k] === 'number') ? '' : '能力'].filter(Boolean);
+  const fill = ctx.say && thin.length ? entryAsks(sc, ['characters', ci])[0] : null;   // 只有个名字的：请国师补全这一条
+  add(card, title(h('button.ws-pb.bare', { type: 'button', onclick: () => ctx.navigate(placeOf(['characters', ci])) }, '看此人'), pick('换主角')),
+    portrait(sc, c, ci, [text(c.officialTitle) || text(c.title), fac, kind && kind !== '臣属身份' ? kind : '', as && as !== kind ? '玩家身份：' + as : '']),
+    fill ? h('div.ws-g-bare', h('span', thin.join('、') + '还空着'), h('button.ws-pb.zhu', { type: 'button', title: fill.text, onclick: () => ctx.say(fill.text, { pin: fill.pin }) }, '请国师补全')) : null,
+    facts.problems.length > 1 ? h('ul.ws-g-probs', facts.problems.slice(1).map((t) => h('li', t))) : null);
   return card;
 }
 
@@ -178,20 +268,24 @@ function pickProtagonist(ctx) {
   let role;          // undefined：按契约推
   let assign;        // 此人还没归哪一方时，归到势力表第几方
   let lead = true;   // 那一方还没有首领时，立此人为首领
+  const rulers = rulersOf(sc);   // 没在寻人时先列各方之主：最常做主角的就是他们
   const list = h('div.ws-g-plist.ws-scroll');
   const side = h('div.ws-g-pside');
   const search = h('input.ws-search', { placeholder: '寻人：名、字号、头衔', spellcheck: 'false', oninput: () => paintList() });
   const box = h('div.ws-g-pick', h('div.ws-g-pleft', search, list), side);
 
   function paintList() {
-    const hits = findPeople(sc, search.value, 300);
-    put(list, hits.map((i) => {
+    const q = search.value.trim(), hits = findPeople(sc, q, 300);
+    const row = (i) => {
       const c = chars[i];
       const dead = !start.isAlive(c);
       return h('button.ws-row' + (i === chosen ? '.on' : '') + (dead ? '.dead' : ''), { type: 'button', disabled: dead, title: dead ? '已故：不能做主角' : null,
         onclick: () => { chosen = i; role = undefined; assign = undefined; lead = true; paintList(); paintSide(); } },
         badge('characters', c, colorOf('characters', c, sc)), h('span', h('b', String(c.name || '（未名）')), h('small', [c.officialTitle || c.title, c.faction].filter(Boolean).map(String).join(' · ') || ' ')));
-    }), hits.length >= 300 ? h('p.ws-hint', '只列前 300 位，再输几个字缩小范围。') : null);
+    };
+    const rest = q ? hits : hits.filter((i) => !rulers.includes(i));
+    put(list, !q && rulers.length ? [h('h5', '各方之主'), rulers.map(row), rest.length ? h('h5', '其余人物') : null] : null, rest.map(row),
+      hits.length ? null : h('p.ws-hint', '名录里没有这样的人。'), hits.length >= 300 ? h('p.ws-hint', '只列前 300 位，再输几个字缩小范围。') : null);
   }
   let plan = null;
   function paintSide() {
@@ -216,9 +310,7 @@ function pickProtagonist(ctx) {
       PLAYER_ROLES.map(([v, label]) => h('option', { value: v, selected: v === plan.role }, label)),
       PLAYER_ROLES.some(([v]) => v === plan.role) ? null : h('option', { value: plan.role, selected: true }, plan.role));
     put(side,
-      h('div.ws-g-person', zhou({ name: String(c.name || ''), src: start.portrait(c.portrait) }),
-        h('div', h('h4', String(c.name || '（未名）')), c.officialTitle || c.title ? h('p', String(c.officialTitle || c.title)) : null,
-          h('p', [plan.faction ? String(plan.faction.name || '') : String(c.faction || '（无所属势力）'), roleKindLabel(plan.roleKind)].filter(Boolean).join(' · ')))),
+      portrait(sc, c, chosen, [text(c.officialTitle) || text(c.title), plan.faction ? text(plan.faction.name) : text(c.faction) || '（无所属势力）', roleKindLabel(plan.roleKind)]),
       facSel, leadBox,
       h('label.ws-g-field', h('span', '玩家身份'), sel, h('small', '决定 AI 怎么称呼玩家、从哪个角度叙事。')),
       plan.dropped.length ? h('p.ws-g-note', '玩家档案里照' + (plan.samePerson ? '旧势力' : '旧主角') + '另写的 ' + cnt(plan.dropped.length) + ' 项（'
@@ -228,7 +320,7 @@ function pickProtagonist(ctx) {
   }
   paintList();
   paintSide();
-  juan({ title: '定主角', note: '玩家扮演谁', width: '46rem', height: 'min(34rem, 82vh)', content: box,
+  const dlg = juan({ title: '定主角', note: '玩家扮演谁', width: 'min(58rem, 92vw)', height: 'min(44rem, 84vh)', content: box,
     actions: [{ label: '定为主角', onclick: ({ close }) => {
       if (!plan || !plan.ops.length) { close('ok'); return; }
       const name = String(plan.person.name || '');
@@ -236,6 +328,7 @@ function pickProtagonist(ctx) {
       close('ok');
       ctx.notice('主角定为「' + name + '」' + (plan.dropped.length ? '；玩家档案去掉了 ' + plan.dropped.length + ' 项旧的' : ''), 'ok');
     } }] });
+  dlg.el.querySelector('.q-yapai')?.classList.add('ws-go');
   setTimeout(() => search.focus(), 60);
 }
 
@@ -246,81 +339,16 @@ const PI_LABEL = { characterTitle: '头衔', characterAge: '年龄', characterGe
   factionGoal: '势力目标', factionResources: '资源', factionDesc: '势力简述' };
 const piLabel = (k) => PI_LABEL[k] || k;
 
-// ---------- 运行体检（免模型） ----------
-function checkCard(ctx) {
-  const { doc } = ctx;
-  const card = h('section.ws-g-card.ws-g-check');
-  const paint = () => {
-    const c = checks.get(doc);
-    const head = h('h3', '运行体检', h('small', '不连模型，查这一卷开局会不会被挡住；与国师席的「体检」同一套'));
-    const again = h('button.ws-pb.bare', { type: 'button', onclick: () => { checks.delete(doc); run(); } }, '重查');
-    if (!c || c.running) { put(card, head, h('p.ws-hint', '体检中……')); return; }
-    if (c.err) { put(card, head, h('p.ws-hint.bad', '体检没跑完：' + msg(c.err)), h('div.acts', again)); return; }
-    const pf = c.pf;
-    const names = idNames(doc.scenario);
-    const blockers = arr(pf.blockers), warnings = arr(pf.warnings);
-    const stale = c.rev !== doc.revision;
-    put(card, head,
-      h('p.ws-g-verdict' + (blockers.length ? '.bad' : '.ok'), blockers.length ? blockers.length + ' 处会挡住开局' : warnings.length ? '能开局；另有 ' + warnings.length + ' 条建议' : '能开局，没查出问题',
-        stale ? h('small', '（稿子此后又改过）') : null),
-      blockers.length || warnings.length ? h('ul.ws-g-issues',
-        blockers.map((x) => h('li', h('em.sev.hi', '挡开局'), readable(x, names))),
-        groupsOf(warnings).map(([group, rows]) => warnGroup(group, rows, names))) : null,
-      h('div.acts', again, blockers.length && ctx.say ? h('button.ws-pb.zhu', { type: 'button', onclick: () => ctx.say('修掉这些会挡住开局的问题：\n' + blockers.slice(0, 12).map((b) => '- ' + readable(b, names)).join('\n')) }, '请国师修掉') : null));
-  };
-  const run = () => {
-    let c = checks.get(doc);
-    if (!c || (!c.running && c.rev !== doc.revision)) {
-      c = { rev: doc.revision, pf: null, err: null, running: true, cards: new Set() };
-      checks.set(doc, c);
-      const done = () => { c.running = false; for (const k of c.cards) if (k.isConnected) k.paint(); c.cards.clear(); };
-      agent.ensure().then(() => new Promise((r) => setTimeout(r, 40))).then(() => {
-        if (checks.get(doc) !== c) return;
-        c.rev = doc.revision;
-        try { c.pf = agent.preflight(doc.scenario); } catch (err) { c.err = err; }
-        done();
-      }, (err) => { c.err = err; done(); });
-    }
-    if (c.running) { card.paint = paint; c.cards.add(card); }
-    paint();
-  };
-  run();
-  return card;
-}
-
-// 建议按内核标的类（[region-coverage] 之类）归组：同一类常一连几十条，只先列几条
-function groupsOf(lines) {
-  const m = new Map();
-  for (const x of lines) {
-    const g = (/^\s*\[([a-z][a-z0-9-]*)\]/i.exec(String(x)) || [])[1] || '';
-    if (!m.has(g)) m.set(g, []);
-    m.get(g).push(x);
-  }
-  return [...m];
-}
-function warnGroup(group, rows, names) {
-  const li = (x) => h('li', h('em.sev', '建议'), readable(x, names));
-  if (rows.length <= SHOWN + 1) return rows.map(li);
-  const more = h('li.more', h('button.ws-pb.bare', { type: 'button', onclick: () => more.replaceWith(...rows.slice(SHOWN).map(li)) },
-    '同类还有 ' + cnt(rows.length - SHOWN) + ' 条'));
-  return rows.slice(0, SHOWN).map(li).concat(more);
-}
-
 // ---------- 开场试读 ----------
-function readCard(ctx, entry) {
+function readCard(ctx) {
   const { doc } = ctx;
   const o = start.opening(doc.scenario);
-  const card = h('section.ws-g-card.ws-g-read', h('h3', '开场试读', h('small', o.full ? '与开新局时演的同一份' : '开发页没有游戏内核：从简，只有开场白与主角名')));
-  if (!String(o.opening || '').trim()) {
-    add(card, h('p.ws-g-note', '还没写开场白。开新局时，玩家头一眼读到的就是它。'),
-      h('div.acts', h('button.ws-pb', { type: 'button', onclick: () => writeOpening(ctx) }, '去写'),
-        ctx.say ? h('button.ws-pb.bare', { type: 'button', onclick: () => ctx.say(openingBrief(doc.scenario), { pin: ['opening'] }) }, '请国师拟') : null));
-    return card;
-  }
-  add(card, openingBody(o, true), h('div.acts',
-    h('button.ws-pb', { type: 'button', onclick: () => showOpening(o) }, '展卷试读'),
-    h('button.ws-pb.bare', { type: 'button', onclick: () => writeOpening(ctx) }, '去改')));
-  return card;
+  const written = !!String(o.opening || '').trim();
+  return h('section.ws-g-card.ws-g-read', h('h3', '开场试读', h('small', !written ? '开新局时，玩家头一眼读到的那段话' : o.full ? '与开新局时演的同一份' : '开发页没有游戏内核：从简，只有开场白与主角名'), h('span.ws-spacer'),
+    written ? [h('button.ws-pb.bare', { type: 'button', onclick: () => writeOpening(ctx) }, '去改'), h('button.ws-pb', { type: 'button', onclick: () => showOpening(o) }, '展卷试读')] : null),
+  written ? openingBody(o, true)
+    : h('div.ws-g-bare', h('span', '还没写开场白'), h('button.ws-pb', { type: 'button', onclick: () => writeOpening(ctx) }, '去写'),
+      ctx.say ? h('button.ws-pb.zhu', { type: 'button', onclick: () => ctx.say(openingBrief(doc.scenario), { pin: ['opening'] }) }, '请国师拟') : null));
 }
 
 // 与 screens/title.js 开新局时演的同一副样子：左开场白，右主角与开局戏眼

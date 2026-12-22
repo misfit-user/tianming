@@ -4,6 +4,9 @@
 // playerInfo.characterId 优先，其次唯一的 isPlayer 标记，再次 playerInfo.characterName；势力先认编号，再认名。
 // 换主角时把这几处一并改齐，契约就认得新主角。
 
+import { openingBrief } from './asks.js';
+import { linkAt, rosterOf } from './links.js';
+
 const isPlain = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 const arr = (v) => (Array.isArray(v) ? v : []);
 const own = (o, k) => isPlain(o) && Object.prototype.hasOwnProperty.call(o, k);
@@ -93,9 +96,59 @@ export function essentials(sc, entry) {
   return items;
 }
 
-// 下一步：只提一件——先补开不了局的，再补玩家看着空的；都齐了就是 null
-export function nextStep(items) {
-  return items.find((it) => it.need === 'must' && it.ok === false) || items.find((it) => it.need === 'should' && it.ok === false) || null;
+// 缺了开不了局、眼下就办得了的那几样：一个人都没有时先添人，主角随后，不另算一样
+export const lackMust = (items) => items.filter((it) => it.need === 'must' && it.ok === false && !(it.id === 'protagonist' && items.some((x) => x.id === 'characters' && x.ok === false)));
+
+// ---------- 单子：这一卷还可以办的事 ----------
+// items：上面的开局要件；issues：体检说的（checkup.js 的 readIssues，两级都在）；asks：各章查出来的缺漏（asks.js，带 found 的）；
+// lacks：推演要读而卷里没有的键 [{ chapter, key, title }]。
+// 回一列 { key, level, chapter, text, names, more, at, go, ask, pin, fix, item }，从最要紧的排起：
+//   must 要件里缺了开不了局的 · block 体检说挡开局的 · should 缺了玩家看着空的 · thin 各章查出来的 · hint 体检的建议 · may 可有可无的
+// 同一样毛病几处都说到的只列一回。
+const ITEM_ROW = {
+  factions: { chapter: 'factionsSociety', text: '还没有势力：开局至少要有一方', also: ['factions', 'few-factions'] },
+  characters: { chapter: 'peopleLineages', text: '还没有人物：开局至少要有一位', also: ['characters', 'protagonist', 'few-characters'] },
+  protagonist: { chapter: 'peopleLineages', also: ['protagonist'] },
+  date: { chapter: 'scenarioOpening', text: '没定开局的年、月', also: ['year', 'time-sync'],
+    ask: '照本卷的时代与形势，定开局的年、月、日，写进开局设置（gameSettings 的 startYear、startMonth、startDay），卷首的年份一并写上；说明为何从这一天起。' },
+  opening: { chapter: 'scenarioOpening', text: '还没写开场白：开局时玩家头一眼读到的那段话', also: [] },
+  atlas: { chapter: 'adminMap', text: '还没有舆图：没有也能开局，有了图才有地图上的玩法', also: [] }
+};
+const LEVELS = ['must', 'block', 'should', 'thin', 'hint', 'may'];
+// 前头已经说到的这几样，把后头这些键也说到了（毛病的名目本身就是键的，也算说到）
+const TOLD = { 'no-troops': ['military'], 'no-money': ['economyConfig', 'fiscalConfig'], 'no-offices': ['officeTree', 'government'], 'no-divisions': ['adminHierarchy'], 'few-events': ['events'], atlas: ['map', 'mapData'], opening: ['openingText'] };
+
+export function workList(sc, { items = [], issues = [], asks = [], lacks = [] } = {}) {
+  const rows = [], said = new Set();
+  const found = new Map(asks.filter((a) => a.found && a.key).map((a) => [a.key, a]));
+  const must = lackMust(items);
+  for (const it of items) {
+    if (it.ok !== false || (it.need === 'must' && !must.includes(it))) continue;
+    const r = ITEM_ROW[it.id];
+    const twin = r.also.map((k) => found.get(k)).find(Boolean);   // 这一样请国师怎么办，章里拟过的照用
+    rows.push({ key: it.id, level: it.need, chapter: r.chapter, text: r.text || String(it.detail || '').replace(/。$/, ''), names: [], more: false, at: null,
+      ask: it.id === 'opening' ? openingBrief(sc) : r.ask || (twin ? twin.text : ''), pin: it.id === 'opening' ? ['opening'] : null, fix: null, item: it });
+    said.add(it.id);
+    for (const k of r.also) said.add(k);
+  }
+  for (const x of issues) {
+    if (said.has(x.key) || (x.key === 'person-faction-differ' && found.has('person-faction'))) continue;
+    said.add(x.key);
+    rows.push({ key: x.key, level: x.level === 'block' ? 'block' : 'hint', chapter: x.chapter, text: x.text, names: x.names, more: x.cut, at: x.at, ask: x.ask, pin: null, fix: x.fix, item: null });
+  }
+  for (const a of found.values()) {
+    if (said.has(a.key)) continue;
+    said.add(a.key);
+    rows.push({ key: a.key, level: 'thin', chapter: a.chapter, text: a.found, names: a.names || [], more: !!a.more, at: a.at, go: a.go, ask: a.text, pin: a.pin || null, fix: null, item: null });
+  }
+  const told = new Set([...said].flatMap((k) => [k].concat(TOLD[k] || [])));
+  const rest = lacks.filter((x) => !told.has(x.key));
+  if (rest.length) {
+    const names = rest.map((x) => x.title);
+    rows.push({ key: 'lacks', level: 'hint', chapter: rest[0].chapter, text: '推演要读的还有 ' + rest.length + ' 项没备（多有缺省，不挡开局）', names, more: false, at: ['#missing'],
+      ask: '这一卷推演要读的几项还空着：' + names.join('、') + '。照本卷的时代与已写的内容逐项补上合用的值；拿不准的取稳妥的，标待核。', pin: null, fix: null, item: null });
+  }
+  return rows.map((r, i) => [r, i]).sort((a, b) => LEVELS.indexOf(a[0].level) - LEVELS.indexOf(b[0].level) || a[1] - b[1]).map(([r]) => r);
 }
 
 // ---------- 换主角 ----------
@@ -222,6 +275,12 @@ export function protagonistPlan(sc, index, { inspect, role, assignFaction, lead 
 }
 
 // 一列人名的检索（主角名录用）：名、字、号、编号、头衔、所属
+// 各方之主在名录里是第几位：照势力表的次序，认不出的、重的略过（选主角时先列他们）
+export function rulersOf(sc) {
+  const roster = rosterOf(sc, 'person');
+  return [...new Set(arr(sc.factions).map((f, i) => (isPlain(f) ? linkAt(sc, ['factions', i, 'leader'], roster).res.entry : null)).filter(Boolean).map((r) => r.index))];
+}
+
 export function findPeople(sc, q, limit = 200) {
   const s = String(q || '').trim().toLowerCase();
   const out = [];

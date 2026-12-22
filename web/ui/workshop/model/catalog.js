@@ -4,7 +4,7 @@
 import { FIELD_NOTES, CHARACTER_NEST, FACTION, GENERIC, EVENT, FISCAL, CORRUPTION, ECONOMY,
   GAME_SETTINGS, PLAYER_INFO, MILITARY, TROOP, GOVERNMENT, OFFICE, MAP, VARIABLE, ADMIN_DIVISION, SPECIALIST, TRAITS, WUCHANG, VALUES } from './labels.js';
 import { FIELD_SURFACES } from '../../adapter/workshop-fields.js';
-import { parse, get } from './path.js';
+import { parse, format, get } from './path.js';
 import { PLACE, WORDS, TOPS, pick, own } from './words.js';
 import { nameOfId, taxNameAt, looksLikeId } from './known.js';
 import { valueName, isHan } from './naming.js';
@@ -74,9 +74,21 @@ export function chapterById(id) {
   return CHAPTERS.find((c) => c.id === id) || (id === 'misc' ? MISC : id === 'glance' ? GLANCE : null);
 }
 
+// 一样东西的两个名字：卷里有一个就不算缺另一个（运行时两个都认）
+const ALIAS_OF = { map: ['mapData'], mapData: ['map'] };
+
 // 某顶层键归哪一章：先看分章，再看运行时规格，都没有归杂项
 export function chapterOf(key) {
   return CHAPTER_BY_KEY.get(key) || SURFACE_BY_FIELD.get(key)?.moduleId || 'misc';
+}
+
+// 卷中一处在界面上怎么翻过去（shell 的 navigate 认这副样子）：区划走树，列里的条目选中那一条，套了一层的（兵马）先翻到那一目
+export function placeOf(segs) {
+  const [top, a, b] = segs, go = { chapter: chapterOf(top), key: top };
+  if (top === 'adminHierarchy') return segs.length > 1 ? Object.assign(go, { node: format(segs) }) : go;
+  if (typeof b === 'number') return Object.assign(go, { sub: a, sel: [[top, a], b] });
+  if (typeof a === 'number') return Object.assign(go, { sel: [[top], a] });
+  return typeof a === 'string' && b === undefined ? Object.assign(go, { sub: a }) : go;
 }
 
 // 一章在这份剧本里实有的键（按章内次序），以及规格要求却缺着的键
@@ -87,8 +99,15 @@ export function chapterKeys(sc, chapterId) {
   if (!c) return { present: [], missing: [] };
   const declared = c.keys.filter((k) => keys.includes(k));
   const extra = keys.filter((k) => !c.keys.includes(k) && chapterOf(k) === chapterId);
-  const missing = FIELD_SURFACES.filter((s) => s.moduleId === chapterId && !keys.includes(s.field)).map((s) => s.field);
+  const missing = FIELD_SURFACES.filter((s) => s.moduleId === chapterId && !keys.includes(s.field) && !ALIAS_OF[s.field]?.some((k) => sc[k])).map((s) => s.field);
   return { present: declared.concat(extra), missing };
+}
+
+// 章的规格完整度：运行时要读的字段，这份剧本备了几项
+export function chapterFill(sc, chapterId) {
+  const req = FIELD_SURFACES.filter((s) => s.moduleId === chapterId && s.required);
+  const missing = req.filter((s) => (sc[s.field] === undefined || sc[s.field] === null || sc[s.field] === '') && !ALIAS_OF[s.field]?.some((k) => sc[k])).map((s) => s.field);
+  return { have: req.length - missing.length, total: req.length, missing };
 }
 
 export function surfaceOf(key) {

@@ -1,4 +1,4 @@
-// 国师席 · 人话：国师每一步做了什么（工具签）、校验提示里的编号换成名字、国师写的短文排成段落。
+// 国师席 · 人话：国师每一步做了什么（工具签）、国师写的短文排成段落。校验提示怎么说见 model/checkup.js。
 // 纯函数（短文排版只用 h 造节点，不拼 HTML）；词与旧栏同一套，元首专属词换中立词。
 import { h } from '../../core/dom.js';
 import { pathLabel } from '../model/catalog.js';
@@ -106,29 +106,6 @@ export function stepLabel(step, sc) {
 
 function site(u) {
   try { return new URL(u).hostname; } catch (_err) { return String(u || '').slice(0, 40); }
-}
-
-// ---------- 校验提示 ----------
-const VGROUP_CN = {
-  'admin-population': '区划人口', 'faction-refs': '势力引用', 'region-coverage': '区划覆盖', 'timeline-compliance': '时间线', 'char-completeness': '人物完整',
-  'relation-consistency': '关系一致', 'runtime-chars': '人物运行', 'runtime-office': '官制运行', 'runtime-boot': '开局运行', history: '史实', numbers: '数值'
-};
-
-export function idNames(sc) {
-  const map = new Map();
-  for (const k of Object.keys(sc || {})) {
-    const v = sc[k];
-    if (!Array.isArray(v)) continue;
-    for (const o of v) if (o && typeof o === 'object' && o.id != null && (o.name || o.title) && !map.has(String(o.id))) map.set(String(o.id), String(o.name || o.title));
-  }
-  return map;
-}
-
-export function readable(text, names) {
-  let t = String(text || '');
-  t = t.replace(/^\s*\[([a-z][a-z0-9-]*)\]\s*/i, (_m, g) => (VGROUP_CN[g] ? VGROUP_CN[g] + '：' : ''));
-  if (names && names.size) t = t.replace(/[「[]?\b([A-Za-z]+_[A-Za-z0-9_-]{4,})\b[」\]]?/g, (m, id) => (names.has(id) ? '「' + names.get(id) + '」' : m));
-  return t;
 }
 
 // ---------- 国师写的短文：段落、列表、标题、加粗、行内码、表格（不认 HTML，一律当字） ----------

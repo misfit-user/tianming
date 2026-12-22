@@ -3,12 +3,11 @@
 import { h, replaceChildren as put } from '../../core/dom.js';
 import { countByType, preview, textDiff, clipped, CLIP_BEFORE, CLIP_AFTER } from '../model/folio.js';
 import { groupsOf } from './mapwork.js';
-import { readable } from './steps.js';
+import { readIssues, issueLine } from '../model/checkup.js';
 
 const BUNDLE = 3;     // 改法相同的几处，够三处就并成一捆
 const PLACES = 18;    // 一捆先列这么多地名，余的点开再看
 const INLINE = 14;    // 改前改后都不过这么长的，排在一行里
-const uniq = (arr) => [...new Set(arr)];
 const linkBtn = (label, title, run, extra = '') => h('button.ag-link' + extra, { type: 'button', title, onclick: (e) => { e.preventDefault(); e.stopPropagation(); run(e); } }, label);
 
 // 舆图的几笔：改的是同一样、改前改后也相同的并成一捆；动地界的（只有一句话）各自一行
@@ -153,19 +152,20 @@ export function createSheet(o) {
   };
 }
 
-// 校验差量：只认这次新带来的问题；剧本原有的折起来。v：commit.js 的 verdictOf；names：编号 → 名字；onfix(text)：把「修掉这些」写上笺
-export function verdictView(v, names, onfix) {
-  const said = (arr) => uniq(arr.map((x) => readable(x, names)));
-  const list = (arr, n) => { const rows = said(arr); return [h('ul', rows.slice(0, n).map((x) => h('li', x))), rows.length > n ? h('small', '还有 ' + (rows.length - n) + ' 处') : null]; };
-  const fixChip = (arr) => h('div.ag-chips', h('button', { type: 'button', onclick: () => onfix('把这次改动带来的这些问题修掉：\n' + said(arr).slice(0, 12).map((x) => '- ' + x).join('\n')) }, '让国师修掉这些'));
+// 校验差量：只认这次新带来的问题；剧本原有的折起来。v：commit.js 的 verdictOf；sc：这几句话说的那份稿子；onfix(text)：把「修掉这些」写上笺
+export function verdictView(v, sc, onfix) {
+  const said = (arr) => readIssues(sc, arr).map((x) => issueLine(x));
+  const list = (rows, n) => [h('ul', rows.slice(0, n).map((x) => h('li', x))), rows.length > n ? h('small', '还有 ' + (rows.length - n) + ' 样') : null];
+  const fixChip = (rows) => h('div.ag-chips', h('button', { type: 'button', onclick: () => onfix('把这次改动带来的这些问题修掉：\n' + rows.slice(0, 12).map((x) => '- ' + x).join('\n')) }, '让国师修掉这些'));
+  const bad = said(v.blocking), warn = said(v.warn), old = said(v.old);
   const parts = [];
-  if (v.blocking.length) {
-    parts.push(h('div.ag-val.bad', h('b', '这次改动带来 ' + said(v.blocking).length + ' 处新问题，会拦住落笔'), list(v.blocking, 8),
-      h('p.ag-dim', '去掉惹出问题的那几条再落，或让国师接着修。'), fixChip(v.blocking.concat(v.warn))));
+  if (bad.length) {
+    parts.push(h('div.ag-val.bad', h('b', '这次改动带来 ' + bad.length + ' 样新问题，会拦住落笔'), list(bad, 8),
+      h('p.ag-dim', '去掉惹出问题的那几条再落，或让国师接着修。'), fixChip(bad.concat(warn))));
   }
-  if (v.warn.length) {
-    parts.push(h('div.ag-val.warn', h('b', (v.blocking.length ? '另有 ' : '带来 ') + said(v.warn).length + ' 处新提示，不拦落笔'), list(v.warn, 6), v.blocking.length ? null : fixChip(v.warn)));
+  if (warn.length) {
+    parts.push(h('div.ag-val.warn', h('b', (bad.length ? '另有 ' : '带来 ') + warn.length + ' 条新提示，不拦落笔'), list(warn, 6), bad.length ? null : fixChip(warn)));
   }
-  if (!parts.length) parts.push(h('div.ag-val.ok', h('span', v.old.length ? '没有带来新问题' : '校验通过')));
-  return h('div.ag-vals', parts, v.old.length ? h('details.ag-old', h('summary', '剧本原有 ' + v.old.length + ' 处提示，与这次改动无关'), list(v.old, 60)) : null);
+  if (!parts.length) parts.push(h('div.ag-val.ok', h('span', old.length ? '没有带来新问题' : '校验通过')));
+  return h('div.ag-vals', parts, old.length ? h('details.ag-old', h('summary', '剧本原有 ' + old.length + ' 条提示，与这次改动无关'), list(old, 60)) : null);
 }

@@ -10,6 +10,7 @@ import { format } from '../model/path.js';
 import * as src from '../../adapter/workshop.js';
 import { chapterView, pagesOf, pageAt } from './chapter.js';
 import { launchView } from './launch.js';
+import { openIdea } from './idea.js';
 import { glanceView } from './glance.js';
 import { openFinder } from './finder.js';
 import { createCrib } from './crib.js';
@@ -122,6 +123,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
       navigate,
       confirm,
       refresh: () => { paintChrome(); renderMain(); },
+      idea: (line) => openIdea({ open: openSource, notice, confirm, say: viewSay(), guoshi: !!dock }, { line, read: !!line }),
       play: src.env.kernel() && onPlaytest ? () => playtest() : null,
       atlas: extensions.atlas ? atlasPort : null,
       openRaw: null

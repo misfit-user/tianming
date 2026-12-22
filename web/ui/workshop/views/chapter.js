@@ -1,10 +1,9 @@
 // 剧本工坊 · 一章：章里分几页（目录照它列），眼下这一页的页首与编辑处。
 // 编辑处按值的形分派：成列的条目走名录与详情，区划走树，长文走笺，配置走账册，太大的给摘要与原文。
 import { h } from '../../core/dom.js';
-import { chapterById, chapterKeys, topTitle, topNote, contextOf, entityNoun, blankValue, shapeOf, pathLabel, isMetaKey, META_TITLE, labelAt, bigLayout } from '../model/catalog.js';
+import { chapterById, chapterKeys, chapterFill, topTitle, topNote, contextOf, entityNoun, blankValue, shapeOf, pathLabel, isMetaKey, META_TITLE, labelAt, bigLayout } from '../model/catalog.js';
 import { blankMap } from '../atlas/sketch.js';
 import { describe, variableKindLabel } from '../model/dialect.js';
-import { FIELD_SURFACES } from '../../adapter/workshop-fields.js';
 import { proseAsks, pageAsk } from '../model/asks.js';
 import { fieldRow, fieldGrid, sizeOf, BIG_CHARS, chipsEditor, originId } from './fields.js';
 import { rawEditor, addFieldControl, foldGroup } from './blocks.js';
@@ -25,13 +24,6 @@ export function countOf(sc, key) {
   if (key === 'variables' && isPlain(v)) return Object.values(v).reduce((n, x) => n + (Array.isArray(x) ? x.length : 0), 0);
   if (key === 'timeline' && isPlain(v)) return Object.values(v).reduce((n, x) => n + (Array.isArray(x) ? x.length : 0), 0);
   return null;
-}
-
-// 章的规格完整度：运行时要读的字段，这份剧本备了几项
-export function chapterFill(sc, chapterId) {
-  const req = FIELD_SURFACES.filter((s) => s.moduleId === chapterId && s.required);
-  const have = req.filter((s) => sc[s.field] !== undefined && sc[s.field] !== null && sc[s.field] !== '');
-  return { have: have.length, total: req.length, missing: req.filter((s) => !have.includes(s)).map((s) => s.field) };
 }
 
 // 一章分几页：零碎的（数、是否、短文）并成一页「要目」；成列、成套、长文的各占一页；运行时会读而卷里没有的归「尚缺」

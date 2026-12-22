@@ -1,11 +1,11 @@
 // 剧本工坊 · 目录：左边漆地上一列章名，当前那一章是一枝朱签，底下列它的各页；眼下这一页是一截纸签，连着右边那张纸。
 // 重绘只改字与样子，不换节点、不挪章签：换了、挪了，刚点过的那一枚就丢了焦点，悬停的样子也断了。
 import { h } from '../../core/dom.js';
-import { CHAPTERS, MISC, GLANCE, chapterKeys } from '../model/catalog.js';
-import { essentials } from '../model/glance.js';
+import { CHAPTERS, MISC, GLANCE, chapterKeys, chapterFill } from '../model/catalog.js';
+import { essentials, lackMust } from '../model/glance.js';
 import { adminTrees, flattenTree } from '../model/dialect.js';
 import * as start from '../../adapter/workshop-start.js';
-import { chapterFill, pagesOf, pageAt, MISSING } from './chapter.js';
+import { pagesOf, pageAt, MISSING } from './chapter.js';
 
 const cnt = (n) => String(n);   // 工坊里的数是数据：一律阿拉伯数字，窄处也排得下
 
@@ -14,7 +14,7 @@ function gist(sc, c) {
   if (c.id === GLANCE.id) {
     let entry = null;
     try { entry = start.loaded() ? start.inspect(sc) : null; } catch (_err) { entry = null; }
-    const lack = essentials(sc, entry).filter((it) => it.need === 'must' && it.ok === false).length;
+    const lack = lackMust(essentials(sc, entry)).length;
     return lack ? '缺 ' + cnt(lack) + ' 件' : entry ? '可开局' : '……';
   }
   if (c.id === 'peopleLineages' && Array.isArray(sc.characters)) return cnt(sc.characters.length) + ' 人';

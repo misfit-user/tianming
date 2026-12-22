@@ -86,7 +86,7 @@ function runtimeEra(eraNames) {
     const pa = boots(a);
     check(pa.bootable && pa.blockers.length === 0, '一方之主：国师内核的体检不挡开局（' + J(pa.blockers) + '）');
     check(musts(a).every((it) => it.ok === true) && G.currentIndex(a, SC.inspect(a)) === 0, '总览：开局要件「必」项齐，找得到主角');
-    check(G.nextStep(G.essentials(a, SC.inspect(a))).id === 'opening', '总览：下一步是写开场白');
+    check(G.workList(a, { items: G.essentials(a, SC.inspect(a)) })[0].key === 'opening', '总览：头一件是写开场白');
     check(a.name === '甲朝·某启七年' && a.era === '某启七年' && a.dynasty === '甲朝' && a.background === ideaA.pitch && a.emperor === '国君 主角甲', '卷名不写照朝代与纪年拟；时代一栏只写纪年（朝代另有一栏）；设想进背景（' + a.name + ' / ' + a.era + '）');
     const eraAt = runtimeEra(a.gameSettings.eraNames);
     const shown = eraAt(1627, 9, 1);

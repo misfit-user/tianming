@@ -16,12 +16,13 @@ import { doubtOf } from '../model/folio.js';
 import { layOut, labelOf } from './mapwork.js';
 import { createSheet, verdictView } from './sheet.js';
 import { verdictOf, planCommit, ledgerEntry, planRevert, mergeEffects, effectRows, landEffects, MEMORY_KIND } from './commit.js';
-import { chapterOf, pathLabel } from '../model/catalog.js';
+import { placeOf, pathLabel } from '../model/catalog.js';
+import { readIssues, issueLine } from '../model/checkup.js';
 import { chapterAsks } from '../model/asks.js';
 import { READ_ONLY, runFlags, answerOf, explanationOf } from './kinds.js';
 import { PERMS, permOf, nextPerm, worldKindOf, admit, withAttachments, composeOpts, ctxMeter } from './compose.js';
 import { format } from '../model/path.js';
-import { stepLabel, WRITES, TOOL_CN, prose, readable, idNames } from './steps.js';
+import { stepLabel, WRITES, TOOL_CN, prose } from './steps.js';
 import { icon } from './icons.js';
 import { modelState, connectPane } from './connect.js';
 
@@ -39,7 +40,6 @@ const EXECUTE = '按上面的计划执行这些改动；改完用 validateDraft 
 const STOP_CN = { answered: '答了', explained: '讲完了', finish: '完成', maxIterations: '轮数用完', tokenBudget: '上下文超限', outputLimit: '单次输出超限', finishBlocked: '校验未过', noToolCalls: '国师没再动手', aborted: '停下了', planned: '已出计划', needsClarification: '要请教', needsConfirmation: '要你定夺', noProgress: '没有进展', taskBudget: '预算用完' };
 // 收尾被拦：按内核给的缘由说人话（原话留在悬停里）
 const FINISH_BLOCKED = { 'quality-gate-worse': '改动带来了新问题', 'unresolved-writes': '还有写入没成', 'todos-pending': '任务清单还没做完', 'steer-pending': '先看你插的话', 'invalid-completion-status': '收尾的写法不对' };
-const uniq = (arr) => [...new Set(arr)];
 const STEPS_SHOWN = 8;
 
 let cssReady = null;
@@ -870,7 +870,7 @@ export async function createDock(shellApi) {
     st.rejected = new Set();   // 舍掉的：在 work.entries 里的第几处
     st.fxOff = new Set();
     const sheet = createSheet({ work, fx: effectRows(st.fx), off: st.rejected, fxOff: st.fxOff, doubt: doubtOf(uncertainties, st.draft), applyLabel, look, onpaint: paintPend, oncommit: () => commit(t), ondiscard: () => discard(t) });
-    const vEl = v ? verdictView(v, idNames(st.draft || (st.doc && st.doc.scenario)), (text) => fill(text)) : null;
+    const vEl = v ? verdictView(v, st.draft || (st.doc && st.doc.scenario), (text) => fill(text)) : null;
     t.res.append(...[sheet.el, vEl, sheet.note, sheet.acts].filter(Boolean));   // 原生 append 会把 null 写成字
     st.folio = { t, sheet, box: sheet.el, acts: sheet.acts, note: sheet.note, reset: sheet.reset, settle: () => { sheet.settle(); vEl?.classList.add('settled'); } };
     paintPend();
@@ -882,14 +882,7 @@ export async function createDock(shellApi) {
     const find = () => { const segs = st.doc && pos ? relocate(st.doc.scenario, pos) : []; return pos && segs.length === pos.segs.length ? segs : null; };
     return find() ? () => { const segs = find(); if (segs) go(segs); } : null;
   }
-  function go(segs) {
-    const top = segs[0];
-    const chapter = chapterOf(top);
-    if (top === 'adminHierarchy' && segs.length > 1) { api.navigate({ chapter, key: top, node: format(segs) }); return; }
-    if (segs.length >= 3 && typeof segs[2] === 'number') { api.navigate({ chapter, key: top, sub: segs[1], sel: [segs.slice(0, 2), segs[2]] }); return; }
-    if (segs.length >= 2 && typeof segs[1] === 'number') { api.navigate({ chapter, key: top, sel: [segs.slice(0, 1), segs[1]] }); return; }
-    api.navigate({ chapter, key: top });
-  }
+  const go = (segs) => api.navigate(placeOf(segs));
 
   function supersede(f, text) {
     if (!f || !f.acts) return;
@@ -947,9 +940,8 @@ export async function createDock(shellApi) {
     if (!plan.ok) {
       if (plan.reason === 'conflict') restore(clashBox(t, f, plan.conflicts));
       else if (plan.reason === 'issues') {
-        const names = idNames(st.draft);
-        const said = uniq(plan.fresh.map((x) => readable(x, names)));
-        restore(h('div.ag-val.bad', h('b', '照这样取舍，落笔后会多出 ' + said.length + ' 处新问题，没落'), h('ul', said.slice(0, 6).map((x) => h('li', x))),
+        const said = readIssues(st.draft, plan.fresh, 'block').map((x) => issueLine(x));
+        restore(h('div.ag-val.bad', h('b', '照这样取舍，落笔后会多出 ' + said.length + ' 样新问题，没落'), h('ul', said.slice(0, 6).map((x) => h('li', x))),
           h('p.ag-dim', '去掉惹出问题的那几条再落，或让国师接着修。')));
       } else restore(null);
       return;
@@ -1210,15 +1202,15 @@ export async function createDock(shellApi) {
     await frame();
     let pf;
     try { pf = agent.preflight(st.doc.scenario); } catch (err) { setStatus('体检没跑完：' + msg(err), 'warn'); return; }
-    const names = idNames(st.doc.scenario);
     const t = newTurn('体检');
-    const blockers = pf.blockers || [], warnings = pf.warnings || [];
+    const blocks = readIssues(st.doc.scenario, pf.blockers, 'block'), hints = readIssues(st.doc.scenario, pf.warnings);
+    const row = (x) => h('li', h('em.sev' + (x.level === 'block' ? '.hi' : ''), x.level === 'block' ? '挡开局' : '建议'), issueLine(x), x.at ? h('button.ag-link', { type: 'button', onclick: () => go(x.at) }, '去看') : null);
+    const hand = (label, lead, list) => h('button', { type: 'button', onclick: () => fill(lead + '\n' + list.map((x) => '- ' + (x.ask || issueLine(x))).join('\n')) }, label);
     t.res.append(h('section.ag-review',
-      h('b', pf.bootable ? (warnings.length ? '能正常开局，另有 ' + warnings.length + ' 条建议' : '能正常开局，没发现问题') : blockers.length + ' 处会挡住开局'),
-      h('ul', blockers.map((b) => h('li', h('em.sev.hi', '挡开局'), readable(b, names))), warnings.slice(0, 30).map((x) => h('li', h('em.sev', '建议'), readable(x, names)))),
-      warnings.length > 30 ? h('small', '还有 ' + (warnings.length - 30) + ' 条建议') : null,
-      blockers.length ? h('div.ag-chips', h('button', { type: 'button', onclick: () => fill('修掉这些会挡住开局的问题：\n' + blockers.slice(0, 12).map((b) => '- ' + readable(b, names)).join('\n')) }, '让国师修掉')) : null));
-    setStatus(pf.bootable ? '体检：能开局' : '体检：' + blockers.length + ' 处会挡住开局');
+      h('b', pf.bootable ? (hints.length ? '能正常开局，另有 ' + hints.length + ' 条建议' : '能正常开局，没发现问题') : blocks.length + ' 样毛病会挡住开局'),
+      h('ul', blocks.map(row), hints.map(row)),
+      blocks.length || hints.length ? h('div.ag-chips', blocks.length ? hand('让国师修掉', '修掉这些会挡住开局的问题：', blocks) : hand('让国师照办', '体检提了这几条，逐条办了：', hints)) : null));
+    setStatus(pf.bootable ? '体检：能开局' : '体检：' + blocks.length + ' 样毛病会挡住开局');
     toEnd(true);
   }
 

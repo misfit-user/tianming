@@ -394,7 +394,12 @@ var NpcMemorySystem = {
   remember: function(charName, event, emotion, importance, relatedPerson, meta) {
     if (!GM.chars) return;
     charName = _tmMemoryCanonName(charName);
-    relatedPerson = _tmMemoryCanonName(relatedPerson);
+    // 已解析的另一端直接取本模式的记忆键；不把姓名再当成另一个人的编号。
+    if (relatedPerson && typeof relatedPerson === 'object') {
+      var peer = GM.chars.indexOf(relatedPerson) >= 0 ? relatedPerson : null;
+      if (peer && GM.startContext && typeof TM !== 'undefined' && TM.StartContracts) relatedPerson = peer.id || '';
+      else relatedPerson = peer && GM.chars.filter(function(c) { return c && c.name === peer.name; }).length === 1 ? peer.name : '';
+    } else relatedPerson = _tmMemoryCanonName(relatedPerson);
     if (meta && typeof meta === 'object') {
       meta = Object.assign({}, meta);
       if (Array.isArray(meta.participants)) meta.participants = _tmMemoryCanonNameArray(meta.participants);

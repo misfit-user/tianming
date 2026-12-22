@@ -19,6 +19,7 @@ async function unavailable(J) {
   await writer.clear();
   assert.equal(writer.status().state, 'unavailable');
   assert.equal(await J.find(null, match), null);
+  assert.equal((await J.inspect(null, match)).state, 'unavailable');
   assert.equal(await J.clear(null, match.fingerprint), false);
 }
 
@@ -43,7 +44,18 @@ async function unavailable(J) {
   assert.ok(await normal.find(null, match));
   assert.equal(await normal.clear(null, match.fingerprint), true);
   assert.equal(await normal.find(null, match), null);
-  console.log('PASS normal IndexedDB writes, reads and clears only the matching record');
+  assert.equal((await normal.inspect(null, match)).state, 'missing');
+  const unreadableStore = {
+    load: () => Promise.reject(new Error('transient read lock')),
+    save: () => Promise.resolve(),
+    clear: () => Promise.resolve()
+  };
+  const unreadable = await normal.inspect(unreadableStore, match);
+  assert.equal(unreadable.state, 'unreadable');
+  assert.equal(unreadable.row, null);
+  assert.equal(unreadable.sameOwner, false);
+  assert.match(unreadable.error, /transient read lock/);
+  console.log('PASS normal IndexedDB writes, reads, inspect states and clears only the matching record');
 
   let consulted = 0;
   await unavailable(journal(() => { consulted++; return db.api; }, 'rehearsal-fixture'));

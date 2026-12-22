@@ -604,18 +604,31 @@
     return !!(row.stop && row.stop.reason === 'wrapped');
   }
 
-  async function hasPersistedCheckpoint(target) {
-    if (!target || !target.fingerprint) return false;
-    if (!Referee.Journal || typeof Referee.Journal.find !== 'function') return false;
+  async function inspectPersistedCheckpoint(target) {
+    if (!target || !target.fingerprint) return { state: 'absent', resumable: false, canClear: false };
+    if (!Referee.Journal) return { state: 'absent', resumable: false, canClear: false };
+    var match = { fingerprint: target.fingerprint, world: target.world };
+    if (typeof Referee.Journal.inspect === 'function') {
+      try {
+        var res = await Referee.Journal.inspect(target.store || null, match);
+        if (!res || res.state === 'unavailable') return { state: 'unavailable', resumable: false, canClear: false };
+        if (res.state === 'unreadable') return { state: 'unreadable', resumable: false, canClear: false, error: str(res.error) };
+        if (res.state === 'found') {
+          var ok = isResumableJournal(res.row);
+          return { state: ok ? 'present' : 'empty', resumable: ok, canClear: !ok };
+        }
+        return { state: 'absent', resumable: false, canClear: !!res.sameOwner };
+      } catch (_ie) {
+        return { state: 'unreadable', resumable: false, canClear: false };
+      }
+    }
+    if (typeof Referee.Journal.find !== 'function') return { state: 'absent', resumable: false, canClear: false };
     try {
-      var persisted = await Referee.Journal.find(target.store || null, {
-        fingerprint: target.fingerprint,
-        world: target.world
-      });
-      return isResumableJournal(persisted);
+      var persisted = await Referee.Journal.find(target.store || null, match);
+      var okLegacy = isResumableJournal(persisted);
+      return { state: okLegacy ? 'present' : 'absent', resumable: okLegacy, canClear: false };
     } catch (_e) {
-      /* 校验持久化检查点失败时按无可用日志处理 */
-      return false;
+      return { state: 'unreadable', resumable: false, canClear: false };
     }
   }
 
@@ -641,7 +654,8 @@
     if (!meta || !meta.fingerprint) return false;
     if (!Referee.Journal || typeof Referee.Journal.clear !== 'function') return false;
     try {
-      await Referee.Journal.clear(meta.store || null, meta.fingerprint);
+      var cleared = await Referee.Journal.clear(meta.store || null, meta.fingerprint);
+      if (!cleared) return false;
       meta.cleared = true;
       return true;
     } catch (_e) { return false; }
@@ -859,9 +873,11 @@
         if (typeof pauseHandler !== 'function') break;
 
         sessionRec.stopping = false;
-        var hasSavedProgress = await hasPersistedCheckpoint(journalTarget);
+        var pauseCheck = await inspectPersistedCheckpoint(journalTarget);
         assertWorldOwner(ctx);
         if (parentSignal && parentSignal.aborted) break;
+        var hasSavedProgress = pauseCheck.state === 'present' ||
+          (pauseCheck.state === 'unreadable' && !!(foundResumeLog || (runner && typeof runner.journalSaved === 'function' && runner.journalSaved())));
         publishSession({
           state: 'paused',
           canStop: false,
@@ -942,8 +958,9 @@
           } else {
             var jTarget = (journalOpt && journalOpt.fingerprint) ? journalOpt : journalIdentity;
             if (jTarget && jTarget.fingerprint && Referee.Journal && typeof Referee.Journal.clear === 'function') {
-              try { await Referee.Journal.clear(jTarget.store || journalStore, jTarget.fingerprint); } catch (_ce) { /* 撤回清日志失败不阻断回滚 */ }
-              if (ctx && ctx.meta && ctx.meta.refereeJournal) ctx.meta.refereeJournal.cleared = true;
+              var undoCleared = false;
+              try { undoCleared = await Referee.Journal.clear(jTarget.store || journalStore, jTarget.fingerprint); } catch (_ce) { /* 撤回清日志失败不阻断回滚 */ }
+              if (undoCleared && ctx && ctx.meta && ctx.meta.refereeJournal) ctx.meta.refereeJournal.cleared = true;
             }
             got = Object.assign({}, got, { stop: Object.assign({}, got.stop, { reason: 'undone', message: '已撤回整次推演，回到按键之前' }) });
           }
@@ -958,17 +975,23 @@
         var stopReason = str(got && got.stop && got.stop.reason) || 'failed';
         var why = str(got && got.stop && (got.stop.message || got.stop.reason)) || '裁判未能完成全部必办案单';
         var isUndone = stopReason === 'undone';
-        var finalHasProgress = (!isUndone && stopReason !== 'stale-world') ? await hasPersistedCheckpoint(journalTarget) : false;
+        var exitCheck = (!isUndone && stopReason !== 'stale-world')
+          ? await inspectPersistedCheckpoint(journalTarget)
+          : { state: 'skipped', resumable: false, canClear: false };
         assertWorldOwner(ctx);
-        var journalKept = !isUndone && stopReason !== 'stale-world' && finalHasProgress;
-        if (!isUndone && stopReason !== 'stale-world' && !finalHasProgress && journalTarget && Referee.Journal && typeof Referee.Journal.clear === 'function') {
+        var confirmedWrite = !!(foundResumeLog || (runner && typeof runner.journalSaved === 'function' && runner.journalSaved()));
+        var journalUnverified = !isUndone && stopReason !== 'stale-world' && exitCheck.state === 'unreadable';
+        var journalKept = !isUndone && stopReason !== 'stale-world' &&
+          (exitCheck.state === 'present' || (journalUnverified && confirmedWrite));
+        if (!isUndone && stopReason !== 'stale-world' && exitCheck.canClear && journalTarget && Referee.Journal && typeof Referee.Journal.clear === 'function') {
           try { await Referee.Journal.clear(journalTarget.store || journalStore, journalTarget.fingerprint); } catch (_ece) { /* 清理空日志失败不阻断中止 */ }
         }
         publishSession({ state: 'stopped', canStop: false, stopReason: stopReason, stopMessage: why });
         throw makeModeError(isUndone ? 'referee-undone' : 'referee-incomplete', why, {
           stop: got && got.stop,
           undone: isUndone,
-          journalKept: journalKept
+          journalKept: journalKept,
+          journalUnverified: journalUnverified
         });
       }
 

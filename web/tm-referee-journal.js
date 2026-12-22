@@ -101,6 +101,7 @@
     var fingerprint = str(cfg.fingerprint), world = str(cfg.world);
     var chain = Promise.resolve(), state = store ? 'idle' : 'unavailable', error = store ? '' : '本机存储不可用';
     var stopped = !store;   // 写不进、超了上限、了结了：不再写
+    var savedResumable = false;
     function queue(step, after) {
       chain = chain.then(function() { return late(step(), '推演日志存储'); }).then(after, function(e) { stopped = true; state = 'unavailable'; error = said(e); });
       return chain;
@@ -110,21 +111,26 @@
       save: function(log) {
         if (stopped) return chain;
         var row;
+        var resumable = false;
         try {
-          var data = JSON.stringify({ entries: log.entries || [], receipts: log.receipts || [], elapsed: Number(log.elapsed) || 0 });
+          var entriesList = Array.isArray(log.entries) ? log.entries : [];
+          resumable = entriesList.some(function(e) { return !!(e && e.res && typeof e.res === 'object'); }) ||
+            !!(log.stop && log.stop.reason === 'wrapped');
+          var data = JSON.stringify({ entries: entriesList, receipts: log.receipts || [], elapsed: Number(log.elapsed) || 0 });
           if (data.length > LIMIT) { stopped = true; state = 'too-large'; error = '日志超过 ' + LIMIT + ' 字，这次推演不再往里写'; return chain; }
           row = { format: FORMAT, version: VERSION, fingerprint: fingerprint, world: world, at: Number(log.at) || Date.now(), updated: Date.now(),
             docket: log.docket || null, stop: log.stop || null, data: data };
         } catch (e) { stopped = true; state = 'unavailable'; error = said(e); return chain; }
-        return queue(function() { return store.save(row); }, function() { state = 'saved'; });
+        return queue(function() { return store.save(row); }, function() { state = 'saved'; if (resumable) savedResumable = true; });
       },
       // 了结（办完、收束、撤回）：清掉，往后不再写
       clear: function() {
         stopped = true;
         if (!store) return chain;
-        return queue(function() { return store.clear(fingerprint); }, function() { state = 'cleared'; error = ''; });
+        return queue(function() { return store.clear(fingerprint); }, function() { state = 'cleared'; error = ''; savedResumable = false; });
       },
       idle: function() { return chain; },
+      hasSavedResumable: function() { return savedResumable; },
       status: function() { return { state: state, error: error }; }
     };
   }
@@ -147,11 +153,26 @@
     return { fingerprint: row.fingerprint, world: row.world, at: Number(row.at) || 0, updated: Number(row.updated) || 0,
       docket: row.docket || null, stop: row.stop || null, entries: data.entries, receipts: data.receipts, elapsed: Number(data.elapsed) || 0 };
   }
+  // 读取并区分「确认有可续记录 / 确认无匹配记录 / 存储不可用 / 暂时读取失败」
+  function inspect(store, match) {
+    store = store || browserStore();
+    if (!store) return Promise.resolve({ state: 'unavailable', row: null, sameOwner: false, error: '本机存储不可用' });
+    return Promise.resolve().then(function() {
+      return late(store.load(), '推演日志存储');
+    }).then(function(raw) {
+      var parsed = parse(raw, match);
+      if (parsed) return { state: 'found', row: parsed, sameOwner: true, error: '' };
+      var fp = str(match && match.fingerprint);
+      var world = str(match && match.world);
+      var sameOwner = !!(raw && typeof raw === 'object' && fp && raw.fingerprint === fp && raw.world === world);
+      return { state: 'missing', row: null, sameOwner: sameOwner, error: '' };
+    }, function(e) {
+      return { state: 'unreadable', row: null, sameOwner: false, error: said(e) };
+    });
+  }
   // 重开时找能续办的那份：对不上、读不出都回 null。docket 是存下时案单各状态的件数（「已结 7/12 件」用）
   function find(store, match) {
-    store = store || browserStore();
-    if (!store) return Promise.resolve(null);
-    return Promise.resolve().then(function() { return late(store.load(), '推演日志存储'); }).then(function(row) { return parse(row, match); }, function() { return null; });
+    return inspect(store, match).then(function(res) { return res.state === 'found' ? res.row : null; });
   }
   // 调用方清（玩家不续了）：只清这个世界指纹的那份
   function clear(store, fingerprint) {
@@ -160,5 +181,5 @@
     return Promise.resolve().then(function() { return late(store.clear(str(fingerprint)), '推演日志存储'); }).then(function() { return true; }, function() { return false; });
   }
 
-  Referee.Journal = { FORMAT: FORMAT, VERSION: VERSION, LIMIT: LIMIT, memoryStore: memoryStore, store: browserStore, writer: writer, find: find, clear: clear };
+  Referee.Journal = { FORMAT: FORMAT, VERSION: VERSION, LIMIT: LIMIT, memoryStore: memoryStore, store: browserStore, writer: writer, inspect: inspect, find: find, clear: clear };
 })(typeof window !== 'undefined' ? window : globalThis);

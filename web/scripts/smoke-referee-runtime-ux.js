@@ -1163,6 +1163,162 @@ function makeCtx(edicts, txnGmSnapshot) {
     assert.equal(await store0.load(), null, 'standalone retry without outer transaction clears journal cleanly');
   });
 
+  await test('12. 日志暂时读取失败不误删已落盘进度（恢复后可完整续办）且 clearCommittedJournal 如实回报清理失败', async () => {
+    // 12A. Round 1 persists to store; Round 2 hits HTTP 403 while store.load() transiently fails.
+    // Must preserve the persisted journal (0 clear calls), recover cleanly once load() returns, and replay Round 1.
+    const { c } = makeEnv();
+    const snapS0 = JSON.parse(JSON.stringify(c.GM));
+    const mem = c.TM.Referee.Journal.memoryStore();
+    let failLoad = false;
+    let saveOkCount = 0;
+    let clearCount = 0;
+    const transientStore = {
+      load: () => (failLoad ? Promise.reject(new Error('IDBTransaction temporary read failure')) : mem.load()),
+      save: async (row) => { await mem.save(row); saveOkCount++; },
+      clear: async (fp) => { clearCount++; return mem.clear(fp); }
+    };
+    const edicts = [{ id: 'ed1', category: '政务', text: '公开立限修筑边墙' }];
+    let calls1 = 0;
+    let pauseHasJournal = null;
+    let err1 = null;
+    try {
+      await c.TM.Referee.Harness.run(makeCtx(edicts, snapS0), {
+        skipPoliticalAdvance: true,
+        skipHistorianModel: true,
+        includeFacets: false,
+        journalStore: transientStore,
+        onPause: async (info) => {
+          pauseHasJournal = info.hasJournal;
+          return 'keep-journal';
+        },
+        call: async () => {
+          calls1++;
+          if (calls1 === 1) {
+            return replyOf([
+              ['openMatter', { matter: 'm1' }],
+              ['timeline', { action: 'schedule', afterDays: 8, kind: 'due', visibility: 'public', title: '公开修筑边墙八日限', matter: 'm1' }]
+            ]);
+          }
+          failLoad = true; // Simulate transient read failure when pause/exit inspects checkpoint
+          return { ok: false, error: { code: 'http', status: 403, quotaExhausted: true, message: '额度不足' } };
+        }
+      });
+    } catch (e) { err1 = e; }
+    assert.equal(calls1, 2);
+    assert.ok(saveOkCount >= 1, 'Round 1 checkpoint actually saved');
+    assert.equal(clearCount, 0, 'transient read failure MUST NOT clear persisted journal');
+    assert.equal(pauseHasJournal, true, 'pause keeps keep-journal option when Round 1 write succeeded before read blip');
+    assert.ok(err1 && err1.meta && err1.meta.journalKept === true && err1.meta.journalUnverified === true, 'exit marks kept & unverified without deleting');
+
+    // Storage read recovers: persisted record is STILL intact and resumes cleanly on restored S0!
+    failLoad = false;
+    const surviving = await mem.load();
+    assert.ok(surviving && surviving.fingerprint, 'persisted journal survived transient read failure');
+    c.GM = JSON.parse(JSON.stringify(snapS0));
+    let calls2 = 0;
+    const ctx2 = makeCtx(edicts);
+    await c.TM.Referee.Harness.run(ctx2, {
+      skipPoliticalAdvance: true,
+      skipHistorianModel: true,
+      includeFacets: false,
+      journalStore: transientStore,
+      call: async () => {
+        calls2++;
+        if (calls2 === 1) return replyOf([['closeMatter', { matter: 'm1', account: '已续办修筑边墙。', result: '已办' }]]);
+        return replyOf([], '收工。');
+      }
+    });
+    assert.equal(ctx2.results.refereeCloseout.resumedFromJournal, true, 'recovered storage resumes from surviving Round 1 checkpoint');
+    assert.equal(calls2, 2, 'Round 1 replayed from surviving journal, only Round 2+ called live');
+    assert.equal(c.TM.Timeline.listPending(c.GM).length, 1);
+    assert.equal(await mem.load(), null, 'standalone completion clears journal once done');
+
+    // 12B. When both save() and load() fail (no confirmed writes at all), report false AND still do NOT call clear().
+    const envB = makeEnv();
+    let clearCountB = 0;
+    const brokenStore = {
+      load: () => Promise.reject(new Error('storage offline')),
+      save: () => Promise.reject(new Error('storage offline')),
+      clear: async () => { clearCountB++; }
+    };
+    let callsB = 0;
+    let pauseHasJournalB = null;
+    let errB = null;
+    try {
+      await envB.c.TM.Referee.Harness.run(makeCtx(edicts), {
+        skipPoliticalAdvance: true,
+        skipHistorianModel: true,
+        includeFacets: false,
+        journalStore: brokenStore,
+        onPause: async (info) => {
+          pauseHasJournalB = info.hasJournal;
+          return 'keep-journal';
+        },
+        call: async () => {
+          callsB++;
+          if (callsB === 1) return replyOf([['openMatter', { matter: 'm1' }]]);
+          return { ok: false, error: { code: 'http', status: 403, quotaExhausted: true, message: '额度不足' } };
+        }
+      });
+    } catch (e) { errB = e; }
+    assert.equal(pauseHasJournalB, false, 'unreadable store with zero confirmed writes must NOT claim hasJournal=true');
+    assert.ok(errB && errB.meta && errB.meta.journalKept === false && errB.meta.journalUnverified === true);
+    assert.equal(clearCountB, 0, 'unreadable store must never receive destructive clear');
+
+    // 12C. Confirmed empty 0-round record for this fingerprint IS cleaned up when readable.
+    const envC = makeEnv();
+    const memC = envC.c.TM.Referee.Journal.memoryStore();
+    let clearCountC = 0;
+    const spyStoreC = {
+      load: () => memC.load(),
+      save: (row) => memC.save(row),
+      clear: async (fp) => { clearCountC++; return memC.clear(fp); }
+    };
+    let errC = null;
+    try {
+      await envC.c.TM.Referee.Harness.run(makeCtx(edicts), {
+        skipPoliticalAdvance: true,
+        skipHistorianModel: true,
+        includeFacets: false,
+        journalStore: spyStoreC,
+        call: async () => ({ ok: false, error: { code: 'http', status: 403, quotaExhausted: true, message: '额度不足' } })
+      });
+    } catch (e) { errC = e; }
+    assert.ok(errC && errC.meta && errC.meta.journalKept === false && errC.meta.journalUnverified === false);
+    assert.equal(clearCountC, 1, 'confirmed empty 0-round journal for this fingerprint is cleaned up');
+    assert.equal(await memC.load(), null);
+
+    // 12D. clearCommittedJournal returns false and leaves meta.cleared falsy when store.clear fails, then succeeds on retry.
+    const envD = makeEnv();
+    const memD = envD.c.TM.Referee.Journal.memoryStore();
+    let failClearD = true;
+    const clearFailStore = {
+      load: () => memD.load(),
+      save: (row) => memD.save(row),
+      clear: (fp) => (failClearD ? Promise.reject(new Error('clear blocked')) : memD.clear(fp))
+    };
+    const ctxD = makeCtx(edicts);
+    await envD.c.TM.Referee.Harness.run(ctxD, {
+      skipPoliticalAdvance: true,
+      skipHistorianModel: true,
+      includeFacets: false,
+      journalStore: clearFailStore,
+      deferJournalClear: true,
+      call: async () => replyOf([['openMatter', { matter: 'm1' }], ['closeMatter', { matter: 'm1', account: '已办。', result: '已办' }]])
+    });
+    assert.ok(await memD.load(), 'journal retained while clear deferred');
+    const firstClear = await envD.c.TM.Referee.Harness.clearCommittedJournal(ctxD);
+    assert.equal(firstClear, false, 'clearCommittedJournal MUST return false when Journal.clear fails');
+    assert.notEqual(ctxD.meta.refereeJournal.cleared, true, 'meta.cleared MUST NOT be marked true when clear failed');
+    assert.ok(await memD.load(), 'journal still present after failed clear');
+
+    failClearD = false;
+    const secondClear = await envD.c.TM.Referee.Harness.clearCommittedJournal(ctxD);
+    assert.equal(secondClear, true, 'clearCommittedJournal returns true once clear succeeds');
+    assert.equal(ctxD.meta.refereeJournal.cleared, true, 'meta.cleared marked true only after confirmed clear');
+    assert.equal(await memD.load(), null, 'journal actually removed');
+  });
+
   console.log('[smoke-referee-runtime-ux] ' + pass + ' pass / ' + fail + ' fail');
   if (fail) process.exit(1);
 })();

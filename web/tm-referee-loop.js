@@ -864,6 +864,7 @@
           await jsave();
         }
       } finally {
+        if (journal) await journal.idle();
         state.elapsed += now() - state.goStart;
         state.goStart = null;
         if (parent) parent.removeEventListener('abort', onParent);
@@ -916,6 +917,7 @@
       meter: function() { return { calls: ownUsed('calls'), tokens: ownUsed('tokens') }; },
       // 推演日志：子裁判的回答、回执交主裁判一并写；pending 是它还没放完的日志
       logged: function() { return { entries: entries, receipts: receipts, pending: replay ? replay.queue.length : 0 }; },
+      journalSaved: function() { return !!(journal && typeof journal.hasSavedResumable === 'function' && journal.hasSavedResumable()); },
       trace: function() { return trace.list(); },
       // 给玩家看的进度：{ settled, total, doing, text }，如「已结 7/12 件；正在办：赈济河南、诸方动向」
       progress: progress,

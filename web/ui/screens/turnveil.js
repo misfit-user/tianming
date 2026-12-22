@@ -22,7 +22,9 @@ const BEAT = {
   'sys-listeners': ['余波渐平', '余波未平，人情自衰。'], 'sys-cache': ['故纸归匣', '故纸归匣，明日再启。'], 'step-6': ['史官缀词', '史官缀词，卷轴将开。'],
   'render-shiji': ['一笔定章', '万事归卷，一笔定章。'],
   'agent-engine': ['钱粮兵甲入账', '硬账先定，钱粮兵甲入账。'], 'agent-perceive': ['遍览局面', '目之所及，天下尽收。'],
-  'agent-loop': ['逐事落子', '一事一断，逐事落子。'], 'agent-narrate': ['撰史定章', '诸事既定，史册自成。']
+  'agent-loop': ['逐事落子', '一事一断，逐事落子。'], 'agent-narrate': ['撰史定章', '诸事既定，史册自成。'],
+  'referee-assemble': ['立卷核案', '诸司呈卷，案单既立。'], 'referee-loop': ['裁判核办', '逐件查实，核账落笔。'],
+  'referee-history': ['史官成文', '实账既定，史笔编次。']
 };
 // 九组：题、印、短名
 const GROUP = {
@@ -46,13 +48,14 @@ export function createTurnVeil({ root, game }) {
   const next = h('span.tv-next');
   const count = h('span.tv-count');
   const extra = h('p.tv-extra');
+  const refereeBar = h('p.tv-referee');
   const review = h('p.tv-review');
   const fill = h('i');
   const stamp = h('div.tv-stamp', h('span', '成'));
   const el = h('section.tv', { 'aria-live': 'polite' }, bgs[0], bgs[1], h('div.tv-shade'),
     h('div.tv-head', seal, h('div.tv-cols', title, line), tone),
     h('aside.tv-side', h('header', '起居注'), annals),
-    h('footer.tv-foot', rail, h('div.tv-status', now, next, count), extra, review, h('div.tv-bar', fill)),
+    h('footer.tv-foot', rail, h('div.tv-status', now, next, count), extra, refereeBar, review, h('div.tv-bar', fill)),
     stamp);
   const chip = h('aside.tv-chip', { role: 'status' });
   root.append(el, chip);
@@ -162,6 +165,7 @@ export function createTurnVeil({ root, game }) {
     at = 0;
     group = '';
     replaceChildren(annals);
+    replaceChildren(refereeBar);
     extra.textContent = '';
     fill.style.width = '6%';
     setGroup((beats[0] && beats[0].group) || 'entry');
@@ -233,11 +237,59 @@ export function createTurnVeil({ root, game }) {
     const off = bus.on('turn:recovery-asked', () => { off(); if (!answered) { answered = true; j.close('sync'); } });
   });
 
+  // ---------- 裁判运行期脱敏进度、暂停与三选 ----------
+  bus.on('turn:referee', (r) => {
+    if (!r || r.state === 'idle' || r.state === 'done' || r.state === 'stopped') {
+      replaceChildren(refereeBar);
+      return;
+    }
+    const parts = [];
+    if (r.text) parts.push(r.text);
+    if (r.state === 'historian') parts.push('史官编次成文中');
+    else if (r.waiting) parts.push(r.waiting);
+    else if (r.replaying) parts.push('续办重放已完成轮次');
+    const stopEl = r.state === 'stopping'
+      ? h('button', { type: 'button', disabled: true }, '暂停中…')
+      : (r.canStop ? h('button', { type: 'button', onclick: (ev) => {
+        ev.currentTarget.disabled = true;
+        ev.currentTarget.textContent = '暂停中…';
+        T.stopReferee();
+      } }, '暂停推演') : null);
+    replaceChildren(refereeBar, h('span', parts.join('　·　') || '裁判核办中…'), stopEl);
+  });
+  bus.on('turn:referee-pause', (q) => {
+    let answered = false;
+    const pick = (action, close) => { answered = true; q.answer(action); close(action); };
+    const heading = q.reason === 'aborted' ? '推演已暂停' : q.reason === 'limit' ? '推演已达上限' : '推演中断';
+    const body = h('div', { style: { display: 'grid', gap: '.65rem', lineHeight: 1.9 } },
+      h('p', { style: { margin: 0 } }, q.message || '本次裁判推演已停下，可选择继续、收束或撤回。'),
+      q.progressText ? h('p', { style: { margin: 0, opacity: '.82' } }, `${q.progressText}${q.rounds ? `（已推 ${num(q.rounds)} 轮）` : ''}`) : null);
+    const actions = [];
+    if (q.reason === 'limit') actions.push({ label: '放宽继续', onclick: ({ close }) => pick('raise-limit', close) });
+    else actions.push({ label: '继续推演', onclick: ({ close }) => pick('continue', close) });
+    actions.push({ label: '就此收束', onclick: ({ close }) => pick('wrap-up', close) });
+    if (q.hasJournal) actions.push({ label: '留档退回', onclick: ({ close }) => pick('keep-journal', close) });
+    actions.push({ label: '撤回整次', onclick: ({ close }) => pick('undo', close) });
+    let j = null;
+    const off = bus.on('turn:referee-paused', () => { off(); if (!answered) { answered = true; j && j.close('sync'); } });
+    j = juan({
+      title: heading,
+      width: '44rem',
+      content: body,
+      actions,
+      onClosing: () => {
+        off();
+        if (!answered) { answered = true; q.answer(q.hasJournal ? 'keep-journal' : 'undo'); }
+      }
+    });
+  });
+
   // 推演一开就上幕（内核的 start 稍后才到）；推演收尾时若幕还在（中止、出错），收起
   function begin() {
     running = true;
     beats = []; groups = ['entry', 'final']; at = -1; group = '';
     replaceChildren(annals);
+    replaceChildren(refereeBar);
     extra.textContent = '';
     fill.style.width = '2%';
     setGroup('entry');
@@ -245,6 +297,6 @@ export function createTurnVeil({ root, game }) {
     renderRail();
     show();
   }
-  function end() { running = false; if (shown && !el.classList.contains('done')) hide(); }
+  function end() { running = false; replaceChildren(refereeBar); if (shown && !el.classList.contains('done')) hide(); }
   return { begin, end, get shown() { return shown; } };
 }

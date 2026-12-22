@@ -1,5 +1,5 @@
 /* 推演幕：铺满全屏的暗场。幕后场景画缓移、墨晕换景；左立大题竖书，右垂起居注，底下九枚组印成一线 */
-html.tm-newui #tm-etl, html.tm-newui #tm-recovery-progress { display: none !important; }   /* 老电影化加载层、复核进度条由本幕与书案小签顶替 */
+html.tm-newui #tm-etl, html.tm-newui #tm-recovery-progress, html.tm-newui #tm-referee-pause-modal { display: none !important; }   /* 老电影化加载层、复核进度条、裁判暂停窗由本幕与新卷顶替 */
 
 .tv { position: fixed; inset: 0; z-index: 32; display: none; overflow: hidden; color: #f3e6c8; background: #0b0805; isolation: isolate; }
 .tv.on { display: block; animation: tv-in .7s ease both; }
@@ -85,7 +85,10 @@ html.tm-newui #tm-etl, html.tm-newui #tm-recovery-progress { display: none !impo
   .tv-rail { gap: 1.25rem; }
 }
 
-/* 回合复核、应急恢复：幕在时写在幕底一行，幕收后挂书案右下小签 */
+/* 回合复核、应急恢复、裁判进度：幕在时写在幕底一行，幕收后挂书案右下小签 */
+.tv-referee { display: flex; align-items: baseline; gap: .75rem; min-height: 1.2em; margin: 0; font: var(--fs-2) var(--f-kai); letter-spacing: .1em; color: rgba(240, 217, 140, .92); }
+.tv-referee button { padding: 0 .625rem; border: 0; cursor: pointer; font: var(--fs-1)/1.8 var(--f-title); letter-spacing: .15em; color: #f9ead2; background: rgba(163, 48, 31, .88); }
+.tv-referee button:disabled { opacity: .55; cursor: default; }
 .tv-review { display: flex; align-items: baseline; gap: .75rem; min-height: 1.2em; margin: 0; font: var(--fs-2) var(--f-kai); letter-spacing: .1em; color: rgba(186, 205, 174, .85); }
 .tv-review button, .tv-chip button { padding: 0 .5rem; border: 0; cursor: pointer; font: var(--fs-1)/1.7 var(--f-title); letter-spacing: .15em; color: #f9ead2; background: rgba(163, 48, 31, .85); }
 .tv-chip { position: fixed; right: 6.5rem; top: 5.25rem; z-index: 31; display: none; align-items: baseline; gap: .625rem; padding: .375rem .75rem; font: var(--fs-2) var(--f-kai); color: #2b1d10;

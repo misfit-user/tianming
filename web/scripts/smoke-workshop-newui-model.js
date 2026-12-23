@@ -33,6 +33,7 @@ const readScenario = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, 'scena
     const dialect = await load('dialect');
     const folio = await load('folio');
     const { diff, merge } = await load('align');
+    const { copy, transcribe } = await load('settle');
     const P = await load('path');
 
     // ———— 工作本：天启官方剧本 ————
@@ -287,6 +288,18 @@ const readScenario = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, 'scena
     const dict = {};
     for (let i = 0; i <= catalog.BIG_MAP_KEYS; i++) dict['k' + i] = i;
     check(catalog.bigLayout(dict).mode === 'raw', '键成百上千的对照表：只给原文');
+
+    // 另抄一卷：底本一个字不动，也不冻它；抄来的根能写，底下定了版；两份舆图只差一个字，也各抄各的
+    {
+      const src = { id: 'x', map: { regions: [{ name: '甲', at: [1, null] }] }, mapData: { regions: [{ name: '甲', at: [1, null] }] }, tail: undefined }, was = JSON.stringify(src);
+      const taken = transcribe(src), loose = copy(src);
+      check(JSON.stringify(taken) === was && taken.map === taken.mapData && Object.keys(taken).join() === 'id,map,mapData,tail' && Object.isFrozen(taken.map.regions[0].at) && !Object.isFrozen(taken), '照底本抄一卷：字、键的先后都一样，一样的两份舆图只抄一份，抄好就定版');
+      loose.map.regions[0].at[0] = 9;
+      check(JSON.stringify(src) === was && loose.mapData.regions[0].at[0] === 1 && !Object.isFrozen(src.map), '另抄来随便改的一份：各是各的，底本不动');
+      src.mapData.regions[0].name = '乙';
+      const two = transcribe(src);
+      check(two.map.regions[0].name === '甲' && two.mapData.regions[0].name === '乙', '两份舆图差一个字，就是两份');
+    }
 
     console.log('[smoke-workshop-newui-model] PASS ' + passed + ' 项');
   } finally {

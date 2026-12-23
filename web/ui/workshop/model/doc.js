@@ -6,7 +6,7 @@
 // 剧本底下的东西一律定了版（settle.js）：写哪一处，就把从根到那一处的几层各誊一份再写。所以从这里拿到的任何一条、一列
 // 都不会再变——撤销栈、国师的底本草稿、待取舍的折子可以放心共用；要看最新的，重新取。根对象始终是同一个。
 import { parse, format, get, has, isSafe } from './path.js';
-import { settle, layer, snapshot } from './settle.js';
+import { settle, layer, snapshot, alike } from './settle.js';
 
 const own = (o, k) => o != null && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k);
 let seq = 0;
@@ -78,11 +78,13 @@ export function createDoc(scenario, meta = {}) {
   const id = token();
   const sc = scenario;
   for (const k of Object.keys(sc)) settle(sc[k]);
+  // 舆图常一模一样地存着两份（map、mapData）：并作一份，两处共用；往后哪份改了，哪份自己誊出去
+  if (sc.map && alike(sc.map, sc.mapData)) sc.mapData = sc.map;
   let revision = 0;
   let undo = [], redo = [];
   let cut = false;          // 撤销栈满过：最早的几笔已经丢了，退不到开卷时
   let entrySeq = 0;
-  let savedId = 'base';
+  let savedId = 'base', markId = null;   // markId：正拿去存的是写完哪一笔的样子
   const listeners = new Map();
 
   const stateId = () => (undo.length ? undo[undo.length - 1].id : 'base');
@@ -168,7 +170,7 @@ export function createDoc(scenario, meta = {}) {
     const paths = tx.ops.map(touched);
     if (opts.coalesce && top && !redo.length && top.coalesce === opts.coalesce && now - top.at < COALESCE_MS
       && top.ops.length === 1 && tx.ops.length === 1 && top.ops[0].t === 'set' && tx.ops[0].t === 'set'
-      && format(top.ops[0].segs) === format(tx.ops[0].segs) && top.id !== savedId) {
+      && format(top.ops[0].segs) === format(tx.ops[0].segs) && top.id !== savedId && top.id !== markId) {
       top.ops[0].after = tx.ops[0].after;
       top.at = now;
       revision++;
@@ -267,7 +269,9 @@ export function createDoc(scenario, meta = {}) {
       return !!lease && lease.doc === id && (!unchanged || lease.revision === revision);
     },
     dirty: () => stateId() !== savedId,
-    markSaved() { savedId = stateId(); emit('saved', { revision }); },
+    // 存卷要一会儿工夫：动手时先记下存的是哪一刻的样子（mark），存好了再认它。其间又写的，还是没存
+    mark: () => (markId = stateId()),
+    markSaved(at = stateId()) { savedId = at; markId = null; emit('saved', { revision }); },
     // 自打开以来记下的编辑笔数（撤销了的不算）
     editCount: () => undo.length,
     // 自打开以来改过的路径（撤销了的不算）：界面据此在改过的行前点朱

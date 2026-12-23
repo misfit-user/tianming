@@ -25,8 +25,8 @@ import { unroll } from './scroll.js';
 import { toneOf } from './cover.js';
 import { hangShi } from '../agent/seals.js';
 
-const DRAFT = '__autosave__';   // 暂存在卷宗里的编号都以它打头，一卷一份
-const AUTOSAVE_MS = 120000;
+const DRAFT = src.DRAFT;         // 暂存在卷宗里的编号都以它打头，一卷一份
+const AUTOSAVE_MS = 30000;
 const NO_KERNEL = '这里没有游戏内核：从游戏启幕的「著卷」进来才能写回、试玩';
 const msg = (err) => String((err && err.message) || err || '未知的错');
 // 字段怎么显：用途都摆在字段下面、英文原键跟在名后（改模组、对照代码的人打开）；各记在本机
@@ -65,7 +65,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
 
   let view = null;          // 主案上的当前视图（{ el, light }）
   let pendingFocus = null;
-  let saving = false;
+  let saving = null;        // 正存着卷的那一趟
   let closed = false;
   let docOffs = [];
   let dock = null;
@@ -191,7 +191,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     const s = session;
     if (!s.doc) { bar.paint({ sc: null, dock: false, docked: false }); return; }
     const prev = trail().peek(-1), next = trail().peek(1);
-    bar.paint({ sc: s.doc.scenario, project: s.project, doc: s.doc, saving, dirty: isDirty(), savedAt: s.savedAt ? hhmm(s.savedAt) : '',
+    bar.paint({ sc: s.doc.scenario, project: s.project, doc: s.doc, saving: !!saving, dirty: isDirty(), savedAt: s.savedAt ? hhmm(s.savedAt) : '',
       prev: prev && prev.label, next: next && next.label, dock: !!dock, docked: docked() });
   }
   function paintChrome() {
@@ -218,7 +218,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
   }
 
   // draftId：续写暂存的一份时是那一份的编号，往后还暂存在原处
-  function setDoc(sc, { source, projectId = null, gameId = '', unsaved = false, draftId = '' }) {
+  function setDoc(sc, { source, projectId = null, gameId = '', unsaved = false, draftId = '', keep = {} }) {
     const doc = createDoc(sc, { source });
     session.doc = doc;
     // 开卷时就定下，头一次存卷、续写暂存都还是它：改动账、暂存都认它
@@ -229,6 +229,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     session.savedAt = null;
     session.autosavedRev = -1;
     session.draftId = draftId || DRAFT + session.book;
+    session.keep = keep;   // 库里眼下装成什么样：没动过的页，再存时不必重写
     session.drafts = session.yi = null;
     bindDoc(doc);
     dock?.setDoc?.(doc);
@@ -244,14 +245,14 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
       const got = await loader();
       const isRecord = got && typeof got === 'object' && 'scenario' in got && 'meta' in got;
       const sc = isRecord ? got.scenario : got;
-      const meta = isRecord ? got.meta || {} : {};
+      const meta = isRecord ? got.meta || {} : {}, keep = isRecord ? got.keep : {};
       if (!sc || typeof sc !== 'object' || Array.isArray(sc)) throw new Error('读到的不是一份剧本');
       if (source.kind === 'resume') {
         const orig = meta.source || {};
-        setDoc(sc, { source: orig, projectId: orig.projectId || null, gameId: meta.gameId || '', unsaved: true, draftId: source.ref });
+        setDoc(sc, { source: orig, projectId: orig.projectId || null, gameId: meta.gameId || '', unsaved: true, draftId: source.ref, keep });
         notice('接着上回的稿子写', 'ok');
       } else {
-        setDoc(sc, { source, projectId: source.kind === 'project' ? source.ref : null, gameId: source.gameId || meta.gameId || '', unsaved });
+        setDoc(sc, { source, projectId: source.kind === 'project' ? source.ref : null, gameId: source.gameId || meta.gameId || '', unsaved, keep });
       }
     } catch (err) {
       notice('开卷失败：' + msg(err));
@@ -263,11 +264,13 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
 
   // 要放下眼下这一卷：没存的先问；说不存，暂存的那一份也一并去掉。回 false：不放
   async function letGo() {
+    if (saving) await saving;
     if (!isDirty()) return true;
     const r = await askUnsaved();
     if (!r) return false;
     if (r === 'save') return save();
-    await src.deleteProject(session.draftId).catch(() => {});
+    session.autosavedRev = session.doc.revision;   // 不要的稿子，换卷的当口别又替它暂存一份
+    await dropDraft(session.draftId);
     return true;
   }
 
@@ -293,38 +296,46 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
   }
 
   // ---------- 存卷、暂存 ----------
-  async function save({ quiet = false } = {}) {
-    const s = session;
-    if (!s.doc || saving) return false;
-    saving = true;
+  // 一趟一趟来：卷与暂存合用一套页，前一趟记好了哪几页写过，后一趟才省得下来
+  let line = Promise.resolve();
+  const inTurn = (fn) => (line = line.then(fn, fn));
+  const dropDraft = (id) => inTurn(() => src.deleteProject(id).catch(() => {}));
+
+  // 正存着又要存：等那一趟好了，其间又写过的再存一趟
+  function save({ quiet = false } = {}) {
+    if (!session.doc) return Promise.resolve(false);
+    if (saving) return saving.then(() => (isDirty() ? save({ quiet }) : true));
+    saving = inTurn(() => putAway(quiet)).finally(() => { saving = null; paintChrome(); });
     paintBar();
+    return saving;
+  }
+  async function putAway(quiet) {
+    const s = session, doc = s.doc, p = s.project, draft = s.draftId, at = doc.mark();
     try {
-      if (!s.project.id) s.project.id = s.book;
-      const meta = await src.saveProject({ id: s.project.id, name: s.doc.scenario.name || s.project.name, source: s.project.source, scenario: s.doc.scenario, gameId: s.project.gameId });
-      s.doc.markSaved();
-      s.unsaved = false;
-      s.savedAt = meta.updatedAt;
-      src.deleteProject(s.draftId).catch(() => {});
+      const id = p.id || s.book;
+      const meta = await src.saveProject({ id, name: doc.scenario.name || p.name, source: p.source, scenario: doc.scenario, gameId: p.gameId, keep: s.keep });
+      p.id = id;
+      doc.markSaved(at);   // 存着的时候又写了的，还算没存
+      if (s.doc === doc) { s.unsaved = false; s.savedAt = meta.updatedAt; }
+      dropDraft(draft);
       if (!quiet) notice('已存进工坊卷宗', 'ok');
       return true;
     } catch (err) {
       notice('存卷失败：' + msg(err));
       return false;
-    } finally {
-      saving = false;
-      paintChrome();
     }
   }
 
-  // 没存的稿子每两分钟、窗子收起时、掩卷时、试玩前悄悄暂存一份（一卷留一份，下回开卷可续写）
-  async function autosave() {
-    const s = session;
-    if (!s.doc || !isDirty() || s.autosavedRev === s.doc.revision) return;
+  // 没存的稿子每半分钟、窗子收起时、掩卷时、试玩前悄悄暂存一份（一卷留一份，下回开卷可续写）
+  const autosave = () => inTurn(async () => {
+    const s = session, doc = s.doc;
+    if (!doc || !isDirty() || s.autosavedRev === doc.revision) return;
+    const rev = doc.revision;
     try {
-      await src.saveProject({ id: s.draftId, name: s.doc.scenario.name || '未命名剧本', source: Object.assign({}, s.project.source, { projectId: s.project.id || '' }), scenario: s.doc.scenario, gameId: s.project.gameId });
-      s.autosavedRev = s.doc.revision;
+      await src.saveProject({ id: s.draftId, name: doc.scenario.name || '未命名剧本', source: Object.assign({}, s.project.source, { projectId: s.project.id || '' }), scenario: doc.scenario, gameId: s.project.gameId, keep: s.keep });
+      if (s.doc === doc) s.autosavedRev = rev;
     } catch (err) { console.warn('[workshop] 暂存失败', err); }
-  }
+  });
   const autosaveTimer = setInterval(autosave, AUTOSAVE_MS);
   const onHide = () => { if (document.visibilityState === 'hidden') autosave(); };
   document.addEventListener('visibilitychange', onHide);
@@ -559,8 +570,8 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
   // ---------- 掩卷 ----------
   async function close({ quiet = false, why } = {}) {
     if (closed) return;
-    await autosave();
     closed = true;
+    const kept = autosave();   // 不等它：大卷头一回暂存要一两秒，掩卷照掩
     clearInterval(autosaveTimer);
     document.removeEventListener('visibilitychange', onHide);
     window.removeEventListener('keydown', onKey, true);
@@ -578,6 +589,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     el.remove();
     if (!quiet && session.doc && isDirty()) console.info('[workshop] 稿子暂存着，再点「著卷」回来');
     onClose?.(why);
+    await kept;
   }
 
   // refreshFocus：主案里的视图自己换了选区（不经重绘，如舆图）时，叫国师席重读「眼下」

@@ -17,6 +17,32 @@ export function settle(v) {
 // 誊一层：底下的照旧共用
 export const layer = (v) => (Array.isArray(v) ? v.slice() : Object.assign({}, v));
 
+// 另抄一份，来源一个字不动。done：抄好的就此定版（一趟走完，不必抄完再冻一遍）；不然抄来的随便改。
+// 比浏览器的 structuredClone 快好几倍：剧本里只有对象、列、字、数
+export function copy(v, done = false) {
+  if (v === null || typeof v !== 'object') return v;
+  let out;
+  if (Array.isArray(v)) { out = []; for (let i = 0; i < v.length; i++) out.push(copy(v[i], done)); }
+  else { out = {}; for (const k in v) if (k !== '__proto__') out[k] = copy(v[k], done); }
+  return done ? Object.freeze(out) : out;
+}
+
+// 一字不差么（键的先后也算）
+export function alike(a, b) {
+  if (a === b) return true;
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) return a.length === b.length && a.every((x, i) => alike(x, b[i]));
+  const keys = Object.keys(a), more = Object.keys(b);
+  return keys.length === more.length && keys.every((k, i) => k === more[i] && alike(a[k], b[k]));
+}
+
+// 照别处的一卷另抄一份来写：根还能写，底下各层定了版。舆图常一模一样地存着两份（map、mapData），抄一份就够
+export function transcribe(sc) {
+  const out = {}, twin = alike(sc.map, sc.mapData);
+  for (const k of Object.keys(sc)) if (k !== '__proto__') out[k] = k === 'mapData' && twin && out.map ? out.map : copy(sc[k], true);
+  return out;
+}
+
 // 一份稿子眼下的样子：各区段就此定版，那份稿子往后再写，这里不跟着变。只抄根那一层，不费什么
 export function snapshot(sc) {
   const out = {};

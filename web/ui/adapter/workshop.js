@@ -1,7 +1,10 @@
 // 剧本工坊的适配层：卷源、存卷、导出、写回游戏、试玩。
 // 游戏页里内核在：官方剧本经 TMOfficialScenarioLoader 懒加载，写回进 P.scenarios 并持久化；
 // 开发页里内核不在：官方剧本自行装 scenarios/*.js（无 P 时它们登记在 TMOfficialScenarioBuiltins），写回与试玩不可用。
-// 工坊拿到的一律是深拷贝：从不改运行中的模板。
+// 工坊拿到的一律是另抄的一份：从不改运行中的模板。
+import { copy, transcribe, snapshot } from '../workshop/model/settle.js';
+import { bind, unbind, contents, pagesIn } from '../workshop/model/pages.js';
+
 const w = window;
 const WEB = new URL('../../', import.meta.url);
 
@@ -9,10 +12,6 @@ export const env = {
   kernel: () => !!(w.P && Array.isArray(w.P.scenarios) && typeof w.startGame === 'function'),
   desktop: () => !!(w.tianming && w.tianming.isDesktop && typeof w.tianming.saveScenario === 'function')
 };
-
-function deepCopy(v) {
-  try { return structuredClone(v); } catch (_err) { return JSON.parse(JSON.stringify(v)); }
-}
 
 function loadScript(src) {
   return new Promise((resolve, reject) => {
@@ -69,7 +68,7 @@ export async function openOfficial(id) {
     sc = reg() || (w.P && Array.isArray(w.P.scenarios) ? w.P.scenarios.find((s) => s && s.id === id) : null);
   }
   if (!sc) throw new Error('官方剧本没有载入：' + id);
-  return deepCopy(sc);
+  return transcribe(sc);
 }
 
 // ---------- 游戏内的自撰卷（内核在时） ----------
@@ -85,7 +84,7 @@ export async function gameList() {
 export function openGame(id) {
   const sc = env.kernel() ? w.P.scenarios.find((s) => s && s.id === id) : null;
   if (!sc) throw new Error('游戏里没有这份剧本：' + id);
-  return deepCopy(sc);
+  return transcribe(sc);
 }
 
 // ---------- 桌面剧本目录 ----------
@@ -99,7 +98,7 @@ export async function desktopList() {
 export async function openDesktop(name) {
   const r = await w.tianming.loadScenario(name);
   if (!r || !r.success || !r.data) throw new Error((r && r.error) || '读取失败：' + name);
-  return deepCopy(r.data);
+  return transcribe(r.data);
 }
 
 export async function saveDesktop(sc, filename) {
@@ -157,44 +156,84 @@ export function newProjectId() {
   return 'wsp-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 }
 
-// 存一卷：meta 轻、body 重，同一事务里写
-export async function saveProject({ id, name, source, scenario, gameId }) {
+// 正文一页一页地存（model/pages.js）。一卷与它的暂存（编号前加 DRAFT）合用一套页：各有各的目录，同样的页只有一份。
+// 摘要（meta）里的 rev 是这一回存的记号：上回的页还照不照用，凭它认——别的窗口又存过了，就整卷重装
+export const DRAFT = '__autosave__';
+const bookOf = (id) => (String(id).startsWith(DRAFT) ? id.slice(DRAFT.length) : String(id));
+const pageKey = (id, page) => bookOf(id) + '\n' + page;
+
+// 要写的都在一个事务里做完：半路出了岔子、断了电，库里还是原来那样
+async function writing(fn) {
   const db = await openDb();
   try {
-    const now = new Date().toISOString();
-    const prev = await reqValue(db.transaction(META, 'readonly').objectStore(META).get(id));
-    const meta = {
-      id, name: name || scenario.name || '未命名剧本', era: scenario.era || '', dynasty: scenario.dynasty || '',
-      source: source || (prev && prev.source) || null, gameId: gameId || (prev && prev.gameId) || '', createdAt: (prev && prev.createdAt) || now, updatedAt: now,
-      counts: { characters: Array.isArray(scenario.characters) ? scenario.characters.length : 0, factions: Array.isArray(scenario.factions) ? scenario.factions.length : 0, events: Array.isArray(scenario.events) ? scenario.events.length : 0 }
-    };
-    const tx = db.transaction([META, BODY], 'readwrite');
-    tx.objectStore(META).put(meta);
-    tx.objectStore(BODY).put({ id, scenario });
-    await txDone(tx);
-    return meta;
+    const tx = db.transaction([META, BODY], 'readwrite'), done = txDone(tx);
+    done.catch(() => {});
+    let out;
+    try { out = await fn(tx.objectStore(META), tx.objectStore(BODY)); }
+    catch (err) { try { tx.abort(); } catch (_err) { /* 库自己已经作罢了 */ } throw err; }
+    await done;
+    return out;
   } finally { db.close(); }
+}
+
+// 这一卷与它的暂存都用不着的页，删掉
+async function sweep(metas, body, id) {
+  const used = new Set(), book = bookOf(id);
+  for (const x of [book, DRAFT + book]) {
+    const m = await reqValue(metas.get(x));
+    if (m && m.rev) for (const p of pagesIn((await reqValue(body.get(x))).toc)) used.add(pageKey(x, p));
+  }
+  for (const k of await reqValue(body.getAllKeys(w.IDBKeyRange.bound(book + '\n', book + '\n\uffff')))) if (!used.has(k)) body.delete(k);
+}
+
+// 存一卷，存的是叫它那一刻的样子。keep：上回存成（读来）的样子，归开着的那一卷收着，就地更新；
+// 这一回要是没存成，它的记号与库里的对不上，下回自会整卷重装
+export async function saveProject({ id, name, source, scenario, gameId, keep = {} }) {
+  const sc = snapshot(scenario);
+  return writing(async (metas, body) => {
+    const now = new Date().toISOString(), rev = Math.random().toString(36).slice(2, 10);
+    const prev = await reqValue(metas.get(id)), was = keep.id && (await reqValue(metas.get(keep.id)));
+    // 三页并着写：前一页还在路上，后一页就装起来
+    let n = 0;
+    const going = [];
+    const node = await bind(sc, was && was.rev && was.rev === keep.rev ? keep.node : null, async (json) => {
+      const page = rev + '-' + (++n), sent = reqValue(body.put({ id: pageKey(id, page), json }));
+      sent.catch(() => {});   // 写不进的，轮到等它时再报
+      if (going.push(sent) > 2) await going.shift();
+      return page;
+    });
+    await Promise.all(going);
+    const count = (k) => (Array.isArray(sc[k]) ? sc[k].length : 0);
+    const meta = {
+      id, name: name || sc.name || '未命名剧本', era: sc.era || '', dynasty: sc.dynasty || '',
+      source: source || (prev && prev.source) || null, gameId: gameId || (prev && prev.gameId) || '', createdAt: (prev && prev.createdAt) || now, updatedAt: now,
+      counts: { characters: count('characters'), factions: count('factions'), events: count('events') }, rev
+    };
+    body.put({ id, toc: contents(node) });
+    metas.put(meta);
+    await sweep(metas, body, id);
+    Object.assign(keep, { id, rev, node });
+    return meta;
+  });
 }
 
 export async function loadProject(id) {
   const db = await openDb();
   try {
-    const tx = db.transaction([META, BODY], 'readonly');
-    const [meta, body] = await Promise.all([reqValue(tx.objectStore(META).get(id)), reqValue(tx.objectStore(BODY).get(id))]);
-    if (!body || !body.scenario) throw new Error('卷宗里没有这一卷：' + id);
-    return { meta, scenario: body.scenario };
+    const tx = db.transaction([META, BODY], 'readonly'), body = tx.objectStore(BODY);
+    const meta = await reqValue(tx.objectStore(META).get(id)), root = await reqValue(body.get(id));
+    if (root && root.scenario) return { meta, scenario: root.scenario, keep: {} };   // 早先整卷存的
+    if (!root) throw new Error('卷宗里没有这一卷：' + id);
+    const node = await unbind(root.toc, async (p) => { const r = await reqValue(body.get(pageKey(id, p))); return r && JSON.parse(r.json); });
+    return { meta, scenario: Object.assign({}, node.whole), keep: { id, rev: meta.rev, node } };
   } finally { db.close(); }
 }
 
-export async function deleteProject(id) {
-  const db = await openDb();
-  try {
-    const tx = db.transaction([META, BODY], 'readwrite');
-    tx.objectStore(META).delete(id);
-    tx.objectStore(BODY).delete(id);
-    await txDone(tx);
-  } finally { db.close(); }
-}
+export const deleteProject = (id) => writing(async (metas, body) => {
+  metas.delete(id);
+  body.delete(id);
+  await sweep(metas, body, id);
+});
 
 // ---------- 旧工坊的卷宗（只读搬入） ----------
 const LEGACY_DB = 'tm-scenario-editor-reset-projects';
@@ -232,7 +271,7 @@ export async function openLegacy(id) {
   try {
     const rec = await reqValue(db.transaction(LEGACY_STORE, 'readonly').objectStore(LEGACY_STORE).get(id));
     if (!rec || !rec.scenario) throw new Error('旧工坊里这一卷的正文不在本机库（请在旧工坊打开后另存）');
-    return deepCopy(rec.scenario);
+    return rec.scenario;   // 库里读出来的，本就是另一份
   } finally { db.close(); }
 }
 
@@ -287,7 +326,7 @@ function installRows(key, rows, sid, sandbox) {
   P[key] = P[key].filter((r) => r && r.sid !== sid && !r[SANDBOX_FLAG]);
   for (const row of rows) {
     if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
-    const next = deepCopy(row);
+    const next = copy(row);
     next.sid = sid;
     if (sandbox) next[SANDBOX_FLAG] = true;
     else delete next[SANDBOX_FLAG];
@@ -299,23 +338,23 @@ function installRows(key, rows, sid, sandbox) {
 // 与官方剧本同 id 的（从官方卷改出来的）另起 id，绝不顶掉官方条目；同一卷再写回时沿用上次的 id。
 export async function installToGame(sc, { sandbox = false, gameId = '' } = {}) {
   if (!env.kernel()) throw new Error('这里没有游戏内核：写回与试玩要从游戏的「著卷」进来');
-  const copy = deepCopy(sc);
-  const official = await isOfficialId(copy.id);
-  let id = sandbox ? 'ws-sandbox-' + Date.now().toString(36) : (gameId || (!official && copy.id ? copy.id : 'ws-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5)));
+  const out = copy(sc);
+  const official = await isOfficialId(out.id);
+  let id = sandbox ? 'ws-sandbox-' + Date.now().toString(36) : (gameId || (!official && out.id ? out.id : 'ws-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5)));
   if (!sandbox && (await isOfficialId(id))) id = 'ws-' + Date.now().toString(36);
-  copy.id = id;
+  out.id = id;
   // 开卷目录凭名里的「（官方）」认官方卷：从官方卷改出来的自撰剧本去掉这三字，免得被当成官方卷
-  copy.name = String(copy.name || '未命名剧本').replace(/（试玩）$/, '').replace(/（官方）/g, '').trim() + (sandbox ? '（试玩）' : '');
-  copy.era = copy.era || (copy.gameSettings && copy.gameSettings.eraName) || '';
-  copy.role = copy.role || (copy.playerInfo && copy.playerInfo.playerRole) || '';
-  copy.background = copy.background || copy.overview || '';
-  copy.active = true;
-  delete copy._lazyOfficial;
-  if (sandbox) copy[SANDBOX_FLAG] = true;
-  else delete copy[SANDBOX_FLAG];
+  out.name = String(out.name || '未命名剧本').replace(/（试玩）$/, '').replace(/（官方）/g, '').trim() + (sandbox ? '（试玩）' : '');
+  out.era = out.era || (out.gameSettings && out.gameSettings.eraName) || '';
+  out.role = out.role || (out.playerInfo && out.playerInfo.playerRole) || '';
+  out.background = out.background || out.overview || '';
+  out.active = true;
+  delete out._lazyOfficial;
+  if (sandbox) out[SANDBOX_FLAG] = true;
+  else delete out[SANDBOX_FLAG];
   for (const key of ROW_KEYS) {
-    if (!Array.isArray(copy[key])) continue;
-    copy[key] = copy[key].filter((r) => r && typeof r === 'object').map((r) => {
+    if (!Array.isArray(out[key])) continue;
+    out[key] = out[key].filter((r) => r && typeof r === 'object').map((r) => {
       const next = r;
       next.sid = id;
       if (sandbox) next[SANDBOX_FLAG] = true;
@@ -325,8 +364,8 @@ export async function installToGame(sc, { sandbox = false, gameId = '' } = {}) {
   }
   const P = w.P;
   P.scenarios = P.scenarios.filter((s) => s && s.id !== id && !(sandbox && s[SANDBOX_FLAG]));
-  P.scenarios.unshift(copy);
-  for (const key of ROW_KEYS) installRows(key, copy[key], id, sandbox);
+  P.scenarios.unshift(out);
+  for (const key of ROW_KEYS) installRows(key, out[key], id, sandbox);
   try { if (typeof w.buildIndices === 'function') w.buildIndices(); } catch (err) { console.warn('[workshop] 重建索引失败', err); }
   let persisted = false;
   // 试玩卷不落盘：只在这一窗口里开一局；内核启动时沙盒桥也会把遗下的试玩卷清掉
@@ -334,7 +373,7 @@ export async function installToGame(sc, { sandbox = false, gameId = '' } = {}) {
     try { if (typeof w.saveP === 'function') persisted = w.saveP() !== false; } catch (err) { console.warn('[workshop] 持久化失败', err); }
   }
   if (!sandbox && env.desktop()) {
-    try { await saveDesktop(copy, copy.name); persisted = true; } catch (err) { console.warn('[workshop] 存入剧本目录失败', err); }
+    try { await saveDesktop(out, out.name); persisted = true; } catch (err) { console.warn('[workshop] 存入剧本目录失败', err); }
   }
-  return { id, name: copy.name, persisted };
+  return { id, name: out.name, persisted };
 }

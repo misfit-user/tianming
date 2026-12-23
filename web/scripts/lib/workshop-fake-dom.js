@@ -111,12 +111,50 @@ function installFakeDom() {
   globalThis.requestAnimationFrame = (fn) => setTimeout(fn, 0);
 }
 
-// 假本机库：只够工坊的卷宗（一库几张表，按编号存取整条）。存进去的是拷贝，同真库一样
+// 假本机库：只够工坊的卷宗（一库几张表，按编号存取整条）。存进去、读出来的都是拷贝，同真库一样；
+// 事务也照真库的脾气：先开的先办，前一个收了才轮到下一个；手上没活了自己收；半路作罢（abort、哪一笔写不进），写过的全退回去。
+// 回一个把手：db(名) 看库里的表；spoil(表, 条) 回 true，那一笔就写不进；wrote 记着写过的条的编号
 function installFakeIdb() {
-  const dbs = new Map();
+  const dbs = new Map(), hand = { db: (name) => dbs.get(name), spoil: null, wrote: [] };
   const later = (fn) => setTimeout(fn, 0);
-  const request = (run) => { const r = {}; later(() => { r.result = run(); r.onsuccess?.(); }); return r; };
   const copy = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
+  const line = [];   // 排着的事务，头一个正办着
+  const step = () => { const tx = line[0]; if (tx) tx.go(); };
+  globalThis.IDBKeyRange = { bound: (lo, hi) => ({ lo, hi }) };
+  const keysIn = (table, r) => [...table.keys()].filter((k) => (r === undefined ? true : typeof r === 'object' ? k >= r.lo && k <= r.hi : k === r)).sort();
+  const transaction = (tables) => {
+    const jobs = [], back = [];
+    let shut = false;
+    const end = (how) => { shut = true; line.splice(line.indexOf(tx), 1); if (how === 'abort') while (back.length) back.pop()(); tx['on' + (how === 'abort' ? 'abort' : 'complete')]?.(); later(step); };
+    const ask = (run) => { if (shut) throw new Error('事务已经收了'); const r = {}; jobs.push({ r, run }); return r; };
+    const write = (t, k, row) => {
+      const had = t.has(k), was = t.get(k);
+      back.push(() => { if (had) t.set(k, was); else t.delete(k); });
+      if (row === undefined) t.delete(k); else t.set(k, row);
+    };
+    const tx = {
+      go: () => later(() => {
+        if (shut) return;
+        const job = jobs.shift();
+        if (!job) { end('done'); return; }
+        try { job.r.result = job.run(); } catch (err) { job.r.error = tx.error = err; job.r.onerror?.(); later(() => { if (!shut) end('abort'); }); return; }
+        job.r.onsuccess?.();
+        later(step);
+      }),
+      abort() { if (shut) throw new Error('事务已经收了'); end('abort'); },
+      objectStore: (name) => {
+        const t = tables.get(name);
+        return {
+          get: (id) => ask(() => copy(t.get(id))), getAll: () => ask(() => keysIn(t).map((k) => copy(t.get(k)))), getAllKeys: (r) => ask(() => keysIn(t, r)),
+          put: (row) => { const kept = copy(row); return ask(() => { if (hand.spoil?.(name, kept)) throw new Error('库满了'); write(t, kept.id, kept); hand.wrote.push(kept.id); return kept.id; }); },
+          delete: (r) => ask(() => { for (const k of keysIn(t, r)) write(t, k); })
+        };
+      }
+    };
+    line.push(tx);
+    if (line.length === 1) step();
+    return tx;
+  };
   globalThis.indexedDB = {
     open(name) {
       const req = {};
@@ -126,14 +164,7 @@ function installFakeIdb() {
         const tables = dbs.get(name);
         req.result = {
           objectStoreNames: { contains: (t) => tables.has(t) }, createObjectStore: (t) => { tables.set(t, new Map()); return { createIndex() {} }; }, close() {},
-          transaction() {
-            const tx = { objectStore: (t) => ({
-              get: (id) => request(() => copy(tables.get(t).get(id))), getAll: () => request(() => copy([...tables.get(t).values()])),
-              put: (row) => { tables.get(t).set(row.id, copy(row)); return request(() => row.id); }, delete: (id) => { tables.get(t).delete(id); return request(() => undefined); }
-            }) };
-            later(() => later(() => tx.oncomplete?.()));
-            return tx;
-          }
+          transaction: () => transaction(tables)
         };
         if (fresh) req.onupgradeneeded?.();
         req.onsuccess?.();
@@ -141,6 +172,7 @@ function installFakeIdb() {
       return req;
     }
   };
+  return hand;
 }
 
 // 一个模块一路 import（静态）到的文件（相对 web 根）

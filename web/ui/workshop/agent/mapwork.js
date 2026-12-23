@@ -61,6 +61,12 @@ function sayOf(before, after, op, detail) {
     default: return { place, what: ({ split: '分设', merge: '并入', remove: '撤除' })[op.kind] || '改动', note: detail };
   }
 }
+// 图上动到哪几处，圈出来看用（atlas/marks.js 的 rows）：州县的编号（id：分设出的、并进去的那一处），省道更名记那一道，路记两头
+function reach(op, id) {
+  if (op.kind === 'circuit') return { circuit: op.id };
+  const cells = [...new Set([op.id, op.to, op.into, id].filter(Boolean))];
+  return op.kind === 'route' ? { cells, road: true } : { cells };
+}
 // 在图上是哪儿：省道指它的登记，其余指那处州县
 function posAt(root, idx, op, id) {
   if (op.kind === 'circuit') { const reg = one(idx.registry, op.id); return posOf(root, reg ? [idx.field, 'circuitRegistry', reg.i] : [idx.field]); }
@@ -83,7 +89,7 @@ function replay(ground, ops) {
   const after = done.length ? atlas.index(next) : before;
   return { next, entries: done.map(({ op, detail, id }) => {
     const at = posAt(ground, before, op);
-    return Object.assign({ type: 'atlas', path: at.segs.join('.'), at, to: posAt(next, after, op, id), op, first: valueAt(before, op) }, sayOf(before, after, op, detail));
+    return Object.assign({ type: 'atlas', path: at.segs.join('.'), at, to: posAt(next, after, op, id), op, first: valueAt(before, op), reach: reach(op, id) }, sayOf(before, after, op, detail));
   }) };
 }
 
@@ -143,7 +149,7 @@ export const spotsOf = (work, off = null) => work.entries.reduce((n, _d, i) => n
 // base：开工时的稿；draft：国师的草稿；log：这份草稿上记下的各批舆图改动（{ ops }，依先后）。
 // → { entries, first, maps, rest, whole, base, draft, ground, after, seen, pairs }：entries 是折子上的一处一处，
 // 先是先决的几处（first），再是舆图的几笔（maps），后是其余（rest，相对 seen 而言）；pairs 见上。
-// 舆图的一笔：{ type: 'atlas', op, at, to, path, place, what, before, after, note, first }；其余见 align.js 的 diff。
+// 舆图的一笔：{ type: 'atlas', op, at, to, path, place, what, before, after, note, first, reach }；其余见 align.js 的 diff。
 // whole：那几笔重放不出来（与别的改动缠在一处），只好照叶子列，且要整份取舍
 export function layOut(base, draft, log) {
   const work = spread(base, draft, log);
@@ -184,7 +190,7 @@ export function mapsOf(work, taken, diffs) {
   const maps = work.maps.filter((d) => taken.has(d));
   const seat = (d) => JSON.stringify(d.to.segs.map((s, i) => d.to.keys[i] || s)), own = new Set([...taken].filter((d) => d.type !== 'atlas').map(seat));
   for (const d of diffs) if ((maps.length || isTint(d.to.segs)) && !own.has(seat(d))) d.by = 'atlas';
-  return maps.length ? { atlas: maps.map(({ type, at, to, place, what, before, after, note }) => ({ type, at, to, place, what, before, after, note })), also: sequels(work) } : null;
+  return maps.length ? { atlas: maps.map(({ type, at, to, place, what, before, after, note, reach }) => ({ type, at, to, place, what, before, after, note, reach })), also: sequels(work) } : null;
 }
 // 账上的一笔 → 照它摆折子用的（groupsOf 收的那一份）；before、after：它落下前后的两份稿
 export function workOf(row, before, after) {

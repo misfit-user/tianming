@@ -5,6 +5,17 @@ import { parse, format } from '../model/path.js';
 const STAY = 2400;   // 圈留这么久（毫秒）
 const away = (x) => { const c = x.closest('.ws-dir, .meta'); return !!c && (!c.matches('.meta') || getComputedStyle(c).display === 'none'); };   // 名录里那一行不算；编号的列平时收着
 
+// 露到眼前（收着它的先展开），朱笔圈一圈
+function bring(n, box) {
+  for (let d = n.closest('details:not([open])'); d; d = d.closest('details:not([open])')) d.open = true;
+  box.scrollIntoView({ block: 'center', inline: 'nearest' });
+}
+function circle(box) {
+  box.classList.add('ws-here');
+  setTimeout(() => box.classList.remove('ws-here'), STAY);
+}
+export function ring(n) { if (n) { bring(n, n); circle(n); } }
+
 export function spot(main, at, word = '') {
   let n = null;
   for (let segs = parse(at); segs.length && !n; segs = segs.slice(0, -1)) {
@@ -12,15 +23,12 @@ export function spot(main, at, word = '') {
     n = [...main.querySelectorAll('[data-fk="' + p + '"], [data-path="' + p + '"]')].find((x) => !away(x)) || null;
   }
   if (!n) return;
-  for (let d = n.closest('details:not([open])'); d; d = d.closest('details:not([open])')) d.open = true;
   const box = n.matches('details') ? n.querySelector('summary') : n.matches('.ws-f.block') ? n.querySelector('.ws-bh') : n.closest('.ws-f:not(.block), .ws-mini, .ws-lines > li, td') || n;
-  box.scrollIntoView({ block: 'center', inline: 'nearest' });
+  bring(n, box);
   const f = word && (n.matches('textarea, input') ? n : n.querySelector('textarea, input')), i = f ? f.value.toLowerCase().indexOf(word) : -1;
   if (i >= 0) {
     f.setSelectionRange(i, i + word.length);
     f.focus();   // 长文自己也滚到选中的那几个字
   }
-  if (n.closest('.ws-prose')) return;   // 整幅的笺，圈它没有意思
-  box.classList.add('ws-here');
-  setTimeout(() => box.classList.remove('ws-here'), STAY);
+  if (!n.closest('.ws-prose')) circle(box);   // 整幅的笺，圈它没有意思
 }

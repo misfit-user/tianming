@@ -8,8 +8,9 @@ import { linkBtn } from './values.js';
 import { readIssues, issueLine } from '../model/checkup.js';
 
 // o：{ work（mapwork.js 的 layOut）, fx（commit.js 的 effectRows）, off（Set：舍掉的第几处）, fxOff（Set：舍掉的那几条的编号）,
-//      doubts(hunk) → [{ label, reason }], verdict（校验差量那一块，可缺）, applyLabel, look(pos) → 翻到那一处的动作 | null, onpaint, oncommit, ondiscard }
-// → { el, note, acts, all(take), drop(idxs), settle(), reset() }
+//      doubts(hunk) → [{ label, reason }], verdict（校验差量那一块，可缺）, applyLabel, look(pos) → 翻到那一处的动作 | null,
+//      circle(idxs)（图上的几处圈出来看）, point(idxs)（指着图上的哪几条）, onpaint, oncommit, ondiscard }
+// → { el, note, acts, all(take), drop(idxs), take(idxs, on)（图上勾的）, find(idx) → 图上那一条画在哪儿, settle(), reset() }
 export function createSheet(o) {
   const { work, fx, off, fxOff } = o;
   const { entries } = work, every = entries.map((_d, i) => i), chapters = chaptersOf(groupsOf(work));
@@ -42,10 +43,11 @@ export function createSheet(o) {
     return box;
   }
   const spots = (rows) => rows.flatMap((r) => r.idxs).map((i) => [off, i]), notes = fx.map((r) => [fxOff, r.id]), whole = every.map((i) => [off, i]).concat(notes);
-  const look = (pos, title = '在主案上翻到这一处') => { const run = pos && o.look(pos); return run ? linkBtn('看', title, run, '.ag-see') : null; };
+  const look = (pos) => { const run = pos && o.look(pos); return run ? linkBtn('看', '在主案上翻到这一处', run, '.ag-see') : null; };
+  const circle = (rows) => (o.circle ? linkBtn('看', '在舆图上圈出来看', () => o.circle(rows.map((r) => r.idx)), '.ag-see') : null);
 
   // ---------- 折子 ----------
-  const drawn = drawChapters(chapters, { tick: (rows, title) => tick(spots(rows), title), doubts: o.doubts, look });
+  const drawn = drawChapters(chapters, { tick: (rows, title) => tick(spots(rows), title), doubts: o.doubts, look, circle, point: o.point && ((rows) => o.point(rows.map((r) => r.idx))) });
   // 想记下的：一条一行，勾去的不存；正文点开看
   const fxEl = fx.length ? h('section.ag-ch.headed',
     h('label.ag-chh', tick(notes, '这一栏全取／全舍'), h('b', '国师想记下'), h('small', fx.length + ' 条')),
@@ -57,11 +59,13 @@ export function createSheet(o) {
   const el = h('section.ag-folio', h('header', h('label', drawn.count + fx.length > 1 ? tick(whole, '全取／全舍') : null, h('b', entries.length ? '改动折子' : '折子')), h('small', gist)),
     work.whole ? h('p.ag-also', '这回舆图上的改动与别处缠在一起，拆不开：要么全取，要么全舍。') : null, drawn.els, fxEl, o.verdict || null, note, acts);
   sync();
+  const refsOf = (idxs) => { const hit = new Set(idxs); return spots(chapters.flatMap((c) => c.rows).filter((r) => r.idxs.some((i) => hit.has(i)))); };
   return {
-    el, note, acts,
+    el, note, acts, find: drawn.find,
     all: (take) => mark(whole, take),
+    take: (idxs, on) => mark(refsOf(idxs), on),
     // 连名带号的一处，舍一样就都舍
-    drop(idxs) { const hit = new Set(idxs); mark(chapters.flatMap((c) => c.rows).filter((r) => r.idxs.some((i) => hit.has(i))).flatMap((r) => r.idxs).map((i) => [off, i]), false); },
+    drop: (idxs) => mark(refsOf(idxs), false),
     // 落了、放弃了：取舍定下来，不再可勾（没展开过的，展开时也是定下来的样子）
     settle() {
       settled = true;

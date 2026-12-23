@@ -20,6 +20,7 @@ import * as eng from '../../adapter/workshop-atlas.js';
 import { relocate, tierAt, byCells, beside } from './pick.js';
 import { createSheet } from './sheet.js';
 import { createLand } from './land.js';
+import { createMarks } from './marks.js';
 import { field, nameIn, fromRoster, fromLots } from './form.js';
 
 const cnt = (n) => String(n);   // 工坊里的数是数据：一律阿拉伯数字
@@ -38,7 +39,7 @@ const ROADS = [['land', '陆路'], ['post', '驿道'], ['water', '水路']];
 const LIST_STEP = 200;
 const UNREGISTERED = '未登记';   // 与画幅「单看一种地形」的名目同字
 // 收、展各处各记：天下收着看图，点进一处就展开；动过题签的，照人的意思
-const UNFOLDED = Object.freeze({ world: false, blank: true, place: true, work: true });
+const UNFOLDED = Object.freeze({ world: false, blank: true, place: true, work: true, marks: false });
 
 let cssReady = null;
 function ensureCss() {
@@ -55,7 +56,7 @@ function ensureCss() {
   return cssReady;
 }
 
-// shell：外壳的 api（navigate、notice……）。回 { mount(slot, key, ctx), light(e), where(), turn(by), dispose() }
+// shell：外壳的 api（navigate、notice……）。回 { mount(slot, key, ctx), light(e), where(), turn(by), marks（国师动过的几处圈出来看，见 marks.js）, dispose() }
 export async function createAtlas(shell) {
   await Promise.all([eng.ensure(), ensureCss()]);
   const origin = originId();
@@ -66,7 +67,8 @@ export async function createAtlas(shell) {
     checking: false, audit: null, auditRev: -1,
     jur: null, jurRev: -1, roads: [], roadsKey: '', terrains: null, terrainsRev: -1, caps: null, capsRev: -1,
     more: LIST_STEP, folds: new Set(), unfolded: Object.assign({}, UNFOLDED),
-    draft: null, tool: '', form: {}, pt: null          // 动地界的几样（land.js）
+    draft: null, tool: '', form: {}, pt: null,         // 动地界的几样（land.js）
+    marks: null                                        // 圈着哪一份改动（marks.js）
   };
   let ctx = null;        // 章页交来的：doc、ui、say、ask、notice、leaf（没选着哪一处时，鱼尾翻的是哪两页）
   let spine = null, tipCell = null, auditTimer = 0, waiting = null;
@@ -93,8 +95,8 @@ export async function createAtlas(shell) {
     choose: (c) => chooseFromMap(c),
     hover: (c, xy) => hover(c, xy),
     disabled: () => !st.idx,
-    titleScenario: () => (st.doc ? st.doc.scenario : null),
-    zoomed: (k, fitted, flying) => autoTier(k, fitted, flying),
+    titleScenario: () => (st.marks ? marks.scenario() : st.doc ? st.doc.scenario : null),
+    zoomed: (k, fitted, flying) => (st.marks ? marks.autoTier(k, flying) : autoTier(k, fitted, flying)),
     notice: (text) => ctx?.notice?.(text),
     addCorner: (xy) => land.addCorner(xy),
     point: (from, to) => land.onPoint(from, to)
@@ -111,10 +113,25 @@ export async function createAtlas(shell) {
     reveal: () => { sheet.body.querySelector('.wa-tool')?.scrollIntoView({ block: 'nearest' }); sheet.body.querySelector('.wa-tool [data-fk]')?.focus({ preventScroll: true }); }
   });
 
+  const marks = createMarks({
+    st, view, paint: (refit) => paint(refit), dissolve: () => dissolve(), notice: (...x) => ctx?.notice?.(...x), drop: () => land.drop(), focusMap: () => canvas.focus({ preventScroll: true }),
+    path: (note) => path([[(st.cell || st.slice || st.realm || { label: '天下' }).label, () => marks.close()]], note)
+  });
+  // 换一面：眼下的画留一层在上头，慢慢淡去——看得见是哪几处换了颜色
+  function dissolve() {
+    const { width, height } = canvas;
+    if (!width || document.documentElement.dataset.motion === 'less') return;
+    const ghost = h('canvas.wa-ghost', { width, height, 'aria-hidden': 'true' });
+    ghost.getContext('2d').drawImage(canvas, 0, 0);
+    canvas.after(ghost);
+    ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 320, easing: 'ease-in-out' }).onfinish = () => ghost.remove();
+  }
+
   // ---------- 挂上、刷新 ----------
   // 章页交来一个空槽：同一幅画挪进去。卷换了，选区从头来；稿改了，重索引、按编号找回选区
   function mount(slot, key, viewCtx) {
     ctx = viewCtx;
+    if (st.marks && !root.isConnected) marks.drop();   // 翻到别处去过：圈着的不留
     if (viewCtx.doc !== st.doc) reset(viewCtx.doc);
     if (st.field !== key) { st.field = key; st.idx = null; }
     spine = createSpine({ chapter: (chapterById(ctx.ui.chapter) || { short: '舆图' }).short, book: st.doc.scenario.name, onTurn: turn, mid: gauge });
@@ -136,6 +153,7 @@ export async function createAtlas(shell) {
   }
 
   function reset(doc) {
+    marks.drop();
     Object.assign(st, { doc, rev: -1, field: '', idx: null, level: 0, realm: null, slice: null, cell: null, lit: '',
       checking: false, audit: null, auditRev: -1, jur: null, jurRev: -1, roadsKey: '', terrains: null, terrainsRev: -1, caps: null, capsRev: -1,
       more: LIST_STEP, draft: null, tool: '', form: {}, pt: null });
@@ -156,17 +174,19 @@ export async function createAtlas(shell) {
       }
       st.rev = doc.revision;
       Object.assign(st, relocate(st.idx, st));
+      marks.follow();
     }
     paint(first);
     auditSoon();
   }
 
   function paint(refit = false) {
+    tipCell = null;   // 换了一面、改了一笔，指着的那一处要重说
     if (!st.idx) return;
     if (st.layer === 'terrain' && st.lit && !terrainRows().some((r) => r.name === st.lit)) st.lit = '';
-    const near = refit && st.cell && st.tool !== 'boundary' ? neighborhood(st.cell) : null;
+    const near = refit && st.cell && st.tool !== 'boundary' && !st.marks ? neighborhood(st.cell) : null;
     unfold();
-    view.set(st.idx, scene(), refit && !near);
+    if (st.marks) view.set(marks.idx(), marks.scene(), false); else view.set(st.idx, scene(), refit && !near);
     if (near) view.fit(near);
     paintChrome();
     paintSheet();
@@ -174,7 +194,7 @@ export async function createAtlas(shell) {
   }
 
   // 眼下该收该展。纸盖住图右一截：镜头只照余下的收拢、居中
-  const spot = () => (st.draft || st.tool || st.checking ? 'work' : st.cell || st.slice || st.realm ? 'place' : st.idx && !st.idx.cells.length ? 'blank' : 'world');
+  const spot = () => (st.marks ? 'marks' : st.draft || st.tool || st.checking ? 'work' : st.cell || st.slice || st.realm ? 'place' : st.idx && !st.idx.cells.length ? 'blank' : 'world');
   function unfold() {
     sheet.open(st.unfolded[spot()]);
     const w = sheet.width();
@@ -191,7 +211,8 @@ export async function createAtlas(shell) {
   // 选着一处时，镜头收在它与四邻上：只框它一块，看不出它在哪儿
   const neighborhood = (c) => [c].concat((Array.isArray(c.r.neighbors) ? c.r.neighbors : []).map((id) => (st.idx.byId.get(id) || [])[0]).filter(Boolean));
   function fitHere() {
-    if (st.cell && st.idx) view.fit(neighborhood(st.cell));
+    if (st.marks) marks.again();
+    else if (st.cell && st.idx) view.fit(neighborhood(st.cell));
     else view.fit();
   }
 
@@ -220,10 +241,10 @@ export async function createAtlas(shell) {
   function paintChrome() {
     lens.setValue(st.layer);
     // 绘地时只许挪图、推拉：三档、鱼尾都歇着（一点就离了正在勾的这块）；Ctrl Z 撤的是落下的点。空图没有可分档、可设色的
-    const drawing = !!st.draft, none = !st.idx.cells.length;
+    const drawing = !!st.draft, none = !st.idx.cells.length, level = st.marks ? st.marks.level : st.level;
     root.classList.toggle('ws-native-undo', drawing);
     root.classList.toggle('blank', none);
-    tiers.forEach((b, n) => { const on = !none && n === st.level; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.disabled = drawing || none; });
+    tiers.forEach((b, n) => { const on = !none && n === level; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.disabled = drawing || none; });
     far.disabled = near.disabled = none && !drawing;
     paintSpine();
     paintLegend();
@@ -231,6 +252,7 @@ export async function createAtlas(shell) {
   }
 
   function paintSpine() {
+    if (st.marks) { spine.paint(marks.spine()); return; }
     const { list, at } = beside(st.idx, st), still = !!st.draft || st.tool === 'boundary';
     if (at < 0) { spine.paint(Object.assign({}, ctx.leaf ? ctx.leaf() : { at: 1, of: 1 }, still ? { prev: '', next: '' } : null)); return; }
     const word = st.cell ? '一处' : st.slice ? '一道' : '一方', tell = (x, way) => (x && !still ? way + word + '「' + x.label + '」' : '');
@@ -238,9 +260,11 @@ export async function createAtlas(shell) {
   }
 
   function paintMode() {
-    const words = land.hint();
+    const words = st.marks ? marks.hint() : land.hint(), at = document.activeElement, fk = at && modeBar.contains(at) && at.dataset.fk;
     modeBar.hidden = !words;
+    modeBar.classList.toggle('kan', !!st.marks);
     put(modeBar, words);
+    if (fk) modeBar.querySelector('[data-fk="' + CSS.escape(fk) + '"]')?.focus({ preventScroll: true });
   }
 
   function terrainRows() {
@@ -260,10 +284,10 @@ export async function createAtlas(shell) {
   function paintLegend() {
     legend.hidden = st.layer === 'land' || !st.idx.cells.length;
     if (st.layer === 'terrain') {
-      put(legend, terrainRows().map((r) => h('button' + (r.name === st.lit ? '.on' : ''), { type: 'button', '--c': r.color, 'aria-pressed': String(r.name === st.lit),
+      put(legend, terrainRows().map((r) => h('button' + (r.name === st.lit ? '.on' : ''), { type: 'button', '--c': r.color, disabled: !!st.marks, 'aria-pressed': String(r.name === st.lit),
         title: r.name + '：' + cnt(r.count) + ' 处' + (r.name === st.lit ? '。再点一下，看全部' : '。点一下，单看它'), onclick: () => { st.lit = st.lit === r.name ? '' : r.name; paint(false); } }, r.name)));
     } else if (st.layer === 'roads') {
-      put(legend, ROADS.map(([k, label]) => h('span', h('i.' + k), label)), st.cell ? null : h('small', '选一处州县，看它通向哪里'));
+      put(legend, ROADS.map(([k, label]) => h('span', h('i.' + k), label)), st.cell || st.marks ? null : h('small', '选一处州县，看它通向哪里'));
     } else put(legend);
   }
 
@@ -271,10 +295,10 @@ export async function createAtlas(shell) {
     if (!c || !xy) { tip.hidden = true; tipCell = null; return; }
     if (c !== tipCell) {
       tipCell = c;
-      const lines = st.level === 0 ? [c.realm.label, cnt(c.realm.slices.length) + ' 道 ' + cnt(c.realm.cells.length) + ' 处']
+      const lines = st.marks ? null : st.level === 0 ? [c.realm.label, cnt(c.realm.slices.length) + ' 道 ' + cnt(c.realm.cells.length) + ' 处']
         : st.level === 1 ? [c.slice.label, c.realm.label]
         : [c.label, (st.layer === 'terrain' ? (eng.terrainLabel(c.r.terrain) || UNREGISTERED) + ' · ' : '') + c.slice.label];
-      put(tip, h('b', lines[0]), h('small', lines[1]));
+      put(tip, lines ? [h('b', lines[0]), h('small', lines[1])] : marks.tell(c));
     }
     tip.hidden = false;
     const x = Math.min(xy[0] + 16, map.clientWidth - sheet.width() - tip.offsetWidth - 10);
@@ -284,6 +308,7 @@ export async function createAtlas(shell) {
 
   // ---------- 走动 ----------
   function go(level, realm = null, slice = null, cell = null, refit = true) {
+    marks.drop();
     if (!cell || !st.cell || cell.id !== st.cell.id) land.drop();
     Object.assign(st, { level, realm, slice, cell, checking: false, more: LIST_STEP });
     fail('');
@@ -298,13 +323,15 @@ export async function createAtlas(shell) {
   // 图上点一处：天下那一档选它那一方，省道选它那一道，州县选它本身（镜头不动，人正指着它；压在签底下的才挪出来）
   function chooseFromMap(c) {
     if (!c) return;
-    if (st.level === 0) go(1, c.realm);
+    if (st.marks) marks.choose(c);
+    else if (st.level === 0) go(1, c.realm);
     else if (st.level === 1) go(2, c.realm, c.slice);
     else go(2, c.realm, c.slice, c, false);
   }
 
   // 点一档。什么也没选：只换点选的粒度、镜头推到那一档的远近；选着：退到那一层的选区。已圈着的再点一下，收拢到全幅
   function tier(n) {
+    if (st.marks) { marks.tier(n); return; }
     if (n === st.level && !st.cell) { fitHere(); return; }
     if (!st.realm && !st.slice && !st.cell) {
       st.level = n;
@@ -326,6 +353,7 @@ export async function createAtlas(shell) {
   // 鱼尾、Alt ↑↓：同列的上一处、下一处；没选着就翻页
   function turn(by) {
     if (!st.idx || st.draft || st.tool === 'boundary') return;
+    if (st.marks) { marks.turn(by); return; }
     const { list, at } = beside(st.idx, st), to = list[at + by];
     if (at < 0) ctx.leaf?.().turn(by);
     else if (to && st.cell) go(2, to.realm, to.slice, to);
@@ -335,7 +363,8 @@ export async function createAtlas(shell) {
 
   // Esc：一层层往外退；退到天下，把签也收了
   function up() {
-    if (st.tool) land.close();
+    if (st.marks) marks.close();
+    else if (st.tool) land.close();
     else if (st.checking) check(false);
     else if (st.cell) go(2, st.realm, st.slice);
     else if (st.slice) go(1, st.realm);
@@ -387,8 +416,9 @@ export async function createAtlas(shell) {
   // ---------- 图边的签 ----------
   // 哪一格正开着单子（色谱挑一样就写一笔，单子不收）：图照改，这一页等单子收了再重写，不把手上的单子撤走
   function paintSheet() {
-    const page = st.draft ? land.page() : st.checking ? auditPage() : st.cell ? cellPage(st.cell) : st.slice ? slicePage(st.slice) : st.realm ? realmPage(st.realm) : st.idx.cells.length ? worldPage() : blankPage();
+    const page = st.marks ? marks.page() : st.draft ? land.page() : st.checking ? auditPage() : st.cell ? cellPage(st.cell) : st.slice ? slicePage(st.slice) : st.realm ? realmPage(st.realm) : st.idx.cells.length ? worldPage() : blankPage();
     sheet.title(page);
+    paintMark();
     if (sheet.picking()) {
       if (!waiting) (waiting = new MutationObserver(() => { if (!sheet.picking()) { waiting.disconnect(); waiting = null; if (st.idx) paintSheet(); } })).observe(sheet.el, { childList: true, subtree: true });
       return;
@@ -541,9 +571,12 @@ export async function createAtlas(shell) {
       st.auditRev = st.rev;
       try { st.audit = eng.audit(st.doc.scenario); } catch (err) { st.audit = { error: msg(err) }; }
     }
-    const a = known();
-    sheet.mark(a && !a.ok ? a.problems.length : 0);
+    paintMark();
     return st.audit;
+  }
+  function paintMark() {
+    const a = known();
+    sheet.mark(a && !a.ok && !st.marks ? a.problems.length : 0);
   }
   function auditSoon() {
     clearTimeout(auditTimer);
@@ -584,7 +617,9 @@ export async function createAtlas(shell) {
   // 国师席随话带的「眼下在看哪一处」
   function where() {
     if (!st.idx) return null;
-    const f = st.field;
+    const f = st.field, seen = st.marks && marks.where();
+    if (seen) return { segs: [f, 'regions', seen.i], list: [f, 'regions'], index: seen.i };
+    if (st.marks) return { segs: [f] };
     if (st.cell) return { segs: [f, 'regions', st.cell.i], list: [f, 'regions'], index: st.cell.i };
     const reg = st.slice ? regOf(st.slice) : null;
     if (reg) return { segs: [f, 'circuitRegistry', reg.i], list: [f, 'circuitRegistry'], index: reg.i };
@@ -595,10 +630,22 @@ export async function createAtlas(shell) {
   function dispose() {
     clearTimeout(auditTimer);
     land.dispose();
+    marks.dispose();
     waiting?.disconnect();
     view.dispose();
     root.remove();
   }
 
-  return { mount, light, where, turn, dispose };
+  // 国师动过的几处圈出来看：一份改动（s，见 marks.js）凭它的 id 认
+  const here = (field) => root.isConnected && !!st.idx && st.field === field, shows = (id) => root.isConnected && !!st.marks && st.marks.s.id === id;
+  return { mount, light, where, turn, dispose, marks: {
+    here, shows, show: marks.show,
+    free: (field) => here(field) && !st.draft && !st.tool && !sheet.picking() && !sheet.el.contains(document.activeElement),   // 图正摆着，手上没在写、没在绘
+    point: (id, keys) => { if (shows(id)) marks.point(keys); },
+    retake: (id) => { if (shows(id)) marks.retake(); },
+    recheck: () => { if (st.marks && root.isConnected) { marks.follow(); paint(false); } },   // 账上有变：圈着的还作不作数，再看一眼
+    hide: (id) => { if (shows(id)) marks.close(); },
+    // 落了：圈抹去，图停在眼下这一处，已是落下后的样子
+    settle: (id) => { if (shows(id)) go(st.marks.level, null, null, null, false); }
+  } };
 }

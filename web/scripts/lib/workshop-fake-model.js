@@ -34,7 +34,7 @@ function installFakeModel() {
   }
   localStorage.setItem('tm_api', J({ url: 'http://model.test/v1', key: 'k', model: 'm' }));
   globalThis.fetch = async (url, init) => reply(url, init);
-  // 国师的几件脚本先装好（浏览器里由内核桥按需装）；舆图引擎装不上，用这一套的不动舆图；没有本机库，改动账记在内存里
+  // 国师的几件脚本先装好（浏览器里由内核桥按需装）；舆图引擎装不上，要动舆图的自己先装好（见 smoke-workshop-newui-marks.js）；没有本机库，改动账记在内存里
   for (const f of ['tm-agent-kernel.js', 'tm-ai-request-options.js', 'tm-authoring-extensions.js', 'editor-authoring-agent-provider.js', 'editor-authoring-agent.js', 'editor-authoring-agent-ledger.js', 'editor-authoring-agent-web.js']) require(path.join(WEB, f));
   return { asked, play(rounds) { script = rounds; } };
 }

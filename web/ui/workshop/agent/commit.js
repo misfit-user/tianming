@@ -4,8 +4,7 @@
 import * as agent from '../../adapter/workshop-agent.js';
 import { diff, merge, invert } from '../model/align.js';
 import { coerceCollections } from '../model/folio.js';
-import { chaptersOf } from '../model/bundles.js';
-import { land, touchedBy, groupsOf, mapsOf, workOf } from './mapwork.js';
+import { land, touchedBy, mapsOf, workOf } from './mapwork.js';
 
 const uniq = (arr) => [...new Set(arr)];
 const msg = (err) => String((err && err.message) || err || '未知错误');
@@ -54,13 +53,13 @@ export function ledgerEntry(before, after, work, accepted) {
   return Object.assign({ diffs, aligned: true, counts: { add: n('add'), chg: n('chg'), rm: n('rm') }, names: who.map(({ op, top, name, to }) => ({ op, top, name, to })).slice(0, 24),
     total: accepted.filter((d) => !work.pairs.has(work.entries.indexOf(d))).length, maps: accepted.filter((d) => d.type === 'atlas').length }, mapsOf(work, taken, diffs));
 }
-// 账上一笔改了什么，照折子的样子分章（bundles.js 的 chaptersOf）。all：账上的各笔；live：现稿——从现稿一笔一笔往回退，
-// 退出它落下前后的两份来，称呼照那两份；后来手改过的几处退不动就不退，只碍着称呼
-export function recount(live, all, row) {
+// 账上一笔重新摊开 → 照它摆折子用的那一份（mapwork.js 的 workOf；base、draft 是它落下前后的两份稿）。all：账上的各笔；
+// live：现稿——从现稿一笔一笔往回退，退出那两份来，称呼照它们；后来手改过的几处退不动就不退，只碍着称呼
+export function reopen(live, all, row) {
   const undo = (sc, e) => merge(sc, invert(e.diffs)).next;
   const now = agent.ledger.chainFor(all, row).filter((e) => e.id !== row.id).reduce(undo, live);
   const [before, after] = row.undone ? [now, merge(now, row.diffs).next] : [undo(now, row), now];
-  return chaptersOf(groupsOf(workOf(row, before, after)));
+  return workOf(row, before, after);
 }
 // 撤回几笔（chain：从新到旧）。那几处后来又被改过就停下，一处不撤 → { ok:false, conflicts }；成 → { ok:true, next, keys }
 export function planRevert(live, chain) {

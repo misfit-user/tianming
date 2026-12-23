@@ -3,7 +3,7 @@
 import { h, replaceChildren as put } from '../../core/dom.js';
 import { juan, qianzi } from '../../kit/index.js';
 import { createDoc } from '../model/doc.js';
-import { GLANCE, chapterById, pathLabel, entityTitle } from '../model/catalog.js';
+import { GLANCE, chapterById, pathLabel, entityTitle, placeOf } from '../model/catalog.js';
 import { createTrail } from '../model/trail.js';
 import * as schema from '../../adapter/workshop-schema.js';
 import { format, parse } from '../model/path.js';
@@ -173,6 +173,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
         else if (a != null && t.setSelectionRange) { try { t.setSelectionRange(a, b); } catch (_err) { /* 数字框不认选区 */ } }
       }
     }
+    circleNow();
   }
 
   function busy(text) {
@@ -361,6 +362,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
   function navigate(go) {
     if (!session.doc) return;
     const ui = session.ui;
+    circling = null;
     if (go.chapter) ui.chapter = go.chapter;
     if (go.key) ui.key.set(ui.chapter, go.key);
     if (go.sub) ui.sub.set(go.key, go.sub);
@@ -477,6 +479,22 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     turn: (by) => atlas?.turn(by),
     where: () => (atlas ? atlas.where() : null)
   };
+  // 一份改动动过的几处，在舆图上圈出来看（s 见 atlas/marks.js）。不在那幅图上的先翻过去；图头一回展开要载一会儿，摆好了再圈
+  let circling = null;
+  function circle(...what) {
+    const { field } = what[0];
+    if (!atlas || !atlas.marks.here(field)) navigate(placeOf([field]));
+    circling = what;
+    circleNow();
+  }
+  function circleNow() {
+    if (!circling || !atlas || !atlas.marks.here(circling[0].field)) return;
+    const what = circling;
+    circling = null;
+    atlas.marks.show(...what);
+  }
+  const map = extensions.atlas ? { show: circle, shows: (id) => !!atlas && atlas.marks.shows(id), free: (field) => !!atlas && atlas.marks.free(field),
+    point: (id, keys) => atlas?.marks.point(id, keys), retake: (id) => atlas?.marks.retake(id), recheck: () => atlas?.marks.recheck(), hide: (id) => atlas?.marks.hide(id), settle: (id) => atlas?.marks.settle(id) } : null;
 
   // ---------- 键盘 ----------
   function onKey(e) {
@@ -530,7 +548,8 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
   }
 
   // refreshFocus：主案里的视图自己换了选区（不经重绘，如舆图）时，叫国师席重读「眼下」
-  const api = { el, session, notice, confirm, navigate, renderMain, paintChrome, close, save, focus, toggleDock, openDock, widenDock: (w) => grip.widen(w), refreshFocus: () => dock?.refreshFocus?.(), get doc() { return session.doc; } };
+  // map：舆图上圈几处来看（没有舆图的，null）
+  const api = { el, session, notice, confirm, navigate, map, renderMain, paintChrome, close, save, focus, toggleDock, openDock, widenDock: (w) => grip.widen(w), refreshFocus: () => dock?.refreshFocus?.(), get doc() { return session.doc; } };
 
   // ---------- 起 ----------
   // 人物字段的说明、选项与范围照内核的人物字段规格：开发页没有内核，按需载入，载好重画一遍

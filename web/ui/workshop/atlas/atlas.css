@@ -31,6 +31,7 @@
 .wa-legend { position: absolute; left: .75rem; bottom: .75rem; z-index: 1; display: flex; align-items: flex-end; max-width: calc(100% - var(--cover, 0px) - 1.5rem); overflow: auto hidden; padding: .3125rem; color: var(--ink);
   background: var(--paper-grain), #f1e7cf; outline: 1px solid rgba(42, 29, 20, .38); outline-offset: -.1875rem; border: 1.5px solid rgba(42, 29, 20, .6); box-shadow: 0 .125rem .375rem rgba(60, 35, 15, .28); }
 .wa-legend[hidden] { display: none; }
+.wa-map:has(> .wa-mode.kan:not([hidden])) > .wa-legend { bottom: 3.875rem; }
 .wa-legend > button { flex: none; writing-mode: vertical-rl; width: 1.625rem; height: 3.375rem; padding: 0; border: 0; cursor: pointer; font: var(--fs-1)/1.625rem var(--f-kai); letter-spacing: .12em; text-align: center; color: rgba(42, 29, 20, .92); text-shadow: 0 0 .1875rem rgba(255, 246, 226, .55);
   background: linear-gradient(170deg, rgba(255, 246, 226, .2), transparent 45%, rgba(42, 29, 20, .1)), var(--c); }
 .wa-legend > button + button { box-shadow: inset 1px 0 0 rgba(42, 29, 20, .16); }
@@ -50,12 +51,27 @@
 .wa-tip > small { font-size: var(--fs-1); color: var(--ink-soft); }
 
 /* 绘地、勘界时图下缘的一条：在做什么、怎么收 */
-.wa-mode { position: absolute; left: calc((100% - var(--cover, 0px)) / 2); bottom: .875rem; z-index: 2; translate: -50% 0; display: flex; align-items: center; gap: .875rem; max-width: calc(100% - var(--cover, 0px) - 1.5rem); padding: .375rem 1rem .4375rem; pointer-events: none; overflow: hidden; white-space: nowrap; color: var(--ink); font-size: var(--fs-2); letter-spacing: .04em;
+.wa-mode { position: absolute; left: calc((100% - var(--cover, 0px)) / 2); width: max-content; bottom: .875rem; z-index: 2; translate: -50% 0; display: flex; align-items: center; gap: .875rem; max-width: calc(100% - var(--cover, 0px) - 1.5rem); padding: .375rem 1rem .4375rem; pointer-events: none; overflow: hidden; white-space: nowrap; color: var(--ink); font-size: var(--fs-2); letter-spacing: .04em;
   background: var(--paper-grain), #f1e7cf; border: 1.5px solid rgba(163, 40, 27, .6); outline: 1px solid rgba(163, 40, 27, .35); outline-offset: -.25rem; box-shadow: 0 .125rem .5rem rgba(60, 35, 15, .3); }
 .wa-mode[hidden] { display: none; }
 .wa-mode > b { font: 400 var(--fs-4) var(--f-title); letter-spacing: .2em; color: var(--verm); }
 .wa-mode > span { display: inline-flex; align-items: center; gap: .3125rem; }
 .wa-mode kbd { padding: 0 .3125rem; font: var(--fs-1)/1.5 var(--ws-mono); color: var(--ink-soft); box-shadow: inset 0 0 0 1px var(--ws-line-2); }
+/* 圈着国师动过的几处：两面来回翻着比，看着的那一条写在当中 */
+.wa-mode.kan { pointer-events: auto; gap: .75rem; padding-right: .375rem; }
+.wa-mode > .ws-tg { flex: none; gap: 0; margin: -.125rem 0; }
+.wa-mode > .wa-kan { flex: 0 1 auto; display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.wa-kan > b { margin-right: .5rem; font-weight: 400; font-size: var(--fs-3); }
+.wa-gai > em { margin-right: .375rem; font-style: normal; color: var(--ink-faint); }
+.wa-gai > s { color: var(--ink-faint); text-decoration-color: rgba(163, 40, 27, .5); }
+.wa-gai > ins { text-decoration: none; }
+.wa-gai > ins::before { content: '→'; margin: 0 .25rem; color: var(--verm); }
+.wa-gai .ws-se-c { width: 1rem; height: .6875rem; margin-right: .25rem; vertical-align: -.0625rem; }
+.wa-qu { flex: none; display: inline-flex; align-items: center; gap: .3125rem; cursor: pointer; }
+.wa-mode em.bad, .wa-yi em.bad { font-style: normal; color: var(--verm); }
+.wa-kan > em.bad { margin-left: .5rem; }
+.wa-tip > .wa-gai { display: block; font-size: var(--fs-2); white-space: nowrap; }
+.wa-ghost { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 
 /* ---------- 题签：一条布，贴一张写着名字的纸；整条就是收、展的钮 ---------- */
 .wa-qian { --bu: color-mix(in srgb, var(--c, var(--ca)) 74%, #26160c); flex: none; position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; width: 2.75rem; min-height: 0; padding: .75rem 0 .875rem; border: 0; cursor: pointer; color: rgba(255, 244, 220, .9); font: var(--fs-2) var(--f-kai); text-align: center;
@@ -114,6 +130,16 @@
 .wa-row > small { flex: none; font-size: var(--fs-1); color: var(--ink-faint); font-variant-numeric: tabular-nums; }
 .wa-row:is(:hover, :focus-visible) { background: var(--ws-tint); }
 .wa-row:is(:hover, :focus-visible) > b { color: var(--verm); }
+/* 圈着的几处：一处两行——哪儿、改了什么；没落的前头一枚勾 */
+.wa-yi { display: flex; align-items: flex-start; border-bottom: 1px solid var(--ws-line); }
+.wa-yi > .ws-ck { margin: .5625rem .125rem 0 .375rem; }
+.wa-yi > button { flex: 1; min-width: 0; padding: .375rem .375rem .4375rem; border: 0; cursor: pointer; background: none; color: var(--ink); font: var(--fs-3)/1.5 var(--f-kai); text-align: left; }
+.wa-yi > button > b { display: block; font-weight: 400; letter-spacing: .04em; }
+.wa-yi > button > .wa-gai { font-size: var(--fs-2); color: var(--ink-soft); }
+.wa-yi > button > em.bad { display: block; font-size: var(--fs-1); }
+.wa-yi:is(:hover, .on) { background: var(--ws-tint); }
+.wa-yi:is(:hover, .on) > button > b { color: var(--verm); }
+.wa-yi.off > button { opacity: .5; }
 
 /* 一处的表 */
 .wa-form > .ws-f { grid-template-columns: var(--ws-label-w) minmax(0, 1fr); align-items: baseline; }

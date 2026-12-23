@@ -56,6 +56,7 @@
   }
   function create(canvas,redraw){
     let worker=null,timer=0,generation=0,plan=null,projection=null,dead=false,current=null,previous=null;
+    let recent=[]; // 近几回排好的：两份稿子来回翻着比，翻回去不必重排
     const cancel=()=>{clearTimeout(timer);timer=0;worker?.terminate();worker=null;};
     function waitFonts(labels,generationAtLoad){
       if(!document.fonts)return;
@@ -78,16 +79,21 @@
         const r=c.r,p=[r.referenceSeat,r.center,r.centroid].filter(Boolean).map(point).find(valid)||[];
         return [polys,c.i,c.owner,c.realm.label,c.slice.key,r.circuitName,r.name||c.label,p[0],p[1]];
       });
-      const same=previous&&previous.art===art&&keys.length===previous.keys.length&&
-        keys.every((key,i)=>rowRanks[i]===previous.ranks[i]&&key.every((v,j)=>v===previous.keys[i][j]));
-      if(same&&canvas.dataset.groundTitles!=='fallback')return;
-      previous={art,keys,ranks:rowRanks};
-      const serial=++generation;cancel();plan=null;
-      projection=matrix(art,bounds);canvas.dataset.groundTitles='loading';
+      const sameLand=x=>x&&x.art===art&&keys.length===x.keys.length&&keys.every((key,i)=>key[0]===x.keys[i][0]&&key[1]===x.keys[i][1]);
+      const same=x=>sameLand(x)&&keys.every((key,i)=>rowRanks[i]===x.ranks[i]&&key.every((v,j)=>v===x.keys[i][j]));
+      if(same(previous)&&canvas.dataset.groundTitles!=='fallback')return;
+      const kept=recent.find(same),still=sameLand(previous);
+      const serial=++generation;cancel();
+      previous=kept||{art,keys,ranks:rowRanks};
+      projection=matrix(art,bounds);
+      if(kept){plan=kept.plan;canvas.dataset.groundTitles='ready';canvas.dataset.groundTitleCount=String(plan.length);return;}
+      // 地块没动，只换了归属、名字：新的排好之前先照旧的题着，免得字闪一下
+      if(!still)plan=null;
+      canvas.dataset.groundTitles='loading';
       delete canvas.dataset.groundTitleCount;delete canvas.dataset.groundFonts;
       const fallback=()=>{
         if(serial!==generation||dead)return;
-        cancel();canvas.dataset.groundTitles='fallback';redraw();
+        cancel();plan=null;canvas.dataset.groundTitles='fallback';redraw();
       };
       try{
         worker=new Worker(workerURL);
@@ -96,14 +102,19 @@
           if(serial!==generation||dead)return;
           cancel();
           if(!Array.isArray(data?.labels))return fallback();
-          plan=data.labels;
+          plan=previous.plan=data.labels;
+          recent=[previous,...recent].slice(0,4);
           canvas.dataset.groundTitles='ready';canvas.dataset.groundTitleCount=String(plan.length);
           waitFonts(plan,serial);redraw();
         };
         // The official land mask is registered only by the original calibrated
         // atlas artwork. A custom sheet receives the same layout, but own land.
-        worker.postMessage({rows:rowsFor(items,projection,rowRanks),georeferenced:!!art});
-        timer=setTimeout(fallback,25000);
+        // Hundreds of outlines take tens of milliseconds to project: let the
+        // new sheet reach the screen first.
+        timer=setTimeout(()=>{
+          try{worker.postMessage({rows:rowsFor(items,projection,rowRanks),georeferenced:!!art});}catch(_){fallback();return;}
+          timer=setTimeout(fallback,25000);
+        });
       }catch(_){fallback();}
     }
     function draw(g,visible,scene,cam,occupied){
@@ -123,15 +134,19 @@
         g.fillStyle=rgba(style.ink);g.fillText(c,0,0);
         g.restore();
       };
-      const reserved=occupied.slice();
-      let selectedShown=false;
+      const reserved=occupied.slice(),shown=new Set();
       const selectedId=scene.selected?.i;
+      // 选着的一处、圈着的几处，名字总要写出来
+      const must=scene.marks?.lit||new Set(selectedId!=null&&!scene.boundary?[selectedId]:[]);
+      const nameOf=c=>core.prefTitle({name:c.r.name||c.label,circuit:c.r.circuitName});
+      // 新的还没排好，先照旧的题着：改了名的那几处不能还写着旧名
+      const outdated=row=>row.k>=3&&must.has(row.slot)&&seen.has(row.slot)&&row.text!==nameOf(seen.get(row.slot).cell);
       if(plan){
         for(const row of plan){
           const local=seen.get(row.slot),isSelected=row.k>=3&&selectedId===row.slot;
-          if((row.k>=3&&(!local?.active&&!isSelected))||(isSelected&&scene.boundary))continue;
+          if((row.k>=3&&(!local?.active&&!isSelected))||(isSelected&&scene.boundary)||(plan!==previous?.plan&&outdated(row)))continue;
           const px=row.size*factor,op=core.visible(px,row.k)*core.weight(d,row.k);
-          if(op<.012)continue;
+          if(op<(row.k>=3&&must.has(row.slot)?.45:.012))continue; // 总要写的几处，淡得看不清就改用素墨
           const style=core.KINDS[row.k];
           const positions=row.glyphs.map(({x,y,rot})=>{
             const p=projection.transformPoint({x,y});
@@ -147,38 +162,39 @@
           const chars=[...row.text];
           positions.forEach(([x,y,a],i)=>glyph(chars[i],x,y,a,style,px,op));
           occupied.push(bounds);
-          if(isSelected)selectedShown=true;
+          if(row.k>=3)shown.add(row.slot);
         }
       }
-      if(!plan||(!selectedShown&&selectedId!=null&&!scene.boundary)){
+      if(!plan||[...must].some(i=>!shown.has(i))){
         // file:// workers can be unavailable, and a focused edit can be
         // smaller than the official fade threshold. Leave plain readable ink,
         // never a tag/pin or an invented county. Real shape hit-testing stays.
         const groups=new Map();
         for(const it of visible){
           const c=it.cell,isSelected=c.i===selectedId;
-          if((plan&&!isSelected)||(!it.active&&!isSelected)||(isSelected&&scene.boundary))continue;
-          const group=level===0?c.realm:level===1?c.slice:c;
-          if(level===0&&c.owner==='unowned')continue;
+          if((plan&&(!must.has(c.i)||shown.has(c.i)))||(!it.active&&!isSelected)||(isSelected&&scene.boundary))continue;
+          const group=plan?c:level===0?c.realm:level===1?c.slice:c;
+          if(!plan&&level===0&&c.owner==='unowned')continue;
           if(!groups.has(group)||groups.get(group).area<it.area)groups.set(group,it);
         }
         for(const it of [...groups.values()].sort((a,b)=>b.area-a.area)){
-          const c=it.cell,k=level===0?0:level===1?2:3;
-          const title=level===0?core.realmTitle(c.realm.label):level===1?core.circuitTitle(c.r.circuitName||c.slice.label,c.realm.label):core.prefTitle({name:c.r.name||c.label,circuit:c.r.circuitName});
+          const c=it.cell,k=plan?3:level===0?0:level===1?2:3;
+          const title=k===0?core.realmTitle(c.realm.label):k===2?core.circuitTitle(c.r.circuitName||c.slice.label,c.realm.label):nameOf(c);
           if(!title)continue;
           const [x,y]=toScreen(it.center),chars=[...title],area=it.area*scale*scale;
-          const size=Math.min(level===0?32:level===1?22:14,Math.sqrt(area)/Math.max(chars.length,2)*.68);
-          if(size<9&&!plan)continue;
+          const size=Math.min(k===0?32:k===2?22:14,Math.sqrt(area)/Math.max(chars.length,2)*.68);
+          if(size<(plan?c.i===selectedId?0:5:9))continue;
           const f=plan?Math.min(14,Math.max(10,size)):size;
-          const half=chars.length*f*.5,box=[x-half,y-f*.58,x+half,y+f*.58];
-          if(!onCanvas(box)||occupied.some(r=>rectHit(box,r)))continue;
-          if(plan&&selectedShown)continue;
+          const half=chars.length*f*.5,high=f*.58,free=q=>onCanvas(q)&&!occupied.some(r=>rectHit(q,r));
+          // 正中写不下的（压着路、压着别的名字），往下、往上、往两旁让一让
+          const box=(plan?[[0,0],[0,f*1.35],[0,-f*1.35],[half+f*.8,0],[-half-f*.8,0]]:[[0,0]]).map(([u,v])=>[x+u-half,y+v-high,x+u+half,y+v+high]).find(free);
+          if(!box)continue;
           occupied.push(box);
-          chars.forEach((c,i)=>glyph(c,x+(i-(chars.length-1)/2)*f,y,0,core.KINDS[k],f,.88));
+          chars.forEach((c,i)=>glyph(c,box[0]+(i+.5)*f,box[1]+high,0,core.KINDS[k],f,.88));
         }
       }
     }
-    return {update,draw,dispose(){dead=true;cancel();plan=projection=current=previous=null;}};
+    return {update,draw,dispose(){dead=true;cancel();plan=projection=current=previous=null;recent=[];}};
   }
   TM.ScrollAtlasTitles=Object.freeze({create});
 })(window);

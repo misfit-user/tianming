@@ -17,6 +17,7 @@ import { relocate } from '../model/align.js';
 import { doubtsOf } from '../model/folio.js';
 import { layOut, labelOf, spotsOf, touchedBy, signOf } from './mapwork.js';
 import { createSheet, verdictView, fixBrief } from './sheet.js';
+import { pendingMarks, landedMarks } from './onmap.js';
 import { landedCard, shelved } from './landed.js';
 import { createStrokes, createLedger } from './ledger.js';
 import { verdictOf, planCommit, ledgerEntry, mergeEffects, effectRows, landEffects } from './commit.js';
@@ -37,6 +38,7 @@ import { contextPane, kTok, sizeOf } from './context.js';
 import { icon } from './icons.js';
 import { yin, press, MODE_YIN } from './seals.js';
 import { upright } from '../views/upright.js';
+import { ring } from '../views/spot.js';
 import { modelState, connectPane } from './connect.js';
 
 const MODE_KEY = 'tm_ws_agent_mode';
@@ -810,14 +812,16 @@ export async function createDock(shellApi) {
     if (st.mode === 'auto' && res.completion && /^(completed|unchanged)$/.test(res.completion.status)) {
       // 记下的记忆、技能存在本机，Ctrl+Z 撤不回：放行只替你落稿子，碰到要记下的就停下等你过目
       if (st.fx.length) put(st.folio.note, h('p.ag-dim', '放行没自动落笔：国师还想记下 ' + st.fx.length + ' 条记忆或技能，这类存下了 Ctrl+Z 撤不回，等你过目。'));
-      else if (v.clean) commit(t);
+      else if (v.clean) { commit(t); return; }
       else put(st.folio.note, h('p.ag-dim', '放行没自动落笔：这次改动带来了新问题，草稿留着等你看。'));
     }
+    showNew();
   }
 
   // 这份草稿带来的问题（与落笔时的拦截同一口径，见 commit.js）
   const verdictNow = () => verdictOf(st.base, st.draft, baseIssues());
 
+  let folios = 0;   // 上过几份折子：图上圈着的是哪一份，凭这个认
   // 改动折子：一处一处取舍（怎么画见 sheet.js）；v 为空：稿子没改，只有国师想记下的。
   // 接着上一份草稿改的，折子是两轮合在一处的：上一份里舍掉的，还是老样子的仍旧舍着
   function folio(t, work, res, v, applyLabel) {
@@ -828,13 +832,22 @@ export async function createDock(shellApi) {
     st.fxOff = new Set();
     const kept = spotsOf(work) - spotsOf(work, st.rejected);
     const verdict = v ? verdictView(v, st.draft || (st.doc && st.doc.scenario), (text) => fill(text)) : null;
-    const sheet = createSheet({ work, fx: effectRows(st.fx), off: st.rejected, fxOff: st.fxOff, doubts: doubtsOf(res.uncertainties, st.draft), verdict, applyLabel, look, onpaint: paintPend, oncommit: () => commit(t), ondiscard: () => discard(t) });
+    // 舆图上的几笔：点「看」，图上一齐圈出来（没落的比「现在｜落下后」；落了的 f.see 换成「落前｜落后」，见 commit）
+    const f = { t, id: 'folio:' + (++folios), v, checked: (res.historyChecks || []).length > 0, off: st.rejected, find: (key) => ring(f.sheet.find(key)) };
+    const marks = api.map ? pendingMarks({ id: f.id, work, off: f.off, lease: st.lease, doc: () => st.doc, live: () => st.work === work && st.doc.isLeaseCurrent(st.lease),
+      clash: (c) => c.note || CLASH[c.why] || '', find: f.find, take: (key, on) => f.sheet.take([key], on) }) : null;
+    if (marks) Object.assign(f, { field: marks.field, see: (keys, quiet) => api.map.show(marks, keys, quiet) });
+    const sheet = f.sheet = createSheet({ work, fx: effectRows(st.fx), off: f.off, fxOff: st.fxOff, doubts: doubtsOf(res.uncertainties, st.draft), verdict, applyLabel, look,
+      circle: marks && ((idxs) => f.see(idxs)), point: marks && ((idxs) => api.map.point(f.id, idxs)), onpaint: () => { paintPend(); if (marks) api.map.retake(f.id); }, oncommit: () => commit(t), ondiscard: () => discard(t) });
     t.res.append(sheet.el);
-    st.folio = { t, sheet, v, checked: (res.historyChecks || []).length > 0, box: sheet.el, acts: sheet.acts, note: sheet.note, reset: sheet.reset };
+    Object.assign(f, { box: sheet.el, acts: sheet.acts, note: sheet.note, reset: sheet.reset });
+    st.folio = f;
     if (kept) put(sheet.note, h('p.ag-dim', '上一份折子里舍掉的 ' + kept + ' 处还在，仍旧替你舍着。'));
     paintPend();
     toEnd();
   }
+  // 折子上来，舆图正摆着、手上没在画没在写：改到的几处当场圈出来
+  function showNew() { const f = st.folio; if (f && f.see && api.map.free(f.field)) f.see(null, true); }
 
   // 折子上的一处在主案上是哪儿：凭它是谁在现稿里找（其间增删过别的条目也翻得对）→ 翻过去的动作；新添的还没落，没得看 → null
   function look(pos) {
@@ -846,6 +859,7 @@ export async function createDock(shellApi) {
   // 折子定了（落了、放弃了、作废了）：原处换成 node，折子折在它底下
   function fold(f, make) {
     f.sheet.settle();
+    if (f.see) api.map.hide(f.id);
     const at = h('div');
     f.box.replaceWith(at);
     at.replaceWith(make(f.box));
@@ -922,6 +936,14 @@ export async function createDock(shellApi) {
       return;
     }
     const n = spotsOf(work, st.rejected), skipped = spotsOf(work) - n;
+    // 动过舆图的：「看」从此比的是落笔前后。图上正圈着这份折子的，圈抹去，图停在原处——已是落下后的样子
+    const seen = !!f.see && api.map.shows(f.id), mapped = !!f.see && accepted.some((d) => d.type === 'atlas');
+    if (seen) api.map.settle(f.id);
+    if (f.see) f.see = async (keys, quiet) => {
+      const at = await strokes.facesAt(entry.id);
+      if (at) api.map.show(landedMarks({ id: f.id, work, keep: (key) => !f.off.has(key), undone: at.undone, faces: at.faces, find: f.find }), keys, quiet);
+      else if (!quiet) setStatus('这一笔没记上账，图上摆不出它落笔前的样子', 'warn');
+    };
     // 稿子落下了，再存要记下的；存不上不回退稿子，说清楚，可再存一次
     const fxr = fx.length ? landEffects(fx) : null;
     // 动了谁、各在哪儿：点名翻得过去
@@ -936,15 +958,17 @@ export async function createDock(shellApi) {
     const row = Object.assign({ fileKey: fileKey(), fileLabel: String(doc.scenario.name || ''), request: st.request || '', title: label }, ledgerEntry(before, doc.scenario, work, accepted));
     st.landed = strokes.land(entry.id, row, (onback, onagain) => {
       let card;
-      fold(f, (box) => { card = landedCard({ n, extras, who, folio: box, next: steps, onback: () => (st.run ? setStatus('国师还在忙：等这一轮停了再撤', 'warn') : onback()), onagain: () => (st.run ? setStatus('国师还在忙：等这一轮停了再落', 'warn') : onagain()) }); return card.el; });
+      fold(f, (box) => { card = landedCard({ n, extras, who, folio: box, onmap: mapped ? () => f.see(null) : null, next: steps, onback: () => (st.run ? setStatus('国师还在忙：等这一轮停了再撤', 'warn') : onback()), onagain: () => (st.run ? setStatus('国师还在忙：等这一轮停了再落', 'warn') : onagain()) }); return card.el; });
       return card;
     });
     t.el.classList.add('applied');
     clearDraft();
     api.notice('国师的改动已落笔 ' + n + ' 处', 'ok');
     setStatus('已落笔。接着说，就在同一段对话里');
-    // 主案翻到折子上头一处；眼下开着的正是动到的一处，就不挪
+    // 主案翻到折子上头一处；眼下开着的正是动到的一处，就不挪。头一处在图上的、图正摆着的，改到的几处一齐圈出来
     const here = ((api.focus && api.focus()) || {}).path, there = who.filter((x) => x.segs);
+    if (seen) return;
+    if (mapped && (api.map.free(f.field) || (there[0] || {}).top === f.field)) { f.see(null, true); return; }
     try { if (!there.length) go(accepted[0].at.segs.slice(0, 1)); else if (!there.some((x) => format(x.segs) === here)) go(there[0].segs); } catch (_err) { /* 翻不过去不碍事 */ }
   }
   // 稿子落了、要记下的没存上：说缘由，给「再存一次」（稿子不回退）
@@ -971,11 +995,11 @@ export async function createDock(shellApi) {
   function fileKey() {
     return 'ws:' + (api.session.book || (st.doc && st.doc.id) || 'draft');
   }
-  const strokes = createStrokes({ doc: () => st.doc, fileKey, label: () => String((st.doc && st.doc.scenario.name) || ''), status: setStatus, confirm: (x) => api.confirm(x), notice: (...a) => api.notice(...a), told: (text) => st.notes.push(text), onchange: () => ledger.refresh(),
+  const strokes = createStrokes({ doc: () => st.doc, fileKey, label: () => String((st.doc && st.doc.scenario.name) || ''), status: setStatus, confirm: (x) => api.confirm(x), notice: (...a) => api.notice(...a), told: (text) => st.notes.push(text), onchange: () => { ledger.refresh(); api.map?.recheck(); },
     said: (conflicts) => clip(clashes(conflicts, (x) => pathLabel(st.doc.scenario, relocate(st.doc.scenario, x.at))), 90) });
 
   // 改动账：盖在对话上头的一栏；另起一轮就收起，让出对话来
-  const ledger = createLedger({ strokes, doc: () => st.doc, go, status: setStatus, busy: () => { if (st.run) setStatus('国师还在忙：等这一轮停了再撤、再落', 'warn'); return !!st.run; },
+  const ledger = createLedger({ strokes, doc: () => st.doc, go, map: api.map, status: setStatus, busy: () => { if (st.run) setStatus('国师还在忙：等这一轮停了再撤、再落', 'warn'); return !!st.run; },
     onshow: (on) => { ledgerBtn.classList.toggle('on', on); ledgerBtn.setAttribute('aria-expanded', String(on)); if (!on) input.focus(); } });
   ledgerBtn.setAttribute('aria-expanded', 'false');
 
@@ -1029,7 +1053,7 @@ export async function createDock(shellApi) {
       ['重来', restart, '', '扔掉这份草稿，照现在的稿子从头做']]));
     if (res.clarification) hold(t, askCard(res.clarification, { send }));
     else if (res.remonstrance) hold(t, remonCard(res.remonstrance, { send, fill }));
-    if (some || (work && st.fx.length)) folio(t, work, res, some ? verdictNow() : null, '只落已有的');
+    if (some || (work && st.fx.length)) { folio(t, work, res, some ? verdictNow() : null, '只落已有的'); showNew(); }
     setStatus(title + '：草稿留着，可以接着做');
   }
   // 接着做：断处还续得上的从断处续；单子改过的、隔了一阵再回来的，另起一轮。单子上还有没办的，说清余下哪几件

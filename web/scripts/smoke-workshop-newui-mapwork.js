@@ -37,7 +37,7 @@ const clone = (v) => JSON.parse(J(v));
     const agent = await load('ui/adapter/workshop-agent.js');
     const { diff, sameValue } = await load('ui/workshop/model/align.js');
     const { layOut, groupsOf, labelOf } = await load('ui/workshop/agent/mapwork.js');
-    const { planCommit, ledgerEntry, planRevert, recount } = await load('ui/workshop/agent/commit.js');
+    const { planCommit, ledgerEntry, planRevert, reopen } = await load('ui/workshop/agent/commit.js'), { chaptersOf } = await load('ui/workshop/model/bundles.js');
 
     const BASE = agent.makeDraft(JSON.parse(fs.readFileSync(path.join(WEB, '..', 'scenarios', '天启七年·九月（官方）.json'), 'utf8')));
     const at0 = M.index(BASE), realms = [...at0.realms.values()].filter((r) => r.fac && !r.fac.why).sort((a, b) => b.cells.length - a.cells.length);
@@ -83,7 +83,7 @@ const clone = (v) => JSON.parse(J(v));
     const back = planRevert(later, [entry]);
     check(back.ok && back.next.characters[5].bio === '后来手改' && J(whose(back.next, ten[0].id)) === J(whose(BASE, ten[0].id)) && sameValue(back.next.map, BASE.map) && sameValue(back.next.adminHierarchy, BASE.adminHierarchy), '撤回这一笔：图与账都回到原样，后来的手改留着');
     // 改动账里摊开这一笔：照折子的样子，图上一笔一行；连带改好的账目差出上百处，一处也不摊
-    const seen = (sc, undone) => { const e = Object.assign({ id: 'L1', fileKey: 'k', ts: 1, undone }, entry), cs = recount(sc, [e], e); return { rows: cs.flatMap((c) => c.rows), also: cs.flatMap((c) => c.also) }; };
+    const seen = (sc, undone) => { const e = Object.assign({ id: 'L1', fileKey: 'k', ts: 1, undone }, entry), cs = chaptersOf(groupsOf(reopen(sc, [e], e))); return { rows: cs.flatMap((c) => c.rows), also: cs.flatMap((c) => c.also) }; };
     for (const [what, s] of [['落着', seen(later, false)], ['撤了', seen(back.next, true)]]) {
       const maps = s.rows.filter((r) => r.type === 'atlas');
       check(entry.diffs.length > 80 && s.rows.length === 10 && maps.length === 9 && maps.some((r) => r.place === ten[0].label && r.after === theirs.label) && s.rows.some((r) => r.label === '头衔' && r.after === '试职') && s.also.includes('区划账目'),

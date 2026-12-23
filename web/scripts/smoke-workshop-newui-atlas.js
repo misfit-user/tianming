@@ -4,7 +4,7 @@
 //   天启官方舆图上改一块州县的名、归属、地形 → 工作本与新稿逐字相同，记一笔「舆图」；撤销回原卷，重做回新稿；
 //   空白卷上绘两块地、分设、并入、撤除（清单里整块重写与逐项写混着）→ 每一步都与新稿逐字相同，一路撤到底回空白卷。
 // 图上的设色（web/workshop-atlas/scroll-atlas-view.js 真画幅，开在一张假画布上）：主角那一方着缃黄；州县易主，各家的色照旧；
-//   换了旗色当场重配，与重新开图配的一样。
+//   换了旗色当场重配，与重新开图配的一样。朱笔圈几处：同一种改法的相邻两处只描外缘，嵌着的碎孔不描，另抄的一份稿子不重描地界。
 // 舆图章的选区（web/ui/workshop/atlas/pick.js）对改过的稿子重新索引：
 //   易主后选区跟着州县换到新的一方；改名后在横栏的检索（model/register.js）里写旧名仍找得到它；州县撤除后选区退到它原先的道。
 // 起始图（web/ui/workshop/atlas/sketch.js）：铺开的白纸引擎认得出可以绘地；五个势力各铺一块，
@@ -94,6 +94,32 @@ const J = (v) => JSON.stringify(v);
     const dyed = Object.assign({}, sheet, { factions: sheet.factions.map((f) => (f === rival ? Object.assign({}, f, { color: '#2f6b46' }) : f)) }), now = paint(dyed);
     check(now.get(rival.id) !== first.get(rival.id) && same(now, open()(dyed)), '「' + rival.name + '」换了旗色，图上当场换（' + first.get(rival.id) + ' → ' + now.get(rival.id) + '），与重新开图一样');
     check(paint(Object.assign({}, sheet, { playerInfo: Object.assign({}, sheet.playerInfo, { factionName: rival.name }) })).get(rival.id) === gold, '主角换到「' + rival.name + '」，缃黄归它');
+
+    // ———— 图上的朱圈 ————
+    // 甲、乙共界 x=120；甲里头一粒碎孔、一处嵌着的小寨（丙）；乙里头一处大些的飞地是空的
+    const box = (x, y, w, t) => [[x, y], [x + w, y], [x + w, y + t], [x, y + t]], area = (id, ...rings) => ({ id, name: id, ownerId: 'one', factionId: 'one', geometry: { type: 'Polygon', coordinates: rings.map((r) => r.concat([r[0]])) } });
+    const plot = { id: 'ring-smoke', factions: [{ id: 'one', name: '南庭', color: '#983827' }], map: { width: 300, height: 200, regions: [area('甲', box(20, 20, 100, 100), box(40, 40, 4, 4), box(60, 60, 6, 6)), area('乙', box(120, 20, 100, 100), box(150, 50, 30, 30)), area('丙', box(60, 60, 6, 6))] } };
+    const drawn = [], queue = [];
+    let traced = 0;
+    class Path { constructor() { this.segs = []; } moveTo(x, y) { this.at = [x, y]; } lineTo(x, y) { this.segs.push([this.at, [x, y]]); this.at = [x, y]; } closePath() { traced++; } }
+    Object.assign(page, { Path2D: Path, requestAnimationFrame: (fn) => queue.push(fn) });
+    const pen = {}, ink = new Proxy(function () {}, { get: (_t, k) => (k === 'stroke' ? (p) => { if (p) drawn.push([pen.strokeStyle, p.segs]); } : k === Symbol.toPrimitive ? () => 0 : nil), apply: () => nil, set: (_t, k, v) => { pen[k] = v; return true; } });
+    const board = page.TM.ScrollAtlasView.create({ getContext: () => ink, addEventListener() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 900, height: 600 }), clientWidth: 900, clientHeight: 600, dataset: {}, style: {} }, { disabled: () => false });
+    // 圈着 groups 里的几处，朱笔描出的几段（一段两头，依小到大写）
+    const rings = (sc, groups) => {
+      const at = M.index(sc), on = new Map(Object.entries(groups).map(([name, g]) => [at.cells.find((c) => c.label === name).i, g]));
+      board.set(at, { level: 2, marks: { on, off: new Map(), lit: new Set(on.keys()), at: new Set(), lines: [], hot: new Set() } });
+      drawn.length = 0;
+      while (queue.length) queue.shift()();
+      return drawn.filter(([c]) => c === '#a3281b').flatMap(([, segs]) => segs).map((s) => s.map(String).sort().join(' '));
+    };
+    const shared = '120,120 120,20', one = rings(plot, { 甲: 'x', 乙: 'x' });
+    check(one.length && !one.includes(shared) && one.includes('20,120 20,20'), '同一种改法的两处相邻：只描外缘，共边不描');
+    check(rings(plot, { 甲: 'x', 乙: 'y' }).includes(shared), '两种改法的两处相邻：共边照描');
+    check(one.includes('150,50 180,50') && !one.some((s) => s.startsWith('40,40 ') || s.startsWith('60,60 ')) && rings(plot, { 丙: 'x' }).some((s) => s.startsWith('60,60 ')), '圈里大些的缺口描出来，碎孔不描；嵌着的小寨自己被圈，照描');
+    const before = traced;
+    rings(JSON.parse(J(plot)), { 甲: 'x' });
+    check(traced === before, '另抄的一份稿子，地界没动的不重描（描了 ' + (traced - before) + ' 圈）');
 
     // ———— 空白卷：绘地、分设、并入、撤除 ————
     const blank = { id: 'atlas-smoke', factions: [{ id: 'one', name: '南庭', color: '#983827' }] };

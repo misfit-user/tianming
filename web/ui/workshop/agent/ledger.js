@@ -3,7 +3,11 @@
 import { h, replaceChildren as put } from '../../core/dom.js';
 import * as agent from '../../adapter/workshop-agent.js';
 import { relocate } from '../model/align.js';
-import { planRevert, recount } from './commit.js';
+import { chaptersOf } from '../model/bundles.js';
+import { ring } from '../views/spot.js';
+import { groupsOf } from './mapwork.js';
+import { planRevert, reopen } from './commit.js';
+import { landedMarks } from './onmap.js';
 import { drawChapters } from './items.js';
 import { linkBtn } from './values.js';
 import { whoLine, againTip } from './landed.js';
@@ -22,7 +26,8 @@ export function createStrokes(o) {
   let writing = Promise.resolve();
   const write = (job, bad) => { writing = writing.then(job).catch((err) => console.warn('[workshop] 改动账' + bad, err)); };
   const rows = async () => { await writing; return (await agent.ledger.list(o.fileKey(), o.label())).mine || []; };
-  const flag = (s, undone) => { s.undone = undone; write(() => s.id && agent.ledger.update(s.id, { undone }), '没改上'); };
+  let turns = 0;             // 账上撤过、落回过几回
+  const flag = (s, undone) => { turns++; s.undone = undone; write(() => s.id && agent.ledger.update(s.id, { undone }), '没改上'); };
   // 眼下一步就落得回的：刚用 Ctrl+Z 撤的（重做就是），或刚照账撤的（撤销那一回撤回就是）→ { n（落回几笔）, run } | null
   function againOf(s) {
     const { done, undone } = o.doc().history(), top = done[done.length - 1];
@@ -40,6 +45,18 @@ export function createStrokes(o) {
     o.onchange();
     return s.card;
   }
+  // 落过的一笔，落下前后的两份稿：从现稿退出来。其间账上有撤、有落回，先前摊开的就不作数了（回 null）
+  function facesOf(row, all) {
+    const since = turns;
+    let rev = -1, got = null;
+    return () => {
+      const doc = o.doc();
+      if (turns !== since) return null;
+      if (doc.revision !== rev) { const work = reopen(doc.scenario, all, row); rev = doc.revision; got = [work.base, work.draft]; }
+      return got;
+    };
+  }
+  async function facesAt(entry) { const all = await rows(), s = lands.get(entry), row = s && s.id && all.find((e) => e.id === s.id); return row ? { undone: row.undone, faces: facesOf(row, all) } : null; }
   // 撤回一笔：还是最后一笔的，直接退（同 Ctrl+Z）；后面又动过别的，照账上记的反着并
   async function back(entry) {
     const doc = o.doc(), s = lands.get(entry), { done } = doc.history();
@@ -81,7 +98,7 @@ export function createStrokes(o) {
   }
   // 账上撤一笔：这一回里落的，与短笺上那枚「撤回」是同一个动作
   function withdraw(row, all) { for (const [entry, s] of lands) if (s.id === row.id) return back(entry); return revert(row, all); }
-  return { rows, land, withdraw, follow, againOf: (id) => againOf(live(id) || { id }), reset() { lands = new Map(); backs = new Map(); } };
+  return { rows, land, withdraw, follow, facesOf, facesAt, againOf: (id) => againOf(live(id) || { id }), reset() { lands = new Map(); backs = new Map(); } };
 }
 
 // ---------- 那一栏 ----------
@@ -95,7 +112,7 @@ const gistOf = (e) => {
   const c = e.counts || {}, total = e.total || (e.diffs || []).length, maps = e.maps || 0, chg = total - (c.add || 0) - (c.rm || 0) - maps;
   return [c.add && '新增 ' + c.add + ' 条', c.rm && '删去 ' + c.rm + ' 条', chg > 0 && '改 ' + chg + ' 处', maps && '舆图 ' + maps + ' 笔'].filter(Boolean);
 };
-// o：{ strokes, doc(), go(segs), busy()（国师忙着就说一声，回真）, status(话, 声气), onshow(开着没有) } → { el, toggle(), close() → 原先开着没有, refresh() }
+// o：{ strokes, doc(), go(segs), map（外壳的 api.map：舆图上圈出来看；可缺）, busy()（国师忙着就说一声，回真）, status(话, 声气), onshow(开着没有) } → { el, toggle(), close() → 原先开着没有, refresh() }
 export function createLedger(o) {
   const list = h('div.ag-lgs'), sum = h('small');
   const el = h('section.ag-lg', { hidden: true, tabindex: '-1', 'aria-label': '改动账' },
@@ -111,8 +128,13 @@ export function createLedger(o) {
     const box = h('div.ag-folio.plain');
     const draw = () => {
       if (box.childElementCount) return;
-      try { box.append(...drawChapters(recount(o.doc().scenario, all, e), { look: (pos) => { const run = goer(pos); return run ? linkBtn('看', '在主案上翻到这一处', run, '.ag-see') : null; } }).els); }
-      catch (err) { box.append(h('p.ag-dim', '这一笔摊不开：' + msg(err))); }
+      try {
+        const work = reopen(o.doc().scenario, all, e), id = 'ledger:' + e.id;
+        const marks = o.map ? landedMarks({ id, work, undone: e.undone, faces: o.strokes.facesOf(e, all), find: (key) => ring(drawn.find(key)) }) : null;
+        const drawn = drawChapters(chaptersOf(groupsOf(work)), { look: (pos) => { const run = goer(pos); return run ? linkBtn('看', '在主案上翻到这一处', run, '.ag-see') : null; },
+          circle: (rows) => (marks ? linkBtn('看', '在舆图上圈出来看', () => o.map.show(marks, rows.map((r) => r.idx)), '.ag-see') : null), point: (rows) => o.map?.point(id, rows.map((r) => r.idx)) });
+        box.append(...drawn.els);
+      } catch (err) { box.append(h('p.ag-dim', '这一笔摊不开：' + msg(err))); }
     };
     const d = h('details.ag-past', { open: opened.has(e.id), ontoggle: () => { if (d.open) { opened.add(e.id); draw(); } else opened.delete(e.id); } }, h('summary', '改了什么'), box);
     if (d.open) draw();

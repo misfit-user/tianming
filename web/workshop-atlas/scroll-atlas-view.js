@@ -117,11 +117,12 @@
     if(!n||n>1200000) return null;
     const slots=new Uint32Array(2**Math.ceil(Math.log2(n*1.6+4))),mask=slots.length-1;
     const xy=new Int32Array(n*4),lhs=new Int32Array(n),rhs=new Int32Array(n);
-    const edges=new Int32Array(n);
+    const edges=new Int32Array(n),crumbs=new Uint8Array(n);
     let count=0,edge=0;rhs.fill(-1);
     for(const it of shapes) for(const poly of it.polys) for(const ring of poly) {
       if(!Array.isArray(ring)||!ring.every(S.valid)) continue;
-      const m=S.size(ring);
+      // 官方图上的州县里嵌着不少碎孔、碎块：记下是哪一边的碎屑（1 左、2 右），圈出来看时不描（ringOf）
+      const m=S.size(ring),crumb=(it.polys.length>1||poly.length>1)&&Math.abs(S.area(ring))<.02*it.main;
       for(let j=0;j<m;j++) {
         const a=ring[j],b=ring[(j+1)%m],ref=edge++;
         let x=Math.round(a[0]*10000),y=Math.round(a[1]*10000),u=Math.round(b[0]*10000),v=Math.round(b[1]*10000);
@@ -133,14 +134,14 @@
           if(k<0) {
             const off=count*4;
             xy[off]=x;xy[off+1]=y;xy[off+2]=u;xy[off+3]=v;
-            lhs[count]=it.cell.i;slots[h]=++count;edges[ref]=count;break;
+            lhs[count]=it.cell.i;if(crumb)crumbs[count]=1;slots[h]=++count;edges[ref]=count;break;
           }
           const off=k*4;
-          if(x===xy[off]&&y===xy[off+1]&&u===xy[off+2]&&v===xy[off+3]) {rhs[k]=it.cell.i;edges[ref]=-k-1;break;}
+          if(x===xy[off]&&y===xy[off+1]&&u===xy[off+2]&&v===xy[off+3]) {rhs[k]=it.cell.i;if(crumb)crumbs[k]=2;edges[ref]=-k-1;break;}
         }
       }
     }
-    return {xy,lhs,rhs,count,edges};
+    return {xy,lhs,rhs,count,edges,crumbs};
   }
   const edgePaths=()=>({coast:new Path2D(),realm:new Path2D(),circuit:new Path2D()});
   const edgeKinds=['','coast','realm','circuit'];
@@ -161,6 +162,18 @@
     }
     paths.local={xy,kind,next,head,key:'',paths:null};
     return paths;
+  }
+  // 圈出几处：groups 记第几处属哪一批（同一种改法是一批）。同批相邻的只描外缘，里头的共边不描；两批相邻的，共边照描。
+  // 圈内的碎孔、边上的碎块不描，免得像溅了墨；嵌在别处里的一小块自己被圈着的，照描
+  function ringOf(topology,byIndex,groups){
+    const p=new Path2D();
+    if(!topology){for(const i of groups.keys()){const it=byIndex.get(i);if(it)p.addPath(it.path);}return p;}
+    const {xy,lhs,rhs,count,crumbs}=topology;
+    for(let i=0;i<count;i++){
+      const a=groups.get(lhs[i]),b=groups.get(rhs[i]);
+      if(a!==b&&!(crumbs[i]===1&&b===undefined)&&!(crumbs[i]===2&&a===undefined))appendEdge(p,xy,i);
+    }
+    return p;
   }
   function visibleBorders(lines,items,extent,scale){
     const table=lines.local;
@@ -264,13 +277,16 @@
   // undo history cannot retain a full mesh for every revision. No canvas/DOM cached.
   const cache=new WeakMap();
   let lastMesh=new WeakMap();
+  // 另抄的一份稿子（国师的草稿）里地界没动的，认作原来那几块：不重描、不重搭界线
+  const sameShape=(a,b)=>a===b||Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((v,i)=>sameShape(v,b[i]));
   function create(canvas,api) {
     const g=canvas.getContext('2d',{alpha:true}),coords=new Map();
     const activeTouches=new Map(),titles=TM.ScrollAtlasTitles?.create(canvas,schedule);
     let index,network=null,water=null,scene={},items=[],byIndex=new Map(),topology,lines,oldGeometry=[],oldSlots=[],frame=0,flight=0,lastHit=-1;
     let width=0,height=0,dpr=1,scale=1,base=1,scopeFit=1,tx=0,ty=0,auto=true,gesture=null,hover=null,firstFit=true;
-    let veil=0,framed=null,plate=null; // 图右被签盖着几个像素；镜头眼下框着哪几块（没指名的照选区）；底图在图上的四至
+    let veil=0,framed=null,breath=0,plate=null; // 图右被签盖着几个像素；镜头眼下框着哪几块（没指名的照选区），四边留多宽；底图在图上的四至
     let chosen=null,target=null,nodes=[],visibleNodes=[],drag=false,disposed=false,focusCells=[],worldBounds;
+    let rings=null; // 圈着的几处的外缘（scene.marks）
     let artwork=null,shade=null,memo={realm:new Map(),circuit:new Map()},lastDye='',lastMap=null,artWatched=false,layered=false;
     const cloth=TM.ScrollAtlasRelief;
     const toMap=(x,y)=>[(x-tx)/scale,(y-ty)/scale];
@@ -283,6 +299,11 @@
       let b=blank();
       for(const c of cells) {const it=byIndex.get(c.i);if(it) b=unite(b,it.box);}
       return b.every(Number.isFinite)?b:[0,0,Number(index.map.width)||1200,Number(index.map.height)||720];
+    }
+    // 这几块寻常多大（方块边长的中数）
+    function usual(cells) {
+      const sizes=cells.map(c=>Math.sqrt(byIndex.get(c.i)?.area||0)).filter(Boolean).sort((a,b)=>a-b);
+      return sizes[sizes.length>>1]||0;
     }
     function viewport() {
       return [toMap(0,0),toMap(width,height)].flat();
@@ -332,6 +353,7 @@
       if(!width || !height || !index) return;
       const world=scene.drawing?plotArea():worldBounds,whole=!!scene.drawing||!cells.length||cells===index.cells;
       const b=whole?world:bounds(cells),center=mid(b),pad=width<=540?18:42,free=room();
+      if(!whole&&cells===framed&&breath){const m=Math.max(breath,.16*Math.max(b[2]-b[0],b[3]-b[1]));b[0]-=m;b[1]-=m;b[2]+=m;b[3]+=m;}
       const extra=scene.selected&&!scene.boundary&&!scene.drawing ? .75:margin,sheet=whole&&!scene.drawing?plate:null,edge=sheet?18:pad;
       const within=(box,w,h)=>Math.min(Math.max(40,w)/Math.max(.01,box[2]-box[0]),Math.max(40,h)/Math.max(.01,box[3]-box[1]));
       base=within(world,width-pad*2,height-pad*2);
@@ -359,33 +381,14 @@
       if(auto||firstFit) fit(false);else {tx=room()/2-center[0]*scale;ty=b/2-center[1]*scale;limit();schedule();}
     }
     function readCamera() {
-      return width&&height&&!auto ? {center:toMap(room()/2,height/2),scale} : null;
+      return width&&height&&!auto ? {center:toMap(room()/2,height/2),scale,fit:scopeFit} : null;
     }
+    // 滑回记下的那一处镜头（readCamera 记的）
     function restoreCamera(camera) {
       if(!camera||!width||!height||!Number.isFinite(camera.scale)||!camera.center?.every(Number.isFinite))return;
-      scale=clamp(camera.scale,minZoom(),maxZoom());auto=false;
-      tx=room()/2-camera.center[0]*scale;ty=height/2-camera.center[1]*scale;limit();schedule();
-    }
-    // A review mark belongs only to the view, never to scene.selected or
-    // scene.multi (both determine which map operations may run).
-    let reviewMark=null,reviewOrigin=null;
-    function reviewAt(cell) {
-      if(!cell){
-        if(!reviewMark)return false;
-        reviewMark=null;
-        const previous=reviewOrigin;reviewOrigin=null;
-        if(previous?.camera){scopeFit=previous.scopeFit;restoreCamera(previous.camera);}else fit();
-        delete canvas.dataset.reviewCell;
-        schedule();return false;
-      }
-      const item=byIndex.get(cell.i);
-      if(!item||item.cell!==cell)return false;
-      if(!reviewMark)reviewOrigin={camera:readCamera(),scopeFit};
-      stopFlight();reviewMark=item;
-      canvas.dataset.reviewCell=cell.id;
-      fit(false,[cell],.72);
-      auto=false;
-      schedule();return true;
+      const s=clamp(camera.scale,minZoom(),maxZoom());
+      scopeFit=camera.fit||scopeFit;auto=false;framed=null;
+      glide(limited(s,room()/2-camera.center[0]*s,height/2-camera.center[1]*s));
     }
     function notifyPoint() { api.point?.(chosen,target); }
     function clearPoint() {chosen=null;target=null;drag=false;notifyPoint();schedule();}
@@ -473,13 +476,16 @@
       g.restore();
     }
     function build(idx) {
+      const before=new Map(items.map(it=>[it.cell.id,it.key]));
       index=idx;network=null;water=mapWater(idx.map);items=[];byIndex=new Map();const references=[];
       g.setTransform(1,0,0,1,0,0);
       for(const cell of idx.cells) {
         const r=cell.r,key=r.geometry?.coordinates||r.points||r.polygon||r;
         let pack=cache.get(key);
+        const polys=pack?null:S.polygons(r),old=pack?null:cache.get(before.get(cell.id)||before);
+        if(old&&sameShape(polys,old.polys)) {pack=old;cache.set(key,pack);}
         if(!pack) {
-          const polys=S.polygons(r),box=S.bbox(polys);
+          const box=S.bbox(polys);
           if(!box.every(Number.isFinite)) continue;
           const path=outline(polys);
           const home=[r.referenceSeat,r.center,r.operationalPoint,r.centroid].map(anchor).filter(S.valid).find(p=>inside(box,...p))||mid(box);
@@ -491,12 +497,12 @@
               if(d<best&&g.isPointInPath(path,...p,'evenodd')) {center=p;best=d;}
             }
           }
-          let area=0;
-          for(const poly of polys) if(poly[0]?.every(S.valid)) area+=Math.abs(S.area(poly[0]));
-          pack={polys,path,box,center,area};cache.set(key,pack);
+          let area=0,main=0;
+          for(const poly of polys) if(poly[0]?.every(S.valid)) {const a=Math.abs(S.area(poly[0]));area+=a;main=Math.max(main,a);}
+          pack={key,polys,path,box,center,area,main};cache.set(key,pack);
         }
         const it={...pack,cell};
-        items.push(it);byIndex.set(cell.i,it);references.push(key);
+        items.push(it);byIndex.set(cell.i,it);references.push(it.key);
       }
       const saved=lastMesh.get(idx.map);
       // Compare immutable geometry, slot, owner and circuit IDs separately. A
@@ -557,6 +563,18 @@
         }
         if(scene.layer==='roads'&&!scene.roads){it.fallback=mix(owned,softPaper,it.active?.68:.87);it.weighted=it.active?.13:.08;}
         if(selected)it.weighted=.35;
+        // 圈着几处看：那几处着本色、写地名，其余退淡
+        if(scene.marks){
+          const on=scene.marks.lit.has(c.i),tone=scene.layer==='terrain'?physicalStyle?.[0]||'#bfb49a':royal;
+          it.active=on;
+          it.ink=mix(tone,softPaper,on?.04:.5);it.fallback=mix(tone,softPaper,on?.06:.7);
+          it.weighted=scene.layer==='roads'?.1:on?.74:c.owner==='unowned'?.12:.3;
+        }
+      }
+      rings=null;
+      if(scene.marks){
+        const {on,off,at}=scene.marks,ring=groups=>ringOf(topology,byIndex,groups);
+        rings={on:ring(on),off:ring(off),at:ring(new Map([...at].map(i=>[i,1]))),faint:[...at].every(i=>off.has(i))};
       }
       resize();
       if(refit||firstFit){framed=null;fit();}else schedule();
@@ -611,6 +629,11 @@
           g.font='bold '+(radius<9?10:12)+'px Georgia,serif';g.fillStyle='#fff7dc';g.fillText(String(pick),px,py+.5);
           coords.set(group.group,{rect,cell:group.items[0].cell});
         }
+      }
+      // 圈着的路上不压字：两头的名字让到旁边写
+      for(const [p,q] of (scene.marks?.lines||[]).map(endsOf).filter(Boolean)){
+        const n=Math.ceil(Math.hypot(q[0]-p[0],q[1]-p[1])/8)||1;
+        for(let i=0;i<=n;i++){const x=p[0]+(q[0]-p[0])*i/n,y=p[1]+(q[1]-p[1])*i/n;occupied.push([x-5,y-5,x+5,y+5]);}
       }
       if(!scene.drawing)titles?.draw(g,visible,scene,{width,height,scale,scopeFit,toScreen},occupied);
       if(!scene.boundary&&!scene.drawing&&scene.layer!=='roads'&&water){
@@ -720,6 +743,25 @@
       g.setLineDash([]);stroke(network.post,'#fff0ce',4);stroke(network.post,'#a52d1a',2.4);
       g.restore();
     }
+    // 圈着的一段路，两头在画上哪儿
+    function endsOf([a,b]) {const from=byIndex.get(a),to=byIndex.get(b);return from&&to?[toScreen(from.center),toScreen(to.center)]:null;}
+    // 朱笔圈出的几处；不取的是一圈淡墨。改的是路，就把那一段描出来，两头点上
+    function drawMarks() {
+      if(!rings)return;
+      stroke(rings.off,'#fff3cfb0',3.4);stroke(rings.off,'#5a4a3cb8',1.3);
+      stroke(rings.on,'#fff3cf',5.4);stroke(rings.on,'#a3281b',2.7);
+      stroke(rings.at,'#fff3cf',rings.faint?5.4:7);stroke(rings.at,rings.faint?'#5a4a3c':'#a3281b',rings.faint?2.4:4);
+      if(!scene.marks.lines.length)return;
+      g.save();g.setTransform(dpr,0,0,dpr,0,0);
+      for(const line of scene.marks.lines){
+        const ends=endsOf(line),on=line[2],color=on?'#a3281b':'#5a4a3c';
+        if(!ends)continue;
+        g.beginPath();g.moveTo(...ends[0]);g.lineTo(...ends[1]);
+        g.strokeStyle='#fff3cf';g.lineWidth=6.5;g.stroke();g.strokeStyle=color;g.lineWidth=on?3.2:1.6;g.stroke();
+        for(const p of ends){g.beginPath();g.arc(p[0],p[1],on?5:3.5,0,Math.PI*2);g.fillStyle=color;g.fill();g.strokeStyle='#fff3cf';g.lineWidth=2;g.stroke();}
+      }
+      g.restore();
+    }
     function drawRoutes(selected) {
       if(!selected||!scene.roads?.length)return;
       const from=toScreen(selected.center);
@@ -792,11 +834,12 @@
       }
       for(const it of visible) {
         const c=it.cell;
-        if((scene.level===0&&hover?.owner===c.owner)||(scene.level===1&&hover?.slice===c.slice)||(scene.level===2&&hover===c)) {
+        if(scene.marks?hover===c&&it.active:(scene.level===0&&hover?.owner===c.owner)||(scene.level===1&&hover?.slice===c.slice)||(scene.level===2&&hover===c)) {
           g.fillStyle='#fff0d36e';g.fill(trace(it),'evenodd');
         }
       }
       const selected=scene.selected&&byIndex.get(scene.selected.i);
+      if(scene.marks)for(const i of scene.marks.hot){const it=byIndex.get(i);if(it){g.fillStyle='#fff0d36e';g.fill(trace(it),'evenodd');}}
       if(scene.litTerrain)for(const it of visible)if(it.active)stroke(trace(it),'#844e3edc',1.2);
       if(scene.multi?.size)for(const it of visible)if(scene.multi.has(it.cell.id)){
         const p=trace(it);
@@ -805,10 +848,7 @@
       }
       drawNetwork();engraveSelected(selected);
       if(selected) {stroke(selected.path,'#fff1c0',5);stroke(selected.path,'#8c2815',2.6);}
-      if(reviewMark){
-        stroke(reviewMark.path,'#fff3cf',6);
-        stroke(reviewMark.path,'#9a641c',3);
-      }
+      drawMarks();
       drawRoutes(selected);drawNames(visible);drawHandles();drawWorkingShape();
       g.setTransform(1,0,0,1,0,0);
       api.zoomed?.(scale/base,auto,!!flight);
@@ -849,7 +889,7 @@
       if(!activeTouches.has(e.pointerId)) {
         if(e.pointerType!=='mouse'||activeTouches.size) return;
         const c=scene.drawing?null:hit(...p);
-        canvas.style.cursor=scene.boundary||scene.drawing?'crosshair':c?'pointer':'grab';
+        canvas.style.cursor=scene.boundary||scene.drawing?'crosshair':c&&(!scene.marks||byIndex.get(c.i)?.active)?'pointer':'grab';
         if(hover!==c) {hover=c;schedule();}
         api.hover?.(scene.boundary?null:c,p);return;
       }
@@ -889,14 +929,16 @@
     on('wheel',e=>{if(api.disabled()) return;e.preventDefault();zoom(Math.exp(-clamp(e.deltaY,-180,180)*.0025),...local(e));},{passive:false});
     const resizeObserver=new ResizeObserver(resize);resizeObserver.observe(canvas);
     return {
-      set,zoom,flyTier,fit:cells=>{framed=cells?.length?cells:null;fit();},reveal,reviewAt,clearPoint,nudge,repaint:schedule,readCamera,restoreCamera,
+      set,zoom,flyTier,reveal,
+      // around：旁边是哪几处，照它们寻常的大小留边。不把四邻整个框进来：巴掌大的关城挨着大片草原，那样要看的就成了一个点
+      fit:(cells,around)=>{framed=cells?.length?cells:null;breath=framed&&around?.length?usual([...cells,...around]):0;fit();},clearPoint,nudge,repaint:schedule,readCamera,restoreCamera,
       cover:px=>{const n=Math.max(0,Math.round(px)||0);if(n===veil)return;veil=n;if(auto&&!firstFit)fit();},
       light:cell=>{if(hover!==cell){hover=cell||null;schedule();}},
       realmPaint:(color,key)=>shade?.realms.get(key)||ownershipKey(color,key),circuitPaint:key=>shade?.circuits.get(key)||'',
       selection:()=>({from:chosen,to:target,step:1/scale}),hasShape:c=>byIndex.has(c.i),
       pan:(x,y)=>{stopFlight();auto=false;tx+=x;ty+=y;limit();schedule();},
       dispose:()=>{disposed=true;stopFlight();titles?.dispose();events.abort();resizeObserver.disconnect();cancelAnimationFrame(frame);
-        reviewMark=reviewOrigin=null;activeTouches.clear();coords.clear();items=[];byIndex.clear();oldGeometry=[];oldSlots=[];focusCells=[];worldBounds=null;nodes=[];visibleNodes=[];
+        rings=null;activeTouches.clear();coords.clear();items=[];byIndex.clear();oldGeometry=[];oldSlots=[];focusCells=[];worldBounds=null;nodes=[];visibleNodes=[];
         index=scene=topology=lines=chosen=target=hover=gesture=lastMap=artwork=shade=null;memo.realm.clear();memo.circuit.clear();
         canvas.width=1;canvas.height=1;}
     };

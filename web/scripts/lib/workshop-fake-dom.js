@@ -197,4 +197,32 @@ function copyModules(dir, entries) {
   return (rel) => import(pathToFileURL(path.join(dir, rel)).href);
 }
 
-module.exports = { installFakeDom, installFakeIdb, importClosure, copyModules };
+// 暗房（adapter/workshop-pictures.js）要用的三样，假文档里没有：图（照 sizes 报大小；本文里写着「宽x高」的照那个；别的打不开）、
+// 画布（drawn 记下画了什么；webp 关上就洗不出 WebP）、别处的文件（shelf：网址 → 回话）
+function installDarkroom() {
+  const sizes = new Map(), shelf = new Map(), drawn = [], room = { sizes, shelf, drawn, webp: true };
+  const told = (u) => { const m = /^data:image\/[^,]+;base64,(.*)$/s.exec(u), wh = m && /(\d+)x(\d+)/.exec(Buffer.from(m[1], 'base64').toString('latin1')); return wh ? [Number(wh[1]), Number(wh[2])] : null; };
+  let seq = 0;
+  URL.createObjectURL = (b) => { const u = 'blob:' + (++seq); if (b.size0) sizes.set(u, b.size0); return u; };
+  URL.revokeObjectURL = (u) => sizes.delete(u);
+  globalThis.Image = class {
+    set src(u) { const s = sizes.get(u) || told(u); setTimeout(() => { if (!s) return this.onerror(); [this.naturalWidth, this.naturalHeight] = s; this.onload(); }); }
+  };
+  const make = document.createElement;
+  document.createElement = (t) => {
+    const el = make(t);
+    if (t !== 'canvas') return el;
+    const log = [];
+    drawn.push(log);
+    el.getContext = () => ({ drawImage: (_i, x, y, w, h) => log.push(['图', w, h]), fillRect() { log.push([this.globalCompositeOperation, this.fillStyle]); } });
+    el.toBlob = (done, type, quality) => { const got = type === 'image/webp' && !room.webp ? 'image/png' : type; log.push([type, quality]); done(new Blob([got + ' ' + el.width + 'x' + el.height + ' ' + drawn.length + ' ' + '像'.repeat(900)], { type: got })); };
+    return el;
+  };
+  const ask = globalThis.fetch;
+  globalThis.fetch = async (url, init) => { const f = shelf.get(String(url)); return f === undefined ? ask(url, init) : f(); };
+  return room;
+}
+// 一份图文件：报得出大小（0 就是打不开的）
+const pictureFile = (w, h, type = 'image/png') => Object.assign(new Blob([w + 'x' + h], { type }), w ? { size0: [w, h] } : null);
+
+module.exports = { installFakeDom, installFakeIdb, installDarkroom, pictureFile, importClosure, copyModules };

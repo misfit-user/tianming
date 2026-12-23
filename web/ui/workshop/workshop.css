@@ -38,7 +38,7 @@
 }
 .ws.on { opacity: 1; }
 .ws button { font-family: inherit; }
-.ws [hidden] { display: none !important; }
+.ws [hidden], .ws-juan [hidden] { display: none !important; }
 .ws :focus-visible, .ws-juan :focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 1px; }   /* 展卷挂在工作台外头，也照这个来 */
 .ws-main :focus-visible, .ws-juan :focus-visible { outline-color: var(--verm); }
 .ws-juan { outline: 0; }
@@ -453,6 +453,13 @@
 .ws-tu::before { top: -.3125rem; }
 .ws-tu::after { bottom: -.375rem; height: max(.25rem, 4px); }
 .ws-tu > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 12%; }
+/* 正画着的：一张白宣，几点墨慢慢洇开 */
+.ws-tu.wet { background: #eee4cb; }
+.ws-tu.wet > b { position: absolute; width: 62%; aspect-ratio: 1; left: 12%; top: 14%; animation: ws-yun 4.2s var(--ease-out) infinite;
+  background: radial-gradient(closest-side at 44% 46%, rgba(42, 29, 20, .6), rgba(42, 29, 20, .26) 52%, transparent), radial-gradient(closest-side at 62% 60%, rgba(42, 29, 20, .3), rgba(42, 29, 20, .12) 60%, transparent); }
+.ws-tu.wet > b:nth-child(2) { width: 42%; left: 50%; top: 44%; animation-delay: -1.4s; }
+.ws-tu.wet > b:nth-child(3) { width: 30%; left: 16%; top: 62%; animation-delay: -2.8s; }
+@keyframes ws-yun { 0% { scale: .12; opacity: 0; } 18% { opacity: .9; } 70% { scale: 1; opacity: .6; } 100% { scale: 1.06; opacity: 0; } }
 button.ws-tu { cursor: zoom-in; transition: translate var(--t-2) var(--ease-out); }
 button.ws-tu:hover { translate: 0 -.125rem; }
 .ws-tu-f > .ws-tu { --w: 2.625rem; margin: .125rem .25rem .1875rem; }

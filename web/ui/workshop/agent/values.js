@@ -6,7 +6,7 @@ import { digestOf, fieldsOf, inWords } from '../model/digest.js';
 import { isShort, deltaOf } from '../model/bundles.js';
 import { isColor, hexOf, pigmentName } from '../model/pigments.js';
 import { isPicture, pictureWords } from '../model/pictures.js';
-import { picture, showPictures, ownerOf } from '../views/picture.js';
+import { picture, showPictures, atPlace, ownerOf } from '../views/picture.js';
 
 const LONG = 28;       // 过了这么长的文字，才逐字对照
 const NEW = 110;       // 新写的先摆这么多字
@@ -32,7 +32,7 @@ export const signed = (n) => (n > 0 ? '+' : '−') + Math.abs(n);
 // 图换图：改前的一小幅、改后的一小幅，点哪一幅都展开了对着看。over：改前的就在上头，不另摆
 function picturePair(before, after, { sc, segs }, over) {
   const list = [before && { src: before, label: '改前' }, after && { src: after, label: '改后' }].filter(Boolean), name = ownerOf(sc, segs);
-  const leaf = (src) => picture(src, { name, tip: before && after ? '看大图，改前改后对着看' : '看大图', open: () => showPictures(list, sc, segs) });
+  const leaf = (src) => picture(src, { name, tip: before && after ? '看大图，改前改后对着看' : '看大图', open: () => showPictures(list, atPlace(sc, segs)) });
   return h('span.ag-rv.tu', before && !over ? h('s', leaf(before)) : null, h('ins', after ? leaf(after) : '去掉'));
 }
 
@@ -60,7 +60,7 @@ function textPair(before, after, folds, over) {
 }
 
 // 一条里头的那张图：item 是那一条（稿上可能还没有它）
-const pictureOf = (src, sc, segs, item) => picture(src, { name: String(item.name || item.title || ''), open: () => showPictures([{ src }], sc, segs) });
+const pictureOf = (src, sc, segs, item) => picture(src, { name: String(item.name || item.title || ''), open: () => showPictures([{ src }], atPlace(sc, segs)) });
 // 各项摊开：照案头的分组，一项一行。sc、segs、kind：在哪一份稿子的哪儿、哪一类（称呼照那里）
 export function fieldList(sc, segs, item, kind) {
   const f = fieldsOf(sc, segs, item, kind);

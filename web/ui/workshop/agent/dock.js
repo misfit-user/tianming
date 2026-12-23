@@ -48,6 +48,7 @@ import { upright } from '../views/upright.js';
 import { ring, dry } from '../views/spot.js';
 import { typeIn } from '../views/scratch.js';
 import { modelState, connectPane } from './connect.js';
+import { painterPane } from './painter.js';
 
 const MODE_KEY = 'tm_ws_agent_mode';
 const DESTRUCTIVE_KEY = 'tm_ws_agent_destructive';
@@ -473,7 +474,7 @@ export async function createDock(shellApi) {
     return [rows('办差'), h('header', h('b', '只读，不动稿子'), h('small', '笺上的字作问题或侧重')), rows('只读'), h('header', h('b', '资料')), rows('席上')];
   }
   const ctxPane = () => contextPane(st, { done: () => openPop('ctx'), status: setStatus, thread: () => { closePop(); newThread(); } });
-  // 模型：接的是哪个、换一个、试一下（agent/connect.js）
+  // 模型：对话的（agent/connect.js）、画图的（agent/painter.js），接的是哪个、换一个、试一下
   function modelPane() {
     const pane = connectPane({ leave: () => closePop(), say: setStatus, saved: (s) => {
       paintModel();
@@ -481,7 +482,7 @@ export async function createDock(shellApi) {
       setStatus('接上了：' + (s.model || '模型') + (input.value.trim() ? '。再按「呈」就交出去' : ''));
       input.focus();
     } });
-    return [h('header', h('b', pane.title), pane.note ? h('small', clip(pane.note, 30)) : null), ...pane.nodes];
+    return [h('header', h('b', pane.title), pane.note ? h('small', clip(pane.note, 30)) : null), ...pane.nodes, ...painterPane().nodes];
   }
   // ---------- 卷与对话流 ----------
   function attachLog() {

@@ -32,9 +32,14 @@ export function picture(src, { name = '', cls = '', tip = '看大图', open = nu
   return open ? h('button.ws-tu' + cls, { type: 'button', title: tip, 'aria-label': tip + (name ? '：' + name : ''), onclick: (e) => { e.preventDefault(); e.stopPropagation(); open(); } }, face) : h('i.ws-tu' + cls, face);
 }
 
-// 看大的：一幅，或改前改后并着看，整幅都露出来。sc、segs：是哪一处的图
-export function showPictures(list, sc, segs) {
-  const framed = isPortrait(segs), told = h('small.ws-hint', { hidden: true }, '朱框里是游戏里露出来的一块。');
+// 正画着的一幅：空着的纸上，墨一点点洇开
+export const wetPicture = (cls = '') => h('i.ws-tu.wet' + cls, { role: 'img', 'aria-label': '正画着' }, h('b'), h('b'), h('b'));
+
+// 稿子里某一处的图，看大的时候怎么题：在谁名下、是哪一格；立绘的画出游戏里露出来的那一块
+export const atPlace = (sc, segs) => ({ title: ownerOf(sc, segs), note: labelAt(sc, segs) || format(segs), framed: isPortrait(segs) });
+// 看大的：一幅，或改前改后并着看，整幅都露出来。where：{ title, note, framed }
+export function showPictures(list, { title = '', note = '', framed = false } = {}) {
+  const told = h('small.ws-hint', { hidden: true }, '朱框里是游戏里露出来的一块。');
   const leaf = ({ src, label }) => {
     const img = h('img', { alt: label || '', decoding: 'async' }), box = h('div', img), size = h('small');
     img.addEventListener('load', () => {
@@ -46,7 +51,7 @@ export function showPictures(list, sc, segs) {
     img.src = portrait(src);
     return h('figure', box, h('figcaption', label ? h('b', label) : null, size));
   };
-  return unroll({ title: ownerOf(sc, segs) || '看图', note: labelAt(sc, segs) || format(segs), content: h('div.ws-tus', h('div', list.map(leaf)), told), width: list.length > 1 ? '56rem' : '34rem' });
+  return unroll({ title: title || '看图', note, content: h('div.ws-tus', h('div', list.map(leaf)), told), width: list.length > 1 ? '56rem' : '34rem' });
 }
 
 // 拣一张图放进 segs 那一处：先缩好再写；不成说明缘由，稿子不动
@@ -86,7 +91,7 @@ export function pictureSlip(ctx, face, segs) {
     }
     function show() {
       const v = now(), sc = doc.scenario, has = !!v, said = pictureNote(v), name = ownerOf(sc, segs), hand = acts.contains(document.activeElement);
-      put(left, picture(v, { name, cls: '.da', open: has ? () => { close(true); showPictures([{ src: v }], sc, segs); } : null, onbad: () => { note.textContent = said.text + '。没取到，路径写对了么'; } }));
+      put(left, picture(v, { name, cls: '.da', open: has ? () => { close(true); showPictures([{ src: v }], atPlace(sc, segs)); } : null, onbad: () => { note.textContent = said.text + '。没取到，路径写对了么'; } }));
       note.textContent = said.text + (said.heavy ? '，偏大；拣原图重放一次会缩好' : '');
       at.value = said.kind === 'own' ? '' : v;
       at.placeholder = said.kind === 'own' ? '图存在稿子里；也可改写成网址' : '或写网址、站内路径';

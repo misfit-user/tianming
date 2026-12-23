@@ -6895,6 +6895,11 @@
       "size": 20736
     },
     {
+      "path": "ui/adapter/workshop-painter.js",
+      "sha256": "a06c10081169c869c7eae4c3e6dfeb6be83ae421345fd335d6ac5af85418f1e6",
+      "size": 20022
+    },
+    {
       "path": "ui/adapter/workshop-pictures.js",
       "sha256": "58b093a62043708028abb4719afbe63a2c2b8cf611f9cb3acd20dbb3382184e0",
       "size": 3021
@@ -7706,13 +7711,13 @@
     },
     {
       "path": "ui/workshop/agent/dock.css",
-      "sha256": "fd6de34c51eaf4347c008e09d2256b6e1c8aea622c0e479c8eb430d90a89aa7a",
-      "size": 73295
+      "sha256": "4a0301bec92c63b7b5012dadd68ebc220f5d38dd668e3c94dbb44f5b247fe403",
+      "size": 74055
     },
     {
       "path": "ui/workshop/agent/dock.js",
-      "sha256": "c868ac90ba65dab8cf187190ebf5423ea072028f44db1a94418bfa93260a67b8",
-      "size": 93248
+      "sha256": "079c83bfff82f16ee0bbc8743de549de4179c46606b0a12cf67a41f446e8e022",
+      "size": 93362
     },
     {
       "path": "ui/workshop/agent/faults.js",
@@ -7765,6 +7770,11 @@
       "size": 8242
     },
     {
+      "path": "ui/workshop/agent/painter.js",
+      "sha256": "f2837f5aa0aa3d598f470607b8c45318c5c9f5f5285f4b47285f90bf98953df9",
+      "size": 6689
+    },
+    {
       "path": "ui/workshop/agent/results.js",
       "sha256": "63883e2ee6191632851257833b47e3f950a0c7b746c81e59897992e17e7865e6",
       "size": 12321
@@ -7796,8 +7806,8 @@
     },
     {
       "path": "ui/workshop/agent/values.js",
-      "sha256": "27109d5943ce1eeca6d6c0eba69f80c7121a08e4e342c43b99f5f6bdb7c4d9a9",
-      "size": 9432
+      "sha256": "110ba8098b25691322c62c573dfe819d42386be2cde3d82d77292a42f5389485",
+      "size": 9459
     },
     {
       "path": "ui/workshop/agent/writing.js",
@@ -8101,8 +8111,8 @@
     },
     {
       "path": "ui/workshop/views/picture.js",
-      "sha256": "3f6ab4372df1267f48ffc30374f6c02be2400fb25cf7528554103e7050f7ad3d",
-      "size": 7707
+      "sha256": "4809f1fb99b9f2f9059a981fdc62b54fc47993b09a90c9794c60d39d1b5c84a2",
+      "size": 8144
     },
     {
       "path": "ui/workshop/views/rail.js",
@@ -8161,8 +8171,8 @@
     },
     {
       "path": "ui/workshop/workshop.css",
-      "sha256": "e2b37c42e9be9b13fbe3765c0bc495f59d2b0c75eef7d5271bfbdaa3875b9eb5",
-      "size": 123279
+      "sha256": "0c93df004bba4fb496c63a49c6d378d53862f2dc05e9ed4c1446e56f64d53b63",
+      "size": 124069
     },
     {
       "path": "vendor/models/README.md",

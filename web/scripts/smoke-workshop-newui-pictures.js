@@ -8,7 +8,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { installFakeDom, installFakeIdb, copyModules } = require('./lib/workshop-fake-dom.js');
+const { installFakeDom, installFakeIdb, installDarkroom, pictureFile: file, copyModules } = require('./lib/workshop-fake-dom.js');
 const { installFakeModel, all, button, until, tick } = require('./lib/workshop-fake-model.js');
 
 let passed = 0;
@@ -28,36 +28,11 @@ const BOOK = () => ({
   factions: [{ id: 'f1', name: '朝廷', leader: '甲', images: ['像/旧旗.png'] }]
 });
 
-// 暗房要用的三样，假文档里没有：图（照 sizes 报大小，没登记的打不开）、画布（记下画了什么）、别处的文件（shelf）
-const sizes = new Map(), shelf = new Map(), drawn = [];
-let webp = true;
-function installDarkroom() {
-  let seq = 0;
-  URL.createObjectURL = (b) => { const u = 'blob:' + (++seq); if (b.size0) sizes.set(u, b.size0); return u; };
-  URL.revokeObjectURL = (u) => sizes.delete(u);
-  globalThis.Image = class {
-    set src(u) { const s = sizes.get(u); setTimeout(() => { if (!s) return this.onerror(); [this.naturalWidth, this.naturalHeight] = s; this.onload(); }); }
-  };
-  const make = document.createElement;
-  document.createElement = (t) => {
-    const el = make(t);
-    if (t !== 'canvas') return el;
-    const log = [];
-    drawn.push(log);
-    el.getContext = () => ({ drawImage: (_i, x, y, w, h) => log.push(['图', w, h]), fillRect() { log.push([this.globalCompositeOperation, this.fillStyle]); } });
-    el.toBlob = (done, type, quality) => { const got = type === 'image/webp' && !webp ? 'image/png' : type; log.push([type, quality]); done(new Blob([got + ' ' + el.width + 'x' + el.height + ' ' + drawn.length], { type: got })); };
-    return el;
-  };
-  const ask = globalThis.fetch;
-  globalThis.fetch = async (url, init) => { const f = shelf.get(String(url)); return f === undefined ? ask(url, init) : f(); };
-}
-const file = (w, h, type = 'image/png') => Object.assign(new Blob([w + 'x' + h], { type }), w ? { size0: [w, h] } : null);
-
 (async () => {
   installFakeDom();
   installFakeIdb();
   const model = installFakeModel();
-  installDarkroom();
+  const room = installDarkroom(), { shelf, drawn } = room;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-ws-pictures-'));
   try {
     const load = copyModules(dir, ['ui/workshop/views/shell.js', 'ui/workshop/agent/dock.js']);
@@ -91,9 +66,9 @@ const file = (w, h, type = 'image/png') => Object.assign(new Blob([w + 'x' + h],
     check(big.width === 768 && big.height === 1152 && big.src.startsWith('data:image/webp;base64,') && text(big.src).startsWith('image/webp 768x1152'), '大的缩到 768 × 1152，洗成 WebP');
     const [land, pole, small] = [await print(file(1600, 1000)), await print(file(600, 2400)), await print(file(300, 400))];
     check(J([land, pole, small].map((x) => [x.width, x.height])) === J([[768, 480], [288, 1152], [300, 400]]), '宽的、细长的都缩进框里，长宽比不动；小的不放大');
-    webp = false;
+    room.webp = false;
     const plain = await print(file(300, 400)), log = drawn[drawn.length - 1];
-    webp = true;
+    room.webp = true;
     check(plain.src.startsWith('data:image/jpeg') && J(log.map((x) => x[0])) === J(['图', 'image/webp', 'destination-over', 'image/jpeg']) && log[2][1] === '#fff', '洗不出 WebP 的，衬了白洗 JPEG：' + J(log));
     const why = async (src) => { try { await print(src); return ''; } catch (err) { return err.message; } };
     shelf.set('https://a.test/ok.png', async () => { const f = file(600, 800); return { ok: true, blob: async () => f }; });

@@ -140,7 +140,7 @@ export function webCard(site, url, done) {
 }
 
 // ---------- 你的话 ----------
-// 右边一张小笺：长的先露六行；悬停时有一枚钮，把这句话再放回笺上
+// 右边一张小笺：长的先露六行；悬停时有一枚钮，把这句话再放回笺上。text：字，或画过专名线的几段
 export function userSlip(text, { files = [], pics = [], again }) {
   const body = h('p', text);
   const more = h('button.ag-link', { type: 'button', hidden: true, onclick: () => { const on = el.classList.toggle('all'); more.textContent = on ? '收起' : '展开'; } }, '展开');

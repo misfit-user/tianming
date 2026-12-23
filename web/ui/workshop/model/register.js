@@ -2,16 +2,17 @@
 // 检索（Ctrl K）照它寻（seek），文中写到的另寻（inText）；国师的话里提到谁、写到哪一处，也照它认（locate）。
 import { GLANCE, CHAPTERS, MISC, chapterKeys, topTitle, topNote, entityTitle, entitySub, entityNoun, pathLabel, placeOf } from './catalog.js';
 import { valueName } from './naming.js';
-import { adminTrees, flattenTree, variableRows, timelineRows } from './dialect.js';
+import { adminTrees, variableRows, timelineRows } from './dialect.js';
 import { parse, format, resolve, has } from './path.js';
 
 const isPlain = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 const levelName = (v) => (v ? valueName(null, ['adminHierarchy', 'divisions', 0, 'level'], String(v)) || String(v) : '');
 
-// → [{ kind, text, sub, find, segs, go }]：sub 显在名后；find 只供检索（编号、原键）；segs 在卷里的路径（章没有）；go 交给 navigate
+// → [{ kind, text, sub, find, segs, go, id, tie }]：sub 显在名后；find 只供检索（编号、原键）；segs 在卷里的路径（章没有）；go 交给 navigate；
+// id 图上州县、省道的编号；tie 图上哪一块：州县与绑着它的那条区划，这一项相同
 export function register(sc) {
   const rows = [];
-  const put = (kind, segs, text, sub, find) => rows.push({ kind, text, sub, find, segs, go: placeOf(segs) });
+  const put = (kind, segs, text, sub, find, more) => rows.push(Object.assign({ kind, text, sub, find, segs, go: placeOf(segs) }, more));
   for (const c of [GLANCE].concat(CHAPTERS, MISC)) {
     rows.push({ kind: '章', text: c.short, sub: c.title, segs: null, go: { chapter: c.id } });
     const { present } = chapterKeys(sc, c.id);
@@ -33,11 +34,14 @@ export function register(sc) {
   if (isPlain(sc.military) && Array.isArray(sc.military.initialTroops)) list(['military', 'initialTroops'], 'initialTroops', '兵马');
   if (isPlain(sc.variables)) for (const r of variableRows(sc)) { const segs = parse(r.path); put('变量', segs, entityTitle('variables', r.item, segs[2]), r.kindLabel, ''); }
   if (isPlain(sc.timeline)) for (const r of timelineRows(sc)) { const segs = parse(r.path); put('年表', segs, entityTitle('timeline', r.item, segs[2]), ({ past: '过去', future: '将来' })[segs[1]] || String(segs[1]), ''); }
-  for (const t of adminTrees(sc)) {
-    for (const n of flattenTree(t.nodes)) {
-      if (isPlain(n.node)) put('区划', parse(n.path), String(n.node.name || n.node.id || ''), [t.factionName, levelName(n.node.level)].filter(Boolean).join(' · '), String(n.node.id || ''));
-    }
-  }
+  // 写着是哪一方、哪一道底下的：两处太平府，一处南直隶、一处广西
+  const divisions = (nodes, lord, above) => nodes.forEach((n) => {
+    if (!isPlain(n.node)) return;
+    const name = String(n.node.name || n.node.id || '');
+    put('区划', parse(n.path), name, [lord, above, levelName(n.node.level)].filter(Boolean).join(' · '), String(n.node.id || ''), n.node.mapRegionId ? { tie: String(n.node.mapRegionId) } : null);
+    divisions(n.children, lord, name);
+  });
+  for (const t of adminTrees(sc)) divisions(t.nodes, t.factionName, '');
   mapRows(sc, put);
   return rows;
 }
@@ -49,11 +53,11 @@ function mapRows(sc, put) {
   const said = (v) => (typeof v === 'string' ? v : ''), circuits = Array.isArray(sc[field].circuitRegistry) ? sc[field].circuitRegistry : [];
   const lords = new Map((Array.isArray(sc.factions) ? sc.factions : []).filter(isPlain).map((f) => [f.id, said(f.name)]));
   const lord = (x) => lords.get(x.factionId) || lords.get(x.owner) || said(x.factionName) || said(x.ownerName) || said(x.faction);
-  circuits.forEach((c, i) => { if (isPlain(c) && said(c.name)) put('舆图', [field, 'circuitRegistry', i], c.name, ['省道', lord(c)].filter(Boolean).join(' · '), said(c.key || c.id)); });
+  circuits.forEach((c, i) => { if (isPlain(c) && said(c.name)) put('舆图', [field, 'circuitRegistry', i], c.name, ['省道', lord(c)].filter(Boolean).join(' · '), said(c.key || c.id), { id: said(c.key || c.id) }); });
   sc[field].regions.forEach((r, i) => {
     if (!isPlain(r) || !said(r.name || r.title)) return;
-    const old = (Array.isArray(r.aliases) ? r.aliases : []).filter((a) => a && a !== r.name).join(' ');
-    put('舆图', [field, 'regions', i], r.name || r.title, ['州县', said(r.circuitName), lord(r)].filter(Boolean).join(' · '), [String(r.id ?? r.mapRegionId ?? ''), old].join(' ').trim());
+    const old = (Array.isArray(r.aliases) ? r.aliases : []).filter((a) => a && a !== r.name).join(' '), id = String(r.id ?? r.mapRegionId ?? '');
+    put('舆图', [field, 'regions', i], r.name || r.title, ['州县', said(r.circuitName), lord(r)].filter(Boolean).join(' · '), [id, old].join(' ').trim(), id ? { id, tie: id } : null);
   });
 }
 

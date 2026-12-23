@@ -6,20 +6,25 @@ const { pathToFileURL } = require('url');
 
 const WEB = path.resolve(__dirname, '..', '..');
 
-// 假文档：元素、文字、类名、属性、事件；样式表一挂上就算载好，脚本一律载不上（要用的内核各支冒烟自己先装好）
+// 假文档：元素、文字、类名、属性、事件，写字的格子有光标（换了字光标到末尾）；样式表一挂上就算载好，脚本一律载不上（要用的内核各支冒烟自己先装好）
 function installFakeDom() {
   class Node {}
   class Text extends Node {
     constructor(t) { super(); this.data = String(t); this.parentNode = null; }
+    get nodeType() { return 3; }
     get textContent() { return this.data; }
+    replaceWith(...ns) { Element.prototype.replaceWith.apply(this, ns); }
     remove() { if (this.parentNode) this.parentNode.childNodes = this.parentNode.childNodes.filter((x) => x !== this); this.parentNode = null; }
   }
   class Element extends Node {
     constructor(tag) {
       super();
-      Object.assign(this, { tagName: String(tag).toUpperCase(), childNodes: [], parentNode: null, attrs: new Map(), dataset: {}, className: '', listeners: {}, value: '' });
+      Object.assign(this, { tagName: String(tag).toUpperCase(), childNodes: [], parentNode: null, attrs: new Map(), dataset: {}, className: '', listeners: {}, selectionStart: 0, selectionEnd: 0 });
       this.style = { setProperty() {}, removeProperty() {} };
     }
+    get nodeType() { return 1; }
+    get value() { return this.written ?? ''; }
+    set value(v) { this.written = v; this.setSelectionRange(String(v).length); }
     get classList() {
       const el = this;
       const list = () => el.className.split(/\s+/).filter(Boolean);
@@ -42,7 +47,7 @@ function installFakeDom() {
     insertBefore(n, at) { if (n.parentNode) n.remove(); this.childNodes.splice(at ? this.childNodes.indexOf(at) : this.childNodes.length, 0, n); n.parentNode = this; return n; }
     after(n) { const p = this.parentNode; if (!p) return; if (n.parentNode) n.remove(); p.childNodes.splice(p.childNodes.indexOf(this) + 1, 0, n); n.parentNode = p; }
     get nextSibling() { const p = this.parentNode; return (p && p.childNodes[p.childNodes.indexOf(this) + 1]) || null; }
-    replaceWith(...ns) { const p = this.parentNode; if (!p) return; for (const n of ns) if (n.parentNode) n.remove(); p.childNodes.splice(p.childNodes.indexOf(this), 1, ...ns); for (const n of ns) n.parentNode = p; this.parentNode = null; }
+    replaceWith(...list) { const p = this.parentNode, ns = list.map((n) => (n instanceof Node ? n : new Text(n))); if (!p) return; for (const n of ns) if (n.parentNode) n.remove(); p.childNodes.splice(p.childNodes.indexOf(this), 1, ...ns); for (const n of ns) n.parentNode = p; this.parentNode = null; }
     get open() { return this.attrs.has('open'); }
     set open(v) { if (v) this.attrs.set('open', ''); else this.attrs.delete('open'); }
     get children() { return this.childNodes.filter((c) => c instanceof Element); }
@@ -60,7 +65,7 @@ function installFakeDom() {
     closest() { return null; }
     focus() { document.activeElement = this; }
     blur() { if (document.activeElement === this) document.activeElement = null; }
-    setSelectionRange() {}
+    setSelectionRange(a, b = a) { this.selectionStart = a; this.selectionEnd = b; }
     scrollIntoView() {}
     getBoundingClientRect() { return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }; }
     get offsetWidth() { return 0; }

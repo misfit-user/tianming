@@ -14,9 +14,9 @@ const FINISH_BLOCKED = { 'quality-gate-worse': '改动带来了新问题', 'unre
 const hm = (d) => String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
 export const spell = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? s + ' 秒' : Math.floor(s / 60) + ' 分' + (s % 60 ? ' ' + s % 60 + ' 秒' : ''); };
 
-// scene()：照哪一份稿子称呼（草稿，或工作本）；moved()：长高了，席上跟着滚；
+// scene()：照哪一份稿子称呼（草稿，或工作本）；moved()：长高了，席上跟着滚；named：话里的专名画线（named.js）；
 // charge(国师报的整张任务表) → { began, done }：对进差事单（charges.js），这一报里新开办、新办讫的几件
-export function createTurn(label, { scene, moved, charge }) {
+export function createTurn(label, { scene, moved, charge, named }) {
   const began = Date.now();
   const kinds = [];                       // 各步是哪一样
   const readers = new Map();              // 一回调几样工具，各收各的参数
@@ -129,13 +129,13 @@ export function createTurn(label, { scene, moved, charge }) {
   function say(text) {
     if (!text) return;
     const aside = isAside(text);
-    steps.append(aside ? h('li.aside', String(text).trim().slice(1, -1)) : h('li.say', prose(text)));
+    steps.append(aside ? h('li.aside', String(text).trim().slice(1, -1)) : named.walk(h('li.say', prose(text))));
     if (!aside) spoken = String(text);
     paintGist();
     moved();
   }
   const unread = [];   // 插了、国师还没看到的几句
-  function you(text) { const el = h('li.you', h('span', text)); unread.push(el); steps.append(el); paintGist(); }
+  function you(text, picks) { const el = h('li.you', h('span', named.dress(text, picks))); unread.push(el); steps.append(el); paintGist(); }
 
   // ---------- 停了 ----------
   // 步子折成一行。step 之外国师最后说的话由席上看要不要摆出来（spoken）

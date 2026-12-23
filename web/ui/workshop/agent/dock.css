@@ -120,6 +120,9 @@
 .ag-u .stamp { position: absolute; right: -.4375rem; bottom: -.4375rem; width: 1.5rem; height: 1.5rem; rotate: 5deg; background-color: #ead0b5; }
 .ag-u p { margin: 0; max-height: 10.5em; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ag-u.all p { max-height: none; }
+/* 话里的专名：名下一道细线，指着转朱 */
+.ag-ming { cursor: pointer; text-decoration: underline 1px rgba(120, 90, 50, .5); text-underline-offset: .28em; text-decoration-skip-ink: none; }
+.ag-ming:hover { color: var(--verm); text-decoration-color: currentColor; }
 .ag-u .ag-link { margin-top: .125rem; padding: 0; }
 .ag-again { flex: none; display: inline-grid; place-items: center; width: 1.625rem; height: 1.625rem; margin-top: .25rem; padding: 0; border: 0; border-radius: .25rem; cursor: pointer; background: none; color: var(--ink-faint); opacity: 0; transition: opacity var(--t-1), color var(--t-1); }
 .ag-again > .ag-ic { width: .9375rem; height: .9375rem; transform: scaleX(-1); }
@@ -455,8 +458,8 @@
 .ag-compose { flex: none; display: flex; flex-direction: column; gap: .3125rem; padding: .375rem .875rem .3125rem; }
 .ag-box { position: relative; display: flex; flex-direction: column; padding: .1875rem; border: .125rem solid rgba(var(--lan), .5); background: var(--leaf); transition: border-color var(--t-2); }
 .ag-box::before { content: ''; position: absolute; inset: .125rem; border: 1px solid rgba(var(--lan), .34); pointer-events: none; transition: border-color var(--t-2); }
-.ag-box:has(> .ag-in:focus) { border-color: rgba(var(--lan), .86); }
-.ag-box:has(> .ag-in:focus)::before { border-color: rgba(var(--lan), .5); }
+.ag-box:has(> .ag-pad > .ag-in:focus) { border-color: rgba(var(--lan), .86); }
+.ag-box:has(> .ag-pad > .ag-in:focus)::before { border-color: rgba(var(--lan), .5); }
 /* 差事单：版框里的头一格。收着一行，翻开是整张单子；在办的圈正画着，办讫一件盖一方「讫」 */
 .ag-job { margin: 0 .125rem; border-bottom: 1px solid rgba(var(--lan), .24); }
 .ag-job[hidden] { display: none; }
@@ -528,9 +531,15 @@
 .ag-focus.off > .ag-here { color: var(--ink-faint); }
 .ag-focus.off > .ag-here > i { background: none; box-shadow: inset 0 0 0 .078125rem var(--ink-faint); }
 
-/* 写字的几行：界行随字滚 */
-.ag-in { display: block; box-sizing: border-box; width: 100%; min-height: calc(2lh + .3125rem); max-height: 14rem; field-sizing: content; resize: none; margin: 0; padding: 0 .5625rem .3125rem; border: 0; outline: 0; color: var(--ink); font: var(--fs-3)/1.875 var(--f-kai); line-height: round(1.875em, 1px); letter-spacing: .03em;
+/* 写字的几行：界行随字滚。底下垫一层同样的字（不显），认得的名字在那一层画线：两层字号、行高、边距须一样，线才对得上字 */
+.ag-pad { position: relative; }
+.ag-in, .ag-zhu { box-sizing: border-box; width: 100%; margin: 0; padding: 0 .5625rem .3125rem; border: 0; font: var(--fs-3)/1.875 var(--f-kai); line-height: round(1.875em, 1px); letter-spacing: .03em; text-spacing-trim: space-all; white-space: pre-wrap; overflow-wrap: break-word; }
+.ag-in { display: block; position: relative; min-height: calc(2lh + .3125rem); max-height: 14rem; field-sizing: content; resize: none; outline: 0; color: var(--ink);
   background: linear-gradient(180deg, transparent calc(1lh - 1px), rgba(var(--lan), .2) 0) 0 0 / 100% 1lh local; }
+.ag-zhu { position: absolute; inset: 0 auto 0 0; overflow: hidden; pointer-events: none; color: transparent; }
+.ag-zhu > :is(u, b) { font-weight: 400; text-decoration: none; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.ag-zhu > u { background: linear-gradient(rgba(163, 40, 27, .72) 0 0) 50% calc(100% - .0625rem) / calc(100% - .1875em) .09375rem no-repeat; }
+.ag-zhu > b { background: rgba(163, 40, 27, .13); }
 .ag :is(.ag-in, .ag-jin, .ag-convin, .ws-in)::placeholder { color: rgba(112, 94, 66, .74); }
 .ag .ag-in:focus-visible { outline: 0; }
 
@@ -596,6 +605,14 @@
 .ag-pendbtn[hidden] { display: none; }
 .ag-pendbtn:hover { text-decoration-thickness: .125rem; text-decoration-color: currentColor; }
 
+/* 状态空着时的两样快法 */
+.ag-status:empty { flex: none; }
+.ag-status:not(:empty) + .ag-keys { display: none; }
+.ag-keys { flex: 1; display: flex; gap: .875rem; }
+.ag-keys > button { display: inline-flex; align-items: baseline; gap: .25rem; padding: 0; border: 0; cursor: pointer; background: none; color: var(--ink-faint); font-size: var(--fs-1); line-height: 1.375rem; letter-spacing: .08em; }
+.ag-keys kbd { font: var(--fs-1)/1 var(--ws-mono); color: var(--ink-soft); }
+.ag-keys > button:hover, .ag-keys > button:hover kbd { color: var(--verm); }
+
 /* 翻开的小页（权限档、＋、模型、会话上下文）：同一圈版框，从上沿翻开一折，折痕在底下 */
 .ag-pop { position: absolute; z-index: 5; left: -.125rem; right: -.125rem; bottom: 100%; max-height: min(34rem, 72vh); overflow: auto; padding: .375rem .25rem .75rem; border: .125rem solid rgba(var(--lan), .62); color: var(--ink);
   background: var(--paper-grain), linear-gradient(0deg, #d9c89f, #ebdfc2 .875rem, #f0e6cc); box-shadow: 0 -.5rem 1.75rem rgba(60, 35, 15, .32);
@@ -620,6 +637,10 @@
 .ag-prow:hover:not(:disabled) > b, .ag-prow:focus-visible > b { color: var(--verm); }
 .ag-prow.on { background: rgba(var(--lan), .06); }
 .ag-prow:disabled { cursor: default; opacity: .45; }
+/* 点名、办事的单子：同检索那张表，界行随版框 */
+.ag-pop[data-kind="call"]:not([hidden]) { display: flex; flex-direction: column; padding: .3125rem .3125rem .5rem; overflow: hidden; }
+.ag-pop > .ws-hits, .ag-pop > .ws-pick-foot { --xian: var(--lan); }
+.ag-pop > .ws-hits { font-size: var(--fs-3); letter-spacing: .03em; }
 .ag-pchk { display: flex; align-items: flex-start; gap: .4375rem; margin: .375rem .875rem 0; padding-top: .5rem; border-top: 1px solid var(--ws-line); font-size: var(--fs-2); line-height: 1.6; cursor: pointer; }
 .ag-pchk > input { margin-top: .1875rem; }
 .ag-pnote { margin: .3125rem .875rem 0; font-size: var(--fs-1); line-height: 1.7; color: var(--ink-faint); }

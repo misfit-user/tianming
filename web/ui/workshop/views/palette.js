@@ -85,7 +85,7 @@ export function colorEditor(ctx, segs, value) {
     name.textContent = pigmentName(v) || (v ? String(v) : '未定');
     if (code) code.textContent = hex || String(v || '');
   };
-  const face = h('button.ws-in.ws-link.ws-sel.ws-se-f', { type: 'button', 'aria-haspopup': 'dialog', dataset: { fk: path } }, patch, name, code);
+  const face = h('button.ws-in.ws-link.ws-sel.ws-se-f', { type: 'button', 'aria-haspopup': 'dialog', dataset: { fk: path, live: '' } }, patch, name, code);
   face.repaint = () => paint(ctx.doc.get(segs));   // 别处改了这一色（点题头的旗子换的）：名录那边叫一声
   paint(value);
   return colorSlip(ctx, face, segs, paint).el;

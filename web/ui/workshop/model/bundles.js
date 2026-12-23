@@ -2,14 +2,17 @@
 // 整条添的、删的各是一张小传；只改了一处的，一行说完；改了几处的，一组几行；
 // 几条东西改的是同一样、改法也一致的，并成一捆，名字一枚一枚排开——阉党二十一人的忠诚都改为 15，是一句话，不是二十一行。
 import { chapterById, CHAPTERS } from './catalog.js';
+import { isPicture } from './pictures.js';
 
 const BUNDLE = 3;    // 改法一致的，够这么多条才并
 const EACH = 4;      // 各改各的（同一样东西，每条只改了这一处），够这么多条也并，枚上写清各自的改前改后
+const PICTURES = 2;  // 换图的够两条就并：一幅幅排开看，不一件占一行
 const SHORT = 14;
 const len = (s) => Array.from(s).length;
 const isFlat = (v) => Array.isArray(v) && v.every((x) => typeof x === 'string' || typeof x === 'number');
 // 一行里说得完的
 export const isShort = (v) => v == null || typeof v === 'number' || (typeof v === 'string' && len(v) <= SHORT && !v.includes('\n')) || (isFlat(v) && len(v.join('、')) <= SHORT);
+const isDrawn = (r) => isPicture(r.after) || isPicture(r.before);   // 换上、去掉一张图
 export const deltaOf = (r) => (typeof r.before === 'number' && typeof r.after === 'number' ? Number((r.after - r.before).toFixed(6)) : null);
 
 // 一处改动能归到哪几种「改法」：改成同一个值、加减同一个数；名目列要添去的一样；去掉的看是哪一样
@@ -42,11 +45,11 @@ function bundlesOf(groups) {
     pool = pool.filter((g) => !out.has(g));
   }
 }
-// 一捆怎么说：how：'same' 改前改后都一样｜'to' 改成同一个值｜'by' 加减同一个数｜'list' 添去同几样｜'drop' 都去掉了｜'each' 各改各的
+// 一捆怎么说：drawn：各换了图（换上的、去掉的）；how：'same' 改前改后都一样｜'to' 改成同一个值｜'by' 加减同一个数｜'list' 添去同几样｜'drop' 都去掉了｜'each' 各改各的
 function packOf(rows, each) {
   const { g, row } = rows[0], every = (f) => rows.every((x) => JSON.stringify(f(x.row)) === JSON.stringify(f(row)));
   const how = each ? 'each' : row.list ? 'list' : row.type === 'removed' ? 'drop' : every((r) => [r.before, r.after]) ? 'same' : every((r) => r.after) ? 'to' : 'by';
-  return { kind: 'bundle', top: g.top, noun: g.noun, atlas: !!g.atlas, label: row.label, how, rows, by: how === 'by' ? deltaOf(row) : null,
+  return { kind: 'bundle', top: g.top, noun: g.noun, atlas: !!g.atlas, label: row.label, how, rows, drawn: how === 'each' && isDrawn(row), by: how === 'by' ? deltaOf(row) : null,
     before: how === 'same' || how === 'list' ? row.before : undefined, after: how === 'same' || how === 'list' || how === 'to' ? row.after : undefined };
 }
 
@@ -58,12 +61,12 @@ export function unitsOf(groups) {
   for (const rows of bundlesOf(groups)) put(rows, false);
   const lone = new Map();
   for (const g of groups) {
-    if (packed.has(g) || !g.entity || g.status !== 'changed' || g.rows.length !== 1 || !methodsOf(g, g.rows[0]).length || g.rows[0].list || g.rows[0].type === 'removed') continue;
-    const k = [g.top, g.kind, g.rows[0].label].join('|');
+    if (packed.has(g) || !g.entity || g.status !== 'changed' || g.rows.length !== 1 || !(isDrawn(g.rows[0]) || methodsOf(g, g.rows[0]).length) || g.rows[0].list || g.rows[0].type === 'removed') continue;
+    const k = [g.top, g.kind, g.rows[0].label, isDrawn(g.rows[0])].join('|');
     if (!lone.has(k)) lone.set(k, []);
     lone.get(k).push({ g, row: g.rows[0] });
   }
-  for (const rows of lone.values()) if (rows.length >= EACH) put(rows, true);
+  for (const rows of lone.values()) if (rows.length >= (isDrawn(rows[0].row) ? PICTURES : EACH)) put(rows, true);
   for (const g of groups) if (!packed.has(g)) units.push({ kind: g.status !== 'changed' ? 'entry' : g.rows.length === 1 ? 'single' : 'group', g, rows: g.rows.map((row) => ({ g, row })), at: first.get(g) });
   const rank = (u) => (u.kind !== 'entry' ? 1 : u.g.status === 'removed' ? 0 : 2);
   return units.sort((a, b) => rank(a) - rank(b) || a.at - b.at);

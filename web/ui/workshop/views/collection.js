@@ -7,8 +7,9 @@ import { factsOf } from '../model/digest.js';
 import { emptyAsk } from '../model/asks.js';
 import { rawEditor, format, clone } from './fields.js';
 import { entityForm, freshForm, sectionsOf } from './blocks.js';
-import { badge, colorOf } from './face.js';
+import { badge, colorOf, portraitOf } from './face.js';
 import { colorSlip } from './palette.js';
+import { pictureSlip } from './picture.js';
 import { guoshiMenu, menuButton } from './menu.js';
 import { slip } from './slip.js';
 import { roster } from './roster.js';
@@ -252,7 +253,7 @@ export function collectionView(ctx, { segs, top, groupKey = top, noun = entityNo
     if (gone) body.append(yi.line(gone));
     if (plain) body.append(...entityForm(ctx, p, item, { groupKey, siblings: items }));
     else body.append(rawEditor(ctx, p, item));
-    const head = entryHead({ title, facts: factsOf(top, item, sc), pic: top === 'factions' && isPlain(item) ? banner(item, i) : badge(top, item, colorOf(top, item, sc), 'ws-pic'),
+    const head = entryHead({ title, facts: factsOf(top, item, sc), pic: isPlain(item) && top === 'factions' ? banner(item, i) : isPlain(item) && top === 'characters' ? likeness(item, i) : badge(top, item, colorOf(top, item, sc), 'ws-pic'),
       tags: isPlain(item) && top === 'characters' ? [item.isPlayer === true ? '主角' : '', item.alive === false ? '已故' : ''].filter(Boolean) : [],
       sections: plain ? sectionsAt(ctx, p, groupKey, item) : [], onSection: (id) => follow.go(id),
       acts: [guoshiMenu(ctx, p), menuButton('更多', [
@@ -272,6 +273,13 @@ export function collectionView(ctx, { segs, top, groupKey = top, noun = entityNo
     const face = h('button.ws-pic.flag', { type: 'button', title: '换旗色', 'aria-haspopup': 'dialog', '--c': colorOf(top, item, doc.scenario) || null }, [...String(item.name || '？')][0]);
     return colorSlip(ctx, face, segs.concat(i, 'color'), (hex) => face.style.setProperty('--c', hex)).el;
   }
+  // 一个人的像：点它看大的、换一张
+  function likeness(item, i) {
+    const face = h('button.ws-pic', { type: 'button', title: '看像、换像', 'aria-haspopup': 'dialog', dataset: { live: '' }, '--c': colorOf(top, item, doc.scenario) || null });
+    face.repaint = () => { const c = list()[i]; put(face, [...String((c && c.name) || '？')][0], portraitOf(c)); };
+    face.repaint();
+    return pictureSlip(ctx, face, segs.concat(i, 'portrait')).el;
+  }
 
   renderList();
   renderDetail();
@@ -288,7 +296,6 @@ export function collectionView(ctx, { segs, top, groupKey = top, noun = entityNo
     if (facts) facts.replaceChildren(...factSpans(factsOf(top, item, doc.scenario)));
     const pic = detail.querySelector('.ws-pic'), color = colorOf(top, item, doc.scenario);
     if (pic && color) pic.style.setProperty('--c', color);
-    for (const f of detail.querySelectorAll('.ws-se-f')) f.repaint?.();
   }
   // 眼下选中的那一条（国师席据此知道你在看哪一处）；fresh：看的是国师要添的哪一条
   const where = () => { const i = selected(); return i < 0 || freshOf(i) ? { segs, list: segs, index: null, fresh: freshOf(i) ? i : '' } : { segs: segs.concat(i), list: segs, index: i }; };

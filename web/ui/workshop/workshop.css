@@ -446,6 +446,41 @@
 .ws-se-c { display: inline-block; flex: none; align-self: center; width: 1.75rem; height: 1.125rem; background: var(--c); box-shadow: inset 0 0 0 1px rgba(42, 29, 20, .3); }
 .ws-se-c.none { background: repeating-linear-gradient(135deg, rgba(42, 29, 20, .22) 0 1px, transparent 1px .25rem); }
 .ws-link > code { font: var(--fs-1) var(--ws-mono); color: rgba(124, 106, 79, .72); }
+/* 图：一小幅装裱过的立轴（绫边、上下两根轴），底下垫着名字的头一个字。--w 是多宽；立绘那一格、朱字、折子、改动账同用 */
+.ws-tu { --w: 4.5rem; position: relative; flex: none; display: inline-grid; place-items: center; box-sizing: border-box; width: var(--w); aspect-ratio: 3 / 4; margin: .1875rem .125rem .25rem; padding: 0; border: 0; overflow: visible; vertical-align: top; font: 400 calc(var(--w) * .36) var(--f-title); color: rgba(70, 48, 26, .66);
+  background: #cdbd96; box-shadow: 0 0 0 .1875rem #dccfae, 0 0 0 calc(.1875rem + 1px) rgba(90, 60, 30, .4), 0 .25rem .625rem .0625rem rgba(40, 20, 8, .32); }
+.ws-tu::before, .ws-tu::after { content: ''; position: absolute; left: -.3125rem; right: -.3125rem; height: max(.1875rem, 3px); border-radius: 2px; background: linear-gradient(180deg, #5b3420, #24130b); }
+.ws-tu::before { top: -.3125rem; }
+.ws-tu::after { bottom: -.375rem; height: max(.25rem, 4px); }
+.ws-tu > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 12%; }
+button.ws-tu { cursor: zoom-in; transition: translate var(--t-2) var(--ease-out); }
+button.ws-tu:hover { translate: 0 -.125rem; }
+.ws-tu-f > .ws-tu { --w: 2.625rem; margin: .125rem .25rem .1875rem; }
+.ws-in.ws-tu-f { align-items: center; padding: .1875rem 1.375rem .1875rem .125rem; }
+.drag > .ws-tu-f, .ws-tu-s.drag, .drag > .ws-pic { outline: 2px dashed var(--verm); outline-offset: 2px; }
+button.ws-pic:is(:hover, :focus-visible, [aria-expanded="true"]) { filter: brightness(1.06); }
+.ws-pick.tu { --cap: 40rem; max-width: 90vw; }
+.ws-tu-s { display: flex; gap: 1rem; padding: 1rem 1rem .875rem 1.125rem; overflow: auto; }
+.ws-tu-s > div:first-child { flex: none; }
+/* 单子里的一轴：天头地脚都裱着，下头是带轴头的轴 */
+.ws-tu.da { --w: 10.5rem; margin: 2.25rem .375rem 1.75rem; box-shadow: 0 0 0 1px rgba(90, 60, 30, .45), 0 0 0 .3125rem #e4d8ba, 0 -1.875rem 0 .3125rem #b9b394, 0 1.25rem 0 .3125rem #b9b394, 0 1.625rem 1.25rem .125rem rgba(40, 20, 8, .4); }
+.ws-tu.da::before { top: -2.25rem; left: -.4375rem; right: -.4375rem; height: .25rem; }
+.ws-tu.da::after { bottom: -1.75rem; left: -.625rem; right: -.625rem; height: .4375rem; border-radius: .1875rem; background: linear-gradient(90deg, #e9e2cc 0 .375rem, transparent .375rem calc(100% - .375rem), #e9e2cc calc(100% - .375rem)), linear-gradient(180deg, #5b3420, #24130b); }
+.ws-tu-s > div:last-child { display: flex; flex-direction: column; width: 17rem; }
+.ws-tu-s p { margin: 0 .25rem .375rem .75rem; font-size: var(--fs-2); line-height: 1.6; color: var(--ink-soft); overflow-wrap: anywhere; }
+.ws-tu-s .ws-menu { width: auto; }
+.ws-tu-s .ws-in { flex: none; width: auto; margin: auto 0 0 .75rem; font-size: var(--fs-2); border-bottom-color: rgba(var(--xian), .3); }
+/* 展开看：整幅都露着；朱框是游戏里的立轴取的那一块 */
+.ws-tus > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 2rem; }
+.ws-tus > .ws-hint { display: block; margin-top: .75rem; text-align: center; }
+.ws-tus figure { flex: 0 1 auto; margin: 0; text-align: center; }
+.ws-tus figure > div { position: relative; display: inline-block; min-width: 9rem; padding: 0; background: #cdbd96; box-shadow: 0 0 0 .375rem #dccfae, 0 0 0 calc(.375rem + 1px) rgba(90, 60, 30, .45), 0 .5rem 1.25rem .125rem rgba(40, 20, 8, .35); }
+.ws-tus img { display: block; max-width: min(22rem, 38vw); max-height: 58vh; }
+.ws-tus figure > div > i { position: absolute; box-sizing: border-box; border: 1.5px solid rgba(179, 48, 29, .9); box-shadow: 0 0 0 1px rgba(255, 246, 226, .55), inset 0 0 0 1px rgba(255, 246, 226, .4); pointer-events: none; }
+.ws-tus figure > div > p { margin: 0; padding: 6rem 2rem; font-size: var(--fs-2); color: var(--ink-soft); }
+.ws-tus figcaption { margin-top: .875rem; font-size: var(--fs-2); color: var(--ink-soft); }
+.ws-tus figcaption > b { margin-right: .75rem; font-weight: 400; letter-spacing: .3em; color: var(--ink); }
+.ws-tus figcaption > small { font: var(--fs-1) var(--ws-mono); color: var(--ink-faint); }
 button.ws-pic { padding: 0; border: 0; cursor: pointer; }
 button.ws-pic.flag:is(:hover, :focus-visible, [aria-expanded="true"]) { filter: brightness(1.12); }
 .ws-pick > .ws-in { flex: none; width: auto; margin: .3125rem .5rem .3125rem; border-bottom-color: rgba(var(--xian), .3); }
@@ -706,12 +741,14 @@ textarea.ws-in.long:focus { box-shadow: inset 0 0 0 1px rgba(163, 40, 27, .5); }
 .ws-yi :is(.ag-rv > ins, .ag-tx > ins, .ag-rv.how) { color: var(--verm); }
 .ws-yi .ag-rv > small { color: rgba(163, 40, 27, .66); }
 .ws-yi .ag-tx { margin: 0; }
+.ws-yi .ws-tu { margin-top: .5rem; }
 .ws-yi .ag-tx.cmp { color: rgba(42, 29, 20, .62); }
 .ws-yi .ag-tx.cmp > ins { background: none; box-shadow: none; }
 .ws-yi .ag-tx.cmp > del { color: var(--ink-faint); background: none; text-decoration-color: rgba(163, 40, 27, .7); }
 .ws-yi .ag-doubt { margin: .0625rem 0 0; }
 .ws-yi-no { display: block; font-size: var(--fs-1); color: #7a4f10; }
 :is(.ws-f, .ws-mini, td, .ws-prose).dan :is(textarea, input):not(.ws-ck):not(:focus) { color: rgba(42, 29, 20, .5); }
+.ws-f.dan > .ws-v > .ws-sl > .ws-tu-f { opacity: .5; }
 :is(.ws-f.qu > .ws-v, .ws-mini.qu, td.qu, tr.qu) :is(.ws-in:not(.ws-link), .ws-link > span, .ws-tg > .on), tr.qu > th, .ws-row.qu b, .ws-tnode.qu > span, .ws-sub.qu > summary > b, .ws-dhead.qu > .ws-dname > h3 > span { text-decoration: line-through 1px rgba(163, 40, 27, .75); }
 /* 国师要添的：名目照旧，字是朱的 */
 .ws-read { margin: 0; padding: .1875rem .25rem .25rem; font-size: var(--fs-3); line-height: 1.5; letter-spacing: .03em; white-space: pre-line; overflow-wrap: anywhere; color: var(--verm); }

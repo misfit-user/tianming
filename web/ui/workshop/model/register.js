@@ -4,6 +4,7 @@ import { GLANCE, CHAPTERS, MISC, chapterKeys, topTitle, topNote, entityTitle, en
 import { valueName } from './naming.js';
 import { adminTrees, variableRows, timelineRows } from './dialect.js';
 import { parse, format, resolve, has } from './path.js';
+import { isPicture } from './pictures.js';
 
 const isPlain = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 const levelName = (v) => (v ? valueName(null, ['adminHierarchy', 'divisions', 0, 'level'], String(v)) || String(v) : '');
@@ -90,7 +91,7 @@ export function seek(rows, text, page = '') {
 export const wordsOf = (text) => String(text || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
 
 // 文中写到的：小传、描述、规则这些成句的话里含着它的 → 同上的一行行，sub 是那一截话，go.word 是到了那一格要点出来的字。
-// 地图里的不寻（没有成句的话，又极大），程序与修史的自记（_ 打头的键）不寻；一条里两格写着同一截话的只列头一格（简述、详述）
+// 地图里的、图的编码不寻（没有成句的话，又极大），程序与修史的自记（_ 打头的键）不寻；一条里两格写着同一截话的只列头一格（简述、详述）
 const PROSE = 12, AROUND = 14, HAN = /[\u4e00-\u9fff]/;
 export function inText(sc, text, most = 200) {
   const words = wordsOf(text), rows = [], told = new Set();
@@ -98,8 +99,8 @@ export function inText(sc, text, most = 200) {
   const walk = (v, segs) => {
     if (rows.length >= most) return;
     if (typeof v === 'string') {
-      const low = v.length >= PROSE ? v.toLowerCase() : '', i = low.indexOf(words[0]);
-      if (i < 0 || !words.every((w) => low.includes(w)) || !HAN.test(v)) return;
+      const low = v.length < PROSE || v.startsWith('data:') ? '' : v.toLowerCase(), i = low.indexOf(words[0]);
+      if (i < 0 || !words.every((w) => low.includes(w)) || !HAN.test(v) || isPicture(v)) return;
       const from = Math.max(0, i - AROUND), sub = (from ? '…' : '') + v.slice(from, i + 40).replace(/\s+/g, ' '), mark = format(segs.slice(0, -1)) + '|' + sub;
       if (told.has(mark)) return;
       told.add(mark);

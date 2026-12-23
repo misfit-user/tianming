@@ -64,12 +64,15 @@ export function drawChapters(chapters, { tick = () => null, doubts = () => [], l
       const tail = u.how === 'each' || u.how === 'by' ? [h('s', word(r.before)), h('ins', word(r.after))] : (u.how === 'to' || u.how === 'drop') && r.before !== undefined ? h('s', word(r.before)) : null;
       return onMap(r, h((box ? 'label' : 'span') + '.ag-pl' + (sure ? '' : '.shaky'), { title: box ? '勾去就不改这一' + (who ? '位' : '处') : null }, box, h('span', g.name), tail));
     };
+    // 换了图的：一幅幅装裱好排开（去掉的挂旧的那幅），底下是名字与勾；点画看大的，点名字取舍
+    const hung = ({ g, row: r }) => { const box = tick([r]); return h('figure', valuesOf(r, null, !!r.after).el, h(box ? 'label' : 'figcaption', box, h('span', g.name)), doubtsOn([r])); };
+    const leaf = u.drawn ? hung : chip;
     let rest = null;
-    const more = n > CHIPS ? foldOf(folds, '全部 ' + n + (who ? ' 人' : ' 处'), '收起', '把余下的 ' + (n - CHIPS) + ' 枚也列出来', (on) => { rest ||= u.rows.slice(CHIPS).map(chip); if (on) more.btn.before(...rest); else rest.forEach((x) => x.remove()); }) : null;
-    const places = h('div.ag-places', u.rows.slice(0, CHIPS).map(chip), more && more.btn);
+    const more = n > CHIPS ? foldOf(folds, '全部 ' + n + (who ? ' 人' : ' 处'), '收起', '把余下的 ' + (n - CHIPS) + ' 枚也列出来', (on) => { rest ||= u.rows.slice(CHIPS).map(leaf); if (on) more.btn.before(...rest); else rest.forEach((x) => x.remove()); }) : null;
+    const places = h('div.ag-places' + (u.drawn ? '.tu' : ''), u.rows.slice(0, CHIPS).map(leaf), more && more.btn);
     later(rows, () => more.set(true));
     return item('.bundle', tick(rows), [h('b', u.label), h('span.ag-rv.how', HOW[u.how](u)), h('small', count)], u.atlas ? circle(rows) : look(rows[0], true),
-      places, doubtsOn(rows, (r) => u.rows.find((x) => x.row === r).g.name));
+      places, u.drawn ? null : doubtsOn(rows, (r) => u.rows.find((x) => x.row === r).g.name));
   }
   function entry(u, title) {
     const { g } = u, r = u.rows[0].row, gone = g.status === 'removed', { sc, segs } = r.here, it = gone ? r.hunk.before : r.hunk.after;

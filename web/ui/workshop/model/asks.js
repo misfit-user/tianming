@@ -53,6 +53,16 @@ export function proseAsks(sc, segs, value) {
   ];
 }
 
+// ---------- 一张立绘 ----------
+// 空着：画一张；有了：重画
+export function portraitAsks(sc, segs, value) {
+  const who = at(sc, segs.slice(0, 2)), where = pathLabel(sc, segs), pin = segs.slice();
+  if (!isPlain(who) || !str(who.name)) return [];
+  const how = '照此人的小传、年岁、官职与当时的衣冠来画，竖幅半身，脸在画面上半；画好放进这一格。';
+  return str(value) ? [{ id: 'redraw', label: '请国师重画', hint: '另起一张，看过再换', pin, text: '给圈定的这一位重画一张立绘（' + where + '）：' + how }]
+    : [{ id: 'draft', label: '请国师画', hint: '照此人的小传、年岁、官职与衣冠', pin, text: '给圈定的这一位画一张立绘（' + where + '）：' + how }];
+}
+
 // ---------- 一项（页脚的说明栏） ----------
 // 讲讲这一项：只讲不改；空着的另给「替我填」
 export function fieldAsks(sc, segs, value) {

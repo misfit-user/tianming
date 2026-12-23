@@ -9,17 +9,18 @@ import { slip } from './slip.js';
 // 或一个点开时现取的函数；base：钮的样子（纸上的 ws-pb、横栏的 ws-key）；zhu：国师的单子，朱栏；start：与钮的左缘对齐（钮在左端的）
 export function menuButton(label, items, { title = '', cls = '', base = 'ws-pb', zhu = false, start = false } = {}) {
   const btn = h('button.' + base + cls, { type: 'button', title: title || null, 'aria-haspopup': 'menu' }, label);
-  return slip(btn, (close) => {
-    const rows = (typeof items === 'function' ? items() : items).map((it) => h('button' + (it.danger ? '.danger' : '') + (it.off ? '.off' : '') + (it.on ? '.on' : ''), {
-      type: 'button', role: it.on === undefined ? 'menuitem' : 'menuitemcheckbox', 'aria-checked': it.on === undefined ? null : String(!!it.on), 'aria-disabled': it.off ? 'true' : null,
-      onclick: () => { if (it.off) return; close(true); it.onpick(); } }, h('b', it.label), it.off || it.hint ? h('small', it.off || it.hint) : null));
-    const body = h('div.ws-menu', { role: 'menu', onkeydown: (e) => {
-      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-      e.preventDefault();
-      rows[(rows.indexOf(document.activeElement) + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length].focus();
-    } }, rows);
-    return { body, focus: rows[0] };
-  }, { cls: zhu ? '.zhu' : '', end: !start }).el;
+  return slip(btn, (close) => { const body = menuBody(typeof items === 'function' ? items() : items, close); return { body, focus: body.children[0] }; }, { cls: zhu ? '.zhu' : '', end: !start }).el;
+}
+// 那几行。挑了一行先收单子（close）再办；stay：办完单子还开着的（换像的单子，换了就在原处看）
+export function menuBody(items, close) {
+  const rows = items.map((it) => h('button' + (it.danger ? '.danger' : '') + (it.off ? '.off' : '') + (it.on ? '.on' : ''), {
+    type: 'button', role: it.on === undefined ? 'menuitem' : 'menuitemcheckbox', 'aria-checked': it.on === undefined ? null : String(!!it.on), 'aria-disabled': it.off ? 'true' : null,
+    onclick: () => { if (it.off) return; if (!it.stay) close(true); it.onpick(); } }, h('b', it.label), it.off || it.hint ? h('small', it.off || it.hint) : null));
+  return h('div.ws-menu', { role: 'menu', onkeydown: (e) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    rows[(rows.indexOf(document.activeElement) + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length].focus();
+  } }, rows);
 }
 
 // 条目头的「请国师」：补全此条、核史实、润色文字（照这一条说话），末一项圈定了自己说。

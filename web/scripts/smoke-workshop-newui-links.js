@@ -15,7 +15,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const vm = require('vm');
-const { copyModules } = require('./lib/workshop-fake-dom.js');
+const { copyModules, installFakeDom } = require('./lib/workshop-fake-dom.js');
 const acorn = require('acorn');
 
 const WEB = path.resolve(__dirname, '..');
@@ -43,51 +43,6 @@ function startBlocks(names) {
   for (const n of names) if (!found.has(n)) throw new Error('[smoke-workshop-newui-links] tm-patches-start.js 里找不到 ' + n);
   const scripts = new Map(names.map((n) => [n, new vm.Script('(' + found.get(n) + ')();')]));
   return (name, globals) => { scripts.get(name).runInContext(vm.createContext(globals)); return globals; };
-}
-
-// 一个只够 h() 与工坊编辑器用的假文档：元素、文字、类名、属性、事件；details 的 open 照属性
-function installFakeDom() {
-  class Node {}
-  class Text extends Node {
-    constructor(t) { super(); this.data = String(t); this.parentNode = null; }
-    get textContent() { return this.data; }
-    remove() { if (this.parentNode) this.parentNode.childNodes = this.parentNode.childNodes.filter((x) => x !== this); this.parentNode = null; }
-  }
-  class Element extends Node {
-    constructor(tag) {
-      super();
-      Object.assign(this, { tagName: String(tag).toUpperCase(), childNodes: [], parentNode: null, attrs: new Map(), dataset: {}, className: '', listeners: {}, value: '' });
-      this.style = { setProperty() {} };
-    }
-    get classList() {
-      const el = this;
-      const list = () => el.className.split(/\s+/).filter(Boolean);
-      return {
-        add: (...c) => { el.className = [...new Set(list().concat(c))].join(' '); },
-        remove: (...c) => { el.className = list().filter((x) => !c.includes(x)).join(' '); },
-        contains: (c) => list().includes(c),
-        toggle(c, on) { const want = on === undefined ? !list().includes(c) : !!on; if (want) this.add(c); else this.remove(c); return want; }
-      };
-    }
-    setAttribute(k, v) { this.attrs.set(k, String(v)); }
-    getAttribute(k) { return this.attrs.has(k) ? this.attrs.get(k) : null; }
-    removeAttribute(k) { this.attrs.delete(k); }
-    get open() { return this.attrs.has('open'); }
-    set open(v) { if (v) this.attrs.set('open', ''); else this.attrs.delete('open'); }
-    append(...ns) { for (const n of ns) { const c = n instanceof Node ? n : new Text(n); if (c.parentNode) c.remove(); c.parentNode = this; this.childNodes.push(c); } }
-    replaceChildren(...ns) { for (const c of this.childNodes) c.parentNode = null; this.childNodes = []; this.append(...ns); }
-    remove() { Text.prototype.remove.call(this); }
-    get children() { return this.childNodes.filter((c) => c instanceof Element); }
-    get textContent() { return this.childNodes.map((c) => c.textContent).join(''); }
-    set textContent(t) { this.replaceChildren(String(t)); }
-    addEventListener(t, fn) { (this.listeners[t] = this.listeners[t] || []).push(fn); }
-    removeEventListener() {}
-    fire(t) { for (const fn of this.listeners[t] || []) fn({ type: t, target: this, preventDefault() {}, stopPropagation() {} }); }
-    has(cls) { return this.className.split(/\s+/).includes(cls); }
-    find(fn) { for (const c of this.children) { if (fn(c)) return c; const d = c.find(fn); if (d) return d; } return null; }
-  }
-  globalThis.Node = Node;
-  globalThis.document = { createElement: (t) => new Element(t), createTextNode: (t) => new Text(t), addEventListener() {}, removeEventListener() {} };
 }
 
 // 官署树里每个职位，连同它在剧本里的路径

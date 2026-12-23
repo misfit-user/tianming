@@ -210,7 +210,12 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
         if (e.more) return;   // 改动史里一退几十笔：走完了只重画一回
         told.moved();
         paintChrome();
-        if (e.origin && e.kind === 'edit') { if (view && view.light) view.light(e); session.yi?.touch(); return; }
+        if (e.origin && e.kind === 'edit') {
+          if (view && view.light) view.light(e);
+          for (const f of main.querySelectorAll('[data-live]')) f.repaint?.();   // 旗色、立绘、请国师的小签：值变了自己重画
+          session.yi?.touch();
+          return;
+        }
         renderMain();
       }),
       doc.on('saved', () => paintChrome())

@@ -4,6 +4,7 @@ import { h } from '../../core/dom.js';
 import { pathLabel, entityNoun, topTitle, labelAt, contextOf } from '../model/catalog.js';
 import { valueName } from '../model/naming.js';
 import { parse, resolve } from '../model/path.js';
+import { isPicture, pictureWords } from '../model/pictures.js';
 
 export const TOOL_CN = {
   getField: '查看', getFields: '查看', searchEntities: '搜索', globalSearch: '全文检索', findReferences: '查引用', listCollection: '浏览',
@@ -35,10 +36,11 @@ export function shortVal(v, max = 48) {
   if (typeof v === 'boolean') return v ? '是' : '否';
   if (Array.isArray(v)) {
     if (!v.length) return '空';
-    if (v.every((x) => x == null || typeof x !== 'object')) { const s = v.join('、'); return s.length > max ? s.slice(0, max) + '…' : s; }
+    if (v.every((x) => x == null || typeof x !== 'object')) { const s = v.map((x) => (isPicture(x) ? pictureWords(x) : x)).join('、'); return s.length > max ? s.slice(0, max) + '…' : s; }
     return v.length + ' 项';
   }
   if (typeof v === 'object') { const n = v.name || v.title || v.label || v.id; return n ? '「' + String(n).slice(0, max) + '」' : Object.keys(v).length + ' 样'; }
+  if (isPicture(v)) return pictureWords(v);
   const s = String(v).replace(/\s+/g, ' ');
   return s.length > max ? s.slice(0, max) + '…' : s;
 }

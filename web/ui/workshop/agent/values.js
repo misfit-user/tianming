@@ -1,10 +1,12 @@
-// 国师席 · 折子上一处改动的两截怎么画：短的一行里说完（数目另写差了多少）；长文逐字对照，没动的长段略去；大半重写了的只摆新的，旧的点开看；
+// 国师席 · 折子上一处改动的两截怎么画：短的一行里说完（数目另写差了多少）；图照图摆，点开对着看大的；长文逐字对照，没动的长段略去；大半重写了的只摆新的，旧的点开看；
 // 成块的东西（一项履历、一份俸给）点出名来，各项另摊。整条添的、删的是一张小传（entryBody）。
 import { h, replaceChildren as put } from '../../core/dom.js';
 import { compareText, clipText } from '../model/folio.js';
 import { digestOf, fieldsOf, inWords } from '../model/digest.js';
 import { isShort, deltaOf } from '../model/bundles.js';
 import { isColor, hexOf, pigmentName } from '../model/pigments.js';
+import { isPicture, pictureWords } from '../model/pictures.js';
+import { picture, showPictures, ownerOf } from '../views/picture.js';
 
 const LONG = 28;       // 过了这么长的文字，才逐字对照
 const NEW = 110;       // 新写的先摆这么多字
@@ -22,9 +24,17 @@ export function foldOf(folds, off, on, title, run, cls = '') {
 }
 
 // 一截短的：空的说「空」，名目连成一串，色值画一块色、说它近哪一样颜料。max：长了截到多少字
+const plain = (v) => (isPicture(v) ? pictureWords(v) : String(v));
 export const word = (v, max = Infinity) => (isColor(v) ? [h('i.ws-se-c', { '--c': hexOf(v) }), pigmentName(v)]
-  : v == null || v === '' ? '（空）' : clipText(flat(v) ? v.join('、') || '（空）' : String(v), max).text);
+  : v == null || v === '' ? '（空）' : clipText(flat(v) ? v.map(plain).join('、') || '（空）' : plain(v), max).text);
 export const signed = (n) => (n > 0 ? '+' : '−') + Math.abs(n);
+
+// 图换图：改前的一小幅、改后的一小幅，点哪一幅都展开了对着看。over：改前的就在上头，不另摆
+function picturePair(before, after, { sc, segs }, over) {
+  const list = [before && { src: before, label: '改前' }, after && { src: after, label: '改后' }].filter(Boolean), name = ownerOf(sc, segs);
+  const leaf = (src) => picture(src, { name, tip: before && after ? '看大图，改前改后对着看' : '看大图', open: () => showPictures(list, sc, segs) });
+  return h('span.ag-rv.tu', before && !over ? h('s', leaf(before)) : null, h('ins', after ? leaf(after) : '去掉'));
+}
 
 // 一段话：先摆截短的，点开看全文。tag：'ins' 新写的 | 's' 删去的
 function passage(tag, s, max, folds) {
@@ -49,11 +59,16 @@ function textPair(before, after, folds, over) {
   return h('div', now, was);
 }
 
+// 一条里头的那张图：item 是那一条（稿上可能还没有它）
+const pictureOf = (src, sc, segs, item) => picture(src, { name: String(item.name || item.title || ''), open: () => showPictures([{ src }], sc, segs) });
 // 各项摊开：照案头的分组，一项一行。sc、segs、kind：在哪一份稿子的哪儿、哪一类（称呼照那里）
 export function fieldList(sc, segs, item, kind) {
   const f = fieldsOf(sc, segs, item, kind);
   return h('dl.ag-fields', f.groups.map((g) => [f.groups.length > 1 && g.title ? h('dt.t', g.title) : null,
-    g.rows.map((r) => { const long = !isShort(r.text) || Array.from(r.label).length > 6; return [h('dt' + (long ? '.long' : ''), r.label), h('dd' + (long ? '.long' : ''), long ? clipText(r.text, 240).text : r.text)]; })]),
+    g.rows.map((r) => {
+      const long = !isShort(r.text) || Array.from(r.label).length > 6;
+      return [h('dt' + (long ? '.long' : ''), r.label), h('dd' + (long ? '.long' : ''), r.src ? pictureOf(r.src, sc, segs.concat(r.key), item) : long ? clipText(r.text, 240).text : r.text)];
+    })]),
   f.meta ? h('dt.t', '编号与注记 ' + f.meta + ' 样，略') : null);
 }
 // 「全部几项」：点开才画
@@ -65,7 +80,7 @@ function moreOf(n, draw) {
 // 一整条的小传：名下几样、几个数、先看的一两样、正文。brief：先只摆名下几样，别的点开再看；folds 见 foldOf
 export function entryBody({ sc, segs, item, kind, brief = false, gone = false, folds = null }) {
   const d = digestOf(sc, segs, item, kind);
-  const facts = d.facts.length ? h('p.ag-of', d.facts.join(' · ')) : null;
+  const facts = [isPicture(item && item.portrait) && !gone ? pictureOf(item.portrait, sc, segs.concat('portrait'), item) : null, d.facts.length ? h('p.ag-of', d.facts.join(' · ')) : null];
   if (gone) return h('div.ag-entry', facts);
   const rest = () => [d.numbers.length ? h('p.ag-nums', d.numbers.map((n) => h('span', h('i', n.label), String(n.value)))) : null,
     d.leads.map((x) => h('p.ag-lead', h('i', x.label), clipText(x.text, 60).text)),
@@ -83,6 +98,7 @@ export function valuesOf(r, folds = null, over = false) {
   if (r.note) return { el: h('span.ag-rv', h('span', r.note)), block: false };
   const none = (v) => v === undefined, was = r.type === 'added' ? undefined : r.before, now = r.type === 'removed' ? undefined : r.after;
   if (r.list) return { el: h('span.ag-rv.list', none(now) ? null : h('ins', word(now)), none(was) ? null : h('s', word(was))), block: !isShort(was) || !isShort(now) };
+  if ((isPicture(was) || isPicture(now)) && r.here && [was, now].every((v) => v == null || typeof v === 'string')) return { el: picturePair(was, now, r.here, over), block: true };
   const text = (v) => typeof v === 'string' && Array.from(v).length > LONG;
   if ((text(was) || text(now)) && [was, now].every((v) => v == null || typeof v === 'string')) return { el: textPair(was, now, folds, over), block: true };
   // 成块的：点名，各项点开看；改成另一种样子的，两边都照字说

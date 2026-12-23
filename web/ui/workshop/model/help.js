@@ -69,7 +69,7 @@ const NOTES = Object.freeze({
     alive: '在世与否：填「否」，开局时此人已故',                                 // tm-start-contracts.js alive()
     officialTitle: '官职：开局仪典称呼主角，先读这一项',                         // _tmOpeningCeremonyData：characterTitle → officialTitle → title
     title: '头衔或称谓：没填官职时，开局仪典读这一项',
-    portrait: '立绘图片：网址，或 assets/ 起头的站内路径',                       // adapter/workshop-start.js portrait()
+    portrait: '游戏里挂的像：露出来的是竖 3:4、偏上的一块；空着就写名字头一个字',   // kit/components/records.js zhou()
     wuchangOverride: '仁义礼智信各 0–100；空着的，开局照特质推',                 // tm-mechanics-world.js calculateWuchang
     rankLevel: '1 为最高，18 为最低；0 是不入品级（君主、白身之类）'             // tm-ai-infra.js：1–18 之外按缺省；官方卷的君主与白身写 0
   }),

@@ -3,6 +3,7 @@
 import { entityTitle, entitySub, labelAt } from './catalog.js';
 import { groupFields, isMetaKey, isPairedId } from './groups.js';
 import { valueName } from './naming.js';
+import { isPicture, pictureWords } from './pictures.js';
 
 const isPlain = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : '');
@@ -44,6 +45,7 @@ const listOf = (table, kind) => (own(table, kind) ? table[kind] : []);
 export function inWords(sc, segs, v, depth = 0) {
   if (v === undefined || v === null || v === '') return '';
   if (typeof v === 'boolean') return v ? '是' : '否';
+  if (isPicture(v)) return pictureWords(v);
   if (typeof v === 'string') return valueName(sc, segs, v) || v;
   if (typeof v !== 'object') return String(v);
   if (isFlat(v)) return v.map((x) => inWords(sc, segs, x)).join('、');
@@ -57,7 +59,7 @@ export function inWords(sc, segs, v, depth = 0) {
   return keys.map((k) => (labelAt(sc, segs.concat(k)) || k) + ' ' + inWords(sc, segs.concat(k), v[k], depth + 1)).join('、');
 }
 
-// 一条里写了的各项，照案头的分组排：[{ title, rows: [{ key, label, text }] }]；编号与注记不列（meta：写了几样）
+// 一条里写了的各项，照案头的分组排：[{ title, rows: [{ key, label, text, src（是图的，那张图） }] }]；编号与注记不列（meta：写了几样）
 export function fieldsOf(sc, segs, item, kind = segs[0]) {
   const out = { groups: [], count: 0, meta: 0 };
   if (!isPlain(item)) return out;
@@ -66,7 +68,7 @@ export function fieldsOf(sc, segs, item, kind = segs[0]) {
     if (g.fold) { out.meta += keys.length; continue; }
     if (!keys.length) continue;
     out.count += keys.length;
-    out.groups.push({ title: g.title, rows: keys.map((k) => ({ key: k, label: labelAt(sc, segs.concat(k)) || k, text: inWords(sc, segs.concat(k), item[k]) })) });
+    out.groups.push({ title: g.title, rows: keys.map((k) => ({ key: k, label: labelAt(sc, segs.concat(k)) || k, text: inWords(sc, segs.concat(k), item[k]), src: isPicture(item[k]) ? item[k] : '' })) });
   }
   return out;
 }
@@ -76,7 +78,7 @@ export function fieldsOf(sc, segs, item, kind = segs[0]) {
 export function digestOf(sc, segs, item, kind = segs[0]) {
   if (!isPlain(item)) return { title: inWords(sc, segs, item), facts: [], numbers: [], leads: [], prose: '', count: 0 };
   const label = (k) => labelAt(sc, segs.concat(k)) || k;
-  const key = PROSE.find((k) => str(item[k])) || Object.keys(item).filter((k) => str(item[k]).length > 24 && !isMetaKey(k)).sort((a, b) => str(item[b]).length - str(item[a]).length)[0];
+  const key = PROSE.find((k) => str(item[k])) || Object.keys(item).filter((k) => str(item[k]).length > 24 && !isMetaKey(k) && !isPicture(item[k])).sort((a, b) => str(item[b]).length - str(item[a]).length)[0];
   return {
     title: entityTitle(kind, item, Number(segs[segs.length - 1]) || 0, sc),
     facts: factsOf(kind, item, sc),

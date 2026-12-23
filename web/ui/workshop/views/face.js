@@ -13,10 +13,15 @@ export function colorOf(top, item, sc) {
   return item.faction && Array.isArray(sc.factions) ? flagColor(sc, sc.factions.find((x) => x && (x.name === item.faction || x.id === item.faction))) : '';
 }
 
-export function badge(top, item, color, cls = 'ws-face') {
-  if (top !== 'characters' && top !== 'factions') return color ? h('i.ws-dot', { style: { background: color } }) : null;
-  const src = top === 'characters' && isPlain(item) ? start.portrait(item.portrait) : '';
+// 盖在头一个字上的像；没有像、没载到的不盖
+export function portraitOf(item) {
+  const src = isPlain(item) ? start.portrait(item.portrait) : '';
   const img = src ? h('img', { src, alt: '', loading: 'lazy', decoding: 'async' }) : null;
   if (img) img.addEventListener('error', () => img.remove(), { once: true });
-  return h('span.' + cls + (top === 'factions' ? '.flag' : ''), { '--c': color || null }, [...String((item && item.name) || '？')][0], img);
+  return img;
+}
+
+export function badge(top, item, color, cls = 'ws-face') {
+  if (top !== 'characters' && top !== 'factions') return color ? h('i.ws-dot', { style: { background: color } }) : null;
+  return h('span.' + cls + (top === 'factions' ? '.flag' : ''), { '--c': color || null }, [...String((item && item.name) || '？')][0], top === 'characters' ? portraitOf(item) : null);
 }

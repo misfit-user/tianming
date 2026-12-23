@@ -2,13 +2,14 @@
 // 套着的一层、成列的条目另起一块，摆法在 blocks.js。占半栏还是整行、先后次序照 model/layout.js。
 // 一切改动都走工作本（doc.set / insert / remove / move），每笔带一句人话，可撤销。
 // ctx：{ doc, top（顶层键）, context（词典语境）, notice(text), yi（国师还没落的几处，朱笔写在各格底下：agent/onpage.js；没有是 null） }
-import { h } from '../../core/dom.js';
+import { h, replaceChildren as put } from '../../core/dom.js';
 import { format, parse } from '../model/path.js';
 import { labelAt, pathLabel, shapeOf, BIG_MAP_KEYS } from '../model/catalog.js';
 import { valueName, choicesAt } from '../model/naming.js';
 import { fieldHelp, rangeText, outOfRange } from '../model/help.js';
 import { linkOf, linkAt, rosterOf, searchRoster, pickOps, LINK_NOUN, ROSTER_TOP } from '../model/links.js';
-import { proseAsks } from '../model/asks.js';
+import { proseAsks, portraitAsks } from '../model/asks.js';
+import { isPicture, isPictureField, isPortrait } from '../model/pictures.js';
 import { arrange, spanOf, isLong, listForm, wideOf } from '../model/layout.js';
 import { sampleAt, wordsAt, kindAt } from '../model/samples.js';
 import { inWords } from '../model/digest.js';
@@ -17,6 +18,7 @@ import { choiceEditor, boolEditor, manyEditor, ROW } from './choice.js';
 import { roster } from './roster.js';
 import { colorOf } from './face.js';
 import { colorEditor } from './palette.js';
+import { picture, pictureEditor, ownerOf } from './picture.js';
 import * as schema from '../../adapter/workshop-schema.js';
 
 let seq = 0;
@@ -46,7 +48,7 @@ export const helpOf = (segs) => fieldHelp(segs, { kernel: schema.characterFields
 
 // 这一项占半栏、整行还是自成一块
 function spanFor(segs, key, value) {
-  if (tooBig(value)) return 'wide';
+  if (tooBig(value) || isPictureField(key, value)) return 'wide';
   const linked = !!linkOf(segs);
   if (typeof value === 'string' && !linked && helpOf(segs).options) return 'cell';
   return spanOf(key, value, { linked, optionsOf: (k) => choicesAt(segs.concat(0, k)) });
@@ -60,7 +62,7 @@ export function fieldGrid(ctx, segs, obj, { keys = null, labelOf = null, noteOf 
   const items = arrange((keys || Object.keys(all)).filter((k) => k in all).map((key) => ({ key, span: spanFor(segs.concat(key), key, all[key]) })));
   return h('div.ws-grid' + (noted ? '.noted' : ''), items.map(({ key, span }) => {
     const at = segs.concat(key), label = labelOf ? labelOf(key) : '';
-    if (read || !(key in obj)) return freshRow(ctx, at, key, { span, label }, read ? h('p.ws-read', inWords(ctx.doc.scenario, at, all[key])) : ctx.yi.line(ctx.yi.at(at)));
+    if (read || !(key in obj)) return freshRow(ctx, at, key, { span, label }, read ? h('p.ws-read', isPicture(all[key]) ? picture(all[key], { name: ownerOf({ item: obj }, ['item', key]) }) : inWords(ctx.doc.scenario, at, all[key])) : ctx.yi.line(ctx.yi.at(at)));
     return fieldRow(ctx, at, key, obj[key], { span, label, note: noteOf ? noteOf(key) : undefined });
   }));
 }
@@ -80,24 +82,35 @@ export function fieldRow(ctx, segs, key, value, { removable = true, label = '', 
   const name = nameParts(label || labelAt(ctx.doc.scenario, segs, ctx.context), key);
   const drop = removable ? h('button.ws-x', { type: 'button', title: '删去这一项（可撤销）', onclick: () => ctx.doc.remove(segs, say(ctx, segs, '删')) }, '×') : null;
   if (span === 'block') return blockBody(inner, segs, value, key, { name, note: text, drop });
-  const asks = ctx.say ? proseAsks(ctx.doc.scenario, segs, value) : [], yi = ctx.yi && ctx.yi.at(segs);
+  const yi = ctx.yi && ctx.yi.at(segs);
   const row = h('div.ws-f.' + span, { dataset: { path: format(segs) } },
     h('label' + (text ? '.told' : ''), { onclick: () => { const t = row.querySelector('.ws-v [data-fk]') || row.querySelector('.ws-v input, .ws-v textarea, .ws-v button'); if (t) t.focus(); } }, name),
-    h('div.ws-v', valueEditor(inner, segs, value, key, help, { roomy: true }), yi ? ctx.yi.line(yi) : null, text ? h('small.ws-fnote', text) : null, asks.length ? proseTag(ctx, asks) : null),
+    h('div.ws-v', valueEditor(inner, segs, value, key, help, { roomy: true }), yi ? ctx.yi.line(yi) : null, text ? h('small.ws-fnote', text) : null, ctx.say && typeof (value ?? '') === 'string' ? askTag(ctx, segs) : null),
     drop);
   return yi ? ctx.yi.strike(row, yi) : row;
 }
 
-// 成段的文字：右下角一枚小签请国师——空着「请国师拟」（总显着）；有字「润色 · 续写」（指着这一行、在这一格里写时才显）。
-// 点了话就呈，圈定这一格；改动照常成折子，看过再落
-function proseTag(ctx, asks) {
-  const blank = asks[0].id === 'draft';
-  return h('span.ws-gs' + (blank ? '.blank' : ''), h('i.shi'),
-    asks.map((a) => h('button', { type: 'button', title: a.text, onclick: () => ctx.say(a.text, { send: true, pin: a.pin }) }, a.label)));
+// 成段的文字、立绘：右下角一枚小签请国师——空着「请国师拟」「请国师画」（总显着）；有了「润色 · 续写」「请国师重画」（指着这一行、在这一格里写时才显）。
+// 点了话就呈，圈定这一格；改动照常成折子，看过再落。写着字、换着图，签跟着换（data-live：外壳在每笔之后叫一声 repaint）
+function askTag(ctx, segs) {
+  const asks = () => (isPortrait(segs) ? portraitAsks : proseAsks)(ctx.doc.scenario, segs, ctx.doc.get(segs));
+  if (!asks().length) return null;
+  const el = h('span.ws-gs', { dataset: { live: '' } });
+  let had = '';
+  el.repaint = () => {
+    const now = asks(), ids = now.map((a) => a.id).join(' ');
+    if (ids === had) return;
+    had = ids;
+    el.classList.toggle('blank', ids === 'draft');
+    put(el, h('i.shi'), now.map(({ id, label, text }) => h('button', { type: 'button', title: text, onclick: () => { const a = asks().find((x) => x.id === id); if (a) ctx.say(a.text, { send: true, pin: a.pin }); } }, label)));
+  };
+  el.repaint();
+  return el;
 }
 
 // roomy：这一格宽敞（一项占半栏、整行的），短的几样都写出来圈
 export function valueEditor(ctx, segs, value, key, help = helpOf(segs), { roomy = false } = {}) {
+  if (isPictureField(key, value)) return pictureEditor(ctx, segs);
   const shape = shapeOf(value);
   const lk = shape === 'text' || shape === 'none' ? linkOf(segs) : null;
   if (lk && !lk.multi) return linkEditor(ctx, segs, value, key, lk);

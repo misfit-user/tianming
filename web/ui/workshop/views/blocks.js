@@ -8,6 +8,7 @@ import { looksLikeId } from '../model/known.js';
 import { sampleAt, keysAt } from '../model/samples.js';
 import { listForm, mapForm, columnsOf, rowsOf, wideOf, JOINT } from '../model/layout.js';
 import { inWords } from '../model/digest.js';
+import { createBook } from '../model/pictures.js';
 import { fieldGrid, textEditor, numberEditor, chipsEditor, adding, helpOf, say, opened, originId, isPlain, sizeOf, grow } from './fields.js';
 import { choiceEditor, boolEditor, manyEditor, ROW } from './choice.js';
 import { slip } from './slip.js';
@@ -397,14 +398,15 @@ export function bigValue(ctx, segs, value) {
 }
 
 // 原文：一段 JSON，改了点「照此改」才落到工作本
+// 里头的图写成编号（〔图1·webp·约96 KB〕），不把几万字的编码摊出来；照此改时换回去
 export function rawEditor(ctx, segs, value, { readonly = false, compact = false } = {}) {
-  const text = JSON.stringify(value, null, 2);
+  const book = createBook(), text = book.seal(JSON.stringify(value, null, 2));
   const ta = h('textarea.ws-raw', { value: text, spellcheck: 'false', readonly: readonly ? true : null, style: compact ? { minHeight: '8rem' } : null });
   const msg = h('small.ws-hint');
   const apply = h('button.ws-pb.zhu', { type: 'button', disabled: true, onclick: () => {
     let v;
     try { v = JSON.parse(ta.value); } catch (err) { msg.textContent = '不是合法的 JSON：' + err.message; msg.classList.add('bad'); return; }
-    ctx.doc.set(segs, v, say(ctx, segs, '改原文'));
+    ctx.doc.set(segs, book.open(v, false).value, say(ctx, segs, '改原文'));
   } }, '照此改');
   ta.addEventListener('input', () => { apply.disabled = ta.value === text; msg.textContent = ''; msg.classList.remove('bad'); });
   return h('div', ta, readonly ? h('small.ws-hint', '只读：这一块太大，请在专门的编辑处改') : h('div.ws-pbs', { style: { marginTop: '.375rem' } }, apply, msg));

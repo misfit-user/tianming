@@ -61,9 +61,9 @@ function installFakeDom() {
     addEventListener(t, fn) { (this.listeners[t] = this.listeners[t] || []).push(fn); }
     removeEventListener() {}
     contains(n) { for (let x = n; x; x = x.parentNode) if (x === this) return true; return false; }
-    // 只认一种选择器：[data-某="值"]（工作台重画之后凭它把光标送回去），别的一律当作没有
+    // 只认两种选择器：[data-某="值"]（工作台重画之后凭它把光标送回去）、[data-某]（一笔之后叫各格自己重画），别的一律当作没有
     querySelector(sel) { const m = /^\[data-([a-z]+)="(.*)"\]$/.exec(sel); return m ? this.find((e) => String(e.dataset[m[1]]) === m[2]) : null; }
-    querySelectorAll() { return []; }
+    querySelectorAll(sel) { const m = /^\[data-([a-z]+)\]$/.exec(sel), out = []; if (m) (function walk(el) { for (const c of el.children) { if (m[1] in c.dataset) out.push(c); walk(c); } })(this); return out; }
     closest() { return null; }
     focus() { document.activeElement = this; }
     blur() { if (document.activeElement === this) document.activeElement = null; }

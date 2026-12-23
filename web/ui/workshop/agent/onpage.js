@@ -7,6 +7,7 @@ import { relocate, relocateAll, sameValue } from '../model/align.js';
 import { placeOf } from '../model/catalog.js';
 import { isShort } from '../model/bundles.js';
 import { compareText } from '../model/folio.js';
+import { isPicture } from '../model/pictures.js';
 import { groupsOf } from './mapwork.js';
 import { valuesOf } from './values.js';
 import { doubtLine } from './items.js';
@@ -79,10 +80,10 @@ export function createOnPage({ work, off, doubts = () => [], doc, live, take }) 
     const el = h((block ? 'div' : 'label') + '.ws-yi' + (block ? '.block' : inline ? '.inline' : ''), tick(s), h(block ? 'div' : 'span', v.el, clash, doubtLine(doubts(s.row.hunk))));
     return bind(el, () => { const st = stateOf(s); el.hidden = st === 'same'; clash.hidden = st !== 'clash'; el.classList.toggle('off', !on(s)); });
   }
-  // 要换掉的墨字：短的划一道细朱线；成段的整个重写了，墨色淡下去；只动了几个字的，底下的朱字里逐字标着，墨字不动
+  // 要换掉的墨字：短的划一道细朱线；成段的整个重写了，墨色淡下去（图也是）；只动了几个字的，底下的朱字里逐字标着，墨字不动
   function strike(el, s) {
     const { type, list, before: was, after: now } = s.row, text = typeof was === 'string' && !isShort(was);
-    const cls = type === 'removed' ? 'qu' : list || was === undefined || (text && compareText(was, String(now ?? '')).kind === 'edit') ? '' : text ? 'dan' : isShort(was) ? 'qu' : '';
+    const cls = isPicture(was) ? 'dan' : type === 'removed' ? 'qu' : list || was === undefined || (text && compareText(was, String(now ?? '')).kind === 'edit') ? '' : text ? 'dan' : isShort(was) ? 'qu' : '';
     return cls ? bind(el, () => el.classList.toggle(cls, on(s) && !stateOf(s))) : el;
   }
   // 要添的一整条：不取它，字淡下去

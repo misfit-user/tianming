@@ -6895,6 +6895,11 @@
       "size": 20736
     },
     {
+      "path": "ui/adapter/workshop-pictures.js",
+      "sha256": "58b093a62043708028abb4719afbe63a2c2b8cf611f9cb3acd20dbb3382184e0",
+      "size": 3021
+    },
+    {
       "path": "ui/adapter/workshop-schema.js",
       "sha256": "346cbb7081ef3cf8e0a787f5f439175efea455c7d1a63b3af3a44dbb9c6c893e",
       "size": 2077
@@ -7701,8 +7706,8 @@
     },
     {
       "path": "ui/workshop/agent/dock.css",
-      "sha256": "30bef3058d7077636417e5f486bcb2b32d45358cb5eb6b6ec4a7f1386009818e",
-      "size": 72418
+      "sha256": "fd6de34c51eaf4347c008e09d2256b6e1c8aea622c0e479c8eb430d90a89aa7a",
+      "size": 73295
     },
     {
       "path": "ui/workshop/agent/dock.js",
@@ -7721,8 +7726,8 @@
     },
     {
       "path": "ui/workshop/agent/items.js",
-      "sha256": "070e7517fcfe866861cc3ab23d2e2f3a6b263850c8e198ab8d9c7f0f5c747a12",
-      "size": 8708
+      "sha256": "532d0825db8289b68f80075fd88ee112726b00ff75b6bb6c07642650a66df17a",
+      "size": 9116
     },
     {
       "path": "ui/workshop/agent/kinds.js",
@@ -7756,8 +7761,8 @@
     },
     {
       "path": "ui/workshop/agent/onpage.js",
-      "sha256": "6195a2b5e7d4b8abdcf98b723f229874ebdc122abed71f2af9107f6fd8a465ae",
-      "size": 8152
+      "sha256": "f7b70155deba39666929abc2aa6a47294872d9286f69ebf3701338bf88de902d",
+      "size": 8242
     },
     {
       "path": "ui/workshop/agent/results.js",
@@ -7781,8 +7786,8 @@
     },
     {
       "path": "ui/workshop/agent/steps.js",
-      "sha256": "2c61dfa62e0c00e0af9b9f6f25560ee997952e3baaf68ea369ea74a2389f46b0",
-      "size": 13583
+      "sha256": "3eefae69968f264a0e7e6617f10fe47c37c40878942390a4fb9e61fd15b483ff",
+      "size": 13740
     },
     {
       "path": "ui/workshop/agent/turn.js",
@@ -7791,8 +7796,8 @@
     },
     {
       "path": "ui/workshop/agent/values.js",
-      "sha256": "d2fa20dee282297e61bc5f5dc6cd15aa785b1e497dd99c5e6399cc60de2b7f88",
-      "size": 7962
+      "sha256": "27109d5943ce1eeca6d6c0eba69f80c7121a08e4e342c43b99f5f6bdb7c4d9a9",
+      "size": 9432
     },
     {
       "path": "ui/workshop/agent/writing.js",
@@ -7856,13 +7861,13 @@
     },
     {
       "path": "ui/workshop/model/asks.js",
-      "sha256": "da22c08e3142029e667041645a6f868a7e3ef71f16d3231a106d4aa56d68f8a4",
-      "size": 24425
+      "sha256": "df8e749c9e38f2df40f6eb89a8a897f3c9e809a857eaa1628f6b789bb7a951b6",
+      "size": 25202
     },
     {
       "path": "ui/workshop/model/bundles.js",
-      "sha256": "1a637ae16a5ead6e26df89d46e38860b6d44270cbf8814b8236702a864a1178e",
-      "size": 6186
+      "sha256": "5309cfb84192d729c00e0a421a9238c7f8edf247dd39de199ebea1e979fd6a44",
+      "size": 6585
     },
     {
       "path": "ui/workshop/model/catalog.js",
@@ -7891,8 +7896,8 @@
     },
     {
       "path": "ui/workshop/model/digest.js",
-      "sha256": "8dc492cfe77ad7eb348e2922988bf205a24ed7a60abfafd9728033db56fb22f5",
-      "size": 6490
+      "sha256": "d8578c5df2c8a40f38f3f823186caf771e0a34921977b076f5498dd5c8d4d552",
+      "size": 6686
     },
     {
       "path": "ui/workshop/model/doc.js",
@@ -7916,8 +7921,8 @@
     },
     {
       "path": "ui/workshop/model/help.js",
-      "sha256": "49b7a438add0d1b81df306cbb6dbad108bc3394f1d16fcb69d8ec4200ac5c9af",
-      "size": 16438
+      "sha256": "d4ac180a17db2b4ed63d882448db49711c335ebd3917cd837788bacd028468a8",
+      "size": 16451
     },
     {
       "path": "ui/workshop/model/idea.js",
@@ -7965,14 +7970,19 @@
       "size": 2503
     },
     {
+      "path": "ui/workshop/model/pictures.js",
+      "sha256": "033257ee6e2b3755673b8c415c2ca9a54beaf3d63d0ba80b913f562d10245346",
+      "size": 4925
+    },
+    {
       "path": "ui/workshop/model/pigments.js",
       "sha256": "db67bebf623098b7f0d556287883d8027e9a870cbc6fabe2bcdfaa602403b14c",
       "size": 6759
     },
     {
       "path": "ui/workshop/model/register.js",
-      "sha256": "515408604086fc682cb7b7e13bef9fa28ac23cf19c3bd9617d5cc0b9aef8c094",
-      "size": 9490
+      "sha256": "0ef75eb360d2a24b9a55f3f1f25cc74a5687f89275baa2e2238ac9faa072f0a2",
+      "size": 9588
     },
     {
       "path": "ui/workshop/model/samples.js",
@@ -7996,8 +8006,8 @@
     },
     {
       "path": "ui/workshop/views/blocks.js",
-      "sha256": "2864cd937f2bf2e9c266c4a4369a42eb0d8eb031e3216cc74f5870890eca822c",
-      "size": 28077
+      "sha256": "946f1b8660ef09ab495f873fb8c1edd19969c8cf580b41e9e9097a8462ac0ec9",
+      "size": 28304
     },
     {
       "path": "ui/workshop/views/chapter.js",
@@ -8011,8 +8021,8 @@
     },
     {
       "path": "ui/workshop/views/collection.js",
-      "sha256": "b184dd1d93fe475e03d32c47ceeccdd92555a112049350ead4d4f2e499437128",
-      "size": 20142
+      "sha256": "fd2b467e8c0f3641999f724bdd69805e0ec9d7b244d66fe7c7c7bb13703a1eb7",
+      "size": 20657
     },
     {
       "path": "ui/workshop/views/cover.js",
@@ -8026,13 +8036,13 @@
     },
     {
       "path": "ui/workshop/views/face.js",
-      "sha256": "72036c85b0de5716cce46b01796625bfa1d518dd874e971d4bf2c7c42b484e99",
-      "size": 1451
+      "sha256": "e213eee490f278839fa1d7d6efb34aef9a9114e13217a146d7abc7f9f11d44f1",
+      "size": 1586
     },
     {
       "path": "ui/workshop/views/fields.js",
-      "sha256": "62829ea5fd51b39511d9fecd433b7aef081195eb98f6ec9a292d3f439974fc9a",
-      "size": 24026
+      "sha256": "58754726b619a13668158ef7265e138471104b588d977e10f2de7f2fcd0da734",
+      "size": 24920
     },
     {
       "path": "ui/workshop/views/finder.js",
@@ -8076,8 +8086,8 @@
     },
     {
       "path": "ui/workshop/views/menu.js",
-      "sha256": "94dd101d5e14b8ce6f36b149928c6c82543d5feb1f33bd29fbd3524b2a8ba330",
-      "size": 2722
+      "sha256": "4a90b692ee79fbaa5b488c922ac30979660c55a771ed0de734f6b79201fc3d8d",
+      "size": 2931
     },
     {
       "path": "ui/workshop/views/notice.js",
@@ -8086,8 +8096,13 @@
     },
     {
       "path": "ui/workshop/views/palette.js",
-      "sha256": "fd5632fbf1faccad7b4f810000d3acc7cf71699e38081e7f5d30333d7dc23356",
-      "size": 6123
+      "sha256": "b3e5bc644be7a1ea9e1b7f6983a1a91043844d312eb3a4008d28a6aa43574d6b",
+      "size": 6133
+    },
+    {
+      "path": "ui/workshop/views/picture.js",
+      "sha256": "3f6ab4372df1267f48ffc30374f6c02be2400fb25cf7528554103e7050f7ad3d",
+      "size": 7707
     },
     {
       "path": "ui/workshop/views/rail.js",
@@ -8111,8 +8126,8 @@
     },
     {
       "path": "ui/workshop/views/shell.js",
-      "sha256": "cbd40a9103646add8dd44bfde739c9964f155ab8c84722abd18fb34bb91a6136",
-      "size": 33489
+      "sha256": "73ed2225d1a066602545e4ecc766a842b619abbd9181c8d13643230dc2d65489",
+      "size": 33672
     },
     {
       "path": "ui/workshop/views/slip.js",
@@ -8146,8 +8161,8 @@
     },
     {
       "path": "ui/workshop/workshop.css",
-      "sha256": "82f430c62e5cccf7f97fe330703362eeaf5588c85e87dc27b6793028a104b7bc",
-      "size": 119085
+      "sha256": "e2b37c42e9be9b13fbe3765c0bc495f59d2b0c75eef7d5271bfbdaa3875b9eb5",
+      "size": 123279
     },
     {
       "path": "vendor/models/README.md",

@@ -259,7 +259,7 @@ export async function createAtlas(shell) {
     lens.setValue(st.layer);
     // 绘地时只许挪图、推拉：三档、鱼尾都歇着（一点就离了正在勾的这块）；Ctrl Z 撤的是落下的点。空图没有可分档、可设色的
     const drawing = !!st.draft, none = !st.idx.cells.length, level = st.marks ? st.marks.level : st.level;
-    root.classList.toggle('ws-native-undo', drawing);
+    root.classList.toggle('ws-own-undo', drawing);
     root.classList.toggle('blank', none);
     tiers.forEach((b, n) => { const on = !none && n === level; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.disabled = drawing || none; });
     far.disabled = near.disabled = none && !drawing;

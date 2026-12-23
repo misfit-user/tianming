@@ -15,6 +15,7 @@ import { glanceView } from './glance.js';
 import { createFinder } from './finder.js';
 import { createNotice } from './notice.js';
 import { spot } from './spot.js';
+import { createScratch } from './scratch.js';
 import { unfold } from './blocks.js';
 import { createCrib } from './crib.js';
 import { createTopbar } from './topbar.js';
@@ -520,10 +521,21 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     point: (id, keys) => atlas?.marks.point(id, keys), retake: (id) => atlas?.marks.retake(id), recheck: () => atlas?.marks.recheck(), hide: (id) => atlas?.marks.hide(id), settle: (id) => atlas?.marks.settle(id) } : null;
 
   // ---------- 键盘 ----------
+  const scratch = createScratch(() => (session.doc ? session.doc.revision : 0));
   function onKey(e) {
-    if (closed || document.querySelector('.q-juan-veil')) return;
+    if (closed) return;
     const mod = e.ctrlKey || e.metaKey;
-    const t = e.target;
+    const t = e.target, k = String(e.key).toLowerCase(), veiled = !!document.querySelector('.q-juan-veil');
+    // 撤、重做：先撤这一格里没进稿子的字，再轮到稿子。展卷开着的只撤字；正绘着地的，撤的是落下的点，舆图自己管
+    if (mod && !e.altKey && (k === 'z' || k === 'y')) {
+      const again = k === 'y' || e.shiftKey, mine = !veiled && !!session.doc && !t.closest?.('.ws-own-undo');
+      if (!mine && !scratch.isText(t)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!scratch.back(t, again) && mine) { if (again) redo(); else undo(); }
+      return;
+    }
+    if (veiled) return;
     // Alt ←→：退回、再往前（写字的地方不抢：那是逐词挪光标）
     if (e.altKey && !mod && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !(t && t.closest && t.closest('input, textarea, select'))) {
       e.preventDefault();
@@ -531,7 +543,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
       return;
     }
     // Alt ↑↓：翻到上一条、下一条（没有名录的翻页），正写着哪一格还在哪一格。下拉的单子不抢（Alt ↓ 是展开它）
-    if (e.altKey && !mod && !e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && session.doc && view && view.turn && !(t && t.closest && t.closest('select, .ws-pick, .ws-seek, .ws-dock-slot'))) {
+    if (e.altKey && !mod && !e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && session.doc && view && view.turn && !(t && t.closest && t.closest('select, .ws-pick, .ws-seek, .ws-own-alt'))) {
       e.preventDefault();
       e.stopPropagation();
       dock?.giveWay?.();
@@ -539,12 +551,8 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
       return;
     }
     if (!mod || e.altKey) return;
-    const k = e.key.toLowerCase();
-    const native = t && t.closest && t.closest('.ws-raw, .ws-native-undo');
     if (k === 's') { e.preventDefault(); e.stopPropagation(); save(); }
     else if (k === 'k') { e.preventDefault(); e.stopPropagation(); if (session.doc) finder.focus(); }
-    else if (k === 'z' && !native && session.doc) { e.preventDefault(); e.stopPropagation(); if (e.shiftKey) redo(); else undo(); }
-    else if (k === 'y' && !native && session.doc) { e.preventDefault(); e.stopPropagation(); redo(); }
   }
   window.addEventListener('keydown', onKey, true);
 
@@ -556,6 +564,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     clearInterval(autosaveTimer);
     document.removeEventListener('visibilitychange', onHide);
     window.removeEventListener('keydown', onKey, true);
+    scratch.dispose();
     for (const off of docOffs) off();
     docOffs = [];
     grip.dispose();

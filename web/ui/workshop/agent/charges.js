@@ -61,8 +61,8 @@ export function createCharges(o) {
     mine([]);
     o.leave();
   } });
-  const ol = h('ol.ag-jobs');
-  const adder = h('textarea.ag-jin.ws-native-undo', { rows: 1, spellcheck: 'false', 'aria-label': '再添一件',
+  const ol = h('ol.ag-jobs.ws-own-alt');
+  const adder = h('textarea.ag-jin', { rows: 1, spellcheck: 'false', 'aria-label': '再添一件',
     onblur: () => { if (!o.running()) take(); }, onkeydown: onAdd,   // 国师办着时，按了回车才递过去
     onpaste: (e) => {
       const lines = C.readLines(e.clipboardData && e.clipboardData.getData('text/plain'));
@@ -90,7 +90,7 @@ export function createCharges(o) {
         x.state === 'wait' && !x.held && !x.gone ? h('button.ws-x', { type: 'button', title: '这件不必做了：告诉国师', onclick: () => strike(x) }, '×') : null);
     } else {
       const done = x.state === 'done';
-      row.box = done ? null : h('textarea.ag-jin.ws-native-undo', { rows: 1, spellcheck: 'false', value: C.nameOf(x), 'aria-label': '第 ' + (i + 1) + ' 件',
+      row.box = done ? null : h('textarea.ag-jin', { rows: 1, spellcheck: 'false', value: C.nameOf(x), 'aria-label': '第 ' + (i + 1) + ' 件',
         onfocus: () => { if (row.box.value !== x.text) row.box.value = x.text; },
         onblur: () => { mine(C.rewrite(o.list(), x.id, row.box.value)); if (row.box.isConnected) row.box.value = C.nameOf(x); },
         onkeydown: (e) => onRow(e, x.id) });

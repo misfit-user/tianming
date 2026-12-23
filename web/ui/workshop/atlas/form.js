@@ -10,7 +10,7 @@ export const field = (label, control, hint = '') => h('div.ws-f', h('label', lab
 // 一行字，改定才写：commit(字) 还成不成。Esc 放回原字
 export function nameIn(value, commit, { fk = '', off = false, ph = '', empty = false } = {}) {
   const was = String(value || '');
-  const input = h('input.ws-in.ws-native-undo', { type: 'text', value: was, placeholder: ph, disabled: off, spellcheck: 'false', dataset: { fk },
+  const input = h('input.ws-in', { type: 'text', value: was, placeholder: ph, disabled: off, spellcheck: 'false', dataset: { fk },
     onkeydown: (e) => {
       if (e.isComposing) return;
       if (e.key === 'Escape') { e.stopPropagation(); input.value = was; input.classList.remove('bad'); input.blur(); } else if (e.key === 'Enter') input.blur();
@@ -26,7 +26,7 @@ export function nameIn(value, commit, { fk = '', off = false, ph = '', empty = f
 }
 
 // 一行字，随写随记（还没成的草图、分设的新名）；回车就办
-export const noteIn = (value, set, done, { fk = '', ph = '' } = {}) => h('input.ws-in.ws-native-undo', { type: 'text', value: value || '', placeholder: ph, spellcheck: 'false', dataset: { fk },
+export const noteIn = (value, set, done, { fk = '', ph = '' } = {}) => h('input.ws-in', { type: 'text', value: value || '', placeholder: ph, spellcheck: 'false', dataset: { fk },
   oninput: (e) => set(e.target.value), onkeydown: (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); done(); } } });
 
 const face = (o, popup) => h('button.ws-in.ws-link.ws-sel', { type: 'button', 'aria-haspopup': popup, disabled: !!o.off, title: o.title || null, dataset: { fk: o.fk } },

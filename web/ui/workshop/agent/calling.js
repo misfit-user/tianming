@@ -5,6 +5,7 @@
 // 两张单子从版框上沿翻开，光标一直在笺上：↑↓ 挑、回车（或 Tab）定、Esc 罢了。
 import { h, replaceChildren as put } from '../../core/dom.js';
 import { hitList, nameLine } from '../views/hits.js';
+import { typeIn } from '../views/scratch.js';
 import { suggest, pickOf } from '../model/names.js';
 import { wordsOf } from '../model/register.js';
 
@@ -33,7 +34,7 @@ export function actIn(text, acts) {
 
 // o：{ input 笺, book() 眼下的名册（没开卷的为 null）, sc() 名册照的那一份稿子, recent() 近来看过的几处的路径, page() 翻开着哪一页,
 //      acts() 会办的几样 [{ group, label, key（拼音）, brief, need（要写上话才办）, more（后面可以接着写）, off（眼下办不了的缘由）, run(话) }],
-//      pane: { show(几个节点), hide(), shown() }, wrote() 笺上的字动过了 }
+//      pane: { show(几个节点), hide(), shown() } }
 export function createCalling(o) {
   const { input, pane } = o;
   const layer = h('div.ag-zhu', { 'aria-hidden': 'true' });
@@ -98,16 +99,11 @@ export function createCalling(o) {
   }
 
   // ---------- 挑定 ----------
-  // 从第 from 个字到光标，换成这几个字：走浏览器自己的写入，Ctrl+Z 退得回来
+  // 从第 from 个字到光标，换成这几个字：照人打的写，Ctrl+Z 退得回来
   function write(from, text) {
     const to = caret();
     input.focus();
-    input.setSelectionRange(from, to);
-    if (!(document.execCommand && document.execCommand('insertText', false, text))) {
-      input.value = input.value.slice(0, from) + text + input.value.slice(to);
-      input.setSelectionRange(from + text.length, from + text.length);
-      wrote();
-    }
+    typeIn(input, text, from, to);
   }
   // 同名的不止一处，名字后头括上是哪一处的：人看得明白，国师也看得明白
   function pick(place) {
@@ -124,7 +120,6 @@ export function createCalling(o) {
     close();
     a.run(rest);
   }
-  function wrote() { paint(); o.wrote(); }
 
   // ---------- 键盘 ----------
   // 这一下归单子管了没有

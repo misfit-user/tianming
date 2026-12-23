@@ -45,6 +45,7 @@ import { icon } from './icons.js';
 import { yin, press, MODE_YIN } from './seals.js';
 import { upright } from '../views/upright.js';
 import { ring, dry } from '../views/spot.js';
+import { typeIn } from '../views/scratch.js';
 import { modelState, connectPane } from './connect.js';
 
 const MODE_KEY = 'tm_ws_agent_mode';
@@ -60,6 +61,7 @@ const PH = {
 };
 const CONTINUE = '继续完成上面尚未完成的改动，全部完成后再调用 finish，不要重复已做的。';
 const EXECUTE = '按上面的计划执行这些改动；改完用 validateDraft 自查后调用 finish。';
+const LANDED = '已落笔。接着说，就在同一段对话里';
 const STOP_CN = { answered: '答了', explained: '讲完了', finish: '完成', maxIterations: '轮数用完', tokenBudget: '上下文超限', outputLimit: '单次输出超限', finishBlocked: '校验未过', noToolCalls: '国师没再动手', aborted: '停下了', planned: '已出计划', needsClarification: '要请教', needsConfirmation: '要你定夺', noProgress: '没有进展', taskBudget: '预算用完' };
 
 let cssReady = null;
@@ -125,7 +127,7 @@ export async function createDock(shellApi) {
   // 书写笺：版框里头一行眼下在哪，再是附件、笺、一栏家什；框下一行状态
   const focusChip = h('div.ag-focus', { hidden: true });
   const attRow = h('div.ag-att', { hidden: true });
-  const input = h('textarea.ag-in.ws-native-undo', { rows: 2, spellcheck: 'false', placeholder: PH.review,
+  const input = h('textarea.ag-in', { rows: 2, spellcheck: 'false', placeholder: PH.review,
     oninput: (e) => { calling.typed(e); paintGo(); },
     oncompositionend: () => calling.typed(),
     onkeydown: (e) => {
@@ -165,7 +167,7 @@ export async function createDock(shellApi) {
   const waiting = () => !st.run && !!st.folio && !!st.draft;
   const wetBook = () => (waiting() ? bookOf(st.draft, st.folio) : docBook());
   const calling = createCalling({ input, book: wetBook, sc: () => (waiting() ? st.draft : st.doc.scenario),
-    recent: () => visited(), page: () => (api.session && api.session.ui && api.session.ui.key ? api.session.ui.key.get(api.session.ui.chapter) || '' : ''), acts: () => acts(), wrote: () => paintGo(),
+    recent: () => visited(), page: () => (api.session && api.session.ui && api.session.ui.key ? api.session.ui.key.get(api.session.ui.chapter) || '' : ''), acts: () => acts(),
     pane: { show: (nodes) => openPop('call', null, nodes), hide: () => { if (popKind === 'call') closePop(); }, shown: () => popKind === 'call' } });
   const named = createNamed({ book: docBook, go: (segs) => go(segs), gone: (name) => setStatus(waiting() && wetBook().find(name).some((f) => f.text === name) ? '「' + name + '」还在折子上，落了笔才翻得到' : '稿子里没有「' + name + '」了', 'warn') });
   const pen = (text) => { if (input.value !== text) input.value = text; calling.paint(); paintGo(); };   // 笺上换成这几个字
@@ -190,7 +192,9 @@ export async function createDock(shellApi) {
     ingest(e.dataTransfer.files);
   });
 
+  let said = '';
   function setStatus(text, tone = '') {
+    said = text;
     status.className = 'ag-status' + (tone ? ' ' + tone : '');
     status.title = text || '';
     put(status, text ? [tone === 'busy' ? h('i.ag-ink') : null, text, tone === 'busy' && st.run ? clock : null] : []);
@@ -503,7 +507,10 @@ export async function createDock(shellApi) {
     if (doc) {
       // 你撤销、重做国师的那几笔：下一句告诉国师（以当前稿为准，别当撤掉的还在）
       st.offDoc = doc.on('change', (c) => {
-        if (c.entry && c.entry.kind === 'guoshi' && (c.kind === 'undo' || c.kind === 'redo')) st.notes.push((c.kind === 'undo' ? '撤销了「' : '又恢复了「') + c.entry.label + '」那一笔');
+        if (c.entry && c.entry.kind === 'guoshi' && (c.kind === 'undo' || c.kind === 'redo')) {
+          st.notes.push((c.kind === 'undo' ? '撤销了「' : '又恢复了「') + c.entry.label + '」那一笔');
+          if (said === LANDED) setStatus('');
+        }
         strokes.follow(c);
         paintFocus();
         paintWorld();
@@ -540,10 +547,12 @@ export async function createDock(shellApi) {
   }
   // 头一句话（或头一轮回话）上席，席心的问候就收起
   const clearEmpty = () => { const e = st.log && st.log.querySelector(':scope > .ag-empty'); if (e) { e.remove(); startsBox = null; } };
+  // 按过的钮跟着折子收走了，键盘没有着落：落回笺上，接着就能说。正拿着别处的不抢
+  const home = () => { if (!document.activeElement || document.activeElement === document.body) input.focus({ preventScroll: true }); };
+  // 替人把话拟在笺上。笺上原有的字换掉了，Ctrl+Z 找得回来
   function fill(text, append) {
-    pen(append && input.value ? input.value.replace(/\s+$/, '') + '\n' + text : text);
     input.focus();
-    input.setSelectionRange(input.value.length, input.value.length);
+    typeIn(input, append && input.value ? input.value.replace(/\s+$/, '') + '\n' + text : text);
   }
   // ---------- 起手的事：随所在的章换的两三样在前，再是常备的几样（一共至多七行，别的在 ＋ 里） ----------
   // 要模型动手的先把话拟在笺上（看过、改过再呈）；体检、审阅、讲解直接做
@@ -980,6 +989,7 @@ export async function createDock(shellApi) {
       clearDraft();
       api.notice('国师记下了 ' + r.committed + ' 条', 'ok');
       setStatus('记下了。接着说，就在同一段对话里');
+      home();
       return;
     }
     put(f.acts, h('small.ag-dim', h('i.ag-ink'), '正在落笔……'));
@@ -1038,7 +1048,7 @@ export async function createDock(shellApi) {
     t.el.classList.add('applied');
     clearDraft();
     api.notice('国师的改动已落笔 ' + n + ' 处', 'ok');
-    setStatus('已落笔。接着说，就在同一段对话里');
+    setStatus(LANDED);
     // 主案翻到折子上头一处；眼下开着的正是动到的一处，就不挪；人正在图上绘着、染着，也不挪。头一处在图上的、图正摆着的，改到的几处一齐圈出来
     const here = ((api.focus && api.focus()) || {}).path, there = who.filter((x) => x.segs), kept = held ? relocate(doc.scenario, held.to) : [];
     try {
@@ -1049,6 +1059,7 @@ export async function createDock(shellApi) {
       else if (!there.some((x) => format(x.segs) === here)) go(there[0].segs);
     } catch (_err) { /* 翻不过去不碍事 */ }
     if (f.yi) dry(api.el, accepted.filter((d) => d.type !== 'atlas' && d.type !== 'removed').map((d) => ({ path: format(relocate(doc.scenario, d.to)), item: !!d.item })));
+    home();
   }
   // 稿子落了、要记下的没存上：说缘由，给「再存一次」（稿子不回退）
   function fxFail(fx, r) {
@@ -1069,6 +1080,7 @@ export async function createDock(shellApi) {
     t.el.classList.add('dropped');
     clearDraft();
     setStatus('放弃了。接着说，国师从现在的稿子起手');
+    home();
   }
 
   function fileKey() {

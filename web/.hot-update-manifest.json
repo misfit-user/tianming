@@ -7666,13 +7666,13 @@
     },
     {
       "path": "ui/workshop/agent/calling.js",
-      "sha256": "8261d2405d0b68df8d99acb615a3c7f01920154a6e3efda8f872caf0294b5d55",
-      "size": 10307
+      "sha256": "dd48b6b98ae35d1f52f249835d59d7a6e5b4b42e390a35b3e2b99fb0e71e3564",
+      "size": 10006
     },
     {
       "path": "ui/workshop/agent/charges.js",
-      "sha256": "439a4c743b6f69fe1a457b353ac59b1837d93be3a2d04abc3ed579747f95bb06",
-      "size": 15273
+      "sha256": "4dc5914d2ab46c83b779cfa1e46f713919098355a0a9ee9e099acbc4803fde1f",
+      "size": 15254
     },
     {
       "path": "ui/workshop/agent/commit.js",
@@ -7701,8 +7701,8 @@
     },
     {
       "path": "ui/workshop/agent/dock.js",
-      "sha256": "1f3f9ae0da6dfbe461fa57f66641e9de2ff6447a04d5ed24a6f5a74dc3dfdce9",
-      "size": 92698
+      "sha256": "3b416d23eb43b14d4fb2db9bd3f8d67cfbdaf67e544ae106460dbc516a99db89",
+      "size": 93148
     },
     {
       "path": "ui/workshop/agent/faults.js",
@@ -7801,8 +7801,8 @@
     },
     {
       "path": "ui/workshop/atlas/atlas.js",
-      "sha256": "59fcf6eea9acb9d4358bc6b0156586621b3a2022e924f4bc69cceb62cea879f3",
-      "size": 42096
+      "sha256": "b242912e89e09ad096526865e5e10cc36269b3364c79fb48eeca64354b226838",
+      "size": 42093
     },
     {
       "path": "ui/workshop/atlas/brush.js",
@@ -7811,8 +7811,8 @@
     },
     {
       "path": "ui/workshop/atlas/form.js",
-      "sha256": "47a6419761df05e677ac2fbb672f6987dfe4da5827e4b4331640db1949032c7e",
-      "size": 3230
+      "sha256": "035cf9ae58e6d0d810ce421497d90e7f9817597efed5e7df3f91f67ca949c9b3",
+      "size": 3200
     },
     {
       "path": "ui/workshop/atlas/land.js",
@@ -8085,14 +8085,19 @@
       "size": 4001
     },
     {
+      "path": "ui/workshop/views/scratch.js",
+      "sha256": "57afc9695fe91763e57b2674dcba46480f68182d83fd49ad0a457532f0f59e41",
+      "size": 3441
+    },
+    {
       "path": "ui/workshop/views/scroll.js",
       "sha256": "5d9c07113d8bb3dd1415f05a19bac233679429ee4292ee77c6be3f4e0cc8923e",
       "size": 1727
     },
     {
       "path": "ui/workshop/views/shell.js",
-      "sha256": "59a6c4bad2b7fd401f3e6e576a828276b56ef8ce9293b688da8fbb572522eaa2",
-      "size": 32018
+      "sha256": "1ef2073cd5f9b641b223e8a530e0aaaf9ac8aef4c4720a8ea6e610f60b210aa7",
+      "size": 32415
     },
     {
       "path": "ui/workshop/views/slip.js",

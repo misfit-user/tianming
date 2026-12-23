@@ -8,6 +8,7 @@ const WEB = path.resolve(__dirname, '..', '..');
 
 // 假文档：元素、文字、类名、属性、事件，写字的格子有光标（换了字光标到末尾）；样式表一挂上就算载好，脚本一律载不上（要用的内核各支冒烟自己先装好）
 function installFakeDom() {
+  const onWindow = {};
   class Node {}
   class Text extends Node {
     constructor(t) { super(); this.data = String(t); this.parentNode = null; }
@@ -67,11 +68,22 @@ function installFakeDom() {
     focus() { document.activeElement = this; }
     blur() { if (document.activeElement === this) document.activeElement = null; }
     setSelectionRange(a, b = a) { this.selectionStart = a; this.selectionEnd = b; }
+    setRangeText(t, a, b) { this.value = this.value.slice(0, a) + t + this.value.slice(b); this.setSelectionRange(a + t.length); }
     scrollIntoView() {}
     getBoundingClientRect() { return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }; }
     get offsetWidth() { return 0; }
     select() {}
     fire(t, init) { for (const fn of this.listeners[t] || []) fn(Object.assign({ type: t, target: this, preventDefault() {}, stopPropagation() {} }, init)); }
+    // 走全程：窗口上抢先听的 → 自己 → 一层层往外 → 窗口（fire 只叫自己听见）
+    send(t, init) {
+      const e = Object.assign({ type: t, target: this, stopped: false, prevented: false, preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; } }, init);
+      const heard = (first) => { for (const x of [...(onWindow[t] || [])]) if (x.first === first && !e.stopped) x.fn(e); };
+      heard(true);
+      for (let n = this; n && !e.stopped; n = n.parentNode) for (const fn of n.listeners[t] || []) fn(e);
+      heard(false);
+      return e;
+    }
+    dispatchEvent(e) { return !this.send(e.type).prevented; }
     click() { this.fire('click'); }
     has(cls) { return this.classList.contains(cls); }
     find(fn) { for (const c of this.children) { if (fn(c)) return c; const d = c.find(fn); if (d) return d; } return null; }
@@ -88,8 +100,8 @@ function installFakeDom() {
   globalThis.Node = Node;
   globalThis.document = document;
   globalThis.window = globalThis;
-  globalThis.addEventListener = () => {};
-  globalThis.removeEventListener = () => {};
+  globalThis.addEventListener = (t, fn, first = false) => { (onWindow[t] = onWindow[t] || []).push({ fn, first: first === true }); };
+  globalThis.removeEventListener = (t, fn) => { onWindow[t] = (onWindow[t] || []).filter((x) => x.fn !== fn); };
   globalThis.CSS = { escape: (s) => String(s) };
   globalThis.innerWidth = 1920;
   globalThis.innerHeight = 1080;

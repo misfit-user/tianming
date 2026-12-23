@@ -46,10 +46,35 @@ function _sjlRecordPreview(sj){
   if (!parts.length && sj.zhengwen) parts.push('<div class="sj-preview-line"><span>政文</span>' + escHtml(_sjlTrimText(sj.zhengwen, 420)) + '</div>');
   return parts.join('');
 }
+function _sjlPublicCloseout(sj){
+  if (!sj || sj.generatedBy === 'endturn.referee-receipts') return null;
+  return (sj.refereeCloseout && typeof sj.refereeCloseout === 'object') ? sj.refereeCloseout : null;
+}
+function _sjlRefereeCloseoutHtml(closeout){
+  if (!closeout || typeof closeout !== 'object') return '';
+  if (typeof _tmFormatRefereeCloseoutHtml === 'function') return _tmFormatRefereeCloseoutHtml(closeout);
+  var badge = String(closeout.badge || '').trim();
+  var unv = Array.isArray(closeout.unverifiedFacets) ? closeout.unverifiedFacets : [];
+  var def = Array.isArray(closeout.deferredVisible) ? closeout.deferredVisible.filter(function(d){ return d && d.title && d.known !== false; }) : [];
+  if (!badge && !unv.length && !def.length) return '';
+  var h = '<div class="tr-referee-box"><div class="tr-referee-head"><span class="tr-referee-seal">核结</span><span class="tr-referee-badge">' + escHtml(badge) + '</span></div>';
+  if (unv.length) {
+    var names = unv.map(function(f){ return typeof f === 'string' ? f : (f && (f.title || f.id) || ''); }).filter(Boolean);
+    if (names.length) h += '<div class="tr-referee-warn">本期以下必审面未获核验：' + escHtml(names.join('、')) + '。</div>';
+  }
+  if (def.length) {
+    h += '<div class="tr-referee-deferred"><div class="tr-referee-sub">本期留案待续</div><ul class="tr-referee-list">';
+    def.forEach(function(item){
+      h += '<li><strong>' + escHtml(item.title) + '</strong>' + (item.reason ? '<span class="tr-referee-reason">（' + escHtml(item.reason) + '）</span>' : '') + '</li>';
+    });
+    h += '</ul></div>';
+  }
+  return h + '</div>';
+}
 function _sjlRecordHtml(sj){
   if (!sj) return '';
   if (sj.html) return sj.html;
-  var html = '';
+  var html = _sjlRefereeCloseoutHtml(_sjlPublicCloseout(sj));
   if (sj.shilu) {
     html += '<div class="tr-section shilu">'
       + '<div class="tr-section-hdr"><span class="lab">实 录</span><span class="meta">起居注官实录 · 正史体</span></div>'
@@ -123,10 +148,17 @@ function renderShijiList(force){
   // 筛选
   var filtered = all;
   if (kw) filtered = filtered.filter(function(sj){
+    var rc = _sjlPublicCloseout(sj);
+    var rcHay = rc ? [
+      rc.badge || '',
+      Array.isArray(rc.unverifiedFacets) ? rc.unverifiedFacets.map(function(f){ return typeof f === 'string' ? f : (f && (f.title || f.id) || ''); }).join(' ') : '',
+      Array.isArray(rc.deferredVisible) ? rc.deferredVisible.filter(function(d){ return d && d.known !== false; }).map(function(d){ return (d.title || '') + ' ' + (d.reason || ''); }).join(' ') : ''
+    ].join(' ').toLowerCase() : '';
     return (sj.shizhengji||'').toLowerCase().indexOf(kw)>=0 ||
            (sj.time||'').toLowerCase().indexOf(kw)>=0 ||
            (sj.szjTitle||'').toLowerCase().indexOf(kw)>=0 ||
            (sj.turnSummary||'').toLowerCase().indexOf(kw)>=0 ||
+           (rcHay && rcHay.indexOf(kw)>=0) ||
            String(sj.turn).indexOf(kw)>=0;
   });
   if (yrFilter) filtered = filtered.filter(function(sj){ return _sjYear(sj) === yrFilter; });
@@ -209,6 +241,19 @@ function renderShijiList(force){
       // 中：摘要
       h += '<div class="sj-body-col">';
       if (titleText) h += '<div><span class="sj-szj-title">' + escHtml(titleText) + '</span></div>';
+      var rc = _sjlPublicCloseout(sj);
+      if (rc) {
+        var rcUnv = Array.isArray(rc.unverifiedFacets) ? rc.unverifiedFacets.length : 0;
+        var rcDef = Array.isArray(rc.deferredVisible) ? rc.deferredVisible.filter(function(d){ return d && d.title && d.known !== false; }).length : 0;
+        if (rc.badge || rcUnv > 0 || rcDef > 0 || rc.wrapped) {
+          h += '<div class="sj-referee-row">';
+          if (rc.badge) h += '<span class="sj-referee-badge">' + escHtml(rc.badge) + '</span>';
+          if (rcUnv > 0) h += '<span class="sj-referee-pill warn">未核必审面 ' + rcUnv + '</span>';
+          if (rcDef > 0) h += '<span class="sj-referee-pill">留案待续 ' + rcDef + '</span>';
+          if (rc.wrapped) h += '<span class="sj-referee-pill">就此收束</span>';
+          h += '</div>';
+        }
+      }
       h += '<div class="sj-sum">' + escHtml(sumText || sj.shizhengji || sj.shilu || '') + '</div>';
       var previewHtml = _sjlRecordPreview(sj);
       if (previewHtml) h += '<div class="sj-record-preview">' + previewHtml + '</div>';
@@ -269,6 +314,14 @@ function _sjlExport(){
   var txt=(GM.shijiHistory||[]).map(function(sj){
     var out = '[T'+sj.turn+'] '+(sj.time||'');
     if (sj.szjTitle) out += '\n【' + sj.szjTitle + '】';
+    var rc = _sjlPublicCloseout(sj);
+    if (rc) {
+      if (rc.badge) out += '\n核结：' + rc.badge;
+      var fn = Array.isArray(rc.unverifiedFacets) ? rc.unverifiedFacets.map(function(f){ return typeof f === 'string' ? f : (f && (f.title || f.id) || ''); }).filter(Boolean) : [];
+      if (fn.length) out += '\n未核必审面：' + fn.join('、');
+      var dl = Array.isArray(rc.deferredVisible) ? rc.deferredVisible.filter(function(d){ return d && d.title && d.known !== false; }).map(function(d){ return d.title + (d.reason ? '（' + d.reason + '）' : ''); }) : [];
+      if (dl.length) out += '\n留案待续：' + dl.join('；');
+    }
     if (sj.turnSummary) out += '\n总曰：' + sj.turnSummary;
     if (sj.shilu) out += '\n\n【实录】\n' + sj.shilu;
     if (sj.shizhengji) out += '\n\n【时政记】\n' + sj.shizhengji;

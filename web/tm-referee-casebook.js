@@ -232,7 +232,8 @@
       var group = buckets[r];
       var ordersCount = group.filter(function(x) { return x.isOrder; }).length;
       var collision = ordersCount > 1 || group.some(function(x) { return x.collision; });
-      var head = group.find(function(x) { return x.isOrder; }) || group[0];
+      // 并案题名优先取玩家令或玩家已知条目，防止混入隐藏引擎条目时借已知标记泄出暗线标题。
+      var head = group.find(function(x) { return x.isOrder; }) || group.find(function(x) { return x.known; }) || group[0];
       var allKeys = [];
       var allMats = [];
       var known = false;

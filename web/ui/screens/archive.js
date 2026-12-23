@@ -71,6 +71,7 @@ export function createArchive({ root, game, profile, onPerson }) {
         h('b', x.title),
         h('span.meta', [x.type, x.cat === 'biannian' && x.sub === 'affair' ? `${x.status} ${num(x.progress)}%` : ''].filter(Boolean).join(' · ')),
         h('span.marks', x.auth !== 'faith' ? h('em.auth.' + x.auth, A.AUTH[x.auth]) : null,
+          x.refereeCloseout && x.refereeCloseout.unverifiedFacets && x.refereeCloseout.unverifiedFacets.length ? h('em.auth.doubt', '待核') : null,
           x.starred ? h('em.star', '要') : null, x.note ? h('em.note', '批') : null)));
     }
     if (rows.length > limit) items.push(h('button.sg-more', { type: 'button', onclick: () => { limit += PAGE; renderLeft(); } }, `余${num(rows.length - limit)}卷　续看`));
@@ -95,6 +96,22 @@ export function createArchive({ root, game, profile, onPerson }) {
     const body = [];
     if (x.cat === 'shiji') {
       if (x.summary && x.summary !== x.title) body.push(h('p.sg-lead', x.summary));
+      if (x.refereeCloseout) {
+        const rc = x.refereeCloseout;
+        const pills = [];
+        if (rc.wrapped) pills.push(h('em.sg-ref-pill', '就此收束'));
+        if (rc.resumedFromJournal) pills.push(h('em.sg-ref-pill', '断点续办'));
+        if (rc.historianFallback) pills.push(h('em.sg-ref-pill', '回执直录'));
+        if (rc.unverifiedFacets && rc.unverifiedFacets.length) pills.push(h('em.sg-ref-pill.warn', `未核必审面 ${num(rc.unverifiedFacets.length)}`));
+        if (rc.landedUnclosedCount > 0) pills.push(h('em.sg-ref-pill.warn', `已落未结 ${num(rc.landedUnclosedCount)}`));
+        if (rc.gapCount > 0) pills.push(h('em.sg-ref-pill', `缺口 ${num(rc.gapCount)}`));
+        const unvNames = (rc.unverifiedFacets || []).map((f) => f.title || f.id).filter(Boolean);
+        const defRows = (rc.deferredVisible || []).filter((d) => d && d.title && d.known !== false);
+        body.push(h('section.sg-referee',
+          h('div.sg-ref-head', h('i.sg-ref-seal', '核结'), h('b', rc.badge || ''), pills.length ? h('span.sg-ref-pills', pills) : null),
+          unvNames.length ? h('p.sg-ref-warn', `本期以下必审面未获核验：${unvNames.join('、')}。`) : null,
+          defRows.length ? h('div.sg-ref-def', h('h6', '本期留案待续'), h('ul', defRows.map((d) => h('li', h('strong', d.title), d.reason ? h('span', `（${d.reason}）`) : null)))) : null));
+      }
       if (x.delta.length) body.push(h('div.sg-delta', h('span', '国势'), x.delta.map((d) => h('em.' + (d.d > 0 ? 'up' : 'dn'), d.label, h('b', `${d.d > 0 ? '+' : ''}${num(d.d)}`)))));
       if (x.vols.length > 1) {
         const nav = h('nav.sg-nav', x.vols.map(([k]) => h('button', { type: 'button', onclick: () => { const t = right.querySelector(`[data-vol="${k}"]`); if (t) right.scrollTo({ top: t.offsetTop - nav.offsetHeight - 8, behavior: 'smooth' }); } }, k)));
@@ -183,6 +200,14 @@ export function createArchive({ root, game, profile, onPerson }) {
     const lines = [`${prof.annals.archive}抄录　${scope}　共${num(rows.length)}卷`, ''];
     for (const x of rows) {
       lines.push(`【${x.title}】${[x.type, x.when].filter(Boolean).join(' · ')}${x.auth !== 'faith' ? `（${A.AUTH[x.auth]}）` : ''}`);
+      if (x.refereeCloseout) {
+        const rc = x.refereeCloseout;
+        if (rc.badge) lines.push(`〔核结〕${rc.badge}`);
+        const unv = (rc.unverifiedFacets || []).map((f) => f.title || f.id).filter(Boolean);
+        if (unv.length) lines.push(`〔未核必审面〕${unv.join('、')}`);
+        const defs = (rc.deferredVisible || []).filter((d) => d && d.title && d.known !== false).map((d) => `${d.title}${d.reason ? `（${d.reason}）` : ''}`);
+        if (defs.length) lines.push(`〔留案待续〕${defs.join('；')}`);
+      }
       lines.push(x.text || '');
       if (x.note) lines.push(`〔${prof.annals.note}〕${x.note}`);
       lines.push('');

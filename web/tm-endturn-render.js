@@ -436,11 +436,76 @@ function buildWorldChangeDigest() {
   return '【上一回合天下变动】（据此判断时局与战机）\n' + sections.join('\n');
 }
 
+function _tmFormatRefereeCloseoutHtml(closeout) {
+  if (!closeout || typeof closeout !== 'object') return '';
+  var sanitize = (typeof TM !== 'undefined' && TM.Referee && TM.Referee.Harness && typeof TM.Referee.Harness.sanitizePublicCloseout === 'function')
+    ? TM.Referee.Harness.sanitizePublicCloseout : null;
+  var c = sanitize ? sanitize(closeout) : closeout;
+  var defList = c && Array.isArray(c.deferredVisible)
+    ? c.deferredVisible.filter(function(item) { return item && item.title && item.known !== false; })
+    : [];
+  if (!c || (!c.badge && !(c.unverifiedFacets && c.unverifiedFacets.length) && !defList.length && !c.wrapped)) return '';
+  var esc = typeof escHtml === 'function' ? escHtml : function(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function(ch) { return ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' })[ch]; });
+  };
+  var pills = [];
+  if (c.wrapped) pills.push('<span class="tr-referee-pill">就此收束</span>');
+  if (c.resumedFromJournal) pills.push('<span class="tr-referee-pill">断点续办</span>');
+  if (c.historianFallback) pills.push('<span class="tr-referee-pill">回执直录</span>');
+  if (c.unverifiedFacets && c.unverifiedFacets.length) {
+    pills.push('<span class="tr-referee-pill warn">未核必审面 ' + c.unverifiedFacets.length + '</span>');
+  }
+  if (c.landedUnclosedCount > 0) {
+    pills.push('<span class="tr-referee-pill warn">已落未结 ' + c.landedUnclosedCount + '</span>');
+  }
+  if (c.gapCount > 0) {
+    pills.push('<span class="tr-referee-pill">缺口 ' + c.gapCount + '</span>');
+  }
+  var html = '<div class="tr-referee-box">';
+  html += '<div class="tr-referee-head"><span class="tr-referee-seal">核结</span><span class="tr-referee-badge">' + esc(c.badge || '') + '</span>' +
+    (pills.length ? '<span class="tr-referee-pills">' + pills.join('') + '</span>' : '') + '</div>';
+  if (c.unverifiedFacets && c.unverifiedFacets.length) {
+    var names = c.unverifiedFacets.map(function(f) { return typeof f === 'string' ? f : (f.title || f.id || ''); }).filter(Boolean);
+    if (names.length) {
+      html += '<div class="tr-referee-warn">本期以下必审面未获核验：' + esc(names.join('、')) + '。</div>';
+    }
+  }
+  if (defList.length) {
+    html += '<div class="tr-referee-deferred"><div class="tr-referee-sub">本期留案待续</div><ul class="tr-referee-list">';
+    defList.forEach(function(item) {
+      html += '<li><strong>' + esc(item.title) + '</strong>' + (item.reason ? '<span class="tr-referee-reason">（' + esc(item.reason) + '）</span>' : '') + '</li>';
+    });
+    html += '</ul></div>';
+  }
+  html += '</div>';
+  return html;
+}
+
+function _tmBuildFormalRefereeShijiHtml(shizhengji, turnSummary, szjTitle, closeout) {
+  var esc = typeof escHtml === 'function' ? escHtml : function(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function(ch) { return ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' })[ch]; });
+  };
+  var bodyText = String(shizhengji || turnSummary || '').trim();
+  var paras = bodyText ? bodyText.split(/\n+/).map(function(p) { return p.trim(); }).filter(Boolean) : [];
+  var bodyHtml = paras.length
+    ? paras.map(function(p) { return '<p>' + esc(p) + '</p>'; }).join('')
+    : '<p>' + esc(turnSummary || '本期无公开实账可录。') + '</p>';
+  return '<div class="tr-referee-sheet">' +
+    _tmFormatRefereeCloseoutHtml(closeout) +
+    '<div class="tr-section szj">' +
+      '<div class="tr-section-hdr"><span class="lab">时 政 纪 要</span><span class="meta">公开实账 · 依原簿核定</span></div>' +
+      (szjTitle ? '<div class="tr-szj-title">' + esc(szjTitle) + '</div>' : '') +
+      '<div class="tr-szj-content">' + bodyHtml + '</div>' +
+    '</div>' +
+  '</div>';
+}
+
 function _endTurn_finalizeRecords(shizhengji, zhengwen, playerStatus, playerInner, edicts, xinglu, oldVars, changeReportHtml, queueResult, suggestions, tyrantResult, turnSummary, shiluText, szjTitle, szjSummary, personnelChanges, hourenXishuo, recordLineage) {
   var _refereePublic = recordLineage && recordLineage.source==='referee-receipts' && TM.Referee?.PublicHistory;
   var _formalReferee = recordLineage && recordLineage.source === 'referee-formal-receipts';
   var _formalProof = _formalReferee && TM.Referee?.Harness?.recordProof(recordLineage);
   var _refereeRefs = _formalProof ? _formalProof.publicRefs : (_refereePublic ? [] : null);
+  var _formalCloseout = _formalProof && _formalProof.closeout ? deepClone(_formalProof.closeout) : null;
   if (_formalReferee) {
     if (!_formalProof) throw Error('正式裁判史录缺同事务公开回执');
     var _formal = _formalProof.result;
@@ -587,7 +652,10 @@ function _endTurn_finalizeRecords(shizhengji, zhengwen, playerStatus, playerInne
         personnelChanges: personnelChanges,
         hourenXishuo: hourenXishuo
       };
-  try { if (!_formalReferee && typeof _composeShijiHtml === 'function') shijiHtml = _composeShijiHtml(reportData); }
+  try {
+    if (_formalReferee) shijiHtml = _tmBuildFormalRefereeShijiHtml(shizhengji, turnSummary, szjTitle, _formalCloseout);
+    else if (typeof _composeShijiHtml === 'function') shijiHtml = _composeShijiHtml(reportData);
+  }
   catch (error) { reportError = error; }
   if (!shijiHtml) shijiHtml = '<div style="padding:1rem;line-height:1.8;white-space:pre-wrap;">' + escHtml(shizhengji || turnSummary || '') + '</div>';
 
@@ -632,7 +700,8 @@ function _endTurn_finalizeRecords(shizhengji, zhengwen, playerStatus, playerInne
       }, {
         turn: GM.turn - 1,
         fallbackOnly: true,
-        aiResult: { shizhengji: shizhengji, szjTitle: szjTitle, turnSummary: _summaryText }
+        aiResult: { shizhengji: shizhengji, szjTitle: szjTitle, turnSummary: _summaryText },
+        refereeCloseout: _formalCloseout
       });
     } catch (_perspRecErr) {
       if (window.TM && TM.errors && TM.errors.capture) TM.errors.capture(_perspRecErr, 'endturn.personalAnnalFallback');
@@ -658,6 +727,7 @@ function _endTurn_finalizeRecords(shizhengji, zhengwen, playerStatus, playerInne
     basisMaxAuthorityRank: _recordMeta && _recordMeta.basisMaxAuthorityRank,
     generatedBy: _formalReferee ? 'endturn.referee-formal-receipts' : (_refereeRefs ? 'endturn.referee-receipts' : 'endturn.sc1d'),
     ...(_formalReferee ? { refereeReceipts: _refereeRefs } : {}),
+    ...(_formalReferee && _formalCloseout ? { refereeCloseout: _formalCloseout } : {}),
     ...(_refereePublic ? {refereeHistory:_refereePublic.copyTag} : {}),
     factStatus: 'recorded_turn',
     edictReports: !_refereeRefs && TM.EdictOutcomes ? TM.EdictOutcomes.forTurn(GM,GM.turn-1) : [],

@@ -1493,12 +1493,36 @@ function _allVarsDesc(v) {
   return v.description || v.desc || v.note || v.summary || '';
 }
 
+function _allVarsResolveOwner(owner) {
+  var raw = String(owner == null ? '' : owner).trim();
+  if (!raw || raw === '全局') return '全局';
+  if (typeof GM !== 'undefined' && GM && Array.isArray(GM.facs)) {
+    for (var i = 0; i < GM.facs.length; i++) {
+      var f = GM.facs[i];
+      if (f && f.id != null && String(f.id) === raw && f.name) return String(f.name);
+    }
+  }
+  return raw;
+}
+
+function _allVarsIsHidden(v) {
+  if (!v || typeof v !== 'object') return false;
+  return !!(v.hidden || v.private || v.secret || v.visibility === 'hidden' || v.visibility === 'secret');
+}
+
+function _allVarsIsRefereeMeasure(k, v) {
+  if (!v || typeof v !== 'object' || v.originKind !== 'referee-register') return false;
+  var api = typeof TM !== 'undefined' && TM && TM.Referee && TM.Referee.Measures;
+  if (api && typeof api.isMeasureKey === 'function') return api.isMeasureKey(k);
+  return typeof k === 'string' && k.indexOf('裁判量·') === 0 && k.length > 4;
+}
+
 function _renderAllVarsBody() {
   var body = document.getElementById('all-vars-body');
   if (!body) return;
 
   // 剧本编辑器定义的变量（P.variables）
-  var scenarioVars = (typeof P !== 'undefined' && P.variables) ? P.variables : [];
+  var scenarioVars = (typeof P !== 'undefined' && Array.isArray(P.variables)) ? P.variables : [];
   // 运行时的 GM.vars（玩家自定义或动态变量）
   var runtimeVars = (typeof GM !== 'undefined' && GM.vars) ? GM.vars : {};
 
@@ -1506,8 +1530,8 @@ function _renderAllVarsBody() {
 
   // 过滤输入
   html += '<div class="all-vars-filter">'+
-    '<input type="text" id="all-vars-search" placeholder="筛选变量名…" oninput="_scheduleFilterAllVars(this.value)">'+
-    '<span style="font-size:0.72rem;color:var(--txt-d);">七官方变量已在顶栏单独展示</span>'+
+    '<input type="text" id="all-vars-search" placeholder="筛选变量名或自定义记量…" oninput="_scheduleFilterAllVars(this.value)">'+
+    '<span class="all-vars-hint">七官方变量已在顶栏单独展示</span>'+
   '</div>';
 
   // 剧本定义变量
@@ -1531,12 +1555,56 @@ function _renderAllVarsBody() {
     html += '</div></div>';
   }
 
-  // 运行时 GM.vars 中不在剧本定义的
+  // 运行时 GM.vars 中不在剧本定义的：分出「推演自定义记量」（TM.Referee.Measures）与普通运行时变量
+  var measureKeys = [];
   var extraKeys = [];
   for (var k in runtimeVars) {
-    var inScenario = scenarioVars.some(function(sv) { return sv.name === k; });
-    if (!inScenario) extraKeys.push(k);
+    if (!Object.prototype.hasOwnProperty.call(runtimeVars, k)) continue;
+    var inScenario = scenarioVars.some(function(sv) { return sv && sv.name === k; });
+    if (inScenario) continue;
+    var rvCheck = runtimeVars[k];
+    if (_allVarsIsHidden(rvCheck)) continue;
+    if (_allVarsIsRefereeMeasure(k, rvCheck)) measureKeys.push(k);
+    else extraKeys.push(k);
   }
+
+  if (measureKeys.length > 0) {
+    var mApi = typeof TM !== 'undefined' && TM && TM.Referee && TM.Referee.Measures;
+    var mCap = (mApi && typeof mApi.capOf === 'function') ? mApi.capOf(GM, typeof P !== 'undefined' ? P : null) : 0;
+    var mTitle = '推演自定义记量（' + measureKeys.length + (mCap ? ' / 上限 ' + mCap : '') + '）';
+    html += '<div class="all-vars-group all-vars-measures-group">';
+    html += '<div class="all-vars-group-title">' + _allVarsEsc(mTitle) + '</div>';
+    html += '<div class="all-vars-grid">';
+    for (var mi = 0; mi < measureKeys.length; mi++) {
+      var mk = measureKeys[mi];
+      var mv = runtimeVars[mk];
+      var bare = mk.indexOf('裁判量·') === 0 ? mk.slice(4) : mk;
+      var ownerLabel = _allVarsResolveOwner(mv.owner);
+      var rangeText = (typeof mv.min === 'number' && isFinite(mv.min) && typeof mv.max === 'number' && isFinite(mv.max))
+        ? ('范围 ' + mv.min + '～' + mv.max) : '';
+      var turnText = '';
+      if (typeof mv.updatedTurn === 'number' && isFinite(mv.updatedTurn) && mv.updatedTurn > 0) {
+        turnText = '第 ' + mv.updatedTurn + ' 回合' + (mv.createdTurn != null && mv.updatedTurn === mv.createdTurn ? '登记' : '更新');
+      } else if (typeof mv.createdTurn === 'number' && isFinite(mv.createdTurn) && mv.createdTurn > 0) {
+        turnText = '第 ' + mv.createdTurn + ' 回合登记';
+      }
+      var metaParts = [rangeText, turnText].filter(Boolean).join(' · ');
+      var mvDesc = _allVarsDesc(mv);
+      var searchNeedle = [bare, mk, ownerLabel, mvDesc].filter(Boolean).join(' ').toLowerCase();
+      html += '<div class="all-vars-card all-vars-measure-card" data-vname="' + _allVarsEsc(searchNeedle) + '"' +
+        (mv.reason ? ' title="' + _allVarsEsc('设立缘由：' + mv.reason) + '"' : '') + '>'+
+        '<div class="all-vars-measure-head">' +
+          '<span class="all-vars-card-name">' + _allVarsEsc(bare) + '</span>' +
+          '<span class="all-vars-measure-owner">' + _allVarsEsc(ownerLabel) + '</span>' +
+        '</div>' +
+        '<div class="all-vars-card-value">' + _allVarsEsc(_allVarsPlainValue(mv)) + '</div>'+
+        (metaParts ? '<div class="all-vars-measure-meta">' + _allVarsEsc(metaParts) + '</div>' : '')+
+        (mvDesc ? '<div class="all-vars-card-desc">' + _allVarsEsc(mvDesc) + '</div>' : '')+
+      '</div>';
+    }
+    html += '</div></div>';
+  }
+
   if (extraKeys.length > 0) {
     html += '<div class="all-vars-group">';
     html += '<div class="all-vars-group-title">运行时变量（' + extraKeys.length + '）</div>';
@@ -1554,7 +1622,7 @@ function _renderAllVarsBody() {
     html += '</div></div>';
   }
 
-  if (!scenarioVars.length && !extraKeys.length) {
+  if (!scenarioVars.length && !measureKeys.length && !extraKeys.length) {
     html += '<div class="all-vars-empty">此剧本未定义额外变量。<br>（七大官方变量已在顶栏展示）</div>';
   }
 

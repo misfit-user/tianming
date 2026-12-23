@@ -2027,6 +2027,13 @@ function _trDetectCritical(sj){
   if (/密谋|阿谋|阴谋|谋逆/.test(t)) tags.push({cls:'scheme', txt:'密 谋'});
   if (/\u515A\u4E89|\u515A\u6D3E|\u4E1C\u6797|\u9609\u515A/.test(t)) tags.push({cls:'faction', txt:'\u515A \u4E89'});
   if (/旱灾|洪灾|雪灾|震灾|疫|蝗|天火|地震|天帝汄/.test(t)) tags.push({cls:'calamity', txt:'灾 异'});
+  if (sj.generatedBy !== 'endturn.referee-receipts' && sj.refereeCloseout && typeof sj.refereeCloseout === 'object') {
+    if (Array.isArray(sj.refereeCloseout.unverifiedFacets) && sj.refereeCloseout.unverifiedFacets.length > 0) {
+      tags.push({cls:'referee-warn', txt:'待核必审'});
+    } else if (sj.refereeCloseout.wrapped) {
+      tags.push({cls:'referee', txt:'就此收束'});
+    }
+  }
   return tags.slice(0, 4);
 }
 
@@ -2047,6 +2054,19 @@ function _trExportCurrent(){
   if (!sj) { if (typeof toast === 'function') toast('\u65E0\u53EF\u5BFC\u51FA\u6570\u636E'); return; }
   var txt = '[T' + sj.turn + '] ' + (sj.time||'') + '\n';
   if (sj.szjTitle) txt += '\n【' + sj.szjTitle + '】\n';
+  if (sj.generatedBy !== 'endturn.referee-receipts' && sj.refereeCloseout && typeof sj.refereeCloseout === 'object') {
+    var rc = sj.refereeCloseout;
+    if (rc.badge) txt += '核结：' + rc.badge + '\n';
+    if (Array.isArray(rc.unverifiedFacets) && rc.unverifiedFacets.length) {
+      var fn = rc.unverifiedFacets.map(function(f){ return typeof f === 'string' ? f : (f && (f.title || f.id) || ''); }).filter(Boolean);
+      if (fn.length) txt += '未核必审面：' + fn.join('、') + '\n';
+    }
+    if (Array.isArray(rc.deferredVisible) && rc.deferredVisible.length) {
+      var dl = rc.deferredVisible.filter(function(d){ return d && d.title && d.known !== false; })
+        .map(function(d){ return d.title + (d.reason ? '（' + d.reason + '）' : ''); });
+      if (dl.length) txt += '留案待续：' + dl.join('；') + '\n';
+    }
+  }
   if (sj.turnSummary) txt += '\u603B\u66F0\uFF1A' + sj.turnSummary + '\n';
   if (sj.shilu) txt += '\n\u3010\u5B9E\u5F55\u3011\n' + sj.shilu + '\n';
   if (sj.shizhengji) txt += '\n\u3010\u65F6\u653F\u8BB0\u3011\n' + sj.shizhengji + '\n';

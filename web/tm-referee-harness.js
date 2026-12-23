@@ -679,9 +679,13 @@
   // review; replaying an already-landed matter would repeat those writes.
   function verifyCloseout(asm) {
     var unverifiedFacets = [];
+    var unverifiedFacetDetails = [];
     var landedUnclosed = new Set();
     asm.docket.items().forEach(function(item) {
-      if (item.kind === 'facet' && item.status !== 'closed') unverifiedFacets.push(item.id);
+      if (item.kind === 'facet' && item.status !== 'closed') {
+        unverifiedFacets.push(item.id);
+        unverifiedFacetDetails.push({ id: item.id, title: str(item.title) || item.id });
+      }
       if (item.status === 'deferred' && asm.writes.book.of(item.id).length > 0) landedUnclosed.add(item.id);
     });
     var summary = asm.docket.summary();
@@ -691,7 +695,52 @@
       summary.deferred--;
       summary.failed++;
     });
-    return { summary: summary, unverifiedFacets: unverifiedFacets, landedUnclosed: landedUnclosed };
+    return { summary: summary, unverifiedFacets: unverifiedFacets, unverifiedFacetDetails: unverifiedFacetDetails, landedUnclosed: landedUnclosed };
+  }
+
+  function sanitizePublicCloseout(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    var s = raw.docketSummary && typeof raw.docketSummary === 'object' ? raw.docketSummary : {};
+    var docketSummary = {
+      total: Number(s.total) || 0,
+      closed: Number(s.closed) || 0,
+      failed: Number(s.failed) || 0,
+      deferred: Number(s.deferred) || 0
+    };
+    var rawFacets = Array.isArray(raw.unverifiedFacetDetails) ? raw.unverifiedFacetDetails
+      : (Array.isArray(raw.unverifiedFacets) ? raw.unverifiedFacets : []);
+    var unverifiedFacets = rawFacets.map(function(f) {
+      if (typeof f === 'string') {
+        var id = str(f);
+        return id ? { id: id, title: id } : null;
+      }
+      if (!f || typeof f !== 'object') return null;
+      var fid = str(f.id);
+      var ftitle = str(f.title) || fid;
+      return ftitle ? { id: fid || ftitle, title: ftitle.slice(0, 60) } : null;
+    }).filter(Boolean);
+    // 严格只保留显式已知（known !== false）的留案题名与缘由；暗线留案不得外泄至玩家史录。
+    var rawDeferred = Array.isArray(raw.deferredVisible) ? raw.deferredVisible : [];
+    var deferredVisible = rawDeferred.filter(function(d) {
+      return d && typeof d === 'object' && d.known !== false && str(d.title);
+    }).map(function(d) {
+      return { title: str(d.title).slice(0, 80), reason: str(d.reason).slice(0, 120) };
+    });
+    var out = {
+      badge: str(raw.badge),
+      docketSummary: docketSummary,
+      landedCount: Number(raw.landedCount) || 0,
+      landedUnclosedCount: Number(raw.landedUnclosedCount) || 0,
+      gapCount: Number(raw.gapCount) || 0,
+      deferredCount: Number(raw.deferredCount) || 0,
+      unverifiedFacets: unverifiedFacets,
+      deferredVisible: deferredVisible,
+      wrapped: !!raw.wrapped,
+      resumedFromJournal: !!raw.resumedFromJournal,
+      historianFallback: !!raw.historianFallback
+    };
+    if (!out.badge) out.badge = formatOutcomeBadge(out);
+    return out;
   }
 
   /**
@@ -1045,15 +1094,23 @@
     var promptTotal = (Number(runUsage.input) || 0) + (Number(runUsage.cacheRead) || 0) + (Number(runUsage.cacheWrite) || 0);
     var cacheHitRate = promptTotal > 0 ? Math.round(((Number(runUsage.cacheRead) || 0) / promptTotal) * 1000) / 1000 : 0;
 
+    var deferredVisible = deferred.filter(function(row) {
+      return row && row.known === true && str(row.title);
+    }).map(function(row) {
+      return { title: str(row.title).slice(0, 80), reason: str(row.reason).slice(0, 120) };
+    });
+
     var closeout = {
       turn: Number(game.turn) || 1,
       mode: 'referee',
       docketSummary: close.summary,
       unverifiedFacets: close.unverifiedFacets,
+      unverifiedFacetDetails: close.unverifiedFacetDetails,
       landedUnclosedCount: close.landedUnclosed.size,
       landedCount: asm.writes.book.size(),
       gapCount: asm.writes.gaps.list().length,
       deferredCount: deferred.length,
+      deferredVisible: deferredVisible,
       receiptIds: hist.visibleReceipts.map(function(r) { return r.id; }),
       closedAccounts: [], // 原案经过没有逐项公开凭据，不进入共享成果。
       historianFallback: hist.historianFallback,
@@ -1073,6 +1130,7 @@
       badge: ''
     };
     closeout.badge = formatOutcomeBadge(closeout);
+    var publicCloseout = sanitizePublicCloseout(closeout);
 
     var frozenResult = Object.freeze(hist.result);
     ctx.results = ctx.results || {};
@@ -1084,7 +1142,7 @@
     ctx.meta.aiModeContract = { ok: true, mode: 'referee', problems: [] };
     ctx.input._aiInferRan = true;
 
-    attested.set(ctx, { result: frozenResult, publicRefs: hist.visibleReceipts });
+    attested.set(ctx, { result: frozenResult, publicRefs: hist.visibleReceipts, closeout: publicCloseout });
 
     return ctx;
   }
@@ -1110,7 +1168,7 @@
 
   function recordProof(lineage) {
     var a = recordProofs.get(lineage);
-    return a ? { result: a.result, publicRefs: clone(a.publicRefs) } : null;
+    return a ? { result: a.result, publicRefs: clone(a.publicRefs), closeout: a.closeout ? clone(a.closeout) : null } : null;
   }
 
   Referee.Harness = {
@@ -1128,6 +1186,7 @@
     publicRefs: publicRefs,
     recordLineage: recordLineage,
     recordProof: recordProof,
-    formatOutcomeBadge: formatOutcomeBadge
+    formatOutcomeBadge: formatOutcomeBadge,
+    sanitizePublicCloseout: sanitizePublicCloseout
   };
 })(typeof window !== 'undefined' ? window : globalThis);

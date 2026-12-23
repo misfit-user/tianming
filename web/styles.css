@@ -811,6 +811,11 @@ input,textarea,select{pointer-events:auto!important;position:relative;z-index:10
 .all-vars-group{margin-bottom:1rem;}
 .all-vars-group-title{font-size:0.82rem;color:var(--gold);margin-bottom:0.5rem;padding-bottom:0.3rem;border-bottom:1px solid var(--color-border-subtle);letter-spacing:0.1em;}
 .all-vars-empty{text-align:center;color:var(--txt-d);padding:2rem;font-size:0.85rem;font-style:italic;}
+.all-vars-hint{font-size:var(--text-xs);color:var(--txt-d);}
+.all-vars-measure-card{border-left:2px solid var(--celadon-400);}
+.all-vars-measure-head{display:flex;align-items:baseline;justify-content:space-between;gap:var(--space-2);}
+.all-vars-measure-owner{font-size:var(--text-xs);color:var(--celadon-350);padding:0 var(--space-1);border:1px solid rgba(var(--celadon-350-rgb),0.4);border-radius:var(--radius-sm);white-space:nowrap;}
+.all-vars-measure-meta{font-size:var(--text-xs);color:var(--txt-d);margin-top:2px;}
 
 /* ═══════════════════════════════════════════════════════ */
 /* 变量详情面板 · 通用右侧滑抽屉（7 个变量面板共用）         */
@@ -3277,6 +3282,10 @@ body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:999;o
 .sj-tag.faction{color:var(--purple-400,#8e6aa8);background:rgba(142,106,168,0.08);border:1px solid var(--purple-400,#8e6aa8);}
 .sj-tag.event{color:var(--gold-400);background:rgba(184,154,83,0.06);border:1px solid var(--gold-d);}
 .sj-tag.calamity{color:var(--amber-400,#c9a045);background:rgba(201,160,69,0.08);border:1px solid var(--amber-400,#c9a045);}
+.sj-referee-row{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);margin:var(--space-1) 0;}
+.sj-referee-badge{font-size:var(--text-xs);color:var(--celadon-350);background:var(--color-info-subtle);border:1px solid rgba(var(--celadon-350-rgb),0.35);padding:1px var(--space-2);border-radius:var(--radius-sm);font-family:var(--font-serif);}
+.sj-referee-pill{font-size:var(--text-xs);color:var(--gold-300);border:1px solid rgba(var(--gold-400-rgb),0.35);padding:0 var(--space-2);border-radius:var(--radius-sm);font-family:var(--font-serif);}
+.sj-referee-pill.warn{color:var(--vermillion-300);background:var(--color-accent-subtle);border-color:rgba(var(--vermillion-400-rgb),0.45);}
 .sj-tag::before{content:"◆";font-size:9px;opacity:0.7;}
 .sj-delta-col{display:flex;flex-direction:column;gap:3px;align-items:flex-end;flex-shrink:0;min-width:110px;padding-left:8px;padding-top:4px;}
 .sj-delta-badge{display:inline-flex;align-items:center;gap:3px;font-size:14px;padding:1px 6px;border-radius:2px;font-family:var(--font-serif);letter-spacing:0.05em;}
@@ -3435,7 +3444,23 @@ body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:999;o
 .tr-critical-tag.scheme{--tag-color:var(--indigo-400,#5a6fa8);--tag-rgb:90,111,168;}
 .tr-critical-tag.faction{--tag-color:var(--purple-400,#8e6aa8);--tag-rgb:142,106,168;}
 .tr-critical-tag.calamity{--tag-color:var(--amber-400,#c9a045);--tag-rgb:201,160,69;}
+.tr-critical-tag.referee{--tag-color:var(--celadon-350);--tag-rgb:var(--celadon-350-rgb);}
+.tr-critical-tag.referee-warn{--tag-color:var(--vermillion-300);--tag-rgb:var(--vermillion-400-rgb);}
 .tr-critical-tag::before{content:"";width:5px;height:5px;background:currentColor;border-radius:1px;display:inline-block;opacity:0.7;}
+.tr-referee-sheet{display:flex;flex-direction:column;gap:var(--space-4);}
+.tr-referee-box{padding:var(--space-3) var(--space-4);background:var(--color-surface);border:1px solid var(--color-border-subtle);border-left:3px solid var(--celadon-400);border-radius:var(--radius-sm);display:flex;flex-direction:column;gap:var(--space-2);}
+.tr-referee-head{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);}
+.tr-referee-seal{padding:1px var(--space-2);background:var(--color-info-subtle);border:1px solid rgba(var(--celadon-350-rgb),0.45);color:var(--celadon-350);font-family:var(--font-serif);font-size:var(--text-xs);letter-spacing:0.16em;}
+.tr-referee-badge{color:var(--txt);font-family:var(--font-serif);font-size:var(--text-sm);}
+.tr-referee-pills{display:inline-flex;flex-wrap:wrap;gap:var(--space-1);margin-left:auto;}
+.tr-referee-pill{font-size:var(--text-xs);color:var(--gold-300);border:1px solid rgba(var(--gold-400-rgb),0.35);padding:0 var(--space-2);border-radius:var(--radius-sm);font-family:var(--font-serif);}
+.tr-referee-pill.warn{color:var(--vermillion-300);background:var(--color-accent-subtle);border-color:rgba(var(--vermillion-400-rgb),0.45);}
+.tr-referee-warn{padding:var(--space-2) var(--space-3);background:var(--color-accent-subtle);border:1px dashed rgba(var(--vermillion-400-rgb),0.45);border-radius:var(--radius-sm);color:var(--vermillion-300);font-size:var(--text-xs);line-height:var(--leading-normal);}
+.tr-referee-deferred{padding-top:var(--space-2);border-top:1px dashed var(--color-border-subtle);}
+.tr-referee-sub{font-size:var(--text-xs);color:var(--gold-300);font-family:var(--font-serif);letter-spacing:0.15em;margin-bottom:var(--space-1);}
+.tr-referee-list{margin:0;padding-left:var(--space-5);font-size:var(--text-xs);color:var(--txt-s);line-height:var(--leading-normal);}
+.tr-referee-list strong{color:var(--txt);font-weight:var(--weight-medium);}
+.tr-referee-reason{color:var(--txt-d);}
 
 /* 主体 */
 .tr-body-wrap{flex:1;overflow-y:auto;padding:18px 28px 16px;}

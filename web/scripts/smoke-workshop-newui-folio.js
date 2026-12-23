@@ -5,6 +5,7 @@
 //   怎么勾：舍一枚，一捆与全折子的勾都跟着变，落笔的数对得上；
 //   定了之后：落笔收成短笺，撤回、重做、照账连带撤，短笺与改动账说的都是同一件事；作者手改过的不受牵连；
 //   接着改：上一份折子里舍掉的，下一份里仍旧舍着；
+//   摊开看：折面整个挪到案上，勾还是那些勾，收着的都展开；收折、去别处、落了笔都归位，原先收着的照旧收起；一折一折翻得动，回来还在那一折；
 //   接着做什么：新添的人没核过史实的劝核。
 'use strict';
 const fs = require('fs');
@@ -125,6 +126,66 @@ const BOOK = () => ({
     await tick(40);
     check(c(1).title === '阁老' && c(0).title === '太师' && /撤不回.*「乙」.*手改过/.test(status()), '那一处后来又手改过：一处不撤，说是哪一处：' + status());
     await same(['落2'], '没撤成的');
+
+    // ———— 摊开看 ————
+    const many = Object.assign(BOOK(), { id: 'sc-smoke-spread', characters: Array.from({ length: 24 }, (_x, i) => person('p' + i, '某' + String.fromCharCode(0x4e00 + i), { loyalty: 50 })) });
+    const wide = await seatDock(load, model, many);
+    const PLAIN = '一卷新开场：山川未改，人事已非。你登上城楼，望见烽烟自北而来，案头却只有三封催饷的急递。先安内廷，还是先应边警，今夜便要定下。左右屏息，烛影摇红，远处更鼓三响。';
+    model.play([[{ name: 'applyEdit', input: { path: 'factions.0.leader', value: '某一' } }], [{ name: 'finish', input: { status: 'completed', summary: '换了首领。' } }]]);
+    check(!button(await wide.say('换首领'), '摊开'), '一眼看得完的折子，不必摊开');
+    button(wide.st.log, '放弃').click();
+    model.play([[{ name: 'multiEdit', input: { edits: Array.from({ length: 22 }, (_x, i) => ({ path: 'characters.' + i + '.loyalty', value: 15 })).concat({ path: 'opening', value: PLAIN }, { path: 'officeTree.0.positions.0.holder', value: '某一' }) } },
+      { name: 'applyPush', input: { path: 'events', value: { id: 'e1', name: '兵变', type: 'conditional', description: '欠饷四月，营中鼓噪。' } } }], [{ name: 'finish', input: { status: 'completed', summary: '改好了。' } }]]);
+    const turn = await wide.say('大改一轮'), folio = turn.find((e) => e.has('ag-folio')), pages = folio.find((e) => e.has('ag-ye')), strip = wide.dock.el.find((e) => e.has('ag-tan'));
+    const chips = () => all(pages, (e) => e.has('ag-pl')).length, old = () => pages.find((e) => e.has('was')), lie = () => (strip.contains(pages) && !strip.hidden ? '案上' : folio.contains(pages) && strip.hidden ? '席上' : '不知哪儿');
+    const titles = () => all(folio, (e) => e.has('ag-chh')).map((e) => e.find((x) => x.tagName === 'BUTTON' || x.tagName === 'B').textContent);
+    check(lie() === '席上' && chips() === 18 && old().hidden, '起先在席上：二十二人先列十八枚，改前的长文收着：' + J([lie(), chips(), old().hidden]));
+    const heads = titles();
+    button(folio, '摊开').click();
+    check(lie() === '案上' && chips() === 22 && !old().hidden && old().textContent === OPENING, '摊开：折面挪到案上，收着的都展开：' + J([lie(), chips(), old().hidden]));
+    check(heads.length === 4 && J(titles()) === J(heads), '席上换成总目，一章一行：' + J(titles()));
+    const lands = () => button(turn, '落笔').textContent, people = all(folio, (e) => e.has('ag-chh')).find((e) => e.textContent.includes('人物'));
+    const before = lands();
+    click(boxIn(people));
+    check(before === '落笔 25 处' && lands() === '落笔 3 处' && pages.find((e) => e.has('bundle')).has('off'), '总目上舍一章，案上那一章都淡下去，数跟着少：' + J([before, lands()]));
+    button(folio, '收折').click();
+    check(lie() === '席上' && chips() === 18 && old().hidden && button(folio, '摊开') && J(titles()) === J(heads), '收折：挪回来，原先收着的照旧收起：' + J([lie(), chips(), old().hidden]));
+    check(lands() === '落笔 3 处' && !boxIn(pages.find((e) => e.has('bundle'))).checked, '案上舍掉的，回到席上仍舍着');
+    button(folio, '摊开').click();
+    wide.dock.giveWay();
+    check(lie() === '席上' && chips() === 18, '主案要翻到别处：折子自己归位');
+    button(folio, '摊开').click();
+    button(turn, '落笔').click();
+    await until(() => wide.doc.scenario.opening === PLAIN, '摊着落笔');
+    check(lie() === '席上' && pages.has('settled') && wide.st.log.contains(folio) && wide.doc.scenario.characters[0].loyalty === 50, '摊着落笔：折子归位，折在短笺底下，舍掉的没落');
+
+    // 翻折：假装量得了——案上九百六十六宽，摆得下两折，共六折
+    let size = null;
+    globalThis.ResizeObserver = class { constructor(fn) { size = fn; } observe() {} disconnect() {} };
+    const { createSpread } = await load('ui/workshop/agent/spread.js');
+    const host = document.createElement('section'), spread = createSpread(host), tan = host.find((e) => e.has('ag-tan'));
+    const fans = () => all(tan, (e) => e.has('ag-fan')).map((e) => (e.hidden ? '' : e.textContent)).join('|'), key = (k) => tan.fire('keydown', { key: k });
+    const at = (e, right) => { e.getBoundingClientRect = () => ({ right, width: 966 }); return e; }, back = [];
+    const marks = [1000, 100, -1400].map((right) => [at(document.createElement('b'), right), document.createElement('i')]);
+    const leaf = { ye: at(document.createElement('div'), 1000), at: 0, marks: () => marks, back(held) { back.push([leaf.at, held]); } };
+    const lay = () => { spread.open(leaf); at(leaf.ye.find((e) => e.has('ag-mo')), 1000 - 483 * 5 - 20); size(); };
+    let left = null;
+    host.find((e) => e.has('ag-zhe')).scrollTo = (o) => { left = o.left; };
+    Object.defineProperty(leaf.ye, 'offsetWidth', { value: 966 });
+    tan.clientWidth = 1000;
+    document.body.append(host);
+    lay();
+    check(fans() === '还有四折|' && J(marks.map(([, no]) => no.textContent)) === J(['一', '二', '五']) && J(marks.map(([, no]) => no.has('on'))) === J([true, true, false]), '共六折，露着头两折：' + J([fans(), marks.map(([, no]) => no.textContent + (no.has('on') ? '在' : ''))]));
+    key('ArrowRight');
+    check(left === 0, '头一折再往右翻，不动');
+    key('ArrowLeft');
+    check(left === -483 && fans() === '还有三折|前头一折', '往左翻一折：' + J([left, fans()]));
+    key('End');
+    check(left === -483 * 4 && fans() === '|前头四折' && marks[1][1].has('on') && !marks[0][1].has('on'), '翻到末了：' + J([left, fans()]));
+    spread.stow();
+    check(J(back) === J([[4, true]]), '收折记着翻到第几折，键盘原在折面上的也说一声：' + J(back));
+    lay();
+    check(left === -483 * 4, '再摊开还在那一折：' + left);
 
     console.log('[smoke-workshop-newui-folio] PASS ' + passed + ' 项');
   } finally {

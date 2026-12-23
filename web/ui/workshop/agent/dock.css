@@ -1,7 +1,7 @@
 /* 剧本工坊 · 国师席：主案右边另一张纸——国师的手札。
    国师的话写在纸上，你的话是贴上去的小笺，改动成折子；凡你定夺的地方钤一方印。纸上不垫白：夹进来的叶子只比席面亮一点。 */
 
-.ws-dock-slot { position: relative; min-height: 0; display: flex; width: var(--ws-dock-w); }
+.ws-dock-slot { position: relative; z-index: 4; min-height: 0; display: flex; width: var(--ws-dock-w); }   /* 摊开的折子从手札底下出来，盖在主案上 */
 /* 主案与席之间的一道缝：拖它定席的宽窄 */
 .ws-grip { position: absolute; z-index: 2; left: 0; top: .75rem; bottom: .75rem; width: .625rem; cursor: col-resize; touch-action: none; }
 .ws-grip::after { content: ''; position: absolute; left: 50%; top: 50%; width: .1875rem; height: 2.5rem; margin: -1.25rem 0 0 -.09375rem; border-radius: 1px; background: var(--gold-line); transition: height var(--t-2) var(--ease-out), background var(--t-2); }
@@ -226,11 +226,14 @@
 .ag-folio { position: relative; padding: .5rem .75rem 0; font-size: var(--fs-2); line-height: 1.65; background: linear-gradient(180deg, #f4ead1, #ebdec0);
   box-shadow: 0 .125rem .5rem rgba(60, 35, 15, .16), inset 0 0 0 1px rgba(120, 90, 50, .3); }
 .ag-folio::before { content: ''; position: absolute; left: .375rem; right: .375rem; top: .1875rem; height: 3px; border-top: 1px solid rgba(163, 40, 27, .55); border-bottom: 1px solid rgba(163, 40, 27, .3); }
-.ag-folio p { margin: 0; }
+:is(.ag-folio, .ag-ye) p { margin: 0; }
 .ag-folio > header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 .75rem; padding: .3125rem 0 .375rem; }
 .ag-folio > header > label { display: flex; align-items: center; gap: .4375rem; cursor: pointer; }
 .ag-folio > header b { font: 400 var(--fs-4)/1.3 var(--f-title); letter-spacing: .2em; white-space: nowrap; }
 .ag-folio > header > small { font-size: var(--fs-1); color: var(--ink-faint); }
+.ag-folio > header.two { display: grid; grid-template-columns: 1fr auto; }   /* 摊得开的：头一行右首是「摊开」，动了多少另起一行 */
+.ag-folio > header.two > small { grid-area: 2 / 1 / auto / -1; }
+.ag-folio > header > .ag-tanbtn { font-size: var(--fs-2); letter-spacing: .12em; color: var(--ink); text-decoration-color: rgba(163, 40, 27, .5); }
 .ag-link { padding: 0 .1875rem; border: 0; cursor: pointer; background: none; color: var(--ink-soft); font-size: var(--fs-1); letter-spacing: .08em; text-decoration: underline rgba(120, 90, 50, .35); text-underline-offset: .1875em; }
 .ag-link:hover { color: var(--verm); text-decoration-color: currentColor; }
 /* 一章：章名一条，底下一件一件 */
@@ -336,7 +339,63 @@
 .ag-acts.stick { position: sticky; bottom: -1rem; z-index: 1; margin: .25rem -.75rem 0; padding: .5rem .75rem .625rem; background: #ebdec0; box-shadow: inset 1px 0 0 rgba(120, 90, 50, .3), inset -1px 0 0 rgba(120, 90, 50, .3), inset 0 -1px 0 rgba(120, 90, 50, .3), 0 -1px 0 var(--ws-line-2); }
 .ag-folio.settled .ag-acts, .ag-folio.settled .ag-chips, .ag-folio.settled .ag-note { display: none; }
 .ag-folio.settled { padding-bottom: .375rem; }
-.ag-folio.settled :is(label, .ag-pl) { cursor: default; }
+.settled:is(.ag-folio, .ag-ye) :is(label, .ag-pl) { cursor: default; }
+
+/* ---------- 折子摊开 ---------- */
+/* 席上留着的总目：一章一行，末了注着在第几折 */
+.ag-mu:empty { display: none; }
+.ag-mu { border-top: 1px solid var(--ws-line-2); }
+.ag-mu > .ag-chh { cursor: default; background: none; }
+.ag-mu > .ag-chh + .ag-chh { border-top: 1px dashed var(--ws-line); }
+.ag-mu > .ag-chh > button { flex: none; padding: 0; border: 0; cursor: pointer; background: none; color: var(--ink); font: 400 var(--fs-3)/1.4 var(--f-title); letter-spacing: .16em; }
+.ag-mu > .ag-chh > button:hover { color: var(--verm); }
+.ag-mu > .ag-chh > i { flex: none; min-width: 1.25em; font: normal var(--fs-1) var(--f-kai); text-align: right; color: var(--ink-faint); }
+.ag-mu > .ag-chh > i.on { color: var(--verm); }   /* 眼下露着的几章 */
+
+/* 案上那一长条：--w 一折多宽，--n 共几折，--per 一眼几折，--bian 折面两边留的空，--jing 压在手札底下的那一截（拖宽窄的缝正在它上头） */
+.ag-tan { --ban: 1.5rem; --bian: 1.25rem; --jing: .625rem; position: absolute; z-index: -1; top: .375rem; bottom: .375rem; right: calc(100% - var(--jing)); width: calc(100vw - var(--ws-rail-w) - var(--ws-dock-w) + var(--jing)); display: flex; justify-content: flex-end; pointer-events: none; font-size: var(--fs-2); line-height: 1.65; }
+.ag-ce { position: relative; width: calc(var(--per) * var(--w) + var(--ban) + var(--jing)); pointer-events: auto; transform-origin: 100% 50%; background: linear-gradient(270deg, rgba(60, 36, 14, .5), rgba(60, 36, 14, .12) var(--jing), transparent 0), linear-gradient(180deg, #f6edd6, #ecdfc2); box-shadow: 0 .25rem 1.5rem rgba(30, 16, 6, .5), 0 0 0 1px rgba(90, 60, 30, .45); }
+.ag-zhe { position: absolute; inset: 0 var(--jing) 0 0; direction: rtl; overflow: hidden; scrollbar-width: none; }
+.ag-zhe.long { overflow-x: auto; scroll-snap-type: x mandatory; }
+.ag-zhe:focus-visible { outline-offset: -.25rem; }
+/* 折面：山折亮、谷折暗，一折隔一折；上下各一道文武线，脚下注第几折 */
+.ag-mians > i { position: absolute; top: 0; bottom: 0; right: calc(var(--i) * var(--w)); width: var(--w); scroll-snap-align: start; font-style: normal;
+  background: linear-gradient(270deg, rgba(96, 62, 28, .2), rgba(96, 62, 28, .05) 7%, transparent 22% 84%, rgba(255, 252, 240, .6)), var(--paper-grain), linear-gradient(180deg, #f6edd6, #ecdfc2); }
+.ag-mians > i.yang { background: linear-gradient(90deg, rgba(96, 62, 28, .2), rgba(96, 62, 28, .05) 7%, transparent 22% 84%, rgba(255, 252, 240, .6)), var(--paper-grain), linear-gradient(180deg, #f6edd6, #ecdfc2); }
+.ag-mians > i::before, .ag-mians > i::after { content: ''; position: absolute; left: 0; right: 0; height: .1875rem; border: 0 solid rgba(163, 40, 27, .55); }
+.ag-mians > i::before { top: .625rem; border-top-width: .125rem; border-bottom-width: 1px; }
+.ag-mians > i::after { bottom: 1.75rem; border-top-width: 1px; border-bottom-width: .125rem; }
+.ag-mians > i > b { position: absolute; left: 0; right: 0; bottom: .3125rem; direction: ltr; text-align: center; font: 400 var(--fs-1)/1.2 var(--f-kai); color: var(--ink-faint); }
+.ag-zhe > .ag-ye { position: relative; box-sizing: border-box; width: calc(var(--per) * var(--w)); height: 100%; padding: 1.375rem var(--bian) 2.375rem; column-count: var(--per); column-gap: calc(2 * var(--bian)); column-fill: auto; orphans: 3; widows: 3; }
+.ag-zhe > .ag-ye > * { direction: ltr; }
+/* 折面上都展开着，管开合的钮就不摆了；改前的一段另标出来；不长的一件不拦腰断开，长的断在两处之间，名目不与底下的话分在两折（各处自成一格：成格的一整片，断得不匀） */
+.ag-zhe .ag-fold { display: none; }
+.ag-zhe .ag-tx.was::before { content: '改前'; margin-right: .5rem; font-size: var(--fs-1); letter-spacing: .1em; color: rgba(163, 40, 27, .7); }
+.ag-zhe :is(.ag-chh, .ag-r.block > label > *) { break-after: avoid; }
+.ag-zhe .ag-it > :not(label, .ag-see) { break-before: avoid; }
+.ag-zhe :is(.ag-it.whole, .ag-also) { break-inside: avoid; }
+.ag-zhe .ag-rows:not([hidden]) { display: block; }
+.ag-zhe .ag-r { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 0 .4375rem; align-items: start; padding-bottom: .1875rem; }
+.ag-mo { display: block; height: 0; }
+/* 往外拉着的时候：折缝里的阴影还没散开 */
+.ag-ce::after { content: ''; position: absolute; inset: 0 var(--jing) 0 0; pointer-events: none; opacity: 0; background: repeating-linear-gradient(270deg, rgba(46, 26, 8, .58) 0, rgba(46, 26, 8, .1) calc(var(--w) * .85), rgba(46, 26, 8, .1) var(--w), rgba(46, 26, 8, .58) calc(var(--w) * 2)); }
+/* 还有没露面的几折：露着的那道折缝就是翻折的钮，一枚小角指着往哪边，写着还有几折 */
+.ag-fan { position: absolute; z-index: 2; top: 0; bottom: 0; width: var(--ban); padding: 0; border: 0; cursor: pointer; color: var(--ink-soft); background: linear-gradient(270deg, transparent, rgba(236, 223, 194, .92) 30%, rgba(196, 168, 122, .95)); }
+.ag-fan.next { left: 0; }
+.ag-fan.prev { right: var(--jing); width: var(--bian); background: linear-gradient(90deg, transparent, rgba(236, 223, 194, .92) 30%, rgba(196, 168, 122, .95)); }
+.ag-fan > u { display: block; width: 0; margin: 0 auto .375rem; border: .375rem solid transparent; border-right: .5rem solid currentColor; border-left: 0; }
+.ag-fan.prev > u { border-right: 0; border-left: .5rem solid currentColor; }
+.ag-fan > span { display: block; margin: auto; writing-mode: vertical-rl; font: 400 var(--fs-1)/1 var(--f-kai); letter-spacing: .12em; }
+.ag-fan:hover { color: var(--verm); }
+.ag-fan.next:hover > u { translate: -.125rem; }
+.ag-fan.prev:hover > u { translate: .125rem; }
+/* 封底：书衣的布 */
+.ag-ban { --bu: color-mix(in srgb, var(--ca) 74%, #26160c); position: absolute; top: 0; bottom: 0; right: calc(var(--n) * var(--w)); width: var(--ban); padding: 0; border: 0; cursor: pointer; color: rgba(255, 244, 220, .85);
+  background: var(--silk-grain), linear-gradient(90deg, rgba(20, 10, 4, .3), transparent .375rem calc(100% - .375rem), rgba(20, 10, 4, .42)), linear-gradient(90deg, color-mix(in srgb, var(--bu) 88%, #fff), var(--bu)); }
+.ag-ban > u { display: grid; justify-items: center; gap: .3125rem; text-decoration: none; font: var(--fs-2) var(--f-kai); direction: ltr; }
+.ag-ban > u::before { content: ''; border: .3125rem solid transparent; border-left: .4375rem solid currentColor; border-right: 0; }
+.ag-ban > u::after { content: '收'; }
+.ag-ban:hover { color: #fff; }
 
 /* 只看不勾（改动账里摊开的一笔）：没有纸、没有勾，名目占头一栏 */
 .ag-row { display: contents; }

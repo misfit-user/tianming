@@ -11,17 +11,16 @@ export function createGrip(root) {
   const rem = () => parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
   const room = () => window.innerWidth / rem();
   const load = () => { try { return Number(localStorage.getItem(PREF)) || BASE; } catch (_err) { return BASE; } };
-  let want = load(), wide = 0;                   // want：你定的宽；wide：看折子时临时放宽到的（0 不放）
+  let want = load();                             // 你定的宽
   const el = h('div.ws-grip', { role: 'separator', tabIndex: 0, 'aria-orientation': 'vertical', 'aria-label': '国师席宽窄', title: '左右拖：国师席宽窄；双击复原' });
 
   function apply() {
-    const w = fit(wide || want, room());
+    const w = fit(want, room());
     root.style.setProperty('--ws-dock-w', w.toFixed(2) + 'rem');
     el.setAttribute('aria-valuenow', String(Math.round(w)));
     return w;
   }
   function set(w, keep = true) {
-    wide = 0;
     want = fit(w, room());
     apply();
     if (keep) try { localStorage.setItem(PREF, want.toFixed(2)); } catch (_err) { /* 记不下就只这一回 */ }
@@ -31,7 +30,7 @@ export function createGrip(root) {
     e.preventDefault();
     el.setPointerCapture(e.pointerId);
     root.classList.add('gripping');
-    const x0 = e.clientX, w0 = fit(wide || want, room()), r = rem();
+    const x0 = e.clientX, w0 = fit(want, room()), r = rem();
     const move = (ev) => set(w0 + (x0 - ev.clientX) / r, false);
     const up = () => {
       el.removeEventListener('pointermove', move);
@@ -53,9 +52,6 @@ export function createGrip(root) {
   apply();
   return {
     el,
-    // 看折子、看大表时放宽到 w；再调一回复原
-    widen(w) { wide = w > want ? w : 0; apply(); },
-    isWide: () => !!wide,
     dispose: () => window.removeEventListener('resize', apply)
   };
 }

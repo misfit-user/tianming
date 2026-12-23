@@ -362,6 +362,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     if (!session.doc) return;
     const ui = session.ui;
     circling = null;
+    dock?.giveWay?.();   // 折子正摊在主案上的，先收了
     if (go.chapter) ui.chapter = go.chapter;
     if (go.key) ui.key.set(ui.chapter, go.key);
     if (go.sub) ui.sub.set(go.key, go.sub);
@@ -491,7 +492,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
   let circling = null;
   function circle(...what) {
     const { field } = what[0];
-    if (!atlas || !atlas.marks.here(field)) navigate(placeOf([field]));
+    if (!atlas || !atlas.marks.here(field)) navigate(placeOf([field])); else dock?.giveWay?.();
     circling = what;
     circleNow();
   }
@@ -519,6 +520,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     if (e.altKey && !mod && !e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && session.doc && view && view.turn && !(t && t.closest && t.closest('select, .ws-pick, .ws-seek, .ws-dock-slot'))) {
       e.preventDefault();
       e.stopPropagation();
+      dock?.giveWay?.();
       view.turn(e.key === 'ArrowUp' ? -1 : 1);
       return;
     }
@@ -557,7 +559,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
 
   // refreshFocus：主案里的视图自己换了选区（不经重绘，如舆图）时，叫国师席重读「眼下」
   // map：舆图上圈几处来看（没有舆图的，null）
-  const api = { el, session, notice, confirm, navigate, map, renderMain, paintChrome, close, save, focus, toggleDock, openDock, widenDock: (w) => grip.widen(w), refreshFocus: () => dock?.refreshFocus?.(), get doc() { return session.doc; } };
+  const api = { el, session, notice, confirm, navigate, map, renderMain, paintChrome, close, save, focus, toggleDock, openDock, refreshFocus: () => dock?.refreshFocus?.(), get doc() { return session.doc; } };
 
   // ---------- 起 ----------
   // 人物字段的说明、选项与范围照内核的人物字段规格：开发页没有内核，按需载入，载好重画一遍

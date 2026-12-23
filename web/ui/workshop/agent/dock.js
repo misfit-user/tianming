@@ -18,6 +18,7 @@ import { relocate } from '../model/align.js';
 import { doubtsOf } from '../model/folio.js';
 import { layOut, labelOf, spotsOf, touchedBy, signOf } from './mapwork.js';
 import { createSheet, verdictView, fixBrief } from './sheet.js';
+import { createSpread } from './spread.js';
 import { pendingMarks, landedMarks } from './onmap.js';
 import { landedCard, shelved } from './landed.js';
 import { createStrokes, createLedger } from './ledger.js';
@@ -176,6 +177,7 @@ export async function createDock(shellApi) {
   const srow = h('div.ag-srow', status, keys, pendBtn);
   const compose = h('div.ag-compose', box, srow, fileIn);
   const el = h('section.ag', { 'aria-label': '国师席' }, head, logBox, compose);
+  const spread = createSpread(el);
 
   // 资料也能直接拖到席上
   el.addEventListener('dragover', (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { e.preventDefault(); el.classList.add('drag'); } });
@@ -438,7 +440,7 @@ export async function createDock(shellApi) {
     const i = rows.indexOf(document.activeElement), n = rows.length;
     rows[i < 0 ? 0 : (i + (e.key === 'ArrowDown' ? 1 : n - 1)) % n].focus();
   });
-  el.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; if (popKind) closePop(true); else if (!ledger.close()) return; e.preventDefault(); e.stopPropagation(); });
+  el.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; if (popKind) closePop(true); else if (!ledger.close() && !spread.stow()) return; e.preventDefault(); e.stopPropagation(); });
   // 席上会办的几样：笺上打「/」全列着，「＋」里列前几样（plus）。写在「/审阅」后面的、按「＋」时笺上写着的，都作它的话（run(话)）。
   // need：没写上话办不了；more：后面可以接着写；off：眼下办不了的缘由
   const words = () => { const a = calling.acting(); return a ? a.words : input.value.trim(); };
@@ -487,6 +489,7 @@ export async function createDock(shellApi) {
   function setDoc(doc) {
     if (doc === st.doc && st.log) { attachLog(); paintAll(); paintFocus(); return; }
     if (st.run) stop(true);
+    spread.stow(true);
     st.offDoc?.();
     Object.assign(st, { doc, log: null, conversation: null, draft: null, base: null, baseIssues: null, lease: null, work: null, atlasLog: [], atlasAt: 0, folio: null, pendingPlan: null, recovery: null, request: '', title: '', asking: null, autoCont: 0, notes: [], run: null, offDoc: null,
       att: { files: [], images: [] }, carry: [], told: new Set(), ctx: null, ctxParts: null, usage: null, speed: null, fx: [], fxOff: new Set(), landed: null });
@@ -874,7 +877,7 @@ export async function createDock(shellApi) {
     const marks = api.map ? pendingMarks({ id: f.id, work, off: f.off, lease: st.lease, doc: () => st.doc, live: () => st.work === work && st.doc.isLeaseCurrent(st.lease),
       clash: (c) => c.note || CLASH[c.why] || '', find: f.find, take: (key, on) => f.sheet.take([key], on) }) : null;
     if (marks) Object.assign(f, { field: marks.field, see: (keys, quiet) => api.map.show(marks, keys, quiet) });
-    const sheet = f.sheet = createSheet({ work, fx: effectRows(st.fx), off: f.off, fxOff: st.fxOff, doubts: doubtsOf(res.uncertainties, st.draft), verdict, applyLabel, look,
+    const sheet = f.sheet = createSheet({ work, fx: effectRows(st.fx), off: f.off, fxOff: st.fxOff, doubts: doubtsOf(res.uncertainties, st.draft), verdict, applyLabel, look, spread,
       circle: marks && ((idxs) => f.see(idxs)), point: marks && ((idxs) => api.map.point(f.id, idxs)), onpaint: () => { paintPend(); if (marks) api.map.retake(f.id); }, oncommit: () => commit(t), ondiscard: () => discard(t) });
     t.res.append(sheet.el);
     Object.assign(f, { box: sheet.el, acts: sheet.acts, note: sheet.note, reset: sheet.reset });
@@ -1293,6 +1296,7 @@ export async function createDock(shellApi) {
     if (st.run) { setStatus('国师还在忙，先停下再另起', 'warn'); return; }
     const go = () => {
       if (st.folio && st.draft) keepCharges(C.again(st.charges));   // 折子没落就扔了：办讫的也不算数
+      spread.stow(true);
       clearDraft();
       st.conversation = null; st.pendingPlan = null; st.asking = null; st.title = ''; st.autoCont = 0; st.notes = [];
       st.carry = []; st.told = new Set(); st.ctx = null; st.ctxParts = null; st.usage = null; st.speed = null;
@@ -1346,6 +1350,7 @@ export async function createDock(shellApi) {
   function dispose() {
     disposed = true;
     closePop();
+    spread.stow(true);
     window.removeEventListener('focus', onBack);
     if (st.run) stop(true);
   }
@@ -1361,6 +1366,6 @@ export async function createDock(shellApi) {
   paintAll();
   setRunning(false);
   agent.ensure().then(() => { if (!disposed) paintModel(); }, () => {});   // 先在背后把国师的脚本装上，头一句不必等
-  st.dock = { el, setDoc, ask, say, explain, dispose, revive, refreshFocus: paintFocus, wake: () => input.focus() };
+  st.dock = { el, setDoc, ask, say, explain, dispose, revive, refreshFocus: paintFocus, giveWay: () => spread.stow(), wake: () => input.focus() };
   return st.dock;
 }

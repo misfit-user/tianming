@@ -103,7 +103,7 @@
 .ws-play.off { color: rgba(241, 230, 207, .45); background: rgba(255, 240, 210, .06); box-shadow: inset 0 0 0 1px rgba(201, 164, 92, .22); cursor: not-allowed; }
 
 /* ---------- 工作区：目录 · 主案 · 国师席 ---------- */
-.ws-body { display: grid; grid-template-columns: var(--ws-rail-w) minmax(0, 1fr) auto; min-height: 0; }
+.ws-body { display: grid; grid-template-columns: var(--ws-rail-w) minmax(0, 1fr) auto; min-height: 0; isolation: isolate; }
 .ws.no-rail .ws-body { grid-template-columns: .75rem minmax(0, 1fr) auto; }
 .ws.no-rail .ws-rail { visibility: hidden; }
 .ws-rail { grid-area: 1 / 1; }

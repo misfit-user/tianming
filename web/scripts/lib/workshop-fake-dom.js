@@ -45,6 +45,7 @@ function installFakeDom() {
     replaceChildren(...ns) { for (const c of this.childNodes) c.parentNode = null; this.childNodes = []; this.append(...ns); }
     remove() { Text.prototype.remove.call(this); }
     insertBefore(n, at) { if (n.parentNode) n.remove(); this.childNodes.splice(at ? this.childNodes.indexOf(at) : this.childNodes.length, 0, n); n.parentNode = this; return n; }
+    before(...list) { const p = this.parentNode; if (p) for (const n of list) p.insertBefore(n instanceof Node ? n : new Text(n), this); }
     after(n) { const p = this.parentNode; if (!p) return; if (n.parentNode) n.remove(); p.childNodes.splice(p.childNodes.indexOf(this) + 1, 0, n); n.parentNode = p; }
     get nextSibling() { const p = this.parentNode; return (p && p.childNodes[p.childNodes.indexOf(this) + 1]) || null; }
     replaceWith(...list) { const p = this.parentNode, ns = list.map((n) => (n instanceof Node ? n : new Text(n))); if (!p) return; for (const n of ns) if (n.parentNode) n.remove(); p.childNodes.splice(p.childNodes.indexOf(this), 1, ...ns); for (const n of ns) n.parentNode = p; this.parentNode = null; }

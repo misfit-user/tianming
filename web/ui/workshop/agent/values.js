@@ -12,6 +12,13 @@ const OLD = 56;        // 删去的先摆这么多字
 const isPlain = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 const flat = (v) => Array.isArray(v) && v.every((x) => typeof x === 'string' || typeof x === 'number');
 export const linkBtn = (label, title, run, cls = '') => h('button.ag-link' + cls, { type: 'button', title: title || null, onclick: (e) => { e.preventDefault(); e.stopPropagation(); run(e); } }, label);
+// 收着的一处，一枚钮管开合：钮上收着写 off、展开写 on，run(展开没有) 动手。记进 folds 的，折子摊开时一并展开（见 sheet.js）
+export function foldOf(folds, off, on, title, run, cls = '') {
+  const f = { open: false, set(v) { if (v === f.open) return; f.open = v; f.btn.textContent = v ? on : off; f.btn.classList.toggle('on', v); run(v); } };
+  f.btn = linkBtn(off, title, () => f.set(!f.open), (folds ? '.ag-fold' : '') + cls);
+  if (folds) folds.push(f);
+  return f;
+}
 
 // 一截短的：空的说「空」，名目连成一串，色值画一块色、说它近哪一样颜料。max：长了截到多少字
 export const word = (v, max = Infinity) => (isColor(v) ? [h('i.ws-se-c', { '--c': hexOf(v) }), pigmentName(v)]
@@ -19,32 +26,24 @@ export const word = (v, max = Infinity) => (isColor(v) ? [h('i.ws-se-c', { '--c'
 export const signed = (n) => (n > 0 ? '+' : '−') + Math.abs(n);
 
 // 一段话：先摆截短的，点开看全文。tag：'ins' 新写的 | 's' 删去的
-function passage(tag, s, max) {
-  const { text, cut } = clipText(s, max), said = h(tag, text + (cut ? '……' : ''));
-  const el = h('p.ag-tx', said);
-  if (!cut) return el;
-  let open = false;
-  const btn = linkBtn('全文', '摊开全文', () => { open = !open; said.textContent = open ? String(s).trim() : text + '……'; btn.textContent = open ? '收起' : '全文'; });
-  el.append(btn);
+function passage(tag, s, max, folds) {
+  const { text, cut } = clipText(s, max), said = h(tag, text + (cut ? '……' : '')), el = h('p.ag-tx', said);
+  if (cut) el.append(foldOf(folds, '全文', '收起', '摊开全文', (on) => { said.textContent = on ? String(s).trim() : text + '……'; }).btn);
   return el;
 }
 const marks = (ops) => ops.map((x) => (x.op === '=' ? x.s : x.op === '…' ? h('i', { title: '略去 ' + x.n + ' 字' }, '……') : h(x.op === '-' ? 'del' : 'ins', x.s)));
 // 两段话对着看
-function textPair(before, after) {
+function textPair(before, after, folds) {
   const c = compareText(before, after);
-  if (c.kind === 'new') return passage('ins', after, NEW);
-  if (c.kind === 'gone') return passage('s', before, OLD);
+  if (c.kind === 'new') return passage('ins', after, NEW, folds);
+  if (c.kind === 'gone') return passage('s', before, OLD, folds);
   if (c.kind === 'edit') {
     const el = h('p.ag-tx.cmp', marks(c.brief));
-    if (!c.cut) return el;
-    let open = false;
-    const btn = linkBtn('全文', '摊开全文，逐字对照', () => { open = !open; put(el, marks(open ? c.ops : c.brief), btn); btn.textContent = open ? '收起' : '全文'; });
-    el.append(btn);
+    if (c.cut) { const f = foldOf(folds, '全文', '收起', '摊开全文，逐字对照', (on) => put(el, marks(on ? c.ops : c.brief), f.btn)); el.append(f.btn); }
     return el;
   }
-  const now = passage('ins', after, NEW), was = h('p.ag-tx.was', { hidden: true }, String(before).trim());
-  const btn = linkBtn('改前', '看改之前怎么写的', () => { was.hidden = !was.hidden; btn.textContent = was.hidden ? '改前' : '收起改前'; });
-  now.append(btn);
+  const now = passage('ins', after, NEW, folds), was = h('p.ag-tx.was', { hidden: true }, String(before).trim());
+  now.append(foldOf(folds, '改前', '收起改前', '看改之前怎么写的', (on) => { was.hidden = !on; }).btn);
   return h('div', now, was);
 }
 
@@ -58,38 +57,31 @@ export function fieldList(sc, segs, item, kind) {
 // 「全部几项」：点开才画
 function moreOf(n, draw) {
   const box = h('div', { hidden: true });
-  const btn = linkBtn('全部 ' + n + ' 项', '把写了的各项都列出来', () => {
-    if (!box.childElementCount) box.append(draw());
-    box.hidden = !box.hidden;
-    btn.textContent = box.hidden ? '全部 ' + n + ' 项' : '收起各项';
-  });
-  return [btn, box];
+  return [foldOf(null, '全部 ' + n + ' 项', '收起各项', '把写了的各项都列出来', (on) => { if (!box.childElementCount) box.append(draw()); box.hidden = !on; }).btn, box];
 }
 
-// 一整条的小传：名下几样、几个数、先看的一两样、正文。brief：先只摆名下几样，别的点开再看
-export function entryBody({ sc, segs, item, kind, brief = false, gone = false }) {
+// 一整条的小传：名下几样、几个数、先看的一两样、正文。brief：先只摆名下几样，别的点开再看；folds 见 foldOf
+export function entryBody({ sc, segs, item, kind, brief = false, gone = false, folds = null }) {
   const d = digestOf(sc, segs, item, kind);
   const facts = d.facts.length ? h('p.ag-of', d.facts.join(' · ')) : null;
   if (gone) return h('div.ag-entry', facts);
   const rest = () => [d.numbers.length ? h('p.ag-nums', d.numbers.map((n) => h('span', h('i', n.label), String(n.value)))) : null,
     d.leads.map((x) => h('p.ag-lead', h('i', x.label), clipText(x.text, 60).text)),
-    d.prose ? passage('ins', d.prose, NEW) : null];
-  const [btn, box] = moreOf(d.count, () => fieldList(sc, segs, item, kind));
+    d.prose ? passage('ins', d.prose, NEW, folds) : null];
   if (!d.count) return h('div.ag-entry', facts);
-  if (!brief) return h('div.ag-entry', facts, rest(), btn, box);
-  const el = h('div.ag-entry', facts);
-  const open = linkBtn('看这一条', '小传、才具与全部 ' + d.count + ' 项', () => { open.remove(); for (const x of [rest(), btn, box].flat(2)) if (x) el.append(x); });
-  el.append(open);
-  return el;
+  const all = () => [rest(), moreOf(d.count, () => fieldList(sc, segs, item, kind))];
+  if (!brief) return h('div.ag-entry', facts, all());
+  const more = h('div.ag-more', { hidden: true });
+  return h('div.ag-entry', facts, more, foldOf(folds, '看这一条', '收起', '小传、才具与全部 ' + d.count + ' 项', (on) => { if (!more.childElementCount) put(more, all()); more.hidden = !on; }).btn);
 }
 
-// 折子上一行的两截 → { el, block }；block：占整行（长文、成块的），短的跟在名目后头
-export function valuesOf(r) {
+// 折子上一行的两截 → { el, block }；block：占整行（长文、成块的），短的跟在名目后头。folds 见 foldOf
+export function valuesOf(r, folds = null) {
   if (r.note) return { el: h('span.ag-rv', h('span', r.note)), block: false };
   const none = (v) => v === undefined, was = r.type === 'added' ? undefined : r.before, now = r.type === 'removed' ? undefined : r.after;
   if (r.list) return { el: h('span.ag-rv.list', none(now) ? null : h('ins', word(now)), none(was) ? null : h('s', word(was))), block: !isShort(was) || !isShort(now) };
   const text = (v) => typeof v === 'string' && Array.from(v).length > LONG;
-  if ((text(was) || text(now)) && [was, now].every((v) => v == null || typeof v === 'string')) return { el: textPair(was, now), block: true };
+  if ((text(was) || text(now)) && [was, now].every((v) => v == null || typeof v === 'string')) return { el: textPair(was, now, folds), block: true };
   // 成块的：点名，各项点开看；改成另一种样子的，两边都照字说
   const big = isPlain(now) ? now : none(now) && isPlain(was) ? was : null;
   if (big && r.here) {

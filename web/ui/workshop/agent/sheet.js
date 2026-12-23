@@ -1,6 +1,7 @@
 // 国师席 · 改动折子：一处一处取舍（一件一件怎么画见 items.js），国师想记下的记忆、技能另成一栏。
 // 这里只记取舍（off、fxOff 两个 Set 是席上给的），落不落、怎么落在 dock.js。
 import { h, replaceChildren as put } from '../../core/dom.js';
+import { tiao } from '../../kit/index.js';
 import { chaptersOf } from '../model/bundles.js';
 import { groupsOf, spotsOf } from './mapwork.js';
 import { drawChapters, item } from './items.js';
@@ -9,10 +10,10 @@ import { readIssues, issueLine } from '../model/checkup.js';
 
 // o：{ work（mapwork.js 的 layOut）, fx（commit.js 的 effectRows）, off（Set：舍掉的第几处）, fxOff（Set：舍掉的那几条的编号）,
 //      doubts(hunk) → [{ label, reason }], verdict（校验差量那一块，可缺）, applyLabel, look(pos) → 翻到那一处的动作 | null,
-//      circle(idxs)（图上的几处圈出来看）, point(idxs)（指着图上的哪几条）, onpaint, oncommit, ondiscard }
+//      circle(idxs)（图上的几处圈出来看）, point(idxs)（指着图上的哪几条）, spread（spread.js：摊在案上；可缺）, onpaint, oncommit, ondiscard }
 // → { el, note, acts, all(take), drop(idxs), take(idxs, on)（图上勾的）, find(idx) → 图上那一条画在哪儿, settle(), reset() }
 export function createSheet(o) {
-  const { work, fx, off, fxOff } = o;
+  const { work, fx, off, fxOff, spread } = o;
   const { entries } = work, every = entries.map((_d, i) => i), chapters = chaptersOf(groupsOf(work));
   const views = [];      // 折子上的每一枚勾：它管哪几处（[取舍的那个 Set, 第几处]）
   let settled = false;
@@ -50,19 +51,39 @@ export function createSheet(o) {
   const spots = (rows) => rows.flatMap((r) => r.idxs).map((i) => [off, i]), notes = fx.map((r) => [fxOff, r.id]), whole = every.map((i) => [off, i]).concat(notes);
   const look = (pos) => { const run = pos && o.look(pos); return run ? linkBtn('看', '在主案上翻到这一处', run, '.ag-see') : null; };
   const circle = (rows) => (o.circle ? linkBtn('看', '在舆图上圈出来看', () => o.circle(rows.map((r) => r.idx)), '.ag-see') : null);
+  const folds = [];      // 折面上收着的几处（见 values.js 的 foldOf）
 
   // ---------- 折子 ----------
-  const drawn = drawChapters(chapters, { tick: (rows, title) => tick(spots(rows), title), doubts: o.doubts, look, circle, point: o.point && ((rows) => o.point(rows.map((r) => r.idx))) });
+  const drawn = drawChapters(chapters, { tick: (rows, title) => tick(spots(rows), title), doubts: o.doubts, look, circle, folds, point: o.point && ((rows) => o.point(rows.map((r) => r.idx))) });
   // 想记下的：一条一行，勾去的不存；正文点开看
-  const fxEl = fx.length ? h('section.ag-ch.headed',
-    h('label.ag-chh', tick(notes, '这一栏全取／全舍'), h('b', '国师想记下'), h('small', fx.length + ' 条')),
-    fx.map((r) => item('.fx', tick([[fxOff, r.id]]), [h('b', r.name), h('em', r.tag)], null, r.note ? h('p.ag-tx', r.note) : null, r.body ? h('details.ag-fxbody', h('summary', '正文'), h('p', r.body)) : null)),
+  const bodyOf = (text) => { const d = h('details.ag-fxbody', h('summary', '正文'), h('p', text)); folds.push({ get open() { return d.open; }, set(v) { d.open = v; } }); return d; };
+  const fxHead = fx.length ? h('label.ag-chh', tick(notes, '这一栏全取／全舍'), h('b', '国师想记下'), h('small', fx.length + ' 条')) : null;
+  const fxEl = fx.length ? h('section.ag-ch.headed', fxHead,
+    fx.map((r) => item('.fx', tick([[fxOff, r.id]]), [h('b', r.name), h('em', r.tag)], null, r.note ? h('p.ag-tx', r.note) : null, r.body ? bodyOf(r.body) : null)),
     h('p.ag-also', '存在本机，往后共事国师按需想起；随这份折子落下才存，放弃就不存。存下了 Ctrl+Z 撤不回；不要了，点笺下右边那一圈，在「会话上下文」里删。')) : null;
   const gist = [...drawn.gist, fx.length && '记下 ' + fx.length + ' 条', entries.length ? '' : '稿子不动'].filter(Boolean).join(' · ');
   const note = h('div.ag-note');
   const acts = h('footer.ag-acts.stick', goBtn, dropBtn);
-  const el = h('section.ag-folio', h('header', h('label', drawn.count + fx.length > 1 ? tick(whole, '全取／全舍') : null, h('b', entries.length ? '改动折子' : '折子')), h('small', gist)),
-    work.whole ? h('p.ag-also', '这回舆图上的改动与别处缠在一起，拆不开：要么全取，要么全舍。') : null, drawn.els, fxEl, o.verdict || null, note, acts);
+  const ye = h('div.ag-ye', drawn.els, fxEl);
+  // 摊开：折面挪到案上去，收着的都展开；席上原处换成总目，一章一行，点章名翻到那一折。收折：挪回来，原先收着的照旧收起
+  const flip = spread && (drawn.count + fx.length > 3 || folds.some((f) => !f.open)) ? linkBtn('', '', () => (flip.classList.contains('on') ? spread.stow() : unfurl()), '.ag-tanbtn') : null;
+  const flag = (on) => { flip.textContent = on ? '收折' : '摊开'; flip.classList.toggle('on', on); flip.setAttribute('aria-expanded', String(on)); };
+  let mu = null, places = [], shut = [];
+  function unfurl() {
+    if (!mu) {
+      const line = (head, title, small, refs) => { const no = h('i'); places.push([head, no]); return h('div.ag-chh', tick(refs), h('button', { type: 'button', title: '翻到这一折', onclick: () => spread.bring(head) }, title), h('small', small), no); };
+      mu = h('nav.ag-mu', { 'aria-label': '总目' }, drawn.heads.map((x) => line(x.el, x.title, x.gist, spots(x.rows))), fxHead ? line(fxHead, '国师想记下', fx.length + ' 条', notes) : null);
+    }
+    shut = [];
+    for (let i = 0; i < folds.length; i++) if (!folds[i].open) { shut.push(folds[i]); folds[i].set(true); }   // 展开时又画出收着的来，接着展开
+    ye.replaceWith(mu);
+    flag(true);
+    spread.open(leaf);
+  }
+  const leaf = { ye, at: 0, marks: () => places, back(held) { for (const f of shut) f.set(false); const mine = held || mu.contains(document.activeElement); mu.replaceWith(ye); flag(false); if (mine) flip.focus({ preventScroll: true }); } };
+  if (flip) { flag(false); tiao(flip, () => ({ text: flip.classList.contains('on') ? '归到席上（Esc）' : '往左拉开，铺在案上一眼看全：收着的都展开，长文前后都摆出来' })); }
+  const el = h('section.ag-folio', h('header' + (flip ? '.two' : ''), h('label', drawn.count + fx.length > 1 ? tick(whole, '全取／全舍') : null, h('b', entries.length ? '改动折子' : '折子')), h('small', gist), flip),
+    work.whole ? h('p.ag-also', '这回舆图上的改动与别处缠在一起，拆不开：要么全取，要么全舍。') : null, ye, o.verdict || null, note, acts);
   sync();
   const refsOf = (idxs) => { const hit = new Set(idxs); return spots(chapters.flatMap((c) => c.rows).filter((r) => r.idxs.some((i) => hit.has(i)))); };
   return {
@@ -76,6 +97,8 @@ export function createSheet(o) {
       settled = true;
       for (const v of views) v.box.disabled = true;
       el.classList.add('settled');
+      ye.classList.add('settled');
+      if (spread && spread.holds(leaf)) spread.stow();
     },
     reset() { put(acts, goBtn, dropBtn); sync(); }
   };

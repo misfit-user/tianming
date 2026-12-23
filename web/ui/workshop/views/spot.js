@@ -10,7 +10,7 @@ function bring(n, box) {
   for (let d = n.closest('details:not([open])'); d; d = d.closest('details:not([open])')) d.open = true;
   box.scrollIntoView({ block: 'center', inline: 'nearest' });
 }
-function circle(box) {
+export function circle(box) {
   box.classList.add('ws-here');
   setTimeout(() => box.classList.remove('ws-here'), STAY);
 }

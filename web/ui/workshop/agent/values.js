@@ -4,6 +4,7 @@ import { h, replaceChildren as put } from '../../core/dom.js';
 import { compareText, clipText } from '../model/folio.js';
 import { digestOf, fieldsOf, inWords } from '../model/digest.js';
 import { isShort, deltaOf } from '../model/bundles.js';
+import { isColor, hexOf, pigmentName } from '../model/pigments.js';
 
 const LONG = 28;       // 过了这么长的文字，才逐字对照
 const NEW = 110;       // 新写的先摆这么多字
@@ -12,8 +13,9 @@ const isPlain = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 const flat = (v) => Array.isArray(v) && v.every((x) => typeof x === 'string' || typeof x === 'number');
 export const linkBtn = (label, title, run, cls = '') => h('button.ag-link' + cls, { type: 'button', title: title || null, onclick: (e) => { e.preventDefault(); e.stopPropagation(); run(e); } }, label);
 
-// 一截短的：空的说「空」，名目连成一串
-const word = (v) => (v == null || v === '' ? '（空）' : flat(v) ? (v.length ? v.join('、') : '（空）') : String(v));
+// 一截短的：空的说「空」，名目连成一串，色值画一块色、说它近哪一样颜料。max：长了截到多少字
+export const word = (v, max = Infinity) => (isColor(v) ? [h('i.ws-se-c', { '--c': hexOf(v) }), pigmentName(v)]
+  : v == null || v === '' ? '（空）' : clipText(flat(v) ? v.join('、') || '（空）' : String(v), max).text);
 export const signed = (n) => (n > 0 ? '+' : '−') + Math.abs(n);
 
 // 一段话：先摆截短的，点开看全文。tag：'ins' 新写的 | 's' 删去的
@@ -97,8 +99,8 @@ export function valuesOf(r) {
     const d = digestOf(sc, segs, big, '');
     return { el: h('div.ag-entry', none(now) ? h('p.ag-tx', h('s', clipText(short, OLD).text)) : h('p.ag-tx', h('ins', clipText(d.prose || short, NEW).text)), f.count ? [btn, box] : null), block: true };
   }
-  const say = (v) => (v !== null && typeof v === 'object' && !flat(v) && r.here ? inWords(r.here.sc, r.here.segs, v) : word(v)), by = deltaOf(r);
+  const say = (v, max) => word(v !== null && typeof v === 'object' && !flat(v) && r.here ? inWords(r.here.sc, r.here.segs, v) : v, max), by = deltaOf(r);
   const cls = none(was) ? '.new' : none(now) ? '.gone' : '';
-  return { el: h('span.ag-rv' + cls, none(was) ? null : h('s', clipText(say(was), OLD).text), none(now) ? null : h('ins', clipText(say(now), NEW).text), by ? h('small', signed(by)) : null),
+  return { el: h('span.ag-rv' + cls, none(was) ? null : h('s', say(was, OLD)), none(now) ? null : h('ins', say(now, NEW)), by ? h('small', signed(by)) : null),
     block: ![was, now].every((v) => isShort(v)) };
 }

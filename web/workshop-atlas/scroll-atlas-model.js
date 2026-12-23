@@ -81,7 +81,9 @@
       cell.why=!cell.id?'无地块编号，暂只读':byId.get(cell.id).length!==1?'地块编号重复，暂只读':cell.r.mutable===false?'地块已锁定':'';
       cell.sameName=byName.get(cell.label).length>1;
     }
-    return {map,field,cells,byId,byName,realms,slices,factions,legends,registry,circuits:lookup.circuits};
+    // 主角那一方（图上着缃黄）：先认编号，再认名
+    const pi=obj(sc.playerInfo)?sc.playerInfo:{},pid=text(pi.factionId),lead=(rows.has(pid)?pid:one(names,text(pi.factionName)))||'';
+    return {map,field,cells,byId,byName,realms,slices,factions,legends,registry,lead,circuits:lookup.circuits};
   }
 
   // Lazily clone just the ancestors of edited values. Never deep-clone the whole map,

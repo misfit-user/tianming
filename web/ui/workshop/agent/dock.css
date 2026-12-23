@@ -263,6 +263,7 @@
 .ag-rv.new > ins::before, .ag-rv.list > ins::before { content: '＋'; color: var(--verm); }
 .ag-rv.gone > s::before, .ag-rv.list > s::before { content: '－'; display: inline-block; color: var(--verm); }
 .ag-rv > small { font-size: var(--fs-1); color: var(--ink-faint); }
+.ag-rv .ws-se-c, .ag-pl .ws-se-c { width: 1.125rem; height: .75rem; margin-right: .25rem; vertical-align: -.0625rem; }
 .ag-rv.how { color: var(--ink-soft); }
 .ag-rv.how > ins { color: var(--ink); }
 /* 长文：没动的字淡，改了的字衬着 */

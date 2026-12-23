@@ -3,6 +3,8 @@
 // 工作本（web/ui/workshop/model/doc.js）的 applyPaths 照清单写成一笔。
 //   天启官方舆图上改一块州县的名、归属、地形 → 工作本与新稿逐字相同，记一笔「舆图」；撤销回原卷，重做回新稿；
 //   空白卷上绘两块地、分设、并入、撤除（清单里整块重写与逐项写混着）→ 每一步都与新稿逐字相同，一路撤到底回空白卷。
+// 图上的设色（web/workshop-atlas/scroll-atlas-view.js 真画幅，开在一张假画布上）：主角那一方着缃黄；州县易主，各家的色照旧；
+//   换了旗色当场重配，与重新开图配的一样。
 // 舆图章的选区与检索（web/ui/workshop/atlas/pick.js）对改过的稿子重新索引：
 //   易主后选区跟着州县换到新的一方；改名后用旧名检索仍找得到它；州县撤除后选区退到它原先的道。
 // 起始图（web/ui/workshop/atlas/sketch.js）：铺开的白纸引擎认得出可以绘地；五个势力各铺一块，
@@ -13,6 +15,7 @@
 'use strict';
 const fs = require('fs');
 const os = require('os');
+const vm = require('vm');
 const path = require('path');
 const { pathToFileURL } = require('url');
 
@@ -70,6 +73,27 @@ const J = (v) => JSON.stringify(v);
     commit(doc, { kind: 'cell', id: cell.id, values: { name: '试改之名' } });
     const byOld = search(M.index(doc.scenario), cell.label).find((x) => x.kind === 'cell' && x.cell.id === cell.id);
     check(byOld && byOld.label === '试改之名' && byOld.alias === cell.label, '旧名「' + cell.label + '」检索得到改名后的「' + (byOld && byOld.label) + '」');
+
+    // ———— 图上的设色 ————
+    const nil = new Proxy(function () {}, { get: (_t, k) => (k === Symbol.toPrimitive ? () => 0 : nil), apply: () => nil, set: () => true });
+    const page = { Path2D: class { moveTo() {} lineTo() {} closePath() {} }, ResizeObserver: class { observe() {} disconnect() {} }, AbortController, performance, requestAnimationFrame: () => 0, cancelAnimationFrame() {}, TM: { ScrollAtlasModel: M } };
+    page.window = page;
+    vm.createContext(page);
+    for (const f of ['shape', 'ink', 'view']) vm.runInContext(fs.readFileSync(path.join(WEB, 'workshop-atlas', 'scroll-atlas-' + f + '.js'), 'utf8'), page);
+    const open = () => {
+      const canvas = { getContext: () => nil, addEventListener() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 900, height: 600 }), clientWidth: 900, clientHeight: 600, dataset: {}, style: {} };
+      const view = page.TM.ScrollAtlasView.create(canvas, { disabled: () => false });
+      return (sc) => { const at = M.index(sc); view.set(at, { level: 0 }); return new Map([...at.realms.values()].map((r) => [r.key, view.realmPaint(r.color, r.key)])); };
+    };
+    const sheet = JSON.parse(text), lead = sheet.factions.find((f) => f.name === sheet.playerInfo.factionName), rival = sheet.factions[1];
+    const paint = open(), first = paint(sheet), gold = page.TM.ScrollAtlasInk.primary, same = (a, b) => J([...a].sort()) === J([...b].sort());
+    check(first.get(lead.id) === gold && [...first.values()].filter((c) => c === gold).length === 1, '主角的「' + lead.name + '」着缃黄，独它一家');
+    const theirs = M.index(sheet).cells.find((c) => c.owner === lead.id), west = sheet.factions.find((f) => f.name === '瓦刺诸部');
+    const ceded = M.plan(sheet, { kind: 'cell', id: theirs.id, values: { ownerId: west.id } }).next;
+    check(!same(open()(ceded), first) && same(paint(ceded), first), theirs.label + '易主给「' + west.name + '」：从头配别家也要跟着变，照旧用就各家不动');
+    const dyed = Object.assign({}, sheet, { factions: sheet.factions.map((f) => (f === rival ? Object.assign({}, f, { color: '#2f6b46' }) : f)) }), now = paint(dyed);
+    check(now.get(rival.id) !== first.get(rival.id) && same(now, open()(dyed)), '「' + rival.name + '」换了旗色，图上当场换（' + first.get(rival.id) + ' → ' + now.get(rival.id) + '），与重新开图一样');
+    check(paint(Object.assign({}, sheet, { playerInfo: Object.assign({}, sheet.playerInfo, { factionName: rival.name }) })).get(rival.id) === gold, '主角换到「' + rival.name + '」，缃黄归它');
 
     // ———— 空白卷：绘地、分设、并入、撤除 ————
     const blank = { id: 'atlas-smoke', factions: [{ id: 'one', name: '南庭', color: '#983827' }] };

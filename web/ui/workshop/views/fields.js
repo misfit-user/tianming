@@ -10,11 +10,12 @@ import { fieldHelp, rangeText, outOfRange } from '../model/help.js';
 import { linkOf, linkAt, rosterOf, searchRoster, pickOps, LINK_NOUN, ROSTER_TOP } from '../model/links.js';
 import { proseAsks } from '../model/asks.js';
 import { arrange, spanOf, isLong, listForm, wideOf } from '../model/layout.js';
-import { sampleAt, wordsAt } from '../model/samples.js';
+import { sampleAt, wordsAt, kindAt } from '../model/samples.js';
 import { blockBody, bigValue, rawEditor, addItem } from './blocks.js';
 import { choiceEditor, boolEditor, manyEditor, ROW } from './choice.js';
 import { roster } from './roster.js';
 import { colorOf } from './face.js';
+import { colorEditor } from './palette.js';
 import * as schema from '../../adapter/workshop-schema.js';
 
 let seq = 0;
@@ -97,7 +98,7 @@ export function valueEditor(ctx, segs, value, key, help = helpOf(segs), { roomy 
   if (shape === 'text') return textEditor(ctx, segs, value, key, help);
   if (shape === 'number') return numberEditor(ctx, segs, value, ownRange(ctx, segs, help));
   if (shape === 'bool') return boolEditor(ctx, segs, value);
-  if (shape === 'none') return noneEditor(ctx, segs, value);
+  if (shape === 'none') return noneEditor(ctx, segs, key, help);
   if (tooBig(value)) return bigValue(ctx, segs, value);
   if (shape === 'list') return value.length || linkOf(segs) ? chipsEditor(ctx, segs, value, key) : emptyList(ctx, segs, key);
   if (shape === 'map') return Object.keys(value).length ? inlineMap(ctx, segs, value) : h('span.ws-ro', '还空着');
@@ -122,16 +123,14 @@ export function grow(ta) {
 // 空着的格里写什么：说明里举了例的（如「子直」「玄德」）拿例子作样，不然只说未填
 const hintIn = (note) => { const m = /[，,；;：:（(]?\s*(如\s*[「"“『].+?)[）)]?$/.exec(note || ''); return m && wideOf(m[1]) <= 16 ? m[1] : '未填'; };
 
-export function textEditor(ctx, segs, value, key, help = null) {
+// read：写的字记成什么（空着的一格看不出该写数还是写字的，noneEditor）
+export function textEditor(ctx, segs, was, key, help = null, read = (s) => s) {
   const origin = originId();
-  const label = say(ctx, segs, '改');
+  const label = say(ctx, segs, was == null ? '填' : '改');
   const path = format(segs);
-  const commit = (v) => ctx.doc.set(segs, v, label, { coalesce: path, origin });
-  if (key === 'color' || /^#[0-9a-f]{6}$/i.test(value)) {
-    const input = h('input.ws-in.color', { value, spellcheck: 'false', dataset: { fk: path }, oninput: () => { commit(input.value); if (/^#[0-9a-f]{6}$/i.test(input.value)) pick.value = input.value; } });
-    const pick = h('input.ws-swatch', { type: 'color', value: /^#[0-9a-f]{6}$/i.test(value) ? value : '#8a6d3b', oninput: () => { input.value = pick.value; commit(pick.value); } });
-    return h('span', pick, input);
-  }
+  const value = was == null ? '' : was;
+  const commit = (v) => ctx.doc.set(segs, v === '' ? (was == null ? null : '') : read(v), label, { coalesce: path, origin });
+  if (key === 'color' || /^#[0-9a-f]{6}$/i.test(value)) return colorEditor(ctx, segs, value);
   const placeholder = hintIn(help && help.note);
   if (!isLong(key, value) && wideOf(value) <= 22) {
     // 写的是代号、编号的：平时只见它的中文名，点进去写时才露出原写的（开了「原键」的一直跟在名后）
@@ -199,7 +198,8 @@ const rosterRow = (ctx, kind) => (r) => {
 const SCALE = new Set([1, 10, 100]);
 export function numberEditor(ctx, segs, value, help = null) {
   const origin = originId();
-  const label = say(ctx, segs, '改');
+  const blank = value == null;   // 原本空着的：删空了还是空着
+  const label = say(ctx, segs, blank ? '填' : '改');
   const path = format(segs);
   const range = help ? rangeText(help) : '';
   const ruled = !!help && help.min != null && (help.own || SCALE.has(help.max));
@@ -207,21 +207,21 @@ export function numberEditor(ctx, segs, value, help = null) {
   const hint = h('small.ws-hint');
   const commit = (n) => { ctx.doc.set(segs, n, label, { coalesce: path, origin }); show(n); };
   const show = (n) => {
-    const out = !!help && outOfRange(help, n);
+    const out = !!help && n != null && outOfRange(help, n);
     hint.textContent = out ? '超出 ' + range : [ruled ? '' : range, Number.isFinite(n) && Math.abs(n) >= 1e4 ? '约 ' + wan(n) : ''].filter(Boolean).join(' · ');
     hint.classList.toggle('bad', out);
     input.classList.toggle('warn', out);
-    if (ruler) { ruler.value = String(n); ruler.style.setProperty('--at', String(Math.max(0, Math.min(1, (n - help.min) / (help.max - help.min))))); }
+    if (ruler) { ruler.classList.toggle('none', n == null); ruler.value = String(n == null ? help.min : n); ruler.style.setProperty('--at', String(n == null ? 0 : Math.max(0, Math.min(1, (n - help.min) / (help.max - help.min))))); }
   };
-  const input = h('input.ws-in.num', { value: String(value), inputmode: 'decimal', spellcheck: 'false', dataset: { fk: path },
+  const input = h('input.ws-in.num', { value: blank ? '' : String(value), placeholder: blank ? '未填' : null, inputmode: 'decimal', spellcheck: 'false', dataset: { fk: path },
     oninput: () => {
-      const t = input.value.trim();
-      const n = Number(t);
-      const ok = t !== '' && Number.isFinite(n);
+      const t = input.value.trim(), empty = blank && t === '';
+      const n = empty ? null : Number(t);
+      const ok = empty || (t !== '' && Number.isFinite(n));
       input.classList.toggle('bad', !ok);
       if (ok) commit(n);
     },
-    onblur: () => { const cur = ctx.doc.get(segs); if (input.classList.contains('bad')) { input.value = String(cur); input.classList.remove('bad'); } } });
+    onblur: () => { const cur = ctx.doc.get(segs); if (input.classList.contains('bad')) { input.value = cur == null ? '' : String(cur); input.classList.remove('bad'); } } });
   const ruler = ruled ? h('input.ws-ruler' + (help.min < 0 ? '.mid' : ''), { type: 'range', min: help.min, max: help.max, step, tabindex: '-1', 'aria-label': range,
     oninput: () => { const n = Number(ruler.value); input.value = String(n); input.classList.remove('bad'); commit(n); } }) : null;
   show(value);
@@ -235,11 +235,12 @@ function ownRange(ctx, segs, help) {
   return isPlain(it) && Number.isFinite(it.min) && Number.isFinite(it.max) && it.max > it.min ? Object.assign({}, help, { min: it.min, max: it.max, own: true }) : help;
 }
 
-function noneEditor(ctx, segs, value) {
-  const label = say(ctx, segs, '填');
-  return h('span.ws-pbs', h('span.ws-ro', value === null ? '空着' : '未定'),
-    h('button.ws-pb.bare', { type: 'button', onclick: () => { ctx.focus?.(format(segs)); ctx.doc.set(segs, '', label); } }, '填字'),
-    h('button.ws-pb.bare', { type: 'button', onclick: () => { ctx.focus?.(format(segs)); ctx.doc.set(segs, 0, label); } }, '填数'));
+// 空着（null）的一格，直接写：别处同一位置写的是数，给数的格；是字，给字的格；处处空着看不出来的，写了什么算什么（整是数目的记成数）。
+// 删空了还是空着
+function noneEditor(ctx, segs, key, help) {
+  const kind = help.min != null || help.max != null ? 'number' : kindAt(ctx.doc.scenario, segs);
+  if (kind === 'number') return numberEditor(ctx, segs, null, ownRange(ctx, segs, help));
+  return textEditor(ctx, segs, null, key, help, kind ? (s) => s : (s) => (String(Number(s)) === s ? Number(s) : s));
 }
 
 // 空着的单子：别处同一位置写的是短的字，直接给一格添；是一句句话、一条条目，给一枚钮；看不出来的两样都给
@@ -296,7 +297,7 @@ export function chipsEditor(ctx, segs, list, key) {
   };
   const chips = list.map((v, i) => {
     const shown = nameOf(v);
-    const face = h('span', { title: shown === String(v) ? '点一下改它' : String(v), onclick: () => edit() }, shown);
+    const face = h('span', { title: keys && shown !== String(v) ? String(v) : '点一下改它', onclick: () => edit() }, shown);
     const chip = h('span.ws-chip', face, h('button', { type: 'button', title: '去掉', onclick: () => ctx.doc.remove(segs.concat(i), say(ctx, segs, '去一项')) }, '×'));
     const edit = () => {
       const box = h('input.ws-chip-in', { value: shown, spellcheck: 'false' });

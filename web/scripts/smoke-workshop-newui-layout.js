@@ -2,7 +2,7 @@
 // 新界面剧本工坊 · 字段版式（web/ui/workshop/views/fields.js、blocks.js，摆法照 model/layout.js、groups.js）：
 //   三卷官方剧本的条目与配置，逐条铺开、折着的全点开——里头每一个数、每一段字、每一个是否，都得有且只有一处落笔
 //     （分了组、并成表、折进「编号与注记」，一样都不许漏，也不许一处两见）；
-//   在落笔处动手，写进工作本的是该写的那个值：拖尺、点词改字、空格里退格去掉末一个、一行一条的回车与退格、表里填空格、按中文名添字段、空单子添头一条。
+//   在落笔处动手，写进工作本的是该写的那个值：拖尺、点词改字、空格里退格去掉末一个、一行一条的回车与退格、表里填空格、空着的一格直接写、按中文名添字段、空单子添头一条。
 // 工坊的模块是 ES 模块：拷进临时目录再 import；界面开在一份假文档里（lib/workshop-fake-dom.js）。
 'use strict';
 const fs = require('fs');
@@ -188,6 +188,16 @@ const all = (root, fn, out = []) => { for (const c of root.children) { if (fn(c)
     input.fire('input');
     input.fire('keydown', { key: 'Enter' });
     check(JSON.stringify(doc.get(at.concat(key))) === '[]', '按中文名添上的是 ' + key + '，成串的给空单子');
+
+    // 空着的一格直接写：别处同一位置写的是数，记成数；是字，记成字；处处空着的，写了什么算什么。删空了还是空着
+    const blank = (segs) => { const root = row(segs), box = spot(root, F.format(segs)); return { box, write: (t) => { box.value = t; box.fire('input'); return doc.get(segs); } }; };
+    const heart = blank(['characters', sc.characters.findIndex((c) => c.wuchangOverride && c.wuchangOverride.仁 === null), 'wuchangOverride', '仁']);
+    check(heart.box.value === '' && heart.write('62') === 62 && heart.write('') === null, '没定的五常：写 62 记成数，删空了还是没定');
+    const lone = Object.keys(sc.adminHierarchy).find((k) => (sc.adminHierarchy[k].divisions || []).every((d) => d.governorOffice === null));
+    check(!!lone && blank(['adminHierarchy', lone, 'divisions', 0, 'governorOffice']).write('1616') === '1616', '一方的区划都没写主官：照别方写的是字，记成字');
+    doc.set(['gameSettings', '另记'], null, '备一处');
+    const odd = blank(['gameSettings', '另记']);
+    check(odd.write('12') === 12 && odd.write('007') === '007' && odd.write('甲') === '甲' && odd.write('') === null, '看不出该写什么的：整是数目的记成数，别的记成字');
 
     // 空单子：别的人物的履历写的是一条条的，就照那个样起头一条
     const like = sc.characters.find((c) => Array.isArray(c.career) && isPlain(c.career[0]));

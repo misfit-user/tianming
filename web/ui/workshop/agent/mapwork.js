@@ -4,11 +4,12 @@
 // 重放之后与草稿还差着的，才是国师另外动笔改的，照旧按条目列（align.js）。一条不舍，落下的就是那份草稿。
 // 落笔也是重放：在现稿上把取了的几笔再走一遍引擎，连带的账目随取舍各归各，不会图上没划、账上划了。
 import * as atlas from '../../adapter/workshop-atlas.js';
-import { diff, merge, posOf } from '../model/align.js';
+import { diff, merge, posOf, relocate } from '../model/align.js';
 import { groupDiffs } from '../model/folio.js';
 import { chaptersOf } from '../model/bundles.js';
 import { chapterOf, pathLabel } from '../model/catalog.js';
-import { format } from '../model/path.js';
+import { format, get } from '../model/path.js';
+import { hexOf, tintOps, isTint } from '../model/pigments.js';
 
 const msg = (err) => String((err && err.message) || err || '未知错误');
 const word = (v) => (typeof v === 'string' ? v.trim() : v);
@@ -177,13 +178,13 @@ function sequels(work) {
 // ---------- 账上怎么记舆图的几笔 ----------
 // 记账记的是前后两份实际差了哪些（撤回照它反着并）。经舆图引擎落的，连带改好的账目也在里头：那几样标上 by: 'atlas'，
 // 给人看的另记一份（图上哪一处、改了哪一样、随着改好了什么）——改动账摊开一笔时，照折子的样子摆，不摊那些连带的叶子。
+// 换旗色连带改的（dye）也一样标着、不摊。
 // → { atlas, also }；work、taken 见 land；diffs 是记账要记的那几样（就地标记）
 export function mapsOf(work, taken, diffs) {
   const maps = work.maps.filter((d) => taken.has(d));
-  if (!maps.length) return null;
   const seat = (d) => JSON.stringify(d.to.segs.map((s, i) => d.to.keys[i] || s)), own = new Set([...taken].filter((d) => d.type !== 'atlas').map(seat));
-  for (const d of diffs) if (!own.has(seat(d))) d.by = 'atlas';
-  return { atlas: maps.map(({ type, at, to, place, what, before, after, note }) => ({ type, at, to, place, what, before, after, note })), also: sequels(work) };
+  for (const d of diffs) if ((maps.length || isTint(d.to.segs)) && !own.has(seat(d))) d.by = 'atlas';
+  return maps.length ? { atlas: maps.map(({ type, at, to, place, what, before, after, note }) => ({ type, at, to, place, what, before, after, note })), also: sequels(work) } : null;
 }
 // 账上的一笔 → 照它摆折子用的（groupsOf 收的那一份）；before、after：它落下前后的两份稿
 export function workOf(row, before, after) {
@@ -234,6 +235,15 @@ export const labelOf = (work, d) => (d.type === 'atlas' ? d.place + ' · ' + d.w
   : d.type === 'added' ? pathLabel(work.draft, d.to.segs) : pathLabel(work.first.includes(d) ? work.base : work.seen, d.at.segs));
 
 // ---------- 落 ----------
+// 换了旗色的几方，舆图自带的那几份一并换（pigments.js tintOps：游戏的舆图先读那几份），不然开局后图上还是旧色。国师只改势力条目那一处
+function dye(sc, hunks) {
+  const out = [];
+  for (const d of hunks) {
+    const [top, , key] = d.to.segs, hex = !d.item && d.type !== 'removed' && top === 'factions' && key === 'color' && d.to.segs.length === 3 && hexOf(d.after), at = hex ? relocate(sc, d.to) : [];
+    if (at.length === 3) for (const { segs, value } of tintOps(sc, at[1], hex).slice(1)) { const was = get(sc, segs), pos = posOf(sc, segs); if (was !== value) out.push({ type: 'changed', at: pos, to: pos, before: was, after: value }); }
+  }
+  return out;
+}
 // 把取了的几处（taken：entries 里的那几项，Set）落进现稿：先决的几处 → 舆图的几笔依次重放 → 其余。live 一字不动。
 // → { next, tops, conflicts: [{ hunk, why, note }] }：tops 是动到的顶层键；why 见 align.js 的 merge，另有 'atlas'：引擎不收（note 是它说的缘故）
 export function land(live, work, taken) {
@@ -255,6 +265,7 @@ export function land(live, work, taken) {
       } catch (err) { conflicts.push({ hunk: d, why: 'atlas', note: msg(err) }); }
     }
   }
-  const b = merge(next, rest);
-  return { next: b.next, tops, conflicts: conflicts.concat(b.conflicts) };
+  const b = merge(next, rest), dyed = dye(b.next, first.concat(rest));
+  for (const d of dyed) tops.add(d.at.segs[0]);
+  return { next: dyed.length ? merge(b.next, dyed).next : b.next, tops, conflicts: conflicts.concat(b.conflicts) };
 }

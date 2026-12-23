@@ -47,7 +47,9 @@
       const lo=Math.min(a,b),hi=Math.max(a,b),key=lo*16384+hi;
       if(!seen.has(key)){seen.add(key);pairs.push([lo,hi]);}
     }
-    const paint=TM.ScrollAtlasInk.politicsOf({regions,realmList,realmByRegion,pairs,memo});
+    const lead=index.realms.get(index.lead)?.label;
+    TM.ScrollAtlasInk.settle(memo,realmList,index.lead);
+    const paint=TM.ScrollAtlasInk.politicsOf({regions,realmList,realmByRegion,pairs,memo,primary:lead?{test:n=>n===lead}:undefined});
     return {realms:new Map(realms.map(({key},i)=>[key,key==='unowned'?'#a99e83':paint.realmColors[i]])),
       circuits:new Map(items.map(({cell},i)=>[cell.slice.key,paint.circuits[paint.circuitOf[i]]?.color]))};
   }
@@ -268,7 +270,7 @@
     let index,network=null,water=null,scene={},items=[],byIndex=new Map(),topology,lines,oldGeometry=[],oldSlots=[],frame=0,flight=0,lastHit=-1;
     let width=0,height=0,dpr=1,scale=1,base=1,scopeFit=1,tx=0,ty=0,auto=true,gesture=null,hover=null,firstFit=true;
     let chosen=null,target=null,nodes=[],visibleNodes=[],drag=false,disposed=false,focusCells=[],worldBounds;
-    let artwork=null,shade=null,memo={realm:new Map(),circuit:new Map()},lastMap=null,artWatched=false,layered=false;
+    let artwork=null,shade=null,memo={realm:new Map(),circuit:new Map()},lastDye='',lastMap=null,artWatched=false,layered=false;
     const cloth=TM.ScrollAtlasRelief;
     const toMap=(x,y)=>[(x-tx)/scale,(y-ty)/scale];
     const toScreen=p=>[p[0]*scale+tx,p[1]*scale+ty];
@@ -490,7 +492,9 @@
         lastMap=idx.map;artwork=cloth?.frame(idx.map);
         if(artwork&&!artWatched){artWatched=true;cloth.ready().then(()=>schedule());}
       }
-      if(!paint||!shade)shade=paintOf(idx,topology,items,byIndex,memo);
+      const dye=JSON.stringify([idx.lead,...Array.from(idx.realms.values(),r=>[r.key,r.color])]);
+      if(!paint||!shade||dye!==lastDye)shade=paintOf(idx,topology,items,byIndex,memo);
+      lastDye=dye;
       worldBounds=bounds(idx.cells);
       titles?.update(idx,items,artwork,worldBounds,api.titleScenario?.());
       canvas.dataset.features=String(items.length);

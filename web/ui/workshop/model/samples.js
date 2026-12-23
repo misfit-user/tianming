@@ -30,6 +30,15 @@ export function sampleAt(sc, segs) {
   return Object.hasOwn(ITEMS, key) ? ITEMS[key] : undefined;
 }
 
+// 同一位置别处写的是数还是字：'number'、'string'；处处空着的返回 ''。各方的区划树（adminHierarchy 头一层的键是哪一方）算同一位置
+export function kindAt(sc, segs) {
+  const key = segs[segs.length - 1];
+  const kind = (node) => (typeof node[key] === 'number' || (typeof node[key] === 'string' && node[key]) ? typeof node[key] : undefined);
+  const trees = segs[0] === 'adminHierarchy' && segs.length > 2 ? Object.keys(sc.adminHierarchy).map((k) => ['adminHierarchy', k].concat(segs.slice(2))) : [segs];
+  for (const at of trees) { const hit = each(sc, at.slice(0, -1), kind); if (hit) return hit; }
+  return '';
+}
+
 // 同一位置别处写过哪些键，各举一样值
 export function keysAt(sc, segs) {
   const out = {};

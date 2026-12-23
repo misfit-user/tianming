@@ -8,6 +8,7 @@ import { emptyAsk } from '../model/asks.js';
 import { rawEditor, format, clone } from './fields.js';
 import { entityForm, sectionsOf } from './blocks.js';
 import { badge, colorOf } from './face.js';
+import { colorSlip } from './palette.js';
 import { guoshiMenu, menuButton } from './menu.js';
 import { slip } from './slip.js';
 import { roster } from './roster.js';
@@ -213,7 +214,7 @@ export function collectionView(ctx, { segs, top, groupKey = top, noun = entityNo
     const plain = !raw && isPlain(item);
     if (plain) body.append(...entityForm(ctx, p, item, { groupKey, siblings: items }));
     else body.append(rawEditor(ctx, p, item));
-    const head = entryHead({ title, facts: factsOf(top, item, sc), pic: badge(top, item, colorOf(top, item, sc), 'ws-pic'),
+    const head = entryHead({ title, facts: factsOf(top, item, sc), pic: top === 'factions' && isPlain(item) ? banner(item, i) : badge(top, item, colorOf(top, item, sc), 'ws-pic'),
       tags: isPlain(item) && top === 'characters' ? [item.isPlayer === true ? '主角' : '', item.alive === false ? '已故' : ''].filter(Boolean) : [],
       sections: plain ? sectionsOf(groupKey, item) : [], onSection: (id) => follow.go(id),
       acts: [guoshiMenu(ctx, p), menuButton('更多', [
@@ -225,6 +226,12 @@ export function collectionView(ctx, { segs, top, groupKey = top, noun = entityNo
     detail.replaceChildren(head, body);
     follow = followSections(head, body, ui.stay);
     ui.stay = null;
+  }
+
+  // 一方的旗子：点它换色
+  function banner(item, i) {
+    const face = h('button.ws-pic.flag', { type: 'button', title: '换旗色', 'aria-haspopup': 'dialog', '--c': colorOf(top, item, doc.scenario) || null }, [...String(item.name || '？')][0]);
+    return colorSlip(ctx, face, segs.concat(i, 'color'), (hex) => face.style.setProperty('--c', hex)).el;
   }
 
   renderList();
@@ -240,6 +247,9 @@ export function collectionView(ctx, { segs, top, groupKey = top, noun = entityNo
     const name = detail.querySelector('.ws-dname > h3 > span'), facts = detail.querySelector('.ws-dname > p');
     if (name) name.textContent = entityTitle(top, item, i, doc.scenario);
     if (facts) facts.replaceChildren(...factSpans(factsOf(top, item, doc.scenario)));
+    const pic = detail.querySelector('.ws-pic'), color = colorOf(top, item, doc.scenario);
+    if (pic && color) pic.style.setProperty('--c', color);
+    for (const f of detail.querySelectorAll('.ws-se-f')) f.repaint?.();
   }
   // 眼下选中的那一条（国师席据此知道你在看哪一处）
   const where = () => { const i = selected(); return { segs: i < 0 ? segs : segs.concat(i), list: segs, index: i < 0 ? null : i }; };

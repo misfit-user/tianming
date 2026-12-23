@@ -70,13 +70,14 @@ const NOTES = Object.freeze({
     officialTitle: '官职：开局仪典称呼主角，先读这一项',                         // _tmOpeningCeremonyData：characterTitle → officialTitle → title
     title: '头衔或称谓：没填官职时，开局仪典读这一项',
     portrait: '立绘图片：网址，或 assets/ 起头的站内路径',                       // adapter/workshop-start.js portrait()
+    wuchangOverride: '仁义礼智信各 0–100；空着的，开局照特质推',                 // tm-mechanics-world.js calculateWuchang
     rankLevel: '1 为最高，18 为最低；0 是不入品级（君主、白身之类）'             // tm-ai-infra.js：1–18 之外按缺省；官方卷的君主与白身写 0
   }),
   faction: Object.freeze({
     id: '编号：人物的「所属势力编号」、玩家入口凭它认这一方；已有引用时别改',   // tm-start-contracts.js 先认编号
     name: '名字：人物、部队按这个名字归到这一方',
     leader: '首领的名字：主角若是首领，开局便是一方之主',                        // tm-start-contracts.js roleKind headOfState
-    color: '舆图上这一方的底色；空着就自动配色'                                  // tm-map-system.js：势力自带 color 最权威
+    color: '旗面与舆图上这一方的色；开局后舆图就近取十六色来画，空着就自动配色'     // tm-map-system.js、ui/scene/map/politics.js
   }),
   event: Object.freeze({
     type: '运行时按这五类分拣事件'                                               // tm-start-contracts.js / tm-launch.js / tm-world.js

@@ -360,9 +360,6 @@
 .ws-in.num { font-variant-numeric: tabular-nums; }
 .ws-in.bad { border-bottom-color: var(--verm); color: var(--verm); }
 .ws-in.color { display: inline-block; width: 7rem; vertical-align: middle; }
-.ws-swatch { display: inline-block; width: 1.25rem; height: 1.25rem; margin-right: .5rem; vertical-align: middle; border: 0; padding: 0; cursor: pointer; background: none; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .3); }
-.ws-swatch::-webkit-color-swatch-wrapper { padding: 0; }
-.ws-swatch::-webkit-color-swatch { border: 0; }
 
 .ws-in.warn { border-bottom-color: var(--verm); }
 /* 关联：像落笔处的一格，点开从名录里挑；认不出的下面一行朱字 */
@@ -413,6 +410,36 @@
 .ws-lot.low { border-top: 1px solid rgba(var(--xian), .2); }
 /* 名录单：上头寻字，一行一条，脚下照写、清空 */
 .ws-pick.roll { --cap: 24rem; width: 21rem; }
+
+/* 色谱：一样样颜料抹在纸上，名直写在色上；取的那样描一道朱边，别家用着的底下点一点 */
+.ws-pick.se { --cap: 44rem; overflow: auto; }
+.ws-se { width: 20.25rem; padding: .25rem .75rem .5rem; }
+.ws-se-t { display: flex; align-items: baseline; gap: .625rem; margin: .4375rem 0 .3125rem; font-size: var(--fs-1); letter-spacing: .06em; color: var(--ink-soft); }
+.ws-se-t > small { font-size: inherit; letter-spacing: 0; color: var(--ink-faint); }
+.ws-se-g { display: grid; grid-template-columns: repeat(8, 2.25rem); gap: .3125rem; }
+.ws-se-p { position: relative; display: grid; place-items: center; height: 2.75rem; padding: 0; border: 0; cursor: pointer; background: var(--paper-grain), linear-gradient(170deg, rgba(255, 246, 226, .16), transparent 45%, rgba(42, 29, 20, .12)), var(--c); background-blend-mode: multiply, normal, normal; box-shadow: inset 0 0 0 1px rgba(42, 29, 20, .2); color: rgba(42, 29, 20, .86); transition: transform var(--t-1) var(--ease-out); }
+.ws-se-p > span { writing-mode: vertical-rl; font: var(--fs-1)/1 var(--f-kai); letter-spacing: .1em; }
+.ws-se-p.dk { color: rgba(255, 246, 226, .94); }
+.ws-se-p:hover { transform: translateY(-.125rem); }
+.ws-se-p.on { box-shadow: 0 0 0 .125rem #f4ead3, 0 0 0 .25rem var(--verm); }
+.ws-se-p.used::after { content: ''; position: absolute; left: 50%; bottom: .1875rem; width: .25rem; height: .25rem; margin-left: -.125rem; border-radius: 50%; background: currentColor; }
+.ws-se-h { display: grid; gap: .125rem; margin-top: .625rem; padding-top: .4375rem; border-top: 1px solid rgba(var(--xian), .2); }
+.ws-se-h > label { display: grid; grid-template-columns: 2.75rem 1fr; align-items: center; font-size: var(--fs-1); color: var(--ink-soft); }
+.ws-se-r { -webkit-appearance: none; appearance: none; width: 100%; height: 1.375rem; margin: 0; cursor: ew-resize; background: none; }
+.ws-se-r::-webkit-slider-runnable-track { height: .5rem; background: var(--g); box-shadow: inset 0 0 0 1px rgba(42, 29, 20, .3); }
+.ws-se-r::-webkit-slider-thumb { -webkit-appearance: none; width: .375rem; height: 1rem; margin-top: -.25rem; border-radius: 1px; background: #f7efdc; box-shadow: 0 0 0 1px rgba(42, 29, 20, .75), 0 1px 3px rgba(40, 20, 8, .4); }
+.ws-se-r::-moz-range-track { height: .5rem; background: var(--g); }
+.ws-se-r::-moz-range-thumb { width: .375rem; height: 1rem; border: 1px solid rgba(42, 29, 20, .75); border-radius: 1px; background: #f7efdc; }
+.ws-se-h .ws-in { width: 6rem; padding: .125rem 0 .1875rem; font: var(--fs-1) var(--ws-mono); }
+.ws-se > footer { display: flex; align-items: center; gap: .5rem; margin-top: .375rem; padding-top: .4375rem; border-top: 1px solid rgba(var(--xian), .2); font-size: var(--fs-1); }
+.ws-se > footer > b { flex: none; font-weight: 400; }
+.ws-se > footer > small { min-width: 0; font-size: inherit; color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ws-se > footer > small.warn { color: var(--verm); }
+.ws-se-c { display: inline-block; flex: none; align-self: center; width: 1.75rem; height: 1.125rem; background: var(--c); box-shadow: inset 0 0 0 1px rgba(42, 29, 20, .3); }
+.ws-se-c.none { background: repeating-linear-gradient(135deg, rgba(42, 29, 20, .22) 0 1px, transparent 1px .25rem); }
+.ws-link > code { font: var(--fs-1) var(--ws-mono); color: rgba(124, 106, 79, .72); }
+button.ws-pic { padding: 0; border: 0; cursor: pointer; }
+button.ws-pic.flag:is(:hover, :focus-visible, [aria-expanded="true"]) { filter: brightness(1.12); }
 .ws-pick > .ws-in { flex: none; width: auto; margin: .3125rem .5rem .3125rem; border-bottom-color: rgba(var(--xian), .3); }
 .ws-pick > .ws-in:focus { background: none; border-bottom-color: var(--verm); outline: 0; }
 .ws-pick-list { flex: 1; min-height: 0; overflow: auto; }
@@ -477,6 +504,8 @@ textarea.ws-in.long:focus { box-shadow: inset 0 0 0 1px rgba(163, 40, 27, .5); }
   linear-gradient(rgba(90, 66, 33, .28), rgba(90, 66, 33, .28)) 0 50% / 100% .1875rem no-repeat; }
 .ws-ruler::-webkit-slider-thumb { -webkit-appearance: none; width: .3125rem; height: .9375rem; margin-top: -.25rem; border-radius: 1px; background: linear-gradient(180deg, #b13423, #7d1d12); box-shadow: 0 0 0 1px rgba(255, 246, 226, .7), 0 1px 3px rgba(40, 20, 8, .4); transition: transform var(--t-1); }
 .ws-ruler:hover::-webkit-slider-thumb, .ws-ruler:active::-webkit-slider-thumb { transform: scale(1.35, 1.15); }
+/* 还没填：没有高低可看，指着才露出游标 */
+.ws-ruler.none:not(:hover)::-webkit-slider-thumb { opacity: 0; }
 .ws-ruler::-moz-range-track { height: .1875rem; background: linear-gradient(90deg, var(--c) calc(var(--at, 0) * 100%), rgba(90, 66, 33, .28) 0); }
 .ws-ruler::-moz-range-thumb { width: .3125rem; height: .9375rem; border: 0; border-radius: 1px; background: #96281a; }
 

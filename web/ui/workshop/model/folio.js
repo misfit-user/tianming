@@ -4,6 +4,7 @@ import { format, resolve } from './path.js';
 import { relocate } from './align.js';
 import { topTitle, labelAt, contextOf, entityTitle, entityNoun, chapterOf } from './catalog.js';
 import { valueName } from './naming.js';
+import { isColor } from './pigments.js';
 
 const obj = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 
@@ -147,9 +148,10 @@ function listDelta(before, after) {
   return { minus: left, plus };
 }
 
-// 给人看的值：英文代号照位置称中文，编号称它在那份卷里的名，真假称是否。成块的（一项履历、一整条）原样，画的时候再说
+// 给人看的值：英文代号照位置称中文，编号称它在那份卷里的名，真假称是否。成块的（一项履历、一整条）、色值原样，画的时候再说
 function named(root, segs, v) {
   if (typeof v === 'boolean') return v ? '是' : '否';
+  if (isColor(v)) return v;
   if (typeof v === 'string') return valueName(root, segs, v) || v;
   return flat(v) ? v.map((x) => named(root, segs, x)) : v;
 }

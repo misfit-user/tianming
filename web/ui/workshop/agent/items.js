@@ -1,14 +1,13 @@
 // 国师席 · 折子上一件一件怎么画：一条改动一行、几处一组、改法一致的一捆、整条添删的一张小传（怎么并、怎么分章见 model/bundles.js，两截怎么画见 values.js）。
 // 折子（sheet.js）与改动账（ledger.js）同用：折子上每件前头有一枚勾，账上只看不勾。
 import { h } from '../../core/dom.js';
-import { valuesOf, entryBody, linkBtn, signed } from './values.js';
+import { valuesOf, entryBody, linkBtn, signed, word } from './values.js';
 import { badge, colorOf } from '../views/face.js';
 
 const CHIPS = 18;     // 一捆先列这么多枚，余的点开再看
 const HEADED = 3;     // 过了这么多件、又不止一章，才立章名
 const CROWDED = 8;    // 过了这么多件，几处一组的先收着
 const CARDS = 3;      // 新添的过了这么多条，小传先收着
-const word = (v) => (Array.isArray(v) ? v.join('、') : v == null || v === '' ? '空' : String(v));
 
 // 一件的架子：一枚勾（可缺）、一截名目（点名目也是勾），右端是「看」；底下的占名目那一栏
 export const item = (cls, box, name, see, ...body) => h('div.ag-it' + cls, h(box ? 'label' : 'span.ag-row', box, h('span.ag-nm', name)), see, body);

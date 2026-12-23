@@ -2,18 +2,15 @@
 // 势力是一面旗；别的条目有所属的，给一点那一方的色。
 import { h } from '../../core/dom.js';
 import * as start from '../../adapter/workshop-start.js';
+import { flagColor } from '../model/pigments.js';
 
 const isPlain = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 
 // 势力自身的色；人物、部队……有所属势力的用那一家的色
 export function colorOf(top, item, sc) {
   if (!isPlain(item)) return '';
-  if (top === 'factions') return typeof item.color === 'string' ? item.color : '';
-  if (item.faction && Array.isArray(sc.factions)) {
-    const f = sc.factions.find((x) => x && (x.name === item.faction || x.id === item.faction));
-    return f && typeof f.color === 'string' ? f.color : '';
-  }
-  return '';
+  if (top === 'factions') return flagColor(sc, item);
+  return item.faction && Array.isArray(sc.factions) ? flagColor(sc, sc.factions.find((x) => x && (x.name === item.faction || x.id === item.faction))) : '';
 }
 
 export function badge(top, item, color, cls = 'ws-face') {

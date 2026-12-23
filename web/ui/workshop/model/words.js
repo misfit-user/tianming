@@ -41,7 +41,7 @@ export const PLACE = Object.freeze({
   ...under(['career'], 'title=经历'), ...under(['familyMembers'], 'title=身份'),
   ...under(['works', 'culturalConfig/presetWorks'], 'title=作品名 quality=品第'), 'culturalWorks/title': '作品名', 'culturalWorks/quality': '品第',
   'characters/treasuryBinding.role': '经手之职', 'privateWealth.commerce': '商业资财', 'assets.area': '面积', 'landHoldings.area': '面积', 'houses.area': '面积',
-  'families/tier': '门第', 'characters/familyStatus.门第': '门第',
+  'families/tier': '门第', 'characters/familyStatus.门第': '门第', 'characters/wuchangOverride': '五常',
   'items/value': '价值', 'relations/from': '何人', 'relations/to': '对何人', 'relations/value': '关系值', 'relations/strength': '关系强度',
   'initialEnYuan/from': '何人', 'initialEnYuan/to': '对何人', 'initialPatronNetwork/value': '庇荫深浅', 'traitDefinitions/priority': '先后次序',
   // 势力

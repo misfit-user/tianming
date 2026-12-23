@@ -142,5 +142,13 @@ function politicsOf({ regions, realmList, realmByRegion, pairs, primary = /明�
   return { realmColors, circuits, circuitOf };
 }
 
-TM.ScrollAtlasInk=Object.freeze({politicsOf,primary:REALM_INKS[0]});
+// 配过的色照旧用：州县易主、分设，别家不跟着变。哪一方自己换了旗色、主角换了一方，才整张图从头配——与游戏开局时配的一样
+function settle(memo, realmList, lead) {
+  const was = memo.source || new Map();
+  if (memo.lead !== lead || realmList.some((r) => was.has(r.id) && was.get(r.id) !== r.color)) { memo.realm.clear(); memo.circuit.clear(); }
+  memo.lead = lead;
+  memo.source = new Map([...was, ...realmList.map((r) => [r.id, r.color])]);
+}
+
+TM.ScrollAtlasInk=Object.freeze({politicsOf,settle,primary:REALM_INKS[0]});
 })(window.TM=window.TM||{});

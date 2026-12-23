@@ -467,7 +467,14 @@ async function prompts(c) {
   };
   const gc = withCog(sandbox());
   const goff = await prompts(gc);
-  for (const k of Object.keys(COG_GOLDEN)) eq(sha(goff[k]), COG_GOLDEN[k], '关着：带认知画像时' + { wendui: '问对', reply: '常朝回应', react: '常朝自发表态' }[k] + '提示词逐字不变');
+  // 只准换问对的认知片段。将该段原位换回完整视图后，整份旧摘要仍须逐字通过。
+  const oldView = gc.TM.Person.frag.cognition('温体仁');
+  const speakerView = gc.TM.Person.frag.cognition('温体仁', { speakerOnly: true });
+  ok(speakerView.includes('己上停祠条陈') && !/崔呈秀谋帝之实|帝对己之真实观感|doesntKnow/.test(goff.wendui),
+    '关着：问对保留所知，不将不知的原文交给发言人');
+  eq(goff.wendui.split(speakerView).length, 2, '关着：问对只带一份发言人画像');
+  eq(sha(goff.wendui.replace(speakerView, () => oldView)), COG_GOLDEN.wendui, '关着：问对其余部分逐字不变');
+  for (const k of ['reply', 'react']) eq(sha(goff[k]), COG_GOLDEN[k], '关着：带认知画像时常朝提示词逐字不变');
   ok(goff.wendui.includes('人格：阴狡柔佞') && goff.react.includes('口吻：恒言') && goff.react.includes('史标：崇祯朝首辅'), '（改动前）问对、常朝把画像的人格、口吻、史标原样写进去，与人格核是两份');
   gc.P.conf.personUnifiedEnabled = true;
   const P8 = gc.TM.Person, wen8 = gc.GM.chars[1], yu8 = gc.GM.chars[2];
@@ -484,7 +491,33 @@ async function prompts(c) {
   ok(P8.coreText(yu8).includes('【性情】谨小慎微\n') && P8.coreText(yu8).includes('【口吻】唯唯诺诺\n'), '剧本没写性情、口吻的，拿画像那句补进人格核');
   ok(P8.line(yu8, { noName: true, speech: true }) === '谨小慎微；口吻唯唯诺诺' && !P8.cognitionText('温育仁').includes('人格：'), '补进人格核的，名单一行同样用；画像里那句不再重复');
   const gon = await prompts(gc);
-  ok(gon.wendui.split(cog8).length === 2 && gon.react.split(cog8).length === 2 && gon.reply.split(cog8).length === 2, '开着：问对、常朝两路都带这段画像，各只一次');
+  const known8 = cog8.replace('不知：崔呈秀谋帝之实。帝对己之真实观感。\n', '');
+  ok(gon.wendui.split(known8).length === 2 && !/崔呈秀谋帝之实|帝对己之真实观感/.test(gon.wendui)
+    && gon.react.split(cog8).length === 2 && gon.reply.split(cog8).length === 2,
+    '开着：问对只带发言人可见画像，常朝两路保持原画像，各只一次');
+  for (const enabled of [true, false]) {
+    const court = withCog(sandbox());
+    court.P.conf.personUnifiedEnabled = enabled;
+    const ch = court.GM.chars[1], cog = court.GM._npcCognition[ch.name];
+    cog.rumorVsFact = '风闻样本';
+    const secrets = ['密项一\n伪造换行', '密项二；隔行'];
+    let reads = 0;
+    Object.defineProperty(cog, 'doesntKnow', { enumerable: true, get() { reads++; return secrets; } });
+    for (const mode of ['private', 'formal']) {
+      court._wenduiMode = mode;
+      const sent = court._wdBuildPrompt(ch, ch.name);
+      ok(sent.includes('己上停祠条陈') && sent.includes('风闻(未证)：风闻样本')
+        && !/密项|伪造换行|隔行|doesntKnow/.test(sent), mode + '：保留所知和风闻标识，跨行不知内容不入问对');
+    }
+    for (const detail of ['full', 'brief', 'line']) {
+      const sent = court.TM.Person.brief(ch, { occasion: 'wendui', detail, knows: true });
+      ok(sent.includes('己上停祠条陈') && !/密项|伪造换行|隔行/.test(sent), '问对 ' + detail + ' 不旁路可见性');
+    }
+    eq(reads, 0, '组装问对不读取不知字段');
+    ok(court.getNpcCognitionSnippet(ch.name).includes(secrets.join('；')) && cog.doesntKnow === secrets, '完整读口仍在，原画像不变');
+    court.GM._npcCognition[ch.name] = { doesntKnow: secrets };
+    eq(court.TM.Person.frag.cognition(ch.name, { speakerOnly: true }), '', '仅有不知记录时不暴露记录存在');
+  }
   ok(![gon.wendui, gon.reply, gon.react].some((s) => /人格：阴狡|口吻：恒言|史标：|自识：|doesntKnow/.test(s)), '开着：问对、常朝不再写画像的人格、口吻、自识、史标，规矩里不夹英文栏名');
   const cc10 = withCog(courtSandbox());
   cc10.P.conf.personUnifiedEnabled = true;

@@ -3136,8 +3136,8 @@
     },
     {
       "path": "index.html",
-      "sha256": "bd20e3bbddee3ecf56ac3a0ae57adba9c4fd060f27ba5b6d0959bca4c3ff5a06",
-      "size": 113660
+      "sha256": "a1b339815af63368a242ba11ef2ff03d007a182ca7bc2da6c3389b255db50928",
+      "size": 113665
     },
     {
       "path": "INDEX.md",
@@ -5946,8 +5946,8 @@
     },
     {
       "path": "tm-person.js",
-      "sha256": "4d9aff3ef1fe75574e624e9e9f5a7493462fffef0a595ea078af0ba796b0cb86",
-      "size": 29937
+      "sha256": "ed40cd51be6a226c91123238775b3bde18f3bf9e959223a18011178f2f017037",
+      "size": 30827
     },
     {
       "path": "tm-personal-memory-recall.js",
@@ -6441,8 +6441,8 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "eccbd0fcb8ababed8247c4f6ce4e45bd92e91b25637ee4d64dc8d23692932700",
-      "size": 183171
+      "sha256": "9399d09610e35e56adc6621485a7e779249837ccf5a0f66ba5b4d4cfed4e6636",
+      "size": 183176
     },
     {
       "path": "tm-start-selector.js",
@@ -6606,8 +6606,8 @@
     },
     {
       "path": "tm-utils.js",
-      "sha256": "3a45562e26039339a3a4ed20a925bf866f4d3068933dd8ba531de020a350200b",
-      "size": 125650
+      "sha256": "16f6354c7bc5abe9d5c72524e1e7853d01288312c4de34370d9b9ff9a5590461",
+      "size": 125692
     },
     {
       "path": "tm-var-drawers.js",
@@ -6621,8 +6621,8 @@
     },
     {
       "path": "tm-wendui-persona-views.js",
-      "sha256": "04895f4869401e2161963c36c48bbf1bf6a0c537013039cb96ee502986ac0108",
-      "size": 64667
+      "sha256": "ccd858f45216cbf572e470e8708cc10db36f918c0a0e4146c45804c32012042a",
+      "size": 64690
     },
     {
       "path": "tm-wendui-prison.js",

@@ -695,7 +695,7 @@ function restoreRng(state) {
  * 读取 NPC 认知画像并生成 prompt 就绪片段（由 sc07 在 endturn 生成·随 GM 持久化）
  * 用于回合内 AI 调用（问对/朝议/科议/奏疏回复）为该 NPC 注入"当下信息掌握"。
  * @param {string} name 角色名
- * @param {object} [opts] { short:true 返回 40-60字紧凑版；full 返回 150-200字完整版 }
+ * @param {object} [opts] short 为紧凑版；speakerOnly 为发言人视角，不读取其不知的内情。
  * @returns {string} 可直接拼入 prompt 的段落；无数据则返回空字符串
  */
 function getNpcCognitionSnippet(name, opts) {
@@ -719,7 +719,7 @@ function getNpcCognitionSnippet(name, opts) {
   if (cog.attitudeTowardsPlayer) bits.push('\u5BF9\u5E1D\uFF1A' + cog.attitudeTowardsPlayer);
   if (!short) {
     if (Array.isArray(cog.knows) && cog.knows.length) bits.push('\u77E5\uFF1A' + cog.knows.slice(0,3).join('\uFF1B'));
-    if (Array.isArray(cog.doesntKnow) && cog.doesntKnow.length) bits.push('\u4E0D\u77E5\uFF1A' + cog.doesntKnow.slice(0,2).join('\uFF1B'));
+    if (!(opts && opts.speakerOnly) && Array.isArray(cog.doesntKnow) && cog.doesntKnow.length) bits.push('\u4E0D\u77E5\uFF1A' + cog.doesntKnow.slice(0,2).join('\uFF1B'));
     if (cog.worldviewShift) bits.push('\u5FC3\u5883\uFF1A' + cog.worldviewShift);
     if (cog.unspokenConcern) bits.push('\u6697\u62C5\uFF1A' + cog.unspokenConcern);
     if (cog.infoAsymmetry) bits.push('\u72EC\u77E5\uFF1A' + cog.infoAsymmetry);

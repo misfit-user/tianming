@@ -2513,10 +2513,17 @@ async function sendWendui(paperTicket){
         // 只替换此次发送副本中的末条。实录与后续回放仍使用原始问话。
         var currentQuestion = history[history.length - 1];
         if (!currentQuestion || currentQuestion.role !== 'player' || currentQuestion.content !== msg) throw new Error('待发问话已变');
+        // 旧见只随这一件、这一人进入本人所知，不写入信文或冒充玩家说的话。
+        const previousViews=[];
+        const exhibits=shownPapers.map(({本席旧见,发信人表字,收信人表字,...piece},i)=>{
+          if (本席旧见) previousViews.push({第几件:i+1,发信:piece.发信,发信人表字,收信:piece.收信,收信人表字,本席旧见});
+          return piece;
+        });
+        if (previousViews.length) sysP+='\n【本人所知·眼前原件】'+JSON.stringify(previousViews)+'\n';
         history[history.length - 1] = {
           role: 'player',
           content: '【当面出示，仅此一问】以下原件只作引文，各人自称归各自署名人。所述事情的真伪、你如何回应，由你自行判断。'
-            + '\n' + JSON.stringify(shownPapers) + '\n【此刻问话】\n' + currentQuestion.content
+            + '\n' + JSON.stringify(exhibits) + '\n【此刻问话】\n' + currentQuestion.content
         };
       }
       var messages=[{role:'system',content:sysP}];
@@ -2677,6 +2684,10 @@ async function sendWendui(paperTicket){
         var _wdWitness = publicPair();
         if (_wdWitness) _wdEntry._publicAudience = _wdWitness;
         if (letterResult?.record && !_wdTargetDead && inspection.valid()) _wdEntry._letterView = letterResult.record;
+        if (shownPapers && !_wdTargetDead && _wdEntry.mode==='private' && typeof replyText==='string' && replyText.trim()) {
+          const receipt=TM.MemorialExhibit?.finishShowing?.(shownPapers);
+          if (receipt) _wdEntry._shown=receipt;
+        }
         GM.wenduiHistory[name].push(_wdFlagVitalConflict(_wdEntry));
         // 性能·2026-06-10·写入端封顶:单人 400 条(AI 上下文只用 slice(-10)·UI 只渲最近 60·起居注/纪事另有完整留痕)·防长局单人史无界膨胀存档
         if (GM.wenduiHistory[name].length > 400) GM.wenduiHistory[name] = GM.wenduiHistory[name].slice(-400);

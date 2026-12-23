@@ -61,12 +61,49 @@
 /* 案底：语气、拟问、垂询；初见之礼 */
 .au-bar { position: fixed; right: 2.25rem; width: min(50vw, 60rem); bottom: 1.25rem; height: 9.5rem; display: flex; align-items: flex-end; }
 .au-ask { flex: 1; display: flex; align-items: flex-end; gap: 1rem; }
-.au-exhibit-body { font: var(--fs-3) var(--f-kai); line-height: 1.7; }
-.au-exhibit-body p, .au-exhibit-hint { font: var(--fs-2)/1.6 var(--f-kai); color: var(--ink-faint); margin: .25rem 0; }
-.au-exhibit-doc { display: flex; align-items: flex-start; gap: .625rem; cursor: pointer; padding: .75rem .25rem; border-top: 1px solid currentColor; }
-.au-exhibit-doc input { margin-top: .52em; }
-.au-exhibit-doc small { display: block; font-size: var(--fs-2); color: var(--ink-faint); }
-.au-exhibit-doc span span { display: block; padding-top: .25rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.au-exhibit-hint { font: var(--fs-2)/1.6 var(--f-kai); color: var(--ink-faint); margin: .25rem 0; }
+/* 行囊：左为签目，右展一件。卷由右侧首枚瓦当开，也供当席选件。 */
+.satchel { height: 100%; min-height: 0; display: flex; flex-direction: column; color: var(--ink); font: var(--fs-3)/1.6 var(--f-kai); }
+.sat-head, .sat-tabs, .sat-rule, .sat-idx, .sat-detail header { display: flex; align-items: center; }
+.sat-head { gap: 1.25rem; padding: .125rem 0 1rem; border-bottom: .1875rem double rgba(96, 61, 34, .52); }
+.sat-tabs { gap: .375rem; }
+.sat-tabs button, .sat-row { border: 0; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.sat-tabs button { font-size: var(--fs-4); letter-spacing: .1em; padding: .375rem .875rem; white-space: nowrap; border-radius: .125rem; }
+.sat-tabs button:hover { background: rgba(118, 63, 18, .07); }
+.sat-tabs button[aria-pressed="true"] { background: var(--verm-lo); color: var(--paper); }
+.sat-tabs span { margin-left: .625rem; font-size: var(--fs-2); letter-spacing: .04em; }
+.sat-search { flex: 1; max-width: 22rem; min-width: 8rem; border: 0; border-bottom: 1px solid var(--ink-faint); background: rgba(250, 245, 228, .36); padding: .375rem .875rem; color: var(--ink); font: inherit; }
+.sat-search::placeholder { color: var(--ink-faint); }
+.sat-count { margin-left: auto; color: var(--ink-soft); font-size: var(--fs-2); }
+.sat-panes { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(18rem, 36%) 1fr; grid-template-rows: minmax(0, 1fr); }
+.sat-list { overflow-y: auto; padding: .625rem .75rem 0 0; border-right: 1px solid rgba(96, 61, 34, .34); }
+.sat-row { width: 100%; display: flex; flex-direction: column; padding: .625rem 1rem; gap: .125rem; border-bottom: 1px solid rgba(96, 61, 34, .2); }
+.sat-row:hover { background: rgba(160, 117, 56, .07); }
+.sat-row[aria-pressed="true"] { background: linear-gradient(90deg,rgba(160, 63, 27, .14),rgba(182, 122, 59, .06)); box-shadow: inset .25rem 0 var(--verm); }
+.sat-row small, .sat-detail small { font: var(--fs-2)/1.5 var(--f-kai); color: var(--ink-soft); }
+.sat-row > small, .sat-row strong { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sat-row strong { font: var(--fs-4)/1.65 var(--f-kai); }
+.sat-idx { gap: .75rem; width: 100%; font-size: var(--fs-2); color: var(--verm-lo); }
+.sat-idx i { display: none; margin-left: auto; font-style: normal; }
+.sat-row.marked i { display: inline; }
+.sat-detail { min-width: 0; padding: 1.625rem 1.125rem .375rem 2.25rem; display: flex; flex-direction: column; overflow: auto; }
+.sat-detail header { align-items: flex-start; justify-content: space-between; gap: 1rem; }
+.sat-detail h3 { font: var(--fs-6)/1.55 var(--f-kai); margin: .375rem 0; color: var(--ink); overflow-wrap: anywhere; }
+.sat-detail header p { margin: 0; color: var(--ink-soft); }
+.sat-detail small { color: var(--verm-lo); letter-spacing: .18em; }
+.sat-seal { writing-mode: vertical-rl; border: .1875rem double currentColor; color: var(--verm); font: var(--fs-4)/1.4 var(--f-kai); padding: .375rem .125rem; letter-spacing: .12em; flex: none; transform: rotate(4deg); }
+.sat-seal.seen { color: var(--ciqing); }
+.sat-road { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; margin-top: 1.125rem; color: var(--zhe); font-size: var(--fs-2); }
+.sat-road span + span::before { content: ''; display: inline-block; vertical-align: middle; width: 1.375rem; margin-right: 1rem; height: 1px; background: var(--gold-lo); }
+.sat-original { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 2.25; letter-spacing: .0625em; font-size: var(--fs-4); overflow-y: auto; min-height: 5rem; flex: 1; margin: 1.5rem 0; padding-right: .5rem; }
+.sat-rule { border-top: 1px solid rgba(96, 61, 34, .34); padding-top: 1rem; gap: 1rem; justify-content: space-between; color: var(--ink-soft); }
+.sat-detail .sat-shown, .sat-history { display: block; margin-top: .375rem; letter-spacing: .03em; font-size: var(--fs-2); color: var(--verm-lo); }
+.sat-history { max-height: 5.5rem; overflow-y: auto; }
+.sat-history summary { cursor: pointer; }
+.sat-history p { margin: .25rem 0; }
+.sat-check { flex: none; display: flex; align-items: center; cursor: pointer; gap: .5rem; color: var(--verm-lo); font-size: var(--fs-4); }
+.sat-check input { width: 1rem; height: 1rem; margin: 0; accent-color: var(--verm); }
+.sat-empty { margin: auto; color: var(--ink-soft); font-size: var(--fs-4); }
 .au-topics .au-exhibit[aria-pressed="true"] { background: var(--vermillion-400, #8a2a1c); color: var(--paper, #ffeed5); }
 .au-tone { display: flex; flex-direction: column; align-items: center; gap: .3125rem; }
 .au-tone .lab { padding-left: .4em; font: 400 var(--fs-3) var(--f-title); letter-spacing: .4em; color: #f3dcb0; text-shadow: 0 1px 2px #000, 0 0 8px rgba(0, 0, 0, .9); }

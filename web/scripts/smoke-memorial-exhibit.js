@@ -119,3 +119,26 @@ for(const mutate of bad) {
   assert.equal(t.service.take(token),null);
 }
 console.log('PASS memorial-exhibit: named opening, ordinary receipt, posted attachment, two perspectives, '+bad.length+' invalidations.');
+async function checkSatchel() {
+  const t=ledger(),show=name=>t.service.satchel(name,()=>true);
+  const first=await show(t.author.name);
+  assert.deepEqual(Array.from(first.read(),x=>x.kind),['原折','随疏原帖']);
+  assert(!json(first.read()).includes('未呈的私帖'));
+  assert.equal(t.service.take(first.select([1]))[0].原文,t.msg.content);
+  const ticket=first.select([0,1]);
+  t.g.wenduiTarget='他人';
+  assert.equal(t.service.take(ticket),null);
+  const third=await show('他人');
+  assert.equal(t.service.take(third.select([0]))[0].原文,t.item.content);
+  assert.equal(third.select([1]),null);
+  assert.equal(third.select([0,1]),null);
+  t.g.wenduiTarget=t.note.name;
+  const writer=await show(t.note.name);
+  assert.equal(t.service.take(writer.select([1]))[0].署名,t.note.name);
+  const changed=writer.select([1]);
+  t.msg.content='来路已变';
+  assert.equal(t.service.take(changed),null);
+  assert.equal((await show(t.note.name)).read().length,0);
+  console.log('PASS satchel: public memorial, separate enclosure and receiver, stale and off-seat evidence.');
+}
+checkSatchel().catch(e=>{console.error(e);process.exitCode=1;});

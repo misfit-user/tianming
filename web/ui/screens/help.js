@@ -5,7 +5,7 @@ import { num } from '../core/numerals.js';
 import { homeMode } from '../core/settings.js';
 import { guideOf } from '../model/identity.js';
 
-const BOOK_NOTE = { map: '天下府州，七种看法', people: '人人一卷，可读列传', offices: '衙署职官，任免补缺', fiscal: '帑廪户口，收支借贷', army: '诸军名册，战事民变',
+const BOOK_NOTE = { satchel: '在手的文书与实物可在问对时逐件出示。曾阅来书只供回看。', people: '人人一卷，可读列传', offices: '衙署职官，任免补缺', fiscal: '帑廪户口，收支借贷', army: '诸军名册，战事民变',
   realm: '势力、党派、阶层', charge: '所掌辖区、本部或本衙门，点开翻方志、军务或官制', wenyuan: '诗文总集，品评查禁', keju: '开科取士，读卷放榜', gongwei: '后妃、皇嗣、宫苑', annals: '史记、起居、纪事、编年四库',
   gazette: '四方消息', registry: '辖区册籍', family: '尊长、配偶、子女、同辈', estate: '田宅产业' };
 // 通用一套的「史」是本人年谱（人物窗履历页），不是史馆
@@ -57,7 +57,7 @@ export function createHelp({ root, game, profile }) {
       { key: 'keys', title: '键位', body: () => [h('dl.hp-dl', [
         ['Esc', map ? '收卷、合册；先收人物窗、再收寻人；都收了再按即暂停' : '收卷、合册；先收人物窗、再收寻人；书案上按则暂停；舆图里起身离图'], ['Ctrl+Enter', '问对、朝议、密问、科议里递话；问天里问天'],
         ['← →', `批阅${p.docket.name}时翻折；史官实录里翻回`], ['PageUp / PageDown', `批阅${p.docket.name}时换一件`],
-        ['1～9、0', map ? '开右缘书目第几册（舆图、人物……依次）；册开着时按别号换册，按同号收册' : '案前开右列书目第几册（舆图、人物……依次）'], ['F1', '开此帮助册']].map(([k, v]) => [h('dt', h('kbd', k)), h('dd', v)]))] }
+        ['Home', '舆图上移回本人所在或所掌之地'], ['1～9、0', '依次打开行囊、人物等书目。启用时钟后，数字键 1 至 5 用于调速。'], ['F1', '开此帮助册']].map(([k, v]) => [h('dt', h('kbd', k)), h('dd', v)]))] }
     ];
   }
   function all() {

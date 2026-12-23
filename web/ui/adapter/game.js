@@ -326,6 +326,12 @@ const docket = {
       qiaozhi:shown.qiaozhi===row._qiaozhiTarget ? qiaozhi : null});
     return token;
   },
+  summonPapers(id,token) {
+    const record=docketDecisions.get(token);
+    const valid=()=>docketDecisions.get(token)===record && !record?.running && currentDocketDecision(record,id);
+    if (!valid()) return null;
+    return { valid, papers:w.TM?.MemorialExhibit?.offer(record.row,record.shown,valid) || null };
+  },
   namedOpeningOriginal(id) { return docket.openingReadState(id) !== null; },
   openingReadState(id,displayed) {
     return ordinaryDocketView() ? w.TM?.OpeningMemorialReceipt?.state(id,displayed) ?? null : null;

@@ -21,6 +21,18 @@ export function createAudience({ root, study, game, profile, onClose, onLetter, 
   let log = [];                 // 实录：{ role: me|them|note|head, text, … }
   let live = null;              // 正在流式写出的那一条
   let busy = false;
+  let material = null, papers = [], sheet = null, summonPicker = null;
+  function dropPapers() {
+    sheet?.close('cancel');
+    sheet = null;
+    material = null;
+    papers = [];
+  }
+  for (const evt of ['game:left','game:entered','view:changed']) bus.on(evt, () => {
+    summonPicker?.close('cancel');
+    dropPapers();
+    topics.querySelector('.au-exhibit')?.remove();
+  });
 
   // ---------- 画面 ----------
   const crumbName = h('b.q-gold');
@@ -220,6 +232,40 @@ export function createAudience({ root, study, game, profile, onClose, onLetter, 
   }
 
   // ---------- 案底 ----------
+  // 原件只跟随本次手写问题。阅读与勾选均不送出文字，也不代批原折。
+  function pickPapers() {
+    if (!opened || busy || !material || sheet) return;
+    const handle=material, items=handle.read();
+    if (!items) { dropPapers(); renderBar(); toast('此席不能再出示原件，请回案头重选。'); return; }
+    const checked=new Set(papers);
+    const rows=items.map((item,i) => {
+      const title = item.类别==='原折' ? '《'+item.题名+'》' : item.署名+' 致 '+item.收帖人;
+      const box=h('input',{type:'checkbox',checked:checked.has(i),onchange:()=> {
+        if (box.checked) checked.add(i); else checked.delete(i);
+      }});
+      return h('label.au-exhibit-doc', box, h('span',h('b',item.类别+' · '+title),
+        h('small','第'+num(item.呈入回合)+'回合呈入　署名 '+item.署名),h('span',item.原文)));
+    });
+    const dlg=juan({
+      title:'当面出示',note:s.name+' · 仅随这一问',width:'37rem',
+      onClosing:()=>rows.forEach(row=>row.replaceChildren()),
+      content:h('div.au-exhibit-body',
+        h('p','勾选的原文只随本次问话送出。选好后仍须亲自发问。'+
+          (s.mode==='formal'?'朝堂上的答话可能被旁人听见。':'')),rows),
+      actions:[
+        {label:'不出示',onclick:({close:done})=>{ if (material===handle) papers=[]; done('ok');renderBar(); }},
+        {label:'选定原件',onclick:({close:done})=>{
+          if (!opened || busy || material!==handle || !handle.read()) {
+            done('cancel');toast('此席或原件已变，未作选择。');return;
+          }
+          papers=[...checked].sort((a,b)=>a-b);
+          done('ok');renderBar();input.focus();
+        }}
+      ]
+    });
+    sheet=dlg;
+    dlg.closed.then(()=>{ if (sheet===dlg) sheet=null; });
+  }
   function syncInput() {
     const silent = tone.getValue() === 'silence';
     input.disabled = silent || busy;
@@ -231,6 +277,10 @@ export function createAudience({ root, study, game, profile, onClose, onLetter, 
     sendBtn.disabled = busy;
     syncInput();
     replaceChildren(topics, (s.topics || []).map((q) => h('button', { type: 'button', onclick: () => { input.value = q; input.focus(); } }, q)));
+    if (material) topics.prepend(h('button.au-exhibit', {
+      type:'button',onclick:pickPapers,disabled:busy,'aria-pressed':String(!!papers.length),
+      title:'查阅原文，选择本次问话要出示的材料'
+    },papers.length?'本问出示'+num(papers.length)+'件':'出示原件'));
     const rites = s.ceremony ? (game.audience.CEREMONIES[s.mode === 'private' ? 'private' : 'formal']) : null;
     bar.classList.toggle('rite', !!rites);
     if (rites) {
@@ -249,16 +299,30 @@ export function createAudience({ root, study, game, profile, onClose, onLetter, 
     const tn = tone.getValue();
     const text = input.value.trim();
     if (!text && tn !== 'silence') { input.focus(); return; }
+    if (papers.length && tn==='silence') {
+      toast('已选原件，请发问或先取消出示。');return;
+    }
+    const ticket=papers.length ? material?.select(papers) : undefined;
+    if (papers.length && !ticket) {
+      dropPapers();renderBar();toast('此席或原件已变，未发问。请回案头重新核对。');return;
+    }
     if (s.ceremony) { try { A.ceremony(s.mode === 'private' ? 'none' : 'stand'); } catch (_e) { /* 内核自会摘掉 */ } }
+    const shown=papers.length, prior=log.length;
+    papers=[];
     busy = true;
+    if (shown) log.push({role:'note',text:'本问选用原件'+num(shown)+'件'});
     log.push({ role: 'me', text: tn === 'silence' ? '（沉默以对）' : text });
     input.value = '';
     render();
     renderBar();
     let reply;
     try {
-      reply = await A.say(text, tn);
+      reply = await A.say(text, tn, ticket);
     } catch (e) {
+      if (e.paperRejected && opened && A.session()?.name===s.name) {
+        log.splice(prior);
+        input.value=text;
+      }
       toast(e.message);
     }
     busy = false;
@@ -311,25 +375,38 @@ export function createAudience({ root, study, game, profile, onClose, onLetter, 
   root.append(veil);
   const fade = (on) => new Promise((r) => { veil.classList.toggle('on', on); setTimeout(r, on ? 280 : 360); });
   // 召见某人：先过在不在朝（不在则转传书），再择问对之体
-  function summon(name, how = 'pick') {
+  function summon(name, how = 'pick', source = null) {
     prof = profile();
     if (!A.canAudience(name)) {
       if (onLetter) { toast(`${name}不在朝中，改遣书札`); onLetter(name); } else toast(`${name}不在朝中`);
       return;
     }
-    if (how === 'formal' || how === 'private') { enter(() => A.open(name, how)); return; }
+    const show = source?.roster() || [];
+    const start = mode => {
+      if (source && !source.roster().includes(name)) { toast('此件已变或此人已离席，请回案头再选。');return; }
+      enter(() => A.open(name, mode),source,name);
+    };
+    if (how === 'formal' || how === 'private') { start(how); return; }
     const j = juan({
       title: T().title, note: name, width: '30rem',
-      content: h('div.au-pick', game.audience.MODES.map(([k, label, note]) => h('button.au-pick-row', { type: 'button', onclick: () => { j.close('ok'); enter(() => A.open(name, k)); } },
-        h('b', label), h('small', note))))
+      content: h('div.au-pick', game.audience.MODES.map(([k, label, note]) => h('button.au-pick-row', { type: 'button', onclick: () => { j.close('ok'); start(k); } },
+        h('b', label), h('small', note))),
+        show.includes(name) ? h('p.au-exhibit-hint','入席后可选择出示原件，默认不出示。') : null,
+        show.filter(n=>n!==name).map(n=>h('button.au-pick-row.au-change-speaker',{type:'button',onclick:()=>{
+          j.close('ok');summon(n,'pick',source);
+        }},h('b','改召'+n),h('small','只问此人经手的原件'))))
     });
+    summonPicker=j;
+    j.closed.then(()=>{ if(summonPicker===j) summonPicker=null; });
   }
-  async function enter(start) {
+  async function enter(start,source=null,name='') {
     if (opened) return;
+    dropPapers();
     prof = profile();
     let ok = false;
     try { ok = start(); } catch (e) { toast(e.message); }
     if (!ok) return;                                       // 内核未放行（精力不足、不在京等）已以 toast 告知
+    if (source) material=source.bind(name);
     await fade(true);
     const ss = A.session();
     study.setShot(ss && ss.mode === 'private' ? 'title' : 'court');
@@ -342,6 +419,7 @@ export function createAudience({ root, study, game, profile, onClose, onLetter, 
   }
   async function finish() {
     if (!opened) return;
+    dropPapers();
     opened = false;
     seated = false;
     await fade(true);

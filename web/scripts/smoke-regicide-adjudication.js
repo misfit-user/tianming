@@ -108,4 +108,18 @@ c7.applyConspiracyEvent({ action: 'regicide', outcome: 'succeeded', instigator: 
 assert(c7.GM.chars[0].alive === true && !c7.GM.chars[0].dead, '⑭ sink 缺位不裸写玩家死亡');
 assert(c7._semanticFailures.some(f => f.kind === 'conspiracy_events.regicide' && /pipeline unavailable/.test(f.reason)), '⑮ sink 缺位写入语义失败留痕');
 
+// 补录与自主发动共用出口，旧主的明名记录不能改杀新主，也不能先落得逞史录。
+const c8 = mkCtx();
+c8.GM.chars[0].id = 'new';
+c8.applyConspiracyEvent({ action: 'regicide', outcome: 'succeeded', instigator: '权奸', target: '旧主' });
+c8.applyConspiracyEvent({ action: 'regicide', outcome: 'succeeded', instigator: '逆党', target: '天子', targetId: 'old' }, { fromEngine: true });
+assert(!c8._adjCalls.length && !c8._deathSinkCalls.length && !c8.GM._conspiracies.length && !c8.GM.turnChanges.variables.length,
+  '⑯ 明名或编号不符不落史、不记得逞、不伤继位者');
+assert(c8._semanticFailures.length === 2 && c8.GM.chars.every(c => c.alive && !c._imprisoned), '⑰ 记未应用原因，不另判下狱');
+c8.GM._successionEvent = { turn: c8.GM.turn, toId: 'new' };
+c8.applyConspiracyEvent({ action: 'regicide', outcome: 'succeeded', instigator: '逆党' });
+assert(!c8._adjCalls.length && c8._semanticFailures.length === 3, '⑰ 同回合刚刚换人时，无名补录不能默认指向新主');
+c8.applyConspiracyEvent({ action: 'regicide', outcome: 'succeeded', instigator: '权奸', target: '天子', targetId: 'new' });
+assert(c8._adjCalls.length === 1 && c8.GM._conspiracies.length === 1, '⑱ 新案明确指向现任仍可进入裁决');
+
 console.log('smoke-regicide-adjudication OK — ' + N + ' 断言全绿（弑君→统一死亡sink/裁决器/硬门护栏/宫变不越界/未遂/幂等/sink缺位留痕）');

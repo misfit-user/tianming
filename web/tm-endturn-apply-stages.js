@@ -390,6 +390,20 @@
                     if (typeof addEB === 'function') addEB('谋反', (e.instigator||'某人') + ' 谋' + ({coup_succeeded:'变',regicide:'弑君',palace_coup:'宫变'}[e.action]||'逆') + '，然皇权 ' + Math.round(_hq) + '·皇威 ' + Math.round(_hw) + ' 正盛，事败就擒（确定性护栏·未遂）');
                   }
                 }
+                // 先核被刺者再记史。同批前一案可能刚刚换了人，继位当回合不能把无名旧案默认算给新主。
+                if (!_qamGated && _action === 'regicide' && _outcome === 'succeeded') {
+                  var _sov = (typeof TM !== 'undefined' && TM.Player && typeof TM.Player.getCharacter === 'function')
+                    ? TM.Player.getCharacter(GM)
+                    : (GM.chars || []).find(function(c) { return c && c.isPlayer === true; });
+                  var _named = String(e.target == null ? '' : e.target).trim();
+                  var _newSeat = GM._successionEvent && GM._successionEvent.turn === GM.turn;
+                  if ((!_named && e.targetId == null && (_newSeat || (opts && opts.fromEngine))) ||
+                      (_named && (!_sov || _named !== _sov.name)) ||
+                      (e.targetId != null && (!_sov || _sov.id == null || String(e.targetId) !== String(_sov.id))) ||
+                      (_named && e.targetId == null && (GM.chars || []).filter(function(c) { return c && c.name === _named; }).length !== 1)) {
+                    return _stageSemanticFailure('conspiracy_events.regicide', _named || '(player)', 'regicide target does not match the current player');
+                  }
+                }
                 GM._conspiracies.push({ turn: GM.turn||0, action: _action, instigator: e.instigator, target: e.target||'', outcome: _outcome, conspirators: e.conspirators||[], reason: e.reason||'', _autoFromReconcile: !(opts && opts.fromEngine), _fromEngine: !!(opts && opts.fromEngine), _qamGated: _qamGated || undefined });
                 // 主谋通常应受惩·登记 NPC 状态（被门降级的得逞→按未遂同样下狱）
                 var inst = (GM.chars||[]).find(function(c){return c && c.name === e.instigator;});
@@ -404,9 +418,6 @@ inst._imprisonedTurn = GM.turn||0;
                 //   「玩家角色被杀」这一具体事件：标死+走 R1a 裁决器(有储君继统续玩/绝嗣终局)。
                 //   palace_coup/coup_succeeded 得逞≠必弑君(废立/挟持)·归 R1d 废帝态·此处不越界。
                 if (!_qamGated && _action === 'regicide' && _outcome === 'succeeded') {
-                  var _sov = (typeof TM !== 'undefined' && TM.Player && typeof TM.Player.getCharacter === 'function')
-                    ? TM.Player.getCharacter(GM)
-                    : (GM.chars || []).find(function(c) { return c && c.isPlayer === true; });
                   var _pcName = _sov ? _sov.name : '';
                   if (!_sov) {
                     _stageSemanticFailure('conspiracy_events.regicide', _pcName || '(player)', 'player character not found');

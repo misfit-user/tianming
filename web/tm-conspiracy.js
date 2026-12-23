@@ -213,6 +213,21 @@
     }
   }
 
+  // 立案时锁定指向的人。后续即使换了玩家或发生继位，也不重绑旧案。
+  function _coupSeat(G) {
+    var player = global.TM && global.TM.Player;
+    if (player && typeof player.getCharacter === 'function') return player.getCharacter(G);
+    var seats = (G.chars || []).filter(function (c) { return c && c.isPlayer === true; });
+    return seats.length === 1 ? seats[0] : null;
+  }
+  function _openPlot(G, plot) {
+    if (plot.kind === 'coup') {
+      var seat = _coupSeat(G);
+      if (seat && seat.name === plot.target && seat.id != null && String(seat.id).trim()) plot.targetId = seat.id;
+    }
+    G._activePlots.push(plot);
+  }
+
   // ─── 萌发新阴谋 ───
   function _spawn(G, rng, monthRatio) {
     if (G._activePlots.length >= CFG.maxActivePlots) return;
@@ -264,7 +279,7 @@
         reason = '志大而怨望·潜结死党';
       }
 
-      G._activePlots.push({
+      _openPlot(G, {
         id: 'plot_' + (G.turn || 0) + '_' + _hash(ch.name + '|' + (G.turn || 0)).toString(36),
         ringleader: ch.name,
         target: target,
@@ -442,7 +457,7 @@
       _narrativePlan: plan,
       _seedReinforcedTurn: G.turn || 0
     };
-    G._activePlots.push(plot);
+    _openPlot(G, plot);
     scheme._seededPlotId = plot.id;
     _eb('暗流', schemer + ' 的密谋已成气候，机杼暗转。');
     return plot;
@@ -523,17 +538,44 @@
     }
   }
   // 图谋社稷·目标=玩家：构造 record_conspiracy_events 同形事件·走 apply-stages 同一 sink(P-QAM 门+regicide→adjudicatePlayerDeath)·带 _fromEngine。
+  function _matchesCoupTarget(G, plot) {
+    if ((plot.kind !== 'coup' && plot.kind !== 'regicide') || !plot.target || !plot.ringleader) return false;
+    var seat = _coupSeat(G), chars = G.chars || [];
+    if (!seat || seat.name !== plot.target || seat.dead || seat._dead || seat.alive === false) return false;
+    var ownerId = G.playerCharacterId == null ? '' : String(G.playerCharacterId).trim();
+    if (ownerId && String(seat.id) !== ownerId) return false;
+    var leads = chars.filter(function (c) { return c && c.name === plot.ringleader; });
+    if (leads.length !== 1 || leads[0] === seat || !_alive(leads[0])) return false;
+    if (plot.targetId != null) {
+      return seat.id != null && String(plot.targetId).trim() !== '' && String(plot.targetId) === String(seat.id)
+        && chars.filter(function (c) { return c && String(c.id) === String(seat.id); }).length === 1;
+    }
+    // 无编号的旧案只认唯一原名。若本次继位者与原名相同，不能用名字把前朝旧案转给他。
+    var event = G._successionEvent;
+    if (event && (event.toId ? String(event.toId) === String(seat.id) : event.to === seat.name)
+        && !(plot.startTurn > event.turn)) return false;
+    return chars.filter(function (c) { return c && c.name === plot.target; }).length === 1;
+  }
   function _resolveCoupOnPlayer(G, plot) {
-    var playerNm = _playerName(G);
+    if (!_matchesCoupTarget(G, plot)) {
+      return _deferPalaceResolution(G, plot, '原案主谋或目标与在册身份未能核合，不能转指继位者');
+    }
+    // 已交本人决策的局，保存的意向不是本期行动。只接受当场对人、对案的一次性签认。
+    if (plot._resolutionPending || (G._npcActionState && G._npcActionState.courtAgency)) {
+      var channel = global.TM && global.TM.NPC && global.TM.NPC.CrownRecord;
+      if (!channel || typeof channel.take !== 'function' || channel.take(G, plot) !== true)
+        return _deferPalaceResolution(G, plot, '本期未核得可执行的当事人行动，仍待查实');
+    }
     var ev = {
       action: 'regicide', outcome: 'succeeded',
-      instigator: plot.ringleader, target: playerNm || plot.target || '',
+      instigator: plot.ringleader, target: plot.target, targetId: plot.targetId,
       conspirators: (plot.conspirators || []).slice(),
       reason: String(plot._narrativePlan || plot.reason || '逆谋弑君').slice(0, 60)
     };
     var sink = global.TM && global.TM.Endturn && global.TM.Endturn.AI && global.TM.Endturn.AI.apply;
     if (sink && typeof sink._applyOneConspiracyEvent === 'function') {
-      sink._applyOneConspiracyEvent(ev, { fromEngine: true });   // 抽公共函数两处调·君威盛→未遂下狱·君威衰→裁决器定生死
+      if (sink._applyOneConspiracyEvent(ev, { fromEngine: true }) === false)
+        return _deferPalaceResolution(G, plot, '原案未通过裁决前的身份核验');
     } else {
       _settle(G, plot, 'coup_failed', 'suppressed', 'sink 缺失兜底·未遂下狱', true);
     }

@@ -3136,8 +3136,8 @@
     },
     {
       "path": "index.html",
-      "sha256": "b52dababecd75b0d555b35bcaef9a5c30d66bfe1501ead2f31b5cdbb149f059f",
-      "size": 113604
+      "sha256": "abc248878b311c71411c0dcaf173f6bcfb2bd55380b8980b324f566b31cf7495",
+      "size": 113603
     },
     {
       "path": "INDEX.md",
@@ -4121,8 +4121,8 @@
     },
     {
       "path": "tm-army-units.js",
-      "sha256": "a90c7a02cab118f2a6f5e9bb52297234c7371642b4f6ed2392447c66dca6f028",
-      "size": 24505
+      "sha256": "d59862e77619d6ed0b5de5f3cf394aba80dfd772237f8f9c54653489838c5351",
+      "size": 24581
     },
     {
       "path": "tm-audio-theme.js",
@@ -6436,8 +6436,8 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "da1d1ca484925959f7cca61b6bf83f50434fccc5aaa71420b9456c8f571c3977",
-      "size": 182995
+      "sha256": "d5a0770bf8918e8dc955810449a09cb75ea6737ae7c057e29b9bf07f531dd86e",
+      "size": 182994
     },
     {
       "path": "tm-start-selector.js",

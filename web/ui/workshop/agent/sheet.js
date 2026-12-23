@@ -35,7 +35,7 @@ export function createSheet(o) {
     sync();
   }
   function tick(refs, title) {
-    const box = h('input', { type: 'checkbox', title: title || null, disabled: settled, onclick: (e) => { e.stopPropagation(); mark(refs, box.checked); } });
+    const box = h('input.ws-ck', { type: 'checkbox', title: title || null, disabled: settled, onclick: (e) => { e.stopPropagation(); mark(refs, box.checked); } });
     const v = { refs, box };
     state(v);
     views.push(v);

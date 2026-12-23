@@ -47,7 +47,7 @@ export function openIdea(ctx, { line = '', read = false } = {}) {
   inp('custom', { placeholder: '一句话说玩家是谁', maxlength: '24' });
   inp('rivals', { placeholder: '对手、邻邦、内里的几股力量，顿号隔开；可空', maxlength: '200' });
   f.role = h('select.ws-in', { onchange: () => hand('role') }, ROLES.map(([v, label]) => h('option', { value: v, selected: v === 'emperor' }, label)));
-  f.lead = h('input', { type: 'checkbox', checked: true, onchange: () => hand('lead') });
+  f.lead = h('input.ws-ck', { type: 'checkbox', checked: true, onchange: () => hand('lead') });
   f.pitch = h('textarea.ws-in.long', { placeholder: '这一局写什么：时势、主要的矛盾、玩家的处境与难处。国师照这段铺开；可空。', maxlength: '4000', oninput: () => hand('pitch') });
   f.fictional = qianzi([{ value: 'no', label: '史实', title: '依托真实历史：国师照史料考据人物、年代' }, { value: 'yes', label: '虚构', title: '架空：不拿正史卡人物与年代' }], { value: 'no', onchange: () => hand('fictional') });
   const setField = (key, v) => {
@@ -72,7 +72,7 @@ export function openIdea(ctx, { line = '', read = false } = {}) {
     h('section.grow', h('h4', '设想'), field('pitch', '')));
 
   // ---------- 右边：起稿之后的样子、请国师接着铺开 ----------
-  const tasks = IDEA_TASKS.map((t) => ({ t, tick: h('input', { type: 'checkbox', checked: t.id !== 'offices', onchange: () => paint() }) }));
+  const tasks = IDEA_TASKS.map((t) => ({ t, tick: h('input.ws-ck', { type: 'checkbox', checked: t.id !== 'offices', onchange: () => paint() }) }));
   const preview = h('div.ws-i-preview');
   const side = h('div.ws-i-side.ws-scroll', h('h4', '起稿之后'), preview,
     ctx.say ? h('section', h('h4', '请国师接着铺开'),

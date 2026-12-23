@@ -1,4 +1,5 @@
-// 剧本工坊 · 有定数的：几样里取一样。短的几样都写着，取哪个圈哪个；多的点开成一排竖签，自右往左，抽哪支是哪支。
+// 剧本工坊 · 有定数的：几样里取一样，短的几样都写着，取哪个圈哪个；多的点开成一排竖签，自右往左，抽哪支是哪支。
+// 可以取好几样的（管哪几处、开哪几类朝议），一样样全写着，取的圈上，再点一下就去圈。
 // 运行时认得的几样写在 model/help.js；原卷写着别的值照留（头一支，注「原写」），要写单子以外的走「自填」。
 import { h } from '../../core/dom.js';
 import { format } from '../model/path.js';
@@ -27,6 +28,28 @@ function circles(ctx, segs, words, cur, cls = '') {
   return h('span.ws-tg' + cls, words.map(([v, text], i) => {
     const on = v === cur;
     return h('button' + (on ? '.on' + (circled === path ? '.now' : '') : ''), { type: 'button', 'aria-pressed': String(on), dataset: on || (none && !i) ? { fk: path } : null, onclick: () => circle(v) }, text);
+  }));
+}
+
+// 可以取好几样的：options 全写着，取的圈上，再点去圈；单子以外的也照圈着写。添进去按 options 的次序站。
+// 圈一下不重画这一页，自己换圈；paint(取了哪几样) 另叫一声，表格里那一格好跟着改字
+export function manyEditor(ctx, segs, options, paint = null) {
+  const path = format(segs), label = say(ctx, segs, '改'), origin = path + '#many', keys = !!(ctx.ui && ctx.ui.keys);
+  const now = () => ctx.doc.get(segs) || [];
+  const own = now().filter((v) => !options.some(([x]) => x === v)).map((v) => [v, valueName(ctx.doc.scenario, segs, v) || String(v)]);
+  const all = options.concat(own), rank = (v) => all.findIndex(([x]) => x === v);
+  const flip = (v, b) => {
+    const cur = now(), on = !cur.includes(v), at = cur.findIndex((x) => rank(x) > rank(v));
+    ctx.doc.set(segs, on ? cur.toSpliced(at < 0 ? cur.length : at, 0, v) : cur.filter((x) => x !== v), label, { origin });
+    b.classList.toggle('on', on);
+    b.classList.toggle('now', on);
+    b.setAttribute('aria-pressed', String(on));
+    paint?.(now());
+  };
+  return h('span.ws-tg.many', all.map(([v, name], i) => {
+    const on = now().includes(v);
+    const b = h('button' + (on ? '.on' : ''), { type: 'button', 'aria-pressed': String(on), dataset: i || paint ? null : { fk: path }, onclick: () => flip(v, b) }, keys && v !== name ? name + ' · ' + v : name);
+    return b;
   }));
 }
 

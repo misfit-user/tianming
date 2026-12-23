@@ -16,15 +16,6 @@
 .ag[data-mode=plan] { --lan: 47, 95, 116; }
 .ag button { font-family: inherit; }
 .ag :focus-visible { outline: 2px solid var(--verm); outline-offset: 1px; }
-/* 勾选：纸格里一笔朱 */
-.ag input[type=checkbox] { appearance: none; flex: none; display: inline-grid; place-items: center; width: .9375rem; height: .9375rem; min-width: 12px; min-height: 12px; margin: 0; border-radius: .125rem; cursor: pointer;
-  background: rgba(255, 245, 222, .72); box-shadow: inset 0 0 0 1px rgba(120, 90, 50, .5); transition: box-shadow var(--t-1); }
-.ag input[type=checkbox]::before { content: ''; width: 78%; height: 78%; background: var(--verm); transform: scale(0); clip-path: polygon(8% 52%, 22% 40%, 40% 60%, 80% 10%, 94% 22%, 42% 88%); transition: transform var(--t-1) var(--ease-out); }
-.ag input[type=checkbox]:checked::before { transform: none; }
-.ag input[type=checkbox]:indeterminate::before { transform: none; clip-path: inset(42% 12%); }
-.ag input[type=checkbox]:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--verm); }
-.ag input[type=checkbox]:disabled { cursor: default; }
-
 /* 印文：钤在哪儿，纸色从镂空处透出来 */
 .ag-yin { display: block; flex: none; width: 1.25rem; height: 1.25rem; background: var(--felt) center / 100% 100% no-repeat; }
 .ag-yin.stamp { animation: ag-stamp .34s var(--ease-out) backwards; }
@@ -148,8 +139,6 @@
 /* 步子：跑着时摊开，停了折成一行 */
 .ag-trail { margin: 0 0 .25rem; }
 .ag-trail > summary { display: flex; align-items: baseline; gap: .5rem; padding: .0625rem 0; cursor: pointer; font-size: var(--fs-2); color: var(--ink-soft); }
-.ag-trail > summary::before { content: '▸'; flex: none; font-size: .7em; color: var(--ink-faint); transition: transform var(--t-1); }
-.ag-trail[open] > summary::before { transform: rotate(90deg); }
 .ag-trail > summary > span { flex: none; }
 .ag-trail > summary > small { flex: 1; min-width: 0; font-size: var(--fs-1); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink-faint); }
 .ag-trail > summary:hover > span { color: var(--verm); }
@@ -291,7 +280,7 @@
 .ag-it.entry.removed > label > .ag-nm > b { color: var(--ink-soft); text-decoration: line-through rgba(163, 40, 27, .5); }
 .ag-entry { display: flex; flex-direction: column; align-items: flex-start; gap: .1875rem; }
 .ag-entry > * { max-width: 100%; }
-.ag-it.entry > label > input { margin-top: .4375rem; }
+.ag-it.entry > label > input { margin-top: .3125rem; }
 .ag-it.entry > .ag-entry { margin: .0625rem 0 .125rem; padding-left: .5rem; border-left: 2px solid rgba(79, 129, 96, .5); }
 .ag-it.entry.removed > .ag-entry { border-left-color: rgba(120, 90, 50, .3); }
 .ag-of { color: var(--ink-soft); text-wrap: pretty; }
@@ -418,7 +407,7 @@
 
 .ag-card.plan li { padding: .25rem 0; border-top: 1px solid var(--ws-line); }
 .ag-card.plan li > label, .ag-card.review li > label { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: .5rem; align-items: start; cursor: pointer; line-height: 1.6; }
-.ag-card.plan li > label > input, .ag-card.review li > label > input { margin-top: calc(.8em - .46875rem); }
+.ag-card.plan li > label > input, .ag-card.review li > label > input { margin-top: calc(.8em - .5rem); }
 .ag-card.plan li:has(input:not(:checked)) > label > span { color: var(--ink-faint); text-decoration: line-through rgba(120, 90, 50, .5); }
 .ag-card.settled label, .ag-card.settled input { cursor: default; }
 
@@ -631,7 +620,7 @@
 .ag-prow.on { background: rgba(var(--lan), .06); }
 .ag-prow:disabled { cursor: default; opacity: .45; }
 .ag-pchk { display: flex; align-items: flex-start; gap: .4375rem; margin: .375rem .875rem 0; padding-top: .5rem; border-top: 1px solid var(--ws-line); font-size: var(--fs-2); line-height: 1.6; cursor: pointer; }
-.ag-pchk > input { margin: .25rem 0 0; }
+.ag-pchk > input { margin-top: .1875rem; }
 .ag-pnote { margin: .3125rem .875rem 0; font-size: var(--fs-1); line-height: 1.7; color: var(--ink-faint); }
 .ag-pnote.ok { color: var(--shilv); }
 .ag-pnote.bad { color: var(--verm); }

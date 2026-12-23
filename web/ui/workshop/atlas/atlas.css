@@ -176,8 +176,6 @@ button.wa-cb:hover { color: var(--verm); }
 .wa-issues details { border-bottom: 1px solid var(--ws-line); }
 .wa-issues summary { display: flex; align-items: baseline; gap: .5rem; padding: .3125rem 0; cursor: pointer; list-style: none; font-size: var(--fs-2); color: var(--ink-soft); line-height: 1.55; }
 .wa-issues summary::-webkit-details-marker { display: none; }
-.wa-issues summary::before { content: '▸'; flex: none; font-size: var(--fs-1); color: var(--ink-faint); transition: transform var(--t-1); }
-.wa-issues details[open] > summary::before { transform: rotate(90deg); }
 .wa-issues summary > span { min-width: 0; flex: 1; }
 .wa-issues summary > small { flex: none; font-size: var(--fs-1); color: var(--ink-faint); }
 .wa-issues details > div { display: flex; flex-wrap: wrap; gap: .25rem; padding: 0 0 .5rem 1rem; }

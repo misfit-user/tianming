@@ -47,7 +47,7 @@ export const PLACE = Object.freeze({
   // 势力
   'factions/desc': '简述', 'factions/description': '详述', 'factionRelations/from': '一方', 'factionRelations/to': '另一方', 'factionRelations/value': '关系值',
   ...under(['offendThresholds'], 'score=触怒到几分 warning=警戒线 hostile=敌对线 war=开战线'), 'aiAggressionProfile.score': '攻击性',
-  ...under(['warState'], 'active=现战 pending=将起 recent=近役 enemy=交战对手'), 'warState.*.enemy': '交战对手', 'techLevel.cavalry': '骑射',
+  ...under(['warState'], 'active=现战 pending=将起 recent=近役 enemy=交战对手'), 'warState.*.enemy': '交战对手', 'techLevel.cavalry': '骑射', 'keyRegions.fiscal': '岁入',
   'parties/base': '根基', 'parties/org': '组织', 'parties/longGoal': '长远之图',
   ...each(['parties/desc', 'families/desc', 'culturalWorks/desc', 'traitDefinitions/desc'], '简述'), ...each(['parties/description', 'families/description', 'culturalWorks/description', 'traitDefinitions/description'], '详述'),
   'parties/memberNames': '成员名录', 'playerInfo/factionCulture': '一方的文化', 'playerInfo/characterCulture': '主角的文化', 'postSystem/_reformRisk': '改制之险',

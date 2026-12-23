@@ -78,7 +78,7 @@ export const FIELD_GROUPS = Object.freeze({
 
 // 编号与注记：别处凭编号认它，或是程序、修史的人自记的（下划线起头）——一般不用动手，归一组折起
 const META = new Set(['id', 'sid', 'stableId', 'uid', 'mapLocationBinding', 'refinementVersion', 'cardParityVersion', 'historicalSourceKey', 'wuchangAssessment',
-  'schemaVersion', 'isSupplement', 'dataConfidence', 'sourceTag', 'groupKey', 'parentId', 'parentDivisionId']);
+  'schemaVersion', 'isSupplement', 'dataConfidence', 'sourceTag', 'groupKey', 'parentId', 'parentDivisionId', 'originalMapRegionId']);
 export function isMetaKey(key) {
   return META.has(key) || /^_/.test(String(key));
 }

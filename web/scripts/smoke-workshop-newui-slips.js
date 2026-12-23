@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // 新界面剧本工坊 · 点开的单子（web/ui/workshop/views/slip.js、choice.js、roster.js、menu.js，用在 fields.js、blocks.js）：
-//   选一个词——短的几样写着圈，多的抽竖签，单子以外的自填；引用别的表的从名录里挑，名与编号一并写上；
+//   选一个词——短的几样写着圈，多的抽竖签，单子以外的自填；能取好几样的全写着，圈上去圈；
+//   引用别的表的从名录里挑，名与编号一并写上；
 //   成串的字列别处用过的词，看见的是名、落笔是代号；做一件事的小单点一条办一回；添字段列的是同列别的条目写过的。
 //   每样都在假文档里真的点、真的写，看工作本里落下的是什么。
 'use strict';
@@ -54,6 +55,29 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
     by(row(...power), 'ws-tg')[0].children[1].click();
     by(row('characters', 0, 'alive'), 'ws-tg')[0].children[0].click();
     check(edits() === n, '再点圈着的，不算一笔');
+
+    // 圈几样：全写着，圈上的按单子的次序站进去，再点去圈；单子以外原写着的照留。圈了不重画这一页（发起的是它自己）
+    doc.set(['chaoyi'], { openingRites: ['shanhu', '献俘'] }, '备一处');
+    const rites = ['chaoyi', 'openingRites'], from = [];
+    const off = doc.on('change', (c) => from.push(c.origin));
+    r = row(...rites);
+    words = by(r, 'ws-tg')[0].children;
+    const on = () => words.filter((b) => b.has('on')).map((b) => b.textContent).join();
+    check(words.length > 4 && on() === '山呼,献俘', '有定数的都写着，取了的圈着（' + texts(words) + '；圈着 ' + on() + '）');
+    words[0].click();
+    check(doc.get(rites).length === 3 && doc.get(rites)[1] === 'shanhu' && doc.get(rites)[2] === '献俘' && on() === words[0].textContent + ',山呼,献俘', '圈上的站在单子里它该在的位置：' + doc.get(rites));
+    words.find((b) => b.textContent === '山呼').click();
+    check(!doc.get(rites).includes('shanhu') && doc.get(rites).length === 2 && !on().includes('山呼'), '再点去圈：' + doc.get(rites));
+    check(from.length === 2 && from.every(Boolean), '两回都记着是谁发起的，这一页不重画');
+    off();
+    // 表格里那一格写着它们的名，点开小单再圈，格里的字跟着改
+    const inst = ['corruption', 'supervision', 'institutions'];
+    doc.set(['corruption'], { supervision: { institutions: [{ name: '察院', coverage: ['central', 'provincial'] }, { name: '科道', coverage: ['central'] }] } }, '备一处');
+    r = row(...inst);
+    const cell = by(r, 'many')[0], was = cell.textContent;
+    cell.click();
+    by(r, 'ws-tg')[0].children[1].click();
+    check(was === '中央、地方' && doc.get(inst.concat(0, 'coverage')).join() === 'central' && cell.textContent === '中央', '格里原写 ' + was + '，去掉一样后写 ' + cell.textContent);
 
     // 竖签：原写着单子以外的照留作头一支；抽一支写它的值；自填换成写字的一格
     const how = ['officeTree', 0, 'positions', 0, 'succession'];

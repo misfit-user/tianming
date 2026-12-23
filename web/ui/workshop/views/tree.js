@@ -119,7 +119,7 @@ export function treeView(ctx) {
   function nodeRow(n, cur, depth, crumb) {
     const kids = n.children.length;
     const open = expanded(n.path, n.depth);
-    const arrow = kids ? h('u', { onclick: (e) => { e.stopPropagation(); toggle(n.path, n.depth); } }, open ? '▾' : '▸') : h('u', '·');
+    const arrow = kids ? h('u', { onclick: (e) => { e.stopPropagation(); toggle(n.path, n.depth); } }) : h('u', '·');
     const level = levelOf(n.node, parse(n.path));
     return h('button.ws-tnode' + (cur === n.path ? '.on' : ''), { type: 'button', '--d': depth, dataset: { path: n.path, fk: KEY + '#' + n.path, kids: kids && !crumb ? (open ? 'open' : 'shut') : '' }, onclick: () => select(n.path) },
       crumb ? h('u', '·') : arrow, h('span', crumb || nameOf(n.node)), h('small', [level, kids ? cnt(kids) + ' 下辖' : ''].filter(Boolean).join(' · ')));

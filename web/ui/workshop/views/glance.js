@@ -304,7 +304,7 @@ function pickProtagonist(ctx) {
         h('select.ws-in', { onchange: (e) => { assign = Number(e.target.value); paintSide(); } }, facs.map((f, i) => h('option', { value: String(i), selected: i === assign }, String((f && f.name) || '（未名势力）')))),
         h('small', '此人还没归哪一方：归了才开得了局。'))
       : h('p.ws-hint.bad', '势力表是空的：先立一方势力，再定主角。');
-    const leadBox = bare ? h('label.ws-g-check1', h('input', { type: 'checkbox', checked: lead, onchange: (e) => { lead = e.target.checked; role = undefined; paintSide(); } }),
+    const leadBox = bare ? h('label.ws-g-check1', h('input.ws-ck', { type: 'checkbox', checked: lead, onchange: (e) => { lead = e.target.checked; role = undefined; paintSide(); } }),
       h('span', '立为「' + String(bare.name || '这一方') + '」之主（这一方还没有首领）')) : null;
     const sel = h('select.ws-in', { onchange: () => { role = sel.value; paintSide(); } },
       PLAYER_ROLES.map(([v, label]) => h('option', { value: v, selected: v === plan.role }, label)),

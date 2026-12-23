@@ -7,8 +7,9 @@ import { choicesAt, valueName } from '../model/naming.js';
 import { looksLikeId } from '../model/known.js';
 import { sampleAt, keysAt } from '../model/samples.js';
 import { listForm, mapForm, columnsOf, rowsOf, wideOf, JOINT } from '../model/layout.js';
-import { fieldGrid, textEditor, numberEditor, chipsEditor, helpOf, say, opened, originId, isPlain, sizeOf, grow } from './fields.js';
-import { choiceEditor, boolEditor } from './choice.js';
+import { fieldGrid, textEditor, numberEditor, chipsEditor, adding, helpOf, say, opened, originId, isPlain, sizeOf, grow } from './fields.js';
+import { choiceEditor, boolEditor, manyEditor, ROW } from './choice.js';
+import { slip } from './slip.js';
 import { roster } from './roster.js';
 
 const MAX_DEPTH = 7;       // 再深的套层直接看原文
@@ -102,7 +103,7 @@ function tableEditor(ctx, segs, rows, cols, { keyed }) {
   const sc = ctx.doc.scenario;
   const nameOf = (c) => labelAt(sc, segs.concat(rows[0].i, c.key), ctx.context) || c.key;
   const cls = (c) => (c.kind === 'num' ? '.num' : '') + (c.meta ? '.meta' : '');
-  const head = h('tr', keyed ? h('th') : null, cols.map((c) => h('th' + cls(c), { dataset: { path: format(segs.concat(rows[0].i, c.key)) } }, nameOf(c))), h('th'));
+  const head = h('tr', keyed ? h('th') : null, cols.map((c) => h('th' + cls(c), { dataset: { path: format(segs.concat(rows[0].i, c.key)) } }, nameOf(c))), h('th.ctl'));
   const line = ({ value, i }, r) => h('tr',
     keyed ? h('th', { scope: 'row' }, labelAt(sc, segs.concat(i), ctx.context) || String(i)) : null,
     cols.map((c) => h('td' + cls(c), cellEditor(ctx, segs.concat(i, c.key), value, c, rows[r + 1] ? segs.concat(rows[r + 1].i, c.key) : null))),
@@ -110,26 +111,42 @@ function tableEditor(ctx, segs, rows, cols, { keyed }) {
   const tbody = h('tbody');
   const more = inBatches(ctx, segs, rows.length, tbody, (r) => line(rows[r], r));
   // 各列都有定宽的，表只占那么宽；有伸缩的长字列才铺满（排不下时左右拖）。列头的名目也得放得下
-  const lead = keyed ? Math.min(12, Math.max(5, ...rows.map((r) => wideOf(labelAt(sc, segs.concat(r.i), ctx.context) || r.i) * 1.04 + 1))) : 0, ctl = keyed ? 2.25 : 5.25;
+  const lead = keyed ? Math.min(12, Math.max(5, ...rows.map((r) => wideOf(labelAt(sc, segs.concat(r.i), ctx.context) || r.i) * 1.04 + 1.25))) : 0, ctl = keyed ? 1.75 : 4.25;
   // 显着英文原键时，有定数的一列后头还跟着代码
   const code = (c) => (ctx.ui && ctx.ui.keys && choicesAt(segs.concat(rows[0].i, c.key)) ? 1.5 + Math.max(...rows.map((r) => wideOf(r.value[c.key] || ''))) : 0);
-  const wide = cols.map((c) => c.w && Math.max(c.w + code(c), wideOf(nameOf(c)) + 0.75));
+  const wide = cols.map((c) => c.w && Math.max(c.w + code(c), wideOf(nameOf(c)) + 1.25));
   const flex = wide.some((w) => !w);
   const sum = wide.reduce((n, w, i) => n + (cols[i].meta ? 0 : w || 12), lead + ctl);
   const col = (w, i) => h('col' + (i != null && cols[i].meta ? '.meta' : ''), w ? { style: { width: w.toFixed(2) + 'em' } } : null);
   const table = h('table.ws-tbl' + (keyed ? '.keyed' : ''), { style: flex ? { minWidth: sum.toFixed(2) + 'em' } : { width: sum.toFixed(2) + 'em' } },
     h('colgroup', keyed ? col(lead) : null, wide.map((w, i) => col(w, i)), col(ctl)),
-    h('thead', head), tbody);
-  return h('div.ws-tblw', table, more, keyed ? addKeyRow(ctx, segs, rows, cols) : h('button.ws-pb.bare', { type: 'button', onclick: () => addItem(ctx, segs, (cols.find((c) => !c.meta) || cols[0]).key) }, '＋ 添一行'));
+    h('thead', head), tbody, h('tfoot', h('tr', h('td', { colspan: cols.filter((c) => !c.meta || (ctx.ui && ctx.ui.keys)).length + (keyed ? 2 : 1) }, more,
+      keyed ? addKeyRow(ctx, segs, rows, cols) : h('button.ws-pb.bare', { type: 'button', onclick: () => addItem(ctx, segs, (cols.find((c) => !c.meta) || cols[0]).key) }, '＋ 添一行')))));
+  return h('div.ws-tblw', table);
 }
 
 const blankOf = (col) => (col.kind === 'num' ? 0 : col.kind === 'bool' ? false : col.kind === 'words' ? [] : '');
 
-// 一格里成串的短字：「甲、乙」连着写，顿号隔开
-function wordsCell(ctx, segs, list) {
-  const origin = originId(), path = format(segs), label = say(ctx, segs, '改');
-  return h('input.ws-in', { value: list.join(JOINT), placeholder: '—', title: '几样写在一格里，顿号隔开', spellcheck: 'false', dataset: { fk: path },
-    oninput: (e) => { ctx.doc.set(segs, e.target.value.split(/[、,，]/).map((s) => s.trim()).filter(Boolean), label, { coalesce: path, origin }); } });
+// 一格里成串的代号（管哪几处、含哪几块地）：格里写它们的名，点开一张小单圈、添
+function codesCell(ctx, segs, list, key) {
+  const known = choicesAt(segs), few = known && known.length <= ROW;
+  const names = (vs) => vs.map((v) => valueName(ctx.doc.scenario, segs, v) || String(v)).join(JOINT) || '—';
+  const text = h('span', names(list));
+  const face = h('button.ws-in.ws-link.many', { type: 'button', dataset: { fk: format(segs) } }, text);
+  const s = slip(face, () => {
+    const body = few ? manyEditor(ctx, segs, known, (vs) => { text.textContent = names(vs); s.place(); }) : chipsEditor(ctx, segs, ctx.doc.get(segs) || [], key);
+    return { body: h('div.ws-pick-many', body), focus: few ? body.children[0] : body.querySelector('[data-fk="' + CSS.escape(format(segs) + '#chip') + '"]') };
+  }, few ? {} : { cls: '.roll' });
+  if (adding(segs)) queueMicrotask(() => { if (face.isConnected) s.open(); });   // 名录里刚挑了一样：重画以后接着开
+  return s.el;
+}
+
+// 一格里成串的短字：「甲、乙」连着写，顿号隔开。伸缩的那一列格子随字长高，不叫后头几样藏在格外
+function wordsCell(ctx, segs, list, col, onkeydown) {
+  if (choicesAt(segs) || list.some((v) => valueName(ctx.doc.scenario, segs, v))) return codesCell(ctx, segs, list, col.key);
+  const origin = originId(), path = format(segs), label = say(ctx, segs, '改'), text = list.join(JOINT);
+  return h(col.w ? 'input.ws-in' : 'textarea.ws-in', { value: text, rows: col.w ? null : Math.max(1, Math.ceil(text.length / 22)), placeholder: '—', title: '几样写在一格里，顿号隔开', spellcheck: 'false', dataset: { fk: path }, onkeydown,
+    oninput: (e) => { ctx.doc.set(segs, e.target.value.split(/[、,，]/).map((s) => s.trim()).filter(Boolean), label, { coalesce: path, origin }); if (!col.w) grow(e.target); } });
 }
 
 function cellEditor(ctx, segs, row, col, below) {
@@ -138,7 +155,6 @@ function cellEditor(ctx, segs, row, col, below) {
     return h('button.ws-cellgap', { type: 'button', title: '填上这一格', dataset: { fk: format(segs) }, onclick: () => { ctx.focus?.(format(segs)); ctx.doc.set(segs, blankOf(col), say(ctx, segs, '填')); } }, '—');
   }
   if (typeof v === 'boolean') return boolEditor(ctx, segs, v);
-  if (Array.isArray(v)) return wordsCell(ctx, segs, v);
   const help = helpOf(segs);
   const go = (e) => {
     if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
@@ -146,6 +162,7 @@ function cellEditor(ctx, segs, row, col, below) {
     const next = below && e.target.closest('table')?.querySelector('[data-fk="' + CSS.escape(format(below)) + '"]');
     if (next) next.focus(); else e.target.blur();
   };
+  if (Array.isArray(v)) return wordsCell(ctx, segs, v, col, go);
   if (typeof v === 'number') { const el = numberEditor(ctx, segs, v, null); el.addEventListener('keydown', go); return el; }
   if (help.options) return choiceEditor(ctx, segs, v, col.key, help);
   if (col.w) { const el = textEditor(ctx, segs, v, '', null); el.addEventListener('keydown', go); return el; }

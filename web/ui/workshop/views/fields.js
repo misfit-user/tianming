@@ -12,7 +12,7 @@ import { proseAsks } from '../model/asks.js';
 import { arrange, spanOf, isLong, listForm, wideOf } from '../model/layout.js';
 import { sampleAt, wordsAt } from '../model/samples.js';
 import { blockBody, bigValue, rawEditor, addItem } from './blocks.js';
-import { choiceEditor, boolEditor } from './choice.js';
+import { choiceEditor, boolEditor, manyEditor, ROW } from './choice.js';
 import { roster } from './roster.js';
 import { colorOf } from './face.js';
 import * as schema from '../../adapter/workshop-schema.js';
@@ -264,13 +264,15 @@ function inlineMap(ctx, segs, map) {
 
 // ---------- 成串的字 ----------
 // 一个词一个词写着：点着改它，叉去掉，末尾回车或顿号添。末尾那一格写着、点着就列得出候选：牵涉的人与势力给名录，
-// 有定数的给那几样（写的是名、落笔是代号），别的给别处用过的词
+// 别的给别处用过的词（写的是名、落笔是代号）。有定数的不必写，全列着圈
 let more = '';   // 刚从候选里挑了一样的那一串：重画以后单子接着开，好再挑下一样
+export const adding = (segs) => more === format(segs) + '#chip';
 export function chipsEditor(ctx, segs, list, key) {
   const sc = ctx.doc.scenario, fk = format(segs) + '#chip';
   const numeric = list.length > 0 && list.every((v) => typeof v === 'number');
   const lk = linkOf(segs);
   const known = lk ? null : choicesAt(segs);
+  if (known && known.length <= ROW) return manyEditor(ctx, segs, known);
   const nameOf = (v) => valueName(sc, segs, v) || String(v);
   const has = (v) => list.includes(v);
   const keys = !!(ctx.ui && ctx.ui.keys);
@@ -297,7 +299,7 @@ export function chipsEditor(ctx, segs, list, key) {
     const face = h('span', { title: shown === String(v) ? '点一下改它' : String(v), onclick: () => edit() }, shown);
     const chip = h('span.ws-chip', face, h('button', { type: 'button', title: '去掉', onclick: () => ctx.doc.remove(segs.concat(i), say(ctx, segs, '去一项')) }, '×'));
     const edit = () => {
-      const box = h('input.ws-chip-in', { value: shown, spellcheck: 'false', style: { width: Math.max(4, wideOf(shown) + 1.5) + 'em' } });
+      const box = h('input.ws-chip-in', { value: shown, spellcheck: 'false' });
       let done = false;
       const end = (write, t = box.value.trim()) => {
         if (done) return;
@@ -325,7 +327,9 @@ export function chipsEditor(ctx, segs, list, key) {
   const add = h('input.ws-chip-in', { placeholder: lk ? '添' + LINK_NOUN[lk.kind] + '…' : '添一项…', spellcheck: 'false', dataset: { fk } });
   const s = offer(add, (word) => { more = fk; ctx.focus?.(fk); put([word]); });
   add.addEventListener('keydown', (e) => {
-    if (e.isComposing || (s && s.onkey(e)) || (e.key !== 'Enter' && e.key !== '、' && e.key !== ',')) return;
+    if (e.isComposing || (s && s.onkey(e))) return;
+    if (e.key === 'Backspace' && !e.repeat && !add.value && list.length) { e.preventDefault(); ctx.focus?.(fk); ctx.doc.remove(segs.concat(list.length - 1), say(ctx, segs, '去一项')); return; }   // 空格里退格：去掉末一个（按住不放的不算，免得连着去）
+    if (e.key !== 'Enter' && e.key !== '、' && e.key !== ',') return;
     e.preventDefault();
     const parts = add.value.split(/[、,，\n]/).map((t) => t.trim()).filter(Boolean);
     if (parts.length) put(parts);

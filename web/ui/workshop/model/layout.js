@@ -24,6 +24,9 @@ export function wideOf(s) {
   return n;
 }
 
+// 一段字排开实占几格（列宽照它给）：楷体的西文字母比半格宽
+const inkOf = (s) => { let n = 0; for (const c of String(s)) n += c > '\u2000' || c === '·' ? 1.04 : /[A-Za-z]/.test(c) ? 0.66 : 0.58; return n; };
+
 // 成串的字里一样样怎么并在一格：甲、乙、丙
 export const JOINT = '、';
 const isWords = (v) => Array.isArray(v) && v.length <= 8 && v.every((x) => typeof x === 'string' && wideOf(x) <= 10 && !x.includes(JOINT));
@@ -65,14 +68,15 @@ export function columnsOf(rows, optionsOf = () => null, lead = 0) {
       if (!c) {
         const meta = isMetaKey(key) || isPairedId(key, row);
         if (!meta && ++shown > TABLE_MAX_KEYS) return null;
-        cols.set(key, c = { key, meta, nums: 0, bools: 0, texts: 0, words: 0, len: 0 });
+        cols.set(key, c = { key, meta, nums: 0, bools: 0, texts: 0, words: 0, len: 0, ink: 0 });
       }
       if (v == null) continue;
       if (words) c.words++;
       else if (typeof v === 'number') c.nums++;
       else if (typeof v === 'boolean') c.bools++;
       else { c.texts++; if (v.includes('\n')) return null; }
-      c.len = Math.max(c.len, wideOf(words ? v.join(JOINT) : v));
+      const s = words ? v.join(JOINT) : v;
+      c.len = Math.max(c.len, wideOf(s)); c.ink = Math.max(c.ink, inkOf(s));
     }
   }
   if (!cols.size) return null;
@@ -86,9 +90,9 @@ export function columnsOf(rows, optionsOf = () => null, lead = 0) {
     const kind = c.words ? 'words' : c.texts ? 'text' : c.bools && !c.nums ? 'bool' : 'num';
     let w;
     if (opts) w = Math.min(11, Math.max(...opts.map(([, name]) => wideOf(name))) * 1.04 + 2.25);
-    else if (kind === 'num') w = Math.min(9, Math.max(4, c.len * 1.04 + 1.25));
+    else if (kind === 'num') w = Math.min(9, Math.max(4, c.ink + 1.75));
     else if (kind === 'bool') w = 5;
-    else w = c.len > 12 ? 0 : Math.max(4, c.len * 1.04 + 1);
+    else w = c.len > 12 ? 0 : Math.max(4, c.ink + 1.25);
     const meta = named && c.meta;
     if (!meta) sum += w || (c.len > 40 ? 17 : 12);
     out.push(meta ? { key: c.key, kind, w: w || 12, meta } : { key: c.key, kind, w });

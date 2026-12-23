@@ -252,7 +252,7 @@ export async function createDock(shellApi) {
   function permPane() {
     const rows = PERMS.map((p) => h('button.ag-prow' + (p.id === st.mode ? '.on' : ''), { type: 'button', role: 'menuitemradio', 'aria-checked': String(p.id === st.mode),
       onclick: () => { setMode(p.id); closePop(); input.focus(); } }, yin(...MODE_YIN[p.id]), h('b', p.label), h('small', p.tip)));
-    const chk = h('input', { type: 'checkbox', checked: st.destructive, onchange: () => setDestructive(chk.checked) });
+    const chk = h('input.ws-ck', { type: 'checkbox', checked: st.destructive, onchange: () => setDestructive(chk.checked) });
     return [h('header', h('b', '国师能动到哪一步'), h('small', 'Shift+Tab 轮换')), rows,
       h('label.ag-pchk', chk, h('span', '允许删条目、改名（连带改掉引用它的各处）')),
       h('p.ag-pnote', '关着的时候，国师要删、要改名会先来问你。档位与开关都记在本机。')];

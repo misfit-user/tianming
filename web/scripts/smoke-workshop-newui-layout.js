@@ -2,7 +2,7 @@
 // 新界面剧本工坊 · 字段版式（web/ui/workshop/views/fields.js、blocks.js，摆法照 model/layout.js、groups.js）：
 //   三卷官方剧本的条目与配置，逐条铺开、折着的全点开——里头每一个数、每一段字、每一个是否，都得有且只有一处落笔
 //     （分了组、并成表、折进「编号与注记」，一样都不许漏，也不许一处两见）；
-//   在落笔处动手，写进工作本的是该写的那个值：拖尺、点签改字、一行一条的回车与退格、表里填空格、按中文名添字段、空单子添头一条。
+//   在落笔处动手，写进工作本的是该写的那个值：拖尺、点词改字、空格里退格去掉末一个、一行一条的回车与退格、表里填空格、按中文名添字段、空单子添头一条。
 // 工坊的模块是 ES 模块：拷进临时目录再 import；界面开在一份假文档里（lib/workshop-fake-dom.js）。
 'use strict';
 const fs = require('fs');
@@ -124,9 +124,8 @@ const all = (root, fn, out = []) => { for (const c of root.children) { if (fn(c)
     const month = row(['gameSettings', 'startMonth']);
     check(!month.find((e) => e.has('ws-ruler')) && month.find((e) => e.has('ws-hint')).textContent === '1–12', '起始月不给尺，只注上下限');
 
-    // 牙签：点签上的字改它；清空了等于去掉
-    const kinds = ['populationConfig', 'categoryEnabled'];
-    const chipAt = kinds.reduce((v, k) => (v == null ? v : v[k]), sc) ? kinds : ['tags'];
+    // 成串的字：点一个词改它；清空了等于去掉；末尾那一格空着时退格去掉末一个，写着字、按住不放的都不算
+    const chipAt = ['tags'];
     const n0 = doc.get(chipAt).length;
     const edit = (text) => {
       const root = h('div', F.chipsEditor(ctxOf(doc, chipAt[0]), chipAt, doc.get(chipAt), chipAt[chipAt.length - 1]));
@@ -138,9 +137,21 @@ const all = (root, fn, out = []) => { for (const c of root.children) { if (fn(c)
       root.remove();
     };
     edit('试写');
-    check(doc.get(chipAt)[0] === '试写' && doc.get(chipAt).length === n0, '点签改字，只动这一枚');
+    check(doc.get(chipAt)[0] === '试写' && doc.get(chipAt).length === n0, '点词改字，只动这一个');
     edit('');
-    check(doc.get(chipAt).length === n0 - 1 && doc.get(chipAt)[0] !== '试写', '签上清空了，等于去掉');
+    check(doc.get(chipAt).length === n0 - 1 && doc.get(chipAt)[0] !== '试写', '清空了，等于去掉');
+    const last = doc.get(chipAt)[n0 - 2];
+    const back = (text, init) => {
+      const root = h('div', F.chipsEditor(ctxOf(doc, chipAt[0]), chipAt, doc.get(chipAt), chipAt[chipAt.length - 1]));
+      const box = spot(root, F.format(chipAt) + '#chip');
+      box.value = text;
+      box.fire('keydown', Object.assign({ key: 'Backspace' }, init));
+    };
+    back('试', {});
+    back('', { repeat: true });
+    check(doc.get(chipAt).length === n0 - 1, '写着字、按住不放：退格不动已有的词');
+    back('', {});
+    check(doc.get(chipAt).length === n0 - 2 && !doc.get(chipAt).includes(last), '空格里退格：去掉末一个');
 
     // 一行一条：回车在下面添一行，空行里退格去掉这一行
     const who = sc.characters.findIndex((c) => Array.isArray(c.historicalSources) && c.historicalSources.length > 1);
@@ -159,6 +170,10 @@ const all = (root, fn, out = []) => { for (const c of root.children) { if (fn(c)
     const taxes = row(['fiscalConfig', 'customTaxes']);
     const idCell = spot(taxes, 'fiscalConfig.customTaxes.0.id');
     check(idCell && idCell.parentNode.has('meta') || (idCell && idCell.parentNode.parentNode.has('meta')), '编号一列收着（开了原键才显），仍在表里');
+    // 末行（添一行）跨满看得见的几列：多算了收着的编号列，表就给撑出一截空栏
+    const span = (root) => { const t = root.find((e) => e.tagName === 'TABLE'), cells = all(t, (e) => e.tagName === 'THEAD')[0].children[0].children; return [Number(all(t, (e) => e.tagName === 'TFOOT')[0].children[0].children[0].getAttribute('colspan')), cells.filter((c) => !c.has('meta')).length, cells.length]; };
+    const shut = span(taxes), open = span(h('div', F.fieldRow(Object.assign(ctxOf(doc, 'fiscalConfig'), { ui: { open: new Set(['fiscalConfig.customTaxes']), keys: true } }), ['fiscalConfig', 'customTaxes'], 'customTaxes', doc.get(['fiscalConfig', 'customTaxes']))));
+    check(shut[1] < shut[2] && shut[0] === shut[1] && open[0] === open[2], '添一行那一格跨满看得见的几列（' + shut + '；显着原键 ' + open + '）');
 
     // 添字段：写中文名，落下的是它的键，值照同列别的条目的形
     const key = ['skills', 'redLines', 'stressSources', 'dialogues', 'traits'].find((k) => sc.characters.some((c) => Array.isArray(c[k]) && c[k].length));

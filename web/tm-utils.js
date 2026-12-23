@@ -703,6 +703,7 @@ function getNpcCognitionSnippet(name, opts) {
   var cog = window.GM._npcCognition[name];
   if (!cog) return '';
   var short = opts && opts.short;
+  var speakerOnly = opts && opts.speakerOnly;
   var bits = [];
   // 稳定自我画像（无论 short 都注入——全场景口吻一致之关键）
   if (cog.selfIdentity) bits.push('\u81EA\u8BC6\uFF1A' + cog.selfIdentity);
@@ -719,10 +720,11 @@ function getNpcCognitionSnippet(name, opts) {
   if (cog.attitudeTowardsPlayer) bits.push('\u5BF9\u5E1D\uFF1A' + cog.attitudeTowardsPlayer);
   if (!short) {
     if (Array.isArray(cog.knows) && cog.knows.length) bits.push('\u77E5\uFF1A' + cog.knows.slice(0,3).join('\uFF1B'));
-    if (!(opts && opts.speakerOnly) && Array.isArray(cog.doesntKnow) && cog.doesntKnow.length) bits.push('\u4E0D\u77E5\uFF1A' + cog.doesntKnow.slice(0,2).join('\uFF1B'));
+    if (!speakerOnly && Array.isArray(cog.doesntKnow) && cog.doesntKnow.length) bits.push('\u4E0D\u77E5\uFF1A' + cog.doesntKnow.slice(0,2).join('\uFF1B'));
     if (cog.worldviewShift) bits.push('\u5FC3\u5883\uFF1A' + cog.worldviewShift);
     if (cog.unspokenConcern) bits.push('\u6697\u62C5\uFF1A' + cog.unspokenConcern);
-    if (cog.infoAsymmetry) bits.push('\u72EC\u77E5\uFF1A' + cog.infoAsymmetry);
+    // sc07 的信息差描述双方各自所知，同一句里可能同时写到本人尚未得知的事。
+    if (!speakerOnly && cog.infoAsymmetry) bits.push('\u72EC\u77E5\uFF1A' + cog.infoAsymmetry);
     if (cog.recentMood) bits.push('\u5FC3\u7EEA\uFF1A' + cog.recentMood);
   }
   // 自作文苑作品（文事系统·NPC 对自己的作品应了如指掌）

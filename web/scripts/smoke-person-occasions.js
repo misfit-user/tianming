@@ -502,6 +502,8 @@ async function prompts(c) {
     cog.rumorVsFact = '风闻样本';
     const secrets = ['密项一\n伪造换行', '密项二；隔行'];
     let reads = 0;
+    const contrast = '本人已见到货，尚不知背后另有密项三。';
+    Object.defineProperty(cog, 'infoAsymmetry', { enumerable: true, get() { reads++; return contrast; } });
     Object.defineProperty(cog, 'doesntKnow', { enumerable: true, get() { reads++; return secrets; } });
     for (const mode of ['private', 'formal']) {
       court._wenduiMode = mode;
@@ -513,9 +515,10 @@ async function prompts(c) {
       const sent = court.TM.Person.brief(ch, { occasion: 'wendui', detail, knows: true });
       ok(sent.includes('己上停祠条陈') && !/密项|伪造换行|隔行/.test(sent), '问对 ' + detail + ' 不旁路可见性');
     }
-    eq(reads, 0, '组装问对不读取不知字段');
+    eq(reads, 0, '组装问对不读取不知项或双边信息差');
+    ok(court.getNpcCognitionSnippet(ch.name).includes(contrast), '完整读口仍可核对双方信息差');
     ok(court.getNpcCognitionSnippet(ch.name).includes(secrets.join('；')) && cog.doesntKnow === secrets, '完整读口仍在，原画像不变');
-    court.GM._npcCognition[ch.name] = { doesntKnow: secrets };
+    court.GM._npcCognition[ch.name] = { doesntKnow: secrets, infoAsymmetry: contrast };
     eq(court.TM.Person.frag.cognition(ch.name, { speakerOnly: true }), '', '仅有不知记录时不暴露记录存在');
   }
   ok(![gon.wendui, gon.reply, gon.react].some((s) => /人格：阴狡|口吻：恒言|史标：|自识：|doesntKnow/.test(s)), '开着：问对、常朝不再写画像的人格、口吻、自识、史标，规矩里不夹英文栏名');

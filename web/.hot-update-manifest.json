@@ -6721,8 +6721,8 @@
     },
     {
       "path": "ui/adapter/army.js",
-      "sha256": "3a39d2231e3310833657807ed0a4d72059646a4926f4a246344c7737bcb33b1c",
-      "size": 30132
+      "sha256": "4a36896f5ab1c146d2061ae1534501279ee66799eec1cdc0207fc1c179995bb1",
+      "size": 30460
     },
     {
       "path": "ui/adapter/audience.js",
@@ -7276,13 +7276,13 @@
     },
     {
       "path": "ui/screens/army.css",
-      "sha256": "27729a08920f7a5f5579692b591e59f6618f8d0748da642746531c4acf11e879",
-      "size": 7824
+      "sha256": "047a00a37ba2f44797986346b8b2a068118bfe837e353d9ffaca9cce5dfe535f",
+      "size": 7964
     },
     {
       "path": "ui/screens/army.js",
-      "sha256": "6e39206e6aaf821f4542101488242eb2bcbbe75c0c305aecb4b9342c3be51daf",
-      "size": 14337
+      "sha256": "54b83a8f5a3068d43c9b6a04007da8513d054014673452fa20a0bc86b49fc896",
+      "size": 14614
     },
     {
       "path": "ui/screens/atlas.css",

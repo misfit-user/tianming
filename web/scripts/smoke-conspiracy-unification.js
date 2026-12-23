@@ -117,6 +117,67 @@ ce.ConspiracyEngine._resolveRipe(ce.GM, plotOf({ ringleader: '逆将', kind: 'co
 let sinkCall = ce._calls.find(c => c.fn === 'sink');
 assert(sinkCall && sinkCall.ev.action === 'regicide' && sinkCall.ev.instigator === '逆将' && sinkCall.opts.fromEngine === true, 'A2 coup→玩家·走 apply-stages 同一 sink（regicide·fromEngine）');
 
+// 同月多案成熟。首案一旦换人，余案仍指旧人，不能在循环里改杀继位者。
+{
+  const c = makeCE(), engine = c.ConspiracyEngine;
+  const names = ['甲臣', '乙臣', '丙臣', '丁臣'];
+  const seat = char('原主', { id: 's0', isPlayer: true }), heir = char('继主', { id: 's1' });
+  const G = c.GM = { turn: 12, playerCharacterId: seat.id, huangquan: { index: 20 }, huangwei: { index: 20 },
+    chars: [seat, heir].concat(names.map(n => char(n))),
+    _activePlots: names.map(n => plotOf({ ringleader: n, target: seat.name, startTurn: 2 })) };
+  const fired = [];
+  c.TM.Endturn.AI.apply._applyOneConspiracyEvent = function(ev) {
+    fired.push(ev.target);
+    seat.alive = seat.isPlayer = false;
+    heir.isPlayer = true;
+    G.playerCharacterId = heir.id;
+    G._successionEvent = { turn: G.turn, fromId: seat.id, toId: heir.id };
+  };
+  engine.tick({ monthRatio: 0.01 });
+  assert(fired.join() === seat.name && heir.alive, 'A2 同月四案只按原目标交裁决一次');
+  assert(G._activePlots.length === 3 && G._activePlots.every(p => p.target === seat.name && p._resolutionPending),
+    'A2 余案保留原目标与待查状态');
+  assert(!G._conspiracies.length && !G.chars.some(ch => ch._imprisoned), 'A2 未核准不编造得逞、事败或下狱');
+  G.turn++;
+  engine.tick({ monthRatio: 0.01 });
+  assert(fired.length === 1 && G._activePlots.length === 3, 'A2 过月后旧案仍不追杀继主');
+}
+
+// 新案绑定当时的身份，旧卷只在目标可唯一核实时兼容。
+{
+  const c = makeCE(), engine = c.ConspiracyEngine;
+  const seat = char('天子', { id: 'old', isPlayer: true }), lead = char('谋主', { loyalty: 20, ambition: 88 });
+  const G = c.GM = { turn: 8, playerCharacterId: seat.id, chars: [seat, lead], _activePlots: [], _conspiracies: [] };
+  const original = { ringleader: lead.name, target: seat.name, startTurn: 2 };
+  const test = extra => engine._resolveRipe(G, plotOf(Object.assign({}, original, extra)));
+  engine._spawn(G, () => 0, 1);
+  assert(G._activePlots.length === 1 && G._activePlots[0].targetId === seat.id, 'A2 自发谋逆绑定目标身份');
+  G._activePlots = [];
+  const seeded = engine.seedFromNarrative({ progress: '即将发动', schemer: lead.name, plan: '密谋弑君' }, G);
+  assert(seeded.targetId === seat.id, 'A2 叙事播种同步绑定目标身份');
+  seat.id = G.playerCharacterId = 'new';
+  assert(engine._resolveRipe(G, JSON.parse(JSON.stringify(seeded))).requiresResolution, 'A2 存读后同名异人不得承接旧案');
+  G._successionEvent = { turn: 7, toId: seat.id, to: seat.name };
+  assert(test({}).requiresResolution, 'A2 旧卷无编号且早于本次继位，留待核对');
+  delete G._successionEvent;
+  assert(test({ target: '' }).requiresResolution && test({ target: '旧主', kind: 'regicide' }).requiresResolution,
+    'A2 目标缺失或旧式弑君案指向他人，不能默认改指现任');
+  G.chars.push(char('天子', { id: 'other' }));
+  assert(test({}).requiresResolution, 'A2 重名且没有身份凭据不猜人');
+  G.chars.pop();
+  G.playerCharacterId = 'other';
+  assert(test({}).requiresResolution, 'A2 卷内身份与玩家标记冲突时不回退到姓名');
+  G.playerCharacterId = seat.id;
+  G._npcActionState = { courtAgency: { version: 1, sessions: [{ rows: [{ submitted: true }] }] } };
+  assert(test({}).requiresResolution, 'A2 启用本人决策的旧案，存档里的签认标记不能重放');
+  let took = 0;
+  c.TM.NPC = { CrownRecord: { take(g, p) { took++; return g === G && p.target === seat.name && took === 1; } } };
+  assert(test({ targetId: 'old' }).requiresResolution && !took && !c._calls.length, 'A2 先验人，再取本期签认');
+  test({});
+  assert(took === 1 && c._calls.length === 1 && c._calls[0].ev.target === seat.name, 'A2 对人对案且本期签认有效，仍交原裁决');
+  assert(test({}).requiresResolution && c._calls.length === 1, 'A2 不能再次借用本人签认');
+}
+
 // mutiny（君威衰）→ emit + 主谋流亡 + 军 morale 冲击
 ce = makeCE();
 ce.GM = { turn: 10, huangquan: { index: 20 }, huangwei: { index: 20 }, _activePlots: [], _conspiracies: [], chars: [char('大将', { troops: 9000 }), char('崇祯', { isPlayer: true })], armies: [{ name: '边军', _commander: '大将', faction: '边镇', morale: 80 }] };

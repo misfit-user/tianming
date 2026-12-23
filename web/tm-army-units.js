@@ -201,34 +201,52 @@
   }
 
   /* composition → units[]:混编拆分(§12.2)→每兵种"填满+余数"切队(≤1000)+防碎牌(§12.1)·总人数守恒 */
+  // 兵种与混编武器两级都按最大余数法分员。同余按原次序，保留真实总兵力。
+  function distributeMen(total, weights) {
+    var sum = weights.reduce(function (a, b) { return a + b; }, 0);
+    var seats = [], order = [], left = total;
+    weights.forEach(function (w, i) {
+      var product = total * w, n = sum ? Math.floor(product / sum) : 0;
+      seats[i] = n; left -= n;
+      if (w) order.push({ i: i, r: product - n * sum });
+    });
+    order.sort(function (a, b) { return b.r - a.r || a.i - b.i; });
+    for (var k = 0; k < left && k < order.length; k++) seats[order[k].i]++;
+    return seats;
+  }
+  function headcount(army, fallback) {
+    var fields = ['soldiers', 'strength', 'size'];
+    for (var k = 0; k < fields.length; k++) {
+      var x = army && army[fields[k]];
+      if (typeof x === 'number' && isFinite(x)) return Math.max(0, Math.round(x));
+    }
+    // 无编制的旧档曾把总兵力存成数字字符串。沿用该兜底，并在签名里使用同一个值。
+    if (army && !(Array.isArray(army.composition) && army.composition.length)) {
+      return Math.max(0, Math.round(_vnum(army.soldiers || army.strength || army.size)));
+    }
+    return fallback;
+  }
   function deriveArmyUnits(army) {
     if (!army) return [];
     var comp = (army.composition && Array.isArray(army.composition) && army.composition.length) ? army.composition : null;
-    if (!comp) {
-      /* 无 composition → 用总兵力兜底成一种(永不崩) */
-      var tot0 = Math.max(0, Math.round(army.soldiers || army.strength || army.size || 0));
-      if (!tot0) return [];
-      comp = [{ type: army.quality || '杂兵', count: tot0 }];
+    var weights = (comp || []).map(function (c) { return Math.max(0, Math.round(_vnum(c && c.count))); });
+    var sum = weights.reduce(function (a, b) { return a + b; }, 0);
+    var total = headcount(army, sum);
+    if (!total) return [];
+    if (!sum) {
+      comp = [{ type: army.quality || '杂兵', count: total }];
+      weights = [total];
     }
-    // ★units 反映真实兵力(整编屏刀4):战损/募兵后 army.soldiers 变而 composition 未同步→按比例缩放·避免 units[] 陈旧(整编随之自动·填满+余数自然合并残队)
-    var _compSum = 0; comp.forEach(function (c) { _compSum += Math.max(0, Math.round((c && c.count) || 0)); });
-    var _total;
-    if (typeof army.soldiers === 'number' && isFinite(army.soldiers)) _total = Math.max(0, Math.round(army.soldiers));        // soldiers 为数(含0)→权威总兵力·0则全歼→units空
-    else if (typeof army.strength === 'number' && isFinite(army.strength)) _total = Math.max(0, Math.round(army.strength));
-    else if (typeof army.size === 'number' && isFinite(army.size)) _total = Math.max(0, Math.round(army.size));
-    else _total = _compSum;                                  // 兵力字段都未设→用 composition 和(向后兼容)
-    var _scale = (_compSum > 0) ? (_total / _compSum) : 1;   // 真实兵力 ÷ 编制和·=1 无变化(新军/已同步=零行为变更)
+    var counts = distributeMen(total, weights);
     var units = [], uid = 0, vet = effectiveVet(army), aid = army.id || army.name || 'army';   // 历练=品质基线+累计veterancy(veterancy=0时=基线·不变)
-    comp.forEach(function (c) {
+    comp.forEach(function (c, index) {
       var type = (c && (c.type || c.unitTypeId)) || '杂兵';
-      var count = Math.max(0, Math.round(((c && c.count) || 0) * _scale));   // ★按真实兵力缩放(战损/募兵反映·_scale=1时不变)
+      var count = counts[index];
       if (!count) return;
       var parts = splitTypeMix(type, army);          // 混编→多兵种(单一则1个)
-      var wsum = 0; parts.forEach(function (p) { wsum += p.weight; });
-      var alloc = 0;
+      var subcounts = distributeMen(count, parts.map(function (p) { return Math.round(p.weight * 10); }));
       parts.forEach(function (p, pi) {
-        var pc = (pi === parts.length - 1) ? (count - alloc) : Math.round(count * p.weight / wsum);   // 末部分领余数→总数守恒
-        alloc += pc;
+        var pc = subcounts[pi];
         if (pc <= 0) return;
         splitMen(pc).forEach(function (men) {        // 填满+余数+防碎牌
           units.push({
@@ -253,7 +271,7 @@
     var base = (Array.isArray(c) && c.length)
       ? c.map(function (x) { return (x && (x.type || x.unitTypeId) || '') + ':' + Math.round((x && x.count) || 0); }).join('|')
       : 'S';
-    return base + '#' + Math.round((army && (army.soldiers || army.strength || army.size)) || 0) + '@' + String((army && army.quality) || '') + '^' + clampVet(army && army.veterancy);   // ^veterancy 纳入签名→战后历练增长触发重派
+    return 'units2|' + base + '#' + headcount(army, 'composition') + '@' + String((army && army.quality) || '') + '^' + clampVet(army && army.veterancy);   // ^veterancy 纳入签名→战后历练增长触发重派
   }
   /* 幂等 + 自愈:无 units[] / 源签名变 / 标脏 → 重派;否则原样返回(渲染热路径可放心每帧调) */
   function ensureArmyUnits(army) {

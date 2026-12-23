@@ -1653,7 +1653,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   const leaveDeskScene = () => { el.classList.remove('on'); game.clock.suspendForModal('scene'); toStudyIfHome(); };
   const returnDeskScene = () => { el.classList.add('on'); game.clock.resumeFromModal('scene'); refresh(); backHome(); };
   const docket = createDocket({ root, study, game, profile: () => sceneProfile(), onPerson: (name) => renwu.show(name), onClose: returnDeskScene,
-    onSummon: (name) => { el.classList.add('on'); audiencePage.summon(name); } });
+    onSummon: (name, papers) => { el.classList.add('on'); audiencePage.summon(name, 'pick', papers); } });
   const issues = createIssues({ game, profile: () => prof, onConvene: (id) => !readOnly() && courtPage.convene(id), onSecret: (id) => { if (!readOnly()) mizhaoPage.pick(id); } });
   // 人物：照 CK3——点人像左边展开人物窗，书目「人」右边展开寻人；舆图在中间露着（同志 10-11：人物图志不必另做册页）
   const xunren = createXunren({ root, game, current: () => renwu.current, onPick: (name) => renwu.show(name), onBio: (name) => bioPage.show(name), seesHearts: () => per.tier === 'sovereign',

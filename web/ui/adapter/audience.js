@@ -218,7 +218,7 @@ export function transcript(name = G().wenduiTarget) {
 }
 
 // 发话：替内核填语气与输入框，再按它的发话（异步，流式回话期间经总线 audience:stream 推送）
-export async function say(text, tone = 'direct') {
+export async function say(text, tone = 'direct', paperTicket) {
   const toneEl = $('wd-tone'), input = $('wd-modal-input');
   if (!toneEl || !input) throw new Error('问对未开');
   if (w._wenduiSending) throw new Error('对方尚在回话');
@@ -229,7 +229,13 @@ export async function say(text, tone = 'direct') {
   toneEl.value = tone;
   input.value = tone === 'silence' ? '' : String(text || '');
   bus.emit('audience:stream', { text: '' });
-  await call('sendWendui');
+  const accepted = paperTicket === undefined ? await call('sendWendui') : await call('sendWendui', paperTicket);
+  if (paperTicket !== undefined && accepted === false) {
+    bus.emit('audience:settled', { name });
+    const e = new Error('本问未发。请核对原件、问对人和模型设置。');
+    e.paperRejected = true;
+    throw e;
+  }
   bus.emit('audience:settled', { name });
   const last = tail();
   if (G() !== g || g.wenduiTarget !== name || !last || last === before || last.role !== 'npc') return null;

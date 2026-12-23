@@ -61,6 +61,13 @@
 /* 案底：语气、拟问、垂询；初见之礼 */
 .au-bar { position: fixed; right: 2.25rem; width: min(50vw, 60rem); bottom: 1.25rem; height: 9.5rem; display: flex; align-items: flex-end; }
 .au-ask { flex: 1; display: flex; align-items: flex-end; gap: 1rem; }
+.au-exhibit-body { font: var(--fs-3) var(--f-kai); line-height: 1.7; }
+.au-exhibit-body p, .au-exhibit-hint { font: var(--fs-2)/1.6 var(--f-kai); color: var(--ink-faint); margin: .25rem 0; }
+.au-exhibit-doc { display: flex; align-items: flex-start; gap: .625rem; cursor: pointer; padding: .75rem .25rem; border-top: 1px solid currentColor; }
+.au-exhibit-doc input { margin-top: .52em; }
+.au-exhibit-doc small { display: block; font-size: var(--fs-2); color: var(--ink-faint); }
+.au-exhibit-doc span span { display: block; padding-top: .25rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.au-topics .au-exhibit[aria-pressed="true"] { background: var(--vermillion-400, #8a2a1c); color: var(--paper, #ffeed5); }
 .au-tone { display: flex; flex-direction: column; align-items: center; gap: .3125rem; }
 .au-tone .lab { padding-left: .4em; font: 400 var(--fs-3) var(--f-title); letter-spacing: .4em; color: #f3dcb0; text-shadow: 0 1px 2px #000, 0 0 8px rgba(0, 0, 0, .9); }
 .au-write { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .375rem; }

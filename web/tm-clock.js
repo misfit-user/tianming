@@ -176,6 +176,28 @@
     return G.clock;
   }
 
+  // 回合制推进过的时间已结算。重新走钟只补齐落后的起点，保留此后已走的零头。
+  // 即时月结的 monthly 回执不能充当上次推演，缺原回执也不按回合数猜日期。
+  function _alignAfterTurn(G, c, day) {
+    var st = TM.SimTime && TM.SimTime.read && TM.SimTime.read(G);
+    var p = st && st.pending;
+    if (!p || p.status !== 'committed' || p.kind != null || p.id !== 'time:' + p.fromTurn ||
+        !Number.isSafeInteger(p.fromTurn) || p.fromTurn < 1 || p.toTurn !== p.fromTurn + 1 ||
+        p.toTurn !== G.turn || st.turn !== G.turn ||
+        !Number.isFinite(p.fromDay) || p.fromDay < 0 || !Number.isFinite(p.toDay) ||
+        p.toDay <= p.fromDay || p.toDay > day || p.days !== p.toDay - p.fromDay ||
+        st.cycleStartDay !== p.toDay) return;
+    var receipt = st.receipts && st.receipts[p.id];
+    if (!receipt || receipt.id !== p.id || receipt.fromTurn !== p.fromTurn || receipt.toTurn !== p.toTurn ||
+        receipt.fromDay !== p.fromDay || receipt.toDay !== p.toDay || receipt.days !== p.days) return;
+    if (c.lastMonthlyDay < p.toDay) c.lastMonthlyDay = p.toDay; // arch-ok TM.Clock aligns the monthly window to a settled turn
+    if (c.lastInferenceDay < p.toDay) {
+      c.lastInferenceDay = p.toDay; // arch-ok TM.Clock aligns the inference window to a settled turn
+      c.remindedSeq = -1; // arch-ok TM.Clock clears only the previous interval reminder
+      c.maxWarnedSeq = -1; // arch-ok TM.Clock clears only the previous interval warning
+    }
+  }
+
   function enable(G, opts) {
     if (_gm(G) === global.GM && TM.Referee?.Rehearsal?.partition?.()) return getState(G);
     G = _gm(G);
@@ -194,6 +216,7 @@
         if (typeof st.cycleStartDay !== 'number' || !isFinite(st.cycleStartDay)) st.cycleStartDay = c.lastMonthlyDay;
       }
     }
+    _alignAfterTurn(G, c, day);
     if (opts && opts.autoPause && typeof opts.autoPause === 'object') {
       setAutoPause(opts.autoPause, G);
     }

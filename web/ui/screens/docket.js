@@ -306,7 +306,16 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
     if (!token) { bus.emit('kernel:toast',{text:'此件原纸已变或不能办理，请重开案头。'}); return; }
     const text = reply.value.trim();
     if (key === 'summon') {
-      if (onSummon) { const who = m.from; close().then(() => onSummon(who)); return; }
+      if (onSummon) {
+        const source = game.docket.summonPapers?.(m.id, token);
+        const who = m.from;
+        const stale = () => bus.emit('kernel:toast', {text:'此件已变，请重开案头。'});
+        if (source === null) { stale(); return; }
+        await close();
+        if (departed || (source && !source.valid())) { stale(); return; }
+        onSummon(who, source?.papers);
+        return;
+      }
       juan({ title: label, note: m.from, width: '28rem', content: h('p', { style: { margin: 0, lineHeight: 2 } }, '召对一页随后接上；眼下请先以别的签批之。') });
       return;
     }

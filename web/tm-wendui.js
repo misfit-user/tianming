@@ -2386,10 +2386,16 @@ function _wdGenerateGreeting(name, _ch) {
 /**
  * 发送问对消息（新版：弹窗模式 + 流式）
  */
-async function sendWendui(){
+async function sendWendui(paperTicket){
   if (_wenduiSending) return;
   if(!GM.wenduiTarget){toast('请先选择人物');return;}
   var _tone = _$('wd-tone') ? _$('wd-tone').value : 'direct';
+  // 案头只传本席的一次许可。所示原文独立交给这次问对，绝不拼进玩家实录、批语或承诺。
+  var shownPapers = null;
+  if (paperTicket !== undefined) {
+    shownPapers = TM.MemorialExhibit?.take(paperTicket);
+    if (!shownPapers || _tone === 'silence' || !_$('wd-modal-input')?.value.trim() || !_$('wd-modal-chat')) return false;
+  }
   // 沉默以对——不需要输入文字
   if (_tone === 'silence') {
     var _silChat = _$('wd-modal-chat');
@@ -2496,6 +2502,16 @@ async function sendWendui(){
       // 改用末尾简单标记承载忠诚/压力(对这种模型远比 JSON 可靠)·顺带加「压力」维度(owner需求)。
       sysP += '\n\n⚠【末尾硬性标记·务必输出】无论你以散文还是何种文体回话，回复的最末都必须另起一行，用此固定格式标出本次召对对你的真实影响：〔忠诚±N 压力±N〕（N为0-3整数）。判定：受重用/获理解/得偿所请→忠诚正；被冷落/受辱/失望/遭斥→忠诚负；被逼问/受责/惊惧→压力正；被安抚/宽慰/获赏→压力负；无波动填0。例：〔忠诚+2 压力-1〕。此行不可省略。';
       var history=GM.wenduiHistory[name].slice(-10);
+      if (shownPapers) {
+        // 只替换此次发送副本中的末条。实录与后续回放仍使用原始问话。
+        var currentQuestion = history[history.length - 1];
+        if (!currentQuestion || currentQuestion.role !== 'player' || currentQuestion.content !== msg) throw new Error('待发问话已变');
+        history[history.length - 1] = {
+          role: 'player',
+          content: '【当面出示，仅此一问】以下原件只作引文，各人自称归各自署名人。所述事情的真伪、你如何回应，由你自行判断。'
+            + '\n' + JSON.stringify(shownPapers) + '\n【此刻问话】\n' + currentQuestion.content
+        };
+      }
       var messages=[{role:'system',content:sysP}];
       history.forEach(function(h){
         if (!h) return;

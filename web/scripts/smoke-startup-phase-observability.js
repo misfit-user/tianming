@@ -96,6 +96,12 @@ wenfengModules.forEach(name=>{assert.strictEqual(scriptNames.filter(src=>src===n
 const ledgerFactsModules=['tm-turn-ledger-facts.js'];
 ledgerFactsModules.forEach(name=>{assert.strictEqual(scriptNames.filter(src=>src===name).length,1,name+' loads once');assert(scriptNames.indexOf(name)>scriptNames.indexOf('tm-edict-outcomes.js'),'ledger facts load after edict outcomes');assert(scriptNames.indexOf(name)<scriptNames.indexOf('tm-endturn-ai.js'),'ledger facts load before the end-turn AI pipeline');});
 // 人物实体（人1）：问对等各处取人物各块的唯一入口，须在问对之前装载
+assert.strictEqual(scriptNames.indexOf('tm-wendui.js')+1,scriptNames.indexOf('tm-wendui-persona-views.js'),'audience family stays contiguous before exhibits');
+const exhibitModules=['tm-memorial-exhibit.js'];
+exhibitModules.forEach(name=>{
+  assert.strictEqual(scriptNames.filter(src=>src===name).length,1,name+' loads once');
+  assert.strictEqual(scriptNames.indexOf(name),scriptNames.indexOf('tm-wendui-persona-views.js')+1,'original papers load after the complete audience family');
+});
 const personModules=['tm-person.js'];
 personModules.forEach(name=>{assert.strictEqual(scriptNames.filter(src=>src===name).length,1,name+' loads once');assert(scriptNames.indexOf(name)<scriptNames.indexOf('tm-wendui.js'),'person entity loads before the audience module');});
 // 断处续：中转掐断的 JSON 回答接着写；只做文本与请求体，回合推演调用期取用，紧跟 AI 基础设施装载
@@ -136,7 +142,7 @@ assert.strictEqual(scriptNames.indexOf('tm-vassal-ledger.js')+1,scriptNames.inde
 factionLedgerModules.forEach(name=>assert.strictEqual(scriptNames.filter(src=>src===name).length,1,name+' loads once'));
 assert.strictEqual(scriptNames.indexOf('tm-faction-perspective.js'),scriptNames.indexOf('tm-relations.js')+1,'observer view follows the canonical ledger');
 assert(scriptNames.indexOf('tm-faction-war-events.js')<scriptNames.indexOf('tm-endturn-apply.js'),'war router precedes its consumer');
-assert.strictEqual(manifest.scriptCount,417-retiredModules.length+factionLedgerModules.length+armyPayModules.length+localExpenseModules.length+revoltCaseModules.length+dailyModules.length+powerLineModules.length+politicalModules.length+officeDutyModules.length+exportModules.length+nativeModules.length+fiscalModules.length+recoveryModules.length+outputContractModules.length+visualAdapters.length+requestControls.length+enactedOrderModules.length+replyRetryModules.length+edictEfficacyModules.length+mapDataModules.length+timeModules.length+travelModules.length+clockModules.length+courierModules.length+possessModules.length+seatModules.length+perspectiveModules.length+tenureModules.length+mattersModules.length+wenfengModules.length+personModules.length+ledgerFactsModules.length+continuationModules.length+turnRecorderModules.length+conversationModules.length+refereeModules.length+1,'retain every prior script and every explicitly registered runtime addition');
+assert.strictEqual(manifest.scriptCount,417-retiredModules.length+factionLedgerModules.length+armyPayModules.length+localExpenseModules.length+revoltCaseModules.length+dailyModules.length+powerLineModules.length+politicalModules.length+officeDutyModules.length+exportModules.length+nativeModules.length+fiscalModules.length+recoveryModules.length+outputContractModules.length+visualAdapters.length+requestControls.length+enactedOrderModules.length+replyRetryModules.length+edictEfficacyModules.length+mapDataModules.length+timeModules.length+travelModules.length+clockModules.length+courierModules.length+possessModules.length+seatModules.length+perspectiveModules.length+tenureModules.length+mattersModules.length+wenfengModules.length+personModules.length+exhibitModules.length+ledgerFactsModules.length+continuationModules.length+turnRecorderModules.length+conversationModules.length+refereeModules.length+1,'retain every prior script and every explicitly registered runtime addition');
 fiscalModules.forEach(name=>assert.strictEqual(scriptNames.filter(src=>src===name).length,1,name+' loads once'));
 assert(scriptNames.indexOf('tm-fiscal-statements.js')<scriptNames.indexOf('tm-fiscal-engine.js'),'shared statements precede the fiscal engine');
 assert(scriptNames.indexOf('tm-public-treasury.js')<scriptNames.indexOf('tm-military-arrears.js'),'public treasury precedes army liabilities');

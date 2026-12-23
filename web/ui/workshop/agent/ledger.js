@@ -131,7 +131,7 @@ export function createLedger(o) {
       try {
         const work = reopen(o.doc().scenario, all, e), id = 'ledger:' + e.id;
         const marks = o.map ? landedMarks({ id, work, undone: e.undone, faces: o.strokes.facesOf(e, all), find: (key) => ring(drawn.find(key)) }) : null;
-        const drawn = drawChapters(chaptersOf(groupsOf(work)), { look: (pos) => { const run = goer(pos); return run ? linkBtn('看', '在主案上翻到这一处', run, '.ag-see') : null; },
+        const drawn = drawChapters(chaptersOf(groupsOf(work)), { look: (row, many) => { const run = many ? null : goer(row.type === 'removed' ? row.hunk.at : row.hunk.to); return run ? linkBtn('看', '在主案上翻到这一处', run, '.ag-see') : null; },
           circle: (rows) => (marks ? linkBtn('看', '在舆图上圈出来看', () => o.map.show(marks, rows.map((r) => r.idx)), '.ag-see') : null), point: (rows) => o.map?.point(id, rows.map((r) => r.idx)) });
         box.append(...drawn.els);
       } catch (err) { box.append(h('p.ag-dim', '这一笔摊不开：' + msg(err))); }

@@ -9,7 +9,7 @@ import { linkBtn } from './values.js';
 import { readIssues, issueLine } from '../model/checkup.js';
 
 // o：{ work（mapwork.js 的 layOut）, fx（commit.js 的 effectRows）, off（Set：舍掉的第几处）, fxOff（Set：舍掉的那几条的编号）,
-//      doubts(hunk) → [{ label, reason }], verdict（校验差量那一块，可缺）, applyLabel, look(pos) → 翻到那一处的动作 | null,
+//      doubts(hunk) → [{ label, reason }], verdict（校验差量那一块，可缺）, applyLabel, look(row, many) → 翻到那一处的动作 | null（many：一捆，翻到头一处，名录里只列这一轮动到的）,
 //      circle(idxs)（图上的几处圈出来看）, point(idxs)（指着图上的哪几条）, spread（spread.js：摊在案上；可缺）, onpaint, oncommit, ondiscard }
 // → { el, note, acts, all(take), drop(idxs), take(idxs, on)（图上勾的）, find(idx) → 图上那一条画在哪儿, settle(), reset() }
 export function createSheet(o) {
@@ -49,7 +49,7 @@ export function createSheet(o) {
     return box;
   }
   const spots = (rows) => rows.flatMap((r) => r.idxs).map((i) => [off, i]), notes = fx.map((r) => [fxOff, r.id]), whole = every.map((i) => [off, i]).concat(notes);
-  const look = (pos) => { const run = pos && o.look(pos); return run ? linkBtn('看', '在主案上翻到这一处', run, '.ag-see') : null; };
+  const look = (row, many) => { const run = o.look(row, many); return run ? linkBtn('看', many ? '名录里只列这一轮动到的，一条条翻着看' : '在主案上翻到这一处', run, '.ag-see') : null; };
   const circle = (rows) => (o.circle ? linkBtn('看', '在舆图上圈出来看', () => o.circle(rows.map((r) => r.idx)), '.ag-see') : null);
   const folds = [];      // 折面上收着的几处（见 values.js 的 foldOf）
 

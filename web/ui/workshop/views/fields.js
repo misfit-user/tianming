@@ -1,7 +1,7 @@
 // 剧本工坊 · 落笔处：一项一格。按值的形给编辑器（文、数、是否、有定数的、从名录里选的、成串的字）；
 // 套着的一层、成列的条目另起一块，摆法在 blocks.js。占半栏还是整行、先后次序照 model/layout.js。
 // 一切改动都走工作本（doc.set / insert / remove / move），每笔带一句人话，可撤销。
-// ctx：{ doc, top（顶层键）, context（词典语境）, changed(segs)（自打开以来改过没有）, notice(text) }
+// ctx：{ doc, top（顶层键）, context（词典语境）, notice(text), yi（国师还没落的几处，朱笔写在各格底下：agent/onpage.js；没有是 null） }
 import { h } from '../../core/dom.js';
 import { format, parse } from '../model/path.js';
 import { labelAt, pathLabel, shapeOf, BIG_MAP_KEYS } from '../model/catalog.js';
@@ -11,6 +11,7 @@ import { linkOf, linkAt, rosterOf, searchRoster, pickOps, LINK_NOUN, ROSTER_TOP 
 import { proseAsks } from '../model/asks.js';
 import { arrange, spanOf, isLong, listForm, wideOf } from '../model/layout.js';
 import { sampleAt, wordsAt, kindAt } from '../model/samples.js';
+import { inWords } from '../model/digest.js';
 import { blockBody, bigValue, rawEditor, addItem } from './blocks.js';
 import { choiceEditor, boolEditor, manyEditor, ROW } from './choice.js';
 import { roster } from './roster.js';
@@ -52,34 +53,39 @@ function spanFor(segs, key, value) {
 }
 
 // 几项铺成一片：窄处一栏、宽处两栏，短的并排、长的整行、套着的在后。
-// labelOf、noteOf：名目与说明另给（顶层的「要目」）；noted：说明都摆出来（不然半栏的只在指着、点进去时于页脚说）
-export function fieldGrid(ctx, segs, obj, { keys = Object.keys(obj), labelOf = null, noteOf = null, noted = false } = {}) {
-  const items = arrange(keys.filter((k) => k in obj).map((key) => ({ key, span: spanFor(segs.concat(key), key, obj[key]) })));
-  return h('div.ws-grid' + (noted ? '.noted' : ''), items.map(({ key, span }) =>
-    fieldRow(ctx, segs.concat(key), key, obj[key], { span, label: labelOf ? labelOf(key) : '', note: noteOf ? noteOf(key) : undefined })));
+// labelOf、noteOf：名目与说明另给（顶层的「要目」）；noted：说明都摆出来（不然半栏的只在指着、点进去时于页脚说）。
+// 国师要添的几项（ctx.yi）也各占一格，只有朱字；read：整条都是要添的，只摆出来看，不给改
+export function fieldGrid(ctx, segs, obj, { keys = null, labelOf = null, noteOf = null, noted = false, read = false } = {}) {
+  const all = ctx.yi ? ctx.yi.full(segs, obj) : obj;
+  const items = arrange((keys || Object.keys(all)).filter((k) => k in all).map((key) => ({ key, span: spanFor(segs.concat(key), key, all[key]) })));
+  return h('div.ws-grid' + (noted ? '.noted' : ''), items.map(({ key, span }) => {
+    const at = segs.concat(key), label = labelOf ? labelOf(key) : '';
+    if (read || !(key in obj)) return freshRow(ctx, at, key, { span, label }, read ? h('p.ws-read', inWords(ctx.doc.scenario, at, all[key])) : ctx.yi.line(ctx.yi.at(at)));
+    return fieldRow(ctx, at, key, obj[key], { span, label, note: noteOf ? noteOf(key) : undefined });
+  }));
+}
+
+const nameParts = (lab, key) => { const named = !!lab && lab !== String(key); return [named ? lab : String(key), named ? h('code', { title: String(key).length > 14 ? String(key) : null }, String(key)) : null]; };
+// 稿上还没有的一项：名目照旧，字是朱的
+function freshRow(ctx, segs, key, { span, label }, words) {
+  return h('div.ws-f.xin.' + (span === 'block' ? 'wide' : span), { dataset: { path: format(segs) } }, h('label', nameParts(label || labelAt(ctx.doc.scenario, segs, ctx.context), key)), h('div.ws-v', words));
 }
 
 // 一项。半栏、整行的：左名目（英文原键只在开了「原键」时显出），右落笔处，下面一行说明，右边缘一个删去的叉；
 // 自成一块的：题在上（可折起），内容在下。note：给了就用它（'' 即不要说明）；不给照字段查
 export function fieldRow(ctx, segs, key, value, { removable = true, label = '', note, span = spanFor(segs, key, value) } = {}) {
-  const lab = label || labelAt(ctx.doc.scenario, segs, ctx.context);
-  const named = !!lab && lab !== String(key);
   const help = helpOf(segs);
   const text = note === undefined ? help.note : note || '';
   const inner = Object.assign({}, ctx, { depth: (ctx.depth || 0) + 1 });
-  const name = [named ? lab : String(key), named ? h('code', { title: String(key).length > 14 ? String(key) : null }, String(key)) : null];
+  const name = nameParts(label || labelAt(ctx.doc.scenario, segs, ctx.context), key);
   const drop = removable ? h('button.ws-x', { type: 'button', title: '删去这一项（可撤销）', onclick: () => ctx.doc.remove(segs, say(ctx, segs, '删')) }, '×') : null;
-  let row;
-  if (span === 'block') row = blockBody(inner, segs, value, key, { name, note: text, drop });
-  else {
-    const asks = ctx.say ? proseAsks(ctx.doc.scenario, segs, value) : [];
-    row = h('div.ws-f.' + span, { dataset: { path: format(segs) } },
-      h('label' + (text ? '.told' : ''), { onclick: () => { const t = row.querySelector('.ws-v [data-fk]') || row.querySelector('.ws-v input, .ws-v textarea, .ws-v button'); if (t) t.focus(); } }, name),
-      h('div.ws-v', valueEditor(inner, segs, value, key, help, { roomy: true }), text ? h('small.ws-fnote', text) : null, asks.length ? proseTag(ctx, asks) : null),
-      drop);
-  }
-  if (ctx.changed && ctx.changed(segs)) row.classList.add('changed');
-  return row;
+  if (span === 'block') return blockBody(inner, segs, value, key, { name, note: text, drop });
+  const asks = ctx.say ? proseAsks(ctx.doc.scenario, segs, value) : [], yi = ctx.yi && ctx.yi.at(segs);
+  const row = h('div.ws-f.' + span, { dataset: { path: format(segs) } },
+    h('label' + (text ? '.told' : ''), { onclick: () => { const t = row.querySelector('.ws-v [data-fk]') || row.querySelector('.ws-v input, .ws-v textarea, .ws-v button'); if (t) t.focus(); } }, name),
+    h('div.ws-v', valueEditor(inner, segs, value, key, help, { roomy: true }), yi ? ctx.yi.line(yi) : null, text ? h('small.ws-fnote', text) : null, asks.length ? proseTag(ctx, asks) : null),
+    drop);
+  return yi ? ctx.yi.strike(row, yi) : row;
 }
 
 // 成段的文字：右下角一枚小签请国师——空着「请国师拟」（总显着）；有字「润色 · 续写」（指着这一行、在这一格里写时才显）。
@@ -102,7 +108,7 @@ export function valueEditor(ctx, segs, value, key, help = helpOf(segs), { roomy 
   if (shape === 'none') return noneEditor(ctx, segs, key, help);
   if (tooBig(value)) return bigValue(ctx, segs, value);
   if (shape === 'list') return value.length || linkOf(segs) ? chipsEditor(ctx, segs, value, key) : emptyList(ctx, segs, key);
-  if (shape === 'map') return Object.keys(value).length ? inlineMap(ctx, segs, value) : h('span.ws-ro', '还空着');
+  if (shape === 'map') return Object.keys(value).length || (ctx.yi && ctx.yi.full(segs, value) !== value) ? inlineMap(ctx, segs, value) : h('span.ws-ro', '还空着');
   return h('span.ws-ro', String(value));
 }
 
@@ -257,10 +263,11 @@ function emptyList(ctx, segs, key) {
 
 // 几样短的并在一行：钱 55000 粮 8000 布帛 8000
 function inlineMap(ctx, segs, map) {
-  return h('span.ws-inl', Object.keys(map).map((k) => {
-    const at = segs.concat(k);
+  return h('span.ws-inl', Object.keys(ctx.yi ? ctx.yi.full(segs, map) : map).map((k) => {
+    const at = segs.concat(k), yi = ctx.yi && ctx.yi.at(at);
     const lab = labelAt(ctx.doc.scenario, at, ctx.context) || k;
-    return h('span.ws-mini', { dataset: { path: format(at) } }, h('i', lab), valueEditor(ctx, at, map[k], k));
+    const el = h('span.ws-mini', { dataset: { path: format(at) } }, h('i', lab), k in map ? valueEditor(ctx, at, map[k], k) : null, yi ? ctx.yi.line(yi, { inline: true }) : null);
+    return yi ? ctx.yi.strike(el, yi) : el;
   }));
 }
 

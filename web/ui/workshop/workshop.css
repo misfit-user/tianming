@@ -225,7 +225,7 @@
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%237c6a4f' stroke-width='1.4' stroke-linecap='round'%3E%3Ccircle cx='7' cy='7' r='4.25'/%3E%3Cpath d='M10.2 10.2 13.5 13.5'/%3E%3C/svg%3E") no-repeat .0625rem 50% / 1rem; }
 .ws-search::placeholder { color: rgba(90, 70, 50, .45); }
 .ws-search:focus { border-bottom-color: var(--verm); }
-.ws-dir-count { flex: none; display: flex; align-items: baseline; gap: .625rem; min-height: 1.5rem; padding: 0 .875rem .375rem 1rem; font-size: var(--fs-1); color: var(--ink-faint); letter-spacing: .06em; }
+.ws-dir-count { flex: none; display: flex; align-items: baseline; gap: .625rem; min-height: 1.5rem; padding: 0 .875rem .375rem 1rem; font-size: var(--fs-1); color: var(--ink-faint); letter-spacing: .06em; white-space: nowrap; }
 .ws-dir-count > small { margin-left: auto; font-size: var(--fs-1); color: var(--verm); }
 .ws-list { flex: 1; min-height: 0; padding: 0 0 1rem; }
 .ws-row { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0 .625rem; width: 100%; padding: .375rem .875rem .4375rem 1.0625rem; border: 0; cursor: pointer; text-align: left; background: none; color: var(--ink); }
@@ -327,8 +327,6 @@
 .ws-f > label > code, .ws-bt > b > code { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: max(.6875rem, 10px) var(--ws-mono); color: rgba(124, 106, 79, .72); letter-spacing: 0; }
 .ws-bt > b > code { display: inline; margin-left: .5rem; }
 .ws-f:focus-within > label, .ws-f > label.told:hover { color: var(--verm); }
-/* 自打开以来改过的：左缘一点朱 */
-.ws-f.changed::before { content: ''; position: absolute; left: -.75rem; top: .8125rem; width: .3125rem; height: .3125rem; border-radius: 50%; background: var(--verm); }
 .ws-f > .ws-x { position: absolute; right: -1.5625rem; top: .3125rem; opacity: 0; }
 .ws-f:hover > .ws-x, .ws-f > .ws-x:focus-visible { opacity: 1; }
 /* 字段说人话：整行的写在落笔处下面；半栏的收着，指着、点进去时在页脚说（⋯ 里可叫它们都摆出来）。英文原键开了「原键」才显 */
@@ -693,6 +691,67 @@ textarea.ws-in.long:focus { box-shadow: inset 0 0 0 1px rgba(163, 40, 27, .5); }
 .ws-prose > aside { display: flex; flex-direction: column; gap: .75rem; padding: .375rem 0 0 1.25rem; border-left: 1px solid var(--ws-line-2); }
 .ws-prose > aside > small { font-size: var(--fs-1); letter-spacing: .06em; color: var(--ink-faint); }
 .ws-prose > aside > div { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem; }
+
+/* ---------- 稿上见改（agent/onpage.js）：国师还没落笔的改动，朱笔写在墨字底下，勾挂在行首；要换掉的墨字一道细朱线划过 ---------- */
+.ws-yi { display: flex; align-items: flex-start; gap: .5rem; padding: 0 .25rem .1875rem 0; font-size: var(--fs-3); line-height: 1.5; letter-spacing: .03em; color: var(--verm); cursor: pointer; }
+.ws-yi.block { cursor: auto; }
+.ws-yi > .ws-ck { margin-top: .1875rem; }
+.ws-yi > :last-child { flex: 1; min-width: 0; transition: opacity var(--t-1); }
+.ws-yi.off > :last-child { opacity: .42; }
+.ws-f > .ws-v > .ws-yi { margin-left: -1.25rem; }
+.ws-f.block > .ws-yi { margin-left: .0625rem; }
+.ws-yi.inline { display: inline-flex; gap: .3125rem; padding: 0; font-size: inherit; }
+.ws-yi.inline > .ws-ck { margin-top: .125rem; }
+.ws-yi :is(.ag-rv, .ag-tx, .ag-entry) { font: inherit; }
+.ws-yi :is(.ag-rv > ins, .ag-tx > ins, .ag-rv.how) { color: var(--verm); }
+.ws-yi .ag-rv > small { color: rgba(163, 40, 27, .66); }
+.ws-yi .ag-tx { margin: 0; }
+.ws-yi .ag-tx.cmp { color: rgba(42, 29, 20, .62); }
+.ws-yi .ag-tx.cmp > ins { background: none; box-shadow: none; }
+.ws-yi .ag-tx.cmp > del { color: var(--ink-faint); background: none; text-decoration-color: rgba(163, 40, 27, .7); }
+.ws-yi .ag-doubt { margin: .0625rem 0 0; }
+.ws-yi-no { display: block; font-size: var(--fs-1); color: #7a4f10; }
+:is(.ws-f, .ws-mini, td, .ws-prose).dan :is(textarea, input):not(.ws-ck):not(:focus) { color: rgba(42, 29, 20, .5); }
+:is(.ws-f.qu > .ws-v, .ws-mini.qu, td.qu, tr.qu) :is(.ws-in:not(.ws-link), .ws-link > span, .ws-tg > .on), tr.qu > th, .ws-row.qu b, .ws-tnode.qu > span, .ws-sub.qu > summary > b, .ws-dhead.qu > .ws-dname > h3 > span { text-decoration: line-through 1px rgba(163, 40, 27, .75); }
+/* 国师要添的：名目照旧，字是朱的 */
+.ws-read { margin: 0; padding: .1875rem .25rem .25rem; font-size: var(--fs-3); line-height: 1.5; letter-spacing: .03em; white-space: pre-line; overflow-wrap: anywhere; color: var(--verm); }
+.ws-tbl td > .ws-read { padding: .1875rem .375rem .25rem; font-size: var(--fs-2); }
+.ws-row.xin b, .ws-sub.xin > summary > :is(b, em), .ws-tnode.xin > span, .ws-dhead.xin > .ws-dname > h3, tr.xin > th { color: var(--verm); }
+:is(.ws-row, .ws-tnode, .ws-dbody).xin.off, .ws-dhead.xin.off > .ws-dname, .ws-sub.xin.off > :not(summary), .ws-sub.xin.off > summary > :is(b, em), tr.xin.off :is(.ws-read, .ws-yi > span) { opacity: .45; }
+.ws-take { display: inline-flex; align-items: center; gap: .4375rem; font-size: var(--fs-2); letter-spacing: .06em; color: var(--verm); cursor: pointer; }
+/* 动到几处：名旁、题旁、章名旁的一个朱字；章上是夹在书里的一枚纸签 */
+.ws-yn { flex: none; font: normal var(--fs-1)/1.4 var(--f-kai); letter-spacing: .02em; color: var(--verm); white-space: nowrap; transition: opacity var(--t-1); }
+.ws-yn.off { opacity: .45; }
+.ws-slip > .ws-yn { margin-left: auto; padding: 0 .3125rem; background: #f6ecd6; box-shadow: 0 1px 2px rgba(40, 20, 6, .45); }
+.ws-pg.yi { gap: .25rem; letter-spacing: .02em; }
+.ws-pg > .ws-yn { margin-left: auto; }
+.ws-ears > button > .ws-yn { margin-left: .3125rem; }
+.ws-row.yi { grid-template-columns: auto minmax(0, 1fr) auto; }
+.ws-row.yi > span:first-child:nth-last-child(2) { grid-column: 1 / 3; }
+.ws-secs > button.yi::before { content: ''; position: absolute; right: .1875rem; top: .375rem; width: .25rem; height: .25rem; border-radius: 50%; background: var(--verm); }
+.ws-yi-only { padding: 0 .3125rem; border: 0; cursor: pointer; background: none; font: inherit; letter-spacing: .04em; color: var(--verm); }
+.ws-yi-only:hover { text-decoration: underline 1px; text-underline-offset: .25em; }
+.ws-yi-only.on { background: var(--verm); color: #f8eeda; text-decoration: none; }
+.ws-dir > .ws-yi { padding: 0 .875rem .375rem 1rem; }
+.ws-dbody > .ws-yi { padding: .625rem 0 .125rem; }
+.ws-tbl :is(td, th) > .ws-yi { display: flex; padding: 0 .375rem .1875rem; }
+.ws-tbl th > .ws-yi { padding-left: 0; }
+.ws-tbl tr.xin :is(td, th) > .ws-yi { padding-top: .1875rem; }
+.ws-tbl .ws-yi .ag-rv > small { display: none; }
+.ws-tbl td.num > .ws-yi { justify-content: flex-end; }
+.ws-tbl td.num > .ws-yi > :last-child { flex: none; }
+.ws-lack > .ws-yi { grid-column: 2 / -1; }
+/* 折子头一回上来，朱字一笔笔写上去；落了笔，朱字慢慢收成墨色 */
+.ws-xie .ws-main :is(.ws-yi > :last-child, .ws-read, .ws-yn) { animation: ws-xie .7s var(--ease-out) both; }
+@keyframes ws-xie { from { clip-path: inset(-.25rem 100% -.25rem 0); } to { clip-path: inset(-.25rem -.25rem -.25rem 0); } }
+.ws-dry, .ws-dry :is(.ws-in, .ws-link > span, .ws-chip > span, .ws-tg > .on) { animation: ws-dry 2s var(--ease-in-out); }
+@keyframes ws-dry { 0%, 30% { color: var(--verm); } }
+/* 整幅的笺：朱字接着写在底下，格是朱的 */
+.ws-prose.yi { grid-template-rows: auto 1fr; }
+.ws-prose.yi > aside { grid-column: 2; grid-row: 1 / span 2; }
+.ws-prose > .ws-yi { grid-column: 1; gap: .25rem; margin-left: -1.25rem; padding: 0; font: var(--fs-4)/2.25rem var(--f-kai); letter-spacing: .06em; }
+.ws-prose > .ws-yi > .ws-ck { margin-top: .625rem; }
+.ws-prose > .ws-yi > :last-child { padding: 0 .5rem; background: repeating-linear-gradient(180deg, transparent 0 calc(2.25rem - 1px), rgba(163, 40, 27, .2) calc(2.25rem - 1px) 2.25rem) 0 0 / 100% 2.25rem; }
 
 /* 原文（JSON）看与改 */
 .ws-raw { box-sizing: border-box; width: 100%; min-height: 18rem; padding: .625rem .75rem; resize: vertical; border: 0; outline: 0; color: var(--ink); font: var(--fs-1)/1.6 var(--ws-mono); white-space: pre; tab-size: 2;

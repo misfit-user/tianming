@@ -52,7 +52,7 @@ async function until(fn, what) {
 async function seatDock(load, model, book, shell = {}) {
   const { createDock } = await load('ui/workshop/agent/dock.js'), { createDoc } = await load('ui/workshop/model/doc.js');
   const doc = createDoc(book);
-  const api = Object.assign({ session: { doc, book: book.id, ui: { chapter: 'glance', key: new Map(), sub: new Map(), sel: new Map() } }, notice() {}, confirm: async () => true, navigate() {}, focus() {}, toggleDock() {} }, shell);
+  const api = Object.assign({ session: { doc, book: book.id, ui: { chapter: 'glance', key: new Map(), sub: new Map(), sel: new Map() } }, el: document.createElement('div'), notice() {}, confirm: async () => true, navigate() {}, focus() {}, toggleDock() {}, paintChrome() {}, renderMain() {} }, shell);
   const dock = await createDock(api);
   document.body.append(dock.el);
   dock.setDoc(doc);

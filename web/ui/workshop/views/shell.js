@@ -37,7 +37,8 @@ export function newUiState() {
   return { chapter: GLANCE.id, key: new Map(), sub: new Map(), sel: new Map(), filter: new Map(), raw: new Set(), shown: new Map(), open: new Set(), trail: createTrail() };
 }
 
-// session：{ doc, book（这一卷的编号）, project:{ id（存过才有，就是 book）, name, source, gameId }, ui, unsaved, savedAt, autosavedRev }
+// session：{ doc, book（这一卷的编号）, project:{ id（存过才有，就是 book）, name, source, gameId }, ui, unsaved, savedAt, autosavedRev,
+//   yi（国师等着取舍的那份折子，朱笔写在稿本上：agent/onpage.js；没有是 null） }
 // extensions：{ dock(shellApi) → { el, dispose … }, atlas(shellApi) → { mount, light, where, dispose } }（国师席、舆图，可无）
 export function createShell({ session, stage = null, onPlaytest = null, onClose = null, extensions = {} }) {
   const el = h('div.ws.no-dock', { role: 'application', 'aria-label': '剧本工坊' });
@@ -69,6 +70,9 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
   let dock = null;
   let strolling = false;    // 这一回重画是退、进过来的
   let atlas = null, atlasLoad = null;
+  let spelling = null, owed = false;   // 正拼着音的那一格；拼着时不重画（一画字就断了），拼完了补上
+  main.addEventListener('compositionstart', (e) => { spelling = e.target; });
+  main.addEventListener('compositionend', () => { spelling = null; if (owed) renderMain(); });
 
   const isDirty = () => !!session.doc && (session.doc.dirty() || session.unsaved);
 
@@ -135,13 +139,16 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
       refresh: () => { paintChrome(); renderMain(); },
       idea: (line) => openIdea({ open: openSource, notice, confirm, say: viewSay(), guoshi: !!dock }, { line, read: !!line }),
       play: src.env.kernel() && onPlaytest ? () => playtest() : null,
-      atlas: extensions.atlas ? atlasPort : null
+      atlas: extensions.atlas ? atlasPort : null,
+      yi: session.yi ? session.yi.face() : null
     };
   }
 
   function renderMain() {
     if (closed) return;
     const active = document.activeElement;
+    owed = !!spelling && spelling === active;
+    if (owed) return;
     let fk = pendingFocus, a = null, b = null;
     const explicit = !!pendingFocus;
     if (!fk && active && main.contains(active) && active.dataset && active.dataset.fk) {
@@ -190,7 +197,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     paintBar();
     el.classList.toggle('no-rail', !session.doc);
     el.classList.toggle('no-doc', !session.doc);   // 没开卷：国师席收着（席上的话要有一卷才说得），正中那一格就是跟国师说话的地方
-    rail.paint(session.doc ? session.doc.scenario : null, session.ui);
+    rail.paint(session.doc ? session.doc.scenario : null, session.ui, session.yi);
   }
 
   // ---------- 开卷、换卷 ----------
@@ -202,7 +209,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
         if (e.more) return;   // 改动史里一退几十笔：走完了只重画一回
         told.moved();
         paintChrome();
-        if (e.origin && e.kind === 'edit') { if (view && view.light) view.light(e); return; }
+        if (e.origin && e.kind === 'edit') { if (view && view.light) view.light(e); session.yi?.touch(); return; }
         renderMain();
       }),
       doc.on('saved', () => paintChrome())
@@ -221,7 +228,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     session.savedAt = null;
     session.autosavedRev = -1;
     session.draftId = draftId || DRAFT + session.book;
-    session.drafts = null;
+    session.drafts = session.yi = null;
     bindDoc(doc);
     dock?.setDoc?.(doc);
     paintChrome();
@@ -268,7 +275,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     if (!(await letGo())) return;
     for (const off of docOffs) off();
     docOffs = [];
-    session.doc = null;
+    session.doc = session.yi = null;
     session.project = null;
     session.unsaved = false;
     bar.history.close();
@@ -357,7 +364,8 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     try { navigate(whereNow(p)); } finally { strolling = false; }
   }
 
-  // go：{ chapter, key, sub, sel:[listPath, index], node, at（翻到了，再寻到这一格）, word（那一格里要选中的字） }
+  // go：{ chapter, key, sub, sel:[listPath, index | '+n'（国师要添的一条）], node, at（翻到了，再寻到这一格）, word（那一格里要选中的字）,
+  //   touched（名录里只列国师这一轮动到的） }
   function navigate(go) {
     if (!session.doc) return;
     const ui = session.ui;
@@ -366,11 +374,17 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     if (go.chapter) ui.chapter = go.chapter;
     if (go.key) ui.key.set(ui.chapter, go.key);
     if (go.sub) ui.sub.set(go.key, go.sub);
-    if (go.sel) { ui.sel.set(format(go.sel[0]), go.sel[1]); ui.filter.delete(format(go.sel[0])); }
     if (go.node) {
       ui.sel.set('adminHierarchy', go.node);
       const parts = go.node.split('.');
       for (let i = 4; i < parts.length; i += 2) ui.open.add('t:' + parts.slice(0, i).join('.'));
+    }
+    if (go.sel) {
+      const list = format(go.sel[0]);
+      ui.sel.set(list, go.sel[1]);
+      ui.filter.delete(list);
+      ui.facet?.delete(list);
+      if (go.touched) (ui.touched || (ui.touched = new Set())).add(list);
     }
     if (go.at) unfold(ui, parse(go.at));
     paintChrome();
@@ -461,7 +475,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     let text = '当前模块：' + mod + '，当前集合/字段：' + format(list);
     if (w.index != null) text += '，选中第 ' + w.index + ' 项「' + entityTitle(segs[0], doc.get(segs), w.index) + '」';
     else if (segs.length > list.length) text += '，选中 ' + format(segs) + '（' + pathLabel(sc, segs) + '）';
-    return { text, label: pathLabel(sc, segs), path: format(segs) };
+    return { text, label: pathLabel(sc, segs), path: format(segs), fresh: w.fresh || '' };
   }
   const docked = () => !!dock && !el.classList.contains('no-dock');
   // 收了，光标到横栏那方印上（再按一下又请回来）；开了，光标到笺上，接着就能说

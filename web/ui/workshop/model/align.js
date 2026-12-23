@@ -257,8 +257,10 @@ export function posOf(root, segs) {
 }
 
 // 一个位置在这份稿子里眼下是哪儿（各段按身份找回）；中途断了，回还找得到的那一截
-export function relocate(root, pos) {
-  begin();
+export function relocate(root, pos) { begin(); return walk(root, pos); }
+// 同一份稿子里一回找好些个：名册只起一遍
+export function relocateAll(root, list) { begin(); return list.map((pos) => walk(root, pos)); }
+function walk(root, pos) {
   const out = [];
   let o = root;
   for (let d = 0; d < pos.segs.length; d++) {

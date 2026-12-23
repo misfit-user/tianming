@@ -14,6 +14,13 @@ export function circle(box) {
   box.classList.add('ws-here');
   setTimeout(() => box.classList.remove('ws-here'), STAY);
 }
+// 国师的几处刚落下：摆在眼前的，朱字慢慢收成墨色。list：[{ path, item（整条是新添的） }]
+export function dry(main, list) {
+  const at = new Set(list.map((x) => x.path)), whole = list.filter((x) => x.item).map((x) => x.path + '.');
+  const seen = [...main.querySelectorAll('[data-path], [data-fk]')].filter((n) => { const p = n.dataset.path || n.dataset.fk; return (at.has(p) || whole.some((w) => p.startsWith(w))) && !n.closest('.ws-dir'); });
+  for (const n of seen) n.classList.add('ws-dry');
+  setTimeout(() => { for (const n of seen) n.classList.remove('ws-dry'); }, STAY);
+}
 export function ring(n) { if (n) { bring(n, n); circle(n); } }
 
 export function spot(main, at, word = '') {

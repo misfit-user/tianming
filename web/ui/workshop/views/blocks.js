@@ -7,6 +7,7 @@ import { choicesAt, valueName } from '../model/naming.js';
 import { looksLikeId } from '../model/known.js';
 import { sampleAt, keysAt } from '../model/samples.js';
 import { listForm, mapForm, columnsOf, rowsOf, wideOf, JOINT } from '../model/layout.js';
+import { inWords } from '../model/digest.js';
 import { fieldGrid, textEditor, numberEditor, chipsEditor, adding, helpOf, say, opened, originId, isPlain, sizeOf, grow } from './fields.js';
 import { choiceEditor, boolEditor, manyEditor, ROW } from './choice.js';
 import { slip } from './slip.js';
@@ -68,11 +69,15 @@ export function blockBody(ctx, segs, value, key, { name, note = '', drop = null 
   };
   const plus = isMap && !deep && mapForm(value, optionsUnder(segs, '*')) !== 'table'
     ? addField(ctx, segs, value, { label: h('button.ws-x', { type: 'button', title: '在这一块里添一个字段', 'aria-haspopup': 'listbox' }, '＋'), before: () => { if (!row.classList.contains('open')) turn(true); } }) : null;
+  const yi = ctx.yi && ctx.yi.at(segs);
   const row = h('section.ws-f.block' + (open ? '.open' : ''), { dataset: { path } },
-    h('header.ws-bh', btn, note ? h('small.ws-fnote', note) : null, h('span.ws-bc', plus, drop)), body);
+    h('header.ws-bh', btn, inside(ctx, segs), note ? h('small.ws-fnote', note) : null, h('span.ws-bc', plus, drop)), yi ? ctx.yi.line(yi) : null, body);
   if (open) fill();
   return row;
 }
+
+// 国师动到里头几处：折着也看得见
+export const inside = (ctx, segs) => (ctx.yi ? ctx.yi.count(ctx.yi.under(segs).filter((s) => s !== ctx.yi.at(segs)), (n) => '国师拟改 ' + n + ' 处') : null);
 
 // 题旁的概要：几条、头几样叫什么
 function gist(ctx, segs, value) {
@@ -92,7 +97,7 @@ const optionsUnder = (segs, i) => (k) => choicesAt(segs.concat(i, k));
 function listBody(ctx, segs, list, key) {
   const form = listForm(list, optionsUnder(segs, 0));
   if (form === 'lines') return linesEditor(ctx, segs, list);
-  if (form === 'table') return tableEditor(ctx, segs, list.map((value, i) => ({ value, i })), columnsOf(list, optionsUnder(segs, 0)), { keyed: false });
+  if (form === 'table') return tableEditor(ctx, segs, list.map((value, i) => ({ value, i })), columnsWith(ctx, segs, list.map((v, i) => [i, v]), optionsUnder(segs, 0)), { keyed: false });
   if (form === 'items') return itemsEditor(ctx, segs, list);
   if (form === 'chips' || form === 'empty') return chipsEditor(ctx, segs, list, key);
   return rawEditor(ctx, segs, list, { compact: true });
@@ -101,9 +106,14 @@ function listBody(ctx, segs, list, key) {
 function mapBody(ctx, segs, map) {
   if (mapForm(map, optionsUnder(segs, '*')) === 'table') {
     const rows = Object.keys(map).map((k) => ({ value: map[k], i: k }));
-    return [tableEditor(ctx, segs, rows, columnsOf(Object.values(map), optionsUnder(segs, '*'), 8), { keyed: true })];
+    return [tableEditor(ctx, segs, rows, columnsWith(ctx, segs, Object.entries(map), optionsUnder(segs, '*'), 8), { keyed: true })];
   }
   return [fieldGrid(ctx, segs, map)];
+}
+
+// 小表的几列：国师给哪一行添了新的一项，也占一列
+function columnsWith(ctx, segs, rows, optionsOf, lead) {
+  return (ctx.yi && columnsOf(rows.map(([k, v]) => ctx.yi.full(segs.concat(k), v)), optionsOf, lead)) || columnsOf(rows.map(([, v]) => v), optionsOf, lead);
 }
 
 // ---------- 小表 ----------
@@ -113,17 +123,36 @@ function tableEditor(ctx, segs, rows, cols, { keyed }) {
   const nameOf = (c) => labelAt(sc, segs.concat(rows[0].i, c.key), ctx.context) || c.key;
   const cls = (c) => (c.kind === 'num' ? '.num' : '') + (c.meta ? '.meta' : '');
   const head = h('tr', keyed ? h('th') : null, cols.map((c) => h('th' + cls(c), { dataset: { path: format(segs.concat(rows[0].i, c.key)) } }, nameOf(c))), h('th.ctl'));
-  const line = ({ value, i }, r) => h('tr',
-    keyed ? h('th', { scope: 'row' }, labelAt(sc, segs.concat(i), ctx.context) || String(i)) : null,
-    cols.map((c) => h('td' + cls(c), cellEditor(ctx, segs.concat(i, c.key), value, c, rows[r + 1] ? segs.concat(rows[r + 1].i, c.key) : null))),
-    h('td.ctl', keyed ? h('span.ws-ctl', h('button', { type: 'button', title: '删去这一行（可撤销）', onclick: () => ctx.doc.remove(segs.concat(i), say(ctx, segs.concat(i), '删')) }, '×')) : itemControls(ctx, segs, i, rows.length)));
+  // 国师拟改的写在那一格底下，拟删、拟添的写在行首那一格
+  const yi = ctx.yi, rowName = (i) => labelAt(sc, segs.concat(i), ctx.context) || String(i), front = keyed ? null : cols.find((c) => !c.meta) || cols[0];
+  const under = (s) => (s ? yi.line(s, { inline: true }) : null);
+  const line = ({ value, i }, r) => {
+    const gone = yi && yi.at(segs.concat(i));
+    const tr = h('tr', { dataset: { path: format(segs.concat(i)) } }, keyed ? h('th', { scope: 'row' }, rowName(i), under(gone)) : null,
+      cols.map((c) => {
+        const at = segs.concat(i, c.key), s = yi && yi.at(at);
+        const td = h('td' + cls(c), cellEditor(ctx, at, value, c, rows[r + 1] ? segs.concat(rows[r + 1].i, c.key) : null), under(s), c === front ? under(gone) : null);
+        return s ? yi.strike(td, s) : td;
+      }),
+      h('td.ctl', keyed ? h('span.ws-ctl', h('button', { type: 'button', title: '删去这一行（可撤销）', onclick: () => ctx.doc.remove(segs.concat(i), say(ctx, segs.concat(i), '删')) }, '×')) : itemControls(ctx, segs, i, rows.length)));
+    return gone ? yi.strike(tr, gone) : tr;
+  };
+  const fresh = !yi ? [] : (keyed ? yi.news(segs) : yi.adds(segs)).map((s) => {
+    const { sc: from, segs: at } = s.row.here, v = s.row.hunk.after, key = keyed ? s.segs[s.segs.length - 1] : s.id;
+    const words = (c) => (isPlain(v) && c.key in v ? inWords(from, at.concat(c.key), v[c.key]) : '—'), lead = (name) => h('label.ws-yi.inline', yi.tick(s), h('span', name, yi.doubt(s)));
+    return yi.fade(h('tr.xin', { dataset: { path: format(segs.concat(key)) } }, keyed ? h('th', { scope: 'row' }, lead(rowName(key))) : null,
+      cols.map((c) => h('td' + cls(c), c === front ? lead(words(c)) : h('p.ws-read', words(c)))), h('td.ctl')), s);
+  });
   const tbody = h('tbody');
   const more = inBatches(ctx, segs, rows.length, tbody, (r) => line(rows[r], r));
+  tbody.append(...fresh);
   // 各列都有定宽的，表只占那么宽；有伸缩的长字列才铺满（排不下时左右拖）。列头的名目也得放得下
   const lead = keyed ? Math.min(12, Math.max(5, ...rows.map((r) => wideOf(labelAt(sc, segs.concat(r.i), ctx.context) || r.i) * 1.04 + 1.25))) : 0, ctl = keyed ? 1.75 : 4.25;
   // 显着英文原键时，有定数的一列后头还跟着代码
   const code = (c) => (ctx.ui && ctx.ui.keys && choicesAt(segs.concat(rows[0].i, c.key)) ? 1.5 + Math.max(...rows.map((r) => wideOf(r.value[c.key] || ''))) : 0);
-  const wide = cols.map((c) => c.w && Math.max(c.w + code(c), wideOf(nameOf(c)) + 1.25));
+  // 数目那几列里有国师动过的，朱字前头得放得下一枚勾
+  const moved = new Set(yi ? yi.under(segs).map((s) => s.segs[segs.length + 1]) : []);
+  const wide = cols.map((c) => c.w && Math.max(c.w + code(c) + (c.kind === 'num' && moved.has(c.key) ? 1.25 : 0), wideOf(nameOf(c)) + 1.25));
   const flex = wide.some((w) => !w);
   const sum = wide.reduce((n, w, i) => n + (cols[i].meta ? 0 : w || 12), lead + ctl);
   const col = (w, i) => h('col' + (i != null && cols[i].meta ? '.meta' : ''), w ? { style: { width: w.toFixed(2) + 'em' } } : null);
@@ -264,29 +293,39 @@ function itemsEditor(ctx, segs, list) {
   const kind = segs[segs.length - 1];
   const host = h('div.ws-items');
   const more = inBatches(ctx, segs, list.length, host, (i) => {
-    const it = list[i], p = segs.concat(i);
-    const key = format(p);
-    const det = h('details.ws-sub', { open: open && open.has(key) ? true : null, dataset: { path: key } },
-      h('summary', h('b', entityTitle(kind, it, i, ctx.doc.scenario)), h('em', subOf(ctx, p, kind, it)), itemControls(ctx, segs, i, list.length)));
+    const it = list[i], p = segs.concat(i), gone = ctx.yi && ctx.yi.at(p);
+    const det = one('', p, [h('b', entityTitle(kind, it, i, ctx.doc.scenario)), h('em', subOf(ctx, p, kind, it)), gone ? ctx.yi.line(gone, { inline: true }) : inside(ctx, p), itemControls(ctx, segs, i, list.length)],
+      () => entityForm(ctx, p, it, { groupKey: kind, siblings: list }));
+    return gone ? ctx.yi.strike(det, gone) : det;
+  });
+  // 折着的一条：点开才铺它的字段
+  function one(cls, at, head, form) {
+    const key = format(at), det = h('details.ws-sub' + cls, { open: open && open.has(key) ? true : null, dataset: { path: key } }, h('summary', head));
     let filled = false;
-    const fill = () => { if (filled) return; filled = true; det.append(h('div.ws-subbody', ...entityForm(ctx, p, it, { groupKey: kind, siblings: list }))); };
+    const fill = () => { if (filled) return; filled = true; det.append(h('div.ws-subbody', ...form())); };
     det.addEventListener('toggle', () => { if (det.open) { fill(); open?.add(key); } else open?.delete(key); });
     if (det.open) fill();
     return det;
-  });
-  return h('div', host, more, h('button.ws-pb.bare', { type: 'button', onclick: () => addItem(ctx, segs) }, '＋ 添一条'));
+  }
+  // 国师要添的几条：朱字，接在末尾
+  const fresh = ctx.yi ? ctx.yi.adds(segs).map((s) => { const { sc, segs: at } = s.row.here, it = s.row.hunk.after;
+    return ctx.yi.fade(one('.xin', segs.concat(s.id), [h('b', entityTitle(kind, it, at[at.length - 1], sc)), h('em', subOf(Object.assign({}, ctx, { doc: { scenario: sc } }), at, kind, it)), ctx.yi.line(s, { inline: true })], () => freshForm(ctx, s, kind)), s); }) : [];
+  return h('div', host, more, fresh, h('button.ws-pb.bare', { type: 'button', onclick: () => addItem(ctx, segs) }, '＋ 添一条'));
 }
 
 // ---------- 一条的全部字段 ----------
-// 有分组的按组列（其人、才具……，model/groups.js），没有的平铺；编号与注记折在末尾；最后一行添字段
-export function entityForm(ctx, segs, item, { groupKey = '', siblings = [] } = {}) {
-  const groups = groupFields(groupKey, item);
-  const titled = sectionsOf(groupKey, item).length > 0;
+// 有分组的按组列（其人、才具……，model/groups.js），没有的平铺；编号与注记折在末尾；最后一行添字段。
+// read：只摆出来看（国师要添、还没落的一条，见 freshForm），编号注记不列，也不添字段
+export function entityForm(ctx, segs, item, { groupKey = '', siblings = [], read = false } = {}) {
+  const all = ctx.yi ? ctx.yi.full(segs, item) : item;
+  const groups = groupFields(groupKey, all).filter((g) => !read || !g.fold);
+  const titled = sectionsOf(groupKey, all).length > 0;
   const out = groups.map((g) => {
-    const grid = fieldGrid(ctx, segs, item, { keys: g.fields });
-    if (g.fold) return foldGroup(ctx, 'fold:' + format(segs), g.title, g.fields.length, grid, '别处凭编号认它，另有程序与修史的自记。一般不用动');
+    const grid = fieldGrid(ctx, segs, item, { keys: g.fields, read });
+    if (g.fold) return foldGroup(ctx, 'fold:' + format(segs), [g.title, ctx.yi && ctx.yi.count(g.fields.flatMap((k) => ctx.yi.under(segs.concat(k))), (n) => '国师拟改 ' + n + ' 处')], g.fields.length, grid, '别处凭编号认它，另有程序与修史的自记。一般不用动');
     return h('section.ws-grp', { dataset: { grp: g.id } }, titled ? h('h4', g.title, h('small', cnt(g.fields.length))) : null, grid);
   });
+  if (read) return out;
   const suggest = new Set();
   for (const g of (Object.hasOwn(FIELD_GROUPS, groupKey) && FIELD_GROUPS[groupKey]) || []) g.fields.forEach((f) => suggest.add(f));
   const sample = {};
@@ -295,10 +334,13 @@ export function entityForm(ctx, segs, item, { groupKey = '', siblings = [] } = {
   return out;
 }
 
-// 这一条分了哪几节（题头下的小目照它）；只有一节的不分
+// 国师要添、还没落的一条：照样分组排开，字是朱的，只看不改（s：agent/onpage.js 的一处）
+export const freshForm = (ctx, s, groupKey) => entityForm(Object.assign({}, ctx, { doc: { scenario: s.row.here.sc }, yi: null }), s.row.here.segs, s.row.hunk.after, { groupKey, read: true });
+
+// 这一条分了哪几节（题头下的小目照它）；只有一节的不分。fields：这一节收着哪几项
 export function sectionsOf(groupKey, item) {
   const secs = groupFields(groupKey, item).filter((g) => !g.fold && g.title);
-  return secs.length > 1 ? secs.map((g) => ({ id: g.id, title: g.title })) : [];
+  return secs.length > 1 ? secs.map((g) => ({ id: g.id, title: g.title, fields: g.fields })) : [];
 }
 
 // 折起的一组（编号与注记）：点开才见，开合记在 ui.open
@@ -348,7 +390,7 @@ export function addField(ctx, segs, obj, { label = '＋ 添字段', suggest = nu
 export function bigValue(ctx, segs, value) {
   const kb = Math.round(sizeOf(value) / 1024);
   const what = Array.isArray(value) ? '共 ' + value.length + ' 条' : Object.keys(value).length + ' 项';
-  const wrap = h('div', h('span.ws-ro', what + ' · 约 ' + kb + ' KB，太大，不逐项铺开'),
+  const wrap = h('div', h('span.ws-ro', what + ' · 约 ' + kb + ' KB，太大，不逐项铺开'), inside(ctx, segs),
     h('button.ws-pb.bare', { type: 'button', onclick: () => wrap.replaceChildren(rawEditor(ctx, segs, value, { readonly: kb > 1024 })) }, kb > 1024 ? '看原文' : '看或改原文'));
   return wrap;
 }

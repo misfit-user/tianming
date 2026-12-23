@@ -12,19 +12,18 @@ const CARDS = 3;      // 新添的过了这么多条，小传先收着
 // 一件的架子：一枚勾（可缺）、一截名目（点名目也是勾），右端是「看」；底下的占名目那一栏
 export const item = (cls, box, name, see, ...body) => h('div.ag-it' + cls, h(box ? 'label' : 'span.ag-row', box, h('span.ag-nm', name)), see, body);
 
-// chapters：bundles.js 的 chaptersOf。o：{ tick(rows, title) → 勾 | null, doubts(hunk) → [{ label, reason }], look(pos) → 「看」那枚钮 | null,
+// 国师自己标了没把握的：缘由写在跟前，不藏在悬停里。list：[{ who（哪一条）, label（里头的哪一项）, reason }]
+export const doubtLine = (list) => (list.length ? h('p.ag-doubt', h('em', '待核'), list.slice(0, 4).map((u) => [u.who, u.label].filter(Boolean).join(' ') + (u.who || u.label ? '：' : '') + (u.reason || '国师自己标了没把握')).join('；') + (list.length > 4 ? '；等 ' + list.length + ' 处' : '')) : null);
+
+// chapters：bundles.js 的 chaptersOf。o：{ tick(rows, title) → 勾 | null, doubts(hunk) → [{ label, reason }], look(row, many) → 「看」那枚钮 | null（many：一捆，不止这一处）,
 //   circle(rows) → 图上的几处圈出来看的那枚「看」| null, point(rows)（指着图上的哪几条；[]：没指着）, folds（收着的几处记在这里，见 values.js 的 foldOf） }
 // → { els（一章一块）, heads（立了章名的，一章一样：{ title, gist, rows, el }）, gist（总起来的几句）, count（几件）, find(idx) → 图上那一条画在哪儿（收着的先展开） | null }
 export function drawChapters(chapters, { tick = () => null, doubts = () => [], look = () => null, circle = () => null, point = null, folds = null } = {}) {
   const units = chapters.flatMap((c) => c.units), headed = chapters.length > 1 && units.length > HEADED;
   const crowded = units.length > CROWDED, brief = units.filter((u) => u.kind === 'entry' && u.g.status === 'added').length > CARDS;
 
-  // 国师自己标了没把握的：缘由写在跟前，不藏在悬停里
-  function doubtsOn(rows, name) {
-    const list = rows.flatMap((r) => doubts(r.hunk).map((u) => ({ who: name ? name(r) : '', ...u })));
-    return list.length ? h('p.ag-doubt', h('em', '待核'), list.slice(0, 4).map((u) => [u.who, u.label].filter(Boolean).join(' ') + (u.who || u.label ? '：' : '') + (u.reason || '国师自己标了没把握')).join('；') + (list.length > 4 ? '；等 ' + list.length + ' 处' : '')) : null;
-  }
-  const seen = (g, rows) => (g.atlas ? circle(rows) : look(g.pos));
+  const doubtsOn = (rows, name) => doubtLine(rows.flatMap((r) => doubts(r.hunk).map((u) => ({ who: name ? name(r) : '', ...u }))));
+  const seen = (g, rows) => (g.atlas ? circle(rows) : look(rows[0]));
   // 图上的一条画在折子上哪儿（open：先把收着它的展开）；指着它，图上那一处亮起来。还没画出来的先记怎么展开（later）
   const drawn = new Map();
   function onMap(r, el, open) {
@@ -69,12 +68,12 @@ export function drawChapters(chapters, { tick = () => null, doubts = () => [], l
     const more = n > CHIPS ? foldOf(folds, '全部 ' + n + (who ? ' 人' : ' 处'), '收起', '把余下的 ' + (n - CHIPS) + ' 枚也列出来', (on) => { rest ||= u.rows.slice(CHIPS).map(chip); if (on) more.btn.before(...rest); else rest.forEach((x) => x.remove()); }) : null;
     const places = h('div.ag-places', u.rows.slice(0, CHIPS).map(chip), more && more.btn);
     later(rows, () => more.set(true));
-    return item('.bundle', tick(rows), [h('b', u.label), h('span.ag-rv.how', HOW[u.how](u)), h('small', count)], u.atlas ? circle(rows) : null,
+    return item('.bundle', tick(rows), [h('b', u.label), h('span.ag-rv.how', HOW[u.how](u)), h('small', count)], u.atlas ? circle(rows) : look(rows[0], true),
       places, doubtsOn(rows, (r) => u.rows.find((x) => x.row === r).g.name));
   }
   function entry(u, title) {
     const { g } = u, r = u.rows[0].row, gone = g.status === 'removed', { sc, segs } = r.here, it = gone ? r.hunk.before : r.hunk.after;
-    return item('.entry.' + g.status, tick([r]), [badge(g.kind, it, colorOf(g.kind, it, sc)), nameOf(g, title), h('em.' + g.status, gone ? '删去' : '新增')], look(gone ? g.pos : null),
+    return item('.entry.' + g.status, tick([r]), [badge(g.kind, it, colorOf(g.kind, it, sc)), nameOf(g, title), h('em.' + g.status, gone ? '删去' : '新增')], look(r),
       entryBody({ sc, segs, item: it, kind: g.kind, gone, brief, folds }), doubtsOn([r]));
   }
   const DRAW = { single, group, bundle, entry };

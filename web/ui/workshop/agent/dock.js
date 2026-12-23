@@ -20,6 +20,7 @@ import { layOut, labelOf, spotsOf, touchedBy, signOf } from './mapwork.js';
 import { createSheet, verdictView, fixBrief } from './sheet.js';
 import { createSpread } from './spread.js';
 import { pendingMarks, landedMarks } from './onmap.js';
+import { createOnPage } from './onpage.js';
 import { landedCard, shelved } from './landed.js';
 import { createStrokes, createLedger } from './ledger.js';
 import { verdictOf, planCommit, ledgerEntry, mergeEffects, effectRows, landEffects } from './commit.js';
@@ -43,7 +44,7 @@ import { contextPane, kTok, sizeOf } from './context.js';
 import { icon } from './icons.js';
 import { yin, press, MODE_YIN } from './seals.js';
 import { upright } from '../views/upright.js';
-import { ring } from '../views/spot.js';
+import { ring, dry } from '../views/spot.js';
 import { modelState, connectPane } from './connect.js';
 
 const MODE_KEY = 'tm_ws_agent_mode';
@@ -800,6 +801,7 @@ export async function createDock(shellApi) {
     if (p) { p.card.settle(note); jobs.paint(); }
   }
   function clearDraft() {
+    unmark(st.folio);
     st.draft = null; st.base = null; st.baseIssues = null; st.lease = null; st.work = null; st.folio = null; st.recovery = null;
     st.atlasLog = []; st.atlasAt = 0;
     st.rejected = new Set(); st.refused = new Set();
@@ -874,11 +876,14 @@ export async function createDock(shellApi) {
     const verdict = v ? verdictView(v, st.draft || (st.doc && st.doc.scenario), (text) => fill(text)) : null;
     // 舆图上的几笔：点「看」，图上一齐圈出来（没落的比「现在｜落下后」；落了的 f.see 换成「落前｜落后」，见 commit）
     const f = { t, id: 'folio:' + (++folios), v, checked: (res.historyChecks || []).length > 0, off: st.rejected, find: (key) => ring(f.sheet.find(key)) };
-    const marks = api.map ? pendingMarks({ id: f.id, work, off: f.off, lease: st.lease, doc: () => st.doc, live: () => st.work === work && st.doc.isLeaseCurrent(st.lease),
+    const doubts = doubtsOf(res.uncertainties, st.draft), live = () => st.work === work && !!st.doc && st.doc.isLeaseCurrent(st.lease);
+    const marks = api.map ? pendingMarks({ id: f.id, work, off: f.off, lease: st.lease, doc: () => st.doc, live,
       clash: (c) => c.note || CLASH[c.why] || '', find: f.find, take: (key, on) => f.sheet.take([key], on) }) : null;
+    // 稿本上的几处：朱笔写在各自那一格底下，勾与折子上的是同一枚
+    if (work.entries.length) f.yi = createOnPage({ work, off: f.off, doubts, doc: () => st.doc, live, take: (idxs, on) => f.sheet.take(idxs, on) });
     if (marks) Object.assign(f, { field: marks.field, see: (keys, quiet) => api.map.show(marks, keys, quiet) });
-    const sheet = f.sheet = createSheet({ work, fx: effectRows(st.fx), off: f.off, fxOff: st.fxOff, doubts: doubtsOf(res.uncertainties, st.draft), verdict, applyLabel, look, spread,
-      circle: marks && ((idxs) => f.see(idxs)), point: marks && ((idxs) => api.map.point(f.id, idxs)), onpaint: () => { paintPend(); if (marks) api.map.retake(f.id); }, oncommit: () => commit(t), ondiscard: () => discard(t) });
+    const sheet = f.sheet = createSheet({ work, fx: effectRows(st.fx), off: f.off, fxOff: st.fxOff, doubts, verdict, applyLabel, look: (row, many) => look(f, row, many), spread,
+      circle: marks && ((idxs) => f.see(idxs)), point: marks && ((idxs) => api.map.point(f.id, idxs)), onpaint: () => { paintPend(); if (marks) api.map.retake(f.id); if (f.yi && api.session.yi === f.yi) { f.yi.touch(); api.paintChrome(); } }, oncommit: () => commit(t), ondiscard: () => discard(t) });
     t.res.append(sheet.el);
     Object.assign(f, { box: sheet.el, acts: sheet.acts, note: sheet.note, reset: sheet.reset });
     st.folio = f;
@@ -886,20 +891,45 @@ export async function createDock(shellApi) {
     paintPend();
     toEnd();
   }
-  // 折子上来，舆图正摆着、手上没在画没在写：改到的几处当场圈出来
-  function showNew() { const f = st.folio; if (f && f.see && api.map.free(f.field)) f.see(null, true); }
+  // 折子上来：稿本上的几处写上朱字；舆图正摆着、手上没在画没在写的，改到的几处当场圈出来
+  function showNew() {
+    const f = st.folio;
+    if (f && f.yi) onPage(f.yi);
+    if (f && f.see && api.map.free(f.field)) f.see(null, true);
+  }
+  // 稿本上的朱字换成这一份（null：抹去）。quiet：跟着就要重画的，这里不画
+  function onPage(yi, quiet = false) {
+    if ((api.session.yi || null) === yi) return;
+    api.session.yi = yi;
+    if (quiet) return;
+    api.paintChrome();
+    api.renderMain();
+    if (yi) { api.el.classList.add('ws-xie'); setTimeout(() => api.el.classList.remove('ws-xie'), 900); }   // 头一回写上去的：一笔笔现出来；往后翻页就不演了
+  }
 
-  // 折子上的一处在主案上是哪儿：凭它是谁在现稿里找（其间增删过别的条目也翻得对）→ 翻过去的动作；新添的还没落，没得看 → null
-  function look(pos) {
-    const find = () => { const segs = st.doc && pos ? relocate(st.doc.scenario, pos) : []; return pos && segs.length === pos.segs.length ? segs : null; };
-    return find() ? () => { const segs = find(); if (segs) go(segs); } : null;
+  // 折子不作数了：图上的圈、稿上的朱字都抹去
+  function unmark(f) {
+    if (f && f.see) api.map.hide(f.id);
+    if (f && f.yi && api.session.yi === f.yi) onPage(null);
+  }
+
+  // 折子上的一处在主案上是哪儿 → 翻过去的动作；找不着 → null。没落的，翻到稿本上朱笔写着它的那一格；
+  // 落了的凭它是谁在现稿里找（其间增删过别的条目也翻得对）
+  function look(f, row, many = false) {
+    const find = () => {
+      const seat = f.yi && f.yi.seat(row.idx), pos = row.type === 'removed' ? row.hunk.at : row.hunk.to;
+      if (seat || !st.doc) return seat || null;
+      const segs = relocate(st.doc.scenario, pos);
+      return segs.length === pos.segs.length ? placeOf(segs) : null;
+    };
+    return find() ? () => { const to = find(); if (to) api.navigate(many ? Object.assign(to, { touched: true }) : to); else setStatus('「' + row.label + '」不在稿上', 'warn'); } : null;
   }
   const go = (segs) => api.navigate(placeOf(segs));
 
   // 折子定了（落了、放弃了、作废了）：原处换成 node，折子折在它底下
   function fold(f, make) {
     f.sheet.settle();
-    if (f.see) api.map.hide(f.id);
+    unmark(f);
     const at = h('div');
     f.box.replaceWith(at);
     at.replaceWith(make(f.box));
@@ -968,10 +998,14 @@ export async function createDock(shellApi) {
     const { next, accepted, fix } = plan, work = st.work;
     const label = '国师：' + clip(st.subject || st.request || '改动', 24);
     const before = Object.assign({}, doc.scenario);   // 整键换掉之前的那一份：记账要拿它比
+    // 主案上正看着国师要添的一条：落下去，还看着它
+    const now = (api.focus && api.focus()) || {}, held = now.fresh ? accepted.find((d) => '+' + work.entries.indexOf(d) === now.fresh) : null;
     let entry;
+    onPage(null, true);
     try {
       entry = doc.replaceKeys(next, plan.keys, label, { kind: 'guoshi' });
     } catch (err) {
+      onPage(f.yi, true);
       restore(h('p.ag-dim', '没落成：' + msg(err)));
       return;
     }
@@ -1006,10 +1040,15 @@ export async function createDock(shellApi) {
     api.notice('国师的改动已落笔 ' + n + ' 处', 'ok');
     setStatus('已落笔。接着说，就在同一段对话里');
     // 主案翻到折子上头一处；眼下开着的正是动到的一处，就不挪；人正在图上绘着、染着，也不挪。头一处在图上的、图正摆着的，改到的几处一齐圈出来
-    const here = ((api.focus && api.focus()) || {}).path, there = who.filter((x) => x.segs);
-    if (seen || api.map?.busy()) return;
-    if (mapped && (api.map.free(f.field) || (there[0] || {}).top === f.field)) { f.see(null, true); return; }
-    try { if (!there.length) go(accepted[0].at.segs.slice(0, 1)); else if (!there.some((x) => format(x.segs) === here)) go(there[0].segs); } catch (_err) { /* 翻不过去不碍事 */ }
+    const here = ((api.focus && api.focus()) || {}).path, there = who.filter((x) => x.segs), kept = held ? relocate(doc.scenario, held.to) : [];
+    try {
+      if (kept.length && kept.length === held.to.segs.length) go(kept);
+      else if (seen || api.map?.busy()) { /* 图停在原处 */ }
+      else if (mapped && (api.map.free(f.field) || (there[0] || {}).top === f.field)) f.see(null, true);
+      else if (!there.length) go(accepted[0].at.segs.slice(0, 1));
+      else if (!there.some((x) => format(x.segs) === here)) go(there[0].segs);
+    } catch (_err) { /* 翻不过去不碍事 */ }
+    if (f.yi) dry(api.el, accepted.filter((d) => d.type !== 'atlas' && d.type !== 'removed').map((d) => ({ path: format(relocate(doc.scenario, d.to)), item: !!d.item })));
   }
   // 稿子落了、要记下的没存上：说缘由，给「再存一次」（稿子不回退）
   function fxFail(fx, r) {

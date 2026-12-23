@@ -6,7 +6,7 @@ import { blankMap } from '../atlas/sketch.js';
 import { describe, variableKindLabel } from '../model/dialect.js';
 import { proseAsks, pageAsk } from '../model/asks.js';
 import { fieldRow, fieldGrid, sizeOf, BIG_CHARS, chipsEditor, originId } from './fields.js';
-import { rawEditor, addField, foldGroup } from './blocks.js';
+import { rawEditor, addField, foldGroup, inside } from './blocks.js';
 import { collectionView } from './collection.js';
 import { treeView } from './tree.js';
 import { createSpine } from './spine.js';
@@ -124,11 +124,11 @@ function missingPane(ctx, chapterId, keys) {
   const atlasStart = (k) => k === 'map' && ctx.atlas && !(isPlain(sc.mapData) && Array.isArray(sc.mapData.regions));
   const rows = keys.map((k) => {
     const atlas = atlasStart(k);
-    const value = atlas ? blankMap() : blankValue(k);
-    return h('div.ws-lack', h('b', topTitle(k), h('code', k)),
+    const value = atlas ? blankMap() : blankValue(k), yi = ctx.yi && ctx.yi.at([k]);
+    return h('div.ws-lack', { dataset: { path: k } }, h('b', topTitle(k), h('code', k)),
       h('p', topNote(k) || '这份剧本没有这一项。', atlas ? '补上就摊开舆图：在图上铺起始图，或一块一块绘地。' : ''),
       // 先记下要开的页，再写稿：写稿当即重画这一章
-      h('button.ws-pb.zhu', { type: 'button', onclick: () => { ctx.ui.key.set(chapterId, isBrief(k, value) ? BRIEF : k); ctx.doc.set([k], value, atlas ? '铺开舆图' : '补上「' + topTitle(k) + '」'); } }, atlas ? '铺开舆图' : '补上'));
+      h('button.ws-pb.zhu', { type: 'button', onclick: () => { ctx.ui.key.set(chapterId, isBrief(k, value) ? BRIEF : k); ctx.doc.set([k], value, atlas ? '铺开舆图' : '补上「' + topTitle(k) + '」'); } }, atlas ? '铺开舆图' : '补上'), yi ? ctx.yi.line(yi) : null);
   });
   return h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + chapterId + '#missing' } },
     rows);
@@ -170,7 +170,7 @@ export function keyPane(ctx, key, leaf = null) {
     return coll;
   }
   if (shape === 'list') {
-    return { el: h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key } }, chipsEditor(base, [key], v, key)) };
+    return { el: h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key } }, chipsEditor(base, [key], v, key), ctx.yi && ctx.yi.at([key]) ? ctx.yi.line(ctx.yi.at([key])) : null) };
   }
   if (shape === 'map') {
     const lay = sizeOf(v) > BIG_CHARS ? bigLayout(v) : { mode: 'rows', parts: [] };
@@ -184,11 +184,11 @@ export function keyPane(ctx, key, leaf = null) {
       const kb = Math.round(sizeOf(v) / 1024);
       const wrap = h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key } },
         h('div.ws-big', h('b', '字段'), h('span', cnt(Object.keys(v).length) + ' 个：' + Object.keys(v).slice(0, 12).map((k) => labelAt(sc, [key, k], base.context) || k).join('、') + (Object.keys(v).length > 12 ? '……' : '')),
-          h('b', '大小'), h('span', '约 ' + cnt(kb) + ' KB')),
+          h('b', '大小'), h('span', '约 ' + cnt(kb) + ' KB')), inside(base, [key]),
         h('div', { dataset: { slot: 'raw' } }, h('button.ws-pb', { type: 'button', onclick: (e) => e.target.closest('[data-slot]').replaceChildren(rawEditor(base, [key], v, { readonly: kb > 1024 })) }, kb > 1024 ? '看原文（只读）' : '看或改原文')));
       return { el: wrap };
     }
-    const keys = Object.keys(v), meta = keys.filter(isMetaKey);
+    const keys = Object.keys(ctx.yi ? ctx.yi.full([key], v) : v), meta = keys.filter(isMetaKey);
     return { el: h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key } }, fieldGrid(base, [key], v, { keys: keys.filter((k) => !isMetaKey(k)) }), h('div.ws-addf', addField(base, [key], v)),
       metaFold(ctx, 'fold:' + key, meta, fieldGrid(base, [key], v, { keys: meta }))) };
   }
@@ -208,12 +208,12 @@ function twinPane(ctx, key, first) {
 // 再分小目：几列条目各是一目（名录＋详情），不是列的字段归「其余」。labelOf 目名、nounOf 条目称谓、topOf 按哪种条目称呼与分组
 function partsPane(ctx, key, v, parts, { labelOf, nounOf, topOf }) {
   const { ui } = ctx;
-  const others = Object.keys(v).filter((k) => !parts.includes(k));
+  const others = Object.keys(ctx.yi ? ctx.yi.full([key], v) : v).filter((k) => !parts.includes(k)), tally = (ks, n) => (ctx.yi && ctx.yi.count(ks.flatMap((k) => ctx.yi.under([key, k])), (m) => '改 ' + cnt(m))) || h('small', cnt(n));   // 国师动到这一目的，先记它动到几处
   const want = ui.sub.get(key), part = parts.includes(want) ? want : want === '#rest' || others.includes(want) ? '#rest' : parts[0] || '#rest';
   const go = (k) => { ui.sub.set(key, k); ui.rerender(); };
   // 小目写在版框外头的书耳上：眼下这一目是贴着版框的一只，别的只写名
-  const ears = h('nav.ws-ears', { 'aria-label': '小目' }, parts.map((k) => h('button' + (k === part ? '.on' : ''), { type: 'button', 'aria-current': k === part ? 'true' : null, onclick: () => go(k) }, labelOf(k), h('small', cnt(v[k].length)))),
-    others.length ? h('button' + (part === '#rest' ? '.on' : ''), { type: 'button', 'aria-current': part === '#rest' ? 'true' : null, onclick: () => go('#rest') }, '其余', h('small', cnt(others.length))) : null);
+  const ears = h('nav.ws-ears', { 'aria-label': '小目' }, parts.map((k) => h('button' + (k === part ? '.on' : ''), { type: 'button', 'aria-current': k === part ? 'true' : null, onclick: () => go(k) }, labelOf(k), tally([k], v[k].length))),
+    others.length ? h('button' + (part === '#rest' ? '.on' : ''), { type: 'button', 'aria-current': part === '#rest' ? 'true' : null, onclick: () => go('#rest') }, '其余', tally(others, others.length)) : null);
   if (part === '#rest') {
     const last = parts[parts.length - 1], meta = others.filter(isMetaKey);
     return { ears, el: h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key + '#rest' } }, fieldGrid(ctx, [key], v, { keys: others.filter((k) => !isMetaKey(k)) }),
@@ -233,10 +233,11 @@ function prosePane(ctx, key, value) {
   const ta = h('textarea', { value, spellcheck: 'false', placeholder: '在这里写', dataset: { fk: key },
     oninput: () => { ctx.doc.set([key], ta.value, label, { coalesce: key, origin }); show(ta.value); } });
   show(value);
-  const asks = ctx.say ? proseAsks(sc, [key], value) : [];
-  return { el: h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key } }, h('div.ws-prose', ta,
+  const asks = ctx.say ? proseAsks(sc, [key], value) : [], yi = ctx.yi && ctx.yi.at([key]);
+  const sheet = h('div.ws-prose' + (yi ? '.yi' : ''), ta, yi ? ctx.yi.line(yi) : null,
     h('aside', count,
-      asks.length ? h('div', asks.map((a, i) => h('button.ws-pb' + (i ? '' : '.shi'), { type: 'button', title: a.text, onclick: () => ctx.say(a.text, { send: true, pin: a.pin }) }, a.id === 'draft' ? '请国师拟一篇' : a.label))) : null))) };
+      asks.length ? h('div', asks.map((a, i) => h('button.ws-pb' + (i ? '' : '.shi'), { type: 'button', title: a.text, onclick: () => ctx.say(a.text, { send: true, pin: a.pin }) }, a.id === 'draft' ? '请国师拟一篇' : a.label))) : null));
+  return { el: h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key } }, yi ? ctx.yi.strike(sheet, yi) : sheet) };
 }
 
 export { entityNoun };

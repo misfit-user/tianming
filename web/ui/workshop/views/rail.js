@@ -44,11 +44,21 @@ export function createRail({ go }) {
   const box = h('div.ws-pages', { role: 'group' });
   let rows = new Map(), boxOf = '', out = '';    // 当前章的各页 → { b, t, n }；眼下抽出来的是哪一册
 
-  function paintSlip(sc, ui, c) {
+  // 国师动到这里几处，还没落的：平时的那个小数先让开，换成朱字（章上是夹在书里的一枚纸签）；都舍了的淡下去
+  function mark(node, usual, yi, pages) {
+    const t = yi && pages.length ? yi.tally(pages.flatMap((p) => p.keys || [p.id])) : null;
+    node.hidden = !t;
+    usual.hidden = !!t;
+    if (!t) return;
+    write(node, '改 ' + cnt(t.n || t.of));
+    node.classList.toggle('off', !t.n);
+  }
+
+  function paintSlip(sc, ui, c, yi) {
     let s = slips.get(c.id);
     if (!s) {
-      const g = h('small');
-      s = { g, b: h('button', { type: 'button', onclick: () => go({ chapter: c.id }) }, h('b', c.short), g) };
+      const g = h('small'), y = h('em.ws-yn');
+      s = { g, y, b: h('button', { type: 'button', onclick: () => go({ chapter: c.id }) }, h('b', c.short), y, g) };
       slips.set(c.id, s);
       el.append(s.b);
     }
@@ -57,21 +67,23 @@ export function createRail({ go }) {
     s.b.className = 'ws-slip' + (c.id === GLANCE.id ? ' glance' : '') + (on ? ' on' : '') + (lack ? ' gap' : '');
     if (on) s.b.setAttribute('aria-current', 'true'); else s.b.removeAttribute('aria-current');
     write(s.g, lack ? '缺 ' + cnt(lack) + ' 项' : gist(sc, c));
+    mark(s.y, s.g, yi, !yi || c.id === GLANCE.id ? [] : pagesOf(sc, c.id));
     return s.b;
   }
 
-  function paintPages(sc, ui, c) {
+  function paintPages(sc, ui, c, yi) {
     const pages = pagesOf(sc, c.id), at = pageAt(sc, ui, c.id);
     if (boxOf !== c.id) { rows = new Map(); boxOf = c.id; box.replaceChildren(); }
     const list = pages.map((p) => {
       let r = rows.get(p.id);
       if (!r) {
-        const t = h('span'), n = h('small');
-        r = { t, n, b: h('button', { type: 'button', onclick: () => go({ chapter: c.id, key: p.id }) }, t, n) };
+        const t = h('span'), n = h('small'), y = h('em.ws-yn');
+        r = { t, n, y, b: h('button', { type: 'button', onclick: () => go({ chapter: c.id, key: p.id }) }, t, y, n) };
         rows.set(p.id, r);
       }
       const on = p.id === at;
-      r.b.className = 'ws-pg' + (p.id === MISSING ? ' miss' : '') + (on ? ' on' : '');
+      mark(r.y, r.n, yi, [p]);
+      r.b.className = 'ws-pg' + (p.id === MISSING ? ' miss' : '') + (on ? ' on' : '') + (r.y.hidden ? '' : ' yi');
       if (on) r.b.setAttribute('aria-current', 'page'); else r.b.removeAttribute('aria-current');
       write(r.t, p.title);
       write(r.n, p.count == null ? '' : cnt(p.count));
@@ -91,18 +103,19 @@ export function createRail({ go }) {
     }
   }
 
-  function paint(sc, ui) {
+  // yi：国师等着取舍的那份折子（agent/onpage.js），没有是 null
+  function paint(sc, ui, yi = null) {
     if (!sc) { el.replaceChildren(); slips.clear(); boxOf = out = ''; return; }
-    if (out && out !== ui.chapter) settle(() => stack(sc, ui)); else stack(sc, ui);
+    if (out && out !== ui.chapter) settle(() => stack(sc, ui, yi)); else stack(sc, ui, yi);
     out = ui.chapter;
   }
 
-  function stack(sc, ui) {
+  function stack(sc, ui, yi) {
     const misc = chapterKeys(sc, MISC.id).present.length > 0;
     for (const c of [GLANCE].concat(CHAPTERS, misc ? [MISC] : [])) {
-      const b = paintSlip(sc, ui, c);
+      const b = paintSlip(sc, ui, c, yi);
       if (ui.chapter !== c.id) continue;
-      if (c.id !== GLANCE.id && paintPages(sc, ui, c)) { if (b.nextSibling !== box) b.after(box); } else box.remove();
+      if (c.id !== GLANCE.id && paintPages(sc, ui, c, yi)) { if (b.nextSibling !== box) b.after(box); } else box.remove();
     }
     if (!misc && slips.has(MISC.id)) { slips.get(MISC.id).b.remove(); slips.delete(MISC.id); }
   }

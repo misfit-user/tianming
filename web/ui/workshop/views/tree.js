@@ -6,8 +6,8 @@ import { newEntity, chapterById } from '../model/catalog.js';
 import { valueName } from '../model/naming.js';
 import { chapterAsks } from '../model/asks.js';
 import { parse, format } from '../model/path.js';
-import { rawEditor, entityForm, sectionsOf } from './blocks.js';
-import { entryHead, followSections } from './collection.js';
+import { rawEditor, entityForm } from './blocks.js';
+import { entryHead, followSections, sectionsAt, freshEntry } from './collection.js';
 import { guoshiMenu, menuButton } from './menu.js';
 import { createSpine } from './spine.js';
 
@@ -55,14 +55,19 @@ export function treeView(ctx) {
   const more = bare.length && adminTrees(doc.scenario).length ? menuButton('＋ 一方', bare.map((r) => ({ label: r.name, onpick: () => plant([r]) })), { title: '给名录里还没有区划的势力起一棵树', cls: '.zhu' }) : null;
   const el = h('div.ws-coll', h('div.ws-dir', h('div.ws-dir-tools', search, more), count, listBox), spine.el, detail);
 
-  const expanded = (path, depth) => ui.open.has('t:' + path) || (!ui.open.has('t!' + path) && depth < 1);
+  // 国师要添、还没落的几处：排在上一级底下，代称 '+n'（agent/onpage.js）；看着其中一处时，上一级总展开着
+  const { yi } = ctx, kin = new Map();
+  const freshIn = (path, node) => { const ck = childKeyOf(node), list = yi && ck ? yi.adds(parse(path).concat(ck)) : []; for (const s of list) kin.set(s.id, { s, over: path }); return list; };
+  const freshOf = (id) => (kin.get(id) || {}).s || null;
+  if (yi) for (const t of adminTrees(doc.scenario)) { const walk = (n) => { freshIn(n.path, n.node); n.children.forEach(walk); }; freshIn(t.path, doc.get(t.path)); t.nodes.forEach(walk); }
+  const expanded = (path, depth) => ui.open.has('t:' + path) || (!ui.open.has('t!' + path) && depth < 1) || (kin.get(ui.sel.get(KEY)) || {}).over === path;
   const toggle = (path, depth) => {
     if (expanded(path, depth)) { ui.open.delete('t:' + path); ui.open.add('t!' + path); } else { ui.open.add('t:' + path); ui.open.delete('t!' + path); }
     renderDir();
   };
   function current(trees) {
     const sel = ui.sel.get(KEY);
-    if (typeof sel === 'string' && doc.has(sel)) return sel;
+    if (typeof sel === 'string' && (freshOf(sel) || doc.has(sel))) return sel;
     const t = trees[0];
     return t ? (t.nodes[0] ? t.nodes[0].path : t.path) : null;
   }
@@ -86,7 +91,7 @@ export function treeView(ctx) {
     let total = 0;
     for (const t of trees) {
       rows.push(h('button.ws-tnode' + (cur === t.path ? '.on' : ''), { type: 'button', '--d': 0, dataset: { path: t.path, fk: KEY + '#' + t.path }, onclick: () => select(t.path) },
-        h('u', '◆'), h('span', { style: { fontFamily: 'var(--f-title)', letterSpacing: '.16em' } }, t.factionName), h('small', cnt(countAll(t.nodes)) + ' 处')));
+        h('u', '◆'), h('span', { style: { fontFamily: 'var(--f-title)', letterSpacing: '.16em' } }, t.factionName), h('small', cnt(countAll(t.nodes)) + ' 处'), markOf([KEY, t.key], doc.get(t.path), true)));
       const walk = (nodes, trail) => {
         for (const n of nodes) {
           total++;
@@ -98,13 +103,16 @@ export function treeView(ctx) {
             continue;
           }
           rows.push(nodeRow(n, cur, n.depth + 1, ''));
-          if (n.children.length && expanded(n.path, n.depth)) walk(n.children, trail);
+          if (!expanded(n.path, n.depth)) continue;
+          walk(n.children, trail);
+          rows.push(...freshIn(n.path, n.node).map((s) => freshRow(s, cur, n.depth + 2)));
         }
       };
       walk(t.nodes, []);
+      if (!q) rows.push(...freshIn(t.path, doc.get(t.path)).map((s) => freshRow(s, cur, 1)));
     }
     put(count, h('span', '共 ' + cnt(trees.length) + ' 方 · ' + cnt(total) + ' 处'));
-    const paths = rows.map((r) => r.dataset.path), at = paths.indexOf(cur), named = (p) => { const n = p && doc.get(p); return n ? '「' + (n.factionName && parse(p).length === 2 ? n.factionName : nameOf(n)) + '」' : ''; };
+    const paths = rows.map((r) => r.dataset.path), at = paths.indexOf(cur), named = (p) => { const s = freshOf(p), n = s ? s.row.hunk.after : p && doc.get(p); return n ? '「' + (n.factionName && parse(p).length === 2 ? n.factionName : nameOf(n)) + '」' : ''; };
     near.prev = at > 0 ? paths[at - 1] : '';
     near.next = paths[at + 1] || '';
     spine.paint({ at: at + 1, of: rows.length, prev: near.prev && '上一处' + named(near.prev), next: near.next && '下一处' + named(near.next) });
@@ -116,13 +124,24 @@ export function treeView(ctx) {
     return valueName(doc.scenario, segs.concat('level'), raw) || raw;
   };
 
+  // 国师动到这一处几样；下辖收着的，连下辖一并算
+  function markOf(segs, node, open) {
+    if (!yi) return null;
+    const ck = childKeyOf(node), list = yi.under(segs);
+    return yi.count(open && ck ? list.filter((s) => s.segs[segs.length] !== ck) : list);
+  }
+  const freshRow = (s, cur, depth) => yi.fade(h('button.ws-tnode.xin' + (cur === s.id ? '.on' : ''), { type: 'button', '--d': depth, dataset: { path: s.id, fk: KEY + '#' + s.id }, onclick: () => select(s.id) },
+    h('u', '·'), h('span', nameOf(s.row.hunk.after)), h('small', levelOf(s.row.hunk.after, s.row.here.segs)), yi.count([s], () => '添')), s);
+
   function nodeRow(n, cur, depth, crumb) {
-    const kids = n.children.length;
+    const kids = n.children.length + freshIn(n.path, n.node).length, segs = parse(n.path), gone = yi && yi.at(segs);
     const open = expanded(n.path, n.depth);
     const arrow = kids ? h('u', { onclick: (e) => { e.stopPropagation(); toggle(n.path, n.depth); } }) : h('u', '·');
-    const level = levelOf(n.node, parse(n.path));
-    return h('button.ws-tnode' + (cur === n.path ? '.on' : ''), { type: 'button', '--d': depth, dataset: { path: n.path, fk: KEY + '#' + n.path, kids: kids && !crumb ? (open ? 'open' : 'shut') : '' }, onclick: () => select(n.path) },
-      crumb ? h('u', '·') : arrow, h('span', crumb || nameOf(n.node)), h('small', [level, kids ? cnt(kids) + ' 下辖' : ''].filter(Boolean).join(' · ')));
+    const level = levelOf(n.node, segs);
+    const row = h('button.ws-tnode' + (cur === n.path ? '.on' : ''), { type: 'button', '--d': depth, dataset: { path: n.path, fk: KEY + '#' + n.path, kids: kids && !crumb ? (open ? 'open' : 'shut') : '' }, onclick: () => select(n.path) },
+      crumb ? h('u', '·') : arrow, h('span', crumb || nameOf(n.node)), h('small', [level, n.children.length ? cnt(n.children.length) + ' 下辖' : ''].filter(Boolean).join(' · ')),
+      gone ? yi.count([gone], () => '删') : markOf(segs, n.node, open && !crumb));
+    return gone ? yi.strike(row, gone) : row;
   }
 
   function renderDetail() {
@@ -136,8 +155,15 @@ export function treeView(ctx) {
         ask ? h('button.ws-pb.shi', { type: 'button', title: ask.text, onclick: () => ctx.say(ask.text, { send: true, pin: ask.pin }) }, '请国师' + ask.label) : null)));
       return;
     }
+    const pending = freshOf(path);
+    if (pending) {
+      const over = kin.get(path).over, view = freshEntry(ctx, pending, { groupKey: 'adminDivision', facts: [nameOf(doc.get(over)) === '（无名）' ? String((doc.get(over) || {}).factionName || '') : nameOf(doc.get(over)), levelOf(pending.row.hunk.after, pending.row.here.segs)].filter(Boolean) });
+      detail.replaceChildren(view.head, view.body);
+      follow = view.follow;
+      return;
+    }
     const segs = parse(path);
-    const node = doc.get(segs);
+    const node = doc.get(segs), gone = yi && yi.at(segs);
     const isRoot = segs.length === 2;
     const ck = childKeyOf(node);
     const parentSegs = isRoot ? null : segs.slice(0, -1);
@@ -156,6 +182,7 @@ export function treeView(ctx) {
     const plain = !raw && isPlain(node);
     const view = plain ? Object.assign({}, node) : null;
     if (view && ck) delete view[ck];
+    if (gone) body.append(yi.line(gone));
     if (plain) body.append(...entityForm(ctx, segs, view, { groupKey: 'adminDivision', siblings }));
     else body.append(rawEditor(ctx, segs, node));
     const crumbs = [];
@@ -163,7 +190,7 @@ export function treeView(ctx) {
     const kids = ck ? node[ck].length : 0;
     const head = entryHead({ title,
       facts: [isRoot ? '这一方的疆土' : [String((doc.get(segs.slice(0, 2)) || {}).factionName || segs[1])].concat(crumbs).join(' › '), levelOf(node, segs), kids ? '下辖 ' + cnt(kids) + ' 处' : ''].filter(Boolean),
-      sections: plain ? sectionsOf('adminDivision', view) : [], onSection: (id) => follow.go(id),
+      sections: plain ? sectionsAt(ctx, segs, 'adminDivision', view) : [], onSection: (id) => follow.go(id),
       acts: [h('button.ws-pb', { type: 'button', title: '在这一处之下添一处', onclick: () => addChild(segs, node) }, '＋ 添下辖'),
         guoshiMenu(ctx, segs, { label: '行政区划 · ' + title }),
         menuButton('更多', [
@@ -172,6 +199,7 @@ export function treeView(ctx) {
           !isRoot && idx < siblings.length - 1 ? { label: '下移', hint: '同级里往后挪一位', onpick: () => shift(idx + 1) } : null,
           { label: raw ? '回到逐项编辑' : '看原文', hint: raw ? '' : '这一处的 JSON，可直接改', onpick: () => { if (raw) ui.raw.delete(path); else ui.raw.add(path); ui.rerender(); } },
           isRoot ? null : { label: '删去这一处', hint: '连同它的下辖；可撤销', danger: true, onpick: drop }].filter(Boolean), { title: '添同级、挪移、原文、删除' })] });
+    if (gone) yi.strike(head, gone);
     detail.replaceChildren(head, body);
     follow = followSections(head, body, ui.stay);
     ui.stay = null;
@@ -208,7 +236,7 @@ export function treeView(ctx) {
   renderDir();
   renderDetail();
   return { el, turn, spined: true, light() { renderDir(); const name = detail.querySelector('.ws-dname > h3 > span'); const p = current(adminTrees(doc.scenario)); if (name && p && parse(p).length > 2) name.textContent = nameOf(doc.get(p)); },
-    where: () => { const p = current(adminTrees(doc.scenario)); return { segs: p ? parse(p) : [KEY], list: [KEY], index: null }; } };
+    where: () => { const p = current(adminTrees(doc.scenario)); return { segs: p && !freshOf(p) ? parse(p) : [KEY], list: [KEY], index: null, fresh: freshOf(p) ? p : '' }; } };
 }
 
 function countAll(nodes) {

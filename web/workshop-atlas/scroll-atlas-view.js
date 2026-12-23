@@ -550,9 +550,9 @@
         const kind=TM.ScrollAtlasModel.terrainLabel(c.r.terrain);
         const physicalStyle=Object.hasOwn(physical,kind)?physical[kind]:null;
         it.relief=physicalStyle?.[1];
-        it.ink=selected?'#e5b080':mix(owned,softPaper,scene.level===2?.46:.13);
+        it.ink=selected?'#e5b080':mix(owned,softPaper,scene.level===2?.2:.13);
         it.fallback=selected?'#dfab82':mix(owned,softPaper,it.active?(scene.level===2?.69:.25):.79);
-        it.weighted=it.active?(scene.level===0?.68:scene.level===1?.58:.13):(scene.level===2?.05:.17);
+        it.weighted=it.active?(scene.level===0?.68:scene.level===1?.58:.38):(scene.level===2?.12:.17);
         if(c.owner==='unowned')it.weighted*=.38;
         if(scene.layer==='terrain'){
           const tone=physicalStyle?.[0]||'#bfb49a';

@@ -63,6 +63,21 @@ export function nounOf(path) {
   return t && t !== key ? t : '条目';
 }
 
+// 没写成的一笔 → [改的是哪儿, 为什么]。哪儿：内核记的是一串记号（field:路径、append:名录、atlas、saveMemory:名……）；
+// 为什么：内核那句话多半是说给模型听的，带着工具名、路径的不摆给人看
+export function missedOf(sc, f) {
+  const at = [...new Set((f.targets || []).map((t) => {
+    const [, kind, rest] = /^(\w*):?([^]*)$/.exec(String(t));
+    if (kind === 'field') return whereOf(sc, rest);
+    if (kind === 'append') return '新增' + nounOf(rest);
+    if (kind === 'atlas') return '舆图';
+    return (TOOL_CN[f.tool] || f.tool) + (kind === 'saveMemory' || kind === 'saveSkill' ? '「' + rest + '」' : '');
+  }))];
+  const why = String(f.reason || '');
+  return [at.slice(0, 3).join('、') + (at.length > 3 ? ' 等 ' + at.length + ' 处' : '') || TOOL_CN[f.tool] || f.tool,
+    /[\u4e00-\u9fff]/.test(why) && why !== '写入失败' && !/[a-z][A-Z]|\w\.\w/.test(why) ? why : ''];
+}
+
 // 舆图上几笔改了什么：引擎逐笔回的话，头一笔与笔数
 const mapSteps = (r, i) => { const done = r.changes || [], n = done.length || (Array.isArray(i.operations) ? i.operations.length : 0); return done.length ? '：' + shortVal(done[0], 40) + (n > 1 ? ' 等 ' + n + ' 笔' : '') : n ? ' ' + n + ' 笔' : ''; };
 const entName = (o) => (o && typeof o === 'object' ? String(o.name || o.title || o.label || o.displayName || o.id || '') : '');

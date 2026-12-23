@@ -4,6 +4,7 @@
 //   折子上点「看」：翻到舆图，先摆现在的图，再翻到落下后的；圈着的几处不变，归属跟着那一面走。
 //   图上勾去一处，折子跟着舍，落下后的那一面它就还归原主——与真落下去的一字不差；图上点一处，折子翻到那一条。
 //   落了笔圈就抹去；「图上看」比的是落笔前后；撤回了圈跟着收；改动账上点「看」圈的是账上那一笔。
+//   一笔都没写成的，短笺上说清改的是舆图、为什么没成。
 'use strict';
 const fs = require('fs');
 const os = require('os');
@@ -134,6 +135,16 @@ const J = (v) => JSON.stringify(v);
     const north = M.index(doc.scenario).cells.find((c) => c.id === id('乙州')).slice;
     await say({ kind: 'circuit', id: north.id, name: '朔方道' }, { kind: 'route', id: id('丁州'), to: id('戊州'), hasPostRoad: true });
     check(ringed() === set('甲州', '乙州') && J(view.scene.marks.lines.map(([a, b, on]) => [nameAt(a), nameAt(b), on])) === J([['丁州', '戊州', true]]), '省道更名圈那一道的两处，修驿道描那一段路：' + ringed() + ' ' + J(view.scene.marks.lines));
+
+    // ———— 图上一笔都没写成 ————
+    button(st.folio.acts, '放弃').click();
+    await until(() => !st.draft, '放弃');
+    const done = [{ name: 'finish', input: { status: 'completed', summary: '改好了。' } }];
+    model.play([[{ name: 'requestTools', input: { names: ['editAtlas'] } }], [{ name: 'editAtlas', input: { operations: [{ kind: 'cell', id: id('丁州'), terrain: 'forest' }] } }], done, done, done]);
+    st.dock.say('改地形', { send: true });
+    await until(() => all(st.log, (e) => e.has('left')).length && !st.run, '没做完的短笺');
+    const left = all(st.log, (e) => e.has('left')).pop().textContent;
+    check(left.includes('没写成：舆图') && left.includes('本卷没有地形「forest」') && left.includes('有 1 笔没写成') && !/atlas|新问题/.test(left), '没写成的说清是舆图、为什么；收尾被拦，赖的是它：' + left);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

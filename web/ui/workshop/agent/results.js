@@ -117,9 +117,10 @@ export function explainCard(e, chips) {
 // ---------- 没做完、没跑成 ----------
 // ways：[[话, 做什么, 主次, 悬停], …]
 const waysOf = (ways) => footOf(ways.filter(Boolean).map(([label, run, cls, title]) => btn(label, run, cls || '', title || null)));
+// remaining：没写成的几笔，[改的是哪儿, 为什么]
 export function leftCard({ title, note, detail, remaining }, ways) {
   return card('.left', title, note, detail ? h('div.ag-sum', prose(detail)) : null,
-    remaining.length ? h('ul', remaining.slice(0, 8).map((r) => h('li', r)), remaining.length > 8 ? h('li.more', '还有 ' + (remaining.length - 8) + ' 件') : null) : null, waysOf(ways));
+    remaining.length ? h('ul', remaining.slice(0, 8).map(([at, why]) => h('li', { title: why || null }, '没写成：' + at, why ? h('small', why) : null)), remaining.length > 8 ? h('li.more', '还有 ' + (remaining.length - 8) + ' 件') : null) : null, waysOf(ways));
 }
 // f：faults.js 的 faultOf
 export function faultCard(f, kept, ways) {

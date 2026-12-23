@@ -29,7 +29,7 @@ import { register, locate } from '../model/register.js';
 import { READ_ONLY, runFlags, answerOf, explanationOf } from './kinds.js';
 import { PERMS, permOf, nextPerm, worldKindOf, admit, withAttachments, composeOpts, ctxMeter } from './compose.js';
 import { format } from '../model/path.js';
-import { prose, whereOf, TOOL_CN } from './steps.js';
+import { prose, missedOf } from './steps.js';
 import { createTurn, spell } from './turn.js';
 import { createCharges, loadCharges, saveCharges } from './charges.js';
 import { askCard, remonCard, planCard, reviewCard, checkCard, answerCard, explainCard, leftCard, faultCard, webCard, userSlip } from './results.js';
@@ -1025,11 +1025,15 @@ export async function createDock(shellApi) {
   function renderIncomplete(t, res, o) {
     const status = (res.completion && res.completion.status) || 'blocked';
     const title = status === 'cancelled' ? '停下了，还没做完' : status === 'partial' ? '只做完了一部分' : '还没做完';
-    // 还有几件差事没办，单子上写着，这里不重说
-    const remaining = ((res.completion && res.completion.unresolved) || []).map((f) => '没写成：' + ((f.targets || []).map((x) => whereOf(st.draft, x)).join('、') || TOOL_CN[f.tool] || f.tool));
+    const lost = (res.completion && res.completion.unresolved) || [], todo = (res.completion && res.completion.pendingTodos) || [];
+    const work = st.draft ? layOut(st.base, st.draft, st.atlasLog) : null, some = !!work && work.entries.length > 0;
+    // 几次想收尾都被拦下：缘故有三样
+    const held = lost.length ? '有 ' + lost.length + ' 笔没写成，列在下面。让它接着补' + (some ? '，或只落已有的' : '，或换个说法') + '。'
+      : todo.length ? '单子上还有 ' + todo.length + ' 件没办完。让它接着办' + (some ? '，或只落已有的' : '') + '。'
+      : '这次的改动带来了新问题（列在折子下面）。让国师接着修，或去掉惹出问题的那几条，只落其余的。';
     const detail = ({
       tokenBudget: '这段对话装满了，已停下。做好的都在草稿里；可以另起话头，把剩下的拆开再做。',
-      finishBlocked: '国师几次想收尾都被拦下：这次的改动带来了新问题（列在折子下面）。让国师接着修，或去掉惹出问题的那几条，只落其余的。',
+      finishBlocked: '国师几次想收尾都被拦下：' + held,
       maxIterations: '这一回的轮数用完了，可以接着做。',
       aborted: '你让国师停下的。做好的都在草稿里，要的话可以只落其中几处。',
       noToolCalls: '国师只说了话，没有动手。让它接着做，或把要改的说得更具体些。',
@@ -1038,7 +1042,6 @@ export async function createDock(shellApi) {
     })[res.stopReason] || res.summary || '';
     // 光说话、没动手就停了的：它最后说的话要摆出来
     if (res.stopReason === 'noToolCalls' && t.spoken()) t.res.append(answerCard(t.spoken()));
-    const work = st.draft ? layOut(st.base, st.draft, st.atlasLog) : null, some = !!work && work.entries.length > 0;
     let armed = false;
     const restart = (e) => {
       if (st.run) return;
@@ -1048,7 +1051,9 @@ export async function createDock(shellApi) {
       keepCharges(list);
       runTurn({ kind: 'edit', request: fresh ? C.orderText(list) : o.kind === 'edit' ? o.request : st.request, title: live.length ? C.titleOf(live) : st.subject, shown: '（从现在的稿子重来）', charge: live.length > 0 });
     };
-    t.res.append(leftCard({ title, note: res.stopReason === 'aborted' ? '' : STOP_CN[res.stopReason] || '', detail, remaining }, [
+    // 还有几件差事没办，单子上写着，这里不重说
+    t.res.append(leftCard({ title, note: res.stopReason === 'aborted' || (res.stopReason === 'finishBlocked' && (lost.length || todo.length)) ? '' : STOP_CN[res.stopReason] || '', detail,
+      remaining: lost.map((f) => missedOf(st.draft, f)) }, [
       ['接着做', () => goOn(), '.solid'],
       ['重来', restart, '', '扔掉这份草稿，照现在的稿子从头做']]));
     if (res.clarification) hold(t, askCard(res.clarification, { send }));

@@ -118,7 +118,8 @@ export function skillList() {
 export const removeSkill = (name) => AA().skills.remove(name);
 
 // ---------- 跑 ----------
-export const makeDraft = (scenario) => AA().makeDraft(scenario);
+// 起一份草稿：与给它的那份稿子共页（没动过的几层用同一份，写到哪一层才誊哪一层），多大的卷都不用等
+export const makeDraft = (scenario) => AA().makeDraft(scenario, { shared: true });
 
 // opts 原样转交 runAuthoringLoop；运行时字段规格总是带上（国师据此懂「游戏要什么」）
 export function run(draft, request, opts = {}) {
@@ -181,11 +182,8 @@ export function newIssues(live, candidate) {
   return { ok: !fresh.length, fresh };
 }
 
-// 体检（不连模型）：在副本上跑全部检查
-export function preflight(scenario) {
-  const A = AA();
-  return A.preflight(A.makeDraft(scenario));
-}
+// 体检（不连模型）：在草稿上跑全部检查
+export const preflight = (scenario) => AA().preflight(makeDraft(scenario));
 
 // ---------- 改动账（库 tm-guoshi，与旧工坊共用：同一卷两边的记录都在；撤回各撤各的，这边按条目，见 agent/commit.js） ----------
 export const ledger = {

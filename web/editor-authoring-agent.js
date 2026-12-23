@@ -56,7 +56,7 @@
     if (!obj || !path || _hasUnsafePathSegment(path)) return fail('authoring-path-invalid', '无效或不安全的路径');
     var keys = String(path).replace(/\[(\d+)\]/g, '.$&').split('.');
     if (keys.some(function(k) { return !k || (/[\[\]]/.test(k) && !/^\[\d+\]$/.test(k)); })) return fail('authoring-path-invalid', '无效的路径语法');
-    var parent = obj, attach = null;
+    var parent = obj, attach = null, trail = [];
     for (var i = 0; i < keys.length; i++) {
       var k = keys[i], indexed = /^\[(\d+)\]$/.exec(k), readOnly = false;
       if (indexed) k = indexed[1];
@@ -80,7 +80,8 @@
         }
       }
       var exists = _hasOwn(parent, k), value = exists ? parent[k] : undefined;
-      if (i === keys.length - 1) return { parent: parent, key: k, exists: exists, value: value, attach: attach, readOnly: readOnly };
+      trail.push({ node: parent, key: k });
+      if (i === keys.length - 1) return { parent: parent, key: k, exists: exists, value: value, attach: attach, readOnly: readOnly, trail: trail };
       if (!exists || value == null) {
         if (!createParents || Array.isArray(parent)) return fail('authoring-path-not-found', '路径不存在');
         // 缺失对象链先在脱离草稿的分支上构造；后续索引/实体校验失败时不留下半截字段。
@@ -96,8 +97,66 @@
     return { ok: false, code: r.code || 'authoring-path-read-only', reason: r.reason || ('只读数组属性: ' + path) };
   }
   function _setResolvedPath(r, value) {
+    _ownPath(r);
     r.parent[r.key] = value;
     if (r.attach) r.attach.parent[r.attach.key] = r.attach.value;
+  }
+
+  // ═══ 共页稿本（剧本工坊的草稿用） ═══
+  // 一卷几百万到几千万字，九成是舆图的坐标。底本、草稿、回滚点、续办断点、写前写后的比对要是各抄一整份，每走一步都得停下来等它。
+  // 规矩：冻住的一层（Object.isFrozen）几份稿子共用，它底下的也都冻着，谁也不许就地改；要写，先把从根到那一处的几层各誊一份，别的照旧共用。
+  // 只有 makeDraft(source, { shared: true }) 起的草稿是共页的；别处的草稿没有冻住的层，下面几件碰上它们什么也不做，写法、抄法都与从前一样。
+  var _sharedDrafts = new WeakSet();
+  function _isShared(draft) { return !!draft && _sharedDrafts.has(draft); }
+  function _settle(v) {
+    if (v === null || typeof v !== 'object' || Object.isFrozen(v)) return v;
+    if (Array.isArray(v)) { for (var i = 0; i < v.length; i++) _settle(v[i]); }
+    else { for (var k in v) _settle(v[k]); }
+    return Object.freeze(v);
+  }
+  // 可写的一层：冻着的誊一份，没冻的就是它自己
+  function _ownLayer(v) { return !Object.isFrozen(v) ? v : (Array.isArray(v) ? v.slice() : Object.assign({}, v)); }
+  // 要写 r 那一处：路上冻着的几层各誊一份接回原处，r.parent（与 r.attach）指到誊出来的那几层
+  function _ownPath(r) {
+    for (var i = 1; i < r.trail.length; i++) {
+      var up = r.trail[i - 1], here = r.trail[i], own = _ownLayer(here.node);
+      if (own === here.node) continue;
+      if (r.attach && r.attach.parent === here.node) r.attach.parent = own;
+      up.node[up.key] = here.node = own;
+    }
+    r.parent = r.trail[r.trail.length - 1].node;
+  }
+  // 同上，路已经知道的：root 底下 keys 那一层，可写的
+  function _ownAt(root, keys) { return keys.reduce(function (o, k) { return (o[k] = _ownLayer(o[k])); }, root); }
+  // 整卷的一份底子，往后草稿再改，它不跟着变（共页的只抄根那一层）
+  function _forkDraft(draft) {
+    if (!_isShared(draft)) return _agentClone(draft);
+    Object.keys(draft).forEach(function (k) { _settle(draft[k]); });
+    return Object.assign({}, draft);
+  }
+  // 草稿里的一块，同样留个底子
+  function _keepPart(draft, v) { return _isShared(draft) ? _settle(v) : _agentClone(v); }
+  // 整卷的凭据：拿它问「还是当时那一份吗」（共页的认各区段是不是同一份，别的比全文）
+  function _draftSeal(draft) { return _isShared(draft) ? _forkDraft(draft) : JSON.stringify(draft); }
+  function _sealHolds(seal, draft) {
+    if (!_isShared(draft)) return seal === JSON.stringify(draft);
+    var keys = Object.keys(draft);
+    return !!seal && keys.length === Object.keys(seal).length && keys.every(function (k) { return _hasOwn(seal, k) && seal[k] === draft[k]; });
+  }
+  // 两份内容一样不一样；共用的那几层一见便知，不往里看
+  function _sameContent(a, b) {
+    if (a === b) return true;
+    if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return a !== a && b !== b;
+    var keys = Object.keys(a);
+    return keys.length === Object.keys(b).length && keys.every(function (k) { return _hasOwn(b, k) && _sameContent(a[k], b[k]); });
+  }
+  // 定了版的一层，一层一个号：同一个号就是同一份内容
+  var _pageNos = new WeakMap(), _pageSeq = 0;
+  function _pageNo(v) {
+    if (v === null || typeof v !== 'object') return _fpOf(v);
+    _settle(v);
+    if (!_pageNos.has(v)) _pageNos.set(v, 'page:' + (++_pageSeq).toString(36));
+    return _pageNos.get(v);
   }
 
   function _agentClone(x) {
@@ -114,10 +173,15 @@
   //  scope 沙箱
   // ═══════════════════════════════════════════════════════════════════
 
-  /** 深拷贝 scriptData（或传入对象）作为 draft。与 editor 持久化的 _cloneForPersistence 同法。 */
-  function makeDraft(source) {
+  /** 深拷贝 scriptData（或传入对象）作为 draft。与 editor 持久化的 _cloneForPersistence 同法。
+   *  opts.shared：起一份共页的草稿（见上「共页稿本」）——source 各区段就此定版（冻住），草稿与它共用，写到哪一层才誊哪一层。 */
+  function makeDraft(source, opts) {
     var src = source || global.scriptData || {};
-    return JSON.parse(JSON.stringify(src));
+    if (!opts || !opts.shared) return JSON.parse(JSON.stringify(src));
+    Object.keys(src).forEach(function (k) { _settle(src[k]); });
+    var draft = Object.assign({}, src);
+    _sharedDrafts.add(draft);
+    return draft;
   }
 
   // ═══════════════════════════════════════════════════════════════════
@@ -218,7 +282,7 @@
 
     var r = _resolvePath(draft, path, true);
     if (!r.parent || r.readOnly) return _pathWriteFailure(r, path);
-    var arr = Array.isArray(r.value) ? r.value : [];
+    var arr = Array.isArray(r.value) ? _ownLayer(r.value) : [];
     for (var _pi = 0; _pi < _vals.length; _pi++) arr.push(_vals[_pi]);
     if (arr !== r.value) _setResolvedPath(r, arr);
     return { ok: true, path: path, pushed: value, pushedCount: _vals.length, created: !!r.attach || !r.exists };
@@ -234,11 +298,13 @@
     var r = _resolvePath(draft, path);
     if (!r.parent || r.readOnly) return _pathWriteFailure(r, path);
     if (Array.isArray(r.parent) && typeof r.key === 'number') {
+      _ownPath(r);
       var removed = r.parent.splice(r.key, 1);
       return { ok: true, path: path, removed: removed[0] };
     }
     var old = r.parent[r.key];
     if (old === undefined) return { ok: false, reason: 'path not found: ' + path };
+    _ownPath(r);
     delete r.parent[r.key];
     return { ok: true, path: path, removed: old };
   }
@@ -373,20 +439,20 @@
     if (!from || !to) return { ok: false, reason: '需要 oldName 和 newName' };
     if (from === to) return { ok: false, reason: 'oldName 与 newName 相同' };
     var changed = 0, samplePaths = [];
+    // 回这一层改过以后的样子：冻着的、里头有改动的，是誊出来的那一份
     function walk(node, path) {
-      if (node == null || typeof node !== 'object') return;
-      if (Array.isArray(node)) {
-        for (var i = 0; i < node.length; i++) {
-          if (node[i] === from) { node[i] = to; changed++; if (samplePaths.length < 30) samplePaths.push(path + '[' + i + ']'); }
-          else walk(node[i], path + '[' + i + ']');
-        }
-        return;
+      var out = node, list = Array.isArray(node);
+      function step(k) {
+        var v = node[k];
+        if (v !== from && (v === null || typeof v !== 'object')) return;
+        var p = list ? path + '[' + k + ']' : path ? path + '.' + k : k, next = v === from ? to : walk(v, p);
+        if (v === from) { changed++; if (samplePaths.length < 30) samplePaths.push(p); }
+        if (next === v) return;
+        if (out === node) out = _ownLayer(node);
+        out[k] = next;
       }
-      Object.keys(node).forEach(function(k) {
-        var p = path ? path + '.' + k : k;
-        if (node[k] === from) { node[k] = to; changed++; if (samplePaths.length < 30) samplePaths.push(p); }
-        else walk(node[k], p);
-      });
+      if (list) { for (var i = 0; i < node.length; i++) step(i); } else Object.keys(node).forEach(step);
+      return out;
     }
     walk(draft, '');
     return { ok: changed > 0, oldName: from, newName: to, changed: changed, samplePaths: samplePaths, note: changed ? ('已把 ' + changed + ' 处精确等于「' + from + '」的值改为「' + to + '」（含引用联动）') : ('没找到精确等于「' + from + '」的值') };
@@ -2210,7 +2276,7 @@
     return -1;
   }
   function _mapSyncMirror(draft) {
-    try { if (draft && draft.map && typeof draft.map === 'object' && draft.mapData && typeof draft.mapData === 'object') draft.mapData = JSON.parse(JSON.stringify(draft.map)); } catch (e) {}
+    try { if (draft && draft.map && typeof draft.map === 'object' && draft.mapData && typeof draft.mapData === 'object') draft.mapData = _keepPart(draft, draft.map); } catch (e) {}
   }
 
   // 舆图引擎（剧本工坊新界面「舆图」章用的那一套，宿主页经 AuthoringExtensions.registerAtlas 登记）在场时，地图工具一律经它：
@@ -2613,6 +2679,8 @@
       return _hashStateJson(s);
     } catch (e) { return 'err'; }
   }
+  // 一块内容的记号：两回问到的一样，就是没人动过（共页的看是不是同一份，别的取指纹）
+  function _markOf(draft, v) { return _isShared(draft) ? _pageNo(v) : _fpOf(v); }
   function _hashStateJson(s) {
     // 仅作紧凑诊断/新鲜度指纹；changed 用下面的完整序列化值比较，不把哈希当相等证明。
     var a = 2166136261, b = 5381;
@@ -2621,14 +2689,14 @@
   }
   var _resumeEntries = new WeakMap(), _authoringRunSequence = 0;
   function _makeResume(kind, draft, state) {
-    var serial = JSON.stringify(draft), handle = { version: 1, kind: kind };
-    _resumeEntries.set(handle, { kind: kind, draft: draft, serial: serial, state: state, used: false });
+    var seal = _draftSeal(draft), handle = { version: 1, kind: kind };
+    _resumeEntries.set(handle, { kind: kind, draft: draft, seal: seal, state: state, used: false });
     return handle;
   }
   function _readResume(handle, kind, draft, consume) {
     if (!handle) return null;
     var entry = _resumeEntries.get(handle), matches = false;
-    try { matches = entry && !entry.used && entry.kind === kind && entry.draft === draft && entry.serial === JSON.stringify(draft); } catch (_) {}
+    try { matches = entry && !entry.used && entry.kind === kind && entry.draft === draft && _sealHolds(entry.seal, draft); } catch (_) {}
     if (!matches) { var err = new Error('恢复材料已过期、已使用或不属于当前草稿，未执行任何操作'); err.code = 'authoring-resume-mismatch'; throw err; }
     if (consume) entry.used = true;
     return entry.state;
@@ -2666,22 +2734,27 @@
     if (roots.indexOf('map') >= 0 || roots.indexOf('mapData') >= 0) { if (roots.indexOf('map') < 0) roots.push('map'); if (roots.indexOf('mapData') < 0) roots.push('mapData'); }
     return roots;
   }
-  function _toolStateJson(draft, name, input) {
+  // 一件写操作前后动到的几处：平常给全文；共页的草稿留住那几处各是哪一份就够（_sameState 照它比，_stateHash 给回执记号）
+  function _toolState(draft, name, input) {
     if (!_MUT_TOOLS[name]) return null;
     input = input || {};
     // 精确叶路径证据省去大人物集合的两次重复编码；写前外部修改守卫仍校验完整区段。
     if (['applyEdit','applyPush','copyField','multiEdit'].indexOf(name) >= 0) {
       var paths = name === 'multiEdit' ? (Array.isArray(input.edits) ? input.edits : []).map(function(e) { return e && e.path; }) : [name === 'copyField' ? input.to : input.path];
       if (paths.length && paths.every(function(p) { return p && _pathRoot(p) !== 'map' && _pathRoot(p) !== 'mapData'; })) {
+        if (_isShared(draft)) return paths.reduce(function (s, p) { s[p] = _settle(_resolvePath(draft, p).value); return s; }, {});
         return JSON.stringify(paths.map(function(p) { var r = _resolvePath(draft,p); return { path:p,exists:!!r.exists,value:r.value,code:r.code || null }; }));
       }
     }
     var roots = _mutRoots(name, input);
+    if (_isShared(draft)) return (roots || Object.keys(draft)).reduce(function (s, r) { if (r) s[r] = _settle(draft[r]); return s; }, {});
     if (!roots) return JSON.stringify(draft);
     var seen = {}, state = {};
     roots.forEach(function(r) { if (r && !seen[r]) { seen[r] = 1; state[r] = draft && draft[r]; } });
     return JSON.stringify(state);
   }
+  function _sameState(a, b) { return a === b || (typeof a === 'object' && typeof b === 'object' && _sameContent(a, b)); }
+  function _stateHash(s) { return s === null ? null : typeof s === 'string' ? _hashStateJson(s) : _hashStateJson(Object.keys(s).map(function (r) { return r + '=' + _pageNo(s[r]); }).join('|')); }
   function _runtimeFieldSources(draft, field) {
     if (field !== 'officeTree' && field !== 'government') return [];
     var sources=[];
@@ -2832,9 +2905,11 @@
     return added;
   }
 
-  function _createDraftCheckpoints(initial) {
-    var MAX_KEEP = 12;
-    var items = Array.isArray(initial) ? _agentClone(initial).slice(-MAX_KEEP) : [];
+  function _createDraftCheckpoints(initial, owner) {
+    var MAX_KEEP = 12, shared = _isShared(owner);
+    // 共页的几个回滚点：留着的内容都定了版，另抄一份时只抄账目
+    function copyItems(list) { return !shared ? _agentClone(list) : list.map(function (c) { return Object.assign({}, c, { tools: c.tools.slice(), rootKeys: c.rootKeys.slice(), roots: Object.assign({}, c.roots) }); }); }
+    var items = Array.isArray(initial) ? copyItems(initial).slice(-MAX_KEEP) : [];
     var seq = items.length;
     var active = null;
     // atlasMark：这一轮开始时记了几批舆图改动，回滚时一并退回
@@ -2843,13 +2918,13 @@
       if (!active || !draft || typeof draft !== 'object') return;
       if (active.tools.indexOf(toolName) < 0) active.tools.push(toolName);
       if (!roots || !roots.length) {
-        if (active.fullSnapshot == null) active.fullSnapshot = _agentClone(draft);
+        if (active.fullSnapshot == null) active.fullSnapshot = _forkDraft(draft);
         return;
       }
       for (var i = 0; i < roots.length; i++) {
         var r = roots[i];
         if (!r || Object.prototype.hasOwnProperty.call(active.roots, r)) continue;
-        active.roots[r] = Object.prototype.hasOwnProperty.call(draft, r) ? { existed: true, value: _agentClone(draft[r]) } : { existed: false };
+        active.roots[r] = Object.prototype.hasOwnProperty.call(draft, r) ? { existed: true, value: _keepPart(draft, draft[r]) } : { existed: false };
       }
     }
     function commitRound(mutated) {
@@ -2876,12 +2951,12 @@
         var cp = items[j];
         if (cp.undone) continue;
         if (cp.fullSnapshot != null) {
-          _replaceObjectContents(draft, _agentClone(cp.fullSnapshot));
+          _replaceObjectContents(draft, shared ? cp.fullSnapshot : _agentClone(cp.fullSnapshot));
         } else {
           var rk = Object.keys(cp.roots || {});
           for (var k = 0; k < rk.length; k++) {
             var key = rk[k], entry = cp.roots[key];
-            if (entry && entry.existed) draft[key] = _agentClone(entry.value);
+            if (entry && entry.existed) draft[key] = _keepPart(draft, entry.value);
             else delete draft[key];
           }
         }
@@ -2890,7 +2965,7 @@
       }
       return { ok: true, rolledBack: rolled, targetId: items[targetIdx].id, targetIteration: items[targetIdx].iteration, atlasMark: items[targetIdx].atlasMark || 0 };
     }
-    function exportState() { return _agentClone(items); }
+    function exportState() { return copyItems(items); }
     return { beginRound: beginRound, capture: capture, commitRound: commitRound, list: list, rollback: rollback, exportState: exportState };
   }
 
@@ -2993,7 +3068,7 @@
         return { ok: true, from: input.from, to: input.to, copied: _cfimg ? ('图像·约' + Math.round(_cfsz * 3 / 4 / 1024) + 'KB') : ('值·' + _cfsz + '字符') };
       }
       case 'bulkUpdate': {   // 刀②(2026-07-10 智能升级C)：按条件批量改·逐条复用 applyEdit 享权限/指纹/落账
-        var _buDraft = _agentClone(draft);
+        var _buDraft = _forkDraft(draft);
         var _buArr = _resolvePath(_buDraft, input.collection).value;
         if (!Array.isArray(_buArr)) return { ok: false, reason: '集合不存在或非数组: ' + input.collection };
         if (!input.where || typeof input.where !== 'object') return { ok: false, reason: '需要 where 筛选条件(全集也须显式给空对象·防误伤)' };
@@ -3040,10 +3115,10 @@
                   var rep = g.result && g.result.quickTest;
                   if (!rep) return resolve({ ok: false, reason: '尚无快测报告——请玩家在「正式沙盒测试」工作台点「快测·一键体检」(会真实消耗数轮 AI 调用·默认连跑 3 回合)·跑完再来读。' });
                   var k=global.TM && global.TM.AgentKernel;
-                  var capturedDraft=JSON.stringify(draft);
+                  var capturedDraft=_draftSeal(draft);
                   var fingerprint=k && k.fingerprintScenario ? k.fingerprintScenario(draft) : Promise.resolve(null);
                   fingerprint.catch(function(){return null;}).then(function(fp){
-                    var source=rep.sourceFingerprint, matches=!!(fp && source && fp.algorithm===source.algorithm && fp.hash===source.hash && fp.bytes===source.bytes && capturedDraft===JSON.stringify(draft));
+                    var source=rep.sourceFingerprint, matches=!!(fp && source && fp.algorithm===source.algorithm && fp.hash===source.hash && fp.bytes===source.bytes && _sealHolds(capturedDraft,draft));
                     resolve({ok:true,report:rep,matchesCurrentDraft:matches,ageHint:'报告生成于 '+(rep.createdAt || '?')+(matches?'·来源与当前草稿一致':'·来源不匹配或未绑定，仅作历史参考，不能证明当前草稿已通过快测')});
                   });
                 };
@@ -3160,7 +3235,7 @@
         var _idx = _mapFindRegionIndex(_mp.regions, input.region);
         if (_idx < 0) return { ok: false, reason: '没找到地块「' + (input.region || '') + '」（用 mapOverview 看可用地块名）' };
         var _fac = _mapResolveFaction(draft, input.owner);
-        var _region = _mp.regions[_idx];
+        var _region = _ownAt(draft, ['map', 'regions', _idx]);
         var _before = _region.ownerKey || _region.currentOwnerKey || '';
         _region.ownerKey = _fac.key;
         _region.currentOwnerKey = _fac.key;
@@ -3180,7 +3255,7 @@
         if (!_to) return { ok: false, reason: '需要 newName（新地块名）' };
         var _ridx = _mapFindRegionIndex(_mpr.regions, input.region);
         if (_ridx < 0) return { ok: false, reason: '没找到地块「' + (input.region || '') + '」（用 mapOverview 看可用地块名）' };
-        var _rg2 = _mpr.regions[_ridx];
+        var _rg2 = _ownAt(draft, ['map', 'regions', _ridx]);
         var _oldNm = _rg2.name || '';
         _rg2.name = _to;
         var _abSynced = false;
@@ -3232,7 +3307,7 @@
       case 'bulkAdd': {
         var items = Array.isArray(input.items) ? input.items : [];
         if (!input.collection || !items.length) return { ok: false, reason: '需要 collection 和非空 items[]' };
-        var _baDraft = _agentClone(draft);
+        var _baDraft = _forkDraft(draft);
         var added = 0, addErrs = [];
         items.forEach(function(it, i) {
           var r = applyPush(_baDraft, input.collection, it);
@@ -3245,7 +3320,7 @@
       case 'multiEdit': {
         var edits = Array.isArray(input.edits) ? input.edits : [];
         if (!edits.length) return { ok: false, reason: '需要非空 edits[]（每项 {path,value}）' };
-        var _meDraft = _agentClone(draft);
+        var _meDraft = _forkDraft(draft);
         var done = 0, fails = [];
         edits.forEach(function(e, i) {
           if (!e || !e.path) { fails.push('#' + i + ': 缺 path'); return; }
@@ -4069,7 +4144,7 @@
       ? global.TM.AgentKernel.createRun({ meta: { surface: 'authoring', mode: planOnly ? 'plan' : (reviewOnly ? 'review' : (qaOnly ? 'qa' : (explainOnly ? 'explain' : 'edit'))) }, budget: { maxCalls: maxIterations + 4, maxTokens: maxTokens, reserveCalls: 1 } })
       : null;
     var _localCtrl = !_kernelRun && typeof global.AbortController === 'function' ? new global.AbortController() : null;
-    var _draftCheckpoints = _createDraftCheckpoints(resume && resume.checkpoints);
+    var _draftCheckpoints = _createDraftCheckpoints(resume && resume.checkpoints, draft);
     var _diagnosticsCount = 0;
     var control = {
       aborted: false, steers: [], sideEffects: resume ? _agentClone(resume.sideEffects) : [], toolReceipts: resume ? _agentClone(resume.toolReceipts) : [],
@@ -4148,10 +4223,10 @@
     var _todoLastRound = 0, _todoRemindedAt = 0;
     // 刀G4 · 外部修改防护:起跑对全部顶层区段留指纹·agent 读/写都刷新·写前对照揪外部改动
     var _extSnap = {};
-    try { Object.keys(draft || {}).forEach(function (rk) { _extSnap[rk] = _fpOf(draft[rk]); }); } catch (eSn) {}
+    try { Object.keys(draft || {}).forEach(function (rk) { _extSnap[rk] = _markOf(draft, draft[rk]); }); } catch (eSn) {}
     function _refreshSnap(roots) {
-      if (!roots) { try { Object.keys(draft || {}).forEach(function (rk2) { _extSnap[rk2] = _fpOf(draft[rk2]); }); } catch (eR) {} return; }
-      roots.forEach(function (r0) { if (r0) { try { _extSnap[r0] = _fpOf(draft[r0]); } catch (eR2) {} } });
+      if (!roots) { try { Object.keys(draft || {}).forEach(function (rk2) { _extSnap[rk2] = _markOf(draft, draft[rk2]); }); } catch (eR) {} return; }
+      roots.forEach(function (r0) { if (r0) { try { _extSnap[r0] = _markOf(draft, draft[r0]); } catch (eR2) {} } });
     }
     // 刀G8(CC autocompact 对照) · 宏压缩:微压缩不够(预算高水位)或上下文超窗时·让模型把旧对话写成
     //   七段结构化前情摘要·替换旧对话(保留近尾原文)·续跑对话(priorConversation 无限增长)与小窗口模型最受益。
@@ -4322,8 +4397,8 @@
                 var added=enableTools(names); if(added.length)roundProgress=true;
                 return {ok:true,enabled:added,note:'下一轮按需使用；原范围/危险操作/只读边界不变'};
               }
-              c._stateJsonBefore = _toolStateJson(draft, c.name, c.input);
-              c._stateBefore = c._stateJsonBefore == null ? null : _hashStateJson(c._stateJsonBefore);
+              c._stateAt = _toolState(draft, c.name, c.input);
+              c._stateBefore = _stateHash(c._stateAt);
               if (c.name === 'finish') {
                 var requestedOutcome = c.input && c.input.status || 'completed';
                 if (requestedOutcome === 'partial' || requestedOutcome === 'blocked') {
@@ -4383,7 +4458,7 @@
                 var _rk = c.name + '|' + (function () { try { return JSON.stringify(c.input || {}); } catch (eRk) { return String(c.input); } })();
                 var _prevRead = _seenReads[_rk];
                 var readValueKey = null;
-                if (c.name==='getField') readValueKey=_fpOf(_resolvePath(draft,c.input.path).value);
+                if (c.name==='getField') readValueKey=_markOf(draft,_resolvePath(draft,c.input.path).value);
                 if (_prevRead && _prevRead.writes === _writeCount && (c.name!=='getField' || _prevRead.valueKey===readValueKey)) {
                   return { ok: true, unchanged: true, seenAtIteration: _prevRead.iter, reason: '\u7ed3\u679c\u4e0e\u7b2c ' + _prevRead.iter + ' \u8f6e\u5b8c\u5168\u76f8\u540c(\u671f\u95f4\u65e0\u4efb\u4f55\u5199\u5165)\u00b7\u8bf7\u76f4\u63a5\u5f15\u7528\u5148\u524d\u7ed3\u679c\u00b7\u52ff\u91cd\u590d\u67e5\u8be2' };
                 }
@@ -4396,7 +4471,7 @@
                 if (_mr) {
                   for (var _mi = 0; _mi < _mr.length; _mi++) {
                     var _r0 = _mr[_mi];
-                    if (_r0 && _extSnap[_r0] !== undefined && _extSnap[_r0] !== _fpOf(draft[_r0])) {
+                    if (_r0 && _extSnap[_r0] !== undefined && _extSnap[_r0] !== _markOf(draft, draft[_r0])) {
                       return { ok: false, errorCode: 'external-modified', reason: '\u533a\u6bb5\u300c' + _r0 + '\u300d\u5728\u4f60\u4e0a\u6b21\u67e5\u770b\u540e\u88ab\u5916\u90e8\u4fee\u6539(\u5f88\u53ef\u80fd\u662f\u7528\u6237\u6b63\u5728\u7f16\u8f91\u5668\u91cc\u6539\u52a8)\u3002\u672c\u6b21\u5199\u5165\u5df2\u4e2d\u6b62\u2014\u2014\u8bf7\u5148 getFields \u91cd\u65b0\u8bfb\u53d6\u8be5\u533a\u6bb5\u6700\u65b0\u503c\u00b7\u5728\u65b0\u503c\u57fa\u7840\u4e0a\u518d\u6539\u00b7\u52ff\u8986\u76d6\u7528\u6237\u6539\u52a8\u3002' };
                     }
                   }
@@ -4416,15 +4491,15 @@
               result = result || { ok: false, reason: '工具未返回结果' };
               if (result.ok !== false && c.name === 'applyEdit') {
                 var readBack = _resolvePath(draft, c.input.path);
-                if (!readBack || JSON.stringify(readBack.value) !== JSON.stringify(result.new)) result = { ok: false, errorCode: 'write-readback-mismatch', reason: '写后回读与实际规范化目标值不一致，未确认写入成功' };
+                if (!readBack || (readBack.value !== result.new && JSON.stringify(readBack.value) !== JSON.stringify(result.new))) result = { ok: false, errorCode: 'write-readback-mismatch', reason: '写后回读与实际规范化目标值不一致，未确认写入成功' };
               }
               result = _attachWriteVerify(draft, c.name, c.input, result);   // 工具B · 写后回读：回挂变更后当前值
-              var _stateJsonAfter = _toolStateJson(draft, c.name, c.input);
-              var _stateAfter = _stateJsonAfter == null ? null : _hashStateJson(_stateJsonAfter);
+              var _stateNow = _toolState(draft, c.name, c.input), _unmoved = _sameState(c._stateAt, _stateNow);
+              var _stateAfter = _unmoved ? c._stateBefore : _stateHash(_stateNow);
               var _ok = result.ok !== false;
               var _spec = AUTHORING_TOOL_REGISTRY && AUTHORING_TOOL_REGISTRY.get ? AUTHORING_TOOL_REGISTRY.get(c.name) : null;
               if (!_spec) _spec = { name: c.name, effect: _MUT_TOOLS[c.name] ? 'draft-write' : (_READ_TOOLS[c.name] ? 'read' : 'control'), risk: 'low', version: '1' };
-              var _changed = _MUT_TOOLS[c.name] ? (_ok && c._stateJsonBefore !== _stateJsonAfter) : (_ok && result.staged === true);
+              var _changed = _MUT_TOOLS[c.name] ? (_ok && !_unmoved) : (_ok && result.staged === true);
               var _newDiags = [];
               if (_postDiagOn && _ok && _changed && _diagGroups.length) {
                 _newDiags = _diffPostEditDiagnostics(draft, _diagGroups, _diagBefore);
@@ -4448,7 +4523,7 @@
               if (!_receipt.id) _receipt.id = control.effectPrefix + ':receipt:' + control.toolReceipts.length;
               if (_receipt.durationMs == null) _receipt.durationMs = _durMs;
               control.toolReceipts.push(_receipt);
-              delete c._stateJsonBefore; // 完整比较值只活于这一次调用，不进入对话/回执/日志。
+              delete c._stateAt; // 完整比较值只活于这一次调用，不进入对话/回执/日志。
               if (_editingMode && (_MUT_TOOLS[c.name] || _spec.effect === 'memory-write' || _spec.effect === 'project-stage') && !result.aborted) {
                 var targets = result.errorCode === 'atlas-owned-field' ? ['atlas'] : _writeTargets(c.name, c.input);   // 直写被引擎挡下的，改由引擎写成了也算补上
                 if (_ok && _verified) {

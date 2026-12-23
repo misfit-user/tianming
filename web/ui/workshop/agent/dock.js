@@ -15,6 +15,7 @@ import { h, replaceChildren as put } from '../../core/dom.js';
 import { tiao } from '../../kit/index.js';
 import * as agent from '../../adapter/workshop-agent.js';
 import { relocate } from '../model/align.js';
+import { snapshot } from '../model/settle.js';
 import { doubtsOf } from '../model/folio.js';
 import { layOut, labelOf, spotsOf, touchedBy, signOf } from './mapwork.js';
 import { createSheet, verdictView, fixBrief } from './sheet.js';
@@ -674,7 +675,7 @@ export async function createDock(shellApi) {
       if (st.folio && st.draft) supersede(st.folio, reuse ? '这份折子没落笔，国师接着在它上面改' : '这份折子没落笔，作废了：这一轮从现在的稿子起手', reuse);
       if (st.pendingPlan) dropPlan(planOnly ? '计划改过了，见下一份' : '计划没批，作罢');
       if (!continuing) { st.conversation = null; st.recovery = null; st.told = new Set(); st.ctx = null; st.ctxParts = null; paintMeter(); }
-      if (!reuse) await startDraft();
+      if (!reuse) startDraft();
     }
     if (o.kind !== 'continue' && o.kind !== 'resume') st.autoCont = 0;
     if (o.kind === 'edit' || o.kind === 'plan') { st.request = o.request; st.subject = o.title || ''; }
@@ -788,10 +789,9 @@ export async function createDock(shellApi) {
   }
 
   // ---------- 草稿 ----------
-  async function startDraft() {
-    setStatus('取一份草稿……', 'busy');
-    await frame();
-    st.base = agent.makeDraft(st.doc.scenario);
+  // 底本是稿子此刻的样子，草稿与它共页（model/settle.js）：国师写到哪一层才誊哪一层，多大的卷都是当场就有
+  function startDraft() {
+    st.base = st.doc.snapshot();
     st.draft = agent.makeDraft(st.base);
     st.baseIssues = null;
     st.lease = st.doc.lease();
@@ -845,7 +845,7 @@ export async function createDock(shellApi) {
 
   function renderFinished(t, res) {
     summaryBlock(t, res);
-    const work = layOut(st.base, st.draft, st.atlasLog), n = spotsOf(work);
+    const work = layOut(st.base, snapshot(st.draft), st.atlasLog), n = spotsOf(work);
     if (!n) {
       t.res.append(h('p.ag-dim', res.completion && res.completion.status === 'unchanged' ? '看过了，稿子不用动。' : '这一轮没改稿子。'));
       if (st.fx.length) {
@@ -1007,7 +1007,7 @@ export async function createDock(shellApi) {
     }
     const { next, accepted, fix } = plan, work = st.work;
     const label = '国师：' + clip(st.subject || st.request || '改动', 24);
-    const before = Object.assign({}, doc.scenario);   // 整键换掉之前的那一份：记账要拿它比
+    const before = doc.snapshot();   // 落笔之前的那一份：记账要拿它比
     // 主案上正看着国师要添的一条：落下去，还看着它
     const now = (api.focus && api.focus()) || {}, held = now.fresh ? accepted.find((d) => '+' + work.entries.indexOf(d) === now.fresh) : null;
     let entry;
@@ -1117,7 +1117,7 @@ export async function createDock(shellApi) {
     const status = (res.completion && res.completion.status) || 'blocked';
     const title = status === 'cancelled' ? '停下了，还没做完' : status === 'partial' ? '只做完了一部分' : '还没做完';
     const lost = (res.completion && res.completion.unresolved) || [], todo = (res.completion && res.completion.pendingTodos) || [];
-    const work = st.draft ? layOut(st.base, st.draft, st.atlasLog) : null, some = !!work && work.entries.length > 0;
+    const work = st.draft ? layOut(st.base, snapshot(st.draft), st.atlasLog) : null, some = !!work && work.entries.length > 0;
     // 几次想收尾都被拦下：缘故有三样
     const held = lost.length ? '有 ' + lost.length + ' 笔没写成，列在下面。让它接着补' + (some ? '，或只落已有的' : '，或换个说法') + '。'
       : todo.length ? '单子上还有 ' + todo.length + ' 件没办完。让它接着办' + (some ? '，或只落已有的' : '') + '。'

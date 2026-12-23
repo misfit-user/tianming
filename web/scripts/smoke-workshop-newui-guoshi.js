@@ -48,6 +48,7 @@ const BASE = {
     const { layOut } = await load('ui/workshop/agent/mapwork.js');
 
     // ———— 一轮国师：脚本化的模型改两处，再收尾 ————
+    const whole = J(BASE), { applyEdit, applyPush } = globalThis.TM.AuthoringAgent;
     const base = agent.makeDraft(BASE);
     const draft = agent.makeDraft(base);
     const script = [
@@ -64,7 +65,7 @@ const BASE = {
     });
     check(steps.includes('applyEdit') && steps.includes('applyPush'), '两步写都经内核执行：' + J(steps));
     check(draft.characters[0].title === '丞相' && draft.characters.length === 3, '草稿上改了官职、添了一人');
-    check(J(base) === J(agent.makeDraft(BASE)), '开工时的稿没被草稿带着改');
+    check(J(base) === whole && J(BASE) === whole, '开工时的稿没被草稿带着改');
     check(res && typeof res.stopReason === 'string', '国师交回了结果：' + (res && res.stopReason));
 
     const work = layOut(base, draft), diffs = work.entries;
@@ -94,8 +95,8 @@ const BASE = {
 
     // ———— 重名：折子的结论与落笔的拦截同一口径 ————
     const dupDraft = agent.makeDraft(BASE);
-    dupDraft.characters[1].title = '郎中';
-    dupDraft.characters.push(person('c4', '甲', '主簿'));
+    applyEdit(dupDraft, 'characters.1.title', '郎中');
+    applyPush(dupDraft, 'characters', person('c4', '甲', '主簿'));
     const dupWork = layOut(BASE, dupDraft);
     const v = verdictOf(BASE, dupDraft, agent.issuesOf(BASE));
     check(!v.clean && v.blocking.some((x) => /重名/.test(x)), '国师没交校验报告，折子照样报出会拦住落笔的重名：' + J(v.blocking));
@@ -104,12 +105,12 @@ const BASE = {
     const partial = planCommit(clone(BASE), dupWork, (d) => !d.path.startsWith('characters.2'));
     check(partial.ok && partial.next.characters[1].title === '郎中' && partial.next.characters.length === 2, '去掉重名那条，其余照落');
     const cleanDraft = agent.makeDraft(BASE);
-    cleanDraft.characters[1].title = '郎中';
+    applyEdit(cleanDraft, 'characters.1.title', '郎中');
     check(verdictOf(BASE, cleanDraft, agent.issuesOf(BASE)).clean, '只改官职：折子说没带来新问题');
 
     // ———— 整形：人物列里混进 JSON 字串 ————
     const strDraft = agent.makeDraft(BASE);
-    strDraft.characters.push(J(person('c5', '丁', '主簿')));
+    strDraft.characters = strDraft.characters.concat(J(person('c5', '丁', '主簿')));
     const coerced = planCommit(clone(BASE), layOut(BASE, strDraft), () => true);
     check(coerced.ok && coerced.fix.fixed === 1 && coerced.keys.includes('characters'), '字串条目解析回来，人物整键换进工作本：' + J(coerced.ok ? coerced.fix : coerced));
     check(coerced.next.characters[2] && coerced.next.characters[2].name === '丁' && typeof coerced.next.characters[2] === 'object', '解析出的是条目对象');

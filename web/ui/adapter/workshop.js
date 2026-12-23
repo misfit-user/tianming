@@ -240,7 +240,10 @@ export async function openLegacy(id) {
 export function parseImport(text) {
   let v;
   try { v = JSON.parse(String(text).replace(/^\uFEFF/, '')); }
-  catch (err) { throw new Error('不是合法的 JSON：' + err.message); }
+  catch (err) {
+    const at = /line (\d+) column (\d+)/.exec(err.message);
+    throw new Error(at ? '不是合法的 JSON，第 ' + at[1] + ' 行第 ' + at[2] + ' 字附近写错了' : /end of JSON/.test(err.message) ? '文件不全，末尾断了' : '不是合法的 JSON');
+  }
   if (v && typeof v === 'object' && !Array.isArray(v) && v.scenario && typeof v.scenario === 'object' && !Array.isArray(v.scenario) && !v.characters) v = v.scenario;
   if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error('剧本文件应当是一个对象');
   return v;

@@ -6,7 +6,7 @@
 // ctx：{ doc, ui, notice, navigate(去哪一页), say(text, { pin })（交国师席，可空）, explain()（请国师讲解，可空）, idea(line)（立意起稿）, play()（试玩，可空）, confirm }
 import { h, replaceChildren as put } from '../../core/dom.js';
 import { juan, zhou } from '../../kit/index.js';
-import { essentials, startDate, entryFacts, roleKindLabel, protagonistPlan, currentIndex, findPeople, rulersOf, factionOf, hasLeader, workList, PLAYER_ROLES } from '../model/glance.js';
+import { essentials, entryFacts, roleKindLabel, protagonistPlan, currentIndex, findPeople, rulersOf, factionOf, hasLeader, workList, PLAYER_ROLES } from '../model/glance.js';
 import { CHAPTERS, GLANCE, chapterById, chapterFill, newEntity, entityTitle, labelAt, placeOf, topTitle } from '../model/catalog.js';
 import { readIssues } from '../model/checkup.js';
 import { ABILITIES } from '../model/digest.js';
@@ -16,7 +16,7 @@ import * as agent from '../../adapter/workshop-agent.js';
 import { yin } from '../agent/seals.js';
 import { rosterOf, searchRoster } from '../model/links.js';
 import { badge, colorOf } from './face.js';
-import { splitName } from './cover.js';
+import { coverFace, splitName } from './cover.js';
 import { upright } from './upright.js';
 import { slip } from './slip.js';
 import { roster } from './roster.js';
@@ -66,16 +66,8 @@ const act = (label, onclick, title = null, cls = '') => h('button' + cls, { type
 // ---------- 内封 ----------
 // 横额记开局年月，当中题名（「甲·乙」乙写小些接在底下），右边年号、左边副题。整张是一枚钮：点它去改卷面
 function coverLeaf(ctx, sc) {
-  const [title, sub] = splitName(sc.name);
-  const [main, ...rest] = title.split('·').map((x) => x.trim()).filter(Boolean), tail = rest.join('·');
-  const d = startDate(sc), era = text(sc.era), dynasty = text(sc.dynasty);
-  const long = [...(main || '未命名')].length + [...tail].length * .45 + (tail ? .4 : 0);   // 题有几个字长：字号照它放缩，太长的分两行
-  return h('button.ws-g-cover', { type: 'button', title: '改卷面：剧本名、朝代、年号、难度……都在卷首的「要目」一页', '--n': String(long > 10 ? long / 2 : long), '--m': String([...sub].length || 1),
-    onclick: () => ctx.navigate({ chapter: 'scenarioOpening', key: 'name' }) },
-  h('span.top' + (d.ok ? '' : '.none'), d.ok ? d.text + '开局' : '还没定开局的年月'),
-  h('span.sub', h('span', upright(sub))),
-  h('span.name', h('b', upright(main || '未命名')), tail ? h('small', upright(tail)) : null),
-  h('span.era', h('span', upright(era.includes(dynasty) ? era : [dynasty, era].filter(Boolean).join('·'))), Number.isFinite(d.perTurn) ? h('small', upright('每回合 ' + d.perTurn + ' 日')) : null));
+  const [size, words] = coverFace(sc);
+  return h('button.ws-g-cover', { type: 'button', title: '改卷面：剧本名、朝代、年号、难度……都在卷首的「要目」一页', ...size, onclick: () => ctx.navigate({ chapter: 'scenarioOpening', key: 'name' }) }, words);
 }
 
 // ---------- 这一卷的大数 ----------

@@ -59,15 +59,15 @@ export const eraLabel = (era) => (era && !era.bad ? era.name + cnOrdinal(era.n) 
 // ---------- 立意 ----------
 // 要国师铺开的几样：label 给人看，ask 是交代给国师的那一句，keys 是各样写在哪个字段（归在交代末一行给国师对照，正文不夹英文）
 export const IDEA_TASKS = Object.freeze([
-  { id: 'prose', label: '卷首文字', note: '背景、总述、开场白',
+  { id: 'prose', label: '卷首文字', note: '背景与开场白',
     ask: '卷首文字：照设想写背景、总述与开场白（开局时玩家头一眼读到的那段，三五百字）。', keys: '背景 background、总述 overview、开场白 opening' },
-  { id: 'factions', label: '各方势力', note: '补足各方，写明彼此关系',
+  { id: 'factions', label: '各方势力', note: '所图与关系',
     ask: '各方势力：补足这一局该有的各方（已有的不改名），每方写首领、简介与所图，并写明各方之间的关系。', keys: '首领 leader、各方关系 factionRelations' },
-  { id: 'people', label: '人物', note: '主角身边的要人、各方首领',
+  { id: 'people', label: '人物', note: '首领与要人',
     ask: '人物：主角身边的要人与各方首领，十来位；每人写所属势力、官职、性格与小传，是首领的也写进那一方。', keys: '所属势力 faction 与 factionId 一并写' },
-  { id: 'offices', label: '官制', note: '主角一方的官职与任职者',
+  { id: 'offices', label: '官制', note: '官职与任职者',
     ask: '官制：主角一方的官制，任职者从名录里的人物挑。', keys: '官制 officeTree' },
-  { id: 'events', label: '开局事件', note: '开局就悬着的几件事',
+  { id: 'events', label: '开局事件', note: '悬着的几件事',
     ask: '开局事件：开局就悬着、玩家头几回合要应对的三五件事。', keys: '事件 events' }
 ]);
 const TASK_IDS = new Set(IDEA_TASKS.map((t) => t.id));

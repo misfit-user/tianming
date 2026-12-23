@@ -60,7 +60,7 @@ function answer(input) {
 
     // ---- 一句话 → 国师填卷面 ----
     let shell = open();
-    const line = await until(() => shell.el.find((e) => e.has('ws-ask-in')), '开卷页');
+    const line = await until(() => shell.el.find((e) => e.tagName === 'TEXTAREA' && e.dataset.fk === 'launch-line'), '开卷页');
     line.value = '孤城被围，我是守将。';
     line.fire('input');
     cover = { fictional: false, dynasty: '甲朝', year: 757, month: 13, day: 5, era: '某德二载', hero: '守将甲', heroTitle: '中丞', heroRole: 'general', faction: '甲朝', leads: false, leader: '乙', rivals: ['丙部', '丁部', '甲朝'], title: '孤城·某德二载', pitch: '粮尽援绝，城中数万人。' };
@@ -72,14 +72,16 @@ function answer(input) {
     check(val('dynasty') === '甲朝' && val('year') === '757' && val('era') === '某德二载' && val('heroName') === '守将甲' && val('leader') === '乙' && val('rivals') === '丙部、丁部', '各格填上了，年号写「载」的照写「载」');
     check(val('month') === '' && val('day') === '5', '越了界的月份丢开，别的不受牵连');
     const boxOf = (n) => by(dlg, n).parentNode;
-    check(boxOf('heroName').has('by') && !boxOf('month').has('by'), '国师填的点朱，没填的不点');
+    check(boxOf('heroName').has('by') && !boxOf('month').has('by'), '国师填的写朱字，没填的不算他的');
 
     // ---- 动过手的不改 ----
     by(dlg, 'heroTitle').value = '河南节度';
     by(dlg, 'heroTitle').fire('input');
-    check(!boxOf('heroTitle').has('by'), '自己改过，朱点去掉');
+    check(!boxOf('heroTitle').has('by'), '自己改过，换成墨字');
     cover = Object.assign({}, cover, { heroTitle: '太守', leader: '戊', rivals: ['己部'] });
-    button(dlg, '重拟').click();
+    const seal = dlg.find((e) => e.has('ws-cheng'));
+    check(seal.attrs.get('aria-label').startsWith('照这句再拟一回'), '拟过一回，「呈」再按就是重拟');
+    seal.click();
     await until(() => told().has('busy'), '再拟');
     await until(() => told().has('ok'), '再拟好');
     check(val('heroTitle') === '河南节度' && val('leader') === '戊' && val('rivals') === '己部', '再拟一回：动过手的不改，别的换新');

@@ -53,8 +53,10 @@ const J = (v) => JSON.stringify(v);
     document.body.append(shell.el);
     await until(() => session.agent && session.agent.dock, '国师席');
     const st = session.agent, page = (fn) => shell.el.find(fn), by = (cls) => page((e) => e.has(cls));
-    const say = async (...operations) => {
-      model.play([[{ name: 'requestTools', input: { names: ['editAtlas'] } }], [{ name: 'editAtlas', input: { operations } }], [{ name: 'finish', input: { status: 'completed', summary: '改好了。' } }]]);
+    // 国师改几笔：写着 path 的改稿面，写着 kind 的改舆图
+    const say = async (...all) => {
+      const edits = all.filter((x) => x.path).map((input) => ({ name: 'applyEdit', input })), operations = all.filter((x) => x.kind);
+      model.play([[{ name: 'requestTools', input: { names: ['editAtlas'] } }], [...edits, { name: 'editAtlas', input: { operations } }], [{ name: 'finish', input: { status: 'completed', summary: '改好了。' } }]]);
       const n = model.asked.length;
       st.dock.say('改舆图', { send: true });
       await until(() => model.asked.length > n && !st.run && st.folio, '折子');
@@ -136,9 +138,17 @@ const J = (v) => JSON.stringify(v);
     await say({ kind: 'circuit', id: north.id, name: '朔方道' }, { kind: 'route', id: id('丁州'), to: id('戊州'), hasPostRoad: true });
     check(ringed() === set('甲州', '乙州') && J(view.scene.marks.lines.map(([a, b, on]) => [nameAt(a), nameAt(b), on])) === J([['丁州', '戊州', true]]), '省道更名圈那一道的两处，修驿道描那一段路：' + ringed() + ' ' + J(view.scene.marks.lines));
 
-    // ———— 图上一笔都没写成 ————
+    // ———— 手上正拿着笔在图上染 ————
     button(st.folio.acts, '放弃').click();
     await until(() => !st.draft, '放弃');
+    by('wa-bi').click();
+    await say({ path: 'overview', value: '南北相持。', reason: '补概述' }, { kind: 'cell', id: id('丁州'), terrain: '林地' });
+    st.folio.acts.find((e) => e.textContent.startsWith('落笔')).click();
+    await until(() => !st.draft, '落笔');
+    check(session.ui.chapter === 'adminMap' && by('wa-bi').has('on') && !view.scene.marks && doc.scenario.overview === '南北相持。' && view.idx.cells.find((c) => c.id === id('丁州')).r.terrain === '林地', '国师的折子上来、落下，人还在图上，笔还在手上，图已是新的');
+    by('wa').fire('keydown', { key: 'Escape', target: by('wa-canvas') });
+
+    // ———— 图上一笔都没写成 ————
     const done = [{ name: 'finish', input: { status: 'completed', summary: '改好了。' } }];
     model.play([[{ name: 'requestTools', input: { names: ['editAtlas'] } }], [{ name: 'editAtlas', input: { operations: [{ kind: 'cell', id: id('丁州'), terrain: 'forest' }] } }], done, done, done]);
     st.dock.say('改地形', { send: true });

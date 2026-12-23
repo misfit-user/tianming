@@ -7696,8 +7696,8 @@
     },
     {
       "path": "ui/workshop/agent/dock.js",
-      "sha256": "8ed5efb483046f5427958c2a86ea5f69fb783c1fe2cec8cce9f02be11494da6a",
-      "size": 84426
+      "sha256": "cbacfda47fcd1983c29af7af7c78447b071917c99924a0beddd562c0f0e66350",
+      "size": 84490
     },
     {
       "path": "ui/workshop/agent/faults.js",
@@ -7776,18 +7776,23 @@
     },
     {
       "path": "ui/workshop/atlas/atlas.css",
-      "sha256": "d63f5b8fbc347a6551655be64810202aeb446d65228d05e7c543ae424f25eb32",
-      "size": 18537
+      "sha256": "4bb3d51ffab0ff00193cc67acba99b2934eb08700d41f9a8dd18eb28c6e33371",
+      "size": 21313
     },
     {
       "path": "ui/workshop/atlas/atlas.js",
-      "sha256": "ecbdf06d5841d958c4aff515785bd9a5725ad626ba0c4750ba12f72c12eb2c0d",
-      "size": 38443
+      "sha256": "d89ad96c2e0e9868299225c22f93908c1c731d8de7178986f7719fae5f770b97",
+      "size": 41722
+    },
+    {
+      "path": "ui/workshop/atlas/brush.js",
+      "sha256": "ea43b0a372819385bde7f688767c9a9dfd4c74cfcd5354919e2027cc0b08aabd",
+      "size": 12793
     },
     {
       "path": "ui/workshop/atlas/form.js",
-      "sha256": "2eb6ee8904662093db2c36b1496a675c8c6c0d6910a872a913e2b94990c566ae",
-      "size": 3206
+      "sha256": "47a6419761df05e677ac2fbb672f6987dfe4da5827e4b4331640db1949032c7e",
+      "size": 3230
     },
     {
       "path": "ui/workshop/atlas/land.js",
@@ -7801,8 +7806,8 @@
     },
     {
       "path": "ui/workshop/atlas/pick.js",
-      "sha256": "4901988ce5ed17e273b99644053bb06c121646948edafa5af56d64eba73c32aa",
-      "size": 2053
+      "sha256": "ee54cafc4377ed37d19e49738a379ae8459fec6dbbab3aa7ab9eb3d467983301",
+      "size": 2231
     },
     {
       "path": "ui/workshop/atlas/sheet.js",
@@ -8056,8 +8061,8 @@
     },
     {
       "path": "ui/workshop/views/shell.js",
-      "sha256": "adfa634364a3fe2a7f4bda1ec5e65984f60e5745db80ba393e4e8d3e681c2a9d",
-      "size": 30406
+      "sha256": "41fc7f2bff333eb497368345b877ee301e3b02cbe1a8279e28198fbd4914462d",
+      "size": 30449
     },
     {
       "path": "ui/workshop/views/slip.js",
@@ -8341,8 +8346,8 @@
     },
     {
       "path": "workshop-atlas/scroll-atlas-view.js",
-      "sha256": "73b6a054f45b94cb3fdf39d01a83851d2b81e5cf126f589ce2a80e9430221f1e",
-      "size": 54813
+      "sha256": "2c334ba8f2becac30421ef2949306248b75a7d367cf4b7dcacbf2af999b356c7",
+      "size": 57103
     }
   ],
   "remove": []

@@ -539,6 +539,7 @@
       if(scene.roads)focusCells=focusCells.concat(scene.roads.map(r=>idx.byId.get(r.to)?.[0]).filter(Boolean));
       nodes=scene.boundary&&scene.selected ? (byIndex.get(scene.selected.i)?.polys||[]).flatMap(p=>p.flatMap(r=>r.slice(0,S.size(r)))) : [];
       if(resetPoint) {chosen=null;target=null;visibleNodes=[];}
+      if(scene.brush||canvas.style.cursor)canvas.style.cursor=scene.brush?.cursor||'';
       for(const it of items) {
         const c=it.cell;
         it.active=scene.roads?focusCells.includes(c):(!scene.realm||scene.realm.key===c.owner) && (!scene.slice||scene.slice.key===c.slice.key);
@@ -563,9 +564,15 @@
         }
         if(scene.layer==='roads'&&!scene.roads){it.fallback=mix(owned,softPaper,it.active?.68:.87);it.weighted=it.active?.13:.08;}
         if(selected)it.weighted=.35;
+        const tone=scene.layer==='terrain'?physicalStyle?.[0]||'#bfb49a':royal;
+        // 手上拿着笔：各处着本色，染过去看得见是谁的地
+        if(scene.brush){
+          it.active=true;
+          it.ink=mix(tone,softPaper,.1);it.fallback=mix(tone,softPaper,.24);it.weighted=c.owner==='unowned'&&scene.layer!=='terrain'?.16:.6;
+        }
         // 圈着几处看：那几处着本色、写地名，其余退淡
         if(scene.marks){
-          const on=scene.marks.lit.has(c.i),tone=scene.layer==='terrain'?physicalStyle?.[0]||'#bfb49a':royal;
+          const on=scene.marks.lit.has(c.i);
           it.active=on;
           it.ink=mix(tone,softPaper,on?.04:.5);it.fallback=mix(tone,softPaper,on?.06:.7);
           it.weighted=scene.layer==='roads'?.1:on?.74:c.owner==='unowned'?.12:.3;
@@ -818,7 +825,7 @@
       g.globalAlpha=1;
       if(!layered)drawRelief(visible);
       drawRivers(b);
-      if(scene.level===2||!topology)for(const it of visible)
+      if(scene.level===2||scene.brush||!topology)for(const it of visible)
         stroke(trace(it),it.active?'#553d2a94':'#664f3d58',it.active?.91:.54);
       if(scene.level>0) {
         stroke(ink.circuit,'#f9e9c1a1',scene.level===2?2.1:2.9);
@@ -832,11 +839,19 @@
         stroke(ink.realm,'#ffeac9bc',2.85);
         stroke(ink.realm,'#4d3223f4',scene.level===0?1.56:1.29);
       }
+      const pen=scene.brush,pointed=c=>pen?pen.whole?hover?.slice===c.slice:hover===c:
+        scene.level===0?hover?.owner===c.owner:scene.level===1?hover?.slice===c.slice:hover===c;
       for(const it of visible) {
         const c=it.cell;
-        if(scene.marks?hover===c&&it.active:(scene.level===0&&hover?.owner===c.owner)||(scene.level===1&&hover?.slice===c.slice)||(scene.level===2&&hover===c)) {
-          g.fillStyle='#fff0d36e';g.fill(trace(it),'evenodd');
-        }
+        if(!hover||!(scene.marks?hover===c&&it.active:pointed(c))) continue;
+        const soak=pen?.takes(c);
+        g.fillStyle=soak?pen.color:'#fff0d36e';if(soak)g.globalAlpha=.55;
+        g.fill(trace(it),'evenodd');g.globalAlpha=1;
+      }
+      // 染上还没干的几处：颜色足，边上一圈水痕
+      if(pen?.wet.size)for(const it of visible)if(pen.wet.has(it.cell.i)){
+        g.fillStyle=pen.color;g.globalAlpha=.86;g.fill(trace(it),'evenodd');g.globalAlpha=1;
+        stroke(it.rim||=outline(it.polys.map(p=>p.slice(0,1)).filter(p=>Math.abs(S.area(p[0]||[]))>.02*it.main)),'#fff0d3c0',2.2); // 芝麻大的岛、洞不描
       }
       const selected=scene.selected&&byIndex.get(scene.selected.i);
       if(scene.marks)for(const i of scene.marks.hot){const it=byIndex.get(i);if(it){g.fillStyle='#fff0d36e';g.fill(trace(it),'evenodd');}}
@@ -856,6 +871,10 @@
     function schedule() {if(!frame&&!disposed) frame=requestAnimationFrame(draw);}
     function hit(x,y) {
       for(const {rect,cell} of coords.values()) if(inside(rect,x,y)) return cell;
+      return under(x,y);
+    }
+    // 笔尖底下的那一块（不认名字占的地方）
+    function under(x,y) {
       const [u,v]=toMap(x,y);
       const viable=it=>it&&inside(it.box,u,v)&&g.isPointInPath(it.path,u,v,'evenodd');
       const cached=byIndex.get(lastHit);if(viable(cached)) return cached.cell;
@@ -869,16 +888,34 @@
       for(const p of candidates) {const dist=sq(toScreen(p),[x,y]);if(dist<d) {out=p;d=dist;}}
       return out;
     }
+    // 从上一点抹到这一点，一路压着的几处都沾上（抹到签底下、图外头的不算）
+    function sweep(to) {
+      const from=gesture.tip,n=Math.max(1,Math.ceil(Math.sqrt(sq(from,to))/4));
+      gesture.tip=to;
+      for(let i=1;i<=n;i++) {
+        const x=from[0]+(to[0]-from[0])*i/n,y=from[1]+(to[1]-from[1])*i/n;
+        const c=inside([0,0,room(),height],x,y)&&under(x,y);
+        if(c&&c!==gesture.cell) {gesture.cell=c;api.dab?.(c);}
+      }
+    }
+    // 手上拿着笔：左键染（按着 Alt 是蘸），右键、中键挪图；第二根手指下来，这一笔作罢，改成推拉
     function pointerDown(e) {
       stopFlight();
-      if(e.button!==0||api.disabled()) return;
+      const push=!!scene?.brush&&(e.button===1||e.button===2);
+      if(e.button!==0&&!push||api.disabled()) return;
       e.preventDefault();api.hideMenu?.();api.hover?.(null);
       const p=local(e);activeTouches.set(e.pointerId,p);canvas.setPointerCapture(e.pointerId);
       if(activeTouches.size===1) {
         const vertex=scene.boundary?nearby(...p,e.pointerType==='touch'?18:10):null;
         gesture={start:p,tx,ty,moved:false,vertex};drag=!!vertex;
         if(vertex&&vertex!==target) select(vertex);
+        if(scene.brush&&!push) {
+          hover=null;
+          if(e.altKey){gesture=null;api.dip?.(under(...p));}
+          else{gesture.tip=p;sweep(p);}
+        }
       } else if(activeTouches.size===2) {
+        if(gesture?.tip)api.lift?.(false);
         const [a,b]=activeTouches.values(),center=[(a[0]+b[0])/2,(a[1]+b[1])/2];
         gesture={pinch:true,dist:Math.max(1,Math.sqrt(sq(a,b))),origin:toMap(...center),scale};drag=false;
       }
@@ -888,13 +925,14 @@
       const p=local(e);
       if(!activeTouches.has(e.pointerId)) {
         if(e.pointerType!=='mouse'||activeTouches.size) return;
-        const c=scene.drawing?null:hit(...p);
-        canvas.style.cursor=scene.boundary||scene.drawing?'crosshair':c&&(!scene.marks||byIndex.get(c.i)?.active)?'pointer':'grab';
+        const c=scene.drawing?null:scene.brush?under(...p):hit(...p);
+        canvas.style.cursor=scene.brush?scene.brush.cursor:scene.boundary||scene.drawing?'crosshair':c&&(!scene.marks||byIndex.get(c.i)?.active)?'pointer':'grab';
         if(hover!==c) {hover=c;schedule();}
         api.hover?.(scene.boundary?null:c,p);return;
       }
       activeTouches.set(e.pointerId,p);
       if(!gesture) return;
+      if(gesture.tip) {sweep(p);return;}
       if(gesture.pinch) {
         if(activeTouches.size!==2) return;
         const [a,b]=activeTouches.values(),center=[(a[0]+b[0])/2,(a[1]+b[1])/2];
@@ -910,8 +948,10 @@
     function pointerEnd(e) {
       if(!activeTouches.has(e.pointerId)) return;
       activeTouches.delete(e.pointerId);
-      const old=gesture;gesture=null;drag=false;canvas.style.cursor='';
+      const old=gesture;gesture=null;drag=false;canvas.style.cursor=scene.brush?.cursor||'';
       if(old?.moved||old?.pinch)schedule(); // 拖放结束后恢复纸面叠印。
+      if(old?.tip) {api.lift?.(e.type==='pointerup');return;}
+      if(scene.brush) return;
       if(e.type!=='pointerup'||!old||old.pinch||old.moved||api.disabled()) return;
       const p=local(e);
       if(scene.boundary) {
@@ -926,13 +966,14 @@
     on('pointerdown',pointerDown);on('pointermove',pointerMove);
     for(const type of ['pointerup','pointercancel','lostpointercapture']) on(type,pointerEnd);
     on('pointerleave',()=>{hover=null;api.hover?.(null);schedule();});
+    on('contextmenu',e=>{if(scene.brush)e.preventDefault();});
     on('wheel',e=>{if(api.disabled()) return;e.preventDefault();zoom(Math.exp(-clamp(e.deltaY,-180,180)*.0025),...local(e));},{passive:false});
     const resizeObserver=new ResizeObserver(resize);resizeObserver.observe(canvas);
     return {
       set,zoom,flyTier,reveal,
       // around：旁边是哪几处，照它们寻常的大小留边。不把四邻整个框进来：巴掌大的关城挨着大片草原，那样要看的就成了一个点
       fit:(cells,around)=>{framed=cells?.length?cells:null;breath=framed&&around?.length?usual([...cells,...around]):0;fit();},clearPoint,nudge,repaint:schedule,readCamera,restoreCamera,
-      cover:px=>{const n=Math.max(0,Math.round(px)||0);if(n===veil)return;veil=n;if(auto&&!firstFit)fit();},
+      cover:px=>{const n=Math.max(0,Math.round(px)||0);if(n===veil)return;veil=n;if(auto&&!firstFit&&!scene.brush)fit();},
       light:cell=>{if(hover!==cell){hover=cell||null;schedule();}},
       realmPaint:(color,key)=>shade?.realms.get(key)||ownershipKey(color,key),circuitPaint:key=>shade?.circuits.get(key)||'',
       selection:()=>({from:chosen,to:target,step:1/scale}),hasShape:c=>byIndex.has(c.i),

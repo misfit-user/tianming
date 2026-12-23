@@ -965,9 +965,9 @@ export async function createDock(shellApi) {
     clearDraft();
     api.notice('国师的改动已落笔 ' + n + ' 处', 'ok');
     setStatus('已落笔。接着说，就在同一段对话里');
-    // 主案翻到折子上头一处；眼下开着的正是动到的一处，就不挪。头一处在图上的、图正摆着的，改到的几处一齐圈出来
+    // 主案翻到折子上头一处；眼下开着的正是动到的一处，就不挪；人正在图上绘着、染着，也不挪。头一处在图上的、图正摆着的，改到的几处一齐圈出来
     const here = ((api.focus && api.focus()) || {}).path, there = who.filter((x) => x.segs);
-    if (seen) return;
+    if (seen || api.map?.busy()) return;
     if (mapped && (api.map.free(f.field) || (there[0] || {}).top === f.field)) { f.see(null, true); return; }
     try { if (!there.length) go(accepted[0].at.segs.slice(0, 1)); else if (!there.some((x) => format(x.segs) === here)) go(there[0].segs); } catch (_err) { /* 翻不过去不碍事 */ }
   }

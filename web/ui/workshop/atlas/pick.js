@@ -2,7 +2,7 @@
 // 选区只记编号——州县凭 id 与下标、道凭 key、势力凭 id——每回稿子改了、重新索引后，据此在新索引里找回；
 // 显示名从不充当选区（同名的州县各有其 id）。
 
-// 在新索引里找回选区。州县还在：道与势力跟着它走（改了归属、改了隶属，选区随之换到新的一方、新的道）；
+// 在新索引里找回选区。州县还在：道与势力跟着它走（改了归属、改了隶属，选区随之换到新的一方、新的道）；整道改归了别方：跟着它辖的州县走；
 // 州县没了：退到它原先的道、原先的一方，都没了就回天下
 export function relocate(idx, { realm = null, slice = null, cell = null } = {}) {
   let c = null;
@@ -10,7 +10,8 @@ export function relocate(idx, { realm = null, slice = null, cell = null } = {}) 
     const same = idx.byId.get(cell.id) || [];
     c = same.find((x) => x.i === cell.i) || (same.length === 1 ? same[0] : null);
   }
-  const s = c ? c.slice : slice ? idx.slices.get(slice.key) || null : null;
+  const led = slice && slice.cells.length ? idx.byId.get(slice.cells[0].id) : null;
+  const s = c ? c.slice : slice ? idx.slices.get(slice.key) || (led && led.length === 1 ? led[0].slice : null) : null;
   const r = c ? c.realm : s ? s.realm : realm ? idx.realms.get(realm.key) || null : null;
   return { realm: r, slice: s, cell: c };
 }

@@ -492,7 +492,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     circling = null;
     atlas.marks.show(...what);
   }
-  const map = extensions.atlas ? { show: circle, shows: (id) => !!atlas && atlas.marks.shows(id), free: (field) => !!atlas && atlas.marks.free(field),
+  const map = extensions.atlas ? { show: circle, shows: (id) => !!atlas && atlas.marks.shows(id), free: (field) => !!atlas && atlas.marks.free(field), busy: () => !!atlas && atlas.marks.busy(),
     point: (id, keys) => atlas?.marks.point(id, keys), retake: (id) => atlas?.marks.retake(id), recheck: () => atlas?.marks.recheck(), hide: (id) => atlas?.marks.hide(id), settle: (id) => atlas?.marks.settle(id) } : null;
 
   // ---------- 键盘 ----------

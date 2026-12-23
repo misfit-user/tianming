@@ -29,7 +29,7 @@ export function nameIn(value, commit, { fk = '', off = false, ph = '', empty = f
 export const noteIn = (value, set, done, { fk = '', ph = '' } = {}) => h('input.ws-in.ws-native-undo', { type: 'text', value: value || '', placeholder: ph, spellcheck: 'false', dataset: { fk },
   oninput: (e) => set(e.target.value), onkeydown: (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); done(); } } });
 
-const face = (o, popup) => h('button.ws-in.ws-link.ws-sel', { type: 'button', 'aria-haspopup': popup, disabled: !!o.off, dataset: { fk: o.fk } },
+const face = (o, popup) => h('button.ws-in.ws-link.ws-sel', { type: 'button', 'aria-haspopup': popup, disabled: !!o.off, title: o.title || null, dataset: { fk: o.fk } },
   o.dot ? h('i.ws-dot', { '--c': o.dot }) : null, h('span' + (o.text ? '' : '.ws-ph'), o.text || o.ph || '未定'));
 
 // 从名录里挑。rows：[{ v, name, note, dot }]，cur：眼下是哪个 v；write：名录里没有的，照写着的字办（新设一道）

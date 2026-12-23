@@ -44,6 +44,69 @@ function world(saved) {
 
 (async function main() {
   {
+    const { g, C, ctx } = world();
+    const S = ctx.TM.SimTime;
+    C.disable(g);
+    for (let i = 0; i < 7; i++) {
+      const p = S.prepare(g);
+      g.turn++;
+      S.commit(g, p);
+    }
+    const saved = JSON.parse(JSON.stringify(g));
+    const clone = () => JSON.parse(JSON.stringify(saved));
+    const date = S.now(g);
+    assert.equal(date, 210);
+    g.clock.remindedSeq = g.clock.maxWarnedSeq = g.clock.inferenceSeq;
+    const original = JSON.stringify([g._tmTime, g.stock, g.timeline]);
+    C.enable(g);
+    C.enable(g);
+    const state = C.getState(g);
+    assert.equal(state.daysSinceInference, 0);
+    assert.equal(state.daysUntilMonthly, 30);
+    assert.equal(state.maxIntervalReached, false);
+    assert.equal(state.monthlySeq, 0);
+    assert.equal(state.inferenceSeq, 0);
+    assert.equal(g.clock.remindedSeq, -1);
+    assert.equal(g.clock.maxWarnedSeq, -1);
+    assert.equal(JSON.stringify([g._tmTime, g.stock, g.timeline]), original);
+    for (let i = 0; i < 29; i++) assert.equal((await C.stepDay(g)).monthlyRan, false);
+    assert.equal(g.turn, 8);
+    assert((await C.stepDay(g)).monthlyRan);
+    assert.equal(g.turn, 9);
+    assert.equal(C.getState(g).monthlySeq, 1);
+    const resumed = world(JSON.parse(JSON.stringify(g)));
+    assert.equal(resumed.C.getState().daysSinceInference, 30);
+    assert.equal(resumed.C.getState().daysUntilMonthly, 30);
+    const late = clone();
+    // 已在启钟后另存，又实际走过一周。保留中途一次更新过的推演时间。
+    late.clock.enabled = true;
+    late.clock.shichen = 5;
+    late.clock.lastInferenceDay = date + 3;
+    S.advanceDay(late, 7);
+    const restored = world(late);
+    const live = restored.C.getState(late);
+    assert.equal(live.daysSinceMonthly, 7);
+    assert.equal(live.daysSinceInference, 4);
+    assert.equal(live.shichen, 5);
+    for (const invalidate of [
+      t => { delete t.receipts[t.pending.id]; },
+      t => { t.receipts[t.pending.id].fromDay++; },
+      t => { t.pending.status = 'prepared'; },
+      t => { t.pending.kind = 'monthly'; },
+      t => { t.pending.toDay++; },
+      t => { t.pending.fromTurn++; },
+      t => { t.cycleStartDay--; },
+      t => { t.turn++; }
+    ]) {
+      const copy = clone();
+      invalidate(copy._tmTime);
+      const loaded = world(copy);
+      assert.equal(loaded.g.clock.lastMonthlyDay, 0);
+      assert.equal(loaded.g.clock.lastInferenceDay, 0);
+    }
+    console.log('PASS 回合制转时辰时校核既结算日，保存重开不吃掉真实经过，不提前月结');
+  }
+  {
     const { C, T, g, ctx } = world();
     const order = [];
     T.registerHandler('courier-order', () => { order.push('timeline'); return { ok: true }; });

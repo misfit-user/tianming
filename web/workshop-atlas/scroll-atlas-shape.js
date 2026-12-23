@@ -8,7 +8,7 @@
   const arr = x => Array.isArray(x) ? x : [];
   const owns = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
   const point = p => Array.isArray(p) ? p : [p?.x, p?.y];
-  const valid = p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite);
+  const valid = p => Array.isArray(p) && p.length === 2 && Number.isFinite(p[0]) && Number.isFinite(p[1]);
   const eq = (a,b) => Math.abs(a[0]-b[0]) < 1e-7 && Math.abs(a[1]-b[1]) < 1e-7;
   const dist = (a,b) => Math.hypot(a[0]-b[0],a[1]-b[1]);
   const cross = (a,b,c) => (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
@@ -52,6 +52,18 @@
     if(region?.d || region?.path) return arr(layout?.ringsFromPath(region.d || region.path)).map(r=>[ringOf(r)]);
     return [];
   }
+  // 这一圈画得成地块么：点都在图里、围得出面积。定了版的一圈（冻住的）不会再变，查过一回就记着
+  const sounded=new WeakMap();
+  function sound(ring,w,h) {
+    if(!Array.isArray(ring)||ring.length<3) return false;
+    const key=w+'x'+h,had=sounded.get(ring);
+    if(had?.key===key) return had.ok;
+    const ok=!ring.some(p=>!valid(p)||p[0]<0||p[1]<0||p[0]>w||p[1]>h)&&Math.abs(area(ring))>=1e-11;
+    if(Object.isFrozen(ring)) sounded.set(ring,{key,ok});
+    return ok;
+  }
+  // 两份地界一样么。同一份稿子的两幅图、国师另抄的草稿，多半就是同一块，不必逐点看
+  const alike=(a,b)=>a===b||Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((v,i)=>alike(v,b[i]));
   function bbox(polys) {
     const b=[Infinity,Infinity,-Infinity,-Infinity];
     for(const poly of polys) for(const ring of arr(poly)) for(const p of arr(ring)) {
@@ -371,5 +383,5 @@
     }
     throw Error('未找到能保留原治所且不穿过邻地的界线。请另选州县或手工勾绘。');
   }
-  return Object.freeze({polygons,bbox,area,pathOf,move,seam,nudgeCommon,size,valid,eq,makePolygon,join,partition});
+  return Object.freeze({polygons,bbox,area,sound,alike,pathOf,move,seam,nudgeCommon,size,valid,eq,makePolygon,join,partition});
 });

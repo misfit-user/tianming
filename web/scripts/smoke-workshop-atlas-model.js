@@ -65,6 +65,21 @@ check('shared boundary and all geometry encodings stay stitched',()=>{
     }
   }
 });
+check('settled outlines are sounded once per sheet; a loose one edited in place is sounded again',()=>{
+  const broken=s=>M.audit(s).problems.filter(p=>p.code==='geometry').map(p=>p.id),s=copy(sc);
+  A.deepEqual(broken(s),[]);
+  for(const k of ['map','mapData'])s[k].regions.find(r=>r.id==='a').geometry.coordinates[0][1][0]=999;
+  A.deepEqual(broken(s),['a']);
+  Object.values(s).forEach(cold);
+  A.deepEqual(broken(s),['a']);A.deepEqual(broken(s),['a']);
+  A.deepEqual(broken({...s,map:{...s.map,width:1000},mapData:{...s.mapData,width:1000}}),[]);
+});
+check('audit tells a mirror whose outline differs from one that only is another copy',()=>{
+  const differ=s=>M.audit(s).problems.filter(p=>p.code==='mirror'&&p.id==='b').length,s=copy(sc);
+  A.equal(differ(s),0);
+  s.mapData.regions.find(r=>r.id==='b').geometry.coordinates[0][2][0]+=.5;
+  A.equal(differ(s),1);
+});
 check('multi-polygon hole and separate island survive a coast edit',()=>{
   const s=copy(sc),r=s.map.regions[0];
   r.geometry={type:'MultiPolygon',coordinates:[r.geometry.coordinates.concat([[[2,2],[3,2],[3,3],[2,2]]]),[[[33,2],[36,2],[35,3],[33,2]]]]};

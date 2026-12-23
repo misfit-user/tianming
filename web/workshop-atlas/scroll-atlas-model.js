@@ -12,7 +12,14 @@
   const own=(o,k)=>o!=null && Object.prototype.hasOwnProperty.call(o,k);
   const text=v=>typeof v==='string' || typeof v==='number'?String(v).trim():'';
   const safe=k=>typeof k==='number'?Number.isInteger(k)&&k>=0:typeof k==='string'&&k.length>0&&!['constructor','__proto__','prototype'].includes(k);
-  const deep=v=>v===undefined || v===null || typeof v!=='object'?v:JSON.parse(JSON.stringify(v));
+  // 另抄一份：写成 JSON 也存不下的键不抄
+  function deep(v) {
+    if(v===null || typeof v!=='object') return v;
+    if(Array.isArray(v)) return v.map(x=>x===undefined?null:deep(x));
+    const out={};
+    for(const k in v) if(v[k]!==undefined && typeof v[k]!=='function' && k!=='__proto__') out[k]=deep(v[k]);
+    return out;
+  }
   const rid=r=>text(r?.id??r?.mapRegionId);
   const fid=f=>text(f?.id??f?.stableId??f?.key??f?.sid??f?.name);
   const rawOwner=r=>text(r?.factionId || r?.currentOwner || r?.owner || r?.currentOwnerKey || r?.ownerKey || r?.stableFactionId);
@@ -741,7 +748,7 @@
       first=ids;
       for(const row of moved.regions) {
         const cell=checkCell(idx,row.id),base=checkCell(all[0],row.id);requireSame(base,cell);
-        if(idx!==all[0]&&JSON.stringify(shape.polygons(cell.r))!==JSON.stringify(shape.polygons(base.r))) throw Error('两份地图的边界不同，未覆盖。');
+        if(idx!==all[0]&&!shape.alike(shape.polygons(cell.r),shape.polygons(base.r))) throw Error('两份地图的边界不同，未覆盖。');
         assign(tx,[idx.field,'regions',row.i],row.values);
       }
       for(const edge of moved.edges) tx.write([idx.field,edge.table,edge.i,'sharedBoundaryLength'],edge.value);
@@ -962,7 +969,7 @@
     for(const mirror of all) {
       const cell=checkCell(mirror,c.id);
       requireSame(c,cell);
-      if(mirror!==idx&&JSON.stringify(shape.polygons(cell.r))!==JSON.stringify(shape.polygons(c.r)))throw Error('两份地图的边界不同。');
+      if(mirror!==idx&&!shape.alike(shape.polygons(cell.r),shape.polygons(c.r)))throw Error('两份地图的边界不同。');
     }
     const ring=shape.polygons(c.r)[0][0];
     if(edit.kind==='split'){
@@ -1001,7 +1008,7 @@
       const remaining=mi.map.regions.filter(r=>rid(r)!==c.id);
       if(target){
         const dest=checkCell(mi,target.id);requireSame(target,dest);
-        if(mi!==idx&&JSON.stringify(shape.polygons(dest.r))!==JSON.stringify(shape.polygons(target.r)))throw Error('目标边界在副本中不同。');
+        if(mi!==idx&&!shape.alike(shape.polygons(dest.r),shape.polygons(target.r)))throw Error('目标边界在副本中不同。');
         const joined=shape.join(shape.polygons(dest.r)[0][0],ring);
         const made=shape.makePolygon({...mi.map,regions:remaining.filter(r=>rid(r)!==target.id)},joined);
         if(shape.valid(dest.r.center))made.values.center=dest.r.center.slice();
@@ -1059,8 +1066,7 @@
       for(const poly of ps){
         if(!Array.isArray(poly)||!poly.length){broken=true;continue;}
         for(const ring of poly){
-          if(!Array.isArray(ring)||ring.length<3||ring.some(p=>!shape.valid(p)||p[0]<0||p[1]<0||p[0]>w||p[1]>h)||
-             Math.abs(shape.area(ring))<1e-11)broken=true;
+          if(!shape.sound(ring,w,h))broken=true;
           vertices+=arr(ring).length;
         }
       }
@@ -1089,7 +1095,7 @@
       for(const c of idx.cells){
         const m=one(mirror.byId,c.id);
         if(!m||c.owner!==m.owner||c.label!==m.label||c.r.terrain!==m.r.terrain||c.slice.id!==m.slice.id||
-          JSON.stringify(shape.polygons(c.r))!==JSON.stringify(shape.polygons(m.r)))add(problems,'mirror','与图册副本的记录不一致。',c);
+          !shape.alike(shape.polygons(c.r),shape.polygons(m.r)))add(problems,'mirror','与图册副本的记录不一致。',c);
       }
     }
     return {ok:!problems.length,problems,warnings,summary:{factions:idx.factions.size,circuits:idx.circuits.size,

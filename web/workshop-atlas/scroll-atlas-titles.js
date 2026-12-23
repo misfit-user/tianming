@@ -6,7 +6,7 @@
   'use strict';
   const TM=global.TM=global.TM||{},core=global.TMAtlasTitleCore;
   if(!core)return;
-  const workerURL=new URL('scroll-atlas-title-worker.js?v=map-letters1',document.currentScript.src);
+  const workerURL=new URL('scroll-atlas-title-worker.js?v=map-letters2',document.currentScript.src);
   const family=k=>k<3?'"TM-MaShanZheng","TM-WenKai",KaiTi,"Noto Serif CJK SC",serif':'"TM-WenKai",KaiTi,"Noto Serif CJK SC",serif';
   const font=(size,k)=>'400 '+size.toFixed(2)+'px '+family(k);
   const point=p=>Array.isArray(p)?p:[p?.x,p?.y];
@@ -39,20 +39,30 @@
     }
     return c=>capitals.has(c.i)?2:seats.has(c.i)?1:0;
   }
+  // 几十万个点投到题名的坐标里。投过的地块记着，地界没动的不再投；点乘一百取整、装成一串整数，
+  // 交给排字的那一头是整串搬过去，不必一点一点抄（那头 scroll-atlas-title-worker.js 再拆开）
+  let cast=new WeakMap(),castOf='';
   function rowsFor(items,projection,rowRanks){
-    const inv=projection.inverse();
-    const toWorld=p=>{
-      const [x,y]=point(p),z=inv.transformPoint({x,y});
-      return [Math.round(z.x*100)/100,Math.round(z.y*100)/100];
+    const {a,b,c:c1,d,e,f}=projection.inverse(),how=[a,b,c1,d,e,f].join();
+    if(how!==castOf){cast=new WeakMap();castOf=how;}
+    const strip=ring=>{
+      const out=new Int32Array(ring.length*2);
+      ring.forEach((p,i)=>{const [x,y]=point(p);out[i*2]=Math.round((a*x+c1*y+e)*100);out[i*2+1]=Math.round((b*x+d*y+f)*100);});
+      return out;
     };
     return items.map(({cell:c,polys,center},i)=>{
-      const r=c.r,rings=polys.flat().filter(p=>p.length>=3).map(p=>p.map(toWorld));
-      const main=Array.isArray(r.points)&&r.points.length>=3&&valid(point(r.points[0]))?r.points.map(toWorld):rings[0];
+      const r=c.r;
+      let had=cast.get(polys);
+      if(!had||had.points!==r.points){
+        const rings=polys.flat().filter(p=>p.length>=3).map(strip);
+        had={points:r.points,rings,main:Array.isArray(r.points)&&r.points.length>=3&&valid(point(r.points[0]))?strip(r.points):rings[0]};
+        cast.set(polys,had);
+      }
       const seat=[r.referenceSeat,r.center,r.centroid].filter(Boolean).map(point).find(valid)||center;
       return {owner:c.owner==='unowned'?'':c.owner,realm:c.realm.label,scope:c.slice.key,
-        circuit:r.circuitName||'',slot:c.i,name:r.name||c.label,poly:main,
-        ...(rings.length>1?{rings}:{}),center:toWorld(seat),rank:rowRanks[i]};
-    }).filter(r=>r.poly?.length>=3);
+        circuit:r.circuitName||'',slot:c.i,name:r.name||c.label,poly:had.main,
+        ...(had.rings.length>1?{rings:had.rings}:{}),center:strip([seat]),rank:rowRanks[i]};
+    }).filter(r=>r.poly?.length>=6);
   }
   function create(canvas,redraw){
     let worker=null,timer=0,generation=0,plan=null,projection=null,dead=false,current=null,previous=null;
@@ -109,8 +119,8 @@
         };
         // The official land mask is registered only by the original calibrated
         // atlas artwork. A custom sheet receives the same layout, but own land.
-        // Hundreds of outlines take tens of milliseconds to project: let the
-        // new sheet reach the screen first.
+        // The outlines take some milliseconds to project: let the new sheet
+        // reach the screen first.
         timer=setTimeout(()=>{
           try{worker.postMessage({rows:rowsFor(items,projection,rowRanks),georeferenced:!!art});}catch(_){fallback();return;}
           timer=setTimeout(fallback,25000);

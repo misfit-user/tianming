@@ -194,14 +194,40 @@
   // 只精简小比例尺绘制。共用边以同一条折线计算，两端与岔口保留。
   // 选地、界点、比较、写回均继续读精确原图；缩放后最多偏离 0.4 个物理像素。
   // 仅保留一份缩略指令，无整幅位图或 DOM。换卷后弱键允许主动回收旧图。
-  let overviewCache=new WeakMap();
+  // 分两步：留哪几个点只看地界（thin，地界没动就不重算）；哪一截描作国界、省界看归属，归属一改只重描这一步。
+  let overviewCache=new WeakMap(),thinCache=new WeakMap();
   function overview(mesh,lines,items,byIndex,pixelScale){
     if(!mesh||mesh.count<12000||!(pixelScale>0)||pixelScale>4)return null;
-    const tolerance=2**Math.floor(Math.log2(.4/pixelScale)),limit=tolerance*tolerance;
+    const tolerance=2**Math.floor(Math.log2(.4/pixelScale));
     const cached=overviewCache.get(lines);
     if(cached?.tolerance===tolerance)return cached;
-    const {edges,lhs,rhs}=mesh,paths=new Map();
-    const strokes={coast:new Path2D(),realm:new Path2D(),circuit:new Path2D()};
+    let rough=thinCache.get(mesh);
+    if(rough?.tolerance!==tolerance){rough=thin(mesh,items,tolerance);thinCache=new WeakMap();thinCache.set(mesh,rough);}
+    const {edges,rhs}=mesh,strokes={coast:new Path2D(),realm:new Path2D(),circuit:new Path2D()};
+    for(const {i,ring,start,stops} of rough.rings){
+      const c=byIndex.get(i).cell,n=S.size(ring);
+      let pen=null;
+      for(let j=1;j<stops.length;j++){
+        const slot=edges[start+stops[j-1]%n];
+        let next=null;
+        if(slot>0){
+          const other=byIndex.get(rhs[slot-1])?.cell;
+          next=!other?strokes.coast:other.owner!==c.owner?strokes.realm:other.slice.id!==c.slice.id?strokes.circuit:null;
+        }
+        if(next){
+          const begin=ring[stops[j-1]%n],end=ring[stops[j]%n];
+          if(pen!==next)next.moveTo(begin[0],begin[1]);
+          next.lineTo(end[0],end[1]);
+        }
+        pen=next;
+      }
+    }
+    const result={tolerance,paths:rough.paths,lines:strokes,retained:rough.retained,total:rough.total};
+    overviewCache=new WeakMap();overviewCache.set(lines,result);
+    return result;
+  }
+  function thin(mesh,items,tolerance){
+    const {edges,lhs,rhs}=mesh,paths=new Map(),rings=[],limit=tolerance*tolerance;
     let offset=0,retained=0,total=0;
     // Split each ring at every change of incident neighbour. On a shared section
     // choose the same traversal for both counties even when their winding differs.
@@ -248,37 +274,20 @@
         for(let i=0;i<n;i++)visible+=keep[i];
         if(visible<3){keep.fill(1);visible=n;} // 分辨率再低，也不抹掉小岛、内环。
         retained+=visible;total+=n;
-        const home=ring[anchor];path.moveTo(home[0],home[1]);
-        let prev=anchor,pen=null;
-        for(let i=anchor+1;i<=anchor+n;i++){
-          if(!keep[i%n])continue;
-          const end=ring[i%n],slot=edges[start+prev%n];
-          path.lineTo(end[0],end[1]);
-          let next=null;
-          if(slot>0){
-            const other=byIndex.get(rhs[slot-1])?.cell;
-            next=!other?strokes.coast:other.owner!==c.owner?strokes.realm:other.slice.id!==c.slice.id?strokes.circuit:null;
-          }
-          if(next){
-            if(pen!==next){const begin=ring[prev%n];next.moveTo(begin[0],begin[1]);}
-            next.lineTo(end[0],end[1]);
-          }
-          prev=i;pen=next;
-        }
+        const stops=[anchor];
+        for(let i=anchor+1;i<=anchor+n;i++)if(keep[i%n])stops.push(i);
+        stops.forEach((i,j)=>{const p=ring[i%n];if(j)path.lineTo(p[0],p[1]);else path.moveTo(p[0],p[1]);});
         path.closePath();
+        rings.push({i:c.i,ring,start,stops});
       }
     }
-    const result={tolerance,paths,lines:strokes,retained,total};
-    overviewCache=new WeakMap();overviewCache.set(lines,result);
-    return result;
+    return {tolerance,paths,rings,retained,total};
   }
   // Reopening the same project can reuse its vector drawing instructions.
   // The weak keys never pin a closed document. Keep only the last edge table so
   // undo history cannot retain a full mesh for every revision. No canvas/DOM cached.
   const cache=new WeakMap();
   let lastMesh=new WeakMap();
-  // 另抄的一份稿子（国师的草稿）里地界没动的，认作原来那几块：不重描、不重搭界线
-  const sameShape=(a,b)=>a===b||Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((v,i)=>sameShape(v,b[i]));
   function create(canvas,api) {
     const g=canvas.getContext('2d',{alpha:true}),coords=new Map();
     const activeTouches=new Map(),titles=TM.ScrollAtlasTitles?.create(canvas,schedule);
@@ -483,7 +492,8 @@
         const r=cell.r,key=r.geometry?.coordinates||r.points||r.polygon||r;
         let pack=cache.get(key);
         const polys=pack?null:S.polygons(r),old=pack?null:cache.get(before.get(cell.id)||before);
-        if(old&&sameShape(polys,old.polys)) {pack=old;cache.set(key,pack);}
+        // 另抄的一份稿子里地界没动的，认作原来那几块：不重描、不重搭界线
+        if(old&&S.alike(polys,old.polys)) {pack=old;cache.set(key,pack);}
         if(!pack) {
           const box=S.bbox(polys);
           if(!box.every(Number.isFinite)) continue;

@@ -4,11 +4,13 @@
 // 通用一套（非元首坐下）只看所统之兵：scope() 交回统帅名，诸军只列其人所统，册题写「所统」（所知之律：他军之数非其所能知）。
 import { h, replaceChildren } from '../core/dom.js';
 import { bus } from '../core/bus.js';
-import { num, roundSig } from '../core/numerals.js';
+import { num, numeralStyle, roundSig } from '../core/numerals.js';
 import { qianzi, juan, yapaiOff } from '../kit/index.js';
 
 const toast = (text) => bus.emit('kernel:toast', { text });
 const amt = (v) => num(roundSig(Math.abs(v || 0), 3));
+// 一军详情须能当场加总，避免约数把分队的尾数抹掉。
+const people = n => numeralStyle() === 'arabic' ? String(n) : num(n);
 const TABS = [['armies', '诸军'], ['war', '战事']];
 
 // role()：此身份能做什么（screens/desk.js）——核饷、补饷、整训、调防、易将、付廷议只元首一档有；统兵之人对本部只列身份相符的，灰着写缘由
@@ -68,7 +70,7 @@ export function createArmy({ root, game, onCourt, onFiscal, scope = () => null, 
     const bar = (label, v, bad) => h('div.ar-bar' + (bad ? '.bad' : ''), h('span', label), h('i', h('b', { style: { width: `${v}%` } })), h('em', num(Math.round(v))));
     const compMax = Math.max(1, ...d.composition.map((c) => c.count));
     replaceChildren(right,
-      h('header.ar-title', h('h3', d.name), h('small', `${d.type} · ${amt(d.soldiers)}兵`), d.hot ? h('em.hot', '军情告急') : null),
+      h('header.ar-title', h('h3', d.name), h('small', `${d.type} · ${d.reported ? '据奏' : ''}${people(d.soldiers)}兵`), d.hot ? h('em.hot', '军情告急') : null),
       h('div.ar-grid',
         h('div', h('span', '统帅'), cmd), h('div', h('span', '驻地'), h('b', d.location || '未置')),
         h('div', h('span', '军质'), h('b', d.quality || '未录')), h('div', h('span', '器械'), h('b', d.equipment.condition || '未录'))),
@@ -80,11 +82,12 @@ export function createArmy({ root, game, onCourt, onFiscal, scope = () => null, 
         bar('士气', d.morale, d.morale < 45), bar('训练', d.training), bar('忠诚', d.loyalty), bar('控制', d.control),
         bar('补给', d.supply, d.supply < 35), bar('兵变之险', d.mutiny, d.mutiny >= 55)),
       h('div.ar-cols',
-        d.composition.length ? h('section.fi-sec', h('h4', '兵种构成'), d.composition.map((c) => h('div.fi-bar.in', h('span.k', c.type), h('span.v', h('i', { style: { width: `${(c.count / compMax) * 100}%` } })), h('span.n', c.count ? amt(c.count) : ''), h('small')))) : null,
-        d.units.length ? h('section.fi-sec', h('h4', '编制'), d.units.map((u) => {
-          // 满编之队并作「几队×几人」，未满的零队另列
-          const full = u.sizes.filter((n) => n >= 1000), part = u.sizes.filter((n) => n < 1000);
-          const text = [full.length ? `${num(full.length)}队×${num(full[0])}` : '', part.map((n) => num(n)).join('、')].filter(Boolean).join(' ＋ ');
+        d.composition.length ? h('section.fi-sec', h('h4', d.reported ? '兵种 · 按奏额估算' : '兵种现员'), d.composition.map((c) => h('div.fi-bar.in', h('span.k', c.type), h('span.v', h('i', { style: { width: `${(c.count / compMax) * 100}%` } })), h('span.n', people(c.count)), h('small')))) : null,
+        d.units.length ? h('section.fi-sec', h('h4', d.reported ? '分队 · 按奏额估编' : '分队编制'), d.units.map((u) => {
+          // 尾队可能并入前队，一千人与一千一百人不能合写成两队各一千。
+          const sizes = new Map();
+          for (const n of u.sizes) sizes.set(n, (sizes.get(n) || 0) + 1);
+          const text = Array.from(sizes, ([n, count]) => (count > 1 ? `${num(count)}队×` : '') + num(n)).join(' ＋ ');
           return h('p.ar-unit', h('b', { title: u.name }, u.name), h('em', u.tac), h('span', text), h('small', `历练${num(u.vet)}`));
         })) : null),
       h('div.ar-cols',

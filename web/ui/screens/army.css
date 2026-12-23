@@ -50,7 +50,9 @@
 /* 右叶窄（小屏字号有下限，半栏装不下「步兵 刀盾 十四队×一千 历练十五」一行）时两栏改一栏 */
 .ar-right { container-type: inline-size; }
 @container (max-width: 560px) { .ar-cols { grid-template-columns: minmax(0, 1fr); gap: .5rem; } }
-.ar-unit span { white-space: nowrap; }
+.ar-unit span { overflow-wrap: anywhere; }
+.ar-right .fi-bar { grid-template-columns: minmax(4em, 7.5em) minmax(2rem, 1fr) auto 0; }
+.ar-right .fi-bar .n { white-space: nowrap; }
 .ar-unit { display: grid; grid-template-columns: minmax(0, 7.5rem) auto minmax(0, 1fr) auto; align-items: baseline; gap: .5rem; margin: 0 0 .1875rem; font-size: var(--fs-2); }
 .ar-unit b { font-weight: 400; font-size: var(--fs-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ar-unit em { font-style: normal; font-size: var(--fs-1); color: #8a5a12; }

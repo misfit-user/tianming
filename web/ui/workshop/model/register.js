@@ -1,4 +1,4 @@
-// 剧本工坊 · 底册（纯逻辑）：一卷里有名有姓的，一处一行——章、字段、条目、官职、兵马、变量、年表、区划。
+// 剧本工坊 · 底册（纯逻辑）：一卷里有名有姓的，一处一行——章、字段、条目、官职、兵马、变量、年表、区划、舆图上的州县与省道。
 // 检索（Ctrl K）照它寻（seek），文中写到的另寻（inText）；国师的话里提到谁、写到哪一处，也照它认（locate）。
 import { GLANCE, CHAPTERS, MISC, chapterKeys, topTitle, topNote, entityTitle, entitySub, entityNoun, pathLabel, placeOf } from './catalog.js';
 import { valueName } from './naming.js';
@@ -38,28 +38,45 @@ export function register(sc) {
       if (isPlain(n.node)) put('区划', parse(n.path), String(n.node.name || n.node.id || ''), [t.factionName, levelName(n.node.level)].filter(Boolean).join(' · '), String(n.node.id || ''));
     }
   }
+  mapRows(sc, put);
   return rows;
 }
 
+// 舆图上的州县与省道（两份地图各存一套的，认画在图上的那一份）：翻过去就停在图上那一处。改过名的，旧名也寻得到
+function mapRows(sc, put) {
+  const field = ['map', 'mapData'].find((k) => isPlain(sc[k]) && Array.isArray(sc[k].regions) && sc[k].regions.length);
+  if (!field) return;
+  const said = (v) => (typeof v === 'string' ? v : ''), circuits = Array.isArray(sc[field].circuitRegistry) ? sc[field].circuitRegistry : [];
+  const lords = new Map((Array.isArray(sc.factions) ? sc.factions : []).filter(isPlain).map((f) => [f.id, said(f.name)]));
+  const lord = (x) => lords.get(x.factionId) || lords.get(x.owner) || said(x.factionName) || said(x.ownerName) || said(x.faction);
+  circuits.forEach((c, i) => { if (isPlain(c) && said(c.name)) put('舆图', [field, 'circuitRegistry', i], c.name, ['省道', lord(c)].filter(Boolean).join(' · '), said(c.key || c.id)); });
+  sc[field].regions.forEach((r, i) => {
+    if (!isPlain(r) || !said(r.name || r.title)) return;
+    const old = (Array.isArray(r.aliases) ? r.aliases : []).filter((a) => a && a !== r.name).join(' ');
+    put('舆图', [field, 'regions', i], r.name || r.title, ['州县', said(r.circuitName), lord(r)].filter(Boolean).join(' · '), [String(r.id ?? r.mapRegionId ?? ''), old].join(' ').trim());
+  });
+}
+
 // 名字整合的最前，打头的次之，含着的再次，只在注里的最后；同分时人物、势力在先
-const KIND_FIRST = { 人物: 0, 势力: 0.1, 章: 0.2, 字段: 0.3, 官职: 0.35, 区划: 0.4, 事件: 0.5 };
+const KIND_FIRST = { 人物: 0, 势力: 0.1, 章: 0.2, 字段: 0.3, 官职: 0.35, 区划: 0.4, 舆图: 0.45, 事件: 0.5 };
 const biasOf = (row) => KIND_FIRST[row.kind] ?? 0.8;
-export function score(row, q) {
+export function score(row, q, bias = biasOf(row)) {
   const t = row.text.toLowerCase();
-  if (t === q) return 0 + biasOf(row);
-  if (t.startsWith(q)) return 1 + biasOf(row);
-  if (t.includes(q)) return 2 + biasOf(row);
-  if (row.sub && row.sub.toLowerCase().includes(q)) return 3 + biasOf(row);
-  if (row.find && row.find.toLowerCase().includes(q)) return 4 + biasOf(row);
+  if (t === q) return 0 + bias;
+  if (t.startsWith(q)) return 1 + bias;
+  if (t.includes(q)) return 2 + bias;
+  if (row.sub && row.sub.toLowerCase().includes(q)) return 3 + bias;
+  if (row.find && row.find.toLowerCase().includes(q)) return 4 + bias;
   return -1;
 }
 
-// 照写着的字寻：→ [{ kind, rows }]，一类一组，哪一类先列照它里头最合的那一条。空格隔开的几个字都得合着；其中有一个可以是类名（「朝鲜 兵马」）
-export function seek(rows, text) {
+// 照写着的字寻：→ [{ kind, rows }]，一类一组，哪一类先列照它里头最合的那一条。空格隔开的几个字都得合着；其中有一个可以是类名（「朝鲜 兵马」）。
+// page：眼下翻开的是哪一页（顶层键）；一样合的，这一页上的先列——在舆图上寻「武昌」，先到图上那一处
+export function seek(rows, text, page = '') {
   const words = wordsOf(text), hits = [], groups = new Map();
   if (!words.length) return [];
   for (const row of rows) {
-    const each = words.map((w) => (words.length > 1 && row.kind.includes(w) ? 0 : score(row, w)));
+    const each = words.map((w) => (words.length > 1 && row.kind.includes(w) ? 0 : score(row, w, page && row.go && row.go.key === page ? 0 : biasOf(row))));
     if (each.every((s) => s >= 0)) hits.push([each.reduce((a, b) => a + b), row]);
   }
   hits.sort((a, b) => a[0] - b[0]);

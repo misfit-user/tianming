@@ -177,9 +177,8 @@
 /* 版框：四周双边，外粗内细。里头的自己滚，框不动 */
 .ws-page { position: relative; flex: 1; min-height: 0; display: flex; margin: 0 .875rem; padding: 4px; border: 2.5px solid var(--ws-mo); }
 .ws-page::before { content: ''; position: absolute; z-index: 2; inset: 3px; border: 1px solid var(--ws-mo-2); pointer-events: none; }
-.ws-page.full { margin: 0; padding: 0; border: 0; }
-.ws-page.full::before { display: none; }
-.ws-chapter:last-child > .ws-page:not(.full) { margin-bottom: .875rem; }
+.ws-page:first-child { margin-top: .875rem; }   /* 舆图不写天头 */
+.ws-chapter:last-child > .ws-page { margin-bottom: .875rem; }
 .ws-pane { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: .875rem 1.75rem 0 1.5rem; }
 .ws-pane > * { flex: none; }
 /* 没写满的一叶：底下接着空界，越往下越淡 */

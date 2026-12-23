@@ -67,7 +67,7 @@ export function createCrib({ main, session, say }) {
   main.addEventListener('pointerleave', () => { if (over) { over = ''; paint(); } });
   return {
     el,
-    // 主案换了一页：这一页有落笔处才摆；眼下的焦点由主案放回去，随之重报
-    sync(view) { over = ''; shown = null; roster = !!view.querySelector('.ws-dir'); const on = !!view.querySelector('.ws-f'); paint(); return on ? el : null; }
+    // 主案换了一页：这一页有落笔处才摆（舆图的签自带说明，也不摆）；眼下的焦点由主案放回去，随之重报
+    sync(view) { over = ''; shown = null; roster = !!view.querySelector('.ws-dir'); const on = !view.querySelector('.ws-atlas-slot') && !!view.querySelector('.ws-f'); paint(); return on ? el : null; }
   };
 }

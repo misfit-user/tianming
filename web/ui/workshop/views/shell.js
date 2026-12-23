@@ -42,7 +42,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
   const el = h('div.ws.no-dock', { role: 'application', 'aria-label': '剧本工坊' });
   hangShi();
   const noPlay = src.env.kernel() && onPlaytest ? '' : NO_KERNEL;
-  const finder = createFinder({ sc: () => session.doc.scenario, recent: () => trail().recent(8).map((p) => ({ kind: '近来', text: p.label, run: () => navigate(whereNow(p)) })), acts: () => acts(), go: (to) => navigate(to), say: () => viewSay() });
+  const finder = createFinder({ sc: () => session.doc.scenario, page: () => pageAt(session.doc.scenario, session.ui, session.ui.chapter), recent: () => trail().recent(8).map((p) => ({ kind: '近来', text: p.label, run: () => navigate(whereNow(p)) })), acts: () => acts(), go: (to) => navigate(to), say: () => viewSay() });
   const bar = createTopbar({ on: {
     home: () => goHome(), back: () => stroll(-1), forward: () => stroll(1), undo: () => undo(), redo: () => redo(),
     save: () => save(), play: () => playtest(), dock: () => toggleDock(), close: () => close(),
@@ -474,6 +474,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
         (err) => { console.warn('[workshop] 舆图没展开', err); if (slot.isConnected) put(slot, h('div.ws-empty', h('b', '舆图没展开'), h('small', msg(err)))); });
     },
     light: (e) => atlas?.light(e),
+    turn: (by) => atlas?.turn(by),
     where: () => (atlas ? atlas.where() : null)
   };
 

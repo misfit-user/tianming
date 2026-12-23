@@ -29,7 +29,7 @@ function nameLine(r, words) {
 }
 const brief = (t, n) => (t.length > n ? t.slice(0, n) + '…' : t);
 
-// o：{ sc() 眼下这一卷, recent() 近来看过的几处, acts() 能办的几件事, go(去处), say() 把话交国师（没接国师席的为 null） }。
+// o：{ sc() 眼下这一卷, page() 眼下翻开的哪一页, recent() 近来看过的几处, acts() 能办的几件事, go(去处), say() 把话交国师（没接国师席的为 null） }。
 // 一行：{ kind, text, sub, find（另认哪些字）, go 或 run, off（做不了的缘由） }。还 { el, focus() }
 export function createFinder(o) {
   let all = [], flat = [], at = 0;              // 底册；眼下列着的一行行，指着第几行
@@ -68,7 +68,7 @@ export function createFinder(o) {
   function paint() {
     const text = q(), words = wordsOf(text), say = o.say();
     const recent = text ? [] : o.recent();
-    const groups = text ? seek(all, text) : recent.length ? [{ kind: '近来', rows: recent }] : [{ kind: '章', rows: all.filter((r) => r.kind === '章') }];
+    const groups = text ? seek(all, text, o.page?.()) : recent.length ? [{ kind: '近来', rows: recent }] : [{ kind: '章', rows: all.filter((r) => r.kind === '章') }];
     named = groups.length;
     if (prose && prose.rows.length) groups.push({ kind: '文中', rows: prose.rows });
     const few = !text || groups.reduce((n, g) => n + g.rows.length, 0) <= ALL;

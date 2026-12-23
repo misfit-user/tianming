@@ -269,12 +269,15 @@
     const activeTouches=new Map(),titles=TM.ScrollAtlasTitles?.create(canvas,schedule);
     let index,network=null,water=null,scene={},items=[],byIndex=new Map(),topology,lines,oldGeometry=[],oldSlots=[],frame=0,flight=0,lastHit=-1;
     let width=0,height=0,dpr=1,scale=1,base=1,scopeFit=1,tx=0,ty=0,auto=true,gesture=null,hover=null,firstFit=true;
+    let veil=0,framed=null,plate=null; // 图右被签盖着几个像素；镜头眼下框着哪几块（没指名的照选区）；底图在图上的四至
     let chosen=null,target=null,nodes=[],visibleNodes=[],drag=false,disposed=false,focusCells=[],worldBounds;
     let artwork=null,shade=null,memo={realm:new Map(),circuit:new Map()},lastDye='',lastMap=null,artWatched=false,layered=false;
     const cloth=TM.ScrollAtlasRelief;
     const toMap=(x,y)=>[(x-tx)/scale,(y-ty)/scale];
     const toScreen=p=>[p[0]*scale+tx,p[1]*scale+ty];
-    const minZoom=()=>Math.max(1e-5,base*.65);
+    // 收拢、居中只当签外余下的那一截是画幅；层级的远近（base）仍照整幅量，签开合不跳层
+    const room=()=>Math.max(60,width-veil);
+    const minZoom=()=>Math.max(1e-5,base*Math.min(.65,.85*room()/Math.max(1,width)));
     const maxZoom=()=>Math.max(base*340,12);
     function bounds(cells) {
       let b=blank();
@@ -284,62 +287,84 @@
     function viewport() {
       return [toMap(0,0),toMap(width,height)].flat();
     }
-    function limit() {
+    function limited(s,x,y) {
       const b=scene.drawing?plotArea():worldBounds,p=clamp(Math.min(width,height)*.14,28,100);
-      tx=clamp(tx,p-b[2]*scale,width-p-b[0]*scale);ty=clamp(ty,p-b[3]*scale,height-p-b[1]*scale);
+      return {scale:s,tx:clamp(x,p-b[2]*s,room()-p-b[0]*s),ty:clamp(y,p-b[3]*s,height-p-b[1]*s)};
     }
+    function limit() {({tx,ty}=limited(scale,tx,ty));}
     function stopFlight(){if(flight){cancelAnimationFrame(flight);flight=0;}}
-    function flyTier(level) {
+    // 镜头滑过去：以两头镜头都对得上的那一点为心推拉，不绕弯；远近相当的就平移。嫌动的直接到
+    const still=()=>!!global.matchMedia?.('(prefers-reduced-motion: reduce)').matches||global.document?.documentElement?.dataset?.motion==='less';
+    function glide(to) {
       stopFlight();
-      const want=clamp(base*(2000/[2000,1000,430][level]),minZoom(),maxZoom());
-      if(!Number.isFinite(want)||!width||!height)return;
-      const [a,b]=toMap(width/2,height/2),from=scale,started=performance.now();
-      auto=false;
-      const apply=(t)=>{
-        scale=from*Math.pow(want/from,t);tx=width/2-a*scale;ty=height/2-b*scale;limit();schedule();
-      };
-      if(global.matchMedia?.('(prefers-reduced-motion: reduce)').matches||Math.abs(want-from)<.001){
-        apply(1);return;
-      }
+      const from={scale,tx,ty},r=to.scale/scale,far=Math.abs(Math.log(r));
+      const land=()=>{({scale,tx,ty}=to);schedule();};
+      if(!Number.isFinite(far)||still()||far<1e-4&&Math.hypot(to.tx-tx,to.ty-ty)<1){land();return;}
+      const pan=far<.02,at=(a,b)=>(a*r-b)/(r-1),px=at(from.tx,to.tx),py=at(from.ty,to.ty);
+      const started=performance.now(),ms=Math.min(460,240+far*70);
       const advance=now=>{
         if(disposed)return;
-        const t=clamp((now-started)/240,0,1);
-        flight=t<1?requestAnimationFrame(advance):0;
-        apply(t*t*(3-2*t));
+        const k=clamp((now-started)/ms,0,1),t=k*k*(3-2*k),q=Math.pow(r,t);
+        if(k===1){flight=0;land();return;}
+        flight=requestAnimationFrame(advance);
+        scale=from.scale*q;
+        tx=pan?from.tx+(to.tx-from.tx)*t:px-(px-from.tx)*q;
+        ty=pan?from.ty+(to.ty-from.ty)*t:py-(py-from.ty)*q;
+        schedule();
       };
       flight=requestAnimationFrame(advance);
     }
-    function zoom(k,x=width/2,y=height/2) {
+    function flyTier(level) {
+      const want=clamp(base*(2000/[2000,1000,430][level]),minZoom(),maxZoom());
+      if(!Number.isFinite(want)||!width||!height)return;
+      const x=room()/2,y=height/2,[a,b]=toMap(x,y);
+      auto=false;glide(limited(want,x-a*want,y-b*want));
+    }
+    function zoom(k,x=room()/2,y=height/2) {
       stopFlight();
       const [a,b]=toMap(x,y);auto=false;scale=clamp(scale*k,minZoom(),maxZoom());
       tx=x-a*scale;ty=y-b*scale;limit();schedule();
     }
-    function fit(cells=focusCells,margin=scene.boundary?.78:1) {
+    // 通幅照底图摆：盖得住的一边不露白，盖不住的一边居中（只照州县居中，底图会一头高一头低）
+    const spread=(t,a,b,size)=>b-a>=size?clamp(t,size-b,-a):(size-a-b)/2;
+    function fit(fly=!firstFit,cells=framed||focusCells,margin=scene.boundary?.78:1) {
       stopFlight();
       if(!width || !height || !index) return;
-      const b=scene.drawing?plotArea():cells.length&&cells!==index.cells?bounds(cells):worldBounds,center=mid(b);
-      const pad=width<=540?18:42,extra=scene.selected&&!scene.boundary&&!scene.drawing ? .75:margin;
-      const w=Math.max(40,width-pad*2),h=Math.max(40,height-pad*2);
-      const world=scene.drawing?plotArea():worldBounds;
-      base=Math.min(w/Math.max(1,world[2]-world[0]),h/Math.max(1,world[3]-world[1]));
-      scale=clamp(Math.min(w/Math.max(.01,b[2]-b[0]),h/Math.max(.01,b[3]-b[1]))*extra,minZoom(),maxZoom());
-      scopeFit=scale;tx=width/2-center[0]*scale;ty=height/2-center[1]*scale;auto=true;firstFit=false;schedule();
+      const world=scene.drawing?plotArea():worldBounds,whole=!!scene.drawing||!cells.length||cells===index.cells;
+      const b=whole?world:bounds(cells),center=mid(b),pad=width<=540?18:42,free=room();
+      const extra=scene.selected&&!scene.boundary&&!scene.drawing ? .75:margin,sheet=whole&&!scene.drawing?plate:null,edge=sheet?18:pad;
+      const within=(box,w,h)=>Math.min(Math.max(40,w)/Math.max(.01,box[2]-box[0]),Math.max(40,h)/Math.max(.01,box[3]-box[1]));
+      base=within(world,width-pad*2,height-pad*2);
+      const s=clamp(within(b,free-edge*2,height-edge*2)*extra,minZoom(),maxZoom());
+      let x=free/2-center[0]*s,y=height/2-center[1]*s;
+      if(sheet){x=spread(x,sheet[0]*s,sheet[2]*s,free);y=spread(y,sheet[1]*s,sheet[3]*s,height);}
+      scopeFit=s;auto=true;firstFit=false;
+      if(fly)glide({scale:s,tx:x,ty:y});else{scale=s;tx=x;ty=y;schedule();}
+    }
+    // 挑中的一处在签底下、在画外：挪出来，只挪够用的
+    function reveal(cell) {
+      const it=byIndex.get(cell?.i);
+      if(!it||!width||!height)return;
+      const m=28,[l,t]=toScreen(it.box),[r,b]=toScreen(it.box.slice(2));
+      const shift=(a,z,size)=>z-a>size-2*m?(size-a-z)/2:a<m?m-a:z>size-m?size-m-z:0;
+      const dx=shift(l,r,room()),dy=shift(t,b,height);
+      if(dx||dy){auto=false;glide({scale,tx:tx+dx,ty:ty+dy});}
     }
     function resize() {
       if(disposed) return;
       const rect=canvas.getBoundingClientRect(),a=Math.round(rect.width),b=Math.round(rect.height),ratio=Math.min(global.devicePixelRatio||1,2);
       if(a<4||b<4 || a===width&&b===height&&ratio===dpr) return;
-      const center=toMap(width/2,height/2);
+      const center=toMap(room()/2,height/2);
       width=a;height=b;dpr=ratio;canvas.width=Math.round(a*dpr);canvas.height=Math.round(b*dpr);
-      if(auto||firstFit) fit();else {tx=a/2-center[0]*scale;ty=b/2-center[1]*scale;limit();schedule();}
+      if(auto||firstFit) fit(false);else {tx=room()/2-center[0]*scale;ty=b/2-center[1]*scale;limit();schedule();}
     }
     function readCamera() {
-      return width&&height&&!auto ? {center:toMap(width/2,height/2),scale} : null;
+      return width&&height&&!auto ? {center:toMap(room()/2,height/2),scale} : null;
     }
     function restoreCamera(camera) {
       if(!camera||!width||!height||!Number.isFinite(camera.scale)||!camera.center?.every(Number.isFinite))return;
       scale=clamp(camera.scale,minZoom(),maxZoom());auto=false;
-      tx=width/2-camera.center[0]*scale;ty=height/2-camera.center[1]*scale;limit();schedule();
+      tx=room()/2-camera.center[0]*scale;ty=height/2-camera.center[1]*scale;limit();schedule();
     }
     // A review mark belongs only to the view, never to scene.selected or
     // scene.multi (both determine which map operations may run).
@@ -358,7 +383,7 @@
       if(!reviewMark)reviewOrigin={camera:readCamera(),scopeFit};
       stopFlight();reviewMark=item;
       canvas.dataset.reviewCell=cell.id;
-      fit([cell],.72);
+      fit(false,[cell],.72);
       auto=false;
       schedule();return true;
     }
@@ -490,6 +515,7 @@
       }
       if(lastMap!==idx.map){
         lastMap=idx.map;artwork=cloth?.frame(idx.map);
+        plate=artwork?[artwork[4],artwork[5],artwork[0]*2100+artwork[2]*1540+artwork[4],artwork[1]*2100+artwork[3]*1540+artwork[5]]:null;
         if(artwork&&!artWatched){artWatched=true;cloth.ready().then(()=>schedule());}
       }
       const dye=JSON.stringify([idx.lead,...Array.from(idx.realms.values(),r=>[r.key,r.color])]);
@@ -533,7 +559,7 @@
         if(selected)it.weighted=.35;
       }
       resize();
-      if(refit||firstFit) fit();else schedule();
+      if(refit||firstFit){framed=null;fit();}else schedule();
     }
     function stroke(p,color,weight) {g.strokeStyle=color;g.lineWidth=weight/scale;g.stroke(p);}
     function drawNames(visible) {
@@ -709,6 +735,21 @@
       }
       g.restore();
     }
+    // 底图盖不满画幅的时候，四边化进纸里，不露一道硬边。赶在州县落墨之前，只淡底图
+    function feather() {
+      const [l,t]=toScreen(plate),[r,b]=toScreen(plate.slice(2)),d=clamp(Math.min(width,height)*.05,16,44);
+      const edge=(x0,y0,x1,y1,...box)=>{
+        const shadeOff=g.createLinearGradient(x0,y0,x1,y1);
+        for(const [at,a] of [[0,1],[.35,.72],[.7,.2],[1,0]])shadeOff.addColorStop(at,`rgba(0,0,0,${a})`);
+        g.fillStyle=shadeOff;g.fillRect(...box);
+      };
+      g.save();g.setTransform(dpr,0,0,dpr,0,0);g.globalCompositeOperation='destination-out';
+      if(l>-d)edge(l,0,l+d,0,l-2,0,d+2,height);
+      if(r<width+d)edge(r,0,r-d,0,r-d,0,d+2,height);
+      if(t>-d)edge(0,t,0,t+d,0,t-2,width,d+2);
+      if(b<height+d)edge(0,b,0,b-d,0,b-d,width,d+2);
+      g.restore();
+    }
     function draw() {
       frame=0;if(disposed||!index||!width||!height) return;
       g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,canvas.width,canvas.height);
@@ -719,7 +760,7 @@
       const ink=draft?.lines||visibleBorders(lines,items,b,scale),trace=it=>draft?.paths.get(it.cell.i)||it.path;
       canvas.dataset.detail=draft?'overview':'exact';
       canvas.dataset.displayed=draft?draft.retained+'/'+draft.total:'original';
-      layered=Boolean(cloth?.draw(g,artwork));
+      layered=Boolean(cloth?.draw(g,artwork));if(layered)feather();
       if(canvas.dataset.relief!==(layered?'real':'paper'))canvas.dataset.relief=layered?'real':'paper';
       if(!layered)drawSeas(b);
       stroke(ink.coast,'#4d342026',3.6);
@@ -848,8 +889,10 @@
     on('wheel',e=>{if(api.disabled()) return;e.preventDefault();zoom(Math.exp(-clamp(e.deltaY,-180,180)*.0025),...local(e));},{passive:false});
     const resizeObserver=new ResizeObserver(resize);resizeObserver.observe(canvas);
     return {
-      set,zoom,flyTier,fit:cells=>fit(cells?.length?cells:undefined),reviewAt,clearPoint,nudge,repaint:schedule,readCamera,restoreCamera,
-      realmPaint:(color,key)=>shade?.realms.get(key)||ownershipKey(color,key),
+      set,zoom,flyTier,fit:cells=>{framed=cells?.length?cells:null;fit();},reveal,reviewAt,clearPoint,nudge,repaint:schedule,readCamera,restoreCamera,
+      cover:px=>{const n=Math.max(0,Math.round(px)||0);if(n===veil)return;veil=n;if(auto&&!firstFit)fit();},
+      light:cell=>{if(hover!==cell){hover=cell||null;schedule();}},
+      realmPaint:(color,key)=>shade?.realms.get(key)||ownershipKey(color,key),circuitPaint:key=>shade?.circuits.get(key)||'',
       selection:()=>({from:chosen,to:target,step:1/scale}),hasShape:c=>byIndex.has(c.i),
       pan:(x,y)=>{stopFlight();auto=false;tx+=x;ty+=y;limit();schedule();},
       dispose:()=>{disposed=true;stopFlight();titles?.dispose();events.abort();resizeObserver.disconnect();cancelAnimationFrame(frame);

@@ -25,7 +25,7 @@ export const BIG_CHARS = 60000;        // 顶层一整块超过这么多字的�
 
 export const isPlain = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 export const sizeOf = (v) => { try { return JSON.stringify(v).length; } catch (_err) { return Infinity; } };
-const wan = (n) => (Math.abs(n) >= 1e8 ? (n / 1e8).toFixed(2).replace(/\.?0+$/, '') + '亿' : (n / 1e4).toFixed(1).replace(/\.0$/, '') + '万');
+export const wan = (n) => (Math.abs(n) >= 1e8 ? (n / 1e8).toFixed(2).replace(/\.?0+$/, '') + '亿' : (n / 1e4).toFixed(1).replace(/\.0$/, '') + '万');
 export const deepCopy = (v) => (v == null || typeof v !== 'object' ? v : JSON.parse(JSON.stringify(v)));
 
 // 没法逐项摆的：键成百上千的一层（多半是对照表）、成列的坐标一类又太长的。条目再多都摆得下——点开哪一条才铺哪一条，一回只列一批

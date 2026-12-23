@@ -4,6 +4,7 @@
 //   · 一类一组、只写一回名，哪一类先列照最合的那一条；空格隔开的几个字都得合着，其中一个可以是类名；多的先列几条，点「还有 N 条」再列；
 //   · 官署底下的职、下辖署里的职也寻得着，回车翻到那一署、那一职展开着；
 //   · 文中写着的稍停再寻，等不及就回车的照样到；地图里的、程序自记的不寻；
+//   · 图上一块、区划一条同名的，平常到区划，正翻着舆图就到图上那一处；
 //   · 输入法选字时的回车不算；什么也没寻到，回车就交国师；
 //   · 走了再点进来，上回寻的字还在；Esc 罢了的不记，光标回到原来那一格；
 //   · 删一条，告示上带「撤回」，按了就回来；稿子又动了一笔，那枚「撤回」就收了（免得撤错）。
@@ -33,7 +34,8 @@ const SCROLL = {
   events: [{ name: '朝鲜来使', type: 'historical' }],
   officeTree: [{ name: '礼部', positions: [{ name: '尚书', holder: '王乙' }], subs: [{ name: '仪制司', positions: [{ name: '郎中', authority: 'decision', desc: '掌嘉礼、军礼，'.repeat(20) }] }] }],
   military: { initialTroops: [{ name: '朝鲜水师', soldiers: 3000 }, { name: '后金前锋', soldiers: 5000 }] },
-  map: { regions: [{ name: '汉城', desc: '此地的人幼习弓马，多入行伍之中。' }] }
+  map: { regions: [{ name: '汉城', desc: '此地的人幼习弓马，多入行伍之中。' }] },
+  adminHierarchy: { player: { name: '朝鲜', divisions: [{ name: '汉城', level: 'prefecture' }] } }
 };
 
 (async () => {
@@ -91,6 +93,13 @@ const SCROLL = {
     type('降将之子');
     key('Enter');
     check(session.ui.chapter === 'peopleLineages' && session.ui.sel.get('characters') === 1, '等不及就回车，照样到王乙');
+
+    // 图上一块、区划一条同名
+    const seoul = () => { enter(); type('汉城'); key('Enter'); return [session.ui.chapter, session.ui.key.get('adminMap')].join(); };
+    check(seoul() === 'adminMap,adminHierarchy', '在人物章寻汉城：到行政区划那一条');
+    shell.navigate({ chapter: 'adminMap', key: 'map' });
+    check(seoul() === 'adminMap,map' && session.ui.sel.get('map.regions') === 0, '正翻着舆图寻汉城：到图上那一处');
+    shell.navigate({ chapter: 'peopleLineages', key: 'characters', sel: [['characters'], 1] });
 
     // 没寻到、罢了
     enter();

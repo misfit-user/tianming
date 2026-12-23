@@ -63,31 +63,35 @@ export function chapterView(ctx, chapterId) {
   if (!page) pane = { el: h('div.ws-empty', h('b', '这一章空着'), h('small', '这份剧本没有属于这一章的字段。')) };
   else if (key === BRIEF) pane = { el: briefPane(ctx, chapterId, page.keys) };
   else if (key === MISSING) pane = { el: missingPane(ctx, chapterId, page.keys) };
-  else { pane = keyPane(ctx, key); where = pane.where || (() => ({ segs: [key] })); }
+  else { pane = keyPane(ctx, key, () => leafAt(ctx, ch, pages, page)); where = pane.where || (() => ({ segs: [key] })); }
 
-  // 舆图整幅摊开，不套版框；成列的自带版心（翻条目），别的在版框左缘立一道（翻页）
-  const fold = pane.full || pane.spined ? null : pageSpine(ctx, ch, pages, page, pane.parts);
-  const el = h('div.ws-chapter', pane.full ? null : pageHead(ctx, ch, page), pane.ears,
-    h('div.ws-page' + (pane.full ? '.full' : ''), fold && fold.el, pane.el));
+  // 成列的、舆图自带版心（翻条目、翻州县），别的在版框左缘立一道（翻页）。舆图顶天立地，不写天头
+  const fold = pane.spined ? null : pageSpine(ctx, ch, pages, page, pane.parts);
+  const el = h('div.ws-chapter', pane.bare ? null : pageHead(ctx, ch, page), pane.ears, h('div.ws-page', fold && fold.el, pane.el));
   return { el, light: pane.light || null, where, turn: fold ? fold.turn : pane.turn || null };
 }
 
-// 没有名录的一页怎么翻：一章一章、一页一页排下去；页里分了小目的先翻小目，翻过章首、章末，接着上一章的末页、下一章的头页
-export function pageSpine(ctx, ch, pages, page, parts) {
+// 这一页前后各是哪一页：一章一章、一页一页排下去；页里分了小目的先翻小目，翻过章首、章末，接着上一章的末页、下一章的头页。
+// → { at, of, prev, next（翻过去是哪里，一句话）, turn(by) }
+function leafAt(ctx, ch, pages, page, parts) {
   const sc = ctx.doc.scenario;
   const leaves = [{ go: { chapter: GLANCE.id }, ch: GLANCE, title: GLANCE.short }].concat(CHAPTERS, chapterKeys(sc, MISC.id).present.length ? [MISC] : [])
     .flatMap((c) => (c.go ? [c] : pagesOf(sc, c.id).map((p) => ({ go: { chapter: c.id, key: p.id }, ch: c, title: p.title }))));
   const at = leaves.findIndex((l) => l.ch === ch && l.go.key === (page ? page.id : undefined));
   const near = { prev: parts && parts.prev ? parts.prev : leaves[at - 1], next: at < 0 ? null : leaves[at + 1] };
   const turn = (by) => { const to = by < 0 ? near.prev : near.next; if (!to) return; if (to.pick) to.pick(); else ctx.navigate?.(to.go); };
-  const spine = createSpine({ chapter: ch.short, book: sc.name, onTurn: turn });
   const say = (l, word) => {
     if (!l) return '';
     if (l.pick) return word + '目「' + l.title + '」';
     return l.ch === ch ? word + '页「' + l.title + '」' : word + '章「' + (l.ch.short === l.title ? '' : l.ch.short + ' · ') + l.title + '」';
   };
-  spine.paint({ at: page ? pages.indexOf(page) + 1 : +(ch === GLANCE), of: pages.length || +(ch === GLANCE), prev: say(near.prev, '上一'), next: say(near.next, '下一') });
-  return { el: spine.el, turn };
+  return { at: page ? pages.indexOf(page) + 1 : +(ch === GLANCE), of: pages.length || +(ch === GLANCE), prev: say(near.prev, '上一'), next: say(near.next, '下一'), turn };
+}
+// 没有名录的一页，版框左缘的版心
+export function pageSpine(ctx, ch, pages, page, parts) {
+  const leaf = leafAt(ctx, ch, pages, page, parts), spine = createSpine({ chapter: ch.short, book: ctx.doc.scenario.name, onTurn: leaf.turn });
+  spine.paint(leaf);
+  return { el: spine.el, turn: leaf.turn };
 }
 
 // 页首一行：页名（与章同名的只写一遍）、做什么用；右边缺着必填的点了就到，「讲讲这一页」请国师讲
@@ -130,8 +134,11 @@ function missingPane(ctx, chapterId, keys) {
     rows);
 }
 
-// 一个顶层键的编辑处
-export function keyPane(ctx, key) {
+// 两份地图各存一套州县时，舆图画的是头一份有州县的那份
+const mapKeys = (sc) => ['map', 'mapData'].filter((k) => isPlain(sc[k]) && Array.isArray(sc[k].regions) && sc[k].regions.length);
+
+// 一个顶层键的编辑处。leaf()：前后各是哪一页（自带版心的，没选着哪一条时照它翻页）
+export function keyPane(ctx, key, leaf = null) {
   const { doc, ui } = ctx;
   const sc = doc.scenario;
   const v = sc[key];
@@ -141,11 +148,13 @@ export function keyPane(ctx, key) {
 
   if (key === 'adminHierarchy' && isPlain(v)) return treeView(base);
 
-  // 有州县可画的地图：整幅摊开（舆图引擎头一回用到才载）。两份地图都有州县时，后一份在舆图里一并改
+  // 有州县可画的地图：铺满版框（舆图引擎头一回用到才载）
   if ((key === 'map' || key === 'mapData') && ctx.atlas && isPlain(v) && Array.isArray(v.regions)) {
+    const [first] = mapKeys(sc);
+    if (first && first !== key) return { el: twinPane(ctx, key, first) };
     const slot = h('div.ws-atlas-slot');
-    ctx.atlas.mount(slot, key, ctx);
-    return { el: slot, full: true, light: (e) => ctx.atlas.light(e), where: () => ctx.atlas.where() || { segs: [key] } };
+    ctx.atlas.mount(slot, key, Object.assign({}, ctx, { leaf }));
+    return { el: slot, bare: true, spined: true, light: (e) => ctx.atlas.light(e), where: () => ctx.atlas.where() || { segs: [key] }, turn: (by) => ctx.atlas.turn(by) };
   }
 
   // 分类的变量（基础 / 其他 / 公式）与两段的时间线（过去 / 将来）：再分小目，各是一列
@@ -185,6 +194,15 @@ export function keyPane(ctx, key) {
   }
   if (shape === 'text' && (PROSE_KEYS.has(key) || v.length > 120 || v.includes('\n'))) return prosePane(base, key, v);
   return { el: h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key } }, fieldRow(base, [key], key, v, { removable: true, note: '' })) };
+}
+
+// 后一份地图：不另画一幅，说清楚它与头一份的干系，指过去
+function twinPane(ctx, key, first) {
+  const to = topTitle(first);
+  return h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key } },
+    h('p.ws-keynote', '这一份与「' + to + '」各存一套州县，游戏两处都可能读。舆图上的改动两份一并写进，这里不必另改。'),
+    h('div.ws-big', h('b', '州县'), h('span', cnt(ctx.doc.scenario[key].regions.length) + ' 处'),
+      h('b', '舆图'), h('span', h('button.ws-pb.zhu', { type: 'button', onclick: () => ctx.navigate({ key: first }) }, '到「' + to + '」看图'))));
 }
 
 // 再分小目：几列条目各是一目（名录＋详情），不是列的字段归「其余」。labelOf 目名、nounOf 条目称谓、topOf 按哪种条目称呼与分组

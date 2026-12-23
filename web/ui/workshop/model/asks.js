@@ -103,6 +103,32 @@ export function entryAsks(sc, segs) {
   return out;
 }
 
+// ---------- 舆图上的一处 ----------
+// at：world 整幅图、realm 一方、slice 一道、cell 一处州县（别的不给话）；name：它叫什么；admin：这一处在行政区划里的那一条（路径）。
+// 归属、名称、隶属、地形请国师经舆图引擎改（改了归属，户口、税赋一并过去），不在原始数据里一格格改
+export function mapAsks(sc, at, segs, name, admin = null) {
+  const pin = segs.slice(), it = '舆图上的「' + name + '」', BY = '要改的经舆图成批改，逐处说明依据，' + UNSURE + '。';
+  const tell = (label, text) => ({ id: 'tell', label, hint: '只讲，不改稿', pin, text: text + '只讲，不改稿。' });
+  const check = (label, hint, text) => ({ id: 'check', label, hint, pin, text: text + BY });
+  if (at === 'world') {
+    return [check('核各方疆界', '开局那年归谁管，错的改', '核对舆图上各方的疆界在开局那年对不对：先看各方接壤处的州县，再看飞地与孤悬的几处，归属、隶属的省道、名称不合的挑出来。'),
+      tell('讲讲天下形势', '拿这幅舆图讲讲开局时的天下形势：各方据着哪里、彼此怎么接壤、要害在哪几处、哪一面先吃紧，推演时会怎么用到。')];
+  }
+  if (at === 'realm') {
+    return [check('核疆界', '哪几处不该归它，哪几处漏了', '核对' + it + '这一方在开局那年的疆界：哪几处州县不该归它、哪几处该归它而没归，各道所辖对不对。'),
+      tell('讲讲形势', '讲讲' + it + '这一方的形势：四邻是谁、要害在哪几处、哪一面吃紧、钱粮从哪里来，推演时会怎么用到。')];
+  }
+  if (at === 'slice') {
+    return [check('核这一道', '名称与所辖州县', '核对' + it + '这一道在开局那年的名称与所辖州县：名称不对的改名，不该隶属它的改隶别的道。'),
+      tell('讲讲形势', '讲讲' + it + '这一道的形势：治所在哪里、扼着哪几条路、与谁接壤，推演时会怎么用到。')];
+  }
+  if (at !== 'cell') return [];
+  const fill = admin ? entryAsks(sc, admin).find((a) => a.id === 'fill') : null;
+  return [check('核这一处', '名称、归属、隶属、地形', '核对' + it + '这一处州县在开局那年的名称、归属、隶属的省道与地形。'),
+    fill ? Object.assign(fill, { label: '补它的区划', hint: '户口、赋税、职官空着的补上' }) : null,
+    tell('讲讲这一处', '讲讲' + it + '这一处：开局那年是什么样子、归谁管、为什么要紧，推演时会怎么用到。')].filter(Boolean);
+}
+
 // ---------- 一列还空着 ----------
 // 这一章起手就劝添的那一列（人物、势力、事件……）用那一句话；别的照时代起个头
 export function emptyAsk(sc, segs, noun) {

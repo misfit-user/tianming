@@ -18,7 +18,7 @@ function installFakeDom() {
     constructor(tag) {
       super();
       Object.assign(this, { tagName: String(tag).toUpperCase(), childNodes: [], parentNode: null, attrs: new Map(), dataset: {}, className: '', listeners: {}, value: '' });
-      this.style = { setProperty() {} };
+      this.style = { setProperty() {}, removeProperty() {} };
     }
     get classList() {
       const el = this;

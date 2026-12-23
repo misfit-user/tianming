@@ -5,24 +5,26 @@
 //   空白卷上绘两块地、分设、并入、撤除（清单里整块重写与逐项写混着）→ 每一步都与新稿逐字相同，一路撤到底回空白卷。
 // 图上的设色（web/workshop-atlas/scroll-atlas-view.js 真画幅，开在一张假画布上）：主角那一方着缃黄；州县易主，各家的色照旧；
 //   换了旗色当场重配，与重新开图配的一样。
-// 舆图章的选区与检索（web/ui/workshop/atlas/pick.js）对改过的稿子重新索引：
-//   易主后选区跟着州县换到新的一方；改名后用旧名检索仍找得到它；州县撤除后选区退到它原先的道。
+// 舆图章的选区（web/ui/workshop/atlas/pick.js）对改过的稿子重新索引：
+//   易主后选区跟着州县换到新的一方；改名后在横栏的检索（model/register.js）里写旧名仍找得到它；州县撤除后选区退到它原先的道。
 // 起始图（web/ui/workshop/atlas/sketch.js）：铺开的白纸引擎认得出可以绘地；五个势力各铺一块，
 //   州县名取都城（撞名、缺名、与势力名相混的改叫「某某治所」），相邻的共界接壤、体检无误；分设出的新块可并回原块。
-// 舆图章（web/ui/workshop/atlas/atlas.js，挂在一份只够它开起来的假文档上）：一卷里 map、mapData 两份都有州县，翻到后一份是一页说明——
-//   说与哪一份各存一套、钮到哪一份看图，都用那一份的中文名（原先写着「到「map」看图」）。
+// 舆图章（web/ui/workshop/atlas/atlas.js 连 sheet.js、land.js，挂在一份够它开起来的假文档上，画幅是假的）：
+//   从天下点到一方、一道、一处，题签跟着换；鱼尾翻同列的下一处；在签上改名，一笔写进，撤销了签上也回来；
+//   Esc 一层层退回天下，再按把签收了；收着翻到别处，照人的意思还收着；别处点名来看的一处，一挂上就停在那里；
+//   稿子里冒出要改的毛病，停一停题签上就写着几处；空图上铺起始图、绘一块新地、勘一处界，都真写进稿子。
+//   一卷里 map、mapData 两份都有州县，翻到后一份是一页说明：与哪一份各存一套、钮到哪一份看图，都用中文名。
 // 工作本是 ES 模块：拷进临时目录（目录标成 ES 模块）再 import。
 'use strict';
 const fs = require('fs');
 const os = require('os');
 const vm = require('vm');
 const path = require('path');
-const { pathToFileURL } = require('url');
 
 const WEB = path.resolve(__dirname, '..');
 const ROOT = path.resolve(WEB, '..');
 const M = require(path.join(WEB, 'workshop-atlas', 'scroll-atlas-model.js'));
-const { installFakeDom, importClosure } = require('./lib/workshop-fake-dom.js');
+const { installFakeDom, copyModules } = require('./lib/workshop-fake-dom.js');
 let passed = 0;
 function check(cond, msg) {
   if (!cond) throw new Error('[smoke-workshop-newui-atlas] FAIL ' + msg);
@@ -33,14 +35,12 @@ const J = (v) => JSON.stringify(v);
 (async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-ws-atlas-'));
   try {
-    fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
-    for (const rel of ['ui/workshop/model/path.js', 'ui/workshop/model/doc.js', 'ui/workshop/atlas/pick.js', 'ui/workshop/atlas/sketch.js']) {
-      fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
-      fs.copyFileSync(path.join(WEB, rel), path.join(dir, rel));
-    }
-    const { createDoc } = await import(pathToFileURL(path.join(dir, 'ui/workshop/model/doc.js')).href);
-    const { relocate, search } = await import(pathToFileURL(path.join(dir, 'ui/workshop/atlas/pick.js')).href);
-    const sketch = await import(pathToFileURL(path.join(dir, 'ui/workshop/atlas/sketch.js')).href);
+    installFakeDom();
+    const load = copyModules(dir, ['ui/workshop/atlas/atlas.js', 'ui/workshop/views/chapter.js', 'ui/workshop/views/shell.js']);
+    const { createDoc } = await load('ui/workshop/model/doc.js');
+    const { relocate } = await load('ui/workshop/atlas/pick.js');
+    const { register, seek } = await load('ui/workshop/model/register.js');
+    const sketch = await load('ui/workshop/atlas/sketch.js');
     const commit = (doc, edit) => {
       const p = M.plan(doc.scenario, edit);
       doc.applyPaths(p.next, p.paths, '舆图：' + p.detail);
@@ -71,8 +71,8 @@ const J = (v) => JSON.stringify(v);
     check(kept.cell && kept.cell.id === cell.id && kept.realm.key === target.id && kept.slice === kept.cell.slice,
       '选区跟着州县走：易主后落在「' + (kept.realm && kept.realm.label) + '」');
     commit(doc, { kind: 'cell', id: cell.id, values: { name: '试改之名' } });
-    const byOld = search(M.index(doc.scenario), cell.label).find((x) => x.kind === 'cell' && x.cell.id === cell.id);
-    check(byOld && byOld.label === '试改之名' && byOld.alias === cell.label, '旧名「' + cell.label + '」检索得到改名后的「' + (byOld && byOld.label) + '」');
+    const byOld = seek(register(doc.scenario), cell.label).flatMap((g) => g.rows).find((x) => x.kind === '舆图' && x.go.sel[1] === cell.i);
+    check(byOld && byOld.text === '试改之名' && J(byOld.go.sel[0]) === J(['map', 'regions']), '旧名「' + cell.label + '」检索得到改名后的「' + (byOld && byOld.text) + '」，点它到图上那一处');
 
     // ———— 图上的设色 ————
     const nil = new Proxy(function () {}, { get: (_t, k) => (k === Symbol.toPrimitive ? () => 0 : nil), apply: () => nil, set: () => true });
@@ -148,37 +148,131 @@ const J = (v) => JSON.stringify(v);
     check(sketch.circuitChoices(after, 'a').some((s) => s.id === pingcheng.slice.id) && !sketch.circuitChoices(after, 'a').some((s) => s.realm.key !== 'a'),
       '隶属可选的只是本方的道');
 
-    // ———— 舆图章：map、mapData 两份都有州县，翻到 mapData ————
-    // 数据层用真的；画幅、设色、题名这些只要「已载入」（不在这里画图）
-    installFakeDom();
+    // ———— 舆图章 ————
+    // 数据层用真的；画幅是一份只记话的假的，设色、题名这些只要「已载入」（不在这里画图）
+    let hand = null;
+    const mute = () => {};
     window.TM = { MapCircuits: {}, ScrollAtlasShape: {}, ScrollAtlasModel: M, ScrollAtlasInk: {}, ScrollAtlasRelief: {}, ScrollAtlasTitles: {},
-      ScrollAtlasView: { create: () => ({ dispose() {} }) } };
+      ScrollAtlasView: { terrainKey: () => ({ color: '', path: '' }), create: (_canvas, api) => { hand = api; return { set: mute, cover: mute, fit: mute, zoom: mute, flyTier: mute, reveal: mute, light: mute, nudge: mute, dispose: mute,
+        realmPaint: (c) => c, circuitPaint: () => '', hasShape: () => true, selection: () => ({ step: 0 }), clearPoint: () => api.point(null) }; } } };
     window.TMMapRealmLayout = {};
     window.TMAtlasTitleCore = {};
-    for (const rel of importClosure('ui/workshop/atlas/atlas.js')) {
-      fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
-      fs.copyFileSync(path.join(WEB, rel), path.join(dir, rel));
-    }
-    const { createAtlas } = await import(pathToFileURL(path.join(dir, 'ui/workshop/atlas/atlas.js')).href);
-    const { topTitle } = await import(pathToFileURL(path.join(dir, 'ui/workshop/model/catalog.js')).href);
-    const went = [];
-    const atlas = await createAtlas({ navigate: (to) => went.push(to), notice() {} });
-    const cells = { regions: [{ id: 'r1', name: '甲州' }] };
+    const { createAtlas } = await load('ui/workshop/atlas/atlas.js');
+    const { newUiState } = await load('ui/workshop/views/shell.js');
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const each = (root, fn, out = []) => { for (const c of root.children) { if (fn(c)) out.push(c); each(c, fn, out); } return out; };
+    // 开一卷的舆图：see() 题签上写着什么（名 / 哪一层），row(名) 名录里那一行，press(键) 在图上按键
+    const seat = async (doc, ui = newUiState()) => {
+      const atlas = await createAtlas({ navigate: mute, notice: mute }), slot = document.createElement('div');
+      ui.chapter = 'adminMap';
+      document.body.append(slot);
+      atlas.mount(slot, 'map', { doc, ui, notice: mute, focus: mute, leaf: () => ({ at: 2, of: 9, prev: '', next: '', turn: mute }) });
+      const by = (cls) => slot.find((e) => e.has(cls)), text = (cls) => by(cls).textContent;
+      return { atlas, slot, ui, by, text, see: () => text('wa-ti') + ' / ' + by('wa-qian').children[1].textContent,
+        rows: () => each(slot, (e) => e.has('wa-row')).map((e) => e.children[1].textContent + ' ' + e.children[3].textContent),
+        row: (name) => each(slot, (e) => e.has('wa-row')).find((e) => e.children[1].textContent === name),
+        input: (fk) => slot.find((e) => e.dataset.fk === fk), button: (label) => each(slot, (e) => e.tagName === 'BUTTON').find((e) => e.textContent === label),
+        open: () => by('wa-juan').has('open'), folio: () => slot.find((e) => e.has('ws-xin')).children.find((e) => e.tagName === 'SPAN').textContent,
+        press: (key, init) => by('wa').fire('keydown', Object.assign({ key, target: by('wa-canvas') }, init)) };
+    };
+    const ming = createDoc(JSON.parse(text)), was = J(ming.scenario);
+    const p1 = await seat(ming);
+    check(p1.see() === '天下 / 18 方 43 道 307 处' && p1.rows()[0] === '明朝廷 18 道 195 处' && p1.rows().length === 18 && !p1.open(), '天下：签收着，纸上列各方，地多的在前（' + p1.see() + '；' + p1.rows()[0] + '）');
+    p1.row('明朝廷').click();
+    check(p1.see() === '明朝廷 / 势力' && p1.open() && p1.folio() === '118', '点一方进去，签就展开；鱼尾之间是第 1 方、共 18 方：' + p1.see() + ' ' + p1.folio());
+    p1.row('湖广').click();
+    p1.row('武昌府').click();
+    check(p1.see() === '武昌府 / 州县' && p1.text('wa-path') === '天下›明朝廷›湖广', '一层层点到一处：' + p1.text('wa-path') + '›' + p1.see());
+    p1.atlas.turn(1);
+    const hanyang = M.index(ming.scenario).cells.find((c) => c.label === '汉阳府');
+    check(p1.see() === '汉阳府 / 州县' && p1.folio() === '215' && J(p1.atlas.where().segs) === J(['map', 'regions', hanyang.i]), '鱼尾翻到同一道的下一处：' + p1.see() + ' ' + p1.folio());
+    const name = p1.input('cell-name');
+    name.value = '汉口';
+    name.fire('change');
+    check(M.index(ming.scenario).byId.get(hanyang.id)[0].label === '汉口' && ming.editCount() === 1 && ming.history().done.slice(-1)[0].kind === 'atlas' && p1.see() === '汉口 / 州县', '签上改名：一笔写进稿子，题签跟着改');
+    ming.undo();
+    p1.atlas.light();
+    check(J(ming.scenario) === was && p1.see() === '汉阳府 / 州县', '撤销了，签上也回来');
+    p1.ui.keys = true;
+    p1.atlas.light();
+    const raw = p1.input('fold-raw').parentNode;
+    raw.open = true;
+    raw.fire('toggle');
+    check(raw.children.length === 2 && raw.children[1].textContent.includes(hanyang.id), '原键开着，掀开「原文」就见那一条');
+    const out = [];
+    for (let i = 0; i < 3; i++) { p1.press('Escape'); out.push(p1.see()); }
+    check(J(out) === J(['湖广 / 省道', '明朝廷 / 势力', '天下 / 18 方 43 道 307 处']) && !p1.open(), 'Esc 一层层退回天下，签也收了：' + out.join('，'));
+    p1.row('后金').click();
+    p1.by('wa-qian').click();
+    p1.atlas.turn(1);
+    check(p1.see() !== '后金 / 势力' && !p1.open(), '把一方的签收了，翻到下一方还收着：' + p1.see());
+    ming.set(['map', 'regions', hanyang.i, 'factionId'], 'nobody');
+    p1.atlas.light();
+    await wait(450);
+    const mark = p1.by('wa-qian').children.find((e) => e.tagName === 'EM');
+    check(!mark.hidden && Number(mark.textContent) === M.audit(ming.scenario).problems.length, '归属写坏一处，停一停题签上就写着 ' + mark.textContent + ' 处要改');
+    p1.atlas.dispose();
+
+    const ui = newUiState();
+    ui.sel.set('map.regions', hanyang.i);
+    const p2 = await seat(createDoc(JSON.parse(text)), ui);
+    check(p2.see() === '汉阳府 / 州县' && !ui.sel.has('map.regions'), '别处点名来看的一处，一挂上就停在那里：' + p2.see());
+    p2.atlas.dispose();
+
+    // 空图：铺起始图 → 绘一块接在东头的新地 → 勘它一处界
+    const own = createDoc(JSON.parse(J({ id: 'land-smoke', name: '新卷', factions: factions.slice(0, 2), map: sketch.blankMap() })));
+    const p3 = await seat(own);
+    p3.button('铺起始图').click();
+    check(p3.rows().length === 2 && M.index(own.scenario).cells.length === 2 && own.editCount() === 1, '空图上铺起始图：' + p3.rows().join('、'));
+    p3.row('南朝').click();
+    p3.button('绘地').click();
+    const nan = M.index(own.scenario).realms.get('b').cells[0], ring = [].concat(nan.r.points || nan.r.polygon || []), east = Math.max(...ring.map((p) => p[0]));
+    const [w, tall] = [own.scenario.map.width, own.scenario.map.height];
+    for (const pt of [[w - 40, tall - 60], [w - 10, tall - 60], [w - 10, tall - 20], [w - 40, tall - 20]]) hand.addCorner(pt);
+    check(east < w - 40 && p3.see() === '绘地 / 已落 4 点', '在空处落四点：' + p3.see());
+    p3.press('Enter');
+    check(own.editCount() === 1 && p3.text('wa-err').includes('名'), '没起名收不了笔：' + p3.text('wa-err'));
+    const dao = p3.input('draw-circuit');
+    dao.click();
+    const quest = p3.slot.find((e) => e.has('ws-pick')), word = quest.find((e) => e.tagName === 'INPUT');
+    word.value = '没有的道';
+    word.fire('input');
+    check(quest.find((e) => e.has('ws-pick-none')).textContent === '没有这一道：照写就新设', '寻一个没有的道：' + quest.find((e) => e.has('ws-pick-none')).textContent);
+    word.fire('keydown', { key: 'Escape' });
+    const title = p3.input('draw-name');
+    title.value = '海隅';
+    title.fire('input');
+    p3.press('Enter');
+    const isle = M.index(own.scenario).cells.find((c) => c.label === '海隅');
+    check(isle && isle.owner === 'b' && own.editCount() === 2 && p3.see() === '海隅 / 州县', '起了名再回车：新地归「南朝」，签停在它上头（' + p3.see() + '）');
+    const shape = J(isle.r.points || isle.r.polygon);
+    p3.input('tool-boundary').click();
+    hand.point([w - 40, tall - 60], [w - 41, tall - 60]);
+    await wait(160);
+    p3.press('Enter');
+    const now2 = M.index(own.scenario).byId.get(isle.id)[0].r, bent = J(now2.points || now2.polygon);
+    check(own.editCount() === 3 && bent !== shape && bent.includes('[' + (w - 41) + ',' + (tall - 60) + ']'), '勘界：挪一个界点，试算过了，回车落定（' + own.editCount() + ' 笔；' + bent + '）');
+    p3.atlas.dispose();
+
+    // map、mapData 两份都有州县，翻到 mapData
+    const { chapterView } = await load('ui/workshop/views/chapter.js');
+    const { topTitle } = await load('ui/workshop/model/catalog.js');
+    const cells = { regions: [{ id: 'r1', name: '甲州' }] }, went = [];
     const twin = createDoc(JSON.parse(J({ id: 'twin-smoke', map: cells, mapData: cells })));
     check(J(M.mapsOf(twin.scenario)) === J(['map', 'mapData']), '两份都有州县，画图的是 map');
-    const slot = document.createElement('div');
-    atlas.mount(slot, 'mapData', { doc: twin });
-    const name = topTitle('map');
-    const go = slot.find((e) => e.tagName === 'BUTTON');
-    check(/[\u4e00-\u9fff]/.test(name) && go && go.textContent === '到「' + name + '」看图' && slot.textContent.includes('与「' + name + '」各存一套')
-      && !slot.textContent.includes('「map」'), '说明页用中文名称画图的那一份：' + J(slot.textContent));
+    const at = newUiState();
+    at.key.set('adminMap', 'mapData');
+    const leaf = chapterView({ doc: twin, ui: at, navigate: (to) => went.push(to), atlas: { mount: () => { throw new Error('后一份不该另起一幅图'); } } }, 'adminMap').el;
+    const see = topTitle('map'), go = each(leaf, (e) => e.tagName === 'BUTTON').find((e) => e.textContent.includes('看图'));
+    check(/[\u4e00-\u9fff]/.test(see) && go && go.textContent === '到「' + see + '」看图' && leaf.textContent.includes('与「' + see + '」各存一套')
+      && !leaf.textContent.includes('「map」'), '说明页用中文名称画图的那一份：' + J(leaf.textContent));
     go.click();
     check(J(went) === J([{ key: 'map' }]), '钮到画图的那一份：' + J(went));
-    atlas.dispose();
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
   console.log('[smoke-workshop-newui-atlas] PASS ' + passed + ' 项');
+  process.exit(0);
 })().catch((err) => {
   console.error(err && err.stack || err);
   process.exit(1);

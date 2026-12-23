@@ -84,6 +84,8 @@
   function draw(ctx,m) {
     if(!image||!m)return false;
     ctx.save();ctx.transform(...m);ctx.imageSmoothingEnabled=true;
+    const now=ctx.getTransform?.();   // 推近了，底图一格顶好几格画：细细补间，山水不起方块
+    ctx.imageSmoothingQuality=now&&Math.hypot(now.a,now.b)>1.5?'high':'low';
     ctx.drawImage(image,0,0,2100,1540);ctx.restore();
     return true;
   }

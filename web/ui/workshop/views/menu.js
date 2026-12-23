@@ -6,8 +6,8 @@ import { pathLabel } from '../model/catalog.js';
 import { slip } from './slip.js';
 
 // items：[{ label, hint, onpick, danger（删去之类，朱字）, on（开着没有：圈点填实）, off（做不了的缘由：灰着，点了不动） }]，
-// 或一个点开时现取的函数；base：钮的样子（纸上的 ws-pb、横栏的 ws-key）；zhu：国师的单子，朱栏
-export function menuButton(label, items, { title = '', cls = '', base = 'ws-pb', zhu = false } = {}) {
+// 或一个点开时现取的函数；base：钮的样子（纸上的 ws-pb、横栏的 ws-key）；zhu：国师的单子，朱栏；start：与钮的左缘对齐（钮在左端的）
+export function menuButton(label, items, { title = '', cls = '', base = 'ws-pb', zhu = false, start = false } = {}) {
   const btn = h('button.' + base + cls, { type: 'button', title: title || null, 'aria-haspopup': 'menu' }, label);
   return slip(btn, (close) => {
     const rows = (typeof items === 'function' ? items() : items).map((it) => h('button' + (it.danger ? '.danger' : '') + (it.off ? '.off' : '') + (it.on ? '.on' : ''), {
@@ -19,7 +19,7 @@ export function menuButton(label, items, { title = '', cls = '', base = 'ws-pb',
       rows[(rows.indexOf(document.activeElement) + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length].focus();
     } }, rows);
     return { body, focus: rows[0] };
-  }, { cls: zhu ? '.zhu' : '', end: true }).el;
+  }, { cls: zhu ? '.zhu' : '', end: !start }).el;
 }
 
 // 条目头的「请国师」：补全此条、核史实、润色文字（照这一条说话），末一项圈定了自己说。

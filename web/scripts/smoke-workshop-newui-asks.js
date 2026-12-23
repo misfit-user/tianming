@@ -127,6 +127,11 @@ const official = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, 'scenarios
     const bare = { name: '卷', characters: [{ id: 'c1', name: '丁' }], factions: [{ id: 'f1', name: '某方', description: '   ' }] };
     check(J(ids(bare, ['characters', 0])) === J(['fill', 'verify']) && J(ids(bare, ['factions', 0])) === J(['fill', 'verify']), '没有成段文字（空白不算）：不给润色');
     check(!ids(tq, []).length && !ids(tq, ['characters', 0, 'name']).length && !ids(tq, ['characters', 99999]).length, '整卷、单个字、不存在的条：不给');
+    // ---- 舆图上的一处：整幅图、一方、一道、一处各有核、有讲，话里点名；区划那一条缺着的才给补 ----
+    const lack = { name: '卷', adminHierarchy: { player: { divisions: [{ name: '甲州' }] } } }, plot = ['adminHierarchy', 'player', 'divisions', 0];
+    const spot = (at, admin) => A.mapAsks(lack, at, ['map', 'regions', 3], '甲州', admin);
+    check(['world', 'realm', 'slice', 'cell'].every((at) => J(spot(at).map((a) => a.id)) === J(['check', 'tell']) && spot(at).every((a) => J(a.pin) === J(['map', 'regions', 3]) && a.label && a.hint && (at === 'world' || a.text.includes('「甲州」')))), '每一层：核一回、讲一回，圈定这一处');
+    check(J(spot('cell', plot).map((a) => a.id)) === J(['check', 'fill', 'tell']) && J(spot('cell', plot)[1].pin) === J(plot) && !spot('blank').length, '一处州县的区划还缺着：另给一条补区划，圈的是区划那一条；空图不给');
     // ---- 长文旁：空着给拟，有字给润色、续写；不是长文的不给 ----
     const bioSegs = ['characters', 0, 'bio'];
     const pa = A.proseAsks(tq, bioSegs, c0.bio);

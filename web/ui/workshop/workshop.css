@@ -484,10 +484,12 @@ button.ws-pic.flag:is(:hover, :focus-visible, [aria-expanded="true"]) { filter: 
 .ws-pick-row.off > b { color: var(--ink-faint); }
 .ws-pick-foot > .ws-pb.on { color: var(--verm); background: var(--ws-tint); }
 /* 改动史：一道墨线贯下来，一笔一个圈，眼下这一笔点了朱；退掉了的在上头，淡着 */
-.ws-pick.shi-l { --cap: 40rem; width: 25rem; }
+.ws-pick.shi-l { --cap: 40rem; width: 30rem; }
 .ws-shi { position: relative; flex: 1; min-height: 0; overflow: auto; }
 .ws-shi > button { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: .75rem; width: 100%; padding: .3125rem .75rem .375rem 1.875rem; border: 0; cursor: pointer; text-align: left; background: none; color: var(--ink); font: inherit; }
-.ws-shi > button > span { display: flex; align-items: center; gap: .375rem; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ws-shi > button > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ws-shi > button > span > :is(i, em) { margin-right: .375rem; }
+.ws-shi > button > span > i { vertical-align: -.1875rem; }
 .ws-shi > button > small { font-size: var(--fs-1); color: var(--ink-faint); }
 .ws-shi > button em { font-style: normal; color: var(--shiqing); }
 .ws-shi > button::after { content: ''; position: absolute; left: .9375rem; top: 0; bottom: 0; width: 1px; background: rgba(var(--xian), .4); }

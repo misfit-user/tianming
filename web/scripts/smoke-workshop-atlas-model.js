@@ -105,6 +105,18 @@ check('create first named circuit and draw a territory on a truly empty document
   A.throws(()=>M.plan(next,{...e,name:'重叠',circuitId:i.cells[0].slice.id,points:[[51,42],[90,44],[83,55]]}),/重叠/);
   A.throws(()=>M.plan(next,{...e,name:'叉',circuitId:i.cells[0].slice.id,points:[[250,40],[299,98],[299,40],[250,98]]}),/界线交叉/);
 });
+check('a drawn circuit taken over leaves no empty province: its record goes to whoever holds more of it',()=>{
+  let s={id:'draft',factions:['one','two','three'].map(id=>({id,name:id,color:'#983827'}))};
+  const box=x=>[[x,40],[x+50,40],[x+50,90],[x,90]],give=(id,ownerId)=>{s=roundTrip(s,{kind:'cell',id,values:{ownerId}});};
+  for(const [i,name] of ['甲','乙','丙'].entries())s=M.plan(s,{kind:'draw',id:'',ownerId:'one',name,points:box(50+i*50),
+    ...(i?{circuitId:M.index(s).cells[0].slice.id}:{circuitName:'京畿'})}).next;
+  s.adminHierarchy.one.divisions[0].governor='张三';
+  const [a,b,c]=M.index(s).cells.map(x=>x.id),held=k=>s.adminHierarchy[k].divisions.map(p=>[p.name,p.governor,p.children.length]);
+  give(a,'two');A.deepEqual(held('one'),[['京畿','张三',2]]);A.deepEqual(held('two'),[['京畿',undefined,1]]);
+  give(b,'two');give(c,'three');
+  A.deepEqual([held('one'),held('two'),held('three')],[[],[['京畿','张三',2]],[['京畿',undefined,1]]]);
+  A.equal(M.audit(s).ok,true);
+});
 check('rename only anchored place labels, never rewrite textual IDs or troop affiliation',()=>{
   const s=copy(sc),id='b',label='原州';
   s.map.regions[1].name=label;s.mapData.regions[1].name=label;
@@ -159,6 +171,22 @@ if(!process.argv.includes('--quick')) {
         const a=out.publicTreasuryConfig.accounts.find(a=>a.source?.kind==='region'&&a.source.id===c.r.adminBinding);
         A.equal(a.factionId,target.id,'treasury matches transferred source');
       }
+    });
+    check(l+' a circuit changes hands with its province record; split, the record goes with the larger part',()=>{
+      const j=M.jurisdictions(s,idx),slice=[...idx.slices.values()].find(x=>x.cells.length>2&&j.slices.get(x.key)?.node.capitalChildId);
+      const was=j.slices.get(slice.key),[t,u]=[...idx.factions.values()].filter(x=>x.id!==slice.owner&&idx.realms.has(x.id));
+      const give=(sc,cells,to)=>cells.reduce((n,c)=>M.plan(n,{kind:'cell',id:c.id,values:{ownerId:to}}).next,sc);
+      const where=sc=>{const slot=M.jurisdictions(sc).byId.get(was.node.id)[0];return {key:slot.rootKey,node:slot.node};};
+      const record=({children,prefectures,factionId,factionName,...own})=>({...own,seats:children.map(c=>c.id)});
+      const whole=give(s,slice.cells,t.id),got=where(whole);
+      A.equal(whole.adminHierarchy[got.key].factionId||got.key,t.id);
+      A.deepEqual(record(got.node),record(was.node),'the whole record, sums and seat included');
+      A.deepEqual(where(give(whole,slice.cells,slice.owner)).key,was.rootKey);
+      const split=give(give(s,slice.cells.slice(0,-1),t.id),slice.cells.slice(-1),u.id),part=where(split);
+      A.equal(part.key,got.key);A.equal(part.node.children.length,slice.cells.length-1);
+      const heads=n=>n.populationDetail.mouths;
+      A.equal(heads(part.node),heads(was.node)-heads(was.node.children.find(n=>!part.node.children.some(m=>m.id===n.id))));
+      A.equal(M.audit(split).ok,true);
     });
     check(l+' registry and matching member labels',()=>{
       const n=c.slice.label+'勘校',out=roundTrip(s,{kind:'circuit',id:c.slice.id,name:n});

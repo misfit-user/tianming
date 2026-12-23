@@ -525,7 +525,7 @@ export async function createAtlas(shell) {
     return {
       key: 's:' + s.key, name: s.label, kind: '省道', tone: dye(s.realm), path: path(outer([s.realm.label, () => goRealm(s.realm.key)]), cnt(s.cells.length) + ' 处'),
       body: [h('div.wa-form', field('道名', nameIn(s.label, (v) => edit({ kind: 'circuit', id: s.id, name: v }), { fk: 'slice-name', off: !can }), can ? '' : '这一道在省道登记里没有唯一的一条，不能在这里改名'),
-          field('归属', fromRoster({ fk: 'slice-owner', cur: f && !f.why ? f.id : null, text: s.realm.label, dot: dye(s.realm), hint: '寻一方势力', rows: brush.pots(), pick: (v) => brush.wash(s.cells, v) }), '整道的州县一齐改归')),
+          field('归属', fromRoster({ fk: 'slice-owner', cur: f && !f.why ? f.id : null, text: s.realm.label, dot: dye(s.realm), hint: '寻一方势力', rows: brush.pots(), pick: (v) => brush.wash(s.cells, v) }), '州县连同官长、账目，整道改归')),
         rows(s.cells, (c) => { const t = eng.terrainLabel(c.r.terrain); return row(c.label, c.why ? '只读' : t || UNREGISTERED, eng.terrainKey(t || UNREGISTERED).color, c, () => goCell(c.id)); })],
       foot: [reg ? guoshi('slice', [st.field, 'circuitRegistry', reg.i], s.label) : null, f && !f.why ? drawBtn({ ownerId: f.id, circuitId: s.id }) : null]
     };

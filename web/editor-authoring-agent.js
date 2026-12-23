@@ -1370,7 +1370,7 @@
     },
     {
       name: 'editAtlas',
-      description: '经舆图引擎（与「舆图」章手改是同一套）成批改地图：一批 1-64 笔，全批先校验，有一笔不对整批不写，并说明第几笔为何不对。地块、势力、省道写 mapOverview 给的 id（名称唯一时也认）。每笔 kind：cell 改一块地（name 改名、ownerId 改归属、terrain 改地形，可同给）；circuit 省道改名（id 为省道 id，name）；jurisdiction 州县改隶同一势力的另一省道（id，circuitId）；route 两块相邻地块间的通路（id，to，name 路名，hasPostRoad 驿道 true/false）；split 一块地一分为二（id，name 新州县名，可选 circuitId 或 circuitName、terrain）；merge 并入相邻地块（id，into）；remove 删去一块地（id）。拆、并、删只适用于工坊自绘的简单地图。引擎会一并同步区划账目、势力辖地名单、人物与驻军的驻地名。',
+      description: '经舆图引擎（与「舆图」章手改是同一套）成批改地图：一批 1-64 笔，全批先校验，有一笔不对整批不写，并说明第几笔为何不对。地块、势力、省道写 mapOverview 给的 id（名称唯一时也认）。每笔 kind：cell 改一块地（name 改名、ownerId 改归属、terrain 改地形，可同给）；circuit 省道改名（id 为省道 id，name）；jurisdiction 州县改隶同一势力的另一省道（id，circuitId）；route 两块相邻地块间的通路（id，to，name 路名，hasPostRoad 驿道 true/false）；split 一块地一分为二（id，name 新州县名，可选 circuitId 或 circuitName、terrain）；merge 并入相邻地块（id，into）；remove 删去一块地（id）。拆、并、删只适用于工坊自绘的简单地图。引擎会一并同步区划账目、势力辖地名单、人物与驻军的驻地名；一省道的州县全划给同一方，省道那一级（官长、账目）随之过去，不必另建。',
       parameters: { type: 'object', properties: {
         operations: { type: 'array', minItems: 1, maxItems: 64, description: '依次执行的各笔', items: { type: 'object', properties: {
           kind: { type: 'string', enum: ['cell', 'circuit', 'jurisdiction', 'route', 'split', 'merge', 'remove'] },

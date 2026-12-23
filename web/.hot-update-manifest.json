@@ -3006,8 +3006,8 @@
     },
     {
       "path": "editor-authoring-agent.js",
-      "sha256": "f712dcc7704fe924f597ab8725b50b23695fd4164f5e975db5be850605bdc975",
-      "size": 384982
+      "sha256": "f080fa144c5ab5b34af9b2049daa35ca12d0e1a4db51ea2ebadd2bbf057cbed8",
+      "size": 385087
     },
     {
       "path": "editor-core.js",
@@ -6441,7 +6441,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "02f3f422ad59853dccb39db8ffd6a094b893c452ad5505cf231fe724747aedcc",
+      "sha256": "94fdeddf0aff0191ed1bc55dd57e87729a34c31b32beb35c6ac19ee46d6ebd47",
       "size": 183175
     },
     {
@@ -7781,8 +7781,8 @@
     },
     {
       "path": "ui/workshop/atlas/atlas.js",
-      "sha256": "d89ad96c2e0e9868299225c22f93908c1c731d8de7178986f7719fae5f770b97",
-      "size": 41722
+      "sha256": "d44c1154090ee5cb62c226ae1bfe77c0efbdf6810ef27bc6d1a1b34cc066a32d",
+      "size": 41737
     },
     {
       "path": "ui/workshop/atlas/brush.js",
@@ -8311,8 +8311,8 @@
     },
     {
       "path": "workshop-atlas/scroll-atlas-model.js",
-      "sha256": "efdb941f96570298b8e89e7164b061d868e1a56aafde6ef42dc4111871b260f5",
-      "size": 73844
+      "sha256": "0e488bd62465e462b3e8da89c213482d89c6affa410df3d3a03cebd484bc7bdf",
+      "size": 76136
     },
     {
       "path": "workshop-atlas/scroll-atlas-relief.js",

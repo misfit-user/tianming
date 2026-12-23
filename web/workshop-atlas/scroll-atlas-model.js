@@ -283,12 +283,15 @@
   }
   // 路径在这一层及以上的几层，由近而远（path 从势力根算起）
   const above=(root,path)=>{const out=[];for(let n=path.length-2;n>1;n-=2)out.push(at(root,path.slice(0,n)));return out;};
+  // 城乡分项（bySettlement）在现成的卷里，上级写的常不是下属之和：对得上的才跟着加减，对不上的原样留着。
   function carry(node,from,to) {
     const sums=sumsOf(node),peek=(o,p)=>p.reduce((x,k)=>x==null?undefined:x[k],o);
     const put=(o,p,n)=>{at(o,p.slice(0,-1))[p.at(-1)]=+n.toFixed(6);};
+    const rest=(o,p)=>[...arr(o.children),...arr(o.divisions)].reduce((n,x)=>n+(x===node?0:peek(x,p)||0),0);
+    const tallies=(o,p,v)=>p[0]!=='bySettlement'||Math.abs(peek(o,p)-rest(o,p)-v)<.5;
     for(const [p,v] of sums) {
-      for(const a of from)if(!to.includes(a)&&peek(a,p)>=v)put(a,p,peek(a,p)-v);
-      for(const b of to)if(!from.includes(b)&&typeof peek(b,p)==='number'&&(peek(b,p)||![...arr(b.children),...arr(b.divisions)].some(x=>x!==node&&peek(x,p))))put(b,p,peek(b,p)+v);
+      for(const a of from)if(!to.includes(a)&&peek(a,p)>=v&&tallies(a,p,v))put(a,p,peek(a,p)-v);
+      for(const b of to)if(!from.includes(b)&&typeof peek(b,p)==='number'&&(peek(b,p)||!rest(b,p))&&tallies(b,p,0))put(b,p,peek(b,p)+v);
     }
   }
   function stageJurisdiction(sc,all,edit,tx) {
@@ -499,11 +502,14 @@
         if(!Array.isArray(dest.divisions)) throw Error('目标势力的行政树无法接收此地。');
         const parent=at(source,slot.path.slice(0,-2)),listKey=slot.path[slot.path.length-2],over=above(source,slot.path);
         const [node]=parent[listKey].splice(slot.path.at(-1),1);
-        if(node.id&&listKey==='children'&&parent.capitalChildId===node.id)delete parent.capitalChildId;
+        // 从哪一级出来的、是不是那一级的治所，记在它身上：日后回来，或一道的州县都过去了，凭这个归队
+        if(listKey==='children'&&text(parent.id))node.parentDivisionId=parent.id;
+        if(node.id&&listKey==='children'&&parent.capitalChildId===node.id){delete parent.capitalChildId;node.capital=true;}
         if(listKey==='children'&&Array.isArray(parent.mappedRegions))parent.mappedRegions=parent.mappedRegions.filter(id=>id!==c.id);
         const binding=text(node.parentDivisionId);
         let destParent=dest.divisions.find(x=>binding&&text(x?.id)===binding&&Array.isArray(x.children)&&!x.mapAccounting);
-        if(sc.map?.atlasAdminVersion===1&&c.slice.registered&&canDraw(sc)) {
+        const drawn=sc.map?.atlasAdminVersion===1&&c.slice.registered&&canDraw(sc);
+        if(drawn) {
           // A newly drawn geographic circuit can span two factions. Give each
           // a separate, uniquely identified administrative segment as needed.
           const hits=dest.divisions.filter(p=>p?.mapRegionId===c.slice.id&&Array.isArray(p.children));
@@ -530,10 +536,33 @@
           destParent.children.push(node);
           if(Array.isArray(destParent.mappedRegions)&&!destParent.mappedRegions.includes(c.id))destParent.mappedRegions.push(c.id);
         } else dest.divisions.push(node);
-        if(listKey==='children' && !parent.children.length && source.divisions.includes(parent) &&
-           arr(sc.map?.provinceMigration || sc.mapData?.provinceMigration).some(p=>p.adminId===parent.id))
-          source.divisions=source.divisions.filter(x=>x!==parent);
+        if(listKey==='children'&&!parent.children.length&&source.divisions.includes(parent))follow(source,parent,destKey,drawn);
       }
+    }
+    // 一级的下属全划走了：这一级连官长、旧账、沿革跟着下属多的一方走（一样多，跟最后这一处），散在那边根下的收归它名下。
+    // 留在原主那里只是个没有辖地的空壳，丢掉又把这些一并丢了。自绘的图上，那边已有同一省道的一段，便并进那一段。
+    function follow(source,parent,destKey,drawn) {
+      const id=text(parent.id);
+      if(!id||arr(parent.divisions).length||drawn&&parent.mapRegionId!==c.slice.id)return;
+      const kin=key=>{
+        const list=arr((roots.get(key)||h[key])?.divisions).filter(x=>x&&x!==parent);
+        return drawn?arr(list.find(x=>x.mapRegionId===c.slice.id)?.children):list.filter(x=>text(x.parentDivisionId)===id);
+      };
+      const home=[destKey,...Object.keys(h)].reduce((a,b)=>kin(b).length>kin(a).length?b:a);
+      const root=edit(home),mine=kin(home);
+      if(!mine.length)return;
+      source.divisions=source.divisions.filter(x=>x!==parent);
+      for(const node of mine) {
+        const place=text(node.mapAccounting?.logicalRegionId||node.mapRegionId||node.id);
+        parent.children.push(node);carry(node,[],[parent]);
+        if(Array.isArray(parent.mappedRegions)&&place&&!parent.mappedRegions.includes(place))parent.mappedRegions.push(place);
+        if(node.capital===true&&text(node.id))parent.capitalChildId=node.id;
+      }
+      const lord={id:mine[0].factionId,name:mine[0].factionName};
+      for(const [k,x] of Object.entries(ownerValues(parent,lord,false)))if(own(parent,k)&&x)parent[k]=x;
+      syncPublicTreasury(tx,sc,parent,c,{},lord);
+      if(!drawn)root.divisions=[...root.divisions.filter(x=>!mine.includes(x)),parent];
+      else {const seg=root.divisions.find(x=>x?.mapRegionId===c.slice.id);for(const [k,x] of Object.entries(parent))if(!own(seg,k))seg[k]=x;}
     }
     for(const [key,root] of roots) tx.write(['adminHierarchy',key],root);
   }

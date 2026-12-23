@@ -187,7 +187,7 @@ export function linkEditor(ctx, segs, value, key, lk) {
 }
 
 // 名录单里的一条：前头一点是所属那一方的色，名，已故的注一声，头衔与所属
-const rosterRow = (ctx, kind) => (r) => {
+export const rosterRow = (ctx, kind) => (r) => {
   const sc = ctx.doc.scenario, top = ROSTER_TOP[kind];
   return [h('i.ws-dot', { '--c': colorOf(top, (sc[top] || [])[r.index], sc) || null }), h('b', r.name), r.dead ? h('em', '已故') : null, r.sub ? h('small', r.sub) : null,
     ctx.ui && ctx.ui.keys && r.id ? h('code', r.id) : null];

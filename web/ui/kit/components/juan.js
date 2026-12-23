@@ -58,6 +58,7 @@ export function juan({ title, note, content, actions = [], width = '46rem', heig
 window.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || !stack.length) return;
   const top = stack[stack.length - 1];
+  if (top.el.querySelector('[popover]')) return;   // 卷里还点开着一张小单（开着才在文档里）：这一下先收它
   if (top.closable) {
     e.stopPropagation();
     top.close('dismiss');

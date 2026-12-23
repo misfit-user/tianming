@@ -7066,8 +7066,8 @@
     },
     {
       "path": "ui/kit/components/juan.js",
-      "sha256": "5e6a8cb71f2edf7740fae8bc2a22839a9415cdba0923ee2e3bd22b15521be867",
-      "size": 3531
+      "sha256": "ea43d2aa444d00fdd6f56835db0539414fa134fb374c0ed87238b150f7ec0d55",
+      "size": 3664
     },
     {
       "path": "ui/kit/components/kewei.js",
@@ -7846,7 +7846,7 @@
     },
     {
       "path": "ui/workshop/model/glance.js",
-      "sha256": "2b7b4b7ebf7d6440cb279ceedc9b6ec3273fa7277e485243ab5f788f0230a73c",
+      "sha256": "5c6d206386a8c36adf8d139b3c45d05a5f72f77962bebd05aa7fe352a12f146b",
       "size": 19850
     },
     {
@@ -7926,8 +7926,8 @@
     },
     {
       "path": "ui/workshop/views/chapter.js",
-      "sha256": "5f6436c0d088e374c6fe2b6a622729d8d30c39bf0adb24a7e89af0d76e13e014",
-      "size": 15523
+      "sha256": "2b614d1305537c9f093805196ddb58fbdd2a1b2f499b2487e38fe575a75467f7",
+      "size": 15574
     },
     {
       "path": "ui/workshop/views/choice.js",
@@ -7941,8 +7941,8 @@
     },
     {
       "path": "ui/workshop/views/cover.js",
-      "sha256": "37c2a4885c76ef2738c651a9952960482c6e9458772a826e70f8c0f915eaedef",
-      "size": 1331
+      "sha256": "8d213442dc1c704275816af032829d7fe3087a22183d297b55b67f61264b2f04",
+      "size": 1221
     },
     {
       "path": "ui/workshop/views/crib.js",
@@ -7956,8 +7956,8 @@
     },
     {
       "path": "ui/workshop/views/fields.js",
-      "sha256": "b5e2dec0177467110050da89280ea3f7de5373c5b717f0afd4eab2f1ae222b58",
-      "size": 22903
+      "sha256": "608ab576e0957d4a703d486aa90778d7ca7fc0a40d5ec038e9f7c4995bb1ecaa",
+      "size": 22910
     },
     {
       "path": "ui/workshop/views/finder.js",
@@ -7966,8 +7966,8 @@
     },
     {
       "path": "ui/workshop/views/glance.js",
-      "sha256": "e6f309322b09d832f2e1c3cfeea2e9cd10f467299a328b9a99bc387226f51bbe",
-      "size": 28154
+      "sha256": "31951de06e10d31d85584cb76e45a555b15596c1c2226eb2446158fb62141b7b",
+      "size": 28997
     },
     {
       "path": "ui/workshop/views/grip.js",
@@ -8051,8 +8051,8 @@
     },
     {
       "path": "ui/workshop/workshop.css",
-      "sha256": "9773109ff01d86ac269dc03621c53c0c446c311c9ccacb6c951e4f0908ef9a30",
-      "size": 105692
+      "sha256": "c76d79995ce3df67c3a0a668d0a0ff6c88c8c190c682a966722dc1111f876bed",
+      "size": 108082
     },
     {
       "path": "vendor/models/README.md",

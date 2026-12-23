@@ -25,7 +25,7 @@ export function startDate(sc) {
   const perTurn = pick(gs.daysPerTurn);
   const ok = Number.isInteger(year) && Number.isInteger(month) && month >= 1 && month <= 12;
   const parts = [];
-  if (Number.isFinite(year)) parts.push(year + ' 年');
+  if (Number.isFinite(year)) parts.push((year < 0 ? '前 ' + -year : year) + ' 年');
   if (Number.isFinite(month)) parts.push(month + ' 月');
   if (Number.isFinite(month) && Number.isFinite(day)) parts.push(day + ' 日');
   return { year, month, day, perTurn, ok, text: parts.join(' '), era: text(gs.eraName) };
@@ -154,8 +154,8 @@ export function workList(sc, { items = [], issues = [], asks = [], lacks = [] } 
 // ---------- 换主角 ----------
 // 玩家身份（与旧编辑器的选项同一套；官方卷写的「君主」与 emperor 同义，新界面也这么认）
 export const PLAYER_ROLES = Object.freeze([
-  ['', '未指定（按是否一方之主推）'], ['emperor', '一方之主'], ['regent', '摄政 / 权臣'], ['general', '将帅'],
-  ['minister', '文臣 / 谋士'], ['prince', '诸侯 / 藩王'], ['merchant', '商人 / 平民'], ['custom', '自定']
+  ['', '未指定'], ['emperor', '一方之主'], ['regent', '摄政、权臣'], ['general', '将帅'],
+  ['minister', '文臣、谋士'], ['prince', '诸侯、藩王'], ['merchant', '商人、平民'], ['custom', '自定']
 ]);
 const RULER = /^(emperor|君主)$/i;
 

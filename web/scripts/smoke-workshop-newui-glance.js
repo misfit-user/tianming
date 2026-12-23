@@ -1,17 +1,20 @@
 #!/usr/bin/env node
-// 新界面剧本工坊 · 总览（web/ui/workshop/model/glance.js）：
+// 新界面剧本工坊 · 总览（web/ui/workshop/model/glance.js、views/glance.js）：
 //   换主角的落笔清单落进工作本后，运行时的开局契约（web/tm-start-contracts.js，原样载入）认得新主角。
 //   三卷官方剧本：同一位再定一回不动稿子；换成同势力的另一位、换到别的势力的首领，契约的结论随之换，
 //   名录里只留一个主角标记（晚唐势力表上的标记随主角的势力走）；换了人，玩家档案里照旧主角另写的几项去掉
 //   （开局仪典先读档案里的头衔、小传，留着会安到新主角头上）；撤销回原卷。
 //   新起的空白卷：头一方势力、头一位人物带编号（复现：空列添的头一条原先没有 id，契约认不得主角）；
 //   人还没归哪一方时定主角顺手归到那一方、立为首领，契约认他是一方之主；开局要件齐了，国师内核的体检（preflight）不再挡。
+//   页面（在一份够用的假文档上开工作台，国师内核是真的）：空白卷照单子一件件办——立势力、添人物、定主角（点开名录单挑势力、
+//   点开竖签挑身份）——天头从「还开不了局」变成「能开局」，内封上钤一方「可」；重查还是一方；撤回主角，印也没了；版心翻得到卷首。
 // 工作本与总览是 ES 模块：拷进临时目录（目录标成 ES 模块）再 import。
 'use strict';
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { copyModules } = require('./lib/workshop-fake-dom.js');
+const { installFakeDom, copyModules } = require('./lib/workshop-fake-dom.js');
+const { installFakeModel, all, button, until } = require('./lib/workshop-fake-model.js');
 
 const WEB = path.resolve(__dirname, '..');
 const ROOT = path.resolve(WEB, '..');
@@ -31,7 +34,7 @@ const J = (v) => JSON.stringify(v);
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-ws-glance-'));
   try {
-    const load = copyModules(dir, ['ui/workshop/model/glance.js', 'ui/workshop/model/doc.js', 'ui/workshop/model/catalog.js', 'ui/adapter/workshop.js']);
+    const load = copyModules(dir, ['ui/workshop/model/glance.js', 'ui/workshop/model/doc.js', 'ui/workshop/model/catalog.js', 'ui/adapter/workshop.js', 'ui/workshop/views/shell.js']);
     const G = await load('ui/workshop/model/glance.js');
     const { createDoc } = await load('ui/workshop/model/doc.js');
     const { newEntity } = await load('ui/workshop/model/catalog.js');
@@ -126,8 +129,47 @@ const J = (v) => JSON.stringify(v);
     const pf = A.preflight(A.makeDraft(b));
     check(pf.bootable && pf.blockers.length === 0, '空白卷：体检不再挡开局（' + J(pf.blockers) + '）');
     check(G.workList(b, { items })[0].key === 'opening', '空白卷：剩下的头一件是写开场白');
+
+    // 页面
+    installFakeDom();
+    installFakeModel();   // 国师内核的几件脚本都装上，体检就能跑
+    const { createShell, newUiState } = await load('ui/workshop/views/shell.js');
+    const book = createDoc(blankScenario()), v = book.scenario, ui = newUiState();
+    const shell = createShell({ session: { doc: book, ui, project: {} } });
+    document.body.append(shell.el);
+    const el = (cls) => shell.el.find((e) => e.has(cls));
+    const checked = () => until(() => button(shell.el, '重查') && !button(shell.el, '重查').disabled, '体检跑完');
+    const verdict = () => el('ws-head').children[0].textContent;
+    const seals = () => all(el('ws-g-cover'), (e) => e.has('ag-yin')).length;
+    await checked();
+    check(verdict() === '还开不了局' && seals() === 0 && el('ws-g-seed'), '空白卷：天头写着还开不了局，内封上没有印，开篇那一面是起稿的一句话');
+    for (const label of ['立一方势力', '添一位人物']) { button(el('ws-g-work'), label).click(); shell.navigate({ chapter: 'glance' }); }
+    check(v.factions.length === 1 && v.characters.length === 1, '照单子立了一方势力、添了一位人物');
+    book.set(['characters', 0, 'name'], '甲');
+    book.insert(['factions'], 1, Object.assign(newEntity('factions', v.factions, v), { name: '乙方' }), '立势力');
+    button(el('ws-g-work'), '定主角').click();
+    const dlg = document.body.find((e) => e.has('q-juan-veil')), pick = (fk, label) => { dlg.querySelector('[data-fk="' + fk + '"]').click(); button(dlg.find((e) => e.has('ws-pick')), label).click(); };
+    dlg.find((e) => e.has('ws-row')).click();
+    pick('home', '乙方');
+    pick('as', '将帅');
+    check(!dlg.find((e) => e.has('ws-pick')) && dlg.querySelector('[data-fk="as"]').textContent === '将帅', '挑完单子收了，格里写着挑的那一样');
+    dlg.find((e) => e.has('q-yapai')).click();
+    check(v.playerInfo.characterName === '甲' && v.playerInfo.factionName === '乙方' && v.playerInfo.playerRole === 'general' && v.factions[1].leader === '甲', '定为主角：归乙方、立为首领、身份是将帅（' + J(v.playerInfo) + '）');
+    await checked();
+    check(verdict() === '能开局' && seals() === 1, '主角定了，体检过了：能开局，内封上钤一方「可」（' + verdict() + '）');
+    button(shell.el, '重查').click();
+    check(verdict() === '体检中', '重查的工夫写着体检中（' + verdict() + '）');
+    await checked();
+    const rows = el('ws-g-work').children.length;
+    button(el('ws-g-work'), '还有').click();
+    check(verdict() === '能开局' && seals() === 1 && el('ws-g-work').children.length > rows, '查完还是能开局；把余下几件也列出来，印还是一方');
+    book.undo();
+    await checked();
+    check(verdict() === '还开不了局' && seals() === 0, '撤回主角：又开不了局，印没了');
+    all(el('ws-xin'), (e) => e.tagName === 'BUTTON').pop().click();
+    check(ui.chapter === 'scenarioOpening', '版心底下的鱼尾从总览翻到卷首');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
   console.log('[smoke-workshop-newui-glance] PASS ' + passed);
-})().catch((err) => { console.error(err && err.stack || err); process.exit(1); });
+})().then(() => process.exit(0), (err) => { console.error(err && err.stack || err); process.exit(1); });

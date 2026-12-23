@@ -73,11 +73,11 @@ export function chapterView(ctx, chapterId) {
 }
 
 // 没有名录的一页怎么翻：一章一章、一页一页排下去；页里分了小目的先翻小目，翻过章首、章末，接着上一章的末页、下一章的头页
-function pageSpine(ctx, ch, pages, page, parts) {
+export function pageSpine(ctx, ch, pages, page, parts) {
   const sc = ctx.doc.scenario;
   const leaves = [{ go: { chapter: GLANCE.id }, ch: GLANCE, title: GLANCE.short }].concat(CHAPTERS, chapterKeys(sc, MISC.id).present.length ? [MISC] : [])
     .flatMap((c) => (c.go ? [c] : pagesOf(sc, c.id).map((p) => ({ go: { chapter: c.id, key: p.id }, ch: c, title: p.title }))));
-  const at = page ? leaves.findIndex((l) => l.ch === ch && l.go.key === page.id) : -1;
+  const at = leaves.findIndex((l) => l.ch === ch && l.go.key === (page ? page.id : undefined));
   const near = { prev: parts && parts.prev ? parts.prev : leaves[at - 1], next: at < 0 ? null : leaves[at + 1] };
   const turn = (by) => { const to = by < 0 ? near.prev : near.next; if (!to) return; if (to.pick) to.pick(); else ctx.navigate?.(to.go); };
   const spine = createSpine({ chapter: ch.short, book: sc.name, onTurn: turn });
@@ -86,7 +86,7 @@ function pageSpine(ctx, ch, pages, page, parts) {
     if (l.pick) return word + '目「' + l.title + '」';
     return l.ch === ch ? word + '页「' + l.title + '」' : word + '章「' + (l.ch.short === l.title ? '' : l.ch.short + ' · ') + l.title + '」';
   };
-  spine.paint({ at: page ? pages.indexOf(page) + 1 : 0, of: pages.length, prev: say(near.prev, '上一'), next: say(near.next, '下一') });
+  spine.paint({ at: page ? pages.indexOf(page) + 1 : +(ch === GLANCE), of: pages.length || +(ch === GLANCE), prev: say(near.prev, '上一'), next: say(near.next, '下一') });
   return { el: spine.el, turn };
 }
 

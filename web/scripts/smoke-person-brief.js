@@ -100,16 +100,22 @@ const full = c.TM.Person.brief(wen, {});
 ok(full.startsWith(c.TM.Person.coreText(wen)) && full.includes('【记忆】') && full.includes('【处境】') && full.includes('【认知】') && !full.includes('【要求】'), '完整档有人物各块，不带场合规矩');
 eq(c.TM.Person.brief(wen, { occasion: 'wendui' }), c._wdBuildPrompt(wen, '温体仁'), '问对场合的完整档就是问对提示词');
 
-// ── 4. 问对经 TM.Person 拼装后逐字不变：金标准取自改造前的 _wdBuildPrompt（同一夹具、同一替身） ──
+// ── 4. 仅问对的认知片段改用发言人视角。其余部分与原 _wdBuildPrompt 的金标准逐字核对。 ──
 // 由改造前的 HEAD（3956c457）在同一夹具上算出：朝堂 3058 字、私下 3081 字
 const GOLDEN = {
   formal: '4746c31481c6c44f3926349d15bb27ecd9f3f6e789a5846279b151831e21634d',
   private: '3c42e52c0190179b4e851524d88e5297c080405ce9b1981bf3934322672bfebe'
 };
-c._wenduiMode = 'formal';
-eq(sha(c._wdBuildPrompt(wen, '温体仁')), GOLDEN.formal, '朝堂问对提示词与改造前逐字相同');
-c._wenduiMode = 'private';
-eq(sha(c._wdBuildPrompt(wen, '温体仁')), GOLDEN.private, '私下问对提示词与改造前逐字相同');
+const complete = F.cognition('温体仁');
+const speaker = F.cognition('温体仁', { speakerOnly: true });
+ok(speaker.startsWith(c.getNpcCognitionSnippet('温体仁')) && speaker.includes('分清亲历、转述与揣测')
+  && !speaker.includes('doesntKnow'), '认知保留本人所知，并区分亲历与转述');
+for (const mode of ['formal', 'private']) {
+  c._wenduiMode = mode;
+  const prompt = c._wdBuildPrompt(wen, '温体仁');
+  eq(prompt.split(speaker).length, 2, mode + ' 问对仅一份发言人认知');
+  eq(sha(prompt.replace(speaker, () => complete)), GOLDEN[mode], mode + ' 问对其余片段逐字不变');
+}
 
 // ── 5. 接线与守卫 ──
 ok(fs.existsSync(path.join(__dirname, 'arch-baselines', 'person-assembly.json')), '守卫有基线');

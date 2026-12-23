@@ -48,6 +48,19 @@
   function _genId(i) { return 'call_' + Date.now().toString(36) + '_' + i; }
   // S2 · 视觉附件：user 消息可带 images[](dataURL)——三家 provider 各自映射为多模态 content
   function _imgParts(images) { return (Array.isArray(images) ? images : []).filter(function (u) { return /^data:image\//.test(String(u || '')); }).slice(0, 4); }
+  // 图收不了有两种：模型读不了图（记住它，往后就不带图了，省得回回先碰一次壁）；接口不收这一张（太大、格式不认、坏了，只去掉这一回的）。
+  // 哪种都把图换成一句话，别的照样送到——一张图不该断送整轮活。
+  var _IMAGE_RE = /image|vision|visual|multi-?modal|图片|图像|视觉|多模态/i;
+  var _IMAGE_BAD_RE = /too (?:large|big|many)|exceed|could not process|unable to process|invalid (?:base64|image data|data url)|corrupt|unsupported (?:image )?(?:format|media)|太大|过大|超过|格式/i;
+  var _blindModels = Object.create(null);
+  function _hasImages(conv) { return (conv || []).some(function (t) { return t && t.role === 'user' && _imgParts(t.images).length; }); }
+  function _withoutImages(conv, why) {
+    return conv.map(function (t) {
+      if (!t || t.role !== 'user' || !_imgParts(t.images).length) return t;
+      var c = Object.assign({}, t, { text: (t.text ? t.text + '\n' : '') + '（这里原附有 ' + t.images.length + ' 张图，没能送到你眼前：' + (why === 'bad' ? '接口不收这样的图' : '当前模型读不了图') + '。别凭空描述图上有什么。）' });
+      delete c.images; return c;
+    });
+  }
   function _splitDataUrl(u) { var m = String(u).match(/^data:(image\/[a-z+.-]+);base64,(.*)$/i); return m ? { mime: m[1], b64: m[2] } : null; }
 
   // 走中转的 Claude 若代理不认 cache_control 会回 400；撞到一次后自动脱字段重试并本会话停用，不误触文本兜底
@@ -746,6 +759,10 @@
     if (!cfg.url) return Promise.reject(new Error('API 地址未配置'));
     if (!Array.isArray(tools) || !tools.length) return Promise.reject(new Error('callWithTools 需要 tools'));
 
+    // 图送不进去：imagesOff = 'blind'（这个模型读不了图）| 'bad'（接口不收这几张），回话上照样记一笔，宿主好说给玩家听
+    var blindKey = cfg.url + '|' + cfg.model, imagesOff = opts._imagesOff || '';
+    if (!imagesOff && _blindModels[blindKey] && _hasImages(conversation)) { imagesOff = 'blind'; conversation = _withoutImages(conversation, imagesOff); }
+
     // 三路 provider：gemini 原生 / anthropic 原生(api.anthropic.com) / openai-compat（含一切第三方中转）
     var gemini = _isGeminiNative(cfg.url);
     var anthropic = !gemini && _isAnthropic(cfg.url);
@@ -782,6 +799,7 @@
       parsed.responseInfo.maxTokens = maxTok;
       parsed.responseInfo.usage = parsed.usage; // _reportedUsage 已剔除服务端任意字段。
       parsed.explicitStream = !anthropic && !gemini && (streamRepaired || opts.explicitStream === true);
+      if (imagesOff) parsed.imagesOff = imagesOff;
       if (streamOff) parsed.streamOff = true;   // 告诉 loop：这条路不认流式，本次余下几轮别再开
       // 异常时复用既有桌面日志通道；仅固定结构统计，落盘失败不影响原请求/草稿。
       if (parsed.responseInfo.kind === 'empty' || streamRepaired) _logWire(parsed.responseInfo);
@@ -834,6 +852,12 @@
       // 刀G8 · 超限识别:400+超窗文案 → 不做注定失败的文本兜底(更长)·标 overflow 供 loop 压缩自救
       var _msg0 = String((e && e.message) || '');
       var _ovf0 = !!(e && e.status === 400 && _OVERFLOW_RE.test(_msg0));
+      // 图收不了：报错里提到图的当场去掉图重发；没说明白的，等文本兜底也不成再试这一条
+      if (!_ovf0 && e && (e.status === 413 || /^(400|404|415|422)$/.test(String(e.status)) && (_IMAGE_RE.test(_msg0) || usedTextFallback)) && _hasImages(conversation)) {
+        var why = e.status === 413 || _IMAGE_BAD_RE.test(_msg0) ? 'bad' : 'blind';
+        return callWithTools(_withoutImages(conversation, why), tools, Object.assign({}, opts, { _imagesOff: why, stream: wantStream && !streamOff }))
+          .then(function (r) { if (why === 'blind') _blindModels[blindKey] = true; return r; });
+      }
       // S4 · 实时显示退路：中转不认流式（400 里提到 stream，或事件协议本身对不上）→ 关掉流式整段重取一次。
       //   不当作「模型不支持 tools」，也不进文本兜底；之后几轮由 loop 记着不再开。
       //   正文损坏/断流（invalid-json、incomplete-stream）不在此列：_fetchJSON 已按「只重取一次」处理，不能再多花一次。
@@ -912,7 +936,7 @@
   // 发布 origin 保留区需要的 11 符号
   P._toAnthropic=_toAnthropic; P._toOpenAI=_toOpenAI; P._toGemini=_toGemini;
   P._parseAnthropic=_parseAnthropic; P._parseOpenAI=_parseOpenAI; P._parseGemini=_parseGemini;
-  P._OVERFLOW_RE=_OVERFLOW_RE; P._delay=_delay; P._fetchJSON=_fetchJSON;
+  P._OVERFLOW_RE=_OVERFLOW_RE; P._delay=_delay; P._fetchJSON=_fetchJSON; P._withoutImages=_withoutImages;
   P.callWithTools=callWithTools; P.testConnection=testConnection;
   if (typeof module !== 'undefined' && module.exports) module.exports = P;
 })(typeof window !== 'undefined' ? window : (typeof global !== 'undefined' ? global : this));

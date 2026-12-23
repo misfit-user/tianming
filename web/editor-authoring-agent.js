@@ -346,6 +346,7 @@
       if (hits.length >= limit) { capped = true; return; }
       if (node == null) return;
       if (typeof node === 'string') {
+        if (node.slice(0, 11) === 'data:image/') return;   // 图的本文是一长串编码，搜短词会撞上
         if (node.toLowerCase().indexOf(q) >= 0) hits.push({ path: path, label: ownerLabel || '', snippet: node.slice(0, 60) });
         return;
       }
@@ -1303,7 +1304,7 @@
           '4. 北族(女真/契丹/党项/草原)人物追加：避免清代辫发剃额、避免无据的蒙元装束、避免角盔与奇幻甲。',
           '5. 女性/未成年/俘虏等人物追加：庄重肖像、不性化、不羞辱、不血腥。',
           '6. 剧本已有有效立绘的绝不覆盖（除非玩家点名要换）；玩家未配生图 API 时报错即停，改为把 appearance 文字描述写丰满。',
-          '7. 生成后按需复用：同一图要用到别处（势力 leaderPortrait、事件配图等）用 copyField(from,to) 直拷——图不过上下文、不重新生成、不重复扣费。'
+          '7. 游戏里会摆出来的只有人物立绘 portrait（势力领袖的像就取那个人物的），图写到别处没人看得见。同一张图要给别的人物用，copyField(from,to) 直拷——图不过上下文、不重新生成、不重复扣费。'
         ].join('\n')
       }]
     },
@@ -1627,7 +1628,7 @@
       description: '把一个字段的值原样复制到另一个字段（值不经过你的上下文·专治立绘/旗徽等大图 data URL 的复用挪移——generateImage 生成一次·copyField 多处复用零成本零重生）。享 applyEdit 同套权限/落账/回读。',
       parameters: { type: 'object', properties: {
         from: { type: 'string', description: '源字段路径·如 characters.3.portrait' },
-        to: { type: 'string', description: '目标字段路径·如 factions.2.leaderPortrait' },
+        to: { type: 'string', description: '目标字段路径·如 characters.5.portrait' },
         reason: { type: 'string', description: '为何复制(短句·落历史)' }
       }, required: ['from', 'to'] }
     },
@@ -2523,6 +2524,7 @@
           }
         }
       }
+      for (var pl = 0; pl < keepFrom; pl++) if (conv[pl] && conv[pl].looked && conv[pl].images) potential += conv[pl].images.length * _IMAGE_STAND_IN.length;
       for (var pa = 0; pa < keepFrom; pa++) {
         var pm = conv[pa];
         if (!pm || pm.role !== 'assistant' || !Array.isArray(pm.toolCalls)) continue;
@@ -2548,6 +2550,10 @@
     }
     for (var a = 0; a < keepFrom; a++) {
       var m = conv[a];
+      if (m && m.looked && m.images) {   // 早先看过的图：收起来，只留看的是哪几张
+        folded++; savedChars += m.images.length * _IMAGE_STAND_IN.length;
+        m.text += '（这几张已经收起，要再看就再调 viewImage。）'; delete m.images;
+      }
       if (!m || m.role !== 'assistant' || !Array.isArray(m.toolCalls)) continue;
       for (var b = 0; b < m.toolCalls.length; b++) {
         var tc = m.toolCalls[b];
@@ -2575,7 +2581,7 @@
     // the summary instead of preserving an oversized tail forever. User text
     // moved out of the tail is still retained verbatim by _macroUserLines.
     if (typeof maxTailTokens === 'number') {
-      while (start < conv.length && _estimateTokens(JSON.stringify(conv.slice(start), function(k, v) { return k === 'userInstruction' || k === 'userInstructions' ? undefined : v; })) > maxTailTokens) {
+      while (start < conv.length && _estimateTokens(_convJson(conv.slice(start))) > maxTailTokens) {
         start++;
         while (start < conv.length && conv[start] && conv[start].role === 'tool') start++;
       }
@@ -2613,7 +2619,7 @@
   var _WRITE_TOOLS = _MUT_TOOLS;   // 兼容旧内部命名；不得另建第二份名单
   // 刀G3(2026-07-02·CC 对照) · 只读/致变工具表：重复读去重与"纯勘察打转"检测共用。
   //   validateDraft/preflight 亦只读——结果随草稿变·但去重有"期间零写入"守卫·天然安全。
-  var _READ_TOOLS = { getField: 1, getFields: 1, searchEntities: 1, globalSearch: 1, findReferences: 1, listCollection: 1, describeSchema: 1, listGaps: 1, fieldContract: 1, genReference: 1, readSource: 1, readAttachment: 1, searchAttachment: 1, readAttachmentJson: 1, listSource: 1, grepSource: 1, mapOverview: 1, checkHistory: 1, webFetch: 1, validateDraft: 1, preflight: 1, statsAggregate: 1, readQuickTestReport: 1, listCheckpoints: 1 };
+  var _READ_TOOLS = { getField: 1, getFields: 1, searchEntities: 1, globalSearch: 1, findReferences: 1, listCollection: 1, describeSchema: 1, listGaps: 1, fieldContract: 1, genReference: 1, readSource: 1, readAttachment: 1, searchAttachment: 1, readAttachmentJson: 1, listSource: 1, grepSource: 1, mapOverview: 1, checkHistory: 1, webFetch: 1, viewImage: 1, validateDraft: 1, preflight: 1, statsAggregate: 1, readQuickTestReport: 1, listCheckpoints: 1 };
   _WORKBENCH_TOOLS.forEach(function(t){if(t.effect==='read')_READ_TOOLS[t.name]=1;if(t.effect==='draft-write')_MUT_TOOLS[t.name]=1;});
   var _TOOL_PACK_BY_NAME = {
     mapOverview: 'map', mapAssignOwner: 'map', renameRegion: 'map', editAtlas: 'map',
@@ -3021,6 +3027,74 @@
     });
   }
 
+  // 图匣（2026-12-23）：宿主给了 opts.pictures（剧本工坊）才有的本事——看图、照旧图改、多画几张给玩家挑。没给就是老规矩，generateImage 画一张直接写字段。
+  // 稿子里的图是几万字的编码，不能拿给国师读。图匣替每张图编号（图1、图2……）：国师只见编号，它写回来的编号换回真图。图匣要会：
+  //   seal(text) → text                      图的本文换成编号
+  //   open(value) → { value, missing }       编号换回图的本文；missing：没有的那个编号
+  //   src(ref) → 图 | null                   ref：编号
+  //   draw(input, { signal }) → Promise<{ ok, picture: '图3', src } | { ok, pictures: ['图4', …] }（摆给玩家挑，不写稿）| { ok: false, reason, declined（玩家说不画）}>
+  //   view(input, { signal, blind, read(path) }) → Promise<{ ok, pictures, images: [data URL], legend }>   blind：模型读不了图，只摆给玩家看
+  //   ahead(inputs, { signal })              一轮里要画几张的，先一齐开工（可缺）；随后 draw 拿同一个 input 来取
+  var _PICTURE_SPECS = {
+    generateImage: {
+      name: 'generateImage',
+      description: '画一张图，或照着旧图改一张（用玩家接的生图模型，每张都要花钱）。给了 path 就写进那个字段，随这一轮的改动等玩家取舍；不给 path，或 count 大于 1，画好的摆给玩家自己挑，不写稿。每张图有个编号（图1、图2……），往后看它、改它、抄到别处都用编号。要画几个人，就在同一轮里把几个 generateImage 一齐发出来，会同时画。先读清人设再下笔；画坏了说清哪里不对再改，别反复试。',
+      parameters: { type: 'object', properties: {
+        path: { type: 'string', description: '写进哪个字段，如 characters.3.portrait。游戏里会摆出来的只有人物立绘 portrait，写到别处没人看得见' },
+        prompt: { type: 'string', description: '画面怎么画：人物的年龄、性别、身份、外貌、服制、姿态、背景、画法。照旧图改时只写改什么、什么不许动' },
+        from: { type: 'array', items: { type: 'string' }, description: '照着哪几张改或参考：图的编号，或存着图的字段路径（characters.3.portrait）。省了就是从头画' },
+        shape: { type: 'string', description: '画幅：竖、方、横。省了是竖（立绘用竖）' },
+        count: { type: 'number', description: '画几张给玩家挑，1 到 4，省了是 1' }
+      }, required: ['prompt'] }
+    },
+    copyField: {
+      name: 'copyField',
+      description: '把一个字段的值，或一张有编号的图，原样放到另一个字段（值不经过你的上下文：立绘这样的大图画一次就够，挪用不必重画）。玩家给的图、画好还没写进稿子的图，都用它放到该放的位置。',
+      parameters: { type: 'object', properties: {
+        from: { type: 'string', description: '源字段路径（characters.3.portrait），或图的编号（图3）' },
+        to: { type: 'string', description: '目标字段路径，如 characters.5.portrait' },
+        reason: { type: 'string', description: '为何这样放（短句·落历史）' }
+      }, required: ['from', 'to'] }
+    },
+    viewImage: {
+      name: 'viewImage',
+      description: '看图：把图摆到你眼前，同时摆给玩家看。图用编号（图1）或存着图的字段路径（characters.3.portrait）指，一次最多 4 张。玩家说起图、核对立绘像不像、照图写人物、画完验看，都先看一眼再说，别凭空描述。',
+      parameters: { type: 'object', properties: {
+        pictures: { type: 'array', items: { type: 'string' }, maxItems: 4, description: '看哪几张：图的编号，或存着图的字段路径' },
+        note: { type: 'string', description: '给玩家的一句话：让他看什么（可省）' }
+      }, required: ['pictures'] }
+    }
+  };
+  // 宿主带了图匣：画图、挪图换成认得编号的说明，另添「看图」（只读的几种问法也有）；宿主自己点了工具的（opts.tools）不添
+  function _pictureTools(tools, opts) {
+    if (!opts.pictures) return tools;
+    return tools.map(function (t) { return t && _PICTURE_SPECS[t.name] || t; }).concat(opts.tools ? [] : [_PICTURE_SPECS.viewImage]);
+  }
+  // 动笔之前先看写不写得进去：画完才发现路径不对，钱就白花了
+  function _drawProblem(draft, input) {
+    if (!String(input && input.prompt || '').trim()) return '需要 prompt（画面怎么画）';
+    if (!input.path) return null;
+    if (isBlocked(input.path)) return '这个字段不能写：' + input.path;
+    var r = _resolvePath(draft, input.path, true), v = r.value;
+    if (!r.parent || r.readOnly) return _pathWriteFailure(r, input.path).reason;
+    return v == null || v === '' || typeof v === 'string' && /^(?:data:image\/|blob:|https?:)|\.(?:png|jpe?g|webp|gif|svg|avif|bmp)$/i.test(v) ? null : '「' + input.path + '」不是放图的字段，现在写的是别的';
+  }
+  function _drawTool(draft, input, runCtx) {
+    var bad = _drawProblem(draft, input);
+    if (bad) return { ok: false, errorCode: 'draw-input', reason: bad };
+    return Promise.resolve(runCtx.pictures.draw(input, { signal: runCtx.signal })).then(function (drawn) {
+      var out = Object.assign({}, drawn || { ok: false, reason: '没画成' }), src = out.src; delete out.src;
+      if (out.ok === false || !src || !input.path) return out;
+      var w = applyEdit(draft, input.path, src, { reason: '生图：' + String(input.prompt).slice(0, 40) });
+      if (w.ok === false) return Object.assign(out, { ok: false, reason: w.reason + '。图已经画好了（' + out.picture + '），用 copyField 放到对的位置，不必重画。' });
+      return Object.assign(out, { path: input.path });
+    });
+  }
+  function _viewTool(draft, input, runCtx) {
+    if (!runCtx || !runCtx.pictures) return { ok: false, errorCode: 'pictures-unavailable', reason: '这里看不了图。' };
+    return runCtx.pictures.view(input, { signal: runCtx.signal, blind: runCtx.imagesOff === 'blind', read: function (p) { return _resolvePath(draft, p).value; } });
+  }
+
   function dispatchTool(draft, name, input, surfaces, runCtx) {
     input = input || {};
     if(_WORKBENCH_TOOLS.some(function(t){return t.name===name;})) {
@@ -3034,7 +3108,9 @@
       case 'applyPush': return applyPush(draft, input.path, input.value);
       case 'removeEntity': return applyRemove(draft, input.path);
       case 'webFetch': return _webFetchTool(input, runCtx);
+      case 'viewImage': return _viewTool(draft, input, runCtx);
       case 'generateImage': {   // S4 · 生图模型为国师工作:tm_api_image 生成 → 复用 applyEdit 写回(享权限/指纹/回读全套)
+        if (runCtx && runCtx.pictures) return _drawTool(draft, input, runCtx);
         var _icfg = _loadImageApiConfig();
         if (!_icfg.key || !_icfg.url) return { ok: false, errorCode: 'image-api-missing', reason: '生图 API 未配置：请玩家在「API 设置 → 生图」里填好（存 tm_api_image）后再试；当前请改用文字描述该形象并写入相邻描述字段。' };
         if (!input.path || !input.prompt) return { ok: false, reason: '需要 path（写入字段·如 characters.3.portrait）与 prompt（画面描述）' };
@@ -3059,7 +3135,8 @@
       }
       case 'copyField': {   // 生图复用（2026-07-10）：大值(立绘 data URL)经路径直拷·不过 LLM 上下文·复用 applyEdit 享权限/指纹/落账
         if (!input.from || !input.to) return { ok: false, reason: '需要 from（源字段路径）与 to（目标字段路径）' };
-        var _cfr = _resolvePath(draft, input.from);
+        var _pic = runCtx && runCtx.pictures && runCtx.pictures.src(input.from);   // 有编号的图
+        var _cfr = _pic ? { parent: true, value: _pic } : _resolvePath(draft, input.from);
         if (!_cfr.parent || _cfr.value === undefined) return { ok: false, reason: 'from 字段不存在或为空: ' + input.from };
         var _cfw = applyEdit(draft, input.to, _cfr.value, { reason: input.reason || ('复制自 ' + input.from) });
         if (_cfw && _cfw.ok === false) return _cfw;
@@ -3671,9 +3748,8 @@
         var out = [{ role: 'user', text: _macroHead(s, draft, opts.surfaces || [], tail.length, originals), userInstructions: originals }].concat(bridge, tail);
         // Count only transmitted context, as in the automatic loop. Retained
         // instruction metadata is bookkeeping, not extra prompt content.
-        var transmitted = function(k, v) { return k === 'userInstruction' || k === 'userInstructions' ? undefined : v; };
-        var tokensBefore = _estimateTokens(JSON.stringify(conversation, transmitted));
-        var tokensAfter = _estimateTokens(JSON.stringify(out, transmitted));
+        var tokensBefore = _estimateTokens(_convJson(conversation));
+        var tokensAfter = _estimateTokens(_convJson(out));
         if (tokensAfter >= tokensBefore) return { ok: false, reason: 'no-reduction', tokensBefore: tokensBefore, tokensAfter: tokensAfter, detail: '摘要未缩小上下文，原对话和草稿已保留。' };
         return { ok: true, conversation: out, before: beforeN, after: out.length, summaryChars: s.length, tokensBefore: tokensBefore, tokensAfter: tokensAfter };
       });
@@ -3784,6 +3860,13 @@
     return lines.join('\n');
   }
 
+  // 一段对话拿去估长度时的样子：玩家原话的留底不发，不算；图不按它那几万字的 base64 算，一张折一千二百来个 token（各家的算法都在一千上下）
+  var _IMAGE_STAND_IN = new Array(4801).join('x');
+  function _convJson(conv) {
+    return JSON.stringify(conv, function (k, v) {
+      return k === 'userInstruction' || k === 'userInstructions' ? undefined : k === 'images' && Array.isArray(v) ? v.map(function () { return _IMAGE_STAND_IN; }) : v;
+    });
+  }
   // 简易 token 估算（CJK≈1.3/字·其余≈0.25/字符·与 tm-ai-infra estimateTokens 同启发式）
   function _estimateTokens(text) {
     if (!text) return 0;
@@ -3803,6 +3886,7 @@
     var planOnly = !!opts.planOnly;
     var tools = planOnly ? _planTools() : (opts.tools || AGENT_TOOLS);
     if (!_atlasEngine()) tools = tools.filter(function(t) { return !t || t.name !== 'editAtlas'; });   // 与运行同口径：没装舆图引擎不给
+    tools = _pictureTools(tools, opts);
     var conventions = (opts.conventions != null ? opts.conventions : loadConventions()) || '';   // 方向B · 剧本约定
     var system = planOnly ? _buildPlanSystemPrompt(conventions) : _buildSystemPrompt(conventions);
     tools = _runTools(tools, userRequest, opts, planOnly, (draft && draft.worldKind) === 'fictional' ? 'fictional' : 'historical');
@@ -3812,7 +3896,7 @@
     var exemplars = opts.exemplars || '';   // 方向J · few-shot 范例
     var userText = continuing ? _buildFollowUpUser(draft, userRequest, surfaces, editorContext) : _buildInitialUser(draft, userRequest, surfaces, editorContext, exemplars);
     var priorTokens = 0;
-    if (continuing) { try { priorTokens = _estimateTokens(JSON.stringify(opts.priorConversation)); } catch (e) {} }
+    if (continuing) { try { priorTokens = _estimateTokens(_convJson(opts.priorConversation)); } catch (e) {} }
     var toolsTokens = 0; try { toolsTokens = _estimateTokens(JSON.stringify(tools)); } catch (e) {}   // tools schema 每轮都发
     var perCallInput = _estimateTokens(system) + toolsTokens + priorTokens + _estimateTokens(userText);
     var maxTokens = opts.maxTokens || 120000;
@@ -4067,6 +4151,7 @@
     if (planOnly || reviewOnly || qaOnly || explainOnly) tools=tools.concat(AGENT_TOOLS.filter(function(t){return t.name==='requestTools';}));
     if (!_webReady(opts)) tools = tools.filter(function(t) { return !t || t.name !== 'webFetch'; });
     if (!_atlasEngine()) tools = tools.filter(function(t) { return !t || t.name !== 'editAtlas'; });   // 没装舆图引擎的页面不给
+    tools = _pictureTools(tools, opts);
     var allModeTools = tools.slice();
     var readOnlyMode = planOnly || reviewOnly || qaOnly || explainOnly;
     tools = _runTools(tools, userRequest, opts, readOnlyMode, worldKind);
@@ -4103,13 +4188,14 @@
       }
       if (_turnImages) _fu.images = _turnImages;
       conversation.push(_fu);
-      try { _priorTokens = _estimateTokens(JSON.stringify(opts.priorConversation)); } catch (e) {}
+      try { _priorTokens = _estimateTokens(_convJson(opts.priorConversation)); } catch (e) {}
     } else {
       var _iu = { role: 'user', text: explainOnly ? _buildExplainUser(draft, userRequest, surfaces, editorContext) : (qaOnly ? _buildQaUser(draft, userRequest, surfaces, editorContext) : (reviewOnly ? _buildReviewUser(draft, userRequest, surfaces, editorContext) : _buildInitialUser(draft, userRequest, surfaces, editorContext, exemplars, opts.memory || '', opts.runHistory || ''))) };
       _iu.userInstruction = String(userRequest || '');
       if (_turnImages) _iu.images = _turnImages;
       conversation = [_iu];
     }
+    if (opts.pictures) { var _said = conversation[conversation.length - 1]; _said.text = opts.pictures.seal(_said.text); _said.userInstruction = opts.pictures.seal(_said.userInstruction); }
     var transcript = resume ? _agentClone(resume.transcript) : [];
     var iterations = 0, finishAttempts = 0;
     // 刀G1(2026-07-02·CC QueryEngine 对照) · 预算核算修真：tokensUsed = 「下一次请求的真实上下文体量」
@@ -4120,7 +4206,7 @@
     var _convTok = 0;
     var _apiContextAnchor = null;   // 对照 tovarish-code tokens.ts：锚定最近一次真实 API 用量，仅对之后新增消息做增量估算
     function _serializeConvSlice(arr) {
-      try { return JSON.stringify(arr, function(k,v) { return k === 'userInstruction' || k === 'userInstructions' ? undefined : v; }); } catch (e) { return ''; }
+      try { return _convJson(arr); } catch (e) { return ''; }
     }
     function _convRecount() { _convTok = _estimateTokens(_serializeConvSlice(conversation)); }
     function _reqTokens() {
@@ -4158,6 +4244,7 @@
       }
     };   // 刀E · 真 AbortSignal 中断在途 fetch；外部副作用只暂存到 sideEffects
     control.webAsk = _webReady(opts) ? opts.webAsk : null;   // 读网页：每个网站先问玩家（宿主实现）
+    control.pictures = opts.pictures || null;
     if(_WORKBENCH)control.workbench=_WORKBENCH.capture({readOnly:readOnlyRun,permissions:perms,signal:control.signal});
     if(control.workbench&&opts.workbenchTask)control.workbench.task=opts.workbenchTask;
     if(opts.workbenchTask&&(!control.workbench||(opts.workbenchTask.projectId&&opts.workbenchTask.projectId!==control.workbench.projectId)))return Promise.reject(new Error('预算任务不属于当前已保存案卷，未发送 API 请求'));
@@ -4336,6 +4423,12 @@
           if (resp && resp.fallback) textToolFallback = true;
           if (resp && resp.explicitStream === true) explicitStream = true;
           if (resp && resp.streamOff === true) streamOff = true;
+          if (resp && resp.imagesOff && (resp.imagesOff === 'bad' || control.imagesOff !== 'blind')) {   // 图没送进去：说给玩家听
+            var _badPics = resp.imagesOff === 'bad';
+            control.imagesOff = resp.imagesOff;
+            if (_badPics) __aaP._withoutImages(conversation, 'bad').forEach(function (t, i) { conversation[i] = t; });   // 接口不收的这几张往后也不带；模型读不了图的留着，换了模型还能看
+            if (typeof opts.onText === 'function') { try { opts.onText(_badPics ? '（接口不收这几张图：太大，或格式不认。图没有送到国师眼前，先按文字接着做…）' : '（现用的模型读不了图，图没有送到国师眼前，先按文字接着做；要让国师看图，换一个能看图的模型…）', iterations); } catch (eIm) {} }
+          }
           // 刀H1(CC max_tokens 动态调整对照) · 输出截断自愈:被 maxTok 腰斩(没调成工具/入参 JSON 斩断)
           //   → 输出上限×2重试本轮。斩断的响应整体弃置(完好的调用也未执行·重试无双跑)。
           if (resp && resp.truncated && !control.aborted) {
@@ -4380,7 +4473,7 @@
           var finishAccepted = false;
           var roundProgress = false;
           var roundMutated = false;
-          var _executedCalls = [];
+          var _executedCalls = [], _looks = [];
           var _postDiagOn = opts.postEditDiagnostics !== false;
           var _maxReadConc = Math.max(1, Math.min(12, Number(opts.maxReadConcurrency) || 6));
           _draftCheckpoints.beginRound(iterations, control.atlasWrites.length);
@@ -4454,7 +4547,7 @@
               var deny = _permCheck(c.name, c.input, perms);
               if (deny) return { ok: false, reason: deny };
               // \u5200G3 \u00b7 \u91cd\u590d\u8bfb\u53bb\u91cd:\u540c\u540d\u540c\u53c2\u4e14\u671f\u95f4\u96f6\u5199\u5165 \u2192 \u77ed\u5b58\u6839(\u7701\u4e0a\u4e0b\u6587\u00b7\u9632\u539f\u5730\u6253\u8f6c\u00b7\u4e0d\u91cd\u8dd1)
-              if (_READ_TOOLS[c.name]) {
+              if (_READ_TOOLS[c.name] && c.name !== 'viewImage') {   // 看图每回都真摆上来：早先看过的那张可能已经收起了
                 var _rk = c.name + '|' + (function () { try { return JSON.stringify(c.input || {}); } catch (eRk) { return String(c.input); } })();
                 var _prevRead = _seenReads[_rk];
                 var readValueKey = null;
@@ -4482,13 +4575,22 @@
                   if (_diagGroups.length) _diagBefore = _captureDiagSnapshot(draft, _diagGroups);
                 }
               }
-              return Promise.resolve().then(function () { return dispatchTool(draft, c.name, c.input, surfaces, control); }).catch(function (te) {
+              // 国师写回来的编号换回真图；对话里留的仍是编号
+              var _given = c.input;
+              if (control.pictures && _MUT_TOOLS[c.name] && c.name !== 'generateImage' && c.name !== 'copyField') {
+                var _opened = control.pictures.open(c.input);
+                if (_opened.missing) return { ok: false, errorCode: 'no-such-picture', reason: '没有「' + _opened.missing + '」这张图，没写。编号以工具回执里给的为准；存着图的字段要原样留着就别写它。' };
+                _given = _opened.value;
+              }
+              return Promise.resolve().then(function () { return dispatchTool(draft, c.name, _given, surfaces, control); }).catch(function (te) {
                 if (control.aborted || (te && te.aborted)) return { ok: false, aborted: true, reason: '玩家已停止' };
                 return { ok: false, reason: '\u5de5\u5177\u6267\u884c\u51fa\u9519\uff1a' + ((te && te.message) || te) + '\uff08\u8bf7\u68c0\u67e5\u53c2\u6570\u540e\u91cd\u8bd5\uff0c\u6216\u6362\u4e2a\u5de5\u5177/\u65b9\u5f0f\uff09' };
               });
             }).then(function (result) {
               var _durMs = Math.max(0, Date.now() - _t0);
               result = result || { ok: false, reason: '工具未返回结果' };
+              var _look = null;
+              if (result.images) { _look = { text: result.legend || '（你要看的图）', images: result.images }; result = Object.assign({}, result); delete result.images; delete result.legend; }
               if (result.ok !== false && c.name === 'applyEdit') {
                 var readBack = _resolvePath(draft, c.input.path);
                 if (!readBack || (readBack.value !== result.new && JSON.stringify(readBack.value) !== JSON.stringify(result.new))) result = { ok: false, errorCode: 'write-readback-mismatch', reason: '写后回读与实际规范化目标值不一致，未确认写入成功' };
@@ -4514,6 +4616,7 @@
                 var observation = c.name + '|' + JSON.stringify(c.input || {}) + '|' + (c._readValueKey || '');
                 if (!observed[observation]) { observed[observation] = true; roundProgress = true; }
               }
+              if (c.name === 'generateImage' && _ok) roundProgress = true;   // 画给玩家挑的不写稿，也是办了事
               progressTools.push(c.name); if (progressTools.length > 5) progressTools.shift();
               var _verified = _ok && (_spec.effect === 'read' || _spec.effect === 'control' || _spec.effect === 'memory-write' || !_MUT_TOOLS[c.name] || c._stateBefore === _stateAfter || _changed);
               if (_MUT_TOOLS[c.name] && result.changed == null) result.changed = _changed;
@@ -4524,7 +4627,7 @@
               if (_receipt.durationMs == null) _receipt.durationMs = _durMs;
               control.toolReceipts.push(_receipt);
               delete c._stateAt; // 完整比较值只活于这一次调用，不进入对话/回执/日志。
-              if (_editingMode && (_MUT_TOOLS[c.name] || _spec.effect === 'memory-write' || _spec.effect === 'project-stage') && !result.aborted) {
+              if (_editingMode && (_MUT_TOOLS[c.name] || _spec.effect === 'memory-write' || _spec.effect === 'project-stage') && !result.aborted && !result.declined) {
                 var targets = result.errorCode === 'atlas-owned-field' ? ['atlas'] : _writeTargets(c.name, c.input);   // 直写被引擎挡下的，改由引擎写成了也算补上
                 if (_ok && _verified) {
                   control.failures.forEach(function(f) { f.targets = f.targets.filter(function(t) { return targets.indexOf(t) < 0; }); });
@@ -4552,8 +4655,9 @@
               if (c.name === 'askClarification' && result && result.clarify) { _clarifyResult = { questions: result.questions }; finishAccepted = true; }
               if (c.name === 'remonstrate' && result && result.remonstrate) { _remonstrateResult = { concern: result.concern, severity: result.severity, suggestion: result.suggestion }; finishAccepted = true; }
               var _contentTxt = _resultToText(result);
+              if (control.pictures) _contentTxt = control.pictures.seal(_contentTxt);
               if (_newDiags.length) _contentTxt += '\n<系统诊断>本次写入新引入以下问题，请在下轮优先修复：\n- ' + _newDiags.join('\n- ') + '\n</系统诊断>';
-              return { call: c, result: result, content: _contentTxt, durationMs: _durMs };
+              return { call: c, result: result, content: _contentTxt, durationMs: _durMs, look: _look };
             });
           }
 
@@ -4587,6 +4691,7 @@
                   _executedCalls.push(out.call);
                   record(out.call.name, out.call.input, out.result, out.durationMs);
                   toolResults.push({ id: out.call.id, name: out.call.name, content: out.content });
+                  if (out.look) _looks.push(out.look);
                 }
                 return _runNextBatch();
               });
@@ -4599,12 +4704,18 @@
                 _executedCalls.push(out.call);
                 record(out.call.name, out.call.input, out.result, out.durationMs);
                 toolResults.push({ id: out.call.id, name: out.call.name, content: out.content });
+                if (out.look) _looks.push(out.look);
                 return _runSerialItem();
               });
             }
             return _runSerialItem().then(_runNextBatch);
           }
 
+          // 一轮里要画几张的，一齐开工；写稿仍一件一件来
+          if (control.pictures && typeof control.pictures.ahead === 'function') {
+            var _draws = calls.filter(function (c) { return c && c.name === 'generateImage' && !toolExecutionDenied(c.name, issuedTools) && !_permCheck(c.name, c.input, perms) && !_drawProblem(draft, c.input); });
+            if (_draws.length) control.pictures.ahead(_draws.map(function (c) { return c.input; }), { signal: control.signal });
+          }
           return _runNextBatch().then(function () {
             _draftCheckpoints.commitRound(roundMutated);
             // 控制工具已停止时，尾部调用没有执行；恢复对话只能保留有对应结果的调用。
@@ -4614,6 +4725,8 @@
               _pendingApiContextTokens = null;
             }
             conversation.push({ role: 'tool', toolResults: toolResults });
+            // 要看的图跟在工具结果后头摆上来。userInstructions 空着：这不是玩家的话，压缩前情时不当原话留
+            _looks.forEach(function (l) { conversation.push({ role: 'user', text: l.text, images: l.images, looked: true, userInstructions: [] }); });
             _convRecount(); tokensUsed = _reqTokens();   // 刀G1 · 本轮消息已入对话·重算真实体量(70/90%提醒按真口径)
             // 刀G9 · 运行中插话:本轮工具结果落定后注入(下一轮模型即见)。finish 刚被接受的瞬间来了新话
             //   → 撤回收尾继续处理(收尾后的新指示等价"追问"·同一循环内直接续·不丢话)

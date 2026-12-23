@@ -83,11 +83,30 @@ async function run() {
  const row=entry(t,given);
  assert(!q(row).includes(t.content));
  assert(t.api.letterNote(row).includes(t.content));
+ const readOnly=await t.api.satchel(t.actor.name,()=>true);
+ assert.equal(readOnly.read()[0].group,'曾阅');
+ assert.equal(readOnly.select([0]),null);
+ assert.equal(readOnly.read()[0].body,t.content);
  assert.equal(q([t.g._npcPlans,t.g._npcActionState,t.g.memorials]),original);
  assert.equal(await t.open(),null);
  t.w._wenduiMode='formal';assert(!t.api.letterNote(row)&&!(await t.open()));t.w._wenduiMode='private';
  t.m.content='变造';assert(!t.api.letterNote(row).includes('变造'));
  const u=setup();u.deliver();const old=earlier(u);
+ const seized=await u.api.satchel(u.actor.name,()=>true);
+ assert.equal(seized.read().length,1);
+ assert.equal(seized.read()[0].kind,'查获复信');
+ assert.equal(q(seized.read()[0].shown),q([{name:u.actor.name,at:u.g.turn}]));
+ const unfolded=u.api.take(seized.select([0]))[0];
+ assert.equal(unfolded.原文,old.content);
+ assert.equal(unfolded.类别,'原函');assert.equal(unfolded.发信人表字,'少游');
+ assert(unfolded.本席旧见.includes(u.actor.name));
+ assert(!q(unfolded).includes('查获'));
+ u.g.wenduiTarget=u.writer.name;
+ const aside=await u.api.satchel(u.writer.name,()=>true);
+ const separate=u.api.take(aside.select([0]))[0];
+ assert.equal(separate.原文,old.content);
+ assert(!separate.本席旧见 && !separate.发信人表字);
+ u.g.wenduiTarget=u.actor.name;
  const reading=await u.open('那封“别员看到”的信呢？');
  assert.equal(scope(reading).曾由御前出示[0].原文,old.content);
  assert.equal(scope(reading).本人亲收可呈阅,undefined);
@@ -99,6 +118,7 @@ async function run() {
  assert.equal(await u.open('那封信呢？'),null);
  u.g._npcActionState.courtHearings.rows[0].event.actorId=u.other.id;
  assert.equal(await u.open(),null);
+ assert.equal(seized.read(),null);
  const mutations=[
   t=>t.w._tmLoadGen++,t=>t.w._wdSessionEpoch++,t=>t.w._wdTargetEpoch++,t=>t.w._wdScreenEpoch++,
   t=>t.w._wdConfronters.push('旁人'),t=>t.g.playerCharacterId='c',t=>t.g.turn++,t=>t.g.wenduiTarget='别员',

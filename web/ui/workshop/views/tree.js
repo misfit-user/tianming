@@ -149,7 +149,7 @@ export function treeView(ctx) {
     const drop = () => {
       doc.remove(segs, '删区划「' + title + '」');
       ui.sel.set(KEY, parentSegs.length > 2 ? format(parentSegs.slice(0, -1)) : format(segs.slice(0, 2)));
-      ctx.notice('已删「' + title + '」——Ctrl+Z 可撤销');
+      ctx.notice('已删「' + title + '」', '', { back: true });
       ui.rerender();
     };
     const body = h('div.ws-dbody.ws-scroll', { dataset: { sk: 'd:' + path } });

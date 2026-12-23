@@ -6,7 +6,8 @@
 //   · 点「人物」换章，点的那一枚还在、亮起，别的签也没换；它的各页列在它底下，点「尚缺」到那一页，页签也还是原来那几枚；
 //   · 添一个人，「人物」签上的人数跟着变；多出未归章的键，排尾多一枚「杂项」，撤销了收回去；
 //   · 退回：回到刚才看的那一条，前面添过人、它挪了一位也认得；再往前又回来；
-//   · 改动史：连撤三笔，单子最上头是最远的那一笔，点它的「重做」三笔都回来；
+//   · 改动史：连撤三笔，单子最上头是最远的那一笔，点它三笔都回来、主案只重画一回；点「开卷时」回到刚开卷的样子，再点回得去；
+//     记满了，最早的几笔丢了，「开卷时」就不给点；
 //   · 题签：点它到「要目」，光标在卷名上；左边那一摞书的布色，与开卷页上同一卷的书封是同一色；
 //   · 国师席收了，横栏上多一方国师的印、光标在它上头，再按一下席又回来。
 // 模块是 ES 模块：把 shell.js 连同它一路 import 的文件拷进临时目录（目录标成 ES 模块）再 import。
@@ -74,10 +75,27 @@ function check(cond, msg) {
     for (const n of [31, 32, 33]) doc.set(['factions', 0, 'strength'], n, '改成 ' + n);
     for (let i = 0; i < 3; i++) doc.undo();
     shell.el.find((e) => e.has('ws-count')).click();
-    const rows = shell.el.find((e) => e.has('ws-hist')).find((e) => e.tagName === 'OL').children;
-    check(rows[0].textContent.includes('改成 33') && rows[2].textContent.includes('改成 31'), '撤回了的列在上头，越远的越靠上（' + rows.map((r) => r.textContent).join(' / ') + '）');
-    rows[0].find((e) => e.tagName === 'BUTTON').click();
-    check(doc.get(['factions', 0, 'strength']) === 33 && !doc.canRedo(), '点最上头那一笔的「重做」，三笔都回来');
+    const sheet = () => shell.el.find((e) => e.has('ws-shi')), rows = () => sheet().children;
+    const texts = () => rows().map((r) => r.children[0].textContent);
+    check(texts()[0] === '改成 33' && texts()[2] === '改成 31' && rows()[3].has('on'), '退掉了的列在上头，越远的越靠上，底下亮着的是眼下这一笔（' + texts().join(' / ') + '）');
+    const main = shell.el.find((e) => e.has('ws-main')), put = main.replaceChildren;
+    let drawn = 0;
+    main.replaceChildren = function (...a) { if (!a.length) drawn++; return put.apply(this, a); };
+    rows()[0].click();
+    check(doc.get(['factions', 0, 'strength']) === 33 && !doc.canRedo() && drawn === 1, '点最上头那一笔，三笔都回来，主案只重画一回（' + drawn + '）');
+    check(rows()[0].has('on') && sheet().isConnected, '单子还开着，亮着的挪到了那一笔');
+    const now = JSON.stringify(doc.scenario), strokes = doc.history().done.length;
+    rows()[rows().length - 1].click();
+    check(!doc.canUndo() && doc.get(['characters']).length === 1 && doc.get(['factions', 0, 'strength']) === undefined && rows()[rows().length - 1].has('on'), '点「开卷时」，回到刚开卷的样子');
+    rows()[0].click();
+    check(JSON.stringify(doc.scenario) === now && doc.history().done.length === strokes, '再点最上头那一笔，' + strokes + ' 笔一笔不少');
+    shell.el.find((e) => e.has('ws-count')).click();
+    const long = createDoc({ name: '长卷', n: 0 });
+    for (let i = 1; i <= 402; i++) long.set(['n'], i, '第 ' + i + ' 笔');
+    long.goTo('base');
+    check(long.history().cut && long.get(['n']) === 402, '丢了最早几笔的，退不到「开卷时」，点了不动');
+    long.goTo(long.history().done[0].id);
+    check(long.get(['n']) === 3, '还记着的最早一笔退得到（' + long.get(['n']) + '）');
 
     // 题签、布色
     shell.el.find((e) => e.has('ws-name')).click();

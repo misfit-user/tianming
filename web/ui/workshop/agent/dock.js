@@ -1200,7 +1200,7 @@ export async function createDock(shellApi) {
     try { pf = agent.preflight(st.doc.scenario); } catch (err) { setStatus('体检没跑完：' + msg(err), 'warn'); return; }
     const t = newTurn('体检'), sc = st.doc.scenario;
     const blocks = readIssues(sc, pf.blockers, 'block'), hints = readIssues(sc, pf.warnings);
-    const mend = (x) => { st.doc.transact('补正：' + x.text, (tx) => { for (const o of x.fix.ops) tx.set(o.segs, o.value); }); api.notice('补上了，可撤销', 'ok'); };
+    const mend = (x) => { st.doc.transact('补正：' + x.text, (tx) => { for (const o of x.fix.ops) tx.set(o.segs, o.value); }); api.notice('补上了', 'ok', { back: true }); };
     const hand = (text) => { fill(text, false); setStatus('话拟在笺上了：看过、改过再呈'); };
     t.res.append(checkCard({ blocks, hints }, { go, mend, hand }));
     setStatus(blocks.length ? '体检：' + blocks.length + ' 样毛病会挡住开局' : '体检：能开局');

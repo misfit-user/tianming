@@ -170,6 +170,7 @@ const readScenario = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, 'scena
     check(catalog.topTitle('playerInfo') === '主角' && catalog.topTitle('memorials') === '开局章奏', '顶层中文名：主角、开局章奏');
     check(catalog.fieldLabel('loyalty', 'character') === '忠诚' && catalog.fieldLabel('leader', 'faction') === '首领' && catalog.fieldLabel(2, 'event') === '第3项', '字段中文名按语境取');
     check(catalog.entityTitle('relations', { from: '甲', to: '乙' }) === '甲 — 乙' && catalog.entityTitle('x', {}, 4) === '第5项', '条目名：关系两端、无名按序');
+    check(catalog.entityTitle('personalGoals', { id: 'goal_1', type: 'protect', longTerm: '守住祖宗江山' }) === '守住祖宗江山' && catalog.entityTitle('politicalRules', { id: 'x-council', kind: 'treaty', status: 'active' }, 1) === '第2项', '没有名目的：取它写着的话；只有编号、代号的说第几项');
 
     // ———— 两种写法 ————
     const tRows = dialect.variableRows(tianqi);

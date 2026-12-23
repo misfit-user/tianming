@@ -191,7 +191,7 @@ export function collectionView(ctx, { segs, top, groupKey = top, noun = entityNo
   function removeOne(i) {
     const title = entityTitle(top, list()[i], i);
     doc.remove(segs.concat(i), '删' + noun + '「' + title + '」');
-    ctx.notice('已删' + noun + '「' + title + '」——Ctrl+Z 可撤销');
+    ctx.notice('已删' + noun + '「' + title + '」', '', { back: true });
   }
 
   function renderDetail() {

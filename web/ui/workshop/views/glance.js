@@ -174,7 +174,7 @@ function workRow(ctx, r, entry, { first, hand }) {
   return h('li.' + r.level, h('i', (chapterById(r.chapter) || {}).short === '总览' ? '体检' : chapterById(r.chapter).short),
     h('div', h('b', r.text), names ? h('small', { title: names }, names) : null),
     h('span.acts',
-      r.fix ? b(r.fix.label, () => { doc.transact('补正：' + r.text, (tx) => { for (const o of r.fix.ops) tx.set(o.segs, o.value); }); ctx.notice('补上了，可撤销', 'ok'); }, '.zhu') : null,
+      r.fix ? b(r.fix.label, () => { doc.transact('补正：' + r.text, (tx) => { for (const o of r.fix.ops) tx.set(o.segs, o.value); }); ctx.notice('补上了', 'ok', { back: true }); }, '.zhu') : null,
       own ? b(own.label, own.run, first ? '.solid' : '') : r.key === 'lacks' ? b('去看', () => ctx.navigate({ chapter: r.chapter, key: MISSING })) : r.at ? b(r.go || '去看', () => ctx.navigate(placeOf(r.at))) : null,
       hand && ctx.say && r.ask ? b('请国师', () => ctx.say(r.ask, { pin: r.pin }), '.zhu', '把这件事拟成话放到国师席的笺上，看过再呈：' + r.ask) : null));
 }
@@ -326,7 +326,7 @@ function pickProtagonist(ctx) {
       const name = String(plan.person.name || '');
       doc.transact('定主角「' + name + '」', (tx) => { for (const o of plan.ops) { if (o.op === 'set') tx.set(o.segs, o.value); else tx.remove(o.segs); } });
       close('ok');
-      ctx.notice('主角定为「' + name + '」' + (plan.dropped.length ? '；玩家档案去掉了 ' + plan.dropped.length + ' 项旧的' : ''), 'ok');
+      ctx.notice('主角定为「' + name + '」' + (plan.dropped.length ? '；玩家档案去掉了 ' + plan.dropped.length + ' 项旧的' : ''), 'ok', { back: true });
     } }] });
   dlg.el.querySelector('.q-yapai')?.classList.add('ws-go');
   setTimeout(() => search.focus(), 60);

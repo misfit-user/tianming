@@ -32,8 +32,17 @@ function inBatches(ctx, segs, n, host, make) {
   label();
   return more;
 }
-// 往单子末尾添一条之前：先记下要列到它，添上以后才看得见
-function reach(ctx, segs, i) { if (i >= BATCH && ctx.ui && ctx.ui.shown instanceof Map) ctx.ui.shown.set('b:' + format(segs), i + 1); }
+// 先记下要列到第几条，重画以后才看得见（往单子末尾添一条、寻到深处的一条）
+function reach(ui, segs, i) { if (i >= BATCH && ui && ui.shown instanceof Map) ui.shown.set('b:' + format(segs), Math.max(i + 1, ui.shown.get('b:' + format(segs)) || 0)); }
+
+// 要到深处的一格去：重画之前先把它上头折着的几层记作开着
+export function unfold(ui, segs) {
+  for (let n = 1; n <= segs.length; n++) {
+    const at = segs.slice(0, n), path = format(at);
+    ui.open.add(path);
+    if (typeof segs[n] === 'number') reach(ui, at, segs[n]);
+  }
+}
 
 // ---------- 一块 ----------
 // 题：折叠的箭头、名目、概要；右端（指着才显）：添字段、删去。内容折着时不铺
@@ -186,7 +195,7 @@ export function addItem(ctx, segs, first = 'name') {
   const item = newEntity(segs[segs.length - 1], isPlain(like) ? [like] : list, ctx.doc.scenario);
   if ('name' in item && typeof item.name === 'string' && item.name.startsWith('新条目')) item.name = '';
   opened(ctx)?.add(format(segs.concat(list.length)));
-  reach(ctx, segs, list.length);
+  reach(ctx.ui, segs, list.length);
   ctx.focus?.(format(segs.concat(list.length, first)));
   ctx.doc.insert(segs, list.length, item, say(ctx, segs, '添'));
 }
@@ -205,7 +214,7 @@ function addKeyRow(ctx, segs, rows, cols) {
       if (rows.some((r) => r.i === k)) { ctx.notice?.('已有这一行：' + k); return; }
       const blank = {};
       for (const c of cols) if (c.key in rows[0].value) blank[c.key] = blankOf(c);
-      reach(ctx, segs, rows.length);
+      reach(ctx.ui, segs, rows.length);
       ctx.focus?.(format(segs.concat(k, (cols.find((c) => !c.meta) || cols[0]).key)));
       ctx.doc.set(segs.concat(k), blank, say(ctx, segs.concat(k), '添'));
     };
@@ -257,7 +266,7 @@ function itemsEditor(ctx, segs, list) {
   const more = inBatches(ctx, segs, list.length, host, (i) => {
     const it = list[i], p = segs.concat(i);
     const key = format(p);
-    const det = h('details.ws-sub', { open: open && open.has(key) ? true : null },
+    const det = h('details.ws-sub', { open: open && open.has(key) ? true : null, dataset: { path: key } },
       h('summary', h('b', entityTitle(kind, it, i, ctx.doc.scenario)), h('em', subOf(ctx, p, kind, it)), itemControls(ctx, segs, i, list.length)));
     let filled = false;
     const fill = () => { if (filled) return; filled = true; det.append(h('div.ws-subbody', ...entityForm(ctx, p, it, { groupKey: kind, siblings: list }))); };

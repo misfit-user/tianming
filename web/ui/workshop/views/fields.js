@@ -34,9 +34,10 @@ const tooBig = (v) => (Array.isArray(v) ? listForm(v) === 'raw' && sizeOf(v) > B
 // 展开了哪几条（套着的条目、套着的一层）：记在本回开卷的 ui.open 里，改一笔重绘以后照旧开着
 export const opened = (ctx) => (ctx.ui && ctx.ui.open instanceof Set ? ctx.ui.open : null);
 
-// 一笔的名：「改 人物「朱由检」 · 表字」
+// 一笔的名：「改人物「朱由检」 · 表字」「去一项：人物「朱由检」 · 特质」
 export function say(ctx, segs, verb = '') {
-  try { return (verb ? verb + ' ' : '') + pathLabel(ctx.doc.scenario, segs); } catch (_err) { return (verb ? verb + ' ' : '') + format(segs); }
+  const did = verb.length > 1 ? verb + '：' : verb;
+  try { return did + pathLabel(ctx.doc.scenario, segs); } catch (_err) { return did + format(segs); }
 }
 
 // 一个字段说人话：做什么用、能填什么（model/help.js）。人物一类照内核的人物字段规格

@@ -59,6 +59,7 @@ function installFakeDom() {
     querySelectorAll() { return []; }
     closest() { return null; }
     focus() { document.activeElement = this; }
+    blur() { if (document.activeElement === this) document.activeElement = null; }
     setSelectionRange() {}
     scrollIntoView() {}
     getBoundingClientRect() { return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }; }

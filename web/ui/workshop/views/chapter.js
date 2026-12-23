@@ -191,8 +191,7 @@ export function keyPane(ctx, key) {
 function partsPane(ctx, key, v, parts, { labelOf, nounOf, topOf }) {
   const { ui } = ctx;
   const others = Object.keys(v).filter((k) => !parts.includes(k));
-  let part = ui.sub.get(key);
-  if (!parts.includes(part) && part !== '#rest') part = parts[0] || '#rest';
+  const want = ui.sub.get(key), part = parts.includes(want) ? want : want === '#rest' || others.includes(want) ? '#rest' : parts[0] || '#rest';
   const go = (k) => { ui.sub.set(key, k); ui.rerender(); };
   // 小目写在版框外头的书耳上：眼下这一目是贴着版框的一只，别的只写名
   const ears = h('nav.ws-ears', { 'aria-label': '小目' }, parts.map((k) => h('button' + (k === part ? '.on' : ''), { type: 'button', 'aria-current': k === part ? 'true' : null, onclick: () => go(k) }, labelOf(k), h('small', cnt(v[k].length)))),
@@ -210,7 +209,7 @@ function partsPane(ctx, key, v, parts, { labelOf, nounOf, topOf }) {
 function prosePane(ctx, key, value) {
   const origin = originId();
   const sc = ctx.doc.scenario;
-  const label = '改 ' + pathLabel(sc, [key]);
+  const label = '改' + pathLabel(sc, [key]);
   const count = h('small');
   const show = (t) => { const n = t.split('\n').filter((x) => x.trim()).length; count.textContent = cnt(t.replace(/\s/g, '').length) + ' 字' + (n > 1 ? ' · ' + cnt(n) + ' 段' : ''); };
   const ta = h('textarea', { value, spellcheck: 'false', placeholder: '在这里写', dataset: { fk: key },

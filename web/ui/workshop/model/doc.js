@@ -86,6 +86,7 @@ export function createDoc(scenario, meta = {}) {
   const sc = scenario;
   let revision = 0;
   let undo = [], redo = [];
+  let cut = false;          // 撤销栈满过：最早的几笔已经丢了，退不到开卷时
   let entrySeq = 0;
   let savedId = 'base';
   const listeners = new Map();
@@ -182,30 +183,31 @@ export function createDoc(scenario, meta = {}) {
     }
     const entry = { id: 'e' + (++entrySeq), label: String(label || '编辑'), kind: opts.kind || 'edit', at: now, ops: tx.ops, origin: opts.origin || null, coalesce: opts.coalesce || null, meta: opts.meta || null };
     undo.push(entry);
-    if (undo.length > UNDO_LIMIT) undo.splice(0, undo.length - UNDO_LIMIT);
+    if (undo.length > UNDO_LIMIT) { undo.splice(0, undo.length - UNDO_LIMIT); cut = true; }
     redo = [];
     revision++;
     emit('change', { kind: 'edit', entry, paths, origin: opts.origin || null });
     return entry;
   }
 
-  function stepBack() {
+  // more：后头还有几步接着走（界面等走完了再重画）
+  function stepBack(more = false) {
     const entry = undo.pop();
     if (!entry) return null;
     for (let i = entry.ops.length - 1; i >= 0; i--) undoOp(sc, entry.ops[i]);
     redo.push(entry);
     revision++;
-    emit('change', { kind: 'undo', entry, paths: entry.ops.map(touched), origin: null });
+    emit('change', { kind: 'undo', entry, paths: entry.ops.map(touched), origin: null, more });
     return entry;
   }
 
-  function stepForward() {
+  function stepForward(more = false) {
     const entry = redo.pop();
     if (!entry) return null;
     for (const op of entry.ops) doOp(sc, op);
     undo.push(entry);
     revision++;
-    emit('change', { kind: 'redo', entry, paths: entry.ops.map(touched), origin: null });
+    emit('change', { kind: 'redo', entry, paths: entry.ops.map(touched), origin: null, more });
     return entry;
   }
 
@@ -248,24 +250,21 @@ export function createDoc(scenario, meta = {}) {
         for (const segs of drops) tx.remove(segs);
       }, Object.assign({ kind: 'atlas' }, opts));
     },
-    undo: stepBack,
-    redo: stepForward,
+    undo: () => stepBack(),
+    redo: () => stepForward(),
     canUndo: () => undo.length > 0,
     canRedo: () => redo.length > 0,
     history() {
       const row = (e, done) => ({ id: e.id, label: e.label, kind: e.kind, at: e.at, count: e.ops.length, done });
-      return { done: undo.map((e) => row(e, true)), undone: redo.slice().reverse().map((e) => row(e, false)) };
+      return { done: undo.map((e) => row(e, true)), undone: redo.slice().reverse().map((e) => row(e, false)), cut };
     },
-    // 撤销到（含）某笔之前
-    undoTo(entryId) {
-      if (!undo.some((e) => e.id === entryId)) return 0;
-      let n = 0;
-      while (undo.length) {
-        const top = undo[undo.length - 1];
-        stepBack();
-        n++;
-        if (top.id === entryId) break;
-      }
+    // 回到写完某一笔的样子（'base'：开卷时），往回退、往前重做都行。还走了几步
+    goTo(entryId) {
+      const at = undo.findIndex((e) => e.id === entryId), ahead = redo.findIndex((e) => e.id === entryId);   // redo 的末一条是下一笔要重做的
+      const back = at >= 0 || (entryId === 'base' && !cut);
+      if (!back && ahead < 0) return 0;
+      const n = back ? undo.length - 1 - at : redo.length - ahead;
+      for (let i = n; i > 0; i--) (back ? stepBack : stepForward)(i > 1);
       return n;
     },
     lease() { return { doc: id, revision }; },

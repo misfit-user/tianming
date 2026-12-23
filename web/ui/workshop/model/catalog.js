@@ -82,13 +82,18 @@ export function chapterOf(key) {
   return CHAPTER_BY_KEY.get(key) || SURFACE_BY_FIELD.get(key)?.moduleId || 'misc';
 }
 
-// 卷中一处在界面上怎么翻过去（shell 的 navigate 认这副样子）：区划走树，列里的条目选中那一条，套了一层的（兵马）先翻到那一目
+// 卷中一处在界面上怎么翻过去（shell 的 navigate 认这副样子）：区划走树，列里的条目选中那一条，套了一层的（兵马）先翻到那一目。
+// at 是那一处本身：翻到了那一条、那一页，再寻到那一格、那一职
 export function placeOf(segs) {
-  const [top, a, b] = segs, go = { chapter: chapterOf(top), key: top };
-  if (top === 'adminHierarchy') return segs.length > 1 ? Object.assign(go, { node: format(segs) }) : go;
-  if (typeof b === 'number') return Object.assign(go, { sub: a, sel: [[top, a], b] });
+  const [top, a, b] = segs, go = { chapter: chapterOf(top), key: top, at: format(segs) };
+  if (top === 'adminHierarchy') {
+    let n = 2;
+    while ((segs[n] === 'divisions' || segs[n] === 'children') && typeof segs[n + 1] === 'number') n += 2;
+    return segs.length > 1 ? Object.assign(go, { node: format(segs.slice(0, n)) }) : go;
+  }
   if (typeof a === 'number') return Object.assign(go, { sel: [[top], a] });
-  return typeof a === 'string' && b === undefined ? Object.assign(go, { sub: a }) : go;
+  if (typeof a !== 'string') return go;
+  return Object.assign(go, { sub: a }, typeof b === 'number' ? { sel: [[top, a], b] } : null);
 }
 
 // 一章在这份剧本里实有的键（按章内次序），以及规格要求却缺着的键
@@ -236,6 +241,7 @@ export function entityNoun(topKey) {
 
 const firstOf = (item, keys) => { for (const k of keys) { const s = str(item[k]); if (s) return s; } return ''; };
 const clip = (s, n = 24) => (s.length > n ? s.slice(0, n) + '…' : s);
+const HAN = /[\u4e00-\u9fff]/;
 // 一条叫什么：有名称名；两头的（关系、恩怨、师门）称「甲 — 乙」；再取正文的头一截。sc：两头写的是编号时，凭它换成名
 export function entityTitle(topKey, item, index = 0, sc = null) {
   if (item == null || typeof item !== 'object') {
@@ -247,9 +253,11 @@ export function entityTitle(topKey, item, index = 0, sc = null) {
   const a = firstOf(item, ['from', 'charA', 'a', 'source', 'factionA', 'patron', '座主']);
   const b = firstOf(item, ['to', 'charB', 'b', 'target', 'factionB', 'client', '门生']);
   if (a && b) return (nameOfId(sc, a) || a) + ' — ' + (nameOfId(sc, b) || b);
-  const text = firstOf(item, ['text', 'desc', 'description', 'note', 'content', 'event', 'region']);
+  // 没有名目的：有写话的地方照它，再没有就取头一样写着中文的（阶层、兵种、藩属各有各的键）；只剩一串编号的，说第几项
+  const told = Object.keys(item).find((k) => k !== 'id' && k[0] !== '_' && HAN.test(str(item[k])));
+  const text = firstOf(item, ['text', 'desc', 'description', 'note', 'content', 'event', 'region']) || (told ? str(item[told]) : '');
   if (text) return clip(text);
-  return str(item.id) || '第' + (index + 1) + '项';
+  return HAN.test(str(item.id)) ? str(item.id) : '第' + (index + 1) + '项';
 }
 
 // 事件的五类（运行时开局契约 eventRows、tm-launch.js 按这五类收事件）

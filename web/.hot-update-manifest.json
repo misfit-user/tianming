@@ -7781,8 +7781,8 @@
     },
     {
       "path": "ui/workshop/atlas/atlas.js",
-      "sha256": "d44c1154090ee5cb62c226ae1bfe77c0efbdf6810ef27bc6d1a1b34cc066a32d",
-      "size": 41737
+      "sha256": "59fcf6eea9acb9d4358bc6b0156586621b3a2022e924f4bc69cceb62cea879f3",
+      "size": 42096
     },
     {
       "path": "ui/workshop/atlas/brush.js",
@@ -7811,8 +7811,8 @@
     },
     {
       "path": "ui/workshop/atlas/sheet.js",
-      "sha256": "eb5a10c91e8f0b596e7712860e194e53772e1cc7822011018d6862f32ef88d52",
-      "size": 3175
+      "sha256": "9346aab3299a23c3415a9715fbc8273a28326ce4c6d8dbc13fc6e3a80a6936aa",
+      "size": 3272
     },
     {
       "path": "ui/workshop/atlas/sketch.js",

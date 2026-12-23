@@ -11,7 +11,7 @@
 //   州县名取都城（撞名、缺名、与势力名相混的改叫「某某治所」），相邻的共界接壤、体检无误；分设出的新块可并回原块。
 // 舆图章（web/ui/workshop/atlas/atlas.js 连 sheet.js、land.js，挂在一份够它开起来的假文档上，画幅是假的）：
 //   从天下点到一方、一道、一处，题签跟着换；鱼尾翻同列的下一处；在签上改名，一笔写进，撤销了签上也回来；
-//   Esc 一层层退回天下，再按把签收了；收着翻到别处，照人的意思还收着；别处点名来看的一处，一挂上就停在那里；
+//   Esc 一层层退回天下，再按把签收了；收着翻到别处，照人的意思还收着；别处点名来看的一处，一挂上就停在那里，镜头让开纸；
 //   稿子里冒出要改的毛病，停一停题签上就写着几处；空图上铺起始图、绘一块新地、勘一处界，都真写进稿子。
 //   一卷里 map、mapData 两份都有州县，翻到后一份是一页说明：与哪一份各存一套、钮到哪一份看图，都用中文名。
 // 工作本是 ES 模块：拷进临时目录（目录标成 ES 模块）再 import。
@@ -176,10 +176,10 @@ const J = (v) => JSON.stringify(v);
 
     // ———— 舆图章 ————
     // 数据层用真的；画幅是一份只记话的假的，设色、题名这些只要「已载入」（不在这里画图）
-    let hand = null;
-    const mute = () => {};
+    let hand = null, veil = 0;
+    const mute = () => {}, framed = [];   // 每回收拢到一处：框着几块、当时让开了多宽
     window.TM = { MapCircuits: {}, ScrollAtlasShape: {}, ScrollAtlasModel: M, ScrollAtlasInk: {}, ScrollAtlasRelief: {}, ScrollAtlasTitles: {},
-      ScrollAtlasView: { terrainKey: () => ({ color: '', path: '' }), create: (_canvas, api) => { hand = api; return { set: mute, cover: mute, fit: mute, zoom: mute, flyTier: mute, reveal: mute, light: mute, nudge: mute, dispose: mute,
+      ScrollAtlasView: { terrainKey: () => ({ color: '', path: '' }), create: (_canvas, api) => { hand = api; return { set: mute, cover: (px) => { veil = px; }, fit: (cells) => { if (cells) framed.push([cells.length, veil]); }, zoom: mute, flyTier: mute, reveal: mute, light: mute, nudge: mute, dispose: mute,
         realmPaint: (c) => c, circuitPaint: () => '', hasShape: () => true, selection: () => ({ step: 0 }), clearPoint: () => api.point(null) }; } } };
     window.TMMapRealmLayout = {};
     window.TMAtlasTitleCore = {};
@@ -188,11 +188,11 @@ const J = (v) => JSON.stringify(v);
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     const each = (root, fn, out = []) => { for (const c of root.children) { if (fn(c)) out.push(c); each(c, fn, out); } return out; };
     // 开一卷的舆图：see() 题签上写着什么（名 / 哪一层），row(名) 名录里那一行，press(键) 在图上按键
+    const leafOf = (doc, ui) => ({ doc, ui: Object.assign(ui, { chapter: 'adminMap' }), notice: mute, focus: mute, leaf: () => ({ at: 2, of: 9, prev: '', next: '', turn: mute }) });
     const seat = async (doc, ui = newUiState()) => {
       const atlas = await createAtlas({ navigate: mute, notice: mute }), slot = document.createElement('div');
-      ui.chapter = 'adminMap';
       document.body.append(slot);
-      atlas.mount(slot, 'map', { doc, ui, notice: mute, focus: mute, leaf: () => ({ at: 2, of: 9, prev: '', next: '', turn: mute }) });
+      atlas.mount(slot, 'map', leafOf(doc, ui));
       const by = (cls) => slot.find((e) => e.has(cls)), text = (cls) => by(cls).textContent;
       return { atlas, slot, ui, by, text, see: () => text('wa-ti') + ' / ' + by('wa-qian').children[1].textContent,
         rows: () => each(slot, (e) => e.has('wa-row')).map((e) => e.children[1].textContent + ' ' + e.children[3].textContent),
@@ -244,6 +244,20 @@ const J = (v) => JSON.stringify(v);
     const p2 = await seat(createDoc(JSON.parse(text)), ui);
     check(p2.see() === '汉阳府 / 州县' && !ui.sel.has('map.regions'), '别处点名来看的一处，一挂上就停在那里：' + p2.see());
     p2.atlas.dispose();
+
+    // 从别的章跳来：页搭好了才挂上去，搭的时候量不出纸有多宽。挂上了镜头就让开它，再跳一处，一上来就让着
+    const El = Object.getPrototypeOf(document.createElement('div')), resized = [];
+    Object.defineProperty(El, 'offsetWidth', { configurable: true, get() { return this.isConnected && this.has('wa-juan') ? 252 : 0; } });
+    globalThis.ResizeObserver = class { constructor(fn) { this.fn = fn; } observe() { resized.push(this.fn); } };
+    const far = await createAtlas({ navigate: mute, notice: mute }), leap = createDoc(JSON.parse(text));
+    const jump = (cell) => { const page = document.createElement('div'), at = newUiState(); at.sel.set('map.regions', cell.i); framed.length = 0; far.mount(page, 'map', leafOf(leap, at)); document.body.append(page); for (const fn of resized) fn(); return page; };
+    const page1 = jump(hanyang);
+    check(framed.length === 1 && framed[0][0] > 1 && veil === 252, '从别的章跳到一处：收拢到它与四邻，镜头让开纸的 252 像素（让了 ' + veil + '）');
+    page1.remove();
+    jump(M.index(leap.scenario).cells[0]);
+    check(J(framed[0].slice(1)) === '[252]', '再跳一处，收拢时就照让开了的宽处算：' + J(framed));
+    far.dispose();
+    delete globalThis.ResizeObserver;
 
     // 空图：铺起始图 → 绘一块接在东头的新地 → 勘它一处界
     const own = createDoc(JSON.parse(J({ id: 'land-smoke', name: '新卷', factions: factions.slice(0, 2), map: sketch.blankMap() })));

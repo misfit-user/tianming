@@ -17,7 +17,7 @@ export function createSheet({ onflip }) {
   const body = h('div.wa-body.ws-scroll', { dataset: { sk: 'atlas' } });
   const foot = h('footer.wa-foot');
   const el = h('aside.wa-juan', h('div.wa-zhi', path, err, body, foot), h('i.wa-rod'));
-  let shown = '', opened = null;
+  let shown = '', opened = null, wide = 0;   // 上回量得的宽：页还没挂上去的时候量不出，先照它
 
   // 题签：name 名、kind 哪一层（或几样数）、tone 布的颜色（不给就是书衣的布）
   function title({ name, kind: what, tone }) {
@@ -53,7 +53,7 @@ export function createSheet({ onflip }) {
 
   return {
     el, strip, body, title, open, fill,
-    width: () => (opened ? el.offsetWidth || 0 : 0),
+    width: () => (opened ? (wide = el.offsetWidth || wide) : 0),
     picking: () => !!el.querySelector('.ws-pick'),   // 纸上哪一格正开着单子
     fail(text) { err.textContent = text; err.hidden = !text; },
     mark(n) { mark.hidden = !n; mark.textContent = n ? String(n) : ''; mark.title = n ? '体检：' + n + ' 处要改' : ''; }

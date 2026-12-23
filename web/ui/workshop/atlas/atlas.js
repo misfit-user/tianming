@@ -96,6 +96,8 @@ export async function createAtlas(shell) {
   const root = h('div.wa', { onkeydown: (e) => onKey(e) }, map, sheet.strip);
   canvas.addEventListener('pointerdown', () => canvas.focus({ preventScroll: true }));
 
+  // 搭页的时候还没挂上去，头一回量不出纸宽：挂上了、窗口变了大小，再让镜头躲开它。要赶在图量自己多大之前（先立的先报），头一眼就在正处
+  if (typeof ResizeObserver === 'function') new ResizeObserver(() => { if (root.isConnected) giveWay(); }).observe(sheet.el);
   const view = eng.createView(canvas, {
     choose: (c) => chooseFromMap(c),
     hover: (c, xy) => hover(c, xy),
@@ -210,8 +212,8 @@ export async function createAtlas(shell) {
 
   // 眼下该收该展。纸盖住图右一截：镜头只照余下的收拢、居中
   const spot = () => (st.marks ? 'marks' : st.brush ? 'brush' : st.draft || st.tool || st.checking ? 'work' : st.cell || st.slice || st.realm ? 'place' : st.idx && !st.idx.cells.length ? 'blank' : 'world');
-  function unfold() {
-    sheet.open(st.unfolded[spot()]);
+  function unfold() { sheet.open(st.unfolded[spot()]); giveWay(); }
+  function giveWay() {
     const w = sheet.width();
     free.style.right = w + 'px';
     view.cover(w);

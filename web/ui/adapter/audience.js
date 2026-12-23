@@ -212,6 +212,7 @@ export function transcript(name = G().wenduiTarget) {
       role: m.role === 'player' ? 'me' : m.role === 'system' ? 'note' : 'them',
       text: String(m.content || ''), loyaltyDelta: Number(m.loyaltyDelta) || 0, tone: m.toneEffect ? String(m.toneEffect) : '',
       suggestions: (Array.isArray(m.suggestions) ? m.suggestions : []).map((s) => (typeof s === 'string' ? s : s && s.content ? (s.topic ? `〔${s.topic}〕${s.content}` : s.content) : s && s.text ? s.text : '')).filter(Boolean),
+      letterNote: m._letterView ? w.TM?.MemorialExhibit?.letterNote?.(m) : '',
       confront: m._confrontWith || ''
     }))
   };

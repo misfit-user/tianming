@@ -86,6 +86,7 @@ export function createAudience({ root, study, game, profile, onClose, onLetter, 
     const body = h('span.au-text', row.text);
     const p = h('p.au-' + row.role, h('b', speaker(row), '：'), body, ...extras);
     const more = [p];
+    if (row.letterNote) more.push(h('p.au-note', row.letterNote));
     if (row.tone) more.push(h('p.au-tone', `【${row.tone}】`));
     for (const sg of row.suggestions || []) more.push(h('p.au-sug', h('em', '进言'), sg));
     return more;

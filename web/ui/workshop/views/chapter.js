@@ -185,7 +185,7 @@ export function keyPane(ctx, key, leaf = null) {
       const wrap = h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key } },
         h('div.ws-big', h('b', '字段'), h('span', cnt(Object.keys(v).length) + ' 个：' + Object.keys(v).slice(0, 12).map((k) => labelAt(sc, [key, k], base.context) || k).join('、') + (Object.keys(v).length > 12 ? '……' : '')),
           h('b', '大小'), h('span', '约 ' + cnt(kb) + ' KB')), inside(base, [key]),
-        h('div', { dataset: { slot: 'raw' } }, h('button.ws-pb', { type: 'button', onclick: (e) => e.target.closest('[data-slot]').replaceChildren(rawEditor(base, [key], v, { readonly: kb > 1024 })) }, kb > 1024 ? '看原文（只读）' : '看或改原文')));
+        h('div', { dataset: { slot: 'raw' } }, h('button.ws-pb', { type: 'button', onclick: (e) => e.target.closest('[data-slot]').replaceChildren(rawEditor(base, [key], doc.get([key]), { readonly: kb > 1024 })) }, kb > 1024 ? '看原文（只读）' : '看或改原文')));
       return { el: wrap };
     }
     const keys = Object.keys(ctx.yi ? ctx.yi.full([key], v) : v), meta = keys.filter(isMetaKey);

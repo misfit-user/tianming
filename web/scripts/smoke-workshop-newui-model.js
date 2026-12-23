@@ -3,6 +3,7 @@
 //   工作本：改值 / 增删挪 / 删键后撤销键序复原 / 打字合并成一笔 / 事务出错整笔回滚 / 撤销到底与原卷逐字相同 / 租约 / 存卷标记；
 //   国师整笔（replaceKeys）与舆图路径清单（applyPaths）可撤销；
 //   分章与 editor-reset-inventory.js 同一份分法（逐键对照），每个顶层键恰归一章；
+//   随机改几百下（撤销、重做、跳转都在内）与笨办法的抄本步步一致，其间取的快照不跟着变；
 //   两种写法（天启数组变量、绍宋分类变量、递归区划、timeline 两种形状）逐条读出且路径可回读；
 //   改动折子归组、配中文字段名；集合整形不改方言（timeline {past,future} 不动）。
 // 模块是 ES 模块：拷进临时目录（目录标成 ES 模块）再 import。
@@ -225,6 +226,45 @@ const readScenario = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, 'scena
       '一方势力官署里的改动，字段名链：' + (tGroup ? tGroup.rows.map((r) => r.label).join('；') : '（没归到那一方）'));
     const live = merge(base, diffs.filter((d) => d.path !== 'government.name')).next;
     check(live.government.name === base.government.name && live.characters[5].loyalty === 1, '取舍：舍掉的那条不落');
+
+    // ———— 定版：取走的快照往后不变 ————
+    // 几百笔随机的改、添、删、挪、撤销、重做、跳转，对着一份笨办法改的抄本比，步步一字不差；其间取的快照一份都不许跟着变
+    let seed = 20261223;
+    const rand = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
+    const any = (deep = 2) => [() => rand(99), () => '字' + rand(99), () => (deep ? { n: rand(9), in: any(deep - 1) } : null), () => (deep ? [any(deep - 1), rand(9)] : true)][rand(4)]();
+    const plot = () => ({ rows: Array.from({ length: 6 }, (_x, i) => ({ id: 'r' + i, tags: ['甲', '乙'], at: { x: i, ring: [[0, i], [i, 9]] } })), dict: { 东: { n: 1 }, 西: { n: 2 } }, note: '起' });
+    const cold = (v) => v === null || typeof v !== 'object' || (Object.isFrozen(v) && Object.values(v).every(cold));
+    const wild = createDoc(plot()), root = wild.scenario, states = [J(plot())], taken = [];
+    let pos = 0, wrote = 0, plain = plot();
+    for (let step = 0; step < 340; step++) {
+      const turn = rand(10);
+      if (turn < 2 && pos) { wild.undo(); pos--; } else if (turn === 2 && pos < states.length - 1) { wild.redo(); pos++; }
+      else if (turn === 3 && rand(3) === 0) { pos = rand(states.length); const { done, undone } = wild.history(), all = done.concat(undone); wild.goTo(pos ? all[pos - 1].id : 'base'); }
+      else {
+        const segs = [];
+        let box = plain;
+        for (;;) { const kids = Object.keys(box).filter((k) => box[k] !== null && typeof box[k] === 'object'); if (!kids.length || (segs.length && !rand(3))) break; const k = kids[rand(kids.length)]; segs.push(Array.isArray(box) ? Number(k) : k); box = box[k]; }
+        const n = wild.editCount(), v = any(), keys = Object.keys(box), k = keys[rand(keys.length)];
+        if (Array.isArray(box)) {
+          const i = rand(box.length), to = rand(box.length);
+          if (!box.length || !rand(3)) { box.splice(i, 0, JSON.parse(J(v))); wild.insert(segs, i, v, '添'); }
+          else if (!rand(3)) { box.splice(i, 1); wild.remove(segs.concat(i), '删'); }
+          else if (i !== to) { box.splice(to, 0, box.splice(i, 1)[0]); wild.move(segs, i, to, '挪'); }
+        } else if (k && !rand(4)) { delete box[k]; wild.remove(segs.concat(k), '去'); }
+        else { const key = k && rand(2) ? k : '新' + rand(20); box[key] = JSON.parse(J(v)); wild.set(segs.concat(key), v, '改'); }
+        if (wild.editCount() !== n) { wrote++; states.length = ++pos; states.push(J(plain)); }
+      }
+      if (J(root) !== states[pos]) throw new Error('[smoke-workshop-newui-model] FAIL 第 ' + step + ' 步与笨办法的抄本不一样：' + J(root).slice(0, 300) + ' / ' + states[pos].slice(0, 300));
+      // 交进稿子的、改过的，底下处处定了版：谁就地去改，当场报错
+      if (!Object.values(root).every(cold)) throw new Error('[smoke-workshop-newui-model] FAIL 第 ' + step + ' 步之后，稿子里有没定版的一层');
+      plain = JSON.parse(states[pos]);
+      if (step % 7 === 0) taken.push([wild.snapshot(), states[pos]]);
+    }
+    check(wild.scenario === root && wrote > 150, '改 ' + wrote + ' 笔，夹着撤销、重做、跳转，步步对得上');
+    check(taken.every(([snap, text]) => J(snap) === text), '其间取的 ' + taken.length + ' 份快照，往后再改、撤、跳，一份都没跟着变');
+    const keep = wild.snapshot();
+    wild.set(['note'], '收', '改');
+    check(wild.scenario.rows === keep.rows && wild.scenario.dict === keep.dict && keep.note !== '收', '没动到的几块，快照与工作本用的就是同一份');
 
     // ———— 集合整形：不改方言 ————
     const shaped = JSON.parse(originalText);

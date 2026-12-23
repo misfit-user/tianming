@@ -58,16 +58,17 @@ const J = JSON.stringify;
       s.open();
       const patch = (name) => all(s.el, (e) => e.has('ws-se-p')).find((e) => e.textContent === name), foot = () => all(s.el, (e) => e.tagName === 'FOOTER')[0].textContent;
       patch('石绿').click();
-      check(f.color === green && legend().color === green && land0 > 0 && sc.map.regions.filter(mine).every((r) => r.color === green && (r.factionColor === undefined || r.factionColor === green)) && shown[shown.length - 1] === green,
+      const own = () => sc.factions[i];
+      check(own().color === green && legend().color === green && land0 > 0 && sc.map.regions.filter(mine).every((r) => r.color === green && (r.factionColor === undefined || r.factionColor === green)) && shown[shown.length - 1] === green,
         title + '：' + f.name + '换作石绿，图例与名下 ' + land0 + ' 块地跟着换');
       check(J([sc.factions.filter((_x, k) => k !== i), sc.map.regions.filter((r) => !mine(r)), Object.values(sc.map.factions).filter((v) => v !== legend())]) === rest0, title + '：别家的一处没动');
       check(patch('石绿').has('on') && foot().startsWith('石绿'), title + '：取的那样圈着，底下说的是它（' + foot() + '）');
       // 拖尺：拖着只看，松手才写
       const ruler = all(s.el, (e) => e.has('ws-se-r'))[0], k = doc.editCount();
       for (const v of ['30', '20', '12']) { ruler.value = v; ruler.fire('input'); }
-      check(doc.editCount() === k && f.color === green, title + '：拖着的时候还没落笔');
+      check(doc.editCount() === k && own().color === green, title + '：拖着的时候还没落笔');
       ruler.fire('change');
-      check(doc.editCount() === k + 1 && f.color !== green && legend().color === f.color, title + '：松手才落，算一笔');
+      check(doc.editCount() === k + 1 && own().color !== green && legend().color === own().color, title + '：松手才落，算一笔');
       doc.undo();
       doc.undo();
       check(J(sc) === was && doc.editCount() === n, title + '：撤两回，整卷一字不差');

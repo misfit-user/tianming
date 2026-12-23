@@ -15,7 +15,7 @@
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k) && o[k] !== undefined;
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const word = (v) => (typeof v === 'string' ? v.trim() : typeof v === 'number' ? String(v) : '');
-const copy = (v) => (v === null || typeof v !== 'object' ? v : JSON.parse(JSON.stringify(v)));
+const copy = (v) => (Object.isFrozen(v) ? v : JSON.parse(JSON.stringify(v)));   // 定了版的（settle.js）不会再变，直接用它
 const UNSAFE = new Set(['__proto__', 'prototype', 'constructor']);
 
 export function sameValue(a, b) {

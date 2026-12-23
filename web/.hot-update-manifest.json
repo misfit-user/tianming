@@ -7851,8 +7851,8 @@
     },
     {
       "path": "ui/workshop/model/align.js",
-      "sha256": "84eb8090832031c3c13049d939aa23702ac8a36142076c1f1fd76c5d65d3ed07",
-      "size": 18941
+      "sha256": "20738a502c194c3df3c45d55c45132b51f8d7afe47a88a848fffe77320ac7fa0",
+      "size": 18984
     },
     {
       "path": "ui/workshop/model/asks.js",
@@ -7896,8 +7896,8 @@
     },
     {
       "path": "ui/workshop/model/doc.js",
-      "sha256": "024bb60dd448bc23d8b99f39ab031dedffc134b347a3cd284182cb29f499eb98",
-      "size": 12461
+      "sha256": "7da8ea5c5f8c4c1f6fb92b60568a8fc51f0d6ba8688b5a99e53e32fe142f3fa4",
+      "size": 13438
     },
     {
       "path": "ui/workshop/model/folio.js",
@@ -7926,8 +7926,8 @@
     },
     {
       "path": "ui/workshop/model/known.js",
-      "sha256": "6e65fdb2fb89b994d7df28f15ea2ab0f9893c72d8057b680ec1a0115b35c3710",
-      "size": 5220
+      "sha256": "05fc8690e184481dd316cc4a76d2144f1bafb60c169481d00ff1d04eeef4a97e",
+      "size": 5147
     },
     {
       "path": "ui/workshop/model/labels.js",
@@ -7975,6 +7975,11 @@
       "size": 3224
     },
     {
+      "path": "ui/workshop/model/settle.js",
+      "sha256": "d847254e2066d454a6d90023e86bbb08ef3877fc27fee4ba463a28750ab0542a",
+      "size": 1492
+    },
+    {
       "path": "ui/workshop/model/trail.js",
       "sha256": "4c3fd9dc7a37fe6a77081662f75adb9fd9a023a624340a8188d789f306eb0a18",
       "size": 1366
@@ -7986,13 +7991,13 @@
     },
     {
       "path": "ui/workshop/views/blocks.js",
-      "sha256": "3e4280542429767c9f83f990c5b20e37f569b2dd31ac9c663157ae76da12fa82",
-      "size": 27943
+      "sha256": "2864cd937f2bf2e9c266c4a4369a42eb0d8eb031e3216cc74f5870890eca822c",
+      "size": 28077
     },
     {
       "path": "ui/workshop/views/chapter.js",
-      "sha256": "27ac51c00ab3d957ba388b57ceb840b2df695e31da58d9b9ffe99e82ca9a8e80",
-      "size": 17502
+      "sha256": "24c1667d849463a06e3a471e6af3cdfb129cd99f8bf3ef397a95ccb39a3f78ca",
+      "size": 17515
     },
     {
       "path": "ui/workshop/views/choice.js",
@@ -8126,8 +8131,8 @@
     },
     {
       "path": "ui/workshop/views/tree.js",
-      "sha256": "aef80533702f65d11fe9b8baec583a7505d6963c01c4b8c1271e73710ce36d67",
-      "size": 15774
+      "sha256": "652f97c2b223d8eebc4a36c7f1f4f3f1bb1d67cd02da28f65f5198f7c187c677",
+      "size": 15794
     },
     {
       "path": "ui/workshop/views/upright.js",

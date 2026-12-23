@@ -94,8 +94,9 @@ const BREAK = [
     check(read(small()).length === 0, '干净的小卷：体检查不出毛病（' + J(read(small()).map((x) => x.text)) + '）');
 
     for (const [key, spoil, says, names, at] of BREAK) {
-      const doc = createDoc(small()), sc = doc.scenario;
-      spoil(sc);
+      const spoilt = small();
+      spoil(spoilt);
+      const doc = createDoc(spoilt), sc = doc.scenario;
       const before = J(sc);
       const all = read(sc), hits = all.filter((x) => x.key === key), it = hits[0];
       const tag = key + '「' + (it ? it.text : J(all.map((x) => x.key))) + '」';

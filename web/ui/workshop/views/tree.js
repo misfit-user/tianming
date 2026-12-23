@@ -191,7 +191,7 @@ export function treeView(ctx) {
     const head = entryHead({ title,
       facts: [isRoot ? '这一方的疆土' : [String((doc.get(segs.slice(0, 2)) || {}).factionName || segs[1])].concat(crumbs).join(' › '), levelOf(node, segs), kids ? '下辖 ' + cnt(kids) + ' 处' : ''].filter(Boolean),
       sections: plain ? sectionsAt(ctx, segs, 'adminDivision', view) : [], onSection: (id) => follow.go(id),
-      acts: [h('button.ws-pb', { type: 'button', title: '在这一处之下添一处', onclick: () => addChild(segs, node) }, '＋ 添下辖'),
+      acts: [h('button.ws-pb', { type: 'button', title: '在这一处之下添一处', onclick: () => addChild(segs) }, '＋ 添下辖'),
         guoshiMenu(ctx, segs, { label: '行政区划 · ' + title }),
         menuButton('更多', [
           isRoot ? null : { label: '添同级', hint: '在它后面另起一处', onpick: () => addSibling(parentSegs, idx) },
@@ -205,7 +205,8 @@ export function treeView(ctx) {
     ui.stay = null;
   }
 
-  function addChild(segs, node) {
+  function addChild(segs) {
+    const node = doc.get(segs);
     const ck = childKeyOf(node) || (segs.length === 2 ? 'divisions' : 'children');
     const list = Array.isArray(node && node[ck]) ? node[ck] : [];
     const item = newEntity(KEY, list.length ? list : [], doc.scenario);

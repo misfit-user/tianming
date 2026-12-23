@@ -238,16 +238,17 @@ function eachPosition(tree, fn, segs = ['officeTree']) {
     eachPosition(sc.officeTree, (p, segs) => { if (!seat && p.holder && p.holderId) seat = { p, segs: segs.concat('holder') }; });
     const holderNow = seat.p.holder;
     const cand = people.find((r) => r.id && !r.dead && r.name !== holderNow && r.index !== sc.characters.indexOf(pc) && sc.characters[r.index].alive !== false);
+    const post = () => doc.get(seat.segs.slice(0, -1));
     pick(doc, seat.segs, cand);
-    const read = OHS.read({ chars: sc.characters }, seat.p);
-    check(read.primary === sc.characters[cand.index] && read.label === cand.name && seat.p.holderId === cand.id, '「' + seat.p.name + '」改任「' + cand.name + '」：官制读出的正是他');
+    const read = OHS.read({ chars: sc.characters }, post());
+    check(read.primary === sc.characters[cand.index] && read.label === cand.name && post().holderId === cand.id, '「' + seat.p.name + '」改任「' + cand.name + '」：官制读出的正是他');
     doc.set(seat.segs.slice(0, -1).concat('holderId'), 'no-such-id', '编号写坏');
     const stale = L.linkAt(sc, seat.segs);
-    const rt = OHS.read({ chars: sc.characters }, seat.p);
+    const rt = OHS.read({ chars: sc.characters }, post());
     check(stale.res.status === 'badId' && stale.word.startsWith('未匹配') && rt.primary === null && rt.status === 'unresolved',
       '名对、编号写坏：工坊标「' + stale.word + '」——官制也不退回认名（' + rt.label + '）');
     pick(doc, seat.segs, null);
-    check(OHS.read({ chars: sc.characters }, seat.p).primary === null && seat.p.holder === '' && seat.p.holderId === '', '任职者清空：名与编号一并清，官制不再读出人');
+    check(OHS.read({ chars: sc.characters }, post()).primary === null && post().holder === '' && post().holderId === '', '任职者清空：名与编号一并清，官制不再读出人');
 
     // 名录里寻：名起头的排前，编号、头衔也寻得到
     const zhu = L.searchRoster(people, pc.name.slice(0, 1));

@@ -9,6 +9,8 @@ const sha=o=>crypto.createHash('sha256').update(JSON.stringify(o)).digest('hex')
 let passed=0;
 function check(label,run){run();console.log('PASS',++passed,label);}
 const copy=v=>JSON.parse(JSON.stringify(v));
+// 工作本与国师的草稿交来的卷，根以下都是冻住的（web/ui/workshop/model/settle.js）：引擎哪一步就地写了原卷，当场报错
+const cold=v=>{if(v===null||typeof v!=='object'||Object.isFrozen(v))return;for(const k in v)cold(v[k]);Object.freeze(v);};
 function square(id,x,owner,parent){
   const p=[[x,0],[x+10,0],[x+10,5],[x+10,10],[x,10],[x,5],[x,0]];
   return {id,name:'同县',title:'同县',owner,factionId:owner,parentId:parent,circuitName:'同道',terrain:'plains',points:p,
@@ -21,6 +23,7 @@ const sc={id:'x',factions:[{id:'east',name:'东',color:'#BA1122'},{id:'west',nam
 sc.mapData=copy(sc.map);sc.mapData.regions.reverse();sc.mapData.legacy='untouched';
 const idx=M.index(sc);
 function roundTrip(s,edit) {
+  Object.values(s).forEach(cold);
   const before=sha(s),p=M.plan(s,edit),after=sha(p.next);
   A.notEqual(before,after);A.equal(sha(s),before,'original mutated');
   const history=M.copyFrom(s,p.next,p.paths);
@@ -139,7 +142,7 @@ check('rename only anchored place labels, never rewrite textual IDs or troop aff
   s.cities=[{name:'西都',mapRegionId:id,regionId:'a'}];
   A.throws(()=>M.plan(s,{kind:'cell',id,values:{ownerId:'east'}}),/城邑/);
   delete s.cities;
-  s.characters[0].regionId='a';
+  s.characters=[{...s.characters[0],regionId:'a'}];
   A.throws(()=>M.plan(s,{kind:'cell',id,values:{name:'北州'}}),/驻地/);
 });
 check('complete a starter shape without losing identity, ownership legend, or troops',()=>{

@@ -3,7 +3,10 @@
 // 编辑器不认识的键原样留在原处，导出就是这份对象本身，键序不动。
 // 每笔编辑是一笔事务（若干原子操作），可撤销、可重做；修订号随事务递增，租约（文档身份 + 修订号）
 // 供国师判断「案卷是否还是那份、有没有被改过」。
+// 剧本底下的东西一律定了版（settle.js）：写哪一处，就把从根到那一处的几层各誊一份再写。所以从这里拿到的任何一条、一列
+// 都不会再变——撤销栈、国师的底本草稿、待取舍的折子可以放心共用；要看最新的，重新取。根对象始终是同一个。
 import { parse, format, get, has, isSafe } from './path.js';
+import { settle, layer, snapshot } from './settle.js';
 
 const own = (o, k) => o != null && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k);
 let seq = 0;
@@ -23,6 +26,16 @@ function hostOf(root, segs, what) {
   return host;
 }
 
+// 改 segs 这一层：从根往下，路上各层各誊一份接回原处，write 写在誊出来的末一层上，写完照旧定版。根不誊，就地写
+function amend(root, segs, write) {
+  const opened = [];
+  let node = root;
+  for (const k of segs) { node = node[k] = layer(node[k]); opened.push(node); }
+  write(node);
+  opened.forEach(Object.freeze);
+}
+const amendHost = (root, segs, what, write) => { hostOf(root, segs, what); amend(root, segs.slice(0, -1), write); };
+
 function checkPath(path) {
   if (!isSafe(path)) throw new Error('不安全的路径：' + format(path));
   const segs = parse(path);
@@ -32,46 +45,26 @@ function checkPath(path) {
 
 // ---- 原子操作：正做与反做 ----
 function doOp(root, op) {
-  const { segs } = op;
-  if (op.t === 'set') {
-    const host = hostOf(root, segs, '改值');
-    host[segs[segs.length - 1]] = op.after;
-  } else if (op.t === 'del') {
-    const host = hostOf(root, segs, '删键');
-    delete host[segs[segs.length - 1]];
-  } else if (op.t === 'ins') {
-    const arr = get(root, segs);
-    arr.splice(op.index, 0, op.value);
-  } else if (op.t === 'rm') {
-    const arr = get(root, segs);
-    arr.splice(op.index, 1);
-  } else if (op.t === 'mv') {
-    const arr = get(root, segs);
-    const [item] = arr.splice(op.from, 1);
-    arr.splice(op.to, 0, item);
-  }
+  const { segs } = op, key = segs[segs.length - 1];
+  if (op.t === 'set') amendHost(root, segs, '改值', (host) => { host[key] = op.after; });
+  else if (op.t === 'del') amendHost(root, segs, '删键', (host) => { delete host[key]; });
+  else if (op.t === 'ins') amend(root, segs, (arr) => { arr.splice(op.index, 0, op.value); });
+  else if (op.t === 'rm') amend(root, segs, (arr) => { arr.splice(op.index, 1); });
+  else if (op.t === 'mv') amend(root, segs, (arr) => { const [item] = arr.splice(op.from, 1); arr.splice(op.to, 0, item); });
 }
 
 function undoOp(root, op) {
-  const { segs } = op;
+  const { segs } = op, key = segs[segs.length - 1];
   if (op.t === 'set') {
-    const host = hostOf(root, segs, '撤销');
-    const key = segs[segs.length - 1];
-    if (op.had) host[key] = op.before;
-    else if (Array.isArray(host) && key === host.length - 1) host.length = key;   // 列尾添的那项：列缩回去，不留空位
-    else delete host[key];
-  } else if (op.t === 'del') {
-    const host = hostOf(root, segs, '撤销');
-    insertKeyAt(host, segs[segs.length - 1], op.before, op.pos);
-  } else if (op.t === 'ins') {
-    get(root, segs).splice(op.index, 1);
-  } else if (op.t === 'rm') {
-    get(root, segs).splice(op.index, 0, op.value);
-  } else if (op.t === 'mv') {
-    const arr = get(root, segs);
-    const [item] = arr.splice(op.to, 1);
-    arr.splice(op.from, 0, item);
-  }
+    amendHost(root, segs, '撤销', (host) => {
+      if (op.had) host[key] = op.before;
+      else if (Array.isArray(host) && key === host.length - 1) host.length = key;   // 列尾添的那项：列缩回去，不留空位
+      else delete host[key];
+    });
+  } else if (op.t === 'del') amendHost(root, segs, '撤销', (host) => insertKeyAt(host, key, op.before, op.pos));
+  else if (op.t === 'ins') amend(root, segs, (arr) => { arr.splice(op.index, 1); });
+  else if (op.t === 'rm') amend(root, segs, (arr) => { arr.splice(op.index, 0, op.value); });
+  else if (op.t === 'mv') amend(root, segs, (arr) => { const [item] = arr.splice(op.to, 1); arr.splice(op.from, 0, item); });
 }
 
 // 一个操作动到的路径（给界面判断要不要重画）：改值、删键是那一处，列表增删挪是那一列
@@ -84,6 +77,7 @@ export function createDoc(scenario, meta = {}) {
   if (!scenario || typeof scenario !== 'object' || Array.isArray(scenario)) throw new Error('剧本必须是一个对象');
   const id = token();
   const sc = scenario;
+  for (const k of Object.keys(sc)) settle(sc[k]);
   let revision = 0;
   let undo = [], redo = [];
   let cut = false;          // 撤销栈满过：最早的几笔已经丢了，退不到开卷时
@@ -111,7 +105,7 @@ export function createDoc(scenario, meta = {}) {
         const had = own(host, key);
         const before = had ? host[key] : undefined;
         if (had && before === value) return tx;
-        const op = { t: 'set', segs, had, before, after: value };
+        const op = { t: 'set', segs, had, before, after: settle(value) };
         doOp(sc, op);
         ops.push(op);
         return tx;
@@ -139,7 +133,7 @@ export function createDoc(scenario, meta = {}) {
         const arr = get(sc, segs);
         if (!Array.isArray(arr)) throw new Error('不是列表：' + format(segs));
         const at = index == null ? arr.length : Math.max(0, Math.min(Number(index), arr.length));
-        const op = { t: 'ins', segs, index: at, value };
+        const op = { t: 'ins', segs, index: at, value: settle(value) };
         doOp(sc, op);
         ops.push(op);
         return tx;
@@ -215,6 +209,7 @@ export function createDoc(scenario, meta = {}) {
     id,
     meta: Object.assign({}, meta),
     get scenario() { return sc; },
+    snapshot: () => snapshot(sc),   // 眼下这一刻的整卷：往后再改，它不跟着变
     get revision() { return revision; },
     get(path) { return get(sc, path); },
     has(path) { return has(sc, path); },

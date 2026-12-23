@@ -56,8 +56,9 @@ export function blockBody(ctx, segs, value, key, { name, note = '', drop = null 
   const deep = (ctx.depth || 0) > MAX_DEPTH;
   const body = h('div.ws-bb');
   const fill = () => {
-    if (deep) { body.replaceChildren(rawEditor(ctx, segs, value, { compact: true })); return; }
-    body.replaceChildren(...(isMap ? mapBody(ctx, segs, value) : [listBody(ctx, segs, value, key)]));
+    const now = ctx.doc.get(segs);   // 收着的工夫里头的字可能改过：每回展开照眼下的稿子铺
+    if (deep) { body.replaceChildren(rawEditor(ctx, segs, now, { compact: true })); return; }
+    body.replaceChildren(...(isMap ? mapBody(ctx, segs, now) : [listBody(ctx, segs, now, key)]));
   };
   const btn = h('button.ws-bt', { type: 'button', 'aria-expanded': String(open), onclick: () => turn(!row.classList.contains('open')) },
     h('i'), h('b', name), h('small', gist(ctx, segs, value)));
@@ -295,7 +296,7 @@ function itemsEditor(ctx, segs, list) {
   const more = inBatches(ctx, segs, list.length, host, (i) => {
     const it = list[i], p = segs.concat(i), gone = ctx.yi && ctx.yi.at(p);
     const det = one('', p, [h('b', entityTitle(kind, it, i, ctx.doc.scenario)), h('em', subOf(ctx, p, kind, it)), gone ? ctx.yi.line(gone, { inline: true }) : inside(ctx, p), itemControls(ctx, segs, i, list.length)],
-      () => entityForm(ctx, p, it, { groupKey: kind, siblings: list }));
+      () => entityForm(ctx, p, ctx.doc.get(p), { groupKey: kind, siblings: list }));
     return gone ? ctx.yi.strike(det, gone) : det;
   });
   // 折着的一条：点开才铺它的字段
@@ -391,7 +392,7 @@ export function bigValue(ctx, segs, value) {
   const kb = Math.round(sizeOf(value) / 1024);
   const what = Array.isArray(value) ? '共 ' + value.length + ' 条' : Object.keys(value).length + ' 项';
   const wrap = h('div', h('span.ws-ro', what + ' · 约 ' + kb + ' KB，太大，不逐项铺开'), inside(ctx, segs),
-    h('button.ws-pb.bare', { type: 'button', onclick: () => wrap.replaceChildren(rawEditor(ctx, segs, value, { readonly: kb > 1024 })) }, kb > 1024 ? '看原文' : '看或改原文'));
+    h('button.ws-pb.bare', { type: 'button', onclick: () => wrap.replaceChildren(rawEditor(ctx, segs, ctx.doc.get(segs), { readonly: kb > 1024 })) }, kb > 1024 ? '看原文' : '看或改原文'));
   return wrap;
 }
 

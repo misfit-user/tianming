@@ -212,7 +212,13 @@
     },
     // NPC 认知画像（由 sc07 在上回合 endturn 生成·反映此人"当下知道什么、想什么"）
     // 人2：开关开着时读 cognitionText（去掉与人格核重复的几行，见下），规矩里的栏名写中文；关着时逐字不变
-    cognition: function (name) {
+    cognition: function (name, opts) {
+      // 本人答话时，在读口隔离不知项。保留所知、风闻、口吻与自由应对的余地。
+      if (opts && opts.speakerOnly) {
+        var view = on() ? cognitionText(name, opts)
+          : (typeof getNpcCognitionSnippet === 'function' && getNpcCognitionSnippet(name, opts));
+        return view ? view + _SPEAKER_RULE + '▲ 若问到自己不知之事，如何应对由此人的性情、立场和利害决定。\n' + _COG_STYLES.join('') : '';
+      }
       var out = '';
       if (on()) {
         var _m = mind(name);
@@ -320,13 +326,14 @@
   //   · 画像的「所求」是眼下所图，改个名，免得和人格核的【所求】（毕生所求）相混。
   //   · 剩下的（心念、对帝、知与不知、心境……）精简档、完整档读同一段：两档只差资料多少，不差他知道什么。
   var _COG_DROP = /^(自识|人格|口吻|史标)：/;
+  var _SPEAKER_RULE = '▲ 分清亲历、转述与揣测。刚听到的说法仍待核实。哪些事愿意说、愿意说到哪一步，由你自己决定。\n';
   var _COG_RULE = '▲ 上面是此人眼下真知道的：「不知」里的事不得提及，「知」里的事也不得装作不知。\n';
   function _cog(name) {
     try { return (typeof GM !== 'undefined' && GM && GM._npcCognition && name && GM._npcCognition[name]) || null; } catch (_) { return null; }
   }
-  function cognitionText(name) {
+  function cognitionText(name, opts) {
     var s = '';
-    try { s = (typeof getNpcCognitionSnippet === 'function' && getNpcCognitionSnippet(name)) || ''; } catch (_) { s = ''; }
+    try { s = (typeof getNpcCognitionSnippet === 'function' && getNpcCognitionSnippet(name, opts)) || ''; } catch (_) { s = ''; }
     var body = 0;
     var lines = String(s).split('\n').filter(function (ln) { return !_COG_DROP.test(ln); }).map(function (ln) {
       if (ln && ln.charAt(0) !== '【') body++;
@@ -336,18 +343,18 @@
     return body ? lines.join('\n').replace(/([。！？])；/g, '$1') : '';
   }
   // 知与不知两栏（与认知画像同取知三条、不知两条）：名单里由模型替人执笔时用（奏疏）
-  function knowing(name) {
+  function knowing(name, speakerOnly) {
     var c = _cog(name);
     if (!c) return '';
     var k = (Array.isArray(c.knows) ? c.knows : []).slice(0, 3).map(_s).filter(Boolean);
-    var d = (Array.isArray(c.doesntKnow) ? c.doesntKnow : []).slice(0, 2).map(_s).filter(Boolean);
+    var d = (!speakerOnly && Array.isArray(c.doesntKnow) ? c.doesntKnow : []).slice(0, 2).map(_s).filter(Boolean);
     return _joinBits([k.length ? '知：' + _joinBits(k) : '', d.length ? '不知：' + _joinBits(d) : ''].filter(Boolean));
   }
   // 眼下所知所想：认知画像（去掉与人格核重复的几行）＋知与不知的规矩。精简档、完整档读的都是这一段；
   //   处境、记忆另按自己结构列出的场合（NPC 自主、势力调度的「本人」）单取这一段（人2-7）
-  function mind(name) {
-    var cog = cognitionText(name);
-    return cog ? cog + _COG_RULE : '';
+  function mind(name, opts) {
+    var cog = cognitionText(name, opts);
+    return cog ? cog + (opts && opts.speakerOnly ? _SPEAKER_RULE : _COG_RULE) : '';
   }
   // 性情：剧本的 personality；剧本没写，才拿认知画像那句人格补上
   function temperOf(ch) {
@@ -419,7 +426,10 @@
     if (traits.length) bits.push('特质' + traits.join('、'));
     if (goal) bits.push('所求' + (goal.length > max ? goal.slice(0, max) + '…' : goal));
     if (opts && opts.speech && speechText(ch)) bits.push('口吻' + speechText(ch));
-    if (opts && opts.knows && knowing(ch.name)) bits.push(knowing(ch.name));
+    if (opts && opts.knows) {
+      var known = knowing(ch.name, opts.occasion === 'wendui');
+      if (known) bits.push(known);
+    }
     if (opts && opts.noName) return _joinBits(bits);
     return _s(ch.name) + (title ? '（' + title + '）' : '') + (bits.length ? '：' + _joinBits(bits) : '');
   }
@@ -467,16 +477,17 @@
     if (!ch) return '';
     var name = opts.name || ch.name;
     var memOpts = opts.topic ? { topic: opts.topic } : null;
+    var view = opts.occasion === 'wendui' ? { speakerOnly: true } : null;
     if (opts.detail === 'line') return line(ch, opts);
     if (opts.detail === 'brief') {
       return _nl(coreText(ch) + _nl(frag.personaText(ch)) + situationLine(ch)
-        + frag.memory(ch, memOpts) + _filled(frag.commitments(ch, name)) + frag.ambition(ch) + mind(name));
+        + frag.memory(ch, memOpts) + _filled(frag.commitments(ch, name)) + frag.ambition(ch) + mind(name, view));
     }
     if (opts.occasion === 'wendui' && typeof root._wdBuildPrompt === 'function') return root._wdBuildPrompt(ch, name);
     return _nl(coreText(ch) + _nl(frag.personaText(ch)) + situationLine(ch) + situationMore(ch) + frag.edictRoles(name)
       + frag.background(ch, { noSpeech: true }) + frag.abilities(ch) + frag.appearance(ch)
       + frag.memory(ch, memOpts) + frag.arcs(ch) + frag.affinity(ch) + frag.works(ch)
-      + _filled(frag.commitments(ch, name)) + frag.ambition(ch) + frag.burden(ch) + frag.cognition(name));
+      + _filled(frag.commitments(ch, name)) + frag.ambition(ch) + frag.burden(ch) + frag.cognition(name, view));
   }
 
   TM.Person = { frag: frag, core: core, brief: brief, coreText: coreText, who: who, traitNames: traitNames, speechText: speechText, line: line, on: on,

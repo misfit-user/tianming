@@ -342,8 +342,8 @@
 .ws-f:not(:hover):not(:focus-within) > .ws-v > .ws-gs:not(.blank) { opacity: 0; pointer-events: none; }
 .ws-gs.blank { bottom: .25rem; background: none; box-shadow: none; }
 .ws:not(.show-keys) .ws-f > label > code, .ws:not(.show-keys) .ws-bt > b > code { display: none; }
-/* 开合的箭头：一枚小实三角，开着朝下，处处一样（席上的步子、舆图的体检也在内） */
-.ws-bt > i, .ws-sub > summary::before, .ws-grp.fold > summary::before, .ws-tnode:is([data-kids="open"], [data-kids="shut"]) > u::before, .ag-trail > summary::before, .wa-issues summary::before { content: ''; flex: none; align-self: center; width: 0; height: 0; border: .25rem solid transparent; border-left: .3125rem solid var(--ink-faint); border-right: 0; transition: transform var(--t-1); }
+/* 开合的箭头：一枚小实三角，开着朝下，处处一样（席上的步子、舆图的体检也在内）。窗子小时也不小于 3 像素高，再小就成了一横 */
+.ws-bt > i, .ws-sub > summary::before, .ws-grp.fold > summary::before, .ws-tnode:is([data-kids="open"], [data-kids="shut"]) > u::before, .ag-trail > summary::before, .wa-issues summary::before { content: ''; flex: none; align-self: center; width: 0; height: 0; border: max(.25rem, 3px) solid transparent; border-left: max(.3125rem, 4px) solid var(--ink-faint); border-right: 0; transition: transform var(--t-1); }
 .ws-f.block.open > .ws-bh > .ws-bt > i, .ws-sub[open] > summary::before, .ws-grp.fold[open] > summary::before, .ws-tnode[data-kids="open"] > u::before, .ag-trail[open] > summary::before, .wa-issues details[open] > summary::before { transform: rotate(90deg); }
 /* 自成一块：题上一道淡线，箭头开合，折着时题旁一句概要、开着时一句用途 */
 .ws-f.block { display: block; padding: .375rem 0 .4375rem; }

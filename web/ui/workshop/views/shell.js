@@ -378,6 +378,15 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     const on = main.querySelector('.ws-row.on, .ws-tnode.on');
     if (on) on.scrollIntoView({ block: 'center' });
     if (go.at) spot(main, go.at, go.word);
+    takeKeys(go);
+  }
+  // 键盘没着落的（从检索来，写字的那一格收了），就落在翻到的那一处：那一格里，不然名录的那一行，再不然图上。
+  // 正在别处写字、按钮的，不抢
+  function takeKeys(go) {
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const keys = [go.at, go.sel && format(go.sel[0]) + '#' + go.sel[1], go.node && 'adminHierarchy#' + go.node, '#tu'].filter(Boolean);
+    const at = keys.reduce((got, k) => got || main.querySelector('[data-fk="' + CSS.escape(k) + '"]'), null);
+    if (at) at.focus({ preventScroll: true });
   }
 
   // ---------- 写回、试玩、导出 ----------
@@ -471,7 +480,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
         atlasLoad = extensions.atlas(api).then((a) => { if (closed) a.dispose?.(); else atlas = a; },
           (err) => { atlasLoad = null; throw err; });
       }
-      atlasLoad.then(() => { if (!closed && slot.isConnected) renderMain(); },
+      atlasLoad.then(() => { if (!closed && slot.isConnected) { renderMain(); takeKeys({}); } },
         (err) => { console.warn('[workshop] 舆图没展开', err); if (slot.isConnected) put(slot, h('div.ws-empty', h('b', '舆图没展开'), h('small', msg(err)))); });
     },
     light: (e) => atlas?.light(e),

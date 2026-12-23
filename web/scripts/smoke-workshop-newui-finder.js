@@ -82,6 +82,7 @@ const SCROLL = {
     key('Enter');
     const post = shell.el.find((e) => e.dataset.path === 'officeTree.0.subs.0.positions.0');
     check(!open() && session.ui.chapter === 'courtInstitutions' && session.ui.sel.get('officeTree') === 0 && post && post.open, '回车翻到礼部，仪制司底下的郎中展开着');
+    check(document.activeElement && document.activeElement.dataset.fk === 'officeTree#0', '键盘跟着落在名录的「礼部」上，↑↓ 接着翻');
 
     // 文中
     enter();

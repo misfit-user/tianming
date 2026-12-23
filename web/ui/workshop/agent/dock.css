@@ -10,7 +10,7 @@
 .ws.no-dock .ws-dock-slot { display: none !important; }
 
 /* --lan 栏色：朱格；问策只看不动，换青格。--leaf 夹在手札里的叶子；--felt 手札的纸色（印文镂空处透出来的） */
-.ag { --lan: 163, 40, 27; --leaf: rgba(255, 245, 222, .42); --felt: #e8dab8; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; margin: .75rem .75rem .75rem .625rem; color: var(--ink);
+.ag { --jiao: max(.1875rem, 3px); --lan: 163, 40, 27; --leaf: rgba(255, 245, 222, .42); --felt: #e8dab8; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; margin: .75rem .75rem .75rem .625rem; color: var(--ink);
   background: var(--paper-grain), linear-gradient(180deg, #efe4c9, #dfcda6);
   box-shadow: var(--sh-paper), inset 0 0 0 1px rgba(120, 90, 50, .34), inset 0 0 2.5rem rgba(150, 110, 60, .12); }
 .ag[data-mode=plan] { --lan: 47, 95, 116; }
@@ -24,8 +24,8 @@
 /* 折着的（正文、折子、原话……）：字后头一枚小角，朝下是点开往下放，朝上是收回去 */
 .ag summary { list-style: none; }
 .ag summary::-webkit-details-marker { display: none; }
-.ag :not(.ag-trail) > summary::after, .ag-flip::after { content: ''; display: inline-block; margin-left: .375rem; vertical-align: .125em; border: .1875rem solid transparent; border-top-color: currentColor; border-bottom-width: 0; }
-.ag [open]:not(.ag-trail) > summary::after, .ag-flip.on::after { border-color: transparent transparent currentColor; border-width: 0 .1875rem .1875rem; }
+.ag :not(.ag-trail) > summary::after, .ag-flip::after { content: ''; display: inline-block; margin-left: .375rem; vertical-align: .125em; border: var(--jiao) solid transparent; border-top-color: currentColor; border-bottom-width: 0; }
+.ag [open]:not(.ag-trail) > summary::after, .ag-flip.on::after { border-color: transparent transparent currentColor; border-width: 0 var(--jiao) var(--jiao); }
 .ag summary:hover { color: var(--verm); }
 .ag [open] > summary ~ * { animation: ag-unroll .24s var(--ease-out); }
 @keyframes ag-unroll { from { opacity: 0; clip-path: inset(0 0 100% 0); translate: 0 -.25rem; } to { clip-path: inset(0); } }
@@ -469,8 +469,8 @@
 .ag-jh:hover > span { color: var(--verm); }
 .ag-jh > .ag-jz { flex: none; margin-left: auto; padding-left: .375rem; }
 .ag-jh > small { flex: none; font-size: var(--fs-1); letter-spacing: 0; color: var(--ink-faint); }
-.ag-jh::after { content: ''; flex: none; margin: 0 .125rem; border: 0 solid transparent; border-width: 0 .1875rem .1875rem; border-bottom-color: var(--ink-faint); }
-.ag-job.open .ag-jh::after { border-width: .1875rem .1875rem 0; border-color: var(--ink-faint) transparent transparent; }
+.ag-jh::after { content: ''; flex: none; margin: 0 .125rem; border: 0 solid transparent; border-width: 0 var(--jiao) var(--jiao); border-bottom-color: var(--ink-faint); }
+.ag-job.open .ag-jh::after { border-width: var(--jiao) var(--jiao) 0; border-color: var(--ink-faint) transparent transparent; }
 .ag-job.busy .ag-jh > span { color: var(--ink); }
 .ag-job.open .ag-jh > span { font: 400 var(--fs-4)/1.4 var(--f-title); letter-spacing: .16em; color: var(--ink); }
 .ag-job.open .ag-jh > .ag-jm { display: none; }

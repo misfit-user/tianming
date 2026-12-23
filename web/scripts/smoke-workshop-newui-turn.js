@@ -65,7 +65,21 @@ const BOOK = () => ({
     check(faultOf(null).ways.length > 0 && faultOf('怪事').raw === '怪事', '没见过的错也有话说、有路走');
 
     // ———— 开席 ————
-    const { doc, st, say, settled } = await seatDock(load, model, BOOK());
+    const { dock, doc, st, say, settled, ui } = await seatDock(load, model, BOOK());
+
+    // ———— 席心几行起手的话：改了稿子，话没变的原样不动（重写一遍，每改一笔都闪一下），变了的跟着变 ————
+    const box = st.log.find((e) => e.has('ag-starts')), lines = () => box.children.map((b) => b.textContent);
+    ui.chapter = 'peopleLineages';
+    dock.refreshFocus();
+    const was = box.children.slice();
+    doc.set(['characters', 0, 'title'], '丞相');
+    dock.refreshFocus();
+    check(was.length > 3 && box.children.length === was.length && box.children.every((b, i) => b === was[i]), '改了一处官职，席心几行还是原来那几枚：' + J(lines()));
+    doc.set(['characters', 0, 'bio'], '江左人，少孤贫，读书不辍，某年登第，累官至尚书，清正有声。');
+    dock.refreshFocus();
+    check(lines().includes('给 1 位补小传') && !lines().includes('给 2 位补小传'), '写好一篇小传，「给 2 位补小传」跟着改成一位：' + J(lines()));
+    doc.undo(); doc.undo();
+    ui.chapter = 'glance';
 
     // ———— 一轮做完 ————
     model.play([

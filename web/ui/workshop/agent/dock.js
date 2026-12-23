@@ -488,11 +488,11 @@ export async function createDock(shellApi) {
 
   // ---------- 席心：还没说话时一封八行笺 ----------
   const greeting = () => { const hr = new Date().getHours(); return hr < 5 ? '夜深了' : hr < 9 ? '早' : hr < 11 ? '上午好' : hr < 13 ? '午安' : hr < 18 ? '下午好' : '晚上好'; };
-  let startsBox = null, startsKey = '';
+  let startsBox = null, startsKey = '', startsText = '';
   function welcome() {
     const sc = st.doc && st.doc.scenario;
     startsBox = sc ? h('div.ag-starts') : null;
-    startsKey = '';
+    startsKey = startsText = '';
     st.log.append(h('div.ag-empty', h('section.ag-letter', h('header', h('h3', '国师在此'), yin('天命', { style: 'zhu' })),
       h('p', h('span', sc ? greeting() + '，想查什么、改什么？' : '开卷之后，国师才能动手。')), startsBox)));
     paintChips();
@@ -527,9 +527,12 @@ export async function createDock(shellApi) {
     startsKey = key;
     const asks = chapterAsks(st.doc.scenario, chapter);
     const told = new Set(asks.map((a) => SAME[a.label] || a.label));
-    const line = (x, run) => h('button', { type: 'button', title: x.tip || x.text, disabled: !!st.run, onclick: run }, h('span', upright(x.label)));
-    put(startsBox, asks.map((a) => line(a, () => pickSugg(a)))
-      .concat(STOCK.filter((x) => !told.has(x.label)).map((x) => line(x, () => (x.run ? x.run() : pickStock(x))))).slice(0, STARTS));
+    const lines = asks.map((a) => [a, () => pickSugg(a)]).concat(STOCK.filter((x) => !told.has(x.label)).map((x) => [x, () => (x.run ? x.run() : pickStock(x))])).slice(0, STARTS);
+    // 稿子动了、话没变的，原样不动：重写一遍，每改一笔席心就闪一下
+    const text = JSON.stringify([!!st.run, lines]);
+    if (text === startsText) return;
+    startsText = text;
+    put(startsBox, lines.map(([x, run]) => h('button', { type: 'button', title: x.tip || x.text, disabled: !!st.run, onclick: run }, h('span', upright(x.label)))));
   }
   // 这一卷还缺着的（各章查出来的），写单子时好往上添；稿子动过才重查
   let gaps = { doc: null, rev: 0, list: [] };

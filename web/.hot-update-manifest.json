@@ -7691,8 +7691,8 @@
     },
     {
       "path": "ui/workshop/agent/dock.js",
-      "sha256": "15704b76bcde47abdb5199a513ebc9fee3d52839a48edd9f178e6be7dc721020",
-      "size": 81464
+      "sha256": "9f68c4cf51fe8bc3d106f39968cab072031943230e9d0ae6b788cbea5b356ae7",
+      "size": 81703
     },
     {
       "path": "ui/workshop/agent/faults.js",

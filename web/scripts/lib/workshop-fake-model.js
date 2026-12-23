@@ -65,7 +65,7 @@ async function seatDock(load, model, book, shell = {}) {
     await settled();
     return all(st.log, (e) => e.has('ag-t')).pop();
   }
-  return { dock, doc, st, say, settled };
+  return { dock, doc, st, say, settled, ui: api.session.ui };
 }
 
 module.exports = { installFakeModel, seatDock, all, button, until, tick };

@@ -6,6 +6,7 @@ import { h, replaceChildren } from '../core/dom.js';
 import { bus } from '../core/bus.js';
 import { num } from '../core/numerals.js';
 import { pinnedFirst } from '../core/pins.js';
+import { openSatchel } from './satchel.js';
 import { juan, qianzi, zhou, loadFonts, closeScrolls } from '../kit/index.js';
 
 const toast = (text) => bus.emit('kernel:toast', { text });
@@ -21,11 +22,12 @@ export function createAudience({ root, study, game, profile, onClose, onLetter, 
   let log = [];                 // 实录：{ role: me|them|note|head, text, … }
   let live = null;              // 正在流式写出的那一条
   let busy = false;
-  let material = null, papers = [], sheet = null, summonPicker = null;
+  let material = null, selectedBag = null, papers = [], sheet = null, summonPicker = null;
   function dropPapers() {
     sheet?.close('cancel');
     sheet = null;
     material = null;
+    selectedBag = null;
     papers = [];
   }
   for (const evt of ['game:left','game:entered','view:changed']) bus.on(evt, () => {
@@ -86,6 +88,7 @@ export function createAudience({ root, study, game, profile, onClose, onLetter, 
     const body = h('span.au-text', row.text);
     const p = h('p.au-' + row.role, h('b', speaker(row), '：'), body, ...extras);
     const more = [p];
+    if (row.letterNote) more.push(h('p.au-note', row.letterNote));
     if (row.tone) more.push(h('p.au-tone', `【${row.tone}】`));
     for (const sg of row.suggestions || []) more.push(h('p.au-sug', h('em', '进言'), sg));
     return more;
@@ -234,34 +237,18 @@ export function createAudience({ root, study, game, profile, onClose, onLetter, 
   // ---------- 案底 ----------
   // 原件只跟随本次手写问题。阅读与勾选均不送出文字，也不代批原折。
   function pickPapers() {
-    if (!opened || busy || !material || sheet) return;
-    const handle=material, items=handle.read();
-    if (!items) { dropPapers(); renderBar(); toast('此席不能再出示原件，请回案头重选。'); return; }
-    const checked=new Set(papers);
-    const rows=items.map((item,i) => {
-      const title = item.类别==='原折' ? '《'+item.题名+'》' : item.署名+' 致 '+item.收帖人;
-      const box=h('input',{type:'checkbox',checked:checked.has(i),onchange:()=> {
-        if (box.checked) checked.add(i); else checked.delete(i);
-      }});
-      return h('label.au-exhibit-doc', box, h('span',h('b',item.类别+' · '+title),
-        h('small','第'+num(item.呈入回合)+'回合呈入　署名 '+item.署名),h('span',item.原文)));
-    });
-    const dlg=juan({
-      title:'当面出示',note:s.name+' · 仅随这一问',width:'37rem',
-      onClosing:()=>rows.forEach(row=>row.replaceChildren()),
-      content:h('div.au-exhibit-body',
-        h('p','勾选的原文只随本次问话送出。选好后仍须亲自发问。'+
-          (s.mode==='formal'?'朝堂上的答话可能被旁人听见。':'')),rows),
-      actions:[
-        {label:'不出示',onclick:({close:done})=>{ if (material===handle) papers=[]; done('ok');renderBar(); }},
-        {label:'选定原件',onclick:({close:done})=>{
-          if (!opened || busy || material!==handle || !handle.read()) {
-            done('cancel');toast('此席或原件已变，未作选择。');return;
-          }
-          papers=[...checked].sort((a,b)=>a-b);
-          done('ok');renderBar();input.focus();
-        }}
-      ]
+    if (!opened || busy || (sheet && !sheet.closing)) return;
+    const who=s.name;
+    const dlg=openSatchel({
+      game, name:who, formal:s.mode==='formal', prior:selectedBag, chosen:papers, source:material?.read()||[],
+      choose(handle,ids) {
+        if (!opened || busy || s.name!==who || sheet!==dlg) return false;
+        selectedBag=ids.length ? handle : null;
+        papers=ids;
+        renderBar();
+        input.focus();
+        return true;
+      }
     });
     sheet=dlg;
     dlg.closed.then(()=>{ if (sheet===dlg) sheet=null; });
@@ -277,9 +264,9 @@ export function createAudience({ root, study, game, profile, onClose, onLetter, 
     sendBtn.disabled = busy;
     syncInput();
     replaceChildren(topics, (s.topics || []).map((q) => h('button', { type: 'button', onclick: () => { input.value = q; input.focus(); } }, q)));
-    if (material) topics.prepend(h('button.au-exhibit', {
+    if (papers.length || game.satchel?.canOffer(s.name)) topics.prepend(h('button.au-exhibit', {
       type:'button',onclick:pickPapers,disabled:busy,'aria-pressed':String(!!papers.length),
-      title:'查阅原文，选择本次问话要出示的材料'
+      title:'打开行囊，挑选要给'+s.name+'看的原件'
     },papers.length?'本问出示'+num(papers.length)+'件':'出示原件'));
     const rites = s.ceremony ? (game.audience.CEREMONIES[s.mode === 'private' ? 'private' : 'formal']) : null;
     bar.classList.toggle('rite', !!rites);
@@ -302,13 +289,14 @@ export function createAudience({ root, study, game, profile, onClose, onLetter, 
     if (papers.length && tn==='silence') {
       toast('已选原件，请发问或先取消出示。');return;
     }
-    const ticket=papers.length ? material?.select(papers) : undefined;
+    const ticket=papers.length ? selectedBag?.select(papers) : undefined;
     if (papers.length && !ticket) {
-      dropPapers();renderBar();toast('此席或原件已变，未发问。请回案头重新核对。');return;
+      dropPapers();renderBar();toast('此席或原件已变，未发问。请重开行囊。');return;
     }
     if (s.ceremony) { try { A.ceremony(s.mode === 'private' ? 'none' : 'stand'); } catch (_e) { /* 内核自会摘掉 */ } }
     const shown=papers.length, prior=log.length;
     papers=[];
+    selectedBag=null;
     busy = true;
     if (shown) log.push({role:'note',text:'本问选用原件'+num(shown)+'件'});
     log.push({ role: 'me', text: tn === 'silence' ? '（沉默以对）' : text });
@@ -394,7 +382,7 @@ export function createAudience({ root, study, game, profile, onClose, onLetter, 
         show.includes(name) ? h('p.au-exhibit-hint','入席后可选择出示原件，默认不出示。') : null,
         show.filter(n=>n!==name).map(n=>h('button.au-pick-row.au-change-speaker',{type:'button',onclick:()=>{
           j.close('ok');summon(n,'pick',source);
-        }},h('b','改召'+n),h('small','只问此人经手的原件'))))
+        }},h('b','改召'+n),h('small','问他经手的帖子'))))
     });
     summonPicker=j;
     j.closed.then(()=>{ if(summonPicker===j) summonPicker=null; });

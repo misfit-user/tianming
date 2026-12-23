@@ -23,6 +23,7 @@ import { createDocket } from './docket.js';
 import { createEdict } from './edict.js';
 import { createLetters } from './letters.js';
 import { createAudience } from './audience.js';
+import { openSatchel } from './satchel.js';
 import { createOffices } from './offices.js';
 import { createFiscal } from './fiscal.js';
 import { createArmy } from './army.js';
@@ -163,7 +164,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   const legendDesk = h('div.legend');
   const maptools = qiPanel({ title: '舆图', note: '七种看法' }, chips, legendDesk);
   // 邸报：元首全见；余者是外间所知（禁中之事只录其目，见 gazette.js）。舆图上在屏幕正中展开（与诸册、寻人同时只开一样）
-  let gazetteScroll = null;
+  let gazetteScroll = null, bagScroll = null;
   const gazette = () => {
     const j = openGazette({ game, outer: per.tier !== 'sovereign', self: per.name });
     gazetteScroll = j;
@@ -324,7 +325,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   createBattle({ game });                             // 战事三卷：会战阶段的请旨、战报、旁观（推演中弹出，压在推演幕上）
 
   function furnish() {
-    replaceChildren(rail, prof.books.map(([ch, name, key], i) => { const b = wadang({ ch, name, onclick: () => onBook(key, name) }); if (i < 10) b.title = `${name}（数字键${(i + 1) % 10}）`; return b; }));
+    replaceChildren(rail, prof.books.map(([ch, name, key], i) => { const b = wadang({ ch, name, onclick: () => onBook(key, name) }); if (i < 10) b.title = i < 5 && game.clock.state().enabled ? name : `${name}（数字键${(i + 1) % 10}）`; return b; }));
     plaques = {};
     for (const c of prof.channels) {
       const st = per.channels && per.channels[c.key];
@@ -654,12 +655,18 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   });
   // 数字键一至九、〇：时钟启用时 1–5 切时速，其余键开右侧书目第几册（案前、无卷无册开着、不在输入时）
   window.addEventListener('keydown', (e) => {
-    if (!/^[0-9]$/.test(e.key) || e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
+    if (!/^[0-9]$/.test(e.key) && e.key !== 'Home' || e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
     const t = e.target;
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
     if (!el.classList.contains('on') && dive.mode !== 'map') return;
     const blocking = booksDocked() ? '.q-juan-veil:not(.side)' : '.ce-ov.on, .q-juan-veil';
     if (document.querySelector(blocking) || game.select.date().busy) return;
+    if (e.key === 'Home') {
+      if (dive.mode !== 'map' || dive.busy || picking || document.querySelector('.ce-ov.on, .q-kewei')) return;
+      const center = focus?.center || regionList()[byPlace(per.location)[0]]?.center || regionList()[byPlace(per.capital)[0]]?.center;
+      if (center) { e.preventDefault(); flyMapTo(center, 820); }
+      return;
+    }
     if (/^[1-5]$/.test(e.key) && !per.previewing && game.clock.state().enabled) {
       e.preventDefault();
       game.clock.setSpeed(Number(e.key));
@@ -1401,9 +1408,14 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     juan({ title, note, width: '30rem', content: h('p', { style: { margin: 0, lineHeight: 2 } }, '这一卷还没有做好，这一版先不开。') });
   }
   function onBook(key, name) {
-    if (key === 'map') {
-      if (homeMap() && dive.mode === 'map') return focus && focus.center ? flyMapTo(focus.center, 820) : null;
-      return dive.mode === 'desk' ? enterMap() : dive.rise();
+    if (key === 'satchel') {
+      if (readOnly() || dive.busy || picking || game.select.date().busy) return;
+      if (bagScroll && !bagScroll.closing) return bagScroll.close('dismiss');
+      clearRight(null);
+      const j = openSatchel({ game });
+      bagScroll = j;
+      j.closed.then(() => { if (bagScroll === j) bagScroll = null; });
+      return;
     }
     // 寻人、诸册、邸报同时只开一样：点开一样先收其余；再点开着的那一样即收起（照 CK3 顶上诸钮再点即关）
     const page = { people: xunren, offices: officesPage, fiscal: fiscalPage, army: armyPage, realm: realmPage, wenyuan: wenyuanPage, keju: kejuPage, gongwei: gongweiPage,
@@ -1979,6 +1991,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     },
     hide() {
       game.clock.pause('hide');
+      bagScroll?.close('cancel');
       if (dive.mode === 'map') dive.toStudy();
       el.classList.remove('on');
       game.setSurface(false);

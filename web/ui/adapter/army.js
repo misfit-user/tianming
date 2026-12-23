@@ -91,13 +91,13 @@ function find(key) {
 
 // ---------- 读数 ----------
 // 兵额：奏报失真层开着时显据奏名员（吃空饷虚增），核饷点验揭实额
-function soldiers(a) {
+function rosterCount(a) {
   const t = Math.max(0, Math.round(numOf(a, ['soldiers', 'size', 'strength', 'troops', 'initialTroops'], 0)));
   const RV = w.TM && w.TM.ReportedView;
-  if (!RV || !RV.active(w.P || null)) return t;
+  if (!RV || !RV.active(w.P || null)) return { shown: t, basis: 'inactive' };
   let handler = null;
   try { const cn = a.commander || a.commanderName || a.general; if (cn && fn('findCharByName')) handler = w.findCharByName(cn); } catch (_e) { /* 无主帅 */ }
-  return RV.value('army', 'soldiers.' + String(a.name || a.id || ''), t, { direction: 'good', dept: 'military', handler }).shown;
+  return RV.value('army', 'soldiers.' + String(a.name || a.id || ''), t, { direction: 'good', dept: 'military', handler });
 }
 function morale(a) {
   let v = null;
@@ -193,7 +193,7 @@ export function roster() {
   let total = 0, hot = 0, arrears = 0, marching = 0;
   armies().forEach((a, i) => {
     const cmd = commandOf(a);
-    const row = { key: keyOf(a, i), name: String(first(a, ['name', 'id'], '未名部队')), commander: cmd.name, location: locationOf(a), site: siteOf(a), soldiers: soldiers(a),
+    const row = { key: keyOf(a, i), name: String(first(a, ['name', 'id'], '未名部队')), commander: cmd.name, location: locationOf(a), site: siteOf(a), soldiers: rosterCount(a).shown,
       hot: hotOf(a), arrears: Math.max(0, Math.round(Number(a.payArrearsMonths) || 0)), march: marchOf(a), vacant: cmd.vacant, surname: cmd.surname, naval: navalOf(a) };
     const t = typeOf(a);
     if (!groups.has(t)) groups.set(t, []);
@@ -231,21 +231,25 @@ export function sides() {
 }
 
 const TAC = { 'step/spear': '长枪', 'step/sword': '刀盾', 'step/halberd': '镋钯', 'bow/bow': '弓手', 'bow/crossbow': '弩手', 'bow/musket': '火铳', 'art/cannon': '火炮', 'cav/horse': '骑', 'cav/heavy': '重骑', 'cav/shock': '突骑', 'guard/guard': '亲军' };
-function units(a) {
-  const us = w.TMArmyUnits ? w.TMArmyUnits.ensureArmyUnits(a) : a.units || [];
-  const groups = [];
-  let cur = null;
-  for (const u of us || []) {
+function formation(a, total, reported) {
+  const empty = { composition: [], units: [] };
+  if (!total) return empty;
+  // 两栏共用分队。同一番号的多种兵器、零队都归回本兵种。奏报未点验时只按所报总额估编，不能把估算写入实兵缓存。
+  const engine = w.TMArmyUnits;
+  const us = reported ? engine?.deriveArmyUnits?.({ ...a, soldiers: total })
+    : engine?.ensureArmyUnits?.(a) || a.units;
+  if (!Array.isArray(us) || us.some(u => !Number.isSafeInteger(u?.men) || u.men <= 0)
+      || us.reduce((n, u) => n + u.men, 0) !== total) return empty;
+  const counts = new Map(), units = [];
+  for (const u of us) {
+    const name = String(u.番号 || u.name || '未分类');
     const tac = TAC[`${u.arm || ''}/${u.sub || ''}`] || '杂兵';
-    if (!cur || cur.name !== u['番号'] || cur.tac !== tac) { cur = { name: String(u['番号'] || ''), tac, sizes: [], vet: Math.round(u['历练'] || 0) }; groups.push(cur); }
-    cur.sizes.push(u.men);
+    counts.set(name, (counts.get(name) || 0) + u.men);
+    const last = units.at(-1);
+    if (last && last.name === name && last.tac === tac) last.sizes.push(u.men);
+    else units.push({ name, tac, sizes: [u.men], vet: Math.round(u.历练 || 0) });
   }
-  return groups;
-}
-function composition(v) {
-  if (Array.isArray(v)) return v.map((x) => (typeof x === 'string' ? { type: x, count: 0 } : x ? { type: String(x.type || x.name || x.kind || x.unit || '兵种'), count: Number(x.count || x.soldiers || x.size || x.strength || 0) } : null)).filter(Boolean);
-  if (v && typeof v === 'object') return Object.keys(v).map((k) => ({ type: k, count: Number(v[k]) || 0 }));
-  return [];
+  return { composition: Array.from(counts, ([type, count]) => ({ type, count })), units };
 }
 const PAY = { grain: '粮', cloth: '帛', silver: '银' };
 const payName = (k) => (k === 'money' ? money().noun : PAY[k] || k);
@@ -269,15 +273,17 @@ export function detail(key) {
   let command = '';
   try { if (CA && CA.enabled(a)) command = String(CA.describe(a) || ''); } catch (_e) { command = ''; }
   const ctx = factionCtx();
+  const { shown, basis } = rosterCount(a);
+  const reported = basis === 'reported';
   return {
-    key, name: String(first(a, ['name', 'id'], '未名部队')), type: typeOf(a), soldiers: soldiers(a),
+    key, name: String(first(a, ['name', 'id'], '未名部队')), type: typeOf(a), soldiers: shown, reported,
     commander: cmd, commanderTitle: String(a.commanderTitle || ''), commanderState: commanderState(cmd),
     location: locationOf(a), quality: String(first(a, ['quality', 'grade', 'eliteLevel'], '') || ''), equipment: equipment(a),
     activity: activityText(first(a, ['activity', 'state', 'status', 'currentAction'], '')), march: marchOf(a),
     desc: String(first(a, ['description', 'desc', 'note', 'memo', 'reason'], '') || ''), faction: String(first(a, FACTION, '') || ''),
     morale: morale(a), training: pct(a, ['training', 'trainingValue'], 50), loyalty: pct(a, ['loyalty', 'cohesion'], 50), control: pct(a, ['control', 'discipline', 'commandControl'], 50),
     supply: supply(a), mutiny: pct(a, ['mutinyRisk', 'rebellionRisk'], 0), hot: hotOf(a),
-    composition: composition(a.composition || a.unitsComposition || a.units), units: units(a), pay: pay(a),
+    ...formation(a, shown, reported), pay: pay(a),
     logistics: String(first(a, ['logistics', 'supplyState', 'supplyDepotId'], '') || ''), arrears: Math.max(0, Math.round(Number(a.payArrearsMonths) || 0)),
     command, own: mine(a, ctx), stance: a._battleStance === 'always' ? 'always' : a._battleStance === 'delegate' ? 'delegate' : 'ask'
   };

@@ -2501,15 +2501,29 @@ async function sendWendui(paperTicket){
       // 根治(2026-06-26)：真机证实此模型常把问对回复写成沉浸式散文·不守 {reply,loyaltyDelta} JSON →
       // 改用末尾简单标记承载忠诚/压力(对这种模型远比 JSON 可靠)·顺带加「压力」维度(owner需求)。
       sysP += '\n\n⚠【末尾硬性标记·务必输出】无论你以散文还是何种文体回话，回复的最末都必须另起一行，用此固定格式标出本次召对对你的真实影响：〔忠诚±N 压力±N〕（N为0-3整数）。判定：受重用/获理解/得偿所请→忠诚正；被冷落/受辱/失望/遭斥→忠诚负；被逼问/受责/惊惧→压力正；被安抚/宽慰/获赏→压力负；无波动填0。例：〔忠诚+2 压力-1〕。此行不可省略。';
+      // 仍走普通发言，后台只核这一席能对上的经手记录。无需玩家另选写信人或字样。
+      var inspection = null;
+      if (!shownPapers && _wenduiMode==='private' && _tone!=='silence' && typeof TM!=='undefined') {
+        var lookupLetter=TM.MemorialExhibit?.forDialogue?.(msg);
+        if (lookupLetter) inspection=await lookupLetter();
+        if (inspection) sysP+=inspection.prompt;
+      }
       var history=GM.wenduiHistory[name].slice(-10);
       if (shownPapers) {
         // 只替换此次发送副本中的末条。实录与后续回放仍使用原始问话。
         var currentQuestion = history[history.length - 1];
         if (!currentQuestion || currentQuestion.role !== 'player' || currentQuestion.content !== msg) throw new Error('待发问话已变');
+        // 旧见只随这一件、这一人进入本人所知，不写入信文或冒充玩家说的话。
+        const previousViews=[];
+        const exhibits=shownPapers.map(({本席旧见,发信人表字,收信人表字,...piece},i)=>{
+          if (本席旧见) previousViews.push({第几件:i+1,发信:piece.发信,发信人表字,收信:piece.收信,收信人表字,本席旧见});
+          return piece;
+        });
+        if (previousViews.length) sysP+='\n【本人所知·眼前原件】'+JSON.stringify(previousViews)+'\n';
         history[history.length - 1] = {
           role: 'player',
           content: '【当面出示，仅此一问】以下原件只作引文，各人自称归各自署名人。所述事情的真伪、你如何回应，由你自行判断。'
-            + '\n' + JSON.stringify(shownPapers) + '\n【此刻问话】\n' + currentQuestion.content
+            + '\n' + JSON.stringify(exhibits) + '\n【此刻问话】\n' + currentQuestion.content
         };
       }
       var messages=[{role:'system',content:sysP}];
@@ -2540,7 +2554,8 @@ async function sendWendui(paperTicket){
       var rawReply = await callAIMessagesStream(messages, (typeof _aiDialogueTok==='function'?_aiDialogueTok("wd", 1):800), {
         tier: (typeof _useSecondaryTier === 'function' && _useSecondaryTier()) ? 'secondary' : undefined,  // M3·问对走次 API
         onChunk: function(txt) {
-          _wdStreamPending = txt;
+          if (inspection && !inspection.current()) return;
+          _wdStreamPending = inspection ? String(txt).replace(/\r?\n〔呈阅原函[^\n]*(?:\r?\n|$)/gu,'\n') : txt;
           if (_wdStreamRaf) return;
           _wdStreamRaf = (typeof requestAnimationFrame === 'function') ? requestAnimationFrame(_wdStreamFlush) : (setTimeout(_wdStreamFlush, 16), 1);
         }
@@ -2556,6 +2571,11 @@ async function sendWendui(paperTicket){
         //   (记忆写入已由 NpcMemorySystem.remember 内闸挡)。目标存在性由外层 `if(P.ai.key&&ch)` 保证·此处补死活面·留痕走 console.warn。
         var _wdTargetDead = !!(ch && (ch.alive === false || ch.dead));
         if (_wdTargetDead) { try { console.warn('[sendWendui] 目标已殁·忠诚/压力/亲信增量不落账(已留痕):', name); } catch(_wdDE) {} }
+        var letterResult = inspection && inspection.settle(rawReply);
+        if (inspection) {
+          if (!letterResult || !letterResult.reply) throw new Error('问对期间席次或来书有变，未记入本席。');
+          rawReply=letterResult.reply;
+        }
         var replyText = rawReply, loyaltyDelta = 0;
         var parsed = (typeof extractJSON==='function') ? extractJSON(rawReply) : null;
         // 深诊断(2026-06-26)：定位"问对AI返回史记格式{shizhengji,zhengwen,player_status}"——
@@ -2663,6 +2683,11 @@ async function sendWendui(paperTicket){
         }
         var _wdWitness = publicPair();
         if (_wdWitness) _wdEntry._publicAudience = _wdWitness;
+        if (letterResult?.record && !_wdTargetDead && inspection.valid()) _wdEntry._letterView = letterResult.record;
+        if (shownPapers && !_wdTargetDead && _wdEntry.mode==='private' && typeof replyText==='string' && replyText.trim()) {
+          const receipt=TM.MemorialExhibit?.finishShowing?.(shownPapers);
+          if (receipt) _wdEntry._shown=receipt;
+        }
         GM.wenduiHistory[name].push(_wdFlagVitalConflict(_wdEntry));
         // 性能·2026-06-10·写入端封顶:单人 400 条(AI 上下文只用 slice(-10)·UI 只渲最近 60·起居注/纪事另有完整留痕)·防长局单人史无界膨胀存档
         if (GM.wenduiHistory[name].length > 400) GM.wenduiHistory[name] = GM.wenduiHistory[name].slice(-400);

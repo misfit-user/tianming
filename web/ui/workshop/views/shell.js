@@ -74,24 +74,22 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
 
   // ---------- 告示、确认 ----------
   const notice = (text, tone, o) => told.say(text, tone, o);
-  // 卷展开了，键盘落在当先的那一下上：回车就应，Esc 就罢
-  const lead = (j) => { setTimeout(() => { if (!j.closing) j.el.querySelector('footer .q-yapai')?.focus({ preventScroll: true }); }, 360); };
   function confirm({ title, text, ok = '好' }) {
     return new Promise((resolve) => {
       let yes = false;
-      lead(unroll({ title, width: '32rem', content: h('div.ws-form', [].concat(text).map((t) => (typeof t === 'string' ? h('p', t) : t))),
+      unroll({ title, width: '32rem', content: h('div.ws-form', [].concat(text).map((t) => (typeof t === 'string' ? h('p', t) : t))),
         actions: [{ label: ok, onclick: ({ close }) => { yes = true; close('ok'); } }],
-        onClosing: () => resolve(yes) }));
+        onClosing: () => resolve(yes) });
     });
   }
   function askUnsaved() {
     return new Promise((resolve) => {
       let r = null;
       const name = (session.doc && session.doc.scenario.name) || '这一卷';
-      lead(unroll({ title: '未存的改动', width: '32rem',
+      unroll({ title: '未存的改动', width: '32rem',
         content: h('div.ws-form', h('p', '「' + name + '」还有改动没存进卷宗。'), h('p', { style: { color: 'var(--ink-faint)', fontSize: 'var(--fs-2)' } }, '不存就换卷，这些改动便没了。')),
         actions: [{ label: '存卷', onclick: ({ close }) => { r = 'save'; close('ok'); } }, { label: '不存', onclick: ({ close }) => { r = 'discard'; close('ok'); } }],
-        onClosing: () => resolve(r) }));
+        onClosing: () => resolve(r) });
     });
   }
 

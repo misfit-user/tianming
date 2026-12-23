@@ -41,6 +41,7 @@
 .ws [hidden] { display: none !important; }
 .ws :focus-visible, .ws-juan :focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 1px; }   /* 展卷挂在工作台外头，也照这个来 */
 .ws-main :focus-visible, .ws-juan :focus-visible { outline-color: var(--verm); }
+.ws-juan { outline: 0; }
 .ws-seek > input:focus-visible, :is(.ws, .q-juan) .ws-jian > textarea:focus-visible, :is(.ws-main, .q-juan) :is(.ws-in, .ws-search, .ws-chip-in):focus-visible, .ws-prose > textarea:focus-visible { outline: 0; }
 
 /* 小图：线描不填，随字色（agent/icons.js） */

@@ -94,10 +94,11 @@ function letter(ctx) {
 }
 
 // ---------- 一卷 ----------
-// tag：贴在封上的一枚浮签（没存）；drop：删去这一稿
-function book({ face, tag, title, sub, lines = [], text, tip, open, drop, dropTip }) {
+// name：封上题的卷名；small：小册；tag：贴在封上的一枚浮签（没存）；drop：删去这一稿
+function book({ name, small = false, tag, title, sub, lines = [], text, tip, open, drop, dropTip }) {
+  const face = cover(name, { small });
   if (tag) face.append(h('i', tag));
-  return h('div.ws-book' + (tag ? '.tagged' : ''),
+  return h('div.ws-book' + (small ? '.small' : '') + (tag ? '.tagged' : ''),
     h('button.ws-book-main', { type: 'button', title: tip, onclick: open }, face,
       h('span.ws-book-txt', h('b', title), sub ? h('em', sub) : null, lines.filter(Boolean).map((t) => h('small', t)), text ? h('span.p', text) : null)),
     drop ? h('button.ws-x', { type: 'button', title: dropTip, 'aria-label': dropTip, onclick: drop }, '×') : null);
@@ -118,7 +119,7 @@ function paintMine(ctx, s) {
   }).catch((err) => { s.el.hidden = false; put(s.body, drafts, h('p.ws-none', '卷宗读不出：' + msg(err))); });
 }
 function draftBook(ctx, r) {
-  return book({ face: cover(r.name, { small: true }), tag: '没存', title: splitName(r.name)[0] || '未命名剧本', sub: r.era, lines: ['暂存于 ' + whenText(r.updatedAt), baseOf(r)],
+  return book({ name: r.name, small: true, tag: '没存', title: splitName(r.name)[0] || '未命名剧本', sub: r.era, lines: ['暂存于 ' + whenText(r.updatedAt), baseOf(r)],
     tip: '接着上回没存的稿子写', open: () => ctx.open({ kind: 'resume', ref: r.id, label: (r.source && r.source.label) || '暂存' }, () => src.loadProject(r.id)),
     dropTip: '弃去这份暂存', drop: async () => {
       if (!(await ctx.confirm({ title: '弃稿', text: '弃去上回没存的「' + (r.name || '未命名剧本') + '」？弃了找不回。', ok: '弃去' }))) return;
@@ -130,7 +131,7 @@ const NO_BASE = new Set(['blank', 'idea', 'project']);   // 从空白、立意�
 const baseOf = (p) => (p.source && p.source.label && !NO_BASE.has(p.source.kind) && p.source.label !== p.name ? '底本：' + splitName(p.source.label)[0] : '');
 function mineBook(ctx, p) {
   const [title, sub] = splitName(p.name);
-  return book({ face: cover(p.name, { small: true }), title: title || '未命名剧本', sub: p.era || sub,
+  return book({ name: p.name, small: true, title: title || '未命名剧本', sub: p.era || sub,
     lines: [[whenText(p.updatedAt), p.counts ? tally({ characters: p.counts.characters, factions: p.counts.factions }) : ''].filter(Boolean).join(' · '), baseOf(p)],
     tip: '接着写「' + (p.name || '未命名剧本') + '」', open: () => ctx.open({ kind: 'project', ref: p.id, label: p.name }, () => src.loadProject(p.id)),
     dropTip: '从卷宗里删去这一稿', drop: async () => {
@@ -145,7 +146,7 @@ function paintOfficial(ctx, s) {
   put(s.body, h('div.ws-busy', h('i'), '取目录', h('i')));
   src.officialList().then((list) => put(s.body, list.length ? list.map((e, i) => {
     const [title, sub] = splitName(e.name);
-    return book({ face: cover(e.name), title, sub, lines: [[e.era, e.role].filter(Boolean).join(' · '), tally(e.counts || {})], text: e.background,
+    return book({ name: e.name, title, sub, lines: [[e.era, e.role].filter(Boolean).join(' · '), tally(e.counts || {})], text: e.background,
       tip: '以「' + e.name + '」为底本起一卷', open: () => ctx.open({ kind: 'official', ref: e.id, label: e.name }, () => src.openOfficial(e.id), { slow: e.bytes > 8e6 }) });
   }) : h('p.ws-none', '没有找到官方剧本目录。')), (err) => put(s.body, h('p.ws-none', '官方剧本目录读不出：' + msg(err))));
 }

@@ -21,7 +21,12 @@ export function createSheet(o) {
   const verb = o.applyLabel || '落笔';
   const goBtn = h('button.ws-pb.solid', { type: 'button', onclick: () => o.oncommit() });
   const dropBtn = h('button.ws-pb', { type: 'button', title: '这一轮的改动都不要', onclick: () => o.ondiscard() }, '放弃');
-  const state = (v) => { const on = v.refs.filter(([set, id]) => !set.has(id)).length; v.box.checked = on === v.refs.length && on > 0; v.box.indeterminate = on > 0 && on < v.refs.length; };
+  function state(v) {
+    const on = v.refs.filter(([set, id]) => !set.has(id)).length, at = v.box.parentNode && v.box.parentNode.parentNode;
+    v.box.checked = on === v.refs.length && on > 0;
+    v.box.indeterminate = on > 0 && on < v.refs.length;
+    if (at && (at.classList.contains('ag-it') || at.classList.contains('ag-r'))) at.classList.toggle('off', !on);   // 都勾去了的那一条淡下去
+  }
   function sync() {
     views.forEach(state);
     const n = spotsOf(work, off), m = fx.length - fxOff.size;

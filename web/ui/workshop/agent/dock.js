@@ -1000,7 +1000,7 @@ export async function createDock(shellApi) {
 
   // 改动账：盖在对话上头的一栏；另起一轮就收起，让出对话来
   const ledger = createLedger({ strokes, doc: () => st.doc, go, map: api.map, status: setStatus, busy: () => { if (st.run) setStatus('国师还在忙：等这一轮停了再撤、再落', 'warn'); return !!st.run; },
-    onshow: (on) => { ledgerBtn.classList.toggle('on', on); ledgerBtn.setAttribute('aria-expanded', String(on)); if (!on) input.focus(); } });
+    onshow: (on) => { logBox.classList.toggle('lg', on); ledgerBtn.classList.toggle('on', on); ledgerBtn.setAttribute('aria-expanded', String(on)); if (!on) input.focus(); } });
   ledgerBtn.setAttribute('aria-expanded', 'false');
 
   // ---------- 计划、未完成、出错、审阅、问、讲解 ----------

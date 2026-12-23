@@ -1,7 +1,7 @@
 // 剧本工坊 · 外壳：卷首横栏、目录、主案、国师席；键盘；开卷、存卷、写回、试玩、导出。
 // 稿子（工作本）由 session 持有：掩卷不丢，试玩回来、再点「著卷」原样在。
 import { h, replaceChildren as put } from '../../core/dom.js';
-import { juan, qianzi } from '../../kit/index.js';
+import { qianzi } from '../../kit/index.js';
 import { createDoc } from '../model/doc.js';
 import { GLANCE, chapterById, pathLabel, entityTitle, placeOf } from '../model/catalog.js';
 import { createTrail } from '../model/trail.js';
@@ -20,6 +20,7 @@ import { createCrib } from './crib.js';
 import { createTopbar } from './topbar.js';
 import { createRail } from './rail.js';
 import { createGrip } from './grip.js';
+import { unroll } from './scroll.js';
 import { toneOf } from './cover.js';
 import { hangShi } from '../agent/seals.js';
 
@@ -78,7 +79,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
   function confirm({ title, text, ok = '好' }) {
     return new Promise((resolve) => {
       let yes = false;
-      lead(juan({ title, width: '32rem', content: h('div.ws-form', [].concat(text).map((t) => (typeof t === 'string' ? h('p', t) : t))),
+      lead(unroll({ title, width: '32rem', content: h('div.ws-form', [].concat(text).map((t) => (typeof t === 'string' ? h('p', t) : t))),
         actions: [{ label: ok, onclick: ({ close }) => { yes = true; close('ok'); } }],
         onClosing: () => resolve(yes) }));
     });
@@ -87,7 +88,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     return new Promise((resolve) => {
       let r = null;
       const name = (session.doc && session.doc.scenario.name) || '这一卷';
-      lead(juan({ title: '未存的改动', width: '32rem',
+      lead(unroll({ title: '未存的改动', width: '32rem',
         content: h('div.ws-form', h('p', '「' + name + '」还有改动没存进卷宗。'), h('p', { style: { color: 'var(--ink-faint)', fontSize: 'var(--fs-2)' } }, '不存就换卷，这些改动便没了。')),
         actions: [{ label: '存卷', onclick: ({ close }) => { r = 'save'; close('ok'); } }, { label: '不存', onclick: ({ close }) => { r = 'discard'; close('ok'); } }],
         onClosing: () => resolve(r) }));
@@ -407,7 +408,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     if (!src.env.kernel() || !onPlaytest) { notice(NO_KERNEL); return; }
     let mode = 'yanyi';
     const modes = qianzi([{ value: 'yanyi', label: '演义' }, { value: 'strict_hist', label: '史实' }], { value: mode, onchange: (v) => { mode = v; } });
-    juan({ title: '试玩', note: '以此稿开一局', width: '36rem',
+    unroll({ title: '试玩', note: '以此稿开一局', width: '36rem',
       content: h('div.ws-form', h('p', '以这份稿子开一局试玩。试玩卷另起 id、名后标「试玩」，只在这一窗口里有，不落盘，也不改卷宗。'),
         h('p', '玩罢回启幕，再点「著卷」，稿子原样还在。'),
         h('div', { style: { display: 'flex', alignItems: 'center', gap: '1rem' } }, h('span', '推演之法'), modes)),
@@ -430,7 +431,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     const name = String(sc.name || 'scenario');
     const actions = [{ label: '下载文件', onclick: ({ close: shut }) => { shut('ok'); try { src.exportFile(sc, name); notice('已导出「' + name + '.json」', 'ok'); } catch (err) { notice('导出失败：' + msg(err)); } } }];
     if (src.env.desktop()) actions.push({ label: '存进剧本目录', onclick: async ({ close: shut }) => { shut('ok'); try { await src.saveDesktop(sc, name); notice('已存进剧本目录', 'ok'); } catch (err) { notice('存不进：' + msg(err)); } } });
-    juan({ title: '导出', note: '剧本文件', width: '32rem',
+    unroll({ title: '导出', note: '剧本文件', width: '32rem',
       content: h('div.ws-form', h('p', '导出这一卷此刻的全部内容（JSON）。游戏的「导入剧本」与旧工坊都认。'),
         h('p', { style: { color: 'var(--ink-faint)', fontSize: 'var(--fs-2)' } }, '编辑器不认识的字段原样带出，键序不动。')),
       actions });

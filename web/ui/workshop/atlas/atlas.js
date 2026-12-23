@@ -81,7 +81,8 @@ export async function createAtlas(shell) {
   const tip = h('div.wa-tip', { hidden: true, 'aria-hidden': 'true' });
   const modeBar = h('div.wa-mode', { hidden: true, role: 'status' });   // 绘地、勘界时：在做什么、怎么收
   const sheet = createSheet({ onflip: () => flip() });
-  const map = h('div.wa-map', canvas, lens, legend, modeBar, tip, sheet.el);
+  const free = h('div.wa-yu', modeBar, legend);   // 纸没盖住的那一截图
+  const map = h('div.wa-map', canvas, lens, free, tip, sheet.el);
 
   // 远近尺：上头远，下头近，当中三档。按着不抢焦点：正写着的那一格不丢
   const notch = (fk, label, title, fn) => h('button', { type: 'button', title, dataset: { fk }, onmousedown: (e) => e.preventDefault(), onclick: fn }, label);
@@ -198,7 +199,7 @@ export async function createAtlas(shell) {
   function unfold() {
     sheet.open(st.unfolded[spot()]);
     const w = sheet.width();
-    map.style.setProperty('--cover', w + 'px');
+    free.style.right = w + 'px';
     view.cover(w);
   }
   function flip() {

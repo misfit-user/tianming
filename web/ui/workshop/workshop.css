@@ -39,8 +39,8 @@
 .ws.on { opacity: 1; }
 .ws button { font-family: inherit; }
 .ws [hidden] { display: none !important; }
-.ws :focus-visible, .q-juan:where(:has([class^="ws-"])) :focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 1px; }   /* 展卷挂在工作台外头，也照这个来 */
-.ws-main :focus-visible, .q-juan:where(:has([class^="ws-"])) :focus-visible { outline-color: var(--verm); }
+.ws :focus-visible, .ws-juan :focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 1px; }   /* 展卷挂在工作台外头，也照这个来 */
+.ws-main :focus-visible, .ws-juan :focus-visible { outline-color: var(--verm); }
 .ws-seek > input:focus-visible, :is(.ws, .q-juan) .ws-jian > textarea:focus-visible, :is(.ws-main, .q-juan) :is(.ws-in, .ws-search, .ws-chip-in):focus-visible, .ws-prose > textarea:focus-visible { outline: 0; }
 
 /* 小图：线描不填，随字色（agent/icons.js） */
@@ -307,7 +307,7 @@
 .ws-pbs { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem; }
 
 /* 选中的字：朱砂淡底 */
-:is(.ws, .q-juan [class^="ws-"]) ::selection { background: rgba(163, 40, 27, .2); }
+:is(.ws, .ws-juan) ::selection { background: rgba(163, 40, 27, .2); }
 
 /* ---------- 一节：题头一枚鱼尾，拖一道界线，末了记这一节几项 ---------- */
 .ws-grp { margin: 1.375rem 0 0; }
@@ -769,9 +769,9 @@ textarea.ws-in.long:focus { box-shadow: inset 0 0 0 1px rgba(163, 40, 27, .5); }
 .ws-book-txt > em { font-style: normal; font-size: var(--fs-3); line-height: 1.6; letter-spacing: .06em; color: var(--verm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ws-book-txt > small { font-size: var(--fs-1); line-height: 1.75; color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ws-book-txt > .p { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin-top: .375rem; font-size: var(--fs-2); line-height: 1.75; color: var(--ink-soft); }
-.ws-book:has(> * > .small) .ws-book-main { gap: 1rem; padding: .875rem 1rem .9375rem 1.125rem; }
-.ws-book:has(> * > .small) .ws-book-txt > b { font-size: var(--fs-5); }
-.ws-book:has(> * > .small) .ws-book-txt > em { font-size: var(--fs-2); line-height: 1.5; color: var(--ink-soft); }
+.ws-book.small > .ws-book-main { gap: 1rem; padding: .875rem 1rem .9375rem 1.125rem; }
+.ws-book.small .ws-book-txt > b { font-size: var(--fs-5); }
+.ws-book.small .ws-book-txt > em { font-size: var(--fs-2); line-height: 1.5; color: var(--ink-soft); }
 .ws-book-main:is(:hover, :focus-visible) > .ws-book-txt > b { color: var(--verm); }
 .ws-book > .ws-x { position: absolute; right: .3125rem; top: .3125rem; opacity: 0; }
 .ws-book:hover > .ws-x, .ws-book > .ws-x:focus-visible { opacity: 1; }
@@ -1016,14 +1016,14 @@ button.ws-g-cover:focus-visible { outline-offset: -.25rem; }
 .ws-i-side li > label { display: grid; grid-template-columns: auto calc(4 * var(--fs-3) + .5rem) minmax(0, 1fr); align-items: center; gap: .5rem; padding: .375rem .5625rem .4375rem; cursor: pointer; }
 .ws-i-side li b { font-weight: 400; font-size: var(--fs-3); }
 .ws-i-side li small { font-size: var(--fs-1); color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ws-i-side li:not(:has(:checked)) b { color: var(--ink-faint); }
+.ws-i-side li input:not(:checked) + b { color: var(--ink-faint); }
 .ws-i-word { align-self: center; margin: 0 0 0 .25rem; font-size: var(--fs-2); line-height: 1; color: var(--ink-faint); }
 .ws-i-word.bad { color: var(--verm); }
 .ws-connect > .ag-pnote { margin: .25rem 0; font-size: var(--fs-2); }
 
 /* 卷脚当先的那一下（起稿、落定、确认）：朱底牙牌 */
-.q-juan footer .q-yapai.ws-go, .q-juan:has(.ws-form) footer > .q-yapai:first-child { color: #fbeedd; background: linear-gradient(180deg, #b13423, #7d1d12); box-shadow: var(--sh-lift), inset 0 0 0 1px rgba(236, 210, 154, .5); }
-.q-juan footer .q-yapai.ws-go::before, .q-juan:has(.ws-form) footer > .q-yapai:first-child::before { background: #ecd29a; }
+.q-juan footer .q-yapai.ws-go, .ws-juan.ask footer > .q-yapai:first-child { color: #fbeedd; background: linear-gradient(180deg, #b13423, #7d1d12); box-shadow: var(--sh-lift), inset 0 0 0 1px rgba(236, 210, 154, .5); }
+.q-juan footer .q-yapai.ws-go::before, .ws-juan.ask footer > .q-yapai:first-child::before { background: #ecd29a; }
 .q-juan footer .q-yapai.ws-go.wait { opacity: .55; }
 
 /* 卷里的小表单（确认、命名） */
@@ -1033,4 +1033,4 @@ button.ws-g-cover:focus-visible { outline-offset: -.25rem; }
 .ws-form .ws-in { border-bottom-color: var(--ws-line-2); font-size: var(--fs-4); }
 .ws-form ul { margin: 0; padding-left: 1.25rem; font-size: var(--fs-2); color: var(--ink-soft); }
 
-:root[data-motion='less'] :is(.ws, .q-juan [class^="ws-"]), :root[data-motion='less'] :is(.ws, .q-juan [class^="ws-"]) * { transition-duration: 0s !important; animation: none !important; }
+:root[data-motion='less'] :is(.ws, .ws-juan .content), :root[data-motion='less'] :is(.ws, .ws-juan .content) * { transition-duration: 0s !important; animation: none !important; }

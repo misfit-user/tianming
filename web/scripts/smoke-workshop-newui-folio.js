@@ -74,6 +74,8 @@ const BOOK = () => ({
     check(off.size === 1 && boxIn(bundle).indeterminate && whole.indeterminate && go() === '落笔 ' + (total - 1) + ' 处', '舍掉一枚，一捆与全折子的勾半取，数少一：' + go());
     click(boxIn(items.find((e) => e.has('single') && e.textContent.includes('中军'))));
     check(off.size === 3 && go() === '落笔 ' + (total - 2) + ' 处', '舍掉统帅，名与号一同舍，只算一处');
+    const faint = () => items.filter((e) => e.has('off')).map((e) => e.textContent.replace(/看$/, ''));
+    check(faint().length === 1 && faint()[0].includes('中军'), '全舍了的那一条淡下去，只舍了一枚的那一捆不淡：' + J(faint()));
     const kept = touchedBy(work, (_d, i) => !off.has(i)).map((x) => x.op + x.name);
     check(J(kept) === J(['rm己', 'chg甲', 'chg丙', 'chg丁', 'chg戊', 'add庚', 'chg尚书', 'chg晋阳']), '动了谁，照折子上的先后：' + J(kept));
     const card = items.find((e) => e.has('entry') && e.has('added')).textContent;
@@ -99,6 +101,7 @@ const BOOK = () => ({
     model.play([[{ name: 'applyEdit', input: { path: 'characters.0.title', value: '太师' } }], [{ name: 'finish', input: { status: 'completed', summary: '又改了一处。' } }]]);
     t = await say('再把甲升一级');
     check(st.work.entries.length === 3 && st.rejected.size === 1 && button(t, '落笔').textContent === '落笔 2 处', '接着改：上一份里舍掉的仍旧舍着：' + button(t, '落笔').textContent);
+    check(all(t, (e) => e.has('ag-it') && e.has('off')).length === 1, '重画的折子上，舍着的那一条一上来就是淡的');
     button(t, '落笔').click();
     await until(() => c(1).title === '尚书', '落笔');
     check(c(0).title === '太师' && c(2).loyalty === 42, '取了的落下，舍掉的没动');

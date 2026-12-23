@@ -5,7 +5,8 @@
 // （免模型，只读一份草稿副本，与国师席「体检」同一套），话怎么说见 model/checkup.js；试读用开局仪典的同一份数据、同一套样子（screens.css 的 .opening）。
 // ctx：{ doc, ui, notice, navigate(去哪一页), say(text, { pin })（交国师席，可空）, explain()（请国师讲解，可空）, idea(line)（立意起稿）, play()（试玩，可空）, confirm }
 import { h, replaceChildren as put } from '../../core/dom.js';
-import { juan, zhou } from '../../kit/index.js';
+import { zhou } from '../../kit/index.js';
+import { unroll } from './scroll.js';
 import { essentials, entryFacts, roleKindLabel, protagonistPlan, currentIndex, findPeople, rulersOf, factionOf, hasLeader, workList, PLAYER_ROLES } from '../model/glance.js';
 import { CHAPTERS, GLANCE, chapterById, chapterFill, newEntity, entityTitle, labelAt, placeOf, topTitle } from '../model/catalog.js';
 import { readIssues } from '../model/checkup.js';
@@ -321,7 +322,7 @@ function pickProtagonist(ctx) {
   }
   paintList();
   paintSide();
-  const dlg = juan({ title: '定主角', note: '玩家扮演谁', width: 'min(58rem, 92vw)', height: 'min(44rem, 84vh)', content: box,
+  const dlg = unroll({ title: '定主角', note: '玩家扮演谁', width: 'min(58rem, 92vw)', height: 'min(44rem, 84vh)', content: box,
     actions: [{ label: '定为主角', onclick: ({ close }) => {
       if (!plan || !plan.ops.length) { close('ok'); return; }
       const name = String(plan.person.name || '');
@@ -364,5 +365,5 @@ function openingBody(o) {
 
 function showOpening(o) {
   const [title, note] = splitName(o.name);
-  juan({ title: title || o.name || '开场', note: note || '', width: '58rem', content: openingBody(o) });
+  unroll({ title: title || o.name || '开场', note: note || '', width: '58rem', content: openingBody(o) });
 }

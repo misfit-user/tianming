@@ -54,7 +54,7 @@
 
 /* 改动账：就在这张纸上，对话先隐去。一天一段，一笔一条；看完收起，对话还在原处 */
 .ag-lg { position: absolute; z-index: 3; inset: 0; display: flex; flex-direction: column; animation: ag-lg-in var(--t-2) var(--ease-out); }
-.ag-logbox:has(> .ag-lg:not([hidden])) > :not(.ag-lg) { visibility: hidden; }
+.ag-logbox.lg > :not(.ag-lg) { visibility: hidden; }
 .ag-lg[hidden] { display: none; }
 .ag .ag-lg:focus { outline: 0; }
 @keyframes ag-lg-in { from { opacity: 0; translate: 0 -.375rem; } }
@@ -306,8 +306,7 @@
 .ag-doubt > em { margin-right: .375rem; padding: 0 .1875rem; font-style: normal; box-shadow: inset 0 0 0 1px rgba(160, 110, 30, .5); }
 .ag-also { padding: .25rem 0 .4375rem; font-size: var(--fs-1); line-height: 1.7; color: var(--ink-faint); }
 /* 勾去了的：淡下去 */
-.ag-it:has(> label > input:not(:checked, :indeterminate)) > :not(label), .ag-it > label > input:not(:checked, :indeterminate) + .ag-nm,
-.ag-r:has(> label > input:not(:checked)) > :not(label), .ag-r > label > input:not(:checked) + .ag-rl { opacity: .42; }
+.ag-it.off > :not(label), .ag-it.off > label > .ag-nm, .ag-r.off > :not(label), .ag-r.off > label > .ag-rl { opacity: .42; }
 .ag-fxbody > summary { width: max-content; cursor: pointer; font-size: var(--fs-1); color: var(--ink-faint); }
 .ag-fxbody > p { max-height: 9rem; overflow: auto; white-space: pre-wrap; font-size: var(--fs-1); color: var(--ink-soft); }
 .ag-fxfail { color: var(--verm); }
@@ -409,7 +408,7 @@
 .ag-card.plan li { padding: .25rem 0; border-top: 1px solid var(--ws-line); }
 .ag-card.plan li > label, .ag-card.review li > label { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: .5rem; align-items: start; cursor: pointer; line-height: 1.6; }
 .ag-card.plan li > label > input, .ag-card.review li > label > input { margin-top: calc(.8em - .5rem); }
-.ag-card.plan li:has(input:not(:checked)) > label > span { color: var(--ink-faint); text-decoration: line-through rgba(120, 90, 50, .5); }
+.ag-card.plan li input:not(:checked) + span { color: var(--ink-faint); text-decoration: line-through rgba(120, 90, 50, .5); }
 .ag-card.settled label, .ag-card.settled input { cursor: default; }
 
 .ag-card.review li { padding: .4375rem 0; border-top: 1px solid var(--ws-line); }
@@ -421,7 +420,7 @@
 .ag-card.review li.hi > small > em { color: #f9ead2; background: var(--verm); box-shadow: none; }
 .ag-card.review li.mid > small > em { color: var(--verm); box-shadow: inset 0 0 0 1px rgba(163, 40, 27, .5); }
 .ag-card.review li > small > :last-child:not(em) { margin-left: auto; min-width: 0; text-align: right; }
-.ag-card.review li:has(input:not(:checked)) > label > span { opacity: .55; }
+.ag-card.review li input:not(:checked) + span { opacity: .55; }
 
 .ag-card.check li { display: grid; grid-template-columns: 2.75rem minmax(0, 1fr); column-gap: .5rem; padding: .4375rem 0; border-top: 1px solid var(--ws-line); }
 .ag-card.check li > i { font-style: normal; font-size: var(--fs-1); line-height: 1.7; letter-spacing: .1em; color: var(--ink-faint); padding-top: .125rem; }

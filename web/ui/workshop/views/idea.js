@@ -5,7 +5,7 @@
 // 差事单上勾了的几样，起稿后把分步的交代呈给国师（没接模型时话留在国师笺上，席上示接模型）。
 // ctx：{ open(source, loader, { unsaved, then })，say(text, { send })（交国师席，可空），guoshi：国师席在不在，memo：{ line }（起了稿就清掉），notice(text) }
 import { h, replaceChildren as put } from '../../core/dom.js';
-import { juan } from '../../kit/index.js';
+import { unroll } from './scroll.js';
 import * as src from '../../adapter/workshop.js';
 import * as agent from '../../adapter/workshop-agent.js';
 import { PLAYER_ROLES } from '../model/glance.js';
@@ -221,7 +221,7 @@ export function openIdea(ctx, { line = '', read = false } = {}) {
     ctx.open({ kind: 'idea', ref: '', label: '立意起稿' }, async () => sc, { unsaved: true, then: brief ? () => ctx.say(brief, { send: true }) : null });
   }
 
-  const j = juan({ title: '立意起稿', note: '一副能开局的骨架', width: 'min(96rem, 94vw)', height: 'min(60rem, 89vh)',
+  const j = unroll({ title: '立意起稿', note: '一副能开局的骨架', width: 'min(96rem, 94vw)', height: 'min(60rem, 89vh)',
     content: h('div.ws-idea', letter, form, side),
     actions: [{ label: '起稿', onclick: ({ close }) => submit(close) }],
     onClosing: () => { if (reading) { const ac = reading; reading = null; ac.abort(); } } });

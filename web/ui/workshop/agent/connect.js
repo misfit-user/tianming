@@ -1,7 +1,7 @@
 // 国师 · 接模型：接的是哪个、怎么接、试一下。国师席的浮页、开卷页与立意起稿的小卷，用的都是这一张。
 // 游戏页用游戏的主 API（去「典章」设）；开发页没有内核，就地填一个接口，存在本机。
 import { h, replaceChildren as put } from '../../core/dom.js';
-import { juan } from '../../kit/index.js';
+import { unroll } from '../views/scroll.js';
 import * as agent from '../../adapter/workshop-agent.js';
 import { env } from '../../adapter/workshop.js';
 import { icon } from './icons.js';
@@ -62,7 +62,7 @@ export async function openConnect({ notice, saved = () => {} }) {
   try { await agent.ensure(); } catch (err) { notice('国师没就座：' + msg(err), 'warn'); return; }
   let j = null;
   const pane = connectPane({ leave: () => j.close('ok'), say: (t, tone) => notice(t, tone), saved: (s) => { j.close('ok'); notice('接上了：' + (s.model || '模型'), 'ok'); saved(s); } });
-  j = juan({ title: '接模型', note: pane.title + (pane.note ? ' · ' + pane.note : ''), width: '30rem', content: h('div.ws-connect', pane.nodes) });
+  j = unroll({ title: '接模型', note: pane.title + (pane.note ? ' · ' + pane.note : ''), width: '30rem', content: h('div.ws-connect', pane.nodes) });
 }
 
 // 接的是哪个模型：一枚小签（开卷页、立意起稿用；国师席上的是一枚小图）

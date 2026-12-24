@@ -6891,8 +6891,8 @@
     },
     {
       "path": "ui/adapter/workshop-atlas.js",
-      "sha256": "38d16003bd9b737ff778deb6315b8a13fe3e22779e2ab17ee3a7769dc0e0ac4b",
-      "size": 5202
+      "sha256": "7a3d55254a24deb9f0896bee889f99864aa511a391adbf647b04fa6d1784ce84",
+      "size": 5455
     },
     {
       "path": "ui/adapter/workshop-fields.js",
@@ -8450,9 +8450,14 @@
       "size": 8399
     },
     {
+      "path": "workshop-atlas/scroll-atlas-lay.js",
+      "sha256": "e0fbec7c61cc22ca2e78da4b1ba47e7a5fb8ad604a2be775a7c35a9f3856b4ac",
+      "size": 36174
+    },
+    {
       "path": "workshop-atlas/scroll-atlas-model.js",
-      "sha256": "aaff32dc025a32597aaa3d9d0adf78056d4c693631c929d65987d0e509fa2f00",
-      "size": 81343
+      "sha256": "6418010c47432c182ba6ea17241c85ac90b50d2e6794256878e0afd688907ae8",
+      "size": 81911
     },
     {
       "path": "workshop-atlas/scroll-atlas-relief.js",

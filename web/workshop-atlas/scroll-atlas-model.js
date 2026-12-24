@@ -3,9 +3,9 @@
  * 每笔命令只产生可审查的路径清单；写回、撤销、重做均由剧本宿主掌管。 */
 (function (g,factory) {
   'use strict';
-  if(typeof module==='object' && module.exports) module.exports=factory(require('../tm-map-realm-layout.js'),require('../tm-map-circuits.js'),require('./scroll-atlas-shape.js'),require('./scroll-atlas-survey.js'),require('./scroll-atlas-establish.js'));
-  else (g.TM=g.TM||{}).ScrollAtlasModel=factory(g.TMMapRealmLayout,g.TM.MapCircuits,g.TM.ScrollAtlasShape,g.TM.ScrollAtlasSurvey,g.TM.ScrollAtlasEstablish);
-})(typeof window==='undefined'?this:window,function(layout,circuits,shape,survey,establish) {
+  if(typeof module==='object' && module.exports) module.exports=factory(require('../tm-map-realm-layout.js'),require('../tm-map-circuits.js'),require('./scroll-atlas-shape.js'),require('./scroll-atlas-survey.js'),require('./scroll-atlas-establish.js'),require('./scroll-atlas-lay.js'));
+  else (g.TM=g.TM||{}).ScrollAtlasModel=factory(g.TMMapRealmLayout,g.TM.MapCircuits,g.TM.ScrollAtlasShape,g.TM.ScrollAtlasSurvey,g.TM.ScrollAtlasEstablish,g.TM.ScrollAtlasLay);
+})(typeof window==='undefined'?this:window,function(layout,circuits,shape,survey,establish,laying) {
   'use strict';
   const obj=v=>v!=null && typeof v==='object' && !Array.isArray(v);
   const arr=v=>Array.isArray(v)?v:[];
@@ -1075,6 +1075,7 @@
     return '撤除 '+c.label+(retire?' · 撤去空省道 '+c.slice.label:'');
   }
   const build=establish({index,jurisdictions,checkCell,requireSame,clean,deep,at,own,arr,obj,text,one,safe,sumsOf,carry,keyFor,routeKey,terrainLabel,moveCircuit:stageJurisdiction});
+  const paper=laying.desk({index,mapsOf,jurisdictions,targetOf,ownerValues,terrainLabel,canDraw,keyFor,nextId,clean,deep,arr,obj,own,safe,one});
   function audit(sc) {
     const idx=index(sc),j=jurisdictions(sc,idx),problems=[],warnings=[];
     const add=(list,code,message,c)=>list.push({code,message,id:c?.id||'',name:c?.label||''});
@@ -1166,7 +1167,7 @@
   }
   function checkOperation(q,palette,keys) {
     const id=q?.id,k=q?.kind;
-    if(!obj(q)||typeof id!=='string'||(!id&&k!=='draw')||id.length>180||!['cell','circuit','draw','boundary','jurisdiction','route','split','annex','merge','remove'].includes(k))
+    if(!obj(q)||typeof id!=='string'||(!id&&k!=='draw'&&k!=='lay')||id.length>180||!['cell','circuit','draw','boundary','jurisdiction','route','split','annex','merge','remove','lay'].includes(k))
       throw Error('只接受本卷的州县、省道、界点与绘地指令。');
     const block=label=>{
       if(keys.has(label)) throw Error('同一项目收到重复或冲突的修改，请只指定一次。');
@@ -1199,6 +1200,9 @@
       only(q,allowed,allowed);
       if(k==='merge'&&!ref(q.into))throw Error('请指定并入的目标州县。');
       block(JSON.stringify(['topology',id]));
+    } else if(k==='lay') {
+      only(q,['kind','id','map','ground','lord','sheet','circuits','places','ties'],['kind','map','sheet','circuits','places','ties']);
+      block('lay');
     } else if(k==='route') {
       only(q,['kind','id','to','values'],['kind','id','to','values']);
       if(!ref(q.to)||id===q.to)throw Error('通路须指向另一处相邻州县。');
@@ -1252,16 +1256,17 @@
   }
   function plan(sc,edit) {
     if(edit?.kind==='atlasBatch') return planBatch(sc,edit);
-    if(!obj(sc)||!obj(edit)||typeof edit.id!=='string'||(!edit.id&&edit.kind!=='draw')) throw Error('请先选定原卷中的地块或省道。');
+    const paint=edit?.kind==='draw'||edit?.kind==='lay';   // 这两样，白纸上也落得了笔
+    if(!obj(sc)||!obj(edit)||typeof edit.id!=='string'||(!edit.id&&!paint)) throw Error('请先选定原卷中的地块或省道。');
     const fields=mapsOf(sc);
-    if(!fields.length&&edit.kind!=='draw') throw Error('本卷尚未绘制地块。');
+    if(!fields.length&&!paint) throw Error('本卷尚未绘制地块。');
     if(!fields.length) fields.push(undefined);
     const all=fields.map(k=>index(sc,k)),tx=writer(sc);
-    const action=edit.kind==='remove'?stageStructure:['split','annex','merge'].includes(edit.kind)?build[edit.kind]:edit.kind==='draw'?stageDraw:edit.kind==='cell'?stageCell:edit.kind==='circuit'?stageCircuit:edit.kind==='boundary'?stageBoundary:edit.kind==='route'?stageRoute:edit.kind==='jurisdiction'?stageJurisdiction:null;
+    const action=edit.kind==='lay'?paper.stage:edit.kind==='remove'?stageStructure:['split','annex','merge'].includes(edit.kind)?build[edit.kind]:edit.kind==='draw'?stageDraw:edit.kind==='cell'?stageCell:edit.kind==='circuit'?stageCircuit:edit.kind==='boundary'?stageBoundary:edit.kind==='route'?stageRoute:edit.kind==='jurisdiction'?stageJurisdiction:null;
     if(!action) throw Error('不支持的舆图操作。');
     const detail=action(sc,all,edit,tx);
     if(!tx.paths.length) throw Error('没有待写入的修订。');
     return {next:tx.root,paths:tx.paths,detail,id:tx.resultId,brief:tx.brief};
   }
-  return Object.freeze({index,plan,copyFrom,shape,survey,terrainLabels,terrainLabel,terrainOptions,mapsOf,route,routes,routeKey,roadRows,mapRoads,canDraw,canReshape,audit,jurisdictions,circuitOptions,placeId:build.newId,circuitId});
+  return Object.freeze({index,plan,copyFrom,shape,survey,terrainLabels,terrainLabel,terrainOptions,mapsOf,route,routes,routeKey,roadRows,mapRoads,canDraw,canReshape,audit,jurisdictions,circuitOptions,placeId:build.newId,circuitId,canLay:paper.canLay,layLine:laying.line,lay:paper.compose});
 });

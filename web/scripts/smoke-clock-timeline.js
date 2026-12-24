@@ -512,6 +512,36 @@ function makeMarchSandbox() {
     ok(entry && entry.payload && entry.payload.aiChanges && entry.payload.aiChanges._armyActor, '排期记录里模型写的原样留着（只是兑现时不作数）');
   }
 
+  console.log('=== 8. 期限到期回案（revDl）严格传递 visibility 且隐藏期限不向 addEB 泄密 ===');
+  {
+    const ctx = makeSandbox();
+    ctx.GM = makeBaseGM();
+    ctx.P.mapData = ctx.GM.mapData;
+    ctx.TM.Clock.enable(ctx.GM, { resetCycle: true });
+
+    const pubDl = ctx.TM.Timeline.schedule(ctx.GM, {
+      day: 2, kind: 'deadline', visibility: 'public',
+      title: '公开验收·城垣工期', payload: { overdueNote: '工期已届待验' }
+    });
+    const hidDl = ctx.TM.Timeline.schedule(ctx.GM, {
+      day: 2, kind: 'deadline', visibility: 'hidden',
+      title: '暗桩密谋·夜袭仓城', payload: { overdueNote: '暗线到期未动' }
+    });
+    ok(pubDl.ok && hidDl.ok, '同时排入一条公开期限与一条隐藏期限');
+
+    await ctx.TM.Clock.stepDay(ctx.GM, { skipMonthly: true });
+    const d2 = await ctx.TM.Clock.stepDay(ctx.GM, { skipMonthly: true });
+    ok(d2.timeline.deadlines.length === 2, '第 2 日两条期限均到期生成回案');
+
+    const revs = ctx.TM.Timeline.listPendingReview(ctx.GM);
+    const revPub = revs.find((r) => r.id === pubDl.id);
+    const revHid = revs.find((r) => r.id === hidDl.id);
+    ok(revPub && revPub.visibility === 'public' && revPub.status === 'overdue', '公开 deadline 回案必须保留 visibility=public');
+    ok(revHid && revHid.visibility === 'hidden' && revHid.status === 'overdue', '隐藏 deadline 回案必须保留 visibility=hidden');
+    ok(ctx._ebs.some((line) => line.includes('公开验收·城垣工期')), '公开 deadline 到期正常写入时序记事');
+    ok(!ctx._ebs.some((line) => line.includes('暗桩密谋·夜袭仓城') || line.includes('暗线到期未动')), '隐藏 deadline 到期绝不向玩家 addEB 泄露标题或说明');
+  }
+
   console.log('[smoke-clock-timeline] pass=' + pass + ' fail=' + fail);
   if (fail > 0) process.exit(1);
 })().catch((err) => {

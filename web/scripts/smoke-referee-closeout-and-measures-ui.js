@@ -2657,6 +2657,197 @@ function copyTree(srcDir, dstDir) {
       assert.equal(rw.currentId, 'c-a');
     });
 
+    // =========================================================================
+    // 18. 回归：公开/隐藏 deadline 正常到期回案严格传递 visibility，跨回合留案存读后零手工拼接继承案源身份
+    // =========================================================================
+    await test('18. 回归：公开与隐藏 deadline 到期回案保持 visibility，跨回合留案存读后自然继承案源身份且隐藏项零泄露', async () => {
+      const c = setupClassic();
+      c.GM.turn = 3;
+      c.GM.simDay = 60;
+      c.GM.memorials = [];
+      c.GM.currentIssues = [];
+      c.GM._edictTracker = [];
+      c.GM.evtLog = [];
+      c.P.time.daysPerTurn = 20;
+      c.GM._tmTime = {
+        version: 1, currentDay: 60, turn: 3,
+        legacy: { throughTurn: 3, daysPerTurn: 30, source: 'test', historyQuality: 'opening' },
+        segments: [{ startTurn: 3, startDay: 60, daysPerTurn: 20 }],
+        receipts: {}
+      };
+
+      // 第 3 回合第 60 日：经正式 Casebook → createRun → timeline.schedule 登记公开与隐藏两条第 80 日 deadline
+      const asmT3 = c.TM.Referee.Casebook.assemble(c.GM, c.P, {
+        edicts: { wall: '督修北城墙并限二十日验收' }
+      });
+      const wallItem = asmT3.docket.items().find((x) => /北城墙/.test(x.title));
+      assert.ok(wallItem && wallItem.id === 'm1');
+      let t3Round = 0;
+      const runT3 = asmT3.createRun({
+        call: async () => {
+          t3Round++;
+          if (t3Round === 1) {
+            return {
+              ok: true, stop: 'tool_use', usage: { input: 30, output: 30 },
+              assistant: {
+                role: 'assistant', text: '',
+                toolCalls: [
+                  {
+                    id: 'w1', name: 'timeline',
+                    input: { action: 'schedule', id: 'tl-wall-deadline-80', day: 80, kind: 'deadline', visibility: 'public', title: '北城墙石工验收', matter: 'm1' }
+                  },
+                  {
+                    id: 'w2', name: 'timeline',
+                    input: { action: 'schedule', id: 'tl-secret-deadline-80', day: 80, kind: 'deadline', visibility: 'hidden', title: '密谋·夜毁粮窖', matter: 'm1' }
+                  }
+                ]
+              }
+            };
+          }
+          return { ok: true, stop: 'end_turn', usage: { input: 10, output: 10 }, assistant: { role: 'assistant', text: '收工', toolCalls: [] } };
+        },
+        limits: { calls: 1 }
+      });
+      await runT3.go();
+
+      // 推进到第 4 回合第 80 日，两条 deadline 正常到期（status='overdue'）进入 pendingReview
+      const win4 = c.TM.SimTime.prepare(c.GM);
+      c.GM.turn = 4;
+      c.TM.SimTime.commit(c.GM, win4);
+      c.TM.Timeline.advanceToDay(c.GM, 80);
+
+      const revs4 = c.TM.Timeline.listPendingReview(c.GM);
+      const revPub4 = revs4.find((r) => r.id === 'tl-wall-deadline-80');
+      const revHid4 = revs4.find((r) => r.id === 'tl-secret-deadline-80');
+      assert.ok(revPub4 && revPub4.status === 'overdue' && revPub4.visibility === 'public', '公开 deadline 到期回案须保留 visibility=public');
+      assert.ok(revHid4 && revHid4.status === 'overdue' && revHid4.visibility === 'hidden', '隐藏 deadline 到期回案须保留 visibility=hidden');
+      assert.ok(c.GM.evtLog.some((e) => e.type === '时序' && /北城墙石工验收/.test(e.text)), '公开 deadline 到期应记入时序事件簿');
+      assert.equal(c.GM.evtLog.some((e) => /夜毁粮窖/.test(e.text)), false, '隐藏 deadline 到期绝不泄露到玩家事件簿');
+
+      // 第 4 回合正式 Harness.run：公开回案应 known=true、隐藏回案应 known=false；对两者调用正式 deferMatter 留案
+      const prog4 = [];
+      let t4Round = 0;
+      const ctx4 = { input: {}, results: {}, meta: { aiMode: 'referee' } };
+      await c.TM.Referee.Harness.run(ctx4, {
+        onEvent(ev) { if (ev.type === 'progress') prog4.push(ev.data); },
+        call: async (conv) => {
+          if (/独立史官/.test(String(conv.system || ''))) throw new Error('force-deterministic-historian');
+          t4Round++;
+          const txt = (conv.messages || []).map((m) => m.text || '').join('\n');
+          if (t4Round === 1) {
+            const mp = txt.match(/- (m\d+)「[^」]*北城墙石工验收[^」]*」/);
+            const mh = txt.match(/- (m\d+)「[^」]*夜毁粮窖[^」]*」/);
+            assert.ok(mp && mh, '第 4 回合案单应同时包含公开与隐藏两条 deadline 回案');
+            return {
+              ok: true, stop: 'tool_use', usage: { input: 30, output: 30 },
+              assistant: {
+                role: 'assistant', text: '',
+                toolCalls: [
+                  { id: 'f1', name: 'openMatter', input: { matter: mp[1] } },
+                  { id: 'f2', name: 'openMatter', input: { matter: mh[1] } },
+                  { id: 'f3', name: 'deferMatter', input: { matter: mp[1], reason: '雨阻工程延验', publicRef: 'timeline:tl-wall-deadline-80' } },
+                  { id: 'f4', name: 'deferMatter', input: { matter: mh[1], reason: '密谋暂缓动手' } }
+                ]
+              }
+            };
+          }
+          return { ok: true, stop: 'end_turn', usage: { input: 10, output: 10 }, assistant: { role: 'assistant', text: '收工', toolCalls: [] } };
+        },
+        limits: { calls: 1 },
+        onPause: async () => ({ action: 'wrap-up' })
+      });
+
+      // 第 4 回合玩家侧进度与公开结案：可见公开验收回案，绝不泄露隐藏回案
+      assert.ok(prog4.some((p) => Array.isArray(p.doing) && p.doing.some((t) => /北城墙石工验收/.test(t))), '公开 deadline 回案调卷应显示公开题名');
+      assert.doesNotMatch(JSON.stringify(prog4), /夜毁粮窖|密谋暂缓/, '隐藏 deadline 回案绝不可泄入进度');
+      const defVis4 = ctx4.results.refereeCloseout.deferredVisible;
+      const pubDef4 = defVis4.find((d) => /北城墙石工验收/.test(d.title));
+      assert.ok(pubDef4, '公开 deadline 留案应进入 deferredVisible');
+      assert.equal(pubDef4.reason, '已记公开排期回案，留待下期续办', '公开 deadline 回案凭 publicRef 应产出核验模板');
+      assert.doesNotMatch(JSON.stringify(ctx4.results.refereeCloseout), /夜毁粮窖|雨阻工程延验|密谋暂缓/, '公开结案绝不可泄隐藏回案或内部缘由');
+
+      // 经真实存档序列化 + 还原，不手工拼接任何 originIds
+      const snap4 = JSON.parse(JSON.stringify(c._buildSaveState({ detach: true })));
+      c.GM = snap4.GM;
+      c.P = snap4.P;
+      c._restoreSavedFields();
+
+      // 推进到第 5 回合第 97 日（消费前一回案队列仅模拟已留案跨期，亦验证不依赖旧 pendingReview 重复立案时仍凭继承 originIds 绑定）
+      c.P.time.daysPerTurn = 17;
+      const win5 = c.TM.SimTime.prepare(c.GM);
+      c.GM.turn = 5;
+      c.TM.SimTime.commit(c.GM, win5);
+      c.TM.Timeline.advanceToDay(c.GM, 97);
+
+      // 第 5 回合新太学令占 m1，城防验收续案落到 m2（全程零手工拼接 originIds）
+      const asmT5 = c.TM.Referee.Casebook.assemble(c.GM, c.P, {
+        edicts: { school: '核定太学新规与岁考' }
+      });
+      const school5 = asmT5.docket.items().find((x) => /太学/.test(x.title));
+      const wallCarry5 = asmT5.docket.items().find((x) => /北城墙石工验收/.test(x.title));
+      const hidCarry5 = asmT5.docket.items().find((x) => /夜毁粮窖/.test(x.title));
+      assert.ok(school5 && school5.id === 'm1', '第 5 回合新太学令占 m1');
+      assert.ok(wallCarry5 && wallCarry5.id !== 'm1' && wallCarry5.known === true, '公开 deadline 留案承接至第 5 回合新案号且保持 known=true');
+      assert.ok(wallCarry5.originIds.includes(wallItem.originId), '公开 deadline 回案经留案存读后须自然继承第 3 回合原案源身份');
+      assert.ok(hidCarry5 && hidCarry5.known === false, '隐藏 deadline 留案承接至第 5 回合仍保持 known=false');
+
+      let t5Round = 0;
+      const runT5 = asmT5.createRun({
+        call: async () => {
+          t5Round++;
+          if (t5Round === 1) {
+            return {
+              ok: true, stop: 'tool_use', usage: { input: 30, output: 30 },
+              assistant: {
+                role: 'assistant', text: '',
+                toolCalls: [
+                  // 正例：承接的公开验收续案 m2 凭原公开 deadline 回案登记公开记量 → 必须通过
+                  {
+                    id: 'g1', name: 'registerMeasure',
+                    input: {
+                      name: '城墙复验段数', unit: '处', min: 0, max: 20, value: 5,
+                      description: '城墙分段复验实数', reason: '承接第3回合验收排期',
+                      visibility: 'public', publicDescription: '北城墙已复验完工段数',
+                      publicRef: 'timeline:tl-wall-deadline-80', matter: wallCarry5.id
+                    }
+                  },
+                  // 负例 1：无关新太学令 m1 盗用北城墙排期 → 必须降级 hidden
+                  {
+                    id: 'g2', name: 'registerMeasure',
+                    input: {
+                      name: '盗用城墙排期量', unit: '点', min: 0, max: 100, value: 10,
+                      description: '试图串案', reason: '测试串案拦截',
+                      visibility: 'public', publicDescription: '不应放行',
+                      publicRef: 'timeline:tl-wall-deadline-80', matter: 'm1'
+                    }
+                  },
+                  // 负例 2：隐藏 deadline 留案申请公开记量 → 必须强制降级 hidden
+                  {
+                    id: 'g3', name: 'registerMeasure',
+                    input: {
+                      name: '隐案强登量', unit: '点', min: 0, max: 100, value: 7,
+                      description: '暗线内部计数', reason: '测试隐案拦截',
+                      visibility: 'public', publicDescription: '绝不可公开',
+                      publicRef: 'timeline:tl-secret-deadline-80', matter: hidCarry5.id
+                    }
+                  }
+                ]
+              }
+            };
+          }
+          return { ok: true, stop: 'end_turn', usage: { input: 10, output: 10 }, assistant: { role: 'assistant', text: '收工', toolCalls: [] } };
+        },
+        limits: { calls: 1 }
+      });
+      await runT5.go();
+
+      assert.equal(c.GM.vars['裁判量·城墙复验段数'].visibility, 'public', '自然跨期承接的公开 deadline 续案须可凭本案回案登记公开记量');
+      assert.equal(c.GM.vars['裁判量·城墙复验段数'].publicBasis.ref, 'timeline:tl-wall-deadline-80');
+      assert.equal(c.GM.vars['裁判量·城墙复验段数'].publicBasis.matterId, wallCarry5.id);
+      assert.equal(c.GM.vars['裁判量·盗用城墙排期量'].visibility, 'hidden', '无关新案 m1 盗用旧公开 deadline 回案必须保持 hidden');
+      assert.equal(c.GM.vars['裁判量·隐案强登量'].visibility, 'hidden', '隐藏 deadline 回案申请公开必须强制降级 hidden');
+    });
+
     console.log(`[smoke-referee-closeout-and-measures-ui] ${pass} pass / ${fail} fail`);
   } finally {
     fs.rmSync(esmDir, { recursive: true, force: true });

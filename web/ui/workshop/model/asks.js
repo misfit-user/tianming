@@ -58,9 +58,11 @@ export function proseAsks(sc, segs, value) {
 export function portraitAsks(sc, segs, value) {
   const who = at(sc, segs.slice(0, 2)), where = pathLabel(sc, segs), pin = segs.slice();
   if (!isPlain(who) || !str(who.name)) return [];
-  const how = '照此人的小传、年岁、官职与当时的衣冠来画，竖幅半身，脸在画面上半；画好放进这一格。';
-  return str(value) ? [{ id: 'redraw', label: '请国师重画', hint: '另起一张，看过再换', pin, text: '给圈定的这一位重画一张立绘（' + where + '）：' + how }]
-    : [{ id: 'draft', label: '请国师画', hint: '照此人的小传、年岁、官职与衣冠', pin, text: '给圈定的这一位画一张立绘（' + where + '）：' + how }];
+  const how = '照此人的小传、年岁、官职与当时的衣冠来画，竖幅半身，脸在画面上半', has = !!str(value);
+  const pick = { id: 'pick', label: '画三张挑', hint: '神态、构图各不同', pin, text: '给圈定的这一位画三张立绘摆给我挑（' + where + '）：三张的神态、构图各不相同；' + how + '。先不写进稿子。' };
+  if (!has) return [{ id: 'draft', label: '请国师画', hint: '照此人的小传、年岁、官职与衣冠', pin, text: '给圈定的这一位画一张立绘（' + where + '）：' + how + '；画好放进这一格。' }, pick];
+  return [{ id: 'redraw', label: '请国师重画', hint: '另起一张，看过再换', pin, text: '给圈定的这一位重画一张立绘（' + where + '）：' + how + '；画好放进这一格。' }, pick,
+    { id: 'change', label: '照这张改……', hint: '写明改哪里，别处照旧', open: true, pin, text: '照圈定的这一位现在这张立绘改一张（' + where + '），脸和画法不动，只改：' }];
 }
 
 // ---------- 一项（页脚的说明栏） ----------
@@ -235,6 +237,9 @@ export function chapterAsks(sc, chapterId) {
       if (bad) out.push({ label: '理清 ' + bad + ' 处所属', ...foundIn(sc, ['characters'], lost, bad + ' 位人物的所属势力认不出', 'person-faction'), text: '人物里有 ' + bad + ' 位的所属势力认不出（势力名录里没有这一方，或名与编号不合）：逐一查明，写错的改成势力名录里那一方（名连编号），确是另一方的先在势力里补上。' });
       if (chars.length < 12) out.push({ label: '添几位要角', key: 'few-characters', found: chars.length ? '名录里只有 ' + chars.length + ' 位人物' : '还没有人物', at: ['characters'], go: '去添', text: '照本卷的时代与开局形势，添几位当时举足轻重、名录里还没有的人物：先列名单与理由，再逐个写全（所属势力、官职、小传），所属势力从势力名录里取。' });
       else out.push({ label: '核生死与官职', text: '核对人物在开局那年是否在世、官职对不对得上（先看主角身边与各方首领），不合的改正，存疑的标待核；收尾时说明依据。' });
+      // 没有立绘的，游戏里只写名字头一个字：不算缺，提一句。一轮四张以内不必先问
+      const plain = chars.filter((c) => blank(c.portrait)).length;
+      if (plain) out.push({ label: '给 ' + plain + ' 位补立绘', text: '给还没有立绘的人物补画立绘（共 ' + plain + ' 位' + (plain > 4 ? '，这一轮先画最要紧的四位：主角、各方首领、要紧的大臣' : '') + '）：各照其人的小传、年岁、官职与当时的衣冠，竖幅半身，脸在画面上半；几张的笔法、底色、取景一致，像出自一人之手。画好放进各人的立绘。' });
       break;
     }
     case 'factionsSociety': {

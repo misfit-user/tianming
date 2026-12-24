@@ -94,7 +94,7 @@ const BOOK = () => ({
     const row = (label) => paper().find((e) => e.has('ws-menu')).children.find((e) => e.textContent.startsWith(label));
     const pick = async (f, was = now(0)) => { const box = paper().find((e) => e.tagName === 'INPUT' && e.getAttribute('type') === 'file'), n = shell.el.find((e) => e.has('ws-told')).textContent; box.files = [f]; box.fire('change'); await until(() => now(0) !== was || shell.el.find((e) => e.has('ws-told')).textContent !== n, '图洗好'); await tick(20); };
     head().click();
-    check(J(paper().find((e) => e.has('ws-menu')).children.map((e) => e.find((x) => x.tagName === 'B').textContent)) === J(['换一张', '请国师重画', '去掉']), '单子上的几样');
+    check(J(paper().find((e) => e.has('ws-menu')).children.map((e) => e.find((x) => x.tagName === 'B').textContent)) === J(['换一张', '请国师重画', '画三张挑', '照这张改……', '去掉']), '单子上的几样');
     let asks = 0;
     paper().find((e) => e.getAttribute('type') === 'file').addEventListener('click', () => { asks++; });
     row('换一张').click();
@@ -112,7 +112,7 @@ const BOOK = () => ({
     net.fire('change');
     check(now(0) === 'https://a.test/ok.png' && field(0).textContent.includes('a.test'), '写网址，照写');
     row('去掉').click();
-    check(now(0) === '' && field(0).textContent.includes('还没有图') && J(paper().find((e) => e.has('ws-menu')).children.map((e) => e.find((x) => x.tagName === 'B').textContent)) === J(['拣一张', '请国师画']), '去掉以后：那一格空了，单子换成拣一张、请国师画');
+    check(now(0) === '' && field(0).textContent.includes('还没有图') && J(paper().find((e) => e.has('ws-menu')).children.map((e) => e.find((x) => x.tagName === 'B').textContent)) === J(['拣一张', '请国师画', '画三张挑']), '去掉以后：那一格空了，单子换成拣一张、请国师画');
     const tag = at('characters.0.portrait').find((e) => e.has('ws-gs'));
     check(tag.has('blank') && tag.textContent === '请国师画', '那一格角上的小签跟着换：' + tag.textContent);
     const back = [];
@@ -137,6 +137,18 @@ const BOOK = () => ({
     row('请国师重画').click();
     await until(() => model.asked.length > asked && !st.run, '话交到');
     check(model.asked[asked].includes('重画一张立绘') && model.asked[asked].includes('characters.0.portrait') && !paper(), '话交到国师手里，单子收了');
+
+    // 照这张改：话只起个头，等人写明改哪里再呈
+    const n1st = model.asked.length, sheet0 = st.dock.el.find((e) => e.has('ag-in'));
+    field(0).click();
+    row('照这张改').click();
+    await tick(30);
+    check(sheet0.value.includes('人物「甲」') && sheet0.value.endsWith('只改：') && model.asked.length === n1st && !st.run && !paper(), '照这张改：话起了头，留在笺上：' + sheet0.value);
+    model.play([[{ name: 'finish', input: { status: 'blocked', summary: '没有生图模型。' } }]]);
+    field(0).click();
+    row('画三张挑').click();
+    await until(() => model.asked.length > n1st && !st.run, '话交到');
+    check(model.asked[n1st].includes('画三张立绘摆给我挑') && model.asked[n1st].includes('characters.0.portrait'), '画三张挑：话交到国师手里');
 
     // ———— 国师换像 ————
     const quiet = () => { const bad = []; (function walk(el) { for (const c of el.childNodes) { if (!c.tagName) { if (/base64|UklG/.test(c.textContent)) bad.push(c.textContent.slice(0, 80)); continue; } for (const k of ['title', 'aria-label', 'data-tiao']) if (/base64/.test(String(c.getAttribute(k) || c[k] || ''))) bad.push(k); if (/base64/.test(c.value)) bad.push(c.tagName); walk(c); } })(shell.el); return bad; };

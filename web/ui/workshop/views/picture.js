@@ -98,8 +98,8 @@ export function pictureSlip(ctx, face, segs) {
       at.placeholder = said.kind === 'own' ? '图存在稿子里；也可改写成网址' : '或写网址、站内路径';
       const asks = ctx.say && isPortrait(segs) ? portraitAsks(sc, segs, v) : [];
       put(acts, menuBody([
-        { label: has ? '换一张' : '拣一张', hint: '从电脑里拣，自动缩好；拖进来、贴进来也行', stay: true, onpick: () => file.click() },
-        ...asks.map((a) => ({ label: a.label, hint: a.hint, onpick: () => ctx.say(a.text, { send: true, pin: a.pin }) })),
+        { label: has ? '换一张' : '拣一张', hint: '从电脑里拣，拖来、贴来也行', stay: true, onpick: () => file.click() },
+        ...asks.map((a) => ({ label: a.label, hint: a.hint, onpick: () => ctx.say(a.text, { send: !a.open, pin: a.pin }) })),   // open：话只起了头，等人写完
         has ? { label: '去掉', hint: '可撤销', stay: true, danger: true, onpick: () => write('') } : null].filter(Boolean), close));
       if (hand) acts.querySelector('button')?.focus({ preventScroll: true });
     }

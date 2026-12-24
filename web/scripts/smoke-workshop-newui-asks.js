@@ -92,7 +92,9 @@ const official = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, 'scenarios
     check(J(labels(small, 'peopleLineages')) === J(['给 2 位补小传', '理清 1 处所属', '添几位要角']), '小卷：两位小传空着或太短、一位所属认不出、人少劝添：' + J(labels(small, 'peopleLineages')));
     small.characters[1].faction = '甲方';
     small.characters.forEach((c) => { c.bio = c.name.repeat(25); });
-    check(J(labels(small, 'peopleLineages')) === J(['添几位要角', '看看还缺什么']), '补齐了就不再提：' + J(labels(small, 'peopleLineages')));
+    check(J(labels(small, 'peopleLineages')) === J(['添几位要角', '给 3 位补立绘']), '小传、所属补齐了就不再提；还没有立绘的，提一句：' + J(labels(small, 'peopleLineages')));
+    small.characters.forEach((c) => { c.portrait = 'a.png'; });
+    check(J(labels(small, 'peopleLineages')) === J(['添几位要角', '看看还缺什么']), '立绘也齐了：' + J(labels(small, 'peopleLineages')));
     check(J(labels(tq, 'peopleLineages')) === J(['核生死与官职', '看看还缺什么']), '天启人物齐全：劝核开局那年的生死与官职');
 
     // ---- 空卷劝拟、齐全的劝核；卷首连同圈定的格 ----

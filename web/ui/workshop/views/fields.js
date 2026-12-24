@@ -93,7 +93,7 @@ export function fieldRow(ctx, segs, key, value, { removable = true, label = '', 
 // 成段的文字、立绘：右下角一枚小签请国师——空着「请国师拟」「请国师画」（总显着）；有了「润色 · 续写」「请国师重画」（指着这一行、在这一格里写时才显）。
 // 点了话就呈，圈定这一格；改动照常成折子，看过再落。写着字、换着图，签跟着换（data-live：外壳在每笔之后叫一声 repaint）
 function askTag(ctx, segs) {
-  const asks = () => (isPortrait(segs) ? portraitAsks : proseAsks)(ctx.doc.scenario, segs, ctx.doc.get(segs));
+  const asks = () => { const v = ctx.doc.get(segs); return isPortrait(segs) ? portraitAsks(ctx.doc.scenario, segs, v).slice(0, 1) : proseAsks(ctx.doc.scenario, segs, v); };   // 立绘别的几样在它的单子里
   if (!asks().length) return null;
   const el = h('span.ws-gs', { dataset: { live: '' } });
   let had = '';

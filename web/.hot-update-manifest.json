@@ -7876,8 +7876,8 @@
     },
     {
       "path": "ui/workshop/model/asks.js",
-      "sha256": "df8e749c9e38f2df40f6eb89a8a897f3c9e809a857eaa1628f6b789bb7a951b6",
-      "size": 25202
+      "sha256": "3991226a1e75aa1b84078d1cd52fa3850f07a209d4bc5dfe1898c16a2129ecb4",
+      "size": 26372
     },
     {
       "path": "ui/workshop/model/bundles.js",
@@ -8056,8 +8056,8 @@
     },
     {
       "path": "ui/workshop/views/fields.js",
-      "sha256": "58754726b619a13668158ef7265e138471104b588d977e10f2de7f2fcd0da734",
-      "size": 24920
+      "sha256": "87d6920b12b08cd2b00382c318eadb9d0b8f9b8850a7805ecc080f2adb93eb9b",
+      "size": 25024
     },
     {
       "path": "ui/workshop/views/finder.js",
@@ -8116,8 +8116,8 @@
     },
     {
       "path": "ui/workshop/views/picture.js",
-      "sha256": "c9166f48b4fc949cc24d59fd6a197f8ad0c8b41d07497fbf30883fb15ecefdd1",
-      "size": 8419
+      "sha256": "61adfe6a2a5cd31f0efa9d2de6f07cc0e29377054260f8465381764293a7ba50",
+      "size": 8444
     },
     {
       "path": "ui/workshop/views/rail.js",

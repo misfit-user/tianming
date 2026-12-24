@@ -3006,8 +3006,8 @@
     },
     {
       "path": "editor-authoring-agent.js",
-      "sha256": "1fcd72317275f910010bb3666a4451398065dbc618857712faeaf0c5059df88a",
-      "size": 412998
+      "sha256": "6b1ad60051c0f8abd38a2eee6655f33b65b675918d9f0a8a47e94acb5f6cd022",
+      "size": 425021
     },
     {
       "path": "editor-core.js",
@@ -6441,7 +6441,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "f16f59e2cded4249117d45ab1137a7258d5e8de71055aab87a602c47d1cfa8ef",
+      "sha256": "de6f0f50d3552be8bc66679579ff34547deba2c029d52aef4537e3fc31c079d0",
       "size": 183160
     },
     {
@@ -6901,8 +6901,8 @@
     },
     {
       "path": "ui/adapter/workshop-maps.js",
-      "sha256": "588f4b160b97a3e105d00ab985743dfce4f09006e9e11f5de430f3ebd0a599f2",
-      "size": 2807
+      "sha256": "c5a0725bd5aa5b605843c4b152864de1aa1d90cb470a6e0df555cd73345c3853",
+      "size": 3041
     },
     {
       "path": "ui/adapter/workshop-painter.js",
@@ -7771,8 +7771,8 @@
     },
     {
       "path": "ui/workshop/agent/mapwork.js",
-      "sha256": "4cd8fd15924cb1960f5d47e998cb95b06c0c62b6eb733e7db9c36158f7b2a2e4",
-      "size": 22559
+      "sha256": "913badaf4380496d87e3572715d093018090eb15b8a363e17473e2a2efd6e3c7",
+      "size": 25161
     },
     {
       "path": "ui/workshop/agent/named.js",
@@ -7836,8 +7836,8 @@
     },
     {
       "path": "ui/workshop/agent/steps.js",
-      "sha256": "a1b96d8b8075717f92aa662f4019974ae5d39b8c3f4315ae58ff7f806f84c0be",
-      "size": 14637
+      "sha256": "cc1362295f05c7c760b39402b5e2cdd7ce4b7487989f88e47d8f42b55afb6514",
+      "size": 14892
     },
     {
       "path": "ui/workshop/agent/talks.js",
@@ -7846,8 +7846,8 @@
     },
     {
       "path": "ui/workshop/agent/turn.js",
-      "sha256": "7c720b473ef8be3948467fc8a437f1ecff04219f66434eb66e285ee3df6ccbb0",
-      "size": 12384
+      "sha256": "5fef77f0c0186813a3d9988b18d1e0464fdb176432ea75350a4a3681083bb3b0",
+      "size": 12396
     },
     {
       "path": "ui/workshop/agent/values.js",
@@ -7856,8 +7856,8 @@
     },
     {
       "path": "ui/workshop/agent/writing.js",
-      "sha256": "990f1ebe9128075bcd44b4148a5c1cbc2687135f452061cff4f7c564afb209e6",
-      "size": 5536
+      "sha256": "a7f38dc953a4601bb53043a38ca84aecd88147869391c48189446a99bd81a7d5",
+      "size": 5876
     },
     {
       "path": "ui/workshop/atlas/atlas.css",

@@ -14,13 +14,13 @@ export const TOOL_CN = {
   statsAggregate: '统计', readQuickTestReport: '读快测报告', validateDraft: '校验', preflight: '运行时体检', checkHistory: '核对史实', webFetch: '读网页',
   listCheckpoints: '看检查点', rollbackCheckpoint: '回滚检查点', applyEdit: '修改', applyPush: '新增', removeEntity: '删除', renameEntity: '改名',
   multiEdit: '批量修改', bulkAdd: '批量新增', bulkUpdate: '按条件批改', applyAttachmentField: '从附件取字段', copyField: '复制字段',
-  editAtlas: '改舆图', mapAssignOwner: '改归属', renameRegion: '改地名', generateImage: '画图', viewImage: '看图', note: '记一笔', todoWrite: '列任务', askClarification: '有几点要请教',
+  editAtlas: '改舆图', layAtlas: '铺图', mapAssignOwner: '改归属', renameRegion: '改地名', generateImage: '画图', viewImage: '看图', note: '记一笔', todoWrite: '列任务', askClarification: '有几点要请教',
   remonstrate: '有话要说', flagUncertain: '标记待核', recordConvention: '记下约定', saveMemory: '记下记忆', useSkill: '照技能做', saveSkill: '存技能',
   requestTools: '取工具', finish: '收尾', proposePlan: '拟计划', submitReview: '写审阅', submitAnswer: '作答', submitExplanation: '写讲解', macroCompact: '压缩前情'
 };
 
 // 步子分四样：动稿子的、核对的、记事的，其余是查看
-const WRITES = new Set(['applyEdit', 'applyPush', 'removeEntity', 'renameEntity', 'multiEdit', 'bulkAdd', 'bulkUpdate', 'applyAttachmentField', 'copyField', 'editAtlas', 'mapAssignOwner', 'renameRegion', 'generateImage', 'rollbackCheckpoint']);
+const WRITES = new Set(['applyEdit', 'applyPush', 'removeEntity', 'renameEntity', 'multiEdit', 'bulkAdd', 'bulkUpdate', 'applyAttachmentField', 'copyField', 'editAtlas', 'layAtlas', 'mapAssignOwner', 'renameRegion', 'generateImage', 'rollbackCheckpoint']);
 const CHECKS = new Set(['validateDraft', 'preflight', 'checkHistory', 'readQuickTestReport']);
 const NOTED = new Set(['note', 'flagUncertain', 'recordConvention', 'saveMemory', 'saveSkill', 'useSkill', 'macroCompact']);
 export const stepKind = (name) => (WRITES.has(name) ? 'write' : CHECKS.has(name) ? 'check' : NOTED.has(name) ? 'note' : 'read');
@@ -118,6 +118,7 @@ export function stepLabel(step, sc) {
     case 'viewImage': return '看图：' + (i.pictures || []).map((x) => picAt(sc, x)).join('、') + none(r);
     case 'statsAggregate': return '统计' + nounOf(i.collection);
     case 'editAtlas': return '改舆图' + mapSteps(r, i);
+    case 'layAtlas': return '铺图' + (r.changes ? '：' + r.changes[0].replace(/^铺图：/, '') + '，底图《' + splitName(r.base || '')[0] + '》' : (i.circuits || []).length ? ' ' + i.circuits.length + ' 道' : '');
     case 'mapOverview': return '看' + (r.scroll || i.map ? '《' + splitName(r.scroll || i.map)[0] + '》的' : '') + '舆图' + (r.filter ? '：' + shortVal(r.filter, 30) : '') + total(r.count, '处') + none(r);
     case 'mapAssignOwner': return r.changes ? '改归属' + mapSteps(r, i) : '把「' + (i.region || i.regionId || '') + '」划归「' + (i.owner || i.faction || '') + '」';
     case 'renameRegion': return r.changes ? '改地名' + mapSteps(r, i) : '地名「' + (i.region || i.regionId || '') + '」改作「' + (i.name || i.newName || '') + '」';

@@ -6,6 +6,8 @@
 import * as atlas from '../../adapter/workshop-atlas.js';
 import { diff, merge, posOf, relocate } from '../model/align.js';
 import { groupDiffs } from '../model/folio.js';
+import { hashOf } from '../model/talk.js';
+import { adminTrees, flattenTree } from '../model/dialect.js';
 import { chaptersOf } from '../model/bundles.js';
 import { chapterOf, pathLabel } from '../model/catalog.js';
 import { format, get } from '../model/path.js';
@@ -22,14 +24,18 @@ function parts(op) {
   return Object.keys(op.values || {}).map((k) => Object.assign({}, op, { values: { [k]: op.values[k] } }));
 }
 const fieldOf = (op) => Object.keys(op.values || {})[0] || '';
-// 动地界的几笔（分设、划地、并入、撤除）没有「改成什么」，前后又相扣
-const SHAPE = { split: '分设', annex: '划地', merge: '并入', remove: '撤除' };
+// 动地界的几笔（分设、划地、并入、撤除、整幅铺图）没有「改成什么」，前后又相扣
+const SHAPE = { split: '分设', annex: '划地', merge: '并入', remove: '撤除', lay: '铺图' };
 // 改的是哪一处的哪一样
 const slotOf = (op) => (op.kind === 'route' ? [op.kind, ...[op.id, op.to].sort(), fieldOf(op)] : [op.kind, op.id, fieldOf(op)]).join('|');
 const wantOf = (op) => word(op.kind === 'circuit' ? op.name : op.kind === 'jurisdiction' ? op.circuitId || op.newCircuitId : (op.values || {})[fieldOf(op)]);
+// 整幅铺图之前，图上有哪些地、归谁，区划里有哪几条、记着多少口：作者其间自己动过，看得出来
+const sceneOf = (idx, sc) => hashOf(idx.cells.map((x) => [x.id, x.label, x.owner].join(' ')).concat(adminTrees(sc).flatMap((t) => flattenTree(t.nodes)).map(({ node: n }) =>
+  (n ? [n.id, n.name, n.mapRegionId, n.prosperity, JSON.stringify([n.population, (n.populationDetail || {}).mouths])].join(' ') : ''))).join('\n'));
 // 那一样眼下是什么（undefined：图上没有那一处）
-function valueAt(idx, op) {
+function valueAt(idx, op, sc) {
   const c = one(idx.byId, op.id);
+  if (op.kind === 'lay') return sceneOf(idx, sc);
   if (op.kind === 'cell') return c ? ({ name: c.label, ownerId: c.owner, terrain: c.r.terrain })[fieldOf(op)] : undefined;
   if (op.kind === 'circuit') { const reg = one(idx.registry, op.id); return reg ? reg.e.name : undefined; }
   if (op.kind === 'jurisdiction') return c ? c.slice.id : undefined;
@@ -41,14 +47,16 @@ function gauge(root) {
   const first = atlas.index(root);
   let at = root, idx = first;
   return { first, value(op, now) {
-    const v = valueAt(first, op);
+    const v = valueAt(first, op, root);
     if (v !== undefined || now === root || wantOf(op) === undefined) return v;
     if (at !== now) { at = now; idx = atlas.index(now); }
-    return valueAt(idx, op);
+    return valueAt(idx, op, now);
   } };
 }
-// 同一处的同一样改过几回，只留最后一回。动过地界的一笔不少
+// 同一处的同一样改过几回，只留最后一回。动过地界的一笔不少；整幅重铺过的，在它之前的都不作数了
 function lastOnly(ops) {
+  const lay = ops.map((op) => op.kind).lastIndexOf('lay');
+  if (lay > 0) return ops.slice(lay);
   if (ops.some((op) => SHAPE[op.kind])) return ops;
   const at = new Map(ops.map((op, i) => [slotOf(op), i]));
   return ops.filter((op, i) => at.get(slotOf(op)) === i);
@@ -69,11 +77,12 @@ function sayOf(before, after, op, was, note, born) {
     case 'jurisdiction.': return { place, what: '所属省道', before: circuit(was), after: circuit(v) };
     case 'route.name': return { place: place + ' — ' + at(op.to), what: '路名', before: was || '（无名）', after: v || '（无名）' };
     case 'route.hasPostRoad': return { place: place + ' — ' + at(op.to), what: '驿道', before: was ? '有' : '无', after: v ? '有' : '无' };
-    default: return { place, what: SHAPE[op.kind] || '改动', note };
+    default: return { place: op.kind === 'lay' ? '全图' : place, what: SHAPE[op.kind] || '改动', note };
   }
 }
-// 图上动到哪几处，圈出来看用（atlas/marks.js 的 rows）：州县的编号（id：分设出的、并进去的那一处），省道更名记那一道，路记两头
+// 图上动到哪几处，圈出来看用（atlas/marks.js 的 rows）：州县的编号（id：分设出的、并进去的那一处），省道更名记那一道，路记两头，铺图是整幅
 function reach(op, id) {
+  if (op.kind === 'lay') return { whole: true };
   if (op.kind === 'circuit') return { circuit: op.id };
   const cells = [...new Set([op.id, op.to, op.into, id].filter(Boolean))];
   return op.kind === 'route' ? { cells, road: true } : { cells };
@@ -81,8 +90,8 @@ function reach(op, id) {
 // 在图上是哪儿：省道指它的登记，其余指那处州县
 function posAt(root, idx, op, id) {
   if (op.kind === 'circuit') { const reg = one(idx.registry, op.id); return posOf(root, reg ? [idx.field, 'circuitRegistry', reg.i] : [idx.field]); }
-  const c = one(idx.byId, id || op.id) || one(idx.byId, op.into);
-  return posOf(root, c ? [idx.field, 'regions', c.i] : [idx.field]);
+  const c = op.kind === 'lay' ? null : one(idx.byId, id || op.id) || one(idx.byId, op.into), field = idx.field || 'map';   // 还没有图的卷，图记在 map
+  return posOf(root, c ? [field, 'regions', c.i] : [field]);
 }
 
 // 在 ground 上依次重放 → { next, entries }；有一笔走不通就抛
@@ -125,11 +134,13 @@ function firstOf(base, draft, ops) {
   const heirs = new Map();
   try {
     const a = atlas.index(base), b = atlas.index(draft);
-    for (const op of ops) {
-      const f = fieldOf(op) === 'ownerId' && b.factions.get(op.values.ownerId), c = f && one(b.byId, op.id);
+    const wins = (op) => (op.kind === 'lay' ? op.places.map((p) => [p.id, p.ownerId, p.name]) : op.kind === 'split' ? [[op.newId, (one(b.byId, op.newId) || {}).owner, op.name]] : fieldOf(op) === 'ownerId' ? [[op.id, op.values.ownerId]] : []);
+    for (const [id, owner, name] of ops.flatMap(wins)) {
+      const f = b.factions.get(owner), c = f && one(b.byId, id);
       if (!f) continue;
       if (!heirs.has(f.i)) heirs.set(f.i, new Set());
-      if (c && c.owner === f.id) for (const k of [c.id, c.label, (one(a.byId, op.id) || c).label]) heirs.get(f.i).add(k);
+      if (name) heirs.get(f.i).add(id).add(name);
+      if (c && c.owner === f.id) for (const k of [c.id, c.label, (one(a.byId, id) || c).label]) heirs.get(f.i).add(k);
     }
   } catch (_err) { /* 索引读不了：重放那一步会说 */ }
   const pick = (sc) => Object.fromEntries(Object.keys(BEFORE).filter((k) => sc[k] !== undefined).map((k) => [k, sc[k]]));
@@ -156,18 +167,33 @@ function pairsOf(entries) {
   });
   return out;
 }
+// 铺图之前，国师自己先手写了几条区划的：铺的时候照名字认了它们，在原稿上重放却另立了新的，两份区划对不上。
+// 那样的几处差别不拿来给人挑，都跟着铺图那一笔走
+function wovenOf({ entries }, pairs) {
+  const at = entries.findIndex((d) => d.type === 'atlas' && d.op.kind === 'lay');
+  if (at < 0) return pairs;
+  const { places, circuits } = entries[at].op, ids = new Set([...places, ...circuits].map((x) => x.id)), tree = (d) => d.type !== 'atlas' && ['adminHierarchy', entries[at].at.segs[0]].includes(d.to.segs[0]);
+  const odd = (d) => (d.type === 'removed' ? d.item && ids.has(d.before.id) : d.type === 'changed' && d.at.segs[d.at.segs.length - 1] === 'id' && ids.has(d.before));   // 重放出来的那一条，草稿里换了别的编号
+  if (entries.some((d) => tree(d) && odd(d))) entries.forEach((d, i) => { if (tree(d)) pairs.set(i, at); });
+  return pairs;
+}
 // 后面的几处靠着前面刚立的州县、省道：舍了那一笔，它们没处落；取了它们，那一笔也得取。
 // → Map：第几处 → 它靠着的几处（Set）。靠着：写在那一处名下，或提到它的编号
-function leansOf({ entries, pairs }) {
+function leansOf({ entries, pairs, ground }) {
   const made = new Map(), out = new Map();
   entries.forEach(({ type, op }, i) => {
+    if (type === 'atlas' && op.kind === 'lay') {   // 原先图上就有的（编号沿用着）不算新立
+      const was = atlas.index(ground);
+      for (const x of op.places) if (!was.byId.has(x.id)) made.set(x.id, i);
+      for (const x of op.circuits) if (!was.registry.has(x.id)) made.set(x.id, i);
+    }
     if (type === 'atlas' && op.kind === 'split' && op.newId) { made.set(op.newId, i); made.set('div-' + op.newId, i); }
     if (type === 'atlas' && op.newCircuitId) made.set(op.newCircuitId, i);
   });
   if (!made.size) return out;
   entries.forEach((d, i) => {
     const said = JSON.stringify(d.type === 'atlas' ? [d.op.id, d.op.to, d.op.into, d.op.circuitId] : [d.to.keys.map((k) => (k ? k.slice(k.indexOf(':') + 1) : k)), d.after === undefined ? null : d.after]);
-    const on = new Set([...made].filter(([id, j]) => j !== i && said.includes(JSON.stringify(id))).map(([, j]) => j));
+    const on = new Set([...made].filter(([id, j]) => j !== i && pairs.get(i) !== j && said.includes(JSON.stringify(id))).map(([, j]) => j));
     if (on.size) out.set(i, on);
   });
   // 连名带号的一处，靠着谁两样都算
@@ -184,7 +210,7 @@ export const spotsOf = (work, off = null) => work.entries.reduce((n, _d, i) => n
 // whole：那几笔重放不出来（与别的改动缠在一处），只好照叶子列，且要整份取舍
 export function layOut(base, draft, log) {
   const work = spread(base, draft, log);
-  work.pairs = pairsOf(work.entries);
+  work.pairs = wovenOf(work, pairsOf(work.entries));
   work.leans = leansOf(work);
   return work;
 }
@@ -296,7 +322,7 @@ export function onto(live, { first, maps, rest }) {
     for (const d of maps) {
       const slot = slotOf(d.op), want = wantOf(d.op), again = now.has(slot), v = again ? now.get(slot) : seen.value(d.op, next);
       if (want !== undefined && v === want) continue;   // 作者自己已经改成这样
-      const born = v !== undefined && valueAt(seen.first, d.op) === undefined;   // 这一回刚立的，作者没处先改它
+      const born = v !== undefined && d.op.kind !== 'lay' && valueAt(seen.first, d.op) === undefined;   // 这一回刚立的，作者没处先改它
       if (!again && !born && v !== d.first) { conflicts.push({ hunk: d, why: v === undefined ? 'gone' : 'changed' }); continue; }
       try {
         const p = atlas.plan(next, d.op);

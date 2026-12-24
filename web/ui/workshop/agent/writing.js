@@ -77,6 +77,8 @@ export function writingOf(tool, r, sc) {
   }
   // 画图：写着的、画着的都摆出画法来
   if (tool === 'generateImage') return { head: '画' + (get('path') ? ' ' + whereOf(sc, get('path')) : '图'), field: '', text: tail(key === 'prompt' ? r.at.text : get('prompt')) };
+  // 铺图：报到哪一道、哪一处
+  if (tool === 'layAtlas') { const n = p[0] === 'circuits' ? p[1] : -1; return { head: '铺图' + (n >= 0 && r.named && r.named.at === 'circuits.' + n ? '「' + r.named.name + '」（第 ' + (n + 1) + ' 道）' : ''), field: '', text: key === 'places' || key === 'take' ? tail(r.at.text) : '' }; }
   // 新添的一条叫什么：正写着的那一条起了名才算（前一条的名不挪给后一条）
   const mine = (at) => (r.named && r.named.at === at ? '「' + r.named.name + '」' : '');
   let head = '', segs = null;

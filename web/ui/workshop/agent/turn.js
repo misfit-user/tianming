@@ -8,7 +8,7 @@ import { stepLabel, stepKind, tallyOf, SILENT, isAside, prose } from './steps.js
 import { createReader, writingOf } from './writing.js';
 
 const STEPS_SHOWN = 8;      // 跑着时只留末尾这几步，前面的折着
-const SLOW = new Set(['webFetch', 'generateImage']);   // 办起来要等的几样：参数写完了还摆着，到有了结果为止
+const SLOW = new Set(['webFetch', 'generateImage', 'layAtlas']);   // 办起来要等的几样：参数写完了还摆着，到有了结果为止
 const THINK_MAX = 40000;
 // 收尾被拦：按内核给的缘由说人话（原话留在悬停里）
 const FINISH_BLOCKED = { 'quality-gate-worse': '改动带来了新问题', 'unresolved-writes': '还有写入没成', 'todos-pending': '差事单还没办完', 'steer-pending': '先看你插的话', 'invalid-completion-status': '收尾的写法不对' };

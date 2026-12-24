@@ -60,7 +60,7 @@ const bare = (conv) => J(conv.map((t) => Object.assign({}, t, { images: undefine
     const how = mode ? { [mode]: true } : {}, on = await run([], { pictures: chest(), ...how }), off = await run([], how);
     ok(has(on.asked[0].tools, 'viewImage') && !has(off.asked[0].tools, 'viewImage'), '看图：带了图匣才给' + (mode && '（' + mode + '）'));
     if (!mode) ok(has(on.asked[0].tools, 'generateImage').parameters.properties.from && !has(off.asked[0].tools, 'generateImage').parameters.properties.from
-      && J(off.asked[0].tools) === J(A.AGENT_TOOLS.filter((t) => t.name !== 'webFetch' && t.name !== 'editAtlas')), '没带的，工具与从前一字不差');
+      && J(off.asked[0].tools) === J(A.AGENT_TOOLS.filter((t) => !['webFetch', 'editAtlas', 'layAtlas'].includes(t.name))), '没带的，工具与从前一字不差');
   }
 
   // ———— 只见编号，写回来换回真图 ————

@@ -25,13 +25,16 @@ export function pickMap(list, q) {
   throw new Error(near.length ? '「' + q + '」对得上好几卷：' + names + '。请写全卷名' : '没有找到「' + q + '」这一卷' + (names ? '；能看的有 ' + names : ''));
 }
 
+// 铺图不说拿哪一幅当底的，用官方这一卷的：东到日本、西到葱岭都有地，州界匀净，自带投影
+const GROUND = '晚唐';
+
 // 交给国师的图库；except()：眼下开着的是哪一卷。架上的一卷要整卷读出来才拿得到图，手里留着最近看的那一幅，接着看不必再读
 export function mapLibrary(except) {
   let held = null;
   return {
     list: async () => [...new Set((await rows(except())).map((r) => r.name))],
     async open(q) {
-      const row = pickMap(await rows(except()), q);
+      const all = await rows(except()), row = q ? pickMap(all, q) : all.find((r) => r.name.includes(GROUND)) || pickMap(all, '');
       if (!held || held.key !== row.key) {
         const sc = await row.read();
         if (!['map', 'mapData'].some((k) => sc[k] && Array.isArray(sc[k].regions) && sc[k].regions.length)) throw new Error('《' + row.name + '》还没有舆图');

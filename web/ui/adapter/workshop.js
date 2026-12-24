@@ -4,6 +4,7 @@
 // 工坊拿到的一律是另抄的一份：从不改运行中的模板。
 import { copy, transcribe, snapshot } from '../workshop/model/settle.js';
 import { bind, unbind, contents, pagesIn } from '../workshop/model/pages.js';
+import { seatedTrees } from '../workshop/model/dialect.js';
 import { idb, reqValue, writing as writeAll, under } from './idb.js';
 import { dropTalks } from './workshop-talks.js';
 
@@ -275,7 +276,7 @@ export function blankScenario() {
 }
 
 export function exportFile(sc, filename) {
-  const text = JSON.stringify(sc, null, 2);
+  const trees = seatedTrees(sc), text = JSON.stringify(trees === sc.adminHierarchy ? sc : Object.assign({}, sc, { adminHierarchy: trees }), null, 2);
   const blob = new Blob([text], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -311,6 +312,7 @@ function installRows(key, rows, sid, sandbox) {
 export async function installToGame(sc, { sandbox = false, gameId = '' } = {}) {
   if (!env.kernel()) throw new Error('这里没有游戏内核：写回与试玩要从游戏的「著卷」进来');
   const out = copy(sc);
+  if (out.adminHierarchy) out.adminHierarchy = seatedTrees(out);
   const official = await isOfficialId(out.id);
   let id = sandbox ? 'ws-sandbox-' + Date.now().toString(36) : (gameId || (!official && out.id ? out.id : 'ws-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5)));
   if (!sandbox && (await isOfficialId(id))) id = 'ws-' + Date.now().toString(36);

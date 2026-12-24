@@ -6931,8 +6931,8 @@
     },
     {
       "path": "ui/adapter/workshop.js",
-      "sha256": "ff3828f0eeeb895fbf5c215dcdf72fa28a94138e4476a346dad1aa5a52695cdc",
-      "size": 16903
+      "sha256": "86d29b722ccdf64dc01fadd1a7aaab12ada261a82ff67222b336cce67cd94e80",
+      "size": 17134
     },
     {
       "path": "ui/adapter/yingzao.js",
@@ -7951,8 +7951,8 @@
     },
     {
       "path": "ui/workshop/model/dialect.js",
-      "sha256": "1e0f2650c561302c74d28eac156beae78636ef7cde279401b309a03b753974b0",
-      "size": 4104
+      "sha256": "987ccc385d5ad6b547935c13b977329b24f63ee6b7af31b002dfca0e4a2986fd",
+      "size": 5842
     },
     {
       "path": "ui/workshop/model/digest.js",

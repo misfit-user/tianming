@@ -63,6 +63,26 @@ export function bareRoots(sc) {
   return out;
 }
 
+// 给游戏的那一份区划。运行时凡写在 player 名下的都当玩家的地，不问它是哪一方的；工坊里换过主角、照势力编号立的树，出门前换到该在的名下：
+// 玩家这一方的挪到 player（排在最前），占着 player 的别家挪回自己的编号。本来就对的、认不出玩家是哪一方的，原样交回
+export function seatedTrees(sc) {
+  const ah = sc && sc.adminHierarchy, facs = (Array.isArray(sc && sc.factions) ? sc.factions : []).filter((f) => obj(f) && f.name), pi = (sc && sc.playerInfo) || {};
+  if (!obj(ah)) return ah;
+  const pick = (id, name) => facs.find((f) => id && f.id === id) || facs.find((f) => name && f.name === name) || null;
+  const lord = pick(pi.factionId, pi.factionName), keys = Object.keys(ah).filter((k) => obj(ah[k]));
+  const whose = (k) => pick(ah[k].factionId, ah[k].factionName) || (k === 'player' ? null : pick(k, k));
+  const held = keys.includes('player'), guest = held ? whose('player') : null, home = keys.find((k) => k !== 'player' && whose(k) === lord);
+  if (!lord || (held && (!guest || guest === lord)) || (!held && !home)) return ah;
+  const out = {}, named = (root, f) => Object.assign({}, root, { factionId: f.id || f.name, factionName: f.name });
+  if (home) out.player = named(ah[home], lord);
+  for (const k of Object.keys(ah)) if (k !== home && k !== 'player') out[k] = ah[k];
+  if (guest) {
+    const key = String(guest.id || guest.name), twin = out[key];   // 它在自己的编号下另有一棵：并作一棵
+    out[key] = named(obj(twin) ? Object.assign({}, twin, ah.player, { divisions: [ah.player, twin].flatMap((r) => (Array.isArray(r.divisions) ? r.divisions : [])) }) : ah.player, guest);
+  }
+  return out;
+}
+
 function childKeyOf(node) {
   if (Array.isArray(node.divisions)) return 'divisions';
   if (Array.isArray(node.children)) return 'children';

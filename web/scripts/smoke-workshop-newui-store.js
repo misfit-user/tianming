@@ -138,6 +138,22 @@ const J = (v) => JSON.stringify(v);
     check(total < 36 * 4, '随机改几百下，存 36 回，回回读来一样；一共才写 ' + total + ' 页');
     for (const x of ['wild', src.DRAFT + 'wild']) await src.deleteProject(x);
 
+    // ———— 写回游戏：游戏把 player 名下的地认作主角的，不管记的是谁 ————
+    {
+      const land = (f, n) => ({ factionId: f, factionName: { fa: '甲方', fb: '乙方', fc: '丙方' }[f], divisions: [{ id: 'd-' + f + n, name: f + n }] });
+      const facs = [{ id: 'fa', name: '甲方' }, { id: 'fb', name: '乙方' }, { id: 'fc', name: '丙方' }];
+      window.P = { scenarios: [] }; window.startGame = () => {};
+      const sent = async (tree, who) => { const sc = createDoc({ id: 'mine', name: '小卷', factions: facs, playerInfo: who, adminHierarchy: tree }).scenario, was = J(sc); await src.installToGame(sc); check(J(sc) === was, '写回游戏，稿子不动'); return window.P.scenarios[0].adminHierarchy; };
+      const roots = (t) => J(Object.entries(t).map(([k, r]) => [k, r.factionId, r.divisions.map((d) => d.id)]));
+      const tree = { player: land('fa', 1), fb: land('fb', 1), fc: land('fc', 1) }, was = J(tree);
+      check(J(await sent(tree, { factionId: 'fa', factionName: '甲方' })) === was, '本来就对的，一字不改');
+      check(roots(await sent(tree, { factionId: 'fb' })) === J([['player', 'fb', ['d-fb1']], ['fc', 'fc', ['d-fc1']], ['fa', 'fa', ['d-fa1']]]), '换玩乙方：乙方的地归到 player 名下，甲方的挪回自己的编号');
+      check(roots(await sent({ 甲方: { divisions: [{ id: 'x' }] }, 乙方: { divisions: [{ id: 'y' }] } }, { factionName: '乙方' })) === J([['player', 'fb', ['y']], ['甲方', undefined, ['x']]]), '区划按势力的名字立着的：照样认得出');
+      check(roots(await sent({ player: land('fa', 1), fa: land('fa', 2) }, { factionId: 'fc' })) === J([['fa', 'fa', ['d-fa1', 'd-fa2']]]), '主角一方没有地：player 名下空着，原主的两棵并作一棵');
+      check(roots(await sent(tree, {})) === roots(tree), '没定主角的：不动');
+      delete window.P; delete window.startGame;
+    }
+
     // ———— 外壳：存着的时候接着写 ————
     await src.saveProject({ id: 'wsp-two', name: '小卷', scenario: { name: '小卷', overview: '起', characters: [], factions: [] }, source: { kind: 'blank' } });
     const shell = createShell({ session: { doc: null, ui: newUiState() }, extensions: {} });

@@ -3,6 +3,7 @@
 // 这里把它报的和原来那张对上：改了说法也认得是同一件；你写下、它没报的不丢，留在单子上等你发话。
 // 一件：{ id, text（交代的全文）, name（单子上的短名，缺省从全文里取）, state: 'wait' | 'now' | 'done', mine（你写下的）,
 //        as（国师单子上的写法）, doing（它正在怎么做）, held（上回没办完、这一回没提的，搁着）,
+//        sure（办讫了，稿子也落了笔：折子扔了、搁下了都不必重办）,
 //        fresh（办着时添的，国师还没列上）, gone（办着时划去了，国师还没从它单子上去掉）, off（国师的单子上没有这一件） }
 export const LIMIT = 20;   // 内核的任务表至多二十条
 const SHORT = 28;          // 短名：一行说得完，也是国师单子上那一条的写法
@@ -115,8 +116,13 @@ export function takeUp(list, held = false) {
 }
 // 这一回说的是别的事：没办完的搁到一边，办讫的不再占地方
 export const setAside = (list) => openOf(list).map((x) => ({ ...x, state: 'wait', doing: '', held: true, off: false, fresh: false }));
-// 从头再办：办讫的也重来（做好的草稿扔掉了）
-export const again = (list) => list.filter((x) => !x.gone).map((x) => ({ ...x, state: 'wait', doing: '', fresh: false }));
+// 从头再办：办讫的也重来（做好的草稿扔掉了）；落过笔的不必
+export const again = (list) => list.filter((x) => !x.gone).map((x) => ({ ...x, state: x.sure && x.state === 'done' ? 'done' : 'wait', doing: '', fresh: false }));
+// 落了笔：办讫的几件坐实了
+export const sure = (list) => list.map((x) => (x.state === 'done' ? { ...x, sure: true } : x));
+// 折子还没落、话头先搁下的：里头办讫了哪几件记着；再翻出来，那几件照旧算办讫
+export const doneOf = (list) => list.filter((x) => x.state === 'done' && !x.sure).map((x) => x.text);
+export const redo = (list, texts) => list.map((x) => (texts.includes(x.text) ? { ...x, state: 'done' } : x));
 // 停了：在办的退回待办，划去的真去掉
 export const halt = (list) => list.filter((x) => !x.gone).map((x) => ({ ...x, state: x.state === 'now' ? 'wait' : x.state, doing: '', fresh: false }));
 
@@ -156,7 +162,7 @@ export function follow(list, todos) {
   const out = rows.map((r, i) => {
     const old = at.get(i), state = STATE[r.status] || 'wait', content = flat(r.content);
     const x = old
-      ? { ...old, state, as: content, doing: flat(r.activeForm), held: false, fresh: false, off: false, ...(old.mine || key(nameOf(old)) === key(content) ? null : { text: content, name: undefined }) }
+      ? { ...old, state, ...(old.sure && state !== 'done' ? { sure: false } : null), as: content, doing: flat(r.activeForm), held: false, fresh: false, off: false, ...(old.mine || key(nameOf(old)) === key(content) ? null : { text: content, name: undefined }) }
       : { id: fresh(), text: content, state, mine: false, as: content, doing: flat(r.activeForm) };
     if (state !== (old && old.state)) { if (state === 'done') done.push(x); else if (state === 'now') began.push(x); }
     return x;
@@ -185,6 +191,6 @@ export const orderNote = (list) => '（差事单已列在任务表上，一件�
 
 // ---------- 存、取 ----------
 // 只存没办完的单子（办讫的几件一并留着，看得出办到哪了）；都办完了就没什么可存
-export const pack = (list) => { const l = halt(list); return l.some(isOpen) ? l.map((x) => ({ t: x.text, ...(x.name ? { n: x.name } : null), ...(x.state === 'done' ? { d: 1 } : null), ...(x.mine ? { m: 1 } : null) })) : null; };
+export const pack = (list) => { const l = halt(list); return l.some(isOpen) ? l.map((x) => ({ t: x.text, ...(x.name ? { n: x.name } : null), ...(x.state === 'done' ? { d: x.sure ? 2 : 1 } : null), ...(x.mine ? { m: 1 } : null) })) : null; };
 export const unpack = (raw) => (Array.isArray(raw) ? raw : []).filter((r) => r && flat(r.t)).slice(0, LIMIT)
-  .map((r) => ({ id: fresh(), text: String(r.t), ...(r.n ? { name: String(r.n) } : null), state: r.d ? 'done' : 'wait', mine: !!r.m }));
+  .map((r) => ({ id: fresh(), text: String(r.t), ...(r.n ? { name: String(r.n) } : null), state: r.d ? 'done' : 'wait', ...(r.d === 2 ? { sure: true } : null), mine: !!r.m }));

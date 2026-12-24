@@ -37,8 +37,13 @@
 .ag-head > .ag-yin { width: 2.125rem; height: 2.125rem; rotate: 2deg; }
 .ag.running .ag-head > .ag-yin { animation: ag-breath 1.6s var(--ease-in-out) infinite alternate; }
 @keyframes ag-breath { from { filter: none; } to { filter: drop-shadow(0 0 .3125rem rgba(179, 48, 29, .75)); } }
-.ag-ti { flex: 1; min-width: 0; font: 400 var(--fs-3)/1.5 var(--f-kai); letter-spacing: .03em; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ag-tools { flex: none; display: flex; }
+.ag-ti { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: .4375rem; margin-left: -.1875rem; padding: .125rem .1875rem .1875rem; border: 0; cursor: pointer; background: none; font: 400 var(--fs-3)/1.5 var(--f-kai); letter-spacing: .03em; color: var(--ink-soft); }
+.ag-ti > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ag-ti::after { content: ''; flex: none; border: var(--jiao) solid transparent; border-top-color: currentColor; border-bottom-width: 0; opacity: .6; }
+.ag-ti.on::after { border-color: transparent transparent currentColor; border-width: 0 var(--jiao) var(--jiao); }
+.ag-ti.none { gap: .25rem; font-size: var(--fs-2); letter-spacing: 0; word-spacing: -.12em; color: var(--ink-soft); }
+.ag-ti:is(:hover, .on) { color: var(--verm); }
+.ag-tools { flex: none; display: flex; margin-left: auto; }
 .ag-tools > button { position: relative; padding: .25rem .4375rem .3125rem; border: 0; cursor: pointer; background: none; color: var(--ink-soft); font-size: var(--fs-1); letter-spacing: .1em; transition: color var(--t-1); }
 .ag-tools > button::after { content: ''; position: absolute; left: .4375rem; right: .5rem; bottom: .125rem; height: .125rem; background: var(--verm); transform: scaleX(0); transition: transform var(--t-2) var(--ease-out); }
 .ag-tools > button:hover, .ag-tools > button.on { color: var(--verm); }
@@ -73,7 +78,7 @@
 .ag-lg > header > button:hover { color: var(--verm); background: var(--ws-hover); }
 .ag-lg > header .ag-ic { width: .9375rem; height: .9375rem; }
 .ag-lgs { flex: 1; min-height: 0; overflow: auto; padding: .125rem .875rem 1rem; font-size: var(--fs-2); line-height: 1.6; }
-.ag-lgs > section > h4 { margin: .75rem 0 .125rem; font: 400 var(--fs-2)/1.4 var(--f-kai); letter-spacing: .16em; color: var(--ink-faint); }
+.ag-lgs > section > h4 { margin: .75rem 0 .125rem; word-spacing: -.25em; font: 400 var(--fs-2)/1.4 var(--f-kai); letter-spacing: .16em; color: var(--ink-faint); }
 .ag-lgs ol { margin: 0; padding: 0; list-style: none; }
 .ag-lgs li { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .0625rem .75rem; align-items: baseline; padding: .4375rem 0 .5625rem 1.875rem; }
 /* 左边一道线穿着各笔的印：落着的朱，撤了的灰 */
@@ -88,6 +93,34 @@
 .ag-lgs li > :not(.ag-yin, b, .ag-link, b + small) { grid-column: 1 / -1; margin: 0; }
 .ag-lgs li.undone > :is(b, .ag-who) { opacity: .55; }
 .ag-lgs > .ag-dim { margin-top: .75rem; padding-top: .5rem; border-top: 1px solid var(--ws-line); font-size: var(--fs-1); }
+/* 旧话：一段一行，左边一线串着；圆点是一段，眼下说着的那一段点朱。改名、删去，指着那一行才露出来 */
+.ag-seek { flex: none; display: flex; padding: .375rem .875rem 0; }
+.ag-jiu { position: relative; margin: 0 -.375rem; }
+.ag-jiu::before { content: ''; position: absolute; z-index: 1; left: .625rem; top: 1.0625rem; width: .4375rem; height: .4375rem; border-radius: 50%; background: #efe3c6; box-shadow: inset 0 0 0 .09375rem rgba(163, 40, 27, .5); }
+.ag-jiu::after { content: ''; position: absolute; left: .8125rem; top: 0; bottom: 0; width: 1px; background: rgba(163, 40, 27, .32); }
+.ag-jiu:first-of-type::after { top: 1.25rem; }
+.ag-jiu:last-of-type::after { bottom: auto; height: 1.25rem; }
+.ag-jiu:only-of-type::after { display: none; }
+.ag-jiu.on::before { background: var(--verm); box-shadow: none; }
+.ag-jiu > button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .0625rem .75rem; align-items: baseline; width: 100%; padding: .4375rem .375rem .5625rem 1.875rem; border: 0; cursor: pointer; text-align: left; background: none; color: inherit; font: inherit; }
+.ag-jiu:is(:hover, :focus-within) > button { background: var(--ws-tint); }
+.ag-jiu b { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-weight: 400; font-size: var(--fs-3); line-height: 1.55; }
+.ag-jiu.on b { color: var(--verm); }
+.ag-jiu :is(time, small) { font-size: var(--fs-1); color: var(--ink-faint); }
+.ag-jiu :is(q, small) { grid-column: 1 / -1; }
+.ag-jiu q { quotes: none; font-size: var(--fs-2); line-height: 1.6; color: var(--ink-soft); }
+.ag-jiu em { font-style: normal; color: var(--verm); }
+.ag-jiu mark { padding-bottom: .1875rem; color: inherit; background: radial-gradient(circle, var(--verm) .09375rem, transparent .125rem) 0 100% / 1.03em .25rem repeat-x; }
+.ag-jiu small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ag-jiu > span { position: absolute; right: .1875rem; bottom: .4375rem; opacity: 0; transition: opacity var(--t-1); }
+.ag-jiu:is(:hover, :focus-within) > span { opacity: 1; }
+.ag-jiu:is(:hover, :focus-within) > button > small { padding-right: 5rem; }
+.ag-jiu > p { display: flex; flex-wrap: wrap; gap: 0 .75rem; margin: 0; padding: 0 .375rem .5625rem 1.875rem; font-size: var(--fs-1); line-height: 1.7; color: var(--ink-soft); }
+.ag-jiu .warn { color: var(--verm); }
+.ag-jiu > .ws-in { display: block; width: calc(100% - 1.875rem); margin: .1875rem 0 .125rem 1.5rem; }
+.ag-jiu > small { display: block; padding: 0 .375rem .5625rem 1.875rem; }
+:is(.ag-seek, .ag-jiu) > input:focus-visible { outline: 0; }
+@media (hover: none) { .ag-jiu > span { opacity: 1; } .ag-jiu > button > small { padding-right: 5rem; } }
 .ag-lgnone { padding: 4.5rem 1.5rem 0; text-align: center; color: var(--ink-faint); }
 .ag-lgnone > b { font: 400 var(--fs-5)/1.4 var(--f-title); letter-spacing: .2em; color: var(--ink-soft); }
 .ag-lgnone > p { margin: .5rem 0 0; font-size: var(--fs-2); line-height: 1.8; }

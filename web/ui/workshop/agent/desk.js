@@ -4,6 +4,7 @@
 import * as agent from '../../adapter/workshop-agent.js';
 import { diff } from '../model/align.js';
 import { hashOf } from '../model/talk.js';
+import { doneOf } from '../model/charges.js';
 import { DOES } from './kinds.js';
 import { onto, signOf, spotsOf } from './mapwork.js';
 import { packPictures, openPictures } from './pictures.js';
@@ -20,10 +21,10 @@ const halfway = (st) => (st.run || st.going || {}).asked || (st.owed && st.owed.
 // pen：笺上的 { words, picks, pinned, focusOff }；left：笺上的随新话头走了
 export function deskOf(st, pen, left) {
   const unsent = left ? [] : st.att.files;
-  return { title: st.title, request: st.request, subject: st.subject || '', autoCont: st.autoCont, notes: st.notes, told: [...st.told], ctx: st.ctx, ctxParts: st.ctxParts, usage: st.usage, speed: st.speed,
+  return { request: st.request, subject: st.subject || '', autoCont: st.autoCont, notes: st.notes, told: [...st.told], ctx: st.ctx, ctxParts: st.ctxParts, usage: st.usage, speed: st.speed,
     carry: st.carry.filter(fits).map((f) => f.name), files: unsent.filter(fits).map((f) => f.name),
     big: st.big.concat(st.carry.concat(unsent).filter((f) => typeof f.text === 'string' && !fits(f)).map((f) => ({ name: f.name, size: f.text.length }))),
-    listed: !!(st.pendingPlan && st.pendingPlan.listed), run: halfway(st), pen: left ? null : pen };
+    listed: !!(st.pendingPlan && st.pendingPlan.listed), done: st.draft || st.owed ? doneOf(st.charges) : [], run: halfway(st), pen: left ? null : pen };
 }
 // 附着的资料（c）、待发的（a）、待发的图（p），一份一页
 export const filesOf = (st, left) => st.carry.filter(fits).map((f) => ['c' + f.name, f.text]).concat(left ? [] : [
@@ -45,11 +46,11 @@ export function standingOf(st) {
 }
 
 // ---------- 摆回去 ----------
-export function seatDesk(st, { desk: d, mind, pics, files }) {
+export function seatDesk(st, { meta, desk: d, mind, pics, files }) {
   const pick = (names, k) => names.filter((name) => files.has(k + name)).map((name) => ({ name, text: files.get(k + name) })), images = [];
   while (files.has('p' + images.length)) images.push(files.get('p' + images.length));
-  Object.assign(st, { title: d.title, request: d.request, subject: d.subject, autoCont: d.autoCont, notes: d.notes, told: new Set(d.told), ctx: d.ctx, ctxParts: d.ctxParts, usage: d.usage, speed: d.speed,
-    conversation: mind, carry: pick(d.carry, 'c'), att: { files: pick(d.files, 'a'), images }, big: d.big }, pics ? { pics: openPictures(pics) } : null);
+  Object.assign(st, { title: meta.title, request: d.request, subject: d.subject, autoCont: d.autoCont, notes: d.notes, told: new Set(d.told), ctx: d.ctx, ctxParts: d.ctxParts, usage: d.usage, speed: d.speed,
+    conversation: mind, carry: pick(d.carry, 'c'), att: { files: pick(d.files, 'a').concat(st.att.files), images: images.concat(st.att.images) }, big: d.big }, pics ? { pics: openPictures(pics) } : null);
 }
 // 记着的几处并到眼下的稿子（st.base）上，草稿就又有了 → 没并进去的 [{ hunk, why, note }]。
 // 图上的几批与别的改动缠着、又有几处你动过的，拆不清：一处不并，回 null

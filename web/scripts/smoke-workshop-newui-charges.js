@@ -105,6 +105,16 @@ const finish = (summary, status = DONE) => ({ name: 'finish', input: { status, s
     await say('1. 放在朝中\n2. 不要党派');
     check(asked.length === q + 1 && !C.liveOf(st.charges).length, '答的话没进单子：' + J(names(st.charges)));
 
+    // ———— 落了笔的才算坐实 ————
+    const five = C.add([], ['子', '丑', '寅']), mark = (l, i, s) => C.patch(l, l[i].id, { state: s }), sees = (l) => J(l.map((x) => x.text + (x.state === 'done' ? (x.sure ? '实' : '讫') : '待')));
+    const half = mark(C.sure(mark(five, 0, 'done')), 1, 'done');
+    check(sees(half) === J(['子实', '丑讫', '寅待']) && J(C.doneOf(half)) === J(['丑']), '落过笔的坐实，折子上的另算：' + sees(half));
+    check(sees(C.again(half)) === J(['子实', '丑待', '寅待']), '折子扔了、搁下了：只有没落的退回待办：' + sees(C.again(half)));
+    check(sees(C.redo(C.again(half), ['丑', '没这件'])) === J(['子实', '丑讫', '寅待']), '折子翻回来：里头办讫的又算办讫');
+    check(sees(C.unpack(JSON.parse(J(C.pack(half))))) === J(['子实', '丑讫', '寅待']), '存一回、取一回，坐没坐实还分得清');
+    const undone = C.follow(half, [{ content: '子', status: 'pending' }, { content: '丑', status: 'completed' }, { content: '寅', status: 'pending' }]).list;
+    check(sees(C.again(mark(undone, 0, 'done'))) === J(['子待', '丑待', '寅待']), '国师说又没办成的，再办讫也得等落笔才坐实：' + sees(undone));
+
     // ———— 换一席再开这一卷，照单办 ————
     const later = await seatDock(load, model, BOOK());
     const row = later.dock.el.find((e) => e.has('ag-job'));

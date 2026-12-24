@@ -12,7 +12,7 @@ import { landedMarks } from './onmap.js';
 import { drawChapters } from './items.js';
 import { linkBtn } from './values.js';
 import { whoLine, againTip, past } from './landed.js';
-import { icon } from './icons.js';
+import { overlay } from './overlay.js';
 import { yin } from './seals.js';
 
 const msg = (err) => String((err && err.message) || err || '未知错误');
@@ -133,11 +133,8 @@ const gistOf = (e) => {
 // o：{ strokes, doc(), go(segs), map（外壳的 api.map：舆图上圈出来看；可缺）, busy()（国师忙着就说一声，回真）, status(话, 声气), onshow(开着没有) }
 // → { el, toggle(), close() → 原先开着没有, refresh(), goer(它是谁, 名目) → 翻过去的动作 | null, unfold(格子, 账上的编号) → see | null、unfoldRow(格子, 记着的一份)：旧折子画进格子 }
 export function createLedger(o) {
-  const list = h('div.ag-lgs'), sum = h('small');
-  const el = h('section.ag-lg', { hidden: true, tabindex: '-1', 'aria-label': '改动账' },
-    h('header', h('b', '改动账'), sum, h('button', { type: 'button', title: '收起改动账，回到对话（Esc）', onclick: () => close() }, icon('back'), h('span', '回到对话'))), list);
+  const list = h('div.ag-lgs'), pane = overlay('改动账', { ready: () => !!o.doc(), onshow: o.onshow, onopen: () => { put(list); refresh(); } }, list);
   const opened = new Set();   // 摊开看着的几笔（重画时仍摊着）
-  let turn = 0;
   // 那一处眼下在稿上哪儿；不在了 → null
   const find = (pos) => { const segs = pos ? relocate(o.doc().scenario, pos) : []; return segs.length && segs.length === pos.segs.length ? segs : null; };
   const goer = (pos, name) => (find(pos) ? () => { const segs = find(pos); if (segs) o.go(segs); else o.status((name ? '「' + name + '」' : '这一处') + '不在稿上了', 'warn'); } : null);
@@ -180,19 +177,17 @@ export function createLedger(o) {
       h('small', [hourOf(e.ts), ...gistOf(e)].map((x) => x.replace(/ /g, '\u00a0')).join(' · ')), whoLine(who, (c.add || 0) + (c.chg || 0) + (c.rm || 0)), details(e, all));
   }
   async function refresh() {
-    if (el.hidden) return;
-    const my = ++turn;
+    if (pane.el.hidden) return;
+    const still = pane.fetching();
     let rows;
-    try { await agent.ensure(); rows = await o.strokes.rows(); } catch (err) { if (my === turn) put(list, h('p.ag-dim', '账读不出：' + msg(err))); return; }
-    if (my !== turn || el.hidden || !o.doc()) return;
+    try { await agent.ensure(); rows = await o.strokes.rows(); } catch (err) { if (still()) put(list, h('p.ag-dim', '账读不出：' + msg(err))); return; }
+    if (!still()) return;
     const back = rows.filter((e) => e.undone).length, days = new Map(), top = list.scrollTop;
-    sum.textContent = rows.length ? rows.length + ' 笔' + (back ? '，撤了 ' + back + ' 笔' : '') : '';
+    pane.sum.textContent = rows.length ? rows.length + ' 笔' + (back ? '，撤了 ' + back + ' 笔' : '') : '';
     for (const e of rows) { const k = dayOf(e.ts); if (!days.has(k)) days.set(k, []); days.get(k).push(e); }
     put(list, rows.length ? [...days].map(([day, es]) => h('section', h('h4', day), h('ol', es.map((e) => rowEl(e, rows))))) : h('div.ag-lgnone', h('b', '还没落过笔'), h('p', '国师在这一卷上落下的每一笔都记在这里：改了什么、动了谁，随时撤得回。')),
       rows.length ? h('p.ag-dim', '撤回一笔，它之后的几笔也一并撤；你自己动手改的不受牵连。') : null);
     list.scrollTop = top;
   }
-  function open() { if (!o.doc()) return; el.hidden = false; put(list); sum.textContent = ''; o.onshow(true); el.focus(); refresh(); }
-  function close() { if (el.hidden) return false; el.hidden = true; turn++; o.onshow(false); return true; }
-  return { el, toggle() { if (el.hidden) open(); else close(); }, close, refresh, goer, unfold, unfoldRow };
+  return { el: pane.el, toggle: pane.toggle, close: pane.close, refresh, goer, unfold, unfoldRow };
 }

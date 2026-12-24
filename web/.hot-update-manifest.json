@@ -6921,8 +6921,8 @@
     },
     {
       "path": "ui/adapter/workshop-talks.js",
-      "sha256": "a8a0d05cb1324a91e6fbc4ffc951cc4042a27c3e32d425e86aece88ecb1ea8c0",
-      "size": 4269
+      "sha256": "935f708a7651933e2001a15fdfa0e2dd4952d98a62773874b7b89303a0ba6c0c",
+      "size": 5034
     },
     {
       "path": "ui/adapter/workshop.js",
@@ -7696,8 +7696,8 @@
     },
     {
       "path": "ui/workshop/agent/charges.js",
-      "sha256": "4dc5914d2ab46c83b779cfa1e46f713919098355a0a9ee9e099acbc4803fde1f",
-      "size": 15254
+      "sha256": "c186ced4009edbc0c61e4f6ffe6261bd8d437f1d273739060872511648bffcc6",
+      "size": 15267
     },
     {
       "path": "ui/workshop/agent/commit.js",
@@ -7721,18 +7721,18 @@
     },
     {
       "path": "ui/workshop/agent/desk.js",
-      "sha256": "9145a358a973537d902d15cae610bc934abd498f5674a155991de48869aff566",
-      "size": 5230
+      "sha256": "9e20120021b77dc3b0556b990dd78783491ad41674334aec4ebb2146e72cdd2a",
+      "size": 5372
     },
     {
       "path": "ui/workshop/agent/dock.css",
-      "sha256": "859339dfde30d2224c0bedffa3805ccc0a60742fc36d8ae88b04025964eb0e0b",
-      "size": 77015
+      "sha256": "ab35ec890c9b303a9c8e42a249f69e67412aa2d81ab8268006af844ac50be1a5",
+      "size": 80433
     },
     {
       "path": "ui/workshop/agent/dock.js",
-      "sha256": "8fb1f24faeda45f0e86bdb6ca1d8905c5d41d2855f452f0a09294d5c3c1b2314",
-      "size": 107985
+      "sha256": "e48e8d497e6c28ee4db36ad80979ff5adeee24d959f5fcd8791d8179c08a9a5b",
+      "size": 110675
     },
     {
       "path": "ui/workshop/agent/faults.js",
@@ -7761,8 +7761,8 @@
     },
     {
       "path": "ui/workshop/agent/ledger.js",
-      "sha256": "10953a3e720a0b3faad70e8f7d41f63ffbe7026527aa6340f0d7220e8988bd7b",
-      "size": 14862
+      "sha256": "7bc2c1505e53dcff359cf8a7dbbdcc0ac6da24cffcdb4477912941b040aa94e1",
+      "size": 14402
     },
     {
       "path": "ui/workshop/agent/mapwork.js",
@@ -7775,6 +7775,11 @@
       "size": 2342
     },
     {
+      "path": "ui/workshop/agent/olds.js",
+      "sha256": "f215f1a4d6f3e1c3ec7004ab39de79fab39cb864f2b7a7a7ce79fbac817ebbcf",
+      "size": 6053
+    },
+    {
       "path": "ui/workshop/agent/onmap.js",
       "sha256": "66f2768f3269d9147ade1a15f0f06c3e1631995488db0562ffd2495f0ffb7cdc",
       "size": 2409
@@ -7783,6 +7788,11 @@
       "path": "ui/workshop/agent/onpage.js",
       "sha256": "f7b70155deba39666929abc2aa6a47294872d9286f69ebf3701338bf88de902d",
       "size": 8242
+    },
+    {
+      "path": "ui/workshop/agent/overlay.js",
+      "sha256": "ff339409b3309cfb6e5600964bc6317d138e9551cb8d017b230e50ab8bbc9814",
+      "size": 1261
     },
     {
       "path": "ui/workshop/agent/painter.js",
@@ -7826,8 +7836,8 @@
     },
     {
       "path": "ui/workshop/agent/talks.js",
-      "sha256": "34a03223b07dc9a6a75f5a2e8b008f306e17fc4f42eedbaf609aed81346e9a94",
-      "size": 7761
+      "sha256": "6b392876fb6b1e4ebd0c178b30f5508b2e2ae71880bcb229a638970ba50ae115",
+      "size": 8699
     },
     {
       "path": "ui/workshop/agent/turn.js",
@@ -7916,8 +7926,8 @@
     },
     {
       "path": "ui/workshop/model/charges.js",
-      "sha256": "6e4a222240a35dae380dc04c3e1523074bf6471780a5bf684385cede8fe4bd6f",
-      "size": 13256
+      "sha256": "6cd7f4d02ecdc150dbc82eff501d8cc70eea567b193fdb07e4b94803d7f1aace",
+      "size": 13987
     },
     {
       "path": "ui/workshop/model/checkup.js",
@@ -8041,8 +8051,8 @@
     },
     {
       "path": "ui/workshop/model/talk.js",
-      "sha256": "a14ec08ab733d6b2907c5e9fa504fe6ef786678ac500a41dccd92d7ebf2d84c7",
-      "size": 3600
+      "sha256": "7f9721ffa74139076da5b96743c087012acbdefbbc95ba94831eeba59412b72f",
+      "size": 4699
     },
     {
       "path": "ui/workshop/model/trail.js",
@@ -8126,8 +8136,8 @@
     },
     {
       "path": "ui/workshop/views/launch.js",
-      "sha256": "96cd923081216b00af335a2e02596ce8b2e9fa397323736a721ac9af3a864922",
-      "size": 13083
+      "sha256": "6b19b61fa32f2673383119ed84719abdd4b93c46597406f7865ad1f1e58bcb0c",
+      "size": 12878
     },
     {
       "path": "ui/workshop/views/letter.js",

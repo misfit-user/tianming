@@ -41,6 +41,22 @@ export async function talksOf(book) {
   finally { db.close(); }
 }
 
+// 一卷的各段说过的话（供检索的那一页）：编号 → 字
+export async function saidIn(book) {
+  const db = await open();
+  try {
+    const tx = db.transaction(['talks', 'parts'], 'readonly'), ids = await reqValue(tx.objectStore('talks').getAllKeys(under(book)));
+    const pages = await Promise.all(ids.map((id) => reqValue(tx.objectStore('parts').get(id + '\nwords'))));
+    return new Map(ids.map((id, i) => [id, pages[i] ? pages[i].text : '']));
+  } finally { db.close(); }
+}
+
+// 另起个名。号不动：开着这一段的窗口接着记，不必分家
+export const renameTalk = (id, title) => writing(open, ['talks'], async (talks) => {
+  const was = await reqValue(talks.get(id));
+  if (was) talks.put(Object.assign(was, { title }));
+});
+
 // 开卷页上用：各卷末了那一段的摘要，卷的编号 → 摘要（末了一段已搁下的不列）。books：眼下还在的几卷；卷已不在、又隔了一天的，顺手清掉
 export async function lastTalks(books) {
   const db = await open();

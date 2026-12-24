@@ -13,6 +13,7 @@ import { openIdea } from './idea.js';
 import { cover, splitName } from './cover.js';
 import { letterPad } from './letter.js';
 import { whenText } from '../model/days.js';
+import { oweOf } from '../model/talk.js';
 import { upright } from './upright.js';
 
 const SEEDS = 4;        // 样例一回摆几句
@@ -113,13 +114,12 @@ function paintMine(ctx, s) {
   }).catch((err) => { s.el.hidden = false; s.body.append(h('p.ws-none', '卷宗读不出：' + msg(err))); });
 }
 // 国师那头停在哪一步（m：那一卷末了一段话的摘要，见 agent/desk.js 的 standingOf）
-const oweOf = (m) => (!m ? '' : m.state === 'folio' ? '国师的折子等你取舍' + (m.wait ? ' · ' + m.wait + ' 处' : '') : { plan: '国师的计划等你批', ask: '国师等你回话', run: '国师还没做完', left: '国师还没做完' }[m.state] || '');
 const saidOf = (m) => (m && m.turns ? '跟国师说过 ' + m.turns + ' 轮' : '');
 // 弃稿、删稿：这一卷一份也不剩了，跟国师说过的话也随着去
 const alsoTalk = (m) => (saidOf(m) ? '跟国师说过的话也一并丢掉，' : '');
 // saved：卷宗里另有存好的一份
 function draftBook(ctx, r, m, saved) {
-  return book({ name: r.name, small: true, tag: r.idle ? '' : '没存', title: splitName(r.name)[0] || '未命名剧本', sub: r.era, lines: [r.idle ? [whenText(r.updatedAt), saidOf(m)].filter(Boolean).join(' · ') : '暂存于 ' + whenText(r.updatedAt), baseOf(r)], owe: oweOf(m),
+  return book({ name: r.name, small: true, tag: r.idle ? '' : '没存', title: splitName(r.name)[0] || '未命名剧本', sub: r.era, lines: [r.idle ? [whenText(r.updatedAt), saidOf(m)].filter(Boolean).join(' · ') : '暂存于 ' + whenText(r.updatedAt), baseOf(r)], owe: oweOf(m).join(''),
     tip: r.idle ? '接着上回跟国师说的话' : '接着上回没存的稿子写', open: () => ctx.open({ kind: 'resume', ref: r.id, label: (r.source && r.source.label) || '暂存' }, () => src.loadProject(r.id)),
     dropTip: '弃去这份暂存', drop: async () => {
       if (!(await ctx.confirm({ title: '弃稿', text: '弃去' + (r.idle ? '' : '上回没存的') + '「' + (r.name || '未命名剧本') + '」？' + alsoTalk(saved ? null : m) + '弃了找不回。', ok: '弃去' }))) return;
@@ -132,7 +132,7 @@ const baseOf = (p) => (p.source && p.source.label && !NO_BASE.has(p.source.kind)
 function mineBook(ctx, p, m) {
   const [title, sub] = splitName(p.name);
   return book({ name: p.name, small: true, title: title || '未命名剧本', sub: p.era || sub,
-    lines: [[whenText(p.updatedAt), p.counts ? tally({ characters: p.counts.characters, factions: p.counts.factions }) : ''].filter(Boolean).join(' · '), baseOf(p)], owe: oweOf(m),
+    lines: [[whenText(p.updatedAt), p.counts ? tally({ characters: p.counts.characters, factions: p.counts.factions }) : ''].filter(Boolean).join(' · '), baseOf(p)], owe: oweOf(m).join(''),
     tip: '接着写「' + (p.name || '未命名剧本') + '」', open: () => ctx.open({ kind: 'project', ref: p.id, label: p.name }, () => src.loadProject(p.id)),
     dropTip: '从卷宗里删去这一稿', drop: async () => {
       if (!(await ctx.confirm({ title: '删稿', text: '从工坊卷宗里删去「' + (p.name || '未命名剧本') + '」？' + alsoTalk(m) + '删了找不回。', ok: '删去' }))) return;

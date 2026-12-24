@@ -95,7 +95,7 @@ export function createCharges(o) {
         onblur: () => { mine(C.rewrite(o.list(), x.id, row.box.value)); if (row.box.isConnected) row.box.value = C.nameOf(x); },
         onkeydown: (e) => onRow(e, x.id) });
       row.el = h(cls, h('button.ag-jm', { type: 'button', 'aria-label': done ? '办讫了' : '没办', title: done ? '办讫了。点一下，再办一回' : '点一下：算办讫。拖着换先后（Alt+↑↓ 也行）',
-        onpointerdown: (e) => grab(e, x.id), onclick: () => { if (!dragged) mine(C.patch(o.list(), x.id, { state: done ? 'wait' : 'done' })); } }, m),
+        onpointerdown: (e) => grab(e, x.id), onclick: () => { if (!dragged) mine(C.patch(o.list(), x.id, { state: done ? 'wait' : 'done', sure: !done })); } }, m),
       row.box || h('span', C.nameOf(x)), h('button.ws-x', { type: 'button', title: '不要这件了', onclick: () => mine(C.drop(o.list(), x.id)) }, '×'));
     }
     rows.set(x.id, row);

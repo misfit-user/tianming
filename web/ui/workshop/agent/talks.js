@@ -1,7 +1,7 @@
 // 国师席 · 话头存取：席上这一段话——说过什么、等你取舍的折子、笺上没发的字——随手记进本机；关了程序、换了卷，再翻开还照原样摆着。
 // 一样一页（怎么写成页见 model/talk.js，每页装什么见 desk.js）：说过的一轮一页 r0、r1……，国师记着的 mind，杂样 desk，图册 pics，
 // 草稿 draft，附着的资料一份一页 f…，另有供检索的字 words。换过的页才重写。存取都不惊动模型，也不动稿子一个字。
-import { available, newTalkId, keepTalk, talksOf, readTalk, dropTalks } from '../../adapter/workshop-talks.js';
+import { available, newTalkId, keepTalk, talksOf, saidIn, readTalk, renameTalk, dropTalks } from '../../adapter/workshop-talks.js';
 import { secrets } from '../../adapter/workshop-agent.js';
 import { createShots, pack, unpack, scrub, shotsIn, gistOf } from '../model/talk.js';
 
@@ -15,7 +15,7 @@ const fresh = (book) => ({ id: newTalkId(book), book, rev: 0, made: Date.now(), 
 const signature = ({ at: _at, rev: _rev, ...meta }) => JSON.stringify(meta);
 
 // o：{ st, mind()、desk(left)、pics()、draft() 那几页眼下是什么（没有的，null）, files(left) → [[名, 一份]], worth(left) 有没有可记的,
-//      standing() 停在哪一步, trouble(缘由) 存不下了 }。left：另起了话头，笺上没发的字随新话头走，不算这一段的
+//      standing() 停在哪一步, trouble(话) 存不下了 }。left：另起了话头，笺上没发的字随新话头走，不算这一段的
 export function createTalks(o) {
   const { st } = o;
   const want = new Set();
@@ -47,8 +47,8 @@ export function createTalks(o) {
       for (const name of talk.pages.keys()) if (name[0] === 'f' && !files.has(name.slice(1))) gone.push(name);
     }
     for (const name of gone) talk.uses.delete(name);
-    const { turns, landed } = talk.gist;
-    return { pages, gone, meta: Object.assign({ v: 1, id: talk.id, book: talk.book, title: scrub(st.title, secrets()), made: talk.made, aside: talk.aside, turns, landed }, o.standing(), { pics: [...new Set([...talk.uses.values()].flatMap((s) => [...s]))].sort() }) };
+    const { turns, landed, said } = talk.gist;
+    return { pages, gone, meta: Object.assign({ v: 1, id: talk.id, book: talk.book, title: scrub(st.title, secrets()), made: talk.made, aside: talk.aside, turns, landed, said }, o.standing(), { pics: [...new Set([...talk.uses.values()].flatMap((s) => [...s]))].sort() }) };
   }
   async function put(talk, { pages, gone, meta }) {
     if (talk.dead) return;
@@ -66,16 +66,22 @@ export function createTalks(o) {
     Object.assign(talk, { rev, sig: signature(meta), pages: now, kept: new Set(meta.pics) });
   }
 
+  // 写库的事一件接一件。没写成的说一回就够；往后每回照旧再试
+  const queue = (job, bad) => line = line.then(job).then(() => { ill = false; }, (err) => {
+    console.warn('[workshop] ' + bad, err);
+    if (!ill) o.trouble(bad + '：' + String((err && err.message) || err));
+    ill = true;
+  });
   // 记一回：有了改动，过一会儿记（kinds：改了哪几样，不说就都看一遍；tail：末了一问一答）；now 当场就记
   function soon(...kinds) {
     if (!available() || !st.doc || st.mute || st.waking) return;
     for (const k of kinds.length ? kinds : ALL) want.add(k);
     if (!timer) timer = setTimeout(now, PAUSE);
   }
+  function calm() { clearTimeout(timer); timer = 0; }
   function now() {
-    clearTimeout(timer);
-    timer = 0;
-    if (!want.size) return line;
+    calm();
+    if (!want.size || st.waking) return line;   // 正翻着的，等它摆好了再记
     const talk = st.talk || (o.worth() ? st.talk = fresh(st.book) : null), kinds = new Set(talk && !talk.gist ? ALL : want);
     want.clear();
     if (!talk) return line;
@@ -84,11 +90,7 @@ export function createTalks(o) {
       return line = line.then(() => talk.rev && !talk.dead && dropTalks(talk.book, [talk.id])).catch(() => {});
     }
     const job = collect(talk, kinds);
-    return line = line.then(() => put(talk, job)).then(() => { ill = false; }, (err) => {
-      console.warn('[workshop] 这段话没存下来', err);
-      if (!ill) o.trouble(String((err && err.message) || err));
-      ill = true;   // 说一回就够；往后每回照旧再试
-    });
+    return queue(() => put(talk, job), '这段话没存下来');
   }
 
   // 取一段 → { talk, meta, rows, 各页……, files 名 → 一份 }；没有了 → null
@@ -104,9 +106,22 @@ export function createTalks(o) {
 
   return {
     soon, now, read,
+    well: () => available() && !ill,   // 存得住
+    // 旧话：这一卷说过的一段段，近的在前。words：各段说过什么
+    async olds() { await now(); return available() ? (await talksOf(st.book)).filter((m) => m.turns).map((m) => Object.assign(m, { said: m.said || m.at })).sort((a, b) => b.said - a.said) : []; },
+    words: () => saidIn(st.book),
+    rename(id, title) {
+      if (st.talk && st.talk.id === id) { st.title = title; soon('desk'); return now(); }
+      return queue(() => renameTalk(id, scrub(title, secrets())), '名没改上');
+    },
+    drop(id) {
+      const book = st.book;
+      if (st.talk && st.talk.id === id) st.talk = null;   // 往后写的，另是一段
+      return queue(() => dropTalks(book, [id]), '没删掉');
+    },
     // 放下这一段（换卷、另起话头）
     leave(aside = false) {
-      if (!st.talk && available() && st.doc && !st.mute && !st.waking && o.worth(aside)) st.talk = fresh(st.book);
+      if (!st.talk && available() && st.doc && !st.mute && !st.waking) st.talk = fresh(st.book);
       if (st.talk) st.talk.aside = aside;
       soon();
       const done = now();
@@ -116,8 +131,7 @@ export function createTalks(o) {
     // 这一卷不要了：手头的也别再往库里写（库里的随卷删，见 adapter/workshop.js）
     forget() {
       st.mute = true;
-      clearTimeout(timer);
-      timer = 0;
+      calm();
       want.clear();
       if (st.talk) st.talk.dead = true;
       return line;

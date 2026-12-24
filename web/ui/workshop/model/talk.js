@@ -42,7 +42,7 @@ export function scrub(text, keys = []) {
 }
 
 // ---------- 摘要 ----------
-const WORDS = 8000;
+const WORDS = 40000;
 // 一样里写着的话（改动只取动了谁）
 function saidIn(x) {
   if (x.k === 'landed') return x.who.map((w) => w.name);
@@ -55,7 +55,7 @@ function saidIn(x) {
   })(x);
   return out;
 }
-// 一段话的记录 → { turns 说了几轮（你开口几回）, landed 落了几处, words 供检索的字（你说的在前） }
+// 一段话的记录 → { turns 说了几轮（你开口几回）, landed 落了几处, said 末一句什么时候说的, words 供检索的字（你说的在前） }
 export function gistOf(rows) {
   const mine = [], theirs = [];
   let turns = 0, landed = 0;
@@ -64,5 +64,19 @@ export function gistOf(rows) {
     for (const s of r.steps) if (s.k === 'you') mine.push(s.text); else if (s.k === 'say') theirs.push(s.text);
     for (const x of r.res) { if (x.k === 'landed') landed += x.n; theirs.push(...saidIn(x)); }
   }
-  return { turns, landed, words: mine.concat(theirs).join('\n').replace(/[^\S\n]+/g, ' ').slice(0, WORDS).toLowerCase() };
+  const last = rows[rows.length - 1];
+  return { turns, landed, said: last ? last.at + (last.spent || 0) : 0, words: mine.concat(theirs).join('\n').replace(/[^\S\n]+/g, ' ').slice(0, WORDS).toLowerCase() };
+}
+// 停在哪一步，怎么说（desk.js 的 standingOf 记下的）→ [谁的, 什么]；没停在哪儿，都空着
+const OWES = { folio: ['国师的', '折子等你取舍'], plan: ['国师的', '计划等你批'], ask: ['国师', '等你回话'], run: ['国师', '还没做完'], left: ['国师', '还没做完'] };
+export function oweOf(m) {
+  const [who, what] = (m && OWES[m.state]) || ['', ''];
+  return [who, what + (what && m.wait ? ' · ' + m.wait + ' 处' : '')];
+}
+// 说过的话里寻着的那一截：几个词都有的那一行优先，前后各留几个字
+const AROUND = 14;
+export function quoteOf(text, words) {
+  const lines = text.split('\n'), line = lines.find((l) => words.every((w) => l.includes(w))) || lines.find((l) => words.some((w) => l.includes(w))) || '';
+  const from = Math.max(0, Math.min(...words.map((w) => line.indexOf(w)).filter((i) => i >= 0), line.length) - AROUND);
+  return (from ? '…' : '') + line.slice(from, from + AROUND + 40);
 }

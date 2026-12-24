@@ -112,11 +112,11 @@ const ITEM_ROW = {
   date: { chapter: 'scenarioOpening', text: '没定开局的年、月', also: ['year', 'time-sync'],
     ask: '照本卷的时代与形势，定开局的年、月、日，写进开局设置（gameSettings 的 startYear、startMonth、startDay），卷首的年份一并写上；说明为何从这一天起。' },
   opening: { chapter: 'scenarioOpening', text: '还没写开场白：开局时玩家头一眼读到的那段话', also: [] },
-  atlas: { chapter: 'adminMap', text: '还没有舆图：没有也能开局，有了图才有地图上的玩法', also: [] }
+  atlas: { chapter: 'adminMap', text: '还没有舆图：没有也能开局，有了图才有地图上的玩法', also: ['no-map'] }
 };
 const LEVELS = ['must', 'block', 'should', 'thin', 'hint', 'may'];
 // 前头已经说到的这几样，把后头这些键也说到了（毛病的名目本身就是键的，也算说到）
-const TOLD = { 'no-troops': ['military'], 'no-money': ['economyConfig', 'fiscalConfig'], 'no-offices': ['officeTree', 'government'], 'no-divisions': ['adminHierarchy'], 'few-events': ['events'], atlas: ['map', 'mapData'], opening: ['openingText'] };
+const TOLD = { 'no-troops': ['military'], 'no-money': ['economyConfig', 'fiscalConfig'], 'no-offices': ['officeTree', 'government'], 'no-divisions': ['adminHierarchy'], 'few-events': ['events'], atlas: ['map', 'mapData'], 'no-map': ['adminHierarchy'], opening: ['openingText'] };
 
 export function workList(sc, { items = [], issues = [], asks = [], lacks = [] } = {}) {
   const rows = [], said = new Set();

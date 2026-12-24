@@ -541,7 +541,10 @@
       titles?.update(idx,items,artwork,worldBounds,api.titleScenario?.());
       canvas.dataset.features=String(items.length);
     }
+    // 换了一幅纸（画幅、投影不同）：旧镜头对不上新图，从头收，不从旧纸上滑过去。回：换了没有
+    const leaf=({width,height,projection})=>JSON.stringify([width,height,projection]);
     function set(idx,next,refit=true) {
+      const anew=!firstFit&&!!index&&leaf(index.map)!==leaf(idx.map);
       if(index!==idx) build(idx);
       const resetPoint=scene.selected?.id!==next.selected?.id||scene.boundary!==next.boundary;
       scene=next;hover=null;lastHit=-1;
@@ -594,7 +597,8 @@
         rings={on:ring(on),off:ring(off),at:ring(new Map([...at].map(i=>[i,1]))),faint:[...at].every(i=>off.has(i))};
       }
       resize();
-      if(refit||firstFit){framed=null;fit();}else schedule();
+      if(refit||firstFit||anew){framed=null;fit(!firstFit&&!anew);}else schedule();
+      return anew;
     }
     function stroke(p,color,weight) {g.strokeStyle=color;g.lineWidth=weight/scale;g.stroke(p);}
     function drawNames(visible) {

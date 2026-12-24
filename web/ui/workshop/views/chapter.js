@@ -1,8 +1,7 @@
 // 剧本工坊 · 一章：章里分几页（目录照它列），眼下这一页是一叶稿本——天头写页名，版框里是编辑处，版心的鱼尾翻条目、翻页。
 // 编辑处按值的形分派：成列的条目走名录与详情，区划走树，长文走笺，配置走账册，太大的给摘要与原文。
 import { h } from '../../core/dom.js';
-import { CHAPTERS, MISC, GLANCE, chapterById, chapterKeys, chapterFill, topTitle, topNote, contextOf, entityNoun, blankValue, shapeOf, pathLabel, isMetaKey, META_TITLE, labelAt, bigLayout } from '../model/catalog.js';
-import { blankMap } from '../atlas/sketch.js';
+import { CHAPTERS, MISC, GLANCE, chapterById, chapterOf, chapterKeys, chapterFill, topTitle, topNote, contextOf, entityNoun, blankValue, shapeOf, pathLabel, isMetaKey, META_TITLE, labelAt, bigLayout } from '../model/catalog.js';
 import { describe, variableKindLabel } from '../model/dialect.js';
 import { proseAsks, pageAsk } from '../model/asks.js';
 import { fieldRow, fieldGrid, sizeOf, BIG_CHARS, chipsEditor, originId } from './fields.js';
@@ -27,17 +26,18 @@ export function countOf(sc, key) {
   return null;
 }
 
-// 一章分几页：零碎的（数、是否、短文）并成一页「要目」；成列、成套、长文的各占一页；运行时会读而卷里没有的归「尚缺」
+// 一章分几页：零碎的（数、是否、短文）并成一页「要目」；成列、成套、长文的各占一页；运行时会读而卷里没有的归「尚缺」。
+// 舆图例外：卷里还没有，这一页也在——空图上起头（请国师铺、铺起始图、自己绘），用不着先到「尚缺」去补
 export const BRIEF = '#brief';
 export const MISSING = '#missing';
 const isBrief = (k, v) => v === null || typeof v === 'number' || typeof v === 'boolean' || (typeof v === 'string' && !PROSE_KEYS.has(k) && v.length <= 400);
 export function pagesOf(sc, chapterId) {
   const { present, missing } = chapterKeys(sc, chapterId);
-  const brief = present.filter((k) => isBrief(k, sc[k]));
+  const brief = present.filter((k) => isBrief(k, sc[k])), lack = missing.filter((k) => k !== 'map');
   return [].concat(
     brief.length ? { id: BRIEF, title: '要目', count: brief.length, keys: brief } : [],
-    present.filter((k) => !brief.includes(k)).map((k) => ({ id: k, title: topTitle(k), count: countOf(sc, k) })),
-    missing.length ? { id: MISSING, title: '尚缺', count: missing.length, keys: missing } : []);
+    present.concat(missing.includes('map') ? 'map' : []).filter((k) => !brief.includes(k)).map((k) => ({ id: k, title: topTitle(k), count: countOf(sc, k) })),
+    lack.length ? { id: MISSING, title: '尚缺', count: lack.length, keys: lack } : []);
 }
 // 眼下是哪一页：记着的那一页还在就是它；那一键改了样、没了，落到收着它的那一页；都不是就头一页
 export function pageAt(sc, ui, chapterId, pages = pagesOf(sc, chapterId)) {
@@ -117,18 +117,14 @@ function briefPane(ctx, chapterId, keys) {
 }
 const metaFold = (ctx, id, keys, body) => (keys.length ? foldGroup(ctx, id, META_TITLE, keys.length, body, '剧本的编号与编者注记。一般不用动') : null);
 
-// 尚缺：运行时会读、这份剧本没有的字段，一条一条可补。
-// 两份地图都没有州县时，「地图配置」补的是一张舆图认得的白纸，补上就摊开舆图、在图上绘地
+// 尚缺：运行时会读、这份剧本没有的字段，一条一条可补
 function missingPane(ctx, chapterId, keys) {
-  const sc = ctx.doc.scenario;
-  const atlasStart = (k) => k === 'map' && ctx.atlas && !(isPlain(sc.mapData) && Array.isArray(sc.mapData.regions));
   const rows = keys.map((k) => {
-    const atlas = atlasStart(k);
-    const value = atlas ? blankMap() : blankValue(k), yi = ctx.yi && ctx.yi.at([k]);
+    const value = blankValue(k), yi = ctx.yi && ctx.yi.at([k]);
     return h('div.ws-lack', { dataset: { path: k } }, h('b', topTitle(k), h('code', k)),
-      h('p', topNote(k) || '这份剧本没有这一项。', atlas ? '补上就摊开舆图：在图上铺起始图，或一块一块绘地。' : ''),
+      h('p', topNote(k) || '这份剧本没有这一项。'),
       // 先记下要开的页，再写稿：写稿当即重画这一章
-      h('button.ws-pb.zhu', { type: 'button', onclick: () => { ctx.ui.key.set(chapterId, isBrief(k, value) ? BRIEF : k); ctx.doc.set([k], value, atlas ? '铺开舆图' : '补上「' + topTitle(k) + '」'); } }, atlas ? '铺开舆图' : '补上'), yi ? ctx.yi.line(yi) : null);
+      h('button.ws-pb.zhu', { type: 'button', onclick: () => { ctx.ui.key.set(chapterId, isBrief(k, value) ? BRIEF : k); ctx.doc.set([k], value, '补上「' + topTitle(k) + '」'); } }, '补上'), yi ? ctx.yi.line(yi) : null);
   });
   return h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + chapterId + '#missing' } },
     rows);
@@ -148,14 +144,16 @@ export function keyPane(ctx, key, leaf = null) {
 
   if (key === 'adminHierarchy' && isPlain(v)) return treeView(base);
 
-  // 有州县可画的地图：铺满版框（舆图引擎头一回用到才载）
-  if ((key === 'map' || key === 'mapData') && ctx.atlas && isPlain(v) && Array.isArray(v.regions)) {
+  // 有州县可画的地图，与还没有图的：铺满版框（舆图引擎头一回用到才载）
+  if ((key === 'map' || key === 'mapData') && ctx.atlas && (v === undefined || (isPlain(v) && Array.isArray(v.regions)))) {
     const [first] = mapKeys(sc);
     if (first && first !== key) return { el: twinPane(ctx, key, first) };
     const slot = h('div.ws-atlas-slot');
     ctx.atlas.mount(slot, key, Object.assign({}, ctx, { leaf }));
     return { el: slot, bare: true, spined: true, light: (e) => ctx.atlas.light(e), where: () => ctx.atlas.where() || { segs: [key] }, turn: (by) => ctx.atlas.turn(by) };
   }
+
+  if (v === undefined) return { el: missingPane(ctx, chapterOf(key), [key]) };   // 舆图没载入：照尚缺的补一条
 
   // 分类的变量（基础 / 其他 / 公式）与两段的时间线（过去 / 将来）：再分小目，各是一列
   if ((key === 'variables' && dialect.variables === 'kinded') || (key === 'timeline' && dialect.timeline === 'pastFuture')) {

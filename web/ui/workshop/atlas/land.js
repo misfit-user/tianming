@@ -129,15 +129,16 @@ export function createLand(host) {
     };
   }
 
-  // 空图：肯动地界的给两条路——铺起始图（每个势力一块）、自己绘地；还没有势力的，先去立势力
-  function blank(toFactions) {
-    if (!host.caps().draw) return [h('p.wa-say', '这一卷的区划或地图另有来历（多层的行政树、分账合同、外来的地图），在这里起图会把两边弄乱，所以不开绘地。')];
-    const facs = host.factions();
-    if (!facs.length) return [h('p.wa-say', '图上还没有州县。州县要有归属：先到「势力」章立一方，再回来铺图。'), h('div.ws-pbs', h('button.ws-pb.zhu', { type: 'button', onclick: toFactions }, '去立势力'))];
-    const plan = seedPlan(st.idx);
-    return [h('p.wa-say', '图上还没有州县，有两样起法。'),
-      h('div.wa-ways', h('div', h('button.ws-pb.solid', { type: 'button', disabled: !!plan.why, onclick: seed }, '铺起始图'), h('p', plan.why || '本卷 ' + facs.length + ' 方势力各铺一块示意的地' + (facs.length > 1 ? '，相邻的接上界' : '') + '；之后再分设、改名、勘界。')),
-        h('div', h('button.ws-pb.zhu', { type: 'button', onclick: () => start() }, '绘地'), h('p', '自己在图上一点一点勾出第一块。')))];
+  // 空图：几样起法——请国师照名单铺一整幅（lay：{ hint, run }，这会儿请不了的不给），各方各铺一块示意的，自己一点一点绘。
+  // 还没有势力的先去立；区划、地图另有来历的不开绘地
+  function blank(toFactions, lay) {
+    const { draw } = host.caps(), facs = host.factions(), plan = seedPlan(st.idx);
+    const way = (cls, label, run, note, off = false) => h('div', h('button.ws-pb' + cls, { type: 'button', disabled: off, onclick: run }, label), h('p', note));
+    const ways = [lay && way('.shi', '请国师铺图', lay.run, lay.hint)].concat(!draw ? [] : !facs.length ? way('.zhu', '去立势力', toFactions, '州县要有归属：先到「势力」章立一方，再回来铺图。')
+      : [way(lay ? '.zhu' : '.solid', '铺起始图', seed, plan.why || '本卷 ' + facs.length + ' 方势力各铺一块示意的地' + (facs.length > 1 ? '，相邻的接上界' : '') + '；之后再分设、改名、勘界。', !!plan.why),
+        way('.zhu', '绘地', () => start(), '自己在图上一点一点勾出第一块。')]).filter(Boolean);
+    return [h('p.wa-say', '图上还没有州县' + (ways.length > 1 ? '，有' + ['两', '三'][ways.length - 2] + '样起法。' : '。') + (draw ? '' : '这一卷的区划或地图另有来历（多层的行政树、分账合同、外来的地图），自己动手起图会把两边弄乱，所以不开绘地。')),
+      ways.length ? h('div.wa-ways', ways) : null];
   }
 
   // ---------- 地界：分设、并入、勘界、撤除 ----------

@@ -12,7 +12,7 @@ import { qianzi } from '../../kit/index.js';
 import { format, parse } from '../model/path.js';
 import { chapterById } from '../model/catalog.js';
 import { flagColor } from '../model/pigments.js';
-import { mapAsks } from '../model/asks.js';
+import { mapAsks, layAsk } from '../model/asks.js';
 import { originId, wan } from '../views/fields.js';
 import { colorEditor } from '../views/palette.js';
 import { menuButton } from '../views/menu.js';
@@ -197,17 +197,19 @@ export async function createAtlas(shell) {
     auditSoon();
   }
 
+  // 回：是不是换了一幅纸（铺过图、撤了铺图），镜头从头收了
   function paint(refit = false) {
     tipCell = null;   // 换了一面、改了一笔，指着的那一处要重说
-    if (!st.idx) return;
+    if (!st.idx) return false;
     if (st.layer === 'terrain' && st.lit && !terrainRows().some((r) => r.name === st.lit)) st.lit = '';
     const near = refit && st.cell && st.tool !== 'boundary' && !st.marks ? neighborhood(st.cell) : null;
     unfold();
-    if (st.marks) view.set(marks.idx(), marks.scene(), false); else view.set(st.idx, st.brush ? brush.scene() : scene(), refit && !near);
+    const anew = st.marks ? view.set(marks.idx(), marks.scene(), false) : view.set(st.idx, st.brush ? brush.scene() : scene(), refit && !near);
     if (near) view.fit(near);
     paintChrome();
     paintSheet();
     shell.refreshFocus?.();
+    return anew;
   }
 
   // 眼下该收该展。纸盖住图右一截：镜头只照余下的收拢、居中
@@ -240,13 +242,13 @@ export async function createAtlas(shell) {
       boundary: st.tool === 'boundary' && !!st.cell, drawing: st.draft ? st.draft.points : null };
   }
 
-  // 这一卷肯不肯动地界（同一修订只问一回）：draw 绘地、勘界、补绘；reshape 分设、并入、撤除
+  // 这一卷肯不肯动地界（同一修订只问一回）：draw 绘地、勘界、补绘；reshape 分设、并入、撤除；lay 国师铺一整幅
   function caps() {
     if (st.capsRev !== st.rev || !st.caps) {
       const sc = st.doc.scenario;
-      let draw = false, reshape = false;
-      try { draw = eng.canDraw(sc); reshape = draw && eng.canReshape(sc); } catch (_err) { draw = reshape = false; }
-      st.caps = { draw, reshape };
+      let draw = false, reshape = false, lay = false;
+      try { draw = eng.canDraw(sc); reshape = draw && eng.canReshape(sc); lay = eng.canLay(sc); } catch (_err) { draw = reshape = lay = false; }
+      st.caps = { draw, reshape, lay };
       st.capsRev = st.rev;
     }
     return st.caps;
@@ -255,10 +257,11 @@ export async function createAtlas(shell) {
   const cellById = (id) => { const list = (id && st.idx.byId.get(id)) || []; return list.length === 1 ? list[0] : null; };
 
   // ---------- 图上的器物 ----------
+  const bare = () => !(st.marks ? marks.idx() : st.idx).cells.length;   // 眼下这一面是空图
   function paintChrome() {
     lens.setValue(st.layer);
     // 绘地时只许挪图、推拉：三档、鱼尾都歇着（一点就离了正在勾的这块）；Ctrl Z 撤的是落下的点。空图没有可分档、可设色的
-    const drawing = !!st.draft, none = !st.idx.cells.length, level = st.marks ? st.marks.level : st.level;
+    const drawing = !!st.draft, none = bare(), level = st.marks ? st.marks.level : st.level;
     root.classList.toggle('ws-own-undo', drawing);
     root.classList.toggle('blank', none);
     tiers.forEach((b, n) => { const on = !none && n === level; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.disabled = drawing || none; });
@@ -311,7 +314,7 @@ export async function createAtlas(shell) {
 
   // 图例：地形是一排颜料（点一样，单看它；拿着笔，就是蘸它），交通是三样线
   function paintLegend() {
-    legend.hidden = st.layer === 'land' || !st.idx.cells.length;
+    legend.hidden = st.layer === 'land' || bare();
     legend.classList.toggle('die', !!st.brush);
     if (st.layer === 'terrain' && st.brush) {
       const got = brush.now();
@@ -500,10 +503,14 @@ export async function createAtlas(shell) {
     };
   }
 
-  const blankPage = () => ({
-    key: 'blank', name: '空图', kind: '还没有州县', path: path([['起头']]),
-    body: land.blank(() => shell.navigate({ chapter: 'factionsSociety', key: 'factions' })), foot: [guoshi('blank', [st.field], '整幅图')]
-  });
+  function blankPage() {
+    const ask = ctx.say && caps().lay ? layAsk(st.doc.scenario) : null;
+    return {
+      key: 'blank', name: '空图', kind: '还没有州县', path: path([['起头']]),
+      body: land.blank(() => shell.navigate({ chapter: 'factionsSociety', key: 'factions' }), ask && { hint: ask.hint, run: () => ctx.say(ask.text, { send: true }) }),
+      foot: [guoshi('blank', [st.field], '整幅图')]
+    };
+  }
 
   function realmPage(r) {
     const f = r.fac;

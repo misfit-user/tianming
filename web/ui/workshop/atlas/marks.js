@@ -12,9 +12,10 @@ const LENS = { 地形: 'terrain', 路名: 'roads', 驿道: 'roads' };   // 改�
 const msg = (err) => String((err && err.message) || err || '未知的错');
 const still = () => document.documentElement.dataset.motion === 'less' || !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
-// host：{ st, view, paint(refit), dissolve()（眼下的画慢慢淡去，露出底下新的一面）, notice(text, tone), drop()（开着的地界工具收了）, path(note)（纸上头一行：所在，右端一句注）, focusMap() }
+// 整幅铺过的（whole）不圈哪几处：两面是两幅图，来回翻着比；一并圈着别的几处的，照圈。
+// host：{ st, view, paint(refit)（回：换了一幅纸没有）, dissolve()（眼下的画慢慢淡去，露出底下新的一面）, notice(text, tone), drop()（开着的地界工具收了）, path(note)（纸上头一行：所在，右端一句注）, focusMap() }
 // 一份 s（agent/onmap.js 编的）：{ id（同一份重画过折子也认得）, name（题签）, state（未落、已落、已撤）, field（哪一份图）, sides（两面怎么称）,
-//   rows：[{ key, place, what, before, after, note, cells（州县编号）, circuit（省道更名：那一道的编号）, road（改的是两处之间的路） }],
+//   rows：[{ key, place, what, before, after, note, cells（州县编号）, circuit（省道更名：那一道的编号）, whole（整幅铺过）, road（改的是两处之间的路） }],
 //   faces() → [前一面的稿, 后一面的稿, 落不下的（Map：key → 缘故）]（不作数了的回 null）,
 //   taken(key)、take(key, on)（取舍；落过的没有）, find(key)（折子翻到那一条） }
 // 圈着时 st.marks：{ s, side（眼下哪一面）, at（看着哪一条）, hot（折子上指着哪几条）, sc、idx（两面的稿与索引）, missed, level（随远近走）, was（收起时回到哪儿） }
@@ -26,8 +27,9 @@ export function createMarks(host) {
   const taken = (r) => !st.marks.s.taken || st.marks.s.taken(r.key);
   const idxNow = () => st.marks.idx[st.marks.side];
   // 一条在这一面的图上是哪几块（撤除的，后一面上就没有了）
-  const cellsOf = (r, idx = idxNow()) => (r.circuit ? idx.cells.filter((c) => c.slice.id === r.circuit) : (r.cells || []).map((id) => (idx.byId.get(id) || [])[0]).filter(Boolean));
-  const rowsAt = (c) => st.marks.s.rows.filter((r) => cellsOf(r).includes(c));
+  const cellsOf = (r, idx = idxNow()) => (r.whole ? idx.cells : r.circuit ? idx.cells.filter((c) => c.slice.id === r.circuit) : (r.cells || []).map((id) => (idx.byId.get(id) || [])[0]).filter(Boolean));
+  const rowsAt = (c) => st.marks.s.rows.filter((r) => !r.whole && cellsOf(r).includes(c));
+  const tally = (rows) => { const n = rows.filter((r) => !r.whole).length; return n === rows.length ? n + ' 处' : '整幅' + (n ? '，另 ' + n + ' 处' : ''); };
   const near = (c) => (Array.isArray(c.r.neighbors) ? c.r.neighbors : []).map((id) => (idxNow().byId.get(id) || [])[0]).filter(Boolean);
 
   // 两面的稿子重新取一遍。不作数了（折子落了、作废了）、读不出来的，收起
@@ -65,15 +67,18 @@ export function createMarks(host) {
   }
   // 镜头框住这几条，四边照四邻的大小留白（只框它一块，看不出它在哪儿）。这一面上没有的，照它的四邻找
   function frame(rows) {
+    if (rows.some((r) => r.whole)) { view.fit(idxNow().cells); return; }
     const cells = rows.flatMap((r) => { const here = cellsOf(r); return here.length ? here : cellsOf(r, st.marks.idx[1 - st.marks.side]).flatMap(near); });
     if (cells.length) view.fit(cells, cells.flatMap(near));
   }
+  const again = () => frame(st.marks.at == null ? st.marks.s.rows : [rowOf(st.marks.at)]);
+  const redraw = () => { if (host.paint(false)) again(); };   // 两面不是一幅纸：镜头照这一面重新框
   function turnOver(n) {
     clearTimeout(flip);
     if (!st.marks || st.marks.side === n) return;
     st.marks.side = n;
     host.dissolve();
-    host.paint(false);
+    redraw();
   }
   // 看着哪一条：折子也翻到那一条
   function look(key) {
@@ -106,7 +111,7 @@ export function createMarks(host) {
     if (!flying && n !== m.level) { m.level = n; queueMicrotask(() => { if (st.marks === m) host.paint(false); }); }
   }
   // 折子上、签上指着哪几条，图上那几处亮起来
-  const hotOf = (keys) => new Set(st.marks.s.rows.filter((r) => keys.includes(r.key)).flatMap((r) => cellsOf(r).map((c) => c.i)));
+  const hotOf = (keys) => new Set(st.marks.s.rows.filter((r) => !r.whole && keys.includes(r.key)).flatMap((r) => cellsOf(r).map((c) => c.i)));
   function point(keys) {
     if (!st.marks || !drawn) return;
     st.marks.hot = keys;
@@ -118,7 +123,7 @@ export function createMarks(host) {
   function retake() {
     host.paint(false);
     clearTimeout(redo);
-    redo = setTimeout(() => { if (st.marks) { read(); host.paint(false); } }, REDO_MS);
+    redo = setTimeout(() => { if (!st.marks) return; if (read()) redraw(); else host.paint(false); }, REDO_MS);
   }
 
   // 收起：回到圈之前看的地方。drop 只收不重画（翻走了、换了卷）
@@ -143,6 +148,7 @@ export function createMarks(host) {
       const cells = cellsOf(r).map((c) => c.i), yes = taken(r), to = yes ? on : off;
       for (const i of cells) {
         lit.add(i);
+        if (r.whole) continue;
         if (!r.road) to.set(i, (to.get(i) || '') + '|' + r.what + (r.after === undefined ? i : '→' + r.after));
         if (r.key === m.at && !r.road) at.add(i);
       }
@@ -169,20 +175,20 @@ export function createMarks(host) {
     const m = st.marks, r = rowOf(m.at);
     return [h('b', m.s.name),
       h('span.ws-tg', { role: 'group', 'aria-label': '看哪一面' }, m.s.sides.map((label, n) => h('button' + (n === m.side ? '.on' : ''), { type: 'button', 'aria-pressed': String(n === m.side), dataset: { fk: '#side' + n }, onmousedown: (e) => e.preventDefault(), onclick: () => turnOver(n) }, label))),
-      r ? [h('span.wa-kan', h('b', r.place), change(r), missed(r)), m.s.taken ? h('label.wa-qu', tick(r, 'take:'), '取') : null] : h('small', m.s.rows.length + ' 处'),
+      r ? [h('span.wa-kan', h('b', r.place), change(r), missed(r)), m.s.taken ? h('label.wa-qu', tick(r, 'take:'), '取') : null] : h('small', tally(m.s.rows)),
       h('button.ws-pb.bare', { type: 'button', title: '收起，回到原先看的地方（Esc）', onclick: close }, '收起')];
   }
   // 指着图上一处：圈着的说改了什么，旁的说是哪儿
   function tell(c) {
     const list = rowsAt(c);
-    return list.length ? [h('b', c.label), list.map((r) => change(r))] : [h('b', c.label), h('small', c.slice.label)];
+    return list.length ? [h('b', c.label), list.map((r) => change(r))] : [h('b', c.label), h('small', c.realm.label + ' · ' + c.slice.label)];
   }
   // 签上：一条一条列着，点一条飞过去；没落的可以就着图勾
   function page() {
     const m = st.marks, { s } = m, by = new Map();
     for (const r of s.rows) by.set(r.what, (by.get(r.what) || 0) + 1);
     return {
-      key: 'marks', name: s.name, kind: s.rows.length + ' 处 ' + s.state, tone: ZHU, path: host.path([...by].map(([what, n]) => what + ' ' + n).join(' · ')),
+      key: 'marks', name: s.name, kind: tally(s.rows) + ' ' + s.state, tone: ZHU, path: host.path([...by].map(([what, n]) => what + ' ' + n).join(' · ')),
       body: h('div.wa-rows', s.rows.map((r) => h('div.wa-yi' + (r.key === m.at ? '.on' : '') + (taken(r) ? '' : '.off'), { onpointerenter: () => point([r.key]), onpointerleave: () => point([]) },
         tick(r, 'yi-take:'), h('button', { type: 'button', dataset: { fk: 'yi:' + r.key }, onclick: () => fly(r.key) }, h('b', r.place), change(r), missed(r))))),
       foot: null
@@ -191,9 +197,9 @@ export function createMarks(host) {
 
   return { show, close, drop, choose, turn, spine, tier, autoTier, point, retake, scene, hint, tell, page,
     idx: idxNow, scenario: () => st.marks.sc[st.marks.side],
-    again: () => frame(st.marks.at == null ? st.marks.s.rows : [rowOf(st.marks.at)]),
+    again,
     // 稿子变了（撤销、手改、落笔）：两面重新取；不作数的收起
     follow: () => { if (st.marks) read(); },
-    where: () => { const r = rowOf(st.marks.at); return r && !r.circuit ? cellsOf(r, st.idx)[0] || null : null; },
+    where: () => { const r = rowOf(st.marks.at); return r && !r.circuit && !r.whole ? cellsOf(r, st.idx)[0] || null : null; },
     dispose: stop };
 }

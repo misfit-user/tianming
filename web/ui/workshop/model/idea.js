@@ -57,12 +57,16 @@ export const yearLabel = (y) => (y < 0 ? '公元前 ' + -y + ' 年' : '公元 ' 
 export const eraLabel = (era) => (era && !era.bad ? era.name + cnOrdinal(era.n) + (era.unit || '年') : '');
 
 // ---------- 立意 ----------
-// 要国师铺开的几样：label 给人看，ask 是交代给国师的那一句，keys 是各样写在哪个字段（归在交代末一行给国师对照，正文不夹英文）
+// 要国师铺开的几样：label 给人看，ask 是交代给国师的那一句（made：架空的换这一句），keys 是各样写在哪个字段（归在交代末一行给国师对照，正文不夹英文）
 export const IDEA_TASKS = Object.freeze([
   { id: 'prose', label: '卷首文字', note: '背景与开场白',
     ask: '卷首文字：照设想写背景、总述与开场白（开局时玩家头一眼读到的那段，三五百字）。', keys: '背景 background、总述 overview、开场白 opening' },
   { id: 'factions', label: '各方势力', note: '所图与关系',
     ask: '各方势力：补足这一局该有的各方（已有的不改名），每方写首领、简介与所图，并写明各方之间的关系。', keys: '首领 leader、各方关系 factionRelations' },
+  { id: 'atlas', label: '舆图', note: '各方的州县',
+    ask: '舆图：照开局那年的疆域，把各方的州县开成一份名单（七八十到一百来处，写当时的名字与经纬，隶在当时的道、州、郡之下），一次铺成整幅图；各方都要有地，区划随图立起。',
+    made: '舆图：借一片山川形势相近的真地，把各方的州县开成一份名单（七八十到一百来处，地名照本卷自拟），一次铺成整幅图；各方都要有地，区划随图立起。',
+    keys: '舆图用 layAtlas 铺，不手写 map' },
   { id: 'people', label: '人物', note: '首领与要人',
     ask: '人物：主角身边的要人与各方首领，十来位；每人写所属势力、官职、性格与小传，是首领的也写进那一方。', keys: '所属势力 faction 与 factionId 一并写' },
   { id: 'offices', label: '官制', note: '官职与任职者',
@@ -203,7 +207,7 @@ export function ideaBrief(raw, sc) {
     '',
     '请照这份设想把这一卷铺开，依次做这几件：'
   ];
-  tasks.forEach((t, i) => lines.push((i + 1) + '. ' + t.ask));
+  tasks.forEach((t, i) => lines.push((i + 1) + '. ' + (it.fictional && t.made ? t.made : t.ask)));
   lines.push('守住：主角与其所属势力不改名、不换人；' + (it.fictional ? '架空的自洽即可。' : '照史实写，拿不准的标「待核」。'),
     '（字段：' + tasks.map((t) => t.keys).join('；') + '）');
   return lines.join('\n');

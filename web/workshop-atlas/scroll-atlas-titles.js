@@ -80,7 +80,9 @@
       }).catch(()=>{});
     }
     function update(idx,items,art,bounds,sc){
-      if(dead||!items.length)return;
+      if(dead)return;
+      // 空图没有可题的：旧的撤下。排好的留在 recent 里，翻回去不必重排
+      if(!items.length){generation++;cancel();plan=projection=current=previous=null;canvas.dataset.groundTitles='ready';canvas.dataset.groundTitleCount='0';return;}
       current=idx;
       const getRank=ranks(sc,items),rowRanks=items.map(it=>getRank(it.cell));
       // Geometry identifiers are immutable by the edit writer. Non-title edits

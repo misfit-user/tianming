@@ -99,10 +99,17 @@ const official = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, 'scenarios
 
     // ---- 空卷劝拟、齐全的劝核；卷首连同圈定的格 ----
     const empty = { name: '白纸' };
-    const want = { factionsSociety: '立几方势力', courtInstitutions: '拟一套官制', adminMap: '拟行政区划', economyPopulation: '定钱粮大数', militaryFrontier: '拟开局兵马', eventsChronicle: '添开局事件' };
+    const want = { factionsSociety: '立几方势力', courtInstitutions: '拟一套官制', adminMap: '铺一幅舆图', economyPopulation: '定钱粮大数', militaryFrontier: '拟开局兵马', eventsChronicle: '添开局事件' };
     for (const [ch, l] of Object.entries(want)) check(labels(empty, ch)[0] === l, '空卷 ' + ch + ' 劝「' + l + '」：' + J(labels(empty, ch)));
     const rich = { courtInstitutions: '核任职者', adminMap: '核区划归属', economyPopulation: '核钱粮大数', eventsChronicle: '核事件时序' };
     for (const [ch, l] of Object.entries(rich)) check(labels(tq, ch).includes(l), '天启 ' + ch + ' 劝「' + l + '」：' + J(labels(tq, ch)));
+    // 空图劝铺图：势力、虚构、已写着的区划，各有各的说法；有图没区划的才劝拟区划
+    const lay = (more) => A.chapterAsks({ name: '白纸', factions: [{ name: '甲' }, { name: '乙' }], ...more }, 'adminMap')[0];
+    check(lay().key === 'no-map' && lay().text === A.layAsk({ factions: [{ name: '甲' }, { name: '乙' }] }).text && /经纬/.test(lay().text) && !/先立起|先补足/.test(lay().text), '空图：劝请国师照开局那年开名单、铺整幅图');
+    check(/先立起开局时的各方势力/.test(lay({ factions: [] }).text) && /先补足开局时并立的几方势力/.test(lay({ factions: [{ name: '甲' }] }).text), '势力还没立齐：先立势力');
+    check(/借一片山川形势相近的真地/.test(lay({ worldKind: 'fictional' }).text) && !/经纬/.test(lay({ worldKind: 'fictional' }).text), '虚构的世道：借真山水，地名自拟');
+    check(/区划里已写着的州县照用原名/.test(lay({ adminHierarchy: { 甲: { divisions: [{ name: '某州' }] } } }).text), '区划先写着的：照用原名');
+    check(A.chapterAsks({ name: '白纸', factions: [{ id: 'a', name: '甲' }], map: { regions: [{ id: 'r', name: '某地', owner: 'a' }] } }, 'adminMap')[0].label === '拟行政区划', '有图、没有区划：劝拟行政区划');
     const op = A.chapterAsks(tq, 'scenarioOpening')[0];
     check(op.label === '润色开场白' && J(op.pin) === J(['opening']) && op.text.includes('开场白'), '天启有开场白：劝润色，圈定 opening');
     const op0 = A.chapterAsks({ name: '白纸', playerInfo: { characterName: '某甲' } }, 'scenarioOpening');

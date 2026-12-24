@@ -149,7 +149,7 @@ export function treeView(ctx) {
     const path = current(trees);
     if (!path) {
       const ask = ctx.say ? chapterAsks(doc.scenario, 'adminMap')[0] : null;
-      detail.replaceChildren(h('div.ws-empty', h('b', '尚无区划'), h('small', bare.length ? '区划按势力分树：先各起一棵空树，再一处处往下添' : '区划按势力分树，得先有势力'),
+      detail.replaceChildren(h('div.ws-empty', h('b', '尚无区划'), h('small', !bare.length ? '区划按势力分树，得先有势力' : '区划按势力分树：先各起一棵空树，再一处处往下添' + (ask && ask.key === 'no-map' ? '。请国师铺图，州县随图立起' : '')),
         h('div.ws-pbs', bare.length ? h('button.ws-pb.zhu', { type: 'button', onclick: () => plant(bare) }, '＋ 给 ' + cnt(bare.length) + ' 方各起一树')
           : h('button.ws-pb.zhu', { type: 'button', onclick: () => ctx.navigate({ chapter: 'factionsSociety', key: 'factions' }) }, '先去立势力'),
         ask ? h('button.ws-pb.shi', { type: 'button', title: ask.text, onclick: () => ctx.say(ask.text, { send: true, pin: ask.pin }) }, '请国师' + ask.label) : null)));

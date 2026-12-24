@@ -141,6 +141,16 @@ export function mapAsks(sc, at, segs, name, admin = null) {
     tell('讲讲这一处', '讲讲' + it + '这一处：开局那年是什么样子、归谁管、为什么要紧，推演时会怎么用到。')].filter(Boolean);
 }
 
+// 一处州县也没有的卷，请国师铺一整幅：照这一卷的势力、区划说清楚要什么。hint：钮旁边那句
+export function layAsk(sc) {
+  const facs = arr(sc.factions).filter((f) => isPlain(f) && str(f.name)).length, free = sc.worldKind === 'fictional';
+  return { label: '铺一幅舆图', hint: (free ? '借一片真山川，' : '照开局那年的疆域，') + '开一份州县名单，铺成整幅图。铺好先给你看，落不落由你。',
+    text: '给本卷铺一幅舆图：' + (facs > 1 ? '' : facs ? '先补足开局时并立的几方势力，再' : '先立起开局时的各方势力，再')
+      + (free ? '借一片山川形势相近的真地，把各方的州县开成一份名单，一次铺成整幅图。地名照本卷自拟；' : '照开局那年的疆域，把各方的州县开成一份名单，一次铺成整幅图。每处写当时的名字与经纬；')
+      + '七八十到一百来处，都会、边镇、要冲不漏，各隶在当时的道、州、郡之下。势力名录里的各方都要有地，本来没有地的说明缘故。'
+      + (isEmpty(sc.adminHierarchy) ? '' : '区划里已写着的州县照用原名，官长、户口不动。') + UNSURE + '。' };
+}
+
 // ---------- 一列还空着 ----------
 // 这一章起手就劝添的那一列（人物、势力、事件……）用那一句话；别的照时代起个头
 export function emptyAsk(sc, segs, noun) {
@@ -263,10 +273,14 @@ export function chapterAsks(sc, chapterId) {
       }
       break;
     }
-    case 'adminMap':
-      if (isEmpty(sc.adminHierarchy)) out.push({ label: '拟行政区划', key: 'no-divisions', found: '还没有行政区划', at: ['adminHierarchy'], go: '去添', text: '照本卷的疆域与开局年份，拟一份行政区划：按势力分树，各级区划写名与治所，归属与开局形势相合。' });
+    case 'adminMap': {
+      // 一处州县也没有：铺一幅图，区划随图立起；图有了、区划还空着的才单拟区划
+      const bare = !['map', 'mapData'].some((k) => isPlain(sc[k]) && arr(sc[k].regions).length);
+      if (bare) { const ask = layAsk(sc); out.push({ label: ask.label, key: 'no-map', found: '还没有舆图' + (isEmpty(sc.adminHierarchy) ? '，也没有行政区划' : ''), at: ['map'], go: '去铺', text: ask.text }); }
+      if (isEmpty(sc.adminHierarchy)) { if (!bare) out.push({ label: '拟行政区划', key: 'no-divisions', found: '还没有行政区划', at: ['adminHierarchy'], go: '去添', text: '照本卷的疆域与开局年份，拟一份行政区划：按势力分树，各级区划写名与治所，归属与开局形势相合。' }); }
       else out.push({ label: '核区划归属', text: '核对行政区划在开局那年各归哪一方、名与治所对不对，不合的改正并说明依据，' + UNSURE + '。' });
       break;
+    }
     case 'economyPopulation':
       if (['economyConfig', 'fiscalConfig', 'guoku', 'populationConfig'].every((k) => isEmpty(sc[k]))) {
         out.push({ label: '定钱粮大数', key: 'no-money', found: '国库、岁入、户口的大数都还没定', at: ['guoku'], go: '去定', text: '照开局那年的史料，定下国库钱粮、岁入岁出、户口这几项大数，写进钱粮这一章对应的几处；拿不准的取保守之数，标待核。' });

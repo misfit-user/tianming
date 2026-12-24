@@ -34,9 +34,76 @@
     s = str(s);
     return s.length > n ? s.slice(0, n) + '…' : s;
   }
-  // 剥离旧格式混合并案残留的「（并 N 件）」尾缀，防旧档缺 publicTitle 时泄出隐案件数。
+  // 剥离混合并案尾缀，避免无意夹带并案件数。
   function stripMergedSuffix(s) {
     return str(s).replace(/（并\s*\d+\s*件）\s*$/, '').trim();
+  }
+  function fnv1aHex(text) {
+    var h = 0x811c9dc5;
+    var s = String(text || '');
+    for (var i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 0x01000193);
+    }
+    return (h >>> 0).toString(16).padStart(8, '0');
+  }
+  // 跨回合稳定案源身份（纯只读确定性指纹，不污染存档状态，续办时跨期继承 originIds）。
+  function makeMatterOriginId(game, id, keys) {
+    var turn = Number(game && game.turn) || 1;
+    var day = Number(game && game.simDay) || 0;
+    if (TM.SimTime && typeof TM.SimTime.now === 'function') {
+      try {
+        var stDay = Number(TM.SimTime.now(game));
+        if (Number.isFinite(stDay) && stDay >= 0) day = stDay;
+      } catch (_e) { /* 回退 GM.simDay */ }
+    }
+    var infSeq = Number(game && game.clock && game.clock.inferenceSeq) || 0;
+    var sig = arr(keys).map(str).filter(Boolean).slice().sort().join('|');
+    return 'morg:t' + turn + 'd' + day + 's' + infSeq + ':' + str(id) + ':' + fnv1aHex(sig || str(id));
+  }
+  // 旧档 _refereeDeferred 缺 publicTitle 时，绝不可信任内部 title（旧版并案可能取隐藏头题名）：
+  // 仅允许从当前世界中可核实的公开来源重建标题，无法核实一律回退中性「前期留案」。
+  function reconstructLegacyDeferredPublicTitle(game, def) {
+    var keys = arr(def && def.keys).map(str).filter(Boolean);
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i];
+      if (k.indexOf('timeline:') === 0 && TM.Timeline) {
+        var tid = str(k.slice(9));
+        if (tid) {
+          var pend = typeof TM.Timeline.listPending === 'function' ? (TM.Timeline.listPending(game, { visibility: 'public' }) || []) : [];
+          var hitP = pend.find(function(e) { return e && str(e.id) === tid && e.visibility === 'public' && str(e.title); });
+          if (hitP) return '续办留案：' + clip(hitP.title, 30);
+          var revs = typeof TM.Timeline.listPendingReview === 'function' ? (TM.Timeline.listPendingReview(game) || []) : [];
+          var hitR = revs.find(function(e) { return e && str(e.id) === tid && e.visibility === 'public' && str(e.title); });
+          if (hitR) return '续办留案：' + clip(hitR.title, 30);
+        }
+      } else if (k.indexOf('edict:') === 0) {
+        var eid = str(k.slice(6));
+        if (eid) {
+          var hitE = arr(game && game._edictTracker).find(function(et) {
+            return et && (str(et.id) === eid || str(et.title) === eid) && str(et.title || et.content);
+          });
+          if (hitE) return '续办留案：' + clip(hitE.title || hitE.content, 30);
+        }
+      } else if (k.indexOf('memorial:') === 0 || k.indexOf('mem:') === 0) {
+        var mid = str(k.indexOf('memorial:') === 0 ? k.slice(9) : k.slice(4));
+        if (mid) {
+          var hitM = arr(game && game.memorials).find(function(m) {
+            return m && str(m.id) === mid && !m.secret && m.visibility !== 'hidden' && str(m.title);
+          });
+          if (hitM) return '续办留案：' + clip(hitM.title, 30);
+        }
+      } else if (k.indexOf('issue:') === 0) {
+        var iid = str(k.slice(6));
+        if (iid) {
+          var hitI = arr(game && game.currentIssues).find(function(is) {
+            return is && str(is.id) === iid && !is.secret && is.visibility !== 'hidden' && str(is.title);
+          });
+          if (hitI) return '续办留案：' + clip(hitI.title, 30);
+        }
+      }
+    }
+    return '';
   }
 
   function extractKeysFromCandidate(cand) {
@@ -69,10 +136,12 @@
       Object.keys(edicts).forEach(function(cat) {
         var text = str(edicts[cat]);
         if (!text) return;
+        var orderTitle = '玩家诏令·' + cat + '：' + clip(text, 28);
         push({
           kind: 'order', from: '令', known: true, priority: true, score: 1000,
           isOrder: true,
-          title: '玩家诏令·' + cat + '：' + clip(text, 28),
+          title: orderTitle,
+          publicTitle: orderTitle,
           publicBasis: { kind: 'order', ref: 'order:' + cat, label: '玩家令旨' },
           note: '玩家本期所下之令，必办。',
           keys: ['order:' + cat],
@@ -84,10 +153,12 @@
     var xingluText = typeof xinglu === 'string' ? str(xinglu)
       : (xinglu && typeof xinglu === 'object' ? Object.keys(xinglu).map(function(k) { return str(xinglu[k]) ? k + '：' + str(xinglu[k]) : ''; }).filter(Boolean).join('\n') : '');
     if (xingluText) {
+      var xingluTitle = '玩家行止：' + clip(xingluText, 28);
       push({
         kind: 'order', from: '令', known: true, priority: true, score: 960,
         isOrder: true,
-        title: '玩家行止：' + clip(xingluText, 28),
+        title: xingluTitle,
+        publicTitle: xingluTitle,
         publicBasis: { kind: 'order', ref: 'order:xinglu', label: '玩家行止' },
         note: '玩家本期个人行止与私下会见，必办。',
         keys: ['order:xinglu'],
@@ -102,10 +173,12 @@
         var already = rows.some(function(r) { return r.materials.some(function(m) { return m.indexOf(str(et.content)) >= 0; }); });
         if (!already) {
           var eKey = 'edict:' + str(et.id || et.title);
+          var eTitle = '颁行诏令：' + clip(et.title || et.content, 28);
           push({
             kind: 'order', from: '令', known: true, priority: true, score: 980,
             isOrder: true,
-            title: '颁行诏令：' + clip(et.title || et.content, 28),
+            title: eTitle,
+            publicTitle: eTitle,
             publicBasis: { kind: 'order', ref: eKey, label: '玩家令旨' },
             note: '在册诏令待推演核办。',
             keys: [eKey],
@@ -153,14 +226,17 @@
             var txt = typeof m === 'string' ? m : str((m && (m.text || m.summary || m.title)) || '');
             if (txt) mats.push(txt);
           });
+          var cKnown = c.visibility !== 'hidden' && !c.secret;
+          var cTitle = str(c.title) || '引擎事项';
           push({
             kind: 'engine',
             from: '引擎',
-            known: c.visibility !== 'hidden' && !c.secret,
+            known: cKnown,
             priority: !!c.must,
             score: (c.must ? 500 : 0) + (Number(sal && sal.total) || 0),
             isOrder: false,
-            title: str(c.title) || '引擎事项',
+            title: cTitle,
+            publicTitle: cKnown ? cTitle : '',
             note: str(c.summary),
             keys: cKeys,
             materials: mats
@@ -198,8 +274,9 @@
     }
 
     // 4. 上次留案（previousDeferred 或 GM._refereeDeferred）
-    // 兼容旧档缺 publicTitle / hasHiddenSource：缺 hasHiddenSource 一律保守按 true（可能混有隐案）处理，
-    // 缺 publicTitle 时剥去尾缀「（并 N 件）」防泄隐案件数，不凭旧档缺失字段放宽公开边界。
+    // 兼容旧档缺 publicTitle / hasHiddenSource：缺 hasHiddenSource 一律保守按 true（可能混有隐案）处理；
+    // 缺 publicTitle 时绝不回退读取内部 def.title（旧版混合并案可能以隐案作头题名），
+    // 仅从当前世界可核实的公开来源重建，无法核实则仅展示中性「前期留案」；内部题名与缘由完整留给裁判。
     var deferredList = Array.isArray(opts.previousDeferred)
       ? opts.previousDeferred
       : (game && Array.isArray(game._refereeDeferred) ? game._refereeDeferred : []);
@@ -209,17 +286,30 @@
       var hasExplicitHiddenFlag = typeof def.hasHiddenSource === 'boolean';
       var defHasHidden = !defKnown || (hasExplicitHiddenFlag ? def.hasHiddenSource : true);
       var defPubRaw = str(def.publicTitle);
-      var defPubBase = defPubRaw || stripMergedSuffix(def.title);
+      var defPubTitle = '';
+      if (defKnown) {
+        if (defPubRaw) {
+          var cleanPub = stripMergedSuffix(defPubRaw);
+          if (cleanPub === '前期留案' || cleanPub.indexOf('续办留案：') === 0) defPubTitle = cleanPub;
+          else if (cleanPub) defPubTitle = '续办留案：' + clip(cleanPub, 30);
+          else defPubTitle = '前期留案';
+        } else {
+          defPubTitle = reconstructLegacyDeferredPublicTitle(game, def) || '前期留案';
+        }
+      }
+      var carryOrigins = arr(def.originIds).map(str).filter(Boolean);
+      if (str(def.originId) && carryOrigins.indexOf(str(def.originId)) < 0) carryOrigins.push(str(def.originId));
       push({
         kind: 'carry',
         from: '留案',
         known: defKnown,
         hasHiddenSource: defHasHidden,
+        originIds: carryOrigins,
         priority: true,
         score: 780,
         isOrder: false,
         title: '续办留案：' + clip(def.title, 30),
-        publicTitle: defKnown ? ('续办留案：' + clip(defPubBase, 30)) : '',
+        publicTitle: defPubTitle,
         publicBasis: defKnown && !defHasHidden && def.publicBasis && typeof def.publicBasis === 'object' ? clone(def.publicBasis) : null,
         note: '上次留案缘由：' + (str(def.reason) || '尚无回奏'),
         keys: arr(def.keys),
@@ -275,6 +365,7 @@
       });
       var allKeys = [];
       var publicKeys = [];
+      var allOrigins = [];
       var allMats = [];
       var known = knownRows.length > 0;
       var priority = collision;
@@ -287,12 +378,19 @@
           if (allKeys.indexOf(k) < 0) allKeys.push(k);
           if (x.known && publicKeys.indexOf(k) < 0) publicKeys.push(k);
         });
+        arr(x.originIds).forEach(function(oid) {
+          oid = str(oid);
+          if (oid && allOrigins.indexOf(oid) < 0) allOrigins.push(oid);
+        });
         x.materials.forEach(function(m) { if (allMats.indexOf(m) < 0) allMats.push(m); });
       });
 
       var title = (collision ? '【撞车】' : '') + head.title + (group.length > 1 ? '（并 ' + group.length + ' 件）' : '');
+      var headPub = publicHead ? str(publicHead.publicTitle) : '';
       var publicTitle = publicHead
-        ? ((collision ? '【撞车】' : '') + str(publicHead.publicTitle || stripMergedSuffix(publicHead.title)) + (knownRows.length > 1 ? '（并 ' + knownRows.length + ' 件）' : ''))
+        ? (headPub
+          ? ((collision ? '【撞车】' : '') + headPub + (knownRows.length > 1 ? '（并 ' + knownRows.length + ' 件）' : ''))
+          : '前期留案')
         : '';
       var note = group.map(function(x) { return x.title + (x.note ? '：' + x.note : ''); }).join('\n');
       return {
@@ -300,6 +398,7 @@
         from: collision ? '撞车' : head.from,
         known: known,
         hasHiddenSource: hasHiddenSource,
+        originIds: allOrigins,
         publicBasis: basisRow ? clone(basisRow.publicBasis) : null,
         publicBases: publicBases,
         priority: priority,
@@ -334,8 +433,13 @@
 
     merged.forEach(function(m, idx) {
       var id = 'm' + (idx + 1);
+      var originId = makeMatterOriginId(game, id, m.keys);
+      var originIds = arr(m.originIds).slice();
+      if (originIds.indexOf(originId) < 0) originIds.push(originId);
       dossiers[id] = {
         id: id,
+        originId: originId,
+        originIds: originIds.slice(),
         title: m.title,
         publicTitle: m.publicTitle,
         from: m.from,
@@ -351,6 +455,8 @@
       };
       items.push({
         id: id,
+        originId: originId,
+        originIds: originIds,
         title: m.title,
         publicTitle: m.publicTitle,
         kind: m.kind,
@@ -367,8 +473,11 @@
 
     if (opts.includeFacets !== false) {
       FACETS.forEach(function(f) {
+        var fOrigin = makeMatterOriginId(game, f.id, [f.key]);
         dossiers[f.id] = {
           id: f.id,
+          originId: fOrigin,
+          originIds: [fOrigin],
           title: f.title,
           from: '面',
           kind: 'facet',
@@ -379,6 +488,8 @@
         };
         items.push({
           id: f.id,
+          originId: fOrigin,
+          originIds: [fOrigin],
           title: f.title,
           kind: 'facet',
           from: '面',
@@ -401,8 +512,10 @@
       var dos = dossiers && dossiers[it.id];
       return {
         id: it.id,
+        originId: str(it.originId || (dos && dos.originId)),
+        originIds: arr(it.originIds || (dos && dos.originIds)).map(str).filter(Boolean),
         title: it.title,
-        publicTitle: it.known ? (str(it.publicTitle || (dos && dos.publicTitle)) || stripMergedSuffix(it.title)) : '',
+        publicTitle: it.known ? (str(it.publicTitle || (dos && dos.publicTitle)) || '前期留案') : '',
         known: !!it.known,
         hasHiddenSource: !it.known || !!it.hasHiddenSource,
         reason: str(it.reason),

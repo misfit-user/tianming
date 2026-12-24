@@ -262,10 +262,14 @@
   });
 
   // ─── 登记新量（registerMeasure）与显式公开/收回（setMeasureVisibility）（非旧 SC1 输出字段：census: false） ───
-  // 公开凭据必须绑定「具体稳定编号 + 当前正在办理的具体案号（matter.id）」，绝不因世界里存在任意无关公告/无关排期即放行。
+  // 公开凭据必须绑定「具体稳定编号 + 跨回合稳定案源身份（originId/originIds）或本轮本案正式回执」，
+  // 绝不因跨回合案号 m1 复用或世界里存在无关公告/无关排期即串案放行。
   function resolveMeasurePublicBasis(game, matter, rawPublicRef, book) {
     if (!matter || matter.known !== true || !str(matter.id)) return null;
     var mId = str(matter.id);
+    var mOrigin = str(matter.originId);
+    var matterOrigins = Array.isArray(matter.originIds) ? matter.originIds.map(str).filter(Boolean) : [];
+    if (mOrigin && matterOrigins.indexOf(mOrigin) < 0) matterOrigins.push(mOrigin);
     var ref = str(rawPublicRef);
     var turn = Number(game && game.turn) || 1;
     var matterRows = book && typeof book.of === 'function' ? (book.of(mId) || []) : [];
@@ -274,9 +278,13 @@
     if (!publicBases.length && matter.publicBasis && typeof matter.publicBasis === 'object') {
       publicBases = [matter.publicBasis];
     }
+    var stampBasis = function(b) {
+      if (mOrigin) b.originId = mOrigin;
+      return b;
+    };
 
     if (ref) {
-      // 1) 公开排期：须存在真实 visibility==='public' 排期且与本案（matter.id / publicKeys / 本案落账）直接绑定
+      // 1) 公开排期：须存在真实 visibility==='public' 排期，且经「本轮本案正式落账 / 跨回合稳定案源身份 matterOrigin / 本案 publicKeys」严格绑定，禁比裸案号 m1
       if (ref.indexOf('timeline:') === 0) {
         var tid = str(ref.slice(9));
         if (!tid || !TM.Timeline) return null;
@@ -286,21 +294,21 @@
         var hitRev = revs.find(function(e) { return e && str(e.id) === tid && e.visibility === 'public'; });
         var hit = hitPend || hitRev;
         if (!hit) return null;
+        var srcOrigin = hit.source && str(hit.source.matterOrigin);
         var boundTimeline =
-          (hit.source && str(hit.source.matterId) === mId) ||
-          str(hit.matterId) === mId ||
+          (srcOrigin && matterOrigins.indexOf(srcOrigin) >= 0) ||
           publicKeys.indexOf('timeline:' + tid) >= 0 ||
           matterRows.some(function(r) { return r && r.tool === 'timeline' && r.action === 'schedule' && r.visibility === 'public' && str(r.id) === tid; });
         if (!boundTimeline) return null;
-        return {
+        return stampBasis({
           kind: 'timeline',
           ref: 'timeline:' + tid,
           label: hitPend ? ('公开排期（第 ' + (Number(hitPend.day) || 0) + ' 日）') : '公开排期回案',
           matterId: mId
-        };
+        });
       }
 
-      // 2) 公开事件簿：禁通配裸 'evtLog'，须给出具体稳定编号（evtLog:<id/ref> 或 referee-evt:<matterId>:<rid>）且与本案实账绑定
+      // 2) 公开事件簿：禁通配裸 'evtLog' 与裸案号比对，须给出具体稳定编号且绑定本轮本案正式回执或跨回合稳定案源身份
       if (ref.indexOf('evtLog:') === 0 || ref.indexOf('referee-evt:') === 0) {
         var eid = ref.indexOf('evtLog:') === 0 ? str(ref.slice(7)) : ref;
         if (!eid) return null;
@@ -313,15 +321,15 @@
         });
         if (!hitEvt) return null;
         var boundEvt =
-          str(hitEvt.matterId) === mId ||
-          str(hitEvt.matter) === mId ||
-          str(hitEvt.ref).indexOf('referee-evt:' + mId + ':') === 0 ||
           matterRows.some(function(r) {
             return r && r.tool === 'message' && r.layer === 'world' && Array.isArray(r.delivered) && r.delivered.indexOf('evtLog') >= 0 &&
               (str(r.evtRef) === eid || str(r.receipt) === eid);
+          }) ||
+          matterOrigins.some(function(orig) {
+            return str(hitEvt.matterOrigin) === orig || str(hitEvt.ref).indexOf('referee-evt:' + orig + ':') === 0;
           });
         if (!boundEvt) return null;
-        return { kind: 'evtLog', ref: 'evtLog:' + eid, label: '朝野公开布告', matterId: mId };
+        return stampBasis({ kind: 'evtLog', ref: 'evtLog:' + eid, label: '朝野公开布告', matterId: mId });
       }
 
       // 3) 本案公开实账回执号（receipt:<rid> 或直接 <rid>）
@@ -343,14 +351,14 @@
           pubRec = true;
         }
         if (!pubRec) return null;
-        return { kind: 'receipt', ref: 'receipt:' + recId, label: '公开实账回执（' + recId + '）', matterId: mId };
+        return stampBasis({ kind: 'receipt', ref: 'receipt:' + recId, label: '公开实账回执（' + recId + '）', matterId: mId });
       }
 
       // 4) 本案玩家令旨键（order:... / edict:...）：须严格落在本案 publicKeys 且命中本案 publicBases
       if (ref.indexOf('order:') === 0 || ref.indexOf('edict:') === 0) {
         var hitOrderBase = publicBases.find(function(b) { return b && b.kind === 'order' && str(b.ref) === ref; });
         if (hitOrderBase && publicKeys.indexOf(ref) >= 0) {
-          return { kind: 'order', ref: ref, label: str(hitOrderBase.label) || '玩家令旨', matterId: mId };
+          return stampBasis({ kind: 'order', ref: ref, label: str(hitOrderBase.label) || '玩家令旨', matterId: mId });
         }
         return null;
       }
@@ -361,12 +369,12 @@
     // 未显式指定 publicRef：仅纯粹公开案源（无混入隐案、非必审面、非增补）自带公开凭据时允许继承
     if (matter.hasHiddenSource === true || matter.kind === 'facet' || matter.kind === 'added') return null;
     if (matter.publicBasis && typeof matter.publicBasis === 'object') {
-      return {
+      return stampBasis({
         kind: str(matter.publicBasis.kind),
         ref: str(matter.publicBasis.ref),
         label: str(matter.publicBasis.label),
         matterId: mId
-      };
+      });
     }
     return null;
   }

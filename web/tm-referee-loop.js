@@ -254,8 +254,8 @@
       items.forEach(function(i) {
         if (i.status === 'active') {
           if (i.known) {
-            var pubTitle = str(i.publicTitle) || str(i.title).replace(/（并\s*\d+\s*件）\s*$/, '').trim();
-            doing.push(pubTitle || str(i.title));
+            var pubTitle = str(i.publicTitle) || '前期留案';
+            doing.push(pubTitle);
           } else {
             others = true;
           }

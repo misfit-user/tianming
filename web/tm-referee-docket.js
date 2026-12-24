@@ -45,8 +45,13 @@
       var id = str(raw.id).trim();
       if (!id) { var n = list.length + 1; while (byId['m' + n]) n++; id = 'm' + n; }
       if (byId[id]) throw new Error('案单的件编号重复：' + id);
+      var rawOriginId = !added ? str(raw.originId).trim() : '';
+      var rawOriginIds = !added && Array.isArray(raw.originIds) ? raw.originIds.map(function(x) { return str(x).trim(); }).filter(Boolean) : [];
+      if (rawOriginId && rawOriginIds.indexOf(rawOriginId) < 0) rawOriginIds.push(rawOriginId);
       var item = {
         id: id, title: title, kind: added ? 'added' : str(raw.kind || 'matter'),
+        originId: rawOriginId,
+        originIds: rawOriginIds,
         publicTitle: !added && raw.known ? str(raw.publicTitle || title).trim() : '',
         optional: added ? true : !!raw.optional,   // 增补的不必这次办完（3.5），收工时没结的替它留案
         keys: Array.isArray(raw.keys) ? raw.keys.map(str) : [],

@@ -195,7 +195,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   const selfBadges = h('div.hm-badges');
   const ring = h('nav.hm-ring');
   const selfBox = h('section.hm-me',
-    h('button.hm-xiang', { type: 'button', title: '本人', onclick: () => (renwu.current === per.name ? renwu.hide() : renwu.show(per.name, { id: per.id })), dataset: { person: '' } }, selfFace, selfSeal),
+    h('button.hm-xiang', { type: 'button', title: '本人', onclick: () => (renwu.isShowing({ id: per.id, name: per.name }) ? renwu.hide() : renwu.show(per.name, { id: per.id })), dataset: { person: '' } }, selfFace, selfSeal),
     h('div.hm-side', h('div.hm-plate', h('div.hm-namerow', selfName, selfBadges), selfTitle, selfUp, selfEnergy), ring));
   const alerts = h('nav.hm-alerts');
   const corner = h('div.hm-corner', { role: 'group', 'aria-label': '时钟与工具' });

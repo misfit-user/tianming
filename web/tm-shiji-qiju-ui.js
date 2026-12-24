@@ -95,31 +95,140 @@ function _sjlRefereeCloseoutHtml(closeout){
   }
   return h + '</div>';
 }
+function _sjlDecodeAttrEntities(v){
+  return String(v || '').replace(/&#x([0-9a-f]+);?|&#(\d+);?/gi, function(_m, hx, dc){
+    var cp = hx ? parseInt(hx, 16) : parseInt(dc, 10);
+    return cp >= 32 && cp <= 126 ? String.fromCharCode(cp) : '';
+  });
+}
+function _sjlScanHtmlTag(s, start){
+  var len = s.length;
+  if (s.charCodeAt(start) !== 60) return null;
+  var p = start + 1;
+  var isClose = false;
+  if (p < len && s.charCodeAt(p) === 47) { isClose = true; p++; }
+  var nameStart = p;
+  while (p < len && /[A-Za-z0-9:-]/.test(s.charAt(p))) p++;
+  if (p === nameStart) return null;
+  var tag = s.slice(nameStart, p).toLowerCase();
+  var classes = [];
+  while (p < len) {
+    while (p < len && /[\t\n\f\r ]/.test(s.charAt(p))) p++;
+    if (p >= len) break;
+    var ch = s.charAt(p);
+    if (ch === '>') { p++; break; }
+    if (ch === '/') { p++; if (p < len && s.charAt(p) === '>') { p++; break; } continue; }
+    var aStart = p;
+    while (p < len && !/[\t\n\f\r =/>]/.test(s.charAt(p))) p++;
+    var attr = s.slice(aStart, p).toLowerCase();
+    while (p < len && /[\t\n\f\r ]/.test(s.charAt(p))) p++;
+    if (p < len && s.charAt(p) === '=') {
+      p++;
+      while (p < len && /[\t\n\f\r ]/.test(s.charAt(p))) p++;
+      var val = '';
+      if (p < len && (s.charAt(p) === '"' || s.charAt(p) === "'")) {
+        var q = s.charAt(p++);
+        var vStart = p;
+        while (p < len && s.charAt(p) !== q) p++;
+        val = s.slice(vStart, p);
+        if (p < len && s.charAt(p) === q) p++;
+      } else {
+        var uStart = p;
+        while (p < len && !/[\t\n\f\r >]/.test(s.charAt(p))) p++;
+        val = s.slice(uStart, p);
+        if (val.slice(-1) === '/' && p < len && s.charAt(p) === '>') val = val.slice(0, -1);
+      }
+      if (!isClose && attr === 'class' && val) {
+        _sjlDecodeAttrEntities(val).split(/[\t\n\f\r ]+/).forEach(function(tok){
+          if (tok) classes.push(tok.toLowerCase());
+        });
+      }
+    }
+  }
+  return { tag: tag, isClose: isClose, classes: classes, start: start, end: p };
+}
+function _sjlSkipRawElement(s, tag, afterOpen){
+  var closeRe = new RegExp('<\\/' + tag + '[\\t\\n\\f\\r >]', 'i');
+  var rest = s.slice(afterOpen);
+  var m = closeRe.exec(rest);
+  if (!m) return s.length;
+  var closeGt = s.indexOf('>', afterOpen + m.index);
+  return closeGt >= 0 ? closeGt + 1 : s.length;
+}
 function _sjlStripRefereeBoxHtml(rawHtml){
   var s = String(rawHtml || '');
-  if (!s || !/tr-referee-box/i.test(s)) return s;
+  if (!s) return s;
   var out = '';
-  var pos = 0;
-  var openRe = /<div\b[^>]*class=["'][^"']*\btr-referee-box\b[^"']*["'][^>]*>/ig;
-  var m;
-  while ((m = openRe.exec(s)) !== null) {
-    if (m.index < pos) continue;
-    out += s.slice(pos, m.index);
-    var depth = 1;
-    var scan = openRe.lastIndex;
-    var tagRe = /<\/?div\b[^>]*>/ig;
-    tagRe.lastIndex = scan;
-    var tm;
-    while (depth > 0 && (tm = tagRe.exec(s)) !== null) {
-      if (/^<\/div/i.test(tm[0])) depth--;
-      else depth++;
-      scan = tagRe.lastIndex;
+  var keepFrom = 0;
+  var i = 0;
+  var len = s.length;
+  var changed = false;
+  while (i < len) {
+    var lt = s.indexOf('<', i);
+    if (lt < 0) break;
+    if (s.slice(lt, lt + 4) === '<!--') {
+      var cEnd = s.indexOf('-->', lt + 4);
+      i = cEnd >= 0 ? cEnd + 3 : len;
+      continue;
     }
-    pos = scan;
-    openRe.lastIndex = pos;
+    var t = _sjlScanHtmlTag(s, lt);
+    if (!t) { i = lt + 1; continue; }
+    if (!t.isClose && (t.tag === 'script' || t.tag === 'style')) {
+      i = _sjlSkipRawElement(s, t.tag, t.end);
+      continue;
+    }
+    if (!t.isClose && t.classes.indexOf('tr-referee-box') >= 0) {
+      changed = true;
+      out += s.slice(keepFrom, t.start);
+      var boxTag = t.tag;
+      var depth = 1;
+      var scan = t.end;
+      while (depth > 0 && scan < len) {
+        var nlt = s.indexOf('<', scan);
+        if (nlt < 0) { scan = len; break; }
+        if (s.slice(nlt, nlt + 4) === '<!--') {
+          var ncEnd = s.indexOf('-->', nlt + 4);
+          scan = ncEnd >= 0 ? ncEnd + 3 : len;
+          continue;
+        }
+        var nt = _sjlScanHtmlTag(s, nlt);
+        if (!nt) { scan = nlt + 1; continue; }
+        if (!nt.isClose && (nt.tag === 'script' || nt.tag === 'style')) {
+          scan = _sjlSkipRawElement(s, nt.tag, nt.end);
+          continue;
+        }
+        if (nt.tag === boxTag) depth += nt.isClose ? -1 : 1;
+        scan = nt.end;
+      }
+      keepFrom = scan;
+      i = scan;
+      continue;
+    }
+    i = t.end;
   }
-  out += s.slice(pos);
+  if (!changed) return s;
+  out += s.slice(keepFrom);
   return out;
+}
+function _sjlInsertAfterSheetOpen(html, boxHtml){
+  var s = String(html || '');
+  var i = 0, len = s.length;
+  while (i < len) {
+    var lt = s.indexOf('<', i);
+    if (lt < 0) break;
+    if (s.slice(lt, lt + 4) === '<!--') {
+      var cEnd = s.indexOf('-->', lt + 4);
+      i = cEnd >= 0 ? cEnd + 3 : len;
+      continue;
+    }
+    var t = _sjlScanHtmlTag(s, lt);
+    if (!t) { i = lt + 1; continue; }
+    if (!t.isClose && t.classes.indexOf('tr-referee-sheet') >= 0) {
+      return s.slice(0, t.end) + boxHtml + s.slice(t.end);
+    }
+    i = t.end;
+  }
+  return boxHtml + s;
 }
 function _sjlRecordHtml(sj){
   if (!sj) return '';
@@ -128,14 +237,12 @@ function _sjlRecordHtml(sj){
     return _tmBuildFormalRefereeShijiHtml(sj.shizhengji, sj.turnSummary, sj.szjTitle, pubRc);
   }
   if (sj.html) {
-    if (sj.generatedBy === 'endturn.referee-receipts') return _sjlStripRefereeBoxHtml(sj.html);
-    if (pubRc || /tr-referee-box/i.test(sj.html)) {
-      var stripped = _sjlStripRefereeBoxHtml(sj.html);
+    var stripped = _sjlStripRefereeBoxHtml(sj.html);
+    if (sj.generatedBy === 'endturn.referee-receipts') return stripped;
+    if (pubRc || stripped !== sj.html) {
       var boxHtml = _sjlRefereeCloseoutHtml(pubRc);
       if (!boxHtml) return stripped;
-      var sheetRe = /<div\b[^>]*class=["'][^"']*\btr-referee-sheet\b[^"']*["'][^>]*>/i;
-      if (sheetRe.test(stripped)) return stripped.replace(sheetRe, function(m){ return m + boxHtml; });
-      return boxHtml + stripped;
+      return _sjlInsertAfterSheetOpen(stripped, boxHtml);
     }
     return sj.html;
   }

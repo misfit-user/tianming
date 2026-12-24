@@ -68,12 +68,15 @@
     var ref = str(raw.ref);
     var label = str(raw.label);
     var matterId = str(raw.matterId);
+    var originId = str(raw.originId);
     if (PUBLIC_BASIS_KINDS.indexOf(kind) < 0) return null;
-    if (!ref || ref.length > 80 || /[\r\n\u0000-\u001f]/.test(ref)) return null;
+    if (!ref || ref.length > 120 || /[\r\n\u0000-\u001f]/.test(ref)) return null;
     if (!label || label.length > 80 || /[\r\n<>〔〕\u0000-\u001f]/.test(label)) return null;
     if (matterId.length > 60 || /[\r\n\u0000-\u001f]/.test(matterId)) return null;
+    if (originId.length > 80 || /[\r\n\u0000-\u001f]/.test(originId)) return null;
     var out = { kind: kind, ref: ref, label: label };
     if (matterId) out.matterId = matterId;
+    if (originId) out.originId = originId;
     return out;
   }
 

@@ -1158,7 +1158,7 @@
     var deferredVisible = deferred.filter(function(row) {
       return row && row.known === true && str(row.publicTitle || row.title);
     }).map(function(row) {
-      var pubT = str(row.publicTitle) || str(row.title).replace(/（并\s*\d+\s*件）\s*$/, '').trim();
+      var pubT = str(row.publicTitle) || '前期留案';
       return {
         title: pubT.slice(0, 80),
         reason: resolvePublicDeferReason(row, game, hist.visibleReceipts)

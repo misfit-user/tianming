@@ -99,6 +99,7 @@
   function runMessage(input, kit, how) {
     var s = Object.assign({}, how.look.spec, {
       matter: how.matter.id,
+      matterOrigin: str(how.matter.originId),
       receipt: str(how.ctx && how.ctx.receiptId)
     });
     var r = kit.publishMessage(s);

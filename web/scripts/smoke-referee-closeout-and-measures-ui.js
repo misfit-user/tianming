@@ -2080,7 +2080,7 @@ function copyTree(srcDir, dstDir) {
       const carry = asm2.docket.items().find((x) => x.kind === 'carry');
       assert.ok(carry, '旧档留案应被续办装配');
       assert.equal(carry.hasHiddenSource, true, '缺 hasHiddenSource 的旧格式留案必须保守标为 true');
-      assert.equal(carry.publicTitle, '续办留案：公开甲案', '缺 publicTitle 的旧格式留案必须剥离「（并 2 件）」');
+      assert.equal(carry.publicTitle, '前期留案', '缺 publicTitle 且无公开源可核实的旧格式留案必须回退中性「前期留案」');
 
       const carryProg = [];
       let cRound = 0;
@@ -2226,6 +2226,435 @@ function copyTree(srcDir, dstDir) {
       assert.match(narrowTxt, /0\.3点/, 'IEEE-754 尾噪 0.30000000000000004 应干净显示为 0.3');
       assert.doesNotMatch(narrowTxt, /0\.300000000/);
       jvNarrow.close('test');
+    });
+
+    // =========================================================================
+    // 14. 对抗回归（三轮阻断1）：跨回合案号 m1 复用绝不串案放行旧排期凭据；同案跨期承接与明确公布既有隐量仍正常
+    // =========================================================================
+    await test('14. 对抗回归：跨回合案号复用不串案放行旧排期凭据，保留明确公布既有隐量与同案跨期承接能力', async () => {
+      const c = setupClassic();
+      c.GM.turn = 3;
+      c.GM.simDay = 60;
+      c.GM.memorials = [];
+      c.GM.currentIssues = [];
+      c.GM._edictTracker = [];
+
+      // 第 3 回合第 60 日：经正式 Casebook → createRun → timeline.schedule 在河堤案 m1 下登记第 80 日公开验收排期，并登记一条隐秘量
+      const asmT3 = c.TM.Referee.Casebook.assemble(c.GM, c.P, {
+        edicts: { river: '督修北岸河堤并验收石工' }
+      });
+      const dikeItem = asmT3.docket.items().find((x) => /河堤/.test(x.title));
+      assert.ok(dikeItem && dikeItem.id === 'm1', '第 3 回合河堤案应分得 m1');
+      assert.ok(dikeItem.originId && /^morg:t3d60/.test(dikeItem.originId), '河堤案须具备跨回合稳定案源身份 originId');
+
+      let t3Round = 0;
+      const runT3 = asmT3.createRun({
+        call: async () => {
+          t3Round++;
+          if (t3Round === 1) {
+            return {
+              ok: true, stop: 'tool_use', usage: { input: 30, output: 30 },
+              assistant: {
+                role: 'assistant', text: '',
+                toolCalls: [
+                  {
+                    id: 'd1', name: 'timeline',
+                    input: { action: 'schedule', id: 'tl-river-dike-80', day: 80, kind: 'deadline', visibility: 'public', title: '河堤石工验收', matter: 'm1' }
+                  },
+                  {
+                    id: 'd2', name: 'registerMeasure',
+                    input: {
+                      name: '隐秘备忘数', unit: '点', min: 0, max: 100, value: 18,
+                      description: '第3回合登记的内部隐秘备忘', reason: '内部观察',
+                      visibility: 'hidden', matter: 'm1'
+                    }
+                  }
+                ]
+              }
+            };
+          }
+          return { ok: true, stop: 'end_turn', usage: { input: 10, output: 10 }, assistant: { role: 'assistant', text: '收工', toolCalls: [] } };
+        },
+        limits: { calls: 1 }
+      });
+      await runT3.go();
+      const tlDike = c.TM.Timeline.listPending(c.GM, { visibility: 'public' }).find((e) => e.id === 'tl-river-dike-80');
+      assert.ok(tlDike && tlDike.source && tlDike.source.matterId === 'm1' && tlDike.source.matterOrigin === dikeItem.originId, '排期须落盘跨回合稳定 matterOrigin');
+      assert.equal(c.GM.vars['裁判量·隐秘备忘数'].visibility, 'hidden');
+
+      // 经正式 SimTime.prepare → commit → Timeline.advanceToDay 进入第 4 回合第 67 日
+      c.P.time.daysPerTurn = 7;
+      c.GM._tmTime = { version: 1, currentDay: 60, turn: 3, legacy: { throughTurn: 3, daysPerTurn: 30, source: 'test', historyQuality: 'opening' }, segments: [{ startTurn: 3, startDay: 60, daysPerTurn: 7 }], receipts: {} };
+      const simWin = c.TM.SimTime.prepare(c.GM);
+      assert.equal(simWin.fromDay, 60);
+      assert.equal(simWin.toDay, 67);
+      c.GM.turn = 4;
+      c.TM.SimTime.commit(c.GM, simWin);
+      c.TM.Timeline.advanceToDay(c.GM, 67);
+      assert.equal(c.TM.SimTime.now(c.GM), 67);
+
+      // 第 4 回合重新装配与河堤完全无关的太学案（同样分得 m1，公开键仅 order:school）
+      const asmT4 = c.TM.Referee.Casebook.assemble(c.GM, c.P, {
+        edicts: { school: '整顿太学学籍并核定膏火' }
+      });
+      const schoolItem = asmT4.docket.items().find((x) => /太学/.test(x.title));
+      assert.ok(schoolItem && schoolItem.id === 'm1', '第 4 回合太学案同样分得 m1');
+      assert.notEqual(schoolItem.originId, dikeItem.originId, '跨回合新案 originId 绝不可与旧回合 m1 碰撞');
+
+      let t4Round = 0;
+      const t4Results = [];
+      const runT4 = asmT4.createRun({
+        call: async (conv) => {
+          for (const m of (conv.messages || [])) {
+            if (Array.isArray(m.results)) {
+              for (const r of m.results) if (!t4Results.some((x) => x.id === r.id)) t4Results.push(r);
+            }
+          }
+          t4Round++;
+          if (t4Round === 1) {
+            return {
+              ok: true, stop: 'tool_use', usage: { input: 30, output: 30 },
+              assistant: {
+                role: 'assistant', text: '',
+                toolCalls: [
+                  // 尝试借第 3 回合河堤排期作凭据，在太学案 m1 登记公开记量 → 必须降级 hidden
+                  {
+                    id: 's1', name: 'registerMeasure',
+                    input: {
+                      name: '学籍额度', unit: '人', min: 0, max: 1000, value: 300,
+                      description: '内部太学名额', reason: '试图串案借河堤排期公开',
+                      visibility: 'public', publicDescription: '伪借河堤排期的学籍额度',
+                      publicRef: 'timeline:tl-river-dike-80', matter: 'm1'
+                    }
+                  },
+                  // 同时查看既有隐量，供次轮测试 setMeasureVisibility
+                  { id: 's2', name: 'inspect_path', input: { path: 'vars.裁判量·隐秘备忘数.value' } }
+                ]
+              }
+            };
+          }
+          if (t4Round === 2) {
+            return {
+              ok: true, stop: 'tool_use', usage: { input: 30, output: 30 },
+              assistant: {
+                role: 'assistant', text: '',
+                toolCalls: [
+                  // setMeasureVisibility 借旧回合河堤排期在太学案 m1 公开既有隐量 → 必须拒绝
+                  {
+                    id: 's3', name: 'setMeasureVisibility',
+                    input: {
+                      name: '隐秘备忘数', visibility: 'public',
+                      publicDescription: '伪借河堤排期公开既有隐量',
+                      publicRef: 'timeline:tl-river-dike-80',
+                      reason: '测试跨回合串案拦截', matter: 'm1'
+                    }
+                  },
+                  // 正例 1：改用本案真实公开令旨 order:school 公开既有隐量 → 必须成功（保留裁判主动公布既有隐量能力）
+                  {
+                    id: 's4', name: 'setMeasureVisibility',
+                    input: {
+                      name: '隐秘备忘数', visibility: 'public',
+                      publicDescription: '太学清查正式公布的备忘数',
+                      publicRef: 'order:school',
+                      reason: '经太学案正式布告公开', matter: 'm1'
+                    }
+                  }
+                ]
+              }
+            };
+          }
+          return { ok: true, stop: 'end_turn', usage: { input: 10, output: 10 }, assistant: { role: 'assistant', text: '收工', toolCalls: [] } };
+        },
+        limits: { calls: 2 }
+      });
+      await runT4.go();
+
+      assert.equal(c.GM.vars['裁判量·学籍额度'].visibility, 'hidden', '跨回合复用 m1 绝不可借上回合河堤排期把学籍额度放行公开');
+      assert.equal(c.GM.vars['裁判量·学籍额度'].publicBasis, null);
+      assert.equal(c.GM.vars['裁判量·隐秘备忘数'].visibility, 'public', '凭本案真实 order:school 仍可正式公布既有隐量');
+      assert.equal(c.GM.vars['裁判量·隐秘备忘数'].publicBasis.ref, 'order:school');
+      assert.equal(c.GM.vars['裁判量·隐秘备忘数'].publicBasis.originId, schoolItem.originId);
+      // 核对旧 UI 不展示「学籍额度」，只展示合法公开的「隐秘备忘数」
+      c.openAllVarsModal();
+      const oldVarsHtml = c._testIO.byId['all-vars-body'].innerHTML;
+      assert.doesNotMatch(oldVarsHtml, /学籍额度|伪借河堤排期/, '旧 UI 绝不可展示串案学籍额度');
+      assert.match(oldVarsHtml, /隐秘备忘数/);
+
+      // 正例 2：若第 3 回合河堤案本身留案承接到第 4 回合（哪怕新案号变成 m2），仍因继承 originIds 可引用自己的河堤排期
+      c.GM._refereeDeferred = [{
+        id: 'm1', originId: dikeItem.originId, originIds: [dikeItem.originId],
+        title: dikeItem.title, publicTitle: dikeItem.publicTitle,
+        known: true, hasHiddenSource: true, reason: '河堤待验收', keys: ['order:river']
+      }];
+      const asmT4Carry = c.TM.Referee.Casebook.assemble(c.GM, c.P, {
+        edicts: { school: '整顿太学学籍并核定膏火' }
+      });
+      const carriedDike = asmT4Carry.docket.items().find((x) => x.kind === 'carry');
+      assert.ok(carriedDike && carriedDike.id !== 'm1', '承接的河堤留案在第 4 回合应顺延为新案号（如 m2）');
+      let tcRound = 0;
+      const runCarry = asmT4Carry.createRun({
+        call: async () => {
+          tcRound++;
+          if (tcRound === 1) {
+            return {
+              ok: true, stop: 'tool_use', usage: { input: 20, output: 20 },
+              assistant: {
+                role: 'assistant', text: '',
+                toolCalls: [{
+                  id: 'cd1', name: 'registerMeasure',
+                  input: {
+                    name: '河堤验收成数', unit: '点', min: 0, max: 100, value: 40,
+                    description: '河堤承接续办进度', reason: '承接河堤排期',
+                    visibility: 'public', publicDescription: '北岸河堤公开验收进度',
+                    publicRef: 'timeline:tl-river-dike-80', matter: carriedDike.id
+                  }
+                }]
+              }
+            };
+          }
+          return { ok: true, stop: 'end_turn', usage: { input: 10, output: 10 }, assistant: { role: 'assistant', text: '停', toolCalls: [] } };
+        },
+        limits: { calls: 1 }
+      });
+      await runCarry.go();
+      assert.equal(c.GM.vars['裁判量·河堤验收成数'].visibility, 'public', '同案跨期承接（继承 originIds）仍可凭本案旧排期公开');
+    });
+
+    // =========================================================================
+    // 15. 对抗回归（三轮阻断2）：真实 main 风格旧档混合留案（隐案作头题名且缺 publicTitle）绝不泄出暗案题名
+    // =========================================================================
+    await test('15. 对抗回归：旧档缺 publicTitle 混合留案绝不泄出隐案头题名，无公开源回退「前期留案」、有公开源安全重建', async () => {
+      const c = setupClassic();
+      // 在世界中准备一条真实公开排期与一条真实隐藏排期，验证可核实重建与隐排期拦截
+      assert.equal(c.TM.Timeline.schedule(c.GM, {
+        id: 'pub-legacy-canal', title: '公开·河渠岁修', kind: 'deadline', day: c.GM.simDay + 8, visibility: 'public'
+      }).ok, true);
+      assert.equal(c.TM.Timeline.schedule(c.GM, {
+        id: 'hid-legacy-plot', title: '密谋·截杀粮使', kind: 'deadline', day: c.GM.simDay + 9, visibility: 'hidden'
+      }).ok, true);
+
+      // 模拟 main 原版 Casebook/Docket 留下的混合留案：先隐藏「暗线·私下移营」、后公开「公开·边路验粮」，
+      // 仅保存 known:true 和内部 title='暗线·私下移营（并 2 件）'，无 publicTitle、无 hasHiddenSource
+      c.GM._refereeDeferred = [
+        {
+          id: 'm1', title: '暗线·私下移营（并 2 件）', known: true,
+          reason: '旧版内部秘因：私调营兵未毕', keys: ['place:supply-road'],
+          materials: ['【暗线】私下移营', '【公开】边路验粮']
+        },
+        {
+          id: 'm2', title: '暗线·内线接应（并 2 件）', known: true,
+          reason: '旧版内部缘由', keys: ['place:canal-x', 'timeline:pub-legacy-canal'],
+          materials: ['【暗线】内线接应']
+        },
+        {
+          id: 'm3', title: '暗线·密谋毒粮（并 2 件）', known: true,
+          reason: '旧版内部缘由', keys: ['timeline:hid-legacy-plot'],
+          materials: ['【暗线】密谋毒粮']
+        }
+      ];
+
+      // 经真实 _buildSaveState → JSON 往返 → _restoreSavedFields
+      const snap = JSON.parse(JSON.stringify(c._buildSaveState({ detach: true })));
+      c.GM = snap.GM;
+      c.P = snap.P;
+      c._restoreSavedFields();
+
+      const progEvents = [];
+      let openedInternal = '';
+      let round = 0;
+      const ctx = { input: {}, results: {}, meta: { aiMode: 'referee' } };
+      await c.TM.Referee.Harness.run(ctx, {
+        onEvent(ev) { if (ev.type === 'progress') progEvents.push(ev.data); },
+        call: async (conv) => {
+          if (/独立史官/.test(String(conv.system || ''))) throw new Error('force-deterministic-historian');
+          round++;
+          const txt = (conv.messages || []).map((m) => (m.text || '') + '\n' + (Array.isArray(m.results) ? m.results.map((r) => r.content || '').join('\n') : '')).join('\n');
+          if (round === 1) {
+            const mA = txt.match(/- (m\d+)「[^」]*暗线·私下移营[^」]*」/);
+            const mB = txt.match(/- (m\d+)「[^」]*暗线·内线接应[^」]*」/);
+            const mC = txt.match(/- (m\d+)「[^」]*暗线·密谋毒粮[^」]*」/);
+            assert.ok(mA && mB && mC, '裁判内部案单仍应完整保留三条留案供续办');
+            return {
+              ok: true, stop: 'tool_use', usage: { input: 30, output: 30 },
+              assistant: {
+                role: 'assistant', text: '',
+                toolCalls: [
+                  { id: 'lg1', name: 'openMatter', input: { matter: mA[1] } },
+                  { id: 'lg2', name: 'openMatter', input: { matter: mB[1] } },
+                  { id: 'lg3', name: 'openMatter', input: { matter: mC[1] } }
+                ]
+              }
+            };
+          }
+          openedInternal = txt;
+          return { ok: true, stop: 'end_turn', usage: { input: 10, output: 10 }, assistant: { role: 'assistant', text: '停', toolCalls: [] } };
+        },
+        limits: { calls: 2 },
+        onPause: async () => ({ action: 'wrap-up' })
+      });
+
+      // 裁判内部调卷完整看到原题名与内部缘由，不影响续办
+      assert.match(openedInternal, /暗线·私下移营/, '裁判内部调卷须保留原内部题名');
+      assert.match(openedInternal, /私调营兵未毕/, '裁判内部调卷须保留原内部缘由');
+      assert.ok(c.GM._refereeDeferred.some((d) => /暗线·私下移营/.test(d.title)), '持久化内部留案须完整保留给下期裁判');
+
+      // 玩家侧进度与公开结案均零泄暗案题名与隐排期标题
+      const progJson = JSON.stringify(progEvents);
+      assert.doesNotMatch(progJson, /私下移营|内线接应|密谋毒粮|截杀粮使|并 2 件/, 'progress() 绝不可泄露旧档暗案头题名');
+      assert.ok(progEvents.some((p) => Array.isArray(p.doing) && p.doing.includes('前期留案')), '无法核实公开源的旧档留案进度应显示中性「前期留案」');
+      assert.ok(progEvents.some((p) => Array.isArray(p.doing) && p.doing.includes('续办留案：公开·河渠岁修')), '可核实公开排期的旧档留案应安全重建公开题名');
+
+      const pubJson = JSON.stringify(ctx.results.refereeCloseout);
+      assert.doesNotMatch(pubJson, /私下移营|内线接应|密谋毒粮|截杀粮使|私调营兵未毕|并 2 件/, '公开结案绝不可泄露旧档暗案头题名或内部缘由');
+      const titles = ctx.results.refereeCloseout.deferredVisible.map((d) => d.title);
+      assert.ok(titles.includes('前期留案'), '无法核实的旧档留案公开结案应仅显示中性「前期留案」');
+      assert.ok(titles.includes('续办留案：公开·河渠岁修'), '有真实公开排期可核实的旧档留案应显示重建后的公开题名');
+    });
+
+    // =========================================================================
+    // 16. 对抗回归（三轮缺口3）：旧史缓存结构化 HTML 清洗（等号空格、无引号 class、大小写、属性含 > 与实体编码）
+    // =========================================================================
+    await test('16. 对抗回归：旧史缓存结构化 HTML 清洗覆盖合法属性变体、不误标 scheme 且原样保留普通旧史', async () => {
+      const c = setupClassic();
+      const plainProseWithLiteralText = '<div class="tr-section shilu"><div class="tr-shilu">普通旧史原样排版<!-- tr-referee-box 注释不误伤 -->，文内提及 tr-referee-box 字样亦保留。</div></div>';
+      const bodyOnly = '<div class="tr-section szj"><p>正常旧史正文与排版</p></div>';
+      c.GM.shijiHistory = [
+        {
+          turn: 1, time: '某朝一年正月', generatedBy: 'endturn.sc1d',
+          szjTitle: '普通旧史回', shizhengji: '普通旧史。', html: plainProseWithLiteralText
+        },
+        {
+          turn: 2, time: '某朝一年二月', generatedBy: 'endturn.sc1d',
+          szjTitle: '等号空格变体回', shizhengji: '平淡纪要。',
+          html: '<div class = "tr-referee-box"><div>内层<span>旧档密谋空格变体</span></div></div>' + bodyOnly
+        },
+        {
+          turn: 3, time: '某朝一年三月', generatedBy: 'endturn.sc1d',
+          szjTitle: '无引号属性变体回', shizhengji: '平淡纪要。',
+          html: '<div class=tr-referee-box><p>旧档密谋无引号变体</p></div>' + bodyOnly
+        },
+        {
+          turn: 4, time: '某朝一年四月', generatedBy: 'endturn.sc1d',
+          szjTitle: '复杂合法HTML变体回', shizhengji: '平淡纪要。',
+          html: '<DIV data-x="a></div>b" CLASS = \'foo tr-referee-box bar\'><div title="</div>">旧档密谋复杂变体</div></DIV>' + bodyOnly
+        },
+        {
+          turn: 5, time: '某朝一年五月', generatedBy: 'endturn.sc1d',
+          szjTitle: '字符实体编码变体回', shizhengji: '平淡纪要。',
+          html: '<div class="&#116;r-referee-box">旧档密谋实体变体</div>' + bodyOnly
+        }
+      ];
+
+      // 1) 普通旧史（含注释与正文内字面 tr-referee-box）必须逐字节原样保留
+      assert.equal(c._sjlRecordHtml(c.GM.shijiHistory[0]), plainProseWithLiteralText, '普通旧史正文与注释必须逐字节保留');
+
+      // 2) 四种合法 HTML 属性变体：历史浏览、showTurnResult 直开、_trNavTurn 翻回合、_trDetectCritical 全入口脱敏且不误标 scheme
+      for (let idx = 1; idx <= 4; idx++) {
+        const sj = c.GM.shijiHistory[idx];
+        const h1 = c._sjlRecordHtml(sj);
+        assert.doesNotMatch(h1, /旧档密谋/, `变体 #${idx} 经 _sjlRecordHtml 不得泄露`);
+        assert.match(h1, /正常旧史正文与排版/, `变体 #${idx} 经 _sjlRecordHtml 须保留正文`);
+
+        c.showTurnResult(sj.html, idx);
+        const h2 = c._testIO.byId['turn-body'].innerHTML;
+        assert.doesNotMatch(h2, /旧档密谋/, `变体 #${idx} 经 showTurnResult 不得泄露`);
+        assert.match(h2, /正常旧史正文与排版/, `变体 #${idx} 经 showTurnResult 须保留正文`);
+
+        // 即使 showTurnResult 对应 shijiHistory 缺项（sj 为 null），也必须清洗变体盒
+        c.showTurnResult(sj.html, 999);
+        assert.doesNotMatch(c._testIO.byId['turn-body'].innerHTML, /旧档密谋/, `变体 #${idx} 缺 sj 兜底入口亦不得泄露`);
+
+        const tags = c._trDetectCritical(sj);
+        assert.equal(tags.some((t) => t.cls === 'scheme'), false, `变体 #${idx} 经 _trDetectCritical 不得误标 scheme`);
+      }
+
+      // 翻回合校验（从第 5 回合一路翻到第 1 回合）
+      c.GM._trCurrentIdx = 4;
+      for (let step = 0; step < 3; step++) {
+        c._trNavTurn(-1);
+        const navH = c._testIO.byId['turn-body'].innerHTML;
+        assert.doesNotMatch(navH, /旧档密谋/, '翻回合绝不可重新露回旧档密谋');
+        assert.match(navH, /正常旧史正文与排版/);
+        assert.doesNotMatch(c._testIO.byId['tr-critical'].innerHTML, /密 谋/, '翻回合要闻栏绝不可误标密谋');
+      }
+      c._trNavTurn(-1);
+      assert.equal(c._testIO.byId['turn-body'].innerHTML, plainProseWithLiteralText, '翻回第 1 回合普通旧史须逐字节保留');
+    });
+
+    // =========================================================================
+    // 17. 对抗回归（三轮建议4）：同名 NPC 人物窗打开时，首次点击桌面自像直接切换本人而非仅关窗
+    // =========================================================================
+    await test('17. 对抗回归：同名 NPC 窗打开时，首次点击自像直接切换本人、二次点击才收起', async () => {
+      const cNs = setupClassic({ nonSovereign: true });
+      cNs.GM.chars.unshift({
+        id: 'npc-same-name', name: '沈甲', isPlayer: false, alive: true,
+        faction: '甲朝', officialTitle: '冒名杂役', title: '冒名杂役', location: '偏远州县', age: 52
+      });
+
+      const { doc } = makeEsmDom();
+      doc.createElementNS = (_ns, tag) => doc.createElement(tag);
+      sharedEsmWin.GM = structuredClone(cNs.GM);
+      sharedEsmWin.P = structuredClone(cNs.P);
+      sharedEsmWin.TM = {};
+      sharedEsmWin.TMZhi = {
+        __parts: {
+          adaptChar: (ch) => Object.assign({
+            officeTitles: [ch.officialTitle || ch.title || ''],
+            wuchang: {}, relationships: [], impressions: [], bloodRelatives: [],
+            memory: [], lifeExp: [], career: [], arcs: [], works: [], traits: [],
+            intelligence: 60, valor: 50, military: 55, administration: 65, management: 60, diplomacy: 55, charisma: 58, benevolence: 62
+          }, ch),
+          arcTypeCN: (t) => t || '纪事'
+        }
+      };
+      sharedEsmWin.localStorage = { getItem: () => '', setItem() {}, removeItem() {} };
+      sharedEsmWin.document = doc;
+      globalThis.document = doc;
+      globalThis.Node = doc.createElement('div').constructor;
+      globalThis.getComputedStyle = () => ({ getPropertyValue: () => '10', top: '0', paddingTop: '0', rowGap: '0' });
+
+      const select = await import(pathToFileURL(path.join(esmDir, 'ui/adapter/select.js')).href);
+      const bioAdp = await import(pathToFileURL(path.join(esmDir, 'ui/adapter/bio.js')).href);
+      const { createRenwu } = await import(pathToFileURL(path.join(esmDir, 'ui/screens/renwu.js')).href);
+
+      const root = doc.createElement('div');
+      doc.body.append(root);
+      const fakeGame = { select, bio: bioAdp, on() {} };
+      const per = { id: 'c-a', name: '沈甲' };
+      const rw = createRenwu({
+        root, game: fakeGame,
+        viewer: () => ({ id: per.id, name: per.name, player: true, sovereign: false, lord: '主上' }),
+        can: () => ({}),
+        onAudience() {}, onLetter() {}, onOffice() {}, onBio() {}, onFind() {}
+      });
+      // 模拟 desk.js:198 桌面自像按钮原回调
+      const clickSelfPortrait = () => (rw.isShowing({ id: per.id, name: per.name }) ? rw.hide() : rw.show(per.name, { id: per.id }));
+
+      // 1) 先打开排在前头的同名 NPC（无论是按名打开还是按 NPC ID 打开）
+      rw.show('沈甲');
+      assert.equal(rw.open, true);
+      assert.equal(rw.current, '沈甲');
+      assert.equal(rw.currentId, 'npc-same-name', '按名打开时应记录当前已解析 NPC 的稳定 ID');
+      assert.match(root.textContent, /冒名杂役/);
+
+      // 2) 首次点击桌面「本人」自像：必须保持开启并立刻切换为玩家本人，绝不可只关掉 NPC 窗
+      clickSelfPortrait();
+      assert.equal(rw.open, true, '同名 NPC 打开时首次点击自像必须保持开启并切换本人');
+      assert.equal(rw.currentId, 'c-a', '首次点击自像后当前 ID 必须切换为玩家本人');
+      assert.match(root.textContent, /边城巡抚/);
+      assert.match(root.textContent, /此即本人/);
+      assert.doesNotMatch(root.textContent, /冒名杂役/);
+
+      // 3) 第二次点击「本人」自像：当前确为本人，才应正常收起
+      clickSelfPortrait();
+      assert.equal(rw.open, false, '当前已是本人时再点自像应正常收起');
+      assert.equal(rw.current, null);
+      assert.equal(rw.currentId, null);
+
+      // 4) 第三次点击「本人」自像：再次直接打开本人
+      clickSelfPortrait();
+      assert.equal(rw.open, true);
+      assert.equal(rw.currentId, 'c-a');
     });
 
     console.log(`[smoke-referee-closeout-and-measures-ui] ${pass} pass / ${fail} fail`);

@@ -778,8 +778,13 @@
   // ─── 归哪一件 ───
   function statusName(item) { var S = Referee.Docket && Referee.Docket.STATUS; return (S && S[item.status]) || item.status; }
   function projectMatter(item) {
+    var oId = str(item.originId);
+    var oIds = Array.isArray(item.originIds) ? item.originIds.map(str).filter(Boolean) : [];
+    if (oId && oIds.indexOf(oId) < 0) oIds.push(oId);
     return {
       id: item.id,
+      originId: oId,
+      originIds: oIds,
       title: str(item.title),
       publicTitle: str(item.publicTitle),
       from: str(item.from),
@@ -1003,9 +1008,9 @@
         if (subject) ebOpts.subject = subject;
         if (evidence) ebOpts.source = evidence;
         if (layer === 'world') {
-          var mTag = str(spec.matter) || 'm';
+          var originTag = str(spec.matterOrigin) || str(spec.matter) || 'm';
           var rTag = str(spec.receipt) || ('t' + (Number(g.turn) || 1) + '_' + (Array.isArray(g.evtLog) ? g.evtLog.length + 1 : 1));
-          evtRef = 'referee-evt:' + mTag + ':' + rTag;
+          evtRef = 'referee-evt:' + originTag + ':' + rTag;
           ebOpts.ref = evtRef;
         }
         global.addEB(ebType, ebText, ebOpts);

@@ -49,6 +49,7 @@ function splitBio(text) {
 export function createRenwu({ root, game, viewer, can, onAudience, onLetter, onOffice, onBio, onFind, locate, compare, sealOf = null, onFaction = null, onRegion = null, onObserve = null, onStopObserve = null }) {
   let cur = null;               // 当前之人的名（供 .current 兼容读取）
   let curRef = null;            // 稳定导航引用（优先 { id, name }，防同名 NPC 抢占本人）
+  let curId = null;             // 当前已解析人物的稳定 ID（防自像点击与同名 NPC 混淆）
   let back = [];                // 看过的人，「‹」退回
   let tab = 'kin';
 
@@ -150,8 +151,9 @@ export function createRenwu({ root, game, viewer, can, onAudience, onLetter, onO
 
   function render() {
     const b = (() => { try { return game.bio.person(curRef || cur); } catch (_e) { return null; } })();
-    if (!b) { replaceChildren(name, h('p.rw-none', '此人不在名册')); return; }
+    if (!b) { curId = null; replaceChildren(name, h('p.rw-none', '此人不在名册')); return; }
     cur = b.name;
+    curId = b.id != null && b.id !== '' ? String(b.id) : null;
     const row = peopleRow(b.name, b.id) || {};
     const v = viewer();
     const self = isSelfViewer(b, v);
@@ -330,18 +332,33 @@ export function createRenwu({ root, game, viewer, can, onAudience, onLetter, onO
     return out.length ? out : [h('p.rw-none', '生平未详。')];
   }
 
+  function isShowing(ref) {
+    if (!el.classList.contains('on')) return false;
+    if (ref && typeof ref === 'object') {
+      const rid = ref.id != null && ref.id !== '' ? String(ref.id) : '';
+      if (rid) return curId != null && String(curId) === rid;
+      return !!ref.name && cur === ref.name;
+    }
+    const key = ref == null ? '' : String(ref);
+    if (!key) return false;
+    if (curId != null && String(curId) === key) return true;
+    return cur === key;
+  }
+
   // show(名或{id,name}, { tab, id })：tab 是 kin 家人、rel 交游、career 履历、life 生平（书目「家」「史」直翻那一页；支持稳定 id 防同名误入）
   function show(n, { fresh = false, tab: at = '', id = null } = {}) {
     if (!n) return;
     const refId = id != null && id !== '' ? id : (n && typeof n === 'object' && n.id != null && n.id !== '' ? n.id : null);
     const refName = n && typeof n === 'object' ? (n.name || '') : String(n);
     const nextRef = refId != null ? { id: refId, name: refName } : refName;
-    const sameTarget = (curRef && typeof curRef === 'object' && typeof nextRef === 'object')
-      ? String(curRef.id) === String(nextRef.id)
-      : cur === refName && !refId && !(curRef && typeof curRef === 'object');
+    const sameTarget = (refId != null && curId != null)
+      ? String(curId) === String(refId)
+      : ((curRef && typeof curRef === 'object' && typeof nextRef === 'object')
+        ? String(curRef.id) === String(nextRef.id)
+        : cur === refName && refId == null && !(curRef && typeof curRef === 'object'));
     if (at && TABS.some(([k]) => k === at)) tab = at;
     if (cur && !sameTarget && !fresh && el.classList.contains('on')) {
-      const prevEntry = curRef || cur;
+      const prevEntry = curId != null ? { id: curId, name: cur } : (curRef || cur);
       back = [...back.filter((x) => (typeof x === 'object' && typeof prevEntry === 'object' ? String(x.id) !== String(prevEntry.id) : x !== prevEntry)), prevEntry].slice(-12);
     }
     if (fresh || !el.classList.contains('on')) back = [];
@@ -355,7 +372,7 @@ export function createRenwu({ root, game, viewer, can, onAudience, onLetter, onO
     scroller.scrollTop = 0;
     // 指明翻哪一页（书目「家」「史」）而窗太矮看不见页签的，直接翻到页签
     if (at && tabBar.offsetTop + tabBar.offsetHeight + page.firstElementChild?.offsetHeight > scroller.clientHeight) scroller.scrollTop = tabsStuckAt();
-    bus.emit('renwu:shown', { name: cur, id: refId });
+    bus.emit('renwu:shown', { name: cur, id: curId != null ? curId : refId });
   }
   function goBack() {
     const prev = back.pop();
@@ -367,7 +384,7 @@ export function createRenwu({ root, game, viewer, can, onAudience, onLetter, onO
     peopleByIdCache = null;
     render();
     scroller.scrollTop = 0;
-    bus.emit('renwu:shown', { name: cur });
+    bus.emit('renwu:shown', { name: cur, id: curId });
   }
   function hide() {
     if (!el.classList.contains('on')) return;
@@ -380,5 +397,11 @@ export function createRenwu({ root, game, viewer, can, onAudience, onLetter, onO
   bus.on('game:advanced', () => { if (el.classList.contains('on')) { peopleCache = null; peopleByIdCache = null; render(); } });
   bus.on('pins:changed', () => { if (el.classList.contains('on')) render(); });
 
-  return { show, hide, get open() { return el.classList.contains('on'); }, get current() { return el.classList.contains('on') ? cur : null }, refresh: () => { if (el.classList.contains('on')) render(); } };
+  return {
+    show, hide, isShowing,
+    get open() { return el.classList.contains('on'); },
+    get current() { return el.classList.contains('on') ? cur : null; },
+    get currentId() { return el.classList.contains('on') ? curId : null; },
+    refresh: () => { if (el.classList.contains('on')) render(); }
+  };
 }

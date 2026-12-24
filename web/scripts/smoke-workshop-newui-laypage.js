@@ -5,6 +5,7 @@
 //   折子上来，图就翻到「落下后」：整幅在望、不一处处圈，镜头框住全图；翻回「现在」是白纸；
 //   舍了铺图，靠着它的几处跟着舍，图也空回去；落了笔图上有地，撤回又是白纸；还没有势力的，照样请得动国师。
 // 真画幅（scroll-atlas-view.js 开在一张假画布上）：换了一幅纸，镜头从头收；同一幅纸不动它。
+//   白纸上底图铺满画幅；镜头推拉、换档、落到一框以后，题名照整幅的远近算浓淡（与档位同一把尺子），收在一方上的照那一层算。
 'use strict';
 const fs = require('fs');
 const os = require('os');
@@ -63,7 +64,7 @@ const J = (v) => JSON.stringify(v);
     const blank = { id: 'laypage-smoke', name: '新卷', factions: facs, playerInfo: { factionId: 'fa', factionName: '甲方' }, adminHierarchy: {} };
     const p = await open(blank), { doc, st, by } = p, was = J(doc.scenario);
     const names = () => view.idx.cells.map((c) => c.label).join(), side = () => { const on = by('wa-mode').find((e) => e.has('on')); return on ? on.textContent : ''; };
-    check(J(p.ways()) === J(['请国师铺图', '铺起始图', '绘地']) && by('wa').has('blank') && !('map' in doc.scenario), '卷里还没有舆图这一键，页也在：图上三样起法，请国师铺图在前：' + J(p.ways()));
+    check(J(p.ways()) === J(['请国师铺图', '照旧图起', '绘地']) && by('wa').has('blank') && !('map' in doc.scenario), '卷里还没有舆图这一键，页也在：图上三样起法，请国师铺图在前：' + J(p.ways()));
 
     // ———— 请国师铺图 ————
     const lay = { circuits: [{ name: '西郡', owner: '甲方', places: ['西城 101.5,32.5', '北寨 101.5,33.6'] }, { name: '东郡', owner: '乙方', places: ['东城 104.5,32.5'] }] };
@@ -121,6 +122,35 @@ const J = (v) => JSON.stringify(v);
     const seen = () => J(real.selection().camera || [canvas.dataset.zoom, canvas.dataset.x, canvas.dataset.y]), home = at(ground.map);
     check(!real.set(home, { level: 0 }), '头一回摆上，不算换纸');
     check(!real.set(at({ ...ground.map, name: '改个名' }), { level: 0 }, false) && real.set(at({ ...ground.map, width: 1600 }), { level: 0 }, false) && real.set(home, { level: 0 }, false) && !real.set(home, { level: 1 }, false), '画幅大小变了才算换了一幅纸：' + seen());
+    // ———— 真画幅：白纸、题名的远近 ————
+    // 底图的一方当作一点一点对得上图纸；题名只记收到的远近；排着队的画面一帧一帧放完
+    const queue = [], cams = [], ks = [];
+    let now = 0;
+    Object.assign(sheet, { performance: { now: () => now }, requestAnimationFrame: (fn) => { queue.push(fn); return fn; }, cancelAnimationFrame: (fn) => { const i = queue.indexOf(fn); if (i >= 0) queue.splice(i, 1); } });
+    Object.assign(sheet.TM, { ScrollAtlasRelief: { frame: () => [1, 0, 0, 1, 0, 0], ready: () => new Promise(() => {}), draw: () => false }, ScrollAtlasTitles: { create: () => ({ update() {}, draw: (_g, _v, _s, cam) => cams.push(cam), dispose() {} }) } });
+    const roam = sheet.TM.ScrollAtlasView.create({ ...canvas, dataset: {}, style: {} }, { disabled: () => false, zoomed: (k) => ks.push(k) }), run = () => { while (queue.length) queue.shift()(now += 40); };
+    roam.set(at(undefined), { level: 0 });
+    run();
+    const [l, t, r, b] = roam.sight();
+    check(l >= 0 && t >= 0 && r <= 2100 && b <= 1540 && r - l > 2000, '白纸：底图铺满画幅，不露白边：' + [l, t, r, b].map(Math.round));
+    // 字照多远算（正式地图的远近尺：整幅 2000、省道 1000、州县 430），与档位用的倍数对一对
+    const reads = () => { run(); const c = cams[cams.length - 1]; return [2000, 1000, 430][c.scopeTier] * c.scopeFit / c.scale; }, agrees = () => { const d = reads(), k = ks[ks.length - 1]; return Math.abs(d * k - 2000) < 1; };
+    const land = at(ground.map);
+    roam.set(land, { level: 0 });
+    const rungs = [['收拢', () => {}], ['推近', () => roam.zoom(2.2)], ['换到州县一档', () => roam.flyTier(2)], ['落到一框', () => roam.look([100, 100, 300, 200])]].map(([what, go]) => { go(); return [what, agrees()]; });
+    roam.set(land, { level: 1 });   // 省道一档，又收拢到整幅，再推、再落到一框
+    run();
+    rungs.push(...[['省道一档收拢后推近', () => roam.zoom(1.6)], ['换到州县一档', () => { roam.set(land, { level: 1 }); roam.flyTier(2); }], ['再落到一框', () => { roam.set(land, { level: 1 }); roam.look([100, 100, 300, 200]); }]].map(([what, go]) => { go(); return [what, agrees()]; }));
+    check(rungs.every(([, ok]) => ok), '题名的远近与档位同一把尺子：' + J(rungs));
+    const seen2 = roam.sight();
+    check(seen2[0] <= 100 && seen2[1] <= 100 && seen2[2] >= 300 && seen2[3] >= 200 && Math.min(seen2[2] - seen2[0] - 200, seen2[3] - seen2[1] - 100) < 1, '落到一框：那一框整个在眼里，四边不多留：' + seen2.map(Math.round));
+    roam.set(land, { level: 1, realm: land.realms.values().next().value });
+    check(Math.abs(reads() - 1000) < 1, '收在一方上：照省道那一层算起');
+    const camera = (roam.zoom(1.5), run(), roam.readCamera()), d = reads();
+    roam.set(land, { level: 0 });
+    run();
+    roam.restoreCamera(camera);
+    check(Math.abs(reads() - d) < 1 && Math.abs(d - 1000 / 1.5) < 1, '滑回记下的镜头，字的浓淡也回来');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

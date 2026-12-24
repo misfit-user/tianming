@@ -6,6 +6,8 @@
 //   写进稿子：地块、省道、四邻、区划、势力名下的单子一起立起来，体检没有病；口数写明的照写明的，说了总数的照底图摊。
 //   原先写好的州县照名字认回来；重铺一回，撤下的跟着撤，作者改过的数留着。
 //   同一笔重放还是那幅图，撤得回；原卷与底图一个字不动。官方的图不整幅换。
+//   照旧图起（borrow）：底图上认得出都城；各方点一处治所，旧地归离得最近的一方；铺出来的正是先前看着的那几处。
+//   白纸：在空图上绘一块地，纸就是正式游戏里的那片山川，头一块地就落在它的经纬上。
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -46,9 +48,9 @@ const circuit = (name, ownerId, places, more) => ({ name, ownerId, places, ...mo
 const region = (sc, name) => sc.map.regions.find((r) => r.name === name);
 const area = (r) => S.polygons(r).reduce((s, poly) => s + poly.reduce((t, ring, i) => t + (i ? -1 : 1) * Math.abs(S.area(ring)), 0), 0);
 // 走一笔：铺、写、体检、重放、撤回；原卷与底图不动
-function deed(sc, want, from = ground) {
+function deed(sc, want, from = ground, make = M.lay) {
   cold(sc);
-  const was = J(sc) + J(from), { op, told } = M.lay(sc, from, want), p = M.plan(sc, op), now = J(p.next);
+  const was = J(sc) + J(from), { op, told } = make(sc, from, want), p = M.plan(sc, op), now = J(p.next);
   check(J(M.audit(p.next).problems) === '[]' && J(M.audit(p.next).warnings) === '[]', p.detail + '：体检没有病：' + J(M.audit(p.next)));
   check(J(M.plan(sc, JSON.parse(J(op))).next) === now && J(M.copyFrom(p.next, sc, p.paths)) === J(sc) && J(sc) + J(from) === was, p.detail + '：同一笔重放还是那幅图，照路径撤得回，原卷与底图没被改动');
   return { sc: p.next, op, told, p, k: op.sheet.projection.scaleX / 100 };
@@ -181,14 +183,84 @@ const want = (list, more) => ({ ground: '底图', circuits: list, ...more });
   check(region(e.sc, '大城').geometry.coordinates.length === 2 && region(e.sc, '飞地').neighbors.includes(region(e.sc, '大城').id) && area(region(e.sc, '飞地')) < 5, '里头另有一处的小洞留着');
 }
 
+// ———— 照旧图起 ————
+{
+  const B = M.borrow, read = (cap) => B.capitalOf({ capital: cap });
+  check(J([read('丑二（行在）'), read('洛阳、长安'), read(' 许都 '), read(''), read(null), read(['邺']), read('一二三四五六七八九十一二三')]) === J(['丑二', '洛阳', '许都', '', '', '', '']), '势力写着的都城：注文、并列的第二处不算，写成一长句的不算');
+  // 底图上的几处改个叫法：带「府」的、一处两名的、记着别名的、同名异级的
+  const from = base(), name = (a, b, more) => Object.assign(from.map.regions.find((r) => r.name === a), { name: b }, more);
+  name('丑二', '成都府'); name('寅一', '京兆府·长安'); name('子三', '相州', { aliases: ['邺城', '邺'] }); name('卯一', '许州'); name('卯二', '许县');
+  from.map.geographicReferences = [{ name: '建业', lonLat: at('寅五') }, { name: '龙编', lonLat: at('卯六'), accepted: false }];
+  const idx = M.index(cold(from)), hall = (s) => B.seatOf(idx, s)?.label;
+  check(J(['成都', '长安', '京兆', '邺', '建业'].map(hall)) === J(['成都府', '京兆府·长安', '京兆府·长安', '相州', '寅五']), '都城认得出：差一个「府」字、一处两名、别名、图上另记着经纬的旧地名');
+  check([hall('许'), hall('龙编'), hall('新都'), hall('')].every((x) => !x), '两处都像、不算数的旧地名、底图上没有的：认不出，不乱猜');
+  check(B.seatAt(idx, at('丑四')).label === '丑四' && B.seatAt(idx, [106.3, 32.5]).label === '丑六' && !B.seatAt(idx, [125, 32]) && close(B.lonLatOf(idx, B.seatAt(idx, at('丑四'))), at('丑四'), .01), '照经纬认：落在水里的认最近的岸，离得太远的不认');
+}
+{
+  // 三方：甲方写着都城「丑二」，乙方写着底图上没有的「新都」，丙方没写
+  const three = () => blank({ factions: [{ id: 'fa', name: '甲方', capital: '丑二' }, { id: 'fb', name: '乙方', capital: '新都', territories: [] }, { id: 'fc', name: '丙方', capital: '' }] });
+  const B = M.borrow, idx = M.index(ground), owner = { 丑二: 'fa', 丑五: 'fb', 卯三: 'fc' }, seats = Object.entries(owner).map(([n, id]) => ({ ownerId: id, id: 'old-' + n }));
+  const land = (got) => Object.fromEntries(idx.cells.filter((c) => got.owners.has(c.i)).map((c) => [c.label, got.owners.get(c.i)])), a = B.divide(idx, seats), mine = land(a);
+  check(Object.entries(owner).every(([n, id]) => mine[n] === id) && mine.子一 === 'fa' && mine.子六 === 'fb' && mine.岛 === 'fb' && new Set(Object.values(mine)).size === 3, '旧地归离得最近的一方：' + J(mine));
+  check(a.reach % 20 === 0 && J(land(B.divide(idx, seats, { reach: a.reach }))) === J(mine) && Object.keys(land(B.divide(idx, seats, { reach: 100 }))).length < Object.keys(mine).length, '没定远近的照疏密定；人拉尺子拉到同一个数，分出来一样；拉近了，分得少');
+  const near2 = [seats[0], { ownerId: 'fb', id: 'old-丑四' }], b = B.divide(idx, near2);
+  check(b.reach === 420 && J(land(B.divide(idx, near2, { reach: 420 }))) === J(land(b)), '治所挨得近的，管得近些，也是整数：' + b.reach);
+  check(B.divide(idx, []).owners.size === 0 && why(() => B.divide(idx, [...seats, { ownerId: 'fd', id: 'old-丑二' }])).includes('「丑二」已是别家的治所') && why(() => B.divide(idx, [{ ownerId: 'fa', id: '没有' }])).includes('没有这一处'), '还没点的不分地；一处坐不了两家，底图上没有的坐不了');
+  const bald = base(); delete bald.map.projection;
+  check(why(() => B.divide(M.index(cold(bald)), [])).includes('没有经纬'), '没有经纬的图借不了，一上来就说');
+  const heads = B.peopleOf(ground, idx), look = M.index(B.mock(three(), idx, a.owners), 'map');
+  check(heads.get(idx.byName.get('丑二')[0].i) === 1e5 && look.cells.every((c) => (c.owner === 'unowned' ? !(c.label in mine) : mine[c.label] === c.owner)) && look.cells.length === 25, '没写之前看一眼：底图的地，归了谁的写谁的名');
+  const kin = blank({ factions: [{ id: 'fa', name: '甲方' }, { id: 'old', name: '旧主' }] });
+  check(M.index(B.mock(kin, idx, B.divide(idx, seats.slice(0, 1)).owners), 'map').cells.every((c) => c.owner !== 'old'), '本卷也有一方与底图的旧主同号：没点它的治所，就没有它的地');
+
+  const r = deed(three(), { ground: '底图', seats }, ground, B.compose), cells = r.sc.map.regions, old = (c) => (c.name === '新都' ? '丑五' : c.name);
+  check(J(Object.fromEntries(cells.map((c) => [old(c), c.owner]).sort())) === J(Object.fromEntries(Object.entries(mine).sort())) && r.sc.map.ground === '底图', '铺出来的正是先前看着的那几处，各归各家');
+  check(J(region(r.sc, '新都').aliases) === J(['丑五']) && !region(r.sc, '丑五') && J(r.sc.factions.map((f) => f.capital)) === J(['丑二', '新都', '卯三']), '治所叫势力写着的都城名，旧名作别名；没写都城的，记上这处治所');
+  const later = three(); later.factions[2].capital = '丙都';
+  check(M.plan(cold(later), r.op).next.factions[2].capital === '丙都', '这一笔落下之前，作者自己写上了都城的，不改它');
+  const tree = r.sc.adminHierarchy, seat = (id, n) => { const root = tree[id === 'fa' ? 'player' : id]; return root.divisions.find((d) => d.children.some((k) => k.name === n)); };
+  check(J(cells.map((c) => c.circuitName).sort()) === J(idx.cells.filter((c) => c.label in mine).map((c) => c.slice.label).sort()) && seat('fb', '新都').children.length > 1, '省道照底图');
+  check(cells.reduce((s, c) => s + c.population, 0) === cells.length * 1e5 && deed(three(), { ground: '底图', seats, people: 5e6 }, ground, B.compose).sc.map.regions.reduce((s, c) => s + c.population, 0) === 5e6, '口数照底图；说了全图共多少的，照份数摊');
+}
+{
+  // 底图上同名的两处分开写；写着的都城名已是底图上别处的名，不去抢；一道的治所照底图
+  const from = base(); from.map.regions.find((r) => r.name === '丑五').name = '丑二'; from.adminHierarchy.old.divisions[1].capitalChildId = 'd-old-寅五';
+  const sc = blank({ factions: [{ id: 'fa', name: '甲方', capital: '子一' }] }), r = deed(sc, { ground: '底图', seats: [{ ownerId: 'fa', id: 'old-寅二' }], reach: 900 }, cold(from), M.borrow.compose);
+  check(J(r.sc.map.regions.filter((c) => c.name.startsWith('丑二')).map((c) => c.name).sort()) === J(['丑二', '丑二（东道）']) && region(r.sc, '寅二') && r.sc.map.regions.filter((c) => c.name === '子一').length === 1, '同名的两处添上省道分开；都城名叫别处占着的，治所仍叫旧名');
+  const east = r.sc.adminHierarchy.player.divisions.find((d) => d.name === '东道');
+  check(east.children.find((d) => d.id === east.capitalChildId).name === '寅五', '一道的治所，还是底图上那一处');
+  check(why(() => M.plan(blank(), { ...r.op, courts: [{ ownerId: 'fa', id: '没有' }] })).includes('不完整'), '都城指到没有的一处，不写');
+}
+
+// ———— 白纸 ————
+// 一幅图的经纬，正式游戏（tm-shanhe-runtime.js）与工坊的山水底图（scroll-atlas-relief.js）怎么认：装进 vm 里跑真代码
+const any = () => new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => '' : k in t ? t[k] : any()), set: () => true, apply: () => any(), construct: () => any() });
+const run = (file, more) => { const w = { URL, URLSearchParams, location: { search: '', href: 'file:///game/index.html' }, console, setTimeout, clearTimeout, addEventListener() {}, TM: {}, ...more, document: { currentScript: { src: 'file:///game/' + file }, createElement: any, getElementById: () => null, querySelector: () => null, head: any(), body: any(), addEventListener() {} } }; w.window = w; vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), w, { filename: file }); return w; };
+const projection = run('tm-shanhe-runtime.js', { DOMMatrix: class {}, MutationObserver: class { observe() {} disconnect() {} }, requestAnimationFrame() {}, cancelAnimationFrame() {} }).TMShanheRuntime.projection;
+const relief = run('workshop-atlas/scroll-atlas-relief.js', { Image: class {} }).TM.ScrollAtlasRelief.frame;
+{
+  const old = { regions: [], width: 1200, height: 720, source: 'tm-atlas', atlasSchema: 'tm-atlas/1' };   // 早先铺开过的空图
+  for (const [what, sc] of [['没有舆图这一键的', blank()], ['铺开过空图的', blank({ map: old })], ['舆图是空对象的', blank({ map: {} })]]) {
+    cold(sc);
+    const paper = M.index(sc), f = V.frame(paper.map), pt = f.point([113.6, 34.8]);
+    check(paper.map.width === 2100 && f.geo && close(f.exact([1050, 770]), [107.5, 28.5], 1e-9), what + '一卷：白纸就是正式游戏里的那片山川');
+    const one = M.plan(sc, { kind: 'draw', id: '', name: '甲城', ownerId: 'fa', circuitName: '西郡', points: [[pt[0] - 40, pt[1] - 40], [pt[0] + 40, pt[1] - 40], [pt[0] + 40, pt[1] + 40], [pt[0] - 40, pt[1] + 40]] });
+    const m = one.next.map, plate = relief(m), w = projection(m)?.forward || [];
+    check(M.audit(one.next).ok && plate && close([...plate], [1, 0, 0, 1, 0, 0], 1e-9) && close([w[0] * 113.6 + w[2] * 34.8 + w[4], w[1] * 113.6 + w[3] * 34.8 + w[5]], pt, 1e-6), what + '一卷：绘下头一块地，工坊的山川底图与正式游戏都认得它在哪儿：' + J([plate, w]));
+    check(J(M.copyFrom(one.next, sc, one.paths)) === J(sc), '撤得干净');
+  }
+  // 自己写着经纬的空图，不当白纸
+  const mine = { regions: [], width: 900, height: 500, projection: { type: 'equirectangular', bbox: [100, 20, 118, 30], scale: 50, offset: [0, 0] }, source: 'tm-atlas', atlasSchema: 'tm-atlas/1' }, sc = cold(blank({ map: mine }));
+  const { next } = M.plan(sc, { kind: 'draw', id: '', name: '甲城', ownerId: 'fa', circuitName: '西郡', points: [[100, 100], [200, 100], [200, 200], [100, 200]] });
+  check(M.index(sc).map === sc.map && J([next.map.width, next.map.height, next.map.projection]) === J([900, 500, mine.projection]), '自己写着经纬的空图：幅面、经纬照它自己的');
+}
+
 // ———— 游戏与山水底图认这副经纬 ————
 {
   const r = deed(blank(), want([circuit('西郡', 'fa', ['子一', '丑二', '寅三', '卯一'].map((n) => spot(n + '城', n))), circuit('东郡', 'fb', ['子五', '卯四', '寅六'].map((n) => spot(n + '城', n)))]));
-  const any = () => new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => '' : k in t ? t[k] : any()), set: () => true, apply: () => any(), construct: () => any() });
-  const run = (file, more) => { const w = { URL, URLSearchParams, location: { search: '', href: 'file:///game/index.html' }, console, setTimeout, clearTimeout, addEventListener() {}, TM: {}, ...more, document: { currentScript: { src: 'file:///game/' + file }, createElement: any, getElementById: () => null, querySelector: () => null, head: any(), body: any(), addEventListener() {} } }; w.window = w; vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), w, { filename: file }); return w; };
-  const p = run('tm-shanhe-runtime.js', { DOMMatrix: class {}, MutationObserver: class { observe() {} disconnect() {} }, requestAnimationFrame() {}, cancelAnimationFrame() {} }).TMShanheRuntime.projection(r.sc.map);
+  const p = projection(r.sc.map);
   check(p && p.checks === 7 && p.maxError < .02 && !p.centerOffsets && near(p.sx, r.k * 100, .001), '正式游戏照经纬把新图摆到真山水上，七处治所都对得上：' + (p && p.maxError));
-  const plate = run('workshop-atlas/scroll-atlas-relief.js', { Image: class {} }).TM.ScrollAtlasRelief.frame(r.sc.map);
+  const plate = relief(r.sc.map);
   const [a, b, c, d, e, f] = plate || [], town = region(r.sc, '卯四城'), [x, y] = [(town.geographicCenter[0] - 55) * 20, (67 - town.geographicCenter[1]) * 20];
   check(plate && close([a * x + c * y + e, b * x + d * y + f], town.center, .02), '工坊的山水底图也认，山川落在该在的地方');
 }
@@ -205,6 +277,11 @@ const want = (list, more) => ({ ground: '底图', circuits: list, ...more });
   check(cells.length === 21 && cells.every((c) => V.inside(S.polygons(c), c.center)) && apart(r), '二十一处，治所都在自己界内，彼此不压着');
   check([...seen].every((k) => { const [a, b] = k.split(' '); return cells.find((c) => c.id === a).neighbors.includes(b); }) && cells.every((c) => c.neighbors.length), '图上挨着的都登记了相邻，没有孤零零的一处');
   check(cells.every((c) => c.population > 0 && c.terrain) && S.pathOf(S.polygons(cells[0])) === cells[0].path, '处处有口数、有地形');
+  // 照旧图起：四方各点一处，看着归了谁的，铺出来就是那几处
+  const four = { fa: '许州', fb: '江州', fc: '襄州', fd: '成都府' }, seats = Object.entries(four).map(([ownerId, n]) => ({ ownerId, id: pick(n) }));
+  const sc = cold(blank({ factions: Object.keys(four).map((id) => ({ id, name: id })) })), seen4 = M.borrow.divide(idx, seats).owners, laid = M.plan(sc, M.borrow.compose(sc, tang, { ground: '晚唐', seats }).op).next;
+  const rows = (list, name, who) => J(list.map((c) => name(c) + ' ' + who(c)).sort());
+  check(seen4.size > 100 && rows(laid.map.regions, (c) => c.name, (c) => c.owner) === rows(idx.cells.filter((c) => seen4.has(c.i)), (c) => c.label, (c) => seen4.get(c.i)) && M.audit(laid).ok, '借晚唐的州县起头：' + seen4.size + ' 处，看着的就是铺上的');
   // 三卷官方图连着自家的账目：不整幅换；别的改法照常
   check(!M.canLay(tang) && why(() => M.plan(tang, r.op)).includes('不能整幅重铺') && M.canLay(blank()) && M.canLay({ name: '白纸' }) && M.canLay(r.sc), '官方的图不整幅换；白纸、铺出来的可以再铺');
 }

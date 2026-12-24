@@ -7,12 +7,12 @@
 //   换了旗色当场重配，与重新开图配的一样。朱笔圈几处：同一种改法的相邻两处只描外缘，嵌着的碎孔不描，另抄的一份稿子不重描地界。
 // 舆图章的选区（web/ui/workshop/atlas/pick.js）对改过的稿子重新索引：
 //   易主后选区跟着州县换到新的一方；改名后在横栏的检索（model/register.js）里写旧名仍找得到它；州县撤除后选区退到它原先的道。
-// 起始图（web/ui/workshop/atlas/sketch.js）：铺开的白纸引擎认得出可以绘地；五个势力各铺一块，
-//   州县名取都城（撞名、缺名、与势力名相混的改叫「某某治所」），相邻的共界接壤、体检无误；分设出的新块可并回原块。
+// 空着的图：没有舆图这一键、空对象、一块地也没有的，都当白纸，可以绘地；另有来历的（外来的邻接表之类）不行。
+//   绘、并时可选之列（web/ui/workshop/atlas/sketch.js）：并入只列同属一方的邻处，隶属只列本方的道。
 // 舆图章（web/ui/workshop/atlas/atlas.js 连 sheet.js、land.js，挂在一份够它开起来的假文档上，画幅是假的）：
 //   从天下点到一方、一道、一处，题签跟着换；鱼尾翻同列的下一处；在签上改名，一笔写进，撤销了签上也回来；
 //   Esc 一层层退回天下，再按把签收了；收着翻到别处，照人的意思还收着；别处点名来看的一处，一挂上就停在那里，镜头让开纸；
-//   稿子里冒出要改的毛病，停一停题签上就写着几处；空图上铺起始图、绘一块新地、勘一处界，都真写进稿子。
+//   稿子里冒出要改的毛病，停一停题签上就写着几处；空图上绘头一块地（镜头先落到中原）、在东头接一块、勘一处界，都真写进稿子。
 //   一卷里 map、mapData 两份都有州县，翻到后一份是一页说明：与哪一份各存一套、钮到哪一份看图，都用中文名。
 // 工作本是 ES 模块：拷进临时目录（目录标成 ES 模块）再 import。
 'use strict';
@@ -141,45 +141,24 @@ const J = (v) => JSON.stringify(v);
     while (d.canUndo()) d.undo();
     check(J(d.scenario) === J(blank), '一路撤到底：回到空白卷');
 
-    // ———— 白纸上铺起始图 ————
-    const factions = [
-      { id: 'a', name: '北朝', color: '#983827', capital: '平城' },
-      { id: 'b', name: '南朝', color: '#3f6f8f', capital: '建康' },
-      { id: 'c', name: '西凉', color: '#9a7a2a', capital: '建康' },
-      { id: 'd', name: '北燕', color: '#5a7f4a' },
-      { id: 'e', name: '吐谷浑', color: '#6b4c8a', capital: '北朝' }
-    ];
-    check(M.canDraw({ id: 'paper', factions, map: sketch.blankMap() }) && !M.canDraw({ id: 'paper', factions, map: {} }),
-      '铺开的白纸引擎认得出可以绘地（光一个空对象不行）');
-    const sd = createDoc(JSON.parse(J({ id: 'seed-smoke', factions, map: sketch.blankMap() })));
-    const seed = sketch.seedPlan(M.index(sd.scenario));
-    check(!seed.why && seed.operations.length === factions.length, '五个势力，起始图五笔绘地：' + (seed.why || seed.operations.length));
-    commit(sd, { kind: 'atlasBatch', origin: 'manual', operations: seed.operations });
-    check(sd.editCount() === 1, '成批的绘地记作一笔');
-    const seeded = M.index(sd.scenario);
-    const nameOf = (id) => (seeded.realms.get(id).cells.map((c) => c.label).join('、'));
-    check(J(factions.map((f) => nameOf(f.id))) === J(['平城', '建康', '西凉治所', '北燕治所', '吐谷浑治所']),
-      '各方一块，名取都城，撞名缺名的叫治所：' + factions.map((f) => nameOf(f.id)).join(' / '));
-    const lonely = seeded.cells.filter((c) => !(c.r.neighbors || []).length).map((c) => c.label);
-    check(!lonely.length, '每块都与邻块共界接壤' + (lonely.length ? '：孤悬 ' + lonely.join('、') : ''));
-    const report = M.audit(sd.scenario);
-    check(report.ok && !report.problems.length, '体检无误：' + J(report.problems.slice(0, 2)));
-    check(!!sketch.seedPlan(seeded).why, '图上有了州县，不再铺起始图');
-    const pingcheng = seeded.realms.get('a').cells[0];
-    const sp = commit(sd, { kind: 'split', id: pingcheng.id, name: '新分' });
-    const after = M.index(sd.scenario);
-    const fresh = after.byId.get(sp.id)[0];
-    const into = sketch.mergeTargets(after, fresh).map((c) => c.label);
-    check(J(into) === J([pingcheng.label]), '分设出的「' + fresh.label + '」只可并回同属一方的「' + pingcheng.label + '」：' + into.join('、'));
-    check(sketch.circuitChoices(after, 'a').some((s) => s.id === pingcheng.slice.id) && !sketch.circuitChoices(after, 'a').some((s) => s.realm.key !== 'a'),
-      '隶属可选的只是本方的道');
+    // ———— 空着的图；并入、隶属可选哪些 ————
+    const factions = [{ id: 'a', name: '北朝', color: '#983827' }, { id: 'b', name: '南朝', color: '#3f6f8f' }];
+    const free = (map) => M.canDraw({ id: 'paper', factions, map });
+    check([undefined, null, {}, { regions: [] }, { regions: [], width: 1200, height: 720, source: 'tm-atlas', atlasSchema: 'tm-atlas/1' }].every(free) && ![{ regions: [], adjacencyGraph: {} }, [], '图'].some(free), '没有舆图这一键、空对象、一块地也没有的，都可以绘地；另有来历的不行');
+    const pair = createDoc({ id: 'pair-smoke', factions });
+    commit(pair, { kind: 'draw', id: '', name: '平城', circuitName: '代北', ownerId: 'a', points: [[40, 40], [120, 40], [120, 90], [40, 90]] });
+    commit(pair, { kind: 'draw', id: '', name: '建康', circuitName: '江左', ownerId: 'b', points: [[120, 40], [200, 40], [200, 90], [120, 90]] });
+    const sp = commit(pair, { kind: 'split', id: M.index(pair.scenario).cells[0].id, name: '新分', side: '东' });
+    const after = M.index(pair.scenario), fresh = after.byId.get(sp.id)[0];
+    check(fresh.r.neighbors.length === 2 && J(sketch.mergeTargets(after, fresh).map((c) => c.label)) === J(['平城']), '分设出的「新分」两边都接壤，只可并回同属一方的「平城」');
+    check(J(sketch.circuitChoices(after, 'a').map((s) => s.label)) === J(['代北']), '隶属可选的只是本方的道');
 
     // ———— 舆图章 ————
     // 数据层用真的；画幅是一份只记话的假的，设色、题名这些只要「已载入」（不在这里画图）
     let hand = null, veil = 0;
-    const mute = () => {}, framed = [];   // 每回收拢到一处：框着几块、当时让开了多宽
+    const mute = () => {}, framed = [], looked = [];   // framed 每回收拢到一处：框着几块、当时让开了多宽；looked 每回落到图上的一框
     window.TM = { MapCircuits: {}, ScrollAtlasShape: {}, ScrollAtlasSurvey: {}, ScrollAtlasModel: M, ScrollAtlasInk: {}, ScrollAtlasRelief: {}, ScrollAtlasTitles: {},
-      ScrollAtlasView: { terrainKey: () => ({ color: '', path: '' }), create: (_canvas, api) => { hand = api; return { set: mute, cover: (px) => { veil = px; }, fit: (cells) => { if (cells) framed.push([cells.length, veil]); }, zoom: mute, flyTier: mute, reveal: mute, light: mute, nudge: mute, dispose: mute,
+      ScrollAtlasView: { terrainKey: () => ({ color: '', path: '' }), create: (_canvas, api) => { hand = api; return { set: mute, cover: (px) => { veil = px; }, fit: (cells) => { if (cells) framed.push([cells.length, veil]); }, zoom: mute, flyTier: mute, reveal: mute, light: mute, nudge: mute, dispose: mute, readCamera: () => null, look: (box) => { looked.push(box); },
         realmPaint: (c) => c, circuitPaint: () => '', hasShape: () => true, selection: () => ({ step: 0 }), clearPoint: () => api.point(null) }; } } };
     window.TMMapRealmLayout = {};
     window.TMAtlasTitleCore = {};
@@ -259,39 +238,41 @@ const J = (v) => JSON.stringify(v);
     far.dispose();
     delete globalThis.ResizeObserver;
 
-    // 空图：铺起始图 → 绘一块接在东头的新地 → 勘它一处界
-    const own = createDoc(JSON.parse(J({ id: 'land-smoke', name: '新卷', factions: factions.slice(0, 2), map: sketch.blankMap() })));
-    const p3 = await seat(own);
-    p3.button('铺起始图').click();
-    check(p3.rows().length === 2 && M.index(own.scenario).cells.length === 2 && own.editCount() === 1, '空图上铺起始图：' + p3.rows().join('、'));
-    p3.row('南朝').click();
+    // 空图：绘头一块 → 在东头接一块 → 勘它一处界
+    const own = createDoc(JSON.parse(J({ id: 'land-smoke', name: '新卷', factions })));
+    const p3 = await seat(own), read = (name) => M.index(own.scenario).cells.find((c) => c.label === name), ring = (c) => J(c.r.points || c.r.polygon);
+    const write = (fk, v, type = 'input') => { const el = p3.input(fk); el.value = v; el.fire(type); };
     p3.button('绘地').click();
-    const nan = M.index(own.scenario).realms.get('b').cells[0], ring = [].concat(nan.r.points || nan.r.polygon || []), east = Math.max(...ring.map((p) => p[0]));
-    const [w, tall] = [own.scenario.map.width, own.scenario.map.height];
-    for (const pt of [[w - 40, tall - 60], [w - 10, tall - 60], [w - 10, tall - 20], [w - 40, tall - 20]]) hand.addCorner(pt);
-    check(east < w - 40 && p3.see() === '绘地 / 已落 4 点', '在空处落四点：' + p3.see());
+    const seen = looked.pop(), lonLat = (x, y) => [55 + x / 20, 67 - y / 20].join();
+    check(p3.see() === '绘地 / 还没落点' && lonLat(seen[0], seen[1]) === '99,43' && lonLat(seen[2], seen[3]) === '124,20', '白纸上起笔：镜头落到中原（东经 99–124、北纬 20–43）');
+    for (const pt of [[1000, 600], [1100, 600], [1100, 700], [1000, 700]]) hand.addCorner(pt);
     p3.press('Enter');
-    check(own.editCount() === 1 && p3.text('wa-err').includes('名'), '没起名收不了笔：' + p3.text('wa-err'));
-    const dao = p3.input('draw-circuit');
-    dao.click();
+    check(own.editCount() === 0 && p3.text('wa-err').includes('名'), '没起名收不了笔：' + p3.text('wa-err'));
+    write('draw-name', '长安');
+    p3.press('Enter');
+    check(own.editCount() === 0 && p3.text('wa-err').includes('道'), '没说隶属哪一道收不了笔：' + p3.text('wa-err'));
+    p3.input('draw-circuit').click();
     const quest = p3.slot.find((e) => e.has('ws-pick')), word = quest.find((e) => e.tagName === 'INPUT');
-    word.value = '没有的道';
+    word.value = '关中';
     word.fire('input');
     check(quest.find((e) => e.has('ws-pick-none')).textContent === '没有这一道：照写就新设', '寻一个没有的道：' + quest.find((e) => e.has('ws-pick-none')).textContent);
-    word.fire('keydown', { key: 'Escape' });
-    const title = p3.input('draw-name');
-    title.value = '海隅';
-    title.fire('input');
+    word.fire('keydown', { key: 'Enter' });
     p3.press('Enter');
-    const isle = M.index(own.scenario).cells.find((c) => c.label === '海隅');
-    check(isle && isle.owner === 'b' && own.editCount() === 2 && p3.see() === '海隅 / 州县', '起了名再回车：新地归「南朝」，签停在它上头（' + p3.see() + '）');
-    const shape = J(isle.r.points || isle.r.polygon);
+    check(read('长安') && read('长安').owner === 'a' && read('长安').slice.label === '关中' && own.editCount() === 1 && p3.see() === '长安 / 州县', '名字、隶属都有了再回车：头一块地落在稿子里，签停在它上头（' + p3.see() + '）');
+    for (let i = 0; i < 3; i++) p3.press('Escape');
+    p3.row('北朝').click();
+    p3.button('绘地').click();
+    for (const pt of [[1100, 600], [1180, 600], [1180, 700], [1100, 700]]) hand.addCorner(pt);
+    check(p3.see() === '绘地 / 已落 4 点' && !looked.length, '图上有了地：看着哪儿就在哪儿起笔，镜头不动（' + p3.see() + '）');
+    write('draw-name', '洛阳');
+    p3.press('Enter');
+    check(read('洛阳').slice.key === read('长安').slice.key && J(read('洛阳').r.neighbors) === J([read('长安').id]), '接在东头的一块：与长安接壤，隶属照着本方的道');
+    const shape = ring(read('洛阳'));
     p3.input('tool-boundary').click();
-    hand.point([w - 40, tall - 60], [w - 41, tall - 60]);
+    hand.point([1180, 600], [1179, 600]);
     await wait(160);
     p3.press('Enter');
-    const now2 = M.index(own.scenario).byId.get(isle.id)[0].r, bent = J(now2.points || now2.polygon);
-    check(own.editCount() === 3 && bent !== shape && bent.includes('[' + (w - 41) + ',' + (tall - 60) + ']'), '勘界：挪一个界点，试算过了，回车落定（' + own.editCount() + ' 笔；' + bent + '）');
+    check(own.editCount() === 3 && ring(read('洛阳')) !== shape && ring(read('洛阳')).includes('[1179,600]'), '勘界：挪一个界点，试算过了，回车落定（' + own.editCount() + ' 笔；' + ring(read('洛阳')) + '）');
     p3.atlas.dispose();
 
     // map、mapData 两份都有州县，翻到 mapData

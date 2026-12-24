@@ -56,6 +56,7 @@ function runtimeEra(eraNames) {
     let round = true;
     for (let n = 1; n <= 99; n++) if (I.cnInt(I.cnOrdinal(n)) !== n) round = false;
     check(round, '第几年写成汉字再读回来，1 到 99 都对得上');
+    check(J(['三千二百万', '一亿两千万', '五万零三百', '四百二十'].map(I.cnInt)) === J([3.2e7, 1.2e8, 50300, 420]) && Number.isNaN(I.cnInt('')), '汉字的大数：千、万、亿都念得出');
     check(I.cnInt('廿三') === 23 && I.cnInt('一百零三') === 103 && I.cnInt('12') === 12 && Number.isNaN(I.cnInt('七月')), '汉字数：廿三、一百零三、阿拉伯数字都认，夹了别的字不认');
     const eras = { 天启七年: ['天启', 7], 建元元年: ['建元', 1], 至元二十三年: ['至元', 23], 五凤三年: ['五凤', 3], '太平兴国 8 年': ['太平兴国', 8], 贞观十: ['贞观', 10] };
     for (const [t, [name, n]] of Object.entries(eras)) {

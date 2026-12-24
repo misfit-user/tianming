@@ -18,21 +18,22 @@ export function readInt(v) {
   return /^-?\d+$/.test(t) ? Number(t) : NaN;
 }
 
-const DIGIT = { 〇: 0, 零: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
-// 汉字数（年号纪年用）：元、七、十二、二十三、廿三、一百零三；阿拉伯数字也认
+const DIGIT = { 〇: 0, 零: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 }, UNIT = { 十: 10, 百: 100, 千: 1000 };
+// 汉字数：元、七、十二、二十三、廿三、一百零三（年号纪年用），三千二百万、一亿两千万（口数用）；阿拉伯数字也认
 export function cnInt(s) {
   s = str(s);
   if (/^\d+$/.test(s)) return Number(s);
   if (s === '元') return 1;
   s = s.replace(/^廿/, '二十').replace(/^卅/, '三十');
-  let total = 0, cur = 0, seen = false;
+  let total = 0, part = 0, cur = 0;   // 已过万的、万以内的、手上这个数字
   for (const ch of s) {
-    if (ch in DIGIT) { cur = DIGIT[ch]; seen = true; }
-    else if (ch === '十') { total += (cur || 1) * 10; cur = 0; seen = true; }
-    else if (ch === '百') { total += (cur || 1) * 100; cur = 0; seen = true; }
+    if (ch in DIGIT) cur = DIGIT[ch];
+    else if (ch in UNIT) { part += (cur || 1) * UNIT[ch]; cur = 0; }
+    else if (ch === '万') { total += (part + cur) * 1e4; part = cur = 0; }
+    else if (ch === '亿') { total = (total + part + cur) * 1e8; part = cur = 0; }
     else return NaN;
   }
-  return seen ? total + cur : NaN;
+  return s ? total + part + cur : NaN;
 }
 
 // 年号纪年的第几年写回汉字：1 → 元，7 → 七，12 → 十二，23 → 二十三（百以上照阿拉伯数字）

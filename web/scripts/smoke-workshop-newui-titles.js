@@ -3,6 +3,8 @@
 //   几十万个点压成整数串交给排字的那一头，拆开来排：排出的每个字都落在自己那块地里；
 //   只换了归属，地界没动的不再投一遍；动过地界的那一块重投；
 //   翻到一张空图，旧的题名撤干净；翻回来照用排好的，不必重排。
+//   远近与档位同一把尺子：什么也没选、推近到「省道」一档，题的是省道名；还没有主的地，写着省道的也题；
+//   挑地方时（照旧图起）：归了谁的题势力名、墨淡些，没归谁的题省道名，治所的名总写着、不压在势力名的字上；还没排好时先用素墨照这样题着。
 // 排字的那一头装在另一个 vm 里跑真代码，画布换成记下「哪个字写在哪儿」的替身。
 'use strict';
 const fs = require('fs');
@@ -85,5 +87,35 @@ class Hand {
   check(/东国/.test(await far(cut)) && (await far({ ...cut, map: { ...cut.map, regions: [] } })) === '', '翻到空图：旧的题名不留在白纸上');
   check(/东国/.test(await far(cut)) && posted.length === 3, '翻回来：题名还在，没有再排一遍');
   titles.dispose();
+
+  // ———— 档位与题名；挑地方 ————
+  // 东国三道五处里头，青石、白水、玄武属北路，赤城属东路；黄陵、紫溪属西川，还没有主
+  const roads = ['北路', '北路', '东路', '北路', '西川', '西川'];
+  const plot = { factions: [{ id: 'e', name: '东国' }], map: { width: 300, height: 200, regions: sc.map.regions.map((r, i) => ({ ...r, owner: i < 4 ? 'e' : '', factionId: i < 4 ? 'e' : '', circuitId: roads[i], circuitName: roads[i] })) } };
+  const write = (hand, items, scene, cam) => {
+    const said = [], stack = [], Z = 3; let at = [0, 0];
+    const g = { save: () => stack.push(at), restore: () => { at = stack.pop(); }, translate: (x, y) => { at = [at[0] + x, at[1] + y]; }, rotate() {}, strokeText() {}, fillText: (c) => said.push({ c, x: at[0], y: at[1], px: Number(/([\d.]+)px/.exec(g.font)[1]), ink: g.globalAlpha }) };
+    hand.draw(g, items, scene, { width: 300 * Z, height: 200 * Z, scale: Z, toScreen: ([x, y]) => [x * Z, y * Z], ...cam }, []);
+    return said;
+  };
+  const words = (said) => ['东国', '北路', '东路', '西川', ...NAMES].filter((n) => [...n].every((c) => said.some((s) => s.c === c))).join();
+  const slate = { dataset: {} }, plain = globalThis.TM.ScrollAtlasTitles.create(slate, () => {}), items = itemsOf(plot);
+  items[3].area = 12000;   // 素墨题势力名，拣它最大的一块地
+  plain.update({ map: plot.map }, items, null, [0, 0, 300, 200], plot);
+  // scopeTier 0、scopeFit：整幅收拢时有多大；近 = 眼下比整幅推近了几倍
+  const near = (k) => ({ scopeTier: 0, scopeFit: 3 / k }), pick = (level, i = 0) => ({ level, marks: { pick: true, on: new Map([[i, 'e']]), named: new Set([i]) } });
+  check(slate.dataset.groundTitles === 'loading' && words(write(plain, items, pick(0), near(1))) === '东国,青石' && words(write(plain, items, pick(1), near(2))) === '东国,西川,青石', '还没排好，先用素墨题着：归了谁的题势力名，没归谁的（推近了）题省道名，治所的名总写着：' + slate.dataset.groundTitles + words(write(plain, items, pick(0), near(1))) + ' / ' + words(write(plain, items, pick(1), near(2))));
+  for (let i = 0; i < 400 && slate.dataset.groundTitles !== 'ready'; i++) await new Promise((r) => setTimeout(r, 10));
+  check(words(write(plain, items, { level: 0 }, near(1))) === '东国' && words(write(plain, items, { level: 1 }, near(2))) === '北路,东路,西川', '什么也没选：整幅题势力名，推近两倍（省道一档）题省道名，没有主的地也题：' + words(write(plain, items, { level: 1 }, near(2))));
+  const far1 = write(plain, items, pick(0), near(1)), near2 = write(plain, items, pick(1), near(2)), loud = write(plain, items, { level: 0 }, near(1));
+  check(words(far1) === '东国,青石' && words(near2) === '东国,西川,青石', '挑地方时：远近都题势力名，没归谁的才题省道名：' + words(far1) + ' / ' + words(near2));
+  const [dong] = near2.filter((s) => s.c === '东'), [bold] = loud.filter((s) => s.c === '东'), seat = near2.filter((s) => '青石'.includes(s.c));
+  check(dong.ink < bold.ink && dong.px <= 40 && seat.length === 2 && seat.every((s) => s.px >= 12 && s.ink > dong.ink), '势力名的墨淡些，治所的名写得清');
+  // 治所换着坐，坐在哪一处，名字都不压在别的字上；地太小写不下的，写到旁边，字不缩得看不清
+  const over = (i, list = items) => { const said = write(plain, list, pick(1, i), near(2)), own = said.filter((s) => NAMES[i].includes(s.c)); return own.length !== 2 || own.some((s) => s.px < 12 || said.some((r) => !own.includes(r) && Math.abs(r.x - s.x) < (r.px + s.px) * .5 && Math.abs(r.y - s.y) < (r.px + s.px) * .5)); };
+  check([0, 1, 2, 3].every((i) => !over(i)), '治所的名不压在别的字上：' + [0, 1, 2, 3].filter((i) => over(i)).map((i) => NAMES[i]));
+  const [cx, cy] = items[0].center, tiny = [{ ...items[0], area: 36, box: [cx - 3, cy - 3, cx + 3, cy + 3] }, ...items.slice(1)], beside = write(plain, tiny, pick(1), near(2)).filter((s) => '青石'.includes(s.c));
+  check(!over(0, tiny) && beside.every((s) => Math.abs(s.y - cy * 3) > 9 || Math.abs(s.x - cx * 3) > 9), '小得写不下名字的一处：写在它旁边，字还看得清');
+  plain.dispose();
   console.log('[smoke-workshop-newui-titles] PASS ' + passed + ' 项');
 })().catch((err) => { console.error(err && err.stack || err); process.exit(1); });

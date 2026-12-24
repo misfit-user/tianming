@@ -92,9 +92,18 @@ export function ringProblem(idx, points) {
   try { M().shape.makePolygon(idx.map, points); return ''; } catch (err) { return String((err && err.message) || err); }
 }
 
+// 照旧图起：{ divide(底图索引, [{ownerId, id}], {reach}) 各方分得哪几处, seatOf(底图索引, 都城名) 认都城, seatAt、lonLatOf 换一幅底图时治所跟着经纬走,
+//   capitalOf(势力), peopleOf(底图卷, 底图索引) 各处多少口, mock(本卷, 底图索引, 归属) 还没写时看一眼的样子, compose(本卷, 底图卷, {ground, seats, reach, people}) 编成一笔铺图 }
+export const borrow = () => M().borrow;
+
+// 一处经纬落在这幅图的哪一点（图没有经纬的，照四至百分比算）
+export const pointAt = (idx, lonLat) => M().survey.frame(idx.map).point(lonLat);
+// 图上一点的经纬
+export const lonLatAt = (idx, xy) => M().survey.frame(idx.map).exact(xy);
+
 // ---------- 画幅 ----------
 // api：{ choose(cell), hover(cell, xy), disabled(), titleScenario(), zoomed(k, fitted, flying), notice(text, bad), point(from, to), addCorner(xy) }
-// 回 { set(idx, scene, refit)（回：是不是换了一幅纸，镜头从头收了）, zoom, flyTier, fit, pan, nudge, clearPoint, repaint, readCamera, restoreCamera, realmPaint, selection, hasShape, dispose … }
+// 回 { set(idx, scene, refit)（回：是不是换了一幅纸，镜头从头收了）, zoom, flyTier, fit, look(图上的一框), sight()（眼下看得见的那一框）, pan, nudge, clearPoint, repaint, readCamera, restoreCamera, realmPaint, selection, hasShape, dispose … }
 export const createView = (canvas, api) => V().create(canvas, api);
 export const terrainKey = (name) => V().terrainKey(name);
 export const ownershipKey = (color, key) => V().ownershipKey(color, key);

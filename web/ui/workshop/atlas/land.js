@@ -1,12 +1,13 @@
-// 剧本工坊 · 舆图章动地界的几样：绘地（在图上一点一点勾出新州县），空图上铺起始图，一处的分设、并入、勘界、撤除。
+// 剧本工坊 · 舆图章动地界的几样：绘地（在图上一点一点勾出新州县），空图上怎么起头，一处的分设、并入、勘界、撤除。
 // 只有工坊自绘的图（引擎认得出、肯让动地界的）才开；正式的大图只改名目，不动地界。
 // 这里管手上那块草图、选着的界点与签上的写法；走动、写进稿子由舆图页（atlas.js，即 host）管。
 import { h } from '../../core/dom.js';
 import * as eng from '../../adapter/workshop-atlas.js';
-import { seedPlan, circuitChoices, mergeTargets } from './sketch.js';
+import { circuitChoices, mergeTargets } from './sketch.js';
 import { field, noteIn, fromRoster, fromLots } from './form.js';
 
 const MAX_CORNERS = 160;   // 引擎一块地最多认这么多界点
+export const HEART = [[99, 43], [124, 20]];   // 白纸上起笔，镜头先落在这一片（西北角、东南角的经纬）
 const TOOLS = [
   { key: 'split', label: '分设', title: '从这一处划出一块，另立一处州县' },
   { key: 'merge', label: '并入', title: '把这一处并进相邻的同一方州县' },
@@ -32,7 +33,10 @@ export function createLand(host) {
     Object.assign(st, { checking: false, tool: '', form: {}, pt: null });
     if (!src) st.cell = null;
     host.fail('');
-    host.paint(true);   // 绘地时镜头框住整张图幅（虚线框）
+    // 白纸：镜头落到中原。图上已有地的，人推近了看着哪儿就在哪儿起笔；没动过镜头的，框住整张图幅
+    const bare = !idx.cells.length;
+    host.paint(!bare && !view.readCamera());
+    if (bare) view.look(HEART.flatMap((p) => eng.pointAt(idx, p)));
     host.focusMap();
   }
   function addCorner(xy) {
@@ -92,12 +96,6 @@ export function createLand(host) {
     if (st.draft.points.length < 3 || now - escAt < 2500) { escAt = 0; cancel(); } else { escAt = now; host.notice('再按一次 Esc 作罢这块地（已落 ' + st.draft.points.length + ' 点）'); }
     return true;
   }
-  // 铺起始图：每个势力一块，一笔写进
-  function seed() {
-    const plan = seedPlan(st.idx);
-    if (plan.why) { host.fail(plan.why); return; }
-    if (host.edit({ kind: 'atlasBatch', origin: 'manual', operations: plan.operations }, '舆图：铺起始图 · ' + plan.operations.length + ' 块')) host.go(0);
-  }
 
   // 省道：挑一道已有的，或写个新名就新设一道。o：{ circuitId, circuitName }，set(两样里改了哪一样)
   function circuitIn(fk, ownerId, o, set, same = null) {
@@ -111,7 +109,7 @@ export function createLand(host) {
   function page() {
     const d = st.draft, idx = st.idx, src = d.id ? host.cellById(d.id) : null, facs = host.factions(), n = d.points.length;
     const terrains = eng.terrainOptions(idx), owner = facs.find((f) => f.id === d.ownerId);
-    const state = n < 3 ? (n ? '还差 ' + (3 - n) + ' 点成形。' : '') + '在图上的虚线框里点出轮廓；点在已有的界点旁会吸上去，要与邻地接壤，就沿着共界把它的界点挨个点过去。' : d.why ? '眼下收笔会被拦下：' + d.why : '成形了：点回首点，或按回车收笔。';
+    const state = n < 3 ? (n ? '还差 ' + (3 - n) + ' 点成形。' : '') + '在图上点出轮廓；点在已有的界点旁会吸上去，要与邻地接壤，就沿着共界把它的界点挨个点过去。' : d.why ? '眼下收笔会被拦下：' + d.why : '成形了：点回首点，或按回车收笔。';
     return {
       key: 'draw', name: src ? '补绘 ' + src.label : '绘地', kind: n ? '已落 ' + n + ' 点' : '还没落点', tone: owner ? host.dye(owner) : '',
       path: h('span', src ? '给这一处补上轮廓' : '新立一处州县'),
@@ -129,13 +127,13 @@ export function createLand(host) {
     };
   }
 
-  // 空图：几样起法——请国师照名单铺一整幅（lay：{ hint, run }，这会儿请不了的不给），各方各铺一块示意的，自己一点一点绘。
+  // 空图：几样起法——请国师照名单铺一整幅（lay：{ hint, run }，这会儿请不了的不给），借一卷现成的州县（borrow：开那一页），自己一点一点绘。
   // 还没有势力的先去立；区划、地图另有来历的不开绘地
-  function blank(toFactions, lay) {
-    const { draw } = host.caps(), facs = host.factions(), plan = seedPlan(st.idx);
-    const way = (cls, label, run, note, off = false) => h('div', h('button.ws-pb' + cls, { type: 'button', disabled: off, onclick: run }, label), h('p', note));
+  function blank(toFactions, lay, borrow) {
+    const { draw } = host.caps(), facs = host.factions();
+    const way = (cls, label, run, note) => h('div', h('button.ws-pb' + cls, { type: 'button', onclick: run }, label), h('p', note));
     const ways = [lay && way('.shi', '请国师铺图', lay.run, lay.hint)].concat(!draw ? [] : !facs.length ? way('.zhu', '去立势力', toFactions, '州县要有归属：先到「势力」章立一方，再回来铺图。')
-      : [way(lay ? '.zhu' : '.solid', '铺起始图', seed, plan.why || '本卷 ' + facs.length + ' 方势力各铺一块示意的地' + (facs.length > 1 ? '，相邻的接上界' : '') + '；之后再分设、改名、勘界。', !!plan.why),
+      : [borrow && way(lay ? '.zhu' : '.solid', '照旧图起', borrow, '借一卷现成的州县：给各方点一处治所，地就分好了。'),
         way('.zhu', '绘地', () => start(), '自己在图上一点一点勾出第一块。')]).filter(Boolean);
     return [h('p.wa-say', '图上还没有州县' + (ways.length > 1 ? '，有' + ['两', '三'][ways.length - 2] + '样起法。' : '。') + (draw ? '' : '这一卷的区划或地图另有来历（多层的行政树、分账合同、外来的地图），自己动手起图会把两边弄乱，所以不开绘地。')),
       ways.length ? h('div.wa-ways', ways) : null];
@@ -250,7 +248,7 @@ export function createLand(host) {
     const k = (t) => h('kbd', t);
     if (st.draft) {
       const n = st.draft.points.length;
-      return [h('b', st.draft.id ? '补绘' : '绘地'), h('span', '已落 ' + n + ' 点'), n >= 3 ? h('span', '点回首点或按', k('回车'), '收笔') : h('span', '在虚线框里点出轮廓'), h('span', k('Ctrl Z'), '撤一点'), h('span', k('Esc'), '作罢')];
+      return [h('b', st.draft.id ? '补绘' : '绘地'), h('span', '已落 ' + n + ' 点'), n >= 3 ? h('span', '点回首点或按', k('回车'), '收笔') : h('span', '在图上点出轮廓'), h('span', k('Ctrl Z'), '撤一点'), h('span', k('Esc'), '作罢')];
     }
     if (st.tool !== 'boundary' || !st.cell) return null;
     const at = phase();

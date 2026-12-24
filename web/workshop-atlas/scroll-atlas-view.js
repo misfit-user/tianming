@@ -292,7 +292,7 @@
     const g=canvas.getContext('2d',{alpha:true}),coords=new Map();
     const activeTouches=new Map(),titles=TM.ScrollAtlasTitles?.create(canvas,schedule);
     let index,network=null,water=null,scene={},items=[],byIndex=new Map(),topology,lines,oldGeometry=[],oldSlots=[],frame=0,flight=0,lastHit=-1;
-    let width=0,height=0,dpr=1,scale=1,base=1,scopeFit=1,tx=0,ty=0,auto=true,gesture=null,hover=null,firstFit=true;
+    let width=0,height=0,dpr=1,scale=1,base=1,scopeFit=1,scopeTier=0,loose=true,tx=0,ty=0,auto=true,gesture=null,hover=null,firstFit=true;
     let veil=0,framed=null,breath=0,plate=null; // 图右被签盖着几个像素；镜头眼下框着哪几块（没指名的照选区），四边留多宽；底图在图上的四至
     let chosen=null,target=null,nodes=[],visibleNodes=[],drag=false,disposed=false,focusCells=[],worldBounds;
     let rings=null; // 圈着的几处的外缘（scene.marks）
@@ -344,15 +344,17 @@
       };
       flight=requestAnimationFrame(advance);
     }
+    // 镜头离了收拢的地方（推拉、换档、落到一框）：没收在哪一处上的（loose），字的浓淡从此照整幅的远近算，与档位同一把尺子
+    function roam() {auto=false;if(loose){scopeTier=0;scopeFit=base;}}
     function flyTier(level) {
       const want=clamp(base*(2000/[2000,1000,430][level]),minZoom(),maxZoom());
       if(!Number.isFinite(want)||!width||!height)return;
       const x=room()/2,y=height/2,[a,b]=toMap(x,y);
-      auto=false;glide(limited(want,x-a*want,y-b*want));
+      loose=true;roam();glide(limited(want,x-a*want,y-b*want));
     }
     function zoom(k,x=room()/2,y=height/2) {
       stopFlight();
-      const [a,b]=toMap(x,y);auto=false;scale=clamp(scale*k,minZoom(),maxZoom());
+      const [a,b]=toMap(x,y);roam();scale=clamp(scale*k,minZoom(),maxZoom());
       tx=x-a*scale;ty=y-b*scale;limit();schedule();
     }
     // 通幅照底图摆：盖得住的一边不露白，盖不住的一边居中（只照州县居中，底图会一头高一头低）
@@ -366,11 +368,21 @@
       const extra=scene.selected&&!scene.boundary&&!scene.drawing ? .75:margin,sheet=whole&&!scene.drawing?plate:null,edge=sheet?18:pad;
       const within=(box,w,h)=>Math.min(Math.max(40,w)/Math.max(.01,box[2]-box[0]),Math.max(40,h)/Math.max(.01,box[3]-box[1]));
       base=within(world,width-pad*2,height-pad*2);
-      const s=clamp(within(b,free-edge*2,height-edge*2)*extra,minZoom(),maxZoom());
+      // 空图没有要看全的，底图铺满画幅
+      const full=sheet&&!index.cells.length&&Math.max(free/(sheet[2]-sheet[0]),height/(sheet[3]-sheet[1]));
+      const s=clamp(full||within(b,free-edge*2,height-edge*2)*extra,minZoom(),maxZoom());
       let x=free/2-center[0]*s,y=height/2-center[1]*s;
       if(sheet){x=spread(x,sheet[0]*s,sheet[2]*s,free);y=spread(y,sheet[1]*s,sheet[3]*s,height);}
-      scopeFit=s;auto=true;firstFit=false;
+      // 字的浓淡照镜头的远近：选着哪一层，就从收拢那一层的远近算起；什么也没选的，同换档一样照整幅的 base
+      loose=whole;scopeTier=scene.level||0;scopeFit=whole&&!scopeTier?base:s;auto=true;firstFit=false;
       if(fly)glide({scale:s,tx:x,ty:y});else{scale=s;tx=x;ty=y;schedule();}
+    }
+    // 镜头落到图上的一框（图上的坐标）
+    function look(b) {
+      if(!width||!height)return;
+      const s=clamp(Math.min(room()/Math.max(.01,b[2]-b[0]),height/Math.max(.01,b[3]-b[1])),minZoom(),maxZoom()),c=mid(b);
+      framed=null;loose=true;roam();
+      glide(limited(s,room()/2-c[0]*s,height/2-c[1]*s));
     }
     // 挑中的一处在签底下、在画外：挪出来，只挪够用的
     function reveal(cell) {
@@ -390,13 +402,14 @@
       if(auto||firstFit) fit(false);else {tx=room()/2-center[0]*scale;ty=b/2-center[1]*scale;limit();schedule();}
     }
     function readCamera() {
-      return width&&height&&!auto ? {center:toMap(room()/2,height/2),scale,fit:scopeFit} : null;
+      return width&&height&&!auto ? {center:toMap(room()/2,height/2),scale,fit:scopeFit,tier:scopeTier} : null;
     }
     // 滑回记下的那一处镜头（readCamera 记的）
     function restoreCamera(camera) {
       if(!camera||!width||!height||!Number.isFinite(camera.scale)||!camera.center?.every(Number.isFinite))return;
       const s=clamp(camera.scale,minZoom(),maxZoom());
-      scopeFit=camera.fit||scopeFit;auto=false;framed=null;
+      if(camera.fit){scopeFit=camera.fit;scopeTier=camera.tier||0;loose=!scopeTier;}
+      auto=false;framed=null;
       glide(limited(s,room()/2-camera.center[0]*s,height/2-camera.center[1]*s));
     }
     function notifyPoint() { api.point?.(chosen,target); }
@@ -425,8 +438,19 @@
         if(d<best) {best=d;candidate=xy;}
       }
       const xy=candidate?candidate.slice():toMap(...p).map(n=>+n.toFixed(4));
-      if(!inside(plotArea(),...xy)) return api.notice?.('请在虚线框内落笔。',true);
+      if(!inside(plotArea(),...xy)) return api.notice?.('点到图幅外头去了：在虚线框里落笔。',true);
       api.addCorner?.(xy);
+    }
+    // 画里看得见的现成界点，绘地时可以吸上去的。挤作一团的只标一个；多到满纸都是（离得太远）就不标，推近了再说
+    function corners() {
+      const b=viewport(),bins=new Map(),step=7/scale;
+      for(const it of items) if(extentHits(it.box,b)) for(const poly of it.polys) for(const ring of poly) for(const p of ring) {
+        if(!inside(b,...p)) continue;
+        const key=Math.round(p[0]/step)+':'+Math.round(p[1]/step);
+        if(!bins.has(key)) bins.set(key,p);
+        if(bins.size>900) return [];
+      }
+      return bins.values();
     }
     function drawWorkingShape() {
       if(!scene.drawing) return;
@@ -434,7 +458,7 @@
       g.save();
       g.beginPath();g.rect(0,0,w,h);g.setLineDash([6/scale,4/scale]);g.lineWidth=1.4/scale;
       g.strokeStyle='#6e5939';g.stroke();g.setLineDash([]);
-      for(const it of items) for(const poly of it.polys) for(const ring of poly) for(const [x,y] of ring) {
+      for(const [x,y] of corners()) {
         g.beginPath();g.arc(x,y,3.4/scale,0,Math.PI*2);
         g.fillStyle='#fef0cd';g.fill();g.lineWidth=1.3/scale;g.strokeStyle='#6b4b41';g.stroke();
       }
@@ -583,8 +607,8 @@
           it.active=true;
           it.ink=mix(tone,softPaper,.1);it.fallback=mix(tone,softPaper,.24);it.weighted=c.owner==='unowned'&&scene.layer!=='terrain'?.16:.6;
         }
-        // 圈着几处看：那几处着本色、写地名，其余退淡
-        if(scene.marks){
+        // 圈着几处看：那几处着本色、写地名，其余退淡。挑地方时（pick）只圈，不退淡，处处点得
+        if(scene.marks&&!scene.marks.pick){
           const on=scene.marks.lit.has(c.i);
           it.active=on;
           it.ink=mix(tone,softPaper,on?.04:.5);it.fallback=mix(tone,softPaper,on?.06:.7);
@@ -656,7 +680,7 @@
         const n=Math.ceil(Math.hypot(q[0]-p[0],q[1]-p[1])/8)||1;
         for(let i=0;i<=n;i++){const x=p[0]+(q[0]-p[0])*i/n,y=p[1]+(q[1]-p[1])*i/n;occupied.push([x-5,y-5,x+5,y+5]);}
       }
-      if(!scene.drawing)titles?.draw(g,visible,scene,{width,height,scale,scopeFit,toScreen},occupied);
+      if(!scene.drawing)titles?.draw(g,visible,scene,{width,height,scale,scopeFit,scopeTier,toScreen},occupied);
       if(!scene.boundary&&!scene.drawing&&scene.layer!=='roads'&&water){
         const inkLabels=water.rivers.slice(0,10).map(({name,center,length})=>({name,center,length})).concat(water.seas.map(s=>({...s,length:80/scale})));
         g.font='500 12px "Noto Serif CJK SC","Songti SC","SimSun",serif';
@@ -839,7 +863,7 @@
       g.globalAlpha=1;
       if(!layered)drawRelief(visible);
       drawRivers(b);
-      if(scene.level===2||scene.brush||!topology)for(const it of visible)
+      if(scene.level===2||scene.brush||scene.marks?.pick||!topology)for(const it of visible)
         stroke(trace(it),it.active?'#553d2a94':'#664f3d58',it.active?.91:.54);
       if(scene.level>0) {
         stroke(ink.circuit,'#f9e9c1a1',scene.level===2?2.1:2.9);
@@ -950,7 +974,7 @@
       if(gesture.pinch) {
         if(activeTouches.size!==2) return;
         const [a,b]=activeTouches.values(),center=[(a[0]+b[0])/2,(a[1]+b[1])/2];
-        auto=false;scale=clamp(gesture.scale*Math.sqrt(sq(a,b))/gesture.dist,minZoom(),maxZoom());
+        roam();scale=clamp(gesture.scale*Math.sqrt(sq(a,b))/gesture.dist,minZoom(),maxZoom());
         tx=center[0]-gesture.origin[0]*scale;ty=center[1]-gesture.origin[1]*scale;limit();schedule();return;
       }
       gesture.moved=gesture.moved||sq(p,gesture.start)>16;
@@ -984,7 +1008,7 @@
     on('wheel',e=>{if(api.disabled()) return;e.preventDefault();zoom(Math.exp(-clamp(e.deltaY,-180,180)*.0025),...local(e));},{passive:false});
     const resizeObserver=new ResizeObserver(resize);resizeObserver.observe(canvas);
     return {
-      set,zoom,flyTier,reveal,
+      set,zoom,flyTier,reveal,look,sight:()=>width&&height?[...toMap(0,0),...toMap(room(),height)]:null,
       // around：旁边是哪几处，照它们寻常的大小留边。不把四邻整个框进来：巴掌大的关城挨着大片草原，那样要看的就成了一个点
       fit:(cells,around)=>{framed=cells?.length?cells:null;breath=framed&&around?.length?usual([...cells,...around]):0;fit();},clearPoint,nudge,repaint:schedule,readCamera,restoreCamera,
       cover:px=>{const n=Math.max(0,Math.round(px)||0);if(n===veil)return;veil=n;if(auto&&!firstFit&&!scene.brush)fit();},

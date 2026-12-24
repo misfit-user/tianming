@@ -25,18 +25,18 @@ export function nameIn(value, commit, { fk = '', off = false, ph = '', empty = f
   return input;
 }
 
-// 一行字，随写随记（还没成的草图、分设的新名）；回车就办
+// 一行字，随写随记（还没成的草图、分设的新名）；回车就办。set(字, 那一格)
 export const noteIn = (value, set, done, { fk = '', ph = '' } = {}) => h('input.ws-in', { type: 'text', value: value || '', placeholder: ph, spellcheck: 'false', dataset: { fk },
-  oninput: (e) => set(e.target.value), onkeydown: (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); done(); } } });
+  oninput: (e) => set(e.target.value, e.target), onkeydown: (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); done(); } } });
 
 const face = (o, popup) => h('button.ws-in.ws-link.ws-sel', { type: 'button', 'aria-haspopup': popup, disabled: !!o.off, title: o.title || null, dataset: { fk: o.fk } },
   o.dot ? h('i.ws-dot', { '--c': o.dot }) : null, h('span' + (o.text ? '' : '.ws-ph'), o.text || o.ph || '未定'));
 
-// 从名录里挑。rows：[{ v, name, note, dot }]，cur：眼下是哪个 v；write：名录里没有的，照写着的字办（新设一道）
+// 从名录里挑。rows：[{ v, name, note, dot, more（不摆出来、也寻得到的字） }]，cur：眼下是哪个 v；write：名录里没有的，照写着的字办（新设一道）
 export function fromRoster(o) {
   const btn = face(o, 'listbox');
   const s = roster(btn, {
-    find: (q) => o.rows.filter((r) => !q || r.name.toLowerCase().includes(q.toLowerCase())),
+    find: (q) => o.rows.filter((r) => !q || (r.name + ' ' + (r.more || '')).toLowerCase().includes(q.toLowerCase())),
     row: (r) => [r.dot ? h('i.ws-dot', { '--c': r.dot }) : null, h('b', r.name), r.note ? h('small.n', r.note) : null],
     start: () => Math.max(0, o.rows.findIndex((r) => r.v === o.cur)),
     pick: (r) => { s.close(true); if (r.v !== o.cur) o.pick(r.v); },

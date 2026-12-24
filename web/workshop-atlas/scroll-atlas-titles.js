@@ -6,7 +6,7 @@
   'use strict';
   const TM=global.TM=global.TM||{},core=global.TMAtlasTitleCore;
   if(!core)return;
-  const workerURL=new URL('scroll-atlas-title-worker.js?v=map-letters2',document.currentScript.src);
+  const workerURL=new URL('scroll-atlas-title-worker.js?v=map-letters3',document.currentScript.src);
   const family=k=>k<3?'"TM-MaShanZheng","TM-WenKai",KaiTi,"Noto Serif CJK SC",serif':'"TM-WenKai",KaiTi,"Noto Serif CJK SC",serif';
   const font=(size,k)=>'400 '+size.toFixed(2)+'px '+family(k);
   const point=p=>Array.isArray(p)?p:[p?.x,p?.y];
@@ -131,12 +131,13 @@
     }
     function draw(g,visible,scene,cam,occupied){
       if(!projection||!current||scene.drawing)return;
-      const {width,height,scale,scopeFit,toScreen}=cam,level=scene.level;
+      const {width,height,scale,scopeFit,scopeTier=scene.level,toScreen}=cam,level=scene.level;
       const seen=new Map(visible.map(it=>[it.cell.i,it]));
       // Keep the editable layer discrete while fading the ink between layers
       // when the wheel changes scale. Ratios calibrate the existing fit for
       // the orthographic canvas, rather than pretending it is a 3-D camera.
-      const d=([2000,1000,430][level]||1000)*scopeFit/Math.max(scopeFit*.32,scale);
+      // scopeFit 是哪一档收拢时量的，就照那一档的远近折算：没选着哪一处、光是推近，档也会跟着换
+      const d=([2000,1000,430][scopeTier]||1000)*scopeFit/Math.max(scopeFit*.32,scale);
       const factor=Math.sqrt(Math.abs(projection.a*projection.d-projection.b*projection.c))*scale;
       const onCanvas=q=>q[2]>0&&q[3]>0&&q[0]<width&&q[1]<height;
       const glyph=(c,x,y,angle,style,size,alpha)=>{
@@ -146,10 +147,12 @@
         g.fillStyle=rgba(style.ink);g.fillText(c,0,0);
         g.restore();
       };
-      const reserved=occupied.slice(),shown=new Set();
+      const reserved=occupied.slice(),shown=new Set(),loose=[]; // loose：势力、省道的名字一个字一个字占着的地方
       const selectedId=scene.selected?.i;
       // 选着的一处、圈着的几处，名字总要写出来
-      const must=scene.marks?.lit||new Set(selectedId!=null&&!scene.boundary?[selectedId]:[]);
+      const must=scene.marks?.lit||scene.marks?.named||new Set(selectedId!=null&&!scene.boundary?[selectedId]:[]);
+      // 正挑地（marks.pick）：归了谁的题势力名，远近都题，墨淡些，好让治所的圈和名字压在上头；还没归谁的题省道名
+      const pick=!!scene.marks?.pick,weigh=row=>!pick||row.k>2||row.free?core.weight(d,row.k):row.k===2?0:.65*core.weight(d,1);
       const nameOf=c=>core.prefTitle({name:c.r.name||c.label,circuit:c.r.circuitName});
       // 新的还没排好，先照旧的题着：改了名的那几处不能还写着旧名
       const outdated=row=>row.k>=3&&must.has(row.slot)&&seen.has(row.slot)&&row.text!==nameOf(seen.get(row.slot).cell);
@@ -157,7 +160,7 @@
         for(const row of plan){
           const local=seen.get(row.slot),isSelected=row.k>=3&&selectedId===row.slot;
           if((row.k>=3&&(!local?.active&&!isSelected))||(isSelected&&scene.boundary)||(plan!==previous?.plan&&outdated(row)))continue;
-          const px=row.size*factor,op=core.visible(px,row.k)*core.weight(d,row.k);
+          const px=Math.min(row.size*factor,pick&&row.k<2?40:Infinity),op=core.visible(px,row.k)*weigh(row);
           if(op<(row.k>=3&&must.has(row.slot)?.45:.012))continue; // 总要写的几处，淡得看不清就改用素墨
           const style=core.KINDS[row.k];
           const positions=row.glyphs.map(({x,y,rot})=>{
@@ -173,7 +176,8 @@
           if(reserved.some(rect=>rectHit(bounds,rect)))continue;
           const chars=[...row.text];
           positions.forEach(([x,y,a],i)=>glyph(chars[i],x,y,a,style,px,op));
-          occupied.push(bounds);
+          // 势力、省道的名疏疏地铺开，字与字之间还写得下别的
+          if(row.k<3)loose.push(...positions.map(([x,y])=>[x-half,y-half,x+half,y+half]));else occupied.push(bounds);
           if(row.k>=3)shown.add(row.slot);
         }
       }
@@ -181,30 +185,33 @@
         // file:// workers can be unavailable, and a focused edit can be
         // smaller than the official fade threshold. Leave plain readable ink,
         // never a tag/pin or an invented county. Real shape hit-testing stays.
+        // 单写的（alone）是总要写的那几处；还没排好的时候，别的照档位一方、一道、一处地写
         const groups=new Map();
         for(const it of visible){
-          const c=it.cell,isSelected=c.i===selectedId;
-          if((plan&&(!must.has(c.i)||shown.has(c.i)))||(!it.active&&!isSelected)||(isSelected&&scene.boundary))continue;
-          const group=plan?c:level===0?c.realm:level===1?c.slice:c;
-          if(!plan&&level===0&&c.owner==='unowned')continue;
-          if(!groups.has(group)||groups.get(group).area<it.area)groups.set(group,it);
+          const c=it.cell,isSelected=c.i===selectedId,free=c.owner==='unowned',alone=must.has(c.i);
+          if((plan&&(!alone||shown.has(c.i)))||(!it.active&&!isSelected)||(isSelected&&scene.boundary))continue;
+          const near=level===2?c:pick?(free?level&&c.slice:c.realm):level===1?c.slice:!free&&c.realm;
+          for(const group of [alone?c:null,plan?null:near])if(group&&(!groups.has(group)||groups.get(group).area<it.area))groups.set(group,it);
         }
-        for(const it of [...groups.values()].sort((a,b)=>b.area-a.area)){
-          const c=it.cell,k=plan?3:level===0?0:level===1?2:3;
+        for(const [group,it] of [...groups].sort((a,b)=>must.has(b[1].cell.i)-must.has(a[1].cell.i)||b[1].area-a[1].area)){
+          const c=it.cell,k=group===c?3:group===c.slice?2:0,alone=k===3&&must.has(c.i);
           const title=k===0?core.realmTitle(c.realm.label):k===2?core.circuitTitle(c.r.circuitName||c.slice.label,c.realm.label):nameOf(c);
           if(!title)continue;
           const [x,y]=toScreen(it.center),chars=[...title],area=it.area*scale*scale;
           const size=Math.min(k===0?32:k===2?22:14,Math.sqrt(area)/Math.max(chars.length,2)*.68);
-          if(size<(plan?c.i===selectedId?0:5:9))continue;
-          const f=plan?Math.min(14,Math.max(10,size)):size;
-          const half=chars.length*f*.5,high=f*.58,free=q=>onCanvas(q)&&!occupied.some(r=>rectHit(q,r));
-          // 正中写不下的（压着路、压着别的名字），往下、往上、往两旁让一让
-          const box=(plan?[[0,0],[0,f*1.35],[0,-f*1.35],[half+f*.8,0],[-half-f*.8,0]]:[[0,0]]).map(([u,v])=>[x+u-half,y+v-high,x+u+half,y+v+high]).find(free);
+          if(size<(alone?c.i===selectedId||pick?0:5:9))continue;
+          const f=alone?Math.min(14,Math.max(12,size)):size;
+          const half=chars.length*f*.5,high=f*.58,free=q=>onCanvas(q)&&!occupied.some(r=>rectHit(q,r)),clear=q=>free(q)&&!loose.some(r=>rectHit(q,r));
+          // 自己那块地里写不下的（太小，压着路、压着别的名字），写到它的下头、上头、两旁，不骑在界上；都不成再压着正中写
+          const [l,t]=toScreen(it.box),[r,b]=toScreen(it.box.slice(2)),fits=!alone||half*2<(r-l)*.92&&high*2<(b-t)*.8;
+          const spots=[...(fits?[[x,y]]:[]),...(alone?[[x,b+high+1],[x,t-high-1],[r+half+3,y],[l-half-3,y],[x,y]]:[])];
+          const boxes=spots.map(([u,v])=>[u-half,v-high,u+half,v+high]),box=boxes.find(clear)||alone&&boxes.find(free); // 实在让不开，就写在势力名上
           if(!box)continue;
           occupied.push(box);
           chars.forEach((c,i)=>glyph(c,box[0]+(i+.5)*f,box[1]+high,0,core.KINDS[k],f,.88));
         }
       }
+      occupied.push(...loose);
     }
     return {update,draw,dispose(){dead=true;cancel();plan=projection=current=previous=null;recent=[];}};
   }

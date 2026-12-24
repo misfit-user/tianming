@@ -141,6 +141,9 @@ const official = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, 'scenarios
     const spot = (at, admin) => A.mapAsks(lack, at, ['map', 'regions', 3], '甲州', admin);
     check(['world', 'realm', 'slice', 'cell'].every((at) => J(spot(at).map((a) => a.id)) === J(['check', 'tell']) && spot(at).every((a) => J(a.pin) === J(['map', 'regions', 3]) && a.label && a.hint && (at === 'world' || a.text.includes('「甲州」')))), '每一层：核一回、讲一回，圈定这一处');
     check(J(spot('cell', plot).map((a) => a.id)) === J(['check', 'fill', 'tell']) && J(spot('cell', plot)[1].pin) === J(plot) && !spot('blank').length, '一处州县的区划还缺着：另给一条补区划，圈的是区划那一条；空图不给');
+    const laid = (more) => A.mapAsks({ ...lack, map: { ground: '晚唐·开成五年——山海诸邦' }, ...more }, 'world', ['map'], '天下'), [turn, ...rest] = laid();
+    check(turn.id === 'names' && turn.label === '照年代改地名' && turn.hint.includes('《晚唐·开成五年》') && turn.text.includes('《晚唐·开成五年——山海诸邦》') && /当时的名字/.test(turn.text) && /边界、口数都不动/.test(turn.text) && J(rest.map((a) => a.id)) === J(['check', 'tell']), '借旧地铺出来的图：头一条是照年代改地名，点明借的是哪一卷');
+    check(laid({ worldKind: 'fictional' })[0].label === '照本卷改地名' && !/开局那年/.test(laid({ worldKind: 'fictional' })[0].text), '虚构的卷不照年代，照本卷的设定改');
     // ---- 长文旁：空着给拟，有字给润色、续写；不是长文的不给 ----
     const bioSegs = ['characters', 0, 'bio'];
     const pa = A.proseAsks(tq, bioSegs, c0.bio);

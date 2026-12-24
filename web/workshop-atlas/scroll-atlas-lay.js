@@ -111,7 +111,17 @@
   // list：[{ key, at:[经,纬]|null, own:[底图的州县…]（指明了整块要哪几处的）, soft（整道要来的里头的一块，own 只它自己：别处的治所落在里头，就让给那一处） }]
   // reach：每处最远管到多少千米（不写照疏密定）；指明了旧地的不往外长
   // 返回 { places:[{ key, at, off, polys, parts:[{cell, share 那块旧地的人口归它几成, size 占地}] }], idle:[挨着铺好的地、却没人要的旧地…], ties:[{a,b,type,length,km}], book }
-  function share(idx,list,{reach}={}) {
+  function share(idx,list,how) {
+    const {book,all,places,reach}=claim(idx,list,how),{node,km}=book;
+    for(const u of all) if(u.place) u.place.lots.push(u);
+    return {book,reach,ties:ties(all,places,km),idle:all.filter(u=>!u.place&&[...u.near.keys()].some(n=>n.place)).map(u=>u.lot.cell),
+      places:places.map(p=>({key:p.key,at:p.at,off:p.off,polys:carve.weld(p.lots.map(u=>u.polys),node),parts:p.lots.map(u=>({cell:u.lot.cell,share:u.folk,size:u.size}))}))};
+  }
+  // 各处隔着多远，一处就管到多远（千米）：离得最近的那一处，取中数的两倍多些
+  const apartOf=(book,ats)=>ats.map((p,i)=>ats.reduce((d,q,j)=>i===j?d:Math.min(d,book.km(p,q)),1e9));
+  const wont=apart=>Math.max(120,Math.min(500,middle(apart.filter(x=>x<1e9))*2.2||300));
+  // 只算哪块旧地归哪一处，不并形状：各块的 place 就是归它的那一处
+  function claim(idx,list,{reach}={}) {
     const book=ground(idx),{node,km}=book,lotOf=new Map(book.lots.map(l=>[l.cell.i,l]));   // 底图算过一回就记着，编次比对象靠得住
     let places=list.map(p=>({key:p.key,soft:!!p.soft,own:(p.own||[]).map(c=>lotOf.get(c.i)).filter(Boolean),at:null,off:0,lots:[],pin:p.at}));
     // 一、照治所落点；指明了旧地的先占。顺手整道要来的，里头另有一处的就让出去
@@ -150,7 +160,12 @@
       const was=new Set(fresh.flatMap(u=>u.lot.polys.flat(2).map(node))),pts=fresh.flatMap(u=>u.polys.flat(2)).filter(p=>!was.has(node(p)));
       for(const u of all) u.polys=carve.stud(u.polys,pts,node);
     }
-    for(const e of carve.borders(all.map(u=>[u,u.polys]),node)) if(e.other) e.key.near.set(e.other,(e.key.near.get(e.other)||0)+dist(e.a,e.b));
+    if(fresh.length) for(const [u,v,len] of rims(all,node)) u.near.set(v,len);
+    else {   // 一块也没裁开的，谁挨着谁照底图算过的那一回
+      const unit=new Map(all.map(u=>[u.lot,u]));
+      book.rims||=rims(book.lots.map(l=>Object.assign({},l,{of:l})),node).map(([a,b,len])=>[a.of,b.of,len]);
+      for(const [a,b,len] of book.rims) unit.get(a).near.set(unit.get(b),len);
+    }
     // 登记过相邻、界却不相接的：隔着江海，或是两边各画各的
     for(const [l,m,type] of book.kin) {
       const x=bits.get(l),y=bits.get(m);
@@ -159,8 +174,8 @@
       u.kin.push([v,type]);v.kin.push([u,type]);
     }
     // 三、往外长：谁近归谁，跨一道旧省界、一道水算远一些。太大的旧地（草原、瀚海）不顺手带上
-    const seated=all.filter(u=>u.place),apart=new Map(places.map(p=>[p,places.reduce((d,q)=>q===p?d:Math.min(d,km(p.at,q.at)),1e9)]));
-    const usual=reach||Math.max(120,Math.min(500,middle([...apart.values()].filter(x=>x<1e9))*2.2||300)),huge=reach?Infinity:6*middle(seated.map(u=>u.size));
+    const seated=all.filter(u=>u.place),lone=apartOf(book,places.map(p=>p.at)),apart=new Map(places.map((p,i)=>[p,lone[i]]));
+    const usual=reach||wont(lone),huge=reach?Infinity:6*middle(seated.map(u=>u.size));
     const far=p=>reach||Math.max(usual,Math.min(600,apart.get(p)*1.3)),queue=[];
     const push=(u,p,cross)=>{
       if(p.own.length) return;
@@ -194,9 +209,16 @@
         for(const [v,p] of next) {v.place=p;go=true;}
       }
     }
-    for(const u of all) if(u.place) u.place.lots.push(u);
-    return {book,reach:usual,ties:ties(all,places,km),idle:all.filter(u=>!u.place&&[...u.near.keys()].some(n=>n.place)).map(u=>u.lot.cell),
-      places:places.map(p=>({key:p.key,at:p.at,off:p.off,polys:carve.weld(p.lots.map(u=>u.polys),node),parts:p.lots.map(u=>({cell:u.lot.cell,share:u.folk,size:u.size}))}))};
+    return {book,all,places,reach:usual};
+  }
+  // 谁挨着谁、共着多长的界（两个方向各一条）
+  function rims(units,node) {
+    const out=new Map();
+    for(const e of carve.borders(units.map(u=>[u,u.polys]),node)) if(e.other) {
+      if(!out.has(e.key)) out.set(e.key,new Map());
+      const m=out.get(e.key);m.set(e.other,(m.get(e.other)||0)+dist(e.a,e.b));
+    }
+    return [...out].flatMap(([u,m])=>[...m].map(([v,len])=>[u,v,len]));
   }
   // 谁与谁相邻：共着界的照界长；底图上登记过相邻的照旧（隔江、隔海）；还连不到一起的几片，拣治所最近的两处连上
   function ties(all,places,km) {
@@ -343,6 +365,70 @@
         dropped:here.cells.filter(c=>!kept.has(c.id)).map(c=>c.label)}};
     }
 
+    // ---------- 借图 ----------
+    // 官方一卷的州县原样搬来：各方在图上挑一处作治所，旧地归离得最近的一方。from 是底图的索引，先算归谁、看一眼，合意了再写
+    // seats：[{ ownerId, id（底图地块编号） }]，一个也没有时只看这幅图借不借得；reach：每方最远管到多少千米（不写照疏密定）。返回 { owners: Map(底图地块下标 → ownerId), reach }
+    function divide(from,seats,{reach}={}) {
+      const book=ground(from);
+      if(!seats.length) return {owners:new Map(),reach:reach||300};
+      const lots=new Map(book.lots.map(l=>[l.cell.i,l])),taken=new Set();
+      const list=seats.map(s=>{
+        const c=one(from.byId,s.id),l=c&&lots.get(c.i);
+        if(!l) throw Error('底图上没有这一处。');
+        if(taken.has(l)) throw Error('「'+c.label+'」已是别家的治所。');
+        taken.add(l);
+        return {key:s.ownerId,at:book.f.exact(l.hub),hub:l.hub};
+      });
+      // 照疏密定的也先折成整数：拉尺子拉到同一个数，分出来是一样的
+      const got=claim(from,list,{reach:reach||Math.round(wont(apartOf(book,list.map(p=>p.hub)))/20)*20});
+      return {owners:new Map(got.all.filter(u=>u.place).map(u=>[u.lot.cell.i,u.place.key])),reach:Math.round(got.reach)};
+    }
+    // 势力自己写着的都城名：注文、并列的第二处不算
+    const capitalOf=f=>{const s=typeof f?.capital==='string'?f.capital.trim().split(/[（(，,、；;／/·\s]/)[0]:'';return s&&s.length<=12&&!/[\u0000-\u001f]/.test(s)?s:'';};
+    // 这座城在底图上是哪一处：名字、别名写着它的，差一个府、州这类字眼的也认；图上另记着经纬的旧地名，照经纬落点。认不出回 null
+    const LEVEL='府州县城郡军镇监卫京都';
+    function seatOf(from,name) {
+      const same=s=>s===name||s.slice(0,-1)===name&&LEVEL.includes(s.slice(-1))||name.slice(0,-1)===s&&s.length>1&&LEVEL.includes(name.slice(-1));
+      if(!name) return null;
+      for(const hit of [s=>s===name,same]) {
+        const rows=from.cells.filter(c=>[...c.label.split('·'),...arr(c.r.aliases)].some(s=>typeof s==='string'&&hit(s)));
+        if(rows.length===1) return rows[0];
+        const ref=arr(from.map.geographicReferences).filter(r=>r&&r.accepted!==false&&typeof r.name==='string'&&hit(r.name)&&arr(r.lonLat).length===2);
+        if(!rows.length&&ref.length) return seatAt(from,ref[0].lonLat);
+      }
+      return null;
+    }
+    const seatAt=(from,lonLat)=>{const book=ground(from),l=landing(book,book.f.point(lonLat));return l&&l.off<FAR?one(from.byId,l.lot.cell.id):null;};
+    const lonLatOf=(from,c)=>ground(from).f.exact(survey.seat(c.r));
+    // 底图上各处记着多少口（没记的是 0）：地块下标 → 口
+    function peopleOf(base,from) {const cells=jurisdictions(base,from).cells;return new Map(from.cells.map(c=>[c.i,souls(cells.get(c.id)?.node)||souls(c.r)||0]));}
+    // 还没写的时候看一眼：底图的地，这一卷的势力
+    const OWNED=['factionId','currentOwner','owner','currentOwnerKey','ownerKey','stableFactionId','factionName','ownerName','factionColor','color'];
+    function mock(sc,from,owners) {
+      const none=Object.fromEntries(OWNED.map(k=>[k,'']));
+      return {factions:sc.factions,playerInfo:sc.playerInfo,map:{...from.map,factions:{},regions:from.map.regions.map((r,i)=>obj(r)?{...r,...none,factionId:owners.get(i)||'',mutable:true}:r)}};
+    }
+    // 编成铺图的一笔：省道、州县连名带界照旧；做了治所的那一处，用势力自己写着的都城名，旧名记作别名
+    function borrow(sc,base,{ground:name='',seats,reach,people}) {
+      const from=index(base),{owners}=divide(from,seats,{reach}),cells=jurisdictions(base,from).cells,facs=new Map(arr(sc.factions).filter(obj).map(f=>[String(f.id),f]));
+      const used=new Set(from.cells.filter(c=>owners.has(c.i)).map(c=>c.label)),rename=new Map();
+      for(const s of seats) {
+        const c=one(from.byId,s.id),cap=capitalOf(facs.get(s.ownerId));
+        if(cap&&cap!==c.label&&!used.has(cap)) {used.add(cap);rename.set(c.i,cap);}
+      }
+      const chief=c=>{const s=cells.get(c.id);return !!s?.parent&&s.parent.node.capitalChildId===s.node.id;},seen=new Map(),named=new Map();
+      const only=(n,c)=>{let k=n;if(seen.has(k)) k=n+'（'+c.slice.label+'）';for(let i=2;seen.has(k);i++) k=n+i;seen.set(k,c);named.set(c.i,k);return k;};   // 底图上同名的两处，分开写
+      const circuits=[...from.slices.values()].map(sl=>{
+        const kids=sl.cells.filter(c=>owners.has(c.i)).sort((a,b)=>chief(b)-chief(a));
+        return {name:sl.label,ownerId:kids.length?owners.get(kids[0].i):'',places:kids.map(c=>({name:only(rename.get(c.i)||c.label,c),own:[c.id],ownerId:owners.get(c.i),
+          aliases:[...new Set([...(rename.has(c.i)?[c.label]:[]),...arr(c.r.aliases)])].filter(s=>typeof s==='string'&&s)}))};
+      }).filter(c=>c.places.length);
+      const got=compose(sc,base,{ground:name,people,circuits}),hall=new Map(got.op.places.map(p=>[p.name,p.id]));
+      const bare=seats.filter(s=>{const v=facs.get(s.ownerId)?.capital;return v==null||v==='';});   // 没写都城的，这处治所就是它的都城
+      if(bare.length) got.op.courts=bare.map(s=>({ownerId:s.ownerId,id:hall.get(named.get(one(from.byId,s.id).i))}));
+      return got;
+    }
+
     function stage(sc,all,edit,tx) {
       if(!canLay(sc)) throw Error('这一卷的图连着自家的区划与账目，不能整幅重铺。要添州县，从现有的地里分设。');
       const {sheet,circuits,places,ties:links}=edit,base=all[0],owners=new Map(),halls=new Map(),ids=new Set(),names=new Set();
@@ -382,6 +468,11 @@
           if(next.length!==f[k].length||next.some((v,n)=>v!==f[k][n])) tx.write(['factions',i,k],next);
         }
       });
+      for(const c of arr(edit.courts)) {
+        const t=owners.get(c?.ownerId),p=places.find(p=>p.id===c.id),f=t&&sc.factions[t.i];
+        if(!p) throw Error('铺图的这一笔不完整。');
+        if(f.capital==null||f.capital==='') tx.write(['factions',t.i,'capital'],p.name);
+      }
       tx.resultId=places[0].id;
       const share=[...owners.values()].map(t=>[t.name,places.filter(p=>p.ownerId===t.id).length]).sort((a,b)=>b[1]-a[1]);
       tx.brief=places.length+' 处，隶 '+circuits.length+' 道：'+share.slice(0,8).map(([name,n])=>name+' '+n).join('、')+(share.length>8?'，等 '+share.length+' 方':'')
@@ -443,7 +534,7 @@
       for(const {node,list} of roll(h).reverse()) if(!claimed.has(node)&&(leaving(node)||had.has(node)&&!arr(node.children).length)) list.splice(list.indexOf(node),1);
       return {tree:h,seats};
     }
-    return {canLay,compose,stage};
+    return {canLay,compose,stage,borrow:Object.freeze({divide,seatOf,seatAt,lonLatOf,capitalOf,peopleOf,mock,compose:borrow})};
   }
   return Object.freeze({line,ground,landing,part,share,press,desk});
 });

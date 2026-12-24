@@ -31,13 +31,19 @@
     table.get(id).push(value);
   }
   const one=(table,id)=>table.get(id)?.length===1?table.get(id)[0]:null;
+  // 白纸：幅面就是正式游戏里的那片山川（东经 55–160、南纬 10–北纬 67，一度二十点）。在上头绘的地，进了游戏就落在原处；
+  // 国师读它，也报得出经纬
+  const SHEET=Object.freeze({width:2100,height:1540,projection:Object.freeze({type:'equirectangular',bbox:Object.freeze([55,-10,160,67]),scale:20,offset:Object.freeze([0,0])})});
+  const BLANK=Object.freeze({regions:Object.freeze([]),...SHEET,source:'tm-atlas',atlasSchema:'tm-atlas/1'});
+  // 一块地也没有、也没说自己是哪片山川的图，就当白纸
+  const unlaid=m=>obj(m)&&!arr(m.regions).length&&!obj(m.projection);
   function mapsOf(sc) {
     const list=['map','mapData'].filter(k=>arr(sc?.[k]?.regions).length);
     return list.length?list:['map','mapData'].filter(k=>Array.isArray(sc?.[k]?.regions));
   }
   function index(sc,field=mapsOf(sc)[0]) {
     if(!layout || typeof circuits?.indexCircuits!=='function') throw Error('正式地图的分级模块未加载。');
-    const map=sc[field] || {}, regions=arr(map.regions);
+    const map=!obj(sc[field])?BLANK:unlaid(sc[field])?{...sc[field],...SHEET}:sc[field], regions=arr(map.regions);
     const factions=new Map(),rows=new Map(),names=new Map(),legends=new Map(),aliases=new Map();
     arr(sc.factions).forEach((f,i)=>{
       const id=fid(f),name=text(f?.name);
@@ -877,12 +883,12 @@
   }
   function canDraw(sc) {
     const fields=mapsOf(sc);
-    if(fields.length===0 && sc.map!=null) return false;
+    if(fields.length===0 && sc.map!=null) {if(!obj(sc.map)) return false;fields.push('map');}
     if(!mapGrade(sc)||sc.publicTreasuryConfig?.schema||sc.mapRuntimeContract)return false;
     return fields.every(k=>{
       const m=sc[k];
       return !m.accountingContract&&!m.provinceMigration&&!m.adjacencyGraph&&
-        (!m.regions.length||m.atlasSchema==='tm-atlas/1'||m.source==='scenario-editor-reset-starter') && !m.sourceBudgetModel &&
+        (!arr(m.regions).length||m.atlasSchema==='tm-atlas/1'||m.source==='scenario-editor-reset-starter') && !m.sourceBudgetModel &&
         (!m.edges||Array.isArray(m.edges)) && (!m.circuitRegistry||Array.isArray(m.circuitRegistry));
     });
   }
@@ -918,7 +924,8 @@
     const admin=addDrawnDivision(sc,tx,key,label,id,name,target,selectedTerrain);
     for(const idx of all) {
       const field=idx.field||'map',m=idx.map;
-      if(!idx.field) tx.write([field],{regions:[],width:1200,height:720,source:'tm-atlas',atlasSchema:'tm-atlas/1'});
+      if(!idx.field) tx.write([field],{...(obj(sc[field])?sc[field]:{}),...BLANK,regions:[]});
+      else if(unlaid(sc[field])) for(const k of Object.keys(SHEET)) tx.write([field,k],SHEET[k]);   // 头一块地落下，纸的幅面、经纬跟着写明
       if((source&&!idx.byId.has(id))||(!source&&idx.byId.has(id))) throw Error('两份地图的地块不同，不能补绘。');
       const slot=source?checkCell(idx,id):null,t=targetOf(idx,target.id);
       if(slot) {requireSame(source,slot);if(shape.polygons(slot.r).length)throw Error('副本已有轮廓，不能覆盖。');}
@@ -1201,7 +1208,7 @@
       if(k==='merge'&&!ref(q.into))throw Error('请指定并入的目标州县。');
       block(JSON.stringify(['topology',id]));
     } else if(k==='lay') {
-      only(q,['kind','id','map','ground','lord','sheet','circuits','places','ties'],['kind','map','sheet','circuits','places','ties']);
+      only(q,['kind','id','map','ground','lord','sheet','circuits','places','ties','courts'],['kind','map','sheet','circuits','places','ties']);
       block('lay');
     } else if(k==='route') {
       only(q,['kind','id','to','values'],['kind','id','to','values']);
@@ -1268,5 +1275,5 @@
     if(!tx.paths.length) throw Error('没有待写入的修订。');
     return {next:tx.root,paths:tx.paths,detail,id:tx.resultId,brief:tx.brief};
   }
-  return Object.freeze({index,plan,copyFrom,shape,survey,terrainLabels,terrainLabel,terrainOptions,mapsOf,route,routes,routeKey,roadRows,mapRoads,canDraw,canReshape,audit,jurisdictions,circuitOptions,placeId:build.newId,circuitId,canLay:paper.canLay,layLine:laying.line,lay:paper.compose});
+  return Object.freeze({index,plan,copyFrom,shape,survey,terrainLabels,terrainLabel,terrainOptions,mapsOf,route,routes,routeKey,roadRows,mapRoads,canDraw,canReshape,audit,jurisdictions,circuitOptions,placeId:build.newId,circuitId,canLay:paper.canLay,layLine:laying.line,lay:paper.compose,borrow:paper.borrow});
 });

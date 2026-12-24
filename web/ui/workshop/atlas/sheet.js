@@ -55,6 +55,7 @@ export function createSheet({ onflip }) {
     el, strip, body, title, open, fill,
     width: () => (opened ? (wide = el.offsetWidth || wide) : 0),
     picking: () => !!el.querySelector('.ws-pick'),   // 纸上哪一格正开着单子
+    holding: () => !!el.querySelector('.ws-ruler:active'),   // 尺子正拉着
     fail(text) { err.textContent = text; err.hidden = !text; },
     mark(n) { mark.hidden = !n; mark.textContent = n ? String(n) : ''; mark.title = n ? '体检：' + n + ' 处要改' : ''; }
   };

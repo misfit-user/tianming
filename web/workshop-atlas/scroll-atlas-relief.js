@@ -63,7 +63,10 @@
         }
         sheetFits=seats>=3&&inside>=seats*.98;
       }
-      if(!referenceConflict&&((checks>=minimum&&checks>=4*off)||sheetFits)) {
+      // The workshop writes the projection of its own sheets itself: a blank
+      // one, or one with a cell or two, lies on the same ground.
+      const own=map.atlasSchema==='tm-atlas/1'&&!!declared&&!off;
+      if(!referenceConflict&&((checks>=minimum&&checks>=4*off)||sheetFits||own)) {
         const [a,b,c,d]=m;
         const [x,y]=apply(m,[55,67]);
         out=Object.freeze([a/20,b/20,-c/20,-d/20,x,y]);

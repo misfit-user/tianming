@@ -46,7 +46,7 @@ export function createMarks(host) {
 
   // 圈出来。keys：从哪几条点过来的（镜头收到那几处；不给就框住全部）。quiet：不是人点的，键盘还留在他手上那一格
   function show(s, keys = null, quiet = false) {
-    if (st.draft) { host.notice('图上正绘着一块地：先收笔，或按 Esc 作罢，再来看', 'warn'); return; }
+    if (st.draft || st.start) { host.notice(st.draft ? '图上正绘着一块地：先收笔，或按 Esc 作罢，再来看' : '图上正照旧图起稿：先铺上，或按 Esc 作罢，再来看', 'warn'); return; }
     if (st.marks && st.marks.s.id === s.id) st.marks.s = s;
     else {
       const was = st.marks ? st.marks.was : { camera: view.readCamera(), layer: st.layer };

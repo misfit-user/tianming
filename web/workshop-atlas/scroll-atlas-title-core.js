@@ -394,14 +394,15 @@ function fillSlivers(ids, landAt, maxArea = 1500) {
    const realmSlots=new Map(),circuitSlots=new Map(),realms=[],circuits=[];
    const rOf=new Int32Array(rows.length).fill(-1),cOf=new Int32Array(rows.length).fill(-1);
    for(let i=0;i<rows.length;i++){
-     const r=rows[i];if(!r.owner||r.owner==='unowned')continue;
-     let a=realmSlots.get(r.owner);
+     // 没有主的地不题势力名；写着省道的，省道名照题（a 为 -1）
+     const r=rows[i],free=!r.owner||r.owner==='unowned';if(free&&!r.circuit)continue;
+     let a=free?-1:realmSlots.get(r.owner);
      if(a===undefined){a=realms.length;realmSlots.set(r.owner,a);realms.push({key:r.owner,text:[...realmTitle(r.realm)],labels:0,slot:r.slot});}
      let b=circuitSlots.get(r.scope);
      if(b===undefined){
        b=circuits.length;circuitSlots.set(r.scope,b);
-       circuits.push({key:r.scope,text:[...circuitTitle(r.circuit,r.realm)],realm:a,slot:r.slot});
-       realms[a].labels++;
+       circuits.push({key:r.scope,text:[...circuitTitle(r.circuit,free?'':r.realm)],realm:a,slot:r.slot});
+       if(!free)realms[a].labels++;
      }
      rOf[i]=a;cOf[i]=b;
    }
@@ -424,12 +425,12 @@ function fillSlivers(ids, landAt, maxArea = 1500) {
      });
    }
    if(circuits.length){
-     const grouped=Int32Array.from(cOf,c=>c>=0&&realms[circuits[c].realm].labels>1?c:-1);
+     const grouped=Int32Array.from(cOf,c=>c>=0&&(circuits[c].realm<0||realms[circuits[c].realm].labels>1)?c:-1);
      const shapes=analyze(byGroup(grouped),gw,gh,circuits.length,orientBy(RULE.circuit,g=>circuits[g].text.length));
      circuits.forEach((r,g)=>{
        const sh=shapes[g];if(!sh||sh.area*4<60||!r.text.length)return;
        const q=curveText(sh,r.text.length,RULE.circuit,2);
-       if(q)out.push({k:2,key:r.key,slot:r.slot,text:r.text.join(''),...q});
+       if(q)out.push({k:2,key:r.key,slot:r.slot,text:r.text.join(''),...(r.realm<0?{free:true}:{}),...q});
      });
    }
    const p=buildGrid(1),chars=rows.map(r=>[...prefTitle(r)]);

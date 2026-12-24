@@ -123,8 +123,12 @@ export function mapAsks(sc, at, segs, name, admin = null) {
   const tell = (label, text) => ({ id: 'tell', label, hint: '只讲，不改稿', pin, text: text + '只讲，不改稿。' });
   const check = (label, hint, text) => ({ id: 'check', label, hint, pin, text: text + BY });
   if (at === 'world') {
-    return [check('核各方疆界', '开局那年归谁管，错的改', '核对舆图上各方的疆界在开局那年对不对：先看各方接壤处的州县，再看飞地与孤悬的几处，归属、隶属的省道、名称不合的挑出来。'),
-      tell('讲讲天下形势', '拿这幅舆图讲讲开局时的天下形势：各方据着哪里、彼此怎么接壤、要害在哪几处、哪一面先吃紧，推演时会怎么用到。')];
+    const from = str((sc.map || sc.mapData || {}).ground), free = sc.worldKind === 'fictional';   // 照哪一卷的旧地铺出来的（铺图、照旧图起）
+    return [from ? { id: 'names', label: free ? '照本卷改地名' : '照年代改地名', hint: '底图出自《' + from.split('——')[0] + '》', pin,
+      text: '这幅舆图是照《' + from + '》的旧地铺的，州县、省道的名字有沿用它的。' + (free ? '照本卷的设定逐处核对：不合的，改成本卷自拟的叫法；' : '照开局那年逐处核对：不合年代的，改成当时的名字；')
+        + '本来就合的不动。只改名字，归属、边界、口数都不动。经舆图成批改，' + UNSURE + '。' } : null,
+      check('核各方疆界', '开局那年归谁管，错的改', '核对舆图上各方的疆界在开局那年对不对：先看各方接壤处的州县，再看飞地与孤悬的几处，归属、隶属的省道、名称不合的挑出来。'),
+      tell('讲讲天下形势', '拿这幅舆图讲讲开局时的天下形势：各方据着哪里、彼此怎么接壤、要害在哪几处、哪一面先吃紧，推演时会怎么用到。')].filter(Boolean);
   }
   if (at === 'realm') {
     return [check('核疆界', '哪几处不该归它，哪几处漏了', '核对' + it + '这一方在开局那年的疆界：哪几处州县不该归它、哪几处该归它而没归，各道所辖对不对。'),

@@ -27,7 +27,7 @@ export function countOf(sc, key) {
 }
 
 // 一章分几页：零碎的（数、是否、短文）并成一页「要目」；成列、成套、长文的各占一页；运行时会读而卷里没有的归「尚缺」。
-// 舆图例外：卷里还没有，这一页也在——空图上起头（请国师铺、铺起始图、自己绘），用不着先到「尚缺」去补
+// 舆图例外：卷里还没有，这一页也在——空图上起头（请国师铺、照旧图起、自己绘），用不着先到「尚缺」去补
 export const BRIEF = '#brief';
 export const MISSING = '#missing';
 const isBrief = (k, v) => v === null || typeof v === 'number' || typeof v === 'boolean' || (typeof v === 'string' && !PROSE_KEYS.has(k) && v.length <= 400);

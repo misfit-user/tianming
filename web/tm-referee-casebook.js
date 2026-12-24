@@ -253,10 +253,12 @@
           if (!rv || !rv.id) return;
           var label = rv.status === 'invalidated' ? '原据作废回案' : '排期到期待核';
           var rvPublic = rv.visibility === 'public';
+          var rvOrigin = rvPublic && rv.source && str(rv.source.matterOrigin);
           push({
             kind: 'review',
             from: '回案',
             known: rvPublic,
+            originIds: rvOrigin ? [rvOrigin] : [],
             priority: true,
             score: 850,
             isOrder: false,

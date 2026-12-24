@@ -7,6 +7,9 @@ export const READ_ONLY = Object.freeze({
   explain: Object.freeze({ label: '讲解', busy: '国师在通读这一卷' })
 });
 
+// 动手的几类（问、审阅、讲解、体检不算）
+export const DOES = /^(?:edit|plan|execute|continue|resume)$/;
+
 export function runFlags(kind) {
   return { planOnly: kind === 'plan', reviewOnly: kind === 'review', qaOnly: kind === 'qa', explainOnly: kind === 'explain' };
 }

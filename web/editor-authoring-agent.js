@@ -3992,7 +3992,7 @@
    * @param {object} draft
    * @param {string} userRequest
    * @param {{caller?:Function, maxIterations?:number, maxTokens?:number, maxFinishAttempts?:number,
-   *          blockingChecks?:string[], maxTok?:number, cfg?:object, onStep?:Function, onText?:Function}} [opts]
+   *          blockingChecks?:string[], maxTok?:number, cfg?:object, onStep?:Function, onText?:Function, onRound?:Function}} [opts]
    *   caller(conversation, tools, {maxTok,cfg,system}) → Promise<{text,toolCalls:[{id,name,input}]}>；默认 callWithTools，测试可注入。
    * @returns {Promise<{draft, transcript, conversation, iterations, finished, finalValidation, stopReason, tokensUsed, finishAttempts}>}
    */
@@ -4377,6 +4377,13 @@
       return _makeResume('loop', draft, { mode: runMode, conversation: _agentClone(conversation), transcript: _agentClone(transcript), todos: _agentClone(control.todoState.list), checkpoints: _draftCheckpoints.exportState(), attachments: control.attachments.slice(),
         sideEffects: _agentClone(control.sideEffects), toolReceipts: _agentClone(control.toolReceipts), failures: _agentClone(control.failures), atlasWrites: _agentClone(control.atlasWrites), writeCount: _writeCount,
         gateBaseline: _agentClone(_gateBaseline), qualityGateOn: qualityGateOn, blockingChecks: blockingChecks.slice(), selectedTools:tools.map(function(t){return t.name;}), metrics:Object.assign({},metrics), textToolFallback: textToolFallback, explicitStream: explicitStream, provenToolFormat: provenToolFormat, outputMaxTok: _curMaxTok, apiDiagnostics: _agentClone(apiDiagnostics) });
+    }
+
+    // 起手时一回、每做完一步一回：这时候对话与草稿对得齐，要留底的当场抄一份（给的就是正用着的那几样，别改）
+    function _tellRound() {
+      if (typeof opts.onRound !== 'function') return;
+      try { opts.onRound({ conversation: conversation, atlasWrites: control.atlasWrites, sideEffects: control.sideEffects, iteration: iterations }); }
+      catch (e) { console.warn('[authoring-agent] onRound 出错，这一轮照跑', e); }
     }
 
     function record(name, input, result, durationMs) {
@@ -4768,6 +4775,7 @@
                 }
               }
             }
+            _tellRound();
             if(opts.workbenchTask&&control.workbench&&!readOnlyRun&&!control._checkpointing){
               control._checkpointing=true;
               return _WORKBENCH.checkpoint(control.workbench,{draft:draft,todos:control.todoState.list,receipts:control.toolReceipts.slice(-12),conversation:_agentClone(conversation)}).then(function(){control._checkpointing=false;return _afterRound();});
@@ -4808,6 +4816,7 @@
         });
     }
 
+    _tellRound();
     return Promise.resolve().then(function(){
       if(control.workbench&&opts.workbenchTask)return _WORKBENCH.taskPermissions(control.workbench).then(function(scope){if(Array.isArray(scope))perms.allowedRegionIds=Array.isArray(perms.allowedRegionIds)?perms.allowedRegionIds.filter(function(id){return scope.indexOf(id)>=0;}):scope;});
     }).then(function () {

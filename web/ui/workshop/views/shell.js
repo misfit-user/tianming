@@ -38,7 +38,7 @@ export function newUiState() {
   return { chapter: GLANCE.id, key: new Map(), sub: new Map(), sel: new Map(), filter: new Map(), raw: new Set(), shown: new Map(), open: new Set(), trail: createTrail() };
 }
 
-// session：{ doc, book（这一卷的编号）, project:{ id（存过才有，就是 book）, name, source, gameId }, ui, unsaved, savedAt, autosavedRev,
+// session：{ doc, book（这一卷的编号）, project:{ id（存过才有，就是 book）, name, source, gameId }, ui, unsaved, savedAt, autosavedRev, drafted（库里有它的一份暂存）,
 //   yi（国师等着取舍的那份折子，朱笔写在稿本上：agent/onpage.js；没有是 null） }
 // extensions：{ dock(shellApi) → { el, dispose … }, atlas(shellApi) → { mount, light, where, dispose } }（国师席、舆图，可无）
 export function createShell({ session, stage = null, onPlaytest = null, onClose = null, extensions = {} }) {
@@ -92,7 +92,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
       let r = null;
       const name = (session.doc && session.doc.scenario.name) || '这一卷';
       unroll({ title: '未存的改动', width: '32rem',
-        content: h('div.ws-form', h('p', '「' + name + '」还有改动没存进卷宗。'), h('p', { style: { color: 'var(--ink-faint)', fontSize: 'var(--fs-2)' } }, '不存就换卷，这些改动便没了。')),
+        content: h('div.ws-form', h('p', '「' + name + '」还有改动没存进卷宗。'), h('p', { style: { color: 'var(--ink-faint)', fontSize: 'var(--fs-2)' } }, '不存就换卷，这些改动便没了' + (!session.project.id && dock?.talking?.() ? '，跟国师说过的话也一并丢掉。' : '。'))),
         actions: [{ label: '存卷', onclick: ({ close }) => { r = 'save'; close('ok'); } }, { label: '不存', onclick: ({ close }) => { r = 'discard'; close('ok'); } }],
         onClosing: () => resolve(r) });
     });
@@ -234,6 +234,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     session.savedAt = null;
     session.autosavedRev = -1;
     session.draftId = draftId || DRAFT + session.book;
+    session.drafted = !!draftId;
     session.keep = keep;   // 库里眼下装成什么样：没动过的页，再存时不必重写
     session.drafts = session.yi = null;
     bindDoc(doc);
@@ -254,8 +255,8 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
       if (!sc || typeof sc !== 'object' || Array.isArray(sc)) throw new Error('读到的不是一份剧本');
       if (source.kind === 'resume') {
         const orig = meta.source || {};
-        setDoc(sc, { source: orig, projectId: orig.projectId || null, gameId: meta.gameId || '', unsaved: true, draftId: source.ref, keep });
-        notice('接着上回的稿子写', 'ok');
+        setDoc(sc, { source: orig, projectId: orig.projectId || null, gameId: meta.gameId || '', unsaved: !meta.idle, draftId: source.ref, keep });
+        notice(meta.idle ? '接着上回的话说' : '接着上回的稿子写', 'ok');
       } else {
         setDoc(sc, { source, projectId: source.kind === 'project' ? source.ref : null, gameId: source.gameId || meta.gameId || '', unsaved, keep });
       }
@@ -267,14 +268,15 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     try { then?.(); } catch (err) { console.warn('[workshop] 开卷之后的事没做成', err); }
   }
 
-  // 要放下眼下这一卷：没存的先问；说不存，暂存的那一份也一并去掉。回 false：不放
+  // 要放下眼下这一卷：没存的先问；说不存，暂存的那一份也一并去掉（从没存过的，跟国师说的话也不留）。回 false：不放
   async function letGo() {
     if (saving) await saving;
-    if (!isDirty()) return true;
+    if (!isDirty()) { await autosave(); return true; }
     const r = await askUnsaved();
     if (!r) return false;
     if (r === 'save') return save();
     session.autosavedRev = session.doc.revision;   // 不要的稿子，换卷的当口别又替它暂存一份
+    if (!session.project.id) await dock?.forget?.();
     await dropDraft(session.draftId);
     return true;
   }
@@ -320,6 +322,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
       const id = p.id || s.book;
       const meta = await src.saveProject({ id, name: doc.scenario.name || p.name, source: p.source, scenario: doc.scenario, gameId: p.gameId, keep: s.keep });
       p.id = id;
+      s.drafted = false;
       doc.markSaved(at);   // 存着的时候又写了的，还算没存
       if (s.doc === doc) { s.unsaved = false; s.savedAt = meta.updatedAt; }
       dropDraft(draft);
@@ -331,14 +334,15 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     }
   }
 
-  // 没存的稿子每半分钟、窗子收起时、掩卷时、试玩前悄悄暂存一份（一卷留一份，下回开卷可续写）
+  // 没存的稿子每半分钟、窗子收起时、掩卷时、试玩前悄悄暂存一份（一卷留一份，下回开卷可续写）。
+  // 从没存过的卷，一字没动、却跟国师说过话的，也留一份：下回翻开，话才有着落
   const autosave = () => inTurn(async () => {
-    const s = session, doc = s.doc;
-    if (!doc || !isDirty() || s.autosavedRev === doc.revision) return;
+    const s = session, doc = s.doc, dirty = isDirty();
+    if (!doc || (dirty ? s.autosavedRev === doc.revision : s.project.id || s.drafted || !dock?.talking?.())) return;
     const rev = doc.revision;
     try {
-      await src.saveProject({ id: s.draftId, name: doc.scenario.name || '未命名剧本', source: Object.assign({}, s.project.source, { projectId: s.project.id || '' }), scenario: doc.scenario, gameId: s.project.gameId, keep: s.keep });
-      if (s.doc === doc) s.autosavedRev = rev;
+      await src.saveProject({ id: s.draftId, name: doc.scenario.name || '未命名剧本', source: Object.assign({}, s.project.source, { projectId: s.project.id || '' }), scenario: doc.scenario, gameId: s.project.gameId, idle: !dirty, keep: s.keep });
+      if (s.doc === doc) { s.autosavedRev = rev; s.drafted = true; }
     } catch (err) { console.warn('[workshop] 暂存失败', err); }
   });
   const autosaveTimer = setInterval(autosave, AUTOSAVE_MS);
@@ -597,9 +601,9 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     await kept;
   }
 
-  // refreshFocus：主案里的视图自己换了选区（不经重绘，如舆图）时，叫国师席重读「眼下」
+  // keep：悄悄暂存一份；refreshFocus：主案里的视图自己换了选区（不经重绘，如舆图）时，叫国师席重读「眼下」
   // map：舆图上圈几处来看（没有舆图的，null）
-  const api = { el, session, notice, confirm, navigate, map, renderMain, paintChrome, close, save, focus, toggleDock, openDock, refreshFocus: () => dock?.refreshFocus?.(), get doc() { return session.doc; } };
+  const api = { el, session, notice, confirm, navigate, map, renderMain, paintChrome, close, save, keep: autosave, focus, toggleDock, openDock, refreshFocus: () => dock?.refreshFocus?.(), get doc() { return session.doc; } };
 
   // ---------- 起 ----------
   // 人物字段的说明、选项与范围照内核的人物字段规格：开发页没有内核，按需载入，载好重画一遍

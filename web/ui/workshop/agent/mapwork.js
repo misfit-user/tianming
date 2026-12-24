@@ -250,11 +250,9 @@ function dye(sc, hunks) {
   }
   return out;
 }
-// 把取了的几处（taken：entries 里的那几项，Set）落进现稿：先决的几处 → 舆图的几笔依次重放 → 其余。live 一字不动。
+// 把几处（work 的 first、maps、rest）并到现稿上：先决的几处 → 舆图的几笔依次重放 → 其余。live 一字不动。
 // → { next, tops, conflicts: [{ hunk, why, note }] }：tops 是动到的顶层键；why 见 align.js 的 merge，另有 'atlas'：引擎不收（note 是它说的缘故）
-export function land(live, work, taken) {
-  const mine = (list) => list.filter((d) => taken.has(d));
-  const first = mine(work.first), maps = mine(work.maps), rest = mine(work.rest);
+export function onto(live, { first, maps, rest }) {
   const tops = new Set(first.concat(rest).map((d) => d.at.segs[0]));
   let { next, conflicts } = merge(live, first);
   if (maps.length) {
@@ -271,7 +269,14 @@ export function land(live, work, taken) {
       } catch (err) { conflicts.push({ hunk: d, why: 'atlas', note: msg(err) }); }
     }
   }
-  const b = merge(next, rest), dyed = dye(b.next, first.concat(rest));
-  for (const d of dyed) tops.add(d.at.segs[0]);
-  return { next: dyed.length ? merge(b.next, dyed).next : b.next, tops, conflicts: conflicts.concat(b.conflicts) };
+  const b = merge(next, rest);
+  return { next: b.next, tops, conflicts: conflicts.concat(b.conflicts) };
+}
+// 取了的几处（taken：entries 里的那几项，Set）落进现稿；换了旗色的，图上一并换
+export function land(live, work, taken) {
+  const mine = (list) => list.filter((d) => taken.has(d)), first = mine(work.first), rest = mine(work.rest);
+  const r = onto(live, { first, maps: mine(work.maps), rest }), dyed = dye(r.next, first.concat(rest));
+  for (const d of dyed) r.tops.add(d.at.segs[0]);
+  if (dyed.length) r.next = merge(r.next, dyed).next;
+  return r;
 }

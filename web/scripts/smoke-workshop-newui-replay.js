@@ -9,7 +9,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { installFakeDom, copyModules } = require('./lib/workshop-fake-dom.js');
-const { installFakeModel, seatDock, all, button, until, tick, outline, unlike } = require('./lib/workshop-fake-model.js');
+const { installFakeModel, seatDock, all, button, until, tick, spoken, outline, unlike } = require('./lib/workshop-fake-model.js');
 
 let passed = 0;
 function check(cond, msg) {
@@ -111,13 +111,14 @@ const done = (summary) => [{ name: 'finish', input: { status: 'completed', summa
     check(!button(st.log, '接着做'), '另交办了一件，先前「没做完」的钮就收掉');
 
     // ———— 照记着的重画 ————
-    const shown = () => st.log.children.filter((e) => !e.has('ag-empty')), faces = () => shown().map((e) => outline(e)), was = faces(), kinds = st.rows.flatMap((r) => (r.res || []).map((x) => x.k));
+    const shown = () => spoken(st.log), faces = () => shown().map((e) => outline(e)), was = faces(), kinds = st.rows.flatMap((r) => (r.res || []).map((x) => x.k));
     const want = ['sum', 'facts', 'conv', 'landed', 'shelved', 'plan', 'ask', 'remon', 'web', 'review', 'explain', 'check', 'left', 'fault'];
     check(want.every((k) => kinds.includes(k)), '各样都走到了：还差 ' + J(want.filter((k) => !kinds.includes(k))));
     const rows = JSON.parse(JSON.stringify(st.rows));
     button(dock.el, '新话').click();
     await until(() => !st.rows.length, '新话');
     dock.recall(rows);
+    spoken(st.log);
     await tick(20);
     const now = faces();
     check(now.length === was.length, '一句不多，一轮不少：' + now.length + ' / ' + was.length);
@@ -179,6 +180,7 @@ const done = (summary) => [{ name: 'finish', input: { status: 'completed', summa
     sheet.characters = sheet.characters.filter((c) => c.name !== '丙');
     dock.setDoc(createDoc(sheet));
     dock.recall(late);
+    spoken(st.log);
     await until(() => notes()[3].startsWith('撤回了'), '照账认出撤了的那一笔');
     check(notes().slice(0, 3).every((x) => x.startsWith('已落笔')), '落着的、撤了的，都照账上说：' + J(notes()));
     check(!button(st.log, '接着做'), '末一轮的折子当时就放弃了：「接着做」不再冒出来');

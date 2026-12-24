@@ -52,6 +52,13 @@
 .ag-latest:hover { color: var(--verm); }
 .ag-log { flex: 1; min-height: 0; overflow: auto; padding: .875rem .875rem 1rem; display: flex; flex-direction: column; gap: .875rem;
   overflow-anchor: none; }
+/* 翻出来的旧话：隔了一天写一道日子，末了一道写着上回说到什么时候；更早的收在顶上，点开再排 */
+.ag-day { display: flex; align-items: center; gap: .625rem; font-size: var(--fs-1); letter-spacing: .08em; color: var(--ink-faint); }
+.ag-day::before, .ag-day::after { content: ''; flex: 1; height: 1px; background: var(--ws-line); }
+.ag-earlier { align-self: center; padding: .125rem .75rem .1875rem; border: 0; cursor: pointer; background: none; font-size: var(--fs-1); letter-spacing: .08em; color: var(--ink-faint); }
+.ag-earlier::after { content: ''; display: inline-block; margin-left: .375rem; vertical-align: .125em; border: 0 solid transparent; border-width: 0 var(--jiao) var(--jiao); border-bottom-color: currentColor; }
+.ag-earlier:hover { color: var(--verm); }
+.ag.waking .ag-empty { visibility: hidden; }
 
 /* 改动账：就在这张纸上，对话先隐去。一天一段，一笔一条；看完收起，对话还在原处 */
 .ag-lg { position: absolute; z-index: 3; inset: 0; display: flex; flex-direction: column; animation: ag-lg-in var(--t-2) var(--ease-out); }
@@ -661,6 +668,8 @@
 .ag-chip > button:hover { color: var(--verm); }
 .ag-chip.carried { color: var(--ink-faint); background: none; box-shadow: inset 0 0 0 1px var(--ws-line); }
 .ag-chip.carried > span::before { content: '已附 · '; }
+.ag-chip.big { color: var(--ink-faint); background: none; box-shadow: inset 0 0 0 1px var(--ws-line); }
+.ag-chip.big > small { color: var(--verm); }
 .ag-chip.img { padding: .125rem 0 .125rem .125rem; }
 .ag-chip.img > img { display: block; height: 2.5rem; max-width: 5rem; object-fit: cover; border-radius: .1875rem; }
 

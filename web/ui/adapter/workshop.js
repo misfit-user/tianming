@@ -4,6 +4,8 @@
 // 工坊拿到的一律是另抄的一份：从不改运行中的模板。
 import { copy, transcribe, snapshot } from '../workshop/model/settle.js';
 import { bind, unbind, contents, pagesIn } from '../workshop/model/pages.js';
+import { idb, reqValue, writing as writeAll, under } from './idb.js';
+import { dropTalks } from './workshop-talks.js';
 
 const w = window;
 const WEB = new URL('../../', import.meta.url);
@@ -113,36 +115,10 @@ const DB = 'tm-workshop';
 const META = 'meta';
 const BODY = 'body';
 
-function idb(name, version, upgrade) {
-  return new Promise((resolve, reject) => {
-    if (!w.indexedDB) { reject(new Error('本机库不可用')); return; }
-    const req = w.indexedDB.open(name, version);
-    req.onupgradeneeded = () => upgrade && upgrade(req.result);
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error || new Error('本机库打不开'));
-    req.onblocked = () => reject(new Error('本机库被别的窗口占着'));
-  });
-}
-
 const openDb = () => idb(DB, 1, (db) => {
   if (!db.objectStoreNames.contains(META)) db.createObjectStore(META, { keyPath: 'id' });
   if (!db.objectStoreNames.contains(BODY)) db.createObjectStore(BODY, { keyPath: 'id' });
 });
-
-function txDone(tx) {
-  return new Promise((resolve, reject) => {
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error || new Error('本机库写入失败'));
-    tx.onabort = () => reject(tx.error || new Error('本机库写入中止'));
-  });
-}
-
-function reqValue(req) {
-  return new Promise((resolve, reject) => {
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-}
 
 export async function listProjects() {
   const db = await openDb();
@@ -159,22 +135,10 @@ export function newProjectId() {
 // 正文一页一页地存（model/pages.js）。一卷与它的暂存（编号前加 DRAFT）合用一套页：各有各的目录，同样的页只有一份。
 // 摘要（meta）里的 rev 是这一回存的记号：上回的页还照不照用，凭它认——别的窗口又存过了，就整卷重装
 export const DRAFT = '__autosave__';
-const bookOf = (id) => (String(id).startsWith(DRAFT) ? id.slice(DRAFT.length) : String(id));
+export const bookOf = (id) => (String(id).startsWith(DRAFT) ? id.slice(DRAFT.length) : String(id));
 const pageKey = (id, page) => bookOf(id) + '\n' + page;
 
-// 要写的都在一个事务里做完：半路出了岔子、断了电，库里还是原来那样
-async function writing(fn) {
-  const db = await openDb();
-  try {
-    const tx = db.transaction([META, BODY], 'readwrite'), done = txDone(tx);
-    done.catch(() => {});
-    let out;
-    try { out = await fn(tx.objectStore(META), tx.objectStore(BODY)); }
-    catch (err) { try { tx.abort(); } catch (_err) { /* 库自己已经作罢了 */ } throw err; }
-    await done;
-    return out;
-  } finally { db.close(); }
-}
+const writing = (fn) => writeAll(openDb, [META, BODY], fn);
 
 // 这一卷与它的暂存都用不着的页，删掉
 async function sweep(metas, body, id) {
@@ -183,12 +147,12 @@ async function sweep(metas, body, id) {
     const m = await reqValue(metas.get(x));
     if (m && m.rev) for (const p of pagesIn((await reqValue(body.get(x))).toc)) used.add(pageKey(x, p));
   }
-  for (const k of await reqValue(body.getAllKeys(w.IDBKeyRange.bound(book + '\n', book + '\n\uffff')))) if (!used.has(k)) body.delete(k);
+  for (const k of await reqValue(body.getAllKeys(under(book)))) if (!used.has(k)) body.delete(k);
 }
 
 // 存一卷，存的是叫它那一刻的样子。keep：上回存成（读来）的样子，归开着的那一卷收着，就地更新；
-// 这一回要是没存成，它的记号与库里的对不上，下回自会整卷重装
-export async function saveProject({ id, name, source, scenario, gameId, keep = {} }) {
+// 这一回要是没存成，它的记号与库里的对不上，下回自会整卷重装。idle：稿子一字没动，只为跟国师说过话才留的一份
+export async function saveProject({ id, name, source, scenario, gameId, idle = false, keep = {} }) {
   const sc = snapshot(scenario);
   return writing(async (metas, body) => {
     const now = new Date().toISOString(), rev = Math.random().toString(36).slice(2, 10);
@@ -207,7 +171,7 @@ export async function saveProject({ id, name, source, scenario, gameId, keep = {
     const meta = {
       id, name: name || sc.name || '未命名剧本', era: sc.era || '', dynasty: sc.dynasty || '',
       source: source || (prev && prev.source) || null, gameId: gameId || (prev && prev.gameId) || '', createdAt: (prev && prev.createdAt) || now, updatedAt: now,
-      counts: { characters: count('characters'), factions: count('factions'), events: count('events') }, rev
+      counts: { characters: count('characters'), factions: count('factions'), events: count('events') }, idle, rev
     };
     body.put({ id, toc: contents(node) });
     metas.put(meta);
@@ -229,11 +193,17 @@ export async function loadProject(id) {
   } finally { db.close(); }
 }
 
-export const deleteProject = (id) => writing(async (metas, body) => {
-  metas.delete(id);
-  body.delete(id);
-  await sweep(metas, body, id);
-});
+// 卷与它的暂存都不在了，跟国师说过的话也一并丢掉
+export async function deleteProject(id) {
+  const book = bookOf(id);
+  const left = await writing(async (metas, body) => {
+    metas.delete(id);
+    body.delete(id);
+    await sweep(metas, body, id);
+    return !!(await reqValue(metas.get(book)) || await reqValue(metas.get(DRAFT + book)));
+  });
+  if (!left) await dropTalks(book).catch((err) => console.warn('[workshop] 话头没清掉', err));
+}
 
 // ---------- 旧工坊的卷宗（只读搬入） ----------
 const LEGACY_DB = 'tm-scenario-editor-reset-projects';

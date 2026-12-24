@@ -37,6 +37,12 @@ const findSeat = (root, seat) => { const at = relocate(root, seat.pos); return a
 // 一段话的图册。of：号 → 来历 { who 谁（你附的写文件名）, by '你' | '国师' | '稿子', seat 该放的那一处, loose（画给你挑的，没写进草稿）, framed 是立绘,
 // ask 怎么画的（再画一张照它）, big（你附的，大些的那一张）, set 同一处的几张 }；told：国师已经知道的号；used：你挑去用了、还没告诉国师的；leaves：席上摆着的几幅
 export const createPictures = () => ({ book: createBook(), of: new Map(), told: new Set(), used: new Set(), leaves: [] });
+// 图册怎么记、怎么照记着的打开（席上摆着的几幅记在那一轮话里）。同一处的几张，还是同一组
+export const packPictures = (p) => ({ list: p.book.list, of: [...p.of], told: [...p.told], used: [...p.used] });
+export function openPictures(v) {
+  const sets = new Map(), kin = (set) => { const k = set.join(); if (!sets.has(k)) sets.set(k, set); return sets.get(k); };
+  return Object.assign(createPictures(), { book: createBook(v.list), of: new Map(v.of.map(([n, it]) => [n, it.set ? Object.assign(it, { set: kin(it.set) }) : it])), told: new Set(v.told), used: new Set(v.used) });
+}
 
 // 一排挂了几幅，就挂多大：一幅大些，两幅、三幅、四幅各占一排，再多的三幅一排。折起来的，题上写着几张
 const hang = (row, n = row.children.length) => { row.hidden = !n; row.dataset.n = n === 4 ? 4 : Math.min(n, 3); if (row.fold) put(row.fold, '画了 ' + n + ' 张'); };

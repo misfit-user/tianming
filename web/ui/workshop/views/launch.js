@@ -5,30 +5,19 @@
 // 别处的稿（开卷目录里自撰的、桌面版剧本目录、旧工坊的卷宗）——没有的不列。
 import { h, replaceChildren as put } from '../../core/dom.js';
 import * as src from '../../adapter/workshop.js';
+import { lastTalks } from '../../adapter/workshop-talks.js';
 import { IDEA_SEEDS } from '../model/idea.js';
 import { modelChip } from '../agent/connect.js';
 import { press, yin } from '../agent/seals.js';
 import { openIdea } from './idea.js';
 import { cover, splitName } from './cover.js';
 import { letterPad } from './letter.js';
+import { whenText } from '../model/days.js';
 import { upright } from './upright.js';
 
 const SEEDS = 4;        // 样例一回摆几句
 const MINE = 6;         // 自己的稿先列几卷，余下收着
 const msg = (err) => String((err && err.message) || err || '未知的错');
-
-// 今天、昨天的写几点几分，今年的写月日，再早的写年月日
-export function whenText(iso, now = new Date()) {
-  const d = iso ? new Date(iso) : null;
-  if (!d || Number.isNaN(d.getTime())) return String(iso || '');
-  const pad = (n) => String(n).padStart(2, '0');
-  const hm = pad(d.getHours()) + ':' + pad(d.getMinutes());
-  const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
-  const ago = Math.round((day(now) - day(d)) / 86400000);
-  if (ago === 0) return '今天 ' + hm;
-  if (ago === 1) return '昨天 ' + hm;
-  return (d.getFullYear() === now.getFullYear() ? '' : d.getFullYear() + ' 年 ') + (d.getMonth() + 1) + ' 月 ' + d.getDate() + ' 日' + (ago > 1 && ago < 30 ? ' ' + hm : '');
-}
 
 // ctx：{ open(source, loader, opts)，notice(text)，confirm({ title, text, ok }) → Promise<bool>，refresh()，drafts：没存过的几份暂存，
 //        say(text, { send })：交国师席（立意起稿起完稿把铺开的交代呈上，可空），guoshi：国师席在不在，
@@ -94,48 +83,59 @@ function letter(ctx) {
 }
 
 // ---------- 一卷 ----------
-// name：封上题的卷名；small：小册；tag：贴在封上的一枚浮签（没存）；drop：删去这一稿
-function book({ name, small = false, tag, title, sub, lines = [], text, tip, open, drop, dropTip }) {
+// name：封上题的卷名；small：小册；tag：贴在封上的一枚浮签（没存）；owe：国师那头等着你的；drop：删去这一稿
+function book({ name, small = false, tag, title, sub, lines = [], owe, text, tip, open, drop, dropTip }) {
   const face = cover(name, { small });
   if (tag) face.append(h('i', tag));
   return h('div.ws-book' + (small ? '.small' : '') + (tag ? '.tagged' : ''),
     h('button.ws-book-main', { type: 'button', title: tip, onclick: open }, face,
-      h('span.ws-book-txt', h('b', title), sub ? h('em', sub) : null, lines.filter(Boolean).map((t) => h('small', t)), text ? h('span.p', text) : null)),
+      h('span.ws-book-txt', h('b', title), sub ? h('em', sub) : null, lines.filter(Boolean).map((t) => h('small', t)), owe ? h('small.owe', owe) : null, text ? h('span.p', text) : null)),
     drop ? h('button.ws-x', { type: 'button', title: dropTip, 'aria-label': dropTip, onclick: drop }, '×') : null);
 }
 const tally = (c, more) => [c.characters ? c.characters + ' 人' : '', c.factions ? c.factions + ' 方势力' : '', c.events ? c.events + ' 件事' : ''].concat(more || []).filter(Boolean).join(' · ');
 
 // ---------- 接着写 ----------
 function paintMine(ctx, s) {
-  const drafts = ctx.drafts.map((r) => draftBook(ctx, r));
-  s.el.hidden = !drafts.length;
-  put(s.body, drafts);
-  src.listProjects().then((all) => {
-    const rows = all.filter((x) => !String(x.id).startsWith('__'));
-    const shown = ctx.memo.all ? rows : rows.slice(0, Math.max(0, MINE - drafts.length));
-    s.el.hidden = !drafts.length && !rows.length;
-    put(s.body, drafts, shown.map((p) => mineBook(ctx, p)));
-    s.more(rows.length > shown.length ? h('button', { type: 'button', onclick: () => { ctx.memo.all = true; ctx.refresh(); } }, upright('还有 ' + (rows.length - shown.length) + ' 卷')) : null);
-  }).catch((err) => { s.el.hidden = false; put(s.body, drafts, h('p.ws-none', '卷宗读不出：' + msg(err))); });
+  const lay = (projects, talks) => {
+    // 一卷又有没存的一份的，国师那头等着什么，写在没存的那一份上
+    const saved = new Set(projects.map((p) => p.id)), wet = new Set(ctx.drafts.map((r) => src.bookOf(r.id)));
+    const drafts = ctx.drafts.map((r) => { const id = src.bookOf(r.id); return draftBook(ctx, r, talks.get(id), saved.has(id)); });
+    const shown = ctx.memo.all ? projects : projects.slice(0, Math.max(0, MINE - drafts.length));
+    s.el.hidden = !drafts.length && !projects.length;
+    put(s.body, drafts, shown.map((p) => mineBook(ctx, p, wet.has(p.id) ? null : talks.get(p.id))));
+    s.more(projects.length > shown.length ? h('button', { type: 'button', onclick: () => { ctx.memo.all = true; ctx.refresh(); } }, upright('还有 ' + (projects.length - shown.length) + ' 卷')) : null);
+  };
+  lay([], new Map());
+  src.listProjects().then(async (all) => {
+    let talks = new Map();
+    try { talks = await lastTalks(new Set(all.map((x) => src.bookOf(x.id)))); } catch (err) { console.warn('[workshop] 各卷说到哪儿读不出', err); }
+    lay(all.filter((x) => !String(x.id).startsWith('__')), talks);
+  }).catch((err) => { s.el.hidden = false; s.body.append(h('p.ws-none', '卷宗读不出：' + msg(err))); });
 }
-function draftBook(ctx, r) {
-  return book({ name: r.name, small: true, tag: '没存', title: splitName(r.name)[0] || '未命名剧本', sub: r.era, lines: ['暂存于 ' + whenText(r.updatedAt), baseOf(r)],
-    tip: '接着上回没存的稿子写', open: () => ctx.open({ kind: 'resume', ref: r.id, label: (r.source && r.source.label) || '暂存' }, () => src.loadProject(r.id)),
+// 国师那头停在哪一步（m：那一卷末了一段话的摘要，见 agent/desk.js 的 standingOf）
+const oweOf = (m) => (!m ? '' : m.state === 'folio' ? '国师的折子等你取舍' + (m.wait ? ' · ' + m.wait + ' 处' : '') : { plan: '国师的计划等你批', ask: '国师等你回话', run: '国师还没做完', left: '国师还没做完' }[m.state] || '');
+const saidOf = (m) => (m && m.turns ? '跟国师说过 ' + m.turns + ' 轮' : '');
+// 弃稿、删稿：这一卷一份也不剩了，跟国师说过的话也随着去
+const alsoTalk = (m) => (saidOf(m) ? '跟国师说过的话也一并丢掉，' : '');
+// saved：卷宗里另有存好的一份
+function draftBook(ctx, r, m, saved) {
+  return book({ name: r.name, small: true, tag: r.idle ? '' : '没存', title: splitName(r.name)[0] || '未命名剧本', sub: r.era, lines: [r.idle ? [whenText(r.updatedAt), saidOf(m)].filter(Boolean).join(' · ') : '暂存于 ' + whenText(r.updatedAt), baseOf(r)], owe: oweOf(m),
+    tip: r.idle ? '接着上回跟国师说的话' : '接着上回没存的稿子写', open: () => ctx.open({ kind: 'resume', ref: r.id, label: (r.source && r.source.label) || '暂存' }, () => src.loadProject(r.id)),
     dropTip: '弃去这份暂存', drop: async () => {
-      if (!(await ctx.confirm({ title: '弃稿', text: '弃去上回没存的「' + (r.name || '未命名剧本') + '」？弃了找不回。', ok: '弃去' }))) return;
+      if (!(await ctx.confirm({ title: '弃稿', text: '弃去' + (r.idle ? '' : '上回没存的') + '「' + (r.name || '未命名剧本') + '」？' + alsoTalk(saved ? null : m) + '弃了找不回。', ok: '弃去' }))) return;
       await src.deleteProject(r.id);
       ctx.refresh();
     } });
 }
 const NO_BASE = new Set(['blank', 'idea', 'project']);   // 从空白、立意起的，没有底本可说
 const baseOf = (p) => (p.source && p.source.label && !NO_BASE.has(p.source.kind) && p.source.label !== p.name ? '底本：' + splitName(p.source.label)[0] : '');
-function mineBook(ctx, p) {
+function mineBook(ctx, p, m) {
   const [title, sub] = splitName(p.name);
   return book({ name: p.name, small: true, title: title || '未命名剧本', sub: p.era || sub,
-    lines: [[whenText(p.updatedAt), p.counts ? tally({ characters: p.counts.characters, factions: p.counts.factions }) : ''].filter(Boolean).join(' · '), baseOf(p)],
+    lines: [[whenText(p.updatedAt), p.counts ? tally({ characters: p.counts.characters, factions: p.counts.factions }) : ''].filter(Boolean).join(' · '), baseOf(p)], owe: oweOf(m),
     tip: '接着写「' + (p.name || '未命名剧本') + '」', open: () => ctx.open({ kind: 'project', ref: p.id, label: p.name }, () => src.loadProject(p.id)),
     dropTip: '从卷宗里删去这一稿', drop: async () => {
-      if (!(await ctx.confirm({ title: '删稿', text: '从工坊卷宗里删去「' + (p.name || '未命名剧本') + '」？删了找不回。', ok: '删去' }))) return;
+      if (!(await ctx.confirm({ title: '删稿', text: '从工坊卷宗里删去「' + (p.name || '未命名剧本') + '」？' + alsoTalk(m) + '删了找不回。', ok: '删去' }))) return;
       await src.deleteProject(p.id);
       ctx.refresh();
     } });

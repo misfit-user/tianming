@@ -127,6 +127,28 @@ const J = (v) => JSON.stringify(v);
     await until(() => view.scene.marks && side() === '落后', '账上那一笔圈出来');
     check(ringed() === set('甲州', '丙州', '己州') && by('wa-mode').textContent.includes('己州'), '账上的一笔照样圈得出，停在点的那一处：' + by('wa-mode').textContent);
 
+    // ———— 旧话里落过的一笔 ————
+    by('wa').fire('keydown', { key: 'Escape', target: by('wa-canvas') });
+    await until(() => st.rows.every((r) => (r.res || []).every((x) => x.k !== 'landed' || x.id)), '记上账');
+    st.dock.recall(JSON.parse(J(st.rows)));
+    const card = all(st.log, (e) => e.has('ag-landed')).pop();
+    await until(() => !card.find((e) => e.has('ag-back')).hidden, '旧短笺认着账');
+    check(!view.scene.marks, '翻开旧话，图上不自己圈');
+    for (const what of ['翻出来的', '撤了又落回来的']) {
+      button(card, '图上看').click();
+      await until(() => view.scene.marks && side() === '落后', what + '一笔在图上圈出来');
+      check(whose('甲州') === '南朝' && ringed() === set('甲州', '丙州', '己州'), what + '一笔，图上照样圈得出：' + ringed());
+      by('wa').fire('keydown', { key: 'Escape', target: by('wa-canvas') });
+      if (what !== '翻出来的') break;
+      button(card, '撤回').click();
+      await until(() => shell.el.parentNode.find((e) => e.has('q-juan-veil')) || !M.index(doc.scenario).cells.some((c) => c.label === '己州新'), '撤回旧话里的一笔');
+      const yes = shell.el.parentNode.find((e) => e.has('q-yapai') && e.textContent.includes('撤回'));
+      if (yes) yes.click();
+      await until(() => !M.index(doc.scenario).cells.some((c) => c.label === '己州新') && button(card, '图上看').hidden, '撤回旧话里的一笔');
+      button(card, '落回去').click();
+      await until(() => M.index(doc.scenario).cells.some((c) => c.label === '己州新') && !button(card, '图上看').hidden, '落回来');
+    }
+
     // ———— 图正摆着，折子一上来就圈 ————
     shell.navigate({ chapter: 'adminMap', key: 'map' });
     await say({ kind: 'cell', id: id('丁州'), terrain: '林地' });

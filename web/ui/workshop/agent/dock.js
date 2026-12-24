@@ -32,7 +32,7 @@ import { readIssues, issueLine } from '../model/checkup.js';
 import { chapterAsks, nextAsks } from '../model/asks.js';
 import { register, locate } from '../model/register.js';
 import { nameBook, calledNote } from '../model/names.js';
-import { READ_ONLY, runFlags, answerOf, explanationOf } from './kinds.js';
+import { DOES, READ_ONLY, runFlags, answerOf, explanationOf } from './kinds.js';
 import { PERMS, permOf, nextPerm, worldKindOf, admit, withAttachments, composeOpts, ctxMeter } from './compose.js';
 import { format } from '../model/path.js';
 import { missedOf } from './steps.js';
@@ -52,6 +52,10 @@ import { typeIn } from '../views/scratch.js';
 import { modelState, connectPane } from './connect.js';
 import { painterPane } from './painter.js';
 import { createEasel, createPictures } from './pictures.js';
+import { createTalks } from './talks.js';
+import { deskOf, filesOf, mindOf, picsOf, draftOf, standingOf, seatDesk, refill } from './desk.js';
+import { hashOf } from '../model/talk.js';
+import { dayOf, whenText } from '../model/days.js';
 
 const MODE_KEY = 'tm_ws_agent_mode';
 const DESTRUCTIVE_KEY = 'tm_ws_agent_destructive';
@@ -66,9 +70,10 @@ const PH = {
 };
 const CONTINUE = '继续完成上面尚未完成的改动，全部完成后再调用 finish，不要重复已做的。';
 const EXECUTE = '按上面的计划执行这些改动；改完用 validateDraft 自查后调用 finish。';
-const DOES = /^(?:edit|plan|execute|continue|resume)$/;   // 动手的几类（问、审阅、讲解、体检不算）
 const LANDED = '已落笔。接着说，就在同一段对话里';
-const STOP_CN = { answered: '答了', explained: '讲完了', finish: '完成', maxIterations: '轮数用完', tokenBudget: '上下文超限', outputLimit: '单次输出超限', finishBlocked: '校验未过', noToolCalls: '国师没再动手', aborted: '停下了', planned: '已出计划', needsClarification: '要请教', needsConfirmation: '要你定夺', noProgress: '没有进展', taskBudget: '预算用完' };
+const CLOSED = { stopReason: 'closed', completion: { status: 'cancelled' } };   // 做到一半席就关了的：一轮的结果只有这些
+const RECENT = 12;   // 翻出来的旧话先画末了几条，再往前的点了才画
+const STOP_CN = { answered: '答了', explained: '讲完了', finish: '完成', maxIterations: '轮数用完', tokenBudget: '上下文超限', outputLimit: '单次输出超限', finishBlocked: '校验未过', noToolCalls: '国师没再动手', aborted: '停下了', closed: '关上的时候还没完', planned: '已出计划', needsClarification: '要请教', needsConfirmation: '要你定夺', noProgress: '没有进展', taskBudget: '预算用完' };
 
 let cssReady = null;
 function ensureCss() {
@@ -102,10 +107,13 @@ const ringIcon = () => svgEl('svg', { viewBox: '0 0 18 18', 'aria-hidden': 'true
   svgEl('circle', { class: 'bg', cx: '9', cy: '9', r: '6.5' }),
   svgEl('circle', { class: 'fg', cx: '9', cy: '9', r: '6.5', 'stroke-dasharray': RING.toFixed(2), 'stroke-dashoffset': RING.toFixed(2) }));
 
-// 席上的状态挂在工坊 session 上：掩卷再开，对话、没落笔的折子都还在（换了一卷就重来）
+// 一段话起头时的样子：换卷、另起话头，都从这里起
+const afresh = () => ({ log: null, rows: [], ways: [], conversation: null, title: '', request: '', subject: '', asking: null, pendingPlan: null, going: null, autoCont: 0, notes: [], landed: null, recovery: null, owed: null,
+  draft: null, base: null, baseIssues: null, lease: null, work: null, atlasLog: [], atlasAt: 0, folio: null, rejected: new Set(), refused: new Set(), fx: [], fxOff: new Set(), doubts: [], checked: false,
+  carry: [], big: [], told: new Set(), pics: createPictures(), ctx: null, ctxParts: null, usage: null, speed: null });
+// 席上的状态挂在工坊 session 上：掩卷再开，对话、没落笔的折子都还在（换了一卷就换那一卷的，见 talks.js）
 function stateOf(session) {
-  if (!session.agent) session.agent = { mode: loadMode(), doc: null, log: null, rows: [], ways: [], conversation: null, draft: null, base: null, baseIssues: null, lease: null, work: null, atlasLog: [], atlasAt: 0, rejected: new Set(), folio: null, pendingPlan: null, recovery: null, request: '', title: '', asking: null, autoCont: 0, notes: [], run: null, offDoc: null,
-    destructive: loadDestructive(), refused: new Set(), landed: null, att: { files: [], images: [] }, carry: [], told: new Set(), ctx: null, ctxParts: null, usage: null, speed: null, fx: [], fxOff: new Set(), charges: [], pics: createPictures(), dock: null };
+  if (!session.agent) session.agent = Object.assign({ mode: loadMode(), destructive: loadDestructive(), doc: null, book: '', run: null, offDoc: null, charges: [], att: { files: [], images: [] }, talk: null, waking: null, mute: false, dock: null }, afresh());
   return session.agent;
 }
 
@@ -133,7 +141,7 @@ export async function createDock(shellApi) {
   const focusChip = h('div.ag-focus', { hidden: true });
   const attRow = h('div.ag-att', { hidden: true });
   const input = h('textarea.ag-in', { rows: 2, spellcheck: 'false', placeholder: PH.review,
-    oninput: (e) => { calling.typed(e); paintGo(); },
+    oninput: (e) => { calling.typed(e); paintGo(); talks.soon('desk'); },
     oncompositionend: () => calling.typed(),
     onkeydown: (e) => {
       if (calling.onkey(e)) return;
@@ -174,10 +182,10 @@ export async function createDock(shellApi) {
   const calling = createCalling({ input, book: wetBook, sc: () => (waiting() ? st.draft : st.doc.scenario),
     recent: () => visited(), page: () => (api.session && api.session.ui && api.session.ui.key ? api.session.ui.key.get(api.session.ui.chapter) || '' : ''), acts: () => acts(),
     pane: { show: (nodes) => openPop('call', null, nodes), hide: () => { if (popKind === 'call') closePop(); }, shown: () => popKind === 'call' } });
-  const easel = createEasel({ st, fill: (text) => fill(text), notice: (...a) => api.notice(...a), moved: (force) => toEnd(force),
+  const easel = createEasel({ st, fill: (text) => fill(text), notice: (...a) => api.notice(...a), moved: (force) => { toEnd(force); talks.soon(); },
     shelve: (said) => { if (st.folio && !spotsOf(st.work, st.rejected) && !st.fx.length) discard(st.folio.t, said); } });
   const named = createNamed({ book: docBook, go: (segs) => go(segs), gone: (name) => setStatus(waiting() && wetBook().find(name).some((f) => f.text === name) ? '「' + name + '」还在折子上，落了笔才翻得到' : '稿子里没有「' + name + '」了', 'warn') });
-  const pen = (text) => { if (input.value !== text) input.value = text; calling.paint(); paintGo(); };   // 笺上换成这几个字
+  const pen = (text) => { if (input.value !== text) input.value = text; calling.paint(); paintGo(); talks.soon('desk'); };   // 笺上换成这几个字
   const box = h('div.ag-box', pop, jobs.el, focusChip, attRow, h('div.ag-pad', calling.layer, input), bar);
   const status = h('span.ag-status', { 'aria-live': 'polite' });
   // 没话说的时候，状态那一行写着两样快法，按下去就替人打上
@@ -188,6 +196,17 @@ export async function createDock(shellApi) {
   const compose = h('div.ag-compose', box, srow, fileIn);
   const el = h('section.ag', { 'aria-label': '国师席' }, head, logBox, compose);
   const spread = createSpread(el);
+
+  // 话头存取：随手记进本机，再翻开这一卷就照样摆回来（talks.js 管几时存取，desk.js 管每页装什么）
+  const talks = createTalks({ st, mind: () => mindOf(st), pics: () => picsOf(st), draft: () => draftOf(st), files: (left) => filesOf(st, left), standing: () => standingOf(st),
+    desk: (left) => deskOf(st, { words: input.value, picks: calling.picks(), pinned, focusOff }, left),
+    worth: (left) => st.rows.length > 0 || (!left && !!(input.value.trim() || st.att.files.length || st.att.images.length)),
+    trouble: (why) => setStatus('这段话没存下来：' + why + '（稿子不受牵连）', 'warn') });
+  // 卡上按过、写过的都记在那一轮里，跟着存一回
+  for (const type of ['click', 'input']) el.addEventListener(type, (e) => { if (e.target !== input) talks.soon('rows', 'desk'); });
+  const onAway = () => { if (document.visibilityState === 'hidden') talks.now(); };
+  document.addEventListener('visibilitychange', onAway);
+  window.addEventListener('pagehide', () => talks.now());
 
   // 资料也能直接拖到席上
   el.addEventListener('dragover', (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { e.preventDefault(); el.classList.add('drag'); } });
@@ -312,12 +331,7 @@ export async function createDock(shellApi) {
 
   // ---------- 附件 ----------
   // 笺上待发的（st.att）随下一句交出去；文本资料交出去后随这段对话附着（st.carry），图片只随那一句
-  const textOf = (f) => new Promise((ok, no) => {
-    const rd = new FileReader();
-    rd.onload = () => ok({ text: String(rd.result || '') });
-    rd.onerror = () => no(new Error('读不出来'));
-    rd.readAsText(f);
-  });
+  const textOf = (f) => f.text().then((text) => ({ text }), () => { throw new Error('读不出来'); });
   function ingest(list) {
     const files = [...(list || [])];
     if (!files.length) return;
@@ -328,6 +342,7 @@ export async function createDock(shellApi) {
       if (!a.ok) { refused = a.why; continue; }
       const item = { name: String(f.name || '附件'), loading: true };
       const att = st.att;
+      st.big = st.big.filter((x) => x.name !== item.name);
       (a.kind === 'image' ? att.images : att.files).push(item);
       added++;
       (a.kind === 'image' ? easel.wash(f) : textOf(f)).then((r) => Object.assign(item, r), (err) => {
@@ -355,8 +370,12 @@ export async function createDock(shellApi) {
       chips.push(h('span.ag-chip.img', { title: '「' + im.name + '」随下一句交给国师看' }, im.url ? h('img', { src: im.url, alt: im.name }) : h('small', '读取中'),
         x('不附了', () => { st.att.images = st.att.images.filter((c) => c !== im); })));
     }
+    for (const f of st.big) {
+      chips.push(h('span.ag-chip.big', { title: '「' + f.name + '」太长，没随这段话存进本机：国师还要查它，就重新附上' }, h('span', f.name), h('small', '要重新附上'), x('不附了', () => { st.big = st.big.filter((c) => c !== f); })));
+    }
     put(attRow, chips);
     attRow.hidden = !chips.length;
+    talks.soon('desk', 'files');
   }
   const attLoading = () => st.att.files.some((f) => f.loading) || st.att.images.some((i) => i.loading);
   // 交出笺上待发的附件：文本并进这段对话的附件（同名的换新），图片只随这一句
@@ -501,24 +520,26 @@ export async function createDock(shellApi) {
     st.log.scrollTop = st.log.scrollHeight;
   }
   function setDoc(doc) {
-    if (doc === st.doc && st.log) { attachLog(); paintAll(); paintFocus(); return; }
-    if (st.run) stop(true);
+    if (doc === st.doc && st.log) { attachLog(); paintAll(); paintFocus(); if (st.owed) waked = rouse(); return; }
+    cut();
+    talks.leave();   // 原来那一卷说到哪儿、笺上写了什么，记下
     spread.stow(true);
     st.offDoc?.();
     easel.halt();
-    Object.assign(st, { doc, log: null, rows: [], ways: [], conversation: null, draft: null, base: null, baseIssues: null, lease: null, work: null, atlasLog: [], atlasAt: 0, folio: null, pendingPlan: null, recovery: null, request: '', title: '', asking: null, autoCont: 0, notes: [], run: null, offDoc: null,
-      att: { files: [], images: [] }, carry: [], told: new Set(), ctx: null, ctxParts: null, usage: null, speed: null, fx: [], fxOff: new Set(), landed: null, pics: createPictures() });
+    pinned = null;
+    focusOff = false;
+    Object.assign(st, afresh(), { doc, book: doc ? api.session.book || doc.id : '', offDoc: null, att: { files: [], images: [] }, waking: null, mute: false });
     st.charges = doc ? loadCharges(fileKey()) : [];
     jobs.reset();
     calling.keep([]);
-    calling.paint();
-    st.rejected = new Set();
+    pen('');
     strokes.reset();
     if (doc) {
       // 你撤销、重做国师的那几笔：下一句告诉国师（以当前稿为准，别当撤掉的还在）
       st.offDoc = doc.on('change', (c) => {
         if (c.entry && c.entry.kind === 'guoshi' && (c.kind === 'undo' || c.kind === 'redo')) {
           st.notes.push((c.kind === 'undo' ? '撤销了「' : '又恢复了「') + c.entry.label + '」那一笔');
+          talks.soon('desk');
           if (said === LANDED) setStatus('');
         }
         strokes.follow(c);
@@ -532,6 +553,7 @@ export async function createDock(shellApi) {
     paintFocus();
     setRunning(false);
     setStatus(doc ? '' : '开卷之后，国师才能动手。');
+    if (doc) waked = wake();
   }
   const follow = () => st.log && st.log.scrollHeight - st.log.scrollTop - st.log.clientHeight < 80;
   let riding = true;   // 跟着往下滚：人往上翻着看，就不拽回来
@@ -627,11 +649,107 @@ export async function createDock(shellApi) {
     st.log.append(slipOf(rec));
     toEnd(true);
   }
-  // 把记着的一段话照样画出来
+  // 把记着的一段话照样画出来 → 记着的一轮 → 画它的那一头（turn.js）。换了一天的隔一道日子，末了一道写着上回说到什么时候。
+  // 话长的先画末了一截，要看前头的再画（还等着人定夺的，总在画出来的里头）
+  const dayMark = (text) => h('div.ag-day', h('span', text));
+  const waits = (x) => x.k === 'folio' || (!x.over && /^(?:plan|ask|remon)$/.test(x.k));
   function recall(rows) {
+    const turns = new Map();
     st.rows = rows;
+    if (!rows.length) return turns;
     clearEmpty();
-    st.log.append(...rows.map((r) => { const el = r.t === 'u' ? slipOf(r) : turnOf(r).el; el.classList.add('past'); return el; }));
+    const held = rows.findIndex((r) => r.t === 'g' && r.res.some(waits)), last = rows[rows.length - 1];
+    let top = Math.max(0, Math.min(rows.length - RECENT, held < 0 ? rows.length : held));
+    if (top && rows[top].t === 'g') top--;   // 一问一答不拆开
+    const lay = (r, i) => {
+      const t = r.t === 'g' ? turnOf(r) : null, el = t ? t.el : slipOf(r), day = dayOf(r.at);
+      if (t) turns.set(r, t);
+      el.classList.add('past');
+      return (i ? dayOf(rows[i - 1].at) !== day : day !== '今天') ? [dayMark(day), el] : [el];
+    };
+    const more = h('button.ag-earlier', { type: 'button', onclick: () => {
+      const from = Math.max(0, top - RECENT), at = more.nextSibling, y = at.getBoundingClientRect().top;
+      for (let i = from; i < top; i++) for (const x of lay(rows[i], i)) at.before(x);
+      top = from;
+      label();
+      st.log.scrollTop += at.getBoundingClientRect().top - y;   // 眼前看着的还在原处
+    } });
+    const label = () => { more.hidden = !top; more.textContent = '前面还有 ' + Math.max(1, rows.slice(0, top).filter((r) => r.t === 'u').length) + ' 轮话'; };
+    label();
+    st.log.append(more, ...rows.slice(top).flatMap((r, i) => lay(r, top + i)), dayMark(whenText(last.at + (last.spent || 0)) + ' 说到这里'));
+    return turns;
+  }
+
+  // ---------- 翻开一卷：上回说到一半的话，照原样摆回来 ----------
+  // 只是摆回来：不问模型，也不动稿子一个字
+  let waked = Promise.resolve();
+  async function wake() {
+    const me = st.waking = {}, bad = (what, err) => { console.warn('[workshop] ' + what, err); setStatus(what + '：' + msg(err), 'warn'); };
+    let got = null;
+    el.classList.add('waking');
+    try { got = await talks.last(st.book); }
+    catch (err) { if (st.waking === me) bad('上回说的话没翻出来', err); }
+    if (st.waking === me) st.waking = null; else got = null;   // 其间换了卷、另起了话头，就不必摆了
+    if (!st.waking) el.classList.remove('waking');
+    if (!got) { talks.soon('desk'); return; }
+    try { await seat(got); }
+    catch (err) { bad('上回说的话没摆全', err); }
+  }
+  async function seat(got) {
+    const { talk, meta, rows, desk, draft } = got, last = rows[rows.length - 1];
+    st.talk = talk;
+    seatDesk(st, got);
+    if (last && last.spent === null) last.spent = Math.max(0, meta.at - last.at);   // 做到一半就断了的
+    if (desk.pen) {
+      if (!input.value) { calling.keep(desk.pen.picks); pen(desk.pen.words); }
+      ({ pinned, focusOff } = desk.pen);
+    }
+    const turns = recall(rows), own = [...turns.values()].filter((t) => DOES.test(t.rec.kind));
+    let folio = null;
+    for (const t of turns.values()) for (const x of t.rec.res.filter(waits)) {
+      if (x.k === 'folio') folio = { t, x };
+      else if (x.k === 'plan') st.pendingPlan = { t, listed: desk.listed, card: t.at(x) };
+      else st.asking = t.at(x);
+    }
+    paintAll();
+    paintFocus();
+    jobs.paint();
+    toEnd(true);
+    if (!draft && !desk.run) return;
+    st.owed = { draft, folio, run: desk.run, turn: desk.run ? turns.get(last) : own[own.length - 1] };
+    await rouse();
+  }
+  // 草稿要等国师就了座才重做得出来；没就座的，先照原样存着，下回呈话时再来
+  async function rouse() {
+    try { await agent.ensure(); } catch (err) { setStatus('国师没就座，上回没落的改动先存着：' + msg(err), 'warn'); return; }
+    await frame();
+    remake();
+  }
+  // 上回的草稿照记着的重做出来，并在眼下的稿子上。等着取舍的，折子摆回原处；做到一半就断了的，照「没做完」收拾
+  function remake() {
+    if (!st.owed || !st.doc) return;
+    const { draft: d, folio: was, run, turn } = st.owed;
+    let lost = '';
+    st.owed = null;
+    if (d) {
+      startDraft();
+      const clash = refill(st, d), sc = st.doc.scenario, name = (x) => (x.type === 'atlas' ? labelOf(null, x) : pathLabel(sc, relocate(sc, x.at)));
+      if (!clash) lost = '没落的改动没带回来：舆图上的几笔与别的缠在一处，其中有你后来动过的。';
+      else if (clash.length) lost = '有 ' + clash.length + ' 处你后来动过，没带回来：' + clashes(clash, name) + '。';
+      if (lost) st.notes.push('你的草稿里，' + (clash ? '有 ' + clash.length + ' 处作者后来动过，没并进来：' + clashes(clash, name) : '先前的改动都没并进来') + '。以当前稿为准');
+    }
+    if (was) {
+      const work = layOut(st.base, snapshot(st.draft), st.atlasLog);
+      if (work.entries.length || st.fx.length) {
+        const v = work.entries.length ? verdictNow() : null;
+        folio(was.t, work, v, d.folio.label, { x: was.x, off: new Set(d.folio.off), fxOff: d.folio.fxOff, note: lost });
+        setStatus(v && v.blocking.length ? '带来 ' + v.blocking.length + ' 样新问题，会拦住落笔' : '等你取舍');
+        showNew();
+        reveal(was.t.el);
+      } else { was.t.swap(was.x, { k: 'dim', text: lost || '这份折子上的改动，稿子上都已经有了。' }); clearDraft(); }
+    } else if (lost) { if (turn) turn.show({ k: 'dim', text: lost }); else setStatus(lost, 'warn'); }
+    if (run && turn) settle(turn, CLOSED, run);
+    talks.soon();
   }
   // 记着的一处（align.js 的 posOf）→ 翻过去的动作。末一格还空着的，翻到它该在的地方；那一条已不在稿上了 → null
   function seek(pos, name) {
@@ -724,15 +842,18 @@ export async function createDock(shellApi) {
     const request = withAttachments(order + calledIn(order, draft, o.picks), fresh, known) + easel.news(o.images || [], ro ? new Set() : st.pics.told);
     if (!ro) for (const f of st.carry) st.told.add(f.name);
     const t = newTurn(o.kind, ro ? ro.label : planOnly ? '问策' : o.kind === 'execute' ? '按计划执行' : o.kind === 'continue' || o.kind === 'resume' ? '接着做' : '动手', draft, led);
-    const run = { t, doc, led, draft };
+    const run = { t, doc, led, draft, asked: askedOf(o) };
     t.ask = o;
     st.run = run;
+    st.going = null;
     setRunning(true);
     if (led) jobs.begin(charges);
     if (seeds.length) t.charged({ began: [C.nowOf(C.liveOf(charges))] });
     const doing = ro ? ro.busy : planOnly ? '国师在拟计划，不动稿子' : '国师在动手';
     setStatus(doing, 'busy');
     t.wait();
+    talks.soon();
+    api.keep?.();   // 从没存过的卷，说上话就先留一份：下回翻开，话才有着落
     const live = () => st.run === run && st.doc === doc && !disposed;
     const opts = Object.assign(runFlags(o.kind), composeOpts({ destructive: st.destructive, worldKind: worldKindOf(doc.scenario), files: st.carry, images: o.images || [] }), {
       editorContext: o.context != null ? o.context : editorContext(),
@@ -742,10 +863,12 @@ export async function createDock(shellApi) {
       onStep: (step) => {
         if (!live()) { agent.abort(); return; }
         t.step(step);
+        talks.soon('tail');
+        if (!ro && step.name === 'flagUncertain' && step.input) st.doubts = st.doubts.filter((u) => u.path !== step.input.path).concat({ path: step.input.path, reason: step.input.reason });
         if (!ro && step.tokensUsed) { st.ctx = { used: step.tokensUsed, budget: step.budget || 0 }; paintMeter(); }
         setStatus(doing + ' · 第 ' + (step.iteration || 1) + ' 轮', 'busy');
       },
-      onText: (text) => { if (live()) t.say(text); }
+      onText: (text) => { if (live()) { t.say(text); talks.soon('tail'); } }
     });
     if (continuing && st.conversation) opts.priorConversation = st.conversation;
     if (seeds.length) opts.initialTodos = seeds;
@@ -757,11 +880,19 @@ export async function createDock(shellApi) {
     if (agent.webReady()) opts.webAsk = (req) => (live() ? askWeb(t, req) : Promise.resolve(false));
     opts.pictures = easel.port(t, { draft, auto: st.mode === 'auto' });
     if (o.kind === 'resume' && st.recovery && agent.canResume(st.recovery.state, draft)) opts.resumeState = st.recovery.state;
+    // 一步做完，对话与草稿正对得齐：抄下这时候的样子。断在半路的（关了席、关了程序），从这里接着
+    const from = opts.resumeState ? st.atlasAt : st.atlasLog.length;
+    if (!ro) opts.onRound = (r) => {
+      if (!live()) return;
+      Object.assign(run, { mind: r.conversation.slice(), at: snapshot(draft), log: st.atlasLog.slice(0, from).concat(r.atlasWrites), fx: mergeEffects(st.fx, r.sideEffects) });
+      talks.soon('tail', 'mind', 'desk', 'pics', 'draft');
+    };
     let res = null, error = null;
     try { res = await agent.run(draft, request, opts); }
     catch (err) { error = err; res = err && err.partial ? err.partial : null; }
-    if (st.run !== run) return;    // 停掉、换卷：这一轮作罢
+    if (st.run !== run) return;    // 掩卷、换卷：这一轮作罢
     st.run = null;
+    talks.soon();
     setRunning(false);
     latest.hidden = true;
     t.close();
@@ -773,6 +904,7 @@ export async function createDock(shellApi) {
       if (!opts.resumeState) st.atlasAt = st.atlasLog.length;
       st.atlasLog = st.atlasLog.slice(0, st.atlasAt).concat(res.atlasWrites || []);
       if (st.draft) st.fx = mergeEffects(st.fx, res.sideEffects);   // 想记下的跟着这份草稿：落笔才存，放弃就不存
+      if ((res.historyChecks || []).length) st.checked = true;
       if (res.tokensBreakdown) st.ctxParts = res.tokensBreakdown;
       if (typeof res.tokensUsed === 'number' && res.tokensUsed > 0) st.ctx = { used: res.tokensUsed, budget: (st.ctx && st.ctx.budget) || 0 };
     }
@@ -794,7 +926,8 @@ export async function createDock(shellApi) {
     t.show({ k: 'dim', text: (full ? '这段话装满了，另起一段接着办' : '这一回的轮数用完了，已有实改，接着' + (left.length ? '办' : '做')) + (left.length ? '余下的 ' + left.length + ' 件' : '') + '（第 ' + st.autoCont + ' 回，至多 ' + most + ' 回）……' });
     if (full) { st.conversation = null; st.recovery = null; st.told = new Set(); st.pics.told = new Set(); }
     const request = full ? '前一段话装满了，这是接着办的后半截：草稿里已有前面做好的改动，不必重做。原话是：\n' + st.request + '\n\n' + C.orderText(st.charges) : CONTINUE;
-    setTimeout(() => runTurn({ kind: 'continue', request }), 60);
+    const next = st.going = { t, led: true, asked: { kind: 'continue', request } };
+    setTimeout(() => { if (st.going === next) runTurn(next.asked); }, 60);
     return true;
   }
   function settle(t, res, o) {
@@ -820,8 +953,10 @@ export async function createDock(shellApi) {
   }
 
   async function ready() {
+    await waked;
     try { await agent.ensure(); }
     catch (err) { setStatus('国师没就座：' + msg(err), 'warn'); return false; }
+    remake();
     paintModel();
     if (agent.apiState().ready) return true;
     setStatus('还没接模型：先接上，再呈', 'warn');
@@ -843,6 +978,8 @@ export async function createDock(shellApi) {
     st.recovery = null;
     st.fx = [];
     st.fxOff = new Set();
+    st.doubts = [];
+    st.checked = false;
   }
   // 等批的计划作罢：那张计划的钮换成一句话
   function dropPlan(note) {
@@ -856,8 +993,10 @@ export async function createDock(shellApi) {
     st.atlasLog = []; st.atlasAt = 0;
     st.rejected = new Set(); st.refused = new Set();
     st.fx = []; st.fxOff = new Set();
+    st.doubts = []; st.checked = false;
     paintPend();
     jobs.paint();
+    talks.soon();
   }
   function baseIssues() {
     if (!st.baseIssues && st.base) st.baseIssues = agent.issuesOf(st.base);
@@ -878,7 +1017,7 @@ export async function createDock(shellApi) {
     if (!n) {
       t.show({ k: 'dim', text: easel.loose(t) ? '中意' + (easel.loose(t) > 1 ? '哪张' : '的话') + '，点一下就放进稿子。' : res.completion && res.completion.status === 'unchanged' ? '看过了，稿子不用动。' : '这一轮没改稿子。' });
       if (st.fx.length) {
-        folio(t, work, res, null, '');
+        folio(t, work, null, '');
         setStatus('国师想记下 ' + st.fx.length + ' 条，记不记你定');
         return;
       }
@@ -887,7 +1026,7 @@ export async function createDock(shellApi) {
       return;
     }
     const v = verdictNow();
-    folio(t, work, res, v, '');
+    folio(t, work, v, '');
     setStatus(v.blocking.length ? '带来 ' + v.blocking.length + ' 样新问题，会拦住落笔' : '等你取舍');   // 几处，右边「待审」写着
     if (st.mode === 'auto' && res.completion && /^(completed|unchanged)$/.test(res.completion.status)) {
       // 记下的记忆、技能存在本机，Ctrl+Z 撤不回：放行只替你落稿子，碰到要记下的就停下等你过目
@@ -903,29 +1042,30 @@ export async function createDock(shellApi) {
 
   let folios = 0;   // 上过几份折子：图上圈着的是哪一份，凭这个认
   // 改动折子：一处一处取舍（怎么画见 sheet.js）；v 为空：稿子没改，只有国师想记下的。
-  // 接着上一份草稿改的，折子是两轮合在一处的：上一份里舍掉的，还是老样子的仍旧舍着
-  function folio(t, work, res, v, applyLabel) {
+  // 接着上一份草稿改的，折子是两轮合在一处的：上一份里舍掉的，还是老样子的仍旧舍着。
+  // was：翻回来的旧话里那一份 { x 摆在哪一样上, off 舍掉的（记认，见 desk.js）, fxOff, note 有几处没带回来 }
+  function folio(t, work, v, label, was = null) {
     st.work = work;
-    const refused = work.whole ? new Set() : st.refused;
-    st.rejected = new Set(refused.size ? work.entries.flatMap((x, i) => (refused.has(signOf(x)) ? [i] : [])) : []);   // 舍掉的：在 work.entries 里的第几处
+    const refused = work.whole ? new Set() : st.refused, out = was ? (x) => was.off.has(hashOf(signOf(x))) : (x) => refused.has(signOf(x));
+    st.rejected = new Set((was ? was.off : refused).size ? work.entries.flatMap((x, i) => (out(x) ? [i] : [])) : []);   // 舍掉的：在 work.entries 里的第几处
     st.refused = new Set();
-    st.fxOff = new Set();
-    const kept = spotsOf(work) - spotsOf(work, st.rejected);
+    st.fxOff = new Set(was ? was.fxOff : []);
+    const kept = spotsOf(work) - spotsOf(work, st.rejected), note = was ? was.note : kept ? '上一份折子里舍掉的 ' + kept + ' 处还在，仍旧替你舍着。' : '';
     const verdict = v ? verdictView(v, st.draft || (st.doc && st.doc.scenario), (text) => fill(text)) : null;
     // 舆图上的几笔：点「看」，图上一齐圈出来（没落的比「现在｜落下后」；落了的 f.see 换成「落前｜落后」，见 commit）
-    const f = { t, item: { k: 'folio' }, work, id: 'folio:' + (++folios), v, checked: (res.historyChecks || []).length > 0, off: st.rejected, find: (key) => ring(f.sheet.find(key)) };
-    const doubts = doubtsOf(res.uncertainties, st.draft), live = () => st.work === work && !!st.doc && st.doc.isLeaseCurrent(st.lease);
+    const f = { t, item: was ? was.x : { k: 'folio' }, work, id: 'folio:' + (++folios), v, label, checked: st.checked, off: st.rejected, find: (key) => ring(f.sheet.find(key)) };
+    const doubts = doubtsOf(st.doubts, st.draft), live = () => st.work === work && !!st.doc && st.doc.isLeaseCurrent(st.lease);
     const marks = api.map ? pendingMarks({ id: f.id, work, off: f.off, lease: st.lease, doc: () => st.doc, live,
       clash: (c) => c.note || CLASH[c.why] || '', find: f.find, take: (key, on) => f.sheet.take([key], on) }) : null;
     // 稿本上的几处：朱笔写在各自那一格底下，勾与折子上的是同一枚
     if (work.entries.length) f.yi = createOnPage({ work, off: f.off, doubts, doc: () => st.doc, live, take: (idxs, on) => f.sheet.take(idxs, on) });
     if (marks) Object.assign(f, { field: marks.field, see: (keys, quiet) => api.map.show(marks, keys, quiet) });
-    const sheet = f.sheet = createSheet({ work, fx: effectRows(st.fx), off: f.off, fxOff: st.fxOff, doubts, verdict, applyLabel, look: (row, many) => look(f, row, many), spread,
-      circle: marks && ((idxs) => f.see(idxs)), point: marks && ((idxs) => api.map.point(f.id, idxs)), onpaint: () => { paintPend(); if (marks) api.map.retake(f.id); if (f.yi && api.session.yi === f.yi) { f.yi.touch(); api.paintChrome(); } }, oncommit: () => commit(t), ondiscard: () => discard(t) });
-    t.show(f.item, sheet.el);
+    const sheet = f.sheet = createSheet({ work, fx: effectRows(st.fx), off: f.off, fxOff: st.fxOff, doubts, verdict, applyLabel: label, look: (row, many) => look(f, row, many), spread,
+      circle: marks && ((idxs) => f.see(idxs)), point: marks && ((idxs) => api.map.point(f.id, idxs)), onpaint: () => { paintPend(); talks.soon('draft'); if (marks) api.map.retake(f.id); if (f.yi && api.session.yi === f.yi) { f.yi.touch(); api.paintChrome(); } }, oncommit: () => commit(t), ondiscard: () => discard(t) });
+    if (was) t.swap(f.item, { k: 'folio' }, () => ({ el: sheet.el })); else t.show(f.item, sheet.el);
     Object.assign(f, { box: sheet.el, acts: sheet.acts, note: sheet.note, reset: sheet.reset });
     st.folio = f;
-    if (kept) put(sheet.note, h('p.ag-dim', '上一份折子里舍掉的 ' + kept + ' 处还在，仍旧替你舍着。'));
+    if (note) put(sheet.note, h('p.ag-dim', note));
     paintPend();
     toEnd();
   }
@@ -939,7 +1079,7 @@ export async function createDock(shellApi) {
   function onPage(yi, quiet = false) {
     if ((api.session.yi || null) === yi) return;
     api.session.yi = yi;
-    if (quiet) return;
+    if (quiet || disposed) return;
     api.paintChrome();
     api.renderMain();
     if (yi) { api.el.classList.add('ws-xie'); setTimeout(() => api.el.classList.remove('ws-xie'), 900); }   // 头一回写上去的：一笔笔现出来；往后翻页就不演了
@@ -1066,12 +1206,12 @@ export async function createDock(shellApi) {
     const warn = f.v ? readIssues(st.draft, f.v.warn).map((x) => issueLine(x)) : [];
     const next3 = nextAsks(doc.scenario, who, { historical: worldKindOf(doc.scenario) !== 'fictional', checked: f.checked });
     const steps = (warn.length ? [{ label: '修掉带来的 ' + warn.length + ' 条提示', tip: warn.slice(0, 6).join('\n'), run: () => fill(fixBrief(warn)) }] : []).concat(next3.map((a) => ({ label: a.label, tip: a.found || a.text, run: () => pickSugg(a) }))).slice(0, 3);
-    const item = { k: 'landed', id: null, n, who: who.map(({ op, name, noun, to }) => ({ op, name, noun, to })),
+    const item = { k: 'landed', id: null, n, maps: mapped, who: who.map(({ op, name, noun, to }) => ({ op, name, noun, to })),
       extras: [skipped ? '没要的 ' + skipped + ' 处留在外面' : '', fix.fixed || fix.dropped ? '顺手修好 ' + fix.fixed + ' 条格式不对的条目' + (fix.dropped ? '，丢了 ' + fix.dropped + ' 条读不懂的' : '') : ''].filter(Boolean),
       fx: !fxr ? '' : fxr.ok ? '另记下 ' + fxr.committed + ' 条，撤回稿子时它们留着' : fx.length + ' 条记忆或技能没存上：' + fxr.error };
     const row = Object.assign({ fileKey: fileKey(), fileLabel: String(doc.scenario.name || ''), request: st.request || '', title: label }, ledgerEntry(before, doc.scenario, work, accepted));
     st.landed = strokes.land(entry.id, row, (onback, onagain) => fold(f, item, (box) => landedOf(f.item, onback, onagain, { who, folio: box, onmap: mapped ? () => f.see(null) : null, next: steps, tail: fxr && !fxr.ok ? fxFail(fx, f.item) : null })),
-      (id) => { f.item.id = id; });
+      (id) => { f.item.id = id; talks.soon('rows'); });
     t.mark('applied');
     clearDraft();
     api.notice('国师的改动已落笔 ' + n + ' 处', 'ok');
@@ -1087,12 +1227,15 @@ export async function createDock(shellApi) {
     } catch (_err) { /* 翻不过去不碍事 */ }
     if (f.yi) dry(api.el, accepted.filter((d) => d.type !== 'atlas' && d.type !== 'removed').map((d) => ({ path: format(relocate(doc.scenario, d.to)), item: !!d.item })));
     home();
+    talks.now();
+    api.keep?.();   // 落了的随手暂存一份：话里写着落了，稿子上就得有
   }
   // 落了的短笺：x 是记着的那一份（见 commit 的 item），o：当场的几样（动了谁、折子、图上看、接下来……）
   const landedOf = (x, onback, onagain, o) => landedCard(Object.assign({ n: x.n, extras: x.extras, onback: () => { if (!busy()) onback(); }, onagain: () => { if (!busy()) onagain(); } }, o, { tail: o.tail || (x.fx ? h('small', x.fx) : null) }));
   // 旧话里落过的一笔：动了谁照眼下的稿子认；撤没撤、撤不撤得回，照账
   function landedPast(x) {
-    const make = (onback, onagain) => landedOf(x, onback, onagain, { who: x.who.map((w) => Object.assign({ run: ledger.goer(w.to, w.name) }, w)), folio: x.id ? (box) => ledger.unfold(box, x.id) : null });
+    const make = (onback, onagain) => landedOf(x, onback, onagain, { who: x.who.map((w) => Object.assign({ run: ledger.goer(w.to, w.name) }, w)), folio: x.id ? (box) => ledger.unfold(box, x.id) : null,
+      onmap: x.id && x.maps && api.map ? async (fold) => { const see = await fold.draw(); if (see) see(); else fold.open = true; } : null });
     if (x.id) return strokes.adopt(x.id, make);
     const card = make(() => {}, () => {});
     card.set({ undone: false, lost: true });
@@ -1158,7 +1301,7 @@ export async function createDock(shellApi) {
   }
   function renderIncomplete(t, res, o) {
     const status = (res.completion && res.completion.status) || 'blocked';
-    const title = status === 'cancelled' ? '停下了，还没做完' : status === 'partial' ? '只做完了一部分' : '还没做完';
+    const title = res === CLOSED ? '关上的时候还没做完' : status === 'cancelled' ? '停下了，还没做完' : status === 'partial' ? '只做完了一部分' : '还没做完';
     const lost = (res.completion && res.completion.unresolved) || [], todo = (res.completion && res.completion.pendingTodos) || [];
     const work = st.draft ? layOut(st.base, snapshot(st.draft), st.atlasLog) : null, some = !!work && work.entries.length > 0;
     // 几次想收尾都被拦下：缘故有三样
@@ -1170,6 +1313,7 @@ export async function createDock(shellApi) {
       finishBlocked: '国师几次想收尾都被拦下：' + held,
       maxIterations: '这一回的轮数用完了，可以接着做。',
       aborted: '你让国师停下的。做好的都在草稿里，要的话可以只落其中几处。',
+      closed: some ? '做好的都在草稿里：让它接着做，或只落其中几处。' : '还没动到稿子：让它接着做，或重来。',
       noToolCalls: '国师只说了话，没有动手。让它接着做，或把要改的说得更具体些。',
       outputLimit: '国师这一口气写得太长，断在半截。让它接着做，或拆成几句交代。',
       noProgress: '国师来回了好几轮都没有新的改动，先停下了。换个说法，或让它接着做。'
@@ -1177,12 +1321,12 @@ export async function createDock(shellApi) {
     // 光说话、没动手就停了的：它最后说的话要摆出来
     if (res.stopReason === 'noToolCalls' && t.spoken()) t.show({ k: 'sum', text: t.spoken() });
     // 还有几件差事没办，单子上写着，这里不重说
-    t.show({ k: 'left', title, note: res.stopReason === 'aborted' || (res.stopReason === 'finishBlocked' && (lost.length || todo.length)) ? '' : STOP_CN[res.stopReason] || '', detail,
+    t.show({ k: 'left', title, note: /^(?:aborted|closed)$/.test(res.stopReason) || (res.stopReason === 'finishBlocked' && (lost.length || todo.length)) ? '' : STOP_CN[res.stopReason] || '', detail,
       remaining: lost.map((f) => missedOf(st.draft, f)), some, ask: askedOf(o) });
     const asks = heldOf(res);
     if (asks) hold(t, asks);
-    if (some || (work && st.fx.length)) { folio(t, work, res, some ? verdictNow() : null, '只落已有的'); showNew(); }
-    setStatus(title + '：草稿留着，可以接着做');
+    if (some || (work && st.fx.length)) { folio(t, work, some ? verdictNow() : null, '只落已有的'); showNew(); }
+    setStatus(title + (some ? '：草稿留着，可以接着做' : ''));
   }
   // 交办的是什么：记在卡上，日后翻出来还接得上（附件里的字不记）
   const askedOf = ({ kind, request, title, charge }) => ({ kind, request, title, charge });
@@ -1231,7 +1375,7 @@ export async function createDock(shellApi) {
   // 问：一段答话
   function renderAnswer(t, res, why) {
     const a = answerOf(res) || (res.stopReason === 'noToolCalls' ? t.spoken() : '');
-    if (!a) { t.show({ k: 'dim', text: '国师没答上来（' + (why || '停下了') + '），稿子没动；换个问法再问。' }); setStatus(''); return; }
+    if (!a) { t.show({ k: 'dim', text: '国师没答上来（' + (why || '停下了') + '），稿子没动；' + (res === CLOSED ? '再问一回就是' : '换个问法再问') + '。' }); setStatus(''); return; }
     t.show({ k: 'sum', text: a });
     setStatus('答了，稿子没动');
   }
@@ -1325,19 +1469,21 @@ export async function createDock(shellApi) {
     runTurn({ kind: plan ? 'plan' : 'edit', request: text, shown, title, context, fresh: sent.files, images: sent.images, charge, picks: taken() });
   }
   const taken = () => { const p = calling.picks(); calling.keep([]); return p; };   // 从单子里挑过的几处，随这一句带走
-  function stop(silent) {
+  function stop() {
     if (!st.run) return;
-    const stopped = agent.abort();
-    if (silent) {
-      const t = st.run.t, led = st.run.led;
-      st.run = null;
-      t.close();
-      if (led) jobs.end(); else jobs.paint();
-      t.show({ k: 'dim', text: '掩卷时停下了，这一轮没做完。' });
-      setRunning(false);
-      return;
-    }
-    setStatus(stopped ? '正在停下……没做完的改动不会落下' : '眼下没有在跑的', 'busy');
+    setStatus(agent.abort() ? '正在停下……没做完的改动不会落下' : '眼下没有在跑的', 'busy');
+  }
+  // 席关在半路（掩卷、换卷）：手上这一步作罢，退到上一步做完的时候。怎么收拾，等再翻开时（remake）
+  function cut() {
+    const cur = st.run || st.going;
+    if (!cur) return;
+    if (st.run) agent.abort();
+    st.run = st.going = null;
+    cur.t.close();
+    setRunning(false);
+    if (cur.led) jobs.end(); else jobs.paint();
+    if (cur.mind) Object.assign(st, { conversation: cur.mind, draft: agent.makeDraft(cur.at), atlasLog: cur.log, atlasAt: cur.log.length, fx: cur.fx, recovery: null });
+    st.owed = { run: cur.asked, turn: cur.t };
   }
   async function runReview(focus = '') {
     if (st.run || !st.doc || starting) return;
@@ -1403,6 +1549,7 @@ export async function createDock(shellApi) {
     if (!now) return '已经不用补了';
     st.doc.transact('补正：' + now.text, (tx) => { for (const o of now.fix.ops) tx.set(o.segs, o.value); });
     api.notice('补上了', 'ok', { back: true });
+    talks.soon('rows');
     return '补上了';
   }
   const hand = (text) => { fill(text, false); setStatus('话拟在笺上了：看过、改过再呈'); };
@@ -1414,12 +1561,10 @@ export async function createDock(shellApi) {
     const go = () => {
       if (st.folio && st.draft) keepCharges(C.again(st.charges));   // 折子没落就扔了：办讫的也不算数
       spread.stow(true);
+      talks.leave(true);   // 原来那一段搁下；笺上没发的字、待发的附件，随新话头走
       clearDraft();
-      st.conversation = null; st.pendingPlan = null; st.asking = null; st.title = ''; st.autoCont = 0; st.notes = [];
       easel.halt();
-      st.rows = []; st.ways = []; st.landed = null;
-      st.carry = []; st.told = new Set(); st.pics = createPictures(); st.ctx = null; st.ctxParts = null; st.usage = null; st.speed = null;
-      st.log = null;
+      Object.assign(st, afresh(), { waking: null });
       ledger.close();
       attachLog();
       paintTopic();
@@ -1471,7 +1616,9 @@ export async function createDock(shellApi) {
     closePop();
     spread.stow(true);
     window.removeEventListener('focus', onBack);
-    if (st.run) stop(true);
+    cut();
+    talks.soon();
+    talks.now();
   }
   // 工作台重开：席上的钮从此找新的那一个（翻主案、收席、提示、问你）
   function revive(next) {
@@ -1485,6 +1632,6 @@ export async function createDock(shellApi) {
   paintAll();
   setRunning(false);
   agent.ensure().then(() => { if (!disposed) paintModel(); }, () => {});   // 先在背后把国师的脚本装上，头一句不必等
-  st.dock = { el, setDoc, recall, ask, say, explain, dispose, revive, refreshFocus: paintFocus, giveWay: () => spread.stow(), wake: () => input.focus() };
+  st.dock = { el, setDoc, recall, ask, say, explain, dispose, revive, talking: () => st.rows.some((r) => r.t === 'u'), forget: () => talks.forget(), refreshFocus: paintFocus, giveWay: () => spread.stow(), wake: () => input.focus() };
   return st.dock;
 }

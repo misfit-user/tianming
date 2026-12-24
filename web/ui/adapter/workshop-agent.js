@@ -80,6 +80,14 @@ export function saveDevApi({ url, key, model }) {
   w.localStorage.setItem('tm_api', JSON.stringify(cur));
   return apiState();
 }
+// 本机记着的几把钥匙（对话的主、次两路，生图的）：记话之前先抹掉它们，库里不留
+export function secrets() {
+  const keys = new Set();
+  const look = (v) => { if (v && typeof v === 'object') for (const k in v) if (k === 'key') keys.add(v[k]); else look(v[k]); };
+  for (const at of ['tm_api', 'tm_api_image']) try { look(JSON.parse(w.localStorage.getItem(at))); } catch (_err) { /* 读不出，就没有可抹的 */ }
+  look({ ai: w.P && w.P.ai });
+  return [...keys].filter((k) => typeof k === 'string' && k);
+}
 // 试连：真发一次最小的工具调用（聊得通不等于国师能用工具）→ { ok, detail }
 export function testConnection() {
   return AA().testConnection();

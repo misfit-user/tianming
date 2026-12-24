@@ -877,6 +877,7 @@ textarea.ws-in.long:focus { box-shadow: inset 0 0 0 1px rgba(163, 40, 27, .5); }
 .ws-book-txt > b { font: 400 var(--fs-6)/1.3 var(--f-title); letter-spacing: .1em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color var(--t-1); }
 .ws-book-txt > em { font-style: normal; font-size: var(--fs-3); line-height: 1.6; letter-spacing: .06em; color: var(--verm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ws-book-txt > small { font-size: var(--fs-1); line-height: 1.75; color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ws-book-txt > small.owe { color: var(--verm); letter-spacing: .04em; }
 .ws-book-txt > .p { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin-top: .375rem; font-size: var(--fs-2); line-height: 1.75; color: var(--ink-soft); }
 .ws-book.small > .ws-book-main { gap: 1rem; padding: .875rem 1rem .9375rem 1.125rem; }
 .ws-book.small .ws-book-txt > b { font-size: var(--fs-5); }

@@ -47,6 +47,13 @@ async function until(fn, what) {
   throw new Error('等不到：' + what);
 }
 
+// 席上说过的各样，依先后。旧话没排全的，先把前头的都翻出来；问候、隔开日子的线不算
+function spoken(log) {
+  const more = () => log.children.find((e) => e.has('ag-earlier') && !e.hidden);
+  while (more()) more().click();
+  return log.children.filter((e) => !['ag-empty', 'ag-day', 'ag-earlier'].some((c) => e.has(c)));
+}
+
 // 开一席。load：workshop-fake-dom.js 的 copyModules 给的；book：一卷稿子；shell：外壳上要替换的几样
 // → { dock, doc, st（席上的状态）, say(话) → 这一轮的那一格, settled() }
 async function seatDock(load, model, book, shell = {}) {
@@ -86,4 +93,4 @@ function outline(el, depth = 0, out = []) {
 // 两份样子头一处不同在哪儿；一样 → ''
 function unlike(a, b) { const i = a.findIndex((x, n) => x !== b[n]); return i < 0 && a.length === b.length ? '' : '第 ' + (i < 0 ? a.length : i) + ' 行：' + J(a.slice(Math.max(0, i - 2), i + 2)) + ' ≠ ' + J(b.slice(Math.max(0, i - 2), i + 2)); }
 
-module.exports = { installFakeModel, seatDock, all, button, until, tick, outline, unlike };
+module.exports = { installFakeModel, seatDock, all, button, until, tick, spoken, outline, unlike };

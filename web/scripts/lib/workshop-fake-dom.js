@@ -145,7 +145,7 @@ function installFakeIdb() {
       objectStore: (name) => {
         const t = tables.get(name);
         return {
-          get: (id) => ask(() => copy(t.get(id))), getAll: () => ask(() => keysIn(t).map((k) => copy(t.get(k)))), getAllKeys: (r) => ask(() => keysIn(t, r)),
+          get: (id) => ask(() => copy(t.get(id))), getAll: (r) => ask(() => keysIn(t, r).map((k) => copy(t.get(k)))), getAllKeys: (r) => ask(() => keysIn(t, r)),
           put: (row) => { const kept = copy(row); return ask(() => { if (hand.spoil?.(name, kept)) throw new Error('库满了'); write(t, kept.id, kept); hand.wrote.push(kept.id); return kept.id; }); },
           delete: (r) => ask(() => { for (const k of keysIn(t, r)) write(t, k); })
         };

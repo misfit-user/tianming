@@ -2,7 +2,7 @@
 // 落下的一笔怎么记账、怎么撤回；国师想记下的记忆、技能怎么并、怎么称、怎么存。
 // 席上（dock.js）只管画和问；这里的结论与落笔时的拦截同一口径——折子上说「不拦」，落笔时就不会被拦。
 import * as agent from '../../adapter/workshop-agent.js';
-import { diff, merge, invert } from '../model/align.js';
+import { diff, merge, invert, sameValue } from '../model/align.js';
 import { coerceCollections } from '../model/folio.js';
 import { land, touchedBy, mapsOf, workOf } from './mapwork.js';
 
@@ -72,6 +72,12 @@ export function planRevert(live, chain) {
     for (const d of back) keys.add(d.at.segs[0]);
   }
   return { ok: true, next, keys: [...keys] };
+}
+
+// 落过的一笔眼下在不在稿上（落了笔、卷却没存就关了的，重开就没有了）：退掉它与它之后的，稿子一字不变，就是不在
+export function isAbsent(live, chain) {
+  const r = planRevert(live, chain);
+  return r.ok && r.keys.every((k) => sameValue(r.next[k], live[k]));
 }
 
 // ---------- 国师想记下的：记忆、技能 ----------

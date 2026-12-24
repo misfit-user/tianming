@@ -37,10 +37,11 @@ export const wetPicture = (cls = '') => h('i.ws-tu.wet' + cls, { role: 'img', 'a
 
 // 稿子里某一处的图，看大的时候怎么题：在谁名下、是哪一格；立绘的画出游戏里露出来的那一块
 export const atPlace = (sc, segs) => ({ title: ownerOf(sc, segs), note: labelAt(sc, segs) || format(segs), framed: isPortrait(segs) });
-// 看大的：一幅，或改前改后并着看，整幅都露出来。where：{ title, note, framed }
-export function showPictures(list, { title = '', note = '', framed = false } = {}) {
+const WIDE = [0, '34rem', '56rem', '68rem', '80rem'];   // 几幅并着看，展卷多宽
+// 看大的：一幅，或几幅（至多四幅）并着看（改前改后、几张里挑一张），整幅都露出来。list：[{ src, label, foot（底下另摆的钮） }]；where：{ title, note, framed }；actions：卷脚的牙牌
+export function showPictures(list, { title = '', note = '', framed = false, actions = [] } = {}) {
   const told = h('small.ws-hint', { hidden: true }, '朱框里是游戏里露出来的一块。');
-  const leaf = ({ src, label }) => {
+  const leaf = ({ src, label, foot }) => {
     const img = h('img', { alt: label || '', decoding: 'async' }), box = h('div', img), size = h('small');
     img.addEventListener('load', () => {
       const f = framed && framing(img.naturalWidth, img.naturalHeight), at = (v) => (v * 100).toFixed(2) + '%';
@@ -49,9 +50,9 @@ export function showPictures(list, { title = '', note = '', framed = false } = {
     });
     img.addEventListener('error', () => put(box, h('p', '这张图没取到')), { once: true });
     img.src = portrait(src);
-    return h('figure', box, h('figcaption', label ? h('b', label) : null, size));
+    return h('figure', box, h('figcaption', label ? h('b', label) : null, size), foot);
   };
-  return unroll({ title: title || '看图', note, content: h('div.ws-tus', h('div', list.map(leaf)), told), width: list.length > 1 ? '56rem' : '34rem' });
+  return unroll({ title: title || '看图', note, actions, content: h('div.ws-tus', { dataset: { n: list.length } }, h('div', list.map(leaf)), told), width: WIDE[list.length] });
 }
 
 // 拣一张图放进 segs 那一处：先缩好再写；不成说明缘由，稿子不动

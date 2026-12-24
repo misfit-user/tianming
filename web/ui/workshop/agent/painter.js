@@ -3,10 +3,10 @@
 import { h, replaceChildren as put } from '../../core/dom.js';
 import { roster } from '../views/roster.js';
 import { picture, wetPicture, showPictures } from '../views/picture.js';
+import { btn } from './results.js';
 import { painterState, painterHint, spareKey, connectPainter, painterModels, paint } from '../../adapter/workshop-painter.js';
 
 const msg = (err) => String((err && err.message) || err || '未知错误');
-const btn = (label, run, cls = '', title = null) => h('button.ws-pb' + cls, { type: 'button', title, onclick: run }, label);
 
 // 过了几秒：自己走，撤下来就停
 export function seconds(since) {
@@ -16,8 +16,8 @@ export function seconds(since) {
   return el;
 }
 
-// 三格一张单：地址、Key、模型名。go：那枚钮上的字；done()：接上了；more：旁边另摆的钮 → { nodes, focus() }
-export function painterForm({ go = '接上', done, more = [] }) {
+// 三格一张单：地址、Key、模型名。done()：接上了；more：旁边另摆的钮 → { nodes, focus() }
+export function painterForm({ done, more = [] }) {
   const cur = painterState(), word = h('p.ag-pnote', { hidden: true, role: 'status' });
   const say = (text, tone = '') => { word.hidden = !text; word.className = 'ag-pnote ' + tone; put(word, text); };
   let names = [], every = true;   // 问来的名单；every：还没写字，全列
@@ -50,7 +50,7 @@ export function painterForm({ go = '接上', done, more = [] }) {
   }
   hint();
   const line = (label, el) => h('label', h('span', label), el);
-  return { nodes: [h('div.ag-form', line('地址', url), line('Key', key), h('div', h('span', '模型名'), list.el)), h('div.ag-acts', btn(go, submit, '.solid'), ask, more), word],
+  return { nodes: [h('div.ag-form', line('地址', url), line('Key', key), h('div', h('span', '模型名'), list.el)), h('div.ag-acts', btn('接上', submit, '.solid'), ask, more), word],
     focus: () => (!url.value ? url : !spareKey(url.value) ? key : model).focus() };
 }
 

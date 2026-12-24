@@ -14,7 +14,7 @@ export const nextPerm = (id) => PERMS[(PERMS.indexOf(permOf(id)) + 1) % PERMS.le
 // 世界类型：剧本上的 worldKind（国师核心与校验都认它）；没写的当史实
 export const worldKindOf = (sc) => (sc && sc.worldKind === 'fictional' ? 'fictional' : 'historical');
 
-export const ATT = Object.freeze({ maxImages: 4, maxImageBytes: 4 * 1024 * 1024, maxFiles: 4, maxTextBytes: 32 * 1024 * 1024, inlineChars: 8000 });
+export const ATT = Object.freeze({ maxImages: 4, maxImageBytes: 24 * 1024 * 1024, maxFiles: 4, maxTextBytes: 32 * 1024 * 1024, inlineChars: 8000 });
 const TEXT_RE = /\.(txt|md|markdown|json|jsonl|ndjson|csv|tsv|ya?ml|xml|html?|log|ini)$/i;
 
 // 认得的附件：图片、文本；别的不收
@@ -34,7 +34,7 @@ export function admit(att, carry, file) {
   if (!kind) return { ok: false, why: '「' + name + '」不是图片或文本，国师读不了' };
   if (kind === 'image') {
     if (att.images.length >= ATT.maxImages) return { ok: false, why: '图片一句最多附 ' + ATT.maxImages + ' 张，「' + name + '」没附上' };
-    if (file.size > ATT.maxImageBytes) return { ok: false, why: '「' + name + '」太大（超过 4MB），截小一点再附' };
+    if (file.size > ATT.maxImageBytes) return { ok: false, why: '「' + name + '」太大（超过 24MB），截小一点再附' };
     return { ok: true, kind };
   }
   const names = new Set(att.files.map((f) => f.name).concat(carry.map((f) => f.name)));

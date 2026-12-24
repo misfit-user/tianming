@@ -129,7 +129,9 @@
 .ag-u:hover > .ag-again, .ag-again:focus-visible { opacity: 1; }
 .ag-again:hover { color: var(--verm); background: var(--ws-hover); }
 .ag-uatt { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .625rem; margin-top: .25rem; font-size: var(--fs-1); line-height: 1.6; color: var(--ink-faint); }
-.ag-uatt > img { display: block; height: 3rem; max-width: 6rem; object-fit: cover; box-shadow: 0 0 0 1px var(--ws-line-2); }
+.ag-uatt > button { display: inline-flex; align-items: flex-end; gap: .375rem; padding: 0; border: 0; font: inherit; color: inherit; background: none; cursor: zoom-in; }
+.ag-uatt > button:hover { color: var(--verm); }
+.ag-uatt img { display: block; height: 3rem; max-width: 6rem; object-fit: cover; box-shadow: 0 0 0 1px var(--ws-line-2); }
 
 /* 国师的一轮：一道朱丝，头上穿一方「师」 */
 .ag-t { position: relative; margin-left: .3125rem; padding: 0 0 .125rem .875rem; border-left: 1px solid rgba(163, 40, 27, .5); }
@@ -535,6 +537,28 @@
 .ag-try > div { display: flex; flex-direction: column; align-items: flex-start; gap: .125rem; font-size: var(--fs-1); color: var(--ink-faint); }
 .ag-try .ws-pb.bare { margin-left: -.375rem; }
 .ag-try b { font-weight: 400; font-size: var(--fs-3); letter-spacing: .12em; color: var(--ink); }
+/* 画案：一轮话里的图挂成一排，底下写着图几、谁。只有一张的挂大些，字在旁边 */
+.ag-an { margin: .5rem 0 .75rem; }
+.ag-tus { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 1.125rem 1rem; padding: .4375rem .375rem .125rem; }
+.ag-tus > figure { display: flex; flex-direction: column; align-items: center; margin: 0; }
+.ag-tus > figure > .ws-tu { --w: 6.5rem; margin: 0; }
+.ag-tus[data-n="3"] > figure > .ws-tu { --w: 5.25rem; }
+.ag-tus[data-n="4"] > figure > .ws-tu { --w: 4.25rem; }
+.ag-tus figcaption { display: flex; flex-direction: column; align-items: center; margin-top: .625rem; font-size: var(--fs-2); line-height: 1.5; color: var(--ink-soft); }
+.ag-tus figcaption > b { font-weight: 400; font-size: var(--fs-3); letter-spacing: .08em; color: var(--ink); }
+.ag-tus figcaption > small, .ag-tus figcaption small { font-size: var(--fs-1); color: var(--ink-faint); }
+.ag-tus figcaption > small.bad { color: var(--verm); }
+.ag-tus[data-n="1"] > figure { flex-direction: row; align-items: flex-end; gap: 1.125rem; }
+.ag-tus[data-n="1"] > figure > .ws-tu { --w: 8.5rem; }
+.ag-tus[data-n="1"] figcaption { align-items: flex-start; margin: 0 0 .25rem; }
+.ag-an > div > p { margin: .375rem 0 0; }
+.ag-tu-fold { margin-top: .375rem; }
+.ag-tus:not([hidden]) + .ag-tu-fold { margin-top: .875rem; }
+.ag-tu-fold > summary { font-size: var(--fs-2); color: var(--ink-soft); cursor: pointer; }
+.ag-tu-fold > .ag-tus { padding-top: .75rem; }
+.ag-card.hua .ag-form { margin: .25rem 0 .5rem; }
+.ag-card.hua.settled { padding: .25rem .75rem .3125rem; }
+.ag-card.hua.settled > h4 { margin: 0; font-size: var(--fs-3); }
 
 /* ---------- 书写笺：一圈文武边的版框，直接刻在席面上；「呈」印压着右下的框角 ---------- */
 .ag-compose { flex: none; display: flex; flex-direction: column; gap: .3125rem; padding: .375rem .875rem .3125rem; }

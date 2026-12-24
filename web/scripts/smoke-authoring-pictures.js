@@ -85,6 +85,13 @@ const bare = (conv) => J(conv.map((t) => Object.assign({}, t, { images: undefine
   await run([[paint({ path: 'factions.0.leaderPortrait', prompt: '范围外' }), paint({ path: 'characters.2.portrait', prompt: '范围里' })], [call('finish', { status: 'partial', summary: '停' })]], { pictures: fence, allowedCollections: ['characters'] });
   ok(J(fence.log) === J(['先画 范围里', '画 范围里']), '只许动人物的，画到别处的不动笔：' + J(fence.log));
 
+  // 照着稿子里的图画：写路径就取得到那一格；前头还有别的写入的不抢跑，等它写完再读
+  const eyes = chest(), at = (how, i) => i.prompt + (i.from || []).map((r) => String(eyes.src(r) || how.read(r)).slice(-1)).join('');
+  eyes.seal(pic('Y'));
+  await run([[paint({ prompt: '甲', from: ['characters.0.portrait'] }), call('copyField', { from: 'characters.0.portrait', to: 'characters.2.portrait' }), paint({ prompt: '丙', from: ['characters.2.portrait'] }), paint({ prompt: '号', from: ['图1'] })]],
+    { pictures: Object.assign(eyes, { ahead: (inputs, how) => { eyes.log.push('先画 ' + inputs.map((i) => at(how, i)).join('、')); }, draw: async (input, how) => { eyes.log.push(at(how, input)); return { ok: true, pictures: [] }; } }) });
+  ok(J(eyes.log) === J(['先画 甲A、号Y', '甲A', '丙A', '号Y']), '照着某一格画的，读得到那一格眼下的图；那一格正要换的，等换好了再读：' + J(eyes.log));
+
   const no = await run([[paint({ path: 'characters.1.portrait', prompt: '钱乙' })]], { pictures: chest({ draw: async () => ({ ok: false, declined: true, reason: '玩家说这回不画。' }) }) });
   ok(no.res.finished && no.res.finishAttempts <= 1 && !no.res.completion.unresolved.length, '玩家说不画：不算没办成，收尾不拦');
   const sick = await run([[paint({ path: 'characters.1.portrait', prompt: '钱乙' })], [call('finish', { summary: '好了' })], [call('finish', { status: 'partial', summary: '图没画成' })]], { pictures: chest({ draw: async () => ({ ok: false, reason: '接口报错' }) }) });

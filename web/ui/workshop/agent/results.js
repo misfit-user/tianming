@@ -8,9 +8,9 @@ import { prose } from './steps.js';
 import { chapterById } from '../model/catalog.js';
 
 const clip = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n) + '…' : s; };
-const btn = (label, run, cls = '', title = null) => h('button.ws-pb' + cls, { type: 'button', title, onclick: run }, label);
-const card = (cls, title, note, ...body) => h('section.ag-card' + cls, h('h4', title, note ? h('small', note) : null), body);
-const footOf = (...kids) => h('div.ag-acts', kids);
+export const btn = (label, run, cls = '', title = null) => h('button.ws-pb' + cls, { type: 'button', title, onclick: run }, label);
+export const card = (cls, title, note, ...body) => h('section.ag-card' + cls, h('h4', title, note ? h('small', note) : null), body);
+export const footOf = (...kids) => h('div.ag-acts', kids);
 // boxes：卡上的格子、勾，定了就不再收。seal：准了的，盖一方印
 function settler(el, foot, boxes = []) {
   let done = false;
@@ -145,7 +145,7 @@ export function userSlip(text, { files = [], pics = [], again }) {
   const body = h('p', text);
   const more = h('button.ag-link', { type: 'button', hidden: true, onclick: () => { const on = el.classList.toggle('all'); more.textContent = on ? '收起' : '展开'; } }, '展开');
   const el = h('div.ag-u', h('button.ag-again', { type: 'button', 'aria-label': '再放到笺上', title: '把这句话再放到笺上，改改再呈', onclick: again }, icon('redo')),
-    h('div', yin('呈', { cls: '.stamp' }), body, more, files.length || pics.length ? h('div.ag-uatt', files.map((f) => h('span', { title: f.size }, '附 · ' + f.name)), pics.map((p) => h('img', { src: p.url, alt: p.name, title: p.name }))) : null));
+    h('div', yin('呈', { cls: '.stamp' }), body, more, files.length || pics.length ? h('div.ag-uatt', files.map((f) => h('span', { title: f.size }, '附 · ' + f.name)), pics.map((p) => h('button', { type: 'button', title: p.name, onclick: p.open }, h('img', { src: p.url, alt: p.name }), '图' + p.n))) : null));
   requestAnimationFrame(() => { more.hidden = body.scrollHeight <= body.clientHeight + 4; });
   return el;
 }

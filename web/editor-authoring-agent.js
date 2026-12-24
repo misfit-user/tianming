@@ -3032,9 +3032,10 @@
   //   seal(text) → text                      图的本文换成编号
   //   open(value) → { value, missing }       编号换回图的本文；missing：没有的那个编号
   //   src(ref) → 图 | null                   ref：编号
-  //   draw(input, { signal }) → Promise<{ ok, picture: '图3', src } | { ok, pictures: ['图4', …] }（摆给玩家挑，不写稿）| { ok: false, reason, declined（玩家说不画）}>
-  //   view(input, { signal, blind, read(path) }) → Promise<{ ok, pictures, images: [data URL], legend }>   blind：模型读不了图，只摆给玩家看
-  //   ahead(inputs, { signal })              一轮里要画几张的，先一齐开工（可缺）；随后 draw 拿同一个 input 来取
+  //   draw(input, { signal, read }) → Promise<{ ok, picture: '图3', src } | { ok, pictures: ['图4', …] }（摆给玩家挑，不写稿）| { ok: false, reason, declined（玩家说不画）}>
+  //   view(input, { signal, read, blind }) → Promise<{ ok, pictures, images: [data URL], legend }>   blind：模型读不了图，只摆给玩家看
+  //   ahead(inputs, { signal, read })        一轮里要画几张的，先一齐开工（可缺）；随后 draw 拿同一个 input 来取
+  // read(path)：指图可以写字段路径，凭它取那一格眼下的值
   var _PICTURE_SPECS = {
     generateImage: {
       name: 'generateImage',
@@ -3079,10 +3080,11 @@
     if (!r.parent || r.readOnly) return _pathWriteFailure(r, input.path).reason;
     return v == null || v === '' || typeof v === 'string' && /^(?:data:image\/|blob:|https?:)|\.(?:png|jpe?g|webp|gif|svg|avif|bmp)$/i.test(v) ? null : '「' + input.path + '」不是放图的字段，现在写的是别的';
   }
+  function _readerOf(draft) { return function (p) { return _resolvePath(draft, p).value; }; }
   function _drawTool(draft, input, runCtx) {
     var bad = _drawProblem(draft, input);
     if (bad) return { ok: false, errorCode: 'draw-input', reason: bad };
-    return Promise.resolve(runCtx.pictures.draw(input, { signal: runCtx.signal })).then(function (drawn) {
+    return Promise.resolve(runCtx.pictures.draw(input, { signal: runCtx.signal, read: _readerOf(draft) })).then(function (drawn) {
       var out = Object.assign({}, drawn || { ok: false, reason: '没画成' }), src = out.src; delete out.src;
       if (out.ok === false || !src || !input.path) return out;
       var w = applyEdit(draft, input.path, src, { reason: '生图：' + String(input.prompt).slice(0, 40) });
@@ -3092,7 +3094,7 @@
   }
   function _viewTool(draft, input, runCtx) {
     if (!runCtx || !runCtx.pictures) return { ok: false, errorCode: 'pictures-unavailable', reason: '这里看不了图。' };
-    return runCtx.pictures.view(input, { signal: runCtx.signal, blind: runCtx.imagesOff === 'blind', read: function (p) { return _resolvePath(draft, p).value; } });
+    return runCtx.pictures.view(input, { signal: runCtx.signal, blind: runCtx.imagesOff === 'blind', read: _readerOf(draft) });
   }
 
   function dispatchTool(draft, name, input, surfaces, runCtx) {
@@ -4711,10 +4713,15 @@
             return _runSerialItem().then(_runNextBatch);
           }
 
-          // 一轮里要画几张的，一齐开工；写稿仍一件一件来
+          // 一轮里要画几张的，一齐开工；写稿仍一件一件来。照着稿子里某一格画的，前头还有别的写入就不抢跑：那一格也许正要换
           if (control.pictures && typeof control.pictures.ahead === 'function') {
-            var _draws = calls.filter(function (c) { return c && c.name === 'generateImage' && !toolExecutionDenied(c.name, issuedTools) && !_permCheck(c.name, c.input, perms) && !_drawProblem(draft, c.input); });
-            if (_draws.length) control.pictures.ahead(_draws.map(function (c) { return c.input; }), { signal: control.signal });
+            var _wrote = false;
+            var _draws = calls.filter(function (c) {
+              if (c.name !== 'generateImage') { if (_MUT_TOOLS[c.name]) _wrote = true; return false; }
+              if (_wrote && (c.input && c.input.from || []).some(function (r) { return !control.pictures.src(r); })) return false;
+              return !toolExecutionDenied(c.name, issuedTools) && !_permCheck(c.name, c.input, perms) && !_drawProblem(draft, c.input);
+            });
+            if (_draws.length) control.pictures.ahead(_draws.map(function (c) { return c.input; }), { signal: control.signal, read: _readerOf(draft) });
           }
           return _runNextBatch().then(function () {
             _draftCheckpoints.commitRound(roundMutated);

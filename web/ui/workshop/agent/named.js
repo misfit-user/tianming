@@ -2,9 +2,9 @@
 // 认名字照 model/names.js。一轮做完的话照它那份草稿认（刚添的人也认得），按的时候稿子里还没有，就说还没落笔。
 import { h } from '../../core/dom.js';
 
-// 这几样里的字不画线：代码、钮、勾得的一行（按它是勾），折子（条目自有「看」）、一排钮、服务商的原话
+// 这几样里的字不画线：代码、钮、勾得的一行（按它是勾），折子（条目自有「看」）、一排钮、挂着的图、服务商的原话
 const TAGS = /^(?:CODE|PRE|BUTTON|LABEL|TEXTAREA|INPUT|SUMMARY|U|SVG|H4)$/i;
-const BOXES = ['ag-folio', 'ag-landed', 'ag-acts', 'ag-chips', 'ag-raw', 'ag-url'];
+const BOXES = ['ag-folio', 'ag-landed', 'ag-acts', 'ag-chips', 'ag-tus', 'ag-raw', 'ag-url'];
 
 // o：{ book() 眼下这一卷的名册（没开卷的为 null）, go(路径), gone(名字)（稿子里已没有了） }
 export function createNamed(o) {

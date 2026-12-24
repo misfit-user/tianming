@@ -146,8 +146,11 @@ export async function fillForm(tool, { system = '', text, signal, onArgs } = {})
   throw new Error(r && r.truncated ? '回话太长，断在半截' : said ? '国师没照卷面填，只说了：' + said.slice(0, 60) : '国师没照卷面填回来');
 }
 
+// 范例里不带图：几万字的编码占满篇幅，国师也看不懂
+const noPictures = (x) => JSON.parse(JSON.stringify(x, (_k, v) => (typeof v === 'string' && /^data:image\//.test(v) ? '' : v)));
 export function exemplars(scenario) {
-  try { return AA().buildExemplars(scenario, { perColl: 2, capEach: 1100, collections: ['characters', 'factions', 'events'] }) || ''; } catch (_err) { return ''; }
+  const collections = ['characters', 'factions', 'events'];
+  try { return AA().buildExemplars(Object.fromEntries(collections.map((k) => [k, noPictures((scenario[k] || []).slice(0, 4))])), { perColl: 2, capEach: 1100, collections }) || ''; } catch (_err) { return ''; }
 }
 export function conventions() {
   try { return AA().loadConventions() || ''; } catch (_err) { return ''; }

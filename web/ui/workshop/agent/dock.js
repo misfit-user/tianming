@@ -49,6 +49,7 @@ import { ring, dry } from '../views/spot.js';
 import { typeIn } from '../views/scratch.js';
 import { modelState, connectPane } from './connect.js';
 import { painterPane } from './painter.js';
+import { createEasel, createPictures } from './pictures.js';
 
 const MODE_KEY = 'tm_ws_agent_mode';
 const DESTRUCTIVE_KEY = 'tm_ws_agent_destructive';
@@ -102,7 +103,7 @@ const ringIcon = () => svgEl('svg', { viewBox: '0 0 18 18', 'aria-hidden': 'true
 // 席上的状态挂在工坊 session 上：掩卷再开，对话、没落笔的折子都还在（换了一卷就重来）
 function stateOf(session) {
   if (!session.agent) session.agent = { mode: loadMode(), doc: null, log: null, conversation: null, draft: null, base: null, baseIssues: null, lease: null, work: null, atlasLog: [], atlasAt: 0, rejected: new Set(), folio: null, pendingPlan: null, recovery: null, request: '', title: '', asking: null, autoCont: 0, notes: [], run: null, offDoc: null,
-    destructive: loadDestructive(), refused: new Set(), landed: null, att: { files: [], images: [] }, carry: [], told: new Set(), ctx: null, ctxParts: null, usage: null, speed: null, fx: [], fxOff: new Set(), charges: [], dock: null };
+    destructive: loadDestructive(), refused: new Set(), landed: null, att: { files: [], images: [] }, carry: [], told: new Set(), ctx: null, ctxParts: null, usage: null, speed: null, fx: [], fxOff: new Set(), charges: [], pics: createPictures(), dock: null };
   return session.agent;
 }
 
@@ -171,6 +172,8 @@ export async function createDock(shellApi) {
   const calling = createCalling({ input, book: wetBook, sc: () => (waiting() ? st.draft : st.doc.scenario),
     recent: () => visited(), page: () => (api.session && api.session.ui && api.session.ui.key ? api.session.ui.key.get(api.session.ui.chapter) || '' : ''), acts: () => acts(),
     pane: { show: (nodes) => openPop('call', null, nodes), hide: () => { if (popKind === 'call') closePop(); }, shown: () => popKind === 'call' } });
+  const easel = createEasel({ st, fill: (text) => fill(text), notice: (...a) => api.notice(...a), moved: (force) => toEnd(force),
+    shelve: (said) => { if (st.folio && !spotsOf(st.work, st.rejected) && !st.fx.length) discard(st.folio.t, said); } });
   const named = createNamed({ book: docBook, go: (segs) => go(segs), gone: (name) => setStatus(waiting() && wetBook().find(name).some((f) => f.text === name) ? '「' + name + '」还在折子上，落了笔才翻得到' : '稿子里没有「' + name + '」了', 'warn') });
   const pen = (text) => { if (input.value !== text) input.value = text; calling.paint(); paintGo(); };   // 笺上换成这几个字
   const box = h('div.ag-box', pop, jobs.el, focusChip, attRow, h('div.ag-pad', calling.layer, input), bar);
@@ -307,6 +310,12 @@ export async function createDock(shellApi) {
 
   // ---------- 附件 ----------
   // 笺上待发的（st.att）随下一句交出去；文本资料交出去后随这段对话附着（st.carry），图片只随那一句
+  const textOf = (f) => new Promise((ok, no) => {
+    const rd = new FileReader();
+    rd.onload = () => ok({ text: String(rd.result || '') });
+    rd.onerror = () => no(new Error('读不出来'));
+    rd.readAsText(f);
+  });
   function ingest(list) {
     const files = [...(list || [])];
     if (!files.length) return;
@@ -319,15 +328,11 @@ export async function createDock(shellApi) {
       const att = st.att;
       (a.kind === 'image' ? att.images : att.files).push(item);
       added++;
-      const rd = new FileReader();
-      rd.onload = () => { if (a.kind === 'image') item.url = String(rd.result || ''); else item.text = String(rd.result || ''); };
-      rd.onerror = () => setStatus('「' + item.name + '」没读出来', 'warn');
-      rd.onloadend = () => {
-        item.loading = false;
-        if (item.url == null && item.text == null) { att.files = att.files.filter((x) => x !== item); att.images = att.images.filter((x) => x !== item); }
-        paintAtt();
-      };
-      if (a.kind === 'image') rd.readAsDataURL(f); else rd.readAsText(f);
+      (a.kind === 'image' ? easel.wash(f) : textOf(f)).then((r) => Object.assign(item, r), (err) => {
+        setStatus('「' + item.name + '」没附上：' + msg(err), 'warn');
+        att.files = att.files.filter((x) => x !== item);
+        att.images = att.images.filter((x) => x !== item);
+      }).then(() => { item.loading = false; paintAtt(); });
     }
     if (refused) setStatus(refused, 'warn');
     else if (added) setStatus('附上了：说一句要国师拿它做什么，再呈上');
@@ -355,7 +360,7 @@ export async function createDock(shellApi) {
   // 交出笺上待发的附件：文本并进这段对话的附件（同名的换新），图片只随这一句
   function takeAtt() {
     const files = st.att.files.filter((f) => typeof f.text === 'string').map((f) => ({ name: f.name, text: f.text }));
-    const images = st.att.images.filter((i) => i.url).map((i) => ({ name: i.name, url: i.url }));
+    const images = easel.keep(st.att.images.filter((i) => i.url).map((i) => ({ name: i.name, url: i.url, src: i.src })));
     st.carry = st.carry.filter((c) => !files.some((f) => f.name === c.name)).concat(files);
     for (const f of files) st.told.delete(f.name);
     st.att = { files: [], images: [] };
@@ -498,8 +503,9 @@ export async function createDock(shellApi) {
     if (st.run) stop(true);
     spread.stow(true);
     st.offDoc?.();
+    easel.halt();
     Object.assign(st, { doc, log: null, conversation: null, draft: null, base: null, baseIssues: null, lease: null, work: null, atlasLog: [], atlasAt: 0, folio: null, pendingPlan: null, recovery: null, request: '', title: '', asking: null, autoCont: 0, notes: [], run: null, offDoc: null,
-      att: { files: [], images: [] }, carry: [], told: new Set(), ctx: null, ctxParts: null, usage: null, speed: null, fx: [], fxOff: new Set(), landed: null });
+      att: { files: [], images: [] }, carry: [], told: new Set(), ctx: null, ctxParts: null, usage: null, speed: null, fx: [], fxOff: new Set(), landed: null, pics: createPictures() });
     st.charges = doc ? loadCharges(fileKey()) : [];
     jobs.reset();
     calling.keep([]);
@@ -514,6 +520,7 @@ export async function createDock(shellApi) {
           if (said === LANDED) setStatus('');
         }
         strokes.follow(c);
+        easel.follow();
         paintFocus();
         paintWorld();
       });
@@ -563,7 +570,7 @@ export async function createDock(shellApi) {
     { label: '体检', tip: '不连模型：看这一卷能不能开局', run: () => runPreflight() },
     { label: '补齐缺失字段', text: '找出游戏运行时必需、这一卷却缺着的字段，逐一补齐，让它完整可玩；改完自查一遍。' },
     { label: '添三位人物', text: '给主角所在的一方添 3 个人物：要有籍贯、官职、派系与小传，合乎这一卷的年代。' },
-    { label: '生成人物立绘', text: '照「人物立绘生成规范」给主角与两三名核心人物生成立绘：先读各自的人设再生成，已有立绘的不动；没接生图接口，就把相貌写丰满。' },
+    { label: '生成人物立绘', text: '照「人物立绘生成规范」给主角与两三位核心人物画立绘：先读各自的人设再画，已有立绘的不动。' },
     { label: '审阅出报告', tip: '只读巡查：平衡、史实、可玩性、缺口（笺上的字作侧重）', run: () => runReview(words()) },
     { label: '讲解剧本', tip: '请国师把这一卷讲一遍：处境、矛盾、人物、上手', run: () => runExplain(words()) }
   ];
@@ -675,7 +682,7 @@ export async function createDock(shellApi) {
       const reuse = continuing && !!st.draft && !planOnly && o.kind !== 'execute';
       if (st.folio && st.draft) supersede(st.folio, reuse ? '这份折子没落笔，国师接着在它上面改' : '这份折子没落笔，作废了：这一轮从现在的稿子起手', reuse);
       if (st.pendingPlan) dropPlan(planOnly ? '计划改过了，见下一份' : '计划没批，作罢');
-      if (!continuing) { st.conversation = null; st.recovery = null; st.told = new Set(); st.ctx = null; st.ctxParts = null; paintMeter(); }
+      if (!continuing) { st.conversation = null; st.recovery = null; st.told = new Set(); st.pics.told = new Set(); st.ctx = null; st.ctxParts = null; paintMeter(); }
       if (!reuse) startDraft();
     }
     if (o.kind !== 'continue' && o.kind !== 'resume') st.autoCont = 0;
@@ -689,7 +696,7 @@ export async function createDock(shellApi) {
     const charges = led ? (o.charge || chain || asked ? C.takeUp(st.charges, o.charge === 'all') : C.setAside(st.charges)) : null;
     const seeds = led ? C.seedsOf(charges) : [];
     const order = o.request + (seeds.length && o.kind !== 'resume' ? '\n' + C.orderNote(charges) : '');
-    const request = withAttachments(order + calledIn(order, draft, o.picks), fresh, known);
+    const request = withAttachments(order + calledIn(order, draft, o.picks), fresh, known) + easel.news(o.images || [], ro ? new Set() : st.pics.told);
     if (!ro) for (const f of st.carry) st.told.add(f.name);
     const t = newTurn(ro ? ro.label : planOnly ? '问策' : o.kind === 'execute' ? '按计划执行' : o.kind === 'continue' || o.kind === 'resume' ? '接着做' : '动手', draft, led);
     const run = { t, doc, led, draft };
@@ -716,8 +723,13 @@ export async function createDock(shellApi) {
     });
     if (continuing && st.conversation) opts.priorConversation = st.conversation;
     if (seeds.length) opts.initialTodos = seeds;
-    if (st.notes.length) { opts.stateNotes = st.notes.slice(); st.notes = []; }
+    if (!ro) {   // 问一句、审阅不接对话，听不到；留着给下一句
+      const notes = st.notes.concat(easel.used());
+      st.notes = [];
+      if (notes.length) opts.stateNotes = notes;
+    }
     if (agent.webReady()) opts.webAsk = (req) => (live() ? askWeb(t, req) : Promise.resolve(false));
+    opts.pictures = easel.port(t, { draft, auto: st.mode === 'auto' });
     if (o.kind === 'resume' && st.recovery && agent.canResume(st.recovery.state, draft)) opts.resumeState = st.recovery.state;
     let res = null, error = null;
     try { res = await agent.run(draft, request, opts); }
@@ -754,13 +766,14 @@ export async function createDock(shellApi) {
     if (res.finished || !(full || res.stopReason === 'maxIterations') || !(res.progress && res.progress.changedWrites > 0) || st.autoCont >= most) return false;
     st.autoCont++;
     t.res.append(h('p.ag-dim', (full ? '这段话装满了，另起一段接着办' : '这一回的轮数用完了，已有实改，接着' + (left.length ? '办' : '做')) + (left.length ? '余下的 ' + left.length + ' 件' : '') + '（第 ' + st.autoCont + ' 回，至多 ' + most + ' 回）……'));
-    if (full) { st.conversation = null; st.recovery = null; st.told = new Set(); }
+    if (full) { st.conversation = null; st.recovery = null; st.told = new Set(); st.pics.told = new Set(); }
     const request = full ? '前一段话装满了，这是接着办的后半截：草稿里已有前面做好的改动，不必重做。原话是：\n' + st.request + '\n\n' + C.orderText(st.charges) : CONTINUE;
     setTimeout(() => runTurn({ kind: 'continue', request }), 60);
     return true;
   }
   function settle(t, res, o) {
     settleInner(t, res, o);
+    easel.rest(t);
     named.walk(t.res, wetBook());
     reveal(t.el);
   }
@@ -848,7 +861,7 @@ export async function createDock(shellApi) {
     summaryBlock(t, res);
     const work = layOut(st.base, snapshot(st.draft), st.atlasLog), n = spotsOf(work);
     if (!n) {
-      t.res.append(h('p.ag-dim', res.completion && res.completion.status === 'unchanged' ? '看过了，稿子不用动。' : '这一轮没改稿子。'));
+      t.res.append(h('p.ag-dim', easel.loose(t) ? '中意' + (easel.loose(t) > 1 ? '哪张' : '的话') + '，点一下就放进稿子。' : res.completion && res.completion.status === 'unchanged' ? '看过了，稿子不用动。' : '这一轮没改稿子。'));
       if (st.fx.length) {
         folio(t, work, res, null, '');
         setStatus('国师想记下 ' + st.fx.length + ' 条，记不记你定');
@@ -993,6 +1006,7 @@ export async function createDock(shellApi) {
       home();
       return;
     }
+    f.landing = true;
     put(f.acts, h('small.ag-dim', h('i.ag-ink'), '正在落笔……'));
     await frame();
     let plan;
@@ -1073,14 +1087,15 @@ export async function createDock(shellApi) {
     put(box, fx.length + ' 条记忆或技能没存上：' + r.error + ' ', again);
     return box;
   }
-  function discard(t) {
+  // instead：不是不要，是你另拿了主意（换用别的一张图）
+  function discard(t, instead = '') {
     const f = st.folio;
     if (!f || f.t !== t) return;
-    keepCharges(C.again(st.charges));   // 单子上还有没办完的：办讫的那几件也一并没了，都重新算
-    fold(f, (box) => shelved('这一轮的改动放弃了，稿子没动', box));
+    if (!instead) keepCharges(C.again(st.charges));   // 单子上还有没办完的：办讫的那几件也一并没了，都重新算
+    fold(f, (box) => shelved(instead || '这一轮的改动放弃了，稿子没动', box));
     t.el.classList.add('dropped');
     clearDraft();
-    setStatus('放弃了。接着说，国师从现在的稿子起手');
+    setStatus(instead ? '' : '放弃了。接着说，国师从现在的稿子起手');
     home();
   }
 
@@ -1351,7 +1366,8 @@ export async function createDock(shellApi) {
       spread.stow(true);
       clearDraft();
       st.conversation = null; st.pendingPlan = null; st.asking = null; st.title = ''; st.autoCont = 0; st.notes = [];
-      st.carry = []; st.told = new Set(); st.ctx = null; st.ctxParts = null; st.usage = null; st.speed = null;
+      easel.halt();
+      st.carry = []; st.told = new Set(); st.pics = createPictures(); st.ctx = null; st.ctxParts = null; st.usage = null; st.speed = null;
       st.log = null;
       ledger.close();
       attachLog();

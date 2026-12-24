@@ -206,7 +206,7 @@ function installDarkroom() {
   URL.createObjectURL = (b) => { const u = 'blob:' + (++seq); if (b.size0) sizes.set(u, b.size0); return u; };
   URL.revokeObjectURL = (u) => sizes.delete(u);
   globalThis.Image = class {
-    set src(u) { const s = sizes.get(u) || told(u); setTimeout(() => { if (!s) return this.onerror(); [this.naturalWidth, this.naturalHeight] = s; this.onload(); }); }
+    set src(u) { this.from = u; const s = sizes.get(u) || told(u); setTimeout(() => { if (!s) return this.onerror(); [this.naturalWidth, this.naturalHeight] = s; this.onload(); }); }
   };
   const make = document.createElement;
   document.createElement = (t) => {
@@ -214,7 +214,7 @@ function installDarkroom() {
     if (t !== 'canvas') return el;
     const log = [];
     drawn.push(log);
-    el.getContext = () => ({ drawImage: (_i, x, y, w, h) => log.push(['图', w, h]), fillRect() { log.push([this.globalCompositeOperation, this.fillStyle]); } });
+    el.getContext = () => ({ drawImage: (i, x, y, w, h) => log.push(['图', w, h, i.from]), fillRect() { log.push([this.globalCompositeOperation, this.fillStyle]); } });
     el.toBlob = (done, type, quality) => { const got = type === 'image/webp' && !room.webp ? 'image/png' : type; log.push([type, quality]); done(new Blob([got + ' ' + el.width + 'x' + el.height + ' ' + drawn.length + ' ' + '像'.repeat(900)], { type: got })); };
     return el;
   };

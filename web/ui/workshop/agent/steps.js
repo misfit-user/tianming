@@ -13,7 +13,7 @@ export const TOOL_CN = {
   statsAggregate: '统计', readQuickTestReport: '读快测报告', validateDraft: '校验', preflight: '运行时体检', checkHistory: '核对史实', webFetch: '读网页',
   listCheckpoints: '看检查点', rollbackCheckpoint: '回滚检查点', applyEdit: '修改', applyPush: '新增', removeEntity: '删除', renameEntity: '改名',
   multiEdit: '批量修改', bulkAdd: '批量新增', bulkUpdate: '按条件批改', applyAttachmentField: '从附件取字段', copyField: '复制字段',
-  editAtlas: '改舆图', mapAssignOwner: '改归属', renameRegion: '改地名', generateImage: '生成图像', note: '记一笔', todoWrite: '列任务', askClarification: '有几点要请教',
+  editAtlas: '改舆图', mapAssignOwner: '改归属', renameRegion: '改地名', generateImage: '画图', viewImage: '看图', note: '记一笔', todoWrite: '列任务', askClarification: '有几点要请教',
   remonstrate: '有话要说', flagUncertain: '标记待核', recordConvention: '记下约定', saveMemory: '记下记忆', useSkill: '照技能做', saveSkill: '存技能',
   requestTools: '取工具', finish: '收尾', proposePlan: '拟计划', submitReview: '写审阅', submitAnswer: '作答', submitExplanation: '写讲解', macroCompact: '压缩前情'
 };
@@ -85,6 +85,8 @@ const mapSteps = (r, i) => { const done = r.changes || [], n = done.length || (A
 const entName = (o) => (o && typeof o === 'object' ? String(o.name || o.title || o.label || o.displayName || o.id || '') : '');
 const total = (n, unit) => (n == null ? '' : n === 0 ? '：没有' : '（' + n + ' ' + unit + '）');
 const none = (r) => (r.ok === false ? '：没找着' : '');
+// 指着哪张图：编号（图3）照说，写的是字段路径就说是哪儿
+const picAt = (sc, ref) => { const m = /^\s*〔?图\s?(\d+)/.exec(String(ref)); return m ? '图' + m[1] : whereOf(sc, ref); };
 // 写进去的值：英文代号照位置称中文，编号称它在卷里的名
 const valued = (sc, path, v, max) => { const s = typeof v === 'string' ? valueName(sc, resolve(sc, path), v) : ''; return s || shortVal(v, max); };
 
@@ -110,7 +112,9 @@ export function stepLabel(step, sc) {
     case 'bulkAdd': return '添' + (r.added != null ? ' ' + r.added + ' 条' : '') + nounOf(i.collection);
     case 'bulkUpdate': return '按条件批改' + nounOf(i.collection) + (r.updated != null ? ' ' + r.updated + ' 条' : '');
     case 'multiEdit': return '一次改 ' + (r.applied != null ? r.applied : (i.edits || []).length) + ' 处';
-    case 'copyField': return '照 ' + fp(i.from) + ' 抄到 ' + fp(i.to);
+    case 'copyField': { const at = picAt(sc, i.from); return /^图\d+$/.test(at) ? '把' + at + '放到 ' + fp(i.to) : '照 ' + at + ' 抄到 ' + fp(i.to); }
+    case 'generateImage': return '画' + (i.path ? ' ' + fp(i.path) : '图') + ((i.from || []).length ? '，照' + i.from.map((x) => picAt(sc, x)).join('、') + '改' : '') + (r.pictures ? '：' + r.pictures.length + ' 张给你挑' : r.declined ? '：你说不画' : r.aborted ? '：停下了' : r.ok === false ? '：没画成' : '');
+    case 'viewImage': return '看图：' + (i.pictures || []).map((x) => picAt(sc, x)).join('、') + none(r);
     case 'statsAggregate': return '统计' + nounOf(i.collection);
     case 'editAtlas': return '改舆图' + mapSteps(r, i);
     case 'mapOverview': return '看舆图' + (r.filter ? '：' + shortVal(r.filter, 30) : '') + total(r.count, '处');

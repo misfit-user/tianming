@@ -75,6 +75,8 @@ export function writingOf(tool, r, sc) {
     const [head, keys] = SAYS[tool], n = tool === 'submitReview' && p[0] === 'findings' ? '，第 ' + (p[1] + 1) + ' 条' : '';
     return { head: head + n, field: tool === 'submitExplanation' ? get('topic') : '', text: keys.includes(key) ? tail(r.at.text) : '' };
   }
+  // 画图：写着的、画着的都摆出画法来
+  if (tool === 'generateImage') return { head: '画' + (get('path') ? ' ' + whereOf(sc, get('path')) : '图'), field: '', text: tail(key === 'prompt' ? r.at.text : get('prompt')) };
   // 新添的一条叫什么：正写着的那一条起了名才算（前一条的名不挪给后一条）
   const mine = (at) => (r.named && r.named.at === at ? '「' + r.named.name + '」' : '');
   let head = '', segs = null;

@@ -252,8 +252,16 @@
     function progress() {
       var items = docket.items(), settled = 0, doing = [], others = false;
       items.forEach(function(i) {
-        if (i.status === 'active') { if (i.known) doing.push(i.title); else others = true; }
-        else if (i.status !== 'open') settled++;
+        if (i.status === 'active') {
+          if (i.known) {
+            var pubTitle = str(i.publicTitle) || '前期留案';
+            doing.push(pubTitle);
+          } else {
+            others = true;
+          }
+        } else if (i.status !== 'open') {
+          settled++;
+        }
       });
       if (others) doing.push(OTHERS);
       return { settled: settled, total: items.length, doing: doing, text: '已结 ' + settled + '/' + items.length + ' 件' + (doing.length ? '；正在办：' + doing.join('、') : '') };

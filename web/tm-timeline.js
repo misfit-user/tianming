@@ -571,6 +571,9 @@
       failedBasis: null,
       receipt: null
     };
+    if (src.matterOrigin != null && String(src.matterOrigin).trim()) {
+      entry.source.matterOrigin = String(src.matterOrigin).trim();
+    }
 
     if (caseEvidence !== null) {
       // 一案只排一次，滚动裁判案单、回案、历史都不是真相。存档内保留不随它们淘汰的标记；

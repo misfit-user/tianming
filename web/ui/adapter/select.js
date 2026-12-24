@@ -521,10 +521,76 @@ function lineOf(x) {
   const tail = x.status || x.outcome || x.feedback || '';
   return [who, what, tail].filter(Boolean).join('　') || '';
 }
+const PUBLIC_DEFER_ALLOWED_FIXED = new Set([
+  '尚无回奏，留待下期续办',
+  '玩家就此收束，留待下期续办',
+  '本期尚未核结，留待下期续办',
+  '本期暂未成裁，留待下期续办',
+  '尚待排期兑现，留待下期续办',
+  '前事未决，留待下期续办',
+  '尚待覆核，留待下期续办',
+  '已记公开排期回案，留待下期续办'
+]);
+const PUBLIC_DEFER_SCHEDULE_RE = /^待第\s*\d+\s*日公开排期兑现后继办$/;
+const PUBLIC_DEFER_RECEIPT_RE = /^已记公开回执（(?:[sj]\d+\.)?r[1-9]\d*），留待下期续办$/;
+function sanitizeDeferReason(rawReason) {
+  const s = txt(rawReason).trim();
+  if (!s) return '';
+  if (PUBLIC_DEFER_ALLOWED_FIXED.has(s) || PUBLIC_DEFER_SCHEDULE_RE.test(s) || PUBLIC_DEFER_RECEIPT_RE.test(s)) return s;
+  return '尚无回奏，留待下期续办';
+}
+export function refereeCloseoutOf(s) {
+  if (!s || typeof s !== 'object' || s.generatedBy === 'endturn.referee-receipts') return null;
+  const raw = s.refereeCloseout;
+  if (!raw || typeof raw !== 'object') return null;
+  const sanitize = w.TM && w.TM.Referee && w.TM.Referee.Harness && typeof w.TM.Referee.Harness.sanitizePublicCloseout === 'function'
+    ? w.TM.Referee.Harness.sanitizePublicCloseout : null;
+  if (sanitize) return sanitize(raw);
+  const ds = raw.docketSummary && typeof raw.docketSummary === 'object' ? raw.docketSummary : {};
+  const docketSummary = {
+    total: Number(ds.total) || 0,
+    closed: Number(ds.closed) || 0,
+    failed: Number(ds.failed) || 0,
+    deferred: Number(ds.deferred) || 0
+  };
+  const rawFacets = Array.isArray(raw.unverifiedFacetDetails) ? raw.unverifiedFacetDetails
+    : (Array.isArray(raw.unverifiedFacets) ? raw.unverifiedFacets : []);
+  const unverifiedFacets = rawFacets.map((f) => {
+    if (typeof f === 'string') { const id = f.trim(); return id ? { id, title: id } : null; }
+    if (!f || typeof f !== 'object') return null;
+    const id = txt(f.id).trim();
+    const title = txt(f.title).trim() || id;
+    return title ? { id: id || title, title: title.slice(0, 60) } : null;
+  }).filter(Boolean);
+  const deferredVisible = (Array.isArray(raw.deferredVisible) ? raw.deferredVisible : [])
+    .filter((d) => d && typeof d === 'object' && d.known !== false && txt(d.title).trim())
+    .map((d) => ({ title: txt(d.title).trim().slice(0, 80), reason: sanitizeDeferReason(d.reason) }));
+  const badge = txt(raw.badge).trim() || (docketSummary.total
+    ? `已核结 ${docketSummary.closed}/${docketSummary.total} 件，落账 ${Number(raw.landedCount) || 0} 条`
+      + (docketSummary.failed ? `，未成 ${docketSummary.failed} 条` : '')
+      + (docketSummary.deferred ? `，留案 ${docketSummary.deferred} 件` : '')
+      + (Number(raw.gapCount) > 0 ? `，缺口 ${Number(raw.gapCount)} 条` : '')
+    : '');
+  if (!badge && !unverifiedFacets.length && !deferredVisible.length) return null;
+  return {
+    badge,
+    docketSummary,
+    landedCount: Number(raw.landedCount) || 0,
+    landedUnclosedCount: Number(raw.landedUnclosedCount) || 0,
+    gapCount: Number(raw.gapCount) || 0,
+    deferredCount: Number(raw.deferredCount) || 0,
+    unverifiedFacets,
+    deferredVisible,
+    wrapped: !!raw.wrapped,
+    resumedFromJournal: !!raw.resumedFromJournal,
+    historianFallback: !!raw.historianFallback
+  };
+}
 export function annals() {
   return (G().shijiHistory || []).map((row, i) => {
     const s=w.TM?.Referee?.PublicHistory?.publicTurn(row)||row;
-    return { idx: i, turn: s.turn, time: txt(s.time), title: txt(s.szjTitle), summary: txt(s.turnSummary) };
+    const rc = refereeCloseoutOf(s);
+    return { idx: i, turn: s.turn, time: txt(s.time), title: txt(s.szjTitle), summary: txt(s.turnSummary), refereeBadge: rc ? rc.badge : '' };
   });
 }
 export function annal(idx) {
@@ -539,7 +605,8 @@ export function annal(idx) {
     personnel: (Array.isArray(s.personnel) ? s.personnel : []).map(lineOf).filter(Boolean),
     edicts: s.edicts && typeof s.edicts === 'object' ? Object.entries(s.edicts).filter(([, v]) => v && typeof v === 'string' && v.trim()).map(([k, v]) => [k, v]) : [],
     edictReports: (Array.isArray(s.edictReports) ? s.edictReports : []).map(lineOf).filter(Boolean),
-    suggestions: (Array.isArray(s.suggestions) ? s.suggestions : []).map(lineOf).filter(Boolean)
+    suggestions: (Array.isArray(s.suggestions) ? s.suggestions : []).map(lineOf).filter(Boolean),
+    refereeCloseout: refereeCloseoutOf(s)
   };
 }
 
@@ -670,20 +737,79 @@ function varReading(v) {
   const unit = v.unit == null || /^[\sA-Za-z_]*$/.test(String(v.unit)) ? '' : String(v.unit);
   return { value: r.value, unit: r.unit || unit };
 }
+function varHidden(v) {
+  return !!(v && typeof v === 'object' && (v.hidden || v.private || v.secret || v.visibility === 'hidden' || v.visibility === 'secret'));
+}
+function isRefereeMeasureKey(k) {
+  const api = w.TM && w.TM.Referee && w.TM.Referee.Measures;
+  if (api && typeof api.isMeasureKey === 'function') return api.isMeasureKey(k);
+  return typeof k === 'string' && k.startsWith('裁判量·') && k.length > 4;
+}
+function isRefereeMeasureVar(k, v) {
+  if (isRefereeMeasureKey(k)) return true;
+  return !!(v && typeof v === 'object' && v.originKind === 'referee-register');
+}
+function isPublicRefereeMeasure(k, v) {
+  if (!isRefereeMeasureKey(k) || !v || typeof v !== 'object' || v.originKind !== 'referee-register') return false;
+  const api = w.TM && w.TM.Referee && w.TM.Referee.Measures;
+  if (api && typeof api.isPublicVisible === 'function') return api.isPublicVisible(v);
+  if (varHidden(v)) return false;
+  if (v.visibility !== 'public' || v.sourceVisibility === 'hidden') return false;
+  const b = v.publicBasis;
+  if (!b || typeof b !== 'object' || !b.kind || !b.ref || !b.label) return false;
+  return !!txt(v.publicDescription).trim();
+}
+function measureOwnerName(g, owner) {
+  const raw = txt(owner).trim();
+  if (!raw || raw === '全局') return '全局';
+  const hit = (Array.isArray(g.facs) ? g.facs : []).find((f) => f && f.id != null && String(f.id) === raw && f.name);
+  return hit ? String(hit.name) : raw;
+}
 export function allVariables() {
   const g = G();
   const live = g.vars || {};
   const defs = varRows(w.P && w.P.variables).filter((v) => v && typeof v === 'object' && v.name && (!v.sid || v.sid === g.sid));
   const descOf = (v) => (v && (v.description || v.desc || v.note || v.summary)) || '';
   const shown = (name) => !TOPBAR_VARS.has(name);
-  const scenario = defs.filter((v) => shown(v.name)).map((v) => ({
+  const scenario = defs.filter((v) => {
+    if (!shown(v.name)) return false;
+    const liveV = live[v.name];
+    if (varHidden(v) || varHidden(liveV)) return false;
+    if (isRefereeMeasureVar(v.name, liveV) && !isPublicRefereeMeasure(v.name, liveV)) return false;
+    return true;
+  }).map((v) => ({
     key: v.name, label: v.displayName || v.label || v.name, desc: descOf(v),
     ...varReading(live[v.name] !== undefined ? live[v.name] : { value: v.value !== undefined ? v.value : v.initial, unit: v.unit })
   }));
   const known = new Set(defs.map((v) => v.name));
-  const runtime = Object.keys(live).filter((k) => !known.has(k) && shown(k))
-    .map((k) => ({ key: k, label: (live[k] && live[k].displayName) || k, desc: descOf(live[k]), ...varReading(live[k]) }));
-  return { scenario, runtime };
+  const measures = [];
+  const runtime = [];
+  Object.keys(live).filter((k) => !known.has(k) && shown(k)).forEach((k) => {
+    const v = live[k];
+    if (varHidden(v)) return;
+    if (isRefereeMeasureVar(k, v)) {
+      if (!isPublicRefereeMeasure(k, v)) return;
+      const bare = k.startsWith('裁判量·') ? k.slice(4) : k;
+      measures.push({
+        key: k,
+        bare,
+        label: bare,
+        desc: txt(v.publicDescription).trim(),
+        basisLabel: txt(v.publicBasis && v.publicBasis.label).trim(),
+        owner: measureOwnerName(g, v.owner),
+        min: typeof v.min === 'number' && Number.isFinite(v.min) ? v.min : null,
+        max: typeof v.max === 'number' && Number.isFinite(v.max) ? v.max : null,
+        createdTurn: typeof v.createdTurn === 'number' && Number.isFinite(v.createdTurn) ? v.createdTurn : null,
+        updatedTurn: typeof v.updatedTurn === 'number' && Number.isFinite(v.updatedTurn) ? v.updatedTurn : null,
+        ...varReading(v)
+      });
+    } else {
+      runtime.push({ key: k, label: (v && v.displayName) || k, desc: descOf(v), ...varReading(v) });
+    }
+  });
+  const mApi = w.TM && w.TM.Referee && w.TM.Referee.Measures;
+  const measureCap = mApi && typeof mApi.capOf === 'function' ? mApi.capOf(g, w.P) : 100;
+  return { scenario, runtime, measures, measureCap };
 }
 
 // 人物志（图志册页）：每人一条小传所需——身份、才具、五常、名望、特质、关系、处境。与老人物志卡片同取法（tm-renwu-ui.js）
@@ -1045,11 +1171,14 @@ export function notices() {
 export function personalAnnals(charRef = null) {
   const g = G();
   const pi = w.TM && w.TM.PerspectiveInfer;
-  if (pi && typeof pi.getPersonalAnnals === 'function') return pi.getPersonalAnnals(g, charRef);
-  const store = g._personalAnnals && typeof g._personalAnnals === 'object' ? g._personalAnnals : null;
-  if (!store) return [];
-  const key = charRef && typeof charRef === 'object' ? String(charRef.id || '') : String(charRef || g.playerCharacterId || '');
-  return key && Array.isArray(store[key]) ? store[key].slice() : [];
+  let rows;
+  if (pi && typeof pi.getPersonalAnnals === 'function') rows = pi.getPersonalAnnals(g, charRef);
+  else {
+    const store = g._personalAnnals && typeof g._personalAnnals === 'object' ? g._personalAnnals : null;
+    const key = charRef && typeof charRef === 'object' ? String(charRef.id || '') : String(charRef || g.playerCharacterId || '');
+    rows = store && key && Array.isArray(store[key]) ? store[key].slice() : [];
+  }
+  return (rows || []).map((a) => (a && typeof a === 'object' && a.refereeCloseout ? { ...a, refereeCloseout: refereeCloseoutOf(a) } : a));
 }
 
 // 朝廷粗办回执（换3）：玩家非元首时由 AI 元首在中枢处置题奏、明发邸报的回执记录

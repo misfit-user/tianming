@@ -777,16 +777,36 @@
 
   // ─── 归哪一件 ───
   function statusName(item) { var S = Referee.Docket && Referee.Docket.STATUS; return (S && S[item.status]) || item.status; }
+  function projectMatter(item) {
+    var oId = str(item.originId);
+    var oIds = Array.isArray(item.originIds) ? item.originIds.map(str).filter(Boolean) : [];
+    if (oId && oIds.indexOf(oId) < 0) oIds.push(oId);
+    return {
+      id: item.id,
+      originId: oId,
+      originIds: oIds,
+      title: str(item.title),
+      publicTitle: str(item.publicTitle),
+      from: str(item.from),
+      kind: str(item.kind),
+      known: !!item.known,
+      hasHiddenSource: !!item.hasHiddenSource,
+      publicBasis: item.publicBasis && typeof item.publicBasis === 'object' ? JSON.parse(JSON.stringify(item.publicBasis)) : null,
+      publicBases: Array.isArray(item.publicBases) ? JSON.parse(JSON.stringify(item.publicBases)) : [],
+      keys: Array.isArray(item.keys) ? item.keys.slice() : [],
+      publicKeys: Array.isArray(item.publicKeys) ? item.publicKeys.slice() : []
+    };
+  }
   function matterOf(input, ctx) {
     var docket = ctx.docket, id = str(input.matter);
     if (id) {
       var item = docket.get(id);
       if (!item) return { error: '案单上没有「' + id + '」（或不归你办），这笔不知归哪一件' };
       if (item.status !== 'open' && item.status !== 'active') return { error: item.id + ' ' + statusName(item) + '，不能再往里记账' };
-      return { id: item.id, title: str(item.title), from: str(item.from) };
+      return projectMatter(item);
     }
     var open = docket.active();
-    if (open) return { id: open.id, title: str(open.title), from: str(open.from) };
+    if (open) return projectMatter(open);
     return { error: '这笔不知归哪一件：先调卷开一件，或写明件号（matter）' };
   }
 
@@ -980,12 +1000,19 @@
         }
       }
       // 天下（world）与地方（local）走公开事件簿；暗事（rumor）绝不写入公开事件簿
+      var evtRef = '';
       if ((layer === 'world' || layer === 'local') && typeof global.addEB === 'function') {
         var ebType = layer === 'world' ? '天下' : '风闻';
         var ebText = (origin ? '【' + origin + '】' : '') + text;
         var ebOpts = { credibility: layer === 'world' ? 'public' : 'rumor' };
         if (subject) ebOpts.subject = subject;
         if (evidence) ebOpts.source = evidence;
+        if (layer === 'world') {
+          var originTag = str(spec.matterOrigin) || str(spec.matter) || 'm';
+          var rTag = str(spec.receipt) || ('t' + (Number(g.turn) || 1) + '_' + (Array.isArray(g.evtLog) ? g.evtLog.length + 1 : 1));
+          evtRef = 'referee-evt:' + originTag + ':' + rTag;
+          ebOpts.ref = evtRef;
+        }
         global.addEB(ebType, ebText, ebOpts);
         delivered.push('evtLog');
       }
@@ -993,14 +1020,23 @@
         if (duplicate) return { ok: true, duplicate: true, delivered: [] };
         return { ok: false, reason: layer === 'rumor' ? '风闻队列未装上（TM.Gossip），暗事消息未落' : '消息落账入口未装上（addEB / TM.Gossip）' };
       }
-      landed.push({ field: 'fengwen_snippets', row: { layer: layer, origin: origin, subject: subject, size: size, text: text, seeds: seeds, delivered: delivered } });
-      return { ok: true, delivered: delivered };
+      var msgRow = { layer: layer, origin: origin, subject: subject, size: size, text: text, seeds: seeds, delivered: delivered };
+      if (evtRef) msgRow.evtRef = evtRef;
+      landed.push({ field: 'fengwen_snippets', row: msgRow });
+      return { ok: true, delivered: delivered, evtRef: evtRef };
     };
     kit.registerMeasure = function(spec) {
       var api = Referee.Measures;
       if (!api || typeof api.register !== 'function') return { ok: false, reason: '自定义记量模块未装上（TM.Referee.Measures）' };
       var r = api.register(world(), global.P, spec);
-      if (r.ok) landed.push({ field: 'referee_measures', row: { key: r.key, value: r.entry.value, unit: r.entry.unit, min: r.entry.min, max: r.entry.max, owner: r.entry.owner } });
+      if (r.ok) landed.push({ field: 'referee_measures', row: { key: r.key, value: r.entry.value, unit: r.entry.unit, min: r.entry.min, max: r.entry.max, owner: r.entry.owner, visibility: r.entry.visibility } });
+      return r;
+    };
+    kit.setMeasureVisibility = function(spec) {
+      var api = Referee.Measures;
+      if (!api || typeof api.setVisibility !== 'function') return { ok: false, reason: '自定义记量可见性接口未装上（TM.Referee.Measures.setVisibility）' };
+      var r = api.setVisibility(world(), spec);
+      if (r.ok) landed.push({ field: 'referee_measures_visibility', row: { key: r.key, before: r.before, after: r.after, publicBasis: r.entry.publicBasis } });
       return r;
     };
     kit.touchMeasure = function(name) {
@@ -1026,7 +1062,7 @@
     }
     var bad = badNumber(input, '');
     if (bad) return { ok: false, reason: '「' + bad + '」不是有限数，这笔不落' };
-    var how = { matter: matter, ctx: ctx }, kit = kitFor(gate.landed, gate.gaps);
+    var how = { matter: matter, ctx: ctx, book: gate.book }, kit = kitFor(gate.landed, gate.gaps);
     var look = kind.look(input, kit, how);
     if (!look) throw new Error('写口 ' + kind.name + ' 的 look 没有回音');
     if (look.stop) return Object.assign({}, look.stop, { changed: false });

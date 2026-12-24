@@ -4,7 +4,7 @@
 // 可见之律：史记的「国势升降」取自核心指标快照（GM._metricHistory），是真值之差；奏报失真层开着时不列。
 // 写口两处，与老史馆同：起居注可加批注（_annotation），纪事可标要事（_starred）。
 import { turnTag } from '../core/numerals.js';
-import { distinctVol, historicalChronicleText } from './select.js';
+import { distinctVol, historicalChronicleText, refereeCloseoutOf } from './select.js';
 
 const w = window;
 const G = () => w.GM || {};
@@ -137,11 +137,13 @@ export function catalog() {
     const personnel = (Array.isArray(s.personnel) ? s.personnel : []);
     const vols = [['实录', s.shilu], ['时政记', s.shizhengji], ['正文', distinctVol(s.zhengwen, s.shizhengji)], ['后人戏说', distinctVol(s.houren, s.zhengwen, s.shizhengji)],
       ['续时政记', s.shizhengji2], ['起居', s.qijuHistory], ['御批回听', s.yupiHuiting]].map(([k, v]) => [k, str(v)]).filter(([, v]) => v);
+    const rc = refereeCloseoutOf(s);
     push({
       id: `shiji-${i}`, cat: 'shiji', turn, seq: i, when: when(turn, s), type: str(s.szjType || s.type) || '时政', auth: authority(s), starred: !!s._starred,
       title: str(s.szjTitle) || str(s.turnSummary) || `${turnTag(turn)}史记`, summary: str(s.turnSummary || s.szjSummary),
       persons: [...new Set([...personnel.map((p) => p && p.name).filter(Boolean), ...personsIn([s.shilu, s.shizhengji].map(str).join('\n'))])].slice(0, 8), factions: arr(s.factions || s.faction).map(str), regions: arr(s.regions || s.region).map(str),
       vols, personnel: personnel.map(lineOf).filter(Boolean), edicts: edictList(s.edicts), reports: (Array.isArray(s.edictReports) ? s.edictReports : []).map(lineOf).filter(Boolean),
+      refereeCloseout: rc,
       delta: delta(turn), text: vols.map(([, v]) => v).join('\n')
     });
   });
@@ -225,7 +227,11 @@ export function catalog() {
   // 起居注不存诏令的，借同回合史记的本回诏令
   const sj = new Map(out.filter((x) => x.cat === 'shiji' && x.edicts.length).map((x) => [x.turn, x.edicts]));
   for (const x of out) if (x.cat === 'qiju' && !x.edicts.length && !x.body && sj.has(x.turn)) x.edicts = sj.get(x.turn);
-  for (const x of out) x.needle = [x.title, x.type, x.text, x.persons.join(' '), x.factions.join(' '), x.regions.join(' '), x.note].join(' ');
+  for (const x of out) {
+    const rc = x.refereeCloseout;
+    const rcText = rc ? [rc.badge, ...(rc.unverifiedFacets || []).map((f) => f.title), ...(rc.deferredVisible || []).map((d) => `${d.title} ${d.reason}`)].filter(Boolean).join(' ') : '';
+    x.needle = [x.title, x.type, x.text, rcText, x.persons.join(' '), x.factions.join(' '), x.regions.join(' '), x.note].join(' ');
+  }
   return out.sort((a, b) => (b.turn || 0) - (a.turn || 0) || (b.seq || 0) - (a.seq || 0));
 }
 

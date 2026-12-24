@@ -39,6 +39,23 @@ export function openAnnals({ game, profile, idx = null, onArchive }) {
     return Math.max(0, Math.round(prev.getBoundingClientRect().bottom - body.getBoundingClientRect().top + padTop + gap));
   }
 
+  function closeoutNode(rc) {
+    if (!rc) return null;
+    const pills = [];
+    if (rc.wrapped) pills.push(h('em.an-ref-pill', '就此收束'));
+    if (rc.resumedFromJournal) pills.push(h('em.an-ref-pill', '断点续办'));
+    if (rc.historianFallback) pills.push(h('em.an-ref-pill', '回执直录'));
+    if (rc.unverifiedFacets && rc.unverifiedFacets.length) pills.push(h('em.an-ref-pill.warn', `未核必审面 ${num(rc.unverifiedFacets.length)}`));
+    if (rc.landedUnclosedCount > 0) pills.push(h('em.an-ref-pill.warn', `已落未结 ${num(rc.landedUnclosedCount)}`));
+    if (rc.gapCount > 0) pills.push(h('em.an-ref-pill', `缺口 ${num(rc.gapCount)}`));
+    const unvNames = (rc.unverifiedFacets || []).map((f) => f.title || f.id).filter(Boolean);
+    const defRows = (rc.deferredVisible || []).filter((d) => d && d.title && d.known !== false);
+    return h('section.an-referee',
+      h('div.an-ref-head', h('i.an-ref-seal', '核结'), h('b.an-ref-badge', rc.badge || ''), pills.length ? h('span.an-ref-pills', pills) : null),
+      unvNames.length ? h('p.an-ref-warn', `本期以下必审面未获核验：${unvNames.join('、')}。`) : null,
+      defRows.length ? h('div.an-ref-def', h('h6', '本期留案待续'), h('ul', defRows.map((d) => h('li', h('strong', d.title), d.reason ? h('span', `（${d.reason}）`) : null)))) : null);
+  }
+
   function render({ scrollMode = 'keep' } = {}) {
     const sc = scroller();
     const prevPin = scrollMode === 'tab' ? tabsPinY(sc) : 0;
@@ -59,6 +76,7 @@ export function openAnnals({ game, profile, idx = null, onArchive }) {
     }
     replaceChildren(body,
       h('header.an-head', h('b', hant(a.title || a.time)), a.title ? h('small', a.time) : null, a.summary ? h('p', a.summary) : null),
+      closeoutNode(a.refereeCloseout),
       a.playerInner ? h('p.an-inner', a.playerInner) : null,
       tabs, h('div.an-page.ink', page));
     if (j) j.body.querySelector('.tiantou small') && (j.body.querySelector('.tiantou small').textContent = `第${num(a.turn)}回合 · 第${num(a.idx + 1)}卷共${num(a.total)}卷`);

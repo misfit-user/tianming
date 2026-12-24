@@ -679,9 +679,13 @@
   // review; replaying an already-landed matter would repeat those writes.
   function verifyCloseout(asm) {
     var unverifiedFacets = [];
+    var unverifiedFacetDetails = [];
     var landedUnclosed = new Set();
     asm.docket.items().forEach(function(item) {
-      if (item.kind === 'facet' && item.status !== 'closed') unverifiedFacets.push(item.id);
+      if (item.kind === 'facet' && item.status !== 'closed') {
+        unverifiedFacets.push(item.id);
+        unverifiedFacetDetails.push({ id: item.id, title: str(item.title) || item.id });
+      }
       if (item.status === 'deferred' && asm.writes.book.of(item.id).length > 0) landedUnclosed.add(item.id);
     });
     var summary = asm.docket.summary();
@@ -691,7 +695,113 @@
       summary.deferred--;
       summary.failed++;
     });
-    return { summary: summary, unverifiedFacets: unverifiedFacets, landedUnclosed: landedUnclosed };
+    return { summary: summary, unverifiedFacets: unverifiedFacets, unverifiedFacetDetails: unverifiedFacetDetails, landedUnclosed: landedUnclosed };
+  }
+
+  var PUBLIC_DEFER_NOTICES = {
+    pending_reply: '尚无回奏，留待下期续办',
+    awaiting_schedule: '尚待排期兑现，留待下期续办',
+    awaiting_prerequisite: '前事未决，留待下期续办',
+    pending_review: '尚待覆核，留待下期续办'
+  };
+  var PUBLIC_DEFER_ALLOWED_FIXED = {
+    '尚无回奏，留待下期续办': true,
+    '玩家就此收束，留待下期续办': true,
+    '本期尚未核结，留待下期续办': true,
+    '本期暂未成裁，留待下期续办': true,
+    '尚待排期兑现，留待下期续办': true,
+    '前事未决，留待下期续办': true,
+    '尚待覆核，留待下期续办': true,
+    '已记公开排期回案，留待下期续办': true
+  };
+  var PUBLIC_DEFER_SCHEDULE_RE = /^待第\s*\d+\s*日公开排期兑现后继办$/;
+  var PUBLIC_DEFER_RECEIPT_RE = /^已记公开回执（(?:[sj]\d+\.)?r[1-9]\d*），留待下期续办$/;
+
+  function sanitizePublicDeferReason(rawReason) {
+    var s = str(rawReason);
+    if (!s) return '';
+    if (PUBLIC_DEFER_ALLOWED_FIXED[s] || PUBLIC_DEFER_SCHEDULE_RE.test(s) || PUBLIC_DEFER_RECEIPT_RE.test(s)) {
+      return s;
+    }
+    return PUBLIC_DEFER_NOTICES.pending_reply;
+  }
+
+  function resolvePublicDeferReason(row, game, visibleReceipts) {
+    if (!row || typeof row !== 'object') return PUBLIC_DEFER_NOTICES.pending_reply;
+    var by = str(row.by);
+    if (by === 'player') return '玩家就此收束，留待下期续办';
+    if (by === 'gate') return '本期尚未核结，留待下期续办';
+    if (by === 'refusal') return '本期暂未成裁，留待下期续办';
+    var ref = str(row.publicRef);
+    if (ref) {
+      if (ref.indexOf('timeline:') === 0 && TM.Timeline) {
+        var tid = str(ref.slice(9));
+        if (tid && typeof TM.Timeline.listPending === 'function') {
+          var pend = TM.Timeline.listPending(game, { visibility: 'public' }) || [];
+          var hit = pend.find(function(e) { return e && str(e.id) === tid && e.visibility === 'public' && Number.isSafeInteger(e.day) && e.day > 0; });
+          if (hit) return '待第 ' + hit.day + ' 日公开排期兑现后继办';
+        }
+        if (tid && typeof TM.Timeline.listPendingReview === 'function') {
+          var revs = TM.Timeline.listPendingReview(game) || [];
+          var hitRev = revs.find(function(e) { return e && str(e.id) === tid && e.visibility === 'public'; });
+          if (hitRev) return '已记公开排期回案，留待下期续办';
+        }
+      } else if (/^(?:[sj]\d+\.)?r[1-9]\d*$/.test(ref) && Array.isArray(visibleReceipts)) {
+        var rec = visibleReceipts.find(function(r) { return r && str(r.id) === ref; });
+        if (rec) return '已记公开回执（' + rec.id + '），留待下期续办';
+      }
+    }
+    var noticeKey = str(row.publicNotice);
+    if (noticeKey && Object.prototype.hasOwnProperty.call(PUBLIC_DEFER_NOTICES, noticeKey)) {
+      return PUBLIC_DEFER_NOTICES[noticeKey];
+    }
+    return PUBLIC_DEFER_NOTICES.pending_reply;
+  }
+
+  function sanitizePublicCloseout(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    var s = raw.docketSummary && typeof raw.docketSummary === 'object' ? raw.docketSummary : {};
+    var docketSummary = {
+      total: Number(s.total) || 0,
+      closed: Number(s.closed) || 0,
+      failed: Number(s.failed) || 0,
+      deferred: Number(s.deferred) || 0
+    };
+    var rawFacets = Array.isArray(raw.unverifiedFacetDetails) ? raw.unverifiedFacetDetails
+      : (Array.isArray(raw.unverifiedFacets) ? raw.unverifiedFacets : []);
+    var unverifiedFacets = rawFacets.map(function(f) {
+      if (typeof f === 'string') {
+        var id = str(f);
+        return id ? { id: id, title: id } : null;
+      }
+      if (!f || typeof f !== 'object') return null;
+      var fid = str(f.id);
+      var ftitle = str(f.title) || fid;
+      return ftitle ? { id: fid || ftitle, title: ftitle.slice(0, 60) } : null;
+    }).filter(Boolean);
+    // 严格只保留显式已知（known !== false）的留案题名与封闭/核验过的公开留案提示；裁判自由内部缘由与暗线留案不得外泄。
+    var rawDeferred = Array.isArray(raw.deferredVisible) ? raw.deferredVisible : [];
+    var deferredVisible = rawDeferred.filter(function(d) {
+      return d && typeof d === 'object' && d.known !== false && str(d.title);
+    }).map(function(d) {
+      var cleanTitle = str(d.title).replace(/（并\s*\d+\s*件）\s*$/, '').trim() || str(d.title);
+      return { title: cleanTitle.slice(0, 80), reason: sanitizePublicDeferReason(d.reason) };
+    });
+    var out = {
+      badge: str(raw.badge),
+      docketSummary: docketSummary,
+      landedCount: Number(raw.landedCount) || 0,
+      landedUnclosedCount: Number(raw.landedUnclosedCount) || 0,
+      gapCount: Number(raw.gapCount) || 0,
+      deferredCount: Number(raw.deferredCount) || 0,
+      unverifiedFacets: unverifiedFacets,
+      deferredVisible: deferredVisible,
+      wrapped: !!raw.wrapped,
+      resumedFromJournal: !!raw.resumedFromJournal,
+      historianFallback: !!raw.historianFallback
+    };
+    if (!out.badge) out.badge = formatOutcomeBadge(out);
+    return out;
   }
 
   /**
@@ -1045,15 +1155,27 @@
     var promptTotal = (Number(runUsage.input) || 0) + (Number(runUsage.cacheRead) || 0) + (Number(runUsage.cacheWrite) || 0);
     var cacheHitRate = promptTotal > 0 ? Math.round(((Number(runUsage.cacheRead) || 0) / promptTotal) * 1000) / 1000 : 0;
 
+    var deferredVisible = deferred.filter(function(row) {
+      return row && row.known === true && str(row.publicTitle || row.title);
+    }).map(function(row) {
+      var pubT = str(row.publicTitle) || '前期留案';
+      return {
+        title: pubT.slice(0, 80),
+        reason: resolvePublicDeferReason(row, game, hist.visibleReceipts)
+      };
+    });
+
     var closeout = {
       turn: Number(game.turn) || 1,
       mode: 'referee',
       docketSummary: close.summary,
       unverifiedFacets: close.unverifiedFacets,
+      unverifiedFacetDetails: close.unverifiedFacetDetails,
       landedUnclosedCount: close.landedUnclosed.size,
       landedCount: asm.writes.book.size(),
       gapCount: asm.writes.gaps.list().length,
       deferredCount: deferred.length,
+      deferredVisible: deferredVisible,
       receiptIds: hist.visibleReceipts.map(function(r) { return r.id; }),
       closedAccounts: [], // 原案经过没有逐项公开凭据，不进入共享成果。
       historianFallback: hist.historianFallback,
@@ -1073,6 +1195,7 @@
       badge: ''
     };
     closeout.badge = formatOutcomeBadge(closeout);
+    var publicCloseout = sanitizePublicCloseout(closeout);
 
     var frozenResult = Object.freeze(hist.result);
     ctx.results = ctx.results || {};
@@ -1084,7 +1207,7 @@
     ctx.meta.aiModeContract = { ok: true, mode: 'referee', problems: [] };
     ctx.input._aiInferRan = true;
 
-    attested.set(ctx, { result: frozenResult, publicRefs: hist.visibleReceipts });
+    attested.set(ctx, { result: frozenResult, publicRefs: hist.visibleReceipts, closeout: publicCloseout });
 
     return ctx;
   }
@@ -1110,7 +1233,7 @@
 
   function recordProof(lineage) {
     var a = recordProofs.get(lineage);
-    return a ? { result: a.result, publicRefs: clone(a.publicRefs) } : null;
+    return a ? { result: a.result, publicRefs: clone(a.publicRefs), closeout: a.closeout ? clone(a.closeout) : null } : null;
   }
 
   Referee.Harness = {
@@ -1128,6 +1251,8 @@
     publicRefs: publicRefs,
     recordLineage: recordLineage,
     recordProof: recordProof,
-    formatOutcomeBadge: formatOutcomeBadge
+    formatOutcomeBadge: formatOutcomeBadge,
+    sanitizePublicCloseout: sanitizePublicCloseout,
+    sanitizePublicDeferReason: sanitizePublicDeferReason
   };
 })(typeof window !== 'undefined' ? window : globalThis);

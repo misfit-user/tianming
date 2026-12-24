@@ -1408,7 +1408,7 @@
   var AGENT_TOOLS = [
     {
       name: 'mapOverview',
-      description: '查看当前剧本地图：返回各地块的 名称/当前归属势力/行政绑定 + 可用势力列表。改地图归属、回答"某地归谁"前先用它看清有哪些地块、现在归谁、有哪些势力。舆图引擎在场时（工具里有 editAtlas）看得更细：每块地的编号、归属、所属省道、位置（官方图是经度、纬度）、大小、地形；二十四块以内连户口也给，再多就按省道成组、一块一行短句，不带筛选即列全图。可按 query、owner、circuit、box 筛；around 看一块地：四邻各在哪一面、共界占几成、哪一面临海或临图边、通路、轮廓、在区划里的路径（division，户口赋税照它去读）。返回里有 otherMaps 时，用 map 可以看那些卷的图（只看不改）。',
+      description: '查看当前剧本地图：返回各地块的 名称/当前归属势力/行政绑定 + 可用势力列表。改地图归属、回答"某地归谁"前先用它看清有哪些地块、现在归谁、有哪些势力。舆图引擎在场时（工具里有 editAtlas）看得更细：每块地的编号、归属、所属省道、位置（官方图是经度、纬度）、大小、地形；二十四块以内连户口也给，再多就按省道成组、一块一行短句，不带筛选即列全图。可按 query、owner、circuit、box 筛；around 看一块地：四邻各在哪一面、共界占几成（unlisted 是图上挨着、却没登记相邻的，多半隔着一条江）、哪一面临海或临图边、通路、轮廓、在区划里的路径（division，户口赋税照它去读）。返回里有 otherMaps 时，用 map 可以看那些卷的图（只看不改）。',
       parameters: { type: 'object', properties: {
         limit: { type: 'number', description: '最多返回多少地块（默认80；舆图引擎在场时默认320）' },
         offset: { type: 'number', description: '舆图引擎在场时：从第几块起（翻页，接着上次给的 next）' },
@@ -2467,7 +2467,7 @@
       var r = { id: c.id, name: c.label, owner: c.owner, ownerName: c.realm.label, circuitId: c.slice.id == null ? '' : String(c.slice.id), circuit: c.slice.label, terrain: c.r.terrain || '', at: at(c), size: sizes.get(c), people: people(c) };
       if (c.why) r.locked = c.why;
       var n = near && near.rows.filter(function (x) { return x.cell === c; })[0];
-      if (n) { r.side = n.wind; r.border = Math.round(n.share * 100); }   // 在它的哪一面、共界占它一圈的百分之几
+      if (n) { r.side = n.wind; r.border = Math.round(n.share * 100); if (n.loose) r.unlisted = true; }   // 在它的哪一面、共界占它一圈的百分之几；unlisted：图上挨着，却没登记成邻州
       return r;
     });
     if (!idx.cells.length) out.note = '本卷还没有地块：先请作者在「舆图」章绘地或导入地图';

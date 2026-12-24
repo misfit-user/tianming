@@ -63,6 +63,19 @@
     return odd;
   }
   const inside=(polys,p)=>polys.some(poly=>poly.reduce((odd,ring)=>holds(ring,p)?!odd:odd,false));
+  // 要一连问许多点在不在界内时用：界线先按高低分行收好，问一点只看它那一行
+  function sieve(polys) {
+    const [x0,y0,x1,y1]=shape.bbox(polys)||[0,0,0,0],segs=[];
+    for(const ring of polys.flat()) for(let i=0,j=ring.length-1;i<ring.length;j=i++) if(ring[i][1]!==ring[j][1]) segs.push([ring[i],ring[j]]);
+    const n=Math.min(2000,Math.max(1,segs.length>>1)),k=n/((y1-y0)||1),rows=Array.from({length:n+1},()=>[]);
+    for(const s of segs) for(let r=Math.floor((Math.min(s[0][1],s[1][1])-y0)*k),to=Math.floor((Math.max(s[0][1],s[1][1])-y0)*k);r<=to;r++) rows[r].push(s);
+    return ([x,y])=>{
+      if(!(x>=x0&&x<=x1&&y>=y0&&y<=y1)) return false;
+      let odd=false;
+      for(const [[ax,ay],[bx,by]] of rows[Math.floor((y-y0)*k)]) if(ay>y!==by>y&&x<(bx-ax)*(y-ay)/(by-ay)+ax) odd=!odd;
+      return odd;
+    };
+  }
   const ringArea=ring=>Math.abs(shape.area(ring));
   const area=polys=>polys.reduce((a,poly)=>a+poly.reduce((s,ring,i)=>s+(i?-1:1)*ringArea(ring),0),0);
   const mainOf=polys=>polys.reduce((a,b)=>!a||ringArea(b[0])>ringArea(a[0])?b:a,null);
@@ -124,7 +137,9 @@
       if(x!==y) fn(x<y?x:y,x<y?y:x,a,b,i>0);
     }
   }
-  // 一块地与四邻：各在哪一面、共界占它一圈的几成；余下的一段不挨任何州县——临海、临湖，或到了图边
+  // 一块地与四邻：各在哪一面、共界占它一圈的几成；余下的一段外头没有地——临海、临大湖，或到了图边。
+  // 官方几幅图里有些界是两边各画各的，点对不上（压着一线，或隔着一线、一条江）：往外一步踏进哪一州，就算与它共界；
+  // 踏进的那一州没登记成它的邻州，也列出来，标 loose
   function around(idx,c) {
     const node=grid(idx.map),mine=shape.polygons(c.r),o=middle((mainOf(mine)||[[[0,0]]])[0]),book=new Map();
     let whole=0;
@@ -139,16 +154,30 @@
       for(const e of list) {const p=[(e.a[0]+e.b[0])/2,(e.a[1]+e.b[1])/2],d=dist(p,o)||1;x+=(p[0]-o[0])/d*e.len;y+=(p[1]-o[1])/d*e.len;len+=e.len;}
       return {len,wind:Math.hypot(x,y)<len*.35?'四面':wind(x,y)};
     };
-    const rows=[],me=seat(c.r);
+    const rows=[],me=seat(c.r),near=[],open=[],by=new Map();
     for(const id of new Set(arr(c.r.neighbors).map(String))) {
       const n=idx.byId.get(id)?.length===1?idx.byId.get(id)[0]:null;
       if(!n||n===c) continue;
-      const shared=[];
-      edges(shape.polygons(n.r),node,(x,y)=>{const e=book.get(x)?.find(e=>e.y===y&&!e.by);if(e){e.by=n;shared.push(e);}});
-      if(shared.length) {const f=face(shared);rows.push({cell:n,wind:f.wind,share:whole?f.len/whole:0});}
-      else {const s=seat(n.r);rows.push({cell:n,wind:s&&me?wind(s[0]-me[0],s[1]-me[1]):'',share:0});}
+      const polys=shape.polygons(n.r),shared=[];
+      edges(polys,node,(x,y)=>{const e=book.get(x)?.find(e=>e.y===y&&!e.by);if(e){e.by=n;shared.push(e);}});
+      near.push({cell:n,polys,shared});
     }
-    const open=[...book.values()].flat().filter(e=>!e.by&&!e.hole),by=new Map();
+    const side=Math.max(Number(idx.map?.width)||0,Number(idx.map?.height)||0,1),step=side/1000,home=sieve(mine),b=shape.bbox(mine)||[0,0,0,0];
+    const has=n=>(n.has||(n.has=sieve(n.polys))),listed=new Set(near.map(n=>n.cell)),far=[];
+    for(const n of idx.cells) if(n!==c&&!listed.has(n)) {
+      const polys=shape.polygons(n.r),o=shape.bbox(polys);
+      if(o&&o[0]<=b[2]+step&&o[2]>=b[0]-step&&o[1]<=b[3]+step&&o[3]>=b[1]-step) far.push({cell:n,polys,shared:[],loose:true});
+    }
+    for(const e of [...book.values()].flat()) if(!e.by&&!e.hole) for(let i=0,n=Math.ceil(e.len/(side/150));i<n;i++) {   // 长的一段分几截量
+      const at=k=>[e.a[0]+(e.b[0]-e.a[0])*k/n,e.a[1]+(e.b[1]-e.a[1])*k/n],s={a:at(i),b:at(i+1),len:e.len/n},m=at(i+.5);
+      const out=[1,-1].map(k=>[m[0]-(e.b[1]-e.a[1])/e.len*step*k,m[1]+(e.b[0]-e.a[0])/e.len*step*k]).filter(p=>!home(p));
+      const to=[...near,...far].find(n=>out.some(p=>has(n)(p)));
+      (to?to.shared:open).push(s);
+    }
+    for(const {cell,shared,loose} of [...near,...far]) {
+      if(shared.length) {const f=face(shared);rows.push({cell,wind:f.wind,share:whole?f.len/whole:0,...loose&&{loose}});}
+      else if(!loose) {const s=seat(cell.r);rows.push({cell,wind:s&&me?wind(s[0]-me[0],s[1]-me[1]):'',share:0});}
+    }
     for(const e of open) {const w=wind((e.a[0]+e.b[0])/2-o[0],(e.a[1]+e.b[1])/2-o[1]);by.set(w,(by.get(w)||0)+e.len);}
     const winds=[...by].filter(([,l])=>whole&&l/whole>=.05).sort((a,b)=>b[1]-a[1]).map(([w])=>w);
     return {rows:rows.sort((a,b)=>b.share-a.share),open:{share:whole?open.reduce((s,e)=>s+e.len,0)/whole:0,winds}};
@@ -169,5 +198,5 @@
     }
     return pts.filter(v=>!v.gone).map(v=>v.p);
   }
-  return Object.freeze({frame,seat,heart,inside,area,sizes,around,outline,wind,grid,edges,mainOf,WINDS});
+  return Object.freeze({frame,seat,heart,inside,sieve,area,sizes,around,outline,wind,grid,edges,mainOf,WINDS});
 });

@@ -41,6 +41,20 @@ const sheet = (more) => ({ width: 200, height: 100, regions: [
   const sizes = V.sizes(idx);
   check(sizes.get(at('左')) === 1 && sizes.get(at('中')) === 1.9 && sizes.get(at('心')) === .02, '大小说成中等一块地的几倍，湖不算在内');
 }
+// ———— 两边各画各的界：隔着一线、压着一线，点也对不上 ————
+{
+  const map = { width: 200, height: 100, regions: [
+    poly('西', [[[0, 0], [100, 0], [100.05, 30], [99.95, 60], [100, 100], [0, 100]]], { neighbors: ['东', '远'] }),
+    poly('东', [[[100, 0], [160, 0], [160, 100], [100, 100], [99.95, 45], [100.05, 75]]], { neighbors: ['西'] }),
+    poly('远', [box(170, 0, 30, 100)], { neighbors: ['西'] }),
+    poly('南', [box(20, 100.1, 40, 50)]),
+    poly('叠', [box(100.06, 62, 20, 10)])
+  ], ...{ height: 160 } };
+  const idx = M.index({ factions: [], map }), a = V.around(idx, cell(idx, '西')), row = (n) => a.rows.find((r) => r.cell.id === n);
+  check(Math.abs(row('东').share - .25) < .01 && row('东').wind === '东' && row('远').share === 0 && !a.open.winds.includes('东'), '界是两边各画各的：照样算共界，不当成临海；隔着一段的不算');
+  check(row('南').loose && row('南').wind === '南' && Math.abs(row('南').share - .1) < .01 && !row('东').loose, '没登记成邻州、图上却隔着一线的，也列出来');
+  check(!row('叠'), '两块地在那儿压着：算登记过的那一州的');
+}
 // ———— 弯月：重心在外头 ————
 {
   const moon = [[[[0, 0], [60, 0], [60, 60], [0, 60], [0, 50], [50, 50], [50, 10], [0, 10]]]];
@@ -82,6 +96,8 @@ for (const [head, cities] of [
   check(size > 27000 && size < 42000, '海南岛量出来约三万平方千米（' + size + '）');
   const winds = new Map(V.around(idx, cell(idx, '顺天府')).rows.map((r) => [r.cell.label, r.wind]));
   check(winds.get('永平府') === '东' && winds.get('河间府') === '南' && winds.get('保定府') === '西' && winds.get('宣府塞外牧地') === '北', '顺天府的四邻：永平在东，河间在南，保定在西，塞外在北');
+  const xu = V.around(idx, cell(idx, '徐州')), he = V.around(idx, cell(idx, '河间府'));
+  check(xu.open.share < .03 && xu.rows.some((r) => r.loose && r.cell.label === '兖州府') && he.rows.find((r) => r.cell.label === '武定州').share > .2 && he.open.share < .15, '徐州四面是陆地，连图上没登记的兖州府也认得；河间府与武定州的界是两边各画的，也认得');
   const a = V.around(idx, c);
   check(a.open.share > .99 && a.open.winds.length >= 6, '四面临海');
 }

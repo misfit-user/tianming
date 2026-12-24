@@ -58,6 +58,8 @@ function scripted(seq, seen) {
   AA.dispatchTool(its, 'applyEdit', { path: near.around.division + '.population', value: 1234567, reason: '试' });
   ok(node.name === '顺天府' && near.regions[0].people === was && AA.dispatchTool(its, 'mapOverview', { query: SHUNTIAN }).regions[0].people === 1234567, '给出它在区划里的路径；户口报的是区划里的数，改了就跟着变');
   const look = fresh(), all = AA.dispatchTool(look, 'mapOverview', {});   // 只看不改的几问，用同一份
+  const xu = AA.dispatchTool(look, 'mapOverview', { around: '徐州' }), beside = (n) => xu.regions.find((r) => r.name === n);
+  ok(beside('兖州府').unlisted === true && beside('兖州府').side && !beside('淮安府').unlisted && !xu.around.openSides.length, '看徐州：图上挨着却没登记相邻的兖州府注明 unlisted，四面陆地不说临海');
   ok(all.shown === 307 && !all.regions && all.groups.reduce((n, g) => n + g.cells.length, 0) === 307 && all.groups.some((g) => g.circuitId === BEIZHILI && g.cells.some((c) => /^ming-01-p01 顺天府 116\.\d+,39\.\d+ \d+ 平原$/.test(c))), '不加筛选：全卷三百零七块按省道成组，一块一行');
   const p1of2 = AA.dispatchTool(look, 'mapOverview', { limit: 200 }), p2of2 = AA.dispatchTool(look, 'mapOverview', { limit: 200, offset: p1of2.next });
   ok(p1of2.next === 200 && p2of2.shown === 107 && !p2of2.next && p2of2.circuits.length > 40, '翻页：接着上次给的 next 往下看');

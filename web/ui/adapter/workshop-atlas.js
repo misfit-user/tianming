@@ -1,19 +1,25 @@
 // 剧本工坊 · 舆图引擎桥。舆图章（ui/workshop/atlas/）只经这里碰 TM.*：
 // 按需装舆图的经典脚本——正式地图的分级模块（tm-map-realm-layout、tm-map-circuits），
-// 以及移植自 Codex 工坊分支的舆图数据层、画幅、设色、题名与浮雕底图（web/workshop-atlas/）——
-// 再把「索引 / 命令 / 体检 / 画幅」交过去。
+// 移植自 Codex 工坊分支的舆图数据层、画幅、设色、题名与浮雕底图（web/workshop-atlas/），
+// 以及做地块用的裁地、建置两件——再把「索引 / 命令 / 体检 / 画幅」交过去。
 // 舆图命令只产出「新稿 + 路径清单」，写进稿子一律由工作本的 applyPaths 掌管：一笔、可撤销、进改动史。
 const w = window;
 const WEB = new URL('../../', import.meta.url);
 const TM = () => w.TM || {};
 
-// 装载序：分级模块在前（数据层依赖），形、踏勘在数据层前，设色、浮雕、题名在画幅前
-const SCRIPTS = [
+// 数据层：国师经它看图、改图，用不着画幅、设色、题名。分级模块、形、踏勘、裁地、建置都是数据层要用的，排在它前面
+const DATA = [
   ['tm-map-realm-layout.js', () => !!w.TMMapRealmLayout],
   ['tm-map-circuits.js', () => !!TM().MapCircuits],
   ['workshop-atlas/scroll-atlas-shape.js', () => !!TM().ScrollAtlasShape],
   ['workshop-atlas/scroll-atlas-survey.js', () => !!TM().ScrollAtlasSurvey],
-  ['workshop-atlas/scroll-atlas-model.js', () => !!TM().ScrollAtlasModel],
+  ['libs/polygon-clipping-0.15.7.min.js', () => !!w.polygonClipping],
+  ['workshop-atlas/scroll-atlas-carve.js', () => !!TM().ScrollAtlasCarve],
+  ['workshop-atlas/scroll-atlas-establish.js', () => !!TM().ScrollAtlasEstablish],
+  ['workshop-atlas/scroll-atlas-model.js', () => !!TM().ScrollAtlasModel]
+];
+// 画幅：设色、浮雕、题名在前
+const VIEW = [
   ['workshop-atlas/scroll-atlas-ink.js', () => !!TM().ScrollAtlasInk],
   ['workshop-atlas/scroll-atlas-relief.js', () => !!TM().ScrollAtlasRelief],
   ['workshop-atlas/scroll-atlas-title-core.js', () => !!w.TMAtlasTitleCore],
@@ -32,14 +38,12 @@ function inject(file) {
   });
 }
 
-// 前五件是数据层（分级模块、形、踏勘、数据层）：国师经它看图、改图，用不着画幅、设色、题名
-const DATA = 5;
 let dataReady = null;
 // 只装数据层 → 舆图引擎本体（国师桥拿去登记给国师的地图工具）
 export function ensureData() {
   if (!dataReady) {
     dataReady = (async () => {
-      for (const [file, loaded] of SCRIPTS.slice(0, DATA)) if (!loaded()) await inject(file);
+      if (!M()) for (const [file, loaded] of DATA) if (!loaded()) await inject(file);
       if (!M()) throw new Error('舆图引擎没载入');
       return M();
     })().catch((err) => { dataReady = null; throw err; });
@@ -52,7 +56,7 @@ export function ensure() {
   if (!ready) {
     ready = (async () => {
       await ensureData();
-      for (const [file, loaded] of SCRIPTS.slice(DATA)) if (!loaded()) await inject(file);
+      for (const [file, loaded] of VIEW) if (!loaded()) await inject(file);
       if (!M() || !V()) throw new Error('舆图引擎没载入');
       return true;
     })().catch((err) => { ready = null; throw err; });
@@ -69,7 +73,7 @@ const V = () => TM().ScrollAtlasView;
 export const mapsOf = (sc) => M().mapsOf(sc);
 // 索引：{ map, field, cells, byId, byName, realms, slices, factions, circuits … }。显示名从不充当选区，一律凭编号
 export const index = (sc, field) => M().index(sc, field);
-// 命令：{ kind:'cell'|'circuit'|'jurisdiction'|'route'|'boundary'|'draw'|'split'|'merge'|'remove', id, … }
+// 命令：{ kind:'cell'|'circuit'|'jurisdiction'|'route'|'boundary'|'draw'|'split'|'annex'|'merge'|'remove', id, … }
 // 回 { next, paths, detail, id }；next 只在命令里用，写进稿子交给工作本
 export const plan = (sc, edit) => M().plan(sc, edit);
 export const audit = (sc) => M().audit(sc);

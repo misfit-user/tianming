@@ -82,22 +82,29 @@
       old?.[0] && !Array.isArray(old[0]) ? ring.map((p,i)=>({...old[i],x:p[0],y:p[1]})) : ring;
   }
   function shapeValues(r,polys) {
-    const original=polygons(r),primary=polys[0][0],path=pathOf(polys),result={path};
+    const original=polygons(r),path=pathOf(polys),result={path};
     if((r.d || r.path) && !r.geometry && /[AaCcHhQqSsTtVv]|[mlz]/.test(r.d || r.path)) throw Error('此旧图含曲线或相对坐标，无法安全转写。');
     if(r.geometry && !['Polygon','MultiPolygon'].includes(r.geometry.type)) throw Error('不支持此类混合几何。');
-    if(r.geometry) result.geometry={...r.geometry,coordinates:r.geometry.type==='Polygon'?polys[0]:polys};
+    // 原先一片、如今几片的，写法跟着换；没有 geometry 的旧图，多出来的片和洞记进它的附栏
+    const many=polys.length>1,one=r.geometry?.type==='Polygon'&&!many;
+    if(r.geometry) result.geometry={...r.geometry,type:one?'Polygon':'MultiPolygon',coordinates:one?polys[0]:polys};
     if(owns(r,'d')) result.d=path;
-    for(const key of ['points','polygon','coords']) if(Array.isArray(r[key]) && r[key].length) {
-      const old=ringOf(r[key]);
-      if(size(old)!==size(original[0][0]) || old.slice(0,size(old)).some((p,i)=>!valid(p)||dist(p,original[0][0][i])>0.001))
-        throw Error('地块的多份顶点记录不一致，未强行覆盖。');
-      const normalized=primary.slice(0,size(primary));
+    // points、polygon、coords 只记一片，其余的进附栏。记的多半是排头那一片；也有图把小岛排在前头，这几栏记的是最大的一片
+    const copies=['points','polygon','coords'].filter(k=>Array.isArray(r[k])&&r[k].length).map(k=>[k,ringOf(r[k])]);
+    const same=(old,ring)=>size(old)===size(ring)&&old.slice(0,size(old)).every((p,i)=>valid(p)&&dist(p,ring[i])<=0.001);
+    const biggest=ps=>ps.reduce((a,p,i)=>Math.abs(area(p[0]))>Math.abs(area(ps[a][0]))?i:a,0);
+    const was=original.findIndex(p=>copies.every(([,old])=>same(old,p[0])));
+    if(copies.length&&was<0) throw Error('地块的多份顶点记录不一致，未强行覆盖。');
+    const lead=was===biggest(original)?biggest(polys):Math.min(Math.max(was,0),polys.length-1),rest=polys.filter((_,i)=>i!==lead);
+    for(const [key,old] of copies) {
+      const normalized=polys[lead][0].slice(0,size(polys[lead][0]));
       if(old.length>size(old)) normalized.push(normalized[0]);
       result[key]=format(r[key],normalized);
     }
-    if(Array.isArray(r.holes)) result.holes=polys[0].slice(1).map((ring,i)=>format(r.holes[i],ring));
-    if(Array.isArray(r.extraPolygons)) result.extraPolygons=polys.slice(1).map((p,i)=>format(r.extraPolygons[i],p[0]));
-    if(Array.isArray(r.extraPolygonHoles)) result.extraPolygonHoles=polys.slice(1).map((p,i)=>p.slice(1).map((ring,j)=>format(r.extraPolygonHoles[i]?.[j],ring)));
+    const bare=!r.geometry;
+    if(Array.isArray(r.holes)||bare&&polys[lead].length>1) result.holes=polys[lead].slice(1).map((ring,i)=>format(r.holes?.[i],ring));
+    if(Array.isArray(r.extraPolygons)||bare&&many) result.extraPolygons=rest.map((p,i)=>format(r.extraPolygons?.[i],p[0]));
+    if(Array.isArray(r.extraPolygonHoles)||bare&&rest.some(p=>p.length>1)) result.extraPolygonHoles=rest.map((p,i)=>p.slice(1).map((ring,j)=>format(r.extraPolygonHoles?.[i]?.[j],ring)));
     return result;
   }
   // 任选方向只改变一个共边内点，不走端点、不跨界，也不猜飞地属于哪一段。
@@ -312,76 +319,5 @@
     const path=pathOf([[ring]]);
     return {shared,values:{geometry:{type:'Polygon',coordinates:[ring]},points:ring,polygon:ring.map(([x,y])=>({x,y})),coords:ring.flat(),path,d:path,center,centroid:center.slice()}};
   }
-  // 只接受共享边界成对抵消后恰好剩一条外环的合并，拒绝隔海、点接或填洞。
-  function join(a,b) {
-    const A=a.slice(0,size(a)),B=b.slice(0,size(b));
-    if(area(A)*area(B)<0)B.reverse();
-    const key=p=>JSON.stringify(p),edges=new Map();
-    let shared=0;
-    for(const ring of [A,B])for(let i=0;i<ring.length;i++){
-      const p=ring[i],q=ring[(i+1)%ring.length],u=key(p),v=key(q);
-      if(edges.has(v+'>'+u)){edges.delete(v+'>'+u);shared++;continue;}
-      if(edges.has(u+'>'+v))throw Error('两块地轮廓重叠，不能合并。');
-      edges.set(u+'>'+v,{u,v,p});
-    }
-    if(!shared)throw Error('只能合并共享完整边线的相邻州县。');
-    const byStart=new Map();
-    for(const edge of edges.values()){
-      if(byStart.has(edge.u))throw Error('合并将产生分叉或内环，不能安全合并。');
-      byStart.set(edge.u,edge);
-    }
-    const start=byStart.keys().next().value,out=[];
-    let k=start;
-    while(byStart.has(k)){
-      const e=byStart.get(k);out.push(e.p);byStart.delete(k);k=e.v;
-    }
-    if(!out.length||k!==start||byStart.size>0||Math.abs(Math.abs(area(out))-Math.abs(area(A))-Math.abs(area(B)))>.0001)
-      throw Error('合并将丢失轮廓或产生内环，未执行。');
-    return out;
-  }
-  // 拆分在原边界内寻找面积较均衡的合法对角线；新点只放在外边上，
-  // 保留原治所所在一侧。每个候选沿用手绘的自交、重叠及共边检查。
-  function partition(map,slot,ring) {
-    const source=map.regions[slot],others=map.regions.filter((_,i)=>i!==slot);
-    const points=ring.slice(0,size(ring)),c=point(source.center),full=Math.abs(area(points));
-    function has(r,p){
-      let hit=false;
-      for(let i=0;i<r.length;i++){
-        const a=r[i],b=r[(i+1)%r.length];
-        if(on(a,b,p))return false;
-        if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])hit=!hit;
-      }
-      return hit;
-    }
-    const candidates=[];
-    function consider(a,b){
-      const v=Math.abs(area(a)),w=Math.abs(area(b)),ratio=Math.min(v,w)/full;
-      if(!Number.isFinite(ratio)||ratio<.10||Math.abs(v+w-full)>1e-5||area(a)*area(b)<=0)return;
-      const x=a[0],y=a.at(-1);
-      if(!has(points,[(x[0]+y[0])/2,(x[1]+y[1])/2]))return;
-      const anchors=[c,point(source.referenceSeat),point(source.operationalPoint)].filter(valid);
-      if(anchors.every(p=>has(a,p)))candidates.push({a,b,ratio});
-      else if(anchors.every(p=>has(b,p)))candidates.push({a:b,b:a,ratio});
-    }
-    if(points.length>160)throw Error('此地界点过多，请先简化轮廓。');
-    for(let i=0;i<points.length;i++)for(let j=i+2;j<points.length;j++) {
-      if(!i&&j===points.length-1)continue;
-      consider(points.slice(i,j+1),points.slice(j).concat(points.slice(0,i+1)));
-    }
-    if(!candidates.length)for(const [i,p] of points.entries()){
-      const q=points[(i+1)%points.length];
-      const mid=[p[0]*.64+q[0]*.36,p[1]*.64+q[1]*.36].map(x=>+x.toFixed(7));
-      const loop=[mid,...points.slice(i+1),...points.slice(0,i+1)];
-      for(let j=2;j<loop.length-1;j++)consider(loop.slice(0,j+1),loop.slice(j).concat([mid]));
-    }
-    for(const {a,b} of candidates.sort((u,v)=>v.ratio-u.ratio).slice(0,50)) {
-      try {
-        const old=makePolygon({...map,regions:others},a);
-        makePolygon({...map,regions:others.concat(old.values)},b);
-        return {kept:a,created:b};
-      }catch(_){/* Try another genuine diagonal. */}
-    }
-    throw Error('未找到能保留原治所且不穿过邻地的界线。请另选州县或手工勾绘。');
-  }
-  return Object.freeze({polygons,bbox,area,sound,alike,pathOf,move,seam,nudgeCommon,size,valid,eq,makePolygon,join,partition});
+  return Object.freeze({polygons,bbox,area,sound,alike,pathOf,move,seam,nudgeCommon,size,valid,eq,makePolygon,shapeValues});
 });

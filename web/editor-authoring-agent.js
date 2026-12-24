@@ -1321,6 +1321,7 @@
           '2. 改归属用 mapAssignOwner(地块名+势力名)——自动上色并同步 map/mapData 双镜像，别绕道 applyEdit 拼路径。',
           '3. 地块/省改名用 renameRegion（同步双镜像）；若剧本其他文字还引用旧名，再补 renameEntity(旧名,新名) 联动。',
           '3b. 工具里有 editAtlas（舆图引擎在场）时：先 mapOverview 取编号，再把归属、改名、地形、省道改名、州县改隶、驿道成批交给 editAtlas（一批全过才写）；它会同步区划账目、势力辖地名单与驻地名，不必再补 renameEntity。动哪一块拿不准，先 mapOverview 的 around 看它的位置、四邻和临海的一面。',
+          '3c. 图上缺一处州县，用 editAtlas 的 split 从辖着它的那一块里分设（知道治所经纬就写 at）；只挪一段地界用 annex，整处并去用 merge。户口赋税它会按地分，不用自己算；分完照回执里 division 的路径给新州县补说明、官长、风物，数目不合史实的再改。',
           '4. 行政区划(adminHierarchy)与地图是两层：区划改了归属/名称，要检查地图侧是否呼应，反之亦然。',
           '5. 收尾 validateDraft + 抽查 2-3 个改过的地块归属确认落地。'
         ].join('\n')
@@ -1439,19 +1440,22 @@
     },
     {
       name: 'editAtlas',
-      description: '经舆图引擎（与「舆图」章手改是同一套）成批改地图：一批 1-64 笔，全批先校验，有一笔不对整批不写，并说明第几笔为何不对。地块、势力、省道写 mapOverview 给的 id（名称唯一时也认）。每笔 kind：cell 改一块地（name 改名、ownerId 改归属、terrain 改地形，可同给）；circuit 省道改名（id 为省道 id，name）；jurisdiction 州县改隶同一势力的另一省道（id，circuitId）；route 两块相邻地块间的通路（id，to，name 路名，hasPostRoad 驿道 true/false）；split 一块地一分为二（id，name 新州县名，可选 circuitId 或 circuitName、terrain）；merge 并入相邻地块（id，into）；remove 删去一块地（id）。拆、并、删只适用于工坊自绘的简单地图。引擎会一并同步区划账目、势力辖地名单、人物与驻军的驻地名；一省道的州县全划给同一方，省道那一级（官长、账目）随之过去，不必另建。',
+      description: '经舆图引擎（与「舆图」章手改是同一套）成批改地图：一批 1-64 笔，全批先校验，有一笔不对整批不写，并说明第几笔为何不对。地块、势力、省道写 mapOverview 给的 id（名称唯一时也认）。每笔 kind：cell 改一块地（name 改名、ownerId 改归属、terrain 改地形，可同给）；circuit 省道改名（id 为省道 id，name）；jurisdiction 州县改隶同一势力的另一省道（id，circuitId；要另立一道就给 circuitName）；route 两块相邻地块间的通路（id，to，name 路名，hasPostRoad 驿道 true/false）；split 分设：从 id 里划出一片，另立州县 name，治所在哪写 at（官方图是 [经度, 纬度]），也可用 side 说从哪一面割、share 说割几成，都不写就照图上记着的这个地名，没记着便挑一面割四成上下，另可给 circuitId 或 circuitName、terrain；annex 划地：把 id 里挨着 into 的那一片划给相邻的 into，share、side 可不写；merge 整处并入相邻地块（id，into）；remove 删去一块地（id，只用于工坊自绘的简单地图）。新界线由引擎顺着地势画；户口、赋税、府库、驻军按地分开或并拢，旧地名、城、人物落在划出去的地里就跟过去，全卷各处提到的编号一并改好；一省道的州县全划给同一方，省道那一级（官长、账目）随之过去，不必另建。一块要分成几块，接连写几笔 split；同一批里后面的几笔可以用名字指前面刚分设的州县、刚立的省道。',
       parameters: { type: 'object', properties: {
         operations: { type: 'array', minItems: 1, maxItems: 64, description: '依次执行的各笔', items: { type: 'object', properties: {
-          kind: { type: 'string', enum: ['cell', 'circuit', 'jurisdiction', 'route', 'split', 'merge', 'remove'] },
+          kind: { type: 'string', enum: ['cell', 'circuit', 'jurisdiction', 'route', 'split', 'annex', 'merge', 'remove'] },
           id: { type: 'string', description: '地块 id（circuit 时为省道 id）' },
           name: { type: 'string', description: 'cell、circuit：新名；split：新州县名；route：路名' },
           ownerId: { type: 'string', description: 'cell：新归属势力 id' },
           terrain: { type: 'string', description: 'cell、split：地形，取 mapOverview 的地形清单' },
           circuitId: { type: 'string', description: 'jurisdiction、split：省道 id' },
-          circuitName: { type: 'string', description: 'split：新设省道的名字（不给 circuitId 时）' },
+          circuitName: { type: 'string', description: 'jurisdiction、split：新设省道的名字（不给 circuitId 时；已有这个名字的就归它）' },
           to: { type: 'string', description: 'route：相邻地块 id' },
           hasPostRoad: { type: 'boolean', description: 'route：设为驿道 true，取消 false' },
-          into: { type: 'string', description: 'merge：并入哪一块相邻地块（id）' }
+          into: { type: 'string', description: 'annex、merge：划给、并入哪一块相邻地块（id）' },
+          at: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2, description: 'split：新州县治所的位置，写法与 mapOverview 的 at 一样（官方图 [经度, 纬度]，别的图 [自左百分比, 自上百分比]）' },
+          side: { type: 'string', enum: ['东', '东北', '北', '西北', '西', '西南', '南', '东南'], description: 'split、annex：从哪一面割' },
+          share: { type: 'number', description: 'split、annex：割去几成地，0.03 到 0.9（三成写 0.3）' }
         }, required: ['kind', 'id'] } },
         reason: { type: 'string', description: '简短理由（可选）' }
       }, required: ['operations'] }
@@ -2294,17 +2298,44 @@
     var M = _atlasEngine();
     try { return M && M.mapsOf(draft || {}).length ? M : null; } catch (e) { return null; }
   }
-  // 引擎会写到的顶层区段。写前新鲜度对照、回滚快照、写后诊断都按它；引擎要写出这个范围的，整批拒写
+  // 改归属、改名、改隶、通路时引擎会写到的顶层区段。写前新鲜度对照、回滚快照、写后诊断都按它；这几样要写出这个范围的，整批拒写
   var _ATLAS_ROOTS = ['map', 'mapData', 'adminHierarchy', 'cities', 'factions', 'publicTreasuryConfig', 'characters', 'military'];
+  // 分设、划地、并入牵动全卷：税目、开支、官制、户口册、外邦记述……哪儿提到那一处，哪儿跟着改，圈不定区段（与 renameEntity 同例）
+  function _atlasWide(input) {
+    return !!input && Array.isArray(input.operations) && input.operations.some(function (o) { return !!o && (o.kind === 'split' || o.kind === 'annex' || o.kind === 'merge'); });
+  }
   function _atlasText(v) { return v == null ? '' : String(v).trim(); }
   function _atlasMsg(e) { return String((e && e.message) || e); }
+  // 一批里前面几笔刚立的、刚改了名的州县、省道（名字 → 编号）：后面几笔照名字指得着它。新立的编号在这儿就定下、写进那一笔，
+  // 日后在别的稿上重放、只取其中几笔，新州县还是那个编号，别处提到它的也就不会落空
+  function _atlasFresh(M, draft, idx) {
+    var used = new Map(idx.byId), founded = [];
+    return {
+      places: new Map(), circuits: new Map(),
+      place: function (id, name) {
+        var old = idx.byId.has(id) ? idx.byId.get(id)[0] : null, made = this.places;
+        if (!old) made.forEach(function (v, k) { if (v === id) old = { id: id, label: k }; });
+        var key = M.placeId(idx, old || {}, name, used);
+        used.set(key, [1]); made.set(name, key);
+        return key;
+      },
+      circuit: function (name) {
+        var key = M.circuitId(idx, M.jurisdictions(draft, idx), name, founded);
+        founded.push(key); this.circuits.set(name, key);
+        return key;
+      }
+    };
+  }
   // 地块：编号，或唯一的地块名。名不唯一、找不到时报出候选，不猜
-  function _atlasCell(idx, q, what) {
-    var k = _atlasText(q), label = what || '地块';
+  function _atlasCell(idx, q, what, fresh) {
+    var k = _atlasText(q), label = what || '地块', made = false;
     if (!k) throw Error(label + '没写');
     if (idx.byId.has(k)) return k;
+    if (fresh) fresh.places.forEach(function (v) { if (v === k) made = true; });
+    if (made) return k;
     var named = idx.byName.get(k) || [];
     if (named.length === 1) return named[0].id;
+    if (!named.length && fresh && fresh.places.has(k)) return fresh.places.get(k);
     if (named.length > 1) throw Error('名为「' + k + '」的地块不止一块（' + named.slice(0, 6).map(function (c) { return c.id; }).join('、') + '），请写编号');
     var near = idx.cells.filter(function (c) { return c.label.indexOf(k) >= 0 || k.indexOf(c.label) >= 0; }).slice(0, 8);
     throw Error('没找到' + label + '「' + k + '」' + (near.length ? '；相近的有 ' + near.map(function (c) { return c.label + '(' + c.id + ')'; }).join('、') : '（用 mapOverview 查编号）'));
@@ -2320,9 +2351,11 @@
     throw Error('本卷没有登记名为「' + k + '」的势力' + (all.length ? '；登记的有 ' + all.slice(0, 24).join('、') : ''));
   }
   // 省道：编号，或唯一的省道名
-  function _atlasCircuit(idx, q) {
+  function _atlasCircuit(idx, q, fresh) {
     var k = _atlasText(q), ids = [], named = [];
     if (!k) throw Error('省道没写');
+    if (fresh && fresh.circuits.has(k)) return fresh.circuits.get(k);
+    if (fresh) fresh.circuits.forEach(function (v) { ids.push(v); });
     idx.slices.forEach(function (sl) {
       if (sl.id == null || sl.id === '') return;
       var sid = String(sl.id);
@@ -2344,8 +2377,18 @@
     if (hit.length === 1) return hit[0];
     throw Error('本卷没有地形「' + k + '」；可选：' + pal.map(function (t) { var l = M.terrainLabel(t); return l === t ? t : t + '(' + l + ')'; }).join('、'));
   }
+  // 归哪一道：编号，或已有的名字；名字没登记过的，就是另立一道
+  function _atlasSeat(idx, fresh, op, q) {
+    if (q.circuitId != null && q.circuitId !== '') { op.circuitId = _atlasCircuit(idx, q.circuitId, fresh); return op; }
+    var name = _atlasText(q.circuitName), known = fresh.circuits.has(name);
+    if (!name) return op;
+    idx.slices.forEach(function (sl) { if (sl.label === name) known = true; });
+    if (known) op.circuitId = _atlasCircuit(idx, name, fresh);
+    else { op.circuitName = name; op.newCircuitId = fresh.circuit(name); }
+    return op;
+  }
   // 国师给的一笔（扁平写法）→ 引擎命令
-  function _atlasOp(M, idx, q) {
+  function _atlasOp(M, idx, fresh, q) {
     if (!q || typeof q !== 'object' || Array.isArray(q)) throw Error('每一笔须是对象');
     var kind = _atlasText(q.kind), has = function (k) { return q[k] != null && q[k] !== ''; };
     switch (kind) {
@@ -2355,53 +2398,70 @@
         if (has('ownerId')) v.ownerId = _atlasFaction(idx, q.ownerId);
         if (has('terrain')) v.terrain = _atlasTerrain(M, idx, q.terrain);
         if (!Object.keys(v).length) throw Error('cell 要给 name、ownerId、terrain 里至少一项');
-        return { kind: 'cell', id: _atlasCell(idx, q.id), values: v };
+        var cid = _atlasCell(idx, q.id, '', fresh);
+        if (v.name) fresh.places.set(v.name.trim(), cid);   // 改了名，后面几笔照新名也指得着
+        return { kind: 'cell', id: cid, values: v };
       }
       case 'circuit':
         if (!has('name')) throw Error('省道改名要给新名 name');
-        return { kind: 'circuit', id: _atlasCircuit(idx, q.id), name: String(q.name) };
+        var sid = _atlasCircuit(idx, q.id, fresh);
+        fresh.circuits.set(String(q.name).trim(), sid);
+        return { kind: 'circuit', id: sid, name: String(q.name) };
       case 'jurisdiction':
-        return { kind: 'jurisdiction', id: _atlasCell(idx, q.id), circuitId: _atlasCircuit(idx, q.circuitId) };
+        if (!has('circuitId') && !has('circuitName')) throw Error('州县改隶要给 circuitId（归哪一道），或 circuitName（另立一道）');
+        return _atlasSeat(idx, fresh, { kind: 'jurisdiction', id: _atlasCell(idx, q.id, '', fresh) }, q);
       case 'route': {
         var rv = {};
         if (q.name != null) rv.name = String(q.name);
         if (q.hasPostRoad != null) rv.hasPostRoad = q.hasPostRoad === true || q.hasPostRoad === 'true' ? true : q.hasPostRoad === false || q.hasPostRoad === 'false' ? false : q.hasPostRoad;
-        return { kind: 'route', id: _atlasCell(idx, q.id), to: _atlasCell(idx, q.to, '相邻地块'), values: rv };
+        return { kind: 'route', id: _atlasCell(idx, q.id, '', fresh), to: _atlasCell(idx, q.to, '相邻地块', fresh), values: rv };
       }
       case 'split': {
-        var sp = { kind: 'split', id: _atlasCell(idx, q.id), name: _atlasText(q.name) };
-        if (has('circuitId')) sp.circuitId = _atlasCircuit(idx, q.circuitId);
-        else if (has('circuitName')) sp.circuitName = String(q.circuitName);
+        var sp = { kind: 'split', id: _atlasCell(idx, q.id, '', fresh), name: _atlasText(q.name) };
+        if (!sp.name) throw Error('分设要给新州县的名字 name');
+        if (has('at')) sp.at = q.at;
+        sp.newId = fresh.place(sp.id, sp.name);
+        _atlasSeat(idx, fresh, sp, q);
         if (has('terrain')) sp.terrain = _atlasTerrain(M, idx, q.terrain);
-        return sp;
+        return _atlasCarving(sp, q);
       }
-      case 'merge': return { kind: 'merge', id: _atlasCell(idx, q.id), into: _atlasCell(idx, q.into, '并入的地块') };
-      case 'remove': return { kind: 'remove', id: _atlasCell(idx, q.id) };
-      default: throw Error('不认得的舆图操作「' + kind + '」：只收 cell、circuit、jurisdiction、route、split、merge、remove');
+      case 'annex': return _atlasCarving({ kind: 'annex', id: _atlasCell(idx, q.id, '', fresh), into: _atlasCell(idx, q.into, '划给的地块', fresh) }, q);
+      case 'merge': return { kind: 'merge', id: _atlasCell(idx, q.id, '', fresh), into: _atlasCell(idx, q.into, '并入的地块', fresh) };
+      case 'remove': return { kind: 'remove', id: _atlasCell(idx, q.id, '', fresh) };
+      default: throw Error('不认得的舆图操作「' + kind + '」：只收 cell、circuit、jurisdiction、route、split、annex、merge、remove');
     }
+  }
+  function _atlasCarving(op, q) {   // 从哪一面、割几成
+    if (q.side != null && q.side !== '') op.side = _atlasText(q.side).replace(/[面边部侧]$/, '');
+    if (q.share != null && q.share !== '') op.share = q.share;
+    return op;
   }
   // 一批交给引擎：全批校验通过才写进草稿。这几笔引擎命令记在本次运行上（席上据此一笔一条呈上、重放、取舍），不进给模型的回执
   function _atlasRun(M, draft, rawOps, runCtx, tool) {
     if (!Array.isArray(rawOps) || !rawOps.length) return { ok: false, errorCode: 'atlas-invalid', reason: 'operations 须是 1 至 64 笔的数组' };
     if (rawOps.length > 64) return { ok: false, errorCode: 'atlas-invalid', reason: '一批至多 64 笔，请分几次改' };
-    var idx, ops = [], p;
-    try { idx = M.index(draft); } catch (e) { return { ok: false, errorCode: 'atlas-unavailable', reason: '舆图读不了：' + _atlasMsg(e) }; }
+    var idx, fresh, ops = [], p;
+    try { idx = M.index(draft); fresh = _atlasFresh(M, draft, idx); } catch (e) { return { ok: false, errorCode: 'atlas-unavailable', reason: '舆图读不了：' + _atlasMsg(e) }; }
     for (var i = 0; i < rawOps.length; i++) {
-      try { ops.push(_atlasOp(M, idx, rawOps[i])); }
+      try { ops.push(_atlasOp(M, idx, fresh, rawOps[i])); }
       catch (e) { return { ok: false, errorCode: 'atlas-invalid', reason: '第 ' + (i + 1) + ' 笔：' + _atlasMsg(e) + '（整批未写）' }; }
     }
     try { p = M.plan(draft, { kind: 'atlasBatch', operations: ops, origin: 'agent' }); }
     catch (e) { return { ok: false, errorCode: 'atlas-invalid', reason: _atlasMsg(e) + '（整批未写）' }; }
     var tops = [];
     p.paths.forEach(function (segs) { var t = String(segs[0]); if (tops.indexOf(t) < 0) tops.push(t); });
-    var stray = tops.filter(function (t) { return _ATLAS_ROOTS.indexOf(t) < 0; });
+    var stray = _atlasWide({ operations: ops }) ? [] : tops.filter(function (t) { return _ATLAS_ROOTS.indexOf(t) < 0; });
     if (stray.length) return { ok: false, errorCode: 'atlas-roots', reason: '舆图引擎要写到未登记的区段（' + stray.join('、') + '），整批拒写' };
     tops.forEach(function (t) { if (Object.prototype.hasOwnProperty.call(p.next, t)) draft[t] = p.next[t]; else delete draft[t]; });
     var changes = (p.results || []).map(function (r) { return r.detail; });
     if (runCtx && Array.isArray(runCtx.atlasWrites)) runCtx.atlasWrites.push({ tool: tool, ops: _agentClone(ops), changes: changes.slice() });
     var out = { ok: true, detail: p.detail, changes: changes, written: p.paths.length, note: '已经舆图引擎写入草稿；区划账目、势力辖地名单、驻地名随之同步' };
-    var made = (p.results || []).map(function (r) { return r.id; }).filter(function (id, j) { return id && ops[j] && ops[j].kind === 'split'; });
-    if (made.length) out.newIds = made;
+    var made = ops.filter(function (o) { return o.kind === 'split'; });
+    if (made.length) {   // 刚立的州县：编号，和它在区划里的那一条（说明、官长、风物等着去写）
+      var seats = M.jurisdictions(draft).cells;
+      out.created = made.filter(function (o) { return seats.has(o.newId); }).map(function (o) { return { id: o.newId, name: seats.get(o.newId).cell.label, division: seats.get(o.newId).pathKey }; });
+      out.note += '；新州县的说明、官长、风物是空着的，照 division 那条路径去写';
+    }
     return out;
   }
   // 引擎在场时，地块的归属、地名、地形、所属省道只经引擎改：直写这些字段，区划账目、势力辖地名单、驻地名都跟不上。
@@ -2421,7 +2481,7 @@
       : name === 'copyField' ? [input.to] : name === 'applyAttachmentField' ? [input.draftPath]
       : name === 'applyEdit' || name === 'removeEntity' || name === 'generateImage' ? [input.path] : [];
     var hit = paths.filter(_atlasOwned)[0];
-    return hit ? { ok: false, errorCode: 'atlas-owned-field', reason: '「' + hit + '」归舆图引擎管，没写：归属、地名、地形用 editAtlas 的 cell，省道改名用 circuit，州县改隶用 jurisdiction，地块增并删用 split、merge、remove（官方底图的地块不增删）。它会把区划账目、势力辖地名单、驻地名一并改好；地块的别的字段照旧用本工具' } : null;
+    return hit ? { ok: false, errorCode: 'atlas-owned-field', reason: '「' + hit + '」归舆图引擎管，没写：归属、地名、地形用 editAtlas 的 cell，省道改名用 circuit，州县改隶用 jurisdiction，添一处用 split，割一片给邻处用 annex，并去一处用 merge。它会把区划账目、势力辖地名单、驻地名一并改好；地块的别的字段照旧用本工具' } : null;
   }
   // 引擎版地图总览：一律按编号列，给出改图要用的势力、省道、地形清单，连同每块地的位置、大小。
   // 二十四块以内逐块细说；多了按省道成组，一块一行短句——一卷几百块地，一两次就看得全
@@ -2782,7 +2842,7 @@
       case 'multiEdit': roots = (Array.isArray(input.edits) ? input.edits : []).map(function (e) { return _pathRoot(e && e.path); }); break;
       case 'bulkAdd': case 'bulkUpdate': roots = [_pathRoot(input.collection)]; break;
       case 'mapAssignOwner': case 'renameRegion': roots = _atlasEngine() ? _ATLAS_ROOTS.slice() : ['map', 'mapData']; break;
-      case 'editAtlas': roots = _ATLAS_ROOTS.slice(); break;   // 引擎会同步的各区段（_atlasRun 拒写这之外的）
+      case 'editAtlas': if (_atlasWide(input)) return null; roots = _ATLAS_ROOTS.slice(); break;   // 引擎会同步的各区段（_atlasRun 拒写这之外的）
       default: return null;   // renameEntity 等跨区段·不做写前对照(写后全量刷新)
     }
     // map↔mapData 同步镜像:写一个连带另一个(_mapSyncMirror)·指纹须成双·否则自家写误报外部修改
@@ -2921,7 +2981,7 @@
   function _diagGroupsForMutation(name, input) {
     if (!name || name === 'rollbackCheckpoint' || !_MUT_TOOLS[name]) return [];
     if (name === 'renameEntity') return ['faction-refs', 'relation-consistency', 'runtime-chars'];
-    var roots = _mutRoots(name, input) || [];
+    var roots = _mutRoots(name, input) || (name === 'editAtlas' ? _ATLAS_ROOTS : []);
     var seen = Object.create(null), out = [];
     for (var i = 0; i < roots.length; i++) {
       var list = _DIAG_GROUPS_BY_ROOT[roots[i]];
@@ -4065,7 +4125,7 @@
       case 'bulkAdd': case 'bulkUpdate': return [_topOf(input.collection)];
       case 'multiEdit': return (Array.isArray(input.edits) ? input.edits : []).map(function(e) { return _topOf(e && e.path); });
       case 'mapAssignOwner': case 'renameRegion': return _atlasEngine() ? _ATLAS_ROOTS.slice() : ['map', 'mapData'];
-      case 'editAtlas': return _ATLAS_ROOTS.slice();
+      case 'editAtlas': return _atlasWide(input) ? null : _ATLAS_ROOTS.slice();
       case 'applyMapOperations': case 'rebindScenario': return null;
       case 'renameEntity': return null;
       default: return [];
@@ -4080,7 +4140,7 @@
     var allowed = perms.allowedCollections;
     if (Array.isArray(allowed) && allowed.length) {
       var cols = _toolCollections(name, input);
-      if (cols === null) return '范围沙箱：renameEntity 跨集合联动、超出限定范围，已拦截（请在范围内逐处改，或扩大范围）。';
+      if (cols === null) return '范围沙箱：' + (name === 'editAtlas' ? '分设、划地、并入要' : 'renameEntity ') + '跨集合联动、超出限定范围，已拦截（请在范围内逐处改，或扩大范围）。';
       var outside = cols.filter(function(c) { return c && allowed.indexOf(c) < 0; });
       if (outside.length) return '范围沙箱：本次只允许修改 [' + allowed.join('、') + ']，已拦截对 [' + outside.join('、') + '] 的修改。';
     }

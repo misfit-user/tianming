@@ -3,9 +3,9 @@
  * 每笔命令只产生可审查的路径清单；写回、撤销、重做均由剧本宿主掌管。 */
 (function (g,factory) {
   'use strict';
-  if(typeof module==='object' && module.exports) module.exports=factory(require('../tm-map-realm-layout.js'),require('../tm-map-circuits.js'),require('./scroll-atlas-shape.js'),require('./scroll-atlas-survey.js'));
-  else (g.TM=g.TM||{}).ScrollAtlasModel=factory(g.TMMapRealmLayout,g.TM.MapCircuits,g.TM.ScrollAtlasShape,g.TM.ScrollAtlasSurvey);
-})(typeof window==='undefined'?this:window,function(layout,circuits,shape,survey) {
+  if(typeof module==='object' && module.exports) module.exports=factory(require('../tm-map-realm-layout.js'),require('../tm-map-circuits.js'),require('./scroll-atlas-shape.js'),require('./scroll-atlas-survey.js'),require('./scroll-atlas-establish.js'));
+  else (g.TM=g.TM||{}).ScrollAtlasModel=factory(g.TMMapRealmLayout,g.TM.MapCircuits,g.TM.ScrollAtlasShape,g.TM.ScrollAtlasSurvey,g.TM.ScrollAtlasEstablish);
+})(typeof window==='undefined'?this:window,function(layout,circuits,shape,survey,establish) {
   'use strict';
   const obj=v=>v!=null && typeof v==='object' && !Array.isArray(v);
   const arr=v=>Array.isArray(v)?v:[];
@@ -256,17 +256,21 @@
     const link=slot=>slot?.cell?{id:slot.cell.id}:slot?.slice?{scope:slot.slice.id,owner:slot.slice.owner}:null;
     return {idx,slots,cells,slices,byId,byNode,byPath,link,unique:id=>one(byId,text(id))};
   }
-  function circuitOptions(sc,idx,c,j=jurisdictions(sc,idx)) {
-    if(!c||c.why||!c.slice?.registered)return {rows:[],why:c?.why||'原省道没有唯一登记。'};
+  // 这一处离不离得开原来的省道：离不开就说缘故
+  function rooted(c,j) {
+    if(!c||c.why||!c.slice?.registered)return c?.why||'原省道没有唯一登记。';
     const slot=j.cells.get(c.id),parent=slot?.parent;
-    const gate=(why)=>({rows:[],why});
-    if(c.slice.circuit.members.length<2)return gate('这是本省道最后一块辖地。请保留至少一块。');
-    if(slot&&text(parent?.node.capitalChildId)===text(slot.node.id)&&slot.node.id)
-      return gate('这里是原辖区治所。请先在行政区划另选治所。');
-    if(slot&&!parent&&slot.node.children?.length)return gate('此地有直属子辖区，不能直接改隶。');
-    if(slot&&parent&&!Array.isArray(parent.node.children))return gate('旧卷采用特殊层级，无法迁移。');
-    if(!slot&&(c.r.adminBinding||c.r.data?.mapAccounting||j.slots.length))return gate('州县没有唯一的行政绑定。');
-    if(slot&&!slot.rootKey)return gate('旧卷没有可核实的势力辖区。');
+    if(c.slice.circuit.members.length<2)return '这是本省道最后一块辖地。请保留至少一块。';
+    if(slot&&text(parent?.node.capitalChildId)===text(slot.node.id)&&slot.node.id)return '这里是原辖区治所。请先在行政区划另选治所。';
+    if(slot&&!parent&&slot.node.children?.length)return '此地有直属子辖区，不能直接改隶。';
+    if(slot&&parent&&!Array.isArray(parent.node.children))return '旧卷采用特殊层级，无法迁移。';
+    if(!slot&&(c.r.adminBinding||c.r.data?.mapAccounting||j.slots.length))return '州县没有唯一的行政绑定。';
+    return slot&&!slot.rootKey?'旧卷没有可核实的势力辖区。':'';
+  }
+  function circuitOptions(sc,idx,c,j=jurisdictions(sc,idx)) {
+    const why=rooted(c,j);
+    if(why)return {rows:[],why};
+    const slot=j.cells.get(c.id),parent=slot?.parent;
     const rows=c.realm.slices.filter(s=>{
       if(s.id===c.slice.id||!s.registered)return false;
       if(!slot)return true;
@@ -279,33 +283,92 @@
   }
   // 省道上的户口、田亩、赋税、仓储、产出，记的是下属之和：州县搬了家，这几样随它走，
   // 原来的几层上级减去、新的上级加上。比率、指数一类不是和，不动；写着 0 而下属有数的是「未汇总」，也不动。
-  const SUMS=/^(population(\.(mouths|total|households|ding))?|populationDetail\.(?!mouthsPerDing$)\w+|byGender\.(male|female)|byAge\.\w+\.count|bySettlement\.[^.]+\.mouths|baojia\.\w+Count|carryingCapacity\.(arable|water|historicalCap)|fiscalDetail\.(claimedRevenue|actualRevenue|remittedToCenter|retainedBudget)|publicTreasuryInit\.\w+|economyBase\.(?!commerceCoefficient$|roadQuality$).+)$/;
+  const SUMS=/^(population(\.(mouths|total|households|ding))?|populationDetail\.(?!mouthsPerDing$)\w+|byGender\.(male|female)|byAge\.\w+\.count|bySettlement\.[^.]+\.(mouths|households)|baojia\.\w+Count|carryingCapacity\.(arable|water|historicalCap)|(fiscalDetail|fiscal)\.(claimedRevenue|actualRevenue|remittedToCenter|retainedBudget|resources\.\w+\.\w+)|publicTreasuryInit\.\w+|economyBase\.(?!commerceCoefficient$|roadQuality$).+)$/;
   function sumsOf(node) {
     const out=[],look=(v,p)=>{
       if(typeof v==='number'){if(v&&SUMS.test(p.join('.')))out.push([p,v]);}
       else if(obj(v)&&p.length<4)for(const k of Object.keys(v))look(v[k],p.concat(k));
     };
-    for(const k of ['population','populationDetail','byGender','byAge','bySettlement','baojia','carryingCapacity','fiscalDetail','publicTreasuryInit','economyBase'])look(node[k],[k]);
+    for(const k of ['population','populationDetail','byGender','byAge','bySettlement','baojia','carryingCapacity','fiscalDetail','fiscal','publicTreasuryInit','economyBase'])look(node[k],[k]);
     return out;
   }
   // 路径在这一层及以上的几层，由近而远（path 从势力根算起）
   const above=(root,path)=>{const out=[];for(let n=path.length-2;n>1;n-=2)out.push(at(root,path.slice(0,n)));return out;};
-  // 城乡分项（bySettlement）在现成的卷里，上级写的常不是下属之和：对得上的才跟着加减，对不上的原样留着。
-  function carry(node,from,to) {
-    const sums=sumsOf(node),peek=(o,p)=>p.reduce((x,k)=>x==null?undefined:x[k],o);
+  // 城乡分项（bySettlement）在现成的卷里，上级写的常不是下属之和：对得上的（容得几口人的四舍五入）才跟着加减，对不上的原样留着。
+  // 四舍五入的零头留在上级那里，搬空了也不抹：整道搬家时下属一处处加回来，总数还是原来那个。
+  // blank：上级那里本来就没汇总的几样（unsummed）——下属归队时照样留着 0，不替它汇总。
+  const peek=(o,p)=>p.reduce((x,k)=>x==null?undefined:x[k],o);
+  const unsummed=(node,parent)=>[...sumsOf(node).map(([p])=>p),...(node.population>0?[['population','mouths'],['population','households']]:[])]
+    .filter(p=>peek(parent,p)===0).map(p=>p.join('.'));
+  function carry(node,from,to,blank=[]) {
+    const sums=sumsOf(node);
     const put=(o,p,n)=>{at(o,p.slice(0,-1))[p.at(-1)]=+n.toFixed(6);};
-    const rest=(o,p)=>[...arr(o.children),...arr(o.divisions)].reduce((n,x)=>n+(x===node?0:peek(x,p)||0),0);
-    const tallies=(o,p,v)=>p[0]!=='bySettlement'||Math.abs(peek(o,p)-rest(o,p)-v)<.5;
+    const kids=o=>[...arr(o.children),...arr(o.divisions)],rest=(o,p)=>kids(o).reduce((n,x)=>n+(x===node?0:peek(x,p)||0),0);
+    const loose=p=>p[0]==='bySettlement',tallies=(o,p,v)=>!loose(p)||Math.abs(peek(o,p)-rest(o,p)-v)<=Math.max(6,kids(o).length/2);
+    // 州县只记一个人口数、省道却分记口与户的（晚唐）：口、户各跟着搬
+    const heads=typeof node.population==='number'?[['mouths',node.population],['households',node.populationDetail?.households]]:[];
+    for(const [k,v] of heads)if(v>0) {
+      const lump=o=>obj(o.population)&&typeof o.population[k]==='number';
+      for(const a of from)if(!to.includes(a)&&lump(a)&&a.population[k]>=v)put(a,['population',k],a.population[k]-v);
+      if(!blank.includes('population.'+k))for(const b of to)if(!from.includes(b)&&lump(b)&&(b.population[k]||kids(b).every(x=>x===node||!x.population)))put(b,['population',k],b.population[k]+v);
+    }
     for(const [p,v] of sums) {
-      for(const a of from)if(!to.includes(a)&&peek(a,p)>=v&&tallies(a,p,v))put(a,p,peek(a,p)-v);
-      for(const b of to)if(!from.includes(b)&&typeof peek(b,p)==='number'&&(peek(b,p)||!rest(b,p))&&tallies(b,p,0))put(b,p,peek(b,p)+v);
+      for(const a of from)if(!to.includes(a)&&(peek(a,p)>=v||loose(p)&&typeof peek(a,p)==='number')&&tallies(a,p,v)) {
+        const left=peek(a,p)-v;put(a,p,kids(a).some(x=>x!==node)?Math.max(0,left):left);
+      }
+      if(!blank.includes(p.join('.')))for(const b of to)if(!from.includes(b)&&typeof peek(b,p)==='number'&&(peek(b,p)||!rest(b,p))&&tallies(b,p,0))put(b,p,peek(b,p)+v);
     }
   }
+  const circuitId=(idx,j,name,used=[])=>keyFor('atlas-circuit-',name,new Map([...idx.registry,...j.byId,...used.map(k=>[k,1])]));
+  // 另立一道：照这处原先那一道的格式立一条空账，登进名册；这一处随后改隶过来
+  function foundCircuit(sc,all,c,j,edit,tx) {
+    const name=clean(edit.circuitName),slot=j.cells.get(c.id),model=slot?.parent?.node,old=c.slice.label;
+    if(all.some(mi=>arr(mi.map.circuitRegistry).some(r=>r&&[r.name,r.key,r.id].includes(name))))throw Error('本卷已经有「'+name+'」，直接选它就好。');
+    const key=edit.newCircuitId||circuitId(all[0],j,name);
+    if(typeof key!=='string'||!safe(key)||key.length>180||all[0].registry.has(key)||j.byId.has(key))throw Error('新省道的编号不合用。');
+    if(slot) {
+      const {children:_c,prefectures:_p,...like}=model||{level:'province',regionType:'省道',mappedRegions:[]},node=deep(like);
+      for(const [p] of sumsOf(node))at(node,p.slice(0,-1))[p.at(-1)]=0;
+      for(const k of ['description','governor','governorId','governorOffice','officialPosition','historicalTitle','strategicValue','specialCulture'])if(own(node,k))node[k]='';
+      for(const k of ['leadingGentry','academies','religiousSites','recentDisasters','threats','tradeRoutes'])if(own(node,k))node[k]=[];
+      Object.assign(node,{id:key,name,children:[]});
+      for(const k of ['mapRegionId','regionId'])if(own(like,k))node[k]=key;
+      if(own(like,'mappedRegions'))node.mappedRegions=[];
+      if(own(like,'capitalChildId'))node.capitalChildId=text(slot.node.id);
+      tx.write(['adminHierarchy',slot.rootKey,'divisions',sc.adminHierarchy[slot.rootKey].divisions.length],node);
+    }
+    for(const mi of all) {
+      const {note:_n,sourceRegionId:_s,...like}=one(mi.registry,c.slice.id).e,row={...deep(like),name};
+      for(const k of ['id','key','sourceAdminId'])if(own(row,k))row[k]=key;
+      if(own(row,'memberRegionIds'))row.memberRegionIds=[];
+      tx.write([mi.field,'circuitRegistry',mi.map.circuitRegistry.length],row);
+      const past=arr(mi.map.provinceMigration),from=past.find(r=>r&&r.adminId===text(model?.id));
+      if(from)tx.write([mi.field,'provinceMigration',past.length],{...deep(from),id:key,name,adminId:key,memberRegionIds:[]});
+    }
+    const books=arr(sc.publicTreasuryConfig?.accounts),pool=books.find(a=>a?.kind==='pool'&&a.id==='pool:'+c.slice.id);
+    if(pool)tx.write(['publicTreasuryConfig','accounts',books.length],{...deep(pool),id:'pool:'+key,name:text(pool.name).replace(old,()=>name),members:[]});
+    return {id:key,label:name};
+  }
+  // 省道的合计库（只读，是所辖各处库的和）跟着辖地走
+  function movePool(tx,node,from,to) {
+    const books=arr(tx.root.publicTreasuryConfig?.accounts),mine=node&&books.find(a=>a?.source?.kind==='region'&&text(a.source.id)===text(node.id));
+    const [p,q]=[from,to].map(id=>books.findIndex(a=>a?.kind==='pool'&&a.id==='pool:'+id));
+    if(!mine||p<0||q<0||!arr(books[p].members).includes(mine.id)||arr(books[q].members).includes(mine.id))return;
+    tx.write(['publicTreasuryConfig','accounts',p,'members'],books[p].members.filter(x=>x!==mine.id));
+    tx.write(['publicTreasuryConfig','accounts',q,'members'],[...arr(books[q].members),mine.id]);
+  }
   function stageJurisdiction(sc,all,edit,tx) {
+    let fresh=null;
+    if(edit.circuitName) {
+      const j=jurisdictions(sc,all[0]),c=checkCell(all[0],edit.id),why=rooted(c,j);
+      if(why)throw Error(why);
+      fresh=foundCircuit(sc,all,c,j,edit,tx);
+      sc=tx.root;all=all.map(mi=>index(sc,mi.field));
+    }
     const idx=all[0],c=checkCell(idx,edit.id),j=jurisdictions(sc,idx);
-    const options=circuitOptions(sc,idx,c,j),dest=options.rows.find(o=>o.id===edit.circuitId);
+    const options=fresh?{rows:[fresh]}:circuitOptions(sc,idx,c,j),dest=fresh||options.rows.find(o=>o.id===edit.circuitId);
     if(!dest)throw Error(options.why||'请从同一势力已登记的省道中选择，不可越级或跨势力改隶。');
-    const slot=j.cells.get(c.id),oldParent=slot?.parent,newParent=j.slices.get(dest.key);
+    const slot=j.cells.get(c.id),oldParent=slot?.parent,newParent=fresh?one(j.byId,fresh.id):j.slices.get(dest.key);
     const originalId=oldParent?.node.id||c.r.data?.parentDivisionId;
     const newId=newParent?.node.id||dest.id;
     const relink=(o,direct=false)=>{
@@ -373,11 +436,12 @@
         }
       }
       tx.write(['adminHierarchy',slot.rootKey],root);
+      movePool(tx,slot.node,c.slice.id,dest.id);
     }
     const checkIndex=index(tx.root),result=one(checkIndex.byId,c.id);
     if(result?.slice.id!==dest.id||result.owner!==c.owner||(slot&&jurisdictions(tx.root,checkIndex).cells.get(c.id)?.parent?.node.id!==newId))
       throw Error('正式地图与行政层级复核未通过，未写入。');
-    return c.label+' · '+c.slice.label+' → '+dest.label;
+    return c.label+' · '+c.slice.label+' → '+(fresh?'新设的':'')+dest.label;
   }
   function syncPlaceNames(tx,sc,c,name) {
     for(const [path,rows,army] of [[['characters'],sc.characters,false],[['military','initialTroops'],sc.military?.initialTroops,true]]) {
@@ -538,17 +602,18 @@
         // Physical jurisdiction does not rewrite historical de jure claims, governor,
         // tax amounts, or the geographic province. Keep ungrouped transferred accounts
         // at the receiving root rather than folding them under an arbitrary capital.
+        const blank=unsummed(node,parent);
         carry(node,over,destParent?[destParent]:[]);
         if(destParent) {
           destParent.children.push(node);
           if(Array.isArray(destParent.mappedRegions)&&!destParent.mappedRegions.includes(c.id))destParent.mappedRegions.push(c.id);
         } else dest.divisions.push(node);
-        if(listKey==='children'&&!parent.children.length&&source.divisions.includes(parent))follow(source,parent,destKey,drawn);
+        if(listKey==='children'&&!parent.children.length&&source.divisions.includes(parent))follow(source,parent,destKey,drawn,blank);
       }
     }
     // 一级的下属全划走了：这一级连官长、旧账、沿革跟着下属多的一方走（一样多，跟最后这一处），散在那边根下的收归它名下。
     // 留在原主那里只是个没有辖地的空壳，丢掉又把这些一并丢了。自绘的图上，那边已有同一省道的一段，便并进那一段。
-    function follow(source,parent,destKey,drawn) {
+    function follow(source,parent,destKey,drawn,blank) {
       const id=text(parent.id);
       if(!id||arr(parent.divisions).length||drawn&&parent.mapRegionId!==c.slice.id)return;
       const kin=key=>{
@@ -561,7 +626,7 @@
       source.divisions=source.divisions.filter(x=>x!==parent);
       for(const node of mine) {
         const place=text(node.mapAccounting?.logicalRegionId||node.mapRegionId||node.id);
-        parent.children.push(node);carry(node,[],[parent]);
+        parent.children.push(node);carry(node,[],[parent],blank);
         if(Array.isArray(parent.mappedRegions)&&place&&!parent.mappedRegions.includes(place))parent.mappedRegions.push(place);
         if(node.capital===true&&text(node.id))parent.capitalChildId=node.id;
       }
@@ -821,6 +886,13 @@
         (!m.edges||Array.isArray(m.edges)) && (!m.circuitRegistry||Array.isArray(m.circuitRegistry));
     });
   }
+  // 照一段文字起的编号：同一段文字总是同一个，已经有人用了才往后添一个数
+  function keyFor(prefix,name,used) {
+    let n=2166136261;
+    for(const ch of name) n=Math.imul(n^ch.codePointAt(0),16777619);
+    const key=prefix+(n>>>0).toString(36);
+    return used.has(key)?nextId(key+'-',used):key;
+  }
   function nextId(prefix,used) {
     let i=1;
     while(used.has(prefix+i)) i++;
@@ -963,7 +1035,7 @@
     tx.write([field,'regions'],regions);tx.write([field,'edges'],edges);
   }
   function stageStructure(sc,all,edit,tx){
-    if(!canReshape(sc))throw Error('拆分、合并与删除仅适用于工坊自绘的简单地图，不会改写正式分账、复合边界或外部来源。');
+    if(!canReshape(sc))throw Error('撤除只用在工坊自绘的简单地图上：别的图上挖掉一块地，会留下一处无主的空白。要去掉一处州县，请并进邻州。');
     const idx=all[0],c=checkCell(idx,edit.id),j=jurisdictions(sc,idx),slot=j.cells.get(c.id);
     if(!slot||!slot.parent||slot.node.mapAccounting||slot.children.length)throw Error('找不到唯一可修改的行政叶节点。');
     for(const mirror of all) {
@@ -971,25 +1043,6 @@
       requireSame(c,cell);
       if(mirror!==idx&&!shape.alike(shape.polygons(cell.r),shape.polygons(c.r)))throw Error('两份地图的边界不同。');
     }
-    const ring=shape.polygons(c.r)[0][0];
-    if(edit.kind==='split'){
-      const name=clean(edit.name),part=shape.partition(idx.map,c.i,ring);
-      for(const mi of all){
-        const here=checkCell(mi,c.id);
-        const sub=shape.makePolygon({...mi.map,regions:mi.map.regions.filter((_,i)=>i!==here.i)},part.kept);
-        if(shape.valid(c.r.center))sub.values.center=c.r.center.slice();
-        assign(tx,[mi.field,'regions',here.i],sub.values);
-      }
-      const cmd={kind:'draw',id:'',points:part.created,name,ownerId:c.owner,
-        circuitId:edit.circuitId||(edit.circuitName?'':c.slice.id),circuitName:edit.circuitName||'',
-        terrain:edit.terrain||c.r.terrain||''};
-      const result=stageDraw(tx.root,all.map(i=>index(tx.root,i.field)),cmd,tx);
-      for(const mi of all)rebuildEdges(tx,mi.field);
-      return c.label+' 分设 '+result;
-    }
-    const target=edit.kind==='merge'?checkCell(idx,edit.into):null;
-    if(target&&(target.id===c.id||target.owner!==c.owner||!j.cells.has(target.id)))
-      throw Error('请指定同一势力下可编辑的另一块相邻州县。');
     if(c.realm.cells.length<2)throw Error('不可删除本势力最后一块辖地。');
     const parent=slot.parent.node,removeParent=parent.children.length===1;
     const retire=c.slice.circuit.members.length===1;
@@ -1006,15 +1059,6 @@
     tx.write(['adminHierarchy'],h);
     for(const mi of all){
       const remaining=mi.map.regions.filter(r=>rid(r)!==c.id);
-      if(target){
-        const dest=checkCell(mi,target.id);requireSame(target,dest);
-        if(mi!==idx&&!shape.alike(shape.polygons(dest.r),shape.polygons(target.r)))throw Error('目标边界在副本中不同。');
-        const joined=shape.join(shape.polygons(dest.r)[0][0],ring);
-        const made=shape.makePolygon({...mi.map,regions:remaining.filter(r=>rid(r)!==target.id)},joined);
-        if(shape.valid(dest.r.center))made.values.center=dest.r.center.slice();
-        remaining[remaining.indexOf(dest.r)]={...dest.r,...made.values};
-        tx.resultId=target.id;
-      }
       const records=arr(mi.map.circuitRegistry).map(r=>{
         if((r.key||r.id)!==c.slice.id)return r;
         if(!Array.isArray(r.memberRegionIds)||r.memberRegionIds.filter(x=>x===c.id).length!==1)
@@ -1028,8 +1072,9 @@
       const next=f[k].filter(x=>x!==c.id&&x!==c.label);
       if(next.length!==f[k].length)tx.write(['factions',i,k],next);
     }
-    return (target?c.label+' 并入 '+target.label:'删除 '+c.label)+(retire?' · 撤去空省道 '+c.slice.label:'');
+    return '撤除 '+c.label+(retire?' · 撤去空省道 '+c.slice.label:'');
   }
+  const build=establish({index,jurisdictions,checkCell,requireSame,clean,deep,at,own,arr,obj,text,one,safe,sumsOf,carry,keyFor,routeKey,terrainLabel,moveCircuit:stageJurisdiction});
   function audit(sc) {
     const idx=index(sc),j=jurisdictions(sc,idx),problems=[],warnings=[];
     const add=(list,code,message,c)=>list.push({code,message,id:c?.id||'',name:c?.label||''});
@@ -1114,9 +1159,14 @@
       throw Error('舆图指令缺项或包含未开放的字段。');
   }
   const point=p=>Array.isArray(p)&&p.length===2&&p.every(n=>Number.isFinite(n)&&Math.abs(n)<1e8);
+  const WINDS=new Set(survey.WINDS||[]);
+  function carving(q) {
+    if(q.side!==undefined&&!WINDS.has(q.side))throw Error('割哪一面，写东、南、西、北或东北、东南、西北、西南。');
+    if(q.share!==undefined&&!(typeof q.share==='number'&&q.share>=.03&&q.share<=.9))throw Error('割几成，写 0.03 到 0.9 之间的数：0.3 就是三成。');
+  }
   function checkOperation(q,palette,keys) {
     const id=q?.id,k=q?.kind;
-    if(!obj(q)||typeof id!=='string'||(!id&&k!=='draw')||id.length>180||!['cell','circuit','draw','boundary','jurisdiction','route','split','merge','remove'].includes(k))
+    if(!obj(q)||typeof id!=='string'||(!id&&k!=='draw')||id.length>180||!['cell','circuit','draw','boundary','jurisdiction','route','split','annex','merge','remove'].includes(k))
       throw Error('只接受本卷的州县、省道、界点与绘地指令。');
     const block=label=>{
       if(keys.has(label)) throw Error('同一项目收到重复或冲突的修改，请只指定一次。');
@@ -1133,10 +1183,17 @@
         if(key==='terrain'&&!palette.includes(v)) throw Error('本卷没有此种地形，请从舆图的地形表中选择。');
       }
     } else if(k==='split') {
-      only(q,['kind','id','name','circuitId','circuitName','terrain'],['kind','id','name']);
+      only(q,['kind','id','name','side','share','at','newId','circuitId','circuitName','newCircuitId','terrain'],['kind','id','name']);
       if(!ref(q.name)||q.circuitId&&!ref(q.circuitId)||q.circuitName&&!ref(q.circuitName)||q.circuitId&&q.circuitName||
         q.terrain!==undefined&&!palette.includes(q.terrain))throw Error('请核对新州县名、上级与地形。');
-      block(JSON.stringify(['topology',id]));
+      if(q.at!==undefined&&!point(q.at))throw Error('新治所的位置要写成 [经度, 纬度]。');
+      carving(q);
+      block(JSON.stringify([k,id,q.name]));
+    } else if(k==='annex') {
+      only(q,['kind','id','into','share','side'],['kind','id','into']);
+      if(!ref(q.into))throw Error('请指定划给哪一处州县。');
+      carving(q);
+      block(JSON.stringify([k,id,q.into]));
     } else if(k==='merge'||k==='remove') {
       const allowed=k==='merge'?['kind','id','into']:['kind','id'];
       only(q,allowed,allowed);
@@ -1148,8 +1205,8 @@
       only(q.values,['name','hasPostRoad'],[]);
       for(const field of Object.keys(q.values))block(JSON.stringify([k,routeKey(id,q.to),field]));
     } else if(k==='jurisdiction') {
-      only(q,['kind','id','circuitId'],['kind','id','circuitId']);
-      if(!ref(q.circuitId))throw Error('州县改隶需要有效的上级省道编号。');
+      only(q,['kind','id','circuitId','circuitName','newCircuitId'],['kind','id']);
+      if(!ref(q.circuitId)===!ref(q.circuitName))throw Error('州县改隶需要有效的上级省道编号，或者一个新设的省道名。');
       block(JSON.stringify([k,id]));
     } else if(k==='circuit') {
       only(q,['kind','id','name'],['kind','id','name']);
@@ -1200,11 +1257,11 @@
     if(!fields.length&&edit.kind!=='draw') throw Error('本卷尚未绘制地块。');
     if(!fields.length) fields.push(undefined);
     const all=fields.map(k=>index(sc,k)),tx=writer(sc);
-    const action=['split','merge','remove'].includes(edit.kind)?stageStructure:edit.kind==='draw'?stageDraw:edit.kind==='cell'?stageCell:edit.kind==='circuit'?stageCircuit:edit.kind==='boundary'?stageBoundary:edit.kind==='route'?stageRoute:edit.kind==='jurisdiction'?stageJurisdiction:null;
+    const action=edit.kind==='remove'?stageStructure:['split','annex','merge'].includes(edit.kind)?build[edit.kind]:edit.kind==='draw'?stageDraw:edit.kind==='cell'?stageCell:edit.kind==='circuit'?stageCircuit:edit.kind==='boundary'?stageBoundary:edit.kind==='route'?stageRoute:edit.kind==='jurisdiction'?stageJurisdiction:null;
     if(!action) throw Error('不支持的舆图操作。');
     const detail=action(sc,all,edit,tx);
     if(!tx.paths.length) throw Error('没有待写入的修订。');
-    return {next:tx.root,paths:tx.paths,detail,id:tx.resultId};
+    return {next:tx.root,paths:tx.paths,detail,id:tx.resultId,brief:tx.brief};
   }
-  return Object.freeze({index,plan,copyFrom,shape,survey,terrainLabels,terrainLabel,terrainOptions,mapsOf,route,routes,routeKey,roadRows,mapRoads,canDraw,canReshape,audit,jurisdictions,circuitOptions});
+  return Object.freeze({index,plan,copyFrom,shape,survey,terrainLabels,terrainLabel,terrainOptions,mapsOf,route,routes,routeKey,roadRows,mapRoads,canDraw,canReshape,audit,jurisdictions,circuitOptions,placeId:build.newId,circuitId});
 });

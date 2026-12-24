@@ -42,7 +42,8 @@ export function drawChapters(chapters, { tick = () => null, doubts = () => [], l
   }
   function single(u, title) {
     const { g } = u, r = u.rows[0].row, v = valuesOf(r, folds), field = r.label === '整条' ? null : h('span.ag-rl', r.label);
-    return onMap(r, item('.single', tick([r]), [nameOf(g, title), field, v.block ? null : v.el], seen(g, [r]), v.block ? v.el : null, doubtsOn([r])));
+    const held = r.held ? h('p.ag-also', '后面有 ' + r.held + ' 处靠着它：舍了它，一并舍去。') : null;
+    return onMap(r, item('.single', tick([r]), [nameOf(g, title), field, v.block ? null : v.el], seen(g, [r]), v.block ? v.el : null, held, doubtsOn([r])));
   }
   function group(u, title) {
     const { g } = u, rows = u.rows.map((x) => x.row), box = h('div.ag-rows', { hidden: true });

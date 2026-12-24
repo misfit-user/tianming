@@ -6,12 +6,13 @@
 //   新立的势力接州县：舍掉几处，它的辖地名单里也没有；舍掉这个势力却要它的州县，说「离不开没取的那几处」；
 //   同一处改来改去只列最后一回；作者其间手改过同一处的判冲突，已改成一样的不算；
 //   直写地块归属的被内核挡下；记的账撤得回，摊开来仍是一笔一条；重放不出来的整份取舍；
-//   改隶、划归时省道的户口钱粮随州县走（少了这一步，改隶必因「上级人口少于下级之和」落不了笔）。
+//   改隶、划归时省道的户口钱粮随州县走（少了这一步，改隶必因「上级人口少于下级之和」落不了笔）；
+//   分设、划地、并入各是一条，引擎随手改好的税目、驻地不另列；靠着新州县的几处（它的说明、它的隶属）跟着它一起取、一起舍。
 'use strict';
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { copyModules } = require('./lib/workshop-fake-dom.js');
+const { copyModules, installFakeDom } = require('./lib/workshop-fake-dom.js');
 
 const WEB = path.resolve(__dirname, '..');
 let passed = 0;
@@ -23,8 +24,7 @@ const J = (v) => JSON.stringify(v);
 const clone = (v) => JSON.parse(J(v));
 
 (async () => {
-  globalThis.window = globalThis;
-  globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+  installFakeDom();
   require(path.join(WEB, 'tm-authoring-extensions.js'));
   require(path.join(WEB, 'editor-authoring-agent.js'));
   require(path.join(WEB, 'editor-authoring-agent-ledger.js'));
@@ -33,7 +33,7 @@ const clone = (v) => JSON.parse(J(v));
   globalThis.TM.AuthoringExtensions.registerAtlas(M);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-ws-mapwork-'));
   try {
-    const load = copyModules(dir, ['ui/workshop/model/align.js', 'ui/workshop/model/folio.js', 'ui/adapter/workshop-agent.js', 'ui/workshop/agent/mapwork.js', 'ui/workshop/agent/commit.js']);
+    const load = copyModules(dir, ['ui/workshop/model/align.js', 'ui/workshop/model/folio.js', 'ui/adapter/workshop-agent.js', 'ui/workshop/agent/mapwork.js', 'ui/workshop/agent/commit.js', 'ui/workshop/agent/sheet.js']);
     const agent = await load('ui/adapter/workshop-agent.js');
     const { diff, sameValue } = await load('ui/workshop/model/align.js');
     const { layOut, groupsOf, labelOf } = await load('ui/workshop/agent/mapwork.js');
@@ -134,6 +134,46 @@ const clone = (v) => JSON.parse(J(v));
     check(seatOf(land4.next, mover.id).parent.node === b && mouths(a) === mouths(from.node) - mouths(node) && mouths(b) === mouths(to.node) + mouths(node) && b.fiscalDetail.actualRevenue === to.node.fiscalDetail.actualRevenue + node.fiscalDetail.actualRevenue,
       '原省道减去、新省道加上：' + J([mouths(from.node), mouths(a), mouths(to.node), mouths(b), mouths(node)]));
     check(mouths(nodeOf(some.next, from.node.id)) < mouths(from.node), '划给别家的州县，原省道的户口也跟着减');
+
+    // ———— 分设、划地、并入：一笔一条；靠着新州县的几处跟着它 ————
+    const say = (at, value) => ({ name: 'applyEdit', input: { path: at, value } }), born0 = 'adminHierarchy.player.divisions.18.children.0', liu = BASE.characters.findIndex((c) => c.name === '刘诏');
+    const make = await court([[atlas({ kind: 'split', id: '顺天府', name: '通州', circuitName: '通蓟' }, { kind: 'cell', id: '通州', terrain: '丘陵' }, { kind: 'jurisdiction', id: '永平府', circuitName: '通蓟' },
+      { kind: 'annex', id: '保定府', into: '真定府', share: .25 }, { kind: 'merge', id: '广平府', into: '顺德府' })], [say(born0 + '.description', '漕运尽头。'), say('characters.' + liu + '.title', '蓟辽总督，驻密云')]]);
+    const work5 = layOut(BASE, make.draft, make.res.atlasWrites), g5 = groupsOf(work5), m5 = g5.find((g) => g.atlas), row5 = m5.rows.map((r) => [r.place, r.what, r.note || r.before + '→' + r.after, r.held].join(' '));
+    check(M.jurisdictions(make.draft).cells.get(work5.maps[0].op.newId).pathKey === born0 && !work5.whole && work5.entries.length === 7, '五笔图上的、两处别的，没有多出一条：' + J(work5.entries.map((d) => d.path)));
+    check(J(row5.map((s) => s.replace(/[一二三四五六七八九]成半?/, 'X'))) === J(['顺天府 分设 东面X立「通州」，隶新设的通蓟 3', '通州 地形 平原→丘陵 0', '永平府 所属省道 北直隶→通蓟 0', '保定府 划地 西南面X归「真定府」 0', '广平府 并入 「顺德府」 0']), '每条说清割了哪一面、归了谁；分设的一条后面有三处靠着它：' + J(row5));
+    check(['区划账目', '税目与地方开支'].every((s) => m5.also.includes(s)) && m5.also.some((s) => /支驻军的驻地/.test(s)), '引擎随手改好的另说一句：' + m5.also.join('、'));
+    const all5 = planCommit(BASE, work5, () => true), entry5 = clone(ledgerEntry(clone(BASE), all5.next, work5, all5.accepted)), undo5 = planRevert(all5.next, [entry5]);
+    check(all5.ok && sameValue(all5.next, make.draft) && undo5.ok && sameValue(undo5.next, BASE), '全取与草稿一字不差；照账撤得干净');
+    const shown = chaptersOf(groupsOf(reopen(all5.next, [Object.assign({ id: 'L5', fileKey: 'k', ts: 1, undone: false }, entry5)], Object.assign({ id: 'L5', fileKey: 'k', ts: 1, undone: false }, entry5)))).flatMap((c) => c.rows);
+    check(J(shown.filter((r) => r.type === 'atlas').map((r) => [r.place, r.what, r.note || r.after])) === J(m5.rows.map((r) => [r.place, r.what, r.note || r.after])), '改动账里摊开，还是那五条：' + J(shown.map((r) => [r.place || r.label, r.note || r.after])));
+
+    // 舍了分设，靠着它的三处一并舍；取回其中一处，分设也取回
+    const { createSheet } = await load('ui/workshop/agent/sheet.js'), off = new Set(), every5 = (el, fn, out = []) => { for (const c of el.children || []) { if (fn(c)) out.push(c); every5(c, fn, out); } return out; };
+    const sheet = createSheet({ work: work5, fx: [], off, fxOff: new Set(), doubts: () => [], verdict: null, applyLabel: '', look: () => null, onpaint() {}, oncommit() {}, ondiscard() {} });
+    const line = (s) => every5(sheet.el, (x) => x.has('ag-it')).find((x) => x.textContent.includes(s)), flip = (s) => { const box = line(s).find((x) => x.tagName === 'INPUT'); box.checked = !box.checked; box.click(); };
+    const left = () => work5.entries.map((d, i) => (off.has(i) ? '' : d.place || d.at.segs[0])).filter(Boolean).join();
+    check(line('立「通州」').textContent.includes('后面有 3 处靠着它：舍了它，一并舍去。') && !line('归「真定府」').textContent.includes('靠着它'), '分设的那一条说明后面有几处靠着它');
+    flip('立「通州」');
+    check(left() === '保定府,广平府,characters', '舍了分设：地形、改隶、说明一并舍，余下的不动：' + left());
+    const some5 = planCommit(BASE, work5, (_d, i) => !off.has(i)), i5 = some5.ok && M.index(some5.next);
+    check(some5.ok && !i5.byName.has('通州') && !J(some5.next).includes(work5.maps[0].op.newId) && i5.byName.get('永平府')[0].slice.label === '北直隶' && !i5.byName.has('广平府'), '照这样落：没有通州，也没有一处提到它；别的几笔照落');
+    flip('漕运尽头');
+    check(left() === '顺天府,保定府,广平府,adminHierarchy,characters', '取回通州的说明：分设也取回，地形、改隶仍舍着：' + left());
+    const some6 = planCommit(BASE, work5, (_d, i) => !off.has(i)), i6 = some6.ok && M.index(some6.next), t6 = i6 && i6.byName.get('通州')[0];
+    check(some6.ok && t6.r.terrain === '平原' && t6.slice.label === '通蓟' && t6.slice.cells.length === 1 && M.jurisdictions(some6.next).cells.get(t6.id).node.description === '漕运尽头。', '照这样落：通州自成一道，地形照旧，说明在它名下');
+    createSheet({ work: work5, fx: [], off: off.clear() || off.add(0), fxOff: new Set(), doubts: () => [], verdict: null, applyLabel: '', look: () => null, onpaint() {}, oncommit() {}, ondiscard() {} });
+    check(left() === '保定府,广平府,characters', '上一份折子里舍掉的带过来：靠着它的一上来就舍着：' + left());
+
+    // 作者其间手改：同一处的地形照留；那一处已被作者并走，只判这一笔落不下
+    const near5 = planCommit(hand({ kind: 'cell', id: at0.byName.get('顺天府')[0].id, values: { terrain: '山地' } }), work5, () => true);
+    check(near5.ok && M.index(near5.next).byName.get('顺天府')[0].r.terrain === '山地' && M.index(near5.next).byName.has('通州'), '作者改了顺天府的地形：分设照落，地形留着');
+    const lost5 = planCommit(hand({ kind: 'merge', id: at0.byName.get('广平府')[0].id, into: at0.byName.get('大名府')[0].id }), work5, () => true);
+    check(!lost5.ok && lost5.reason === 'conflict' && J([...new Set(lost5.conflicts.map((c) => labelOf(work5, c.hunk)))]) === J(['广平府 · 并入']), '作者已把广平府并给了大名府：只判这一笔落不下：' + J((lost5.conflicts || []).map((c) => [c.why, labelOf(work5, c.hunk)])));
+
+    // 只改隶、不分设，也能另立一道：后一处靠着头一处
+    const two = await court([[atlas({ kind: 'jurisdiction', id: '永平府', circuitName: '山海' }, { kind: 'jurisdiction', id: '延庆州', circuitName: '山海' })]]), work7 = layOut(BASE, two.draft, two.res.atlasWrites);
+    check(J([...work7.leans].map(([i, on]) => [i, [...on]])) === J([[1, [0]]]) && groupsOf(work7)[0].rows.every((r) => r.before === '北直隶' && r.after === '山海'), '改隶时另立的一道：第二处靠着头一处');
 
     // ———— 重放不出来的：照叶子列，整份取舍 ————
     const lost = layOut(BASE, draft, [{ ops: [{ kind: 'cell', id: '没有这一处', values: { name: '甲' } }] }]);

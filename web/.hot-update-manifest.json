@@ -3006,8 +3006,8 @@
     },
     {
       "path": "editor-authoring-agent.js",
-      "sha256": "a0d08f3126d6d723fb9fdd9892ff8fba56e4d1f9e31395c8efee1d60240bbdab",
-      "size": 407521
+      "sha256": "1fcd72317275f910010bb3666a4451398065dbc618857712faeaf0c5059df88a",
+      "size": 412998
     },
     {
       "path": "editor-core.js",
@@ -6441,7 +6441,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "44c040d7f305b99b5a4b18aef4dac8a6c3ee84461e353887a1d173c6c147da4e",
+      "sha256": "b00510e3099d600a141aaffaa3235514adf4ece2320cc57f2de068746284d233",
       "size": 183159
     },
     {
@@ -6891,8 +6891,8 @@
     },
     {
       "path": "ui/adapter/workshop-atlas.js",
-      "sha256": "6697792803de48115ce4bc91a8ea76ab74f16673ff2dab7cf8f1d43fd5367eeb",
-      "size": 5000
+      "sha256": "38d16003bd9b737ff778deb6315b8a13fe3e22779e2ab17ee3a7769dc0e0ac4b",
+      "size": 5202
     },
     {
       "path": "ui/adapter/workshop-fields.js",
@@ -7751,8 +7751,8 @@
     },
     {
       "path": "ui/workshop/agent/items.js",
-      "sha256": "532d0825db8289b68f80075fd88ee112726b00ff75b6bb6c07642650a66df17a",
-      "size": 9116
+      "sha256": "8ba0e43957612c54d852943de550fcb79024185b1439145f62c3e77d6991f477",
+      "size": 9242
     },
     {
       "path": "ui/workshop/agent/kinds.js",
@@ -7771,8 +7771,8 @@
     },
     {
       "path": "ui/workshop/agent/mapwork.js",
-      "sha256": "3665dd8b75d4639d1c07afa8b49e2eb9b3799790448213a56984bb014ef54868",
-      "size": 19605
+      "sha256": "4cd8fd15924cb1960f5d47e998cb95b06c0c62b6eb733e7db9c36158f7b2a2e4",
+      "size": 22559
     },
     {
       "path": "ui/workshop/agent/named.js",
@@ -7826,8 +7826,8 @@
     },
     {
       "path": "ui/workshop/agent/sheet.js",
-      "sha256": "a8f7cee3252df692447b3cb21cfb50c76ad67f6412337aa813154e8ae42f779b",
-      "size": 9797
+      "sha256": "e6c95aebfba0d9ce394a64a0ddd41c1d3aeff0ab329736f98d9f635dd9595b61",
+      "size": 10325
     },
     {
       "path": "ui/workshop/agent/spread.js",
@@ -8435,14 +8435,24 @@
       "size": 353148
     },
     {
+      "path": "workshop-atlas/scroll-atlas-carve.js",
+      "sha256": "0085b95cb85fed21be8517ac65da88815f776179622318c4a46a5cf910edfd33",
+      "size": 14938
+    },
+    {
+      "path": "workshop-atlas/scroll-atlas-establish.js",
+      "sha256": "39e6cbb5902fe6250952a182005fe775c100b70f2e5b49eb278fb95d359867d4",
+      "size": 53352
+    },
+    {
       "path": "workshop-atlas/scroll-atlas-ink.js",
       "sha256": "92be77aabeaecd830eb6d8f3fe921a9db7f32f959c7ec4ef63239782102ad647",
       "size": 8399
     },
     {
       "path": "workshop-atlas/scroll-atlas-model.js",
-      "sha256": "bf2634a9426b7c7b4406b6c478fb38969034f613b4e765a4aa8a43d3b3f6a51d",
-      "size": 76252
+      "sha256": "aaff32dc025a32597aaa3d9d0adf78056d4c693631c929d65987d0e509fa2f00",
+      "size": 81343
     },
     {
       "path": "workshop-atlas/scroll-atlas-relief.js",
@@ -8451,13 +8461,13 @@
     },
     {
       "path": "workshop-atlas/scroll-atlas-shape.js",
-      "sha256": "92eb1d73a866d7f2d5fb42fbb075467458e5d1cdfec11d385b1f18e9ca99a587",
-      "size": 21553
+      "sha256": "d5da551ef3d25feffe6b072dfc5161e28e4b0b995ca4638d4c868a65d2779d8a",
+      "size": 18758
     },
     {
       "path": "workshop-atlas/scroll-atlas-survey.js",
-      "sha256": "21b71531204082f9684486cd0f6aa6f596ca8208b1a426560561ccb209e27dd9",
-      "size": 11455
+      "sha256": "4764da46fba92ef8d89e35a98056e8c8cef8cb8ebaec8c813bd34720670578b7",
+      "size": 11774
     },
     {
       "path": "workshop-atlas/scroll-atlas-title-core.js",

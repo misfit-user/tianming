@@ -33,6 +33,11 @@
     return x&&y&&x[0]>0&&y[0]<0?{kx:x[0],bx:x[1],ky:y[0],by:y[1]}:null;
   }
   const EARTH=6371;   // 千米
+  // 两地相去多少千米（经纬度，大圆）
+  function span([a,b],[c,d]) {
+    const rad=Math.PI/180,h=Math.sin((d-b)*rad/2)**2+Math.cos(b*rad)*Math.cos(d*rad)*Math.sin((c-a)*rad/2)**2;
+    return 2*EARTH*Math.asin(Math.min(1,Math.sqrt(h)));
+  }
   const frames=new WeakMap();
   function frame(map) {
     if(frames.has(map)) return frames.get(map);
@@ -40,7 +45,7 @@
     let f;
     if(g) {
       const at=([x,y])=>[(x-g.bx)/g.kx,(y-g.by)/g.ky],rad=Math.PI/180;
-      f={geo:true,place:p=>{const q=at(p);return [round(q[0],2),round(q[1],2)];},point:([u,v])=>[u*g.kx+g.bx,v*g.ky+g.by],
+      f={geo:true,exact:at,place:p=>{const q=at(p);return [round(q[0],2),round(q[1],2)];},point:([u,v])=>[u*g.kx+g.bx,v*g.ky+g.by],
         land:ring=>{   // 平方千米：按等积圆柱算，高纬的地不会显得过大
           let s=0;
           for(let i=0;i<ring.length;i++) {const a=at(ring[i]),b=at(ring[(i+1)%ring.length]);s+=(b[0]-a[0])*rad*(Math.sin(a[1]*rad)+Math.sin(b[1]*rad))/2;}
@@ -139,7 +144,7 @@
   }
   // 一块地与四邻：各在哪一面、共界占它一圈的几成；余下的一段外头没有地——临海、临大湖，或到了图边。
   // 官方几幅图里有些界是两边各画各的，点对不上（压着一线，或隔着一线、一条江）：往外一步踏进哪一州，就算与它共界；
-  // 踏进的那一州没登记成它的邻州，也列出来，标 loose
+  // 踏进的那一州没登记成它的邻州，也列出来，标 loose。line 是共界的一段段
   function around(idx,c) {
     const node=grid(idx.map),mine=shape.polygons(c.r),o=middle((mainOf(mine)||[[[0,0]]])[0]),book=new Map();
     let whole=0;
@@ -175,8 +180,8 @@
       (to?to.shared:open).push(s);
     }
     for(const {cell,shared,loose} of [...near,...far]) {
-      if(shared.length) {const f=face(shared);rows.push({cell,wind:f.wind,share:whole?f.len/whole:0,...loose&&{loose}});}
-      else if(!loose) {const s=seat(cell.r);rows.push({cell,wind:s&&me?wind(s[0]-me[0],s[1]-me[1]):'',share:0});}
+      if(shared.length) {const f=face(shared);rows.push({cell,wind:f.wind,share:whole?f.len/whole:0,line:shared,...loose&&{loose}});}
+      else if(!loose) {const s=seat(cell.r);rows.push({cell,wind:s&&me?wind(s[0]-me[0],s[1]-me[1]):'',share:0,line:[]});}
     }
     for(const e of open) {const w=wind((e.a[0]+e.b[0])/2-o[0],(e.a[1]+e.b[1])/2-o[1]);by.set(w,(by.get(w)||0)+e.len);}
     const winds=[...by].filter(([,l])=>whole&&l/whole>=.05).sort((a,b)=>b[1]-a[1]).map(([w])=>w);
@@ -198,5 +203,5 @@
     }
     return pts.filter(v=>!v.gone).map(v=>v.p);
   }
-  return Object.freeze({frame,seat,heart,inside,sieve,area,sizes,around,outline,wind,grid,edges,mainOf,WINDS});
+  return Object.freeze({frame,span,seat,heart,inside,sieve,area,sizes,around,outline,wind,grid,edges,mainOf,WINDS});
 });

@@ -194,12 +194,19 @@ if(!process.argv.includes('--quick')) {
       const j=M.jurisdictions(s,idx),slice=[...idx.slices.values()].find(x=>x.cells.length>2&&j.slices.get(x.key)?.node.capitalChildId);
       const was=j.slices.get(slice.key),[t,u]=[...idx.factions.values()].filter(x=>x.id!==slice.owner&&idx.realms.has(x.id));
       const give=(sc,cells,to)=>cells.reduce((n,c)=>M.plan(n,{kind:'cell',id:c.id,values:{ownerId:to}}).next,sc);
-      const where=sc=>{const slot=M.jurisdictions(sc).byId.get(was.node.id)[0];return {key:slot.rootKey,node:slot.node};};
+      const where=(sc,id=was.node.id)=>{const slot=M.jurisdictions(sc).byId.get(id)[0];return {key:slot.rootKey,node:slot.node};};
       const record=({children,prefectures,factionId,factionName,...own})=>({...own,seats:children.map(c=>c.id)});
       const whole=give(s,slice.cells,t.id),got=where(whole);
       A.equal(whole.adminHierarchy[got.key].factionId||got.key,t.id);
       A.deepEqual(record(got.node),record(was.node),'the whole record, sums and seat included');
       A.deepEqual(where(give(whole,slice.cells,slice.owner)).key,was.rootKey);
+      const bare=[...idx.slices.values()].find(x=>{const n=j.slices.get(x.key)?.node;return x.cells.length>1&&x.cells.length<9&&n?.population?.mouths===0&&n.children.some(c=>c.population>0);});
+      A.equal(!!bare,l==='晚唐');
+      if(bare) {
+        const n=j.slices.get(bare.key).node,to=[...idx.factions.values()].find(x=>x.id!==bare.owner&&idx.realms.has(x.id)).id;
+        const tidy=x=>({...record(x),seats:x.children.map(c=>c.id).sort()});
+        A.deepEqual(tidy(where(give(s,bare.cells,to),n.id).node),tidy(n),'a province never tallied (population 0) is not tallied by moving');
+      }
       const split=give(give(s,slice.cells.slice(0,-1),t.id),slice.cells.slice(-1),u.id),part=where(split);
       A.equal(part.key,got.key);A.equal(part.node.children.length,slice.cells.length-1);
       const heads=n=>n.populationDetail.mouths;

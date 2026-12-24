@@ -4,6 +4,7 @@
 // 宿主页把舆图引擎（新界面「舆图」章用的那一套）登记进 AuthoringExtensions 后，国师的地图工具按地块编号经引擎写，与「舆图」章手改是同一套：
 // 只认本卷登记的势力，一批全过才写，并同步区划账目、人物与驻军的驻地名；写下的几笔引擎命令随运行结果交回（席上据此一笔一条呈上、重放、取舍），
 // 不进给模型的回执。没登记引擎的页面（旧编辑器）不给 editAtlas，地图工具照旧。
+// 分设、划地、并入：一批里刚立的州县、省道，后面几笔照名字指得着；编号当场定下，重放还是它；回执给出新州县在区划里的那一条，接着就能写。
 // 全程在天启官方剧本上跑真内核、真引擎：国师改出来的草稿，逐字等于引擎对同一笔改动算出的新稿。
 const fs = require('fs');
 const path = require('path');
@@ -157,6 +158,35 @@ function scripted(seq, seen) {
     { toolCalls: [{ id: 'g3', name: 'rollbackCheckpoint', input: {} }] }
   ]) });
   ok(J(d9) === J(p1.next) && J(res9.atlasWrites.map((w) => w.ops)) === J([ctx1.atlasWrites[0].ops]), '回滚了第二批：草稿退回，账上只剩第一批');
+
+  console.log('— 做地块：分设、另立省道、划地、并入，一批写定，后面几笔照名字指着刚立的 —');
+  const d10 = fresh(), ctx10 = { atlasWrites: [] };
+  const r10 = AA.dispatchTool(d10, 'editAtlas', { operations: [
+    { kind: 'split', id: '顺天府', name: '通州', at: [116.66, 39.91], circuitName: '通蓟' },
+    { kind: 'cell', id: '通州', terrain: '丘陵' },
+    { kind: 'jurisdiction', id: '永平府', circuitName: '通蓟' },
+    { kind: 'annex', id: '保定府', into: '真定府', side: '南面', share: 0.2 },
+    { kind: 'merge', id: '广平府', into: '顺德府' }
+  ] }, null, ctx10);
+  const ops10 = ctx10.atlasWrites[0].ops, born = r10.created[0], seat = born.division.split('.').reduce((o, k) => o[k], d10), idx10 = M.index(d10);
+  ok(r10.ok && r10.changes.length === 5 && born.name === '通州' && seat.name === '通州' && seat.population > 0 && seat.description === '' && /照 division/.test(r10.note), '五笔一批写定；回执给出通州在区划里的那一条：' + born.division);
+  const tong = idx10.byId.get(born.id)[0], yong = idx10.byName.get('永平府')[0];
+  ok(tong.r.terrain === '丘陵' && tong.slice.label === '通蓟' && yong.slice === tong.slice && idx10.cells.length === 307, '后面几笔认得刚立的通州、刚立的通蓟；一分一并，还是 307 处');
+  ok(J(M.plan(fresh(), { kind: 'atlasBatch', origin: 'agent', operations: ops10 }).next) === J(d10) && ops10[0].newId === born.id && ops10[1].id === born.id && ops10[2].circuitId === ops10[0].newCircuitId && ops10[3].side === '南',
+    '新编号记在命令里：别的稿上照着重放，还是那几个编号，一字不差');
+  ok(AA.dispatchTool(d10, 'applyEdit', { path: born.division + '.description', value: '漕运尽头。' }, null, {}).ok && M.jurisdictions(d10).cells.get(born.id).node.description === '漕运尽头。', '照那条路径给通州写说明');
+  const slips = [[{ kind: 'split', id: '顺天府' }], [{ kind: 'jurisdiction', id: '顺天府' }], [{ kind: 'split', id: '顺天府', name: '通州', side: '东偏北' }], [{ kind: 'annex', id: '保定府', into: '通州' }, { kind: 'split', id: '顺天府', name: '通州' }]]
+    .map((operations) => AA.dispatchTool(fresh(), 'editAtlas', { operations }, null, {}).reason);
+  ok(/要给新州县的名字/.test(slips[0]) && /circuitName（另立一道）/.test(slips[1]) && /写东、南、西、北/.test(slips[2]) && /^第 1 笔：没找到划给的地块「通州」/.test(slips[3]), '缺名字、缺省道、方向写错、还没立就指着它：各说各的缘故');
+
+  const cut = [{ kind: 'split', id: '顺天府', name: '通州' }], join = [{ kind: 'merge', id: '广平府', into: '顺德府' }], hill = [{ kind: 'cell', id: '保定府', terrain: '丘陵' }];
+  const act = (draft, batches, opts) => AA.runAuthoringLoop(draft, '分设通州，广平并入顺德', Object.assign({ caller: scripted(batches.map((b, i) => ({ toolCalls: [b ? { id: 'h' + i, name: 'editAtlas', input: { operations: b } } : { id: 'h' + i, name: 'rollbackCheckpoint', input: {} }] }))) }, opts));
+  const d11 = fresh(), res11 = await act(d11, [hill, cut, null]), p11 = M.plan(fresh(), { kind: 'atlasBatch', origin: 'agent', operations: res11.atlasWrites[0].ops });
+  ok(M.plan(p11.next, { kind: 'split', id: SHUNTIAN, name: '通州' }).paths.some((s) => s[0] === 'fiscalConfig') && res11.atlasWrites.length === 1 && J(d11) === J(p11.next), '分设连税目的产地一并添了通州；回滚了，税目也退回，只剩前一批');
+  const res12 = await act(fresh(), [cut, join], { allowDestructive: false }), res13 = await act(fresh(), [cut, join], { allowedCollections: ['map', 'mapData', 'adminHierarchy'] });
+  const said = (r) => r.transcript.filter((t) => t.name === 'editAtlas').map((t) => t.result.ok || t.result.reason);
+  ok(said(res12)[0] === true && /危险操作/.test(said(res12)[1]), '危险写入关着：分设照做，并入被拦');
+  ok(said(res13).every((x) => /^范围沙箱：分设、划地、并入要跨集合联动/.test(x)) && !res13.atlasWrites.length, '限定了集合的一轮：分设、并入都不做，说明缘故');
 
   console.log('\n✅ smoke-authoring-atlas-engine 通过 ' + pass + ' 项');
 })().catch((e) => { console.error(e); process.exit(1); });

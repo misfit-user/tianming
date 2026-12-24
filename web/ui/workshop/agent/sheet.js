@@ -39,7 +39,19 @@ export function createSheet(o) {
   function mark(refs, take) {
     const all = work.whole && refs.some(([set]) => set === off) ? every.map((i) => [off, i]).concat(refs.filter(([set]) => set !== off)) : refs;
     for (const [set, id] of all) { if (take) set.delete(id); else set.add(id); }
+    lean(take);
     sync();
+  }
+  // 靠着前面刚立的州县、省道的几处（mapwork.js 的 leansOf）：舍了那一处，一并舍；取了它们，那一处也取
+  function lean(take) {
+    for (let moved = true; moved;) {
+      moved = false;
+      for (const [i, on] of work.leans) for (const j of on) {
+        if (off.has(i) || !off.has(j)) continue;
+        if (take) off.delete(j); else off.add(i);
+        moved = true;
+      }
+    }
   }
   function tick(refs, title) {
     const box = h('input.ws-ck', { type: 'checkbox', title: title || null, disabled: settled, onclick: (e) => { e.stopPropagation(); mark(refs, box.checked); } });
@@ -84,6 +96,7 @@ export function createSheet(o) {
   if (flip) { flag(false); tiao(flip, () => ({ text: flip.classList.contains('on') ? '归到席上（Esc）' : '往左拉开，铺在案上一眼看全：收着的都展开，长文前后都摆出来' })); }
   const el = h('section.ag-folio', h('header' + (flip ? '.two' : ''), h('label', drawn.count + fx.length > 1 ? tick(whole, '全取／全舍') : null, h('b', entries.length ? '改动折子' : '折子')), h('small', gist), flip),
     work.whole ? h('p.ag-also', '这回舆图上的改动与别处缠在一起，拆不开：要么全取，要么全舍。') : null, ye, o.verdict || null, note, acts);
+  lean(false);   // 上一份折子里舍掉的带了过来，靠着它们的也不取
   sync();
   const refsOf = (idxs) => { const hit = new Set(idxs); return spots(chapters.flatMap((c) => c.rows).filter((r) => r.idxs.some((i) => hit.has(i)))); };
   return {

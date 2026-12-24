@@ -22,11 +22,11 @@ function parts(op) {
   return Object.keys(op.values || {}).map((k) => Object.assign({}, op, { values: { [k]: op.values[k] } }));
 }
 const fieldOf = (op) => Object.keys(op.values || {})[0] || '';
-// 动地界的几笔（分设、并入、撤除）没有「改成什么」，前后又相扣
-const SHAPE = new Set(['split', 'merge', 'remove']);
+// 动地界的几笔（分设、划地、并入、撤除）没有「改成什么」，前后又相扣
+const SHAPE = { split: '分设', annex: '划地', merge: '并入', remove: '撤除' };
 // 改的是哪一处的哪一样
 const slotOf = (op) => (op.kind === 'route' ? [op.kind, ...[op.id, op.to].sort(), fieldOf(op)] : [op.kind, op.id, fieldOf(op)]).join('|');
-const wantOf = (op) => word(op.kind === 'circuit' ? op.name : op.kind === 'jurisdiction' ? op.circuitId : (op.values || {})[fieldOf(op)]);
+const wantOf = (op) => word(op.kind === 'circuit' ? op.name : op.kind === 'jurisdiction' ? op.circuitId || op.newCircuitId : (op.values || {})[fieldOf(op)]);
 // 那一样眼下是什么（undefined：图上没有那一处）
 function valueAt(idx, op) {
   const c = one(idx.byId, op.id);
@@ -36,18 +36,29 @@ function valueAt(idx, op) {
   if (op.kind === 'route') { try { return atlas.route(idx, op.id, op.to)[fieldOf(op)]; } catch (_err) { return undefined; } }
   return undefined;
 }
+// 一笔笔往下重放时问「那一样眼下是什么」：开工时就有的照开工时的；前面几笔刚立的州县，照走到这一步的稿子
+function gauge(root) {
+  const first = atlas.index(root);
+  let at = root, idx = first;
+  return { first, value(op, now) {
+    const v = valueAt(first, op);
+    if (v !== undefined || now === root || wantOf(op) === undefined) return v;
+    if (at !== now) { at = now; idx = atlas.index(now); }
+    return valueAt(idx, op);
+  } };
+}
 // 同一处的同一样改过几回，只留最后一回。动过地界的一笔不少
 function lastOnly(ops) {
-  if (ops.some((op) => SHAPE.has(op.kind))) return ops;
+  if (ops.some((op) => SHAPE[op.kind])) return ops;
   const at = new Map(ops.map((op, i) => [slotOf(op), i]));
   return ops.filter((op, i) => at.get(slotOf(op)) === i);
 }
 
-// 折子上怎么说这一笔：哪一处、哪一样、改前改后（名目都照开工时的叫法，好认）
-function sayOf(before, after, op, detail) {
-  const c = one(before.byId, op.id) || one(after.byId, op.id), place = c ? c.label : op.id;
-  const at = (id) => { const x = one(before.byId, id) || one(after.byId, id); return x ? x.label : id; };
-  const v = wantOf(op), was = valueAt(before, op);
+// 折子上怎么说这一笔：哪一处、哪一样、改前改后（名目都照开工时的叫法，好认；刚立的照立它时的名字）。
+// was：改前是什么；note：动地界的一笔说成的一句；born：这几笔里新立的（编号 → 名字）
+function sayOf(before, after, op, was, note, born) {
+  const at = (id) => { const x = one(before.byId, id) || (born.has(id) ? null : one(after.byId, id)); return x ? x.label : born.get(id) || id; };
+  const place = at(op.id), v = wantOf(op);
   const faction = (id) => (after.factions.get(id) || before.factions.get(id) || {}).name || (before.realms.get(id) || {}).label || '未归属';
   const circuit = (id) => (after.circuits.get(id) || before.circuits.get(id) || {}).label || '未编省道';
   switch (op.kind + '.' + fieldOf(op)) {
@@ -58,7 +69,7 @@ function sayOf(before, after, op, detail) {
     case 'jurisdiction.': return { place, what: '所属省道', before: circuit(was), after: circuit(v) };
     case 'route.name': return { place: place + ' — ' + at(op.to), what: '路名', before: was || '（无名）', after: v || '（无名）' };
     case 'route.hasPostRoad': return { place: place + ' — ' + at(op.to), what: '驿道', before: was ? '有' : '无', after: v ? '有' : '无' };
-    default: return { place, what: ({ split: '分设', merge: '并入', remove: '撤除' })[op.kind] || '改动', note: detail };
+    default: return { place, what: SHAPE[op.kind] || '改动', note };
   }
 }
 // 图上动到哪几处，圈出来看用（atlas/marks.js 的 rows）：州县的编号（id：分设出的、并进去的那一处），省道更名记那一道，路记两头
@@ -76,26 +87,28 @@ function posAt(root, idx, op, id) {
 
 // 在 ground 上依次重放 → { next, entries }；有一笔走不通就抛
 function replay(ground, ops) {
-  const before = atlas.index(ground), now = new Map(), done = [];
+  const seen = gauge(ground), before = seen.first, now = new Map(), born = new Map(), done = [];
   let next = ground;
   for (const op of ops) {
-    const slot = slotOf(op), want = wantOf(op);
-    if (want !== undefined && want === (now.has(slot) ? now.get(slot) : valueAt(before, op))) continue;   // 绕了一圈又改回原样
+    const slot = slotOf(op), want = wantOf(op), first = seen.value(op, next);
+    if (want !== undefined && want === (now.has(slot) ? now.get(slot) : first)) continue;   // 绕了一圈又改回原样
     const p = atlas.plan(next, op);
     next = p.next;
     now.set(slot, want);
-    done.push({ op, detail: p.detail, id: p.id });
+    if (op.kind === 'split') born.set(p.id, op.name);
+    done.push({ op, first, note: p.brief || p.detail, id: p.id });
   }
   const after = done.length ? atlas.index(next) : before;
-  return { next, entries: done.map(({ op, detail, id }) => {
+  return { next, entries: done.map(({ op, first, note, id }) => {
     const at = posAt(ground, before, op);
-    return Object.assign({ type: 'atlas', path: at.segs.join('.'), at, to: posAt(next, after, op, id), op, first: valueAt(before, op), reach: reach(op, id) }, sayOf(before, after, op, detail));
+    return Object.assign({ type: 'atlas', path: at.segs.join('.'), at, to: posAt(next, after, op, id), op, first, reach: reach(op, id) }, sayOf(before, after, op, first, note, born));
   }) };
 }
 
 // ---------- 列 ----------
 // 要先有了它们，引擎那几笔才走得通：州县要划给的新势力，势力的编号名称，引擎动手前要核的治所、驻地编号。
-// 引擎自己从不改这几样，所以一定是国师另外动的笔；先并进去再重放
+// 改归属、改名、改隶时引擎从不改这几样，所以一定是国师另外动的笔；先并进去再重放。
+// 分设、划地、并入却会随手改治所、改驻地：有这几种的，先并的只到势力为止；余下的重放一遍再看，还差着的才是国师动的笔
 const BEFORE = {
   factions: new Set(['id', 'stableId', 'key', 'sid', 'name', 'color']),
   adminHierarchy: new Set(['capitalChildId']),
@@ -143,27 +156,48 @@ function pairsOf(entries) {
   });
   return out;
 }
+// 后面的几处靠着前面刚立的州县、省道：舍了那一笔，它们没处落；取了它们，那一笔也得取。
+// → Map：第几处 → 它靠着的几处（Set）。靠着：写在那一处名下，或提到它的编号
+function leansOf({ entries, pairs }) {
+  const made = new Map(), out = new Map();
+  entries.forEach(({ type, op }, i) => {
+    if (type === 'atlas' && op.kind === 'split' && op.newId) { made.set(op.newId, i); made.set('div-' + op.newId, i); }
+    if (type === 'atlas' && op.newCircuitId) made.set(op.newCircuitId, i);
+  });
+  if (!made.size) return out;
+  entries.forEach((d, i) => {
+    const said = JSON.stringify(d.type === 'atlas' ? [d.op.id, d.op.to, d.op.into, d.op.circuitId] : [d.to.keys.map((k) => (k ? k.slice(k.indexOf(':') + 1) : k)), d.after === undefined ? null : d.after]);
+    const on = new Set([...made].filter(([id, j]) => j !== i && said.includes(JSON.stringify(id))).map(([, j]) => j));
+    if (on.size) out.set(i, on);
+  });
+  // 连名带号的一处，靠着谁两样都算
+  for (const [i, main] of pairs) { const on = new Set([...(out.get(i) || []), ...(out.get(main) || [])]); if (on.size) { out.set(i, on); out.set(main, on); } }
+  return out;
+}
 // 折子上有几处（跟着名走的编号不另算）；off：舍掉的
 export const spotsOf = (work, off = null) => work.entries.reduce((n, _d, i) => n + (work.pairs.has(i) || (off && off.has(i)) ? 0 : 1), 0);
 
 // base：开工时的稿；draft：国师的草稿；log：这份草稿上记下的各批舆图改动（{ ops }，依先后）。
-// → { entries, first, maps, rest, whole, base, draft, ground, after, seen, pairs }：entries 是折子上的一处一处，
-// 先是先决的几处（first），再是舆图的几笔（maps），后是其余（rest，相对 seen 而言）；pairs 见上。
+// → { entries, first, maps, rest, whole, base, draft, ground, after, seen, pairs, leans }：entries 是折子上的一处一处，
+// 先是先决的几处（first），再是舆图的几笔（maps），后是其余（rest，相对 seen 而言）；pairs、leans 见上。
 // 舆图的一笔：{ type: 'atlas', op, at, to, path, place, what, before, after, note, first, reach }；其余见 align.js 的 diff。
 // whole：那几笔重放不出来（与别的改动缠在一处），只好照叶子列，且要整份取舍
 export function layOut(base, draft, log) {
   const work = spread(base, draft, log);
   work.pairs = pairsOf(work.entries);
+  work.leans = leansOf(work);
   return work;
 }
 function spread(base, draft, log) {
   const all = (log || []).flatMap((w) => (w && w.ops) || []).flatMap(parts);
   if (all.length) {
-    const first = firstOf(base, draft, all), ground = first.length ? merge(base, first).next : base;
+    const wanted = firstOf(base, draft, all), moved = all.some((op) => SHAPE[op.kind]);
+    let first = [], ground = base;
     const run = (ops) => { try { return replay(ground, ops); } catch (_err) { return null; } };
+    const lay = (list) => { first = list; ground = list.length ? merge(base, list).next : base; return run(all); };
     // 国师另外动的笔，是拿他走过的每一笔（full）重放之后还差着的。列给人看、落笔重放的，同一处来回改过的只算最后一回（short）：
     // 引擎来回改时留下的碎痕（多出的归属字段、换了先后的名单）不是谁动的笔，不列也不落
-    const last = lastOnly(all), full = run(all), short = last.length < all.length ? run(last) : full, seen = full || short;
+    const last = lastOnly(all), full = (moved && lay(wanted.filter((d) => d.at.segs[0] === 'factions'))) || lay(wanted), short = last.length < all.length ? run(last) : full, seen = full || short;
     if (seen) {
       const rest = diff(seen.next, draft).filter((d) => !reshuffled(d)), r = short && (short === seen || !merge(short.next, rest).conflicts.length) ? short : seen;
       return { entries: [...first, ...r.entries, ...rest], first, maps: r.entries, rest, whole: false, base, draft, ground, after: r.next, seen: seen.next };
@@ -177,7 +211,8 @@ function spread(base, draft, log) {
 function sequels(work) {
   const hunks = diff(work.ground, work.after);
   const count = (top, depth) => new Set(hunks.filter((d) => d.at.segs[0] === top).map((d) => d.at.segs.slice(0, depth).join('.'))).size;
-  return [count('adminHierarchy', 1) && '区划账目', count('factions', 1) && '势力辖地名单', count('publicTreasuryConfig', 1) && '公帑账',
+  return [count('adminHierarchy', 1) && '区划账目', count('populationConfig', 1) && '户口总册', count('fiscalConfig', 1) && '税目与地方开支', count('factions', 1) && '势力辖地名单', count('publicTreasuryConfig', 1) && '公帑账',
+    count('officeTree', 1) + count('officeRegistryByFaction', 1) && '官制里的治所', count('postSystem', 1) && '驿路', count('externalForces', 1) && '外邦记述',
     count('characters', 2) && count('characters', 2) + ' 个人物的所在', count('military', 3) && count('military', 3) + ' 支驻军的驻地', count('cities', 2) && count('cities', 2) + ' 座城'].filter(Boolean);
 }
 
@@ -207,6 +242,7 @@ export function groupsOf(work) {
     const top = work.maps[0].at.segs[0];
     out.push({ key: '', top, kind: 'atlas', chapter: chapterOf(top), entity: false, noun: '舆图', title: '舆图', name: '', of: '', status: 'changed', atlas: true, also: work.also || sequels(work), pos: work.maps[0].at,
       rows: work.maps.map((d, i) => ({ idx: base + i, type: 'atlas', label: d.place + ' · ' + d.what, place: d.place, what: d.what, before: d.before, after: d.after, note: d.note, hunk: d })) });
+    for (const r of out[out.length - 1].rows) r.held = [...(work.leans || [])].filter(([i, on]) => on.has(r.idx) && !work.pairs.has(i)).length;   // 有几处靠着它
   }
   for (const g of rest) {
     for (const r of g.rows) r.idx += base + work.maps.length;
@@ -256,11 +292,12 @@ export function onto(live, { first, maps, rest }) {
   const tops = new Set(first.concat(rest).map((d) => d.at.segs[0]));
   let { next, conflicts } = merge(live, first);
   if (maps.length) {
-    const here = atlas.index(next), now = new Map();
+    const seen = gauge(next), now = new Map();
     for (const d of maps) {
-      const slot = slotOf(d.op), want = wantOf(d.op), again = now.has(slot), v = again ? now.get(slot) : valueAt(here, d.op);
+      const slot = slotOf(d.op), want = wantOf(d.op), again = now.has(slot), v = again ? now.get(slot) : seen.value(d.op, next);
       if (want !== undefined && v === want) continue;   // 作者自己已经改成这样
-      if (!again && v !== d.first) { conflicts.push({ hunk: d, why: v === undefined ? 'gone' : 'changed' }); continue; }
+      const born = v !== undefined && valueAt(seen.first, d.op) === undefined;   // 这一回刚立的，作者没处先改它
+      if (!again && !born && v !== d.first) { conflicts.push({ hunk: d, why: v === undefined ? 'gone' : 'changed' }); continue; }
       try {
         const p = atlas.plan(next, d.op);
         next = p.next;

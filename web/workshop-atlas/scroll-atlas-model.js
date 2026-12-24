@@ -3,9 +3,9 @@
  * 每笔命令只产生可审查的路径清单；写回、撤销、重做均由剧本宿主掌管。 */
 (function (g,factory) {
   'use strict';
-  if(typeof module==='object' && module.exports) module.exports=factory(require('../tm-map-realm-layout.js'),require('../tm-map-circuits.js'),require('./scroll-atlas-shape.js'));
-  else (g.TM=g.TM||{}).ScrollAtlasModel=factory(g.TMMapRealmLayout,g.TM.MapCircuits,g.TM.ScrollAtlasShape);
-})(typeof window==='undefined'?this:window,function(layout,circuits,shape) {
+  if(typeof module==='object' && module.exports) module.exports=factory(require('../tm-map-realm-layout.js'),require('../tm-map-circuits.js'),require('./scroll-atlas-shape.js'),require('./scroll-atlas-survey.js'));
+  else (g.TM=g.TM||{}).ScrollAtlasModel=factory(g.TMMapRealmLayout,g.TM.MapCircuits,g.TM.ScrollAtlasShape,g.TM.ScrollAtlasSurvey);
+})(typeof window==='undefined'?this:window,function(layout,circuits,shape,survey) {
   'use strict';
   const obj=v=>v!=null && typeof v==='object' && !Array.isArray(v);
   const arr=v=>Array.isArray(v)?v:[];
@@ -1206,5 +1206,5 @@
     if(!tx.paths.length) throw Error('没有待写入的修订。');
     return {next:tx.root,paths:tx.paths,detail,id:tx.resultId};
   }
-  return Object.freeze({index,plan,copyFrom,shape,terrainLabels,terrainLabel,terrainOptions,mapsOf,route,routes,routeKey,roadRows,mapRoads,canDraw,canReshape,audit,jurisdictions,circuitOptions});
+  return Object.freeze({index,plan,copyFrom,shape,survey,terrainLabels,terrainLabel,terrainOptions,mapsOf,route,routes,routeKey,roadRows,mapRoads,canDraw,canReshape,audit,jurisdictions,circuitOptions});
 });

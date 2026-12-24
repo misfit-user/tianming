@@ -26,7 +26,7 @@ const J = (v) => JSON.stringify(v);
   const model = installFakeModel();
   const M = require(path.join(WEB, 'workshop-atlas/scroll-atlas-model.js')), mute = () => {};
   let view = null;
-  Object.assign(window.TM, { MapCircuits: {}, ScrollAtlasShape: {}, ScrollAtlasModel: M, ScrollAtlasInk: {}, ScrollAtlasRelief: {}, ScrollAtlasTitles: {}, ScrollAtlasView: {
+  Object.assign(window.TM, { MapCircuits: {}, ScrollAtlasShape: {}, ScrollAtlasSurvey: {}, ScrollAtlasModel: M, ScrollAtlasInk: {}, ScrollAtlasRelief: {}, ScrollAtlasTitles: {}, ScrollAtlasView: {
     terrainKey: () => ({ color: '', path: '' }),
     create: (_canvas, api) => (view = { api, camera: 'home', set(idx, scene) { this.idx = idx; this.scene = scene; }, fit(cells) { this.camera = cells ? cells.map((c) => c.label).join() : 'world'; },
       readCamera() { return { at: this.camera }; }, restoreCamera(c) { this.camera = c.at; }, cover: mute, zoom: mute, flyTier: mute, reveal: mute, light: mute, nudge: mute, repaint: mute, dispose: mute,

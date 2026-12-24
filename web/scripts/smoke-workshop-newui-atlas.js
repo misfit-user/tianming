@@ -178,7 +178,7 @@ const J = (v) => JSON.stringify(v);
     // 数据层用真的；画幅是一份只记话的假的，设色、题名这些只要「已载入」（不在这里画图）
     let hand = null, veil = 0;
     const mute = () => {}, framed = [];   // 每回收拢到一处：框着几块、当时让开了多宽
-    window.TM = { MapCircuits: {}, ScrollAtlasShape: {}, ScrollAtlasModel: M, ScrollAtlasInk: {}, ScrollAtlasRelief: {}, ScrollAtlasTitles: {},
+    window.TM = { MapCircuits: {}, ScrollAtlasShape: {}, ScrollAtlasSurvey: {}, ScrollAtlasModel: M, ScrollAtlasInk: {}, ScrollAtlasRelief: {}, ScrollAtlasTitles: {},
       ScrollAtlasView: { terrainKey: () => ({ color: '', path: '' }), create: (_canvas, api) => { hand = api; return { set: mute, cover: (px) => { veil = px; }, fit: (cells) => { if (cells) framed.push([cells.length, veil]); }, zoom: mute, flyTier: mute, reveal: mute, light: mute, nudge: mute, dispose: mute,
         realmPaint: (c) => c, circuitPaint: () => '', hasShape: () => true, selection: () => ({ step: 0 }), clearPoint: () => api.point(null) }; } } };
     window.TMMapRealmLayout = {};

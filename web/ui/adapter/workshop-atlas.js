@@ -7,11 +7,12 @@ const w = window;
 const WEB = new URL('../../', import.meta.url);
 const TM = () => w.TM || {};
 
-// 装载序：分级模块在前（数据层依赖），形在数据层前，设色、浮雕、题名在画幅前
+// 装载序：分级模块在前（数据层依赖），形、踏勘在数据层前，设色、浮雕、题名在画幅前
 const SCRIPTS = [
   ['tm-map-realm-layout.js', () => !!w.TMMapRealmLayout],
   ['tm-map-circuits.js', () => !!TM().MapCircuits],
   ['workshop-atlas/scroll-atlas-shape.js', () => !!TM().ScrollAtlasShape],
+  ['workshop-atlas/scroll-atlas-survey.js', () => !!TM().ScrollAtlasSurvey],
   ['workshop-atlas/scroll-atlas-model.js', () => !!TM().ScrollAtlasModel],
   ['workshop-atlas/scroll-atlas-ink.js', () => !!TM().ScrollAtlasInk],
   ['workshop-atlas/scroll-atlas-relief.js', () => !!TM().ScrollAtlasRelief],
@@ -31,8 +32,8 @@ function inject(file) {
   });
 }
 
-// 前四件是数据层（分级模块、形、数据层）：国师经它改图，用不着画幅、设色、题名
-const DATA = 4;
+// 前五件是数据层（分级模块、形、踏勘、数据层）：国师经它看图、改图，用不着画幅、设色、题名
+const DATA = 5;
 let dataReady = null;
 // 只装数据层 → 舆图引擎本体（国师桥拿去登记给国师的地图工具）
 export function ensureData() {

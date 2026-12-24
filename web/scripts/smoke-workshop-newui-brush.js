@@ -80,7 +80,7 @@ function strokes() {
   installFakeDom();
   let hand = null, view = null;
   const mute = () => {};
-  window.TM = { MapCircuits: {}, ScrollAtlasShape: {}, ScrollAtlasModel: M, ScrollAtlasInk: {}, ScrollAtlasRelief: {}, ScrollAtlasTitles: {}, ScrollAtlasView: {
+  window.TM = { MapCircuits: {}, ScrollAtlasShape: {}, ScrollAtlasSurvey: {}, ScrollAtlasModel: M, ScrollAtlasInk: {}, ScrollAtlasRelief: {}, ScrollAtlasTitles: {}, ScrollAtlasView: {
     terrainKey: (name) => ({ color: '色' + name, path: '' }),
     create: (_canvas, api) => { hand = api; return (view = { set(idx, scene) { this.idx = idx; this.scene = scene; }, repaint: mute, cover: mute, fit: mute, zoom: mute, flyTier: mute, reveal: mute, light: mute, nudge: mute, dispose: mute, realmPaint: (c) => c, circuitPaint: () => '', hasShape: () => true, selection: () => ({ step: 0 }), clearPoint: mute, readCamera: () => null, restoreCamera: mute }); }
   } };

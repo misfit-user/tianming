@@ -56,7 +56,8 @@ export async function isOfficialId(id) {
   try { return (await officialList()).some((e) => e.id === id); } catch (_err) { return false; }
 }
 
-export async function openOfficial(id) {
+// 运行中的模板原件：只许读。工坊开卷用 openOfficial，那是另抄的一份
+export async function officialMaster(id) {
   const loader = w.TMOfficialScenarioLoader;
   let sc = null;
   if (loader && typeof loader.ensure === 'function' && w.P) sc = await loader.ensure(id);
@@ -70,8 +71,9 @@ export async function openOfficial(id) {
     sc = reg() || (w.P && Array.isArray(w.P.scenarios) ? w.P.scenarios.find((s) => s && s.id === id) : null);
   }
   if (!sc) throw new Error('官方剧本没有载入：' + id);
-  return transcribe(sc);
+  return sc;
 }
+export const openOfficial = async (id) => transcribe(await officialMaster(id));
 
 // ---------- 游戏内的自撰卷（内核在时） ----------
 const SANDBOX_FLAG = '_scenarioEditorSandbox';
@@ -171,7 +173,7 @@ export async function saveProject({ id, name, source, scenario, gameId, idle = f
     const meta = {
       id, name: name || sc.name || '未命名剧本', era: sc.era || '', dynasty: sc.dynasty || '',
       source: source || (prev && prev.source) || null, gameId: gameId || (prev && prev.gameId) || '', createdAt: (prev && prev.createdAt) || now, updatedAt: now,
-      counts: { characters: count('characters'), factions: count('factions'), events: count('events') }, idle, rev
+      counts: { characters: count('characters'), factions: count('factions'), events: count('events'), places: ((sc.map || sc.mapData || {}).regions || []).length }, idle, rev
     };
     body.put({ id, toc: contents(node) });
     metas.put(meta);

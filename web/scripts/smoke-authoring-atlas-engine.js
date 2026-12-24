@@ -53,6 +53,29 @@ function scripted(seq, seen) {
   ok(ov.factions.some((f) => f.id === HOUJIN && f.name === '后金') && ov.circuits.some((c) => c.id === BEIZHILI && c.name === '北直隶') && ov.terrains.includes('丘陵'), '给出本卷登记的势力、省道、地形清单');
   const near = AA.dispatchTool(fresh(), 'mapOverview', { around: '顺天府' });
   ok(near.regions[0].id === SHUNTIAN && near.regions.some((r) => r.id === BAODING) && near.routes.some((r) => r.to === BAODING && r.type === 'land'), 'around 顺天府：它与四邻，连同通路');
+  const bao = near.regions.find((r) => r.id === BAODING), its = fresh(), node = near.around.division.split('.').reduce((o, k) => o[k], its), was = node.population;
+  ok(bao.side === '西' && bao.border > 5 && near.around.openSides.join() === '东南' && near.around.outline.length <= 24 && near.around.outline.every((p) => p[0] > 114 && p[0] < 119 && p[1] > 38 && p[1] < 42), '保定府在它的西面；它临海的一面是东南；轮廓是一圈经纬');
+  AA.dispatchTool(its, 'applyEdit', { path: near.around.division + '.population', value: 1234567, reason: '试' });
+  ok(node.name === '顺天府' && near.regions[0].people === was && AA.dispatchTool(its, 'mapOverview', { query: SHUNTIAN }).regions[0].people === 1234567, '给出它在区划里的路径；户口报的是区划里的数，改了就跟着变');
+  const look = fresh(), all = AA.dispatchTool(look, 'mapOverview', {});   // 只看不改的几问，用同一份
+  ok(all.shown === 307 && !all.regions && all.groups.reduce((n, g) => n + g.cells.length, 0) === 307 && all.groups.some((g) => g.circuitId === BEIZHILI && g.cells.some((c) => /^ming-01-p01 顺天府 116\.\d+,39\.\d+ \d+ 平原$/.test(c))), '不加筛选：全卷三百零七块按省道成组，一块一行');
+  const p1of2 = AA.dispatchTool(look, 'mapOverview', { limit: 200 }), p2of2 = AA.dispatchTool(look, 'mapOverview', { limit: 200, offset: p1of2.next });
+  ok(p1of2.next === 200 && p2of2.shown === 107 && !p2of2.next && p2of2.circuits.length > 40, '翻页：接着上次给的 next 往下看');
+  const boxed = AA.dispatchTool(look, 'mapOverview', { box: [114, 38, 119, 41] });
+  ok(boxed.count > 3 && boxed.count < 20 && boxed.regions.some((r) => r.id === SHUNTIAN) && boxed.regions.every((r) => r.at[0] >= 114 && r.at[0] <= 119 && r.at[1] >= 38 && r.at[1] <= 41), '按经纬的方框筛');
+  ok(/相近的有 .*北直隶\(cz-province-ming-01\)/.test(AA.dispatchTool(look, 'mapOverview', { circuit: '北直隶省' }).reason), '省道名写得不全对：报出相近的');
+  const none = AA.dispatchTool({ name: '空卷', factions: [] }, 'mapOverview', {});
+  ok(none.ok && none.engine && none.total === 0 && /还没有地块/.test(none.note), '空卷：说明还没有地块');
+
+  console.log('— 看别卷的图：宿主给了图库才行；只看，不进本卷 —');
+  const tang = { name: '另一卷', factions: [{ id: 'z', name: '某镇' }], map: { width: 100, height: 100, regions: [{ id: 'zz', name: '某州', owner: 'z', points: [[0, 0], [50, 0], [50, 50], [0, 50]] }] } };
+  const shelf = { list: () => Promise.resolve(['另一卷']), open: (q) => (q === '另一' ? Promise.resolve({ name: '另一卷', scenario: tang }) : Promise.reject(new Error('没有找到「' + q + '」这一卷'))) };
+  const d0 = fresh(), other = await AA.dispatchTool(d0, 'mapOverview', { map: '另一' }, null, { maps: shelf }), lost = await AA.dispatchTool(d0, 'mapOverview', { map: '丙' }, null, { maps: shelf });
+  ok(other.ok && other.scroll === '另一卷' && other.regions[0].name === '某州' && other.regions[0].at.join() === '25,25' && /只供参看/.test(other.note) && J(d0) === J(fresh()), '别卷的图：地块、位置都列得出，注明只供参看');
+  ok(!lost.ok && /没有找到「丙」/.test(lost.reason) && !AA.dispatchTool(d0, 'mapOverview', { map: '另一' }).ok, '没有的卷说明白；没有图库的页面看不了');
+  ok((await AA.dispatchTool(d0, 'mapOverview', {}, null, { maps: shelf })).otherMaps.join() === '另一卷' && !(await AA.dispatchTool(d0, 'mapOverview', { query: '府' }, null, { maps: shelf })).otherMaps, '看全图时顺带报出还能看哪几卷');
+  const seenMaps = await AA.runAuthoringLoop(fresh(), '看看别卷的图', { maps: shelf, caller: scripted([{ toolCalls: [{ id: 'm1', name: 'mapOverview', input: { map: '另一' } }] }]) });
+  ok(seenMaps.transcript.some((t) => t.name === 'mapOverview' && t.result.scroll === '另一卷'), '一轮里交进来的图库，国师用得上');
 
   console.log('— 改归属：与「舆图」章手改同一笔，区划账目一并同步 —');
   const d1 = fresh(), ctx1 = { atlasWrites: [] };

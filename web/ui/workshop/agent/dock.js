@@ -15,6 +15,7 @@
 import { h, replaceChildren as put } from '../../core/dom.js';
 import { tiao } from '../../kit/index.js';
 import * as agent from '../../adapter/workshop-agent.js';
+import { mapLibrary } from '../../adapter/workshop-maps.js';
 import { posOf, relocate } from '../model/align.js';
 import { snapshot } from '../model/settle.js';
 import { doubtsOf } from '../model/folio.js';
@@ -188,6 +189,7 @@ export async function createDock(shellApi) {
     pane: { show: (nodes) => openPop('call', null, nodes), hide: () => { if (popKind === 'call') closePop(); }, shown: () => popKind === 'call' } });
   const easel = createEasel({ st, fill: (text) => fill(text), notice: (...a) => api.notice(...a), moved: (force) => { toEnd(force); talks.soon(); },
     shelve: (said) => { if (st.folio && !spotsOf(st.work, st.rejected) && !st.fx.length) discard(st.folio.t, said); } });
+  const maps = mapLibrary(() => (api.session && api.session.book) || '');
   const named = createNamed({ book: docBook, go: (segs) => go(segs), gone: (name) => setStatus(waiting() && wetBook().find(name).some((f) => f.text === name) ? '「' + name + '」还在折子上，落了笔才翻得到' : '稿子里没有「' + name + '」了', 'warn') });
   const pen = (text) => { if (input.value !== text) input.value = text; calling.paint(); paintGo(); talks.soon('desk'); };   // 笺上换成这几个字
   const box = h('div.ag-box', pop, jobs.el, focusChip, attRow, h('div.ag-pad', calling.layer, input), bar);
@@ -896,6 +898,7 @@ export async function createDock(shellApi) {
     }
     if (agent.webReady()) opts.webAsk = (req) => (live() ? askWeb(t, req) : Promise.resolve(false));
     opts.pictures = easel.port(t, { draft, auto: st.mode === 'auto' });
+    opts.maps = maps;
     if (o.kind === 'resume' && st.recovery && agent.canResume(st.recovery.state, draft)) opts.resumeState = st.recovery.state;
     // 一步做完，对话与草稿正对得齐：抄下这时候的样子。断在半路的（关了席、关了程序），从这里接着
     const from = opts.resumeState ? st.atlasAt : st.atlasLog.length;

@@ -5,6 +5,7 @@ import { pathLabel, entityNoun, topTitle, labelAt, contextOf } from '../model/ca
 import { valueName } from '../model/naming.js';
 import { parse, resolve } from '../model/path.js';
 import { isPicture, pictureWords } from '../model/pictures.js';
+import { splitName } from '../views/cover.js';
 
 export const TOOL_CN = {
   getField: '查看', getFields: '查看', searchEntities: '搜索', globalSearch: '全文检索', findReferences: '查引用', listCollection: '浏览',
@@ -117,7 +118,7 @@ export function stepLabel(step, sc) {
     case 'viewImage': return '看图：' + (i.pictures || []).map((x) => picAt(sc, x)).join('、') + none(r);
     case 'statsAggregate': return '统计' + nounOf(i.collection);
     case 'editAtlas': return '改舆图' + mapSteps(r, i);
-    case 'mapOverview': return '看舆图' + (r.filter ? '：' + shortVal(r.filter, 30) : '') + total(r.count, '处');
+    case 'mapOverview': return '看' + (r.scroll || i.map ? '《' + splitName(r.scroll || i.map)[0] + '》的' : '') + '舆图' + (r.filter ? '：' + shortVal(r.filter, 30) : '') + total(r.count, '处') + none(r);
     case 'mapAssignOwner': return r.changes ? '改归属' + mapSteps(r, i) : '把「' + (i.region || i.regionId || '') + '」划归「' + (i.owner || i.faction || '') + '」';
     case 'renameRegion': return r.changes ? '改地名' + mapSteps(r, i) : '地名「' + (i.region || i.regionId || '') + '」改作「' + (i.name || i.newName || '') + '」';
     case 'webFetch': return '读网页 ' + site(i.url) + (r.title ? '「' + shortVal(r.title, 24) + '」' : '') + (r.ok === false && r.reason ? '：' + shortVal(r.reason, 40) : '');

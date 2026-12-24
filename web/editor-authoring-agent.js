@@ -1320,7 +1320,7 @@
           '1. 先 mapOverview 看清现有地块/归属/势力全局，再动手；大批调整先 todoWrite 列清单逐块核对。',
           '2. 改归属用 mapAssignOwner(地块名+势力名)——自动上色并同步 map/mapData 双镜像，别绕道 applyEdit 拼路径。',
           '3. 地块/省改名用 renameRegion（同步双镜像）；若剧本其他文字还引用旧名，再补 renameEntity(旧名,新名) 联动。',
-          '3b. 工具里有 editAtlas（舆图引擎在场）时：先 mapOverview 取编号，再把归属、改名、地形、省道改名、州县改隶、驿道成批交给 editAtlas（一批全过才写）；它会同步区划账目、势力辖地名单与驻地名，不必再补 renameEntity。',
+          '3b. 工具里有 editAtlas（舆图引擎在场）时：先 mapOverview 取编号，再把归属、改名、地形、省道改名、州县改隶、驿道成批交给 editAtlas（一批全过才写）；它会同步区划账目、势力辖地名单与驻地名，不必再补 renameEntity。动哪一块拿不准，先 mapOverview 的 around 看它的位置、四邻和临海的一面。',
           '4. 行政区划(adminHierarchy)与地图是两层：区划改了归属/名称，要检查地图侧是否呼应，反之亦然。',
           '5. 收尾 validateDraft + 抽查 2-3 个改过的地块归属确认落地。'
         ].join('\n')
@@ -1408,14 +1408,16 @@
   var AGENT_TOOLS = [
     {
       name: 'mapOverview',
-      description: '查看当前剧本地图：返回各地块的 名称/当前归属势力/行政绑定 + 可用势力列表。改地图归属、回答"某地归谁"前先用它看清有哪些地块、现在归谁、有哪些势力。舆图引擎在场时（工具里有 editAtlas）改按编号列：地块 id/名称/归属势力 id/所属省道 id/地形，另给本卷登记的势力、省道、地形清单；可按 query（名称或编号片段）、owner（势力）、circuit（省道）筛，或 around 某地块看它与四邻的通路。',
+      description: '查看当前剧本地图：返回各地块的 名称/当前归属势力/行政绑定 + 可用势力列表。改地图归属、回答"某地归谁"前先用它看清有哪些地块、现在归谁、有哪些势力。舆图引擎在场时（工具里有 editAtlas）看得更细：每块地的编号、归属、所属省道、位置（官方图是经度、纬度）、大小、地形；二十四块以内连户口也给，再多就按省道成组、一块一行短句，不带筛选即列全图。可按 query、owner、circuit、box 筛；around 看一块地：四邻各在哪一面、共界占几成、哪一面临海或临图边、通路、轮廓、在区划里的路径（division，户口赋税照它去读）。返回里有 otherMaps 时，用 map 可以看那些卷的图（只看不改）。',
       parameters: { type: 'object', properties: {
-        limit: { type: 'number', description: '最多返回多少地块（默认80）' },
+        limit: { type: 'number', description: '最多返回多少地块（默认80；舆图引擎在场时默认320）' },
         offset: { type: 'number', description: '舆图引擎在场时：从第几块起（翻页，接着上次给的 next）' },
         query: { type: 'string', description: '舆图引擎在场时：只列名称或编号含这段字的地块' },
         owner: { type: 'string', description: '舆图引擎在场时：只列归这一势力（id 或名称）的地块' },
         circuit: { type: 'string', description: '舆图引擎在场时：只列这一省道（id 或名称）的地块' },
-        around: { type: 'string', description: '舆图引擎在场时：只看这一地块（id 或名称）与它的四邻，并给出它的通路' }
+        box: { type: 'array', items: { type: 'number' }, minItems: 4, maxItems: 4, description: '舆图引擎在场时：只列落在这一方框里的地块，[西, 南, 东, 北] 经纬度（没有经纬的图写 [左, 上, 右, 下] 百分比）' },
+        around: { type: 'string', description: '舆图引擎在场时：只看这一地块（id 或名称）与它的四邻' },
+        map: { type: 'string', description: '看别卷的图：卷名或其中几个字，取自 otherMaps；不写就是本卷' }
       } }
     },
     {
@@ -2330,7 +2332,9 @@
     if (ids.indexOf(k) >= 0) return k;
     if (named.length === 1) return named[0];
     if (named.length > 1) throw Error('名为「' + k + '」的省道不止一个（' + named.join('、') + '），请写编号');
-    throw Error('没找到省道「' + k + '」（用 mapOverview 查省道编号）');
+    var near = [];
+    idx.slices.forEach(function (sl) { var say = sl.label + '(' + sl.id + ')'; if (near.length < 8 && near.indexOf(say) < 0 && (sl.label.indexOf(k.slice(0, 2)) >= 0 || k.indexOf(sl.label) >= 0)) near.push(say); });
+    throw Error('没找到省道「' + k + '」' + (near.length ? '；相近的有 ' + near.join('、') : '（用 mapOverview 查省道编号）'));
   }
   // 地形：本卷地形表里的写法，或它的中文名
   function _atlasTerrain(M, idx, q) {
@@ -2419,45 +2423,90 @@
     var hit = paths.filter(_atlasOwned)[0];
     return hit ? { ok: false, errorCode: 'atlas-owned-field', reason: '「' + hit + '」归舆图引擎管，没写：归属、地名、地形用 editAtlas 的 cell，省道改名用 circuit，州县改隶用 jurisdiction，地块增并删用 split、merge、remove（官方底图的地块不增删）。它会把区划账目、势力辖地名单、驻地名一并改好；地块的别的字段照旧用本工具' } : null;
   }
-  // 引擎版地图总览：一律按编号列，给出改图要用的势力、省道、地形清单
+  // 引擎版地图总览：一律按编号列，给出改图要用的势力、省道、地形清单，连同每块地的位置、大小。
+  // 二十四块以内逐块细说；多了按省道成组，一块一行短句——一卷几百块地，一两次就看得全
+  var _ATLAS_FEW = 24;
   function _atlasOverview(M, draft, input) {
-    var idx = M.index(draft), rows = idx.cells, scope = [], out = { ok: true, engine: true };
-    var around = _atlasText(input.around), aid = '';
+    var idx = M.index(draft), V = M.survey, rows = idx.cells, scope = [], out = { ok: true, engine: true };
+    var f = V.frame(idx.map), sizes = V.sizes(idx), J = M.jurisdictions(draft, idx), at = function (c) { var p = V.seat(c.r); return p ? f.place(p) : null; };
+    var people = function (c) {
+      var slot = J.cells.get(c.id), n = slot && slot.node, v = n && (typeof n.population === 'object' && n.population ? n.population.mouths || n.population.total : n.population || (n.populationDetail && n.populationDetail.mouths));
+      return Number(v) || Number(c.r.population) || 0;
+    };
+    var around = _atlasText(input.around), me = null, near = null;
     if (around) {
-      aid = _atlasCell(idx, around);
-      var me = idx.byId.get(aid)[0], ns = (Array.isArray(me.r.neighbors) ? me.r.neighbors : []).map(String);
-      rows = [me].concat(rows.filter(function (c) { return c !== me && ns.indexOf(c.id) >= 0; }));
+      me = idx.byId.get(_atlasCell(idx, around))[0]; near = V.around(idx, me);
+      rows = [me].concat(near.rows.map(function (n) { return n.cell; }));
       scope.push(me.label + '及四邻');
     }
     var q = _atlasText(input.query);
     if (q) { rows = rows.filter(function (c) { return c.label.indexOf(q) >= 0 || c.id.indexOf(q) >= 0; }); scope.push('名含「' + q + '」'); }
     if (_atlasText(input.owner)) { var fq = _atlasFaction(idx, input.owner); rows = rows.filter(function (c) { return c.owner === fq; }); scope.push('归 ' + fq); }
     if (_atlasText(input.circuit)) { var cq = _atlasCircuit(idx, input.circuit); rows = rows.filter(function (c) { return String(c.slice.id) === cq; }); scope.push('属 ' + cq); }
-    var off = Math.max(0, Math.floor(Number(input.offset) || 0)), lim = Math.min(200, Math.max(1, Math.floor(Number(input.limit) || 80)));
+    var box = Array.isArray(input.box) ? input.box.map(Number) : [];
+    if (box.length === 4 && box.every(isFinite)) {
+      rows = rows.filter(function (c) { var p = at(c); return p && (p[0] - box[0]) * (p[0] - box[2]) <= 0 && (p[1] - box[1]) * (p[1] - box[3]) <= 0; });
+      scope.push('在方框 ' + box.join('、') + ' 里');
+    }
+    var many = rows.length > _ATLAS_FEW;
+    var off = Math.max(0, Math.floor(Number(input.offset) || 0)), lim = Math.min(400, Math.max(1, Math.floor(Number(input.limit) || 320)));
     var page = rows.slice(off, off + lim);
+    out.map = { name: idx.map.name || '', at: f.geo ? '经度, 纬度' : '自左、自上各百分之几', box: f.box, size: f.geo ? '平方千米' : '中等一块地的几倍' };
     out.count = rows.length; out.total = idx.cells.length; out.offset = off; out.shown = page.length;
     if (scope.length) out.filter = scope.join('，');
     if (off + page.length < rows.length) out.next = off + page.length;
-    out.regions = page.map(function (c) {
-      var r = { id: c.id, name: c.label, owner: c.owner, ownerName: c.realm.label, circuitId: c.slice.id == null ? '' : String(c.slice.id), circuit: c.slice.label, terrain: c.r.terrain || '' };
+    if (many) {
+      var groups = new Map();
+      page.forEach(function (c) {
+        if (!groups.has(c.slice)) groups.set(c.slice, { circuitId: c.slice.id == null ? '' : String(c.slice.id), circuit: c.slice.label, owner: c.owner, ownerName: c.realm.label, cells: [] });
+        groups.get(c.slice).cells.push((c.id === c.label ? '' : c.id + ' ') + c.label + ' ' + (at(c) || ['?', '?']).join(',') + ' ' + sizes.get(c) + ' ' + M.terrainLabel(c.r.terrain || '') + (c.why ? '（' + c.why + '）' : ''));
+      });
+      out.cols = '编号（与地名相同的不另写） 地名 位置 大小 地形';
+      out.groups = Array.from(groups.values());
+    } else out.regions = page.map(function (c) {
+      var r = { id: c.id, name: c.label, owner: c.owner, ownerName: c.realm.label, circuitId: c.slice.id == null ? '' : String(c.slice.id), circuit: c.slice.label, terrain: c.r.terrain || '', at: at(c), size: sizes.get(c), people: people(c) };
       if (c.why) r.locked = c.why;
+      var n = near && near.rows.filter(function (x) { return x.cell === c; })[0];
+      if (n) { r.side = n.wind; r.border = Math.round(n.share * 100); }   // 在它的哪一面、共界占它一圈的百分之几
       return r;
     });
     if (!idx.cells.length) out.note = '本卷还没有地块：先请作者在「舆图」章绘地或导入地图';
-    if (aid) out.routes = M.routes(idx, aid).map(function (r) { return r.why ? { to: r.to, toName: r.target, problem: r.why } : { to: r.to, toName: r.target, type: r.type, postRoad: !!r.hasPostRoad, name: r.name || '' }; });
+    if (me) {
+      var slot = J.cells.get(me.id), polys = M.shape.polygons(me.r);
+      out.around = { id: me.id, open: Math.round(near.open.share * 100), openSides: near.open.winds, parts: polys.length, outline: V.outline(polys, 24).map(f.place) };
+      if (slot) out.around.division = slot.pathKey;
+      out.routes = M.routes(idx, me.id).map(function (r) { return r.why ? { to: r.to, toName: r.target, problem: r.why } : { to: r.to, toName: r.target, type: r.type, postRoad: !!r.hasPostRoad, name: r.name || '' }; });
+    }
+    if (me) return out;   // 单看一块：势力、省道、地形的清单看全图时已经给过
     var facs = [];
     idx.factions.forEach(function (f, id) { var realm = idx.realms.get(id); facs.push({ id: id, name: f.name, cells: realm ? realm.cells.length : 0 }); });
     out.factions = facs.slice(0, 80);
-    var circ = [], seen = {};
-    idx.slices.forEach(function (sl) {
-      var sid = sl.id == null ? '' : String(sl.id);
-      if (!seen[sid]) { seen[sid] = { id: sid, name: sl.label, owners: [], cells: 0 }; circ.push(seen[sid]); }
-      if (seen[sid].owners.indexOf(sl.owner) < 0) seen[sid].owners.push(sl.owner);
-      seen[sid].cells += sl.cells.length;
-    });
-    out.circuits = circ.slice(0, 150);
+    if (!many || out.next || off) {   // 整卷列全了的，省道已在各组里写着
+      var circ = [], seen = {};
+      idx.slices.forEach(function (sl) {
+        var sid = sl.id == null ? '' : String(sl.id);
+        if (!seen[sid]) { seen[sid] = { id: sid, name: sl.label, owners: [], cells: 0 }; circ.push(seen[sid]); }
+        if (seen[sid].owners.indexOf(sl.owner) < 0) seen[sid].owners.push(sl.owner);
+        seen[sid].cells += sl.cells.length;
+      });
+      out.circuits = circ.slice(0, 150);
+    }
     out.terrains = M.terrainOptions(idx).map(function (t) { var l = M.terrainLabel(t); return l === t ? t : t + '(' + l + ')'; });
     return out;
+  }
+  // 图库（宿主给了 opts.maps 才有）：别卷的舆图，只看不改。
+  //   list() → Promise<[卷名]>   open(卷名或其中几个字) → Promise<{ name, scenario }>；找不到就抛，话里说明有哪些
+  function _atlasElsewhere(M, input, port) {
+    if (!M || !port) return { ok: false, errorCode: 'maps-unavailable', reason: '这里看不了别卷的图。' };
+    return Promise.resolve(port.open(_atlasText(input.map))).then(function (got) {
+      var out = _atlasOverview(M, got.scenario, input);
+      out.scroll = got.name; out.note = '这是别卷《' + got.name + '》的图，只供参看；编号、势力都是那一卷的。';
+      return out;
+    }).catch(function (e) { return { ok: false, errorCode: 'maps-unavailable', reason: _atlasMsg(e) }; });
+  }
+  function _atlasShelf(out, input, port) {
+    if (!port || !out.ok || out.filter) return out;
+    return Promise.resolve(port.list()).then(function (names) { if (names.length) out.otherMaps = names; return out; }, function () { return out; });
   }
 
   // 截断过大值给 LLM 看(原始小值原样返回·大对象/数组转成截断预览+规模提示·控上下文)
@@ -2637,7 +2686,7 @@
     var q = String(request || '').toLowerCase(), packs = ['core'];
     function add(p) { if (packs.indexOf(p) < 0) packs.push(p); }
     if ((opts.worldKind || '') === 'historical' || /史实|史料|考据|年代|年号|生卒|官职|历史|正史/.test(q)) add('history');
-    if (/地图|舆图|地块|疆域|归属|版图|行政绑定|省份|州县|省道|地形|驿道|通路/.test(q)) add('map');
+    if (/地图|舆图|图上|地块|疆域|归属|版图|领土|地盘|地界|边界|接壤|相邻|四邻|沿海|经纬|行政绑定|省份|州县|省道|地形|驿道|通路/.test(q)) add('map');
     if (/图片|图像|立绘|头像|肖像|生图|插画|portrait/.test(q)) add('media');
     if (/批量|全部|统一|聚合|平均|统计|平衡数值|成批/.test(q)) add('bulk');
     if (/快测|沙盒|实跑|运行报告|回合测试/.test(q)) add('sandbox');
@@ -3286,8 +3335,9 @@
       case 'applyAttachmentField': return _applyAttachmentFieldTool(draft, input.name, input.attachmentPath, input.draftPath, input.reason, runCtx);
       case 'genReference': return _genReferenceTool(input.part, (draft && draft.worldKind === 'fictional') ? 'fictional' : 'historical');
       case 'mapOverview': {
-        var _AO = _atlasFor(draft);
-        if (_AO) { try { return _atlasOverview(_AO, draft, input); } catch (eAo) { return { ok: false, errorCode: 'atlas-unavailable', reason: '舆图读不了：' + _atlasMsg(eAo) }; } }
+        var _AO = _atlasEngine(), _port = runCtx && runCtx.maps;
+        if (_atlasText(input.map)) return _atlasElsewhere(_AO, input, _port);
+        if (_AO) { try { return _atlasShelf(_atlasOverview(_AO, draft, input), input, _port); } catch (eAo) { return { ok: false, errorCode: 'atlas-unavailable', reason: '舆图读不了：' + _atlasMsg(eAo) }; } }
         var _m = (draft && draft.map) || (draft && draft.mapData) || {};
         var _rg = Array.isArray(_m.regions) ? _m.regions : [];
         if (!_rg.length) return { ok: true, regions: [], note: '当前剧本没有 map.regions（可先去地图编辑器或新建地图）' };
@@ -4247,6 +4297,7 @@
     };   // 刀E · 真 AbortSignal 中断在途 fetch；外部副作用只暂存到 sideEffects
     control.webAsk = _webReady(opts) ? opts.webAsk : null;   // 读网页：每个网站先问玩家（宿主实现）
     control.pictures = opts.pictures || null;
+    control.maps = opts.maps || null;
     if(_WORKBENCH)control.workbench=_WORKBENCH.capture({readOnly:readOnlyRun,permissions:perms,signal:control.signal});
     if(control.workbench&&opts.workbenchTask)control.workbench.task=opts.workbenchTask;
     if(opts.workbenchTask&&(!control.workbench||(opts.workbenchTask.projectId&&opts.workbenchTask.projectId!==control.workbench.projectId)))return Promise.reject(new Error('预算任务不属于当前已保存案卷，未发送 API 请求'));

@@ -218,3 +218,18 @@
 .lz-tome em { margin-left: .375rem; font-style: normal; font-family: var(--f-kai); }
 .lz-tome.good em { color: #3f6b3a; }
 .lz-tome.bad em { color: #a3301f; }
+
+.lz-ribbon li.has-referee { flex: 0 0 16rem; }
+.lz-referee { display: flex; flex-direction: column; gap: .25rem; margin-top: .25rem; padding: .375rem .5rem; background: var(--paper-hi); box-shadow: inset .1875rem 0 0 var(--shiqing), inset 0 0 0 1px var(--paper-edge); }
+.lz-ref-head { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .375rem; }
+.lz-ref-seal { padding: 0 .3125rem; font: normal 400 var(--fs-1)/1.6 var(--f-title); letter-spacing: .14em; color: var(--ivory); background: var(--shiqing); }
+.lz-ref-badge { font-size: var(--fs-1); color: var(--ink); }
+.lz-ref-pills { display: inline-flex; flex-wrap: wrap; gap: .25rem; }
+.lz-ref-pill { font-style: normal; font-size: var(--fs-1); padding: 0 .3125rem; color: var(--zhe); box-shadow: inset 0 0 0 1px var(--paper-edge); }
+.lz-ref-pill.warn { color: var(--verm); box-shadow: inset 0 0 0 1px var(--verm); }
+.lz-ref-warn { margin: 0; padding: .1875rem .375rem; font-size: var(--fs-1); line-height: 1.6; color: var(--verm-lo); border: 1px dashed var(--verm); }
+.lz-ref-def { padding-top: .1875rem; border-top: 1px dashed var(--paper-edge); }
+.lz-ref-def h6 { margin: 0 0 .125rem; font: 400 var(--fs-1) var(--f-title); letter-spacing: .16em; color: var(--zhe); }
+.lz-ref-def ul { margin: 0; padding-left: 1rem; font-size: var(--fs-1); line-height: 1.65; color: var(--ink-soft); }
+.lz-ref-def strong { font-weight: 400; color: var(--ink); }
+.lz-ref-def span { color: var(--ink-faint); }

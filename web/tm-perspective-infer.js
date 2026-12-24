@@ -1371,6 +1371,16 @@
       courtReplies: repliesForActor,
       filteredCount: filteredOut.length
     };
+    var _copiedCloseout = null;
+    if (opts && opts.refereeCloseout && typeof opts.refereeCloseout === 'object') {
+      var _sanRc = (TM.Referee && TM.Referee.Harness && typeof TM.Referee.Harness.sanitizePublicCloseout === 'function')
+        ? TM.Referee.Harness.sanitizePublicCloseout(opts.refereeCloseout)
+        : opts.refereeCloseout;
+      if (_sanRc) {
+        try { _copiedCloseout = JSON.parse(JSON.stringify(_sanRc)); } catch (_rcErr) { _copiedCloseout = Object.assign({}, _sanRc); }
+        record.refereeCloseout = _copiedCloseout;
+      }
+    }
 
     if (!G._personalAnnals || typeof G._personalAnnals !== 'object') G._personalAnnals = {}; // arch-ok TM.PerspectiveInfer initializes per-character personal annals store
     if (!Array.isArray(G._personalAnnals[charId])) G._personalAnnals[charId] = []; // arch-ok TM.PerspectiveInfer initializes actor personal annals list
@@ -1379,6 +1389,7 @@
     for (var bi = 0; bi < bucket.length; bi++) {
       if (bucket[bi] && bucket[bi].id === annalKey) {
         if (opts.fallbackOnly) {
+          if (_copiedCloseout && !bucket[bi].refereeCloseout) bucket[bi].refereeCloseout = _copiedCloseout;
           return {
             applied: false,
             mode: seat.tier,

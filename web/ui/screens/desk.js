@@ -195,7 +195,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   const selfBadges = h('div.hm-badges');
   const ring = h('nav.hm-ring');
   const selfBox = h('section.hm-me',
-    h('button.hm-xiang', { type: 'button', title: '本人', onclick: () => (renwu.current === per.name ? renwu.hide() : renwu.show(per.name)), dataset: { person: '' } }, selfFace, selfSeal),
+    h('button.hm-xiang', { type: 'button', title: '本人', onclick: () => (renwu.isShowing({ id: per.id, name: per.name }) ? renwu.hide() : renwu.show(per.name, { id: per.id })), dataset: { person: '' } }, selfFace, selfSeal),
     h('div.hm-side', h('div.hm-plate', h('div.hm-namerow', selfName, selfBadges), selfTitle, selfUp, selfEnergy), ring));
   const alerts = h('nav.hm-alerts');
   const corner = h('div.hm-corner', { role: 'group', 'aria-label': '时钟与工具' });
@@ -1431,10 +1431,10 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     if (key === 'people') return xunren.show(renwu.current);
     if (key === 'charge') return openCharge();
     // 家：本人人物窗的家人页（照 CK3 角色窗口的家人页：尊长、配偶、子女、同辈），舆图露着；五代家谱在详传，族谱另在朝野册「家族」
-    if (key === 'family') return renwu.show(per.name, { tab: 'kin' });
+    if (key === 'family') return renwu.show(per.name, { tab: 'kin', id: per.id });
     if (key === 'gazette') return gazette();
-    // 史：元首翻史馆（实录、起居注……）；通用一套是本人年谱——人物窗的履历页（履历与近事），国史非其所能翻
-    if (key === 'annals') return per.tier === 'sovereign' ? archivePage.show() : renwu.show(per.name, { tab: 'career' });
+    // 史：元首翻史馆（实录、起居注……）；通用一套是本人年谱——人物窗的履历页（履历与近事），国史非其所能翻；传稳定 id 防同名 NPC 抢占本人
+    if (key === 'annals') return per.tier === 'sovereign' ? archivePage.show() : renwu.show(per.name, { tab: 'career', id: per.id });
     if (key === 'offices') return officesPage.show();
     if (key === 'fiscal') return fiscalPage.show();
     if (key === 'army') return armyPage.show();
@@ -1671,7 +1671,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   const xunren = createXunren({ root, game, current: () => renwu.current, onPick: (name) => renwu.show(name), onBio: (name) => bioPage.show(name), seesHearts: () => per.tier === 'sovereign',
     colorOf: (name) => map.realmColorOf(facIdOf(name)) || '' });
   const renwu = createRenwu({ root, game,
-    viewer: () => ({ name: per.name, player: !per.previewing, sovereign: per.tier === 'sovereign', lord: (prof.bio && prof.bio.lord) || '主上' }),
+    viewer: () => ({ id: per.id, name: per.name, player: !per.previewing, sovereign: per.tier === 'sovereign', lord: (prof.bio && prof.bio.lord) || '主上' }),
     can: (name) => personCan(name),
     onAudience: (name) => audiencePage.summon(name), onLetter: (name) => openLetters(name), onOffice: (name) => bioPage.show(name, 'office'),
     onBio: (name) => bioPage.show(name), onFind: (name) => xunren.show(name), locate: (text) => locatePlace(text), compare: xunren.compare,
@@ -1688,7 +1688,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   // 列传：召对、传书、官制、追赠（开撰写）、寻人
   const bioPage = createBio({ root, game, profile: () => prof, onAudience: (name) => { if (!readOnly()) audiencePage.summon(name); }, onLetter: (name) => openLetters(name),
     onOffices: () => officesPage.show(), onEdict: () => { if (!readOnly() && per.tier === 'sovereign') openEdict(); }, onAtlas: (name) => xunren.show(name),
-    viewer: () => per.name });
+    viewer: () => ({ id: per.id, name: per.name }) });
   const edictPage = createEdict({ root, study, game, profile: () => sceneProfile(), onClose: returnDeskScene, onPromulgate: () => confirmAdvance() });
   function openEdict(at) {
     leaveDeskScene();

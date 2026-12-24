@@ -173,7 +173,12 @@
         title: title,
         summary: str(input.summary) || title,
         visibility: str(input.visibility) || 'hidden',
-        source: { matterId: how.matter.id, volume: 'referee-timeline', quote: str(input.reason).slice(0, 120) }
+        source: {
+          matterId: how.matter.id,
+          matterOrigin: str(how.matter.originId),
+          volume: 'referee-timeline',
+          quote: str(input.reason).slice(0, 120)
+        }
       };
       if (id) dir.id = id;
       if (typeof input.autoPause === 'boolean') dir.autoPause = input.autoPause;

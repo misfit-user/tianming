@@ -97,7 +97,11 @@
   }
 
   function runMessage(input, kit, how) {
-    var s = Object.assign({}, how.look.spec, { matter: how.matter.id });
+    var s = Object.assign({}, how.look.spec, {
+      matter: how.matter.id,
+      matterOrigin: str(how.matter.originId),
+      receipt: str(how.ctx && how.ctx.receiptId)
+    });
     var r = kit.publishMessage(s);
     if (!r.ok) return { ok: false, reason: r.reason };
     if (r.duplicate) {
@@ -106,12 +110,15 @@
     var channelText = r.delivered.map(function(c) {
       return c === 'evtLog' ? '公开事件簿' : c === 'gossip' ? '风闻扩散队列' : c === 'news' ? '消息账' : c;
     }).join('、');
+    var entry = { layer: s.layer, origin: s.origin, subject: s.subject, size: s.size, seeds: s.seeds, delivered: r.delivered, text: s.text };
+    if (r.evtRef) entry.evtRef = r.evtRef;
     return {
       ok: true,
       changed: true,
       text: '已发出' + LAYER_LABEL[s.layer] + (s.origin ? '（源起' + s.origin + '）' : '') + '：「' + s.text + '」；已入' + channelText +
+        (r.evtRef ? '（凭据：' + r.evtRef + '）' : '') +
         (s.seeds.length ? '（发端：' + s.seeds.join('、') + '）' : '') + '。',
-      entry: { layer: s.layer, origin: s.origin, subject: s.subject, size: s.size, seeds: s.seeds, delivered: r.delivered, text: s.text }
+      entry: entry
     };
   }
 

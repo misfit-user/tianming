@@ -14,7 +14,9 @@
   var MAX_CAP = 500;
   var NAME_MAX = 24;
   var DESC_MAX = 120;
+  var PUBLIC_DESC_MAX = 120;
   var REASON_MAX = 160;
+  var PUBLIC_BASIS_KINDS = ['order', 'timeline', 'evtLog', 'receipt'];
 
   // 核心账本与聚合势态保留字：禁止借「登记新量」另造平行假账
   var RESERVED = Object.create(null);
@@ -60,6 +62,35 @@
     return !c || !!RESERVED[c];
   }
 
+  function normalizePublicBasis(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    var kind = str(raw.kind);
+    var ref = str(raw.ref);
+    var label = str(raw.label);
+    var matterId = str(raw.matterId);
+    var originId = str(raw.originId);
+    if (PUBLIC_BASIS_KINDS.indexOf(kind) < 0) return null;
+    if (!ref || ref.length > 120 || /[\r\n\u0000-\u001f]/.test(ref)) return null;
+    if (!label || label.length > 80 || /[\r\n<>〔〕\u0000-\u001f]/.test(label)) return null;
+    if (matterId.length > 60 || /[\r\n\u0000-\u001f]/.test(matterId)) return null;
+    if (originId.length > 80 || /[\r\n\u0000-\u001f]/.test(originId)) return null;
+    var out = { kind: kind, ref: ref, label: label };
+    if (matterId) out.matterId = matterId;
+    if (originId) out.originId = originId;
+    return out;
+  }
+
+  // 玩家侧严格公开判定（默认收紧）：仅显式 visibility==='public'、来源非隐案、具备结构化公开凭据且含独立玩家可知描述者可展示。
+  function isPublicVisible(entry) {
+    if (!entry || typeof entry !== 'object') return false;
+    if (entry.originKind !== 'referee-register') return false;
+    if (entry.hidden || entry.private || entry.secret) return false;
+    if (entry.visibility !== 'public') return false;
+    if (entry.sourceVisibility === 'hidden') return false;
+    if (!normalizePublicBasis(entry.publicBasis)) return false;
+    return !!str(entry.publicDescription);
+  }
+
   function list(game) {
     var vars = game && game.vars;
     if (!vars || typeof vars !== 'object') return [];
@@ -78,7 +109,37 @@
         owner: str(v.owner) || '全局',
         createdTurn: v.createdTurn,
         updatedTurn: v.updatedTurn,
-        reason: str(v.reason)
+        reason: str(v.reason),
+        visibility: v.visibility === 'public' ? 'public' : 'hidden',
+        sourceVisibility: v.sourceVisibility === 'public' ? 'public' : 'hidden',
+        sourceMatterId: str(v.sourceMatterId),
+        publicBasis: normalizePublicBasis(v.publicBasis),
+        publicDescription: str(v.publicDescription)
+      });
+    });
+    return out;
+  }
+
+  function listPublic(game) {
+    var vars = game && game.vars;
+    if (!vars || typeof vars !== 'object') return [];
+    var out = [];
+    Object.keys(vars).forEach(function(k) {
+      var v = vars[k];
+      if (!isMeasureKey(k) || !isPublicVisible(v)) return;
+      var basis = normalizePublicBasis(v.publicBasis);
+      out.push({
+        key: k,
+        bare: k.slice(PREFIX.length),
+        value: v.value,
+        min: v.min,
+        max: v.max,
+        unit: str(v.unit),
+        owner: str(v.owner) || '全局',
+        createdTurn: v.createdTurn,
+        updatedTurn: v.updatedTurn,
+        publicDescription: str(v.publicDescription),
+        publicBasis: basis
       });
     });
     return out;
@@ -133,10 +194,11 @@
     var hit = get(game, rawName);
     if (!hit) return null;
     var e = hit.entry;
+    var vis = isPublicVisible(e) ? '公开' : '内部隐匿';
     var text = hit.key + ' = ' + e.value + str(e.unit) +
-      '（范围 ' + e.min + '～' + e.max + '，归属 ' + (str(e.owner) || '全局') +
+      '（范围 ' + e.min + '～' + e.max + '，归属 ' + (str(e.owner) || '全局') + '，可见性 ' + vis +
       (str(e.description) ? '；' + str(e.description) : '') + '）';
-    var signature = JSON.stringify([hit.key, e.value, e.min, e.max, e.unit, e.owner, e.description]);
+    var signature = JSON.stringify([hit.key, e.value, e.min, e.max, e.unit, e.owner, e.description, vis, str(e.publicDescription)]);
     return { key: 'measure:' + hit.key, full: hit.key, bare: hit.bare, entry: clone(e), text: text, signature: signature };
   }
 
@@ -187,6 +249,17 @@
     }
     var owner = str(input.owner) || '全局';
     if (owner.length > 40) return { ok: false, reason: '归属说明过长（40 字以内）' };
+    var rawVis = str(input.visibility);
+    if (rawVis && rawVis !== 'hidden' && rawVis !== 'public') {
+      return { ok: false, reason: 'visibility 只能选 hidden 或 public' };
+    }
+    var rawPubDesc = str(input.publicDescription);
+    if (rawPubDesc.length > PUBLIC_DESC_MAX) {
+      return { ok: false, reason: '玩家可知描述（publicDescription）不可超过 ' + PUBLIC_DESC_MAX + ' 字' };
+    }
+    var sourceVisibility = str(input.sourceVisibility) === 'public' ? 'public' : 'hidden';
+    var publicBasis = normalizePublicBasis(input.publicBasis);
+    var canBePublic = rawVis === 'public' && sourceVisibility === 'public' && !!publicBasis && !!rawPubDesc;
     return {
       ok: true,
       spec: {
@@ -199,7 +272,12 @@
         max: max,
         value: val,
         owner: owner,
-        reason: reason
+        reason: reason,
+        visibility: canBePublic ? 'public' : 'hidden',
+        sourceVisibility: sourceVisibility,
+        sourceMatterId: str(input.sourceMatterId).slice(0, 60),
+        publicBasis: canBePublic ? publicBasis : null,
+        publicDescription: canBePublic ? rawPubDesc : ''
       }
     };
   }
@@ -212,6 +290,7 @@
       game.vars = {}; // arch-ok TM.Referee.Measures initializes GM.vars container when absent
     }
     var turn = Number(game.turn) || 0;
+    var isPublic = s.visibility === 'public' && s.sourceVisibility === 'public' && !!s.publicBasis && !!s.publicDescription;
     var entry = {
       value: s.value,
       min: s.min,
@@ -222,10 +301,49 @@
       originKind: 'referee-register',
       createdTurn: turn,
       updatedTurn: turn,
-      reason: s.reason
+      reason: s.reason,
+      visibility: isPublic ? 'public' : 'hidden',
+      sourceVisibility: s.sourceVisibility === 'public' ? 'public' : 'hidden',
+      sourceMatterId: s.sourceMatterId || '',
+      publicBasis: isPublic ? clone(s.publicBasis) : null,
+      publicDescription: isPublic ? s.publicDescription : ''
     };
     game.vars[s.full] = entry; // arch-ok TM.Referee.Measures owns referee-registered GM.vars entries
     return { ok: true, key: s.full, bare: s.bare, entry: clone(entry) };
+  }
+
+  function setVisibility(game, input) {
+    if (!game || typeof game !== 'object') return { ok: false, reason: '当前世界未就绪，不能修改自定义记量可见性' };
+    input = input || {};
+    var hit = get(game, input.name !== undefined ? input.name : input.bare);
+    if (!hit) return { ok: false, reason: '未找到已登记的自定义记量「' + str(input.name !== undefined ? input.name : input.bare) + '」' };
+    var nextVis = str(input.visibility);
+    if (nextVis !== 'public' && nextVis !== 'hidden') {
+      return { ok: false, reason: 'visibility 只能选 hidden 或 public' };
+    }
+    var e = hit.entry;
+    var beforeVis = isPublicVisible(e) ? 'public' : 'hidden';
+    var turn = Number(game.turn) || 0;
+    if (nextVis === 'hidden') {
+      e.visibility = 'hidden'; // arch-ok TM.Referee.Measures owns referee-registered GM.vars visibility transitions
+      e.publicBasis = null; // arch-ok TM.Referee.Measures clears publicBasis when hiding measure
+      e.publicDescription = ''; // arch-ok TM.Referee.Measures clears publicDescription when hiding measure
+      e.updatedTurn = turn; // arch-ok TM.Referee.Measures updates turn stamp on visibility change
+      return { ok: true, key: hit.key, bare: hit.bare, before: beforeVis, after: 'hidden', entry: clone(e) };
+    }
+    var basis = normalizePublicBasis(input.publicBasis);
+    var pubDesc = str(input.publicDescription);
+    if (!basis) return { ok: false, reason: '公开自定义记量须提供经核验的具体公开凭据（publicBasis）' };
+    if (!pubDesc || pubDesc.length > PUBLIC_DESC_MAX) {
+      return { ok: false, reason: '公开自定义记量须提供 1 至 ' + PUBLIC_DESC_MAX + ' 字的玩家可知描述（publicDescription）' };
+    }
+    e.visibility = 'public'; // arch-ok TM.Referee.Measures owns referee-registered GM.vars visibility transitions
+    e.sourceVisibility = 'public'; // arch-ok TM.Referee.Measures marks formal publication source visibility
+    e.publicBasis = clone(basis); // arch-ok TM.Referee.Measures records verified publicBasis on publication
+    e.publicDescription = pubDesc; // arch-ok TM.Referee.Measures records player-facing description on publication
+    if (basis.matterId) e.publishedByMatterId = basis.matterId; // arch-ok TM.Referee.Measures records publishing matter id
+    e.updatedTurn = turn; // arch-ok TM.Referee.Measures updates turn stamp on visibility change
+    return { ok: true, key: hit.key, bare: hit.bare, before: beforeVis, after: 'public', entry: clone(e) };
   }
 
   function touch(game, rawName) {
@@ -263,12 +381,16 @@
     isMeasureKey: isMeasureKey,
     normalizeKey: normalizeKey,
     isReservedName: isReservedName,
+    normalizePublicBasis: normalizePublicBasis,
+    isPublicVisible: isPublicVisible,
     findExistingCollision: findExistingCollision,
     list: list,
+    listPublic: listPublic,
     get: get,
     view: view,
     validate: validate,
     register: register,
+    setVisibility: setVisibility,
     touch: touch,
     checkPathBounds: checkPathBounds
   };

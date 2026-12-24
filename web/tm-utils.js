@@ -1961,7 +1961,6 @@ function showTurnResult(html, idx){
     _queuePostTurnModal(function(){ showTurnResult(html, idx); }, '史记');
     return;
   }
-  var body = _$("turn-body"); if (body) body.innerHTML = html;
   // 尝试定位对应 shijiHistory 索引
   if (idx == null && GM.shijiHistory && GM.shijiHistory.length > 0) {
     for (var i = GM.shijiHistory.length - 1; i >= 0; i--) {
@@ -1970,6 +1969,9 @@ function showTurnResult(html, idx){
     if (idx == null) idx = GM.shijiHistory.length - 1; // 新回合
   }
   GM._trCurrentIdx = (typeof idx === 'number') ? idx : null;
+  var sjForBody = (GM._trCurrentIdx != null && GM.shijiHistory && GM.shijiHistory[GM._trCurrentIdx]) ? GM.shijiHistory[GM._trCurrentIdx] : null;
+  var safeBodyHtml = _trSanitizeTurnHtml(sjForBody, html);
+  var body = _$("turn-body"); if (body) body.innerHTML = safeBodyHtml;
   _trPopulateHead();
   _$("turn-modal").classList.add("show");
   // v5·C·装饰 pending 人名为可点击
@@ -2017,16 +2019,184 @@ function _trPopulateHead(){
   if (next) next.disabled = !(idx != null && idx < total - 1);
 }
 
+function _trScanHtmlTag(s, start){
+  if (typeof _sjlScanHtmlTag === 'function') return _sjlScanHtmlTag(s, start);
+  var len = s.length;
+  if (s.charCodeAt(start) !== 60) return null;
+  var p = start + 1;
+  var isClose = false;
+  if (p < len && s.charCodeAt(p) === 47) { isClose = true; p++; }
+  var nameStart = p;
+  while (p < len && /[A-Za-z0-9:-]/.test(s.charAt(p))) p++;
+  if (p === nameStart) return null;
+  var tag = s.slice(nameStart, p).toLowerCase();
+  var classes = [];
+  while (p < len) {
+    while (p < len && /[\t\n\f\r ]/.test(s.charAt(p))) p++;
+    if (p >= len) break;
+    var ch = s.charAt(p);
+    if (ch === '>') { p++; break; }
+    if (ch === '/') { p++; if (p < len && s.charAt(p) === '>') { p++; break; } continue; }
+    var aStart = p;
+    while (p < len && !/[\t\n\f\r =/>]/.test(s.charAt(p))) p++;
+    var attr = s.slice(aStart, p).toLowerCase();
+    while (p < len && /[\t\n\f\r ]/.test(s.charAt(p))) p++;
+    if (p < len && s.charAt(p) === '=') {
+      p++;
+      while (p < len && /[\t\n\f\r ]/.test(s.charAt(p))) p++;
+      var val = '';
+      if (p < len && (s.charAt(p) === '"' || s.charAt(p) === "'")) {
+        var q = s.charAt(p++);
+        var vStart = p;
+        while (p < len && s.charAt(p) !== q) p++;
+        val = s.slice(vStart, p);
+        if (p < len && s.charAt(p) === q) p++;
+      } else {
+        var uStart = p;
+        while (p < len && !/[\t\n\f\r >]/.test(s.charAt(p))) p++;
+        val = s.slice(uStart, p);
+        if (val.slice(-1) === '/' && p < len && s.charAt(p) === '>') val = val.slice(0, -1);
+      }
+      if (!isClose && attr === 'class' && val) {
+        val.replace(/&#x([0-9a-f]+);?|&#(\d+);?/gi, function(_m, hx, dc){
+          var cp = hx ? parseInt(hx, 16) : parseInt(dc, 10);
+          return cp >= 32 && cp <= 126 ? String.fromCharCode(cp) : '';
+        }).split(/[\t\n\f\r ]+/).forEach(function(tok){
+          if (tok) classes.push(tok.toLowerCase());
+        });
+      }
+    }
+  }
+  return { tag: tag, isClose: isClose, classes: classes, start: start, end: p };
+}
+
+function _trSkipRawElement(s, tag, afterOpen){
+  var closeRe = new RegExp('<\\/' + tag + '[\\t\\n\\f\\r >]', 'i');
+  var rest = s.slice(afterOpen);
+  var m = closeRe.exec(rest);
+  if (!m) return s.length;
+  var closeGt = s.indexOf('>', afterOpen + m.index);
+  return closeGt >= 0 ? closeGt + 1 : s.length;
+}
+
+function _trStripRefereeBoxHtml(rawHtml){
+  var s = String(rawHtml || '');
+  if (!s) return s;
+  if (typeof _sjlStripRefereeBoxHtml === 'function') return _sjlStripRefereeBoxHtml(s);
+  var out = '';
+  var keepFrom = 0;
+  var i = 0;
+  var len = s.length;
+  var changed = false;
+  while (i < len) {
+    var lt = s.indexOf('<', i);
+    if (lt < 0) break;
+    if (s.slice(lt, lt + 4) === '<!--') {
+      var cEnd = s.indexOf('-->', lt + 4);
+      i = cEnd >= 0 ? cEnd + 3 : len;
+      continue;
+    }
+    var t = _trScanHtmlTag(s, lt);
+    if (!t) { i = lt + 1; continue; }
+    if (!t.isClose && (t.tag === 'script' || t.tag === 'style')) {
+      i = _trSkipRawElement(s, t.tag, t.end);
+      continue;
+    }
+    if (!t.isClose && t.classes.indexOf('tr-referee-box') >= 0) {
+      changed = true;
+      out += s.slice(keepFrom, t.start);
+      var boxTag = t.tag;
+      var depth = 1;
+      var scan = t.end;
+      while (depth > 0 && scan < len) {
+        var nlt = s.indexOf('<', scan);
+        if (nlt < 0) { scan = len; break; }
+        if (s.slice(nlt, nlt + 4) === '<!--') {
+          var ncEnd = s.indexOf('-->', nlt + 4);
+          scan = ncEnd >= 0 ? ncEnd + 3 : len;
+          continue;
+        }
+        var nt = _trScanHtmlTag(s, nlt);
+        if (!nt) { scan = nlt + 1; continue; }
+        if (!nt.isClose && (nt.tag === 'script' || nt.tag === 'style')) {
+          scan = _trSkipRawElement(s, nt.tag, nt.end);
+          continue;
+        }
+        if (nt.tag === boxTag) depth += nt.isClose ? -1 : 1;
+        scan = nt.end;
+      }
+      keepFrom = scan;
+      i = scan;
+      continue;
+    }
+    i = t.end;
+  }
+  if (!changed) return s;
+  out += s.slice(keepFrom);
+  return out;
+}
+
+function _trInsertAfterSheetOpen(html, boxHtml){
+  if (typeof _sjlInsertAfterSheetOpen === 'function') return _sjlInsertAfterSheetOpen(html, boxHtml);
+  var s = String(html || '');
+  var i = 0, len = s.length;
+  while (i < len) {
+    var lt = s.indexOf('<', i);
+    if (lt < 0) break;
+    if (s.slice(lt, lt + 4) === '<!--') {
+      var cEnd = s.indexOf('-->', lt + 4);
+      i = cEnd >= 0 ? cEnd + 3 : len;
+      continue;
+    }
+    var t = _trScanHtmlTag(s, lt);
+    if (!t) { i = lt + 1; continue; }
+    if (!t.isClose && t.classes.indexOf('tr-referee-sheet') >= 0) {
+      return s.slice(0, t.end) + boxHtml + s.slice(t.end);
+    }
+    i = t.end;
+  }
+  return boxHtml + s;
+}
+
+function _trSanitizeTurnHtml(sj, html){
+  var raw = String(html || '');
+  var stripped = _trStripRefereeBoxHtml(raw);
+  if (!sj) return stripped;
+  if (sj.generatedBy === 'endturn.referee-formal-receipts' || sj.generatedBy === 'endturn.referee-receipts' || sj.refereeCloseout || stripped !== raw) {
+    if (typeof _sjlRecordHtml === 'function') {
+      if (raw && !sj.html) {
+        var tmp = Object.assign({}, sj, { html: raw });
+        return _sjlRecordHtml(tmp);
+      }
+      return _sjlRecordHtml(sj);
+    }
+    if (sj.generatedBy === 'endturn.referee-receipts') return stripped;
+    if (sj.refereeCloseout && typeof _tmFormatRefereeCloseoutHtml === 'function') {
+      var box = _tmFormatRefereeCloseoutHtml(sj.refereeCloseout);
+      return box ? _trInsertAfterSheetOpen(stripped, box) : stripped;
+    }
+    return stripped;
+  }
+  return raw;
+}
+
 /** 侦测关键事件标签 */
 function _trDetectCritical(sj){
   var tags = [];
   if (!sj) return tags;
-  var t = (sj.shizhengji||'') + ' ' + (sj.shilu||'') + ' ' + (sj.html||'');
+  var t = (sj.shizhengji||'') + ' ' + (sj.shilu||'') + ' ' + _trStripRefereeBoxHtml(sj.html||'');
   if (/\u6218\u4E8B|\u6218\u5F79|\u653B\u57CE|\u5927\u6377|\u51FA\u5175|\u65CB\u5E08|\u5931\u9677/.test(t)) tags.push({cls:'war', txt:'\u6218 \u4E8B'});
   if (/殁|崩|薨|宾天|病死|自刎/.test(t)) tags.push({cls:'death', txt:'人 殁'});
   if (/密谋|阿谋|阴谋|谋逆/.test(t)) tags.push({cls:'scheme', txt:'密 谋'});
   if (/\u515A\u4E89|\u515A\u6D3E|\u4E1C\u6797|\u9609\u515A/.test(t)) tags.push({cls:'faction', txt:'\u515A \u4E89'});
   if (/旱灾|洪灾|雪灾|震灾|疫|蝗|天火|地震|天帝汄/.test(t)) tags.push({cls:'calamity', txt:'灾 异'});
+  if (sj.generatedBy !== 'endturn.referee-receipts' && sj.refereeCloseout && typeof sj.refereeCloseout === 'object') {
+    if (Array.isArray(sj.refereeCloseout.unverifiedFacets) && sj.refereeCloseout.unverifiedFacets.length > 0) {
+      tags.push({cls:'referee-warn', txt:'待核必审'});
+    } else if (sj.refereeCloseout.wrapped) {
+      tags.push({cls:'referee', txt:'就此收束'});
+    }
+  }
   return tags.slice(0, 4);
 }
 
@@ -2035,7 +2205,9 @@ function _trNavTurn(dir){
   if (GM._trCurrentIdx == null || !GM.shijiHistory) return;
   var newIdx = GM._trCurrentIdx + dir;
   if (newIdx < 0 || newIdx >= GM.shijiHistory.length) return;
-  showTurnResult(GM.shijiHistory[newIdx].html || '', newIdx);
+  var nextSj = GM.shijiHistory[newIdx];
+  var nextHtml = (typeof _sjlRecordHtml === 'function') ? _sjlRecordHtml(nextSj) : _trSanitizeTurnHtml(nextSj, (nextSj && nextSj.html) || '');
+  showTurnResult(nextHtml, newIdx);
   // 翻历史保持所在卷（连续对比同一卷不被重置回总览·tm-endturn-shiji-compose 提供·旧结构 html 内部自动 no-op）
   if (typeof _sjcRestoreVol === 'function') _sjcRestoreVol();
 }
@@ -2047,6 +2219,31 @@ function _trExportCurrent(){
   if (!sj) { if (typeof toast === 'function') toast('\u65E0\u53EF\u5BFC\u51FA\u6570\u636E'); return; }
   var txt = '[T' + sj.turn + '] ' + (sj.time||'') + '\n';
   if (sj.szjTitle) txt += '\n【' + sj.szjTitle + '】\n';
+  if (sj.generatedBy !== 'endturn.referee-receipts' && sj.refereeCloseout && typeof sj.refereeCloseout === 'object') {
+    var rc = (typeof _sjlPublicCloseout === 'function') ? _sjlPublicCloseout(sj) : sj.refereeCloseout;
+    if (rc) {
+      if (rc.badge) txt += '核结：' + rc.badge + '\n';
+      if (Array.isArray(rc.unverifiedFacets) && rc.unverifiedFacets.length) {
+        var fn = rc.unverifiedFacets.map(function(f){ return typeof f === 'string' ? f : (f && (f.title || f.id) || ''); }).filter(Boolean);
+        if (fn.length) txt += '未核必审面：' + fn.join('、') + '\n';
+      }
+      if (Array.isArray(rc.deferredVisible) && rc.deferredVisible.length) {
+        var dl = rc.deferredVisible.filter(function(d){ return d && d.title && d.known !== false; })
+          .map(function(d){
+            var rTxt = typeof _tmSanitizePublicDeferReasonFallback === 'function' ? _tmSanitizePublicDeferReasonFallback(d.reason)
+              : (typeof _sjlSanitizeDeferReason === 'function' ? _sjlSanitizeDeferReason(d.reason) : '');
+            if (!rTxt && d.reason) {
+              var rs = String(d.reason).trim();
+              rTxt = (/^(?:尚无回奏，留待下期续办|玩家就此收束，留待下期续办|本期尚未核结，留待下期续办|本期暂未成裁，留待下期续办|尚待排期兑现，留待下期续办|前事未决，留待下期续办|尚待覆核，留待下期续办|已记公开排期回案，留待下期续办)$/.test(rs) ||
+                /^待第\s*\d+\s*日公开排期兑现后继办$/.test(rs) ||
+                /^已记公开回执（(?:[sj]\d+\.)?r[1-9]\d*），留待下期续办$/.test(rs)) ? rs : '尚无回奏，留待下期续办';
+            }
+            return d.title + (rTxt ? '（' + rTxt + '）' : '');
+          });
+        if (dl.length) txt += '留案待续：' + dl.join('；') + '\n';
+      }
+    }
+  }
   if (sj.turnSummary) txt += '\u603B\u66F0\uFF1A' + sj.turnSummary + '\n';
   if (sj.shilu) txt += '\n\u3010\u5B9E\u5F55\u3011\n' + sj.shilu + '\n';
   if (sj.shizhengji) txt += '\n\u3010\u65F6\u653F\u8BB0\u3011\n' + sj.shizhengji + '\n';

@@ -46,10 +46,207 @@ function _sjlRecordPreview(sj){
   if (!parts.length && sj.zhengwen) parts.push('<div class="sj-preview-line"><span>政文</span>' + escHtml(_sjlTrimText(sj.zhengwen, 420)) + '</div>');
   return parts.join('');
 }
+function _sjlSanitizeDeferReason(rawReason){
+  var s = String(rawReason == null ? '' : rawReason).trim();
+  if (!s) return '';
+  if (typeof TM !== 'undefined' && TM && TM.Referee && TM.Referee.Harness && typeof TM.Referee.Harness.sanitizePublicDeferReason === 'function') {
+    return TM.Referee.Harness.sanitizePublicDeferReason(s);
+  }
+  if (/^(?:尚无回奏，留待下期续办|玩家就此收束，留待下期续办|本期尚未核结，留待下期续办|本期暂未成裁，留待下期续办|尚待排期兑现，留待下期续办|前事未决，留待下期续办|尚待覆核，留待下期续办|已记公开排期回案，留待下期续办)$/.test(s) ||
+      /^待第\s*\d+\s*日公开排期兑现后继办$/.test(s) ||
+      /^已记公开回执（(?:[sj]\d+\.)?r[1-9]\d*），留待下期续办$/.test(s)) {
+    return s;
+  }
+  return '尚无回奏，留待下期续办';
+}
+function _sjlPublicCloseout(sj){
+  if (!sj || sj.generatedBy === 'endturn.referee-receipts') return null;
+  var raw = sj.refereeCloseout;
+  if (!raw || typeof raw !== 'object') return null;
+  if (typeof TM !== 'undefined' && TM && TM.Referee && TM.Referee.Harness && typeof TM.Referee.Harness.sanitizePublicCloseout === 'function') {
+    return TM.Referee.Harness.sanitizePublicCloseout(raw);
+  }
+  var def = Array.isArray(raw.deferredVisible)
+    ? raw.deferredVisible.filter(function(d){ return d && d.title && d.known !== false; }).map(function(d){
+      return { title: String(d.title).trim().slice(0, 80), reason: _sjlSanitizeDeferReason(d.reason) };
+    }) : [];
+  return Object.assign({}, raw, { deferredVisible: def });
+}
+function _sjlRefereeCloseoutHtml(closeout){
+  if (!closeout || typeof closeout !== 'object') return '';
+  if (typeof _tmFormatRefereeCloseoutHtml === 'function') return _tmFormatRefereeCloseoutHtml(closeout);
+  var badge = String(closeout.badge || '').trim();
+  var unv = Array.isArray(closeout.unverifiedFacets) ? closeout.unverifiedFacets : [];
+  var def = Array.isArray(closeout.deferredVisible) ? closeout.deferredVisible.filter(function(d){ return d && d.title && d.known !== false; }).map(function(d){
+    return { title: String(d.title).trim(), reason: _sjlSanitizeDeferReason(d.reason) };
+  }) : [];
+  if (!badge && !unv.length && !def.length) return '';
+  var h = '<div class="tr-referee-box"><div class="tr-referee-head"><span class="tr-referee-seal">核结</span><span class="tr-referee-badge">' + escHtml(badge) + '</span></div>';
+  if (unv.length) {
+    var names = unv.map(function(f){ return typeof f === 'string' ? f : (f && (f.title || f.id) || ''); }).filter(Boolean);
+    if (names.length) h += '<div class="tr-referee-warn">本期以下必审面未获核验：' + escHtml(names.join('、')) + '。</div>';
+  }
+  if (def.length) {
+    h += '<div class="tr-referee-deferred"><div class="tr-referee-sub">本期留案待续</div><ul class="tr-referee-list">';
+    def.forEach(function(item){
+      h += '<li><strong>' + escHtml(item.title) + '</strong>' + (item.reason ? '<span class="tr-referee-reason">（' + escHtml(item.reason) + '）</span>' : '') + '</li>';
+    });
+    h += '</ul></div>';
+  }
+  return h + '</div>';
+}
+function _sjlDecodeAttrEntities(v){
+  return String(v || '').replace(/&#x([0-9a-f]+);?|&#(\d+);?/gi, function(_m, hx, dc){
+    var cp = hx ? parseInt(hx, 16) : parseInt(dc, 10);
+    return cp >= 32 && cp <= 126 ? String.fromCharCode(cp) : '';
+  });
+}
+function _sjlScanHtmlTag(s, start){
+  var len = s.length;
+  if (s.charCodeAt(start) !== 60) return null;
+  var p = start + 1;
+  var isClose = false;
+  if (p < len && s.charCodeAt(p) === 47) { isClose = true; p++; }
+  var nameStart = p;
+  while (p < len && /[A-Za-z0-9:-]/.test(s.charAt(p))) p++;
+  if (p === nameStart) return null;
+  var tag = s.slice(nameStart, p).toLowerCase();
+  var classes = [];
+  while (p < len) {
+    while (p < len && /[\t\n\f\r ]/.test(s.charAt(p))) p++;
+    if (p >= len) break;
+    var ch = s.charAt(p);
+    if (ch === '>') { p++; break; }
+    if (ch === '/') { p++; if (p < len && s.charAt(p) === '>') { p++; break; } continue; }
+    var aStart = p;
+    while (p < len && !/[\t\n\f\r =/>]/.test(s.charAt(p))) p++;
+    var attr = s.slice(aStart, p).toLowerCase();
+    while (p < len && /[\t\n\f\r ]/.test(s.charAt(p))) p++;
+    if (p < len && s.charAt(p) === '=') {
+      p++;
+      while (p < len && /[\t\n\f\r ]/.test(s.charAt(p))) p++;
+      var val = '';
+      if (p < len && (s.charAt(p) === '"' || s.charAt(p) === "'")) {
+        var q = s.charAt(p++);
+        var vStart = p;
+        while (p < len && s.charAt(p) !== q) p++;
+        val = s.slice(vStart, p);
+        if (p < len && s.charAt(p) === q) p++;
+      } else {
+        var uStart = p;
+        while (p < len && !/[\t\n\f\r >]/.test(s.charAt(p))) p++;
+        val = s.slice(uStart, p);
+        if (val.slice(-1) === '/' && p < len && s.charAt(p) === '>') val = val.slice(0, -1);
+      }
+      if (!isClose && attr === 'class' && val) {
+        _sjlDecodeAttrEntities(val).split(/[\t\n\f\r ]+/).forEach(function(tok){
+          if (tok) classes.push(tok.toLowerCase());
+        });
+      }
+    }
+  }
+  return { tag: tag, isClose: isClose, classes: classes, start: start, end: p };
+}
+function _sjlSkipRawElement(s, tag, afterOpen){
+  var closeRe = new RegExp('<\\/' + tag + '[\\t\\n\\f\\r >]', 'i');
+  var rest = s.slice(afterOpen);
+  var m = closeRe.exec(rest);
+  if (!m) return s.length;
+  var closeGt = s.indexOf('>', afterOpen + m.index);
+  return closeGt >= 0 ? closeGt + 1 : s.length;
+}
+function _sjlStripRefereeBoxHtml(rawHtml){
+  var s = String(rawHtml || '');
+  if (!s) return s;
+  var out = '';
+  var keepFrom = 0;
+  var i = 0;
+  var len = s.length;
+  var changed = false;
+  while (i < len) {
+    var lt = s.indexOf('<', i);
+    if (lt < 0) break;
+    if (s.slice(lt, lt + 4) === '<!--') {
+      var cEnd = s.indexOf('-->', lt + 4);
+      i = cEnd >= 0 ? cEnd + 3 : len;
+      continue;
+    }
+    var t = _sjlScanHtmlTag(s, lt);
+    if (!t) { i = lt + 1; continue; }
+    if (!t.isClose && (t.tag === 'script' || t.tag === 'style')) {
+      i = _sjlSkipRawElement(s, t.tag, t.end);
+      continue;
+    }
+    if (!t.isClose && t.classes.indexOf('tr-referee-box') >= 0) {
+      changed = true;
+      out += s.slice(keepFrom, t.start);
+      var boxTag = t.tag;
+      var depth = 1;
+      var scan = t.end;
+      while (depth > 0 && scan < len) {
+        var nlt = s.indexOf('<', scan);
+        if (nlt < 0) { scan = len; break; }
+        if (s.slice(nlt, nlt + 4) === '<!--') {
+          var ncEnd = s.indexOf('-->', nlt + 4);
+          scan = ncEnd >= 0 ? ncEnd + 3 : len;
+          continue;
+        }
+        var nt = _sjlScanHtmlTag(s, nlt);
+        if (!nt) { scan = nlt + 1; continue; }
+        if (!nt.isClose && (nt.tag === 'script' || nt.tag === 'style')) {
+          scan = _sjlSkipRawElement(s, nt.tag, nt.end);
+          continue;
+        }
+        if (nt.tag === boxTag) depth += nt.isClose ? -1 : 1;
+        scan = nt.end;
+      }
+      keepFrom = scan;
+      i = scan;
+      continue;
+    }
+    i = t.end;
+  }
+  if (!changed) return s;
+  out += s.slice(keepFrom);
+  return out;
+}
+function _sjlInsertAfterSheetOpen(html, boxHtml){
+  var s = String(html || '');
+  var i = 0, len = s.length;
+  while (i < len) {
+    var lt = s.indexOf('<', i);
+    if (lt < 0) break;
+    if (s.slice(lt, lt + 4) === '<!--') {
+      var cEnd = s.indexOf('-->', lt + 4);
+      i = cEnd >= 0 ? cEnd + 3 : len;
+      continue;
+    }
+    var t = _sjlScanHtmlTag(s, lt);
+    if (!t) { i = lt + 1; continue; }
+    if (!t.isClose && t.classes.indexOf('tr-referee-sheet') >= 0) {
+      return s.slice(0, t.end) + boxHtml + s.slice(t.end);
+    }
+    i = t.end;
+  }
+  return boxHtml + s;
+}
 function _sjlRecordHtml(sj){
   if (!sj) return '';
-  if (sj.html) return sj.html;
-  var html = '';
+  var pubRc = _sjlPublicCloseout(sj);
+  if (sj.generatedBy === 'endturn.referee-formal-receipts' && typeof _tmBuildFormalRefereeShijiHtml === 'function') {
+    return _tmBuildFormalRefereeShijiHtml(sj.shizhengji, sj.turnSummary, sj.szjTitle, pubRc);
+  }
+  if (sj.html) {
+    var stripped = _sjlStripRefereeBoxHtml(sj.html);
+    if (sj.generatedBy === 'endturn.referee-receipts') return stripped;
+    if (pubRc || stripped !== sj.html) {
+      var boxHtml = _sjlRefereeCloseoutHtml(pubRc);
+      if (!boxHtml) return stripped;
+      return _sjlInsertAfterSheetOpen(stripped, boxHtml);
+    }
+    return sj.html;
+  }
+  var html = _sjlRefereeCloseoutHtml(pubRc);
   if (sj.shilu) {
     html += '<div class="tr-section shilu">'
       + '<div class="tr-section-hdr"><span class="lab">实 录</span><span class="meta">起居注官实录 · 正史体</span></div>'
@@ -123,10 +320,17 @@ function renderShijiList(force){
   // 筛选
   var filtered = all;
   if (kw) filtered = filtered.filter(function(sj){
+    var rc = _sjlPublicCloseout(sj);
+    var rcHay = rc ? [
+      rc.badge || '',
+      Array.isArray(rc.unverifiedFacets) ? rc.unverifiedFacets.map(function(f){ return typeof f === 'string' ? f : (f && (f.title || f.id) || ''); }).join(' ') : '',
+      Array.isArray(rc.deferredVisible) ? rc.deferredVisible.filter(function(d){ return d && d.known !== false; }).map(function(d){ return (d.title || '') + ' ' + (d.reason || ''); }).join(' ') : ''
+    ].join(' ').toLowerCase() : '';
     return (sj.shizhengji||'').toLowerCase().indexOf(kw)>=0 ||
            (sj.time||'').toLowerCase().indexOf(kw)>=0 ||
            (sj.szjTitle||'').toLowerCase().indexOf(kw)>=0 ||
            (sj.turnSummary||'').toLowerCase().indexOf(kw)>=0 ||
+           (rcHay && rcHay.indexOf(kw)>=0) ||
            String(sj.turn).indexOf(kw)>=0;
   });
   if (yrFilter) filtered = filtered.filter(function(sj){ return _sjYear(sj) === yrFilter; });
@@ -209,6 +413,19 @@ function renderShijiList(force){
       // 中：摘要
       h += '<div class="sj-body-col">';
       if (titleText) h += '<div><span class="sj-szj-title">' + escHtml(titleText) + '</span></div>';
+      var rc = _sjlPublicCloseout(sj);
+      if (rc) {
+        var rcUnv = Array.isArray(rc.unverifiedFacets) ? rc.unverifiedFacets.length : 0;
+        var rcDef = Array.isArray(rc.deferredVisible) ? rc.deferredVisible.filter(function(d){ return d && d.title && d.known !== false; }).length : 0;
+        if (rc.badge || rcUnv > 0 || rcDef > 0 || rc.wrapped) {
+          h += '<div class="sj-referee-row">';
+          if (rc.badge) h += '<span class="sj-referee-badge">' + escHtml(rc.badge) + '</span>';
+          if (rcUnv > 0) h += '<span class="sj-referee-pill warn">未核必审面 ' + rcUnv + '</span>';
+          if (rcDef > 0) h += '<span class="sj-referee-pill">留案待续 ' + rcDef + '</span>';
+          if (rc.wrapped) h += '<span class="sj-referee-pill">就此收束</span>';
+          h += '</div>';
+        }
+      }
       h += '<div class="sj-sum">' + escHtml(sumText || sj.shizhengji || sj.shilu || '') + '</div>';
       var previewHtml = _sjlRecordPreview(sj);
       if (previewHtml) h += '<div class="sj-record-preview">' + previewHtml + '</div>';
@@ -269,6 +486,14 @@ function _sjlExport(){
   var txt=(GM.shijiHistory||[]).map(function(sj){
     var out = '[T'+sj.turn+'] '+(sj.time||'');
     if (sj.szjTitle) out += '\n【' + sj.szjTitle + '】';
+    var rc = _sjlPublicCloseout(sj);
+    if (rc) {
+      if (rc.badge) out += '\n核结：' + rc.badge;
+      var fn = Array.isArray(rc.unverifiedFacets) ? rc.unverifiedFacets.map(function(f){ return typeof f === 'string' ? f : (f && (f.title || f.id) || ''); }).filter(Boolean) : [];
+      if (fn.length) out += '\n未核必审面：' + fn.join('、');
+      var dl = Array.isArray(rc.deferredVisible) ? rc.deferredVisible.filter(function(d){ return d && d.title && d.known !== false; }).map(function(d){ return d.title + (d.reason ? '（' + d.reason + '）' : ''); }) : [];
+      if (dl.length) out += '\n留案待续：' + dl.join('；');
+    }
     if (sj.turnSummary) out += '\n总曰：' + sj.turnSummary;
     if (sj.shilu) out += '\n\n【实录】\n' + sj.shilu;
     if (sj.shizhengji) out += '\n\n【时政记】\n' + sj.shizhengji;

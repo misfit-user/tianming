@@ -68,4 +68,22 @@ async function seatDock(load, model, book, shell = {}) {
   return { dock, doc, st, say, settled, ui: api.session.ui };
 }
 
-module.exports = { installFakeModel, seatDock, all, button, until, tick };
+// 一块摆成什么样，一行一层：标签、类名、字，藏没藏、开没开、勾没勾、能不能按。两处画的是不是一个样，比它就知道。
+// 藏着的不往里看；折着的旧折子点开才画，只看折着的那一行；专名底下的线不算（认名照的是眼下的稿子）；.past 只管免去盖印的动静
+function outline(el, depth = 0, out = []) {
+  const pad = '  '.repeat(depth), src = el.getAttribute('src');
+  out.push(pad + el.tagName.toLowerCase() + el.className.split(/\s+/).filter((c) => c && c !== 'past').sort().map((c) => '.' + c).join('') + ['hidden', 'disabled', 'checked', 'open'].filter((k) => el[k]).map((k) => '[' + k + ']').join('')
+    + (el.value ? ' = ' + el.value : '') + (el.title ? ' ~ ' + el.title : '') + (src ? ' @ ' + src.length + src.slice(-12) : ''));
+  if (el.hidden) return out;
+  let words = '';
+  const say = () => { if (words) out.push(pad + '  「' + words + '」'); words = ''; };
+  for (const c of el.has('ag-past') ? el.childNodes.slice(0, 1) : el.childNodes) {
+    if (c.nodeType === 3 || c.has('ag-ming')) words += c.textContent; else { say(); outline(c, depth + 1, out); }
+  }
+  say();
+  return out;
+}
+// 两份样子头一处不同在哪儿；一样 → ''
+function unlike(a, b) { const i = a.findIndex((x, n) => x !== b[n]); return i < 0 && a.length === b.length ? '' : '第 ' + (i < 0 ? a.length : i) + ' 行：' + J(a.slice(Math.max(0, i - 2), i + 2)) + ' ≠ ' + J(b.slice(Math.max(0, i - 2), i + 2)); }
+
+module.exports = { installFakeModel, seatDock, all, button, until, tick, outline, unlike };

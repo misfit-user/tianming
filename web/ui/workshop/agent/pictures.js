@@ -49,19 +49,24 @@ export function createEasel({ st, fill, notice, moved, shelve }) {
 
   // ---------- 摆出来 ----------
   const tables = new WeakMap();   // 一轮话 → 它那一排
-  function tableOf(t) {
+  // note：记在那一轮里的 { k: 'tus', leaves: [{ n, who, drawn, fold }] 挂着的几幅, words: [{ text, links }] 底下的话 }（给了的，是照它重画）
+  function tableOf(t, note = null) {
     let x = tables.get(t);
     if (!x) {
-      x = { row: h('div.ag-tus'), words: h('div'), leaves: [], bad: new Map() };
+      x = { note: note || { k: 'tus', leaves: [], words: [] }, row: h('div.ag-tus'), words: h('div'), leaves: [], bad: new Map() };
       x.el = h('section.ag-an', x.row, x.words);
       tables.set(t, x);
-      t.res.append(x.el);
+      if (!note) t.show(x.note, x.el);
     }
     return x;
   }
+  const keep = (x) => { x.note.leaves = x.leaves.filter((f) => f.n).map((f) => ({ n: f.n, who: f.who, drawn: !!f.drawn, fold: !!f.fold })); };
+  // 一排底下的一句
+  const lineOf = (w) => h('p.ag-dim', w.text, w.links.map((href) => h('a.ag-link', { href, target: '_blank', rel: 'noopener noreferrer' }, '去看那张图 ↗')));
+  function tell(x, text) { const w = { text, links: [] }, el = lineOf(w); x.note.words.push(w); x.words.append(el); return { w, el }; }
   // 一幅：候着 → 画着 → 画好了，或没画成。beside：紧挨着哪一幅挂（再画一张）
   function leafOn(x, who, beside) {
-    const el = h('figure'), name = h('b', who), act = h('div'), f = { el, n: 0, sync() {} };
+    const el = h('figure'), name = h('b', who), act = h('div'), f = { el, who, n: 0, fold: !!beside && beside.fold, sync() {} };
     const lay = (face, ...words) => { put(el, face, h('figcaption', words, name, act)); moved(); };
     f.wait = () => lay(picture('', { name: who }), h('small', '候着'));
     f.wet = (halt) => { put(act, halt ? h('button.ag-link', { type: 'button', onclick: halt }, '停') : null); lay(wetPicture(), h('small', seconds(Date.now()))); };
@@ -81,10 +86,10 @@ export function createEasel({ st, fill, notice, moved, shelve }) {
       put(act);
       lay(picture(src(n), { name: who, open: () => show(n, x) }), h('small', '图' + n));
       f.sync();
+      keep(x);
     };
-    x.leaves.push(f);
+    if (beside) { beside.el.after(el); x.leaves.splice(x.leaves.indexOf(beside) + 1, 0, f); } else { x.row.append(el); x.leaves.push(f); }
     st.pics.leaves.push(f);
-    if (beside) beside.after(el); else x.row.append(el);
     hang(el.parentNode);
     return f;
   }
@@ -96,13 +101,32 @@ export function createEasel({ st, fill, notice, moved, shelve }) {
   // 没画成的缘由写在一排底下，同一个缘由的合成一句
   function blame(x, who, err) {
     const why = msg(err);
-    let b = x.bad.get(why);
-    if (!b) { x.bad.set(why, b = { names: [], links: [], el: h('p.ag-dim') }); x.words.append(b.el); }
+    if (!x.bad.has(why)) x.bad.set(why, Object.assign(tell(x, ''), { names: [] }));
+    const b = x.bad.get(why);
     b.names.push(who || '');
-    if (err.link) b.links.push(err.link);
-    const names = [...new Set(b.names.filter(Boolean))];
-    put(b.el, (names.length ? names.slice(0, 4).join('、') + (names.length > 4 ? ' 等 ' + names.length + ' 位' : '') : b.names.length > 1 ? b.names.length + ' 张' : '') + '没画成：' + why,
-      b.links.map((href) => h('a.ag-link', { href, target: '_blank', rel: 'noopener noreferrer' }, '去看那张图 ↗')));
+    if (err.link) b.w.links.push(err.link);
+    const names = [...new Set(b.names.filter(Boolean))], old = b.el;
+    b.w.text = (names.length ? names.slice(0, 4).join('、') + (names.length > 4 ? ' 等 ' + names.length + ' 位' : '') : b.names.length > 1 ? b.names.length + ' 张' : '') + '没画成：' + why;
+    old.replaceWith(b.el = lineOf(b.w));
+  }
+  // 写进了草稿的几张，等着落笔的折子上摆着：这里折成一行
+  function tuck(x, kept) {
+    const row = h('div.ag-tus', kept.map((f) => f.el));
+    row.fold = h('summary');
+    x.words.before(h('details.ag-tu-fold', row.fold, row));
+    hang(row);
+    hang(x.row);
+    for (const f of kept) f.fold = true;
+    keep(x);
+  }
+  // 翻出来的旧话：照当时记着的挂回去
+  function rehang(note, t) {
+    const leaves = note.leaves, x = tableOf(t, note);
+    for (const l of leaves) { const f = leafOn(x, l.who); f.drawn = l.drawn; f.fold = l.fold; f.done(l.n); }
+    for (const w of note.words) x.words.append(lineOf(w));
+    const kept = x.leaves.filter((f) => f.fold);
+    if (kept.length) tuck(x, kept); else hang(x.row);
+    return x;
   }
 
   // ---------- 挑一张用 ----------
@@ -176,24 +200,23 @@ export function createEasel({ st, fill, notice, moved, shelve }) {
     const it = its(n), halt = new AbortController(), kin = x.leaves.filter((f) => it.set.includes(f.n));
     tidy(x);
     own.add(halt);
-    brush(x, it.ask, { who: it.who, seat: it.seat, framed: it.framed, loose: true, set: it.set }, halt.signal, () => halt.abort(), kin[kin.length - 1].el).catch(() => {}).finally(() => own.delete(halt));
-    x.leaves[x.leaves.length - 1].el.scrollIntoView?.({ block: 'nearest' });
+    const beside = kin[kin.length - 1];
+    brush(x, it.ask, { who: it.who, seat: it.seat, framed: it.framed, loose: true, set: it.set }, halt.signal, () => halt.abort(), beside).catch(() => {}).finally(() => own.delete(halt));
+    x.leaves[x.leaves.indexOf(beside) + 1].el.scrollIntoView?.({ block: 'nearest' });
   }
 
   // ---------- 先问一声 ----------
-  // 就地一张卡，等你点；定了收成一行。停了这一轮就作罢。make(end：定了) → { el, settle(话) }
+  // 就地一张卡，等你点；定了收成一行。停了这一轮就作罢。make(end：定了) → { el, title }；记在那一轮里的只有问的什么（title）、怎么答的（said）
+  const settled = ({ title, said }) => card('.hua.settled', title, said || '这一问作罢了');
   const wait = (t, signal, make) => new Promise((resolve) => {
     let over = signal.aborted;
-    const end = (v, note) => { if (over) return; over = true; c.settle(note); resolve(v); }, c = make(end);
+    const end = (v, said) => { if (over) return; over = true; x.said = said; el.replaceWith(settled(x)); resolve(v); }, { el, title } = make(end), x = { k: 'hua', title, said: '' };
     if (over) { resolve(0); return; }
-    t.res.append(c.el);
+    t.show(x, el);
     moved(true);
-    signal.addEventListener('abort', () => end(0, '这一问作罢了'), { once: true });
+    signal.addEventListener('abort', () => end(0, ''), { once: true });
   });
-  const asking = (title, note, ...body) => {
-    const el = card('.hua', title, note, body);
-    return { el, settle: (said) => { el.classList.add('settled'); put(el, h('h4', title, h('small', said))); } };
-  };
+  const asking = (title, note, ...body) => ({ title, el: card('.hua', title, note, body) });
   // 还没接生图模型：接上（1），或这回不画（0）
   const hookUp = (t, signal) => wait(t, signal, (end) => {
     const form = painterForm({ done: () => end(1, '接上了 ' + painterState().model), more: btn('这回不画', () => end(0, '这回不画'), '.bare') });
@@ -279,7 +302,7 @@ export function createEasel({ st, fill, notice, moved, shelve }) {
         if (!seen.length) return { ok: false, errorCode: 'no-such-picture', reason: '没有图可看：' + lost.join('、') + '。编号以回执里给的为准；写字段路径的，那一格要存着图。' };
         const x = tableOf(t);
         for (const n of seen) if (!x.leaves.some((f) => f.n === n)) leafOn(x, its(n).who).done(n);   // 这一轮里摆过的不再摆
-        if (input.note) x.words.append(h('p.ag-dim', (x.leaves.length > seen.length ? seen.map((n) => '图' + n).join('、') + '：' : '') + input.note));   // 摆着的不止这几张，说清讲的是哪张
+        if (input.note) tell(x, (x.leaves.length > seen.length ? seen.map((n) => '图' + n).join('、') + '：' : '') + input.note);   // 摆着的不止这几张，说清讲的是哪张
         moved();
         const said = (n) => '图' + n + (its(n).who ? '（' + its(n).who + '）' : ''), out = { ok: true, pictures: seen.map(said) };
         if (lost.length) out.missing = lost;
@@ -295,14 +318,17 @@ export function createEasel({ st, fill, notice, moved, shelve }) {
   // ---------- 与席上的往来 ----------
   return {
     port,
+    draws: { tus: rehang, hua: settled },   // 这两样在旧话里怎么画（replies.js）
     // 你附的图，多大的都行，在这里缩好：大些的（url）给国师看、照着改，小的（src）存进稿子
     wash: async (file) => ({ url: (await print(file, LARGE)).src, src: (await print(file)).src }),
-    // 你附的几张，呈上时编上号
+    // 你附的几张，呈上时编上号 → [{ n, url 大些的那一张 }]
     keep: (images) => images.map((im) => {
       const { book, of } = st.pics, n = book.add(im.src);
       if (!of.has(n)) of.set(n, { who: im.name.replace(/\.\w{2,5}$/, ''), by: '你', big: im.url });
-      return Object.assign({ n, open: () => show(n) }, im);
+      return { n, url: im.url };
     }),
+    // 贴在你那句话底下的一张小的，点开看大的
+    face: (n) => h('button', { type: 'button', title: its(n).who || null, onclick: () => show(n) }, h('img', { src: its(n).big || src(n), alt: its(n).who || '' }), '图' + n),
     // 跟在话后的一截：这一句附的是图几；先前经手的，国师（told：它知道的）还没听说过的也报一声
     news(images, told) {
       const { of } = st.pics, now = images.map((im) => im.n);
@@ -325,12 +351,7 @@ export function createEasel({ st, fill, notice, moved, shelve }) {
       if (!x) return;
       tidy(x);
       const kept = st.folio && st.folio.t === t && !st.folio.landing ? x.leaves.filter((f) => f.drawn && f.n && !its(f.n).loose) : [];
-      if (!kept.length) return;
-      const row = h('div.ag-tus', kept.map((f) => f.el));
-      row.fold = h('summary');
-      x.words.before(h('details.ag-tu-fold', row.fold, row));
-      hang(row);
-      hang(x.row);
+      if (kept.length) tuck(x, kept);
     },
     // 稿子动过了：各看看还是不是「用上了」
     follow() { for (const f of st.pics.leaves) if (f.el.isConnected) f.sync(); },

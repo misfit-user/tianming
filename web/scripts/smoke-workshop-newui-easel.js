@@ -10,7 +10,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { installFakeDom, installFakeIdb, installDarkroom, pictureFile, copyModules } = require('./lib/workshop-fake-dom.js');
-const { installFakeModel, seatDock, all, button, until, tick } = require('./lib/workshop-fake-model.js');
+const { installFakeModel, seatDock, all, button, until, tick, outline, unlike } = require('./lib/workshop-fake-model.js');
 
 let passed = 0;
 function check(cond, msg) {
@@ -310,6 +310,26 @@ const DONE = [{ name: 'finish', input: { status: 'completed', summary: '画好�
     script([draw(1)], DONE);
     await say('停过以后再画');
     check(at.length === n + 4 && kept(1).startsWith('data:'), '停过以后照样能画');
+
+    // ———— 旧话：挂过的图照记着的再挂一遍 ————
+    {
+      if (st.folio) button(turn(), '放弃').click();   // 等人取舍的那份折子另有去处，这里只看定了的
+      const looks = () => st.log.children.filter((e) => !e.has('ag-empty')).map((e) => outline(e)), before = looks(), rows = JSON.parse(J(st.rows)), pics = st.pics;
+      const hung = (list) => list.flatMap((r) => (r.res || []).filter((x) => x.k === 'tus'));
+      check(hung(rows).length > 8 && !J(hung(rows)).includes('base64'), '记着的只有图几，没有那一长串编码');
+      button(dock.el, '新话').click();
+      await until(() => !st.rows.length, '新话');
+      st.pics = pics;
+      dock.recall(rows);
+      await tick(20);
+      looks().forEach((a, i) => { const no = unlike(before[i], a); check(!no, '第 ' + (i + 1) + ' 样重挂得不一样，' + no); });
+      const three = all(st.log, (e) => e.has('ag-an')).filter((e) => e.children[0].children.length === 3).pop().children[0];
+      n = at.length;
+      figs(three)[0].find((e) => e.has('ws-tu')).click();
+      button(big(), '再画一张').click();
+      await until(() => at.length > n && figs(three).length === 4 && !three.find((e) => e.has('wet')), '旧话里再画一张');
+      check(hung(st.rows).some((x) => x.leaves.length === 4), '旧话里还能再画一张，挂上去也记着');
+    }
 
     // ———— 新话 ————
     check(!quiet().length, '席上没有一处摆着编码：' + quiet());

@@ -7711,13 +7711,13 @@
     },
     {
       "path": "ui/workshop/agent/dock.css",
-      "sha256": "ca131b72b40a8162c727c2460c7085c767dd4b77f472143d1a86eb311be6bb96",
-      "size": 75923
+      "sha256": "c2f7d4d6ba3b3dbeb9e12987428e16e295130d92c91fbde9deb242974c00412d",
+      "size": 76009
     },
     {
       "path": "ui/workshop/agent/dock.js",
-      "sha256": "1258f116d42b90167333476d3754665689165be8a620e01eecd42bf3cbcb9dd1",
-      "size": 94398
+      "sha256": "ee8243682a332402cb5b5fb01c54a7b1c1130dd8e52d78837303161ac6bae2e5",
+      "size": 98125
     },
     {
       "path": "ui/workshop/agent/faults.js",
@@ -7741,13 +7741,13 @@
     },
     {
       "path": "ui/workshop/agent/landed.js",
-      "sha256": "0ac57a45cfaee1acb2ef4d554679220c14f4a96d66a36d88862ca657683c655e",
-      "size": 3252
+      "sha256": "9ec4a15022b25dc24cebb3812eeb9679d4f7d1b9d8942410eaba2a691567e6df",
+      "size": 3877
     },
     {
       "path": "ui/workshop/agent/ledger.js",
-      "sha256": "4bd7cbd7b915870135b38fc175ba73981444431c6fbc38d33ec9c8c2b4813278",
-      "size": 12797
+      "sha256": "ec6a4e0ab05f9315d6ab35f533277906f556e750cd8f6803239c1bdb8803178d",
+      "size": 14419
     },
     {
       "path": "ui/workshop/agent/mapwork.js",
@@ -7776,13 +7776,18 @@
     },
     {
       "path": "ui/workshop/agent/pictures.js",
-      "sha256": "6390ed6421ce7b61cee8abd67838bca59b42537742097bbf5dfbb369c92d2509",
-      "size": 22263
+      "sha256": "f9fb9a9020b02db15e350f4014c281dab7e04bd1a5e0a50231a22c6a5531275d",
+      "size": 24054
+    },
+    {
+      "path": "ui/workshop/agent/replies.js",
+      "sha256": "5e2e7d457a45a8430f1487672e7672ae1360c49bd125dc3dbffd2257d8269711",
+      "size": 3443
     },
     {
       "path": "ui/workshop/agent/results.js",
-      "sha256": "84284553362031f4652fd75571ea5b5fd23ec94401aea13170d1e5aaa4891a90",
-      "size": 12405
+      "sha256": "246a651dd3419039c0b4cfd363c1b358f0ee69e420c79c334b23de7810562e4f",
+      "size": 14061
     },
     {
       "path": "ui/workshop/agent/seals.js",
@@ -7806,8 +7811,8 @@
     },
     {
       "path": "ui/workshop/agent/turn.js",
-      "sha256": "f4ebe073dd6f0f9e29074f5fe59a9c6284f1281a0f1fffbe601783f9a270d356",
-      "size": 9543
+      "sha256": "7c720b473ef8be3948467fc8a437f1ecff04219f66434eb66e285ee3df6ccbb0",
+      "size": 12384
     },
     {
       "path": "ui/workshop/agent/values.js",

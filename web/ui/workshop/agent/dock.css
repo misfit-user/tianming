@@ -19,6 +19,7 @@
 /* 印文：钤在哪儿，纸色从镂空处透出来 */
 .ag-yin { display: block; flex: none; width: 1.25rem; height: 1.25rem; background: var(--felt) center / 100% 100% no-repeat; }
 .ag-yin.stamp { animation: ag-stamp .34s var(--ease-out) backwards; }
+.past .ag-yin.stamp { animation: none; }   /* 翻出来的旧话：印早盖过了 */
 @keyframes ag-stamp { 0% { opacity: 0; scale: 1.8; } 62% { opacity: 1; scale: .93; } }
 
 /* 折着的（正文、折子、原话……）：字后头一枚小角，朝下是点开往下放，朝上是收回去 */

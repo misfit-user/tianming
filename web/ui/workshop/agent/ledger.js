@@ -2,15 +2,15 @@
 // 一天一天排开，每笔动了谁（点名翻过去）、改了什么（点开看，照折子的样子摆）。看完收起，对话还在原处。
 import { h, replaceChildren as put } from '../../core/dom.js';
 import * as agent from '../../adapter/workshop-agent.js';
-import { relocate } from '../model/align.js';
+import { merge, relocate } from '../model/align.js';
 import { chaptersOf } from '../model/bundles.js';
 import { ring } from '../views/spot.js';
-import { groupsOf } from './mapwork.js';
+import { groupsOf, workOf } from './mapwork.js';
 import { planRevert, reopen } from './commit.js';
 import { landedMarks } from './onmap.js';
 import { drawChapters } from './items.js';
 import { linkBtn } from './values.js';
-import { whoLine, againTip } from './landed.js';
+import { whoLine, againTip, past } from './landed.js';
 import { icon } from './icons.js';
 import { yin } from './seals.js';
 
@@ -35,14 +35,29 @@ export function createStrokes(o) {
     const took = (top && s.id && backs.get(top.id)) || [];
     return took.includes(s.id) ? { n: took.length, run: () => o.doc().undo() } : null;
   }
-  const paint = () => { for (const s of lands.values()) { const again = s.undone && againOf(s); s.card.set({ undone: s.undone, again: again ? again.n : 0 }); } o.onchange(); };
+  const paint = () => { for (const s of lands.values()) { const a = s.undone && againOf(s); s.card.set({ undone: s.undone, again: a ? a.n : 0, lost: s.lost }); } o.onchange(); };
 
-  // 落了一笔：entry（工作本里的那一笔）、row（账上怎么记，commit.js 的 ledgerEntry）、card(back, again) → 短笺
-  function land(entry, row, card) {
-    const s = { id: null, undone: false, card: card(() => back(entry), () => { const again = againOf(s); if (again) again.run(); }) };
+  // 落了一笔：entry（工作本里的那一笔）、row（账上怎么记，commit.js 的 ledgerEntry）、card(back, again) → 短笺；kept(编号)：账上记好了
+  const again = (s) => () => { const a = againOf(s); if (a) a.run(); };
+  function land(entry, row, card, kept) {
+    const s = { id: null, undone: false, card: card(() => back(entry), () => again(s)()) };
     lands.set(entry, s);
-    if (agent.ledger.available()) write(async () => { s.id = (await agent.ledger.record(row)).id; }, '没记上');
+    if (agent.ledger.available()) write(async () => { s.id = (await agent.ledger.record(row)).id; kept?.(s.id); }, '没记上');
     o.onchange();
+    return s.card;
+  }
+  // 翻出来的旧话里的一张短笺（id：账上的编号）：从此也跟着账走，撤得回的仍撤得回。眼下撤没撤，读了账才知道；几张一齐认，账只读一遍
+  let owing = null;
+  function adopt(id, card) {
+    const [key, s] = [...lands].find(([, x]) => x.id === id) || ['past:' + id, { id, undone: false }];
+    lands.set(key, s);
+    s.card = card(() => back(key), () => again(s)());
+    s.old = true;
+    if (!owing) owing = Promise.resolve().then(rows).then((all) => {
+      owing = null;
+      for (const x of lands.values()) if (x.old) { const row = all.find((e) => e.id === x.id); x.lost = !row; if (row) x.undone = !!row.undone; }
+      paint();
+    }).catch((err) => { owing = null; console.warn('[workshop] 改动账读不出', err); });
     return s.card;
   }
   // 落过的一笔，落下前后的两份稿：从现稿退出来。其间账上有撤、有落回，先前摊开的就不作数了（回 null）
@@ -98,7 +113,7 @@ export function createStrokes(o) {
   }
   // 账上撤一笔：这一回里落的，与短笺上那枚「撤回」是同一个动作
   function withdraw(row, all) { for (const [entry, s] of lands) if (s.id === row.id) return back(entry); return revert(row, all); }
-  return { rows, land, withdraw, follow, facesOf, facesAt, againOf: (id) => againOf(live(id) || { id }), reset() { lands = new Map(); backs = new Map(); } };
+  return { rows, land, adopt, withdraw, follow, facesOf, facesAt, againOf: (id) => againOf(live(id) || { id }), reset() { lands = new Map(); backs = new Map(); } };
 }
 
 // ---------- 那一栏 ----------
@@ -112,7 +127,8 @@ const gistOf = (e) => {
   const c = e.counts || {}, total = e.total || (e.diffs || []).length, maps = e.maps || 0, chg = total - (c.add || 0) - (c.rm || 0) - maps;
   return [c.add && '新增 ' + c.add + ' 条', c.rm && '删去 ' + c.rm + ' 条', chg > 0 && '改 ' + chg + ' 处', maps && '舆图 ' + maps + ' 笔'].filter(Boolean);
 };
-// o：{ strokes, doc(), go(segs), map（外壳的 api.map：舆图上圈出来看；可缺）, busy()（国师忙着就说一声，回真）, status(话, 声气), onshow(开着没有) } → { el, toggle(), close() → 原先开着没有, refresh() }
+// o：{ strokes, doc(), go(segs), map（外壳的 api.map：舆图上圈出来看；可缺）, busy()（国师忙着就说一声，回真）, status(话, 声气), onshow(开着没有) }
+// → { el, toggle(), close() → 原先开着没有, refresh(), goer(它是谁, 名目) → 翻过去的动作 | null, unfold(格子, 账上的编号)、unfoldRow(格子, 记着的一份)：旧折子画进格子 }
 export function createLedger(o) {
   const list = h('div.ag-lgs'), sum = h('small');
   const el = h('section.ag-lg', { hidden: true, tabindex: '-1', 'aria-label': '改动账' },
@@ -123,23 +139,24 @@ export function createLedger(o) {
   const find = (pos) => { const segs = pos ? relocate(o.doc().scenario, pos) : []; return segs.length && segs.length === pos.segs.length ? segs : null; };
   const goer = (pos, name) => (find(pos) ? () => { const segs = find(pos); if (segs) o.go(segs); else o.status((name ? '「' + name + '」' : '这一处') + '不在稿上了', 'warn'); } : null);
 
-  // 改了什么：点开才算、才画
-  function details(e, all) {
-    const box = h('div.ag-folio.plain');
-    const draw = () => {
-      if (box.childElementCount) return;
-      try {
-        const work = reopen(o.doc().scenario, all, e), id = 'ledger:' + e.id;
-        const marks = o.map ? landedMarks({ id, work, undone: e.undone, faces: o.strokes.facesOf(e, all), find: (key) => ring(drawn.find(key)) }) : null;
-        const drawn = drawChapters(chaptersOf(groupsOf(work)), { look: (row, many) => { const run = many ? null : goer(row.type === 'removed' ? row.hunk.at : row.hunk.to); return run ? linkBtn('看', '在主案上翻到这一处', run, '.ag-see') : null; },
-          circle: (rows) => (marks ? linkBtn('看', '在舆图上圈出来看', () => o.map.show(marks, rows.map((r) => r.idx)), '.ag-see') : null), point: (rows) => o.map?.point(id, rows.map((r) => r.idx)) });
-        box.append(...drawn.els);
-      } catch (err) { box.append(h('p.ag-dim', '这一笔摊不开：' + msg(err))); }
-    };
-    const d = h('details.ag-past', { open: opened.has(e.id), ontoggle: () => { if (d.open) { opened.add(e.id); draw(); } else opened.delete(e.id); } }, h('summary', '改了什么'), box);
-    if (d.open) draw();
-    return d;
+  // 改了什么：照折子的样子画进 box，只看不勾。make() → 折子上的一处处（mapwork.js 的 workOf）；id、marksOf：舆图上圈得出来的才有
+  function lay(box, make, id = '', marksOf = () => null) {
+    try {
+      const work = make(), marks = marksOf(work, (key) => ring(drawn.find(key)));
+      const drawn = drawChapters(chaptersOf(groupsOf(work)), { look: (row, many) => { const run = many ? null : goer(row.type === 'removed' ? row.hunk.at : row.hunk.to); return run ? linkBtn('看', '在主案上翻到这一处', run, '.ag-see') : null; },
+        circle: (rows) => (marks ? linkBtn('看', '在舆图上圈出来看', () => o.map.show(marks, rows.map((r) => r.idx)), '.ag-see') : null), point: (rows) => (marks ? o.map.point(id, rows.map((r) => r.idx)) : null) });
+      box.append(...drawn.els);
+    } catch (err) { box.append(h('p.ag-dim', '这一笔摊不开：' + msg(err))); }
   }
+  const layStroke = (box, e, all) => lay(box, () => reopen(o.doc().scenario, all, e), 'ledger:' + e.id,
+    (work, find) => (o.map ? landedMarks({ id: 'ledger:' + e.id, work, undone: e.undone, faces: o.strokes.facesOf(e, all), find }) : null));
+  const details = (e, all) => past('改了什么', (box) => layStroke(box, e, all), opened.has(e.id), (on) => { if (on) opened.add(e.id); else opened.delete(e.id); });
+  // 旧话里折着的：落了的照账上那一笔，没落的照当时记下的那一份
+  async function unfold(box, id) {
+    const all = await o.strokes.rows(), e = all.find((x) => x.id === id);
+    if (e) layStroke(box, e, all); else put(box, h('p.ag-dim', '账上没有这一笔了'));
+  }
+  const unfoldRow = (box, row) => lay(box, () => { const sc = o.doc().scenario; return workOf(row, sc, merge(sc, row.diffs).next); });
   function action(e, all) {
     if (!e.undone) return linkBtn('撤回', '撤回这一笔；它之后还有的，一并撤', () => { if (!o.busy()) o.strokes.withdraw(e, all); });
     const again = o.strokes.againOf(e.id);
@@ -165,5 +182,5 @@ export function createLedger(o) {
   }
   function open() { if (!o.doc()) return; el.hidden = false; put(list); sum.textContent = ''; o.onshow(true); el.focus(); refresh(); }
   function close() { if (el.hidden) return false; el.hidden = true; turn++; o.onshow(false); return true; }
-  return { el, toggle() { if (el.hidden) open(); else close(); }, close, refresh };
+  return { el, toggle() { if (el.hidden) open(); else close(); }, close, refresh, goer, unfold, unfoldRow };
 }

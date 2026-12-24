@@ -842,11 +842,13 @@
 
       var evText = entry.payload && entry.payload.eventText ? String(entry.payload.eventText) : '';
       if (entry.kind === 'deadline') {
+        var dlVis = entry.visibility === 'public' ? 'public' : 'hidden';
         var revDl = {
           id: entry.id,
           day: entry.day,
           resolvedDay: day,
           kind: 'deadline',
+          visibility: dlVis,
           status: 'overdue',
           title: entry.title,
           summary: entry.summary,
@@ -856,7 +858,9 @@
         };
         _pushBounded(tl.pendingReview, revDl, REVIEW_LIMIT);
         out.deadlines.push(revDl);
-        _note(evText || ('【期限到期】' + entry.title + '（第' + day + '日）：' + revDl.reason + '。'), opts);
+        if (dlVis === 'public') {
+          _note(evText || ('【期限到期】' + entry.title + '（第' + day + '日）：' + revDl.reason + '。'), opts);
+        }
         _emit('timeline:deadline', revDl);
       } else if (entry.kind === 'arrival') {
         var arrInfo = {

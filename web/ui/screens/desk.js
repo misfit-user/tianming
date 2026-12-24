@@ -928,7 +928,9 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
       if (r.detail === 'new-letter') return '新到远方来函，时钟已暂停';
       if (r.detail === 'timeline-arrival') {
         const first = Array.isArray(r.items) && r.items[0];
-        return first ? `「${first.title || '要事'}」已到，时钟已暂停` : '要事到达，时钟已暂停';
+        return (first && first.visibility === 'public')
+          ? `「${first.title || '要事'}」已到，时钟已暂停`
+          : '要事到达，时钟已暂停';
       }
       return game.dailyMeeting?.pending()
         ? '现场约见待答，时钟已暂停。点「现场待答」处理原件，无需密钥。'
@@ -936,7 +938,9 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     }
     if (r.kind === 'deadline') {
       const first = Array.isArray(r.detail) && r.detail[0];
-      return first ? `「${first.title || '事务'}」期限已至，时钟已暂停` : '事务期限到期，时钟已暂停';
+      return (first && first.visibility === 'public')
+        ? `「${first.title || '事务'}」期限已至，时钟已暂停`
+        : '事务期限到期，时钟已暂停';
     }
     if (r.kind === 'invalidated') {
       const first = Array.isArray(r.detail) && r.detail[0];

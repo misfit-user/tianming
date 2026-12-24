@@ -2055,16 +2055,28 @@ function _trExportCurrent(){
   var txt = '[T' + sj.turn + '] ' + (sj.time||'') + '\n';
   if (sj.szjTitle) txt += '\n【' + sj.szjTitle + '】\n';
   if (sj.generatedBy !== 'endturn.referee-receipts' && sj.refereeCloseout && typeof sj.refereeCloseout === 'object') {
-    var rc = sj.refereeCloseout;
-    if (rc.badge) txt += '核结：' + rc.badge + '\n';
-    if (Array.isArray(rc.unverifiedFacets) && rc.unverifiedFacets.length) {
-      var fn = rc.unverifiedFacets.map(function(f){ return typeof f === 'string' ? f : (f && (f.title || f.id) || ''); }).filter(Boolean);
-      if (fn.length) txt += '未核必审面：' + fn.join('、') + '\n';
-    }
-    if (Array.isArray(rc.deferredVisible) && rc.deferredVisible.length) {
-      var dl = rc.deferredVisible.filter(function(d){ return d && d.title && d.known !== false; })
-        .map(function(d){ return d.title + (d.reason ? '（' + d.reason + '）' : ''); });
-      if (dl.length) txt += '留案待续：' + dl.join('；') + '\n';
+    var rc = (typeof _sjlPublicCloseout === 'function') ? _sjlPublicCloseout(sj) : sj.refereeCloseout;
+    if (rc) {
+      if (rc.badge) txt += '核结：' + rc.badge + '\n';
+      if (Array.isArray(rc.unverifiedFacets) && rc.unverifiedFacets.length) {
+        var fn = rc.unverifiedFacets.map(function(f){ return typeof f === 'string' ? f : (f && (f.title || f.id) || ''); }).filter(Boolean);
+        if (fn.length) txt += '未核必审面：' + fn.join('、') + '\n';
+      }
+      if (Array.isArray(rc.deferredVisible) && rc.deferredVisible.length) {
+        var dl = rc.deferredVisible.filter(function(d){ return d && d.title && d.known !== false; })
+          .map(function(d){
+            var rTxt = typeof _tmSanitizePublicDeferReasonFallback === 'function' ? _tmSanitizePublicDeferReasonFallback(d.reason)
+              : (typeof _sjlSanitizeDeferReason === 'function' ? _sjlSanitizeDeferReason(d.reason) : '');
+            if (!rTxt && d.reason) {
+              var rs = String(d.reason).trim();
+              rTxt = (/^(?:尚无回奏，留待下期续办|玩家就此收束，留待下期续办|本期尚未核结，留待下期续办|本期暂未成裁，留待下期续办|尚待排期兑现，留待下期续办|前事未决，留待下期续办|尚待覆核，留待下期续办|已记公开排期回案，留待下期续办)$/.test(rs) ||
+                /^待第\s*\d+\s*日公开排期兑现后继办$/.test(rs) ||
+                /^已记公开回执（(?:[sj]\d+\.)?r[1-9]\d*），留待下期续办$/.test(rs)) ? rs : '尚无回奏，留待下期续办';
+            }
+            return d.title + (rTxt ? '（' + rTxt + '）' : '');
+          });
+        if (dl.length) txt += '留案待续：' + dl.join('；') + '\n';
+      }
     }
   }
   if (sj.turnSummary) txt += '\u603B\u66F0\uFF1A' + sj.turnSummary + '\n';

@@ -212,8 +212,25 @@ export function createBio({ root, game, profile, onAudience, onLetter, onOffices
           sec('血亲', '', p.blood.length ? h('div.lz-rows', p.blood.map((m) => h('p', h('span', m.relation), h('b', link(m.name, m.known, m.name + (m.dead ? ' †' : '')))))) : stub('暂无血亲记录。')))
       ];
     } else if (vol === 'career') {
+      const closeoutNode = (rc) => {
+        if (!rc) return null;
+        const pills = [];
+        if (rc.wrapped) pills.push(h('em.lz-ref-pill', '就此收束'));
+        if (rc.resumedFromJournal) pills.push(h('em.lz-ref-pill', '断点续办'));
+        if (rc.historianFallback) pills.push(h('em.lz-ref-pill', '回执直录'));
+        if (rc.unverifiedFacets && rc.unverifiedFacets.length) pills.push(h('em.lz-ref-pill.warn', `未核必审面 ${num(rc.unverifiedFacets.length)}`));
+        if (rc.landedUnclosedCount > 0) pills.push(h('em.lz-ref-pill.warn', `已落未结 ${num(rc.landedUnclosedCount)}`));
+        if (rc.gapCount > 0) pills.push(h('em.lz-ref-pill', `缺口 ${num(rc.gapCount)}`));
+        const unvNames = (rc.unverifiedFacets || []).map((f) => f.title || f.id).filter(Boolean);
+        const defRows = (rc.deferredVisible || []).filter((d) => d && d.title && d.known !== false);
+        return h('div.lz-referee',
+          h('div.lz-ref-head', h('i.lz-ref-seal', '核结'), h('span.lz-ref-badge', rc.badge || ''), pills.length ? h('span.lz-ref-pills', pills) : null),
+          unvNames.length ? h('p.lz-ref-warn', `本期以下必审面未获核验：${unvNames.join('、')}。`) : null,
+          defRows.length ? h('div.lz-ref-def', h('h6', '本期留案待续'), h('ul', defRows.map((d) => h('li', h('strong', d.title), d.reason ? h('span', `（${d.reason}）`) : null)))) : null);
+      };
       body = [
-        sec('纪传长卷', '履历·近事 编年', p.career.length ? h('ol.lz-ribbon', p.career.map((c) => h('li' + (c.key ? '.key' : ''), h('span', c.when), h('em', c.tag), h('b', c.title), c.desc ? h('p', c.desc) : null))) : stub('尚无履历近事。')),
+        sec('纪传长卷', '履历·近事 编年', p.career.length ? h('ol.lz-ribbon', p.career.map((c) => h('li' + (c.key ? '.key' : '') + (c.refereeCloseout ? '.has-referee' : ''),
+          h('span', c.when), h('em', c.tag), h('b', c.title), c.desc ? h('p', c.desc) : null, c.refereeCloseout ? closeoutNode(c.refereeCloseout) : null))) : stub('尚无履历近事。')),
         sec('官制与任事', '', rows(p.post)),
         p.domains.length ? sec('人生历练', '按领域', h('div.lz-traits', p.domains.map(([d, n]) => h('span', `${d} ×${num(n)}`))), h('div.lz-life', p.lifeExp.map((e) => h('p', h('span', `〔${e.domain}〕`), e.desc)))) : null
       ];
@@ -322,7 +339,20 @@ export function createBio({ root, game, profile, onAudience, onLetter, onOffices
     if (p.bio) L.push('', p.bio);
     L.push('', `才具：${p.eight.map(([k, v]) => `${k}${v}`).join(' ')}`, `五常：${p.wuchang.map(([k, v]) => `${k}${v ?? '未详'}`).join(' ')}`, `心性：${p.heart.filter(([, v]) => v != null).map(([k, v]) => `${k}${v}`).join(' ')}`);
     if (p.goal) L.push(`志向：${p.goal}`);
-    if (p.career.length) { L.push('', '纪传：'); p.career.forEach((c) => L.push(`　${c.when}　${c.title}${c.desc ? '　' + c.desc : ''}`)); }
+    if (p.career.length) {
+      L.push('', '纪传：');
+      p.career.forEach((c) => {
+        L.push(`　${c.when}　${c.title}${c.desc ? '　' + c.desc : ''}`);
+        if (c.refereeCloseout) {
+          const rc = c.refereeCloseout;
+          if (rc.badge) L.push(`　　〔核结〕${rc.badge}`);
+          const unv = (rc.unverifiedFacets || []).map((f) => f.title || f.id).filter(Boolean);
+          if (unv.length) L.push(`　　〔未核必审面〕${unv.join('、')}`);
+          const defs = (rc.deferredVisible || []).filter((d) => d && d.title && d.known !== false).map((d) => `${d.title}${d.reason ? `（${d.reason}）` : ''}`);
+          if (defs.length) L.push(`　　〔留案待续〕${defs.join('；')}`);
+        }
+      });
+    }
     const url = URL.createObjectURL(new Blob([L.join('\n')], { type: 'text/plain;charset=utf-8' }));
     const a = h('a', { href: url, download: `${p.name}·列传.txt` });
     document.body.append(a);

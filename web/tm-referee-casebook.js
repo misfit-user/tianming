@@ -69,6 +69,7 @@
           kind: 'order', from: '令', known: true, priority: true, score: 1000,
           isOrder: true,
           title: '玩家诏令·' + cat + '：' + clip(text, 28),
+          publicBasis: { kind: 'order', ref: 'order:' + cat, label: '玩家令旨' },
           note: '玩家本期所下之令，必办。',
           keys: ['order:' + cat],
           materials: ['【诏令原文·' + cat + '】' + text]
@@ -83,6 +84,7 @@
         kind: 'order', from: '令', known: true, priority: true, score: 960,
         isOrder: true,
         title: '玩家行止：' + clip(xingluText, 28),
+        publicBasis: { kind: 'order', ref: 'order:xinglu', label: '玩家行止' },
         note: '玩家本期个人行止与私下会见，必办。',
         keys: ['order:xinglu'],
         materials: ['【玩家行止原文】' + xingluText]
@@ -95,12 +97,14 @@
       if (et.turn != null && Number(et.turn) === turn && str(et.content)) {
         var already = rows.some(function(r) { return r.materials.some(function(m) { return m.indexOf(str(et.content)) >= 0; }); });
         if (!already) {
+          var eKey = 'edict:' + str(et.id || et.title);
           push({
             kind: 'order', from: '令', known: true, priority: true, score: 980,
             isOrder: true,
             title: '颁行诏令：' + clip(et.title || et.content, 28),
+            publicBasis: { kind: 'order', ref: eKey, label: '玩家令旨' },
             note: '在册诏令待推演核办。',
-            keys: ['edict:' + str(et.id || et.title)],
+            keys: [eKey],
             materials: ['【诏令追踪 ' + str(et.id) + '】' + str(et.content)]
           });
         }
@@ -110,16 +114,22 @@
     // 显式外部附加条目（如自定义冲突测试、奏疏批复、问对承诺）
     arr(opts.extraItems).forEach(function(ex, idx) {
       if (!ex || !str(ex.title)) return;
+      var exKnown = ex.known !== false;
+      var exOrder = ex.kind === 'order' || ex.from === '令';
+      var exKeys = arr(ex.keys).map(str).filter(Boolean);
       push({
         kind: str(ex.kind) || 'matter',
         from: str(ex.from) || '令',
-        known: ex.known !== false,
+        known: exKnown,
         priority: ex.priority !== false,
         score: Number(ex.score) || 900 - idx,
-        isOrder: ex.kind === 'order' || ex.from === '令',
+        isOrder: exOrder,
         title: str(ex.title),
+        publicTitle: exKnown ? str(ex.publicTitle || ex.title) : '',
+        publicBasis: exKnown ? (ex.publicBasis && typeof ex.publicBasis === 'object' ? clone(ex.publicBasis)
+          : (exOrder ? { kind: 'order', ref: exKeys[0] || ('order:extra-' + idx), label: '玩家令旨' } : null)) : null,
         note: str(ex.note),
-        keys: arr(ex.keys),
+        keys: exKeys,
         materials: arr(ex.materials).length ? arr(ex.materials) : (str(ex.note) ? [str(ex.note)] : [])
       });
     });
@@ -162,14 +172,17 @@
         reviews.forEach(function(rv) {
           if (!rv || !rv.id) return;
           var label = rv.status === 'invalidated' ? '原据作废回案' : '排期到期待核';
+          var rvPublic = rv.visibility === 'public';
           push({
             kind: 'review',
             from: '回案',
-            known: rv.visibility === 'public',
+            known: rvPublic,
             priority: true,
             score: 850,
             isOrder: false,
             title: label + '：' + clip(rv.title || rv.id, 30),
+            publicTitle: rvPublic ? (label + '：' + clip(rv.title || rv.id, 30)) : '',
+            publicBasis: rvPublic ? { kind: 'timeline', ref: 'timeline:' + str(rv.id), label: '公开排期回案' } : null,
             note: str(rv.reason || rv.summary),
             keys: ['timeline:' + str(rv.id)],
             materials: ['【时间线回案 ' + str(rv.id) + '】状态=' + str(rv.status) + '；标题=' + str(rv.title) +
@@ -186,14 +199,19 @@
       : (game && Array.isArray(game._refereeDeferred) ? game._refereeDeferred : []);
     deferredList.forEach(function(def) {
       if (!def || !str(def.title)) return;
+      var defKnown = !!def.known;
+      var defPubBase = str(def.publicTitle || def.title);
       push({
         kind: 'carry',
         from: '留案',
-        known: !!def.known,
+        known: defKnown,
+        hasHiddenSource: !defKnown || !!def.hasHiddenSource,
         priority: true,
         score: 780,
         isOrder: false,
         title: '续办留案：' + clip(def.title, 30),
+        publicTitle: defKnown ? ('续办留案：' + clip(defPubBase, 30)) : '',
+        publicBasis: defKnown && def.publicBasis && typeof def.publicBasis === 'object' ? clone(def.publicBasis) : null,
         note: '上次留案缘由：' + (str(def.reason) || '尚无回奏'),
         keys: arr(def.keys),
         materials: ['【上次留案】原标题=' + str(def.title) + (str(def.reason) ? '；留案缘由=' + str(def.reason) : '')].concat(arr(def.materials))
@@ -232,16 +250,20 @@
       var group = buckets[r];
       var ordersCount = group.filter(function(x) { return x.isOrder; }).length;
       var collision = ordersCount > 1 || group.some(function(x) { return x.collision; });
-      // 并案题名优先取玩家令或玩家已知条目，防止混入隐藏引擎条目时借已知标记泄出暗线标题。
-      var head = group.find(function(x) { return x.isOrder; }) || group.find(function(x) { return x.known; }) || group[0];
+      // 并案题名优先取玩家令或玩家已知条目，防止混入隐藏引擎条目时借已知标记泄出暗线标题；
+      // 玩家侧 publicTitle 仅计已知件数，绝不泄出合并进来的隐案条数或题名。
+      var knownRows = group.filter(function(x) { return x.known; });
+      var hasHiddenSource = group.some(function(x) { return !x.known || !!x.hasHiddenSource; });
+      var head = group.find(function(x) { return x.isOrder; }) || knownRows[0] || group[0];
+      var publicHead = knownRows.find(function(x) { return x.isOrder; }) || knownRows[0] || null;
+      var basisRow = knownRows.find(function(x) { return x.isOrder && x.publicBasis; }) || knownRows.find(function(x) { return x.publicBasis; }) || null;
       var allKeys = [];
       var allMats = [];
-      var known = false;
+      var known = knownRows.length > 0;
       var priority = collision;
       var maxScore = 0;
 
       group.forEach(function(x) {
-        if (x.known) known = true;
         if (x.priority) priority = true;
         if (x.score > maxScore) maxScore = x.score;
         x.keys.forEach(function(k) { if (allKeys.indexOf(k) < 0) allKeys.push(k); });
@@ -249,15 +271,21 @@
       });
 
       var title = (collision ? '【撞车】' : '') + head.title + (group.length > 1 ? '（并 ' + group.length + ' 件）' : '');
+      var publicTitle = publicHead
+        ? ((collision ? '【撞车】' : '') + str(publicHead.publicTitle || publicHead.title) + (knownRows.length > 1 ? '（并 ' + knownRows.length + ' 件）' : ''))
+        : '';
       var note = group.map(function(x) { return x.title + (x.note ? '：' + x.note : ''); }).join('\n');
       return {
         kind: head.kind,
         from: collision ? '撞车' : head.from,
         known: known,
+        hasHiddenSource: hasHiddenSource,
+        publicBasis: basisRow ? clone(basisRow.publicBasis) : null,
         priority: priority,
         collision: collision,
         score: maxScore + (collision ? 500 : 0),
         title: title,
+        publicTitle: publicTitle,
         note: note,
         keys: allKeys,
         materials: allMats
@@ -287,9 +315,12 @@
       dossiers[id] = {
         id: id,
         title: m.title,
+        publicTitle: m.publicTitle,
         from: m.from,
         kind: m.kind,
         collision: m.collision,
+        hasHiddenSource: m.hasHiddenSource,
+        publicBasis: m.publicBasis,
         keys: m.keys.slice(),
         materials: m.materials.slice(),
         note: m.note
@@ -297,9 +328,12 @@
       items.push({
         id: id,
         title: m.title,
+        publicTitle: m.publicTitle,
         kind: m.kind,
         from: m.from,
         known: m.known,
+        hasHiddenSource: m.hasHiddenSource,
+        publicBasis: m.publicBasis,
         keys: m.keys,
         note: m.note
       });
@@ -342,8 +376,14 @@
       return {
         id: it.id,
         title: it.title,
+        publicTitle: it.known ? str(it.publicTitle || (dos && dos.publicTitle) || it.title) : '',
         known: !!it.known,
+        hasHiddenSource: !it.known || !!it.hasHiddenSource,
         reason: str(it.reason),
+        by: str(it.by),
+        publicNotice: str(it.publicNotice),
+        publicRef: str(it.publicRef),
+        publicBasis: it.known && it.publicBasis ? clone(it.publicBasis) : null,
         keys: arr(it.keys),
         materials: dos ? arr(dos.materials).slice(0, 6) : (str(it.note) ? [str(it.note)] : [])
       };
@@ -462,12 +502,21 @@
       {
         name: 'deferMatter',
         effect: 'control',
-        description: '留案：对本期确有阻碍、暂无法裁决且尚未落账的非面条目留待下次推演；五必审面与已落账条目不可留案。',
+        description: '留案：对本期确有阻碍、暂无法裁决且尚未落账的非面条目留待下次推演；五必审面与已落账条目不可留案。reason 仅供裁判内部跨期承接、绝不直接展给玩家；玩家侧留案提示仅按封闭 publicNotice 或经核验的公开凭据 publicRef 生成。',
         parameters: {
           type: 'object', additionalProperties: false,
           properties: {
             matter: { type: 'string', description: '案单条目编号。' },
-            reason: { type: 'string', description: '留案缘由（2 至 200 字）。' }
+            reason: { type: 'string', description: '裁判内部留案缘由（2 至 200 字，仅内部承接，不向玩家展示）。' },
+            publicNotice: {
+              type: 'string',
+              enum: ['pending_reply', 'awaiting_schedule', 'awaiting_prerequisite', 'pending_review'],
+              description: '可选：玩家可见的封闭留案提示类别（不写则默认「尚无回奏，留待下期续办」）。'
+            },
+            publicRef: {
+              type: 'string',
+              description: '可选：玩家可见的公开凭据编号（如公开排期 timeline:<id> 或本期公开回执号；须经系统核验确属公开方才采用）。'
+            }
           },
           required: ['matter', 'reason']
         },
@@ -479,7 +528,9 @@
           if (item.kind === 'facet') return { ok: false, reason: '五必审面不能留案，请查核后调 closeMatter 结案' };
           if (writes.book.of(item.id).length > 0) return { ok: false, reason: '本件已有实际落账，不能留案；请调 closeMatter 核账结案' };
           if (reason.length < 2 || reason.length > 200) return { ok: false, reason: '留案缘由须为 2 至 200 字' };
-          var r = ctx.docket.defer(id, reason);
+          var publicNotice = str(input.publicNotice);
+          var publicRef = str(input.publicRef).slice(0, 80);
+          var r = ctx.docket.defer(id, reason, 'model', { publicNotice: publicNotice, publicRef: publicRef });
           if (!r.ok) return { ok: false, reason: r.reason };
           return { ok: true, text: item.id + ' 已留案，记「尚无回奏」，下次推演再办。', matters: [item.id] };
         }

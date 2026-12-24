@@ -777,16 +777,29 @@
 
   // ─── 归哪一件 ───
   function statusName(item) { var S = Referee.Docket && Referee.Docket.STATUS; return (S && S[item.status]) || item.status; }
+  function projectMatter(item) {
+    return {
+      id: item.id,
+      title: str(item.title),
+      publicTitle: str(item.publicTitle),
+      from: str(item.from),
+      kind: str(item.kind),
+      known: !!item.known,
+      hasHiddenSource: !!item.hasHiddenSource,
+      publicBasis: item.publicBasis && typeof item.publicBasis === 'object' ? JSON.parse(JSON.stringify(item.publicBasis)) : null,
+      keys: Array.isArray(item.keys) ? item.keys.slice() : []
+    };
+  }
   function matterOf(input, ctx) {
     var docket = ctx.docket, id = str(input.matter);
     if (id) {
       var item = docket.get(id);
       if (!item) return { error: '案单上没有「' + id + '」（或不归你办），这笔不知归哪一件' };
       if (item.status !== 'open' && item.status !== 'active') return { error: item.id + ' ' + statusName(item) + '，不能再往里记账' };
-      return { id: item.id, title: str(item.title), from: str(item.from) };
+      return projectMatter(item);
     }
     var open = docket.active();
-    if (open) return { id: open.id, title: str(open.title), from: str(open.from) };
+    if (open) return projectMatter(open);
     return { error: '这笔不知归哪一件：先调卷开一件，或写明件号（matter）' };
   }
 
@@ -1000,7 +1013,7 @@
       var api = Referee.Measures;
       if (!api || typeof api.register !== 'function') return { ok: false, reason: '自定义记量模块未装上（TM.Referee.Measures）' };
       var r = api.register(world(), global.P, spec);
-      if (r.ok) landed.push({ field: 'referee_measures', row: { key: r.key, value: r.entry.value, unit: r.entry.unit, min: r.entry.min, max: r.entry.max, owner: r.entry.owner } });
+      if (r.ok) landed.push({ field: 'referee_measures', row: { key: r.key, value: r.entry.value, unit: r.entry.unit, min: r.entry.min, max: r.entry.max, owner: r.entry.owner, visibility: r.entry.visibility } });
       return r;
     };
     kit.touchMeasure = function(name) {

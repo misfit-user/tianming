@@ -248,7 +248,53 @@
   });
 
   // ─── 登记新量（registerMeasure，非旧 SC1 输出字段：census: false） ───
-  function lookRegisterMeasure(input, kit) {
+  function resolveMeasurePublicBasis(game, matter, rawPublicRef) {
+    if (!matter || matter.known !== true) return null;
+    var ref = str(rawPublicRef);
+    var turn = Number(game && game.turn) || 1;
+    if (ref) {
+      if (ref.indexOf('timeline:') === 0) {
+        var tid = str(ref.slice(9));
+        if (!tid || !TM.Timeline) return null;
+        var pend = typeof TM.Timeline.listPending === 'function' ? (TM.Timeline.listPending(game, { visibility: 'public' }) || []) : [];
+        var hitPend = pend.find(function(e) { return e && str(e.id) === tid && e.visibility === 'public'; });
+        if (hitPend) return { kind: 'timeline', ref: 'timeline:' + tid, label: '公开排期（第 ' + (Number(hitPend.day) || 0) + ' 日）' };
+        var revs = typeof TM.Timeline.listPendingReview === 'function' ? (TM.Timeline.listPendingReview(game) || []) : [];
+        var hitRev = revs.find(function(e) { return e && str(e.id) === tid && e.visibility === 'public'; });
+        if (hitRev) return { kind: 'timeline', ref: 'timeline:' + tid, label: '公开排期回案' };
+        return null;
+      }
+      if (ref === 'evtLog' || ref.indexOf('evtLog:') === 0) {
+        var evts = Array.isArray(game && game.evtLog) ? game.evtLog : [];
+        var hasPubEvt = evts.some(function(e) {
+          if (!e || typeof e !== 'object' || Number(e.turn) !== turn) return false;
+          if (e.credibility === 'public') return true;
+          return ['天下', '外交', '继承', '势力', '封臣', '诏令'].indexOf(str(e.type || e.category)) >= 0;
+        });
+        return hasPubEvt ? { kind: 'evtLog', ref: 'evtLog:t' + turn, label: '朝野公开布告' } : null;
+      }
+      if (ref.indexOf('order:') === 0 || ref.indexOf('edict:') === 0) {
+        var keys = Array.isArray(matter.keys) ? matter.keys : [];
+        if (keys.indexOf(ref) >= 0 && matter.publicBasis && matter.publicBasis.kind === 'order') {
+          return { kind: 'order', ref: ref, label: str(matter.publicBasis.label) || '玩家令旨' };
+        }
+        return null;
+      }
+      return null;
+    }
+    // 未显式指定 publicRef：仅纯粹公开案源（无混入隐案、非必审面）自带公开凭据时允许继承
+    if (matter.hasHiddenSource === true || matter.kind === 'facet' || matter.kind === 'added') return null;
+    if (matter.publicBasis && typeof matter.publicBasis === 'object') {
+      return {
+        kind: str(matter.publicBasis.kind),
+        ref: str(matter.publicBasis.ref),
+        label: str(matter.publicBasis.label)
+      };
+    }
+    return null;
+  }
+
+  function lookRegisterMeasure(input, kit, how) {
     var M = Referee.Measures;
     if (!M || typeof M.validate !== 'function') return stop('自定义记量模块未装上（TM.Referee.Measures）');
     var owner = str(input.owner);
@@ -256,10 +302,26 @@
       var fac = kit.find('fac', owner);
       if (fac && fac.it) owner = str(fac.it.name);
     }
-    var checked = M.validate(kit.world(), global.P, Object.assign({}, input, { owner: owner || '全局' }));
+    var matter = how && how.matter;
+    var wantPublic = str(input.visibility) === 'public';
+    var publicBasis = wantPublic ? resolveMeasurePublicBasis(kit.world(), matter, input.publicRef) : null;
+    var sourceVisibility = (matter && matter.known === true && (!matter.hasHiddenSource || !!publicBasis)) ? 'public' : 'hidden';
+    var checked = M.validate(kit.world(), global.P, Object.assign({}, input, {
+      owner: owner || '全局',
+      visibility: wantPublic ? 'public' : 'hidden',
+      sourceVisibility: sourceVisibility,
+      sourceMatterId: matter ? str(matter.id) : '',
+      publicBasis: publicBasis,
+      publicDescription: str(input.publicDescription)
+    }));
     if (!checked.ok) return stop(checked.reason);
     if (input.wantedTool !== undefined && str(input.wantedTool).length > 80) return stop('wantedTool 不可超过 80 字');
-    return { keys: [], spec: checked.spec, wantedTool: str(input.wantedTool) };
+    return {
+      keys: [],
+      spec: checked.spec,
+      wantedTool: str(input.wantedTool),
+      downgradedFromPublic: wantPublic && checked.spec.visibility !== 'public'
+    };
   }
 
   function runRegisterMeasure(input, kit, how) {
@@ -278,12 +340,17 @@
       workaround: '登记新量 ' + r.key + ' = ' + s.value + s.unit + ' [' + s.min + ', ' + s.max + ']',
       wantedTool: how.look.wantedTool
     });
+    var visNote = s.visibility === 'public'
+      ? '；已凭「' + s.publicBasis.label + '」向玩家公开'
+      : (how.look.downgradedFromPublic
+        ? '；因案源非公开或缺少有效公开凭据/玩家可知描述，已降级为裁判内部掌握（不向玩家展示）'
+        : '；仅裁判内部掌握（不向玩家展示）');
     return {
       ok: true,
       changed: true,
       text: '已登记本局自定义记量「' + r.key + '」= ' + s.value + s.unit + '（范围 ' + s.min + '～' + s.max + '，归属 ' + s.owner +
-        '；路径 vars.' + r.key + '.value，已记入缺口单）。',
-      entry: { key: r.key, value: s.value, unit: s.unit, min: s.min, max: s.max, owner: s.owner }
+        '；路径 vars.' + r.key + '.value' + visNote + '，已记入缺口单）。',
+      entry: { key: r.key, value: s.value, unit: s.unit, min: s.min, max: s.max, owner: s.owner, visibility: s.visibility }
     };
   }
 
@@ -291,19 +358,22 @@
     name: 'registerMeasure',
     field: '',
     census: false,
-    description: '登记新量：当既有账本与剧本变量均无对应字段时，向当前存档登记一个带「裁判量·」前缀的数值量（随存档保存，上限受设置约束）。禁止与核心账本或已有变量撞名；登记后可通过 anyPath 读写 vars.裁判量·名.value，并自动记入缺口单。',
+    description: '登记新量：当既有账本与剧本变量均无对应字段时，向当前存档登记一个带「裁判量·」前缀的数值量（随存档保存，上限受设置约束）。缺省为 hidden 仅裁判内部掌握；仅当案源公开、具备有效公开凭据且提供玩家可知描述（publicDescription）时方可设为 public 向玩家展示。禁止与核心账本或已有变量撞名；登记后可通过 anyPath 读写 vars.裁判量·名.value，并自动记入缺口单。',
     parameters: {
       type: 'object',
       additionalProperties: false,
       properties: {
         name: { type: 'string', description: '量名（1 至 24 字，系统自动加「裁判量·」前缀）。' },
-        description: { type: 'string', description: '该量记录什么事实（1 至 120 字）。' },
+        description: { type: 'string', description: '裁判内部说明：该量记录什么事实（1 至 120 字，不直接向玩家展示）。' },
         unit: { type: 'string', enum: Referee.Measures ? Referee.Measures.UNITS : ['点', '人', '户', '件', '处', '里', '日', '次'], description: '通用单位（八选一）。' },
         min: { type: 'number', description: '下限（有限数，须小于 max）。' },
         max: { type: 'number', description: '上限（有限数，须大于 min）。' },
         value: { type: 'number', description: '初值（须落在 [min, max] 内）。' },
         owner: { type: 'string', description: '归属势力（编号或全名）或「全局」，缺省为「全局」。' },
-        reason: { type: 'string', description: '为何现有账目放不下此量（1 至 160 字）。' },
+        reason: { type: 'string', description: '裁判内部缘由：为何现有账目放不下此量（1 至 160 字，仅入缺口单，绝不向玩家展示）。' },
+        visibility: { type: 'string', enum: ['hidden', 'public'], description: '玩家可见性（默认 hidden 仅裁判掌握；公开须提供 publicDescription 且通过公开凭据核验）。' },
+        publicDescription: { type: 'string', description: '玩家可知描述（仅 visibility=public 时向玩家展示，1 至 120 字，不得夹带未公开内情）。' },
+        publicRef: { type: 'string', description: '公开凭据编号（可选，如公开排期 timeline:<id>、evtLog 或本件令旨键 order:<cat>）。' },
         wantedTool: { type: 'string', description: '建议将来补上的专门字段或写口（可省）。' },
         matter: { type: 'string', description: '归入的案单件号，可省。' }
       },

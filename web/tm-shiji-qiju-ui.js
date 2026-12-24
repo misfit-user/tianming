@@ -46,16 +46,40 @@ function _sjlRecordPreview(sj){
   if (!parts.length && sj.zhengwen) parts.push('<div class="sj-preview-line"><span>政文</span>' + escHtml(_sjlTrimText(sj.zhengwen, 420)) + '</div>');
   return parts.join('');
 }
+function _sjlSanitizeDeferReason(rawReason){
+  var s = String(rawReason == null ? '' : rawReason).trim();
+  if (!s) return '';
+  if (typeof TM !== 'undefined' && TM && TM.Referee && TM.Referee.Harness && typeof TM.Referee.Harness.sanitizePublicDeferReason === 'function') {
+    return TM.Referee.Harness.sanitizePublicDeferReason(s);
+  }
+  if (/^(?:尚无回奏，留待下期续办|玩家就此收束，留待下期续办|本期尚未核结，留待下期续办|本期暂未成裁，留待下期续办|尚待排期兑现，留待下期续办|前事未决，留待下期续办|尚待覆核，留待下期续办|已记公开排期回案，留待下期续办)$/.test(s) ||
+      /^待第\s*\d+\s*日公开排期兑现后继办$/.test(s) ||
+      /^已记公开回执（(?:[sj]\d+\.)?r[1-9]\d*），留待下期续办$/.test(s)) {
+    return s;
+  }
+  return '尚无回奏，留待下期续办';
+}
 function _sjlPublicCloseout(sj){
   if (!sj || sj.generatedBy === 'endturn.referee-receipts') return null;
-  return (sj.refereeCloseout && typeof sj.refereeCloseout === 'object') ? sj.refereeCloseout : null;
+  var raw = sj.refereeCloseout;
+  if (!raw || typeof raw !== 'object') return null;
+  if (typeof TM !== 'undefined' && TM && TM.Referee && TM.Referee.Harness && typeof TM.Referee.Harness.sanitizePublicCloseout === 'function') {
+    return TM.Referee.Harness.sanitizePublicCloseout(raw);
+  }
+  var def = Array.isArray(raw.deferredVisible)
+    ? raw.deferredVisible.filter(function(d){ return d && d.title && d.known !== false; }).map(function(d){
+      return { title: String(d.title).trim().slice(0, 80), reason: _sjlSanitizeDeferReason(d.reason) };
+    }) : [];
+  return Object.assign({}, raw, { deferredVisible: def });
 }
 function _sjlRefereeCloseoutHtml(closeout){
   if (!closeout || typeof closeout !== 'object') return '';
   if (typeof _tmFormatRefereeCloseoutHtml === 'function') return _tmFormatRefereeCloseoutHtml(closeout);
   var badge = String(closeout.badge || '').trim();
   var unv = Array.isArray(closeout.unverifiedFacets) ? closeout.unverifiedFacets : [];
-  var def = Array.isArray(closeout.deferredVisible) ? closeout.deferredVisible.filter(function(d){ return d && d.title && d.known !== false; }) : [];
+  var def = Array.isArray(closeout.deferredVisible) ? closeout.deferredVisible.filter(function(d){ return d && d.title && d.known !== false; }).map(function(d){
+    return { title: String(d.title).trim(), reason: _sjlSanitizeDeferReason(d.reason) };
+  }) : [];
   if (!badge && !unv.length && !def.length) return '';
   var h = '<div class="tr-referee-box"><div class="tr-referee-head"><span class="tr-referee-seal">核结</span><span class="tr-referee-badge">' + escHtml(badge) + '</span></div>';
   if (unv.length) {

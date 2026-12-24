@@ -7,6 +7,7 @@
 // 写口一处：对此人的批注，存本机 localStorage「tm_zhubi_<名>」，与现行图志同键，不入存档。
 import { num, turnTag } from '../core/numerals.js';
 import { fetchWithRetry } from '../core/net.js';
+import { refereeCloseoutOf } from './select.js';
 
 const w = window;
 // 性情词条的说明（特质库：加成一句、行事一句）；库里没有的词条（剧本自拟）就不写
@@ -125,11 +126,13 @@ export function person(name) {
         title: str(a.title) || '年谱记事',
         desc: str(a.summary) || (Array.isArray(a.entries) ? a.entries.map((e) => [str(e.title), str(e.text)].filter(Boolean).join('：')).join('；') : ''),
         key: true,
-        tag: '年谱'
+        tag: '年谱',
+        refereeCloseout: refereeCloseoutOf(a)
       })))],
     personalAnnals: (G()._personalAnnals && Array.isArray(G()._personalAnnals[c.id]) ? G()._personalAnnals[c.id] : []).map((a) => ({
       id: str(a.id), turn: a.turn || 0, day: a.day || 0, date: str(a.date), title: str(a.title), summary: str(a.summary),
-      entries: Array.isArray(a.entries) ? a.entries.map((e) => ({ title: str(e.title), text: str(e.text), source: str(e.source) })) : []
+      entries: Array.isArray(a.entries) ? a.entries.map((e) => ({ title: str(e.title), text: str(e.text), source: str(e.source) })) : [],
+      refereeCloseout: refereeCloseoutOf(a)
     })),
     post: [['现职', p.officialTitle || p.title || '未仕'], ['品秩', p.rank || '未记'], ['出身', p.learning || '未记'], ['任所', [str(p.location) || '未记', p._travelTo ? str(p._travelTo.toLocation || p._travelTo) : ''].filter(Boolean).join(' → ')]],
     domains: Object.entries(domains), lifeExp,

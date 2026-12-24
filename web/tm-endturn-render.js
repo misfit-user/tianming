@@ -436,13 +436,29 @@ function buildWorldChangeDigest() {
   return '【上一回合天下变动】（据此判断时局与战机）\n' + sections.join('\n');
 }
 
+function _tmSanitizePublicDeferReasonFallback(rawReason) {
+  var s = String(rawReason == null ? '' : rawReason).trim();
+  if (!s) return '';
+  if (typeof TM !== 'undefined' && TM.Referee && TM.Referee.Harness && typeof TM.Referee.Harness.sanitizePublicDeferReason === 'function') {
+    return TM.Referee.Harness.sanitizePublicDeferReason(s);
+  }
+  if (/^(?:尚无回奏，留待下期续办|玩家就此收束，留待下期续办|本期尚未核结，留待下期续办|本期暂未成裁，留待下期续办|尚待排期兑现，留待下期续办|前事未决，留待下期续办|尚待覆核，留待下期续办|已记公开排期回案，留待下期续办)$/.test(s) ||
+      /^待第\s*\d+\s*日公开排期兑现后继办$/.test(s) ||
+      /^已记公开回执（(?:[sj]\d+\.)?r[1-9]\d*），留待下期续办$/.test(s)) {
+    return s;
+  }
+  return '尚无回奏，留待下期续办';
+}
+
 function _tmFormatRefereeCloseoutHtml(closeout) {
   if (!closeout || typeof closeout !== 'object') return '';
   var sanitize = (typeof TM !== 'undefined' && TM.Referee && TM.Referee.Harness && typeof TM.Referee.Harness.sanitizePublicCloseout === 'function')
     ? TM.Referee.Harness.sanitizePublicCloseout : null;
   var c = sanitize ? sanitize(closeout) : closeout;
   var defList = c && Array.isArray(c.deferredVisible)
-    ? c.deferredVisible.filter(function(item) { return item && item.title && item.known !== false; })
+    ? c.deferredVisible.filter(function(item) { return item && item.title && item.known !== false; }).map(function(item) {
+      return { title: String(item.title).trim(), reason: _tmSanitizePublicDeferReasonFallback(item.reason) };
+    })
     : [];
   if (!c || (!c.badge && !(c.unverifiedFacets && c.unverifiedFacets.length) && !defList.length && !c.wrapped)) return '';
   var esc = typeof escHtml === 'function' ? escHtml : function(s) {

@@ -47,13 +47,16 @@
       if (byId[id]) throw new Error('案单的件编号重复：' + id);
       var item = {
         id: id, title: title, kind: added ? 'added' : str(raw.kind || 'matter'),
+        publicTitle: !added && raw.known ? str(raw.publicTitle || title).trim() : '',
         optional: added ? true : !!raw.optional,   // 增补的不必这次办完（3.5），收工时没结的替它留案
         keys: Array.isArray(raw.keys) ? raw.keys.map(str) : [],
         note: str(raw.note),
         from: added ? '增补' : str(raw.from), // 来处：写前闸按它开关写口（推2-4，3.7）；增补的一律是「增补」，工具怎么说都不算
         known: !added && !!raw.known, // 增补的是推演当中才冒出来的，玩家本来不知道，工具怎么说都不算
+        hasHiddenSource: added ? true : !!raw.hasHiddenSource,
+        publicBasis: !added && raw.known && raw.publicBasis && typeof raw.publicBasis === 'object' ? copy(raw.publicBasis) : null,
         status: 'open', returns: 0, blocks: 0, refusals: 0,
-        result: null, account: '', reason: '', by: ''
+        result: null, account: '', reason: '', by: '', publicNotice: '', publicRef: ''
       };
       list.push(item); byId[id] = item;
       return item;
@@ -77,7 +80,15 @@
       moved(type, item, { status: status });
       return { ok: true, item: copy(item) };
     }
-    function defer(id, reason, by) { return settle(find(id), 'deferred', { reason: str(reason), by: str(by || 'model') }, 'defer'); }
+    function defer(id, reason, by, pub) {
+      pub = pub && typeof pub === 'object' ? pub : {};
+      return settle(find(id), 'deferred', {
+        reason: str(reason),
+        by: str(by || 'model'),
+        publicNotice: str(pub.publicNotice).trim(),
+        publicRef: str(pub.publicRef).trim()
+      }, 'defer');
+    }
 
     var docket = {
       limits: copy(limits),

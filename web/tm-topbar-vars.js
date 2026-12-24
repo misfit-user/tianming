@@ -1517,14 +1517,41 @@ function _allVarsIsRefereeMeasure(k, v) {
   return typeof k === 'string' && k.indexOf('裁判量·') === 0 && k.length > 4;
 }
 
+function _allVarsIsPublicRefereeMeasure(k, v) {
+  if (!_allVarsIsRefereeMeasure(k, v)) return false;
+  var api = typeof TM !== 'undefined' && TM && TM.Referee && TM.Referee.Measures;
+  if (api && typeof api.isPublicVisible === 'function') return api.isPublicVisible(v);
+  if (_allVarsIsHidden(v)) return false;
+  if (v.visibility !== 'public' || v.sourceVisibility === 'hidden') return false;
+  var b = v.publicBasis;
+  if (!b || typeof b !== 'object' || !b.kind || !b.ref || !b.label) return false;
+  return !!String(v.publicDescription || '').trim();
+}
+
+function _allVarsScenarioRows() {
+  if (typeof P === 'undefined' || !P || !P.variables) return [];
+  var vs = P.variables;
+  if (Array.isArray(vs)) return vs;
+  if (typeof vs === 'object') {
+    return [].concat(Array.isArray(vs.base) ? vs.base : [], Array.isArray(vs.other) ? vs.other : []);
+  }
+  return [];
+}
+
 function _renderAllVarsBody() {
   var body = document.getElementById('all-vars-body');
   if (!body) return;
 
   // 剧本编辑器定义的变量（P.variables）
-  var scenarioVars = (typeof P !== 'undefined' && Array.isArray(P.variables)) ? P.variables : [];
+  var scenarioVars = _allVarsScenarioRows().filter(function(sv) { return sv && typeof sv === 'object' && sv.name; });
   // 运行时的 GM.vars（玩家自定义或动态变量）
   var runtimeVars = (typeof GM !== 'undefined' && GM.vars) ? GM.vars : {};
+  var visibleScenarioVars = scenarioVars.filter(function(sv) {
+    var liveV = runtimeVars[sv.name];
+    if (_allVarsIsHidden(sv) || _allVarsIsHidden(liveV)) return false;
+    if (_allVarsIsRefereeMeasure(sv.name, liveV) && !_allVarsIsPublicRefereeMeasure(sv.name, liveV)) return false;
+    return true;
+  });
 
   var html = '';
 
@@ -1535,12 +1562,12 @@ function _renderAllVarsBody() {
   '</div>';
 
   // 剧本定义变量
-  if (scenarioVars && scenarioVars.length > 0) {
+  if (visibleScenarioVars.length > 0) {
     html += '<div class="all-vars-group">';
-    html += '<div class="all-vars-group-title">剧本编辑变量（' + scenarioVars.length + '）</div>';
+    html += '<div class="all-vars-group-title">剧本编辑变量（' + visibleScenarioVars.length + '）</div>';
     html += '<div class="all-vars-grid">';
-    for (var i = 0; i < scenarioVars.length; i++) {
-      var v = scenarioVars[i];
+    for (var i = 0; i < visibleScenarioVars.length; i++) {
+      var v = visibleScenarioVars[i];
       var rawVal = runtimeVars[v.name] !== undefined ? runtimeVars[v.name] :
         (v.value !== undefined ? v.value : (v.initial !== undefined ? v.initial : '—'));
       var curVal = _allVarsPlainValue(rawVal);
@@ -1555,7 +1582,7 @@ function _renderAllVarsBody() {
     html += '</div></div>';
   }
 
-  // 运行时 GM.vars 中不在剧本定义的：分出「推演自定义记量」（TM.Referee.Measures）与普通运行时变量
+  // 运行时 GM.vars 中不在剧本定义的：分出「推演自定义记量」（TM.Referee.Measures，仅展示公开有凭据项）与普通运行时变量
   var measureKeys = [];
   var extraKeys = [];
   for (var k in runtimeVars) {
@@ -1564,8 +1591,11 @@ function _renderAllVarsBody() {
     if (inScenario) continue;
     var rvCheck = runtimeVars[k];
     if (_allVarsIsHidden(rvCheck)) continue;
-    if (_allVarsIsRefereeMeasure(k, rvCheck)) measureKeys.push(k);
-    else extraKeys.push(k);
+    if (_allVarsIsRefereeMeasure(k, rvCheck)) {
+      if (_allVarsIsPublicRefereeMeasure(k, rvCheck)) measureKeys.push(k);
+    } else {
+      extraKeys.push(k);
+    }
   }
 
   if (measureKeys.length > 0) {
@@ -1589,10 +1619,11 @@ function _renderAllVarsBody() {
         turnText = '第 ' + mv.createdTurn + ' 回合登记';
       }
       var metaParts = [rangeText, turnText].filter(Boolean).join(' · ');
-      var mvDesc = _allVarsDesc(mv);
+      var mvDesc = String(mv.publicDescription || '').trim();
+      var basisLabel = mv.publicBasis && mv.publicBasis.label ? String(mv.publicBasis.label).trim() : '';
       var searchNeedle = [bare, mk, ownerLabel, mvDesc].filter(Boolean).join(' ').toLowerCase();
       html += '<div class="all-vars-card all-vars-measure-card" data-vname="' + _allVarsEsc(searchNeedle) + '"' +
-        (mv.reason ? ' title="' + _allVarsEsc('设立缘由：' + mv.reason) + '"' : '') + '>'+
+        (basisLabel ? ' title="' + _allVarsEsc('公开凭据：' + basisLabel) + '"' : '') + '>'+
         '<div class="all-vars-measure-head">' +
           '<span class="all-vars-card-name">' + _allVarsEsc(bare) + '</span>' +
           '<span class="all-vars-measure-owner">' + _allVarsEsc(ownerLabel) + '</span>' +
@@ -1622,7 +1653,7 @@ function _renderAllVarsBody() {
     html += '</div></div>';
   }
 
-  if (!scenarioVars.length && !measureKeys.length && !extraKeys.length) {
+  if (!visibleScenarioVars.length && !measureKeys.length && !extraKeys.length) {
     html += '<div class="all-vars-empty">此剧本未定义额外变量。<br>（七大官方变量已在顶栏展示）</div>';
   }
 

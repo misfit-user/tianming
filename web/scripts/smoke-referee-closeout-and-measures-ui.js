@@ -328,9 +328,11 @@ function makeEsmDom() {
       this.style = {
         _vars: {},
         setProperty(k, v) { this._vars[k] = String(v); },
+        removeProperty(k) { delete this._vars[k]; },
         getPropertyValue(k) { return this._vars[k] || ''; }
       };
     }
+    get firstElementChild() { return this.children.find((c) => typeof c !== 'string') || null; }
     set className(v) {
       this.classList = new FakeClassList(this);
       String(v || '').split(/\s+/).filter(Boolean).forEach((c) => this.classList.add(c));
@@ -474,17 +476,29 @@ function copyTree(srcDir, dstDir) {
       assert.match(mixed.title, /^巡抚请增河工款/, '混合并案 head.title 必须选已知源，绝不泄出 hidden 标题');
       assert.doesNotMatch(mixed.title, /密谋暗算/);
 
-      // 登记两条自定义记量：一条归属全局，一条归属势力 ID（f-a），并在后续回合变更验证 updatedTurn
+      // 登记两条公开自定义记量（带有效公开凭据与独立玩家可知描述）：一条归属全局，一条归属势力 ID（f-a），并在后续回合变更验证 updatedTurn
       const r1 = c.TM.Referee.Measures.register(c.GM, c.P, {
         name: '冬防薪炭', value: 900, min: 0, max: 2000, unit: '件',
-        owner: '全局', description: '边镇越冬炭薪储备', reason: '现有库账未单列薪炭'
+        owner: '全局', description: '内部账：边镇越冬炭薪储备（含未公开军机评估）',
+        reason: '内部缺口：现有库账未单列薪炭',
+        visibility: 'public',
+        sourceVisibility: 'public',
+        publicBasis: { kind: 'order', ref: 'order:military', label: '玩家令旨' },
+        publicDescription: '边镇越冬炭薪储备（公开军需）'
       });
       assert.equal(r1.ok, true, '全局自定义记量登记成功');
+      assert.equal(r1.entry.visibility, 'public');
       const r2 = c.TM.Referee.Measures.register(c.GM, c.P, {
         name: '河道疏浚度', value: 30, min: 0, max: 100, unit: '点',
-        owner: 'f-a', description: '黄河险工整治进度', reason: '记录河工阶段性进度'
+        owner: 'f-a', description: '内部账：黄河险工整治进度与幕后评估',
+        reason: '内部缺口：记录河工阶段性进度',
+        visibility: 'public',
+        sourceVisibility: 'public',
+        publicBasis: { kind: 'evtLog', ref: 'evtLog:t3', label: '朝野公开布告' },
+        publicDescription: '黄河险工整治公开进度'
       });
       assert.equal(r2.ok, true, '势力归属自定义记量登记成功');
+      assert.equal(r2.entry.visibility, 'public');
 
       // 跑完整正式裁判：1 轮触发调用上限 → 玩家选「就此收束（wrap-up）」 + 史官抛错触发确定性兜底成史
       let refCallCount = 0;
@@ -563,7 +577,10 @@ function copyTree(srcDir, dstDir) {
       assert.equal(c.GM.vars['裁判量·河道疏浚度'].owner, 'f-a');
       assert.equal(c.GM.vars['裁判量·河道疏浚度'].createdTurn, 3);
       assert.equal(c.GM.vars['裁判量·河道疏浚度'].updatedTurn, 5);
-      assert.equal(c.GM.vars['裁判量·河道疏浚度'].reason, '记录河工阶段性进度');
+      assert.equal(c.GM.vars['裁判量·河道疏浚度'].reason, '内部缺口：记录河工阶段性进度');
+      assert.equal(c.GM.vars['裁判量·河道疏浚度'].visibility, 'public');
+      assert.equal(c.GM.vars['裁判量·河道疏浚度'].publicDescription, '黄河险工整治公开进度');
+      assert.equal(c.GM.vars['裁判量·河道疏浚度'].publicBasis.label, '朝野公开布告');
 
       sharedWorld = { gm: structuredClone(c.GM), p: structuredClone(c.P) };
     });
@@ -880,7 +897,9 @@ function copyTree(srcDir, dstDir) {
       assert.match(bodyHtml, /范围 0～2000/);
       assert.match(bodyHtml, /第 3 回合登记/);
       assert.match(bodyHtml, /第 5 回合更新/);
-      assert.match(bodyHtml, /设立缘由：记录河工阶段性进度/);
+      assert.match(bodyHtml, /黄河险工整治公开进度/, '旧版应展示独立的玩家可知描述 publicDescription');
+      assert.match(bodyHtml, /公开凭据：朝野公开布告/, '旧版提示应标明公开凭据而非内部设立缘由');
+      assert.doesNotMatch(bodyHtml, /内部缺口：|未公开军机评估|幕后评估|设立缘由：/, '裁判内部说明与内部设立缘由绝不可泄入旧版全部变量');
       assert.doesNotMatch(bodyHtml, /内部暗线计数|密谋进度/, 'hidden/secret 变量绝不出现在旧版全部变量');
 
       // 确认自定义记量未在「运行时变量」分组重复出现
@@ -926,7 +945,9 @@ function copyTree(srcDir, dstDir) {
       assert.equal(mRiver.owner, '甲朝', '新版 adapter 必须将势力 ID 解析为「甲朝」');
       assert.equal(mRiver.createdTurn, 3);
       assert.equal(mRiver.updatedTurn, 5);
-      assert.equal(mRiver.reason, '记录河工阶段性进度');
+      assert.equal(mRiver.desc, '黄河险工整治公开进度');
+      assert.equal(mRiver.basisLabel, '朝野公开布告');
+      assert.equal(mRiver.reason, undefined, '新版 adapter 绝不透出内部 reason');
 
       const jVars = openAllVars({ game: { select } });
       const mSec = jVars.body.querySelector('section.av-measures');
@@ -938,11 +959,13 @@ function copyTree(srcDir, dstDir) {
       assert.match(mSec.textContent, /甲朝/);
       assert.match(mSec.textContent, /第三回合登记/);
       assert.match(mSec.textContent, /第五回合更新/);
-      assert.doesNotMatch(jVars.body.textContent, /内部暗线计数|密谋进度/);
+      assert.match(mSec.textContent, /黄河险工整治公开进度/);
+      assert.doesNotMatch(jVars.body.textContent, /内部暗线计数|密谋进度|内部缺口：|未公开军机评估|幕后评估/);
 
       const mCards = mSec.querySelectorAll('.av-measure');
       assert.equal(mCards.length, 2);
-      assert.ok(mCards.some((card) => card.title === '设立缘由：记录河工阶段性进度'), '悬停提示应写明设立缘由');
+      assert.ok(mCards.some((card) => card.title === '公开凭据：朝野公开布告'), '悬停提示应写明公开凭据而非内部设立缘由');
+      assert.ok(mCards.every((card) => !/设立缘由|内部缺口/.test(card.title || '')), '悬停提示绝不可泄露内部缘由');
 
       // 新版搜索过滤
       const avSearch = jVars.body.querySelector('.av-search');
@@ -962,7 +985,7 @@ function copyTree(srcDir, dstDir) {
       const xssCloseout = {
         badge: '核结 <img src=x onerror=alert(1)>',
         unverifiedFacets: [{ id: 'f-x', title: '必审<script>bad()</script>' }],
-        deferredVisible: [{ title: '留案" onclick="evil()', reason: '缘由<b>粗</b>', known: true }],
+        deferredVisible: [{ title: '留案" onclick="evil()', reason: '偷渡自由缘由<b>粗</b>', known: true }],
         resumedFromJournal: true,
         landedUnclosedCount: 1,
         gapCount: 2
@@ -972,6 +995,8 @@ function copyTree(srcDir, dstDir) {
       assert.match(html, /已落未结 1/);
       assert.match(html, /缺口 2/);
       assert.doesNotMatch(html, /<img|<script|<b>|onclick="/i, '旧版结案 HTML 必须严格转义所有标签与属性');
+      assert.doesNotMatch(html, /偷渡自由缘由/, '非封闭模板的自由留案缘由必须被消毒替换');
+      assert.match(html, /尚无回奏，留待下期续办/);
 
       // 自定义记量为空时，旧版全部变量不渲染「推演自定义记量」空分组；有特殊字符时严格转义
       c.openAllVarsModal();
@@ -984,15 +1009,19 @@ function copyTree(srcDir, dstDir) {
         max: 10,
         unit: '点',
         owner: '全局',
-        description: '含<script>说明',
-        reason: '缘由"quote"',
+        description: '内部说明不可见',
+        reason: '内部缘由"quote"',
+        visibility: 'public',
+        sourceVisibility: 'public',
+        publicBasis: { kind: 'order', ref: 'order:test', label: '公开令"quote"' },
+        publicDescription: '含<script>说明',
         createdTurn: 2,
         updatedTurn: 2
       };
       c.openAllVarsModal();
       const mHtml = c._testIO.byId['all-vars-body'].innerHTML;
       assert.match(mHtml, /推演自定义记量（1 \/ 上限 25）/, '旧版应读自定义上限 25');
-      assert.doesNotMatch(mHtml, /<script>|"quote"/, '旧版自定义记量卡片必须转义说明与缘由属性');
+      assert.doesNotMatch(mHtml, /<script>|"quote"|内部说明不可见|内部缘由/, '旧版自定义记量卡片必须转义公开描述与凭据属性且不泄内部字段');
 
       // 6b. 非元首视角 fallbackOnly 遇到同回合已写年谱时，仍补挂 refereeCloseout 且不覆盖正文
       const cNs = setupClassic({ nonSovereign: true });
@@ -1057,7 +1086,494 @@ function copyTree(srcDir, dstDir) {
       assert.match(refText, /断点续办/);
       assert.match(refText, /已落未结 一/);
       assert.match(refText, /缺口 二/);
+      assert.doesNotMatch(refText, /偷渡自由缘由/);
       ja.close('test');
+    });
+
+    // =========================================================================
+    // 7. 对抗回归（阻断1）：留案内部缘由与隐案关联绝不泄入公开投影/史录/新旧界面/搜索/导出
+    // =========================================================================
+    await test('7. 对抗回归：deferMatter 自由内部缘由与混合隐案绝不外泄，仅核验公开凭据/封闭提示透出', async () => {
+      const c = setupClassic();
+      // 预排两条时间线：一条公开（用于合法 publicRef 核验），一条隐秘（到期进入回案，另有一条未到期用于伪造 publicRef 攻击）
+      assert.equal(c.TM.Timeline.schedule(c.GM, {
+        id: 'pub-river-1', title: '河工验收期日', kind: 'deadline', day: c.GM.simDay + 12, visibility: 'public'
+      }).ok, true);
+      assert.equal(c.TM.Timeline.schedule(c.GM, {
+        id: 'hid-plot-due', title: '独立隐案·刺客潜入行宫', kind: 'deadline', day: c.GM.simDay, visibility: 'hidden', summary: '暗桩密谋刺驾'
+      }).ok, true);
+      assert.equal(c.TM.Timeline.schedule(c.GM, {
+        id: 'hid-plot-future', title: '未到期暗桩接应', kind: 'deadline', day: c.GM.simDay + 9, visibility: 'hidden'
+      }).ok, true);
+      c.TM.Timeline.advanceToDay(c.GM, c.GM.simDay);
+
+      let round = 0;
+      const stubCall = async (conv) => {
+        if (/独立史官/.test(String(conv.system || ''))) throw new Error('force-deterministic-historian');
+        round++;
+        const userText = String((conv.messages || []).map((m) => m.text || '').join('\n'));
+        if (round === 1) {
+          // 从案单文本里找出各件号：混合河工请款件、纯公开边屯令旨件、独立隐案回案件
+          const mMixed = userText.match(/- (m\d+)「[^」]*河工请款[^」]*」/);
+          const mPure = userText.match(/- (m\d+)「[^」]*边屯[^」]*」/);
+          const mHidden = userText.match(/- (m\d+)「[^」]*独立隐案·刺客潜入行宫[^」]*」/);
+          assert.ok(mMixed && mPure && mHidden, '案单应同时包含混合件、纯公开件与独立隐案');
+          return {
+            ok: true, stop: 'tool_use', usage: { input: 30, output: 30 },
+            assistant: {
+              role: 'assistant', text: '',
+              toolCalls: [
+                // 对混合件留案：内部 reason 写满暗线内幕，并试图用隐秘 timeline 伪造 publicRef
+                {
+                  id: 'd1', name: 'deferMatter',
+                  input: {
+                    matter: mMixed[1],
+                    reason: '因河工银被暗探密谋挪作私兵，须待查明内鬼后再议',
+                    publicRef: 'timeline:hid-plot-future'
+                  }
+                },
+                // 对纯公开件留案：内部 reason 写隐秘猜测，同时挂合法公开排期 publicRef
+                {
+                  id: 'd2', name: 'deferMatter',
+                  input: {
+                    matter: mPure[1],
+                    reason: '怀疑北境将领私通敌营，暗中观察',
+                    publicRef: 'timeline:pub-river-1'
+                  }
+                },
+                // 对独立隐案留案：内部 reason 含刺客内幕
+                {
+                  id: 'd3', name: 'deferMatter',
+                  input: {
+                    matter: mHidden[1],
+                    reason: '刺客潜入行宫尚未动手，暂留暗线待续'
+                  }
+                }
+              ]
+            }
+          };
+        }
+        return { ok: true, stop: 'end_turn', usage: { input: 10, output: 10 }, assistant: { role: 'assistant', text: '收工', toolCalls: [] } };
+      };
+
+      const ctx = { input: { edicts: { military: '核查边屯军储' } }, results: {}, meta: { aiMode: 'referee' } };
+      await c.TM.Referee.Harness.run(ctx, {
+        call: stubCall,
+        extraItems: [
+          { kind: 'engine', from: '引擎', known: false, title: '暗探密谋挪用河工银', keys: ['place:huanghe-mix'], note: '绝密' },
+          { kind: 'order', from: '令', known: true, title: '户部河工请款', keys: ['place:huanghe-mix'], note: '公开请款' }
+        ],
+        limits: { calls: 1 },
+        onPause: async () => ({ action: 'wrap-up' })
+      });
+
+      // 1) 裁判内部留案承接必须完好保留全部内部缘由（不限制裁判内部决策）
+      assert.ok(Array.isArray(c.GM._refereeDeferred) && c.GM._refereeDeferred.length >= 3);
+      assert.ok(c.GM._refereeDeferred.some((d) => /挪作私兵/.test(d.reason)), '裁判内部留案须完整保留内部缘由');
+      assert.ok(c.GM._refereeDeferred.some((d) => /刺客潜入行宫/.test(d.title) && /尚未动手/.test(d.reason)), '裁判内部留案须完整保留独立隐案');
+
+      // 2) 公开投影、shijiHistory、HTML、存档快照、旧版导出均零泄密，且混合件不泄「（并 2 件）」
+      const out = ctx.results.refereeCloseout;
+      const outJson = JSON.stringify(out);
+      assert.doesNotMatch(outJson, /暗探密谋|挪作私兵|查明内鬼|私通敌营|刺客潜入行宫|尚未动手|并 2 件/, '公开投影绝不可泄露内部缘由、独立隐案或混合暗线件数');
+      const pubMixed = out.deferredVisible.find((d) => /河工请款/.test(d.title));
+      const pubOrder = out.deferredVisible.find((d) => /边屯/.test(d.title));
+      assert.ok(pubMixed, '已知混合件应以公开标题进入 deferredVisible');
+      assert.equal(pubMixed.title, '户部河工请款', '混合件公开标题不得夹带隐藏件数');
+      assert.equal(pubMixed.reason, '尚无回奏，留待下期续办', '指向隐秘排期的 publicRef 必须被忽略并回退默认封闭提示');
+      assert.ok(pubOrder && pubOrder.reason === '待第 72 日公开排期兑现后继办', '指向真实公开排期的 publicRef 应输出核验后的确定性模板');
+
+      c.GM.turn += 1;
+      const args = c.TM.Endturn.Validity.renderArgs(ctx);
+      c._endTurn_finalizeRecords(...args);
+      const savedRow = c.GM.shijiHistory[c.GM.shijiHistory.length - 1];
+      const fullSnap = JSON.stringify(savedRow);
+      assert.doesNotMatch(fullSnap, /暗探密谋|挪作私兵|查明内鬼|私通敌营|刺客潜入行宫|尚未动手|并 2 件/);
+
+      // 旧版抄录/搜索/导出均零泄密，且人为篡改存档中的自由缘由也会被旧版/新版清洗
+      c._sjlExport();
+      const oldExp = c._testIO.clipboardWrites[c._testIO.clipboardWrites.length - 1];
+      assert.doesNotMatch(oldExp, /暗探密谋|挪作私兵|查明内鬼|私通敌营|刺客潜入行宫|尚未动手/);
+      assert.match(oldExp, /待第 72 日公开排期兑现后继办/);
+
+      const tampered = structuredClone(savedRow);
+      tampered.refereeCloseout.deferredVisible[0].reason = '篡改注入的绝密私谋';
+      c.GM.shijiHistory.push(tampered);
+      c.GM._trCurrentIdx = c.GM.shijiHistory.length - 1;
+      c._trExportCurrent();
+      const trExp = c._testIO.clipboardWrites[c._testIO.clipboardWrites.length - 1];
+      assert.doesNotMatch(trExp, /篡改注入的绝密私谋/, '旧版单回导出必须清洗非模板自由缘由');
+
+      // 新版编年 DOM、史馆搜索与抄录均零泄密
+      const { doc } = makeEsmDom();
+      const blobs = [];
+      const origCreate = URL.createObjectURL;
+      const origRevoke = URL.revokeObjectURL;
+      globalThis.Blob = class FakeBlob { constructor(parts) { this.text = parts.join(''); blobs.push(this.text); } };
+      URL.createObjectURL = (b) => 'blob:mock/' + blobs.indexOf(b.text);
+      URL.revokeObjectURL = () => {};
+      try {
+        sharedEsmWin.GM = structuredClone(c.GM);
+        sharedEsmWin.P = structuredClone(c.P);
+        sharedEsmWin.TM = {};
+        sharedEsmWin.document = doc;
+        globalThis.document = doc;
+        globalThis.Node = doc.createElement('div').constructor;
+        const select = await import(pathToFileURL(path.join(esmDir, 'ui/adapter/select.js')).href);
+        const archiveAdp = await import(pathToFileURL(path.join(esmDir, 'ui/adapter/archive.js')).href);
+        const { openAnnals } = await import(pathToFileURL(path.join(esmDir, 'ui/screens/annals.js')).href);
+        const { createArchive } = await import(pathToFileURL(path.join(esmDir, 'ui/screens/archive.js')).href);
+        const fakeProfile = () => ({ annals: { title: '史官实录', archive: '史馆', orders: '诏令', ownOrders: '本回所令', echo: '回响', decree: '诏书', note: '批注' }, ling: { conduct: '行止' }, audience: { me: '朕' } });
+
+        const ja = openAnnals({ game: { select, archive: archiveAdp, on() {} }, profile: fakeProfile, idx: sharedEsmWin.GM.shijiHistory.length - 1 });
+        assert.doesNotMatch(ja.body.textContent, /暗探密谋|挪作私兵|刺客潜入行宫|篡改注入的绝密私谋/);
+        ja.close('test');
+
+        const cat = archiveAdp.catalog();
+        assert.doesNotMatch(cat.map((x) => x.needle).join('\n'), /暗探密谋|挪作私兵|刺客潜入行宫|篡改注入的绝密私谋/);
+        const root = doc.createElement('div');
+        doc.body.append(root);
+        const arch = createArchive({ root, game: { select, archive: archiveAdp, on() {} }, profile: fakeProfile, onPerson() {} });
+        arch.show('shiji-' + (sharedEsmWin.GM.shijiHistory.length - 1));
+        const searchIn = root.querySelector('.ce-search');
+        searchIn.value = '挪作私兵';
+        searchIn.dispatch('input');
+        assert.equal(root.querySelectorAll('.sg-item').length, 0, '史馆搜索内部留案缘由必须 0 命中');
+      } finally {
+        URL.createObjectURL = origCreate;
+        URL.revokeObjectURL = origRevoke;
+      }
+    });
+
+    // =========================================================================
+    // 8. 对抗回归（阻断2）：隐案衍生自定义记量强制隐身，公开记量须有公开凭据与独立玩家描述
+    // =========================================================================
+    await test('8. 对抗回归：Timeline(hidden) 衍生记量强制隐身，混合/公开记量按凭据分层且不泄内部缘由', async () => {
+      const c = setupClassic();
+      assert.equal(c.TM.Timeline.schedule(c.GM, {
+        id: 'hid-spy-tl', title: '暗桩渗透密案', kind: 'deadline', day: c.GM.simDay, visibility: 'hidden', summary: '刺客渗入北城'
+      }).ok, true);
+      c.TM.Timeline.advanceToDay(c.GM, c.GM.simDay);
+
+      let round = 0;
+      const stubCall = async (conv) => {
+        if (/独立史官/.test(String(conv.system || ''))) throw new Error('force-deterministic-historian');
+        round++;
+        const userText = String((conv.messages || []).map((m) => m.text || '').join('\n'));
+        if (round === 1) {
+          const mHidden = userText.match(/- (m\d+)「[^」]*暗桩渗透密案[^」]*」/);
+          const mPublic = userText.match(/- (m\d+)「[^」]*修筑官仓[^」]*」/);
+          const mMixed = userText.match(/- (m\d+)「[^」]*赈灾粮道[^」]*」/);
+          assert.ok(mHidden && mPublic && mMixed, '应找到隐案、纯公开令与混合件');
+          return {
+            ok: true, stop: 'tool_use', usage: { input: 40, output: 40 },
+            assistant: {
+              role: 'assistant', text: '',
+              toolCalls: [
+                // A: 源自隐案，故意申请 visibility='public' + publicDescription → 必须强制降级为 hidden
+                {
+                  id: 'rm1', name: 'registerMeasure',
+                  input: {
+                    name: '暗桩渗透度', unit: '点', min: 0, max: 100, value: 45,
+                    description: '暗桩潜入北城的渗透指数',
+                    reason: '追踪暗桩渗透密案的隐藏进度',
+                    visibility: 'public',
+                    publicDescription: '企图伪装公开的渗透数',
+                    matter: mHidden[1]
+                  }
+                },
+                // B: 混合件（含隐案）申请 public 但不给显式 publicRef → 必须降级为 hidden
+                {
+                  id: 'rm2', name: 'registerMeasure',
+                  input: {
+                    name: '混合未证量', unit: '点', min: 0, max: 100, value: 12,
+                    description: '混合件无凭据内部量',
+                    reason: '混合件暗中跟踪土匪勾结',
+                    visibility: 'public',
+                    publicDescription: '未给凭据的混合描述',
+                    matter: mMixed[1]
+                  }
+                },
+                // C: 纯公开玩家令，默认不传 visibility → 默认收紧为 hidden（仅裁判掌握）
+                {
+                  id: 'rm3', name: 'registerMeasure',
+                  input: {
+                    name: '官仓内部损耗估', unit: '件', min: 0, max: 500, value: 30,
+                    description: '裁判内部推算官仓隐性损耗',
+                    reason: '内部试算不向玩家公开',
+                    matter: mPublic[1]
+                  }
+                },
+                // D: 纯公开玩家令，显式 visibility='public' + 独立 publicDescription → 合法公开，且内部 description/reason 不泄
+                {
+                  id: 'rm4', name: 'registerMeasure',
+                  input: {
+                    name: '官仓修筑度', unit: '点', min: 0, max: 100, value: 35,
+                    description: '内部备注：工部尚书暗中吃回扣',
+                    reason: '内部缺口：工部专项暂缺专账且涉贪墨',
+                    visibility: 'public',
+                    publicDescription: '本期官仓修筑公开进展',
+                    matter: mPublic[1]
+                  }
+                }
+              ]
+            }
+          };
+        }
+        return { ok: true, stop: 'end_turn', usage: { input: 10, output: 10 }, assistant: { role: 'assistant', text: '收工', toolCalls: [] } };
+      };
+
+      const ctx = { input: { edicts: { economic: '修筑官仓以备荒年' } }, results: {}, meta: { aiMode: 'referee' } };
+      await c.TM.Referee.Harness.run(ctx, {
+        call: stubCall,
+        extraItems: [
+          { kind: 'engine', from: '引擎', known: false, title: '山匪暗勾粮官', keys: ['place:grain-road'], note: '暗线' },
+          { kind: 'order', from: '令', known: true, title: '疏通赈灾粮道', keys: ['place:grain-road'], note: '公开令' }
+        ],
+        limits: { calls: 1 },
+        onPause: async () => ({ action: 'wrap-up' })
+      });
+
+      // 裁判内部仍完整掌握全部 4 个自定义记量
+      const allInternal = c.TM.Referee.Measures.list(c.GM);
+      assert.equal(allInternal.length, 4, '裁判内部必须完整保留全部 4 条记量');
+      assert.equal(c.GM.vars['裁判量·暗桩渗透度'].visibility, 'hidden');
+      assert.equal(c.GM.vars['裁判量·暗桩渗透度'].sourceVisibility, 'hidden');
+      assert.equal(c.GM.vars['裁判量·暗桩渗透度'].publicBasis, null);
+      assert.equal(c.GM.vars['裁判量·混合未证量'].visibility, 'hidden');
+      assert.equal(c.GM.vars['裁判量·官仓内部损耗估'].visibility, 'hidden');
+      assert.equal(c.GM.vars['裁判量·官仓修筑度'].visibility, 'public');
+      assert.equal(c.GM.vars['裁判量·官仓修筑度'].publicBasis.kind, 'order');
+      assert.equal(c.TM.Referee.Measures.listPublic(c.GM).length, 1);
+
+      // 再塞入一条「无凭据旧档/伪造公开」记量验证默认收紧
+      c.GM.vars['裁判量·伪造无凭据'] = {
+        originKind: 'referee-register', value: 88, min: 0, max: 100, unit: '点',
+        visibility: 'public', description: '旧档暗事', reason: '旧档机密缘由'
+      };
+
+      // 旧版全部变量弹窗：只露 1 条合法公开记量，4 条隐藏/无凭据既不入记量组也不掉入运行时变量组
+      c.openAllVarsModal();
+      const oldHtml = c._testIO.byId['all-vars-body'].innerHTML;
+      assert.match(oldHtml, /推演自定义记量（1 \/ 上限 100）/);
+      assert.match(oldHtml, /官仓修筑度/);
+      assert.match(oldHtml, /本期官仓修筑公开进展/);
+      assert.match(oldHtml, /公开凭据：玩家令旨/);
+      assert.doesNotMatch(oldHtml, /暗桩渗透度|企图伪装公开|混合未证量|土匪勾结|官仓内部损耗估|伪造无凭据|旧档机密缘由|吃回扣|涉贪墨/);
+
+      // 新版诸般数目：同样只露 1 条合法公开记量，零内部缘由泄漏
+      const { doc } = makeEsmDom();
+      sharedEsmWin.GM = structuredClone(c.GM);
+      sharedEsmWin.P = structuredClone(c.P);
+      sharedEsmWin.TM = { Referee: { Measures: c.TM.Referee.Measures } };
+      sharedEsmWin.document = doc;
+      globalThis.document = doc;
+      globalThis.Node = doc.createElement('div').constructor;
+      const select = await import(pathToFileURL(path.join(esmDir, 'ui/adapter/select.js')).href);
+      const { openAllVars } = await import(pathToFileURL(path.join(esmDir, 'ui/screens/allvars.js')).href);
+
+      const av = select.allVariables();
+      assert.equal(av.measures.length, 1);
+      assert.equal(av.measures[0].bare, '官仓修筑度');
+      assert.equal(av.measures[0].desc, '本期官仓修筑公开进展');
+      assert.equal(av.measures[0].basisLabel, '玩家令旨');
+      assert.equal(av.runtime.some((r) => /裁判量·/.test(r.key)), false, '未公开的裁判量绝不可落入新版运行时变量');
+
+      const jv = openAllVars({ game: { select } });
+      assert.match(jv.body.textContent, /官仓修筑度/);
+      assert.match(jv.body.textContent, /本期官仓修筑公开进展/);
+      assert.doesNotMatch(jv.body.textContent, /暗桩渗透度|企图伪装公开|混合未证量|官仓内部损耗估|伪造无凭据|吃回扣|涉贪墨/);
+      const onlyCard = jv.body.querySelector('.av-measure');
+      assert.equal(onlyCard.title, '公开凭据：玩家令旨');
+      jv.close('test');
+    });
+
+    // =========================================================================
+    // 9. 对抗回归（阻断3 + 建议1/2）：非元首新版人物窗/详传履历接通结案 + P.variables 隐藏 + 浮点精度
+    // =========================================================================
+    await test('9. 对抗回归：非元首新版人物窗与详传履历接通结案摘要、同名 P.variables 隐藏与小数范围精度', async () => {
+      // 9a. 真实非元首 Harness.run（5 项未核必审面 + 2 项已知留案 + 1 项隐案）→ _endTurn_finalizeRecords → GM._personalAnnals
+      const cNs = setupClassic({ nonSovereign: true });
+      cNs.GM.currentIssues = [];
+      cNs.GM.memorials = [];
+      assert.equal(cNs.TM.PerspectiveInfer.isSovereignMode(cNs.GM), false);
+      cNs.TM.Timeline.schedule(cNs.GM, {
+        id: 'ns-hid-1', title: '绝密·密信截杀计划', kind: 'deadline', day: cNs.GM.simDay, visibility: 'hidden'
+      });
+      cNs.TM.Timeline.advanceToDay(cNs.GM, cNs.GM.simDay);
+
+      const ctxNs = { input: { xinglu: '视察西关粮库并复核堤坝' }, results: {}, meta: { aiMode: 'referee' } };
+      await cNs.TM.Referee.Harness.run(ctxNs, {
+        call: async (conv) => {
+          if (/独立史官/.test(String(conv.system || ''))) throw new Error('force-deterministic-historian');
+          return { ok: true, stop: 'end_turn', usage: { input: 10, output: 10 }, assistant: { role: 'assistant', text: '暂收工', toolCalls: [] } };
+        },
+        extraItems: [
+          { kind: 'order', from: '令', known: true, title: '核查西关粮库余粮', keys: ['order:ns-grain'] }
+        ],
+        limits: { calls: 1 },
+        onPause: async () => ({ action: 'wrap-up' })
+      });
+      cNs.GM.turn += 1;
+      cNs._endTurn_finalizeRecords(...cNs.TM.Endturn.Validity.renderArgs(ctxNs));
+
+      const rawAnnals = cNs.TM.PerspectiveInfer.getPersonalAnnals(cNs.GM, 'c-a');
+      assert.equal(rawAnnals.length, 1);
+      assert.equal(rawAnnals[0].refereeCloseout.unverifiedFacets.length, 5, '应保留全部 5 项未核必审面');
+      assert.equal(rawAnnals[0].refereeCloseout.deferredVisible.length, 2, '应保留 2 项玩家已知留案');
+      // 再追加一条试验态个人年谱（验证绝不展露假结案）
+      cNs.GM._personalAnnals['c-a'].push({
+        id: 'annal_trial', turn: 4, date: '某朝三年四月', title: '试验个人年谱', summary: '试验摘要',
+        generatedBy: 'endturn.referee-receipts',
+        refereeCloseout: { badge: '非元首试验假徽章', deferredVisible: [{ title: '试验泄密' }] }
+      });
+
+      // 走真实新版 UI 入口：adapter/bio.js → screens/renwu.js（desk「史」入口 tab:'career'）+ screens/bio.js（详传 纪传页 + 导出）
+      const { doc, downloads } = makeEsmDom();
+      const blobs = [];
+      const origCreate = URL.createObjectURL;
+      const origRevoke = URL.revokeObjectURL;
+      globalThis.Blob = class FakeBlob { constructor(parts) { this.text = parts.join(''); blobs.push(this.text); } };
+      URL.createObjectURL = (b) => 'blob:mock/' + blobs.indexOf(b.text);
+      URL.revokeObjectURL = () => {};
+      doc.createElementNS = (_ns, tag) => doc.createElement(tag);
+      try {
+        sharedEsmWin.GM = structuredClone(cNs.GM);
+        sharedEsmWin.P = structuredClone(cNs.P);
+        sharedEsmWin.TM = { Referee: { Measures: cNs.TM.Referee.Measures } };
+        sharedEsmWin.TMZhi = {
+          __parts: {
+            adaptChar: (ch) => Object.assign({
+              officeTitles: [ch.officialTitle || ch.title || ''],
+              wuchang: {}, relationships: [], impressions: [], bloodRelatives: [],
+              memory: [], lifeExp: [], career: [], arcs: [], works: [], traits: [],
+              intelligence: 60, valor: 50, military: 55, administration: 65, management: 60, diplomacy: 55, charisma: 58, benevolence: 62
+            }, ch),
+            arcTypeCN: (t) => t || '纪事'
+          }
+        };
+        sharedEsmWin.localStorage = { getItem: () => '', setItem() {}, removeItem() {} };
+        sharedEsmWin.document = doc;
+        globalThis.document = doc;
+        globalThis.Node = doc.createElement('div').constructor;
+        globalThis.getComputedStyle = () => ({ getPropertyValue: () => '10', top: '0', paddingTop: '0', rowGap: '0' });
+
+        const select = await import(pathToFileURL(path.join(esmDir, 'ui/adapter/select.js')).href);
+        const bioAdp = await import(pathToFileURL(path.join(esmDir, 'ui/adapter/bio.js')).href);
+        const { createRenwu } = await import(pathToFileURL(path.join(esmDir, 'ui/screens/renwu.js')).href);
+        const { createBio } = await import(pathToFileURL(path.join(esmDir, 'ui/screens/bio.js')).href);
+        const { openAllVars } = await import(pathToFileURL(path.join(esmDir, 'ui/screens/allvars.js')).href);
+
+        // adapter/bio.js 核验
+        const personData = bioAdp.person('沈甲');
+        const careerWithRc = personData.career.filter((x) => x.refereeCloseout);
+        assert.equal(careerWithRc.length, 1, 'bio.person().career 应保留正式裁判年谱的 refereeCloseout 且屏蔽试验态');
+        assert.equal(careerWithRc[0].refereeCloseout.unverifiedFacets.length, 5);
+        assert.equal(careerWithRc[0].refereeCloseout.deferredVisible.length, 2);
+        assert.equal(personData.personalAnnals[0].refereeCloseout.unverifiedFacets.length, 5);
+        assert.equal(personData.personalAnnals[1].refereeCloseout, null, '试验态个人年谱 refereeCloseout 必为 null');
+
+        // screens/renwu.js（非元首桌面「史」真实入口：renwu.show('沈甲', { tab: 'career' })）
+        const root = doc.createElement('div');
+        doc.body.append(root);
+        const fakeGame = { select, bio: bioAdp, on() {} };
+        const rw = createRenwu({
+          root, game: fakeGame,
+          viewer: () => ({ name: '沈甲', player: true, sovereign: false, lord: '主上' }),
+          can: () => ({}),
+          onAudience() {}, onLetter() {}, onOffice() {}, onBio() {}, onFind() {}
+        });
+        rw.show('沈甲', { tab: 'career' });
+        const rwRef = root.querySelector('.rw-referee');
+        assert.ok(rwRef, '非元首人物窗履历页必须渲染 .rw-referee 结案摘要');
+        assert.match(rwRef.textContent, /核结/);
+        assert.match(rwRef.textContent, /未核必审面 五/);
+        assert.match(rwRef.textContent, /本期以下必审面未获核验/);
+        assert.match(rwRef.textContent, /核查西关粮库余粮/);
+        assert.match(rwRef.textContent, /视察西关粮库/);
+        assert.doesNotMatch(rwRef.textContent, /绝密·密信截杀计划|非元首试验假徽章/);
+
+        // screens/bio.js（详传 纪传页 + 导出）
+        const bioRoot = doc.createElement('div');
+        doc.body.append(bioRoot);
+        const bioScreen = createBio({
+          root: bioRoot, game: fakeGame,
+          profile: () => ({ tier: 'provincial', self: '本官', bio: { lord: '主上', now: '主上', note: '批注' } }),
+          viewer: () => '沈甲'
+        });
+        bioScreen.show('沈甲', 'career');
+        const lzRef = bioRoot.querySelector('.lz-referee');
+        assert.ok(lzRef, '详传纪传页必须渲染 .lz-referee 结案摘要');
+        assert.match(lzRef.textContent, /未核必审面 五/);
+        assert.match(lzRef.textContent, /核查西关粮库余粮/);
+        assert.doesNotMatch(lzRef.textContent, /绝密·密信截杀计划|非元首试验假徽章/);
+
+        const expBtn = bioRoot.querySelectorAll('.lz-acts button').find((b) => b.textContent === '导出');
+        assert.ok(expBtn, '详传应有导出按钮');
+        expBtn.click();
+        assert.ok(downloads.length >= 1 && blobs.length >= 1);
+        const bioExport = blobs[blobs.length - 1];
+        assert.match(bioExport, /〔核结〕/);
+        assert.match(bioExport, /〔未核必审面〕/);
+        assert.match(bioExport, /〔留案待续〕.*核查西关粮库余粮/);
+        assert.doesNotMatch(bioExport, /绝密·密信截杀计划|非元首试验假徽章/);
+
+        // 9b. 建议1 + 建议2：同名 P.variables 隐藏判定 + 绝对值 >= 1 的小数精度保留（1.1～1.49）
+        const cVars = setupClassic();
+        cVars.P.variables = [
+          { name: '公开剧本量', value: 1.25, unit: '点', description: '公开变量' },
+          { name: '剧本隐量', value: 12, hidden: true, description: '剧本标记隐藏' },
+          { name: '同名运行时暗量', value: 3, description: '剧本看似公开但运行时隐蔽' },
+          { name: '裁判量·撞名私密量', value: 1, description: '与未公开裁判量撞名' }
+        ];
+        cVars.GM.vars = {
+          '公开剧本量': { value: -1.75, unit: '点' },
+          '同名运行时暗量': { value: 99, visibility: 'hidden' },
+          '裁判量·撞名私密量': { originKind: 'referee-register', visibility: 'hidden', value: 7, min: 0, max: 10, unit: '点', description: '暗量' },
+          '裁判量·浮点刻度': {
+            originKind: 'referee-register', value: 1.25, min: 1.1, max: 1.49, unit: '点',
+            owner: '全局', description: '内部', reason: '内部',
+            visibility: 'public', sourceVisibility: 'public',
+            publicBasis: { kind: 'order', ref: 'order:t', label: '玩家令旨' },
+            publicDescription: '测试绝对值大于一的小数区间'
+          },
+          '裁判量·微小正数': {
+            originKind: 'referee-register', value: 0.0002, min: 0, max: 1, unit: '点',
+            owner: '全局', description: '内部', reason: '内部',
+            visibility: 'public', sourceVisibility: 'public',
+            publicBasis: { kind: 'order', ref: 'order:t2', label: '玩家令旨' },
+            publicDescription: '测试微小正小数不归零'
+          }
+        };
+
+        // 旧版：只显示「公开剧本量」，隐藏 3 项既不在剧本组也不掉入运行时组
+        cVars.openAllVarsModal();
+        const oldVarsHtml = cVars._testIO.byId['all-vars-body'].innerHTML;
+        assert.match(oldVarsHtml, /剧本编辑变量（1）/, '旧版剧本组计数只计可见项');
+        assert.match(oldVarsHtml, /公开剧本量/);
+        assert.doesNotMatch(oldVarsHtml, /剧本隐量|同名运行时暗量|撞名私密量/, '同名 P.variables 不得绕过旧版隐藏判定');
+
+        // 新版：同样拦截同名 P.variables，且 1.1～1.49 / -1.75 / 1.25 / 0.0002 精度不丢失
+        sharedEsmWin.GM = structuredClone(cVars.GM);
+        sharedEsmWin.P = structuredClone(cVars.P);
+        sharedEsmWin.TM = { Referee: { Measures: cVars.TM.Referee.Measures } };
+        const av2 = select.allVariables();
+        assert.deepEqual(av2.scenario.map((x) => x.key), ['公开剧本量'], '新版 scenario 不得放行任何隐藏或同名暗量');
+        assert.equal(av2.runtime.length, 0, '被隐藏的同名 P.variables 不得掉入 runtime');
+        assert.equal(av2.measures.length, 2);
+
+        const jv2 = openAllVars({ game: { select } });
+        const txt2 = jv2.body.textContent;
+        assert.doesNotMatch(txt2, /剧本隐量|同名运行时暗量|撞名私密量/);
+        assert.match(txt2, /−1\.75点/, '绝对值大于 1 的负小数不得丢失小数位');
+        assert.match(txt2, /1\.25点/, '绝对值大于 1 的正小数不得丢失小数位');
+        assert.match(txt2, /范围 1\.1～1\.49/, '范围 1.1～1.49 必须原样保留精度而非显示 1～1');
+        assert.match(txt2, /0\.0002点/, '微小正小数不得四舍五入为 0');
+        jv2.close('test');
+      } finally {
+        URL.createObjectURL = origCreate;
+        URL.revokeObjectURL = origRevoke;
+      }
     });
 
     console.log(`[smoke-referee-closeout-and-measures-ui] ${pass} pass / ${fail} fail`);

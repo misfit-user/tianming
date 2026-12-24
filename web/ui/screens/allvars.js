@@ -8,19 +8,24 @@ export function openAllVars({ game }) {
   const { scenario, runtime, measures = [], measureCap = 0 } = game.select.allVariables();
   const body = h('div.av-body');
   const search = h('input.av-search', { type: 'search', placeholder: '检变量名或记量', oninput: () => render(search.value.trim()) });
-  // 读数按记数设置写（默认汉字）：负数前加「−」（同人物页）；零点几照原样写，免得四舍五入成「零」；算不出的写「无考」；不是数的照原样
+  // 读数按记数设置写（默认汉字）：负数前加「−」（同人物页）；任意非整数小数均保留小数部分，免得 1.1～1.49 或 0.5 四舍五入失真；算不出的写「无考」；不是数的照原样
+  const formatNum = (n) => {
+    const a = Math.abs(n);
+    const sign = n < 0 ? '−' : '';
+    if (Number.isInteger(a)) return sign + num(a);
+    const fixed = Number(a.toFixed(3));
+    return sign + String(fixed === 0 && a > 0 ? a : fixed);
+  };
   const reading = (r) => {
     const s = String(r.value);
     const n = typeof r.value === 'number' ? r.value : /^-?\d+(?:\.\d+)?$/.test(s) ? Number(s) : null;
     if (n === null) return s + r.unit;
     if (!Number.isFinite(n)) return '无考';
-    const a = Math.abs(n);
-    return (n < 0 ? '−' : '') + (a > 0 && a < 1 ? String(Number(a.toFixed(3))) : num(a)) + r.unit;
+    return formatNum(n) + r.unit;
   };
   const boundText = (n) => {
     if (typeof n !== 'number' || !Number.isFinite(n)) return '';
-    const a = Math.abs(n);
-    return (n < 0 ? '−' : '') + (a > 0 && a < 1 ? String(Number(a.toFixed(3))) : num(a));
+    return formatNum(n);
   };
   const group = (title, rows) => rows.length ? h('section.av-group', h('h4', title, h('small', `${num(rows.length)}项`)),
     h('div.av-grid', rows.map((r) => h('div.av-card', h('b', r.label), h('span', reading(r)), r.desc ? h('small', r.desc) : null)))) : null;
@@ -34,7 +39,7 @@ export function openAllVars({ game }) {
           ? `第${num(r.updatedTurn)}回合${r.createdTurn != null && r.updatedTurn === r.createdTurn ? '登记' : '更新'}`
           : (r.createdTurn != null && r.createdTurn > 0 ? `第${num(r.createdTurn)}回合登记` : '');
         const meta = [range, turnNote].filter(Boolean).join(' · ');
-        return h('div.av-card.av-measure', r.reason ? { title: `设立缘由：${r.reason}` } : {},
+        return h('div.av-card.av-measure', r.basisLabel ? { title: `公开凭据：${r.basisLabel}` } : {},
           h('div.av-mhead', h('b', r.label), r.owner ? h('em.av-owner', r.owner) : null),
           h('span', reading(r)),
           meta ? h('small.av-meta', meta) : null,

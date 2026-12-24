@@ -278,7 +278,24 @@ export function createRenwu({ root, game, viewer, can, onAudience, onLetter, onO
     if (tab === 'career') {
       const list = b.career || [];
       if (!list.length) return [h('p.rw-none', '履历未详。')];
-      return [h('ol.rw-career', list.map((x) => h('li' + (x.key ? '.key' : ''), h('time', whenText(x.when)), h('div', h('b', x.title), x.desc ? h('p', x.desc) : null))))];
+      const closeoutNode = (rc) => {
+        if (!rc) return null;
+        const pills = [];
+        if (rc.wrapped) pills.push(h('em.rw-ref-pill', '就此收束'));
+        if (rc.resumedFromJournal) pills.push(h('em.rw-ref-pill', '断点续办'));
+        if (rc.historianFallback) pills.push(h('em.rw-ref-pill', '回执直录'));
+        if (rc.unverifiedFacets && rc.unverifiedFacets.length) pills.push(h('em.rw-ref-pill.warn', `未核必审面 ${num(rc.unverifiedFacets.length)}`));
+        if (rc.landedUnclosedCount > 0) pills.push(h('em.rw-ref-pill.warn', `已落未结 ${num(rc.landedUnclosedCount)}`));
+        if (rc.gapCount > 0) pills.push(h('em.rw-ref-pill', `缺口 ${num(rc.gapCount)}`));
+        const unvNames = (rc.unverifiedFacets || []).map((f) => f.title || f.id).filter(Boolean);
+        const defRows = (rc.deferredVisible || []).filter((d) => d && d.title && d.known !== false);
+        return h('div.rw-referee',
+          h('div.rw-ref-head', h('i.rw-ref-seal', '核结'), h('span.rw-ref-badge', rc.badge || ''), pills.length ? h('span.rw-ref-pills', pills) : null),
+          unvNames.length ? h('p.rw-ref-warn', `本期以下必审面未获核验：${unvNames.join('、')}。`) : null,
+          defRows.length ? h('div.rw-ref-def', h('h6', '本期留案待续'), h('ul', defRows.map((d) => h('li', h('strong', d.title), d.reason ? h('span', `（${d.reason}）`) : null)))) : null);
+      };
+      return [h('ol.rw-career', list.map((x) => h('li' + (x.key ? '.key' : ''), h('time', whenText(x.when)),
+        h('div', h('b', x.title), x.desc ? h('p', x.desc) : null, x.refereeCloseout ? closeoutNode(x.refereeCloseout) : null))))];
     }
     const out = [];
     if (b.personality) out.push(h('section.rw-group', h('h4', '性情'), h('p.rw-prose', b.personality)));

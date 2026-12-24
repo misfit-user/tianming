@@ -1373,8 +1373,13 @@
     };
     var _copiedCloseout = null;
     if (opts && opts.refereeCloseout && typeof opts.refereeCloseout === 'object') {
-      try { _copiedCloseout = JSON.parse(JSON.stringify(opts.refereeCloseout)); } catch (_rcErr) { _copiedCloseout = Object.assign({}, opts.refereeCloseout); }
-      record.refereeCloseout = _copiedCloseout;
+      var _sanRc = (TM.Referee && TM.Referee.Harness && typeof TM.Referee.Harness.sanitizePublicCloseout === 'function')
+        ? TM.Referee.Harness.sanitizePublicCloseout(opts.refereeCloseout)
+        : opts.refereeCloseout;
+      if (_sanRc) {
+        try { _copiedCloseout = JSON.parse(JSON.stringify(_sanRc)); } catch (_rcErr) { _copiedCloseout = Object.assign({}, _sanRc); }
+        record.refereeCloseout = _copiedCloseout;
+      }
     }
 
     if (!G._personalAnnals || typeof G._personalAnnals !== 'object') G._personalAnnals = {}; // arch-ok TM.PerspectiveInfer initializes per-character personal annals store

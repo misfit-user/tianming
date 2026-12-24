@@ -740,14 +740,17 @@ function varReading(v) {
 function varHidden(v) {
   return !!(v && typeof v === 'object' && (v.hidden || v.private || v.secret || v.visibility === 'hidden' || v.visibility === 'secret'));
 }
-function isRefereeMeasureVar(k, v) {
-  if (!v || typeof v !== 'object' || v.originKind !== 'referee-register') return false;
+function isRefereeMeasureKey(k) {
   const api = w.TM && w.TM.Referee && w.TM.Referee.Measures;
   if (api && typeof api.isMeasureKey === 'function') return api.isMeasureKey(k);
   return typeof k === 'string' && k.startsWith('裁判量·') && k.length > 4;
 }
+function isRefereeMeasureVar(k, v) {
+  if (isRefereeMeasureKey(k)) return true;
+  return !!(v && typeof v === 'object' && v.originKind === 'referee-register');
+}
 function isPublicRefereeMeasure(k, v) {
-  if (!isRefereeMeasureVar(k, v)) return false;
+  if (!isRefereeMeasureKey(k) || !v || typeof v !== 'object' || v.originKind !== 'referee-register') return false;
   const api = w.TM && w.TM.Referee && w.TM.Referee.Measures;
   if (api && typeof api.isPublicVisible === 'function') return api.isPublicVisible(v);
   if (varHidden(v)) return false;

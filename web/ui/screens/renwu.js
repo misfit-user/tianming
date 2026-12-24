@@ -47,7 +47,8 @@ function splitBio(text) {
 // can(name) → { audience: 缘由或空, letter: 缘由或空, office: 缘由或空（空即可行）, readOnly }
 // sealOf(势力名) → { key, name, short, hostile, color } 名衔旁那枚势力印；onFaction(key) 点印开势力窗
 export function createRenwu({ root, game, viewer, can, onAudience, onLetter, onOffice, onBio, onFind, locate, compare, sealOf = null, onFaction = null, onRegion = null, onObserve = null, onStopObserve = null }) {
-  let cur = null;               // 当前之人的名
+  let cur = null;               // 当前之人的名（供 .current 兼容读取）
+  let curRef = null;            // 稳定导航引用（优先 { id, name }，防同名 NPC 抢占本人）
   let back = [];                // 看过的人，「‹」退回
   let tab = 'kin';
 
@@ -101,8 +102,22 @@ export function createRenwu({ root, game, viewer, can, onAudience, onLetter, onO
   const tabsStuckAt = () => body.offsetTop + body.offsetHeight - parseFloat(getComputedStyle(tabBar).top);
 
   let peopleCache = null;
-  const peopleRow = (n) => {
-    if (!peopleCache) { try { peopleCache = new Map(game.select.people({ dead: true }).map((p) => [p.name, p])); } catch (_e) { peopleCache = new Map(); } }
+  let peopleByIdCache = null;
+  const ensurePeopleCaches = () => {
+    if (peopleCache && peopleByIdCache) return;
+    peopleCache = new Map();
+    peopleByIdCache = new Map();
+    try {
+      for (const p of game.select.people({ dead: true })) {
+        if (!p) continue;
+        if (p.id != null && p.id !== '' && !peopleByIdCache.has(String(p.id))) peopleByIdCache.set(String(p.id), p);
+        if (p.name && !peopleCache.has(p.name)) peopleCache.set(p.name, p);
+      }
+    } catch (_e) { /* 缓存回退为空 */ }
+  };
+  const peopleRow = (n, id = null) => {
+    ensurePeopleCaches();
+    if (id != null && id !== '' && peopleByIdCache.has(String(id))) return peopleByIdCache.get(String(id));
     return peopleCache.get(n) || null;
   };
   const face = (n, src, cls = '') => {
@@ -117,10 +132,15 @@ export function createRenwu({ root, game, viewer, can, onAudience, onLetter, onO
   // 人名可点（在名册里才可点）：换人
   const who = (n, known, label) => (known ? h('button.rw-who', { type: 'button', dataset: { person: n }, onclick: () => show(n) }, label || n) : h('span.rw-who.plain', label || n));
 
+  const isSelfViewer = (b, v) => {
+    if (!b || !v) return false;
+    if (v.id != null && v.id !== '' && b.id != null && b.id !== '') return String(b.id) === String(v.id);
+    return b.name === v.name;
+  };
   // ---------- 与我：此即本人；他人看我——先看此人与我的交游、印象，玩家本人再看对君上那一条 ----------
   function tome(b) {
     const v = viewer();
-    if (b.name === v.name) return { self: true };
+    if (isSelfViewer(b, v)) return { self: true };
     const rel = (b.relations || []).find((r) => r.name === v.name);
     const imp = (b.impressions || []).find((x) => x.name === v.name);
     if (rel || imp) return { label: (rel && rel.label) || (imp && imp.label) || '平', score: rel && rel.strength != null ? rel.strength : imp ? imp.favor : null };
@@ -129,11 +149,12 @@ export function createRenwu({ root, game, viewer, can, onAudience, onLetter, onO
   }
 
   function render() {
-    const b = (() => { try { return game.bio.person(cur); } catch (_e) { return null; } })();
+    const b = (() => { try { return game.bio.person(curRef || cur); } catch (_e) { return null; } })();
     if (!b) { replaceChildren(name, h('p.rw-none', '此人不在名册')); return; }
-    const row = peopleRow(cur) || {};
+    cur = b.name;
+    const row = peopleRow(b.name, b.id) || {};
     const v = viewer();
-    const self = b.name === v.name;
+    const self = isSelfViewer(b, v);
     const c = can(b.name) || {};
 
     // 卷首
@@ -235,7 +256,7 @@ export function createRenwu({ root, game, viewer, can, onAudience, onLetter, onO
 
     // 卷底
     replaceChildren(footMore,
-      h('button.q-yapai', { type: 'button', onclick: () => onBio(b.name) }, '详传'),
+      h('button.q-yapai', { type: 'button', onclick: () => onBio(b.id != null ? { id: b.id, name: b.name } : b.name) }, '详传'),
       h('button.q-yapai', { type: 'button', onclick: () => onFind(b.name) }, '寻人'),
       !self && onObserve ? h('button.q-yapai', { type: 'button', title: '只读视角入其案前，观其所掌与眼界', onclick: () => onObserve(b.id || b.name) }, '观其案前') : null,
       self && !v.player && onStopObserve ? h('button.q-yapai', { type: 'button', title: '退回本人案前', onclick: () => onStopObserve() }, '归本位') : null,
@@ -309,31 +330,44 @@ export function createRenwu({ root, game, viewer, can, onAudience, onLetter, onO
     return out.length ? out : [h('p.rw-none', '生平未详。')];
   }
 
-  // show(名, { tab })：tab 是 kin 家人、rel 交游、career 履历、life 生平（书目「家」「史」直翻那一页）
-  function show(n, { fresh = false, tab: at = '' } = {}) {
+  // show(名或{id,name}, { tab, id })：tab 是 kin 家人、rel 交游、career 履历、life 生平（书目「家」「史」直翻那一页；支持稳定 id 防同名误入）
+  function show(n, { fresh = false, tab: at = '', id = null } = {}) {
     if (!n) return;
+    const refId = id != null && id !== '' ? id : (n && typeof n === 'object' && n.id != null && n.id !== '' ? n.id : null);
+    const refName = n && typeof n === 'object' ? (n.name || '') : String(n);
+    const nextRef = refId != null ? { id: refId, name: refName } : refName;
+    const sameTarget = (curRef && typeof curRef === 'object' && typeof nextRef === 'object')
+      ? String(curRef.id) === String(nextRef.id)
+      : cur === refName && !refId && !(curRef && typeof curRef === 'object');
     if (at && TABS.some(([k]) => k === at)) tab = at;
-    if (cur && cur !== n && !fresh && el.classList.contains('on')) back = [...back.filter((x) => x !== cur), cur].slice(-12);
+    if (cur && !sameTarget && !fresh && el.classList.contains('on')) {
+      const prevEntry = curRef || cur;
+      back = [...back.filter((x) => (typeof x === 'object' && typeof prevEntry === 'object' ? String(x.id) !== String(prevEntry.id) : x !== prevEntry)), prevEntry].slice(-12);
+    }
     if (fresh || !el.classList.contains('on')) back = [];
-    if (cur !== n) gaze(false);
-    cur = n;
+    if (!sameTarget) gaze(false);
+    cur = refName || cur;
+    curRef = nextRef;
     peopleCache = null;
+    peopleByIdCache = null;
     render();
     el.classList.add('on');
     scroller.scrollTop = 0;
     // 指明翻哪一页（书目「家」「史」）而窗太矮看不见页签的，直接翻到页签
     if (at && tabBar.offsetTop + tabBar.offsetHeight + page.firstElementChild?.offsetHeight > scroller.clientHeight) scroller.scrollTop = tabsStuckAt();
-    bus.emit('renwu:shown', { name: n });
+    bus.emit('renwu:shown', { name: cur, id: refId });
   }
   function goBack() {
     const prev = back.pop();
     if (!prev) return;
     gaze(false);
-    cur = prev;
+    curRef = prev;
+    cur = prev && typeof prev === 'object' ? (prev.name || '') : String(prev);
     peopleCache = null;
+    peopleByIdCache = null;
     render();
     scroller.scrollTop = 0;
-    bus.emit('renwu:shown', { name: prev });
+    bus.emit('renwu:shown', { name: cur });
   }
   function hide() {
     if (!el.classList.contains('on')) return;
@@ -343,7 +377,7 @@ export function createRenwu({ root, game, viewer, can, onAudience, onLetter, onO
     bus.emit('renwu:hidden', {});
   }
   // 回合过后、钉选变了：开着就重画
-  bus.on('game:advanced', () => { if (el.classList.contains('on')) { peopleCache = null; render(); } });
+  bus.on('game:advanced', () => { if (el.classList.contains('on')) { peopleCache = null; peopleByIdCache = null; render(); } });
   bus.on('pins:changed', () => { if (el.classList.contains('on')) render(); });
 
   return { show, hide, get open() { return el.classList.contains('on'); }, get current() { return el.classList.contains('on') ? cur : null }, refresh: () => { if (el.classList.contains('on')) render(); } };

@@ -784,7 +784,8 @@
     var deferredVisible = rawDeferred.filter(function(d) {
       return d && typeof d === 'object' && d.known !== false && str(d.title);
     }).map(function(d) {
-      return { title: str(d.title).slice(0, 80), reason: sanitizePublicDeferReason(d.reason) };
+      var cleanTitle = str(d.title).replace(/（并\s*\d+\s*件）\s*$/, '').trim() || str(d.title);
+      return { title: cleanTitle.slice(0, 80), reason: sanitizePublicDeferReason(d.reason) };
     });
     var out = {
       badge: str(raw.badge),
@@ -1157,8 +1158,9 @@
     var deferredVisible = deferred.filter(function(row) {
       return row && row.known === true && str(row.publicTitle || row.title);
     }).map(function(row) {
+      var pubT = str(row.publicTitle) || str(row.title).replace(/（并\s*\d+\s*件）\s*$/, '').trim();
       return {
-        title: str(row.publicTitle || row.title).slice(0, 80),
+        title: pubT.slice(0, 80),
         reason: resolvePublicDeferReason(row, game, hist.visibleReceipts)
       };
     });

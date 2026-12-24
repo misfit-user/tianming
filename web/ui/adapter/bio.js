@@ -28,7 +28,37 @@ const str = (v) => (v == null ? '' : String(v).trim());
 const ASCII_ID = /^[A-Za-z][A-Za-z0-9_\-]*$/;
 // 内核有时把 family 升级成对象（角色经济补默认值时）：只取名字，不然写成 [object Object]
 const familyName = (f) => (typeof f === 'string' ? f : (f && f.name) || '');
-const charOf = (name) => (G().chars || []).find((c) => c && c.name === name) || (G().allCharacters || []).find((c) => c && c.name === name) || null;
+const charOf = (ref) => {
+  const lists = [G().chars || [], G().allCharacters || []];
+  if (ref && typeof ref === 'object') {
+    const rid = ref.id != null && ref.id !== '' ? String(ref.id) : '';
+    if (rid) {
+      for (const list of lists) {
+        const hit = list.find((c) => c && c.id != null && String(c.id) === rid);
+        if (hit) return hit;
+      }
+      return null;
+    }
+    const rname = str(ref.name);
+    if (!rname) return null;
+    for (const list of lists) {
+      const hit = list.find((c) => c && c.name === rname);
+      if (hit) return hit;
+    }
+    return null;
+  }
+  const key = str(ref);
+  if (!key) return null;
+  for (const list of lists) {
+    const byId = list.find((c) => c && c.id != null && String(c.id) === key);
+    if (byId) return byId;
+  }
+  for (const list of lists) {
+    const byName = list.find((c) => c && c.name === key);
+    if (byName) return byName;
+  }
+  return null;
+};
 const known = (name) => !!charOf(name);
 const playerName = () => { try { return (w.P && w.P.playerInfo && w.P.playerInfo.characterName) || ''; } catch (_e) { return ''; } };
 const parts = () => (w.TMZhi && w.TMZhi.__parts) || null;
@@ -98,6 +128,7 @@ export function person(name) {
   const consortHouse = p.spouseRank === 'empress' || p.faction === '后宫' || p.isPlayer;
   const children = (p.children || []).filter((x) => x && x !== '—');
   return {
+    id: c.id != null ? c.id : null,
     name: p.name, zi: str(p.zi), isPlayer: !!p.isPlayer, alive: p.alive !== false, portrait: str(p.portrait) || (w.TM && w.TM.WorkshopAssets && w.TM.WorkshopAssets.portraitFor ? str(w.TM.WorkshopAssets.portraitFor(p.name)) : ''),
     age: r0(p.age), gender: str(p.gender), office, rank: str(p.rank), faction: str(p.faction), party: str(p.party), partyRank: str(p.partyRank),
     honorary: Array.isArray(c.honoraryTitles) ? [...new Set(c.honoraryTitles.filter((t) => typeof t === 'string' && t.trim()))] : [],

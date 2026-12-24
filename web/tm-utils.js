@@ -1961,7 +1961,6 @@ function showTurnResult(html, idx){
     _queuePostTurnModal(function(){ showTurnResult(html, idx); }, '史记');
     return;
   }
-  var body = _$("turn-body"); if (body) body.innerHTML = html;
   // 尝试定位对应 shijiHistory 索引
   if (idx == null && GM.shijiHistory && GM.shijiHistory.length > 0) {
     for (var i = GM.shijiHistory.length - 1; i >= 0; i--) {
@@ -1970,6 +1969,9 @@ function showTurnResult(html, idx){
     if (idx == null) idx = GM.shijiHistory.length - 1; // 新回合
   }
   GM._trCurrentIdx = (typeof idx === 'number') ? idx : null;
+  var sjForBody = (GM._trCurrentIdx != null && GM.shijiHistory && GM.shijiHistory[GM._trCurrentIdx]) ? GM.shijiHistory[GM._trCurrentIdx] : null;
+  var safeBodyHtml = _trSanitizeTurnHtml(sjForBody, html);
+  var body = _$("turn-body"); if (body) body.innerHTML = safeBodyHtml;
   _trPopulateHead();
   _$("turn-modal").classList.add("show");
   // v5·C·装饰 pending 人名为可点击
@@ -2017,11 +2019,62 @@ function _trPopulateHead(){
   if (next) next.disabled = !(idx != null && idx < total - 1);
 }
 
+function _trStripRefereeBoxHtml(rawHtml){
+  var s = String(rawHtml || '');
+  if (!s || !/tr-referee-box/i.test(s)) return s;
+  if (typeof _sjlStripRefereeBoxHtml === 'function') return _sjlStripRefereeBoxHtml(s);
+  var out = '';
+  var pos = 0;
+  var openRe = /<div\b[^>]*class=["'][^"']*\btr-referee-box\b[^"']*["'][^>]*>/ig;
+  var m;
+  while ((m = openRe.exec(s)) !== null) {
+    if (m.index < pos) continue;
+    out += s.slice(pos, m.index);
+    var depth = 1;
+    var scan = openRe.lastIndex;
+    var tagRe = /<\/?div\b[^>]*>/ig;
+    tagRe.lastIndex = scan;
+    var tm;
+    while (depth > 0 && (tm = tagRe.exec(s)) !== null) {
+      if (/^<\/div/i.test(tm[0])) depth--;
+      else depth++;
+      scan = tagRe.lastIndex;
+    }
+    pos = scan;
+    openRe.lastIndex = pos;
+  }
+  out += s.slice(pos);
+  return out;
+}
+
+function _trSanitizeTurnHtml(sj, html){
+  var raw = String(html || '');
+  if (sj && (sj.generatedBy === 'endturn.referee-formal-receipts' || sj.generatedBy === 'endturn.referee-receipts' || sj.refereeCloseout || /tr-referee-box/i.test(raw))) {
+    if (typeof _sjlRecordHtml === 'function') {
+      if (raw && !sj.html) {
+        var tmp = Object.assign({}, sj, { html: raw });
+        return _sjlRecordHtml(tmp);
+      }
+      return _sjlRecordHtml(sj);
+    }
+    var stripped = _trStripRefereeBoxHtml(raw);
+    if (sj.generatedBy === 'endturn.referee-receipts') return stripped;
+    if (sj.refereeCloseout && typeof _tmFormatRefereeCloseoutHtml === 'function') {
+      var box = _tmFormatRefereeCloseoutHtml(sj.refereeCloseout);
+      var sheetRe = /<div\b[^>]*class=["'][^"']*\btr-referee-sheet\b[^"']*["'][^>]*>/i;
+      if (box && sheetRe.test(stripped)) return stripped.replace(sheetRe, function(m){ return m + box; });
+      return (box || '') + stripped;
+    }
+    return stripped;
+  }
+  return raw;
+}
+
 /** 侦测关键事件标签 */
 function _trDetectCritical(sj){
   var tags = [];
   if (!sj) return tags;
-  var t = (sj.shizhengji||'') + ' ' + (sj.shilu||'') + ' ' + (sj.html||'');
+  var t = (sj.shizhengji||'') + ' ' + (sj.shilu||'') + ' ' + _trStripRefereeBoxHtml(sj.html||'');
   if (/\u6218\u4E8B|\u6218\u5F79|\u653B\u57CE|\u5927\u6377|\u51FA\u5175|\u65CB\u5E08|\u5931\u9677/.test(t)) tags.push({cls:'war', txt:'\u6218 \u4E8B'});
   if (/殁|崩|薨|宾天|病死|自刎/.test(t)) tags.push({cls:'death', txt:'人 殁'});
   if (/密谋|阿谋|阴谋|谋逆/.test(t)) tags.push({cls:'scheme', txt:'密 谋'});
@@ -2042,7 +2095,9 @@ function _trNavTurn(dir){
   if (GM._trCurrentIdx == null || !GM.shijiHistory) return;
   var newIdx = GM._trCurrentIdx + dir;
   if (newIdx < 0 || newIdx >= GM.shijiHistory.length) return;
-  showTurnResult(GM.shijiHistory[newIdx].html || '', newIdx);
+  var nextSj = GM.shijiHistory[newIdx];
+  var nextHtml = (typeof _sjlRecordHtml === 'function') ? _sjlRecordHtml(nextSj) : _trSanitizeTurnHtml(nextSj, (nextSj && nextSj.html) || '');
+  showTurnResult(nextHtml, newIdx);
   // 翻历史保持所在卷（连续对比同一卷不被重置回总览·tm-endturn-shiji-compose 提供·旧结构 html 内部自动 no-op）
   if (typeof _sjcRestoreVol === 'function') _sjcRestoreVol();
 }

@@ -34,6 +34,10 @@
     s = str(s);
     return s.length > n ? s.slice(0, n) + '…' : s;
   }
+  // 剥离旧格式混合并案残留的「（并 N 件）」尾缀，防旧档缺 publicTitle 时泄出隐案件数。
+  function stripMergedSuffix(s) {
+    return str(s).replace(/（并\s*\d+\s*件）\s*$/, '').trim();
+  }
 
   function extractKeysFromCandidate(cand) {
     var out = [];
@@ -194,24 +198,29 @@
     }
 
     // 4. 上次留案（previousDeferred 或 GM._refereeDeferred）
+    // 兼容旧档缺 publicTitle / hasHiddenSource：缺 hasHiddenSource 一律保守按 true（可能混有隐案）处理，
+    // 缺 publicTitle 时剥去尾缀「（并 N 件）」防泄隐案件数，不凭旧档缺失字段放宽公开边界。
     var deferredList = Array.isArray(opts.previousDeferred)
       ? opts.previousDeferred
       : (game && Array.isArray(game._refereeDeferred) ? game._refereeDeferred : []);
     deferredList.forEach(function(def) {
       if (!def || !str(def.title)) return;
       var defKnown = !!def.known;
-      var defPubBase = str(def.publicTitle || def.title);
+      var hasExplicitHiddenFlag = typeof def.hasHiddenSource === 'boolean';
+      var defHasHidden = !defKnown || (hasExplicitHiddenFlag ? def.hasHiddenSource : true);
+      var defPubRaw = str(def.publicTitle);
+      var defPubBase = defPubRaw || stripMergedSuffix(def.title);
       push({
         kind: 'carry',
         from: '留案',
         known: defKnown,
-        hasHiddenSource: !defKnown || !!def.hasHiddenSource,
+        hasHiddenSource: defHasHidden,
         priority: true,
         score: 780,
         isOrder: false,
         title: '续办留案：' + clip(def.title, 30),
         publicTitle: defKnown ? ('续办留案：' + clip(defPubBase, 30)) : '',
-        publicBasis: defKnown && def.publicBasis && typeof def.publicBasis === 'object' ? clone(def.publicBasis) : null,
+        publicBasis: defKnown && !defHasHidden && def.publicBasis && typeof def.publicBasis === 'object' ? clone(def.publicBasis) : null,
         note: '上次留案缘由：' + (str(def.reason) || '尚无回奏'),
         keys: arr(def.keys),
         materials: ['【上次留案】原标题=' + str(def.title) + (str(def.reason) ? '；留案缘由=' + str(def.reason) : '')].concat(arr(def.materials))
@@ -257,7 +266,15 @@
       var head = group.find(function(x) { return x.isOrder; }) || knownRows[0] || group[0];
       var publicHead = knownRows.find(function(x) { return x.isOrder; }) || knownRows[0] || null;
       var basisRow = knownRows.find(function(x) { return x.isOrder && x.publicBasis; }) || knownRows.find(function(x) { return x.publicBasis; }) || null;
+      var publicBases = [];
+      knownRows.forEach(function(x) {
+        if (x.publicBasis && typeof x.publicBasis === 'object') {
+          var exists = publicBases.some(function(b) { return b.kind === x.publicBasis.kind && b.ref === x.publicBasis.ref; });
+          if (!exists) publicBases.push(clone(x.publicBasis));
+        }
+      });
       var allKeys = [];
+      var publicKeys = [];
       var allMats = [];
       var known = knownRows.length > 0;
       var priority = collision;
@@ -266,13 +283,16 @@
       group.forEach(function(x) {
         if (x.priority) priority = true;
         if (x.score > maxScore) maxScore = x.score;
-        x.keys.forEach(function(k) { if (allKeys.indexOf(k) < 0) allKeys.push(k); });
+        x.keys.forEach(function(k) {
+          if (allKeys.indexOf(k) < 0) allKeys.push(k);
+          if (x.known && publicKeys.indexOf(k) < 0) publicKeys.push(k);
+        });
         x.materials.forEach(function(m) { if (allMats.indexOf(m) < 0) allMats.push(m); });
       });
 
       var title = (collision ? '【撞车】' : '') + head.title + (group.length > 1 ? '（并 ' + group.length + ' 件）' : '');
       var publicTitle = publicHead
-        ? ((collision ? '【撞车】' : '') + str(publicHead.publicTitle || publicHead.title) + (knownRows.length > 1 ? '（并 ' + knownRows.length + ' 件）' : ''))
+        ? ((collision ? '【撞车】' : '') + str(publicHead.publicTitle || stripMergedSuffix(publicHead.title)) + (knownRows.length > 1 ? '（并 ' + knownRows.length + ' 件）' : ''))
         : '';
       var note = group.map(function(x) { return x.title + (x.note ? '：' + x.note : ''); }).join('\n');
       return {
@@ -281,6 +301,7 @@
         known: known,
         hasHiddenSource: hasHiddenSource,
         publicBasis: basisRow ? clone(basisRow.publicBasis) : null,
+        publicBases: publicBases,
         priority: priority,
         collision: collision,
         score: maxScore + (collision ? 500 : 0),
@@ -288,6 +309,7 @@
         publicTitle: publicTitle,
         note: note,
         keys: allKeys,
+        publicKeys: publicKeys,
         materials: allMats
       };
     }).sort(function(a, b) {
@@ -321,7 +343,9 @@
         collision: m.collision,
         hasHiddenSource: m.hasHiddenSource,
         publicBasis: m.publicBasis,
+        publicBases: m.publicBases,
         keys: m.keys.slice(),
+        publicKeys: m.publicKeys.slice(),
         materials: m.materials.slice(),
         note: m.note
       };
@@ -334,7 +358,9 @@
         known: m.known,
         hasHiddenSource: m.hasHiddenSource,
         publicBasis: m.publicBasis,
+        publicBases: m.publicBases,
         keys: m.keys,
+        publicKeys: m.publicKeys,
         note: m.note
       });
     });
@@ -376,14 +402,14 @@
       return {
         id: it.id,
         title: it.title,
-        publicTitle: it.known ? str(it.publicTitle || (dos && dos.publicTitle) || it.title) : '',
+        publicTitle: it.known ? (str(it.publicTitle || (dos && dos.publicTitle)) || stripMergedSuffix(it.title)) : '',
         known: !!it.known,
         hasHiddenSource: !it.known || !!it.hasHiddenSource,
         reason: str(it.reason),
         by: str(it.by),
         publicNotice: str(it.publicNotice),
         publicRef: str(it.publicRef),
-        publicBasis: it.known && it.publicBasis ? clone(it.publicBasis) : null,
+        publicBasis: it.known && !it.hasHiddenSource && it.publicBasis ? clone(it.publicBasis) : null,
         keys: arr(it.keys),
         materials: dos ? arr(dos.materials).slice(0, 6) : (str(it.note) ? [str(it.note)] : [])
       };

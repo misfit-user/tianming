@@ -67,10 +67,14 @@
     var kind = str(raw.kind);
     var ref = str(raw.ref);
     var label = str(raw.label);
+    var matterId = str(raw.matterId);
     if (PUBLIC_BASIS_KINDS.indexOf(kind) < 0) return null;
     if (!ref || ref.length > 80 || /[\r\n\u0000-\u001f]/.test(ref)) return null;
     if (!label || label.length > 80 || /[\r\n<>〔〕\u0000-\u001f]/.test(label)) return null;
-    return { kind: kind, ref: ref, label: label };
+    if (matterId.length > 60 || /[\r\n\u0000-\u001f]/.test(matterId)) return null;
+    var out = { kind: kind, ref: ref, label: label };
+    if (matterId) out.matterId = matterId;
+    return out;
   }
 
   // 玩家侧严格公开判定（默认收紧）：仅显式 visibility==='public'、来源非隐案、具备结构化公开凭据且含独立玩家可知描述者可展示。
@@ -187,10 +191,11 @@
     var hit = get(game, rawName);
     if (!hit) return null;
     var e = hit.entry;
+    var vis = isPublicVisible(e) ? '公开' : '内部隐匿';
     var text = hit.key + ' = ' + e.value + str(e.unit) +
-      '（范围 ' + e.min + '～' + e.max + '，归属 ' + (str(e.owner) || '全局') +
+      '（范围 ' + e.min + '～' + e.max + '，归属 ' + (str(e.owner) || '全局') + '，可见性 ' + vis +
       (str(e.description) ? '；' + str(e.description) : '') + '）';
-    var signature = JSON.stringify([hit.key, e.value, e.min, e.max, e.unit, e.owner, e.description]);
+    var signature = JSON.stringify([hit.key, e.value, e.min, e.max, e.unit, e.owner, e.description, vis, str(e.publicDescription)]);
     return { key: 'measure:' + hit.key, full: hit.key, bare: hit.bare, entry: clone(e), text: text, signature: signature };
   }
 
@@ -304,6 +309,40 @@
     return { ok: true, key: s.full, bare: s.bare, entry: clone(entry) };
   }
 
+  function setVisibility(game, input) {
+    if (!game || typeof game !== 'object') return { ok: false, reason: '当前世界未就绪，不能修改自定义记量可见性' };
+    input = input || {};
+    var hit = get(game, input.name !== undefined ? input.name : input.bare);
+    if (!hit) return { ok: false, reason: '未找到已登记的自定义记量「' + str(input.name !== undefined ? input.name : input.bare) + '」' };
+    var nextVis = str(input.visibility);
+    if (nextVis !== 'public' && nextVis !== 'hidden') {
+      return { ok: false, reason: 'visibility 只能选 hidden 或 public' };
+    }
+    var e = hit.entry;
+    var beforeVis = isPublicVisible(e) ? 'public' : 'hidden';
+    var turn = Number(game.turn) || 0;
+    if (nextVis === 'hidden') {
+      e.visibility = 'hidden'; // arch-ok TM.Referee.Measures owns referee-registered GM.vars visibility transitions
+      e.publicBasis = null; // arch-ok TM.Referee.Measures clears publicBasis when hiding measure
+      e.publicDescription = ''; // arch-ok TM.Referee.Measures clears publicDescription when hiding measure
+      e.updatedTurn = turn; // arch-ok TM.Referee.Measures updates turn stamp on visibility change
+      return { ok: true, key: hit.key, bare: hit.bare, before: beforeVis, after: 'hidden', entry: clone(e) };
+    }
+    var basis = normalizePublicBasis(input.publicBasis);
+    var pubDesc = str(input.publicDescription);
+    if (!basis) return { ok: false, reason: '公开自定义记量须提供经核验的具体公开凭据（publicBasis）' };
+    if (!pubDesc || pubDesc.length > PUBLIC_DESC_MAX) {
+      return { ok: false, reason: '公开自定义记量须提供 1 至 ' + PUBLIC_DESC_MAX + ' 字的玩家可知描述（publicDescription）' };
+    }
+    e.visibility = 'public'; // arch-ok TM.Referee.Measures owns referee-registered GM.vars visibility transitions
+    e.sourceVisibility = 'public'; // arch-ok TM.Referee.Measures marks formal publication source visibility
+    e.publicBasis = clone(basis); // arch-ok TM.Referee.Measures records verified publicBasis on publication
+    e.publicDescription = pubDesc; // arch-ok TM.Referee.Measures records player-facing description on publication
+    if (basis.matterId) e.publishedByMatterId = basis.matterId; // arch-ok TM.Referee.Measures records publishing matter id
+    e.updatedTurn = turn; // arch-ok TM.Referee.Measures updates turn stamp on visibility change
+    return { ok: true, key: hit.key, bare: hit.bare, before: beforeVis, after: 'public', entry: clone(e) };
+  }
+
   function touch(game, rawName) {
     var hit = get(game, rawName);
     if (!hit) return false;
@@ -348,6 +387,7 @@
     view: view,
     validate: validate,
     register: register,
+    setVisibility: setVisibility,
     touch: touch,
     checkPathBounds: checkPathBounds
   };

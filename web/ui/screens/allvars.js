@@ -8,13 +8,14 @@ export function openAllVars({ game }) {
   const { scenario, runtime, measures = [], measureCap = 0 } = game.select.allVariables();
   const body = h('div.av-body');
   const search = h('input.av-search', { type: 'search', placeholder: '检变量名或记量', oninput: () => render(search.value.trim()) });
-  // 读数按记数设置写（默认汉字）：负数前加「−」（同人物页）；任意非整数小数均保留小数部分，免得 1.1～1.49 或 0.5 四舍五入失真；算不出的写「无考」；不是数的照原样
-  const formatNum = (n) => {
+  // 读数按记数设置写（默认汉字）：负数前加「−」（同人物页）；任意非整数保留小数精度（用 12 位有效数滤浮点尾噪，窄区间若仍撞等则原样输出）；算不出的写「无考」；不是数的照原样
+  const formatNum = (n, exact = false) => {
     const a = Math.abs(n);
     const sign = n < 0 ? '−' : '';
     if (Number.isInteger(a)) return sign + num(a);
-    const fixed = Number(a.toFixed(3));
-    return sign + String(fixed === 0 && a > 0 ? a : fixed);
+    if (exact) return sign + String(a);
+    const cleaned = Number(a.toPrecision(12));
+    return sign + String(cleaned === 0 && a > 0 ? a : cleaned);
   };
   const reading = (r) => {
     const s = String(r.value);
@@ -23,9 +24,15 @@ export function openAllVars({ game }) {
     if (!Number.isFinite(n)) return '无考';
     return formatNum(n) + r.unit;
   };
-  const boundText = (n) => {
-    if (typeof n !== 'number' || !Number.isFinite(n)) return '';
-    return formatNum(n);
+  const rangeText = (min, max) => {
+    if (typeof min !== 'number' || !Number.isFinite(min) || typeof max !== 'number' || !Number.isFinite(max)) return '';
+    let lo = formatNum(min);
+    let hi = formatNum(max);
+    if (min !== max && lo === hi) {
+      lo = formatNum(min, true);
+      hi = formatNum(max, true);
+    }
+    return `范围 ${lo}～${hi}`;
   };
   const group = (title, rows) => rows.length ? h('section.av-group', h('h4', title, h('small', `${num(rows.length)}项`)),
     h('div.av-grid', rows.map((r) => h('div.av-card', h('b', r.label), h('span', reading(r)), r.desc ? h('small', r.desc) : null)))) : null;
@@ -34,7 +41,7 @@ export function openAllVars({ game }) {
     const capNote = measureCap ? `${num(rows.length)}项 · 上限${num(measureCap)}项` : `${num(rows.length)}项`;
     return h('section.av-group.av-measures', h('h4', '推演自定义记量', h('small', capNote)),
       h('div.av-grid', rows.map((r) => {
-        const range = r.min != null && r.max != null ? `范围 ${boundText(r.min)}～${boundText(r.max)}` : '';
+        const range = rangeText(r.min, r.max);
         const turnNote = r.updatedTurn != null && r.updatedTurn > 0
           ? `第${num(r.updatedTurn)}回合${r.createdTurn != null && r.updatedTurn === r.createdTurn ? '登记' : '更新'}`
           : (r.createdTurn != null && r.createdTurn > 0 ? `第${num(r.createdTurn)}回合登记` : '');

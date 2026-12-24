@@ -1510,15 +1510,19 @@ function _allVarsIsHidden(v) {
   return !!(v.hidden || v.private || v.secret || v.visibility === 'hidden' || v.visibility === 'secret');
 }
 
-function _allVarsIsRefereeMeasure(k, v) {
-  if (!v || typeof v !== 'object' || v.originKind !== 'referee-register') return false;
+function _allVarsIsRefereeMeasureKey(k) {
   var api = typeof TM !== 'undefined' && TM && TM.Referee && TM.Referee.Measures;
   if (api && typeof api.isMeasureKey === 'function') return api.isMeasureKey(k);
   return typeof k === 'string' && k.indexOf('裁判量·') === 0 && k.length > 4;
 }
 
+function _allVarsIsRefereeMeasure(k, v) {
+  if (_allVarsIsRefereeMeasureKey(k)) return true;
+  return !!(v && typeof v === 'object' && v.originKind === 'referee-register');
+}
+
 function _allVarsIsPublicRefereeMeasure(k, v) {
-  if (!_allVarsIsRefereeMeasure(k, v)) return false;
+  if (!_allVarsIsRefereeMeasureKey(k) || !v || typeof v !== 'object' || v.originKind !== 'referee-register') return false;
   var api = typeof TM !== 'undefined' && TM && TM.Referee && TM.Referee.Measures;
   if (api && typeof api.isPublicVisible === 'function') return api.isPublicVisible(v);
   if (_allVarsIsHidden(v)) return false;

@@ -95,10 +95,51 @@ function _sjlRefereeCloseoutHtml(closeout){
   }
   return h + '</div>';
 }
+function _sjlStripRefereeBoxHtml(rawHtml){
+  var s = String(rawHtml || '');
+  if (!s || !/tr-referee-box/i.test(s)) return s;
+  var out = '';
+  var pos = 0;
+  var openRe = /<div\b[^>]*class=["'][^"']*\btr-referee-box\b[^"']*["'][^>]*>/ig;
+  var m;
+  while ((m = openRe.exec(s)) !== null) {
+    if (m.index < pos) continue;
+    out += s.slice(pos, m.index);
+    var depth = 1;
+    var scan = openRe.lastIndex;
+    var tagRe = /<\/?div\b[^>]*>/ig;
+    tagRe.lastIndex = scan;
+    var tm;
+    while (depth > 0 && (tm = tagRe.exec(s)) !== null) {
+      if (/^<\/div/i.test(tm[0])) depth--;
+      else depth++;
+      scan = tagRe.lastIndex;
+    }
+    pos = scan;
+    openRe.lastIndex = pos;
+  }
+  out += s.slice(pos);
+  return out;
+}
 function _sjlRecordHtml(sj){
   if (!sj) return '';
-  if (sj.html) return sj.html;
-  var html = _sjlRefereeCloseoutHtml(_sjlPublicCloseout(sj));
+  var pubRc = _sjlPublicCloseout(sj);
+  if (sj.generatedBy === 'endturn.referee-formal-receipts' && typeof _tmBuildFormalRefereeShijiHtml === 'function') {
+    return _tmBuildFormalRefereeShijiHtml(sj.shizhengji, sj.turnSummary, sj.szjTitle, pubRc);
+  }
+  if (sj.html) {
+    if (sj.generatedBy === 'endturn.referee-receipts') return _sjlStripRefereeBoxHtml(sj.html);
+    if (pubRc || /tr-referee-box/i.test(sj.html)) {
+      var stripped = _sjlStripRefereeBoxHtml(sj.html);
+      var boxHtml = _sjlRefereeCloseoutHtml(pubRc);
+      if (!boxHtml) return stripped;
+      var sheetRe = /<div\b[^>]*class=["'][^"']*\btr-referee-sheet\b[^"']*["'][^>]*>/i;
+      if (sheetRe.test(stripped)) return stripped.replace(sheetRe, function(m){ return m + boxHtml; });
+      return boxHtml + stripped;
+    }
+    return sj.html;
+  }
+  var html = _sjlRefereeCloseoutHtml(pubRc);
   if (sj.shilu) {
     html += '<div class="tr-section shilu">'
       + '<div class="tr-section-hdr"><span class="lab">实 录</span><span class="meta">起居注官实录 · 正史体</span></div>'

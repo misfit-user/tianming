@@ -40,6 +40,7 @@ function radar(axes, color, size = 250) {
 export function createBio({ root, game, profile, onAudience, onLetter, onOffices, onEdict, onAtlas, viewer = () => '' }) {
   const B = game.bio;
   let cur = null;
+  let curRef = null;
   let vol = 'overview';
   let opened = false;
   let srcToken = 0;
@@ -56,15 +57,25 @@ export function createBio({ root, game, profile, onAudience, onLetter, onOffices
   ov.addEventListener('pointerdown', (e) => { if (e.target === ov) hide(); });
   root.append(ov);
 
-  // 本人：借视角时是所借之人，不是玩家
-  const isSelf = (p) => (viewer() ? viewer() === p.name : !!p.isPlayer);
+  // 本人：借视角时是所借之人，不是玩家；viewer() 兼容传名字串或 { id, name }
+  const viewerInfo = () => {
+    const v = viewer();
+    if (v && typeof v === 'object') return { id: v.id != null && v.id !== '' ? String(v.id) : '', name: String(v.name || '') };
+    return { id: '', name: String(v || '') };
+  };
+  const isSelf = (p) => {
+    const v = viewerInfo();
+    if (v.id && p && p.id != null && p.id !== '') return String(p.id) === v.id;
+    return v.name ? v.name === p.name : !!p.isPlayer;
+  };
   // 人心（所知之律）：元首见臣下之心，余者只见自己的——他人的忠诚野心、心绪记忆、眼中诸人、对君上之心不列；
   // 性情才具、交游、家族、履历、著述是公论，照列（照 CK3：心事与密谋不公开，余者公开）
   const seesHeart = (p) => profile().tier === 'sovereign' || isSelf(p);
   const INNER_VOLS = new Set(['mind', 'memory', 'pov']);
   const PUBLIC_HEART = new Set(['康健', '名望']);
   const towardMe = (p) => {
-    const r = p.relations.find((x) => x.name === viewer());
+    const vn = viewerInfo().name;
+    const r = p.relations.find((x) => x.name === vn);
     if (!r) return h('p.lz-tome', '视我：素无往来');
     return h('p.lz-tome' + (r.strength > 0 ? '.good' : r.strength < 0 ? '.bad' : ''), `视我：${r.label || '平'}`, r.strength != null ? h('em', signed(r.strength)) : null);
   };
@@ -362,8 +373,9 @@ export function createBio({ root, game, profile, onAudience, onLetter, onOffices
     toast('列传已导出');
   }
 
-  function show(name, at) {
-    try { cur = B.person(name); } catch (e) { toast(e.message); return; }
+  function show(ref, at) {
+    try { cur = B.person(ref); } catch (e) { toast(e.message); return; }
+    curRef = (cur && cur.id != null) ? { id: cur.id, name: cur.name } : ref;
     if (at) vol = at;
     else if (!opened) vol = 'overview';
     renderLeft();
@@ -379,6 +391,6 @@ export function createBio({ root, game, profile, onAudience, onLetter, onOffices
     if (!opened || document.querySelector('.q-juan-veil')) return;
     if (e.key === 'Escape') { e.stopPropagation(); hide(); }
   }, true);
-  game.on('game:changed', () => { if (opened && cur) { try { cur = B.person(cur.name); renderLeft(); if (vol !== 'sources') renderRight(); } catch (_e) { hide(); } } });
+  game.on('game:changed', () => { if (opened && cur) { try { cur = B.person(curRef || cur.name); renderLeft(); if (vol !== 'sources') renderRight(); } catch (_e) { hide(); } } });
   return { show, hide, get opened() { return opened; } };
 }

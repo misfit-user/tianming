@@ -1273,7 +1273,7 @@
     if(!action) throw Error('不支持的舆图操作。');
     const detail=action(sc,all,edit,tx);
     if(!tx.paths.length) throw Error('没有待写入的修订。');
-    return {next:tx.root,paths:tx.paths,detail,id:tx.resultId,brief:tx.brief};
+    return {next:tx.root,paths:tx.paths,detail,id:tx.resultId,brief:tx.brief,piece:tx.piece};
   }
-  return Object.freeze({index,plan,copyFrom,shape,survey,terrainLabels,terrainLabel,terrainOptions,mapsOf,route,routes,routeKey,roadRows,mapRoads,canDraw,canReshape,audit,jurisdictions,circuitOptions,placeId:build.newId,circuitId,canLay:paper.canLay,layLine:laying.line,lay:paper.compose,borrow:paper.borrow});
+  return Object.freeze({index,plan,copyFrom,shape,survey,terrainLabels,terrainLabel,terrainOptions,mapsOf,route,routes,routeKey,roadRows,mapRoads,canDraw,canReshape,audit,jurisdictions,circuitOptions,placeId:build.newId,fixed:build.why,part:build.part,circuitId,canLay:paper.canLay,layLine:laying.line,lay:paper.compose,borrow:paper.borrow});
 });

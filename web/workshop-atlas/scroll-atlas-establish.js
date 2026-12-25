@@ -36,11 +36,8 @@
   // 几成：说给人听的
   function part(s) {
     const n=Math.round(s*20)/2,w=Math.floor(n);
-    return n<.5?'一小角':(w?'一二三四五六七八九'[w-1]+'成':'')+(n>w?'半'+(w?'':'成'):'');
+    return isNaN(n)?'':n<.5?'一小角':(w?'一二三四五六七八九'[w-1]+'成':'')+(n>w?'半'+(w?'':'成'):'');
   }
-
-  // 从几成到几成：两头往里收着说，照着它割总割得成；窄得说不成一段的，就说「上下」
-  const range=(lo,hi)=>{const a=Math.ceil(lo*20-1e-6),b=Math.floor(hi*20+1e-6);return a<b?'要割'+part(a/20)+'到'+part(b/20):'只割得了'+part((lo+hi)/2)+'上下';};
 
   return function (kit) {
     const {index,jurisdictions,checkCell,requireSame,clean,deep,at,own,arr,obj,text,one,safe,sumsOf,carry,keyFor,routeKey,moveCircuit}=kit;
@@ -61,8 +58,10 @@
       const c=checkCell(all[0],id),slot=j.cells.get(c.id),polys=shape.polygons(c.r);
       if(!polys.length) throw Error('「'+c.label+'」还没有轮廓，先绘地。');
       if(!slot) throw Error('「'+c.label+'」没有唯一的行政登记，地界先不动。');
-      if(slot.children.length||arr(c.r.accountingLeafIds).length>1)
-        throw Error('「'+c.label+'」图上画作一块，底下却分着几处的账（'+slot.children.slice(0,3).map(s=>text(s.node.name)).join('、')+'等），不能照地拆并。');
+      if(slot.children.length||arr(c.r.accountingLeafIds).length>1) {
+        const under=slot.children.map(s=>text(s.node.name));
+        throw Error('「'+c.label+'」图上画作一块，底下却分着几处的账'+(under.length?'（'+under.slice(0,3).join('、')+(under.length>3?'等':'')+'）':'')+'，不能照地拆并。');
+      }
       for(const mi of all.slice(1)) {
         const m=checkCell(mi,c.id);requireSame(c,m);
         if(m.r!==c.r&&!shape.alike(shape.polygons(m.r),polys)) throw Error('「'+c.label+'」在两份地图上画得不一样，先核对。');
@@ -304,6 +303,8 @@
       return out;
     }
 
+    // 割出来的界怎么弯，照「哪一处、眼下多大」定，不看新名字：边想名字边看，线不跟着跳；割小了再割，又是另一条弯法
+    const grain=(c,polys)=>c.id+'·'+Math.round(survey.area(polys)*1e3);
     // 新界不许贴着治所过：四周留出一段（两处治所挨得近的，少留些）
     const clear=(taken,seat,gap)=>[0,1,2,3,4,5,6,7].every(i=>!survey.inside(taken,[seat[0]+Math.cos(i*Math.PI/4)*gap,seat[1]+Math.sin(i*Math.PI/4)*gap]));
     // ---------- 分设 ----------
@@ -320,14 +321,18 @@
       return Object.values(SIDES).map(d=>({d,n:Math.min(USUAL,beyond(polys,seat,d)*.85)*Math.sqrt(reach(d)/(reach([-d[1],d[0]])||1))})).reduce((a,b)=>b.n>a.n+1e-6?b:a).d;
     }
     // 知道新治所在哪儿的：界从两处治所中间过。正对着割常要划走大半（两处挨得近的），所以各个方向都比一比，
-    // 挑一个割出来最接近想要的那么多的；横切怎么都嫌多，就绕着新治所那一边划一道弧，弧越短、越顺越好。side 指明了就只照那一面切
+    // 挑一个割出来最接近想要的那么多的；横切怎么都嫌多，就绕着新治所那一边划一道弧，弧越短、越顺越好。side 指明了就只照那一面切。
+    // under、over：想要那么多的割不成时，往少里、往多里数，最近的各是几成
     function between(polys,seat,spot,share,side) {
       let want=share??USUAL;
       const way=(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1]),far=way(seat,spot),on=k=>[seat[0]+(spot[0]-seat[0])*k,seat[1]+(spot[1]-seat[1])*k],all=survey.area(polys),size=Math.sqrt(all);
       const turn=(i,n=16)=>[Math.cos(i*2*Math.PI/n),Math.sin(i*2*Math.PI/n)],ring=(p,r,n)=>Array.from({length:n},(_,i)=>[p[0]+turn(i,n)[0]*r,p[1]+turn(i,n)[1]*r]);
       const round=(p,r)=>carve.within(polys,ring(p,r,24))/all;
-      let best=null;
+      const wish=want;
+      let best=null,under=0,over=1;
       const weigh=(how,least,most,gap,arc=0)=>{
+        if(most<wish) under=Math.max(under,most);
+        if(least>wish) over=Math.min(over,least);
         const n=Math.min(most,Math.max(least,want)),miss=Math.abs(n-want)-gap*.02+arc*.08;
         if(!best||miss<best.miss-1e-6) best={...how,share:n,least,most,miss,off:Math.abs(n-want)};
       };
@@ -345,7 +350,7 @@
           weigh({from:p,side:undefined},round(p,r),round(p,q),(b-a)/far-1,ring(p,m,72).filter(isin).length/72*2*Math.PI*m/size);
         }
       }
-      return best;
+      return best&&{...best,under,over};
     }
     // 图上记着这个地名在哪儿的（历史地名对照、城邑的坐标），新治所就落在那里
     function known(all,polys,name) {
@@ -364,10 +369,10 @@
       if(!safe(id)||typeof id!=='string'||id.length>180||idx.byId.has(id)) throw Error('新地块的编号不合用。');
       const admin=oldAdmin===c.id?id:'div-'+id;
       if(j.byId.has(admin)) throw Error('行政区划里已经有编号「'+admin+'」。');
-      const frame=survey.frame(idx.map),node=survey.grid(idx.map),spot=edit.at?frame.point(edit.at):known(all,polys,name);
-      if(edit.at&&!survey.inside(polys,spot)) {
+      const frame=survey.frame(idx.map),node=survey.grid(idx.map),spot=edit.spot||(edit.at?frame.point(edit.at):known(all,polys,name));
+      if(spot&&!survey.inside(polys,spot)) {
         const there=idx.cells.find(x=>x!==c&&survey.inside(shape.polygons(x.r),spot));
-        throw Error('给「'+name+'」定的位置（'+edit.at.join('，')+'）不在「'+c.label+'」界内，'+(there?'落在「'+there.label+'」。':'那里没有地。'));
+        throw Error('给「'+name+'」定的位置'+(edit.at?'（'+edit.at.join('，')+'）':'')+'不在「'+c.label+'」界内，'+(there?'落在「'+there.label+'」。':'那里没有地。'));
       }
       const far=spot&&Math.hypot(spot[0]-seat[0],spot[1]-seat[1])>Math.sqrt(survey.area(polys))*1e-3;
       if(spot&&!far) throw Error('「'+name+'」的位置正是「'+c.label+'」的治所，割不开；换个位置，或只说割哪一面。');
@@ -384,18 +389,24 @@
       const room=Math.min(Math.sqrt(survey.area(polys))*.07,spot?Math.hypot(spot[0]-seat[0],spot[1]-seat[1])*.15:Infinity);
       const fits=g=>survey.inside(g.left,seat)&&clear(g.taken,seat,room)&&(!spot||survey.inside(g.taken,spot)&&clear(g.left,spot,room)),off=!got&&edit.share!==undefined&&Math.abs(how.share-edit.share)>.1;
       // 弯弯的界容易擦着治所：换几条弯法，还不成就割得直些；没指明几成的，再挪一挪大小
-      const trial=(sizes,bends)=>{
+      const trial=(sizes,bends,way=how)=>{
         for(const s of sizes) for(const [turn,bend] of bends) {
-          const g=carve.cut(polys,{side:how.side,from:how.from,share:Math.min(.8,Math.max(.03,s)),seed:c.id+'·'+name+turn,bend,node});
+          const g=carve.cut(polys,{side:way.side,from:way.from,share:Math.min(.8,Math.max(.03,s)),seed:lot+turn,bend,node});
           if(fits(g)) return g;
         }
         return null;
       };
-      const curvy=[['',1],['·二',1]],calm=[['·三',.5],['·四',.15]];
+      const curvy=[['',1],['·二',1]],calm=[['·三',.5],['·四',.15]],lot=grain(c,polys);
       if(!got&&!off) got=edit.share!==undefined?trial([how.share],[...curvy,...calm])
         :spot?trial([how.share,(how.least+how.most)/2,how.least,how.most],[...curvy,...calm])
         :trial([1,.85,.7,1.2,.5,.3].map(k=>how.share*k),curvy)||trial([.7,.5,.3].map(k=>how.share*k),calm);
-      if(!got&&spot) throw Error('割'+part(edit.share??how.share)+'，圈不进「'+name+'」又留得住「'+c.label+'」的治所：'+(edit.side?'这一面':'')+range(how.least,how.most)+'。');
+      if(!got&&spot) {
+        // 说得出的数，都照着真割过一遍：往少里、往多里，各取最近的那半成
+        const asked=part(edit.share??how.share),goes=n=>{const s=n/20,w=n>0&&n<17&&part(s)!==asked&&between(polys,seat,spot,s,wish);return w&&Math.abs(w.share-s)<=.1&&trial([w.share],[...curvy,...calm],w);};
+        const near=(n,by)=>part([n,n+by].find(goes)/20),less=near(Math.floor(how.under*20),-1),more=near(Math.ceil(how.over*20),1);
+        throw Error('割'+asked+'，圈不进「'+name+'」又留得住「'+c.label+'」的治所：'+(edit.side?'这一面':'')
+          +(less&&more?'割'+less+'或'+more+'才成':less?'最多割得出'+less:more?'最少要割'+more:'换个位置、换个大小再割')+'。');
+      }
       if(!got) {
         const less=trial([.85,.7,.5,.3].map(k=>Math.min(how.share,how.most)*k),calm);
         throw Error('「'+c.label+'」'+(edit.side?'往'+edit.side:'照这个方向')+'割不出'+part(how.share)+(less?'，最多割得出'+part(less.share)+'上下':'')+'：再多就割到治所了。');
@@ -444,6 +455,7 @@
       layers(tx,all.map(mi=>index(tx.root,mi.field)),got.taken,{id:c.id,admin:oldAdmin,names:swap.names,slice:c.slice.label},{id,admin,label:name,slice:c.slice.label});
       tx.resultId=id;
       const to=survey.heart(got.taken),word=edit.side||survey.wind(to[0]-seat[0],to[1]-seat[1]);
+      tx.piece={polys:got.taken,seat:home,side:word,share:got.share,people:souls(gone),known:!!spot&&!edit.spot&&!edit.at};
       const more=edit.circuitName||edit.circuitId&&edit.circuitId!==c.slice.id?'，'+moveCircuit(tx.root,all.map(mi=>index(tx.root,mi.field)),{id,circuitId:edit.circuitId,circuitName:edit.circuitName,newCircuitId:edit.newCircuitId},tx).replace(/^.*→ /,'隶'):'';
       tx.brief=word+'面'+part(got.share)+'立「'+name+'」'+more;
       return c.label+' · '+word+'面'+part(got.share)+'分设「'+name+'」'+more;
@@ -545,7 +557,7 @@
       if(a.c===b.c) throw Error('划给谁？请另指一处相邻的州县。');
       const frame=survey.frame(idx.map),node=survey.grid(idx.map),before=new Map(survey.around(idx,a.c).rows.map(r=>[r.cell.id,r])),row=before.get(b.c.id);
       if(!row||row.loose||!row.line.length) throw Error('「'+a.c.label+'」与「'+b.c.label+'」没有共界，划不过去。');
-      const cut=s=>carve.cede(a.polys,b.polys,{line:row.line,side:edit.side&&SIDES[edit.side],share:s,seed:a.c.id+'→'+b.c.id,node});
+      const cut=s=>carve.cede(a.polys,b.polys,{line:row.line,side:edit.side&&SIDES[edit.side],share:s,seed:grain(a.c,a.polys)+'→'+b.c.id,node});
       const room=Math.sqrt(survey.area(a.polys))*.07,fits=g=>g&&survey.inside(g.left,a.seat)&&clear(g.taken,a.seat,room);
       let got=null,any=null;
       for(const s of edit.share!==undefined?[edit.share]:[.3,.2,.12,.07]) {const g=cut(s);any=any||g;if(fits(g)) {got=g;break;}}
@@ -591,6 +603,7 @@
       }
       layers(tx,all,got.taken,{id:a.c.id,admin:a.admin,names:called(a.c,a.slot.node),slice:a.c.slice.label},{id:b.c.id,admin:b.admin,label:b.c.label,slice:b.c.slice.label});
       tx.resultId=a.c.id;
+      tx.piece={polys:got.taken,side:wind,share:got.share,people:souls(pieces.gone)};
       const whose='「'+b.c.label+'」'+(a.c.owner!==b.c.owner?'（'+b.c.realm.label+'）':'');
       tx.brief=wind+'面'+part(got.share)+'归'+whose;
       return a.c.label+' · '+wind+'面'+part(got.share)+'划归'+whose;
@@ -651,6 +664,7 @@
         if(lone) {const up=parent.path.slice(0,-1);tx.write(up,at(tx.root,up).filter(n=>text(n?.id)!==text(parent.node.id)));}
       }
       if(lone||empty) notes.push('撤去空了的「'+a.c.slice.label+'」');
+      tx.piece={polys:a.polys,share:1,people:souls(nodeA),sum:souls(nodeA)+souls(nodeB),notes};
       tx.resultId=b.c.id;
       tx.brief='「'+b.c.label+'」'+notes.map(n=>' · '+n).join('');
       return a.c.label+' 并入'+tx.brief;
@@ -721,6 +735,8 @@
         if(next.length!==rows.length) tx.write([mi.field,'localityLayer'],next);
       }
     }
-    return Object.freeze({split,annex,merge,newId});
+    // 这一处的地界动不动得：动不得的，说为什么（只看当下这一幅，两幅地图画得一不一样，真动的时候再核）
+    function why(idx,j,id) {try {place([idx],j,id);return '';} catch(error) {return String(error?.message||error);}}
+    return Object.freeze({split,annex,merge,newId,why,part});
   };
 });

@@ -6891,8 +6891,8 @@
     },
     {
       "path": "ui/adapter/workshop-atlas.js",
-      "sha256": "9d9ddd289e9c13403b3cf06c90a6deeeaf21c0eab5721ce26a9526285f671231",
-      "size": 6247
+      "sha256": "6992498ef4169a693d989be8ff8b49b0664f8b7620ca17f434aba4a73a0c652c",
+      "size": 6994
     },
     {
       "path": "ui/adapter/workshop-fields.js",
@@ -7861,13 +7861,13 @@
     },
     {
       "path": "ui/workshop/atlas/atlas.css",
-      "sha256": "f9a91db5d47a27c0ed786089f2764c43292c1bcbcb6a3830c750d1132842d497",
-      "size": 22073
+      "sha256": "7e9db648ef5fdbe04c3e7533209da80928de373504b7ec1130618a7243d95e1e",
+      "size": 21969
     },
     {
       "path": "ui/workshop/atlas/atlas.js",
-      "sha256": "a8ad868f69124ac725f73c778363b70e212aa99970fef015ad882bb2d92a0012",
-      "size": 43786
+      "sha256": "9089cbe64a35a089d338be8e1615af4703654dc060d6fe507596910c987dbc52",
+      "size": 44126
     },
     {
       "path": "ui/workshop/atlas/brush.js",
@@ -7875,14 +7875,19 @@
       "size": 12793
     },
     {
+      "path": "ui/workshop/atlas/cut.js",
+      "sha256": "bd7a7b5c1328999e568bcb87cf4fbca3b4fcf0c58e80b8649800a182e39c6d9a",
+      "size": 14469
+    },
+    {
       "path": "ui/workshop/atlas/form.js",
-      "sha256": "ba4cd4b790f626f8fca1f8428dc2acb2ace0fdac0ed66cc6c51f61d0763d6c44",
-      "size": 3302
+      "sha256": "9a7a6b978cef8d37be21eb8f433e9017dc666503359a434af86935984eed3409",
+      "size": 3405
     },
     {
       "path": "ui/workshop/atlas/land.js",
-      "sha256": "bd0836ee617091b246e761be8cee3fcc15b51c39c8d2119ab413d9f040e6e4d6",
-      "size": 19030
+      "sha256": "0e82e5dd4e49ff1b56d3442fb8c6a8d8404d16f37209a31b0b88d54b7d6ea818",
+      "size": 18496
     },
     {
       "path": "ui/workshop/atlas/marks.js",
@@ -7901,8 +7906,8 @@
     },
     {
       "path": "ui/workshop/atlas/sketch.js",
-      "sha256": "af6a3b7e8d09e35a70ad592b0d4fb025fe20183f044a37458ef075521f4b76b1",
-      "size": 940
+      "sha256": "83426585a024817f46e2c3d6a457224985f45d86d3c2e486f83849d2a47ec7a2",
+      "size": 1036
     },
     {
       "path": "ui/workshop/atlas/start.js",
@@ -8446,8 +8451,8 @@
     },
     {
       "path": "workshop-atlas/scroll-atlas-establish.js",
-      "sha256": "39e6cbb5902fe6250952a182005fe775c100b70f2e5b49eb278fb95d359867d4",
-      "size": 53352
+      "sha256": "be0d8fcc9987fbafe0d986b731b792959123bd5de529997ee80d7c13c308aa38",
+      "size": 54864
     },
     {
       "path": "workshop-atlas/scroll-atlas-ink.js",
@@ -8461,8 +8466,8 @@
     },
     {
       "path": "workshop-atlas/scroll-atlas-model.js",
-      "sha256": "f6695efac5ebb6520ac4e629619bcd1a189460af88120c59ddf0b55b0fe98200",
-      "size": 82826
+      "sha256": "bb62ebfb8e7da8288dcc3321040f1d22993f53b73b282940ee0f7f771eaf7e97",
+      "size": 82873
     },
     {
       "path": "workshop-atlas/scroll-atlas-relief.js",
@@ -8501,8 +8506,8 @@
     },
     {
       "path": "workshop-atlas/scroll-atlas-view.js",
-      "sha256": "084b289a22af5566fa35f444af1ca61a90a8634b841c31a1f0ffe4c38ce269b0",
-      "size": 59794
+      "sha256": "3eeb39e47b21a397a2f3a7d03273f8353bbc3d7397a2d84b938d1290d288069c",
+      "size": 62231
     }
   ],
   "remove": []

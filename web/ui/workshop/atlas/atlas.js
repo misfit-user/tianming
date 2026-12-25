@@ -5,7 +5,7 @@
 // 图上缘垂着三枝透镜签（势力 / 地形 / 交通）定设色，左下图例。检索不另设：横栏的检索（Ctrl K）寻得到州县、省道，翻过来就停在那一处。
 // 画幅、索引、命令全借舆图引擎（经 adapter/workshop-atlas.js）。一处工坊只起一幅画：canvas、题名、浮雕都重，
 // 章页每回重绘把同一幅挪进新槽，镜头与选区不丢。
-// 改动一律：引擎出「新稿 + 路径清单」，工作本 applyPaths 一笔写进（kind 'atlas'），可撤销、进改动史。动地界的几样在 land.js，
+// 改动一律：引擎出「新稿 + 路径清单」，工作本 applyPaths 一笔写进（kind 'atlas'），可撤销、进改动史。动地界的几样在 land.js（分设、划地、并入在 cut.js），
 // 拿笔成片染归属、染地形在 brush.js；空图上借别卷的州县起头在 start.js。
 import { h, append, replaceChildren as put } from '../../core/dom.js';
 import { qianzi } from '../../kit/index.js';
@@ -70,7 +70,7 @@ export async function createAtlas(shell) {
     checking: false, audit: null, auditRev: -1,
     jur: null, jurRev: -1, roads: [], roadsKey: '', terrains: null, terrainsRev: -1, caps: null, capsRev: -1,
     more: LIST_STEP, folds: new Set(), unfolded: Object.assign({}, UNFOLDED),
-    draft: null, tool: '', form: {}, pt: null,         // 动地界的几样（land.js）
+    draft: null, tool: '', cut: null, pt: null,        // 动地界的几样（land.js、cut.js）
     marks: null,                                       // 圈着哪一份改动（marks.js）
     brush: null,                                       // 手上拿着笔（brush.js）
     start: null                                        // 正照旧图起稿（start.js）
@@ -101,7 +101,7 @@ export async function createAtlas(shell) {
   // 搭页的时候还没挂上去，头一回量不出纸宽：挂上了、窗口变了大小，再让镜头躲开它。要赶在图量自己多大之前（先立的先报），头一眼就在正处
   if (typeof ResizeObserver === 'function') new ResizeObserver(() => { if (root.isConnected) giveWay(); }).observe(sheet.el);
   const view = eng.createView(canvas, {
-    choose: (c) => chooseFromMap(c),
+    choose: (c, at) => chooseFromMap(c, at),
     hover: (c, xy) => hover(c, xy),
     disabled: () => !st.idx,
     titleScenario: () => (st.marks ? marks.scenario() : st.start ? start.scenario() : st.doc ? st.doc.scenario : null),
@@ -118,9 +118,10 @@ export async function createAtlas(shell) {
 
   const land = createLand({
     st, view, edit: (command, label) => edit(command, label), fail: (text) => fail(text), paint: (refit) => paint(refit), sheet: () => { paintMode(); paintSheet(); },
-    go: (...a) => go(...a), caps: () => caps(), cellById: (id) => cellById(id), factions: () => validFactions(), dye: dyeOf, notice: (text) => ctx?.notice?.(text),
-    focusMap: () => canvas.focus({ preventScroll: true }),
-    reveal: () => { sheet.body.querySelector('.wa-tool')?.scrollIntoView({ block: 'nearest' }); sheet.body.querySelector('.wa-tool [data-fk]')?.focus({ preventScroll: true }); }
+    redraw: () => { view.set(st.idx, scene(), false); paintMode(); },
+    go: (...a) => go(...a), caps: () => caps(), jur: () => jur(), cellById: (id) => cellById(id), factions: () => validFactions(), dye: dyeOf, tone: dye, notice: (...x) => ctx?.notice?.(...x),
+    dissolve: () => dissolve(), path: (label, back, note) => path([[label, back]], note), focusMap: () => canvas.focus({ preventScroll: true }),
+    focus: (fk) => sheet.el.querySelector('[data-fk="' + fk + '"]')?.focus({ preventScroll: true })
   });
 
   const marks = createMarks({
@@ -179,9 +180,10 @@ export async function createAtlas(shell) {
     brush.drop();
     brush.forget();
     start.drop();
+    land.drop();
     Object.assign(st, { doc, rev: -1, field: '', idx: null, level: 0, realm: null, slice: null, cell: null, lit: '',
       checking: false, audit: null, auditRev: -1, jur: null, jurRev: -1, roadsKey: '', terrains: null, terrainsRev: -1, caps: null, capsRev: -1,
-      more: LIST_STEP, draft: null, tool: '', form: {}, pt: null });
+      more: LIST_STEP, draft: null });
     fail('');
   }
 
@@ -199,6 +201,7 @@ export async function createAtlas(shell) {
       }
       st.rev = doc.revision;
       Object.assign(st, relocate(st.idx, st));
+      land.follow();
       marks.follow();
       start.follow();
     }
@@ -245,13 +248,13 @@ export async function createAtlas(shell) {
   }
 
   function scene() {
-    return { level: st.level, realm: st.realm, slice: st.slice, selected: st.cell,
-      roads: st.layer === 'roads' && st.cell && !st.draft ? routesOf(st.cell) : null,
+    return Object.assign({ level: st.level, realm: st.realm, slice: st.slice, selected: st.cell,
+      roads: st.layer === 'roads' && st.cell && !st.draft && !st.cut ? routesOf(st.cell) : null,
       layer: st.layer, litTerrain: st.layer === 'terrain' ? st.lit : '', multi: null,
-      boundary: st.tool === 'boundary' && !!st.cell, drawing: st.draft ? st.draft.points : null };
+      boundary: st.tool === 'boundary' && !!st.cell, drawing: st.draft ? st.draft.points : null }, land.scene());
   }
 
-  // 这一卷肯不肯动地界（同一修订只问一回）：draw 绘地、勘界、补绘；reshape 分设、并入、撤除；lay 国师铺一整幅
+  // 这一卷是不是工坊起的图（同一修订只问一回）：draw 绘地、勘界、补绘；reshape 撤除；lay 国师铺一整幅。分设、划地、并入不问这个，哪幅图都做得
   function caps() {
     if (st.capsRev !== st.rev || !st.caps) {
       const sc = st.doc.scenario;
@@ -280,10 +283,10 @@ export async function createAtlas(shell) {
     paintMode();
   }
 
-  // 挂着的笔：毫尖是拿起来会蘸的那一样；拿在手上时只剩一枚挂钉，点它就挂回去。绘地、勘界时歇着
+  // 挂着的笔：毫尖是拿起来会蘸的那一样；拿在手上时只剩一枚挂钉，点它就挂回去。动着地界时歇着
   function paintPen() {
     const held = !!st.brush, ink = held ? brush.now() : brush.next(), land = st.layer !== 'terrain';
-    pen.disabled = !!st.draft || st.tool === 'boundary';
+    pen.disabled = !!st.draft || !!st.tool;
     pen.classList.toggle('on', held);
     pen.setAttribute('aria-pressed', String(held));
     if (ink) pen.style.setProperty('--c', ink.color); else pen.style.removeProperty('--c');
@@ -292,7 +295,7 @@ export async function createAtlas(shell) {
 
   function paintSpine() {
     if (st.marks) { spine.paint(marks.spine()); return; }
-    const { list, at } = beside(st.idx, st), still = !!st.draft || !!st.start || !!st.brush || st.tool === 'boundary';
+    const { list, at } = beside(st.idx, st), still = !!st.draft || !!st.start || !!st.brush || !!st.tool;
     if (at < 0) { spine.paint(Object.assign({}, ctx.leaf ? ctx.leaf() : { at: 1, of: 1 }, still ? { prev: '', next: '' } : null)); return; }
     const word = st.cell ? '一处' : st.slice ? '一道' : '一方', tell = (x, way) => (x && !still ? way + word + '「' + x.label + '」' : '');
     spine.paint({ at: at + 1, of: list.length, prev: tell(list[at - 1], '上'), next: tell(list[at + 1], '下') });
@@ -339,10 +342,10 @@ export async function createAtlas(shell) {
     if (!c || !xy) { tip.hidden = true; tipCell = null; return; }
     if (c !== tipCell) {
       tipCell = c;
-      const lines = st.marks || st.brush || st.start ? null : st.level === 0 ? [c.realm.label, cnt(c.realm.slices.length) + ' 道 ' + cnt(c.realm.cells.length) + ' 处']
+      const lines = st.marks || st.brush || st.start || st.cut ? null : st.level === 0 ? [c.realm.label, cnt(c.realm.slices.length) + ' 道 ' + cnt(c.realm.cells.length) + ' 处']
         : st.level === 1 ? [c.slice.label, c.realm.label]
         : [c.label, (st.layer === 'terrain' ? (eng.terrainLabel(c.r.terrain) || UNREGISTERED) + ' · ' : '') + c.slice.label];
-      put(tip, lines ? [h('b', lines[0]), h('small', lines[1])] : (st.marks ? marks : st.start ? start : brush).tell(c));
+      put(tip, lines ? [h('b', lines[0]), h('small', lines[1])] : (st.marks ? marks : st.start ? start : st.cut ? land : brush).tell(c));
     }
     tip.hidden = false;
     const x = Math.min(xy[0] + 16, map.clientWidth - sheet.width() - tip.offsetWidth - 10);
@@ -367,10 +370,11 @@ export async function createAtlas(shell) {
   const goCell = (id, refit = true) => { const c = (st.idx.byId.get(id) || [])[0]; if (c) go(2, c.realm, c.slice, c, refit); };
 
   // 图上点一处：天下那一档选它那一方，省道选它那一道，州县选它本身（镜头不动，人正指着它；压在签底下的才挪出来）
-  function chooseFromMap(c) {
+  function chooseFromMap(c, at) {
     if (!c) return;
     if (st.marks) marks.choose(c);
     else if (st.start) start.choose(c);
+    else if (land.choose(c, at)) return;   // 正割着地：图上点的都归它
     else if (st.level === 0) go(1, c.realm);
     else if (st.level === 1) go(2, c.realm, c.slice);
     else go(2, c.realm, c.slice, c, false);
@@ -399,7 +403,7 @@ export async function createAtlas(shell) {
 
   // 鱼尾、Alt ↑↓：同列的上一处、下一处；没选着就翻页
   function turn(by) {
-    if (!st.idx || st.draft || st.start || st.brush || st.tool === 'boundary') return;
+    if (!st.idx || st.draft || st.start || st.brush || st.tool) return;
     if (st.marks) { marks.turn(by); return; }
     const { list, at } = beside(st.idx, st), to = list[at + by];
     if (at < 0) ctx.leaf?.().turn(by);
@@ -467,7 +471,7 @@ export async function createAtlas(shell) {
   // ---------- 图边的签 ----------
   // 哪一格正开着单子（色谱挑一样就写一笔，单子不收）：图照改，这一页等单子收了再重写，不把手上的单子撤走
   function paintSheet() {
-    const page = st.marks ? marks.page() : st.brush ? brush.page() : st.start ? start.page() : st.draft ? land.page() : st.checking ? auditPage() : st.cell ? cellPage(st.cell) : st.slice ? slicePage(st.slice) : st.realm ? realmPage(st.realm) : st.idx.cells.length ? worldPage() : blankPage();
+    const page = st.marks ? marks.page() : st.brush ? brush.page() : st.start ? start.page() : st.draft || st.tool ? land.page() : st.checking ? auditPage() : st.cell ? cellPage(st.cell) : st.slice ? slicePage(st.slice) : st.realm ? realmPage(st.realm) : st.idx.cells.length ? worldPage() : blankPage();
     sheet.title(page);
     paintMark();
     if (sheet.holding()) return;

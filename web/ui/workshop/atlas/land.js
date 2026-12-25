@@ -1,26 +1,30 @@
-// 剧本工坊 · 舆图章动地界的几样：绘地（在图上一点一点勾出新州县），空图上怎么起头，一处的分设、并入、勘界、撤除。
-// 只有工坊自绘的图（引擎认得出、肯让动地界的）才开；正式的大图只改名目，不动地界。
+// 剧本工坊 · 舆图章动地界的几样：绘地（在图上一点一点勾出新州县），空图上怎么起头，一处的分设、划地、并入、勘界、撤除。
+// 分设、划地、并入哪一幅图都做得（cut.js）；绘地、勘界只在工坊起的图上开，撤除只在自绘的简单图上开——引擎认得出是不是。
 // 这里管手上那块草图、选着的界点与签上的写法；走动、写进稿子由舆图页（atlas.js，即 host）管。
 import { h } from '../../core/dom.js';
 import * as eng from '../../adapter/workshop-atlas.js';
-import { circuitChoices, mergeTargets } from './sketch.js';
+import { circuitChoices } from './sketch.js';
 import { field, noteIn, fromRoster, fromLots } from './form.js';
+import { createCut } from './cut.js';
 
 const MAX_CORNERS = 160;   // 引擎一块地最多认这么多界点
 export const HEART = [[99, 43], [124, 20]];   // 白纸上起笔，镜头先落在这一片（西北角、东南角的经纬）
 const TOOLS = [
-  { key: 'split', label: '分设', title: '从这一处划出一块，另立一处州县' },
+  { key: 'split', label: '分设', title: '从这一处割出一片，另立一处州县' },
+  { key: 'annex', label: '划地', title: '割一片给邻州，或从邻州割一片过来' },
   { key: 'merge', label: '并入', title: '把这一处并进相邻的同一方州县' },
   { key: 'boundary', label: '勘界', title: '挪动这一处的界点；共界的邻地跟着动' },
   { key: 'remove', label: '撤除', title: '把这一处从图上、区划里撤掉' }
 ];
 const msg = (err) => String((err && err.message) || err || '未知的错');
 
-// host：{ st, view, edit(command, label), fail(text), paint(refit), sheet()（只重写签与图上的提示）, go(…), caps(), cellById(id), factions(), dye(f)（一方在图上的色）, notice(text), focusMap() }
-// 用到的 st：idx、doc、cell、draft { id（补绘时是那一处的编号）, points, name, ownerId, circuitId, circuitName, terrain, why }、tool（开着哪一样）、form（填着什么）、pt（选着的界点 { from, to, why }）
+// host：{ st, view, edit(command, label), fail(text), paint(refit), redraw()（只重画图与图下那一条）, sheet()（只重写签与图上的提示）, go(…), caps(), jur()（区划与州县怎么对得上）, cellById(id), factions(),
+//   dye(f)（一方在图上的色）, tone(realm), path(label, back, note), notice(…), dissolve(), focus(fk)（光标落到签上那一格）, focusMap() }
+// 用到的 st：idx、doc、cell、draft { id（补绘时是那一处的编号）, points, name, ownerId, circuitId, circuitName, terrain, why }、tool（开着哪一样）、cut（分设、划地、并入：见 cut.js）、pt（选着的界点 { from, to, why }）
 export function createLand(host) {
   const { st, view } = host;
   let escAt = 0, timer = 0;
+  const cut = createCut(Object.assign({ circuitIn }, host), () => drop());
 
   // ---------- 绘地 ----------
   // 起笔：归属、省道先按眼下选着的一方一道；补绘（id）沿用那一处的名与归属
@@ -30,7 +34,8 @@ export function createLand(host) {
     const choices = circuitChoices(idx, owner), terrains = eng.terrainOptions(idx);
     st.draft = { id: src ? src.id : '', points: [], name: '', ownerId: owner, circuitId: choices.some((s) => s.id === circuitId) ? circuitId : choices.length ? choices[0].id : '', circuitName: '',
       terrain: src && terrains.includes(src.r.terrain) ? src.r.terrain : terrains[0] || '', why: '' };
-    Object.assign(st, { checking: false, tool: '', form: {}, pt: null });
+    drop();
+    st.checking = false;
     if (!src) st.cell = null;
     host.fail('');
     // 白纸：镜头落到中原。图上已有地的，人推近了看着哪儿就在哪儿起笔；没动过镜头的，框住整张图幅
@@ -106,7 +111,7 @@ export function createLand(host) {
   }
 
   // 绘地的签：落了几点、眼下收笔成不成，再填名、归属、隶属、地形
-  function page() {
+  function draftPage() {
     const d = st.draft, idx = st.idx, src = d.id ? host.cellById(d.id) : null, facs = host.factions(), n = d.points.length;
     const terrains = eng.terrainOptions(idx), owner = facs.find((f) => f.id === d.ownerId);
     const state = n < 3 ? (n ? '还差 ' + (3 - n) + ' 点成形。' : '') + '在图上点出轮廓；点在已有的界点旁会吸上去，要与邻地接壤，就沿着共界把它的界点挨个点过去。' : d.why ? '眼下收笔会被拦下：' + d.why : '成形了：点回首点，或按回车收笔。';
@@ -139,10 +144,11 @@ export function createLand(host) {
       ways.length ? h('div.wa-ways', ways) : null];
   }
 
-  // ---------- 地界：分设、并入、勘界、撤除 ----------
+  // ---------- 地界：分设、划地、并入、勘界、撤除 ----------
   function drop() {
     if (st.tool === 'boundary') view.clearPoint();
-    Object.assign(st, { tool: '', form: {}, pt: null });
+    cut.drop();
+    Object.assign(st, { tool: '', pt: null });
   }
   function close() { drop(); host.fail(''); host.paint(false); }
   function openTool(key) {
@@ -150,8 +156,9 @@ export function createLand(host) {
     drop();
     st.tool = key;
     host.fail('');
+    if (cut.does(key)) cut.open(key);
     host.paint(false);
-    host.reveal();
+    if (key === 'split') host.focus('cut-name'); else host.focusMap();   // 起名的先写字；别的都在图上点
   }
   // 勘界的阶段：0 没选点，1 选着一点，2 挪了（why：引擎试算的结论，null 是还没试完）
   const phase = () => (!st.pt ? 0 : !st.pt.to ? 1 : 2);
@@ -183,64 +190,45 @@ export function createLand(host) {
     if (e.key === 'Escape' && st.pt) { e.preventDefault(); view.clearPoint(); return true; }
     return false;
   }
-  function split(c) {
-    const f = st.form, name = String(f.name || '').trim();
-    if (!name) { host.fail('先给新分出的一处起个名。'); return; }
-    const cmd = { kind: 'split', id: c.id, name };
-    if (f.circuitName) cmd.circuitName = f.circuitName; else if (f.circuitId && f.circuitId !== c.slice.id) cmd.circuitId = f.circuitId;
-    const p = host.edit(cmd), made = p && host.cellById(p.id);
-    if (!p) return;
-    if (made) host.go(2, made.realm, made.slice, made, false); else close();
-  }
-  function merge(c, into) {
-    const p = host.edit({ kind: 'merge', id: c.id, into }), kept = p && host.cellById(p.id || into);
-    if (!p) return;
-    if (kept) host.go(2, kept.realm, kept.slice, kept); else host.go(1, st.realm);
-  }
   function remove(c) {
     if (host.edit({ kind: 'remove', id: c.id })) host.go(st.slice ? 2 : st.realm ? 1 : 0, st.realm, st.slice);   // 选区已退到原先的道（道也撤了就退到那一方）
   }
 
-  // 一处州县的「地界」：没有轮廓的先补绘；有的，四样写成一行词，圈哪样做哪样（分设、并入、撤除只在引擎肯拆合的图上）
+  // 一处州县的「地界」：没有轮廓的先补绘；有的，几样写成一行词，点哪样做哪样。动不得的说一句为什么
   function tools(c) {
-    const cap = host.caps();
-    if (c.why || !cap.draw) return null;
+    if (c.why) return null;
     if (!view.hasShape(c)) {
-      return h('section.ws-grp', h('h4', '地界'), h('p.wa-say', '这一处还没有轮廓：补绘一圈，它就上图了。'),
+      return !host.caps().draw ? null : h('section.ws-grp', h('h4', '地界'), h('p.wa-say', '这一处还没有轮廓：补绘一圈，它就上图了。'),
         h('div.ws-pbs', h('button.ws-pb.zhu', { type: 'button', onclick: () => start({ id: c.id, ownerId: c.owner, circuitId: c.slice.id }) }, '补绘轮廓')));
     }
-    const list = TOOLS.filter((t) => t.key === 'boundary' || cap.reshape);
-    return h('section.ws-grp', h('h4', '地界'),
-      h('span.ws-tg', list.map((t) => h('button' + (st.tool === t.key ? '.on' : ''), { type: 'button', title: st.tool === t.key ? null : t.title, 'aria-pressed': String(st.tool === t.key), dataset: { fk: 'tool-' + t.key }, onclick: () => openTool(t.key) }, t.label))),
-      list.some((t) => t.key === st.tool) ? h('div.wa-tool', form(c)) : null);
+    const { list, why } = able(c);
+    return h('section.ws-grp', h('h4', '地界'), why ? h('p.wa-say', why) : null, list.length ? words(list) : null);
   }
+  function able(c) {
+    const { draw, reshape } = host.caps(), jur = host.jur(), why = jur ? eng.fixed(st.idx, jur, c.id) : '区划读不出来，地界先不动。';
+    return { why, list: TOOLS.filter((t) => (t.key === 'boundary' ? draw : t.key === 'remove' ? reshape : !why)) };
+  }
+  const words = (list) => h('span.ws-tg', list.map((t) => { const on = st.tool === t.key; return h('button' + (on ? '.on' : ''), { type: 'button', title: on ? null : t.title, 'aria-pressed': String(on), dataset: { fk: 'tool-' + t.key }, onclick: () => openTool(t.key) }, t.label); }));
+
+  // 开着一样：整张签都归它，几样的词还在头上，换一样点一下
+  function toolPage() {
+    const c = st.cell, f = st.cut ? cut.form() : form(c);
+    return { key: 'tool:' + st.tool, name: c.label, kind: TOOLS.find((t) => t.key === st.tool).label, tone: host.tone(c.realm), path: host.path(c.label, close, '地界'),
+      body: [words(able(c).list), f.body], foot: [f.foot, h('button.ws-pb.bare', { type: 'button', title: '收起（Esc）', onclick: close }, '收起')] };
+  }
+  const page = () => (st.draft ? draftPage() : toolPage());
   function form(c) {
-    const f = st.form, shut = h('button.ws-pb.bare', { type: 'button', title: '收起（Esc）', onclick: close }, '收起');
     const does = (label, fn, off = false, title = '') => h('button.ws-pb.solid', { type: 'button', disabled: off, title, onclick: fn }, label);
-    if (st.tool === 'split') {
-      if (!f.circuitId && !f.circuitName && circuitChoices(st.idx, c.owner).some((s) => s.id === c.slice.id)) f.circuitId = c.slice.id;
-      return [h('p', '从「' + c.label + '」划出一块，另立一处州县。界线由引擎找：留住原治所，不穿过邻地。'),
-        h('div.wa-form', field('新名', noteIn(f.name, (v) => { f.name = v; }, () => split(c), { fk: 'split-name', ph: '分出那一处的名字' })),
-          field('隶属', circuitIn('split-circuit', c.owner, f, (o) => Object.assign(f, o), c.slice))),
-        h('div.ws-pbs', does('分设', () => split(c)), shut)];
-    }
-    if (st.tool === 'merge') {
-      const targets = mergeTargets(st.idx, c), into = targets.find((t) => t.id === f.into) || targets[0];
-      if (!into) return [h('p', '四邻里没有同属「' + c.realm.label + '」的州县可并。'), h('div.ws-pbs', shut)];
-      return [h('p', '把「' + c.label + '」并进相邻的一处：两块合成一块，名与隶属用对方的。'),
-        h('div.wa-form', field('并进', fromRoster({ fk: 'merge-into', cur: into.id, text: into.label, rows: targets.map((t) => ({ v: t.id, name: t.label, note: t.slice === c.slice ? '' : t.slice.label })), hint: '寻一处邻地', pick: (id) => { f.into = id; host.sheet(); } }))),
-        h('div.ws-pbs', does('并入', () => merge(c, into.id)), shut)];
-    }
     if (st.tool === 'boundary') {
       const at = phase(), why = at === 2 ? st.pt.why : '';
-      return [h('p', '图上的白点是它的界点：点一个选中，拖过去，或点到新处；方向键微挪，按住 Shift 大五倍。一回只许挪一点，共界的邻地跟着动。'),
-        h('p.wa-say' + (why ? '.bad' : at === 2 ? '.ok' : ''), why ? '这样挪不成：' + why : ['还没选界点。', '选着一个界点：拖过去，或点到新处。', '挪好了：落定，或放回原处。'][at]),
-        h('div.ws-pbs', does('落定', commitMove, at < 2 || !!why, '落定（回车）'), h('button.ws-pb.bare', { type: 'button', disabled: !at, onclick: () => view.clearPoint() }, '放回'), shut)];
+      return { body: [h('p.wa-say', '图上的白点是它的界点：点一个选中，拖过去，或点到新处；方向键微挪，按住 Shift 大五倍。一回只许挪一点，共界的邻地跟着动。'),
+        h('p.wa-say' + (why ? '.bad' : at === 2 ? '.ok' : ''), why ? '这样挪不成：' + why : ['还没选界点。', '选着一个界点：拖过去，或点到新处。', '挪好了：落定，或放回原处。'][at])],
+      foot: [does('落定', commitMove, at < 2 || !!why, '落定（回车）'), h('button.ws-pb.bare', { type: 'button', disabled: !at, onclick: () => view.clearPoint() }, '放回')] };
     }
     const last = c.realm.cells.length < 2;
-    return [h('p', last ? '「' + c.label + '」是「' + c.realm.label + '」最后一块辖地，撤不得。'
+    return { body: h('p.wa-say', last ? '「' + c.label + '」是「' + c.realm.label + '」最后一块辖地，撤不得。'
       : '撤去「' + c.label + '」：图上抹掉这一块（留出空白），区划里删掉这一条，四邻的接壤重算。剧本别处还提到它，或它记着治所、驻军、户口的，撤不得——会说是哪里。'),
-    h('div.ws-pbs', does('撤除「' + c.label + '」', () => remove(c), last), shut)];
+    foot: does('撤除', () => remove(c), last) };
   }
 
   // 图下缘那一条：在做什么、怎么收。没在动地界就没有
@@ -250,12 +238,17 @@ export function createLand(host) {
       const n = st.draft.points.length;
       return [h('b', st.draft.id ? '补绘' : '绘地'), h('span', '已落 ' + n + ' 点'), n >= 3 ? h('span', '点回首点或按', k('回车'), '收笔') : h('span', '在图上点出轮廓'), h('span', k('Ctrl Z'), '撤一点'), h('span', k('Esc'), '作罢')];
     }
+    if (st.cut) return cut.hint();
     if (st.tool !== 'boundary' || !st.cell) return null;
     const at = phase();
     return [h('b', '勘界'), h('span', '「' + st.cell.label + '」'),
       at === 2 && st.pt.why ? h('span', '挪不成：往回收一些，或换个方向') : at === 2 ? h('span', k('回车'), '落定 · ', k('Esc'), '放回') : at ? h('span', '拖过去，或点图上新处；方向键微挪') : h('span', '点一个白点，选中界点')];
   }
 
-  return { start, addCorner, onPoint, page, blank, tools, hint, drop, close, dispose: () => clearTimeout(timer),
-    key: (e) => (st.draft ? draftKey(e) : st.tool === 'boundary' && boundaryKey(e)) };
+  // 稿子变了：动着的那一处没了，手上的作罢；还在的照新稿重割
+  function follow() { if (st.tool && !st.cell) drop(); else cut.follow(); }
+
+  return { start, addCorner, onPoint, page, blank, tools, hint, drop, close, follow, dispose: () => { clearTimeout(timer); cut.dispose(); },
+    choose: (c, at) => !!st.cut && (cut.choose(c, at), true), tell: (c) => cut.tell(c), scene: () => (st.cut ? cut.scene() : null),
+    key: (e) => (st.draft ? draftKey(e) : st.cut ? cut.key(e) : st.tool === 'boundary' && boundaryKey(e)) };
 }

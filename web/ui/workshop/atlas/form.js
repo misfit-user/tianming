@@ -25,9 +25,9 @@ export function nameIn(value, commit, { fk = '', off = false, ph = '', empty = f
   return input;
 }
 
-// 一行字，随写随记（还没成的草图、分设的新名）；回车就办。set(字, 那一格)
+// 一行字，随写随记（还没成的草图、分设的新名）；回车就办。set(字, 那一格, 还在拼着音没有)
 export const noteIn = (value, set, done, { fk = '', ph = '' } = {}) => h('input.ws-in', { type: 'text', value: value || '', placeholder: ph, spellcheck: 'false', dataset: { fk },
-  oninput: (e) => set(e.target.value, e.target), onkeydown: (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); done(); } } });
+  oninput: (e) => set(e.target.value, e.target, !!e.isComposing), oncompositionend: (e) => set(e.target.value, e.target, false), onkeydown: (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); done(); } } });
 
 const face = (o, popup) => h('button.ws-in.ws-link.ws-sel', { type: 'button', 'aria-haspopup': popup, disabled: !!o.off, title: o.title || null, dataset: { fk: o.fk } },
   o.dot ? h('i.ws-dot', { '--c': o.dot }) : null, h('span' + (o.text ? '' : '.ws-ph'), o.text || o.ph || '未定'));

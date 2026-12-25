@@ -170,7 +170,8 @@
 .wa-zuo.on { background: var(--ws-tint); }
 .wa-far { display: flex; align-items: center; gap: .5rem; }
 .wa-far > .ws-ruler { max-width: none; }
-.wa-far > small { flex: none; min-width: 5.5em; font-size: var(--fs-2); color: var(--ink-soft); text-align: right; font-variant-numeric: tabular-nums; }
+/* 尺子没有字，行首的标签跟着后头那几个字对齐 */
+.wa-far > small { align-self: baseline; flex: none; min-width: 5.5em; font-size: var(--fs-2); line-height: 1.5rem; color: var(--ink-soft); text-align: right; font-variant-numeric: tabular-nums; }
 
 /* 一处的表 */
 .wa-form > .ws-f { grid-template-columns: var(--ws-label-w) minmax(0, 1fr); align-items: baseline; }
@@ -204,9 +205,7 @@
 .wa-lu.off > i { visibility: hidden; }
 .wa-lu > small { font-size: var(--fs-1); }
 
-/* 地界：圈着哪样，底下做哪样 */
-.wa-tool { margin: .5rem 0 0; padding: .125rem 0 0 .875rem; border-left: 2px solid rgba(163, 40, 27, .45); }
-.wa-tool > p { margin: 0 0 .3125rem; font-size: var(--fs-2); line-height: 1.7; color: var(--ink-soft); }
+/* 空图：几样起法，一行一样 */
 .wa-ways { display: grid; grid-template-columns: auto minmax(0, 1fr); }
 .wa-ways > div { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: baseline; justify-items: start; gap: .875rem; padding: .5rem 0; border-top: 1px solid var(--ws-line); }
 .wa-ways p { margin: 0; font-size: var(--fs-2); line-height: 1.7; color: var(--ink-soft); }

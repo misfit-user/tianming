@@ -5,10 +5,11 @@
 //   空白卷上绘两块地、分设、并入、撤除（清单里整块重写与逐项写混着）→ 每一步都与新稿逐字相同，一路撤到底回空白卷。
 // 图上的设色（web/workshop-atlas/scroll-atlas-view.js 真画幅，开在一张假画布上）：主角那一方着缃黄；州县易主，各家的色照旧；
 //   换了旗色当场重配，与重新开图配的一样。朱笔圈几处：同一种改法的相邻两处只描外缘，嵌着的碎孔不描，另抄的一份稿子不重描地界。
+//   还没落笔的一片用朱笔点划着描、题上名，割不成留着的褪成墨色；点图时连点在画幅哪一处一并报来。
 // 舆图章的选区（web/ui/workshop/atlas/pick.js）对改过的稿子重新索引：
 //   易主后选区跟着州县换到新的一方；改名后在横栏的检索（model/register.js）里写旧名仍找得到它；州县撤除后选区退到它原先的道。
 // 空着的图：没有舆图这一键、空对象、一块地也没有的，都当白纸，可以绘地；另有来历的（外来的邻接表之类）不行。
-//   绘、并时可选之列（web/ui/workshop/atlas/sketch.js）：并入只列同属一方的邻处，隶属只列本方的道。
+//   绘地、划地、并入时可选之列（web/ui/workshop/atlas/sketch.js）：并入只列同属一方的邻处，划地不论归谁，隶属只列本方的道。
 // 舆图章（web/ui/workshop/atlas/atlas.js 连 sheet.js、land.js，挂在一份够它开起来的假文档上，画幅是假的）：
 //   从天下点到一方、一道、一处，题签跟着换；鱼尾翻同列的下一处；在签上改名，一笔写进，撤销了签上也回来；
 //   Esc 一层层退回天下，再按把签收了；收着翻到别处，照人的意思还收着；别处点名来看的一处，一挂上就停在那里，镜头让开纸；
@@ -121,6 +122,36 @@ const J = (v) => JSON.stringify(v);
     rings(JSON.parse(J(plot)), { 甲: 'x' });
     check(traced === before, '另抄的一份稿子，地界没动的不重描（描了 ' + (traced - before) + ' 圈）');
 
+    // ———— 还没落笔的一片 ————
+    // 朱笔点划着描，割不成留着的褪成墨色；治所点一点、题上名（还没落笔的着朱），图上原来的题名让给它；两处贴得近，名字一上一下。点图时，点在画幅哪一处也告诉人
+    const titled = [];   // 图上的题名请哪几处写、谁算选着的
+    page.TM.ScrollAtlasTitles = { create: () => ({ update() {}, dispose() {}, draw: (_g, visible, scene) => titled.push([visible.map((it) => it.cell.label).sort(), scene.selected ? scene.selected.label : null]) }) };
+    const wet = (patch, seats) => {
+      const at = M.index(plot), dashes = [], words = [], hits = [], on = {};
+      let dash = 0;
+      const g = new Proxy(function () {}, { get: (_t, k) => (k === 'setLineDash' ? (d) => { dash = d.length; } : k === 'stroke' ? (p) => { if (p && dash) dashes.push([pen.strokeStyle, p.segs.length]); } : k === 'fillText' ? (s, x, y) => { words.push([s, pen.fillStyle, x, y]); }
+        : k === 'measureText' ? (s) => ({ width: s.length * 18 }) : k === 'isPointInPath' ? () => true : k === Symbol.toPrimitive ? () => 0 : nil), apply: () => nil, set: (_t, k, v) => { pen[k] = v; return true; } });
+      const v = page.TM.ScrollAtlasView.create({ getContext: () => g, addEventListener: (type, fn) => { on[type] = fn; }, setPointerCapture() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 900, height: 600 }), clientWidth: 900, clientHeight: 600, dataset: {}, style: {} },
+        { disabled: () => false, choose: (c, xy) => hits.push([c.label, xy]) });
+      titled.length = 0;
+      v.set(at, { level: 2, selected: at.cells[0], patch, seats });
+      while (queue.length) queue.shift()();
+      return { dashes, words, titled: titled.pop(), hits, word: (s) => words.find((w) => w[0] === s), tap: (x, y) => { const e = { button: 0, pointerId: 1, clientX: x, clientY: y, preventDefault() {} }; on.pointerdown(Object.assign({ type: 'pointerdown' }, e)); on.pointerup(Object.assign({ type: 'pointerup' }, e)); } };
+    };
+    const strip = [[box(20, 20, 30, 100)]], red = '#a3281b', post = (name, at, more) => Object.assign({ name, at }, more), fresh1 = post('新治', [35, 70], { fresh: true });
+    const shown = wet({ polys: strip, faint: false }, [fresh1, post('甲', [90, 70], { i: 0 })]), gone1 = wet({ polys: strip, faint: true }, []), none = wet(null);
+    check(shown.dashes.some(([c, n]) => c === red && n === 3) && gone1.dashes.length && !gone1.dashes.some(([c]) => c === red) && !none.dashes.length, '还没落笔的一片：朱笔点划着描；割不成留着的褪成墨色；没有这一片的不画');
+    check(shown.word('新治')[1] === red && shown.word('甲')[1] !== red && shown.word('甲')[3] === shown.word('新治')[3] && !gone1.words.length, '两处治所：新的朱笔、旧的墨笔，名字题在点上');
+    check(J(shown.titled) === '[["丙","乙"],null]' && J(none.titled) === '[["丙","乙","甲"],"甲"]', '标了治所的一处，图上不再另题它的名字（' + J(shown.titled) + '）');
+    const tight = wet(null, [fresh1, post('甲', [36, 71], { i: 0 })]);
+    check(tight.word('新治')[3] + 30 < tight.word('甲')[3], '两处治所贴着：名字一上一下，不叠在一处');
+    // 屏上四十四像素以内算贴着顶边
+    const y0 = shown.word('甲')[3], step = (tight.word('甲')[2] - tight.word('新治')[2]) / 1, high = wet(null, [post('甲', [90, 70 - (y0 - 8) / step], { i: 0 })]);
+    check(high.word('甲')[3] > 25 && y0 > 100, '治所贴着顶边：名字写到下头，不出画幅（' + high.word('甲')[3] + '）');
+    const spot = shown.word('新治');
+    shown.tap(spot[2], 300);
+    check(shown.hits.length === 1 && Math.abs(shown.hits[0][1][0] - 35) < 1e-6, '点图：点在画幅哪一处一并报来（' + J(shown.hits[0]) + '）');
+
     // ———— 空白卷：绘地、分设、并入、撤除 ————
     const blank = { id: 'atlas-smoke', factions: [{ id: 'one', name: '南庭', color: '#983827' }] };
     const d = createDoc(JSON.parse(J(blank)));
@@ -150,7 +181,10 @@ const J = (v) => JSON.stringify(v);
     commit(pair, { kind: 'draw', id: '', name: '建康', circuitName: '江左', ownerId: 'b', points: [[120, 40], [200, 40], [200, 90], [120, 90]] });
     const sp = commit(pair, { kind: 'split', id: M.index(pair.scenario).cells[0].id, name: '新分', side: '东' });
     const after = M.index(pair.scenario), fresh = after.byId.get(sp.id)[0];
-    check(fresh.r.neighbors.length === 2 && J(sketch.mergeTargets(after, fresh).map((c) => c.label)) === J(['平城']), '分设出的「新分」两边都接壤，只可并回同属一方的「平城」');
+    const mates = (kind) => sketch.matesOf(M.survey.around(after, fresh).rows, fresh, kind).map((r) => r.cell.label).sort().join();
+    check(mates('annex') === ['平城', '建康'].sort().join() && mates('merge') === '平城', '分设出的「新分」两边都接壤：地可以划给两边，并只可并回同属一方的「平城」');
+    const lone = (more) => ['annex', 'merge'].map((k) => sketch.matesOf([{ cell: Object.assign({ id: 'x', owner: 'a', why: '' }, more), line: [1] }], { owner: 'a', r: { neighbors: ['x'] } }, k).length).join();
+    check(lone() === '1,1' && lone({ why: '地块已锁定' }) === '0,0', '锁着的邻州不列');
     check(J(sketch.circuitChoices(after, 'a').map((s) => s.label)) === J(['代北']), '隶属可选的只是本方的道');
 
     // ———— 舆图章 ————
@@ -273,6 +307,10 @@ const J = (v) => JSON.stringify(v);
     await wait(160);
     p3.press('Enter');
     check(own.editCount() === 3 && ring(read('洛阳')) !== shape && ring(read('洛阳')).includes('[1179,600]'), '勘界：挪一个界点，试算过了，回车落定（' + own.editCount() + ' 笔；' + ring(read('洛阳')) + '）');
+    own.undo();
+    own.undo();
+    p3.atlas.light();
+    check(!read('洛阳') && !/勘界/.test(p3.see()) && !p3.input('tool-boundary'), '勘着界，那一处撤没了：手上的作罢（' + p3.see() + '）');
     p3.atlas.dispose();
 
     // map、mapData 两份都有州县，翻到 mapData

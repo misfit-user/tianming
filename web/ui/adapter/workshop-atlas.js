@@ -75,8 +75,13 @@ export const mapsOf = (sc) => M().mapsOf(sc);
 // 索引：{ map, field, cells, byId, byName, realms, slices, factions, circuits … }。显示名从不充当选区，一律凭编号
 export const index = (sc, field) => M().index(sc, field);
 // 命令：{ kind:'cell'|'circuit'|'jurisdiction'|'route'|'boundary'|'draw'|'split'|'annex'|'merge'|'remove'|'lay', id, … }
-// 回 { next, paths, detail, id }；next 只在命令里用，写进稿子交给工作本
+// 回 { next, paths, detail, id, piece }；next 只在命令里用，写进稿子交给工作本。分设、划地、并入的 piece 是动的那一片：
+//   { polys, share 占原处几成, people 多少口, side 哪一面, seat 新治所, known 照图上记着的旧址, sum 并后共多少口, notes 附带的事 }
 export const plan = (sc, edit) => M().plan(sc, edit);
+export const fixed = (idx, j, id) => M().fixed(idx, j, id);   // 这一处的地界动不动得：'' 动得，不然是缘故
+export const around = (idx, cell) => M().survey.around(idx, cell).rows;   // 四邻，共界长的在前：[{ cell, wind, share, line, loose（挨着却没登记作邻州） }]
+export const part = (share) => M().part(share);   // 三成半
+export const seatOf = (cell) => M().survey.seat(cell.r);   // 一处的治所在画幅上哪一点（没记着的取正中）
 export const audit = (sc) => M().audit(sc);
 export const terrainOptions = (idx) => M().terrainOptions(idx);
 export const terrainLabel = (t) => M().terrainLabel(t);
@@ -102,7 +107,7 @@ export const pointAt = (idx, lonLat) => M().survey.frame(idx.map).point(lonLat);
 export const lonLatAt = (idx, xy) => M().survey.frame(idx.map).exact(xy);
 
 // ---------- 画幅 ----------
-// api：{ choose(cell), hover(cell, xy), disabled(), titleScenario(), zoomed(k, fitted, flying), notice(text, bad), point(from, to), addCorner(xy) }
+// api：{ choose(cell, 点在画幅上哪一处), hover(cell, xy), disabled(), titleScenario(), zoomed(k, fitted, flying), notice(text, bad), point(from, to), addCorner(xy) }
 // 回 { set(idx, scene, refit)（回：是不是换了一幅纸，镜头从头收了）, zoom, flyTier, fit, look(图上的一框), sight()（眼下看得见的那一框）, pan, nudge, clearPoint, repaint, readCamera, restoreCamera, realmPaint, selection, hasShape, dispose … }
 export const createView = (canvas, api) => V().create(canvas, api);
 export const terrainKey = (name) => V().terrainKey(name);

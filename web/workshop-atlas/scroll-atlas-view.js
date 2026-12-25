@@ -23,7 +23,7 @@
   // editor-only drawings, keep the same tier convention without inventing a
   // geographic reference. The source colours/ownership IDs are never edited.
   const chartTones=['#d6b25e','#c46f58','#5f88a8','#71a07f','#a690b6','#b27c50','#66728c','#a9a255','#a8566b','#4f8b8c','#c6a27e','#93695f','#9cb47a','#7568a0','#d99a6c','#7f9a86'];
-  const darkInk='#3b3025',softPaper=[239,220,178];
+  const darkInk='#3b3025',softPaper=[239,220,178],SEAT='400 18px "TM-WenKai",KaiTi,"Noto Serif CJK SC",serif';
   const ownershipKey=(color,key=color)=>{
     const value=typeof color==='string'&&/^#(?:[0-9a-f]{6}|[0-9a-f]{3})$/i.test(color)?(color.length===4?'#'+color.slice(1).split('').map(c=>c+c).join(''):color):null;
     return value?mix(value,softPaper,.22):chartTones[keyHash(key)%chartTones.length];
@@ -296,6 +296,7 @@
     let veil=0,framed=null,breath=0,plate=null; // 图右被签盖着几个像素；镜头眼下框着哪几块（没指名的照选区），四边留多宽；底图在图上的四至
     let chosen=null,target=null,nodes=[],visibleNodes=[],drag=false,disposed=false,focusCells=[],worldBounds;
     let rings=null; // 圈着的几处的外缘（scene.marks）
+    let pending=null,wrote=''; // 还没落笔的一片（scene.patch）：{ polys, faint 眼下割不成、留着上一回的样子 }；治所上题过的字（scene.seats）
     let artwork=null,shade=null,memo={realm:new Map(),circuit:new Map()},lastDye='',lastMap=null,artWatched=false,layered=false;
     const cloth=TM.ScrollAtlasRelief;
     const toMap=(x,y)=>[(x-tx)/scale,(y-ty)/scale];
@@ -620,6 +621,9 @@
         const {on,off,at}=scene.marks,ring=groups=>ringOf(topology,byIndex,groups);
         rings={on:ring(on),off:ring(off),at:ring(new Map([...at].map(i=>[i,1]))),faint:[...at].every(i=>off.has(i))};
       }
+      pending=scene.patch?.polys?.length?{...scene.patch,path:outline(scene.patch.polys)}:null;
+      const words=(scene.seats||[]).map(s=>s.name).join('');
+      if(words&&words!==wrote){wrote=words;global.document?.fonts?.load(SEAT,words).then(()=>!disposed&&schedule()).catch(()=>{});} // 字还没到的先用别的楷体，到了重画
       resize();
       if(refit||firstFit||anew){framed=null;fit(!firstFit&&!anew);}else schedule();
       return anew;
@@ -680,7 +684,9 @@
         const n=Math.ceil(Math.hypot(q[0]-p[0],q[1]-p[1])/8)||1;
         for(let i=0;i<=n;i++){const x=p[0]+(q[0]-p[0])*i/n,y=p[1]+(q[1]-p[1])*i/n;occupied.push([x-5,y-5,x+5,y+5]);}
       }
-      if(!scene.drawing)titles?.draw(g,visible,scene,{width,height,scale,scopeFit,scopeTier,toScreen},occupied);
+      occupied.push(...posts().map(p=>p.box)); // 标着治所的几处，名字题在治所上，图上的题名让开
+      const seated=new Set((scene.seats||[]).map(s=>s.i));
+      if(!scene.drawing)titles?.draw(g,seated.size?visible.filter(it=>!seated.has(it.cell.i)):visible,seated.has(scene.selected?.i)?{...scene,selected:null}:scene,{width,height,scale,scopeFit,scopeTier,toScreen},occupied);
       if(!scene.boundary&&!scene.drawing&&scene.layer!=='roads'&&water){
         const inkLabels=water.rivers.slice(0,10).map(({name,center,length})=>({name,center,length})).concat(water.seas.map(s=>({...s,length:80/scale})));
         g.font='500 12px "Noto Serif CJK SC","Songti SC","SimSun",serif';
@@ -807,6 +813,33 @@
       }
       g.restore();
     }
+    // 还没落笔的一片：朱笔点划着描、淡淡染一层；割不成的褪成墨色
+    function drawPending() {
+      if(!pending)return;
+      const {path,faint}=pending;
+      g.fillStyle=faint?'#5a4a3c1f':'#a3281b30';g.fill(path,'evenodd');
+      stroke(path,'#fff3cf',5);g.setLineDash([9/scale,4.5/scale]);stroke(path,faint?'#5a4a3c':'#a3281b',2.4);g.setLineDash([]);
+    }
+    // 治所（scene.seats：[{ at, name, i 是图上哪一处的, fresh 还没落笔的，着朱 }]）：点一点，名字写在上头；贴着顶边、压着别的治所的写到下头
+    function posts() {
+      const out=[];
+      g.font=SEAT;
+      for(const {at,name,fresh} of scene.seats||[]) {
+        const [x,y]=toScreen(at),w=name?g.measureText(name).width/2+4:6,box=d=>[x-w,Math.min(y,y+27*d)-6,x+w,Math.max(y,y+27*d)+6];
+        const d=y<44||out.some(p=>extentHits(p.box,box(-1)))?1:-1;
+        out.push({x,y,line:y+17*d,box:box(d),name,ink:fresh?'#a3281b':'#2a1d14'});
+      }
+      return out;
+    }
+    function drawPosts() {
+      if(!scene.seats?.length)return;
+      g.save();g.setTransform(dpr,0,0,dpr,0,0);g.textAlign='center';g.textBaseline='middle';g.lineJoin='round';
+      for(const p of posts()) {
+        g.beginPath();g.arc(p.x,p.y,4.2,0,Math.PI*2);g.fillStyle=p.ink;g.fill();g.strokeStyle='#fff3cf';g.lineWidth=2;g.stroke();
+        if(p.name) {g.strokeStyle='#fff6dcf2';g.lineWidth=4.4;g.strokeText(p.name,p.x,p.line);g.fillStyle=p.ink;g.fillText(p.name,p.x,p.line);}
+      }
+      g.restore();
+    }
     function drawRoutes(selected) {
       if(!selected||!scene.roads?.length)return;
       const from=toScreen(selected.center);
@@ -901,8 +934,8 @@
       }
       drawNetwork();engraveSelected(selected);
       if(selected) {stroke(selected.path,'#fff1c0',5);stroke(selected.path,'#8c2815',2.6);}
-      drawMarks();
-      drawRoutes(selected);drawNames(visible);drawHandles();drawWorkingShape();
+      drawMarks();drawPending();
+      drawRoutes(selected);drawNames(visible);drawPosts();drawHandles();drawWorkingShape();
       g.setTransform(1,0,0,1,0,0);
       api.zoomed?.(scale/base,auto,!!flight);
     }
@@ -998,7 +1031,7 @@
       }
       if(scene.drawing) return pointToDraw(p);
       const cell=hit(...p);
-      if(cell) api.choose(cell);
+      if(cell) api.choose(cell,toMap(...p));
     }
     const events=new AbortController(),on=(type,fn,opts={})=>canvas.addEventListener(type,fn,{...opts,signal:events.signal});
     on('pointerdown',pointerDown);on('pointermove',pointerMove);
@@ -1017,7 +1050,7 @@
       selection:()=>({from:chosen,to:target,step:1/scale}),hasShape:c=>byIndex.has(c.i),
       pan:(x,y)=>{stopFlight();auto=false;tx+=x;ty+=y;limit();schedule();},
       dispose:()=>{disposed=true;stopFlight();titles?.dispose();events.abort();resizeObserver.disconnect();cancelAnimationFrame(frame);
-        rings=null;activeTouches.clear();coords.clear();items=[];byIndex.clear();oldGeometry=[];oldSlots=[];focusCells=[];worldBounds=null;nodes=[];visibleNodes=[];
+        rings=pending=null;activeTouches.clear();coords.clear();items=[];byIndex.clear();oldGeometry=[];oldSlots=[];focusCells=[];worldBounds=null;nodes=[];visibleNodes=[];
         index=scene=topology=lines=chosen=target=hover=gesture=lastMap=artwork=shade=null;memo.realm.clear();memo.circuit.clear();
         canvas.width=1;canvas.height=1;}
     };

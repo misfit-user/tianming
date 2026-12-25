@@ -5,7 +5,8 @@
 //   划地：割多少地，跟过去多少人口；划给别方的，两方的账一减一增。
 //   并入：凡记着甲的都改记乙，没有一处落空；治所搬家，空了的省道（连同它的合计库）撤去。
 //   分了再并回去，还是原来那卷。每一笔照路径清单撤得回、放得出，一字不差；原卷不被改动。
-//   底下分着几处账的大块不拆；位置不在界内、割不到那么多、还有别处记着的，说清缘故。
+//   界线照地弯，不看名字：没起名先看的与起了名落下的是同一刀。
+//   底下分着几处账的大块不拆；位置不在界内、割不到那么多、还有别处记着的，说清缘故；说割得出几成的，照着割就成。
 //   地块编号与势力编号恰好同名的（晚唐·室韦诸部），并地不碰势力。
 'use strict';
 const fs = require('fs');
@@ -84,13 +85,26 @@ const refused = (sc, op) => { try { M.plan(sc, op); } catch (err) { return err.m
   check(['characters', 'military', 'fiscalConfig', 'cities'].every((k) => J(m.next[k]) === J(sc[k])) && J(slotOf(m.next, '顺天府').node) === J(old), '并回去：人、兵、税目、顺天府的账一字不差');
   check(cell(m.next, '顺天府').r.aliases.includes('通州'), '通州这个名字留作别称，文里再提到还找得着');
 
+  // 界线照地弯，不看名字：没起名先看的那一片，与起了名落下的是同一片；割过一回再割，是另一条弯法
+  const at = V.frame(M.index(sc).map).point([116.4, 39.3]), look = M.plan(sc, { kind: 'split', id: id('顺天府'), name: '未名', spot: at }), real = M.plan(sc, { kind: 'split', id: id('顺天府'), name: '固安县', spot: at });
+  check(J(look.piece.polys) === J(real.piece.polys) && J(look.piece.seat) === J(at) && V.inside(real.piece.polys, at) && !look.piece.known && p.piece.known, '点一处立治所：起什么名都是这条界，治所就在点的那里');
+  check(near(real.piece.people, slotOf(real.next, '固安县').node.population, 1e-9) && near(real.piece.share, V.area(real.piece.polys) / area(cell(sc, '顺天府')), 1e-6), '说的几成、多少口，就是写进稿子的');
+  check(/^给「新县」定的位置不在「顺天府」界内，落在「.+」。$/.test(refused(sc, { kind: 'split', id: id('顺天府'), name: '新县', spot: V.seat(cell(sc, '保定府').r) })), '点的那处不在界内，说得出落在谁家');
   // 岛、位置、割不到、分着几处账
   const isle = deed(sc, { kind: 'split', id: id('宁波府'), name: '象山县' }).next, was = S.polygons(cell(sc, '宁波府').r), one = S.polygons(cell(isle, '象山县').r);
   check(one.length === 1 && was.some((q) => near(V.area([q]), V.area(one), 1e-9)) && S.polygons(cell(isle, '宁波府').r).length === was.length - 1, '「象山县」就是图上记着的象山，在岛上：整座岛划出去，不拦腰切');
   check(/不在「顺天府」界内，落在「黄州府」/.test(refused(sc, { kind: 'split', id: id('顺天府'), name: '遵化州', at: [114.9, 29.6] })), '位置给错了，说得出落在谁家');
-  check(/圈不进「通州」又留得住「顺天府」的治所：只割得了七成上下。$/.test(refused(sc, { kind: 'split', id: id('顺天府'), name: '通州', share: .9 })), '要九成割不成，说得出割得了多少');
+  // 割不成的说得出割得了几成；照着那个数再割，就成
+  const NUM = '一二三四五六七八九', much = (t) => (NUM.indexOf(t[0]) + 1 + (t.endsWith('半') ? .5 : 0)) / 10;
+  for (const [share, spot, at, how] of [[.9, null, '通州', '最多割得出'], [.8, [116.27, 40.32], '城北', '最多割得出'], [.05, [116.9, 40], '城东', '最少要割']]) {
+    const op = { kind: 'split', id: id('顺天府'), name: spot ? '新县' : '通州', share, ...(spot && { at: spot }) }, why = refused(sc, op), hit = why.match(new RegExp('^割(.+?)，圈不进「' + op.name + '」又留得住「顺天府」的治所：' + how + '(.+)。$'));
+    check(hit && hit[1] !== hit[2] && near(M.plan(sc, { ...op, share: much(hit[2]) }).piece.share, much(hit[2]), .12), at + '：' + why + '照着再割，就成');
+  }
   check(/往西割不出二成，最多割得出一成半上下/.test(refused(sc, { kind: 'split', id: id('顺天府'), name: '新县', side: '西', share: .2 })), '那一面割不出这么多，说得出最多多少');
   check(/已经有「保定府」/.test(refused(sc, { kind: 'split', id: id('顺天府'), name: '保定府' })) && /底下却分着几处的账（皮岛、铁山/.test(refused(sc, { kind: 'split', id: id('皮岛'), name: '新岛' })), '重名的、底下分着几处账的，都不动');
+  check(refused(sc, { kind: 'split', id: id('南康府'), name: '新县', at: [116.09, 29.44], share: .08 }) === '割一成，圈不进「新县」又留得住「南康府」的治所：换个位置、换个大小再割。', '往少往多都没有割得成的，不编一个数');
+  const ready = M.jurisdictions(sc, M.index(sc)), can = (n) => M.fixed(M.index(sc), ready, id(n));
+  check(can('顺天府') === '' && can('皮岛') === refused(sc, { kind: 'split', id: id('皮岛'), name: '新岛' }), '没动手先问一声：动得的不说话，动不得的说同一句缘故');
 
   // 划地：同一方、跨两方
   const q = deed(sc, { kind: 'annex', id: id('保定府'), into: id('真定府'), share: .25 }), heads = (s, x) => slotOf(s, x).node.population, moved = heads(sc, '保定府') - heads(q.next, '保定府');

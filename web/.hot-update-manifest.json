@@ -7706,8 +7706,8 @@
     },
     {
       "path": "ui/workshop/agent/commit.js",
-      "sha256": "4aa962070b035ed19a5893a3b787e596b8e26b4844456f94908c3d7ff2f9f1bf",
-      "size": 8022
+      "sha256": "28cc36dcfa67b13a9d9470177c2ef82b286d0fbbdc9b7c5c34a406895ab48fbc",
+      "size": 10574
     },
     {
       "path": "ui/workshop/agent/compose.js",
@@ -7736,8 +7736,8 @@
     },
     {
       "path": "ui/workshop/agent/dock.js",
-      "sha256": "a97ccb91a2ebc5103ad94642fe98629813c25100a832a45eea5827aaeedcc7ff",
-      "size": 110832
+      "sha256": "16c3d6607c0045f9bfa72460e27031bf4205c23c1c1e9a58f27af37d8f8e70ac",
+      "size": 112779
     },
     {
       "path": "ui/workshop/agent/faults.js",
@@ -7826,8 +7826,8 @@
     },
     {
       "path": "ui/workshop/agent/sheet.js",
-      "sha256": "e6c95aebfba0d9ce394a64a0ddd41c1d3aeff0ab329736f98d9f635dd9595b61",
-      "size": 10325
+      "sha256": "4369fd437fe7cf5b9cd078d73863b22959286474db9e79a1c265e4918c9330d1",
+      "size": 11042
     },
     {
       "path": "ui/workshop/agent/spread.js",

@@ -20,13 +20,13 @@ import { posOf, relocate } from '../model/align.js';
 import { snapshot } from '../model/settle.js';
 import { doubtsOf } from '../model/folio.js';
 import { layOut, labelOf, spotsOf, touchedBy, signOf } from './mapwork.js';
-import { createSheet, verdictView, fixBrief } from './sheet.js';
+import { createSheet, createVerdict, fixBrief } from './sheet.js';
 import { createSpread } from './spread.js';
 import { pendingMarks, landedMarks } from './onmap.js';
 import { createOnPage } from './onpage.js';
 import { landedCard, shelved } from './landed.js';
 import { createStrokes, createLedger } from './ledger.js';
-import { verdictOf, planCommit, ledgerEntry, mergeEffects, effectRows, landEffects } from './commit.js';
+import { verdictOf, foretell, planCommit, seekTrouble, ledgerEntry, mergeEffects, effectRows, landEffects } from './commit.js';
 import { CHAPTERS, placeOf, pathLabel } from '../model/catalog.js';
 import * as C from '../model/charges.js';
 import { readIssues, issueLine } from '../model/checkup.js';
@@ -757,7 +757,7 @@ export async function createDock(shellApi) {
       if (work.entries.length || st.fx.length) {
         const v = work.entries.length ? verdictNow() : null;
         folio(was.t, work, v, d.folio.label, { x: was.x, off: new Set(d.folio.off), fxOff: d.folio.fxOff, note: lost });
-        setStatus(v && v.blocking.length ? '带来 ' + v.blocking.length + ' 样新问题，会拦住落笔' : '等你取舍');
+        setStatus(standing(v));
         showNew();
         reveal(was.t.el);
       } else { was.t.swap(was.x, { k: 'dim', text: lost || '这份折子上的改动，稿子上都已经有了。' }); clearDraft(); }
@@ -1047,7 +1047,7 @@ export async function createDock(shellApi) {
     }
     const v = verdictNow();
     folio(t, work, v, '');
-    setStatus(v.blocking.length ? '带来 ' + v.blocking.length + ' 样新问题，会拦住落笔' : '等你取舍');   // 几处，右边「待审」写着
+    setStatus(standing(v));   // 几处，右边「待审」写着
     if (st.mode === 'auto' && res.completion && /^(completed|unchanged)$/.test(res.completion.status)) {
       // 记下的记忆、技能存在本机，Ctrl+Z 撤不回：放行只替你落稿子，碰到要记下的就停下等你过目
       if (st.fx.length) put(st.folio.note, h('p.ag-dim', '放行没自动落笔：国师还想记下 ' + st.fx.length + ' 条记忆或技能，这类存下了 Ctrl+Z 撤不回，等你过目。'));
@@ -1059,6 +1059,38 @@ export async function createDock(shellApi) {
 
   // 这份草稿带来的问题（与落笔时的拦截同一口径，见 commit.js）
   const verdictNow = () => verdictOf(st.base, st.draft, baseIssues());
+  const standing = (v) => (v && v.blocking.length ? '带来 ' + v.blocking.length + ' 样新问题，会拦住落笔' : '等你取舍');
+  // 取舍变了：照眼下这样落会带来什么，重说一遍。攒一攒再算，别跟着每一枚勾算
+  const choiceOf = (f) => [...f.off].sort((a, b) => a - b).join();
+  const tryLand = (f) => planCommit(st.doc.scenario, f.work, (_d, i) => !f.off.has(i));
+  function rejudge(f) {
+    clearTimeout(f.wait);
+    if (f.v && f.judged !== choiceOf(f)) f.wait = setTimeout(() => { if (st.folio === f && !f.landing && !disposed) judge(f, tryLand(f)); }, 300);
+  }
+  function judge(f, plan) {
+    if (plan.reason === 'conflict') return;
+    const n = f.v.blocking.length;
+    f.judged = choiceOf(f);
+    f.v = foretell(plan, st.doc.isLeaseCurrent(st.lease, true) ? baseIssues() : agent.issuesOf(st.doc.scenario));   // 你手改过的，那几处的提示不算在国师头上
+    f.verdict.paint(f.v, spotsOf(f.work, f.off) > 1);
+    if (f.v.blocking.length !== n && !st.run) setStatus(standing(f.v));
+  }
+  // 替人找出惹事的几处舍掉。找的当口改了取舍、另说了话、落了笔，就不找了
+  async function weed(f) {
+    const was = choiceOf(f), still = () => st.folio === f && !st.run && !f.landing && !disposed && choiceOf(f) === was;
+    let at = 0;
+    f.verdict.busy();
+    const got = await seekTrouble(st.doc.scenario, f.work, (_d, i) => !f.off.has(i), f.v.blocking, async () => { if (performance.now() - at > 60) { await frame(); at = performance.now(); } return still(); });
+    if (!got || !got.kept.length) f.verdict.paint(f.v, true);
+    if (!got) return;
+    if (got.kept.length) {
+      f.sheet.drop(got.drop.flat());
+      judge(f, tryLand(f));
+    }
+    const names = got.drop.slice(0, 4).map((u) => labelOf(f.work, f.work.entries[u[0]])).join('、') + (got.drop.length > 4 ? ' 等 ' + got.drop.length + ' 处' : '');
+    put(f.note, h('p.ag-dim', got.kept.length ? '替你舍掉了 ' + names + '，余下 ' + spotsOf(f.work, f.off) + ' 处。' : '取着的几处，单拎哪一处都落不下：请国师修吧。'));
+    reveal(f.note);
+  }
 
   let folios = 0;   // 上过几份折子：图上圈着的是哪一份，凭这个认
   // 改动折子：一处一处取舍（怎么画见 sheet.js）；v 为空：稿子没改，只有国师想记下的。
@@ -1071,17 +1103,17 @@ export async function createDock(shellApi) {
     st.refused = new Set();
     st.fxOff = new Set(was ? was.fxOff : []);
     const kept = spotsOf(work) - spotsOf(work, st.rejected), note = was ? was.note : kept ? '上一份折子里舍掉的 ' + kept + ' 处还在，仍旧替你舍着。' : '';
-    const verdict = v ? verdictView(v, st.draft || (st.doc && st.doc.scenario), (text) => fill(text)) : null;
+    const verdict = v && createVerdict(v, spotsOf(work, st.rejected) > 1, { sc: st.draft || st.doc.scenario, onfix: (text) => fill(text), onweed: work.whole ? null : () => weed(f) });
     // 舆图上的几笔：点「看」，图上一齐圈出来（没落的比「现在｜落下后」；落了的 f.see 换成「落前｜落后」，见 commit）
-    const f = { t, item: was ? was.x : { k: 'folio' }, work, id: 'folio:' + (++folios), v, label, checked: st.checked, off: st.rejected, find: (key) => ring(f.sheet.find(key)) };
+    const f = { t, item: was ? was.x : { k: 'folio' }, work, id: 'folio:' + (++folios), v, verdict, judged: '', label, checked: st.checked, off: st.rejected, find: (key) => ring(f.sheet.find(key)) };
     const doubts = doubtsOf(st.doubts, st.draft), live = () => st.work === work && !!st.doc && st.doc.isLeaseCurrent(st.lease);
     const marks = api.map ? pendingMarks({ id: f.id, work, off: f.off, lease: st.lease, doc: () => st.doc, live,
       clash: (c) => c.note || CLASH[c.why] || '', find: f.find, take: (key, on) => f.sheet.take([key], on) }) : null;
     // 稿本上的几处：朱笔写在各自那一格底下，勾与折子上的是同一枚
     if (work.entries.length) f.yi = createOnPage({ work, off: f.off, doubts, doc: () => st.doc, live, take: (idxs, on) => f.sheet.take(idxs, on) });
     if (marks) Object.assign(f, { field: marks.field, see: (keys, quiet) => api.map.show(marks, keys, quiet) });
-    const sheet = f.sheet = createSheet({ work, fx: effectRows(st.fx), off: f.off, fxOff: st.fxOff, doubts, verdict, applyLabel: label, look: (row, many) => look(f, row, many), spread,
-      circle: marks && ((idxs) => f.see(idxs)), point: marks && ((idxs) => api.map.point(f.id, idxs)), onpaint: () => { paintPend(); talks.soon('draft'); if (marks) api.map.retake(f.id); if (f.yi && api.session.yi === f.yi) { f.yi.touch(); api.paintChrome(); } }, oncommit: () => commit(t), ondiscard: () => discard(t) });
+    const sheet = f.sheet = createSheet({ work, fx: effectRows(st.fx), off: f.off, fxOff: st.fxOff, doubts, verdict: verdict && verdict.el, applyLabel: label, look: (row, many) => look(f, row, many), spread,
+      circle: marks && ((idxs) => f.see(idxs)), point: marks && ((idxs) => api.map.point(f.id, idxs)), onpaint: () => { paintPend(); talks.soon('draft'); rejudge(f); if (marks) api.map.retake(f.id); if (f.yi && api.session.yi === f.yi) { f.yi.touch(); api.paintChrome(); } }, oncommit: () => commit(t), ondiscard: () => discard(t) });
     if (was) t.swap(f.item, { k: 'folio' }, () => ({ el: sheet.el })); else t.show(f.item, sheet.el);
     Object.assign(f, { box: sheet.el, acts: sheet.acts, note: sheet.note, reset: sheet.reset });
     st.folio = f;
@@ -1167,7 +1199,7 @@ export async function createDock(shellApi) {
     if (!doc.isLeaseCurrent(st.lease)) { setStatus('卷已经换了，这份草稿落不下去', 'warn'); return; }
     const take = (_d, i) => !st.rejected.has(i);
     const fx = st.fx.filter((x) => !st.fxOff.has(x.id));
-    const restore = (note) => { f.reset(); put(f.note, note || null); reveal(f.note); };
+    const restore = (note) => { f.landing = false; f.reset(); put(f.note, note || null); reveal(f.note); };
     if (!st.work.entries.some(take)) {
       if (!fx.length) { setStatus('一处都没取，没落笔'); return; }
       // 稿子一处不动，只存要记下的
@@ -1186,13 +1218,12 @@ export async function createDock(shellApi) {
     await frame();
     let plan;
     try { plan = planCommit(doc.scenario, st.work, take); } catch (err) { restore(h('p.ag-dim', '没落成：' + msg(err))); return; }
-    if (!plan.ok) {
-      if (plan.reason === 'conflict') restore(clashBox(t, f, plan.conflicts));
-      else if (plan.reason === 'issues') {
-        const said = readIssues(st.draft, plan.fresh, 'block').map((x) => issueLine(x));
-        restore(h('div.ag-val.bad', h('b', '照这样取舍，落笔后会多出 ' + said.length + ' 样新问题，没落'), h('ul', said.slice(0, 6).map((x) => h('li', x))),
-          h('p.ag-dim', '去掉惹出问题的那几条再落，或让国师接着修。')));
-      } else restore(null);
+    if (plan.reason === 'conflict') { restore(clashBox(t, f, plan.conflicts)); return; }
+    if (!plan.ok || f.judged !== choiceOf(f)) judge(f, plan);
+    if (!plan.ok) {   // 缘故折子底下写着，翻到那儿，不重说
+      restore(null);
+      ring(f.verdict.el);
+      setStatus('没落：这 ' + f.v.blocking.length + ' 样新问题还在', 'warn');
       return;
     }
     const { next, accepted, fix } = plan, work = st.work;

@@ -4,7 +4,7 @@
 import * as agent from '../../adapter/workshop-agent.js';
 import { diff, merge, invert, sameValue } from '../model/align.js';
 import { coerceCollections } from '../model/folio.js';
-import { land, touchedBy, mapsOf, workOf } from './mapwork.js';
+import { groupsOf, land, touchedBy, mapsOf, workOf } from './mapwork.js';
 
 const uniq = (arr) => [...new Set(arr)];
 const msg = (err) => String((err && err.message) || err || '未知错误');
@@ -15,15 +15,19 @@ const msg = (err) => String((err && err.message) || err || '未知错误');
 export function verdictOf(base, draft, baseIssues) {
   let blocking;
   try { blocking = uniq(agent.newIssues(base, draft).fresh); } catch (err) { blocking = ['校验没跑完：' + msg(err)]; }
-  const warn = [];
-  const now = agent.issuesOf(draft);
+  return weigh(blocking, draft, baseIssues);
+}
+function weigh(blocking, draft, baseIssues) {
+  const warn = [], now = draft && agent.issuesOf(draft);
   if (baseIssues && now) for (const x of now) if (!baseIssues.has(x) && !blocking.includes(x)) warn.push(x);
   return { blocking, warn, old: baseIssues ? [...baseIssues] : [], clean: !blocking.length && !warn.length };
 }
+// 照这样取舍落下去会怎样，说法同上。plan：planCommit 的结果（'conflict' 不在此列，那另有一番话）；liveIssues：现稿的全部校验提示
+export const foretell = (plan, liveIssues) => weigh(plan.fresh || [], plan.next, liveIssues);
 
 // live：工作本里此刻的稿；work：折子上的一处一处（mapwork.js 的 layOut）；take(d, i)：这一条取不取。
 // 成：{ ok:true, next, keys, accepted, fix }——next 是落笔后的整卷（没动到的枝与现稿共用），keys 是要整键换进工作本的顶层键。
-// 不成：{ ok:false, reason }，reason 为 'empty'（一条没取）、'issues'（照这样取舍会带来新问题，fresh 列出来）、
+// 不成：{ ok:false, reason }，reason 为 'empty'（一条没取）、'issues'（照这样取舍会带来新问题，fresh 列出来，next 是带着它们的那一卷）、
 // 'conflict'（有几处落不下，conflicts 列 { hunk, why, note }：手改过的、引擎不收的见 mapwork.js 的 land，另有 'tied'：离不开没取的那几处）
 export function planCommit(live, work, take) {
   const accepted = work.entries.filter(take);
@@ -40,8 +44,42 @@ export function planCommit(live, work, take) {
   const fix = coerceCollections(next, live);
   let fresh;
   try { fresh = agent.newIssues(live, next).fresh; } catch (err) { fresh = ['校验没跑完：' + msg(err)]; }
-  if (fresh.length) return { ok: false, reason: 'issues', fresh: uniq(fresh) };
+  if (fresh.length) return { ok: false, reason: 'issues', fresh: uniq(fresh), next };
   return { ok: true, next, keys: uniq([...tops, ...fix.touched]), accepted, fix };
+}
+
+// 照这样取舍会带来新问题（fresh）：是哪几处惹的？一批一批试着收，收不下的对半再试，剩下单单一处还收不下的，就是它。
+// 问题里点了名的几处先疑着，留到后头收。折子上连在一起取舍的（一行）算一处。
+// pause()：每试一回先歇一歇，回 false 就不找了。→ { kept: [第几处…], drop: [[第几处…]…] } | null（不找了）；kept 那几处合起来一定落得下
+export async function seekTrouble(live, work, take, fresh, pause) {
+  const said = fresh.join('\n'), kept = new Set(), out = [];
+  const units = groupsOf(work).flatMap((g) => g.rows.map((r) => ({ name: r.place || g.name, idxs: r.idxs.filter((i) => take(work.entries[i], i)) }))).filter((u) => u.idxs.length);
+  const named = (u) => !!u.name && said.includes(u.name);
+  let on = true;
+  async function fits(list) {
+    on = on && await pause();
+    const all = new Set([...kept, ...list.flatMap((u) => u.idxs)]);
+    if (on && !planCommit(live, work, (_d, i) => all.has(i)).ok) return false;
+    for (const i of all) kept.add(i);
+    return true;
+  }
+  // 这一批都收下了没有。sure：不必试，已经知道收不下
+  async function gather(list, sure) {
+    if (!list.length || (!sure && await fits(list))) return true;
+    if (list.length === 1) { out.push({ u: list[0], at: kept.size }); return false; }
+    const mid = list.length >> 1, half = await gather(list.slice(0, mid), false);
+    await gather(list.slice(mid), half);   // 前一半都收下了，毛病必在后一半
+    return false;
+  }
+  const odd = units.filter(named);
+  await gather(odd, await gather(units.filter((u) => !named(u)), !odd.length));   // 全取了收不下，是已经知道的
+  // 再回头试：头一遍收不下，也许只因它靠着的那一处还没收进来
+  for (let more = true; more;) {
+    const n = kept.size;
+    for (const x of out.splice(0)) if (x.at === kept.size) out.push(x); else await gather([x.u], false);
+    more = kept.size > n;
+  }
+  return on ? { kept: [...kept], drop: units.filter((u) => !kept.has(u.idxs[0])).map((u) => u.idxs) } : null;
 }
 
 // ---------- 改动账 ----------

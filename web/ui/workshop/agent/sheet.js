@@ -9,7 +9,7 @@ import { linkBtn } from './values.js';
 import { readIssues, issueLine } from '../model/checkup.js';
 
 // o：{ work（mapwork.js 的 layOut）, fx（commit.js 的 effectRows）, off（Set：舍掉的第几处）, fxOff（Set：舍掉的那几条的编号）,
-//      doubts(hunk) → [{ label, reason }], verdict（校验差量那一块，可缺）, applyLabel, look(row, many) → 翻到那一处的动作 | null（many：一捆，翻到头一处，名录里只列这一轮动到的）,
+//      doubts(hunk) → [{ label, reason }], verdict（校验差量那一块，见下，可缺）, applyLabel, look(row, many) → 翻到那一处的动作 | null（many：一捆，翻到头一处，名录里只列这一轮动到的）,
 //      circle(idxs)（图上的几处圈出来看）, point(idxs)（指着图上的哪几条）, spread（spread.js：摊在案上；可缺）, onpaint, oncommit, ondiscard }
 // → { el, note, acts, all(take), drop(idxs), take(idxs, on)（图上勾的）, find(idx) → 图上那一条画在哪儿, settle(), reset() }
 export function createSheet(o) {
@@ -113,25 +113,28 @@ export function createSheet(o) {
       ye.classList.add('settled');
       if (spread && spread.holds(leaf)) spread.stow();
     },
-    reset() { put(acts, goBtn, dropBtn); sync(); }
+    // 没落成：两枚钮摆回来；键盘原在「落笔」上的，还给它
+    reset() { put(acts, goBtn, dropBtn); sync(); if (!document.activeElement || document.activeElement === document.body) goBtn.focus({ preventScroll: true }); }
   };
 }
 
 export const fixBrief = (rows) => '把这次改动带来的这些问题修掉：\n' + rows.slice(0, 12).map((x) => '- ' + x).join('\n');
-// 校验差量：只认这次新带来的问题；剧本原有的折起来。v：commit.js 的 verdictOf；sc：这几句话说的那份稿子；onfix(text)：把「修掉这些」写上笺
-export function verdictView(v, sc, onfix) {
-  const said = (arr) => readIssues(sc, arr).map((x) => issueLine(x));
+// 校验差量：照眼下的取舍落下去会带来哪些新问题，取舍变了重说一遍（paint）；剧本原有的折起来。v：commit.js 的 verdictOf；
+// sc：这几句话说的那份稿子；onfix(text)：把「修掉这些」写上笺；onweed：替人找出惹事的几处舍掉（拆不开的折子没有这一样）
+// → { el, paint(v, many), busy()（正在找）}；many：取着的不止一处，才找得出是哪一处
+export function createVerdict(v, many, { sc, onfix, onweed }) {
+  const said = (arr) => readIssues(sc, arr).map((x) => issueLine(x)), old = said(v.old);
   const list = (rows, n) => [h('ul', rows.slice(0, n).map((x) => h('li', x))), rows.length > n ? h('small', '还有 ' + (rows.length - n) + ' 样') : null];
-  const fixChip = (rows) => h('div.ag-chips', h('button', { type: 'button', onclick: () => onfix(fixBrief(rows)) }, '让国师修掉这些'));
-  const bad = said(v.blocking), warn = said(v.warn), old = said(v.old);
-  const parts = [];
-  if (bad.length) {
-    parts.push(h('div.ag-val.bad', h('b', '这次改动带来 ' + bad.length + ' 样新问题，会拦住落笔'), list(bad, 8),
-      h('p.ag-dim', '去掉惹出问题的那几条再落，或让国师接着修。'), fixChip(bad.concat(warn))));
+  const fold = old.length ? h('details.ag-old', h('summary', '剧本原有 ' + old.length + ' 条提示'), list(old, 60)) : null;
+  const el = h('div.ag-vals'), chips = h('div.ag-chips');
+  function paint(v, many) {
+    const bad = said(v.blocking), warn = said(v.warn), all = bad.concat(warn);
+    put(chips, h('button', { type: 'button', onclick: () => onfix(fixBrief(all)) }, '让国师修掉这些'),
+      bad.length && many && onweed ? h('button', { type: 'button', title: '一处处试着收，收不下的替你勾去，余下的就能落', onclick: onweed }, '替我舍掉惹事的几处') : null);
+    put(el, bad.length ? h('div.ag-val.bad', h('b', '这次改动带来 ' + bad.length + ' 样新问题，会拦住落笔'), list(bad, 8), chips) : null,
+      warn.length ? h('div.ag-val.warn', h('b', (bad.length ? '另有 ' : '带来 ') + warn.length + ' 条新提示，不拦落笔'), list(warn, 6), bad.length ? null : chips) : null,
+      all.length ? null : h('div.ag-val.ok', old.length ? '没有带来新问题' : '校验通过'), fold);
   }
-  if (warn.length) {
-    parts.push(h('div.ag-val.warn', h('b', (bad.length ? '另有 ' : '带来 ') + warn.length + ' 条新提示，不拦落笔'), list(warn, 6), bad.length ? null : fixChip(warn)));
-  }
-  if (!parts.length) parts.push(h('div.ag-val.ok', old.length ? '没有带来新问题' : '校验通过'));
-  return h('div.ag-vals', parts, old.length ? h('details.ag-old', h('summary', '剧本原有 ' + old.length + ' 条提示'), list(old, 60)) : null);
+  paint(v, many);
+  return { el, paint, busy: () => put(chips, h('small.ag-dim', h('i.ag-ink'), '正在一处处试……')) };
 }

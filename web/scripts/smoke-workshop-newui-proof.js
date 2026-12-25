@@ -59,9 +59,9 @@ const BIO = (n) => '字某，河东人，举进士，历官州县，所至有声
     // ———— 数得清 ————
     const push = (...a) => (sc) => { sc.characters.push(...a); };
     let got = walk('新添几位', { in: 'characters', where: { faction: 'f1', party: '清议' }, have: { bio: { min: 20 }, title: true }, more: 2 }, '朝廷、清议的人物多 2 位，位位小传满 20 字、有头衔', [
-      [push(person('n1', '丁', { party: '清议', bio: BIO(30) })), false, '眼下多 1 位'],
-      [push(person('n2', '戊', { party: '清议', bio: BIO(9) })), false, '眼下多 1 位，戊小传才 9 字'],
-      [push(person('n3', '己', { party: '清议', title: ' ', bio: BIO(30) })), false, '眼下多 1 位，另 2 位不合'],
+      [push(person('n1', '丁', { party: '清议', bio: BIO(30) })), false, '多了 1 位，还差 1 位'],
+      [push(person('n2', '戊', { party: '清议', bio: BIO(9) })), false, '多了 1 位，戊小传才 9 字'],
+      [push(person('n3', '己', { party: '清议', title: ' ', bio: BIO(30) })), false, '多了 1 位，另 2 位不合'],
       [(sc) => { sc.characters[4].bio = BIO(25); }, true, '多了 2 位']
     ]);
     check(got[0].gap === '还没多' && got[0].lazy === '', '没动手的，不必说「还没多」');
@@ -77,7 +77,7 @@ const BIO = (n) => '字某，河东人，举进士，历官州县，所至有声
       [(sc) => { sc.military.initialTroops[1].commander = '乙'; }, false, '边军兵员 800'],
       [(sc) => { sc.military.initialTroops[1].soldiers = '1200'; }, true, '']
     ]);
-    walk('至少几条', { in: 'characters', where: { loyalty: '>=60' }, least: 4 }, '忠诚 60 以上的人物不少于 4 位', [[push(person('n1', '丁'), person('n2', '戊')), true, '眼下 4 位']]);
+    walk('至少几条', { in: 'characters', where: { loyalty: '>=60' }, least: 4 }, '忠诚 60 以上的人物不少于 4 位', [[push(person('n1', '丁')), false, '眼下 3 位，还差 1 位'], [push(person('n2', '戊')), true, '眼下 4 位']]);
     walk('一条不留', { in: 'characters', where: { loyalty: { op: '<', value: 30 } }, none: true }, '没有忠诚不过 29 的人物', [[(sc) => { sc.characters[1].loyalty = 30; }, true, '']]);
     walk('去掉几位', { in: 'characters', names: ['乙', '丙'], none: true }, '不再有乙、丙', [[(sc) => { sc.characters.splice(1, 1); }, false, '还有 丙'], [(sc) => { sc.characters.pop(); }, true, '']]);
     got = walk('改过几条', { in: 'characters', names: ['甲', '丙'], have: { bio: { changed: true, min: 20 } } }, '甲、丙：小传改过、满 20 字', [
@@ -216,12 +216,12 @@ const BIO = (n) => '字某，河东人，举进士，历官州县，所至有声
     check(/核一遍年号/.test(heard(1)) && heard(6).split('还没写 accept').length === 2, '没写验收的请它补，只提一回');
     check(/notYet/.test(heard(3)) && /眼下多 1 条（开工 0，眼下 1）/.test(heard(3)) && /「戊」bio 眼下 9，要≥20/.test(heard(4)), '退回时差什么，国师听得到');
     const at = (i) => views[i].map((x) => x.name.replace(/(?:朝廷|清议|剧本概述).*$/, '') + ':' + x.is + (x.seal ? '讫' : ''));
-    check(J(views[2][0].yan) === J(['·清议的人物多 2 位，位位小传满 20 字｜眼下多 1 位']) && J(views[2][1].yan) === J(['·剧本概述改过、满 20 字']), '正办着的，眼下到哪了跟着数；没动手的只写要什么：' + J(views[2]));
+    check(J(views[2][0].yan) === J(['·清议的人物多 2 位，位位小传满 20 字｜多了 1 位，还差 1 位']) && J(views[2][1].yan) === J(['·剧本概述改过、满 20 字']), '正办着的，眼下到哪了跟着数；没动手的只写要什么：' + J(views[2]));
     check(views[3][0].is === 'now,sent' && !views[3][0].seal && views[3][1].is === 'now', '说办讫了、稿子上没到：退回在办：' + J(views[3]));
     check(views[5][0].is === 'done' && views[5][0].seal && !views[5][0].yan.length && /照稿子核过：清议的人物多 2 位/.test(views[5][0].title), '核过的盖「讫」，收成一行，凭什么算办讫悬停看得到：' + J(views[5][0]));
     check(/todos-pending/.test(heard(7)) && /又不合了/.test(heard(7)) && views[7][0].is === 'now,sent', '办成了又改坏的，收不了尾：' + J(at(7)));
     check(lines.includes('〔' + N[0] + '多了 2 位讫') && lines.includes('〔' + N[1] + '讫') && lines.includes('〔' + N[2]) && all(turnEl, (e) => e.has('job')).every((e) => e.has('done')), '步子里：核过的盖「讫」、写上数；只是国师说的不盖：' + J(lines));
-    check(lines.filter((x) => /还没办成/.test(x)).length >= 2 && lines.some((x) => x.includes('照稿子核过，「' + N[0] + '」还没办成：眼下多 1 位，戊小传才 9 字')), '没核到的也写在步子里：' + J(lines));
+    check(lines.filter((x) => /还没办成/.test(x)).length >= 2 && lines.some((x) => x.includes('照稿子核过，「' + N[0] + '」还没办成：多了 1 位，戊小传才 9 字')), '没核到的也写在步子里：' + J(lines));
     check(st.work.entries.length === 3 && !st.charges.length, '折子上三处，单子销了');
     const sum = (el) => el.find((e) => e.has('ag-trail')).find((e) => e.tagName === 'SUMMARY').textContent, head = (el) => strip(el).find((e) => e.has('ag-jh')).textContent;
     check(/办了 3 件/.test(sum(turnEl)) && /^都办了/.test(head()), '有一件只是国师说的，不说「件件办讫」：' + sum(turnEl) + '｜' + head());
@@ -231,7 +231,7 @@ const BIO = (n) => '字某，河东人，举进士，历官州县，所至有声
     model.play([[add('n1', '丁', 30), table(NOW, WAIT, WAIT, [two], OV)], [table(DONE, NOW, WAIT), end('partial')]]);   // 先动了手才列单子：照样从开工时那份稿子算起
     await say('从头再办一回');
     strip().find((e) => e.has('ag-jh')).click();
-    check(J(rowsNow()[0].yan) === J(['·清议的人物多 2 位，位位小传满 20 字｜眼下多 1 位']) && !rowsNow()[1].yan[0].includes('｜'), '停下以后翻开单子，眼下到哪了还在：' + J(rowsNow()));
+    check(J(rowsNow()[0].yan) === J(['·清议的人物多 2 位，位位小传满 20 字｜多了 1 位，还差 1 位']) && !rowsNow()[1].yan[0].includes('｜'), '停下以后翻开单子，眼下到哪了还在：' + J(rowsNow()));
     strip().find((e) => e.has('ag-jh')).click();
     model.play([[table(NOW, WAIT, WAIT, [clone(two)], [{ have: { overview: { changed: true, min: 9 } } }]), add('n2', '戊', 30), table(DONE, DONE, WAIT)], [write(10), table(DONE, DONE, DONE), end(DONE)]]);
     const cont = asked.length;
@@ -273,7 +273,7 @@ const BIO = (n) => '字某，河东人，举进士，历官州县，所至有声
     check(!own.st.charges.length && own.st.met.length === 3 && val() === '', '都取着：没有办不足的');
     off(1, false);
     await until(() => val(), '说出哪件办不足');
-    check(val() === '照这样落，1 件差事办不足「' + N[0] + '」眼下多 1 位', '舍掉一位，折子当场说哪件差事办不足：' + val());
+    check(val() === '照这样落，1 件差事办不足「' + N[0] + '」多了 1 位，还差 1 位', '舍掉一位，折子当场说哪件差事办不足：' + val());
     off(1, true);
     await until(() => !val(), '取回来');
     check(!!own.st.folio.verdict.el.find((e) => e.has('ok')), '取回来，就不说了');
@@ -281,7 +281,7 @@ const BIO = (n) => '字某，河东人，举进士，历官州县，所至有声
     button(el3, '落笔').click();
     await until(() => own.doc.scenario.characters.some((c) => c.name === '戊'), '落笔');
     const card = el3.find((e) => e.has('ag-landed')), chip = button(card, '补足差着的 1 件');
-    check(card.textContent.includes('差事没办足：「' + N[0] + '」眼下多 1 位') && chip && !own.st.charges.length, '落下以后再说一遍，给一枚接着补的；单子不自己冒出来：' + card.textContent);
+    check(card.textContent.includes('差事没办足：「' + N[0] + '」多了 1 位，还差 1 位') && chip && !own.st.charges.length, '落下以后再说一遍，给一枚接着补的；单子不自己冒出来：' + card.textContent);
     model.play([[add('n4', '辛', 30), T([N[0], DONE]), end(DONE)]]);
     const mend = asked.length;
     chip.click();

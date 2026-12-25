@@ -331,16 +331,16 @@ function lackText(p, { field, want, v, still }, on) {
   return !n ? L + '不合' : numeric(v) ? L + ' ' + v : L + (n < 0 ? '才 ' : '有 ') + size(v) + (typeof v === 'string' ? ' 字' : ' 条');
 }
 const lackOf = (p, b, on) => (b.gone ? '还没有' + b.name : calledBy(p, b.name, on) + b.miss.slice(0, 2).map((m) => lackText(p, m, on)).join('、'));
-// 眼下到哪了：「眼下多 2 位，姚希孟小传才 11 字」「还差 孙承宗」；到了的，数得出来的才说。begun：这一件动手没有——没动手的，「还没多」这样的话不必说
+// 眼下到哪了：「多了 2 位，还差 1 位」「多了 2 位，姚希孟小传才 11 字」「还差 孙承宗」；到了的，数得出来的才说。begun：这一件动手没有——没动手的，「还没多」这样的话不必说
 export function gap(p, res, on, begun = true) {
   if (res.blind) return '';
   const unit = p.in ? unitOf(p.in) : '', n = p.way === 'more' ? res.now - p.from : res.now, bad = res.bad, yet = (s) => (begun ? s : ''), who = () => list(bad.map((b) => calledBy(p, b.name, on)), 2, unit);
   if (p.way === 'more') {
     if (res.ok) return '多了 ' + n + ' ' + unit;
     const off = bad.length === 1 ? lackOf(p, bad[0], on) : bad.length ? bad.length + ' ' + unit + '不合' : '';
-    return [n > 0 ? '眼下多 ' + n + ' ' + unit : n < 0 ? '反倒少了 ' + -n + ' ' + unit : off ? '' : yet('还没多'), off && n > 0 && bad.length > 1 ? '另 ' + off : off].filter(Boolean).join('，');
+    return [n > 0 ? '多了 ' + n + ' ' + unit + (off ? '' : '，还差 ' + (p.n - n) + ' ' + unit) : n < 0 ? '反倒少了 ' + -n + ' ' + unit : off ? '' : yet('还没多'), off && n > 0 && bad.length > 1 ? '另 ' + off : off].filter(Boolean).join('，');
   }
-  if (p.way === 'least') return res.ok && p.n === 1 ? '' : '眼下 ' + n + ' ' + unit;
+  if (p.way === 'least') return res.ok && p.n === 1 ? '' : '眼下 ' + n + ' ' + unit + (res.ok || bad.length ? '' : '，还差 ' + (p.n - n) + ' ' + unit);
   if (res.ok) return '';
   if (p.way === 'none') return '还有 ' + (p.names ? who() : n + ' ' + unit);
   if (p.in) return !bad.length ? yet('还没有') : bad.length === 1 && (begun || !bad[0].miss.every((m) => m.still)) ? lackOf(p, bad[0], on) : p.names ? yet('还差 ' + who()) : '还差 ' + bad.length + ' ' + unit;

@@ -5,6 +5,7 @@
 //   在一份够用的假文档上开工作台（同 smoke-workshop-newui-dock.js）：
 //   · 点「人物」换章，点的那一枚还在、亮起，别的签也没换；它的各页列在它底下，点「尚缺」到那一页，页签也还是原来那几枚；
 //   · 添一个人，「人物」签上的人数跟着变；多出未归章的键，排尾多一枚「杂项」，撤销了收回去；
+//   · 「舆图」签上数的是州县，与舆图页上同一个数；
 //   · 退回：回到刚才看的那一条，前面添过人、它挪了一位也认得；再往前又回来；
 //   · 改动史：连撤三笔，单子最上头是最远的那一笔，点它三笔都回来、主案只重画一回；点「开卷时」回到刚开卷的样子，再点回得去；
 //     记满了，最早的几笔丢了，「开卷时」就不给点；
@@ -59,6 +60,14 @@ function check(cond, msg) {
     check(slips().length === first.length + 1 && slips().pop().textContent.startsWith('杂项') && same(), '多出未归章的键，排尾多一枚「杂项」，前面的不换');
     doc.undo();
     check(slips().length === first.length && same(), '撤销了，「杂项」收回去');
+
+    const land = () => slips().find((b) => b.textContent.startsWith('舆图')).textContent;
+    doc.set(['adminHierarchy'], { a: { factionName: '乙', divisions: [{ name: '某道', children: [{ name: '某州' }, { name: '某县' }] }] } }, '立区划');
+    doc.set(['map'], {}, '空图');
+    const bare = land();
+    doc.set(['mapData'], { regions: [{ id: 'r1', name: '某州' }] }, '有了图');
+    check(bare === '舆图2 处' && land() === '舆图1 处', '「舆图」签上数的是州县：没图数区划最底下一层，省道不算；有图数图上的（' + bare + ' → ' + land() + '）');
+    for (let i = 0; i < 3; i++) doc.undo();
 
     // 退、进
     const [back, ahead] = shell.el.find((e) => e.className === 'ws-way').children;

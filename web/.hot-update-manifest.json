@@ -6931,8 +6931,8 @@
     },
     {
       "path": "ui/adapter/workshop.js",
-      "sha256": "86d29b722ccdf64dc01fadd1a7aaab12ada261a82ff67222b336cce67cd94e80",
-      "size": 17134
+      "sha256": "bbc94407d9def00e7146c324dc295082b0dc8c42b0b54f5631123fe349c1ecd3",
+      "size": 17105
     },
     {
       "path": "ui/adapter/yingzao.js",
@@ -7961,8 +7961,8 @@
     },
     {
       "path": "ui/workshop/model/dialect.js",
-      "sha256": "987ccc385d5ad6b547935c13b977329b24f63ee6b7af31b002dfca0e4a2986fd",
-      "size": 5842
+      "sha256": "a5dde8d6213010e5ced21554bca0a89ecad5d1e24e4ecce70c1e3db1912b82bc",
+      "size": 6069
     },
     {
       "path": "ui/workshop/model/digest.js",
@@ -8181,8 +8181,8 @@
     },
     {
       "path": "ui/workshop/views/rail.js",
-      "sha256": "8d5cae3398323bfc366a5c83d47a879365e650cb2d95485ae1e8dbd2815e7da3",
-      "size": 6378
+      "sha256": "bde4cfaa5ba637faea2eaf34e6ffdf50e9cb2a3a1164b4e947617f0178361e1c",
+      "size": 6558
     },
     {
       "path": "ui/workshop/views/roster.js",

@@ -107,6 +107,9 @@ export function flattenTree(nodes, out = []) {
   return out;
 }
 
+// 图上有几处州县（map、mapData 都写着的，算画图的那一份）
+export const mapCells = (sc) => [sc.map, sc.mapData].map((m) => (obj(m) && Array.isArray(m.regions) ? m.regions.length : 0)).find(Boolean) || 0;
+
 // 时间线：past / future 两段或一列
 export function timelineRows(sc) {
   const t = sc && sc.timeline;

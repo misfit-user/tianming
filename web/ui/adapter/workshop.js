@@ -4,7 +4,7 @@
 // 工坊拿到的一律是另抄的一份：从不改运行中的模板。
 import { copy, transcribe, snapshot } from '../workshop/model/settle.js';
 import { bind, unbind, contents, pagesIn } from '../workshop/model/pages.js';
-import { seatedTrees } from '../workshop/model/dialect.js';
+import { seatedTrees, mapCells } from '../workshop/model/dialect.js';
 import { idb, reqValue, writing as writeAll, under } from './idb.js';
 import { dropTalks } from './workshop-talks.js';
 
@@ -174,7 +174,7 @@ export async function saveProject({ id, name, source, scenario, gameId, idle = f
     const meta = {
       id, name: name || sc.name || '未命名剧本', era: sc.era || '', dynasty: sc.dynasty || '',
       source: source || (prev && prev.source) || null, gameId: gameId || (prev && prev.gameId) || '', createdAt: (prev && prev.createdAt) || now, updatedAt: now,
-      counts: { characters: count('characters'), factions: count('factions'), events: count('events'), places: ((sc.map || sc.mapData || {}).regions || []).length }, idle, rev
+      counts: { characters: count('characters'), factions: count('factions'), events: count('events'), places: mapCells(sc) }, idle, rev
     };
     body.put({ id, toc: contents(node) });
     metas.put(meta);

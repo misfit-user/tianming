@@ -3,7 +3,7 @@
 import { h } from '../../core/dom.js';
 import { CHAPTERS, MISC, GLANCE, chapterKeys, chapterFill } from '../model/catalog.js';
 import { essentials, lackMust } from '../model/glance.js';
-import { adminTrees, flattenTree } from '../model/dialect.js';
+import { adminTrees, flattenTree, mapCells } from '../model/dialect.js';
 import * as start from '../../adapter/workshop-start.js';
 import { pagesOf, pageAt, MISSING } from './chapter.js';
 
@@ -21,8 +21,8 @@ function gist(sc, c) {
   if (c.id === 'factionsSociety' && Array.isArray(sc.factions)) return cnt(sc.factions.length) + ' 方';
   if (c.id === 'eventsChronicle' && Array.isArray(sc.events)) return cnt(sc.events.length) + ' 事';
   if (c.id === 'adminMap') {
-    let n = 0;
-    for (const t of adminTrees(sc)) n += flattenTree(t.nodes).length;
+    // 数的是州县，与舆图页上写的同一个数；还没有图的，数区划最底下一层，省道不另算
+    const n = mapCells(sc) || adminTrees(sc).reduce((s, t) => s + flattenTree(t.nodes).filter((x) => !x.children.length).length, 0);
     if (n) return cnt(n) + ' 处';
   }
   return cnt(chapterKeys(sc, c.id).present.length) + ' 项';

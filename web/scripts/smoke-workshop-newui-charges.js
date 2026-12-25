@@ -66,8 +66,25 @@ const finish = (summary, status = DONE) => ({ name: 'finish', input: { status, s
     let t = await say('把这几位各升一级：\n1. 升甲\n2. 升乙\n3. 升丙');
     check(asked.length === 5 && asked[1].includes('升甲') && /todos-pending|任务/.test(asked[1]), '没办完想收尾，被拦下接着办');
     const heads = all(t, (e) => e.has('job'));
-    check(J(heads.map((e) => e.textContent.replace('讫', ''))) === J(['升甲', '升乙', '升丙']) && heads.every((e) => e.has('done')), '一件一行题头，都销了：' + J(heads.map((e) => e.textContent + '|' + e.className)));
+    check(J(heads.map((e) => e.textContent)) === J(['升甲动笔 1', '升乙动笔 1', '升丙动笔 1']) && heads.every((e) => e.has('done')), '一件一行题头，都销了：' + J(heads.map((e) => e.textContent + '|' + e.className)));
     check(st.work.entries.length === 3 && !st.charges.length, '三处改动在折子里，单子销了');
+    button(t, '放弃').click();
+    // 两件交错着办，有一笔没写成：各算各底下写成的
+    model.play([
+      [todo(['升甲', NOW], ['升乙', WAIT]), title(0, '太傅')],
+      [todo(['升甲', NOW], ['升乙', NOW]), title(1, '尚书'), title(2, '侍郎'), { name: 'removeEntity', input: { path: 'characters.无此人' } }],
+      [todo(['升甲', DONE], ['升乙', DONE]), { name: 'finish', input: { status: 'partial', summary: '升了。' } }]
+    ]);
+    t = await say('升甲、升乙');
+    check(J(all(t, (e) => e.has('job')).map((e) => e.textContent)) === J(['升甲动笔 1', '升乙动笔 2']), '各件底下动过几回笔，没写成的不算：' + J(all(t, (e) => e.has('job') || e.has('st')).map((e) => e.textContent)));
+    button(t, '放弃').click();
+    model.play([
+      [todo(['升甲', NOW], ['升乙', WAIT], ['升丙', WAIT]), title(0, '太傅')],
+      [todo(['升甲', DONE], ['升乙', NOW], ['升丙', WAIT]), title(1, '尚书')],
+      [todo(['升甲', DONE], ['升乙', DONE], ['升丙', NOW]), title(2, '侍郎')],
+      [todo(['升甲', DONE], ['升乙', DONE], ['升丙', DONE]), finish('三位都升了。')]
+    ]);
+    t = await say('把这几位各升一级');
     button(t, '落笔').click();
     await until(() => doc.scenario.characters[2].title === '侍郎', '落笔');
 

@@ -203,6 +203,20 @@ const SECRET = 'my-own-key-0123456789', OTHER = 'sk-abcdefghijklmnopqrstuvwxyz01
 
     check(rows('talks')[0].landed === d.st.rows.flatMap((r) => r.res || []).reduce((n, x) => n + (x.k === 'landed' ? x.n : 0), 0) && rows('talks')[0].landed > 2, '摘要里记着落过几处');
 
+    // ———— 差事件件办讫、单子收了，折子还等着 ————
+    const jobs = (...s) => ({ name: 'todoWrite', input: { todos: [{ content: '抬高甲丙的忠诚', status: s[0], accept: [{ in: 'characters', names: ['甲', '丙'], have: { loyalty: { min: 80 } } }] }, { content: '看一眼官制', status: s[1], accept: [] }] } });
+    model.play([[jobs('in_progress', 'pending'), edit('characters.0.loyalty', 81), edit('characters.2.loyalty', 82), jobs('completed', 'completed'), ...done('改了两位。')]]);
+    await d.say('两件都办了');
+    check(d.st.met.length === 2 && !d.st.charges.length && d.st.work.entries.length === 2, '单子收了，办讫的跟着草稿记着');
+    sc = await kill(d);
+    d = await open(sc);
+    check(!d.st.charges.length && !/办不足/.test(turn(d).textContent), '翻出来：单子收着，都取着就没有差的');
+    d.st.folio.sheet.take([1], false);
+    await until(() => /办不足/.test(turn(d).textContent), '说出哪件办不足');
+    check(/照这样落，1 件差事办不足「抬高甲丙的忠诚」丙忠诚/.test(turn(d).textContent), '翻出来的折子舍掉一处，照旧说得出哪件差事办不足：' + turn(d).textContent.slice(-160));
+    button(turn(d), '放弃').click();
+    check(!d.st.met.length, '折子放弃了，也不再记着');
+
     // ———— 话长了 ————
     sc = await shut(d);
     d = await open(sc);

@@ -40,7 +40,7 @@ export function createTurn(rec, { scene, moved, charge, named, draw }) {
   const el = h('article.ag-t' + (past ? '.past' : '') + (rec.mark ? '.' + rec.mark : ''), { 'aria-label': '国师：' + rec.label }, h('header', yin('师'), h('b', rec.label), h('time', hm(new Date(rec.at)))), trail, live, pend, res);
 
   // ---------- 步子 ----------
-  // 一行：{ k: 'st', kind, text, n 接连几回, bad, why 原话 }、{ k: 'job', name, done, how 照稿子核出来的数, word 只是国师说的，没有可核的 }、{ k: 'yan', text, n, bad, why }（照稿子核出来的话，不算步子）、{ k: 'say' | 'aside', text }、{ k: 'you', text, picks, seen 国师看到了 }
+  // 一行：{ k: 'st', kind, text, n 接连几回, bad, why 原话 }、{ k: 'job', name, done, word 只是国师说的，没有可核的, how 照稿子核出来的数；只是国师说的，写动过几回笔 }、{ k: 'yan', text, n, bad, why }（照稿子核出来的话，不算步子）、{ k: 'say' | 'aside', text }、{ k: 'you', text, picks, seen 国师看到了 }
   const faces = new Map();   // 一行 → 席上那一条
   const faceOf = (x) => {
     if (x.k === 'st') return h('li.st.' + x.kind + (x.bad ? '.bad' : ''), { title: x.why || null }, x.text + (x.n > 1 ? ' ×' + x.n : ''));
@@ -87,9 +87,14 @@ export function createTurn(rec, { scene, moved, charge, named, draw }) {
   // ---------- 差事 ----------
   // 开办一件，步子里起一行题头；办讫了盖上「讫」。没见它开办就办讫的，补一行；起了头一步没走就换了别件的，那行撤掉
   const heads = new Map();
+  // 只是国师说办了的：这一件底下动过几回笔，照实写上
+  function moves(r) {
+    const own = rec.steps.slice(rec.steps.indexOf(r) + 1), end = own.findIndex((x) => x.k === 'job'), l = end < 0 ? own : own.slice(0, end), n = l.reduce((a, x) => a + (x.k === 'st' && x.kind === 'write' && !x.bad ? x.n : 0), 0);
+    return n ? '动笔 ' + n : l.length ? '没动稿子' : '';
+  }
   function charged({ began = [], done: over = [], back = [], turned = [] }) {
     const at = (x) => { if (!heads.has(x.id)) heads.set(x.id, add({ k: 'job', name: nameOf(x), done: false })); return heads.get(x.id); };
-    for (const x of over) { const r = at(x); if (r.done) continue; r.done = true; if (!x.proven) r.word = true; else if (x.how) r.how = x.how; redo(r); }
+    for (const x of over) { const r = at(x); if (r.done) continue; r.done = true; if (!x.proven) r.word = true; r.how = x.proven ? x.how : moves(r); redo(r); }
     for (const x of turned) add({ k: 'yan', text: '「' + x.name + '」' + (x.now ? '改了验收：' + x.now : '不验了'), why: '原先：' + x.was });
     const last = rec.steps.filter((x) => x.k === 'job').pop();
     for (const x of back) {   // 国师说办讫了，稿子上没到

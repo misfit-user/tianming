@@ -119,20 +119,22 @@ export function createSheet(o) {
 }
 
 export const fixBrief = (rows) => '把这次改动带来的这些问题修掉：\n' + rows.slice(0, 12).map((x) => '- ' + x).join('\n');
-// 校验差量：照眼下的取舍落下去会带来哪些新问题，取舍变了重说一遍（paint）；剧本原有的折起来。v：commit.js 的 verdictOf；
+// 校验差量：照眼下的取舍落下去会带来哪些新问题，取舍变了重说一遍（paint）；剧本原有的折起来。v：commit.js 的 verdictOf，另带 due：照这样落，办不足的几件差事（model/charges.js recheck 的 back）；
 // sc：这几句话说的那份稿子；onfix(text)：把「修掉这些」写上笺；onweed：替人找出惹事的几处舍掉（拆不开的折子没有这一样）
 // → { el, paint(v, many), busy()（正在找）}；many：取着的不止一处，才找得出是哪一处
+export const dueLine = (x) => '「' + x.name + '」' + (x.gap || '验收没到');
 export function createVerdict(v, many, { sc, onfix, onweed }) {
   const said = (arr) => readIssues(sc, arr).map((x) => issueLine(x)), old = said(v.old);
   const list = (rows, n) => [h('ul', rows.slice(0, n).map((x) => h('li', x))), rows.length > n ? h('small', '还有 ' + (rows.length - n) + ' 样') : null];
   const fold = old.length ? h('details.ag-old', h('summary', '剧本原有 ' + old.length + ' 条提示'), list(old, 60)) : null;
   const el = h('div.ag-vals'), chips = h('div.ag-chips');
   function paint(v, many) {
-    const bad = said(v.blocking), warn = said(v.warn), all = bad.concat(warn);
+    const bad = said(v.blocking), warn = said(v.warn), all = bad.concat(warn), due = v.due || [];
     put(chips, h('button', { type: 'button', onclick: () => onfix(fixBrief(all)) }, '让国师修掉这些'),
       bad.length && many && onweed ? h('button', { type: 'button', title: '一处处试着收，收不下的替你勾去，余下的就能落', onclick: onweed }, '替我舍掉惹事的几处') : null);
     put(el, bad.length ? h('div.ag-val.bad', h('b', '这次改动带来 ' + bad.length + ' 样新问题，会拦住落笔'), list(bad, 8), chips) : null,
       warn.length ? h('div.ag-val.warn', h('b', (bad.length ? '另有 ' : '带来 ') + warn.length + ' 条新提示，不拦落笔'), list(warn, 6), bad.length ? null : chips) : null,
+      due.length ? h('div.ag-val.due', h('b', '照这样落，' + due.length + ' 件差事办不足'), due.slice(0, 4).map((x) => h('p', dueLine(x))), due.length > 4 ? h('small', '还有 ' + (due.length - 4) + ' 件') : null) : null,
       all.length ? null : h('div.ag-val.ok', old.length ? '没有带来新问题' : '校验通过'), fold);
   }
   paint(v, many);

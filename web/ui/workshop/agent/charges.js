@@ -49,7 +49,7 @@ const markOf = (x, fresh = false) => (x.state !== 'done' ? icon('quan') : x.prov
 const BYWORD = '国师说办了；这一件没有照稿子可核的';
 
 // o：{ list()、keep(单子)（记下，并照它重画）、running()（国师正照单办着；只读的几样、拟计划不算，单子仍归人写）、
-//      now()、start()（眼下的稿子、这一轮开工时的稿子，各上一杆秤：model/proof.js scale）、tell(给国师的话, 笺上显的话) → 递到了没有、goOn()（接着办）、can()（这会儿能不能办）、mid()（停在半道，断处还续得上）、send()（呈）、leave()（写完了，落回笺上）、hints() → [{ label, text }]、painted()（单子重画过了） }
+//      now()、start()（眼下的稿子、这一轮开工时的稿子，各上一杆秤：model/proof.js scale）、tell(给国师的话, 笺上显的话) → 递到了没有、goOn()（接着办）、can()（这会儿能不能办）、mid()（停在半道，断处还续得上）、send()（呈）、leave()（写完了，落回笺上）、met(几件)（件件办讫、单子收了的：折子落下时还要照它们核）、hints() → [{ label, text }]、painted()（单子重画过了） }
 export function createCharges(o) {
   let open = false, folded = false;   // folded：国师办着时你把它收起过，这一席里它就不自己翻开了
   let parting = null, timer = 0;      // 件件办讫、留着给人看一眼的那张
@@ -114,7 +114,7 @@ export function createCharges(o) {
         onblur: () => { mine(C.rewrite(o.list(), x.id, row.box.value)); if (row.box.isConnected) row.box.value = C.nameOf(x); },
         onkeydown: (e) => onRow(e, x.id) });
       row.el = h(cls, h('button.ag-jm', { type: 'button', 'aria-label': done ? '办讫了' : '没办', title: done ? ground(x) + '。点一下，再办一回' : '点一下：算办讫。拖着换先后（Alt+↑↓ 也行）',
-        onpointerdown: (e) => grab(e, x.id), onclick: () => { if (!dragged) mine(C.patch(o.list(), x.id, { state: done ? 'wait' : 'done', sure: !done, proven: !done })); } }, m),
+        onpointerdown: (e) => grab(e, x.id), onclick: () => { if (!dragged) mine(C.patch(o.list(), x.id, { state: done ? 'wait' : 'done', sure: !done, proven: !done, by: undefined })); } }, m),
       h('div', row.box || h('span', C.nameOf(x)), yanOf(x)), h('button.ws-x', { type: 'button', title: '不要这件了', onclick: () => mine(C.drop(o.list(), x.id)) }, '×'));
     }
     rows.set(x.id, row);
@@ -274,6 +274,7 @@ export function createCharges(o) {
     if (live.length && !C.openOf(live).length) {
       parting = live;
       timer = setTimeout(() => { parting = null; open = false; paint(); }, PART);
+      o.met(live);
       o.keep(list.filter((x) => x.held));
     } else { open = false; o.keep(list); }
   }

@@ -3,7 +3,8 @@
 //   数得清：新添几位、指名几条、条条都要、一条不留；整卷的一样改没改过；官职、区划、州县各照各的数法（州县是真的舆图引擎）；写着名的、写着编号的认得是同一位；
 //   写得不成样的不算进去，说得出错在哪；开工前就合着的说一声；读成的条目存得下来，离了开工时的稿子照样核得了；
 //   席上真跑一轮（国师核心是真的，只有模型是照本子念的）：说办讫了、稿子上没到的当场退回，差在哪告诉国师，也写在步子里；办成了又改坏的，收不了尾；
-//   照稿子核过的盖「讫」，没有可核的只打勾；停一回接着办，多几条还从头一回开工时算起。
+//   照稿子核过的盖「讫」，没有可核的只打勾；停一回接着办，多几条还从头一回开工时算起；
+//   折子上舍掉几处，哪件差事因此办不足当场说；落下以后照落下的稿子再核，差着的一点就接着补。
 'use strict';
 const fs = require('fs');
 const os = require('os');
@@ -176,6 +177,10 @@ const BIO = (n) => '字某，河东人，举进士，历官州县，所至有声
     let t = C.recheck(s.list, on(base), (x) => x.state === 'done');
     check(sees(t.list) === J(['补一位正1', '核年号勾', '看一眼勾', '数人物勾1']) && t.back.length === 1, '又改坏了的退回在办');
     check(C.recheck(s.list, on(base), () => false).list === s.list && C.report(C.sure(s.list), rows(['补一位', DONE]), on(base), on(base)).back.length === 0, '没叫核的不动；落过笔的不再核');
+    const own1 = C.sure(s.list, 7), gone = C.stand(own1, (by) => by === 7);
+    check(C.stand(own1, () => undefined) === own1 && C.stand(own1, () => false) === own1 && gone.every((x) => x.state === 'wait' && !x.sure) && sees(C.stand(gone, () => false)) === sees(own1), '落成的那一笔撤了，跟着退回；落回去，跟着算；不认得那一笔的不动');
+    check(J(C.sure(own1, 9)) === J(own1) && C.stand(C.report(own1, rows(['补一位', NOW]), on(base), on(base)).list, () => false)[0].state === 'now', '落过的不改记到后一笔名下；国师重又办起来的，也不跟着走');
+    check(C.stand(C.takeUp(gone), () => false).filter((x) => x.state === 'done').length === 0, '又开工办它了，就不再跟着那一笔走');
     // 先前那一条重抄一遍，还从先前算起；改了、去掉了，说得出原先是什么
     s = C.report(r.list, rows(['补一位', NOW, clone(A)]), on(one), on(one));
     check(!s.turned.length && J(s.list[0].proofs) === J(r.list[0].proofs), '下一回重抄同一条：不重新起算');
@@ -259,14 +264,119 @@ const BIO = (n) => '字某，河东人，举进士，历官州县，所至有声
     const lastly = all(own.st.log, (e) => e.has('ag-t')).pop();
     check(/办讫 2 件/.test(sum(lastly)) && /^件件办讫/.test(head(el)), '件件核过，才说「件件办讫」：' + sum(lastly) + '｜' + head(el));
 
+    // ———— 折子上舍掉一处 ————
+    button(lastly, '放弃').click();
+    const val = () => { const v = own.st.folio.verdict.el.find((e) => e.has('due')); return v ? v.textContent : ''; }, off = (i, on) => own.st.folio.sheet.take([i], on);
+    model.play([[T([N[0], NOW, two], [N[1], WAIT, OV], ['看一眼官制', WAIT, []])], [add('n1', '丁', 30), add('n2', '戊', 30), T([N[0], DONE], [N[1], NOW], ['看一眼官制', WAIT]), write(22), T([N[0], DONE], [N[1], DONE], ['看一眼官制', NOW]), { name: 'getField', input: { path: 'officeTree' } }], [T([N[0], DONE], [N[1], DONE], ['看一眼官制', DONE]), end(DONE)]]);
+    let el3 = await own.say('重新说一件：三样都办了');
+    check(trailOf(el3).includes('〔看一眼官制没动稿子') && trailOf(el3).includes('〔' + N[0] + '多了 2 位讫'), '没有可核的，写明其间动没动过稿子：' + J(trailOf(el3)));
+    check(!own.st.charges.length && own.st.met.length === 3 && val() === '', '都取着：没有办不足的');
+    off(1, false);
+    await until(() => val(), '说出哪件办不足');
+    check(val() === '照这样落，1 件差事办不足「' + N[0] + '」眼下多 1 位', '舍掉一位，折子当场说哪件差事办不足：' + val());
+    off(1, true);
+    await until(() => !val(), '取回来');
+    check(!!own.st.folio.verdict.el.find((e) => e.has('ok')), '取回来，就不说了');
+    off(1, false);
+    button(el3, '落笔').click();
+    await until(() => own.doc.scenario.characters.some((c) => c.name === '戊'), '落笔');
+    const card = el3.find((e) => e.has('ag-landed')), chip = button(card, '补足差着的 1 件');
+    check(card.textContent.includes('差事没办足：「' + N[0] + '」眼下多 1 位') && chip && !own.st.charges.length, '落下以后再说一遍，给一枚接着补的；单子不自己冒出来：' + card.textContent);
+    model.play([[add('n4', '辛', 30), T([N[0], DONE]), end(DONE)]]);
+    const mend = asked.length;
+    chip.click();
+    await until(() => asked.length > mend, '接着补');
+    check(/1\. 补两位清议的人/.test(asked[mend]) && /验收已记着的/.test(asked[mend]) && /眼下多 1 条（开工 0，眼下 1）/.test(asked[mend]), '接着补的，交代清楚眼下到哪了');
+    await own.settled();
+    el3 = all(own.st.log, (e) => e.has('ag-t')).pop();
+    check(trailOf(el3).includes('〔' + N[0] + '多了 2 位讫') && own.st.work.entries.length === 1, '补一位就够，还从头一回开工时算起：' + J(trailOf(el3)));
+    button(el3, '落笔').click();
+    await until(() => own.doc.scenario.characters.some((c) => c.name === '辛'), '再落笔');
+    check(!/没办足/.test(el3.find((e) => e.has('ag-landed')).textContent) && !own.st.met.length, '办足了，不提');
+
+    // ———— 单子没办完的，落了一半：办不足的退回待办，办足的坐实 ————
+    const three = [{ in: 'troops', more: 1 }], army = { name: 'applyPush', input: { path: 'military.initialTroops', value: { id: 't9', name: '新军', faction: '朝廷', soldiers: 900, commander: '甲' } } };
+    model.play([[T(['添一支新军', NOW, three], ['改名头', WAIT, [{ in: 'characters', names: ['甲'], have: { title: '侍郎' } }]], ['核一遍年号', WAIT, []]), army, T(['添一支新军', DONE], ['改名头', NOW], ['核一遍年号', WAIT]), { name: 'applyEdit', input: { path: 'characters.甲.title', value: '侍郎' } }, T(['添一支新军', DONE], ['改名头', DONE], ['核一遍年号', WAIT]), end('partial')]]);
+    el3 = await own.say('再说一件：添一支新军，给甲改名头');
+    const spot = own.st.work.entries.findIndex((d) => /新军/.test(J(d.after)));
+    off(spot, false);
+    await until(() => val(), '说出哪件办不足');
+    button(el3, '只落已有的').click();
+    await until(() => own.doc.scenario.characters.some((c) => c.name === '甲' && c.title === '侍郎'), '落一半');
+    check(J(own.st.charges.map((x) => [C.nameOf(x), x.state, !!x.sure])) === J([['添一支新军', 'wait', false], ['改名头', 'done', true], ['核一遍年号', 'wait', false]]), '没落下的那件退回待办，落下的坐实：' + J(own.st.charges));
+    check(!button(el3.find((e) => e.has('ag-landed')), '补足差着的'), '已在单子上写着的，不另给一枚');
+    // 那一笔撤了，靠它办讫的又算没办；落回去，又算办讫。你自己点的不跟着变
+    const marks = () => own.st.charges.map((x) => x.state).join();
+    own.doc.undo();
+    check(marks() === 'wait,wait,wait' && !own.st.charges[1].sure, '撤回那一笔，办讫的退回待办：' + marks());
+    own.doc.redo();
+    check(marks() === 'wait,done,wait' && own.st.charges[1].sure, '又落回去，照旧算办讫：' + marks());
+    strip(el).find((e) => e.has('ag-jh')).click();
+    const circle = (i) => all(strip(el), (e) => e.tagName === 'BUTTON' && e.has('ag-jm'))[i];
+    circle(1).click(); circle(1).click();
+    own.doc.undo();
+    check(marks() === 'wait,done,wait', '你自己点成办讫的，撤哪一笔都不变');
+    own.doc.redo();
+    strip(el).find((e) => e.has('ag-jh')).click();
+
+    // ———— 单子没办完，又说了别的：办讫的不在单子上了，草稿里还是它办的 ————
+    model.play([[T(['添一支新军', NOW, three], ['核一遍年号', WAIT, []]), army, T(['添一支新军', DONE], ['核一遍年号', WAIT]), end('partial')]]);
+    button(strip(el), '接着办').click();
+    await until(() => own.st.folio, '折子上来');
+    await own.settled();
+    model.play([[{ name: 'applyEdit', input: { path: 'characters.丙.title', value: '主事' } }, end(DONE)]]);
+    await own.say('先不管单子：把丙的头衔改成主事');
+    check(J(own.st.met.map(C.nameOf)) === J(['添一支新军']) && J(own.st.charges.map((x) => [C.nameOf(x), x.held])) === J([['核一遍年号', true]]), '没办完的搁着，办讫的另记着：' + J(own.st.met));
+    off(own.st.work.entries.findIndex((d) => /新军/.test(J(d.after))), false);
+    await until(() => val(), '说出哪件办不足');
+    check(/「添一支新军」还没多/.test(val()), '落笔前照旧核它：' + val());
+    model.play([[{ name: 'removeEntity', input: { path: 'military.initialTroops.新军' } }, end(DONE)]]);
+    await own.say('新军不要了，去掉');
+    check(!own.st.met.length && !val(), '后来照你的话又改掉的，是改了主意，不算差着');
+    button(all(own.st.log, (e) => e.has('ag-t')).pop(), '放弃').click();
+    // 拟计划从现在的稿子看起：没落笔的折子作废，里头办讫的几件不算数了
+    const halfway = () => [[T(['添一支新军', NOW, three], ['核一遍年号', WAIT, []]), army, T(['添一支新军', DONE], ['核一遍年号', WAIT]), end('partial')]];
+    model.play(halfway());
+    await own.say('1. 添一支新军\n2. 核一遍年号');
+    check(marks() === 'done,wait', '办了一件：' + marks());
+    own.st.mode = 'plan';
+    model.play([[{ name: 'proposePlan', input: { summary: '一步。', steps: ['改乙的头衔'] } }]]);
+    const drawn = await own.say('先拟个计划');
+    own.st.mode = 'review';
+    check(marks() === 'wait,wait', '草稿作废了，办讫的退回待办：' + marks());
+    button(drawn, '不要了').click();
+    // 单子没办完，又列了一张新的：办讫的那件照旧要核
+    model.play(halfway());
+    button(strip(el), '照单办').click();
+    await until(() => own.st.folio, '折子上来');
+    await own.settled();
+    model.play([[T(['改丙的头衔', NOW, []], ['改乙的头衔', WAIT, []]), { name: 'applyEdit', input: { path: 'characters.丙.title', value: '主事' } }, { name: 'applyEdit', input: { path: 'characters.乙.title', value: '主事' } }, T(['改丙的头衔', DONE], ['改乙的头衔', DONE]), end(DONE)]]);
+    await own.say('1. 改丙的头衔\n2. 改乙的头衔');
+    check(J(own.st.met.map(C.nameOf)) === J(['添一支新军', '改丙的头衔', '改乙的头衔']), '新单子办完了，先前那件也还记着：' + J(own.st.met.map(C.nameOf)));
+    own.st.mode = 'plan';
+    model.play([[{ name: 'proposePlan', input: { summary: '一步。', steps: ['改丁的头衔'] } }]]);
+    const redrawn = await own.say('再拟个计划');
+    own.st.mode = 'review';
+    check(!own.st.met.length, '草稿作废了，它办成的那几件也不再记着：' + J(own.st.met.map(C.nameOf)));
+    button(redrawn, '不要了').click();
+
+    // ———— 单子收了、折子还没落，又说了别的：落笔时照旧核先前那几件 ————
+    model.play([[T([N[1], NOW, OV], ['添一支再新军', WAIT, three]), write(24), { name: 'applyPush', input: { path: 'military.initialTroops', value: { id: 't10', name: '再新军', faction: '朝廷', soldiers: 900, commander: '甲' } } }, T([N[1], DONE], ['添一支再新军', DONE]), end(DONE)]]);
+    await own.say('这回说的是别的：重写概述，再添一支');
+    model.play([[{ name: 'applyEdit', input: { path: 'characters.丙.title', value: '郎中' } }, end(DONE)]]);
+    await own.say('顺手把丙的头衔改成郎中');
+    off(own.st.work.entries.findIndex((d) => /再新军/.test(J(d.after))), false);
+    await until(() => val(), '说出哪件办不足');
+    check(/「添一支再新军」还没多/.test(val()), '前一轮办的，后一轮的折子上还认：' + val());
+
     // ———— 正办着，换了一卷：前一卷的回报不落到这一卷的单子上 ————
-    const { createDoc } = await load('ui/workshop/model/doc.js'), other = createDoc(Object.assign(BOOK(), { id: 'sc-smoke-proof-3' }));
-    globalThis.fetch = async (...a) => { const reply = send(...a); own.dock.setDoc(other); return reply; };
+    const { createDoc } = await load('ui/workshop/model/doc.js'), other = createDoc(Object.assign(BOOK(), { id: 'sc-smoke-proof-3' })), late = await seatDock(load, model, Object.assign(BOOK(), { id: 'sc-smoke-proof-4' }));
+    globalThis.fetch = async (...a) => { const reply = send(...a); late.dock.setDoc(other); return reply; };
     model.play([[T([N[0], NOW, two], [N[1], WAIT, OV])]]);
-    own.dock.say('再办两件', { send: true });
-    await until(() => own.st.doc === other, '换卷');
+    late.dock.say('再办两件', { send: true });
+    await until(() => late.st.doc === other, '换卷');
     for (let i = 0; i < 20; i++) await tick();
-    check(!own.st.charges.length && !own.st.run, '换了一卷，单子是这一卷的：' + sees(own.st.charges));
+    check(!late.st.charges.length && !late.st.run, '换了一卷，单子是这一卷的：' + sees(late.st.charges));
 
     console.log('[smoke-workshop-newui-proof] PASS ' + passed + ' 项');
   } finally {

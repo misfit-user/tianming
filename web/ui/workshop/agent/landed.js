@@ -23,10 +23,10 @@ export const againTip = (n) => (n > 1 ? '一并撤掉的 ' + n + ' 笔，都再�
 // 放弃了、作废了：一行话，折子折在底下
 export const shelved = (text, folio) => h('div.ag-shelved', h('span', text), folio ? past('看那份折子', folio) : null);
 
-// n：落下几处；extras：一句一句的小字，tail：跟在后头的一截（可缺）；who 见 whoLine；folio：折子；onmap(折着的折子)：动过舆图的，图上圈出来看；next：[{ label, tip, run }] 接着做什么
+// n：落下几处；due：照落下的稿子核过，没办足的几件差事，一件一句；extras：一句一句的小字，tail：跟在后头的一截（可缺）；who 见 whoLine；folio：折子；onmap(折着的折子)：动过舆图的，图上圈出来看；next：[{ label, tip, run }] 接着做什么
 // onback()：撤回；onagain()：落回 → { el, set({ undone, again, lost, absent }), quiet() }。again：眼下一步落得回几笔（0：落不回）；lost：账上没有这一笔了，撤不了；
 // absent：落了笔、卷却没存，眼下不在稿上；quiet：接着说别的了，「接下来」收掉
-export function landedCard({ n, extras = [], tail = null, who = [], folio, onmap = null, next = [], onback, onagain }) {
+export function landedCard({ n, due = [], extras = [], tail = null, who = [], folio, onmap = null, next = [], onback, onagain }) {
   let gone = false, some = 0;
   const seal = yin('落', { cls: '.stamp' }), head = h('b'), act = h('button.ag-link.ag-back', { type: 'button', onclick: () => (gone ? onagain() : onback()) });
   tiao(act, () => ({ text: gone ? againTip(some) : '这一笔整个退回去；落得回来' }));
@@ -34,6 +34,7 @@ export function landedCard({ n, extras = [], tail = null, who = [], folio, onmap
   const fold = folio ? past('折子', folio) : null;
   const see = onmap ? h('button.ag-link', { type: 'button', title: '改到的几处在舆图上圈出来，落笔前后翻着比', onclick: () => onmap(fold) }, '图上看') : null;
   const el = h('section.ag-landed', h('header', seal, head, see, act), whoLine(who),
+    due.length ? h('p.ag-due', '差事没办足：' + due.slice(0, 2).join('；') + (due.length > 2 ? '；还有 ' + (due.length - 2) + ' 件' : '')) : null,
     extras.length || tail ? h('p.ag-extra', extras.map((x) => h('small', x)), tail) : null, fold, more);
   function set({ undone, again = 0, lost = false, absent = false }) {
     const off = undone || absent;

@@ -122,7 +122,7 @@ export function createStrokes(o) {
   }
   // 账上撤一笔：这一回里落的，与短笺上那枚「撤回」是同一个动作
   function withdraw(row, all) { for (const [entry, s] of lands) if (s.id === row.id) return back(entry); return revert(row, all); }
-  return { rows, land, adopt, withdraw, follow, facesOf, facesAt, againOf: (id) => againOf(live(id) || { id }), reset() { lands = new Map(); backs = new Map(); } };
+  return { rows, land, adopt, withdraw, follow, facesOf, facesAt, againOf: (id) => againOf(live(id) || { id }), undone: (entry) => (lands.get(entry) || {}).undone, reset() { lands = new Map(); backs = new Map(); } };
 }
 
 // ---------- 那一栏 ----------

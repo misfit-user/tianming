@@ -21,7 +21,7 @@ import { posOf, relocate } from '../model/align.js';
 import { snapshot } from '../model/settle.js';
 import { doubtsOf } from '../model/folio.js';
 import { layOut, labelOf, spotsOf, touchedBy, signOf } from './mapwork.js';
-import { createSheet, createVerdict, fixBrief } from './sheet.js';
+import { createSheet, createVerdict, fixBrief, dueLine } from './sheet.js';
 import { createSpread } from './spread.js';
 import { pendingMarks, landedMarks } from './onmap.js';
 import { createOnPage } from './onpage.js';
@@ -113,7 +113,7 @@ const ringIcon = () => svgEl('svg', { viewBox: '0 0 18 18', 'aria-hidden': 'true
   svgEl('circle', { class: 'fg', cx: '9', cy: '9', r: '6.5', 'stroke-dasharray': RING.toFixed(2), 'stroke-dashoffset': RING.toFixed(2) }));
 
 // 一段话起头时的样子：换卷、另起话头，都从这里起
-const afresh = () => ({ log: null, rows: [], ways: [], conversation: null, title: '', request: '', subject: '', asking: null, pendingPlan: null, going: null, autoCont: 0, notes: [], landed: null, recovery: null, owed: null,
+const afresh = () => ({ log: null, met: [], rows: [], ways: [], conversation: null, title: '', request: '', subject: '', asking: null, pendingPlan: null, going: null, autoCont: 0, notes: [], landed: null, recovery: null, owed: null,
   draft: null, base: null, baseIssues: null, lease: null, work: null, atlasLog: [], atlasAt: 0, folio: null, rejected: new Set(), refused: new Set(), fx: [], fxOff: new Set(), doubts: [], checked: false,
   carry: [], big: [], told: new Set(), pics: createPictures(), ctx: null, ctxParts: null, usage: null, speed: null });
 // 席上的状态挂在工坊 session 上：掩卷再开，对话、没落笔的折子都还在（换了一卷就换那一卷的，见 talks.js）
@@ -164,7 +164,7 @@ export async function createDock(shellApi) {
   // 差事单：要国师办的几件。记在席上，也随卷记在本机
   const jobs = createCharges({ list: () => st.charges, running: () => !!(st.run && st.run.led), goOn: () => goOn(), can: () => !st.run && !st.asking && !st.pendingPlan, mid: () => !!st.recovery,
     keep: (list) => keepCharges(list),
-    now: () => scale(st.draft ? snapshot(st.draft) : st.doc.scenario, atlas), start: () => (st.run.scale = st.run.scale || scale(st.run.start, atlas)),
+    now: () => scaleNow(), met: (list) => { st.met = st.met.concat(list); }, start: () => (st.run.scale = st.run.scale || scale(st.run.start, atlas)),
     tell: (text, shown) => { const got = agent.steer(text); if (got) { st.run.t.you(shown); toEnd(); } else setStatus('这一句没递进去（这一轮正收尾），等它停了再改单子', 'warn'); return got; },
     send: () => { if (!st.run) submit(); }, leave: () => input.focus(), hints: () => gapsNow(), painted: () => { paintGo(); paintHint(); } });
   const plusBtn = h('button.ag-ib.ag-plus', { type: 'button', 'aria-label': '更多', title: '更多：差事单，问、讲解、审阅、体检，附上资料', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: () => togglePop('plus', plusBtn) }, icon('plus'));
@@ -251,6 +251,12 @@ export async function createDock(shellApi) {
     goBtn.classList.toggle('stop', on);
     goBtn.setAttribute('aria-label', on ? '停' : '呈给国师');
     goBtn.title = on ? '让国师停下（没落笔的改动不会落下）' : (list ? '呈给国师：照差事单逐件办' : '呈给国师') + '（Enter；Shift+Enter 换行）';
+  }
+  const scaleNow = () => scale(st.draft ? snapshot(st.draft) : st.doc.scenario, atlas);   // 差事的验收照眼下这份稿子核
+  // 说起别的事了：没办完的搁到一边；办讫、没落笔的，单子上不再写着，草稿里还是它们办的，另记着，落笔时照旧要核
+  function aside() {
+    st.met = st.met.concat(st.charges.filter(C.unsure));
+    return C.setAside(st.charges);
   }
   function keepCharges(list) { if (list !== st.charges) { st.charges = list; saveCharges(fileKey(), list); } jobs.paint(); }
   function paintHint() { input.placeholder = st.run ? PH.run : jobs.ready() ? (st.mode === 'plan' ? PH.listPlan : PH.list) : PH[st.mode]; }
@@ -848,7 +854,10 @@ export async function createDock(shellApi) {
       if (st.folio && st.draft) supersede(st.folio, reuse ? '这份折子没落笔，国师接着在它上面改' : '这份折子没落笔，作废了：这一轮从现在的稿子起手', reuse);
       if (st.pendingPlan) dropPlan(planOnly ? '计划改过了，见下一份' : '计划没批，作罢');
       if (!continuing) { st.conversation = null; st.recovery = null; st.told = new Set(); st.pics.told = new Set(); st.ctx = null; st.ctxParts = null; paintMeter(); }
-      if (!reuse) startDraft();
+      if (!reuse) {   // 从现在的稿子起手：先前那份草稿里办讫的，不算数了
+        if (st.charges.some(C.unsure)) keepCharges(C.again(st.charges));
+        startDraft();
+      }
     }
     if (o.kind !== 'continue' && o.kind !== 'resume') st.autoCont = 0;
     if (o.kind === 'edit' || o.kind === 'plan') { st.request = o.request; st.subject = o.title || ''; }
@@ -858,9 +867,9 @@ export async function createDock(shellApi) {
     const fresh = o.fresh || [];
     const known = st.carry.filter((f) => !told.has(f.name) && !fresh.some((x) => x.name === f.name));
     // 差事单：照单办的、接着上一轮办的、答它请教的，算这一回的；说的是别的事，没办完的先搁着
-    const charges = led ? (o.charge || chain || asked ? C.takeUp(st.charges, o.charge === 'all') : C.setAside(st.charges)) : null;
+    const charges = led ? (o.charge || chain || asked ? C.takeUp(st.charges, o.charge === 'all') : aside()) : null;
     const seeds = led ? C.seedsOf(charges) : [];
-    const order = o.request + (seeds.length && o.kind !== 'resume' ? '\n' + C.orderNote(charges) : '');
+    const order = o.request + (seeds.length && o.kind !== 'resume' ? '\n' + C.orderNote(charges, scaleNow()) : '');
     const request = withAttachments(order + calledIn(order, draft, o.picks), fresh, known) + easel.news(o.images || [], ro ? new Set() : st.pics.told);
     if (!ro) for (const f of st.carry) st.told.add(f.name);
     const t = newTurn(o.kind, ro ? ro.label : planOnly ? '问策' : o.kind === 'execute' ? '按计划执行' : o.kind === 'continue' || o.kind === 'resume' ? '接着做' : '动手', draft, led);
@@ -937,6 +946,7 @@ export async function createDock(shellApi) {
     paintMeter();
     if (!error && led && goesOn(t, res)) return;
     if (led) jobs.end(); else jobs.paint();
+    if (led && st.met.length && st.draft) st.met = recheck(scaleNow(), []).met.filter(C.unsure);   // 后来照你的话又改过、不再合的，是改了主意，不算差着
     if (error) { renderError(t, error, o); reveal(t.el); return; }
     settle(t, res, o);
   }
@@ -1005,6 +1015,7 @@ export async function createDock(shellApi) {
     st.fxOff = new Set();
     st.doubts = [];
     st.checked = false;
+    st.met = [];
   }
   // 等批的计划作罢：那张计划的钮换成一句话
   function dropPlan(note) {
@@ -1018,7 +1029,7 @@ export async function createDock(shellApi) {
     st.atlasLog = []; st.atlasAt = 0;
     st.rejected = new Set(); st.refused = new Set();
     st.fx = []; st.fxOff = new Set();
-    st.doubts = []; st.checked = false;
+    st.doubts = []; st.checked = false; st.met = [];
     paintPend();
     jobs.paint();
     talks.soon();
@@ -1076,9 +1087,21 @@ export async function createDock(shellApi) {
     if (plan.reason === 'conflict') return;
     const n = f.v.blocking.length;
     f.judged = choiceOf(f);
-    f.v = foretell(plan, st.doc.isLeaseCurrent(st.lease, true) ? baseIssues() : agent.issuesOf(st.doc.scenario));   // 你手改过的，那几处的提示不算在国师头上
+    f.v = Object.assign(foretell(plan, st.doc.isLeaseCurrent(st.lease, true) ? baseIssues() : agent.issuesOf(st.doc.scenario)),   // 你手改过的，那几处的提示不算在国师头上
+      { due: plan.next ? recheck(scale(plan.next, atlas)).back : [] });
     f.verdict.paint(f.v, spotsOf(f.work, f.off) > 1);
     if (f.v.blocking.length !== n && !st.run) setStatus(standing(f.v));
+  }
+  // 这份草稿里办讫了的差事，照一份稿子的秤（proof.js scale）再核一遍：取舍过、手改过的，未必还办得足。→ { list 单子, met 单子收了的, back 差着的几件 }
+  function recheck(on, list = st.charges) {
+    const a = C.recheck(list, on, C.unsure), b = C.recheck(st.met, on, C.unsure);
+    return { list: a.list, met: b.list, back: b.back.concat(a.back) };
+  }
+  // 落下以后没办足、单子已收了的几件：捡回单子上接着办
+  function makeUp(short) {
+    if (st.run) return;
+    keepCharges(C.halt(short.filter((x) => !st.charges.some((y) => y.id === x.id))).concat(st.charges));
+    goOn();
   }
   // 替人找出惹事的几处舍掉。找的当口改了取舍、另说了话、落了笔，就不找了
   async function weed(f) {
@@ -1261,15 +1284,16 @@ export async function createDock(shellApi) {
     const who = touchedBy(work, take).map((x) => Object.assign(x, { segs: seat(x), run: ledger.goer(x.to, x.name) }));
     const warn = f.v ? readIssues(st.draft, f.v.warn).map((x) => issueLine(x)) : [];
     const next3 = nextAsks(doc.scenario, who, { historical: worldKindOf(doc.scenario) !== 'fictional', checked: f.checked });
-    const steps = (warn.length ? [{ label: '修掉带来的 ' + warn.length + ' 条提示', tip: warn.slice(0, 6).join('\n'), run: () => fill(fixBrief(warn)) }] : []).concat(next3.map((a) => ({ label: a.label, tip: a.found || a.text, run: () => pickSugg(a) }))).slice(0, 3);
-    const item = { k: 'landed', id: null, n, maps: mapped, who: who.map(({ op, name, noun, to }) => ({ op, name, noun, to })),
+    const { list: left, met, back: due } = recheck(scale(doc.scenario, atlas)), short = C.openOf(met);
+    const steps = (short.length ? [{ label: '补足差着的 ' + short.length + ' 件', tip: due.map(dueLine).join('\n'), run: () => makeUp(short) }] : []).concat(warn.length ? [{ label: '修掉带来的 ' + warn.length + ' 条提示', tip: warn.slice(0, 6).join('\n'), run: () => fill(fixBrief(warn)) }] : []).concat(next3.map((a) => ({ label: a.label, tip: a.found || a.text, run: () => pickSugg(a) }))).slice(0, 3);
+    const item = { k: 'landed', id: null, n, maps: mapped, due: due.map(dueLine), who: who.map(({ op, name, noun, to }) => ({ op, name, noun, to })),
       extras: [skipped ? '没要的 ' + skipped + ' 处留在外面' : '', fix.fixed || fix.dropped ? '顺手修好 ' + fix.fixed + ' 条格式不对的条目' + (fix.dropped ? '，丢了 ' + fix.dropped + ' 条读不懂的' : '') : ''].filter(Boolean),
       fx: !fxr ? '' : fxr.ok ? '另记下 ' + fxr.committed + ' 条，撤回稿子时它们留着' : fx.length + ' 条记忆或技能没存上：' + fxr.error };
     const row = Object.assign({ fileKey: fileKey(), fileLabel: String(doc.scenario.name || ''), request: st.request || '', title: label }, ledgerEntry(before, doc.scenario, work, accepted));
     st.landed = strokes.land(entry.id, row, (onback, onagain) => fold(f, item, (box) => landedOf(f.item, onback, onagain, { who, folio: box, onmap: mapped ? () => f.see(null) : null, next: steps, tail: fxr && !fxr.ok ? fxFail(fx, f.item) : null })),
       (id) => { f.item.id = id; talks.soon('rows'); });
     t.mark('applied');
-    keepCharges(C.sure(st.charges));
+    keepCharges(C.sure(C.halt(left), entry.id));   // 没办足的退回待办
     clearDraft();
     api.notice('国师的改动已落笔 ' + n + ' 处', 'ok');
     setStatus(LANDED);
@@ -1288,7 +1312,7 @@ export async function createDock(shellApi) {
     api.keep?.();   // 落了的随手暂存一份：话里写着落了，稿子上就得有
   }
   // 落了的短笺：x 是记着的那一份（见 commit 的 item），o：当场的几样（动了谁、折子、图上看、接下来……）
-  const landedOf = (x, onback, onagain, o) => landedCard(Object.assign({ n: x.n, extras: x.extras, onback: () => { if (!busy()) onback(); }, onagain: () => { if (!busy()) onagain(); } }, o, { tail: o.tail || (x.fx ? h('small', x.fx) : null) }));
+  const landedOf = (x, onback, onagain, o) => landedCard(Object.assign({ n: x.n, due: x.due, extras: x.extras, onback: () => { if (!busy()) onback(); }, onagain: () => { if (!busy()) onagain(); } }, o, { tail: o.tail || (x.fx ? h('small', x.fx) : null) }));
   // 旧话里落过的一笔：动了谁照眼下的稿子认；撤没撤、撤不撤得回，照账
   function landedPast(x) {
     const make = (onback, onagain) => landedOf(x, onback, onagain, { who: x.who.map((w) => Object.assign({ run: ledger.goer(w.to, w.name) }, w)), folio: x.id ? (box) => ledger.unfold(box, x.id) : null,
@@ -1326,7 +1350,7 @@ export async function createDock(shellApi) {
   function fileKey() {
     return 'ws:' + (api.session.book || (st.doc && st.doc.id) || 'draft');
   }
-  const strokes = createStrokes({ doc: () => st.doc, fileKey, label: () => String((st.doc && st.doc.scenario.name) || ''), status: setStatus, confirm: (x) => api.confirm(x), notice: (...a) => api.notice(...a), told: (text) => st.notes.push(text), onchange: () => { ledger.refresh(); api.map?.recheck(); },
+  const strokes = createStrokes({ doc: () => st.doc, fileKey, label: () => String((st.doc && st.doc.scenario.name) || ''), status: setStatus, confirm: (x) => api.confirm(x), notice: (...a) => api.notice(...a), told: (text) => st.notes.push(text), onchange: () => { ledger.refresh(); api.map?.recheck(); keepCharges(C.stand(st.charges, strokes.undone)); },
     said: (conflicts) => clip(clashes(conflicts, (x) => pathLabel(st.doc.scenario, relocate(st.doc.scenario, x.at))), 90) });
 
   const busy = () => { if (st.run) setStatus('国师还在忙：等这一轮停了再撤、再落', 'warn'); return !!st.run; };
@@ -1518,7 +1542,7 @@ export async function createDock(shellApi) {
       text = shown = [own[0].text, text].filter(Boolean).join('\n');
       if (!plan) keepCharges([]);
     } else {
-      if (goals.length > 1 && !plan) { st.charges = C.add(listed ? st.charges : C.setAside(st.charges), goals); charge = true; }
+      if (goals.length > 1 && !plan) { st.charges = C.add(listed ? st.charges : aside(), goals); charge = true; }
       if (listed) {
         text = C.orderText(C.takeUp(st.charges, true)) + (text ? '\n另外嘱咐：' + text : '');
         shown = '照差事单办：\n' + C.openOf(st.charges).map((x) => '· ' + C.nameOf(x)).join('\n') + (shown ? '\n' + shown : '');

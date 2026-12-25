@@ -3,7 +3,7 @@
 // 这里把它报的和原来那张对上：改了说法也认得是同一件；你写下、它没报的不丢，留在单子上等你发话。
 // 一件：{ id, text（交代的全文）, name（单子上的短名，缺省从全文里取）, state: 'wait' | 'now' | 'done', mine（你写下的）,
 //        as（国师单子上的写法）, doing（它正在怎么做）, held（上回没办完、这一回没提的，搁着）,
-//        sure（办讫了，稿子也落了笔：折子扔了、搁下了都不必重办）,
+//        sure（办讫了，稿子也落了笔：折子扔了、搁下了都不必重办）, by（是哪一笔落成的：那一笔撤了，又算没办）,
 //        proofs（验收条目，见 proof.js：办成了稿子上该是什么样）, proven（办讫是照稿子核过的，不只是国师说的）,
 //        fresh（办着时添的，国师还没列上）, gone（办着时划去了，国师还没从它单子上去掉）, off（国师的单子上没有这一件） }
 import { read, tell, say, gap, brief, alike as sameProofs } from './proof.js';
@@ -111,7 +111,7 @@ export const nowOf = (list) => list.find((x) => x.state === 'now' && !x.gone) ||
 // ---------- 开办、搁下、停下 ----------
 // 照单办：没办的都算这一回的；held 真则连先前搁下的一并捡起。头一件先标上在办
 export function takeUp(list, held = false) {
-  const out = list.filter((x) => !x.gone).map((x) => ({ ...x, held: held ? false : !!x.held, off: false, fresh: false }));
+  const out = list.filter((x) => !x.gone).map((x) => ({ ...x, held: held ? false : !!x.held, off: false, fresh: false, ...(isOpen(x) ? { by: undefined } : null) }));
   const live = liveOf(out);
   if (live.some((x) => x.state === 'now')) return out;
   const first = live.find(isOpen);
@@ -121,10 +121,17 @@ export function takeUp(list, held = false) {
 export const setAside = (list) => openOf(list).map((x) => ({ ...x, state: 'wait', doing: '', held: true, off: false, fresh: false }));
 // 从头再办：办讫的也重来（做好的草稿扔掉了）；落过笔的不必
 export const again = (list) => list.filter((x) => !x.gone).map((x) => (x.sure && x.state === 'done' ? { ...x, doing: '', fresh: false } : { ...x, state: 'wait', doing: '', fresh: false, proven: false }));
-// 落了笔：办讫的几件坐实了
-export const sure = (list) => list.map((x) => (x.state === 'done' ? { ...x, sure: true } : x));
+// 落了笔：办讫的几件坐实了。by：是哪一笔
+export const sure = (list, by) => list.map((x) => (unsure(x) ? { ...x, sure: true, by } : x));
+// 落过的几笔撤了、又落回去了：靠它们办讫的几件退回待办、又算办讫。undone(by) → 那一笔眼下撤着没有
+export function stand(list, undone) {
+  const out = list.map((x) => { const off = x.by && undone(x.by); return !x.by || off !== (x.state === 'done') ? x : { ...x, state: off ? 'wait' : 'done', sure: !off }; });
+  return out.some((x, i) => x !== list[i]) ? out : list;
+}
+// 办讫了、折子还没落的：落下去以后还得照落下的稿子再核
+export const unsure = (x) => x.state === 'done' && !x.sure;
 // 折子还没落、话头先搁下的：里头办讫了哪几件记着；再翻出来，那几件照旧算办讫
-export const doneOf = (list) => list.filter((x) => x.state === 'done' && !x.sure).map((x) => x.text);
+export const doneOf = (list) => list.filter(unsure).map((x) => x.text);
 export const redo = (list, texts) => list.map((x) => (texts.includes(x.text) ? { ...x, state: 'done', proven: provable(x) } : x));
 // 停了：在办的退回待办，划去的真去掉
 export const halt = (list) => list.filter((x) => !x.gone).map((x) => ({ ...x, state: x.state === 'now' ? 'wait' : x.state, doing: '', fresh: false }));
@@ -165,7 +172,7 @@ export function follow(list, todos) {
   const told = rows.map((r, i) => {
     const old = at.get(i), state = STATE[r.status] || 'wait', content = flat(r.content);
     const x = old
-      ? { ...old, state, ...(state !== 'done' ? { sure: false, proven: false } : null), ...(old.proofs && !old.mine && Math.max(...wordings(old).map((w) => alike(w, key(content)))) < SAME ? { proofs: undefined } : null), as: content, doing: flat(r.activeForm), held: false, fresh: false, off: false, ...(old.mine || key(nameOf(old)) === key(content) ? null : { text: content, name: undefined }) }
+      ? { ...old, state, ...(state !== 'done' ? { sure: false, proven: false, by: undefined } : null), ...(old.proofs && !old.mine && Math.max(...wordings(old).map((w) => alike(w, key(content)))) < SAME ? { proofs: undefined } : null), as: content, doing: flat(r.activeForm), held: false, fresh: false, off: false, ...(old.mine || key(nameOf(old)) === key(content) ? null : { text: content, name: undefined }) }
       : { id: fresh(), text: content, state, mine: false, as: content, doing: flat(r.activeForm) };
     if (state !== (old && old.state)) { if (state === 'done') done.push(x); else if (state === 'now') began.push(x); }
     return x;
@@ -237,16 +244,18 @@ export function orderText(list) {
   return [done.length ? '接着办差事单上余下的 ' + open.length + ' 件：' : '照差事单逐件办：', ...open.map((x, i) => (i + 1) + '. ' + (flat(x.text).startsWith(nameOf(x).replace(/…$/, '')) ? '' : '【' + nameOf(x) + '】') + x.text),
     ...(done.length ? ['已经办讫、不必重做的：' + done.map(nameOf).join('、') + '。'] : [])].join('\n');
 }
-export function orderNote(list) {
-  const open = openOf(liveOf(list)), noted = open.filter((x) => x.proofs);
+// on：眼下那份稿子的秤（proof.js scale）：记着验收的，把眼下到哪了也交代上
+export function orderNote(list, on = null) {
+  const open = openOf(liveOf(list)), noted = open.filter((x) => x.proofs), stand = (p) => { const w = on && on.weigh(p); return !w || w.ok || w.blind ? brief(p) : tell(p, w, on); };
   return '（差事单已列在任务表上，一件一条，条目就写：' + open.map((x) => '「' + nameOf(x) + '」').join('') +
     '。动手办哪一件，先用 todoWrite 把它标 in_progress，办完立即标 completed，再办下一件；条目照原样写，别改写、合并、拆开。' +
-    (noted.length ? '验收已记着的：' + noted.map((x) => '「' + nameOf(x) + '」' + x.proofs.map(brief).join('；')).join('。') + '。' : '') +
+    (noted.length ? '验收已记着的：' + noted.map((x) => '「' + nameOf(x) + '」' + x.proofs.map(stand).join('；')).join('。') + '。' : '') +
     (noted.length < open.length ? '头一回报时，给' + (noted.length ? '其余' : '') + '每一件写上 accept（办成了稿子上该是什么样）。' : '') + '全部办完再 finish。）';
 }
 
 // ---------- 存、取 ----------
 // 只存没办完的单子（办讫的几件一并留着，看得出办到哪了）；都办完了就没什么可存
-export const pack = (list) => { const l = halt(list); return l.some(isOpen) ? l.map((x) => ({ t: x.text, ...(x.name ? { n: x.name } : null), ...(x.state === 'done' ? { d: x.sure ? 2 : 1 } : null), ...(x.mine ? { m: 1 } : null), ...(x.proofs ? { a: x.proofs } : null), ...(x.proven ? { p: 1 } : null) })) : null; };
+export const pack = (list) => { const l = halt(list); return l.some(isOpen) ? packAll(l) : null; };
+export const packAll = (list) => list.map((x) => ({ t: x.text, ...(x.name ? { n: x.name } : null), ...(x.state === 'done' ? { d: x.sure ? 2 : 1 } : null), ...(x.mine ? { m: 1 } : null), ...(x.proofs ? { a: x.proofs } : null), ...(x.proven ? { p: 1 } : null) }));
 export const unpack = (raw) => (Array.isArray(raw) ? raw : []).filter((r) => r && flat(r.t)).slice(0, LIMIT)
   .map((r) => ({ id: fresh(), text: String(r.t), ...(r.n ? { name: String(r.n) } : null), state: r.d ? 'done' : 'wait', ...(r.d === 2 ? { sure: true } : null), mine: !!r.m, ...(Array.isArray(r.a) && r.a.length ? { proofs: r.a } : null), ...(r.p ? { proven: true } : null) }));

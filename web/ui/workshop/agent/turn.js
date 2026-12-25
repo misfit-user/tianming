@@ -3,6 +3,7 @@
 // 摆着的一行行、一样样都记成数据（rec），席上是照它画的：日后把这段话翻出来，照样画一遍，就还是原来那样。
 import { h, replaceChildren as put } from '../../core/dom.js';
 import { yin } from './seals.js';
+import { icon } from './icons.js';
 import { nameOf } from '../model/charges.js';
 import { stepLabel, stepKind, tallyOf, SILENT, isAside, prose } from './steps.js';
 import { createReader, writingOf } from './writing.js';
@@ -20,7 +21,7 @@ export const freshTurn = (kind, label) => ({ t: 'g', kind, label, at: Date.now()
 
 // rec：上面那份数据。停了的（翻出来的旧话）照它画全，不再走动。
 // scene()：照哪一份稿子称呼（草稿，或工作本）；moved()：长高了，席上跟着滚；named：话里的专名画线（named.js）；
-// charge(国师报的整张任务表) → { began, done }：对进差事单（charges.js），这一报里新开办、新办讫的几件；draw(一样结果, 这一轮, …) → { el, … }（replies.js）
+// charge(国师报的整张任务表) → { began, done, back, turned }：对进差事单（model/charges.js report），这一报里新开办、新办讫的，说办讫了、稿子上还没到的，改了验收的；draw(一样结果, 这一轮, …) → { el, … }（replies.js）
 export function createTurn(rec, { scene, moved, charge, named, draw }) {
   const past = rec.spent !== null;
   const readers = new Map();              // 一回调几样工具，各收各的参数
@@ -39,11 +40,12 @@ export function createTurn(rec, { scene, moved, charge, named, draw }) {
   const el = h('article.ag-t' + (past ? '.past' : '') + (rec.mark ? '.' + rec.mark : ''), { 'aria-label': '国师：' + rec.label }, h('header', yin('师'), h('b', rec.label), h('time', hm(new Date(rec.at)))), trail, live, pend, res);
 
   // ---------- 步子 ----------
-  // 一行：{ k: 'st', kind, text, n 接连几回, bad, why 原话 }、{ k: 'job', name, done }、{ k: 'say' | 'aside', text }、{ k: 'you', text, picks, seen 国师看到了 }
+  // 一行：{ k: 'st', kind, text, n 接连几回, bad, why 原话 }、{ k: 'job', name, done, how 照稿子核出来的数, word 只是国师说的，没有可核的 }、{ k: 'yan', text, n, bad, why }（照稿子核出来的话，不算步子）、{ k: 'say' | 'aside', text }、{ k: 'you', text, picks, seen 国师看到了 }
   const faces = new Map();   // 一行 → 席上那一条
   const faceOf = (x) => {
     if (x.k === 'st') return h('li.st.' + x.kind + (x.bad ? '.bad' : ''), { title: x.why || null }, x.text + (x.n > 1 ? ' ×' + x.n : ''));
-    if (x.k === 'job') return h('li.job' + (x.done ? '.done' : ''), x.name, x.done ? yin('讫', { cls: '.stamp' }) : null);
+    if (x.k === 'job') return h('li.job' + (x.done ? '.done' : ''), h('span', x.name), x.how ? h('small', x.how) : null, x.done ? (x.word ? icon('check') : yin('讫', { cls: '.stamp' })) : null);
+    if (x.k === 'yan') return h('li.yan' + (x.bad ? '.short' : ''), { title: x.why || null }, x.text + (x.n > 1 ? ' ×' + x.n : ''));
     if (x.k === 'you') return h('li.you' + (x.seen ? '.seen' : ''), h('span', named.dress(x.text, x.picks)));
     return x.k === 'aside' ? h('li.aside', x.text) : named.walk(h('li.say', prose(x.text)));
   };
@@ -60,8 +62,8 @@ export function createTurn(rec, { scene, moved, charge, named, draw }) {
   // 折起来的那一行：做了几步、用了多久，各样几步。只在想、还没动的时候不摆（正想着的字在下面那一格里）
   function paintGist() {
     trail.hidden = !rec.steps.length && (think.hidden || !done);
-    const all = kinds(), over = rec.steps.filter((x) => x.k === 'job' && x.done).length;
-    gist.textContent = [all.length ? (done ? '做了 ' : '第 ') + all.length + ' 步' : rec.steps.length ? '国师的话' : '思索', done && over ? '办讫 ' + over + ' 件' : '', done ? spell(rec.spent) : ''].filter(Boolean).join(' · ');
+    const all = kinds(), over = rec.steps.filter((x) => x.k === 'job' && x.done), word = over.some((x) => x.word);
+    gist.textContent = [all.length ? (done ? '做了 ' : '第 ') + all.length + ' 步' : rec.steps.length ? '国师的话' : '思索', done && over.length ? (word ? '办了 ' : '办讫 ') + over.length + ' 件' : '', done ? spell(rec.spent) : ''].filter(Boolean).join(' · ');
     tally.textContent = tally.title = tallyOf(all);
     paintMore();
   }
@@ -85,13 +87,19 @@ export function createTurn(rec, { scene, moved, charge, named, draw }) {
   // ---------- 差事 ----------
   // 开办一件，步子里起一行题头；办讫了盖上「讫」。没见它开办就办讫的，补一行；起了头一步没走就换了别件的，那行撤掉
   const heads = new Map();
-  function charged({ began = [], done: over = [] }) {
+  function charged({ began = [], done: over = [], back = [], turned = [] }) {
     const at = (x) => { if (!heads.has(x.id)) heads.set(x.id, add({ k: 'job', name: nameOf(x), done: false })); return heads.get(x.id); };
-    for (const x of over) { const r = at(x); if (r.done) continue; r.done = true; redo(r); }
+    for (const x of over) { const r = at(x); if (r.done) continue; r.done = true; if (!x.proven) r.word = true; else if (x.how) r.how = x.how; redo(r); }
+    for (const x of turned) add({ k: 'yan', text: '「' + x.name + '」' + (x.now ? '改了验收：' + x.now : '不验了'), why: '原先：' + x.was });
+    const last = rec.steps.filter((x) => x.k === 'job').pop();
+    for (const x of back) {   // 国师说办讫了，稿子上没到
+      const text = (last && heads.get(x.id) === last ? '照稿子核过，还没办成：' : '照稿子核过，「' + x.name + '」还没办成：') + (x.gap || '验收没到'), r = rec.steps[rec.steps.length - 1];
+      if (r && r.k === 'yan' && r.text === text) { r.n = (r.n || 1) + 1; redo(r); } else add({ k: 'yan', text, bad: true, why: x.lack });
+    }
     const idle = rec.steps[rec.steps.length - 1];
     if (began.length) for (const [id, r] of heads) if (r === idle && !r.done && !began.some((x) => x.id === id)) { rec.steps.pop(); faces.get(r).remove(); heads.delete(id); }
     for (const x of began) at(x);
-    if (!began.length && !over.length) return;
+    if (!began.length && !over.length && !back.length && !turned.length) return;
     paintGist();
     moved();
   }

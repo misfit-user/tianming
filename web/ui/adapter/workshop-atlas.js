@@ -65,6 +65,7 @@ export function ensure() {
   return ready;
 }
 export const loaded = () => !!(M() && V());
+export const hasData = () => !!M();   // 数据层装上了：归属、省道查得着
 
 const M = () => TM().ScrollAtlasModel;
 const V = () => TM().ScrollAtlasView;

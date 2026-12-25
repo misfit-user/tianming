@@ -15,6 +15,7 @@
 import { h, replaceChildren as put } from '../../core/dom.js';
 import { tiao } from '../../kit/index.js';
 import * as agent from '../../adapter/workshop-agent.js';
+import * as atlas from '../../adapter/workshop-atlas.js';
 import { mapLibrary } from '../../adapter/workshop-maps.js';
 import { posOf, relocate } from '../model/align.js';
 import { snapshot } from '../model/settle.js';
@@ -29,6 +30,7 @@ import { createStrokes, createLedger } from './ledger.js';
 import { verdictOf, foretell, planCommit, seekTrouble, ledgerEntry, mergeEffects, effectRows, landEffects } from './commit.js';
 import { CHAPTERS, placeOf, pathLabel } from '../model/catalog.js';
 import * as C from '../model/charges.js';
+import { scale } from '../model/proof.js';
 import { readIssues, issueLine } from '../model/checkup.js';
 import { chapterAsks, nextAsks } from '../model/asks.js';
 import { register, locate } from '../model/register.js';
@@ -36,7 +38,7 @@ import { nameBook, calledNote } from '../model/names.js';
 import { DOES, READ_ONLY, runFlags, answerOf, explanationOf } from './kinds.js';
 import { PERMS, permOf, nextPerm, worldKindOf, admit, withAttachments, composeOpts, ctxMeter } from './compose.js';
 import { format } from '../model/path.js';
-import { missedOf } from './steps.js';
+import { missedOf, stepKind } from './steps.js';
 import { createTurn, freshTurn, spell } from './turn.js';
 import { createReplies } from './replies.js';
 import { createCharges, loadCharges, saveCharges } from './charges.js';
@@ -162,6 +164,7 @@ export async function createDock(shellApi) {
   // 差事单：要国师办的几件。记在席上，也随卷记在本机
   const jobs = createCharges({ list: () => st.charges, running: () => !!(st.run && st.run.led), goOn: () => goOn(), can: () => !st.run && !st.asking && !st.pendingPlan, mid: () => !!st.recovery,
     keep: (list) => keepCharges(list),
+    now: () => scale(st.draft ? snapshot(st.draft) : st.doc.scenario, atlas), start: () => (st.run.scale = st.run.scale || scale(st.run.start, atlas)),
     tell: (text, shown) => { const got = agent.steer(text); if (got) { st.run.t.you(shown); toEnd(); } else setStatus('这一句没递进去（这一轮正收尾），等它停了再改单子', 'warn'); return got; },
     send: () => { if (!st.run) submit(); }, leave: () => input.focus(), hints: () => gapsNow(), painted: () => { paintGo(); paintHint(); } });
   const plusBtn = h('button.ag-ib.ag-plus', { type: 'button', 'aria-label': '更多', title: '更多：差事单，问、讲解、审阅、体检，附上资料', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: () => togglePop('plus', plusBtn) }, icon('plus'));
@@ -861,12 +864,12 @@ export async function createDock(shellApi) {
     const request = withAttachments(order + calledIn(order, draft, o.picks), fresh, known) + easel.news(o.images || [], ro ? new Set() : st.pics.told);
     if (!ro) for (const f of st.carry) st.told.add(f.name);
     const t = newTurn(o.kind, ro ? ro.label : planOnly ? '问策' : o.kind === 'execute' ? '按计划执行' : o.kind === 'continue' || o.kind === 'resume' ? '接着做' : '动手', draft, led);
-    const run = { t, doc, led, draft, asked: askedOf(o) };
+    const run = { t, doc, led, draft, start: led ? snapshot(draft) : null, asked: askedOf(o) };
     t.ask = o;
     st.run = run;
     st.going = null;
     setRunning(true);
-    if (led) jobs.begin(charges);
+    if (led) jobs.begin(charges, o.kind === 'resume');
     if (seeds.length) t.charged({ began: [C.nowOf(C.liveOf(charges))] });
     const doing = ro ? ro.busy : planOnly ? '国师在拟计划，不动稿子' : '国师在动手';
     setStatus(doing, 'busy');
@@ -882,6 +885,7 @@ export async function createDock(shellApi) {
       onStep: (step) => {
         if (!live()) { agent.abort(); return; }
         t.step(step);
+        if (led && step.result && step.result.ok !== false && stepKind(step.name) === 'write') jobs.look();   // 动了稿子：验收到哪了，跟着数
         talks.soon('tail');
         if (!ro && step.name === 'flagUncertain' && step.input) st.doubts = st.doubts.filter((u) => u.path !== step.input.path).concat({ path: step.input.path, reason: step.input.reason });
         if (!ro && step.tokensUsed) { st.ctx = { used: step.tokensUsed, budget: step.budget || 0 }; paintMeter(); }
@@ -899,6 +903,7 @@ export async function createDock(shellApi) {
     if (agent.webReady()) opts.webAsk = (req) => (live() ? askWeb(t, req) : Promise.resolve(false));
     opts.pictures = easel.port(t, { draft, auto: st.mode === 'auto' });
     opts.maps = maps;
+    if (led) opts.goals = { report: (todos) => (live() ? jobs.report(todos) : { todos, back: [], notes: [] }), recheck: () => (live() ? jobs.recheck() : []) };   // 说办讫了的，照草稿核过才算
     if (o.kind === 'resume' && st.recovery && agent.canResume(st.recovery.state, draft)) opts.resumeState = st.recovery.state;
     // 一步做完，对话与草稿正对得齐：抄下这时候的样子。断在半路的（关了席、关了程序），从这里接着
     const from = opts.resumeState ? st.atlasAt : st.atlasLog.length;

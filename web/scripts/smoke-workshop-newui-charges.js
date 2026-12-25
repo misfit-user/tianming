@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 新界面剧本工坊 · 差事单：要国师办的几件先列清，它照单逐件办，办讫一件销一件（席是真的，国师核心是真的，只有模型是照本子念的假模型）。
-//   话里分了条的，一条一件：种进国师的任务表，没办完想收尾会被它自己拦下；每件在步子里起题头，办讫了盖「讫」；
+//   话里分了条的，一条一件：种进国师的任务表，没办完想收尾会被它自己拦下；每件在步子里起题头，办讫了销掉（照稿子核过的才盖「讫」，见 -proof.js）；
 //   停在半道：没办完的随卷记着，换一席再开还在，「接着办」只交代余下的几件；
 //   另说一件事：先前没办完的搁着，不塞给国师，也不拦着它收尾；
 //   批了计划：留着的步子就是单子，勾去的不在里头。
@@ -66,7 +66,7 @@ const finish = (summary, status = DONE) => ({ name: 'finish', input: { status, s
     let t = await say('把这几位各升一级：\n1. 升甲\n2. 升乙\n3. 升丙');
     check(asked.length === 5 && asked[1].includes('升甲') && /todos-pending|任务/.test(asked[1]), '没办完想收尾，被拦下接着办');
     const heads = all(t, (e) => e.has('job'));
-    check(J(heads.map((e) => e.textContent.replace('讫', ''))) === J(['升甲', '升乙', '升丙']) && heads.every((e) => e.has('done')), '一件一行题头，都盖了「讫」：' + J(heads.map((e) => e.textContent + '|' + e.className)));
+    check(J(heads.map((e) => e.textContent.replace('讫', ''))) === J(['升甲', '升乙', '升丙']) && heads.every((e) => e.has('done')), '一件一行题头，都销了：' + J(heads.map((e) => e.textContent + '|' + e.className)));
     check(st.work.entries.length === 3 && !st.charges.length, '三处改动在折子里，单子销了');
     button(t, '落笔').click();
     await until(() => doc.scenario.characters[2].title === '侍郎', '落笔');

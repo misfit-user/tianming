@@ -3006,8 +3006,8 @@
     },
     {
       "path": "editor-authoring-agent.js",
-      "sha256": "6b1ad60051c0f8abd38a2eee6655f33b65b675918d9f0a8a47e94acb5f6cd022",
-      "size": 425021
+      "sha256": "f64c22dfa76b4fb1026d07a4b825b7af8699fb85ca223e08bc9cbb9545cbd9ea",
+      "size": 430506
     },
     {
       "path": "editor-core.js",
@@ -6441,7 +6441,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "de6f0f50d3552be8bc66679579ff34547deba2c029d52aef4537e3fc31c079d0",
+      "sha256": "b10eebd4fab59a60ef44d3963846dc4f207f1f1d4f53fdd185b36e898d87eab2",
       "size": 183160
     },
     {
@@ -6891,8 +6891,8 @@
     },
     {
       "path": "ui/adapter/workshop-atlas.js",
-      "sha256": "6992498ef4169a693d989be8ff8b49b0664f8b7620ca17f434aba4a73a0c652c",
-      "size": 6994
+      "sha256": "fc30715887898649c71e85c882bb5701e7d0415f5413f9a937153825efea6b31",
+      "size": 7081
     },
     {
       "path": "ui/adapter/workshop-fields.js",
@@ -7701,8 +7701,8 @@
     },
     {
       "path": "ui/workshop/agent/charges.js",
-      "sha256": "c186ced4009edbc0c61e4f6ffe6261bd8d437f1d273739060872511648bffcc6",
-      "size": 15267
+      "sha256": "bbaff64cbf7db71ff9136ab0b74dd57cf0e9e51d4e7f472ceac576e1dc7263a7",
+      "size": 19072
     },
     {
       "path": "ui/workshop/agent/commit.js",
@@ -7731,13 +7731,13 @@
     },
     {
       "path": "ui/workshop/agent/dock.css",
-      "sha256": "ab35ec890c9b303a9c8e42a249f69e67412aa2d81ab8268006af844ac50be1a5",
-      "size": 80433
+      "sha256": "db0de0c070de45f243bf0f75eb3e03cb1d702c9128852a5966f84cce3e4c68e0",
+      "size": 82031
     },
     {
       "path": "ui/workshop/agent/dock.js",
-      "sha256": "16c3d6607c0045f9bfa72460e27031bf4205c23c1c1e9a58f27af37d8f8e70ac",
-      "size": 112779
+      "sha256": "6f050fd6d59cded0f488db05d53b7b03697204ea1777138536db916bea85fdc6",
+      "size": 113461
     },
     {
       "path": "ui/workshop/agent/faults.js",
@@ -7846,8 +7846,8 @@
     },
     {
       "path": "ui/workshop/agent/turn.js",
-      "sha256": "5fef77f0c0186813a3d9988b18d1e0464fdb176432ea75350a4a3681083bb3b0",
-      "size": 12396
+      "sha256": "6a0c7c9cffa71550930ecf504cc824d0a3466a9926332297c34122dc0004d61d",
+      "size": 13695
     },
     {
       "path": "ui/workshop/agent/values.js",
@@ -7941,8 +7941,8 @@
     },
     {
       "path": "ui/workshop/model/charges.js",
-      "sha256": "6cd7f4d02ecdc150dbc82eff501d8cc70eea567b193fdb07e4b94803d7f1aace",
-      "size": 13987
+      "sha256": "339f4af9e7171c6942855e14e481b31d5a3f428012879f471311138b34984fe7",
+      "size": 18771
     },
     {
       "path": "ui/workshop/model/checkup.js",
@@ -8048,6 +8048,11 @@
       "path": "ui/workshop/model/pigments.js",
       "sha256": "db67bebf623098b7f0d556287883d8027e9a870cbc6fabe2bcdfaa602403b14c",
       "size": 6759
+    },
+    {
+      "path": "ui/workshop/model/proof.js",
+      "sha256": "e45a49d5be8709924532dbaf1568c41aa7b304e154a11bd000e221983c5dbdca",
+      "size": 29581
     },
     {
       "path": "ui/workshop/model/register.js",

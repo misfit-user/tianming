@@ -3277,6 +3277,34 @@
       }, required: ['pictures'] }
     }
   };
+  // 宿主会照草稿核差事（opts.goals：report 报一回整张表、recheck 收尾前再核）：任务表换成带验收的说明
+  var _GOAL_SPEC = {
+    name: 'todoWrite',
+    description: '结构化任务表（整表替换·不改剧本）。≥3 步的任务先用它列计划，每完成一步立即把该项标 completed（勿囤到最后一起标），恰保持一项 in_progress。全部 completed 时表自动清空。计划有变直接重写整表。单步小事别用。'
+      + '每一项另用 accept 写明「办成了，草稿上该是什么样」：标 completed 时工坊照草稿实数核，没到的退回 in_progress 并说差在哪，finish 前再核一遍。accept 每项写一回就记着，后面重报整表不必再抄；写错了就在那一项里重写，写 [] 是不验。'
+      + '只写数得出、开工前还不成立的；核对、查证这类未必动稿子的不写。例：新添三位东林党人、小传各六十字以上 [{"in":"characters","where":{"party":"东林党"},"have":{"bio":{"min":60}},"more":3}]；两州划归大宋 [{"in":"cells","names":["同州","华州"],"have":{"owner":"大宋"}}]；重写概述 [{"have":{"overview":{"changed":true,"min":200}}}]。',
+    parameters: { type: 'object', properties: {
+      todos: { type: 'array', description: '整张任务表(替换式)', items: { type: 'object', properties: {
+        content: { type: 'string', description: '祈使句·做什么(如「补齐辽东三将的属性」)' },
+        status: { type: 'string', enum: ['pending', 'in_progress', 'completed'] },
+        activeForm: { type: 'string', description: '进行时短语(如「正在补齐辽东三将」)·选填' },
+        accept: { type: 'array', maxItems: 5, description: '怎样算办成：几条都要合', items: { type: 'object', properties: {
+          in: { type: 'string', description: '数哪一类条目：characters、factions、parties、events、relations、items、military.initialTroops 等数组路径，或 positions（各级官署的官职）、divisions（各级行政区划）、cells（舆图地块）。省了就是看整卷的字段（have 里写路径）' },
+          names: { type: 'array', items: { type: 'string' }, description: '指名的几条（名或编号）：条条都要在、都要合' },
+          where: { type: 'object', description: '哪些算数：{字段:值}，多键并且，写法同 have。官职可用 dept（官署名），区划可用 faction，地块可用 owner（势力名）、circuit（省道名）' },
+          have: { type: 'object', description: '每条还要有什么：{字段:要求}。要求写 true（填实了）、一个值（等于它），或 {min,max}（数的上下限；文字论字数，成串的论条数）、{changed:true}（与开工时不同）、{is}、{not}、{contains}，可并写' },
+          more: { type: 'integer', description: '这样的要比开工时多几条（新添用它）' },
+          least: { type: 'integer', description: '这样的一共至少几条' },
+          all: { type: 'boolean', description: '合 where 的条条都要合 have' },
+          none: { type: 'boolean', description: '一条都不许有（删去、改名之后）' }
+        } } }
+      }, required: ['content', 'status'] } }
+    }, required: ['todos'] }
+  };
+  function _goalTools(tools, opts) {
+    return !(opts && opts.goals) ? tools : tools.map(function (t) { return t && t.name === 'todoWrite' ? _GOAL_SPEC : t; });
+  }
+
   // 宿主带了图匣：画图、挪图换成认得编号的说明，另添「看图」（只读的几种问法也有）；宿主自己点了工具的（opts.tools）不添
   function _pictureTools(tools, opts) {
     if (!opts.pictures) return tools;
@@ -3650,6 +3678,7 @@
       case 'todoWrite': {   // 刀G5(2026-07-02·CC TodoWrite 对照) · 结构化任务表:整表替换·全完成自动清·成功消息自带用法再教育
         var _tds = Array.isArray(input.todos) ? input.todos : null;
         if (!_tds) return { ok: false, reason: 'todos 必须是数组(整表替换)·每项 {content, status, activeForm?}' };
+        var _goals = runCtx && runCtx.goals, _judged = null;
         var _norm = [], _inProg = 0;
         for (var _ti = 0; _ti < _tds.length && _ti < 20; _ti++) {
           var _td = _tds[_ti];
@@ -3658,6 +3687,11 @@
           if (_td.status === 'in_progress') _inProg++;
           _norm.push({ content: String(_td.content).slice(0, 120), status: _td.status, activeForm: _td.activeForm ? String(_td.activeForm).slice(0, 60) : '' });
         }
+        // 宿主照草稿核过的才算数：说 completed、验收没到的，它退回 in_progress
+        if (_goals && _norm.length) {
+          _judged = _goals.report(_tds.slice(0, 20));
+          _norm = _judged.todos.map(function (t) { return { content: String(t.content).slice(0, 120), status: t.status, activeForm: String(t.activeForm || '').slice(0, 60) }; });
+        }
         var _allDone = _norm.length > 0 && _norm.every(function (t) { return t.status === 'completed'; });
         var todoState = runCtx && runCtx.todoState || _todoState;
         todoState.list = _allDone ? [] : _norm;
@@ -3665,7 +3699,13 @@
           ? '任务表全部完成·已自动清空。'
           : ('任务表已更新(' + _norm.length + ' 项·' + _inProg + ' 项进行中)。继续用它跟踪进度：每完成一步立即标 completed(勿囤批)·恰保持一项 in_progress。'
             + (_inProg > 1 ? '⚠ 当前 ' + _inProg + ' 项同时 in_progress·请收敛为一项。' : (_inProg === 0 ? '⚠ 没有 in_progress 项·请把正在做的那项标上。' : '')));
-        return { ok: true, todos: todoState.list.length, message: _tdMsg };
+        var _tdOut = { ok: true, todos: todoState.list.length, message: _tdMsg };
+        if (_judged && _judged.back.length) {
+          _tdOut.message = '任务表已更新，但照草稿核过，有 ' + _judged.back.length + ' 项还没到，退回 in_progress（差什么见 notYet）。补齐再标 completed；是 accept 写错了，就在那一项里重写。';
+          _tdOut.notYet = _judged.back.map(function (b) { return '「' + b.content + '」' + b.lack; });
+        }
+        if (_judged && _judged.notes.length) _tdOut.notes = _judged.notes;
+        return _tdOut;
       }
       case 'askClarification': return { ok: true, clarify: true, questions: (Array.isArray(input.questions) ? input.questions : []).filter(Boolean).slice(0, 3) };
       case 'remonstrate': return { ok: true, remonstrate: true, concern: String(input.concern || ''), severity: String(input.severity || ''), suggestion: String(input.suggestion || '') };
@@ -4101,7 +4141,7 @@
     var planOnly = !!opts.planOnly;
     var tools = planOnly ? _planTools() : (opts.tools || AGENT_TOOLS);
     tools = _atlasTools(tools, opts, draft);   // 与运行同口径
-    tools = _pictureTools(tools, opts);
+    tools = _goalTools(_pictureTools(tools, opts), opts);
     var conventions = (opts.conventions != null ? opts.conventions : loadConventions()) || '';   // 方向B · 剧本约定
     var system = planOnly ? _buildPlanSystemPrompt(conventions) : _buildSystemPrompt(conventions);
     tools = _runTools(tools, userRequest, opts, planOnly, (draft && draft.worldKind) === 'fictional' ? 'fictional' : 'historical');
@@ -4368,7 +4408,7 @@
     if (planOnly || reviewOnly || qaOnly || explainOnly) tools=tools.concat(AGENT_TOOLS.filter(function(t){return t.name==='requestTools';}));
     if (!_webReady(opts)) tools = tools.filter(function(t) { return !t || t.name !== 'webFetch'; });
     tools = _atlasTools(tools, opts, draft);
-    tools = _pictureTools(tools, opts);
+    tools = _goalTools(_pictureTools(tools, opts), opts);
     var allModeTools = tools.slice();
     var readOnlyMode = planOnly || reviewOnly || qaOnly || explainOnly;
     tools = _runTools(tools, userRequest, opts, readOnlyMode, worldKind);
@@ -4463,6 +4503,7 @@
     control.webAsk = _webReady(opts) ? opts.webAsk : null;   // 读网页：每个网站先问玩家（宿主实现）
     control.pictures = opts.pictures || null;
     control.maps = opts.maps || null;
+    control.goals = opts.goals || null;
     if(_WORKBENCH)control.workbench=_WORKBENCH.capture({readOnly:readOnlyRun,permissions:perms,signal:control.signal});
     if(control.workbench&&opts.workbenchTask)control.workbench.task=opts.workbenchTask;
     if(opts.workbenchTask&&(!control.workbench||(opts.workbenchTask.projectId&&opts.workbenchTask.projectId!==control.workbench.projectId)))return Promise.reject(new Error('预算任务不属于当前已保存案卷，未发送 API 请求'));
@@ -4738,6 +4779,16 @@
                 if (_pTd.length) {
                   finishAttempts++;
                   return { ok: false, finish: false, errorCode: 'todos-pending', reason: '任务表尚有 ' + _pTd.length + ' 项未完成：' + _pTd.slice(0, 3).map(function (t) { return '「' + t.content + '」'; }).join('、') + (_pTd.length > 3 ? ' 等' : '') + '。请逐项完成并用 todoWrite 标 completed 后再 finish；若某项经查确实不需要做，先用 todoWrite 更新任务表（移除或改写该项）再 finish。' };
+                }
+                // 早先核过、后来又改坏了的，也算没办完
+                var _undone = control.goals ? control.goals.recheck() : [];
+                if (_undone.length) {
+                  finishAttempts++;
+                  _undone.forEach(function (u) {
+                    var _said = String(u.content).slice(0, 120), _row = control.todoState.list.filter(function (t) { return t.content === _said; })[0];
+                    if (_row) _row.status = 'in_progress'; else control.todoState.list.push({ content: _said, status: 'in_progress', activeForm: '' });
+                  });
+                  return { ok: false, finish: false, errorCode: 'todos-pending', reason: '收尾前照草稿再核一遍，有 ' + _undone.length + ' 项又不合了：' + _undone.map(function (u) { return '「' + u.content + '」' + u.lack; }).join('；') + '。补好、用 todoWrite 标 completed 再 finish；accept 不合用了就在那一项里重写。' };
                 }
                 var blocking = _blockingViolations(validateDraft(draft), blockingChecks, _gateBaseline);
                 if (blocking.length) { finishAttempts++; return { ok: false, finish: false, reason: '\u8349\u7a3f\u4ecd\u6709 ' + blocking.length + ' \u9879\u5fc5\u4fee\u8fdd\u89c4\uff0c\u7981\u6b62\u7ed3\u675f\uff0c\u8bf7\u5148\u4fee\u590d', violations: blocking }; }

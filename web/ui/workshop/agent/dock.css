@@ -751,10 +751,8 @@
 .ag-chip > small { flex: none; color: var(--ink-faint); }
 .ag-chip > button { flex: none; padding: 0 .3125rem; border: 0; cursor: pointer; background: none; color: var(--ink-faint); font-size: var(--fs-2); line-height: 1.3; }
 .ag-chip > button:hover { color: var(--verm); }
-.ag-chip.carried { color: var(--ink-faint); background: none; box-shadow: inset 0 0 0 1px var(--ws-line); }
-.ag-chip.carried > span::before { content: '已附 · '; }
-.ag-chip.big { color: var(--ink-faint); background: none; box-shadow: inset 0 0 0 1px var(--ws-line); }
-.ag-chip.big > small { color: var(--verm); }
+.ag-chip.wet { color: var(--ink-faint); background: none; box-shadow: inset 0 0 0 1px var(--ws-line); }
+.ag-chip.wet > small { font-variant-numeric: tabular-nums; }
 .ag-chip.img { padding: .125rem 0 .125rem .125rem; }
 .ag-chip.img > img { display: block; height: 2.5rem; max-width: 5rem; object-fit: cover; border-radius: .1875rem; }
 
@@ -765,6 +763,10 @@
 .ag-ib > .ag-ic { width: 1.0625rem; height: 1.0625rem; }
 .ag-ib:hover, .ag-ib.on { color: var(--verm); }
 .ag-ib:disabled { cursor: default; opacity: .45; }
+/* 附资料：旁边记着案头有几样 */
+.ag-clip.has { display: inline-flex; align-items: center; justify-content: center; gap: .125rem; width: auto; padding: 0 .25rem; }
+.ag-clip > small { font-size: var(--fs-1); }
+.ag-clip > small:empty { display: none; }
 .ag-perm { display: inline-flex; align-items: center; gap: .3125rem; width: auto; padding: 0 .3125rem 0 .1875rem; font-size: var(--fs-1); letter-spacing: .1em; }
 .ag-perm > .ag-yin { width: 1.25rem; height: 1.25rem; transition: scale var(--t-2) var(--ease-out); }
 .ag-perm:hover > .ag-yin { scale: 1.1; }
@@ -856,6 +858,24 @@
 .ag-pop > .ws-hits { font-size: var(--fs-3); letter-spacing: .03em; }
 .ag-pchk { display: flex; align-items: flex-start; gap: .4375rem; margin: .375rem .875rem 0; padding-top: .5rem; border-top: 1px solid var(--ws-line); font-size: var(--fs-2); line-height: 1.6; cursor: pointer; }
 .ag-pchk > input { margin-top: .1875rem; }
+/* 案头资料：一样一册，靛青、赭石各样的书衣，右边穿线，左上贴着题签；文件夹是一函 */
+.ag-tomes { margin: .4375rem .875rem 0; padding: 0; list-style: none; border-top: 1px solid var(--ws-line); }
+.ag-tomes > li { display: grid; grid-template-columns: 1.75rem minmax(0, 1fr) auto; align-items: center; gap: .6875rem; padding: .4375rem 0; }
+.ag-tomes > li + li { border-top: 1px dashed var(--ws-line); }
+.ag-tomes i { --yi: #3d5a70; position: relative; box-sizing: border-box; width: 1.75rem; height: 2.125rem; font-style: normal; border-radius: 0 .125rem .125rem 0;
+  background: linear-gradient(rgba(246, 236, 212, .8) 0 0) right .3125rem center / 1px 100% no-repeat, repeating-linear-gradient(transparent 0 .3125rem, rgba(246, 236, 212, .8) .3125rem calc(.3125rem + 1px), transparent calc(.3125rem + 1px) .5625rem) right / .3125rem 100% no-repeat, var(--yi);
+  box-shadow: 0 1px .1875rem rgba(60, 35, 15, .35), inset 1px 0 rgba(255, 245, 222, .16); }
+.ag-tomes i > b { position: absolute; left: .125rem; top: .125rem; width: .9375rem; padding: .125rem 0 .1875rem; text-align: center; font-weight: 400; font-size: .75rem; line-height: 1; color: #3a2a1c; background: #f1e6ca; }
+.ag-tomes i[data-kind="table"] { --yi: #4f7361; }
+.ag-tomes i[data-kind="json"] { --yi: #8a5a34; }
+.ag-tomes i[data-kind="word"] { --yi: #a08a63; }
+.ag-tomes i[data-kind="page"] { --yi: #6a665d; }
+.ag-tomes i[data-kind="case"] { --yi: #2c4456; border-radius: .125rem; background: linear-gradient(#efe3c4 0 0) right .125rem top .4375rem / .5rem .125rem no-repeat, linear-gradient(#efe3c4 0 0) right .125rem bottom .4375rem / .5rem .125rem no-repeat, linear-gradient(90deg, transparent calc(100% - .4375rem), rgba(10, 20, 30, .4) 0 calc(100% - .375rem), transparent 0), var(--yi); }
+.ag-tomes div { min-width: 0; }
+.ag-tomes div > b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; font-size: var(--fs-3); letter-spacing: .04em; }
+.ag-tomes div > small { display: block; font-size: var(--fs-1); line-height: 1.6; color: var(--ink-faint); word-break: keep-all; }
+.ag-tomes em { margin-right: .5rem; font-style: normal; color: var(--verm); }
+.ag-tomes .ag-link { font-size: var(--fs-1); }
 .ag-pnote { margin: .3125rem .875rem 0; font-size: var(--fs-1); line-height: 1.7; color: var(--ink-faint); }
 .ag-pnote.ok { color: var(--shilv); }
 .ag-pnote.bad { color: var(--verm); }

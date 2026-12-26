@@ -117,7 +117,7 @@ function installFakeDom() {
 function installFakeIdb() {
   const dbs = new Map(), hand = { db: (name) => dbs.get(name), spoil: null, wrote: [] };
   const later = (fn) => setTimeout(fn, 0);
-  const copy = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
+  const copy = (v) => (v === undefined ? v : structuredClone(v));
   const line = [];   // 排着的事务，头一个正办着
   const step = () => { const tx = line[0]; if (tx) tx.go(); };
   globalThis.IDBKeyRange = { bound: (lo, hi) => ({ lo, hi }) };

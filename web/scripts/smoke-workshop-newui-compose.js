@@ -1,10 +1,9 @@
 #!/usr/bin/env node
 // 新界面剧本工坊 · 国师席的书写笺（web/ui/workshop/agent/compose.js）交到真国师内核手里的几样：
-//   附一份长文本资料 → 话里带着它的开头，国师用 readAttachment 读得到后文；附一张图 → 随这一句交给模型；
-//   先前附过的资料在新一段对话里只报名目，照样读得到；
+//   附一张图 → 随这一句交给模型（文件、文件夹是案头资料，见 smoke-workshop-newui-books.js）；
 //   关了「伤筋动骨」的开关 → 国师删条目被内核拦下，草稿不动；开着 → 删得掉；
 //   世界类型选虚构 → 内核照虚构世界拟提示；
-//   权限档 Shift+Tab 轮换；附件收不收（图片超限、同名、读不了的类型）。
+//   权限档 Shift+Tab 轮换；图片收不收。
 // 脚本化的模型（caller）替真模型出招；模块是 ES 模块：拷进临时目录（目录标成 ES 模块）再 import。
 'use strict';
 const fs = require('fs');
@@ -56,26 +55,9 @@ const PIC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
     }
     const finish = [{ name: 'finish', input: { summary: '好了' } }];
 
-    // ———— 附件：长文本资料的开头随话交出，后文国师自己读；图片随这一句 ————
-    const tail = '【后文要点】乙于某年迁某官。';
-    const doc = { name: '史料.txt', text: '史料开头。' + '甲'.repeat(C.ATT.inlineChars + 500) + tail };
-    const request = C.withAttachments('照附件补乙的履历', [doc], []);
-    const opts = C.composeOpts({ destructive: true, worldKind: 'historical', files: [doc], images: [{ name: '截图.png', url: PIC }] });
-    const a = await turn(request, opts, [[{ name: 'readAttachment', input: { name: '史料.txt', offset: C.ATT.inlineChars } }], finish]);
-    const user = (a.seen.conv || []).find((m) => m && m.role === 'user') || {};
-    const said = String(user.text || '');
-    check(said.includes('照附件补乙的履历') && said.includes('【附件 · 史料.txt') && said.includes('史料开头。'), '话里带着附件的开头：' + said.slice(0, 80));
-    check(!said.includes(tail), '附件后文没塞进话里（留给国师自己读）');
-    check(J(user.images) === J([PIC]), '图随这一句交给了模型：' + J(user.images));
-    const read = a.step('readAttachment');
-    check(read && read.result && read.result.ok && String(read.result.content).includes(tail), '国师用 readAttachment 读到了后文：' + J(read && read.result && read.result.ok));
-
-    // 新一段对话：先前附过的只报名目，照样读得到
-    const again = C.withAttachments('再核一遍乙的官职', [], [doc]);
-    check(again.includes('史料.txt') && !again.includes('史料开头。'), '先前附过的只报名目，不再塞开头：' + again.slice(0, 60));
-    const b = await turn(again, C.composeOpts({ files: [doc] }), [[{ name: 'searchAttachment', input: { name: '史料.txt', query: '后文要点' } }], finish]);
-    const hit = b.step('searchAttachment');
-    check(hit && hit.result && hit.result.ok && J(hit.result).includes('后文要点'), '国师按名目查得到先前附过的资料：' + J(hit && hit.result).slice(0, 120));
+    // ———— 图片随这一句 ————
+    const a = await turn('照这张图补乙的履历', C.composeOpts({ destructive: true, worldKind: 'historical', images: [{ name: '截图.png', url: PIC }] }), [finish]);
+    check(J((a.seen.conv.find((m) => m && m.role === 'user') || {}).images) === J([PIC]), '图随这一句交给了模型');
 
     // ———— 伤筋动骨的写入：开关关着拦下，开着放行 ————
     const rm = [[{ name: 'removeEntity', input: { path: 'characters.1' } }], finish];
@@ -92,14 +74,11 @@ const PIC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
     check(/虚构\/架空/.test(fic.seen.system) && !/虚构\/架空/.test(his.seen.system), '虚构与史实，交给模型的提示不同');
     check(C.worldKindOf({ worldKind: 'fictional' }) === 'fictional' && C.worldKindOf({}) === 'historical', '卷上没写世界类型的当史实');
 
-    // ———— 权限档轮换、附件收不收 ————
+    // ———— 权限档轮换、图片收不收 ————
     check(J(['plan', 'review', 'auto'].map(C.nextPerm)) === J(['review', 'auto', 'plan']), 'Shift+Tab：问策 → 共审 → 放行 → 问策');
-    const att = { files: [], images: [] };
-    check(C.admit(att, [], { name: 'a.png', type: 'image/png', size: 10 }).kind === 'image', '图片收');
-    check(!C.admit(att, [], { name: 'big.png', type: 'image/png', size: C.ATT.maxImageBytes + 1 }).ok, '图片太大不收');
-    check(C.admit(att, [], { name: '设定.md', type: '', size: 10 }).kind === 'text', '没有类型的 .md 按文本收');
-    check(!C.admit(att, [], { name: 'x.exe', type: 'application/octet-stream', size: 10 }).ok, '读不了的类型不收');
-    check(!C.admit(att, [doc], { name: '史料.txt', type: 'text/plain', size: 10 }).ok, '这段对话里已附过同名的，不收');
+    const pic = (size) => ({ name: 'a.png', type: 'image/png', size });
+    check(C.isImage(pic(1)) && !C.isImage({ name: 'a.txt', type: '' }) && !C.isImage(null), '认得图片');
+    check(!C.refuse(3, pic(10)) && /最多附 4 张/.test(C.refuse(4, pic(10))) && /太大/.test(C.refuse(0, pic(25 * 1048576))), '一句至多四张，太大的不收');
     check(J(C.composeOpts({ images: [{ url: 'http://x/y.png' }] }).images) === undefined, '不是内嵌图片数据的不交');
 
     console.log('[smoke-workshop-newui-compose] PASS ' + passed + ' 项');

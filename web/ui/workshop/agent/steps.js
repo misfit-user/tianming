@@ -10,10 +10,10 @@ import { splitName } from '../views/cover.js';
 export const TOOL_CN = {
   getField: '查看', getFields: '查看', searchEntities: '搜索', globalSearch: '全文检索', findReferences: '查引用', listCollection: '浏览',
   describeSchema: '查字段形状', listGaps: '查缺口', fieldContract: '查运行契约', genReference: '查生成范式', readSource: '读源码', listSource: '列源码',
-  grepSource: '搜源码', readAttachment: '读附件', searchAttachment: '搜附件', readAttachmentJson: '读附件字段', mapOverview: '看舆图概况',
+  grepSource: '搜源码', listAttachments: '看案头目录', readAttachment: '读资料', searchAttachment: '查资料', readAttachmentJson: '看资料里的字段', mapOverview: '看舆图概况',
   statsAggregate: '统计', readQuickTestReport: '读快测报告', validateDraft: '校验', preflight: '运行时体检', checkHistory: '核对史实', webFetch: '读网页',
   listCheckpoints: '看检查点', rollbackCheckpoint: '回滚检查点', applyEdit: '修改', applyPush: '新增', removeEntity: '删除', renameEntity: '改名',
-  multiEdit: '批量修改', bulkAdd: '批量新增', bulkUpdate: '按条件批改', applyAttachmentField: '从附件取字段', copyField: '复制字段',
+  multiEdit: '批量修改', bulkAdd: '批量新增', bulkUpdate: '按条件批改', applyAttachmentField: '从资料搬来', copyField: '复制字段',
   editAtlas: '改舆图', layAtlas: '铺图', mapAssignOwner: '改归属', renameRegion: '改地名', generateImage: '画图', viewImage: '看图', note: '记一笔', todoWrite: '列任务', askClarification: '有几点要请教',
   remonstrate: '有话要说', flagUncertain: '标记待核', recordConvention: '记下约定', saveMemory: '记下记忆', useSkill: '照技能做', saveSkill: '存技能',
   requestTools: '取工具', finish: '收尾', proposePlan: '拟计划', submitReview: '写审阅', submitAnswer: '作答', submitExplanation: '写讲解', macroCompact: '压缩前情'
@@ -85,6 +85,10 @@ export function missedOf(sc, f) {
 const mapSteps = (r, i) => { const done = r.changes || [], n = done.length || (Array.isArray(i.operations) ? i.operations.length : 0); return done.length ? '：' + shortVal(done[0], 40) + (n > 1 ? ' 等 ' + n + ' 笔' : '') : n ? ' ' + n + ' 笔' : ''; };
 const entName = (o) => (o && typeof o === 'object' ? String(o.name || o.title || o.label || o.displayName || o.id || '') : '');
 const total = (n, unit) => (n == null ? '' : n === 0 ? '：没有' : '（' + n + ' ' + unit + '）');
+// 资料怎么称呼：明史/列传/卷二五九.txt → 《明史·列传·卷二五九》
+const tome = (name) => '《' + String(name || '').replace(/\.[^./]{1,9}$/, '').replace(/\//g, '·').replace(/\s+/g, ' ') + '》';
+// 读到了哪里：读全了的不必说；从头读的说开头；半截起读的说大约几成处
+const whereIn = (r) => (!r.totalChars || (!r.from && r.done) ? '' : !r.from ? '的开头' : '，约' + '一二三四五六七八九十'[Math.min(9, Math.floor(r.from * 10 / r.totalChars))] + '成处');
 const none = (r) => (r.ok === false ? '：没找着' : '');
 // 指着哪张图：编号（图3）照说，写的是字段路径就说是哪儿
 const picAt = (sc, ref) => { const m = /^\s*〔?图\s?(\d+)/.exec(String(ref)); return m ? '图' + m[1] : whereOf(sc, ref); };
@@ -122,6 +126,11 @@ export function stepLabel(step, sc) {
     case 'mapOverview': return '看' + (r.scroll || i.map ? '《' + splitName(r.scroll || i.map)[0] + '》的' : '') + '舆图' + (r.filter ? '：' + shortVal(r.filter, 30) : '') + total(r.count, '处') + none(r);
     case 'mapAssignOwner': return r.changes ? '改归属' + mapSteps(r, i) : '把「' + (i.region || i.regionId || '') + '」划归「' + (i.owner || i.faction || '') + '」';
     case 'renameRegion': return r.changes ? '改地名' + mapSteps(r, i) : '地名「' + (i.region || i.regionId || '') + '」改作「' + (i.name || i.newName || '') + '」';
+    case 'listAttachments': return r.name || i.name ? '看' + tome(r.name || i.name) + '的目录' + total(r.total, '条') + none(r) : '看案头有哪些资料' + total(r.total, '样');
+    case 'readAttachment': return '读' + tome(r.name || i.name) + (r.section || i.section ? '· ' + shortVal(r.section || i.section, 24) : whereIn(r)) + none(r);
+    case 'searchAttachment': return '在' + (i.name || r.name ? tome(r.name || i.name) : '案头资料') + '里找「' + shortVal(String(i.query || '').split(/[|｜]/).map((s) => s.trim()).filter(Boolean).join('、'), 24) + '」' + total(r.total, '处') + none(r);
+    case 'readAttachmentJson': return '看' + tome(r.name || i.name) + (i.path ? '的「' + shortVal(i.path, 36) + '」' : '有哪些内容') + none(r);
+    case 'applyAttachmentField': return '从' + tome(r.name || i.name) + '搬「' + shortVal(i.attachmentPath, 30) + '」到 ' + fp(i.draftPath);
     case 'webFetch': return '读网页 ' + site(i.url) + (r.title ? '「' + shortVal(r.title, 24) + '」' : '') + (r.ok === false && r.reason ? '：' + shortVal(r.reason, 40) : '');
     case 'checkHistory': return '核对史实' + ((i.facts || []).length ? ' ' + i.facts.length + ' 条' : '') + (r.lowConfidence ? '，' + r.lowConfidence + ' 条存疑' : '');
     case 'note': return '记一笔：' + shortVal(i.text, 60);

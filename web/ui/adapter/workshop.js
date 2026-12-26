@@ -7,6 +7,7 @@ import { bind, unbind, contents, pagesIn } from '../workshop/model/pages.js';
 import { seatedTrees, mapCells } from '../workshop/model/dialect.js';
 import { idb, reqValue, writing as writeAll, under } from './idb.js';
 import { dropTalks } from './workshop-talks.js';
+import { dropBooks } from './workshop-books.js';
 
 const w = window;
 const WEB = new URL('../../', import.meta.url);
@@ -196,7 +197,7 @@ export async function loadProject(id) {
   } finally { db.close(); }
 }
 
-// 卷与它的暂存都不在了，跟国师说过的话也一并丢掉
+// 卷与它的暂存都不在了，跟国师说过的话、附给它的资料也一并丢掉
 export async function deleteProject(id) {
   const book = bookOf(id);
   const left = await writing(async (metas, body) => {
@@ -205,7 +206,7 @@ export async function deleteProject(id) {
     await sweep(metas, body, id);
     return !!(await reqValue(metas.get(book)) || await reqValue(metas.get(DRAFT + book)));
   });
-  if (!left) await dropTalks(book).catch((err) => console.warn('[workshop] 话头没清掉', err));
+  if (!left) await Promise.all([[dropTalks, '话头'], [dropBooks, '资料']].map(([drop, what]) => drop(book).catch((err) => console.warn('[workshop] ' + what + '没清掉', err))));
 }
 
 // ---------- 旧工坊的卷宗（只读搬入） ----------

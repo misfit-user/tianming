@@ -51,6 +51,7 @@ const SECRET = 'my-own-key-0123456789', OTHER = 'sk-abcdefghijklmnopqrstuvwxyz01
     const load = copyModules(dir, ['ui/workshop/views/shell.js', 'ui/workshop/agent/dock.js', 'ui/workshop/model/doc.js']);
     const store = await load('ui/adapter/workshop-talks.js');
     const rows = (name) => [...((hand.db('tm-guoshi-talks') || new Map()).get(name) || new Map()).values()];
+    const books = (id) => [...hand.db('tm-guoshi-books').get('bodies').keys()].filter((k) => k.startsWith(id + '\n')).map((k) => k.split('\n').pop()).sort().join('、');
     // 等库里写停当
     const still = async () => { for (let n = -1; n !== hand.wrote.length;) { n = hand.wrote.length; await tick(40); } };
     const settle = (d) => until(() => !d.st.waking && !d.st.owed, '翻开');
@@ -76,10 +77,7 @@ const SECRET = 'my-own-key-0123456789', OTHER = 'sk-abcdefghijklmnopqrstuvwxyz01
     let t = await d.say('把乙升一级');
     click(items(t).find((e) => e.textContent.includes('丙')).find((e) => e.tagName === 'INPUT'));
     write(d, '再把甲');
-    const files = d.dock.el.find((e) => e.tagName === 'INPUT' && e.attrs.get('type') === 'file');
-    files.files = [new File(['史料一页'], '史料.txt', { type: 'text/plain' })];
-    files.fire('change');
-    await until(() => (d.st.att.files[0] || {}).text, '附上了资料');
+    await d.attach(['史料.txt', '史料一页']);
     await tick(20);
     let was = await looks(d), n = asked.length;
     await tick(760);
@@ -89,7 +87,7 @@ const SECRET = 'my-own-key-0123456789', OTHER = 'sk-abcdefghijklmnopqrstuvwxyz01
     d = await open(sc);
     same(was, await looks(d), '掩卷再翻开');
     check(asked.length === n && J(d.doc.scenario) === J(sc) && !d.doc.canUndo(), '翻开不问模型，也不动稿子');
-    check(pen(d).value === '再把甲' && J(d.st.att.files) === J([{ name: '史料.txt', text: '史料一页' }]) && d.dock.el.find((e) => e.has('ag-chip')).textContent.includes('史料.txt'), '笺上没发的字、附的资料都在');
+    check(pen(d).value === '再把甲' && J([...d.st.fresh]) === J(['史料.txt']) && await (await d.st.books[0].body()).text() === '史料一页' && d.dock.el.find((e) => e.has('ag-chip')).textContent.includes('史料.txt'), '笺上没发的字、附的资料都在');
     check(/说到这里$/.test(d.st.log.children[d.st.log.children.length - 1].textContent), '末了一道线，写着上回说到什么时候');
     check(turn(d).textContent.includes('旧制有别'), '国师说拿不准的那一处还标着');
     check(all(turn(d), (e) => /^送去 41k token（缓存 73%），回来 90/.test(e.title)).length === 1 && d.st.usage.sent === 41000, '那一轮用了多少、一共用了多少，都还查得到');
@@ -269,20 +267,18 @@ const SECRET = 'my-own-key-0123456789', OTHER = 'sk-abcdefghijklmnopqrstuvwxyz01
     write(d, '');
     await flush();
     check(!mine('talks').length, '抹掉了就不留');
-    const attach = async (name, text) => { const box = d.dock.el.find((x) => x.tagName === 'INPUT' && x.attrs.get('type') === 'file'); box.files = [new File([text], name, { type: 'text/plain' })]; box.fire('change'); await until(() => (d.st.att.files.find((x) => x.name === name) || {}).text, '附上了资料'); await tick(20); };
-    await attach('不要的.txt', '用不着');
+    await d.attach(['不要的.txt', '用不着']);
     await flush();
-    check(page('fa不要的.txt'), '附上还没发的，也记着');
+    check(books('sc-other') === '不要的.txt' && mine('talks').length === 1, '附上还没发的，也记着');
     d.dock.el.find((x) => x.has('ag-chip') && x.textContent.includes('不要的')).children.find((x) => x.tagName === 'BUTTON').click();
-    await attach('史料.txt', '史料一页');
-    await attach('长编.txt', '长'.repeat(400001));
+    await d.attach(['史料.txt', '史料一页'], ['长编.txt', '长'.repeat(400001)]);
     model.play([done('看过了。')]);
     await d.say('照这两份看看');
     await flush();
-    check(!page('fa不要的.txt') && page('fc史料.txt') && mine('parts').every((x) => x.text.length < 1e5), '卸下的不留，交出去的随话存着，太长的不存：' + mine('parts').map((x) => x.id.split('\n').pop() + ' ' + x.text.length).join('，'));
+    check(books('sc-other') === '史料.txt、长编.txt' && mine('parts').every((x) => x.text.length < 1e5), '不附了的不留；交出去的另存着，多长都不进话头：' + mine('parts').map((x) => x.id.split('\n').pop() + ' ' + x.text.length).join('，'));
     await kill(d);
     d = await open(other);
-    check(d.st.carry.length === 1 && d.st.carry[0].text === '史料一页' && d.dock.el.find((x) => x.has('big') && x.textContent.includes('长编.txt')), '翻开：国师还查得到那份资料；太长的那份，说要重新附上');
+    check(d.st.books.map((x) => x.name + x.chars).join() === '史料.txt4,长编.txt400001' && !d.st.fresh.size && !d.dock.el.find((x) => x.has('ag-chip')), '翻开：两份都还在案头，不必再附');
     await store.dropTalks('sc-other');
     d.dock.el.remove();
     d = await open(other);

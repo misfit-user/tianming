@@ -1,7 +1,8 @@
 // 国师席 · 会话上下文：每回交给国师的是哪几样、多大——系统提示、工具说明、对话，连同约定（每回都带上）、
-// 记忆（挑相关的带上）、技能（只带名目，用到才展开）、附着的资料，都在这一张里看、改、删。约定、记忆、技能存在本机，各卷通用。
+// 记忆（挑相关的带上）、技能（只带名目，用到才展开），都在这一张里看、改、删；案头资料报个数，摆在它自己那一张里（shelf.js）。约定、记忆、技能存在本机，各卷通用。
 import { h } from '../../core/dom.js';
 import * as agent from '../../adapter/workshop-agent.js';
+import { shelves } from '../model/library.js';
 import { MEMORY_KIND } from './commit.js';
 import { ctxMeter, tight } from './compose.js';
 import { kTok, hitOf, perSec } from './pulse.js';
@@ -48,12 +49,12 @@ function dropBtn(what, run, { done, status }) {
   return b;
 }
 
-// st：席上的状态；done()：重画这一张；status(话)；thread()：另起话头；pack()：压前情，值不值得压问 worth()
+// st：席上的状态；done()：重画这一张；status(话)；thread()：另起话头；books()：翻到案头资料；pack()：压前情，值不值得压问 worth()
 // → { nodes 一张, paint() 只重画用量（国师跑着，数跟着走） }
-export function contextPane(st, { done, status, thread, pack, worth }) {
+export function contextPane(st, { done, status, thread, books, pack, worth }) {
   let use = gauge(st);
   const packBtn = h('button.ws-pb', { type: 'button', title: '前头的来往压成一篇摘要，往后每一问少送许多。你说过的话逐字留着，草稿、折子都不动。要问一回模型', onclick: pack }, '压成摘要');
-  const newBtn = h('button.ws-pb', { type: 'button', title: '前面的对话与附过的资料不再带上', onclick: thread }, '另起话头');
+  const newBtn = h('button.ws-pb', { type: 'button', title: '前面的对话不再带上；案头资料还在', onclick: thread }, '另起话头');
   const ways = () => { packBtn.hidden = !worth(); packBtn.disabled = newBtn.disabled = !!st.run; };
   ways();
   // 变了的那几行才换：指着看的提示不至于一秒一灭
@@ -85,6 +86,6 @@ export function contextPane(st, { done, status, thread, pack, worth }) {
     part('技能 · ' + skills.length + ' 项', '用到才展开全文',
       h('ul', skills.map((x) => item(x.name, SRC[x.source] + (x.pack ? ' · ' + x.pack : ''), x.whenToUse || x.description, x.body,
         x.source === 'mine' ? dropBtn('技能「' + x.name + '」', () => agent.removeSkill(x.name), { done, status }) : null)))),
-    st.carry.length ? part('附着的资料 · ' + st.carry.length + ' 份', '随这段对话，国师随时可查', note(st.carry.map((f) => f.name + '（' + sizeOf(f.text.length) + '）').join('、'))) : null];
+    st.books.length ? part('案头资料 · ' + shelves(st.books).length + ' 样', '用到哪截翻哪截', h('div.ag-acts', h('button.ws-pb', { type: 'button', onclick: books }, '翻看、撤下'))) : null];
   return { nodes, paint };
 }

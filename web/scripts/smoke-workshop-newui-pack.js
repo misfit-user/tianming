@@ -13,7 +13,7 @@ const check = (ok, name) => { if (!ok) throw new Error('[smoke-workshop-newui-pa
 const BOOK = (id = 'k') => ({ id, name: '甲朝', overview: '甲朝初年。', playerInfo: { characterName: '甲', factionId: 'f1', factionName: '甲朝' }, factions: [{ id: 'f1', name: '甲朝' }],
   characters: [{ id: 'c1', name: '甲', faction: '甲朝', factionId: 'f1', title: '君' }] });
 const LONG = '辽东诸城的来历、兵额、粮道，一样一样说来。'.repeat(700), SUM = '① 作者要细说辽东来历，没有动稿子。' + '② 查明辽东诸城的兵额与粮道，都记在这里。'.repeat(14);
-const PAPER = '辽东诸城，来历不一。'.repeat(900), paper = (n) => Array.from({ length: n }, (_, i) => ({ name: '辽事志略' + (i + 1) + '.txt', text: PAPER }));
+const PAPER = '辽东诸城，来历不一。'.repeat(900), paper = (n) => Array.from({ length: n }, (_, i) => ['辽事志略' + (i + 1) + '.txt', PAPER]);
 const look = { name: 'getField', input: { path: 'overview' } }, end = (summary) => ({ name: 'finish', input: { status: 'completed', summary } });
 
 (async () => {
@@ -47,7 +47,7 @@ const look = { name: 'getField', input: { path: 'overview' } }, end = (summary) 
     await say('先说两句');
     check((await open()).hidden, '来往还短：不提压');
     shut();
-    st.att.files = paper(1);
+    await seat.attach(...paper(1));
     model.play([[{ say: LONG }, look], [end('细说过了')]]);
     await say('把辽东的来历细说一遍，别动稿子');
     check(st.ctxParts.conversation >= 16000 && asked().includes('来历不一'), '这一段长了，附的一份念过开头');
@@ -109,7 +109,7 @@ const look = { name: 'getField', input: { path: 'overview' } }, end = (summary) 
     // ———— 模型装得下的少：早早收紧，到时候国师自己压 ————
     window.P = { conf: { contextSizeK: 80 } };
     const small = await seatDock(load, model, BOOK('k3')), s3 = small.st;
-    s3.att.files = paper(4);
+    await small.attach(...paper(4));
     model.play([[{ say: LONG.repeat(3) }, look], [{ name: 'submitSummary', input: { summary: SUM } }], [end('说完了')]]);
     await small.say('把辽东的来历细说三遍');
     check(s3.ctx.budget === 64000 && J(s3.conversation).includes('查明辽东诸城的兵额') && !J(s3.conversation).includes(LONG), '照设置里填的收紧：快满时国师自己压了');

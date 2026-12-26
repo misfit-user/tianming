@@ -6,6 +6,7 @@
 import { h, replaceChildren as put } from '../../core/dom.js';
 import * as src from '../../adapter/workshop.js';
 import { lastTalks } from '../../adapter/workshop-talks.js';
+import { sweepBooks } from '../../adapter/workshop-books.js';
 import { IDEA_SEEDS } from '../model/idea.js';
 import { modelChip } from '../agent/connect.js';
 import { press, yin } from '../agent/seals.js';
@@ -108,9 +109,11 @@ function paintMine(ctx, s) {
   };
   lay([], new Map());
   src.listProjects().then(async (all) => {
+    const books = new Set(all.map((x) => src.bookOf(x.id)));
     let talks = new Map();
-    try { talks = await lastTalks(new Set(all.map((x) => src.bookOf(x.id)))); } catch (err) { console.warn('[workshop] 各卷说到哪儿读不出', err); }
+    try { talks = await lastTalks(books); } catch (err) { console.warn('[workshop] 各卷说到哪儿读不出', err); }
     lay(all.filter((x) => !String(x.id).startsWith('__')), talks);
+    sweepBooks(books).catch((err) => console.warn('[workshop] 没主的资料没清掉', err));
   }).catch((err) => { s.el.hidden = false; s.body.append(h('p.ws-none', '卷宗读不出：' + msg(err))); });
 }
 // 国师那头停在哪一步（m：那一卷末了一段话的摘要，见 agent/desk.js 的 standingOf）

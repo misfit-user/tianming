@@ -84,7 +84,14 @@ async function seatDock(load, model, book, shell = {}) {
     await settled();
     return all(st.log, (e) => e.has('ag-t')).pop();
   }
-  return { dock, doc, st, say, settled, ui: api.session.ui };
+  // 从附资料的钮上选几份进来（[名, 字或字节, 类型]），等收完
+  async function attach(...files) {
+    const box = dock.el.find((e) => e.tagName === 'INPUT' && e.attrs.get('type') === 'file');
+    box.files = files.map(([name, body, type = '']) => new File([body], name, { type }));
+    box.fire('change');
+    await until(() => !dock.el.find((e) => e.has('wet')), '资料收完');
+  }
+  return { dock, doc, st, say, attach, settled, session: api.session, ui: api.session.ui };
 }
 
 // 一块摆成什么样，一行一层：标签、类名、字，藏没藏、开没开、勾没勾、能不能按。两处画的是不是一个样，比它就知道。

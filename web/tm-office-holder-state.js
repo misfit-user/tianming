@@ -89,19 +89,41 @@
     });});return out;
   }
   function position(G,ref){var rows=positions(G,ref);return rows.length===1?rows[0]:null;}
+  function assignmentRow(a,h,ch) {
+    return Object.assign({},a,{dept:a.node.name||'',holder:h.row,principalCharacterId:h.characterId,delegated:h.char!==ch,
+      appointmentId:key(h.row.appointmentId||a.pos.appointmentId),positionId:key(a.pos.id),jurisdiction:key(a.pos.jurisdictionId||a.pos.jurisdiction||a.node.jurisdictionId||a.node.jurisdiction||a.node.id||a.node.name)});
+  }
   function assignments(G,ch,ref) {
     var out=[];
     positions(G,ref).forEach(function(a){read(G,a.pos).holders.forEach(function(h){
       var availabilityNow=h.char&&availability(G,h.char,a.pos);
       if(h.char!==ch&&!(availabilityNow&&availabilityNow.delegated&&availabilityNow.char===ch))return;
-      out.push(Object.assign({},a,{dept:a.node.name||'',holder:h.row,principalCharacterId:h.characterId,delegated:h.char!==ch,
-        appointmentId:key(h.row.appointmentId||a.pos.appointmentId),positionId:key(a.pos.id),jurisdiction:key(a.pos.jurisdictionId||a.pos.jurisdiction||a.node.jurisdictionId||a.node.jurisdiction||a.node.id||a.node.name)}));
+      out.push(assignmentRow(a,h,ch));
     });});return out;
   }
+  function activeAssignment(G,ch,a) {
+    var p=a.pos,h=a.holder||{},principal=a.delegated?identity(G,a.principalCharacterId).char:ch,av=availability(G,principal,p);
+    return p.enabled!==false&&p.status!=='abolished'&&(p.expiresTurn==null||G.turn<p.expiresTurn)&&(h.expiresTurn==null||G.turn<h.expiresTurn)&&av.char===ch&&av.capacity>0;
+  }
   function activeAssignments(G,ch,ref) {
-    return assignments(G,ch,ref).filter(function(a){var p=a.pos,h=a.holder||{},principal=a.delegated?identity(G,a.principalCharacterId).char:ch,av=availability(G,principal,p);
-      return p.enabled!==false&&p.status!=='abolished'&&(p.expiresTurn==null||G.turn<p.expiresTurn)&&(h.expiresTurn==null||G.turn<h.expiresTurn)&&av.char===ch&&av.capacity>0;
+    return assignments(G,ch,ref).filter(function(a){return activeAssignment(G,ch,a);});
+  }
+  // 仅本次查询的倒排表。任免、代行、离任、换日或读档后，下一次查询自然重取。
+  // 用已解析的人物对象作键，重名、无效编号和空位不会被合并。正式行权仍会复核。
+  function activeRoster(G,ref) {
+    var roster=new Map();
+    positions(G,ref).forEach(function(a){
+      read(G,a.pos).holders.forEach(function(h){
+        if(!h.char)return;
+        var ch=availability(G,h.char,a.pos).char;
+        if(!ch)return;
+        var row=assignmentRow(a,h,ch);
+        if(!activeAssignment(G,ch,row))return;
+        if(!roster.has(ch))roster.set(ch,[]);
+        roster.get(ch).push(row);
+      });
     });
+    return roster;
   }
   function select(G,ch,ref) {
     ref=ref||{};
@@ -128,7 +150,7 @@
     if(delegate && delegate!==ch && approved && delegate.alive!==false && !delegate.dead && !delegate._imprisoned && !delegate.imprisoned) return {char:delegate,capacity:1,approved:approved,delegated:true};
     return {char:ch,capacity:Math.max(0,Math.min(1,capacity)),approved:approved,delegated:false};
   }
-  var api={key:key,number:number,identity:identity,read:read,rawHoldersByCharacterId:rawHoldersByCharacterId,walk:walk,scopes:scopes,positions:positions,position:position,assignments:assignments,activeAssignments:activeAssignments,select:select,availability:availability};
+  var api={key:key,number:number,identity:identity,read:read,rawHoldersByCharacterId:rawHoldersByCharacterId,walk:walk,scopes:scopes,positions:positions,position:position,assignments:assignments,activeAssignments:activeAssignments,activeRoster:activeRoster,select:select,availability:availability};
   global.TM=global.TM || {}; global.TM.OfficeHolderState=api;
   if(typeof module!=='undefined' && module.exports) module.exports=api;
 })(typeof window!=='undefined'?window:globalThis);

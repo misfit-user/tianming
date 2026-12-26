@@ -58,8 +58,10 @@
     return grants&&grants.length===1?{actorId:actor.id,organizationId:org.id,authorityRef:grants[0].id,nativeAuthority:grants[0],power:power}:null;
   }
   function principals(fac,power,world){
-    var g=world||G(),out=[];A(g.chars).forEach(function(ch){if(!live(ch)||controlled(ch,g))return;
-      TM.OfficeHolderState.activeAssignments(g,ch,{organizationId:fac.id}).forEach(function(a){var d={organizationId:fac.id,actingPositionId:a.pos.id},principal=a.delegated?TM.OfficeHolderState.identity(g,a.principalCharacterId).char:ch,av=TM.OfficeHolderState.availability(g,principal,a.pos);
+    var g=world||G(),out=[],hs=TM.OfficeHolderState;
+    var index=hs&&hs.activeRoster?hs.activeRoster(g,{organizationId:fac.id}):null;
+    A(g.chars).forEach(function(ch){if(!live(ch)||controlled(ch,g))return;
+      (index?index.get(ch)||[]:hs.activeAssignments(g,ch,{organizationId:fac.id})).forEach(function(a){var d={organizationId:fac.id,actingPositionId:a.pos.id},principal=a.delegated?TM.OfficeHolderState.identity(g,a.principalCharacterId).char:ch,av=TM.OfficeHolderState.availability(g,principal,a.pos);
         if(a.pos.status==='abolished'||a.pos.enabled===false||a.pos.expiresTurn!=null&&g.turn>=a.pos.expiresTurn||a.holder&&a.holder.expiresTurn!=null&&g.turn>=a.holder.expiresTurn||av.char!==ch||!av.capacity)return;
         if(!power||authority(ch,d,power,null,g))out.push({actor:ch,assignment:a});});
       A(nativeState(g)&&nativeState(g).authorities).filter(function(a){return a.characterId===ch.id&&a.status==='active'&&A(a.jurisdiction&&a.jurisdiction.factionIds).indexOf(fac.id)>=0&&(a.expiresTurn==null||g.turn<a.expiresTurn);}).forEach(function(a){

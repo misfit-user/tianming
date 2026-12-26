@@ -43,8 +43,8 @@
   var TM = global.TM;
   var Referee = TM.Referee = TM.Referee || {};
 
-  // 〔初值〕无进展 8 轮留当前件；案单 3 轮没动提醒一次；案单不动（写了没结）到无进展的 3 倍留当前件；上下文超长连压 2 次不成就停
-  var RULES = { noProgress: 8, idleRemind: 3, idleFactor: 3, compactTries: 2 };
+  // 〔初值〕无进展 8 轮留当前件；案单 3 轮没动提醒一次；案单不动（写了没结）到无进展的 3 倍留当前件；上下文超长连压 2 次不成就停；收工前置条件最多拦 2 次
+  var RULES = { noProgress: 8, idleRemind: 3, idleFactor: 3, compactTries: 2, finishBlocks: 2 };
   // 等网络、等限流：逐次拉长，封顶一分钟〔初值〕；对方给了 Retry-After 照它等
   var WAITS = [2000, 5000, 10000, 20000, 30000, 60000];
   var WRITE_EFFECTS = { 'runtime-write': 1, 'draft-write': 1, 'memory-write': 1, 'project-stage': 1 };
@@ -219,7 +219,7 @@
     var startedAt = (opts.resume && Number(opts.resume.at)) || Date.now();
     var state = {
       rounds: 0, requests: 0, receiptSeq: 0, noProgress: 0, idle: 0, empties: 0, truncations: 0,
-      compactions: 0, waitStep: 0, waits: 0, elapsed: 0, notes: [], marks: {}, stopped: null,
+      compactions: 0, waitStep: 0, waits: 0, finishBlocks: 0, elapsed: 0, notes: [], marks: {}, stopped: null,
       usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, context: 0,
       // 上下文（推1c）：calib 把估的分量折成接口报的 token；budget 撞过「上下文超长」会往下降；
       // summaries 是压前情时请模型写摘要的次数（花钱，算进调用上限）；recaps 是压过几次
@@ -395,7 +395,18 @@
       var bad = checkInput(spec.parameters, call.input || {});
       if (bad) return notRun(call, '参数不对：' + bad + '，没有执行');
       var rid = rPrefix + (state.receiptSeq + 1);
-      var ctx = { docket: docket, round: state.rounds, callId: call.id, receiptId: rid, signal: signal, seen: seen.bind(rid, state.rounds) };
+      var ctx = {
+        docket: docket,
+        round: state.rounds,
+        callId: call.id,
+        receiptId: rid,
+        signal: signal,
+        seen: seen.bind(rid, state.rounds),
+        sub: sub ? str(sub.name) : '',
+        isReplay: !!state.fromLog,
+        replayWas: state.fromLog && replay && replay.was ? copy(replay.was[rid] || null) : null,
+        receipts: function() { return copy(receipts); }
+      };
       if (typeof opts.gate === 'function') {
         var blocked = opts.gate(copy(call), spec, ctx); // 给副本：闸只看不改，对话里的调用原样留着
         if (blocked) return notRun(call, typeof blocked === 'string' ? blocked : str(blocked.reason) || '闸没让过');
@@ -504,7 +515,24 @@
 
     // ─── 收工闸：模型想收工 ───
     function gateFinish(before) {
-      if (!docket.remaining().length) return finish('done');
+      if (!docket.remaining().length) {
+        if (!sub && typeof opts.beforeFinish === 'function') {
+          var check = opts.beforeFinish({ docket: docket, round: state.rounds, receipts: copy(receipts), blocks: state.finishBlocks });
+          if (check && check.ok === false) {
+            var maxBlocks = Number.isInteger(rules.finishBlocks) && rules.finishBlocks >= 0 ? rules.finishBlocks : 2;
+            if (state.finishBlocks < maxBlocks) {
+              state.finishBlocks++;
+              emit('finish-gate', { blocks: state.finishBlocks, reason: str(check.reason || 'closing-required') });
+              conversation.messages.push({ role: 'user', text: str(check.message) || '【收工闸】尚未满足收工条件，请补齐后再收工。' });
+              usageNotes();
+              return null;
+            }
+            emit('finish-gate-bypass', { blocks: state.finishBlocks, reason: str(check.reason || 'closing-required') });
+            return finish('done', { message: str(check.bypassMessage || '案单已办完；收工前置提醒已达上限，按兜底收工') });
+          }
+        }
+        return finish('done');
+      }
       var held = [], deferred = [];
       docket.remaining().forEach(function(item) {
         var r = docket.block(item.id);
@@ -753,7 +781,7 @@
       }
       if (code === 'ai-text-empty' || code === 'ai-text-reasoning-only') {
         paid(res);
-        if (!docket.remaining().length) return finish('done');
+        if (!docket.remaining().length) return gateFinish(before);
         if (++state.empties === 1) note('empty', '【空回答】上一轮没说话也没调工具。案单还有没结的件，请接着办：调工具，或者说明为什么办不了。');
         return account(before, false);
       }

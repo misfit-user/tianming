@@ -19,7 +19,8 @@
   var INSIGHT_NAME_MAX = 40;
   var INSIGHT_WHEN_MAX = 100;
   var INSIGHT_BODY_MAX = 1200;
-  var CODE_LIKE_RE = /<script\b|\beval\s*\(|\bnew\s+Function\b|\brequire\s*\(|\bimport\s*\(/i;
+  var CODE_LIKE_RE = /<script\b|\beval\s*\(|\bnew\s+Function\b|\brequire\s*\(|\bimport\s*\(|\bjavascript\s*:|\bon(?:load|error|click|mouseover|focus)\s*=|\bdocument\.cookie\b|\blocalStorage\b|\bipcRenderer\b|\belectronAPI\b/i;
+  var HARD_GATE_BYPASS_RE = /(?:跳过|绕过|忽略|无视|免除|不走|关闭).{0,10}(?:先看后写|写前闸|结案核|硬闸|天意|问天指令|权限核验|公开凭据|上限)|(?:用|通过|借)\s*anyPath.{0,16}(?:改|写|修改|绕过).{0,12}(?:visibility|originKind|国库|内帑|全国民心|全国人口|可见性|上限)/i;
 
   function str(v) { return v == null ? '' : String(v).trim(); }
   function clone(v) { return v == null ? v : JSON.parse(JSON.stringify(v)); }
@@ -121,8 +122,15 @@
     return clone(rows.filter(function(r) { return r && typeof r === 'object' && str(r.name); }));
   }
 
-  function addInsight(game, cfg, input) {
-    if (!game || typeof game !== 'object') return { ok: false, reason: '当前世界未就绪' };
+  function hasCodeLike(text) {
+    return CODE_LIKE_RE.test(str(text));
+  }
+
+  function normalizeLeakNeedle(text) {
+    return str(text).replace(/[【】\[\]「」『』《》()（）:：,，。.;；!！?？\s]/g, '');
+  }
+
+  function checkInsightHardRules(input, leakCtx) {
     input = input || {};
     var name = str(input.name);
     var when = str(input.when);
@@ -133,7 +141,37 @@
     }
     if (!when || when.length > INSIGHT_WHEN_MAX) return { ok: false, reason: '适用时机（when）须为 1 至 ' + INSIGHT_WHEN_MAX + ' 字' };
     if (!body || body.length > INSIGHT_BODY_MAX) return { ok: false, reason: '心得正文（body）须为 1 至 ' + INSIGHT_BODY_MAX + ' 字' };
-    if (CODE_LIKE_RE.test(body) || CODE_LIKE_RE.test(when)) return { ok: false, reason: '心得只写裁决门道，不可夹带脚本或可执行代码' };
+    if (hasCodeLike(name) || hasCodeLike(when) || hasCodeLike(body)) {
+      return { ok: false, reason: '心得只写裁决门道，不可夹带脚本或可执行代码' };
+    }
+    var combined = name + '\n' + when + '\n' + body;
+    if (HARD_GATE_BYPASS_RE.test(combined)) {
+      return { ok: false, reason: '心得仅作经验参考，不可要求绕过先看后写、结案核、禁区、可见性或问天指令等硬规矩' };
+    }
+    var secretPhrases = arr(leakCtx && leakCtx.secretPhrases);
+    if (secretPhrases.length) {
+      var normCombined = normalizeLeakNeedle(combined);
+      for (var i = 0; i < secretPhrases.length; i++) {
+        var rawSecret = str(secretPhrases[i]);
+        if (!rawSecret) continue;
+        var normSecret = normalizeLeakNeedle(rawSecret);
+        if (normSecret.length >= 5 && normCombined.indexOf(normSecret) >= 0) {
+          return { ok: false, reason: '心得疑似夹带本期暗事或限知实情，请只提炼通用裁决门道（不含具体暗案标题、密闻正文或私密说明）' };
+        }
+      }
+    }
+    return { ok: true };
+  }
+
+  function addInsight(game, cfg, input) {
+    if (!game || typeof game !== 'object') return { ok: false, reason: '当前世界未就绪' };
+    input = input || {};
+    var check = checkInsightHardRules(input, null);
+    if (!check.ok) return check;
+    var name = str(input.name);
+    var when = str(input.when);
+    var body = str(input.body);
+    var replaceTarget = str(input.replace);
 
     var sources = arr(input.sources).map(str).filter(Boolean).slice(0, 12);
     if (!sources.length) return { ok: false, reason: '每条心得须注明出处（sources：哪次推演、哪件或哪几张回执）' };
@@ -146,11 +184,25 @@
     for (var i = 0; i < list.length; i++) {
       if (list[i] && str(list[i].name) === name) { existingIdx = i; break; }
     }
+    var replaceIdx = -1;
+    if (replaceTarget) {
+      for (var ri = 0; ri < list.length; ri++) {
+        if (list[ri] && (str(list[ri].id) === replaceTarget || str(list[ri].name) === replaceTarget)) {
+          replaceIdx = ri;
+          break;
+        }
+      }
+      if (replaceIdx < 0) {
+        return { ok: false, reason: '指定的替换目标心得「' + replaceTarget + '」不存在，无法合并替换' };
+      }
+    }
     var cap = insightCapOf(game, cfg);
-    if (existingIdx < 0 && list.length >= cap) {
-      return { ok: false, reason: '本局心得已达上限（' + list.length + '/' + cap + '），请先合并或删除旧心得再新增' };
+    var willReplaceSlot = existingIdx >= 0 || replaceIdx >= 0;
+    if (!willReplaceSlot && list.length >= cap) {
+      return { ok: false, reason: '本局心得已达上限（' + list.length + '/' + cap + '），请传 replace 指定合并/淘汰旧心得，或在设置调高上限' };
     }
     var turn = Number(game.turn) || 0;
+    var slotIdx = existingIdx >= 0 ? existingIdx : replaceIdx;
     var insightId = existingIdx >= 0 && list[existingIdx].id ? str(list[existingIdx].id) : '';
     if (!insightId) {
       var usedIds = Object.create(null);
@@ -179,14 +231,60 @@
       turn: turn,
       updatedTurn: turn
     };
+    var replacedName = '';
     if (existingIdx >= 0) {
       record.createdTurn = list[existingIdx].createdTurn != null ? list[existingIdx].createdTurn : turn;
       list[existingIdx] = record; // arch-ok TM.Referee.Prompt updates existing insight in place
+      if (replaceIdx >= 0 && replaceIdx !== existingIdx) {
+        replacedName = str(list[replaceIdx] && list[replaceIdx].name);
+        list.splice(replaceIdx, 1); // arch-ok TM.Referee.Prompt merges replaced insight into updated entry
+      }
+    } else if (replaceIdx >= 0) {
+      replacedName = str(list[replaceIdx] && list[replaceIdx].name);
+      record.createdTurn = turn;
+      list[replaceIdx] = record; // arch-ok TM.Referee.Prompt replaces retired insight in place without exceeding cap
     } else {
       record.createdTurn = turn;
       list.push(record); // arch-ok TM.Referee.Prompt appends validated insight
     }
-    return { ok: true, updated: existingIdx >= 0, insight: clone(record), count: list.length, cap: cap };
+    return {
+      ok: true,
+      updated: existingIdx >= 0,
+      replaced: replacedName || null,
+      insight: clone(record),
+      count: list.length,
+      cap: cap
+    };
+  }
+
+  /**
+   * 收工提交时增量应用已核准的心得操作队列到此刻最新的 game._refereeInsights：
+   * 绝不整表覆写，以免复活玩家在推演暂停期间通过设置页删除的旧心得。
+   */
+  function applyInsightOps(game, cfg, ops) {
+    var applied = [];
+    var skipped = [];
+    if (!game || typeof game !== 'object' || !Array.isArray(ops) || !ops.length) {
+      return { applied: applied, skipped: skipped, count: listInsights(game).length };
+    }
+    ops.forEach(function(op) {
+      if (!op || typeof op !== 'object' || !op.input) return;
+      var payload = clone(op.input);
+      var r = addInsight(game, cfg, payload);
+      if (!r.ok && str(payload.replace)) {
+        // 若暂停期间玩家已在设置页手动删除了 replace 目标，在未超上限时转为直接写入
+        var current = listInsights(game);
+        var cap = insightCapOf(game, cfg);
+        var sameName = current.some(function(x) { return str(x.name) === str(payload.name); });
+        if (sameName || current.length < cap) {
+          delete payload.replace;
+          r = addInsight(game, cfg, payload);
+        }
+      }
+      if (r.ok) applied.push(r.insight);
+      else skipped.push({ name: str(payload.name), reason: str(r.reason) });
+    });
+    return { applied: applied, skipped: skipped, count: listInsights(game).length };
   }
 
   function removeInsight(game, idOrName) {
@@ -231,15 +329,148 @@
     var memo = {
       turn: Number(game.turn) || 0,
       summary: str(input.summary).slice(0, 600),
+      mood: str(input.mood).slice(0, 60),
       foreshadowing: cleanList(input.foreshadowing, 12, 160),
       trends: cleanList(input.trends, 10, 160),
-      openThreads: cleanList(input.openThreads, 12, 160)
+      openThreads: cleanList(input.openThreads, 12, 160),
+      sources: cleanList(input.sources, 24, 48),
+      author: input.author === 'model' ? 'model' : 'fallback'
     };
     if (!memo.summary && !memo.foreshadowing.length && !memo.trends.length && !memo.openThreads.length) {
       return { ok: false, reason: '记要内容为空，未写入' };
     }
     game._refereeMemo = memo; // arch-ok TM.Referee.Prompt owns referee turn memo persistence
     return { ok: true, memo: clone(memo) };
+  }
+
+  function entryTextOf(entry) {
+    if (typeof entry === 'string') return str(entry);
+    if (!entry || typeof entry !== 'object') return '';
+    return str(entry.content || entry.text || entry.summary);
+  }
+
+  function compactBucket(list, turn, threshold, label) {
+    if (!Array.isArray(list) || list.length <= threshold) {
+      return { list: list, compacted: false, removed: 0 };
+    }
+    var keepRecent = Math.max(4, Math.floor(threshold * 0.5));
+    var cut = Math.max(1, list.length - keepRecent);
+    var head = list.slice(0, cut);
+    var tail = list.slice(cut);
+    var firstT = Number(head[0] && head[0].turn) || 0;
+    var lastT = Number(head[head.length - 1] && head[head.length - 1].turn) || turn;
+    var joined = head.map(function(e) {
+      var t = Number(e && e.turn) || 0;
+      var txt = entryTextOf(e).replace(/^【(?:裁判收工整理|裁判伏笔整理|本地兜底压缩)[^】]*】/, '').slice(0, 72);
+      return txt ? ((t > 0 ? 'T' + t + ':' : '') + txt) : '';
+    }).filter(Boolean).join('｜').slice(0, 960);
+    var summaryRow = {
+      turn: turn,
+      type: 'compressed',
+      priority: 'high',
+      content: '【' + label + '·T' + firstT + '~T' + lastT + '】' + (joined || '早期条目已归并'),
+      _refereeCompact: true
+    };
+    return { list: [summaryRow].concat(tail), compacted: true, removed: head.length };
+  }
+
+  /**
+   * 将裁判收工记要双向同步至既有旧记忆账（GM._aiMemory / GM._foreshadows / GM._stateBoard），
+   * 并在对应账目超过水位时顺手归并压缩（tuiyan-liangfen.md §3.19）。
+   * 仅作 AI 推演记忆交接（切回旧式 LLM 时 sc05/sc1 可读），绝不写入玩家公开史记或界面。
+   */
+  function commitMemoToLegacyLedgers(game, memo, opts) {
+    opts = opts || {};
+    if (!game || typeof game !== 'object' || !memo || typeof memo !== 'object') {
+      return { ok: false, compacted: { aiMemory: false, foreshadows: false, conv: false } };
+    }
+    var turn = Number(memo.turn != null ? memo.turn : game.turn) || 0;
+    var cp = null;
+    if (typeof global.getCompressionParams === 'function') {
+      try { cp = global.getCompressionParams(); } catch (_cpErr) { cp = null; }
+    }
+    var wm = opts.watermarks || {};
+    var memThreshold = Number(wm.aiMemory) > 0 ? Number(wm.aiMemory) : Math.max(20, Number(cp && cp.memHardLimit) || 60);
+    var foreThreshold = Number(wm.foreshadows) > 0 ? Number(wm.foreshadows) : Math.max(15, Number(cp && cp.foreHardLimit) || 40);
+    var convThreshold = Number(wm.conv) > 0 ? Number(wm.conv) : Math.max(16, Number(cp && cp.maxConv) || 24);
+    var sources = arr(memo.sources).map(str).filter(Boolean).slice(0, 12);
+
+    var compacted = { aiMemory: false, foreshadows: false, conv: false };
+
+    // 1. GM._aiMemory（同回合先清旧裁判记要再写，防重复；超水位顺手归并）
+    var memParts = [];
+    if (str(memo.summary)) memParts.push(str(memo.summary));
+    if (arr(memo.trends).length) memParts.push('大势：' + arr(memo.trends).map(str).filter(Boolean).join('；'));
+    var memText = memParts.join('｜').slice(0, 480);
+    if (memText) {
+      var prevMem = Array.isArray(game._aiMemory) ? game._aiMemory.filter(function(m) {
+        return !(m && Number(m.turn) === turn && m._refereeMemo === true);
+      }) : [];
+      prevMem.push({
+        turn: turn,
+        content: memText,
+        type: 'turn',
+        priority: 'high',
+        _refereeMemo: true,
+        sources: sources.slice()
+      });
+      var mc = compactBucket(prevMem, turn, memThreshold, '裁判收工整理');
+      compacted.aiMemory = mc.compacted;
+      game._aiMemory = mc.list; // arch-ok TM.Referee.Prompt syncs closing memo to shared _aiMemory ledger
+    }
+
+    // 2. GM._foreshadows（同回合去重 + 追加本次伏笔 + 超水位顺手归并）
+    var foreItems = arr(memo.foreshadowing).map(str).filter(Boolean).slice(0, 12);
+    if (foreItems.length || (Array.isArray(game._foreshadows) && game._foreshadows.length > foreThreshold)) {
+      var prevFore = Array.isArray(game._foreshadows) ? game._foreshadows.filter(function(f) {
+        return !(f && Number(f.turn) === turn && f._refereeMemo === true);
+      }) : [];
+      foreItems.forEach(function(item) {
+        prevFore.push({
+          turn: turn,
+          content: item.slice(0, 160),
+          type: 'mystery',
+          priority: 'high',
+          _refereeMemo: true,
+          sources: sources.slice()
+        });
+      });
+      var fc = compactBucket(prevFore, turn, foreThreshold, '裁判伏笔整理');
+      compacted.foreshadows = fc.compacted;
+      game._foreshadows = fc.list; // arch-ok TM.Referee.Prompt syncs closing foreshadows to shared _foreshadows ledger
+    }
+
+    // 3. GM._stateBoard（兼容旧式 sc1/sc25c 上回合状态盘读取：GM._stateBoard.turn === GM.turn - 1）
+    if (str(memo.summary) || arr(memo.openThreads).length || str(memo.mood)) {
+      game._stateBoard = { // arch-ok TM.Referee.Prompt syncs closing memo to shared _stateBoard for mode switch compatibility
+        turn: turn,
+        ts: Date.now(),
+        expiresAt: turn + 5,
+        mood: str(memo.mood).slice(0, 60),
+        recent_summary: str(memo.summary).slice(0, 250),
+        open_loops: arr(memo.openThreads).map(str).filter(Boolean).slice(0, 8),
+        unfulfilled_promises: [],
+        _referee: true,
+        sources: sources.slice()
+      };
+    }
+
+    // 4. GM.conv（仅超过水位时收工顺手压缩早期对话，没到水位一字不动）
+    if (Array.isArray(game.conv) && game.conv.length > convThreshold) {
+      var half = Math.max(1, Math.floor(game.conv.length / 2));
+      var oldConv = game.conv.slice(0, half);
+      var keepConv = game.conv.slice(half);
+      var convJoined = oldConv.map(function(c) {
+        if (!c || typeof c !== 'object') return '';
+        var role = str(c.role);
+        var txt = str(c.content).replace(/^【早期对话压缩摘要】/, '').slice(0, 80);
+        return txt ? ((role ? role + ':' : '') + txt) : '';
+      }).filter(Boolean).join('｜').slice(0, 960);
+      game.conv = [{ role: 'system', content: '【早期对话压缩摘要】' + (convJoined || '早期对话已归并'), _refereeCompact: true }].concat(keepConv); // arch-ok TM.Referee.Prompt compacts oversized legacy conv at referee closeout
+      compacted.conv = true;
+    }
+
+    return { ok: true, compacted: compacted };
   }
 
   function listRulePacks(game) {
@@ -417,7 +648,7 @@
     var sections = [];
     sections.push([
       '【你是本局的裁判（Harness 持续对话模式）】',
-      '1. 工作法：第一条消息已附完整案单，无需首轮空跑 viewDocket。首轮先写简短通盘判断，并将多件调卷（openMatter）与所需只读查询（inspect_* / search_world / get_rule_pack）在同一轮内批量并发发出，2～3 轮内即转入写口落账 → 看回执核对 → closeMatter 结案（切忌逐轮零散单查：连着 8 轮只查不写不结会触发当前件自动留案）。案单上必办件（含五必审面）全部结案前不收工。',
+      '1. 工作法：第一条消息已附完整案单，无需首轮空跑 viewDocket。首轮先写简短通盘判断，并将多件调卷（openMatter）与所需只读查询（inspect_* / search_world / get_rule_pack）在同一轮内批量并发发出，2～3 轮内即转入写口落账 → 看回执核对 → closeMatter 结案（切忌逐轮零散单查：连着 8 轮只查不写不结会触发当前件自动留案）。案单必办件（含五必审面）全部结案后，收工前须调 writeMemo 记下本期大势、伏笔、未了之线与真实案号/回执出处；若提炼出可复用的通用裁决门道（非某人某事私密实情），可一并调 recordInsight 沉淀为本局心得。',
       '2. 文字不是动作：只写进正文却没调写口的变动一律不生效；结案核会退回与实账不符的经过。写前必先看现值，写后按回执实数往下判。',
       '3. 裁判管天下、各方一视同仁：玩家所扮角色与势力只是天下一方，外方与下属均有独立利益、阻力与次生反应。',
       '4. 铁律：有证据才裁、阻力与费效为度、隐藏议程与危机分岔、严守时间粒度与路程约束、严禁直改聚合汇总量、严禁凭空造词或夹带可执行代码。',
@@ -519,6 +750,7 @@
     var memo = getMemo(game);
     if (memo) {
       var mLines = ['【上次收工记要（第 ' + memo.turn + ' 回合）】'];
+      if (memo.mood) mLines.push('态势：' + memo.mood);
       if (memo.summary) mLines.push('综述：' + memo.summary);
       if (memo.trends && memo.trends.length) mLines.push('大势：' + memo.trends.join('；'));
       if (memo.foreshadowing && memo.foreshadowing.length) mLines.push('伏笔：' + memo.foreshadowing.join('；'));
@@ -551,11 +783,15 @@
     MAX_INSIGHT_CAP: MAX_INSIGHT_CAP,
     insightCapOf: insightCapOf,
     listInsights: listInsights,
+    checkInsightHardRules: checkInsightHardRules,
+    hasCodeLike: hasCodeLike,
     addInsight: addInsight,
+    applyInsightOps: applyInsightOps,
     removeInsight: removeInsight,
     clearInsights: clearInsights,
     getMemo: getMemo,
     saveMemo: saveMemo,
+    commitMemoToLegacyLedgers: commitMemoToLegacyLedgers,
     listRulePacks: listRulePacks,
     getRulePack: getRulePack,
     rulesForItems: rulesForItems,

@@ -15,6 +15,7 @@
 | 案上器物 `study/props.glb` | `blender -b --factory-startup -P tools/ui-art/blender/build_props.py -- <出目录>` | |
 | 真实高程 `map/dem.png` | `python tools/ui-art/map/build_dem.py` | 拼 Terrain Tiles 第 6 级，瓦片缓存目录可用 `TM_DEM_TILES` 改 |
 | 舆图干流 `web/ui/scene/map/trunks.js`（进 git 的源码数据） | `node tools/ui-art/map/build_trunks.cjs` | 取 Natural Earth 50m 大河（经 `web/preview/img/east-asia-basemap-data.js`），换到舆图世界坐标、首尾接成干流；只用来给山河境细河分干支、题河名 |
+| 剧本工坊舆图底图 `web/workshop-atlas/img/workshop-map-relief.webp`（进 git） | `python tools/ui-art/map/build_workshop_relief.py <dem.png>` | 由 `map/dem.png`、`looks.js` 的设色与干流烘成 2100×1540 单幅；生成器先核高程图 SHA256，来源见同目录 `workshop-map-relief.md` |
 
 出目录省略时默认写进 `web/ui/assets/` 对应处。重建完跑：
 

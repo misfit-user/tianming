@@ -129,6 +129,9 @@ release-hot/hot-latest.json
 !web/vendor/shanhe25d/fallback.webp
 !web/vendor/shanhe25d/water.png
 
+# 剧本工坊舆图的浮雕底图：开舆图时直接读，新检出与热更都得带上（来源与生成器见同目录 .md）
+!web/workshop-atlas/img/workshop-map-relief.webp
+
 # Local test profiles and duplicated snapshots stay on disk.
 docs/**/sessionData/
 docs/**/userData/

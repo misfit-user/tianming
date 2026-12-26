@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>天命 · 剧本工坊（开发页）</title>
+<link rel="stylesheet" href="../kit/tokens.css">
+<link rel="stylesheet" href="../kit/fonts.css">
+<link rel="stylesheet" href="../kit/qi.css">
+<link rel="stylesheet" href="../screens/screens.css">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #120a06; }
+  .reopen { position: fixed; left: 50%; top: 45%; transform: translate(-50%, -50%); }
+</style>
+</head>
+<body class="q-root">
+<div id="tm-newui-root" class="q-root"></div>
+<script type="module">
+// 剧本工坊的开发页：不起三维场景与游戏内核，直接开工作台。官方剧本自行载入 scenarios/*.js；写回、试玩不可用。
+// ?open=<官方剧本 id> 直接以该卷开卷（截图、冒烟用）
+import { h } from '../core/dom.js';
+import { installViewport } from '../core/viewport.js';
+import { installSettings } from '../core/settings.js';
+import { installOrnaments, installTiao, yapai } from '../kit/index.js';
+import { openWorkshop } from '../workshop/index.js';
+
+installViewport();
+installSettings();
+installOrnaments();
+installTiao();
+const root = document.getElementById('tm-newui-root');
+const again = yapai('再开工坊', { onclick: () => { again.remove(); start(); } });
+again.classList.add('reopen');
+
+async function start() {
+  const ws = await openWorkshop({ onClose: () => root.append(again) });
+  window.__workshop = ws;
+  return ws;
+}
+start();
+</script>
+</body>
+</html>

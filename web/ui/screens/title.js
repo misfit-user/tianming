@@ -74,7 +74,26 @@ export function createTitle({ root, stage, study, game, onEnter }) {
     else if (key === 'classic') switchUiMode('old');
     else if (key === 'fullscreen') toggleBrowserFullscreen();
     else if (key === 'quit') game.config.quit();
-    else juan({ title: '著卷', note: '剧本工坊', width: '34rem', content: h('p', { style: { margin: 0, lineHeight: 2 } }, '剧本工坊不在这一版里。') });
+    else if (key === 'author') openAuthoring();
+  }
+
+  // ---------- 著卷：剧本工坊（全屏一幕，用时才载；试玩把那一卷交回开卷流程） ----------
+  async function openAuthoring() {
+    busy = true;
+    drift = false;
+    el.classList.remove('on');
+    const back = () => { busy = false; drift = true; fill(); el.classList.add('on'); };
+    try {
+      const { openWorkshop } = await import('../workshop/index.js');
+      await openWorkshop({
+        stage,
+        onPlaytest: (sid, mode) => { busy = false; startNew(sid, mode); },
+        onClose: (why) => { if (why !== 'playtest') back(); }
+      });
+    } catch (err) {
+      back();
+      juan({ title: '著卷', note: '剧本工坊', width: '30rem', content: h('p', { style: { margin: 0, lineHeight: 2 } }, '剧本工坊没能打开：' + plainError(String(err && err.message || err))) });
+    }
   }
 
   // ---------- 開卷：选卷 ----------

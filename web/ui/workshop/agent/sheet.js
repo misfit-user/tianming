@@ -10,8 +10,8 @@ import { readIssues, issueLine } from '../model/checkup.js';
 
 // o：{ work（mapwork.js 的 layOut）, fx（commit.js 的 effectRows）, off（Set：舍掉的第几处）, fxOff（Set：舍掉的那几条的编号）,
 //      doubts(hunk) → [{ label, reason }], verdict（校验差量那一块，见下，可缺）, applyLabel, look(row, many) → 翻到那一处的动作 | null（many：一捆，翻到头一处，名录里只列这一轮动到的）,
-//      circle(idxs)（图上的几处圈出来看）, point(idxs)（指着图上的哪几条）, spread（spread.js：摊在案上；可缺）, onpaint, oncommit, ondiscard }
-// → { el, note, acts, all(take), drop(idxs), take(idxs, on)（图上勾的）, find(idx) → 图上那一条画在哪儿, settle(), reset() }
+//      circle(idxs)（图上的几处圈出来看）, point(idxs)（指着图上的哪几条）, spread（spread.js：摊在案上；可缺）, onpaint, oncommit, onjury（可缺）, ondiscard }
+// → { el, note, acts, all(take), drop(idxs), take(idxs, on)（图上勾的）, find(idx) → 图上那一条画在哪儿, seat(idxs) → 那几处各画在哪一件上, hang(批语)（见 jury.js 的 marks）, settle(), reset() }
 export function createSheet(o) {
   const { work, fx, off, fxOff, spread } = o;
   const { entries } = work, every = entries.map((_d, i) => i), chapters = chaptersOf(groupsOf(work));
@@ -21,7 +21,9 @@ export function createSheet(o) {
   // ---------- 取舍 ----------
   const verb = o.applyLabel || '落笔';
   const goBtn = h('button.ws-pb.solid', { type: 'button', onclick: () => o.oncommit() });
+  const juryBtn = o.onjury && entries.length ? h('button.ws-pb', { type: 'button', title: '另请史官、谏官，各从头看一遍取着的几处：一位考史实与设定，一位看平衡与死局。只看不改，各要问几回模型', onclick: () => o.onjury() }, '会审') : null;
   const dropBtn = h('button.ws-pb', { type: 'button', title: '这一轮的改动都不要', onclick: () => o.ondiscard() }, '放弃');
+  const keys = [goBtn, juryBtn, dropBtn];
   function state(v) {
     const on = v.refs.filter(([set, id]) => !set.has(id)).length, at = v.box.parentNode && v.box.parentNode.parentNode;
     v.box.checked = on === v.refs.length && on > 0;
@@ -75,7 +77,7 @@ export function createSheet(o) {
     h('p.ag-also', '存在本机，往后共事国师按需想起；随这份折子落下才存，放弃就不存。存下了 Ctrl+Z 撤不回；不要了，点笺下右边那一圈，在「会话上下文」里删。')) : null;
   const gist = [...drawn.gist, fx.length && '记下 ' + fx.length + ' 条', entries.length ? '' : '稿子不动'].filter(Boolean).join(' · ');
   const note = h('div.ag-note');
-  const acts = h('footer.ag-acts.stick', goBtn, dropBtn);
+  const acts = h('footer.ag-acts.stick', keys);
   const ye = h('div.ag-ye', drawn.els, fxEl);
   // 摊开：折面挪到案上去，收着的都展开；席上原处换成总目，一章一行，点章名翻到那一折。收折：挪回来，原先收着的照旧收起
   const flip = spread && (drawn.count + fx.length > 3 || folds.some((f) => !f.open)) ? linkBtn('', '', () => (flip.classList.contains('on') ? spread.stow() : unfurl()), '.ag-tanbtn') : null;
@@ -99,8 +101,10 @@ export function createSheet(o) {
   lean(false);   // 上一份折子里舍掉的带了过来，靠着它们的也不取
   sync();
   const refsOf = (idxs) => { const hit = new Set(idxs); return spots(chapters.flatMap((c) => c.rows).filter((r) => r.idxs.some((i) => hit.has(i)))); };
+  let hung = [];
   return {
-    el, note, acts, find: drawn.find,
+    el, note, acts, find: drawn.find, seat: drawn.seat,
+    hang(list) { for (const x of hung) x.remove(); hung = list.flatMap(({ idxs, make }) => drawn.seat(idxs).map((at) => { const x = make(); at.append(x); return x; })); },
     all: (take) => mark(whole, take),
     take: (idxs, on) => mark(refsOf(idxs), on),
     // 连名带号的一处，舍一样就都舍
@@ -113,8 +117,8 @@ export function createSheet(o) {
       ye.classList.add('settled');
       if (spread && spread.holds(leaf)) spread.stow();
     },
-    // 没落成：两枚钮摆回来；键盘原在「落笔」上的，还给它
-    reset() { put(acts, goBtn, dropBtn); sync(); if (!document.activeElement || document.activeElement === document.body) goBtn.focus({ preventScroll: true }); }
+    // 没落成：几枚钮摆回来；键盘原在「落笔」上的，还给它
+    reset() { put(acts, ...keys); sync(); if (!document.activeElement || document.activeElement === document.body) goBtn.focus({ preventScroll: true }); }
   };
 }
 

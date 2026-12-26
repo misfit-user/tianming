@@ -76,6 +76,9 @@ export function reviewOf(rv, place) {
   const findings = ((rv && rv.findings) || []).filter((f) => f && (f.issue || f.suggestion)).sort((a, b) => (RANK[a.severity] ?? 3) - (RANK[b.severity] ?? 3)).map((f) => Object.assign({}, f, { at: f.location ? place(f.location) : null }));
   return { k: 'review', summary: (rv && rv.summary) || '', findings, on: findings.flatMap((f, i) => (f.severity !== '低' ? [i] : [])) };
 }
+// 一条毛病：勾、问题、改法，底下一行是轻重、哪一类、说的是哪儿。审阅、会审同用
+export const findingRow = (f, tick, where) => h('li' + (f.severity === '高' ? '.hi' : f.severity === '中' ? '.mid' : ''), h('label', tick, h('span', h('b', f.issue || f.suggestion), f.issue && f.suggestion ? h('span.ag-fix', f.suggestion) : null)),
+  h('small', h('em', f.severity || '提示'), f.dimension || '', where));
 // seek(记着的一处, 名目) → 翻过去的动作（眼下已不在稿上的为 null）；send(交给国师的话, 笺上显的话, { goals }（勾上的几条，一条一件差事）)
 export function reviewCard(x, { seek, send }) {
   const rows = x.findings;
@@ -88,10 +91,9 @@ export function reviewCard(x, { seek, send }) {
   const tally = ['高', '中', '低'].map((k) => [k, rows.filter((f) => f.severity === k).length]).filter((x) => x[1]).map((x) => x[0] + ' ' + x[1]).join(' · ');
   sync();
   return card('.review', '审阅', tally || (rows.length ? rows.length + ' 条' : ''), x.summary ? h('div.ag-sum', prose(x.summary)) : null,
-    rows.length ? h('ul', rows.map((f, i) => {
+    rows.length ? h('ul.ag-finds', rows.map((f, i) => {
       const run = f.at ? seek(f.at.pos, f.at.label) : null;
-      return h('li' + (f.severity === '高' ? '.hi' : f.severity === '中' ? '.mid' : ''), h('label', ticks[i], h('span', h('b', f.issue || f.suggestion), f.issue && f.suggestion ? h('span.ag-fix', f.suggestion) : null)),
-        h('small', h('em', f.severity || '提示'), f.dimension || '', run ? h('button.ag-link', { type: 'button', title: '在主案上翻到：' + f.at.label, onclick: run }, clip(/[A-Za-z_]{3}/.test(f.location) ? f.at.label : f.location, 26)) : f.location ? h('span', clip(f.location, 26)) : null));
+      return findingRow(f, ticks[i], run ? h('button.ag-link', { type: 'button', title: '在主案上翻到：' + f.at.label, onclick: run }, clip(/[A-Za-z_]{3}/.test(f.location) ? f.at.label : f.location, 26)) : f.location ? h('span', clip(f.location, 26)) : null);
     })) : h('p.ag-dim', '没发现明显的问题。'),
     rows.length ? footOf(go) : null);
 }

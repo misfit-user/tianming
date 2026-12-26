@@ -4074,8 +4074,17 @@
   }
 
   // 方向D · 审阅模式的初始 user：把审阅重点（或玩家指定的关注点）+ 草稿现状 + 缺口喂给审阅官
-  function _buildReviewUser(draft, userRequest, surfaces, editorContext) {
+  // changes：只审刚改的一批，不是整个剧本。一条一个编号，批语凭编号认回是哪一条
+  function _buildReviewUser(draft, userRequest, surfaces, editorContext, changes) {
     var focus = String(userRequest || '').trim();
+    if (changes) {
+      return ['【待审的改动】国师照作者的要求改了剧本，还没落定。你读到的已是改后的样子，各条写的是「改前 → 改后」：\n' + changes,
+        focus ? '\n【作者的要求】\n' + focus : '',
+        '\n只审这一批，连同被它们牵动到的地方（引用、数目、前后说法是否还对得上）。剧本里原有的、与这一批不相干的毛病不归这一回管，不必报。',
+        '\n【草稿现状】\n' + _draftSummary(draft),
+        '\n开始：先用读工具充分查证，再调用 submitReview 提交结构化报告。findings 每条的 location 先写它说的是上面第几条改动（如「3」「2、5」，照上面的编号，不是批语自己的次序），再写那一条的名目；没有值得批的，findings 交空列表，在 summary 里说清查证过什么。不要修改剧本。'
+      ].filter(Boolean).join('\n');
+    }
     var lines = [focus ? ('【本次审阅重点】\n' + focus + '\n（在全面体检基础上，重点关注以上方面。）') : '【任务】对整个剧本做一次全面体检。'];
     if (editorContext) lines.push('\n【当前编辑上下文】玩家正在查看：' + editorContext + '（如有相关问题可优先点到）。');
     lines.push('\n【草稿现状】\n' + _draftSummary(draft));
@@ -4451,7 +4460,7 @@
       conversation.push(_fu);
       try { _priorTokens = _estimateTokens(_convJson(opts.priorConversation)); } catch (e) {}
     } else {
-      var _iu = { role: 'user', text: explainOnly ? _buildExplainUser(draft, userRequest, surfaces, editorContext) : (qaOnly ? _buildQaUser(draft, userRequest, surfaces, editorContext) : (reviewOnly ? _buildReviewUser(draft, userRequest, surfaces, editorContext) : _buildInitialUser(draft, userRequest, surfaces, editorContext, exemplars, opts.memory || '', opts.runHistory || ''))) };
+      var _iu = { role: 'user', text: explainOnly ? _buildExplainUser(draft, userRequest, surfaces, editorContext) : (qaOnly ? _buildQaUser(draft, userRequest, surfaces, editorContext) : (reviewOnly ? _buildReviewUser(draft, userRequest, surfaces, editorContext, opts.reviewChanges) : _buildInitialUser(draft, userRequest, surfaces, editorContext, exemplars, opts.memory || '', opts.runHistory || ''))) };
       _iu.userInstruction = userWords;
       if (_turnImages) _iu.images = _turnImages;
       conversation = [_iu];

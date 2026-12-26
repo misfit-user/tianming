@@ -8,12 +8,13 @@ const J = (v) => JSON.stringify(v);
 const tick = (ms = 5) => new Promise((ok) => setTimeout(ok, ms));
 
 // → { asked, gone, play(rounds) }：asked 是每回交到模型手里的话；gone 不走流的那几问里，那头半路不等了的是第几问；rounds 一轮一轮念，每轮几样：{ think } 思索、{ say } 说话、
-// { name, input } 调工具、{ fail: 码, message } 出错、{ usage } 末了报的用量；前三样可带 slow：一截截地到，隔几毫秒一截；{ hold } 先停这么久。本子念完了就收尾
+// { name, input } 调工具、{ fail: 码, message } 出错、{ usage } 末了报的用量；前三样可带 slow：一截截地到，隔几毫秒一截；{ hold } 先停这么久。本子念完了就收尾。
+// 几处同时来问的（会审），本子写成一个函数：(这一问的 messages, 第几问) → 这一轮
 function installFakeModel() {
   const asked = [], gone = [];
   let script = [];
   function reply(url, init) {
-    const body = JSON.parse(init.body), items = script.shift() || [{ name: 'finish', input: { status: 'completed', summary: '好了' } }];
+    const body = JSON.parse(init.body), items = (typeof script === 'function' ? script(body.messages, asked.length) : script.shift()) || [{ name: 'finish', input: { status: 'completed', summary: '好了' } }];
     asked.push(J(body.messages));
     const bad = items.find((x) => x.fail);
     if (bad) return new Response(J({ error: { message: bad.message } }), { status: bad.fail, headers: { 'content-type': 'application/json' } });

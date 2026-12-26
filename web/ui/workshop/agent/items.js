@@ -17,7 +17,7 @@ export const doubtLine = (list) => (list.length ? h('p.ag-doubt', h('em', '待�
 
 // chapters：bundles.js 的 chaptersOf。o：{ tick(rows, title) → 勾 | null, doubts(hunk) → [{ label, reason }], look(row, many) → 「看」那枚钮 | null（many：一捆，不止这一处）,
 //   circle(rows) → 图上的几处圈出来看的那枚「看」| null, point(rows)（指着图上的哪几条；[]：没指着）, folds（收着的几处记在这里，见 values.js 的 foldOf） }
-// → { els（一章一块）, heads（立了章名的，一章一样：{ title, gist, rows, el }）, gist（总起来的几句）, count（几件）, find(idx) → 图上那一条画在哪儿（收着的先展开） | null }
+// → { els（一章一块）, heads（立了章名的，一章一样：{ title, gist, rows, el }）, gist（总起来的几句）, count（几件）, find(idx) → 图上那一条画在哪儿（收着的先展开） | null, seat(idxs) → 说到这几处的那几件，各画在哪儿 }
 export function drawChapters(chapters, { tick = () => null, doubts = () => [], look = () => null, circle = () => null, point = null, folds = null } = {}) {
   const units = chapters.flatMap((c) => c.units), headed = chapters.length > 1 && units.length > HEADED;
   const crowded = units.length > CROWDED, brief = units.filter((u) => u.kind === 'entry' && u.g.status === 'added').length > CARDS;
@@ -89,14 +89,15 @@ export function drawChapters(chapters, { tick = () => null, doubts = () => [], l
     const maps = rows.filter((r) => r.type === 'atlas').length, chg = rows.length - maps - n('added') - n('removed');
     return [n('added') && '新增 ' + n('added') + ' 条', n('removed') && '删去 ' + n('removed') + ' 条', chg && '改 ' + chg + ' 处', maps && '舆图 ' + maps + ' 笔'].filter(Boolean);
   }
-  const heads = [];
+  const heads = [], seats = [];
+  const drawUnit = (u, title) => { const el = DRAW[u.kind](u, title); seats.push([new Set(u.rows.flatMap((x) => x.row.idxs)), el]); return el; };
   function chapterEl(c) {
     const box = headed ? tick(c.rows, '这一章全取／全舍') : null, gist = headed ? gistOf([c]).join(' · ') : '';
     const head = headed ? h((box ? 'label' : 'div') + '.ag-chh', box, h('b', c.title), h('small', gist)) : null;
     if (head) heads.push({ title: c.title, gist, rows: c.rows, el: head });
     return h('section.ag-ch' + (headed ? '.headed' : ''), head,
-      c.units.map((u) => DRAW[u.kind](u, c.title)),
+      c.units.map((u) => drawUnit(u, c.title)),
       c.also.length ? h('p.ag-also', '随着图一并改好的：' + c.also.join('、') + (box || !headed ? '。跟着上面的取舍走，不必另挑。' : '。')) : null);
   }
-  return { els: chapters.map(chapterEl), heads, gist: gistOf(chapters), count: units.length, find: (idx) => (drawn.has(idx) ? drawn.get(idx)() : null) };
+  return { els: chapters.map(chapterEl), heads, gist: gistOf(chapters), count: units.length, find: (idx) => (drawn.has(idx) ? drawn.get(idx)() : null), seat: (idxs) => seats.filter(([own]) => idxs.some((i) => own.has(i))).map(([, el]) => el) };
 }

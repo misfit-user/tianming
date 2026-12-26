@@ -38,7 +38,8 @@ export function createTurn(rec, { scene, moved, charge, named, draw }) {
   const live = h('div.ag-live');
   const pend = h('div.ag-pend', { hidden: true });
   const res = h('div.ag-res');
-  const el = h('article.ag-t' + (past ? '.past' : '') + (rec.mark ? '.' + rec.mark : ''), { 'aria-label': '国师：' + rec.label }, h('header', yin('师'), h('b', rec.label), h('time', hm(new Date(rec.at)))), trail, live, pend, res);
+  const hour = h('time', hm(new Date(rec.at)));
+  const el = h('article.ag-t' + (past ? '.past' : '') + (rec.mark ? '.' + rec.mark : ''), { 'aria-label': '国师：' + rec.label }, h('header', yin(rec.kind === 'jury' ? '会' : '师'), h('b', rec.label), hour), trail, live, pend, res);
 
   // ---------- 步子 ----------
   // 一行：{ k: 'st', kind, text, n 接连几回, bad, why 原话 }、{ k: 'job', name, done, word 只是国师说的，没有可核的, how 照稿子核出来的数；只是国师说的，写动过几回笔 }、{ k: 'yan', text, n, bad, why }（照稿子核出来的话，不算步子）、{ k: 'say' | 'aside', text }、{ k: 'you', text, picks, seen 国师看到了 }
@@ -65,7 +66,7 @@ export function createTurn(rec, { scene, moved, charge, named, draw }) {
     trail.hidden = !rec.steps.length && (think.hidden || !done);
     const all = kinds(), over = rec.steps.filter((x) => x.k === 'job' && x.done), word = over.some((x) => x.word);
     gist.textContent = [all.length ? (done ? '做了 ' : '第 ') + all.length + ' 步' : rec.steps.length ? '国师的话' : '思索', done && over.length ? (word ? '办了 ' : '办讫 ') + over.length + ' 件' : '', done ? spell(rec.spent) : ''].filter(Boolean).join(' · ');
-    gist.title = done ? costLine(rec.cost) : '';
+    (trail.hidden ? hour : gist).title = done ? costLine(rec.cost) : '';
     tally.textContent = tally.title = tallyOf(all);
     paintMore();
   }

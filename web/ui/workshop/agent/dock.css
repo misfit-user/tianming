@@ -405,6 +405,9 @@
 .ag-acts { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 /* 折子没落笔时，落笔一栏贴在席底：往上翻着看改动，钮总在眼前 */
 .ag-acts.stick { position: sticky; bottom: -1rem; z-index: 1; margin: .25rem -.75rem 0; padding: .5rem .75rem .625rem; background: #ebdec0; box-shadow: inset 1px 0 0 rgba(120, 90, 50, .3), inset -1px 0 0 rgba(120, 90, 50, .3), inset 0 -1px 0 rgba(120, 90, 50, .3), 0 -1px 0 var(--ws-line-2); }
+.ag-acts.stick { gap: .375rem; }
+.ag-acts.stick > .ws-pb { padding-inline: .5rem; }
+.ag-acts.stick > .ws-pb.solid { padding-inline: .625rem; }
 .ag-folio.settled .ag-acts, .ag-folio.settled .ag-chips, .ag-folio.settled .ag-note { display: none; }
 .ag-folio.settled { padding-bottom: .375rem; }
 .settled:is(.ag-folio, .ag-ye) :is(label, .ag-pl) { cursor: default; }
@@ -537,21 +540,47 @@
 .ag-sug > b { font-weight: 400; color: var(--shilv); letter-spacing: .06em; }
 
 .ag-card.plan li { padding: .25rem 0; border-top: 1px solid var(--ws-line); }
-.ag-card.plan li > label, .ag-card.review li > label { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: .5rem; align-items: start; cursor: pointer; line-height: 1.6; }
-.ag-card.plan li > label > input, .ag-card.review li > label > input { margin-top: calc(.8em - .5rem); }
+:is(.ag-card.plan, .ag-finds) li > label { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: .5rem; align-items: start; cursor: pointer; line-height: 1.6; }
+:is(.ag-card.plan, .ag-finds) li > label > input { margin-top: calc(.8em - .5rem); }
 .ag-card.plan li input:not(:checked) + span { color: var(--ink-faint); text-decoration: line-through rgba(120, 90, 50, .5); }
 .ag-card.settled label, .ag-card.settled input { cursor: default; }
 
-.ag-card.review li { padding: .4375rem 0; border-top: 1px solid var(--ws-line); }
-.ag-card.review li b { display: block; font-weight: 400; }
-.ag-card.review li b + .ag-fix { display: block; margin-top: .125rem; font-size: var(--fs-2); color: var(--ink-soft); }
+.ag-finds li { padding: .4375rem 0; border-top: 1px solid var(--ws-line); }
+.ag-finds li b { display: block; font-weight: 400; }
+.ag-finds li b + .ag-fix { display: block; margin-top: .125rem; font-size: var(--fs-2); color: var(--ink-soft); }
 .ag-fix::before { content: '改法　'; color: var(--shilv); }
-.ag-card.review li > small { display: flex; align-items: baseline; gap: .5rem; margin: .1875rem 0 0 1.4375rem; font-size: var(--fs-1); color: var(--ink-faint); }
-.ag-card.review li > small > em { flex: none; padding: 0 .3125rem; font-style: normal; color: var(--ink-faint); box-shadow: inset 0 0 0 1px var(--ws-line-2); }
-.ag-card.review li.hi > small > em { color: #f9ead2; background: var(--verm); box-shadow: none; }
-.ag-card.review li.mid > small > em { color: var(--verm); box-shadow: inset 0 0 0 1px rgba(163, 40, 27, .5); }
-.ag-card.review li > small > :last-child:not(em) { margin-left: auto; min-width: 0; text-align: right; }
-.ag-card.review li input:not(:checked) + span { opacity: .55; }
+.ag-finds { margin: 0; padding: 0; list-style: none; }
+.ag-finds li > small { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .5rem; margin: .1875rem 0 0 1.4375rem; font-size: var(--fs-1); color: var(--ink-faint); }
+.ag-finds li > small > em { flex: none; padding: 0 .3125rem; font-style: normal; color: var(--ink-faint); box-shadow: inset 0 0 0 1px var(--ws-line-2); }
+.ag-finds li.hi > small > em { color: #f9ead2; background: var(--verm); box-shadow: none; }
+.ag-finds li.mid > small > em { color: var(--verm); box-shadow: inset 0 0 0 1px rgba(163, 40, 27, .5); }
+.ag-finds li > small > :last-child:not(em) { margin-left: auto; min-width: 0; text-align: right; }
+.ag-finds li input:not(:checked) + span { opacity: .55; }
+
+/* 会审：两位各用一色墨，旧时几家批点套印在一本书上，凭墨色分得出是谁批的 */
+:is(.ag-jury > section, .ag-mei) { --mo: #2c5a6f; }
+:is(.ag-jury > section, .ag-mei)[data-who="balance"] { --mo: #83540f; }
+.ag-jury > section { padding: .125rem 0 .125rem .625rem; border-left: 2px solid var(--mo); }
+.ag-jury > section + section { margin-top: .75rem; }
+.ag-jury > section > header { display: flex; align-items: center; gap: .4375rem; }
+.ag-jury > section > header > b { flex: none; font: 400 var(--fs-3)/1.5 var(--f-title); letter-spacing: .14em; color: var(--mo); }
+.ag-jury > section > header > .ag-ink { width: 1.25rem; background: linear-gradient(90deg, transparent, var(--mo), transparent); }
+.ag-jury > section > header > small { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-1); color: var(--ink-faint); }
+.ag-jury > section > header > b + small { text-align: right; }
+.ag-jury > section > .ag-sum { margin: .125rem 0 .25rem; font-size: var(--fs-2); line-height: 1.75; color: var(--mo); }
+.ag-jury > section > .ag-dim > .ag-link { margin-left: .5rem; }
+.ag-jury .ag-finds li b { color: color-mix(in srgb, var(--mo) 62%, var(--ink)); line-height: 1.65; }
+.ag-jury .ag-finds li > small > i { flex: none; font-style: normal; color: var(--ink-soft); }
+.ag-jury .ag-finds li > small > i.moved { color: var(--shilv); }
+.ag-jury > .ag-acts { margin-top: .625rem; }
+/* 批语挂在折子上说到的那一件底下：一行，点了翻到席上那一条 */
+.ag-mei { display: flex; align-items: center; gap: .3125rem; min-width: 0; padding: .125rem 0; border: 0; cursor: pointer; text-align: left; font-size: var(--fs-1); line-height: 1.5; color: var(--mo); background: none; }
+.ag-mei > .ag-yin { width: 1rem; height: 1rem; }
+.ag-mei > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-mei:hover > span { text-decoration: underline; text-underline-offset: .1875em; }
+.ag-zhe .ag-mei { align-items: flex-start; }
+.ag-zhe .ag-mei > .ag-yin { margin-top: .125rem; }
+.ag-zhe .ag-mei > span { white-space: normal; }
 
 .ag-card.check li { display: grid; grid-template-columns: 2.75rem minmax(0, 1fr); column-gap: .5rem; padding: .4375rem 0; border-top: 1px solid var(--ws-line); }
 .ag-card.check li > i { font-style: normal; font-size: var(--fs-1); line-height: 1.7; letter-spacing: .1em; color: var(--ink-faint); padding-top: .125rem; }

@@ -47,6 +47,7 @@ const WORDS = 40000;
 function saidIn(x) {
   if (x.k === 'landed') return x.who.map((w) => w.name);
   if (x.k === 'shelved') return [x.text].concat(((x.row && x.row.names) || []).map((n) => n.name));
+  if (x.k === 'jury') return x.by.flatMap((b) => [b.summary, ...b.notes.flatMap((n) => [n.issue, n.suggestion])]);
   const out = [];
   (function walk(v, key) {
     if (typeof v === 'string') { if (key !== 'k' && key !== 'src' && !v.startsWith(PIC)) out.push(v); }

@@ -60,7 +60,7 @@ const look = { name: 'getField', input: { path: 'overview' } }, end = (summary) 
     shut();
     pen.value = '再细些';
     pen.send('keydown', { key: 'Enter' });
-    await until(() => status().includes('等它压完'), '压着的时候插不进话');
+    await until(() => status().includes('等压完'), '压着的时候插不进话');
     check(pen.value === '再细些' && st.run, '插不进的话还在笺上');
     pen.value = '';
     await seat.settled();

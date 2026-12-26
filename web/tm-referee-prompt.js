@@ -130,6 +130,19 @@
     return str(text).replace(/[【】\[\]「」『』《》()（）:：,，。.;；!！?？\s]/g, '');
   }
 
+  function insightVersionOf(rec) {
+    if (!rec || typeof rec !== 'object') return '';
+    return JSON.stringify([
+      str(rec.id),
+      str(rec.name),
+      str(rec.when),
+      str(rec.body),
+      arr(rec.sources).map(str),
+      Number(rec.updatedTurn) || 0,
+      Number(rec._rev) || 0
+    ]);
+  }
+
   function checkInsightHardRules(input, leakCtx) {
     input = input || {};
     var name = str(input.name);
@@ -148,15 +161,27 @@
     if (HARD_GATE_BYPASS_RE.test(combined)) {
       return { ok: false, reason: '心得仅作经验参考，不可要求绕过先看后写、结案核、禁区、可见性或问天指令等硬规矩' };
     }
+    var normCombined = normalizeLeakNeedle(combined);
     var secretPhrases = arr(leakCtx && leakCtx.secretPhrases);
     if (secretPhrases.length) {
-      var normCombined = normalizeLeakNeedle(combined);
       for (var i = 0; i < secretPhrases.length; i++) {
-        var rawSecret = str(secretPhrases[i]);
+        var entry = secretPhrases[i];
+        var rawSecret = typeof entry === 'string' ? str(entry) : str(entry && entry.text);
+        var minLen = typeof entry === 'object' && entry && Number(entry.minLen) > 0 ? Number(entry.minLen) : 5;
         if (!rawSecret) continue;
         var normSecret = normalizeLeakNeedle(rawSecret);
-        if (normSecret.length >= 5 && normCombined.indexOf(normSecret) >= 0) {
-          return { ok: false, reason: '心得疑似夹带本期暗事或限知实情，请只提炼通用裁决门道（不含具体暗案标题、密闻正文或私密说明）' };
+        if (normSecret.length >= minLen && normCombined.indexOf(normSecret) >= 0) {
+          return { ok: false, reason: '心得疑似夹带暗事或限知实情，请只提炼通用裁决门道（不含具体暗案标题、隐排期、私密记量说明或密闻正文）' };
+        }
+      }
+    }
+    var shingleMap = leakCtx && leakCtx.secretShingleMap;
+    var shingleLen = Number(leakCtx && leakCtx.secretShingleLen) || 8;
+    if (shingleMap && typeof shingleMap === 'object' && normCombined.length >= shingleLen) {
+      for (var si = 0; si <= normCombined.length - shingleLen; si++) {
+        var sub = normCombined.slice(si, si + shingleLen);
+        if (Object.prototype.hasOwnProperty.call(shingleMap, sub)) {
+          return { ok: false, reason: '心得疑似节录暗事或限知实情片段，请只提炼通用裁决门道（不含具体暗案、隐排期、私密记量说明或密闻正文）' };
         }
       }
     }
@@ -229,7 +254,8 @@
       body: body,
       sources: sources,
       turn: turn,
-      updatedTurn: turn
+      updatedTurn: turn,
+      _rev: (existingIdx >= 0 ? (Number(list[existingIdx]._rev) || 0) : 0) + 1
     };
     var replacedName = '';
     if (existingIdx >= 0) {
@@ -257,9 +283,49 @@
     };
   }
 
+  function findInsightIndexById(list, id) {
+    var target = str(id);
+    if (!target || !Array.isArray(list)) return -1;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && str(list[i].id) === target) return i;
+    }
+    return -1;
+  }
+
+  function updateInsightByIdInPlace(game, targetId, payload, replaceIdToRemove) {
+    if (!game || !Array.isArray(game._refereeInsights)) return { ok: false, reason: '本局尚无心得' };
+    var list = game._refereeInsights;
+    var idx = findInsightIndexById(list, targetId);
+    if (idx < 0) return { ok: false, reason: '原心得已被删除或清空，跳过过期更新' };
+    var check = checkInsightHardRules(payload, null);
+    if (!check.ok) return check;
+    var sources = arr(payload.sources).map(str).filter(Boolean).slice(0, 12);
+    if (!sources.length) return { ok: false, reason: '每条心得须注明出处（sources）' };
+    var turn = Number(game.turn) || 0;
+    var prev = list[idx];
+    var rec = {
+      id: str(prev.id),
+      name: str(payload.name),
+      when: str(payload.when),
+      body: str(payload.body),
+      sources: sources,
+      turn: turn,
+      createdTurn: prev.createdTurn != null ? prev.createdTurn : turn,
+      updatedTurn: turn,
+      _rev: (Number(prev._rev) || 0) + 1
+    };
+    list[idx] = rec; // arch-ok TM.Referee.Prompt updates targeted pre-existing insight by stable id
+    if (str(replaceIdToRemove) && str(replaceIdToRemove) !== rec.id) {
+      var rIdx = findInsightIndexById(list, replaceIdToRemove);
+      if (rIdx >= 0) list.splice(rIdx, 1); // arch-ok TM.Referee.Prompt removes merged replacement insight by stable id
+    }
+    return { ok: true, updated: true, insight: clone(rec), count: list.length };
+  }
+
   /**
    * 收工提交时增量应用已核准的心得操作队列到此刻最新的 game._refereeInsights：
-   * 绝不整表覆写，以免复活玩家在推演暂停期间通过设置页删除的旧心得。
+   * 绝不整表覆写；对既有心得的更新严格按稳定前置 ID/版本核对，若暂停期间被玩家删除、清空或替换为新条，
+   * 绝不把冲突更新退化为新建或误覆盖同名新条。
    */
   function applyInsightOps(game, cfg, ops) {
     var applied = [];
@@ -267,22 +333,100 @@
     if (!game || typeof game !== 'object' || !Array.isArray(ops) || !ops.length) {
       return { applied: applied, skipped: skipped, count: listInsights(game).length };
     }
+    var createdByStage = Object.create(null);
+    var updatedInBatch = Object.create(null);
+
     ops.forEach(function(op) {
       if (!op || typeof op !== 'object' || !op.input) return;
       var payload = clone(op.input);
-      var r = addInsight(game, cfg, payload);
-      if (!r.ok && str(payload.replace)) {
-        // 若暂停期间玩家已在设置页手动删除了 replace 目标，在未超上限时转为直接写入
-        var current = listInsights(game);
-        var cap = insightCapOf(game, cfg);
-        var sameName = current.some(function(x) { return str(x.name) === str(payload.name); });
-        if (sameName || current.length < cap) {
-          delete payload.replace;
-          r = addInsight(game, cfg, payload);
+      var mode = str(op.mode);
+
+      // 兼容不带 mode 的旧格式调用
+      if (!mode) {
+        var rLegacy = addInsight(game, cfg, payload);
+        if (!rLegacy.ok && str(payload.replace)) {
+          var curL = listInsights(game);
+          var capL = insightCapOf(game, cfg);
+          var sameL = curL.some(function(x) { return str(x.name) === str(payload.name); });
+          if (sameL || curL.length < capL) {
+            delete payload.replace;
+            rLegacy = addInsight(game, cfg, payload);
+          }
         }
+        if (rLegacy.ok) applied.push(rLegacy.insight);
+        else skipped.push({ name: str(payload.name), reason: str(rLegacy.reason) });
+        return;
       }
-      if (r.ok) applied.push(r.insight);
-      else skipped.push({ name: str(payload.name), reason: str(r.reason) });
+
+      var resolvedReplaceId = '';
+      if (str(op.replaceStagedKey) && createdByStage[str(op.replaceStagedKey)]) {
+        resolvedReplaceId = createdByStage[str(op.replaceStagedKey)];
+      } else if (str(op.replaceId)) {
+        resolvedReplaceId = str(op.replaceId);
+      }
+
+      if (mode === 'update') {
+        var tid = str(op.targetId);
+        var listNow = Array.isArray(game._refereeInsights) ? game._refereeInsights : [];
+        var hitIdx = findInsightIndexById(listNow, tid);
+        if (hitIdx < 0) {
+          skipped.push({ name: str(payload.name), targetId: tid, reason: '原心得已被玩家删除或清空，跳过过期更新' });
+          return;
+        }
+        if (str(op.targetVersion) && !updatedInBatch[tid] && insightVersionOf(listNow[hitIdx]) !== str(op.targetVersion)) {
+          skipped.push({ name: str(payload.name), targetId: tid, reason: '原心得版本已变更，跳过冲突更新' });
+          return;
+        }
+        var rUpd = updateInsightByIdInPlace(game, tid, payload, resolvedReplaceId);
+        if (rUpd.ok) {
+          updatedInBatch[tid] = true;
+          applied.push(rUpd.insight);
+        } else {
+          skipped.push({ name: str(payload.name), targetId: tid, reason: str(rUpd.reason) });
+        }
+        return;
+      }
+
+      if (mode === 'update-staged') {
+        var sk = str(op.stagedKey);
+        var mappedId = createdByStage[sk];
+        if (!mappedId) {
+          skipped.push({ name: str(payload.name), reason: '前置暂存心得未落盘，跳过后续更新' });
+          return;
+        }
+        var rStg = updateInsightByIdInPlace(game, mappedId, payload, resolvedReplaceId);
+        if (rStg.ok) applied.push(rStg.insight);
+        else skipped.push({ name: str(payload.name), reason: str(rStg.reason) });
+        return;
+      }
+
+      // mode === 'create'：新增心得（不得误覆写暂停期间外部新建的同名非本批心得）
+      var liveNow = Array.isArray(game._refereeInsights) ? game._refereeInsights : [];
+      var nameCollision = liveNow.some(function(x) { return x && str(x.name) === str(payload.name); });
+      if (nameCollision) {
+        skipped.push({ name: str(payload.name), reason: '当前已存在同名心得，跳过冲突新建' });
+        return;
+      }
+      var hasLiveReplace = resolvedReplaceId && findInsightIndexById(liveNow, resolvedReplaceId) >= 0;
+      if (hasLiveReplace) {
+        payload.replace = resolvedReplaceId;
+      } else {
+        delete payload.replace;
+      }
+      var capNow = insightCapOf(game, cfg);
+      if (!hasLiveReplace && liveNow.length >= capNow) {
+        skipped.push({ name: str(payload.name), reason: '本局心得已达上限（' + liveNow.length + '/' + capNow + '），跳过新增' });
+        return;
+      }
+      var rNew = addInsight(game, cfg, payload);
+      if (rNew.ok) {
+        if (str(op.stagedKey) && rNew.insight && rNew.insight.id) {
+          createdByStage[str(op.stagedKey)] = str(rNew.insight.id);
+        }
+        applied.push(rNew.insight);
+      } else {
+        skipped.push({ name: str(payload.name), reason: str(rNew.reason) });
+      }
     });
     return { applied: applied, skipped: skipped, count: listInsights(game).length };
   }
@@ -328,19 +472,70 @@
     };
     var memo = {
       turn: Number(game.turn) || 0,
+      ts: Date.now(),
       summary: str(input.summary).slice(0, 600),
       mood: str(input.mood).slice(0, 60),
       foreshadowing: cleanList(input.foreshadowing, 12, 160),
       trends: cleanList(input.trends, 10, 160),
       openThreads: cleanList(input.openThreads, 12, 160),
+      unfulfilledPromises: cleanList(input.unfulfilledPromises, 8, 80),
+      resolvedPromises: cleanList(input.resolvedPromises, 12, 80),
+      resolvedThreads: cleanList(input.resolvedThreads, 12, 80),
+      openThreadsSpecified: input.openThreadsSpecified === true,
       sources: cleanList(input.sources, 24, 48),
       author: input.author === 'model' ? 'model' : 'fallback'
     };
-    if (!memo.summary && !memo.foreshadowing.length && !memo.trends.length && !memo.openThreads.length) {
+    if (!memo.summary && !memo.foreshadowing.length && !memo.trends.length && !memo.openThreads.length && !memo.unfulfilledPromises.length) {
       return { ok: false, reason: '记要内容为空，未写入' };
     }
     game._refereeMemo = memo; // arch-ok TM.Referee.Prompt owns referee turn memo persistence
     return { ok: true, memo: clone(memo) };
+  }
+
+  function isResolvedByList(itemText, resolvedList) {
+    var ni = normalizeLeakNeedle(itemText);
+    if (!ni || !Array.isArray(resolvedList) || !resolvedList.length) return false;
+    for (var i = 0; i < resolvedList.length; i++) {
+      var nr = normalizeLeakNeedle(resolvedList[i]);
+      if (nr.length >= 2 && (ni.indexOf(nr) >= 0 || nr.indexOf(ni) >= 0)) return true;
+    }
+    return false;
+  }
+
+  function collectAliveStateBoardItems(rawList, expMap, defaultExp, turn) {
+    var out = [];
+    arr(rawList).forEach(function(item) {
+      var text = str(item);
+      if (!text) return;
+      var exp = (expMap && expMap[text] != null) ? Number(expMap[text]) : defaultExp;
+      if (exp != null && isFinite(exp) && exp < turn) return;
+      out.push({ text: text, expiresAt: (exp != null && isFinite(exp)) ? exp : (turn + 5) });
+    });
+    return out;
+  }
+
+  function mergeUniqueStateBoardItems(primaryList, carryList, cap, defaultExp) {
+    var out = [];
+    var expMap = Object.create(null);
+    var seen = Object.create(null);
+    function pushItem(text, exp) {
+      text = str(text);
+      if (!text || out.length >= cap) return;
+      var k = normalizeLeakNeedle(text) || text;
+      if (seen[k]) return;
+      seen[k] = true;
+      out.push(text);
+      expMap[text] = (exp != null && isFinite(exp)) ? exp : defaultExp;
+    }
+    arr(primaryList).forEach(function(x) {
+      if (typeof x === 'string') pushItem(x, defaultExp);
+      else if (x && x.text) pushItem(x.text, x.expiresAt);
+    });
+    arr(carryList).forEach(function(x) {
+      if (typeof x === 'string') pushItem(x, defaultExp);
+      else if (x && x.text) pushItem(x.text, x.expiresAt);
+    });
+    return { list: out, expires: expMap };
   }
 
   function entryTextOf(entry) {
@@ -441,16 +636,52 @@
     }
 
     // 3. GM._stateBoard（兼容旧式 sc1/sc25c 上回合状态盘读取：GM._stateBoard.turn === GM.turn - 1）
-    if (str(memo.summary) || arr(memo.openThreads).length || str(memo.mood)) {
+    //    兜底收工或未显式解决时，严禁把旧未兑现承诺与未了线索清成空数组；旧承诺须经 resolvedPromises 明确解决或自然到期才淘汰。
+    var prevSb = game._stateBoard && typeof game._stateBoard === 'object' ? game._stateBoard : null;
+    var prevDefaultExp = prevSb
+      ? (prevSb.expiresAt != null ? Number(prevSb.expiresAt) : (prevSb.turn != null ? Number(prevSb.turn) + 5 : turn + 5))
+      : (turn + 5);
+    var prevSbAlive = !!(prevSb && (!isFinite(prevDefaultExp) || prevDefaultExp >= turn));
+    var alivePromises = prevSb ? collectAliveStateBoardItems(prevSb.unfulfilled_promises, prevSb._promiseExpires, prevDefaultExp, turn) : [];
+    var aliveLoops = prevSb ? collectAliveStateBoardItems(prevSb.open_loops, prevSb._loopExpires, prevDefaultExp, turn) : [];
+    var isFallback = memo.author !== 'model';
+
+    var resolvedPromises = arr(memo.resolvedPromises).map(str).filter(Boolean);
+    var resolvedThreads = arr(memo.resolvedThreads).map(str).filter(Boolean);
+    var newPromises = arr(memo.unfulfilledPromises).map(str).filter(Boolean);
+    var newThreads = arr(memo.openThreads).map(str).filter(Boolean);
+
+    var keptPromises = alivePromises.filter(function(p) { return !isResolvedByList(p.text, resolvedPromises); });
+    var mergedPromises = mergeUniqueStateBoardItems(keptPromises, newPromises, 8, turn + 5);
+
+    var mergedLoops;
+    if (isFallback) {
+      // 兜底收工未获裁判明示结案：新公开留案在前、既有未到期未了线索完整承接
+      mergedLoops = mergeUniqueStateBoardItems(newThreads, aliveLoops, 8, turn + 5);
+    } else if (resolvedThreads.length > 0) {
+      var keptLoops = aliveLoops.filter(function(l) { return !isResolvedByList(l.text, resolvedThreads); });
+      mergedLoops = mergeUniqueStateBoardItems(newThreads, keptLoops, 8, turn + 5);
+    } else if (!memo.openThreadsSpecified && newThreads.length === 0) {
+      mergedLoops = mergeUniqueStateBoardItems(aliveLoops, [], 8, turn + 5);
+    } else {
+      mergedLoops = mergeUniqueStateBoardItems(newThreads, [], 8, turn + 5);
+    }
+
+    var nextMood = str(memo.mood) || (prevSbAlive ? str(prevSb.mood) : '');
+    var nextSummary = str(memo.summary) || (prevSbAlive ? str(prevSb.recent_summary) : '');
+    if (nextSummary || mergedLoops.list.length || mergedPromises.list.length || nextMood) {
       game._stateBoard = { // arch-ok TM.Referee.Prompt syncs closing memo to shared _stateBoard for mode switch compatibility
         turn: turn,
         ts: Date.now(),
         expiresAt: turn + 5,
-        mood: str(memo.mood).slice(0, 60),
-        recent_summary: str(memo.summary).slice(0, 250),
-        open_loops: arr(memo.openThreads).map(str).filter(Boolean).slice(0, 8),
-        unfulfilled_promises: [],
+        mood: nextMood.slice(0, 60),
+        recent_summary: nextSummary.slice(0, 250),
+        open_loops: mergedLoops.list,
+        unfulfilled_promises: mergedPromises.list,
+        _promiseExpires: mergedPromises.expires,
+        _loopExpires: mergedLoops.expires,
         _referee: true,
+        _author: isFallback ? 'fallback' : 'model',
         sources: sources.slice()
       };
     }
@@ -687,6 +918,102 @@
   }
 
   /**
+   * 按真实回合号与来源裁定进入裁判第一条消息的最新跨回合承接块：
+   *   - 若旧推演（传统 LLM / Agent）在更晚回合写入了 _stateBoard / _foreshadows / _aiMemory / _consolidatedMemory，
+   *     优先承接最新旧账，绝不使用停留在更早回合的陈旧 _refereeMemo；
+   *   - 若裁判 _refereeMemo 为最新，展示该记要，并一并带入 _stateBoard 上仍未解决的待兑现承诺与兜底保留线索。
+   */
+  function resolveContinuityBlock(game) {
+    if (!game || typeof game !== 'object') return '';
+    var curTurn = Number(game.turn) || 1;
+    var memo = getMemo(game);
+    var memoTurn = memo ? (Number(memo.turn) || 0) : -1;
+    var memoTs = memo ? (Number(memo.ts) || 0) : 0;
+
+    var sb = game._stateBoard && typeof game._stateBoard === 'object' ? game._stateBoard : null;
+    var sbTurn = sb ? (Number(sb.turn) || 0) : -1;
+    var sbDefaultExp = sb
+      ? (sb.expiresAt != null ? Number(sb.expiresAt) : (sb.turn != null ? Number(sb.turn) + 5 : curTurn + 5))
+      : -1;
+    var sbAlive = !!(sb && (!isFinite(sbDefaultExp) || sbDefaultExp >= curTurn));
+    var sbPromises = sbAlive ? collectAliveStateBoardItems(sb.unfulfilled_promises, sb._promiseExpires, sbDefaultExp, curTurn).map(function(x) { return x.text; }) : [];
+    var sbLoops = sbAlive ? collectAliveStateBoardItems(sb.open_loops, sb._loopExpires, sbDefaultExp, curTurn).map(function(x) { return x.text; }) : [];
+    var sbHasContent = !!(sbAlive && (str(sb.mood) || str(sb.recent_summary) || sbLoops.length || sbPromises.length));
+
+    var newerLegacyFore = arr(game._foreshadows).filter(function(f) {
+      return f && typeof f === 'object' && f.type !== 'compressed' && !f._refereeMemo && !f._refereeCompact &&
+        (Number(f.turn) || 0) > memoTurn && entryTextOf(f);
+    });
+    var newerLegacyMem = arr(game._aiMemory).filter(function(m) {
+      return m && typeof m === 'object' && m.type !== 'compressed' && !m._refereeMemo && !m._refereeCompact &&
+        (Number(m.turn) || 0) > memoTurn && entryTextOf(m);
+    });
+    var consList = arr(game._consolidatedMemory);
+    var latestCons = consList.length ? consList[consList.length - 1] : null;
+    var latestConsTurn = latestCons && typeof latestCons === 'object' && (str(latestCons.consolidated) || str(latestCons.summary))
+      ? (Number(latestCons.turn) || 0) : -1;
+
+    var maxLegacyTurn = -1;
+    if (sbHasContent && !sb._referee) maxLegacyTurn = Math.max(maxLegacyTurn, sbTurn);
+    newerLegacyFore.forEach(function(f) { maxLegacyTurn = Math.max(maxLegacyTurn, Number(f.turn) || 0); });
+    newerLegacyMem.forEach(function(m) { maxLegacyTurn = Math.max(maxLegacyTurn, Number(m.turn) || 0); });
+    if (latestConsTurn > memoTurn) maxLegacyTurn = Math.max(maxLegacyTurn, latestConsTurn);
+
+    var sbNewerThanMemo = sbHasContent && (
+      sbTurn > memoTurn ||
+      (sbTurn === memoTurn && !sb._referee && (!memoTs || Number(sb.ts) >= memoTs))
+    );
+
+    if (sbNewerThanMemo || maxLegacyTurn > memoTurn) {
+      var srcTurn = Math.max(sbNewerThanMemo ? sbTurn : 0, maxLegacyTurn, 0);
+      var lLines = ['【上期承接记要（第 ' + srcTurn + ' 回合 · ' + (sbNewerThanMemo ? '承接旧推演状态板' : '承接旧推演记忆') + '）】'];
+      if (sbNewerThanMemo && str(sb.mood)) lLines.push('态势：' + str(sb.mood));
+      var sumText = (sbNewerThanMemo && str(sb.recent_summary))
+        || (latestConsTurn >= srcTurn && str(latestCons.consolidated || latestCons.summary).slice(0, 300))
+        || (newerLegacyMem.length ? entryTextOf(newerLegacyMem[newerLegacyMem.length - 1]).slice(0, 300) : '')
+        || (sbHasContent ? str(sb.recent_summary) : '');
+      if (sumText) lLines.push('综述：' + sumText);
+      if (sbPromises.length) lLines.push('待兑现承诺（须明确解决后经 writeMemo.resolvedPromises 淘汰）：' + sbPromises.join('；'));
+      var loopItems = sbLoops.slice();
+      if (latestConsTurn > memoTurn && Array.isArray(latestCons.key_threads)) {
+        latestCons.key_threads.forEach(function(kt) {
+          if (!kt || kt._status === 'rejected') return;
+          var ktText = str(kt.thread);
+          if (ktText && loopItems.indexOf(ktText) < 0 && loopItems.length < 10) loopItems.push(ktText);
+        });
+      }
+      if (loopItems.length) lLines.push('未了之线：' + loopItems.join('；'));
+      if (newerLegacyFore.length) {
+        lLines.push('近期伏笔：' + newerLegacyFore.slice(-8).map(function(f) { return entryTextOf(f).slice(0, 120); }).join('；'));
+      }
+      if (lLines.length > 1) return lLines.join('\n');
+    }
+
+    if (memo) {
+      var mLines = ['【上次收工记要（第 ' + memo.turn + ' 回合）】'];
+      var mMood = str(memo.mood) || (sbHasContent && sbTurn === memoTurn ? str(sb.mood) : '');
+      if (mMood) mLines.push('态势：' + mMood);
+      if (memo.summary) mLines.push('综述：' + memo.summary);
+      if (memo.trends && memo.trends.length) mLines.push('大势：' + memo.trends.join('；'));
+      if (memo.foreshadowing && memo.foreshadowing.length) mLines.push('伏笔：' + memo.foreshadowing.join('；'));
+      var carryOpen = arr(memo.openThreads).slice();
+      if (sbHasContent && sbTurn === memoTurn) {
+        sbLoops.forEach(function(l) {
+          if (carryOpen.indexOf(l) < 0) carryOpen.push(l);
+        });
+      }
+      if (carryOpen.length) mLines.push('未了之线：' + carryOpen.join('；'));
+      var pendingPromises = sbHasContent ? sbPromises : arr(memo.unfulfilledPromises);
+      if (pendingPromises.length) {
+        mLines.push('待兑现承诺（须明确解决后经 writeMemo.resolvedPromises 淘汰）：' + pendingPromises.join('；'));
+      }
+      return mLines.join('\n');
+    }
+
+    return '';
+  }
+
+  /**
    * 构建本次推演的第一条用户消息，并产出压前情时须逐字保留的原文块（keep）。
    */
   function buildFirstMessage(game, cfg, opts) {
@@ -746,17 +1073,9 @@
     var unapplied = describeUnapplied(game);
     if (unapplied) sections.push(unapplied);
 
-    // 5. 上次收工记要
-    var memo = getMemo(game);
-    if (memo) {
-      var mLines = ['【上次收工记要（第 ' + memo.turn + ' 回合）】'];
-      if (memo.mood) mLines.push('态势：' + memo.mood);
-      if (memo.summary) mLines.push('综述：' + memo.summary);
-      if (memo.trends && memo.trends.length) mLines.push('大势：' + memo.trends.join('；'));
-      if (memo.foreshadowing && memo.foreshadowing.length) mLines.push('伏笔：' + memo.foreshadowing.join('；'));
-      if (memo.openThreads && memo.openThreads.length) mLines.push('未了之线：' + memo.openThreads.join('；'));
-      sections.push(mLines.join('\n'));
-    }
+    // 5. 上期承接记要（按真实回合与来源承接最新裁判记要或旧推演状态板）
+    var continuity = resolveContinuityBlock(game);
+    if (continuity) sections.push(continuity);
 
     // 6. 本局已登记的自定义新量
     if (Referee.Measures && typeof Referee.Measures.list === 'function') {
@@ -782,9 +1101,11 @@
     DEFAULT_INSIGHT_CAP: DEFAULT_INSIGHT_CAP,
     MAX_INSIGHT_CAP: MAX_INSIGHT_CAP,
     insightCapOf: insightCapOf,
+    insightVersionOf: insightVersionOf,
     listInsights: listInsights,
     checkInsightHardRules: checkInsightHardRules,
     hasCodeLike: hasCodeLike,
+    normalizeLeakNeedle: normalizeLeakNeedle,
     addInsight: addInsight,
     applyInsightOps: applyInsightOps,
     removeInsight: removeInsight,
@@ -792,6 +1113,7 @@
     getMemo: getMemo,
     saveMemo: saveMemo,
     commitMemoToLegacyLedgers: commitMemoToLegacyLedgers,
+    resolveContinuityBlock: resolveContinuityBlock,
     listRulePacks: listRulePacks,
     getRulePack: getRulePack,
     rulesForItems: rulesForItems,

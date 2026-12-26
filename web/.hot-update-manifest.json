@@ -6046,8 +6046,8 @@
     },
     {
       "path": "tm-referee-casebook.js",
-      "sha256": "1d4db1d6d790cd12247c326bd5cbcd526ad4953a6fd23149fe05574d7a2bb544",
-      "size": 62341
+      "sha256": "aade1ff71767c11d5a8fe3315a02fc04b7a4eb1178496321540a0c70e89f374d",
+      "size": 83681
     },
     {
       "path": "tm-referee-context.js",
@@ -6106,8 +6106,8 @@
     },
     {
       "path": "tm-referee-prompt.js",
-      "sha256": "044e1d2cd7f636bdc265a08230e79d274dc67ba8e6c2b97b888414735cf132bc",
-      "size": 42519
+      "sha256": "1780af7a9c976cc6484f904401d829292f49c765642aad79b994388d8484a771",
+      "size": 58759
     },
     {
       "path": "tm-referee-read-tools.js",
@@ -6441,7 +6441,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "7e0c59259108cd4424c1c76c38b0b9d1f65be59bcc06da1a8ccfa408c0f20d26",
+      "sha256": "478a2c143124460ecc0441a8d0a73eae16ce093e37b26f2c311dadcef04cabb8",
       "size": 183160
     },
     {

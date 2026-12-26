@@ -276,9 +276,11 @@
     }
 
     // 4. 上次留案（previousDeferred 或 GM._refereeDeferred）
-    // 兼容旧档缺 publicTitle / hasHiddenSource：缺 hasHiddenSource 一律保守按 true（可能混有隐案）处理；
-    // 缺 publicTitle 时绝不回退读取内部 def.title（旧版混合并案可能以隐案作头题名），
-    // 仅从当前世界可核实的公开来源重建，无法核实则仅展示中性「前期留案」；内部题名与缘由完整留给裁判。
+    // 兼容旧档缺 publicTitle / hasHiddenSource / secretClassified：
+    //   - 缺 hasHiddenSource 一律保守按 true（可能混有隐案）处理；
+    //   - 缺 publicTitle 时绝不回退读取内部 def.title（旧版混合并案可能以隐案作头题名），
+    //     仅从当前世界可核实的公开来源重建，无法核实则仅展示中性「前期留案」；
+    //   - 跨回合保留 hiddenTitles / hiddenMaterials / publicMaterials 分类；旧档缺 secretClassified 时保守将内部材料纳入限知防泄黑名单。
     var deferredList = Array.isArray(opts.previousDeferred)
       ? opts.previousDeferred
       : (game && Array.isArray(game._refereeDeferred) ? game._refereeDeferred : []);
@@ -287,6 +289,7 @@
       var defKnown = !!def.known;
       var hasExplicitHiddenFlag = typeof def.hasHiddenSource === 'boolean';
       var defHasHidden = !defKnown || (hasExplicitHiddenFlag ? def.hasHiddenSource : true);
+      var hasExplicitSecretClass = def.secretClassified === true;
       var defPubRaw = str(def.publicTitle);
       var defPubTitle = '';
       if (defKnown) {
@@ -301,6 +304,46 @@
       }
       var carryOrigins = arr(def.originIds).map(str).filter(Boolean);
       if (str(def.originId) && carryOrigins.indexOf(str(def.originId)) < 0) carryOrigins.push(str(def.originId));
+
+      var carryHiddenTitles = [];
+      var carryHiddenMaterials = [];
+      var carryPublicMaterials = [];
+      var addUnique = function(bucket, val) {
+        var s = str(val);
+        if (s && bucket.indexOf(s) < 0) bucket.push(s);
+      };
+      // 留案内部缘由（def.reason）始终属于裁判内部承接，绝不视为玩家已知公开材料
+      if (str(def.reason)) addUnique(carryHiddenMaterials, def.reason);
+      if (!defKnown) {
+        addUnique(carryHiddenTitles, def.title);
+        arr(def.hiddenTitles).forEach(function(t) { addUnique(carryHiddenTitles, t); });
+        arr(def.materials).forEach(function(m) { addUnique(carryHiddenMaterials, m); });
+        arr(def.hiddenMaterials).forEach(function(m) { addUnique(carryHiddenMaterials, m); });
+      } else if (defHasHidden) {
+        if (hasExplicitSecretClass) {
+          arr(def.hiddenTitles).forEach(function(t) { addUnique(carryHiddenTitles, t); });
+          arr(def.hiddenMaterials).forEach(function(m) { addUnique(carryHiddenMaterials, m); });
+          arr(def.publicMaterials).forEach(function(m) { addUnique(carryPublicMaterials, m); });
+          // 防御性兜底：标称含隐源却无任何隐源正文记录时，保守按旧档全量限知处理
+          if (!carryHiddenTitles.length && !arr(def.hiddenMaterials).map(str).filter(Boolean).length) {
+            addUnique(carryHiddenTitles, def.title);
+            arr(def.materials).forEach(function(m) { addUnique(carryHiddenMaterials, m); });
+            carryPublicMaterials = [];
+          }
+        } else {
+          // 旧档缺少显式隐源分类：绝不因 known=true 将旧材料判为公开，保守将内部题名与全部材料纳入防泄黑名单
+          addUnique(carryHiddenTitles, def.title);
+          arr(def.hiddenTitles).forEach(function(t) { addUnique(carryHiddenTitles, t); });
+          arr(def.materials).forEach(function(m) { addUnique(carryHiddenMaterials, m); });
+          arr(def.hiddenMaterials).forEach(function(m) { addUnique(carryHiddenMaterials, m); });
+        }
+      } else {
+        arr(def.hiddenTitles).forEach(function(t) { addUnique(carryHiddenTitles, t); });
+        arr(def.hiddenMaterials).forEach(function(m) { addUnique(carryHiddenMaterials, m); });
+        var pubMatsSrc = hasExplicitSecretClass ? arr(def.publicMaterials) : arr(def.materials);
+        pubMatsSrc.forEach(function(m) { addUnique(carryPublicMaterials, m); });
+      }
+
       push({
         kind: 'carry',
         from: '留案',
@@ -315,7 +358,10 @@
         publicBasis: defKnown && !defHasHidden && def.publicBasis && typeof def.publicBasis === 'object' ? clone(def.publicBasis) : null,
         note: '上次留案缘由：' + (str(def.reason) || '尚无回奏'),
         keys: arr(def.keys),
-        materials: ['【上次留案】原标题=' + str(def.title) + (str(def.reason) ? '；留案缘由=' + str(def.reason) : '')].concat(arr(def.materials))
+        materials: ['【上次留案】原标题=' + str(def.title) + (str(def.reason) ? '；留案缘由=' + str(def.reason) : '')].concat(arr(def.materials)),
+        hiddenTitles: carryHiddenTitles,
+        hiddenMaterials: carryHiddenMaterials,
+        publicMaterials: carryPublicMaterials
       });
     });
 
@@ -371,6 +417,7 @@
       var allMats = [];
       var hiddenTitles = [];
       var hiddenMaterials = [];
+      var publicMaterials = [];
       var known = knownRows.length > 0;
       var priority = collision;
       var maxScore = 0;
@@ -393,6 +440,28 @@
           arr(x.materials).forEach(function(m) {
             var ms = str(m);
             if (ms && hiddenMaterials.indexOf(ms) < 0) hiddenMaterials.push(ms);
+          });
+          if (str(x.note) && hiddenMaterials.indexOf(str(x.note)) < 0) hiddenMaterials.push(str(x.note));
+        }
+        // 无论 x.known 真假，跨回合承接的混合留案均须完整保留隐源标题与隐源材料
+        arr(x.hiddenTitles).forEach(function(t) {
+          var ts = str(t);
+          if (ts && hiddenTitles.indexOf(ts) < 0) hiddenTitles.push(ts);
+        });
+        arr(x.hiddenMaterials).forEach(function(m) {
+          var ms = str(m);
+          if (ms && hiddenMaterials.indexOf(ms) < 0) hiddenMaterials.push(ms);
+        });
+        if (x.known && !x.hasHiddenSource) {
+          var pubSrc = x.kind === 'carry' ? arr(x.publicMaterials) : arr(x.materials);
+          pubSrc.forEach(function(m) {
+            var ms = str(m);
+            if (ms && publicMaterials.indexOf(ms) < 0) publicMaterials.push(ms);
+          });
+        } else if (x.known) {
+          arr(x.publicMaterials).forEach(function(m) {
+            var ms = str(m);
+            if (ms && publicMaterials.indexOf(ms) < 0) publicMaterials.push(ms);
           });
         }
       });
@@ -423,7 +492,8 @@
         publicKeys: publicKeys,
         materials: allMats,
         hiddenTitles: hiddenTitles,
-        hiddenMaterials: hiddenMaterials
+        hiddenMaterials: hiddenMaterials,
+        publicMaterials: publicMaterials
       };
     }).sort(function(a, b) {
       if (a.collision !== b.collision) return a.collision ? -1 : 1;
@@ -467,6 +537,7 @@
         materials: m.materials.slice(),
         hiddenTitles: arr(m.hiddenTitles).slice(),
         hiddenMaterials: arr(m.hiddenMaterials).slice(),
+        publicMaterials: arr(m.publicMaterials).slice(),
         note: m.note
       };
       items.push({
@@ -540,7 +611,11 @@
         publicRef: str(it.publicRef),
         publicBasis: it.known && !it.hasHiddenSource && it.publicBasis ? clone(it.publicBasis) : null,
         keys: arr(it.keys),
-        materials: dos ? arr(dos.materials).slice(0, 6) : (str(it.note) ? [str(it.note)] : [])
+        materials: dos ? arr(dos.materials).slice(0, 8) : (str(it.note) ? [str(it.note)] : []),
+        hiddenTitles: dos ? arr(dos.hiddenTitles).slice(0, 16) : [],
+        hiddenMaterials: dos ? arr(dos.hiddenMaterials).slice(0, 16) : [],
+        publicMaterials: dos ? arr(dos.publicMaterials).slice(0, 12) : [],
+        secretClassified: true
       };
     });
   }
@@ -549,73 +624,306 @@
     return !!(str(ctx && ctx.sub) || str(ctx && ctx.docket && ctx.docket.name));
   }
 
+  var GENERIC_BOILERPLATE_SECRET = { '期限已至': 1, '尚无回奏': 1, '前期留案': 1, '原据作废回案': 1, '排期到期待核': 1, '待核': 1 };
+
+  function stripSecretBoilerplate(text) {
+    return str(text)
+      .replace(/【(?:引擎事项|上次留案|诏令原文[^】]*|玩家行止原文|时间线回案[^】]*|诏令追踪[^】]*)】/g, ' ')
+      .replace(/(?:原标题|留案缘由|状态|标题|概要|缘由)\s*=/g, ' ')
+      .trim();
+  }
+
   function splitSecretFragments(text) {
-    var s = str(text);
-    if (!s) return [];
-    var out = [s];
-    s.split(/[：:，,。.;；!！?？\n\r（）()【】\[\]「」『』]/).forEach(function(part) {
+    var cleaned = stripSecretBoilerplate(text);
+    if (!cleaned) return [];
+    var out = [cleaned];
+    cleaned.split(/[：:，,。.;；!！?？\n\r（）()【】\[\]「」『』]/).forEach(function(part) {
       var p = str(part);
-      if (p.length >= 5) out.push(p);
+      if (p.length >= 4) out.push(p);
     });
     return out;
   }
 
-  function collectSecretPhrases(docket, dossiers, writes, game) {
-    var publicBlob = '';
+  function normalizeLeakText(text) {
+    if (Referee.Prompt && typeof Referee.Prompt.normalizeLeakNeedle === 'function') {
+      return Referee.Prompt.normalizeLeakNeedle(text);
+    }
+    return str(text).replace(/[【】\[\]「」『』《》()（）:：,，。.;；!！?？\s]/g, '');
+  }
+
+  function collectSecretLeakContext(docket, dossiers, writes, game, receipts) {
+    var SHINGLE_LEN = 8;
+    var publicParts = [];
     var items = docket && typeof docket.items === 'function' ? docket.items() : [];
     items.forEach(function(it) {
-      if (it && it.known && str(it.publicTitle)) publicBlob += '\n' + str(it.publicTitle);
+      if (!it || !it.known) return;
+      var pt = str(it.publicTitle);
+      if (pt && pt !== '前期留案') publicParts.push(pt);
+      var dos = dossiers && dossiers[it.id];
+      if (dos) arr(dos.publicMaterials).forEach(function(m) { publicParts.push(stripSecretBoilerplate(m)); });
     });
-    var normPub = publicBlob.replace(/[【】\[\]「」『』《》()（）:：,，。.;；!！?？\s]/g, '');
-    var raw = [];
-    function pushText(t) {
-      splitSecretFragments(t).forEach(function(frag) {
-        var norm = frag.replace(/[【】\[\]「」『』《》()（）:：,，。.;；!！?？\s]/g, '');
-        if (norm.length < 5) return;
-        if (normPub && normPub.indexOf(norm) >= 0) return;
-        if (raw.indexOf(frag) < 0) raw.push(frag);
+
+    // 公开排期仅允许 title/summary 视为公开（source.quote 属裁判内部缘由，不入公开豁免）
+    var tl = game && game.timeline && typeof game.timeline === 'object' ? game.timeline : null;
+    if (tl) {
+      arr(tl.entries).concat(arr(tl.pendingReview), arr(tl.history).slice(-60)).forEach(function(e) {
+        if (!e || typeof e !== 'object' || e.visibility !== 'public') return;
+        if (str(e.title)) publicParts.push(str(e.title));
+        if (str(e.summary)) publicParts.push(str(e.summary));
       });
     }
 
+    // 公开自定义记量仅允许裸名与独立 publicDescription 视为公开（内部 description/reason 绝不入公开豁免）
+    var vars = game && game.vars && typeof game.vars === 'object' ? game.vars : null;
+    var M = Referee.Measures;
+    if (vars) {
+      Object.keys(vars).forEach(function(k) {
+        var v = vars[k];
+        if (!v || typeof v !== 'object') return;
+        var isM = (M && typeof M.isMeasureKey === 'function' && M.isMeasureKey(k)) || v.originKind === 'referee-register';
+        if (!isM) return;
+        var pubVis = M && typeof M.isPublicVisible === 'function'
+          ? M.isPublicVisible(v)
+          : (v.originKind === 'referee-register' && !v.hidden && !v.private && !v.secret &&
+            v.visibility === 'public' && v.sourceVisibility !== 'hidden' && !!v.publicBasis && !!str(v.publicDescription));
+        if (pubVis) {
+          var bare = k.indexOf('裁判量·') === 0 ? k.slice(4) : k;
+          if (bare) publicParts.push(bare);
+          if (str(v.publicDescription)) publicParts.push(str(v.publicDescription));
+        }
+      });
+    }
+
+    // 公开事件簿（world/local 公开内容，避免把已公之于众的公共表述误拦）
+    var evtNormParts = [];
+    arr(game && game.evtLog).forEach(function(e) {
+      if (!e || typeof e !== 'object') return;
+      var txt = str(e.text || e.content || e.desc);
+      if (!txt) return;
+      evtNormParts.push(normalizeLeakText(txt));
+      if (e.credibility === 'public') publicParts.push(txt);
+    });
+    var normPub = normalizeLeakText(publicParts.join('\n'));
+    var normEvtAll = evtNormParts.join('\n');
+
+    var phrases = [];
+    var seenPhrase = Object.create(null);
+    var shingleMap = Object.create(null);
+
+    function addShingles(normStr) {
+      if (normStr.length < SHINGLE_LEN) return;
+      for (var i = 0; i <= normStr.length - SHINGLE_LEN; i++) {
+        var sh = normStr.slice(i, i + SHINGLE_LEN);
+        if (normPub && normPub.indexOf(sh) >= 0) continue;
+        shingleMap[sh] = 1;
+      }
+    }
+
+    function pushText(t, opts) {
+      var isTitle = !!(opts && opts.isTitle);
+      var cleaned = stripSecretBoilerplate(t);
+      if (!cleaned || GENERIC_BOILERPLATE_SECRET[cleaned]) return;
+      var wholeNorm = normalizeLeakText(cleaned);
+      if (isTitle && wholeNorm.length >= 4 && !GENERIC_BOILERPLATE_SECRET[wholeNorm] && (!normPub || normPub.indexOf(wholeNorm) < 0)) {
+        var tk = '4:' + wholeNorm;
+        if (!seenPhrase[tk]) {
+          seenPhrase[tk] = 1;
+          phrases.push({ text: cleaned, minLen: 4 });
+        }
+      }
+      splitSecretFragments(cleaned).forEach(function(frag) {
+        if (!frag || GENERIC_BOILERPLATE_SECRET[frag]) return;
+        var norm = normalizeLeakText(frag);
+        if (norm.length < 5 || GENERIC_BOILERPLATE_SECRET[norm]) return;
+        if (normPub && normPub.indexOf(norm) >= 0) return;
+        var fk = '5:' + norm;
+        if (!seenPhrase[fk]) {
+          seenPhrase[fk] = 1;
+          phrases.push(frag);
+        }
+        addShingles(norm);
+      });
+    }
+
+    // 1. 当前案单与卷宗（含跨回合混合留案继承下来的 hiddenTitles / hiddenMaterials 与本期留案内部缘由）
     items.forEach(function(it) {
       if (!it) return;
       var dos = dossiers && dossiers[it.id];
       if (!it.known) {
-        pushText(it.title);
-        if (dos) {
-          arr(dos.materials).forEach(pushText);
-          arr(dos.hiddenTitles).forEach(pushText);
-          arr(dos.hiddenMaterials).forEach(pushText);
-        }
-      } else if (it.hasHiddenSource && dos) {
-        arr(dos.hiddenTitles).forEach(pushText);
-        arr(dos.hiddenMaterials).forEach(pushText);
+        pushText(it.title, { isTitle: true });
+        pushText(it.note);
+        pushText(it.reason);
+        if (dos) arr(dos.materials).forEach(function(m) { pushText(m); });
+      }
+      if (dos) {
+        arr(dos.hiddenTitles).forEach(function(ht) { pushText(ht, { isTitle: true }); });
+        arr(dos.hiddenMaterials).forEach(function(hm) { pushText(hm); });
+      }
+      if (it.status === 'deferred' && str(it.reason)) {
+        pushText(it.reason);
       }
     });
 
+    // 2. 世界持久留案表（兼容直接存在 game._refereeDeferred 中的记录）
+    arr(game && game._refereeDeferred).forEach(function(def) {
+      if (!def || typeof def !== 'object') return;
+      pushText(def.reason);
+      arr(def.hiddenTitles).forEach(function(ht) { pushText(ht, { isTitle: true }); });
+      arr(def.hiddenMaterials).forEach(function(hm) { pushText(hm); });
+      if (!def.known || (def.hasHiddenSource !== false && def.secretClassified !== true)) {
+        pushText(def.title, { isTitle: true });
+        arr(def.materials).forEach(function(m) { pushText(m); });
+      }
+    });
+
+    // 3. 世界现存排期（含上一回合或更早登记的未来隐排期、隐回案与隐历史排期）
+    if (tl) {
+      arr(tl.entries).concat(arr(tl.pendingReview), arr(tl.history).slice(-60)).forEach(function(e) {
+        if (!e || typeof e !== 'object') return;
+        if (e.visibility !== 'public') {
+          pushText(e.title, { isTitle: true });
+          pushText(e.summary);
+          pushText(e.reason);
+          pushText(e.invalidReason);
+          pushText(e.cancelReason);
+          if (e.payload && typeof e.payload === 'object') {
+            pushText(e.payload.eventText);
+            pushText(e.payload.overdueNote);
+          }
+        }
+        if (e.source && typeof e.source === 'object') {
+          pushText(e.source.quote);
+        }
+      });
+    }
+
+    // 4. 世界现存自定义记量与隐藏变量（区分公开记量的 publicDescription 与内部 description/reason）
+    if (vars) {
+      Object.keys(vars).forEach(function(k) {
+        var v = vars[k];
+        if (!v || typeof v !== 'object') return;
+        var isM = (M && typeof M.isMeasureKey === 'function' && M.isMeasureKey(k)) || v.originKind === 'referee-register';
+        if (isM) {
+          var pubVis = M && typeof M.isPublicVisible === 'function'
+            ? M.isPublicVisible(v)
+            : (v.originKind === 'referee-register' && !v.hidden && !v.private && !v.secret &&
+              v.visibility === 'public' && v.sourceVisibility !== 'hidden' && !!v.publicBasis && !!str(v.publicDescription));
+          // 无论记量本身是否公开，其内部 description 与 reason 均非玩家可见内容（若与 publicDescription 相同则由 normPub 自动放行）
+          pushText(v.description);
+          pushText(v.reason);
+          if (!pubVis) {
+            var bare = k.indexOf('裁判量·') === 0 ? k.slice(4) : k;
+            if (bare) pushText(bare, { isTitle: true });
+            pushText(v.publicDescription);
+          }
+        } else if (v.hidden || v.private || v.secret || v.visibility === 'hidden') {
+          pushText(k, { isTitle: true });
+          pushText(v.label, { isTitle: true });
+          pushText(v.description);
+          pushText(v.desc);
+          pushText(v.reason);
+        }
+      });
+    }
+
+    // 5. 世界现存暗事风闻、暗流、阴谋、秘密奏议与隐藏长期事务
+    arr(game && game._gossipQueue).forEach(function(g) {
+      var gt = str(g && (g.text || g.summary || g.content));
+      if (!gt) return;
+      var ngt = normalizeLeakText(gt);
+      if (ngt && normEvtAll && normEvtAll.indexOf(ngt) >= 0) return;
+      pushText(gt);
+    });
+    // 已被 Gossip.tick 排空并落入非玩家 NPC 记忆的往期暗事风闻（仅限 source === 'rumor'）
+    arr(game && game.chars).forEach(function(ch) {
+      if (!ch || typeof ch !== 'object' || ch.isPlayer) return;
+      arr(ch.memories).slice(-20).forEach(function(m) {
+        if (!m || typeof m !== 'object' || m.source !== 'rumor') return;
+        var mt = str(m.text || m.content || m.event).replace(/^风闻·[^：:]*[：:]/, '');
+        if (!mt) return;
+        var nmt = normalizeLeakText(mt);
+        if (nmt && normEvtAll && normEvtAll.indexOf(nmt) >= 0) return;
+        pushText(mt);
+      });
+    });
+    arr(game && game._hiddenMoves).slice(-40).forEach(function(hm) {
+      pushText(typeof hm === 'string' ? hm : (hm && hm.text));
+    });
+    arr(game && game.schemes).concat(arr(game && game._schemes)).forEach(function(sc) {
+      if (!sc || typeof sc !== 'object') return;
+      pushText(sc.title, { isTitle: true });
+      pushText(sc.summary);
+      pushText(sc.description);
+      pushText(sc.desc);
+      pushText(sc.plan);
+    });
+    arr(game && game.longTermAffairs).forEach(function(a) {
+      if (!a || typeof a !== 'object' || !(a.hidden || a.secret || a.visibility === 'hidden')) return;
+      pushText(a.title, { isTitle: true });
+      pushText(a.summary);
+      pushText(a.description);
+      pushText(a.desc);
+    });
+    arr(game && game.memorials).concat(arr(game && game.currentIssues)).forEach(function(m) {
+      if (!m || typeof m !== 'object' || !(m.secret || m.hidden || m.private || m.visibility === 'hidden')) return;
+      pushText(m.title, { isTitle: true });
+      pushText(m.content);
+      pushText(m.summary);
+      pushText(m.desc);
+    });
+
+    // 6. 本期写口落账记录
     var bookRows = writes && writes.book && typeof writes.book.list === 'function' ? writes.book.list() : [];
     bookRows.forEach(function(row) {
       if (!row || typeof row !== 'object') return;
       if (row.tool === 'message' && row.layer === 'rumor') {
         pushText(row.text);
-      } else if (row.tool === 'timeline' && row.visibility !== 'public') {
-        pushText(row.title);
-        if (row.row && row.row.title) pushText(row.row.title);
-      } else if (row.tool === 'registerMeasure') {
-        var vObj = game && game.vars && row.key ? game.vars[row.key] : null;
-        var vis = vObj && vObj.visibility ? vObj.visibility : row.visibility;
-        if (vis !== 'public') {
-          pushText(row.description);
-          pushText(row.reason);
-          if (vObj) {
-            pushText(vObj.description);
-            pushText(vObj.reason);
+        pushText(row.evidence);
+      } else if (row.tool === 'timeline') {
+        if (row.visibility !== 'public') {
+          pushText(row.title, { isTitle: true });
+          pushText(row.summary);
+          if (row.row && typeof row.row === 'object') {
+            pushText(row.row.title, { isTitle: true });
+            pushText(row.row.summary);
           }
-          if (str(row.key).indexOf('裁判量·') === 0) pushText(str(row.key).slice(4));
+        }
+        pushText(row.reason);
+      } else if (row.tool === 'registerMeasure' || row.tool === 'setMeasureVisibility') {
+        var vObj = vars && row.key ? vars[row.key] : null;
+        var visPub = vObj && M && typeof M.isPublicVisible === 'function' ? M.isPublicVisible(vObj) : false;
+        pushText(row.description);
+        pushText(row.reason);
+        if (vObj) {
+          pushText(vObj.description);
+          pushText(vObj.reason);
+        }
+        if (!visPub) {
+          if (str(row.key).indexOf('裁判量·') === 0) pushText(str(row.key).slice(4), { isTitle: true });
+          pushText(row.publicDescription);
         }
       }
     });
-    return raw;
+
+    // 7. 本期只读回执中暴露过的隐秘排期或内部隐匿记量（防读后改删漏检）
+    arr(receipts).forEach(function(rec) {
+      if (!rec || rec.ok !== true || typeof rec.content !== 'string') return;
+      if (rec.tool === 'inspect_politics' || rec.tool === 'inspect_path' || rec.tool === 'search_world') {
+        rec.content.split('\n').forEach(function(line) {
+          if (line.indexOf('/隐秘）') >= 0) {
+            var mTl = /排期〔[^〕]+〕[^：]+：(.+)$/.exec(line);
+            if (mTl) pushText(mTl[1], { isTitle: true });
+          } else if (line.indexOf('可见性 内部隐匿') >= 0) {
+            var mMs = /裁判量·([^=\s]+)/.exec(line);
+            if (mMs) pushText(mMs[1], { isTitle: true });
+            var mDesc = /可见性 内部隐匿；([^）]+）?)/.exec(line);
+            if (mDesc) pushText(mDesc[1].replace(/）$/, ''));
+          }
+        });
+      }
+    });
+
+    return { secretPhrases: phrases, secretShingleMap: shingleMap, secretShingleLen: SHINGLE_LEN };
   }
 
   function verifyClosingSources(rawSources, maxItems, docket, writes, ctxReceipts) {
@@ -744,9 +1052,8 @@
   }
 
   function createClosingState(game, cfg, opts) {
-    var workingInsights = Referee.Prompt && typeof Referee.Prompt.listInsights === 'function'
-      ? Referee.Prompt.listInsights(game) : [];
     var insightOps = [];
+    var stagedSeq = 0;
     var pendingMemo = null;
     var auditUsage = { calls: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
     var defaultCall = typeof opts.call === 'function' ? opts.call : null;
@@ -758,17 +1065,87 @@
       return typeof global.callAIConversation === 'function' ? global.callAIConversation : null;
     }
 
-    function simulateInsightSlot(name, replaceTarget, targetCfg) {
+    function versionOf(rec) {
+      if (Referee.Prompt && typeof Referee.Prompt.insightVersionOf === 'function') {
+        return Referee.Prompt.insightVersionOf(rec);
+      }
+      return JSON.stringify([str(rec && rec.id), str(rec && rec.name), str(rec && rec.body), Number(rec && rec.updatedTurn) || 0]);
+    }
+
+    // 基于此刻最新的 live game._refereeInsights 重演当前暂存队列，确保暂停期间玩家在设置页的删除/清空立即可见
+    function buildWorkingTable(targetCfg) {
+      var live = Referee.Prompt && typeof Referee.Prompt.listInsights === 'function'
+        ? Referee.Prompt.listInsights(game) : [];
       var cap = Referee.Prompt && typeof Referee.Prompt.insightCapOf === 'function'
         ? Referee.Prompt.insightCapOf(game, targetCfg || cfg) : 200;
+      var table = live.map(function(x) {
+        return Object.assign({}, x, { _origin: 'live', _liveId: str(x.id), _liveVersion: versionOf(x), _stagedKey: '' });
+      });
+      var liveUpdated = Object.create(null);
+
+      insightOps.forEach(function(op) {
+        if (!op || !op.input) return;
+        var inp = op.input;
+        var findLive = function(id) {
+          for (var i = 0; i < table.length; i++) {
+            if (table[i] && table[i]._origin === 'live' && table[i]._liveId === id) return i;
+          }
+          return -1;
+        };
+        var findStaged = function(sk) {
+          for (var i = 0; i < table.length; i++) {
+            if (table[i] && table[i]._origin === 'staged' && table[i]._stagedKey === sk) return i;
+          }
+          return -1;
+        };
+        var removeReplaced = function(keepIdx) {
+          var rIdx = -1;
+          if (op.replaceStagedKey) rIdx = findStaged(op.replaceStagedKey);
+          else if (op.replaceId) rIdx = findLive(op.replaceId);
+          if (rIdx >= 0 && rIdx !== keepIdx) table.splice(rIdx, 1);
+        };
+
+        if (op.mode === 'update') {
+          var idx = findLive(op.targetId);
+          if (idx < 0) return;
+          if (op.targetVersion && !liveUpdated[op.targetId] && table[idx]._liveVersion !== op.targetVersion) return;
+          table[idx] = Object.assign({}, table[idx], { name: inp.name, when: inp.when, body: inp.body, sources: inp.sources.slice() });
+          liveUpdated[op.targetId] = true;
+          removeReplaced(idx);
+        } else if (op.mode === 'update-staged') {
+          var sIdx = findStaged(op.stagedKey);
+          if (sIdx < 0) return;
+          table[sIdx] = Object.assign({}, table[sIdx], { name: inp.name, when: inp.when, body: inp.body, sources: inp.sources.slice() });
+          removeReplaced(sIdx);
+        } else if (op.mode === 'create') {
+          if (table.some(function(x) { return x && str(x.name) === str(inp.name); })) return;
+          var rIdxC = -1;
+          if (op.replaceStagedKey) rIdxC = findStaged(op.replaceStagedKey);
+          else if (op.replaceId) rIdxC = findLive(op.replaceId);
+          if (rIdxC < 0 && table.length >= cap) return;
+          var recC = {
+            id: op.stagedKey, name: inp.name, when: inp.when, body: inp.body, sources: inp.sources.slice(),
+            _origin: 'staged', _liveId: '', _liveVersion: '', _stagedKey: op.stagedKey
+          };
+          if (rIdxC >= 0) table[rIdxC] = recC;
+          else table.push(recC);
+        }
+      });
+      return { table: table, cap: cap };
+    }
+
+    function simulateInsightSlot(name, replaceTarget, targetCfg) {
+      var built = buildWorkingTable(targetCfg);
+      var table = built.table;
+      var cap = built.cap;
       var existingIdx = -1;
-      for (var i = 0; i < workingInsights.length; i++) {
-        if (workingInsights[i] && str(workingInsights[i].name) === name) { existingIdx = i; break; }
+      for (var i = 0; i < table.length; i++) {
+        if (table[i] && str(table[i].name) === name) { existingIdx = i; break; }
       }
       var replaceIdx = -1;
       if (replaceTarget) {
-        for (var j = 0; j < workingInsights.length; j++) {
-          if (workingInsights[j] && (str(workingInsights[j].id) === replaceTarget || str(workingInsights[j].name) === replaceTarget)) {
+        for (var j = 0; j < table.length; j++) {
+          if (table[j] && (str(table[j].id) === replaceTarget || str(table[j].name) === replaceTarget)) {
             replaceIdx = j;
             break;
           }
@@ -777,25 +1154,51 @@
           return { ok: false, reason: '指定的替换目标心得「' + replaceTarget + '」不存在，无法合并替换' };
         }
       }
-      if (existingIdx < 0 && replaceIdx < 0 && workingInsights.length >= cap) {
-        return { ok: false, reason: '本局心得已达上限（' + workingInsights.length + '/' + cap + '），请传 replace 指定合并/淘汰旧心得，或在设置调高上限' };
+      if (existingIdx < 0 && replaceIdx < 0 && table.length >= cap) {
+        return { ok: false, reason: '本局心得已达上限（' + table.length + '/' + cap + '），请传 replace 指定合并/淘汰旧心得，或在设置调高上限' };
       }
-      return { ok: true, existingIdx: existingIdx, replaceIdx: replaceIdx, cap: cap };
+      var existingEntry = existingIdx >= 0 ? table[existingIdx] : null;
+      var replaceEntry = replaceIdx >= 0 ? table[replaceIdx] : null;
+      var mode = 'create';
+      var targetId = '';
+      var targetVersion = '';
+      var stagedKey = '';
+      if (existingEntry) {
+        if (existingEntry._origin === 'live') {
+          mode = 'update';
+          targetId = existingEntry._liveId;
+          targetVersion = existingEntry._liveVersion;
+        } else {
+          mode = 'update-staged';
+          stagedKey = existingEntry._stagedKey;
+        }
+      } else {
+        stagedKey = 'stage:' + (++stagedSeq);
+      }
+      return {
+        ok: true,
+        mode: mode,
+        targetId: targetId,
+        targetVersion: targetVersion,
+        stagedKey: stagedKey,
+        replaceId: replaceEntry && replaceEntry._origin === 'live' ? replaceEntry._liveId : '',
+        replaceStagedKey: replaceEntry && replaceEntry._origin === 'staged' ? replaceEntry._stagedKey : '',
+        existingIdx: existingIdx,
+        replaceIdx: replaceIdx,
+        cap: cap
+      };
     }
 
     function stageInsight(input, slot) {
-      var rec = { id: 'pending:' + input.name, name: input.name, when: input.when, body: input.body, sources: input.sources.slice() };
-      if (slot.existingIdx >= 0) {
-        workingInsights[slot.existingIdx] = Object.assign({}, workingInsights[slot.existingIdx], rec);
-        if (slot.replaceIdx >= 0 && slot.replaceIdx !== slot.existingIdx) {
-          workingInsights.splice(slot.replaceIdx, 1);
-        }
-      } else if (slot.replaceIdx >= 0) {
-        workingInsights[slot.replaceIdx] = rec;
-      } else {
-        workingInsights.push(rec);
-      }
-      insightOps.push({ input: clone(input) });
+      insightOps.push({
+        mode: slot.mode || 'create',
+        stagedKey: str(slot.stagedKey),
+        targetId: str(slot.targetId),
+        targetVersion: str(slot.targetVersion),
+        replaceId: str(slot.replaceId),
+        replaceStagedKey: str(slot.replaceStagedKey),
+        input: clone(input)
+      });
     }
 
     function commit(targetGame, targetCfg, commitOpts) {
@@ -825,18 +1228,22 @@
             Prompt.saveMemo(targetGame, {
               summary: fbSummary,
               openThreads: fbThreads,
+              openThreadsSpecified: false,
               sources: [],
               author: 'fallback'
             });
           }
-          // 兜底写入旧记忆账仅用脱敏公开摘要与公开已知留案，绝不带入隐藏暗线内部标题或缘由
+          // 兜底写入旧记忆账仅用脱敏公开摘要与公开已知留案，绝不带入隐藏暗线内部标题或缘由；
+          // 即便本期无新摘要，若旧 _stateBoard 存在未到期承诺或线索，也须平稳承接回合号，不令切回旧推演断链。
           var visSummary = str(commitOpts.fallbackVisibleSummary || fbSummary);
           var visThreads = arr(commitOpts.fallbackVisibleThreads).map(str).filter(Boolean);
-          if ((visSummary || visThreads.length) && typeof Prompt.commitMemoToLegacyLedgers === 'function') {
+          var hasPrevSb = !!(targetGame && targetGame._stateBoard && typeof targetGame._stateBoard === 'object');
+          if ((visSummary || visThreads.length || hasPrevSb) && typeof Prompt.commitMemoToLegacyLedgers === 'function') {
             legacySync = Prompt.commitMemoToLegacyLedgers(targetGame, {
               turn: Number(targetGame && targetGame.turn) || 0,
               summary: visSummary,
               openThreads: visThreads,
+              openThreadsSpecified: false,
               sources: [],
               author: 'fallback'
             }, { watermarks: commitOpts.watermarks });
@@ -1044,7 +1451,7 @@
       {
         name: 'writeMemo',
         effect: 'control',
-        description: '收工记要：全部必办案单结案后、收工前由主裁判调用，记下本期大势、伏笔与未了之线，并须列出真实可核的案单编号或有效回执编号（sources）。查无实据的编号将拒收；子裁判不可调用。',
+        description: '收工记要：全部必办案单结案后、收工前由主裁判调用，记下本期大势、伏笔、未了之线与待兑现承诺变动，并须列出真实可核的案单编号或有效回执编号（sources）。查无实据的编号将拒收；子裁判不可调用。',
         parameters: {
           type: 'object', additionalProperties: false,
           properties: {
@@ -1053,6 +1460,9 @@
             trends: { type: 'array', items: { type: 'string' }, description: '本期大势要点（至多 10 条，每条 160 字内），可省。' },
             foreshadowing: { type: 'array', items: { type: 'string' }, description: '后续伏笔与暗流线索（至多 12 条，每条 160 字内），可省。' },
             openThreads: { type: 'array', items: { type: 'string' }, description: '未了之线或下期须跟进事项（至多 12 条，每条 160 字内），可省。' },
+            unfulfilledPromises: { type: 'array', items: { type: 'string' }, description: '本期新立或仍待兑现的承诺/拟议未颁事项（至多 8 条，每条 80 字内），可省。' },
+            resolvedPromises: { type: 'array', items: { type: 'string' }, description: '本期已明确兑现或了结的既有待兑现承诺（写出原承诺文本或关键词，据此淘汰），可省。' },
+            resolvedThreads: { type: 'array', items: { type: 'string' }, description: '本期已明确收束的既有未了线索（写出原线索文本或关键词，据此淘汰），可省。' },
             mood: { type: 'string', description: '本期朝堂/天下态势短评（60 字以内），可省。' }
           },
           required: ['summary', 'sources']
@@ -1076,7 +1486,10 @@
           var trends = cleanList(input.trends, 10, 160);
           var foreshadowing = cleanList(input.foreshadowing, 12, 160);
           var openThreads = cleanList(input.openThreads, 12, 160);
-          var allText = [summary, mood].concat(trends, foreshadowing, openThreads).join('\n');
+          var unfulfilledPromises = cleanList(input.unfulfilledPromises, 8, 80);
+          var resolvedPromises = cleanList(input.resolvedPromises, 12, 80);
+          var resolvedThreads = cleanList(input.resolvedThreads, 12, 80);
+          var allText = [summary, mood].concat(trends, foreshadowing, openThreads, unfulfilledPromises, resolvedPromises, resolvedThreads).join('\n');
           if (Referee.Prompt && typeof Referee.Prompt.hasCodeLike === 'function' && Referee.Prompt.hasCodeLike(allText)) {
             return { ok: false, reason: '收工记要不可夹带脚本或可执行代码' };
           }
@@ -1090,6 +1503,10 @@
             trends: trends,
             foreshadowing: foreshadowing,
             openThreads: openThreads,
+            unfulfilledPromises: unfulfilledPromises,
+            resolvedPromises: resolvedPromises,
+            resolvedThreads: resolvedThreads,
+            openThreadsSpecified: Array.isArray(input.openThreads),
             sources: srcCheck.sources,
             author: 'model'
           };
@@ -1133,22 +1550,33 @@
           if (candidate.body.length < 4) {
             return { ok: false, reason: '心得正文（body）过短，须至少 4 字写明可复用的裁决门道' };
           }
-          var secretPhrases = collectSecretPhrases(ctx.docket, dossiers, writes, game);
+          var curReceipts = typeof ctx.receipts === 'function' ? ctx.receipts() : [];
+          var leakCtx = collectSecretLeakContext(ctx.docket, dossiers, writes, game, curReceipts);
           if (Referee.Prompt && typeof Referee.Prompt.checkInsightHardRules === 'function') {
-            var hard = Referee.Prompt.checkInsightHardRules(candidate, { secretPhrases: secretPhrases });
+            var hard = Referee.Prompt.checkInsightHardRules(candidate, leakCtx);
             if (!hard.ok) return { ok: false, reason: hard.reason };
           }
-          var srcCheck = verifyClosingSources(input.sources, 12, ctx.docket, writes, typeof ctx.receipts === 'function' ? ctx.receipts() : []);
+          var srcCheck = verifyClosingSources(input.sources, 12, ctx.docket, writes, curReceipts);
           if (!srcCheck.ok) return { ok: false, reason: srcCheck.reason };
           candidate.sources = srcCheck.sources;
 
-          var slot = closing ? closing.simulateInsightSlot(candidate.name, candidate.replace, cfg) : { ok: true, existingIdx: -1, replaceIdx: -1, cap: 200 };
+          var slot = closing ? closing.simulateInsightSlot(candidate.name, candidate.replace, cfg) : { ok: true, mode: 'create', existingIdx: -1, replaceIdx: -1, cap: 200 };
           if (!slot.ok) return { ok: false, reason: slot.reason };
 
-          // 独立核对（tuiyan-liangfen.md §3.8）：续办重放时不重调外部模型，仅按原核对结论与现行确定性硬闸复核
+          // 独立核对（tuiyan-liangfen.md §3.8）：续办重放时不重调外部模型，仅按原核对结论、稳定目标 ID 与现行确定性硬闸复核
           if (ctx.isReplay) {
             if (!ctx.replayWas || ctx.replayWas.tool !== 'recordInsight' || ctx.replayWas.ok !== true) {
               return { ok: false, reason: '续办重放：原心得独立核对未通过，未登记' };
+            }
+            var prevContent = str(ctx.replayWas.content);
+            var updMatch = /已通过核对并登记（更新原心得：([A-Za-z0-9_:-]+)/.exec(prevContent);
+            if (updMatch) {
+              var expectedTargetId = updMatch[1];
+              if (slot.mode !== 'update' || slot.targetId !== expectedTargetId) {
+                return { ok: false, reason: '续办重放：原心得「' + expectedTargetId + '」已被玩家删除或变更，跳过过期更新，不再重建' };
+              }
+            } else if (prevContent.indexOf('已通过核对并登记（新增心得') >= 0 && slot.mode === 'update') {
+              return { ok: false, reason: '续办重放：当前已存在同名既有心得「' + candidate.name + '」，跳过冲突新建' };
             }
           } else {
             var auditCall = closing ? closing.resolveAuditCall() : null;
@@ -1197,10 +1625,13 @@
           }
 
           if (closing) closing.stageInsight(candidate, slot);
+          var opTag = slot.mode === 'update'
+            ? ('更新原心得：' + slot.targetId)
+            : (slot.mode === 'update-staged' ? '更新本轮暂存心得' : '新增心得');
           return {
             ok: true,
             changed: true,
-            text: '本局心得「' + candidate.name + '」已通过核对并登记（出处：' + candidate.sources.join('、') +
+            text: '本局心得「' + candidate.name + '」已通过核对并登记（' + opTag + '；出处：' + candidate.sources.join('、') +
               (candidate.replace ? '；合并替换：' + candidate.replace : '') +
               '），将在本次推演收工落盘后生效，下一回合自动带入心得清单。'
           };

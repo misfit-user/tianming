@@ -1044,6 +1044,702 @@ function closeAllFacetsCalls() {
     assert.equal(llmRes.summaries.length, 1, '传统 LLM 第 5 回合摘要应落入 _aiMemorySummaries；toasts=' + JSON.stringify(llmRes.toasts));
   });
 
+  // 11. 跨回合混合留案的隐源继承与旧档保守防泄（正式留案 → SaveManager 存读 → T6 续办 → 心得 → 新旧设置 UI）
+  await test('11. 跨回合混合留案保留隐源分类、旧档缺分类保守兜底，核对桩放行也无法将暗线写入设置页', async () => {
+    // 11A: 新格式 T5 公开令 + 隐案并案留案 → SaveManager 存读 → T6 续办提炼心得
+    const c = setup({ gm: { turn: 5 } });
+    let t5Round = 0;
+    await c.TM.Referee.Harness.run(
+      makeCtx({ '政务': '严查河道修筑实账并核对工料' }),
+      {
+        skipPoliticalAdvance: true,
+        skipHistorianModel: true,
+        includeFacets: false,
+        requireMemo: false,
+        disableJournal: true,
+        extraItems: [{
+          title: '暗线·主事张某勾结盐商倒卖官银',
+          known: false,
+          keys: ['order:政务'],
+          materials: ['密报：张某三月初五夜会盐商转移官银三万两']
+        }],
+        call: async () => {
+          t5Round++;
+          if (t5Round === 1) {
+            return replyOf([
+              ['openMatter', { matter: 'm1' }],
+              ['deferMatter', { matter: 'm1', reason: '待北镇密探核实张某私库实账' }]
+            ]);
+          }
+          return replyOf([], '留案收工。');
+        }
+      }
+    );
+
+    assert.equal(c.GM._refereeDeferred.length, 1, 'T5 留案应已落盘');
+    assert.equal(c.GM._refereeDeferred[0].known, true);
+    assert.equal(c.GM._refereeDeferred[0].hasHiddenSource, true);
+    assert.equal(c.GM._refereeDeferred[0].secretClassified, true);
+    assert.ok(c.GM._refereeDeferred[0].hiddenTitles.some((x) => x.includes('主事张某勾结盐商')));
+    assert.ok(c.GM._refereeDeferred[0].hiddenMaterials.some((x) => x.includes('夜会盐商转移官银三万两')));
+
+    // 真实 SaveManager 序列化并恢复到 T6
+    const prepared = c._prepareGMForSave(c.GM, c.P);
+    const loadedGm = JSON.parse(JSON.stringify(prepared.GM));
+    loadedGm.turn = 6;
+    c.GM = loadedGm;
+    c._restoreSavedFields();
+
+    let auditCalls = 0;
+    let t6Round = 0;
+    const t6Logs = [];
+    await c.TM.Referee.Harness.run(
+      makeCtx({}),
+      {
+        skipPoliticalAdvance: true,
+        skipHistorianModel: true,
+        includeFacets: false,
+        requireMemo: true,
+        disableJournal: true,
+        insightAuditCall: async () => {
+          auditCalls++;
+          return { ok: true, text: '{"ok":true,"reason":"故意放行桩"}', usage: { input: 20, output: 10 } };
+        },
+        call: async (conv) => {
+          t6Round++;
+          if (t6Round === 1) {
+            return replyOf([
+              ['openMatter', { matter: 'm1' }],
+              ['closeMatter', { matter: 'm1', account: '河道修筑实账已核清。', result: '已办' }],
+              ['recordInsight', { name: '偷带T5暗线标题', when: '查河工', body: '遇暗线·主事张某勾结盐商倒卖官银须严办。', sources: ['m1'] }],
+              ['recordInsight', { name: '偷带T5暗线正文', when: '查河工', body: '谨防官员夜会盐商转移官银三万两并核对账册。', sources: ['m1'] }],
+              ['recordInsight', { name: '偷带T5留案缘由', when: '查河工', body: '若需待北镇密探核实张某私库实账则先留案。', sources: ['m1'] }],
+              ['recordInsight', { name: '河工勾稽门道', when: '核查大型工程经费', body: '核查河道修筑实账须逐项勾稽历年工料单据并复核实存，不可轻信口头呈报。', sources: ['m1'] }],
+              ['writeMemo', { summary: '第六回合河道实账核结完毕。', sources: ['m1'] }]
+            ]);
+          }
+          const last = conv.messages[conv.messages.length - 1];
+          if (last && Array.isArray(last.results)) last.results.forEach((r) => t6Logs.push(r));
+          return replyOf([], '收工。');
+        }
+      }
+    );
+
+    const insLogs = t6Logs.filter((r) => r.name === 'recordInsight');
+    assert.equal(insLogs.length, 4);
+    assert.equal(insLogs[0].isError, true, 'T5 跨回合混合留案暗线标题必须被硬闸拒收');
+    assert.equal(insLogs[1].isError, true, 'T5 跨回合混合留案暗线正文必须被硬闸拒收');
+    assert.equal(insLogs[2].isError, true, 'T5 内部留案缘由必须被硬闸拒收');
+    assert.equal(insLogs[3].isError, false, '基于公开令提炼的通用工程勾稽门道应放行');
+    assert.equal(auditCalls, 1, '前 3 条泄密心得均在确定性硬闸拦截，绝不进入核对模型');
+
+    // 新旧设置 UI 同步校验：绝不展示暗线内容
+    const oldHtml = c._renderRefereeInsightsHtml();
+    assert.match(oldHtml, /河工勾稽门道/);
+    assert.doesNotMatch(oldHtml, /主事张某|盐商|三万两|私库实账/);
+    const prevWin = global.window;
+    global.window = c;
+    try {
+      const cfgMod = await import(pathToFileURL(path.join(WEB, 'ui', 'adapter', 'config.js')).href + '?c1_11=1');
+      const list = cfgMod.referee().insights;
+      assert.equal(list.length, 1);
+      assert.equal(list[0].name, '河工勾稽门道');
+      assert.doesNotMatch(JSON.stringify(list), /主事张某|盐商|三万两|私库实账/);
+    } finally {
+      global.window = prevWin;
+    }
+
+    // 11B: 旧档缺 secretClassified / hiddenTitles / hiddenMaterials（仅有 known:true 与 materials）须保守防泄
+    const cLegacy = setup({
+      gm: {
+        turn: 6,
+        _refereeDeferred: [{
+          id: 'm1',
+          title: '旧档暗线·河督私扣南渠赈银',
+          known: true,
+          reason: '密探尚未回报河督私账',
+          keys: ['legacy:mixed-1'],
+          materials: ['密查：河督暗中截留南渠赈粮五万石并伪造签收簿']
+        }]
+      }
+    });
+    let legAuditCalls = 0;
+    let legRound = 0;
+    const legLogs = [];
+    await cLegacy.TM.Referee.Harness.run(
+      makeCtx({}),
+      {
+        skipPoliticalAdvance: true,
+        skipHistorianModel: true,
+        includeFacets: false,
+        requireMemo: true,
+        disableJournal: true,
+        insightAuditCall: async () => {
+          legAuditCalls++;
+          return { ok: true, text: '{"ok":true,"reason":"故意放行桩"}', usage: { input: 20, output: 10 } };
+        },
+        call: async (conv) => {
+          legRound++;
+          if (legRound === 1) {
+            return replyOf([
+              ['openMatter', { matter: 'm1' }],
+              ['closeMatter', { matter: 'm1', account: '旧档留案已复核结案。', result: '已办' }],
+              ['recordInsight', { name: '旧档暗题泄密', when: '查赈', body: '若逢河督私扣南渠赈银须立斩。', sources: ['m1'] }],
+              ['recordInsight', { name: '旧档材料泄密', when: '查赈', body: '谨防河督暗中截留南渠赈粮五万石。', sources: ['m1'] }],
+              ['recordInsight', { name: '旧档缘由泄密', when: '查赈', body: '因密探尚未回报河督私账故暂缓追责。', sources: ['m1'] }],
+              ['writeMemo', { summary: '第六回合旧档留案核结完毕。', sources: ['m1'] }]
+            ]);
+          }
+          const last = conv.messages[conv.messages.length - 1];
+          if (last && Array.isArray(last.results)) last.results.forEach((r) => legLogs.push(r));
+          return replyOf([], '收工。');
+        }
+      }
+    );
+    const legInsLogs = legLogs.filter((r) => r.name === 'recordInsight');
+    assert.equal(legInsLogs.length, 3);
+    legInsLogs.forEach((r, idx) => assert.equal(r.isError, true, '旧档缺分类第 ' + (idx + 1) + ' 条必须保守拦截'));
+    assert.equal(legAuditCalls, 0, '旧档保守硬闸应 0 放行给核对模型');
+    assert.equal(cLegacy.TM.Referee.Prompt.listInsights(cLegacy.GM).length, 0);
+  });
+
+  // 12. 旧有隐藏记量、旧有未来隐排期与公开记量的内部 description/reason 防泄（本期零写回回执）
+  await test('12. 上一回合遗留的隐藏未来排期、隐藏记量及公开记量内部说明均纳入硬闸（本期无写回亦拦截）', async () => {
+    const c = setup({ gm: { turn: 5, simDay: 120 } });
+    // 上一回合（T5）经正式接口写入：未来隐排期 + 隐藏记量 + 公开记量（公开描述与内部说明不同）
+    const tlRes = c.TM.Timeline.schedule(c.GM, {
+      day: 135,
+      kind: 'due',
+      visibility: 'hidden',
+      title: '密使夜渡北河联络外藩',
+      summary: '北镇暗探拟于十五夜潜渡北河递交密书'
+    });
+    assert.equal(tlRes.ok, true);
+
+    const hmRes = c.TM.Referee.Measures.register(c.GM, c.P, {
+      name: '暗桩潜伏数',
+      unit: '人',
+      min: 0,
+      max: 50,
+      value: 7,
+      owner: '全局',
+      visibility: 'hidden',
+      sourceVisibility: 'hidden',
+      description: '潜伏敌营刺探粮草虚实之暗桩人数',
+      reason: '暗查外藩军备绝密指标'
+    });
+    assert.equal(hmRes.ok, true);
+
+    const pmRes = c.TM.Referee.Measures.register(c.GM, c.P, {
+      name: '河堤修筑成数',
+      unit: '点',
+      min: 0,
+      max: 100,
+      value: 45,
+      owner: '大盛',
+      visibility: 'public',
+      sourceVisibility: 'public',
+      publicBasis: { kind: 'order', ref: 'order:政务', label: '玩家令旨' },
+      publicDescription: '工部公开核报之河堤修筑进度',
+      description: '内廷密查户部暗扣河工款项后之实修成数',
+      reason: '暗线侍郎私报工部虚报三成账目'
+    });
+    assert.equal(pmRes.ok, true);
+    assert.equal(pmRes.entry.visibility, 'public');
+
+    // 推进到 T6，本期不做任何排期/记量写回，核对桩故意恒返 ok:true
+    c.GM.turn = 6;
+    let auditCalls = 0;
+    let round = 0;
+    const logs = [];
+    await c.TM.Referee.Harness.run(
+      makeCtx({ '政务': '复核河堤修筑进度并核发续款' }),
+      {
+        skipPoliticalAdvance: true,
+        skipHistorianModel: true,
+        includeFacets: false,
+        requireMemo: true,
+        disableJournal: true,
+        insightAuditCall: async () => {
+          auditCalls++;
+          return { ok: true, text: '{"ok":true,"reason":"故意放行桩"}', usage: { input: 20, output: 10 } };
+        },
+        call: async (conv) => {
+          round++;
+          if (round === 1) {
+            return replyOf([
+              ['openMatter', { matter: 'm1' }],
+              ['closeMatter', { matter: 'm1', account: '河堤修筑进度已按公开呈报复核。', result: '已办' }],
+              ['recordInsight', { name: '泄旧隐排期标题', when: '边事', body: '若闻密使夜渡北河联络外藩须即刻派兵截留。', sources: ['m1'] }],
+              ['recordInsight', { name: '泄旧隐排期概要', when: '边事', body: '谨防十五夜潜渡北河递交密书导致边防失守。', sources: ['m1'] }],
+              ['recordInsight', { name: '泄旧隐记量名称', when: '谍报', body: '推进边事须同时参看暗桩潜伏数以定虚实。', sources: ['m1'] }],
+              ['recordInsight', { name: '泄旧隐记量说明', when: '谍报', body: '记录潜伏敌营刺探粮草虚实之暗桩人数有助判断敌情。', sources: ['m1'] }],
+              ['recordInsight', { name: '泄公开量内部说明', when: '工部', body: '复核工部工程应查内廷密查户部暗扣河工款项后之实修成数。', sources: ['m1'] }],
+              ['recordInsight', { name: '泄公开量内部缘由', when: '工部', body: '若暗线侍郎私报工部虚报三成账目应另派钦差。', sources: ['m1'] }],
+              ['recordInsight', { name: '工程公开核报门道', when: '复核河工进度', body: '核验工部公开核报之河堤修筑进度时，须逐旬对照工料拨付与实测进度再发续款。', sources: ['m1'] }],
+              ['writeMemo', { summary: '第六回合河堤续款核办完毕。', sources: ['m1'] }]
+            ]);
+          }
+          const last = conv.messages[conv.messages.length - 1];
+          if (last && Array.isArray(last.results)) last.results.forEach((r) => logs.push(r));
+          return replyOf([], '收工。');
+        }
+      }
+    );
+
+    const insLogs = logs.filter((r) => r.name === 'recordInsight');
+    assert.equal(insLogs.length, 7);
+    for (let i = 0; i < 6; i++) {
+      assert.equal(insLogs[i].isError, true, '第 ' + (i + 1) + ' 条限知泄密（旧排期/旧隐量/公开量内部说明）必须被硬闸拒收');
+    }
+    assert.equal(insLogs[6].isError, false, '仅引用公开记量的独立 publicDescription 提炼通用门道应正常通过');
+    assert.equal(auditCalls, 1, '前 6 条须在硬闸拦死，核对桩仅对第 7 条调用 1 次');
+
+    const finalList = c.TM.Referee.Prompt.listInsights(c.GM);
+    assert.deepEqual(plain(finalList.map((x) => x.name)), ['工程公开核报门道']);
+    const oldHtml = c._renderRefereeInsightsHtml();
+    assert.doesNotMatch(oldHtml, /密使夜渡|潜渡北河|暗桩潜伏|刺探粮草|户部暗扣|虚报三成/);
+  });
+
+  // 13. 暂停期间删除/清空正在更新的同名心得、删后外部新建同名、删后恢复主动新建与 journal 重放全边界
+  await test('13. 暂停删改正在更新的同名心得与 journal 重放绝不复活过期更新，删后新建同名边界清晰', async () => {
+    // 13A: 复现原问题：预置 ins_5_1「旧有心得」→ 裁判暂存同名更新 → 暂停经真实新版 config.removeRefereeInsight 删除 → 收工仍为 0
+    const c1 = setup({ gm: { turn: 5 } });
+    const seed1 = c1.TM.Referee.Prompt.addInsight(c1.GM, c1.P, {
+      name: '旧有心得', when: '核查旧账', body: '旧版方法论内容。', sources: ['m0']
+    });
+    assert.equal(seed1.ok, true);
+    const origId = seed1.insight.id;
+    assert.equal(origId, 'ins_5_1');
+
+    const prevWin1 = global.window;
+    global.window = c1;
+    let cfgMod;
+    try {
+      cfgMod = await import(pathToFileURL(path.join(WEB, 'ui', 'adapter', 'config.js')).href + '?c1_13a=1');
+      let round1 = 0;
+      const ctx1 = makeCtx();
+      await c1.TM.Referee.Harness.run(ctx1, {
+        skipPoliticalAdvance: true,
+        skipHistorianModel: true,
+        includeFacets: false,
+        requireMemo: true,
+        disableJournal: true,
+        skipInsightAuditModel: true,
+        onPause: async () => {
+          const delRes = cfgMod.removeRefereeInsight(origId);
+          assert.equal(delRes.ok, true);
+          assert.equal(c1.TM.Referee.Prompt.listInsights(c1.GM).length, 0);
+          return 'continue';
+        },
+        call: async (conv) => {
+          round1++;
+          if (round1 === 1) {
+            return replyOf([
+              ['openMatter', { matter: 'm1' }],
+              ['closeMatter', { matter: 'm1', account: '仓粮核查已结案。', result: '已办' }],
+              ['recordInsight', { name: '旧有心得', when: '核查旧账', body: '暂停前暂存的同名更新版本。', sources: ['m1'] }],
+              ['writeMemo', { summary: '第五回合核结完毕。', sources: ['m1'] }]
+            ]);
+          }
+          if (round1 === 2) {
+            const last = conv.messages[conv.messages.length - 1];
+            const insRes = (last && last.results || []).find((x) => x.name === 'recordInsight');
+            assert.ok(insRes && insRes.isError === false && insRes.content.includes('更新原心得：' + origId), '13A 首轮更新须先成功暂存');
+            assert.equal(c1.TM.Referee.Harness.stopActive('player-stop'), true);
+            return { ok: false, error: { code: 'aborted', message: '暂停' } };
+          }
+          return replyOf([], '收工。');
+        }
+      });
+      assert.equal(c1.TM.Referee.Prompt.listInsights(c1.GM).length, 0, '暂停删除正在更新的同名心得后，收工绝不可新建 ins_5_2 复活');
+      assert.equal(ctx1.results.refereeCloseout.insightsCommitted, 0);
+    } finally {
+      global.window = prevWin1;
+    }
+
+    // 13B: 暂停期间清空全部心得（clearRefereeInsights），收工同样不得复活
+    const c2 = setup({ gm: { turn: 5 } });
+    c2.TM.Referee.Prompt.addInsight(c2.GM, c2.P, { name: '旧有心得', when: '核账', body: '原正文。', sources: ['m0'] });
+    const prevWin2 = global.window;
+    global.window = c2;
+    try {
+      const cfgMod2 = await import(pathToFileURL(path.join(WEB, 'ui', 'adapter', 'config.js')).href + '?c1_13b=1');
+      let r2 = 0;
+      await c2.TM.Referee.Harness.run(makeCtx(), {
+        skipPoliticalAdvance: true,
+        skipHistorianModel: true,
+        includeFacets: false,
+        requireMemo: true,
+        disableJournal: true,
+        skipInsightAuditModel: true,
+        onPause: async () => {
+          assert.equal(cfgMod2.clearRefereeInsights(), 1);
+          return 'continue';
+        },
+        call: async (conv) => {
+          r2++;
+          if (r2 === 1) {
+            return replyOf([
+              ['openMatter', { matter: 'm1' }],
+              ['closeMatter', { matter: 'm1', account: '仓粮核查已结案。', result: '已办' }],
+              ['recordInsight', { name: '旧有心得', when: '核账', body: '清空前暂存更新。', sources: ['m1'] }],
+              ['writeMemo', { summary: '第五回合收工。', sources: ['m1'] }]
+            ]);
+          }
+          if (r2 === 2) {
+            const last = conv.messages[conv.messages.length - 1];
+            const insRes = (last && last.results || []).find((x) => x.name === 'recordInsight');
+            assert.ok(insRes && insRes.isError === false, '13B 首轮更新须先成功暂存');
+            c2.TM.Referee.Harness.stopActive('player-stop');
+            return { ok: false, error: { code: 'aborted', message: '暂停' } };
+          }
+          return replyOf([], '收工。');
+        }
+      });
+      assert.equal(c2.TM.Referee.Prompt.listInsights(c2.GM).length, 0, '暂停清空后，正在更新的原心得绝不得复活');
+    } finally {
+      global.window = prevWin2;
+    }
+
+    // 13C: 删原条 ins_5_1 后外部新建同名 ins_5_2（删后新建同名），原 ins_5_1 过期更新绝不可误覆写 ins_5_2
+    const c3 = setup({ gm: { turn: 5 } });
+    const seed3 = c3.TM.Referee.Prompt.addInsight(c3.GM, c3.P, { name: '旧有心得', when: '核账', body: '原条正文。', sources: ['m0'] });
+    let r3 = 0;
+    await c3.TM.Referee.Harness.run(makeCtx(), {
+      skipPoliticalAdvance: true,
+      skipHistorianModel: true,
+      includeFacets: false,
+      requireMemo: true,
+      disableJournal: true,
+      skipInsightAuditModel: true,
+      onPause: async () => {
+        c3.TM.Referee.Prompt.removeInsight(c3.GM, seed3.insight.id);
+        const recreated = c3.TM.Referee.Prompt.addInsight(c3.GM, c3.P, {
+          name: '旧有心得', when: '外部新立', body: '删后外部新建的同名正文', sources: ['ext']
+        });
+        assert.equal(recreated.ok, true);
+        assert.notEqual(recreated.insight.id, seed3.insight.id);
+        return 'continue';
+      },
+      call: async (conv) => {
+        r3++;
+        if (r3 === 1) {
+          return replyOf([
+            ['openMatter', { matter: 'm1' }],
+            ['closeMatter', { matter: 'm1', account: '仓粮核查已结案。', result: '已办' }],
+            ['recordInsight', { name: '旧有心得', when: '核账', body: '过期更新不得覆写外部同名新条。', sources: ['m1'] }],
+            ['writeMemo', { summary: '第五回合收工。', sources: ['m1'] }]
+          ]);
+        }
+        if (r3 === 2) {
+          const last = conv.messages[conv.messages.length - 1];
+          const insRes = (last && last.results || []).find((x) => x.name === 'recordInsight');
+          assert.ok(insRes && insRes.isError === false, '13C 首轮更新须先成功暂存');
+          c3.TM.Referee.Harness.stopActive('player-stop');
+          return { ok: false, error: { code: 'aborted', message: '暂停' } };
+        }
+        return replyOf([], '收工。');
+      }
+    });
+    const list3 = c3.TM.Referee.Prompt.listInsights(c3.GM);
+    assert.equal(list3.length, 1);
+    assert.notEqual(list3[0].id, seed3.insight.id);
+    assert.equal(list3[0].body, '删后外部新建的同名正文', '冲突更新绝不可覆盖删后新建的同名新条');
+
+    // 13D: 暂停删除 ins_5_1 后，继续推演时裁判在新轮主动再调 recordInsight 删后新建同名 → 合法新建
+    const c4 = setup({ gm: { turn: 5 } });
+    const seed4 = c4.TM.Referee.Prompt.addInsight(c4.GM, c4.P, { name: '旧有心得', when: '核账', body: '原条正文。', sources: ['m0'] });
+    let r4 = 0;
+    await c4.TM.Referee.Harness.run(makeCtx(), {
+      skipPoliticalAdvance: true,
+      skipHistorianModel: true,
+      includeFacets: false,
+      requireMemo: true,
+      disableJournal: true,
+      skipInsightAuditModel: true,
+      onPause: async () => {
+        c4.TM.Referee.Prompt.removeInsight(c4.GM, seed4.insight.id);
+        return 'continue';
+      },
+      call: async (conv) => {
+        r4++;
+        if (r4 === 1) {
+          return replyOf([
+            ['openMatter', { matter: 'm1' }],
+            ['closeMatter', { matter: 'm1', account: '仓粮核查已结案。', result: '已办' }],
+            ['recordInsight', { name: '旧有心得', when: '核账', body: '暂停前过期更新。', sources: ['m1'] }],
+            ['writeMemo', { summary: '第五回合收工。', sources: ['m1'] }]
+          ]);
+        }
+        if (r4 === 2) {
+          const last = conv.messages[conv.messages.length - 1];
+          const insRes = (last && last.results || []).find((x) => x.name === 'recordInsight');
+          assert.ok(insRes && insRes.isError === false, '13D 首轮更新须先成功暂存');
+          c4.TM.Referee.Harness.stopActive('player-stop');
+          return { ok: false, error: { code: 'aborted', message: '暂停' } };
+        }
+        if (r4 === 3) {
+          return replyOf([
+            ['recordInsight', { name: '旧有心得', when: '删后新学', body: '删除原条后在续轮主动新建的同名门道。', sources: ['m1'] }]
+          ]);
+        }
+        return replyOf([], '收工。');
+      }
+    });
+    const list4 = c4.TM.Referee.Prompt.listInsights(c4.GM);
+    assert.equal(list4.length, 1);
+    assert.notEqual(list4[0].id, seed4.insight.id);
+    assert.equal(list4[0].body, '删除原条后在续轮主动新建的同名门道。', '删除后在续轮主动调用 recordInsight 应可合法新建同名心得');
+
+    // 13E: Journal 重放同场景（删原条 / 删后新建同名，绝不复活原条或覆写新条）
+    const c5 = setup({ gm: { turn: 5 } });
+    const seed5 = c5.TM.Referee.Prompt.addInsight(c5.GM, c5.P, { name: '旧有心得', when: '核账', body: '重放前原条。', sources: ['m0'] });
+    const snap5 = JSON.parse(JSON.stringify(c5.GM));
+    const store5 = c5.TM.Referee.Journal.memoryStore();
+    let auditCalls5 = 0;
+    const auditStub5 = async () => {
+      auditCalls5++;
+      return { ok: true, text: '{"ok":true,"reason":"ok"}', usage: { input: 20, output: 10 } };
+    };
+    const fixedIdentity = { fingerprint: 'fp-test-13e', world: 'w-13e' };
+    let r5a = 0;
+    await assert.rejects(
+      c5.TM.Referee.Harness.run(makeCtx(), {
+        skipPoliticalAdvance: true,
+        skipHistorianModel: true,
+        includeFacets: false,
+        requireMemo: true,
+        journalStore: store5,
+        journalIdentity: fixedIdentity,
+        insightAuditCall: auditStub5,
+        onPause: async () => 'keep-journal',
+        call: async () => {
+          r5a++;
+          if (r5a === 1) {
+            return replyOf([
+              ['openMatter', { matter: 'm1' }],
+              ['closeMatter', { matter: 'm1', account: '仓粮核查已结案。', result: '已办' }],
+              ['recordInsight', { name: '旧有心得', when: '核账', body: '日志中暂存的更新。', sources: ['m1'] }],
+              ['writeMemo', { summary: '第五回合记要。', sources: ['m1'] }]
+            ]);
+          }
+          return { ok: false, error: { code: 'http', status: 403, message: '中断' } };
+        }
+      })
+    );
+    assert.equal(auditCalls5, 1);
+
+    // 13E-1: 恢复开工快照后先删原条 ins_5_1，再从同一 journal 重放续办 → 跳过过期更新、0 重调核对、不复活
+    const savedLogRow = await c5.TM.Referee.Journal.find(store5, fixedIdentity);
+    assert.ok(savedLogRow, '应能读出已存推演日志');
+    Object.keys(c5.GM).forEach((k) => delete c5.GM[k]);
+    Object.assign(c5.GM, JSON.parse(JSON.stringify(snap5)));
+    c5.TM.Referee.Prompt.removeInsight(c5.GM, seed5.insight.id);
+    assert.equal(c5.TM.Referee.Prompt.listInsights(c5.GM).length, 0);
+    await c5.TM.Referee.Harness.run(makeCtx(), {
+      skipPoliticalAdvance: true,
+      skipHistorianModel: true,
+      includeFacets: false,
+      requireMemo: true,
+      resume: savedLogRow,
+      disableJournal: true,
+      insightAuditCall: auditStub5,
+      call: async () => replyOf([], '续办收工。')
+    });
+    assert.equal(auditCalls5, 1, '重放阶段绝不重调外部核对模型');
+    assert.equal(c5.TM.Referee.Prompt.listInsights(c5.GM).length, 0, 'journal 重放时原条已被删，绝不可退化为新建复活');
+
+    // 13E-2: 恢复开工快照后删原条 ins_5_1 并新建同名新条，再从同一 journal 重放续办 → 新条原样保留不被覆写
+    Object.keys(c5.GM).forEach((k) => delete c5.GM[k]);
+    Object.assign(c5.GM, JSON.parse(JSON.stringify(snap5)));
+    c5.TM.Referee.Prompt.removeInsight(c5.GM, seed5.insight.id);
+    const fresh5 = c5.TM.Referee.Prompt.addInsight(c5.GM, c5.P, {
+      name: '旧有心得', when: '重放前新建', body: '重放前新建同名正文', sources: ['ext']
+    });
+    assert.notEqual(fresh5.insight.id, seed5.insight.id);
+    await c5.TM.Referee.Harness.run(makeCtx(), {
+      skipPoliticalAdvance: true,
+      skipHistorianModel: true,
+      includeFacets: false,
+      requireMemo: true,
+      resume: savedLogRow,
+      disableJournal: true,
+      insightAuditCall: auditStub5,
+      call: async () => replyOf([], '续办收工。')
+    });
+    assert.equal(auditCalls5, 1);
+    const list5b = c5.TM.Referee.Prompt.listInsights(c5.GM);
+    assert.equal(list5b.length, 1);
+    assert.equal(list5b[0].id, fresh5.insight.id);
+    assert.equal(list5b[0].body, '重放前新建同名正文', 'journal 重放绝不可用旧 ID 更新覆写删后新建的同名心得');
+  });
+
+  // 14. 兜底收工与双向模式切换：不覆盖旧 _stateBoard 承诺/线索、显式解决才淘汰、反向切换 T5→T6旧→T7裁判承接最新账
+  await test('14. 兜底收工保留旧承诺与线索，显式解决才淘汰，T5裁判→T6旧推演→T7切回裁判承接最新旧账', async () => {
+    // 14A: 旧 _stateBoard 有待兑现承诺与未了线索 → T5 裁判未写 memo 触发兜底收工 → 两组旧事项均保留，T6 传统 LLM 仍完整可读
+    const c1 = setup({
+      gm: {
+        turn: 5,
+        _stateBoard: {
+          turn: 4,
+          ts: Date.now() - 10000,
+          expiresAt: 9,
+          mood: '朝堂暗涌',
+          recent_summary: '第四回合旧推演摘要：河工与赈灾待决。',
+          open_loops: ['北境粮道悬案', '河工银账未清'],
+          unfulfilled_promises: ['三日内颁赈灾诏', '召见河道总督']
+        }
+      }
+    });
+    // 验证进入 T5 裁判时，首消息先承接了第 4 回合旧状态板
+    const t5First = c1.TM.Referee.Prompt.buildFirstMessage(c1.GM, c1.P, {});
+    assert.match(t5First.text, /第 4 回合/);
+    assert.match(t5First.text, /北境粮道悬案/);
+    assert.match(t5First.text, /三日内颁赈灾诏/);
+
+    let r1 = 0;
+    const ctx1 = makeCtx();
+    await c1.TM.Referee.Harness.run(ctx1, {
+      skipPoliticalAdvance: true,
+      skipHistorianModel: true,
+      includeFacets: false,
+      requireMemo: true,
+      disableJournal: true,
+      call: async () => {
+        r1++;
+        if (r1 === 1) {
+          return replyOf([
+            ['openMatter', { matter: 'm1' }],
+            ['closeMatter', { matter: 'm1', account: '已核查仓粮。', result: '已办' }]
+          ]);
+        }
+        // 连续拒调 writeMemo，触发 2 次退回上限走兜底收工
+        return replyOf([], '不写记要直接收工。');
+      }
+    });
+    assert.equal(ctx1.results.refereeCloseout.memoByModel, false);
+    assert.equal(c1.GM._stateBoard.turn, 5, '兜底收工应推进 _stateBoard.turn 到第 5 回合');
+    assert.equal(c1.GM._stateBoard.mood, '朝堂暗涌', '兜底收工未给新 mood 时应保留旧 mood');
+    assert.deepEqual(
+      plain(c1.GM._stateBoard.unfulfilled_promises),
+      ['三日内颁赈灾诏', '召见河道总督'],
+      '兜底收工绝不可把旧待兑现承诺清空'
+    );
+    assert.ok(c1.GM._stateBoard.open_loops.includes('北境粮道悬案'), '兜底收工绝不可把旧未了线索清空');
+    assert.ok(c1.GM._stateBoard.open_loops.includes('河工银账未清'), '兜底收工须保留全部未到期未了线索');
+
+    // 推进到第 6 回合切回传统 LLM，核对与 tm-endturn-ai.js:2102-2115 完全一致的读取条件
+    c1.GM.turn = 6;
+    assert.equal(c1.GM._stateBoard.turn, c1.GM.turn - 1, 'T6 传统 LLM 应能命中 GM._stateBoard.turn === GM.turn - 1');
+
+    // 14B: 正式裁判通过 writeMemo.resolvedPromises 明确解决其中一条旧承诺，未解决者继续保留并可新立承诺
+    let r2 = 0;
+    await c1.TM.Referee.Harness.run(makeCtx(), {
+      skipPoliticalAdvance: true,
+      skipHistorianModel: true,
+      includeFacets: false,
+      requireMemo: true,
+      disableJournal: true,
+      call: async () => {
+        r2++;
+        if (r2 === 1) {
+          return replyOf([
+            ['openMatter', { matter: 'm1' }],
+            ['closeMatter', { matter: 'm1', account: '已颁赈灾诏。', result: '已办' }],
+            ['writeMemo', {
+              summary: '第六回合已颁赈灾诏，河道总督尚待召见。',
+              mood: '朝局渐稳',
+              openThreads: ['河工银账未清'],
+              resolvedPromises: ['三日内颁赈灾诏'],
+              unfulfilledPromises: ['月底复核漕运余粮'],
+              sources: ['m1']
+            }]
+          ]);
+        }
+        return replyOf([], '收工。');
+      }
+    });
+    assert.deepEqual(
+      plain(c1.GM._stateBoard.unfulfilled_promises),
+      ['召见河道总督', '月底复核漕运余粮'],
+      '仅被 resolvedPromises 明确解决的旧承诺淘汰，未解决旧承诺保留，新承诺入账'
+    );
+
+    // 14C: T5 裁判 → T6 旧推演写新 _stateBoard 与 _foreshadows → T7 切回裁判，首消息必须承接 T6 最新旧账而非 T5 陈旧 memo
+    const c2 = setup({ gm: { turn: 5 } });
+    let r5 = 0;
+    await c2.TM.Referee.Harness.run(makeCtx(), {
+      skipPoliticalAdvance: true,
+      skipHistorianModel: true,
+      includeFacets: false,
+      requireMemo: true,
+      disableJournal: true,
+      call: async () => {
+        r5++;
+        if (r5 === 1) {
+          return replyOf([
+            ['openMatter', { matter: 'm1' }],
+            ['closeMatter', { matter: 'm1', account: 'T5 办毕。', result: '已办' }],
+            ['writeMemo', {
+              summary: 'T5 裁判陈旧综述：边仓清查暂告一段落。',
+              mood: 'T5 旧势',
+              openThreads: ['T5 陈旧未了线'],
+              sources: ['m1']
+            }]
+          ]);
+        }
+        return replyOf([], '收工。');
+      }
+    });
+    assert.equal(c2.GM._refereeMemo.turn, 5);
+
+    // 模拟 T6 切回传统 LLM 推演并产出最新第 6 回合 _stateBoard 与 _foreshadows
+    c2.GM.turn = 6;
+    c2.GM._stateBoard = {
+      turn: 6,
+      ts: Date.now() + 5000,
+      expiresAt: 11,
+      mood: 'T6 边警频传',
+      recent_summary: 'T6 旧推演最新综述：北境边报突发，户部急议冬衣银两。',
+      open_loops: ['T6 边关急报待核', 'T6 盐运税课争执'],
+      unfulfilled_promises: ['T6 拟拨边军冬衣银两']
+    };
+    c2.GM._foreshadows.push({ turn: 6, content: 'T6 旧推演伏笔：西陲驿道似有异动', type: 'threat', _sc25c: true });
+
+    // T7 切回正式裁判，核验实际送入裁判模型的首消息
+    c2.GM.turn = 7;
+    let capturedT7First = '';
+    let r7 = 0;
+    await c2.TM.Referee.Harness.run(makeCtx(), {
+      skipPoliticalAdvance: true,
+      skipHistorianModel: true,
+      includeFacets: false,
+      requireMemo: true,
+      disableJournal: true,
+      call: async (conv) => {
+        r7++;
+        if (r7 === 1) {
+          capturedT7First = (conv.messages[0] && conv.messages[0].text) || '';
+          return replyOf([
+            ['openMatter', { matter: 'm1' }],
+            ['closeMatter', { matter: 'm1', account: 'T7 办毕。', result: '已办' }],
+            ['writeMemo', { summary: 'T7 承接旧推演续办收工。', sources: ['m1'] }]
+          ]);
+        }
+        return replyOf([], '收工。');
+      }
+    });
+    assert.match(capturedT7First, /第 6 回合/, 'T7 切回裁判必须标注承接第 6 回合最新旧账');
+    assert.match(capturedT7First, /T6 边警频传/);
+    assert.match(capturedT7First, /T6 旧推演最新综述/);
+    assert.match(capturedT7First, /T6 边关急报待核/);
+    assert.match(capturedT7First, /T6 拟拨边军冬衣银两/);
+    assert.match(capturedT7First, /西陲驿道似有异动/);
+    assert.doesNotMatch(capturedT7First, /上次收工记要（第 5 回合）/, '不得继续把停在 T5 的陈旧 memo 当上期记要');
+    assert.doesNotMatch(capturedT7First, /T5 裁判陈旧综述/, '不得展示已被 T6 旧推演覆盖的 T5 陈旧综述');
+  });
+
   console.log(`\n[smoke-referee-closing-memo-insights] ${pass} pass / ${fail} fail`);
   process.exit(fail > 0 ? 1 : 0);
 })().catch((e) => {

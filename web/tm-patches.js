@@ -861,6 +861,11 @@ openSettings=function(){ if (globalThis.TM?.RefereeRehearsalStorage?.name) retur
             '<div style="font-size:0.7rem;color:var(--txt-d);line-height:1.55;margin-top:0.15rem;">游戏开始 5 秒后后台加载 bge-small-zh 模型（23 MB）·提供 SC_RECALL 第 5 源语义同义召回。Electron 预打包后秒开·网页端从 hf-mirror 缓存。关闭可省 23 MB 下载。</div>' +
           '</div>' +
         '</label>' +
+        '<label style="display:flex;align-items:flex-start;gap:0.5rem;padding:0.4rem 0;border-top:1px dotted var(--bdr);cursor:pointer;">' +
+          '<input type="checkbox" id="s-local-strategy" ' + (P.conf && P.conf.localStrategyEnabled === false ? '' : 'checked ') + 'onchange="_togglePConf(\'localStrategyEnabled\',this.checked)" style="margin-top:0.15rem;flex-shrink:0;">' +
+          '<div style="flex:1;"><div style="font-size:0.82rem;color:var(--gold);font-weight:600;">人物与势力自主筹划</div>' +
+          '<div style="font-size:0.7rem;color:var(--txt-d);line-height:1.55;margin-top:0.15rem;">依职权、消息和钱粮决定用兵、用人、办事与议约。筹划本身不调用模型，推演设置另计。难度越高，比较的方案越多。</div></div>' +
+        '</label>' +
         // Phase F3·2026-05-10·NPC 决策精细化开关
         (function(){
           var _npcPolish = !(P.conf && P.conf.npcAiCosmeticEnrich === false);

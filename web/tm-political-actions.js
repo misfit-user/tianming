@@ -30,9 +30,13 @@
   // 职权按线列权能（tm-power-lines.js，11-23 同志定）：新记法「线.权能」与旧键都认
   function holdsPower(powers,name){return TM.PowerLines?TM.PowerLines.holds(powers,name):!!powers&&powers[name]===true;}
   function authority(actor,d,power,subject,world){
+    return checkAuthority(actor,d,power,subject,world,null);
+  }
+  // 只在一次同步枚举内复用在任清单。正式的 authority 不接受调用者提供的授权或缓存。
+  function checkAuthority(actor,d,power,subject,world,active){
     var g=world||G(),hs=TM.OfficeHolderState,org=resolve('organization',{id:d.organizationId},g);
     if(!live(actor)||!org||!hs)return null;
-    var rows=d.authorityRef?[]:hs.activeAssignments(g,actor,{organizationId:org.id});
+    var rows=d.authorityRef?[]:active||hs.activeAssignments(g,actor,{organizationId:org.id});
     if(d.actingPositionId)rows=rows.filter(function(a){return S(a.pos.id)===S(d.actingPositionId);});
     if(d.appointmentId)rows=rows.filter(function(a){return a.appointmentId===S(d.appointmentId);});
     rows=rows.filter(function(a){
@@ -63,16 +67,27 @@
     A(g.chars).forEach(function(ch){if(!live(ch)||controlled(ch,g))return;
       (index?index.get(ch)||[]:hs.activeAssignments(g,ch,{organizationId:fac.id})).forEach(function(a){var d={organizationId:fac.id,actingPositionId:a.pos.id},principal=a.delegated?TM.OfficeHolderState.identity(g,a.principalCharacterId).char:ch,av=TM.OfficeHolderState.availability(g,principal,a.pos);
         if(a.pos.status==='abolished'||a.pos.enabled===false||a.pos.expiresTurn!=null&&g.turn>=a.pos.expiresTurn||a.holder&&a.holder.expiresTurn!=null&&g.turn>=a.holder.expiresTurn||av.char!==ch||!av.capacity)return;
-        if(!power||authority(ch,d,power,null,g))out.push({actor:ch,assignment:a});});
+        if(!power||checkAuthority(ch,d,power,null,g,index&&index.get(ch)))out.push({actor:ch,assignment:a});});
       A(nativeState(g)&&nativeState(g).authorities).filter(function(a){return a.characterId===ch.id&&a.status==='active'&&A(a.jurisdiction&&a.jurisdiction.factionIds).indexOf(fac.id)>=0&&(a.expiresTurn==null||g.turn<a.expiresTurn);}).forEach(function(a){
         if(!out.some(function(x){return x.actor===ch;})&&(!power||authority(ch,{organizationId:fac.id,authorityRef:a.id},power,null,g)))out.push({actor:ch,assignment:{authorityRef:a.id}});
       });
     });return out;
   }
+  function appointmentSeats(fac,selected,positions,world){
+    var g=world||G(),hs=TM.OfficeHolderState,a=selected.assignment;
+    var d={organizationId:fac.id,actingPositionId:a.pos&&a.pos.id,authorityRef:a.authorityRef,appointmentId:a.appointmentId||undefined};
+    var active=null;
+    return positions.filter(function(seat){
+      if(hs.read(g,seat.pos).vacancyCount<=0)return false;
+      if(!active)active=hs.activeAssignments(g,selected.actor,{organizationId:fac.id});
+      return !!checkAuthority(selected.actor,d,'appointment',seat,g,active);
+    });
+  }
   function choose(fac,power){
     var rows=principals(fac,power),st=ledger().state(G());if(!st.politicalSchedule)st.politicalSchedule={};
-    var plans=ledger().ensurePlans(G());function waiting(ch){return plans.some(function(p){return p.actorId===ch.id&&p.kind==='political_candidate'&&p.status==='active';})||TM.FactionDiplomacy&&TM.FactionDiplomacy.due(ch,fac);}
-    rows.sort(function(a,b){return Number(waiting(b.actor))-Number(waiting(a.actor))||(st.politicalSchedule[a.actor.id]||0)-(st.politicalSchedule[b.actor.id]||0);});
+    var plans=ledger().ensurePlans(G());function waiting(ch){return plans.some(function(p){return p.actorId===ch.id&&p.organizationId===fac.id&&p.kind==='political_candidate'&&p.status==='active';})||TM.FactionDiplomacy&&TM.FactionDiplomacy.due(ch,fac);}
+    rows.sort(function(a,b){return Number(waiting(b.actor))-Number(waiting(a.actor))||(st.politicalSchedule[a.actor.id]||0)-(st.politicalSchedule[b.actor.id]||0)||
+      (TM.LocalStrategy?.enabled()?TM.LocalStrategy.cmp(a.actor.id,b.actor.id)||TM.LocalStrategy.cmp(a.assignment.positionId,b.assignment.positionId):0);});
     if(!rows.length)return null;var chosen=rows[0];st.politicalSchedule[chosen.actor.id]=++st.sequence;return chosen;
   }
   function proposalKnowledge(actor,org){
@@ -115,7 +130,11 @@
       var army=resolve('army',{id:d.armyId,name:d.army||d.armyName});if(!army)return null;d.armyId=army.id;
       if(d.commandHandoverTo){var successor=resolve('character',d.commandHandoverTo);if(!successor)return null;d.commandHandoverTo=successor.id;}
       if(d.commanderId||d.commander){var commander=resolve('character',{id:d.commanderId,name:d.commander});if(!commander)return null;d.commanderId=commander.id;delete d.commander;}
-      if(d.destinationId||d.destination||d.location||d.garrison){var region=resolve('region',{id:d.destinationId,name:d.destination||d.location||d.garrison});if(!region)return null;d.destinationId=region.id;d.destination=region.name;}
+      if(d.destinationId||d.destination||d.location||d.garrison){var region=resolve('region',{id:d.destinationId,name:d.destination||d.location||d.garrison});if(!region&&d.destinationId&&context.source==='local-strategy'&&TM.MapRouteDays){
+          var mapped=TM.MapRouteDays.resolveRegion(g.mapData||g.map,d.destinationId);
+          if(mapped.status==='resolved'&&mapped.region.name===d.destination)region=mapped.region;
+        }
+        if(!region)return null;d.destinationId=region.id;d.destination=region.name;}
       delete d.location;delete d.garrison;
     }
     // The caller's source survives model retries; model-generated IDs cannot replace it.
@@ -211,7 +230,13 @@
       d.destination=destination;
       if(!global.MarchSystem||!global.MarchSystem._getConfig().enabled)return result('blocked','march_domain_unavailable_or_disabled');
       var m=global.MarchSystem.createMarchOrder(army,army.location||army.garrison,destination,{commandReceipt:d.commandReceipt});
-      if(m){m.sourceActionId=d.actionId;return result('started','已登记真实行军过程',[{kind:'march',id:m.id,armyId:army.id}]);}
+      if(m){
+        m.sourceActionId=d.actionId;
+        if(d.commandReceipt){
+          var fulfilled=A(g.commandOrders).find(function(o){return o.id===d.commandReceipt.orderId&&o.armyId===army.id&&o.status==='executed';});
+          if(fulfilled)fulfilled.lastResponseActionId=d.actionId;
+        }
+        return result('started','已登记真实行军过程',[{kind:'march',id:m.id,armyId:army.id}]);}
       r={pending:true};
     }else r=api.applyAIArmyChange(change,{armyId:army.id,commanderId:commander&&commander.id,actorId:actor.id,factionId:army.factionId||army.faction,source:'political-command'});
     var order=A(g.commandOrders).find(function(o){return o.armyId===army.id&&(!oldOrders.some(function(x){return x.id===o.id;})||d.commandReceipt&&o.id===d.commandReceipt.orderId);});
@@ -297,12 +322,29 @@
   }
   function localCandidates(kind){
     var out={actions:0,issued:0,run:0,generated:0};
+    var local=TM.LocalStrategy&&TM.LocalStrategy.enabled()&&TM.LocalCivilAI;
+    var wars=local&&TM.LocalArmyAI?TM.LocalArmyAI.wars(G()):null;
     A(G()&&G().facs).forEach(function(f){
+      if(!f||!f.id||f.eliminated||f.destroyed)return;
       var selected=choose(f,kind==='office_change'?'appointment':null);if(!selected)return;
       if(kind==='office_change'){
-        var seats=TM.OfficeHolderState.positions(G(),{organizationId:f.id}).filter(function(a){return TM.OfficeHolderState.read(G(),a.pos).vacancyCount>0&&authority(selected.actor,{organizationId:f.id,actingPositionId:selected.assignment.pos&&selected.assignment.pos.id,authorityRef:selected.assignment.authorityRef},'appointment',a);});
+        var seats=appointmentSeats(f,selected,TM.OfficeHolderState.positions(G(),{organizationId:f.id}),G());
+        if(local)seats=local.rankedSeats(G(),f,selected,seats,wars).map(function(x){return x.seat;});
         if(!seats.length)return;var seat=seats[0],origin='vacancy:'+S(f.id)+':'+S(seat.pos.id)+':'+A(seat.pos.holderHistory).length;
-        if(offer(f,selected.actor,{type:kind,kind:'appoint',positionId:seat.pos.id,actingPositionId:selected.assignment.pos&&selected.assignment.pos.id,authorityRef:selected.assignment.authorityRef,intent:'本署有实际空缺，请选择合适人选或说明暂缓'},origin))out.generated++;
+        if(local&&ledger().ensurePlans(G()).some(function(p){return p.id==='candidate:'+origin;}))return;
+        if(offer(f,selected.actor,{type:kind,kind:'appoint',positionId:seat.pos.id,actingPositionId:selected.assignment.pos&&selected.assignment.pos.id,authorityRef:selected.assignment.authorityRef,intent:local?'现缺'+seat.pos.name+'，核对可任职者、资历与到任条件':'本署有实际空缺，请选择合适人选或说明暂缓'},origin))out.generated++;
+      }else if(local){
+        var issue=local.proposal(G(),f,selected,kind,wars);
+        var prior=ledger().ensurePlans(G()).find(function(p){return p.kind==='political_candidate'&&p.organizationId===f.id&&p.actorId===selected.actor.id&&p.status==='active'&&p.operation?.type===kind&&S(p.sourceId).startsWith('local:'+kind+':');});
+        if(prior){
+          if(!issue){if(!prior.lastReviewActionId&&!prior.lastActionId){prior.status='cancelled';prior.reviewReason='原事项已不再成立';}return;}
+          // 不覆盖已交人判断或转入裁判的原委托。只刷新无人接手的本地提示。
+          if(!prior.lastReviewActionId&&!prior.lastActionId&&signature(prior.operation)!==signature(issue)){
+            prior.operation=issue;prior.intent=issue.intent;prior.nextTurn=G().turn;
+          }
+          return;
+        }
+        if(issue&&offer(f,selected.actor,issue,'local:'+kind+':'+S(f.id)+':'+G().turn))out.generated++;
       }else if(offer(f,selected.actor,{type:kind,intent:kind==='memorial'?'按本人所知决定是否提出文书':kind==='edict'?'评估本机构是否有需形成命令的具体事项':'评估是否需要与其他人员协商'},'local:'+kind+':'+S(f.id)+':'+G().turn))out.generated++;
     });return out;
   }
@@ -474,5 +516,5 @@
       if(!selected)return;var p=offer(org,selected.actor,{type:'diplomacy',targetOrganizationId:r.targetId,intent:S(r.action||r.strategic_intent),factStatus:'suggestion'},sourceId+':'+i);if(p)out.push(p.id);
     });return out;
   }
-  TM.PoliticalActions={resolve:resolve,controlled:controlled,live:live,authority:authority,principals:principals,choose:choose,bind:bind,valid:valid,action:action,execute:execute,submit:submit,view:view,signature:signature,defer:defer,hasRefereeCustody:hasRefereeCustody,settleReviewed:settleReviewed,flush:flush,flushUnreviewed:flushUnreviewed,applyPacket:applyPacket,prompt:prompt,offer:offer,localCandidates:localCandidates,onReceipt:onReceipt,verifyEvidence:verifyEvidence,migrate:migrate,backfillOfficialOffices:backfillOfficialOffices,strategicPrompt:strategicPrompt,strategicCandidates:strategicCandidates,performWar:performWar,verifyReview:verifyReview,verifyIssued:function(a){return issuedDomainActions.has(a);}};
+  TM.PoliticalActions={resolve:resolve,controlled:controlled,live:live,authority:authority,principals:principals,appointmentSeats:appointmentSeats,choose:choose,bind:bind,valid:valid,action:action,execute:execute,submit:submit,view:view,signature:signature,defer:defer,hasRefereeCustody:hasRefereeCustody,settleReviewed:settleReviewed,flush:flush,flushUnreviewed:flushUnreviewed,applyPacket:applyPacket,prompt:prompt,offer:offer,localCandidates:localCandidates,onReceipt:onReceipt,verifyEvidence:verifyEvidence,migrate:migrate,backfillOfficialOffices:backfillOfficialOffices,strategicPrompt:strategicPrompt,strategicCandidates:strategicCandidates,performWar:performWar,verifyReview:verifyReview,verifyIssued:function(a){return issuedDomainActions.has(a);}};
 })(typeof window!=='undefined'?window:globalThis);

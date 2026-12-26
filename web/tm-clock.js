@@ -1080,6 +1080,12 @@
         catch (_daErr) { /* 日常往来局部异常记录告警 */ if (global.console && console.warn) console.warn('[TM.Clock] daily activities:', _daErr); }
       }
 
+      // 在途军队、任期及文书已推进，按游戏日核实后续任务。停钟和月末不得多做一轮。
+      if (TM.LocalStrategy && TM.LocalStrategy.enabled() && _ownsStep(step)) {
+        TM.LocalStrategy.tick(G, { daily: true });
+        if (TM.NPC && TM.NPC.LocalAI && typeof TM.NPC.LocalAI.wake === 'function') TM.NPC.LocalAI.wake('turn');
+      }
+
       // 5. 精力按日平滑回复（30 日回满上限；当前附身角色 + 其余暂存精力角色同步回复）
       if (typeof G._energy === 'number' && isFinite(G._energy)) {
         var eMax = Number(G._energyMax) || 100;

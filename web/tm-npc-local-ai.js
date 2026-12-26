@@ -33,7 +33,8 @@
     var relation = other ? domain().relation(ch, other) : 0, role = other ? domain().relationKind(ch, other) : '', stress = Math.max(0, Math.min(100, Number(ch.stress || 0)));
     if(role==='teacher'||role==='family')relation+=8;
     return { score: 35 + relation * 0.45 + (Number(virtue.ren || 50) - 50) * 0.12 + (Number(virtue.xin || 50) - 50) * 0.08
-      - stress * 0.5 + traits.compassion * 5 - traits.greed * (kind === 'assistance' ? 5 : 1),
+      - stress * 0.5 + traits.compassion * 5 - traits.greed * (kind === 'assistance' ? 5 : 1)
+      + (TM.LocalStrategy?.enabled() && TM.LocalCivilAI ? TM.LocalCivilAI.social(ch,other,kind) : 0),
       li: Number(virtue.li || 50), xin: Number(virtue.xin || 50), sociability: traits.sociability, stress: stress };
   }
   function dueCandidates(ch, related) {
@@ -780,7 +781,12 @@
       if (!next || player(next)) return;
       var args = { positionId: leave.positionId, organizationId: leave.organizationId, leaveId: leave.id };
       var r = null;
-      if (p.status === 'awaiting_response') r = TM.OfficeTenure.decideLeave(next, Object.assign({}, args, { actionId: 'local-office-decide:' + p.id + ':' + root.GM.turn, decision: 'approve' }), false);
+      if (p.status === 'awaiting_response') {
+        var judgment = TM.LocalStrategy?.enabled() && TM.LocalCivilAI ?
+          TM.LocalCivilAI.leaveDecision(root.GM,next,leave) : {decision:'approve'};
+        if(judgment)r = TM.OfficeTenure.decideLeave(next, Object.assign({}, args, judgment,
+          {actionId:'local-office-decide:'+p.id+':'+root.GM.turn}),false);
+      }
       else if (p.status === 'handoff_ready') r = TM.OfficeTenure.acceptDelegate(next, Object.assign({}, args, { actionId: 'local-office-accept:' + p.id + ':' + root.GM.turn, delegationId: leave.delegationId }), false);
       else if (leave.status === 'approved' && leave.holderId === next.id && now >= Number(leave.startDay)) r = TM.OfficeTenure.beginLeave(next, Object.assign({}, args, { actionId: 'local-office-depart:' + p.id + ':' + root.GM.turn }), false);
       else if (leave.status === 'returned_pending_report') {

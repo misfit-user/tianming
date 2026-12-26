@@ -5,6 +5,7 @@
   function number(v, fallback) { return v != null && v !== '' && isFinite(Number(v)) ? Number(v) : fallback; }
   function identity(G, id, name) {
     var chars = G && Array.isArray(G.chars) ? G.chars : [], stable = key(id), label = key(name);
+    if(!stable&&!label)return {char:null,status:'unrecorded'};
     var matches = chars.filter(function(c) { return c && (stable ? key(c.id) === stable : label && c.name === label); });
     return { char: matches.length === 1 ? matches[0] : null, status: matches.length === 1 ? 'resolved' : matches.length > 1 ? 'ambiguous' : stable ? 'invalid-id' : 'unrecorded' };
   }
@@ -110,12 +111,14 @@
   }
   // 仅本次查询的倒排表。任免、代行、离任、换日或读档后，下一次查询自然重取。
   // 用已解析的人物对象作键，重名、无效编号和空位不会被合并。正式行权仍会复核。
-  function activeRoster(G,ref) {
+  function activeRoster(G,ref,occupied) {
     var roster=new Map();
     positions(G,ref).forEach(function(a){
       read(G,a.pos).holders.forEach(function(h){
         if(!h.char)return;
         var ch=availability(G,h.char,a.pos).char;
+        // 有职但暂不能履职者仍占员，不应被当作无职候选人。
+        if(occupied){occupied.add(h.char);if(ch)occupied.add(ch);}
         if(!ch)return;
         var row=assignmentRow(a,h,ch);
         if(!activeAssignment(G,ch,row))return;

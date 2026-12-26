@@ -4,6 +4,7 @@ import { h } from '../../core/dom.js';
 import { prose } from './steps.js';
 import { clip, askCard, remonCard, planCard, reviewCard, checkCard, explainCard, leftCard, faultCard, webCard } from './results.js';
 import { shelved } from './landed.js';
+import { kTok } from './pulse.js';
 
 // 国师写入前自核过的史实：拿不准的在前
 function facts({ list }) {
@@ -27,6 +28,8 @@ export function createReplies(o) {
   const kinds = {
     dim: (x) => h('p.ag-dim', x.text),
     sum: (x) => h('div.ag-sum', prose(x.text)),
+    packed: (x) => h('div.ag-packed', h('p', '前头的来往压成了摘要：约 ' + kTok(x.from) + ' 减到 ' + kTok(x.to) + ' token。你说过的话逐字留着，草稿、折子都没动。'),
+      h('details', h('summary', '看摘要'), h('div', prose(x.text.replace(/\n+(?=[①-⑨])/g, '\n\n'))))),
     facts,
     conv: (x) => conv(x, o.remember),
     ask: (x) => askCard(x, o),

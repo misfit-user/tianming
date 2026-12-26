@@ -7,16 +7,21 @@ const WEB = path.resolve(__dirname, '..', '..');
 const J = (v) => JSON.stringify(v);
 const tick = (ms = 5) => new Promise((ok) => setTimeout(ok, ms));
 
-// → { asked, play(rounds) }：asked 是每回交到模型手里的话；rounds 一轮一轮念，每轮几样：{ think } 思索、{ say } 说话、
+// → { asked, gone, play(rounds) }：asked 是每回交到模型手里的话；gone 不走流的那几问里，那头半路不等了的是第几问；rounds 一轮一轮念，每轮几样：{ think } 思索、{ say } 说话、
 // { name, input } 调工具、{ fail: 码, message } 出错、{ usage } 末了报的用量；前三样可带 slow：一截截地到，隔几毫秒一截；{ hold } 先停这么久。本子念完了就收尾
 function installFakeModel() {
-  const asked = [];
+  const asked = [], gone = [];
   let script = [];
   function reply(url, init) {
     const body = JSON.parse(init.body), items = script.shift() || [{ name: 'finish', input: { status: 'completed', summary: '好了' } }];
     asked.push(J(body.messages));
     const bad = items.find((x) => x.fail);
     if (bad) return new Response(J({ error: { message: bad.message } }), { status: bad.fail, headers: { 'content-type': 'application/json' } });
+    if (!body.stream) {   // 不走流的（压前情）：等够了，一份整的交回；那头不等了就作罢
+      const calls = items.filter((x) => x.name).map((x, i) => ({ id: 'c' + asked.length + '_' + i, type: 'function', function: { name: x.name, arguments: J(x.input) } }));
+      const whole = () => new Response(J({ id: 'm', choices: [{ index: 0, message: { role: 'assistant', content: items.map((x) => x.say || '').join(''), tool_calls: calls }, finish_reason: calls.length ? 'tool_calls' : 'stop' }], usage: (items.find((x) => x.usage) || {}).usage }), { status: 200, headers: { 'content-type': 'application/json' } });
+      return Promise.race([tick(items.reduce((n, x) => n + (x.hold || 0), 0)).then(whole), new Promise((_, no) => init.signal && init.signal.addEventListener('abort', () => { gone.push(asked.length); no(new DOMException('不等了', 'AbortError')); }))]);
+    }
     const frame = (delta, end) => 'data: ' + J({ id: 'm', object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason: end || null }] }) + '\n\n';
     const out = [[frame({ role: 'assistant', content: '' }), 0]], told = items.find((x) => x.usage);
     let n = -1;
@@ -42,7 +47,7 @@ function installFakeModel() {
   globalThis.fetch = async (url, init) => reply(url, init);
   // 国师的几件脚本先装好（浏览器里由内核桥按需装）；舆图引擎装不上，要动舆图的自己先装好（见 smoke-workshop-newui-marks.js）；没有本机库，改动账记在内存里
   for (const f of ['tm-agent-kernel.js', 'tm-ai-request-options.js', 'tm-authoring-extensions.js', 'editor-authoring-agent-provider.js', 'editor-authoring-agent.js', 'editor-authoring-agent-ledger.js', 'editor-authoring-agent-web.js']) require(path.join(WEB, f));
-  return { asked, play(rounds) { script = rounds; } };
+  return { asked, gone, play(rounds) { script = rounds; } };
 }
 
 // 底下所有合意的元素

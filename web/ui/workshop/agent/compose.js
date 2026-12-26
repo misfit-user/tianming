@@ -66,14 +66,21 @@ export function withAttachments(text, fresh, known) {
 }
 
 // 交给 runAuthoringLoop 的几项：危险写入开关、世界类型、这段对话的全部文本附件、这一句的图片
-export function composeOpts({ destructive = true, worldKind = 'historical', files = [], images = [] } = {}) {
+export function composeOpts({ destructive = true, worldKind = 'historical', files = [], images = [], win = null } = {}) {
   const opts = { allowDestructive: destructive !== false, worldKind: worldKind === 'fictional' ? 'fictional' : 'historical' };
+  if (win) opts.maxTokens = budgetOf(win);
   const docs = files.filter((f) => f && f.name && typeof f.text === 'string').map((f) => ({ name: String(f.name), text: f.text }));
   if (docs.length) opts.attachments = docs;
   const pics = images.map((i) => (typeof i === 'string' ? i : i && i.url)).filter((u) => /^data:image\//.test(String(u || ''))).slice(0, ATT.maxImages);
   if (pics.length) opts.images = pics;
   return opts;
 }
+
+// 一段话至多用到多少 token，满了国师就把前情压成摘要。照例 26 万；模型装不下这么多的（win：adapter 的 windowOf），留出回话的，剩多少算多少。
+// 再少就连国师的说明与工具也摆不开（tight），不往下减
+const CEILING = 260000, SPARE = 16000, FLOOR = 64000;
+export const budgetOf = (win) => Math.max(FLOOR, Math.min(CEILING, win.k * 1000 - SPARE));
+export const tight = (win) => !!win && win.k * 1000 - SPARE < FLOOR;
 
 // 上下文用量：{ used, budget } → 「12k / 200k」、百分比（不知上限时为 null）与圈旁的字（用了一点点的写「<1%」）
 export function ctxMeter(used, budget) {

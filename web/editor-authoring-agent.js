@@ -3985,7 +3985,8 @@
     catch (eS) { return String((r && r.text) || ''); }
   }
   /** S10(Codex /compact·CC /compact 对照) · 手动前情压缩：跑的间隙把会话线程压成七段摘要+近尾原文。
-   *  一次小结调用（优先次要模型）·摘要太薄按失败处理（原对话不动）。返回 {ok, conversation?, before, after, reason?}。 */
+   *  一次小结调用（优先次要模型）·摘要太薄按失败处理（原对话不动）。返回 {ok, conversation?, summary?, before, after, reason?}。
+   *  opts.signal 半路停得下来；opts.onUsage(usage|null) 这一问的用量（服务商没报给 null），同 runAuthoringLoop。 */
   function compactConversation(conversation, draft, opts) {
     opts = opts || {};
     if (!Array.isArray(conversation) || conversation.length < 4) return Promise.resolve({ ok: false, reason: 'too-small' });
@@ -3995,8 +3996,9 @@
     catch (error) { return Promise.resolve({ ok: false, reason: error.code, detail: error.message }); }
     var flat = _flattenForSummary(conversation, opts.frac != null ? opts.frac : 0.45);
     var cfg = opts.cfg || loadEditorApiConfig();
-    return callWithTools([{ role: 'user', text: _macroSummaryAsk(flat) }], _MACRO_SUM_TOOLS, { maxTok: 4000, maxRetries: 1, cfg: opts.cfg2 || _secondaryCfg() || cfg, system: _MACRO_SUM_SYS })
+    return callWithTools([{ role: 'user', text: _macroSummaryAsk(flat) }], _MACRO_SUM_TOOLS, { maxTok: 4000, maxRetries: 1, cfg: opts.cfg2 || _secondaryCfg() || cfg, system: _MACRO_SUM_SYS, signal: opts.signal })
       .then(function (r) {
+        if (typeof opts.onUsage === 'function') { try { opts.onUsage((r && r.usage) || null); } catch (eU) { console.warn('[authoring-agent] onUsage 出错，照样压', eU); } }
         var s = _macroPickSummary(r);
         if (s.length < 200) return { ok: false, reason: 'thin' };
         var bridge = (tail.length && tail[0] && tail[0].role === 'user') ? [{ role: 'assistant', text: '明白，已承接前情摘要，继续处理当前任务。', toolCalls: [] }] : [];
@@ -4006,7 +4008,7 @@
         var tokensBefore = _estimateTokens(_convJson(conversation));
         var tokensAfter = _estimateTokens(_convJson(out));
         if (tokensAfter >= tokensBefore) return { ok: false, reason: 'no-reduction', tokensBefore: tokensBefore, tokensAfter: tokensAfter, detail: '摘要未缩小上下文，原对话和草稿已保留。' };
-        return { ok: true, conversation: out, before: beforeN, after: out.length, summaryChars: s.length, tokensBefore: tokensBefore, tokensAfter: tokensAfter };
+        return { ok: true, conversation: out, summary: s, before: beforeN, after: out.length, summaryChars: s.length, tokensBefore: tokensBefore, tokensAfter: tokensAfter };
       });
   }
 
@@ -4437,9 +4439,10 @@
     var conversation, _priorTokens = 0;   // 维度1 · 对话式追问：有 priorConversation 则接着上轮线程改
     var _turnImages = (Array.isArray(opts.images) && opts.images.length) ? opts.images.slice(0, 4) : null;   // S2 · 本轮视觉附件(截图/图片·dataURL)
     var priorConversation = resume ? resume.conversation : opts.priorConversation;
+    var userWords = String(opts.userWords != null ? opts.userWords : userRequest || '');   // 压缩前情时逐字留的几句，缺省是整条需求。需求里夹着附件正文的，另给玩家说过的话：大段资料不该一直留着
     if (Array.isArray(priorConversation) && priorConversation.length) {
       conversation = _agentClone(priorConversation);
-      var _fu = { role: 'user', text: _buildFollowUpUser(draft, userRequest, surfaces, editorContext), userInstruction: String(userRequest || '') };
+      var _fu = { role: 'user', text: _buildFollowUpUser(draft, userRequest, surfaces, editorContext), userInstruction: userWords };
       if (Array.isArray(opts.stateNotes) && opts.stateNotes.length) {
         _fu.text = '【玩家在你上次回复之后动过剧本】\n' + opts.stateNotes.slice(0, 12).map(function (n) { return '- ' + String(n).slice(0, 200); }).join('\n')
           + '\n（以当前剧本为准：撤销掉的改动已经不在了，别再当它们还在；要用到就重新查。）\n\n' + _fu.text;
@@ -4449,7 +4452,7 @@
       try { _priorTokens = _estimateTokens(_convJson(opts.priorConversation)); } catch (e) {}
     } else {
       var _iu = { role: 'user', text: explainOnly ? _buildExplainUser(draft, userRequest, surfaces, editorContext) : (qaOnly ? _buildQaUser(draft, userRequest, surfaces, editorContext) : (reviewOnly ? _buildReviewUser(draft, userRequest, surfaces, editorContext) : _buildInitialUser(draft, userRequest, surfaces, editorContext, exemplars, opts.memory || '', opts.runHistory || ''))) };
-      _iu.userInstruction = String(userRequest || '');
+      _iu.userInstruction = userWords;
       if (_turnImages) _iu.images = _turnImages;
       conversation = [_iu];
     }

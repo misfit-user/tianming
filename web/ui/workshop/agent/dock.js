@@ -70,6 +70,7 @@ const PH = {
   review: '跟国师说要改什么，比如：给主角一方补两位文臣，要有籍贯和派系',
   auto: '放行：说要怎么改，做完没带来新问题就直接落笔',
   run: '插一句：国师做完手头这一步就看',
+  pack: '国师在压前情，压完再说',
   list: '呈上就照单子逐件办；要多嘱咐几句，写在这里',
   listPlan: '呈上，国师先照单子拟一份计划给你批'
 };
@@ -78,6 +79,8 @@ const EXECUTE = '按上面的计划执行这些改动；改完用 validateDraft 
 const LANDED = '已落笔。接着说，就在同一段对话里';
 const LATER = '这段话是隔了一阵又翻出来接着说的，其间稿子可能改过：要动的地方，先照眼下的稿子读过再改';
 const CLOSED = { stopReason: 'closed', completion: { status: 'cancelled' } };   // 做到一半席就关了的：一轮的结果只有这些
+const NOPACK = { 'too-small': '来往还短，压了也省不下多少', 'no-reduction': '压了也省不下多少', thin: '国师写回来的摘要太简略，信不过', 'instruction-retention-limit': '你说过的话太长，要逐字留着就压不小；另起话头更合适' };
+const UNPACKED = '前头的来往原样留着。';
 const RECENT = 12;   // 翻出来的旧话先画末了几条，再往前的点了才画
 const STOP_CN = { answered: '答了', explained: '讲完了', finish: '完成', maxIterations: '轮数用完', tokenBudget: '上下文超限', outputLimit: '单次输出超限', finishBlocked: '校验未过', noToolCalls: '国师没再动手', aborted: '停下了', closed: '关上的时候还没完', planned: '已出计划', needsClarification: '要请教', needsConfirmation: '要你定夺', noProgress: '没有进展', taskBudget: '预算用完' };
 
@@ -264,7 +267,7 @@ export async function createDock(shellApi) {
     return C.setAside(st.charges);
   }
   function keepCharges(list) { if (list !== st.charges) { st.charges = list; saveCharges(fileKey(), list); } jobs.paint(); }
-  function paintHint() { input.placeholder = st.run ? PH.run : jobs.ready() ? (st.mode === 'plan' ? PH.listPlan : PH.list) : PH[st.mode]; }
+  function paintHint() { input.placeholder = st.run ? (st.run.halt ? PH.pack : PH.run) : jobs.ready() ? (st.mode === 'plan' ? PH.listPlan : PH.list) : PH[st.mode]; }
   function setRunning(on) {
     el.classList.toggle('running', !!on);
     paintGo();
@@ -435,7 +438,7 @@ export async function createDock(shellApi) {
   tiao(meter, () => {
     const m = st.ctx && ctxMeter(st.ctx.used, st.ctx.budget);
     return { title: '会话上下文', text: [m ? '用了约 ' + m.text + (m.pct != null ? '（' + m.label + '）' : '') : '这段对话还没跑过', speedLine(st.speed), cacheLine(st.usage),
-      '点开看每回交给国师的是哪几样；约定、记忆、技能也在里头'].filter(Boolean).join('\n') };
+      m && m.pct >= 70 ? '快装满了：点开' + (worth() ? '可以先把前情压成摘要，或者' : '') + '另起话头' : '点开看每回交给国师的是哪几样；约定、记忆、技能也在里头'].filter(Boolean).join('\n') };
   });
   tiao(pulseBtn, () => {
     const sp = pulse.read(), c = st.run && st.run.cost;
@@ -532,7 +535,7 @@ export async function createDock(shellApi) {
     return [rows('办差'), h('header', h('b', '只读，不动稿子'), h('small', '笺上的字作问题或侧重')), rows('只读'), h('header', h('b', '资料')), rows('席上')];
   }
   function ctxPane() {
-    using = contextPane(st, { done: () => openPop('ctx'), status: setStatus, thread: () => { closePop(); newThread(); } });
+    using = contextPane(st, { done: () => openPop('ctx'), status: setStatus, thread: () => { closePop(); newThread(); }, pack, worth });
     return using.nodes;
   }
   // 模型：对话的（agent/connect.js）、画图的（agent/painter.js），接的是哪个、换一个、试一下
@@ -602,6 +605,15 @@ export async function createDock(shellApi) {
     const top = node.getBoundingClientRect().top - st.log.getBoundingClientRect().top + st.log.scrollTop - 10;
     st.log.scrollTop = Math.max(0, Math.min(top, st.log.scrollHeight));
   };
+
+  // 点开一样叠着的，底下露不全：往上让一让，点的那一行不出席顶
+  el.addEventListener('click', (e) => {
+    const d = e.target.closest && e.target.closest('summary') && e.target.closest('summary').parentElement;
+    if (d && st.log && st.log.contains(d)) requestAnimationFrame(() => {
+      const a = d.getBoundingClientRect(), b = st.log.getBoundingClientRect();
+      if (d.open && a.bottom > b.bottom - 8) st.log.scrollTop += Math.min(a.bottom - b.bottom, a.top - b.top) + 8;
+    });
+  });
 
   // ---------- 席心：还没说话时一封八行笺 ----------
   const greeting = () => { const hr = new Date().getHours(); return hr < 5 ? '夜深了' : hr < 9 ? '早' : hr < 11 ? '上午好' : hr < 13 ? '午安' : hr < 18 ? '下午好' : '晚上好'; };
@@ -888,7 +900,7 @@ export async function createDock(shellApi) {
     const charges = led ? (o.charge || chain || asked ? C.takeUp(st.charges, o.charge === 'all') : aside()) : null;
     const seeds = led ? C.seedsOf(charges) : [];
     const order = o.request + (seeds.length && o.kind !== 'resume' ? '\n' + C.orderNote(charges, scaleNow()) : '');
-    const request = withAttachments(order + calledIn(order, draft, o.picks), fresh, known) + easel.news(o.images || [], ro ? new Set() : st.pics.told);
+    const words = order + calledIn(order, draft, o.picks), news = easel.news(o.images || [], ro ? new Set() : st.pics.told), request = withAttachments(words, fresh, known) + news;
     if (!ro) for (const f of st.carry) st.told.add(f.name);
     const t = newTurn(o.kind, ro ? ro.label : planOnly ? '问策' : o.kind === 'execute' ? '按计划执行' : o.kind === 'continue' || o.kind === 'resume' ? '接着做' : '动手', draft, led);
     const run = { t, doc, led, draft, start: led ? snapshot(draft) : null, asked: askedOf(o), cost: null };
@@ -905,7 +917,8 @@ export async function createDock(shellApi) {
     talks.soon();
     api.keep?.();   // 从没存过的卷，说上话就先留一份：下回翻开，话才有着落
     const live = () => st.run === run && st.doc === doc && !disposed;
-    const opts = Object.assign(runFlags(o.kind), composeOpts({ destructive: st.destructive, worldKind: worldKindOf(doc.scenario), files: st.carry, images: o.images || [] }), {
+    const opts = Object.assign(runFlags(o.kind), composeOpts({ destructive: st.destructive, worldKind: worldKindOf(doc.scenario), files: st.carry, images: o.images || [], win: agent.windowOf() }), {
+      userWords: withAttachments(words, [], known.concat(fresh)) + news,   // 压前情时逐字留的：说过的话、附了哪几份。附件的正文不跟着留，要用再查
       editorContext: o.context != null ? o.context : editorContext(),
       exemplars: ro || planOnly ? '' : agent.exemplars(doc.scenario),
       stream: true,
@@ -977,6 +990,39 @@ export async function createDock(shellApi) {
     if (led && st.met.length && st.draft) st.met = recheck(scaleNow(), []).met.filter(C.unsure);   // 后来照你的话又改过、不再合的，是改了主意，不算差着
     if (error) { renderError(t, error, o); reveal(t.el); return; }
     settle(t, res, o);
+  }
+
+  // 压前情：前头的来往压成一篇摘要，人说过的话逐字留着，往后每一问少送许多。草稿、折子都不动。对话还短的、停在半路等着接的，不必压
+  const worth = () => !!st.conversation && !st.recovery && !!st.ctxParts && st.ctxParts.conversation >= 16000;
+  async function pack() {
+    const doc = st.doc;
+    if (!doc || st.run || !(await ready()) || st.doc !== doc || st.run || disposed) return;
+    closePop(true);
+    const ctl = new AbortController(), draft = st.draft || snapshot(doc.scenario), t = newTurn('pack', '压前情', draft, false);
+    const run = { t, doc, draft, cost: null, halt: () => { ctl.abort(); return true; } };
+    pulse.begin(agent.apiState().model);
+    st.run = run;
+    setRunning(true);
+    setStatus('国师在压前情', 'busy');
+    t.wait();
+    toEnd(true);
+    let got;
+    try { got = await agent.pack(st.conversation, draft, { signal: ctl.signal, onUsage: (u) => { run.cost = tallied(run.cost, u); st.usage = tallied(st.usage, u); } }); }
+    catch (err) { got = { detail: ctl.signal.aborted ? '' : faultOf(err).title }; }
+    if (st.run !== run) return;
+    st.run = null;
+    setRunning(false);
+    t.close(run.cost);
+    if (got.ok) {
+      const spared = got.tokensBefore - got.tokensAfter;
+      Object.assign(st, { conversation: got.conversation, ctx: { ...st.ctx, used: Math.max(0, st.ctx.used - spared) }, ctxParts: { ...st.ctxParts, conversation: got.tokensAfter, contextSource: 'estimate' } });
+      t.show({ k: 'packed', from: got.tokensBefore, to: got.tokensAfter, text: got.summary });
+    } else t.show({ k: 'dim', text: (ctl.signal.aborted ? '停下了，没压。' : '没压成：' + (NOPACK[got.reason] || got.detail) + '。') + UNPACKED });
+    setStatus(st.folio ? '等你取舍' : '');
+    paintMeter();
+    jobs.paint();
+    talks.soon();
+    reveal(t.el);
   }
 
   // 没做完而这一轮确有实改的，自动接着做：轮数用完了就接着跑；单子没办完而这段话装满了，另起一段，草稿照旧，把余下的几件重新交代。
@@ -1534,6 +1580,7 @@ export async function createDock(shellApi) {
     if (deed) { const a = deed.act; if (a.off) setStatus(a.label + '：' + a.off, 'warn'); else a.run(deed.words); return; }
     if (st.run) {
       if (!text) return;
+      if (st.run.halt) { setStatus('国师在压前情：等它压完再呈', 'warn'); return; }
       if (agent.steer(text + calledIn(text, st.run.draft, calling.picks()))) {
         st.run.t.you(text, taken());   // 记在这一轮的步子里：前后的步子照时间排
         toEnd(true);
@@ -1582,16 +1629,18 @@ export async function createDock(shellApi) {
     runTurn({ kind: plan ? 'plan' : 'edit', request: text, shown, title, context, fresh: sent.files, images: sent.images, charge, picks: taken() });
   }
   const taken = () => { const p = calling.picks(); calling.keep([]); return p; };   // 从单子里挑过的几处，随这一句带走
+  const halt = () => (st.run.halt ? st.run.halt() : agent.abort());
   function stop() {
     if (!st.run) return;
-    setStatus(agent.abort() ? '正在停下……没做完的改动不会落下' : '眼下没有在跑的', 'busy');
+    setStatus(halt() ? '正在停下……没做完的改动不会落下' : '眼下没有在跑的', 'busy');
   }
   // 席关在半路（掩卷、换卷）：手上这一步作罢，退到上一步做完的时候。怎么收拾，等再翻开时（remake）
   function cut() {
     const cur = st.run || st.going;
     if (!cur) return;
-    if (st.run) agent.abort();
+    if (st.run) halt();
     st.run = st.going = null;
+    if (!cur.asked) cur.t.show({ k: 'dim', text: '没压完。' + UNPACKED });
     cur.t.close();
     setRunning(false);
     if (cur.led) jobs.end(); else jobs.paint();

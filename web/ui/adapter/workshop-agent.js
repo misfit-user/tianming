@@ -71,6 +71,13 @@ export function apiState() {
     return { ready: false, url: '', model: '' };
   }
 }
+// 模型一回装得下多少（k 千 token）：设置里自己填的最算数，没填就用服务商报过的（「典章」试连时问来的）。照型号名估的、模型自己说的，作不得数 → null
+export function windowOf() {
+  const c = (w.P && w.P.conf) || {}, hand = Number(c.contextSizeK), { model, url } = apiState();
+  if (hand > 0) return { k: hand, by: 'hand' };
+  const told = c._ctxDetectionVersion === w._CTX_DETECTION_VERSION && String(c._ctxCacheKey || '').replace(/\/+$/, '') === model + '@' + url && /^L[12]/.test(c._ctxDetectLayer || '');
+  return told && c._detectedContextK > 0 ? { k: Number(c._detectedContextK), by: 'told' } : null;
+}
 export function saveDevApi({ url, key, model }) {
   let cur = {};
   try { cur = JSON.parse(w.localStorage.getItem('tm_api') || '{}') || {}; } catch (_err) { cur = {}; }
@@ -133,6 +140,8 @@ export const makeDraft = (scenario) => AA().makeDraft(scenario, { shared: true }
 export function run(draft, request, opts = {}) {
   return AA().runAuthoringLoop(draft, request, Object.assign({ fieldSurfaces: FIELD_SURFACES }, opts));
 }
+// 把一段对话前头的来往压成摘要（末几条原样，人说过的话逐字留着；草稿不动）→ { ok, conversation, summary, tokensBefore, tokensAfter, reason, detail }
+export const pack = (conversation, draft, opts) => AA().compactConversation(conversation, draft, opts);
 export const abort = () => !!(AA() && AA().abort && AA().abort());
 export const steer = (text) => !!(AA() && AA().steer && AA().steer(text));
 export const canResume = (state, draft) => !!(AA() && AA().canResume && AA().canResume(state, draft));

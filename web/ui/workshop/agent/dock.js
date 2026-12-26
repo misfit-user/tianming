@@ -46,7 +46,8 @@ import { createCalling } from './calling.js';
 import { createNamed } from './named.js';
 import { clip, askOf, planOf, reviewOf, webCard, userSlip } from './results.js';
 import { faultOf } from './faults.js';
-import { contextPane, kTok, sizeOf } from './context.js';
+import { contextPane, sizeOf } from './context.js';
+import { createPulse, tallied, speedOf, perSec, hitOf, kTok } from './pulse.js';
 import { icon } from './icons.js';
 import { yin, press, MODE_YIN } from './seals.js';
 import { upright } from '../views/upright.js';
@@ -201,7 +202,10 @@ export async function createDock(shellApi) {
   const keys = h('span.ag-keys', h('button', { type: 'button', title: '点名：从这一卷里挑一个人、一方、一地写上，国师就知道说的是哪一处', onclick: () => calling.open('@') }, h('kbd', '@'), '点名'),
     h('button', { type: 'button', title: '办事：差事单、问、讲解、审阅、体检……写在后面的字归它', onclick: () => calling.open('/') }, h('kbd', '/'), '办事'));
   const pendBtn = h('button.ag-pendbtn', { type: 'button', hidden: true, title: '翻到等你取舍的折子', onclick: () => { uncover(); if (st.folio && st.folio.box) reveal(st.folio.box); } });
-  const srow = h('div.ag-srow', status, keys, pendBtn);
+  // 跑着的时候，栏下右边小字报着国师写得多快、缓存命中几成；它没来字，就报等了几秒。停了收起，细账在会话上下文里
+  const pulse = createPulse();
+  const pulseBtn = h('button.ag-pulse', { type: 'button', hidden: true, 'aria-haspopup': 'dialog', 'aria-expanded': 'false', onclick: () => openCtx(pulseBtn) });
+  const srow = h('div.ag-srow', status, keys, pendBtn, pulseBtn);
   const compose = h('div.ag-compose', box, srow, fileIn);
   const el = h('section.ag', { 'aria-label': '国师席' }, head, logBox, compose);
   const spread = createSpread(el);
@@ -232,7 +236,7 @@ export async function createDock(shellApi) {
     said = text;
     status.className = 'ag-status' + (tone ? ' ' + tone : '');
     status.title = text || '';
-    put(status, text ? [tone === 'busy' ? h('i.ag-ink') : null, text, tone === 'busy' && st.run ? clock : null] : []);
+    put(status, text ? [tone === 'busy' ? h('i.ag-ink') : null, h('span', text), tone === 'busy' && st.run ? clock : null] : []);
   }
   // 跑了多久：每秒走一格（读屏不念）
   const clock = h('small.ag-clock', { 'aria-hidden': 'true' });
@@ -240,9 +244,10 @@ export async function createDock(shellApi) {
   function runClock(on) {
     clearInterval(ticking);
     clock.textContent = '';
+    pulseBtn.hidden = true;
     if (!on) return;
     const from = Date.now();
-    ticking = setInterval(() => { clock.textContent = ' · ' + spell(Date.now() - from); }, 1000);
+    ticking = setInterval(() => { clock.textContent = ' · ' + spell(Date.now() - from); paintPulse(); }, 1000);
   }
   // 呈印：笺上没字是朱文（空着的框），有字、或单子写好了，是白文（蘸饱了泥）；跑着的时候换成墨色的「停」
   function paintGo() {
@@ -422,28 +427,34 @@ export async function createDock(shellApi) {
     if (fg) fg.setAttribute('stroke-dashoffset', (RING * (pct != null ? 1 - pct / 100 : 1)).toFixed(2));
     meter.classList.toggle('warn', pct >= 70 && pct < 85);
     meter.classList.toggle('bad', pct >= 85);
+    paintUse();
   }
+  // 快慢说成一句：正写着的照收到的字估；写完了的照服务商回报的算；不是边写边收的，只有整次请求的平均
+  const speedLine = (sp) => (sp && sp.tps ? (sp.live ? '眼下' : st.run ? '这一轮写着的时候，平均' : '上一轮') + perSec(sp) + ' token' + (sp.whole ? '（整次请求平均下来的，连等着的工夫在内）' : sp.about ? '（照收到的字估的）' : '') : '');
+  const cacheLine = (c) => (hitOf(c) ? (c.hit ? '缓存命中 ' + hitOf(c) + '：送去的 ' + kTok(c.of) + ' 里，有 ' + kTok(c.hit) + ' 服务商存着，不必从头读，通常也便宜些' : '缓存还没用上：送去的 ' + kTok(c.of) + ' 都是从头读的') : c && (c.sent || c.mum) ? '缓存：服务商没回报' : '');
   tiao(meter, () => {
-    const m = st.ctx && ctxMeter(st.ctx.used, st.ctx.budget), sp = st.speed, u = st.usage;
-    return { title: '会话上下文', text: [m ? '用了约 ' + m.text + (m.pct != null ? '（' + m.label + '）' : '') : '这段对话还没跑过',
-      sp ? '生成约 ' + sp.tps.toFixed(1) + ' token/秒（含等着回话的工夫）' : '', u && (u.input || u.output) ? '缓存命中 ' + (u.cache != null ? Math.round(u.cache * 100) + '%' : '服务商没回报') : '',
+    const m = st.ctx && ctxMeter(st.ctx.used, st.ctx.budget);
+    return { title: '会话上下文', text: [m ? '用了约 ' + m.text + (m.pct != null ? '（' + m.label + '）' : '') : '这段对话还没跑过', speedLine(st.speed), cacheLine(st.usage),
       '点开看每回交给国师的是哪几样；约定、记忆、技能也在里头'].filter(Boolean).join('\n') };
   });
-  function addUsage(m) {
-    if (!m) return;
-    const u = st.usage || (st.usage = { input: 0, output: 0, cache: null });
-    u.input += Number(m.inputTokens) || 0;
-    u.output += Number(m.outputTokens) || 0;
-    if (typeof m.cacheHitRate === 'number') u.cache = m.cacheHitRate;
-    // 生成快慢：这一轮回来的量 ÷ 这一轮各次请求的总耗时（含等着回话的工夫，不是模型纯生成的速度）
-    const out = Number(m.outputTokens) || 0, ms = Number(m.requestElapsedMs) || 0;
-    if (out > 0 && ms > 0) st.speed = { tps: out * 1000 / ms };
+  tiao(pulseBtn, () => {
+    const sp = pulse.read(), c = st.run && st.run.cost;
+    return { title: sp && sp.idle ? '等服务商回话' : '国师写得多快', text: [sp && sp.idle ? '已有 ' + spell(sp.idle) + '没来字' : '', speedLine(sp), sp && sp.wait >= 1000 ? '每问一回，等头一个字约 ' + spell(sp.wait) : '', cacheLine(c), '点开看这段对话的细账'].filter(Boolean).join('\n') };
+  });
+  // 跑着的时候：栏下右边那一行小字，与开着的会话上下文，跟着走。头一个字还没来，等了多久左边就写着，不说两遍
+  function paintPulse() {
+    const run = st.run, now = run && pulse.read(), sp = now && now.wait >= 0 ? now : null, hit = run && hitOf(run.cost);
+    if (sp && sp.tps) st.speed = sp;
+    pulseBtn.hidden = !sp && !hit;
+    put(pulseBtn, sp ? h('span', sp.idle ? '等回话 ' + spell(sp.idle) : [speedOf(sp), h('i', ' token'), '/秒']) : null, hit ? h('span.hit', '缓存 ' + hit) : null);
+    if (run) paintUse();
   }
+  const paintUse = () => { if (popKind === 'ctx' && using) using.paint(); };
 
   // ---------- 翻开的小页：权限档、＋、模型、会话上下文（一次只开一张，从版框上沿翻开一折） ----------
-  let popKind = '', popOwner = null;   // 哪一枚钮开的：亮着它，收了回到它
+  let popKind = '', popOwner = null, using = null;   // popOwner 哪一枚钮开的：亮着它，收了回到它；using 开着的会话上下文
   const POP_OWNER = { plus: plusBtn, perm: permBtn, model: modelTag, ctx: meter };
-  const popBtns = () => [plusBtn, permBtn, modelTag, meter];
+  const popBtns = () => [plusBtn, permBtn, modelTag, meter, pulseBtn];
   const onDocDown = (e) => { if (!pop.contains(e.target) && !bar.contains(e.target) && !srow.contains(e.target)) closePop(); };
   function closePop(refocus) {
     if (!popKind) return;
@@ -457,6 +468,9 @@ export async function createDock(shellApi) {
     if (refocus) (owner && !owner.hidden ? owner : input).focus();
   }
   function togglePop(kind, owner) { if (popKind === kind) closePop(true); else openPop(kind, owner); }
+  // 小页往上长，顶多长到手札的顶：笺高了（差事单摊着、话写得长），留给它的就矮些，里头自己翻
+  function fitPop() { const room = box.getBoundingClientRect().top - el.getBoundingClientRect().top; if (room > 0) pop.style.setProperty('--room', Math.floor(room) + 'px'); }
+  if (typeof ResizeObserver === 'function') { const ro = new ResizeObserver(() => { if (popKind) fitPop(); }); ro.observe(box); ro.observe(el); }
   // nodes：点名、办事的单子（calling.js 自己摆好的）；光标留在笺上，不亮哪一枚钮
   function openPop(kind, owner, nodes = null) {
     const content = nodes || (kind === 'perm' ? permPane() : kind === 'plus' ? plusPane() : kind === 'model' ? modelPane() : kind === 'ctx' ? ctxPane() : null);
@@ -468,6 +482,7 @@ export async function createDock(shellApi) {
     for (const b of popBtns()) { const on = b === popOwner; b.classList.toggle('on', on); b.setAttribute('aria-expanded', String(on)); }
     pop.dataset.kind = kind;
     put(pop, content);
+    fitPop();
     pop.hidden = false;
     if (kind === 'perm' || kind === 'plus') (pop.querySelector('.ag-prow.on') || pop.querySelector('.ag-prow:not([disabled])'))?.focus();
     else if (kind === 'ctx' && !pop.contains(document.activeElement)) pop.focus();
@@ -516,7 +531,10 @@ export async function createDock(shellApi) {
     const rows = (group) => acts().filter((a) => a.plus && a.group === group).map((a) => h('button.ag-prow.dot', { type: 'button', role: 'menuitem', disabled: !!a.off, onclick: () => { const w = words(); closePop(); a.run(w); } }, h('i'), h('b', a.label), h('small', a.brief)));
     return [rows('办差'), h('header', h('b', '只读，不动稿子'), h('small', '笺上的字作问题或侧重')), rows('只读'), h('header', h('b', '资料')), rows('席上')];
   }
-  const ctxPane = () => contextPane(st, { done: () => openPop('ctx'), status: setStatus, thread: () => { closePop(); newThread(); } });
+  function ctxPane() {
+    using = contextPane(st, { done: () => openPop('ctx'), status: setStatus, thread: () => { closePop(); newThread(); } });
+    return using.nodes;
+  }
   // 模型：对话的（agent/connect.js）、画图的（agent/painter.js），接的是哪个、换一个、试一下
   function modelPane() {
     const pane = connectPane({ leave: () => closePop(), say: setStatus, saved: (s) => {
@@ -873,7 +891,8 @@ export async function createDock(shellApi) {
     const request = withAttachments(order + calledIn(order, draft, o.picks), fresh, known) + easel.news(o.images || [], ro ? new Set() : st.pics.told);
     if (!ro) for (const f of st.carry) st.told.add(f.name);
     const t = newTurn(o.kind, ro ? ro.label : planOnly ? '问策' : o.kind === 'execute' ? '按计划执行' : o.kind === 'continue' || o.kind === 'resume' ? '接着做' : '动手', draft, led);
-    const run = { t, doc, led, draft, start: led ? snapshot(draft) : null, asked: askedOf(o) };
+    const run = { t, doc, led, draft, start: led ? snapshot(draft) : null, asked: askedOf(o), cost: null };
+    pulse.begin(agent.apiState().model);
     t.ask = o;
     st.run = run;
     st.going = null;
@@ -890,7 +909,14 @@ export async function createDock(shellApi) {
       editorContext: o.context != null ? o.context : editorContext(),
       exemplars: ro || planOnly ? '' : agent.exemplars(doc.scenario),
       stream: true,
-      onDelta: (ev) => { if (live()) t.delta(ev); },
+      onDelta: (ev) => { if (live()) { pulse.hear(ev); t.delta(ev); } },
+      onUsage: (u) => {
+        if (!live()) return;
+        run.cost = tallied(run.cost, u);
+        st.usage = tallied(st.usage, u);
+        pulse.told(u);
+        paintPulse();
+      },
       onStep: (step) => {
         if (!live()) { agent.abort(); return; }
         t.step(step);
@@ -898,7 +924,7 @@ export async function createDock(shellApi) {
         talks.soon('tail');
         if (!ro && step.name === 'flagUncertain' && step.input) st.doubts = st.doubts.filter((u) => u.path !== step.input.path).concat({ path: step.input.path, reason: step.input.reason });
         if (!ro && step.tokensUsed) { st.ctx = { used: step.tokensUsed, budget: step.budget || 0 }; paintMeter(); }
-        setStatus(doing + ' · 第 ' + (step.iteration || 1) + ' 轮', 'busy');
+        if (said !== doing) setStatus(doing, 'busy');
       },
       onText: (text) => { if (live()) { t.say(text); talks.soon('tail'); } }
     });
@@ -925,11 +951,14 @@ export async function createDock(shellApi) {
     try { res = await agent.run(draft, request, opts); }
     catch (err) { error = err; res = err && err.partial ? err.partial : null; }
     if (st.run !== run) return;    // 掩卷、换卷：这一轮作罢
+    const m = (res && res.metrics) || {}, sp = pulse.read();
+    if (sp && sp.tps) st.speed = { ...sp, live: false };
+    else if (m.outputTokens > 0 && m.requestElapsedMs > 0) st.speed = { tps: m.outputTokens * 1000 / m.requestElapsedMs, about: true, whole: true };
     st.run = null;
     talks.soon();
     setRunning(false);
     latest.hidden = true;
-    t.close();
+    t.close(run.cost && { ...run.cost, speed: st.speed });   // 这一轮自己的账，跟着这一轮存
     if (disposed || st.doc !== doc) return;
     if (!ro && res) {
       if (Array.isArray(res.conversation) && res.conversation.length) st.conversation = res.conversation;
@@ -942,7 +971,6 @@ export async function createDock(shellApi) {
       if (res.tokensBreakdown) st.ctxParts = res.tokensBreakdown;
       if (typeof res.tokensUsed === 'number' && res.tokensUsed > 0) st.ctx = { used: res.tokensUsed, budget: (st.ctx && st.ctx.budget) || 0 };
     }
-    addUsage(res && res.metrics);
     paintMeter();
     if (!error && led && goesOn(t, res)) return;
     if (led) jobs.end(); else jobs.paint();

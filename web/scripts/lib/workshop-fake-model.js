@@ -8,7 +8,7 @@ const J = (v) => JSON.stringify(v);
 const tick = (ms = 5) => new Promise((ok) => setTimeout(ok, ms));
 
 // → { asked, play(rounds) }：asked 是每回交到模型手里的话；rounds 一轮一轮念，每轮几样：{ think } 思索、{ say } 说话、
-// { name, input } 调工具、{ fail: 码, message } 出错。本子念完了就收尾
+// { name, input } 调工具、{ fail: 码, message } 出错、{ usage } 末了报的用量；前三样可带 slow：一截截地到，隔几毫秒一截；{ hold } 先停这么久。本子念完了就收尾
 function installFakeModel() {
   const asked = [];
   let script = [];
@@ -18,19 +18,25 @@ function installFakeModel() {
     const bad = items.find((x) => x.fail);
     if (bad) return new Response(J({ error: { message: bad.message } }), { status: bad.fail, headers: { 'content-type': 'application/json' } });
     const frame = (delta, end) => 'data: ' + J({ id: 'm', object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason: end || null }] }) + '\n\n';
-    let out = frame({ role: 'assistant', content: '' }), n = -1;
+    const out = [[frame({ role: 'assistant', content: '' }), 0]], told = items.find((x) => x.usage);
+    let n = -1;
     const cut = (s, size) => s.match(new RegExp('[^]{1,' + size + '}', 'g')) || [];
     for (const x of items) {
-      if (x.think) for (const s of cut(x.think, 5)) out += frame({ reasoning_content: s });
-      if (x.say) for (const s of cut(x.say, 5)) out += frame({ content: s });
+      const add = (delta) => out.push([frame(delta), x.slow || 0]);
+      if (x.hold) out.push(['', x.hold]);
+      if (x.think) for (const s of cut(x.think, 5)) add({ reasoning_content: s });
+      if (x.say) for (const s of cut(x.say, 5)) add({ content: s });
       if (x.name) {
         n++;
-        out += frame({ tool_calls: [{ index: n, id: 'c' + asked.length + '_' + n, type: 'function', function: { name: x.name, arguments: '' } }] });
-        for (const s of cut(J(x.input), 7)) out += frame({ tool_calls: [{ index: n, function: { arguments: s } }] });
+        add({ tool_calls: [{ index: n, id: 'c' + asked.length + '_' + n, type: 'function', function: { name: x.name, arguments: '' } }] });
+        for (const s of cut(J(x.input), 7)) add({ tool_calls: [{ index: n, function: { arguments: s } }] });
       }
     }
-    out += frame({}, items.some((x) => x.name) ? 'tool_calls' : 'stop') + 'data: [DONE]\n\n';
-    return new Response(out, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    out.push([frame({}, items.some((x) => x.name) ? 'tool_calls' : 'stop') + (told ? 'data: ' + J({ id: 'm', choices: [], usage: told.usage }) + '\n\n' : '') + 'data: [DONE]\n\n', 0]);
+    const slow = out.some((x) => x[1]) && new ReadableStream({ async start(c) {
+      try { for (const [s, ms] of out) { if (ms) await tick(ms); c.enqueue(new TextEncoder().encode(s)); } c.close(); } catch (_err) { /* 那头不听了 */ }
+    } });
+    return new Response(slow || out.map((x) => x[0]).join(''), { status: 200, headers: { 'content-type': 'text/event-stream' } });
   }
   localStorage.setItem('tm_api', J({ url: 'http://model.test/v1', key: 'k', model: 'm' }));
   globalThis.fetch = async (url, init) => reply(url, init);
@@ -42,8 +48,8 @@ function installFakeModel() {
 // 底下所有合意的元素
 const all = (el, fn, out = []) => { for (const c of el.children) { if (fn(c)) out.push(c); all(c, fn, out); } return out; };
 const button = (el, label) => el.find((e) => e.tagName === 'BUTTON' && e.textContent.startsWith(label));
-async function until(fn, what) {
-  for (let i = 0; i < 600; i++) { if (fn()) return; await tick(); }
+async function until(fn, what, tries = 600) {
+  for (let i = 0; i < tries; i++) { if (fn()) return; await tick(); }
   throw new Error('等不到：' + what);
 }
 
@@ -64,7 +70,7 @@ async function seatDock(load, model, book, shell = {}) {
   document.body.append(dock.el);
   dock.setDoc(doc);
   const st = api.session.agent;
-  const settled = () => until(() => !st.run && !dock.el.find((e) => e.has('stop')), '一轮停下来');
+  const settled = () => until(() => !st.run && !dock.el.find((e) => e.has('stop')), '一轮停下来', 2000);
   async function say(text) {
     const n = model.asked.length;
     dock.say(text, { send: true });

@@ -21,7 +21,7 @@ function installFakeDom() {
     constructor(tag) {
       super();
       Object.assign(this, { tagName: String(tag).toUpperCase(), childNodes: [], parentNode: null, attrs: new Map(), dataset: {}, className: '', listeners: {}, selectionStart: 0, selectionEnd: 0 });
-      this.style = { setProperty() {}, removeProperty() {} };
+      this.style = { setProperty(k, v) { if (k.startsWith('--')) this[k] = v; }, removeProperty(k) { delete this[k]; } };
     }
     get nodeType() { return 1; }
     get value() { return this.written ?? ''; }

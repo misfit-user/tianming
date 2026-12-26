@@ -611,7 +611,7 @@
 .ag-card.hua.settled > h4 { margin: 0; font-size: var(--fs-3); }
 
 /* ---------- 书写笺：一圈文武边的版框，直接刻在席面上；「呈」印压着右下的框角 ---------- */
-.ag-compose { flex: none; display: flex; flex-direction: column; gap: .3125rem; padding: .375rem .875rem .3125rem; }
+.ag-compose { position: relative; z-index: 5; container-type: inline-size; flex: none; display: flex; flex-direction: column; gap: .3125rem; padding: .375rem .875rem .3125rem; }
 .ag-box { position: relative; display: flex; flex-direction: column; padding: .1875rem; border: .125rem solid rgba(var(--lan), .5); background: var(--leaf); transition: border-color var(--t-2); }
 .ag-box::before { content: ''; position: absolute; inset: .125rem; border: 1px solid rgba(var(--lan), .34); pointer-events: none; transition: border-color var(--t-2); }
 .ag-box:has(> .ag-pad > .ag-in:focus) { border-color: rgba(var(--lan), .86); }
@@ -761,16 +761,28 @@
 
 /* 框下一行：说到哪了 …… 待审几处；右边让着印 */
 .ag-srow { display: flex; align-items: center; gap: .5rem; min-height: 1.5rem; padding: 0 2.125rem 0 .125rem; }
-.ag-status { flex: 1; min-width: 0; font-size: var(--fs-1); line-height: 1.375rem; letter-spacing: .06em; color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ag-status { flex: 1; min-width: 0; display: flex; align-items: center; font-size: var(--fs-1); line-height: 1.375rem; letter-spacing: .06em; color: var(--ink-faint); white-space: nowrap; }
+.ag-status > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ag-status.warn { color: var(--verm); }
 .ag-status.busy { color: var(--ink-soft); }
-.ag-clock { font-size: inherit; color: var(--ink-faint); }
-.ag-status > .ag-ink { display: inline-block; vertical-align: middle; margin-right: .5rem; }
+.ag-clock { flex: none; white-space: pre; font-size: inherit; color: var(--ink-faint); }   /* 摆不下就截前头的话，用了多久始终看得全 */
+/* 跑着的时候：右边小字报着快慢与缓存（报着就不用左边那道墨线了）。待审的那枚在，就让给它 */
+.ag-pulse { flex: none; display: inline-flex; padding: 0; border: 0; cursor: pointer; background: none; color: var(--ink-faint); font-size: var(--fs-1); line-height: 1.375rem; letter-spacing: .02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ag-pulse:hover, .ag-pulse.on { color: var(--ink-soft); }
+.ag-pulse i { font-style: normal; }
+.ag-pulse > span + span::before { content: '·'; margin: 0 .375rem; }
+.ag-pulse[hidden], .ag-pendbtn:not([hidden]) + .ag-pulse { display: none; }
+.ag-status > .ag-ink { margin-right: .5rem; }
+.ag-srow:has(> .ag-pulse:not([hidden])) .ag-ink { display: none; }
 .ag-ink { flex: none; width: 1.75rem; height: 1px; background: linear-gradient(90deg, transparent, var(--verm), transparent); animation: ws-ink 1.4s var(--ease-in-out) infinite alternate; }
 .ag-acts .ag-ink, small.ag-dim > .ag-ink, .ag-pnote > .ag-ink { display: inline-block; vertical-align: middle; margin-right: .375rem; }
 .ag-pendbtn { flex: none; padding: 0; border: 0; cursor: pointer; background: none; color: var(--verm); font-size: var(--fs-1); line-height: 1.375rem; letter-spacing: .06em; text-decoration: underline 1px rgba(163, 40, 27, .5); text-underline-offset: .25em; }
 .ag-pendbtn[hidden] { display: none; }
 .ag-pendbtn:hover { text-decoration-thickness: .125rem; text-decoration-color: currentColor; }
+/* 席窄了：底下一行先省缓存，再省单位；再窄，权限档只剩一方小印，上下文那一圈才不被「呈」压住 */
+@container (max-width: 28.5rem) { .ag-pulse > .hit { display: none; } }
+@container (max-width: 22rem) { .ag-pulse i { display: none; } }
+@container (max-width: 20.5rem) { .ag-perm > .ag-yin + span { display: none; } }
 
 /* 状态空着时的两样快法 */
 .ag-status:empty { flex: none; }
@@ -781,7 +793,7 @@
 .ag-keys > button:hover, .ag-keys > button:hover kbd { color: var(--verm); }
 
 /* 翻开的小页（权限档、＋、模型、会话上下文）：同一圈版框，从上沿翻开一折，折痕在底下 */
-.ag-pop { position: absolute; z-index: 5; left: -.125rem; right: -.125rem; bottom: 100%; max-height: min(34rem, 72vh); overflow: auto; padding: .375rem .25rem .75rem; border: .125rem solid rgba(var(--lan), .62); color: var(--ink);
+.ag-pop { position: absolute; z-index: 5; left: -.125rem; right: -.125rem; bottom: 100%; box-sizing: border-box; max-height: min(35rem, 72vh, var(--room, 100vh)); overflow: auto; padding: .375rem .25rem .75rem; border: .125rem solid rgba(var(--lan), .62); color: var(--ink);
   background: var(--paper-grain), linear-gradient(0deg, #d9c89f, #ebdfc2 .875rem, #f0e6cc); box-shadow: 0 -.5rem 1.75rem rgba(60, 35, 15, .32);
   transform-origin: 50% 100%; animation: ag-fold .28s var(--ease-out); }
 .ag-pop, .ag .ag-pop:focus { outline: 1px solid rgba(var(--lan), .34); outline-offset: -.3125rem; }

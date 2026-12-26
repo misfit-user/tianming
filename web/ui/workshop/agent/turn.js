@@ -6,6 +6,7 @@ import { yin } from './seals.js';
 import { icon } from './icons.js';
 import { nameOf } from '../model/charges.js';
 import { stepLabel, stepKind, tallyOf, SILENT, isAside, prose } from './steps.js';
+import { costLine } from './pulse.js';
 import { createReader, writingOf } from './writing.js';
 
 const STEPS_SHOWN = 8;      // 跑着时只留末尾这几步，前面的折着
@@ -16,7 +17,7 @@ const FINISH_BLOCKED = { 'quality-gate-worse': '改动带来了新问题', 'unre
 const hm = (d) => String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
 export const spell = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? s + ' 秒' : Math.floor(s / 60) + ' 分' + (s % 60 ? ' ' + s % 60 + ' 秒' : ''); };
 
-// 一轮话的数据：{ t: 'g', kind 哪一类（edit、plan、review……）, label 题头, at 几时开的, steps 步子, think 思索（留开头一截）, mused 思索一共多少字, res 结果的一样样（见 replies.js）, spent 用了多久（还没停的为 null）, mark 折子落了、扔了、没跑成 }
+// 一轮话的数据：{ t: 'g', kind 哪一类（edit、plan、review……）, label 题头, at 几时开的, steps 步子, think 思索（留开头一截）, mused 思索一共多少字, res 结果的一样样（见 replies.js）, spent 用了多久（还没停的为 null）, cost 用了多少（pulse.js 的 tallied，另带 speed）, mark 折子落了、扔了、没跑成 }
 export const freshTurn = (kind, label) => ({ t: 'g', kind, label, at: Date.now(), steps: [], think: '', mused: 0, res: [], spent: null, mark: '' });
 
 // rec：上面那份数据。停了的（翻出来的旧话）照它画全，不再走动。
@@ -64,6 +65,7 @@ export function createTurn(rec, { scene, moved, charge, named, draw }) {
     trail.hidden = !rec.steps.length && (think.hidden || !done);
     const all = kinds(), over = rec.steps.filter((x) => x.k === 'job' && x.done), word = over.some((x) => x.word);
     gist.textContent = [all.length ? (done ? '做了 ' : '第 ') + all.length + ' 步' : rec.steps.length ? '国师的话' : '思索', done && over.length ? (word ? '办了 ' : '办讫 ') + over.length + ' 件' : '', done ? spell(rec.spent) : ''].filter(Boolean).join(' · ');
+    gist.title = done ? costLine(rec.cost) : '';
     tally.textContent = tally.title = tallyOf(all);
     paintMore();
   }
@@ -186,10 +188,11 @@ export function createTurn(rec, { scene, moved, charge, named, draw }) {
   function mark(how) { rec.mark = how; el.classList.add(how); }
 
   // ---------- 停了 ----------
-  // 步子折成一行。step 之外国师最后说的话由席上看要不要摆出来（spoken）
-  function close() {
+  // 步子折成一行，用了多少写在悬停里。step 之外国师最后说的话由席上看要不要摆出来（spoken）
+  function close(cost) {
     if (done) return;
     done = true;
+    if (cost) rec.cost = cost;
     if (rec.spent === null) rec.spent = Date.now() - rec.at;
     think.open = !rec.steps.length;   // 只想没做：展开就是想的那些
     quiet();

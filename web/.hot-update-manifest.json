@@ -3006,8 +3006,8 @@
     },
     {
       "path": "editor-authoring-agent.js",
-      "sha256": "f64c22dfa76b4fb1026d07a4b825b7af8699fb85ca223e08bc9cbb9545cbd9ea",
-      "size": 430506
+      "sha256": "420448c3dda66017bb63627083b830e596fd5861e8ff0ea5ffafa19ed6aa86c0",
+      "size": 430729
     },
     {
       "path": "editor-core.js",
@@ -6441,7 +6441,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "b10eebd4fab59a60ef44d3963846dc4f207f1f1d4f53fdd185b36e898d87eab2",
+      "sha256": "a6b6e3746d6e5caf9e3f0856c24091775123e8e1e7e48e19fab09568f0934a58",
       "size": 183160
     },
     {
@@ -7711,8 +7711,8 @@
     },
     {
       "path": "ui/workshop/agent/compose.js",
-      "sha256": "38b9de09d60eeb9358378a1f818e9df320da3fb739a5e1fc2ed074d04e877575",
-      "size": 5884
+      "sha256": "bd7d44e79348c68ca3849e79666158373baf84e014b64979f1ed763e735ab84e",
+      "size": 5816
     },
     {
       "path": "ui/workshop/agent/connect.js",
@@ -7721,8 +7721,8 @@
     },
     {
       "path": "ui/workshop/agent/context.js",
-      "sha256": "dc79190ce117f991aeeafe3f4972a7d61f94712bde27df2767da3e26dce492f8",
-      "size": 6196
+      "sha256": "621bcdcf9e15723afd06f38603ddffb7c09386a2db18471cd8e89ee0b74df176",
+      "size": 6988
     },
     {
       "path": "ui/workshop/agent/desk.js",
@@ -7731,13 +7731,13 @@
     },
     {
       "path": "ui/workshop/agent/dock.css",
-      "sha256": "e3c9fa683e013780796fdd5ac8e0064b739e654e76d91292bed17014958656f9",
-      "size": 82273
+      "sha256": "7030e7b0b51ab3cd128b6ca6f3ffabbe72362e3ade39579a7547a32dfb4ec57a",
+      "size": 83560
     },
     {
       "path": "ui/workshop/agent/dock.js",
-      "sha256": "23fe30e2024f74b07f76d5c9b59e8c5c1b6678d52f00807b403dfb763b7a8617",
-      "size": 115374
+      "sha256": "f87e1bc8de96998d224ae54c68bdeaf2c6d434c6981b2523f5f33a8a7d2842d8",
+      "size": 118082
     },
     {
       "path": "ui/workshop/agent/faults.js",
@@ -7810,6 +7810,11 @@
       "size": 24674
     },
     {
+      "path": "ui/workshop/agent/pulse.js",
+      "sha256": "601772661d4c8ff9d3c9bdc0f653690f5fede0bae4826a1b0e0fa88ebaf06e17",
+      "size": 5532
+    },
+    {
       "path": "ui/workshop/agent/replies.js",
       "sha256": "5e2e7d457a45a8430f1487672e7672ae1360c49bd125dc3dbffd2257d8269711",
       "size": 3443
@@ -7846,8 +7851,8 @@
     },
     {
       "path": "ui/workshop/agent/turn.js",
-      "sha256": "d25ba61faa5b0d8574ccf1e31b53c0e40be8ac829bec14872b4815850a3c799e",
-      "size": 14140
+      "sha256": "1994295016d420c21aea3ec82b8bdfbb6e62e8baef12719d8b2e09cd75301925",
+      "size": 14353
     },
     {
       "path": "ui/workshop/agent/values.js",

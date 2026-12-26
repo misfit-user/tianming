@@ -2,6 +2,8 @@
 // 三档是「国师能动到哪一步」，不是三页：同一张笺，档位只定这一句话怎么跑、改完要不要你点头。
 // 附件：文本资料随这段对话附着（新附的把开头一段写进话里，全文由国师用 readAttachment 分段读）；图片只随附上的那一句。
 
+import { kTok } from './pulse.js';
+
 export const PERMS = Object.freeze([
   Object.freeze({ id: 'plan', label: '问策', brief: '先拟计划，你批了才动', tip: '只看不动，先拟一份计划；你批了才动稿子。' }),
   Object.freeze({ id: 'review', label: '共审', brief: '先成折子，逐条取舍再落笔', tip: '改动先成折子，你逐条取舍再落笔。（默认）' }),
@@ -74,7 +76,6 @@ export function composeOpts({ destructive = true, worldKind = 'historical', file
 }
 
 // 上下文用量：{ used, budget } → 「12k / 200k」、百分比（不知上限时为 null）与圈旁的字（用了一点点的写「<1%」）
-const kTok = (n) => (n >= 1000 ? Math.round(n / 1000) + 'k' : String(Math.max(0, Math.round(n || 0))));
 export function ctxMeter(used, budget) {
   if (!(used >= 0)) return null;
   const text = kTok(used) + (budget > 0 ? ' / ' + kTok(budget) : '');

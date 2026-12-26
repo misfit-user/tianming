@@ -10,7 +10,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { pathToFileURL } = require('url');
+const { copyModules } = require('./lib/workshop-fake-dom.js');
 
 const WEB = path.resolve(__dirname, '..');
 let passed = 0;
@@ -37,11 +37,7 @@ const PIC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-ws-compose-'));
   try {
-    fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
-    const rel = 'ui/workshop/agent/compose.js';
-    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
-    fs.copyFileSync(path.join(WEB, rel), path.join(dir, rel));
-    const C = await import(pathToFileURL(path.join(dir, rel)).href);
+    const rel = 'ui/workshop/agent/compose.js', C = await copyModules(dir, [rel])(rel);
 
     // 让脚本化的模型跑一轮：每回出一组招；记下头一回模型收到的对话与提示、每一步的结果
     async function turn(request, opts, script) {

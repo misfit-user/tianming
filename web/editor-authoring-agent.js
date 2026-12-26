@@ -4245,7 +4245,7 @@
    * @param {object} draft
    * @param {string} userRequest
    * @param {{caller?:Function, maxIterations?:number, maxTokens?:number, maxFinishAttempts?:number,
-   *          blockingChecks?:string[], maxTok?:number, cfg?:object, onStep?:Function, onText?:Function, onRound?:Function}} [opts]
+   *          blockingChecks?:string[], maxTok?:number, cfg?:object, onStep?:Function, onText?:Function, onRound?:Function, onUsage?:Function}} [opts]
    *   caller(conversation, tools, {maxTok,cfg,system}) → Promise<{text,toolCalls:[{id,name,input}]}>；默认 callWithTools，测试可注入。
    * @returns {Promise<{draft, transcript, conversation, iterations, finished, finalValidation, stopReason, tokensUsed, finishAttempts}>}
    */
@@ -4341,6 +4341,7 @@
     var _pendingApiContextTokens = null;
     var _cacheTotalInputDenom = 0;
     function addUsage(u) {
+      if (typeof opts.onUsage === 'function') { try { opts.onUsage(u ? Object.assign({}, u) : null); } catch (_) {} }   // 每一问的用量，回来一份就给界面一份；服务商没报的给 null
       if (!u) { metrics.incompleteUsage = true; return; }
       metrics.usageResponses++;
       ['inputTokens','outputTokens','totalTokens'].forEach(function(k) { if (typeof u[k] === 'number' && Number.isFinite(u[k]) && u[k] >= 0) {metrics[k] += u[k];metrics[k.replace('Tokens','Reports')]++;} else metrics.incompleteUsage = true; });

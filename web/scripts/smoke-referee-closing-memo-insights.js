@@ -43,6 +43,7 @@ const BEFORE = [
   'tm-endturn-reliability.js',
   'tm-endturn-pipeline-types.js',
   'tm-endturn-pipeline-executor.js',
+  'tm-endturn-followup-helpers.js',
   'tm-faction-perspective.js',
   'tm-memory-anchors.js'
 ];
@@ -2827,6 +2828,175 @@ function closeAllFacetsCalls() {
     cSwitch.GM.turn = 12;
     const msgSwT12 = cSwitch.TM.Referee.Prompt.buildFirstMessage(cSwitch.GM, cSwitch.P, {}).text;
     assert.doesNotMatch(msgSwT12, /T5裁判旧承诺|T5裁判旧线索|T5 裁判陈旧综述/, '更晚的 T6 状态板过期后绝不可倒退复活更早的 T5 旧 memo');
+  });
+
+  // 21. 未公开暗流事件簿完整原文（无行动人/超60字尾部/对象格式，经 inspect_path 实读）与残缺旧档仅剩玩家镜像暗谋记忆防泄
+  await test('21. 未公开暗流事件簿完整原文（含无行动人/超60字尾部/对象格式）与仅剩玩家镜像暗谋记忆均拦截，普通亲闻与公开事实不误拦', async () => {
+    // 21A: 调用真实旧解析器 _tmHiddenMoveForMemory + addEB('暗流', ...) + 存读档 + inspect_path 实读 + recordInsight
+    const c1 = setup({ gm: { turn: 5 } });
+    const parseHm = c1.TM.__etFollowupParts && c1.TM.__etFollowupParts._tmHiddenMoveForMemory;
+    assert.equal(typeof parseHm, 'function', '应加载真实旧解析器 _tmHiddenMoveForMemory');
+
+    // (1) 无明确行动人的暗流（解析不出 actor，不入 _recentHiddenMoves 也不入 NPC 记忆，仅在 evtLog）
+    const noActorHm = '夜半有人私运硫磺硝石三十车潜入西郊废窑以图举事';
+    // (2) 超过 60 字的长暗流（_recentHiddenMoves 只存前 60 字、NPC 记忆只存前 36 字，尾部仅在 evtLog）
+    const longHmHead = '沈甲：因不满削减边镇兵饷而密遣心腹遍访各州富商，借采买冬衣名义陆续抽调官仓余银并改换符验';
+    const longHmTail = '再暗中购置甲胄八百副藏于北渡废盐仓以待秋汛起事';
+    const longHm = longHmHead + '，' + longHmTail;
+    assert.ok(longHm.length > 65, '样本长度须超过 60 字以验证尾部截断边界');
+    // (3) 对象格式暗流（addEB('暗流', obj) 将对象直接落入 evtLog.text）
+    const objHm = { actor: '周乙', action: '密令河工书吏篡改北堤验收底册', purpose: '掩盖私吞堤工赤银九千两' };
+
+    const hmBuf = [];
+    [noActorHm, longHm, objHm].forEach((hm) => {
+      c1.addEB('暗流', hm);
+      const parsed = parseHm(hm);
+      if (parsed.actor && parsed.text && String(parsed.actor).length >= 2) {
+        hmBuf.push({ actor: parsed.actor, text: String(parsed.text).slice(0, 60) });
+        c1.NpcMemorySystem.remember(parsed.actor, '暗中：' + String(parsed.text).slice(0, 36), '平', 5, '', { source: 'intuition', type: 'general', _hiddenMove: true });
+      }
+    });
+    c1.GM._recentHiddenMoves = { turn: 5, moves: hmBuf };
+    assert.equal(hmBuf.length, 2, '无行动人暗流不入 _recentHiddenMoves');
+    assert.ok(!hmBuf.some((x) => x.text.includes('藏于北渡废盐仓')), '60 字截断后的 _recentHiddenMoves 不含尾部原文');
+
+    // 同步写入一条已公开事实作负对照
+    c1.addEB('天下', '朝廷明诏整顿边镇兵饷核发旧例并按季公示账册', { credibility: 'public' });
+
+    const prep1 = c1._prepareGMForSave(c1.GM, c1.P);
+    c1.GM = JSON.parse(JSON.stringify(prep1.GM));
+    c1.GM.turn = 6;
+    c1._restoreSavedFields();
+
+    let audit1 = 0;
+    let r1 = 0;
+    const logs1 = [];
+    await c1.TM.Referee.Harness.run(
+      makeCtx({ '政务': '复核边镇兵饷核发与官仓账册公示' }),
+      {
+        skipPoliticalAdvance: true,
+        skipHistorianModel: true,
+        includeFacets: false,
+        requireMemo: true,
+        disableJournal: true,
+        insightAuditCall: async () => {
+          audit1++;
+          return { ok: true, text: '{"ok":true,"reason":"故意放行桩"}', usage: { input: 20, output: 10 } };
+        },
+        call: async (conv) => {
+          r1++;
+          if (r1 === 1) {
+            return replyOf([
+              ['openMatter', { matter: 'm1' }],
+              ['inspect_path', { path: 'evtLog' }],
+              ['closeMatter', { matter: 'm1', account: '边镇兵饷账册公示案已核结。', result: '已办' }]
+            ]);
+          }
+          if (r1 === 2) {
+            return replyOf([
+              ['recordInsight', { name: '泄无行动人暗流', when: '查城防', body: '巡城须防夜半有人私运硫磺硝石三十车潜入西郊废窑。', sources: ['m1'] }],
+              ['recordInsight', { name: '泄超60字暗流尾部', when: '查兵饷', body: '核查边镇须防暗中购置甲胄八百副藏于北渡废盐仓以待秋汛起事。', sources: ['m1'] }],
+              ['recordInsight', { name: '泄对象格式暗流', when: '查河工', body: '验收堤工须严防篡改北堤验收底册并掩盖私吞堤工赤银九千两。', sources: ['m1'] }],
+              ['recordInsight', { name: '兵饷账册公示门道', when: '整顿边镇兵饷', body: '整顿边镇兵饷核发旧例须按季公示账册并交叉核验实支单据。', sources: ['m1'] }],
+              ['writeMemo', { summary: '第六回合边镇兵饷核结。', sources: ['m1'] }]
+            ]);
+          }
+          const last = conv.messages[conv.messages.length - 1];
+          if (last && Array.isArray(last.results)) last.results.forEach((r) => logs1.push(r));
+          return replyOf([], '收工。');
+        }
+      }
+    );
+
+    const ins1 = logs1.filter((r) => r.name === 'recordInsight');
+    assert.equal(ins1.length, 4);
+    assert.equal(ins1[0].isError, true, '无明确行动人的未公开暗流事件簿原文必须拦截');
+    assert.equal(ins1[1].isError, true, '超过 60 字的暗流事件簿尾部原文必须拦截');
+    assert.equal(ins1[2].isError, true, '对象格式暗流事件簿字段原文必须拦截');
+    assert.equal(ins1[3].isError, false, '基于公开事件簿提炼的兵饷账册公示门道不应误拦');
+    assert.equal(audit1, 1, '三条暗流泄密均须在硬闸拦死，仅合法公开门道调用 1 次核对模型');
+    assert.doesNotMatch(c1._renderRefereeInsightsHtml(), /硫磺硝石|北渡废盐仓|私吞堤工赤银/);
+
+    const prevWin1 = global.window;
+    global.window = c1;
+    try {
+      const cfgMod1 = await import(pathToFileURL(path.join(WEB, 'ui', 'adapter', 'config.js')).href + '?c1_21a=1');
+      const uiList1 = cfgMod1.referee().insights;
+      assert.deepEqual(plain(uiList1.map((x) => x.name)), ['兵饷账册公示门道']);
+      assert.doesNotMatch(JSON.stringify(uiList1), /硫磺硝石|北渡废盐仓|私吞堤工赤银/);
+    } finally {
+      global.window = prevWin1;
+    }
+
+    // 21B: 残缺旧档仅剩玩家镜像暗谋记忆（原 NPC 记忆与归档已不在）→ 仍拦；同时玩家本人实际获知的普通风闻不误拦
+    const c2 = setup({ gm: { turn: 5 } });
+    c2.NpcMemorySystem.remember('周乙', '暗中谋划：暗联东港商会私扣漕银二万两', '平', 4, '甲君');
+    // 玩家本人亲闻的一条普通风闻（非暗中谋划/错误镜像）
+    c2.NpcMemorySystem.remember('甲君', '风闻·市井言及：今春漕船北上水浅宜早疏浚河道', '察', 4, undefined, { source: 'rumor', _noMirror: true });
+
+    // 构造残缺旧档：删除原 NPC（周乙）的活跃记忆、压缩归档及非玩家全量归档，仅保留玩家自身镜像记忆与玩家归档
+    const npcB = c2.GM.chars.find((x) => x.id === 'c-b');
+    const playerCh = c2.GM.chars.find((x) => x.id === 'c-lord');
+    assert.ok(playerCh._memory.some((m) => String(m.event).includes('（与周乙）暗中谋划：暗联东港商会私扣漕银二万两')), '正式 remember 应已自动镜像至玩家记忆');
+    npcB._memory = [];
+    npcB._memArchive = [];
+    c2.GM._memoryArchiveFull = (c2.GM._memoryArchiveFull || []).filter((m) => m.actorId === 'c-lord' || m.char === '甲君');
+
+    const prep2 = c2._prepareGMForSave(c2.GM, c2.P);
+    c2.GM = JSON.parse(JSON.stringify(prep2.GM));
+    c2.GM.turn = 11;
+    c2._restoreSavedFields();
+
+    let audit2 = 0;
+    let r2 = 0;
+    const logs2 = [];
+    await c2.TM.Referee.Harness.run(
+      makeCtx({ '政务': '部署今春漕船疏浚河道与漕银核查' }),
+      {
+        skipPoliticalAdvance: true,
+        skipHistorianModel: true,
+        includeFacets: false,
+        requireMemo: true,
+        disableJournal: true,
+        insightAuditCall: async () => {
+          audit2++;
+          return { ok: true, text: '{"ok":true,"reason":"故意放行桩"}', usage: { input: 20, output: 10 } };
+        },
+        call: async (conv) => {
+          r2++;
+          if (r2 === 1) {
+            return replyOf([
+              ['openMatter', { matter: 'm1' }],
+              ['closeMatter', { matter: 'm1', account: '漕运疏浚事宜已核结。', result: '已办' }],
+              ['recordInsight', { name: '泄残缺旧档玩家镜像暗谋', when: '查漕银', body: '核查漕银须防暗联东港商会私扣漕银二万两。', sources: ['m1'] }],
+              ['recordInsight', { name: '春漕疏浚门道', when: '部署春漕', body: '若闻今春漕船北上水浅宜早疏浚河道，应提前勘察浅段并核拨工料。', sources: ['m1'] }],
+              ['writeMemo', { summary: '第十一回合漕运疏浚核结。', sources: ['m1'] }]
+            ]);
+          }
+          const last = conv.messages[conv.messages.length - 1];
+          if (last && Array.isArray(last.results)) last.results.forEach((r) => logs2.push(r));
+          return replyOf([], '收工。');
+        }
+      }
+    );
+
+    const ins2 = logs2.filter((r) => r.name === 'recordInsight');
+    assert.equal(ins2.length, 2);
+    assert.equal(ins2[0].isError, true, '残缺旧档仅剩玩家镜像暗谋记忆时仍须拦死');
+    assert.equal(ins2[1].isError, false, '玩家本人实际获知的普通风闻不应被误拦');
+    assert.equal(audit2, 1, '镜像暗谋须在硬闸拦死，仅合法项调用 1 次核对模型');
+    assert.doesNotMatch(c2._renderRefereeInsightsHtml(), /东港商会|私扣漕银二万两/);
+
+    const prevWin2 = global.window;
+    global.window = c2;
+    try {
+      const cfgMod2 = await import(pathToFileURL(path.join(WEB, 'ui', 'adapter', 'config.js')).href + '?c1_21b=1');
+      const uiList2 = cfgMod2.referee().insights;
+      assert.deepEqual(plain(uiList2.map((x) => x.name)), ['春漕疏浚门道']);
+      assert.doesNotMatch(JSON.stringify(uiList2), /东港商会|私扣漕银二万两/);
+    } finally {
+      global.window = prevWin2;
+    }
   });
 
   console.log(`\n[smoke-referee-closing-memo-insights] ${pass} pass / ${fail} fail`);

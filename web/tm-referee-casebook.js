@@ -828,6 +828,49 @@
   var NON_PUBLIC_EVT_TYPES = {
     '暗事': 1, '暗流': 1, '密谋': 1, '阴谋': 1, '势力·内幕': 1, '风闻': 1, '耳报': 1, '密札': 1
   };
+  var SECRET_EVT_TYPES = {
+    '暗事': 1, '暗流': 1, '密谋': 1, '阴谋': 1, '势力·内幕': 1, '密札': 1, '耳报': 1
+  };
+  var EVT_META_KEYS = {
+    turn: 1, time: 1, type: 1, id: 1, credibility: 1, visibility: 1, ref: 1, source: 1,
+    eventKind: 1, kind: 1, status: 1, hidden: 1, secret: 1, private: 1, exposed: 1,
+    char: 1, name: 1, actor: 1, schemer: 1, subject: 1
+  };
+  var EVT_CONTENT_KEYS = [
+    'text', 'content', 'desc', 'description', 'summary', 'detail',
+    'action', 'move', 'plan', 'reason', 'purpose', 'situation', 'nextMove', 'objective', 'title', 'event'
+  ];
+
+  function extractStructuredTexts(val, out, depth) {
+    out = out || [];
+    depth = depth || 0;
+    if (val == null || depth > 3) return out;
+    if (typeof val === 'string') {
+      var s = str(val);
+      if (s) out.push(s);
+      return out;
+    }
+    if (Array.isArray(val)) {
+      val.forEach(function(item) { extractStructuredTexts(item, out, depth + 1); });
+      return out;
+    }
+    if (typeof val === 'object') {
+      var visited = Object.create(null);
+      EVT_CONTENT_KEYS.forEach(function(k) {
+        if (!Object.prototype.hasOwnProperty.call(val, k)) return;
+        visited[k] = 1;
+        extractStructuredTexts(val[k], out, depth + 1);
+      });
+      Object.keys(val).forEach(function(k) {
+        if (visited[k] || EVT_META_KEYS[k]) return;
+        var v = val[k];
+        if (typeof v === 'string' || (v && typeof v === 'object')) {
+          extractStructuredTexts(v, out, depth + 1);
+        }
+      });
+    }
+    return out;
+  }
 
   function isPublicEvtEntry(e) {
     if (!e || typeof e !== 'object') return false;
@@ -839,16 +882,33 @@
     return true;
   }
 
-  var RESTRICTED_MEM_PREFIX_RE = /^(?:〔(?:铭刻|散忆|早年概略)〕)?(?:（(?:与[^）]+|在场)）)?(?:风闻·|(?:暗中谋划|暗中|密谋|私谋)[：:])/;
+  function isSecretEvtEntry(e) {
+    if (!e || typeof e !== 'object') return false;
+    if (e.hidden || e.secret || e.private || e.visibility === 'hidden') return true;
+    if (e.credibility === 'public') return false;
+    var tp = str(e.type);
+    if (tp && SECRET_EVT_TYPES[tp]) return true;
+    if (e.credibility === 'rumor' && tp === '暗事') return true;
+    return false;
+  }
 
-  function isRestrictedNpcMemory(m) {
+  var COVERT_SCHEME_MEM_RE = /^(?:〔(?:铭刻|散忆|早年概略)〕)?(?:（(?:与[^）]+|在场)）)?(?:暗中谋划|暗中|密谋|私谋)[：:]/;
+  var RUMOR_MEM_RE = /^(?:〔(?:铭刻|散忆|早年概略)〕)?(?:（(?:与[^）]+|在场)）)?风闻·/;
+
+  function isCovertSchemeOrSecretMemory(m) {
     if (!m || typeof m !== 'object') return false;
-    if (m.source === 'rumor') return true;
     if (m.hidden === true || m.secret === true || m.private === true || m.visibility === 'hidden' || m._hiddenMove === true) return true;
     if (m.factStatus === 'secret' || m.type === 'scheme') return true;
     var raw = str(m.event || m.text || m.content);
-    if (RESTRICTED_MEM_PREFIX_RE.test(raw)) return true;
-    return false;
+    return COVERT_SCHEME_MEM_RE.test(raw);
+  }
+
+  function isRestrictedNpcMemory(m) {
+    if (!m || typeof m !== 'object') return false;
+    if (isCovertSchemeOrSecretMemory(m)) return true;
+    if (m.source === 'rumor') return true;
+    var raw = str(m.event || m.text || m.content);
+    return RUMOR_MEM_RE.test(raw);
   }
 
   function stripMemoryWrappers(text) {
@@ -914,23 +974,21 @@
     var evtNormParts = [];
     arr(game && game.evtLog).forEach(function(e) {
       if (!isPublicEvtEntry(e)) return;
-      var txt = str(e.text || e.content || e.desc);
-      if (!txt) return;
-      evtNormParts.push(normalizeLeakText(txt));
-      publicParts.push(txt);
+      extractStructuredTexts(e).forEach(function(txt) {
+        evtNormParts.push(normalizeLeakText(txt));
+        publicParts.push(txt);
+      });
     });
     var normPub = normalizeLeakText(publicParts.join('\n'));
     var normEvtAll = evtNormParts.join('\n');
 
-    // 当前玩家本人已知的非隐藏记忆（排除误镜像来的暗中谋划/暗中行动前缀，仅用于确认玩家亲闻不误拦）
+    // 当前玩家本人已知的非隐藏记忆（仅保留玩家实际获知的普通记忆与普通风闻；排除明确暗中谋划/错误镜像）
     var playerInfo = resolveCurrentPlayerIdentity(game);
     var playerMemNormParts = [];
     if (playerInfo.char) {
       arr(playerInfo.char._memory).concat(arr(playerInfo.char.memories)).forEach(function(pm) {
-        if (!pm || typeof pm !== 'object' || pm.hidden || pm.secret || pm.visibility === 'hidden' || pm._hiddenMove === true) return;
-        var rawPm = str(pm.event || pm.text || pm.content);
-        if (/^(?:（(?:与[^）]+|在场)）)?(?:暗中谋划|暗中|密谋|私谋)[：:]/.test(rawPm)) return;
-        var pt = stripMemoryWrappers(rawPm);
+        if (!pm || typeof pm !== 'object' || isCovertSchemeOrSecretMemory(pm)) return;
+        var pt = stripMemoryWrappers(pm.event || pm.text || pm.content);
         if (pt) playerMemNormParts.push(normalizeLeakText(pt));
       });
     }
@@ -1031,6 +1089,15 @@
       pushText(mt);
     }
 
+    function pushCovertMemoryText(rawText) {
+      var mt = stripMemoryWrappers(rawText);
+      if (!mt) return;
+      var nmt = normalizeLeakText(mt);
+      if (!nmt) return;
+      if (normEvtAll && normEvtAll.indexOf(nmt) >= 0) return;
+      pushText(mt);
+    }
+
     // 1. 当前案单与卷宗（含跨回合混合留案继承下来的 hiddenTitles / hiddenMaterials / secretGuard 与本期留案内部缘由）
     items.forEach(function(it) {
       if (!it) return;
@@ -1116,23 +1183,38 @@
       });
     }
 
-    // 5. 世界现存暗事风闻、真实 NPC 记忆存储（ch._memory / ch._memArchive / ch._scars / GM._memoryArchiveFull）、暗流、阴谋、秘密奏议与隐藏长期事务
+    // 5. 世界现存暗事风闻、未公开事件簿（暗流/密谋/阴谋/势力·内幕等完整原文，含对象格式）、真实记忆存储、暗流、阴谋、秘密奏议与隐藏长期事务
+    arr(game && game.evtLog).forEach(function(e) {
+      if (!isSecretEvtEntry(e)) return;
+      extractStructuredTexts(e).forEach(function(txt) {
+        pushText(txt);
+      });
+    });
     arr(game && game._gossipQueue).forEach(function(g) {
       var gt = str(g && (g.text || g.summary || g.content));
       if (!gt) return;
       pushNpcSecretMemoryText(gt);
     });
-    // 真实 NpcMemorySystem.remember 写入 ch._memory、ch._memArchive、ch._scars（并兼容 ch.memories）
+    // 真实 NpcMemorySystem.remember 写入 ch._memory、ch._memArchive、ch._scars（并兼容 ch.memories）：
+    //   - 非玩家 NPC：风闻与暗中谋划/隐秘记忆全部纳入防泄扫描；
+    //   - 当前玩家角色：玩家实际获知的普通记忆与普通风闻不误拦，但明确的暗中谋划/错误镜像/显式隐秘记忆绝不跳过。
     arr(game && game.chars).forEach(function(ch) {
-      if (!ch || typeof ch !== 'object' || isCurrentPlayerChar(ch, playerInfo)) return;
+      if (!ch || typeof ch !== 'object') return;
+      var isPlayer = isCurrentPlayerChar(ch, playerInfo);
       arr(ch._memory).concat(arr(ch.memories)).forEach(function(m) {
-        if (!isRestrictedNpcMemory(m)) return;
-        pushNpcSecretMemoryText(m.event || m.text || m.content);
+        if (!m || typeof m !== 'object') return;
+        if (isCovertSchemeOrSecretMemory(m)) {
+          pushCovertMemoryText(m.event || m.text || m.content);
+        } else if (!isPlayer && isRestrictedNpcMemory(m)) {
+          pushNpcSecretMemoryText(m.event || m.text || m.content);
+        }
       });
       arr(ch._scars).forEach(function(sc) {
         if (!sc || typeof sc !== 'object') return;
         var ev = str(sc.event || sc.text);
-        if (sc.source === 'rumor' || sc.hidden || sc.secret || sc._hiddenMove === true || /^(?:风闻·|(?:暗中谋划|暗中|密谋|私谋)[：:])/.test(ev)) {
+        if (isCovertSchemeOrSecretMemory(sc)) {
+          pushCovertMemoryText(ev);
+        } else if (!isPlayer && (sc.source === 'rumor' || RUMOR_MEM_RE.test(ev))) {
           pushNpcSecretMemoryText(ev);
         }
       });
@@ -1140,30 +1222,44 @@
         if (!ar || typeof ar !== 'object') return;
         var sum = str(ar.summary);
         if (!sum) return;
-        if (ar.hidden || ar.secret || ar.source === 'rumor') {
+        if (ar.hidden || ar.secret || ar.private) {
+          pushCovertMemoryText(sum);
+          return;
+        }
+        if (!isPlayer && ar.source === 'rumor') {
           pushNpcSecretMemoryText(sum);
           return;
         }
-        var secretMemRe = /(?:风闻·[^：:]*[：:]|(?:暗中谋划|暗中|密谋|私谋)[：:])([^；。、｜\n(\[（]+)/g;
-        var rm;
-        while ((rm = secretMemRe.exec(sum)) !== null) {
-          if (rm[1]) pushNpcSecretMemoryText(rm[1]);
+        var covertRe = /(?:（(?:与[^）]+|在场)）)?(?:暗中谋划|暗中|密谋|私谋)[：:]([^；。、｜\n(\[（]+)/g;
+        var cm;
+        while ((cm = covertRe.exec(sum)) !== null) {
+          if (cm[1]) pushCovertMemoryText(cm[1]);
+        }
+        if (!isPlayer) {
+          var rumorRe = /风闻·[^：:]*[：:]([^；。、｜\n(\[（]+)/g;
+          var rm;
+          while ((rm = rumorRe.exec(sum)) !== null) {
+            if (rm[1]) pushNpcSecretMemoryText(rm[1]);
+          }
         }
       });
     });
-    // 全量无损个人记忆归档（GM._memoryArchiveFull，经 SaveManager 跨回合持久，即使原角色压缩或亡故仍可核查）
+    // 全量无损个人记忆归档（GM._memoryArchiveFull，经 SaveManager 跨回合持久，即使原角色压缩、亡故或仅剩玩家镜像归档仍可核查）
     arr(game && game._memoryArchiveFull).forEach(function(m) {
-      if (!isRestrictedNpcMemory(m)) return;
-      if (isCurrentPlayerArchiveEntry(m, playerInfo)) return;
-      pushNpcSecretMemoryText(m.event || m.text || m.content);
+      if (!m || typeof m !== 'object') return;
+      if (isCovertSchemeOrSecretMemory(m)) {
+        pushCovertMemoryText(m.event || m.text || m.content);
+      } else if (!isCurrentPlayerArchiveEntry(m, playerInfo) && isRestrictedNpcMemory(m)) {
+        pushNpcSecretMemoryText(m.event || m.text || m.content);
+      }
     });
     arr(game && game._hiddenMoves).slice(-40).forEach(function(hm) {
-      pushText(typeof hm === 'string' ? hm : (hm && hm.text));
+      extractStructuredTexts(hm).forEach(function(txt) { pushText(txt); });
     });
     // 旧推演 sc15 真实暗流缓冲（GM._recentHiddenMoves = { turn, moves: [{ actor, text }] }）
     if (game && game._recentHiddenMoves && Array.isArray(game._recentHiddenMoves.moves)) {
       game._recentHiddenMoves.moves.forEach(function(hm) {
-        pushText(typeof hm === 'string' ? hm : (hm && hm.text));
+        extractStructuredTexts(hm).forEach(function(txt) { pushText(txt); });
       });
     }
     // 旧推演真实阴谋账：GM.activeSchemes（sc15/sc15n/yuqian/tinyi/agent）、GM._feudalSchemes、GM._activePlots、GM._pendingNpcConspiracies，及兼容 schemes/_schemes

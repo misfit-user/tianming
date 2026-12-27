@@ -428,6 +428,21 @@
         var gap = Referee.Intake.gap(raw);
         if (gap && gap.receipt === rid) extra.gap = gap;
       }
+      // 仅允许内置控制工具附带紧凑平面重放元数据（供日志续办核对稳定目标版本，不依赖回执文本正则解析）
+      if (rec.ok && spec.effect === 'control' && raw.replayMeta && typeof raw.replayMeta === 'object' && !Array.isArray(raw.replayMeta)) {
+        var cleanMeta = Object.create(null);
+        var mKeys = Object.keys(raw.replayMeta).slice(0, 16);
+        var mCount = 0;
+        for (var mk = 0; mk < mKeys.length; mk++) {
+          var keyName = str(mKeys[mk]);
+          var val = raw.replayMeta[mKeys[mk]];
+          if (!keyName || keyName === '__proto__' || keyName === 'constructor' || keyName === 'prototype') continue;
+          if (typeof val === 'string') { cleanMeta[keyName] = val.slice(0, 200); mCount++; }
+          else if (typeof val === 'number' && isFinite(val)) { cleanMeta[keyName] = val; mCount++; }
+          else if (typeof val === 'boolean') { cleanMeta[keyName] = val; mCount++; }
+        }
+        if (mCount > 0) extra.replayMeta = cleanMeta;
+      }
       return { result: keepReceipt(rec, call, receiptText(rec, raw, tag), extra), wrote: write && rec.ok && rec.changed };
     }
 
@@ -683,6 +698,7 @@
     function slim(r) {
       var row = { id: r.id, tool: r.tool, ok: r.ok, changed: r.changed, attempted: r.attempted, paused: !!r.paused, content: r.content };
       if (r.gap) row.gap = copy(r.gap);
+      if (r.replayMeta) row.replayMeta = copy(r.replayMeta);
       return row;
     }
     function subsReplaying() {

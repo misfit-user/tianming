@@ -130,17 +130,45 @@
     return str(text).replace(/[【】\[\]「」『』《》()（）:：,，。.;；!！?？\s]/g, '');
   }
 
+  function fnv1a32(text, seed) {
+    var h = (seed >>> 0) || 0x811c9dc5;
+    var s = String(text || '');
+    for (var i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 0x01000193);
+    }
+    return (h >>> 0).toString(16).padStart(8, '0');
+  }
+
+  function hashLeakToken(normText) {
+    var s = String(normText || '');
+    return fnv1a32(s, 0x811c9dc5) + fnv1a32('\x1f' + s + '\x1e' + s.length, 0x9e3779b1);
+  }
+
   function insightVersionOf(rec) {
     if (!rec || typeof rec !== 'object') return '';
-    return JSON.stringify([
+    var rev = Number(rec._rev) || 0;
+    var payload = JSON.stringify([
       str(rec.id),
       str(rec.name),
       str(rec.when),
       str(rec.body),
       arr(rec.sources).map(str),
       Number(rec.updatedTurn) || 0,
-      Number(rec._rev) || 0
+      rev
     ]);
+    return 'v1:' + rev + ':' + hashLeakToken(payload);
+  }
+
+  function splitCheckFragments(text) {
+    var cleaned = str(text);
+    if (!cleaned) return [];
+    var out = [cleaned];
+    cleaned.split(/[：:，,。.;；!！?？\n\r（）()【】\[\]「」『』]/).forEach(function(part) {
+      var p = str(part);
+      if (p.length >= 4) out.push(p);
+    });
+    return out;
   }
 
   function checkInsightHardRules(input, leakCtx) {
@@ -161,6 +189,9 @@
     if (HARD_GATE_BYPASS_RE.test(combined)) {
       return { ok: false, reason: '心得仅作经验参考，不可要求绕过先看后写、结案核、禁区、可见性或问天指令等硬规矩' };
     }
+    if (leakCtx && leakCtx.hasIncompleteHiddenGuard === true) {
+      return { ok: false, reason: '当前存在隐源防泄索引不完备的大规模混合留案，为防泄密暂停提炼公开心得' };
+    }
     var normCombined = normalizeLeakNeedle(combined);
     var secretPhrases = arr(leakCtx && leakCtx.secretPhrases);
     if (secretPhrases.length) {
@@ -176,12 +207,34 @@
       }
     }
     var shingleMap = leakCtx && leakCtx.secretShingleMap;
+    var shingleHashMap = leakCtx && leakCtx.secretShingleHashMap;
+    var titleHashMap = leakCtx && leakCtx.secretTitleHashMap;
+    var phraseHashMap = leakCtx && leakCtx.secretPhraseHashMap;
     var shingleLen = Number(leakCtx && leakCtx.secretShingleLen) || 8;
-    if (shingleMap && typeof shingleMap === 'object' && normCombined.length >= shingleLen) {
+
+    if ((titleHashMap && typeof titleHashMap === 'object') || (phraseHashMap && typeof phraseHashMap === 'object')) {
+      var candFrags = splitCheckFragments(name).concat(splitCheckFragments(when), splitCheckFragments(body));
+      for (var fi = 0; fi < candFrags.length; fi++) {
+        var nf = normalizeLeakNeedle(candFrags[fi]);
+        if (nf.length < 4) continue;
+        var fh = hashLeakToken(nf);
+        if (titleHashMap && Object.prototype.hasOwnProperty.call(titleHashMap, fh)) {
+          return { ok: false, reason: '心得疑似夹带跨期隐源标题，请只提炼通用裁决门道（不含具体暗案标题或限知实情）' };
+        }
+        if (nf.length >= 5 && phraseHashMap && Object.prototype.hasOwnProperty.call(phraseHashMap, fh)) {
+          return { ok: false, reason: '心得疑似夹带跨期隐源实情，请只提炼通用裁决门道（不含具体暗案或限知实情）' };
+        }
+      }
+    }
+
+    if (normCombined.length >= shingleLen && ((shingleMap && typeof shingleMap === 'object') || (shingleHashMap && typeof shingleHashMap === 'object'))) {
       for (var si = 0; si <= normCombined.length - shingleLen; si++) {
         var sub = normCombined.slice(si, si + shingleLen);
-        if (Object.prototype.hasOwnProperty.call(shingleMap, sub)) {
+        if (shingleMap && Object.prototype.hasOwnProperty.call(shingleMap, sub)) {
           return { ok: false, reason: '心得疑似节录暗事或限知实情片段，请只提炼通用裁决门道（不含具体暗案、隐排期、私密记量说明或密闻正文）' };
+        }
+        if (shingleHashMap && Object.prototype.hasOwnProperty.call(shingleHashMap, hashLeakToken(sub))) {
+          return { ok: false, reason: '心得疑似节录跨期暗事或限知实情片段，请只提炼通用裁决门道（不含具体暗案、隐排期、私密记量说明或密闻正文）' };
         }
       }
     }
@@ -359,10 +412,25 @@
       }
 
       var resolvedReplaceId = '';
+      var replaceVersionConflict = false;
+      var livePre = Array.isArray(game._refereeInsights) ? game._refereeInsights : [];
       if (str(op.replaceStagedKey) && createdByStage[str(op.replaceStagedKey)]) {
         resolvedReplaceId = createdByStage[str(op.replaceStagedKey)];
       } else if (str(op.replaceId)) {
-        resolvedReplaceId = str(op.replaceId);
+        var repId = str(op.replaceId);
+        var repIdx = findInsightIndexById(livePre, repId);
+        if (repIdx >= 0) {
+          if (str(op.replaceTargetVersion) && !updatedInBatch[repId] && insightVersionOf(livePre[repIdx]) !== str(op.replaceTargetVersion)) {
+            replaceVersionConflict = true;
+          } else {
+            resolvedReplaceId = repId;
+          }
+        }
+      }
+
+      if (replaceVersionConflict) {
+        skipped.push({ name: str(payload.name), replaceId: str(op.replaceId), reason: '被替换的原心得版本已变更，跳过冲突合并替换' });
+        return;
       }
 
       if (mode === 'update') {
@@ -464,11 +532,15 @@
     return clone(m);
   }
 
+  var STATE_BOARD_PROMISE_CAP = 8;
+  var STATE_BOARD_LOOP_CAP = 12;
+
   function saveMemo(game, input) {
     if (!game || typeof game !== 'object') return { ok: false, reason: '当前世界未就绪' };
     input = input || {};
     var cleanList = function(xs, maxItems, maxChars) {
-      return arr(xs).map(str).filter(Boolean).slice(0, maxItems).map(function(s) { return s.slice(0, maxChars); });
+      var mapped = arr(xs).map(str).filter(Boolean).map(function(s) { return s.slice(0, maxChars); });
+      return maxItems > 0 ? mapped.slice(0, maxItems) : mapped;
     };
     var memo = {
       turn: Number(game.turn) || 0,
@@ -477,10 +549,10 @@
       mood: str(input.mood).slice(0, 60),
       foreshadowing: cleanList(input.foreshadowing, 12, 160),
       trends: cleanList(input.trends, 10, 160),
-      openThreads: cleanList(input.openThreads, 12, 160),
-      unfulfilledPromises: cleanList(input.unfulfilledPromises, 8, 80),
-      resolvedPromises: cleanList(input.resolvedPromises, 12, 80),
-      resolvedThreads: cleanList(input.resolvedThreads, 12, 80),
+      openThreads: cleanList(input.openThreads, 0, 160),
+      unfulfilledPromises: cleanList(input.unfulfilledPromises, 0, 80),
+      resolvedPromises: cleanList(input.resolvedPromises, 0, 80),
+      resolvedThreads: cleanList(input.resolvedThreads, 0, 80),
       openThreadsSpecified: input.openThreadsSpecified === true,
       sources: cleanList(input.sources, 24, 48),
       author: input.author === 'model' ? 'model' : 'fallback'
@@ -492,50 +564,292 @@
     return { ok: true, memo: clone(memo) };
   }
 
-  function isResolvedByList(itemText, resolvedList) {
-    var ni = normalizeLeakNeedle(itemText);
-    if (!ni || !Array.isArray(resolvedList) || !resolvedList.length) return false;
-    for (var i = 0; i < resolvedList.length; i++) {
-      var nr = normalizeLeakNeedle(resolvedList[i]);
-      if (nr.length >= 2 && (ni.indexOf(nr) >= 0 || nr.indexOf(ni) >= 0)) return true;
-    }
-    return false;
+  function extractSeqFromBoardId(id, prefix) {
+    var re = new RegExp('^' + prefix + '_(?:t?\\d+_)?(\\d+)$');
+    var m = re.exec(str(id));
+    return m ? (Number(m[1]) || 0) : 0;
   }
 
-  function collectAliveStateBoardItems(rawList, expMap, defaultExp, turn) {
+  function collectAliveBoardRecords(sb, listKey, recKey, expKey, prefix, turn) {
+    if (!sb || typeof sb !== 'object') return { records: [], maxSeq: 0 };
+    var sbTurn = Number(sb.turn) || 0;
+    var defaultExp = sb.expiresAt != null ? Number(sb.expiresAt) : (sb.turn != null ? sbTurn + 5 : turn + 5);
+    var expMap = sb[expKey] && typeof sb[expKey] === 'object' ? sb[expKey] : null;
+    var rawRecs = Array.isArray(sb[recKey]) ? sb[recKey] : [];
+    var rawList = arr(sb[listKey]);
+    var usedIds = Object.create(null);
+    var usedRecIdx = Object.create(null);
+    var maxSeq = Number(sb[prefix === 'pr' ? '_promiseSeq' : '_loopSeq']) || 0;
+
+    rawRecs.forEach(function(r) {
+      if (!r || !str(r.id)) return;
+      maxSeq = Math.max(maxSeq, extractSeqFromBoardId(r.id, prefix));
+    });
+
+    function allocDeterministicId(idx) {
+      var cand = prefix + '_t' + Math.max(0, sbTurn) + '_' + (idx + 1);
+      var bump = idx + 1;
+      while (usedIds[cand]) {
+        bump++;
+        cand = prefix + '_t' + Math.max(0, sbTurn) + '_' + bump;
+      }
+      maxSeq = Math.max(maxSeq, bump);
+      return cand;
+    }
+
     var out = [];
-    arr(rawList).forEach(function(item) {
+    rawList.forEach(function(item, idx) {
       var text = str(item);
       if (!text) return;
-      var exp = (expMap && expMap[text] != null) ? Number(expMap[text]) : defaultExp;
+      var matchedRec = null;
+      if (rawRecs[idx] && str(rawRecs[idx].text) === text && !usedRecIdx[idx]) {
+        matchedRec = rawRecs[idx];
+        usedRecIdx[idx] = true;
+      } else {
+        for (var ri = 0; ri < rawRecs.length; ri++) {
+          if (usedRecIdx[ri] || !rawRecs[ri]) continue;
+          if (str(rawRecs[ri].text) === text) {
+            matchedRec = rawRecs[ri];
+            usedRecIdx[ri] = true;
+            break;
+          }
+        }
+      }
+      var exp = matchedRec && matchedRec.expiresAt != null
+        ? Number(matchedRec.expiresAt)
+        : ((expMap && expMap[text] != null) ? Number(expMap[text]) : defaultExp);
       if (exp != null && isFinite(exp) && exp < turn) return;
-      out.push({ text: text, expiresAt: (exp != null && isFinite(exp)) ? exp : (turn + 5) });
+
+      var rid = matchedRec && str(matchedRec.id) && !usedIds[str(matchedRec.id)]
+        ? str(matchedRec.id)
+        : allocDeterministicId(idx);
+      usedIds[rid] = true;
+      maxSeq = Math.max(maxSeq, extractSeqFromBoardId(rid, prefix));
+      out.push({
+        id: rid,
+        text: text,
+        createdTurn: matchedRec && matchedRec.createdTurn != null ? Number(matchedRec.createdTurn) : sbTurn,
+        expiresAt: (exp != null && isFinite(exp)) ? exp : (turn + 5)
+      });
     });
-    return out;
+    return { records: out, maxSeq: maxSeq };
   }
 
-  function mergeUniqueStateBoardItems(primaryList, carryList, cap, defaultExp) {
-    var out = [];
-    var expMap = Object.create(null);
-    var seen = Object.create(null);
-    function pushItem(text, exp) {
-      text = str(text);
-      if (!text || out.length >= cap) return;
-      var k = normalizeLeakNeedle(text) || text;
-      if (seen[k]) return;
-      seen[k] = true;
-      out.push(text);
-      expMap[text] = (exp != null && isFinite(exp)) ? exp : defaultExp;
+  function formatBoardRecordRef(rec) {
+    return '[' + rec.id + '] ' + rec.text;
+  }
+
+  /**
+   * 严格核销匹配：仅接受稳定编号（精确匹配 ID，兼容 [id] 写法）或完整原文精确匹配；
+   * 模糊/部分词若命中多项或仅部分命中，一律拒绝并列出候选稳定编号与完整原文，绝不静默删多项。
+   */
+  function matchResolvedBoardTargets(aliveRecords, rawTargets, paramName, itemLabel) {
+    var matchedIds = Object.create(null);
+    var unmatched = [];
+    var targets = arr(rawTargets).map(str).filter(Boolean);
+    for (var i = 0; i < targets.length; i++) {
+      var raw = targets[i];
+      var bareId = raw.replace(/^\[([^\]]+)\]$/, '$1').trim();
+
+      var byId = aliveRecords.filter(function(r) { return r.id === raw || r.id === bareId; });
+      if (byId.length === 1) {
+        matchedIds[byId[0].id] = true;
+        continue;
+      }
+
+      var nr = normalizeLeakNeedle(raw);
+      var byExact = nr
+        ? aliveRecords.filter(function(r) { return normalizeLeakNeedle(r.text) === nr; })
+        : aliveRecords.filter(function(r) { return r.text === raw; });
+      if (byExact.length === 1) {
+        matchedIds[byExact[0].id] = true;
+        continue;
+      }
+      if (byExact.length > 1) {
+        return {
+          ok: false,
+          code: 'ambiguous-match',
+          reason: paramName + ' 中的「' + raw + '」命中多条同名' + itemLabel + '（' +
+            byExact.map(formatBoardRecordRef).join('、') + '），请改传稳定编号明确指定。'
+        };
+      }
+
+      var partial = nr.length >= 2
+        ? aliveRecords.filter(function(r) {
+          var nt = normalizeLeakNeedle(r.text);
+          return nt && (nt.indexOf(nr) >= 0 || nr.indexOf(nt) >= 0);
+        })
+        : [];
+      if (partial.length > 1) {
+        return {
+          ok: false,
+          code: 'ambiguous-match',
+          reason: paramName + ' 中的「' + raw + '」同时匹配 ' + partial.length + ' 条' + itemLabel + '（' +
+            partial.map(formatBoardRecordRef).join('、') + '），请改传稳定编号或完整原文明确指定，不可模糊核销。'
+        };
+      }
+      if (partial.length === 1) {
+        return {
+          ok: false,
+          code: 'imprecise-match',
+          reason: paramName + ' 中的「' + raw + '」仅部分匹配' + itemLabel + ' ' + formatBoardRecordRef(partial[0]) +
+            '（非稳定编号亦非完整原文），请改传稳定编号 [' + partial[0].id + '] 或完整原文确认核销。'
+        };
+      }
+      unmatched.push(raw);
     }
-    arr(primaryList).forEach(function(x) {
-      if (typeof x === 'string') pushItem(x, defaultExp);
-      else if (x && x.text) pushItem(x.text, x.expiresAt);
+    return { ok: true, matchedIds: matchedIds, unmatched: unmatched };
+  }
+
+  /**
+   * 统一规划与校验 _stateBoard 收工承接（由 writeMemo 与 commitMemoToLegacyLedgers 共用，单一真相来源）：
+   *   - 淘汰已到期项；
+   *   - 对模型显式 resolvedPromises / resolvedThreads 执行严格唯一匹配，歧义/过宽即拒；
+   *   - 对未到期保留项 + 本期新增去重项做容量硬核验，超额绝不静默丢账。
+   */
+  function planStateBoardCloseout(game, input) {
+    input = input || {};
+    var turn = Number(input.turn != null ? input.turn : (game && game.turn)) || 0;
+    var isFallback = input.author !== 'model';
+    var prevSb = game && game._stateBoard && typeof game._stateBoard === 'object' ? game._stateBoard : null;
+    var prevDefaultExp = prevSb
+      ? (prevSb.expiresAt != null ? Number(prevSb.expiresAt) : (prevSb.turn != null ? Number(prevSb.turn) + 5 : turn + 5))
+      : (turn + 5);
+    var prevSbAlive = !!(prevSb && (!isFinite(prevDefaultExp) || prevDefaultExp >= turn));
+
+    var pInfo = collectAliveBoardRecords(prevSb, 'unfulfilled_promises', '_promiseRecords', '_promiseExpires', 'pr', turn);
+    var lInfo = collectAliveBoardRecords(prevSb, 'open_loops', '_loopRecords', '_loopExpires', 'lp', turn);
+    var alivePromises = pInfo.records;
+    var aliveLoops = lInfo.records;
+
+    var resolvedPromises = arr(input.resolvedPromises).map(str).filter(Boolean);
+    var resolvedThreads = arr(input.resolvedThreads).map(str).filter(Boolean);
+    var newPromisesRaw = arr(input.unfulfilledPromises).map(str).filter(Boolean).map(function(s) { return s.slice(0, 80); });
+    var newThreadsRaw = arr(input.openThreads).map(str).filter(Boolean).map(function(s) { return s.slice(0, 160); });
+
+    var pMatch = { ok: true, matchedIds: Object.create(null), unmatched: [] };
+    var lMatch = { ok: true, matchedIds: Object.create(null), unmatched: [] };
+    if (!isFallback) {
+      pMatch = matchResolvedBoardTargets(alivePromises, resolvedPromises, 'resolvedPromises', '待兑现承诺');
+      if (!pMatch.ok) return pMatch;
+      lMatch = matchResolvedBoardTargets(aliveLoops, resolvedThreads, 'resolvedThreads', '未了之线');
+      if (!lMatch.ok) return lMatch;
+    }
+
+    var keptPromises = alivePromises.filter(function(p) { return !pMatch.matchedIds[p.id]; });
+    var resolvedPromiseCount = alivePromises.length - keptPromises.length;
+
+    // 合并待兑现承诺：同文续期不重复占位，全新项单调分配稳定 ID；绝不静默丢弃超额新项
+    var nextPSeq = pInfo.maxSeq;
+    var mergedPromises = keptPromises.map(function(p) { return Object.assign({}, p); });
+    var pSeen = Object.create(null);
+    mergedPromises.forEach(function(p) {
+      var k = normalizeLeakNeedle(p.text) || p.text;
+      pSeen[k] = p;
     });
-    arr(carryList).forEach(function(x) {
-      if (typeof x === 'string') pushItem(x, defaultExp);
-      else if (x && x.text) pushItem(x.text, x.expiresAt);
+    var addedPromises = [];
+    newPromisesRaw.forEach(function(text) {
+      var k = normalizeLeakNeedle(text) || text;
+      if (pSeen[k]) {
+        pSeen[k].expiresAt = turn + 5;
+        return;
+      }
+      var rec = { id: 'pr_' + turn + '_' + (++nextPSeq), text: text, createdTurn: turn, expiresAt: turn + 5 };
+      pSeen[k] = rec;
+      mergedPromises.push(rec);
+      addedPromises.push(rec);
     });
-    return { list: out, expires: expMap };
+
+    if (!isFallback && addedPromises.length > 0 && mergedPromises.length > STATE_BOARD_PROMISE_CAP) {
+      var overP = mergedPromises.length - STATE_BOARD_PROMISE_CAP;
+      return {
+        ok: false,
+        code: 'promise-capacity-exceeded',
+        reason: '待兑现承诺合并后共 ' + mergedPromises.length + ' 条（留存未到期旧承诺 ' + keptPromises.length + ' 条 + 本期新增 ' + addedPromises.length +
+          ' 条），超出容量上限 ' + STATE_BOARD_PROMISE_CAP + ' 条（多出 ' + overP + ' 条），未写入以免丢账。' +
+          (keptPromises.length ? '当前留存旧承诺：' + keptPromises.map(formatBoardRecordRef).join('；') + '。' : '') +
+          '请先经 resolvedPromises 按编号或完整原文结清已兑现项，或精简本次 unfulfilledPromises 后重试。'
+      };
+    }
+
+    // 合并未了之线：兜底承接全部旧线；显式 resolvedThreads 淘汰指定旧线并合并新线；未传 openThreads 时保留旧线；显式传 openThreads 且未传 resolvedThreads 时以新线替换
+    var nextLSeq = lInfo.maxSeq;
+    var baseLoops;
+    var extraLoops;
+    if (isFallback) {
+      baseLoops = [];
+      extraLoops = newThreadsRaw.concat(aliveLoops);
+    } else if (resolvedThreads.length > 0) {
+      var keptLoops = aliveLoops.filter(function(l) { return !lMatch.matchedIds[l.id]; });
+      baseLoops = keptLoops;
+      extraLoops = newThreadsRaw;
+    } else if (!input.openThreadsSpecified && newThreadsRaw.length === 0) {
+      baseLoops = aliveLoops;
+      extraLoops = [];
+    } else {
+      baseLoops = [];
+      extraLoops = newThreadsRaw;
+    }
+
+    var mergedLoops = [];
+    var lSeen = Object.create(null);
+    var addedLoopCount = 0;
+    baseLoops.forEach(function(l) {
+      var k = normalizeLeakNeedle(l.text) || l.text;
+      if (lSeen[k]) return;
+      var rec = Object.assign({}, l);
+      lSeen[k] = rec;
+      mergedLoops.push(rec);
+    });
+    extraLoops.forEach(function(item) {
+      var isObj = item && typeof item === 'object';
+      var text = str(isObj ? item.text : item);
+      if (!text) return;
+      var k = normalizeLeakNeedle(text) || text;
+      if (lSeen[k]) {
+        if (!isObj) lSeen[k].expiresAt = turn + 5;
+        return;
+      }
+      var rec = isObj
+        ? Object.assign({}, item)
+        : { id: 'lp_' + turn + '_' + (++nextLSeq), text: text, createdTurn: turn, expiresAt: turn + 5 };
+      lSeen[k] = rec;
+      mergedLoops.push(rec);
+      if (!isObj) addedLoopCount++;
+    });
+
+    if (!isFallback && addedLoopCount > 0 && mergedLoops.length > STATE_BOARD_LOOP_CAP) {
+      var overL = mergedLoops.length - STATE_BOARD_LOOP_CAP;
+      return {
+        ok: false,
+        code: 'thread-capacity-exceeded',
+        reason: '未了之线合并后共 ' + mergedLoops.length + ' 条，超出容量上限 ' + STATE_BOARD_LOOP_CAP + ' 条（多出 ' + overL +
+          ' 条），未写入以免丢账。请精简 openThreads 或先经 resolvedThreads 核销已结线索后重试。'
+      };
+    }
+
+    var promiseExpires = Object.create(null);
+    mergedPromises.forEach(function(p) { promiseExpires[p.text] = p.expiresAt; });
+    var loopExpires = Object.create(null);
+    mergedLoops.forEach(function(l) { loopExpires[l.text] = l.expiresAt; });
+
+    return {
+      ok: true,
+      prevSbAlive: prevSbAlive,
+      prevSb: prevSb,
+      promises: mergedPromises,
+      loops: mergedLoops,
+      promiseExpires: promiseExpires,
+      loopExpires: loopExpires,
+      nextPromiseSeq: nextPSeq,
+      nextLoopSeq: nextLSeq,
+      resolvedPromiseCount: resolvedPromiseCount,
+      addedPromiseCount: addedPromises.length,
+      unmatchedPromises: pMatch.unmatched,
+      unmatchedThreads: lMatch.unmatched,
+      promiseCap: STATE_BOARD_PROMISE_CAP,
+      loopCap: STATE_BOARD_LOOP_CAP
+    };
   }
 
   function entryTextOf(entry) {
@@ -636,50 +950,34 @@
     }
 
     // 3. GM._stateBoard（兼容旧式 sc1/sc25c 上回合状态盘读取：GM._stateBoard.turn === GM.turn - 1）
-    //    兜底收工或未显式解决时，严禁把旧未兑现承诺与未了线索清成空数组；旧承诺须经 resolvedPromises 明确解决或自然到期才淘汰。
-    var prevSb = game._stateBoard && typeof game._stateBoard === 'object' ? game._stateBoard : null;
-    var prevDefaultExp = prevSb
-      ? (prevSb.expiresAt != null ? Number(prevSb.expiresAt) : (prevSb.turn != null ? Number(prevSb.turn) + 5 : turn + 5))
-      : (turn + 5);
-    var prevSbAlive = !!(prevSb && (!isFinite(prevDefaultExp) || prevDefaultExp >= turn));
-    var alivePromises = prevSb ? collectAliveStateBoardItems(prevSb.unfulfilled_promises, prevSb._promiseExpires, prevDefaultExp, turn) : [];
-    var aliveLoops = prevSb ? collectAliveStateBoardItems(prevSb.open_loops, prevSb._loopExpires, prevDefaultExp, turn) : [];
+    //    与 writeMemo 共用 planStateBoardCloseout：严格稳定 ID/完整原文核销，严禁模糊多删或超额静默丢账。
     var isFallback = memo.author !== 'model';
-
-    var resolvedPromises = arr(memo.resolvedPromises).map(str).filter(Boolean);
-    var resolvedThreads = arr(memo.resolvedThreads).map(str).filter(Boolean);
-    var newPromises = arr(memo.unfulfilledPromises).map(str).filter(Boolean);
-    var newThreads = arr(memo.openThreads).map(str).filter(Boolean);
-
-    var keptPromises = alivePromises.filter(function(p) { return !isResolvedByList(p.text, resolvedPromises); });
-    var mergedPromises = mergeUniqueStateBoardItems(keptPromises, newPromises, 8, turn + 5);
-
-    var mergedLoops;
-    if (isFallback) {
-      // 兜底收工未获裁判明示结案：新公开留案在前、既有未到期未了线索完整承接
-      mergedLoops = mergeUniqueStateBoardItems(newThreads, aliveLoops, 8, turn + 5);
-    } else if (resolvedThreads.length > 0) {
-      var keptLoops = aliveLoops.filter(function(l) { return !isResolvedByList(l.text, resolvedThreads); });
-      mergedLoops = mergeUniqueStateBoardItems(newThreads, keptLoops, 8, turn + 5);
-    } else if (!memo.openThreadsSpecified && newThreads.length === 0) {
-      mergedLoops = mergeUniqueStateBoardItems(aliveLoops, [], 8, turn + 5);
-    } else {
-      mergedLoops = mergeUniqueStateBoardItems(newThreads, [], 8, turn + 5);
+    var sbPlan = planStateBoardCloseout(game, Object.assign({}, memo, { turn: turn, author: isFallback ? 'fallback' : 'model' }));
+    if (!sbPlan.ok) {
+      return { ok: false, code: sbPlan.code, reason: sbPlan.reason, compacted: compacted };
     }
+    var prevSb = sbPlan.prevSb;
+    var prevSbAlive = sbPlan.prevSbAlive;
+    var promiseTexts = sbPlan.promises.map(function(p) { return p.text; });
+    var loopTexts = sbPlan.loops.map(function(l) { return l.text; });
 
     var nextMood = str(memo.mood) || (prevSbAlive ? str(prevSb.mood) : '');
     var nextSummary = str(memo.summary) || (prevSbAlive ? str(prevSb.recent_summary) : '');
-    if (nextSummary || mergedLoops.list.length || mergedPromises.list.length || nextMood) {
+    if (nextSummary || loopTexts.length || promiseTexts.length || nextMood) {
       game._stateBoard = { // arch-ok TM.Referee.Prompt syncs closing memo to shared _stateBoard for mode switch compatibility
         turn: turn,
         ts: Date.now(),
         expiresAt: turn + 5,
         mood: nextMood.slice(0, 60),
         recent_summary: nextSummary.slice(0, 250),
-        open_loops: mergedLoops.list,
-        unfulfilled_promises: mergedPromises.list,
-        _promiseExpires: mergedPromises.expires,
-        _loopExpires: mergedLoops.expires,
+        open_loops: loopTexts,
+        unfulfilled_promises: promiseTexts,
+        _promiseRecords: clone(sbPlan.promises),
+        _loopRecords: clone(sbPlan.loops),
+        _promiseSeq: sbPlan.nextPromiseSeq,
+        _loopSeq: sbPlan.nextLoopSeq,
+        _promiseExpires: sbPlan.promiseExpires,
+        _loopExpires: sbPlan.loopExpires,
         _referee: true,
         _author: isFallback ? 'fallback' : 'model',
         sources: sources.slice()
@@ -936,9 +1234,12 @@
       ? (sb.expiresAt != null ? Number(sb.expiresAt) : (sb.turn != null ? Number(sb.turn) + 5 : curTurn + 5))
       : -1;
     var sbAlive = !!(sb && (!isFinite(sbDefaultExp) || sbDefaultExp >= curTurn));
-    var sbPromises = sbAlive ? collectAliveStateBoardItems(sb.unfulfilled_promises, sb._promiseExpires, sbDefaultExp, curTurn).map(function(x) { return x.text; }) : [];
-    var sbLoops = sbAlive ? collectAliveStateBoardItems(sb.open_loops, sb._loopExpires, sbDefaultExp, curTurn).map(function(x) { return x.text; }) : [];
-    var sbHasContent = !!(sbAlive && (str(sb.mood) || str(sb.recent_summary) || sbLoops.length || sbPromises.length));
+    var sbPromiseRecs = sbAlive ? collectAliveBoardRecords(sb, 'unfulfilled_promises', '_promiseRecords', '_promiseExpires', 'pr', curTurn).records : [];
+    var sbLoopRecs = sbAlive ? collectAliveBoardRecords(sb, 'open_loops', '_loopRecords', '_loopExpires', 'lp', curTurn).records : [];
+    var sbPromisesFormatted = sbPromiseRecs.map(formatBoardRecordRef);
+    var sbLoopsFormatted = sbLoopRecs.map(formatBoardRecordRef);
+    var sbLoops = sbLoopRecs.map(function(x) { return x.text; });
+    var sbHasContent = !!(sbAlive && (str(sb.mood) || str(sb.recent_summary) || sbLoops.length || sbPromiseRecs.length));
 
     var newerLegacyFore = arr(game._foreshadows).filter(function(f) {
       return f && typeof f === 'object' && f.type !== 'compressed' && !f._refereeMemo && !f._refereeCompact &&
@@ -973,13 +1274,17 @@
         || (newerLegacyMem.length ? entryTextOf(newerLegacyMem[newerLegacyMem.length - 1]).slice(0, 300) : '')
         || (sbHasContent ? str(sb.recent_summary) : '');
       if (sumText) lLines.push('综述：' + sumText);
-      if (sbPromises.length) lLines.push('待兑现承诺（须明确解决后经 writeMemo.resolvedPromises 淘汰）：' + sbPromises.join('；'));
-      var loopItems = sbLoops.slice();
+      if (sbPromisesFormatted.length) lLines.push('待兑现承诺（须按编号或完整原文经 writeMemo.resolvedPromises 淘汰，至多 ' + STATE_BOARD_PROMISE_CAP + ' 条）：' + sbPromisesFormatted.join('；'));
+      var loopItems = sbLoopsFormatted.slice();
+      var loopPlain = sbLoops.slice();
       if (latestConsTurn > memoTurn && Array.isArray(latestCons.key_threads)) {
         latestCons.key_threads.forEach(function(kt) {
           if (!kt || kt._status === 'rejected') return;
           var ktText = str(kt.thread);
-          if (ktText && loopItems.indexOf(ktText) < 0 && loopItems.length < 10) loopItems.push(ktText);
+          if (ktText && loopPlain.indexOf(ktText) < 0 && loopItems.length < STATE_BOARD_LOOP_CAP) {
+            loopPlain.push(ktText);
+            loopItems.push(ktText);
+          }
         });
       }
       if (loopItems.length) lLines.push('未了之线：' + loopItems.join('；'));
@@ -996,16 +1301,18 @@
       if (memo.summary) mLines.push('综述：' + memo.summary);
       if (memo.trends && memo.trends.length) mLines.push('大势：' + memo.trends.join('；'));
       if (memo.foreshadowing && memo.foreshadowing.length) mLines.push('伏笔：' + memo.foreshadowing.join('；'));
-      var carryOpen = arr(memo.openThreads).slice();
+      var carryOpen = (sbHasContent && sbTurn === memoTurn && sbLoopsFormatted.length)
+        ? sbLoopsFormatted.slice()
+        : arr(memo.openThreads).slice();
       if (sbHasContent && sbTurn === memoTurn) {
-        sbLoops.forEach(function(l) {
-          if (carryOpen.indexOf(l) < 0) carryOpen.push(l);
+        arr(memo.openThreads).forEach(function(l) {
+          if (sbLoops.indexOf(l) < 0 && carryOpen.indexOf(l) < 0) carryOpen.push(l);
         });
       }
       if (carryOpen.length) mLines.push('未了之线：' + carryOpen.join('；'));
-      var pendingPromises = sbHasContent ? sbPromises : arr(memo.unfulfilledPromises);
+      var pendingPromises = sbHasContent ? sbPromisesFormatted : arr(memo.unfulfilledPromises);
       if (pendingPromises.length) {
-        mLines.push('待兑现承诺（须明确解决后经 writeMemo.resolvedPromises 淘汰）：' + pendingPromises.join('；'));
+        mLines.push('待兑现承诺（须按编号或完整原文经 writeMemo.resolvedPromises 淘汰，至多 ' + STATE_BOARD_PROMISE_CAP + ' 条）：' + pendingPromises.join('；'));
       }
       return mLines.join('\n');
     }
@@ -1100,18 +1407,22 @@
     RULE_PACKS: RULE_PACKS.map(function(p) { return { name: p.name, label: p.label, when: p.when }; }),
     DEFAULT_INSIGHT_CAP: DEFAULT_INSIGHT_CAP,
     MAX_INSIGHT_CAP: MAX_INSIGHT_CAP,
+    STATE_BOARD_PROMISE_CAP: STATE_BOARD_PROMISE_CAP,
+    STATE_BOARD_LOOP_CAP: STATE_BOARD_LOOP_CAP,
     insightCapOf: insightCapOf,
     insightVersionOf: insightVersionOf,
     listInsights: listInsights,
     checkInsightHardRules: checkInsightHardRules,
     hasCodeLike: hasCodeLike,
     normalizeLeakNeedle: normalizeLeakNeedle,
+    hashLeakToken: hashLeakToken,
     addInsight: addInsight,
     applyInsightOps: applyInsightOps,
     removeInsight: removeInsight,
     clearInsights: clearInsights,
     getMemo: getMemo,
     saveMemo: saveMemo,
+    planStateBoardCloseout: planStateBoardCloseout,
     commitMemoToLegacyLedgers: commitMemoToLegacyLedgers,
     resolveContinuityBlock: resolveContinuityBlock,
     listRulePacks: listRulePacks,

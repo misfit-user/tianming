@@ -1407,6 +1407,14 @@
   //  S2 · agent 工具定义 + 派发 + loop
   // ═══════════════════════════════════════════════════════════════════
 
+  // 一格里文字、数目、成条的、成串的都放得。这样的格子各家各有不收的写法，不合哪一家的规矩，那一家就把整单工具退回来：
+  // 类型写成一串，Gemini 不收，OpenAI 嫌里头的 array 没说装什么；不写类型，Kimi 不收；说明写在 anyOf 旁边，Gemini 又不收。
+  // 逐样分开写、说明跟着头一样走，各家都收
+  function _anyValue(what) {
+    return { anyOf: [{ type: 'string', description: what }, { type: 'number' }, { type: 'boolean' }, { type: 'object' },
+      { type: 'array', items: { anyOf: [{ type: 'string' }, { type: 'number' }, { type: 'object' }] } }] };
+  }
+
   var AGENT_TOOLS = [
     {
       name: 'mapOverview',
@@ -1483,7 +1491,7 @@
       description: '在剧本草稿上按 path 设值。可用搜索返回的完整路径，或以唯一 ID 定位数组实体。支持给已存在的实体新增对象字段；找不到实体或同名歧义会失败，不会自动新增地区。新增实体请用 applyPush。改地区民心/经济应先查 adminHierarchy 中实际字段，不是只改地图显示数据。',
       parameters: { type: 'object', properties: {
         path: { type: 'string', description: '字段路径' },
-        value: { type: ['string', 'number', 'boolean', 'object', 'array', 'null'], description: '要设置的值' },
+        value: _anyValue('要设置的值'),
         reason: { type: 'string', description: '简短理由（可选）' }
       }, required: ['path', 'value'] }
     },
@@ -1664,7 +1672,7 @@
         where: { type: 'object', description: '筛选条件·{字段:值}全等·值可为 {op:">|<|>=|<=|!=|contains", value:...} 比较对象·多键 AND·必填(空对象=全集·慎用)' },
         field: { type: 'string', description: '要改的字段(支持点路径如 attributes.morale)' },
         op: { type: 'string', enum: ['set', 'add', 'mul'] },
-        value: { description: 'set=写入值·add/mul=数值增量/倍率(仅对数值字段生效·非数值项跳过并计数)' },
+        value: _anyValue('set=写入值·add/mul=数值增量/倍率(仅对数值字段生效·非数值项跳过并计数)'),
         limit: { type: 'number', description: '最多改多少条(可先 limit:3 试跑核对)' },
         reason: { type: 'string', description: '为何批改(落历史)' }
       }, required: ['collection', 'where', 'field', 'op'] }
@@ -1688,7 +1696,9 @@
       name: 'multiEdit',
       description: '一次施加多处改动（省往返）。edits[]，每项 {path, value, reason?}。',
       parameters: { type: 'object', properties: {
-        edits: { type: 'array', items: { type: 'object' } }
+        edits: { type: 'array', items: { type: 'object', properties: {
+          path: { type: 'string', description: '字段路径' }, value: _anyValue('要设置的值'), reason: { type: 'string', description: '简短理由（可选）' }
+        }, required: ['path', 'value'] } }
       }, required: ['edits'] }
     },
     {

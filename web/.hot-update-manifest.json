@@ -3006,8 +3006,8 @@
     },
     {
       "path": "editor-authoring-agent.js",
-      "sha256": "9268abf72e9573ebee8a87a5458b33512e7034afdf385109707c8a1071494121",
-      "size": 440091
+      "sha256": "801946e3971553d12e4eb6c7bcdc1abb1359c1d5921121bf644d7e94f9c8a279",
+      "size": 440903
     },
     {
       "path": "editor-core.js",
@@ -6441,7 +6441,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "567e20ff9ccadd318d37704b9b17f768c89193e0973b1182e94cbe884de04614",
+      "sha256": "85ba00bef7f68ff850518f0e13318adc7a3a270f0f8c0269c8d232df818f55eb",
       "size": 183160
     },
     {

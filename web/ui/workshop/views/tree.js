@@ -1,7 +1,7 @@
 // 剧本工坊 · 区划树：每个势力一棵树（divisions 或 children 两路都认），左树右详，中间的版心照树上露着的次序翻。
 // 选中的是路径；增删挪都在原路径上做，写法不互转。
 import { h, replaceChildren as put } from '../../core/dom.js';
-import { adminTrees, bareRoots } from '../model/dialect.js';
+import { adminTrees, bareRoots, treeName } from '../model/dialect.js';
 import { newEntity, chapterById } from '../model/catalog.js';
 import { valueName } from '../model/naming.js';
 import { chapterAsks } from '../model/asks.js';
@@ -112,7 +112,7 @@ export function treeView(ctx) {
       if (!q) rows.push(...freshIn(t.path, doc.get(t.path)).map((s) => freshRow(s, cur, 1)));
     }
     put(count, h('span', '共 ' + cnt(trees.length) + ' 方 · ' + cnt(total) + ' 处'));
-    const paths = rows.map((r) => r.dataset.path), at = paths.indexOf(cur), named = (p) => { const s = freshOf(p), n = s ? s.row.hunk.after : p && doc.get(p); return n ? '「' + (n.factionName && parse(p).length === 2 ? n.factionName : nameOf(n)) + '」' : ''; };
+    const paths = rows.map((r) => r.dataset.path), at = paths.indexOf(cur), named = (p) => { const s = freshOf(p), n = s ? s.row.hunk.after : p && doc.get(p); return n ? '「' + (!s && parse(p).length === 2 ? treeName(doc.scenario, parse(p)[1]) : nameOf(n)) + '」' : ''; };
     near.prev = at > 0 ? paths[at - 1] : '';
     near.next = paths[at + 1] || '';
     spine.paint({ at: at + 1, of: rows.length, prev: near.prev && '上一处' + named(near.prev), next: near.next && '下一处' + named(near.next) });
@@ -170,7 +170,7 @@ export function treeView(ctx) {
     const idx = isRoot ? -1 : segs[segs.length - 1];
     const siblings = parentSegs ? doc.get(parentSegs) || [] : [];
     const raw = ui.raw.has(path);
-    const title = isRoot ? String((node && node.factionName) || segs[1]) : nameOf(node);
+    const title = isRoot ? treeName(doc.scenario, segs[1]) : nameOf(node);
     const shift = (to) => { doc.move(parentSegs, idx, to, '挪区划「' + title + '」'); select(format(parentSegs.concat(to))); };
     const drop = () => {
       doc.remove(segs, '删区划「' + title + '」');
@@ -189,7 +189,7 @@ export function treeView(ctx) {
     for (let n = 4; n < segs.length; n += 2) crumbs.push(nameOf(doc.get(segs.slice(0, n))));
     const kids = ck ? node[ck].length : 0;
     const head = entryHead({ title,
-      facts: [isRoot ? '这一方的疆土' : [String((doc.get(segs.slice(0, 2)) || {}).factionName || segs[1])].concat(crumbs).join(' › '), levelOf(node, segs), kids ? '下辖 ' + cnt(kids) + ' 处' : ''].filter(Boolean),
+      facts: [isRoot ? '这一方的疆土' : [treeName(doc.scenario, segs[1])].concat(crumbs).join(' › '), levelOf(node, segs), kids ? '下辖 ' + cnt(kids) + ' 处' : ''].filter(Boolean),
       sections: plain ? sectionsAt(ctx, segs, 'adminDivision', view) : [], onSection: (id) => follow.go(id),
       acts: [h('button.ws-pb', { type: 'button', title: '在这一处之下添一处', onclick: () => addChild(segs) }, '＋ 添下辖'),
         guoshiMenu(ctx, segs, { label: '行政区划 · ' + title }),

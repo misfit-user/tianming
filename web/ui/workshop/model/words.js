@@ -41,7 +41,7 @@ export const PLACE = Object.freeze({
   ...under(['career'], 'title=经历'), ...under(['familyMembers'], 'title=身份'),
   ...under(['works', 'culturalConfig/presetWorks'], 'title=作品名 quality=品第'), 'culturalWorks/title': '作品名', 'culturalWorks/quality': '品第',
   'characters/treasuryBinding.role': '经手之职', 'privateWealth.commerce': '商业资财', 'assets.area': '面积', 'landHoldings.area': '面积', 'houses.area': '面积',
-  'families/tier': '门第', 'characters/familyStatus.门第': '门第', 'characters/wuchangOverride': '五常',
+  'families/tier': '门第', 'characters/familyStatus.门第': '门第', 'characters/wuchangOverride': '五常', 'wuchangAssessment.key': '人物编号',
   'items/value': '价值', 'relations/from': '何人', 'relations/to': '对何人', 'relations/value': '关系值', 'relations/strength': '关系强度',
   'initialEnYuan/from': '何人', 'initialEnYuan/to': '对何人', 'initialPatronNetwork/value': '庇荫深浅', 'traitDefinitions/priority': '先后次序',
   // 势力
@@ -88,7 +88,7 @@ export const WORDS = Object.freeze(read(`
   // 权威、朝会
   accounting=账式 schema=格式版本 initial=开局值 huangquan=皇权 huangquanSubDims=皇权分项 central=中央 imperial=内廷 provincial=地方 huangwei=皇威 huangweiSubDims=皇威分项 court=朝廷 foreign=外邦
   minxin=民心 minxinByClass=各阶层民心 gongjiang=工匠 nong=农 shang=商 shidafu=士大夫 youmin=游民 powerMinister=权臣 characterId=人物编号 innerCourt=身在内廷 officeIds=所居职位编号 tyrant=暴君化
-  enabled=启用 audienceHall=朝会之所 chaoName=常朝名称 deptOptions=奏事衙门 directSpeakRank=几品以内可径奏 enabledTypes=议题种类 factionMap=各派态度 allyClass=班次 tone=语气 fixedAgenda=例行议程
+  enabled=启用 audienceHall=朝会之所 chaoName=常朝名称 deptOptions=奏事衙门 directSpeakRank=几品可径奏 enabledTypes=议题种类 factionMap=各派态度 allyClass=班次 tone=语气 fixedAgenda=例行议程
   openingRites=开朝仪节 shuoChaoName=朔望朝名称 strictThreshold=肃朝门槛 power=权势
   // 战斗、行军
   fortLevelBonus=各级城防加成 marchConfig=行军 baseSpeeds=行军速度 cavalry=骑兵 infantry=步兵 siege=攻城器械 schemaVersion=格式版本 seasonMod=四季战力系数 supplyConfig=补给 distanceDecay=远程补给递减
@@ -120,23 +120,23 @@ export const WORDS = Object.freeze(read(`
   active=启用
   // 阶层
   craftsman=工匠 debased=贱民 landlord=地主 merchant=商贾 peasant_self=自耕农 peasant_tenant=佃农 scholar=寒门士人 imperial_clan=宗室 gentry_high=世家门阀 privileges=特权 regionalVariants=各地情形
-  distinguishing=与别处不同在哪 satisfaction=满意度 representativeNpcs=代表人物 revoltState=动荡情形 lastTurn=上次变动回合 turns=回合数 supportingParties=所倚党派 unrestLevels=各级动荡的界线 grievance=怨望
+  distinguishing=与别处不同在哪 satisfaction=满意度 representativeNpcs=代表人物 revoltState=动荡情形 lastTurn=上次变动回合 turns=回合数 supportingParties=所倚党派 unrestLevels=动荡分级 grievance=怨望
   petition=陈情 revolt=起事 strike=罢市罢工 unrestThreshold=动荡线
   // 吏治
-  departmentWeights=各处所占分量 fiscal=税司 judicial=司法 displayBasis=所示取哪一套数 countermeasures=防治之举 publicAppeal=许民上告 rotation=轮任 standingSupervision=常设监察 perceivedIndex=朝廷所见
+  departmentWeights=各处所占分量 fiscal=税司 judicial=司法 displayBasis=所示之数 countermeasures=防治之举 publicAppeal=许民上告 rotation=轮任 standingSupervision=常设监察 perceivedIndex=朝廷所见
   perceived=朝廷所见 trend=走向 true=实情 institutions=监察衙门 coverage=所察范围 independence=独立程度 radius=察及的远近 vacancies=缺员比例 recentReports=近来奏报
   // 文化
-  dramaStyles=戏曲声腔 dynastyFocus=文化时段 notableLivingPoets=在世诗家 poetryStyles=诗文流派 presetWorks=开局已有的作品
+  dramaStyles=戏曲声腔 dynastyFocus=文化时段 notableLivingPoets=在世诗家 poetryStyles=诗文流派 presetWorks=开局已有之作
   // 当前议题
   affectedRegion=牵涉之地 choices=可选之策 historicalNote=史料备注 narrative=叙述 raisedDate=提出日期 raisedTurn=提出回合
   // 预设与法度
-  corveeTypes=徭役种类 deathRate=死亡率 militarySystems=军制 decisions=决策项 treatyTypes=条约种类 examples=范例 styleNote=体例说明 aiAdjustClamp=每次至多改几成 concurrentTitleCatalog=兼衔名录
+  corveeTypes=徭役种类 deathRate=死亡率 militarySystems=军制 decisions=决策项 treatyTypes=条约种类 examples=范例 styleNote=体例说明 aiAdjustClamp=每次改动上限 concurrentTitleCatalog=兼衔名录
   politicalWeight=政治分量 dynastyKey=朝代代号 dynastyPhaseHint=朝代阶段提示 eunuchOfficeMap=内侍机构 compareToMing=与明制之别 compareToTang=与唐制之别 primary=主 proximityToEmperor=与君主远近 ranks=品阶
   secondary=次 influenceGroupCatalog=势力集团名录 consort=后宫 influenceBaseline=起步影响力 keyOffices=要紧职位 officeWeight=官职分量 relationKeywords=凭亲属认人 titleKeywords=凭头衔认人 eunuch=宦官
   occupationKeywords=凭职业认人 waiqi=外戚 inquiryBodyCatalog=监察机构名录 structure=构成 loyaltyAttribution=军心归谁 mobilizationDelay=动员要几回合 peacetimeRole=平时差使 recruitmentType=兵从何来
   salaryType=饷从何来 officialRanks=官品次序 presenceStateEnum=在场情形 presenceStateRules=各情形能做什么 discoverable=能否被找到 interactable=能否往来 quanxuan=铨选之法 finalDecision=终选
   initialScreen=初选 refinedSelection=复选 regentRule=摄政之制 candidates=人选 rationale=理由 limitsOfAuthority=权不及处 scopeOfAuthority=权所及处 shaosongNote=本卷用法
-  songSpecificFlags=本朝特有的开关 northernCaptiveFamilyAsLeverage=宗亲可作要挟 supportsCrossover=许小说人物入卷 supportsEunuchTwoOffice=内侍两省制 supportsRegentByTaihou=许太后摄政
+  songSpecificFlags=本朝特有的开关 northernCaptiveFamilyAsLeverage=宗亲可作要挟 supportsCrossover=许虚构人物 supportsEunuchTwoOffice=内侍两省制 supportsRegentByTaihou=许太后摄政
   supportsThreeParty=三派制衡 supportsYiJunIntegration=许收编义军 supportsYueWildHistory=许用野史 tactics=战法 threePartyBalance=三派制衡 axes=各派 axisProperties=各派情形 axis=派别
   currentState=现状 balanceMode=制衡方式 primaryAxis=主要分歧
   // 环境
@@ -157,7 +157,7 @@ export const WORDS = Object.freeze(read(`
   response=如何应对 aiDecisionWeights=行事看重什么 appeaseHanOfficials=招抚汉官 avoidOverextension=不过度伸张 conserveJurchenCore=保全女真根本 demandJinCompensation=向金索偿
   destroySongLegitimacy=毁宋之正统 exploitSongWeakness=乘宋之弱 huntEmperor=追击君主 obeyJin=听命于金 preserveCore=保全根本 pressureXixia=威压西夏 reopenTrade=重开互市 secureHejianCorridor=稳住河间走廊
   suppressHebeiMilitia=压制河北义军 suppressNewBorder=镇抚新附边地 usePuppetRegimes=扶立傀儡 aiImmersionHooks=可生发的题材 aiPersonality=行事性情 blindSpot=看不见的短处 hawkFaction=主战之人 hiddenRisk=隐忧
-  rulerBias=君主的偏向 strategicTemper=用兵的脾气 voice=说话口吻 decisionStyle=决策风格 playerVisibleTheme=玩家可见主题 posture=姿态 riskTolerance=风险偏好 self=自居 capitalId=都城编号 capitalName=都城名
+  rulerBias=君主的偏向 strategicTemper=用兵的脾气 voice=说话口吻 decisionStyle=决策风格 npcDecisionHints=决策提示 playerVisibleTheme=玩家可见主题 posture=姿态 riskTolerance=风险偏好 self=自居 capitalId=都城编号 capitalName=都城名
   cultural=文化 economic=经济 ethnic=族群 political=政治 currentAgenda=眼下所谋 diplomacyMatrix=对各方的盘算 goryeo=高丽 leverage=可用的筹码 jin=金 liaoRemnants=辽朝余众 song=宋 steppe=草原诸部
   tibetan=吐蕃诸部 xixia=西夏 currency=币制 labor=役法 taxation=赋税
   // 势力：经济与税制
@@ -218,20 +218,20 @@ export const WORDS = Object.freeze(read(`
   academies=学舍 lifecycle=兴衰 private_schools_active=许办私学 specialRules=特别规矩 tiers=考级 contentType=考什么 daysCost=需时几日 examinerLevel=谁主考 interactive=玩家可亲历 passRate=取中比例
   tierKind=此级作用
   // 舆图对接（程序数据）
-  aiApplyFunction=推演改图的函数 aiReadFunction=推演读图的函数 aiReadable=推演可读 liveState=运行时存处 mirrors=镜像 mutable=可变 mutableFields=可变字段 ownershipFields=归属字段 ownershipMutable=归属可变
+  aiApplyFunction=改图函数 aiReadFunction=读图函数 aiReadable=推演可读 liveState=运行时存处 mirrors=镜像 mutable=可变 mutableFields=可变字段 ownershipFields=归属字段 ownershipMutable=归属可变
   // 机制
   executionPipeline=政令怎么走完 functionKey=归哪一类职司 functionKeyByCategory=按政令类别分归 partyPolitics=党争 governingWeightFloor=执政门槛 initialStrife=开局党争 specialMechanics=特别机制
   // 章奏
   bias=偏向 read=已阅 reliability=可信程度 reply=批复 sentDate=发出日期 subject=事由 subtype=文体 urgency=缓急 mapVersion=舆图版本 playerFaction=玩家一方 revision=修订号
   // 军伍
   tertiary=再次 commandAuthority=谁能调遣 commandChain=传令之制 custodians=经手人 officeId=职位编号 dispatchDays=军令在途日数 commanderId=统帅编号 composition=兵种构成 unitTypeId=兵种 dispersed=散驻各地
-  account=出自哪个户头 feast=依例犒设 everyDays=隔几日一次 perSoldier=每人几何 grainCommute=每石折钱 interceptRegionIds=截留何处上供 localShare=地方负担几成 localShareByResource=地方负担几成（分项）
+  account=出自哪个户头 feast=依例犒设 everyDays=隔几日一次 perSoldier=每人几何 grainCommute=每石折钱 interceptRegionIds=截留何处上供 localShare=地方负担几成 localShareByResource=地方负担（分项）
   selfSupplied=自给不领饷 garrisonName=驻地名 garrisonRegionId=驻地地块编号 garrisonRegionName=驻地地块名 locationName=所在地名 militarySystemId=军制编号 monthlyClothPayPerSoldier=每人月给布帛
   monthlyGrainPayPerSoldier=每人月粮 monthlyMoneyPayPerSoldier=每人月饷 monthlyUpkeep=每月所需 ownerFactionId=所属势力编号 payingFactionId=发饷势力编号 payrollStrength=计饷兵额 regionHint=大约在何处
   salary=饷额 commandStructure=统属 currentDoctrine=眼下战法 strategicIntent=战略意图 supplyDoctrine=粮饷之法 actuallyAvailable=实可用兵 avgArrearsMonths=平均欠饷月数 eliteCore=精锐 noShow=虚额
   onPaper=在册兵额 bow=弓 cottonArmor=棉甲 crossbow=弩 foLangJi=佛郎机 halberd=戟 heavyArtillery=重炮 ironArmor=铁甲 lance=长枪 niaoChong=鸟铳 paperArmor=纸甲 redWesternCannon=红夷大炮
   sanYanChong=三眼铳 shenJiChong=神机铳 shipFu=福船 shipShaXiaCang=沙船与苍船 sword=刀剑 warHorse=战马 battlePhases=交战次第 desertionRateHigh=高时逃亡率 familyGuardCombatMultiplier=家丁战力倍数
-  familyGuardRatio=家丁占比 fortressDefenseMultiplier=各级城防倍数 moraleDecayPerArrearsMonth=欠饷每月降士气 mutinyThresholdMonths=欠饷几月哗变 redCannonSiegeBonus=大炮攻城加成
+  familyGuardRatio=家丁占比 fortressDefenseMultiplier=各级城防倍数 moraleDecayPerArrearsMonth=欠饷月损士气 mutinyThresholdMonths=欠饷几月哗变 redCannonSiegeBonus=大炮攻城加成
   reinforcementTurns=援军几时到 seasonModifier=四季战力系数 unitTypes=兵种
   // 民心
   byClass=各阶层 bing=兵 gong=工 haoqiang=豪强 liumin=流民 seng=僧 shi=士 xuyi=胥役 omens=天象人言 auspiciousSigns=祥瑞 heavenlySigns=天象 prophecies=谶谣 trueIndex=实情 uprisings=民变
@@ -301,7 +301,7 @@ export const TOPS = Object.freeze({
   background: T('时代背景', '开局以前发生了什么。没有写「剧本概述」时，推演就用这一段。'),
   overview: T('剧本概述', '天下大势的提要，推演每回合都带着它。'),
   opening: T('开场白', '玩家进入剧本读到的第一段话。'),
-  openingText: T('开场白副本', '与「开场白」是同一段话，旧流程读这一份；改了那边，这里也要改。'),
+  openingText: T('开场白副本', '推演读的那一份开场白。与「开场白」一字不差时跟着它改，写得不一样了就各管各的。'),
   openingLetters: T('开场书信', '开局就送到案头的来信。'),
   openingHook: T('开场引子', '作者写下的开场情节。眼下游戏不读，留作参考。'),
   startLocation: T('开局地点', '主角开局在何处。眼下游戏不读，留作参考。'),

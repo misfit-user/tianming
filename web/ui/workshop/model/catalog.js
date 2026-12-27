@@ -8,6 +8,7 @@ import { parse, format, get } from './path.js';
 import { PLACE, WORDS, TOPS, pick, own } from './words.js';
 import { nameOfId, taxNameAt, looksLikeId } from './known.js';
 import { valueName, isHan } from './naming.js';
+import { treeName } from './dialect.js';
 
 const str = (v) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '');
 const chapter = (id, short, title, note, keys) => Object.freeze({ id, short, title, note, keys: Object.freeze(keys) });
@@ -119,7 +120,7 @@ export function chapterFill(sc, chapterId) {
 // 编者留在卷里的几条注记（以下划线起头，别的统称编者注记）
 const EXTRA_TITLES = {
   _mapReplaceNote: '舆图替换注记', _adminNote: '区划注记', _dataNote: '数据注记', _popNote: '人口注记', _fieldsNote: '字段注记',
-  _charNote: '人物注记', _charNote2: '人物注记二', _charNote3: '人物注记三', _songAdminNote: '区划注记（宋）', _militaryRegionHintNote: '军区提示注记'
+  _charNote: '人物注记', _charNote2: '人物注记二', _charNote3: '人物注记三', _songAdminNote: '宋区划注记', _militaryRegionHintNote: '军区提示注记'
 };
 
 export function topTitle(key) {
@@ -287,13 +288,14 @@ const SUBS = {
   imperialEdicts: (x) => [str(x.condition)],
   cities: (x, w) => [str(x.faction), w('type')]
 };
-const troop = (x) => { const n = Number(x.soldiers); return [str(x.faction), str(x.garrison) || str(x.location), Number.isFinite(n) && n > 0 ? n + ' 人' : '']; };
+const troop = (x) => { const n = Number(x.soldiers); return [Number.isFinite(n) && n > 0 ? n + ' 人' : '', str(x.faction), str(x.garrison) || str(x.location)]; };   // 兵数在前：名录窄，截去的不能是数目的尾巴
 SUBS.initialTroops = SUBS.armies = troop;
 export function entitySub(topKey, item, sc = null) {
   if (!item || typeof item !== 'object') return '';
   const w = (k) => { const v = str(item[k]); return v ? valueName(sc, [topKey, 0, k], v) || (isHan(v) ? v : '') : ''; };
   const parts = own(SUBS, topKey) ? SUBS[topKey](item, w) : [w('type') || w('category') || w('kind')];
-  return parts.map((s) => (looksLikeId(s) ? nameOfId(sc, s) : s)).filter(Boolean).join(' · ');
+  const name = str(item.name) || str(item.title);   // 类别就写着自己的名的（神策禁军·神策禁军），不重写一遍
+  return parts.map((s) => (looksLikeId(s) ? nameOfId(sc, s) : s)).filter((s) => s && s !== name).join(' · ');
 }
 
 // 一大块（整块超过铺开的字数）怎么铺：成列的条目各开一目（同人物库一样有名录可寻、可添），其余字段逐项铺开、
@@ -400,7 +402,7 @@ export function pathLabel(sc, path) {
       continue;
     }
     if ((s === 'divisions' || s === 'children') && Array.isArray(node) && top === 'adminHierarchy') continue;
-    if (top === 'adminHierarchy' && i === 1) { out += ' · ' + (str(node && node.factionName) || s); continue; }
+    if (top === 'adminHierarchy' && i === 1) { out += ' · ' + treeName(sc, s); continue; }
     if (top === 'variables' && i === 1 && VARIABLE_KIND[s]) { out += ' · ' + VARIABLE_KIND[s]; continue; }
     out += ' · ' + (labelAt(sc, segs.slice(0, i + 1)) || s);   // 过了官署树往下按官制称呼（contextAt）
   }

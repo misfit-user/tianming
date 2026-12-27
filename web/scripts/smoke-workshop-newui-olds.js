@@ -62,7 +62,8 @@ const finish = (summary, status = 'completed') => ({ name: 'finish', input: { st
     await fresh();
     check(!questions.length && !d.st.folio && pen().value === '写了一半的字' && /折子留在旧话里/.test(status()), '另起话头：不问扔不扔，折子留在旧话里，笺上的字还在：' + status());
     check(marks() === '待待待待', '折子没落，办讫的两件在稿子上还不算数：' + marks());
-    check(!head().hidden && head().textContent === '旧话 1 段', '席头写着有几段旧话：' + head().textContent);
+    await until(() => !head().hidden, '席头数出有几段');
+    check(head().textContent === '旧话 1 段', '席头写着有几段旧话：' + head().textContent);
     const spoken = rows('talks').filter((m) => m.turns);
     check(J(spoken.map((m) => [m.title, m.aside, m.state, m.wait])) === J([[first, true, 'folio', 1]]), '搁下的那一段，记着折子还等着取舍几处：' + J(spoken));
 
@@ -204,6 +205,7 @@ const finish = (summary, status = 'completed') => ({ name: 'finish', input: { st
     const shut = async () => { await still(); await d.dock.forget(); d.dock.el.remove(); return copy(d.doc.scenario); };
     write('先前写的');
     d = await open(await shut(), (x) => { d = x; check(x.st.waking, '还没翻开'); write('手快又写的'); });
+    await until(() => !head().hidden, '席头数出有几段');   // 摆回来以后另去数的
     check(!d.st.rows.length && head().textContent === '旧话 6 段', '关了再开：还是空着的一席，席头写着有几段：' + head().textContent);
     check(pen().value === '先前写的\n手快又写的', '翻开的当口又写了字：接在先前没发的后头：' + pen().value);
     write('');

@@ -189,6 +189,7 @@ const all = (root, fn, out = []) => { for (const c of root.children) { if (fn(c)
     input.fire('keydown', { key: 'Enter' });
     check(JSON.stringify(doc.get(at.concat(key))) === '[]', '按中文名添上的是 ' + key + '，成串的给空单子');
 
+    const blankRow = (segs, v) => { doc.set(segs, v, '备一处'); return row(segs); };
     // 空着的一格直接写：别处同一位置写的是数，记成数；是字，记成字；处处空着的，写了什么算什么。删空了还是空着
     const blank = (segs) => { const root = row(segs), box = spot(root, F.format(segs)); return { box, write: (t) => { box.value = t; box.fire('input'); return doc.get(segs); } }; };
     const heart = blank(['characters', sc.characters.findIndex((c) => c.wuchangOverride && c.wuchangOverride.仁 === null), 'wuchangOverride', '仁']);
@@ -198,6 +199,22 @@ const all = (root, fn, out = []) => { for (const c of root.children) { if (fn(c)
     doc.set(['gameSettings', '另记'], null, '备一处');
     const odd = blank(['gameSettings', '另记']);
     check(odd.write('12') === 12 && odd.write('007') === '007' && odd.write('甲') === '甲' && odd.write('') === null, '看不出该写什么的：整是数目的记成数，别的记成字');
+
+    // 一句半句的：折得了行，回车却不换行；这一条自己的编号照写，指着别人的编号称那一位的名
+    const line = spot(blankRow(['characters', 0, 'motto'], '宁为玉碎，不为瓦全，至死不改'), 'characters.0.motto'), key2 = (o) => { let held = false; line.fire('keydown', Object.assign({ key: 'Enter', preventDefault() { held = true; } }, o)); return held; };
+    check(line.tagName === 'TEXTAREA' && key2({}) && !key2({ shiftKey: true }) && !key2({ isComposing: true }), '十来个字的一格折得了行，回车不换行（选字的回车、按着 Shift 的不拦）');
+    // 短的一格写着写着长了：换成折得了行的，光标还在原处；拼着字的等拼完
+    const seat = blankRow(['characters', 0, 'motto'], '慎独'), cell = () => spot(seat, 'characters.0.motto'), pen = cell();
+    const put = (v, o) => { const f = cell(); f.value = v; f.fire('input', o); return cell(); };
+    pen.focus();
+    check(pen.tagName === 'INPUT' && put('慎独而后能安') === pen, '短的还是一行的格子');
+    check(put('慎独而后能安，能安而后能虑', { isComposing: true }) === pen, '正拼着字：不换');
+    pen.setSelectionRange(4);
+    pen.fire('compositionend');
+    check(cell().tagName === 'TEXTAREA' && document.activeElement === cell() && cell().selectionStart === 4 && doc.get(['characters', 0, 'motto']) === cell().value, '拼完了：换成折得了行的，光标还在第 4 个字后');
+    check(put('慎独') === cell() && cell().tagName === 'TEXTAREA' && doc.get(['characters', 0, 'motto']) === '慎独', '再删短了：不换回去，写的照样进稿');
+    const me = sc.characters[0], said = (segs, v) => { const b = blankRow(segs, v).find((e) => e.has('ws-named')); return b ? b.textContent : ''; };
+    check(said(['characters', 0, 'id'], me.id) === '' && said(['characters', 0, 'historicalSourceKey'], me.id) === '' && said(['characters', 1, 'historicalSourceKey'], me.id) === me.name, '自己的编号露着编号，别处写着它的称「' + me.name + '」');
 
     // 空单子：别的人物的履历写的是一条条的，就照那个样起头一条
     const like = sc.characters.find((c) => Array.isArray(c.career) && isPlain(c.career[0]));

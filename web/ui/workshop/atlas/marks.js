@@ -3,6 +3,7 @@
 // 圈着的时候只看不改稿：点图、翻鱼尾都在圈着的几处之间走；取舍写回折子（take），两面的稿子由交来的那一头算（faces）。
 import { h } from '../../core/dom.js';
 import * as eng from '../../adapter/workshop-atlas.js';
+import { ringOf } from '../model/layout.js';
 import { tierAt } from './pick.js';
 
 const ZHU = '#a3281b';
@@ -174,7 +175,7 @@ export function createMarks(host) {
   function hint() {
     const m = st.marks, r = rowOf(m.at);
     return [h('b', m.s.name),
-      h('span.ws-tg', { role: 'group', 'aria-label': '看哪一面' }, m.s.sides.map((label, n) => h('button' + (n === m.side ? '.on' : ''), { type: 'button', 'aria-pressed': String(n === m.side), dataset: { fk: '#side' + n }, onmousedown: (e) => e.preventDefault(), onclick: () => turnOver(n) }, label))),
+      h('span.ws-tg', { role: 'group', 'aria-label': '看哪一面' }, m.s.sides.map((label, n) => h('button' + ringOf(label) + (n === m.side ? '.on' : ''), { type: 'button', 'aria-pressed': String(n === m.side), dataset: { fk: '#side' + n }, onmousedown: (e) => e.preventDefault(), onclick: () => turnOver(n) }, label))),
       r ? [h('span.wa-kan', h('b', r.place), change(r), missed(r)), m.s.taken ? h('label.wa-qu', tick(r, 'take:'), '取') : null] : h('small', tally(m.s.rows)),
       h('button.ws-pb.bare', { type: 'button', title: '收起，回到原先看的地方（Esc）', onclick: close }, '收起')];
   }

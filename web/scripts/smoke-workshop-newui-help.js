@@ -148,7 +148,7 @@ function kernelObjectKeys(file, name) {
 
     const role = help(['playerInfo', 'playerRole']);
     check(role.options.length > 0 && role.options.every(([v]) => v !== ''), '玩家身份的下拉不含空项');
-    check(H.choiceLabel(role, '君主') === role.options.find(([v]) => v === 'emperor')[1] + '（原写「君主」）', '官方卷写的「君主」称作一方之主');
+    check(role.alias['君主'] === 'emperor' && H.choiceLabel(role, '君主') === '君主', '官方卷写的「君主」与「一方之主」同义，照原写的称');
     check(help(['gameSettings', 'startMonth']).max === 12 && H.outOfRange(help(['gameSettings', 'startMonth']), 13), '开局之月 1–12');
 
     // ---- 三卷官方剧本：人物数值都在范围里；编号归末一组 ----

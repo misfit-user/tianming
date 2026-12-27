@@ -90,6 +90,20 @@ const readScenario = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, 'scena
     doc.undo();
     check(doc.get('background') === tianqi.background, '撤这一笔回到打字前的原文');
 
+    // 开场白存着两份（一份开局时玩家读，一份给推演）：一字不差时改了头一份，后一份在同一笔里跟着改；写得不一样了，各管各的
+    const pair = { name: '卷', opening: '风起', openingText: '风起' }, two = createDoc(copy(pair)), both = () => two.get('opening') + '｜' + two.get('openingText');
+    two.set('opening', '风起云', '改', { coalesce: 'o' });
+    two.set('opening', '风起云涌', '改', { coalesce: 'o' });
+    check(both() === '风起云涌｜风起云涌' && two.editCount() === 1, '连打几次，两份一齐改，仍记一笔：' + both());
+    two.undo();
+    check(J(two.scenario) === J(pair), '撤回：两份一齐回去');
+    two.redo();
+    two.replaceKeys(Object.assign(copy(two.scenario), { opening: '国师写的' }), ['opening'], '国师：开场白');
+    check(both() === '国师写的｜国师写的', '国师改的也跟：' + both());
+    two.set('openingText', '给推演的', '另写');
+    two.set('opening', '又改', '改');
+    check(both() === '又改｜给推演的', '另写了一份的，不再跟：' + both());
+
     // 租约
     const lease = doc.lease();
     check(doc.isLeaseCurrent(lease) && doc.isLeaseCurrent(lease, true), '刚取的租约：同卷、未改');
@@ -185,6 +199,9 @@ const readScenario = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, 'scena
     const flat = trees.flatMap((t) => dialect.flattenTree(t.nodes));
     check(trees.length === Object.keys(shaosong.adminHierarchy).length && flat.length > 100 && flat.every((n) => P.get(shaosong, n.path) === n.node), '绍宋区划逐棵逐层（' + flat.length + ' 节点），路径可回读');
     check(flat.some((n) => n.depth > 0), '递归区划有下级');
+    // 是哪一方的树，各卷写法不一；认不出时原来把 player、势力编号露在页上
+    const ways = { playerInfo: { factionName: '甲朝' }, factions: [{ id: 'f2', name: '乙国' }], adminHierarchy: { player: { divisions: [{ name: '京畿' }] }, f2: { divisions: [] }, x: { name: '丙部', divisions: [] }, y: { factionName: '丁镇', name: '旧名', divisions: [] } } };
+    check(J(dialect.adminTrees(ways).map((t) => t.factionName)) === J(['甲朝', '乙国', '丙部', '丁镇']) && catalog.pathLabel(ways, 'adminHierarchy.player.divisions.0') === '行政区划 · 甲朝「京畿」', '区划的一棵树说得出是哪一方：写 name 的、只有编号的、只记在 player 下的都认得');
     const tl = dialect.timelineRows(tianqi);
     check(tl.length === tianqi.timeline.past.length + tianqi.timeline.future.length && tl.every((r) => P.get(tianqi, r.path) === r.item), '天启 timeline 两段逐条');
 

@@ -10,6 +10,7 @@ import * as src from '../../adapter/workshop.js';
 import * as agent from '../../adapter/workshop-agent.js';
 import { PLAYER_ROLES } from '../model/glance.js';
 import { IDEA_TASKS, COVER_TOOL, COVER_SYSTEM, coverAsk, coverFields, coverSoFar, normIdea, checkIdea, ideaScenario, ideaBrief, autoName, eraLabel, yearLabel } from '../model/idea.js';
+import { ringOf } from '../model/layout.js';
 import { modelChip } from '../agent/connect.js';
 import { press, yin } from '../agent/seals.js';
 import { coverFace } from './cover.js';
@@ -26,7 +27,7 @@ const ASIDE = 90;   // 国师拿不准的话，笺尾至多抄这么多字，全
 
 // 都写着，圈一个。words：[[值, 词, 签上的话]…]
 function circle(label, words, cur, onpick) {
-  const all = words.map(([v, text, title]) => h('button', { type: 'button', title, onclick: () => { if (v !== cur) { set(v); onpick(); } } }, text));
+  const all = words.map(([v, text, title]) => h('button' + ringOf(text), { type: 'button', title, onclick: () => { if (v !== cur) { set(v); onpick(); } } }, text));
   const set = (v) => { cur = v; all.forEach((b, i) => { const on = words[i][0] === v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }); };
   set(cur);
   return { el: h('span.ws-tg', { role: 'group', 'aria-label': label }, all), get value() { return cur; }, set value(v) { set(v); } };

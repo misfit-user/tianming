@@ -24,6 +24,9 @@ export function wideOf(s) {
   return n;
 }
 
+// 圈选的词，三个字往上的用长圆的圈
+export const ringOf = (text) => (wideOf(text) >= 3 ? '.chang' : '');
+
 // 一段字排开实占几格（列宽照它给）：楷体的西文字母比半格宽
 const inkOf = (s) => { let n = 0; for (const c of String(s)) n += c > '\u2000' || c === '·' ? 1.04 : /[A-Za-z]/.test(c) ? 0.66 : 0.58; return n; };
 

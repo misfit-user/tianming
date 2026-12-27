@@ -33,7 +33,7 @@ function matches(item, i, top, q, sc) {
 }
 
 // 排不下时先压长的，短的（方、党、年岁）不动
-const factSpans = (facts) => facts.map((f) => h('span' + (f.length <= 8 ? '.keep' : ''), f));
+const factSpans = (facts) => facts.map((f) => h('span' + (f.length <= 8 ? '.keep' : ''), f.replace(/ · /g, '\u00a0· ')));   // 折行时点不落在行首
 
 // 题头：像、名与印、要紧的几样，右端几枚钮，下面是章节的小目。sections：[{ id, title, yi（国师动到这一节） }]
 export function entryHead({ pic = null, title, tags = [], facts = [], acts, sections = [], onSection }) {
@@ -125,6 +125,7 @@ export function collectionView(ctx, { segs, top, groupKey = top, noun = entityNo
   const facets = ui.facet || (ui.facet = new Map()), touched = ui.touched || (ui.touched = new Set());
   if (!yi) touched.delete(key);   // 折子落了、放弃了：名录照旧列全
 
+  const tinted = top !== 'characters' && top !== 'factions' && list().some((it) => colorOf(top, it, doc.scenario));   // 有带色点的，没有的也空一圈，名目对得齐
   // s：国师要添的那一条（朱字）
   function rowOf(it, i, cur, s = null) {
     const sc = s ? s.row.here.sc : doc.scenario, gone = yi && !s && yi.at(segs.concat(i));
@@ -132,7 +133,7 @@ export function collectionView(ctx, { segs, top, groupKey = top, noun = entityNo
     const dead = top === 'characters' && isPlain(it) && it.alive === false;
     const mark = yi && (s || gone ? yi.count([s || gone], () => (s ? '添' : '删')) : yi.count(yi.under(segs.concat(i))));
     const row = h('button.ws-row' + (i === cur ? '.on' : '') + (dead ? '.dead' : '') + (mark ? '.yi' : '') + (s ? '.xin' : ''), { type: 'button', dataset: { i: String(i), fk: key + '#' + i }, onclick: () => select(i) },
-      badge(top, it, color), h('span', h('b', entityTitle(top, it, i, sc)), h('small', entitySub(top, it, sc) || ' ')), mark);
+      badge(top, it, color) || (tinted ? h('i.ws-dot.none') : null), h('span', h('b', entityTitle(top, it, i, sc)), h('small', entitySub(top, it, sc) || ' ')), mark);
     return gone ? yi.strike(row, gone) : s ? yi.fade(row, s) : row;
   }
 

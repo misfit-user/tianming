@@ -89,7 +89,7 @@ const BOOK = () => ({
     const field = (i) => at('characters.' + i + '.portrait').find((e) => e.has('ws-tu-f')), head = () => main().find((e) => e.has('ws-pic')), paper = () => all(main(), (e) => e.has('ws-tu-s')).pop();
     const now = (i) => doc.get(['characters', i, 'portrait']);
     goto(0);
-    check(field(0).textContent.includes('站内的图：甲.png') && decodeURI(img(field(0))).endsWith('/assets/portraits/某朝/甲.png') && img(head()) === img(field(0)), '那一格是一幅图、一句话；题头挂着同一幅');
+    check(field(0).textContent.endsWith('站内的图') && field(0).title === 'assets/portraits/某朝/甲.png' && decodeURI(img(field(0))).endsWith('/assets/portraits/某朝/甲.png') && img(head()) === img(field(0)), '那一格是一幅图、一句话，文件在哪儿悬停才说；题头挂着同一幅');
 
     const row = (label) => paper().find((e) => e.has('ws-menu')).children.find((e) => e.textContent.startsWith(label));
     const pick = async (f, was = now(0)) => { const box = paper().find((e) => e.tagName === 'INPUT' && e.getAttribute('type') === 'file'), n = shell.el.find((e) => e.has('ws-told')).textContent; box.files = [f]; box.fire('change'); await until(() => now(0) !== was || shell.el.find((e) => e.has('ws-told')).textContent !== n, '图洗好'); await tick(20); };

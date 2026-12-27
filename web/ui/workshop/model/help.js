@@ -194,7 +194,7 @@ export function fieldHelp(segs, { kernel = [] } = {}) {
   return Object.freeze({ note, options, min: range ? range[0] : null, max: range ? range[1] : null, alias });
 }
 
-// 下拉里眼下这个值怎么称：在选项里的给名；别写的照它同义的那一项称；英文代号给中文（name：照位置查得的名，naming.valueName）；
+// 下拉里眼下这个值怎么称：在选项里的给名；与某一项同义的别写，写着中文的照写、写着代号的照那一项称；英文代号给中文（name：照位置查得的名，naming.valueName）；
 // 本就写着中文的照写；都不是的原样，注「原值」
 export function choiceLabel(help, v, name = '') {
   const s = v == null ? '' : String(v);
@@ -203,7 +203,7 @@ export function choiceLabel(help, v, name = '') {
   if (hit) return hit[1];
   const to = help.alias && help.alias[s];
   const same = to && help.options && help.options.find(([x]) => x === to);
-  if (same) return same[1] + '（原写「' + s + '」）';
+  if (same) return isHan(s) ? s : same[1];
   const zh = name || valueLabel(s);
   return zh ? zh + '（原写「' + s + '」）' : isHan(s) ? s : s + '（原值）';
 }

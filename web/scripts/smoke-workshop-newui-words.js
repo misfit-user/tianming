@@ -85,6 +85,13 @@ const NOT_A_WORD = /^(id|sid|stableId|uid|key|schema|source|sourceName|color|ali
       && labelAt(taxed, at.concat('perTax', 'gone')).startsWith('gone（'), '分区改设的键称那一处的名；各方照自家的税目表称，查不到的注明');
     check(pathLabel(taxed, at.concat('perTax', 'land')).endsWith('甲州 · ' + labelAt(taxed, at.concat('perTax')) + ' · 贡纳'), '整条路径也这样称：' + pathLabel(taxed, at.concat('perTax', 'land')));
 
+    // 带类头的编号（region:同州）照它指着的那一处称；名下的小字不把名目再写一遍
+    const tang = JSON.parse(fs.readFileSync(path.join(books, '晚唐·开成五年（官方）.json'), 'utf8')), pools = tang.publicTreasuryConfig.accounts;
+    const pool = pools.findIndex((a) => (a.members || []).some((m) => /^region:[㐀-鿿]/.test(m))), member = pools[pool].members[0], home = pools.find((a) => a.id === member);
+    check(valueName(tang, ['publicTreasuryConfig', 'accounts', pool, 'members', 0], member) === home.name, member + ' 称作 ' + home.name);
+    check(entitySub('militarySystems', { name: '神策禁军', type: '神策禁军' }, tang) === '' && entitySub('militarySystems', { name: '神策禁军', type: '募兵' }, tang) === '募兵', '类别与名目一字不差的，小字不重写');
+    check(entitySub('initialTroops', { name: '甲营', faction: '某朝', garrison: '河东·某城', soldiers: 30000 }, tang).startsWith('30000 人'), '兵数写在小字最前：名录窄，截去的不会是数目的尾巴');
+
     // 更细的位置说「不成定数」的，不给下拉
     check(choicesAt(['officeTree', 0, 'positions', 0, 'authority']).length === 4 && choicesAt(['events', 0, 'importance']) === null && valueName(null, ['events', 0, 'importance'], 'high') === '高', '有定数的给下拉；多半写中文的只给代号配名');
     console.log('[smoke-workshop-newui-words] PASS ' + passed);

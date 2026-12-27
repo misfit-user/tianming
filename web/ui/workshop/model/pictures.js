@@ -28,7 +28,7 @@ export function pictureNote(v) {
   if (!s) return { kind: 'none', text: '还没有图' };
   if (DATA.test(s)) { const n = bytesOf(s); return { kind: 'own', text: '存在稿子里，' + sizeText(n), heavy: n > HEAVY }; }
   if (/^https?:/i.test(s)) return { kind: 'web', text: '网上的图（' + (hostOf(s) || fileOf(s)) + '）：离了网、网址失效就看不到' };
-  return { kind: 'site', text: '站内的图：' + fileOf(s) };
+  return { kind: 'site', text: '站内的图' };
 }
 export const pictureWords = (v) => (DATA.test(v) ? '图，' + sizeText(bytesOf(v)) : '图：' + fileOf(v));
 

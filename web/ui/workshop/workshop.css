@@ -30,7 +30,7 @@
   --ws-rail-w: 11.5rem;
   --ws-dock-w: 27rem;
   --ws-dir-w: 18.5rem;
-  --ws-label-w: 7rem;
+  --ws-label-w: max(7rem, 82px);
   position: fixed; inset: 0; z-index: 34; display: grid; grid-template-rows: var(--ws-bar-h) minmax(0, 1fr);
   color: var(--ivory); font-family: var(--f-kai); font-variant-numeric: tabular-nums;
   background: var(--lac-grain), radial-gradient(ellipse at 50% 0%, rgba(255, 220, 170, .05), transparent 60%), linear-gradient(180deg, var(--ws-lac-a), var(--ws-lac-b));
@@ -249,6 +249,7 @@
 .ws-row.dead > .ws-face { filter: grayscale(.8); opacity: .75; }
 .ws-more { display: flex; margin: .5rem 1.5rem; }
 .ws-dot { width: .625rem; height: .625rem; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .25); }
+.ws-dot.none { box-shadow: inset 0 0 0 1px var(--ws-line-2); }
 /* 小像：圆里是像，没有像的写名的头一个字，外圈是所属势力的色；势力是一面小旗 */
 .ws-face, .ws-pic { --c: rgba(120, 90, 50, .5); position: relative; flex: none; display: grid; place-items: center; overflow: hidden; color: rgba(70, 48, 26, .8); font-family: var(--f-title); background: radial-gradient(circle at 50% 35%, #f7efdc, #d9c59c); }
 .ws-face { width: 1.875rem; height: 1.875rem; border-radius: 50%; font-size: var(--fs-3); line-height: 1; box-shadow: 0 0 0 1.5px var(--c), 0 1px 3px rgba(40, 20, 8, .35); }
@@ -272,13 +273,17 @@
 .ws-dhead > .ws-dot { width: 1rem; height: 1rem; }
 .ws-dname { min-width: 0; }
 .ws-dname > h3 { display: flex; align-items: center; gap: .625rem; margin: 0; min-width: 0; font: 400 var(--fs-7)/1.2 var(--f-title); letter-spacing: .12em; }
-.ws-dname > h3 > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ws-dname > h3 > span { min-width: 0; overflow-wrap: anywhere; text-wrap: balance; }
 .ws-dname > h3 > em { flex: none; padding: .0625rem .3125rem .125rem .4375rem; font: normal var(--fs-1)/1.3 var(--f-title); letter-spacing: .14em; color: #f9ead2; background: #a32f1f; }
 .ws-dname > h3 > em + em, .ws-dname > h3 > em.dim { background: #6a5a47; }
-.ws-dname > p { display: flex; margin: .1875rem 0 0; min-height: 1.25rem; overflow: hidden; font-size: var(--fs-2); line-height: 1.5; color: var(--ink-soft); white-space: nowrap; }
-.ws-dname > p > span { flex: 0 1 auto; min-width: 5em; overflow: hidden; text-overflow: ellipsis; }
-.ws-dname > p > span.keep { flex: none; min-width: 0; }
-.ws-dname > p > span + span { margin-left: .625rem; padding-left: .625rem; border-left: 1px solid var(--ws-line-2); }
+/* 几样隔着竖线并在一行；写不下的换行写，不拦腰切断（每行头一道竖线藏在框外） */
+.ws-dname > p { display: flex; flex-wrap: wrap; margin: .1875rem 0 0 -.625rem; min-height: 1.25rem; overflow: hidden; font-size: var(--fs-2); line-height: 1.5; color: var(--ink-soft); }
+.ws-dname > p > span { flex: 0 1 auto; margin: 0 .625rem 0 -1px; padding-left: .625rem; border-left: 1px solid var(--ws-line-2); }
+.ws-dname > p > span.keep { flex: none; }
+.ws-dname { container-type: inline-size; }
+@container (max-width: 26rem) {
+  .ws-dname > h3 { font-size: var(--fs-6); letter-spacing: .08em; }
+}
 .ws-secs { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0 .25rem; margin: 0 -.625rem; }
 .ws-secs > button { position: relative; padding: .25rem .625rem .375rem; border: 0; cursor: pointer; background: none; color: var(--ink-faint); font-size: var(--fs-2); letter-spacing: .08em; white-space: nowrap; }
 .ws-secs > button:hover { color: var(--ink); }
@@ -565,6 +570,7 @@ textarea.ws-in.long { min-height: 6rem; max-height: 60vh; padding: .375rem .625r
   box-shadow: inset 0 0 0 1px var(--ws-line); border-bottom: 0; }
 textarea.ws-in.long:focus { box-shadow: inset 0 0 0 1px rgba(163, 40, 27, .5); }
 @supports (field-sizing: content) { textarea.ws-in { resize: none; } }
+.ws-in.one { min-height: 0; line-height: 1.5; }
 .ws-hint { margin: .125rem 0 0; font-size: var(--fs-1); color: var(--ink-faint); }
 .ws-hint.bad { color: var(--verm); }
 .ws-hint:empty { display: none; }
@@ -582,6 +588,11 @@ textarea.ws-in.long:focus { box-shadow: inset 0 0 0 1px rgba(163, 40, 27, .5); }
 .ws-numv > .num { flex: 0 1 9rem; }
 .ws-numv > .ws-hint { flex: none; margin: 0; }
 .ws-numv.ruled > .num { flex: none; width: 3.125rem; }
+/* 照数目放长：尾上少露一位，看着就是另一个数 */
+@supports (field-sizing: content) {
+  .ws-v > .ws-numv > .num { flex: 0 1 auto; width: auto; min-width: min(9rem, 100%); field-sizing: content; }
+  .ws-v > .ws-numv.ruled > .num { flex: none; min-width: max(3.125rem, 3.25em); }
+}
 .ws-ruler { -webkit-appearance: none; appearance: none; flex: 1 1 4rem; min-width: 3rem; max-width: 12rem; height: 1.5rem; margin: 0; outline-offset: -2px; cursor: ew-resize; background: none; --c: rgba(163, 40, 27, .72); }
 .ws-ruler::-webkit-slider-runnable-track { height: .4375rem; background:
   linear-gradient(90deg, var(--c) calc(var(--at, 0) * 100%), transparent 0) 0 50% / 100% .1875rem no-repeat,
@@ -609,6 +620,10 @@ textarea.ws-in.long:focus { box-shadow: inset 0 0 0 1px rgba(163, 40, 27, .5); }
 .ws-mini .ws-numv { width: auto; gap: .25rem; }
 .ws-mini .ws-numv > .num { flex: none; width: 5.5rem; }
 .ws-mini .ws-numv.ruled > .num { width: 2.5rem; }
+@supports (field-sizing: content) {
+  .ws-mini > .ws-numv > .num { width: auto; min-width: 2.5em; field-sizing: content; }
+  .ws-mini > .ws-numv.ruled > .num { width: auto; min-width: max(2.5rem, 2.75em); }
+}
 .ws-mini > .ws-in, .ws-mini > .ws-inline > .ws-in { width: 7rem; }
 
 /* 圈选：几个词都写着，取哪个圈哪个——朱笔圈墨字；是否的「否」用墨圈。指着没圈的，先露一圈淡痕 */
@@ -618,12 +633,17 @@ textarea.ws-in.long:focus { box-shadow: inset 0 0 0 1px rgba(163, 40, 27, .5); }
   display: inline-flex; flex-wrap: wrap; gap: .125rem; margin: .0625rem 0 0; }
 .ws-tg > button { padding: .125rem .5625rem .1875rem; border: 0; cursor: pointer; background: none 50% 50% / 100% 100% no-repeat; color: rgba(90, 70, 50, .55); font-size: var(--fs-2); line-height: 1.45; letter-spacing: .03em; }
 .ws-tg > button.on { color: var(--ink); background-image: var(--ring); }
+/* 三个字往上的：圈拉成长圆，两头留足，不压着头尾两个字 */
+.ws-tg > .chang { --ring: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 28' preserveAspectRatio='none' fill='none' stroke='%23a3281b' stroke-width='1.5' stroke-linecap='round'%3E%3Cpath vector-effect='non-scaling-stroke' d='M52 3.100C34 1.800 13.500 1.900 6.500 6.900c-5.700 4.300-4.300 13.700 4 16.800 10.500 2.700 47.500 2.900 59-.100 9-2.600 10.100-12.100 4-16.500C66 2.600 45 2.500 25 4.300'/%3E%3C/svg%3E");
+  --ring-hint: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 28' preserveAspectRatio='none' fill='none' stroke='%23a3281b' stroke-opacity='.32' stroke-width='1.2' stroke-linecap='round'%3E%3Cpath vector-effect='non-scaling-stroke' d='M52 3.100C34 1.800 13.500 1.900 6.500 6.900c-5.700 4.300-4.300 13.700 4 16.800 10.500 2.700 47.500 2.900 59-.100 9-2.600 10.100-12.100 4-16.500C66 2.600 45 2.500 25 4.300'/%3E%3C/svg%3E"); }
+.ws-tg > button.chang { padding-inline: .75rem; }
 .ws-tg > button.now { animation: ws-ring var(--t-2) var(--ease-out); }
 .ws-tg.yn > button:last-child.on { background-image: var(--ring-mo); }
 .ws-tg > button:not(.on, :disabled):hover { color: var(--ink); background-image: var(--ring-hint); }
 .ws-tg > button:disabled { opacity: .45; cursor: default; }
 .ws-f > .ws-v > .ws-tg { margin: -.0625rem 0 0 -.25rem; }
 .ws-f > .ws-v > .ws-tg > button { padding: .1875rem .5rem .25rem; font-size: var(--fs-3); }
+.ws-f > .ws-v > .ws-tg > button.chang { padding-inline: .75rem; }
 @keyframes ws-ring { from { clip-path: inset(-10% 100% -10% -10%); } to { clip-path: inset(-10%); } }
 
 /* 勾取：一格淡墨细栏，朱笔一勾出锋、挑出格外；只取了一半的横一笔。指着空格先露个淡影 */
@@ -724,7 +744,7 @@ textarea.ws-in.long:focus { box-shadow: inset 0 0 0 1px rgba(163, 40, 27, .5); }
 .ws:not(.show-keys) .ws-crib > code { display: none; }
 
 /* 尚缺的一项：名、做什么用、右端补上 */
-.ws-lack { display: grid; grid-template-columns: 9rem minmax(0, 1fr) auto; gap: 1rem; align-items: center; padding: .625rem 0; border-bottom: 1px solid var(--ws-line); }
+.ws-lack { display: grid; grid-template-columns: max(9rem, var(--fs-4) * 8.25) minmax(0, 1fr) auto; gap: 1rem; align-items: center; padding: .625rem 0; border-bottom: 1px solid var(--ws-line); }
 .ws-lack > b { font: 400 var(--fs-4) var(--f-title); letter-spacing: .12em; }
 .ws-lack > b > code { display: block; font: var(--fs-1) var(--ws-mono); letter-spacing: 0; color: var(--ink-faint); }
 .ws:not(.show-keys) .ws-lack > b > code { display: none; }
@@ -739,6 +759,7 @@ textarea.ws-in.long:focus { box-shadow: inset 0 0 0 1px rgba(163, 40, 27, .5); }
 .ws-prose > aside { display: flex; flex-direction: column; gap: .75rem; padding: .375rem 0 0 1.25rem; border-left: 1px solid var(--ws-line-2); }
 .ws-prose > aside > small { font-size: var(--fs-1); letter-spacing: .06em; color: var(--ink-faint); }
 .ws-prose > aside > div { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem; }
+.ws-prose > aside > p { margin: 0; font-size: var(--fs-2); line-height: 1.8; color: var(--ink-soft); }
 
 /* ---------- 稿上见改（agent/onpage.js）：国师还没落笔的改动，朱笔写在墨字底下，勾挂在行首；要换掉的墨字一道细朱线划过 ---------- */
 .ws-yi { display: flex; align-items: flex-start; gap: .5rem; padding: 0 .25rem .1875rem 0; font-size: var(--fs-3); line-height: 1.5; letter-spacing: .03em; color: var(--verm); cursor: pointer; }
@@ -965,11 +986,11 @@ button.ws-g-cover:focus-visible { outline-offset: -.25rem; }
 /* 绣像 */
 .ws-g-who { flex: none; width: 26.25rem; }
 .ws-g-who.none { width: 19.5rem; }
-.ws-g-xiang { flex: none; display: flex; flex-direction: column; align-items: center; gap: 1.25rem; width: 13.125rem; padding: 1.125rem 0 .75rem; box-sizing: border-box; }
+.ws-g-xiang { flex: none; display: flex; flex-direction: column; align-items: center; gap: 1.25rem; width: max(13.125rem, 160px); padding: 1.125rem 0 .75rem; box-sizing: border-box; }
 .ws-g-xiang > .q-zhou { flex: none; width: 11.625rem; cursor: default; }
 .ws-g-xiang > .q-zhou:hover { transform: none; }
 .ws-g-stats { writing-mode: vertical-rl; font-size: var(--fs-1); letter-spacing: .1em; color: var(--ink-soft); border: solid var(--ws-line-2); border-width: 1px 0 1px 1px; }
-.ws-g-stats > p { margin: 0; padding: .375rem 0; line-height: 1.25rem; border-right: 1px solid var(--ws-line-2); }
+.ws-g-stats > p { margin: 0; padding: .375rem 0; line-height: max(1.25rem, 1.4em); border-right: 1px solid var(--ws-line-2); }
 .ws-g-stats > p > span { margin-top: .3125rem; letter-spacing: 0; color: var(--ink); }
 .ws-g-lines { flex: 1; min-width: 0; min-height: 0; writing-mode: vertical-rl; padding: 1rem 0; overflow: hidden; }
 .ws-g-lines > * { margin: 0; }

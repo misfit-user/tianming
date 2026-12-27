@@ -96,7 +96,7 @@ function gist(ctx, segs, value) {
 
 const optionsUnder = (segs, i) => (k) => choicesAt(segs.concat(i, k));
 
-function listBody(ctx, segs, list, key) {
+export function listBody(ctx, segs, list, key) {
   const form = listForm(list, optionsUnder(segs, 0));
   if (form === 'lines') return linesEditor(ctx, segs, list);
   if (form === 'table') return tableEditor(ctx, segs, list.map((value, i) => ({ value, i })), columnsWith(ctx, segs, list.map((v, i) => [i, v]), optionsUnder(segs, 0)), { keyed: false });
@@ -205,7 +205,7 @@ function cellEditor(ctx, segs, row, col, below) {
   if (Array.isArray(v)) return wordsCell(ctx, segs, v, col, go);
   if (typeof v === 'number') { const el = numberEditor(ctx, segs, v, null); el.addEventListener('keydown', go); return el; }
   if (help.options) return choiceEditor(ctx, segs, v, col.key, help);
-  if (col.w) { const el = textEditor(ctx, segs, v, '', null); el.addEventListener('keydown', go); return el; }
+  if (col.w) return textEditor(ctx, segs, v, '', null, (s) => s, go);
   const origin = originId(), path = format(segs), label = say(ctx, segs, '改');
   return h('textarea.ws-in', { value: v, rows: Math.max(1, Math.ceil(v.length / 22)), spellcheck: 'false', dataset: { fk: path }, onkeydown: go,
     oninput: (e) => { ctx.doc.set(segs, e.target.value, label, { coalesce: path, origin }); grow(e.target); } });
@@ -275,16 +275,16 @@ function linesEditor(ctx, segs, list) {
 }
 
 // ---------- 一条条折着 ----------
-// 折着的一条，名旁给一句概要：有专门说法的（势力、党派……）照它，没有的挑几样短的（品秩、任职者、分数带名目）
+// 折着的一条，名旁给一句概要：有专门说法的（势力、党派……）照它，没有的挑几样短的（品秩、任职者、分数带名目；只有一枚图样的不算话）
 function subOf(ctx, segs, kind, it) {
   const told = entitySub(kind, it, ctx.doc.scenario);
   if (told || !isPlain(it)) return told;
-  const out = [];
+  const out = [], name = it.name || it.title;
   for (const [k, v] of Object.entries(it)) {
     if (out.length > 2) break;
-    if (k === 'name' || (k === 'title' && !it.name) || isMetaKey(k) || isPairedId(k, it)) continue;
+    if (k === 'name' || v === name || (k === 'title' && !it.name) || isMetaKey(k) || isPairedId(k, it)) continue;
     const at = segs.concat(k);
-    if (typeof v === 'string' && v && wideOf(v) <= 14) { const t = valueName(ctx.doc.scenario, at, v); if (t || !looksLikeId(v)) out.push(t || v); }
+    if (typeof v === 'string' && /[\p{L}\p{N}]/u.test(v) && wideOf(v) <= 14) { const t = valueName(ctx.doc.scenario, at, v); if (t || !looksLikeId(v)) out.push(t || v); }
     else if (typeof v === 'number') out.push((labelAt(ctx.doc.scenario, at, ctx.context) || k) + ' ' + v);
   }
   return out.join(' · ');

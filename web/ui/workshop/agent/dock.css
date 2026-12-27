@@ -923,7 +923,7 @@
 .ag-cxtally dd { margin: 0; color: var(--ink-soft); }
 .ag-cx > .ag-pnote { margin: .375rem 0 0; }
 .ag-pop > .ag-cx + .ag-pnote { margin-top: .25rem; }
-.ag-mem { margin: .5rem .875rem 0; padding-top: .5rem; border-top: 1px solid var(--ws-line); }
+.ag-mem { margin: .5rem .875rem 0; padding-top: .5rem; border-top: 1px solid var(--ws-line); overflow-wrap: anywhere; }
 .ag-pop > header + .ag-mem { border-top: 0; padding-top: 0; }
 .ag-mem > h4 { display: flex; align-items: baseline; gap: .5rem; margin: 0 0 .3125rem; font-weight: 400; font-size: var(--fs-3); letter-spacing: .1em; }
 .ag-mem > h4 > small { margin-left: auto; font-size: var(--fs-1); letter-spacing: 0; color: var(--ink-faint); }

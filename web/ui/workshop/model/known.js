@@ -6,8 +6,8 @@ const arr = (v) => (Array.isArray(v) ? v : []);
 const isPlain = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 const nameOf = (o) => { for (const k of ['name', 'title', 'label', 'factionName']) if (typeof o[k] === 'string' && o[k].trim()) return o[k].trim(); return ''; };
 
-// 像不像编号：英文起头、不含空格，中间有连字号、下划线、冒号或数字
-export const looksLikeId = (s) => typeof s === 'string' && s.length < 90 && /^[A-Za-z][\w:.-]*$/.test(s) && /[-_:\d]/.test(s);
+// 像不像编号：英文起头、不含空格，中间有连字号、下划线、冒号或数字；前头带着类、后头写中文的（region:同州）也是
+export const looksLikeId = (s) => typeof s === 'string' && s.length < 90 && ((/^[A-Za-z][\w:.-]*$/.test(s) && /[-_:\d]/.test(s)) || /^[a-z]+:[\w·\u3400-\u9fff-]+$/.test(s));
 
 const TOP_LISTS = ['characters', 'factions', 'parties', 'classes', 'families', 'items', 'cities', 'events', 'rigidHistoryEvents', 'variables', 'goals', 'techTree', 'civicTree',
   'traitDefinitions', 'culturalWorks', 'memorials', 'openingLetters', 'openingRumors', 'openingAudiences', 'currentIssues', 'timeline', 'externalForces'];

@@ -143,8 +143,10 @@ export function grow(ta) {
 // 空着的格里写什么：说明里举了例的（如「子直」「玄德」）拿例子作样，不然只说未填
 const hintIn = (note) => { const m = /[，,；;：:（(]?\s*(如\s*[「"“『].+?)[）)]?$/.exec(note || ''); return m && wideOf(m[1]) <= 16 ? m[1] : '未填'; };
 
+// 不过这么长的是一句半句：回车不换行。窄窗里最窄的一格一行只写得下十个字，比这长的折得了行，不叫后半句藏在格外
+const SHORT = 22, NARROW = 10;
 // read：写的字记成什么（空着的一格看不出该写数还是写字的，noneEditor）
-export function textEditor(ctx, segs, was, key, help = null, read = (s) => s) {
+export function textEditor(ctx, segs, was, key, help = null, read = (s) => s, onkey = null) {
   const origin = originId();
   const label = say(ctx, segs, was == null ? '填' : '改');
   const path = format(segs);
@@ -152,12 +154,24 @@ export function textEditor(ctx, segs, was, key, help = null, read = (s) => s) {
   const commit = (v) => ctx.doc.set(segs, v === '' ? (was == null ? null : '') : read(v), label, { coalesce: path, origin });
   if (key === 'color' || /^#[0-9a-f]{6}$/i.test(value)) return colorEditor(ctx, segs, value);
   const placeholder = hintIn(help && help.note);
-  if (!isLong(key, value) && wideOf(value) <= 22) {
-    // 写的是代号、编号的：平时只见它的中文名，点进去写时才露出原写的（开了「原键」的一直跟在名后）
-    const named = (t) => valueName(ctx.doc.scenario, segs, t);
+  if (!isLong(key, value) && wideOf(value) <= SHORT) {
+    // 写的是代号、编号的：平时只见它的中文名，点进去写时才露出原写的（开了「原键」的一直跟在名后）。写的是这一条自己编号的照写：拿自己的名顶它，反倒看不出是编号
+    const own = (t) => segs.some((_, i) => ctx.doc.get(segs.slice(0, i))?.id === t);
+    const named = (t) => (own(t) ? '' : valueName(ctx.doc.scenario, segs, t));
     const tag = named(value) ? h('b.ws-named', { onclick: () => input.focus() }) : null;
     const show = () => { if (!tag) return; const t = named(input.value); tag.textContent = t; input.classList.toggle('code', !!t); };
-    const input = h('input.ws-in', { value, placeholder, spellcheck: 'false', dataset: { fk: path }, oninput: () => { commit(input.value); show(); } });
+    const box = (folds, v) => h(folds ? 'textarea.ws-in.one' : 'input.ws-in', { value: v, rows: folds ? 1 : null, placeholder, spellcheck: 'false', dataset: { fk: path },
+      oninput: (e) => { commit(input.value); show(); if (!folds) longer(e); }, oncompositionend: folds ? null : longer,
+      onkeydown: (e) => { if (folds && e.key === 'Enter' && !e.shiftKey && !e.isComposing) e.preventDefault(); onkey?.(e); } });
+    // 写着写着一行写不下了：换成能折行的一格，光标还在原处。正拼着字的等拼完
+    const longer = (e) => {
+      if (tag || e.isComposing || wideOf(input.value) <= NARROW) return;
+      const old = input, a = old.selectionStart, b = old.selectionEnd, held = document.activeElement === old;
+      input = box(true, old.value);
+      old.replaceWith(input);
+      if (held) { input.focus({ preventScroll: true }); input.setSelectionRange(a, b); }
+    };
+    let input = box(!tag && wideOf(value) > NARROW, value);
     show();
     return tag ? h('span.ws-inline', tag, input) : input;
   }
@@ -270,8 +284,8 @@ function emptyList(ctx, segs, key) {
   const line = () => { ctx.focus?.(format(segs.concat(0))); opened(ctx)?.add(format(segs)); ctx.doc.insert(segs, 0, '', say(ctx, segs, '添')); };
   const item = () => { opened(ctx)?.add(format(segs)); addItem(ctx, segs); };
   const btn = (label, onclick) => h('button.ws-pb.bare', { type: 'button', onclick }, label);
-  return h('span.ws-pbs', h('span.ws-ro', '还没有'),
-    like === undefined ? [btn('＋ 一行字', line), btn('＋ 一条目', item)] : btn('＋ 添一条', typeof like === 'string' ? line : item));
+  return h('span.ws-pbs', like === undefined ? [btn('＋ 一行字', line), btn('＋ 一条目', item)]   // 两枚钮并着，自己就说明空着
+    : [h('span.ws-ro', '还没有'), btn('＋ 添一条', typeof like === 'string' ? line : item)]);
 }
 
 // 几样短的并在一行：钱 55000 粮 8000 布帛 8000

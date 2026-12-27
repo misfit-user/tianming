@@ -73,6 +73,10 @@ const touched = (op) => format(op.segs);
 const UNDO_LIMIT = 400;
 const COALESCE_MS = 1800;
 
+// 同一段话存着两份的（开场白：开局时摆给玩家看的是 opening，推演先读 openingText）：眼下一字不差的，改了头一份，后一份在同一笔里跟着改；
+// 写得不一样了的，各管各的
+export const ECHO = { opening: 'openingText' };
+
 export function createDoc(scenario, meta = {}) {
   if (!scenario || typeof scenario !== 'object' || Array.isArray(scenario)) throw new Error('剧本必须是一个对象');
   const id = token();
@@ -154,12 +158,21 @@ export function createDoc(scenario, meta = {}) {
     return tx;
   }
 
+  function echo(tx) {
+    const at = (key) => tx.ops.find((op) => op.segs.length === 1 && op.segs[0] === key);
+    for (const [from, to] of Object.entries(ECHO)) {
+      const op = at(from);
+      if (op && op.t === 'set' && typeof op.before === 'string' && sc[to] === op.before && !at(to)) tx.set([to], sc[from]);
+    }
+  }
+
   // label：给人看的一句话；opts.kind（edit / guoshi / atlas / import）、opts.origin（发起的部件，界面据此不打断自己）、
   // opts.coalesce（同一键在短时内连续改同一处，只记一笔——打字不会撑满撤销栈）
   function transact(label, fn, opts = {}) {
     const tx = makeTx();
     try {
       fn(tx);
+      echo(tx);
     } catch (err) {
       for (let i = tx.ops.length - 1; i >= 0; i--) undoOp(sc, tx.ops[i]);
       throw err;
@@ -169,9 +182,9 @@ export function createDoc(scenario, meta = {}) {
     const top = undo[undo.length - 1];
     const paths = tx.ops.map(touched);
     if (opts.coalesce && top && !redo.length && top.coalesce === opts.coalesce && now - top.at < COALESCE_MS
-      && top.ops.length === 1 && tx.ops.length === 1 && top.ops[0].t === 'set' && tx.ops[0].t === 'set'
-      && format(top.ops[0].segs) === format(tx.ops[0].segs) && top.id !== savedId && top.id !== markId) {
-      top.ops[0].after = tx.ops[0].after;
+      && top.ops.length === tx.ops.length && top.ops.every((op, i) => op.t === 'set' && tx.ops[i].t === 'set' && format(op.segs) === format(tx.ops[i].segs))
+      && top.id !== savedId && top.id !== markId) {
+      top.ops.forEach((op, i) => { op.after = tx.ops[i].after; });
       top.at = now;
       revision++;
       emit('change', { kind: 'edit', entry: top, paths, origin: opts.origin || null });

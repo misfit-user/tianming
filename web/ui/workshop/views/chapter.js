@@ -4,8 +4,9 @@ import { h } from '../../core/dom.js';
 import { CHAPTERS, MISC, GLANCE, chapterById, chapterOf, chapterKeys, chapterFill, topTitle, topNote, contextOf, entityNoun, blankValue, shapeOf, pathLabel, isMetaKey, META_TITLE, labelAt, bigLayout } from '../model/catalog.js';
 import { describe, variableKindLabel } from '../model/dialect.js';
 import { proseAsks, pageAsk } from '../model/asks.js';
-import { fieldRow, fieldGrid, sizeOf, BIG_CHARS, chipsEditor, originId } from './fields.js';
-import { rawEditor, addField, foldGroup, inside } from './blocks.js';
+import { ECHO } from '../model/doc.js';
+import { fieldRow, fieldGrid, sizeOf, BIG_CHARS, originId } from './fields.js';
+import { rawEditor, addField, foldGroup, inside, listBody } from './blocks.js';
 import { collectionView } from './collection.js';
 import { treeView } from './tree.js';
 import { createSpine } from './spine.js';
@@ -26,7 +27,7 @@ export function countOf(sc, key) {
   return null;
 }
 
-// 一章分几页：零碎的（数、是否、短文）并成一页「要目」；成列、成套、长文的各占一页；运行时会读而卷里没有的归「尚缺」。
+// 一章分几页：零碎的（数、是否、短文）并成一页「要目」，只有一两样的不打头，排在后面；成列、成套、长文的各占一页；运行时会读而卷里没有的归「尚缺」。
 // 舆图例外：卷里还没有，这一页也在——空图上起头（请国师铺、照旧图起、自己绘），用不着先到「尚缺」去补
 const BRIEF = '#brief';
 export const MISSING = '#missing';
@@ -34,10 +35,13 @@ const isBrief = (k, v) => v === null || typeof v === 'number' || typeof v === 'b
 export function pagesOf(sc, chapterId) {
   const { present, missing } = chapterKeys(sc, chapterId);
   const brief = present.filter((k) => isBrief(k, sc[k])), lack = missing.filter((k) => k !== 'map');
-  return [].concat(
-    brief.length ? { id: BRIEF, title: '要目', count: brief.length, keys: brief } : [],
-    present.concat(missing.includes('map') ? 'map' : []).filter((k) => !brief.includes(k)).map((k) => ({ id: k, title: topTitle(k), count: countOf(sc, k) })),
-    lack.length ? { id: MISSING, title: '尚缺', count: lack.length, keys: lack } : []);
+  const main = present.concat(missing.includes('map') ? 'map' : []).filter((k) => !brief.includes(k)).map((k) => ({ id: k, title: topTitle(k), count: countOf(sc, k) }));
+  for (const [one, copy] of Object.entries(ECHO)) {   // 副本排在正本后头
+    const a = main.findIndex((p) => p.id === one), b = main.findIndex((p) => p.id === copy);
+    if (b >= 0 && b < a) main.splice(a, 0, ...main.splice(b, 1));
+  }
+  main.splice(brief.length > 2 ? 0 : main.length, 0, ...(brief.length ? [{ id: BRIEF, title: '要目', count: brief.length, keys: brief }] : []));
+  return main.concat(lack.length ? { id: MISSING, title: '尚缺', count: lack.length, keys: lack } : []);
 }
 // 眼下是哪一页：记着的那一页还在就是它；那一键改了样、没了，落到收着它的那一页；都不是就头一页
 export function pageAt(sc, ui, chapterId, pages = pagesOf(sc, chapterId)) {
@@ -168,7 +172,7 @@ function keyPane(ctx, key, leaf = null) {
     return coll;
   }
   if (shape === 'list') {
-    return { el: h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key } }, chipsEditor(base, [key], v, key), ctx.yi && ctx.yi.at([key]) ? ctx.yi.line(ctx.yi.at([key])) : null) };
+    return { el: h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key } }, listBody(base, [key], v, key), ctx.yi && ctx.yi.at([key]) ? ctx.yi.line(ctx.yi.at([key])) : null) };
   }
   if (shape === 'map') {
     const lay = sizeOf(v) > BIG_CHARS ? bigLayout(v) : { mode: 'rows', parts: [] };
@@ -187,10 +191,14 @@ function keyPane(ctx, key, leaf = null) {
       return { el: wrap };
     }
     const keys = Object.keys(ctx.yi ? ctx.yi.full([key], v) : v), meta = keys.filter(isMetaKey);
+    if (!keys.length) {   // 空着的一块，同空着的单子一个样
+      return { el: h('div.ws-empty', h('b', '空着'), h('div.ws-pbs', addField(base, [key], v, { label: h('button.ws-pb.zhu', { type: 'button', 'aria-haspopup': 'listbox' }, '＋ 添字段') }))) };
+    }
     return { el: h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key } }, fieldGrid(base, [key], v, { keys: keys.filter((k) => !isMetaKey(k)) }), h('div.ws-addf', addField(base, [key], v)),
       metaFold(ctx, 'fold:' + key, meta, fieldGrid(base, [key], v, { keys: meta }))) };
   }
-  if (shape === 'text' && (PROSE_KEYS.has(key) || v.length > 120 || v.includes('\n'))) return prosePane(base, key, v);
+  const from = Object.keys(ECHO).find((k) => ECHO[k] === key);
+  if (shape === 'text' && (PROSE_KEYS.has(key) || v.length > 120 || v.includes('\n'))) return prosePane(base, key, v, from && v && v === sc[from] && !ui.open.has('echo:' + key) && !(ctx.yi && ctx.yi.at([key])) ? from : '');
   return { el: h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key } }, fieldRow(base, [key], key, v, { removable: true, note: '' })) };
 }
 
@@ -221,19 +229,22 @@ function partsPane(ctx, key, v, parts, { labelOf, nounOf, topOf }) {
   return Object.assign(collectionView(ctx, { segs: [key, part], top: topOf(part), noun: nounOf(part) }), { ears });
 }
 
-// 大块文章：左一幅朱丝栏笺（随字数长），右一条旁注：做什么用、多少字、请国师拟或润色
-function prosePane(ctx, key, value) {
+// 大块文章：左一幅朱丝栏笺（随字数长），右一条旁注：做什么用、多少字、请国师拟或润色。
+// from：这是同一段话存着的第二份，眼下与 from 那一份一字不差（model/doc.js 的 ECHO）——淡淡摆着，不叫作者写两遍，旁注指过去；要两样的，另写一份
+function prosePane(ctx, key, value, from = '') {
   const origin = originId();
   const sc = ctx.doc.scenario;
   const label = '改' + pathLabel(sc, [key]);
   const count = h('small');
   const show = (t) => { const n = t.split('\n').filter((x) => x.trim()).length; count.textContent = cnt(t.replace(/\s/g, '').length) + ' 字' + (n > 1 ? ' · ' + cnt(n) + ' 段' : ''); };
-  const ta = h('textarea', { value, spellcheck: 'false', placeholder: '在这里写', dataset: { fk: key },
+  const ta = h('textarea', { value, readonly: from ? true : null, spellcheck: 'false', placeholder: '在这里写', dataset: { fk: key },
     oninput: () => { ctx.doc.set([key], ta.value, label, { coalesce: key, origin }); show(ta.value); } });
   show(value);
   const asks = ctx.say ? proseAsks(sc, [key], value) : [], yi = ctx.yi && ctx.yi.at([key]);
-  const sheet = h('div.ws-prose' + (yi ? '.yi' : ''), ta, yi ? ctx.yi.line(yi) : null,
-    h('aside', count,
+  const sheet = h('div.ws-prose' + (yi ? '.yi' : '') + (from ? '.dan' : ''), ta, yi ? ctx.yi.line(yi) : null,
+    h('aside', count, from ? [h('p', '眼下与「' + topTitle(from) + '」一字不差，改了那边，这里跟着改。'),
+      h('div', h('button.ws-pb.zhu', { type: 'button', onclick: () => ctx.navigate({ key: from }) }, '到「' + topTitle(from) + '」去改'),
+        h('button.ws-pb', { type: 'button', title: '推演要读另一番话的，在这里写：两份不一样了，就各管各的', onclick: () => { ctx.ui.open.add('echo:' + key); ctx.focus?.(key); ctx.ui.rerender(); } }, '另写一份'))] : null,
       asks.length ? h('div', asks.map((a, i) => h('button.ws-pb' + (i ? '' : '.shi'), { type: 'button', title: a.text, onclick: () => ctx.say(a.text, { send: true, pin: a.pin }) }, a.id === 'draft' ? '请国师拟一篇' : a.label))) : null));
   return { el: h('div.ws-pane.ws-scroll', { dataset: { sk: 'p:' + key } }, yi ? ctx.yi.strike(sheet, yi) : sheet) };
 }

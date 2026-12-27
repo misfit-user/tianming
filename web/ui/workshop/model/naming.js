@@ -3,7 +3,7 @@
 import { TRAITS, VALUES } from './labels.js';
 import { CHOICES, CODE_NAMES, ALSO, RANGE_AT } from './codes.js';
 import { placesOf, own, pick } from './words.js';
-import { nameOfId, taxNameAt } from './known.js';
+import { nameOfId, taxNameAt, looksLikeId } from './known.js';
 import { pigmentName } from './pigments.js';
 
 const HAN = /[㐀-鿿]/;
@@ -26,7 +26,7 @@ const TAX_LISTS = new Set(['fromTaxes', 'taxIds']);
 const ID_KEYS = new Set(['territories', 'garrison', 'location', 'province', 'naturalAllies', 'members']);   // 这几处写的多是编号，不必看像不像
 // 一个值叫什么：查不到、或本就写着中文的，返回 ''。色值称它近哪一样颜料
 export function valueName(sc, segs, v) {
-  if (typeof v !== 'string' || !v || isHan(v)) return '';
+  if (typeof v !== 'string' || !v || (isHan(v) && !looksLikeId(v))) return '';
   if (v[0] === '#') return pigmentName(v);
   for (const p of placesOf(segs)) {
     const list = own(CHOICES, p), codes = own(CODE_NAMES, p), also = own(ALSO, p);

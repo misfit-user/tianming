@@ -99,6 +99,21 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
     own.fire('input');
     check(doc.get(how) === '公推' && !by(r, 'ws-pick').length, '自填：写什么是什么');
 
+    // 别的写法、同一回事（官方卷的「君主」即「一方之主」）：照原写的称，单子上圈着同义的那一支，抽它不算改
+    doc.set(['playerInfo'], { playerRole: '君主' }, '备一处');
+    r = row('playerInfo', 'playerRole');
+    check(by(r, 'ws-sel')[0].textContent === '君主', '格里照原写的称');
+    by(r, 'ws-sel')[0].click();
+    lots = by(r, 'ws-lot');
+    check(lots.filter((e) => e.has('on')).map((e) => e.textContent).join() === '一方之主' && !lots.some((e) => e.textContent.startsWith('君主')), '圈着「一方之主」，不另列一支（' + texts(lots) + '）');
+    check(lots.some((e) => e.textContent === '自定') && !lots.some((e) => e.has('own')), '单子上有「自定」的（另有一格写），不再给「自填」');
+    n = edits();
+    lots.find((e) => e.has('on')).click();
+    check(edits() === n && doc.get(['playerInfo', 'playerRole']) === '君主', '抽圈着的那一支：没改');
+    by(r, 'ws-sel')[0].click();
+    by(r, 'ws-lot').find((e) => !e.has('on')).click();
+    check(edits() === n + 1 && doc.get(['playerInfo', 'playerRole']) !== '君主', '抽别的一支：写它的值');
+
     // 名录：写字寻，回车定；名与编号一笔写上；名录里没有的照写；还没选定的字母不当回车
     r = row('characters', 0, 'faction');
     by(r, 'ws-link')[0].click();

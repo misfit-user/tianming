@@ -35,6 +35,13 @@ export function variableKindLabel(kind) {
   return VARIABLE_KIND[kind] || kind;
 }
 
+// 一棵区划树是哪一方的。各卷写法不一：写 factionName 的、写 name 的、只写势力编号的；玩家那一棵记在 player 下，什么都没写就照主角那一方算
+export function treeName(sc, key) {
+  const root = (sc && obj(sc.adminHierarchy) && obj(sc.adminHierarchy[key]) && sc.adminHierarchy[key]) || {}, id = root.factionId || key;
+  const listed = () => ((Array.isArray(sc && sc.factions) ? sc.factions : []).find((f) => obj(f) && f.id === id) || {}).name;
+  return String(root.factionName || root.name || listed() || (key === 'player' && obj(sc && sc.playerInfo) && sc.playerInfo.factionName) || key);
+}
+
 // 区划：每个势力一棵树。节点 { path, node, depth, childKey, children }
 export function adminTrees(sc) {
   const ah = sc && sc.adminHierarchy;
@@ -44,7 +51,7 @@ export function adminTrees(sc) {
     const root = ah[key];
     if (!obj(root)) continue;
     const base = 'adminHierarchy.' + key;
-    trees.push({ key, path: base, factionId: root.factionId || '', factionName: root.factionName || key, nodes: walkDivisions(root, base, 0) });
+    trees.push({ key, path: base, factionId: root.factionId || '', factionName: treeName(sc, key), nodes: walkDivisions(root, base, 0) });
   }
   return trees;
 }

@@ -82,7 +82,7 @@ function dropPicture(el, take) {
 export function pictureSlip(ctx, face, segs) {
   const doc = ctx.doc, now = () => str(doc.get(segs));
   const own = slip(face, (close) => {
-    const origin = originId(), left = h('div'), note = h('p'), acts = h('div'), at = h('input.ws-in', { spellcheck: 'false', 'aria-label': '网址或站内路径', dataset: { fk: format(segs) + '#at' } });
+    const origin = originId(), left = h('div'), note = h('p'), acts = h('div'), at = h('textarea.ws-in.one', { rows: 1, spellcheck: 'false', 'aria-label': '网址或站内路径', dataset: { fk: format(segs) + '#at' } });
     const file = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => { const f = file.files[0]; file.value = ''; if (f) take(f); } });
     const write = (v) => { if (now() !== v) doc.set(segs, v, say(ctx, segs, v ? '换' : '去'), { origin }); show(); };
     async function take(f) {
@@ -103,7 +103,9 @@ export function pictureSlip(ctx, face, segs) {
         has ? { label: '去掉', hint: '可撤销', stay: true, danger: true, onpick: () => write('') } : null].filter(Boolean), close));
       if (hand) acts.querySelector('button')?.focus({ preventScroll: true });
     }
-    at.addEventListener('change', () => { const v = at.value.trim(); if (v || pictureNote(now()).kind !== 'own') write(v); });
+    const moved = () => { const v = at.value.trim(); if (v || pictureNote(now()).kind !== 'own') write(v); };
+    at.addEventListener('change', moved);
+    at.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); moved(); } });
     show();
     const body = dropPicture(h('div.ws-tu-s', { onpaste: (e) => { const f = e.clipboardData && pictureIn(e.clipboardData.files); if (f) { e.preventDefault(); take(f); } } }, left, h('div', note, acts, at, file)), take);
     return { body, focus: acts.querySelector('button') };
@@ -115,7 +117,7 @@ export function pictureSlip(ctx, face, segs) {
 // 立绘那一格：一小幅、一句话（存在稿子里、站内的、网上的）
 export function pictureEditor(ctx, segs) {
   const face = h('button.ws-in.ws-link.ws-sel.ws-tu-f', { type: 'button', 'aria-haspopup': 'dialog', dataset: { fk: format(segs), live: '' } });
-  face.repaint = () => { const v = ctx.doc.get(segs), said = pictureNote(v); put(face, picture(v, { name: ownerOf(ctx.doc.scenario, segs) }), h('span' + (said.kind === 'none' ? '.ws-ph' : ''), said.text)); };
+  face.repaint = () => { const v = ctx.doc.get(segs), said = pictureNote(v); face.title = said.kind === 'site' ? v : ''; put(face, picture(v, { name: ownerOf(ctx.doc.scenario, segs) }), h('span' + (said.kind === 'none' ? '.ws-ph' : ''), said.text)); };
   face.repaint();
   return pictureSlip(ctx, face, segs).el;
 }

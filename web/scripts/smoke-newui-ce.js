@@ -18,8 +18,8 @@ function check(cond, msg) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-ce-'));
   try {
     const load = copyModules(dir, ['ui/kit/components/ce.js', 'ui/kit/components/kewei.js']);
-    const { ce } = await load('ui/kit/components/ce.js');
-    const { juan } = await load('ui/kit/components/juan.js');
+    const { ce, openBooks } = await load('ui/kit/components/ce.js');
+    const { juan, openScrolls } = await load('ui/kit/components/juan.js');
     const { kewei } = await load('ui/kit/components/kewei.js');
     const root = document.createElement('div'), field = document.createElement('input'), shut = [];
     let below = 0;   // 底下还开着的窗（志窗、势力窗也在窗口上抢先听）听见了几回 Esc
@@ -50,6 +50,7 @@ function check(cond, msg) {
     const j = juan({ title: '卷' });
     esc();
     check(j.closing && open() === '甲', '册上展着卷：先收卷');
+    check(openScrolls() === 0 && document.body.contains(j.el) && openBooks() === 1, '正收拢的卷不算开着（幕还在），册照数');
     esc();
     check(open() === '', '卷还在收拢，再按 Esc 就收册');
     a.open();
@@ -57,6 +58,9 @@ function check(cond, msg) {
     esc();
     check(!must.closing && open() === '甲', '卷要人回话、收不得：册也不动');
     must.close();
+    const read = juan({ title: '靠边读的卷', side: true });
+    check(openScrolls() === 1 && openScrolls({ asking: true }) === 0, '靠边的阅读卷：算开着，不算要人回话');
+    read.close();
     esc();
 
     a.open();

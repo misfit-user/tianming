@@ -9,7 +9,7 @@
 import { h, replaceChildren } from '../core/dom.js';
 import { bus } from '../core/bus.js';
 import { num, numText, roundSig } from '../core/numerals.js';
-import { juan, qianzi, shu, yapaiOff } from '../kit/index.js';
+import { juan, openScrolls, qianzi, shu, yapaiOff } from '../kit/index.js';
 import { plainError } from '../core/plain.js';
 
 const toast = (text) => bus.emit('kernel:toast', { text });
@@ -592,7 +592,7 @@ export function createFangzhi({ root, game, profile, onPerson, onFaction, role =
     bus.emit('zhi:hidden', {});
   }
   window.addEventListener('keydown', (e) => {
-    if (!opened || document.querySelector('.q-juan-veil')) return;
+    if (!opened || openScrolls()) return;
     if (e.key === 'Escape') { e.stopPropagation(); hide(); }
   }, true);
   game.on('game:changed', () => {

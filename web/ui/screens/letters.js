@@ -7,7 +7,7 @@ import { h, replaceChildren } from '../core/dom.js';
 import { bus } from '../core/bus.js';
 import { num } from '../core/numerals.js';
 import { homography } from '../core/homography.js';
-import { qianzi, faceDot as avatar, loadFonts } from '../kit/index.js';
+import { openScrolls, qianzi, faceDot as avatar, loadFonts } from '../kit/index.js';
 
 const FOLD_W = 1180, FOLD_H = 780;
 const PAD_X = 84, PAD_Y = 72, COL = 46;                   // 版心边距与行距：朱丝栏每 46px 一道，版心正好 22 行
@@ -572,7 +572,7 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     await fade(false);
   }
   window.addEventListener('keydown', (e) => {
-    if (!opened || document.querySelector('.q-juan-veil')) return;
+    if (!opened || openScrolls()) return;
     if (e.key === 'Escape') { e.preventDefault(); close(); }
   });
   function resetState() {

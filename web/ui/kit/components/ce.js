@@ -51,6 +51,10 @@ export function ce({ root, id, label = null, kou = '', tabs = null, left = [], r
   return api;
 }
 
+export function openBooks() {
+  return shelf.length;
+}
+
 window.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || !shelf.length || openScrolls()) return;
   const top = shelf[shelf.length - 1];

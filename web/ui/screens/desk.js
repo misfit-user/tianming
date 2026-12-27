@@ -11,7 +11,7 @@ import { homeMode } from '../core/settings.js';
 import { bus } from '../core/bus.js';
 import { num, numText, yearNum, grade } from '../core/numerals.js';
 import { pinned, pinnedFirst, togglePin } from '../core/pins.js';
-import { juan, qianzi, wadang, pai, sealButton, zhou, keben, btn, clock, lipai, qiPanel, tag, tiao, kaiguan, kewei, closeSideScrolls } from '../kit/index.js';
+import { juan, openScrolls, closeSideScrolls, openBooks, qianzi, wadang, pai, sealButton, zhou, keben, btn, clock, lipai, qiPanel, tag, tiao, kaiguan, kewei } from '../kit/index.js';
 import { LOOK_QINGLV_AGED } from '../scene/map/looks.js';
 import { realmTitle } from '../scene/map/labels.js';
 import { createDive } from '../scene/transitions.js';
@@ -626,9 +626,9 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     const left = x + 24 + b.width > innerWidth - 12 ? x - b.width - 18 : x + 24;
     card.style.transform = `translate(${Math.round(left)}px, ${Math.round(Math.max(90, Math.min(innerHeight - b.height - 16, y - 40)))}px)`;
   }
-  // Esc 先收人物窗、再收寻人（挂在 document 的捕获段：册页、卷轴、可为单在 window 上先收，收了就不传到这里），都收了才轮到暂停、起身
+  // Esc 先收人物窗、再收寻人（挂在 document 的捕获段：可为单、卷、册在 window 上先收，收了就不传到这里），都收了才轮到暂停、起身
   document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || document.querySelector('.q-juan-veil, .ce-ov.on, .q-kewei')) return;
+    if (e.key !== 'Escape' || openScrolls()) return;
     const top = renwu.open ? renwu : xunren.open ? xunren : null;
     if (!top) return;
     e.stopPropagation();
@@ -638,8 +638,10 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   window.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || dive.mode !== 'map') return;
     if (!homeMap()) return dive.rise();
-    if (!document.querySelector('.q-juan-veil, .ce-ov.on')) pause();
+    if (!openScrolls()) pause();
   });
+  // 有东西盖着，时钟与书目的键不应：要人回话的卷；坐在案前时，居中摊开的册、阅读卷也算
+  const covered = () => (booksDocked() ? openScrolls({ asking: true }) : openScrolls() || openBooks()) > 0;
   // 空格：时钟暂停/继续；数字键 1–5 在时钟启用时切五档速度（其余数字键仍开右侧书目）
   window.addEventListener('keydown', (e) => {
     if (e.code !== 'Space' && e.key !== ' ') return;
@@ -647,8 +649,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     const t = e.target;
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(t.tagName))) return;
     if (!el.classList.contains('on') && dive.mode !== 'map') return;
-    const blocking = booksDocked() ? '.q-juan-veil:not(.side)' : '.ce-ov.on, .q-juan-veil';
-    if (document.querySelector(blocking) || game.select.date().busy || per.previewing) return;
+    if (covered() || game.select.date().busy || per.previewing) return;
     if (!game.clock.state().enabled) return;
     e.preventDefault();
     game.clock.togglePause();
@@ -659,10 +660,9 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     const t = e.target;
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
     if (!el.classList.contains('on') && dive.mode !== 'map') return;
-    const blocking = booksDocked() ? '.q-juan-veil:not(.side)' : '.ce-ov.on, .q-juan-veil';
-    if (document.querySelector(blocking) || game.select.date().busy) return;
+    if (covered() || game.select.date().busy) return;
     if (e.key === 'Home') {
-      if (dive.mode !== 'map' || dive.busy || picking || document.querySelector('.ce-ov.on, .q-kewei')) return;
+      if (dive.mode !== 'map' || dive.busy || picking || openBooks() || document.querySelector('.q-kewei')) return;
       const center = focus?.center || regionList()[byPlace(per.location)[0]]?.center || regionList()[byPlace(per.capital)[0]]?.center;
       if (center) { e.preventDefault(); flyMapTo(center, 820); }
       return;
@@ -1859,7 +1859,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   // ---------- 暂停（Esc，或内核的暂停入口改道而来）：续、案卷、典章、实录、诸般数目、帮助、退位、回启幕 ----------
   let pausing = false;
   function pause() {
-    if (pausing || !el.classList.contains('on') || (dive.mode !== 'desk' && !homeMap()) || dive.busy || docket.opened || edictPage.opened || lettersPage.opened || audiencePage.opened || courtPage.opened || mizhaoPage.opened || keyiPage.opened || document.querySelector('.q-juan-veil')) return;
+    if (pausing || !el.classList.contains('on') || (dive.mode !== 'desk' && !homeMap()) || dive.busy || docket.opened || edictPage.opened || lettersPage.opened || audiencePage.opened || courtPage.opened || mizhaoPage.opened || keyiPage.opened || openScrolls()) return;
     pausing = true;
     const item = (label, fn) => h('button.q-yapai.pz-item', { type: 'button', onclick: () => { j.close('ok'); fn(); } }, label);
     const j = juan({

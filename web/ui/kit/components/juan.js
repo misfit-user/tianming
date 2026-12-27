@@ -9,7 +9,7 @@ import { yapai } from './controls.js';
 
 const stack = [];
 const emitModal = () => {
-  const count = stack.filter((j) => !j.side).length;
+  const count = openScrolls({ asking: true });
   bus.emit('ui:modal', { open: count > 0, count });
 };
 
@@ -65,8 +65,9 @@ window.addEventListener('keydown', (e) => {
   }
 }, true);
 
-export function openScrolls() {
-  return stack.length;
+// 此刻展着几卷（正收拢的不算）；asking：只数要人回话的，靠边的阅读卷不数
+export function openScrolls({ asking = false } = {}) {
+  return asking ? stack.filter((j) => !j.side).length : stack.length;
 }
 
 // 收起靠边的阅读卷（右边另开一扇时用）

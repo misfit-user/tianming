@@ -9,7 +9,7 @@
 import { h, replaceChildren } from '../core/dom.js';
 import { bus } from '../core/bus.js';
 import { num, numText, roundSig, turnTag } from '../core/numerals.js';
-import { ce, qianzi } from '../kit/index.js';
+import { ce, openScrolls, qianzi } from '../kit/index.js';
 
 // 势力读数块：内核的记数写阿拉伯字（「195 块」「182万」「1.50亿」），照记数设置改写，与册里别处一路
 const statText = (v) => String(v).replace(/(\d+(?:\.\d+)?)\s*(亿|万)?/g, (_, d, u) => num(Number(d) * (u === '亿' ? 1e8 : u === '万' ? 1e4 : 1)));
@@ -479,7 +479,7 @@ export function createRealm({ root, game, profile, onPerson, onAudience, onCourt
     bus.emit('shili:hidden', {});
   }
   window.addEventListener('keydown', (e) => {
-    if (!docked || bk.opened || e.key !== 'Escape' || document.querySelector('.q-juan-veil, .q-kewei')) return;
+    if (!docked || e.key !== 'Escape' || openScrolls()) return;
     e.stopPropagation();
     hideDock();
   }, true);

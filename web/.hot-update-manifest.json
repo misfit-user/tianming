@@ -7096,8 +7096,8 @@
     },
     {
       "path": "ui/kit/components/ce.js",
-      "sha256": "c0874c231439d50f7bee400e8210bafb8dc761e1343b967842bb1e23fa669517",
-      "size": 3074
+      "sha256": "8e499c215b2620210eb281afba046b993a3efe6379ab294e0bddd7e67bb5ac99",
+      "size": 3130
     },
     {
       "path": "ui/kit/components/clock.js",
@@ -7111,8 +7111,8 @@
     },
     {
       "path": "ui/kit/components/juan.js",
-      "sha256": "88639255c1c08fb353cb634ca61bafbe25a1691b5d0cdb493e0250b26ac5ed27",
-      "size": 3759
+      "sha256": "23e2f4c8689cac89eed2f77b9b83246218b0ed20d3e0feaba8bb2d3d7be01a00",
+      "size": 3929
     },
     {
       "path": "ui/kit/components/kewei.js",
@@ -7151,8 +7151,8 @@
     },
     {
       "path": "ui/kit/index.js",
-      "sha256": "b58fbfd8b78452cdc50ef14716058e423fccb1fcb277ba819d7b5d28e1aaa32d",
-      "size": 811
+      "sha256": "9f4d740f7c1893df2b1c22319a9cb0ca34fb106d49ca909da900cffe7a658197",
+      "size": 822
     },
     {
       "path": "ui/kit/ornaments.js",
@@ -7206,8 +7206,8 @@
     },
     {
       "path": "ui/scene/map/index.js",
-      "sha256": "da7692e62dc2112ba5f33adbdcc737c0b5fa76cfc031d84c8287f6c64b8ab695",
-      "size": 75261
+      "sha256": "460fac4f0db1281e39df8529fec6ebb2bf24aaed2fb3a401bc629d429be20f5b",
+      "size": 75266
     },
     {
       "path": "ui/scene/map/labels.js",
@@ -7376,8 +7376,8 @@
     },
     {
       "path": "ui/screens/audience.js",
-      "sha256": "04e358fa4859880d85675a75767dd00d320da8b432f7bbd92fa795227a19a81e",
-      "size": 24196
+      "sha256": "f29c764923e8977b6bc8cd6ac5c9778e40c1671618662bfe4ee81f94b12ec449",
+      "size": 24184
     },
     {
       "path": "ui/screens/battle.css",
@@ -7416,8 +7416,8 @@
     },
     {
       "path": "ui/screens/desk.js",
-      "sha256": "b5aa51ba5fdeb46c1c33c4427dac0ca63b498bd92fc25e8701810bcc9b3138e3",
-      "size": 134787
+      "sha256": "41ce956e9ed1f870307041de394b5a26d0405cd56eeb359c85fd8dcb5aca7497",
+      "size": 134709
     },
     {
       "path": "ui/screens/docket.css",
@@ -7426,8 +7426,8 @@
     },
     {
       "path": "ui/screens/docket.js",
-      "sha256": "3d045e5833ef14bc7d14cab4810568843496656c3d1832d0f811f468ba32986e",
-      "size": 24929
+      "sha256": "aba8eec44fd413e0367a2ee9f0effbbc042a8259a68b94dd661c7ca21d4151b0",
+      "size": 24917
     },
     {
       "path": "ui/screens/edict.css",
@@ -7436,8 +7436,8 @@
     },
     {
       "path": "ui/screens/edict.js",
-      "sha256": "669c5caff6909c036fa1cf0c4d60a56e4fce94b257d6d8a2ce9abc15553fb386",
-      "size": 13308
+      "sha256": "19962abbb81dae525de6bacf6f3e7e6adf445d71307ff54fcb76905e8b24a268",
+      "size": 13296
     },
     {
       "path": "ui/screens/endgame.css",
@@ -7456,8 +7456,8 @@
     },
     {
       "path": "ui/screens/fangzhi.js",
-      "sha256": "dbe016293320716d57df4a1565e4aec08ad6ffaa9f89d4b680cf9b7f53425672",
-      "size": 46756
+      "sha256": "574e768b6ba49b43d8208c6af2b631c087a99bdf21c085e87de4455e05fcb99b",
+      "size": 46744
     },
     {
       "path": "ui/screens/fiscal.css",
@@ -7551,8 +7551,8 @@
     },
     {
       "path": "ui/screens/letters.js",
-      "sha256": "e0f5304e8c79d52474a47772aea772248bc43f4ec22b2fb822933821004f4b1c",
-      "size": 31671
+      "sha256": "cfa83f0135566b850b5cbc3b106dc32992c2cff5dd3fc3165fd9d4cb0ad38d3f",
+      "size": 31659
     },
     {
       "path": "ui/screens/loading.js",
@@ -7576,8 +7576,8 @@
     },
     {
       "path": "ui/screens/mizhao.js",
-      "sha256": "30015c17b553c22080b4402755c1b544331afa5dc92c1f121d91bba8a8705286",
-      "size": 11798
+      "sha256": "afd998f0bc12f160bb34752192b9faaa02d46fac03c7d4da4ea33369a2ef8440",
+      "size": 11786
     },
     {
       "path": "ui/screens/notices.js",
@@ -7621,8 +7621,8 @@
     },
     {
       "path": "ui/screens/realm.js",
-      "sha256": "6a092fb79ee775efa29803ac857dfa7c05332bc21309946019fb47356b3f78f1",
-      "size": 41040
+      "sha256": "da788509a1abccb76e4afc2b165d8096df7512e36f2bf5e8e56e6d27f3d6ae08",
+      "size": 41005
     },
     {
       "path": "ui/screens/referee-rehearsal.js",
@@ -7691,8 +7691,8 @@
     },
     {
       "path": "ui/screens/wentian.js",
-      "sha256": "e3dd76dc007badc70d0ddb83aa196574a816c09e216c0dce3fd30a5f917efd2d",
-      "size": 11172
+      "sha256": "4be02f1316e994ca436b67d4a99f05e0b50770f8e25dd1656e3fd37a8614d408",
+      "size": 11160
     },
     {
       "path": "ui/screens/wenyuan.css",

@@ -214,7 +214,7 @@ export async function createMapView(stage, { regions = [], factions = {}, labelL
   const panTmp = new THREE.Vector3(), offTmp = new THREE.Vector3(), sph = new THREE.Spherical();
   function steer(dt) {
     const dist = camera.position.distanceTo(controls.target);
-    if (keysDown.size && !document.querySelector('.q-juan-veil, .ce-ov.on, .q-kewei')) {
+    if (keysDown.size && !document.querySelector('.q-juan-veil.open, .ce-ov.on, .q-kewei')) {
       let dx = 0, dz = 0;
       for (const k of keysDown) { dx += KEY_PAN[k][0]; dz += KEY_PAN[k][1]; }
       const az = Math.atan2(camera.position.x - controls.target.x, camera.position.z - controls.target.z);

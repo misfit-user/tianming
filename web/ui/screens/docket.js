@@ -7,7 +7,7 @@ import { h, replaceChildren } from '../core/dom.js';
 import { bus } from '../core/bus.js';
 import { num, grade } from '../core/numerals.js';
 import { homography } from '../core/homography.js';
-import { juan, zhou, yapai, faceDot, loadFonts } from '../kit/index.js';
+import { juan, openScrolls, zhou, yapai, faceDot, loadFonts } from '../kit/index.js';
 
 const FOLD_W = 1180, FOLD_H = 780;                       // 字层的版面（像素），贴到纸面四角
 const PAPER = { w: 760, h: 500, x: 0, z: 0, rot: 0.02, panels: 6 };   // 摊开的折子（毫米）
@@ -425,7 +425,7 @@ export function createDocket({ root, study, game, profile, onClose, onSummon, on
   }
 
   window.addEventListener('keydown', (e) => {
-    if (!opened || e.target === reply || document.querySelector('.q-juan-veil')) return;
+    if (!opened || e.target === reply || openScrolls()) return;
     if (e.key === 'ArrowLeft') { e.preventDefault(); turnPage(1); }
     else if (e.key === 'ArrowRight') { e.preventDefault(); turnPage(-1); }
     else if (e.key === 'PageDown') { e.preventDefault(); go(cur + 1); }

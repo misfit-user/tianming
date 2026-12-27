@@ -6,7 +6,7 @@ import { h, replaceChildren } from '../core/dom.js';
 import { bus } from '../core/bus.js';
 import { num } from '../core/numerals.js';
 import { homography } from '../core/homography.js';
-import { juan, qianzi, loadFonts } from '../kit/index.js';
+import { juan, openScrolls, qianzi, loadFonts } from '../kit/index.js';
 
 const FOLD_W = 1180, FOLD_H = 780;
 const SCROLL = { w: 690, h: 454, x: 0, z: -10, rot: 0.015 };
@@ -252,7 +252,7 @@ export function createEdict({ root, study, game, profile, onClose, onPromulgate 
     await fade(false);
   }
   window.addEventListener('keydown', (e) => {
-    if (!opened || document.querySelector('.q-juan-veil')) return;
+    if (!opened || openScrolls()) return;
     if (e.key === 'Escape') { e.preventDefault(); close(); }
   });
   game.on('game:entered', () => { if (opened) { prof = profile(); fill(); } });

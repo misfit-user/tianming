@@ -62,7 +62,7 @@ function textPair(before, after, folds, over) {
 // 一条里头的那张图：item 是那一条（稿上可能还没有它）
 const pictureOf = (src, sc, segs, item) => picture(src, { name: String(item.name || item.title || ''), open: () => showPictures([{ src }], atPlace(sc, segs)) });
 // 各项摊开：照案头的分组，一项一行。sc、segs、kind：在哪一份稿子的哪儿、哪一类（称呼照那里）
-export function fieldList(sc, segs, item, kind) {
+function fieldList(sc, segs, item, kind) {
   const f = fieldsOf(sc, segs, item, kind);
   return h('dl.ag-fields', f.groups.map((g) => [f.groups.length > 1 && g.title ? h('dt.t', g.title) : null,
     g.rows.map((r) => {

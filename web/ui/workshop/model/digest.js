@@ -8,7 +8,7 @@ import { isPicture, pictureWords } from './pictures.js';
 const isPlain = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : '');
 const isFlat = (v) => Array.isArray(v) && v.every((x) => typeof x === 'string' || typeof x === 'number');
-export const isBlank = (v) => v == null || (typeof v === 'string' ? !v.trim() : Array.isArray(v) ? !v.length : isPlain(v) ? Object.values(v).every(isBlank) : false);
+const isBlank = (v) => v == null || (typeof v === 'string' ? !v.trim() : Array.isArray(v) ? !v.length : isPlain(v) ? Object.values(v).every(isBlank) : false);
 
 // 名下的几样。人：字号、官职、所属势力、党派、年岁、在哪；区划：哪一级、谁家的；别的照名录上那一行小字
 export function factsOf(kind, item, sc) {

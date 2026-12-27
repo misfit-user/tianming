@@ -98,7 +98,7 @@ export function linkAt(sc, segs, roster = null) {
 }
 
 // 标在字段旁的话：认得的不说；认不得的说清楚是哪一种
-export function linkWord(res, kind) {
+function linkWord(res, kind) {
   const noun = LINK_NOUN[kind] || '条目';
   if (res.status === 'ok') return res.renamed ? '名与编号不合：编号指的是「' + res.entry.name + '」' : '';
   if (res.status === 'missing') return '未匹配：' + noun + '名录里没有';

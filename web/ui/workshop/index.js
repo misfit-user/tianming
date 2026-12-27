@@ -36,12 +36,3 @@ export async function openWorkshop({ stage = null, onPlaytest = null, onClose = 
     onClose: (why) => { current = null; onClose?.(why); } });
   return current;
 }
-
-export function workshopOpen() {
-  return !!current;
-}
-
-// 开发与冒烟用：拿到当前的稿子
-export function workshopSession() {
-  return session;
-}

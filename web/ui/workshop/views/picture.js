@@ -56,14 +56,14 @@ export function showPictures(list, { title = '', note = '', framed = false, acti
 }
 
 // 拣一张图放进 segs 那一处：先缩好再写；不成说明缘由，稿子不动
-export async function takePicture(ctx, segs, file, origin = originId()) {
+async function takePicture(ctx, segs, file, origin = originId()) {
   let made;
   try { made = await print(file); } catch (err) { ctx.notice((err && err.message) || '这张图放不进来', 'warn'); return; }
   ctx.doc.set(segs, made.src, say(ctx, segs, '换'), { origin });
 }
 const pictureIn = (list) => [...(list || [])].find((f) => /^image\//.test(f.type));
 // 图直接拖到这一处来
-export function dropPicture(el, take) {
+function dropPicture(el, take) {
   const has = (e) => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
   el.addEventListener('dragover', (e) => { if (has(e)) { e.preventDefault(); el.classList.add('drag'); } });
   el.addEventListener('dragleave', () => el.classList.remove('drag'));

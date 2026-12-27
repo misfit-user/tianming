@@ -45,4 +45,3 @@ export async function recode(blob, enc, hear = () => {}) {
   }
   return new Blob(parts);
 }
-export const ENC_CN = { gb18030: '国标码', big5: '大五码', 'utf-16le': 'UTF-16', 'utf-16be': 'UTF-16' };

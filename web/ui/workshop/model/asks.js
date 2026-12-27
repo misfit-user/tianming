@@ -17,7 +17,7 @@ export const PROSE_KEYS = new Set(['bio', 'desc', 'description', 'background', '
   'personalGoal', 'speechStyle', 'diction', 'persona', 'aiPersonaText', 'history', 'strategy', 'longTermStrategy', 'aiStrategy', 'ideology', 'narrative',
   'narrativeContext', 'content', 'text', 'context', 'historicalContext', 'historicalNote', 'historicalFallNote', 'stateDescription', 'economyDescription',
   'attitudeDetail', 'valueSystem', 'currentAgenda', 'duties', 'summary', 'detail', 'mainstream']);
-export const isProse = (segs, value) => {
+const isProse = (segs, value) => {
   const key = Array.isArray(segs) && segs.length ? segs[segs.length - 1] : null;
   return typeof key === 'string' && PROSE_KEYS.has(key) && (value == null || typeof value === 'string');
 };
@@ -182,7 +182,7 @@ export function nextAsks(sc, landed, { historical = true, checked = false } = {}
 // each：{ label, text, pin? }；kind: 'explain' 的那一条不拟话，直接请国师讲解（只读）。
 // 查出了缺漏才有的那几条（不是例行的「核一核」）另带 found：查出了什么（一句话）、names：头几个是谁、at：头一处在卷里哪儿、go：自己动手的钮叫什么（缺省「去看」）、
 // key：是哪一种毛病（与体检说的是同一回事的，用体检的名目，见 checkup.js）——总览的单子照这几样列
-export const EXPLAIN = Object.freeze({ kind: 'explain', label: '讲讲这一卷', tip: '只读：请国师把这一卷讲一遍——玩家处境、核心矛盾、关键人物、上手建议' });
+const EXPLAIN = Object.freeze({ kind: 'explain', label: '讲讲这一卷', tip: '只读：请国师把这一卷讲一遍——玩家处境、核心矛盾、关键人物、上手建议' });
 const GAPS = Object.freeze({ label: '看看还缺什么', text: '看看这一卷离「能开局、好玩」还差什么：先查运行所需的缺口，再挑最要紧的几处补上。' });
 
 // 一张表里哪几条的某格认不出（关联选择那一套认法，只数运行时凭它去找的几处）→ 下标

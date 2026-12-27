@@ -17,7 +17,7 @@ const key = (s) => flat(s).toLowerCase().replace(/[\p{P}\p{S}\s]+/gu, '');
 const fresh = () => 'g' + Math.random().toString(36).slice(2, 10);
 
 // 全文里取短名：说得短的就是它；长的取「：」「（」或头一个逗号之前的那半句
-export function shortOf(text) {
+function shortOf(text) {
   const s = flat(text).replace(/[。；;，,、：:\s]+$/, '');
   if (Array.from(s).length <= SHORT) return s;
   for (const re of [/[：:（(；;。]/, /[，,]/]) {

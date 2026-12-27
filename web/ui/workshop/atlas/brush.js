@@ -4,7 +4,7 @@
 // 不拿笔的，签上也能整道改归一方（wash），与抹过这一道一样算、一样写。
 import { h } from '../../core/dom.js';
 import * as eng from '../../adapter/workshop-atlas.js';
-import { relocate, byCells } from './pick.js';
+import { relocate } from './pick.js';
 import { fromRoster, fromLots } from './form.js';
 
 const msg = (err) => String((err && err.message) || err || '未知的错');

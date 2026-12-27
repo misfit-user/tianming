@@ -33,7 +33,7 @@ export const isAside = (text) => /^（[^]*…）$/.test(String(text || '').trim(
 const KIND_CN = [['read', '查看'], ['write', '动笔'], ['check', '核对'], ['note', '记事']];
 export const tallyOf = (kinds) => KIND_CN.map(([k, label]) => [label, kinds.filter((x) => x === k).length]).filter(([, n]) => n).map(([label, n]) => label + ' ' + n).join(' · ');
 
-export function shortVal(v, max = 48) {
+function shortVal(v, max = 48) {
   if (v == null || v === '') return '空';
   if (typeof v === 'boolean') return v ? '是' : '否';
   if (Array.isArray(v)) {

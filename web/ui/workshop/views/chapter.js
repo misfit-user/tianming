@@ -28,7 +28,7 @@ export function countOf(sc, key) {
 
 // 一章分几页：零碎的（数、是否、短文）并成一页「要目」；成列、成套、长文的各占一页；运行时会读而卷里没有的归「尚缺」。
 // 舆图例外：卷里还没有，这一页也在——空图上起头（请国师铺、照旧图起、自己绘），用不着先到「尚缺」去补
-export const BRIEF = '#brief';
+const BRIEF = '#brief';
 export const MISSING = '#missing';
 const isBrief = (k, v) => v === null || typeof v === 'number' || typeof v === 'boolean' || (typeof v === 'string' && !PROSE_KEYS.has(k) && v.length <= 400);
 export function pagesOf(sc, chapterId) {
@@ -134,7 +134,7 @@ function missingPane(ctx, chapterId, keys) {
 const mapKeys = (sc) => ['map', 'mapData'].filter((k) => isPlain(sc[k]) && Array.isArray(sc[k].regions) && sc[k].regions.length);
 
 // 一个顶层键的编辑处。leaf()：前后各是哪一页（自带版心的，没选着哪一条时照它翻页）
-export function keyPane(ctx, key, leaf = null) {
+function keyPane(ctx, key, leaf = null) {
   const { doc, ui } = ctx;
   const sc = doc.scenario;
   const v = sc[key];

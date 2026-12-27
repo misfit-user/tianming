@@ -17,7 +17,7 @@ const GROUP_CN = {
   'native-start': '原生开局', history: '史实', numbers: '数值'
 };
 
-export function idNames(sc) {
+function idNames(sc) {
   const map = new Map();
   for (const k of Object.keys(sc || {})) {
     const v = sc[k];

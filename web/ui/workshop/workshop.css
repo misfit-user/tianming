@@ -1114,7 +1114,6 @@ button.ws-g-cover:focus-visible { outline-offset: -.25rem; }
 .ws-idea .by { --bi: var(--verm); }
 .ws-idea .by .ws-i-more:not(.by) { --bi: var(--ink); }
 .ws-idea .by > input.ws-in { animation: ws-xie var(--t-3) var(--ease-out); }
-@keyframes ws-xie { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
 /* 左边：写出来的内封，底下一张差事单 */
 .ws-i-side { flex: none; display: flex; flex-direction: column; gap: 1rem; width: 18.5rem; min-height: 0; overflow: hidden auto; }
 .ws-i-ye { flex: 1 1 27rem; display: flex; min-height: 15rem; max-height: 36rem; }

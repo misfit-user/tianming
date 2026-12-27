@@ -8,7 +8,7 @@ export const WHOLE = 8000;   // 短到这样的，随话附上全文
 const SAVE_AS = { pdf: 'Word（.docx）或纯文本', doc: '.docx', wps: '.docx', rtf: '.docx', odt: '.docx', pages: '.docx', xls: '.xlsx', et: '.xlsx', ods: '.xlsx', numbers: '.xlsx', ppt: '.docx', pptx: '.docx', mobi: '.epub', azw3: '.epub', caj: 'Word 或纯文本' };
 const PACKED = /^(?:zip|rar|7z|gz|tar)$/, TABLE = /^(?:csv|tsv|xlsx)$/, JSONISH = /^(?:json|geojson|topojson|jsonl|ndjson)$/, PAGE = /^(?:html?|xhtml)$/;
 const JUNK = /(?:^|\/)(?:\.[^/]*|Thumbs\.db|desktop\.ini|__MACOSX|node_modules)(?:\/|$)/i;
-export const extOf = (name) => { const m = /\.([^./\\]{1,9})$/.exec(name); return m ? m[1].toLowerCase() : ''; };
+const extOf = (name) => { const m = /\.([^./\\]{1,9})$/.exec(name); return m ? m[1].toLowerCase() : ''; };
 export const isJunk = (path) => JUNK.test(path);
 
 // 开头是规矩的 UTF-8、后头却不是：再往后找一截不成字的，照它认（表头是英文、正文是国标的表格常是这样）

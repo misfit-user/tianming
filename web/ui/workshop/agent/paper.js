@@ -3,7 +3,7 @@
 import { h, replaceChildren as put } from '../../core/dom.js';
 import { upright } from '../views/upright.js';
 import { SHEET, cutAfter, cutBefore, headOf, rowsOf, pieces, sepOf, cells, bands } from '../model/leaf.js';
-import { lastUpTo, chapterAt } from '../model/tome.js';
+import { chapterAt } from '../model/tome.js';
 
 const BACK = 1200;     // 翻到一处，往前找行首至多找这么多字
 const SAMPLE = 6000;   // 表的栏宽照头这么多字量

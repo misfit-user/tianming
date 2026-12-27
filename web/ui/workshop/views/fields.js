@@ -29,7 +29,7 @@ export const BIG_CHARS = 60000;        // 顶层一整块超过这么多字的�
 export const isPlain = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 export const sizeOf = (v) => { try { return JSON.stringify(v).length; } catch (_err) { return Infinity; } };
 export const wan = (n) => (Math.abs(n) >= 1e8 ? (n / 1e8).toFixed(2).replace(/\.?0+$/, '') + '亿' : (n / 1e4).toFixed(1).replace(/\.0$/, '') + '万');
-export const deepCopy = (v) => (v == null || typeof v !== 'object' ? v : JSON.parse(JSON.stringify(v)));
+const deepCopy = (v) => (v == null || typeof v !== 'object' ? v : JSON.parse(JSON.stringify(v)));
 
 // 没法逐项摆的：键成百上千的一层（多半是对照表）、成列的坐标一类又太长的。条目再多都摆得下——点开哪一条才铺哪一条，一回只列一批
 const tooBig = (v) => (Array.isArray(v) ? listForm(v) === 'raw' && sizeOf(v) > BIG_CHARS : isPlain(v) && Object.keys(v).length > BIG_MAP_KEYS);
@@ -109,7 +109,7 @@ function askTag(ctx, segs) {
 }
 
 // roomy：这一格宽敞（一项占半栏、整行的），短的几样都写出来圈
-export function valueEditor(ctx, segs, value, key, help = helpOf(segs), { roomy = false } = {}) {
+function valueEditor(ctx, segs, value, key, help = helpOf(segs), { roomy = false } = {}) {
   if (isPictureField(key, value)) return pictureEditor(ctx, segs);
   const shape = shapeOf(value);
   const lk = shape === 'text' || shape === 'none' ? linkOf(segs) : null;
@@ -178,7 +178,7 @@ function rosterFor(doc, kind) {
 // 引用别的表的一格（所属势力、首领、任职者、统帅、关系两头……）：点开从名录里挑（roster.js），按名、编号、头衔都寻得到；
 // 落笔写名，照运行时的规矩一并写编号（model/links.js）。名录里没有的也能照写——师承、父母多是史上的人；
 // 运行时凭它找人的几处，认不出就在下面标「未匹配」
-export function linkEditor(ctx, segs, value, key, lk) {
+function linkEditor(ctx, segs, value, key, lk) {
   const doc = ctx.doc;
   const path = format(segs);
   const noun = LINK_NOUN[lk.kind];

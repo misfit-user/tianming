@@ -4,7 +4,7 @@ import { REALM_INKS } from '../../scene/map/politics.js';
 
 const isPlain = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 
-export const INK_NAMES = '缃黄 朱膘 石青 石绿 藕荷 赭石 黛 秋香 胭脂 苍青 驼 檀 松花 靛紫 杏红 竹青'.split(' ');   // 次序照 REALM_INKS
+const INK_NAMES = '缃黄 朱膘 石青 石绿 藕荷 赭石 黛 秋香 胭脂 苍青 驼 檀 松花 靛紫 杏红 竹青'.split(' ');   // 次序照 REALM_INKS
 export const INKS = REALM_INKS.map((hex, i) => [INK_NAMES[i], hex]);
 export const MORE = [
   ['朱砂', '#b5382a'], ['丹', '#d9682f'], ['茜', '#a93a45'], ['绛', '#7e2430'], ['桃红', '#d98a94'], ['雄黄', '#d98a2b'], ['藤黄', '#e0ad2f'], ['栗', '#6e4230'],

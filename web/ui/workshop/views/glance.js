@@ -84,7 +84,7 @@ function sumLine(ctx, sc) {
 }
 
 // 缺的那一样自己动手怎么补 → { label, run }；这会儿没法补的（还没有人物时定主角）回 null
-function fillItem0(ctx, it, entry) {
+function fillItem(ctx, it, entry) {
   const go = (chapter, key) => () => ctx.navigate({ chapter, key });
   switch (it.id) {
     case 'factions': return { label: '立一方势力', run: () => addFirst(ctx, 'factions', 'factionsSociety') };
@@ -97,11 +97,6 @@ function fillItem0(ctx, it, entry) {
     case 'atlas': return { label: '去舆图章', run: go('adminMap', null) };
     default: return null;
   }
-}
-function fillItem(ctx, it, entry) {
-  const f = fillItem0(ctx, it, entry);
-  if (f) f.run();
-  else ctx.notice('先添一位人物，再从名录里定主角');
 }
 
 // ---------- 可以办的事 ----------
@@ -167,7 +162,7 @@ function workBoard(ctx, items, entry, bare, face) {
 function workRow(ctx, r, entry, { first, hand }) {
   const { doc } = ctx;
   const b = (label, run, cls = '.bare', title = null) => h('button.ws-pb' + cls, { type: 'button', title, onclick: run }, label);
-  const own = r.item ? fillItem0(ctx, r.item, entry) : null;
+  const own = r.item ? fillItem(ctx, r.item, entry) : null;
   const names = r.names.slice(0, 6).join('、') + (r.names.length > 6 || r.more ? '……' : '');
   return h('li.' + r.level, h('i', (chapterById(r.chapter) || {}).short === '总览' ? '体检' : chapterById(r.chapter).short),
     h('div', h('b', r.text), names ? h('small', { title: names }, names) : null),

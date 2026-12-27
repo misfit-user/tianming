@@ -1,5 +1,5 @@
 // 剧本工坊 · 运行时字段规格：内核开局时读哪些顶层字段、写进哪里（转述内核，故在适配层）。
-// 由旧工坊 web/preview/scenario-editor-reset-app.js 的 RUNTIME_FIELD_SURFACES / PROVENANCE_LABELS 一次性抽出（vm 求值，中文逐字保留）；
+// 由旧工坊 web/preview/scenario-editor-reset-app.js 的 RUNTIME_FIELD_SURFACES 一次性抽出（vm 求值，中文逐字保留）；
 // 唯一改动：元首专属词换中立词（诏令→政令），见 docs/workshop-newui-20261219/plan.md §五。
 // FIELD_SURFACES 同时原样交给国师（runAuthoringLoop 的 fieldSurfaces）。纯数据，不碰内核全局。
 
@@ -110,10 +110,3 @@ export const FIELD_SURFACES = Object.freeze([
   sf("aiAutoEnrich", "AI 自动补全开关", "AI 规则", "rulesAi", "structured-workbench", "正式启动会用它判断是否需要运行自动补全。", ["正式启动","天启官方"], false),
   sf("isFullyDetailed", "是否完整详设", "AI 规则", "rulesAi", "structured-workbench", "正式启动会用它跳过自动补全。", ["正式启动","天启官方"], false)
 ]);
-
-export const PROVENANCE = Object.freeze({
-  both: Object.freeze({ label: "共", title: "两个官方剧本都用此字段" }),
-  tianqi: Object.freeze({ label: "启", title: "仅天启七年官方剧本用此字段" }),
-  shaosong: Object.freeze({ label: "宋", title: "仅绍宋·建炎元年官方剧本用此字段" }),
-  outside: Object.freeze({ label: "外", title: "不在任何官方剧本中（自定义/扩展字段）" })
-});

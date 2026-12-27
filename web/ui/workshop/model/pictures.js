@@ -18,7 +18,7 @@ export function framing(w, h) {
 
 export const HEAVY = 600 * 1024;   // 存进稿子的一张图过了这么大，提一句可以压一压（工坊自己存的百来 KB）
 export const bytesOf = (v) => Math.round(String(v).length * 3 / 4);
-export const sizeText = (n) => (n >= 1024 * 1024 ? (n / 1024 / 1024).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
+const sizeText = (n) => (n >= 1024 * 1024 ? (n / 1024 / 1024).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
 const fileOf = (s) => { const t = s.split(/[?#]/)[0].split('/').pop(); try { return decodeURIComponent(t); } catch (_err) { return t; } };
 const hostOf = (s) => { try { return new URL(s).host; } catch (_err) { return ''; } };
 

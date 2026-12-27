@@ -112,4 +112,4 @@ export const lonLatAt = (idx, xy) => M().survey.frame(idx.map).exact(xy);
 // 回 { set(idx, scene, refit)（回：是不是换了一幅纸，镜头从头收了）, zoom, flyTier, fit, look(图上的一框), sight()（眼下看得见的那一框）, pan, nudge, clearPoint, repaint, readCamera, restoreCamera, realmPaint, selection, hasShape, dispose … }
 export const createView = (canvas, api) => V().create(canvas, api);
 export const terrainKey = (name) => V().terrainKey(name);
-export const ownershipKey = (color, key) => V().ownershipKey(color, key);
+const ownershipKey = (color, key) => V().ownershipKey(color, key);

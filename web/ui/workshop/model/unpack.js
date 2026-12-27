@@ -7,7 +7,7 @@ const utf8 = new TextDecoder('utf-8');
 const HUGE = 160 * 1024 * 1024;   // 一件解出来大过这个数的不解：多半是坏的，或是存心撑人
 
 // ---------- zip ----------
-export async function openZip(blob) {
+async function openZip(blob) {
   const tail = await bytesOf(blob, Math.max(0, blob.size - 66000), blob.size), v = new DataView(tail.buffer, tail.byteOffset, tail.length);
   let e = tail.length - 22;
   while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--;

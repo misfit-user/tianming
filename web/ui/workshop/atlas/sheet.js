@@ -4,7 +4,7 @@ import { h, replaceChildren as put } from '../../core/dom.js';
 import { upright } from '../views/upright.js';
 
 // 「荷兰·台海(东印度公司)」：末尾括着的是注，写小些
-export function splitNote(name) {
+function splitNote(name) {
   const m = /^(.+?)\s*[（(]([^（）()]+)[)）]$/.exec(name);
   return m ? [m[1], m[2]] : [name, ''];
 }

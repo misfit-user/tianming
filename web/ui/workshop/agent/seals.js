@@ -5,7 +5,7 @@ import { sealCanvas } from '../../kit/index.js';
 
 const FAMILY = 'TM-MaShanZheng';
 // 泥色：朱、青（只看不动）、赭（要你过目）、墨（停）、灰（撤了的）
-export const PASTE = Object.freeze({ zhu: '#ad2f1d', qing: '#2f5f74', zhe: '#91601d', mo: '#33231a', hui: '#94846a' });
+const PASTE = Object.freeze({ zhu: '#ad2f1d', qing: '#2f5f74', zhe: '#91601d', mo: '#33231a', hui: '#94846a' });
 const cut = new Map();   // 刻过的：字 + 刻法 + 泥色 → 图
 
 function carve(key, chars, style, paste) {

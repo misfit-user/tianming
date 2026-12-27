@@ -54,7 +54,7 @@ function packOf(rows, each) {
 }
 
 // groups：一条一组（同一章的）→ 依次怎么摆：[{ kind: 'entry' | 'single' | 'group' | 'bundle', … }]。删去的在前（最该先看见，也最短），新添的在后（最占地方）
-export function unitsOf(groups) {
+function unitsOf(groups) {
   const first = new Map(), units = [];
   groups.forEach((g, i) => first.set(g, i));
   const packed = new Set(), put = (rows, each) => { for (const x of rows) packed.add(x.g); units.push(Object.assign(packOf(rows, each), { at: first.get(rows[0].g) })); };

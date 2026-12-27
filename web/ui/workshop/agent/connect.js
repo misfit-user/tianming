@@ -60,7 +60,7 @@ export function connectPane({ leave, say, saved, depth = () => '', tried = () =>
 }
 
 // 没有国师席的地方（开卷页、立意起稿）：展一小卷来接
-export async function openConnect({ notice, saved = () => {} }) {
+async function openConnect({ notice, saved = () => {} }) {
   try { await agent.ensure(); } catch (err) { notice('国师没就座：' + msg(err), 'warn'); return; }
   let j = null;
   const pane = connectPane({ leave: () => j.close('ok'), say: (t, tone) => notice(t, tone), saved: (s) => { j.close('ok'); notice('接上了：' + (s.model || '模型'), 'ok'); saved(s); } });

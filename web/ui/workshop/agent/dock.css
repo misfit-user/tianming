@@ -29,7 +29,6 @@
 .ag [open]:not(.ag-trail) > summary::after, .ag-flip.on::after { border-color: transparent transparent currentColor; border-width: 0 var(--jiao) var(--jiao); }
 .ag summary:hover { color: var(--verm); }
 .ag [open] > summary ~ * { animation: ag-unroll .24s var(--ease-out); }
-@keyframes ag-unroll { from { opacity: 0; clip-path: inset(0 0 100% 0); translate: 0 -.25rem; } to { clip-path: inset(0); } }
 
 /* ---------- 席头：国师的名章、这段对话说的是什么、三样家什；底下一道文武线 ---------- */
 .ag-head { flex: none; position: relative; display: flex; align-items: center; gap: .625rem; padding: .5rem calc(var(--kou) - .4375rem) .6875rem var(--kou); }

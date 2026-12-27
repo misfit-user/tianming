@@ -12,7 +12,7 @@ const ROLE_KEYS = new Set(PLAYER_ROLES.map(([k]) => k));
 
 // ---------- 数 ----------
 // 全角数字、全角负号都认；空着回 null，认不出回 NaN
-export function readInt(v) {
+function readInt(v) {
   const t = str(v).replace(/[０-９]/g, (c) => String(c.charCodeAt(0) - 0xff10)).replace(/^[−－﹣]/, '-');
   if (t === '') return null;
   return /^-?\d+$/.test(t) ? Number(t) : NaN;
@@ -128,7 +128,7 @@ export function autoName(it) {
 }
 
 // 开局时日一行：天启七年 · 公元 1627 年 9 月 1 日
-export function dateLine(it) {
+function dateLine(it) {
   if (!Number.isInteger(it.year)) return '';
   return [eraLabel(it.era), yearLabel(it.year) + ' ' + it.month + ' 月 ' + it.day + ' 日'].filter(Boolean).join(' · ');
 }

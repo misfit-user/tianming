@@ -22,7 +22,7 @@ const HEADS = [
 ];
 const FULLSTOP = /[。！？；，,;]$/;
 // 一行是不是章目 → [章名, 第几层]；不是 → null
-export function headingOf(line) {
+function headingOf(line) {
   const s = line.trim();
   if (!s || s.length > 60) return null;
   const md = /^(#{1,6})\s+(\S.*)$/.exec(s);

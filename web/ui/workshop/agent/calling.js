@@ -14,7 +14,7 @@ const SPAN = 16;                      // 「@」后面写了这么多字还没�
 const STOP = /[\s@＠，。；：、！？,.;:!?（）()「」《》]/;
 
 // 光标前头正写着哪一样：{ kind: 'do', from, q } 打头的「/」；{ kind: 'at', from, q } 一个「@」；都不是 → null
-export function writingAt(text, caret) {
+function writingAt(text, caret) {
   const before = text.slice(0, caret), act = /^[/／、]([^\s/／]*)$/.exec(before);
   if (act) return { kind: 'do', from: 0, q: act[1] };
   const from = Math.max(before.lastIndexOf('@'), before.lastIndexOf('＠')), q = before.slice(from + 1);
@@ -22,7 +22,7 @@ export function writingAt(text, caret) {
 }
 
 // 笺上的话打头是不是「/ 某一样」：{ act, words, head（那几个字有多长） }。中文名后头不必空格（「/问谁最忠心」），拼音的要空格或到头
-export function actIn(text, acts) {
+function actIn(text, acts) {
   const m = /^\s*[/／、]/.exec(text);
   if (!m) return null;
   const rest = text.slice(m[0].length), low = rest.toLowerCase();

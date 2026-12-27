@@ -211,7 +211,7 @@ function cellEditor(ctx, segs, row, col, below) {
     oninput: (e) => { ctx.doc.set(segs, e.target.value, label, { coalesce: path, origin }); grow(e.target); } });
 }
 
-export function itemControls(ctx, segs, i, n) {
+function itemControls(ctx, segs, i, n) {
   const act = (fn) => (e) => { e.preventDefault(); e.stopPropagation(); fn(); };
   return h('span.ws-ctl',
     h('button', { type: 'button', title: '上移', disabled: i === 0, onclick: act(() => ctx.doc.move(segs, i, i - 1, say(ctx, segs, '挪'))) }, '↑'),

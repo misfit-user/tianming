@@ -2,7 +2,7 @@
 // 九章的顶层键与 web/scripts/editor-reset-inventory.js 的 RESET_BLUEPRINT_MODULES 同一份分法（冒烟测试逐键对照）；
 // 剧本里出现、却不在九章里的键一律归「杂项」，不藏。
 import { FIELD_NOTES, CHARACTER_NEST, FACTION, GENERIC, EVENT, FISCAL, CORRUPTION, ECONOMY,
-  GAME_SETTINGS, PLAYER_INFO, MILITARY, TROOP, GOVERNMENT, OFFICE, MAP, VARIABLE, ADMIN_DIVISION, SPECIALIST, TRAITS, WUCHANG, VALUES } from './labels.js';
+  GAME_SETTINGS, PLAYER_INFO, MILITARY, TROOP, GOVERNMENT, OFFICE, MAP, VARIABLE, ADMIN_DIVISION, SPECIALIST, WUCHANG, VALUES } from './labels.js';
 import { FIELD_SURFACES } from '../../adapter/workshop-fields.js';
 import { parse, format, get } from './path.js';
 import { PLACE, WORDS, TOPS, pick, own } from './words.js';
@@ -115,10 +115,6 @@ export function chapterFill(sc, chapterId) {
   return { have: req.length - missing.length, total: req.length, missing };
 }
 
-export function surfaceOf(key) {
-  return SURFACE_BY_FIELD.get(key) || null;
-}
-
 // 顶层键的中文名与说明
 // 编者留在卷里的几条注记（以下划线起头，别的统称编者注记）
 const EXTRA_TITLES = {
@@ -215,10 +211,6 @@ export function fieldLabel(key, context) {
     if (WUCHANG[key]) return WUCHANG[key];
   }
   return GENERIC[key] || SPECIALIST[key] || own(WORDS, key) || '';
-}
-
-export function traitLabel(id) {
-  return TRAITS[id] || '';
 }
 
 export function valueLabel(v) {

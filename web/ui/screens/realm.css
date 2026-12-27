@@ -1,7 +1,7 @@
-/* 朝野：朝野册。册页骨架沿用人物图志（.ce-*）；左叶诸势力，右叶谱牒（印、要数、六卷与卷签） */
-.rm-ov .ce-book { grid-template-columns: minmax(0, 21rem) 1.5rem minmax(0, 1fr); }
+/* 朝野：朝野册。册页骨架是 kit 的册（kit/ce.css）；左叶诸势力，右叶谱牒（印、要数、六卷与卷签） */
+.rm-ov { --ce-l: 21rem; }
 .rm-left { gap: .5rem; }
-.rm-lbody { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: .25rem; padding-right: .25rem; scrollbar-width: thin; scrollbar-color: rgba(120, 60, 30, .45) transparent; }
+.rm-lbody { gap: .25rem; }
 .rm-fac { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'name tag' 'meta meta' 'bar n'; align-items: baseline; gap: .0625rem .5rem;
   padding: .375rem .625rem; border: 0; cursor: pointer; text-align: left; color: var(--ink); font-family: var(--f-kai); background: transparent; box-shadow: inset 2px 0 0 transparent; }
 .rm-fac:hover { background: rgba(255, 246, 226, .6); }
@@ -34,7 +34,6 @@
 /* 数目照记数设置写成汉字（「一百九十五块」「一亿五千万」）比阿拉伯字长：右叶窄时五块排不下，改三列 */
 .rm-right { container-type: inline-size; }
 @container (max-width: 600px) { .rm-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-.rm-nav { position: sticky; top: -1.375rem; z-index: 1; display: flex; gap: .375rem; margin: 0 -1.5rem; padding: .375rem 1.5rem; background: linear-gradient(180deg, #efe4c9 70%, rgba(239, 228, 201, 0)); }
 .rm-nav button { width: 2rem; height: 2rem; border: 0; cursor: pointer; font: 400 var(--fs-3) var(--f-title); color: #f9ead2; background: #8a2a1c; box-shadow: inset 0 0 0 2px rgba(249, 234, 210, .45); }
 .rm-nav button:hover { background: #a3301f; }
 
@@ -137,9 +136,6 @@
 .rm-chain li button { padding: 0; border: 0; cursor: pointer; background: none; color: #8a2a1c; text-decoration: underline; text-underline-offset: .2em; }
 .rm-chain li.empty b, .rm-chain li.empty button { color: var(--ink-faint); }
 .rm-rel p button { padding: 0; border: 0; cursor: pointer; background: none; font: inherit; color: var(--ink); text-decoration: underline dotted; text-underline-offset: .25em; }
-.rm-acts { position: sticky; bottom: -1.125rem; z-index: 1; display: flex; justify-content: flex-end; gap: .5rem; margin: auto -1.5rem -1.125rem; padding: .5rem 1.5rem .625rem;
-  background: linear-gradient(0deg, #e9dcbd 70%, rgba(233, 220, 189, 0)); }
-.rm-acts .q-yapai[disabled] { opacity: .45; cursor: not-allowed; }
 
 /* 动态、逆案 */
 .rm-lnote .rm-win { margin-left: .25rem; padding: .0625rem .5rem; border: 0; cursor: pointer; font: var(--fs-1) var(--f-kai); color: var(--ink-soft); background: transparent; box-shadow: inset 0 0 0 1px rgba(120, 90, 50, .25); }

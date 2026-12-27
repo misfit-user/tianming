@@ -76,10 +76,10 @@ function installFakeDom() {
     fire(t, init) { for (const fn of this.listeners[t] || []) fn(Object.assign({ type: t, target: this, preventDefault() {}, stopPropagation() {} }, init)); }
     // 走全程：窗口上抢先听的 → 自己 → 一层层往外 → 窗口（fire 只叫自己听见）
     send(t, init) {
-      const e = Object.assign({ type: t, target: this, stopped: false, prevented: false, preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; } }, init);
-      const heard = (first) => { for (const x of [...(onWindow[t] || [])]) if (x.first === first && !e.stopped) x.fn(e); };
+      const e = Object.assign({ type: t, target: this, stopped: false, prevented: false, preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; }, stopImmediatePropagation() { this.stopped = this.halted = true; } }, init);
+      const heard = (first) => { if (!e.stopped) for (const x of [...(onWindow[t] || [])]) if (x.first === first && !e.halted) x.fn(e); };   // 拦了往下传，同在窗口上听的仍听得见
       heard(true);
-      for (let n = this; n && !e.stopped; n = n.parentNode) for (const fn of n.listeners[t] || []) fn(e);
+      for (let n = this; n && !e.stopped; n = n.parentNode) for (const fn of n.listeners[t] || []) if (!e.halted) fn(e);
       heard(false);
       return e;
     }

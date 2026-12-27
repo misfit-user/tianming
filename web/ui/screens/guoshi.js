@@ -6,6 +6,7 @@
 import { h, replaceChildren } from '../core/dom.js';
 import { num, numText, roundSig, grade, gradeIndex } from '../core/numerals.js';
 import { provinceShort } from '../core/places.js';
+import { ce } from '../kit/index.js';
 
 const amt = (v) => num(roundSig(Math.abs(v || 0), 3));
 // 内核写好的警兆文字里夹着阿拉伯数字（「满意 10」），按记数设置改写
@@ -26,17 +27,11 @@ const FOLD_OVER = 3;
 export function createGuoshi({ root, game, onGo }) {
   const S = game.guoshi;
   let sel = 'minxin';
-  let opened = false;
   const unfolded = new Set();
 
-  const cards = h('div.gs-seals');
-  const left = h('section.ce-leaf.left.gs-left', h('header.ce-head', h('h2', '国势'), h('small', '四柱')), cards);
-  const right = h('section.ce-leaf.right.gs-right');
-  const shut = h('button.ce-close.q-yapai', { type: 'button', onclick: () => hide() }, '合册');
-  const book = h('div.ce-book', h('div.ce-ling'), left, h('div.ce-gutter'), right, shut);
-  const ov = h('div.ce-ov.gs-ov', { role: 'dialog', 'aria-label': '国势册' }, book);
-  ov.addEventListener('pointerdown', (e) => { if (e.target === ov) hide(); });
-  root.append(ov);
+  const cards = h('div.ce-mu.gs-seals');
+  const bk = ce({ root, id: 'gs', label: '国势册', kou: '国势', left: [h('header.ce-head', h('h2', '国势'), h('small', '四柱')), cards] });
+  const right = bk.right;
 
   function render() {
     const vals = Object.fromEntries(game.select.gauges().map((g) => [g.key, g.value]));
@@ -91,7 +86,7 @@ export function createGuoshi({ root, game, onGo }) {
   }
   function head(s) {
     return h('h4' + (s.tone ? '.' + s.tone : ''), h('span', s.title), s.badge ? h('small', digits(s.badge)) : null,
-      s.go && onGo ? h('button.gs-go', { type: 'button', onclick: (e) => { e.preventDefault(); hide(); onGo(s.go); } }, GO_NAME[s.go] || '前往') : null);
+      s.go && onGo ? h('button.gs-go', { type: 'button', onclick: (e) => { e.preventDefault(); bk.close(); onGo(s.go); } }, GO_NAME[s.go] || '前往') : null);
   }
   // 连着的两本账（源、降）并排对看
   function sectionsEl(list) {
@@ -140,7 +135,7 @@ export function createGuoshi({ root, game, onGo }) {
         s.items.length ? h('div.gs-list', s.items.map((x) => h('div' + (x.tone ? '.' + x.tone : ''), h('b', x.title), x.meta ? h('span', digits(x.meta)) : null, x.side ? h('small', digits(x.side)) : null)))
           : h('p.gs-empty', s.empty || '无'));
       case 'alert': return box(h('div.gs-alert', s.lead ? h('b', digits(s.lead)) : null, s.lines.map((t) => h('p', digits(t))), s.note ? h('small', digits(s.note)) : null));
-      case 'hints': return box(h('div.gs-hints', s.items.map(([t, go]) => h('button', { type: 'button', onclick: () => { if (onGo) { hide(); onGo(go); } } }, t))), s.note ? h('p.gs-note', s.note) : null);
+      case 'hints': return box(h('div.gs-hints', s.items.map(([t, go]) => h('button', { type: 'button', onclick: () => { if (onGo) { bk.close(); onGo(go); } } }, t))), s.note ? h('p.gs-note', s.note) : null);
       case 'ledger': return box(...ledgerEl(s));
       // 阶层民心：低的排前头，和民情图一个次序
       case 'bars': return box(h('div.gs-bars', { '--k': nameWidth(s.items.map((x) => shortName(x.label))) }, s.items.slice().sort((a, b) => a.value - b.value).map((x) => h('div',
@@ -161,17 +156,8 @@ export function createGuoshi({ root, game, onGo }) {
     if (key) sel = key;
     render();
     right.scrollTop = 0;
-    ov.classList.add('on');
-    opened = true;
+    bk.open();
   }
-  function hide() {
-    ov.classList.remove('on');
-    opened = false;
-  }
-  window.addEventListener('keydown', (e) => {
-    if (!opened || document.querySelector('.q-juan-veil')) return;
-    if (e.key === 'Escape') { e.stopPropagation(); hide(); }
-  }, true);
-  game.on('game:changed', () => { if (opened) render(); });
-  return { show, hide, get opened() { return opened; } };
+  game.on('game:changed', () => { if (bk.opened) render(); });
+  return { show, hide: bk.close, get opened() { return bk.opened; } };
 }

@@ -6,7 +6,7 @@ import { h, replaceChildren } from '../core/dom.js';
 import { bus } from '../core/bus.js';
 import { num, roundSig, yearNum } from '../core/numerals.js';
 import { provinceShort } from '../core/places.js';
-import { qianzi, juan } from '../kit/index.js';
+import { ce, qianzi, juan } from '../kit/index.js';
 
 const toast = (text) => bus.emit('kernel:toast', { text });
 const amt = (v) => num(roundSig(Math.abs(v || 0), 3));
@@ -35,20 +35,14 @@ export function createFiscal({ root, game, onCircuit }) {
   const F = game.fiscal;
   let tab = 'guoku';
   let res = 'money';
-  let opened = false;
   let debtsOpen = false;
   let sortKey = 'mouths';
   let sortDir = -1;
 
   const tabs = qianzi(TABS.map(([value, label]) => ({ value, label })), { value: tab, onchange: (v) => { tab = v; render(); right.scrollTop = 0; } });
-  const leftBody = h('div.fi-lbody');
-  const left = h('section.ce-leaf.left.fi-left', h('header.ce-head', h('h2', '度支'), h('small', '量入为出')), h('div.fi-tabs', tabs), leftBody);
-  const right = h('section.ce-leaf.right.fi-right');
-  const shut = h('button.ce-close.q-yapai', { type: 'button', onclick: () => hide() }, '合册');
-  const book = h('div.ce-book', h('div.ce-ling'), left, h('div.ce-gutter'), right, shut);
-  const ov = h('div.ce-ov.fi-ov', { role: 'dialog', 'aria-label': '度支册' }, book);
-  ov.addEventListener('pointerdown', (e) => { if (e.target === ov) hide(); });
-  root.append(ov);
+  const leftBody = h('div.ce-mu.fi-lbody');
+  const bk = ce({ root, id: 'fi', label: '度支册', kou: '度支', tabs, left: [h('header.ce-head', h('h2', '度支'), h('small', '量入为出')), leftBody] });
+  const right = bk.right;
 
   function card(r) {
     const runway = runwayOf(r);
@@ -274,7 +268,7 @@ export function createFiscal({ root, game, onCircuit }) {
     const go = (p) => {
       const id = F.provinceRegion ? F.provinceRegion(p.name) : null;
       if (!id || !onCircuit) { toast('此省未隶舆图省道'); return; }
-      hide();
+      bk.close();
       onCircuit(id);
     };
     replaceChildren(right, h('header.fi-title', h('h3', '各省户口'), h('small', `${num(c.provinces.length)}省 · 合下辖府州之数 · 点表头排序`)),
@@ -291,17 +285,8 @@ export function createFiscal({ root, game, onCircuit }) {
     if (which) { tab = which; tabs.setValue(which); }
     render();
     right.scrollTop = 0;
-    ov.classList.add('on');
-    opened = true;
+    bk.open();
   }
-  function hide() {
-    ov.classList.remove('on');
-    opened = false;
-  }
-  window.addEventListener('keydown', (e) => {
-    if (!opened || document.querySelector('.q-juan-veil')) return;
-    if (e.key === 'Escape') { e.stopPropagation(); hide(); }
-  }, true);
-  game.on('game:changed', () => { if (opened) render(); });
-  return { show, hide, get opened() { return opened; } };
+  game.on('game:changed', () => { if (bk.opened) render(); });
+  return { show, hide: bk.close, get opened() { return bk.opened; } };
 }

@@ -4,6 +4,7 @@ import { h, replaceChildren } from '../core/dom.js';
 import { num } from '../core/numerals.js';
 import { homeMode } from '../core/settings.js';
 import { guideOf } from '../model/identity.js';
+import { ce } from '../kit/index.js';
 
 const BOOK_NOTE = { satchel: '在手的文书与实物可在问对时逐件出示。曾阅来书只供回看。', people: '人人一卷，可读列传', offices: '衙署职官，任免补缺', fiscal: '帑廪户口，收支借贷', army: '诸军名册，战事民变',
   realm: '势力、党派、阶层', charge: '所掌辖区、本部或本衙门，点开翻方志、军务或官制', wenyuan: '诗文总集，品评查禁', keju: '开科取士，读卷放榜', gongwei: '后妃、皇嗣、宫苑', annals: '史记、起居、纪事、编年四库',
@@ -12,16 +13,10 @@ const BOOK_NOTE = { satchel: '在手的文书与实物可在问对时逐件出�
 
 export function createHelp({ root, game, profile }) {
   let key = 'guide';
-  let opened = false;
   const title = h('h2', '帮助');
-  const list = h('nav.hp-list');
-  const left = h('section.ce-leaf.left.hp-left', h('header.ce-head', title, h('small', '须知与说明')), list);
-  const right = h('section.ce-leaf.right.hp-right');
-  const shut = h('button.ce-close.q-yapai', { type: 'button', onclick: () => hide() }, '合册');
-  const book = h('div.ce-book', h('div.ce-ling'), left, h('div.ce-gutter'), right, shut);
-  const ov = h('div.ce-ov.hp-ov', { role: 'dialog', 'aria-label': '帮助' }, book);
-  ov.addEventListener('pointerdown', (e) => { if (e.target === ov) hide(); });
-  root.append(ov);
+  const list = h('nav.ce-mu.hp-list');
+  const bk = ce({ root, id: 'hp', label: '帮助', kou: '帮助', left: [h('header.ce-head', title, h('small', '须知与说明')), list] });
+  const right = bk.right;
 
   // 前三卷按主画面分写：舆图为家说立像旁圆钮、四角、左右两扇窗；书案为家说案底五牌、案上器物、顶栏
   function own() {
@@ -79,13 +74,7 @@ export function createHelp({ root, game, profile }) {
   function show(k) {
     if (k) key = k;
     render();
-    ov.classList.add('on');
-    opened = true;
+    bk.open();
   }
-  function hide() { ov.classList.remove('on'); opened = false; }
-  window.addEventListener('keydown', (e) => {
-    if (!opened || document.querySelector('.q-juan-veil')) return;
-    if (e.key === 'Escape') { e.stopPropagation(); hide(); }
-  }, true);
-  return { show, hide, get opened() { return opened; } };
+  return { show, hide: bk.close, get opened() { return bk.opened; } };
 }

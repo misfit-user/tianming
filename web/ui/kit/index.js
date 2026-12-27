@@ -6,6 +6,7 @@ export { pai, yapai, yapaiOff, tag, btn, qianzi, wadang, sealButton, kaiguan, ch
 export { zhang, pin, zhou, faceDot, keben, jian } from './components/records.js';
 export { duzhi, shizhang } from './components/readout.js';
 export { juan, openScrolls, closeScrolls, closeSideScrolls } from './components/juan.js';
+export { ce } from './components/ce.js';
 export { tiao, installTiao } from './components/tiao.js';
 export { clock, lipai } from './components/clock.js';
 export { kewei } from './components/kewei.js';

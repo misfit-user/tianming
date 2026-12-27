@@ -7,7 +7,7 @@ import { h, replaceChildren } from '../core/dom.js';
 import { bus } from '../core/bus.js';
 import { num, turnTag } from '../core/numerals.js';
 import { pinned, togglePin } from '../core/pins.js';
-import { zhou, juan } from '../kit/index.js';
+import { ce, zhou, juan } from '../kit/index.js';
 import { plainError } from '../core/plain.js';
 
 const toast = (text) => bus.emit('kernel:toast', { text });
@@ -42,20 +42,14 @@ export function createBio({ root, game, profile, onAudience, onLetter, onOffices
   let cur = null;
   let curRef = null;
   let vol = 'overview';
-  let opened = false;
   let srcToken = 0;
 
   const head = h('div.lz-head');
   const vols = h('nav.lz-vols');
   const noteBox = h('div.lz-note');
   const acts = h('div.lz-acts');
-  const left = h('section.ce-leaf.left.lz-left', head, vols, noteBox, acts);
-  const right = h('section.ce-leaf.right.lz-right');
-  const shut = h('button.ce-close.q-yapai', { type: 'button', onclick: () => hide() }, '合册');
-  const book = h('div.ce-book', h('div.ce-ling'), left, h('div.ce-gutter'), right, shut);
-  const ov = h('div.ce-ov.lz-ov', { role: 'dialog', 'aria-label': '列传' }, book);
-  ov.addEventListener('pointerdown', (e) => { if (e.target === ov) hide(); });
-  root.append(ov);
+  const bk = ce({ root, id: 'lz', label: '列传', kou: '列传', left: [head, vols, noteBox, acts] });
+  const right = bk.right;
 
   // 本人：借视角时是所借之人，不是玩家；viewer() 兼容传名字串或 { id, name }
   const viewerInfo = () => {
@@ -115,14 +109,14 @@ export function createBio({ root, game, profile, onAudience, onLetter, onOffices
     if (isSelf(p)) list.push(btn(t.mind, () => { vol = 'pov'; markVol(); renderRight(); }));
     else if (!p.alive) {
       list.push(btn('阅其遗著', () => { vol = 'works'; markVol(); renderRight(); }));
-      if (t.posthumous && onEdict) list.push(btn(t.posthumous, () => { hide(); toast(`${t.posthumous}：${p.name}`); onEdict(p.name); }));
+      if (t.posthumous && onEdict) list.push(btn(t.posthumous, () => { bk.close(); toast(`${t.posthumous}：${p.name}`); onEdict(p.name); }));
     } else {
-      if (onAudience) list.push(btn((profile().audience || {}).title || '召对', () => { hide(); onAudience(p.name); }));
-      if (onLetter) list.push(btn('传书', () => { hide(); onLetter(p.name); }));
-      if (onOffices) list.push(btn('官制', () => { hide(); onOffices(p.name); }));
+      if (onAudience) list.push(btn((profile().audience || {}).title || '召对', () => { bk.close(); onAudience(p.name); }));
+      if (onLetter) list.push(btn('传书', () => { bk.close(); onLetter(p.name); }));
+      if (onOffices) list.push(btn('官制', () => { bk.close(); onOffices(p.name); }));
     }
     if (!isSelf(p) && p.alive) list.push(btn(pinned(p) ? '去钉' : '钉选', () => { const on = togglePin(p); toast(on ? `${p.name}已钉选：提纲、寻人与召对名单列在前头` : `${p.name}已去钉`); renderLeft(); }, '钉选之人在书案人物图志与召对名单里排在前头'));
-    if (onAtlas) list.push(btn('寻人', () => { hide(); onAtlas(p.name); }, '右边展开寻人'));
+    if (onAtlas) list.push(btn('寻人', () => { bk.close(); onAtlas(p.name); }, '右边展开寻人'));
     list.push(btn('导出', exportBio, '存成一份列传文本'));
     replaceChildren(acts, list);
   }
@@ -377,20 +371,11 @@ export function createBio({ root, game, profile, onAudience, onLetter, onOffices
     try { cur = B.person(ref); } catch (e) { toast(e.message); return; }
     curRef = (cur && cur.id != null) ? { id: cur.id, name: cur.name } : ref;
     if (at) vol = at;
-    else if (!opened) vol = 'overview';
+    else if (!bk.opened) vol = 'overview';
     renderLeft();
     renderRight();
-    ov.classList.add('on');
-    opened = true;
+    bk.open();
   }
-  function hide() {
-    ov.classList.remove('on');
-    opened = false;
-  }
-  window.addEventListener('keydown', (e) => {
-    if (!opened || document.querySelector('.q-juan-veil')) return;
-    if (e.key === 'Escape') { e.stopPropagation(); hide(); }
-  }, true);
-  game.on('game:changed', () => { if (opened && cur) { try { cur = B.person(curRef || cur.name); renderLeft(); if (vol !== 'sources') renderRight(); } catch (_e) { hide(); } } });
-  return { show, hide, get opened() { return opened; } };
+  game.on('game:changed', () => { if (bk.opened && cur) { try { cur = B.person(curRef || cur.name); renderLeft(); if (vol !== 'sources') renderRight(); } catch (_e) { bk.close(); } } });
+  return { show, hide: bk.close, get opened() { return bk.opened; } };
 }

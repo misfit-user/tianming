@@ -1,5 +1,5 @@
 // 寻人：照 CK3 的寻人检索（Character Finder），靠右展开，舆图露着；取代原先整本的人物图志册页。
-// 样子是一叶绫裱册页（同诸册：褐绫裱边、一叶笺纸、右上「合册」牙牌）——右缘书目点开的都是册，「人」这一册也是。
+// 样子是只摊开一叶的窄册（书衣、版框、书口、右上「合册」牙牌都同诸册，见 kit/ce.css）——右缘书目点开的都是册，「人」这一册也是。
 // 一行一人：小像、姓名与字、职衔品级、势力；右端是所排之项的数（品秩、忠诚、才具、野心、名望）。点一行，左边人物窗换成此人。
 // 卷首：检（人名、字、官职、势力、党派）、势力几枚签（人多的前六家）、排、显已殁、只看钉选；卷首「策名」可把历史人物纳入名册。
 // 对参：至多三人并排比官职、心性、才具、五常、名望诸项，每行最优者标朱（人物窗、本单行尾都可放人进来）。数据经 game.select.people()。
@@ -51,16 +51,15 @@ export function createXunren({ root, game, current, onPick, onBio, seesHearts = 
   rows.addEventListener('scroll', () => {
     if (shown < list.length && rows.scrollTop + rows.clientHeight > rows.scrollHeight - 200) { shown += SHOW_STEP; renderRows(false); }
   });
-  const el = h('aside.xr', { role: 'dialog', 'aria-label': '寻人' },
-    h('i.xr-ling'),
-    h('button.q-yapai.xr-shut', { type: 'button', title: '收起（Esc）', onclick: () => hide() }, '合册'),
-    h('div.xr-leaf',
-      h('header.xr-head', h('h2', '寻人'), count,
+  const el = h('aside.xr.ce-yi', { role: 'dialog', 'aria-label': '寻人' },
+    h('button.ce-close.xr-shut.q-yapai', { type: 'button', title: '收起（Esc）', onclick: () => hide() }, '合册'),
+    h('div.ce-ye.right', h('div.xr-leaf',
+      h('header.ce-head', h('h2', '寻人'), count,
         game.ceming && game.ceming.ready() ? h('button.q-yapai.xr-ceming', { type: 'button', title: '策名：把历史人物纳入名册（不授官）', onclick: () => openCeming({ game, onBio: (name) => onBio(name) }) }, '策名') : null),
       h('div.xr-tools', search),
       facBox,
       sortBox,
-      rows, cmpBar));
+      rows, cmpBar), h('div.ce-kou', { 'aria-hidden': 'true' }, h('b', '寻人'))));
   root.append(el);
 
   function load() {

@@ -4,7 +4,7 @@
 import { h, replaceChildren } from '../core/dom.js';
 import { bus } from '../core/bus.js';
 import { num } from '../core/numerals.js';
-import { qianzi, juan, zhou, yapaiOff } from '../kit/index.js';
+import { ce, qianzi, juan, zhou, yapaiOff } from '../kit/index.js';
 
 const toast = (text) => bus.emit('kernel:toast', { text });
 const TAGS = { vacant: '无官', civil: '文', military: '武', loyal: '忠', remote: '外地' };
@@ -16,12 +16,12 @@ export function createOffices({ root, game, profile, onPerson, role = () => ({ s
   let court = 'central';
   let group = 'all';
   let picked = null;           // 选中的衙署路径
-  let opened = false, receiptAsk = null;
+  let receiptAsk = null;
 
   const sum = h('small');
   const courts = qianzi(O.COURTS.map(([value, label]) => ({ value, label })), { value: court, onchange: (v) => { court = v; group = 'all'; picked = null; renderLeft(); } });
   const groupBox = h('div.of-groups');
-  const deptList = h('div.of-depts.q-scroll.ink');
+  const deptList = h('div.ce-mu.of-depts');
   // Shared button/tab CSS sets its own display, overriding the browser's
   // default [hidden] rule. Apply the hidden state on these nodes themselves.
   const setVisible = (el, show) => { el.hidden = !show; el.style.display = show ? '' : 'none'; };
@@ -32,19 +32,15 @@ export function createOffices({ root, game, profile, onPerson, role = () => ({ s
   setVisible(prep,false);
   const acknowledge = h('button.q-yapai', { type:'button', onclick: confirmReceipt }, '确认收到实付回执');
   setVisible(acknowledge,false);
-  const left = h('section.ce-leaf.left.of-left', h('header.ce-head', h('h2', '职官志'), sum), requestCount, acknowledge, prep, h('div.of-courts', courts), groupBox, deptList);
-  const right = h('section.ce-leaf.right.of-right');
-  const shut = h('button.ce-close.q-yapai', { type: 'button', onclick: () => hide() }, '合册');
-  const book = h('div.ce-book', h('div.ce-ling'), left, h('div.ce-gutter'), right, shut);
-  const ov = h('div.ce-ov.of-ov', { role: 'dialog', 'aria-label': '职官志' }, book);
-  ov.addEventListener('pointerdown', (e) => { if (e.target === ov) hide(); });
-  root.append(ov);
+  const bk = ce({ root, id: 'of', label: '职官志', kou: '职官志', tabs: courts, onclose: () => renderRequests(false),
+    left: [h('header.ce-head', h('h2', '职官志'), sum), requestCount, acknowledge, prep, groupBox, deptList] });
+  const right = bk.right;
 
   function prepareHere() {
     return game.perspective?.()?.previewing === false && !game.refereeTrial?.isWorld?.();
   }
   function checkPreparation() {
-    if (!opened || !prepareHere()) return;
+    if (!bk.opened || !prepareHere()) return;
     const status = O.checkPublicTransferPreparation?.();
     const notes = {
       'no-material':'本位没有可引用的原材料。',
@@ -60,16 +56,16 @@ export function createOffices({ root, game, profile, onPerson, role = () => ({ s
     readiness.textContent = Object.hasOwn(notes,status) ? notes[status] : '当前本位或账册不能核对。';
   }
   function confirmReceipt() {
-    if (!opened || !prepareHere() || receiptAsk || acknowledge.hidden) return;
+    if (!bk.opened || !prepareHere() || receiptAsk || acknowledge.hidden) return;
     const token = game.act?.offerOfficeReceiptAcknowledgement?.();
     if (!token) { renderRequests(true); return; }
     const body = h('p', '只告诉原承办人，这张实付回执已经收到。不确认足额或满意，也不会再拨款。');
     const ask = juan({ title:'确认收悉？', width:'30rem', content:body,
       onClosing() { receiptAsk = null; replaceChildren(body); },
       actions:[{label:'确认收悉',onclick:({close})=>{
-        if (receiptAsk !== ask || ask.closing || !opened || !prepareHere()) return;
+        if (receiptAsk !== ask || ask.closing || !bk.opened || !prepareHere()) return;
         close('ok');
-        if (game.act?.acknowledgeOfficeReceipt?.(token) === 'sent' && opened && prepareHere()) toast('收悉回复已递出。');
+        if (game.act?.acknowledgeOfficeReceipt?.(token) === 'sent' && bk.opened && prepareHere()) toast('收悉回复已递出。');
       }}] });
     receiptAsk = ask;
   }
@@ -214,21 +210,11 @@ export function createOffices({ root, game, profile, onPerson, role = () => ({ s
       }
     }
     renderLeft();
-    ov.classList.add('on');
-    opened = true;
+    bk.open();
   }
-  function hide() {
-    renderRequests(false);
-    ov.classList.remove('on');
-    opened = false;
-  }
-  window.addEventListener('keydown', (e) => {
-    if (!opened || document.querySelector('.q-juan-veil')) return;
-    if (e.key === 'Escape') { e.stopPropagation(); hide(); }
-  }, true);
-  game.on('game:changed', (x) => { if (opened && (!x || x.what !== 'office')) renderLeft(); });
-  game.on('view:changed', () => renderRequests(opened));
+  game.on('game:changed', (x) => { if (bk.opened && (!x || x.what !== 'office')) renderLeft(); });
+  game.on('view:changed', () => renderRequests(bk.opened));
   game.on('game:entered', () => renderRequests(false));
   game.on('game:left', () => renderRequests(false));
-  return { show, hide, get opened() { return opened; } };
+  return { show, hide: bk.close, get opened() { return bk.opened; } };
 }

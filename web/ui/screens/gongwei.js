@@ -5,7 +5,7 @@
 import { h, replaceChildren } from '../core/dom.js';
 import { bus } from '../core/bus.js';
 import { num, numText, yearNum, turnTag } from '../core/numerals.js';
-import { juan, zhou } from '../kit/index.js';
+import { ce, juan, zhou } from '../kit/index.js';
 
 const toast = (text) => bus.emit('kernel:toast', { text });
 const TABS = [['consorts', '后'], ['elders', '尊'], ['heirs', '嗣'], ['palaces', '宫'], ['treasures', '宝']];
@@ -18,19 +18,13 @@ export function createGongwei({ root, game, profile, onPerson, onAudience }) {
   let data = null;
   let tab = 'consorts';
   let sel = '';
-  let opened = false;
 
   const title = h('h2');
   const sub = h('small');
   const tabs = h('div.gw-tabs');
-  const list = h('div.gw-list');
-  const left = h('section.ce-leaf.left.gw-left', h('header.ce-head', title, sub), tabs, list);
-  const right = h('section.ce-leaf.right.gw-right');
-  const shut = h('button.ce-close.q-yapai', { type: 'button', onclick: () => hide() }, '合册');
-  const book = h('div.ce-book', h('div.ce-ling'), left, h('div.ce-gutter'), right, shut);
-  const ov = h('div.ce-ov.gw-ov', { role: 'dialog' }, book);
-  ov.addEventListener('pointerdown', (e) => { if (e.target === ov) hide(); });
-  root.append(ov);
+  const list = h('div.ce-mu.gw-list');
+  const bk = ce({ root, id: 'gw', left: [h('header.ce-head', title, sub), tabs, list] });
+  const right = bk.right;
 
   const T = () => profile().gongwei || {};
   const label = (k) => ({ consorts: T().consorts || '后妃', elders: T().elders || '宫中尊长', heirs: T().heirs || '皇嗣', palaces: T().palaces || '宫苑', treasures: T().treasures || '文物奇珍' })[k];
@@ -98,7 +92,7 @@ export function createGongwei({ root, game, profile, onPerson, onAudience }) {
 
   // ---------- 右叶 ----------
   function facts(rows) { return h('dl.gw-facts', rows.filter(([, v]) => v != null && v !== '').map(([k, v]) => [h('dt', k), h('dd', v)])); }
-  function acts(list2) { const a = list2.filter(Boolean); return a.length ? h('div.gw-acts', a.map(([lb, f, cls]) => h('button.q-yapai' + (cls ? '.' + cls : ''), { type: 'button', onclick: f }, lb))) : null; }
+  function acts(list2) { const a = list2.filter(Boolean); return a.length ? h('div.ce-foot', a.map(([lb, f, cls]) => h('button.q-yapai' + (cls ? '.' + cls : ''), { type: 'button', onclick: f }, lb))) : null; }
   function head(name, portrait, seal, sub2) {
     return h('header.gw-head', zhou({ name, src: portrait }), h('div', h('h3', name, seal ? h('em.gw-seal', seal) : null), sub2 ? h('p', sub2) : null));
   }
@@ -181,8 +175,8 @@ export function createGongwei({ root, game, profile, onPerson, onAudience }) {
     renderLeft();
     renderRight();
   }
-  function person(name) { hide(); onPerson(name); }
-  function visit(name) { hide(); onAudience(name); }
+  function person(name) { bk.close(); onPerson(name); }
+  function visit(name) { bk.close(); onAudience(name); }
   function rankJuan(c, up) {
     const t = T();
     const cur = data.ranks.find((r) => r.name === c.rank);
@@ -228,18 +222,9 @@ export function createGongwei({ root, game, profile, onPerson, onAudience }) {
   function show(what) {
     if (what) { tab = what; sel = ''; }
     reload();
-    ov.setAttribute('aria-label', T().title || '宫闱');
-    ov.classList.add('on');
-    opened = true;
+    bk.name(T().title || '宫闱');
+    bk.open();
   }
-  function hide() {
-    ov.classList.remove('on');
-    opened = false;
-  }
-  window.addEventListener('keydown', (e) => {
-    if (!opened || document.querySelector('.q-juan-veil')) return;
-    if (e.key === 'Escape') { e.stopPropagation(); hide(); }
-  }, true);
-  game.on('game:changed', () => { if (opened) reload(); });
-  return { show, hide, get opened() { return opened; } };
+  game.on('game:changed', () => { if (bk.opened) reload(); });
+  return { show, hide: bk.close, get opened() { return bk.opened; } };
 }

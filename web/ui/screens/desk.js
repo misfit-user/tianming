@@ -1761,7 +1761,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   const kejuPage = createKeju({ root, game, profile: () => prof, onPerson: (name) => bioPage.show(name), onReform: () => { if (!readOnly()) gaizhiPage.show(); } });
   // 改制册叠在科举册之上：开时收起科举册，合时（含付科议）再展开——科议开成则由科议场景收放
   // 召史策对时改制册暂收、不展科举册（召对场景接手，问毕 audiencePage 的 onClose 里 resume 复开改制册）
-  const gaizhiPage = createGaizhi({ root, game, profile: () => prof, seated: () => el.classList.contains('on'), onPerson: (name) => bioPage.show(name), onOpen: () => kejuPage.hide(), onClose: (why) => { if (why !== 'cedui') kejuPage.show(); } });
+  const gaizhiPage = createGaizhi({ root, game, profile: () => prof, seated: () => el.classList.contains('on'), onPerson: (name) => bioPage.show(name), onOpen: () => kejuPage.hide(), onClose: (why) => { if (why !== 'cedui' && why !== 'swap') kejuPage.show(); } });
   let keyiFromBook = false;
   const keyiPage = createKeyi({ root, study, game, profile: () => prof, onPerson: (name) => renwu.show(name),
     onOpen: () => { keyiFromBook = kejuPage.opened; kejuPage.hide(); leaveDeskScene(); },
@@ -1830,13 +1830,14 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     endPick(true);
   }, true);
   const officesPage = createOffices({ root, game, profile: () => prof, role, onPerson: (name) => { if (!booksDocked()) officesPage.hide(); renwu.show(name); } });
-  // 舆图上诸册靠右展开（atlas.css）：册里点人名，左边开人物窗、册不收，两扇并看；开寻人则收起诸册（同在右边一扇）
+  // 舆图上诸册靠右展开（atlas.css）：册里点人名，左边开人物窗、册不收，两扇并看；开寻人则收起诸册（同在右边一扇）。
+  // 给别的册让位的，缘由是 swap：改制合上本要回到科举，让位时不回
   function booksDocked() { return homeMap() && el.classList.contains('inmap'); }
   const BOOKS = [officesPage, fiscalPage, armyPage, realmPage, archivePage, wenyuanPage, kejuPage, gaizhiPage, gongweiPage, guoshiPage, helpPage, bioPage];
   function clearRight(keep) {
     closeSideScrolls();
     if (keep !== xunren && xunren.open) xunren.hide();
-    for (const p of BOOKS) if (p !== keep && p.opened) p.hide();
+    for (const p of BOOKS) if (p !== keep && p.opened) p.hide('swap');
   }
   bus.on('xunren:shown', () => clearRight(xunren));
   function openDocket(id) {

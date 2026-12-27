@@ -5,7 +5,7 @@
 import { h, replaceChildren } from '../core/dom.js';
 import { bus } from '../core/bus.js';
 import { num, numeralStyle, roundSig } from '../core/numerals.js';
-import { qianzi, juan, yapaiOff } from '../kit/index.js';
+import { ce, qianzi, juan, yapaiOff } from '../kit/index.js';
 
 const toast = (text) => bus.emit('kernel:toast', { text });
 const amt = (v) => num(roundSig(Math.abs(v || 0), 3));
@@ -20,24 +20,19 @@ export function createArmy({ root, game, onCourt, onFiscal, scope = () => null, 
   const A = game.army;
   let tab = 'armies';
   let sel = '';
-  let opened = false;
 
   const tabs = qianzi(TABS.map(([value, label]) => ({ value, label })), { value: tab, onchange: (v) => { tab = v; render(); } });
   const sumEl = h('p.ar-sum');
-  const leftBody = h('div.ar-lbody');
-  const left = h('section.ce-leaf.left.ar-left', h('header.ce-head', h('h2', '军务'), h('small', '军籍')), h('div.fi-tabs', tabs), sumEl, leftBody);
-  const right = h('section.ce-leaf.right.ar-right');
-  const shut = h('button.ce-close.q-yapai', { type: 'button', onclick: () => hide() }, '合册');
-  const book = h('div.ce-book', h('div.ce-ling'), left, h('div.ce-gutter'), right, shut);
-  const ov = h('div.ce-ov.ar-ov', { role: 'dialog', 'aria-label': '军籍册' }, book);
-  ov.addEventListener('pointerdown', (e) => { if (e.target === ov) hide(); });
-  root.append(ov);
+  const leftBody = h('div.ce-mu.ar-lbody');
+  const note = h('small', '军籍');
+  const bk = ce({ root, id: 'ar', label: '军籍册', kou: '军籍', tabs, left: [h('header.ce-head', h('h2', '军务'), note), sumEl, leftBody] });
+  const right = bk.right;
 
   function run(f) { try { return f(); } catch (e) { toast(e.message); return null; } }
   // 所统口径：只留此人所统诸军，合计照留下的重算
   function scoped(R) {
     const who = scope();
-    left.querySelector('.ce-head small').textContent = who ? '所统' : '军籍';
+    note.textContent = who ? '所统' : '军籍';
     if (!who) return R;
     const groups = R.groups.map((g) => ({ ...g, rows: g.rows.filter((r) => r.commander === who) })).filter((g) => g.rows.length).map((g) => ({ ...g, soldiers: g.rows.reduce((s, r) => s + r.soldiers, 0) }));
     const rows = groups.flatMap((g) => g.rows);
@@ -102,10 +97,10 @@ export function createArmy({ root, game, onCourt, onFiscal, scope = () => null, 
     const R = role();
     if (!R.sovereign) {
       const own = d.commander === R.self ? (R.acts.army || []).filter(([label]) => label !== '具详请饷' || d.arrears) : [];
-      return own.length ? h('section.fi-sec.ar-acts', h('h4', '处置'), h('div.fi-btns', own.map(([label, note]) => yapaiOff(label, R.off, { note })))) : null;
+      return own.length ? h('section.ce-foot', h('h4', '处置'), h('div.fi-btns', own.map(([label, note]) => yapaiOff(label, R.off, { note })))) : null;
     }
     const go = (f) => () => { const r = run(f); if (typeof r === 'string' && r) toast(r); render(); };
-    const sec = h('section.fi-sec.ar-acts', h('h4', '处置'),
+    const sec = h('section.ce-foot', h('h4', '处置'),
       h('div.fi-btns',
         h('button.q-yapai', { type: 'button', title: '点验名册，掀出实额', onclick: () => inspect(d) }, '核饷点验'),
         d.arrears ? h('button.q-yapai', { type: 'button', title: `欠饷${num(d.arrears)}月，自国库实付`, onclick: go(() => A.settle(d.key)) }, '补饷') : null,
@@ -114,7 +109,7 @@ export function createArmy({ root, game, onCourt, onFiscal, scope = () => null, 
           ? h('button.q-yapai', { type: 'button', title: '下军令移防，沿途行军', onclick: () => { if (!(pickOnMap && pickOnMap(d))) marchTo(d); } }, '移防')
           : h('button.q-yapai', { type: 'button', title: '拟入议事清册', onclick: go(() => A.redeploy(d.key)) }, '调防'),
         d.own ? h('button.q-yapai', { type: 'button', onclick: () => pickCommander(d) }, '易将') : null,
-        onCourt ? h('button.q-yapai', { type: 'button', onclick: () => { const t = run(() => A.courtTopic(d.key)); if (t) { hide(); onCourt(t); } } }, '付廷议') : null,
+        onCourt ? h('button.q-yapai', { type: 'button', onclick: () => { const t = run(() => A.courtTopic(d.key)); if (t) { bk.close(); onCourt(t); } } }, '付廷议') : null,
         d.own ? h('button.q-yapai' + (d.stance !== 'ask' ? '.on' : ''), { type: 'button', onclick: go(() => A.cycleStance(d.key)) }, A.STANCES[d.stance]) : null));
     if (R.ro) for (const b of [...sec.querySelectorAll('.fi-btns > button')]) b.replaceWith(yapaiOff(b.textContent, R.ro));
     return sec;
@@ -139,7 +134,7 @@ export function createArmy({ root, game, onCourt, onFiscal, scope = () => null, 
     const r = run(() => A.inspect(d.key));
     if (!r) return;
     if (r.revealed) { toast(r.text); render(); return; }
-    if (onFiscal) { hide(); onFiscal(); }
+    if (onFiscal) { bk.close(); onFiscal(); }
   }
   function pickCommander(d) {
     const list = run(() => A.candidates(d.key)) || [];
@@ -181,19 +176,10 @@ export function createArmy({ root, game, onCourt, onFiscal, scope = () => null, 
   function show(key) {
     if (key) { sel = key; tab = 'armies'; tabs.setValue('armies'); }
     render();
-    ov.classList.add('on');
-    opened = true;
+    bk.open();
   }
-  function hide() {
-    ov.classList.remove('on');
-    opened = false;
-  }
-  window.addEventListener('keydown', (e) => {
-    if (!opened || document.querySelector('.q-juan-veil')) return;
-    if (e.key === 'Escape') { e.stopPropagation(); hide(); }
-  }, true);
-  game.on('game:changed', () => { if (opened) render(); });
+  game.on('game:changed', () => { if (bk.opened) render(); });
   // 图上点选时改按地名择（书案提示条上的「按地名」）
   function typeIn(key) { const d = run(() => A.detail(key)); if (d) marchTo(d); }
-  return { show, hide, typeIn, get opened() { return opened; } };
+  return { show, hide: bk.close, typeIn, get opened() { return bk.opened; } };
 }

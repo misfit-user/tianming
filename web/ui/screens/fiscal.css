@@ -1,10 +1,8 @@
-/* 财：度支册。册页骨架沿用人物图志（.ce-*）；左叶三本账卡，右叶本期总览、名目条、欠项、借贷、条陈、各省户口 */
-.fi-ov .ce-book { grid-template-columns: minmax(0, 22rem) 1.5rem minmax(0, 1fr); }
+/* 财：度支册。册页骨架是 kit 的册（kit/ce.css）；左叶三本账卡，右叶本期总览、名目条、欠项、借贷、条陈、各省户口 */
+.fi-ov { --ce-l: 22rem; }
 .fi-left { gap: .625rem; }
 .fi-left .ce-head { flex-direction: column; align-items: flex-start; gap: .125rem; margin-bottom: .25rem; }
-.fi-tabs .q-qianzi { flex-direction: row; }
-.fi-tabs .q-qianzi button { color: var(--ink); }
-.fi-lbody { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: .625rem; scrollbar-width: thin; }
+.fi-lbody { gap: .625rem; }
 .fi-note { margin: 0; font-size: var(--fs-1); line-height: 1.7; color: var(--ink-faint); letter-spacing: .04em; }
 .fi-card { padding: .625rem .75rem .5rem; cursor: pointer; background: rgba(255, 250, 238, .45); box-shadow: inset 0 0 0 1px rgba(120, 90, 50, .25); transition: box-shadow var(--t-1); }
 .fi-card.on { background: rgba(255, 246, 226, .85); box-shadow: inset 0 0 0 1px rgba(140, 40, 28, .5), inset .1875rem 0 0 #a3301f; }

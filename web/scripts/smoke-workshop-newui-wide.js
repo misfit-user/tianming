@@ -282,8 +282,7 @@ const edit = (at, value) => ({ name: 'applyEdit', input: { path: at, value } }),
     await until(() => !st.waking, '翻开另一卷');
     alt();
     check(man(), '新的一卷上照样铺得开');
-    shell.el.remove();
-    st.dock.dispose();
+    await shell.close({ quiet: true });
     check(!seat.has('man') && zuo().hidden && you().hidden, '掩卷：席收拾回原样');
     shell = createShell({ session: Object.assign(session, { doc: createDoc(BOOK()), book: 'sc-smoke-wide' }), extensions: { dock: createDock } });
     document.body.append(shell.el);
@@ -291,8 +290,7 @@ const edit = (at, value) => ({ name: 'applyEdit', input: { path: at, value } }),
     check(st.dock.el === seat && !man(), '再开工坊：还是这一席，在右手');
     alt();
     check(man(), '新开的工坊里照样铺得开');
-    shell.el.remove();
-    st.dock.dispose();
+    await shell.close({ quiet: true });
     shell = createShell({ session: Object.assign(session, { doc: null, book: '' }), extensions: { dock: createDock } });
     document.body.append(shell.el);
     await until(() => under(shell.el, st.dock.el), '开卷页');

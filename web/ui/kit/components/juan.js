@@ -60,7 +60,7 @@ window.addEventListener('keydown', (e) => {
   const top = stack[stack.length - 1];
   if (top.el.querySelector('[popover]')) return;   // 卷里还点开着一张小单（开着才在文档里）：这一下先收它
   if (top.closable) {
-    e.stopPropagation();
+    e.stopImmediatePropagation();   // 这一下只收卷：底下的册、窗也在 window 上听着，不许跟着收
     top.close('dismiss');
   }
 }, true);

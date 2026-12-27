@@ -1,13 +1,11 @@
-/* 官：职官志。册页骨架沿用人物图志（.ce-*，见 atlas.css），此处只管左页的廷与组、衙署目录，右页的职官表与择人卷 */
-.of-ov .ce-book { grid-template-columns: minmax(0, 21rem) 1.5rem minmax(0, 1fr); }
+/* 官：职官志。册页骨架是 kit 的册（kit/ce.css），此处只管左页的廷与组、衙署目录，右页的职官表与择人卷 */
+.of-ov { --ce-l: 21rem; }
 .of-left { gap: .5rem; }
 .of-left .ce-head { flex-direction: column; align-items: flex-start; gap: .25rem; margin-bottom: .25rem; }
-.of-courts .q-qianzi { flex-direction: row; }
-.of-courts .q-qianzi button { color: var(--ink); }
 .of-groups { display: flex; flex-wrap: wrap; gap: .3125rem; }
 .of-groups button { padding: .0625rem .5rem; border: 0; cursor: pointer; font: var(--fs-2) var(--f-kai); color: var(--ink-soft); background: rgba(163, 120, 60, .07); box-shadow: inset 0 0 0 1px rgba(120, 90, 50, .28); }
 .of-groups button.on { color: #f9ead2; background: linear-gradient(180deg, #a3301f, #7d1d12); box-shadow: none; }
-.of-depts { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: .125rem; margin-top: .25rem; }
+.of-depts { gap: .125rem; margin-top: .25rem; }
 .of-dept { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; align-items: baseline; column-gap: .5rem; padding: .375rem .5rem; border: 0; border-left: 2px solid transparent;
   background: transparent; text-align: left; cursor: pointer; font-family: var(--f-kai); color: var(--ink); transition: background var(--t-1); }
 .of-dept:hover { background: rgba(163, 120, 60, .08); }

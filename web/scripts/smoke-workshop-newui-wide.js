@@ -246,23 +246,23 @@ const edit = (at, value) => ({ name: 'applyEdit', input: { path: at, value } }),
     Object.defineProperties(log, { scrollHeight: { get: () => tall(log) }, clientHeight: { get: () => VIEW }, scrollTop: { get: () => y, set(v) { y = Math.max(0, Math.min(v, most())); } } });
     if (man()) alt();
     for (let i = 0; i < 6; i++) { model.play([[reply('第' + i + '答。' + '边镇的粮饷由太仓支给，欠了几个月。'.repeat(6) + '\n\n' + '一处一处说来：' + '某镇驻军若干，由某将节制；'.repeat(9))]]); await say('/问 第' + i + '问'); }
-    // 顶头露着的是哪一段、从第几个字露起（离顶还空着的，空多少）
-    const front = () => { let at = log, next = log; while (next) { next = solid(at) ? at.children.find((x) => x.getBoundingClientRect().bottom > TOP + 1) : null; at = next || at; } const r = at.getBoundingClientRect(); return { at, char: Math.max(0, TOP - r.top) / LINE * cols(), gap: Math.max(0, r.top - TOP) }; };
+    // 这一段从第几个字露起（离顶还空着的，空多少）；顶头露着的是哪一段
+    const spot = (at) => { const r = at.getBoundingClientRect(); return { at, char: Math.max(0, TOP - r.top) / LINE * cols(), gap: Math.max(0, r.top - TOP) }; };
+    const front = () => { let at = log, next = log; while (next) { next = solid(at) ? at.children.find((x) => x.getBoundingClientRect().bottom > TOP + 1) : null; at = next || at; } return spot(at); };
     let tried = 0;
     const off = [];
     for (let v = 0; v < most() - 80; v += 97) {
       if (man()) alt();
       log.scrollTop = v;
       log.fire('scroll');
-      let was = front();
       for (const what of ['铺开', '收回']) {
+        const was = front();
         alt();
-        const now = front();
         if (y >= most()) break;   // 到底了：后头不够一屏，停不到那一行
+        const now = spot(was.at);   // 只认原先那一段。它只露着一丝时，重新找顶头会找到下一段去，其实没挪
         tried++;
-        if (now.at !== was.at || Math.abs(now.char - was.char) > 40 || Math.abs(now.gap - was.gap) > 1) off.push([v, what, was.at.textContent.slice(0, 9), was.char, now.at.textContent.slice(0, 9), now.char]);
+        if (Math.abs(now.char - was.char) > 40 || Math.abs(now.gap - was.gap) > 1) off.push([v, what, was.at.textContent.slice(0, 9), was.char, now.char, now.gap]);
         log.fire('scroll');
-        was = now;
       }
     }
     check(tried > 40 && !off.length, '读到哪一行，铺开、收回都还是那一行（试了 ' + tried + ' 回）：' + J(off.slice(0, 4)));

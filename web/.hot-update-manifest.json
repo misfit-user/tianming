@@ -7146,8 +7146,8 @@
     },
     {
       "path": "ui/kit/fonts-print.css",
-      "sha256": "7871d57a191df23c3e7e2bafedd84de0cdb7a1b1b4f44cf143295851ac8ad243",
-      "size": 12098
+      "sha256": "2081b0bf86f5a0bdc987e28d91f4fb2e417ffeae0994b1bc5a8e4b7f667a4ccb",
+      "size": 12206
     },
     {
       "path": "ui/kit/fonts.css",

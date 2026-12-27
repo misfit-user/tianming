@@ -10,6 +10,7 @@
 | 资产 | 命令 | 备注 |
 |---|---|---|
 | 字体分片 `fonts/` | `python tools/ui-art/fonts/build-fonts.py` | 按游戏用字频率切 woff2，写出 `web/ui/kit/fonts.css` |
+| 刻本字补字 `web/ui/kit/fonts-print.css`（进 git） | `python tools/ui-art/fonts/patch-print.py` | 齐伋体把「制、岳、准、种」等九个字印成「製、嶽、準、種」，从同一套字里取偏旁拼出正字，约九千字节直接写在样式里；重切分片以后不必重跑 |
 | 书房贴图 `study/tex/` | `python tools/ui-art/tex/make_textures.py` | 源件目录可用 `TM_ART_SRC` 改 |
 | 屋子 `study/room.glb` + 光照贴图 `study/room-lightmap.hdr` | `blender -b --factory-startup -P tools/ui-art/blender/build_room.py -- <出目录> bake=2048 samples=192` | Blender 5.2（`D:/tools/blender-5.2.2-windows-x64`）；烘光约 5～7 分钟，降噪另起 Blender 跑 `denoise_hdr.py`。改屋子几何必须重烘 |
 | 案上器物 `study/props.glb` | `blender -b --factory-startup -P tools/ui-art/blender/build_props.py -- <出目录>` | |

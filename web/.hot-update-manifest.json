@@ -6971,8 +6971,8 @@
     },
     {
       "path": "ui/boot.js",
-      "sha256": "b019b4392ab41e1743ed2aa5c8817ce028cc28cc474fa43a1693e7c10709394c",
-      "size": 5253
+      "sha256": "509364f831cc76ab721d54e26f2be7a54ddc3fa0f193d9037b6312364e872058",
+      "size": 5276
     },
     {
       "path": "ui/core/bus.js",
@@ -7051,8 +7051,8 @@
     },
     {
       "path": "ui/dev/gallery.html",
-      "sha256": "d6d44a85cbe948c1d3fb005029948ea2d9c74761528a619c665435bdc418acfc",
-      "size": 6426
+      "sha256": "f069b25a4ae7f80b8e47b8cea071b8a1193677f2def6de9c155f513effe9843d",
+      "size": 6480
     },
     {
       "path": "ui/dev/kernel-bench.js",
@@ -7061,8 +7061,8 @@
     },
     {
       "path": "ui/dev/map.html",
-      "sha256": "94869789454b4723b1ef2ce4954de8490611ceb463c6576dcce9a8b4de0a85f8",
-      "size": 3452
+      "sha256": "3fbf278f1c3bb2d2745865dc04bca429f5ed1e5f57c01f7ff77eb0fdf6a0ef93",
+      "size": 3507
     },
     {
       "path": "ui/dev/sample/regions-tianqi.json",
@@ -7071,8 +7071,8 @@
     },
     {
       "path": "ui/dev/stage.html",
-      "sha256": "564b5d7535158ed249823973df1eb2ddc190eaebf8d967853f39c58df94ffec9",
-      "size": 5091
+      "sha256": "e89c5f56df623e4ad388be7cf23d7aec5ea727f0ee27f5652ec686760c4412aa",
+      "size": 5145
     },
     {
       "path": "ui/dev/towns.html",
@@ -7081,8 +7081,8 @@
     },
     {
       "path": "ui/dev/workshop.html",
-      "sha256": "95bd584f57fd5602bc8f24214fcfce7ae86be9afdb30e2eb047fef9c177a38ff",
-      "size": 1588
+      "sha256": "fa074e385217e36c9a88d2007a3701803f447a7c700c9961083b7173d55374ab",
+      "size": 1642
     },
     {
       "path": "ui/kit/brush.js",
@@ -7143,6 +7143,11 @@
       "path": "ui/kit/components/zhangbu.js",
       "sha256": "452678d9ebe558dcf2e6fda8c01d4f2a0f1025b3ef7972b4d70533b3606224cf",
       "size": 5543
+    },
+    {
+      "path": "ui/kit/fonts-print.css",
+      "sha256": "7871d57a191df23c3e7e2bafedd84de0cdb7a1b1b4f44cf143295851ac8ad243",
+      "size": 12098
     },
     {
       "path": "ui/kit/fonts.css",

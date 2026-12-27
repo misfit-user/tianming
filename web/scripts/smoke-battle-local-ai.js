@@ -159,4 +159,3 @@ function testTactics(){
   assert.deepEqual(group,[]);
 }
 vm.runInContext('('+testTactics.toString()+')()',c,{timeout:15000});
-

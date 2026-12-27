@@ -586,6 +586,11 @@
       maxSeq = Math.max(maxSeq, extractSeqFromBoardId(r.id, prefix));
     });
 
+    // 整板已过有效期（§6.5 R3 五回合失效）时，全部旧承诺与未了之线自然淘汰（仍保留 maxSeq 防编号回退）
+    if (defaultExp != null && isFinite(defaultExp) && defaultExp < turn) {
+      return { records: [], maxSeq: maxSeq };
+    }
+
     function allocDeterministicId(idx) {
       var cand = prefix + '_t' + Math.max(0, sbTurn) + '_' + (idx + 1);
       var bump = idx + 1;
@@ -1260,17 +1265,22 @@
     newerLegacyMem.forEach(function(m) { maxLegacyTurn = Math.max(maxLegacyTurn, Number(m.turn) || 0); });
     if (latestConsTurn > memoTurn) maxLegacyTurn = Math.max(maxLegacyTurn, latestConsTurn);
 
-    var sbNewerThanMemo = sbHasContent && (
+    // 区分「无状态板」与「存在更晚的旧推演状态板（即便该板后续已整板过期或核销清空）」：
+    // 更晚的旧推演状态板一旦存在，即视为覆盖更早的陈旧 _refereeMemo，绝不因旧推演状态板过期而倒退复活更旧 memo。
+    var sbSupersedesMemo = !!(sb && (
       sbTurn > memoTurn ||
       (sbTurn === memoTurn && !sb._referee && (!memoTs || Number(sb.ts) >= memoTs))
-    );
+    ));
+    var sbNewerThanMemo = sbHasContent && sbSupersedesMemo;
 
-    if (sbNewerThanMemo || maxLegacyTurn > memoTurn) {
+    if (sbNewerThanMemo || maxLegacyTurn > memoTurn || sbSupersedesMemo) {
       var srcTurn = Math.max(sbNewerThanMemo ? sbTurn : 0, maxLegacyTurn, 0);
-      var lLines = ['【上期承接记要（第 ' + srcTurn + ' 回合 · ' + (sbNewerThanMemo ? '承接旧推演状态板' : '承接旧推演记忆') + '）】'];
+      var lLines = srcTurn > 0
+        ? ['【上期承接记要（第 ' + srcTurn + ' 回合 · ' + (sbNewerThanMemo ? '承接旧推演状态板' : '承接旧推演记忆') + '）】']
+        : [];
       if (sbNewerThanMemo && str(sb.mood)) lLines.push('态势：' + str(sb.mood));
       var sumText = (sbNewerThanMemo && str(sb.recent_summary))
-        || (latestConsTurn >= srcTurn && str(latestCons.consolidated || latestCons.summary).slice(0, 300))
+        || (latestConsTurn >= srcTurn && srcTurn > 0 && str(latestCons.consolidated || latestCons.summary).slice(0, 300))
         || (newerLegacyMem.length ? entryTextOf(newerLegacyMem[newerLegacyMem.length - 1]).slice(0, 300) : '')
         || (sbHasContent ? str(sb.recent_summary) : '');
       if (sumText) lLines.push('综述：' + sumText);
@@ -1291,26 +1301,30 @@
       if (newerLegacyFore.length) {
         lLines.push('近期伏笔：' + newerLegacyFore.slice(-8).map(function(f) { return entryTextOf(f).slice(0, 120); }).join('；'));
       }
-      if (lLines.length > 1) return lLines.join('\n');
+      return lLines.length > 1 ? lLines.join('\n') : '';
     }
 
     if (memo) {
       var mLines = ['【上次收工记要（第 ' + memo.turn + ' 回合）】'];
+      // 同源或更新的结构化状态板（sb && sbTurn >= memoTurn）是承诺与未了之线的唯一时效权威：
+      // 若该状态板已整板过期、单条过期或已核销清空，绝不回退复活旧 memo.openThreads / memo.unfulfilledPromises。
+      // 仅当旧档完全没有同源状态板（!sb || sbTurn < memoTurn）时，才按默认 5 回合时效（memoTurn + 5 >= curTurn）回退读取旧 memo。
+      var hasAuthoritativeSb = !!(sb && sbTurn >= memoTurn);
       var mMood = str(memo.mood) || (sbHasContent && sbTurn === memoTurn ? str(sb.mood) : '');
       if (mMood) mLines.push('态势：' + mMood);
       if (memo.summary) mLines.push('综述：' + memo.summary);
       if (memo.trends && memo.trends.length) mLines.push('大势：' + memo.trends.join('；'));
       if (memo.foreshadowing && memo.foreshadowing.length) mLines.push('伏笔：' + memo.foreshadowing.join('；'));
-      var carryOpen = (sbHasContent && sbTurn === memoTurn && sbLoopsFormatted.length)
-        ? sbLoopsFormatted.slice()
-        : arr(memo.openThreads).slice();
-      if (sbHasContent && sbTurn === memoTurn) {
-        arr(memo.openThreads).forEach(function(l) {
-          if (sbLoops.indexOf(l) < 0 && carryOpen.indexOf(l) < 0) carryOpen.push(l);
-        });
-      }
+
+      var memoLegacyAlive = memoTurn <= 0 || (memoTurn + 5 >= curTurn);
+      var carryOpen = hasAuthoritativeSb
+        ? (sbAlive ? sbLoopsFormatted.slice() : [])
+        : (memoLegacyAlive ? arr(memo.openThreads).slice() : []);
       if (carryOpen.length) mLines.push('未了之线：' + carryOpen.join('；'));
-      var pendingPromises = sbHasContent ? sbPromisesFormatted : arr(memo.unfulfilledPromises);
+
+      var pendingPromises = hasAuthoritativeSb
+        ? (sbAlive ? sbPromisesFormatted.slice() : [])
+        : (memoLegacyAlive ? arr(memo.unfulfilledPromises).slice() : []);
       if (pendingPromises.length) {
         mLines.push('待兑现承诺（须按编号或完整原文经 writeMemo.resolvedPromises 淘汰，至多 ' + STATE_BOARD_PROMISE_CAP + ' 条）：' + pendingPromises.join('；'));
       }

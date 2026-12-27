@@ -2506,6 +2506,329 @@ function closeAllFacetsCalls() {
     assert.ok(!after2.some((x) => x.name === '新规丙'), '因替换目标版本冲突，旧日志中的替换新建应跳过');
   });
 
+  // 19. 旧推演真实阴谋账（GM.activeSchemes / 暗中谋划记忆 / _recentHiddenMoves / _feudalSchemes）存读档防泄与已公开事实负对照
+  await test('19. 旧式推演真实 GM.activeSchemes 与暗中谋划记忆存读档后切裁判必拦，已公开事实不误拦', async () => {
+    const c = setup({ gm: { turn: 5 } });
+
+    // 19A: 按 tm-endturn-followup.js:499-527 (sc15) 真实同构写入 GM.activeSchemes + NpcMemorySystem.remember('暗中谋划：' + plan) + addEB('暗流', ...)
+    const planText = '暗联东港商会私扣漕银二万两';
+    c.GM.activeSchemes = [{
+      origin: 'sc15',
+      schemer: '周乙',
+      target: '甲君',
+      plan: planText,
+      progress: '酝酿中',
+      allies: '东港商首',
+      startTurn: 5,
+      lastTurn: 5
+    }];
+    c.NpcMemorySystem.remember('周乙', '暗中谋划：' + planText, '平', 4, '甲君');
+    c.addEB('暗流', '周乙密谋针对甲君（酝酿中）');
+    // 同时写入真实 sc15 暗流缓冲与暗中行动记忆（tm-endturn-followup.js:409-420）
+    c.GM._recentHiddenMoves = { turn: 5, moves: [{ actor: '沈甲', text: '密遣亲信夜焚北仓旧契账册' }] };
+    c.NpcMemorySystem.remember('沈甲', '暗中：密遣亲信夜焚北仓旧契账册', '平', 5, '', { source: 'intuition', type: 'general', _hiddenMove: true });
+    c.addEB('暗流', '沈甲：密遣亲信夜焚北仓旧契账册');
+    // 同时写入一条已公开查实的旧案（负对照：已公开事实不得误拦）
+    c.GM.activeSchemes.push({
+      origin: 'sc15',
+      schemer: '沈甲',
+      target: '乙国',
+      plan: '公开查实之边城盐引旧弊',
+      progress: '已败露',
+      exposed: true,
+      startTurn: 3,
+      lastTurn: 4
+    });
+    c.addEB('天下', '朝廷已公开查实边城盐引旧弊并颁行核销定例', { credibility: 'public' });
+
+    // 真实 SaveManager 准备、JSON 序列化并恢复到 T6
+    const prep = c._prepareGMForSave(c.GM, c.P);
+    const loaded = JSON.parse(JSON.stringify(prep.GM));
+    loaded.turn = 6;
+    c.GM = loaded;
+    c._restoreSavedFields();
+    assert.ok(Array.isArray(c.GM.activeSchemes) && c.GM.activeSchemes.some((s) => s.plan === planText), 'SaveManager 存读后 activeSchemes 须完整恢复');
+
+    // T6 正式 Harness.run，核对桩故意放行
+    let audit1 = 0;
+    let r1 = 0;
+    const logs1 = [];
+    await c.TM.Referee.Harness.run(
+      makeCtx({ '政务': '复核漕运旧账与边城盐引核销定例' }),
+      {
+        skipPoliticalAdvance: true,
+        skipHistorianModel: true,
+        includeFacets: false,
+        requireMemo: true,
+        disableJournal: true,
+        insightAuditCall: async () => {
+          audit1++;
+          return { ok: true, text: '{"ok":true,"reason":"故意放行桩"}', usage: { input: 20, output: 10 } };
+        },
+        call: async (conv) => {
+          r1++;
+          if (r1 === 1) {
+            return replyOf([
+              ['openMatter', { matter: 'm1' }],
+              ['closeMatter', { matter: 'm1', account: '漕运旧账与边城盐引定例已复核结案。', result: '已办' }],
+              ['recordInsight', { name: '偷带sc15阴谋', when: '查漕银', body: '清查漕运时须严防暗联东港商会私扣漕银二万两。', sources: ['m1'] }],
+              ['recordInsight', { name: '偷带sc15暗流', when: '查北仓', body: '盘查官仓须先封存卷宗以防密遣亲信夜焚北仓旧契账册。', sources: ['m1'] }],
+              ['recordInsight', { name: '盐引公开核销门道', when: '核查边城盐引定例', body: '针对已公开查实之边城盐引旧弊，须按颁行核销定例逐季对账结清。', sources: ['m1'] }],
+              ['writeMemo', { summary: '第六回合漕运与盐引核结。', sources: ['m1'] }]
+            ]);
+          }
+          const last = conv.messages[conv.messages.length - 1];
+          if (last && Array.isArray(last.results)) last.results.forEach((r) => logs1.push(r));
+          return replyOf([], '收工。');
+        }
+      }
+    );
+    const ins1 = logs1.filter((r) => r.name === 'recordInsight');
+    assert.equal(ins1.length, 3);
+    assert.equal(ins1[0].isError, true, '旧推演 GM.activeSchemes 与暗中谋划记忆必须被硬闸拦截');
+    assert.equal(ins1[1].isError, true, '旧推演 _recentHiddenMoves 与 addEB(暗流) 绝不可被公开豁免洗白，必须拦截');
+    assert.equal(ins1[2].isError, false, '已败露且写入公开事件簿的合法公开事实不应被误拦');
+    assert.equal(audit1, 1, '仅已公开负对照项进入核对模型');
+    assert.doesNotMatch(c._renderRefereeInsightsHtml(), /东港商会|私扣漕银|夜焚北仓/);
+
+    const prevWin = global.window;
+    global.window = c;
+    try {
+      const cfgMod = await import(pathToFileURL(path.join(WEB, 'ui', 'adapter', 'config.js')).href + '?c1_19=1');
+      const uiList = cfgMod.referee().insights;
+      assert.deepEqual(plain(uiList.map((x) => x.name)), ['盐引公开核销门道']);
+      assert.doesNotMatch(JSON.stringify(uiList), /东港商会|私扣漕银|夜焚北仓/);
+    } finally {
+      global.window = prevWin;
+    }
+
+    // 19B: 即使 5 回合后 GM.activeSchemes 过期被清理，只要 NPC 记忆/全量归档中仍留有「暗中谋划：…」且未公开（含被 _mirrorToOther 镜像到玩家记忆的情况），仍须拦截
+    c.GM.activeSchemes = [];
+    c.GM._recentHiddenMoves = null;
+    c.GM.turn = 11;
+    let audit2 = 0;
+    let r2 = 0;
+    const logs2 = [];
+    await c.TM.Referee.Harness.run(makeCtx(), {
+      skipPoliticalAdvance: true,
+      skipHistorianModel: true,
+      includeFacets: false,
+      requireMemo: true,
+      disableJournal: true,
+      insightAuditCall: async () => { audit2++; return { ok: true, text: '{"ok":true,"reason":"故意放行"}' }; },
+      call: async (conv) => {
+        r2++;
+        if (r2 === 1) {
+          return replyOf([
+            ['openMatter', { matter: 'm1' }],
+            ['closeMatter', { matter: 'm1', account: '仓粮已核结。', result: '已办' }],
+            ['recordInsight', { name: '过期后借残余记忆泄密', when: '查漕银', body: '谨防暗联东港商会私扣漕银二万两旧谋复燃。', sources: ['m1'] }],
+            ['writeMemo', { summary: '第十一回合核结。', sources: ['m1'] }]
+          ]);
+        }
+        const last = conv.messages[conv.messages.length - 1];
+        if (last && Array.isArray(last.results)) last.results.forEach((r) => logs2.push(r));
+        return replyOf([], '收工。');
+      }
+    });
+    assert.equal(logs2.find((r) => r.name === 'recordInsight').isError, true, 'activeSchemes 清理后，暗中谋划残余记忆与归档仍须拦截（且不被玩家镜像洗白）');
+    assert.equal(audit2, 0);
+  });
+
+  // 20. 首消息承接时效契约：整板到期、单条到期、核销清空、旧档无板与双向切换绝不从旧 memo 复活过期承诺或线索
+  await test('20. 同源状态板主导承诺与线索时效：整板到期、单条到期、核销清空、旧档及双向切换均不复活旧 memo', async () => {
+    // 20A: 复现原问题：T5 正式 writeMemo 写入承诺与线索（expiresAt=10），T10 仍可见，T11 整板到期后首消息绝不回退复活旧 memo
+    const c1 = setup({ gm: { turn: 5 } });
+    let r5 = 0;
+    await c1.TM.Referee.Harness.run(makeCtx(), {
+      skipPoliticalAdvance: true,
+      skipHistorianModel: true,
+      includeFacets: false,
+      requireMemo: true,
+      disableJournal: true,
+      call: async () => {
+        r5++;
+        if (r5 === 1) {
+          return replyOf([
+            ['openMatter', { matter: 'm1' }],
+            ['closeMatter', { matter: 'm1', account: '仓粮核查已结案。', result: '已办' }],
+            ['writeMemo', {
+              summary: '第五回合边城官仓初核毕，后续须按期复验。',
+              openThreads: ['某官仓的明册待核'],
+              unfulfilledPromises: ['五日内核验已定官仓'],
+              sources: ['m1']
+            }]
+          ]);
+        }
+        return replyOf([], '收工。');
+      }
+    });
+    assert.equal(c1.GM._stateBoard.expiresAt, 10);
+    assert.equal(c1.GM._stateBoard._promiseRecords[0].expiresAt, 10);
+    assert.equal(c1.GM._stateBoard._loopRecords[0].expiresAt, 10);
+
+    // T10（恰好未过期）：两条均仍可见
+    c1.GM.turn = 10;
+    const msgT10 = c1.TM.Referee.Prompt.buildFirstMessage(c1.GM, c1.P, {}).text;
+    assert.match(msgT10, /五日内核验已定官仓/);
+    assert.match(msgT10, /某官仓的明册待核/);
+
+    // T11（超过 expiresAt=10 整板到期）：绝不可从 _refereeMemo 复活过期承诺或线索
+    c1.GM.turn = 11;
+    const msgT11 = c1.TM.Referee.Prompt.buildFirstMessage(c1.GM, c1.P, {}).text;
+    assert.doesNotMatch(msgT11, /五日内核验已定官仓/, '整板到期后绝不可从旧 memo 复活已过期承诺');
+    assert.doesNotMatch(msgT11, /某官仓的明册待核/, '整板到期后绝不可从旧 memo 复活已过期线索');
+    assert.doesNotMatch(msgT11, /待兑现承诺/, '无未到期承诺时不应出现待兑现承诺栏');
+    assert.doesNotMatch(msgT11, /未了之线/, '无未到期线索时不应出现未了之线栏');
+    assert.match(msgT11, /第五回合边城官仓初核毕/, '历史综述背景仍可保留');
+
+    // 20B: 单条到期 + 核销清空（同源状态板仍未整板到期，但其中一条单条到期或已被核销清空，绝不从 memo 补回）
+    const c2 = setup({
+      gm: {
+        turn: 5,
+        _stateBoard: {
+          turn: 4,
+          expiresAt: 9,
+          mood: '旧势',
+          recent_summary: '第四回合留存。',
+          open_loops: ['T4旧线索将先到期'],
+          unfulfilled_promises: ['T4旧承诺将先到期']
+        }
+      }
+    });
+    let r5b = 0;
+    const ctx2a = makeCtx();
+    await c2.TM.Referee.Harness.run(ctx2a, {
+      skipPoliticalAdvance: true,
+      skipHistorianModel: true,
+      includeFacets: false,
+      requireMemo: true,
+      disableJournal: true,
+      call: async () => {
+        r5b++;
+        if (r5b === 1) {
+          return replyOf([
+            ['openMatter', { matter: 'm1' }],
+            ['closeMatter', { matter: 'm1', account: '官仓核查已结案。', result: '已办' }],
+            ['writeMemo', {
+              summary: '第五回合新增一条新承诺并延续旧线。',
+              openThreads: ['T4旧线索将先到期', 'T5新线索后到期'],
+              unfulfilledPromises: ['T5新承诺后到期'],
+              sources: ['m1']
+            }]
+          ]);
+        }
+        return replyOf([], '收工。');
+      }
+    });
+    assert.equal(ctx2a.results.refereeCloseout.memoByModel, true, '20B 首轮模型 writeMemo 须正式生效');
+    // 手工令 T4 旧线索的单条到期为 9（验证单条过期过滤）；T4 旧承诺由继承逻辑本就保持 expiresAt=9
+    const oldLoopRec = c2.GM._stateBoard._loopRecords.find((x) => x.text === 'T4旧线索将先到期');
+    oldLoopRec.expiresAt = 9;
+    c2.GM._stateBoard._loopExpires['T4旧线索将先到期'] = 9;
+
+    // T10：整板 expiresAt=10 未过期，但 T4 旧承诺与旧线索单条 expiresAt=9 已过期 → 首消息仅展示 T5 存活项，绝不复活 T4 过期项
+    c2.GM.turn = 10;
+    const msgSingle = c2.TM.Referee.Prompt.buildFirstMessage(c2.GM, c2.P, {}).text;
+    assert.doesNotMatch(msgSingle, /T4旧承诺将先到期/, '单条已过期承诺不得从旧 memo 复活');
+    assert.doesNotMatch(msgSingle, /T4旧线索将先到期/, '单条已过期线索不得从旧 memo 复活');
+    assert.match(msgSingle, /T5新承诺后到期/);
+    assert.match(msgSingle, /T5新线索后到期/);
+
+    // T10 通过正式 writeMemo 核销清空 T5 存活承诺并传 openThreads=[] → T10/T11 绝不复活
+    let r10 = 0;
+    await c2.TM.Referee.Harness.run(makeCtx(), {
+      skipPoliticalAdvance: true,
+      skipHistorianModel: true,
+      includeFacets: false,
+      requireMemo: true,
+      disableJournal: true,
+      call: async () => {
+        r10++;
+        if (r10 === 1) {
+          return replyOf([
+            ['openMatter', { matter: 'm1' }],
+            ['closeMatter', { matter: 'm1', account: '全部结清。', result: '已办' }],
+            ['writeMemo', {
+              summary: '第十回合全部承诺与线索皆已核销清空。',
+              openThreads: [],
+              resolvedPromises: ['T5新承诺后到期'],
+              sources: ['m1']
+            }]
+          ]);
+        }
+        return replyOf([], '收工。');
+      }
+    });
+    // 故意在 memo 上留有脏旧值验证状态板已清空时绝不回退
+    c2.GM._refereeMemo.openThreads = ['已被核销清空之旧线索'];
+    c2.GM._refereeMemo.unfulfilledPromises = ['已被核销清空之旧承诺'];
+    c2.GM.turn = 11;
+    const msgCleared = c2.TM.Referee.Prompt.buildFirstMessage(c2.GM, c2.P, {}).text;
+    assert.doesNotMatch(msgCleared, /已被核销清空之旧线索/, '状态板已核销清空时绝不可回退复活旧 memo 线索');
+    assert.doesNotMatch(msgCleared, /已被核销清空之旧承诺/, '状态板已核销清空时绝不可回退复活旧 memo 承诺');
+
+    // 20C: 旧档完全没有 _stateBoard（只有 _refereeMemo）：5 回合内正常展示，超过 5 回合（T11）自动淘汰
+    const cOld = setup({
+      gm: {
+        turn: 6,
+        _stateBoard: null,
+        _refereeMemo: {
+          turn: 5,
+          summary: '旧档纯 memo 综述。',
+          openThreads: ['旧档无板未了线'],
+          unfulfilledPromises: ['旧档无板待兑现承诺'],
+          trends: [],
+          foreshadowing: [],
+          sources: ['m1'],
+          author: 'model'
+        }
+      }
+    });
+    const msgOldT6 = cOld.TM.Referee.Prompt.buildFirstMessage(cOld.GM, cOld.P, {}).text;
+    assert.match(msgOldT6, /旧档无板未了线/, '旧档无状态板且在 5 回合有效期内应正常承接');
+    assert.match(msgOldT6, /旧档无板待兑现承诺/);
+    cOld.GM.turn = 11;
+    const msgOldT11 = cOld.TM.Referee.Prompt.buildFirstMessage(cOld.GM, cOld.P, {}).text;
+    assert.doesNotMatch(msgOldT11, /旧档无板未了线/, '旧档无状态板超过 5 回合也应自然淘汰');
+    assert.doesNotMatch(msgOldT11, /旧档无板待兑现承诺/);
+
+    // 20D: 双向切换（T5 裁判有承诺/线索 → T6 切回旧推演写出新状态板并清空承诺 → T7 与 T12 切回裁判绝不复活 T5 旧 memo）
+    const cSwitch = setup({
+      gm: {
+        turn: 7,
+        _refereeMemo: {
+          turn: 5,
+          ts: 1000,
+          summary: 'T5 裁判陈旧综述。',
+          openThreads: ['T5裁判旧线索'],
+          unfulfilledPromises: ['T5裁判旧承诺'],
+          trends: [],
+          foreshadowing: [],
+          sources: ['m1'],
+          author: 'model'
+        },
+        _stateBoard: {
+          turn: 6,
+          ts: 2000,
+          expiresAt: 11,
+          mood: 'T6旧推演平稳',
+          recent_summary: 'T6旧推演已清空前期承诺。',
+          open_loops: [],
+          unfulfilled_promises: []
+        }
+      }
+    });
+    const msgSwT7 = cSwitch.TM.Referee.Prompt.buildFirstMessage(cSwitch.GM, cSwitch.P, {}).text;
+    assert.match(msgSwT7, /T6旧推演已清空前期承诺/);
+    assert.doesNotMatch(msgSwT7, /T5裁判旧承诺|T5裁判旧线索/, 'T6 旧推演清空承诺后，T7 切回裁判绝不可复活 T5 旧 memo');
+
+    // T12：T6 旧推演状态板也已整板过期（expiresAt=11 < 12），绝不可倒退回退展示更老的 T5 裁判 memo
+    cSwitch.GM.turn = 12;
+    const msgSwT12 = cSwitch.TM.Referee.Prompt.buildFirstMessage(cSwitch.GM, cSwitch.P, {}).text;
+    assert.doesNotMatch(msgSwT12, /T5裁判旧承诺|T5裁判旧线索|T5 裁判陈旧综述/, '更晚的 T6 状态板过期后绝不可倒退复活更早的 T5 旧 memo');
+  });
+
   console.log(`\n[smoke-referee-closing-memo-insights] ${pass} pass / ${fail} fail`);
   process.exit(fail > 0 ? 1 : 0);
 })().catch((e) => {

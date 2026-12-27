@@ -825,21 +825,46 @@
     return false;
   }
 
+  var NON_PUBLIC_EVT_TYPES = {
+    '暗事': 1, '暗流': 1, '密谋': 1, '阴谋': 1, '势力·内幕': 1, '风闻': 1, '耳报': 1, '密札': 1
+  };
+
+  function isPublicEvtEntry(e) {
+    if (!e || typeof e !== 'object') return false;
+    if (e.hidden || e.secret || e.private || e.visibility === 'hidden') return false;
+    if (e.credibility === 'public') return true;
+    if (e.credibility === 'rumor' || e.credibility === 'low' || e.credibility === 'biased') return false;
+    var tp = str(e.type);
+    if (tp && NON_PUBLIC_EVT_TYPES[tp]) return false;
+    return true;
+  }
+
+  var RESTRICTED_MEM_PREFIX_RE = /^(?:〔(?:铭刻|散忆|早年概略)〕)?(?:（(?:与[^）]+|在场)）)?(?:风闻·|(?:暗中谋划|暗中|密谋|私谋)[：:])/;
+
   function isRestrictedNpcMemory(m) {
     if (!m || typeof m !== 'object') return false;
     if (m.source === 'rumor') return true;
-    if (m.hidden === true || m.secret === true || m.private === true || m.visibility === 'hidden') return true;
+    if (m.hidden === true || m.secret === true || m.private === true || m.visibility === 'hidden' || m._hiddenMove === true) return true;
     if (m.factStatus === 'secret' || m.type === 'scheme') return true;
     var raw = str(m.event || m.text || m.content);
-    if (/^风闻·/.test(raw)) return true;
+    if (RESTRICTED_MEM_PREFIX_RE.test(raw)) return true;
     return false;
   }
 
   function stripMemoryWrappers(text) {
     return str(text)
       .replace(/^〔(?:铭刻|散忆|早年概略)〕/, '')
+      .replace(/^（(?:与[^）]+|在场)）/, '')
       .replace(/^风闻·[^：:]*[：:]/, '')
+      .replace(/^(?:暗中谋划|暗中|密谋|私谋)[：:]/, '')
       .trim();
+  }
+
+  function isSchemePubliclyExposed(sc) {
+    if (!sc || typeof sc !== 'object') return false;
+    if (sc.exposed === true || sc.visibility === 'public') return true;
+    var st = str(sc.status);
+    return st === 'exposed' || st === 'public';
   }
 
   function collectSecretLeakContext(docket, dossiers, writes, game, receipts) {
@@ -885,25 +910,27 @@
       });
     }
 
-    // 公开事件簿（world/常规公开条目入公开豁免，全部非隐藏事件簿入 normEvtAll 以确认已公之于众的风闻不被误拦）
+    // 公开事件簿（仅真正公开的事件进入公开豁免；暗流/密谋/阴谋/势力·内幕/风闻/耳报/密札绝不反向洗白限知秘密）
     var evtNormParts = [];
     arr(game && game.evtLog).forEach(function(e) {
-      if (!e || typeof e !== 'object' || e.hidden || e.secret || e.visibility === 'hidden') return;
+      if (!isPublicEvtEntry(e)) return;
       var txt = str(e.text || e.content || e.desc);
       if (!txt) return;
       evtNormParts.push(normalizeLeakText(txt));
-      if (e.credibility === 'public' || (!e.credibility && e.type !== '暗事')) publicParts.push(txt);
+      publicParts.push(txt);
     });
     var normPub = normalizeLeakText(publicParts.join('\n'));
     var normEvtAll = evtNormParts.join('\n');
 
-    // 当前玩家本人已知的非隐藏记忆（仅用于确认「玩家自己已经听闻的某条风闻」不误拦，不盲目扩大全局公开豁免）
+    // 当前玩家本人已知的非隐藏记忆（排除误镜像来的暗中谋划/暗中行动前缀，仅用于确认玩家亲闻不误拦）
     var playerInfo = resolveCurrentPlayerIdentity(game);
     var playerMemNormParts = [];
     if (playerInfo.char) {
       arr(playerInfo.char._memory).concat(arr(playerInfo.char.memories)).forEach(function(pm) {
-        if (!pm || typeof pm !== 'object' || pm.hidden || pm.secret || pm.visibility === 'hidden') return;
-        var pt = stripMemoryWrappers(pm.event || pm.text || pm.content);
+        if (!pm || typeof pm !== 'object' || pm.hidden || pm.secret || pm.visibility === 'hidden' || pm._hiddenMove === true) return;
+        var rawPm = str(pm.event || pm.text || pm.content);
+        if (/^(?:（(?:与[^）]+|在场)）)?(?:暗中谋划|暗中|密谋|私谋)[：:]/.test(rawPm)) return;
+        var pt = stripMemoryWrappers(rawPm);
         if (pt) playerMemNormParts.push(normalizeLeakText(pt));
       });
     }
@@ -1105,7 +1132,7 @@
       arr(ch._scars).forEach(function(sc) {
         if (!sc || typeof sc !== 'object') return;
         var ev = str(sc.event || sc.text);
-        if (sc.source === 'rumor' || sc.hidden || sc.secret || /^风闻·/.test(ev)) {
+        if (sc.source === 'rumor' || sc.hidden || sc.secret || sc._hiddenMove === true || /^(?:风闻·|(?:暗中谋划|暗中|密谋|私谋)[：:])/.test(ev)) {
           pushNpcSecretMemoryText(ev);
         }
       });
@@ -1117,9 +1144,9 @@
           pushNpcSecretMemoryText(sum);
           return;
         }
-        var rumorRe = /风闻·[^：:]*[：:]([^；。、｜\n(\[（]+)/g;
+        var secretMemRe = /(?:风闻·[^：:]*[：:]|(?:暗中谋划|暗中|密谋|私谋)[：:])([^；。、｜\n(\[（]+)/g;
         var rm;
-        while ((rm = rumorRe.exec(sum)) !== null) {
+        while ((rm = secretMemRe.exec(sum)) !== null) {
           if (rm[1]) pushNpcSecretMemoryText(rm[1]);
         }
       });
@@ -1133,14 +1160,45 @@
     arr(game && game._hiddenMoves).slice(-40).forEach(function(hm) {
       pushText(typeof hm === 'string' ? hm : (hm && hm.text));
     });
-    arr(game && game.schemes).concat(arr(game && game._schemes), arr(game && game._activePlots)).forEach(function(sc) {
+    // 旧推演 sc15 真实暗流缓冲（GM._recentHiddenMoves = { turn, moves: [{ actor, text }] }）
+    if (game && game._recentHiddenMoves && Array.isArray(game._recentHiddenMoves.moves)) {
+      game._recentHiddenMoves.moves.forEach(function(hm) {
+        pushText(typeof hm === 'string' ? hm : (hm && hm.text));
+      });
+    }
+    // 旧推演真实阴谋账：GM.activeSchemes（sc15/sc15n/yuqian/tinyi/agent）、GM._feudalSchemes、GM._activePlots、GM._pendingNpcConspiracies，及兼容 schemes/_schemes
+    var allSchemes = arr(game && game.activeSchemes).concat(
+      arr(game && game._feudalSchemes),
+      arr(game && game._activePlots),
+      arr(game && game._pendingNpcConspiracies),
+      arr(game && game.schemes),
+      arr(game && game._schemes)
+    );
+    allSchemes.forEach(function(sc) {
       if (!sc || typeof sc !== 'object') return;
-      if (sc.exposed === true || sc.status === 'exposed' || sc.status === 'succeeded') return;
+      if (isSchemePubliclyExposed(sc) || sc.status === 'succeeded') return;
       pushText(sc.title, { isTitle: true });
+      pushText(sc.plan);
       pushText(sc.summary);
       pushText(sc.description);
       pushText(sc.desc);
-      pushText(sc.plan);
+      pushText(sc.objective);
+      pushText(sc.detail);
+      pushText(sc.nextMove);
+      pushText(sc.text);
+    });
+    // 旧推演势力内部暗流（sc15 仅在 evtLog 写「势力·内幕」，nextMove 与未公开 situation 均属限知暗流）
+    arr(game && game._factionUndercurrents).forEach(function(fu) {
+      if (!fu || typeof fu !== 'object') return;
+      pushText(fu.situation);
+      pushText(fu.nextMove);
+    });
+    arr(game && game._factionUndercurrentsHistory).slice(-3).forEach(function(histRow) {
+      arr(histRow && histRow.data).forEach(function(fu) {
+        if (!fu || typeof fu !== 'object') return;
+        pushText(fu.situation);
+        pushText(fu.nextMove);
+      });
     });
     arr(game && game.longTermAffairs).forEach(function(a) {
       if (!a || typeof a !== 'object' || !(a.hidden || a.secret || a.visibility === 'hidden')) return;

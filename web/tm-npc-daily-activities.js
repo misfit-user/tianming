@@ -246,6 +246,28 @@
     if (canDeliver(ch, target, g)) return { available: true, mode: 'local' };
     return { available: false, mode: 'local', reason: 'recipient_location_unavailable' };
   }
+  // 普通回信只提供一次开口请益的机会，不能代替答应授业或引见的回执。
+  // 只取本人已收到的师长回信或熟人的热情答复，不转寄原文，也不借用旁人的通信。
+  function replySource(p, ch, g) {
+    if (!TM.LocalStrategy?.enabled() || p.actorId!==id(ch) || p.status!=='done' || p.localActivity?.kind!=='greeting') return null;
+    var sender=person(p.targetId,g), role=sender&&relationKind(ch,sender,g);
+    if (!alive(sender) || !TM.LocalStrategy.known(sender) || !knows(ch,sender,g)) return null;
+    var replies=rows(p.messages).filter(function(m) {
+      return m && m.kind==='response' && m.status==='delivered' && m.fromId===id(sender) && m.toId===id(ch) &&
+        Number.isFinite(m.deliveredDay) && (m.data?.response==='warm' && (role==='friend'||role==='teacher') ||
+          m.data?.response==='brief' && role==='teacher' && relation(ch,sender,g)>=0);
+    });
+    if (replies.length!==1) return null;
+    var reply=replies[0], elapsed=day(g)-reply.deliveredDay;
+    if (elapsed<3 || elapsed>90 || !text(reply.id)) return null;
+    if (plans(g).some(function(other) {
+      return other!==p && other.actorId===id(ch) && other.targetId===p.targetId &&
+        (other.localActivity.kind==='consultation' && other.localActivity.topicId==='letter_style' || !terminal(other) ||
+          other.localActivity.kind==='greeting' && other.localActivity.createdDay>p.localActivity.createdDay);
+    })) return null;
+    return {kind:'reply',sourcePlanId:p.id,sourceMessageId:reply.id,actorId:id(ch),knownDay:reply.deliveredDay,
+      basisRefs:[{kind:'npc_message',planId:p.id,id:reply.id}]};
+  }
   function consultationOpportunities(ch, g) {
     g = g || game(); if (!ch || !alive(ch)) return [];
     var actorId = id(ch), out = [], used = {};
@@ -276,6 +298,10 @@
           basisRefs: [{ kind: 'npc_message', planId: p.id, id: delivery.id }] };
         return true;
       });
+      if (!source && a.kind==='greeting') {
+        source=replySource(p,ch,g);
+        if(source){targetId=p.targetId;topicId='letter_style';}
+      }
       if (!source || !targetId || !topicInfo(topicId)) return;
       var target = person(targetId, g);
       // The source already proves a real contact/document channel.  Do not
@@ -290,7 +316,7 @@
       var topic = topicInfo(topicId);
       out.push({ source: 'opportunity:' + source.key, priority: 72 + Math.min(12, consultationHistory(ch, topicId, g) * 2),
         sendable: channel.available, waitingReason: channel.reason || '',
-        reason: channel.available ? (source.kind === 'contact' ? '已实际收到引见后的来往，想就文书表达请益' : '已实际收到有来源的材料，想就阅读理解请教') : '已有值得考虑的来源，但当前接触地点尚不可用',
+        reason: channel.available ? (source.kind === 'reply' ? '收到师友回信后，就往来文书的措辞请益' : source.kind === 'contact' ? '已实际收到引见后的来往，想就文书表达请益' : '已实际收到有来源的材料，想就阅读理解请教') : '已有值得考虑的来源，但当前接触地点尚不可用',
         action: { activityKind: 'consultation', targetId: targetId, consultation: { topicId: topic.id, question: topic.question, sourceOpportunity: source,
           preferredExchange: consultationHistory(ch, topicId, g) ? 'question' : 'explain', channel: channel } } });
     });
@@ -299,10 +325,16 @@
   function consultationBasis(activity, ch, g) {
     var source = activity && activity.sourceOpportunity, p, m, canonical;
     if (!source || source.actorId !== id(ch)) return null;
-    if (!/^(contact|document)$/.test(text(source.kind))) return null;
+    if (!/^(contact|document|reply)$/.test(text(source.kind))) return null;
     p = get(source.sourcePlanId, g); if (!p) return null;
     m = deliveredMessage(p, source.sourceMessageId, id(ch));
     if (!m) return null;
+    // 重新从原函取凭据，输入不能另附一份来源或把回信指向其他人。
+    if(source.kind==='reply'){
+      var original=replySource(p,ch,g);
+      if(!original||original.sourceMessageId!==m.id)return null;
+      source=original;
+    }
     canonical = canonicalConsultationSource(source, g); if (!canonical) return null;
     if (source.kind === 'document') {
       var receipt = receivedDocument(p, id(ch), source.documentId), doc = receipt && receipt.document;
@@ -447,6 +479,9 @@
       if (kind === 'consultation') {
         consultationBasisResult = consultationBasis({ sourceOpportunity: task && task.sourceOpportunity }, actor, game());
         if (!topicInfo(task.topicId) || !consultationBasisResult) return result('blocked', 'consultation_source_required');
+        if(consultationBasisResult.source.kind==='reply' &&
+          (task.topicId!=='letter_style' || consultationBasisResult.message.fromId!==id(target)))
+          return result('blocked','consultation_reply_scope_mismatch');
         task.sourceOpportunity = consultationBasisResult.source;
         if (!canDeliver(actor, target, game())) return result('blocked', 'consultation_contact_unavailable');
       }
@@ -944,6 +979,23 @@
     var answerVisible = a.questionAnswer && (a.questionAnswer.actorId === key || participantHasMessage(p.messages, key, 'consultation_question_answer'));
     var resultVisible = a.result && (a.result.actorId === key || participantHasMessage(p.messages, key, 'consultation_feedback'));
     var followUpVisible = a.followUp && (a.followUp.actorId === key || participantHasMessage(p.messages, key, 'consultation_followup_request') || participantHasMessage(p.messages, key, 'consultation_followup_response'));
+    var visibleFollowUp = copy(followUpVisible ? a.followUp : null);
+    if(visibleFollowUp && key===p.actorId){
+      var received=messages.filter(function(m){
+        return m.kind==='consultation_followup_response' && m.toId===key && m.fromId===p.targetId &&
+          m.status==='delivered' && m.data?.followUpId===visibleFollowUp.id;
+      });
+      var latest=received[received.length-1];
+      delete visibleFollowUp.response;
+      delete visibleFollowUp.receivedDay;
+      delete visibleFollowUp.receivedMessageId;
+      delete visibleFollowUp.retryTurn;
+      delete visibleFollowUp.retryDay;
+      visibleFollowUp.deferrals=received.filter(function(m){return m.data.response==='defer';}).length;
+      visibleFollowUp.status=latest?(latest.data.response==='defer'?'deferred':'answered'):'awaiting_response';
+      if(latest)visibleFollowUp.response={choice:latest.data.response,content:latest.content,actorId:latest.fromId,
+        receivedDay:latest.deliveredDay,receivedMessageId:latest.id};
+    }
     var visibleExchange = exchangeVisible ? copy(a.exchange) : null;
     var visibleResult = resultVisible ? copy(a.result) : null;
     if (visibleExchange && visibleExchange.actorId !== key) delete visibleExchange.sourceRefs;
@@ -951,7 +1003,7 @@
     return { id: p.id, kind: a.kind, actorId: p.actorId, targetId: p.targetId,
       thirdPartyId: key === a.thirdPartyId || messages.some(function (m) { return rows(m.data && m.data.publicParticipants).some(function (x) { return x.id === a.thirdPartyId; }); }) ? a.thirdPartyId : '',
       intent: p.intent, stage: k.stage, nextPhase: phase, revision: a.revision, termsVersion: a.termsVersion,
-      topicId: a.topicId || '', question: a.question || '', exchange: visibleExchange, questionAnswer: copy(answerVisible ? a.questionAnswer : null), result: visibleResult, followUp: copy(followUpVisible ? a.followUp : null), shortPlan: visibleShortPlan(a, p, key, messages),
+      topicId: a.topicId || '', question: a.question || '', exchange: visibleExchange, questionAnswer: copy(answerVisible ? a.questionAnswer : null), result: visibleResult, followUp: visibleFollowUp, shortPlan: visibleShortPlan(a, p, key, messages),
       expiresDay: knownDeadline, messages: visibleMessages, documents: copy(permittedDocuments),
       contact: a.contact && a.contact.participants.indexOf(key) >= 0 && k.stage === 'done' ? copy(a.contact) : null,
       canCancel: !terminal(p) && a.cancelSenderId !== key, factStatus: 'own_activity_view',

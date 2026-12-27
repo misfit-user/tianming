@@ -14,8 +14,7 @@
       terms.effectiveRule==='both_signatures'&&Array.isArray(terms.obligations)&&!terms.obligations.length&&
       Number.isInteger(terms.durationTurns)&&terms.durationTurns>0&&terms.durationTurns<=120;
   }
-  function publicSide(f){return f&&f.id&&!f.hidden&&!f.isHidden&&!f._hidden&&!f.destroyed&&!f.eliminated&&
-    !['private','secret','hidden'].includes(f.visibility);}
+  function publicSide(f){return AI.known(f)&&f.id&&!f.destroyed&&!f.eliminated;}
   function office(f,r,type,power){
     return TM.PoliticalActions.authority(r.actor,{organizationId:f.id,actingPositionId:r.assignment.pos?.id,
       authorityRef:r.assignment.authorityRef,treatyType:type},power);
@@ -28,9 +27,9 @@
     return clamp(typeof root.factionRelationValue==='function'?root.factionRelationValue(f,b,g):0,-100,100);
   }
   function need(g,f,wars){
-    const armies=list(g.armies).filter(a=>a&&!a.disbanded&&!a.destroyed&&!a.hidden&&
+    const armies=list(g.armies).filter(a=>AI.known(a)&&!a.disbanded&&!a.destroyed&&
       (a.factionId?a.factionId===f.id:a.faction===f.name)&&finite(a.soldiers)>0);
-    const strained=armies.filter(a=>finite(a.morale,70)<45||finite(a.supply,75)<35||finite(a.payArrearsMonths)>=2).length;
+    const strained=armies.filter(a=>finite(a.morale,70)<45||finite(a.supply,75)<35||finite(a.supplyRatio,1)<.35||finite(a.payArrearsMonths)>=2).length;
     const enemies=wars.get(f.id)||[];
     return {enemies,stress:(f._fiscalCrisis?25:0)+(armies.length?40*strained/armies.length:15)+
       Math.max(0,enemies.length-1)*20};
@@ -62,9 +61,9 @@
       if(recipients.has(f.id))return recipients.get(f.id);
       const index=TM.OfficeHolderState.activeRoster(g,{organizationId:f.id}),rows=[];
       for(const [ch,seats] of index){
-        if(!TM.PoliticalActions.live(ch)||!ch.id||ch.hidden||ch._hidden)continue;
+        if(!TM.PoliticalActions.live(ch)||!ch.id||!AI.known(ch))continue;
         for(const seat of seats){
-          if(seat.pos.hidden||seat.pos.visibility==='private')continue;
+          if(!AI.known(seat.pos))continue;
           if(TM.PowerLines?.holds(seat.pos.powers,'diplomacy.decide')||seat.pos.powers?.treatySign===true){
             rows.push(ch.id);break;
           }
@@ -92,7 +91,11 @@
           list(root.TreatySystem.between(f.name,target.name)).length)continue;
         const enemies=own.enemies,atWar=enemies.includes(target),common=enemies.some(x=>ctx.wars.get(target.id)?.includes(x));
         const relationScore=relation(g,f,target);
-        const liveWar=atWar&&list(g.activeWars).some(w=>w&&!w.hidden&&[w.attacker,w.defender].includes(f.name)&&[w.attacker,w.defender].includes(target.name));
+        const liveWar=atWar&&list(g.activeWars).some(w=>{
+          if(!AI.known(w)||w.ended||/^(ended|closed|resolved|peace)$/.test(w.status))return false;
+          const sides=[w.attackerId||w.attacker,w.defenderId||w.defender];
+          return sides.some(v=>v===f.id||v===f.name)&&sides.some(v=>v===target.id||v===target.name);
+        });
         const type=liveWar&&own.stress>=22?'peace':
           !atWar&&common&&relationScore>=5?'alliance':
           !atWar&&own.stress>=20&&relationScore>5&&relationScore<50?'nonaggression':'';

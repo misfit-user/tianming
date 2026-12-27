@@ -3,7 +3,7 @@
   'use strict';
   const TM=root.TM=root.TM||{},AI=TM.LocalStrategy;
   const {cmp,finite,clamp,list,key}=AI;
-  const visible=x=>x&&!x.hidden&&!x._hidden&&!x.isHidden&&!['secret','private','hidden'].includes(x.visibility);
+  const visible=AI.known;
   const role=(p,name)=>TM.PowerLines?.holds?TM.PowerLines.holds(p?.powers,name):p?.powers?.[name]===true;
   const inOrg=(ch,f)=>ch.factionId?ch.factionId===f.id:ch.faction===f.name||ch.faction===f.id;
   const value=(v,def=50)=>clamp(finite(v,def),0,100);
@@ -128,7 +128,7 @@
     const H=TM.OfficeHolderState,B=TM.PoliticalActions;
     const seat=H.position(g,{organizationId:leave.organizationId,positionId:leave.positionId});
     const applicant=H.identity(g,leave.holderId).char;
-    if(!seat||!applicant||!B.live(ch)||B.controlled(ch,g))return null;
+    if(!seat||!applicant||!B.live(ch)||B.controlled(ch,g)||!B.live(applicant))return null;
     const config=seat.pos.officeTenure||{},rules=config.delegation||{};
     const others=H.read(g,seat.pos).characters.filter(h=>h.char!==applicant&&H.availability(g,h.char,seat.pos).capacity>0);
     const deputies=rules.allowed===true&&list(rules.allowedPositionIds).some(id=>{
@@ -144,7 +144,9 @@
     if(map&&origin&&leave.destinationId&&TM.MapRouteDays){
       const outward=TM.MapRouteDays.planRoute(map,origin,leave.destinationId,{mode:'land'});
       const back=TM.MapRouteDays.planRoute(map,leave.destinationId,origin,{mode:'land'});
-      if(outward.status==='reachable'&&back.status==='reachable')transit=Math.ceil(outward.days)+Math.ceil(back.days);
+      if(outward.status==='unreachable'||back.status==='unreachable')return {decision:'reject'};
+      if(outward.status!=='reachable'||back.status!=='reachable')return null;
+      transit=Math.ceil(outward.days)+Math.ceil(back.days);
     }
     const now=Math.max(AI.today(g),leave.startDay),span=leave.latestReturnDay-now;
     if(span<=0||transit>span)return {decision:'reject'};

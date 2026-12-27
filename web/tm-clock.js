@@ -1083,7 +1083,7 @@
       // 在途军队、任期及文书已推进，按游戏日核实后续任务。停钟和月末不得多做一轮。
       if (TM.LocalStrategy && TM.LocalStrategy.enabled() && _ownsStep(step)) {
         TM.LocalStrategy.tick(G, { daily: true });
-        if (TM.NPC && TM.NPC.LocalAI && typeof TM.NPC.LocalAI.wake === 'function') TM.NPC.LocalAI.wake('turn');
+        if (TM.NPC && TM.NPC.LocalAI && typeof TM.NPC.LocalAI.wake === 'function') TM.NPC.LocalAI.wake('clock');
       }
 
       // 5. 精力按日平滑回复（30 日回满上限；当前附身角色 + 其余暂存精力角色同步回复）

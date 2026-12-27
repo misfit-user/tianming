@@ -68,7 +68,19 @@
     if (todo.faction) lines.push('拟改隶' + todo.faction);
     return lines.join('，') || o.text;
   }
+  // 日钟里一回合可能跨三十天。用发令当日的使程，避免月底提前获知或多等一月。
+  // 旧档只有回合约束时按原约定执行，改钟速不重算已经在途的军令。
+  function replyDue(o) {
+    if (!o) return false;
+    if (o.replyNotBeforeDay != null) {
+      return Number.isFinite(o.replyNotBeforeDay) && !!(TM.SimTime && TM.SimTime.now) &&
+        TM.SimTime.now(game()) >= o.replyNotBeforeDay;
+    }
+    return Number(game().turn || 1) >= Number(o.replyNotBeforeTurn || 0);
+  }
   function publish(o) {
+    // 未传达给玩家的他国调令只记在军中，不能凭发令本身成为御前待办。
+    if (o.internalMarch === true) return;
     var G = game(), a = (G.armies || []).find(function(a) { return a && (a.id || a.name) === o.armyId; });
     var who = a ? holders(a).map(function(c) { return c.name; }).join('、') : '';
     var desc = issueText(o) + '。' + (who ? '军令现经' + who + '传达，' : '军中承命之人尚待查明，') + (o.status === 'executed' ? '已有回报。' : '须问清是否接令、何时点军。') + (o.report ? '\n\n回报：' + o.report : '');
@@ -92,6 +104,11 @@
     var list = writeOrders(), seq = list.reduce(function(n,o) { return Math.max(n,Number(o.sequence) || 0); },0) + 1;
     var turnDays = typeof global.getTurnDays === 'function' ? global.getTurnDays() : Number(global.P && global.P.time && global.P.time.daysPerTurn) || 30;
     var o = {id:'command:' + String(game().sid || '') + ':' + seq,sequence:seq,armyId:a.id || a.name,armyName:a.name,factionId:facOf(a),requested:wanted,text:text,status:'pending',issuedTurn:game().turn || 1,replyNotBeforeTurn:(game().turn || 1) + Math.ceil(Math.max(0,Number(a.commandChain.dispatchDays) || 0) / Math.max(1,turnDays)),basis:basis(a),custodians:holders(a)};
+    if (game().clock && game().clock.enabled && TM.SimTime && TM.SimTime.now) {
+      o.issuedDay = TM.SimTime.now(game());
+      o.replyNotBeforeDay = o.issuedDay + Math.ceil(Math.max(0,Number(a.commandChain.dispatchDays) || 0));
+    }
+    if (opts.internalMarch === true) o.internalMarch = true;
     list.push(o); publish(o); return o;
   }
   function reject(o, status, report) { o.status = status; o.report = report; publish(o); return {allowed:false,pending:true,orderId:o.id,reason:report}; }
@@ -109,7 +126,7 @@
     var acting = opts.actorId && holders(a).find(function(c) { return c.id === opts.actorId || c.name === opts.actorId; });
     if (acting && holders(a).length === 1 && opts.factionId === facOf(a) && !wanted.commandHandoverTo && !wanted.faction) return {allowed:true};
     if (!o) o = orders().find(function(x) { return active(x) && x.armyId === (a.id || a.name) && x.basis === basis(a) && (!Object.keys(x.requested || {}).length || JSON.stringify(x.requested) === JSON.stringify(wanted)); });
-    if (!o) o = request(a,wanted,{text:change.reason || opts.reason || '请军中覆报所奉军令'});
+    if (!o) o = request(a,wanted,{text:change.reason || opts.reason || '请军中覆报所奉军令',internalMarch:opts.internalMarch});
     if (o.basis !== basis(a)) return reject(o,'superseded','军中掌兵或驻防已有变动，旧回报不能径行援用。');
     if (!Object.keys(o.requested || {}).length && Object.keys(wanted).length) {
       // Interpretation of an incomplete instruction is a separate pending step;
@@ -121,7 +138,7 @@
     }
     if (!receipt || receipt.orderId !== o.id) return {allowed:false,pending:true,orderId:o.id,reason:'军令已发，候实际掌兵者回报'};
     if (!(receipt.decision !== 'accepted' && !Object.keys(wanted).length) && JSON.stringify(wanted) !== JSON.stringify(o.requested)) return {allowed:false,pending:true,orderId:o.id,reason:'回报与原令所指的调动不符，须另议'};
-    if (Number(game().turn || 1) < Number(o.replyNotBeforeTurn)) return {allowed:false,pending:true,orderId:o.id,reason:'使者尚在途中，未到覆报之期'};
+    if (!replyDue(o)) return {allowed:false,pending:true,orderId:o.id,reason:'使者尚在途中，未到覆报之期'};
     var required = holders(a), replies = Array.isArray(receipt.by) ? receipt.by : [receipt.by];
     var recovery = !required.length && reconstitution(a,o,wanted,receipt,replies);
     if ((!required.length && !recovery) || !required.every(function(c) { return replies.indexOf(c.id) >= 0 || replies.indexOf(c.name) >= 0; })) return {allowed:false,pending:true,orderId:o.id,reason:'回报未经现掌兵者确认'};
@@ -156,7 +173,7 @@
     o.status = 'executed'; o.report = ticket.report; o.executedTurn = game().turn || 1; publish(o);
   }
   function withoutCommand(change) { var c = Object.assign({},change); FIELDS.forEach(function(k) { delete c[k]; }); delete c.commandReceipt; return c; }
-  function prepareMarch(a, to, data) { return enabled(a) ? prepare(a,{destination:to,commandReceipt:data && data.commandReceipt},{}) : null; }
+  function prepareMarch(a, to, data, internalMarch) { return enabled(a) ? prepare(a,{destination:to,commandReceipt:data && data.commandReceipt},{internalMarch:internalMarch===true}) : null; }
   function requestMarch(a, to) {
     if (!enabled(a)) return null;
     var o = request(a,{destination:to},{text:'调' + a.name + '赴' + to});
@@ -226,12 +243,12 @@
     var lines = ['【军令承接与交割】'];
     as.forEach(function(a) { lines.push(a.name + '：' + describe(a)); });
     var pending = orders().filter(active);
-    if (pending.length) lines.push('待复军令：' + JSON.stringify(pending.map(function(o) { return {orderId:o.id,armyName:o.armyName,requested:o.requested,text:o.text,by:o.custodians.map(function(c) { return c.name; }),replyNotBeforeTurn:o.replyNotBeforeTurn,status:o.status}; })));
+    if (pending.length) lines.push('待复军令：' + JSON.stringify(pending.map(function(o) { return {orderId:o.id,armyName:o.armyName,requested:o.requested,text:o.text,by:o.custodians.map(function(c) { return c.name; }),replyNotBeforeTurn:o.replyNotBeforeDay==null?o.replyNotBeforeTurn:undefined,replyNotBeforeDay:o.replyNotBeforeDay,status:o.status}; })));
     lines.push('调动/换帅必须先有发令与军中回报；军中尚未答复，不得叙述为已出营或已交兵。给饷只结给饷之账，任官只记所授官职。动机须按每人的旧交、职责与利害判断，可奉行、请缓或拒绝，不强制抗命。');
     lines.push('在 army_changes 对应军队内附 commandReceipt:{orderId:"上述军令ID",decision:"accepted|delayed|refused",by:["现掌兵者姓名"],report:"本军具体回报"}。同条 commander/destination/location/garrison 必须与原令一致；不能只用叙事跳过回执。新指令先产生候复记录，下次再覆报。只同意部分兵额时不得把全营写成出动。');
     lines.push('转交实际掌兵权另写 commandHandoverTo:"受领者姓名" 并取得交接回报；只换主将不自动撤走中尉、监军或军府的传令关系。异地军府回报须等使程；没有回书不算同意。不得把批准一次出兵当作永久交出本军。');
     lines.push('旧掌兵者与现主将均已死、俘而无人承命时，可另任到营军官接管：其须实际持有调兵职权、抵达驻地，至少下一回合由本势力领袖与该军官共同回报（commandReceipt.reconstitution:true），并列 commandHandoverTo。未到营、只下任命、无人验交时仍候复。');
     return lines.join('\n');
   }
-  TM.CommandAuthority = {enabled:enabled,holders:holders,basis:basis,request:request,prepare:prepare,commit:commit,withoutCommand:withoutCommand,prepareMarch:prepareMarch,requestMarch:requestMarch,applyNpcOrder:applyNpcOrder,observeEdict:observeEdict,pipeline:pipeline,describe:describe,getPrompt:prompt};
+  TM.CommandAuthority = {enabled:enabled,replyDue:replyDue,holders:holders,basis:basis,request:request,prepare:prepare,commit:commit,withoutCommand:withoutCommand,prepareMarch:prepareMarch,requestMarch:requestMarch,applyNpcOrder:applyNpcOrder,observeEdict:observeEdict,pipeline:pipeline,describe:describe,getPrompt:prompt};
 })(typeof window !== 'undefined' ? window : globalThis);

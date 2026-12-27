@@ -56,9 +56,16 @@ function sorted(rows){return rows.sort((a,b)=>String(a[0])<String(b[0])?-1:Strin
 function pct(rows,p){return rows.slice().sort((a,b)=>a-b)[Math.max(0,Math.ceil(rows.length*p)-1)]||0;}
 function run(seed,turns=240,swap=false,options={}){
   const c=environment(seed,swap,options),tm=c.TM,sys=tm.Endturn.AI.apply;
-  const random=c.createSubRng(seed+'/events'),log=[],military=[],samples=[],decisions=[],actions=new Set(),fights=new Set(),engagements=[];
+  const random=c.createSubRng(seed+'/events'),log=[],military=[],samples=[],decisions=[],actions=new Set(),fights=new Set(),engagements=[],checks=[];
   const totals={turns,echoes:0,late:0,dispatches:0,contacts:0,arrivals:0,stops:0,reversals:0,lawful:0,plans:0,
-    completed:0,alerts:0,withSupport:0,covered:0,appointments:0,deals:0,emptyPosts:0,blocked:0,waiting:0,modelCalls:0,loss:0};
+    completed:0,alerts:0,withSupport:0,covered:0,appointments:0,deals:0,emptyPosts:0,blocked:0,waiting:0,modelCalls:0,loss:0,
+    initiallyShort:0,filledShortfall:0,stationedCovered:0,emptyGarrisons:0,shortfall:0,lowSupplyStarts:0};
+  function homeGuard(g,town){
+    const r=g.mapData.regions.find(x=>x.id===town);
+    const present=g.armies.filter(a=>a.regionId===town&&a.factionId===r.owner&&!a.disbanded&&!a.destroyed&&a.soldiers>0);
+    const posted=present.filter(a=>!a.destination&&a.state!=='marching'&&!a.routed);
+    return {present,posted,count:present.reduce((n,a)=>n+a.soldiers,0),available:posted.reduce((n,a)=>n+a.soldiers,0)};
+  }
   let money0=c.GM.regions.map(x=>c.GM.fiscal.regions[x.id].ledgers.money);
   const initial=c.GM.armies.reduce((s,a)=>s+a.soldiers,0),trails={},incidents=[];
   for(let d=1;d<=turns;d++){
@@ -69,7 +76,8 @@ function run(seed,turns=240,swap=false,options={}){
       if(crisis){
         const town=side+(random()<.5?'关':'寨'),z=g.mapData.regions.find(x=>x.id===town);
         z.underSiege=true;z.borderRisk=92;z.defenseDays=random()<.5?3:5;
-        const outcome={town,day:d,due:d+z.defenseDays,initial:g.armies.filter(a=>a.regionId===town).map(a=>a.id)};
+        const base=homeGuard(g,town);
+        const outcome={town,day:d,due:d+z.defenseDays,initial:base.present.map(a=>a.id),prior:base.available};
         incidents.push(outcome);totals.alerts++;
       }
       if(d%16===8)for(const r of g.mapData.regions.filter(x=>x.name.startsWith(side))){r.underSiege=false;r.borderRisk=12;delete r.defenseDays;}
@@ -113,12 +121,23 @@ function run(seed,turns=240,swap=false,options={}){
     const marching=(g.marchOrders||[]).filter(o=>o.status==='marching');
     assert.equal(new Set(marching.map(o=>o.armyId)).size,marching.length,'one army cannot be on two marches');
     samples.push(performance.now()-t0);
+    for(const o of marching.filter(v=>v.startTurn===d)){
+      const a=g.armies.find(v=>v.id===o.armyId);
+      if((a.supply??100)<25||(a.supplyRatio??1)<.25||a.supplyDays!=null&&a.supplyDays<o.totalDays+1)totals.lowSupplyStarts++;
+    }
     for(const incident of incidents.filter(x=>x.due===d)){
-      const held=g.armies.some(a=>a.regionId===incident.town&&a.faction[0]===incident.town[0]&&a.soldiers>0&&
-        !incident.initial.includes(a.id)&&a._arrivedTurn>=incident.day);
+      const current=homeGuard(g,incident.town);
+      const held=current.present.some(a=>!incident.initial.includes(a.id)&&a._arrivedTurn>=incident.day);
       if(held)totals.withSupport++;else totals.late++;
-      const ownAt=g.armies.filter(a=>a.regionId===incident.town&&a.faction[0]===incident.town[0]).reduce((n,a)=>n+a.soldiers,0);
-      if(ownAt>=5000)totals.covered++;
+      if(current.count>=5000)totals.covered++;
+      if(current.available>=5000)totals.stationedCovered++;
+      if(incident.prior<5000){
+        totals.initiallyShort++;
+        if(current.available>=5000)totals.filledShortfall++;
+      }
+      totals.shortfall+=Math.max(0,5000-current.available);
+      checks.push([incident.town,incident.day,d,incident.prior,current.available,current.count,held]);
+      if(current.available<5000&&options.miss)options.miss({incident,day:d,current,world:g,strategy:st});
     }
     for(const o of marching.filter(o=>o.blocked).sort((a,b)=>a.armyId.localeCompare(b.armyId))){
       const a=c.army(o.armyId),b=c.army(o.blocked.armyId);if(!a||!b||!a.soldiers||!b.soldiers)continue;
@@ -142,7 +161,9 @@ function run(seed,turns=240,swap=false,options={}){
       }
     }
     for(const town of g.mapData.regions.filter(r=>r.id.endsWith('关')||r.id.endsWith('寨'))){
-      if(!g.armies.some(a=>a.regionId===town.id&&a.factionId===town.owner&&a.soldiers>0))totals.emptyPosts++;
+      const guard=homeGuard(g,town.id);
+      if(!guard.present.length)totals.emptyPosts++;
+      if(!guard.posted.length)totals.emptyGarrisons++;
     }
     if(d%10===1){
       const summary={turn:d,priorities:st?.priorities?.map(p=>[p.orgId,p.mode]),orders:marching.length,completed:totals.completed};
@@ -158,19 +179,19 @@ function run(seed,turns=240,swap=false,options={}){
     }
   }
   assert.equal(totals.modelCalls,0);
-  return {seed,swap,enabled:options.enabled!==false,totals,log,decisions,military,engagements,
+  return {seed,swap,enabled:options.enabled!==false,totals,log,decisions,military,engagements,checks,
     ms:{p50:+pct(samples,.5).toFixed(2),p95:+pct(samples,.95).toFixed(2),max:+Math.max(...samples).toFixed(2)}};
 }
 module.exports={run};
 if(require.main===module){
-  const turns=Number(process.argv[2]||240),seeds=Number(process.argv[3]||3),results=[];
+  const turns=Number(process.argv[2]||240),seeds=Number(process.argv[3]||3),offset=Number(process.argv[4]||0),difficulty=process.argv[5]||'普通',results=[];
   for(let i=0;i<seeds;i++)for(const swap of [false,true]){
-    const seed='local-'+i;
-    const original=run(seed,turns,swap,{enabled:false});
-    const active=run(seed,turns,swap);
-    const reloaded=run(seed,turns,swap,{reloadEvery:17,reverse:true});
-    for(const field of ['decisions','engagements','military','totals'])assert.deepEqual(reloaded[field],active[field],field+' diverged under reload or roster permutation');
+    const seed='local-'+(i+offset);
+    const original=run(seed,turns,swap,{enabled:false,difficulty});
+    const active=run(seed,turns,swap,{difficulty});
+    const reloaded=run(seed,turns,swap,{difficulty,reloadEvery:17,reverse:true});
+    for(const field of ['decisions','engagements','military','totals','checks'])assert.deepEqual(reloaded[field],active[field],field+' diverged under reload or roster permutation');
     for(const r of [original,active])results.push({seed,swap,enabled:r.enabled,totals:r.totals,ms:r.ms});
   }
-  console.log(JSON.stringify({turns,seeds,results,replay:'identical'}));
+  console.log(JSON.stringify({turns,seeds,offset,difficulty,results,replay:'identical'}));
 }

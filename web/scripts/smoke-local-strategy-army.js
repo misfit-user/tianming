@@ -47,7 +47,7 @@ test('积欠导致拒令，另军有时间时改派，粮缺则先候复',()=>{
   c.advance();c.tick();assert.equal(c.GM.commandOrders[0].status,'refused');assert(!c.GM.marchOrders?.length);
   c.region('fort').defenseDays=5;c.advance();c.tick();assert.equal(c.GM.marchOrders[0].armyId,'foot');
   assert(c.GM._npcActionState.localStrategy.experience.some(e=>e.weight<0));
-  const d=commandWorld();d.tick();d.army('horse').supplyDays=1;d.advance();d.tick();
+  const d=commandWorld();d.region('fort').defenseDays=4;d.army('foot').supply=0;d.tick();d.army('horse').supplyDays=1;d.advance();d.tick();
   assert.equal(d.GM.commandOrders[0].status,'delayed');assert(!d.GM.marchOrders?.length);
   d.army('horse').supplyDays=5;d.advance();d.tick();assert.equal(d.GM.marchOrders[0].armyId,'horse');
 });
@@ -144,5 +144,84 @@ test('处境改变后战略优先级会变，不因调换数组而改变',()=>{
   assert.equal(mode(),'protect');c.region('fort').underSiege=false;c.region('fort').borderRisk=0;
   assert.equal(mode(),'govern');c.fa._fiscalCrisis=true;assert.equal(mode(),'restore');
   g.armies.reverse();g.chars.reverse();assert.equal(mode(),'restore');
+});
+function openCampaign(){
+  const c=strategyFixture(),g=c.GM;
+  c.region('fort').underSiege=false;c.region('fort').borderRisk=0;
+  c.region('gate').routeEdges.push({to:'neighbor',km:34});
+  c.region('gate').neighbors.push('neighbor');g.mapData={...g.mapData};
+  g.activeWars=[{id:'war',attacker:'甲国',defender:'乙国'}];
+  return c;
+}
+test('日钟按真实使程候复，存读和提前换月不能让使者早到或晚一个月',()=>{
+  const c=commandWorld(),g=c.GM;c.P.time.daysPerTurn=30;g.clock={enabled:true};
+  c.army('horse').commandChain.dispatchDays=2;c.region('fort').defenseDays=4;c.army('foot').supply=0;
+  c.TM.SimTime.ensure(g).currentDay=29;assert.equal(c.tick().accepted,1);
+  const ticket=g.commandOrders[0];assert.equal(ticket.replyNotBeforeDay,31);
+  c.GM=JSON.parse(JSON.stringify(g));c.GM.turn++;c.GM._tmTime.currentDay=30;
+  assert.equal(c.TM.CommandAuthority.replyDue(c.GM.commandOrders[0]),false);c.tick();assert(!c.GM.marchOrders?.length);
+  const early=c.TM.CommandAuthority.prepareMarch(c.army('horse'),'关城',{commandReceipt:{orderId:ticket.id,by:['l'],decision:'accepted',report:'奉令立即启行'}});
+  assert(!early.allowed);c.GM._tmTime.currentDay=31;c.tick();assert.equal(c.GM.commandOrders[0].status,'executed');
+  assert.equal(c.GM.marchOrders[0].armyId,'horse');
+  const d=commandWorld();d.GM.clock={enabled:true};d.P.time.daysPerTurn=30;
+  d.TM.SimTime.ensure(d.GM).currentDay=3;d.tick();d.GM._tmTime.currentDay=4;d.tick();
+  assert.equal(d.GM.commandOrders[0].status,'executed','日拍不等整回合');
+  assert.equal(d.TM.CommandAuthority.replyDue({replyNotBeforeTurn:2}),false,'旧令沿用原回合');
+  const e=commandWorld();e.P.time.daysPerTurn=30;assert.equal(e.plan().choices.length,0,'纯回合模式的覆报赶不上三日期限');
+});
+test('请缓后须重审原期限，来不及就明复拒绝，不能假装赶得上',()=>{
+  const c=commandWorld();c.tick();c.army('horse').supplyDays=1;c.advance();c.tick();
+  assert.equal(c.GM.commandOrders[0].status,'delayed');
+  c.army('horse').supplyDays=5;c.advance();c.tick();
+  assert.equal(c.GM.commandOrders[0].status,'refused');assert.match(c.GM.commandOrders[0].report,/期限/);
+  assert(!c.GM.marchOrders?.length);
+});
+test('军中收令时已经停战，明复不行，途中议和也不再越境',()=>{
+  for(const queued of [true,false]){
+    const c=openCampaign(),g=c.GM;
+    for(const a of g.armies)if(queued)a.commandChain={mode:'receipt',custodians:[{characterId:'l'}],dispatchDays:1};
+    const plan=c.plan().choices[0];assert.equal(plan.kind,'campaign');c.tick();
+    if(queued)assert.equal(g.commandOrders[0].status,'pending');else assert.equal(g.marchOrders.length,1);
+    g.activeWars=[];c.advance();c.tick();
+    assert(!g.marchOrders?.length);assert.equal(c.army(plan.track.armyId).location,'边镇');
+    if(queued)assert.equal(g.commandOrders[0].status,'refused');
+    else assert(g._npcActionState.localStrategy.recent.some(v=>v.outcome==='failed'));
+  }
+});
+test('对面已有本方先遣军时不盲目续派，出兵不能只留象征性的驻军',()=>{
+  const c=openCampaign();
+  assert(c.plan().choices.some(o=>o.kind==='campaign'));
+  const advance=c.force('advance','先遣军','邻城','步兵',4000);
+  c.GM.armies.push(advance);c.TMMapLocations.sync(advance,'army',c.GM);
+  assert(!c.plan().choices.some(o=>o.kind==='campaign'));
+  const d=openCampaign();d.army('horse').soldiers=100;
+  const orders=d.plan().choices.filter(o=>o.kind==='campaign');
+  assert(!orders.some(o=>o.track.armyId==='foot'));
+  const e=openCampaign();e.region('gate').garrisonRequired=11000;
+  assert(!e.plan().choices.some(o=>o.kind==='campaign'));
+});
+test('行军抵达不补满实存粮，零给养不能被另一项高比例覆盖',()=>{
+  const c=strategyFixture();c.army('horse').supplyRatio=.31;c.tick();c.advance();c.tick();c.advance();c.tick();
+  assert.equal(c.army('horse').location,'关城');assert(c.army('horse').supplyRatio<=.31);
+  const d=strategyFixture();d.army('horse').supplyRatio=.99;d.army('horse').supply=0;
+  assert.equal(d.plan().choices.length,0);
+});
+test('敌方军中发令、开拔和未接触的行军不能直投玩家事件栏，世界账仍保留凭据',()=>{
+  const c=commandWorld(),g=c.GM,notes=[];
+  c.addEB=(type,text)=>notes.push([type,text]);g.clock={enabled:true};g.playerInfo={factionId:'fb'};g.facs[1].isPlayer=true;
+  c.tick();c.advance();c.tick();c.advance();c.tick();c.advance();c.tick();
+  assert.equal(c.army('horse').location,'关城');assert.equal(g.commandOrders[0].status,'executed');
+  assert(!notes.some(([type])=>['军报','行军'].includes(type)));assert(!g.currentIssues?.some(x=>x.commandOrderId));
+  assert(g._clockMarchEvents.some(v=>v.kind==='arrive'));assert(g._npcActionState.localStrategy.recent.some(v=>v.outcome==='completed'));
+  const d=strategyFixture(),direct=[];d.addEB=(type,text)=>direct.push(type);
+  d.TM.ArmyMarch.start(d.army('horse'),'关城');assert(direct.includes('行军'),'原有行军记事保留');
+});
+test('官方人物的私事文本不会使其从决策中消失，显式隐藏者不越界',()=>{
+  const c=strategyFixture(),base=c.plan().choices.map(o=>o.id);
+  assert(base.length);c.a.secret='私事甲';assert.deepEqual(c.plan().choices.map(o=>o.id),base);
+  c.a.secret='私事乙';assert.deepEqual(c.plan().choices.map(o=>o.id),base);
+  c.a.secret=true;assert.equal(c.plan().choices.length,0);
+  c.a.secret='私事乙';c.a.visibility='hidden';assert.equal(c.plan().choices.length,0);
+  const d=openCampaign();d.GM.activeWars[0].secret=true;assert.equal(d.plan().choices.length,0);
 });
 console.log('PASS local strategy and army '+n);

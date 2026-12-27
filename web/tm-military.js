@@ -1486,12 +1486,12 @@ var MarchSystem = (function() {
    * aiGeoData 提供无图地理参数与 commandReceipt；获准后仍按道路与天数推进。
    * @returns {Object|null} marchOrder
    */
-  function createMarchOrder(army, from, to, aiGeoData) {
-    var ticket = typeof TM !== 'undefined' && TM.CommandAuthority && TM.CommandAuthority.prepareMarch(army,to,aiGeoData);
+  function createMarchOrder(army, from, to, aiGeoData, localDirective) {
+    var ticket = typeof TM !== 'undefined' && TM.CommandAuthority && TM.CommandAuthority.prepareMarch(army,to,aiGeoData,!!localDirective);
     if ((army.commandChain && army.commandChain.mode === 'receipt' && !ticket) || (ticket && !ticket.allowed)) return null;
     var cfg = _getConfig();
     if (!cfg.enabled) return null;
-    var regionMarch = typeof TM !== 'undefined' && TM.ArmyMarch && TM.ArmyMarch.usable(GM) ? TM.ArmyMarch.start(army, to, { source: 'march-order' }) : null; // 有地块的剧本逐块行军（11-23 同志定乙·tm-army-march.js），令仍记在 GM.marchOrders
+    var regionMarch = typeof TM !== 'undefined' && TM.ArmyMarch && TM.ArmyMarch.usable(GM) ? TM.ArmyMarch.start(army, to, { source: 'march-order', localDirective: localDirective }) : null; // 有地块的剧本逐块行军（11-23 同志定乙·tm-army-march.js），令仍记在 GM.marchOrders
     if (regionMarch) { if (regionMarch.ok && ticket) TM.CommandAuthority.commit(army, ticket); return regionMarch.ok ? regionMarch.order : null; }
     var mapEnabled = P && P.map && P.map.enabled && GM.mapData && GM.mapData.adjacencyGraph;
     var marchDays = 0;

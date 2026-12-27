@@ -3136,8 +3136,8 @@
     },
     {
       "path": "index.html",
-      "sha256": "52ab3911635e787ff0c087f5374b97aa6aa94fae47f810718e9f7821a45bef35",
-      "size": 113938
+      "sha256": "b992ec798bcb9c52eeb346354736e6b3b64972fea235a45a59b7acd0b4e80f7e",
+      "size": 113946
     },
     {
       "path": "INDEX.md",
@@ -4116,8 +4116,8 @@
     },
     {
       "path": "tm-army-march.js",
-      "sha256": "b41ac8f6caf2f2afcc40994d5ae67ef6965e2c7c7f62139e31198358ebda5023",
-      "size": 33327
+      "sha256": "4577a3a00f032e7a969c8b4973d4f3ea042b5a8d006b38d3ea458cd45705ce62",
+      "size": 34987
     },
     {
       "path": "tm-army-units.js",
@@ -4441,8 +4441,8 @@
     },
     {
       "path": "tm-clock.js",
-      "sha256": "5db55715f93d36ea3444a94abebc227d0131282e10fd0d295e2e3b74c8f6cf94",
-      "size": 56865
+      "sha256": "47d118be20d923bd99b219ac6cea2a80103055344be824f76f453f381a3b84e8",
+      "size": 56866
     },
     {
       "path": "tm-coastal-raid.js",
@@ -4451,8 +4451,8 @@
     },
     {
       "path": "tm-command-authority.js",
-      "sha256": "534b33c98f36bf451659c1c7fe04c3db3a4967731acb97e4b0fd7a9f15ba4e8b",
-      "size": 20683
+      "sha256": "7b2a04431ef6fdc1d69507e542d13de9d9dcb549ab03e95e723922353273cab1",
+      "size": 21783
     },
     {
       "path": "tm-conspiracy.js",
@@ -5421,23 +5421,23 @@
     },
     {
       "path": "tm-local-army-ai.js",
-      "sha256": "7d315a2c5f3007e59f5f3d3677b31b25dc0367356894840223901dbc20998a49",
-      "size": 20880
+      "sha256": "319b582c2e4f8feeb4c8e7d142a8c1c25d950dcd310b627f6b568b951ab03a47",
+      "size": 23765
     },
     {
       "path": "tm-local-civil-ai.js",
-      "sha256": "e873ca0ae7c2e9170f00034025fbdac29fb81d5ef2707de7616d39dcf6e6c878",
-      "size": 15827
+      "sha256": "d92eba00df6a2f636c201c83b1b2ae3ee58d3feecc093e3389d2e95ba3a7560c",
+      "size": 15876
     },
     {
       "path": "tm-local-diplomacy-ai.js",
-      "sha256": "07bd2334e77ac4883fe37df3ae3bb7554c00d88ac8550a23b3666e33168fb3ab",
-      "size": 9077
+      "sha256": "ecc5057c7d22b2a1afe35bafb5da77bc3a3c620c2b494b2a6e868e8c077f3b65",
+      "size": 9167
     },
     {
       "path": "tm-local-strategy.js",
-      "sha256": "97c7f57a3449b467d97dc34a15d75300cd6b1809e79accc21765d3469b5900d5",
-      "size": 18588
+      "sha256": "519568719c123ac7584a4d7b1eb66599d14b17768d02218da6721289f8004599",
+      "size": 18848
     },
     {
       "path": "tm-map-asset-formats.js",
@@ -5676,8 +5676,8 @@
     },
     {
       "path": "tm-military.js",
-      "sha256": "829dadc629feb10c3d1b831fb52627ced473dc782ab52fafdcdc9e8076654109",
-      "size": 146813
+      "sha256": "7b9f7e8b931c7ae4314f2fa808bf0e888c2cb2ed957bf7e33e955778b4424b06",
+      "size": 146878
     },
     {
       "path": "tm-minxin-commitment-tracker.js",
@@ -5751,8 +5751,8 @@
     },
     {
       "path": "tm-npc-daily-activities.js",
-      "sha256": "1970a354a24bef4d946b064934320cd11d6dc300a1e91c0d78a1a6cdd8db9b08",
-      "size": 82888
+      "sha256": "bc2d1bc6d9e25f5a7bc9e178d1109dbabe6cb660bb73d024f708f3d3de9cfe50",
+      "size": 86261
     },
     {
       "path": "tm-npc-daily-ui.js",
@@ -5776,8 +5776,8 @@
     },
     {
       "path": "tm-npc-local-ai.js",
-      "sha256": "85b1741a19cdd7304386841e3ac8e45e2d26ac3d96cfdb4214b898457287a83c",
-      "size": 93428
+      "sha256": "0968f457a6dafe37abb6d1877edc4edae303a8dc3234e682077edbb918a65204",
+      "size": 95007
     },
     {
       "path": "tm-npc-travel.js",
@@ -6016,8 +6016,8 @@
     },
     {
       "path": "tm-political-actions.js",
-      "sha256": "13480d4ebf6f6d77948a0fa0451a0e74ee6ce6e5b9cb36b5dd36c653e8497c96",
-      "size": 51546
+      "sha256": "b8ffe965ac4eba77f77d9c71c961820a8e24000f73b8dc8acc39c5a0c421f3a7",
+      "size": 51866
     },
     {
       "path": "tm-post-turn-jobs.js",
@@ -6461,8 +6461,8 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "de86390b2d05fe32f68960ca084b001d617e6da9390ecd434cb1a9cc2389db09",
-      "size": 183920
+      "sha256": "cda9c3f04feba3685e451407507d4fdbae3959a49689592b1fc773385e7e5e27",
+      "size": 183928
     },
     {
       "path": "tm-start-selector.js",

@@ -3,7 +3,8 @@
   'use strict';
   const TM=root.TM=root.TM||{},AI=TM.LocalStrategy;
   const {list,cmp,key,clamp,finite}=AI;
-  const armyOK=a=>a&&a.id&&!a.hidden&&!a._hidden&&!a.isHidden&&a.visibility!=='private'&&!a.disbanded&&!a.destroyed&&!a.dispersed&&!a.routed&&!a._revoltBand&&
+  const publicRecord=AI.known;
+  const armyOK=a=>publicRecord(a)&&a.id&&!a.disbanded&&!a.destroyed&&!a.dispersed&&!a.routed&&!a._revoltBand&&
     !a._borderInvasion&&!a.isPlayer&&!a.playerControlled&&!/^(disbanded|routed|battle|fighting|siege|engaged)$/.test(a.state)&&finite(a.soldiers)>0;
   const matches=(f,ref)=>ref!=null&&ref!==''&&(String(ref)===String(f.id)||String(ref)===f.name);
   const ownerOf=r=>r.currentOwner||r.owner||r.factionId;
@@ -23,8 +24,7 @@
   function wars(g){
     const pairs=TM.ArmyMarch?.publicWarPairs?.(g)||new Set();
     const matrix=new Map();
-    const actors=list(g.facs).filter(x=>x?.id&&!x.hidden&&!x._hidden&&!x.isHidden&&!x.destroyed&&!x.eliminated&&
-      !['private','hidden','secret'].includes(x.visibility));
+    const actors=list(g.facs).filter(x=>publicRecord(x)&&x.id&&!x.destroyed&&!x.eliminated);
     if(!pairs.size)return matrix;
     for(let i=0;i<actors.length;i++)for(let j=i+1;j<actors.length;j++){
       const a=actors[i],b=actors[j];
@@ -65,8 +65,10 @@
   // 兵粮剩余日数与百分比是两种量。未知不能推成“有数月军粮”，也不能把 0 当缺值。
   function supplies(a){
     const days=a.supplyDays??a.grainDays??a.rationsDays;
+    const ratio=a.supplyRatio==null?null:clamp(finite(a.supplyRatio)*100,0,100);
+    const carried=a.supply==null?null:clamp(a.supply,0,100);
     return {days:days==null?null:Math.max(0,finite(days)),
-      ratio:clamp(a.supplyRatio!=null?finite(a.supplyRatio)*100:finite(a.supply,70),0,100)};
+      ratio:ratio==null?(carried??70):Math.min(ratio,carried??100)};
   }
   function mapIndex(g){
     const items=list((g.mapData||g.map)?.regions),byId=new Map(),byName=new Map();
@@ -82,14 +84,14 @@
       if(Array.isArray(n)){n.forEach(walk);return;}
       const row=(n.regionId||n.mapRegionId||n.id)?byId.get(String(n.regionId||n.mapRegionId||n.id)):null;
       const r=row||byName.get(n.name);
-      if(r&&n.name===r.name&&!n.hidden&&n.visibility!=='private')areas.set(r,n);
+      if(r&&n.name===r.name&&publicRecord(n))areas.set(r,n);
       for(const k of ['children','subs','subRegions','divisions','regions','provinces'])walk(n[k]);
     }
     if(Array.isArray(g.adminHierarchy))walk(g.adminHierarchy);
     else Object.values(g.adminHierarchy||{}).forEach(walk);
     walk(g.provs);walk(g.provinces);
     return {byId,byName,rows:items.filter(r=>r&&byId.get(String(r.id))===r&&byName.get(r.name)===r&&
-      !r.hidden&&!r._hidden&&r.visibility!=='private'),areas};
+      publicRecord(r)),areas};
   }
   function guardNeeds(armies,locations,targets){
     const field=armies.reduce((n,a)=>n+finite(a.soldiers),0);
@@ -100,7 +102,7 @@
       // 守备的最低需求只使用本方军数和已知警情。没有敌情时不偷读敌军兵数。
       const fraction=(.12+z.risk*.0015)/Math.sqrt(Math.max(1,targets.length));
       const required=Math.ceil(Math.max(finite(z.t.garrisonRequired),field*fraction));
-      z.gap=Math.max(0,required-guarding);
+      z.required=required;z.gap=Math.max(0,required-guarding);
     }
   }
   function coveredDepot(g,f,a){
@@ -115,37 +117,68 @@
     if(monthly<=0)return null;
     return {id:depId,days:Math.floor(30*stores[0].supplies.food/monthly)};
   }
-  function foodProblem(a,plan){
+  function foodProblem(a,plan,mission){
     const food=supplies(a);
     if(food.days!=null&&food.days<Math.ceil(plan.days)+1)return '随军粮不足以维持行程';
-    if(food.ratio<25)return '补给不足，须先整补';
+    if(food.ratio<25&&!(mission==='resupply'&&food.ratio>0&&food.days!=null))return '补给不足，须先整补';
     if(finite(a.morale,70)<25||finite(a.mutinyRisk)>80)return '军心未稳';
     return '';
   }
-  function estimate(g,f,a,t,known){
+  // 只在能听到回报的决策点出发。纯回合制即使使者当天可到，也须下一次复核。
+  function dispatchDays(a,g){
+    if(!TM.CommandAuthority.enabled(a))return 0;
+    const travel=Math.max(1,Math.ceil(finite(a.commandChain.dispatchDays)));
+    const step=g.clock?.enabled?1:Math.max(1,finite(root.getTurnDays?.()??root.P?.time?.daysPerTurn,30));
+    return Math.ceil(travel/step)*step;
+  }
+  function purposeIssue(g,f,ref){
+    const dest=TM.MapRouteDays.resolveRegion(g.mapData||g.map,ref.destinationId);
+    if(dest.status!=='resolved'||!publicRecord(dest.region))return '目的地已无法核实';
+    const target=ownerOf(dest.region);
+    if(ref.kind!=='campaign')return matches(f,target)?'':'接应地已易主，请另议';
+    const other=TM.PoliticalActions.resolve('organization',{id:ref.targetOrganizationId},g);
+    return other&&matches(other,target)&&conflict(g,f,other)?'':'交战依据已失效，停止越境';
+  }
+  function passage(g,f,path){
+    return path.every(id=>{
+      const r=TM.MapRouteDays.resolveRegion(g.mapData||g.map,id);
+      return r.status==='resolved'&&publicRecord(r.region)&&(!ownerOf(r.region)||matches(f,ownerOf(r.region)));
+    });
+  }
+  function marchIssue(g,a,o){
+    const ref=o.localDirective;
+    if(!ref||!o.sourceActionId||o.sourceActionId!==ref.sourceActionId||ref.armyId!==a.id||
+      ref.destinationId!==String(o.toRegionId))return '原军令与行军账不符';
+    const f=TM.PoliticalActions.resolve('organization',{id:ref.organizationId},g);
+    if(!f||!matches(f,a.factionId||a.faction))return '本军隶属已经改变';
+    return purposeIssue(g,f,ref)||(!passage(g,f,o.regionPath.slice(o.seg+1,-1))?'前方通路已变，请另议':'');
+  }
+  function estimate(g,f,a,t,known,kind){
     const plan=TM.ArmyMarch.plan(a,t.name,g);
     if(!plan?.ok||String(plan.toRegionId)!==String(t.id))return {blocked:plan?.reason||'路程未核实'};
     if(plan.route.path.slice(1,-1).some(id=>{
       const owner=ownerOf(known.byId.get(String(id))||{});
-      return owner&&!matches(f,owner);
+      return !publicRecord(known.byId.get(String(id)))||owner&&!matches(f,owner);
     }))return {blocked:'中途须借道而未核准'};
     const depot=coveredDepot(g,f,a);
-    const reason=foodProblem(a,plan)||(depot&&depot.days<Math.ceil(plan.days)+1?'同仓各军在途粮不足':'');
-    const dispatch=TM.CommandAuthority.enabled(a)?Math.max(0,finite(a.commandChain.dispatchDays)):0;
+    const reason=foodProblem(a,plan,kind)||(depot&&depot.days<Math.ceil(plan.days)+1?'同仓各军在途粮不足':'');
+    const dispatch=dispatchDays(a,g);
     const eta=Math.ceil(plan.days+dispatch);
     return {plan,eta,depot,blocked:reason};
   }
-  function evaluate(g,f,a,source,target,index,kind,risk,cover,gap,frontier){
+  function evaluate(g,f,a,source,target,index,kind,risk,cover,gap,frontier,required){
     const r=index.areas.get(target)||target;
-    const estimateResult=estimate(g,f,a,target,index);
-    const {plan,eta,depot}=estimateResult;
+    const estimateResult=estimate(g,f,a,target,index,kind);
+    const {eta,depot}=estimateResult;
     const food=supplies(a),morale=clamp(finite(a.morale,70),0,100);
     const defense=kind==='reinforce',resupply=kind==='resupply';
     const deadline=defense?r.defenseDays??r.daysToFall??target.defenseDays:null;
     let blocked=estimateResult.blocked;
-    if(resupply&&food.ratio>0&&plan?.ok&&blocked==='补给不足，须先整补'&&food.days!=null&&food.days>=Math.ceil(plan.days)+1)blocked='';
     if(!blocked&&defense&&deadline!=null&&eta>finite(deadline))blocked='赶不上守城期限';
     if(!blocked&&cover===0&&!resupply&&(matches({id:source.id,name:source.name},f.capital)||frontier||pressure(source)>=risk))blocked='不能抽空原驻防';
+    const reserve=Math.max(finite(required),finite(source.garrisonRequired),
+      kind==='campaign'&&frontier?Math.ceil(a.soldiers*.25):0);
+    if(!blocked&&cover<reserve&&!resupply)blocked='调兵后留守兵力不足';
     if(!blocked&&kind==='campaign'&&(morale<52||food.ratio<55||finite(a.payArrearsMonths)>2))blocked='军粮或欠饷不宜远征';
     const delay=finite(eta,99),urgency=defense?risk*.64:resupply?42:13;
     const strength=defense?Math.min(1,a.soldiers/Math.max(1,gap))*24:Math.min(24,Math.sqrt(a.soldiers)/5);
@@ -159,14 +192,15 @@
       confidence:knownGrain ? .95 : .7,likely:knownGrain?4:-(delay*.9),worst:cover===0?-20:-4,
       cooldown:7,window:Math.max(45,2*delay+10),goal:(defense?'救援':resupply?'整补':'进军')+target.name,
       steps:['核发军令','核准出发','抵达目的地'],track:{armyId:a.id,destinationId:String(target.id),destination:target.name,originId:String(source.id),
+        targetOrganizationId:kind==='campaign'?list(g.facs).find(x=>x&&matches(x,ownerOf(target)))?.id:f.id,
         deadline:deadline==null?null:AI.today(g)+finite(deadline),departedWith:a.soldiers,priorBattle:a._battleResultBattleId||''}};
   }
   function replyOptions(ctx,out,f){
-    const {g,turn}=ctx,cmd=TM.CommandAuthority,B=TM.PoliticalActions;
+    const {g}=ctx,cmd=TM.CommandAuthority,B=TM.PoliticalActions;
     for(const row of ctx.active){
       if(row.orgId!==f.id||row.provider!=='LocalArmyAI'||!row.track)continue;
       const ticket=list(g.commandOrders).find(o=>o&&o.sourceActionId===row.actionId&&o.armyId===row.track.armyId);
-      if(!ticket||!['pending','delayed'].includes(ticket.status)||turn<ticket.replyNotBeforeTurn)continue;
+      if(!ticket||!['pending','delayed'].includes(ticket.status)||!cmd.replyDue(ticket))continue;
       const a=B.resolve('army',{id:ticket.armyId},g);
       if(!armyOK(a)||!belongs(g,a,f)||ticket.basis!==cmd.basis(a)||ticket.requested?.destination!==row.track.destination)continue;
       const holders=cmd.holders(a);
@@ -174,14 +208,19 @@
       const ch=B.resolve('character',{id:holders[0].id},g);
       if(!B.live(ch)||B.controlled(ch,g))continue;
       const route=TM.ArmyMarch.plan(a,row.track.destination,g);
-      const shortage=route.ok?foodProblem(a,route):'道路不通';
+      const mission={...row.track,kind:row.kind};
+      const changed=purposeIssue(g,f,mission);
+      const expired=route.ok&&mission.deadline!=null&&ctx.day+Math.ceil(route.days)>mission.deadline;
+      const depot=coveredDepot(g,f,a);
+      const shortage=!route.ok||!passage(g,f,route.route.path.slice(1,-1))?'道路不通或未获借道':
+        depot&&depot.days<Math.ceil(route.days)+1?'同仓兵粮不足':foodProblem(a,route,mission.kind);
       const loyalty=finite(a.loyalty,65),arrears=finite(a.payArrearsMonths);
       const refusal=loyalty<25&&arrears>=2;
-      const decision=refusal?'refused':shortage?(ticket.status==='delayed'?'refused':'delayed'):'accepted';
-      const report=refusal?'军中积欠，士卒不肯奉行':shortage||'军令已至，核明兵粮和道路，奉令启行';
+      const decision=changed||expired||refusal?'refused':shortage?(ticket.status==='delayed'?'refused':'delayed'):'accepted';
+      const report=changed||(expired?'已经赶不上原定守城期限':refusal?'军中积欠，士卒不肯奉行':shortage||'军令已至，核明兵粮和道路，奉令启行');
       ctx.add(out,f,{actor:ch,assignment:{}},{kind:'command_reply',subject:ticket.id,gain:100,urgency:45,
         reason:report,facts:key(ticket.status,decision,shortage),locks:[key('reply',ticket.id)],
-        response:{orderId:ticket.id,armyId:a.id,decision,report,destination:row.track.destination,destinationId:row.track.destinationId}});
+        response:{...mission,orderId:ticket.id,decision,report}});
     }
   }
   function collect(ctx,out){
@@ -197,7 +236,7 @@
       const threatened=own.map(t=>({t,risk:Math.max(pressure(t),pressure(index.areas.get(t)||{}),reports.some(v=>v.ownId===t.id)?65:0)}))
         .filter(z=>z.risk>=60).sort((a,b)=>b.risk-a.risk||cmp(a.t.id,b.t.id));
       const foes=ctx.wars.get(f.id)||[];
-      const bases=own.filter(t=>pressure(t)<40&&(matches({id:t.id,name:t.name},f.capital)||t.supplyDepot===true));
+      const bases=own.filter(t=>pressure(t)<40&&(matches({id:t.id,name:t.name},f.capital)||t.supplyDepot===true)).sort((a,b)=>cmp(a.id,b.id));
       if(!threatened.length&&!foes.length&&!armies.some(a=>supplies(a).ratio<25))continue;
       const officials=ctx.people(f,'militaryCommand');
       if(!officials.length)continue;
@@ -216,7 +255,9 @@
           if(neighbor&&ownerOf(neighbor)&&!matches(f,ownerOf(neighbor)))frontierIds.add(String(r.id));
         }
       }
-      const fronts=index.rows.filter(t=>foes.some(e=>matches(e,ownerOf(t)))&&
+      // 先遣已到但尚无接应请求时，不让同一边城不断吸走后备军。
+      const stationed=new Set(armies.filter(a=>!a.destination&&a.state!=='marching').map(a=>locations.get(a)));
+      const fronts=index.rows.filter(t=>!stationed.has(String(t.id))&&foes.some(e=>matches(e,ownerOf(t)))&&
         (borders.has(String(t.id))||borders.has(t.name))).sort((a,b)=>cmp(a.id,b.id));
       for(const a of ready.slice(0,ctx.cfg.alternatives+3)){
         const source=index.byId.get(locations.get(a));
@@ -224,7 +265,9 @@
         const officer=officials.find(r=>!Array.isArray(r.assignment.pos?.authorityScope?.armyIds)||
           r.assignment.pos.authorityScope.armyIds.includes(a.id));
         if(!officer)continue;
-        const cover=ready.filter(other=>other!==a&&locations.get(a)===locations.get(other)).length;
+        const cover=ready.filter(other=>other!==a&&locations.get(a)===locations.get(other))
+          .reduce((n,other)=>n+finite(other.soldiers),0);
+        const required=threatened.find(z=>z.t===source)?.required;
         const targets=threatened.filter(x=>x.t!==source&&x.gap>0).map(z=>({...z,kind:'reinforce'}));
         if(supplies(a).ratio<25)for(const t of bases)targets.push({kind:'resupply',t,risk:50});
         if(!threatened.some(z=>z.risk>65)&&armies.length>1&&cover>0)for(const t of fronts)targets.push({kind:'campaign',t,risk:30});
@@ -232,7 +275,7 @@
           if(armies.some(v=>v.destinationRegionId===t.id||v.destination===t.name))continue;
           if(kind==='campaign'&&ctx.recent.some(row=>row.orgId===f.id&&row.subject===String(t.id)&&
               row.kind==='campaign'&&row.outcome==='failed'&&ctx.day-row.day<(row.heavyLoss?30:12)))continue;
-          ctx.add(out,f,officer,evaluate(g,f,a,source,t,index,kind,risk,cover,gap,frontierIds.has(String(source.id))));
+          ctx.add(out,f,officer,evaluate(g,f,a,source,t,index,kind,risk,cover,gap,frontierIds.has(String(source.id)),required));
         }
       }
     }
@@ -240,11 +283,13 @@
   function prepare(g,f,ch,o){
     const B=TM.PoliticalActions,ref=o.track||o.response,a=B.resolve('army',{id:ref.armyId},g);
     if(!armyOK(a)||!belongs(g,a,f)||TM.ArmyMarch.activeOrder(a,g))return null;
-    const destination=ref.destination,op={type:'military_order',armyId:a.id,destination,destinationId:ref.destinationId,intent:o.reason};
+    const destination=ref.destination,mission=o.response?ref.kind:o.kind;
+    const op={type:'military_order',armyId:a.id,destination,destinationId:ref.destinationId,intent:o.reason,
+      localMission:mission,localTargetOrganizationId:ref.targetOrganizationId};
     if(o.response){
       const ticket=list(g.commandOrders).find(t=>t.id===ref.orderId&&t.armyId===a.id);
       if(!ticket||ticket.basis!==TM.CommandAuthority.basis(a)||ticket.requested?.destination!==destination||
-          !['pending','delayed'].includes(ticket.status)||finite(g.turn)<ticket.replyNotBeforeTurn)return null;
+          !['pending','delayed'].includes(ticket.status)||!TM.CommandAuthority.replyDue(ticket))return null;
       const holders=TM.CommandAuthority.holders(a);
       if(holders.length!==1||holders[0].id!==ch.id)return null;
       op.commandReceipt={orderId:ticket.id,by:[ch.id],decision:ref.decision,report:ref.report};
@@ -252,13 +297,13 @@
     if(!o.response||o.response.decision==='accepted'){
       const dest=TM.MapRouteDays.resolveRegion(g.mapData||g.map,ref.destinationId);
       if(dest.status!=='resolved'||dest.region.name!==destination)return null;
-      const target=dest.region;
-      if(!matches(f,ownerOf(target))&&!list(g.facs).some(x=>x&&matches(x,ownerOf(target))&&conflict(g,f,x)))return null;
+      if(purposeIssue(g,f,{...ref,kind:mission}))return null;
       const route=TM.ArmyMarch.plan(a,destination,g);
-      if(!route.ok||String(route.toRegionId)!==String(ref.destinationId))return null;
+      if(!route.ok||String(route.toRegionId)!==String(ref.destinationId)||!passage(g,f,route.route.path.slice(1,-1)))return null;
+      if(ref.deadline!=null&&AI.today(g)+Math.ceil(route.days)>ref.deadline)return null;
       const depot=coveredDepot(g,f,a);
       if(depot&&depot.days<Math.ceil(route.days)+1)return null;
-      if(foodProblem(a,route)&&o.kind!=='resupply')return null;
+      if(foodProblem(a,route,mission))return null;
     }
     return op;
   }
@@ -312,5 +357,5 @@
     }
     return {status:'started',reason:active.blocked?'途中遇阻，尚未到达':'已按原令启行'};
   }
-  TM.LocalArmyAI=Object.freeze({collect,prepare,review,wars,conflict,pressure,foodProblem,supplies,noteBorder});
+  TM.LocalArmyAI=Object.freeze({collect,prepare,review,marchIssue,wars,conflict,pressure,foodProblem,supplies,noteBorder});
 })(typeof window==='undefined'?globalThis:window);

@@ -115,4 +115,65 @@ test('相同请假单走实际投递和审批，危急时拒绝，余地有限�
   assert.equal(leaveCase({stress:95,affinity:-80,critical:true}).decision,'reject');
   assert.equal(leaveCase({player:true}).status,'requested');
 });
+function socialWorld(far=false){
+  const c=dailyFixture();
+  ['tm-local-strategy.js','tm-local-civil-ai.js','tm-npc-local-ai.js'].forEach(c.load);
+  c.add('a','学生',{mentorId:'b',stress:10});
+  c.add('b','老师',far?{location:'别处'}:{});
+  c.GM.clock={enabled:true};
+  const D=c.TM.NPC.DailyActivities,L=c.TM.NPC.LocalAI;
+  c.onDay=i=>{c.TM.SimTime.ensure(c.GM).currentDay=i;};
+  c.wake=i=>{c.onDay(i);const s=L.wake('clock');assert(s.decisions<=L.config.clockDecisions);return s;};
+  c.getLearner=()=>D.person('a',c.GM);
+  return c;
+}
+test('不向异地熟人反复投递无法送达的问候，换到同一驻地时再联系',()=>{
+  const c=socialWorld(true),D=c.TM.NPC.DailyActivities;
+  c.wake(0);assert.equal(D.plans().length,0);
+  c.GM.chars[1].location='城内';c.wake(1);
+  assert.equal(D.plans().length,1);assert.equal(D.plans()[0].status,'done');
+  assert.equal(c.apiAttempts.length,0);
+});
+test('学生实收师长回信后才请益，跨读档只追问一次，实收答复后作结',()=>{
+  const c=socialWorld(),D=c.TM.NPC.DailyActivities,L=c.TM.NPC.LocalAI;
+  c.wake(0);assert.equal(L.wake('clock').reason,'same_period_already_evaluated');
+  const mail=D.plans()[0];assert.equal(mail.localActivity.kind,'greeting');assert.equal(mail.status,'done');
+  const reply=mail.messages.find(m=>m.kind==='response');assert.equal(reply.status,'delivered');
+  c.wake(1);c.wake(2);assert.equal(D.plans().length,1);
+  c.onDay(3);const first=D.consultationOpportunities(c.getLearner(),c.GM)[0];
+  assert.equal(first.action.consultation.sourceOpportunity.sourceMessageId,reply.id);
+  reply.status='in_transit';assert.equal(D.consultationOpportunities(c.getLearner(),c.GM).length,0);reply.status='delivered';
+  c.wake(3);assert.equal(D.plans().at(-1).status,'working');
+  c.GM=JSON.parse(JSON.stringify(c.GM));c.wake(4);assert.equal(D.plans().at(-1).status,'awaiting_followup_response');
+  c.GM=JSON.parse(JSON.stringify(c.GM));c.wake(5);c.wake(6);
+  const p=D.plans().at(-1);assert.equal(p.status,'done');assert.equal(p.localActivity.result.reflection,'reflect');
+  assert.equal(p.messages.filter(m=>m.kind==='consultation_followup_request').length,1);
+  assert.equal(p.messages.filter(m=>m.kind==='consultation_feedback').length,1);
+  assert.equal(p.localActivity.result.followUp.response.choice,'answer');assert.equal(c.apiAttempts.length,0);
+});
+test('不能借师长回信向别人请益，未投递的答复在提问人视角不可见',()=>{
+  const c=socialWorld(),D=c.TM.NPC.DailyActivities;c.add('z','旁人');
+  c.wake(0);c.onDay(3);
+  const source=D.consultationOpportunities(c.getLearner(),c.GM)[0].action;
+  const wrong=D.submitNPC(c.getLearner(),{...source,actionId:'wrong-person',targetId:'z'});
+  assert.equal(wrong.outcome,'blocked');assert.equal(D.plans().length,1);
+  c.wake(3);c.wake(4);c.onDay(5);
+  const p=D.plans().at(-1),teacher=D.person('b',c.GM);
+  const answer=c.step(teacher,p,'followup_response','decline');
+  assert.equal(answer.outcome,'submitted');assert.equal(D.view(p,c.getLearner()).followUp.response,undefined);
+  assert.equal(D.view(p,c.getLearner()).nextPhase,'');c.deliver();
+  const receipt=D.view(p,c.getLearner()).followUp;
+  assert.equal(receipt.response.choice,'decline');c.wake(5);
+  assert.equal(D.get(p.id).status,'done');assert.equal(D.get(p.id).localActivity.result.followUp.response.choice,'decline');
+  assert.equal(c.apiAttempts.length,0);
+});
+test('日钟没有后台续跑，普通来往不挤掉到期回信和玩家选择',()=>{
+  const c=socialWorld(),D=c.TM.NPC.DailyActivities;let scheduled=0;
+  c.setTimeout=()=>{scheduled++;};
+  for(let i=0;i<21;i++)c.add('child'+i,'新生'+i,{mentorId:'b'});
+  c.wake(0);assert.equal(D.plans().length,1);assert.equal(scheduled,0);
+  const d=socialWorld();d.GM.chars[1].isPlayer=true;d.GM.playerInfo={characterId:'b'};d.wake(0);d.wake(3);
+  assert.equal(d.TM.NPC.DailyActivities.plans()[0].status,'awaiting_response');
+  assert.equal(d.TM.NPC.DailyActivities.plans().length,1);
+});
 console.log('PASS civil strategy '+n);

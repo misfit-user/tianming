@@ -2,7 +2,7 @@
 (function (root) {
   'use strict';
   var TM = root.TM = root.TM || {}, NPC = TM.NPC = TM.NPC || {};
-  var config = Object.freeze({ actorsPerBatch: 12, decisionsPerBatch: 12, decisionsPerEvent: 48, initialDecisions: 4, initialNewContacts: 1, maxCandidates: 6, greetingThreshold: 24, dutyPlansPerBatch: 4 });
+  var config = Object.freeze({ clockDecisions: 2, actorsPerBatch: 12, decisionsPerBatch: 12, decisionsPerEvent: 48, initialDecisions: 4, initialNewContacts: 1, maxCandidates: 6, greetingThreshold: 24, dutyPlansPerBatch: 4 });
   var running = false, queued = null;
   function domain() { return NPC.DailyActivities; }
   function ledger() { return NPC.ActionLedger; }
@@ -83,8 +83,13 @@
         reason = d.response === 'answer' ? '按当前话题和可用时间回应一次追问' : d.response === 'defer' ? '当前负担仍重，暂缓这一次追问' : '当前不再承接同一追问';
       } else if (d.phase === 'feedback') {
         if (view.kind === 'consultation') {
-          d.response = p.localActivity.followUp && p.localActivity.followUp.status === 'received' ? 'reflect' :
-            D.consultationHistory(ch, p.localActivity.topicId) ? 'reflect' : 'ask';
+          var follow = view.followUp;
+          // 收到答复或婉拒后便结束本次追问。对方写过但尚未送达的答复不可用。
+          if(follow&&!arr(view.messages).some(function(m){
+            return m.kind==='consultation_followup_response'&&m.toId===ch.id&&m.fromId===view.targetId&&
+              m.status==='delivered'&&m.data?.followUpId===follow.id&&/^(answer|decline)$/.test(m.data.response);
+          }))return;
+          d.response = follow || D.consultationHistory(ch, view.topicId) ? 'reflect' : 'ask';
           reason = d.response === 'ask' ? '本次交流仍有一个具体问题，提出一次有界追问' : '依据已收到的答复整理本人的理解';
         }
         else { d.response = disposition.score >= 20 ? 'satisfied' : 'ack'; reason = '对实际收到的文书作反馈'; }
@@ -135,6 +140,9 @@
     if (!out.length && !due.length && !(options && options.skipUnsolicited) && b.starts < D.config.dailyStarts) {
       D.knownIds(ch).forEach(function (key) {
         var target = actor(key); if (!target || target === ch) return;
+        // 本地问候必须当场有递送渠道。未交付的异地往来留给驿递，不自动代寄。
+        var localPlanning=TM.LocalStrategy?.enabled();
+        if(localPlanning&&(!TM.LocalStrategy.known(target)||!D.canDeliver(ch,target,root.GM)))return;
         var relation = D.relation(ch, target), role = D.relationKind(ch, target), disposition = inclination(ch, target, 'greeting');
         if(role==='teacher'||role==='family')relation+=25;
         var contact = D.contactFor(ch, target);
@@ -146,6 +154,15 @@
           return knownPair&&(m.sentTurn===root.GM.turn||m.sentDay!=null&&D.day()<m.sentDay+D.config.contactCooldownDays);
         });});
         if(recentExchange)return;
+        if(localPlanning&&related.some(function(p){
+          if(p.localActivity.kind!=='greeting')return false;
+          return arr(p.messages).some(function(m){
+            // 本人确实收到的回信才影响下一次主动寒暄。既有正事和临期待答仍按原流程处理。
+            if(m.fromId!==target.id||m.toId!==ch.id||m.status!=='delivered'||m.kind!=='response'||!finiteNumber(m.deliveredDay))return false;
+            var interval=m.data?.response==='reject'?120:m.data?.response==='warm'?30:60;
+            return D.day()<m.deliveredDay+interval;
+          });
+        }))return;
         if (related.some(function (p) { return !D.terminal(p) && (p.actorId === ch.id && p.targetId === target.id || p.targetId === ch.id && p.actorId === target.id); })) return;
         out.push({ priority: relation + (contact ? 8 : 0) + disposition.sociability * 3 + hash(ch.id + ':' + key + ':' + root.GM.turn) % 5,
           source: 'contact:' + key + ':' + root.GM.turn, reason: contact ? '依已获知的引见约定继续通书' : '已有来往且近期未通问', action: { activityKind: 'greeting', targetId: key } });
@@ -165,8 +182,9 @@
     if (source === 'response' && (!detail || !detail.actionId)) return null;
     if (source !== 'response') { st.initializedTurn = root.GM.turn; st.initializedDay = period; }
     st.lastEventKey = key;
+    var clockDay = source === 'clock';
     // Initial entry is a small playable greeting/request cycle, not a full-population startup settlement.
-    st.event = { id: key, remaining: source === 'enter' ? config.initialDecisions : config.decisionsPerEvent, batches: source === 'enter' ? 1 : 4, newContacts: 0, active: true, source: source, turn: root.GM.turn, periodStartDay: period, planId: source === 'response' && detail && detail.planId || '' };
+    st.event = { id: key, remaining: clockDay ? config.clockDecisions : source === 'enter' ? config.initialDecisions : config.decisionsPerEvent, batches: clockDay || source === 'enter' ? 1 : 4, newContacts: 0, active: true, source: source, turn: root.GM.turn, periodStartDay: period, planId: source === 'response' && detail && detail.planId || '' };
     return st.event;
   }
   // Office leave/delegation is a regular local choice, not a model fallback.
@@ -834,12 +852,14 @@
     try {
       D.withIndex(function () {
         var dutyDoneBefore = arr(root.GM._npcPlans).filter(function (p) { return p && p.task && p.task.kind === 'public_transfer' && p.status === 'done'; }).length;
-        var dutyBatch = event.source === 'response' ? {processed:0, executed:0, completed:0, candidates:0} : runDutyChoices(config.dutyPlansPerBatch);
+        // 日钟本身提供下一次计算机会。只做一个可复盘的轮次，不再把余下人选交后台定时器。
+        var clockDay=event.source==='clock';
+        var dutyBatch = event.source === 'response' ? {processed:0, executed:0, completed:0, candidates:0} : runDutyChoices(clockDay?1:config.dutyPlansPerBatch);
         summary.dutySubmitted = dutyBatch.processed;
         summary.dutyExecuted = dutyBatch.executed;
         summary.dutyCompleted = dutyBatch.completed;
         summary.dutyWaiting = Math.max(0, dutyBatch.candidates - dutyBatch.processed);
-        if (event.source !== 'response') runOfficeChoices(4);
+        if (event.source !== 'response') runOfficeChoices(clockDay?2:4);
         var visited = new Set(), attempted = new Set();
         for (var count = 0; count < config.decisionsPerBatch && event.remaining > 0; count++) {
           var advance = ledger().advance(root.GM,{localOnly:true}); if (!advance.ok) throw Error(advance.reason || 'local_delivery_failed');
@@ -858,7 +878,7 @@
           var choice = null, chosen = null;
           for (var i = 0; i < ordered.length; i++) {
             var ch = ordered[i]; if (!visited.has(ch.id) && visited.size >= config.actorsPerBatch) continue;
-            visited.add(ch.id); var options = candidates(ch, matterIndex.get(ch.id) || [], { skipUnsolicited: event.source === 'response' || event.source === 'enter' && event.newContacts >= config.initialNewContacts }); summary.candidates += options.length;
+            visited.add(ch.id); var options = candidates(ch, matterIndex.get(ch.id) || [], { skipUnsolicited: event.source === 'response' || clockDay && (dueIds.length>0 || event.newContacts>=1) || event.source === 'enter' && event.newContacts >= config.initialNewContacts }); summary.candidates += options.length;
             choice = options.find(function (o) { return !attempted.has(ch.id + ':' + o.source); });
             if (choice) { chosen = ch; break; }
             st.cursor = ch.id;

@@ -11,13 +11,17 @@
   const enabled=()=>root.P?.conf?.localStrategyEnabled!==false;
   const types=['LocalArmyAI','LocalCivilAI','LocalDiplomacyAI'];
   const busy=new WeakSet();
+  function known(x){
+    // 官方人物的 secret 是私人经历文本。只查对象的显隐标记，绝不以秘闻内容推断角色。
+    return !!x&&!x.hidden&&!x._hidden&&!x.isHidden&&x.secret!==true&&!['hidden','secret','private'].includes(x.visibility);
+  }
   function available(ch,g){
-    return !!(ch?.id&&TM.PoliticalActions.live(ch)&&!ch.captured&&!ch._captured&&!ch._exiled&&!ch._mourning&&
+    return !!(ch?.id&&known(ch)&&TM.PoliticalActions.live(ch)&&!ch.captured&&!ch._captured&&!ch._exiled&&!ch._mourning&&
       !TM.PoliticalActions.controlled(ch,g)&&!TM.NPC?.ActionLedger?.isCurrentPlayer?.(ch,g));
   }
   function profile(){
     const d=String(root.P?.conf?.difficulty||'普通');
-    if(/^(简单|轻松|narrative|easy)$/.test(d))return {depth:1,alternatives:3,perOrg:1,limit:6};
+    if(/^(简单|轻松|叙事|narrative|easy)$/.test(d))return {depth:1,alternatives:3,perOrg:1,limit:6};
     if(/^(困难|极难|硬核|地狱|hard|hardcore)$/.test(d))return {depth:3,alternatives:9,perOrg:2,limit:16};
     return {depth:2,alternatives:6,perOrg:2,limit:10};
   }
@@ -85,18 +89,18 @@
     const plans=[];
     for(const f of factions){
       const prior=list(memory.priorities).find(v=>v.orgId===f.id),foes=wars.get(f.id)||[];
-      const own=list(g.armies).filter(a=>a&&!a.destroyed&&!a.disbanded&&!a.dispersed&&a.soldiers>0&&
+      const own=list(g.armies).filter(a=>known(a)&&!a.destroyed&&!a.disbanded&&!a.dispersed&&a.soldiers>0&&
         (a.factionId?a.factionId===f.id:a.faction===f.name));
       const depleted=own.filter(a=>finite(a.payArrearsMonths)>1||finite(a.morale,65)<40||
-        (a.supplyRatio==null?finite(a.supply,65)<30:finite(a.supplyRatio)<.3)).length;
+        (finite(a.supply,65)<30||finite(a.supplyRatio,1)<.3)).length;
       const weakness=own.length?depleted/own.length:0;
       const troops=own.reduce((n,a)=>n+finite(a.soldiers),0);
       const pay=own.reduce((n,a)=>n+finite(a.monthlyMoneyPayPerSoldier)*finite(a.soldiers),0);
       const tight=f._fiscalCrisis||f.treasury?.money!=null&&pay>0&&finite(f.treasury.money)<pay;
-      const underAttack=list((g.mapData||g.map)?.regions).some(r=>r&&!r.hidden&&
+      const underAttack=list((g.mapData||g.map)?.regions).some(r=>known(r)&&
         [f.id,f.name].includes(r.currentOwner||r.owner)&&r.underSiege);
       const pressure=foes.length,atWar=pressure>0;
-      const leader=list(g.chars).find(ch=>ch&&ch.id&&f.leaderId===ch.id&&ch.alive!==false);
+      const leader=list(g.chars).find(ch=>known(ch)&&ch.id&&f.leaderId===ch.id&&ch.alive!==false);
       const drive=clamp(leader?.ambition??50,0,100);
       const options=[
         {id:'govern',gain:atWar?10:38,reason:'整顿政务，积蓄后力'},
@@ -170,7 +174,7 @@
       o.urgency=finite(o.urgency)+Math.min(7,Math.max(0,last?turn-last.turn:turn));
       out.push(o);
     }
-    const factions=list(g.facs).filter(f=>f?.id&&f.name&&!f.eliminated&&!f.destroyed&&!f.hidden&&!f._hidden&&!f.isHidden&&
+    const factions=list(g.facs).filter(f=>known(f)&&f.id&&f.name&&!f.eliminated&&!f.destroyed&&
       !taken.has(f.id)&&!owner(g,f)&&B.resolve('organization',{id:f.id},g)===f).sort((a,b)=>cmp(a.id,b.id));
     const aims=priorities(g,factions,wars,memory,day,cfg);
     return {g,day,turn,now,cfg,factions,people,seats,holds,basis,add,occupied,actors,wars,aims,active:list(memory.active),recent:list(memory.recent)};
@@ -307,5 +311,5 @@
     }finally{busy.delete(g);}
   }
   TM.LocalStrategy=Object.freeze({enabled,profile,owner,today,rank,allocate,preview,tick,
-    key,cmp,finite,clamp,list,utility});
+    key,cmp,finite,clamp,list,utility,known});
 })(typeof window==='undefined'?globalThis:window);

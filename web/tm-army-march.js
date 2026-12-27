@@ -56,7 +56,7 @@
     }
     return before - game._clockMarchEvents.length;
   }
-  function note(text) { if (typeof global.addEB === 'function') global.addEB('行军', text); }
+  function note(text, order) { if (order && order.localDirective) return; if (typeof global.addEB === 'function') global.addEB('行军', text); }
 
   // 有地块、有路程才逐块走
   function usable(game) {
@@ -159,7 +159,7 @@
       if (a && b && a !== b) { pairs.add(a + '|' + b); pairs.add(b + '|' + a); }
     };
     // 行军阻截看实际敌我，事先谋划只能引用已公开的敌对关系。
-    function visible(r){return r&&(!publicOnly||!r.hidden&&!r._hidden&&!r.isHidden&&!r.ended&&
+    function visible(r){return r&&(!publicOnly||!r.hidden&&!r._hidden&&!r.isHidden&&r.secret!==true&&!r.ended&&
       !/^(private|secret|hidden)$/.test(r.visibility)&&!/^(ended|closed|resolved|peace)$/.test(r.status));}
     (game.activeWars || []).forEach(function (w) { if(visible(w))add(publicOnly&&w.attackerId||w.attacker,publicOnly&&w.defenderId||w.defender); });
     (game.factionRelations || []).forEach(function (r) { if (visible(r) && WAR_TYPES.indexOf(String(r.type)) >= 0) add(r.from,r.to); });
@@ -275,6 +275,11 @@
     game.marchOrders = (Array.isArray(game.marchOrders) ? game.marchOrders : []).filter(function (o) { return o && o.status === 'marching'; });
     var order = { id: typeof global.uid === 'function' ? global.uid() : 'march-' + Date.now(), armyId: army.id || army.name, armyName: army.name || '',
       to: String(to), status: 'marching', source: opts.source || '', startTurn: game.turn || 0, startDay: nowDay(game), progress: 0, daysMarched: 0 };
+    // 他国自主调动仍由正式行军账推进。军中有记录，不等于玩家已收到调令。
+    if (opts.localDirective && opts.localDirective.armyId === order.armyId &&
+        opts.localDirective.destinationId === String(p.toRegionId) && opts.localDirective.sourceActionId) {
+      order.localDirective = opts.localDirective;
+    }
     var names = layRoute(order, p, game);
     order.from = names[0];
     order.totalDays = Math.ceil(p.days); order.totalTurns = p.turns; order.eta = order.startTurn + p.turns;
@@ -283,7 +288,7 @@
     army._remainingDistance = 0; army.marchDaysLeft = 0;
     if (opts.quiet !== true) {
       note((army.name || '某军') + '自' + names[0] + '开拔，往' + p.toName + '，' + order.routeDescription +
-        '，约' + order.totalDays + '日（' + order.totalTurns + '回合）' + (p.pace.why.length ? '；' + p.pace.why.join('、') + '行迟' : ''));
+        '，约' + order.totalDays + '日（' + order.totalTurns + '回合）' + (p.pace.why.length ? '；' + p.pace.why.join('、') + '行迟' : ''), order);
       recordClockEvent(game, { kind: 'start', armyId: order.armyId, armyName: order.armyName, from: names[0], to: p.toName });
     }
     return { ok: true, order: order };
@@ -307,7 +312,7 @@
     }))return false;
     if(decision.stop){
       order.status='cancelled';order.stoppedReason=decision.stop;stopMarch(army);
-      note((army.name||'某军')+'原令中止，留驻当地。'+decision.stop);
+      note((army.name||'某军')+'原令中止，留驻当地。'+decision.stop,order);
       recordClockEvent(game,{kind:'halt',armyId:army.id,armyName:army.name,to:order.toName});
       return true;
     }
@@ -319,7 +324,7 @@
     order.totalDays=Number(order.daysMarched||0)+Math.ceil(p.days);
     order.totalTurns=Math.ceil(order.totalDays/turnDays());order.eta=Number(game.turn)+p.turns;
     delete order.blocked;
-    note((army.name||'某军')+'前路受阻，改道'+order.routeDescription+'，仍赴'+order.toName+'。');
+    note((army.name||'某军')+'前路受阻，改道'+order.routeDescription+'，仍赴'+order.toName+'。',order);
     recordClockEvent(game,{kind:'detour',armyId:army.id,armyName:army.name,to:order.toName});
     return true;
   }
@@ -333,8 +338,14 @@
     army._arrivedTurn = game.turn || 0;
     army._arrivedDay = nowDay(game);
     // 远行之后粮秣不继（照军令移防抵达的旧规：走得越久越缺）
-    army.supplyRatio = Math.max(0.3, 1.0 - (order.daysMarched / 1000) * 0.3);
-    note((army.name || '某军') + '已抵达' + order.toName + '。');
+    var afterTravel = Math.max(0.3, 1.0 - (order.daysMarched / 1000) * 0.3);
+    // 抵达只能给行军损耗设上限，补充由原仓储结算。到达补给地也不算已领粮。
+    if (order.localDirective) {
+      if (Number.isFinite(army.supplyRatio)) afterTravel = Math.min(afterTravel, Math.max(0, army.supplyRatio));
+      if (Number.isFinite(army.supply)) afterTravel = Math.min(afterTravel, Math.max(0, army.supply / 100));
+    }
+    army.supplyRatio = afterTravel;
+    note((army.name || '某军') + '已抵达' + order.toName + '。', order);
     recordClockEvent(game, { kind: 'arrive', armyId: order.armyId, armyName: order.armyName || army.name, to: order.toName });
   }
 
@@ -430,10 +441,19 @@
         if (again.here) { arrive(order, army, game); return; }
         if (!again.ok) {
           order.status = 'cancelled'; stopMarch(army);
-          note((army.name || '某军') + '往' + order.toName + '的行军作罢：' + again.reason + '。');
+          note((army.name || '某军') + '往' + order.toName + '的行军作罢：' + again.reason + '。', order);
           return;
         }
         layRoute(order, again, game);
+      }
+      // 先复核行军依据再迈步。日钟中的战略复核在推进之后，不能先越境再得知已经停战。
+      if (order.localDirective && global.TM.LocalArmyAI && typeof global.TM.LocalArmyAI.marchIssue === 'function') {
+        var issue = global.TM.LocalArmyAI.marchIssue(game, army, order);
+        if (issue) {
+          order.status = 'cancelled'; order.stoppedReason = issue; stopMarch(army);
+          recordClockEvent(game, { kind:'halt', armyId:army.id, armyName:army.name, to:order.toName });
+          return;
+        }
       }
       var p = pace(army);
       order.kmPerDay = p.kmPerDay; order.pace = p.kind;
@@ -462,9 +482,9 @@
       if (bk && !(was && was.armyId === bk.armyId)) {
         var curPlace = nameOf(game, order.regionPath[order.seg]);
         note((army.name || '某军') + '往' + order.toName + '，行至' + curPlace + '，为' +
-          foeLabel(bk) + '所阻（敌驻' + bk.regionName + '），止步待命。');
+          foeLabel(bk) + '所阻（敌驻' + bk.regionName + '），止步待命。', order);
         recordClockEvent(game, { kind: 'blocked', armyId: order.armyId, armyName: order.armyName || army.name, to: order.toName, region: curPlace, foe: foeLabel(bk) });
-      } else if (!conciseLog && w.passed.length) note((army.name || '某军') + '经' + w.passed.join('、') + '，往' + order.toName + '尚余约' + Math.ceil(left) + '日。');
+      } else if (!conciseLog && w.passed.length) note((army.name || '某军') + '经' + w.passed.join('、') + '，往' + order.toName + '尚余约' + Math.ceil(left) + '日。', order);
       moved.push({ army: army.name, passed: w.passed, arrived: false });
     });
     game.marchOrders = (game.marchOrders || []).filter(function (o) { return o && o.status === 'marching'; });
@@ -505,6 +525,8 @@
       });
       if (recent.length) {
         var rText = recent.slice(-24).map(function (ev) {
+          if (ev.kind === 'halt') return '第' + ev.day + '日 ' + ev.armyName + '中止原令，未抵' + ev.to;
+          if (ev.kind === 'detour') return '第' + ev.day + '日 ' + ev.armyName + '前路受阻，改道往' + ev.to;
           if (ev.kind === 'arrive') return '第' + ev.day + '日 ' + ev.armyName + '抵达' + ev.to;
           if (ev.kind === 'blocked') return '第' + ev.day + '日 ' + ev.armyName + '于' + ev.region + '为' + ev.foe + '所阻';
           return '第' + ev.day + '日 ' + ev.armyName + '自' + ev.from + '开拔往' + ev.to;

@@ -32,6 +32,7 @@ import { pendingMarks, landedMarks } from './onmap.js';
 import { createOnPage } from './onpage.js';
 import { landedCard, shelved } from './landed.js';
 import { createStrokes, createLedger } from './ledger.js';
+import { createByHand } from './byhand.js';
 import { verdictOf, foretell, planCommit, seekTrouble, ledgerEntry, mergeEffects, effectRows, landEffects } from './commit.js';
 import { CHAPTERS, placeOf, pathLabel } from '../model/catalog.js';
 import * as C from '../model/charges.js';
@@ -640,6 +641,7 @@ export async function createDock(shellApi) {
     calling.keep([]);
     pen('');
     strokes.reset();
+    byHand.reset();
     if (doc) {
       // 你撤销、重做国师的那几笔：下一句告诉国师（以当前稿为准，别当撤掉的还在）
       st.offDoc = doc.on('change', (c) => {
@@ -649,6 +651,7 @@ export async function createDock(shellApi) {
           if (said === LANDED) setStatus('');
         }
         strokes.follow(c);
+        byHand.follow(c);
         easel.follow();
         paintFocus();
         paintWorld();
@@ -1028,7 +1031,7 @@ export async function createDock(shellApi) {
     if (continuing && st.conversation) opts.priorConversation = st.conversation;
     if (seeds.length) opts.initialTodos = seeds;
     if (!ro) {   // 问一句、审阅不接对话，听不到；留着给下一句
-      const notes = st.notes.concat(easel.used());
+      const notes = [byHand.tell(!doc.isLeaseCurrent(st.lease, true))].concat(st.notes, easel.used()).filter(Boolean);
       st.notes = [];
       if (notes.length) opts.stateNotes = notes;
     }
@@ -1572,6 +1575,7 @@ export async function createDock(shellApi) {
   function fileKey() {
     return 'ws:' + (api.session.book || (st.doc && st.doc.id) || 'draft');
   }
+  const byHand = createByHand();
   const strokes = createStrokes({ doc: () => st.doc, fileKey, label: () => String((st.doc && st.doc.scenario.name) || ''), status: setStatus, confirm: (x) => api.confirm(x), notice: (...a) => api.notice(...a), told: (text) => st.notes.push(text), onchange: () => { ledger.refresh(); api.map?.recheck(); keepCharges(C.stand(st.charges, strokes.undone)); },
     said: (conflicts) => clip(clashes(conflicts, (x) => pathLabel(st.doc.scenario, relocate(st.doc.scenario, x.at))), 90) });
 

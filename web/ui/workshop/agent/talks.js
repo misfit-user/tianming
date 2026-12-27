@@ -138,6 +138,6 @@ export function createTalks(o) {
       return line;
     },
     // 这一卷末了说的那一段；已搁下的（另起了话头，还没说什么）→ null
-    async last(book) { const m = available() && (await talksOf(book))[0]; return m && !m.aside ? read(m.id) : null; }
+    async last(book) { await line; const m = available() && (await talksOf(book))[0]; return m && !m.aside ? read(m.id) : null; }
   };
 }

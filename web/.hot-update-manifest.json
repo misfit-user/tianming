@@ -7700,6 +7700,11 @@
       "size": 13064
     },
     {
+      "path": "ui/workshop/agent/byhand.js",
+      "sha256": "2e13b7b8e6a711ed1b1895103c7bc48df058386e7bb37c3e4250afd74cfc67ac",
+      "size": 1532
+    },
+    {
       "path": "ui/workshop/agent/calling.js",
       "sha256": "fcee28bac697cac8f1610f1924bbddca8c65d8341a5dffd3140d0e436461ef77",
       "size": 10000
@@ -7741,8 +7746,8 @@
     },
     {
       "path": "ui/workshop/agent/dock.js",
-      "sha256": "0e76e0a86b16429b3fd8880aeb09ae0dee71a915340ba6712360c38a22a8aa8a",
-      "size": 136195
+      "sha256": "6eb026bfca20ea228a142a2303749bfe8d4e43c94f15c6998ce9a7b981d1bf4c",
+      "size": 136386
     },
     {
       "path": "ui/workshop/agent/faults.js",
@@ -7876,8 +7881,8 @@
     },
     {
       "path": "ui/workshop/agent/talks.js",
-      "sha256": "f5491be4583f3205c30baa8675bab9a99a25667494f20c30439cbfbc6b329c72",
-      "size": 8827
+      "sha256": "3a0cd963852de868757e1a051c4690670157dff38947ccfea830536ba169225c",
+      "size": 8839
     },
     {
       "path": "ui/workshop/agent/turn.js",

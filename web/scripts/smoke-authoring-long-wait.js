@@ -74,9 +74,11 @@ async function test(name, fn) { try { await fn(); pass++; console.log('PASS ' + 
     const y = await open([cut]).ask(OPENAI);
     assert.equal(y.sent, 2); assert(/超时/.test(y.e.message) && y.e.attempts === 2 && y.e.retriesExhausted, y.e && y.e.message); assert(y.took > 10 && y.took < 11, String(y.took)); assert.equal(y.left, 0);
   });
-  await test('一直不开口：先等五分钟；典章里明说了等多久的，照它', async () => {
+  await test('一直不开口：先等五分钟，请它细想的十分钟；典章里明说了等多久的，照它', async () => {
     const x = await open([{ after: 1e9, body: [] }]).ask(OPENAI);
     assert.equal(x.sent, 2); assert(x.took > 10 && x.took < 11, String(x.took));
+    const d = await open([{ after: 9 * MIN, body: pace(chat, 9 * MIN) }]).ask(OPENAI, { depth: 'deep' });   // 请它细想的，等得更久
+    good(d); assert.equal(d.sent, 1);
     const f = open([{ after: 6 * MIN, body: pace(chat, 1000) }]);
     f.api.localStorage = { getItem: (k) => k === 'tm_P_lite' ? JSON.stringify({ ai: { key: 'k', url: OPENAI, model: 'm', firstResponseTimeoutMs: 7 * MIN } }) : null };
     const y = await f.ask(OPENAI, { cfg: undefined });

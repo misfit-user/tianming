@@ -95,10 +95,12 @@ export function secrets() {
   look({ ai: w.P && w.P.ai });
   return [...keys].filter((k) => typeof k === 'string' && k);
 }
-// 试连：真发一次最小的工具调用（聊得通不等于国师能用工具）→ { ok, detail }
-export function testConnection() {
-  return AA().testConnection();
+// 试连：真发一次最小的工具调用（聊得通不等于国师能用工具），带着席上选的「细想」「快写」去试 → { ok, detail }
+export function testConnection(depth) {
+  return AA().testConnection({ depth });
 }
+// 眼下接的这个模型，「细想」「快写」说不说得通 → { deep, quick }：说不通的是一句缘由，说得通是空的
+export const depths = () => (AA() ? AA().depths() : { deep: '', quick: '' });
 // 国师一轮里想记下的记忆、技能：运行时内核只暂存（结果的 sideEffects），草稿落进稿子后才由这里存进本机；
 // 内核先逐条核过再存，一条存不上就把本机恢复原样 → { ok, committed, error }
 export function commitEffects(effects) {

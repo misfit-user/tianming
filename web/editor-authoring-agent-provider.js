@@ -775,12 +775,12 @@
   function _telemetry(opts, event) { if (typeof opts.onTelemetry === 'function') { try { opts.onTelemetry(event); } catch (_) {} } }
   // 带重试/超时的 fetch（429 Retry-After·5xx/网络错误指数退避·AbortController 超时）
   // 等的是动静，不是总时长：想得久、写得长的模型，只要还在往回送（哪怕只是一句「我还在」）就等下去；写了一大半再掐断重来，前头的白写，钱照付。
-  // 有的接口想完了才开口，所以五分钟没有一点动静才算断；断了只再问一回，不接着干等
+  // 有的接口想完了才开口，所以五分钟（请它细想的，十分钟）没有一点动静才算断；断了只再问一回，不接着干等
   var QUIET_WAIT = 300000;
   function _fetchJSON(url, options, opts) {
     opts = opts || {};
     var maxRetries = opts.maxRetries != null ? opts.maxRetries : 3;
-    var quietWait = opts.timeoutMs || QUIET_WAIT, firstWait = opts.timeoutMs || opts.firstWaitMs || QUIET_WAIT;
+    var quietWait = opts.timeoutMs || QUIET_WAIT * (opts.depth === 'deep' ? 2 : 1), firstWait = opts.timeoutMs || opts.firstWaitMs || quietWait;
     var base = opts.retryBaseMs || 1000;
     var outerSignal = opts.signal || null;
     var recovery = opts._responseRecovery || { used: false, attempts: 0 };
@@ -853,18 +853,59 @@
   // 刀G8(CC context-overflow 对照) · 超限识别:各 provider 的"上下文超窗"400 文案(OpenAI兼容/DeepSeek/Anthropic/Gemini)
   var _OVERFLOW_RE = /context[_\s-]?length|maximum context|context limit|context window|prompt is too long|input (length|token count)|exceeds? the maximum number of tokens|too many total tokens|max.?input.?tokens/i;
 
+  // ── 「细想」「快写」（opts.depth: 'deep' | 'quick'）：只管带着它来的这一问，典章里的思考开关不动，也不跟它叠着用 ──
+  // 各家的说法不一：有的分深浅，有的只有开关。先看接口是谁家的，再看模型是谁家的；认不得的按最通行的 reasoning_effort 说，接口不收再去掉（见 handleFailure）。
+  // → 要添进请求的几样；说不通的，是一句缘由
+  var DEPTH_CN = { deep: '细想', quick: '快写' };
+  var _NEVER = '这个模型不先想，提笔就写', _ALWAYS = '这个模型回回都要先想，省不掉';
+  function _depthWords(cfg, depth) {
+    var deep = depth === 'deep', level = deep ? 'high' : 'low', host = '', name = String(cfg.model || '').toLowerCase().replace(/^.*\//, ''), set = cfg.thinkingProtocol;
+    try { host = new URL(cfg.url).hostname.toLowerCase(); } catch (_) {}
+    function gen(re) { var m = re.exec(name); return m ? +m[1] * 10 + (+m[2] || 0) : 99; }   // 第几代：4.6 → 46；看不出的当新的
+    var flip = { thinking: { type: deep ? 'enabled' : 'disabled' } }, toggle = { enable_thinking: deep }, effort = { reasoning_effort: level };
+    var claude = gen(/claude-(?:[a-z]+-)?(\d)(?:[-.](\d{1,2}))?(?!\d)/);
+    if (/claude/.test(name) && claude < 46) return deep ? '这个模型的思考要另算篇幅、逐段带回，国师还接不了' : {};
+    if (_isGeminiNative(cfg.url)) {
+      if (gen(/gemini-(\d)\.?(\d)?/) < 25) return deep ? _NEVER : {};
+      return { thinkingConfig: !/gemini-2/.test(name) ? { thinkingLevel: level } : { thinkingBudget: deep ? -1 : /flash/.test(name) ? 0 : 128 } };
+    }
+    if (_isAnthropic(cfg.url)) {
+      return deep ? { thinking: claude > 46 ? { type: 'adaptive', display: 'summarized' } : { type: 'adaptive' }, output_config: { effort: level } } : { output_config: { effort: level } };
+    }
+    if (/^(gpt-[34]|gpt-5-chat|chatgpt|gemini-(1|2\.0)|moonshot-v1|kimi-k2-(0|turbo)|glm-([1-3]|4(?!\.[5-9]))|qwen2|qwen.*instruct)|non-reasoning/.test(name)) return deep ? _NEVER : {};
+    if (/^(qwq|deepseek-r1|kimi-k2-thinking)|^qwen.*thinking/.test(name)) return deep ? {} : _ALWAYS;
+    if (set === 'openrouter' || host === 'openrouter.ai') return { reasoning: { effort: level } };
+    if (set === 'deepseek' || /(^|\.)volces\.com$/.test(host)) return flip;
+    if (set === 'qwen' || /dashscope|siliconflow/.test(host)) return toggle;
+    if (set === 'openai') return effort;
+    if (/^(deepseek|doubao)/.test(name)) return flip;
+    if (/^qwen/.test(name)) return toggle;
+    if (/^glm-/.test(name)) return gen(/glm-(\d)\.?(\d)?/) < 53 ? flip : effort;   // 新的几代回回都想，只分深浅
+    if (/^kimi-k/.test(name)) return gen(/kimi-k(\d)\.?(\d)?/) < 30 ? flip : effort;
+    return effort;
+  }
+  // 席上问：眼下接的这个，「细想」「快写」说不说得通 → { deep, quick }，说不通的是一句缘由，说得通是空的
+  function depths(cfg) {
+    cfg = cfg || loadEditorApiConfig();
+    var no = _habits[cfg.url + '|' + cfg.model] || {};
+    function why(d) { var w = _depthWords(cfg, d); return typeof w === 'string' ? w : no[d] ? '接口退回过，不收这一样' : d === 'deep' && no.way === 'mute' ? '这个接口不许一边想一边用工具' : ''; }
+    return { deep: why('deep'), quick: why('quick') };
+  }
+
   // 各个接口、模型有各自的脾气：新的推理模型不认 max_tokens（只认 max_completion_tokens），不许动温度；有的一回写不了要的那么长；
   // 有的开着思考就不许带 tool_choice。400/422 里点了名的，改掉那一样当场重发；改了就通的记下来，往后一开头便照着来，不必回回先碰一次壁。
-  var _habits = Object.create(null);   // 'url|model' → { rename, temp, choice, sign, hush（思考的梗概不给看）, most（一回最多写多少）, way（'new' 走新接口 | 'mute' 新接口也没有，在老接口上不思考）}
+  var _habits = Object.create(null);   // 'url|model' → { rename, temp, choice, sign, hush（思考的梗概不给看）, think（没带思考的几步要补一格）, deep、quick（不收）, most（一回最多写多少）, way（'new' 走新接口 | 'mute' 新接口也没有，在老接口上不思考）}
   // 报错里的上限有各种说法：[1, 8192]、between 1 and 8192、at most 8192、<= 8192、最大值为 8192……。错误码、模型名里的数不带这类说法，不算
   var _MOST_RE = new RegExp('max_?(?:completion_?|output_?)?tokens[\\s\\S]{0,120}?(?:'
     + '\\b[01]\\s*(?:\\(inclusive\\)\\s*)?(?:[,，~～–-]|to|and|到|至)|at most|less than or equal to|<=|≤|> |up to|no more than|not exceed'
     + '|(?:maximum|limit)(?: [a-z]+){0,3}|不(?:能|得|可)?(?:超过|大于)|小于等于|上限|最大值?'
     + ')[\\s`\'":：为是]*(\\d{3,6})\\b( \\(exclusive\\))?', 'i');
+  function _unthought(m) { return !!m.tool_calls && !m.reasoning_content; }
   function _refusal(said, body, maxTok, marks) {
     var cap = _MOST_RE.exec(said), most = cap ? cap[1] - (cap[2] ? 1 : 0) : 0;   // Gemini 报的是「到 8193 为止，不含」
     if (most >= 256 && most < maxTok) return { most: most };
     if (body.max_tokens != null && /max_completion_tokens/i.test(said)) return { rename: true };
+    if (/reasoning_content/i.test(said) && (body.messages || []).some(_unthought)) return { think: true };   // 前头几步是不思考的时候走的：开了思考，它要每一步都有这一格
     if (body.temperature != null && /temperature/i.test(said)) return { temp: true };
     if (body.tool_choice && /tool_choice/i.test(said)) return { choice: true };   // 送的本就是 auto，不写也是它
     if ((marks.bare || marks.kept) && /thought[\s_-]?signature/i.test(said)) return { sign: marks.bare ? 'fill' : 'none' };   // 缺的先补上免验的那一句；真签名它也不认，就一律写那一句
@@ -928,11 +969,15 @@
       if (opts.explicitStream === true) body.stream = true;
       if (wantStream) { body.stream = true; body.stream_options = { include_usage: true }; }   // 流式下要用量得明说
     }
+    var depth = no[opts.depth] ? '' : opts.depth, words = depth ? _depthWords(cfg, depth) : null;
+    if (typeof words === 'string' || words && !Object.keys(words).length) words = null;   // 说不通的、本就这样的：没有要添的
     function dress(b) {
-      if (global.TM && global.TM.AIOptions) b = global.TM.AIOptions.apply(b, cfg, gemini ? 'gemini' : anthropic ? 'anthropic' : 'openai');
+      if (words) Object.keys(words).forEach(function(k) { if (k === 'thinkingConfig') b.generationConfig = Object.assign({}, b.generationConfig, { thinkingConfig: words[k] }); else b[k] = words[k]; });
+      else if (!opts.depth && global.TM && global.TM.AIOptions) b = global.TM.AIOptions.apply(b, cfg, gemini ? 'gemini' : anthropic ? 'anthropic' : 'openai');
       if (no.rename && b.max_tokens != null) { b.max_completion_tokens = b.max_tokens; delete b.max_tokens; }
       if (no.temp) delete b.temperature;
       if (no.choice) delete b.tool_choice;
+      if (no.think) (b.messages || []).filter(_unthought).forEach(function(m) { m.reasoning_content = ' '; });
       if (no.way === 'mute' && b.tools) b.reasoning_effort = 'none';
       return b;
     }
@@ -953,6 +998,7 @@
       parsed.responseInfo.usage = parsed.usage; // _reportedUsage 已剔除服务端任意字段。
       parsed.explicitStream = !anthropic && !gemini && (streamRepaired || opts.explicitStream === true);
       if (imagesOff) parsed.imagesOff = imagesOff;
+      if (opts.depth) parsed.depthOff = depths(cfg)[opts.depth];   // 「细想」「快写」没用上的缘由，用上了是空的
       if (streamOff) parsed.streamOff = true;   // 告诉 loop：这条路不认流式，本次余下几轮别再开
       // 异常时复用既有桌面日志通道；仅固定结构统计，落盘失败不影响原请求/草稿。
       if (parsed.responseInfo.kind === 'empty' || streamRepaired) _logWire(parsed.responseInfo);
@@ -1013,6 +1059,10 @@
       var drop = !_ovf0 && e && (e.status === 400 || e.status === 422) && _refusal(e.said || _msg0, sent, maxTok, marks);
       // 「带着工具要思考，请走 /v1/responses」「这个模型只开在 v1/responses」：照它说的换一路
       if (!drop && !_ovf0 && e && !no.way && !fresh && !gemini && !anthropic && (e.status === 400 || e.status === 404) && /v1\/responses|responses api/i.test(e.said || _msg0)) drop = { way: 'new' };
+      // 带着「细想」「快写」被退了：点了名的当场去掉；没说明白的，别的都改过了还不行，再疑到它头上
+      var less = {}, minded = words && !_ovf0 && e && (e.status === 400 || e.status === 422);
+      less[depth] = true;
+      if (!drop && minded && /reason|think|effort/i.test(e.said || _msg0)) drop = less;
       if (drop) return again(conversation, { _no: Object.assign({}, no, drop) });
       // 图收不了：报错里提到图的当场去掉图重发；没说明白的，等文本兜底也不成再试这一条
       if (!_ovf0 && e && (e.status === 413 || /^(400|404|415|422)$/.test(String(e.status)) && (_IMAGE_RE.test(_msg0) || usedTextFallback)) && _hasImages(conversation)) {
@@ -1044,6 +1094,7 @@
         ccRepaired = true; _authoringCacheCtrlDisabled = true;
         return nativeCall().catch(handleFailure);
       }
+      if (minded) return again(conversation, { _no: Object.assign({}, no, less) });
       if (e && e.status === 400 && !_ovf0 && !usedTextFallback) {
         usedTextFallback = true;
         return fallbackTextCall().catch(handleFailure); // 文本兜底同样保留取消/超窗/重试耗尽语义，且只试一次。
@@ -1073,7 +1124,7 @@
     if (!cfg.key) return Promise.resolve({ ok: false, detail: '未配置 API Key（请先在设置面板填写）' });
     if (!cfg.url) return Promise.resolve({ ok: false, detail: '未配置 API 地址' });
     var ping = [{ name: 'ping', description: '连通性测试·回声', parameters: { type: 'object', properties: { ok: { type: 'boolean', description: '固定填 true' } }, required: ['ok'] } }];
-    return callWithTools('调用 ping 工具，参数 ok=true，确认连通。', ping, { cfg: cfg, maxTok: 2000, maxRetries: 1, timeoutMs: 45000, signal: opts.signal })   // 先想后写的模型，想的也算在篇幅里：给少了光想就用完，会错报成「不会用工具」
+    return callWithTools('调用 ping 工具，参数 ok=true，确认连通。', ping, { cfg: cfg, depth: opts.depth, maxTok: opts.depth === 'deep' ? 8000 : 2000, maxRetries: 1, timeoutMs: 45000, signal: opts.signal })   // 先想后写的模型，想的也算在篇幅里：给少了光想就用完，会错报成「不会用工具」
       .then(function(r) {
         if (r && r.truncated) return { ok: false, model: cfg.model, detail: '接口连得上，可这个模型想得太长，篇幅用完了还没调工具；再试一次，或换一个模型。' };
         if (!r || r.truncated || r.badToolJson || !r.toolCalls || r.toolCalls.length !== 1 || r.toolCalls[0].name !== 'ping' || r.toolCalls[0].input.ok !== true) {
@@ -1094,6 +1145,6 @@
   P._toAnthropic=_toAnthropic; P._toOpenAI=_toOpenAI; P._toGemini=_toGemini;
   P._parseAnthropic=_parseAnthropic; P._parseOpenAI=_parseOpenAI; P._parseGemini=_parseGemini;
   P._OVERFLOW_RE=_OVERFLOW_RE; P._delay=_delay; P._fetchJSON=_fetchJSON; P._withoutImages=_withoutImages;
-  P.callWithTools=callWithTools; P.testConnection=testConnection;
+  P.callWithTools=callWithTools; P.testConnection=testConnection; P.depths=depths; P.DEPTH_CN=DEPTH_CN;
   if (typeof module !== 'undefined' && module.exports) module.exports = P;
 })(typeof window !== 'undefined' ? window : (typeof global !== 'undefined' ? global : this));

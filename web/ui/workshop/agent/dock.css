@@ -621,7 +621,7 @@
 .ag-explain h5 { margin: 0 0 .125rem; font: 400 var(--fs-3) var(--f-title); letter-spacing: .14em; color: var(--ink-soft); }
 
 .ag-form { display: flex; flex-direction: column; gap: .25rem; margin: .25rem 0 .5rem; }
-.ag-form > :is(label, div) { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr); align-items: baseline; column-gap: .5rem; font-size: var(--fs-2); color: var(--ink-soft); }
+.ag-form > :is(label, div) { display: grid; grid-template-columns: max(4.5rem, 4.5em) minmax(0, 1fr); align-items: baseline; column-gap: .5rem; font-size: var(--fs-2); color: var(--ink-soft); }
 .ag-form .ws-in { border-bottom-color: var(--ws-line-2); font-size: var(--fs-2); }
 /* 接生图模型：「模型」浮页的下半截；试画的一幅在左，话在右 */
 .ag-hua { display: flex; flex-direction: column; }
@@ -897,6 +897,7 @@
 .ag-tomes em { margin-right: .5rem; font-style: normal; color: var(--verm); }
 .ag-tomes .ag-link { font-size: var(--fs-1); }
 .ag-pnote { margin: .3125rem .875rem 0; font-size: var(--fs-1); line-height: 1.7; color: var(--ink-faint); }
+.ag-si + .ag-pnote { margin-top: 0; }
 .ag-pnote.ok { color: var(--shilv); }
 .ag-pnote.bad { color: var(--verm); }
 .ag-pop > .ag-form, .ag-pop > .ag-acts { margin: .375rem .875rem 0; }

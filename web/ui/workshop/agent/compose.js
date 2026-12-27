@@ -13,6 +13,13 @@ export const permOf = (id) => PERMS.find((p) => p.id === id) || PERMS[1];
 // Shift+Tab：问策 → 共审 → 放行 → 问策
 export const nextPerm = (id) => PERMS[(PERMS.indexOf(permOf(id)) + 1) % PERMS.length].id;
 
+// 想多深：照常（典章里设的；没设的，由模型自己定）、细想、快写。只管国师席上办的差，典章里的思考开关不动
+export const DEPTHS = Object.freeze([
+  Object.freeze({ id: '', label: '照常', key: 'zhao', brief: '照典章里设的；没设的随模型', tip: '照典章里设的来；没设过的，由模型自己拿主意。' }),
+  Object.freeze({ id: 'deep', label: '细想', key: 'xi', brief: '先想透再动笔，慢些也贵些', tip: '先想透再动笔。大修、考据、牵动多处的活稳当些；慢，也费些。' }),
+  Object.freeze({ id: 'quick', label: '快写', key: 'kuai', brief: '少想，提笔就写，又快又省', tip: '少想，提笔就写。润色、补格子这样的活，又快又省。' })
+]);
+
 // 世界类型：剧本上的 worldKind（国师核心与校验都认它）；没写的当史实
 export const worldKindOf = (sc) => (sc && sc.worldKind === 'fictional' ? 'fictional' : 'historical');
 
@@ -21,10 +28,11 @@ export const isImage = (file) => /^image\//.test(String((file && file.type) || '
 // 这张图收不收（笺上已有 n 张待发的）→ 不收的缘由，收得就是空的
 export const refuse = (n, file) => (n >= PICS ? '图片一句最多附 ' + PICS + ' 张，「' + file.name + '」没附上' : file.size > HEAVY ? '「' + file.name + '」太大（超过 24MB），截小一点再附' : '');
 
-// 交给 runAuthoringLoop 的几项：危险写入开关、世界类型、这一句的图片
-export function composeOpts({ destructive = true, worldKind = 'historical', images = [], win = null } = {}) {
+// 交给 runAuthoringLoop 的几项：危险写入开关、世界类型、想多深、这一句的图片
+export function composeOpts({ destructive = true, worldKind = 'historical', depth = '', images = [], win = null } = {}) {
   const opts = { allowDestructive: destructive !== false, worldKind: worldKind === 'fictional' ? 'fictional' : 'historical' };
   if (win) opts.maxTokens = budgetOf(win);
+  if (depth) opts.depth = depth;
   const pics = images.map((i) => (typeof i === 'string' ? i : i && i.url)).filter((u) => /^data:image\//.test(String(u || ''))).slice(0, PICS);
   if (pics.length) opts.images = pics;
   return opts;

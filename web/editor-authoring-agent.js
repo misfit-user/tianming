@@ -4657,9 +4657,9 @@
     var retryBaseMs = opts.retryBaseMs || 800;
     // 上一轮写到一半被截断过的模型（多半先想后写，想的也算在篇幅里），往后起头就给够，省得每轮头一问都白写；最多给到八千，留着一档可提
     var _roomKey = ''; try { var _roomCfg = opts.cfg || loadEditorApiConfig(); _roomKey = _roomCfg.url && _roomCfg.url + '|' + _roomCfg.model; } catch (eRm) {}
-    var _curMaxTok = Math.max(opts.maxTok || 3000, resume && resume.outputMaxTok || 0, _roomOf[_roomKey] || 0), _tokBumps = 0;
-    // 自动上限仍为16000；调用方已有更大显式预算时不得反向缩小。续做保留预算。
-    var _outputCeiling = Math.max(16000, _curMaxTok);
+    var _curMaxTok = Math.max(opts.maxTok || (opts.depth === 'deep' ? 8000 : 3000), resume && resume.outputMaxTok || 0, _roomOf[_roomKey] || 0), _tokBumps = 0;
+    // 自动上限仍为16000（请它细想的，想的也占篇幅，放到三万二）；调用方已有更大显式预算时不得反向缩小。续做保留预算。
+    var _outputCeiling = Math.max(opts.depth === 'deep' ? 32000 : 16000, _curMaxTok);
     var _budgetWarned = 0;   // 工具D · 预算反馈：分级提醒收尾(70%/90%)·避免硬撞 tokenBudget 半途而废
     // 刀G3(CC「File unchanged since last read」对照) · 重复读去重 + 纯勘察防打转
     var _seenReads = {};        // key=name|JSON(input) → {iter, writes}(写世代号=新鲜度)
@@ -4786,7 +4786,7 @@
       iterations++;
       var issuedTools = Object.assign({},executableTools);
       var liveStream = opts.stream === true && !streamOff;
-      return Promise.resolve(caller(conversation, tools, { maxTok: _curMaxTok || opts.maxTok, cfg: opts.cfg, system: system, signal: control.signal, textToolFallback: textToolFallback, explicitStream: explicitStream,
+      return Promise.resolve(caller(conversation, tools, { maxTok: _curMaxTok || opts.maxTok, cfg: opts.cfg, depth: opts.depth, system: system, signal: control.signal, textToolFallback: textToolFallback, explicitStream: explicitStream,
         stream: liveStream, onDelta: liveStream && typeof opts.onDelta === 'function' ? opts.onDelta : undefined }))
         .then(function(resp) {
           stepRetries = 0;   // 成功一轮即重置：每个停顿点各容忍 maxStepRetries 次抖动
@@ -4796,6 +4796,10 @@
           if (resp && resp.fallback) textToolFallback = true;
           if (resp && resp.explicitStream === true) explicitStream = true;
           if (resp && resp.streamOff === true) streamOff = true;
+          if (resp && resp.depthOff && !control.depthOff && typeof opts.onText === 'function') {   // 「细想」「快写」没用上：说一声，只说一遍
+            control.depthOff = true;
+            try { opts.onText('（「' + __aaP.DEPTH_CN[opts.depth] + '」没用上：' + resp.depthOff + '。照模型自己的来…）'); } catch (eD) {}
+          }
           if (resp && resp.imagesOff && (resp.imagesOff === 'bad' || control.imagesOff !== 'blind')) {   // 图没送进去：说给玩家听
             var _badPics = resp.imagesOff === 'bad';
             control.imagesOff = resp.imagesOff;
@@ -5752,6 +5756,7 @@
     packs: { list: listPacks, setEnabled: setPackEnabled, importJSON: importPackJSON, exportJSON: exportPackJSON, remove: removePack },
     commitSideEffects: commitSideEffects,
     testConnection: testConnection,
+    depths: __aaP.depths,
     abort: abort,
     canResume: canResume,
     steer: steer,   // 刀G9 · 运行中插话(排队·下一轮注入·无活跃运行返回 false)

@@ -41,7 +41,7 @@ import { chapterAsks, nextAsks } from '../model/asks.js';
 import { register, locate } from '../model/register.js';
 import { nameBook, calledNote } from '../model/names.js';
 import { DOES, READ_ONLY, runFlags, answerOf, explanationOf } from './kinds.js';
-import { PERMS, permOf, nextPerm, worldKindOf, isImage, refuse, composeOpts, ctxMeter } from './compose.js';
+import { PERMS, permOf, nextPerm, DEPTHS, worldKindOf, isImage, refuse, composeOpts, ctxMeter } from './compose.js';
 import { createShelf, picked, dropped, amount } from './shelf.js';
 import { introduce, shelves } from '../model/library.js';
 import { titleOf } from '../model/leaf.js';
@@ -74,6 +74,7 @@ import { dayOf, whenText } from '../model/days.js';
 
 const MODE_KEY = 'tm_ws_agent_mode';
 const DESTRUCTIVE_KEY = 'tm_ws_agent_destructive';
+const DEPTH_KEY = 'tm_ws_agent_think';
 // 笺上的提示：Enter 呈上、Shift+Enter 换行（写在呈钮的悬停里）
 const PH = {
   plan: '问策：说要做什么，国师先拟计划给你批',
@@ -109,6 +110,7 @@ function ensureCss() {
 }
 
 const loadMode = () => { try { const m = localStorage.getItem(MODE_KEY); return PERMS.some((x) => x.id === m) ? m : 'review'; } catch (_err) { return 'review'; } };
+const loadDepth = () => { try { const d = localStorage.getItem(DEPTH_KEY); return DEPTHS.some((x) => x.id === d) ? d : ''; } catch (_err) { return ''; } };
 const loadDestructive = () => { try { return localStorage.getItem(DESTRUCTIVE_KEY) !== '0'; } catch (_err) { return true; } };
 const msg = (err) => String((err && err.message) || err || '未知错误');
 const frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
@@ -131,7 +133,7 @@ const afresh = () => ({ log: null, met: [], rows: [], ways: [], conversation: nu
   told: new Set(), pics: createPictures(), ctx: null, ctxParts: null, usage: null, speed: null });
 // 席上的状态挂在工坊 session 上：掩卷再开，对话、没落笔的折子都还在（换了一卷就换那一卷的，见 talks.js）
 function stateOf(session) {
-  if (!session.agent) session.agent = Object.assign({ mode: loadMode(), destructive: loadDestructive(), doc: null, book: '', run: null, offDoc: null, charges: [], att: { images: [] }, books: [], fresh: new Set(), talk: null, waking: null, mute: false, dock: null }, afresh());
+  if (!session.agent) session.agent = Object.assign({ mode: loadMode(), destructive: loadDestructive(), depth: loadDepth(), doc: null, book: '', run: null, offDoc: null, charges: [], att: { images: [] }, books: [], fresh: new Set(), talk: null, waking: null, mute: false, dock: null }, afresh());
   return session.agent;
 }
 
@@ -325,7 +327,7 @@ export async function createDock(shellApi) {
     if (!s.loaded) return;
     modelTag.classList.toggle('warn', !s.ready);
     modelTag.setAttribute('aria-label', s.label);
-    modelTag.title = s.tip;
+    modelTag.title = (depthNow() ? depthOf(st.depth).label + ' · ' : '') + s.tip;
   }
   function paintTopic() {
     topicText.textContent = st.title ? clip(st.title, 40) : '旧话 ' + st.olds + ' 段';
@@ -375,6 +377,30 @@ export async function createDock(shellApi) {
     return [h('header', h('b', '国师能动到哪一步'), h('small', 'Shift+Tab 轮换')), rows,
       h('label.ag-pchk', chk, h('span', '允许删条目、改名（连带改掉引用它的各处）')),
       h('p.ag-pnote', '关着的时候，国师要删、要改名会先来问你。档位与开关都记在本机。')];
+  }
+
+  // ---------- 想多深 ----------
+  const depthOf = (id) => DEPTHS.find((d) => d.id === id);
+  // 选过「细想」，换了个说不通的模型：照常；换回来还是「细想」
+  const depthNow = (can = agent.depths()) => (st.depth && !can[st.depth] ? st.depth : '');
+  function setDepth(id) {
+    st.depth = id;
+    try { localStorage.setItem(DEPTH_KEY, id); } catch (_err) { /* 记不下就只这一回 */ }
+    paintModel();
+  }
+  // 模型浮页里的一栏：圈一个。这个模型说不通的圈不了，底下写着缘由
+  function depthRow() {
+    const words = h('span.ws-tg', { role: 'group', 'aria-label': '国师想多深' }), note = h('p.ag-pnote');
+    let was = depthNow();
+    function paint() {
+      const can = agent.depths(), cur = depthNow(can);
+      put(words, DEPTHS.map((d) => h('button' + (d.id === cur ? '.on' + (cur !== was ? '.now' : '') : ''), { type: 'button', 'aria-pressed': String(d.id === cur), disabled: !!can[d.id],
+        onclick: () => { setDepth(d.id); paint(); [...words.children].find((b) => b.classList.contains('on')).focus(); } }, d.label)));
+      note.textContent = [depthOf(cur).tip, ...DEPTHS.filter((d) => can[d.id]).map((d) => '「' + d.label + '」用不上：' + can[d.id] + '。')].join('');
+      was = cur;
+    }
+    paint();
+    return { nodes: [h('header.ag-si', h('b', '思考'), words), note], paint };
   }
 
   // ---------- 世界类型：史实 / 虚构（写在剧本上，国师与校验都照它） ----------
@@ -544,6 +570,7 @@ export async function createDock(shellApi) {
   function acts() {
     const none = st.doc ? '' : '先开一卷', off = none || (st.run ? '国师正忙着' : '');
     const quiet = (run) => (w) => { if (w !== input.value.trim()) pen(w); run(); };   // 用不着话的：写着的留在笺上
+    const can = agent.depths(), cur = depthNow(can), mute = agent.apiState().ready ? '' : '还没接上模型';
     return [
       { group: '办差', label: '差事单', key: 'chai', brief: '先列清几件，国师逐件办，办讫销一件', plus: true, off, run: quiet(() => jobs.write()) },
       { group: '只读', label: '问', key: 'wen', brief: '把写下的当问题问，查清了作答', plus: true, need: true, more: true, off, run: (w) => runAsk(w) },
@@ -553,6 +580,8 @@ export async function createDock(shellApi) {
       { group: '只读', label: '体检', key: 'ti', brief: '能不能开局；不连模型，立时就有', plus: true, off, run: quiet(() => runPreflight()) },
       ...PERMS.map((p) => ({ group: '权限', label: p.label, key: { plan: 'ce', review: 'gong', auto: 'fang' }[p.id], brief: p.id === st.mode ? '眼下就是这一档' : p.brief, more: true,
         run: (w) => { setMode(p.id); pen(w); if (w) submit(); else { input.focus(); setStatus('换到「' + p.label + '」：' + p.tip); } } })),
+      ...DEPTHS.map((d) => ({ group: '思考', label: d.label, key: d.key, brief: d.id === cur ? '眼下就是这样' : d.brief, more: true, off: mute || can[d.id],
+        run: (w) => { setDepth(d.id); pen(w); if (w) submit(); else { input.focus(); setStatus('换到「' + d.label + '」：' + d.tip); } } })),
       { group: '席上', label: '案头资料', key: 'zi', brief: '附上文件、文件夹、截图；国师随时翻检', plus: true, off: none, run: quiet(() => openPop('books')) },
       { group: '席上', label: '改动账', key: 'gai', brief: '国师落过的每一笔，可撤回', run: quiet(() => { olds.close(); ledger.toggle(); }) },
       { group: '席上', label: '旧话', key: 'jiu', brief: '这一卷上说过的，翻得出来、接得下去', off: none, run: quiet(() => { ledger.close(); olds.toggle(); }) },
@@ -572,13 +601,15 @@ export async function createDock(shellApi) {
   }
   // 模型：对话的（agent/connect.js）、画图的（agent/painter.js），接的是哪个、换一个、试一下
   function modelPane() {
-    const pane = connectPane({ leave: () => closePop(), say: setStatus, saved: (s) => {
+    paintModel();   // 典章里刚换过的，钮上也跟着换
+    const deep = depthRow();
+    const pane = connectPane({ leave: () => closePop(), say: setStatus, depth: depthNow, tried: deep.paint, saved: (s) => {
       paintModel();
       closePop();
       setStatus('接上了：' + (s.model || '模型') + (input.value.trim() ? '。再按「呈」就交出去' : ''));
       input.focus();
     } });
-    return [h('header', h('b', pane.title), pane.note ? h('small', clip(pane.note, 30)) : null), ...pane.nodes, ...painterPane().nodes];
+    return [h('header', h('b', pane.title), pane.note ? h('small', clip(pane.note, 30)) : null), ...pane.nodes, agent.apiState().ready ? deep.nodes : null, ...painterPane().nodes];
   }
   // ---------- 卷与对话流 ----------
   function attachLog() {
@@ -967,7 +998,7 @@ export async function createDock(shellApi) {
     talks.soon();
     api.keep?.();   // 从没存过的卷，说上话就先留一份：下回翻开，话才有着落
     const live = () => st.run === run && st.doc === doc && !disposed;
-    const opts = Object.assign(runFlags(o.kind), composeOpts({ destructive: st.destructive, worldKind: worldKindOf(doc.scenario), images: o.images || [], win: agent.windowOf() }), {
+    const opts = Object.assign(runFlags(o.kind), composeOpts({ destructive: st.destructive, worldKind: worldKindOf(doc.scenario), depth: depthNow(), images: o.images || [], win: agent.windowOf() }), {
       userWords: introduce(words, [], known.concat(fresh)) + news,   // 压前情时逐字留的：说过的话、附了哪几份。附件的正文不跟着留，要用再查
       editorContext: o.context != null ? o.context : editorContext(),
       exemplars: ro || planOnly ? '' : agent.exemplars(doc.scenario),
@@ -1104,7 +1135,7 @@ export async function createDock(shellApi) {
     async function read(b) {
       const O = OFFICIALS[b.who], history = b.who === 'history';
       const asked = st.request + (history && cited ? '\n\n【国师写明了出处的】翻到那一处对一对：原文是不是这样说的，有没有看错、引错、张冠李戴' : '') + (history && shaky.length ? '\n\n【国师自己核过、把握不足的史实，请着重查证】\n' + shaky.map((y) => '· ' + y.claim + (y.note ? '（' + y.note + '）' : '')).join('\n') : '');
-      const opts = Object.assign(composeOpts({ worldKind: worldKindOf(sc), win: agent.windowOf() }), { reviewOnly: true, reviewFocus: b.who, reviewChanges: text, toolPacks: O.packs, stream: true, maxIterations: 24, maps, books: shelf.port, onUsage: spend,
+      const opts = Object.assign(composeOpts({ worldKind: worldKindOf(sc), depth: depthNow(), win: agent.windowOf() }), { reviewOnly: true, reviewFocus: b.who, reviewChanges: text, toolPacks: O.packs, stream: true, maxIterations: 24, maps, books: shelf.port, onUsage: spend,
         onStep: (step) => { if (!live()) return; if (stepKind(step.name) !== 'note' && !SILENT.has(step.name)) { b.last = stepLabel(step, sc); card.paint(b); } } });
       if (history && agent.webReady()) opts.webAsk = (req) => (live() ? askWeb(t, req) : Promise.resolve(false));
       let res = null, err = null;

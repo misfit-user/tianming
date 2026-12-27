@@ -19,8 +19,9 @@ export function modelState() {
     tip: s.ready ? '对话模型：' + (s.model || '没写模型名') + (host ? ' · ' + host : '') + '（点开可换、可试连）' : '国师要连一个对话模型才能动手：点此接上' };
 }
 
-// → { title, note, nodes }。leave()：要去典章了，先收起这一张；say(话, 轻重)：提示落在哪由用的人定；saved(状态)：就地接上了
-export function connectPane({ leave, say, saved }) {
+// → { title, note, nodes }。leave()：要去典章了，先收起这一张；say(话, 轻重)：提示落在哪由用的人定；saved(状态)：就地接上了；
+// depth()：席上选的想多深，带着它去试；tried()：试完了
+export function connectPane({ leave, say, saved, depth = () => '', tried = () => {} }) {
   const cur = agent.apiState();
   const res = h('p.ag-pnote', { hidden: true });
   const test = h('button.ws-pb', { type: 'button', title: '发一次最小的调用：看能不能连上、模型能不能用工具', onclick: async () => {
@@ -29,11 +30,12 @@ export function connectPane({ leave, say, saved }) {
     res.className = 'ag-pnote';
     put(res, h('i.ag-ink'), '试连中……');
     let r;
-    try { r = await agent.testConnection(); } catch (err) { r = { ok: false, detail: msg(err) }; }
+    try { r = await agent.testConnection(depth()); } catch (err) { r = { ok: false, detail: msg(err) }; }
     if (!res.isConnected) return;
     test.disabled = false;
     res.className = 'ag-pnote ' + (r.ok ? 'ok' : 'bad');
     put(res, (r.ok ? '连上了：' : '没连上：') + (r.detail || ''));
+    tried();
   } }, '试一下');
   const head = { title: cur.ready ? '对话模型' : '还没接模型', note: cur.ready ? cur.model || '没写模型名' : '' };
   if (env.kernel()) {

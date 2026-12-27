@@ -620,7 +620,8 @@ textarea.ws-in.long:focus { box-shadow: inset 0 0 0 1px rgba(163, 40, 27, .5); }
 .ws-tg > button.on { color: var(--ink); background-image: var(--ring); }
 .ws-tg > button.now { animation: ws-ring var(--t-2) var(--ease-out); }
 .ws-tg.yn > button:last-child.on { background-image: var(--ring-mo); }
-.ws-tg > button:not(.on):hover { color: var(--ink); background-image: var(--ring-hint); }
+.ws-tg > button:not(.on, :disabled):hover { color: var(--ink); background-image: var(--ring-hint); }
+.ws-tg > button:disabled { opacity: .45; cursor: default; }
 .ws-f > .ws-v > .ws-tg { margin: -.0625rem 0 0 -.25rem; }
 .ws-f > .ws-v > .ws-tg > button { padding: .1875rem .5rem .25rem; font-size: var(--fs-3); }
 @keyframes ws-ring { from { clip-path: inset(-10% 100% -10% -10%); } to { clip-path: inset(-10%); } }

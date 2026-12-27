@@ -228,7 +228,6 @@ select.st-in:disabled { opacity: .45; cursor: default; }
 .sv-info small { font-size: var(--fs-1); color: var(--ink-faint); }
 .sv-acts { display: flex; flex-direction: column; gap: .375rem; align-items: stretch; }
 .sv-acts .q-yapai { cursor: pointer; justify-content: center; }
-.sv-acts .q-yapai.danger { color: #8a2a1c; }
 .sv-note { margin: 0 0 .5rem; font-size: var(--fs-2); color: var(--ink-faint); line-height: 1.8; }
 .sv-row { display: flex; align-items: center; gap: .875rem; margin-bottom: .5rem; }
 .sv-row .q-yapai { cursor: pointer; }

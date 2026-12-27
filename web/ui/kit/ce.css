@@ -50,9 +50,6 @@
 .ce-foot > h4 { font: 400 var(--fs-3) var(--f-title); letter-spacing: .3em; color: #6a1f12; }
 .ce-foot > small { font-size: var(--fs-1); color: #8a2a1c; }
 .ce-foot > div { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .4375rem .5rem; }
-.ce-foot .q-yapai.danger { color: #8a2a1c; }
-.ce-foot .q-yapai.main { color: #f9ead2; background: linear-gradient(180deg, #b13423, #7d1d12); }
-.ce-foot .q-yapai.main::before { background: #e8c982; }
 .ce-foot .q-yapai:disabled { opacity: .5; cursor: default; transform: none; }
 /* 卷签：一篇里分几节的，签条钉在叶头，点一枚就滚到那一节 */
 .ce-nav { position: sticky; top: calc(var(--py) * -1); z-index: 1; flex: none; display: flex; flex-wrap: wrap; gap: .375rem; margin: 0 calc(var(--px) * -1); padding: .375rem var(--px);

@@ -1,5 +1,5 @@
 // 展卷对话框：一幅手卷，两根轴先并在中间，展开时各回两边，卷心由中线向两边展开。
-// const j = juan({ title, note, content, actions: [{ label, primary, onclick }], width });
+// const j = juan({ title, note, content, actions: [{ label, primary, onclick }], foot, width });  foot：卷尾自己摆一段（话与牌子），排在收卷前头
 // await j.closed（关卷时 resolve，带关闭原因）；j.close(reason)
 // side：靠边的阅读卷（邸报之类）——卷上只记一笔 .side，摆在哪由界面的样式定（舆图为家时在屏幕正中、不压暗，见 screens/atlas.css）；
 // 确认、择选这类要人回话的卷不带，照旧居中压暗
@@ -13,14 +13,15 @@ const emitModal = () => {
   bus.emit('ui:modal', { open: count > 0, count });
 };
 
-export function juan({ title, note, content, actions = [], width = '46rem', height, closable = true, onClosing, onclose, side = false } = {}) {
-  const foot = [
+export function juan({ title, note, content, actions = [], foot = null, width = '46rem', height, closable = true, onClosing, onclose, side = false } = {}) {
+  const tail = [
+    foot,
     ...actions.map((a) => yapai(a.label, { onclick: () => a.onclick?.({ close }) })),
     closable ? h('span.close', yapai('收卷', { onclick: () => close('dismiss') })) : null
   ].filter(Boolean);
   const body = h('div.body', { style: { width, height } },
     h('div.tiantou', h('h2', title), note ? h('small', { title: note }, note) : null),
-    h('div.xin', h('div.content.q-scroll.ink', content), foot.length ? h('footer', foot) : null));
+    h('div.xin', h('div.content.q-scroll.ink', content), tail.length ? h('footer', tail) : null));
   const scroll = h('div.q-juan', { role: 'dialog', 'aria-modal': 'true', 'aria-label': title }, h('div.axis.l'), body, h('div.axis.r'));
   const veil = h('div.q-juan-veil' + (side ? '.side' : ''), scroll);
   let resolveClosed;

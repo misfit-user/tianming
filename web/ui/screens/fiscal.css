@@ -88,7 +88,6 @@
 .fi-loan b { margin-right: .5rem; font-weight: 400; color: var(--ink); }
 .fi-btns { display: flex; flex-wrap: wrap; gap: .375rem; margin-top: .5rem; }
 .fi-sec .q-yapai { cursor: pointer; }
-.fi-sec .q-yapai.danger { color: #8a2a1c; }
 .fi-form { display: flex; flex-direction: column; gap: .625rem; margin-top: .5rem; }
 .fi-form > div { display: flex; align-items: center; gap: .875rem; }
 .fi-form > div > span { font: var(--fs-3) var(--f-title); letter-spacing: .3em; color: var(--ink); }

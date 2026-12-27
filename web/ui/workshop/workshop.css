@@ -634,8 +634,7 @@ textarea.ws-in.long:focus { box-shadow: inset 0 0 0 1px rgba(163, 40, 27, .5); }
 .ws-tg > button { padding: .125rem .5625rem .1875rem; border: 0; cursor: pointer; background: none 50% 50% / 100% 100% no-repeat; color: rgba(90, 70, 50, .55); font-size: var(--fs-2); line-height: 1.45; letter-spacing: .03em; }
 .ws-tg > button.on { color: var(--ink); background-image: var(--ring); }
 /* 三个字往上的：圈拉成长圆，两头留足，不压着头尾两个字 */
-.ws-tg > .chang { --ring: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 28' preserveAspectRatio='none' fill='none' stroke='%23a3281b' stroke-width='1.5' stroke-linecap='round'%3E%3Cpath vector-effect='non-scaling-stroke' d='M52 3.100C34 1.800 13.500 1.900 6.500 6.900c-5.700 4.300-4.300 13.700 4 16.800 10.500 2.700 47.500 2.900 59-.100 9-2.600 10.100-12.100 4-16.500C66 2.600 45 2.500 25 4.300'/%3E%3C/svg%3E");
-  --ring-hint: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 28' preserveAspectRatio='none' fill='none' stroke='%23a3281b' stroke-opacity='.32' stroke-width='1.2' stroke-linecap='round'%3E%3Cpath vector-effect='non-scaling-stroke' d='M52 3.100C34 1.800 13.500 1.900 6.500 6.900c-5.700 4.300-4.300 13.700 4 16.800 10.500 2.700 47.500 2.900 59-.100 9-2.600 10.100-12.100 4-16.500C66 2.600 45 2.500 25 4.300'/%3E%3C/svg%3E"); }
+.ws-tg > .chang { --ring: var(--quan); --ring-hint: var(--quan-hint); }
 .ws-tg > button.chang { padding-inline: .75rem; }
 .ws-tg > button.now { animation: ws-ring var(--t-2) var(--ease-out); }
 .ws-tg.yn > button:last-child.on { background-image: var(--ring-mo); }

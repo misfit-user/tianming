@@ -98,6 +98,10 @@ html { font-size: var(--ui-rem, 16px) !important; }   /* 根字号归 core/viewp
   --ball-red: var(--gloss), radial-gradient(circle at 36% 26%, #dd5a3f 0%, #a02f1f 52%, #5e170d 100%);   /* 选中：朱 */
   --ring: inset 0 0 0 1px var(--gold-ln), inset 0 0 0 2px #1b0e07, inset 0 0 0 3px var(--gold-ln-dim), 0 2px 4px rgba(0, 0, 0, .6);   /* 小圆钮的双环加落影 */
 
+  /* 朱圈：圈定几个字的一笔朱（圈选、圈定人选）；指着没圈的，先露一圈淡痕 */
+  --quan: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 28' preserveAspectRatio='none' fill='none' stroke='%23a3281b' stroke-width='1.5' stroke-linecap='round'%3E%3Cpath vector-effect='non-scaling-stroke' d='M52 3.100C34 1.800 13.500 1.900 6.500 6.900c-5.700 4.300-4.300 13.700 4 16.800 10.500 2.700 47.500 2.900 59-.100 9-2.600 10.100-12.100 4-16.500C66 2.600 45 2.500 25 4.300'/%3E%3C/svg%3E");
+  --quan-hint: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 28' preserveAspectRatio='none' fill='none' stroke='%23a3281b' stroke-opacity='.32' stroke-width='1.2' stroke-linecap='round'%3E%3Cpath vector-effect='non-scaling-stroke' d='M52 3.100C34 1.800 13.500 1.900 6.500 6.900c-5.700 4.300-4.300 13.700 4 16.800 10.500 2.700 47.500 2.900 59-.100 9-2.600 10.100-12.100 4-16.500C66 2.600 45 2.500 25 4.300'/%3E%3C/svg%3E");
+
   /* 影：器物落在案上 / 挂在墙上 */
   --sh-lift: 0 .1875rem .5rem rgba(0, 0, 0, .45);
   --sh-panel: 0 .875rem 1.875rem rgba(10, 5, 2, .55);

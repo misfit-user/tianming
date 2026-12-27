@@ -111,11 +111,15 @@ const BOOK = () => ({
 
     // ———— 展卷开着、正绘着地的，不动稿子 ————
     write(cell('characters.0.title'), '太师');
-    const find = document.querySelector;
-    document.querySelector = (s) => (s === '.q-juan-veil' ? shell.el : null);
+    const { unroll } = await load('ui/workshop/views/scroll.js'), ask = unroll({ title: '问一句', content: document.createElement('div') });
     pad.focus();
     check(Z().prevented && title() === '太师', '展卷里空着的格子按 Ctrl+Z，不动底下的稿子');
-    document.querySelector = find;
+    ask.close();
+    pad.blur();
+    const old = title();
+    check(ask.el.isConnected && Z().prevented && title() !== old, '卷正收着（还没收完），按下的已算数');
+    Y();
+    check(title() === old, '重做回来');
     const map = document.createElement('canvas');
     map.closest = (s) => (s === '.ws-own-undo' ? map : null);
     map.focus();

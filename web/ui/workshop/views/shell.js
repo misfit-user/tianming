@@ -1,7 +1,7 @@
 // 剧本工坊 · 外壳：卷首横栏、目录、主案、国师席；键盘；开卷、存卷、写回、试玩、导出。
 // 稿子（工作本）由 session 持有：掩卷不丢，试玩回来、再点「著卷」原样在。
 import { h, replaceChildren as put } from '../../core/dom.js';
-import { qianzi } from '../../kit/index.js';
+import { qianzi, openScrolls } from '../../kit/index.js';
 import { createDoc } from '../model/doc.js';
 import { GLANCE, chapterById, pathLabel, entityTitle, placeOf } from '../model/catalog.js';
 import { createTrail } from '../model/trail.js';
@@ -545,7 +545,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
   function onKey(e) {
     if (closed) return;
     const mod = e.ctrlKey || e.metaKey;
-    const t = e.target, k = String(e.key).toLowerCase(), veiled = !!document.querySelector('.q-juan-veil');
+    const t = e.target, k = String(e.key).toLowerCase(), veiled = openScrolls() > 0;   // 正收着的不算
     // 撤、重做：先撤这一格里没进稿子的字，再轮到稿子。展卷开着的只撤字；正绘着地的，撤的是落下的点，舆图自己管
     if (mod && !e.altKey && (k === 'z' || k === 'y')) {
       const again = k === 'y' || e.shiftKey, mine = !veiled && !!session.doc && !t.closest?.('.ws-own-undo');

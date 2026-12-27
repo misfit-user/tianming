@@ -8306,8 +8306,8 @@
     },
     {
       "path": "ui/workshop/views/shell.js",
-      "sha256": "396af4301af1c869a78e4829fc8bea5cca5037ca2f8dffc2a1fc04dedcf3061b",
-      "size": 34547
+      "sha256": "e42b3ac388b694de957263f6a7c5d2a71d720711007f610dfeb1b39a8a5ee059",
+      "size": 34561
     },
     {
       "path": "ui/workshop/views/slip.js",

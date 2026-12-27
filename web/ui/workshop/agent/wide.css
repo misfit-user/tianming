@@ -1,0 +1,59 @@
+/* 国师席 · 满案（怎么铺开、怎么收回见 wide.js）：稿本收在底下，露出案面，案上一方墨绿书毡。当中是那张手札；左手一册旧话，右头穿着线；
+   右手一张差事单，底下搁着附来的几部书。平日两旁的都不在，手札就是席本身（.ag-zha 不占盒子） */
+.ag-zha { display: contents; }
+.ws :is(.ws-rail, .ws-main) { transition: opacity var(--t-3) var(--ease-out); }
+/* 主案藏起来，宽窄不动：回来时不用重排 */
+.ws.man .ws-body { grid-template-columns: var(--ws-rail-w) minmax(0, 1fr) var(--ws-dock-w); }
+.ws.man.no-rail .ws-body { grid-template-columns: .75rem minmax(0, 1fr) var(--ws-dock-w); }
+.ws.man :is(.ws-rail, .ws-main, .ws-grip) { visibility: hidden; opacity: 0; }
+/* 只有隐去要等它淡完。现出来当下就算看得见，翻到的那一处才接得住键盘 */
+.ws.man :is(.ws-rail, .ws-main) { transition: opacity var(--t-3) var(--ease-out), visibility var(--t-3); }
+.ws.man .ws-dock-slot { grid-column: 1 / -1; width: auto; }
+.ws.man .ws-told { grid-column: 1 / -1; }
+
+.ag.man { --kou: 2.75rem; position: relative; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr) minmax(14rem, 20rem) minmax(34rem, 54rem) minmax(14rem, 20rem) minmax(0, 1fr); column-gap: 1.75rem; margin: .75rem; background: none; box-shadow: none; }
+.ag.man::before { content: ''; position: absolute; z-index: -1; inset: 1.5rem max(.75rem, 50% - 56rem); background: linear-gradient(180deg, rgba(56, 68, 61, .5), rgba(33, 43, 38, .62)), var(--paper-grain), #35403a; box-shadow: 0 .25rem 1.5rem rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(0, 0, 0, .4), inset 0 0 4rem rgba(0, 0, 0, .35); animation: ws-fade var(--t-3) var(--ease-out); }
+/* 长话在这里读：字大一档 */
+.ag.man > .ag-zha { --fs-1: calc(max(.8125rem, 13px) * var(--fs-k)); --fs-2: calc(max(.875rem, 14px) * var(--fs-k)); --fs-3: calc(max(1rem, 15px) * var(--fs-k)); --fs-4: calc(max(1.125rem, 16px) * var(--fs-k));
+  position: relative; z-index: 1; grid-column: 3; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--paper-grain), linear-gradient(180deg, #efe4c9, #dfcda6); box-shadow: var(--sh-paper), 0 1rem 3rem rgba(0, 0, 0, .35), inset 0 0 0 1px rgba(120, 90, 50, .34), inset 0 0 2.5rem rgba(150, 110, 60, .12); }
+.ag.man .ag-ti { color: var(--ink); font-size: var(--fs-4); cursor: default; }
+.ag.man .ag-ti.none, .ag-ti:disabled::after { display: none; }
+.ag.man .ag-letter { max-width: 34rem; min-height: 21rem; }
+
+/* 左手：一册旧话 */
+.ag.man > .ag-zuo { grid-column: 2; align-self: start; position: relative; box-sizing: border-box; display: flex; min-height: 24rem; max-height: calc(100% - 5rem); margin-top: 3rem; padding-right: 1rem;
+  background: linear-gradient(90deg, transparent calc(100% - 3rem), rgba(70, 40, 10, .16)), var(--paper-grain), linear-gradient(180deg, #e2d2ab, #d0bb8b); box-shadow: var(--sh-paper), -.125rem .125rem 0 #c9b687, -.1875rem .1875rem 0 #e6d8b4, -.3125rem .3125rem 0 #bba674, inset 0 0 0 1px rgba(90, 60, 30, .3); animation: ag-zuo .5s .1s var(--ease-out) backwards; }
+.ag.man > .ag-zuo::after { content: ''; position: absolute; inset: 0 0 0 auto; width: 1rem; --xian: rgba(60, 34, 14, .62);
+  background: linear-gradient(var(--xian) 0 0) 0 0 / 1px 100%, linear-gradient(var(--xian) 0 0) 0 6% / 100% 1px, linear-gradient(var(--xian) 0 0) 0 35% / 100% 1px, linear-gradient(var(--xian) 0 0) 0 65% / 100% 1px, linear-gradient(var(--xian) 0 0) 0 94% / 100% 1px; background-repeat: no-repeat; }
+.ag.man > .ag-zuo > .ag-lg { --kou: 1rem; position: static; flex: 1; min-width: 0; animation: none; }
+@keyframes ag-zuo { from { opacity: 0; translate: 2.5rem 0; } }
+
+/* 右手：差事单，同书写笺一圈朱格 */
+.ag.man > .ag-you { grid-column: 4; display: flex; flex-direction: column; gap: 1.75rem; min-height: 0; padding-top: 3rem; animation: ag-you .5s .1s var(--ease-out) backwards; }
+@keyframes ag-you { from { opacity: 0; translate: -2.5rem 0; } }
+.ag-dan { position: relative; flex: 0 1 auto; min-height: 7rem; display: flex; padding: .625rem; background: var(--paper-grain), linear-gradient(180deg, #f2e8d0, #e3d3ac); box-shadow: var(--sh-paper), inset 0 0 0 1px rgba(120, 90, 50, .3); }
+.ag-dan > .ag-job { flex: 1; min-width: 0; display: flex; flex-direction: column; margin: 0; padding: .1875rem; border: .125rem solid rgba(var(--lan), .42); outline: 1px solid rgba(var(--lan), .3); outline-offset: -.3125rem; transition: border-color var(--t-2); }
+.ag-dan > .ag-job.along { border-color: rgba(var(--lan), .9); }
+.ag-dan > .ag-job > header { padding: .125rem .5rem 0 .1875rem; }
+.ag-dan .ag-jh::after { display: none; }
+.ag-dan .ag-jb { display: flex; flex-direction: column; min-height: 0; animation: none; }
+.ag-dan .ag-jobs { max-height: none; }
+
+/* 案上的书 */
+.ag-bens { flex: 0 1 auto; min-height: 8.5rem; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 1.125rem 1rem; overflow: auto; margin: -.5rem; padding: .5rem; }
+.ag-bens > p { margin: 0; font-size: var(--fs-2); line-height: 1.7; letter-spacing: .06em; text-wrap: balance; color: var(--ws-ivory-dim); }
+.ag.drag > .ag-you > .ag-bens { outline: 1px dashed var(--gold-hi); }
+.ag-ben { position: relative; width: 5rem; }
+.ag-ben > button:first-child { display: flex; flex-direction: column; align-items: center; gap: .625rem; width: 100%; padding: 0; border: 0; cursor: pointer; background: none; font-size: var(--fs-1); line-height: 1.45; letter-spacing: .02em; color: var(--ivory); }
+.ag-ben > button > span:last-child { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.ag-ben .ws-cover { --ca: color-mix(in srgb, var(--yi) 88%, #fff); --cb: color-mix(in srgb, var(--yi) 78%, #000); }
+/* 一函：没有订线，书口露在底下，右边两枚牙签别着 */
+.ag-ben .ws-cover[data-kind="case"] { box-shadow: 0 .125rem 0 -1px #efe3c6, 0 .1875rem 0 0 var(--cb), -.0625rem .5rem .75rem rgba(0, 0, 0, .5), inset 0 0 0 1px rgba(0, 0, 0, .3), inset -.625rem 0 rgba(0, 0, 0, .16); }
+.ag-ben .ws-cover[data-kind="case"]::before { inset: 0 .25rem 0 auto; width: .875rem; background: linear-gradient(180deg, #fbf2dc, #cdbb93) 0 20% / 100% .25rem no-repeat, linear-gradient(180deg, #fbf2dc, #cdbb93) 0 80% / 100% .25rem no-repeat; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .5)); }
+/* 还没交给国师的：书里夹着一枚朱签，露出个头 */
+.ag-ben .ws-cover > i { top: -.375rem; bottom: auto; right: 1.0625rem; }
+.ag-ben > button:is(:hover, :focus-visible) > .ws-cover { transform: translate(.0625rem, -.25rem); }
+.ag-ben > .ws-x { position: absolute; right: -.1875rem; top: -.375rem; opacity: 0; color: var(--ivory); }
+.ag-ben:is(:hover, :focus-within) > .ws-x { opacity: 1; }
+
+@media (prefers-reduced-motion: reduce) { .ag.man::before, .ag.man > :is(.ag-zuo, .ag-you) { animation: none; } }

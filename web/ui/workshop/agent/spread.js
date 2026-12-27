@@ -11,7 +11,8 @@ const OPEN = 520, SHUT = 1.85;               // 拉开用多久（毫秒）；�
 
 // → { open(leaf), stow(now)（now：不演，当下就归位；回：原先摊着没有）, bring(node)（翻到写着它的那一折）, holds(leaf) }
 // leaf：{ ye（折面）, marks()（[[写在折面上的一处, 往哪儿注它在第几折]]，依次）, back(held)（归位了；held：键盘原在折面上）, at（上回翻到第几折） }
-export function createSpread(host) {
+// laid(摊着没有)：盖上主案之前、归位之后各报一声
+export function createSpread(host, laid = () => {}) {
   let on = null, w = 0, per = 1, n = 1, at = 0;   // on：摊着的；w：一折几 px；per：一眼摆几折；n：共几折；at：最右头是第几折（从 0 数）
   let spun = 0, turned = 0, acc = 0, heads = [];  // heads：各章起在第几折
   let moving = [], shutting = false;
@@ -96,6 +97,7 @@ export function createSpread(host) {
   }
   function open(leaf) {
     stow(true);
+    laid(true);
     on = leaf;
     leaf.ye.append(end);
     zhe.append(leaf.ye);
@@ -115,6 +117,7 @@ export function createSpread(host) {
     leaf.at = at;
     end.remove();
     el.hidden = true;
+    laid(false);
     leaf.back(held);
   }
   // 收折。回：原先摊着没有

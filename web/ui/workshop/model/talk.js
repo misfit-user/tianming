@@ -74,10 +74,10 @@ export function oweOf(m) {
   const [who, what] = (m && OWES[m.state]) || ['', ''];
   return [who, what + (what && m.wait ? ' · ' + m.wait + ' 处' : '')];
 }
-// 说过的话里寻着的那一截：几个词都有的那一行优先，前后各留几个字
-const AROUND = 14;
+// 说过的话里寻着的那一截：几个词都有的那一行优先，前后各留几个字。排版的记号（**、行首的 # - 1.）不摆
+const AROUND = 14, MARKS = /^\s*(?:#+|[-*>]|\d+[.、])\s+|\*\*|`/gm;
 export function quoteOf(text, words) {
-  const lines = text.split('\n'), line = lines.find((l) => words.every((w) => l.includes(w))) || lines.find((l) => words.some((w) => l.includes(w))) || '';
+  const lines = text.replace(MARKS, '').split('\n'), line = lines.find((l) => words.every((w) => l.includes(w))) || lines.find((l) => words.some((w) => l.includes(w))) || '';
   const from = Math.max(0, Math.min(...words.map((w) => line.indexOf(w)).filter((i) => i >= 0), line.length) - AROUND);
   return (from ? '…' : '') + line.slice(from, from + AROUND + 40);
 }

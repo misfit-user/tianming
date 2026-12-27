@@ -43,8 +43,8 @@ function installFakeDom() {
       for (const n of ns) { const c = n instanceof Node ? n : new Text(n); if (c.parentNode) c.remove(); c.parentNode = this; this.childNodes.push(c); }
       if (this === document.head) for (const n of ns) setTimeout(() => (n.tagName === 'LINK' ? n.onload?.() : n.onerror?.(new Error('假文档里不装脚本'))));
     }
-    replaceChildren(...ns) { for (const c of this.childNodes) c.parentNode = null; this.childNodes = []; this.append(...ns); }
-    remove() { Text.prototype.remove.call(this); }
+    replaceChildren(...ns) { if (this !== document.activeElement && this.contains(document.activeElement)) document.activeElement = null; for (const c of this.childNodes) c.parentNode = null; this.childNodes = []; this.append(...ns); }
+    remove() { if (this.contains(document.activeElement)) document.activeElement = null; Text.prototype.remove.call(this); }   // 键盘在里头的，挪开、撤下就丢了，同浏览器一样
     insertBefore(n, at) { if (n.parentNode) n.remove(); this.childNodes.splice(at ? this.childNodes.indexOf(at) : this.childNodes.length, 0, n); n.parentNode = this; return n; }
     before(...list) { const p = this.parentNode; if (p) for (const n of list) p.insertBefore(n instanceof Node ? n : new Text(n), this); }
     after(n) { const p = this.parentNode; if (!p) return; if (n.parentNode) n.remove(); p.childNodes.splice(p.childNodes.indexOf(this) + 1, 0, n); n.parentNode = p; }

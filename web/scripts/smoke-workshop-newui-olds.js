@@ -72,7 +72,7 @@ const finish = (summary, status = 'completed') => ({ name: 'finish', input: { st
     button(d.dock.el, '落笔').click();
     await until(() => !d.st.folio, '落笔');
     await fresh();
-    model.play([[{ name: 'submitAnswer', input: { answer: '甲是一朝的首辅。' } }]]);
+    model.play([[{ name: 'submitAnswer', input: { answer: '甲是一朝的首辅。\n\n他手上三件事：\n1. 掌文书\n2. 兼管**漕运**，三年一换\n3. 会商边务' } }]]);
     await d.say('/问 甲是谁');
     await still();
     await look(3);
@@ -85,7 +85,7 @@ const finish = (summary, status = 'completed') => ({ name: 'finish', input: { st
 
     // ———— 按末一句的日子排；寻话 ————
     const day = 864e5, now = Date.now();
-    const put = (title, ago, words) => store.keepTalk({ v: 1, id: 'sc-smoke-olds\n0' + title, book: 'sc-smoke-olds', title, made: now, at: now, said: now - ago * day, aside: true, turns: 2, landed: 0, state: '', wait: 0, pics: [] }, { parts: [['words', words]], gone: [], pics: [] }, 0);
+    const put = (title, ago, words) => store.keepTalk({ v: 1, id: 'sc-smoke-olds\n0' + title, book: 'sc-smoke-olds', title, made: now, at: now, said: now - ago * day, aside: true, turns: 2, landed: 0, state: '', wait: 0, pics: [] }, { parts: [['words', J(words)]], gone: [], pics: [] }, 0);
     await put('辽西城寨', 1, '辽西城寨\n山海关到锦州一路');
     await put('陕北灾情', 400, '陕北灾情\n那几年旱蝗相继，流民渐多，官府又裁撤了沿途的驿站，驿卒没了生计\n沿途官道也失修了');
     await put('很早的一段', 401, '很早的一段');
@@ -103,6 +103,8 @@ const finish = (summary, status = 'completed') => ({ name: 'finish', input: { st
     check(J(names()) === J(['陕北灾情']) && list()[0].find((e) => e.tagName === 'Q').textContent.includes('旱蝗相继'), '两个词不在一句里的，摆头一处说到的');
     await seek('辽西');
     check(J(names()) === J(['辽西城寨']) && !list()[0].find((e) => e.tagName === 'Q'), '名上就有的，不必再摆那一截');
+    await seek('漕运');
+    check(list().length === 1 && list()[0].find((e) => e.tagName === 'Q').textContent === '兼管漕运，三年一换', '分了行的话，只摆说到它的那一行，不带排版的记号：' + list().map((x) => x.textContent).join('｜'));
     await seek('海禁');
     check(!list().length && pane().textContent.includes('没说过'), '寻不着，说一声');
     const esc = find('ws-search').send('keydown', { key: 'Escape' });
@@ -115,6 +117,13 @@ const finish = (summary, status = 'completed') => ({ name: 'finish', input: { st
     check(at() === 1, '↓ 从寻话的那一格挪进单子');
     press('ArrowUp'); press('ArrowUp');
     check(document.activeElement === find('ws-search'), '从头一段再往上，回到寻话的那一格');
+
+    pen().focus();
+    d.dock.widen();
+    await until(() => list().length === 6, '钉到旁边');
+    check(document.activeElement === pen() && !find('ag-seek').hidden, '满案时钉在旁边：摆着寻话的一格，键盘不去抢');
+    d.dock.widen();
+    await look(6);
 
     // ———— 改名、删去 ————
     const rename = (t, name, key = 'Enter') => { button(row(t), '改名').click(); const b = row(name === null ? t : '')?.find((e) => e.has('ws-in')) || all(pane(), (e) => e.has('ws-in'))[0]; if (name !== null) b.value = name; b.send('keydown', { key }); };

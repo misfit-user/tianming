@@ -570,6 +570,8 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
       view.turn(e.key === 'ArrowUp' ? -1 : 1);
       return;
     }
+    // Alt+Enter：国师的手札铺满书案、收回右手
+    if (e.altKey && !mod && !e.shiftKey && e.key === 'Enter' && !e.repeat && session.doc && dock?.widen) { e.preventDefault(); e.stopPropagation(); openDock(); dock.widen(); return; }
     if (!mod || e.altKey) return;
     if (k === 's') { e.preventDefault(); e.stopPropagation(); save(); }
     else if (k === 'k') { e.preventDefault(); e.stopPropagation(); if (session.doc) finder.focus(); }

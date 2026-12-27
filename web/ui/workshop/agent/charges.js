@@ -3,6 +3,7 @@
 // 国师办着时它逐件走：在办的圈正画着；没办的几件底下写着验收（办成了稿子上该是什么样，国师开列时写的），正办着的那件眼下到哪了照草稿现数。
 // 说办讫了、稿子上没到的，退回去接着办；照稿子核过的盖「讫」，没有可核的只打个勾，不冒充核过。办讫的收成一行，凭什么说办讫，悬停看得到。
 // 能再添一件、划去没办的，话随插话递过去。没办完的随卷记着，下回开这一卷还在。
+// 满案时单子钉在手札右边，总摊着：你写过、改过的才跟着笺上的话走；先前留下的，按「照单办」「接着办」才交。
 import { h, replaceChildren as put } from '../../core/dom.js';
 import { icon } from './icons.js';
 import { yin } from './seals.js';
@@ -52,9 +53,16 @@ const BYWORD = '国师说办了；这一件没有照稿子可核的';
 //      now()、start()（眼下的稿子、这一轮开工时的稿子，各上一杆秤：model/proof.js scale）、tell(给国师的话, 笺上显的话) → 递到了没有、goOn()（接着办）、can()（这会儿能不能办）、mid()（停在半道，断处还续得上）、send()（呈）、leave()（写完了，落回笺上）、met(几件)（件件办讫、单子收了的：折子落下时还要照它们核）、hints() → [{ label, text }]、painted()（单子重画过了） }
 export function createCharges(o) {
   let open = false, folded = false;   // folded：国师办着时你把它收起过，这一席里它就不自己翻开了
+  let pinned = false;                 // 钉在旁边：总摊着。open 这时只管一样：随不随笺上的话一道交
   let parting = null, timer = 0;      // 件件办讫、留着给人看一眼的那张
   let touched = false;                // 停下之后你改过单子：从断处续不得，得重新交代一遍
-  const mine = (list) => { if (list !== o.list()) { touched = true; o.keep(list); if (open) look(); } else o.keep(list); };
+  const mine = (list) => {
+    if (list === o.list()) { o.keep(list); return; }
+    touched = true;
+    if (pinned) open = C.openOf(list).length > 0;
+    o.keep(list);
+    if (open) look();
+  };
   let looks = new Map();              // 编号 → 验收的几条，眼下各到哪了：[{ ok, text, gap }]
   let told = null;                    // 国师刚报的一回，核过了的：等步子来取
   const ran = new Set();              // 这一轮里办讫的几件：收尾前再核一遍
@@ -64,9 +72,11 @@ export function createCharges(o) {
   const mark = h('i.ag-jm'), title = h('span'), marks = h('i.ag-jz'), count = h('small');
   const head = h('button.ag-jh', { type: 'button', 'aria-expanded': 'false', onclick: () => toggle() }, mark, title, marks, count);
   const side = h('button.ag-link', { type: 'button', hidden: true, onclick: () => {
-    if (side.dataset.way === 'on') { o.goOn(); return; }
-    if (side.dataset.way === 'all') { set(true); o.send(); return; }
-    if (side.textContent === '作罢') { side.textContent = '再点一下'; return; }
+    if (side.dataset.way === 'on') o.goOn(); else { set(true); o.send(); }
+  } });
+  // 翻开着的，旁边一枚「作罢」：再点一下才算
+  const quit = h('button.ag-link', { type: 'button', hidden: true, title: '整张单子不要了', onclick: () => {
+    if (quit.textContent === '作罢') { quit.textContent = '再点一下'; return; }
     open = false;
     mine([]);
     o.leave();
@@ -85,7 +95,7 @@ export function createCharges(o) {
   const addRow = h('div.ag-jadd', h('i', icon('plus')), adder);
   const ideas = h('div.ag-jideas');
   const body = h('div.ag-jb', { hidden: true }, ol, addRow, ideas);
-  const el = h('section.ag-job', { 'aria-label': '差事单', hidden: true }, h('header', head, side), body);
+  const el = h('section.ag-job', { 'aria-label': '差事单', hidden: true }, h('header', head, side, quit), body);
 
   // ---------- 画 ----------
   const rows = new Map();   // 编号 → { el, box（写字的那一格）, sig, state }
@@ -127,33 +137,36 @@ export function createCharges(o) {
   }
   function paint() { draw(); o.painted(); }
   function draw() {
-    const run = o.running() || !!parting, list = parting || o.list();
-    el.hidden = !list.length && !open;
+    const run = o.running() || !!parting, list = parting || o.list(), full = open || pinned;
+    el.hidden = !list.length && !full;
     if (el.hidden) { rows.clear(); put(ol); return; }
     const live = run ? C.liveOf(list) : list, held = run ? list.filter((x) => x.held) : [];
     const real = live.filter((x) => !x.gone), n = real.length, done = real.filter((x) => x.state === 'done').length, left = C.openOf(list).length;
     const now = run && !parting && live.length ? C.nowOf(live) : null, begun = done > 0 || o.mid();
-    el.classList.toggle('open', open);
+    el.classList.toggle('open', full);
+    el.classList.toggle('along', pinned && ready());
     el.classList.toggle('busy', !!now);
     el.classList.toggle('all', !!parting);
-    head.setAttribute('aria-expanded', String(open));
-    head.title = (now ? '第 ' + (real.indexOf(now) + 1) + ' 件，共 ' + n + ' 件。' : '') + (open ? '收起差事单' : '翻开差事单：要办哪几件，办到哪了');
+    head.setAttribute('aria-expanded', String(full));
+    head.title = (now ? '第 ' + (real.indexOf(now) + 1) + ' 件，共 ' + n + ' 件。' : '') + (pinned ? '要办的几件，一行写一件' : open ? '收起差事单' : '翻开差事单：要办哪几件，办到哪了');
     put(mark, parting ? (parting.every((x) => x.proven) ? yin('讫') : icon('check')) : icon('quan'));
-    title.textContent = parting ? (parting.every((x) => x.proven) ? '件件办讫' : '都办了') : open ? '差事单' : now ? C.doingOf(now) || C.nameOf(now) : begun ? '还有 ' + left + ' 件没办' : left + ' 件待办';
+    title.textContent = parting ? (parting.every((x) => x.proven) ? '件件办讫' : '都办了') : full ? '差事单' : now ? C.doingOf(now) || C.nameOf(now) : begun ? '还有 ' + left + ' 件没办' : left + ' 件待办';
     put(marks, n > 1 ? zheng(n, done) : null);
-    count.textContent = !n || (!open && !run && !begun) ? '' : done || run ? done + ' / ' + n : n + ' 件';
-    // 旁边一枚：收着的是「照单办」「接着办」，翻开的是「作罢」
-    const way = run || !list.length ? '' : open ? 'drop' : !left || !o.can() ? '' : begun ? 'on' : 'all';
+    count.textContent = !n || (!full && !run && !begun) ? '' : done || run ? done + ' / ' + n : n + ' 件';
+    // 旁边一枚：收着的是「照单办」「接着办」，翻开的是「作罢」；钉着的两样都摆
+    const mute = run || !list.length, way = mute || (open && !pinned) || !left || !o.can() ? '' : begun ? 'on' : 'all';
     side.hidden = !way;
     side.dataset.way = way;
-    side.textContent = way === 'drop' ? '作罢' : way === 'all' ? '照单办' : '接着办';
-    side.title = way === 'drop' ? '整张单子不要了' : way === 'all' ? '呈给国师，照单子逐件办' : '请国师把余下的几件办完';
-    body.hidden = !open;
-    if (!open) return;
+    side.textContent = way === 'all' ? '照单办' : '接着办';
+    side.title = way === 'all' ? '呈给国师，照单子逐件办' : '请国师把余下的几件办完';
+    quit.hidden = mute || !full;
+    quit.textContent = '作罢';
+    body.hidden = !full;
+    if (!full) return;
     for (const id of [...rows.keys()]) if (!list.some((x) => x.id === id)) rows.delete(id);
     lay([...live.map((x, i) => rowOf(x, i, run)), held.length ? h('li.sep', '先前没办完的') : null, ...held.map((x, i) => rowOf(x, i, run))].filter(Boolean));
     addRow.hidden = !!parting || list.length >= C.LIMIT;
-    adder.placeholder = list.length ? '再添一件' : '头一件要办什么？一行写一件';
+    adder.placeholder = list.length ? '再添一件' : '头一件要办什么？' + (pinned ? '' : '一行写一件');
     const more = run ? [] : o.hints().filter((x) => !list.some((y) => C.nameOf(y) === x.label)).slice(0, 4);
     put(ideas, more.length ? [h('b', '这一卷还缺'), more.map((x) => h('button', { type: 'button', title: x.text, onclick: () => mine(C.add(o.list(), [{ text: x.text, name: x.label }])) }, x.label))] : null);
     const at = now && rows.get(now.id);
@@ -230,11 +243,14 @@ export function createCharges(o) {
   // ---------- 翻开、收起 ----------
   function set(on) { open = on; if (on) look(); else paint(); }
   function toggle() {
+    if (pinned) { adder.focus(); return; }
     if (open) { fold(); if (!o.running()) o.leave(); return; }
     folded = false;
     set(true);
   }
   function fold() { if (!open) return; if (o.running()) folded = true; else take(); set(false); }
+  // 满案：钉到旁边、收回版框里
+  function pin(on) { pinned = on; if (on) look(); else paint(); }
   // 翻开来写：光标落在「再添一件」
   function write() { unpart(); set(true); adder.focus(); }
   function unpart() { clearTimeout(timer); parting = null; }
@@ -267,6 +283,7 @@ export function createCharges(o) {
   }
   // 这一回报的，步子里添题头、记下差着的（见 charges.js report）
   const follow = () => { const r = told; told = null; return r || {}; };
+  const ready = () => open && !parting && !o.running() && C.openOf(o.list()).length > 0;   // 呈的时候，单子随着话一道交
   // 停了：件件办讫的留一眼再收；没办完的收成一行，等人发话
   function end() {
     const list = C.halt(o.list()), live = C.liveOf(list);
@@ -278,5 +295,5 @@ export function createCharges(o) {
       o.keep(list.filter((x) => x.held));
     } else { open = false; o.keep(list); }
   }
-  return { el, paint, look: () => { if (looks.size) look(); }, write, fold, reset, begin, report, recheck, follow, end, touched: () => touched, ready: () => open && !parting && !o.running() && C.openOf(o.list()).length > 0 };
+  return { el, paint, look: () => { if (looks.size) look(); }, write, pin, fold, reset, begin, report, recheck, follow, end, touched: () => touched, ready };
 }

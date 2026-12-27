@@ -15,7 +15,7 @@ const fresh = (book) => ({ id: newTalkId(book), book, rev: 0, made: Date.now(), 
 const signature = ({ at: _at, rev: _rev, ...meta }) => JSON.stringify(meta);
 
 // o：{ st, mind()、desk(left)、pics()、draft() 那几页眼下是什么（没有的，null）, files(left) → [[名, 一份]], worth(left) 有没有可记的,
-//      standing() 停在哪一步, trouble(话) 存不下了 }。left：另起了话头，笺上没发的字随新话头走，不算这一段的
+//      standing() 停在哪一步, trouble(话) 存不下了, saved(摘要) 记下了一回 }。left：另起了话头，笺上没发的字随新话头走，不算这一段的
 export function createTalks(o) {
   const { st } = o;
   const want = new Set();
@@ -64,6 +64,7 @@ export function createTalks(o) {
       rev = await keepTalk(meta, { parts: [...now], gone: [], pics: shots(meta.pics) }, 0);
     }
     Object.assign(talk, { rev, sig: signature(meta), pages: now, kept: new Set(meta.pics) });
+    o.saved(meta);
   }
 
   // 写库的事一件接一件。没写成的说一回就够；往后每回照旧再试
@@ -109,7 +110,7 @@ export function createTalks(o) {
     well: () => available() && !ill,   // 存得住
     // 旧话：这一卷说过的一段段，近的在前。words：各段说过什么
     async olds() { await now(); return available() ? (await talksOf(st.book)).filter((m) => m.turns).map((m) => Object.assign(m, { said: m.said || m.at })).sort((a, b) => b.said - a.said) : []; },
-    words: () => saidIn(st.book),
+    words: async () => new Map([...await saidIn(st.book)].map(([id, text]) => [id, text && JSON.parse(text)])),
     rename(id, title) {
       if (st.talk && st.talk.id === id) { st.title = title; soon('desk'); return now(); }
       return queue(() => renameTalk(id, scrub(title, secrets())), '名没改上');

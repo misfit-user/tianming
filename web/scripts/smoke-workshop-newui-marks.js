@@ -151,8 +151,12 @@ const J = (v) => JSON.stringify(v);
 
     // ———— 图正摆着，折子一上来就圈 ————
     shell.navigate({ chapter: 'adminMap', key: 'map' });
+    st.dock.widen();
     await say({ kind: 'cell', id: id('丁州'), terrain: '林地' });
     check(ringed() === '丁州' && view.scene.layer === 'terrain', '图正摆着，折子一上来就圈出来；改的全是地形，换上看地形的透镜：' + ringed() + ' ' + view.scene.layer);
+    check(shell.el.has('man'), '手札正铺着满案：图在底下圈，手札不收');
+    all(st.log, (e) => e.has('ag-see') || e.has('ag-pl')).filter((e) => e.textContent.startsWith('丁州') || e.has('ag-see')).pop().click();
+    check(!shell.el.has('man'), '自己点「看」：手札收回右手，露出图来');
     button(st.folio.acts, '放弃').click();
     await until(() => !st.draft, '放弃');
     check(!view.scene.marks && view.scene.layer === 'land', '放弃了：圈收起，透镜换回来');

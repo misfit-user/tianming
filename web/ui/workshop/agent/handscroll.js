@@ -21,10 +21,10 @@ const TYPE_CN = { object: '一组', array: '一列', string: '一段文字', num
 const msg = (err) => (/NotReadable|NotFound/.test(String(err && err.name)) ? '这份资料读不出来了：文件动过，或是挪走了，重新附上再翻' : '没翻开：' + String((err && err.message) || err));
 const nameIn = (b) => titleOf(b.name).split('·').pop();   // 文件夹里的，只说是哪一份
 
-// o：{ books() 案头各份, reads(名字) 国师读过它的几段 [[从, 到]……], status(话, 声气), quote(书名, 章名, 一段话) 把选中的写到笺上, home() 键盘归到笺上 }
+// o：{ books() 案头各份, reads(名字) 国师读过它的几段 [[从, 到]……], status(话, 声气), quote(书名, 章名, 一段话) 把选中的写到笺上, home() 键盘归到笺上, laid(摊着没有) 盖上主案之前、归到案头之后各报一声 }
 // → { open(名字, 翻到哪), stow(now)（回：原先摊着没有）, refresh() 案头有变, heard() 国师又读了一处, holds(元素) 在不在书上, forget() 换了一卷 }
 // 翻到哪：{ from, to } 国师读的一段、{ spans, words } 写稿子时凭的几段（[[从, 到]……]）与写进去的字、{ query } 要找的话、{ path } JSON 里的一处；不写的，接着上回翻到的地方
-export function createHandscroll(host, { books, reads, status, quote, home }) {
+export function createHandscroll(host, { books, reads, status, quote, home, laid: tell }) {
   let on = null, view = '', opener = null;          // on：{ book 眼前这一份, list 同一个文件夹里的各份 }；view：'wen' 正文、'mu' 目录、'shu' JSON
   let found = null, hunt = 0, no = -1, wait = 0;    // found：{ words, per: Map(哪一份 → { total, hits, chapters }), done }；hunt：另找了，先前没找完的作废；no：停在眼前这一份的第几处
   let page = 0;                                     // JSON 换了一层，先前没读完的作废
@@ -336,6 +336,7 @@ export function createHandscroll(host, { books, reads, status, quote, home }) {
     paper.clear(null);
     put(mu); put(shu);
     marks = [];
+    tell(false);
     if (held) if (was && was.isConnected && was.checkVisibility?.() !== false) was.focus(); else home();
   }
   // 卷起来。回：原先摊着没有
@@ -348,7 +349,7 @@ export function createHandscroll(host, { books, reads, status, quote, home }) {
     const all = books(), one = all.find((b) => b.name === name), list = one && !one.dir ? [one] : all.filter((b) => b.dir === (one ? one.dir : name));
     if (!list.length) { status('案头没有「' + titleOf(name) + '」了：撤下过，或是换了名字', 'warn'); return; }
     const book = one || (on && list.includes(on.book) ? on.book : list.find((b) => last.has(b.name)) || list[0]), fresh = !last.has(book.name);
-    if (!on) { opener = document.activeElement; el.hidden = false; }
+    if (!on) { opener = document.activeElement; tell(true); el.hidden = false; }
     if (shutting || (!on && juan.animate && !calm())) roll(true);
     on = { book, list };
     found = null; no = -1; hunt++;

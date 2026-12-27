@@ -6,14 +6,9 @@
 /* 上下两道界线：外粗内细 */
 .ag-sj-juan::before { content: ''; position: absolute; z-index: 1; pointer-events: none; left: 0; right: calc(var(--bao) + var(--jing)); top: calc(var(--tian) - .375rem); bottom: calc(var(--di) - .125rem); border: solid var(--mo); border-width: .125rem 0; box-shadow: inset 0 .25rem 0 -.1875rem var(--mo), inset 0 -.25rem 0 -.1875rem var(--mo); }
 
-/* 包首：布面，各样书各一色（同案头资料那几本小书）；题签贴在上头 */
-.ag-sj-bao { --yi: #3d5a70; position: absolute; z-index: 2; top: 0; bottom: 0; right: 0; width: calc(var(--bao) + var(--jing)); box-sizing: border-box; padding: .875rem var(--jing) .75rem 0; display: flex; flex-direction: column; align-items: center; gap: .75rem;
+/* 包首：布面，各样书各一色（--yi，见 dock.css）；题签贴在上头 */
+.ag-sj-bao { position: absolute; z-index: 2; top: 0; bottom: 0; right: 0; width: calc(var(--bao) + var(--jing)); box-sizing: border-box; padding: .875rem var(--jing) .75rem 0; display: flex; flex-direction: column; align-items: center; gap: .75rem;
   background: linear-gradient(270deg, rgba(20, 10, 4, .5), rgba(20, 10, 4, .08) var(--jing), transparent 0), var(--silk-grain), linear-gradient(90deg, rgba(16, 10, 6, .42), transparent .25rem 60%, rgba(16, 10, 6, .26)), linear-gradient(90deg, color-mix(in srgb, var(--yi) 84%, #fff), var(--yi)); }
-.ag-sj-bao[data-kind="table"] { --yi: #4f7361; }
-.ag-sj-bao[data-kind="json"] { --yi: #8a5a34; }
-.ag-sj-bao[data-kind="word"] { --yi: #8d7850; }
-.ag-sj-bao[data-kind="page"] { --yi: #6a665d; }
-.ag-sj-bao[data-kind="case"] { --yi: #2c4456; }
 .ag-sj-qian { box-sizing: border-box; max-height: 68%; min-height: 9rem; padding: .625rem .1875rem .75rem; background: var(--paper-grain), linear-gradient(180deg, #f7efdb, #e9dcbb); box-shadow: 0 1px 3px rgba(0, 0, 0, .4), inset 0 0 0 1px rgba(120, 90, 50, .35), inset 0 0 0 .1875rem #f3ead2, inset 0 0 0 .25rem rgba(120, 90, 50, .3); }
 .ag-sj-qian > b { display: block; writing-mode: vertical-rl; max-height: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 var(--fs-4)/1.75rem var(--f-print); letter-spacing: .12em; }
 .ag-sj-tab { writing-mode: vertical-rl; padding: .5rem .25rem; border: 0; cursor: pointer; background: none; color: rgba(255, 246, 226, .86); font: 400 var(--fs-3)/1.5 var(--f-kai); letter-spacing: .3em; box-shadow: inset 0 0 0 1px rgba(255, 240, 210, .3); }

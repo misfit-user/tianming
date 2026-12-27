@@ -4,6 +4,7 @@ import { h } from '../../core/dom.js';
 import { available, booksOf, bodyOf, keepBooks, dropBooks } from '../../adapter/workshop-books.js';
 import { takeIn, isJunk } from '../model/intake.js';
 import { createLibrary, shelves } from '../model/library.js';
+import { titleOf } from '../model/leaf.js';
 import { bytes } from '../model/jsonlens.js';
 import { cnInt } from '../model/idea.js';
 import { sizeOf } from './context.js';
@@ -154,9 +155,16 @@ export function createShelf({ st, status, changed, laid, look }) {
         h('button.ag-link', { type: 'button', title: '从案头撤下，国师往后查不到；你原来的文件不动', onclick: () => { drop(x.name); status('撤下了「' + x.name + '」，原来的文件不动'); } }, '撤下'))))
         : h('p.ag-pnote', '还没有资料。史书、设定集、地图数据，整本拿来就成，多大都行：国师先看章目，用到哪一章翻哪一章，找人找事繁体简体都认。文件、文件夹也能直接拖到国师席上。')];
   }
+  // 满案时摆在案上的几部：一份一本，一个文件夹一函。题签上写得下四个字，底下写全
+  const tomes = () => shelves(st.books).map((x) => {
+    const title = titleOf(x.name), slip = [...title].slice(0, 4), wet = x.books.some((b) => st.fresh.has(b.name));
+    return h('div.ag-ben', h('button', { type: 'button', title: '翻开「' + x.name + '」：' + about(x) + (wet ? '。随下一句交给国师' : ''), onclick: () => look(x.name) },
+      h('span.ws-cover.small', { 'aria-hidden': 'true', dataset: { kind: x.folder ? 'case' : x.books[0].kind } }, h('b', { '--n': String(slip.length) }, slip.join('')), wet ? h('i', '待交') : null), h('span', title)),
+    h('button.ws-x', { type: 'button', title: '从案头撤下「' + x.name + '」，你原来的文件不动', onclick: () => { drop(x.name); status('撤下了「' + x.name + '」，原来的文件不动'); } }, '×'));
+  });
 
   return {
-    open, take, drop, chips, pane, fresh,
+    open, take, drop, chips, pane, tomes, fresh,
     ready: () => loaded, busy: () => coming.length > 0, count: () => shelves(st.books).length,
     give() { const list = fresh(); st.fresh.clear(); changed(); return list; },   // 随这一句交出去了
     port: createLibrary(() => st.books)

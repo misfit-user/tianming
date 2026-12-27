@@ -43,8 +43,11 @@
   }
 
   // ── 抽象 conversation → provider 消息 ──
-  // conversation 项：{role:'user',text,images?:[dataURL]} | {role:'assistant',text,reasoningContent?,toolCalls:[{id,name,input}]} | {role:'tool',toolResults:[{id,name,content}]}
+  // conversation 项：{role:'user',text,images?:[dataURL]} | {role:'assistant',text,reasoningContent?,toolCalls:[{id,name,input,sign?,by?}]} | {role:'tool',toolResults:[{id,name,content}]}
   // reasoningContent 是模型返回的续接字段，不是正文或工具指令；仅原样回传，不展示/写诊断。
+  // sign 是 Gemini 附在工具调用上的思路签名（by：哪个模型签的）。Gemini 3 起，每一步头一件调用的签名要原样带回去，少了整单退回。
+  // 别家模型开的头、签名叫中转丢了的，没有可带的：填 Google 留的这一句，它便不验
+  var _UNSIGNED = 'skip_thought_signature_validator';
   function _genId(i) { return 'call_' + Date.now().toString(36) + '_' + i; }
   // S2 · 视觉附件：user 消息可带 images[](dataURL)——三家 provider 各自映射为多模态 content
   function _imgParts(images) { return (Array.isArray(images) ? images : []).filter(function (u) { return /^data:image\//.test(String(u || '')); }).slice(0, 4); }
@@ -142,7 +145,7 @@
     return body;
   }
 
-  function _toOpenAI(conversation, system, tools, maxTok, model, temp) {
+  function _toOpenAI(conversation, system, tools, maxTok, model, temp, signOf) {
     var messages = [];
     var isClaudeProxy = /claude/i.test(String(model || '')) && !_authoringCacheCtrlDisabled;
     if (system) {
@@ -167,7 +170,11 @@
         // 无 tools 的文本兼容请求不回传；其他 provider 的序列化器亦不混用此字段。
         if (tools.length && typeof turn.reasoningContent === 'string') m.reasoning_content = turn.reasoningContent;
         if (turn.toolCalls && turn.toolCalls.length) {
-          m.tool_calls = turn.toolCalls.map(function(tc) { return { id: tc.id, type: 'function', function: { name: tc.name, arguments: JSON.stringify(tc.input || {}) } }; });
+          m.tool_calls = turn.toolCalls.map(function(tc, i) {
+            var c = { id: tc.id, type: 'function', function: { name: tc.name, arguments: JSON.stringify(tc.input || {}) } }, sign = signOf && signOf(tc, i);
+            if (sign) c.extra_content = { google: { thought_signature: sign } };
+            return c;
+          });
         }
         messages.push(m);
       } else {
@@ -206,6 +213,7 @@
     return { text: text, toolCalls: toolCalls, truncated: data.stop_reason === 'max_tokens' };
   }
 
+  function _signed(call, sign) { if (typeof sign === 'string' && sign) call.sign = sign; return call; }
   function _toolInput(value) {
     var input = value === undefined ? {} : (typeof value === 'string' ? JSON.parse(value) : value);
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('tool-input-not-object');
@@ -224,7 +232,7 @@
         var fn = tc && tc.function || {}, input = {}, parsedOk = true;
         try { input = _toolInput(fn.arguments); } catch (e) { parsedOk = false; badToolJson = true; }
         if (typeof fn.name !== 'string' || !fn.name) { parsedOk = false; badToolJson = true; }
-        if (fn.name && parsedOk) toolCalls.push({ id: tc.id || _genId(i), name: fn.name, input: input });   // 斩断的调用不执行(勿以空入参乱跑)
+        if (fn.name && parsedOk) toolCalls.push(_signed({ id: tc.id || _genId(i), name: fn.name, input: input }, tc.extra_content && tc.extra_content.google && tc.extra_content.google.thought_signature));   // 斩断的调用不执行(勿以空入参乱跑)
       });
     }
     if (!toolCalls.length && !badToolJson && Array.isArray(data.content)) return _parseAnthropic(data); // 代理直吐 anthropic content[]
@@ -278,14 +286,15 @@
   }
 
   // ── 刀C · gemini 原生 provider（对标游戏 tm-ai-infra·第三方中转走 openai-compat 不受影响） ──
+  // Google 自家也有一个 OpenAI 兼容的地址（…/v1beta/openai，典章里的预设就是它，末尾没有斜杠），那是另一路
   function _isGeminiNative(url) {
-    return /generativelanguage\.googleapis\.com/i.test(url) && !/\/v1beta\/openai\//i.test(url);
+    return /generativelanguage\.googleapis\.com/i.test(url) && !/\/openai(?:[/?#]|$)/i.test(url);
   }
   function _geminiEndpoint(url, model) {
     if (/:generate(Content|Message)/i.test(url)) return url;
     return url.replace(/\/+$/, '') + '/models/' + (model || 'gemini-1.5-pro') + ':generateContent';
   }
-  function _toGemini(conversation, system, tools, maxTok, temp) {
+  function _toGemini(conversation, system, tools, maxTok, temp, signOf) {
     var contents = conversation.map(function(turn) {
       if (turn.role === 'user') {
         var uParts = [{ text: turn.text || '' }];
@@ -295,14 +304,19 @@
       if (turn.role === 'assistant') {
         var parts = [];
         if (turn.text) parts.push({ text: turn.text });
-        (turn.toolCalls || []).forEach(function(tc) { parts.push({ functionCall: { name: tc.name, args: tc.input || {} } }); });
+        (turn.toolCalls || []).forEach(function(tc, i) {
+          var part = { functionCall: { id: tc.id, name: tc.name, args: tc.input || {} } }, sign = signOf && signOf(tc, i);
+          if (sign) part.thoughtSignature = sign;
+          parts.push(part);
+        });
         return { role: 'model', parts: parts.length ? parts : [{ text: turn.text || '' }] };
       }
-      return { role: 'user', parts: (turn.toolResults || []).map(function(tr) { return { functionResponse: { name: tr.name, response: { result: String(tr.content == null ? '' : tr.content) } } }; }) };
+      return { role: 'user', parts: (turn.toolResults || []).map(function(tr) { return { functionResponse: { id: tr.id, name: tr.name, response: { result: String(tr.content == null ? '' : tr.content) } } }; }) };
     });
     var body = {
       contents: contents,
-      tools: [{ functionDeclarations: tools.map(function(t) { return { name: t.name, description: t.description || '', parameters: t.parameters || { type: 'object', properties: {} } }; }) }],
+      // parameters 那一格只收 OpenAPI 的一小部分写法（不带参数的工具它也嫌），照原样的 JSON Schema 放在 parametersJsonSchema
+      tools: [{ functionDeclarations: tools.map(function(t) { return { name: t.name, description: t.description || '', parametersJsonSchema: t.parameters || { type: 'object', properties: {} } }; }) }],
       toolConfig: { functionCallingConfig: { mode: 'AUTO' } },
       generationConfig: { temperature: temp, maxOutputTokens: maxTok }
     };
@@ -315,8 +329,8 @@
     var parts = cand && cand.content && cand.content.parts;
     if (Array.isArray(parts)) {
       parts.forEach(function(p, i) {
-        if (p.text) text += p.text;
-        if (p.functionCall && p.functionCall.name) toolCalls.push({ id: _genId(i), name: p.functionCall.name, input: p.functionCall.args || {} });
+        if (p.text && !p.thought) text += p.text;   // 标着 thought 的是思路的梗概，不是它说的话
+        if (p.functionCall && p.functionCall.name) toolCalls.push(_signed({ id: p.functionCall.id || _genId(i), name: p.functionCall.name, input: p.functionCall.args || {} }, p.thoughtSignature));
       });
     }
     return { text: text, toolCalls: toolCalls, truncated: !!(cand && cand.finishReason === 'MAX_TOKENS') };   // 刀H1 · 截断 surfacing
@@ -409,7 +423,7 @@
     }
     if (!/^(?:data:|event:|id:|retry:|:)/.test(raw)) throw _responseError('invalid-json', 'API 未返回有效 JSON 或事件流，本轮工具未执行；请检查中转响应格式。');
     var kind = '', seen = false, done = false, finish = null, usage = null, wire = _wireShape('sse'), sawPrimary = false;
-    var message = { role: 'assistant', content: '', tool_calls: [] }, tools = new Map(), blocks = new Map(), parts = [];
+    var message = { role: 'assistant', content: '', tool_calls: [] }, tools = new Map(), settled = [], blocks = new Map(), parts = [];
     function select(value) {
       if (kind && kind !== value) throw _responseError('mixed-stream', 'API 混用了不同事件协议，本轮工具未执行。');
       kind = value; seen = true;
@@ -433,6 +447,7 @@
       if (!value || typeof value !== 'object' || Array.isArray(value)) throw _responseError('invalid-tool-input', 'API 工具参数不是完整对象，本轮工具未执行。');
       return value;
     }
+    function whole(t) { try { return !!_toolInput(t.function.arguments); } catch (_) { return false; } }
     function accept(payload, eventName) {
       if (payload === '[DONE]') { done = true; return; }
       if (done) throw _responseError('after-completion', 'API 在结束标记后仍返回内容，本轮工具未执行。');
@@ -456,12 +471,19 @@
           if (delta.reasoning_content != null) message.reasoning_content = merge(message.reasoning_content || '', delta.reasoning_content, snapshot);
           if (delta.tool_calls != null && !Array.isArray(delta.tool_calls)) throw _responseError('invalid-tools', 'API 工具列表格式无效，本轮工具未执行。');
           (delta.tool_calls || []).forEach(function(tc, i) {
-            var key = index(tc.index == null && c.message ? i : tc.index), old = tools.get(key);
-            if (snapshotTools.has(key)) throw _responseError('invalid-tools', 'API 在同一事件中重复了工具序号，本轮工具未执行。');
+            var fn = tc.function || {}, id = tc.id == null ? '' : string(tc.id);
+            // 一片归哪一件，照规矩看序号。Gemini 的兼容接口流式里不写序号，编号也可能空着，一片就是完整的一件；也有中转把几件都写成同一个序号。
+            // 换了编号，或没有编号可比、又报了一回名字，便是另起一件——前一件的参数须已是完整的一份，不然就是乱了
+            var loose = tc.index == null && !snapshot, key = loose ? -1 : index(tc.index == null ? i : tc.index), old = tools.get(key);
+            if (old && (id && old.id ? id !== old.id : loose && fn.name != null)) {
+              if (snapshot || fn.name == null || !whole(old)) throw _responseError('changed-tool-id', 'API 工具片段身份不一致，本轮工具未执行。');
+              settled.push(old); tools.delete(key); snapshotTools.delete(key); old = null;
+            }
+            if (!loose && snapshotTools.has(key)) throw _responseError('invalid-tools', 'API 在同一事件中重复了工具序号，本轮工具未执行。');
             snapshotTools.add(key);
             if (!old) { old = { id: '', type: 'function', function: { name: '', arguments: '' } }; tools.set(key, old); }
-            if (tc.id != null) { if (old.id && old.id !== tc.id) throw _responseError('changed-tool-id', 'API 工具片段身份不一致，本轮工具未执行。'); old.id = string(tc.id); }
-            var fn = tc.function || {};
+            if (id) old.id = id;
+            if (tc.extra_content != null) old.extra_content = tc.extra_content;   // Gemini 的思路签名在这里头
             if (fn.name != null) old.function.name = merge(old.function.name, fn.name, snapshot);
             if (fn.arguments != null) old.function.arguments = merge(old.function.arguments, fn.arguments, snapshot);
           });
@@ -510,8 +532,7 @@
         absent.wire = wire;
         throw absent;
       }
-      message.tool_calls = Array.from(tools.keys()).sort(function(a, b) { return a - b; }).map(function(k) {
-        var t = tools.get(k);
+      message.tool_calls = settled.concat(Array.from(tools.keys()).sort(function(a, b) { return a - b; }).map(function(k) { return tools.get(k); })).map(function(t) {
         if (['length', 'max_tokens', 'insufficient_system_resource', 'aborted'].indexOf(finish) < 0) { if (!t.function.name) throw _responseError('invalid-tool-name', 'API 工具名称不完整，本轮工具未执行。'); input(t.function.arguments || '{}'); }
         return t;
       });
@@ -744,18 +765,19 @@
 
   // 各个接口、模型有各自的脾气：新的推理模型不认 max_tokens（只认 max_completion_tokens），不许动温度；有的一回写不了要的那么长；
   // 有的开着思考就不许带 tool_choice。400/422 里点了名的，改掉那一样当场重发；改了就通的记下来，往后一开头便照着来，不必回回先碰一次壁。
-  var _habits = Object.create(null);   // 'url|model' → { rename, temp, choice, most（一回最多写多少）}
+  var _habits = Object.create(null);   // 'url|model' → { rename, temp, choice, sign, most（一回最多写多少）}
   // 报错里的上限有各种说法：[1, 8192]、between 1 and 8192、at most 8192、<= 8192、最大值为 8192……。错误码、模型名里的数不带这类说法，不算
   var _MOST_RE = new RegExp('max_?(?:completion_?|output_?)?tokens[\\s\\S]{0,120}?(?:'
     + '\\b[01]\\s*(?:\\(inclusive\\)\\s*)?(?:[,，~～–-]|to|and|到|至)|at most|less than or equal to|<=|≤|> |up to|no more than|not exceed'
     + '|(?:maximum|limit)(?: [a-z]+){0,3}|不(?:能|得|可)?(?:超过|大于)|小于等于|上限|最大值?'
     + ')[\\s`\'":：为是]*(\\d{3,6})\\b( \\(exclusive\\))?', 'i');
-  function _refusal(said, body, maxTok) {
+  function _refusal(said, body, maxTok, marks) {
     var cap = _MOST_RE.exec(said), most = cap ? cap[1] - (cap[2] ? 1 : 0) : 0;   // Gemini 报的是「到 8193 为止，不含」
     if (most >= 256 && most < maxTok) return { most: most };
     if (body.max_tokens != null && /max_completion_tokens/i.test(said)) return { rename: true };
     if (body.temperature != null && /temperature/i.test(said)) return { temp: true };
     if (body.tool_choice && /tool_choice/i.test(said)) return { choice: true };   // 送的本就是 auto，不写也是它
+    if ((marks.bare || marks.kept) && /thought[\s_-]?signature/i.test(said)) return { sign: marks.bare ? 'fill' : 'none' };   // 缺的先补上免验的那一句；真签名它也不认，就一律写那一句
     return null;
   }
 
@@ -782,6 +804,13 @@
 
     var no = Object.assign({}, _habits[blindKey], opts._no);   // 这个接口不收什么：先前碰过的，加上这一问里刚碰上的
     if (no.most) maxTok = Math.min(maxTok, no.most);
+    var marks = { kept: 0, bare: 0 };   // 带着签名回去的有几件；头一件调用没有签名的有几步
+    function signOf(tc, i) {
+      if (tc.sign && tc.by === cfg.model && no.sign !== 'none') { marks.kept++; return tc.sign; }
+      if (i) return '';   // 一齐调几件的，签名只在头一件上
+      if (no.sign) return _UNSIGNED;
+      marks.bare++; return '';
+    }
 
     // 三路 provider：gemini 原生 / anthropic 原生(api.anthropic.com) / openai-compat（含一切第三方中转）
     var gemini = _isGeminiNative(cfg.url);
@@ -793,7 +822,7 @@
       endpoint = _geminiEndpoint(cfg.url, cfg.model);
       headers = { 'Content-Type': 'application/json' };
       if (!/[?&]key=/i.test(endpoint)) headers['x-goog-api-key'] = cfg.key;
-      body = _toGemini(conversation, system, tools, maxTok, cfg.temp);
+      body = _toGemini(conversation, system, tools, maxTok, cfg.temp, signOf);
     } else if (anthropic) {
       endpoint = _anthropicEndpoint(cfg.url);
       // 网页版直连 api.anthropic.com 要这个头才过跨域；桌面版带着也无妨
@@ -803,7 +832,7 @@
     } else {
       endpoint = _openaiEndpoint(cfg.url);
       headers = { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + cfg.key };
-      body = _toOpenAI(conversation, system, tools, maxTok, cfg.model, cfg.temp);
+      body = _toOpenAI(conversation, system, tools, maxTok, cfg.model, cfg.temp, signOf);
       if (opts.explicitStream === true) body.stream = true;
       if (wantStream) { body.stream = true; body.stream_options = { include_usage: true }; }   // 流式下要用量得明说
     }
@@ -818,6 +847,7 @@
     catch (optionError) { return Promise.reject(optionError); }
     function _parseResp(data) {
       var parsed = gemini ? _parseGemini(data) : (anthropic ? _parseAnthropic(data) : _parseOpenAI(data));
+      parsed.toolCalls.forEach(function(tc) { if (tc.sign) tc.by = cfg.model; });
       parsed.usage = _reportedUsage(data);
       parsed.responseInfo = _responseInfo(data, parsed);
       parsed.interrupted = parsed.responseInfo.kind === 'interrupted';
@@ -884,7 +914,7 @@
       var _msg0 = String((e && e.message) || '');
       var _ovf0 = !!(e && e.status === 400 && _OVERFLOW_RE.test(_msg0));
       // 参数不收：不等于模型不支持 tools。只改点了名的那一样，工具、历史思考、预算、取消都照旧
-      var drop = !_ovf0 && e && (e.status === 400 || e.status === 422) && _refusal(e.said || _msg0, sent, maxTok);
+      var drop = !_ovf0 && e && (e.status === 400 || e.status === 422) && _refusal(e.said || _msg0, sent, maxTok, marks);
       if (drop) return again(conversation, { _no: Object.assign({}, no, drop) }).then(function (r) { _habits[blindKey] = Object.assign({}, _habits[blindKey], drop); return r; });
       // 图收不了：报错里提到图的当场去掉图重发；没说明白的，等文本兜底也不成再试这一条
       if (!_ovf0 && e && (e.status === 413 || /^(400|404|415|422)$/.test(String(e.status)) && (_IMAGE_RE.test(_msg0) || usedTextFallback)) && _hasImages(conversation)) {

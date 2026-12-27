@@ -3,14 +3,13 @@
 // 西间那扇敞开的三交六椀菱花窗在这里建：窗格既是真几何（投真影子），又写成一段着色器函数（算光柱、浮尘），两边同一组尺寸。
 // 单位一律毫米；案面为 y=0。
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { imageTexture, dadoTexture, clothTexture, paperTexture, paperEdgeTexture, brocadeTexture, bambooTexture, deskTopTexture, wrapCanvas } from './textures.js';
 import { plaqueCanvas, coupletCanvas } from '../../kit/brush.js';
 import { quality } from '../../core/quality.js';
 import { cachedCanvas } from '../../core/texcache.js';
-import { isRemoteUrl, fetchWithRetry, mapLimit } from '../../core/net.js';
+import { isRemoteUrl, mapLimit } from '../../core/net.js';
+import { loadGltf, loadHdr } from './load.js';
 
 const ASSETS = new URL('../../assets/study/', import.meta.url).href;
 
@@ -201,26 +200,12 @@ export async function coupletMap(text) {
   return wrapCanvas(await cachedCanvas(`couplet:${text}`, () => coupletCanvas(text)));
 }
 
-async function loadGltfResilient(url, basePath) {
-  const loader = new GLTFLoader();
-  if (!isRemoteUrl(url) || typeof fetch !== 'function') return loader.loadAsync(url);
-  const buf = await fetchWithRetry(url, { attempts: 3, stallMs: 30000, responseType: 'arrayBuffer' });
-  return loader.parseAsync(buf, basePath);
-}
-async function loadHdrResilient(url) {
-  const loader = new RGBELoader();
-  if (!isRemoteUrl(url) || typeof fetch !== 'function') return loader.loadAsync(url);
-  const blob = await fetchWithRetry(url, { attempts: 3, stallMs: 30000, responseType: 'blob' });
-  const objUrl = URL.createObjectURL(blob);
-  try { return await loader.loadAsync(objUrl); } finally { URL.revokeObjectURL(objUrl); }
-}
-
 // 整间屋：按材质名换上贴图与质感；烘了光照贴图的面挂上光照贴图
 export async function loadRoom(scene, preset = ROOMS.sovereign) {
   const dir = ASSETS + (preset.dir ? preset.dir + '/' : '');
   const [gltf, lightmap] = await Promise.all([
-    loadGltfResilient(dir + 'room.glb', dir),
-    loadHdrResilient(dir + 'room-lightmap.hdr').catch((err) => {
+    loadGltf(dir + 'room.glb', dir),
+    loadHdr(dir + 'room-lightmap.hdr').catch((err) => {
       console.warn('[study] 没有光照贴图，退回面光', err);
       return null;
     })

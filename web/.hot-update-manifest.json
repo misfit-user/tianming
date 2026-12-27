@@ -7290,14 +7290,19 @@
       "size": 24346
     },
     {
+      "path": "ui/scene/study/load.js",
+      "sha256": "3f27eb2ef20c0bd78c48ec5636944955efa2de047e36099e3fca892e4484e7a9",
+      "size": 1471
+    },
+    {
       "path": "ui/scene/study/props.js",
-      "sha256": "1e17d2134c3d819bcd80ddb9eaff5c5e79c58e03409dcd2ca5e4db62305f8d6b",
-      "size": 13924
+      "sha256": "f519ef224af0724a58947fffc760e39384f442af0e14d5a49f7b57e9d3ae3d08",
+      "size": 13585
     },
     {
       "path": "ui/scene/study/room.js",
-      "sha256": "c3df87d8d2804f68bec94fba17a81ec26b4b3b4614e7a64b3224898ff6c7990e",
-      "size": 22336
+      "sha256": "0a59a7ba441bbb2a8c9aba0c3c9e2825fa1f54a0d7b051daa637f4a667339282",
+      "size": 21506
     },
     {
       "path": "ui/scene/study/shots.js",

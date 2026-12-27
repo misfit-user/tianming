@@ -1,6 +1,6 @@
 /* Keep the title-only raster and the official shape solver away from the editor thread. */
 'use strict';
-importScripts('scroll-atlas-title-core.js?v=map-letters2','scroll-atlas-title-mask.js?v=map-letters1');
+importScripts('scroll-atlas-title-core.js?v=map-letters3','scroll-atlas-title-mask.js?v=map-letters1');
 async function land(){
   const data=Uint8Array.from(atob(self.TMAtlasLetterMask),c=>c.charCodeAt(0));
   const stream=new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'));
@@ -12,7 +12,7 @@ self.onmessage=async({data})=>{
   try{
     let rows=data?.rows;
     if(!Array.isArray(rows)||rows.length>10000)throw Error('label input');
-    rows=rows.map(r=>({...r,poly:open(r.poly),center:open(r.center)[0],...(r.rings?{rings:r.rings.map(open)}:{})}));
+    rows=rows.map(r=>({...r,poly:open(r.poly),...(r.rings?{rings:r.rings.map(open)}:{})}));
     const form=!!data.georeferenced;
     self.postMessage({labels:self.TMAtlasTitleCore.layout(rows,form?await land():null,form?'formal':'custom')});
   }catch(_){self.postMessage({error:true});}

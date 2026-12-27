@@ -326,41 +326,6 @@ function fillSlivers(ids, landAt, maxArea = 1500) {
   return filled;
 }
 
-  function avoidSeat(lay, [sx, sy], k, vertical) {
-    const icon = k === 2 ? 4.2 : k === 1 ? 3.3 : 2.6, h = lay.size / 2, gap = k ? 4.5 : 0.5;
-    const hit = lay.glyphs.some((g) => Math.abs(g.x - sx) < h + icon * 0.55 && g.y + h > sy - icon * 1.35 && g.y - h < sy + gap);
-    if (!hit) return;
-    if (vertical) {
-      const dx = sx + icon * 0.6 + gap - Math.min(...lay.glyphs.map((g) => g.x - h));
-      for (const g of lay.glyphs) g.x += dx;
-    } else {
-      const dy = sy + gap - Math.min(...lay.glyphs.map((g) => g.y - h));
-      for (const g of lay.glyphs) g.y += dy;
-    }
-  }
-
-  function settleCenters(regions,ids,landOf) {
-    const own = (k, x, y) => {
-      const ix = Math.floor(x * 2), iy = Math.floor(y * 2);
-      return ix >= 0 && iy >= 0 && ix < ids.width && iy < ids.height && ids.data[iy * ids.width + ix] === k + 1;
-    };
-    const inland = (x, y, r) => landOf(x + r, y) > 0.5 && landOf(x - r, y) > 0.5 && landOf(x, y + r) > 0.5 && landOf(x, y - r) > 0.5;
-    const ok = (k, x, y) => own(k, x, y) && landOf(x, y) > 0.5 && inland(x, y, 1.2) && inland(x, y, 2.4);
-    regions.forEach((r, k) => {
-      if (!r.center || ok(k, r.center[0], r.center[1])) return;
-      const [cx, cy] = r.center;
-      for (let rad = 0.5; rad <= 24; rad += 0.5) {
-        let best = null;
-        const n = Math.max(8, Math.round(rad * 12));
-        for (let j = 0; j < n; j++) {
-          const a = j / n * Math.PI * 2, x = cx + Math.cos(a) * rad, y = cy + Math.sin(a) * rad;
-          if (ok(k, x, y)) { best = [x, y]; break; }
-        }
-        if (best) { r.center = [Math.round(best[0] * 100) / 100, Math.round(best[1] * 100) / 100]; return; }
-      }
-    });
-  }
-
  const fadeBy=(d,a,b)=>Math.max(0,Math.min(1,(d-a)/(b-a)));
  function weight(d,k){
    const realm=fadeBy(d,1330,1430),near=fadeBy(d,620,720),far=1-fadeBy(d,1270,1370);
@@ -384,13 +349,7 @@ function fillSlivers(ids, landAt, maxArea = 1500) {
      const p=v*ids.width+u;
      return (lands[p>>3]>>(p&7))&1;
    };
-   if(lands&&mode==='formal'){
-     fillSlivers(ids,landAt);
-     // Each row belongs only to this pure title job; no editor record is changed.
-     const seats=rows.map(({center})=>({center}));
-     settleCenters(seats,ids,landAt);
-     rows=rows.map((r,i)=>({...r,center:seats[i].center}));
-   }
+   if(lands&&mode==='formal')fillSlivers(ids,landAt);
    const realmSlots=new Map(),circuitSlots=new Map(),realms=[],circuits=[];
    const rOf=new Int32Array(rows.length).fill(-1),cOf=new Int32Array(rows.length).fill(-1);
    for(let i=0;i<rows.length;i++){
@@ -437,24 +396,61 @@ function fillSlivers(ids, landAt, maxArea = 1500) {
    const shapes=analyze(p.grid,p.gw,p.gh,rows.length,orientBy(RULE.pref,g=>chars[g].length));
    const order=rows.map((_,i)=>i).filter(i=>shapes[i]&&chars[i].length)
      .sort((a,b)=>rows[b].rank-rows[a].rank||shapes[b].area-shapes[a].area);
-   const hits=collider(12);
+   const hits=collider(12),home=homeOf(p,rows);
    for(const i of order){
-     const r=rows[i],k=r.rank,sh=shapes[i];
+     const r=rows[i],k=r.rank,sh=shapes[i],tries=[];
      const rule=k?{...RULE.pref,min:k===2?4.2:3.4,max:RULE.pref.max*1.12}:RULE.pref;
      for(const m of [1,.84,.7]){
        const q=curveText(sh,chars[i].length,rule,1,m);
        if(!q||q.size<2.2)break;
-       if(r.center)avoidSeat(q,r.center,k,sh.vertical);
-       // An orthographic sheet has no relief parallax: clearance compares
-       // projected glyph positions, not the game's oblique camera lift.
-       const rad=q.size*.6;
-       if(!hits.free(q.glyphs,rad))continue;
-       hits.add(q.glyphs,rad);
-       out.push({k:k===2?5:k===1?4:3,key:r.slot,slot:r.slot,text:chars[i].join(''),...q});
-       break;
+       tries.push(q);
      }
+     // The game drops a name below the city model on its seat. This sheet has no
+     // models: a name stays on its own land, and only what fits nowhere spills over.
+     // An orthographic sheet has no relief parallax: clearance compares
+     // projected glyph positions, not the game's oblique camera lift.
+     const free=q=>q&&hits.free(q.glyphs,q.size*.6);
+     const q=tries.map(q=>home(i,q)).find(free)||tries.find(free);
+     if(!q)continue;
+     hits.add(q.glyphs,q.size*.6);
+     out.push({k:k===2?5:k===1?4:3,key:r.slot,slot:r.slot,text:chars[i].join(''),...q});
    }
    return out;
+ }
+ // 州县的名字写在自己地里：照形势中线排的一条，有字角落到别家去的，在自己地里另找离得最近的一处——照原样挪，或横写、竖写；
+ // 伸到海上不算，但能全在陆上就全在陆上。哪儿都写不下的出 null
+ function homeOf({gw,gh,grid},rows){
+   const corners=[[0,0],[-.42,-.42],[.42,-.42],[.42,.42],[-.42,.42]];
+   const look=(i,glyphs,size,dx,dy)=>{
+     let sea=false;
+     for(const {x,y,rot} of glyphs){
+       const c=Math.cos(rot)*size,s=Math.sin(rot)*size;
+       for(const [u,v] of corners){
+         const gx=Math.floor(x+dx+u*c-v*s),gy=Math.floor(y+dy+u*s+v*c),id=gx<0||gy<0||gx>=gw||gy>=gh?-1:grid[gy*gw+gx];
+         if(id!==i){if(id>=0)return 2;sea=true;}
+       }
+     }
+     return sea?1:0;
+   };
+   return (i,q)=>{
+     if(look(i,q.glyphs,q.size,0,0)<2)return q;
+     const n=q.glyphs.length,cx=q.glyphs.reduce((s,g)=>s+g.x,0)/n,cy=q.glyphs.reduce((s,g)=>s+g.y,0)/n,step=Math.max(1,q.size*.4);
+     const line=(a,b)=>q.glyphs.map((_,j)=>{const t=(j-(n-1)/2)*q.size*1.06;return {x:cx+a*t,y:cy+b*t,rot:0};});
+     const ways=[q.glyphs,line(1,0),...(n>1?[line(0,1)]:[])],spots=[];
+     let l=Infinity,t=Infinity,r=-Infinity,b=-Infinity;
+     for(const ring of ringsOf(rows[i]))for(const [x,y] of ring){l=Math.min(l,x);t=Math.min(t,y);r=Math.max(r,x);b=Math.max(b,y);}
+     for(let y=t+step/2;y<b;y+=step)for(let x=l+step/2;x<r;x+=step)if(grid[Math.floor(y)*gw+Math.floor(x)]===i)spots.push([x-cx,y-cy]);
+     spots.sort((a,b)=>a[0]**2+a[1]**2-b[0]**2-b[1]**2);
+     let shore=null;
+     for(const [dx,dy] of spots)for(const way of ways){
+       const got=look(i,way,q.size,dx,dy);
+       if(got===2||got&&shore)continue;
+       const moved={...q,glyphs:way.map(g=>({...g,x:g.x+dx,y:g.y+dy}))};
+       if(!got)return moved;
+       shore=moved;
+     }
+     return shore;
+   };
  }
  return Object.freeze({layout,regionIdMap,weight,visible,realmTitle,prefTitle,circuitTitle,KINDS});
 });

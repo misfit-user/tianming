@@ -203,10 +203,10 @@ function leansOf({ entries, pairs, ground }) {
 // 折子上有几处（跟着名走的编号不另算）；off：舍掉的
 export const spotsOf = (work, off = null) => work.entries.reduce((n, _d, i) => n + (work.pairs.has(i) || (off && off.has(i)) ? 0 : 1), 0);
 
-// base：开工时的稿；draft：国师的草稿；log：这份草稿上记下的各批舆图改动（{ ops }，依先后）。
+// base：开工时的稿；draft：国师的草稿；log：这份草稿上记下的各批舆图改动（{ ops, reason }，依先后）。
 // → { entries, first, maps, rest, whole, base, draft, ground, after, seen, pairs, leans }：entries 是折子上的一处一处，
 // 先是先决的几处（first），再是舆图的几笔（maps），后是其余（rest，相对 seen 而言）；pairs、leans 见上。
-// 舆图的一笔：{ type: 'atlas', op, at, to, path, place, what, before, after, note, first, reach }；其余见 align.js 的 diff。
+// 舆图的一笔：{ type: 'atlas', op, at, to, path, place, what, before, after, note, first, reach, reason 国师说的为什么 }；其余见 align.js 的 diff。
 // whole：那几笔重放不出来（与别的改动缠在一处），只好照叶子列，且要整份取舍
 export function layOut(base, draft, log) {
   const work = spread(base, draft, log);
@@ -215,7 +215,7 @@ export function layOut(base, draft, log) {
   return work;
 }
 function spread(base, draft, log) {
-  const all = (log || []).flatMap((w) => (w && w.ops) || []).flatMap(parts);
+  const why = new Map(), all = (log || []).flatMap((w) => ((w && w.ops) || []).flatMap(parts).map((op) => { why.set(op, w.reason); return op; }));
   if (all.length) {
     const wanted = firstOf(base, draft, all), moved = all.some((op) => SHAPE[op.kind]);
     let first = [], ground = base;
@@ -226,6 +226,7 @@ function spread(base, draft, log) {
     const last = lastOnly(all), full = (moved && lay(wanted.filter((d) => d.at.segs[0] === 'factions'))) || lay(wanted), short = last.length < all.length ? run(last) : full, seen = full || short;
     if (seen) {
       const rest = diff(seen.next, draft).filter((d) => !reshuffled(d)), r = short && (short === seen || !merge(short.next, rest).conflicts.length) ? short : seen;
+      for (const d of r.entries) d.reason = why.get(d.op);
       return { entries: [...first, ...r.entries, ...rest], first, maps: r.entries, rest, whole: false, base, draft, ground, after: r.next, seen: seen.next };
     }
   }
@@ -244,14 +245,15 @@ function sequels(work) {
 
 // ---------- 账上怎么记舆图的几笔 ----------
 // 记账记的是前后两份实际差了哪些（撤回照它反着并）。经舆图引擎落的，连带改好的账目也在里头：那几样标上 by: 'atlas'，
-// 给人看的另记一份（图上哪一处、改了哪一样、随着改好了什么）——改动账摊开一笔时，照折子的样子摆，不摊那些连带的叶子。
+// 给人看的另记一份（图上哪一处、改了哪一样、随着改好了什么）——改动账摊开一笔时，照折子的样子摆，不摊那些连带的叶子。国师自己动的几处，折子上写着的缘由也抄过来。
 // 换旗色连带改的（dye）也一样标着、不摊。
 // → { atlas, also }；work、taken 见 land；diffs 是记账要记的那几样（就地标记）
+const seatOf = (d) => { const p = d.type === 'removed' ? d.at : d.to; return JSON.stringify(p.segs.map((s, i) => p.keys[i] || s)); };   // 说的是哪一处
 export function mapsOf(work, taken, diffs) {
   const maps = work.maps.filter((d) => taken.has(d));
-  const seat = (d) => JSON.stringify(d.to.segs.map((s, i) => d.to.keys[i] || s)), own = new Set([...taken].filter((d) => d.type !== 'atlas').map(seat));
-  for (const d of diffs) if ((maps.length || isTint(d.to.segs)) && !own.has(seat(d))) d.by = 'atlas';
-  return maps.length ? { atlas: maps.map(({ type, at, to, place, what, before, after, note, reach }) => ({ type, at, to, place, what, before, after, note, reach })), also: sequels(work) } : null;
+  const own = new Map([...taken].filter((d) => d.type !== 'atlas').map((d) => [seatOf(d), d]));
+  for (const d of diffs) { const mine = own.get(seatOf(d)); if (mine) { if (mine.why && mine.why.length) d.why = mine.why; } else if (maps.length || isTint(d.to.segs)) d.by = 'atlas'; }
+  return maps.length ? { atlas: maps.map(({ type, at, to, place, what, before, after, note, reach, why }) => ({ type, at, to, place, what, before, after, note, reach, why })), also: sequels(work) } : null;
 }
 // 账上的一笔 → 照它摆折子用的（groupsOf 收的那一份）；before、after：它落下前后的两份稿
 export function workOf(row, before, after) {

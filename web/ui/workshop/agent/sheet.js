@@ -68,7 +68,7 @@ export function createSheet(o) {
   const folds = [];      // 折面上收着的几处（见 values.js 的 foldOf）
 
   // ---------- 折子 ----------
-  const drawn = drawChapters(chapters, { tick: (rows, title) => tick(spots(rows), title), doubts: o.doubts, look, circle, folds, point: o.point && ((rows) => o.point(rows.map((r) => r.idx))) });
+  const drawn = drawChapters(chapters, { tick: (rows, title) => tick(spots(rows), title), doubts: o.doubts, turn: o.turn, look, circle, folds, point: o.point && ((rows) => o.point(rows.map((r) => r.idx))) });
   // 想记下的：一条一行，勾去的不存；正文点开看
   const bodyOf = (text) => { const d = h('details.ag-fxbody', h('summary', '正文'), h('p', text)); folds.push({ get open() { return d.open; }, set(v) { d.open = v; } }); return d; };
   const fxHead = fx.length ? h('label.ag-chh', tick(notes, '这一栏全取／全舍'), h('b', '国师想记下'), h('small', fx.length + ' 条')) : null;

@@ -28,7 +28,7 @@ export const picsOf = (st) => (st.pics.book.list.length ? packPictures(st.pics) 
 export function draftOf(st) {
   if (!st.draft) return null;
   const run = midway(st), f = run ? null : st.folio, w = f ? st.work : { first: [], maps: [], rest: diff(st.base, run ? run.at : st.draft), whole: false };
-  return { first: w.first, maps: w.maps, rest: w.rest, log: f && !w.whole ? null : run ? run.log : st.atlasLog, fx: run ? run.fx : st.fx, doubts: st.doubts, checked: st.checked, met: packAll(st.met),
+  return { first: w.first, maps: w.maps, rest: w.rest, log: f && !w.whole ? null : run ? run.log : st.atlasLog, fx: run ? run.fx : st.fx, doubts: st.doubts, whys: st.whys, checked: st.checked, met: packAll(st.met),
     folio: f && { label: f.label, off: [...st.rejected].map((i) => hashOf(signOf(w.entries[i]))), fxOff: [...st.fxOff] } };
 }
 // 停在哪一步：run 国师做到一半、folio 折子等取舍（wait 眼下要落几处）、plan 计划等批、ask 等人答、left 末一回动手没做完；都不是，空着
@@ -50,7 +50,7 @@ export function seatDesk(st, { meta, desk: d, mind, pics, files }) {
 export function refill(st, d) {
   const { next, conflicts } = onto(st.base, d), lost = new Set(conflicts.map((c) => c.hunk));
   if (lost.size && d.log && d.log.length) return null;
-  const log = d.log || [{ ops: d.maps.filter((x) => !lost.has(x)).map((x) => x.op) }];
-  Object.assign(st, { draft: agent.makeDraft(next), atlasLog: log, atlasAt: log.length, fx: d.fx, doubts: d.doubts, checked: d.checked, met: unpack(d.met) });
+  const log = d.log || d.maps.filter((x) => !lost.has(x)).map((x) => ({ ops: [x.op], reason: x.reason }));
+  Object.assign(st, { draft: agent.makeDraft(next), atlasLog: log, atlasAt: log.length, fx: d.fx, doubts: d.doubts, whys: d.whys || [], checked: d.checked, met: unpack(d.met) });
   return conflicts;
 }

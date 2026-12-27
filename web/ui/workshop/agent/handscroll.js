@@ -6,6 +6,7 @@ import { seek, read, patternOf, chapterAt, chapterEnd, byteAt } from '../model/t
 import { squeeze, lensOf } from '../model/library.js';
 import { bytes } from '../model/jsonlens.js';
 import { titleOf } from '../model/leaf.js';
+import { echoes } from '../model/why.js';
 import { icon } from './icons.js';
 import { createPaper, glider, calm } from './paper.js';
 
@@ -15,13 +16,14 @@ const HEAVY = 5000;             // 一个文件夹章目多过这么多，目录
 const MOST = 10000;             // 一份里至多圈这么多处
 const PAGE = 100;               // JSON 一层，一回摆这么多条
 const PAUSE = 320;              // 打字歇了这么久（毫秒）才去找
+const ECHO = 40000;             // 国师读过的几段，至多拿这么多字去比对相合的
 const TYPE_CN = { object: '一组', array: '一列', string: '一段文字', number: '数', boolean: '是否', null: '空着' };
 const msg = (err) => (/NotReadable|NotFound/.test(String(err && err.name)) ? '这份资料读不出来了：文件动过，或是挪走了，重新附上再翻' : '没翻开：' + String((err && err.message) || err));
 const nameIn = (b) => titleOf(b.name).split('·').pop();   // 文件夹里的，只说是哪一份
 
 // o：{ books() 案头各份, reads(名字) 国师读过它的几段 [[从, 到]……], status(话, 声气), quote(书名, 章名, 一段话) 把选中的写到笺上, home() 键盘归到笺上 }
-// → { open(名字, 翻到哪), stow(now)（回：原先摊着没有）, refresh() 案头有变, heard() 国师又读了一处, forget() 换了一卷 }
-// 翻到哪：{ from, to } 国师读的一段、{ query } 要找的话、{ path } JSON 里的一处；不写的，接着上回翻到的地方
+// → { open(名字, 翻到哪), stow(now)（回：原先摊着没有）, refresh() 案头有变, heard() 国师又读了一处, holds(元素) 在不在书上, forget() 换了一卷 }
+// 翻到哪：{ from, to } 国师读的一段、{ spans, words } 写稿子时凭的几段（[[从, 到]……]）与写进去的字、{ query } 要找的话、{ path } JSON 里的一处；不写的，接着上回翻到的地方
 export function createHandscroll(host, { books, reads, status, quote, home }) {
   let on = null, view = '', opener = null;          // on：{ book 眼前这一份, list 同一个文件夹里的各份 }；view：'wen' 正文、'mu' 目录、'shu' JSON
   let found = null, hunt = 0, no = -1, wait = 0;    // found：{ words, per: Map(哪一份 → { total, hits, chapters }), done }；hunt：另找了，先前没找完的作废；no：停在眼前这一份的第几处
@@ -94,9 +96,9 @@ export function createHandscroll(host, { books, reads, status, quote, home }) {
     try { const there = await paper.go(at, how); if (there) foot.classList.toggle('whole', paper.whole()); return there; } catch (err) { paper.clear(h('p.ag-sj-wu', msg(err))); laid = null; return false; }
   }
   function moved(at) { last.set(on.book.name, at); pick(); label(at); }
-  // 尺上到哪、在哪一章；轴上还卷着多少
+  // 尺上到哪、在哪一章；轴上还卷着多少。停着的那一处还在眼前，说的是它那一章（右首露着的常是前一章的末尾）
   function label(at) {
-    const { book } = on, part = Math.min(1, at / Math.max(1, book.chars - 1)), name = chapterName(at);
+    const { book } = on, part = Math.min(1, at / Math.max(1, book.chars - 1)), hit = no < 0 ? null : hitsIn(book)[no], name = chapterName(hit && paper.sees(hit[0]) ? hit[0] : at);
     if (document.activeElement !== ruler || +ruler.value !== at) ruler.value = String(at);
     ruler.style.setProperty('--at', String(part));
     zhou.style.setProperty('--rest', String(1 - part));   // 只写在轴上：写在整幅的根上，滚一下就要把满纸的字格重算一遍
@@ -180,6 +182,18 @@ export function createHandscroll(host, { books, reads, status, quote, home }) {
     paintFind();
   }
   const hitsIn = (b) => { const p = found && found.per.get(b); return p ? p.hits : []; };
+  // 国师凭着写稿子的几段：写进去的字句，书上有的点朱，停在最长的那一处；一句都不相同的，翻到那一段、天头亮一亮
+  async function sourced(book, { spans, words = '' }) {
+    const mine = hunt, body = await book.body(), hits = [];
+    let left = ECHO;
+    for (const [a, z] of spans) { const n = Math.min(left, z - a); if (n <= 0) break; left -= n; hits.push(...echoes(await read(body, book, a, n), words).map(([at, len]) => [a + at, len])); }
+    if (mine !== hunt || !on) return;
+    if (!hits.length) { if (await turn(book, spans[0][0])) paper.flash(...spans[0]); return; }
+    const best = hits.reduce((i, x, j) => (x[1] > hits[i][1] ? j : i), 0), chapters = new Map();
+    for (const [at] of hits) { const i = chapterAt(book, at); chapters.set(i, (chapters.get(i) || 0) + 1); }
+    found = { words: '', echo: true, per: new Map([[book, { total: hits.length, hits, chapters }]]), done: true };
+    if (await turn(book, hits[best][0], { lead: .38 })) await halt(best);
+  }
   // 停在眼前这一份的第 i 处
   function halt(i) {
     const list = hitsIn(on.book);
@@ -206,7 +220,8 @@ export function createHandscroll(host, { books, reads, status, quote, home }) {
   }
   function paintFind() {
     const p = found && found.per.get(on.book), per = found ? [...found.per.values()].filter((x) => x.total) : [], all = per.reduce((n, x) => n + x.total, 0), most = (n) => (n > 9999 ? '9999 多' : String(n)), sum = all > (p ? p.total : 0) ? '，一共 ' + most(all) : '';
-    tally.textContent = !found ? '' : p && no >= 0 ? (no + 1) + '/' + most(p.total) + sum : all ? (view === 'shu' && p && sum ? most(p.total) + ' 处' + sum : most(all) + ' 处') : found.done ? '没有' : '找着……';
+    tally.title = found && found.echo ? '写进稿子的字句，这里也有的几处' : '';
+    tally.textContent = !found ? '' : found.echo ? '相合 ' + (no + 1) + '/' + p.total : p && no >= 0 ? (no + 1) + '/' + most(p.total) + sum : all ? (view === 'shu' && p && sum ? most(p.total) + ' 处' + sum : most(all) + ' 处') : found.done ? '没有' : '找着……';
     fore.hidden = aft.hidden = !all || (on.book.kind === 'json' && per.length < 2);
     foot.classList.toggle('miss', !!found && found.done && !all);
   }
@@ -233,7 +248,7 @@ export function createHandscroll(host, { books, reads, status, quote, home }) {
   function crumbs(path) {
     const way = path ? path.split('.') : [];
     return h('nav', h('button', { type: 'button', onclick: () => level('') }, '最外层'), way.map((k, i) => ['›', h('button', { type: 'button', onclick: () => level(way.slice(0, i + 1).join('.')) }, k)]),
-      path && found ? h('button.hui', { type: 'button', onclick: listed }, '回到找着的「' + found.words + '」') : null);
+      path && found && !found.echo ? h('button.hui', { type: 'button', onclick: listed }, '回到找着的「' + found.words + '」') : null);
   }
   const typed = (x) => [TYPE_CN[x.type] || x.type, bytes(x.size)].join(' · ');
   const said = (x) => (!x.text ? x.name || '' : x.type === 'string' ? JSON.parse(x.text) || '（空的）' : { true: '是', false: '否', null: '空着' }[x.text] || x.text);
@@ -342,6 +357,7 @@ export function createHandscroll(host, { books, reads, status, quote, home }) {
     const doing = !one ? contents()
       : book.kind === 'json' ? (spot.query ? search(show('shu')) : level(spot.path || ''))
       : spot.query ? turn(book, laid === book ? undefined : 0).then(search)
+      : spot.spans ? sourced(book, spot).catch((err) => { console.warn('[workshop] 出处没比对成', book.name, err); return turn(book, spot.spans[0][0]); })
       : spot.from != null ? turn(book, spot.from).then(() => paper.flash(spot.from, spot.to))
       : fresh && book.toc.length > MANY ? contents() : turn(book);
     stage().focus({ preventScroll: true });
@@ -369,5 +385,5 @@ export function createHandscroll(host, { books, reads, status, quote, home }) {
   }
   // 国师又读了一处
   function heard() { if (!on) return; if (laid) paper.note(reads(laid.name)); if (view === 'mu') paintMu(); }
-  return { open, stow, refresh, heard, forget() { stow(true); last.clear(); } };
+  return { open, stow, refresh, heard, holds: (node) => el.contains(node), forget() { stow(true); last.clear(); } };
 }

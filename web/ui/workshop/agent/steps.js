@@ -127,7 +127,7 @@ export function stepLabel(step, sc) {
     case 'validateDraft': return '校验' + (r.ok === false ? '：' + (r.violations || []).length + ' 处问题' : r.ok === true ? '：通过' : '');
     case 'preflight': return '运行时体检' + (r.bootable === false ? '：' + (r.blockers || []).length + ' 处会挡住开局' : r.bootable === true ? '：能开局' : '');
     case 'bulkAdd': return '添' + (r.added != null ? ' ' + r.added + ' 条' : '') + nounOf(i.collection);
-    case 'bulkUpdate': return '按条件批改' + nounOf(i.collection) + (r.updated != null ? ' ' + r.updated + ' 条' : '');
+    case 'bulkUpdate': return '按条件批改' + nounOf(i.collection) + (r.changed != null ? ' ' + r.changed + ' 条' : '');
     case 'multiEdit': return '一次改 ' + (r.applied != null ? r.applied : (i.edits || []).length) + ' 处';
     case 'copyField': { const at = picAt(sc, i.from); return /^图\d+$/.test(at) ? '把' + at + '放到 ' + fp(i.to) : '照 ' + at + ' 抄到 ' + fp(i.to); }
     case 'generateImage': return '画' + (i.path ? ' ' + fp(i.path) : '图') + ((i.from || []).length ? '，照' + i.from.map((x) => picAt(sc, x)).join('、') + '改' : '') + (r.pictures ? '：' + r.pictures.length + ' 张给你挑' : r.declined ? '：你说不画' : r.aborted ? '：停下了' : r.ok === false ? '：没画成' : '');

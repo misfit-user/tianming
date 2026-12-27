@@ -3,6 +3,7 @@
 //   宿主带了它：工具换成翻检案头的说法，添一样「看目录」；国师要翻什么一字不改交给宿主，宿主回的（等得着的也算）到得了国师耳朵里；
 //   从资料里整块搬进草稿：值不经过国师，写不写得进照内核的规矩；只读的问法也翻得了；
 //   宿主没带（旧编辑器页）：还是原来那几样，没有「看目录」。
+// 宿主把缘由摆给作者看的（opts.whys）：动稿子的几样工具都说得出为什么，不强求；没要的，工具一样不变。
 'use strict';
 const assert = require('assert/strict'), path = require('path');
 const WEB = path.resolve(__dirname, '..');
@@ -59,6 +60,14 @@ async function test(name, fn) { await fn(); pass++; }
   await test('宿主没带', async () => {
     const { tool, result } = await run([[call('readAttachment', { name: '旧志.txt' })], [finish]], { attachments: [{ name: '旧志.txt', text: '老规矩：全文在这里。' }] });
     assert(!tool('listAttachments') && !tool('readAttachment').parameters.properties.section && /全文在这里/.test(result('readAttachment').content), '照旧从带来的全文里读');
+  });
+  await test('宿主把缘由摆给作者看', async () => {
+    const plain = (await run([[finish]], {})).tools, asked = (await run([[finish]], { whys: true })).tools, spec = (list, name) => list.find((t) => t.name === name).parameters;
+    const less = (p) => ({ ...p, properties: Object.fromEntries(Object.entries(p.properties || {}).filter(([k]) => k !== 'reason')) }), changed = asked.filter((t, i) => J(t) !== J(plain[i])).map((t) => t.name);
+    assert(['applyEdit', 'applyPush', 'bulkAdd', 'bulkUpdate', 'multiEdit', 'removeEntity', 'copyField', 'applyAttachmentField'].every((name) => changed.includes(name) && /哪一份、哪一章/.test(spec(asked, name).properties.reason.description) && !(spec(asked, name).required || []).includes('reason')), '动稿子的几样都说得出为什么，不说也行：' + changed.join());
+    assert(asked.length === plain.length && asked.every((t, i) => t.name === plain[i].name && J(less(t.parameters)) === J(less(plain[i].parameters))) && !changed.some((name) => /^(get|list|read|search|finish|todo)/.test(name)), '别的一字不改');
+    const { r } = await run([[call('applyPush', { path: 'characters', value: { id: 'c2', name: '乙' }, reason: '缺一位史官' })], [finish]], { whys: true });
+    assert(r.draft.characters.length === 2 && r.draft.characters[1].reason === undefined, '说的为什么不写进稿子');
   });
   console.log('[smoke-authoring-books] PASS ' + pass + ' 项');
 })().then(() => process.exit(0), (err) => { console.error('[smoke-authoring-books] FAIL ' + (err && err.stack ? err.stack : err)); process.exit(1); });

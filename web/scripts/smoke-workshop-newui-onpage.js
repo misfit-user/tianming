@@ -27,7 +27,7 @@ const BOOK = () => ({
   adminHierarchy: { player: { name: '朝廷', divisions: [{ id: 'd1', name: '北道', level: 'province', children: [{ id: 'd11', name: '甲州', level: 'prefecture' }, { id: 'd12', name: '乙州', level: 'prefecture' }] }] } }
 });
 const NEW = person('c4', '丁', '主事'), BIO = '北地旧族，起于行伍，三十年不离鞍马，边人呼为铁面；入朝以后寡言笑，独好夜坐读律。';
-const put = (path, value) => ({ name: 'applyEdit', input: { path, value, reason: '试' } }), push = (path, value) => ({ name: 'applyPush', input: { path, value, reason: '试' } }), drop = (path) => ({ name: 'removeEntity', input: { path, reason: '试' } });
+const put = (path, value) => ({ name: 'applyEdit', input: { path, value, reason: '试' } }), push = (path, value) => ({ name: 'applyPush', input: { path, value, reason: '门下缺一个掌文书的' } }), drop = (path) => ({ name: 'removeEntity', input: { path, reason: '试' } });
 
 (async () => {
   installFakeDom();
@@ -115,7 +115,7 @@ const put = (path, value) => ({ name: 'applyEdit', input: { path, value, reason:
     check(w.rows() === '丁,甲,乙,丙,己', '要添的一位排在名录最前头：' + w.rows());
     w.see('丁');
     const read = w.page((e) => e.has('ws-read')).map((e) => e.textContent).join();
-    check(read.includes('主事') && w.page((e) => e.has('ws-dhead'))[0].textContent.includes('拟添') && !w.page((e) => e.tagName === 'TEXTAREA' && e.value === NEW.bio).length, '新人物整页是朱字，只看不写：' + read);
+    check(read.includes('主事') && w.page((e) => e.has('ag-why'))[0].textContent.startsWith('按门下缺一个掌文书的') && w.page((e) => e.has('ws-dhead'))[0].textContent.includes('拟添') && !w.page((e) => e.tagName === 'TEXTAREA' && e.value === NEW.bio).length, '新人物整页是朱字，只看不写，打头是为什么添：' + read);
     w.see('丙');
     check(w.page((e) => e.has('ws-dhead'))[0].has('qu') && w.page((e) => e.has('ws-yi')).some((e) => e.textContent.includes('删去这一条')), '要删的一位：名上划一道，写着删去这一条');
 

@@ -112,18 +112,17 @@ function installFakeDom() {
 }
 
 // 假本机库：只够工坊的卷宗（一库几张表，按编号存取整条）。存进去、读出来的都是拷贝，同真库一样；
-// 事务也照真库的脾气：先开的先办，前一个收了才轮到下一个；手上没活了自己收；半路作罢（abort、哪一笔写不进），写过的全退回去。
-// 回一个把手：db(名) 看库里的表；spoil(表, 条) 回 true，那一笔就写不进；wrote 记着写过的条的编号
+// 事务也照真库的脾气：一个库里先开的先办，前一个收了才轮到下一个；手上没活了自己收；半路作罢（abort、哪一笔写不进），写过的全退回去。
+// 回一个把手：db(名) 看库里的表；spoil(表, 条) 回 true，那一笔就写不进；lag(库名) 每办一件慢多少毫秒；wrote 记着写过的条的编号
 function installFakeIdb() {
-  const dbs = new Map(), hand = { db: (name) => dbs.get(name), spoil: null, wrote: [] };
-  const later = (fn) => setTimeout(fn, 0);
+  const dbs = new Map(), lines = new Map(), hand = { db: (name) => dbs.get(name), spoil: null, lag: null, wrote: [] };
+  const later = (fn, ms = 0) => setTimeout(fn, ms);
   const copy = (v) => (v === undefined ? v : structuredClone(v));
-  const line = [];   // 排着的事务，头一个正办着
-  const step = () => { const tx = line[0]; if (tx) tx.go(); };
   globalThis.IDBKeyRange = { bound: (lo, hi) => ({ lo, hi }) };
   const keysIn = (table, r) => [...table.keys()].filter((k) => (r === undefined ? true : typeof r === 'object' ? k >= r.lo && k <= r.hi : k === r)).sort();
-  const transaction = (tables) => {
-    const jobs = [], back = [];
+  const transaction = (db) => {
+    const tables = dbs.get(db), line = lines.get(db), jobs = [], back = [];   // line：这个库排着的事务，头一个正办着；各库各排各的
+    const step = () => { const tx = line[0]; if (tx) tx.go(); };
     let shut = false;
     const end = (how) => { shut = true; line.splice(line.indexOf(tx), 1); if (how === 'abort') while (back.length) back.pop()(); tx['on' + (how === 'abort' ? 'abort' : 'complete')]?.(); later(step); };
     const ask = (run) => { if (shut) throw new Error('事务已经收了'); const r = {}; jobs.push({ r, run }); return r; };
@@ -140,7 +139,7 @@ function installFakeIdb() {
         try { job.r.result = job.run(); } catch (err) { job.r.error = tx.error = err; job.r.onerror?.(); later(() => { if (!shut) end('abort'); }); return; }
         job.r.onsuccess?.();
         later(step);
-      }),
+      }, hand.lag?.(db)),
       abort() { if (shut) throw new Error('事务已经收了'); end('abort'); },
       objectStore: (name) => {
         const t = tables.get(name);
@@ -160,11 +159,11 @@ function installFakeIdb() {
       const req = {};
       later(() => {
         const fresh = !dbs.has(name);
-        if (fresh) dbs.set(name, new Map());
+        if (fresh) { dbs.set(name, new Map()); lines.set(name, []); }
         const tables = dbs.get(name);
         req.result = {
           objectStoreNames: { contains: (t) => tables.has(t) }, createObjectStore: (t) => { tables.set(t, new Map()); return { createIndex() {} }; }, close() {},
-          transaction: () => transaction(tables)
+          transaction: () => transaction(name)
         };
         if (fresh) req.onupgradeneeded?.();
         req.onsuccess?.();

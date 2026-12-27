@@ -205,7 +205,7 @@
 .ag-steps > li.st::before { content: ''; position: absolute; left: .1875rem; top: calc(.0625rem + .775em - .15625rem); width: .3125rem; height: .3125rem; border-radius: 50%; background: rgba(120, 90, 50, .4); }
 /* 翻资料的一步：书名底下是浪线（旧时标书名的那一道），点了就在旁边翻开 */
 .ag-shu { padding: 0; border: 0; cursor: pointer; text-align: start; font: inherit; color: inherit; background: none; }
-.ag-shu > u { text-decoration: underline wavy rgba(163, 40, 27, .42) .0625rem; text-underline-offset: .1875rem; }
+.ag-shu > u, .ag-ju { text-decoration: underline wavy rgba(163, 40, 27, .42) .0625rem; text-underline-offset: .1875rem; }
 .ag-shu:is(:hover, :focus-visible) { color: var(--verm); }
 .ag-shu:is(:hover, :focus-visible) > u { text-decoration-color: var(--verm); }
 .ag-steps > li.write { color: var(--ink); }
@@ -317,7 +317,7 @@
 .ag-rows { display: grid; grid-template-columns: auto fit-content(42%) minmax(0, 1fr); gap: .1875rem .4375rem; align-items: start; }
 .ag-rows[hidden] { display: none; }
 .ag-r { display: contents; }
-.ag-r.block > label > .ag-rl, .ag-r.block > :not(label), .ag-r > .ag-doubt { grid-column: 2 / -1; }
+.ag-r.block > label > .ag-rl, .ag-r.block > :not(label), .ag-r > :is(.ag-why, .ag-doubt) { grid-column: 2 / -1; }
 .ag-flip { justify-self: start; padding: 0; text-align: left; letter-spacing: .02em; }
 /* 两截：改前划去，改后墨字 */
 .ag-rv { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 .3125rem; min-width: 0; overflow-wrap: anywhere; }
@@ -374,10 +374,18 @@
 .ag-places.tu .ag-rv.tu > ins::before { content: none; }
 .ag-pl { position: relative; display: inline-flex; align-items: baseline; gap: .25rem; padding: .0625rem .375rem; cursor: pointer; font-size: var(--fs-1); line-height: 1.6; color: var(--ink); background: rgba(255, 245, 222, .56); box-shadow: inset 0 0 0 1px var(--ws-line-2); }
 .ag-pl > input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: inherit; }
+.ag-pl > span { max-width: 10em; word-break: keep-all; overflow-wrap: break-word; }   /* 名字不拦腰折行，折的是后头的值 */
 .ag-pl:hover { box-shadow: inset 0 0 0 1px rgba(163, 40, 27, .5); }
 .ag-pl:has(input:focus-visible) { outline: 2px solid rgba(163, 40, 27, .5); outline-offset: 1px; }
 .ag-pl:has(input:not(:checked)) { color: var(--ink-faint); text-decoration: line-through; background: none; }
 .ag-pl.shaky > span::after { content: '？'; color: #8a5a12; }
+/* 缘由：打头一个「按」字，旧时校书、注书的案语；据的是案头哪一份，名字底下画着书名号的波线，点了翻得过去 */
+.ag-why { font-size: var(--fs-1); line-height: 1.75; color: var(--ink-soft); overflow-wrap: anywhere; text-wrap: pretty; }
+.ag-why > em { margin-right: .375rem; font: 400 1.0625em/1 var(--f-print); color: var(--verm); }
+.ag-why > small { font-size: inherit; color: var(--ink-faint); }
+.ag-why > .ag-link { margin-left: .25rem; }
+.ag-ju { cursor: pointer; }
+.ag-ju:is(:hover, :focus-visible) { color: var(--verm); text-decoration-color: var(--verm); }
 .ag-doubt { font-size: var(--fs-1); line-height: 1.7; color: #7a4f10; }
 .ag-doubt > em { margin-right: .375rem; padding: 0 .1875rem; font-style: normal; box-shadow: inset 0 0 0 1px rgba(160, 110, 30, .5); }
 .ag-also { padding: .25rem 0 .4375rem; font-size: var(--fs-1); line-height: 1.7; color: var(--ink-faint); }
@@ -483,7 +491,7 @@
 .ag-folio.plain .ag-it { grid-template-columns: minmax(0, 1fr) auto; }
 .ag-folio.plain .ag-it > :not(.ag-row, .ag-see) { grid-column: 1 / -1; }
 .ag-folio.plain .ag-rows { grid-template-columns: fit-content(42%) minmax(0, 1fr); padding-left: .5rem; border-left: 2px solid var(--ws-line-2); }
-.ag-folio.plain .ag-r.block > .ag-row > .ag-rl, .ag-folio.plain .ag-r.block > :not(.ag-row), .ag-folio.plain .ag-r > .ag-doubt { grid-column: 1 / -1; }
+.ag-folio.plain .ag-r.block > .ag-row > .ag-rl, .ag-folio.plain .ag-r.block > :not(.ag-row), .ag-folio.plain .ag-r > :is(.ag-why, .ag-doubt) { grid-column: 1 / -1; }
 .ag-folio.plain .ag-pl { cursor: default; }
 .ag-folio.plain .ag-pl:hover { box-shadow: inset 0 0 0 1px var(--ws-line-2); }
 

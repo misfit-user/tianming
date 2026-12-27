@@ -48,7 +48,7 @@ const J = JSON.stringify;
   ok(a.got[2].ok && a.got[2].regions[0].name === '西城' && J(a.draft.map.regions.map((c) => c.name)) === J(['西城', '甲乙', '东城', '岛']) && J(a.draft.map.regions[0].aliases) === J(['旧西都']) && a.draft.map.regions[1].population === 300000 && a.draft.map.regions[2].population === 500000, '名单里的别名、写明的口数、照名字要的旧地都到了图上；看图立刻看得见');
   const w = a.res.atlasWrites, again = M.plan(blank(), { kind: 'atlasBatch', origin: 'agent', operations: w[0].ops }).next;
   again.adminHierarchy = JSON.parse(J(again.adminHierarchy)); again.adminHierarchy.player.divisions[0].officialPosition = '郡守';
-  ok(w.length === 1 && w[0].tool === 'layAtlas' && w[0].ops[0].kind === 'lay' && isDeepStrictEqual(JSON.parse(J(again)), JSON.parse(J(a.draft))), '这一笔随运行结果交回，别处照着重放还是同一幅');
+  ok(w.length === 1 && w[0].tool === 'layAtlas' && w[0].reason === '照开局那年' && w[0].ops[0].kind === 'lay' && isDeepStrictEqual(JSON.parse(J(again)), JSON.parse(J(a.draft))), '这一笔随运行结果交回，别处照着重放还是同一幅');
   ok(!(a.res.finalValidation.violations || []).length, '终校没有话说');
 
   console.log('— 写错的一次说全，一处不写 —');

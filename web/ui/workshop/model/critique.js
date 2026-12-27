@@ -3,6 +3,7 @@
 import { clipText } from './folio.js';
 import { isPicture, pictureWords } from './pictures.js';
 import { cnInt } from './idea.js';
+import { whysOn } from './why.js';
 
 const ROOM = 14000;      // 单子写到这么多字为止，再往后的只列名目
 const MOST = 200;        // 至多列这么多件
@@ -31,6 +32,11 @@ function changeOf(r, label = r.label) {
 const COUNT = (u, n) => n + (u.noun === '人物' ? ' 人' : u.atlas || u.noun === '区划' ? ' 处' : ' 条');
 const nameIn = (g) => (g.entity ? (g.atlas ? '舆图' : g.noun) + '「' + g.name + '」' + (g.of ? '（' + g.of + '）' : '') : g.title);
 
+// 国师说的缘由；据的是案头哪一份的，写明在哪儿，看的人自己翻得到
+const sourceOf = ({ name, spans, path, query }) => name + (spans ? '，' + spans.map(([a, z]) => 'offset ' + a + ' 起 ' + (z - a) + ' 字').join('、') : path ? '，' + path : query ? '，找「' + query + '」' : '');
+const SOURCE = '（出处在案头：';
+const reasonOf = (w) => show(w.text, 240) + (w.cites.length ? SOURCE + w.cites.map((c) => sourceOf(c.spot)).join('；') + '）' : '');
+
 // 一件怎么写。at(记着的一处) → 它在审的那一卷里的路径（省得再去找），不在的空着
 function lineOf(u, rows, at) {
   if (u.kind === 'bundle') {
@@ -45,9 +51,10 @@ function lineOf(u, rows, at) {
 }
 
 // chapters：bundles.js 的 chaptersOf。o：{ take(第几处) 取着没有, at 见上, sign(第几处) → 它的记认, doubts(hunk) → 国师自己标了没把握的 [{ label, reason }] }
-// → { text 交给两位官的单子, items: [{ name 叫什么, names 说起它时会提到的名字, line 单子上怎么写的, signs 哪几处的记认, paths, to 在稿上哪儿 }] }，items 次序同编号
+// → { text 交给两位官的单子, cited 里头写着出处没有, items: [{ name 叫什么, names 说起它时会提到的名字, line 单子上怎么写的, signs 哪几处的记认, paths, to 在稿上哪儿 }] }，items 次序同编号
 export function changesOf(chapters, { take, at, sign, doubts = () => [] }) {
   const lines = [], items = [];
+  const told = new Map();   // 说过的缘由 → 写在第几件上：再说到的，指过去就是
   let room = ROOM, more = 0;
   for (const u of chapters.flatMap((c) => c.units)) {
     const rows = u.rows.filter(({ row }) => row.idxs.some(take));
@@ -55,15 +62,19 @@ export function changesOf(chapters, { take, at, sign, doubts = () => [] }) {
     if (items.length === MOST) { more++; continue; }
     const g = u.kind === 'bundle' ? null : u.g, name = !g ? u.label + '（' + COUNT(u, rows.length) + '）' : g.entity ? g.name : g.title;
     const shaky = rows.flatMap(({ g: who, row }) => doubts(row.hunk).map((d) => '\n   国师自己标了待核：' + [g ? '' : who.name, d.label].filter(Boolean).join(' ') + (d.reason ? ' ' + d.reason : '')));
-    const full = lineOf(u, rows, at) + shaky.slice(0, 6).join(''), fits = full.length <= room ? full : room > WHOLE ? full.slice(0, room) + '……（下略，自己查）' : (g ? nameIn(g) : name) + '（细处自己查）';
-    const line = (items.length + 1) + '. ' + fits;
+    const called = new Map(rows.map(({ g: who, row }) => [row, g ? row.label : who.name])), whys = whysOn([...called.keys()], (r) => called.get(r)).slice(0, 4), n = items.length + 1;
+    const said = whys.length ? '\n   缘由：' + whys.map(({ w, whose }) => (whose ? whose + ' ' : '') + (told.has(w.text) ? '同第 ' + told.get(w.text) + ' 条' : reasonOf(w))).join('；') : '';
+    const full = lineOf(u, rows, at) + said + shaky.slice(0, 6).join(''), fits = full.length <= room ? full : room > WHOLE ? full.slice(0, room) + '……（下略，自己查）' : (g ? nameIn(g) : name) + '（细处自己查）';
+    const line = n + '. ' + fits;
+    if (fits === full) for (const { w } of whys) if (!told.has(w.text)) told.set(w.text, n);
     room -= line.length;
     lines.push(line);
     const spots = rows.map(({ row }) => row.hunk.to);
     items.push({ name, names: g ? [name] : [u.label, ...rows.map((x) => x.g.name)], line, signs: rows.flatMap(({ row }) => row.idxs.map(sign)), paths: [g && g.to, ...spots].map(at).filter(Boolean), to: g && g.status === 'removed' ? null : (g && g.to) || spots[0] });
   }
   if (more) lines.push('另有 ' + more + ' 件没列，要看的自己查。');
-  return { text: lines.join('\n'), items };
+  const text = lines.join('\n');
+  return { text, cited: text.includes(SOURCE), items };
 }
 
 // 说的是第几件：打头的编号，几个都算；年份、名字里的数不算

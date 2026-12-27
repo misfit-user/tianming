@@ -81,7 +81,7 @@ export function followSections(head, body, stay = null) {
 // s：agent/onpage.js 的一处 → { head, body, follow }
 export function freshEntry(ctx, s, { groupKey, pic = null, facts = [] }) {
   const { sc, segs } = s.row.here, item = s.row.hunk.after;
-  const body = ctx.yi.fade(h('div.ws-dbody.ws-scroll.xin', { dataset: { sk: 'd:' + s.id } }, ctx.yi.doubt(s), ...(isPlain(item) ? freshForm(ctx, s, groupKey) : [])), s);
+  const body = ctx.yi.fade(h('div.ws-dbody.ws-scroll.xin', { dataset: { sk: 'd:' + s.id } }, ctx.yi.why(s), ctx.yi.doubt(s), ...(isPlain(item) ? freshForm(ctx, s, groupKey) : [])), s);
   const head = entryHead({ title: s.g.entity && segs.length === s.g.to.segs.length ? s.g.name : entityTitle(groupKey, item, segs[segs.length - 1], sc), facts, pic, tags: ['拟添'],
     sections: sectionsOf(groupKey, item), onSection: (id) => follow.go(id), acts: h('label.ws-take', ctx.yi.tick(s), '取这一条') });
   ctx.yi.fade(head, s).classList.add('xin');

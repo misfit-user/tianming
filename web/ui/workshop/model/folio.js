@@ -127,7 +127,7 @@ export function compareText(before, after) {
 
 // 一条路径在组内的字段名链：仕途履历 › 第3项 › 头衔。每一节照它所在的那一类称呼（一方势力自己的官署树称「本方官署」，往下按官制）；
 // 列里的一项有名字的称名字（本方官署 › 魏博节度使府 › 职位 › 魏博节度使 › 简述），找不到名字的称第几项
-function labelChain(root, segs, from, fallback) {
+export function labelChain(root, segs, from, fallback) {
   const rest = segs.slice(from);
   if (!rest.length) return '整条';
   return rest.map((s, j) => {

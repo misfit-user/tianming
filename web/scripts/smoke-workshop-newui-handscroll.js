@@ -196,6 +196,12 @@ function wind(xi) {
     check(view() === 'shu' && tally() === '1 处，一共 6' && !find('ag-sj-go').hidden && find('ag-sj-shu').textContent.includes('people.0.name'), '再下一份是 JSON：找着的都列着：' + tally());
     await next();
     check(tally().startsWith('1/4') && find('ag-sj-qian').textContent.endsWith('卷二'), '到底了从头来：' + tally());
+    await next();
+    check(front().textContent === '經略遼東。' && where().startsWith('袁崇煥'), '停在一章的头上，右首露着的还是前一章，报的是停着的这一章：' + where());
+    d.xi.scrollLeft = 0;
+    await rest();
+    check(where().startsWith('卷二'), '卷开了，看不见那一处了，报眼前读着的：' + where());
+    await next(true);
     await next(true);
     check(view() === 'shu', 'Shift 加回车往回找');
     await next(true);

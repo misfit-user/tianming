@@ -2459,8 +2459,8 @@
     if (q.share != null && q.share !== '') op.share = q.share;
     return op;
   }
-  // 引擎命令写进草稿：全批校验通过才写。这几笔记在本次运行上（席上据此一笔一条呈上、重放、取舍），不进给模型的回执
-  function _atlasWrite(M, draft, ops, runCtx, tool) {
+  // 引擎命令写进草稿：全批校验通过才写。这几笔连同他说的为什么记在本次运行上（席上据此一笔一条呈上、重放、取舍），不进给模型的回执
+  function _atlasWrite(M, draft, ops, runCtx, tool, why) {
     var p, tops = [];
     try { p = M.plan(draft, { kind: 'atlasBatch', operations: ops, origin: 'agent' }); }
     catch (e) { return { ok: false, errorCode: 'atlas-invalid', reason: _atlasMsg(e) + '（整批未写）' }; }
@@ -2469,11 +2469,11 @@
     if (stray.length) return { ok: false, errorCode: 'atlas-roots', reason: '舆图引擎要写到未登记的区段（' + stray.join('、') + '），整批拒写' };
     tops.forEach(function (t) { if (Object.prototype.hasOwnProperty.call(p.next, t)) draft[t] = p.next[t]; else delete draft[t]; });
     var changes = (p.results || []).map(function (r) { return r.detail; });
-    if (runCtx && Array.isArray(runCtx.atlasWrites)) runCtx.atlasWrites.push({ tool: tool, ops: _agentClone(ops), changes: changes.slice() });
+    if (runCtx && Array.isArray(runCtx.atlasWrites)) runCtx.atlasWrites.push(Object.assign({ tool: tool, ops: _agentClone(ops), changes: changes.slice() }, why ? { reason: String(why) } : null));
     return { ok: true, detail: p.detail, changes: changes, written: p.paths.length };
   }
   // 国师给的一批（扁平写法）→ 引擎命令 → 草稿
-  function _atlasRun(M, draft, rawOps, runCtx, tool) {
+  function _atlasRun(M, draft, rawOps, runCtx, tool, why) {
     if (!Array.isArray(rawOps) || !rawOps.length) return { ok: false, errorCode: 'atlas-invalid', reason: 'operations 须是 1 至 64 笔的数组' };
     if (rawOps.length > 64) return { ok: false, errorCode: 'atlas-invalid', reason: '一批至多 64 笔，请分几次改' };
     var idx, fresh, ops = [], p;
@@ -2482,7 +2482,7 @@
       try { ops.push(_atlasOp(M, idx, fresh, rawOps[i])); }
       catch (e) { return { ok: false, errorCode: 'atlas-invalid', reason: '第 ' + (i + 1) + ' 笔：' + _atlasMsg(e) + '（整批未写）' }; }
     }
-    p = _atlasWrite(M, draft, ops, runCtx, tool);
+    p = _atlasWrite(M, draft, ops, runCtx, tool, why);
     if (!p.ok) return p;
     var out = { ok: true, detail: p.detail, changes: p.changes, written: p.written, note: '已经舆图引擎写入草稿；区划账目、势力辖地名单、驻地名随之同步' };
     var made = ops.filter(function (o) { return o.kind === 'split'; });
@@ -2532,7 +2532,7 @@
       if (bad.length) return no('atlas-invalid', bad.slice(0, 10).join('；') + (bad.length > 10 ? '；另有 ' + (bad.length - 10) + ' 样' : '') + '（没有写；底图是《' + got.name + '》）');
       try { laid = M.lay(draft, got.scenario, { ground: got.name, reach: Number(input.reach) || undefined, people: Number(input.people) || 0, circuits: circuits }); }
       catch (e) { return no('atlas-invalid', _atlasMsg(e) + '（没有写；底图是《' + got.name + '》）'); }
-      var wrote = _atlasWrite(M, draft, [laid.op], runCtx, 'layAtlas');
+      var wrote = _atlasWrite(M, draft, [laid.op], runCtx, 'layAtlas', input.reason);
       return wrote.ok ? _atlasLaid(M, draft, laid, got.name, wrote) : wrote;
     }).catch(function (e) { return no('maps-unavailable', _atlasMsg(e)); });
   }
@@ -2990,15 +2990,20 @@
       default: return [];
     }
   }
-  function _attachWriteVerify(draft, name, input, result) {
+  // 动笔之前先认准是第几条：照名字指的，改的正是名字，写完再照旧名字找就找不着了
+  function _seatsOf(draft, name, input) {
+    var list = name === 'applyEdit' ? [input] : name === 'multiEdit' && Array.isArray(input.edits) ? input.edits : [];
+    return list.map(function (e) { var r = _resolvePath(draft, e && e.path); return r.trail ? r.trail.map(function (t) { return t.key; }).join('.') : null; });
+  }
+  function _attachWriteVerify(draft, name, input, result, seats) {
     if (!result || result.ok === false || !_WRITE_TOOLS[name]) return result;
     try {
       if (name === 'applyEdit' || name === 'applyPush') {
-        var rr = _resolvePath(draft, input.path);
+        var rr = _resolvePath(draft, seats && seats[0] || input.path);
         result.nowValue = _truncForLLM(rr && rr.value, 300);
       } else if (name === 'multiEdit') {
         var eds = Array.isArray(input.edits) ? input.edits : [];
-        result.nowValues = eds.slice(0, 20).map(function (e) { var rr2 = (e && e.path) ? _resolvePath(draft, e.path) : null; return { path: e && e.path, value: _truncForLLM(rr2 && rr2.value, 140) }; });
+        result.nowValues = eds.slice(0, 20).map(function (e, i) { var rr2 = (e && e.path) ? _resolvePath(draft, seats && seats[i] || e.path) : null; return { path: e && e.path, value: _truncForLLM(rr2 && rr2.value, 140) }; });
       } else if (name === 'bulkAdd') {
         var rrc = _resolvePath(draft, input.collection);
         if (rrc && Array.isArray(rrc.value)) result.collectionLength = rrc.value.length;
@@ -3369,12 +3374,19 @@
     });
   }
 
+  // 宿主把缘由摆给作者看的（opts.whys）：动稿子的几样工具都给得出 reason，说明里讲清是写给谁看的；不强求
+  var _WHY_TOOLS = { applyEdit: 1, applyPush: 1, bulkAdd: 1, bulkUpdate: 1, multiEdit: 1, removeEntity: 1, copyField: 1, applyAttachmentField: 1, editAtlas: 1, layAtlas: 1 };
+  var _WHY = { type: 'string', description: '为什么这样改：一句话写明依据，作者取舍时看得到；照资料写的，写明哪一份、哪一章' };
+  function _askWhy(t) {
+    return t && _WHY_TOOLS[t.name] ? Object.assign({}, t, { parameters: Object.assign({}, t.parameters, { properties: Object.assign({}, t.parameters.properties, { reason: _WHY }) }) }) : t;
+  }
   // 宿主另带了本事的，几样工具换成照它写的说明，再添上只有它才有的（只读的几种问法也有）；宿主自己点了工具的（opts.tools）只换不添
   function _hostTools(tools, opts) {
     function lend(specs, extra) { tools = tools.map(function (t) { return t && specs[t.name] || t; }).concat(opts.tools ? [] : [specs[extra]]); }
     if (opts.pictures) lend(_PICTURE_SPECS, 'viewImage');   // 图匣：认得图的编号，能看图
     if (opts.books) lend(_BOOK_SPECS, 'listAttachments');
-    return opts.goals ? tools.map(function (t) { return t && t.name === 'todoWrite' ? _GOAL_SPEC : t; }) : tools;
+    if (opts.goals) tools = tools.map(function (t) { return t && t.name === 'todoWrite' ? _GOAL_SPEC : t; });
+    return opts.whys ? tools.map(_askWhy) : tools;
   }
   // 动笔之前先看写不写得进去：画完才发现路径不对，钱就白花了
   function _drawProblem(draft, input) {
@@ -3654,7 +3666,7 @@
         if (!_atlasEngine()) return { ok: false, errorCode: 'atlas-engine-missing', reason: '这个页面没装舆图引擎：改归属用 mapAssignOwner，地块改名用 renameRegion' };
         var _AE = _atlasFor(draft);
         if (!_AE) return { ok: false, errorCode: 'atlas-empty', reason: '本卷还没有地块：' + (runCtx && runCtx.maps && _atlasEngine().lay ? '先用 layAtlas 照州县名单铺一整幅' : '先请作者在「舆图」章绘地或导入地图') };
-        return _atlasRun(_AE, draft, input.operations, runCtx, 'editAtlas');
+        return _atlasRun(_AE, draft, input.operations, runCtx, 'editAtlas', input.reason);
       }
       case 'layAtlas': return _atlasLay(draft, input, runCtx);
       case 'listSource': return _listSourceTool(input.filter);
@@ -4934,6 +4946,7 @@
               }
               // 国师写回来的编号换回真图；对话里留的仍是编号
               var _given = c.input;
+              c._seats = _seatsOf(draft, c.name, c.input || {});
               if (control.pictures && _MUT_TOOLS[c.name] && c.name !== 'generateImage' && c.name !== 'copyField') {
                 var _opened = control.pictures.open(c.input);
                 if (_opened.missing) return { ok: false, errorCode: 'no-such-picture', reason: '没有「' + _opened.missing + '」这张图，没写。编号以工具回执里给的为准；存着图的字段要原样留着就别写它。' };
@@ -4949,10 +4962,10 @@
               var _look = null;
               if (result.images) { _look = { text: result.legend || '（你要看的图）', images: result.images }; result = Object.assign({}, result); delete result.images; delete result.legend; }
               if (result.ok !== false && c.name === 'applyEdit') {
-                var readBack = _resolvePath(draft, c.input.path);
+                var readBack = _resolvePath(draft, c._seats && c._seats[0] || c.input.path);
                 if (!readBack || (readBack.value !== result.new && JSON.stringify(readBack.value) !== JSON.stringify(result.new))) result = { ok: false, errorCode: 'write-readback-mismatch', reason: '写后回读与实际规范化目标值不一致，未确认写入成功' };
               }
-              result = _attachWriteVerify(draft, c.name, c.input, result);   // 工具B · 写后回读：回挂变更后当前值
+              result = _attachWriteVerify(draft, c.name, c.input, result, c._seats);   // 工具B · 写后回读：回挂变更后当前值
               var _stateNow = _toolState(draft, c.name, c.input), _unmoved = _sameState(c._stateAt, _stateNow);
               var _stateAfter = _unmoved ? c._stateBefore : _stateHash(_stateNow);
               var _ok = result.ok !== false;
@@ -4983,7 +4996,7 @@
               if (!_receipt.id) _receipt.id = control.effectPrefix + ':receipt:' + control.toolReceipts.length;
               if (_receipt.durationMs == null) _receipt.durationMs = _durMs;
               control.toolReceipts.push(_receipt);
-              delete c._stateAt; // 完整比较值只活于这一次调用，不进入对话/回执/日志。
+              delete c._stateAt; delete c._seats; // 完整比较值只活于这一次调用，不进入对话/回执/日志。
               if (_editingMode && (_MUT_TOOLS[c.name] || _spec.effect === 'memory-write' || _spec.effect === 'project-stage') && !result.aborted && !result.declined) {
                 var targets = result.errorCode === 'atlas-owned-field' ? ['atlas'] : _writeTargets(c.name, c.input);   // 直写被引擎挡下的，改由引擎写成了也算补上
                 if (_ok && _verified) {
@@ -5206,7 +5219,7 @@
         diagnosticsCount: _diagnosticsCount,   // Harness · 写后轻量自检触发的新问题总数
         sideEffects: control.sideEffects.slice(),   // 记忆/技能等待玩家应用草稿后再提交
         toolReceipts: control.toolReceipts.slice(),   // attempted/ok/changed/verified 标准回执
-        atlasWrites: control.atlasWrites.slice(),     // 经舆图引擎写下的各批：{ tool, ops, changes }，ops 是引擎命令原样；回滚掉的不在内
+        atlasWrites: control.atlasWrites.slice(),     // 经舆图引擎写下的各批：{ tool, ops, changes, reason }，ops 是引擎命令原样；回滚掉的不在内
         runTrace: _kernelRun ? _kernelRun.snapshot() : null,
         todos: control.todoState.list.slice(),
         completion: completion(state), resumed: !!resume,

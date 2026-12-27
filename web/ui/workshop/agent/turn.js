@@ -6,7 +6,6 @@ import { yin } from './seals.js';
 import { icon } from './icons.js';
 import { nameOf } from '../model/charges.js';
 import { stepLabel, stepKind, spotOf, tallyOf, SILENT, isAside, prose } from './steps.js';
-import { union } from '../model/leaf.js';
 import { costLine } from './pulse.js';
 import { createReader, writingOf } from './writing.js';
 
@@ -20,9 +19,6 @@ export const spell = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? 
 
 // 一轮话的数据：{ t: 'g', kind 哪一类（edit、plan、review……）, label 题头, at 几时开的, steps 步子, think 思索（留开头一截）, mused 思索一共多少字, res 结果的一样样（见 replies.js）, spent 用了多久（还没停的为 null）, cost 用了多少（pulse.js 的 tallied，另带 speed）, mark 折子落了、扔了、没跑成 }
 export const freshTurn = (kind, label) => ({ t: 'g', kind, label, at: Date.now(), steps: [], think: '', mused: 0, res: [], spent: null, mark: '' });
-
-// 国师在这段话里读过这份资料的哪几段：[[从第几个字, 到第几个]……]
-export const passagesIn = (rows, name) => union(rows.flatMap((r) => (r.steps || []).filter((x) => x.at && x.at.name === name && x.at.to > x.at.from).map((x) => [x.at.from, x.at.to])));
 
 // rec：上面那份数据。停了的（翻出来的旧话）照它画全，不再走动。
 // scene()：照哪一份稿子称呼（草稿，或工作本）；moved()：长高了，席上跟着滚；named：话里的专名画线（named.js）；

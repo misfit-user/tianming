@@ -10,16 +10,16 @@ import { compareText } from '../model/folio.js';
 import { isPicture } from '../model/pictures.js';
 import { groupsOf } from './mapwork.js';
 import { valuesOf } from './values.js';
-import { doubtLine } from './items.js';
+import { doubtLine, whyOf } from './items.js';
 
 // 凭什么在稿上认出这一处：添的认它进哪一列、哪一条（自己还没有），别的认它自己
 const perch = (d) => (d.type === 'added' ? { segs: d.at.segs.slice(0, -1), keys: d.at.keys.slice(0, -1) } : d.at);
 
-// o：{ work（mapwork.js 的 layOut）, off（Set：舍掉的第几处，见 sheet.js）, doubts(hunk) → [{ label, reason }], doc()（工作本）,
+// o：{ work（mapwork.js 的 layOut）, off（Set：舍掉的第几处，见 sheet.js）, doubts(hunk) → [{ label, reason }], turn(翻到哪, 写进稿子的字)（翻开案头那一份）, doc()（工作本）,
 //      live()（这份折子还作不作数）, take(idxs, on)（勾了） }
 // → { face()（重画主案时要的一份，各处拿它写朱字；不作数了 → null）, touch()（有人在勾、在写：摆着的跟上）,
 //     tally(tops)（这几个顶层键里动到几处：{ n：取了的, of } | null）, seat(idx)（那一处翻到哪儿看，外壳的 navigate 认；认不着 → null） }
-export function createOnPage({ work, off, doubts = () => [], doc, live, take }) {
+export function createOnPage({ work, off, doubts = () => [], turn = null, doc, live, take }) {
   // 一处：{ g, row（mapwork.js 的 groupsOf）, id（要添的一条在名录里的代称）, segs（眼下在稿上的哪儿；添的是它进的那一列）, seated }
   const spots = groupsOf(work).flatMap((g) => g.rows.map((row) => ({ g, row, id: '+' + row.idx, segs: [], seated: false })));
   const on = (s) => !off.has(s.row.idx);
@@ -77,7 +77,7 @@ export function createOnPage({ work, off, doubts = () => [], doc, live, take }) 
     const { type, hunk } = s.row, say = type === 'removed' ? (inline ? '删去' : hunk.item ? '删去这一条' : '删去这一项') : inline && fresh(s) ? '拟添' : '';
     const v = say ? { el: h('span.ag-rv', h('ins', say)) } : valuesOf(s.row, null, true), block = !!v.block && !inline;
     const clash = h('small.ws-yi-no', '其间你改过这里，照落会撞上');
-    const el = h((block ? 'div' : 'label') + '.ws-yi' + (block ? '.block' : inline ? '.inline' : ''), tick(s), h(block ? 'div' : 'span', v.el, clash, doubtLine(doubts(s.row.hunk))));
+    const el = h((block ? 'div' : 'label') + '.ws-yi' + (block ? '.block' : inline ? '.inline' : ''), tick(s), h(block ? 'div' : 'span', v.el, clash, inline ? null : whyOf(s.row, { turn }), doubtLine(doubts(s.row.hunk))));
     return bind(el, () => { const st = stateOf(s); el.hidden = st === 'same'; clash.hidden = st !== 'clash'; el.classList.toggle('off', !on(s)); });
   }
   // 要换掉的墨字：短的划一道细朱线；成段的整个重写了，墨色淡下去（图也是）；只动了几个字的，底下的朱字里逐字标着，墨字不动
@@ -108,7 +108,7 @@ export function createOnPage({ work, off, doubts = () => [], doc, live, take }) 
         const more = (b.news.get(format(segs)) || []).filter((s) => !(s.segs[s.segs.length - 1] in obj));
         return more.length ? Object.assign({}, obj, Object.fromEntries(more.map((s) => [s.segs[s.segs.length - 1], s.row.hunk.after]))) : obj;
       },
-      tick, line, strike, fade, count, doubt: (s) => doubtLine(doubts(s.row.hunk))
+      tick, line, strike, fade, count, doubt: (s) => doubtLine(doubts(s.row.hunk)), why: (s) => whyOf(s.row, { turn })
     };
   }
   function tally(tops) {

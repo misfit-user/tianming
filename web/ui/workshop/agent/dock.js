@@ -43,9 +43,10 @@ import { PERMS, permOf, nextPerm, worldKindOf, isImage, refuse, composeOpts, ctx
 import { createShelf, picked, dropped, amount } from './shelf.js';
 import { introduce, shelves } from '../model/library.js';
 import { titleOf } from '../model/leaf.js';
+import { noteWhys, annotate, tracesIn, citer } from '../model/why.js';
 import { format } from '../model/path.js';
 import { missedOf, stepKind, stepLabel, SILENT } from './steps.js';
-import { createTurn, freshTurn, passagesIn, spell } from './turn.js';
+import { createTurn, freshTurn, spell } from './turn.js';
 import { createReplies } from './replies.js';
 import { createJuries, marksOf, OFFICIALS } from './jury.js';
 import { createCharges, loadCharges, saveCharges } from './charges.js';
@@ -124,7 +125,7 @@ const ringIcon = () => svgEl('svg', { viewBox: '0 0 18 18', 'aria-hidden': 'true
 
 // 一段话起头时的样子：换卷、另起话头，都从这里起
 const afresh = () => ({ log: null, met: [], rows: [], ways: [], conversation: null, title: '', request: '', subject: '', asking: null, pendingPlan: null, going: null, autoCont: 0, notes: [], landed: null, recovery: null, owed: null,
-  draft: null, base: null, baseIssues: null, lease: null, work: null, atlasLog: [], atlasAt: 0, folio: null, rejected: new Set(), refused: new Set(), fx: [], fxOff: new Set(), doubts: [], checked: false,
+  draft: null, base: null, baseIssues: null, lease: null, work: null, atlasLog: [], atlasAt: 0, folio: null, rejected: new Set(), refused: new Set(), fx: [], fxOff: new Set(), doubts: [], whys: [], checked: false,
   told: new Set(), pics: createPictures(), ctx: null, ctxParts: null, usage: null, speed: null });
 // 席上的状态挂在工坊 session 上：掩卷再开，对话、没落笔的折子都还在（换了一卷就换那一卷的，见 talks.js）
 function stateOf(session) {
@@ -219,8 +220,10 @@ export async function createDock(shellApi) {
   const el = h('section.ag', { 'aria-label': '国师席' }, head, logBox, compose);
   const spread = createSpread(el);
   // 翻书：案头的资料在主案上展开，盖着摊开的折子
-  const reader = createHandscroll(el, { books: () => st.books, reads: (name) => passagesIn(st.rows, name), status: (...a) => setStatus(...a), home: () => input.focus(),
+  const reader = createHandscroll(el, { books: () => st.books, reads: (name) => (tracesIn(st.rows).get(name) || { spans: [] }).spans, status: (...a) => setStatus(...a), home: () => input.focus(),
     quote(name, chapter, text) { if (st.run) { setStatus('国师还在忙：等这一轮停了再请', 'warn'); return; } fill('《' + titleOf(name) + '》' + (chapter && !titleOf(name).endsWith(chapter) ? '「' + chapter + '」' : '') + '写着：「' + text + '」\n', true); setStatus('抄到笺上了：接着写要国师照它做什么'); } });
+
+  const turnTo = (spot, words) => reader.open(spot.name, { ...spot, words });   // 缘由里说的出处：翻到那一段
 
   // 话头存取：随手记进本机，再翻开这一卷就照样摆回来（talks.js 管几时存取，desk.js 管每页装什么）
   const talks = createTalks({ st, mind: () => mindOf(st), pics: () => picsOf(st), draft: () => draftOf(st), files: (left) => filesOf(st, left), standing: () => standingOf(st),
@@ -505,7 +508,11 @@ export async function createDock(shellApi) {
     const i = rows.indexOf(document.activeElement), n = rows.length;
     rows[i < 0 ? 0 : (i + (e.key === 'ArrowDown' ? 1 : n - 1)) % n].focus();
   });
-  el.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; if (popKind) closePop(true); else if (!uncover() && !reader.stow() && !spread.stow()) return; e.preventDefault(); e.stopPropagation(); });
+  el.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (popKind) closePop(true); else if (!(reader.holds(e.target) && reader.stow()) && !uncover() && !reader.stow() && !spread.stow()) return;   // 键盘在书上的先卷书，开着的账不动
+    e.preventDefault(); e.stopPropagation();
+  });
   // 席上会办的几样：笺上打「/」全列着，「＋」里列前几样（plus）。写在「/审阅」后面的、按「＋」时笺上写着的，都作它的话（run(话)）。
   // need：没写上话办不了；more：后面可以接着写；off：眼下办不了的缘由
   const words = () => { const a = calling.acting(); return a ? a.words : input.value.trim(); };
@@ -777,6 +784,7 @@ export async function createDock(shellApi) {
   // 草稿要等国师就了座才重做得出来；没就座的，先照原样存着，下回呈话时再来
   async function rouse() {
     try { await agent.ensure(); } catch (err) { setStatus('国师没就座，上回没落的改动先存着：' + msg(err), 'warn'); return; }
+    await shelf.ready();   // 缘由里说的是案头哪一份，得先摆上案才认得
     await frame();
     remake();
   }
@@ -905,7 +913,7 @@ export async function createDock(shellApi) {
     const words = order + calledIn(order, draft, o.picks), news = easel.news(o.images || [], ro ? new Set() : st.pics.told), request = introduce(words, fresh, known) + news;
     if (!ro) for (const b of st.books) st.told.add(b.name);
     const t = newTurn(o.kind, ro ? ro.label : planOnly ? '问策' : o.kind === 'execute' ? '按计划执行' : o.kind === 'continue' || o.kind === 'resume' ? '接着做' : '动手', draft, led);
-    const run = { t, doc, led, draft, start: led ? snapshot(draft) : null, asked: askedOf(o), cost: null };
+    const run = { t, doc, led, draft, start: led ? snapshot(draft) : null, asked: askedOf(o), cost: null }, why = led ? noteWhys(st.whys, run.start, st.request) : null;
     pulse.begin(agent.apiState().model);
     t.ask = o;
     st.run = run;
@@ -937,7 +945,7 @@ export async function createDock(shellApi) {
         if (!live()) { agent.abort(); return; }
         t.step(step);
         if (step.name === 'readAttachment') reader.heard();
-        if (led && step.result && step.result.ok !== false && stepKind(step.name) === 'write') jobs.look();   // 动了稿子：验收到哪了，跟着数
+        if (led && stepKind(step.name) === 'write') { st.whys = why(step, snapshot(draft)); jobs.look(); }   // 动了稿子：为什么动的，记着；验收到哪了，跟着数
         talks.soon('tail');
         if (!ro && step.name === 'flagUncertain' && step.input) st.doubts = st.doubts.filter((u) => u.path !== step.input.path).concat({ path: step.input.path, reason: step.input.reason });
         if (!ro && step.tokensUsed) { st.ctx = { used: step.tokensUsed, budget: step.budget || 0 }; paintMeter(); }
@@ -956,6 +964,7 @@ export async function createDock(shellApi) {
     opts.pictures = easel.port(t, { draft, auto: st.mode === 'auto' });
     opts.maps = maps;
     opts.books = shelf.port;
+    opts.whys = true;   // 每一笔为什么这样改，折子上写着
     if (led) opts.goals = { report: (todos) => (live() ? jobs.report(todos) : { todos, back: [], notes: [] }), recheck: () => (live() ? jobs.recheck() : []) };   // 说办讫了的，照草稿核过才算
     if (o.kind === 'resume' && st.recovery && agent.canResume(st.recovery.state, draft)) opts.resumeState = st.recovery.state;
     // 一步做完，对话与草稿正对得齐：抄下这时候的样子。断在半路的（关了席、关了程序），从这里接着
@@ -1038,7 +1047,7 @@ export async function createDock(shellApi) {
     if (st.doc !== doc || st.folio !== f || st.run || disposed) return;
     const take = (i) => !f.off.has(i), signs = marksOf(f.work), plan = tryLand(f), sc = plan.next ? snapshot(plan.next) : snapshot(st.draft);
     const seat = (pos) => { const segs = pos ? relocate(sc, pos) : []; return pos && segs.length === pos.segs.length ? format(segs) : ''; };
-    const { text, items } = changesOf(chaptersOf(groupsOf(f.work)), { take, at: seat, sign: (i) => signs[i], doubts: doubtsOf(st.doubts, st.draft) });
+    const { text, cited, items } = changesOf(chaptersOf(groupsOf(f.work)), { take, at: seat, sign: (i) => signs[i], doubts: doubtsOf(st.doubts, st.draft) });
     if (!items.length) { setStatus('一处都没取，没有可审的', 'warn'); return; }
     closePop();
     const facts = f.t.rec.res.find((x) => x.k === 'facts'), shaky = facts ? facts.list.filter((y) => y.verdict && y.verdict !== '确信') : [];
@@ -1055,7 +1064,7 @@ export async function createDock(shellApi) {
     const spend = (u) => { if (!live()) return; run.cost = tallied(run.cost, u); st.usage = tallied(st.usage, u); paintPulse(); };
     async function read(b) {
       const O = OFFICIALS[b.who], history = b.who === 'history';
-      const asked = st.request + (history && shaky.length ? '\n\n【国师自己核过、把握不足的史实，请着重查证】\n' + shaky.map((y) => '· ' + y.claim + (y.note ? '（' + y.note + '）' : '')).join('\n') : '');
+      const asked = st.request + (history && cited ? '\n\n【国师写明了出处的】翻到那一处对一对：原文是不是这样说的，有没有看错、引错、张冠李戴' : '') + (history && shaky.length ? '\n\n【国师自己核过、把握不足的史实，请着重查证】\n' + shaky.map((y) => '· ' + y.claim + (y.note ? '（' + y.note + '）' : '')).join('\n') : '');
       const opts = Object.assign(composeOpts({ worldKind: worldKindOf(sc), win: agent.windowOf() }), { reviewOnly: true, reviewFocus: b.who, reviewChanges: text, toolPacks: O.packs, stream: true, maxIterations: 24, maps, books: shelf.port, onUsage: spend,
         onStep: (step) => { if (!live()) return; if (stepKind(step.name) !== 'note' && !SILENT.has(step.name)) { b.last = stepLabel(step, sc); card.paint(b); } } });
       if (history && agent.webReady()) opts.webAsk = (req) => (live() ? askWeb(t, req) : Promise.resolve(false));
@@ -1146,6 +1155,7 @@ export async function createDock(shellApi) {
     st.fx = [];
     st.fxOff = new Set();
     st.doubts = [];
+    st.whys = [];
     st.checked = false;
     st.met = [];
   }
@@ -1257,7 +1267,7 @@ export async function createDock(shellApi) {
   // 接着上一份草稿改的，折子是两轮合在一处的：上一份里舍掉的，还是老样子的仍旧舍着。
   // was：翻回来的旧话里那一份 { x 摆在哪一样上, off 舍掉的（记认，见 desk.js）, fxOff, note 有几处没带回来 }
   function folio(t, work, v, label, was = null) {
-    st.work = work;
+    st.work = annotate(work, st.whys, { cite: citer(st.books, tracesIn(st.rows)), asked: st.request });
     const refused = work.whole ? new Set() : st.refused, out = was ? (x) => was.off.has(hashOf(signOf(x))) : (x) => refused.has(signOf(x));
     st.rejected = new Set((was ? was.off : refused).size ? work.entries.flatMap((x, i) => (out(x) ? [i] : [])) : []);   // 舍掉的：在 work.entries 里的第几处
     st.refused = new Set();
@@ -1270,9 +1280,9 @@ export async function createDock(shellApi) {
     const marks = api.map ? pendingMarks({ id: f.id, work, off: f.off, lease: st.lease, doc: () => st.doc, live,
       clash: (c) => c.note || CLASH[c.why] || '', find: f.find, take: (key, on) => f.sheet.take([key], on) }) : null;
     // 稿本上的几处：朱笔写在各自那一格底下，勾与折子上的是同一枚
-    if (work.entries.length) f.yi = createOnPage({ work, off: f.off, doubts, doc: () => st.doc, live, take: (idxs, on) => f.sheet.take(idxs, on) });
+    if (work.entries.length) f.yi = createOnPage({ work, off: f.off, doubts, turn: turnTo, doc: () => st.doc, live, take: (idxs, on) => f.sheet.take(idxs, on) });
     if (marks) Object.assign(f, { field: marks.field, see: (keys, quiet) => api.map.show(marks, keys, quiet) });
-    const sheet = f.sheet = createSheet({ work, fx: effectRows(st.fx), off: f.off, fxOff: st.fxOff, doubts, verdict: verdict && verdict.el, applyLabel: label, look: (row, many) => look(f, row, many), spread: Object.assign({}, spread, { open(leaf) { reader.stow(true); spread.open(leaf); } }),
+    const sheet = f.sheet = createSheet({ work, fx: effectRows(st.fx), off: f.off, fxOff: st.fxOff, doubts, turn: turnTo, verdict: verdict && verdict.el, applyLabel: label, look: (row, many) => look(f, row, many), spread: Object.assign({}, spread, { open(leaf) { reader.stow(true); spread.open(leaf); } }),
       circle: marks && ((idxs) => f.see(idxs)), point: marks && ((idxs) => api.map.point(f.id, idxs)), onpaint: () => { paintPend(); talks.soon('draft'); rejudge(f); if (marks) api.map.retake(f.id); if (f.yi && api.session.yi === f.yi) { f.yi.touch(); api.paintChrome(); } }, oncommit: () => commit(t), onjury: () => convene(), ondiscard: () => discard(t) });
     if (was) t.swap(f.item, { k: 'folio' }, () => ({ el: sheet.el })); else t.show(f.item, sheet.el);
     Object.assign(f, { box: sheet.el, acts: sheet.acts, note: sheet.note, reset: sheet.reset });
@@ -1493,7 +1503,7 @@ export async function createDock(shellApi) {
   const busy = (then = '等这一轮停了再撤、再落') => { if (st.run) setStatus('国师还在忙：' + then, 'warn'); return !!st.run; };
   // 盖在对话上头的两栏，改动账、旧话：一回开一栏；另起一轮、翻去看折子，就收起，让出对话来
   const covers = (btn) => { btn.setAttribute('aria-expanded', 'false'); return (on) => { logBox.classList.toggle('lg', on); btn.classList.toggle('on', on); btn.setAttribute('aria-expanded', String(on)); if (!on) input.focus(); }; };
-  const ledger = createLedger({ strokes, doc: () => st.doc, go, map: api.map, status: setStatus, busy, onshow: covers(ledgerBtn) });
+  const ledger = createLedger({ strokes, doc: () => st.doc, go, turn: turnTo, map: api.map, status: setStatus, busy, onshow: covers(ledgerBtn) });
   const olds = createOlds({ ready: () => !!st.doc, onshow: covers(topic), here: () => st.talk && st.talk.id, list: () => talks.olds(), words: () => talks.words(),
     open: (id) => putDown(() => { waked = wake(id); }, '翻旧话'), rename: (id, name) => { talks.rename(id, name).then(tally); paintTopic(); },
     drop(id) { const mine = !!st.talk && st.talk.id === id, done = talks.drop(id); if (mine) blank(); return done.then(tally); },

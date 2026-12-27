@@ -130,7 +130,7 @@ const gistOf = (e) => {
   const c = e.counts || {}, total = e.total || (e.diffs || []).length, maps = e.maps || 0, chg = total - (c.add || 0) - (c.rm || 0) - maps;
   return [c.add && '新增 ' + c.add + ' 条', c.rm && '删去 ' + c.rm + ' 条', chg > 0 && '改 ' + chg + ' 处', maps && '舆图 ' + maps + ' 笔'].filter(Boolean);
 };
-// o：{ strokes, doc(), go(segs), map（外壳的 api.map：舆图上圈出来看；可缺）, busy()（国师忙着就说一声，回真）, status(话, 声气), onshow(开着没有) }
+// o：{ strokes, doc(), go(segs), turn(翻到哪, 写进稿子的字)（翻开案头那一份）, map（外壳的 api.map：舆图上圈出来看；可缺）, busy()（国师忙着就说一声，回真）, status(话, 声气), onshow(开着没有) }
 // → { el, toggle(), close() → 原先开着没有, refresh(), goer(它是谁, 名目) → 翻过去的动作 | null, unfold(格子, 账上的编号) → see | null、unfoldRow(格子, 记着的一份)：旧折子画进格子 }
 export function createLedger(o) {
   const list = h('div.ag-lgs'), pane = overlay('改动账', { ready: () => !!o.doc(), onshow: o.onshow, onopen: () => { put(list); refresh(); } }, list);
@@ -150,7 +150,7 @@ export function createLedger(o) {
   function lay(box, make, id = '') {
     try {
       const work = make(), see = id && o.map && work.maps.some((d) => d.reach) ? (keys) => circle(id, keys, (key) => ring(drawn.find(key))) : null;
-      const drawn = drawChapters(chaptersOf(groupsOf(work)), { look: (row, many) => { const run = many ? null : goer(row.type === 'removed' ? row.hunk.at : row.hunk.to); return run ? linkBtn('看', '在主案上翻到这一处', run, '.ag-see') : null; },
+      const drawn = drawChapters(chaptersOf(groupsOf(work)), { turn: o.turn, look: (row, many) => { const run = many ? null : goer(row.type === 'removed' ? row.hunk.at : row.hunk.to); return run ? linkBtn('看', '在主案上翻到这一处', run, '.ag-see') : null; },
         circle: (rows) => (see ? linkBtn('看', '在舆图上圈出来看', () => see(rows.map((r) => r.idx)), '.ag-see') : null), point: (rows) => (see ? o.map.point('ledger:' + id, rows.map((r) => r.idx)) : null) });
       box.append(...drawn.els);
       return see;

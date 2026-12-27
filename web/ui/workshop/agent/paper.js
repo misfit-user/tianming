@@ -30,7 +30,7 @@ export function glider(box) {
   };
 }
 
-// moved(正读着第几个字)。→ { el, xi（卷动的那一格）, open(src), clear(node), go(at, …), at(), rows(), mark(hits, now), note(spans), push(几个像素，往左为负) }
+// moved(正读着第几个字)。→ { el, xi（卷动的那一格）, open(src), clear(node), go(at, …), at(), sees(第几个字), rows(), mark(hits, now), note(spans), push(几个像素，往左为负) }
 // src：{ kind, chars, toc, script, read(from, n), tail（铺到书尾，后头摆什么） }
 export function createPaper({ moved }) {
   let src = null, sheets = [], plans = new Map(), turn = 0;   // sheets：{ el, from, to, rows: [{ at, text, el }] }；turn：换了书、翻到别处，先前没读完的作废
@@ -148,6 +148,7 @@ export function createPaper({ moved }) {
     }
     return r.el.getBoundingClientRect();
   }
+  const sees = (n) => { if (!sheets.length || n < sheets[0].from || n >= sheets[sheets.length - 1].to) return false; const b = spot(n), view = xi.getBoundingClientRect(); return b.right <= view.right && b.left >= view.left; };   // 第 n 个字整个在眼前
   // 翻到第 n 个字：它那一行摆在右起第 lead 成处。keep：已经在眼前的就不动；jump：不滑，直接到。→ 翻成没有（半路又翻去别处了，不算）
   async function go(n, { lead = LEAD, keep = false, jump = false } = {}) {
     if (!src) return false;
@@ -182,7 +183,7 @@ export function createPaper({ moved }) {
   }
 
   return {
-    el, xi, go, at, push: slide.push, rows: () => sheets.flatMap((s) => s.rows), whole: () => !!src && head() && tail(),   // whole：整篇都在眼前，不必卷
+    el, xi, go, at, sees, push: slide.push, rows: () => sheets.flatMap((s) => s.rows), whole: () => !!src && head() && tail(),   // whole：整篇都在眼前，不必卷
     open(next) { turn++; src = next; src.top = Math.min(...src.toc.map((x) => x[2]), 9); sheets = []; plans = new Map(); hits = []; now = -1; spans = []; gliding = 0; place = 0; slide.halt(); brow.of = null; brow.hidden = true; el.dataset.kind = src.kind; el.classList.toggle('fan', src.script === '繁'); put(xi); },
     clear(node) { turn++; sheets = []; src = null; brow.hidden = true; put(xi, node); },
     // 圈这几处（[[从第几个字, 几个字]……]），停在第 i 处

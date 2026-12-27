@@ -130,11 +130,12 @@ function scripted(seq, seen) {
   console.log('— 跑一轮：命令随运行结果交回，不进给模型的回执；危险写入关着时改名被拦 —');
   const seen6 = [];
   const res6 = await AA.runAuthoringLoop(fresh(), '把顺天府划给后金', { caller: scripted([
-    { toolCalls: [{ id: 'e1', name: 'editAtlas', input: { operations: [{ kind: 'cell', id: SHUNTIAN, ownerId: HOUJIN }] } }] }
+    { toolCalls: [{ id: 'e1', name: 'editAtlas', input: { operations: [{ kind: 'cell', id: SHUNTIAN, ownerId: HOUJIN }], reason: '开局时京师已陷' } }] }
   ], seen6) });
   const toolText = res6.conversation.filter((m) => m.role === 'tool').map((m) => m.toolResults.map((t) => t.content).join('')).join('');
   ok(seen6[0].tools.includes('editAtlas'), '登记了引擎：国师拿得到 editAtlas');
   ok(res6.atlasWrites.length === 1 && J(res6.atlasWrites[0].ops) === J(ctx1.atlasWrites[0].ops) && /顺天府/.test(toolText) && !toolText.includes('"ops"'), '运行结果交回这一批的命令；给模型的回执只有改了什么');
+  ok(res6.atlasWrites[0].reason === '开局时京师已陷' && !('reason' in ctx1.atlasWrites[0]), '这一批为什么改，跟着命令一起交回；没说的不编');
   const d7 = fresh();
   const res7 = await AA.runAuthoringLoop(d7, '顺天府改名北京', { allowDestructive: false, caller: scripted([
     { toolCalls: [{ id: 'e2', name: 'editAtlas', input: { operations: [{ kind: 'cell', id: SHUNTIAN, name: '北京' }] } }] },

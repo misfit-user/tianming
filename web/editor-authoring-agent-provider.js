@@ -702,7 +702,7 @@
         if (!r.ok) {
           return r.text().then(function(t) {
             var err = new Error('HTTP ' + r.status + ': ' + String(t).slice(0, 200));
-            err.status = r.status;
+            err.status = r.status; err.said = String(t).slice(0, 2000);   // 中转层层包着的报错，点名的那一句常在两百字开外
             var ra = parseInt((r.headers && r.headers.get && r.headers.get('Retry-After')) || '0', 10);
             if (r.status === 429 && ra > 0) err.retryAfterMs = ra * 1000;
             throw err;
@@ -742,6 +742,23 @@
   // 刀G8(CC context-overflow 对照) · 超限识别:各 provider 的"上下文超窗"400 文案(OpenAI兼容/DeepSeek/Anthropic/Gemini)
   var _OVERFLOW_RE = /context[_\s-]?length|maximum context|context limit|context window|prompt is too long|input (length|token count)|exceeds? the maximum number of tokens|too many total tokens|max.?input.?tokens/i;
 
+  // 各个接口、模型有各自的脾气：新的推理模型不认 max_tokens（只认 max_completion_tokens），不许动温度；有的一回写不了要的那么长；
+  // 有的开着思考就不许带 tool_choice。400/422 里点了名的，改掉那一样当场重发；改了就通的记下来，往后一开头便照着来，不必回回先碰一次壁。
+  var _habits = Object.create(null);   // 'url|model' → { rename, temp, choice, most（一回最多写多少）}
+  // 报错里的上限有各种说法：[1, 8192]、between 1 and 8192、at most 8192、<= 8192、最大值为 8192……。错误码、模型名里的数不带这类说法，不算
+  var _MOST_RE = new RegExp('max_?(?:completion_?|output_?)?tokens[\\s\\S]{0,120}?(?:'
+    + '\\b[01]\\s*(?:\\(inclusive\\)\\s*)?(?:[,，~～–-]|to|and|到|至)|at most|less than or equal to|<=|≤|> |up to|no more than|not exceed'
+    + '|(?:maximum|limit)(?: [a-z]+){0,3}|不(?:能|得|可)?(?:超过|大于)|小于等于|上限|最大值?'
+    + ')[\\s`\'":：为是]*(\\d{3,6})\\b( \\(exclusive\\))?', 'i');
+  function _refusal(said, body, maxTok) {
+    var cap = _MOST_RE.exec(said), most = cap ? cap[1] - (cap[2] ? 1 : 0) : 0;   // Gemini 报的是「到 8193 为止，不含」
+    if (most >= 256 && most < maxTok) return { most: most };
+    if (body.max_tokens != null && /max_completion_tokens/i.test(said)) return { rename: true };
+    if (body.temperature != null && /temperature/i.test(said)) return { temp: true };
+    if (body.tool_choice && /tool_choice/i.test(said)) return { choice: true };   // 送的本就是 auto，不写也是它
+    return null;
+  }
+
   /**
    * 自包含 tool-calling 调用（多轮 conversation·retry·无-tool 端点 JSON 兜底·system 缓存）。
    * @param {string|Array} conversation - 字符串(单轮)或抽象消息数组
@@ -750,7 +767,7 @@
    * @returns {Promise<{text, toolCalls:Array<{id,name,input}>, fallback?:boolean}>}
    */
   function callWithTools(conversation, tools, opts) {
-    opts = Object.assign({}, opts || {}, { _responseRecovery: { used: false, attempts: 0 } }); // 同一轮协议协商共用一次格式恢复额度及真实请求计数。
+    opts = Object.assign({}, opts || {}, { _responseRecovery: opts && opts._responseRecovery || { used: false, attempts: 0 } }); // 同一轮协议协商共用一次格式恢复额度及真实请求计数。
     if (typeof conversation === 'string') conversation = [{ role: 'user', text: conversation }];
     var cfg = opts.cfg || loadEditorApiConfig();
     var maxTok = opts.maxTok || 3000;
@@ -763,11 +780,14 @@
     var blindKey = cfg.url + '|' + cfg.model, imagesOff = opts._imagesOff || '';
     if (!imagesOff && _blindModels[blindKey] && _hasImages(conversation)) { imagesOff = 'blind'; conversation = _withoutImages(conversation, imagesOff); }
 
+    var no = Object.assign({}, _habits[blindKey], opts._no);   // 这个接口不收什么：先前碰过的，加上这一问里刚碰上的
+    if (no.most) maxTok = Math.min(maxTok, no.most);
+
     // 三路 provider：gemini 原生 / anthropic 原生(api.anthropic.com) / openai-compat（含一切第三方中转）
     var gemini = _isGeminiNative(cfg.url);
     var anthropic = !gemini && _isAnthropic(cfg.url);
     // S4 · 实时显示：请求真流式，边收边旁听（Gemini 原生要换端点，不开）；中转不认就自动关掉整段重取
-    var wantStream = opts.stream === true && !gemini, streamOff = false;
+    var streamOff = !!opts._streamOff, wantStream = opts.stream === true && !gemini && !streamOff;
     var endpoint, headers, body;
     if (gemini) {
       endpoint = _geminiEndpoint(cfg.url, cfg.model);
@@ -787,7 +807,14 @@
       if (opts.explicitStream === true) body.stream = true;
       if (wantStream) { body.stream = true; body.stream_options = { include_usage: true }; }   // 流式下要用量得明说
     }
-    try { if (global.TM && global.TM.AIOptions) body = global.TM.AIOptions.apply(body, cfg, gemini ? 'gemini' : anthropic ? 'anthropic' : 'openai'); }
+    function dress(b) {
+      if (global.TM && global.TM.AIOptions) b = global.TM.AIOptions.apply(b, cfg, gemini ? 'gemini' : anthropic ? 'anthropic' : 'openai');
+      if (no.rename && b.max_tokens != null) { b.max_completion_tokens = b.max_tokens; delete b.max_tokens; }
+      if (no.temp) delete b.temperature;
+      if (no.choice) delete b.tool_choice;
+      return b;
+    }
+    try { body = dress(body); }
     catch (optionError) { return Promise.reject(optionError); }
     function _parseResp(data) {
       var parsed = gemini ? _parseGemini(data) : (anthropic ? _parseAnthropic(data) : _parseOpenAI(data));
@@ -817,7 +844,7 @@
         : anthropic ? _toAnthropic(flat, system, [], maxTok, cfg.model)
         : _toOpenAI(flat, system, [], maxTok, cfg.model, cfg.temp);
       delete fbBody.tools; delete fbBody.tool_choice; delete fbBody.toolConfig;
-      if (global.TM && global.TM.AIOptions) fbBody = global.TM.AIOptions.apply(fbBody, cfg, gemini ? 'gemini' : anthropic ? 'anthropic' : 'openai');
+      sent = fbBody = dress(fbBody);
       if (!anthropic && !gemini && (streamRepaired || opts.explicitStream === true)) fbBody.stream = true;
       // 文本兜底的正文是工具调用 JSON，不该当成国师的话实时显示
       if (typeof opts.onDelta === 'function') { try { opts.onDelta({ kind: 'reset' }); } catch (_) {} }
@@ -832,8 +859,8 @@
       });
     }
 
-    var usedTextFallback = !!opts.textToolFallback, choiceRepaired = false, streamRepaired = false, ccRepaired = false;
-    function nativeCall() { return _fetchJSON(endpoint, { method: 'POST', headers: headers, body: JSON.stringify(body) }, opts).then(function(data) {
+    var usedTextFallback = !!opts.textToolFallback, streamRepaired = false, ccRepaired = false, sent = null;
+    function nativeCall() { sent = body; return _fetchJSON(endpoint, { method: 'POST', headers: headers, body: JSON.stringify(body) }, opts).then(function(data) {
       var parsed = _parseResp(data);
       if (parsed.truncated || parsed.badToolJson || parsed.interrupted) return parsed;
       if (parsed.toolCalls.length) return parsed;
@@ -845,6 +872,10 @@
       }
       return parsed; // 纯文本无工具 → 交给 loop 判 noToolCalls
     }); }
+    // 改掉一样再问：这一问里先前改过来的（去了图、不边写边看、明说要流式、不收的参数）都带着，重取的额度也接着用
+    function again(conv, change) {
+      return callWithTools(conv, tools, Object.assign({}, opts, { _no: no, _imagesOff: imagesOff, _streamOff: streamOff, explicitStream: opts.explicitStream === true || streamRepaired }, change));
+    }
     return (usedTextFallback ? fallbackTextCall() : nativeCall()).catch(handleFailure);
     function handleFailure(e) {
       // 玩家停止属于控制流，不做文本兜底、不重试、不改写成“网络抖动”。
@@ -852,11 +883,13 @@
       // 刀G8 · 超限识别:400+超窗文案 → 不做注定失败的文本兜底(更长)·标 overflow 供 loop 压缩自救
       var _msg0 = String((e && e.message) || '');
       var _ovf0 = !!(e && e.status === 400 && _OVERFLOW_RE.test(_msg0));
+      // 参数不收：不等于模型不支持 tools。只改点了名的那一样，工具、历史思考、预算、取消都照旧
+      var drop = !_ovf0 && e && (e.status === 400 || e.status === 422) && _refusal(e.said || _msg0, sent, maxTok);
+      if (drop) return again(conversation, { _no: Object.assign({}, no, drop) }).then(function (r) { _habits[blindKey] = Object.assign({}, _habits[blindKey], drop); return r; });
       // 图收不了：报错里提到图的当场去掉图重发；没说明白的，等文本兜底也不成再试这一条
       if (!_ovf0 && e && (e.status === 413 || /^(400|404|415|422)$/.test(String(e.status)) && (_IMAGE_RE.test(_msg0) || usedTextFallback)) && _hasImages(conversation)) {
         var why = e.status === 413 || _IMAGE_BAD_RE.test(_msg0) ? 'bad' : 'blind';
-        return callWithTools(_withoutImages(conversation, why), tools, Object.assign({}, opts, { _imagesOff: why, stream: wantStream && !streamOff }))
-          .then(function (r) { if (why === 'blind') _blindModels[blindKey] = true; return r; });
+        return again(_withoutImages(conversation, why), { _imagesOff: why }).then(function (r) { if (why === 'blind') _blindModels[blindKey] = true; return r; });
       }
       // S4 · 实时显示退路：中转不认流式（400 里提到 stream，或事件协议本身对不上）→ 关掉流式整段重取一次。
       //   不当作「模型不支持 tools」，也不进文本兜底；之后几轮由 loop 记着不再开。
@@ -875,13 +908,6 @@
         _logWire({ action: 'retry-explicit-stream', wire: e.wire, maxTokens: maxTok });
         streamRepaired = true; body.stream = true;
         return (usedTextFallback ? fallbackTextCall() : nativeCall()).catch(handleFailure);
-      }
-      // 与游戏工具链一致：这个明确的参数拒绝不等于模型不支持 tools。
-      // 只移除 auto；保留工具、历史思考、预算和取消，不关闭 thinking。
-      if (e && e.status === 400 && !anthropic && !gemini && !usedTextFallback && !choiceRepaired
-          && /thinking mode does not support (?:this )?tool_choice/i.test(_msg0)) {
-        choiceRepaired = true; delete body.tool_choice;
-        return nativeCall().catch(handleFailure);
       }
       if (e && e.status === 400 && !anthropic && !gemini && !usedTextFallback && !ccRepaired && !_ovf0
           && _stripAuthoringCacheControl(body)) {
@@ -917,8 +943,9 @@
     if (!cfg.key) return Promise.resolve({ ok: false, detail: '未配置 API Key（请先在设置面板填写）' });
     if (!cfg.url) return Promise.resolve({ ok: false, detail: '未配置 API 地址' });
     var ping = [{ name: 'ping', description: '连通性测试·回声', parameters: { type: 'object', properties: { ok: { type: 'boolean', description: '固定填 true' } }, required: ['ok'] } }];
-    return callWithTools('调用 ping 工具，参数 ok=true，确认连通。', ping, { cfg: cfg, maxTok: 64, maxRetries: 1, timeoutMs: 30000, signal: opts.signal })
+    return callWithTools('调用 ping 工具，参数 ok=true，确认连通。', ping, { cfg: cfg, maxTok: 2000, maxRetries: 1, timeoutMs: 45000, signal: opts.signal })   // 先想后写的模型，想的也算在篇幅里：给少了光想就用完，会错报成「不会用工具」
       .then(function(r) {
+        if (r && r.truncated) return { ok: false, model: cfg.model, detail: '接口连得上，可这个模型想得太长，篇幅用完了还没调工具；再试一次，或换一个模型。' };
         if (!r || r.truncated || r.badToolJson || !r.toolCalls || r.toolCalls.length !== 1 || r.toolCalls[0].name !== 'ping' || r.toolCalls[0].input.ok !== true) {
           return { ok: false, model: cfg.model, detail: 'API 已响应，但未返回有效的 ping 工具调用；普通聊天可用不代表国师工具调用可用，请核对中转和模型的工具支持。' };
         }

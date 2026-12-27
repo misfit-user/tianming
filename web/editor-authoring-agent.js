@@ -4422,6 +4422,7 @@
     return out;
   }
 
+  var _roomOf = Object.create(null);   // 'url|model' → 一问起头给多少篇幅（见下 _curMaxTok）
   function runAuthoringLoop(draft, userRequest, opts) {
     opts = opts || {};
     var resume = _readResume(opts.resumeState, 'loop', draft, false);
@@ -4643,7 +4644,9 @@
     }
     var stepRetries = 0, maxStepRetries = (opts.maxStepRetries != null ? opts.maxStepRetries : 2);
     var retryBaseMs = opts.retryBaseMs || 800;
-    var _curMaxTok = Math.max(opts.maxTok || 3000, resume && resume.outputMaxTok || 0), _tokBumps = 0;
+    // 上一轮写到一半被截断过的模型（多半先想后写，想的也算在篇幅里），往后起头就给够，省得每轮头一问都白写；最多给到八千，留着一档可提
+    var _roomKey = ''; try { var _roomCfg = opts.cfg || loadEditorApiConfig(); _roomKey = _roomCfg.url && _roomCfg.url + '|' + _roomCfg.model; } catch (eRm) {}
+    var _curMaxTok = Math.max(opts.maxTok || 3000, resume && resume.outputMaxTok || 0, _roomOf[_roomKey] || 0), _tokBumps = 0;
     // 自动上限仍为16000；调用方已有更大显式预算时不得反向缩小。续做保留预算。
     var _outputCeiling = Math.max(16000, _curMaxTok);
     var _budgetWarned = 0;   // 工具D · 预算反馈：分级提醒收尾(70%/90%)·避免硬撞 tokenBudget 半途而废
@@ -4794,6 +4797,7 @@
             if (_tokBumps >= 2 || _curMaxTok >= _outputCeiling) { stopReason = 'outputLimit'; _finishSummary = noToolSummary(); return; }
             _tokBumps++;
             _curMaxTok = _tokBumps === 2 ? _outputCeiling : Math.min(_outputCeiling, _curMaxTok * 2);
+            if (_roomKey) _roomOf[_roomKey] = Math.min(8000, _curMaxTok);
             if (_tokBumps === 1) conversation.push({ role: 'user', text: '上一响应因输出长度限制未完成，整轮未执行。保留全部原需求和既有草稿，本轮只完成下一步必要工具操作；大型改动分批继续，不要一次重写全案或重复已完成项。仍需逐项验证并如实收尾。' });
             if (typeof opts.onText === 'function') { try { opts.onText('（输出被截断·提升输出上限至 ' + _curMaxTok + ' 重试本轮…）', iterations); } catch (eB) {} }
             iterations--;

@@ -239,27 +239,26 @@ const ringsOf = (region) => (region.rings && region.rings.length ? region.rings 
 function regionIdMap(regions, scale = 2) {
   const w = W * scale, h = H * scale;
   const ids = new Uint16Array(w * h);
-  const xs = [];
   regions.forEach((region, index) => {
-    const id = index + 1;
-    const rings = ringsOf(region);
-    if (!rings.length) return;
-    let minY = Infinity, maxY = -Infinity;
-    for (const pts of rings) for (const p of pts) { minY = Math.min(minY, p[1]); maxY = Math.max(maxY, p[1]); }
-    const y0 = Math.max(0, Math.floor(minY * scale)), y1 = Math.min(h - 1, Math.ceil(maxY * scale));
-    for (let y = y0; y <= y1; y++) {
-      const sy = (y + 0.5) / scale;
-      xs.length = 0;
-      for (const pts of rings) {
-        for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
-          const [xi, yi] = pts[i], [xj, yj] = pts[j];
-          if ((yi > sy) !== (yj > sy)) xs.push(xi + (sy - yi) / (yj - yi) * (xj - xi));
+    const id = index + 1, rows = new Map();
+    // 一条边只记到它跨过的那几行里，不必每一行都把几千个点过一遍
+    for (const pts of ringsOf(region)) {
+      for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+        const [xi, yi] = pts[i], [xj, yj] = pts[j], low = Math.min(yi, yj), high = Math.max(yi, yj);
+        for (let y = Math.max(0, Math.ceil(low * scale - 0.5) - 1); y < h; y++) {
+          const sy = (y + 0.5) / scale;
+          if (sy < low) continue;
+          if (sy >= high) break;
+          const x = xi + (sy - yi) / (yj - yi) * (xj - xi);
+          if (rows.has(y)) rows.get(y).push(x); else rows.set(y, [x]);
         }
       }
+    }
+    for (const [y, xs] of rows) {
       xs.sort((a, b) => a - b);
       for (let k = 0; k + 1 < xs.length; k += 2) {
         const xa = Math.max(0, Math.ceil(xs[k] * scale - 0.5)), xb = Math.min(w - 1, Math.floor(xs[k + 1] * scale - 0.5));
-        for (let x = xa; x <= xb; x++) ids[y * w + x] = id;
+        if (xb >= xa) ids.fill(id, y * w + xa, y * w + xb + 1);
       }
     }
   });

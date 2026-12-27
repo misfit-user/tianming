@@ -8591,8 +8591,8 @@
     },
     {
       "path": "workshop-atlas/scroll-atlas-title-core.js",
-      "sha256": "209ba36af1499c137456bf43b3fa72a6b7fd5011f44db1f5141b2d25b526ca43",
-      "size": 23095
+      "sha256": "6a35e24cfcb5b6fa89134afd0c79886087eac62af45f3359213112a1404b89f4",
+      "size": 23104
     },
     {
       "path": "workshop-atlas/scroll-atlas-title-mask.js",

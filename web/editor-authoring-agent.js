@@ -1046,6 +1046,7 @@
       model: src.model || 'gpt-4o',
       thinking: src.thinking,
       thinkingProtocol: src.thinkingProtocol,
+      wait: src.firstResponseTimeoutMs,   // 典章里明说了「首响应等待」的，照它
       model2: src.model2 || '',   // 次要模型(杂活分工:会审两官/前情摘要等·空=同主模型)
       temp: (src.temp != null) ? src.temp : 0.7
     };

@@ -449,6 +449,14 @@
     });
   }
 
+  // 流里（或回得好好的 200 里）报的错。服务商的原话跟着走，席上好说缘故；它忙、它限流、它自己出的毛病，合成相当的 HTTP 码，照样过一会儿再试
+  var _BUSY = { overloaded_error: 529, rate_limit_error: 429, rate_limit_exceeded: 429, api_error: 500, server_error: 500 };
+  function _toldError(d, message) {
+    var x = d.response && d.response.error || d.error || d, e = _responseError('provider-error', message);
+    e.said = String(x.message || (typeof x === 'string' ? x : '')).slice(0, 2000);
+    e.status = _BUSY[x.code] || _BUSY[x.type];
+    return e;
+  }
   function _responseError(code, message) {
     var e = new Error(message); e.code = 'authoring-response-' + code;
     return e; // 不把响应正文/工具参数（可能含私密剧本内容）带进错误卡。
@@ -471,11 +479,11 @@
     var raw = String(text || '').replace(/^\uFEFF/, '').trim();
     if (/^[\[{]/.test(raw)) {
       var data = _responseJSON(raw);
-      if (data && data.error) throw _responseError('provider-error', 'API 返回错误结果，本轮工具未执行；请检查服务状态后重试。');
+      if (data && data.error) throw _toldError(data, 'API 返回错误结果，本轮工具未执行；请检查服务状态后重试。');
       return data;
     }
     if (!/^(?:data:|event:|id:|retry:|:)/.test(raw)) throw _responseError('invalid-json', 'API 未返回有效 JSON 或事件流，本轮工具未执行；请检查中转响应格式。');
-    var kind = '', seen = false, done = false, finish = null, usage = null, wire = _wireShape('sse'), sawPrimary = false;
+    var kind = '', seen = false, strange = false, done = false, finish = null, usage = null, wire = _wireShape('sse'), sawPrimary = false;
     var message = { role: 'assistant', content: '', tool_calls: [] }, tools = new Map(), settled = [], blocks = new Map(), parts = [], items = [], answer = null;
     function select(value) {
       if (kind && kind !== value) throw _responseError('mixed-stream', 'API 混用了不同事件协议，本轮工具未执行。');
@@ -507,7 +515,7 @@
       var d = _responseJSON(payload);
       if (!d || typeof d !== 'object') throw _responseError('invalid-event', 'API 事件格式无效，本轮工具未执行。');
       _observeWire(d, wire);
-      if (d.error || d.type === 'error' || eventName === 'error') throw _responseError('provider-error', 'API 流中返回错误，本轮工具未执行；请检查服务状态后重试。');
+      if (d.error || d.type === 'error' || d.type === 'response.failed' || eventName === 'error') throw _toldError(d, 'API 流中返回错误，本轮工具未执行；请检查服务状态后重试。');
       if (Array.isArray(d.choices)) {
         select('openai'); if (d.usage) usage = d.usage;
         var primaryInFrame = false;
@@ -550,15 +558,14 @@
         if (d.usageMetadata) usage = d.usageMetadata;
       } else {
         var type = d.type || eventName;
-        if (type === 'ping') return;
         if (/^response\./.test(type)) {   // 新接口：末一件里是整份回话；也有中转在那一件里不写内容，就用一路收齐的
           select('responses');
-          if (type === 'response.failed') throw _responseError('provider-error', 'API 流中返回错误，本轮工具未执行；请检查服务状态后重试。');
           if (type === 'response.output_item.done') items.push(d.item);
           if (type === 'response.completed' || type === 'response.incomplete') { answer = d.response || {}; done = true; }
           return;
         }
-        if (!/^(message_start|message_delta|message_stop|content_block_start|content_block_delta|content_block_stop)$/.test(type)) throw _responseError('unsupported-stream', 'API 事件协议不受当前端点支持，本轮工具未执行。');
+        // 认不得的事件放过去：各家随时会添新的，想得久时还夹着「我还在」（ping、keepalive）。要紧的那几样照旧一件件校验；通篇没有认得的，末了再说
+        if (!/^(message_start|message_delta|message_stop|content_block_start|content_block_delta|content_block_stop)$/.test(type)) { strange = strange || type !== 'ping'; return; }
         select('anthropic');
         if (type === 'message_start') usage = d.message && d.message.usage;
         if (type === 'content_block_start') {
@@ -585,6 +592,7 @@
       if (key === 'data') fields.push(value); else if (key === 'event') eventName = value;
     });
     flush();
+    if (!seen && strange) throw _responseError('unsupported-stream', 'API 事件协议不受当前端点支持，本轮工具未执行。');
     if (!seen || (!done && (!finish || kind === 'anthropic'))) throw _responseError('incomplete-stream', 'API 事件流未完整结束，本轮工具未执行；请重试。');
     if (kind === 'openai') {
       if (!sawPrimary) {
@@ -686,7 +694,7 @@
       }
     };
   }
-  function _readResponse(r, signal, onDelta) {
+  function _readResponse(r, signal, onDelta, stir) {
     // 原有模拟/桥接 Response 可只提供 json()；真实 Fetch Response 走受控正文读取。
     if (typeof r.text !== 'function') return Promise.resolve().then(function() { return r.json(); });
     var maxBytes = 64 * 1024 * 1024; // 兼容图像工具响应；避免损坏/无界中转把整个编辑器撑满。
@@ -725,6 +733,7 @@
           if (settled) return;
           try {
             if (row.done) { chunks.push(decoder.decode()); end(null, _decodeResponse(chunks.join(''))); return; }
+            stir();
             bytes += row.value.byteLength;
             if (bytes > maxBytes) throw _responseError('too-large', 'API 返回内容过大，本轮工具未执行。');
             var piece = decoder.decode(row.value, { stream: true }); chunks.push(piece);
@@ -765,18 +774,22 @@
   }
   function _telemetry(opts, event) { if (typeof opts.onTelemetry === 'function') { try { opts.onTelemetry(event); } catch (_) {} } }
   // 带重试/超时的 fetch（429 Retry-After·5xx/网络错误指数退避·AbortController 超时）
+  // 等的是动静，不是总时长：想得久、写得长的模型，只要还在往回送（哪怕只是一句「我还在」）就等下去；写了一大半再掐断重来，前头的白写，钱照付。
+  // 有的接口想完了才开口，所以五分钟没有一点动静才算断；断了只再问一回，不接着干等
+  var QUIET_WAIT = 300000;
   function _fetchJSON(url, options, opts) {
     opts = opts || {};
     var maxRetries = opts.maxRetries != null ? opts.maxRetries : 3;
-    var timeoutMs = opts.timeoutMs || 180000;
+    var quietWait = opts.timeoutMs || QUIET_WAIT, firstWait = opts.timeoutMs || opts.firstWaitMs || QUIET_WAIT;
     var base = opts.retryBaseMs || 1000;
     var outerSignal = opts.signal || null;
     var recovery = opts._responseRecovery || { used: false, attempts: 0 };
     function attempt(n) {
       if (outerSignal && outerSignal.aborted) return Promise.reject(_abortError(outerSignal.reason));
       var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-      var timedOut = false;
-      var timer = ctrl ? setTimeout(function() { timedOut = true; ctrl.abort('timeout'); }, timeoutMs) : null;
+      var timedOut = false, timer = null;
+      function waitFor(ms) { if (!ctrl) return; clearTimeout(timer); timer = setTimeout(function() { timedOut = true; ctrl.abort('timeout'); }, ms); }
+      waitFor(firstWait);
       var onOuterAbort = null;
       if (ctrl && outerSignal && outerSignal.addEventListener) {
         onOuterAbort = function() { try { ctrl.abort(outerSignal.reason || 'aborted'); } catch (_) {} };
@@ -805,7 +818,8 @@
             throw err;
           });
         }
-        return _readResponse(r, fopt.signal, opts.onDelta);
+        waitFor(quietWait);
+        return _readResponse(r, fopt.signal, opts.onDelta, function() { waitFor(quietWait); });
       }).then(function(data) {
         cleanup();
         if (outerSignal && outerSignal.aborted) throw _abortError(outerSignal.reason);
@@ -816,7 +830,7 @@
         cleanup();
         if (outerSignal && outerSignal.aborted) throw _abortError(outerSignal.reason);
         if (timedOut) { e = new Error('API 请求超时，完整响应未收到，请稍后重试。'); e.name = 'TimeoutError'; e.transient = true; }
-        if (e && /^authoring-response-/.test(e.code || '')) {
+        if (e && !e.status && /^authoring-response-/.test(e.code || '')) {
           if (/^authoring-response-(invalid-json|incomplete-stream)$/.test(e.code)) {
             if (!recovery.used) {
               recovery.used = true;
@@ -828,7 +842,7 @@
           throw e; // 只重取一次完整响应；不把协议冲突/服务端错误当网络抖动反复调用。
         }
         var retryable = e && e.status ? (e.status === 429 || e.status >= 500) : (timedOut || !(e && e.aborted));
-        if (n < maxRetries && retryable) return _delay((e && e.retryAfterMs) || Math.min(30000, base * Math.pow(2, n)), outerSignal).then(function() { return attempt(n + 1); });
+        if (n < (timedOut ? Math.min(maxRetries, 1) : maxRetries) && retryable) return _delay((e && e.retryAfterMs) || Math.min(30000, base * Math.pow(2, n)), outerSignal).then(function() { return attempt(n + 1); });
         if (e && retryable) { e.retriesExhausted = true; e.attempts = recovery.attempts; }
         throw e;
       });
@@ -922,7 +936,7 @@
       if (no.way === 'mute' && b.tools) b.reasoning_effort = 'none';
       return b;
     }
-    function post(b, o) { return _fetchJSON(endpoint, { method: 'POST', headers: headers, body: JSON.stringify(fresh ? _toResponses(b, no) : b) }, o); }
+    function post(b, o) { return _fetchJSON(endpoint, { method: 'POST', headers: headers, body: JSON.stringify(fresh ? _toResponses(b, no) : b) }, Object.assign({ firstWaitMs: cfg.wait }, o)); }
     try { body = dress(body); }
     catch (optionError) { return Promise.reject(optionError); }
     function _parseResp(data) {

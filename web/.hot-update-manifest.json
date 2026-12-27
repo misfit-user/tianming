@@ -2981,8 +2981,8 @@
     },
     {
       "path": "editor-authoring-agent-provider.js",
-      "sha256": "e10060ee995dec288a289fea94c4015155d4831a0883cef6921dd0b92f005c05",
-      "size": 76353
+      "sha256": "1d02416e96090c94abf3da2a3b8160f29a90bf7228b2dc017e67a3d7992db8a6",
+      "size": 77758
     },
     {
       "path": "editor-authoring-agent-ui-icons.js",
@@ -3006,8 +3006,8 @@
     },
     {
       "path": "editor-authoring-agent.js",
-      "sha256": "801946e3971553d12e4eb6c7bcdc1abb1359c1d5921121bf644d7e94f9c8a279",
-      "size": 440903
+      "sha256": "effbad77c34931396d81e970624228f11bb8a32a5686799a18afcb0d40739783",
+      "size": 441000
     },
     {
       "path": "editor-core.js",
@@ -6441,7 +6441,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "15da82e32a8f4f3f9f3baf7d3bf0fccd33965b6275d586d7333a22e599c346d5",
+      "sha256": "889956c1f70f311d34a75092b801c5f079199320fe706242c2cc334bdc98d3a4",
       "size": 183160
     },
     {
@@ -7746,8 +7746,8 @@
     },
     {
       "path": "ui/workshop/agent/faults.js",
-      "sha256": "23c839c9cf98af3c404eef5b4b4c01055e0da89e29a59f5bede619f88f6c4ec6",
-      "size": 4090
+      "sha256": "43f2c14fe111c98df1b8cef56e9b90c4fcd7d93d1039b1982b04aecaa986d2a8",
+      "size": 4700
     },
     {
       "path": "ui/workshop/agent/handscroll.css",

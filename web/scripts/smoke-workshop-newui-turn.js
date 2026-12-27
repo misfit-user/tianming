@@ -62,6 +62,12 @@ const BOOK = () => ({
     check(says(400, 'This model does not support function calling') === '这个模型不会用工具', '400 而说的是工具');
     check(says(503, 'Service Unavailable') === '模型服务那边出了毛病', '503');
     check(says(0, 'fetch failed', { cause: new TypeError('Failed to fetch') }) === '连不上模型', '断网');
+    // 接口的原话（provider 挂在 cause.said 上）：只取说话的那一句，藏得再深也认得出说的是什么
+    const told = (said, extra) => faultOf(Object.assign(new Error('API 流中返回错误'), { code: 'authoring-response-provider-error', cause: Object.assign(new Error('API 流中返回错误'), { said }) }, extra));
+    const poor = told(J({ error: { message: '上游回话：' + '渠道一二三。'.repeat(40) + 'Insufficient balance', type: 'x' } }), { status: 400 });
+    check(poor.title === '模型账户没钱了' && poor.raw.startsWith('上游回话：') && poor.raw.endsWith('balance'), '两百字开外才说没钱：' + J(poor));
+    check(told('当前分组请求过于频繁').title === '调用太密，被限流了' && told('Overloaded', { status: 529 }).title === '模型服务那边出了毛病', '流里报的忙');
+    check(told('内容审核未通过').title === '模型服务报了错' && told('内容审核未通过').raw === '内容审核未通过', '流里报的别的错：原话给看');
     check(faultOf(null).ways.length > 0 && faultOf('怪事').raw === '怪事', '没见过的错也有话说、有路走');
 
     // ———— 开席 ————

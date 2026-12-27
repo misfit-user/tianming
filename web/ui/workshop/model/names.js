@@ -3,6 +3,7 @@
 import { register, seek } from './register.js';
 import { posOf, relocate } from './align.js';
 import { format } from './path.js';
+import { fold } from './hanzi.js';
 
 // 章、字段、特质的名字多是平常用的词（「人物」「规则」「勤政」），话里写到不算点名；要点它们，从「@」的单子里挑
 const PLAIN = new Set(['章', '字段', '特质']);
@@ -51,9 +52,10 @@ export function nameBook(sc) {
   for (const [f, l] of whole) {
     const n = {};
     if (l.some((r) => (n[r.kind] = (n[r.kind] || 0) + 1) > TWINS)) continue;
-    push(heads, f[0], f);
+    const low = fold(f);   // 拿繁体写的也认
+    push(heads, low[0], [low, f]);
   }
-  for (const l of heads.values()) l.sort((a, b) => b.length - a.length);
+  for (const l of heads.values()) l.sort((a, b) => b[0].length - a[0].length);
   // 图上那一块、绑着它的那条区划，名字不同也是一处：各处补全了，图上的在前
   const places = (list) => placesOf(list).map((p) => {
     for (const r of p.rows.slice()) for (const x of (r.tie && ties.get(r.tie)) || []) if (!p.rows.includes(x)) p.rows.push(x);
@@ -63,15 +65,15 @@ export function nameBook(sc) {
   const of = (name) => { if (!known.has(name)) known.set(name, places((whole.get(name) || []).slice().sort((a, b) => rank(a) - rank(b)))); return known.get(name); };
 
   function find(text, picks = []) {
-    const s = String(text || ''), out = [], own = [...new Set(picks.map((p) => p.text))].sort((a, b) => b.length - a.length);
+    const s = String(text || ''), low = fold(s), out = [], own = [...new Set(picks.map((p) => p.text))].sort((a, b) => b.length - a.length);
     for (let i = 0; i < s.length;) {
-      const mine = own.find((t) => s.startsWith(t, i)), name = (heads.get(s[i]) || []).find((t) => s.startsWith(t, i));
+      const mine = own.find((t) => s.startsWith(t, i)), [, name] = (heads.get(low[i]) || []).find(([t]) => low.startsWith(t, i)) || [];
       const hit = mine && mine.length >= (name || '').length ? mine : name;
       if (!hit) { i++; continue; }
       const chosen = hit === mine ? picks.filter((p) => p.text === hit) : [], told = chosen.filter((p) => p.apart && s.startsWith('（' + p.apart + '）', i + hit.length));
       const back = (told.length ? told : chosen).flatMap((p) => backTo(sc, p));
       const found = back.length ? back : name === hit ? of(hit) : [];
-      if (found.length) out.push({ at: i, text: hit, places: found });
+      if (found.length) out.push({ at: i, text: s.slice(i, i + hit.length), places: found });
       i += hit.length;
     }
     return out;

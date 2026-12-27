@@ -4,6 +4,7 @@ import { h } from '../../core/dom.js';
 import { slip } from '../views/slip.js';
 import { roster } from '../views/roster.js';
 import { lots } from '../views/choice.js';
+import { fold } from '../model/hanzi.js';
 
 export const field = (label, control, hint = '') => h('div.ws-f', h('label', label), h('div.ws-v', control, hint ? h('p.ws-hint', hint) : null));
 
@@ -36,7 +37,7 @@ const face = (o, popup) => h('button.ws-in.ws-link.ws-sel', { type: 'button', 'a
 export function fromRoster(o) {
   const btn = face(o, 'listbox');
   const s = roster(btn, {
-    find: (q) => o.rows.filter((r) => !q || (r.name + ' ' + (r.more || '')).toLowerCase().includes(q.toLowerCase())),
+    find: (q) => o.rows.filter((r) => !q || fold(r.name + ' ' + (r.more || '')).includes(fold(q))),
     row: (r) => [r.dot ? h('i.ws-dot', { '--c': r.dot }) : null, h('b', r.name), r.note ? h('small.n', r.note) : null],
     start: () => Math.max(0, o.rows.findIndex((r) => r.v === o.cur)),
     pick: (r) => { s.close(true); if (r.v !== o.cur) o.pick(r.v); },

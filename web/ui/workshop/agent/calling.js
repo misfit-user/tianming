@@ -8,6 +8,7 @@ import { hitList, nameLine } from '../views/hits.js';
 import { typeIn } from '../views/scratch.js';
 import { suggest, pickOf } from '../model/names.js';
 import { wordsOf } from '../model/register.js';
+import { fold } from '../model/hanzi.js';
 
 const LEAD = 6, REST = 3, ALL = 14;   // 「@」的单子：统共不过这么多行的全列；多的，头一类先列六行，别的各三行，再写几个字就窄了
 const SPAN = 16;                      // 「@」后面写了这么多字还没挑，就当是平常写的一个「@」
@@ -89,8 +90,8 @@ export function createCalling(o) {
     return groups.map((g, i) => list.group(g.kind, g.places.slice(0, few ? undefined : i ? REST : LEAD).map((p) => list.row('', () => pick(p), nameLine(p, words)))));
   }
   function deeds() {
-    const q = now.q.toLowerCase(), groups = new Map();
-    for (const a of o.acts()) if (!q || a.label.includes(now.q) || a.key.startsWith(q)) { if (!groups.has(a.group)) groups.set(a.group, []); groups.get(a.group).push(a); }
+    const q = fold(now.q), groups = new Map();
+    for (const a of o.acts()) if (!q || fold(a.label).includes(q) || a.key.startsWith(q)) { if (!groups.has(a.group)) groups.set(a.group, []); groups.get(a.group).push(a); }
     shown = [...groups.values()].flat().filter((a) => !a.off);
     empty = !groups.size;
     if (empty) return null;   // 不是要办哪一样（「/etc」之类），照平常的话写

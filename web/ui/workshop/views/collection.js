@@ -15,6 +15,7 @@ import { slip } from './slip.js';
 import { roster } from './roster.js';
 import { lots, ROW } from './choice.js';
 import { createSpine } from './spine.js';
+import { fold } from '../model/hanzi.js';
 
 const cnt = (n) => String(n);   // 工坊里的数是数据：一律阿拉伯数字，窄处也排得下
 
@@ -28,8 +29,8 @@ const FACET_FROM = 12, FACET_KINDS = 60;
 
 function matches(item, i, top, q, sc) {
   if (!q) return true;
-  const hay = [entityTitle(top, item, i, sc), entitySub(top, item, sc), isPlain(item) ? item.id : '', isPlain(item) ? item.zi : ''].join(' ').toLowerCase();
-  return hay.includes(q);
+  const hay = [entityTitle(top, item, i, sc), entitySub(top, item, sc), isPlain(item) ? item.id : '', isPlain(item) ? item.zi : ''].join(' ');
+  return fold(hay).includes(q);
 }
 
 // 排不下时先压长的，短的（方、党、年岁）不动
@@ -154,7 +155,7 @@ export function collectionView(ctx, { segs, top, groupKey = top, noun = entityNo
   const el = h('div.ws-coll', dir, spine.el, detail);
 
   function renderList() {
-    const q = (ui.filter.get(key) || '').trim().toLowerCase();
+    const q = fold((ui.filter.get(key) || '').trim());
     const items = list();
     const sc = doc.scenario;
     const unit = noun === '人物' ? '人' : '条';
@@ -189,7 +190,7 @@ export function collectionView(ctx, { segs, top, groupKey = top, noun = entityNo
     const face = h('button.ws-facet', { type: 'button', title: '只看哪一类', 'aria-haspopup': 'listbox' }, rows[now][1] + ' ' + rows[now][2]);
     const take = (v) => { if (v === undefined) facets.delete(key); else facets.set(key, v); s.close(); renderList(); count.querySelector('button')?.focus({ preventScroll: true }); };
     const s = rows.length <= ROW ? slip(face, () => lots(rows, only, take), { cls: '.rack' })
-      : roster(face, { hint: () => '寻一类', find: (t) => rows.filter((r) => !t || r[1].includes(t)), row: ([v, name, n]) => [facetKey === 'faction' ? h('i.ws-dot', { '--c': colorOf('', { faction: v }, doc.scenario) || null }) : null, h('b', name), h('small.n', n)], start: () => now, pick: ([v]) => take(v) });
+      : roster(face, { hint: () => '寻一类', find: (t) => rows.filter((r) => !t || fold(r[1]).includes(fold(t))), row: ([v, name, n]) => [facetKey === 'faction' ? h('i.ws-dot', { '--c': colorOf('', { faction: v }, doc.scenario) || null }) : null, h('b', name), h('small.n', n)], start: () => now, pick: ([v]) => take(v) });
     return s.el;
   }
 

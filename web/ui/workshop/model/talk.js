@@ -1,5 +1,7 @@
 // 国师的一段话怎么装进库里：席上记着的各样写成一页页文字（一轮一页，换过的才重写）。
 // 图的本文另放，页里只留个号，同一张只存一份；接模型的钥匙一概不入库。
+import { fold } from './hanzi.js';
+
 const PIC = '\uE0A0图';   // 私用区的一个字打头：稿子里、话里都不会有
 const KEY = '〔密钥〕';
 const HEAVY = 1000;       // 图的本文短于这么多字的，就留在页里
@@ -77,7 +79,7 @@ export function oweOf(m) {
 // 说过的话里寻着的那一截：几个词都有的那一行优先，前后各留几个字。排版的记号（**、行首的 # - 1.）不摆
 const AROUND = 14, MARKS = /^\s*(?:#+|[-*>]|\d+[.、])\s+|\*\*|`/gm;
 export function quoteOf(text, words) {
-  const lines = text.replace(MARKS, '').split('\n'), line = lines.find((l) => words.every((w) => l.includes(w))) || lines.find((l) => words.some((w) => l.includes(w))) || '';
-  const from = Math.max(0, Math.min(...words.map((w) => line.indexOf(w)).filter((i) => i >= 0), line.length) - AROUND);
+  const lines = text.replace(MARKS, '').split('\n'), line = lines.find((l) => words.every((w) => fold(l).includes(w))) || lines.find((l) => words.some((w) => fold(l).includes(w))) || '';
+  const from = Math.max(0, Math.min(...words.map((w) => fold(line).indexOf(w)).filter((i) => i >= 0), line.length) - AROUND);
   return (from ? '…' : '') + line.slice(from, from + AROUND + 40);
 }

@@ -13,6 +13,7 @@ import { fieldGrid, textEditor, numberEditor, chipsEditor, adding, helpOf, say, 
 import { choiceEditor, boolEditor, manyEditor, ROW } from './choice.js';
 import { slip } from './slip.js';
 import { roster } from './roster.js';
+import { fold } from '../model/hanzi.js';
 
 const MAX_DEPTH = 7;       // 再深的套层直接看原文
 const OPEN_ROWS = 14;      // 铺开来不过这么几行的，一来就开着
@@ -381,7 +382,7 @@ export function addField(ctx, segs, obj, { label = '＋ 添字段', suggest = nu
   const face = typeof label === 'string' ? h('button.ws-pb.bare', { type: 'button', 'aria-haspopup': 'listbox' }, label) : label;
   const s = roster(face, {
     hint: () => (all().length ? '寻一项，或写英文键名' : '写英文键名'), none: (t) => (t ? '单子里没有合的；写的是英文键名就照写' : '别处也没写过别的'),
-    find: (q) => { const t = q.toLowerCase(); return all().filter((r) => !t || r.name.includes(q) || r.k.toLowerCase().includes(t) || r.note.includes(q)); },
+    find: (q) => { const t = fold(q); return all().filter((r) => !t || fold([r.name, r.k, r.note].join(' ')).includes(t)); },
     row: (r) => [h('b', r.name), r.note ? h('small', r.note) : null, ctx.ui && ctx.ui.keys && r.name !== r.k ? h('code', r.k) : null],
     pick: (r) => put(r.k), write: put, known: (t) => !isKey(t)
   });

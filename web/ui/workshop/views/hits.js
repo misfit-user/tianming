@@ -1,10 +1,11 @@
 // 剧本工坊 · 一类一组的单子：像一张表，左一栏竖写是哪一类（只写一回名），右边一行一处。
 // 写字的格子在外头，光标一直留在那里：↑↓ 挪着指、回车办指着的那一行。检索（finder.js）、笺上的点名与办事（agent/calling.js）用同一张。
 import { h } from '../../core/dom.js';
+import { fold } from '../model/hanzi.js';
 
 // 寻着的那几个字底下点朱
 export function lit(text, words) {
-  const low = text.toLowerCase(), out = [];
+  const low = fold(text), out = [];
   let i = 0;
   while (i < text.length) {
     let at = -1, len = 0;
@@ -17,7 +18,7 @@ export function lit(text, words) {
 }
 // 名在前、一句小字在后；名里合着的点在名上，名里没有的才点到小字上
 export function nameLine(r, words) {
-  const name = r.text || '（无名）', rest = words.filter((w) => !name.toLowerCase().includes(w));
+  const name = r.text || '（无名）', rest = words.filter((w) => !fold(name).includes(w));
   return [h('b', lit(name, words)), r.off || r.sub ? h('small', r.off || lit(r.sub, rest)) : null];
 }
 

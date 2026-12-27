@@ -6,6 +6,7 @@
 // strict 的这几处认不出要标；其余（党派、家族、师承、父母、事件牵涉的人与势力……）多是史料原文或只作记述，给名录可选，认不出也不标。
 import { entityTitle, entitySub } from './catalog.js';
 import { get } from './path.js';
+import { fold } from './hanzi.js';
 
 const arr = (v) => (Array.isArray(v) ? v : []);
 const isPlain = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
@@ -109,13 +110,13 @@ function linkWord(res, kind) {
 
 // 名录里按字找：名、编号、小字（头衔、所属……）都认；先列名起头的
 export function searchRoster(roster, q, limit = 600) {
-  const s = text(q).toLowerCase();
+  const s = fold(text(q));
   if (!s) return roster.slice(0, limit);
   const head = [], rest = [];
   for (const r of roster) {
-    const name = r.name.toLowerCase();
+    const name = fold(r.name);
     if (name.startsWith(s)) head.push(r);
-    else if (name.includes(s) || r.id.toLowerCase().includes(s) || r.sub.toLowerCase().includes(s)) rest.push(r);
+    else if (name.includes(s) || fold(r.id).includes(s) || fold(r.sub).includes(s)) rest.push(r);
     if (head.length >= limit) break;
   }
   return head.concat(rest).slice(0, limit);

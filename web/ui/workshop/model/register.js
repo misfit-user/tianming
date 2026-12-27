@@ -5,6 +5,7 @@ import { valueName } from './naming.js';
 import { adminTrees, variableRows, timelineRows } from './dialect.js';
 import { parse, format, resolve, has } from './path.js';
 import { isPicture } from './pictures.js';
+import { fold } from './hanzi.js';
 
 const isPlain = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 const levelName = (v) => (v ? valueName(null, ['adminHierarchy', 'divisions', 0, 'level'], String(v)) || String(v) : '');
@@ -66,12 +67,12 @@ function mapRows(sc, put) {
 const KIND_FIRST = { 人物: 0, 势力: 0.1, 章: 0.2, 字段: 0.3, 官职: 0.35, 区划: 0.4, 舆图: 0.45, 事件: 0.5 };
 const biasOf = (row) => KIND_FIRST[row.kind] ?? 0.8;
 export function score(row, q, bias = biasOf(row)) {
-  const t = row.text.toLowerCase();
+  const t = fold(row.text);
   if (t === q) return 0 + bias;
   if (t.startsWith(q)) return 1 + bias;
   if (t.includes(q)) return 2 + bias;
-  if (row.sub && row.sub.toLowerCase().includes(q)) return 3 + bias;
-  if (row.find && row.find.toLowerCase().includes(q)) return 4 + bias;
+  if (row.sub && fold(row.sub).includes(q)) return 3 + bias;
+  if (row.find && fold(row.find).includes(q)) return 4 + bias;
   return -1;
 }
 
@@ -88,7 +89,7 @@ export function seek(rows, text, page = '') {
   for (const [, row] of hits) { if (!groups.has(row.kind)) groups.set(row.kind, []); groups.get(row.kind).push(row); }
   return [...groups].map(([kind, list]) => ({ kind, rows: list }));
 }
-export const wordsOf = (text) => String(text || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+export const wordsOf = (text) => fold(String(text || '').trim()).split(/\s+/).filter(Boolean);
 
 // 文中写到的：小传、描述、规则这些成句的话里含着它的 → 同上的一行行，sub 是那一截话，go.word 是到了那一格要点出来的字。
 // 地图里的、图的编码不寻（没有成句的话，又极大），程序与修史的自记（_ 打头的键）不寻；一条里两格写着同一截话的只列头一格（简述、详述）
@@ -99,7 +100,7 @@ export function inText(sc, text, most = 200) {
   const walk = (v, segs) => {
     if (rows.length >= most) return;
     if (typeof v === 'string') {
-      const low = v.length < PROSE || v.startsWith('data:') ? '' : v.toLowerCase(), i = low.indexOf(words[0]);
+      const low = v.length < PROSE || v.startsWith('data:') ? '' : fold(v), i = low.indexOf(words[0]);
       if (i < 0 || !words.every((w) => low.includes(w)) || !HAN.test(v) || isPicture(v)) return;
       const from = Math.max(0, i - AROUND), sub = (from ? '…' : '') + v.slice(from, i + 40).replace(/\s+/g, ' '), mark = format(segs.slice(0, -1)) + '|' + sub;
       if (told.has(mark)) return;

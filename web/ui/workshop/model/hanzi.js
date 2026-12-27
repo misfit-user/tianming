@@ -16,3 +16,12 @@ export const isJian = (c) => kin.has(c) && !both.has(c);
 export const kinds = (c) => kin.get(home.get(c) || c) || [c];
 // 都写成简体，比名字用
 export const plainly = (s) => { let out = ''; for (const c of s) out += home.get(c) || c; return out; };
+// 寻字用：小写、写成简体，长短不变（寻着的字照位置点朱）。整卷的字一口气比，先扫一眼有没有要换的
+const SWAP = new Uint16Array(65536);
+for (const [c, plain] of home) if (c.length === 1 && plain.length === 1) SWAP[c.charCodeAt(0)] = plain.charCodeAt(0);
+export function fold(text) {
+  const s = text.toLowerCase();
+  let out = '', from = 0;
+  for (let i = 0; i < s.length; i++) { const to = SWAP[s.charCodeAt(i)]; if (to) { out += s.slice(from, i) + String.fromCharCode(to); from = i + 1; } }
+  return from ? out + s.slice(from) : s;
+}

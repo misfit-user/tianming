@@ -6,6 +6,7 @@
 
 import { openingBrief } from './asks.js';
 import { linkAt, rosterOf } from './links.js';
+import { fold } from './hanzi.js';
 
 const isPlain = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 const arr = (v) => (Array.isArray(v) ? v : []);
@@ -282,12 +283,12 @@ export function rulersOf(sc) {
 }
 
 export function findPeople(sc, q, limit = 200) {
-  const s = String(q || '').trim().toLowerCase();
+  const s = fold(String(q || '').trim());
   const out = [];
   arr(sc.characters).forEach((c, i) => {
     if (!isPlain(c) || out.length >= limit) return;
     if (s) {
-      const hay = [c.name, c.zi, c.haoName, c.id, c.title, c.officialTitle, c.faction].map(text).join(' ').toLowerCase();
+      const hay = fold([c.name, c.zi, c.haoName, c.id, c.title, c.officialTitle, c.faction].map(text).join(' '));
       if (!hay.includes(s)) return;
     }
     out.push(i);

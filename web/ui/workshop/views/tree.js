@@ -10,6 +10,7 @@ import { rawEditor, entityForm } from './blocks.js';
 import { entryHead, followSections, sectionsAt, freshEntry } from './collection.js';
 import { guoshiMenu, menuButton } from './menu.js';
 import { createSpine } from './spine.js';
+import { fold } from '../model/hanzi.js';
 
 const cnt = (n) => String(n);   // 工坊里的数是数据：一律阿拉伯数字，窄处也排得下
 
@@ -85,7 +86,7 @@ export function treeView(ctx) {
 
   function renderDir() {
     const trees = adminTrees(doc.scenario);
-    const q = (ui.filter.get(KEY) || '').trim().toLowerCase();
+    const q = fold((ui.filter.get(KEY) || '').trim());
     const cur = current(trees);
     const rows = [];
     let total = 0;
@@ -97,7 +98,7 @@ export function treeView(ctx) {
           total++;
           const name = nameOf(n.node);
           if (q) {
-            const hit = (name + ' ' + (isPlain(n.node) ? n.node.id || '' : '')).toLowerCase().includes(q);
+            const hit = fold(name + ' ' + (isPlain(n.node) ? n.node.id || '' : '')).includes(q);
             if (hit) rows.push(nodeRow(n, cur, 1, trail.concat(name).join(' › ')));
             walk(n.children, trail.concat(name));
             continue;

@@ -4,6 +4,7 @@ import { h, replaceChildren as put } from '../../core/dom.js';
 import { dayOf, hourOf } from '../model/days.js';
 import { oweOf, quoteOf } from '../model/talk.js';
 import { wordsOf } from '../model/register.js';
+import { fold } from '../model/hanzi.js';
 import { lit } from '../views/hits.js';
 import { linkBtn } from './values.js';
 import { overlay } from './overlay.js';
@@ -48,8 +49,8 @@ export function createOlds(o) {
     const words = wordsOf(find.value), days = new Map(), top = list.scrollTop, held = goes.includes(document.activeElement) && document.activeElement.dataset.id;
     goes = [];
     for (const m of all) {
-      const name = m.title.toLowerCase(), text = (words.length && said && said.get(m.id)) || '', rest = words.filter((w) => !name.includes(w));   // 名上没有的，要到话里寻
-      if (!rest.every((w) => text.includes(w))) continue;
+      const name = fold(m.title), text = (words.length && said && said.get(m.id)) || '', rest = words.filter((w) => !name.includes(w));   // 名上没有的，要到话里寻
+      if (rest.length && !rest.every((w) => fold(text).includes(w))) continue;
       const day = dayOf(m.said);
       if (!days.has(day)) days.set(day, []);
       days.get(day).push(row(m, words, rest.length ? quoteOf(text, rest) : ''));

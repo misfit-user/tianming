@@ -7706,8 +7706,8 @@
     },
     {
       "path": "ui/workshop/agent/calling.js",
-      "sha256": "fcee28bac697cac8f1610f1924bbddca8c65d8341a5dffd3140d0e436461ef77",
-      "size": 10000
+      "sha256": "aaa6c72733758cf5eee7b73887c1d25d0ac13765c2fa407720c255de9a698297",
+      "size": 10036
     },
     {
       "path": "ui/workshop/agent/charges.js",
@@ -7806,8 +7806,8 @@
     },
     {
       "path": "ui/workshop/agent/olds.js",
-      "sha256": "46f6090238917662d750ec672f6f313904bd47d1ef41a4b6afccc31ab16522c0",
-      "size": 6784
+      "sha256": "ed8a919ecc25691625cfaab7e0db590a3601e1ae24bff66d772451093b7871c6",
+      "size": 6839
     },
     {
       "path": "ui/workshop/agent/onmap.js",
@@ -7931,8 +7931,8 @@
     },
     {
       "path": "ui/workshop/atlas/form.js",
-      "sha256": "9a7a6b978cef8d37be21eb8f433e9017dc666503359a434af86935984eed3409",
-      "size": 3405
+      "sha256": "dbe26cde65faa3a4c8b66998ee70fc05e86b598902b87406aab88594ae0b3eef",
+      "size": 3429
     },
     {
       "path": "ui/workshop/atlas/land.js",
@@ -8041,8 +8041,8 @@
     },
     {
       "path": "ui/workshop/model/glance.js",
-      "sha256": "953b8d12532943d877f93aa26235cfd1aaa3e07d6ac0457cd8151e961beb5bbf",
-      "size": 19888
+      "sha256": "2ef67f9107d0c4baf92397b52e9da4cd2fe5a3ae3c5230631ddfc560d813e583",
+      "size": 19907
     },
     {
       "path": "ui/workshop/model/groups.js",
@@ -8051,8 +8051,8 @@
     },
     {
       "path": "ui/workshop/model/hanzi.js",
-      "sha256": "49cbd8e49dc4dee819d2adeefb8e14b7591a62d56373b53a80fbd3767d68602d",
-      "size": 3102
+      "sha256": "507c0c2233c9c6ae5698f2bc361f19e585fef756b0021d2da47ff187eeb5039e",
+      "size": 3684
     },
     {
       "path": "ui/workshop/model/help.js",
@@ -8101,13 +8101,13 @@
     },
     {
       "path": "ui/workshop/model/links.js",
-      "sha256": "427ba9ad30b21223aaec6d4bef912a9ae6a098cc856014b72cf50ed315431ca1",
-      "size": 9788
+      "sha256": "818650eb98eb914fdb600517174cf26aff529a548b9fe2ce08c8e93c53f2f152",
+      "size": 9791
     },
     {
       "path": "ui/workshop/model/names.js",
-      "sha256": "da025b3654dcf1fb77a8736fe4434b6dab887e5703649cef7a6f01fc364c9154",
-      "size": 8657
+      "sha256": "2db6c4869ad6648e5d204a638da5a4541fd683ee22c3f95e74dff5443559cc25",
+      "size": 8813
     },
     {
       "path": "ui/workshop/model/naming.js",
@@ -8141,8 +8141,8 @@
     },
     {
       "path": "ui/workshop/model/register.js",
-      "sha256": "0ef75eb360d2a24b9a55f3f1f25cc74a5687f89275baa2e2238ac9faa072f0a2",
-      "size": 9588
+      "sha256": "9160e3ddbcac909322ae712fb2e2aeebd6cd88698a052e21279301a321299343",
+      "size": 9583
     },
     {
       "path": "ui/workshop/model/samples.js",
@@ -8156,8 +8156,8 @@
     },
     {
       "path": "ui/workshop/model/talk.js",
-      "sha256": "1fd2039e032ba4ca53b199f5f21a859b3e672817c01e2d2d722b9b2681edaeb0",
-      "size": 4934
+      "sha256": "3378a92687e4b2ca57d506a2fa797b3aeb38ee0c47a8e350e5de4a5729e7cbe3",
+      "size": 4988
     },
     {
       "path": "ui/workshop/model/tome.js",
@@ -8186,8 +8186,8 @@
     },
     {
       "path": "ui/workshop/views/blocks.js",
-      "sha256": "8a815a2ff4014d6c117183283c47fc90e15affbaba5b420a717db51108631dec",
-      "size": 28360
+      "sha256": "e33d5d31f7d119cee93c21f6057616dee73f1340d3fce25f14af436b68838442",
+      "size": 28370
     },
     {
       "path": "ui/workshop/views/chapter.js",
@@ -8201,8 +8201,8 @@
     },
     {
       "path": "ui/workshop/views/collection.js",
-      "sha256": "5baf3d5a8dc6242cc053c7983507f6cdbb0940e062fe5e1f960c78845db47fc1",
-      "size": 20954
+      "sha256": "bb0621a5e688e48a60b8a186ddcb5ee852b99ab40d8710a878bd2f19bb2f8b6d",
+      "size": 20992
     },
     {
       "path": "ui/workshop/views/cover.js",
@@ -8246,8 +8246,8 @@
     },
     {
       "path": "ui/workshop/views/hits.js",
-      "sha256": "32f8459e449c45e91803feda2e618541e4c98b24224e4112256587be494e3487",
-      "size": 2999
+      "sha256": "f6599ace1452a0db053d03a81763683abdc39e908151de356351e56d97684688",
+      "size": 3025
     },
     {
       "path": "ui/workshop/views/idea.js",
@@ -8321,8 +8321,8 @@
     },
     {
       "path": "ui/workshop/views/spot.js",
-      "sha256": "292cb8737edd2ad1d525e26d86cb1cd25465fe2420d18f2cf1dfee7d1ab8c9c5",
-      "size": 2487
+      "sha256": "4c11cc80554b13b251a914e429e3c8cb839e6d492a462a52e735f6e91886e1b3",
+      "size": 2521
     },
     {
       "path": "ui/workshop/views/topbar.js",
@@ -8331,8 +8331,8 @@
     },
     {
       "path": "ui/workshop/views/tree.js",
-      "sha256": "72c06e37b03c7ccb9197c0b93b588f0682e9c009e748407cc0e355f7986c2e00",
-      "size": 15850
+      "sha256": "35dcc82355b38fc5f0ff648ae9e1c01df7bfae71745a01e4a9c8259a0b29d636",
+      "size": 15874
     },
     {
       "path": "ui/workshop/views/upright.js",

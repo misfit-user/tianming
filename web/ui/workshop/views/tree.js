@@ -10,7 +10,7 @@ import { rawEditor, entityForm } from './blocks.js';
 import { entryHead, followSections, sectionsAt, freshEntry } from './collection.js';
 import { guoshiMenu, menuButton } from './menu.js';
 import { createSpine } from './spine.js';
-import { fold } from '../model/hanzi.js';
+import { fold } from '../../core/hanzi.js';
 
 const cnt = (n) => String(n);   // 工坊里的数是数据：一律阿拉伯数字，窄处也排得下
 

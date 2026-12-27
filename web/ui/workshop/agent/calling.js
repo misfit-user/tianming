@@ -7,8 +7,7 @@ import { h, replaceChildren as put } from '../../core/dom.js';
 import { hitList, nameLine } from '../views/hits.js';
 import { typeIn } from '../views/scratch.js';
 import { suggest, pickOf } from '../model/names.js';
-import { wordsOf } from '../model/register.js';
-import { fold } from '../model/hanzi.js';
+import { fold, wordsOf } from '../../core/hanzi.js';
 
 const LEAD = 6, REST = 3, ALL = 14;   // 「@」的单子：统共不过这么多行的全列；多的，头一类先列六行，别的各三行，再写几个字就窄了
 const SPAN = 16;                      // 「@」后面写了这么多字还没挑，就当是平常写的一个「@」

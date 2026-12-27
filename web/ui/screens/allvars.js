@@ -2,6 +2,7 @@
 // 顶栏已列的国势、钱粮、户口不在此重出。
 import { h, replaceChildren } from '../core/dom.js';
 import { num } from '../core/numerals.js';
+import { seeker } from '../core/hanzi.js';
 import { juan } from '../kit/index.js';
 
 export function openAllVars({ game }) {
@@ -54,7 +55,7 @@ export function openAllVars({ game }) {
       })));
   };
   function render(q) {
-    const hit = (r) => !q || r.label.includes(q) || r.key.includes(q) || (r.desc && r.desc.includes(q)) || (r.owner && r.owner.includes(q));
+    const seek = seeker(q), hit = (r) => seek(r.label, r.key, r.desc, r.owner);
     const a = scenario.filter(hit), m = measures.filter(hit), b = runtime.filter(hit);
     replaceChildren(body, a.length || m.length || b.length ? [group('剧本所定', a), measureGroup(m), group('推演所生', b)] : [h('p.av-none', q ? '无此变量' : '此卷无另设之数')]);
   }

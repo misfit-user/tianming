@@ -1,7 +1,7 @@
 // 剧本工坊 · 一类一组的单子：像一张表，左一栏竖写是哪一类（只写一回名），右边一行一处。
 // 写字的格子在外头，光标一直留在那里：↑↓ 挪着指、回车办指着的那一行。检索（finder.js）、笺上的点名与办事（agent/calling.js）用同一张。
 import { h } from '../../core/dom.js';
-import { fold } from '../model/hanzi.js';
+import { fold } from '../../core/hanzi.js';
 
 // 寻着的那几个字底下点朱
 export function lit(text, words) {

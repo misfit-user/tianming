@@ -13,7 +13,7 @@ import { fieldGrid, textEditor, numberEditor, chipsEditor, adding, helpOf, say, 
 import { choiceEditor, boolEditor, manyEditor, ROW } from './choice.js';
 import { slip } from './slip.js';
 import { roster } from './roster.js';
-import { fold } from '../model/hanzi.js';
+import { fold } from '../../core/hanzi.js';
 
 const MAX_DEPTH = 7;       // 再深的套层直接看原文
 const OPEN_ROWS = 14;      // 铺开来不过这么几行的，一来就开着

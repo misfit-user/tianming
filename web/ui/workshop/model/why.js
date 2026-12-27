@@ -4,7 +4,7 @@ import { diff, relocateAll } from './align.js';
 import { labelChain } from './folio.js';
 import { contextOf } from './catalog.js';
 import { format, has, resolve } from './path.js';
-import { plainly } from './hanzi.js';
+import { plainly } from '../../core/hanzi.js';
 import { cnInt } from './idea.js';
 import { isPicture } from './pictures.js';
 import { chapterEnd } from './tome.js';

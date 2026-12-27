@@ -7,6 +7,7 @@
 import { h, replaceChildren } from '../core/dom.js';
 import { bus } from '../core/bus.js';
 import { num } from '../core/numerals.js';
+import { seeker } from '../core/hanzi.js';
 import { ce, qianzi, juan, renxuan, xiang, yapaiOff } from '../kit/index.js';
 
 const toast = (text) => bus.emit('kernel:toast', { text });
@@ -284,10 +285,10 @@ export function createOffices({ root, game, profile, onPerson, role = () => ({ s
       title: '择人', note: `${parts(p.dept).main}·${short(p.name, p.dept)}`, lot: by,
       lots: p.level <= 6 ? [...LOTS, { value: 'court', label: '廷推', title: '在京四品以上诸臣各举一人' }] : LOTS,
       view(lot, q) {
-        const all = lot === 'court' ? court() : list.filter((c) => lot === 'all' || c.tags.includes(lot));
+        const hit = seeker(q), all = lot === 'court' ? court() : list.filter((c) => lot === 'all' || c.tags.includes(lot));
         return {
           lead: lot === 'court' ? '在京四品以上诸臣各举一人，得票多的在右。' : `此职首重${need.primary}，次看${need.secondary}，忠诚须${num(need.loyalty)}。可选${num(list.length)}人，最宜的在右。`,
-          people: (q ? all.filter((c) => `${c.name}${c.title}${c.party}${c.location}`.includes(q)) : all).map(q || lot !== 'all' && lot !== 'court' ? (c) => seen(c, 1) : seen)
+          people: all.filter((c) => hit(c.name, c.title, c.party, c.location)).map(q || lot !== 'all' && lot !== 'court' ? (c) => seen(c, 1) : seen)
         };
       },
       say(c, lot) {

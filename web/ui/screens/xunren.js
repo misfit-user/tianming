@@ -8,6 +8,7 @@ import { h, replaceChildren } from '../core/dom.js';
 import { num } from '../core/numerals.js';
 import { bus } from '../core/bus.js';
 import { pinned } from '../core/pins.js';
+import { seeker } from '../core/hanzi.js';
 import { zhou, qianzi, juan, tiao } from '../kit/index.js';
 import { openCeming } from './ceming.js';
 
@@ -84,9 +85,9 @@ export function createXunren({ root, game, current, onPick, onBio, seesHearts = 
   const valOf = (p, key) => (key === 'rank' ? -p.rank.level : key === 'loyalty' ? p.loyalty : key === 'ambition' ? p.ambition : key === 'fame' ? (p.fame ?? -999)
     : (p.stats.find(([k]) => k === key) || [, 0])[1]);
   function filter() {
-    const q = opts.q;
+    const hit = seeker(opts.q);
     list = all.filter((p) => (!opts.faction || p.faction === opts.faction) && (!opts.pins || pinned(p))
-        && (!q || [p.name, p.zi, p.office, p.faction, p.party].some((s) => s && s.includes(q))))
+        && hit(p.name, p.zi, p.office, p.faction, p.party))
       .sort((a, b) => (b.isPlayer - a.isPlayer) || (valOf(b, opts.sort) - valOf(a, opts.sort)) || a.name.localeCompare(b.name, 'zh'));
     count.textContent = `${num(list.length)}人`;
     shown = SHOW_STEP;

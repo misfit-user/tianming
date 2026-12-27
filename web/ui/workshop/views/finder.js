@@ -3,7 +3,8 @@
 // 先列有名有姓的（底册），稍停再添文中写到的；脚下一枚钮把这句话交给国师——什么也没寻到，回车就是它。
 import { h, replaceChildren as put } from '../../core/dom.js';
 import { icon } from '../agent/icons.js';
-import { register, seek, inText, wordsOf } from '../model/register.js';
+import { register, seek, inText } from '../model/register.js';
+import { wordsOf } from '../../core/hanzi.js';
 import { slip } from './slip.js';
 import { hitList, lit, nameLine } from './hits.js';
 

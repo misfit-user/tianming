@@ -6,6 +6,7 @@
 import { h, replaceChildren } from '../core/dom.js';
 import { bus } from '../core/bus.js';
 import { num } from '../core/numerals.js';
+import { seeker } from '../core/hanzi.js';
 import { homography } from '../core/homography.js';
 import { openScrolls, qianzi, faceDot as avatar, loadFonts } from '../kit/index.js';
 
@@ -168,16 +169,15 @@ export function createLetters({ root, study, game, profile, onClose, onPerson })
     multiBtn.classList.toggle('on', multi);
     multiBtn.textContent = multi ? `群发·${num(picked.size)}` : '群发';
     if (tab !== 'roster') return;
-    const q = query.toLowerCase();
-    const hit = q ? roster.filter((c) => `${c.name}　${c.title}　${c.location}　${c.group}`.toLowerCase().includes(q)) : roster;
+    const hit = seeker(query);
     const groups = new Map();
-    for (const c of hit) {
+    for (const c of roster.filter((x) => hit(x.name, x.title, x.location, x.group))) {
       if (!groups.has(c.group)) groups.set(c.group, []);
       groups.get(c.group).push(c);
     }
     // 本方各区划按人数多寡，外方殿后；一片之内有新信、有信在途的人在前
     const order = [...groups.entries()].sort((a, b) => (a[1][0].foreign - b[1][0].foreign) || (b[1].length - a[1].length));
-    if (!order.length) { replaceChildren(list, h('p.lt-none', q ? `无人合「${query}」` : '四方无可传书之人')); return; }
+    if (!order.length) { replaceChildren(list, h('p.lt-none', query ? `无人合「${query}」` : '四方无可传书之人')); return; }
     replaceChildren(list, order.map(([g, people]) => h('section',
       h('h4', h('span', g), h('small', `${num(people.length)}人`)),
       [...people].sort((a, b) => (b.fresh - a.fresh) || (b.transit - a.transit)).map((c) => {

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 // 新界面剧本工坊 · 寻字：拿繁体写的寻得到简体的稿子，倒过来也一样，不分大小写
-//   （web/ui/workshop/model/{hanzi,register,links,glance,names,talk}.js、views/hits.js）。
+//   （web/ui/core/hanzi.js、web/ui/workshop/model/{register,links,glance,names,talk}.js、views/hits.js）。
 //   寻着的几个字照位置点朱：点的是稿子上原来的字，不替人改写。
 const fs = require('fs'), os = require('os'), path = require('path');
 const { installFakeDom, copyModules } = require('./lib/workshop-fake-dom.js');
@@ -17,9 +17,9 @@ const SC = { id: 'k', name: '甲朝', overview: '甲朝初年，寧遠孤懸關�
   installFakeDom();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-ws-seek-'));
   try {
-    const load = copyModules(dir, ['register', 'links', 'glance', 'names', 'talk', 'hanzi'].map((f) => 'ui/workshop/model/' + f + '.js').concat('ui/workshop/views/hits.js'));
-    const [{ register, seek, inText, wordsOf }, { rosterOf, searchRoster }, { findPeople }, { nameBook, suggest }, { quoteOf }, { fold }, { lit }] =
-      await Promise.all(['model/register', 'model/links', 'model/glance', 'model/names', 'model/talk', 'model/hanzi', 'views/hits'].map((f) => load('ui/workshop/' + f + '.js')));
+    const load = copyModules(dir, ['register', 'links', 'glance', 'names', 'talk'].map((f) => 'ui/workshop/model/' + f + '.js').concat('ui/workshop/views/hits.js', 'ui/core/hanzi.js'));
+    const [{ register, seek, inText }, { rosterOf, searchRoster }, { findPeople }, { nameBook, suggest }, { quoteOf }, { lit }, { fold, wordsOf }] =
+      await Promise.all(['workshop/model/register', 'workshop/model/links', 'workshop/model/glance', 'workshop/model/names', 'workshop/model/talk', 'workshop/views/hits', 'core/hanzi'].map((f) => load('ui/' + f + '.js')));
     const rows = register(SC), first = (q) => { const g = seek(rows, q)[0]; return g ? g.rows[0].text : ''; };
 
     check(first('袁崇煥') === '袁崇焕' && first('赵率教') === '趙率教' && first('後金') === '后金' && first('oirat 衛拉特') === 'Oirat 卫拉特', '底册：繁简互寻，不分大小写');

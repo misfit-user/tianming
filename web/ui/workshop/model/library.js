@@ -2,7 +2,7 @@
 // 资料一份一条：{ name 文件夹里的带着路径, dir 哪个文件夹 | '', kind, size 几个字节, chars, lines, script, toc, marks, opening 开头一截, body() → Promise<Blob> }（见 intake.js）
 import { read as readText, seek, patternOf, chapterAt, chapterEnd, byteAt } from './tome.js';
 import { createLens, bytes } from './jsonlens.js';
-import { plainly } from './hanzi.js';
+import { plainly } from '../../core/hanzi.js';
 import { WHOLE } from './intake.js';
 
 export const KIND_CN = { text: '文本', table: '表格', json: 'JSON', word: 'Word', book: '电子书', page: '网页' };

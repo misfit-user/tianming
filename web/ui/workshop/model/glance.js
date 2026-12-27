@@ -6,7 +6,7 @@
 
 import { openingBrief } from './asks.js';
 import { linkAt, rosterOf } from './links.js';
-import { fold } from './hanzi.js';
+import { fold } from '../../core/hanzi.js';
 
 const isPlain = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 const arr = (v) => (Array.isArray(v) ? v : []);

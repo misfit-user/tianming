@@ -5,7 +5,7 @@ import { valueName } from './naming.js';
 import { adminTrees, variableRows, timelineRows } from './dialect.js';
 import { parse, format, resolve, has } from './path.js';
 import { isPicture } from './pictures.js';
-import { fold } from './hanzi.js';
+import { fold, wordsOf } from '../../core/hanzi.js';
 
 const isPlain = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 const levelName = (v) => (v ? valueName(null, ['adminHierarchy', 'divisions', 0, 'level'], String(v)) || String(v) : '');
@@ -89,7 +89,6 @@ export function seek(rows, text, page = '') {
   for (const [, row] of hits) { if (!groups.has(row.kind)) groups.set(row.kind, []); groups.get(row.kind).push(row); }
   return [...groups].map(([kind, list]) => ({ kind, rows: list }));
 }
-export const wordsOf = (text) => fold(String(text || '').trim()).split(/\s+/).filter(Boolean);
 
 // 文中写到的：小传、描述、规则这些成句的话里含着它的 → 同上的一行行，sub 是那一截话，go.word 是到了那一格要点出来的字。
 // 地图里的、图的编码不寻（没有成句的话，又极大），程序与修史的自记（_ 打头的键）不寻；一条里两格写着同一截话的只列头一格（简述、详述）

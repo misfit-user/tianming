@@ -3,7 +3,7 @@
 import { register, seek } from './register.js';
 import { posOf, relocate } from './align.js';
 import { format } from './path.js';
-import { fold } from './hanzi.js';
+import { fold } from '../../core/hanzi.js';
 
 // 章、字段、特质的名字多是平常用的词（「人物」「规则」「勤政」），话里写到不算点名；要点它们，从「@」的单子里挑
 const PLAIN = new Set(['章', '字段', '特质']);

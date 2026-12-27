@@ -3,8 +3,7 @@
 import { h, replaceChildren as put } from '../../core/dom.js';
 import { dayOf, hourOf } from '../model/days.js';
 import { oweOf, quoteOf } from '../model/talk.js';
-import { wordsOf } from '../model/register.js';
-import { fold } from '../model/hanzi.js';
+import { fold, wordsOf } from '../../core/hanzi.js';
 import { lit } from '../views/hits.js';
 import { linkBtn } from './values.js';
 import { overlay } from './overlay.js';

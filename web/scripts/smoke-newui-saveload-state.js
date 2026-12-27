@@ -43,6 +43,7 @@ function check(cond, msg) {
       'ui/core/numerals.js',
       'ui/core/dom.js',
       'ui/core/hant.js',
+      'ui/core/hanzi.js',
       'ui/core/places.js',
       'ui/core/plain.js',
       'ui/core/settings.js',

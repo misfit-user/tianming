@@ -1,7 +1,7 @@
 // 长文翻检：资料留在盘上（一份 UTF-8 的 Blob），不整份读进来。先从头过一遍（survey），记下每一截从第几个字、第几行起，有哪些章目；
 // 往后要看哪一段就读哪一截（read），要找一句话就一截一截过（seek）。字位照 JS 字符串数，与国师看到的、回话里写的是同一把尺。
 import { BLOCK, bytesOf } from './encoding.js';
-import { isFan, isJian, kinds } from './hanzi.js';
+import { isFan, isJian, kinds } from '../../core/hanzi.js';
 
 // 末尾断在半个字上的，那半个字留给下一截
 function whole(b) {

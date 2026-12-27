@@ -6,7 +6,7 @@
 // strict 的这几处认不出要标；其余（党派、家族、师承、父母、事件牵涉的人与势力……）多是史料原文或只作记述，给名录可选，认不出也不标。
 import { entityTitle, entitySub } from './catalog.js';
 import { get } from './path.js';
-import { fold } from './hanzi.js';
+import { fold } from '../../core/hanzi.js';
 
 const arr = (v) => (Array.isArray(v) ? v : []);
 const isPlain = (v) => v != null && typeof v === 'object' && !Array.isArray(v);

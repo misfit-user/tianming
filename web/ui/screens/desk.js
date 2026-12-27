@@ -52,6 +52,7 @@ import { openAllVars } from './allvars.js';
 import { openGazette } from './gazette.js';
 import { openAnnals } from './annals.js';
 import { settlementOf, villageFactor } from '../model/settlement.js';
+import { fold } from '../core/hanzi.js';
 import { openSaves } from './saves.js';
 import { createMapMarks, markOf } from './mapmarks.js';
 
@@ -681,7 +682,8 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   function seekRegion(q) {
     const name = String(q || '').trim();
     if (!name || dive.mode !== 'map' || dive.busy) return;
-    const i = mapRegionList.findIndex((r) => r.name === name) >= 0 ? mapRegionList.findIndex((r) => r.name === name) : mapRegionList.findIndex((r) => r.name && r.name.includes(name));
+    const want = fold(name), whole = mapRegionList.findIndex((r) => fold(r.name || '') === want);
+    const i = whole >= 0 ? whole : mapRegionList.findIndex((r) => fold(r.name || '').includes(want));
     if (i < 0) { bus.emit('kernel:toast', { text: `舆图上无「${name}」` }); return; }
     const r = mapRegionList[i];
     flyMapTo(r.center, Math.min(map.pose().dist, 520), () => {

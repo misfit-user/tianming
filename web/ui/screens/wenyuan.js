@@ -4,6 +4,7 @@
 import { h, replaceChildren } from '../core/dom.js';
 import { bus } from '../core/bus.js';
 import { num } from '../core/numerals.js';
+import { seeker } from '../core/hanzi.js';
 import { hant } from '../core/hant.js';
 import { ce } from '../kit/index.js';
 
@@ -35,7 +36,7 @@ export function createWenyuan({ root, game, profile, onPerson }) {
   const T = () => profile().wenyuan || { title: '文苑', sub: '', acts: [] };
 
   function rows() {
-    const out = all.filter((x) => (!cat || x.cat === cat) && (!genre || x.genre === genre) && (!onlyKept || x.preserved) && (!hideBanned || !x.forbidden) && (!q || x.needle.includes(q)));
+    const hit = seeker(q), out = all.filter((x) => (!cat || x.cat === cat) && (!genre || x.genre === genre) && (!onlyKept || x.preserved) && (!hideBanned || !x.forbidden) && hit(x.needle));
     if (sort === 'quality') out.sort((a, b) => b.quality - a.quality);
     else if (sort === 'author') out.sort((a, b) => a.author.localeCompare(b.author, 'zh'));
     else out.sort((a, b) => (a.preset - b.preset) || ((b.turn ?? -1) - (a.turn ?? -1)) || (b.idx - a.idx));

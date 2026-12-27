@@ -4,6 +4,7 @@
 import { h, replaceChildren } from '../core/dom.js';
 import { bus } from '../core/bus.js';
 import { num } from '../core/numerals.js';
+import { seeker } from '../core/hanzi.js';
 import { ce, juan } from '../kit/index.js';
 import { EDICT_LABEL } from './annals.js';
 
@@ -35,7 +36,8 @@ export function createArchive({ root, game, profile, onPerson }) {
   // 人、地两筛跨库；字与事类只筛本库
   const crossOk = (x) => (!who || x.persons.includes(who)) && (!where || x.factions.includes(where) || x.regions.includes(where));
   function filtered() {
-    return all.filter((x) => x.cat === cat && crossOk(x) && (!type || x.type === type) && (!q || x.needle.includes(q)));
+    const hit = seeker(q);
+    return all.filter((x) => x.cat === cat && crossOk(x) && (!type || x.type === type) && hit(x.needle));
   }
 
   function renderLeft() {
@@ -161,7 +163,7 @@ export function createArchive({ root, game, profile, onPerson }) {
   }
   function jump(y) {
     cat = y.cat; type = ''; limit = PAGE;
-    if (q && !y.needle.includes(q)) { q = ''; search.value = ''; }
+    if (!seeker(q)(y.needle)) { q = ''; search.value = ''; }
     if (!crossOk(y)) { who = ''; where = ''; }
     sel = y.id;
     renderLeft();

@@ -1,7 +1,7 @@
 // 剧本工坊 · 寻到的那一处：翻到了那一页，再把那一格露出来、朱笔圈一圈；寻的是文中的字，就选中那几个字。
 // 那一格没摆出来的（太大的一块、程序自记），退到收着它的那一层。
 import { parse, format } from '../model/path.js';
-import { fold } from '../model/hanzi.js';
+import { fold } from '../../core/hanzi.js';
 
 const STAY = 2400;   // 圈留这么久（毫秒）
 const away = (x) => { const c = x.closest('.ws-dir, .meta'); return !!c && (!c.matches('.meta') || getComputedStyle(c).display === 'none'); };   // 名录里那一行不算；编号的列平时收着

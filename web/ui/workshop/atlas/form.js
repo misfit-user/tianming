@@ -4,7 +4,7 @@ import { h } from '../../core/dom.js';
 import { slip } from '../views/slip.js';
 import { roster } from '../views/roster.js';
 import { lots } from '../views/choice.js';
-import { fold } from '../model/hanzi.js';
+import { fold } from '../../core/hanzi.js';
 
 export const field = (label, control, hint = '') => h('div.ws-f', h('label', label), h('div.ws-v', control, hint ? h('p.ws-hint', hint) : null));
 

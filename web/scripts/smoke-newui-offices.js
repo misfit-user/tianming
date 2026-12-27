@@ -108,6 +108,8 @@ const dept = (i, group, name, positions, o = {}) => {
     ring('辛52');
     find('辛');
     check(men().length === 60 && men()[52].has('on') && !men()[0].has('on') && says().startsWith('以辛52为'), '换个字再检，圈着的那人还圈着，站在后头的也添到他');
+    find('某地知縣');
+    check(men().length === 1 && men()[0].getAttribute('data-person') === '己', '按官名检，写繁体也找得着');
     find('没有这人');
     check(men().length === 0 && all('q-rx-row', rx())[0].textContent === '无人合此' && says() === '', '检不着的，卷上写明，卷尾不留令');
     find('');

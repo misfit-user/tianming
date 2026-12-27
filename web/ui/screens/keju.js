@@ -5,6 +5,7 @@
 import { h, replaceChildren } from '../core/dom.js';
 import { bus } from '../core/bus.js';
 import { num } from '../core/numerals.js';
+import { seeker } from '../core/hanzi.js';
 import { ce, juan } from '../kit/index.js';
 import { hantName } from '../core/hant.js';   // 金榜人名用刻本字，先转繁体；名次小字是楷体，不转
 
@@ -266,7 +267,7 @@ export function createKeju({ root, game, profile, onPerson, onReform }) {
     if (!posts.length) { toast('当前无空缺官职'); return; }
     let q = '';
     const list = h('div.kj-posts');
-    const draw = () => replaceChildren(list, posts.filter((p) => !q || p.label.includes(q)).slice(0, 80).map((p) => h('button', { type: 'button', onclick: () => {
+    const draw = () => replaceChildren(list, posts.filter((p) => seeker(q)(p.label)).slice(0, 80).map((p) => h('button', { type: 'button', onclick: () => {
       j.close('ok');
       act(() => { K.assign(c.i, p); toast(`${c.name}已授${p.label}`); });
     } }, h('b', p.label), p.rank ? h('small', p.rank) : null)));

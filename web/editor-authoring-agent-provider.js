@@ -240,6 +240,59 @@
     return { text: text, toolCalls: toolCalls, reasoningContent: reasoningContent, truncated: fr === 'length' || fr === 'max_tokens', badToolJson: badToolJson };
   }
 
+  // ── OpenAI 的新接口（/v1/responses） ──
+  // 它新近的推理模型带着工具时，老接口不许思考；有的干脆只开在新的一路上。该走哪一路，听接口在报错里怎么说（见 handleFailure）。
+  // 只在门口换写法：出门照老接口的样子拼好了再换，进门先换回老接口的样子再读，里头不必知道走的是哪一路。
+  // 思考的回执是加了密的一段，各跟着它后头那一件调用，下一问原样带回去：借签名那一格收着，连同那句话夹在哪里（say）。
+  function _responsesEndpoint(url) { return _openaiEndpoint(url).replace(/\/chat\/completions(?=[?#]|$)/, '/responses'); }
+  function _toResponses(b, no) {
+    var input = [], out = { model: b.model, input: input, store: false }, most = b.max_completion_tokens != null ? b.max_completion_tokens : b.max_tokens;
+    function plain(c) { return Array.isArray(c) ? c.map(function(p) { return p.text; }).join('') : c; }
+    b.messages.forEach(function(m) {
+      if (m.role === 'system') out.instructions = plain(m.content);
+      else if (m.role === 'tool') input.push({ type: 'function_call_output', call_id: m.tool_call_id, output: m.content });
+      else if (m.role === 'user') input.push({ role: 'user', content: typeof m.content === 'string' ? m.content : m.content.map(function(p) {
+        return p.type === 'image_url' ? { type: 'input_image', image_url: p.image_url.url, detail: 'auto' } : { type: 'input_text', text: p.text };
+      }) });
+      else {
+        var said = !m.content, calls = (m.tool_calls || []).map(function(c) {
+          var held = []; try { held = JSON.parse(c.extra_content.google.thought_signature); } catch (_) {}   // 没有回执，或换了一路补的那一句：不带
+          return { held: Array.isArray(held) ? held : [], call: { type: 'function_call', call_id: c.id, name: c.function.name, arguments: c.function.arguments } };
+        });
+        var say = function(phase) { if (!said) input.push(Object.assign({ role: 'assistant', content: plain(m.content) }, phase ? { phase: phase } : null)); said = true; };
+        if (!calls.some(function(c) { return c.held.some(function(x) { return x.say != null; }); })) say();
+        calls.forEach(function(c) {
+          c.held.forEach(function(x) { if (x.say != null) say(x.say); else input.push(x); });
+          input.push(c.call);
+        });
+      }
+    });
+    if (most != null) out.max_output_tokens = most;
+    if (b.temperature != null) out.temperature = b.temperature;
+    if (b.tools) { out.tools = b.tools.map(function(t) { return Object.assign({ type: 'function', strict: false }, t.function); }); if (b.tool_choice) out.tool_choice = b.tool_choice; }
+    if (no.sign !== 'none') out.include = ['reasoning.encrypted_content'];
+    out.reasoning = Object.assign({}, b.reasoning, b.reasoning_effort != null && { effort: b.reasoning_effort }, !no.hush && { summary: 'auto' });
+    if (b.stream) out.stream = true;
+    return out;
+  }
+  function _fromResponses(d) {
+    var text = '', refusal = '', calls = [], held = [], why = d.incomplete_details && d.incomplete_details.reason;
+    d.output.forEach(function(it) {
+      if (!it) return;
+      if (it.type === 'reasoning' && it.encrypted_content) held.push({ type: 'reasoning', id: it.id, summary: it.summary || [], encrypted_content: it.encrypted_content });
+      else if (it.type === 'message') {
+        (it.content || []).forEach(function(p) { if (typeof p.text === 'string') text += p.text; else if (p.refusal) refusal += p.refusal; });
+        held.push({ say: it.phase || '' });
+      } else if (it.type === 'function_call') {
+        var call = { id: it.call_id, type: 'function', function: { name: it.name, arguments: it.arguments } };
+        if (held.some(function(x) { return x.type; })) call.extra_content = { google: { thought_signature: JSON.stringify(held) } };
+        calls.push(call); held = [];
+      }
+    });
+    return { choices: [{ message: { role: 'assistant', content: text || null, refusal: refusal || null, tool_calls: calls },
+      finish_reason: d.status === 'incomplete' ? (why === 'max_output_tokens' ? 'length' : why || 'aborted') : calls.length ? 'tool_calls' : 'stop' }], usage: d.usage };
+  }
+
   // 只在内存关联可信的接收结构，不能让响应正文伪造诊断字段。绝不收集正文/参数/URL/key。
   var _wireShapes = new WeakMap();
   function _logWire(info) {
@@ -423,7 +476,7 @@
     }
     if (!/^(?:data:|event:|id:|retry:|:)/.test(raw)) throw _responseError('invalid-json', 'API 未返回有效 JSON 或事件流，本轮工具未执行；请检查中转响应格式。');
     var kind = '', seen = false, done = false, finish = null, usage = null, wire = _wireShape('sse'), sawPrimary = false;
-    var message = { role: 'assistant', content: '', tool_calls: [] }, tools = new Map(), settled = [], blocks = new Map(), parts = [];
+    var message = { role: 'assistant', content: '', tool_calls: [] }, tools = new Map(), settled = [], blocks = new Map(), parts = [], items = [], answer = null;
     function select(value) {
       if (kind && kind !== value) throw _responseError('mixed-stream', 'API 混用了不同事件协议，本轮工具未执行。');
       kind = value; seen = true;
@@ -498,6 +551,13 @@
       } else {
         var type = d.type || eventName;
         if (type === 'ping') return;
+        if (/^response\./.test(type)) {   // 新接口：末一件里是整份回话；也有中转在那一件里不写内容，就用一路收齐的
+          select('responses');
+          if (type === 'response.failed') throw _responseError('provider-error', 'API 流中返回错误，本轮工具未执行；请检查服务状态后重试。');
+          if (type === 'response.output_item.done') items.push(d.item);
+          if (type === 'response.completed' || type === 'response.incomplete') { answer = d.response || {}; done = true; }
+          return;
+        }
         if (!/^(message_start|message_delta|message_stop|content_block_start|content_block_delta|content_block_stop)$/.test(type)) throw _responseError('unsupported-stream', 'API 事件协议不受当前端点支持，本轮工具未执行。');
         select('anthropic');
         if (type === 'message_start') usage = d.message && d.message.usage;
@@ -540,6 +600,10 @@
       _wireShapes.set(assembled, wire);
       return assembled;
     }
+    if (kind === 'responses') {
+      if (!answer) throw _responseError('incomplete-stream', 'API 事件流未完整结束，本轮工具未执行；请重试。');
+      return Object.assign({}, answer, { output: Array.isArray(answer.output) && answer.output.length ? answer.output : items });
+    }
     if (kind === 'gemini') return { candidates: [{ content: { parts: parts }, finishReason: finish }], usageMetadata: usage };
     var content = Array.from(blocks.keys()).sort(function(a, b) { return a - b; }).map(function(k) {
       var b = blocks.get(k);
@@ -575,6 +639,13 @@
           if (!part) return;
           if (typeof part.text === 'string' && part.text) emit({ kind: part.thought ? 'think' : 'text', text: part.text });
         });
+      } else if (/^response\./.test(d.type)) {
+        var bit = typeof d.delta === 'string' && d.delta;
+        if (d.type === 'response.output_item.added' && d.item && d.item.type === 'function_call' && d.item.name) emit({ kind: 'tool', index: d.output_index, name: d.item.name });
+        else if (d.type === 'response.reasoning_summary_part.added' && d.summary_index) emit({ kind: 'think', text: '\n\n' });
+        else if (bit && d.type === 'response.function_call_arguments.delta') emit({ kind: 'args', index: d.output_index, text: bit });
+        else if (bit && d.type === 'response.output_text.delta') emit({ kind: 'text', text: bit });
+        else if (bit && /^response\.reasoning_(?:summary_)?text\.delta$/.test(d.type)) emit({ kind: 'think', text: bit });
       } else if (d.type === 'content_block_start' && d.content_block) {
         if (d.content_block.type === 'tool_use' && d.content_block.name) emit({ kind: 'tool', index: d.index, name: d.content_block.name });
       } else if (d.type === 'content_block_delta' && d.delta) {
@@ -637,6 +708,8 @@
         try { return JSON.parse(data).type === 'message_stop'; } catch (_) { return false; }
       });
     }
+    // 新接口不写 [DONE]，末一件是 response.completed，往往比留着的那点尾巴长：认出它开了头，就等它后头那个空行
+    var CLOSING = /"type": ?"response\.(?:completed|incomplete|failed)"/, closing = false;
     return new Promise(function(resolve, reject) {
       var settled = false;
       function end(error, value, stopBody) {
@@ -658,6 +731,9 @@
             if (peek) peek.feed(piece);
             var probe = tail + piece;
             if (terminal(probe)) { end(null, _decodeResponse(chunks.join('')), true); return; }
+            if (!closing && CLOSING.test(probe)) { closing = true; probe = probe.slice(probe.search(CLOSING)); }
+            var blank = closing && /\r?\n\r?\n/.exec(probe);
+            if (blank) { var all = chunks.join(''); end(null, _decodeResponse(all.slice(0, all.length - probe.length + blank.index)), true); return; }
             tail = probe.slice(-2048); read();
           } catch (e) { end(e); }
         }, function(e) { end(e); });
@@ -681,8 +757,8 @@
       : (u.input_tokens_details && u.input_tokens_details.cached_tokens != null ? u.input_tokens_details.cached_tokens
       : (u.prompt_cache_hit_tokens != null ? u.prompt_cache_hit_tokens
       : (u.cached_tokens != null ? u.cached_tokens : u.cachedContentTokenCount)))));
-    var cacheWrite = value(u.cache_creation_input_tokens);
-    var out = { inputTokens: input, outputTokens: output, totalTokens: total, source: 'provider', inputIncludesCache: (u.prompt_tokens != null || u.promptTokenCount != null) };
+    var cacheWrite = value(u.cache_creation_input_tokens != null ? u.cache_creation_input_tokens : u.input_tokens_details && u.input_tokens_details.cache_write_tokens);
+    var out = { inputTokens: input, outputTokens: output, totalTokens: total, source: 'provider', inputIncludesCache: (u.prompt_tokens != null || u.promptTokenCount != null || u.input_tokens_details != null) };
     if (cacheRead !== null) out.cacheReadTokens = cacheRead;
     if (cacheWrite !== null) out.cacheWriteTokens = cacheWrite;
     return out;
@@ -765,7 +841,7 @@
 
   // 各个接口、模型有各自的脾气：新的推理模型不认 max_tokens（只认 max_completion_tokens），不许动温度；有的一回写不了要的那么长；
   // 有的开着思考就不许带 tool_choice。400/422 里点了名的，改掉那一样当场重发；改了就通的记下来，往后一开头便照着来，不必回回先碰一次壁。
-  var _habits = Object.create(null);   // 'url|model' → { rename, temp, choice, sign, most（一回最多写多少）}
+  var _habits = Object.create(null);   // 'url|model' → { rename, temp, choice, sign, hush（思考的梗概不给看）, most（一回最多写多少）, way（'new' 走新接口 | 'mute' 新接口也没有，在老接口上不思考）}
   // 报错里的上限有各种说法：[1, 8192]、between 1 and 8192、at most 8192、<= 8192、最大值为 8192……。错误码、模型名里的数不带这类说法，不算
   var _MOST_RE = new RegExp('max_?(?:completion_?|output_?)?tokens[\\s\\S]{0,120}?(?:'
     + '\\b[01]\\s*(?:\\(inclusive\\)\\s*)?(?:[,，~～–-]|to|and|到|至)|at most|less than or equal to|<=|≤|> |up to|no more than|not exceed'
@@ -778,6 +854,8 @@
     if (body.temperature != null && /temperature/i.test(said)) return { temp: true };
     if (body.tool_choice && /tool_choice/i.test(said)) return { choice: true };   // 送的本就是 auto，不写也是它
     if ((marks.bare || marks.kept) && /thought[\s_-]?signature/i.test(said)) return { sign: marks.bare ? 'fill' : 'none' };   // 缺的先补上免验的那一句；真签名它也不认，就一律写那一句
+    if (marks.fresh && marks.fresh.sign !== 'none' && /encrypted[\s_-]?content|type '?reasoning|required '?reasoning/i.test(said)) return { sign: 'none' };   // 新接口上的思考回执：这个模型没有，或换了钥匙解不开
+    if (marks.fresh && !marks.fresh.hush && /reasoning[\s\S]{0,20}summar/i.test(said)) return { hush: true };
     return null;
   }
 
@@ -804,7 +882,9 @@
 
     var no = Object.assign({}, _habits[blindKey], opts._no);   // 这个接口不收什么：先前碰过的，加上这一问里刚碰上的
     if (no.most) maxTok = Math.min(maxTok, no.most);
-    var marks = { kept: 0, bare: 0 };   // 带着签名回去的有几件；头一件调用没有签名的有几步
+    var gemini = _isGeminiNative(cfg.url), anthropic = !gemini && _isAnthropic(cfg.url);
+    var named = /\/responses(?:[?#]|$)/i.test(cfg.url), fresh = !gemini && !anthropic && (named || no.way === 'new');   // 地址里写明了、或接口说过该走的，走 OpenAI 的新接口
+    var marks = { kept: 0, bare: 0, fresh: fresh && no };   // 带着签名回去的有几件；头一件调用没有签名的有几步
     function signOf(tc, i) {
       if (tc.sign && tc.by === cfg.model && no.sign !== 'none') { marks.kept++; return tc.sign; }
       if (i) return '';   // 一齐调几件的，签名只在头一件上
@@ -812,9 +892,7 @@
       marks.bare++; return '';
     }
 
-    // 三路 provider：gemini 原生 / anthropic 原生(api.anthropic.com) / openai-compat（含一切第三方中转）
-    var gemini = _isGeminiNative(cfg.url);
-    var anthropic = !gemini && _isAnthropic(cfg.url);
+    // 三路 provider：gemini 原生 / anthropic 原生(api.anthropic.com) / openai-compat（含一切第三方中转；新旧两个接口）
     // S4 · 实时显示：请求真流式，边收边旁听（Gemini 原生要换端点，不开）；中转不认就自动关掉整段重取
     var streamOff = !!opts._streamOff, wantStream = opts.stream === true && !gemini && !streamOff;
     var endpoint, headers, body;
@@ -830,7 +908,7 @@
       body = _toAnthropic(conversation, system, tools, maxTok, cfg.model);
       if (wantStream) body.stream = true;
     } else {
-      endpoint = _openaiEndpoint(cfg.url);
+      endpoint = fresh ? _responsesEndpoint(cfg.url) : _openaiEndpoint(cfg.url);
       headers = { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + cfg.key };
       body = _toOpenAI(conversation, system, tools, maxTok, cfg.model, cfg.temp, signOf);
       if (opts.explicitStream === true) body.stream = true;
@@ -841,11 +919,15 @@
       if (no.rename && b.max_tokens != null) { b.max_completion_tokens = b.max_tokens; delete b.max_tokens; }
       if (no.temp) delete b.temperature;
       if (no.choice) delete b.tool_choice;
+      if (no.way === 'mute' && b.tools) b.reasoning_effort = 'none';
       return b;
     }
+    function post(b, o) { return _fetchJSON(endpoint, { method: 'POST', headers: headers, body: JSON.stringify(fresh ? _toResponses(b, no) : b) }, o); }
     try { body = dress(body); }
     catch (optionError) { return Promise.reject(optionError); }
     function _parseResp(data) {
+      if (opts._no) _habits[blindKey] = Object.assign({}, _habits[blindKey], no);   // 照这样问，它收了：记下来
+      if (data && Array.isArray(data.output) && (data.object === 'response' || data.output.some(function(it) { return it && it.type; }))) data = _fromResponses(data);
       var parsed = gemini ? _parseGemini(data) : (anthropic ? _parseAnthropic(data) : _parseOpenAI(data));
       parsed.toolCalls.forEach(function(tc) { if (tc.sign) tc.by = cfg.model; });
       parsed.usage = _reportedUsage(data);
@@ -878,7 +960,7 @@
       if (!anthropic && !gemini && (streamRepaired || opts.explicitStream === true)) fbBody.stream = true;
       // 文本兜底的正文是工具调用 JSON，不该当成国师的话实时显示
       if (typeof opts.onDelta === 'function') { try { opts.onDelta({ kind: 'reset' }); } catch (_) {} }
-      return _fetchJSON(endpoint, { method: 'POST', headers: headers, body: JSON.stringify(fbBody) }, Object.assign({}, opts, { onDelta: null })).then(function(data) {
+      return post(fbBody, Object.assign({}, opts, { onDelta: null })).then(function(data) {
         var parsed = _parseResp(data);
         parsed.fallback = true; parsed.responseInfo.format = 'json-compat';
         if (parsed.truncated || parsed.badToolJson || parsed.interrupted) { parsed.fallback = true; return parsed; }
@@ -890,7 +972,7 @@
     }
 
     var usedTextFallback = !!opts.textToolFallback, streamRepaired = false, ccRepaired = false, sent = null;
-    function nativeCall() { sent = body; return _fetchJSON(endpoint, { method: 'POST', headers: headers, body: JSON.stringify(body) }, opts).then(function(data) {
+    function nativeCall() { sent = body; return post(body, opts).then(function(data) {
       var parsed = _parseResp(data);
       if (parsed.truncated || parsed.badToolJson || parsed.interrupted) return parsed;
       if (parsed.toolCalls.length) return parsed;
@@ -915,7 +997,9 @@
       var _ovf0 = !!(e && e.status === 400 && _OVERFLOW_RE.test(_msg0));
       // 参数不收：不等于模型不支持 tools。只改点了名的那一样，工具、历史思考、预算、取消都照旧
       var drop = !_ovf0 && e && (e.status === 400 || e.status === 422) && _refusal(e.said || _msg0, sent, maxTok, marks);
-      if (drop) return again(conversation, { _no: Object.assign({}, no, drop) }).then(function (r) { _habits[blindKey] = Object.assign({}, _habits[blindKey], drop); return r; });
+      // 「带着工具要思考，请走 /v1/responses」「这个模型只开在 v1/responses」：照它说的换一路
+      if (!drop && !_ovf0 && e && !no.way && !fresh && !gemini && !anthropic && (e.status === 400 || e.status === 404) && /v1\/responses|responses api/i.test(e.said || _msg0)) drop = { way: 'new' };
+      if (drop) return again(conversation, { _no: Object.assign({}, no, drop) });
       // 图收不了：报错里提到图的当场去掉图重发；没说明白的，等文本兜底也不成再试这一条
       if (!_ovf0 && e && (e.status === 413 || /^(400|404|415|422)$/.test(String(e.status)) && (_IMAGE_RE.test(_msg0) || usedTextFallback)) && _hasImages(conversation)) {
         var why = e.status === 413 || _IMAGE_BAD_RE.test(_msg0) ? 'bad' : 'blind';
@@ -932,6 +1016,8 @@
         if (typeof opts.onDelta === 'function') { try { opts.onDelta({ kind: 'stream-off' }); } catch (_) {} }
         return (usedTextFallback ? fallbackTextCall() : nativeCall()).catch(handleFailure);
       }
+      // 新的一路头一回就没走通（中转没开、或另有不收的）：回老接口，带着工具时不思考
+      if (fresh && !named && !_ovf0 && e && e.status >= 400 && [401, 403, 429].indexOf(e.status) < 0 && (_habits[blindKey] || {}).way !== 'new') return again(conversation, { _no: Object.assign({}, no, { way: 'mute' }) });
       // 真实中转曾将未声明 stream 的请求只回传 choices:[] + DONE。
       // 同一输入/工具/预算显式协商流式一次；仍无候选则原样失败，不能造空助手续轮。
       if (!anthropic && !gemini && !streamRepaired && opts.explicitStream !== true && body.stream !== true && e && e.code === 'authoring-response-missing-candidate' && e.wire && e.wire.choices === 0) {

@@ -36,26 +36,28 @@ function holderView(entry, pos) {
     party: c.party || '', location: c.location || '', portrait: c.portrait || '', travel, dead: c.alive === false
   };
 }
-function positionView(pos, path, deptName) {
+function positionView(pos, path, deptName, dyn = false) {
   const stats = fn('_offPositionStats') ? w._offPositionStats(pos) : { headCount: 1, actualCount: 0, vacant: 1 };
   const entries = fn('_offAllHolderEntries') ? w._offAllHolderEntries(pos) : (pos.holder ? [{ name: pos.holder }] : []);
   const pe = pos._pendingEdict && pos._pendingEdict.turn === G().turn ? pos._pendingEdict : null;
   // 按制不除（剧本写 vacantByRule·11-13）：此职按当时制度不除人，空着的员额不记「缺」
   const byRule = !!pos.vacantByRule && stats.vacant > 0;
   return {
-    path, dept: deptName, name: pos.name || '', rank: pos.rank || '', level: rankLevel(pos.rank), duties: String(pos.desc || pos.duties || ''),
+    path, dept: deptName, dyn, name: pos.name || '', rank: pos.rank || '', level: rankLevel(pos.rank), duties: String(pos.desc || pos.duties || ''),
     head: stats.headCount, actual: stats.actualCount, vacant: byRule ? 0 : stats.vacant, byRule, unnamed: Math.max(0, stats.actualCount - entries.length),
     holders: entries.map((e) => holderView(e, pos)),
     pending: pe ? { line: pe.edictLine || '', from: pe.prevHolder || '', to: pe.newHolder || '' } : null
   };
 }
+// dyn：编制外（内核照人物实际官职临时归集的一堆，_offDynamic）——那里没有可除授的席位，任命、廷推一概不成
 function deptView(d, path) {
-  const positions = (d.positions || []).map((p, j) => positionView(p, path.concat(['p', j]), d.name || ''));
+  const dyn = !!d._offDynamic;
+  const positions = (d.positions || []).map((p, j) => positionView(p, path.concat(['p', j]), d.name || '', dyn));
   const subs = (d.subs || []).map((s, k) => deptView(s, path.concat(['s', k])));
   const sum = (key) => positions.reduce((n, p) => n + p[key], 0) + subs.reduce((n, s) => n + s.total[key], 0);
-  return { path, name: d.name || '', desc: String(d.desc || ''), positions, subs, total: { head: sum('head'), actual: sum('actual'), vacant: sum('vacant') } };
+  return { path, dyn, name: d.name || '', desc: String(d.desc || ''), positions, subs, total: { head: sum('head'), actual: sum('actual'), vacant: sum('vacant') } };
 }
-// 某廷某组的衙署（顶层部门），附员额总数
+// 某廷某组的衙署（顶层部门），附归在哪一类、员额总数
 export function departments(court, group = 'all') {
   const tree = G().officeTree || [];
   const out = [];
@@ -64,7 +66,7 @@ export function departments(court, group = 'all') {
     const c = classify(d);
     if (c.court !== court || (group !== 'all' && c.group !== group)) return;
     const v = deptView(d, [i]);
-    out.push({ path: [i], name: v.name, desc: v.desc, total: v.total });
+    out.push({ path: [i], group: c.group, dyn: v.dyn, name: v.name, desc: v.desc, total: v.total });
   });
   return out;
 }

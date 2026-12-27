@@ -6841,8 +6841,8 @@
     },
     {
       "path": "ui/adapter/offices.js",
-      "sha256": "5deaa010b86c6b36d0e6aee634c5bcaf1bc627808a83594d703f2503066664a9",
-      "size": 11224
+      "sha256": "b7dfebf9576a902ff34a670b84736dc5c5f7e499932d78929ac9754975f8995a",
+      "size": 11482
     },
     {
       "path": "ui/adapter/prison.js",
@@ -7421,8 +7421,8 @@
     },
     {
       "path": "ui/screens/desk.js",
-      "sha256": "41ce956e9ed1f870307041de394b5a26d0405cd56eeb359c85fd8dcb5aca7497",
-      "size": 134709
+      "sha256": "1ca2b9612d2b3363914d619c025f03ac6eb2038745d785718a1e62cf0c85c44d",
+      "size": 134772
     },
     {
       "path": "ui/screens/docket.css",
@@ -7591,13 +7591,13 @@
     },
     {
       "path": "ui/screens/offices.css",
-      "sha256": "af2fc656e12271d1943e28a6690855259c68c1f072d9b9261feb6f727b42e83a",
-      "size": 7786
+      "sha256": "efd2a01b63d880d117b7c170e77fe83897a285f0789eb280e0bd9a8300abd073",
+      "size": 16189
     },
     {
       "path": "ui/screens/offices.js",
-      "sha256": "1a2281e3c3792d092fab561472dd5aa78d58ffd8b489e3f407035b13e6133512",
-      "size": 15753
+      "sha256": "f4e009b2ca4352862942f8ba27b2599532fb87d43a7a8dff38bc8b9eaebe93a6",
+      "size": 23612
     },
     {
       "path": "ui/screens/presenter.js",

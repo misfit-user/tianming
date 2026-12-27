@@ -1451,7 +1451,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   // ---------- 人像悬停小签（照 CK3 悬停人物）：凡写了 data-person 的人像、人名，悬停出一张小签——像、名与字、职衔品级、年齿势力党派、所在、
   // 与我（元首看其忠诚，余者看交游里与我的亲疏）；寻人单里一行已写全，不再出。原生 title 拿掉，免得两张签叠着
   let tipPeople = null, tipTurn = -1;
-  function personTip(name) {
+  function personTip(name, hint = '点开人物窗') {
     const turn = game.select.date().turn;
     if (!tipPeople || tipTurn !== turn) { tipPeople = new Map(game.select.people({ dead: true }).map((p) => [p.name, p])); tipTurn = turn; }
     const p = tipPeople.get(name);
@@ -1467,13 +1467,13 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
         h('p', [p.age ? `${num(p.age)}岁` : '', p.faction, p.party].filter(Boolean).join(' · ')),
         p.dead ? h('p.bad', `已故${p.deathReason ? '：' + p.deathReason : ''}`) : p.location ? h('p', `在${p.location}`) : null,
         tome ? h('p.tome', tome) : null,
-        h('small', '点开人物窗 · 右键可为'))) };
+        h('small', `${hint} · 右键可为`))) };
   }
   root.addEventListener('pointerover', (e) => {
     const t = e.target && e.target.closest ? e.target.closest('[data-person]') : null;
     if (!t || !t.dataset.person || t._tiao || t.closest('.xr')) return;
     t.removeAttribute('title');
-    tiao(t, () => (t.dataset.person ? personTip(t.dataset.person) : null));
+    tiao(t, () => (t.dataset.person ? personTip(t.dataset.person, t.dataset.hint) : null));
   }, true);
   // ---------- 可为：右键人像（立轴、图志、列传、立像）出一张交互单，照 CK3 右键人物——按五渠道分组，做不了的灰着、写明差什么 ----------
   // 老桥（phase8-formal-bridge）在 document 的捕获段抢右键：按钮文字里带人名就钉到老右栏「臣」，还把事件掐了，
@@ -1829,7 +1829,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     e.stopPropagation(); e.preventDefault();
     endPick(true);
   }, true);
-  const officesPage = createOffices({ root, game, profile: () => prof, role, onPerson: (name) => { if (!booksDocked()) officesPage.hide(); renwu.show(name); } });
+  const officesPage = createOffices({ root, game, profile: () => prof, role, beside: () => booksDocked(), onPerson: (name) => { if (!booksDocked()) officesPage.hide(); renwu.show(name); } });
   // 舆图上诸册靠右展开（atlas.css）：册里点人名，左边开人物窗、册不收，两扇并看；开寻人则收起诸册（同在右边一扇）。
   // 给别的册让位的，缘由是 swap：改制合上本要回到科举，让位时不回
   function booksDocked() { return homeMap() && el.classList.contains('inmap'); }

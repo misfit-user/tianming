@@ -159,6 +159,10 @@ function ok(cond, msg) {
     const explicitCoverage = AA.validateDraft(dExplicitId, 'region-coverage');
     ok(!explicitCoverage.ok && /stale-id/.test(explicitCoverage.violations.join('')), '显式 mapRegionId 失效时拒绝回退同名地块');
 
+    const late = (bio, startYear = 840) => AA.validateDraft({ startYear, characters: [{ name: '甲', bio }] }, 'timeline-compliance').violations.map((x) => (/纪年「(\d+)」/.exec(x) || [])[1]).join();
+    ok(['领兵15000人守城，岁饷1,200两。', '率骑1500余人，拨银 1800 两、米1200石。', '有众110000，日行1200里。', '元和十五年生，800年在朝。'].every((t) => late(t) === ''), '时点：兵额、银数、更长的数，不当成年份');
+    ok(late('1127年南渡。') === '1127' && late('先领兵1500人，后死于907') === '' && late('卒于1068, 追赠太师') === '1068' && late('1150年生，1268年死。', 1200) === '1268', '时点：写着往后的年份，照旧指出来');
+
     console.log('— validateDraft 聚合 —');
     const rAll = AA.validateDraft(dF);
     // _defaultChecks 已从 3 组增至 5 组(2026-06 绍宋教训新增 timeline-compliance + char-completeness)·按命名组断言(鲁棒·免再被新增打破)

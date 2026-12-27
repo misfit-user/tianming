@@ -787,6 +787,13 @@
   // ── 时点合规（平行时空·跨剧本）：人物 bio/记忆/履历 + 开局内容(书信/议题/奏疏/已发生事件) 不应出现晚于
   //    startYear 的纪年。剧本始于某时点·人物此刻不知未来(2026-06 绍宋整局教训：bio 通史式写到死后封谥)。
   //    避开未来触发的 rigidHistoryEvents(triggerTurn≥2·设计上描述将来·不扫)。
+  // 一截话里写着的公元纪年。夹在更长的数里的（15000）、后头跟着量词的（领兵 1500 人、拨银 1800 两）是数目，不是年份
+  var _AMOUNT = /^\s*[余多来]?\s*[百千万]?\s*[人名兵卒骑匹户丁员两贯缗石斛斤文门艘里亩顷步余多百千万]/;
+  function _yearsIn(text) {
+    var s = '' + text, out = [], num = /[0-9]+/g, m;
+    while ((m = num.exec(s))) if (/^(?:1[0-9]|20)[0-9]{2}$/.test(m[0]) && !_AMOUNT.test(s.slice(num.lastIndex, num.lastIndex + 8))) out.push(parseInt(m[0], 10));
+    return out;
+  }
   function vTimelineCompliance(draft) {
     var v = [];
     if (!draft) return { ok: true, violations: [] };
@@ -794,9 +801,8 @@
     if (!startYear) return { ok: true, violations: [], details: { skipped: '无 startYear·无法判时点' } };
     function scan(text, who) {
       if (!text || v.length >= 40) return;
-      var m = ('' + text).match(/(?:1[0-9]{3}|20[0-9]{2})/g);
-      if (!m) return;
-      for (var i = 0; i < m.length; i++) { var y = parseInt(m[i], 10); if (y > startYear) { v.push(who + ' 含晚于开始年(' + startYear + ')的纪年「' + y + '」——平行时空·此刻不应记将来'); break; } }
+      var m = _yearsIn(text);
+      for (var i = 0; i < m.length; i++) { var y = m[i]; if (y > startYear) { v.push(who + ' 含晚于开始年(' + startYear + ')的纪年「' + y + '」——平行时空·此刻不应记将来'); break; } }
     }
     (draft.characters || draft.chars || []).forEach(function (c) {
       if (!c) return;

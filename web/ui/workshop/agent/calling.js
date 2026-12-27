@@ -26,9 +26,9 @@ export function actIn(text, acts) {
   const m = /^\s*[/／、]/.exec(text);
   if (!m) return null;
   const rest = text.slice(m[0].length), low = rest.toLowerCase();
-  const act = acts.filter((a) => rest.startsWith(a.label)).sort((a, b) => b.label.length - a.label.length)[0];
+  const all = acts(), act = all.filter((a) => rest.startsWith(a.label)).sort((a, b) => b.label.length - a.label.length)[0];
   if (act) return { act, words: rest.slice(act.label.length).trim(), head: m[0].length + act.label.length };
-  const word = /^[a-z]+(?=\s|$)/.exec(low), by = word && acts.find((a) => a.key === word[0]);
+  const word = /^[a-z]+(?=\s|$)/.exec(low), by = word && all.find((a) => a.key === word[0]);
   return by ? { act: by, words: rest.slice(word[0].length).trim(), head: m[0].length + word[0].length } : null;
 }
 
@@ -49,7 +49,7 @@ export function createCalling(o) {
   function paint() {
     const text = input.value, book = text.trim() ? o.book() : null;
     if (!book) { put(layer); return; }
-    const act = actIn(text, o.acts()), out = [];
+    const act = actIn(text, o.acts), out = [];
     let i = 0;
     if (act) { out.push(h('b', text.slice(0, act.head))); i = act.head; }
     for (const f of book.find(text, picks)) { if (f.at < i) continue; out.push(text.slice(i, f.at), h('u', f.text)); i = f.at + f.text.length; }
@@ -156,7 +156,7 @@ export function createCalling(o) {
       hush = '';
       look();
     },
-    acting: () => actIn(input.value, o.acts()),
+    acting: () => actIn(input.value, o.acts),
     picks: () => picks.slice(),
     keep(list) { picks = list.slice(); }
   };

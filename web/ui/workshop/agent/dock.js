@@ -582,6 +582,8 @@ export async function createDock(shellApi) {
         run: (w) => { setMode(p.id); pen(w); if (w) submit(); else { input.focus(); setStatus('换到「' + p.label + '」：' + p.tip); } } })),
       ...DEPTHS.map((d) => ({ group: '思考', label: d.label, key: d.key, brief: d.id === cur ? '眼下就是这样' : d.brief, more: true, off: mute || can[d.id],
         run: (w) => { setDepth(d.id); pen(w); if (w) submit(); else { input.focus(); setStatus('换到「' + d.label + '」：' + d.tip); } } })),
+      ...(agent.loaded() ? agent.skillList() : []).map((x) => ({ group: '技能', label: x.name, key: '', brief: x.whenToUse || x.description, need: true, more: true, off,
+        run: (w) => { if (w) { pen('照技能「' + x.name + '」办：' + w); submit(); } else setStatus('写上要办什么，回车就照这套做法办'); } })),
       { group: '席上', label: '案头资料', key: 'zi', brief: '附上文件、文件夹、截图；国师随时翻检', plus: true, off: none, run: quiet(() => openPop('books')) },
       { group: '席上', label: '改动账', key: 'gai', brief: '国师落过的每一笔，可撤回', run: quiet(() => { olds.close(); ledger.toggle(); }) },
       { group: '席上', label: '旧话', key: 'jiu', brief: '这一卷上说过的，翻得出来、接得下去', off: none, run: quiet(() => { ledger.close(); olds.toggle(); }) },

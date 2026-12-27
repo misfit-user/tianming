@@ -929,6 +929,7 @@
 .ag-mem > h4 { display: flex; align-items: baseline; gap: .5rem; margin: 0 0 .3125rem; font-weight: 400; font-size: var(--fs-3); letter-spacing: .1em; }
 .ag-mem > h4 > small { margin-left: auto; font-size: var(--fs-1); letter-spacing: 0; color: var(--ink-faint); }
 .ag-mem > .ag-pnote { margin: 0; }
+.ag-mem > ul + .ag-pnote { margin-top: .375rem; }
 .ag-convin { display: block; box-sizing: border-box; width: 100%; min-height: 2lh; max-height: 12rem; field-sizing: content; resize: none; padding: 0 .125rem; border: 0; border-top: 1px solid rgba(var(--lan), .3); font: var(--fs-2)/1.85 var(--f-kai); line-height: round(1.85em, 1px); color: var(--ink);
   background: linear-gradient(180deg, transparent calc(1lh - 1px), rgba(var(--lan), .24) 0) 0 0 / 100% 1lh local; }
 .ag .ag-convin:focus { outline: 0; background-color: rgba(255, 245, 222, .4); }

@@ -7701,8 +7701,8 @@
     },
     {
       "path": "ui/workshop/agent/calling.js",
-      "sha256": "dd48b6b98ae35d1f52f249835d59d7a6e5b4b42e390a35b3e2b99fb0e71e3564",
-      "size": 10006
+      "sha256": "c6ee938f0c0d96216d54fa2600909bc4cf21df460dd8105fb0d05327b96f9173",
+      "size": 10014
     },
     {
       "path": "ui/workshop/agent/charges.js",
@@ -7726,8 +7726,8 @@
     },
     {
       "path": "ui/workshop/agent/context.js",
-      "sha256": "5820184af2a886ea939f87bb5e0b5e1b1d1c35d7897da0f5c8744a0434904257",
-      "size": 8120
+      "sha256": "885e1e919df05f3675eaa51986a7d0ae9194006eb482c560b3253551b1e3e089",
+      "size": 8287
     },
     {
       "path": "ui/workshop/agent/desk.js",
@@ -7736,13 +7736,13 @@
     },
     {
       "path": "ui/workshop/agent/dock.css",
-      "sha256": "db1416c33bc7053841ca3ac06e4fea2890d64afb8585d8159a84dcf17394989c",
-      "size": 90749
+      "sha256": "305903921ba3597fbaaf4c12ac63b452812f1550f925db8c20d247157011b903",
+      "size": 90799
     },
     {
       "path": "ui/workshop/agent/dock.js",
-      "sha256": "e2dacb3b9fad5d6750491ee41565f9f78a7620c89c1df45afaad82cda67a2dfd",
-      "size": 135857
+      "sha256": "0e76e0a86b16429b3fd8880aeb09ae0dee71a915340ba6712360c38a22a8aa8a",
+      "size": 136195
     },
     {
       "path": "ui/workshop/agent/faults.js",

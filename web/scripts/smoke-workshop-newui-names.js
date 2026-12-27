@@ -166,6 +166,23 @@ const BOOK = {
     await settled();
     check(st.mode === 'plan' && all(st.log, (e) => e.has('ag-u')).pop().textContent.includes('理顺边防'), '「/问策 …」换到问策，后面的话照办');
 
+    // ———— 照技能办 ————
+    st.mode = 'review';
+    wipe();
+    type('/人物');
+    check(on() === '人物塑造章法' && rows()[0].includes('丰满既有人物'), '技能也在单子上，写明什么时候用得着：' + J(rows()));
+    press('Enter');
+    check(letter.value === '/人物塑造章法 ' && !st.run, '还没写要办什么，等着');
+    press('Enter');
+    check(!st.run && status().includes('写上要办什么'), '空着不办');
+    type('给赵甲补小传');
+    const k = model.asked.length;
+    model.play([]);
+    press('Enter');
+    await until(() => model.asked.length > k, '照技能办');
+    await settled();
+    check(model.asked[k].includes('照技能「人物塑造章法」办：给赵甲补小传') && model.asked[k].includes('· 赵甲：人物 characters.'), '连同后面的话交过去，点到的人也交代了');
+
     // ———— 国师忙着的时候 ————
     let go;
     const real = globalThis.fetch, gate = new Promise((ok) => { go = ok; });

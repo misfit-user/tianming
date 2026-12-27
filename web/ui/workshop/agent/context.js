@@ -85,7 +85,8 @@ export function contextPane(st, { done, status, thread, books, pack, worth }) {
         : note('还没有。你的偏好、反馈、没做完的事，国师想记下时随折子给你过目。')),
     part('技能 · ' + skills.length + ' 项', '用到才展开全文',
       h('ul', skills.map((x) => item(x.name, SRC[x.source] + (x.pack ? ' · ' + x.pack : ''), x.whenToUse || x.description, x.body,
-        x.source === 'mine' ? dropBtn('技能「' + x.name + '」', () => agent.removeSkill(x.name), { done, status }) : null)))),
+        x.source === 'mine' ? dropBtn('技能「' + x.name + '」', () => agent.removeSkill(x.name), { done, status }) : null))),
+      note('国师用得着时自己会翻，笺上打「/」也点得到。想添一项，等哪件活做顺了，跟国师说「把这套做法记成技能」。')),
     st.books.length ? part('案头资料 · ' + shelves(st.books).length + ' 样', '用到哪截翻哪截', h('div.ag-acts', h('button.ws-pb', { type: 'button', onclick: books }, '翻看、撤下'))) : null];
   return { nodes, paint };
 }

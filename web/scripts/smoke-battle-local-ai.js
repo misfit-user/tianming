@@ -121,6 +121,41 @@ function testTactics(){
     add('t','ming','sword',4100,6700);
     for(let i=0;i<3;i++){enemyAI();assert.equal(a.tx,2500);assert.equal(b.tx,5000);}
   });
+  check('视野暂空仍按公开要地行军，不跟踪隐蔽者的坐标',()=>{
+    function run(x){
+      reset('daishan');MAP._obj={x:2300,y:1950,r:200};
+      const u=add('u','jin','sword',2100,650),t=add('t','ming','sword',x,3150,{hidden:true});
+      u.order='attack';u.target=t.id;u._focusId=t.id;
+      enemyAI();assert.equal(u._aiPoint,0);assert.equal(u.order,'move');assert.equal(u.target,null);assert.equal(u._focusId,null);
+      return [u.tx,u.ty];
+    }
+    assert.deepEqual(run(1000),[2300,1950]);assert.deepEqual(run(7800),[2300,1950]);
+  });
+  check('脱离接战的骑兵、正面拒马的长枪阵不占用夺点人选',()=>{
+    reset('daishan');MAP._obj={x:2300,y:1700,r:200};
+    const tired=add('t','jin','shock',2200,1570,{_withdrawUntil:5}),pike=add('p','jin','spear',2300,1400);
+    const foot=add('s','jin','sword',3000,700);add('raid','ming','shock',2300,1790);
+    enemyAI();assert.equal(tired._aiPoint,null);assert.equal(pike.order,'hold');assert.equal(foot._aiPoint,0);
+    assert.equal(foot.ty,MAP._obj.y);
+  });
+  check('守敌已经入圈时，按看得见的兵力加派接应，各处要点仍有分工',()=>{
+    reset('daishan');MAP._objs=[{x:2400,y:2000,r:220},{x:6700,y:2300,r:200}];MAP._obj=MAP._objs[0];
+    add('a','jin','sword',2200,800);add('b','jin','sword',2600,600);
+    add('c','jin','sword',6600,640);add('d','jin','sword',4200,520);
+    const enemy=add('t','ming','sword',2400,2000,{soldiers:1500,soldiers0:1500});
+    enemyAI();assert.equal(units.filter(u=>u._aiPoint===0).length,2);assert.equal(units.filter(u=>u._aiPoint===1).length,1);
+    enemy.hidden=true;enemyAI();assert.equal(units.filter(u=>u._aiPoint===0).length,1);
+  });
+  check('已占据的要地在敌人逼近时留守，弹尽的弓骑仍能转为近战',()=>{
+    reset('daishan');MAP._obj={x:2000,y:1700,r:220};state.obj={owner:'jin'};
+    const a=add('a','jin','sword',2000,1700);add('x','ming','sword',2000,2140);
+    enemyAI();assert.equal(a.order,'hold');assert.equal(a._aiPoint,0);
+    reset('daishan');const fresh=add('r','jin','horse',2600,720,{ammo:0});add('x','ming','bow',2600,1800);
+    enemyAI();assert(fresh.ammo>0);assert(fresh._skillCd>0);assert.notEqual(fresh.order,'attack');
+    reset('daishan');const h=add('h','jin','horse',2600,720,{ammo:0,_skillCd:15}),t=add('t','ming','bow',2600,1800);
+    enemyAI();assert.equal(h.target,t.id);assert.equal(h.order,'attack');moveUnit(h,1/60);
+    assert.equal(h.ammo,0);assert(dist(h,t)<1080);
+  });
   assert.deepEqual(group,[]);
 }
 vm.runInContext('('+testTactics.toString()+')()',c,{timeout:15000});

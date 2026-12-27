@@ -451,6 +451,7 @@
         var issue = global.TM.LocalArmyAI.marchIssue(game, army, order);
         if (issue) {
           order.status = 'cancelled'; order.stoppedReason = issue; stopMarch(army);
+          army._localMarchStop = {sourceActionId:order.sourceActionId,reason:issue};
           recordClockEvent(game, { kind:'halt', armyId:army.id, armyName:army.name, to:order.toName });
           return;
         }

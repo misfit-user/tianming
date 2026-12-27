@@ -40,7 +40,11 @@
     if (!Array.isArray(G.commandOrders)) G.commandOrders = []; // arch-ok: command-receipt ledger owner, persisted with GM.
     return G.commandOrders;
   }
-  function active(o) { return o && ['pending','delayed','refused'].indexOf(o.status) >= 0; }
+  function active(o) {
+    // 自主调兵有独立发令凭据。一次明确拒绝终结该份调令，后来的新令须另等使程。
+    // 玩家原有军令仍可依原回报流程更议，不能擅自销掉。
+    return o && !(o.internalMarch===true && o.status==='refused') && ['pending','delayed','refused'].indexOf(o.status) >= 0;
+  }
   function intent(change) {
     var out = {};
     FIELDS.forEach(function(k) {
@@ -118,6 +122,8 @@
     var wanted = deltaIntent(a,change), receipt = change.commandReceipt;
     var o = receipt && orders().find(function(x) { return x.id === receipt.orderId && x.armyId === (a.id || a.name); });
     if (receipt && !o) return {allowed:false,pending:true,reason:'未见本军此前所奉之令，不能凭新回报径作交割'};
+    if (o && o.internalMarch===true && /^(refused|superseded)$/.test(o.status))
+      return {allowed:false,duplicate:true,reason:'这一道调令已经终结，不得挪用旧回报'};
     if (o && o.status === 'executed') return {allowed:false,duplicate:true,reason:'此份军中回报已经办理'};
     if (!Object.keys(wanted).length && !receipt) return {allowed:true};
     if (wanted.commander && !live(person(wanted.commander))) return {allowed:false,pending:true,reason:'拟任主将尚不能到军履职'};
@@ -143,7 +149,11 @@
     var recovery = !required.length && reconstitution(a,o,wanted,receipt,replies);
     if ((!required.length && !recovery) || !required.every(function(c) { return replies.indexOf(c.id) >= 0 || replies.indexOf(c.name) >= 0; })) return {allowed:false,pending:true,orderId:o.id,reason:'回报未经现掌兵者确认'};
     if (typeof receipt.report !== 'string' || receipt.report.trim().length < 4) return {allowed:false,pending:true,orderId:o.id,reason:'须有军中具体回报'};
-    if (receipt.decision === 'refused' || receipt.decision === 'delayed') return reject(o,receipt.decision,receipt.report.trim().slice(0,1200));
+    if (receipt.decision === 'refused' || receipt.decision === 'delayed') {
+      if(o.internalMarch===true && receipt.decision==='refused' && /^(arrears|late|changed|shortage|guard)$/.test(receipt.cause))
+        o.refusalCause=receipt.cause;
+      return reject(o,receipt.decision,receipt.report.trim().slice(0,1200));
+    }
     if (receipt.decision !== 'accepted') return {allowed:false,pending:true,orderId:o.id,reason:'军中尚未明确奉行'};
     if (wanted.commander && !live(person(wanted.commander))) return {allowed:false,pending:true,orderId:o.id,reason:'拟任主将尚不能到军履职'};
     if (wanted.commandHandoverTo && (!live(person(wanted.commandHandoverTo)) || !sameFaction(person(wanted.commandHandoverTo),a))) return {allowed:false,pending:true,orderId:o.id,reason:'受领军籍之人已不具备交接条件'};

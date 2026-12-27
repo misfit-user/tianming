@@ -224,4 +224,97 @@ test('官方人物的私事文本不会使其从决策中消失，显式隐藏�
   c.a.secret='私事乙';c.a.visibility='hidden';assert.equal(c.plan().choices.length,0);
   const d=openCampaign();d.GM.activeWars[0].secret=true;assert.equal(d.plan().choices.length,0);
 });
+function reliefColumns(required=6000,days=4){
+  const c=strategyFixture(),g=c.GM;
+  c.army('lost').destroyed=true;c.army('foot').soldiers=1100;c.army('foot').supply=0;
+  Object.assign(c.region('fort'),{garrisonRequired:required,defenseDays:days});
+  g.armies.push(c.force('second','后营骑兵','后营','骑兵',4000,{supplyDays:6,state:'battle'}),
+    c.force('rear-guard','后营守军','后营','步兵',1000,{supply:0}));
+  for(const a of g.armies)c.TMMapLocations.sync(a,'army',g);
+  return c;
+}
+test('来援不足时另营提前出发，已足额时不重复派遣，预估到达不算已到',()=>{
+  for(const required of [2500,6000]){
+    const c=reliefColumns(required);assert.equal(c.tick().accepted,1);
+    assert.equal(c.GM.marchOrders[0].armyId,'horse');
+    c.GM=JSON.parse(JSON.stringify(c.GM));c.GM.armies.reverse();c.advance();
+    c.army('second').state='garrison';const next=c.tick();
+    assert.equal(next.accepted,required===6000?1:0);
+    assert.equal(c.GM.marchOrders.length,required===6000?2:1);
+    const st=c.GM._npcActionState.localStrategy;
+    assert.equal(st.recent.filter(x=>x.outcome==='completed').length,0);
+    if(required===6000)assert.equal(st.active.find(r=>r.track.armyId==='second').track.deadline,4);
+    for(let i=0;i<3;i++){c.advance();c.tick();}
+    assert.equal(c.army('horse').location,'关城');
+    assert.equal(c.army('second').location,required===6000?'关城':'后营');
+    assert.equal(c.army('foot').location,'边镇');assert.equal(c.army('rear-guard').location,'后营');
+    assert.equal(st.recent.filter(x=>x.outcome==='completed').length,required===6000?2:1);
+  }
+});
+test('同一警报的期限不随日拍顺延，期限明确改变时才能改判',()=>{
+  const c=reliefColumns(6000,3);c.tick();c.advance();c.army('second').state='garrison';
+  assert.equal(c.tick().accepted,0);assert.equal(c.GM.marchOrders.length,1);
+  c.advance();c.tick();assert(!c.GM.marchOrders.length);
+  c.region('fort').defenseDays=6;c.advance();assert.equal(c.tick().accepted,1);
+  assert.equal(c.GM.marchOrders[0].armyId,'second');
+});
+test('紧迫时在能补足缺口的兵团和注定不足的小队间权衡，后援来不及须一次调足',()=>{
+  const c=reliefColumns(3900,3);c.army('second').state='garrison';
+  const decision=c.plan().choices[0];
+  assert.equal(decision.track.armyId,'second');assert.equal(c.tick().accepted,1);
+  assert.equal(c.GM.marchOrders.length,1);
+});
+test('不让一串士气很高但无路的部队把真正可达的援军挤出考虑范围',()=>{
+  const c=strategyFixture(),g=c.GM;
+  for(let i=0;i<14;i++){
+    const a=c.force('far-'+i,'远郡守军'+i,'孤岛','步兵',200,{morale:93});
+    g.armies.push(a);c.TMMapLocations.sync(a,'army',g);
+  }
+  const pick=c.plan();assert.equal(pick.choices.length,1);assert.equal(pick.choices[0].track.armyId,'horse');
+  assert.equal(c.apiAttempts.length,0);
+});
+test('拒令后不重用旧凭据，欠饷解除再发新令仍要等本人回报',()=>{
+  const c=commandWorld(),g=c.GM;const a=c.army('horse');
+  c.tick();a.loyalty=10;a.payArrearsMonths=3;c.advance();c.tick();
+  const original=g.commandOrders[0],old=JSON.stringify(original);
+  assert.equal(original.status,'refused');assert.equal(original.refusalCause,'arrears');
+  const late=c.TM.CommandAuthority.prepareMarch(a,'关城',{commandReceipt:{orderId:original.id,decision:'accepted',by:['l'],report:'改口称军中已奉命'}});
+  assert(!late.allowed);assert.equal(JSON.stringify(original),old);
+  c.region('fort').defenseDays=20;c.army('foot').supply=0;
+  for(let i=0;i<7;i++){c.advance();c.tick();}
+  assert.equal(g.commandOrders.length,1);assert(!g.marchOrders?.length);
+  a.payArrearsMonths=0;c.advance();c.tick();
+  assert.equal(g.commandOrders.length,2);assert(!g.marchOrders?.length);
+  assert.notEqual(g.commandOrders[1].id,original.id);c.advance();c.tick();
+  assert.equal(g.commandOrders[1].status,'executed');assert.equal(JSON.stringify(original),old);
+  assert.equal(g.marchOrders[0].armyId,'horse');
+});
+test('候复期间驻军溃散，拒绝抽空首府，不能把溃兵算作可用兵力',()=>{
+  const c=commandWorld();c.fa.capital='边镇';assert.equal(c.tick().accepted,1);
+  c.army('foot').routed=true;c.advance();c.tick();
+  assert.equal(c.GM.commandOrders[0].refusalCause,'guard');assert(!c.GM.marchOrders?.length);
+  assert.equal(c.army('horse').location,'边镇');assert.equal(c.army('foot').routed,true);
+});
+test('出击途中出现守城警报时停止越境，已到达的部队仍由原路程结算',()=>{
+  const c=openCampaign();const a=c.army(c.plan().choices[0].track.armyId);c.tick();
+  c.region('gate').underSiege=true;c.advance();c.tick();
+  assert.equal(a.location,'边镇');assert(!c.TM.ArmyMarch.activeOrder(a,c.GM));
+  assert(c.GM._npcActionState.localStrategy.recent.some(o=>o.outcome==='failed'&&o.reason.includes('受攻')));
+});
+test('启程后断粮，不借抵达刷新给养，停军凭据和原行动一一对应',()=>{
+  const c=strategyFixture(),a=c.army('horse');c.tick();const order=c.GM.marchOrders[0];
+  a.supplyDays=0;c.advance();c.tick();assert.equal(a.location,'边镇');
+  assert.equal(a._localMarchStop.sourceActionId,order.sourceActionId);assert.equal(a.supplyDays,0);
+  assert(!c.TM.ArmyMarch.activeOrder(a,c.GM));
+  assert(c.GM._npcActionState.localStrategy.recent.some(o=>o.actionId===order.sourceActionId&&o.outcome==='failed'&&o.reason.includes('粮')));
+});
+test('换日拍模式不重复评估，未知版本的筹划记录保留不覆盖',()=>{
+  const c=strategyFixture(),g=c.GM;c.TM.SimTime.ensure(g);
+  assert.equal(c.tick().accepted,1);g.clock={enabled:true};assert.equal(c.tick().skipped,'already_evaluated');
+  g._tmTime.currentDay++;assert.equal(c.tick().period,'d1');g.clock.enabled=false;
+  assert.equal(c.tick().skipped,'already_evaluated');assert.equal(g.marchOrders.length,1);
+  g._npcActionState.localStrategy={version:2,keep:'future'};
+  const marker=JSON.stringify(g);assert.equal(c.plan().choices.length,0);assert.equal(c.tick().skipped,'unsupported_local_state');
+  assert.equal(JSON.stringify(g),marker);
+});
 console.log('PASS local strategy and army '+n);

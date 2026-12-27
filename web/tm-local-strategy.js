@@ -36,11 +36,16 @@
     return TM.SimTime?.now?TM.SimTime.now(g):finite(g.turn);
   }
   function period(g){return g.clock?.enabled?'d'+Math.floor(today(g)):'t'+finite(g.turn);}
+  function compatible(g){
+    const st=g?._npcActionState?.localStrategy;
+    return st==null||st.version===1&&Number.isSafeInteger(st.revision)&&st.revision>=0&&
+      [st.active,st.recent,st.experience].every(rows=>Array.isArray(rows)&&rows.every(r=>r&&typeof r==='object'))&&
+      st.active.every(r=>r.orgId&&r.actorId&&r.actionId&&r.track&&r.basis);
+  }
   function record(g){
     const ledger=TM.NPC.ActionLedger.state(g);
     if(!ledger.localStrategy)ledger.localStrategy={version:1,active:[],recent:[],experience:[],lastPeriod:'',revision:0};
     const st=ledger.localStrategy;
-    if(st.version!==1||![st.active,st.recent,st.experience].every(Array.isArray))throw Error('invalid_local_strategy_state');
     return st;
   }
   // 各领域先将后果折成同一刻度，等待的增益是零。高难度多算反应，不改资源或胜负。
@@ -138,7 +143,15 @@
         taken.add(row.organizationId);actors.add(row.actorId);
       }
     }
-    for(const row of list(memory.active))for(const k of list(row.locks))occupied.add(k);
+    for(const row of list(memory.active)){
+      // 已开拔的增援占用本军、驻地和粮仓。下一日可按实际在途人数复算目标缺口。
+      // 候复期间仍独占该任务，同一天的两项决定也仍然互斥。
+      const moving=row.kind==='reinforce'&&row.provider==='LocalArmyAI'&&row.started;
+      for(const k of list(row.locks)){
+        if(moving&&(k===key('task',row.orgId,row.kind,row.subject)||k===key('destination',row.orgId,row.subject)))continue;
+        occupied.add(k);
+      }
+    }
     function seats(f){
       if(!rosters.has(f.id)){
         const rows=B.principals(f,null,g).filter(r=>available(r.actor,g)&&!actors.has(r.actor.id))
@@ -177,10 +190,11 @@
     const factions=list(g.facs).filter(f=>known(f)&&f.id&&f.name&&!f.eliminated&&!f.destroyed&&
       !taken.has(f.id)&&!owner(g,f)&&B.resolve('organization',{id:f.id},g)===f).sort((a,b)=>cmp(a.id,b.id));
     const aims=priorities(g,factions,wars,memory,day,cfg);
-    return {g,day,turn,now,cfg,factions,people,seats,holds,basis,add,occupied,actors,wars,aims,active:list(memory.active),recent:list(memory.recent)};
+    return {g,day,turn,now,cfg,factions,people,seats,holds,basis,add,occupied,actors,wars,aims,active:list(memory.active),recent:list(memory.recent),
+      priorAlerts:list(memory.defenseWindows),alerts:[]};
   }
   function preview(g,opts){
-    if(!g||g!==root.GM||!enabled()||!TM.PoliticalActions||!TM.OfficeHolderState)return {choices:[],ranked:[]};
+    if(!g||g!==root.GM||!enabled()||!TM.PoliticalActions||!TM.OfficeHolderState||!compatible(g))return {choices:[],ranked:[],priorities:[],alerts:[]};
     const ctx=readContext(g,opts),rows=[];
     for(const name of types){
       const start=rows.length;
@@ -188,7 +202,7 @@
       for(let i=start;i<rows.length;i++)rows[i].provider=name;
     }
     const ranked=rank(rows,ctx.cfg.depth);
-    return {choices:allocate(rows,ctx.cfg),ranked,priorities:ctx.aims};
+    return {choices:allocate(rows,ctx.cfg),ranked,priorities:ctx.aims,alerts:ctx.alerts};
   }
 
   function learn(st,row,ok,turn){
@@ -289,20 +303,26 @@
     if(!enabled()||!g||g!==root.GM||!TM.NPC?.ActionLedger||!TM.PoliticalActions||!TM.OfficeHolderState||
       !Array.isArray(g.facs)||!Array.isArray(g.chars)||g._loadHydrationPending||g.over||g.gameOver||g.running===false||
       TM.Referee?.Rehearsal?.partition?.()||busy.has(g))return {skipped:'inactive'};
-    const now=period(g);
-    if(g._npcActionState?.localStrategy?.lastPeriod===now)return {skipped:'already_evaluated'};
+    if(!compatible(g))return {skipped:'unsupported_local_state'};
+    const now=period(g),day=today(g),previous=g._npcActionState?.localStrategy;
+    // 只换日拍/回合模式不产生第二次机会。旧存档只有上次周期时保留原判断。
+    if(previous&&(previous.lastPeriod===now||previous.lastDay===day&&
+        (g.clock?.enabled||String(previous.lastPeriod).startsWith('d'))))return {skipped:'already_evaluated'};
     busy.add(g);
     try{
       review(g);
-      const {choices,ranked,priorities:aims}=preview(g,opts),st=record(g);
+      const {choices,ranked,priorities:aims,alerts}=preview(g,opts),st=record(g);
       const report={period:now,considered:ranked.length,accepted:0,blocked:0,invalidated:0,actions:[]};
-      st.lastPeriod=now;
+      st.lastPeriod=now;st.lastDay=day;
       // 被其他决策入口占用的组织不在本轮重算，未失效的方向随存档保留。
       const updated=new Set(aims.map(p=>p.orgId));
+      st.defenseWindows=alerts.concat(list(st.defenseWindows).filter(r=>!updated.has(r.orgId)&&r.untilDay>today(g))).slice(0,256);
       st.priorities=aims.concat(list(st.priorities).filter(p=>!updated.has(p.orgId)&&p.reassessDay>today(g)&&
         g.facs.some(f=>f&&f.id===p.orgId&&!f.destroyed&&!f.eliminated&&!owner(g,f))));
-      st.lastChoice=ranked.slice(0,24).map(o=>({id:o.id,actorId:o.actorId,kind:o.kind,score:Number.isFinite(o.score)?o.score:null,
-        reason:o.blocked||o.reason,chosen:choices.some(c=>c.id===o.id)}));
+      const selected=new Set(choices.map(c=>c.id));
+      const shown=ranked.filter((o,i)=>i<24||selected.has(o.id));
+      st.lastChoice=shown.map(o=>({id:o.id,actorId:o.actorId,kind:o.kind,score:Number.isFinite(o.score)?o.score:null,
+        reason:o.blocked||o.reason,chosen:selected.has(o.id),...(o.relief?{relief:o.relief}:{})}));
       for(const o of choices){
         if(g!==root.GM||period(g)!==now)break;
         commit(g,o,report);

@@ -1425,23 +1425,48 @@ function tacticFlank(u,t){
   u._flankPlan={...side,id:t.id,anchor:{x:t.x,y:t.y},until:state.time+2+dist(u,side)/Math.max(50,unitSpd(u)*.55)};
   tacticMove(u,side);return true;
 }
-function tacticObjectives(mine,flank,reserve){
+function tacticRanged(u){
+  if(!isShooter(u))return false;
+  return u.type!=="cav"||u.ammo>0||(skillReady(u)&&TMBattleCommand.skill(u)==="huima");
+}
+function tacticBrace(u,foe){
+  const sub=SUB[u.sub]||{};
+  return u.type==="step"&&(sub.wall||sub.antiCav)&&foe.some(t=>t.type==="cav"&&dist(t,u)<CFG.engage+unitSpd(t)*.55);
+}
+function tacticObjectives(mine,flank,reserve,foe){
   const jobs=new Map(),points=MAP._objs&&MAP._objs.length?MAP._objs:MAP._obj?[MAP._obj]:[];
-  const available=mine.filter(u=>!u.hidden&&!u._hero&&!u.emperor&&!isShooter(u)&&!u._inMelee&&
-    u.soldiers>200&&u.sta>40&&u.mor>=CFG.shakenAt&&!u._ambushPlan&&u._navStatus!=="blocked");
-  // 未占据的各处要地分别派人，不从同一阵反复抽调。
+  if(!points.length)return jobs;
+  const available=mine.filter(u=>!u.hidden&&!u._hero&&!u.emperor&&!tacticRanged(u)&&!u._inMelee&&
+    u.soldiers>200&&u.sta>40&&u.mor>=CFG.shakenAt&&!u._ambushPlan&&u._navStatus!=="blocked"&&
+    !(u.type==="cav"&&(u._withdrawUntil>state.time||u._meleeT>3.6))&&!tacticBrace(u,foe));
+  const duties=[];
   for(let i=0;i<points.length;i++){
     const p=points[i],occupied=state.objs?.[i]||(i===0&&state.obj);
-    if(occupied?.owner==="jin")continue;
+    // 圈内实际人数归战场裁定。派人时只认己方和已经看见的敌人。
+    if(occupied?.owner==="jin"&&!foe.some(t=>dist(t,p)<p.r+CFG.engage+unitSpd(t)*.6))continue;
+    const observed=foe.reduce((n,t)=>n+(dist(p,t)<p.r?t.soldiers:0),0);
+    const tied=mine.reduce((n,u)=>n+(u._inMelee&&!u.hidden&&dist(p,u)<p.r?u.soldiers:0),0);
+    const need=Math.max(201,Math.floor(observed*1.15)+1)-tied;
+    if(need>0)duties.push({i,p,need});
+  }
+  // 每处先分到一阵，再按缺口补至最多三阵。已能控点的部队不急于弃守。
+  for(let pass=0;pass<3;pass++)for(const task of duties){
+    if(task.need<=0)continue;
+    const {p,i}=task;
     let best=null,score=Infinity;
     for(const u of available){
       if(jobs.has(u.id))continue;
-      const cost=dist(u,p)+(flank.has(u.id)||reserve.has(u.id)||u._flankPlan?CFG.engage*2:0)+(u._aiPoint===i?-CFG.engage:0);
+      const gap=Math.max(0,task.need-u.soldiers)/task.need;
+      const cost=dist(u,p)+gap*CFG.engage+(flank.has(u.id)||reserve.has(u.id)||u._flankPlan?CFG.engage*2:0)+(u._aiPoint===i?-CFG.engage:0);
       if(cost<score){score=cost;best=u;}
     }
-    if(best)jobs.set(best.id,{i,p});
+    if(best){jobs.set(best.id,{i,p});task.need-=best.soldiers;}
   }
   return jobs;
+}
+function tacticTakePoint(u,job){
+  u._aiPoint=job.i;u._flankPlan=null;
+  if(dist(u,job.p)>job.p.r*.55)tacticMove(u,job.p);else tacticHold(u);
 }
 function tacticAmbush(mine,foe,P){
   // 已开战只能走进树林。近处接敌、超时、道路不通或只剩伏兵时撤销埋伏。
@@ -1485,10 +1510,19 @@ function enemyAI(){
       u._flankPlan=null;tacticHold(u);
     }
   }
-  if(!mine.length||!foe.length){$("intent").innerHTML=P.line.replace(/皇太极|代善|岳讬/g,LEAD);return;}
+  if(!mine.length||!foe.length){
+    // 失去敌踪后停止追击，仍能争取公开的渡口与高地。
+    const jobs=tacticObjectives(mine,new Set(),new Set(),foe);
+    for(const u of mine){
+      u._focusId=null;u._aiPoint=null;
+      if(u.hidden||u._ambushPlan)continue;
+      if(jobs.has(u.id))tacticTakePoint(u,jobs.get(u.id));else tacticHold(u);
+    }
+    $("intent").innerHTML=P.line.replace(/皇太极|代善|岳讬/g,LEAD);return;
+  }
   const myMor=armyMorale("jin"),enMor=foe.reduce((n,t)=>n+t.soldiers*t.mor,0)/Math.max(1,foe.reduce((n,t)=>n+t.soldiers,0)),
         winning=myMor>=enMor-4,tgtLoad=Object.create(null),enemyCracking=foe.some(u=>u.state==="shaken"),
-        cav=mine.filter(u=>u.type==="cav"&&!u._hero&&!u.hidden&&!u._ambushPlan&&!isShooter(u)),
+        cav=mine.filter(u=>u.type==="cav"&&!u._hero&&!u.hidden&&!u._ambushPlan&&!tacticRanged(u)),
         lineUnits=mine.filter(u=>!u.hidden&&!u._ambushPlan&&!u._hero&&(u.type==="step"||cav.includes(u))),
         lineY=lineUnits.length?lineUnits.reduce((s,u)=>s+_mainC(u),0)/lineUnits.length:_mainW()*0.28;   // ★阵线主轴均位(N=y)·换轴
   const flank=new Set(),reserve=new Set();
@@ -1497,7 +1531,10 @@ function enemyAI(){
     const spare=cav.filter(u=>!flank.has(u.id)&&!u._inMelee).sort((a,b)=>_rearSign()*(_mainC(b)-_mainC(a)))[0];
     if(spare)reserve.add(spare.id);
   }
-  const jobs=tacticObjectives(mine,flank,reserve);
+  // 有人直扑炮阵或主帅时先留出能接敌的预备队，再为公开要地分派人手。
+  const protectedUnits=mine.filter(u=>!u.hidden&&(tacticRanged(u)||u._marshal||u.state==="shaken"));
+  const guardTarget=reserve.size&&foe.find(t=>protectedUnits.some(u=>dist(u,t)<CFG.engage+unitSpd(t)*1.2));
+  const jobs=tacticObjectives(guardTarget?mine.filter(u=>!reserve.has(u.id)):mine,flank,reserve,foe);
   {const ms=mine.find(u=>u._marshal);if(ms&&skillReady(ms)&&skillFor(ms)==="duzhan"&&myMor<42)fireSkill(ms);   // 主帅督战/整军
    const insp=mine.filter(u=>(u._inspireCd||0)<=0&&u.gen&&u.gen.mil>=78).sort((a,b)=>b.gen.mil-a.gen.mil)[0];if(insp&&fighting("jin").some(a=>a.state==="shaken"&&dist(a,insp)<220))inspire(insp);}
 
@@ -1522,7 +1559,7 @@ function enemyAI(){
       else if(id==="sizhan"&&u._inMelee&&(u.state==="shaken"||u.mor<CFG.shakenAt+12))fireSkill(u);
       else if(id==="zhenfu"&&fighting(u.side).some(a=>dist(a,u)<220&&(a.state==="rout"||a.mor<CFG.shakenAt+6)))fireSkill(u);
       else if(id==="huima"&&sub.kite&&(u.sta<30||u.ammo<6))fireSkill(u);}
-    if(isShooter(u)){
+    if(tacticRanged(u)){
       if(u.ammo<=0){tacticMove(u,u);_setRetreat(u,lineY,CFG.engage*1.8);continue;}
       const near=ts.slice().sort((a,b)=>dist(u,a)-dist(u,b))[0],dd=dist(u,near);
       // 让出接战区。弓骑可边退边射；步射兵在安全射程内停步开火。
@@ -1544,7 +1581,7 @@ function enemyAI(){
       const advance=Math.min(dd-rng(u)*.8,unitSpd(u)*1.5),a=ang(u,near);
       tacticMove(u,{x:u.x+Math.cos(a)*advance,y:u.y+Math.sin(a)*advance});continue;
     }
-    if(u.type==="step"&&(sub.wall||sub.antiCav)){                             // —— 反骑步兵：御冲结阵 ——
+    if(tacticBrace(u,contact)){                                             // —— 反骑步兵：御冲结阵 ——
       const chargers=contact.filter(t=>t.type==="cav");
       if(chargers.length){const multi=chargers.length>1||chargers.some(t=>hitArc(u,t)!=="front");
         if((u._wallCd||0)<=0){u._wallUntil=state.time+10;u._wallCd=22;}u.stance=multi?"square":"hold";u.order="hold";u.target=null;u.tx=u.x;u.ty=u.y;continue;}}
@@ -1556,15 +1593,9 @@ function enemyAI(){
       tacticMove(u,u);_setRetreat(u,_mainC(u),CFG.engage+CFG.chargeRearm+140);continue;
     }
     const job=jobs.get(u.id);
-    if(job){
-      u._aiPoint=job.i;u._flankPlan=null;
-      if(dist(u,job.p)>job.p.r*.55)tacticMove(u,job.p);else tacticHold(u);
-      continue;
-    }
+    if(job){tacticTakePoint(u,job);continue;}
+    if(reserve.has(u.id)&&guardTarget){tacticStrike(u,guardTarget);continue;}
     if(reserve.has(u.id)&&!((winning&&enMor<46)||enemyCracking)){
-      const endangered=mine.filter(a=>!a.hidden&&(isShooter(a)||a._marshal||a.state==="shaken"));
-      const threat=ts.find(t=>endangered.some(a=>dist(a,t)<CFG.engage+unitSpd(t)*1.2));
-      if(threat){tacticStrike(u,threat);continue;}
       if(_rearSign()*(_mainC(u)-lineY)>CFG.engage*3){
         tacticMove(u,u);_setRetreat(u,lineY,CFG.engage*2);
       }else tacticHold(u);

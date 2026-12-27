@@ -468,4 +468,5 @@
     return {status:'started',reason:active.blocked?'途中遇阻，尚未到达':'已按原令启行'};
   }
   TM.LocalArmyAI=Object.freeze({collect,prepare,review,marchIssue,wars,conflict,pressure,foodProblem,supplies,noteBorder});
+  TM.ArmyMarch?.registerDirectiveReview?.(marchIssue);
 })(typeof window==='undefined'?globalThis:window);

@@ -143,12 +143,17 @@ factionLedgerModules.forEach(name=>assert.strictEqual(scriptNames.filter(src=>sr
 assert.strictEqual(scriptNames.indexOf('tm-faction-perspective.js'),scriptNames.indexOf('tm-relations.js')+1,'observer view follows the canonical ledger');
 assert(scriptNames.indexOf('tm-faction-war-events.js')<scriptNames.indexOf('tm-endturn-apply.js'),'war router precedes its consumer');
 // 自主筹划依赖正式政治入口。三个领域共享选择器，议约还读取公开战况。
-const localStrategyModules=['tm-local-strategy.js','tm-local-army-ai.js','tm-local-civil-ai.js','tm-local-diplomacy-ai.js'];
+const localStrategyModules=['tm-local-strategy.js','tm-local-civil-ai.js','tm-local-army-ai.js','tm-local-diplomacy-ai.js'];
 localStrategyModules.forEach((name,i)=>{
   assert.strictEqual(scriptNames.filter(src=>src===name).length,1,name+' loads once');
   assert(scriptNames.indexOf(name)>scriptNames.indexOf(i?localStrategyModules[i-1]:'tm-political-actions.js'),name+' follows its dependencies');
-  assert(scriptNames.indexOf(name)<scriptNames.indexOf('tm-npc-local-ai.js'),name+' precedes local NPC decisions');
-  assert(scriptNames.indexOf(name)<scriptNames.indexOf('tm-endturn-apply.js'),name+' precedes turn settlement');
+  assert(scriptNames.indexOf(name)<scriptNames.indexOf('tm-clock.js'),name+' precedes the daily clock');
+  if(i<2){
+    assert(scriptNames.indexOf(name)<scriptNames.indexOf('tm-npc-local-ai.js'),name+' precedes local NPC decisions');
+    assert(scriptNames.indexOf(name)<scriptNames.indexOf('tm-endturn-apply.js'),name+' precedes turn settlement');
+  }else{
+    assert(scriptNames.indexOf(name)>scriptNames.indexOf('tm-army-march.js'),name+' registers after the shared march service');
+  }
 });
 assert.strictEqual(manifest.scriptCount,417-retiredModules.length+localStrategyModules.length+factionLedgerModules.length+armyPayModules.length+localExpenseModules.length+revoltCaseModules.length+dailyModules.length+powerLineModules.length+politicalModules.length+officeDutyModules.length+exportModules.length+nativeModules.length+fiscalModules.length+recoveryModules.length+outputContractModules.length+visualAdapters.length+requestControls.length+enactedOrderModules.length+replyRetryModules.length+edictEfficacyModules.length+mapDataModules.length+timeModules.length+travelModules.length+clockModules.length+courierModules.length+possessModules.length+seatModules.length+perspectiveModules.length+tenureModules.length+mattersModules.length+wenfengModules.length+personModules.length+exhibitModules.length+ledgerFactsModules.length+continuationModules.length+turnRecorderModules.length+conversationModules.length+refereeModules.length+1,'retain every prior script and every explicitly registered runtime addition');
 fiscalModules.forEach(name=>assert.strictEqual(scriptNames.filter(src=>src===name).length,1,name+' loads once'));

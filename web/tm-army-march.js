@@ -12,6 +12,13 @@
 (function (global) {
   'use strict';
   var KM_PER_DAY = 17;
+  // 行军与剧本编辑器共用。游戏在装载军务决策后才登记复核，编辑器无须装载势力系统。
+  var reviewDirective = null;
+  function registerDirectiveReview(fn) {
+    if (typeof fn !== 'function' || (reviewDirective && reviewDirective !== fn)) return false;
+    reviewDirective = fn;
+    return true;
+  }
   // 同志定的倍数，不读剧本的 marchConfig.baseSpeeds：那是旧公式「每月走几块地」的数（晚唐写 3/5/2），不是倍数
   var RATIO = { infantry: 1, cavalry: 2, siege: 0.5 };
   var MOUNTED = /骑|马甲|铁鹞|拐子马|铁浮屠|cavalry/i;
@@ -447,8 +454,8 @@
         layRoute(order, again, game);
       }
       // 先复核行军依据再迈步。日钟中的战略复核在推进之后，不能先越境再得知已经停战。
-      if (order.localDirective && global.TM.LocalArmyAI && typeof global.TM.LocalArmyAI.marchIssue === 'function') {
-        var issue = global.TM.LocalArmyAI.marchIssue(game, army, order);
+      if (order.localDirective && reviewDirective) {
+        var issue = reviewDirective(game, army, order);
         if (issue) {
           order.status = 'cancelled'; order.stoppedReason = issue; stopMarch(army);
           army._localMarchStop = {sourceActionId:order.sourceActionId,reason:issue};
@@ -554,7 +561,7 @@
   }
 
   global.TM = global.TM || {};
-  global.TM.ArmyMarch = { reviewLocalRoute:reviewLocalRoute, publicWarPairs: function(g){return warPairs(g,true);}, usable: usable, plan: plan, start: start, advance: advance, pace: pace, activeOrder: activeOrder,
+  global.TM.ArmyMarch = { registerDirectiveReview:registerDirectiveReview, reviewLocalRoute:reviewLocalRoute, publicWarPairs: function(g){return warPairs(g,true);}, usable: usable, plan: plan, start: start, advance: advance, pace: pace, activeOrder: activeOrder,
     nearby: nearby, daysLeft: daysLeft, promptText: promptText, contact: contact, hostile: hostile, markInferenceDone: markInferenceDone, KM_PER_DAY: KM_PER_DAY };
 
   // 排在 MarchSystem（33）之前：先把旧令换成逐块行军，余下没地块的旧令仍由它推进。

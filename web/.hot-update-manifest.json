@@ -3136,7 +3136,7 @@
     },
     {
       "path": "index.html",
-      "sha256": "b992ec798bcb9c52eeb346354736e6b3b64972fea235a45a59b7acd0b4e80f7e",
+      "sha256": "6a677427353d318f778d8e369f28879d1118b88acc0dc1824d9cb45f102e4bcf",
       "size": 113946
     },
     {
@@ -3981,8 +3981,8 @@
     },
     {
       "path": "startup-script-phases.json",
-      "sha256": "e6434feb8c5a0265cefe7aa7ee7446b76974636f1484ef1a4d81b75895c12748",
-      "size": 429247
+      "sha256": "fe1cdbe01a20074f3c9bbb17ed20660ae257f7fbfc435d65e47ca7efdd13496d",
+      "size": 429255
     },
     {
       "path": "styles.css",
@@ -4116,8 +4116,8 @@
     },
     {
       "path": "tm-army-march.js",
-      "sha256": "bbda0490bb6701e819a8a98adc7419bcebe3910560c465fca00711ca8855c396",
-      "size": 35072
+      "sha256": "bfc4b225d379900f954f2e2c4b0f5e00a77528f60e8e249ed47f3c08d763a93d",
+      "size": 35376
     },
     {
       "path": "tm-army-units.js",
@@ -5421,8 +5421,8 @@
     },
     {
       "path": "tm-local-army-ai.js",
-      "sha256": "ba25e992afb74adb61e6dcbb3a1b277ed1ba820695101e6960ed55087f135dbc",
-      "size": 30615
+      "sha256": "f10eef7cdf40e31b1450e53527e816dee8cc44754d417a19d72f35073cb8afe5",
+      "size": 30670
     },
     {
       "path": "tm-local-civil-ai.js",
@@ -6461,7 +6461,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "4d829fb01ac21cb8ea1a1c544ebf73f0ca9b76a2aebf401ea17b8e9ef29ec520",
+      "sha256": "cc7586f5fee3787da4ef2e0ae26ee5f24950fe098cc1803dae3ad419483916b7",
       "size": 183928
     },
     {

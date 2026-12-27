@@ -31,8 +31,8 @@ const UNSURE = '拿不准的标待核';
 
 // 开场白：以主角的处境起笔（总览、卷首都用这一句）
 export function openingBrief(sc) {
-  const pi = isPlain(sc && sc.playerInfo) ? sc.playerInfo : {};
-  return '替这一卷拟开场白（写进 opening）：以' + (str(pi.characterName) ? '「' + str(pi.characterName) + '」' : '主角') + '的处境起笔，交代开局时的局势与眼前最急的几件事，'
+  const pi = isPlain(sc && sc.playerInfo) ? sc.playerInfo : {}, now = str(sc && sc.opening);
+  return '替这一卷拟开场白（写进 opening）：' + (now ? '眼下只写了「' + now + '」，意思要留住。' : '') + '以' + (str(pi.characterName) ? '「' + str(pi.characterName) + '」' : '主角') + '的处境起笔，交代开局时的局势与眼前最急的几件事，'
     + '三五百字，文白相间，不剧透开局之后的史事。拿不准的史实宁可写虚，不要编造。';
 }
 

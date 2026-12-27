@@ -59,6 +59,16 @@ const among = (g) => (g.names.length ? '（' + some(g) + '）' : '');
 // 「播州土司的」；不止一方的只说几方
 const whose = (g) => (g.owners.size === 1 ? [...g.owners][0] + '的 ' : g.owners.size ? g.owners.size + ' 方势力共 ' : '');
 
+// 玩家档案写着主角、名录里也只有这一位对得上，差的只是名录上那处标记：回他在第几位，对不上是 -1
+function unmarked(sc) {
+  const pi = isPlain(sc.playerInfo) ? sc.playerInfo : {};
+  for (const [k, v] of [['id', str(pi.characterId)], ['name', str(pi.characterName)]]) {
+    const hits = v ? arr(sc.characters).flatMap((c, i) => (isPlain(c) && str(c[k]) === v ? [i] : [])) : [];
+    if (hits.length === 1) return hits[0];
+  }
+  return -1;
+}
+
 // ---------- 几种毛病 ----------
 // re：去掉代号之后的那句话。read(m, sc, has)：这一行说的是谁（name，可几个 names）、几处（n，缺省一处）、哪一方的（owner）、落在哪儿（at）。
 // text(g, sc)：归并之后的一句话；ask(g)：跟国师怎么交代；fix(sc)：照补的笔
@@ -72,7 +82,9 @@ const KINDS = [
   { key: 'name', chapter: 'scenarioOpening', re: /^缺剧本名称 name/, read: () => ({ at: ['name'] }), text: () => '剧本还没有名字' },
   { key: 'factions', chapter: 'factionsSociety', re: /^没有任何势力 factions/, read: () => ({ at: ['factions'] }), text: () => '还没有势力' },
   { key: 'characters', chapter: 'peopleLineages', re: /^没有任何角色 characters/, read: () => ({ at: ['characters'] }), text: () => '还没有人物' },
-  { key: 'protagonist', chapter: 'peopleLineages', re: /^没有标记 isPlayer 的玩家角色/, read: () => ({ at: ['characters'] }), text: () => '还没定主角' },
+  { key: 'protagonist', chapter: 'peopleLineages', re: /^没有标记 isPlayer 的玩家角色/, read: (_m, sc) => { const i = unmarked(sc); return { at: i < 0 ? ['characters'] : ['characters', i] }; },
+    text: (g, sc) => (g.at.length > 1 ? '主角「' + str(sc.characters[g.at[1]].name) + '」在人物名录里还没标上' : '还没定主角'),
+    fix: (sc) => { const i = unmarked(sc); return i < 0 ? [] : [{ segs: ['characters', i, 'isPlayer'], value: true }]; }, fixLabel: () => '标上' },
   { key: 'year', chapter: 'scenarioOpening', re: /^缺 gameSettings(（|\.startYear)|^顶层 startYear 与 gameSettings\.startYear 均缺失/, read: () => ({ n: 0, at: ['gameSettings'] }), fix: timeFix,
     text: (_g, sc) => (blank(sc.startYear) ? '没定开局的年份' : '开局年份只在卷首写了，开局设置里没有：游戏照开局设置算年'),
     ask: () => '开局设置（gameSettings）里没有开局的年、月：照本卷的时代补上 startYear、startMonth、startDay，与卷首写的年份一致。' },

@@ -130,6 +130,19 @@ const J = (v) => JSON.stringify(v);
     check(pf.bootable && pf.blockers.length === 0, '空白卷：体检不再挡开局（' + J(pf.blockers) + '）');
     check(G.workList(b, { items })[0].key === 'opening', '空白卷：剩下的头一件是写开场白');
 
+    // 开场白太短的，内核开局时不演：拿后备的顶上，后备也短就直接入局
+    const op = () => G.essentials(b, SC.inspect(b)).find((it) => it.id === 'opening');
+    blank.set(['overview'], '', '概述'); blank.set(['background'], '', '背景'); blank.set(['opening'], '建安十三年秋七月，丞相南征。', '开场白');
+    check(op().ok === false && /只有 14 字.*直接入局/.test(op().detail), '开场白只有十四个字：说明开局时不演、直接入局（' + op().detail + '）');
+    check(/^开场白只有 14 字/.test(G.workList(b, { items: G.essentials(b, SC.inspect(b)) })[0].text), '单子上也照实说只有几字，不说「还没写」');
+    blank.set(['overview'], '曹操南征。', '概述');
+    check(/直接入局/.test(op().detail), '概述也只有几个字：顶不上，照说直接入局（' + op().detail + '）');
+    blank.set(['overview'], '建安十三年秋，曹操已定河北，南指荆襄；刘琮新立，孙权观望江东。', '概述');
+    check(/拿「剧本概述」顶上/.test(op().detail), '概述够长：开局时拿它顶上（' + op().detail + '）');
+    blank.set(['opening'], '建安十三年秋七月，丞相南征，刘表病笃，荆襄震动，孙权按兵柴桑以待。', '开场白');
+    check(op().ok === true, '写够了：不再提');
+    blank.set(['opening'], '', '开场白'); check(/^还没写.*眼下拿「剧本概述」顶上/.test(op().detail), '一字没写而概述够长：说眼下拿概述顶上（' + op().detail + '）');
+
     // 页面
     installFakeDom();
     installFakeModel();   // 国师内核的几件脚本都装上，体检就能跑
@@ -142,7 +155,8 @@ const J = (v) => JSON.stringify(v);
     const verdict = () => el('ws-head').children[0].textContent;
     const seals = () => all(el('ws-g-cover'), (e) => e.has('ag-yin')).length;
     await checked();
-    check(verdict() === '还开不了局' && seals() === 0 && el('ws-g-seed'), '空白卷：天头写着还开不了局，内封上没有印，开篇那一面是起稿的一句话');
+    const slip = () => el('ws-slip').textContent;   // 左栏头一枚书签
+    check(slip() === '总览缺 2 件' && verdict() === '还开不了局' && seals() === 0 && el('ws-g-seed'), '空白卷：天头写着还开不了局，内封上没有印，开篇那一面是起稿的一句话');
     for (const label of ['立一方势力', '添一位人物']) { button(el('ws-g-work'), label).click(); shell.navigate({ chapter: 'glance' }); }
     check(v.factions.length === 1 && v.characters.length === 1, '照单子立了一方势力、添了一位人物');
     book.set(['characters', 0, 'name'], '甲');
@@ -156,7 +170,13 @@ const J = (v) => JSON.stringify(v);
     dlg.find((e) => e.has('q-yapai')).click();
     check(v.playerInfo.characterName === '甲' && v.playerInfo.factionName === '乙方' && v.playerInfo.playerRole === 'general' && v.factions[1].leader === '甲', '定为主角：归乙方、立为首领、身份是将帅（' + J(v.playerInfo) + '）');
     await checked();
-    check(verdict() === '能开局' && seals() === 1, '主角定了，体检过了：能开局，内封上钤一方「可」（' + verdict() + '）');
+    check(verdict() === '能开局' && seals() === 1 && slip() === '总览可开局', '主角定了，体检过了：能开局，内封上钤一方「可」，书签上也这么说（' + verdict() + '；' + slip() + '）');
+    book.set(['characters', 0, 'isPlayer'], false);
+    await checked();
+    check(verdict() === '还开不了局' && slip() === '总览挡 1 样', '名录里主角那一位没标上：体检说挡着，书签上不再写可开局（' + slip() + '）');
+    button(el('ws-g-work'), '标上').click();
+    await checked();
+    check(v.characters[0].isPlayer === true && verdict() === '能开局' && slip() === '总览可开局', '照补一笔「标上」：又能开局（' + slip() + '）');
     button(shell.el, '重查').click();
     check(verdict() === '体检中', '重查的工夫写着体检中（' + verdict() + '）');
     await checked();

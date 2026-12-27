@@ -43,7 +43,8 @@ const BREAK = [
   ['name', (s) => { s.name = ''; }, /没有名字/, [], ['name']],
   ['factions', (s) => { s.factions = []; }, /还没有势力/, [], ['factions']],
   ['characters', (s) => { s.characters = []; }, /还没有人物/, [], ['characters']],
-  ['protagonist', (s) => { s.characters[0].isPlayer = false; }, /还没定主角/, [], ['characters']],
+  ['protagonist', (s) => { s.characters[0].isPlayer = false; delete s.playerInfo; }, /还没定主角/, [], ['characters']],
+  ['protagonist', (s) => { s.characters[1].isPlayer = false; s.characters[0].isPlayer = false; s.playerInfo = { characterName: '钱乙' }; }, /主角「钱乙」在人物名录里还没标上/, [], ['characters', 1]],
   ['year', (s) => { delete s.gameSettings.startYear; }, /只在卷首写了/, [], ['gameSettings']],
   ['year', (s) => { delete s.gameSettings.startYear; delete s.startYear; }, /没定开局的年份/, [], ['gameSettings']],
   ['year-differ', (s) => { s.startYear = 1501; }, /卷首 1501.*开局设置 1500/, [], ['gameSettings']],
@@ -118,7 +119,7 @@ const BREAK = [
       }
     }
     const fixable = BREAK.filter(([key, spoil]) => { const s = small(); spoil(s); return (read(s).find((x) => x.key === key) || {}).fix; }).map(([key]) => key);
-    check(J(fixable) === J(['year', 'year-differ', 'time-sync', 'person-faction-id']), '附照补的只有确定无疑的几样（' + fixable.join('、') + '）');
+    check(J(fixable) === J(['protagonist', 'year', 'year-differ', 'time-sync', 'person-faction-id']), '附照补的只有确定无疑的几样（' + fixable.join('、') + '）');
 
     // 认不出的话：不丢；编号认得的换成名字，检查的代号换成中文
     const odd = readIssues(small(), ['[numbers] 势力 fac_jia01 的国库是负数', '[numbers] 势力 fac_jia01 的国库是负数', '[made-up] 从没见过的话']);

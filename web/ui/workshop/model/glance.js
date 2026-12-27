@@ -61,14 +61,23 @@ function plainProblem(sc, e) {
     case 'character-dead':
       return '主角在名录里已故，开不了局。';
     case 'legacy-player-id':
-      return '主角在名录里没有编号（id）。';
+      return '主角在名录里没有编号。';
     case 'legacy-faction-unresolved':
       return '认不出主角所属的势力：势力表里没有它，或它没有编号。';
     case 'legacy-scenario-id':
-      return '这一卷没有 id。';
+      return '这一卷没有编号。';
     default:
       return String((e && e.message) || e || '开局入口有问题');
   }
+}
+
+// 开场白：二十字以内的，开局时不演，拿这几样里头一样有字的顶上；顶上来的也这么短，就直接入局（内核开局那一段的规矩，tm-patches-start.js）。
+// 回 { count 自己有几字, short 不够长, by 演的是哪一样顶的（自己够长或都不够长，空串） }
+const SHORT = 20, STAND_INS = [['openingText', '开场白副本'], ['overview', '剧本概述'], ['background', '时代背景']];
+export function openingFact(sc) {
+  const own = text(sc.opening), short = own.length <= SHORT;
+  const next = short ? STAND_INS.find(([k]) => text(sc[k])) : null;
+  return { count: [...own.trim()].length, short, by: next && text(sc[next[0]]).length > SHORT ? next[1] : '' };
 }
 
 // ---------- 开局要件 ----------
@@ -77,7 +86,7 @@ export function essentials(sc, entry) {
   const facs = arr(sc.factions).filter(isPlain);
   const chars = arr(sc.characters).filter(isPlain);
   const date = startDate(sc);
-  const opening = text(sc.opening).trim();
+  const opening = openingFact(sc), instead = opening.by ? '拿「' + opening.by + '」顶上' : '';
   const regions = ['map', 'mapData'].map((k) => (isPlain(sc[k]) && Array.isArray(sc[k].regions) ? sc[k].regions.length : 0));
   const cells = Math.max(...regions);
   const facts = entryFacts(sc, entry);
@@ -91,7 +100,10 @@ export function essentials(sc, entry) {
           : facts.state === 'ok' && who ? [who.characterName, who.factionName].filter(Boolean).join(' · ') + (roleKindLabel(who.roleKind) ? '（' + roleKindLabel(who.roleKind) + '）' : '')
             : facts.problems[0] || '还没定主角。' },
     { id: 'date', need: 'should', ok: date.ok, label: '开局时日', detail: date.ok ? date.text + (Number.isFinite(date.perTurn) ? ' · 每回合 ' + date.perTurn + ' 日' : '') : '没定开局的年、月。' },
-    { id: 'opening', need: 'should', ok: opening.length > 0, label: '开场白', detail: opening ? opening.length + ' 字' : '还没写：开局时玩家头一眼读到的那段话。' },
+    { id: 'opening', need: 'should', ok: !opening.short, label: '开场白',
+      detail: !opening.short ? opening.count + ' 字' : opening.count ? '只有 ' + opening.count + ' 字：二十字以内的不演，开局时' + (instead || '直接入局') + '。'
+        : '还没写：开局时玩家头一眼读到的那段话' + (instead ? '，眼下' + instead : '') + '。',
+      row: opening.count ? '开场白只有 ' + opening.count + ' 字：二十字以内的，开局时不演' : '' },
     { id: 'atlas', need: 'may', ok: cells > 0, label: '舆图', detail: cells ? cells + ' 处州县' : '没有舆图也能开局；有了图，才有地图上的玩法。' }
   ];
   return items;
@@ -127,7 +139,7 @@ export function workList(sc, { items = [], issues = [], asks = [], lacks = [] } 
     if (it.ok !== false || (it.need === 'must' && !must.includes(it))) continue;
     const r = ITEM_ROW[it.id];
     const twin = r.also.map((k) => found.get(k)).find(Boolean);   // 这一样请国师怎么办，章里拟过的照用
-    rows.push({ key: it.id, level: it.need, chapter: r.chapter, text: r.text || String(it.detail || '').replace(/。$/, ''), names: [], more: false, at: null,
+    rows.push({ key: it.id, level: it.need, chapter: r.chapter, text: it.row || r.text || String(it.detail || '').replace(/。$/, ''), names: [], more: false, at: null,
       ask: it.id === 'opening' ? openingBrief(sc) : r.ask || (twin ? twin.text : ''), pin: it.id === 'opening' ? ['opening'] : null, fix: null, item: it });
     said.add(it.id);
     for (const k of r.also) said.add(k);

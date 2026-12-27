@@ -137,6 +137,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
       explain: dock && dock.explain ? (focus) => { openDock(); dock.explain(focus); } : null,
       navigate,
       confirm,
+      chrome: paintChrome,
       refresh: () => { paintChrome(); renderMain(); },
       idea: (line) => openIdea({ open: openSource, notice, confirm, say: viewSay(), guoshi: !!dock }, { line, read: !!line }),
       play: src.env.kernel() && onPlaytest ? () => playtest() : null,
@@ -431,9 +432,9 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     if (!src.env.kernel()) { notice(NO_KERNEL); return; }
     const sc = session.doc.scenario;
     const official = await src.isOfficialId(sc.id);
-    const how = session.project.gameId ? '覆盖上回写回的那一份（同一 id）。'
+    const how = session.project.gameId ? '盖掉上回写回的那一份。'
       : official ? '另起一份自撰剧本；官方卷原样不动。'
-      : '按剧本 id「' + (sc.id || '（无）') + '」装入，同 id 的旧稿被替换。';
+      : '以编号「' + (sc.id || '（无）') + '」装进去；目录里已有这个编号的，换成这一份。';
     const ok = await confirm({ title: '写回游戏', ok: '写回', text: ['把「' + String(sc.name || '未命名剧本').replace(/（官方）/g, '') + '」装进开卷目录，' + how, '写回后稿子也一并存进工坊卷宗。'] });
     if (!ok) return;
     try {
@@ -452,7 +453,7 @@ export function createShell({ session, stage = null, onPlaytest = null, onClose 
     let mode = 'yanyi';
     const modes = qianzi([{ value: 'yanyi', label: '演义' }, { value: 'strict_hist', label: '史实' }], { value: mode, onchange: (v) => { mode = v; } });
     unroll({ title: '试玩', note: '以此稿开一局', width: '36rem',
-      content: h('div.ws-form', h('p', '以这份稿子开一局试玩。试玩卷另起 id、名后标「试玩」，只在这一窗口里有，不落盘，也不改卷宗。'),
+      content: h('div.ws-form', h('p', '照这份稿子抄一卷，拿抄本开一局。抄本名后标着「试玩」，只在这一窗口里有，不存盘；稿子不动。'),
         h('p', '玩罢回启幕，再点「著卷」，稿子原样还在。'),
         h('div', { style: { display: 'flex', alignItems: 'center', gap: '1rem' } }, h('span', '推演之法'), modes)),
       actions: [{ label: '开局试玩', onclick: ({ close: shut }) => { shut('ok'); startPlay(mode); } }] });

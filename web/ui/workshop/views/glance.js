@@ -7,7 +7,7 @@
 import { h, replaceChildren as put } from '../../core/dom.js';
 import { zhou } from '../../kit/index.js';
 import { unroll } from './scroll.js';
-import { essentials, entryFacts, roleKindLabel, protagonistPlan, currentIndex, findPeople, rulersOf, factionOf, hasLeader, workList, PLAYER_ROLES } from '../model/glance.js';
+import { essentials, openingFact, entryFacts, roleKindLabel, protagonistPlan, currentIndex, findPeople, rulersOf, factionOf, hasLeader, workList, PLAYER_ROLES } from '../model/glance.js';
 import { CHAPTERS, GLANCE, chapterById, chapterFill, newEntity, entityTitle, labelAt, placeOf, topTitle } from '../model/catalog.js';
 import { readIssues } from '../model/checkup.js';
 import { ABILITIES } from '../model/digest.js';
@@ -124,6 +124,8 @@ function workBoard(ctx, items, entry, bare, face) {
       : blocks.length ? [true, '还开不了局', blocks.length + ' 样毛病挡着']
         : running && !pf ? [false, '体检中', '不连模型，查开局会不会被挡住']
           : c.err ? [true, '体检没跑完', msg(c.err)] : [false, '能开局', rows.length ? '下面 ' + rows.length + ' 件办了更好' : '没查出毛病'];
+    const held = pf ? blocks.length : running ? null : undefined;   // 左栏「总览」签上照着写：几样挡着；头一回还没查完是 null
+    if (ctx.ui.held !== held) { ctx.ui.held = held; if (ctx.chrome) ctx.chrome(); }
     verdict.className = bad ? 'bad' : '';
     verdict.textContent = word;
     put(note, line, running && pf ? h('i.ag-ink', { title: '体检中' }) : null);
@@ -338,13 +340,14 @@ const piLabel = (k) => PI_LABEL[k] || k;
 
 // ---------- 开篇 ----------
 function openingLeaf(ctx) {
-  const o = start.opening(ctx.doc.scenario), body = String(o.opening || '').trim();
+  const o = start.opening(ctx.doc.scenario), body = String(o.opening || '').trim(), short = openingFact(ctx.doc.scenario).short;
+  const draw = ctx.say ? act('请国师拟', () => ctx.say(openingBrief(ctx.doc.scenario), { pin: ['opening'] }), null, '.zhu') : null;
   const page = h('div.ws-g-text' + (body ? '' : '.none'), (body || '还没写。开新局时，玩家头一眼读到的就是这段话。').split(/\n+/).map((p) => h('p', upright(p.trim()))));
   // 一面排不下的，末了淡下去
   if (globalThis.ResizeObserver) new ResizeObserver(() => page.classList.toggle('more', page.scrollWidth > page.clientWidth + 2)).observe(page);
-  return h('section.ws-g-open', rubric('开场白', body ? [...body].length + ' 字' : '', body ? [
+  return h('section.ws-g-open', rubric('开场白', body ? [...body].length + ' 字' + (short ? '\u00a0· 太短，开局时不演' : '') : '', body && !short ? [
     act('试读', () => showOpening(o), o.full ? '照开新局时演的样子看一遍' : '开发页没有游戏内核：从简，只有开场白与主角名'), act('去改', () => writeOpening(ctx))]
-    : [act('去写', () => writeOpening(ctx), null, '.zhu'), ctx.say ? act('请国师拟', () => ctx.say(openingBrief(ctx.doc.scenario), { pin: ['opening'] }), null, '.zhu') : null]), page);
+    : [act(body ? '去改' : '去写', () => writeOpening(ctx), null, '.zhu'), draw]), page);
 }
 
 // 与 screens/title.js 开新局时演的同一副样子：左开场白，右主角与开局戏眼

@@ -9,13 +9,13 @@ import { pagesOf, pageAt, MISSING } from './chapter.js';
 
 const cnt = (n) => String(n);   // 工坊里的数是数据：一律阿拉伯数字，窄处也排得下
 
-// 章名旁的小字：这一章里最要紧的一个数
-function gist(sc, c) {
+// 章名旁的小字：这一章里最要紧的一个数。总览写能不能开局，与它天头上那句话同一个说法：缺几件、体检说几样挡着（ui.held）
+function gist(sc, c, ui) {
   if (c.id === GLANCE.id) {
     let entry = null;
     try { entry = start.loaded() ? start.inspect(sc) : null; } catch (_err) { entry = null; }
     const lack = lackMust(essentials(sc, entry)).length;
-    return lack ? '缺 ' + cnt(lack) + ' 件' : entry ? '可开局' : '……';
+    return lack ? '缺 ' + cnt(lack) + ' 件' : ui.held ? '挡 ' + cnt(ui.held) + ' 样' : entry && ui.held !== null ? '可开局' : '……';
   }
   if (c.id === 'peopleLineages' && Array.isArray(sc.characters)) return cnt(sc.characters.length) + ' 人';
   if (c.id === 'factionsSociety' && Array.isArray(sc.factions)) return cnt(sc.factions.length) + ' 方';
@@ -64,9 +64,10 @@ export function createRail({ go }) {
     }
     const on = ui.chapter === c.id;
     const lack = c.id === GLANCE.id || c.id === MISC.id ? 0 : chapterFill(sc, c.id).missing.length;
-    s.b.className = 'ws-slip' + (c.id === GLANCE.id ? ' glance' : '') + (on ? ' on' : '') + (lack ? ' gap' : '');
+    const said = lack ? '缺 ' + cnt(lack) + ' 项' : gist(sc, c, ui);
+    s.b.className = 'ws-slip' + (c.id === GLANCE.id ? ' glance' : '') + (on ? ' on' : '') + (/^[缺挡]/.test(said) ? ' gap' : '');
     if (on) s.b.setAttribute('aria-current', 'true'); else s.b.removeAttribute('aria-current');
-    write(s.g, lack ? '缺 ' + cnt(lack) + ' 项' : gist(sc, c));
+    write(s.g, said);
     mark(s.y, s.g, yi, !yi || c.id === GLANCE.id ? [] : pagesOf(sc, c.id));
     return s.b;
   }

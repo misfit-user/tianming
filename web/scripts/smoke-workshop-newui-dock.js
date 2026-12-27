@@ -33,7 +33,7 @@ const { installFakeDom, importClosure } = require('./lib/workshop-fake-dom.js');
 
     // 工坊 session 只一份（掩卷不丢）；每开一回工作台就是一个新的 shell，各记各收到的提示与开合
     const session = { doc: null, ui: { chapter: '' } };
-    const shell = () => { const s = { session, notices: [], toggled: 0, notice: (t) => s.notices.push(t), confirm: async () => true, navigate() {}, focus() {} }; s.toggleDock = () => { s.toggled++; }; return s; };
+    const shell = () => { const s = { session, el: document.createElement('div'), notices: [], toggled: 0, notice: (t) => s.notices.push(t), confirm: async () => true, navigate() {}, focus() {} }; s.toggleDock = () => { s.toggled++; }; return s; };
     const first = shell();
     const a = await createDock(first);
     a.setDoc(null);

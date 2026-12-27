@@ -51,6 +51,9 @@ function installFakeModel() {
   return { asked, gone, play(rounds) { script = rounds; } };
 }
 
+// 选文件夹时浏览器给的那种文件：带着它在夹里的路
+const inFolder = (at, body) => { const f = new File([body], at.split('/').pop()); Object.defineProperty(f, 'webkitRelativePath', { value: at }); return f; };
+
 // 底下所有合意的元素
 const all = (el, fn, out = []) => { for (const c of el.children) { if (fn(c)) out.push(c); all(c, fn, out); } return out; };
 const button = (el, label) => el.find((e) => e.tagName === 'BUTTON' && e.textContent.startsWith(label));
@@ -67,7 +70,7 @@ function spoken(log) {
 }
 
 // 开一席。load：workshop-fake-dom.js 的 copyModules 给的；book：一卷稿子；shell：外壳上要替换的几样
-// → { dock, doc, st（席上的状态）, say(话) → 这一轮的那一格, settled() }
+// → { dock, doc, st（席上的状态）, say(话) → 这一轮的那一格, attach(…一份份资料), folder(…一个文件夹里的各份), settled() }
 async function seatDock(load, model, book, shell = {}) {
   const { createDock } = await load('ui/workshop/agent/dock.js'), { createDoc } = await load('ui/workshop/model/doc.js');
   const doc = createDoc(book);
@@ -84,14 +87,11 @@ async function seatDock(load, model, book, shell = {}) {
     await settled();
     return all(st.log, (e) => e.has('ag-t')).pop();
   }
-  // 从附资料的钮上选几份进来（[名, 字或字节, 类型]），等收完
-  async function attach(...files) {
-    const box = dock.el.find((e) => e.tagName === 'INPUT' && e.attrs.get('type') === 'file');
-    box.files = files.map(([name, body, type = '']) => new File([body], name, { type }));
-    box.fire('change');
-    await until(() => !dock.el.find((e) => e.has('wet')), '资料收完');
-  }
-  return { dock, doc, st, say, attach, settled, session: api.session, ui: api.session.ui };
+  // 从附资料的钮上选几份进来（[名, 字或字节, 类型]），等收完；folder：选一个文件夹，一份一份 [夹里的路, 字或字节]
+  async function pick(box, files) { box.files = files; box.fire('change'); await until(() => !dock.el.find((e) => e.has('wet')), '资料收完'); }
+  const attach = (...files) => pick(dock.el.find((e) => e.tagName === 'INPUT' && e.attrs.get('type') === 'file'), files.map(([name, body, type = '']) => new File([body], name, { type })));
+  const folder = (...files) => pick(dock.el.find((e) => e.tagName === 'INPUT' && e.attrs.has('webkitdirectory')), files.map(([at, body]) => inFolder(at, body)));
+  return { dock, doc, st, say, attach, folder, settled, session: api.session, ui: api.session.ui };
 }
 
 // 一块摆成什么样，一行一层：标签、类名、字，藏没藏、开没开、勾没勾、能不能按。两处画的是不是一个样，比它就知道。
@@ -112,4 +112,4 @@ function outline(el, depth = 0, out = []) {
 // 两份样子头一处不同在哪儿；一样 → ''
 function unlike(a, b) { const i = a.findIndex((x, n) => x !== b[n]); return i < 0 && a.length === b.length ? '' : '第 ' + (i < 0 ? a.length : i) + ' 行：' + J(a.slice(Math.max(0, i - 2), i + 2)) + ' ≠ ' + J(b.slice(Math.max(0, i - 2), i + 2)); }
 
-module.exports = { installFakeModel, seatDock, all, button, until, tick, spoken, outline, unlike };
+module.exports = { installFakeModel, seatDock, inFolder, all, button, until, tick, spoken, outline, unlike };

@@ -43,8 +43,8 @@ const about = (x) => {
   return [x.folder ? amount(x) + '，共 ' + sizeOf(x.books.reduce((n, y) => n + y.chars, 0)) : amount(x), heads > 1 ? heads + (b.kind === 'table' ? ' 张表' : ' 个章目') : '', x.books.some((y) => y.script === '繁') ? '繁体' : '', x.books.some((y) => y.loose) ? '没存进本机，只用这一回' : ''].filter(Boolean).join(' · ');
 };
 
-// o：{ st, status(话, 声气), changed()（案头有变，照着重画、记下）, laid()（又收下了几份） }。st.books 案头的各份，st.fresh 等着随下一句交出去的几份的名字，st.told 国师在这段话里知道的
-export function createShelf({ st, status, changed, laid }) {
+// o：{ st, status(话, 声气), changed()（案头有变，照着重画、记下）, laid()（又收下了几份）, look(名字)（翻开看） }。st.books 案头的各份，st.fresh 等着随下一句交出去的几份的名字，st.told 国师在这段话里知道的
+export function createShelf({ st, status, changed, laid, look }) {
   let coming = [], line = Promise.resolve(), loaded = Promise.resolve();
   const fresh = () => st.books.filter((b) => st.fresh.has(b.name));
   const once = (get) => { let got = null; return () => got || (got = get().catch((err) => { got = null; throw err; })); };   // 取到的正文留着，下回不必再开库
@@ -148,8 +148,9 @@ export function createShelf({ st, status, changed, laid }) {
     const list = shelves(st.books), way = (label, brief, run) => h('button.ag-prow.dot', { type: 'button', onclick: run }, h('i'), h('b', label), h('small', brief));
     return [h('header', h('b', '案头资料'), h('small', '跟着这一卷走，国师随时翻检')),
       way('附上文件', '文本、Word、Excel、电子书、JSON、图片', file), way('附上文件夹', '一部史书、一套设定，整个拿来', folder),
-      list.length ? h('ul.ag-tomes', list.map((x) => h('li', h('i', { 'aria-hidden': 'true', dataset: { kind: x.folder ? 'case' : x.books[0].kind } }, h('b', x.folder ? '函' : MARK[x.books[0].kind])),
-        h('div', h('b', { title: x.name }, x.name), h('small', x.books.some((b) => st.fresh.has(b.name)) ? h('em', '随下一句交') : null, about(x))),
+      list.length ? h('ul.ag-tomes', list.map((x) => h('li',
+        h('button.ag-tm', { type: 'button', title: '翻开「' + x.name + '」', onclick: () => look(x.name) }, h('i', { 'aria-hidden': 'true', dataset: { kind: x.folder ? 'case' : x.books[0].kind } }, h('b', x.folder ? '函' : MARK[x.books[0].kind])),
+          h('span', h('b', x.name), h('small', x.books.some((b) => st.fresh.has(b.name)) ? h('em', '随下一句交') : null, about(x)))),
         h('button.ag-link', { type: 'button', title: '从案头撤下，国师往后查不到；你原来的文件不动', onclick: () => { drop(x.name); status('撤下了「' + x.name + '」，原来的文件不动'); } }, '撤下'))))
         : h('p.ag-pnote', '还没有资料。史书、设定集、地图数据，整本拿来就成，多大都行：国师先看章目，用到哪一章翻哪一章，找人找事繁体简体都认。文件、文件夹也能直接拖到国师席上。')];
   }

@@ -7,7 +7,7 @@
 'use strict';
 const fs = require('fs'), os = require('os'), path = require('path');
 const { installFakeDom, installFakeIdb, installDarkroom, pictureFile, copyModules } = require('./lib/workshop-fake-dom.js');
-const { installFakeModel, seatDock, all, button, until, tick } = require('./lib/workshop-fake-model.js');
+const { installFakeModel, seatDock, inFolder, all, button, until, tick } = require('./lib/workshop-fake-model.js');
 
 let passed = 0;
 function check(cond, msg) {
@@ -37,8 +37,6 @@ const LONG = '旧志总叙。' + '山川形胜，备载于篇。'.repeat(1200) +
     const pane = async (d) => { const pop = find(d, 'ag-pop'); if (pop.hidden) find(d, 'ag-clip').click(); await until(() => !pop.hidden, '案头翻开'); return pop; }, shut = (d) => { if (!find(d, 'ag-pop').hidden) find(d, 'ag-clip').click(); };
     const rows = (pop) => all(pop, (e) => e.tagName === 'LI').map((e) => e.textContent);
     const heard = (n = asked.length - 1) => J(asked[n]), settled = (d) => until(() => !find(d, 'wet'), '资料收完');
-    const inFolder = (at, body) => { const f = new File([body], at.split('/').pop()); Object.defineProperty(f, 'webkitRelativePath', { value: at }); return f; };
-    const folder = async (d, list) => { const box = d.dock.el.find((e) => e.tagName === 'INPUT' && e.attrs.has('webkitdirectory')); box.files = list.map(([at, body]) => inFolder(at, body)); box.fire('change'); await settled(d); };
 
     // ———— 附上，交出去，翻得到 ————
     let d = await open(BOOK());
@@ -86,7 +84,7 @@ const LONG = '旧志总叙。' + '山川形胜，备载于篇。'.repeat(1200) +
     check(heard().includes('馬步軍三千二百人'), '正文从本机取得回来');
 
     // ———— 文件夹 ————
-    await folder(d, [['旧史/卷十.txt', '卷十\n末一卷。'], ['旧史/卷二.txt', '卷二\n说甲。'], ['旧史/卷二五九.txt', '卷二五九\n说乙。'], ['旧史/.DS_Store', 'x'], ['旧史/图.png', Buffer.from([137, 80, 78, 71, 0, 1, 2, 3, 200, 201, 202, 203])]]);
+    await d.folder(['旧史/卷十.txt', '卷十\n末一卷。'], ['旧史/卷二.txt', '卷二\n说甲。'], ['旧史/卷二五九.txt', '卷二五九\n说乙。'], ['旧史/.DS_Store', 'x'], ['旧史/图.png', Buffer.from([137, 80, 78, 71, 0, 1, 2, 3, 200, 201, 202, 203])]);
     check(J(d.st.books.filter((b) => b.dir).map((b) => b.name)) === J(['旧史/卷二.txt', '旧史/卷十.txt', '旧史/卷二五九.txt']), '一个文件夹收进来，照卷次排：' + J(d.st.books.map((b) => b.name)));
     check(clip(d) === '3' && chips(d).length === 1 && chips(d)[0].startsWith('旧史3 份') && /「图\.png」没附上：不是文字/.test(status(d)), '一个文件夹算一样；里头读不了的说一声：' + status(d));
     let pop = await pane(d);
@@ -99,7 +97,7 @@ const LONG = '旧志总叙。' + '山川形胜，备载于篇。'.repeat(1200) +
     button(pop, '翻看、撤下').click();
     check(rows(pop).length === 3 && pop.scrollTop === 0, '从那里点过来，案头资料从头看起');
     shut(d);
-    await folder(d, [['旧史/卷二.txt', '卷二\n改过了。']]);
+    await d.folder(['旧史/卷二.txt', '卷二\n改过了。']);
     check(J(d.st.books.filter((b) => b.dir).map((b) => b.name)) === J(['旧史/卷二.txt']) && J((await kept('sc-shelf')).filter((n) => n.startsWith('旧史'))) === J(['旧史/卷二.txt']) && (await (await d.st.books.find((b) => b.dir).body()).text()).includes('改过了'), '重新附：换新的，里头没有了的跟着撤');
     model.play([done()]);
     await d.say('看看旧史');
@@ -114,7 +112,7 @@ const LONG = '旧志总叙。' + '山川形胜，备载于篇。'.repeat(1200) +
     all(d.dock.el, (e) => e.has('ag-chip'))[0].children.find((e) => e.tagName === 'BUTTON').click();
     check(d.st.notes.join().includes('案头撤下了「名册.csv」') && clip(d) === '2', '国师见过的那份换了新、又不要了：告诉它查不到了');
     pop = await pane(d);
-    all(pop, (e) => e.tagName === 'LI').find((e) => e.textContent.includes('旧志')).children.find((e) => e.tagName === 'BUTTON').click();
+    button(all(pop, (e) => e.tagName === 'LI').find((e) => e.textContent.includes('旧志')), '撤下').click();
     check(rows(pop).length === 1 && !pop.hidden && /撤下了「旧志\.txt」/.test(status(d)), '撤下：小页上当场少一行');
     shut(d);
     model.play([[{ name: 'readAttachment', input: { name: '旧志.txt' } }], done()]);

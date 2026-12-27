@@ -118,11 +118,16 @@ export function createLens(blob) {
     const props = n.t === 'object' && (await inside(n)).find((x) => x.k === 'properties');
     return (props && (await calls(props))[0]) || '';
   }
-  // 一层里有哪些：键（或第几条、叫什么），短的写出来，长的说是什么、多大 → { rows, count }
+  // 一层里有哪些 → { count, rows: [{ key 键、第几条, type, size, text 短的照写, name 这一条叫什么 }] }
+  async function rows(n, from, most) {
+    const list = await inside(n), deep = (x) => x.t === 'object' || x.t === 'array';
+    return { count: list.length, rows: await Promise.all(list.slice(from, from + most).map(async (x, i) => ({ key: n.t === 'object' ? x.k : from + i, type: x.t, size: size(x),
+      text: !deep(x) && size(x) <= 80 ? JSON.stringify(await load(x)) : '', name: n.t === 'object' ? '' : await nameOf(x) }))) };
+  }
+  // 说给国师的，一条一句：短的写出来，长的说是什么、多大
   async function outline(n, from, most) {
-    const list = await inside(n);
-    const about = async (x) => (x.t !== 'object' && x.t !== 'array' && size(x) <= 80 ? JSON.stringify(await load(x)) : (n.t === 'object' ? x.t : await nameOf(x) || x.t) + ' ' + bytes(size(x)));
-    return { count: list.length, rows: await Promise.all(list.slice(from, from + most).map(async (x, i) => (n.t === 'object' ? x.k + '：' : (from + i) + ' ') + await about(x))) };
+    const { count, rows: list } = await rows(n, from, most);
+    return { count, rows: list.map((x) => x.key + (n.t === 'object' ? '：' : ' ') + (x.text || (x.name || x.type) + ' ' + bytes(x.size))) };
   }
   // 照路径找：a.b[3].c；数组里也可写名字、编号。→ 那一处；没有 → { missing: 走到哪一段断的, near: 那里有哪些键, count: 几项 }
   async function find(path) {
@@ -147,5 +152,5 @@ export function createLens(blob) {
       n = list[i];
     }
   }
-  return { root, find, inside, load, nameOf, outline, pathAt, size };
+  return { root, find, inside, load, nameOf, rows, outline, pathAt, size };
 }

@@ -5,6 +5,7 @@ import { pathLabel, entityNoun, topTitle, labelAt, contextOf } from '../model/ca
 import { valueName } from '../model/naming.js';
 import { parse, resolve } from '../model/path.js';
 import { isPicture, pictureWords } from '../model/pictures.js';
+import { titleOf } from '../model/leaf.js';
 import { splitName } from '../views/cover.js';
 
 export const TOOL_CN = {
@@ -86,7 +87,7 @@ const mapSteps = (r, i) => { const done = r.changes || [], n = done.length || (A
 const entName = (o) => (o && typeof o === 'object' ? String(o.name || o.title || o.label || o.displayName || o.id || '') : '');
 const total = (n, unit) => (n == null ? '' : n === 0 ? '：没有' : '（' + n + ' ' + unit + '）');
 // 资料怎么称呼：明史/列传/卷二五九.txt → 《明史·列传·卷二五九》
-const tome = (name) => '《' + String(name || '').replace(/\.[^./]{1,9}$/, '').replace(/\//g, '·').replace(/\s+/g, ' ') + '》';
+const tome = (name) => '《' + titleOf(name) + '》';
 // 读到了哪里：读全了的不必说；从头读的说开头；半截起读的说大约几成处
 const whereIn = (r) => (!r.totalChars || (!r.from && r.done) ? '' : !r.from ? '的开头' : '，约' + '一二三四五六七八九十'[Math.min(9, Math.floor(r.from * 10 / r.totalChars))] + '成处');
 const none = (r) => (r.ok === false ? '：没找着' : '');
@@ -94,6 +95,17 @@ const none = (r) => (r.ok === false ? '：没找着' : '');
 const picAt = (sc, ref) => { const m = /^\s*〔?图\s?(\d+)/.exec(String(ref)); return m ? '图' + m[1] : whereOf(sc, ref); };
 // 写进去的值：英文代号照位置称中文，编号称它在卷里的名
 const valued = (sc, path, v, max) => { const s = typeof v === 'string' ? valueName(sc, resolve(sc, path), v) : ''; return s || shortVal(v, max); };
+
+// 翻资料的一步翻到了哪：席上点它，就在旁边翻开到那里（handscroll.js 的 open）→ { name, from, to } | { name, query } | { name, path } | { name } | null
+export function spotOf({ name, input, result }) {
+  const i = input || {}, r = result || {};
+  if (r.ok === false) return null;
+  if (name === 'readAttachment') return { name: r.name, from: r.from, to: r.to };
+  if (name === 'searchAttachment') { const at = r.name || (r.hits && r.hits[0] ? r.hits[0].name : ''); return at ? { name: at, query: String(i.query) } : null; }
+  if (name === 'readAttachmentJson') return { name: r.name, path: r.path || '' };
+  if (name === 'applyAttachmentField') return { name: r.name, path: String(i.attachmentPath || '') };
+  return name === 'listAttachments' && r.name ? { name: r.name } : null;
+}
 
 export function stepLabel(step, sc) {
   const n = step.name, i = step.input || {}, r = step.result || {};

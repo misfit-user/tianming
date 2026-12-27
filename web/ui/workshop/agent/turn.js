@@ -5,7 +5,8 @@ import { h, replaceChildren as put } from '../../core/dom.js';
 import { yin } from './seals.js';
 import { icon } from './icons.js';
 import { nameOf } from '../model/charges.js';
-import { stepLabel, stepKind, tallyOf, SILENT, isAside, prose } from './steps.js';
+import { stepLabel, stepKind, spotOf, tallyOf, SILENT, isAside, prose } from './steps.js';
+import { union } from '../model/leaf.js';
 import { costLine } from './pulse.js';
 import { createReader, writingOf } from './writing.js';
 
@@ -20,10 +21,14 @@ export const spell = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? 
 // 一轮话的数据：{ t: 'g', kind 哪一类（edit、plan、review……）, label 题头, at 几时开的, steps 步子, think 思索（留开头一截）, mused 思索一共多少字, res 结果的一样样（见 replies.js）, spent 用了多久（还没停的为 null）, cost 用了多少（pulse.js 的 tallied，另带 speed）, mark 折子落了、扔了、没跑成 }
 export const freshTurn = (kind, label) => ({ t: 'g', kind, label, at: Date.now(), steps: [], think: '', mused: 0, res: [], spent: null, mark: '' });
 
+// 国师在这段话里读过这份资料的哪几段：[[从第几个字, 到第几个]……]
+export const passagesIn = (rows, name) => union(rows.flatMap((r) => (r.steps || []).filter((x) => x.at && x.at.name === name && x.at.to > x.at.from).map((x) => [x.at.from, x.at.to])));
+
 // rec：上面那份数据。停了的（翻出来的旧话）照它画全，不再走动。
 // scene()：照哪一份稿子称呼（草稿，或工作本）；moved()：长高了，席上跟着滚；named：话里的专名画线（named.js）；
-// charge(国师报的整张任务表) → { began, done, back, turned }：对进差事单（model/charges.js report），这一报里新开办、新办讫的，说办讫了、稿子上还没到的，改了验收的；draw(一样结果, 这一轮, …) → { el, … }（replies.js）
-export function createTurn(rec, { scene, moved, charge, named, draw }) {
+// charge(国师报的整张任务表) → { began, done, back, turned }：对进差事单（model/charges.js report），这一报里新开办、新办讫的，说办讫了、稿子上还没到的，改了验收的；draw(一样结果, 这一轮, …) → { el, … }（replies.js）；
+// look(翻到哪)：翻资料的一步，点了就在旁边翻开（handscroll.js）
+export function createTurn(rec, { scene, moved, charge, named, draw, look }) {
   const past = rec.spent !== null;
   const readers = new Map();              // 一回调几样工具，各收各的参数
   let stage = 'wait';                     // 眼下：'wait' 等模型回话、'think' 在想、'text' 在说、'tool' 在写某一步（now）
@@ -42,10 +47,13 @@ export function createTurn(rec, { scene, moved, charge, named, draw }) {
   const el = h('article.ag-t' + (past ? '.past' : '') + (rec.mark ? '.' + rec.mark : ''), { 'aria-label': '国师：' + rec.label }, h('header', yin(rec.kind === 'jury' ? '会' : '师'), h('b', rec.label), hour), trail, live, pend, res);
 
   // ---------- 步子 ----------
-  // 一行：{ k: 'st', kind, text, n 接连几回, bad, why 原话 }、{ k: 'job', name, done, word 只是国师说的，没有可核的, how 照稿子核出来的数；只是国师说的，写动过几回笔 }、{ k: 'yan', text, n, bad, why }（照稿子核出来的话，不算步子）、{ k: 'say' | 'aside', text }、{ k: 'you', text, picks, seen 国师看到了 }
+  // 一行：{ k: 'st', kind, text, n 接连几回, bad, why 原话, at 翻资料的，翻到哪（steps.js 的 spotOf） }、{ k: 'job', name, done, word 只是国师说的，没有可核的, how 照稿子核出来的数；只是国师说的，写动过几回笔 }、{ k: 'yan', text, n, bad, why }（照稿子核出来的话，不算步子）、{ k: 'say' | 'aside', text }、{ k: 'you', text, picks, seen 国师看到了 }
   const faces = new Map();   // 一行 → 席上那一条
   const faceOf = (x) => {
-    if (x.k === 'st') return h('li.st.' + x.kind + (x.bad ? '.bad' : ''), { title: x.why || null }, x.text + (x.n > 1 ? ' ×' + x.n : ''));
+    if (x.k === 'st') {
+      const say = x.text + (x.n > 1 ? ' ×' + x.n : ''), [, lead, book, rest] = (x.at && /^([^《]*?)(《[^》]*》|案头资料)([^]*)$/.exec(say)) || [];
+      return h('li.st.' + x.kind + (x.bad ? '.bad' : ''), { title: x.why || null }, book ? h('button.ag-shu', { type: 'button', title: '在旁边翻开', onclick: () => look(x.at) }, lead, h('u', book), rest) : say);
+    }
     if (x.k === 'job') return h('li.job' + (x.done ? '.done' : ''), h('span', x.name), x.how ? h('small', x.how) : null, x.done ? (x.word ? icon('check') : yin('讫', { cls: '.stamp' })) : null);
     if (x.k === 'yan') return h('li.yan' + (x.bad ? '.short' : ''), { title: x.why || null }, x.text + (x.n > 1 ? ' ×' + x.n : ''));
     if (x.k === 'you') return h('li.you' + (x.seen ? '.seen' : ''), h('span', named.dress(x.text, x.picks)));
@@ -80,9 +88,9 @@ export function createTurn(rec, { scene, moved, charge, named, draw }) {
     let text;
     if (s.name === 'finish') text = '想收尾，被拦下：' + (FINISH_BLOCKED[r.errorCode] || (r.violations ? '草稿还有必修的问题' : '没过收尾检查'));
     else { try { text = stepLabel(s, scene()); } catch (_err) { text = s.name; } }
-    const last = rec.steps[rec.steps.length - 1];
-    if (last && last.k === 'st' && last.text === text) { last.n++; redo(last); }   // 同一句接连出现（几次想收尾都被拦）只记一行，后面标次数
-    else add({ k: 'st', kind, text, n: 1, bad: bad && (kind === 'write' || s.name === 'finish'), why: bad && r.reason ? String(r.reason) : '' });   // 查看、校验报出问题不算失败
+    const last = rec.steps[rec.steps.length - 1], at = spotOf(s), on = at && last && last.at;
+    if (last && last.k === 'st' && last.text === text && (!on || on.to === at.from)) { last.n++; if (on && at.to) on.to = at.to; redo(last); }   // 同一句接连出现（几次想收尾都被拦、一章分几回读下去）只记一行，后面标次数
+    else add(Object.assign({ k: 'st', kind, text, n: 1, bad: bad && (kind === 'write' || s.name === 'finish'), why: bad && r.reason ? String(r.reason) : '' }, at ? { at } : null));   // 查看、校验报出问题不算失败
     paintGist();
     moved();
   }

@@ -8,7 +8,7 @@ import { WHOLE } from './intake.js';
 export const KIND_CN = { text: '文本', table: '表格', json: 'JSON', word: 'Word', book: '电子书', page: '网页' };
 const ROOM = 16000, LEAD = 1500, LONG = 20000, SHOW = 12000, ROWS = 40, PAGE = 100;
 const clip = (s, n) => (s.length > n ? s.slice(0, n) + '…' : s), clean = (s) => s.replace(/\r/g, '');
-const squeeze = (s) => plainly(String(s)).replace(/[\s　《》「」]+/g, '').toLowerCase();
+export const squeeze = (s) => plainly(String(s)).replace(/[\s　《》「」]+/g, '').toLowerCase();
 const whole = (v, lo, hi, or) => { const n = Math.floor(Number(v)); return v == null || Number.isNaN(n) ? or : Math.min(hi, Math.max(lo, n)); };
 const sum = (list, f) => list.reduce((n, b) => n + f(b), 0);
 
@@ -54,7 +54,7 @@ export function introduce(text, fresh, known) {
 // ---------- 国师来翻 ----------
 const no = (reason, more) => Object.assign({ ok: false, reason }, more);
 const lenses = new WeakMap();
-const lensOf = (body) => { if (!lenses.has(body)) lenses.set(body, createLens(body)); return lenses.get(body); };
+export const lensOf = (body) => { if (!lenses.has(body)) lenses.set(body, createLens(body)); return lenses.get(body); };
 const chapterOf = (b, at) => { const i = chapterAt(b, at); return i < 0 ? undefined : clip(b.toc[i][0], 60); };
 
 // books()：眼下案头的各份 → 内核要的五样，各收 (input, { signal })
@@ -81,7 +81,7 @@ export function createLibrary(books) {
     if (f.miss) return f.miss;
     if (f.many) {
       const rows = f.dir ? f.many.map(single) : shelves(f.many);
-      return { ok: true, items: rows.slice(at, at + PAGE).map(label), total: rows.length, next: rest(at, PAGE, rows.length) };
+      return { ok: true, name: f.dir || undefined, items: rows.slice(at, at + PAGE).map(label), total: rows.length, next: rest(at, PAGE, rows.length) };
     }
     const b = f.one;
     if (b.kind === 'json') return json({ name: b.name });

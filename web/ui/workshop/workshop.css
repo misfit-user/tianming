@@ -56,7 +56,7 @@
 .ws-yin:active { scale: .96; }
 .ws-home { rotate: -4deg; }
 .ws-dockkey { margin-left: .25rem; rotate: 3deg; animation: ws-fade var(--t-3) var(--ease-out); }
-.ws:has(.ag.running) .ws-dockkey { animation: ag-breath 1.6s var(--ease-in-out) infinite alternate; }
+.ws.busy .ws-dockkey { animation: ag-breath 1.6s var(--ease-in-out) infinite alternate; }
 @keyframes ws-fade { from { opacity: 0; } }
 /* 卷名是漆面上贴的一张题签：双栏里两行字，点它去改 */
 .ws-name { flex: 0 1 auto; min-width: 8rem; margin-right: auto; display: flex; flex-direction: column; gap: 1px; padding: .25rem 1rem .3125rem; border: 0; cursor: pointer; text-align: left; color: var(--ink);

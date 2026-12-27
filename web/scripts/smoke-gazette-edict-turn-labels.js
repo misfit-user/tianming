@@ -89,7 +89,7 @@ class ArchiveNode {
   try {
     URL.createObjectURL = blob => { download = blob; return 'blob:archive-test'; };
     globalThis.setTimeout = () => 0;
-    root.querySelector('.sg-acts').children[0].click();
+    root.querySelector('.ce-foot').children[0].click();
   } finally {
     URL.createObjectURL = createObjectURL;
     globalThis.setTimeout = setTimeoutOriginal;

@@ -134,6 +134,7 @@ async function retainedOfficeReceiptUI() {
       sheets.push(j);return j;
     },
     replaceChildren(){}, qianzi(){return {setValue(){}};}, bus:{emit(){}}, num:n=>n,
+    ce({onclose}){const b={left:{},right:{},opened:false,open(){b.opened=true;},close(){b.opened=false;onclose();}};return b;},
   });
   const O=loadUi('adapter/offices','COURTS,groups,departments,department,ownPublicTransferRequests,checkPublicTransferPreparation');
   let reads=0;

@@ -164,9 +164,12 @@ html[data-docked] :is(.scr-desk.home-map :is(.hm-outline, .hm-mo), .scr-map.home
 .scr-desk.home-map .dibao { position: relative; display: flex; justify-content: flex-end; width: max-content; overflow: hidden; interpolate-size: allow-keywords; transition: width var(--t-3) var(--ease-out); }
 .scr-desk.home-map .dibao > .q-keben { flex: none; }
 .scr-desk.home-map .dibao.shut { width: 3.5rem; }
-/* 收放钮落在报头那一列的底下：那儿永远没有正文，收起时也在 */
-.scr-desk.home-map .hm-fold { display: block; position: absolute; right: .625rem; bottom: .625rem; z-index: 1; padding: .125rem .375rem; border: 0; cursor: pointer;
-  font: var(--fs-1) var(--f-kai); color: #f9ead2; background: linear-gradient(180deg, #8f2a1b, #5e170d); box-shadow: inset 0 0 0 1px rgba(236, 210, 154, .45); }
+/* 收成一条时，纸的左边补上那两道版框（纸只露右边一截，原来的左框在外头） */
+.scr-desk.home-map .dibao.shut::before { content: ''; position: absolute; z-index: 1; inset: 0 auto 0 0; width: 7px; pointer-events: none;
+  background: linear-gradient(rgba(42, 29, 20, .85), rgba(42, 29, 20, .85)) 0 0 / 2.5px 100% no-repeat, linear-gradient(rgba(42, 29, 20, .6), rgba(42, 29, 20, .6)) 5.5px 5.5px / 1px calc(100% - 11px) no-repeat; }
+/* 墨折角落在报头那一列的底下（kit/qi.css 的 .q-fold）：那儿永远没有正文，收起时也在 */
+.scr-desk.home-map .hm-fold { display: block; position: absolute; right: .75rem; bottom: .625rem; z-index: 1; }
+.scr-desk.home-map .dibao.shut > .hm-fold { --to: 180deg; }
 
 /* 图上不画案上牙牌（器物在书房里，入图时不在画面上） */
 .scr-desk.home-map.inmap > .tags, .scr-desk.home-map.flying > .tags { display: none; }

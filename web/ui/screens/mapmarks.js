@@ -7,6 +7,7 @@ import { h, replaceChildren } from '../core/dom.js';
 import { num, numeralStyle, cnNum } from '../core/numerals.js';
 import { jing, menOn, tierOf, tiao } from '../kit/index.js';
 import { REALM_INKS } from '../scene/map/politics.js';
+import { walk, stroke } from './mojian.js';
 
 // 兵数写短：一万八、三万二、五千六、八百（阿拉伯数字时 1.8万）
 export function shortCount(n) {
@@ -96,24 +97,21 @@ export const yieldStep = (yielded, cover) => cover >= (yielded ? YIELD_OFF : YIE
 //   绑不上的、民变、交战按地名认：placeOf(地名) → 舆图上的府州（先问内核，再按 model/place.js；书案镜头落点同一份）。旗落其治所
 // 别家之军：sightOfFoes() 给一个 (府州) → 'exact' | 'rough' | false 的所知之律（desk.js）；点了 onFoe(势力键) 翻谱牒里那一家
 export function createMapMarks({ layer, map, game, isLive, placeOf, regionOf, knows, sightOfFoes, onArmy, onFoe, onRebels }) {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('class', 'mk-routes');
-  svg.innerHTML = '<defs><marker id="mk-arrow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 L3,5 z" fill="#a3281b"/></marker>' +
-    '<marker id="mk-stop" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="11" markerHeight="11" orient="auto"><path d="M5,0.5 L5,9.5" stroke="#a3281b" stroke-width="2.8" stroke-linecap="round"/></marker></defs>';
+  const pen = (tag, cls, ...kids) => { const el = document.createElementNS('http://www.w3.org/2000/svg', tag); el.setAttribute('class', cls); el.append(...kids); return el; };
+  const svg = pen('svg', 'mk-routes');
   const marks = h('div.mk-pins');
   layer.append(svg, marks);
   let pins = [], routes = [];
+  // 一道行军线：一笔墨箭（.mo）与笔心里往前走的人马（.xing），形见 mojian.js
+  const route = (pts, seed, { cls = '', arc = false, stop = false } = {}) => { const mo = pen('path', 'mo'), xing = pen('path', 'xing'); return { el: pen('g', 'mk-route' + cls, mo, xing), mo, xing, pts, seed, arc, stop, last: null }; };
   // 图上点选的预览线（书案 startPick，同志 11-23 定乙·③）：从此军所在沿路到鼠标所指那块；ids 为空收起
-  const previewPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  previewPath.setAttribute('class', 'mk-route preview');
-  previewPath.setAttribute('marker-end', 'url(#mk-arrow)');
-  let previewPts = null, previewGen = 0, previewLastD = null;
+  const ahead = route(null, '预览', { cls: ' preview' });
+  let previewGen = 0;
   function preview(ids) {
     const pts = (ids || []).map((id) => regionOf([id], false)).filter(Boolean).map((r) => r.center);
-    previewPts = pts.length >= 2 ? pts : null;
+    ahead.pts = pts.length >= 2 ? pts : null;
     previewGen++;
-    previewLastD = null;
-    if (previewPts) svg.append(previewPath); else previewPath.remove();
+    if (ahead.pts) svg.append(ahead.el); else ahead.el.remove();
   }
   let refreshGen = 0;
   // 一面旌：按钮的左上角就是杆脚（宽高皆零），旌立在它上面
@@ -173,12 +171,9 @@ export function createMapMarks({ layer, map, game, isLive, placeOf, regionOf, kn
         const stop = a.march.blocked && regionOf([a.march.blocked.regionId], false);
         const to = stop || (way.length ? way[way.length - 1] : (a.march.toIds && a.march.toIds.length && regionOf(a.march.toIds, a.march.toIds.length > 2)) || placeOf(a.march.to));
         if (!to || to === r) continue;
-        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-        path.setAttribute('class', 'mk-route' + (stop ? ' blocked' : ''));
-        path.setAttribute('marker-end', stop ? 'url(#mk-stop)' : 'url(#mk-arrow)');
         const pts = stop ? [r.center, [(r.center[0] + to.center[0]) / 2, (r.center[1] + to.center[1]) / 2]]
           : way.length < 2 ? [r.center, to.center] : [r.center].concat(way.filter((x, i) => i > 0 || x !== r).map((x) => x.center));
-        routes.push({ path, pts, arc: !stop && way.length < 2 });
+        routes.push(route(pts, a.key, { cls: stop ? ' blocked' : '', arc: !stop && way.length < 2, stop: !!stop }));
         el.style.setProperty('--lean', `${Math.sign(pts[1][0] - pts[0][0]) * 6}deg`);      // 行军的旌斜向去处
       }
     }
@@ -244,9 +239,7 @@ export function createMapMarks({ layer, map, game, isLive, placeOf, regionOf, kn
     }
     pins.sort((a, b) => b.weight - a.weight);      // 叠旗时先占位的：交战、告急的、民变，再按兵多寡
     replaceChildren(marks, els);
-    for (const c of [...svg.querySelectorAll('.mk-route')]) c.remove();
-    for (const rt of routes) svg.append(rt.path);
-    if (previewPts) svg.append(previewPath);
+    replaceChildren(svg, ...routes.map((rt) => rt.el), ahead.pts ? ahead.el : null);
     refreshGen++;
   }
 
@@ -321,8 +314,7 @@ export function createMapMarks({ layer, map, game, isLive, placeOf, regionOf, kn
       if (faint !== !!p.faint) { p.faint = faint; p.el.classList.toggle('yield', faint); }
     }
     if (wanted) ring();
-    for (const rt of routes) { const d = buildRouteD(rt.pts, rt.arc); if (d !== rt.lastD) { rt.lastD = d; rt.path.setAttribute('d', d); } }
-    if (previewPts) { const d = buildRouteD(previewPts, false); if (d !== previewLastD) { previewLastD = d; previewPath.setAttribute('d', d); } }
+    for (const rt of ahead.pts ? [...routes, ahead] : routes) drawRoute(rt, rem * s);
   });
 
   function seat(p, x, y, z) {
@@ -353,27 +345,20 @@ export function createMapMarks({ layer, map, game, isLive, placeOf, regionOf, kn
   }
 
   // 镜头背后的点投出来会翻到画面另一头（拉近看辽东时，往贵阳的路线斜穿整幅）：只画镜头前连着的几截
-  function buildRouteD(pts, arc) {
+  function drawRoute(rt, u) {
     const runs = [];
     let run = [];
-    for (const c of pts) {
+    for (const c of rt.pts) {
       const [x, y, behind] = map.worldToScreen(c[0], c[1]);
-      if (behind) { if (run.length) runs.push(run); run = []; } else run.push([x, y - 6]);
+      if (behind) { if (run.length) runs.push(run); run = []; } else run.push([x, y]);
     }
     if (run.length) runs.push(run);
-    return runs.filter((p) => p.length >= 2).map((p) => routeD(p, arc)).join(' ');
-  }
-  // 一截行军线的 path：两点的弧一点（旧令中点往左手偏开两成；受阻的不弧，直指挡路那块）；
-  //   多点的沿路走——过各块治所两两连线的中点连二次曲线，线穿过各块而不在治所上折角
-  function routeD(p, arc) {
-    const f = (q) => `${q[0].toFixed(1)},${q[1].toFixed(1)}`;
-    if (arc || p.length < 3) {
-      const a = p[0], b = p[p.length - 1], k = arc ? 0.2 : 0;
-      return `M${f(a)} Q${f([(a[0] + b[0]) / 2 - (b[1] - a[1]) * k, (a[1] + b[1]) / 2 + (b[0] - a[0]) * k])} ${f(b)}`;
-    }
-    let d = `M${f(p[0])}`;
-    for (let i = 1; i < p.length - 1; i++) d += ` Q${f(p[i])} ${f([(p[i][0] + p[i + 1][0]) / 2, (p[i][1] + p[i + 1][1]) / 2])}`;
-    return `${d} L${f(p[p.length - 1])}`;
+    const drawn = runs.filter((p) => p.length >= 2).map((p) => stroke(walk(p, rt.arc), { u, seed: rt.seed, stop: rt.stop }));
+    const ink = drawn.map((d) => d.ink).join(' ');
+    if (ink === rt.last) return;
+    rt.last = ink;
+    rt.mo.setAttribute('d', ink);
+    rt.xing.setAttribute('d', drawn.map((d) => d.way).join(' '));
   }
 
   // 一面旌（或一堆）的兵数、等第与旗影：成员变了才重写

@@ -76,7 +76,7 @@ function makeEl(tag, ns) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-mapmarks-skip-'));
   try {
     fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
-    for (const rel of ['screens/mapmarks.js', 'kit/components/jing.js', 'core/dom.js', 'core/numerals.js', 'scene/map/politics.js', 'scene/map/looks.js']) {
+    for (const rel of ['screens/mapmarks.js', 'screens/mojian.js', 'kit/components/jing.js', 'core/dom.js', 'core/rand.js', 'core/numerals.js', 'scene/map/politics.js', 'scene/map/looks.js']) {
       const dst = path.join(dir, rel);
       fs.mkdirSync(path.dirname(dst), { recursive: true });
       fs.copyFileSync(path.join(UI, rel), dst);
@@ -138,7 +138,7 @@ function makeEl(tag, ns) {
     mm.refresh();
     ok(typeof frameCb === 'function', 'registered onFrame callback');
     const pinEl = layer.children[1].children[0];
-    const routeEl = layer.children[0].children[0];
+    const routeEl = layer.children[0].children[0].children[0];      // 头一道行军线的墨形
     const own = pinEl._stats.setProp;      // 立旌时写的（斜向去处），不是逐帧写的
 
     // ① 首帧：正常写 --mk-s、投影、transform、zIndex、d（不写旗上 CSS 变量 --mk-z）
@@ -180,6 +180,10 @@ function makeEl(tag, ns) {
     mm.refresh();
     frameCb();
     ok(projections > 0, 'refresh 后下一帧重新投影落位');
+    const routeNow = layer.children[0].children[0].children[0], drawn = routeNow._stats.setAttr;
+    mm.preview([]);
+    frameCb();
+    ok(routeNow._stats.setAttr === drawn, '重算了但形没变的行军线不重写');
 
     // ⑦ 窗口变小：这一帧窗口已是新尺寸、舞台还是旧的；下一帧舞台跟上，镜头没动，旗也要挪到新处
     const pin = layer.children[1].children[0];

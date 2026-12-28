@@ -885,7 +885,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     const news = s.news ? s.news(8) : [];
     replaceChildren(dibao, keben('邸报', news.length ? news.map((n, i) => ({ tag: n.tag, text: n.text, soft: i > 2 })) : [{ tag: '闻', text: '今日无报', soft: true }]),
       // 舆图为家时邸报可收成一条（只露报头），让出舆图；收放记在本机
-      h('button.hm-fold', { type: 'button', title: dibaoShut ? '展开邸报' : '收起邸报', onclick: (e) => { e.stopPropagation(); dibaoShut = !dibaoShut; try { localStorage.setItem('tm_ui_dibao', dibaoShut ? '0' : '1'); } catch (_e) { /* 只这一回 */ } refresh(); } }, dibaoShut ? '展' : '收'));
+      h('button.q-fold.hm-fold', { type: 'button', title: dibaoShut ? '展开邸报' : '收起邸报', 'aria-expanded': String(!dibaoShut), onclick: (e) => { e.stopPropagation(); dibaoShut = !dibaoShut; try { localStorage.setItem('tm_ui_dibao', dibaoShut ? '0' : '1'); } catch (_e) { /* 只这一回 */ } refresh(); } }));
     dibao.classList.toggle('shut', dibaoShut);
     // 案头待批：眼下内核只有元首的奏疏；别的身份的案头（申文、书札）等官本位玩法接上
     const docket = per.tier === 'sovereign' && !per.previewing ? s.memorials().length : 0;

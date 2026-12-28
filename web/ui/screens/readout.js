@@ -3,7 +3,7 @@
 // 一份读数（screens/desk.js 照身份档取的几本账与国势四项）照所选的样式画成一件（.q-ro），挂在顶栏里；
 // 书案为家时顶栏是通栏，账与章一律用横披那套小件嵌在栏里（'strip'），不分样式。
 // 典章里的小样也走这里：拿此局最近一回画的读数（还没开局用一份样数）原样画一遍，缩小摆进框里，不接点击、不出签条。
-// 收起：横披是地杆上的小钮收卷，纸本两式是账脚的「收」——收起都只留一条（横披留两杆，纸本留国势印那一行）；
+// 收起：横披是地杆上的小钮收卷，纸本两式是账脚左头一枚墨折角（kit/qi.css 的 .q-fold）——收起都只留一条（横披留两杆，纸本留国势印那一行）；
 // 收放记在本机（两式共用一份），没点过的随窗：矮窗（高不足 640）自己收着。
 import { h } from '../core/dom.js';
 import { getSetting } from '../core/settings.js';
@@ -73,7 +73,7 @@ function paintFold(root) {
   const b = root._fold;
   if (!b) return;
   const scroll = root.classList.contains('ro-scroll');
-  b.textContent = on ? (scroll ? '度支' : '展') : (scroll ? '' : '收');
+  if (scroll) b.textContent = on ? '度支' : '';
   b.title = on ? (scroll ? '展卷：度支与国势' : '展开读数') : (scroll ? '收卷' : '收起读数');
   b.setAttribute('aria-expanded', on ? 'false' : 'true');
 }
@@ -138,8 +138,8 @@ export function renderReadout(style, model, hooks = {}, { live: isLive = false }
     }
     const seals = model.gauges.length ? h('div.ro-seals', model.gauges.map((g) => hookedG(yinzhang(g), g, hooks))) : null;
     root = h('div.q-ro.ro-paper' + (sheet ? '.ro-sheet' : '.ro-ledger'), h('div.ro-body', h('div.ro-in', parts)), seals);
-    // 「收」落在账脚那一行的左头（印从右往左钤，左头空着；账窄时印行自己让出它的位置）；没有印的落在纸的左下角
-    if (isLive) attachFold(root, 'ro-fold', seals || root);
+    // 折角落在账脚那一行的左头（印从右往左钤，左头空着；账窄时印行自己让出它的位置）；没有印的落在纸的左下角
+    if (isLive) attachFold(root, 'q-fold.ro-fold', seals || root);
   }
   if (isLive) live = root;
   return [root];

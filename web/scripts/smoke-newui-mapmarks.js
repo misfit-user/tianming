@@ -20,7 +20,7 @@ function check(cond, msg) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-mapmarks-'));
   try {
     fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
-    for (const f of ['screens/mapmarks.js', 'kit/components/jing.js', 'core/dom.js', 'core/numerals.js', 'scene/map/politics.js', 'scene/map/looks.js']) {
+    for (const f of ['screens/mapmarks.js', 'screens/mojian.js', 'kit/components/jing.js', 'core/dom.js', 'core/rand.js', 'core/numerals.js', 'scene/map/politics.js', 'scene/map/looks.js']) {
       fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
       fs.copyFileSync(path.join(WEB, 'ui', f), path.join(dir, f));
     }

@@ -180,6 +180,11 @@ button.q-yapai:disabled:hover { transform: none; box-shadow: var(--sh-lift), ins
 .q-zhou.dead > img { filter: grayscale(1) sepia(.25) contrast(.9); }
 
 /* ---------- 刻本：一叶，四周双边、界行，题下一个黑鱼尾 ---------- */
+/* 纸上的收放（邸报、账簿）：一枚墨画的折角，指着纸要折去的那一边（--to，朝左是 0），指到转朱 */
+.q-fold { box-sizing: border-box; display: block; width: max(1.75rem, 24px); height: max(1.75rem, 24px); padding: 0; border: 0; background: none; color: var(--ink-soft); cursor: pointer; writing-mode: horizontal-tb; transition: color var(--t-2); }
+.q-fold::before { content: ''; display: block; width: 100%; height: 100%; background: currentColor; -webkit-mask: var(--ic-chev) center / max(1.375rem, 18px) no-repeat; transform: rotate(var(--to, 0deg)); transition: transform var(--t-3) var(--ease-out); }
+.q-fold:hover { color: var(--verm); }
+.q-fold:focus-visible { outline: 2px solid var(--verm); outline-offset: -2px; }
 .q-keben { position: relative; padding: 1rem .875rem; writing-mode: vertical-rl; display: flex; flex-direction: column; border: 2.5px solid rgba(42, 29, 20, .85); overflow: hidden; }
 .q-keben::before { content: ''; position: absolute; inset: 3px; border: 1px solid rgba(42, 29, 20, .6); pointer-events: none; }
 .q-keben > h3 { margin: 0 0 0 .5rem; padding: 1.625rem 0 0; font: 400 1.6875rem/2.125rem var(--f-print); letter-spacing: .3em; background: var(--yuwei) 50% .25rem / 1.625rem .8125rem no-repeat; flex: none; }

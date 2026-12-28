@@ -893,7 +893,11 @@
       extraItems: opts.extraItems,
       closed: opts.closed,
       delegate: opts.delegate,
-      includeFacets: opts.includeFacets
+      includeFacets: opts.includeFacets,
+      requireMemo: opts.requireMemo,
+      insightAuditCall: opts.insightAuditCall,
+      skipInsightAuditModel: opts.skipInsightAuditModel,
+      call: opts.call
     });
 
     var sessionId = 'ref-' + (++_sessionSeq);
@@ -1135,26 +1139,9 @@
       dispatchSessionEvent({ id: sessionId, state: 'idle', canStop: false });
     }
 
-    // 4. 跨期承接：保存留案索引与收工记要（专有字段，不碰普通旧账）
+    // 4. 跨期承接：保存留案索引、增量落盘已核心得与收工记要（并双向同步至旧记忆账以便切回旧式可读）
     var deferred = asm.extractDeferred().filter(function(row) { return !close.landedUnclosed.has(row.id); });
     game._refereeDeferred = clone(deferred); // arch-ok TM.Referee.Harness persists deferred referee matters for next turn
-    if (Referee.Prompt && typeof Referee.Prompt.saveMemo === 'function') {
-      var openThreads = deferred.map(function(d) { return d.title + (d.reason ? '（' + d.reason + '）' : ''); });
-      var memoSummary = str(hist.result.turnSummary) || str(hist.result.szjSummary);
-      if (memoSummary || openThreads.length) {
-        Referee.Prompt.saveMemo(game, {
-          summary: memoSummary,
-          openThreads: openThreads
-        });
-      }
-    }
-
-    // 即时时钟由同一个正式事务在存盘前作唯一进位，裁判办案不自行进位。
-
-    var runUsage = got && got.usage ? got.usage : { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
-    var promptTotal = (Number(runUsage.input) || 0) + (Number(runUsage.cacheRead) || 0) + (Number(runUsage.cacheWrite) || 0);
-    var cacheHitRate = promptTotal > 0 ? Math.round(((Number(runUsage.cacheRead) || 0) / promptTotal) * 1000) / 1000 : 0;
-
     var deferredVisible = deferred.filter(function(row) {
       return row && row.known === true && str(row.publicTitle || row.title);
     }).map(function(row) {
@@ -1164,6 +1151,24 @@
         reason: resolvePublicDeferReason(row, game, hist.visibleReceipts)
       };
     });
+    var memoSummary = str(hist.result.turnSummary) || str(hist.result.szjSummary);
+    var openThreads = deferred.map(function(d) { return d.title + (d.reason ? '（' + d.reason + '）' : ''); });
+    var visibleOpenThreads = deferredVisible.map(function(d) { return d.title + (d.reason ? '（' + d.reason + '）' : ''); });
+    var closingCommitted = asm.closing && typeof asm.closing.commit === 'function'
+      ? asm.closing.commit(game, cfg, {
+        fallbackSummary: memoSummary,
+        fallbackDeferred: openThreads,
+        fallbackVisibleSummary: memoSummary,
+        fallbackVisibleThreads: visibleOpenThreads,
+        watermarks: opts.memoryWatermarks
+      })
+      : { memoByModel: false, insightsCommitted: 0, insightsSkipped: 0, insightCount: 0, legacyCompacted: { aiMemory: false, foreshadows: false, conv: false }, auditUsage: null };
+
+    // 即时时钟由同一个正式事务在存盘前作唯一进位，裁判办案不自行进位。
+
+    var runUsage = got && got.usage ? got.usage : { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+    var promptTotal = (Number(runUsage.input) || 0) + (Number(runUsage.cacheRead) || 0) + (Number(runUsage.cacheWrite) || 0);
+    var cacheHitRate = promptTotal > 0 ? Math.round(((Number(runUsage.cacheRead) || 0) / promptTotal) * 1000) / 1000 : 0;
 
     var closeout = {
       turn: Number(game.turn) || 1,
@@ -1180,6 +1185,9 @@
       closedAccounts: [], // 原案经过没有逐项公开凭据，不进入共享成果。
       historianFallback: hist.historianFallback,
       historianError: hist.historianError,
+      memoByModel: !!closingCommitted.memoByModel,
+      insightsCommitted: Number(closingCommitted.insightsCommitted) || 0,
+      legacyCompacted: closingCommitted.legacyCompacted || { aiMemory: false, foreshadows: false, conv: false },
       wrapped: !!(got && got.stop && got.stop.reason === 'wrapped'),
       resumedFromJournal: !!resumeOpt,
       usage: {
@@ -1190,7 +1198,8 @@
         promptTotal: promptTotal,
         cacheHitRate: cacheHitRate,
         rounds: Number(got && got.rounds) || 0,
-        historian: hist.usage || null
+        historian: hist.usage || null,
+        insightAudit: closingCommitted.auditUsage || null
       },
       badge: ''
     };

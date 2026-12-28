@@ -1062,8 +1062,10 @@ async function _endTurnCore(options){
 
   // 仅辅助摘要和耗时诊断可降级，降级后仍须顺序跑完后面的确定性账本。
   try {
+  // 正式裁判模式与隔离裁判试验均已通过收工记要与独立成史闭环，不再重复跑旧每5回合后台摘要与月度孤儿纪事。
+  var _isRefereeModeTurn = !!(_refereeTrial || (globalThis.TM && TM.Referee && TM.Referee.Harness && typeof TM.Referee.Harness.isHarnessCtx === 'function' && TM.Referee.Harness.isHarnessCtx(_obsCtx)));
   // Phase 5.3: 跨回合记忆摘要（1.3）——每5回合压缩近期事件为200字摘要
-  if (!_refereeTrial) (function _aiMemoryCompress() {
+  if (!_isRefereeModeTurn) (function _aiMemoryCompress() {
     var interval = 5; // 每5回合压缩一次
     if (GM.turn % interval !== 0 || !P.ai || !P.ai.key) return;
     if (!GM._aiMemorySummaries) GM._aiMemorySummaries = [];
@@ -1127,7 +1129,7 @@ async function _endTurnCore(options){
 
   // Phase 5.4: 月度纪事异步生成（3.2）
   // 用 turnsForDuration('month') 判断月边界，大回合剧本(>30天/回合)跳过月度层
-  if (!_refereeTrial) (function _monthlyChronicle() {
+  if (!_isRefereeModeTurn) (function _monthlyChronicle() {
     var _monthTurns = (typeof turnsForDuration === 'function') ? turnsForDuration('month') : 0;
     var _dpv = (typeof _getDaysPerTurn === 'function') ? _getDaysPerTurn() : 30;
     // 月度层仅在一回合≤30天时有意义；大回合(季度/年度)跳过月度层直接走年度

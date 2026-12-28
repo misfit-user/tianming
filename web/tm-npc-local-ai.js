@@ -2,7 +2,7 @@
 (function (root) {
   'use strict';
   var TM = root.TM = root.TM || {}, NPC = TM.NPC = TM.NPC || {};
-  var config = Object.freeze({ actorsPerBatch: 12, decisionsPerBatch: 12, decisionsPerEvent: 48, initialDecisions: 4, initialNewContacts: 1, maxCandidates: 6, greetingThreshold: 24, dutyPlansPerBatch: 4 });
+  var config = Object.freeze({ clockDecisions: 2, actorsPerBatch: 12, decisionsPerBatch: 12, decisionsPerEvent: 48, initialDecisions: 4, initialNewContacts: 1, maxCandidates: 6, greetingThreshold: 24, dutyPlansPerBatch: 4 });
   var running = false, queued = null;
   function domain() { return NPC.DailyActivities; }
   function ledger() { return NPC.ActionLedger; }
@@ -33,7 +33,9 @@
     var relation = other ? domain().relation(ch, other) : 0, role = other ? domain().relationKind(ch, other) : '', stress = Math.max(0, Math.min(100, Number(ch.stress || 0)));
     if(role==='teacher'||role==='family')relation+=8;
     return { score: 35 + relation * 0.45 + (Number(virtue.ren || 50) - 50) * 0.12 + (Number(virtue.xin || 50) - 50) * 0.08
-      - stress * 0.5 + traits.compassion * 5 - traits.greed * (kind === 'assistance' ? 5 : 1),
+      - stress * 0.5 + traits.compassion * 5 - traits.greed * (kind === 'assistance' ? 5 : 1)
+      + (TM.LocalLives?.inclination(root.GM,ch,other,kind)||0)
+      + (TM.LocalStrategy?.enabled() && TM.LocalCivilAI ? TM.LocalCivilAI.social(ch,other,kind) : 0),
       li: Number(virtue.li || 50), xin: Number(virtue.xin || 50), sociability: traits.sociability, stress: stress };
   }
   function dueCandidates(ch, related) {
@@ -55,6 +57,7 @@
         else if (view.kind === 'greeting') { d.response = disposition.score > 45 && disposition.sociability >= 0 ? 'warm' : 'brief'; reason = '依已有往来选择答复方式'; }
         else if (view.kind === 'assistance' && !arr(p.localActivity.task && p.localActivity.task.materials).length) { d.response = 'conditions'; reason = '已收到的任务缺少材料'; }
         else if (view.kind === 'assistance' && disposition.score < 22 && p.localActivity.task.materials.length > 1) { d.response = 'partial'; reason = '只愿承接较小范围'; }
+        else if (view.kind === 'introduction' && ch.id===p.targetId && !D.knows(ch,actor(p.localActivity.thirdPartyId))) { d.response='reject'; reason='本人无法引见此人'; }
         else if (view.kind === 'introduction' && ch.id === p.localActivity.thirdPartyId && disposition.li >= 70 && disposition.score < 65) { d.response = 'conditions'; reason = '愿先约明仅通书的边界'; }
         else { d.response = 'accept'; reason = '依本人关系、意愿和当前负担承接'; }
       } else if (d.phase === 'agree') {
@@ -82,8 +85,13 @@
         reason = d.response === 'answer' ? '按当前话题和可用时间回应一次追问' : d.response === 'defer' ? '当前负担仍重，暂缓这一次追问' : '当前不再承接同一追问';
       } else if (d.phase === 'feedback') {
         if (view.kind === 'consultation') {
-          d.response = p.localActivity.followUp && p.localActivity.followUp.status === 'received' ? 'reflect' :
-            D.consultationHistory(ch, p.localActivity.topicId) ? 'reflect' : 'ask';
+          var follow = view.followUp;
+          // 收到答复或婉拒后便结束本次追问。对方写过但尚未送达的答复不可用。
+          if(follow&&!arr(view.messages).some(function(m){
+            return m.kind==='consultation_followup_response'&&m.toId===ch.id&&m.fromId===view.targetId&&
+              m.status==='delivered'&&m.data?.followUpId===follow.id&&/^(answer|decline)$/.test(m.data.response);
+          }))return;
+          d.response = follow || D.consultationHistory(ch, view.topicId) ? 'reflect' : 'ask';
           reason = d.response === 'ask' ? '本次交流仍有一个具体问题，提出一次有界追问' : '依据已收到的答复整理本人的理解';
         }
         else { d.response = disposition.score >= 20 ? 'satisfied' : 'ack'; reason = '对实际收到的文书作反馈'; }
@@ -132,10 +140,16 @@
         action: { activityKind: goal.kind, targetId: target.id, thirdPartyId: third && third.id || '', sourceGoalId: source, task: goal.task, meeting: meeting, consultation: goal.consultation } });
     });
     if (!out.length && !due.length && !(options && options.skipUnsolicited) && b.starts < D.config.dailyStarts) {
+      var nextContact=TM.LocalLives?.route(root.GM,ch,related);
+      if(nextContact)return [nextContact];
       D.knownIds(ch).forEach(function (key) {
         var target = actor(key); if (!target || target === ch) return;
+        // 本地问候必须当场有递送渠道。未交付的异地往来留给驿递，不自动代寄。
+        var localPlanning=TM.LocalStrategy?.enabled();
+        if(localPlanning&&(!TM.LocalStrategy.known(target)||!D.canDeliver(ch,target,root.GM)))return;
         var relation = D.relation(ch, target), role = D.relationKind(ch, target), disposition = inclination(ch, target, 'greeting');
         if(role==='teacher'||role==='family')relation+=25;
+        relation+=TM.LocalLives?.inclination(root.GM,ch,target,'greeting')||0;
         var contact = D.contactFor(ch, target);
         if (relation < config.greetingThreshold && !contact || disposition.stress > 80 || disposition.score < 8) return;
         var cool = D.readState().cooldowns[ch.id + ':' + target.id + ':greeting'];
@@ -145,6 +159,15 @@
           return knownPair&&(m.sentTurn===root.GM.turn||m.sentDay!=null&&D.day()<m.sentDay+D.config.contactCooldownDays);
         });});
         if(recentExchange)return;
+        if(localPlanning&&related.some(function(p){
+          if(p.localActivity.kind!=='greeting')return false;
+          return arr(p.messages).some(function(m){
+            // 本人确实收到的回信才影响下一次主动寒暄。既有正事和临期待答仍按原流程处理。
+            if(m.fromId!==target.id||m.toId!==ch.id||m.status!=='delivered'||m.kind!=='response'||!finiteNumber(m.deliveredDay))return false;
+            var interval=m.data?.response==='reject'?120:m.data?.response==='warm'?30:60;
+            return D.day()<m.deliveredDay+interval;
+          });
+        }))return;
         if (related.some(function (p) { return !D.terminal(p) && (p.actorId === ch.id && p.targetId === target.id || p.targetId === ch.id && p.actorId === target.id); })) return;
         out.push({ priority: relation + (contact ? 8 : 0) + disposition.sociability * 3 + hash(ch.id + ':' + key + ':' + root.GM.turn) % 5,
           source: 'contact:' + key + ':' + root.GM.turn, reason: contact ? '依已获知的引见约定继续通书' : '已有来往且近期未通问', action: { activityKind: 'greeting', targetId: key } });
@@ -164,8 +187,9 @@
     if (source === 'response' && (!detail || !detail.actionId)) return null;
     if (source !== 'response') { st.initializedTurn = root.GM.turn; st.initializedDay = period; }
     st.lastEventKey = key;
+    var clockDay = source === 'clock';
     // Initial entry is a small playable greeting/request cycle, not a full-population startup settlement.
-    st.event = { id: key, remaining: source === 'enter' ? config.initialDecisions : config.decisionsPerEvent, batches: source === 'enter' ? 1 : 4, newContacts: 0, active: true, source: source, turn: root.GM.turn, periodStartDay: period, planId: source === 'response' && detail && detail.planId || '' };
+    st.event = { id: key, remaining: clockDay ? config.clockDecisions : source === 'enter' ? config.initialDecisions : config.decisionsPerEvent, batches: clockDay || source === 'enter' ? 1 : 4, newContacts: 0, active: true, source: source, turn: root.GM.turn, periodStartDay: period, planId: source === 'response' && detail && detail.planId || '' };
     return st.event;
   }
   // Office leave/delegation is a regular local choice, not a model fallback.
@@ -496,7 +520,8 @@
   function createDutyMatter(actor, data, human) {
     var g = root.GM, d = data || {}, actionId = key(d.actionId);
     if (!actor || !actionId) return ledger().result('blocked', 'duty_matter_action_required');
-    if (human === true && (!TM.PoliticalActions || !TM.PoliticalActions.controlled || !TM.PoliticalActions.controlled(actor, g))) return ledger().result('blocked', 'trusted_player_identity_required');
+    var control = TM.PoliticalActions && (TM.PoliticalActions.interactiveControlled || TM.PoliticalActions.controlled);
+    if (human === true && (!control || !control(actor, g))) return ledger().result('blocked', 'trusted_player_identity_required');
     var refs = list(d.sourceRefs || d.materialRefs).map(dutyRef).filter(Boolean);
     if (!refs.length) return ledger().result('blocked', 'duty_material_reference_required');
     var material = dutyRecord(refs[0], g), purpose = key(d.purpose || d.intent), amount = Number(d.amount);
@@ -735,8 +760,17 @@
       : restrictedRecipient ? 'recipient-matter-unavailable'
       : proof ? 'no-recipient' : terms ? 'unverified-material' : 'missing-terms';
   }
+  function dutyPanelCharacter(g) {
+    g = g || root.GM;
+    var domain = TM.PoliticalActions, current = domain && domain.currentCharacter && domain.currentCharacter(g);
+    var control = domain && (domain.interactiveControlled || domain.controlled);
+    if (!g || !control) return null;
+    if (current) return control(current,g) ? current : null;
+    var eligible = arr(g.chars).filter(function(c){return c && control(c,g);});
+    return eligible.length === 1 ? eligible[0] : null;
+  }
   function renderDutyPanel() {
-    var g = root.GM || {}, ch = arr(g.chars).find(function (c) { return player(c); }), hs = TM.OfficeHolderState, treasury = TM.PublicTreasury;
+    var g = root.GM || {}, ch = dutyPanelCharacter(g), hs = TM.OfficeHolderState, treasury = TM.PublicTreasury;
     if (!ch || !hs || !treasury) return '';
     var assignments = hs.activeAssignments(g, ch), matters = dutyMatterOptions(ch), knownMaterials = dutyMaterialOptions(ch), bound = treasury.getCharacterPublicAccounts({ game: g, characterId: ch.id }), accounts = (bound && bound.accounts || []).filter(function (a) { return a.exists; });
     var pending = arr(g._npcPlans).filter(activeDutyPlan).map(function (p) { return { plan: p, view: ledger().planView(p, ch) }; }).filter(function (x) { return x.view && x.view.nextPhase; });
@@ -780,7 +814,12 @@
       if (!next || player(next)) return;
       var args = { positionId: leave.positionId, organizationId: leave.organizationId, leaveId: leave.id };
       var r = null;
-      if (p.status === 'awaiting_response') r = TM.OfficeTenure.decideLeave(next, Object.assign({}, args, { actionId: 'local-office-decide:' + p.id + ':' + root.GM.turn, decision: 'approve' }), false);
+      if (p.status === 'awaiting_response') {
+        var judgment = TM.LocalStrategy?.enabled() && TM.LocalCivilAI ?
+          TM.LocalCivilAI.leaveDecision(root.GM,next,leave) : {decision:'approve'};
+        if(judgment)r = TM.OfficeTenure.decideLeave(next, Object.assign({}, args, judgment,
+          {actionId:'local-office-decide:'+p.id+':'+root.GM.turn}),false);
+      }
       else if (p.status === 'handoff_ready') r = TM.OfficeTenure.acceptDelegate(next, Object.assign({}, args, { actionId: 'local-office-accept:' + p.id + ':' + root.GM.turn, delegationId: leave.delegationId }), false);
       else if (leave.status === 'approved' && leave.holderId === next.id && now >= Number(leave.startDay)) r = TM.OfficeTenure.beginLeave(next, Object.assign({}, args, { actionId: 'local-office-depart:' + p.id + ':' + root.GM.turn }), false);
       else if (leave.status === 'returned_pending_report') {
@@ -827,13 +866,16 @@
     var started = Date.now(), summary = { processed: 0, candidates: 0, decisions: 0, messages: 0, completed: 0, apiCalls: 0, dutySubmitted: 0, dutyExecuted: 0, dutyCompleted: 0, dutyWaiting: 0 };
     try {
       D.withIndex(function () {
+        if(event.source!=='response')TM.LocalLives?.refresh(root.GM);
         var dutyDoneBefore = arr(root.GM._npcPlans).filter(function (p) { return p && p.task && p.task.kind === 'public_transfer' && p.status === 'done'; }).length;
-        var dutyBatch = event.source === 'response' ? {processed:0, executed:0, completed:0, candidates:0} : runDutyChoices(config.dutyPlansPerBatch);
+        // 日钟本身提供下一次计算机会。只做一个可复盘的轮次，不再把余下人选交后台定时器。
+        var clockDay=event.source==='clock';
+        var dutyBatch = event.source === 'response' ? {processed:0, executed:0, completed:0, candidates:0} : runDutyChoices(clockDay?1:config.dutyPlansPerBatch);
         summary.dutySubmitted = dutyBatch.processed;
         summary.dutyExecuted = dutyBatch.executed;
         summary.dutyCompleted = dutyBatch.completed;
         summary.dutyWaiting = Math.max(0, dutyBatch.candidates - dutyBatch.processed);
-        if (event.source !== 'response') runOfficeChoices(4);
+        if (event.source !== 'response') runOfficeChoices(clockDay?2:4);
         var visited = new Set(), attempted = new Set();
         for (var count = 0; count < config.decisionsPerBatch && event.remaining > 0; count++) {
           var advance = ledger().advance(root.GM,{localOnly:true}); if (!advance.ok) throw Error(advance.reason || 'local_delivery_failed');
@@ -852,7 +894,7 @@
           var choice = null, chosen = null;
           for (var i = 0; i < ordered.length; i++) {
             var ch = ordered[i]; if (!visited.has(ch.id) && visited.size >= config.actorsPerBatch) continue;
-            visited.add(ch.id); var options = candidates(ch, matterIndex.get(ch.id) || [], { skipUnsolicited: event.source === 'response' || event.source === 'enter' && event.newContacts >= config.initialNewContacts }); summary.candidates += options.length;
+            visited.add(ch.id); var options = candidates(ch, matterIndex.get(ch.id) || [], { skipUnsolicited: event.source === 'response' || clockDay && (dueIds.length>0 || event.newContacts>=1) || event.source === 'enter' && event.newContacts >= config.initialNewContacts }); summary.candidates += options.length;
             choice = options.find(function (o) { return !attempted.has(ch.id + ':' + o.source); });
             if (choice) { chosen = ch; break; }
             st.cursor = ch.id;
@@ -942,7 +984,7 @@
   }
   NPC.LocalAI = { config: config, wake: wake, meetingEvent: meetingEvent, candidates: candidates, inclination: inclination, scheduleEntry: scheduleEntry, localOnlyDue: localOnlyDue, routingStatus: routingStatus,
     requestPublicTransfer: requestPublicTransfer, createDutyMatter: createDutyMatter, authorizeDutyMatter: authorizeDutyMatter,
-    officeRequestPreparation: officeRequestPreparation, renderDutyPanel: renderDutyPanel, runDutyChoices: runDutyChoices,
+    officeRequestPreparation: officeRequestPreparation, dutyPanelCharacter: dutyPanelCharacter, renderDutyPanel: renderDutyPanel, runDutyChoices: runDutyChoices,
     dutyEvidence: dutyEvidence, dutyMatter: dutyMatter, dutyMatterOptions: dutyMatterOptions, dutyAssignments: dutyAssignments };
   if (root.GameHooks) root.GameHooks.on('enterGame:after', scheduleEntry, 60);
 })(typeof window !== 'undefined' ? window : globalThis);

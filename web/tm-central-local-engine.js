@@ -398,6 +398,28 @@
   //  AI 生成 localActions（简化版）
   // ═══════════════════════════════════════════════════════════════════
 
+  function _localSpendingRegion(G,rid) {
+    // 原地区记录优先。没有独立地区表的剧本，须命中唯一的真实区划。
+    var rows=Array.isArray(G.regions)?G.regions:[];
+    var exact=rows.filter(function(r){return r&&String(r.id)===String(rid);});
+    if(exact.length)return exact.length===1?exact[0]:null;
+    if(global.TM?.PoliticalActions){
+      var div=global.TM.PoliticalActions.resolve('region',{id:rid},G);
+      if(div)return div;
+    }
+    var byName=rows.filter(function(r){return r&&r.name===rid;});
+    return byName.length===1?byName[0]:null;
+  }
+
+  function _spendingOfficial(G,rf){
+    var ref=rf.governingOfficialId||rf.governingOfficial;
+    if(!ref)return null;
+    var rows=(G.chars||[]).filter(function(c){
+      return c&&(rf.governingOfficialId?c.id===rf.governingOfficialId:c.name===ref);
+    });
+    return rows.length===1&&global.TM.PoliticalActions.live(rows[0])?rows[0]:null;
+  }
+
   function generateLocalActions(ctx) {
     var G = global.GM;
     if (!G || !G.fiscal || !G.fiscal.regions) return [];
@@ -408,6 +430,16 @@
       var region = _findRegion(rid) || {};
       var budget = rf.ledgers.money;
       if (budget < 1000) return;
+
+      if(global.TM?.LocalStrategy?.enabled()&&global.TM.LocalCivilAI){
+        if(rf._lastLocalSpendingTurn===G.turn)return;
+        var actor=_spendingOfficial(G,rf),node=_localSpendingRegion(G,rid);
+        if(!node||((rf.governingOfficial||rf.governingOfficialId)&&!actor))return;
+        var choices=global.TM.LocalCivilAI.spending(G,rf,node,actor,ctx);
+        if(choices.length)actions.push({regionId:rid,proposer:actor?.name||'地方官署',actorId:actor?.id,
+          turn:G.turn,source:'local-strategy',actions:choices,monthRatio:ctx?.monthRatio});
+        return;
+      }
 
       // 估算本地情势
       var disasterLv = region.disasterLevel || 0;
@@ -471,7 +503,17 @@
     localActionsList.forEach(function(la) {
       var rf = G.fiscal.regions[la.regionId];
       if (!rf) return;
-      var region = _findRegion(la.regionId) || {};
+      var local=la.source==='local-strategy';
+      var region=local?_localSpendingRegion(G,la.regionId):_findRegion(la.regionId)||{};
+      if(local){
+        if(!region||la.turn!==G.turn||rf._lastLocalSpendingTurn===G.turn||!global.TM?.LocalStrategy?.enabled())return;
+        var actor=_spendingOfficial(G,rf);
+        if(actor?.id!==la.actorId||((rf.governingOfficial||rf.governingOfficialId)&&!actor))return;
+        // 按现余额、任职和灾情复算，不兑现过期额度或由外部改写的行动。
+        var verified=global.TM.LocalCivilAI.spending(G,rf,region,actor,{monthRatio:la.monthRatio});
+        if(!verified.length||JSON.stringify(verified)!==JSON.stringify(la.actions))return;
+        rf._lastLocalSpendingTurn=G.turn;
+      }
       la.actions.forEach(function(act) {
         var effectFn = EXPENDITURE_EFFECTS[act.type];
         if (!effectFn) return;
@@ -479,7 +521,7 @@
         rf.ledgers.money -= act.amount;
         var opts = {};
         if (act.official) {
-          opts.official = G.chars && G.chars.find(function(c) { return c.name === act.official; });
+          opts.official = local ? actor : G.chars && G.chars.find(function(c) { return c.name === act.official; });
         }
         if (act.concealed) opts.concealed = true;
         var effect = effectFn(region, act.amount, opts);

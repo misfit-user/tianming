@@ -835,7 +835,7 @@ openSettings=function(){ if (globalThis.TM?.RefereeRehearsalStorage?.name) retur
               '<input type="checkbox" id="s-border-invasion" ' + ((!(P.conf && P.conf.borderInvasionEnabled === false))?'checked ':'') + 'onchange="_togglePConf(\'borderInvasionEnabled\',this.checked)" style="margin-top:0.15rem;flex-shrink:0;">' +
               '<div style="flex:1;">' +
                 '<div style="font-size:0.82rem;color:var(--gold);font-weight:600;">边患·真实入侵（默认启用·实验）</div>' +
-                '<div style="font-size:0.7rem;color:var(--txt-d);line-height:1.55;margin-top:0.15rem;">边境风险持续高压（边军空虚+强敌在侧连续三回合）时·敌对势力<b>真的出兵</b>：一支入侵军出现在最危急的州府·军事系统照常接战；风险回落或击破则退兵（六回合内不再犯）。关闭时边患仅停留在数值与文案。</div>' +
+                '<div style="font-size:0.7rem;color:var(--txt-d);line-height:1.55;margin-top:0.15rem;">边境连续三回合告急时，启用自主筹划的地图剧本会把边警交给接壤势力。是否出兵取决于敌我关系、可调兵力、道路和补给。无地图或关闭自主筹划时沿用原边患规则。关闭本项可停用边警触发。</div>' +
               '</div>' +
             '</label>' +
             '<label style="display:flex;align-items:flex-start;gap:0.5rem;padding:0.4rem 0;border-bottom:1px dotted var(--bdr);cursor:pointer;">' +
@@ -860,6 +860,11 @@ openSettings=function(){ if (globalThis.TM?.RefereeRehearsalStorage?.name) retur
             '<div style="font-size:0.82rem;color:var(--gold);font-weight:600;">本地语义检索自动加载（默认启用）</div>' +
             '<div style="font-size:0.7rem;color:var(--txt-d);line-height:1.55;margin-top:0.15rem;">游戏开始 5 秒后后台加载 bge-small-zh 模型（23 MB）·提供 SC_RECALL 第 5 源语义同义召回。Electron 预打包后秒开·网页端从 hf-mirror 缓存。关闭可省 23 MB 下载。</div>' +
           '</div>' +
+        '</label>' +
+        '<label style="display:flex;align-items:flex-start;gap:0.5rem;padding:0.4rem 0;border-top:1px dotted var(--bdr);cursor:pointer;">' +
+          '<input type="checkbox" id="s-local-strategy" ' + (P.conf && P.conf.localStrategyEnabled === false ? '' : 'checked ') + 'onchange="_togglePConf(\'localStrategyEnabled\',this.checked)" style="margin-top:0.15rem;flex-shrink:0;">' +
+          '<div style="flex:1;"><div style="font-size:0.82rem;color:var(--gold);font-weight:600;">人物与势力自主筹划</div>' +
+          '<div style="font-size:0.7rem;color:var(--txt-d);line-height:1.55;margin-top:0.15rem;">依职权、消息和钱粮决定用兵、用人、办事与议约。筹划本身不调用模型，推演设置另计。难度越高，比较的方案越多。关闭后停止新筹划，已出发的部队仍按原令行军。</div></div>' +
         '</label>' +
         // Phase F3·2026-05-10·NPC 决策精细化开关
         (function(){

@@ -993,7 +993,7 @@ console.log('天命游戏脚本开始加载...');
 <!-- 职权按线列权能（11-23 同志定）：外交线谈判、署名、定夺；核权、编辑器读这一张，旧键照认 -->
 <script src="tm-power-lines.js?v=20261123-power-lines"></script>
 <!-- R161 R6 (2026-05-03) tm-office-system 从 tm-hongyan-office 拆出·官制 system (~700 行) -->
-<script src="tm-office-holder-state.js?v=20260929-political-actions"></script>
+<script src="tm-office-holder-state.js?v=20261226-rule-planning"></script>
 <script src="tm-faction-offices.js?v=20261213-read"></script>
 <script src="tm-office-action-evidence.js?v=20260928-release1353-vacancy"></script>
 <script src="tm-office-system.js?v=20261213-faction-restore"></script>
@@ -1022,16 +1022,19 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-npc-decision.js?v=20260929-local-npc"></script>
 <script src="tm-npc-decision-ai-driven.js?v=20260929-local-npc"></script>
 <script src="tm-office-tenure.js?v=20261002-office-tenure"></script>
-<script src="tm-political-actions.js?v=20261215-referee-intake7"></script>
-  <script src="tm-npc-daily-activities.js?v=20260929-local-npc"></script>
-  <script src="tm-npc-local-ai.js?v=20260929-local-npc"></script>
+<script src="tm-political-actions.js?v=20261226-rule-planning"></script>
+<script src="tm-local-strategy.js?v=20261226-rule-planning"></script>
+<script src="tm-local-civil-ai.js?v=20261228-pursuits"></script>
+<script src="tm-local-lives.js?v=20261228-pursuits"></script>
+  <script src="tm-npc-daily-activities.js?v=20261226-rule-planning"></script>
+  <script src="tm-npc-local-ai.js?v=20261226-rule-planning"></script>
   <script src="tm-npc-daily-ui.js?v=20260929-local-npc"></script>
 <!-- R111+R127 拆分 tm-game-engine.js → launch + player-settings + player-core + hongyan-office + game-loop -->
 <script src="tm-promotion.js?v=20260928-release1353"></script>
 <script src="tm-gongming.js?v=20260928-release1353"></script>
 <script>window.TMStartupPhases.transition('world', { boundary: 'tm-launch' });</script>
 <script src="tm-launch.js?v=20260928-release1353"></script>
-<script src="tm-player-settings.js?v=20260930-context-detection"></script>
+<script src="tm-player-settings.js?v=20261226-rule-planning"></script>
 <script src="tm-player-core.js?v=20261213-vassal"></script>
 <script src="tm-courier-letters.js?v=20261221-courier-fsm"></script>
 <script src="tm-hongyan-office.js?v=20261221-courier-fsm"></script>
@@ -1048,7 +1051,7 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-help-social.js?v=20260929-local-npc"></script>
 <!-- R122+R130 拆分 tm-economy-military.js → economy + military + feudal -->
 <script src="tm-economy.js?v=20260928-release1353"></script>
-<script src="tm-military.js?v=20261213-war-records"></script>
+<script src="tm-military.js?v=20261226-rule-planning"></script>
 <script src="tm-battle-contract.js?v=20261213-war-records"></script>
 <script src="tm-vassal-ledger.js?v=20261213-vassal"></script>
 <script src="tm-feudal.js?v=20261213-vassal"></script>
@@ -1057,7 +1060,7 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-storage.js?v=20260928-release1353"></script>
 <script src="tm-endturn-helpers.js?v=20261213-observer"></script>
 <script src="tm-border-risk.js?v=20261213-observer"></script><!-- P1-A1a 边境风险结算·激活死字段 borderRisk·A4 消费 defenseBonus -->
-<script src="tm-border-invasion.js?v=20261213-observer"></script><!-- 批二刀2·威胁→侵攻确定性接点·flag borderInvasionEnabled 默认开·高压3回合具象化入侵军 -->
+<script src="tm-border-invasion.js?v=20261226-rule-planning"></script><!-- 批二刀2·威胁→侵攻确定性接点·flag borderInvasionEnabled 默认开·高压3回合具象化入侵军 -->
 <script src="tm-coastal-raid.js?v=20260928-release1353"></script><!-- P1-A3b 沿海袭击结算·激活死字段 coastalDefense -->
 <script src="tm-office-vacancy.js?v=20260928-release1353-vacancy"></script><!-- P1-C1 地方官缺写口·激活死字段 officeVacancy·A4 消费 officialSupply -->
 <script src="tm-custom-build-agent.js?v=20260928-release1353"></script>
@@ -1108,7 +1111,7 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-minxin-responsibility-chain.js?v=20260928-release1353"></script>
 <script src="tm-minxin-hard-links.js?v=20260928-release1353"></script>
 <script src="tm-minxin-hard-link-consumers.js?v=20260928-release1353"></script>
-<script src="tm-party-class-actors.js?v=20260928-release1353"></script>
+<script src="tm-party-class-actors.js?v=20261226-rule-planning"></script>
 <script src="tm-party-class-action-scheduler.js?v=20260928-release1353"></script>
 <script src="tm-party-class-llm-calibrator.js?v=20261213-observer"></script>
 <!-- R209 (2026-05-04) Phase 7 P7-γ·§1 prompt 从 ai-infer 拆出·prompt 必先 load -->
@@ -1118,8 +1121,8 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-endturn-ai-sc1-budget.js?v=20260928-release1353"></script>
 <script src="tm-endturn-ai.js?v=20261215-referee-proof4"></script>
 <script src="tm-faction-war-events.js?v=20261213-ledger-audit"></script>
-<script src="tm-endturn-apply.js?v=20261223-coup-target"></script>
-<script src="tm-endturn-apply-stages.js?v=20261223-coup-target"></script><!-- apply解构S2·stages须紧随origin(运行时ns.stages解析·writeBack dispatcher调用期取)·勿动位置 -->
+<script src="tm-endturn-apply.js?v=20261226-rule-planning"></script>
+<script src="tm-endturn-apply-stages.js?v=20261226-rule-planning"></script><!-- apply解构S2·stages须紧随origin(运行时ns.stages解析·writeBack dispatcher调用期取)·勿动位置 -->
 <script src="tm-endturn-followup-helpers.js?v=20261213-observer"></script><!-- 第十九拆·helpers须在origin之前(填TM.__etFollowupParts bucket·origin顶alias回绑)·勿动位置 -->
 <script src="tm-endturn-followup.js?v=20261213-observer"></script>
 <script src="tm-endturn-record.js?v=20260928-release1353"></script>
@@ -1158,8 +1161,8 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-start-preparation.js?v=20260928-release1353"></script>
 <script src="tm-start-commit.js?v=20260928-release1353"></script>
 <script src="tm-start-selector.js?v=20260928-release1353"></script>
-<script src="tm-patches.js?v=20261214-start-relations"></script>
-<script src="tm-patches-start.js?v=20261214-start-relations"></script><!-- 立项拆分：剧本启动链(_tmStart*/开场仪典/startGame/doActualStart)·紧挨 patches 之后保序·勿动位置 -->
+<script src="tm-patches.js?v=20261226-rule-planning"></script>
+<script src="tm-patches-start.js?v=20261226-rule-planning"></script><!-- 立项拆分：剧本启动链(_tmStart*/开场仪典/startGame/doActualStart)·紧挨 patches 之后保序·勿动位置 -->
 <!-- R17-R22: 从 tm-patches.js 抽离的子模块（加载在 patches 之后覆盖原版） -->
 <script src="tm-military-ui.js?v=20260928-release1353"></script>
 <script src="tm-world-view.js?v=20260928-release1353"></script>
@@ -1315,7 +1318,7 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-char-full-schema.js?v=20260928-release1353"></script>
 <script src="tm-economy-engine-currency.js?v=20260928-release1353"></script><!-- 立项拆分：§A CurrencyUnit+§B CurrencyEngine 两整IIFE·紧挨 economy-engine 之前保序·勿动位置 -->
 <script src="tm-economy-engine.js?v=20260928-release1353"></script>
-<script src="tm-central-local-engine.js?v=20260928-release1353"></script>
+<script src="tm-central-local-engine.js?v=20261226-rule-planning"></script>
 <script src="tm-huji-engine.js?v=20261215-referee-population"></script>
 <script src="tm-edict-parser.js?v=20260928-release1353"></script>
 <script src="tm-huji-deep-fill.js?v=20260928-release1353"></script>
@@ -1359,7 +1362,7 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-integration-bridge.js?v=20260928-release1353"></script>
 <script src="tm-public-treasury.js?v=20261215-referee-intake7"></script>
 <script src="tm-military-arrears.js?v=20260928-release1353"></script>
-<script src="tm-command-authority.js?v=20260928-release1353"></script>
+<script src="tm-command-authority.js?v=20261226-rule-planning"></script>
 <script src="tm-char-economy-ledger.js?v=20260928-release1353"></script>
 <script src="tm-fiscal-statements.js?v=20260928-release1353"></script>
 <script src="tm-fiscal-engine.js?v=20261214-referee-territory-verified"></script>
@@ -1419,14 +1422,19 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-map-circuits.js?v=20260928-release1353"></script>
 <!-- 改隶写口（通志一期 S6）：府州在本方省道之间改隶，行政树、地图地块、省道登记三处同步；玩家诏书与 AI 推演同一写口 -->
 <script src="tm-division-reassign.js?v=20260928-release1353"></script>
-<script src="tm-map-route-days.js?v=20260928-release1353"></script>
+<script src="tm-map-route-days.js?v=20261226-rule-planning"></script>
 <script src="tm-npc-travel.js?v=20260930-character-travel"></script>
 <!-- 逐块行军（11-23 同志定乙）：军令记在 GM.marchOrders，按地块沿路走，日行一舍；与人物赶路同一套路程 -->
-<script src="tm-army-march.js?v=20261123-region-march"></script>
+<script src="tm-army-march.js?v=20261226-rule-planning"></script>
+<script src="tm-local-army-ai.js?v=20261226-rule-planning"></script>
+<script src="tm-local-campaign.js?v=20261228-pursuits"></script>
+<script src="tm-field-reports.js?v=20261228-pursuits"></script>
+<script src="tm-field-council.js?v=20261228-pursuits"></script>
+<script src="tm-local-diplomacy-ai.js?v=20261226-rule-planning"></script>
 <!-- 绝对日序时间线（时钟·时2，2026-12-06）：到达、期限、带日子的账到日验依据兑现与作废回案 -->
 <script src="tm-timeline.js?v=20261215-referee-case-review"></script>
 <!-- 即时时钟与统一 30 日月结（时钟·时1，2026-12-05）：停/一二三速三剧本同速、全游戏统一一月一结 -->
-<script src="tm-clock.js?v=20261223-clock-resume"></script>
+<script src="tm-clock.js?v=20261226-rule-planning"></script>
 <!-- 附身引擎（换人·换1，2026-12-06）：附身与继位拆开、草稿精力按人隔离、玩家所为入本人记忆 -->
 <script src="tm-player-possess.js?v=20261206-possess-phase1"></script>
 <!-- 席位内核（换人·换2，2026-12-06）：官职/所掌/五渠道矩阵/羁束失位/案头来源/视野纯只读现算 -->

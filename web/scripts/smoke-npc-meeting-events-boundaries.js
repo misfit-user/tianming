@@ -166,6 +166,19 @@ test('player target and two controlled participants retain the exact answer boun
     assert.equal(D.get(p.id).status,'done');assert.equal(D.get(p.id).localActivity.meeting.discussion.result.targetChoice,'uncertain');
   }
 });
+test('obsolete player mirror does not manufacture an unanswerable meeting choice',()=>{
+  const f=sourceFixture(),{c,D,a,b}=f;
+  c.GM.playerInfo={characterId:a.id}; b.isPlayer=true;
+  assert.equal(D.controlled(a),true); assert.equal(D.controlled(b),false);
+  const p=invite(f,true);
+  assert.equal(D.ticket(b,{planId:p.id,phase:'respond'}),'');
+  advance(c,1);
+  const row=D.get(p.id),view=D.view(row,D.person(b.id));
+  if(view.nextPhase==='respond')assert.equal(c.step(b,row,'respond','accept').outcome,'submitted');
+  assert.equal(D.get(p.id).localActivity.meeting.targetDecision.response,'accept');
+  const choice=c.TM.NPC.Meetings.pendingPlayerChoice();
+  assert(!choice||choice.actorId!==b.id);
+});
 test('changed routes, multiple controlled roles and retry budgets keep conservative event boundaries',()=>{
   for(const reason of ['route','controlled','retry']){
     const f=departedPlayerFixture(),{c,D,id,b,arrival}=f,m=D.get(id).localActivity.meeting;

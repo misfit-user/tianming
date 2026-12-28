@@ -1388,6 +1388,8 @@
       if (intake) TM.PoliticalActions.flushUnreviewed(intake);
       else TM.PoliticalActions.flush();
       if (TM.FactionDiplomacy) TM.FactionDiplomacy.advance();
+      // 正式回合与正式裁判共享这个已核验的入口。隔离预演不接收额外行动。
+      if (!intake && TM.LocalStrategy && !(GM.clock && GM.clock.enabled)) TM.LocalStrategy.tick(GM);
     }
   };
   ns.writeBack = async function(ctx) {

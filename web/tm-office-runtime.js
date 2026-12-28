@@ -692,7 +692,7 @@ function renderOfficeTree(force){
         return;
       }
       if (duty && duty.getAttribute('data-office-duty') === 'create-matter' && TM.NPC && TM.NPC.LocalAI && TM.NPC.LocalAI.createDutyMatter) {
-        var createPanel = duty.closest('[data-office-duty-panel]'), creator = (GM.chars || []).find(function (c) { return c && c.isPlayer; }), materialSelect = createPanel && createPanel.querySelector('[data-duty-new-material]'), materialOption = materialSelect && materialSelect.selectedOptions[0], createPurpose = createPanel && createPanel.querySelector('[data-duty-new-purpose]'), createAmount = createPanel && createPanel.querySelector('[data-duty-new-amount]'), createFeedback = createPanel && createPanel.querySelector('[data-duty-create-feedback]'), materialRef = null;
+        var createPanel = duty.closest('[data-office-duty-panel]'), creator = TM.NPC.LocalAI.dutyPanelCharacter ? TM.NPC.LocalAI.dutyPanelCharacter(GM) : null, materialSelect = createPanel && createPanel.querySelector('[data-duty-new-material]'), materialOption = materialSelect && materialSelect.selectedOptions[0], createPurpose = createPanel && createPanel.querySelector('[data-duty-new-purpose]'), createAmount = createPanel && createPanel.querySelector('[data-duty-new-amount]'), createFeedback = createPanel && createPanel.querySelector('[data-duty-create-feedback]'), materialRef = null;
         try { materialRef = materialOption && JSON.parse(materialOption.value); } catch (_) { materialRef = null; }
         var createAmountNumber = Number(createAmount && createAmount.value), createText = String(createPurpose && createPurpose.value || '').trim();
         if (!creator || !materialRef || !createText || !Number.isFinite(createAmountNumber) || createAmountNumber <= 0 || createAmountNumber !== Math.floor(createAmountNumber)) { if (createFeedback) createFeedback.textContent = '请先选择已取得的材料并填写用途与金额。'; return; }
@@ -703,7 +703,7 @@ function renderOfficeTree(force){
         return;
       }
       if (duty && duty.getAttribute('data-office-duty') === 'request-transfer' && TM.NPC && TM.NPC.LocalAI && TM.NPC.LocalAI.requestPublicTransfer) {
-        var panel = duty.closest('[data-office-duty-panel]'), player = (GM.chars || []).find(function (c) { return c && c.isPlayer; });
+        var panel = duty.closest('[data-office-duty-panel]'), player = TM.NPC.LocalAI.dutyPanelCharacter ? TM.NPC.LocalAI.dutyPanelCharacter(GM) : null;
         var matter = panel && panel.querySelector('[data-duty-matter]'), position = panel && panel.querySelector('[data-duty-position]'), target = panel && panel.querySelector('[data-duty-target]');
         var from = panel && panel.querySelector('[data-duty-from]'), to = panel && panel.querySelector('[data-duty-to]');
         var amount = panel && panel.querySelector('[data-duty-amount]'), purpose = panel && panel.querySelector('[data-duty-purpose]');

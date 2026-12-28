@@ -710,7 +710,7 @@
     var agenda = compact((goals[0] && (goals[0].text || goals[0].goalText || goals[0].agenda)) || party.currentAgenda || party.shortGoal || party.agenda, 150);
     var linkedIssue = compact((goals[0] && (goals[0].linkedIssue || goals[0].issueId)) || findIssue(root, agenda), 100);
     if (agenda) {
-      out.push(addAction(root, party, {
+      out.push({
         actorType: 'party',
         actorId: name,
         actionType: 'memorial',
@@ -720,8 +720,8 @@
         linkedIssue: linkedIssue,
         expiry: turn + tuneNumber(root, 'actors.partyActionExpiry.memorial', 4),
         confidence: 0.74
-      }, options));
-      out.push(addAction(root, party, {
+      });
+      out.push({
         actorType: 'party',
         actorId: name,
         actionType: 'propaganda',
@@ -731,10 +731,10 @@
         linkedIssue: linkedIssue,
         expiry: turn + tuneNumber(root, 'actors.partyActionExpiry.propaganda', 3),
         confidence: 0.6
-      }, options));
+      });
     }
     if (influence >= 55 && (party.rivalParty || toArray(party.enemies).length || /block|defend|oppose|阻|守|拒/.test(agenda))) {
-      out.push(addAction(root, party, {
+      out.push({
         actorType: 'party',
         actorId: name,
         actionType: 'obstruction',
@@ -744,10 +744,10 @@
         linkedIssue: linkedIssue,
         expiry: turn + tuneNumber(root, 'actors.partyActionExpiry.obstruction', 2),
         confidence: 0.64
-      }, options));
+      });
     }
     if (influence >= 60 && toArray(party.socialBase || party.social_base || party.baseClasses).length) {
-      out.push(addAction(root, party, {
+      out.push({
         actorType: 'party',
         actorId: name,
         actionType: 'funding',
@@ -757,10 +757,10 @@
         linkedIssue: linkedIssue,
         expiry: turn + tuneNumber(root, 'actors.partyActionExpiry.funding', 4),
         confidence: 0.56
-      }, options));
+      });
     }
     if (party.allyParty || toArray(party.allies).length) {
-      out.push(addAction(root, party, {
+      out.push({
         actorType: 'party',
         actorId: name,
         actionType: 'alliance',
@@ -770,10 +770,10 @@
         linkedIssue: linkedIssue,
         expiry: turn + tuneNumber(root, 'actors.partyActionExpiry.alliance', 5),
         confidence: 0.63
-      }, options));
+      });
     }
     if (cohesion < 45) {
-      out.push(addAction(root, party, {
+      out.push({
         actorType: 'party',
         actorId: name,
         actionType: 'split',
@@ -783,8 +783,11 @@
         linkedIssue: linkedIssue,
         expiry: turn + tuneNumber(root, 'actors.partyActionExpiry.split', 3),
         confidence: 0.55
-      }, options));
+      });
     }
+    // 只将实际选中的行动交原登记口，未选中的方案不得产生记忆或政治效果。
+    if(TM.LocalStrategy?.enabled()&&TM.LocalCivilAI)out=TM.LocalCivilAI.partyActions(root,party,out,turn);
+    out=out.map(function(action){return addAction(root,party,action,options);});
     return out.filter(Boolean);
   }
 

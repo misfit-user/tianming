@@ -134,6 +134,9 @@
     G = G || global.GM;
     if (!G || !G.adminHierarchy || !Array.isArray(G.armies)) return;
     var IB = global.IntegrationBridge;
+    var actualMap=G.mapData||G.map;
+    var localMap=actualMap&&Array.isArray(actualMap.regions)&&actualMap.regions.length&&
+      !(global.P&&global.P.conf&&global.P.conf.localStrategyEnabled===false);
     if (!IB || typeof IB.getLeafDivisions !== 'function') return;  // 无取叶能力·静默(镜像 tm-border-risk 约定)
     var turn = G.turn || 0;
     var leaves = IB.getLeafDivisions(G.adminHierarchy, 'player') || [];
@@ -152,7 +155,7 @@
     G.armies.forEach(function (a) {
       if (!a || !a._borderInvasion || a.disbanded) return;
       if ((a.soldiers || 0) <= 0) { _withdraw(G, a, 'destroyed'); return; }
-      if (_aiOn()) return;  // AI 轨：去留归敌国 AI 决断(批四)
+      if (!localMap&&_aiOn()) return;  // AI 轨：去留归敌国 AI 决断(批四)
       var leaf = leaves.find(function (l) { return l && (l.name === a.location || l.name === a.garrison); });
       var risk = leaf ? (Number(leaf.borderRisk) || 0) : 0;
       if (risk < RISK_LOW) {
@@ -162,6 +165,12 @@
         a._lowRiskStreak = 0;
       }
     });
+
+    // 具备实图时交现役部队和职权系统。边压不是征兵凭据，不在地图目标上凭空造军。
+    if(localMap){
+      if(worst&&global.TM&&TM.LocalArmyAI)TM.LocalArmyAI.noteBorder(G,worst,_hostilesOf(G));
+      return;
+    }
 
     // ③ AI 轨（批四·owner范式「入不入寇交敌国AI」）：有敌有压才排演绎·每回合一次·post-turn job
     if (_aiOn()) {

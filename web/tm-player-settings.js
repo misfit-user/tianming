@@ -322,6 +322,7 @@ function _togglePConf(confKey, on) {
     try { if (typeof _tmSyncLivingWorldMaster === 'function') _tmSyncLivingWorldMaster(); } catch (_e) {}
   }
   var labels = {
+    localStrategyEnabled: { on: '已开启人物与势力自主筹划', off: '已关闭自主筹划，原有在途事务继续办理' },
     mattersLedgerEnabled: { on: '已启用事的容器·过回合时只读整理案单，不改世界', off: '已关闭事的容器' },
     refereeModeEnabled: { on: '已开启新裁判推演模式（多轮工具核办＋独立成史）', off: '已关闭新裁判推演模式，恢复默认推演' },
     personUnifiedEnabled: { on: '已启用人物统一底子·各场合扮演人物读同一份性情与口吻', off: '已关闭人物统一底子·各场合照旧' },

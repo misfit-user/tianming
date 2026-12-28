@@ -81,3 +81,20 @@
 .ar-none { display: flex; flex-direction: column; align-items: center; gap: .875rem; padding: min(8rem, 16vh) 2rem 0; text-align: center; }
 .ar-none b { font: 400 var(--fs-6) var(--f-title); letter-spacing: .4em; text-indent: .4em; color: var(--ink-soft); }
 .ar-none small { max-width: 26em; font-size: var(--fs-2); line-height: 1.9; letter-spacing: .1em; color: var(--ink-faint); }
+
+/* 军籍 · 边令与哨报沿用原卷的底色、题字和牙牌。 */
+.ar-orders { display: grid; gap: .75rem; font: 400 var(--fs-2)/1.7 var(--f-kai); color: var(--ink); overflow-wrap: anywhere; }
+.ar-orders p { margin: 0; }
+.ar-order-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .6rem; border-bottom: 1px solid var(--verm); padding-bottom: .6rem; }
+.ar-orders small { color: var(--ink-soft); font-size: var(--fs-1); }
+.ar-orders-body, .ar-order-form { display: grid; gap: .75rem; grid-template-columns: minmax(0,1fr); }
+.ar-orders-body h4 { margin: .5rem 0 0; color: var(--verm); font: 400 var(--fs-3) var(--f-title); letter-spacing: .12em; }
+.ar-orders-body label { display: grid; gap: .15rem; min-width: 0; }
+.ar-orders-body .st-in { box-sizing: border-box; min-width: 0; width: 100%; font: inherit; padding: .28rem .5rem; color: var(--ink); }
+.ar-order-fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(12rem,100%),1fr)); gap: .6rem 1rem; }
+.ar-orders-body .q-yapai { justify-self: start; }
+.ar-order-note { color: var(--verm); }
+.ar-order-note:empty { display: none; }
+.ar-order-record { padding: .5rem 0; border-top: 1px dashed var(--ink-faint); }
+.ar-order-record h5 { margin: 0 0 .25rem; display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; font-size: var(--fs-3); }
+.ar-order-record em { font-style: normal; flex: none; font-size: var(--fs-2); color: var(--verm); }

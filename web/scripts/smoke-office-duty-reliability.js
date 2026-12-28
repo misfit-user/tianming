@@ -135,6 +135,62 @@ function basis(material) { return { matterRef: { kind: 'memorial', id: 'matter-w
   assert.equal(c.GM._publicTreasuryTransfers.length, 1);
 }
 
+{
+  const { c, requester, cashier } = setup();
+  c.GM.playerCharacterId = requester.id;
+  c.GM.playerInfo = {characterId: requester.id, factionId:'court'};
+  requester.isPlayer=true; cashier.isPlayer=true;
+  c.GM.documents.push({ ...c.GM.documents[0], id:'owner-specific-document', public:false, knownTo:[requester.id] });
+  const current = c.TM.NPC.LocalAI.dutyPanelCharacter;
+  assert.equal(current(c.GM),requester);
+  c.GM.chars.reverse();
+  assert.equal(current(c.GM),requester);
+  assert.match(c.TM.NPC.LocalAI.renderDutyPanel(),/owner-specific-document/);
+  const request = {actionId:'identity-dutymatter', purpose:'春耕水利', amount:5, organizationId:'court', subjectId:'water-1', sourceRefs:[{kind:'document', id:'doc-related', version:1}]};
+  const before=JSON.stringify(c.GM);
+  const denied=c.TM.NPC.LocalAI.createDutyMatter(cashier,request,true);
+  assert.equal(denied.reason,'trusted_player_identity_required');
+  assert.equal(JSON.stringify(c.GM),before);
+  assert.equal(c.TM.NPC.LocalAI.createDutyMatter(requester,request,true).outcome,'submitted');
+  cashier.playerControlled=true;
+  assert.equal(c.TM.NPC.LocalAI.createDutyMatter(cashier,{...request,actionId:'explicit-dutymatter'},true).outcome,'submitted');
+}
+
+// Render and click through the original office panel, not a duplicate handler.
+{
+  const { c, requester, cashier } = setup();
+  c.GM.playerCharacterId=requester.id;
+  c.GM.playerInfo={characterId:requester.id,factionId:'court'};
+  requester.isPlayer=true; cashier.isPlayer=true;
+  c.GM.chars.reverse(); c.GM=JSON.parse(JSON.stringify(c.GM));
+  const el={innerHTML:'',insertAdjacentHTML(_at,html){this.innerHTML=html+this.innerHTML;},addEventListener(type,fn){this[type]=fn;}};
+  c._$=id=>id==='office-tree'?el:null;
+  c.load('tm-office-runtime.js');
+  c.renderOfficeDeptV2=dept=>'<section>'+dept.name+'</section>';
+  c.renderOfficeTree(true);
+  assert.equal(typeof el.click,'function');
+  const json=JSON.stringify({kind:'document',id:'doc-related',version:1});
+  const feedback={textContent:''};
+  const values={
+    '[data-duty-new-material]':{selectedOptions:[{value:json,dataset:{org:'court',subject:'water-1'}}]},
+    '[data-duty-new-purpose]':{value:'春耕水利'},
+    '[data-duty-new-amount]':{value:'5'},
+    '[data-duty-create-feedback]':feedback,
+    '[data-duty-matter]':{selectedOptions:[{value:'matter-water',dataset:{org:'court',kind:'memorial',version:'1',refs:JSON.stringify([{kind:'document',id:'doc-related',version:1}])}}],value:'matter-water'},
+    '[data-duty-position]':{value:'',selectedOptions:[]},
+    '[data-duty-target]':{value:cashier.id,selectedOptions:[{textContent:cashier.name}]},
+    '[data-duty-from]':{value:'source'}, '[data-duty-to]':{value:'dest'},
+    '[data-duty-amount]':{value:'5'}, '[data-duty-purpose]':{value:'春耕水利'}, '[data-duty-feedback]':feedback
+  };
+  const panel={querySelector:key=>values[key]||null};
+  for(const action of ['create-matter','request-transfer']){
+    const button={getAttribute:key=>key==='data-office-duty'?action:null,closest:key=>key==='[data-office-duty-panel]'?panel:null};
+    el.click({target:{closest:key=>key==='[data-office-duty]'?button:null}});
+  }
+  assert.equal(c.GM._npcDutyMatters[0].requestedBy,requester.id);
+  assert.equal(c.GM._npcPlans[0].actorId,requester.id);
+}
+
 // A real two-stage production plan: the first stage is derived from the
 // current account shortfall, then a domain transfer replenishes the source
 // account and the same plan resumes against its remaining 40.  No plan field

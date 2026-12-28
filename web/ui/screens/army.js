@@ -113,11 +113,91 @@ export function createArmy({ root, game, onCourt, onFiscal, scope = () => null, 
         run(() => A.marchable(d.key))
           ? h('button.q-yapai', { type: 'button', title: '下军令移防，沿途行军', onclick: () => { if (!(pickOnMap && pickOnMap(d))) marchTo(d); } }, '移防')
           : h('button.q-yapai', { type: 'button', title: '拟入议事清册', onclick: go(() => A.redeploy(d.key)) }, '调防'),
+        d.own && A.fieldBook ? h('button.q-yapai', { type: 'button', onclick: () => fieldBook(d) }, '边令与哨报') : null,
         d.own ? h('button.q-yapai', { type: 'button', onclick: () => pickCommander(d) }, '易将') : null,
         onCourt ? h('button.q-yapai', { type: 'button', onclick: () => { const t = run(() => A.courtTopic(d.key)); if (t) { hide(); onCourt(t); } } }, '付廷议') : null,
         d.own ? h('button.q-yapai' + (d.stance !== 'ask' ? '.on' : ''), { type: 'button', onclick: go(() => A.cycleStance(d.key)) }, A.STANCES[d.stance]) : null));
     if (R.ro) for (const b of [...sec.querySelectorAll('.fi-btns > button')]) b.replaceWith(yapaiOff(b.textContent, R.ro));
     return sec;
+  }
+  // 常令与复核用同一册。这里仅收集玩家明确填写的数字，角色、地块与行军入口由内核复核。
+  function fieldBook(d) {
+    if (!role().sovereign || role().ro) return;
+    const doc = run(() => A.fieldBook(d.key));
+    if (!doc) return;
+    const box = h('div.ar-orders'), editor = h('div.ar-orders-body');
+    let modal;
+    const hint = h('p.ar-order-note', { role: 'status', 'aria-live': 'polite' });
+    const label = (text, input) => h('label', h('span', text), input);
+    const pick = (name, rows) => h('select.st-in', { 'aria-label': name }, rows.map(([value, text]) => h('option', { value }, text)));
+    const quantity = (name, value, min, max) => h('input.st-in', { type: 'number', inputmode: 'numeric', 'aria-label': name, min, max, step: 1, value });
+    const dest = (name, rows) => pick(name, [['', '请择一地'], ...rows.map(t => [t.id, t.name])]);
+    const save = (input) => {
+      if (!role().sovereign || role().ro) { hint.textContent = '身份已变，请重新查阅。'; return; }
+      const r = run(() => A.issueFieldOrder(doc.token, input));
+      if (!r?.ok) { hint.textContent = r?.reason || '未能发令，请重新查阅。'; return; }
+      modal.close('ok'); toast(r.reason); render();
+    };
+    const button = (text, go) => h('button.q-yapai', { type: 'button', onclick: go }, text);
+    function orders() {
+      const job = pick('边令种类', [['relief', '临警增援'], ['inspect', '复核边报'], ['display', '虚张旗鼓'], ['conceal', '收旗隐势']]);
+      const form = h('div.ar-order-form');
+      const history = doc.history.map(o => h('section.ar-order-record',
+        h('h5', h('b', o.kind, o.target ? ' · ' + o.target : ''), h('em', o.status)),
+        h('small', '第' + num(o.sent) + '日发令', o.limits ? '　至第' + num(o.until) + '日前有效' : ''),
+        o.limits ? h('p', (o.limits.trigger === 'siege' ? '被围' : '告急') + '时可出兵，至多' + people(o.limits.max) + '人，留守至少' + people(o.limits.keep) + '人，限行' + num(o.limits.maxDays) + '日。') : null,
+        h('p', o.note)));
+      function compose() {
+        const kind = job.value;
+        hint.textContent = '';
+        if (kind === 'relief') {
+          const to = dest('接应地', doc.ally);
+          const trigger = pick('何时出兵', [['siege', '城被围时'], ['danger', '被围或边情告急时']]);
+          const cap = quantity('出兵上限', Math.max(1, Math.round(d.soldiers)), 1, 10000000);
+          const keep = quantity('至少留守', 1000, 0, 10000000);
+          const days = quantity('最多行军日数', 5, 1, 60);
+          const term = pick('令到后有效期', [30, 60, 90, 180].map(n => [n, num(n) + ' 日']));
+          const preview = h('p.ar-order-note');
+          to.addEventListener('change', () => {
+            const p = to.value && run(() => A.planMarch(d.key, to.value));
+            preview.textContent = p?.ok ? '现行路线约' + num(p.km) + '公里，需' + num(p.days) + '日，不含传令时间。' : p?.reason || '';
+          });
+          replaceChildren(form,
+            h('div.ar-order-fields', label('接应地', to), label('何时出兵', trigger), label('出兵上限（人）', cap),
+              label('至少留守（人）', keep), label('最多行军日数', days), label('令到后有效期', term)),
+            preview, h('p', '仅授权本军出援一次。全军须在限额内，不能拆兵。军中仍须核实守期、余粮和道路。'),
+            button('颁下常令', () => save({ kind, targetId: to.value, maxSoldiers: cap.valueAsNumber, keep: keep.valueAsNumber,
+              maxDays: days.valueAsNumber, term: Number(term.value), trigger: trigger.value })));
+        } else if (kind === 'inspect') {
+          const to = dest('查探地', doc.border);
+          replaceChildren(form, doc.border.length ? label('查探地', to) : null,
+            h('p', doc.border.length ? '到令后须原地观察两日，再递回所见。只能核实相邻地块的外露兵力，行军或改隶会中断查探。' : '本军驻地没有可供查探的外方邻地。'),
+            doc.border.length ? button('遣哨复核', () => save({ kind, targetId: to.value })) : null);
+        } else {
+          replaceChildren(form,
+            h('p', (kind === 'display' ? '多设旗鼓，诱使敌哨高估本军规模。' : '收束旗鼓，掩饰本军规模。') + '部署占用本军五日，离营即止。对方另派人员复核时可能识破。'),
+            button('发令部署', () => save({ kind })));
+        }
+      }
+      job.addEventListener('change', compose);
+      replaceChildren(editor, doc.reason ? h('p.ar-order-note', doc.reason) : label('边令种类', job),
+        doc.reason ? null : form, hint,
+        doc.revoke ? button('撤销此令', () => save({ kind: 'revoke' })) : null,
+        history.length ? h('h4', '近令与覆报') : null, history);
+      if (!doc.reason) compose();
+    }
+    function reports() {
+      replaceChildren(editor, h('p', '只录本方已收的边报。所见人数可能受旗鼓迷惑，留意各报的来源与时日。'),
+        doc.reports.length ? doc.reports.map(r => h('section.ar-order-record',
+          h('h5', h('b', r.name), h('em', r.how)), h('p', r.what),
+          h('small', '第' + num(r.observed) + '日观察，' + '第' + num(r.delivered) + '日送达，距观察已过' + num(r.age) + '日。')))
+          : h('p.ce-unk', '尚无在有效期内的边报。'));
+    }
+    const pages = qianzi([{ value: 'order', label: '边令' }, { value: 'reports', label: '边报' }],
+      { value: 'order', onchange: v => v === 'reports' ? reports() : orders() });
+    box.append(h('div.ar-order-head', pages, h('small', '驻 ' + (doc.post || '未明') + '　掌兵 ' + (doc.commander || '待核'))), editor);
+    orders();
+    modal = juan({ title: '边令与哨报', note: d.name, content: box, width: '40rem', height: 'min(42rem, 85vh)', onClosing: () => replaceChildren(box) });
   }
   // 移防：择目的地（可输可选），下确定性军令
   function marchTo(d) {

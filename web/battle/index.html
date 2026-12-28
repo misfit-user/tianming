@@ -1046,7 +1046,8 @@ function pickFoeInRange(u){const R=rng(u),sd=SUB[u.sub]||{},flatChk=!!(sd.smoke|
   else if(pr==="lord")sc=(f._marshal?3000:0)+(f.emperor?2600:0)+(f.gen?f.gen.mil+f.gen.valor:0)-d*0.2;
   else if(pr==="shoot")sc=((f.type==="art"||f.type==="bow")?2000:0)-d*0.3;
   else sc=-d;
-  if(sc>bs){bs=sc;best=f;}}return best;}
+  if(f.id===u._focusId)return f; // 仍须通过上面的距离、视线与误伤检查
+    if(sc>bs||sc===bs&&best&&tacticKey(f)<tacticKey(best)){bs=sc;best=f;}}return best;}
 function vetInit(q){return /百战/.test(q||"")?72:/精锐|劲旅/.test(q||"")?60:/精兵/.test(q||"")?45:/新兵|新募|老弱|疲|羸|乌合/.test(q||"")?13:26;}   // 历练初值按出身派生(集成版从 composition/quality 展开队时一次性算)
 function auraRange(g){return g&&g.gen?140+(g.gen.int??60)*1.5:(g&&g.emperor?260:0);}   // 基础光环值(智力0不可被默认60覆盖·大图由computeAuras按战场尺度倍增)
 function computeAuras(){   // ★将领与部队分开:每位将领一道指挥光环(智→范围·军→程度)·影响范围内友军·取最强不叠加
@@ -1208,7 +1209,9 @@ function turnTo(u,goal,dt){let dd=goal-u.facing;while(dd>Math.PI)dd-=Math.PI*2;w
 function canFireAt(u,t){const sd=SUB[u.sub]||{};const maxArc=sd.kite?Math.PI:(sd.flat||u.type==="art")?0.36:0.78;return angDiff(u.facing,ang(u,t))<=maxArc;}
 function moveUnit(u,dt){
   const wasMelee=!!u._inMelee;
-  u._inMelee=false;u._losBlocked=false;if(u.hidden){return;}
+  u._inMelee=false;u._losBlocked=false;u._charging=false;
+  if(u.order!=="attack"||u.hidden||u.state==="rout"||u._balk||wasMelee)u._chargeRun=0;
+  if(u.hidden)return;
   let sp=unitSpd(u)*terrMove(u)*(u.sta<25?0.8:1)*(u._vigorUntil>state.time?1.25:1)*(state.weather==="snow"?0.9:1);
   if(u.state==="rout"){const p=_battleWaypoint(u,_routGoal(u));if(!p.ok)return;u.facing=ang(u,p);const rs=unitSpd(u)*1.2*slopeMove(u);_battleMove(u,u.x+Math.cos(u.facing)*rs*dt,u.y+Math.sin(u.facing)*rs*dt);return;}
   if(u._balk)return;
@@ -1236,20 +1239,20 @@ function moveUnit(u,dt){
     if(!gt||!gt.alive||gt.state==="rout"||(!isShooter(u)&&dist(u,gt)>contactDist(u,gt)+160&&!wasMelee)){u.order=null;u.target=null;u.tx=null;u.ty=null;u._charging=false;}}
   // ★远程兵种进攻(默认不开近战模式):射程内转身对齐后齐射，平射受友军阻挡标示射界受阻，绝不冲锋白刃
   if(isShooter(u)&&!u._meleeMode&&u.order==="attack"){const t=byId(u.target);
-    if(u.ammo>0&&t&&t.alive&&!t.hidden){
+    if(u.ammo>0&&t&&t.alive&&!t.hidden&&t.side!==u.side){
       const d=dist(u,t),rLim=rng(u),sd=SUB[u.sub]||{};
       if(d<=rLim){u.tx=u.x;u.ty=u.y;u._syncSpd=0;turnTo(u,ang(u,t),dt);
         if(sd.flat&&losBlockedShoot(u,t)){u._losBlocked=true;return;}
-        if(canFireAt(u,t)){u._fcd=(u._fcd||0)-dt;if(u._fcd<=0){fire(u,t);u._fcd=fireCd(u);}}
+        if(!u._holdFire&&canFireAt(u,t)){u._fcd=(u._fcd||0)-dt;if(u._fcd<=0){fire(u,t);u._fcd=fireCd(u);}}
         return;}
       if(u.stance!=="hold"&&!u._guard){const p=_battleWaypoint(u,t);if(p.ok){turnTo(u,ang(u,p),dt);_battleMove(u,u.x+Math.cos(u.facing)*sp*dt,u.y+Math.sin(u.facing)*sp*dt);}}
       return;
     }else if(u.ammo<=0){u.order=null;u.target=null;u.tx=null;u.ty=null;return;}
-    else if(!t||!t.alive||t.hidden)u.order=null;}
+    else if(!t||!t.alive||t.hidden||t.side===u.side){u.order=u.target=u.tx=u.ty=null;return;}}
   if(isShooter(u)&&!u._meleeMode&&u.ammo>0&&!u._holdFire&&u.order!=="attack"&&(u.tx==null||u.stance==="hold"||u._guard||(SUB[u.sub]&&SUB[u.sub].kite))){const ft=pickFoeInRange(u);if(ft){turnTo(u,ang(u,ft),dt);if(canFireAt(u,ft)){u._fcd=(u._fcd||0)-dt;if(u._fcd<=0){fire(u,ft);u._fcd=fireCd(u);}}}}
   let tx=u.tx,ty=u.ty,tgt=null;
-  if(u.order==="attack"){tgt=byId(u.target);if(tgt&&tgt.alive){tx=tgt.x;ty=tgt.y;}else{u.order=null;tgt=null;}}
-  if(tx==null)return;let d=Math.hypot(tx-u.x,ty-u.y);const p=_battleWaypoint(u,{x:tx,y:ty});if(!p.ok)return;if(p.arrived&&p.adjusted&&!tgt)d=0;turnTo(u,ang(u,p),dt);const stop=tgt?Math.max(80,contactDist(u,tgt)-10):14;
+  if(u.order==="attack"){tgt=byId(u.target);if(tgt&&tgt.alive&&!tgt.hidden&&tgt.side!==u.side){tx=tgt.x;ty=tgt.y;}else{u.order=u.target=u.tx=u.ty=null;u._chargeRun=0;return;}}
+  if(tx==null)return;let d=Math.hypot(tx-u.x,ty-u.y);const p=_battleWaypoint(u,{x:tx,y:ty});if(!p.ok){u._chargeRun=0;return;}if(p.arrived&&p.adjusted&&!tgt)d=0;turnTo(u,ang(u,p),dt);const stop=tgt?Math.max(80,contactDist(u,tgt)-10):14;
   if(d>stop){
     // ★真实坡度重力与惯性加减速物理：下坡冲锋重力加速、上坡阻力耗动量、急转泄速
     const slpAhead=elevAt(u.x+Math.cos(u.facing)*90,u.y+Math.sin(u.facing)*90)-elevAt(u.x,u.y);
@@ -1261,13 +1264,23 @@ function moveUnit(u,dt){
       if(Math.abs(he)<0.48&&!wasMelee&&(u.sta==null||u.sta>15))u._gallop=Math.min(1,(u._gallop||0)+dt*CFG.gallopRamp*(slpAhead<-6?1.35:1));else u._gallop=Math.max(0,(u._gallop||0)-dt*CFG.gallopDecay);
       targetV*=CFG.gallopBase+(u._gallop||0)*CFG.gallopGain;
       if(u.order==="move"&&!tgt&&wasMelee)targetV*=1.20;}
-    if(tgt&&u.type==="cav"&&d<CFG.chargeStartDist&&!u._chargedOn&&(og==="plain"||og==="hill")&&(u.sta==null||u.sta>20)){u._charging=true;u._chargeRun=Math.min(CFG.chargeRunMax,(u._chargeRun||0)+dt*(slpAhead<-8?1.28:1));targetV*=1.62;if(Math.random()<0.4)spawnFx("trail",u.x-Math.cos(u.facing)*22,u.y-Math.sin(u.facing)*22);}
+    if(u.type==="cav"){
+      const aligned=Math.cos(ang(u,tgt||p)-u.facing)>.90;
+      const canRun=tgt&&!wasMelee&&!u._chargedOn&&aligned&&d>contactDist(u,tgt)&&d<CFG.chargeStartDist&&
+        (og==="plain"||og==="hill")&&(u.sta==null||u.sta>22)&&!(SUB[u.sub]&&SUB[u.sub].kite);
+      if(!canRun||u._runTarget!==u.target)u._chargeRun=0;
+      u._runTarget=u.target;
+      if(canRun){u._chargeRun=Math.min(CFG.chargeRunMax,(u._chargeRun||0)+dt*(slpAhead<-8?1.28:1));
+        if(u._chargeRun>=CFG.chargeMinRun){u._charging=true;targetV*=1.62;if(Math.random()<0.4)spawnFx("trail",u.x-Math.cos(u.facing)*22,u.y-Math.sin(u.facing)*22);}}
+    }
     else if(tgt&&u.stance==="charge"&&(u.type==="step"||u.type==="guard")&&d<520&&!u._chargedOn&&(u.sta==null||u.sta>24)){u._charging=true;u._chargeRun=Math.min(CFG.chargeRunMax,(u._chargeRun||0)+dt);targetV*=1.24;}
-    else if(!tgt)u._charging=false;
     const accRate=u.type==="art"?1.6:u.type==="cav"?2.5:3.8;
     const prevSpd=(u._curSpd!=null?u._curSpd:targetV*0.35)*clamp(1-turnBleed*0.55,0.45,1);
     u._curSpd=prevSpd+(targetV-prevSpd)*Math.min(1,dt*accRate);
+    if(!tgt)u._curSpd=Math.min(u._curSpd,d/Math.max(dt,1e-6));
+    const oldX=u.x,oldY=u.y;
     _battleMove(u,clamp(u.x+Math.cos(u.facing)*u._curSpd*dt,20,WORLD.w-20),clamp(u.y+Math.sin(u.facing)*u._curSpd*dt,20,WORLD.h-20));
+    if(u._chargeRun&&Math.hypot(u.x-oldX,u.y-oldY)<dt*sp*.25){u._chargeRun=0;u._charging=false;}
     if(!u._charging&&u.type!=="art"&&(u.sta==null||u.sta>20)&&Math.random()<dt*1.6){const _tt=terrainAt(u.x,u.y);if(_tt==="plain"||_tt==="hill")spawnFx("march",u.x-Math.cos(u.facing)*15,u.y-Math.sin(u.facing)*15);}}
   else if(!tgt){u.tx=null;u.ty=null;u._syncSpd=0;u._charging=false;u._chargeRun=0;u._curSpd=(u._curSpd||0)*Math.max(0,1-dt*5.5);u._gallop=Math.max(0,(u._gallop||0)-dt*CFG.gallopDecay);if(u._faceOnArrive!=null){u.facing=u._faceOnArrive;u._faceOnArrive=null;}}
 }
@@ -1513,23 +1526,154 @@ function defectionCheck(){if(!$("optDefect").checked)return;
 function addKia(side,n){if(!n)return;state.kia=state.kia||{ming:0,jin:0};state.kia[side]=(state.kia[side]||0)+n;}
 
 /* ---------- 敌军AI（看不见伏兵·骑兵循环冲·累撤·集火·绕翼·预备·据险） ---------- */
+// 令的目标与途经点分开，避免下一次判断又把绕行改成直扑。
+function tacticKey(u){return String(u._srcId??u.id)+"|"+String(u.id);}
+function tacticOrder(a,b){const ak=tacticKey(a),bk=tacticKey(b);return ak<bk?-1:ak>bk?1:0;}
+function tacticMove(u,p){
+  u.order="move";u.target=null;u.stance="line";
+  u.tx=clamp(p.x,40,WORLD.w-40);u.ty=clamp(p.y,40,WORLD.h-40);
+}
+function tacticHold(u){
+  u.order="hold";u.stance="hold";u.target=null;u.tx=u.ty=null;
+}
+function tacticStrike(u,t){
+  if(u.type==="cav"&&SUB[u.sub]?.kite&&u.ammo<=0)u._meleeMode=true;
+  u._flankPlan=null;u.order="attack";u.target=t.id;u.tx=t.x;u.ty=t.y;
+  u.stance=u.type==="cav"?"charge":"line";
+}
+function tacticFlank(u,t){
+  const plan=u._flankPlan;
+  if(plan){
+    const ready=dist(u,plan)<65||hitArc(t,u)!=="front"&&dist(u,t)<CFG.engage*2.6;
+    if(plan.id===t.id&&!ready&&state.time<plan.until&&u._navStatus!=="blocked"&&dist(t,plan.anchor)<CFG.engage){
+      tacticMove(u,plan);return true;
+    }
+    u._flankPlan=null;u._flankRetry=state.time+2.5;
+    if(ready)return false;
+  }
+  if(u._flankRetry>state.time||dist(u,t)<CFG.engage*1.14||hitArc(t,u)!=="front")return false;
+  const span=CFG.engage*1.85,theta=t.facing+Math.PI/2;
+  const sides=[-1,1].map(k=>({
+    x:t.x+Math.cos(theta)*span*k,y:t.y+Math.sin(theta)*span*k
+  })).filter(p=>p.x>=50&&p.y>=50&&p.x<=WORLD.w-50&&p.y<=WORLD.h-50&&(!NAV||NAV.walkable(p.x,p.y)));
+  sides.sort((a,b)=>dist(a,u)-dist(b,u));
+  if(!sides.length)return false;
+  const side=sides[0];
+  u._flankPlan={...side,id:t.id,anchor:{x:t.x,y:t.y},until:state.time+2+dist(u,side)/Math.max(50,unitSpd(u)*.55)};
+  tacticMove(u,side);return true;
+}
+function tacticRanged(u){
+  if(!isShooter(u))return false;
+  if(u.type==="cav"&&SUB[u.sub]?.kite&&u.ammo>0)u._meleeMode=false;
+  return u.type!=="cav"||u.ammo>0||(skillReady(u)&&TMBattleCommand.skill(u)==="huima");
+}
+function tacticBrace(u,foe){
+  const sub=SUB[u.sub]||{};
+  return u.type==="step"&&(sub.wall||sub.antiCav)&&foe.some(t=>t.type==="cav"&&dist(t,u)<CFG.engage+unitSpd(t)*.55);
+}
+function tacticObjectives(mine,flank,reserve,foe){
+  const jobs=new Map(),points=MAP._objs&&MAP._objs.length?MAP._objs:MAP._obj?[MAP._obj]:[];
+  if(!points.length)return jobs;
+  const available=mine.filter(u=>!u.hidden&&!u._hero&&!u.emperor&&!tacticRanged(u)&&!u._inMelee&&
+    u.soldiers>200&&u.sta>40&&u.mor>=CFG.shakenAt&&!u._ambushPlan&&u._navStatus!=="blocked"&&
+    !(u.type==="cav"&&(u._withdrawUntil>state.time||u._meleeT>3.6))&&!tacticBrace(u,foe));
+  const duties=[];
+  for(let i=0;i<points.length;i++){
+    const p=points[i],occupied=state.objs?.[i]||(i===0&&state.obj);
+    // 圈内实际人数归战场裁定。派人时只认己方和已经看见的敌人。
+    if(occupied?.owner==="jin"&&!foe.some(t=>dist(t,p)<p.r+CFG.engage+unitSpd(t)*.6))continue;
+    const observed=foe.reduce((n,t)=>n+(dist(p,t)<p.r?t.soldiers:0),0);
+    const tied=mine.reduce((n,u)=>n+(u._inMelee&&!u.hidden&&dist(p,u)<p.r?u.soldiers:0),0);
+    const need=Math.max(201,Math.floor(observed*1.15)+1)-tied;
+    if(need>0)duties.push({i,p,need});
+  }
+  // 每处先分到一阵，再按缺口补至最多三阵。已能控点的部队不急于弃守。
+  for(let pass=0;pass<3;pass++)for(const task of duties){
+    if(task.need<=0)continue;
+    const {p,i}=task;
+    let best=null,score=Infinity;
+    for(const u of available){
+      if(jobs.has(u.id))continue;
+      const gap=Math.max(0,task.need-u.soldiers)/task.need;
+      const cost=dist(u,p)+gap*CFG.engage+(flank.has(u.id)||reserve.has(u.id)||u._flankPlan?CFG.engage*2:0)+(u._aiPoint===i?-CFG.engage:0);
+      if(cost<score){score=cost;best=u;}
+    }
+    if(best){jobs.set(best.id,{i,p});task.need-=best.soldiers;}
+  }
+  return jobs;
+}
+function tacticTakePoint(u,job){
+  u._aiPoint=job.i;u._flankPlan=null;
+  if(dist(u,job.p)>job.p.r*.55)tacticMove(u,job.p);else tacticHold(u);
+}
+function tacticAmbush(mine,foe,P){
+  // 已开战只能走进树林。近处接敌、超时、道路不通或只剩伏兵时撤销埋伏。
+  for(const u of mine){
+    const plan=u._ambushPlan;
+    if(!plan)continue;
+    if(plan.until<=state.time||u._navStatus==="blocked"||mine.length<=1||u._inMelee||
+       (!u.hidden&&foe.some(t=>dist(t,u)<CFG.engage*1.5))){
+      u.hidden=false;u._ambushPlan=null;continue;
+    }
+    if(inForest(u.x,u.y)){
+      if(plan.set&&!u.hidden){u._ambushPlan=null;continue;}
+      plan.set=true;u.hidden=true;tacticHold(u);
+    }else tacticMove(u,plan);
+  }
+  if(state._aiSetup)return;
+  state._aiSetup=true;
+  if(P.cunning<=.6||mine.length<3||!TERR?.forests?.length)return;
+  let best=null,score=Infinity;
+  for(const u of mine){
+    if(u.type!=="cav"||u._hero||u._marshal||u.hidden||isShooter(u)||u._inMelee||u.sta<55)continue;
+    for(const p of TERR.forests){
+      const d=dist(u,p);
+      if(!Number.isFinite(d)||d>=score||d>unitSpd(u)*5||!inForest(p.x,p.y)||
+        foe.some(t=>dist(t,p)<CFG.engage*1.7)||NAV&&!NAV.walkable(p.x,p.y))continue;
+      score=d;best={u,p};
+    }
+  }
+  if(best){
+    const {u,p}=best;u._ambushPlan={x:p.x,y:p.y,until:state.time+14};
+    tacticMove(u,p);
+  }
+}
 function enemyAI(){
-  if(!state._aiSetup){state._aiSetup=true;const P0=PERSONA[state.persona];if(P0.cunning>0.6){const c=units.find(u=>u.alive&&u.side==="jin"&&u.type==="cav"),fz=TERR.forests[1]||TERR.forests[0];if(c&&fz){c.x=fz.x;c.y=fz.y;c.hidden=true;c.order="hold";c.stance="hold";c.tx=null;c.target=null;}}}
   const P=PERSONA[state.persona],LEAD=(MAP&&MAP.lead)||P.label,
-        mine=units.filter(u=>u.alive&&u.side==="jin"&&u.state!=="rout"&&!u._balk),foe=visibleFoes("jin");
-  if(!mine.length||!foe.length){$("intent").innerHTML=P.line.replace(/皇太极|代善|岳讬/g,LEAD);return;}
-  const myMor=armyMorale("jin"),enMor=armyMorale("ming"),winning=myMor>=enMor-4,tgtLoad={},enemyCracking=units.some(u=>u.side==="ming"&&u.state==="rout"),
-        cav=mine.filter(u=>u.type==="cav"&&!(SUB[u.sub]&&SUB[u.sub].kite)),
-        lineUnits=mine.filter(u=>u.type==="step"||(u.type==="cav"&&!(SUB[u.sub]&&SUB[u.sub].kite))),
+        mine=units.filter(u=>u.alive&&u.side==="jin"&&u.state!=="rout"&&!u._balk).sort(tacticOrder),
+        foe=visibleFoes("jin").sort(tacticOrder);
+  tacticAmbush(mine,foe,P);
+  for(const u of mine){
+    if(u._dueling||u._duelSeeking)continue;
+    if((u.target!=null&&!foe.some(t=>t.id===u.target))||(u._flankPlan&&!foe.some(t=>t.id===u._flankPlan.id))){
+      u._flankPlan=null;tacticHold(u);
+    }
+  }
+  if(!mine.length||!foe.length){
+    // 失去敌踪后停止追击，仍能争取公开的渡口与高地。
+    const jobs=tacticObjectives(mine,new Set(),new Set(),foe);
+    for(const u of mine){
+      u._focusId=null;u._aiPoint=null;
+      if(u.hidden||u._ambushPlan||u._dueling||u._duelSeeking)continue;
+      if(jobs.has(u.id))tacticTakePoint(u,jobs.get(u.id));else tacticHold(u);
+    }
+    $("intent").innerHTML=P.line.replace(/皇太极|代善|岳讬/g,LEAD);return;
+  }
+  const myMor=armyMorale("jin"),enMor=foe.reduce((n,t)=>n+t.soldiers*t.mor,0)/Math.max(1,foe.reduce((n,t)=>n+t.soldiers,0)),
+        winning=myMor>=enMor-4,tgtLoad=Object.create(null),enemyCracking=foe.some(u=>u.state==="shaken"),
+        cav=mine.filter(u=>u.type==="cav"&&!u._hero&&!u.hidden&&!u._ambushPlan&&!tacticRanged(u)),
+        lineUnits=mine.filter(u=>!u.hidden&&!u._ambushPlan&&!u._hero&&(u.type==="step"||cav.includes(u))),
         lineY=lineUnits.length?lineUnits.reduce((s,u)=>s+_mainC(u),0)/lineUnits.length:_mainW()*0.28;   // ★阵线主轴均位(N=y)·换轴
   const flank=new Set(),reserve=new Set();
   if(cav.length>2&&P.cunning>0.4){const s=cav.slice().sort((a,b)=>_sideC(a)-_sideC(b));flank.add(s[0].id);flank.add(s[s.length-1].id);}   // 两翼=侧轴两端(N=x)
-  if(cav.length>3&&P.caut>0.4)reserve.add(cav.slice().sort((a,b)=>_mainC(b)-_mainC(a))[0].id);   // 预备=主轴最前(N=y大)
-  const obj=MAP&&MAP._obj;let objTaker=null,objTgt=obj;                       // 夺要：遣最近健康一阵去占要地
-  if(MAP._objs&&MAP._objs.length>1&&state.objs){                              // ★多要地:选最近「未被jin控」的要地去争(攻防感·别过度设计)·null单点走exact旧支
-    const mid=mine.filter(u=>u.type!=="art"&&u.sta>40&&!flank.has(u.id));let bd=1e18;
-    if(mid.length)for(let k=0;k<MAP._objs.length;k++){if(state.objs[k]&&state.objs[k].owner==="jin")continue;const ob=MAP._objs[k],c=mid.slice().sort((a,b)=>dist(a,ob)-dist(b,ob))[0],d=dist(c,ob);if(d<bd){bd=d;objTaker=c.id;objTgt=ob;}}
-  }else if(obj&&(!state.obj||state.obj.owner!=="jin")){const cand=mine.filter(u=>u.type!=="art"&&u.sta>40&&!flank.has(u.id)).sort((a,b)=>dist(a,obj)-dist(b,obj))[0];if(cand)objTaker=cand.id;}
+  if(cav.length>3&&P.caut>.4){
+    const spare=cav.filter(u=>!flank.has(u.id)&&!u._inMelee).sort((a,b)=>_rearSign()*(_mainC(b)-_mainC(a)))[0];
+    if(spare)reserve.add(spare.id);
+  }
+  // 有人直扑炮阵或主帅时先留出能接敌的预备队，再为公开要地分派人手。
+  const protectedUnits=mine.filter(u=>!u.hidden&&(tacticRanged(u)||u._marshal||u.state==="shaken"));
+  const guardTarget=reserve.size&&foe.find(t=>protectedUnits.some(u=>dist(u,t)<CFG.engage+unitSpd(t)*1.2));
+  const jobs=tacticObjectives(guardTarget?mine.filter(u=>!reserve.has(u.id)):mine,flank,reserve,foe);
   {const ms=mine.find(u=>u._marshal);if(ms&&skillReady(ms)&&skillFor(ms)==="duzhan"&&myMor<42)fireSkill(ms);   // 主帅督战/整军
    const insp=mine.filter(u=>(u._inspireCd||0)<=0&&u.gen&&u.gen.mil>=78).sort((a,b)=>b.gen.mil-a.gen.mil)[0];if(insp&&fighting("jin").some(a=>a.state==="shaken"&&dist(a,insp)<820))inspire(insp);}
 
@@ -1538,9 +1682,15 @@ function enemyAI(){
   for(const t of foe){if(t.hidden)continue;const sc=(t.mor<CFG.shakenAt?2.2:0)+(t._inMelee?1.4:0)+(t.soldiers<t.soldiers0*0.5?1.1:0)+(t._marshal?0.7:0)-Math.abs(_mainC(t)-lineY)/2600;if(sc>_bb){_bb=sc;breakTgt=t;}}   // 破阵评分:偏离阵线主轴距(换轴)
   const enArt=foe.filter(t=>!t.hidden&&t.type==="art").sort((a,b)=>b.soldiers-a.soldiers)[0]||null;
   const pinned=new Set();for(const a of mine){if(a.type!=="step"||!a._inMelee)continue;for(const t of foe)if(t._inMelee&&dist(a,t)<contactDist(a,t)+40)pinned.add(t.id);}
-  for(const u of mine){if(u._dueling||u._duelSeeking)continue;const ts=foe,sub=SUB[u.sub]||{};
-    if(skillReady(u)){const id=skillFor(u);                                   // —— 情境化战法(仅修复大图半径失配·整体协同放后续专项) ——
-      if(id==="juma"&&ts.some(t=>t.type==="cav"&&dist(t,u)<560&&hitArc(u,t)==="front"))fireSkill(u);
+  for(const u of mine){
+    if(u.hidden||u._ambushPlan||u._dueling||u._duelSeeking)continue;
+    const ts=foe,sub=SUB[u.sub]||{};
+    u._focusId=null;u._aiPoint=null;
+    const contact=ts.filter(t=>dist(t,u)<CFG.engage+unitSpd(t)*.55);
+    if(u.type==="cav"&&u._meleeT>3.6&&!u._withdrawUntil)u._withdrawUntil=state.time+1.4;
+    if(u._withdrawUntil&&state.time>=u._withdrawUntil)u._withdrawUntil=0;
+    if(skillReady(u)){const id=skillFor(u);                                   // —— 情境化战法 ——
+      if(id==="juma"&&contact.some(t=>t.type==="cav"&&hitArc(u,t)==="front"))fireSkill(u);
       else if((id==="huogong"||id==="cuifeng")&&u.ammo>3&&ts.some(t=>dist(t,u)<rng(u)&&(t.mor<CFG.shakenAt+18||t._inMelee)))fireSkill(u);
       else if(id==="xianzhen"&&(u._charging||ts.some(t=>dist(t,u)<460&&!(t.type==="step"&&(t.stance==="hold"||t.stance==="square")))))fireSkill(u);
       else if(id==="tiebi"&&u.state==="shaken"&&u._inMelee)fireSkill(u);
@@ -1548,30 +1698,48 @@ function enemyAI(){
       else if(id==="sizhan"&&u._inMelee&&(u.state==="shaken"||u.mor<CFG.shakenAt+12))fireSkill(u);
       else if(id==="zhenfu"&&fighting(u.side).some(a=>dist(a,u)<760&&(a.state==="rout"||a.mor<CFG.shakenAt+6)))fireSkill(u);
       else if(id==="huima"&&sub.kite&&(u.sta<30||u.ammo<6))fireSkill(u);}
-    if(sub.kite&&u.ammo>0){const dn=ts.slice().sort((a,b)=>dist(u,a)-dist(u,b))[0],dd=dist(u,dn);   // —— 弓骑游射 ——
-      if(dd<540){const aw=ang(dn,u);u.order="move";u.target=null;u.stance="line";u.tx=clamp(u.x+Math.cos(aw)*420,40,WORLD.w-40);u.ty=clamp(u.y+Math.sin(aw)*420,40,WORLD.h-40);continue;}
-      if(dd>rng(u)*0.92){u.order="move";u.target=null;u.stance="line";u.tx=dn.x;u.ty=dn.y;continue;}
-      u.order="hold";u.stance="hold";u.tx=u.x;u.ty=u.y;continue;}
-    if(isShooter(u)){                                                          // —— 远程：殿后·护炮·遇骑则避·射软目标 ——
-      if(u.ammo<=0){u.order="move";u.target=null;u.stance="line";_setRetreat(u,lineY,380);continue;}
-      const cavTh=ts.filter(t=>t.type==="cav"&&dist(t,u)<700).sort((a,b)=>dist(a,u)-dist(b,u))[0];
-      if(cavTh&&dist(cavTh,u)<520){const aw=ang(cavTh,u);u.order="move";u.target=null;u.stance="line";u.tx=clamp(u.x+Math.cos(aw)*360,40,WORLD.w-40);u.ty=clamp(u.y+Math.sin(aw)*360,40,WORLD.h-40);continue;}
-      u._prio=(u.type==="art")?"shoot":"weak";let tgt=null;
-      if(u.type==="art"&&enArt&&dist(u,enArt)<=rng(u))tgt=enArt;                       // 火炮反制敌炮
-      else if(breakTgt&&dist(u,breakTgt)<=rng(u)*0.98)tgt=breakTgt;                     // 集火濒溃/陷战之敌
-      tgt=tgt||pickFoeInRange(u)||ts.slice().sort((a,b)=>dist(u,a)-dist(u,b))[0];
-      if(dist(u,tgt)>rng(u)*0.96){u.order="move";u.target=null;u.stance="line";if(_dirHoriz()){u.ty=tgt.y;u.tx=u.x+Math.sign(tgt.x-u.x)*Math.min(280,Math.abs(tgt.x-u.x));}else{u.tx=tgt.x;u.ty=u.y+Math.sign(tgt.y-u.y)*Math.min(280,Math.abs(tgt.y-u.y));}}   // 远程压近敌:侧轴对齐·主轴渐进(换轴)
-      else{u.order="hold";u.stance="hold";u.tx=u.x;u.ty=u.y;}
-      continue;}
-    if(u.type==="step"&&(sub.wall||sub.antiCav)){                             // —— 反骑步兵：御冲结阵 ——
-      const chargers=ts.filter(t=>t.type==="cav"&&dist(t,u)<560);
+    if(tacticRanged(u)){
+      if(u.ammo<=0){tacticMove(u,u);_setRetreat(u,lineY,CFG.engage*1.8);continue;}
+      const near=ts.slice().sort((a,b)=>dist(u,a)-dist(u,b))[0],dd=dist(u,near);
+      // 让出接战区。弓骑可边退边射；步射兵在安全射程内停步开火。
+      const danger=CFG.engage+Math.min(340,unitSpd(near)*.45);
+      if(dd<danger){
+        const aw=ang(near,u),gap=danger-dd+200;
+        tacticMove(u,{x:u.x+Math.cos(aw)*gap,y:u.y+Math.sin(aw)*gap});continue;
+      }
+      u._prio=u.type==="art"?"shoot":"weak";
+      u._focusId=u.type==="art"&&enArt&&dist(u,enArt)<=rng(u)?enArt.id:breakTgt?.id;
+      const tgt=pickFoeInRange(u);
+      if(tgt){tacticHold(u);continue;}
+      // 没有射界时侧移，不对着被友军遮住的目标空等，也不冲进混战。
+      if(dd<=rng(u)){
+        const sign=_sideC(u)<_sideC(near)?-1:1;
+        const lateral=_dirHoriz()?{x:u.x,y:u.y+sign*220}:{x:u.x+sign*220,y:u.y};
+        tacticMove(u,lateral);continue;
+      }
+      const advance=Math.min(dd-rng(u)*.8,unitSpd(u)*1.5),a=ang(u,near);
+      tacticMove(u,{x:u.x+Math.cos(a)*advance,y:u.y+Math.sin(a)*advance});continue;
+    }
+    if(tacticBrace(u,contact)){                                             // —— 反骑步兵：御冲结阵 ——
+      const chargers=contact.filter(t=>t.type==="cav");
       if(chargers.length){const multi=chargers.length>1||chargers.some(t=>hitArc(u,t)!=="front");
         if((u._wallCd||0)<=0){u._wallUntil=state.time+10;u._wallCd=22;}u.stance=multi?"square":"hold";u.order="hold";u.target=null;u.tx=u.x;u.ty=u.y;continue;}}
-    if(u.type==="cav"){                                                        // —— 骑兵循环冲锋 ——
-      if((u._vigorCd||0)<=0&&u.sta<28){u.sta=100;u._chargedOn=null;u._vigorUntil=state.time+5;u._vigorCd=24;}
-      if((u.sta<26||u._meleeT>3.6||u._meleers>=2)&&u._inMelee){u.order="move";u.target=null;u.stance="line";_setRetreat(u,lineY,560);continue;}}  // 疲/久战/被合围则脱离(沿主轴退)
-    if(objTaker===u.id&&objTgt){if(dist(u,objTgt)>objTgt.r*0.55){u.order="move";u.target=null;u.stance="line";u.tx=objTgt.x;u.ty=objTgt.y;continue;}else{u.order="hold";u.stance="hold";u.tx=u.x;u.ty=u.y;continue;}}
-    if(reserve.has(u.id)&&!((winning&&enMor<46)||enemyCracking)){u.order="hold";u.stance="hold";u.tx=u.x;u.ty=u.y;continue;}   // 预备队(敌阵崩则投入扩大突破)
+    // 骑兵脱战后要真正退到接战圈外再整顿。体力沿用双方共用的恢复规则。
+    if(u.type==="cav"&&(u._withdrawUntil>state.time||u.sta<26||u._meleers>=2&&u._inMelee)){
+      u._flankPlan=null;
+      if(!contact.length&&u.sta<26){tacticHold(u);continue;}
+      if(!u._withdrawUntil)u._withdrawUntil=state.time+1.4;
+      tacticMove(u,u);_setRetreat(u,_mainC(u),CFG.engage+CFG.chargeRearm+140);continue;
+    }
+    const job=jobs.get(u.id);
+    if(job){tacticTakePoint(u,job);continue;}
+    if(reserve.has(u.id)&&guardTarget){tacticStrike(u,guardTarget);continue;}
+    if(reserve.has(u.id)&&!((winning&&enMor<46)||enemyCracking)){
+      if(_rearSign()*(_mainC(u)-lineY)>CFG.engage*3){
+        tacticMove(u,u);_setRetreat(u,lineY,CFG.engage*2);
+      }else tacticHold(u);
+      continue;
+    }
     if(P.caut>0.35&&u.mor<32&&u.soldiers<u.soldiers0*0.42){u.order="move";u.target=null;_setRetreat(u,lineY,170);u.stance="line";continue;}
     let best=null;                                                            // —— 选目标(焦点·相克·避枪·绕翼) ——
     for(const t of ts){const fav=meleeMul(u,t),d=dist(u,t),
@@ -1581,21 +1749,30 @@ function enemyAI(){
       v+=(t.mor<CFG.shakenAt+14?0.7:0)+(t._inMelee?0.5:0)+(t.soldiers<t.soldiers0*0.5?0.4:0);
       v+=P.cunning*((t.type==="art"||t.type==="bow")?0.85:0)+(t._marshal?0.5:0)+P.aggr*(t.emperor?0.6:0)+(u.type==="cav"&&pinned.has(t.id)?0.85:0);   // 砧锤:重骑专击被我步兵咬住之敌
       v-=intoSpear?(1.2-P.aggr*0.5):0;v-=P.caut*(d>460?0.4:0);
+      if(u._flankPlan?.id===t.id||u.order==="attack"&&u.target===t.id)v+=.23; // 不为很小的收益反复改令
       if(!best||v>best.v)best={t,v,intoSpear};}
     if(!best)continue;const t=best.t;tgtLoad[t.id]=(tgtLoad[t.id]||0)+1;
     if(P.caut>0.7&&u.type!=="cav"&&!(state.obj&&state.obj.owner==="jin"&&winning)){const adv=effStr(u)*meleeMul(u,t)/Math.max(1,effStr(t));if(adv<1.08&&dist(u,t)>200){u.order="hold";u.stance="hold";u.tx=u.x;u.ty=u.y;continue;}}  // 据要地且占优则乘势压上
     if(u.type==="cav"){
-      if(best.intoSpear){const soft=ts.filter(x=>!(x.type==="step"&&(x.stance==="hold"||x.stance==="square"||x._wallUntil>state.time)&&hitArc(x,u)==="front")).sort((a,b)=>dist(u,a)-dist(u,b))[0];
-        if(soft&&dist(u,soft)<dist(u,t)+280){u.order="attack";u.target=soft.id;u.tx=soft.x;u.ty=soft.y;u.stance="charge";continue;}
-        const fa=t.facing+Math.PI*(_sideC(u)<_sideC(t)?-0.82:0.82);u.order="move";u.target=null;u.tx=clamp(t.x+Math.cos(fa)*210,40,WORLD.w-40);u.ty=clamp(t.y+Math.sin(fa)*210,40,WORLD.h-40);u.stance="line";continue;}  // 兜侧翼(侧轴判绕向),不正面撞枪
-      if(flank.has(u.id)||t._inMelee||P.cunning>0.55){const fa=t.facing+Math.PI*(_sideC(u)<_sideC(t)?-0.7:0.7);u.order="attack";u.target=t.id;u.tx=clamp(t.x+Math.cos(fa)*150,40,WORLD.w-40);u.ty=clamp(t.y+Math.sin(fa)*150,40,WORLD.h-40);u.stance="charge";continue;}
-      u.order="attack";u.target=t.id;u.tx=t.x;u.ty=t.y;u.stance="charge";continue;}
-    u.order="attack";u.target=t.id;u.tx=t.x;u.ty=t.y;u.stance="line";}
+      if(best.intoSpear){
+        const soft=ts.filter(x=>x!==t&&!(x.type==="step"&&(x.stance==="square"||
+            (x.stance==="hold"||x._wallUntil>state.time)&&hitArc(x,u)==="front")))
+          .sort((a,b)=>dist(u,a)-dist(u,b))[0];
+        if(soft&&dist(u,soft)<dist(u,t)+280){
+          if(hitArc(soft,u)==="front"&&tacticFlank(u,soft))continue;
+          tacticStrike(u,soft);continue;
+        }
+      }
+      if((best.intoSpear||u._flankPlan||flank.has(u.id)||t._inMelee||P.cunning>.55)&&tacticFlank(u,t))continue;
+      if(best.intoSpear){tacticHold(u);continue;}
+    }
+    tacticStrike(u,t);
+  }
   const acts=fighting("jin");let line=P.line.replace(/皇太极|代善|岳讬/g,LEAD);
   if(state.captured)line=`<b>${LEAD}</b>欢声雷动，执我天子以归！`;
   else if(state.obj&&state.obj.owner==="jin")line=`<b>${LEAD}</b>已据${(MAP._obj||{}).name||"要地"}，居高得势、压我而来。`;
   else if(acts.some(u=>u.type==="cav"&&u._charging))line=`<b>${LEAD}</b>纵重骑突阵，蹄声如雷！`;
-  else if(flank.size&&P.cunning>0.6)line=`<b>${LEAD}</b>正兵当锋，奇兵<b>绕我侧翼</b>，意在炮阵。`;
+  else if(acts.some(u=>u._flankPlan))line=`<b>${LEAD}</b>正兵当锋，奇兵<b>绕我侧翼</b>，意在炮阵。`;
   else if(acts.some(u=>u.order==="hold"))line=`<b>${LEAD}</b>按兵据险，俟我先动。`;
   $("intent").innerHTML=line;
 }

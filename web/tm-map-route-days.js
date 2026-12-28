@@ -130,6 +130,24 @@
     return modes.indexOf('land') >= 0 && ['land', 'walking', 'horse', 'courier'].indexOf(wanted) >= 0;
   }
 
+  // 一批守备预估共用陆路入边。只筛掉明显不能从驻地赶来的部队，真正行军另算时程。
+  function landApproaches(map) {
+    var incoming = new Map(), places=Array.isArray(map && map.regions)?map.regions:[];
+    places.forEach(function (r) {
+      if (!r || !r.id || !lonLatOf(map,r)) return;
+      edgeRows(map,r).forEach(function (edge) {
+        if (!edge || edge.available===false || !allowedMode(edge,'land')) return;
+        var ref=edge.to!=null?edge.to:edge.target!=null?edge.target:edge.regionId;
+        var hit=resolveRegion(map,ref);
+        if(hit.status!=='resolved'||!lonLatOf(map,hit.region))return;
+        var id=String(hit.region.id);
+        if(!incoming.has(id))incoming.set(id,[]);
+        incoming.get(id).push(String(r.id));
+      });
+    });
+    return incoming;
+  }
+
   function planRoute(map, fromRef, toRef, opts) {
     opts = opts || {};
     var fromResolved = resolveRegion(map, fromRef), toResolved = resolveRegion(map, toRef);
@@ -142,7 +160,9 @@
     var cacheKey = [String(from.id), String(to.id), mode || 'default', Number(opts.speedKmPerDay) || '', version].join('|');
     var cache = strictPlans.get(map);
     if (!cache) { cache = new Map(); strictPlans.set(map, cache); }
-    if (!opts.fresh && cache.has(cacheKey)) return cache.get(cacheKey);
+    // 临时避让是单次判断，不写入普通路线缓存。没有回报的敌情不参与计算。
+    var avoid = Array.isArray(opts.avoidRegionIds)&&opts.avoidRegionIds.length?new Set(opts.avoidRegionIds.map(String)):null;
+    if (!avoid&&!opts.fresh && cache.has(cacheKey)) return cache.get(cacheKey);
     var regions = Array.isArray(map.regions) ? map.regions : [], pending = new Set([from]), done = new Set(), best = new Map();
     best.set(String(from.id), { days: 0, km: 0, path: [String(from.id)], segments: [] });
     while (pending.size) {
@@ -156,7 +176,7 @@
         if (!edge || edge.available === false || !allowedMode(edge, mode)) return;
         var targetRef = edge.to != null ? edge.to : edge.target != null ? edge.target : edge.regionId;
         var targetResolved = resolveRegion(map, targetRef); if (targetResolved.status !== 'resolved') return;
-        var next = targetResolved.region, nextId = String(next.id); if (done.has(nextId)) return;
+        var next = targetResolved.region, nextId = String(next.id); if (done.has(nextId)||avoid&&avoid.has(nextId)) return;
         var b = lonLatOf(map, next); if (!b) return;
         var km = Number(edge.km != null ? edge.km : edge.distanceKm != null ? edge.distanceKm : distance(a, b));
         if (!(km >= 0) || !Number.isFinite(km)) return;
@@ -175,7 +195,7 @@
       km: Math.round(found.km * 100) / 100, days: Math.max(0, Math.round(found.days * 10) / 10), mode: mode || (found.segments[0] && found.segments[0].mode) || 'land', estimated: false,
       quality: (map.geographicReferences && map.geographicReferences.length) || from.geographicCenter || to.geographicCenter ? 'calibrated' : 'region-center', routeVersion: version } :
       { status: 'unreachable', reason: mode ? 'no_supported_route_for_mode' : 'no_supported_route', fromRegionId: String(from.id), toRegionId: String(to.id), routeVersion: version };
-    cache.set(cacheKey, result); return result;
+    if(!avoid)cache.set(cacheKey, result); return result;
   }
 
   // 沿有坐标的邻接边跑 Dijkstra；不可达地块不进入结果，路程按起点缓存。
@@ -214,5 +234,5 @@
   }
 
   return { lonLatOf: lonLatOf, routeDays: routeDays, daysBetween: daysBetween, planRoute: planRoute, resolveRegion: resolveRegion,
-    routeVersion: routeVersion, SPEEDS: SPEEDS, DEFAULT_DAYS: DEFAULT_DAYS, KM_PER_DAY: KM_PER_DAY };
+    routeVersion: routeVersion, landApproaches: landApproaches, SPEEDS: SPEEDS, DEFAULT_DAYS: DEFAULT_DAYS, KM_PER_DAY: KM_PER_DAY };
 });

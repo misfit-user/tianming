@@ -60,6 +60,7 @@ const AFTER = [
   'tm-referee-read-tools.js',
   'tm-referee-prompt.js',
   'tm-referee-casebook.js',
+  'tm-referee-historian.js',
   'tm-referee-harness.js',
   'tm-referee-history.js',
   'tm-save-stable-id-migration.js',

@@ -129,9 +129,9 @@
         if (!(how && how.keepCurrent)) currentId = item.id;
         return { ok: true, item: copy(item) };
       },
-      close: function(id, done) { done = done || {}; return settle(find(id), 'closed', { result: done.result == null ? null : copy(done.result), account: str(done.account), outcome: str(done.outcome), unmet: words(done.unmet) }, 'close'); },
+      close: function(id, done) { done = done || {}; return settle(find(id), 'closed', { result: done.result == null ? null : copy(done.result), account: str(done.account), outcome: str(done.outcome), unmet: words(done.unmet), report: str(done.report) }, 'close'); },
       // more：by 是谁标的（缺省结案核；裁判自己报未办成的是 model），unmet 是没落的哪几样
-      fail: function(id, reason, more) { more = more || {}; return settle(find(id), 'failed', { reason: str(reason), by: str(more.by || 'check'), unmet: words(more.unmet) }, 'fail'); },
+      fail: function(id, reason, more) { more = more || {}; return settle(find(id), 'failed', { reason: str(reason), by: str(more.by || 'check'), unmet: words(more.unmet), report: str(more.report) }, 'fail'); },
       defer: defer,
       // 结案核退回一次；退回到上限还不符，再来一次就标未成（3.7）
       ret: function(id, reason, unmet) {

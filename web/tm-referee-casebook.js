@@ -1824,7 +1824,8 @@
           properties: {
             matter: { type: 'string', description: '要结的案单条目编号。' },
             account: { type: 'string', description: '本件经过与核账摘要（须与实际落账一致；无事面须写明依据）。' },
-            result: { type: 'string', description: '简短结案结果标签：已办、部分落实、未办成、本期无事；玩家诏令必写。' }
+            result: { type: 'string', description: '简短结案结果标签：已办、部分落实、未办成、本期无事；玩家诏令必写。' },
+            report: { type: 'string', description: '呈到玩家案头的奏报，史书照它写「某某奏称」：谁奏、怎么说、遇了什么阻碍，照他的性情和利害写，可以报喜不报忧，不编数目；暗中的事不写进来。玩家诏令、玩家看得见的事都写。' }
           },
           required: ['matter', 'account']
         },
@@ -1844,7 +1845,7 @@
               return { ok: false, reason: '必审面无实账时不可只写「无事」，须写明依据（如「本期无事，因边疆各军按兵未动且无警报」）' };
             }
           }
-          return writes.closeMatter(ctx, id, { result: str(input.result) || null, account: account });
+          return writes.closeMatter(ctx, id, { result: str(input.result) || null, account: account, report: str(input.report).slice(0, 400) });
         }
       },
       {

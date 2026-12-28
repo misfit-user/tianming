@@ -42,6 +42,7 @@ const AFTER = [
   'tm-referee-read-tools.js',
   'tm-referee-prompt.js',
   'tm-referee-casebook.js',
+  'tm-referee-historian.js',
   'tm-referee-harness.js',
   'tm-referee-history.js'
 ];
@@ -432,7 +433,7 @@ function makeCtx(edicts, txnGmSnapshot) {
 
     assert.equal(ctx.results.refereeCloseout.wrapped, true);
     assert.equal(c.TM.Timeline.listPending(c.GM).length, 1);
-    assert.match(ctx.results.aiResult.shizhengji, /公开排期/, 'already-settled public receipt enters chronicle');
+    assert.match(ctx.results.aiResult.shizhengji, /已定期限：/, 'already-settled public receipt enters chronicle');
     assert.ok(c.GM._refereeDeferred.some((d) => d.title.includes('筹议西陲屯田') && d.reason === '玩家就此收束'), 'unfinished edict deferred for next turn');
     assert.ok(ctx.results.refereeCloseout.unverifiedFacets.length > 0, 'unclosed mandatory facets truthfully recorded as unverified');
     const validity = c.TM.Endturn.Validity.validateBeforeCommit(ctx);

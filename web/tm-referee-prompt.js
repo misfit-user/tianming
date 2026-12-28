@@ -1190,7 +1190,8 @@
       '3. 裁判管天下、各方一视同仁：玩家所扮角色与势力只是天下一方，外方与下属均有独立利益、阻力与次生反应。',
       '4. 铁律：有证据才裁、阻力与费效为度、隐藏议程与危机分岔、严守时间粒度与路程约束、严禁凭空造词或夹带可执行代码。',
       '5. 局里有的都改得动：没有专门写口的，搜到路径用 edit 改；局里没有的数值量用 registerMeasure 登记；都做不到才 reportGap，不可假装办妥。',
-      '6. 公开与限知分明：朝廷明令的回报期限、公开调运等须在 timeline 明写 visibility="public"，需通告天下的公文公告调 message(layer="world")；暗查、密谋与私下风闻一律用 hidden/rumor，绝不标公开。'
+      '6. 公开与限知分明：朝廷明令的回报期限、公开调运等须在 timeline 明写 visibility="public"，需通告天下的公文公告调 message(layer="world")；暗查、密谋与私下风闻一律用 hidden/rumor，绝不标公开。',
+      '7. 史书由史官另写，他看不到你的推演，只看回执、公开消息和结案时写的 report。玩家的诏令、玩家看得见的事，结案都附 report：谁奏、怎么办的、碰上什么阻碍，照奏事人的性情和利害写。'
     ].join('\n'));
 
     sections.push(buildOfficialRuleIndexBlock());

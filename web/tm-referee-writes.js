@@ -831,9 +831,10 @@
 
   // ─── 账簿：这次推演落了的每一笔，归在它办的那件下 ───
   function makeBook() {
-    var rows = [];
+    var rows = [], lines = Object.create(null);
     return {
-      add: function(row) { rows.push(copy(row)); return rows.length; },
+      add: function(row, line) { rows.push(copy(row)); if (line) lines[str(row.receipt)] = line; return rows.length; },
+      line: function(receipt) { return lines[str(receipt)] || ''; }, // 回执上那句实数，史官照它写
       list: function() { return copy(rows); },
       of: function(id) { id = str(id); return copy(rows.filter(function(r) { return r.matter === id; })); },
       size: function() { return rows.length; }
@@ -1139,7 +1140,7 @@
         row.landed = landed;
         lines.push('这笔已落，账上记了；写口的回执出了毛病（' + slip + '），别再写一次。');
       }
-      book.add(row);
+      book.add(row, slip ? '' : str(out.text));
     }
     said.text = lines.filter(Boolean).join('\n');
     return said;
@@ -1211,11 +1212,11 @@
     }
     if (!problems.length) {
       if (order && order.verdict === 'undone') {
-        var gaveUp = docket.fail(item.id, '未办成：' + account, { by: 'model', unmet: order.unmet });
+        var gaveUp = docket.fail(item.id, '未办成：' + account, { by: 'model', unmet: order.unmet, report: str(done.report) });
         return gaveUp.ok ? { ok: true, text: item.id + '「' + item.title + '」记作未办成，会照实告诉玩家' } : { ok: false, reason: gaveUp.reason };
       }
       var part = order && order.verdict === 'partial';
-      var shut = docket.close(item.id, { account: account, result: done.result, outcome: part ? 'partial' : order && order.bare ? 'paper' : '', unmet: part ? order.unmet : [] });
+      var shut = docket.close(item.id, { account: account, result: done.result, outcome: part ? 'partial' : order && order.bare ? 'paper' : '', unmet: part ? order.unmet : [], report: str(done.report) });
       return shut.ok ? { ok: true, text: item.id + '「' + item.title + '」已结' } : { ok: false, reason: shut.reason };
     }
     var why = problems.map(function(p) { return p.text; }).join('；');
@@ -1270,7 +1271,11 @@
         handler: function(input, ctx) { return run(kind, input || {}, ctx, book, closed, gaps); }
       };
     });
-    return { tools: tools, book: book, gaps: gaps, closeMatter: function(ctx, id, done) { return closeMatter(ctx, id, done, book, intake); } };
+    // 史书成文以后拿全文再对一遍账：写了任免、死亡、拨款而哪一件都没落的，列出来
+    function checkText(text) { return KINDS.reduce(function(out, k) {
+      return typeof k.check === 'function' ? out.concat((k.check(str(text), book.list().filter(function(r) { return r.tool === k.name; }), KIT, book.list()) || []).map(function(p) { return str(p && p.text); })) : out;
+    }, []).filter(function(t, i, all) { return t && all.indexOf(t) === i; }); }
+    return { tools: tools, book: book, gaps: gaps, checkText: checkText, closeMatter: function(ctx, id, done) { return closeMatter(ctx, id, done, book, intake); } };
   }
   /** 登记了哪些对应输出字段的写口、各折成哪个字段（普查表对它，推2b-1） @returns {{name:string, field:string}[]} */
   function kinds() {

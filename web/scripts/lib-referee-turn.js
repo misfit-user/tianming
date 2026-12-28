@@ -1,6 +1,6 @@
 // scripts/lib-referee-turn.js — 裁判整回合测试共用：天启真开局，真的过一回合（_endTurnInternal，裁判模式），只有模型是桩
 //
-// turn(act, opts)：opts.order 是这回合的诏令，opts.looks 是调卷那一轮并着查的，opts.before(c) 开局后、过回合前再摆一下局面。
+// turn(act, opts)：opts.order 是这回合的诏令，opts.historian(conv, 第几次) 是史官的桩（不给就是调不通、照账直书），opts.looks 是调卷那一轮并着查的，opts.before(c) 开局后、过回合前再摆一下局面。
 //   act(round, { said, order }) 是裁判在诏令那件上要做的调用，回 [[工具, 参数]…]，回 null 就是那件办完了；别的件桩一律照旧结掉，收工写记要。
 'use strict';
 const assert = require('assert/strict');
@@ -44,10 +44,10 @@ async function turn(act, opts) {
   const find = c.document.getElementById.bind(c.document);
   const box = { value: ORDER, style: {}, dataset: {}, classList: { add() {}, remove() {}, contains() { return false; } }, addEventListener() {}, setAttribute() {}, getAttribute() { return null; }, querySelector() { return null; }, querySelectorAll() { return []; } };
   c.document.getElementById = (id) => (id === 'edict-pol' ? box : find(id));
-  const said = [], opening = G.neitang.money;
+  const said = [], asked = [], opening = G.neitang.money;
   let ids = [], step = 0, seq = 0, orderDone = false, wrapped = false, order = '';
   c.callAIConversation = async (conv, opt) => {
-    if (opt && opt.id === 'referee-historian') return { ok: true, text: JSON.stringify({ order: JSON.parse(conv.messages[0].text).rows.map((r) => r.id), style: 'annal' }) };
+    if (opt && opt.id === 'referee-historian') { asked.push(conv); return opts.historian ? opts.historian(conv, asked.length) : { ok: false, error: { message: '桩：没有史官' } }; }
     const last = conv.messages[conv.messages.length - 1];
     if (last.role === 'tool') last.results.forEach((r) => said.push([r.name, String(r.content)]));
     const answer = (calls) => ({ ok: true, stop: calls.length ? 'tool_use' : 'end_turn', usage: { input: 1000, output: 100, context: 1000 },
@@ -75,7 +75,7 @@ async function turn(act, opts) {
   assert.equal(G.turn, 2, '回合没过去');
   const seat = (name) => R.Office.seatsOf(G, G.chars.find((x) => x.name === name));
   const history = G.shijiHistory[G.shijiHistory.length - 1];
-  return { c, G, said, seat, opening, silver: G.neitang.money, history, badge: history.refereeCloseout.badge, text: String(history.zhengwen || history.shizhengji || history.html) };
+  return { c, G, said, asked, seat, opening, silver: G.neitang.money, history, badge: history.refereeCloseout.badge, text: String(history.zhengwen || history.shizhengji || history.html) };
 }
 const results = (run, tool) => run.said.filter((r) => r[0] === tool).map((r) => r[1]);
 

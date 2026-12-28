@@ -125,7 +125,7 @@ function bootLegacyRuntime() {
   ctx.window = ctx;
   ctx.globalThis = ctx;
   vm.createContext(ctx);
-  for (const rel of ['tm-endturn-mode-contract.js', 'tm-referee-prompt.js', 'tm-referee-harness.js', 'tm-player-settings.js']) {
+  for (const rel of ['tm-endturn-mode-contract.js', 'tm-referee-prompt.js', 'tm-referee-historian.js', 'tm-referee-harness.js', 'tm-player-settings.js']) {
     vm.runInContext(fs.readFileSync(path.join(WEB, rel), 'utf8'), ctx, { filename: rel });
   }
   return { ctx, toasts, domById, getSaveCalls: () => saveCalls };
@@ -317,7 +317,7 @@ async function main() {
     ctx.window = ctx;
     ctx.globalThis = ctx;
     vm.createContext(ctx);
-    for (const rel of ['tm-save-lifecycle.js', 'tm-save-close-flush.js', 'tm-endturn-mode-contract.js', 'tm-referee-prompt.js', 'tm-referee-harness.js', 'tm-player-settings.js']) {
+    for (const rel of ['tm-save-lifecycle.js', 'tm-save-close-flush.js', 'tm-endturn-mode-contract.js', 'tm-referee-prompt.js', 'tm-referee-historian.js', 'tm-referee-harness.js', 'tm-player-settings.js']) {
       vm.runInContext(fs.readFileSync(path.join(WEB, rel), 'utf8'), ctx, { filename: rel });
     }
     ctx._prepareGMForSave = (gm, p) => ({ GM: gm, P: p });
@@ -468,7 +468,7 @@ async function main() {
     ctx.window = ctx;
     ctx.globalThis = ctx;
     vm.createContext(ctx);
-    for (const rel of ['tm-save-lifecycle.js', 'tm-save-close-flush.js', 'tm-endturn-mode-contract.js', 'tm-referee-prompt.js', 'tm-referee-harness.js', 'tm-player-settings.js']) {
+    for (const rel of ['tm-save-lifecycle.js', 'tm-save-close-flush.js', 'tm-endturn-mode-contract.js', 'tm-referee-prompt.js', 'tm-referee-historian.js', 'tm-referee-harness.js', 'tm-player-settings.js']) {
       vm.runInContext(fs.readFileSync(path.join(WEB, rel), 'utf8'), ctx, { filename: rel });
     }
     ctx._prepareGMForSave = (gm, p) => ({ GM: gm, P: p });
@@ -594,7 +594,7 @@ async function main() {
       ctx.window = ctx;
       ctx.globalThis = ctx;
       vm.createContext(ctx);
-      for (const rel of ['tm-save-lifecycle.js', 'tm-save-close-flush.js', 'tm-endturn-mode-contract.js', 'tm-referee-prompt.js', 'tm-referee-harness.js', 'tm-player-settings.js']) {
+      for (const rel of ['tm-save-lifecycle.js', 'tm-save-close-flush.js', 'tm-endturn-mode-contract.js', 'tm-referee-prompt.js', 'tm-referee-historian.js', 'tm-referee-harness.js', 'tm-player-settings.js']) {
         vm.runInContext(fs.readFileSync(path.join(WEB, rel), 'utf8'), ctx, { filename: rel });
       }
       ctx._prepareGMForSave = (gm, p) => ({ GM: gm, P: p });

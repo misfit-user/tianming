@@ -297,6 +297,16 @@ function brush({ w, h, seed, ink = '#140b07', flip = false, o = [1, 0.92, 0.6, 0
 <g${flip ? ` transform='translate(${w} 0) scale(-1 1)'` : ''}><path filter='url(#f)' fill='url(#g)' d='M${round} ${a} C ${w * 0.2} ${a * 0.5} ${w * 0.5} ${a * 1.2} ${w} ${a * 0.7} V ${h - b} C ${w * 0.7} ${h - b * 0.5} ${w * 0.3} ${h - b * 1.5} ${round} ${h - b * 0.85} Z'/></g>`, " preserveAspectRatio='none'");
 }
 
+// 墨点：蘸饱了按下去的一点，边沿毛，右下收笔处淡。只出形（浓淡即不透明度），贴作遮罩；颜色由用处给——平时是墨，指到、当前的蘸朱（kit/qi.css 的 .q-dian）
+function dab(seed, turn) {
+  return svgURI(100, 100, `<defs><linearGradient id='g' x1='0' y1='.2' x2='1' y2='.7'><stop offset='0'/><stop offset='.6' stop-opacity='.96'/><stop offset='.86' stop-opacity='.72'/><stop offset='1' stop-opacity='.3'/></linearGradient>
+<filter id='f' x='-10%' y='-10%' width='120%' height='120%' color-interpolation-filters='sRGB'>
+<feTurbulence type='fractalNoise' baseFrequency='.045 .09' numOctaves='3' seed='${seed}' result='mao'/><feDisplacementMap in='SourceGraphic' in2='mao' scale='9' xChannelSelector='R' yChannelSelector='G' result='dian'/>
+<feTurbulence type='fractalNoise' baseFrequency='.012 .3' numOctaves='3' seed='${seed + 5}' result='hao'/><feColorMatrix in='hao' values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  1 0 0 0 0' result='bai'/>
+<feComposite in='dian' in2='bai' operator='arithmetic' k2='3.4' k3='4.2' k4='-3.6' result='mo'/><feComponentTransfer in='mo'><feFuncA type='table' tableValues='0 .7 .93 .93 .93'/></feComponentTransfer></filter></defs>
+<g transform='rotate(${turn} 50 50)'><path filter='url(#f)' fill='url(#g)' d='M8 47C7 23 27 9 50 9C75 9 95 24 95 48C95 73 74 90 51 91C27 92 9 72 8 47Z'/></g>`);
+}
+
 // 舆图右下那一角的三枚小图标：检府州（放大镜）、看法名牌上收放七法的小箭头（尖括号，朝向由样式转）、暂停卷（三横）。线刻金，不带底
 // 放大镜另有一副墨色的（--ic-seek-ink）：纸上用（寻人那一叶册页的检索框）
 const seekIcon = (c = '#e9d094', hi = '#fff6d8') => svgURI(24, 24, `<g fill='none' stroke='${c}' stroke-linecap='round'><circle cx='10.2' cy='10.2' r='5.6' stroke-width='1.7'/><path d='M14.4 14.4L19.6 19.6' stroke-width='2'/><path d='M7.6 8.4Q8.4 6.9 10 6.7' stroke='${hi}' stroke-opacity='.6' stroke-width='1'/></g>`);
@@ -340,6 +350,8 @@ export function installOrnaments() {
   [23, 7, 15, 41].forEach((seed, i) => root.setProperty(`--bi-${i + 1}`, brush({ ...row, seed })));
   root.setProperty('--bi-t', brush({ ...head, wet: 0.94 }));
   root.setProperty('--bi-zhu', brush({ ...head, ink: '#7a1a0e' }));
+  // 墨点五样，轮着用，免得一排钮像一个模子印的
+  [[3, -28], [11, -14], [19, -36], [29, -22], [37, -30]].forEach(([seed, turn], i) => root.setProperty(`--dian-${i + 1}`, dab(seed, turn)));
   root.setProperty('--fleck-up', goldFleck(470, 60, 26, 3));      // 金屑：推演长键（书案为家的顶栏）与历牌框各撒一幅
   root.setProperty('--fleck-card', goldFleck(140, 180, 18, 21));
   root.setProperty('--ic-seek', seekIcon());

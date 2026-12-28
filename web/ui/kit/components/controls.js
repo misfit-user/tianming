@@ -1,9 +1,10 @@
-// 可点的器物：漆牌、牙牌、小方钮、签子、书根、印、开关、镇尺、书写笺、朱签角标。
+// 可点的器物：漆牌、牙牌、小方钮、墨点钮、签子、书根、印、开关、镇尺、书写笺、朱签角标。
 import { h } from '../../core/dom.js';
 import { num } from '../../core/numerals.js';
 import { sealCanvas } from '../brush.js';
 import { seedOf } from '../../core/rand.js';
 import { bus } from '../../core/bus.js';
+import { tiao } from './tiao.js';
 
 // 朱签角标：竖写数目；n 为 0 或空时不出
 export function qian(n) {
@@ -37,6 +38,12 @@ export function tag(text) {
 // 小方钮：顶栏的「总」「问」「典」
 export function btn(ch, { title, onclick } = {}) {
   return h('button.q-btn', { type: 'button', title, 'aria-label': title, onclick }, h('b.q-gold', ch));
+}
+
+// 墨点钮：舆图上的钮是一点墨，字写在墨上；指到、当前的（.on）那一点蘸朱。名目与用处都在签条里说，墨旁不另写小字。
+// off：做不了的——淡墨，指到也不蘸朱，tip 写缘故
+export function modian(face, name, { tip = '', onclick, off = false, cls = '', value } = {}) {
+  return tiao(h('button.q-dian' + cls + (off ? '.off' : ''), { type: 'button', 'aria-label': name, 'aria-disabled': off ? 'true' : null, dataset: value ? { value } : {}, onclick }, h('b', face)), { title: name, text: tip });
 }
 
 // 签子：一排竖签，选中的那枝朱红。qianzi(['民情','阶层',…], { value, onchange, big })

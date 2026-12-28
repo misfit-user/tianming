@@ -7156,8 +7156,8 @@
     },
     {
       "path": "ui/dev/gallery.html",
-      "sha256": "d6d6f9995557f66deb0cee96cbd4096eff39a698440a3cf1476214528521d0c5",
-      "size": 6460
+      "sha256": "ac99a71c3917b1fa0b917f43757fecba06552b6174305fbddf413cc87887c196",
+      "size": 6716
     },
     {
       "path": "ui/dev/kernel-bench.js",
@@ -7206,13 +7206,13 @@
     },
     {
       "path": "ui/kit/components/clock.js",
-      "sha256": "c2ba5af8af5119f7eff9ca735e53abd32c9b7efe179adc5072af063d9e152b66",
-      "size": 4697
+      "sha256": "3c961082737870c6d2b896813474701fc684b5a623d552be8202cb76ae509c3f",
+      "size": 4726
     },
     {
       "path": "ui/kit/components/controls.js",
-      "sha256": "ec22fe56a411b568d2836254549ce76c0ef57c94f5a63f429a8ce31e5d550270",
-      "size": 5981
+      "sha256": "c8974f2223cc7f0fe176eab36857f3ac6d873edc0b0e8fe5c459de646e6eb1f4",
+      "size": 6590
     },
     {
       "path": "ui/kit/components/jing.js",
@@ -7251,8 +7251,8 @@
     },
     {
       "path": "ui/kit/components/tiao.js",
-      "sha256": "4c933e802e146a54cd09d57e257be0f5b4e4b279a69205826224af6a9b0767c9",
-      "size": 3123
+      "sha256": "3a2a319710ab20e419450eedd38c5d3e9878270dd513744c46df0b057e0de3af",
+      "size": 4090
     },
     {
       "path": "ui/kit/components/xiang.js",
@@ -7276,8 +7276,8 @@
     },
     {
       "path": "ui/kit/index.js",
-      "sha256": "2dc70cc296f083134a483183f108dfb7be9e581a811bb8f2492cdc14c88d72eb",
-      "size": 990
+      "sha256": "8d6376281486abe575a42665d678cd392ea158be7514a6226781c1edf2750fa4",
+      "size": 998
     },
     {
       "path": "ui/kit/jing.css",
@@ -7286,13 +7286,13 @@
     },
     {
       "path": "ui/kit/ornaments.js",
-      "sha256": "6d409561c97787dd85d244723878dcc4f435e5ef94f08aafaf0935c34671985b",
-      "size": 22083
+      "sha256": "c9c7ae0c6279b9b22474ffd561d5686619d3f658344ad1209a73a1c066698eb7",
+      "size": 23670
     },
     {
       "path": "ui/kit/qi.css",
-      "sha256": "db439f2b1c93a13fdfb3a3b805d306f630c701c7face4dae022483c173ac68e6",
-      "size": 36552
+      "sha256": "4e39ca5d4519926cd462cba79d9568679317dbf8550092d939dfe612fee66cf4",
+      "size": 38798
     },
     {
       "path": "ui/kit/readout.css",
@@ -7301,8 +7301,8 @@
     },
     {
       "path": "ui/kit/tokens.css",
-      "sha256": "bff2d41e37381504a1269d77995d68f210bd327f70f9816efab1019a79866f00",
-      "size": 8251
+      "sha256": "12943a6b45ab494d002e7eb9a038b2c43310eed04350a6441ad449976a7f509b",
+      "size": 6539
     },
     {
       "path": "ui/kit/xiang.css",
@@ -7316,8 +7316,8 @@
     },
     {
       "path": "ui/model/identity.js",
-      "sha256": "000a7aa7d4c7781d2ee6d81dc429f530e8da4bf438588443e70591677452b7b6",
-      "size": 21108
+      "sha256": "180a1c2518e07425912b114418ec0f3b1e32cfd895e17bdd9fb1684b1bffaabe",
+      "size": 21135
     },
     {
       "path": "ui/model/place.js",
@@ -7556,8 +7556,8 @@
     },
     {
       "path": "ui/screens/desk.js",
-      "sha256": "178022a8fd21d32ad2c10f236d33d64900c90c22a3f48cf7ec39cd5e8ae56038",
-      "size": 123970
+      "sha256": "00b65158cc31ee7257b376d96677a4520664e66ea2aec747e002b7108accf566",
+      "size": 122983
     },
     {
       "path": "ui/screens/docket.css",
@@ -7651,8 +7651,8 @@
     },
     {
       "path": "ui/screens/help.js",
-      "sha256": "57dde600e88f457f3ada35a123eba27dceb0e788a12e21041f4457033fab509a",
-      "size": 6597
+      "sha256": "f8b12645b89ad163046a22cb8e3b17c018d649982afae8d38d3f25f2d77646d6",
+      "size": 6685
     },
     {
       "path": "ui/screens/issues.css",
@@ -7801,8 +7801,8 @@
     },
     {
       "path": "ui/screens/screens.css",
-      "sha256": "3c9c6c76dbb687b73924ccafa97ce59065fe621b0921459d02919b3b2e0bef3d",
-      "size": 24385
+      "sha256": "662b7ab8853942c3951f8796287e634f33a9970402dff15ef8e8d4ad0d179077",
+      "size": 23009
     },
     {
       "path": "ui/screens/settings.js",
@@ -7871,8 +7871,8 @@
     },
     {
       "path": "ui/screens/world.css",
-      "sha256": "d4324dcf7021852f8b43d4dd94dac79c4e418f81e82eea00b898111a9a566735",
-      "size": 22400
+      "sha256": "7a4dc203bfc37b8007f3327822b554733d1d6d8bea27b019768dcfcd7889972e",
+      "size": 20172
     },
     {
       "path": "ui/screens/xunren.js",

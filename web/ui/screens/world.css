@@ -1,6 +1,6 @@
 /* 舆图为家（典章「主画面」＝舆图为家；?home=map 开发时临时改）。格局照 CK3：
-   左下立像与一圈圆钮（五渠道、回案），左上邸报，右上读数一件、左边露着待办的黄签、右边摞着书目，其下提纲，右下时钟与工具，舆图看法在时钟之上。
-   三样材质：纸上写消息（邸报、账簿、黄签、历牌），墨上写舆图里的事（名牌、看法、提纲——kit/ornaments.js 的 --bi-*），其余是器物（立像、书、印）。 */
+   左下立像与五点墨（五渠道），左上邸报，右上读数一件、左边露着待办的黄签、右边摞着书目，其下提纲，右下时钟与工具，舆图看法在时钟之上。
+   三样材质：纸上写消息（邸报、账簿、黄签、历牌），墨上写舆图里的事（名牌、看法、提纲是一笔笔，钮是一点点——kit/ornaments.js 的 --bi-*、--dian-*），其余是器物（立像、书、更筹、印）。 */
 
 .scr-desk .hm-me, .scr-desk .hm-alerts, .scr-desk .hm-corner { display: none; }
 .scr-desk.home-map .hm-me, .scr-desk.home-map .hm-alerts, .scr-desk.home-map .hm-corner { display: flex; }
@@ -42,7 +42,7 @@ body:has(.rw.on, .zw.on) .scr-desk.home-map :is(.left, .hm-me) { visibility: hid
 .scr-desk.home-map .left { top: clamp(1rem, calc((var(--ro-r) + var(--hm-bar-w, 22rem) + 28.5rem - 100vw) * 1000), calc(var(--hm-bar-end) + .5rem)); width: auto; }
 .scr-desk.home-map .dibao { margin-left: 0; }
 
-/* ---------- 左下立像：画框里是本人，左下角压一方印（元首国号、余者本姓）；右侧名牌、精力，其下一圈圆钮 ---------- */
+/* ---------- 左下立像：画框里是本人，左下角压一方印（元首国号、余者本姓）；右侧名牌、精力，其下五点墨 ---------- */
 .scr-desk.home-map .hm-me { position: fixed; left: 1.125rem; bottom: 1rem; align-items: flex-end; gap: .875rem; }
 .hm-xiang { position: relative; z-index: 1; flex: none; width: 8.75rem; height: 11.25rem; padding: .4375rem; border: 0; cursor: pointer;
   background: linear-gradient(180deg, #3a2416, #1a0e07); box-shadow: 0 .625rem 1.5rem rgba(10, 5, 2, .7), inset 0 0 0 1px rgba(236, 210, 154, .5), inset 0 0 0 .3125rem #24150b, inset 0 0 0 calc(.3125rem + 1px) rgba(201, 164, 92, .45);
@@ -77,28 +77,17 @@ body:has(.rw.on, .zw.on) .scr-desk.home-map :is(.left, .hm-me) { visibility: hid
 .hm-energy > i > u { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(90deg, #8f6a2c, #e8c982); text-decoration: none; transition: width var(--t-3) var(--ease-out); }
 .hm-energy > b { font: 400 var(--fs-2) var(--f-kai); color: #f3e2b8; letter-spacing: .05em; }
 
-/* 圆钮：瓦当小一号，字取渠道本义；悬停时名目从上方浮出；角上记数 */
+/* 五点墨：五渠道各一字（字取渠道本义），角上记数。墨的形与色归 kit/qi.css 的 .q-dian */
 .hm-ring { display: flex; gap: .5rem; align-items: flex-end; }
-.hm-btn { position: relative; width: 3rem; height: 3rem; padding: 0; border: 0; border-radius: 50%; cursor: pointer; display: grid; place-items: center;
-  background: var(--wadang); box-shadow: var(--wadang-sh);
-  transition: transform var(--t-2) var(--ease-out), box-shadow var(--t-2); }
-.hm-btn > b { font: 400 1.375rem/1 var(--f-title); background: var(--wadang-gm); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.hm-btn > small { position: absolute; left: 50%; bottom: calc(100% + .375rem); transform: translate(-50%, .25rem); padding: .1875rem .5rem; white-space: nowrap; pointer-events: none;
-  font-size: var(--fs-2); letter-spacing: .2em; color: var(--ivory); background: rgba(20, 10, 4, .88); box-shadow: inset 0 0 0 1px rgba(201, 164, 92, .4); opacity: 0;
-  transition: opacity var(--t-2), transform var(--t-2) var(--ease-out); }
-.hm-btn:hover { transform: translateY(-.25rem); box-shadow: var(--wadang-sh-hi); }
-.hm-btn:hover > small { opacity: 1; transform: translate(-50%, 0); }
-.hm-btn.hm-desk { margin-left: .375rem; background: var(--wadang-red); }
-.hm-btn.hm-desk > b { background: none; color: #f9ead2; -webkit-background-clip: border-box; background-clip: border-box; }
-.hm-n { position: absolute; right: -.375rem; top: -.375rem; min-width: 1.25rem; height: 1.25rem; padding: 0 .25rem; box-sizing: border-box; border-radius: .625rem;
-  font: max(.75rem, 11px)/1.25rem var(--f-kai); color: #f9ead2; background: linear-gradient(180deg, #b9382a, #7a1f13); box-shadow: 0 1px 3px rgba(0, 0, 0, .6), inset 0 0 0 1px rgba(236, 210, 154, .5); }
+.hm-n { --d: max(1.25rem, 17px); position: absolute; right: -.1875rem; top: -.1875rem; min-width: var(--d); height: var(--d); padding: 0 .1875rem; box-sizing: border-box; border-radius: calc(var(--d) / 2);
+  font: max(.75rem, 11px)/var(--d) var(--f-kai); color: #f9ead2; background: linear-gradient(180deg, #b9382a, #7a1f13); box-shadow: 0 1px 3px rgba(0, 0, 0, .6), inset 0 0 0 1px rgba(236, 210, 154, .5); }
 
-/* ---------- 右下一角：左下立像那一角的镜像——历牌对立像，看法名牌对人名牌，工具瓦当对渠道瓦当；推演大印钤在历牌左下角（如左下那方国号印压着画框一角） ----------
-   名牌（.scr-map 那一层的 .mm-row，screens.css）在上，工具一排（.hm-corner：存、典、问、暂停卷、调速）在下：同宽 --hm-side-w、同右沿 --hm-side-r，
-   名牌底比工具一排顶高 .625rem（与左下名牌、圆钮之间同一道缝）。推演印 --seal 立在工具一排右端之外，压进历牌 --hm-seal-in；名牌在它左边，不叠。
+/* ---------- 右下一角：左下立像那一角的镜像——历牌对立像，看法名牌对人名牌，工具两点墨与更筹对渠道五点墨；推演大印钤在历牌左下角（如左下那方国号印压着画框一角） ----------
+   名牌（.scr-map 那一层的 .mm-row，screens.css）在上，工具一排（.hm-corner：问天、暂停卷、更筹）在下：同宽 --hm-side-w、同右沿 --hm-side-r，
+   名牌底比工具一排顶高 .625rem（与左下名牌、墨点之间同一道缝）。推演印 --seal 立在工具一排右端之外，压进历牌 --hm-seal-in；名牌在它左边，不叠。
    日期写在历牌上（kit/components/clock.js 的 lipai；书案为家没有历牌，日期仍在顶栏的时钟里） */
 :root { --hm-edge: 1.125rem; --hm-foot: 1rem; --hm-card-w: 8.75rem; --hm-seal-in: 1.5rem;
-  --hm-side-w: calc(4 * 3rem + 3 * .5rem + .75rem + var(--speed-w));   /* 工具四枚瓦当、调速凹槽与缝 */
+  --hm-side-w: calc(2 * 3rem + .5rem + 1rem + var(--speed-w));   /* 工具两点墨、更筹与缝 */
   --hm-side-r: calc(var(--hm-edge) + var(--hm-card-w) - var(--hm-seal-in) + var(--seal) + .5rem);   /* 历牌左沿往左让出推演印（压进历牌 --hm-seal-in），再空 .5rem */
   --hm-mm-b: calc(var(--hm-foot) + .125rem + 3rem + .625rem); }   /* 看法名牌的底：工具一排之上 .625rem */
 .scr-desk.home-map .q-lipai { position: fixed; right: var(--hm-edge); bottom: var(--hm-foot); }
@@ -106,16 +95,9 @@ body:has(.rw.on, .zw.on) .scr-desk.home-map :is(.left, .hm-me) { visibility: hid
 .scr-desk.home-map .hm-corner { position: fixed; z-index: 2; right: var(--hm-side-r); bottom: calc(var(--hm-foot) + .125rem); box-sizing: border-box; width: var(--hm-side-w);
   align-items: center; justify-content: space-between; }   /* 压在历牌之上：推演印要盖住历牌一角 */
 .scr-desk.home-map .hm-corner .tools { display: flex; gap: .5rem; }
-.scr-desk.home-map .hm-corner .tools > .q-btn { width: 3rem; height: 3rem; padding: 0; border-radius: 50%; background: var(--wadang); box-shadow: var(--wadang-sh);
-  transition: transform var(--t-2) var(--ease-out), box-shadow var(--t-2); }
-.scr-desk.home-map .hm-corner .tools > .q-btn > b { font: 400 1.375rem/1 var(--f-title); background: var(--wadang-gm); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.scr-desk.home-map .hm-corner .tools > .q-btn:hover { filter: none; background: var(--wadang-hi); transform: translateY(-.25rem); box-shadow: var(--wadang-sh-hi); }
-.scr-desk.home-map .hm-corner .tools > .q-btn:active { transform: translateY(-.0625rem); }
-.scr-desk.home-map .hm-corner .tools > .q-btn.ico-menu > b { width: 1.25rem; height: 1.25rem; background: var(--ic-menu) center / contain no-repeat; -webkit-background-clip: border-box; background-clip: border-box; }   /* 暂停卷那一枚：三横小图标，不写字 */
-.scr-desk.home-map .hm-corner .tools > .q-btn:focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 3px; }
 .scr-desk.home-map .hm-corner .q-clock { gap: .75rem; }
 .scr-desk.home-map .hm-corner .q-clock > .date { display: none; }
-/* 推演印：瓦当圆章的大一号——联珠圈、朱漆球面、竖排两三个字（字数写在 --n，clock.js 填），微斜如手钤；指到微微一起，按下一沉 */
+/* 推演印：一方圆章——联珠圈、朱漆球面、竖排两三个字（字数写在 --n，clock.js 填），微斜如手钤；指到微微一起，按下一沉 */
 .scr-desk.home-map .hm-corner .q-clock > .tuiyan { position: absolute; right: calc(-1 * (var(--seal) + .5rem)); bottom: -.125rem; width: var(--seal); height: var(--seal); min-width: 0; padding: 0; border-radius: 50%;
   display: grid; place-items: center; writing-mode: vertical-rl; text-orientation: upright; font: 400 min(1.5rem, calc(3.7rem / var(--n, 2)))/1 var(--f-title); letter-spacing: .1em; text-indent: .1em; color: #fbeed4;
   background: var(--lianzhu) center / 100% 100% no-repeat, radial-gradient(circle at 36% 26%, #e4634b 0%, #b43424 38%, #7d1d12 74%, #581309 100%);

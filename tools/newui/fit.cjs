@@ -66,7 +66,7 @@ const audit = (state) => {
   // 右下一角（左下立像那一角的镜像）：看法名牌（.mm-row）在上，工具一排（.hm-corner）在下，同宽同右沿，名牌底比工具一排顶高 .625rem；
   // 推演印是 5rem 的圆（量排版尺寸，印微斜，外框量出来会大一圈），立在工具一排右端之外、不压名牌，压进历牌左下角（矮窗也一样）。
   // 七法收着时整排不见、展着七枚全露；天省府三个字常驻，格子是方的；检与名牌上的当前一法在、够一指高；两样里的东西都不溢出。
-  // 历牌与立像等高同底，工具一排比它们高 .125rem（与左下圆钮一排同）；牌上每一列的字都落在纸心里
+  // 历牌与立像等高同底，工具一排比它们高 .125rem（与左下墨点一排同）；牌上每一列的字都落在纸心里
   const row = box('.scr-map .mm-row'), deck = deckBox, me = document.querySelector('.scr-desk .hm-xiang'), lp = rects.历牌;
   if (row && deck) {
     const folded = document.documentElement.dataset.mm === 'fold', rowEl = document.querySelector('.scr-map .mm-row'), deckEl = document.querySelector('.scr-desk .hm-corner');

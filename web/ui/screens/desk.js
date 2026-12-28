@@ -5,13 +5,13 @@ import { openRehearsalTurn } from './referee-rehearsal.js';
 // 数据一律经 game（适配层）取；动作未接上的牌子先展一卷「在建」说明。
 // 主画面两种（典章「主画面」，?home=map|desk 开发时临时改）：御案为家（入图要俯身）；舆图为家（同志 10-10 定：舆图铺满为家，
 // 御案作升华——落座后入图，批阅、撰写、传书、召对这些案上之事一片云过升起书房，事毕回图）。舆图为家的格局照 CK3：
-// 左下立像与一圈圆钮（五渠道、回案），左上邸报，右上读数（左边露着待办的黄签、右边摞着书目），右下时钟与舆图看法。
+// 左下立像与五点墨（五渠道），左上邸报，右上读数（左边露着待办的黄签、右边摞着书目），右下时钟与舆图看法。
 import { h, replaceChildren } from '../core/dom.js';
 import { homeMode } from '../core/settings.js';
 import { bus } from '../core/bus.js';
 import { num, numText, yearNum, grade, reignYear } from '../core/numerals.js';
 import { pinned, pinnedOf, togglePin } from '../core/pins.js';
-import { juan, openScrolls, closeSideScrolls, openBooks, qianzi, pai, sealButton, zhou, keben, btn, clock, lipai, qiPanel, tag, tiao, kaiguan, kewei } from '../kit/index.js';
+import { juan, openScrolls, closeSideScrolls, openBooks, qianzi, pai, sealButton, zhou, keben, btn, modian, clock, lipai, qiPanel, tag, tiao, kaiguan, kewei } from '../kit/index.js';
 import { LOOK_QINGLV_AGED } from '../scene/map/looks.js';
 import { realmTitle } from '../scene/map/labels.js';
 import { createDive } from '../scene/transitions.js';
@@ -153,12 +153,17 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   // （「停」只管时间走不走；这一枚开暂停卷）
   const pauseBtn = btn('', { title: '暂停卷', onclick: () => pause() });
   pauseBtn.classList.add('ico-menu');
+  const askHeaven = () => { if (!readOnly()) wentianPage.show({ back: dive.mode === 'map' ? '回图' : '回案' }); };
   // 顶栏读数：舆图为家时右上角挂一件（竖排账簿、横排账格或横披，典章「画面声音 · 读数」里选），书案为家时嵌在通栏里（screens/readout.js）
   const tools = h('div.tools',
     btn('存', { title: '案卷目录', onclick: () => { if (!readOnly()) openSaves({ game, inGame: true }); } }),
     btn('典', { title: '典章', onclick: () => openSettings() }),
-    btn('问', { title: '问天', onclick: () => { if (!readOnly()) wentianPage.show({ back: dive.mode === 'map' ? '回图' : '回案' }); } }),
+    btn('问', { title: '问天', onclick: askHeaven }),
     pauseBtn);
+  // 舆图为家的右下只留问天、暂停卷两点墨：案卷目录（Ctrl+S 也开）、典章都在暂停卷里，不摆两遍
+  const mapTools = h('div.tools',
+    modian('问', '问天', { tip: '局外之问，与推演 AI 直言', onclick: askHeaven }),
+    modian('', '暂停卷', { tip: '案卷目录、典章、实录、帮助、回启幕（Esc）', cls: '.ico-menu', onclick: () => pause() }));
   const topbar = h('header.topbar', dyn, time, tools);
   let barModel = null;            // 最近一回取的读数：换样式、换主画面照它重画（收起钮、矮窗自收在 screens/readout.js）
 
@@ -190,7 +195,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   const hint = h('div.hint', '点案上舆图 · 俯身入图');
   const el = h('section.scr.scr-desk', tags, topbar, left, shumu.el, dock, hint, ribbon);
 
-  // ---------- 舆图为家：立像与圆钮、待办、右下一角（时钟、工具） ----------
+  // ---------- 舆图为家：立像与五点墨、待办、右下一角（时钟、工具） ----------
   const selfFace = h('div.hm-face');
   const selfSeal = h('div.q-yin.hm-seal');
   const selfName = h('b');
@@ -224,16 +229,15 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     if (w !== lastBarW) { lastBarW = w; rootStyle.setProperty('--hm-bar-w', `${w}px`); }
     if (h !== lastBarH) { lastBarH = h; rootStyle.setProperty('--hm-bar-h', `${h}px`); }
   }).observe(topbar);
-  let ringBtns = {}, deskBtn = null, diveReady = false;
+  let ringBtns = {};
   // 两种主画面各自的摆法：舆图为家时时钟、工具挪到右下，顶栏只挂读数那一件
   function arrange() {
     const on = homeMap();
     el.classList.toggle('home-map', on);
     mapEl.classList.toggle('home-map', on);
-    if (on) replaceChildren(corner, tools, time);
+    if (on) replaceChildren(corner, mapTools, time);
     else replaceChildren(corner);
     paintBar();
-    paintDeskBtn();
   }
   // 顶栏读数：舆图为家照所选样式画一件，书案为家嵌进通栏（印、时钟之后，工具之前）。html 的 data-ro 记着样式，提纲、书目、待办、邸报、合册照它让位
   function paintBar() {
@@ -256,13 +260,10 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   }
 
   // ---------- 舆图模式 ----------
-  // 看法名牌（照 CK3 舆图右下的看法；形制取左下立像旁的人名牌）：头一行当前一法（大字）与一个小箭头，点这一行在上头展开七法（一排瓦当），再点收起；
+  // 看法名牌（照 CK3 舆图右下的看法；形制取左下立像旁的人名牌）：头一行当前一法（大字）与一个小箭头，点这一行在上头展开七法（一排墨点），再点收起；
   // 第二行天省府三个字（常驻，当前一档钤小印）与检府州一枚放大镜；第三行一句说明（这一法的本义 · 当前一档）。
   // 展着还是收着记在本机 tm_ui_mm（'1' 展着），并写到 <html data-mm="open|fold">，样式照它显隐七法
   const MODE_TIP = { 势力: '各方疆域', 民情: '民心冷暖', 阶层: '各阶层的民心', 财赋: '岁入盈欠', 军务: '兵备缓急', 官守: '吏治清浊', 役政: '徭役轻重' };
-  const modeBtn = (ch, name, tip, onclick, value) => h('button.mm', { type: 'button', 'aria-label': name, onclick, dataset: value ? { value } : {} }, h('b', ch), h('small', h('em', name), tip));
-  // 线刻小图标钮（检府州）：不带底，图在 <b> 的背景里（样式里取 --ic-seek）；悬停签与别的钮同一副
-  const iconBtn = (kind, name, tip, onclick) => h(`button.mm.mm-ico.${kind}`, { type: 'button', 'aria-label': name, onclick }, h('b'), h('small', h('em', name), h('span', tip)));
   let mmOpen = false;
   try { mmOpen = localStorage.getItem('tm_ui_mm') === '1'; } catch (_e) { /* 读不出就收着 */ }
   let curLens = '势力', curTier = '';
@@ -286,7 +287,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   const mapChips = (() => {
     const order = ['势力', ...LAYERS.filter((k) => k !== '势力')];
     const btns = order.map((k, i) => {
-      const b = modeBtn(k.charAt(0), k, MODE_TIP[k] || '', () => setLayer(k), k);
+      const b = modian(k.charAt(0), k, { tip: MODE_TIP[k] || '', cls: '.mm', value: k, onclick: () => setLayer(k) });
       b.style.setProperty('--i', String(order.length - 1 - i));   // 展开时自右向左依次淡入
       return b;
     });
@@ -304,13 +305,13 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     onkeydown: (e) => { if (e.key === 'Enter') seekRegion(regionSearch.value); }, onchange: () => seekRegion(regionSearch.value) });
   // 检府州：点「检」才浮出输入框；回车、择定或 Esc 收起
   const seekBox = h('div.mm-seek.hide', regionSearch, regionDl);
-  const seekBtn = iconBtn('seek', '检府州', '输名，镜头移至其上', () => toggleSeek());
+  const seekBtn = tiao(h('button.mm.mm-ico.seek', { type: 'button', 'aria-label': '检府州', onclick: () => toggleSeek() }, h('b')), { title: '检府州', text: '输名，镜头移至其上' });
   seekBtn.setAttribute('aria-expanded', 'false');
   const toggleSeek = (on = seekBox.classList.contains('hide')) => { seekBox.classList.toggle('hide', !on); seekBtn.setAttribute('aria-expanded', String(on)); if (on) { regionSearch.value = ''; regionSearch.focus(); } };
   regionSearch.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); toggleSeek(false); } });
   // 层级印（照 CK3 镜头远近换层）：天下、省道、府州三枚，随镜头远近亮一枚；点之镜头推拉到那一档
   const TIER_SEALS = [['realm', '天', '天下', '诸国疆域，整片设色'], ['circuit', '省', '省道', '一国之内各省道，一族深浅'], ['pref', '府', '府州', '沙盘地形与府州治所']];
-  const tierBtns = TIER_SEALS.map(([k, ch, name, tipText]) => modeBtn(ch, name, tipText, () => map.flyTier(k), k));
+  const tierBtns = TIER_SEALS.map(([k, ch, name, text]) => tiao(h('button.mm', { type: 'button', 'aria-label': name, dataset: { value: k }, onclick: () => map.flyTier(k) }, h('b', ch)), { title: name, text }));
   const tierNav = h('nav.mm-tiers', { 'aria-label': '舆图层级' }, tierBtns);
   const paintTier = (t) => { tierBtns.forEach((b) => { const on = b.dataset.value === t; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); }); curTier = (TIER_SEALS.find(([k]) => k === t) || [])[2] || ''; paintBand(); };
   paintTier(map.tier);
@@ -359,24 +360,15 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     const sealEl = sealButton({ chars: prof.seal.chars, title: sealClosed ? `${prof.seal.title}（${lingSt.reason || '已闭'}）` : prof.seal.title, onclick: () => onSeal() });
     if (sealClosed) { sealEl.classList.add('off'); sealEl.setAttribute('aria-disabled', 'true'); }
     replaceChildren(dock, ...Object.values(plaques), sealEl);
-    // 立像旁一圈圆钮：五渠道各一字（字取渠道本义，不随身份），末一枚回案或入图
+    // 立像旁五点墨：五渠道各一字（字取渠道本义，不随身份）
     const CH = { ling: '令', pi: '批', shu: '书', jian: '见', xing: '行' };
     ringBtns = {};
     for (const c of prof.channels) {
       const st = per.channels && per.channels[c.key];
       const closed = !!(st && !st.open);
-      const btn = h('button.hm-btn' + (closed ? '.off' : ''), {
-        type: 'button',
-        'aria-label': c.title,
-        'aria-disabled': closed ? 'true' : null,
-        title: (st && st.reason) || c.sub || '',
-        onclick: () => onChannel(c)
-      }, h('b', CH[c.key]), h('small', c.title));
-      ringBtns[c.key] = btn;
+      ringBtns[c.key] = modian(CH[c.key], c.title, { tip: (st && st.reason) || c.sub || '', off: closed, cls: '.hm-btn', onclick: () => onChannel(c) });
     }
-    deskBtn = h('button.hm-btn.hm-desk', { type: 'button', onclick: () => toggleDesk() }, h('b'), h('small'));
-    replaceChildren(ring, ...Object.values(ringBtns), deskBtn);
-    paintDeskBtn();
+    replaceChildren(ring, ...Object.values(ringBtns));
     tagEls = Object.entries(prof.tags).map(([k, t]) => { const n = tag(t); n.dataset.k = k; n.dataset.label = t; return n; });
     replaceChildren(tags, tagEls);
     backLabel.textContent = '回' + prof.desk;
@@ -399,10 +391,8 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
       if (m === 'flying') { mapEl.classList.remove('on'); slips.hideCard(); slips.hideTip(); toggleSeek(false); }
       if (m === 'settled') { mapEl.classList.add('on'); el.classList.add('inmap'); }
       if (m === 'desk' || m === 'desk-settled') el.classList.remove('flying', 'inmap');
-      paintDeskBtn();
     }
   });
-  diveReady = true;
   // 舆图标记：诸军、行军、民变、交战（screens/mapmarks.js）。所知之律：元首见本方诸军与天下民变战事；余者只见本人所统与所掌辖区内的
   const marksLayer = h('div.map-marks.off');
   labels.after(marksLayer);
@@ -445,22 +435,9 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     const [sx, sy] = map.worldToScreen(whereAt[0], whereAt[1]);
     wherePin.style.transform = `translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px)`;
   });
-  // 回案钮：在图上是「回某案」，在案前是「入图」（镜头建好之前 furnish 先摆一次，那时不画）
-  function paintDeskBtn() {
-    if (!deskBtn || !diveReady) return;
-    const inMap = dive.mode === 'map';
-    deskBtn.querySelector('b').textContent = inMap ? '案' : '图';
-    deskBtn.querySelector('small').textContent = inMap ? '回' + prof.desk : '入图';
-  }
-  // 舆图为家：主动回案的那一趟（deskVisit）不自动回图，再点「入图」才回
-  let deskVisit = false;
-  function toggleDesk() {
-    if (dive.busy) return;
-    if (dive.mode === 'map') { deskVisit = true; dive.rise(); } else { deskVisit = false; enterMap(); }
-  }
   // 案上之事（批阅、撰写、传书、召对、朝议……）：在图上就快切升起书房；事毕书案重亮、别无他景接手时回图
   // 案上之事的页面看到的身份档：舆图为家、从图上来的，「回某」写回舆图
-  function sceneProfile() { return homeMap() && !deskVisit ? { ...prof, desk: '舆图' } : prof; }
+  function sceneProfile() { return homeMap() ? { ...prof, desk: '舆图' } : prof; }
   // 正在回图的半途（busy）又点了案上之事：等这一程走完再升起书房，免得页面开在看不见的书房里
   async function toStudyIfHome() {
     if (!homeMap()) return;
@@ -470,7 +447,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   }
   let homeTok = 0;
   function backHome() {
-    if (!homeMap() || deskVisit) return;
+    if (!homeMap()) return;
     const tok = ++homeTok;
     setTimeout(() => { if (tok === homeTok && el.classList.contains('on') && dive.mode === 'desk' && !dive.busy) dive.toMap(); }, 250);
   }
@@ -975,7 +952,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
       return { title: `所掌 · ${c.name}`, text: lines.join('\n') };
     });
   }
-  // 舆图为家：立像（本人）、印（元首是国号，余者是姓）、职衔、精力；圆钮上记待批之数、来函之数；左上待办
+  // 舆图为家：立像（本人）、印（元首是国号，余者是姓）、职衔、精力；「批」「书」两点墨上记待批之数、来函之数；左上待办
   function paintHome({ me, en, docket, fresh, open, custody = 0, due }) {
     const initial = () => h('i', [...(per.name || '？')][0]);
     if (selfFace.dataset.src !== String((me && me.portrait) || '')) {
@@ -1441,7 +1418,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   // 朝议、科议开着：殿上还在议事，看人可以，召对、传书、入图这些要换场面的事得等散了
   const inHall = () => !!(courtPage.opened || keyiPage.opened || mizhaoPage.opened);
   const onPaper = () => !!(lettersPage.opened || docket.opened);
-  // 对一个人能做什么（右键可为单与人物窗左缘圆钮同一份）：见、书照身份取叫法；任官只元首一档有，余者不列；做不了的写缘由
+  // 对一个人能做什么（右键可为单与人物窗左缘那几枚同一份）：见、书照身份取叫法；任官只元首一档有，余者不列；做不了的写缘由
   // 召对灰着时说清人在哪：同一地块才能面对
   function farReason(name) {
     let c = null;
@@ -1822,7 +1799,6 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   return {
     async show() {
       arrange();
-      deskVisit = false;
       await loadWorld();
       if (!game.refereeTrial?.isWorld()) {
         game.clock.enable();
@@ -1850,7 +1826,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
         game.on('ui:pause', pause), game.on('ui:saves', () => { if (el.classList.contains('on')) openSaves({ game, inGame: true }); }),
         game.on('ui:help', () => { if (el.classList.contains('on')) helpPage.show(); }),
         bus.on('pins:changed', refresh),
-        bus.on('settings:changed', ({ key }) => { if (key === 'home') { arrange(); refresh(); } else if (key === 'readout' && barModel) { quietChanges(barModel); paintBar(); } }),
+        bus.on('settings:changed', ({ key }) => { if (key === 'home') { arrange(); refresh(); backHome(); } else if (key === 'readout' && barModel) { quietChanges(barModel); paintBar(); } }),
         game.on('game:entered', () => { if (!game.refereeTrial?.isWorld()) game.clock.enable(); return loadWorld().then(refresh); }));
       gaizhiPage.inheritance();                      // 开局幕里就断下的新朝承前，落座后展
     },

@@ -26,7 +26,7 @@
 import { h } from '../core/dom.js';
 import { installViewport } from '../core/viewport.js';
 import { installSettings } from '../core/settings.js';
-import { installOrnaments, qiPanel, zhiPanel, pai, yapai, tag, btn, qianzi, shugen, sealButton, kaiguan, chi, shu,
+import { installOrnaments, qiPanel, zhiPanel, pai, yapai, tag, btn, modian, qianzi, shugen, sealButton, kaiguan, chi, shu,
   zhang, pin, zhou, keben, jian, juan, installTiao, clock, loadFonts } from '../kit/index.js';
 
 installViewport();
@@ -68,7 +68,8 @@ g.append(h('div.cell.wide', h('h4', '漆牌 · 印 · 书根'),
 
 g.append(cell('签子 · 牙牌 · 小方钮',
   qiPanel({ title: '舆图', note: '七种看法' }, qianzi(['民情', '阶层', '财赋', '军务', '官守', '役政', '势力'], { value: '势力' })),
-  h('div.row', yapai('奏折 · 十三'), yapai('时政花笺', { onclick: () => {} }), tag('玉玺'), btn('存', { title: '案卷目录' }), btn('问', { title: '问天' }), btn('典', { title: '典章' }))));
+  h('div.row', yapai('奏折 · 十三'), yapai('时政花笺', { onclick: () => {} }), tag('玉玺'), btn('存', { title: '案卷目录' }), btn('问', { title: '问天' }), btn('典', { title: '典章' })),
+  h('nav.row', { style: { gap: '.5rem' } }, ['令', '批', '书', '见', '行'].map((ch, i) => modian(ch, ch, { tip: ['平时是墨', '指到蘸朱', '当前的蘸朱', '做不了的是淡墨', ''][i], cls: i === 2 ? '.on' : '', off: i === 3 })))));
 
 // 三、记事类
 g.append(cell('人物小立轴',

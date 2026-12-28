@@ -1,4 +1,4 @@
-// 纹饰：回纹边、云头、连珠圈、鱼尾、纸纹、朱丝栏。现画成 SVG / Canvas，装进 CSS 变量，样式表里直接用。
+// 纹饰：回纹边、云头、连珠圈、鱼尾、纸纹、书根、朱丝栏。现画成 SVG / Canvas，装进 CSS 变量，样式表里直接用。
 import { rand } from '../core/rand.js';
 
 const svgURI = (w, h, body) =>
@@ -275,6 +275,12 @@ function goldFleck(w, h, n, seed) {
   return svgURI(w, h, body);
 }
 
+// 书根：一叠纸的边口——细线是一张张的纸边，宽些的浅痕是一沓沓的缝。书目（右缘那一摞书）、工坊的目录都用；横竖都可平铺
+const paperEdge = () => svgURI(360, 60,
+  `<filter id='a' x='0' y='0' width='1' height='1'><feTurbulence type='fractalNoise' baseFrequency='.0028 .62' numOctaves='2' seed='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .27 0 0 0 0 .18 0 0 0 0 .08 0 0 0 2.3 -1.12'/></filter>` +
+  `<filter id='b' x='0' y='0' width='1' height='1'><feTurbulence type='fractalNoise' baseFrequency='.004 .19' numOctaves='1' seed='8' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1 0 0 0 0 .97 0 0 0 0 .86 0 0 0 2.2 -1.02'/></filter>` +
+  `<rect width='360' height='60' filter='url(#a)'/><rect width='360' height='60' filter='url(#b)' opacity='.6'/>`);
+
 // 舆图右下那一角的三枚小图标：检府州（放大镜）、看法名牌上收放七法的小箭头（尖括号，朝向由样式转）、暂停卷（三横）。线刻金，不带底
 // 放大镜另有一副墨色的（--ic-seek-ink）：纸上用（寻人那一叶册页的检索框）
 const seekIcon = (c = '#e9d094', hi = '#fff6d8') => svgURI(24, 24, `<g fill='none' stroke='${c}' stroke-linecap='round'><circle cx='10.2' cy='10.2' r='5.6' stroke-width='1.7'/><path d='M14.4 14.4L19.6 19.6' stroke-width='2'/><path d='M7.6 8.4Q8.4 6.9 10 6.7' stroke='${hi}' stroke-opacity='.6' stroke-width='1'/></g>`);
@@ -310,6 +316,7 @@ export function installOrnaments() {
   root.setProperty('--panchang', panchang('#b3301d'));
   root.setProperty('--paper-grain', paperGrain());
   root.setProperty('--lac-grain', lacquerGrain());
+  root.setProperty('--shugen', paperEdge());
   root.setProperty('--fleck-up', goldFleck(470, 60, 26, 3));      // 金屑：推演长键（书案为家的顶栏）与历牌框各撒一幅
   root.setProperty('--fleck-card', goldFleck(140, 180, 18, 21));
   root.setProperty('--ic-seek', seekIcon());

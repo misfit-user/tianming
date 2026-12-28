@@ -1,17 +1,17 @@
 import { openRehearsalTurn } from './referee-rehearsal.js';
-// 书案：俯看案面。顶栏一条账簿、四品读数、时间件与推演；左列案前诸人、舆图签、邸报刻本；右列瓦当书目；
+// 书案：俯看案面。顶栏一条账簿、四品读数、时间件与推演；左列案前诸人、舆图签、邸报刻本；右缘一摞书是书目；
 // 案底五渠道漆牌（令、批、书、见、行）与本档的印；案上器物各系牙牌。点案上绢图俯身入图（立体青绿舆图）。
 // 案上陈设、名目、读数、舆图视野一律从身份档取（ui/model/identity.js）：同一副骨架，看书案就知道你是谁。
 // 数据一律经 game（适配层）取；动作未接上的牌子先展一卷「在建」说明。
 // 主画面两种（典章「主画面」，?home=map|desk 开发时临时改）：御案为家（入图要俯身）；舆图为家（同志 10-10 定：舆图铺满为家，
 // 御案作升华——落座后入图，批阅、撰写、传书、召对这些案上之事一片云过升起书房，事毕回图）。舆图为家的格局照 CK3：
-// 左下立像与一圈圆钮（五渠道、回案），左上待办与邸报，右上读数，右缘书目，右下时钟与舆图看法。
+// 左下立像与一圈圆钮（五渠道、回案），左上邸报，右上读数（左边露着待办的黄签、右边摞着书目），右下时钟与舆图看法。
 import { h, replaceChildren } from '../core/dom.js';
 import { homeMode } from '../core/settings.js';
 import { bus } from '../core/bus.js';
 import { num, numText, yearNum, grade, reignYear } from '../core/numerals.js';
 import { pinned, pinnedFirst, togglePin } from '../core/pins.js';
-import { juan, openScrolls, closeSideScrolls, openBooks, qianzi, wadang, pai, sealButton, zhou, keben, btn, clock, lipai, qiPanel, tag, tiao, kaiguan, kewei } from '../kit/index.js';
+import { juan, openScrolls, closeSideScrolls, openBooks, qianzi, pai, sealButton, zhou, keben, btn, clock, lipai, qiPanel, tag, tiao, kaiguan, kewei } from '../kit/index.js';
 import { LOOK_QINGLV_AGED } from '../scene/map/looks.js';
 import { realmTitle } from '../scene/map/labels.js';
 import { createDive } from '../scene/transitions.js';
@@ -48,6 +48,8 @@ import { createCourt } from './court.js';
 import { createIssues } from './issues.js';
 import { createRenwu } from './renwu.js';
 import { createXunren } from './xunren.js';
+import { createShumu } from './shumu.js';
+import { createTiehuang } from './tiehuang.js';
 import { openAllVars } from './allvars.js';
 import { openGazette } from './gazette.js';
 import { openAnnals } from './annals.js';
@@ -168,24 +170,23 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   // 邸报：元首全见；余者是外间所知（禁中之事只录其目，见 gazette.js）。舆图上在屏幕正中展开（与诸册、寻人同时只开一样）
   let gazetteScroll = null, bagScroll = null;
   const gazette = () => {
-    const j = openGazette({ game, outer: per.tier !== 'sovereign', self: per.name });
-    gazetteScroll = j;
-    j.closed.then(() => { if (gazetteScroll === j) gazetteScroll = null; });
-    return j;
+    gazetteScroll = openGazette({ game, outer: per.tier !== 'sovereign', self: per.name });
+    shumu.look();
+    return gazetteScroll;
   };
   const dibao = h('div.dibao', { onclick: () => onBook('gazette'), title: '展邸报全卷', style: { cursor: 'pointer' } });
   let dibaoShut = (() => { try { return localStorage.getItem('tm_ui_dibao') === '0'; } catch (_e) { return false; } })();
   const left = h('div.left', facesPanel, maptools, dibao);
 
-  // ---------- 右列书目、案底五渠道与印、器物牙牌：按身份档摆（furnish） ----------
-  const rail = h('nav.rail');
+  // ---------- 右缘书目、案底五渠道与印、器物牙牌：按身份档摆（furnish） ----------
+  const shumu = createShumu({ onOpen: (key) => onBook(key), isOpen: (key) => bookOpen(key) });
   const dock = h('section.dock');
   const tags = h('div.tags');
   let plaques = {};
   let tagEls = [];
   const ribbon = h('div.viewas.q-zhi.hide');
   const hint = h('div.hint', '点案上舆图 · 俯身入图');
-  const el = h('section.scr.scr-desk', tags, topbar, left, rail, dock, hint, ribbon);
+  const el = h('section.scr.scr-desk', tags, topbar, left, shumu.el, dock, hint, ribbon);
 
   // ---------- 舆图为家：立像与圆钮、待办、右下一角（时钟、工具） ----------
   const selfFace = h('div.hm-face');
@@ -199,13 +200,13 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   const selfBox = h('section.hm-me',
     h('button.hm-xiang', { type: 'button', title: '本人', onclick: () => (renwu.isShowing({ id: per.id, name: per.name }) ? renwu.hide() : renwu.show(per.name, { id: per.id })), dataset: { person: '' } }, selfFace, selfSeal),
     h('div.hm-side', h('div.hm-plate', h('div.hm-namerow', selfName, selfBadges), selfTitle, selfUp, selfEnergy), ring));
-  const alerts = h('nav.hm-alerts');
+  const huang = createTiehuang();
   const corner = h('div.hm-corner', { role: 'group', 'aria-label': '时钟与工具' });
   // 提纲（照 CK3 的 Outliner）：钉选之人、所掌（通用一套）、诸军；可收起，收放记在本机
   const outline = h('aside.hm-outline');
   let outlineOpen = (() => { try { return localStorage.getItem('tm_ui_outline') !== '0'; } catch (_e) { return true; } })();
-  el.append(selfBox, alerts, corner, li, outline);
-  // 待办菱章贴着读数匾左端，提纲、书目、邸报让开匾下：匾宽高随账目多少、窗宽变，量给 CSS（--hm-bar-w、--hm-bar-h，world.css 与 atlas.css 用）
+  el.append(selfBox, huang.el, corner, li, outline);
+  // 待办的黄签从读数那一件的左边露出来，提纲、邸报让到它下面：它的宽高随账目多少、窗宽变，量给 CSS（--hm-bar-w、--hm-bar-h，world.css 与 atlas.css 用）
   // 优先取 ResizeObserver 自带的 borderBoxSize 且按像素去重：不强迫同步重排，宽高未变不重写根样式变量
   let lastBarW = -1, lastBarH = -1;
   new ResizeObserver((entries) => {
@@ -334,7 +335,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   createBattle({ game });                             // 战事三卷：会战阶段的请旨、战报、旁观（推演中弹出，压在推演幕上）
 
   function furnish() {
-    replaceChildren(rail, prof.books.map(([ch, name, key], i) => { const b = wadang({ ch, name, onclick: () => onBook(key, name) }); if (i < 10) b.title = i < 5 && game.clock.state().enabled ? name : `${name}（数字键${(i + 1) % 10}）`; return b; }));
+    shumu.stock(prof.books);
     plaques = {};
     for (const c of prof.channels) {
       const st = per.channels && per.channels[c.key];
@@ -525,7 +526,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   // Esc 先收图说，再收人物窗、寻人（挂在 document 的捕获段：可为单、卷、册在 window 上先收，收了就不传到这里），都收了才轮到暂停、起身
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || openScrolls()) return;
-    const top = slips.cardShown ? { hide: shutCard } : renwu.open ? renwu : xunren.open ? xunren : null;
+    const top = slips.cardShown ? { hide: shutCard } : renwu.open ? renwu : xunren.opened ? xunren : null;
     if (!top) return;
     e.stopPropagation();
     e.preventDefault();
@@ -538,7 +539,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   });
   // 有东西盖着，时钟与书目的键不应：要人回话的卷；坐在案前时，居中摊开的册、阅读卷也算
   const covered = () => (booksDocked() ? openScrolls({ asking: true }) : openScrolls() || openBooks()) > 0;
-  // 空格：时钟暂停/继续；数字键 1–5 在时钟启用时切五档速度（其余数字键仍开右侧书目）
+  // 空格：时钟暂停/继续
   window.addEventListener('keydown', (e) => {
     if (e.code !== 'Space' && e.key !== ' ') return;
     if (e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
@@ -550,9 +551,11 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     e.preventDefault();
     game.clock.togglePause();
   });
-  // 数字键一至九、〇：时钟启用时 1–5 切时速，其余键开右侧书目第几册（案前、无卷无册开着、不在输入时）
+  // Shift＋数字：翻开书目自上而下第几册（〇是第十册）；数字键 1–5 时钟启用时调速，别的数字不按 Shift 也翻书目；Home 回本人所在
+  // （案前、无卷无册开着、不在输入时）。按了 Shift 的数字键 e.key 是「!」「@」，认 e.code
   window.addEventListener('keydown', (e) => {
-    if (!/^[0-9]$/.test(e.key) && e.key !== 'Home' || e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
+    const digit = /^[0-9]$/.test(e.key) ? e.key : /^Digit([0-9])$/.exec(e.code || '')?.[1];
+    if (!digit && e.key !== 'Home' || e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
     const t = e.target;
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
     if (!el.classList.contains('on') && dive.mode !== 'map') return;
@@ -563,15 +566,15 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
       if (center) { e.preventDefault(); flyMapTo(center, 820); }
       return;
     }
-    if (/^[1-5]$/.test(e.key) && !per.previewing && game.clock.state().enabled) {
+    if (/[1-5]/.test(digit) && !e.shiftKey && !per.previewing && game.clock.state().enabled) {
       e.preventDefault();
-      game.clock.setSpeed(Number(e.key));
+      game.clock.setSpeed(Number(digit));
       return;
     }
-    const book = prof.books[(Number(e.key) + 9) % 10];
+    const book = prof.books[(Number(digit) + 9) % 10];
     if (!book) return;
     e.preventDefault();
-    onBook(book[2], book[1]);
+    onBook(book.key);
   });
   // 检府州：先全名、再包含；镜头沿当前俯角与朝向缓移到其治所上空（约 0.9 秒），落定后点亮并出图说
   function seekRegion(q) {
@@ -764,7 +767,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   // 器物名目跟着器物走，字心对着锚点（器物上方）；挡在面板后面的就藏起来。平时不显，指到那件才浮出（screens.css）
   study.onFrame(() => {
     if (!el.classList.contains('on')) return;
-    const covered = [left, rail, dock, topbar, selfBox, alerts, corner, outline].map((n) => n.getBoundingClientRect());
+    const covered = [left, shumu.el, dock, topbar, selfBox, huang.el, corner, outline].map((n) => n.getBoundingClientRect());
     for (const t of tagEls) {
       const a = study.anchors[t.dataset.k];
       if (!a) continue;
@@ -857,7 +860,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     const postSig = (p) => (Array.isArray(p && p.posts) && p.posts[0] ? (p.posts[0].title || '') : '');
     const changed = next.id !== per.id || next.tier !== per.tier || next.previewing !== per.previewing || chSig(next) !== chSig(per) || cSig(next) !== cSig(per) || postSig(next) !== postSig(per);
     per = next;
-    if (changed) { prof = profileOf(per); furnish(); applyFocus().then(() => marks.refresh()); }
+    if (changed) { prof = profileOf(per); furnish(); shumu.look(); applyFocus().then(() => marks.refresh()); }
     marks.refresh();
     const d = paintClockTime(s.date());
     // 左上那方印：元首是国号（明朝廷、唐朝廷去「朝廷」，大宋、大金去「大」），余者是本人的姓
@@ -909,17 +912,11 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     const notes = open.slice(0, 3).map(noteOf);
     const sig = JSON.stringify(notes);
     if (sig !== notesSig) { notesSig = sig; study.setNotes(notes); }
-    // 科举有待定夺之事（选主考、定题、拟策问、钦定三甲……）：书目「科」挂一枝签
-    const kb = prof.books.find((b) => b[2] === 'keju');
-    const kw = kb && [...rail.children].find((b) => b.dataset.name === kb[1]);
-    if (kw) {
-      const due = per.previewing ? '' : game.keju.pending();
-      const tagEl = kw.querySelector('.q-qian');
-      if (due && !tagEl) kw.append(h('span.q-qian', '待'));
-      if (!due && tagEl) tagEl.remove();
-      kw.title = due ? `${kb[1]} · ${game.keju.STAGES_NEED[due] || '待定夺'}` : '';
-    }
-    if (homeMap()) paintHome({ me, en, docket, fresh, open, custody, due: kw && !per.previewing ? game.keju.pending() : '' });
+    // 科举有待定夺之事（选主考、定题、拟策问、钦定三甲……）：科举那一册里夹一枚朱签
+    const due = !per.previewing && prof.books.some((b) => b.key === 'keju') ? game.keju.pending() : '';
+    const dueText = due ? game.keju.STAGES_NEED[due] || '科举待定夺' : '';
+    shumu.flag('keju', dueText);
+    if (homeMap()) paintHome({ me, en, docket, fresh, open, custody, due: dueText });
     slips.again();                                   // 图说开着：那一处的数变了就原处重写
     gaizhiPage.inheritance();                        // 新朝承前一卷若被换场收掉而未阅，回到书案再展
   }
@@ -988,33 +985,28 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     const badge = (btn, n) => { const old = btn && btn.querySelector('.hm-n'); if (old) old.remove(); if (btn && n) btn.append(h('span.hm-n', num(n))); };
     badge(ringBtns.pi, docket);
     badge(ringBtns.shu, fresh);
-    // 待批的菱章悬停说急奏几件、谁奏的
+    // 待办的黄签（tiehuang.js），紧要的在前。待批的悬停说急奏几件、谁奏的；来函的直接列出是谁写来的，不必点开才知道
     const pendRows = docket ? game.select.docket().filter((m) => m.group === 'urgent' || m.group === 'pending') : [];
     const urgentRows = pendRows.filter((m) => m.urgent);
     const docketTip = pendRows.length ? `${urgentRows.length ? `${prof.docket.groups.urgent}${num(urgentRows.length)}件：${[...new Set(urgentRows.map((m) => m.from))].slice(0, 3).join('、')}\n` : ''}待批${num(pendRows.length)}件，点开即办` : '';
-    // 来函的菱章悬停直接列出是谁写来的，不必点开才知道
     const freshNames = fresh ? game.letters.freshFrom() : [];
     const freshTip = freshNames.length ? `${freshNames.slice(0, 4).join('、')}${freshNames.length > 4 ? `等${num(freshNames.length)}人` : ''}来函\n点开即读` : '';
-    // 每枚：[字, 题, 件数, 点了做什么, 色, 说明, 签条]；说明给了就不记件数（科举待定、所掌警讯是一件事不是几件）
-    const items = [
-      ['批', `${prof.docket.name}待批`, docket, () => readOnly() || openDocket(), 'zhu', '', docketTip],
-      ['政', prof.issues.title, open.length + custody, () => readOnly() || issues.open(), 'qing'],
-      ['函', '新到来函', fresh, () => openLetters(), 'lv', '', freshTip],
-      ['科', game.keju.STAGES_NEED[due] || '科举待定夺', due ? 1 : 0, () => readOnly() || kejuPage.show(), 'jin', '点开科举册定夺']
-    ].filter((x) => x[2]);
-    // 所掌警讯（通用一套，照 CK3 的警示）：辖区民心、吏治落到警戒档，所统之兵告急、欠饷三月以上，各出一枚菱章，点开即翻所掌那一册
-    if (standing) {
-      for (const c of standing.charges) {
-        if (c.kind === 'region' || c.kind === 'circuit') {
-          for (const b of c.band || []) if (b.warn) items.push([b.k[0], `${c.name.replace(/布政使司$/, '')}${b.k}${b.sub ? '·' + b.sub : ''}`, 1, () => openChargeOf(c), b.k === '民心' ? 'zhu' : 'qing', '所掌之地落到警戒档，点开翻其方志']);
-        } else if (c.kind === 'army') {
-          if (c.hot) items.push(['急', `${c.name}告急`, 1, () => openChargeOf(c), 'zhu', '所统之兵军情告急，点开翻军务']);
-          if (c.arrears >= 3) items.push(['饷', `${c.name}欠饷${num(c.arrears)}月`, 1, () => openChargeOf(c), 'jin', '欠饷日久，军心易变']);
-        }
+    const items = [];
+    if (docket) items.push({ key: 'pi', label: prof.docket.name, title: `${prof.docket.name}待批`, n: docket, tip: docketTip, tone: 'zhu', go: () => readOnly() || openDocket() });
+    if (open.length + custody) items.push({ key: 'zheng', label: prof.issues.slip, title: prof.issues.title, n: open.length + custody, tone: 'qing', go: () => readOnly() || issues.open() });
+    if (fresh) items.push({ key: 'han', label: '来函', title: '新到来函', n: fresh, tip: freshTip, tone: 'lv', go: () => openLetters() });
+    if (due) items.push({ key: 'ke', label: '科举', title: due, tip: '点开科举册定夺', tone: 'jin', go: () => readOnly() || kejuPage.show() });
+    // 所掌警讯（通用一套，照 CK3 的警示）：辖区民心、吏治落到警戒档，所统之兵告急、欠饷三月以上，各出一签，点开即翻所掌那一册
+    for (const c of standing ? standing.charges : []) {
+      const at = c.name.replace(/(承宣)?布政使司$/, ''), go = () => openChargeOf(c);
+      if (c.kind === 'region' || c.kind === 'circuit') {
+        for (const b of c.band || []) if (b.warn) items.push({ key: `${c.kind}·${c.name}·${b.k}`, label: b.k, title: `${at}${b.k}${b.sub ? '·' + b.sub : ''}`, tip: '所掌之地落到警戒档，点开翻其方志', tone: b.k === '民心' ? 'zhu' : 'qing', go });
+      } else if (c.kind === 'army') {
+        if (c.hot) items.push({ key: `${c.key}·急`, label: '告急', title: `${c.name}告急`, tip: '所统之兵军情告急，点开翻军务', tone: 'zhu', go });
+        if (c.arrears >= 3) items.push({ key: `${c.key}·饷`, label: '欠饷', title: `${c.name}欠饷${num(c.arrears)}月`, tip: '欠饷日久，军心易变', tone: 'jin', go });
       }
     }
-    replaceChildren(alerts, items.slice(0, 6).map(([ch, title, n, go, tone, note, tip]) => tiao(h(`button.hm-alert.t-${tone}`, { type: 'button', 'aria-label': title, onclick: go }, h('b', ch), note ? null : h('span', num(n))),
-      () => ({ title, text: note || tip || `${num(n)}件，点开即办` }))));
+    huang.set(items);
     paintOutline();
   }
   // 提纲：钉选之人、所掌、左近、诸军，空段不列；人可右键出可为单。钉选之人空着时，段名那一行写一句怎么添（不另占一行）。
@@ -1309,42 +1301,36 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   function building(title, note) {
     juan({ title, note, width: '30rem', content: h('p', { style: { margin: 0, lineHeight: 2 } }, '这一卷还没有做好，这一版先不开。') });
   }
-  function onBook(key, name) {
+  // 书目上哪个键是哪一册（寻人也算一册）；行囊、邸报展的是卷，所掌、本家、年谱开的是别处的窗，都在 onBook 里另写
+  const bookOf = (key) => ({ people: xunren, offices: officesPage, fiscal: fiscalPage, army: armyPage, realm: realmPage, wenyuan: wenyuanPage, keju: kejuPage, gongwei: gongweiPage, annals: archivePage })[key];
+  const unrolled = (j) => !!j && !j.closing;
+  // 改制是从科举册里翻过去的，算科举那一册
+  const bookOpen = (key) => (key === 'satchel' ? unrolled(bagScroll) : key === 'gazette' ? unrolled(gazetteScroll) : key === 'keju' && gaizhiPage.opened || !!bookOf(key)?.opened);
+  // 寻人、诸册、行囊、邸报同时只开一样：点开一样先收其余；再点开着的那一样即收起（照 CK3 顶上诸钮再点即关）
+  function onBook(key) {
+    const page = bookOf(key);
+    if (page) {
+      if (page.opened) return page.hide();
+      clearRight(page);
+      return page === xunren ? xunren.show(renwu.current) : page.show();
+    }
     if (key === 'satchel') {
       if (readOnly() || dive.busy || picking || game.select.date().busy) return;
-      if (bagScroll && !bagScroll.closing) return bagScroll.close('dismiss');
+      if (unrolled(bagScroll)) return bagScroll.close('dismiss');
       clearRight(null);
-      const j = openSatchel({ game });
-      bagScroll = j;
-      j.closed.then(() => { if (bagScroll === j) bagScroll = null; });
-      return;
-    }
-    // 寻人、诸册、邸报同时只开一样：点开一样先收其余；再点开着的那一样即收起（照 CK3 顶上诸钮再点即关）
-    const page = { people: xunren, offices: officesPage, fiscal: fiscalPage, army: armyPage, realm: realmPage, wenyuan: wenyuanPage, keju: kejuPage, gongwei: gongweiPage,
-      annals: per.tier === 'sovereign' ? archivePage : null }[key];
-    if (page) {
-      if (page === xunren ? xunren.open : page.opened) return page.hide();
-      clearRight(page);
+      bagScroll = openSatchel({ game });
+      return shumu.look();
     }
     if (key === 'gazette') {
-      if (gazetteScroll) return gazetteScroll.close('dismiss');
+      if (unrolled(gazetteScroll)) return gazetteScroll.close('dismiss');
       clearRight(null);
+      return gazette();
     }
-    if (key === 'people') return xunren.show(renwu.current);
     if (key === 'charge') return openCharge();
-    // 家：本人人物窗的家人页（照 CK3 角色窗口的家人页：尊长、配偶、子女、同辈），舆图露着；五代家谱在详传，族谱另在朝野册「家族」
+    // 本家：本人人物窗的家人页（照 CK3 角色窗口的家人页：尊长、配偶、子女、同辈），舆图露着；五代家谱在详传，族谱另在朝野册「家族」
     if (key === 'family') return renwu.show(per.name, { tab: 'kin', id: per.id });
-    if (key === 'gazette') return gazette();
-    // 史：元首翻史馆（实录、起居注……）；通用一套是本人年谱——人物窗的履历页（履历与近事），国史非其所能翻；传稳定 id 防同名 NPC 抢占本人
-    if (key === 'annals') return per.tier === 'sovereign' ? archivePage.show() : renwu.show(per.name, { tab: 'career', id: per.id });
-    if (key === 'offices') return officesPage.show();
-    if (key === 'fiscal') return fiscalPage.show();
-    if (key === 'army') return armyPage.show();
-    if (key === 'realm') return realmPage.show();
-    if (key === 'wenyuan') return wenyuanPage.show();
-    if (key === 'keju') return kejuPage.show();
-    if (key === 'gongwei') return gongweiPage.show();
-    building(name, '');
+    // 年谱：人物窗的履历页（履历与近事）；两处都传稳定 id，防同名 NPC 抢占本人
+    if (key === 'life') return renwu.show(per.name, { tab: 'career', id: per.id });
   }
   // ---------- 人像悬停小签（照 CK3 悬停人物）：凡写了 data-person 的人像、人名，悬停出一张小签——像、名与字、职衔品级、年齿势力党派、所在、
   // 与我（元首看其忠诚，余者看交游里与我的亲疏）；寻人单里一行已写全，不再出。原生 title 拿掉，免得两张签叠着
@@ -1732,7 +1718,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   const BOOKS = [officesPage, fiscalPage, armyPage, realmPage, archivePage, wenyuanPage, kejuPage, gaizhiPage, gongweiPage, guoshiPage, helpPage, bioPage];
   function clearRight(keep) {
     closeSideScrolls();
-    if (keep !== xunren && xunren.open) xunren.hide();
+    if (keep !== xunren && xunren.opened) xunren.hide();
     for (const p of BOOKS) if (p !== keep && p.opened) p.hide('swap');
   }
   bus.on('xunren:shown', () => clearRight(xunren));

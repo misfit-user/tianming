@@ -5,8 +5,10 @@
  * 图标与绢纹由 ornaments.js 现画装进 --ic-*、--silk-grain、--ling-bronze。
  * 舆图为家时顶栏只是右上角的挂架，所选的那一件（.q-ro）挂在里头，横披是 .q-ro.ro-scroll；书案为家时账与章用这里的小件嵌在通栏里。 */
 
-/* 横披下沿（杆底）到屏幕上沿的距离：提纲、书目、邸报、合册让到它之下。--hm-bar-h 是读数那一件的高，由 screens/desk.js 量（纸本两式另算，见 kit/zhangbu.css） */
-:root { --hm-bar-end: calc(1.2rem + var(--hm-bar-h, 11rem) + .5rem); }
+/* 舆图为家时读数挂在右上：--ro-r 右让出书目那一摞，--ro-t 离上沿（横披上头有挂绳，多让一点），--hm-bar-end 是它的下沿到屏幕上沿——提纲、邸报、合册让到它之下。
+   --hm-bar-w、--hm-bar-h 是读数那一件的宽高，由 screens/desk.js 量 */
+:root { --ro-r: 5.5rem; --ro-t: .8125rem; --hm-bar-end: calc(var(--ro-t) + var(--hm-bar-h, 16rem) + .25rem); }
+html[data-ro='scroll'] { --ro-t: 1.2rem; --hm-bar-end: calc(var(--ro-t) + var(--hm-bar-h, 11rem) + .5rem); }
 
 /* ---------- 度支账：一组一行，红签领起几格 ---------- */
 .q-du { display: contents; }
@@ -60,7 +62,7 @@
 .q-shi.link:hover { transform: translateY(-.12rem); filter: brightness(1.14); }
 
 /* ---------- 舆图为家：顶栏是右上角的挂架，自己不画，所选的那一件挂在里头 ---------- */
-.scr-desk.home-map .topbar { position: fixed; z-index: 6; left: auto; right: 1.5rem; top: 1.2rem; height: auto; max-width: calc(100vw - 19rem); display: block; padding: 0;
+.scr-desk.home-map .topbar { position: fixed; z-index: 6; left: auto; right: var(--ro-r); top: var(--ro-t); height: auto; max-width: calc(100vw - 19rem); display: block; padding: 0;
   border: 0; border-image: none; background: none; box-shadow: none; }
 
 /* ---------- 横披：靛蓝丝绢画心、织金绫边、上下两杆 ---------- */
@@ -142,10 +144,8 @@
 .q-ro.ro-scroll > .q-hp-roll:focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 2px; }
 .q-ro.ro-scroll.is-rolled > .q-hp-roll { min-width: 3.3rem; height: .9rem; bottom: calc(-1 * (var(--hp-bw) + .34rem)); }
 .q-ro.ro-scroll.is-rolled > .q-hp-roll::before { border-bottom: 0; border-top: .28rem solid currentColor; }
-/* 卷起时待办菱章跟着上移，仍贴着卷的左端 */
-body:has(.scr-desk.home-map .ro-scroll.is-rolled) .scr-desk.home-map .hm-alerts { top: .55rem; }
-/* 矮窗（高不足 640，横披自己卷着）：提纲、书目一律让到「卷起」的高度之下；用户展开时横披盖在它们上头（读数条的层级高） */
-@media (max-height: 639px) { html[data-ro='scroll'] { --hm-bar-end: calc(1.2rem + 1.7rem + .5rem); } }
+/* 矮窗（高不足 640，横披自己卷着）：提纲让到「卷起」的高度之下；用户展开时横披盖在它上头（读数条的层级高） */
+@media (max-height: 639px) { html[data-ro='scroll'] { --hm-bar-end: calc(var(--ro-t) + 1.7rem + .5rem); } }
 /* 卷到头就把里头的字藏起来（裁切留的余量会漏出一小截）；展开时立刻现身 */
 .q-ro.ro-scroll > .q-hp-body > .q-hp-in { transition: visibility 0s; }
 .q-ro.ro-scroll.is-rolled > .q-hp-body > .q-hp-in { visibility: hidden; transition: visibility 0s linear var(--t-3); }

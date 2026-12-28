@@ -38,6 +38,7 @@ export function juan({ title, note, content, actions = [], foot = null, width = 
     try { onClosing?.(reason); }
     finally {
       if (!side) emitModal();
+      bus.emit('juan:shut');   // 一开始收就说，不等收完
       const ms = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--t-4')) || 800;
       setTimeout(() => { veil.remove(); onclose?.(reason); resolveClosed(reason); }, ms);
     }

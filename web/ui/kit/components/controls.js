@@ -1,4 +1,4 @@
-// 可点的器物：漆牌、牙牌、小方钮、签子、瓦当圆章、印、开关、镇尺、书写笺、朱签角标。
+// 可点的器物：漆牌、牙牌、小方钮、签子、书根、印、开关、镇尺、书写笺、朱签角标。
 import { h } from '../../core/dom.js';
 import { num } from '../../core/numerals.js';
 import { sealCanvas } from '../brush.js';
@@ -76,10 +76,9 @@ export function quanxuan(items, { value, onchange, label } = {}) {
   return el;
 }
 
-// 瓦当圆章：wadang({ ch: '奏', name: '百官奏疏', badge, on, onclick })
-export function wadang({ ch, name, badge = 0, on = false, onclick }) {
-  return h('button.q-wadang' + (on ? '.on' : ''), { type: 'button', 'aria-label': name, onclick, dataset: { name } },
-    h('b.q-gold', ch), h('small', name), qian(badge));
+// 书根：平摞着的一册书，题名写在朝外的那一头（只容两个字）。shugen({ name: '官制', key, on, onclick })；翻开的那一册抽出半截（.on）
+export function shugen({ name, key = '', on = false, onclick }) {
+  return h('button.q-shugen' + (on ? '.on' : ''), { type: 'button', onclick, dataset: { name, key } }, name);
 }
 
 // 印按钮：sealButton({ chars: ['诏','付','有','司'], size: '6.75rem', title, onclick })

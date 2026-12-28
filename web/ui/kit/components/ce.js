@@ -4,8 +4,10 @@
 //   const b = ce({ root, id: 'fi', label: '度支册', kou: '度支', tabs, left: [...], right: [...] });
 //   b.left、b.right（两叶里放内容的格子，右叶自己滚）、b.el（整幅，套 .fi-ov）、b.open()、b.close(缘由)、b.opened
 //   kou 书口上的书名；tabs 是 kit 的签子（qianzi）；more 盖在两叶上的别的件；busy() 为真时合不上（正推着科举）；onclose(缘由)
+//   开合时在总线上说一声 ce:turned（书目上那一册跟着抽出、推回）
 // Esc 一次只收最上面的一样：有卷先收卷，有册再收册；光标在册里的输入格时先离开那一格。
 import { h } from '../../core/dom.js';
+import { bus } from '../../core/bus.js';
 import { openScrolls } from './juan.js';
 import './kewei.js';   // 可为单的 Esc 要比册先听见：单子开着时，先收单子
 
@@ -35,6 +37,7 @@ export function ce({ root, id, label = null, kou = '', tabs = null, left = [], r
       shelf.push(api);
       opened = true;
       el.classList.add('on');
+      bus.emit('ce:turned', { id, open: true });
     },
     close(reason) {
       if (!opened) return;
@@ -42,6 +45,7 @@ export function ce({ root, id, label = null, kou = '', tabs = null, left = [], r
       shelf.splice(shelf.indexOf(api), 1);
       el.classList.remove('on');
       onclose?.(reason);
+      bus.emit('ce:turned', { id, open: false });
     }
   };
   // 人要合册（牙牌、点册外、Esc）：正忙着的合不上

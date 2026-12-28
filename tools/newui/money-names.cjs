@@ -99,7 +99,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     return true;
   }, t);
   const openBook = async (name) => {
-    const ok = await click(`nav.rail .q-wadang[data-name="${name}"]`);
+    const ok = await click(`nav.rail [data-name="${name}"]`);
     await wait(2500);
     return ok && (await p.evaluate(() => !!document.querySelector('.ce-ov.on')));
   };

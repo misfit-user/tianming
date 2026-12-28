@@ -2,7 +2,7 @@
 export { installOrnaments } from './ornaments.js';
 export { loadFonts, sealCanvas, fitGlyph } from './brush.js';
 export { qiPanel, zhiPanel, panelTitle, gold, rule } from './components/panels.js';
-export { pai, yapai, yapaiOff, tag, btn, qianzi, quanxuan, wadang, sealButton, kaiguan, chi, shu, qian } from './components/controls.js';
+export { pai, yapai, yapaiOff, tag, btn, qianzi, quanxuan, shugen, sealButton, kaiguan, chi, shu, qian } from './components/controls.js';
 export { zhang, pin, zhou, faceDot, keben, jian } from './components/records.js';
 export { duzhi, shizhang } from './components/readout.js';
 export { juan, openScrolls, closeScrolls, closeSideScrolls } from './components/juan.js';

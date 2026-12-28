@@ -54,9 +54,9 @@ const audit = (state) => {
     const l = Math.min(deckBox.left, seal.left), t = Math.min(deckBox.top, seal.top), r = Math.max(deckBox.right, seal.right), b = Math.max(deckBox.bottom, seal.bottom);
     rects.右下角 = { left: l, top: t, right: r, bottom: b, width: r - l, height: b - t };
   }
-  // 出屏
+  // 出屏（书目那一摞书右头伸出屏外 .375rem 是本意）
   for (const [k, r] of Object.entries(rects)) {
-    if (r.left < -1 || r.top < -1 || r.right > vw + 1 || r.bottom > vh + 1) say('出屏', `${k} 出屏 [${px(r.left)},${px(r.top)},${px(r.right)},${px(r.bottom)}]`);
+    if (r.left < -1 || r.top < -1 || r.right > vw + 1 + (k === '书目' ? 0.375 * rem : 0) || r.bottom > vh + 1) say('出屏', `${k} 出屏 [${px(r.left)},${px(r.top)},${px(r.right)},${px(r.bottom)}]`);
   }
   // 互压（人物窗、志窗盖住左半是本意，但盖到读数条算错；立像、待办、邸报在窗底下也是本意）
   const pairs = [['读数条', '人物窗'], ['读数条', '志窗'], ['读数条', '立像'], ['读数条', '待办'], ['读数条', '邸报'], ['提纲', '读数条'], ['提纲', '书目'], ['提纲', '看法'], ['提纲', '右下角'], ['提纲', '人物窗'], ['提纲', '志窗'],
@@ -64,7 +64,7 @@ const audit = (state) => {
     ['历牌', '书目'], ['历牌', '提纲'], ['历牌', '工具一排'], ['历牌', '看法'], ['历牌', '立像'], ['历牌', '人物窗'], ['历牌', '志窗']];
   for (const [a, b] of pairs) { const n = hit(rects[a], rects[b]); if (n) say('互压', `${a}×${b} ${n}px²`); }
   // 右下一角（左下立像那一角的镜像）：看法名牌（.mm-row）在上，工具一排（.hm-corner）在下，同宽同右沿，名牌底比工具一排顶高 .625rem；
-  // 推演印是 5rem 的圆（量排版尺寸，印微斜，外框量出来会大一圈），立在工具一排右端之外、不压名牌：有历牌时压进历牌左下角，矮窗没有历牌就落在右下角（不压书目，上面已验）。
+  // 推演印是 5rem 的圆（量排版尺寸，印微斜，外框量出来会大一圈），立在工具一排右端之外、不压名牌，压进历牌左下角（矮窗也一样）。
   // 七法收着时整排不见、展着七枚全露；天省府三枚常驻且是方的；检与名牌上的当前一法在、够一指高；两样里的东西都不溢出。
   // 历牌与立像等高同底，工具一排比它们高 .125rem（与左下圆钮一排同）；牌上每一列的字都落在纸心里
   const row = box('.scr-map .mm-row'), deck = deckBox, me = document.querySelector('.scr-desk .hm-xiang'), lp = rects.历牌;
@@ -111,11 +111,11 @@ const audit = (state) => {
     });
     if (spill.length) say('历牌', `历牌 ${spill.length} 列的字伸出了纸心（${spill.map((e) => e.className).join('、')}）`);
   }
-  // 书目每一颗都要看得见、点得着
+  // 书目每一册都要看得见、点得着
   const rail = [...document.querySelectorAll('.scr-desk .rail > *')].filter(shown);
   const corner = rects.右下角, card = rects.历牌, shelf = rects.看法;
   const railOut = rail.filter((e) => { const r = e.getBoundingClientRect(); return r.bottom > vh || (corner && hit(r, corner)) || (card && hit(r, card)) || (shelf && hit(r, shelf)); });
-  if (railOut.length) say('书目', `书目 ${rail.length} 颗里 ${railOut.length} 颗被盖或出屏`);
+  if (railOut.length) say('书目', `书目 ${rail.length} 册里 ${railOut.length} 册被盖或出屏`);
   // 读数条里的字别被裁：条里每一件（账、国势章、时钟、工具）都落在条的框内。舆图为家时量顶栏里挂的那一件（.q-ro：竖排账簿、横排账格或横披），
   // 连同里头看得见的每本账、每方章（横披的一格一项）。不用 scrollWidth：横披的天杆地杆、挂绳是画在条外的装饰（伪元素、绳），伸出去不算内容溢出
   const tb = document.querySelector('.scr-desk .topbar > .q-ro') || document.querySelector('.scr-desk .topbar');

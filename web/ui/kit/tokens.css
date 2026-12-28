@@ -86,6 +86,7 @@ html { font-size: var(--ui-rem, 16px) !important; }   /* 根字号归 core/viewp
   --wadang-sh: 0 .3125rem .75rem rgba(10, 5, 2, .65);
   --wadang-sh-hi: 0 .5rem 1rem rgba(10, 5, 2, .7), 0 0 0 2px rgba(236, 210, 154, .35);
 
+  --shu-h: max(1.875rem, 22px);     /* 书目那一摞书，一册的厚 */
   /* 调速「停」钮与推演印（kit/qi.css、screens/world.css 用）：书案为家的顶栏与舆图为家的右下共用 */
   --key-s: max(1.75rem, 22px);      /* 「停」钮的直径 */
   --speed-w: calc(var(--key-s) + 5rem);   /* 调速凹槽的宽：「停」钮加五道竖条与内边（kit/qi.css 的 .q-clock > .speed） */

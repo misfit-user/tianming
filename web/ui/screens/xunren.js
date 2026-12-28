@@ -175,7 +175,7 @@ export function createXunren({ root, game, current, onPick, onBio, seesHearts = 
     }
     setTimeout(() => search.focus({ preventScroll: true }), 60);
   }
-  function hide() { el.classList.remove('on'); }
+  function hide() { if (el.classList.contains('on')) { el.classList.remove('on'); bus.emit('xunren:hidden'); } }
   // 人物窗换人：高亮那一行
   bus.on('renwu:shown', () => { if (el.classList.contains('on')) renderRows(false); });
   bus.on('renwu:hidden', () => { if (el.classList.contains('on')) renderRows(false); });
@@ -183,7 +183,7 @@ export function createXunren({ root, game, current, onPick, onBio, seesHearts = 
 
   return {
     show, hide,
-    get open() { return el.classList.contains('on'); },
+    get opened() { return el.classList.contains('on'); },
     compare: { has: (n) => cmp.includes(n), toggle: (n) => toggleCmp(n) }
   };
 }

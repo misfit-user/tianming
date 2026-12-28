@@ -2785,6 +2785,76 @@
       "size": 660
     },
     {
+      "path": "battle/assets/cards/bow.jpg",
+      "sha256": "cbb4e88b4dc54173c1eaa34451ce9b79a8938a782fa751dc3272dd009998b311",
+      "size": 39754
+    },
+    {
+      "path": "battle/assets/cards/cannon.jpg",
+      "sha256": "8ca5903b5db1b40073d581957b104f41c4869c01a688f475398c2f617f466387",
+      "size": 41008
+    },
+    {
+      "path": "battle/assets/cards/crossbow.jpg",
+      "sha256": "71d462c681b8c2b8e1c8dfe90aa2be707bc78577cbb5d0cb91367871591dfbd3",
+      "size": 44033
+    },
+    {
+      "path": "battle/assets/cards/gen_emperor.jpg",
+      "sha256": "8216d0495e53af3796528587bd91218e29ea8c7ff25d23ea5a430b521eb6657f",
+      "size": 49333
+    },
+    {
+      "path": "battle/assets/cards/gen_strategist.jpg",
+      "sha256": "633826dc691878bc0857e2a984e3f326c64cf0150d8a223842ae7c67ca0b23dd",
+      "size": 36152
+    },
+    {
+      "path": "battle/assets/cards/gen_vanguard.jpg",
+      "sha256": "953680465b009dd7e4596f37f5a245fc61915d30ec31b82e06ef20a93c0b0562",
+      "size": 53174
+    },
+    {
+      "path": "battle/assets/cards/guard.jpg",
+      "sha256": "8216d0495e53af3796528587bd91218e29ea8c7ff25d23ea5a430b521eb6657f",
+      "size": 49333
+    },
+    {
+      "path": "battle/assets/cards/halberd.jpg",
+      "sha256": "522f27443c627c8e959724a141e6803193b76878ca0e971cb9c262c16017e2b6",
+      "size": 48142
+    },
+    {
+      "path": "battle/assets/cards/heavy.jpg",
+      "sha256": "5c336f5e57b9aa66b2e5df5c784f24af01a5a423f6a8c645c1f1c48cdd66c328",
+      "size": 42612
+    },
+    {
+      "path": "battle/assets/cards/horse.jpg",
+      "sha256": "af557b49986eb9b313ea3f168eaa697de3b6c77525dbeab8292fb140795d1d6e",
+      "size": 46922
+    },
+    {
+      "path": "battle/assets/cards/musket.jpg",
+      "sha256": "85a45be1c3d4bdabab8a9f9ab472aad149c9e96d2ef56d0b6cb803c96db9c880",
+      "size": 47381
+    },
+    {
+      "path": "battle/assets/cards/shock.jpg",
+      "sha256": "a9c2c263db91e67f709866b32389ab18dc60ff0f0d07d8577c4f52ebc5b9cf8b",
+      "size": 46953
+    },
+    {
+      "path": "battle/assets/cards/spear.jpg",
+      "sha256": "c5e4e35a8ae4454f745833ea1c38a45dee28536f13cfd003ddc1a16bd9468a3c",
+      "size": 44737
+    },
+    {
+      "path": "battle/assets/cards/sword.jpg",
+      "sha256": "b7c41abc5acd8545fd4ad9f072218b4bc36f3387ae10c7b68180fb51a86f6422",
+      "size": 47434
+    },
+    {
       "path": "battle/assets/models/soldier_v3_opt.glb",
       "sha256": "c9304b94c37268f6717c09b524786f05b342866f0394b65586f534fd591e06b1",
       "size": 1725972
@@ -2826,8 +2896,8 @@
     },
     {
       "path": "battle/index.html",
-      "sha256": "0a36a3942e16783a369b7aec6f0187ecc667bba23d28595c696963d31bfba265",
-      "size": 386489
+      "sha256": "acd1ec2266883207676ba7699f89b39a8a2fe18b67b228e70ebcb8d00bf63321",
+      "size": 331061
     },
     {
       "path": "battle/render-resolution.js",
@@ -2836,8 +2906,8 @@
     },
     {
       "path": "battle/terrain-assets.js",
-      "sha256": "bff1c3757f16ebedc09f264e420767da5884e115046a4582068985382272b8cc",
-      "size": 6402
+      "sha256": "e486f2184862e9179ddd73a1fcebc95d8d945d2a8554fec2b2c1a5cea1e914f5",
+      "size": 14629
     },
     {
       "path": "battle/terrain-frame-cache.js",
@@ -2846,8 +2916,8 @@
     },
     {
       "path": "battle/terrain-landscape.js",
-      "sha256": "2a12f8959a6a67ee61e509aa7ff8c9ec4b8aefa4184e253bcad19569e46fc621",
-      "size": 13196
+      "sha256": "1a9ca5303845b3b53ab50b82fd20dacaf969d4196309c00a946294a2b033bdff",
+      "size": 35983
     },
     {
       "path": "battle/terrain-motion.js",
@@ -2861,23 +2931,53 @@
     },
     {
       "path": "battle/terrain-props.js",
-      "sha256": "19e8ac24490203dddbeebec7298704253bdc1bafc0cacf0e3b69742903fcb3cd",
-      "size": 8348
+      "sha256": "0c4ccfd998e52cf5b0b9f01265923ad02a78f1b9d13501cf636c17ec5478ef17",
+      "size": 10753
     },
     {
       "path": "battle/terrain-shadows.js",
-      "sha256": "a18dc72ce54521523afa035c017f1fcb649ac4f93bab70a3dfabf5e0bcc8e687",
-      "size": 6643
+      "sha256": "6ee3b7d857ca40a031d7e1ef8285281a34d02f20eb976740a91de1ecbe768f0f",
+      "size": 6864
     },
     {
       "path": "battle/terrain-world.js",
-      "sha256": "83ba5fb22330f2a77727a734cdf05a2e98fcf907621e3dafc643aeb71619cb34",
-      "size": 12694
+      "sha256": "bdc34a8923c5ee5a88a90bfa980c018cbed13c8fe3af312c88eee028d1d67d20",
+      "size": 15539
+    },
+    {
+      "path": "battle/ui/hud-dom.js",
+      "sha256": "6a6a9b421e941521c41eeb4744258b1cf57deda30eb16db20ee66ae049492ec1",
+      "size": 72615
+    },
+    {
+      "path": "battle/ui/hud-overlay.js",
+      "sha256": "1e93d0b61e1e294706ee132e9feea454fbde3e1580d485a6b2ac1af118653ef5",
+      "size": 69039
+    },
+    {
+      "path": "battle/ui/icons.js",
+      "sha256": "bbfe2b3cf167f4e62d8ef01ec9cf391350f6e25cb4beaf7b5d802f37c77143d7",
+      "size": 22991
+    },
+    {
+      "path": "battle/ui/input-camera.js",
+      "sha256": "8be169c13e7fc7bf86cb67354fa73224f7aa58261c2b330143a890b1991553a9",
+      "size": 49795
+    },
+    {
+      "path": "battle/ui/screens.js",
+      "sha256": "35a1b80672e6109188f358ee44280e1336f4cef5ee347d26c723ed607bf05247",
+      "size": 12747
+    },
+    {
+      "path": "battle/ui/theme.css",
+      "sha256": "ec106b9290cf5bbc780ebcfd73ed6cc3aa53cee9dc3820724c6793ebf9fa1235",
+      "size": 62567
     },
     {
       "path": "battle/unit-assets.js",
-      "sha256": "47b66646d2cf5926a299056edaf858d28f6835fec090959e31d7db6bc776059a",
-      "size": 13302
+      "sha256": "18b20aaf8251e550db7cc2a74518b2f33ef7b316870ab7dbcbd164552d5abe54",
+      "size": 41973
     },
     {
       "path": "battle/unit-command.js",
@@ -2886,13 +2986,13 @@
     },
     {
       "path": "battle/unit-impostors.js",
-      "sha256": "5bb8c0691afa2569d28c15f1fd09482a25f94fab5d5f52c00329e349ea80d8de",
-      "size": 11261
+      "sha256": "dde497b7146e773c8bde280b85b7709e6c62ca8afb3ad1eb8ae31e33487a823b",
+      "size": 11846
     },
     {
       "path": "battle/unit-render.js",
-      "sha256": "2bd1eaac1dc54d90fb1e6c0fbc2e3d1307d345df8e634abcb4aefa815fae2c7b",
-      "size": 9051
+      "sha256": "f723a7787bba572f29e7fe52816cff3dba9fdae61ba19cb0b589546a2ce141d7",
+      "size": 15899
     },
     {
       "path": "battle/unit-visibility.js",
@@ -4161,8 +4261,8 @@
     },
     {
       "path": "tm-battle-adapter.js",
-      "sha256": "4eae31f5109fe23c6c2aefa1eb7f5c4f5405dd31964660e06d1ab394ac22b76e",
-      "size": 28893
+      "sha256": "24d37f69b37b728b8bf81ed25101bb7c9bad74403226f5a0ccd90e49b7a9aa61",
+      "size": 30108
     },
     {
       "path": "tm-battle-contract.js",
@@ -4171,8 +4271,8 @@
     },
     {
       "path": "tm-battle-embed.js",
-      "sha256": "84561e64f6c1ba613302f27eee3b97da02cab0e3d986e6cad613526bf73a7467",
-      "size": 5122
+      "sha256": "36b72894b28c7150f624e8b6b25069e0fdf83d9bdc2856c29b0e1fdd909581e7",
+      "size": 5292
     },
     {
       "path": "tm-battle-resolve.js",
@@ -4691,8 +4791,8 @@
     },
     {
       "path": "tm-endturn-core.js",
-      "sha256": "e8347735bbdf28341ba076bff18b8eeb8ac570959da7c404e7aef60136a0c83a",
-      "size": 126482
+      "sha256": "c3e75b5163755c4feb73c04581ba53140e80ee0c6553a4a166a392e3b051cfc8",
+      "size": 126851
     },
     {
       "path": "tm-endturn-edict.js",
@@ -6046,8 +6146,8 @@
     },
     {
       "path": "tm-referee-casebook.js",
-      "sha256": "bd9d68e01a19e95579631892d4583ff95e1b8e227fad94d5d5da807f9ffac671",
-      "size": 36490
+      "sha256": "947c2984d0d91325057fabf97ea5e96d3585512d639fb2d264f2c716e05f7780",
+      "size": 107773
     },
     {
       "path": "tm-referee-context.js",
@@ -6071,8 +6171,8 @@
     },
     {
       "path": "tm-referee-harness.js",
-      "sha256": "b07ca841fa41da8a14cd6682211ff992df2319c371573069beaed237c67340f8",
-      "size": 62644
+      "sha256": "ccabb79d281f3cea40807f1446738384046877cfb05a113f22389aa942d2127b",
+      "size": 63549
     },
     {
       "path": "tm-referee-history.js",
@@ -6091,8 +6191,8 @@
     },
     {
       "path": "tm-referee-loop.js",
-      "sha256": "35f3341c9c83ae65a527903824156d65f428ad6fe7e4b02b85ef660474865e71",
-      "size": 66589
+      "sha256": "a880c03600b3fd0553447e74001076d87a73964b981a6e8e2087df41b8304b80",
+      "size": 69132
     },
     {
       "path": "tm-referee-measures.js",
@@ -6106,8 +6206,8 @@
     },
     {
       "path": "tm-referee-prompt.js",
-      "sha256": "4ea895b13097bc0f5c1e961613dcb49cbd8ffc2e8a774fd99bb417de803fdee7",
-      "size": 31021
+      "sha256": "a79cf270968c98e17f0f473b767ce89635a7074df018956f9c0863dbd19aa42f",
+      "size": 73325
     },
     {
       "path": "tm-referee-read-tools.js",
@@ -6441,8 +6541,8 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "2a42cd51250eb0f7af1e60fe8014d09ce190f85f0814dbf293dd00817c7a18cf",
-      "size": 183160
+      "sha256": "8d528b54f433c629c20316d74a69c756760fe979468a6c608d2397bb730953a1",
+      "size": 183161
     },
     {
       "path": "tm-start-selector.js",
@@ -7421,8 +7521,8 @@
     },
     {
       "path": "ui/screens/battle.css",
-      "sha256": "0e5675d006eac7d67303d8069996dd72131c092b912a10d6fd7adc6ab372624a",
-      "size": 4688
+      "sha256": "4a4ef1c5be7a7e8301dba712051dbc0cd57821e63b23a27af8e1748db0942be0",
+      "size": 5924
     },
     {
       "path": "ui/screens/battle.js",

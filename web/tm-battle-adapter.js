@@ -45,9 +45,26 @@
       }
       defaultStats.push(keys[0]); return d;
     }
+    var g = GMref || (typeof window !== 'undefined' && window.GM) || (typeof GM !== 'undefined' ? GM : null);
+    var portrait = (c && typeof c.portrait === 'string' && c.portrait.trim()) ? c.portrait.trim() : '';
+    if (!portrait && c && typeof c.avatar === 'string' && c.avatar.trim()) portrait = c.avatar.trim();
+    if (!portrait && g) {
+      var empObj = g.emperor || g.player || null;
+      var empName = empObj && (empObj.name || empObj['姓名'] || empObj.emperorName || '');
+      if (empObj && name && empName && (empName === name || name.indexOf(empName) >= 0) && typeof empObj.portrait === 'string' && empObj.portrait.trim()) {
+        portrait = empObj.portrait.trim();
+      }
+    }
+    if (!portrait && (name || (c && (c.name || c['姓名'])))) {
+      try {
+        var wa = typeof window !== 'undefined' && window.TM && window.TM.WorkshopAssets;
+        if (wa && typeof wa.portraitFor === 'function') portrait = String(wa.portraitFor((c && (c.name || c['姓名'])) || name) || '').trim();
+      } catch (e) { /* workshop portrait lookup is optional */ }
+    }
     return {
       n: (c && (c.name || c['姓名'])) || name || '裨将',
       characterId: c ? String(c.id || c.characterId || c.charId || '') : '',
+      portrait: portrait,
       recognized: !!c, role: name || c || resolved.requestedId ? 'commander' : 'deputy',
       available: !(c && (c.alive === false || c.dead === true || c.capturedBy)),
       defaultStats: defaultStats,
@@ -85,6 +102,7 @@
       supply: Math.round(army && army.supply != null ? Number(army.supply) : 80),
       gen: gen
     };
+    if (u.cardArt || u.portrait || u.image) tok.cardArt = String(u.cardArt || u.portrait || u.image).trim();
     if (Array.isArray(u.flags) && u.flags.length) {   // 修饰位透传(识别瀑布正则+LLM词典直出)·原型 spread 进 sim 单位·hasFlag 消费
       var fl = u.flags.filter(function (f) { return TOKEN_FLAGS[f]; });
       if (fl.length) tok.flags = fl;

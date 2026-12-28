@@ -4,13 +4,20 @@
   const identity=()=>new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);
   function multiply(a,b){const o=new Float32Array(16);for(let c=0;c<4;c++)for(let r=0;r<4;r++)for(let k=0;k<4;k++)o[c*4+r]+=a[k*4+r]*b[c*4+k];return o;}
   function matrix(center,radius){
-    const sun=[-.5,-.6,.82],len=Math.hypot(...sun),z=sun.map(v=>v/len),x=[-z[1],z[0],0],xl=Math.hypot(...x);for(let i=0;i<3;i++)x[i]/=xl;const y=[z[1]*x[2]-z[2]*x[1],z[2]*x[0]-z[0]*x[2],z[0]*x[1]-z[1]*x[0]],eye=center.map((v,i)=>v+z[i]*30000),dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0);
+    const sun=[-.54,-.54,.66],len=Math.hypot(...sun),z=sun.map(v=>v/len),x=[-z[1],z[0],0],xl=Math.hypot(...x);for(let i=0;i<3;i++)x[i]/=xl;const y=[z[1]*x[2]-z[2]*x[1],z[2]*x[0]-z[0]*x[2],z[0]*x[1]-z[1]*x[0]],eye=center.map((v,i)=>v+z[i]*30000),dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0);
     const view=new Float32Array([x[0],y[0],z[0],0,x[1],y[1],z[1],0,x[2],y[2],z[2],0,-dot(x,eye),-dot(y,eye),-dot(z,eye),1]),ortho=new Float32Array([1/radius,0,0,0,0,1/radius,0,0,0,0,-2/65000,0,0,0,-1,1]);return multiply(ortho,view);
   }
   const vertexDecl='uniform mat4 uShadow0,uShadow1;varying vec4 vShadow0,vShadow1;';
   const fragmentDecl=`uniform sampler2D uShadowTex0,uShadowTex1;uniform vec4 uShadowOptions;varying vec4 vShadow0,vShadow1;
-    float shadowSample(sampler2D tex,vec3 p,float pixel){if(p.x<0.0||p.y<0.0||p.x>1.0||p.y>1.0||p.z<0.0||p.z>1.0)return 1.0;float s=0.0;for(int i=0;i<2;i++)for(int j=0;j<2;j++){float depth=texture2D(tex,p.xy+(vec2(float(i),float(j))-.5)*pixel*1.5).r;s+=step(p.z-uShadowOptions.z,depth);}return .36+.64*s*.25;}
-    float landscapeShadow(){if(uShadowOptions.w<.5)return 1.0;vec3 p0=vShadow0.xyz/vShadow0.w*.5+.5,p1=vShadow1.xyz/vShadow1.w*.5+.5;float farS=shadowSample(uShadowTex1,p1,uShadowOptions.y);float edge=min(min(p0.x,p0.y),min(1.0-p0.x,1.0-p0.y));return mix(farS,shadowSample(uShadowTex0,p0,uShadowOptions.x),clamp(edge*16.0,0.0,1.0));}`;
+    float shadowSample(sampler2D tex,vec3 p,float pixel){if(p.x<0.0||p.y<0.0||p.x>1.0||p.y>1.0||p.z<0.0||p.z>1.0)return 1.0;float s=0.0;float b=p.z-uShadowOptions.z;float r=pixel*1.25;
+      s+=step(b,texture2D(tex,p.xy+vec2(-r,-r)).r);s+=step(b,texture2D(tex,p.xy+vec2(r,-r)).r);
+      s+=step(b,texture2D(tex,p.xy+vec2(-r,r)).r);s+=step(b,texture2D(tex,p.xy+vec2(r,r)).r);
+      return .26+.74*(s*.25);}
+    float landscapeShadow(){if(uShadowOptions.w<.5)return 1.0;vec3 p0=vShadow0.xyz/vShadow0.w*.5+.5;float edge=min(min(p0.x,p0.y),min(1.0-p0.x,1.0-p0.y));
+      if(edge>.08)return shadowSample(uShadowTex0,p0,uShadowOptions.x);
+      vec3 p1=vShadow1.xyz/vShadow1.w*.5+.5;float farS=shadowSample(uShadowTex1,p1,uShadowOptions.y);
+      if(edge<=0.0)return farS;
+      return mix(farS,shadowSample(uShadowTex0,p0,uShadowOptions.x),clamp(edge*12.5,0.0,1.0));}`;
   function create(gl,compile){
     const supported=!!gl.getExtension('WEBGL_depth_texture')&&!!gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER,gl.HIGH_FLOAT).precision,limit=gl.getParameter(gl.MAX_TEXTURE_SIZE),locations=new Map(),maps=[];let quality='balanced',reason=supported?'':'depth-texture-or-precision-unavailable',lastKey='',center=null,draws=0;
     const depthProgram=compile('attribute vec3 aPos;uniform mat4 uMVP;void main(){gl_Position=uMVP*vec4(aPos,1.0);}','precision mediump float;void main(){gl_FragColor=vec4(1.0);}');

@@ -132,6 +132,9 @@ release-hot/hot-latest.json
 # 剧本工坊舆图的浮雕底图：开舆图时直接读，新检出与热更都得带上（来源与生成器见同目录 .md）
 !web/workshop-atlas/img/workshop-map-relief.webp
 
+# Tactical battle unit card artwork: required by fresh checkouts and Pages.
+!web/battle/assets/cards/*.jpg
+
 # Local test profiles and duplicated snapshots stay on disk.
 docs/**/sessionData/
 docs/**/userData/

@@ -5,7 +5,7 @@
  */
 (function () {
   'use strict';
-  var BATTLE_URL = 'battle/index.html?v=20260914-battle7'; // 带缓存戳，避免旧iframe协议配新主游戏
+  var BATTLE_URL = 'battle/index.html?v=20261228-phys2'; // 带缓存戳，避免旧iframe协议配新主游戏
   var START_TIMEOUT = 12000;
 
   function launch(config) {
@@ -21,17 +21,20 @@
       iframe.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;border:0;display:block;';
       iframe.src = BATTLE_URL;
       var bar = document.createElement('div');
-      bar.style.cssText = 'position:absolute;top:8px;right:10px;z-index:10;';
+      bar.className = 'tm-battle-embed-bar';
+      bar.style.cssText = 'position:absolute;top:11px;right:14px;z-index:10;';
       var abortBtn = document.createElement('button');
       abortBtn.type = 'button';
+      abortBtn.className = 'tm-battle-embed-abort';
       abortBtn.textContent = '✕ 放弃·转庙算';
-      abortBtn.style.cssText = 'font:13px/1 serif;color:#e8d6a8;background:rgba(20,14,8,.86);border:1px solid #8a6a2a;border-radius:4px;padding:6px 11px;cursor:pointer;';
+      abortBtn.style.cssText = 'font:13px/1 serif;color:#ecd29a;background:rgba(24,13,7,.9);border:1px solid #8a6a2a;border-radius:18px;padding:9px 14px;cursor:pointer;';
       bar.appendChild(abortBtn);
       overlay.appendChild(iframe);
       overlay.appendChild(bar);
       var progress = document.createElement('div');
-      progress.textContent = '正在准备战场…';
-      progress.style.cssText = 'position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#e8d6a8;background:#0a0907;font:18px serif;pointer-events:none;';
+      progress.className = 'tm-battle-embed-loading';
+      progress.textContent = '正在整军布阵…';
+      progress.style.cssText = 'position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#ecd29a;background:#0f0805;font:20px serif;letter-spacing:.2em;pointer-events:none;';
       overlay.insertBefore(progress, bar);
 
       var done = false, started = false, retryTimer = null, deadline = null;

@@ -174,6 +174,10 @@ module.exports=async function({win,check,results,deadlineAt}){
    state=await lifeStatus();assert(state.status!=='done'&&state.follow&&state.follow.question,JSON.stringify(state));
    const savedFollow=await js(`(async()=>{const x=await tianming.saveProject('请益追问正式恢复验收',_buildSaveState({format:'project',detach:true}));if(!x.success)throw Error(x.error);const list=await tianming.listSaves(),row=list.files.find(v=>v.storageKey===x.storageKey),loaded=await tianming.loadProject(row);if(!loaded.success)throw Error(loaded.error);const before=window._tmLoadGen||0;await fullLoadGame(loaded.data,{source:'npc-life-followup-reload',preserveTimeline:true});return{save:x.storageKey,before,after:window._tmLoadGen||0,status:GM._npcPlans.find(p=>p.id===${JSON.stringify(consultationId)}&&p.actorId==='local-player'&&p.targetId==='local-b')?.status};})()`);
    assert(savedFollow.after>savedFollow.before&&savedFollow.status&&savedFollow.status!=='done',JSON.stringify(savedFollow));
+   // Even when all same-city messages settle the same day, this test must
+   // exercise one genuine committed turn after reloading the pending follow-up.
+   await formalTurn();
+   state=await lifeStatus();assert(state&&state.id===consultationId,JSON.stringify(state));
    for(let i=0;i<8;i++){state=await lifeStatus();if(state.status==='awaiting_followup_response'||state.status==='awaiting_feedback'||state.status==='done')break;await formalTurn();}
    state=await lifeStatus();
    for(let i=0;i<8&&state.status!=='awaiting_feedback'&&state.status!=='done';i++){await formalTurn();state=await lifeStatus();}

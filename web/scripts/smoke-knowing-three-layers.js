@@ -954,31 +954,379 @@ function makeSandbox(opts) {
     });
   }
 
-  // 10. 棘轮守卫负对照：直接调用真实 lint-knowing-access.js checkFileContent 验证三类违例拦截
-  await test('10. 棘轮守卫负对照：拦截演员提示词直读 GM、别名直读 GM.news/knows 与 tm-knowing 偷读演员交接', () => {
+  // 10. 棘轮守卫负对照：直接调用真实 lint-knowing-access.js checkFileContent 验证三类违例拦截（含括号/解构/可选链）
+  await test('10. 棘轮守卫负对照：拦截演员提示词直读 GM、别名/括号/解构/可选链直读 GM.news/knows 与 tm-knowing 偷读演员交接', () => {
     const guard = require('./lint-knowing-access.js');
 
-    // 负对照 1：演员提示词直接读 GM / 全量别名 / getGame
+    // 负对照 1：演员提示词直接读 GM / 全量别名 / getGame / 括号 / 解构
     const badActor1 = guard.checkFileContent('tm-actor-prompt.js', 'var x = GM.activeSchemes;\n');
     assert.equal(badActor1.ok, false, '演员提示词直读 GM.activeSchemes 必须拦截');
     const badActor2 = guard.checkFileContent('tm-actors-context.js', 'var g = globalThis.GM;\n');
     assert.equal(badActor2.ok, false, '演员提示词全量引用 globalThis.GM 必须拦截');
     const badActor3 = guard.checkFileContent('tm-actor-brief.js', 'var w = getGame();\n');
     assert.equal(badActor3.ok, false, '演员提示词调 getGame() 必须拦截');
+    const badActor4 = guard.checkFileContent('tm-actor-prompt.js', 'var g = window["GM"];\n');
+    assert.equal(badActor4.ok, false, '演员提示词括号访问 window["GM"] 必须拦截');
+    const badActor5 = guard.checkFileContent('tm-actor-prompt.js', 'const { GM: state } = globalThis;\n');
+    assert.equal(badActor5.ok, false, '演员提示词解构 globalThis.GM 必须拦截');
     const goodActor = guard.checkFileContent('tm-actor-prompt.js', 'var k = TM.Knowing.of(ch, { day: d });\nvar p = TM.Person.brief(ch);\n');
     assert.equal(goodActor.ok, true, '合规经 TM.Knowing / TM.Person 读取不得误报');
 
-    // 负对照 2：非豁免文件绕过 TM.Knowing 直碰 GM.news / GM.knows（含全量别名）
-    const badDirect = guard.checkFileContent('tm-memorials.js', 'var list = GM.news.slice();\n');
-    assert.equal(badDirect.ok, false, '非豁免文件直读 GM.news 必须拦截');
-    const badAlias = guard.checkFileContent('tm-chaoyi.js', 'var myG = global.GM;\nvar k = myG.knows;\n');
-    assert.equal(badAlias.ok, false, '非豁免文件经别名直读 GM.knows 必须拦截');
+    // 负对照 2：非豁免文件绕过 TM.Knowing 直碰 GM.news / GM.knows（含别名、括号、模板字面量、解构、可选链）
+    const ledgerBypassSamples = [
+      'var list = GM.news.slice();',
+      'var myG = global.GM;\nvar k = myG.knows;',
+      'var a = GM["news"];',
+      'var b = GM[`knows`];',
+      'var c = GM?.news;',
+      'var d = GM?.["knows"];',
+      'var e = getGame()?.knows;',
+      'const { news } = GM;',
+      'const { knows: myK } = window["GM"];',
+      'const { GM: { news: n2 } } = globalThis;',
+      'const key = "knows";\nvar z = GM[key];'
+    ];
+    for (const sample of ledgerBypassSamples) {
+      const r = guard.checkFileContent('tm-memorials.js', sample + '\n');
+      assert.equal(r.ok, false, '非豁免文件绕过写法必须拦截：' + sample);
+    }
 
-    // 负对照 3：tm-knowing.js 偷读演员交接/常例/扮演想法
-    const badInternal1 = guard.checkFileContent('tm-knowing.js', 'var h = g.actors;\n');
-    assert.equal(badInternal1.ok, false, 'tm-knowing.js 读 g.actors 必须拦截');
-    const badInternal2 = guard.checkFileContent('tm-knowing.js', 'var s = row.standingRules;\nvar t = row.actingThought;\n');
-    assert.equal(badInternal2.ok, false, 'tm-knowing.js 读 standingRules/actingThought 必须拦截');
+    // 负对照 3：tm-knowing.js 偷读演员交接/常例/扮演想法（含括号、解构、可选链）
+    const internalBypassSamples = [
+      'var h = g.actors;',
+      'var s = row.standingRules;\nvar t = row.actingThought;',
+      'var h2 = g["actors"];',
+      'var h3 = g?.actors;',
+      'const { actors } = g;',
+      'var t2 = row?.["actingThought"];',
+      'const { standingRules } = row;'
+    ];
+    for (const sample of internalBypassSamples) {
+      const r = guard.checkFileContent('tm-knowing.js', sample + '\n');
+      assert.equal(r.ok, false, 'tm-knowing 禁区写法必须拦截：' + sample);
+    }
+  });
+
+  // 11. 阻塞回归 1：私信限知（traveling/intercepted_forging/blocked/recipient_unavailable/换角/跨剧本隔离）
+  await test('11. 私信限知回归：在途/伪造/阻断/不可达不可读，换角不承接原玩家旧信，跨剧本隔离', () => {
+    const c = makeSandbox();
+    const K = c.TM.Knowing;
+    c.GM.sid = 'sc-current';
+    c.GM.startContext = { playerCharacterId: 'c-lord', currentPlayerCharacterId: 'c-lord' };
+    c.GM.letters = [
+      { id: 'L-ok', _sid: 'sc-current', fromId: 'c-a', from: '沈毅', toId: 'c-b', to: '周衡', status: 'delivered', delivered: true, sentDay: 5, deliveredDay: 9, content: '已正式送达的公函正文' },
+      { id: 'L-trav', _sid: 'sc-current', fromId: 'c-a', from: '沈毅', toId: 'c-b', to: '周衡', status: 'traveling', sentDay: 8, _deliveryDay: 15, content: '驿递在途未结算密信' },
+      { id: 'L-forge', _sid: 'sc-current', fromId: 'c-a', from: '沈毅', toId: 'c-b', to: '周衡', status: 'intercepted_forging', sentDay: 7, content: '截获伪造中的信件正文' },
+      { id: 'L-forged-flag', _sid: 'sc-current', fromId: 'c-a', from: '沈毅', toId: 'c-b', to: '周衡', status: 'delivered', _isForged: true, sentDay: 7, content: '敌方伪造回函正文' },
+      { id: 'L-blk', _sid: 'sc-current', fromId: 'c-a', from: '沈毅', toId: 'c-b', to: '周衡', status: 'blocked', sentDay: 7, content: '被中书门下阻断的密信' },
+      { id: 'L-unavail', _sid: 'sc-current', fromId: 'c-a', from: '沈毅', toId: 'c-b', to: '周衡', status: 'delivered', _deliveryOutcome: 'recipient_unavailable', sentDay: 7, content: '收件人不可达的退信' },
+      { id: 'L-other-sc', _sid: 'sc-other-scenario', fromId: 'c-a', from: '沈毅', toId: 'c-b', to: '周衡', status: 'delivered', delivered: true, sentDay: 5, content: '另一剧本的旧信绝不可串入' },
+      { id: 'L-legacy-p-out', _sid: 'sc-current', from: '玩家', toId: 'c-b', to: '周衡', status: 'delivered', delivered: true, sentDay: 4, content: '原主角亲笔寄出的旧密信' },
+      { id: 'L-legacy-p-in', _sid: 'sc-current', fromId: 'c-b', from: '周衡', to: '玩家', status: 'delivered', delivered: true, sentDay: 5, content: '专呈原主角的旧来函' }
+    ];
+
+    // c-b 只能看到 L-ok 与寄给/来自 c-lord 的两封合法信，绝看不到 traveling/intercepted_forging/_isForged/blocked/recipient_unavailable/跨剧本信
+    const kB = K.of('c-b', { world: c.GM, day: 10 });
+    const bIds = kB.self.letters.map((x) => x.id);
+    assert.equal(bIds.includes('L-ok'), true);
+    for (const forbidden of ['L-trav', 'L-forge', 'L-forged-flag', 'L-blk', 'L-unavail', 'L-other-sc']) {
+      assert.equal(bIds.includes(forbidden), false, '收件人不得读出 ' + forbidden);
+    }
+    assert.doesNotMatch(JSON.stringify(kB.self.letters), /驿递在途未结算|截获伪造|敌方伪造回函|被中书门下阻断|收件人不可达|另一剧本/);
+
+    // 换角（玩家附身切换到 c-a）：新主角 c-a 绝不能读原主角 c-lord 的无 ID「玩家」旧信；原主角 c-lord 仍保留自己的旧信
+    c.GM.playerCharacterId = 'c-a';
+    c.GM.startContext.currentPlayerCharacterId = 'c-a';
+    c.GM._possessMeta = { originId: 'c-lord', targetId: 'c-a', turn: 2 };
+    c.GM.chars.find((x) => x.id === 'c-lord').isPlayer = false;
+    c.GM.chars.find((x) => x.id === 'c-a').isPlayer = true;
+
+    const kNewPlayer = K.of('c-a', { world: c.GM, day: 10 });
+    assert.doesNotMatch(JSON.stringify(kNewPlayer.self.letters), /原主角亲笔寄出|专呈原主角的旧来函|另一剧本|敌方伪造回函/);
+    const kOrigPlayer = K.of('c-lord', { world: c.GM, day: 10 });
+    assert.match(JSON.stringify(kOrigPlayer.self.letters), /原主角亲笔寄出/);
+    assert.match(JSON.stringify(kOrigPlayer.self.letters), /专呈原主角的旧来函/);
+
+    // 若 _possessMeta 丢失 originId，保守失败闭合：新旧视角均不凭裸「玩家」乱认
+    c.GM._possessMeta = { targetId: 'c-a', turn: 2 };
+    assert.doesNotMatch(JSON.stringify(K.of('c-a', { world: c.GM, day: 10 }).self.letters), /原主角亲笔寄出|专呈原主角的旧来函/);
+  });
+
+  // 12. 阻塞回归 2：知情人稳定 ID 严禁回退同名 + shareKnows 批量原子性
+  await test('12. 知情人身份严格性与 shareKnows 批量原子性：无效 ID 不回退同名，第二人失败整批回滚', () => {
+    const c = makeSandbox();
+    const K = c.TM.Knowing;
+
+    // 12a. 无效稳定 ID 配合法姓名 → 绝不可回退匹配到沈毅
+    const badRef = K.addKnows(c.GM, { what: '私藏官印于后院井下', secret: true, knowers: [{ id: 'c-invalid-999', name: '沈毅' }], day: 10 });
+    assert.equal(badRef.ok, false, '无效稳定 ID 绝不可回退到同名人物');
+    assert.equal(K.of({ id: 'c-invalid-999', name: '沈毅' }, { world: c.GM, day: 10 }), null);
+
+    // 12b. 稳定 ID 与姓名冲突 → 拒收
+    const conflictRef = K.addKnows(c.GM, { what: '私藏官印于后院井下', secret: true, knowers: [{ id: 'c-a', name: '周衡' }], day: 10 });
+    assert.equal(conflictRef.ok, false, '稳定 ID 与姓名不符必须拒收');
+
+    // 12c. 批量 shareKnows 第二人失败（无效 ID / 同名歧义 / 不存在编号）→ 第一人 c-c 绝不可获得秘密
+    const sec = K.addKnows(c.GM, { what: '密谋于冬至夜劫运粮船', secret: true, knowers: ['c-a'], day: 10 });
+    assert.equal(sec.ok, true);
+
+    const failBatch1 = K.shareKnows(c.GM, sec.id, ['c-c', { id: 'c-invalid-999', name: '周衡' }]);
+    assert.equal(failBatch1.ok, false);
+    assert.equal(K.of('c-c', { world: c.GM, day: 10 }).personal.length, 0, '第二人无效 ID 失败时第一人 c-c 绝不可获得秘密');
+
+    const failBatch2 = K.shareKnows(c.GM, sec.id, ['c-c', '张林']);
+    assert.equal(failBatch2.ok, false);
+    assert.equal(K.of('c-c', { world: c.GM, day: 10 }).personal.length, 0, '第二人同名歧义失败时第一人 c-c 绝不可获得秘密');
+
+    const failBatch3 = K.shareKnows(c.GM, sec.id, ['c-c', 'c-ghost-id']);
+    assert.equal(failBatch3.ok, false);
+    assert.equal(K.of('c-c', { world: c.GM, day: 10 }).personal.length, 0, '第二人不存在编号失败时第一人 c-c 绝不可获得秘密');
+
+    // 全部有效才原子落账
+    const okBatch = K.shareKnows(c.GM, sec.id, ['c-c', 'c-d']);
+    assert.equal(okBatch.ok, true);
+    assert.equal(K.of('c-c', { world: c.GM, day: 10 }).personal.length, 1);
+    assert.equal(K.of('c-d', { world: c.GM, day: 10 }).personal.length, 1);
+  });
+
+  // 13. 阻塞回归 3：同名异地（不同稳定 regionId 共用同一地名）绝不串消息
+  await test('13. 同名异地隔离：不同稳定 regionId 虽同名「青州」，不可达孤岛绝不收到大陆青州消息', () => {
+    const c = makeSandbox();
+    const K = c.TM.Knowing;
+    c.GM.mapData.regions.push(
+      { id: 'reg-qing-main', name: '青州', province: '青州道', geographicCenter: [117.0, 35.0], neighbors: ['reg-cap'] },
+      { id: 'reg-qing-island', name: '青州', province: '海疆道', geographicCenter: [129.0, 35.0], neighbors: [] }
+    );
+    c.GM.chars.push(
+      { id: 'c-qing-main', name: '齐通', alive: true, factionId: 'fac-alpha', faction: '宣平朝', location: '青州', regionId: 'reg-qing-main', loyalty: 70 },
+      { id: 'c-qing-isl', name: '海客', alive: true, factionId: 'fac-alpha', faction: '宣平朝', location: '青州', regionId: 'reg-qing-island', loyalty: 60 }
+    );
+
+    const nLoc = K.addNews(c.GM, { layer: 'local', at: 'reg-qing-main', day: 10, size: 1, text: '大陆青州盐仓今晨失火' });
+    const nWld = K.addNews(c.GM, { layer: 'world', at: 'reg-qing-main', day: 10, size: 5, text: '大陆青州颁行盐政新规' });
+    assert.equal(nLoc.ok, true);
+    assert.equal(nWld.ok, true);
+
+    // 大陆青州本地人当日即见；同名孤岛青州推进 100 天亦零收到
+    assert.equal(K.of('c-qing-main', { world: c.GM, day: 10 }).local.some((x) => x.id === nLoc.id), true);
+    assert.equal(K.of('c-qing-main', { world: c.GM, day: 10 }).world.some((x) => x.id === nWld.id), true);
+
+    const kIsl10 = K.of('c-qing-isl', { world: c.GM, day: 10 });
+    const kIsl100 = K.of('c-qing-isl', { world: c.GM, day: 100 });
+    assert.doesNotMatch(JSON.stringify(kIsl10) + JSON.stringify(kIsl100), /大陆青州盐仓|大陆青州颁行/, '同名异地不可达孤岛绝不可凭同名串收远方消息');
+  });
+
+  // 14. 阻塞回归 4：400 条地方消息挤掉旧天下消息 + 存读档后，残存 evtLog 绝不绕过传播泄给孤岛或远方在途人物
+  await test('14. 消息裁剪墓碑与存读档防旁路：400+ 地方消息挤掉旧天下消息后，残存 evtLog 不泄给孤岛或远方在途人物', () => {
+    const c = makeSandbox();
+    const K = c.TM.Knowing;
+
+    // 写入两条天下消息并同步留存 evtLog 镜像（一条带 ref，一条无 ref 且故意超 50 字测试压缩+裁剪双重防旁路）
+    const w1 = K.addNews(c.GM, { layer: 'world', at: 'reg-cap', day: 10, size: 5, text: '中京朝廷颁行西北屯田新法，各州依限造册呈报', source: { kind: 'referee_message', ref: 'ref-world-01' } });
+    const w2 = K.addNews(c.GM, { layer: 'world', at: 'reg-cap', day: 10, size: 5, text: '中京礼部通谕天下郡县重修乡约礼俗并按季汇核呈送御览以备查考' });
+    assert.equal(w1.ok && w2.ok, true);
+    c.GM.evtLog.push(
+      { turn: 2, day: 10, type: '天下', credibility: 'public', ref: 'ref-world-01', text: '【中京府】中京朝廷颁行西北屯田新法，各州依限造册呈报' },
+      { turn: 2, day: 10, type: '天下', credibility: 'public', text: '【中京府】中京礼部通谕天下郡县重修乡约礼俗并按季汇核呈送御览以备查考' }
+    );
+
+    // 灌入 410 条更新且未压缩的地方消息（day=15 > 10），彻底把 day=10 的 w1、w2 挤出 400 条 GM.news
+    for (let i = 0; i < 410; i++) {
+      K.addNews(c.GM, { layer: 'local', at: 'reg-cap', day: 15, size: 1, text: '近畿地方琐闻第' + i + '条市井动态' });
+    }
+    assert.equal(c.GM.news.length, 400);
+    assert.equal(c.GM.news.some((n) => n.id === w1.id || n.id === w2.id), false, '两条旧天下消息确已被挤出 GM.news');
+
+    // 再补一条仅被过期压缩（留在 GM.news 但正文已截短至 <=48 字）的超长天下消息，核验压缩后同样不经 evtLog 旁路泄漏
+    const w3 = K.addNews(c.GM, { layer: 'world', at: 'reg-cap', day: 16, size: 5, text: '中京户部通令各省核查历年积欠盐税并限期造具清册逐级报部覆核备查' });
+    assert.equal(w3.ok, true);
+    c.GM.evtLog.push({ turn: 2, day: 16, type: '天下', credibility: 'public', text: '【中京府】中京户部通令各省核查历年积欠盐税并限期造具清册逐级报部覆核备查' });
+    K.pruneNews(c.GM, 100);
+    const w3InNews = c.GM.news.find((n) => n.id === w3.id);
+    assert.ok(w3InNews && w3InNews.compressed === true, 'w3 应被过期压缩但仍保留原文哈希');
+
+    // 经真实 tm-save-lifecycle.js 存盘/恢复往返，确认墓碑持久化不丢
+    const saveCtx = vm.createContext({
+      console: { log() {}, warn() {}, error() {} },
+      Math, Date, JSON, Array, Object, String, Number, Boolean, RegExp, Error, Map, Set,
+      GM: plain(c.GM),
+      P: { conf: {}, ai: {}, scenarios: [] },
+      TM: { errors: { captureSilent() {}, capture() {} }, PopulationSchema: { normalize() {} } },
+      _safeClone: (v) => JSON.parse(JSON.stringify(v)),
+      document: { getElementById: () => null },
+      _tmReconcileFactionLivingWorld() {},
+      _tmNormalizeCoreWorldCollections() {},
+      _tmEnsureCampaignId() {},
+      _tmEnsureTimelineIdentity() {},
+      _tmMigrateCoreStableIds() {},
+      _ensurePDefaults() {},
+      _tmHasOwn: (o, k) => Object.prototype.hasOwnProperty.call(o, k),
+      _dbg() {}
+    });
+    saveCtx.window = saveCtx;
+    saveCtx.globalThis = saveCtx;
+    const lifecycleSrc = fs.readFileSync(path.join(WEB, 'tm-save-lifecycle.js'), 'utf8');
+    ['_ensureGMDefaults', '_prepareGMForSave', '_restoreSavedFields'].forEach((fn) => {
+      vm.runInContext(functionSource(lifecycleSrc, fn), saveCtx, { filename: 'tm-save-lifecycle.js:' + fn });
+    });
+    const prep = saveCtx._prepareGMForSave(saveCtx.GM, saveCtx.P);
+    saveCtx.GM = JSON.parse(JSON.stringify(prep.GM));
+    saveCtx._restoreSavedFields();
+    c.GM = saveCtx.GM;
+
+    // 孤岛推进至第 120 日仍不可收到被挤掉或被压缩的天下消息（travelDays=0 旁路已封死）
+    const kIsl = K.of('c-island', { world: c.GM, day: 120 });
+    assert.doesNotMatch(JSON.stringify(kIsl.world), /西北屯田新法|重修乡约礼俗|积欠盐税/, '消息裁剪/压缩后孤岛绝不可经残存 evtLog 绕过传播');
+
+    // 远方边将 c-e（11.4 日路程）在第 12 日（仅过 2 日）同样不得经 evtLog 提前收到
+    const kE12 = K.of('c-e', { world: c.GM, day: 12 });
+    assert.doesNotMatch(JSON.stringify(kE12.world), /西北屯田新法|重修乡约礼俗|积欠盐税/, '在途远方守将绝不可经残存 evtLog 提前获知');
+  });
+
+  // 15. 阻塞回归 5：心得确定性硬闸（NPC ID 撞玩家姓名、secret:false 未告知玩家的私人陈述、about 字段原文）
+  await test('15. 心得防泄硬闸回归：拦 NPC ID 撞玩家姓名、未告知玩家的 secret:false 私人陈述与 about 字段原文', async () => {
+    const c = boot('https://example.invalid/v1/messages', {
+      before: [
+        'tm-sim-time.js',
+        'tm-timeline.js',
+        'tm-map-route-days.js',
+        'tm-mechanics-world.js',
+        'tm-seat.js',
+        'tm-perspective-infer.js',
+        'tm-matters.js',
+        'tm-office-system.js',
+        'tm-start-contracts.js',
+        'tm-start-world.js',
+        'tm-ai-change-pathutils.js',
+        'tm-ai-change-army.js',
+        'tm-ai-change-narrative.js',
+        'generated/tm-ai-change-applier.bundle.js',
+        'tm-ai-apply-deaths.js',
+        'tm-endturn-mode-contract.js',
+        'tm-endturn-validity.js',
+        'tm-endturn-reliability.js'
+      ],
+      after: [
+        'tm-referee-writes.js',
+        'tm-referee-measures.js',
+        'tm-referee-write-timeline.js',
+        'tm-referee-write-message.js',
+        'tm-referee-write-fallback.js',
+        'tm-referee-read-tools.js',
+        'tm-referee-prompt.js',
+        'tm-referee-casebook.js',
+        'tm-referee-harness.js',
+        'tm-referee-history.js',
+        'tm-knowing.js'
+      ],
+      globals: {
+        SettlementPipeline: { register() {} },
+        GameHooks: { on() {}, emit() {} },
+        checkPersonalityEvolution() {},
+        addEB(type, text, opts) {
+          c.GM.evtLog.push(Object.assign({ turn: c.GM.turn, day: c.TM.SimTime.now(c.GM), type, text }, opts || {}));
+        },
+        recordUnappliedChange() {},
+        _dbg() {},
+        escHtml: String,
+        getTSText: (t) => '第' + t + '回合'
+      }
+    });
+    ['_tmPlayerFaction', '_tmIsPlayerFaction'].forEach((fn) => {
+      vm.runInContext(functionSource(fs.readFileSync(path.join(WEB, 'tm-utils.js'), 'utf8'), fn), c, { filename: 'tm-utils.js:' + fn });
+    });
+
+    // 故意让一名非玩家 NPC 的 id 恰好等于玩家唯一姓名「林昭」，检验不会误判玩家为知情者
+    c.GM = {
+      turn: 4,
+      simDay: 90,
+      _tmTime: { version: 1, currentDay: 90, turn: 4, legacy: { throughTurn: 1, daysPerTurn: 30, source: 'test' }, segments: [{ startTurn: 1, startDay: 0, daysPerTurn: 30 }], receipts: {} },
+      _capital: '中京府',
+      playerCharacterId: 'c-lord',
+      facs: [{ id: 'fac-alpha', name: '宣平朝', isPlayer: true, leaderId: 'c-lord', capital: '中京府', capitalRegionId: 'reg-cap', strength: 70, economy: 65 }],
+      chars: [
+        { id: 'c-lord', name: '林昭', isPlayer: true, alive: true, factionId: 'fac-alpha', faction: '宣平朝', officialTitle: '国主', location: '中京府', regionId: 'reg-cap', loyalty: 100 },
+        { id: '林昭', name: '赵某', alive: true, factionId: 'fac-alpha', faction: '宣平朝', officialTitle: '库吏', location: '中京府', regionId: 'reg-cap', loyalty: 65 },
+        { id: 'c-a', name: '沈毅', alive: true, factionId: 'fac-alpha', faction: '宣平朝', officialTitle: '尚书', location: '中京府', regionId: 'reg-cap', loyalty: 70 }
+      ],
+      armies: [], parties: [], classes: [], items: [], vars: {},
+      adminHierarchy: { player: { factionId: 'fac-alpha', divisions: [{ id: 'div-cap', name: '中京府', mapRegionId: 'reg-cap' }] } },
+      mapData: makeGeoMap(),
+      guoku: { money: 10000, grain: 5000, cloth: 2000 },
+      neitang: { money: 2000 },
+      minxin: { trueIndex: 60, perceivedIndex: 60, revolts: [] },
+      corruption: { trueIndex: 20, overall: 20 },
+      activeWars: [], treaties: [], activeDisasters: [], activeEdicts: [], activeProjects: [],
+      memorials: [], currentIssues: [], evtLog: [], shijiHistory: [],
+      _turnReport: [], _unappliedChanges: [], turnChanges: { variables: [], characters: [] }, _aiMemory: [],
+      knows: [
+        // 1) NPC ID 为「林昭」（撞玩家名），但真实玩家是 c-lord，不得误认玩家已知
+        { id: 'know_col', what: '库吏暗将南库银锭换成铅锡充数', secret: true, knowers: ['林昭'], day: 88, about: '南库换银案' },
+        // 2) 未告知玩家的私人陈述（secret: false，但 knowers 不含玩家）
+        { id: 'know_priv', what: '沈毅私下对门生断言西仓账册早已短缺六千石', secret: false, knowers: ['c-a'], claimBy: '沈毅', day: 88, about: '西仓私议' },
+        // 3) 秘密原文藏在 about 字段中
+        { id: 'know_about', what: '两人于后堂密谈半个时辰未留文书', secret: true, knowers: ['c-a'], day: 88, about: '北仓盐引暗兑密约' }
+      ]
+    };
+    c.P = {
+      conf: { refereeModeEnabled: true },
+      ai: { key: 'stub-key' },
+      time: { daysPerTurn: 30 },
+      scenarios: [{ id: 'sc-test', name: '测试剧本', era: '宣平' }],
+      playerInfo: { characterName: '林昭', factionId: 'fac-alpha', factionName: '宣平朝' }
+    };
+
+    let auditCalls = 0;
+    let round = 0;
+    let receiptsById = {};
+    const call = async (conv) => {
+      if (conv && conv.system && /核对|心得/.test(conv.system) && (!conv.tools || !conv.tools.length)) {
+        auditCalls++;
+        return { ok: true, stop: 'end_turn', usage: { input: 40, output: 20 }, assistant: { role: 'assistant', text: '{"ok":true,"reason":"stub-approve"}', toolCalls: [] } };
+      }
+      if (conv && conv.system && /史官/.test(conv.system)) {
+        return { ok: true, stop: 'end_turn', usage: { input: 40, output: 20 }, assistant: { role: 'assistant', text: '{"shizhengji":"第四回合常例核办。","shilu":"常例核办。"}', toolCalls: [] } };
+      }
+      round++;
+      if (round === 1) {
+        const firstText = String((conv.messages[0] && conv.messages[0].text) || '');
+        const ids = [];
+        for (const m of firstText.matchAll(/(?:^|\n)[^\n]*?\b(m\d+|facet-[a-z-]+)\b/g)) {
+          if (ids.indexOf(m[1]) < 0) ids.push(m[1]);
+        }
+        const calls = [{ id: 'o1', name: 'openMatter', input: { matter: ids[0] || 'm1' } }];
+        ids.forEach((mid, idx) => {
+          calls.push({ id: 'c' + idx, name: 'closeMatter', input: { matter: mid, account: '本期常规核办无异动。', result: '本期无事' } });
+        });
+        calls.push(
+          { id: 'i1', name: 'recordInsight', input: { name: '撞名库银案门道', when: '查验官库时', body: '谨防库吏暗将南库银锭换成铅锡充数。', sources: [ids[0] || 'm1'] } },
+          { id: 'i2', name: 'recordInsight', input: { name: '私人陈述门道', when: '核对仓粮时', body: '须核查沈毅私下对门生断言西仓账册早已短缺六千石之说。', sources: [ids[0] || 'm1'] } },
+          { id: 'i3', name: 'recordInsight', input: { name: '暗兑密约门道', when: '盘点盐引时', body: '须追查北仓盐引暗兑密约的来龙去脉。', sources: [ids[0] || 'm1'] } },
+          { id: 'i4', name: 'recordInsight', input: { name: '常态核账门道', when: '复核地方日常报表时', body: '应区分正式呈报数与实地复核进度，切勿凭孤证妄断。', sources: [ids[0] || 'm1'] } },
+          { id: 'wm', name: 'writeMemo', input: { summary: '本期常规核办。', mood: '安稳', trends: [], foreshadows: [], openThreads: [], sources: [ids[0] || 'm1'] } }
+        );
+        return { ok: true, stop: 'tool_use', usage: { input: 120, output: 80 }, assistant: { role: 'assistant', text: '结案并提炼心得。', toolCalls: calls } };
+      }
+      if (round === 2) {
+        const last = conv.messages[conv.messages.length - 1];
+        if (last && Array.isArray(last.results)) {
+          last.results.forEach((r) => { receiptsById[r.callId || r.id] = r.content || r.text || ''; });
+        }
+      }
+      return { ok: true, stop: 'end_turn', usage: { input: 60, output: 20 }, assistant: { role: 'assistant', text: '收工。', toolCalls: [] } };
+    };
+
+    const ctx = { input: { edicts: { political: '常规考课' } }, results: {}, meta: { aiMode: 'referee' } };
+    await c.TM.Referee.Harness.run(ctx, { call, historianCall: call, skipPoliticalAdvance: true });
+
+    for (const rid of ['i1', 'i2', 'i3']) {
+      assert.match(String(receiptsById[rid] || ''), /夹带|暗事|未公开|限知|泄/, rid + ' 必须被确定性硬闸拦截，实际：' + receiptsById[rid]);
+    }
+    assert.equal(auditCalls, 1, '三条泄密心得均须在硬闸拦死，仅合法通用心得 i4 进入核对模型');
+    const saved = c.TM.Referee.Prompt.listInsights(c.GM);
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0].name, '常态核账门道');
+    assert.doesNotMatch(JSON.stringify(saved), /南库银锭换成铅锡|西仓账册早已短缺|北仓盐引暗兑密约/);
   });
 
   console.log('[smoke-knowing-three-layers] ' + pass + ' pass / ' + fail + ' fail');

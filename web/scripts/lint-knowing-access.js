@@ -19,6 +19,13 @@ const fs = require('fs');
 const path = require('path');
 const lib = require('./lib-arch-guard.js');
 
+let acorn = null;
+try {
+  acorn = require('acorn');
+} catch (_acornErr) {
+  acorn = null;
+}
+
 const WEB = path.resolve(__dirname, '..');
 const BASELINE_FILE = path.join(lib.BASELINE_DIR, 'knowing-access.json');
 const UPDATE = process.argv.includes('--update');
@@ -45,18 +52,126 @@ const TRACKED_PERSON_PROMPT_FILES = new Set([
   'tm-faction-npc-llm-enrich.js'
 ]);
 
-const GM_READ_RE = /(?<![\w$.])(?:(?:window|global|globalThis|root)\.)?GM\b|\bgetGame\s*\(/;
-const DIRECT_LEDGER_RE = /(?<![\w$.])(?:(?:window|global|globalThis|root)\.)?GM\.(?:news|knows)\b/;
-const GM_ALIAS_DECL_RE = /\b(?:var|let|const)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:(?:(?:window|global|globalThis|root)\.)?GM\b(?!\s*[.\[])|getGame\s*\()/g;
-const FORBIDDEN_KNOWING_INTERNAL_RE = /\.actors\b|\bstandingRules\b|\bactingThought\b|\bactorHandoff\b|\bactorLogs\b/;
+const GLOBAL_ROOTS = new Set(['window', 'global', 'globalThis', 'root']);
+const LEDGER_KEYS = new Set(['news', 'knows']);
+const FORBIDDEN_INTERNAL_KEYS = new Set(['actors', 'standingRules', 'actingThought', 'actorHandoff', 'actorLogs']);
+const FORBIDDEN_BARE_IDS = new Set(['standingRules', 'actingThought', 'actorHandoff', 'actorLogs']);
 const RESERVED_ALIAS = new Set(['GM', 'P', 'TM', 'window', 'global', 'globalThis', 'root', 'self', 'this']);
+
+const GM_READ_RE = /(?<![\w$.])(?:(?:window|global|globalThis|root)\s*(?:\?\.)?\s*(?:\.\s*GM\b|\[\s*['"`]GM['"`]\s*\])|GM\b)|\bgetGame\s*(?:\?\.)?\s*\(/;
+const DIRECT_LEDGER_PROP_SRC = '(?:(?:\\?\\.)?\\s*\\.\\s*(?:news|knows)\\b|(?:\\?\\.)?\\s*\\[\\s*[\'"`](?:news|knows)[\'"`]\\s*\\])';
+const DIRECT_LEDGER_RE = new RegExp('(?<![\\w$.])(?:(?:window|global|globalThis|root)\\s*(?:\\?\\.)?\\s*(?:\\.\\s*GM|\\[\\s*[\'"`]GM[\'"`]\\s*\\])|GM|getGame\\s*(?:\\?\\.)?\\s*\\([^)]*\\))\\s*' + DIRECT_LEDGER_PROP_SRC);
+const DIRECT_LEDGER_DESTRUCT_RE = /\{[^}]*(?:\b(?:news|knows)\b|['"`](?:news|knows)['"`])[^}]*\}\s*=\s*(?:(?:window|global|globalThis|root)\s*(?:\?\.)?\s*(?:\.\s*GM\b|\[\s*['"`]GM['"`]\s*\])|GM\b|getGame\s*(?:\?\.)?\s*\()/;
+const GM_ALIAS_DECL_RE = /\b(?:var|let|const)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:(?:(?:window|global|globalThis|root)\s*(?:\?\.)?\s*(?:\.\s*GM\b|\[\s*['"`]GM['"`]\s*\]))|GM\b(?!\s*(?:\?\.)?[.\[])|getGame\s*(?:\?\.)?\s*\()/g;
+const FORBIDDEN_KNOWING_INTERNAL_RE = /(?:(?:\?\.)?\s*\.\s*actors\b|(?:\?\.)?\s*\[\s*['"`](?:actors|standingRules|actingThought|actorHandoff|actorLogs)['"`]\s*\]|\b(?:standingRules|actingThought|actorHandoff|actorLogs)\b|\{[^}]*\bactors\b[^}]*\}\s*=)/;
 
 function escRe(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function scanText(text) {
-  const lines = String(text || '').split(/\r?\n/);
+function parseAst(text) {
+  if (!acorn) return null;
+  const opts = {
+    ecmaVersion: 'latest',
+    locations: true,
+    allowHashBang: true,
+    allowReturnOutsideFunction: true,
+    allowAwaitOutsideFunction: true
+  };
+  try {
+    return acorn.parse(text, Object.assign({ sourceType: 'script' }, opts));
+  } catch (_e1) {
+    try {
+      return acorn.parse(text, Object.assign({ sourceType: 'module' }, opts));
+    } catch (_e2) {
+      return null;
+    }
+  }
+}
+
+function walkAst(node, visit, parent) {
+  if (!node || typeof node !== 'object') return;
+  visit(node, parent || null);
+  for (const key of Object.keys(node)) {
+    if (key === 'loc' || key === 'start' || key === 'end' || key === 'range') continue;
+    const child = node[key];
+    if (Array.isArray(child)) {
+      for (let i = 0; i < child.length; i++) {
+        if (child[i] && typeof child[i].type === 'string') walkAst(child[i], visit, node);
+      }
+    } else if (child && typeof child.type === 'string') {
+      walkAst(child, visit, node);
+    }
+  }
+}
+
+function unwrapExpr(node) {
+  let cur = node;
+  while (cur) {
+    if (cur.type === 'ChainExpression' || cur.type === 'ParenthesizedExpression') cur = cur.expression;
+    else if (cur.type === 'TSAsExpression' || cur.type === 'TSTypeAssertion') cur = cur.expression;
+    else break;
+  }
+  return cur;
+}
+
+function staticStringValue(node, stringConsts) {
+  const n = unwrapExpr(node);
+  if (!n) return null;
+  if (n.type === 'Literal' && typeof n.value === 'string') return n.value;
+  if (n.type === 'TemplateLiteral' && n.expressions.length === 0 && n.quasis.length === 1) {
+    return n.quasis[0].value.cooked != null ? n.quasis[0].value.cooked : n.quasis[0].value.raw;
+  }
+  if (n.type === 'Identifier' && stringConsts && Object.prototype.hasOwnProperty.call(stringConsts, n.name)) {
+    return stringConsts[n.name];
+  }
+  return null;
+}
+
+function memberKeyName(memberNode, stringConsts) {
+  if (!memberNode || memberNode.type !== 'MemberExpression') return null;
+  if (!memberNode.computed) {
+    return memberNode.property && memberNode.property.type === 'Identifier' ? memberNode.property.name : null;
+  }
+  return staticStringValue(memberNode.property, stringConsts);
+}
+
+function propKeyName(propNode, stringConsts) {
+  if (!propNode || propNode.type !== 'Property') return null;
+  if (!propNode.computed) {
+    if (propNode.key.type === 'Identifier') return propNode.key.name;
+    if (propNode.key.type === 'Literal' && typeof propNode.key.value === 'string') return propNode.key.value;
+    return null;
+  }
+  return staticStringValue(propNode.key, stringConsts);
+}
+
+function isGlobalRootExpr(node) {
+  const n = unwrapExpr(node);
+  return !!(n && n.type === 'Identifier' && GLOBAL_ROOTS.has(n.name));
+}
+
+function isDirectGmExpr(node, gmAliases, stringConsts) {
+  const n = unwrapExpr(node);
+  if (!n) return false;
+  if (n.type === 'Identifier') {
+    return n.name === 'GM' || !!(gmAliases && gmAliases.has(n.name));
+  }
+  if (n.type === 'MemberExpression') {
+    const key = memberKeyName(n, stringConsts);
+    return key === 'GM' && isGlobalRootExpr(n.object);
+  }
+  if (n.type === 'CallExpression') {
+    const callee = unwrapExpr(n.callee);
+    if (callee && callee.type === 'Identifier' && callee.name === 'getGame') return true;
+    if (callee && callee.type === 'MemberExpression' && memberKeyName(callee, stringConsts) === 'getGame' && isGlobalRootExpr(callee.object)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function scanTextRegex(lines) {
   const gmAliases = [];
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i];
@@ -69,22 +184,166 @@ function scanText(text) {
     }
   }
   const aliasLedgerRe = gmAliases.length
-    ? new RegExp('(?<![\\w$.])(?:' + gmAliases.map(escRe).join('|') + ')\\.(?:news|knows)\\b')
+    ? new RegExp('(?<![\\w$.])(?:' + gmAliases.map(escRe).join('|') + ')\\s*' + DIRECT_LEDGER_PROP_SRC)
+    : null;
+  const aliasDestructRe = gmAliases.length
+    ? new RegExp('\\{[^}]*(?:\\b(?:news|knows)\\b|[\'"`](?:news|knows)[\'"`])[^}]*\\}\\s*=\\s*(?:' + gmAliases.map(escRe).join('|') + ')\\b')
     : null;
 
   let gmReads = 0;
-  let directLedger = [];
-  let forbiddenInternal = [];
+  const directLedger = [];
+  const forbiddenInternal = [];
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i];
     if (lib.isCommentLine(raw)) continue;
     const okMark = raw.indexOf('knowing-ok') !== -1;
     const code = lib.stripLineComment(raw);
     if (!okMark && GM_READ_RE.test(code)) gmReads++;
-    if (!okMark && (DIRECT_LEDGER_RE.test(code) || (aliasLedgerRe && aliasLedgerRe.test(code)))) directLedger.push(i + 1);
+    if (!okMark && (DIRECT_LEDGER_RE.test(code) || DIRECT_LEDGER_DESTRUCT_RE.test(code) ||
+        (aliasLedgerRe && aliasLedgerRe.test(code)) || (aliasDestructRe && aliasDestructRe.test(code)))) {
+      directLedger.push(i + 1);
+    }
     if (FORBIDDEN_KNOWING_INTERNAL_RE.test(code)) forbiddenInternal.push(i + 1);
   }
   return { gmReads, directLedger, forbiddenInternal };
+}
+
+function scanText(text) {
+  const src = String(text || '');
+  const lines = src.split(/\r?\n/);
+  const okLines = new Set();
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].indexOf('knowing-ok') !== -1) okLines.add(i + 1);
+  }
+
+  const ast = parseAst(src);
+  if (!ast) return scanTextRegex(lines);
+
+  // 第 1 遍：采集简单静态字符串常量（如 const k = 'news'）与指向 GM 的局部变量别名（含解构、可选链、括号访问）
+  const stringConsts = Object.create(null);
+  const gmAliases = new Set();
+  walkAst(ast, (node) => {
+    if (node.type === 'VariableDeclarator' && node.id && node.id.type === 'Identifier' && node.init) {
+      const sv = staticStringValue(node.init, null);
+      if (sv != null && !Object.prototype.hasOwnProperty.call(stringConsts, node.id.name)) {
+        stringConsts[node.id.name] = sv;
+      }
+    }
+  });
+  // 两轮不动点展开别名链（如 const a = window['GM']; const b = a;）
+  for (let pass = 0; pass < 3; pass++) {
+    let added = false;
+    walkAst(ast, (node) => {
+      if (node.type === 'VariableDeclarator' && node.init) {
+        if (node.id && node.id.type === 'Identifier' && isDirectGmExpr(node.init, gmAliases, stringConsts)) {
+          if (!RESERVED_ALIAS.has(node.id.name) && !gmAliases.has(node.id.name)) {
+            gmAliases.add(node.id.name);
+            added = true;
+          }
+        } else if (node.id && node.id.type === 'ObjectPattern' && isGlobalRootExpr(node.init)) {
+          node.id.properties.forEach((p) => {
+            if (p.type === 'Property' && propKeyName(p, stringConsts) === 'GM' && p.value && p.value.type === 'Identifier') {
+              if (!RESERVED_ALIAS.has(p.value.name) && !gmAliases.has(p.value.name)) {
+                gmAliases.add(p.value.name);
+                added = true;
+              }
+            }
+          });
+        }
+      } else if (node.type === 'AssignmentExpression' && node.operator === '=') {
+        if (node.left && node.left.type === 'Identifier' && isDirectGmExpr(node.right, gmAliases, stringConsts)) {
+          if (!RESERVED_ALIAS.has(node.left.name) && !gmAliases.has(node.left.name)) {
+            gmAliases.add(node.left.name);
+            added = true;
+          }
+        }
+      }
+    });
+    if (!added) break;
+  }
+
+  // 第 2 遍：按 AST 精准检测直接读 GM、绕过 TM.Knowing 读 GM.news/knows、以及 tm-knowing 内部禁区
+  const gmReadLineSet = new Set();
+  const directLedgerSet = new Set();
+  const forbiddenInternalSet = new Set();
+
+  // 保持行级 GM_READ_RE 计数兼容既有棘轮基线，同时叠加 AST 捕获的括号/解构/可选链 GM 读取
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i];
+    if (lib.isCommentLine(raw) || okLines.has(i + 1)) continue;
+    if (GM_READ_RE.test(lib.stripLineComment(raw))) gmReadLineSet.add(i + 1);
+  }
+
+  function recordObjectPatternKeys(pat, sourceExpr, line) {
+    if (!pat || pat.type !== 'ObjectPattern') return;
+    const srcIsGlobal = isGlobalRootExpr(sourceExpr);
+    const srcIsGm = isDirectGmExpr(sourceExpr, gmAliases, stringConsts);
+    pat.properties.forEach((p) => {
+      if (p.type !== 'Property') return;
+      const k = propKeyName(p, stringConsts);
+      const pLine = (p.loc && p.loc.start && p.loc.start.line) || line;
+      if (srcIsGlobal && k === 'GM' && !okLines.has(pLine)) {
+        gmReadLineSet.add(pLine);
+        if (p.value && p.value.type === 'ObjectPattern') {
+          recordObjectPatternKeys(p.value, { type: 'Identifier', name: 'GM' }, pLine);
+        }
+      }
+      if (srcIsGm && k && LEDGER_KEYS.has(k) && !okLines.has(pLine)) directLedgerSet.add(pLine);
+      if (k && FORBIDDEN_INTERNAL_KEYS.has(k)) forbiddenInternalSet.add(pLine);
+    });
+  }
+
+  walkAst(ast, (node, parent) => {
+    const line = node.loc && node.loc.start ? node.loc.start.line : 0;
+    if (!line) return;
+
+    // 1. 成员访问（含点号、括号、模板字面量、可选链、静态常量键）
+    if (node.type === 'MemberExpression') {
+      const k = memberKeyName(node, stringConsts);
+      if (k === 'GM' && isGlobalRootExpr(node.object) && !okLines.has(line)) {
+        gmReadLineSet.add(line);
+      }
+      if (k && LEDGER_KEYS.has(k) && isDirectGmExpr(node.object, gmAliases, stringConsts) && !okLines.has(line)) {
+        directLedgerSet.add(line);
+      }
+      if (k && FORBIDDEN_INTERNAL_KEYS.has(k)) {
+        forbiddenInternalSet.add(line);
+      }
+      return;
+    }
+
+    // 2. 解构声明 / 解构赋值（含 const { news } = GM / const { ['knows']: k } = g / ({ actors } = row) / const { GM } = window）
+    if (node.type === 'VariableDeclarator' && node.id && node.id.type === 'ObjectPattern') {
+      recordObjectPatternKeys(node.id, node.init, line);
+      return;
+    }
+    if (node.type === 'AssignmentExpression' && node.left && node.left.type === 'ObjectPattern') {
+      recordObjectPatternKeys(node.left, node.right, line);
+      return;
+    }
+
+    // 3. 参数解构（如 function f({ standingRules }) {} 或 ({ actors }) => ...）
+    if (node.type === 'ObjectPattern' && parent &&
+        (parent.type === 'FunctionDeclaration' || parent.type === 'FunctionExpression' || parent.type === 'ArrowFunctionExpression')) {
+      recordObjectPatternKeys(node, null, line);
+      return;
+    }
+
+    // 4. 裸标识符引用（standingRules / actingThought / actorHandoff / actorLogs）
+    if (node.type === 'Identifier' && FORBIDDEN_BARE_IDS.has(node.name)) {
+      const isNonComputedPropKey = parent && parent.type === 'Property' && parent.key === node && !parent.computed;
+      const isNonComputedMemberProp = parent && parent.type === 'MemberExpression' && parent.property === node && !parent.computed;
+      if (!isNonComputedPropKey && !isNonComputedMemberProp) {
+        forbiddenInternalSet.add(line);
+      }
+    }
+  });
+
+  return {
+    gmReads: gmReadLineSet.size,
+    directLedger: Array.from(directLedgerSet).sort((a, b) => a - b),
+    forbiddenInternal: Array.from(forbiddenInternalSet).sort((a, b) => a - b)
+  };
 }
 
 function scanLines(abs) {

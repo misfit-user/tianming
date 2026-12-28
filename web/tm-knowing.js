@@ -17,6 +17,7 @@
   var TM = global.TM = global.TM || {};
 
   var NEWS_CAP = 400;
+  var NEWS_PRUNED_CAP = 2000;
   var NEWS_RETENTION_AFTER_SPREAD_DAYS = 30;
   var KNOWS_PER_PERSON = 40;
   var KNOWS_TOTAL_CAP = 1600;
@@ -97,12 +98,17 @@
     if (typeof ref === 'object') {
       if (list.indexOf(ref) >= 0) return ref;
       var oid = str(ref.id != null ? ref.id : ref.characterId);
+      var oname = str(ref.name);
       if (oid) {
         var byObjId = list.filter(function (c) { return str(c.id) === oid; });
-        if (byObjId.length === 1) return byObjId[0];
-        if (byObjId.length > 1) return null;
+        if (byObjId.length !== 1) return null;
+        var hit = byObjId[0];
+        if (oname && str(hit.name) !== oname &&
+            !(Array.isArray(hit.aliases) && hit.aliases.some(function (a) { return str(a) === oname; }))) {
+          return null;
+        }
+        return hit;
       }
-      var oname = str(ref.name);
       if (oname) {
         var byObjName = list.filter(function (c) { return str(c.name) === oname; });
         if (byObjName.length === 1) return byObjName[0];
@@ -128,7 +134,7 @@
     return sameNameCount(g, nm) <= 1 ? nm : '';
   }
 
-  function normalizeKnowerToken(g, ref) {
+  function normalizeKnowerToken(g, ref, opts) {
     if (ref == null) return { ok: false, reason: '知情者为空' };
     var ch = resolvePerson(g, ref);
     if (ch) {
@@ -139,13 +145,17 @@
     if (typeof ref === 'string') {
       var raw = str(ref);
       if (!raw) return { ok: false, reason: '知情者为空' };
+      var list = allChars(g);
       // 若姓名在名册中命中多人，必须拒收以免同名串人
-      var dups = allChars(g).filter(function (c) { return str(c.name) === raw; });
+      var dups = list.filter(function (c) { return str(c.name) === raw; });
       if (dups.length > 1) return { ok: false, reason: '知情者「' + raw + '」存在同名多人，须改用稳定编号' };
-      // 允许旧档/离册实体使用显式 ID（不与任何在册姓名冲突时）
-      if (dups.length === 0) return { ok: true, key: raw, char: null };
+      // 仅在空名册测试世界或显式 allowUnlisted 时放行非在册标识；有在册名册时拒收无效编号以免误落
+      if (list.length === 0 || (opts && opts.allowUnlisted === true)) {
+        return { ok: true, key: raw, char: null };
+      }
+      return { ok: false, reason: '未在名册中找到知情者：' + raw };
     }
-    return { ok: false, reason: '无法识别知情者：' + str(typeof ref === 'object' ? (ref.id || ref.name) : ref) };
+    return { ok: false, reason: '无法识别知情者：' + str(typeof ref === 'object' ? (ref.id || ref.characterId || ref.name) : ref) };
   }
 
   function knowerMatchesPerson(token, ch, g) {
@@ -191,6 +201,7 @@
   function buildAdminIndex(g) {
     var byId = Object.create(null);
     var byName = Object.create(null);
+    var nameCounts = Object.create(null);
     var byMapRegion = Object.create(null);
     var seen = new Set();
     var ah = g && g.adminHierarchy;
@@ -205,7 +216,10 @@
         var prov = topProvince || nm || id;
         var info = { node: d, id: id, name: nm, mapRegionId: mr, province: prov, facKey: facKey };
         if (id && !byId[id]) byId[id] = info;
-        if (nm && !byName[nm]) byName[nm] = info;
+        if (nm) {
+          nameCounts[nm] = (nameCounts[nm] || 0) + 1;
+          byName[nm] = nameCounts[nm] === 1 ? info : null;
+        }
         if (mr && !byMapRegion[mr]) byMapRegion[mr] = info;
         walk(d.children, prov, facKey);
         walk(d.divisions, prov, facKey);
@@ -228,18 +242,45 @@
     return { byId: byId, byName: byName, byMapRegion: byMapRegion };
   }
 
+  function sameRegionNameCount(map, rawName) {
+    if (!map || !Array.isArray(map.regions)) return 0;
+    var target = primaryPlaceToken(rawName);
+    if (!target) return 0;
+    var cnt = 0;
+    for (var i = 0; i < map.regions.length; i++) {
+      var r = map.regions[i];
+      if (!r) continue;
+      var rn = primaryPlaceToken(r.name || r.title);
+      if (rn && rn === target) cnt++;
+    }
+    return cnt;
+  }
+
   function lookupRegionOnMap(map, ref) {
     if (!map || !Array.isArray(map.regions) || !ref) return null;
     var key = str(ref);
     if (!key) return null;
-    if (TM.MapRouteDays && typeof TM.MapRouteDays.resolveRegion === 'function') {
-      var res = TM.MapRouteDays.resolveRegion(map, key);
-      if (res && res.status === 'resolved' && res.region) return res.region;
-    }
     var regions = map.regions;
+    // 1. 稳定地块 ID 绝对优先（同名异地绝不误认）
+    var byId = [];
     for (var i = 0; i < regions.length; i++) {
       var r = regions[i];
-      if (r && (str(r.id) === key || str(r.name) === key || str(r.title) === key)) return r;
+      if (r && r.id != null && str(r.id) === key) byId.push(r);
+    }
+    if (byId.length === 1) return byId[0];
+    if (byId.length > 1) return null;
+    // 2. 地名仅在唯一时匹配；存在同名异地时绝不猜第一块
+    var byName = [];
+    for (var j = 0; j < regions.length; j++) {
+      var r2 = regions[j];
+      if (r2 && (str(r2.name) === key || str(r2.title) === key)) byName.push(r2);
+    }
+    if (byName.length === 1) return byName[0];
+    if (byName.length > 1) return null;
+    // 3. 其余别名/模糊形式仅在非同名歧义时交 MapRouteDays 解析
+    if (sameRegionNameCount(map, key) <= 1 && TM.MapRouteDays && typeof TM.MapRouteDays.resolveRegion === 'function') {
+      var res = TM.MapRouteDays.resolveRegion(map, key);
+      if (res && res.status === 'resolved' && res.region) return res.region;
     }
     return null;
   }
@@ -392,24 +433,27 @@
     return withCoord >= 2 && withEdges;
   }
 
-  function samePlace(a, b) {
+  function samePlace(a, b, map) {
     if (!a || !b) return false;
-    if (a.regionId && b.regionId && a.regionId === b.regionId) return true;
-    if (a.name && b.name && primaryPlaceToken(a.name) === primaryPlaceToken(b.name)) return true;
+    if (a.regionId && b.regionId) return a.regionId === b.regionId;
+    if (a.name && b.name && primaryPlaceToken(a.name) === primaryPlaceToken(b.name)) {
+      if (map && sameRegionNameCount(map, a.name) > 1) return false;
+      return true;
+    }
     return false;
   }
 
-  function sameProvince(a, b) {
+  function sameProvince(a, b, map) {
     if (!a || !b) return false;
-    if (samePlace(a, b)) return true;
+    if (samePlace(a, b, map)) return true;
     return !!(a.province && b.province && a.province === b.province);
   }
 
   function travelDaysBetween(g, fromPlace, toPlace) {
     if (!fromPlace || !toPlace) return { days: Infinity, reachable: false, samePlace: false, estimated: true };
-    if (samePlace(fromPlace, toPlace)) return { days: 0, reachable: true, samePlace: true, estimated: false };
-
     var map = mapOf(g);
+    if (samePlace(fromPlace, toPlace, map)) return { days: 0, reachable: true, samePlace: true, estimated: false };
+
     var MRD = TM.MapRouteDays;
     if (map && MRD && hasMapGeometry(map)) {
       var fromReg = lookupRegionOnMap(map, fromPlace.regionId || fromPlace.name);
@@ -442,10 +486,15 @@
         // 地图几何与边表齐备但目标不可达：诚实返回不可达，不伪造 10 日到达
         return { days: Infinity, reachable: false, samePlace: false, estimated: false };
       }
+      // 地图几何齐备时，同名歧义或无法落地的地点也保守判不可达，避免同名异地误通
+      if ((fromPlace.name && sameRegionNameCount(map, fromPlace.name) > 1) ||
+          (toPlace.name && sameRegionNameCount(map, toPlace.name) > 1)) {
+        return { days: Infinity, reachable: false, samePlace: false, estimated: false };
+      }
     }
 
     // 兼容无地图或仅有地名文本的旧档/轻量世界
-    if (sameProvince(fromPlace, toPlace)) {
+    if (sameProvince(fromPlace, toPlace, map)) {
       return { days: 3, reachable: true, samePlace: false, estimated: true };
     }
     return { days: 8, reachable: true, samePlace: false, estimated: true };
@@ -525,15 +574,16 @@
       if (size < 1) size = 1;
       if (size > 5) size = 5;
 
+      var map = mapOf(g);
       var inRange = false;
       if (size === 1) {
         inRange = dist.samePlace;
       } else if (size === 2) {
         inRange = dist.days <= 3;
       } else if (size === 3) {
-        inRange = sameProvince(originPlace, personPlace) || dist.days <= 7;
+        inRange = sameProvince(originPlace, personPlace, map) || dist.days <= 7;
       } else if (size === 4) {
-        var atCap = samePlace(personPlace, capitalPlace);
+        var atCap = samePlace(personPlace, capitalPlace, map);
         if (atCap || dist.days <= 15) {
           inRange = true;
         } else {
@@ -588,13 +638,44 @@
     return cand;
   }
 
+  function ensureNewsPruned(g) {
+    if (!g || typeof g !== 'object') return { refs: [], hashes: [] };
+    if (!g._newsPruned || typeof g._newsPruned !== 'object') {
+      g._newsPruned = { refs: [], hashes: [] };
+    }
+    if (!Array.isArray(g._newsPruned.refs)) g._newsPruned.refs = [];
+    if (!Array.isArray(g._newsPruned.hashes)) g._newsPruned.hashes = [];
+    return g._newsPruned;
+  }
+
+  function pushBoundedUnique(arrList, val, cap) {
+    if (!val) return;
+    if (arrList.indexOf(val) >= 0) return;
+    arrList.push(val);
+    if (arrList.length > cap) arrList.splice(0, arrList.length - cap);
+  }
+
+  function recordPrunedNewsItem(g, it) {
+    if (!g || !it || typeof it !== 'object') return;
+    var bag = ensureNewsPruned(g);
+    var id = str(it.id);
+    if (id) pushBoundedUnique(bag.refs, id, NEWS_PRUNED_CAP);
+    var sr = str(it.source && it.source.ref);
+    if (sr) pushBoundedUnique(bag.refs, sr, NEWS_PRUNED_CAP);
+    var se = str(it.source && it.source.evtRef);
+    if (se) pushBoundedUnique(bag.refs, se, NEWS_PRUNED_CAP);
+    if (it._origHash) pushBoundedUnique(bag.hashes, str(it._origHash), NEWS_PRUNED_CAP);
+    var txt = str(it.text);
+    if (txt) pushBoundedUnique(bag.hashes, String(fnv1a32(txt)), NEWS_PRUNED_CAP);
+  }
+
   function pruneNews(w, nowDay) {
     var g = worldOf(w);
     if (!g || !Array.isArray(g.news)) return 0;
     var cur = typeof nowDay === 'number' && isFinite(nowDay) ? nowDay : currentDay(g);
     var changed = 0;
 
-    // 过了传播期 + 30 日的旧条压成简句（不删当前仍在传播窗或近期记忆窗内的条）
+    // 过了传播期 + 30 日的旧条压成简句（压缩前留存原文指纹，防止残存 evtLog 绕过消息册）
     for (var i = 0; i < g.news.length; i++) {
       var it = g.news[i];
       if (!it || typeof it !== 'object') continue;
@@ -603,6 +684,10 @@
       var expireDay = d + spread + NEWS_RETENTION_AFTER_SPREAD_DAYS;
       if (cur > expireDay && !it.compressed) {
         var origText = str(it.text);
+        if (origText) {
+          if (!it._origHash) it._origHash = String(fnv1a32(origText));
+          pushBoundedUnique(ensureNewsPruned(g).hashes, it._origHash, NEWS_PRUNED_CAP);
+        }
         if (origText.length > 48) {
           it.text = origText.slice(0, 45) + '…';
         }
@@ -612,7 +697,7 @@
       }
     }
 
-    // 超上限 400 条：优先淘汰已压缩最旧条，再淘汰最早起日条
+    // 超上限 400 条：优先淘汰已压缩最旧条，再淘汰最早起日条；淘汰条的凭据与原文指纹记入有界墓碑防止 evtLog 旁路复活
     if (g.news.length > NEWS_CAP) {
       var indexed = g.news.map(function (it, idx) {
         return { it: it, idx: idx, comp: it && it.compressed ? 1 : 0, day: Number(it && it.day) || 0 };
@@ -621,6 +706,10 @@
         // 保留未压缩优先、新日期优先、靠后写入优先
         return (a.comp - b.comp) || (b.day - a.day) || (b.idx - a.idx);
       });
+      var evicted = indexed.slice(NEWS_CAP);
+      for (var e = 0; e < evicted.length; e++) {
+        recordPrunedNewsItem(g, evicted[e].it);
+      }
       var keep = indexed.slice(0, NEWS_CAP).sort(function (a, b) { return a.idx - b.idx; }).map(function (x) { return x.it; });
       changed += g.news.length - keep.length;
       g.news = keep;
@@ -873,13 +962,18 @@
     var list = Array.isArray(targets) ? targets : [targets];
     if (!list.length) return { ok: false, reason: '须指定被告知者' };
 
-    var added = [];
+    // 两阶段原子提交：先全部核验有效，任一人失败整批不改原账
+    var resolvedKeys = [];
     for (var i = 0; i < list.length; i++) {
-      var res = normalizeKnowerToken(g, list[i]);
+      var res = normalizeKnowerToken(g, list[i], opts);
       if (!res.ok) return { ok: false, reason: res.reason };
-      if (entry.knowers.indexOf(res.key) < 0) {
-        entry.knowers.push(res.key);
-        added.push(res.key);
+      if (resolvedKeys.indexOf(res.key) < 0) resolvedKeys.push(res.key);
+    }
+    var added = [];
+    for (var j = 0; j < resolvedKeys.length; j++) {
+      if (entry.knowers.indexOf(resolvedKeys[j]) < 0) {
+        entry.knowers.push(resolvedKeys[j]);
+        added.push(resolvedKeys[j]);
       }
     }
     if (added.length) pruneKnows(g);
@@ -1165,17 +1259,59 @@
   }
 
   // ── 自身原账（直读原账不抄进 GM.knows；严格不读 GM.actors.handoff / standingRules / actingThought）──
+  // 无稳定 ID 的「玩家」旧标签只归原初始主角，换角/附身后绝不转交给新主角（与 _ltPlayerRoute 契约一致）
+  function isLegacyPlayerRefOwner(g, ch) {
+    if (!g || !ch) return false;
+    var cid = str(ch.id);
+    if (g._possessMeta && !str(g._possessMeta.originId)) return false;
+    var origId = str(
+      (TM.Player && typeof TM.Player.getOriginalPlayerId === 'function' && TM.Player.getOriginalPlayerId(g)) ||
+      (g._possessMeta && g._possessMeta.originId) ||
+      (g.startContext && g.startContext.playerCharacterId)
+    );
+    if (origId) return !!cid && cid === origId;
+    var pid = str(g.playerCharacterId || g.currentPlayerCharacterId || (g.startContext && g.startContext.currentPlayerCharacterId));
+    if (pid) return !!cid && cid === pid;
+    return ch.isPlayer === true;
+  }
+
   function matchesActorRef(g, ch, idVal, nameVal) {
     var id = str(idVal);
     if (id) return str(ch.id) === id;
     var nm = str(nameVal);
     if (!nm) return false;
-    if (nm === '玩家') {
-      var pid = str(g && (g.playerCharacterId || g.currentPlayerCharacterId || (g.startContext && g.startContext.currentPlayerCharacterId)));
-      if (pid) return str(ch.id) === pid;
-      return ch.isPlayer === true;
-    }
+    if (nm === '玩家') return isLegacyPlayerRefOwner(g, ch);
     return knowerMatchesPerson(nm, ch, g);
+  }
+
+  var UNREADABLE_INCOMING_LETTER_STATUS_RE = /^(?:traveling|in_transit|blocked|intercepted|intercepted_forging|forged|recalled|undelivered|failed|pending|queued|draft|cancelled|lost)$/i;
+  var UNREADABLE_INCOMING_PHASE_RE = /^(?:blocked|in_transit|intercepted|recalled|undelivered)$/i;
+  var UNREADABLE_INCOMING_OUTCOME_RE = /^(?:recipient_unavailable|undeliverable|blocked|intercepted|reply_recipient_unavailable|reply_intercepted|failed)$/i;
+
+  function isIncomingLetterReadable(g, l, queryDay) {
+    var st = str(l.status);
+    if (st && UNREADABLE_INCOMING_LETTER_STATUS_RE.test(st)) return false;
+    var phase = str(l._courierPhase || l._courierState);
+    if (phase && UNREADABLE_INCOMING_PHASE_RE.test(phase)) return false;
+    if (l._isForged === true || l.isForged === true || l.forged === true || l._forged === true) return false;
+    var outcome = str(l._deliveryOutcome);
+    if (outcome && UNREADABLE_INCOMING_OUTCOME_RE.test(outcome)) return false;
+    if (l.delivered === false || l._delivered === false) return false;
+    var delDay = l._deliveryDay != null ? Number(l._deliveryDay) : (l.deliveryDay != null ? Number(l.deliveryDay) : null);
+    if (delDay != null && isFinite(delDay) && delDay > queryDay) return false;
+    if (l.deliveryTurn != null && isFinite(Number(l.deliveryTurn))) {
+      var delTurn = Number(l.deliveryTurn);
+      var explicitlyDone = l.delivered === true || l._delivered === true || st === 'delivered' || st === 'returned' || st === 'replied' || st === 'read';
+      if (!explicitlyDone) {
+        var delTurnDay = null;
+        if (TM.SimTime && typeof TM.SimTime.dayAtTurn === 'function') {
+          try { delTurnDay = Number(TM.SimTime.dayAtTurn(g, delTurn)); } catch (_dtE) { delTurnDay = null; }
+        }
+        if (delTurnDay != null && isFinite(delTurnDay) && delTurnDay > queryDay) return false;
+        if (delTurnDay == null && g && typeof g.turn === 'number' && delTurn > g.turn) return false;
+      }
+    }
+    return true;
   }
 
   function readSelfLedger(g, ch, queryDay, personalKnows) {
@@ -1270,27 +1406,30 @@
       });
     });
 
-    // 6. 本人已寄出或已送达本人的私信（严格排除在途未到或被截获未交付的来信！）
+    // 6. 本人已寄出或已送达本人的私信（严守跨剧本隔离、换角隔离、在途/阻断/截获/伪造/收件人不可达隔离）
     var letters = [];
     var allLetters = arr(g.letters).concat(arr(g._npcCorrespondence));
+    var curSid = str(g.sid);
     for (var li = 0; li < allLetters.length; li++) {
       var l = allLetters[li];
       if (!l || typeof l !== 'object') continue;
-      var sentByMe = matchesActorRef(g, ch, l.fromId || l.senderId, l.from || l.sender);
-      var sentToMe = matchesActorRef(g, ch, l.toId || l.recipientId, l.to || l.recipient);
+      var lSid = str(l._sid || l.sid || l.scenarioId);
+      if (curSid && lSid && lSid !== curSid) continue;
+      if (l.sentDay != null && isFinite(Number(l.sentDay)) && Number(l.sentDay) > queryDay) continue;
+      var sentByMe = matchesActorRef(g, ch, l.fromId || l.senderId, l.from || l.sender || l.author);
+      var sentToMe = matchesActorRef(g, ch, l.toId || l.recipientId, l.to || l.recipient || l.receiver);
       if (!sentByMe && !sentToMe) continue;
+      var isForgedLetter = l._isForged === true || l.isForged === true || l.forged === true || l._forged === true;
+      if (isForgedLetter) {
+        if (!sentByMe || !cid || str(l._forgedById) !== cid) continue;
+      }
       if (sentToMe && !sentByMe) {
-        // 收信人必须已真实送达（在途、未签收、被截获、待投递均绝不可见！）
-        var st = str(l.status || l._courierState);
-        if (st === 'in_transit' || st === 'intercepted' || st === 'recalled' || st === 'undelivered' || st === 'failed' || st === 'pending') continue;
-        if (l.delivered === false || l._delivered === false) continue;
-        var delDay = l._deliveryDay != null ? Number(l._deliveryDay) : (l.deliveryDay != null ? Number(l.deliveryDay) : null);
-        if (delDay != null && isFinite(delDay) && delDay > queryDay && l.delivered !== true) continue;
+        if (!isIncomingLetterReadable(g, l, queryDay)) continue;
       }
       letters.push({
         id: str(l.id),
         direction: sentByMe ? 'sent' : 'received',
-        counterpart: sentByMe ? str(l.to || l.recipient || l.toId) : str(l.from || l.sender || l.fromId),
+        counterpart: sentByMe ? str(l.to || l.recipient || l.receiver || l.toId) : str(l.from || l.sender || l.author || l.fromId),
         subject: str(l.subject || l.title),
         text: str(l.content || l.text || l.body).slice(0, 160),
         day: l.deliveredDay != null ? Number(l.deliveredDay) : (l.sentDay != null ? Number(l.sentDay) : null)
@@ -1337,19 +1476,30 @@
     var worldItems = [];
     var localItems = [];
     var seenWorldText = Object.create(null);
-    // 所有已归入 GM.news 管辖的消息（即使今日尚未传到此人）均登记防旁路集合，
-    // 避免兼容读取 GM.evtLog 时把仍在途中的消息提前漏给远处人物。
+    // 所有已归入 GM.news 管辖（含已压缩与已裁剪淘汰墓碑）的消息均登记防旁路集合，
+    // 避免兼容读取 GM.evtLog 时把在途或已淘汰消息重新认成即时公开事件泄给远处/孤岛人物。
     var managedNewsTexts = Object.create(null);
     var managedNewsRefs = Object.create(null);
+    var managedNewsHashes = Object.create(null);
     for (var mi = 0; mi < newsList.length; mi++) {
       var mn = newsList[mi];
       if (!mn || typeof mn !== 'object') continue;
       var mt = str(mn.text);
-      if (mt) managedNewsTexts[mt] = 1;
+      if (mt) {
+        managedNewsTexts[mt] = 1;
+        managedNewsHashes[String(fnv1a32(mt))] = 1;
+      }
+      if (mn._origHash) managedNewsHashes[str(mn._origHash)] = 1;
+      var mid = str(mn.id);
+      if (mid) managedNewsRefs[mid] = 1;
       var mr = str(mn.source && mn.source.ref);
       if (mr) managedNewsRefs[mr] = 1;
       var me = str(mn.source && mn.source.evtRef);
       if (me) managedNewsRefs[me] = 1;
+    }
+    if (g._newsPruned && typeof g._newsPruned === 'object') {
+      arr(g._newsPruned.refs).forEach(function (r) { if (str(r)) managedNewsRefs[str(r)] = 1; });
+      arr(g._newsPruned.hashes).forEach(function (h) { if (str(h)) managedNewsHashes[str(h)] = 1; });
     }
 
     for (var i = 0; i < newsList.length; i++) {
@@ -1397,12 +1547,14 @@
       }
     }
 
-    // 只读适配既有公开事实（空 GM.news 旧档平滑过渡；严格过滤一切暗事/风闻与已由 GM.news 管辖的条目）
+    // 只读适配既有公开事实（空 GM.news 旧档平滑过渡；严格过滤一切暗事/风闻与已由 GM.news 管辖/淘汰的条目，并遵地图可达与路程）
     if (includeLegacyPublic) {
+      var mapGeoActive = hasMapGeometry(mapOf(g));
       var evtList = arr(g.evtLog);
       for (var ei = Math.max(0, evtList.length - 80); ei < evtList.length; ei++) {
         var ev = evtList[ei];
         if (!isPublicLegacyEvt(ev)) continue;
+        if (ev._managedByNews === true || str(ev.newsId)) continue;
         var evRefKey = str(ev.ref || ev.id);
         if (evRefKey && managedNewsRefs[evRefKey]) continue;
         var evDay = (typeof ev.day === 'number' && isFinite(ev.day)) ? ev.day : null;
@@ -1413,21 +1565,32 @@
         if (seat && seat.ruler !== true && !seatAllowsItem(g, seat, ev)) continue;
         var evText = str(typeof ev.text === 'string' ? ev.text : (ev.summary || ev.title));
         if (!evText) continue;
-        // 若与已落 GM.news 的任意条目重合（含带【起处】前缀的形式），跳过防旁路泄漏和重复
+        // 若与已落或曾落 GM.news 的任意条目重合（含压缩/裁剪后墓碑与带【起处】前缀的形式），跳过防旁路泄漏和重复
         var strippedEv = evText.replace(/^【[^】]{1,40}】/, '').trim();
         if (managedNewsTexts[evText] || managedNewsTexts[strippedEv]) continue;
+        if (managedNewsHashes[String(fnv1a32(evText))] || (strippedEv && managedNewsHashes[String(fnv1a32(strippedEv))])) continue;
         if (seenWorldText[evText] || seenWorldText[strippedEv]) continue;
+
+        var evOriginRef = str(ev.at || ev.originId || ev.origin || ev.regionId);
+        var evOriginPlace = evOriginRef ? resolvePlaceRef(g, evOriginRef, null, adminIdx) : capitalPlace;
+        var evTravelDays = 0;
+        if (mapGeoActive) {
+          var evDist = travelDaysBetween(g, evOriginPlace, personPlace);
+          if (!evDist.reachable) continue;
+          evTravelDays = Math.round(evDist.days * WORLD_SPEED_FACTOR * 10) / 10;
+          if (evDay != null && isFinite(evDay) && (queryDay - evDay) + 1e-9 < evTravelDays) continue;
+        }
         seenWorldText[evText] = 1;
         var finalEvDay = (evDay != null && isFinite(evDay)) ? evDay : queryDay;
         worldItems.push({
           id: str(ev.ref || ev.id || ('evt:' + ei)),
           layer: 'world',
           text: evText,
-          at: capitalPlace.regionId || capitalPlace.name,
-          atName: capitalPlace.name,
+          at: evOriginPlace.regionId || evOriginPlace.name,
+          atName: evOriginPlace.name,
           day: finalEvDay,
-          arrivalDay: finalEvDay,
-          travelDays: 0,
+          arrivalDay: Math.round((finalEvDay + evTravelDays) * 10) / 10,
+          travelDays: evTravelDays,
           size: 5,
           subject: str(ev.subject || ev.type),
           source: { kind: 'legacy_evtLog', ref: evRefKey },
@@ -1445,16 +1608,24 @@
         if (seat && seat.ruler !== true && !seatAllowsItem(g, seat, Object.assign({ visibility: 'public' }, ed))) return;
         var edText = str(ed.title || ed.summary || ed.content || ed.text);
         if (!edText || seenWorldText[edText]) return;
+        var edTravelDays = 0;
+        if (mapGeoActive) {
+          var edDist = travelDaysBetween(g, capitalPlace, personPlace);
+          if (!edDist.reachable) return;
+          edTravelDays = Math.round(edDist.days * WORLD_SPEED_FACTOR * 10) / 10;
+          if (edDay != null && isFinite(edDay) && (queryDay - edDay) + 1e-9 < edTravelDays) return;
+        }
         seenWorldText[edText] = 1;
+        var finalEdDay = edDay != null ? edDay : queryDay;
         worldItems.push({
           id: str(ed.id || ('edict:' + idx)),
           layer: 'world',
           text: edText.slice(0, 160),
           at: capitalPlace.regionId || capitalPlace.name,
           atName: capitalPlace.name,
-          day: edDay != null ? edDay : queryDay,
-          arrivalDay: edDay != null ? edDay : queryDay,
-          travelDays: 0,
+          day: finalEdDay,
+          arrivalDay: Math.round((finalEdDay + edTravelDays) * 10) / 10,
+          travelDays: edTravelDays,
           size: 5,
           subject: '诏令',
           source: { kind: 'legacy_edict', ref: str(ed.id) },

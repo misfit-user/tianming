@@ -1195,21 +1195,29 @@
       if (!gt) return;
       pushNpcSecretMemoryText(gt);
     });
-    // 消1 个人知情账（GM.knows）：凡暗事（secret === true）且当前玩家不在知情者名单（knowers）中的条目，
-    // 均纳入确定性防泄硬闸，避免裁判收工提炼心得时泄出玩家不知的内情。
+    // 消1 个人知情账（GM.knows）：凡当前玩家不在知情者名单（knowers）中的条目（含暗事与未告知玩家的私人陈述），
+    // 均纳入确定性防泄硬闸（含 what / about / claimBy）；匹配玩家身份时排除与其他 NPC 稳定 ID 碰撞的同名误认。
+    var otherCharIdsForKnows = Object.create(null);
+    arr(game && game.chars).forEach(function(c) {
+      if (!c || typeof c !== 'object') return;
+      if (isCurrentPlayerChar(c, playerInfo)) return;
+      var ocid = str(c.id);
+      if (ocid) otherCharIdsForKnows[ocid] = 1;
+    });
     arr(game && game.knows).forEach(function(kw) {
-      if (!kw || typeof kw !== 'object' || kw.secret !== true) return;
+      if (!kw || typeof kw !== 'object') return;
       var kList = arr(kw.knowers).map(str).filter(Boolean);
       var playerInKnowers = false;
       if (playerInfo && kList.length) {
         for (var ki = 0; ki < kList.length; ki++) {
           var tk = kList[ki];
           if (playerInfo.id && tk === playerInfo.id) { playerInKnowers = true; break; }
-          if (playerInfo.uniqueName && tk === playerInfo.uniqueName) { playerInKnowers = true; break; }
+          if (playerInfo.uniqueName && tk === playerInfo.uniqueName && !otherCharIdsForKnows[tk]) { playerInKnowers = true; break; }
         }
       }
       if (playerInKnowers) return;
       pushText(kw.what);
+      pushText(kw.about, { isTitle: true });
       pushText(kw.claimBy);
     });
     // 真实 NpcMemorySystem.remember 写入 ch._memory、ch._memArchive、ch._scars（并兼容 ch.memories）：

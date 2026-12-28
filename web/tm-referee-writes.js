@@ -1043,6 +1043,10 @@
         if (subject) ebOpts.subject = subject;
         if (evidence) ebOpts.source = evidence;
         if (layer === 'world' && evtRef) ebOpts.ref = evtRef;
+        if (newsId) {
+          ebOpts._managedByNews = true;
+          ebOpts.newsId = newsId;
+        }
         global.addEB(ebType, ebText, ebOpts);
         delivered.push('evtLog');
       }

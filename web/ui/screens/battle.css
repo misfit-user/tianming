@@ -1,6 +1,23 @@
 /* 战事三卷：请旨（彼此兵力、庙算把握、亲征与委之三策）、会战战报（各军损余、主将、补员）、他方战事 */
 /* 战场页留在 body 里（挪进新前端根节点 iframe 会重载）；index.html 那条「body 下除新前端根节点外一律不显」要为它让路 */
 html.tm-newui body > div#tm-battle-overlay { display: block !important; }
+html.tm-newui #tm-battle-overlay .tm-battle-embed-bar { top: 11px !important; right: 14px !important; }
+html.tm-newui #tm-battle-overlay .tm-battle-embed-abort {
+  height: 36px; padding: 0 15px !important; border: 0 !important; border-radius: 18px !important;
+  font: 400 13px/36px var(--f-kai) !important; letter-spacing: .12em; color: var(--gold-hi) !important;
+  background: radial-gradient(circle at 32% 24%, #4c2d1b, #1e1109 78%) !important;
+  box-shadow: 0 5px 14px rgba(8, 4, 2, .68), inset 0 0 0 1px rgba(201, 164, 92, .68), inset 0 0 0 3px #180c06, inset 0 0 0 4px rgba(201, 164, 92, .25);
+  transition: transform .18s var(--ease-out), box-shadow .18s, background .18s, color .18s;
+}
+html.tm-newui #tm-battle-overlay .tm-battle-embed-abort:hover {
+  color: #fbeed4 !important; transform: translateY(-1px);
+  background: radial-gradient(circle at 32% 24%, #b43424, #68160d 78%) !important;
+  box-shadow: 0 7px 18px rgba(48, 8, 3, .72), inset 0 0 0 1px rgba(246, 227, 173, .82);
+}
+html.tm-newui #tm-battle-overlay .tm-battle-embed-loading {
+  font: 400 22px/1 var(--f-title) !important; letter-spacing: .32em; color: var(--gold-hi) !important;
+  background: radial-gradient(ellipse at center, #26160d, #0f0805 74%) !important;
+}
 
 .bt-ask { display: flex; flex-direction: column; gap: .875rem; }
 .bt-sides { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: .75rem; }

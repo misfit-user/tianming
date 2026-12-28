@@ -10,13 +10,14 @@ import { terrainVertex, terrainFragment, spriteVertex, spriteFragment } from './
 import { spriteAtlas, SPRITE, ATLAS, localSprite, seatSpriteOf } from './sprites.js';
 import { createTowns, createScatter, townModel, townFoot, LANDMARK_MODEL, SCATTER_KINDS, localKind, seatKind, fitSeats } from './towns3d.js';
 import { createLabels, realmTitle } from './labels.js';
-import { LOOK_QINGLV, LOOK_QINGLV_AGED, LOOK_COLORS, RELIEF, BACKGROUND, VIEWS, hexRgb } from './looks.js';
+import { LOOK_QINGLV, LOOK_QINGLV_AGED, LOOK_COLORS, RELIEF, BACKGROUND, hexRgb } from './looks.js';
 import { createPainter, noiseTex } from './paint.js';
 import { adjacency, politicsOf } from './politics.js';
 import { quality } from '../../core/quality.js';
 import { loadScriptResilient } from '../../core/net.js';
 import { SHEET_EXTENT } from '../world.js';
 import { createDesk } from './desk.js';
+import { createRig } from './rig.js';
 
 const ASSETS = new URL('../../assets/map/', import.meta.url).href;
 const ENV_URL = new URL('../../../vendor/shanhe25d/environment.js', import.meta.url).href;
@@ -199,47 +200,8 @@ export async function createMapView(stage, { regions = [], factions = {}, labelL
   controls.zoomToCursor = true;
   controls.zoomSpeed = 1.2;
   controls.panSpeed = 1.0;
-  // 俯角随远近：拉远近乎正俯视（看大势），推近斜下来（看山川起伏）
-  const tiltFor = (dist) => { const t = Math.min(1, Math.max(0, (dist - 150) / 1850)); return 0.95 - 0.6 * t * t * (3 - 2 * t); };
-  const keysDown = new Set();
-  const KEY_PAN = { KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
-  const typing = (t) => t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
-  const onKeyDown = (e) => { if (KEY_PAN[e.code] && !typing(e.target) && !e.ctrlKey && !e.altKey && !e.metaKey) keysDown.add(e.code); };
-  const onKeyUp = (e) => keysDown.delete(e.code);
-  const onBlur = () => keysDown.clear();
-  window.addEventListener('keydown', onKeyDown);
-  window.addEventListener('keyup', onKeyUp);
-  window.addEventListener('blur', onBlur);
-  // 每帧：键盘平移（随远近定速）、俯角跟着远近缓缓走、镜头中心夹在图内
-  const panTmp = new THREE.Vector3(), offTmp = new THREE.Vector3(), sph = new THREE.Spherical();
-  function steer(dt) {
-    const dist = camera.position.distanceTo(controls.target);
-    if (keysDown.size && !document.querySelector('.q-juan-veil.open, .ce-ov.on, .q-kewei')) {
-      let dx = 0, dz = 0;
-      for (const k of keysDown) { dx += KEY_PAN[k][0]; dz += KEY_PAN[k][1]; }
-      const az = Math.atan2(camera.position.x - controls.target.x, camera.position.z - controls.target.z);
-      const v = dist * 0.9 * dt;
-      panTmp.set((dx * Math.cos(az) + dz * Math.sin(az)) * v, 0, (-dx * Math.sin(az) + dz * Math.cos(az)) * v);
-      controls.target.add(panTmp);
-      camera.position.add(panTmp);
-    }
-    // 夹住中心：别拖出图外
-    const cx = Math.min(W - 60, Math.max(60, controls.target.x)), cz = Math.min(H - 60, Math.max(60, controls.target.z));
-    if (cx !== controls.target.x || cz !== controls.target.z) {
-      panTmp.set(cx - controls.target.x, 0, cz - controls.target.z);
-      controls.target.add(panTmp);
-      camera.position.add(panTmp);
-    }
-    offTmp.subVectors(camera.position, controls.target);
-    sph.setFromVector3(offTmp);
-    const want = tiltFor(sph.radius);
-    if (Math.abs(sph.phi - want) > 1e-4) {
-      sph.phi += (want - sph.phi) * Math.min(1, dt * 6);
-      offTmp.setFromSpherical(sph);
-      camera.position.copy(controls.target).add(offTmp);
-      camera.lookAt(controls.target);
-    }
-  }
+  const rig = createRig({ camera, controls, w: W, h: H, held: () => !!document.querySelector('.q-juan-veil.open, .ce-ov.on, .q-kewei') });
+  const { setPose, pose, zoomTo } = rig;
 
   // ---------- 府州与势力 ----------
   // 府州编号图（2 倍分辨率，编号写成两字节）。开局前没有剧本时为空，开局或读档后 setRegions 换上。
@@ -839,20 +801,6 @@ export async function createMapView(stage, { regions = [], factions = {}, labelL
   }
   setLook(LOOK_QINGLV);
 
-  function spherical(p) {
-    return [p.target[0] + p.dist * Math.sin(p.polar) * Math.sin(p.az), p.dist * Math.cos(p.polar), p.target[2] + p.dist * Math.sin(p.polar) * Math.cos(p.az)];
-  }
-  function setPose(p) {
-    const def = typeof p === 'string' ? VIEWS[p] : p;
-    controls.target.set(...def.target);
-    camera.position.set(...spherical(def));
-    camera.lookAt(...def.target);
-  }
-  function pose() {
-    const off = new THREE.Vector3().subVectors(camera.position, controls.target);
-    const dist = off.length();
-    return { target: controls.target.toArray(), dist, polar: Math.acos(Math.min(1, off.y / dist)), az: Math.atan2(off.x, off.z) };
-  }
   setPose(view);
 
   // ---------- 悬停与点选 ----------
@@ -1034,17 +982,6 @@ export async function createMapView(stage, { regions = [], factions = {}, labelL
   let hoverKey = '', pickKey = '';
   let pickedList = [];               // 点亮那几块（小景渲完还回去）
   const pickTier = () => (uniforms.uLayer.value > 0 ? 'pref' : tier);
-  // 镜头推拉到某个距离（注视点不动，俯角由 steer 跟着远近走），约 0.8 秒
-  let zoomTween = null;
-  function zoomTo(to, ms = 800) {
-    const from = camera.position.distanceTo(controls.target), t0 = performance.now();
-    zoomTween = () => {
-      const k = Math.min(1, (performance.now() - t0) / ms), e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
-      offTmp.subVectors(camera.position, controls.target).setLength(from + (to - from) * e);
-      camera.position.copy(controls.target).add(offTmp);
-      if (k >= 1) zoomTween = null;
-    };
-  }
   // 隐藏缩放档（林木、城郭、村舍）初始 visible=false，首次推近才同步编着色器会卡一两百毫秒；建完后异步预编译，不改画面。
   // 返回受时间上限保护的 Promise，供进局/读档墨幕（loadWorld）在撤幕前一次性等齐，游玩首次推近零停顿。
   function precompile() {
@@ -1062,14 +999,12 @@ export async function createMapView(stage, { regions = [], factions = {}, labelL
     update(t, dt) {
       time += dt;
       uniforms.uTime.value = time;
-      if (interactive) { controls.update(); steer(Math.min(dt, 0.05)); }
+      const dist = rig.update(dt, interactive);      // 镜头这一帧先动完，往下（地形、悬停、旗与题签）都照它
       uniforms.uCam.value.copy(camera.position);
-      const dist = camera.position.distanceTo(controls.target);
       // 远雾：斜看时远处融进绢色（正俯视时各处离镜头差不多远，等于没有）
       uniforms.uFogNear.value = dist * 1.35;
       uniforms.uFogFar.value = dist * 3.6;
       uniforms.uZoom.value = 1 - Math.min(1, Math.max(0, (dist - 700) / 700));
-      if (zoomTween) zoomTween(dist);
       applyZoom(dist);
       // 悬停随层级：天下档点亮整个势力、省道档整道、府州档本府州（看法设色时各档都按府州）
       const id = interactive ? pickAt(mouse) : -1;
@@ -1263,9 +1198,7 @@ export async function createMapView(stage, { regions = [], factions = {}, labelL
     dispose() {
       stage.canvas.removeEventListener('pointermove', onMove);
       stage.canvas.removeEventListener('pointerleave', onLeave);
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
-      window.removeEventListener('blur', onBlur);
+      rig.dispose();
       controls.dispose();
       for (const t of [regionTex, infoTex, paletteTex, borderTex, layerTex, fillTex]) t.dispose();   // 地形场归渲染器共用，不在这里释放
       lines.dispose();

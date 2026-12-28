@@ -7231,8 +7231,8 @@
     },
     {
       "path": "ui/scene/map/index.js",
-      "sha256": "460fac4f0db1281e39df8529fec6ebb2bf24aaed2fb3a401bc629d429be20f5b",
-      "size": 75266
+      "sha256": "11df429ceca95f95eda23b06d5a89bbfea2ce54025fa855b97154142f0bcfa33",
+      "size": 71632
     },
     {
       "path": "ui/scene/map/labels.js",
@@ -7258,6 +7258,11 @@
       "path": "ui/scene/map/politics.js",
       "sha256": "b88b442adbc9e5fe3cea76a1358fa9b3845c2b7b1d0079e65929112c8bf37e6f",
       "size": 8789
+    },
+    {
+      "path": "ui/scene/map/rig.js",
+      "sha256": "ebe162a43ab155d1a398daf3a152b958a46464e69182f6d2efeee4d2deaf07ed",
+      "size": 4501
     },
     {
       "path": "ui/scene/map/shaders.js",

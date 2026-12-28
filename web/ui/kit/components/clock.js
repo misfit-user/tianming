@@ -2,14 +2,15 @@
 import { h } from '../../core/dom.js';
 import { hant } from '../../core/hant.js';
 import { ganzhi, monthName, season, dayName, yearNum } from '../../core/numerals.js';
+import { tiao } from './tiao.js';
 
 const SPEEDS = [
-  [0, '停', '暂停', '暂停（空格）'],
-  [1, '一', '一速', '一速 · 细察 · 二十四秒一日（数字键 1）'],
-  [2, '二', '二速', '二速 · 从容 · 十二秒一日（数字键 2）'],
-  [3, '三', '三速', '三速 · 常速 · 六秒一日（数字键 3）'],
-  [4, '四', '四速', '四速 · 疾行 · 三秒一日（数字键 4）'],
-  [5, '五', '五速', '五速 · 飞逝 · 一秒一日（数字键 5）']
+  [0, '停', '暂停', '时间停住（空格）'],
+  [1, '一', '一速', '细察 · 二十四秒一日（数字键 1）'],
+  [2, '二', '二速', '从容 · 十二秒一日（数字键 2）'],
+  [3, '三', '三速', '常速 · 六秒一日（数字键 3）'],
+  [4, '四', '四速', '疾行 · 三秒一日（数字键 4）'],
+  [5, '五', '五速', '飞逝 · 一秒一日（数字键 5）']
 ];
 
 export function clock({ onSettle, onSpeed } = {}) {
@@ -17,7 +18,7 @@ export function clock({ onSettle, onSpeed } = {}) {
   const sub = h('span');
   const hour = h('span.q-shichen');
   const speed = h('div.speed', { role: 'radiogroup', 'aria-label': '时速' },
-    SPEEDS.map(([v, ch, name, tip]) => h('button', { type: 'button', role: 'radio', 'aria-checked': 'false', 'aria-label': name, title: tip, dataset: { v }, onclick: () => onSpeed?.(v) }, ch)));
+    SPEEDS.map(([v, ch, name, tip]) => tiao(h('button', { type: 'button', role: 'radio', 'aria-checked': 'false', 'aria-label': name, dataset: { v }, onclick: () => onSpeed?.(v) }, ch), { title: name, text: tip })));
   const go = h('button.tuiyan', { type: 'button', onclick: () => onSettle?.() }, '推演');
   const el = h('div.q-clock', h('div.date', era, sub, hour), speed, go);
   el.updateHour = (text) => {
@@ -36,10 +37,10 @@ export function clock({ onSettle, onSpeed } = {}) {
       const v = +b.dataset.v;
       b.disabled = !speedEnabled || busy;
       b.classList.toggle('on', speedEnabled && v === sp);
-      b.classList.toggle('lit', speedEnabled && v > 0 && v <= sp);       // 速档竖条：亮到当前档为止
+      b.classList.toggle('lit', speedEnabled && v > 0 && v <= sp);       // 更筹：抽出几支就是几速
       b.setAttribute('aria-checked', speedEnabled && v === sp ? 'true' : 'false');
     }
-    speed.dataset.tiaoTitle = '时速';
+    speed.dataset.tiaoTitle = speedEnabled ? '' : '时速';
     speed.dataset.tiao = speedEnabled ? '' : '眼下按回合推演，不分时速；点「推演」即过一回合';
     go.disabled = busy || waiting;
     go.textContent = waiting && !busy ? '思量中' : monthlySettling ? '月结中' : settling ? '推演中' : label;

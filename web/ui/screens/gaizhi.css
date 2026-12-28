@@ -1,5 +1,5 @@
-/* 科举改制册：骨架沿用人物图志（.ce-*）；左叶奏稿（条陈、预判、议题），右叶十门逐项更定。签与章同科举册的朱、青二色 */
-.kg-ov .ce-book { grid-template-columns: minmax(0, 25rem) 1.5rem minmax(0, 1fr); }
+/* 科举改制册：骨架是 kit 的册（kit/ce.css）；左叶奏稿（条陈、预判、议题），右叶十门逐项更定。签与章同科举册的朱、青二色 */
+.kg-ov { --ce-l: 25rem; }
 .kg-ov .dim { color: var(--ink-faint); }
 .kg-ov button.link { padding: 0; border: 0; cursor: pointer; font: inherit; color: #8a2a1c; background: transparent; text-decoration: underline; text-underline-offset: .2em; }
 .kg-left { gap: .75rem; overflow: auto; scrollbar-width: thin; scrollbar-color: rgba(120, 60, 30, .45) transparent; }
@@ -54,12 +54,6 @@
 .kg-topic { width: 100%; box-sizing: border-box; padding: .5rem .625rem; resize: vertical; border: 0; font: var(--fs-3)/1.85 var(--f-kai); color: var(--ink);
   background: rgba(255, 252, 244, .8); box-shadow: inset 0 0 0 1px rgba(120, 90, 50, .3); }
 .kg-topic:focus { outline: none; box-shadow: inset 0 0 0 1px #a3301f; }
-.kg-acts { position: sticky; bottom: -1.125rem; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .5rem; margin: auto -1.5rem -1.125rem; padding: .5rem 1.5rem .625rem;
-  background: linear-gradient(180deg, rgba(239, 228, 201, 0), rgba(239, 228, 201, .96) 30%); }
-.kg-acts small { order: -1; margin-right: auto; font-size: var(--fs-1); color: #8a2a1c; }
-.kg-acts .q-yapai.main { color: #f9ead2; background: linear-gradient(180deg, #b13423, #7d1d12); }
-.kg-acts .q-yapai.main::before { background: #e8c982; }
-.kg-acts .q-yapai:disabled { opacity: .5; cursor: default; transform: none; }
 
 /* 右叶：十门签 */
 .kg-right { gap: .625rem; }
@@ -235,7 +229,7 @@
 .kg-chips button:disabled { opacity: .45; cursor: default; }
 
 @media (max-width: 1280px) {
-  .kg-ov .ce-book { grid-template-columns: minmax(0, 21rem) 1.25rem minmax(0, 1fr); }
+  .kg-ov { --ce-l: 21rem; }
   .kg-tabs { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .kg-mags { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .kg-subj { grid-template-columns: 4rem minmax(0, 1fr) 3rem 3.5rem 2rem; }

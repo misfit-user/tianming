@@ -226,17 +226,17 @@ globalThis.localStorage = { getItem: (k) => (k in store ? store[k] : null), setI
     const sealsRow = led.kids('ro-seals')[0];
     check(sealsRow.kids('ro-gauge').length === 4, '账脚四方印');
     const fold = sealsRow.children[sealsRow.children.length - 1];
-    check(fold.tag === 'button' && fold.has('ro-fold') && fold.textContent === '收' && fold.getAttribute('aria-expanded') === 'true' && fold.title === '收起读数', '「收」在印行末尾（排在最左），展着');
+    check(fold.tag === 'button' && fold.has('ro-fold') && fold.getAttribute('aria-expanded') === 'true' && fold.title === '收起读数', '折角在印行末尾（排在最左），展着');
     check(led._fold === fold, '收起钮记在这一件上');
 
     // 收起：点了记本机，再点展开
     fold.fire('click');
-    check(led.has('is-rolled') && store.tm_ui_hp === '1' && fold.textContent === '展' && fold.getAttribute('aria-expanded') === 'false' && fold.title === '展开读数', '点「收」：收起、记本机 1、钮改「展」');
+    check(led.has('is-rolled') && store.tm_ui_hp === '1' && fold.getAttribute('aria-expanded') === 'false' && fold.title === '展开读数', '点折角：收起、记本机 1、签条改说展开');
     check(R.isFolded(), 'isFolded 读到收着');
     const [led2] = R.renderReadout('ledger', model(), {}, { live: true });
     check(led2.has('is-rolled'), '收着时重画（过回合刷新）照旧收着');
     led2._fold.fire('click');
-    check(!led2.has('is-rolled') && store.tm_ui_hp === '0' && led2._fold.textContent === '收', '点「展」：展开、记本机 0');
+    check(!led2.has('is-rolled') && store.tm_ui_hp === '0' && led2._fold.title === '收起读数', '再点：展开、记本机 0');
     // 记过的不随窗：矮了也照记的
     short = true;
     mqListeners.forEach((fn) => fn());
@@ -293,10 +293,10 @@ globalThis.localStorage = { getItem: (k) => (k in store ? store[k] : null), setI
     const R2 = await import(pathToFileURL(path.join(dir, 'ui/screens/readout.js')).href + '?fresh');
     short = true;
     const [auto] = R2.renderReadout('ledger', model(), {}, { live: true });
-    check(auto.has('is-rolled') && auto._fold.textContent === '展', '没点过：矮窗（不足 640）自己收着');
+    check(auto.has('is-rolled') && auto._fold.title === '展开读数', '没点过：矮窗（不足 640）自己收着');
     short = false;
     mqListeners.forEach((fn) => fn());
-    check(!auto.has('is-rolled') && auto._fold.textContent === '收', '窗拉高：跟着展开');
+    check(!auto.has('is-rolled') && auto._fold.title === '收起读数', '窗拉高：跟着展开');
     const [side] = R2.renderReadout('sheet', model(), {}, {});
     short = true;
     mqListeners.forEach((fn) => fn());

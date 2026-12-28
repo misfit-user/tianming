@@ -1,5 +1,6 @@
-// 军务：诸军名册、单军详情、战事、流寇。读法与现行右栏（phase8-formal-rightrail.js rightArmy*）一致——
+// 军务：诸军名册、单军详情、战事、民变。读法与现行右栏（phase8-formal-rightrail.js rightArmy*）一致——
 // 只列本朝之军（找不到本朝之军时列全部）；兵额走奏报失真层（名册显据奏名员，核饷点验才掀实额）；军心走内核 _armyMorale。
+// 饷给照内核真发的数（月支、谁承付、旧欠），临阵战力照内核接仗时折算的那一套；这两样都只读，看一眼不改军上一字。
 // 动作照现行右栏：核饷点验、补饷（MilitarySystems 实付）、整训与调防入议事清册、易将（内核拜帅，候选为在世将才）、
 // 付廷议（屏幕层开朝议并带上议题）、接战预勾三态。老军务面板的「犒军」（白给士气）与 prompt 调兵现行界面已不用，这里也不接。
 import { bus } from '../core/bus.js';
@@ -148,15 +149,15 @@ function marchOf(a) {
   if (!mo) return null;
   const path = Array.isArray(mo.regionPath) ? mo.regionPath.slice(Math.max(0, Number(mo.seg) || 0)).map(String) : [];
   const bk = mo.blocked;
-  return { to: mo.toName || mo.to || '', toIds: mo.toRegionId ? [String(mo.toRegionId)] : placeIds(mo.to), progress: mo.progress || 0, total: mo.totalTurns || 0,
+  const M = w.TM && w.TM.ArmyMarch;
+  const days = path.length && M && typeof M.daysLeft === 'function' ? Number(M.daysLeft(mo)) : NaN;
+  return { days: Number.isFinite(days) ? Math.max(0, days) : null, to: mo.toName || mo.to || '', toIds: mo.toRegionId ? [String(mo.toRegionId)] : placeIds(mo.to), progress: mo.progress || 0, total: mo.totalTurns || 0,
     path, blocked: bk ? { army: String(bk.armyName || ''), at: String(bk.regionName || ''), regionId: String(bk.regionId || '') } : null };
 }
-const hotOf = (a) => morale(a) < 45 || supply(a) < 35 || pct(a, ['mutinyRisk', 'rebellionRisk'], 0) >= 55;
-function commanderState(name) {
-  if (!name) return 'vacant';
-  const ch = fn('findCharByName') ? w.findCharByName(name) : null;
-  return ch && (ch.alive === false || ch.dead === true) ? 'dead' : 'ok';
-}
+// 告急的由头，要紧的在前：兵变、粮草、士气，过了线的写成话；头一项是轻重（加起来比大小，有兵变的总在没兵变的前头）
+const mutinyOf = (a) => pct(a, ['mutinyRisk', 'rebellionRisk'], 0);
+const ALARMS = [[4, '兵变在即', (a) => mutinyOf(a) >= 55], [2, '粮草不继', (a) => supply(a) < 35], [1, '士气低落', (a) => morale(a) < 45]];
+const alarmsOf = (a) => { const due = ALARMS.filter(([, , over]) => over(a)); return { alarms: due.map(([, text]) => text), grave: due.reduce((n, [weight]) => n + weight, 0), hot: due.length > 0 }; };
 
 // 水师：番号或兵种写着水师、水军、舟、船、舰、水寨的（舆图上换一种旗形）
 const navalOf = (a) => /水师|水军|舟|船|舰|水营|水寨/.test(String(first(a, ['name'], ''))) || /水|舟|船|navy|naval|fleet/i.test(typeOf(a));
@@ -174,17 +175,19 @@ function leadName(raw) {
   s = s.replace(/[（(][^）)]*[）)]/g, '').split(/[·、，,/\s]/)[0] || '';
   return s.replace(/(总督|节制|提督|总兵|统领|分统|兼|领|摄)$/, '').trim();
 }
+const isDead = (ch) => ch.alive === false || ch.dead === true;
 function commandOf(a) {
   const name = commanderOf(a);
-  if (!name) return { name, vacant: true, surname: '' };
+  if (!name) return { name, vacant: true, surname: '', person: null };
   const lead = leadName(name);
-  const ch = fn('findCharByName') ? w.findCharByName(name) || (lead && lead !== name ? w.findCharByName(lead) : null) : null;
-  if (ch && (ch.alive === false || ch.dead === true)) return { name, vacant: true, surname: '' };
+  const person = fn('findCharByName') ? w.findCharByName(name) || (lead && lead !== name ? w.findCharByName(lead) : null) || null : null;
+  if (person && isDead(person)) return { name, vacant: true, surname: '', person };
+  const ch = person;
   const kin = ch ? String(ch.ethnicity || ch.culture || '') : '';
   // 写的是一群人（「和硕特、准噶尔、杜尔伯特诸台吉」「(各酋)」「各土司首领」）不取姓
   const group = /[诸各]|酋|首领|部众/.test(name);
   const han = !group && /^[一-鿿]{2,3}$/.test(lead) && !COMPOUND.test(lead) && !/(汗|赞普|台吉|贝勒|特勤|叶护|单于)$/.test(lead) && SURNAMES.has(lead[0]) && (!kin || /^汉/.test(kin));
-  return { name, vacant: false, surname: han ? lead[0] : '' };
+  return { name, vacant: false, surname: han ? lead[0] : '', person };
 }
 
 // 名册：按兵种分组（同右栏），附总额
@@ -194,7 +197,7 @@ export function roster() {
   armies().forEach((a, i) => {
     const cmd = commandOf(a);
     const row = { key: keyOf(a, i), name: String(first(a, ['name', 'id'], '未名部队')), commander: cmd.name, location: locationOf(a), site: siteOf(a), soldiers: rosterCount(a).shown,
-      hot: hotOf(a), arrears: Math.max(0, Math.round(Number(a.payArrearsMonths) || 0)), march: marchOf(a), vacant: cmd.vacant, surname: cmd.surname, naval: navalOf(a) };
+      ...alarmsOf(a), arrears: Math.max(0, Math.round(Number(a.payArrearsMonths) || 0)), march: marchOf(a), vacant: cmd.vacant, surname: cmd.surname, naval: navalOf(a) };
     const t = typeOf(a);
     if (!groups.has(t)) groups.set(t, []);
     groups.get(t).push(row);
@@ -230,7 +233,17 @@ export function sides() {
   return { mine: [...mine] };
 }
 
-const TAC = { 'step/spear': '长枪', 'step/sword': '刀盾', 'step/halberd': '镋钯', 'bow/bow': '弓手', 'bow/crossbow': '弩手', 'bow/musket': '火铳', 'art/cannon': '火炮', 'cav/horse': '骑', 'cav/heavy': '重骑', 'cav/shock': '突骑', 'guard/guard': '亲军' };
+// 一队是什么兵：[阵上写的字, 阵中的位次, 兵器]。番号只写「步兵」「守兵」的，内核暂归在刀牌里（miscellaneous），这里照写步卒，不冒充刀牌；
+//   写着水手、战船的是舟师；辅兵、民夫、运卒归后队（内核按番号里的字，有的记在骑里、有的记在刀牌里）
+const ARMS = { 'step/spear': ['枪', 'foot', '长枪'], 'step/sword': ['刀', 'foot', '刀牌'], 'step/halberd': ['镋', 'foot', '镋钯'], 'bow/bow': ['弓', 'shoot', '弓'], 'bow/crossbow': ['弩', 'shoot', '弩'], 'bow/musket': ['铳', 'shoot', '火铳'],
+  'art/cannon': ['炮', 'gun', '炮'], 'cav/horse': ['骑', 'horse', '骑'], 'cav/heavy': ['骑', 'horse', '重骑'], 'cav/shock': ['骑', 'horse', '突骑'], 'guard/guard': ['亲', 'guard', '亲军'] };
+function armOf(u, name, naval) {
+  const has = (f) => (u.flags || []).includes(f);
+  if (has('baggage')) return ['辅', 'aux', '辅卒'];
+  if (has('miscellaneous') && u.arm !== 'cav') return naval || /水|舟|船|舰/.test(name) ? ['水', 'foot', '舟师'] : ['步', 'foot', '步卒'];
+  if (u.arm === 'step' && u.sub === 'sword' && has('shield')) return ['牌', 'foot', '刀牌'];
+  return ARMS[`${u.arm || ''}/${u.sub || ''}`] || ['步', 'foot', '步卒'];
+}
 function formation(a, total, reported) {
   const empty = { composition: [], units: [] };
   if (!total) return empty;
@@ -243,21 +256,64 @@ function formation(a, total, reported) {
   const counts = new Map(), units = [];
   for (const u of us) {
     const name = String(u.番号 || u.name || '未分类');
-    const tac = TAC[`${u.arm || ''}/${u.sub || ''}`] || '杂兵';
+    const [mark, rank, tac] = armOf(u, name, navalOf(a));
     counts.set(name, (counts.get(name) || 0) + u.men);
     const last = units.at(-1);
     if (last && last.name === name && last.tac === tac) last.sizes.push(u.men);
-    else units.push({ name, tac, sizes: [u.men], vet: Math.round(u.历练 || 0) });
+    else units.push({ name, tac, mark, rank, elite: (u.flags || []).includes('elite'), sizes: [u.men], vet: Math.round(u.历练 || 0) });
   }
   return { composition: Array.from(counts, ([type, count]) => ({ type, count })), units };
 }
-const PAY = { grain: '粮', cloth: '帛', silver: '银' };
-const payName = (k) => (k === 'money' ? money().noun : PAY[k] || k);
+// 饷给。剧本军上那句年例（五军营「七十二万两」）只是说明，内核并不照它发：月支读内核发饷用的数，旧欠读太仓、地方两本账
+const RES = ['money', 'grain', 'cloth'];
+const resName = (k) => (k === 'money' ? { label: money().noun, unit: money().unit } : k === 'grain' ? { label: '粮', unit: '石' } : { label: '布', unit: '匹' });
+const sums = (o) => RES.filter((k) => Number(o && o[k]) >= 0.5).map((k) => ({ ...resName(k), amount: Number(o[k]) }));
+const books = () => (w.TM && w.TM.MilitaryArrears) || null;
+const share = (a, k) => {
+  const f = a.funding || {}, own = f.localShareByResource && f.localShareByResource[k], all = f.localShare != null ? f.localShare : a.fiscalFunding === 'local' ? 1 : 0;
+  return Math.max(0, Math.min(1, Number(own != null ? own : all) || 0));
+};
+// 月支几何、谁承付：self 屯田自给；地方承付几成按样记着（各样不同的，晚唐有钱布出国库、粮出地方的）
 function pay(a) {
-  const v = first(a, ['salary', 'annualSalary', 'yearlySalary', 'upkeep', 'cost', 'monthlyCost'], '');
-  if (Array.isArray(v)) return v.filter((r) => r && typeof r === 'object').map((r) => { const k = r.resource || r.type || r.name || r.currency || ''; return { label: payName(k), amount: Number(r.amount != null ? r.amount : r.value) || 0, unit: r.unit || '', period: r.period || '' }; });
-  if (v && typeof v === 'object') return Object.keys(v).map((k) => ({ label: payName(k), amount: Number(v[k]) || 0, unit: '', period: '' }));
-  return v !== '' ? [{ label: '', amount: Number(v) || 0, unit: '', period: '' }] : [];
+  const M = books();
+  let due = null;
+  try { due = M ? M.monthlyAmounts(a, G(), false) : null; } catch (err) { console.warn('[newui] 读不出月饷', err); }
+  const f = a.funding || {};
+  return { rows: sums(due).map((r, i) => ({ ...r, local: share(a, RES.filter((k) => Number(due[k]) >= 0.5)[i]) })), self: !!f.selfSupplied, account: String(f.account || '') };
+}
+// 旧欠：几月、哪几样。地方那本账头一回看会往军上补记开局所欠，故照内核 payPlan 的办法在副本上看
+function owed(a) {
+  const M = books(), months = Math.max(0, Math.round(Number(a.payArrearsMonths) || 0));
+  const none = { months, rows: [], central: null, route: null };
+  if (!M || !a.id) return none;
+  try {
+    const central = M.view({ game: G(), army: a });
+    let route = null;
+    if (M.isRouteFunded(a)) {
+      const id = String(a.id), rec = G()._armyRetained && G()._armyRetained.byArmy && G()._armyRetained.byArmy[id];
+      route = M.routeView({ game: { ...G(), _armyRetained: { byArmy: rec ? { [id]: { ...rec, arrears: { ...rec.arrears } } } : {} } }, army: { ...a } });
+    }
+    const all = Object.fromEntries(RES.map((k) => [k, ((central.amounts || {})[k] || 0) + ((route && route.amounts[k]) || 0)]));
+    return { months, rows: sums(all), central, route };
+  } catch (err) { console.warn('[newui] 读不出旧欠', err); return none; }
+}
+
+// 临阵能当几人用：内核接仗时折战力的那一套（士气、训练、军质、主将、补给、器械），除以兵数便是一人当得几人。
+//   最欠哪一样：逐样补足了再算一遍，添得最多的那样；都添不到一成就不提。全在副本上算
+const might = (a) => {
+  const f = fn('calculateArmyStrength'), men = numOf(a, ['soldiers', 'strength'], 0);
+  if (!f || !(men > 0)) return 0;
+  try { return Math.max(0, Number(f(a)) || 0) / men; } catch (err) { console.warn('[newui] 折不出战力', err); return 0; }
+};
+const under = (a, name) => ({ ...a, commander: name, commanderId: '', commanderCharacterId: '', generalId: '', leaderId: '' });
+function strength(a) {
+  const ratio = might(a);
+  if (!ratio) return { ratio: 0, lack: null };
+  const best = commandOf(a).vacant ? candidatesOf(a)[0] : null;
+  const lack = [['士气', { ...a, morale: 100 }], ['训练', { ...a, training: 100 }], ['补给', { ...a, supply: 100, ...(a.supplyRatio === undefined ? {} : { supplyRatio: 1 }) }],
+    ['器械', { ...a, equipmentCondition: '精良' }], ...(best ? [['主将', under(a, best.name)]] : [])]
+    .map(([key, x]) => ({ key, gain: might(x) / ratio - 1 })).sort((x, y) => y.gain - x.gain)[0];
+  return { ratio, lack: lack.gain >= 0.095 ? lack : null };
 }
 function equipment(a) {
   const eq = a.equipment;
@@ -265,27 +321,27 @@ function equipment(a) {
   return { condition: String(first(a, ['equipmentCondition', 'equipmentStatus', 'equipmentLevel'], '') || (typeof eq === 'string' ? eq : '')), list };
 }
 
-export const STANCES = { ask: '若接战·问我', always: '若接战·必亲征', delegate: '若接战·必委之' };
+// 若接战：临场来问、必亲征、必委主将（会战前先定好，免得临时弹窗）
+export const STANCES = [['ask', '问我', '两军相接时停下来问'], ['always', '亲征', '一接战便亲临阵前指挥'], ['delegate', '委将', '交主将自决，按庙算定胜负']];
 export function detail(key) {
   const a = find(key);
-  const cmd = commanderOf(a);
-  const CA = w.TM && w.TM.CommandAuthority;
-  let command = '';
-  try { if (CA && CA.enabled(a)) command = String(CA.describe(a) || ''); } catch (_e) { command = ''; }
+  const cmd = commandOf(a), p = cmd.person;
+  const command = relayed(a) ? String(w.TM.CommandAuthority.describe(a) || '') : '';
   const ctx = factionCtx();
   const { shown, basis } = rosterCount(a);
   const reported = basis === 'reported';
   return {
     key, name: String(first(a, ['name', 'id'], '未名部队')), type: typeOf(a), soldiers: shown, reported,
-    commander: cmd, commanderTitle: String(a.commanderTitle || ''), commanderState: commanderState(cmd),
-    location: locationOf(a), quality: String(first(a, ['quality', 'grade', 'eliteLevel'], '') || ''), equipment: equipment(a),
+    commander: cmd.name, commanderTitle: String(a.commanderTitle || ''), commanderState: !cmd.name ? 'vacant' : cmd.vacant ? 'dead' : 'ok', vacant: cmd.vacant, surname: cmd.surname, naval: navalOf(a),
+    lead: p ? { name: p.name, portrait: p.portrait || '', title: String(p.officialTitle || p.title || ''), ...talents(p) } : null,
+    location: locationOf(a), site: siteOf(a), quality: String(first(a, ['quality', 'grade', 'eliteLevel'], '') || ''), equipment: equipment(a),
     activity: activityText(first(a, ['activity', 'state', 'status', 'currentAction'], '')), march: marchOf(a),
     desc: String(first(a, ['description', 'desc', 'note', 'memo', 'reason'], '') || ''), faction: String(first(a, FACTION, '') || ''),
     morale: morale(a), training: pct(a, ['training', 'trainingValue'], 50), loyalty: pct(a, ['loyalty', 'cohesion'], 50), control: pct(a, ['control', 'discipline', 'commandControl'], 50),
-    supply: supply(a), mutiny: pct(a, ['mutinyRisk', 'rebellionRisk'], 0), hot: hotOf(a),
-    ...formation(a, shown, reported), pay: pay(a),
-    logistics: String(first(a, ['logistics', 'supplyState', 'supplyDepotId'], '') || ''), arrears: Math.max(0, Math.round(Number(a.payArrearsMonths) || 0)),
-    command, own: mine(a, ctx), stance: a._battleStance === 'always' ? 'always' : a._battleStance === 'delegate' ? 'delegate' : 'ask'
+    supply: supply(a), mutiny: mutinyOf(a), ...alarmsOf(a), routed: a.routed === true || a.state === 'routed',
+    ...formation(a, shown, reported), pay: pay(a), owed: owed(a).rows, strength: strength(a),
+    arrears: Math.max(0, Math.round(Number(a.payArrearsMonths) || 0)),
+    command, relayed: relayed(a), own: mine(a, ctx), stance: a._battleStance === 'always' ? 'always' : a._battleStance === 'delegate' ? 'delegate' : 'ask'
   };
 }
 
@@ -325,6 +381,8 @@ export function rebels() {
 }
 
 // ---------- 动作 ----------
+// 名册上的兵数作不作准：inactive 没开奏报失真（就是实数）、reported 据奏、revealed 点验过了
+export const rollBasis = (key) => rosterCount(find(key)).basis;
 // 核饷：失真层开着则点验名册、掀出实额（数回合后重蒙尘）；没开则只是去看度支
 export function inspect(key) {
   const a = find(key);
@@ -336,6 +394,33 @@ export function inspect(key) {
     return { revealed: true, text: `核饷点验：${name} 实额已掀见` };
   }
   return { revealed: false, text: '' };
+}
+// 补饷之前先看清楚：欠哪几样、各从哪个库出、库里见存多少、一次清得完清不完、清了军心回多少。去就与 TM.MilitaryArrears.settle 一致：
+//   屯军自给、地方存留出饷（没有写明承付之路）的，国库补不得，off 写明缘由；承付之路写明了的，本路所欠由国库代补
+export function arrearsOf(key) {
+  const a = find(key), f = a.funding || {}, o = owed(a), M = books();
+  const claims = (o.central && o.central.claims) || [];
+  const unified = !!(w.CascadeTax && w.CascadeTax.isUnified && w.CascadeTax.isUnified(G(), 'player'));
+  const off = claims.length || (o.route && o.route.known) ? '' : f.selfSupplied ? '屯军自给，所欠不由国库支给' : share(a, 'money') >= 1 && !unified ? '地方存留出饷，所欠不由国库支给' : '';
+  const stock = w.TM && w.TM.PublicTreasury;
+  const stores = new Map();
+  const add = (ref, amounts) => {
+    if (!stores.has(ref)) {
+      let v = null;
+      try { v = stock ? stock.getAccountView({ game: G(), ref }) : null; } catch (_e) { v = null; }
+      stores.set(ref, { name: String((v && v.name) || '国库'), have: (v && v.resources) || {}, owe: { money: 0, grain: 0, cloth: 0 } });
+    }
+    const s = stores.get(ref);
+    RES.forEach((k) => { s.owe[k] += Number(amounts && amounts[k]) || 0; });
+  };
+  claims.forEach((c) => (c.allocations || []).forEach((x) => add(x.ref, x.amounts)));
+  if (o.route && o.route.months > 0) add('guoku', o.route.amounts);
+  // 账上还没立过的旧欠（内核补饷时才按月饷折出来）：照月饷先估
+  const guess = !claims.length && !(o.route && o.route.known) && !off && o.months > 0 && M;
+  if (guess) { const m = M.monthlyAmounts(a, G(), false); add('guoku', Object.fromEntries(RES.map((k) => [k, m[k] * o.months]))); }
+  const rows = [...stores.values()].flatMap((s) => RES.filter((k) => s.owe[k] >= 0.5).map((k) => ({ ...resName(k), store: s.name, owe: s.owe[k], have: Math.max(0, Number(s.have[k] && s.have[k].stock) || 0) })));
+  return { months: o.months, rows, off, guess: !!guess, full: rows.length > 0 && rows.every((r) => r.have >= r.owe), empty: rows.length > 0 && rows.every((r) => r.have < 0.5),
+    heals: { morale: Math.min(15, 4 * o.months), loyalty: Math.min(10, 2 * o.months), mutiny: 10 * o.months } };
 }
 // 补饷：内核按欠饷月数、军力与饷率自国库实付（有欠才可补）
 export function settle(key) {
@@ -399,11 +484,26 @@ export function march(key, to) {
   changed('army');
   return `军令已发：${a.name}移防${dest}（约${r.order && r.order.totalTurns ? num(r.order.totalTurns) : '若干'}回合）`;
 }
-// 易将：候选为在世将才（同朝优先、武略为序，内核所排），至多六十名
+// 易将：候选为在世将才（武略为序，内核所排）。内核把别家的人也排在后头，册上只列本朝的（一个本朝的都没有才照列）；主君自己领兵另走亲征，不在此列。
+//   ratio 是换了此人之后一人当得几人；now 是他现统的别部
+const talents = (c) => ({ mil: Math.round(c.military || c.valor || 50), intel: Math.round(c.intelligence || 50) });
+function candidatesOf(a) {
+  const f = fn('_tsLivingCommanderCandidates');
+  const all = f ? f(a).map((c) => ({ ...c, person: fn('findCharByName') ? w.findCharByName(c.name) : null })).filter((c) => !(c.person && c.person.isPlayer)) : [];
+  const same = all.filter((c) => c.sameFac);
+  return same.length ? same : all;
+}
 export function candidates(key) {
   const a = find(key);
-  const f = fn('_tsLivingCommanderCandidates');
-  return f ? f(a).slice(0, 60).map((c) => ({ name: c.name, mil: c.mil, intel: c.intel, faction: c.faction, title: c.title, same: !!c.sameFac })) : [];
+  const held = new Map();
+  armies().forEach((x) => { const p = x === a ? null : commandOf(x).person; if (p) held.set(p.name, [...(held.get(p.name) || []), String(x.name || x.id)]); });
+  return candidatesOf(a).map((c) => ({ name: c.name, mil: Math.round(c.mil), intel: Math.round(c.intel), faction: c.faction, title: c.title, same: !!c.sameFac,
+    portrait: (c.person && c.person.portrait) || '', location: String((c.person && c.person.location) || ''), now: held.get(c.name) || [], ratio: might(under(a, c.name)) }));
+}
+// 军令须经交接的（藩镇、中尉掌兵）：任命只是发令，候回报；其余当场换旗，军中忠诚减十（不跌破三十）
+function relayed(a) {
+  const CA = w.TM && w.TM.CommandAuthority;
+  try { return !!(CA && CA.enabled(a)); } catch (_e) { return false; }
 }
 // 拜将走内核 _tsConfirmAppoint（防死人、有军令交接则发令候回报）；它读 #ts_appoint_sel，确认后还会去开老军务面板——临时代填、临时按住
 export function appoint(key, name) {
@@ -424,14 +524,10 @@ export function appoint(key, name) {
   }
   changed('army');
 }
-// 接战预勾：问我 → 必亲征 → 必委之 → 问我（存在军上，随档）
-export function cycleStance(key) {
-  const a = find(key);
-  const cur = a._battleStance;
-  a._battleStance = cur === 'always' ? 'delegate' : cur === 'delegate' ? undefined : 'always';
+// 接战预勾（存在军上，随档）
+export function setStance(key, v) {
+  find(key)._battleStance = v === 'ask' ? undefined : v;
   changed('army');
-  const name = String(a.name || key);
-  return name + '·' + (a._battleStance === 'always' ? '若接战必御驾亲征（免临场请旨）' : a._battleStance === 'delegate' ? '若接战必委之偏裨（庙算决之）' : '若接战临场请旨（会战阶段弹窗）');
 }
 // 付廷议的议题（同右栏）
 export const courtTopic = (key) => String(find(key).name || key) + ' 军务处置';

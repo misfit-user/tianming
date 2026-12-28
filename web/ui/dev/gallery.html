@@ -6,6 +6,7 @@
 <title>天命 · 器物谱</title>
 <link rel="stylesheet" href="../kit/tokens.css">
 <link rel="stylesheet" href="../kit/fonts.css">
+<link rel="stylesheet" href="../kit/fonts-print.css">
 <link rel="stylesheet" href="../kit/qi.css">
 <style>
   html, body { margin: 0; min-height: 100%; }
@@ -25,7 +26,7 @@
 import { h } from '../core/dom.js';
 import { installViewport } from '../core/viewport.js';
 import { installSettings } from '../core/settings.js';
-import { installOrnaments, qiPanel, zhiPanel, pai, yapai, tag, btn, qianzi, wadang, sealButton, kaiguan, chi, shu,
+import { installOrnaments, qiPanel, zhiPanel, pai, yapai, tag, btn, modian, qianzi, shugen, sealButton, kaiguan, chi, shu,
   zhang, pin, zhou, keben, jian, juan, installTiao, clock, loadFonts } from '../kit/index.js';
 
 installViewport();
@@ -55,19 +56,20 @@ g.append(cell('九品刻度 · 时间件',
     (() => { const c = clock({}); c.update({ era: '天启七年', year: 1627, month: 9, day: 3 }); return c; })())));
 
 // 二、按钮类
-g.append(h('div.cell.wide', h('h4', '漆牌 · 印 · 瓦当'),
+g.append(h('div.cell.wide', h('h4', '漆牌 · 印 · 书根'),
   h('div.row', { style: { paddingTop: '1.75rem', gap: '1.5rem' } },
     pai({ title: '御案时政', sub: '案头花笺', aside: true }),
     pai({ title: '百官奏疏', sub: '今日十三件', badge: 13 }),
     pai({ title: '鸿雁传书', sub: '三封未复', badge: 3 }),
     pai({ title: '撰写诏书', sub: '诏令草案' }),
     sealButton({ chars: ['诏', '付', '有', '司'], title: '诏付有司' }),
-    h('div', { style: { display: 'flex', flexDirection: 'column', gap: '.5625rem', marginLeft: '2rem' } },
-      wadang({ ch: '朝', name: '朝议' }), wadang({ ch: '奏', name: '百官奏疏', on: true, badge: 13 }), wadang({ ch: '舆', name: '舆图' })))));
+    h('div', { style: { display: 'flex', flexDirection: 'column', alignItems: 'flex-end', marginLeft: '2rem' } },
+      ['行囊', '人物', '官制', '财计', '军务', '朝野'].map((name) => shugen({ name, on: name === '财计' }))))));
 
 g.append(cell('签子 · 牙牌 · 小方钮',
   qiPanel({ title: '舆图', note: '七种看法' }, qianzi(['民情', '阶层', '财赋', '军务', '官守', '役政', '势力'], { value: '势力' })),
-  h('div.row', yapai('奏折 · 十三'), yapai('时政花笺', { onclick: () => {} }), tag('玉玺'), btn('存', { title: '案卷目录' }), btn('问', { title: '问天' }), btn('典', { title: '典章' }))));
+  h('div.row', yapai('奏折 · 十三'), yapai('时政花笺', { onclick: () => {} }), tag('玉玺'), btn('存', { title: '案卷目录' }), btn('问', { title: '问天' }), btn('典', { title: '典章' })),
+  h('nav.row', { style: { gap: '.5rem' } }, ['令', '批', '书', '见', '行'].map((ch, i) => modian(ch, ch, { tip: ['平时是墨', '指到蘸朱', '当前的蘸朱', '做不了的是淡墨', ''][i], cls: i === 2 ? '.on' : '', off: i === 3 })))));
 
 // 三、记事类
 g.append(cell('人物小立轴',

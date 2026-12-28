@@ -1,5 +1,5 @@
 /* 人物窗（左）与寻人（右）：照 CK3 角色窗口与寻人检索，两扇靠边展开，舆图在中间露着。
-   漆底描金，与舆图为家的提纲、立像同一套器物；人物窗的上、右、下三边与寻人的顶边压回纹，像装裱的边。
+   漆底描金，与舆图为家的立像同一套器物；人物窗的上、右、下三边与寻人的顶边压回纹，像装裱的边。
    层次：在界面（顶栏、提纲、书目）之上，在册页（.ce-ov）、卷轴、可为单之下——点「详传」册页盖上来，合上又见人物窗。 */
 
 /* 左边一扇（人物窗、志窗、势力窗）上下各让出的一截：舆图从窗的上下露出来，不再贴满左屏（同志 11-30：遮得少一点更好看）。
@@ -239,20 +239,13 @@
 .rw-acts > .q-yapai.on::before { background: #f3e2b8; }
 
 /* ================= 寻人 ================= */
-/* 一叶绫裱册页（同诸册，atlas.css：褐绫裱边、裱边里一道浅线、一叶笺纸，右上探出「合册」牙牌）——右缘书目点开的都是册，「人」这一册也是。
-   原先是一扇黑漆窗，与同一处展开的诸册不是一家 */
-.xr { position: fixed; right: 5.25rem; top: 5rem; bottom: 8.75rem; z-index: 20; box-sizing: border-box; width: min(28rem, 38vw); display: flex; flex-direction: column; padding: 1rem;
-  background: var(--ling-brown); box-shadow: -1rem 1.5rem 3rem rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(255, 230, 190, .18), inset 0 0 0 .5rem rgba(40, 26, 14, .25);
+/* 只摊开一叶的窄册：书衣、版框、书口、「合册」牙牌同诸册（kit/ce.css）——右缘书目点开的都是册，「人」这一册也是 */
+.xr { position: fixed; right: 5.25rem; top: 5rem; bottom: 8.75rem; z-index: 20; width: min(29rem, 38vw); display: grid; box-shadow: -1rem 1.5rem 3rem rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(214, 224, 238, .16);
   opacity: 0; visibility: hidden; transform: translateX(1.5rem); pointer-events: none; transition: opacity var(--t-3) var(--ease-out), transform var(--t-3) var(--ease-paper), visibility 0s linear var(--t-3); }
 .xr.on { opacity: 1; visibility: visible; transform: none; pointer-events: auto; transition: opacity var(--t-3) var(--ease-out), transform var(--t-3) var(--ease-paper), visibility 0s; }
-.xr-ling { position: absolute; inset: .5rem; pointer-events: none; box-shadow: inset 0 0 0 1px rgba(255, 235, 200, .25); }
-.xr-shut { position: absolute; right: 1.25rem; top: -.875rem; z-index: 2; }   /* 「合册」，同诸册的 .ce-close */
-.xr-leaf { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; color: var(--ink);
-  background: var(--paper-grain), linear-gradient(180deg, #f4ecd9, #e7d9b8); box-shadow: inset 0 0 2rem rgba(150, 110, 60, .14); }
-/* 题：同职官志（大字题名、小字记数，底下一道墨线） */
-.xr-head { display: flex; align-items: baseline; gap: .875rem; margin: 0 1rem 0 1.125rem; padding: .875rem 0 .4375rem; border-bottom: 1px solid rgba(120, 90, 50, .35); }
-.xr-head > h2 { margin: 0; font: 400 var(--fs-7) var(--f-title); letter-spacing: .3em; color: var(--ink); }
-.xr-head > small { font-size: var(--fs-2); letter-spacing: .1em; color: var(--ink-faint); }
+.xr-leaf { --px: 1rem; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.xr-leaf > .ce-head { margin: 0; padding: .75rem 1rem .5rem; }
+.xr-leaf > .ce-head::after { left: 0; right: 0; }
 .xr-ceming { margin-left: auto; align-self: center; }
 .xr-tools { padding: .625rem 1rem .375rem 1.125rem; }
 .xr-search { width: 100%; box-sizing: border-box; padding: .375rem .625rem .375rem 2rem; border: 0; outline: 0; font: var(--fs-3) var(--f-kai); letter-spacing: .06em; color: var(--ink);

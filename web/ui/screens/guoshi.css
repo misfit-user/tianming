@@ -1,6 +1,6 @@
-/* 国势：国势册。册页骨架沿用人物图志（.ce-*）；左叶四方印，右叶一项详情 */
-.gs-ov .ce-book { grid-template-columns: minmax(0, 19rem) 1.5rem minmax(0, 1fr); }
-.gs-seals { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: .75rem; }
+/* 国势：国势册。册页骨架是 kit 的册（kit/ce.css）；左叶四方印，右叶一项详情 */
+.gs-ov { --ce-l: 19rem; }
+.gs-seals { gap: .75rem; }
 .gs-seal { display: grid; grid-template-columns: 3.75rem minmax(0, 1fr) auto; grid-template-areas: 'ch name grade' 'ch ol ol' 'ch sub sub'; align-items: center; gap: .25rem .75rem;
   padding: .625rem .75rem; border: 0; cursor: pointer; text-align: left; color: var(--ink); background: rgba(255, 250, 238, .45); box-shadow: inset 0 0 0 1px rgba(120, 90, 50, .25); }
 .gs-seal:hover { background: rgba(255, 246, 226, .75); }

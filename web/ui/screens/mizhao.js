@@ -4,7 +4,7 @@
 import { h, replaceChildren } from '../core/dom.js';
 import { bus } from '../core/bus.js';
 import { num } from '../core/numerals.js';
-import { juan, zhou, loadFonts, closeScrolls } from '../kit/index.js';
+import { juan, openScrolls, zhou, loadFonts, closeScrolls } from '../kit/index.js';
 import { createPresenter } from './presenter.js';
 
 const toast = (text) => bus.emit('kernel:toast', { text });
@@ -215,7 +215,7 @@ export function createMizhao({ root, study, game, profile, onOpen, onClose, onPe
   root.append(veil);
   const fade = (on) => new Promise((r) => { veil.classList.toggle('on', on); setTimeout(r, on ? 280 : 360); });
   window.addEventListener('keydown', (e) => {
-    if (!opened || document.querySelector('.q-juan-veil')) return;
+    if (!opened || openScrolls()) return;
     if (e.key === 'Escape' && document.activeElement !== say) { e.preventDefault(); end(); }
   });
   return { pick, get opened() { return opened; } };

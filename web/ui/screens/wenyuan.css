@@ -1,5 +1,5 @@
-/* 文苑：诗文总集。册页骨架沿用人物图志（.ce-*）；左叶总数、筛、篇目，右叶一篇誊在笺上 */
-.wy-ov .ce-book { grid-template-columns: minmax(0, 23rem) 1.5rem minmax(0, 1fr); }
+/* 文苑：诗文总集。册页骨架是 kit 的册（kit/ce.css）；左叶总数、筛、篇目，右叶一篇誊在笺上 */
+.wy-ov { --ce-l: 23rem; }
 .wy-left { gap: .5rem; }
 .wy-ov .career { --cc: #3f5a86; } .wy-ov .adversity { --cc: #8a2a1c; } .wy-ov .social { --cc: #a8733a; } .wy-ov .duty { --cc: #5e4a86; }
 .wy-ov .travel { --cc: #3f6e5e; } .wy-ov .private { --cc: #9a4466; } .wy-ov .times { --cc: #9a7a2e; } .wy-ov .mood { --cc: #5a6470; } .wy-ov .preset { --cc: #34465a; }
@@ -20,7 +20,7 @@
 .wy-tools .sorts { display: inline-flex; align-items: center; gap: .25rem; margin-left: auto; }
 .wy-tools .sorts small { font: var(--fs-1) var(--f-title); letter-spacing: .2em; color: var(--ink-faint); }
 
-.wy-list { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: .1875rem; padding-right: .25rem; scrollbar-width: thin; scrollbar-color: rgba(120, 60, 30, .45) transparent; }
+.wy-list { gap: .1875rem; }
 .wy-item { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr) auto; grid-template-areas: 't b x' 't m x'; align-items: center; column-gap: .5rem; padding: .25rem .5rem .25rem .25rem;
   border: 0; cursor: pointer; text-align: left; color: var(--ink); font-family: var(--f-kai); background: transparent; }
 .wy-item:hover { background: rgba(255, 246, 226, .6); }
@@ -104,7 +104,3 @@
 .wy-tiyao p { margin: 0 0 .5rem; font-size: var(--fs-3); line-height: 1.95; text-indent: 2em; }
 .wy-tiyao p.note { text-indent: 0; font-size: var(--fs-2); color: var(--ink-soft); }
 
-.wy-acts { position: sticky; bottom: -1.125rem; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; margin: auto -1.5rem -1.125rem; padding: .5rem 1.5rem .625rem;
-  background: linear-gradient(0deg, #e9dcbd 70%, rgba(233, 220, 189, 0)); }
-.wy-acts .q-yapai.danger { color: #8a2a1c; }
-.wy-acts .q-yapai:disabled { cursor: default; opacity: .6; transform: none; }

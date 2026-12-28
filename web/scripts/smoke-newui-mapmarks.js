@@ -1,10 +1,8 @@
 #!/usr/bin/env node
-// 新界面舆图军旗（web/ui/screens/mapmarks.js）别类的旗同处撞上了往右让（dodgeX）：
-// 同处两面的，后摆那面让一格；三面的依次让一格、两格；至多让两回。镜头一点点挪（屏上 x 一点点变），让几格始终不变，
-// 不在一格、两格之间来回跳（原先挪一格后再比「近过一格」，正压门槛，看浮点舍入）。离一格的不算撞上；竖着挨得不近的、同类的不让（同类的并作一堆，不归这里）。
-// 又（11-29 让国名）：旗各件的框（flagParts）、盖住国名单字几成（nameCover）、让与复原的两道门槛（yieldStep）——
-// 兵数牌正压一个字的要让，小旗不挂牌的不算牌那一块，远处的字不算；盖的成数在门槛上下晃时只换一回，不一闪一闪。
-// 模块是 ES 模块：拷进临时目录（目录标成 ES 模块），照仓里的相对位置摆；界面器物（kit）一载入就要 window，用桩（这里只用到 tiao）。
+// 新界面舆图上的旌（web/ui/screens/mapmarks.js）怎么挂：
+// 杆脚先认治所，幡先挂右；右手压着地名、撞着先摆的幡就挂左，两边都不成才离开治所挪一格（hang）。
+// 同处几面都摆得开；镜头一点点挪，不左右来回翻。又（11-29 让国名）盖住国名单字几成（nameCover）、让与复原的两道门槛（yieldStep）。
+// 模块是 ES 模块：拷进临时目录（目录标成 ES 模块），照仓里的相对位置摆；界面器物（kit）一载入就要 window，只留用得着的几样。
 'use strict';
 const fs = require('fs');
 const os = require('os');
@@ -22,84 +20,70 @@ function check(cond, msg) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-mapmarks-'));
   try {
     fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
-    for (const f of ['screens/mapmarks.js', 'core/dom.js', 'core/numerals.js', 'scene/map/politics.js', 'scene/map/looks.js']) {
+    for (const f of ['screens/mapmarks.js', 'screens/mojian.js', 'kit/components/jing.js', 'core/dom.js', 'core/rand.js', 'core/numerals.js', 'scene/map/politics.js', 'scene/map/looks.js']) {
       fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
       fs.copyFileSync(path.join(WEB, 'ui', f), path.join(dir, f));
     }
-    fs.mkdirSync(path.join(dir, 'kit'), { recursive: true });
-    fs.writeFileSync(path.join(dir, 'kit', 'index.js'), 'export const tiao = () => {};\n');
-    const { dodgeX, flagParts, nameCover, yieldStep, YIELD_ON, YIELD_OFF } = await import(pathToFileURL(path.join(dir, 'screens', 'mapmarks.js')).href);
+    fs.writeFileSync(path.join(dir, 'kit', 'index.js'), "export const tiao = () => {};\nexport { jing, menOn, tierOf } from './components/jing.js';\n");
+    const { jingParts, hang, nameCover, yieldStep, YIELD_ON, YIELD_OFF } = await import(pathToFileURL(path.join(dir, 'screens', 'mapmarks.js')).href);
+    const { menOn } = await import(pathToFileURL(path.join(dir, 'kit', 'components', 'jing.js')).href);
 
-    // 与舆图每帧取的同一个算法：让开大半面兵数牌宽（4 rem × 远近比例 × 0.75），竖着挨得近过旗杆连牌高的六成算撞上。
-    // 根字号取 16 与 1600×900 时的 13.33，远近比例取 1、0.85、0.72；屏上 x 从 150 一点点挪到快 300（跨过 256，浮点的末位换一档）
-    const gaps = (got, sx, step) => [...new Set(got.map((x, i) => Math.round((x - sx[i]) / step)))].sort().join('、');
-    for (const rem of [16, 900 / 1080 * 16]) {
-      for (const s of [1, 0.85, 0.72]) {
-        const step = 4 * rem * s * 0.75, rise = 4.3 * rem * s * 0.6, sy = 68.1;
-        const sx = Array.from({ length: 40000 }, (_, i) => 150 + i * 0.00371);
-        const tag = `根字号 ${rem.toFixed(2)}、比例 ${s}`;
-        const two = sx.map((x) => dodgeX([{ kind: 'army', sx: x, sy }], 'foe:郑', x, sy, step, rise));
-        check(two.every((x, i) => Math.abs(x - sx[i] - step) < 1e-6), `同处两面旗（${tag}）：镜头怎么挪，后摆那面都只让一格（让过 ${gaps(two, sx, step)} 格）`);
-        const three = sx.map((x, i) => dodgeX([{ kind: 'army', sx: x, sy }, { kind: 'foe:郑', sx: two[i], sy }], 'foe:荷', x, sy, step, rise));
-        check(three.every((x, i) => Math.abs(x - sx[i] - 2 * step) < 1e-6), `同处三面旗（${tag}）：第三面让两格（让过 ${gaps(three, sx, step)} 格）`);
-        const four = sx.map((x, i) => dodgeX([{ kind: 'army', sx: x, sy }, { kind: 'foe:郑', sx: two[i], sy }, { kind: 'foe:荷', sx: three[i], sy }], 'rebel', x, sy, step, rise));
-        check(four.every((x, i) => Math.abs(x - sx[i] - 2 * step) < 1e-6), `同处四面旗（${tag}）：第四面也至多让两格（让过 ${gaps(four, sx, step)} 格）`);
-      }
+    // 幡上的兵数：竖着一格一字，只留两位，细数归签条
+    const men = (n) => menOn(n).join('');
+    check([35210, 176000, 2480, 820, 9960, 30000, 99700, 0].map(men).join('、') === '三万五、十八万、二千五、八百、一万、三万、十万、零', `幡上的兵数（得「${[35210, 176000, 2480, 820, 9960, 30000, 99700, 0].map(men).join('、')}」）`);
+
+    // 一面中旌：杆脚在 (500, 300)，1600×900 的根字号、天下一档的远近比例
+    const R = 900 / 1080 * 16, far = { rem: R, s: 0.72 }, wide = (b) => b[2] - b[0], tall = (b) => b[3] - b[1];
+    const [pole, cloth] = jingParts(500, 300, { ...far, tier: 't2', men: 3 });
+    check(pole[3] === 300 && pole[1] < cloth[1] && cloth[0] === 500 && cloth[3] < 300, '杆脚落在治所，枪头高过幡；幡在杆右、不拖到脚');
+    const left = jingParts(500, 300, { ...far, tier: 't2', men: 3, side: -1 })[1];
+    check(left[2] === 500 && Math.abs(wide(left) - wide(cloth)) < 1e-9, '挂在杆左的，左右对调');
+    const of = (o) => jingParts(500, 300, { rem: R, s: 1, men: 3, ...o })[1];
+    check(wide(of({ tier: 't3' })) > wide(of({ tier: 't2' })) && wide(of({ tier: 't2' })) > wide(of({ tier: 't1' })), '幡随三等由小到大');
+    check(tall(of({ men: 4 })) > tall(of({ men: 3 })) && tall(of({ men: 0 })) > 12 && tall(of({ men: 0, mark: false })) === tall(of({ men: 0 })), '兵数多一行就长一截；没有字的也是一整幅，不缩成一道短杠');
+    check(wide(of({ behind: 2 })) > wide(of({ behind: 1 })), '身后露旗影的连影一起算');
+
+    // 挂法：空处挂右；右手有地名挂左；两边都有先摆的才挪开
+    const size = { ...far, tier: 't2', men: 3 };
+    const over = (p, q) => Math.max(0, Math.min(p[2], q[2]) - Math.max(p[0], q[0])) * Math.max(0, Math.min(p[3], q[3]) - Math.max(p[1], q[1]));
+    const word = (b) => [b[0] + 1, b[1] + 6, b[2] - 1, b[1] + 6 + wide(b)];
+    const plain = hang(500, 300, size, [], []);
+    check(plain.side === 1 && plain.x === 500, '左右都空：杆脚在治所，幡挂右');
+    const aside = hang(500, 300, size, [], [word(cloth)]);
+    check(aside.side === -1 && aside.x === 500 && nameCover(aside.parts, [word(cloth)]) < 0.1, '右手压着一个字：换到左手，字露出来');
+    const crowd = [];
+    for (let i = 0; i < 4; i++) crowd.push(hang(500, 300, size, crowd.map((w) => w.parts[1]), []));
+    check(crowd.slice(0, 2).every((w) => w.x === 500) && crowd.slice(2).every((w) => w.x !== 500), '同处四面旌：先摆的两面一左一右立在治所，后两面才挪开');
+    check(crowd.every((w, i) => crowd.slice(i + 1).every((v) => over(w.parts[1], v.parts[1]) < 1e-6)), '同处四面旌：彼此都不盖住');
+
+    // 镜头一点点挪：旌与地名一齐走，挂法不变；地名慢慢移过来时，只换一回边，不来回翻
+    let was = 0, turns = 0;
+    for (let i = 0; i < 4000; i++) {
+      const x = 150 + i * 0.137, next = hang(x, 300, size, [], [[x - 9, 262, x + 9, 280]], was).way;
+      if (i && next !== was) turns++;
+      was = next;
     }
-
-    const step = 40, rise = 32, own = [{ kind: 'army', sx: 300, sy: 100 }];
-    check(dodgeX([], 'foe:郑', 300, 100, step, rise) === 300, '没有先摆的旗：不让');
-    check(dodgeX(own, 'foe:郑', 300 + step, 100, step, rise) === 300 + step && dodgeX(own, 'foe:郑', 300 - step, 100, step, rise) === 300 - step, '左右离一格的不算撞上');
-    check(dodgeX(own, 'foe:郑', 320, 100, step, rise) === 320 + step, '偏右半格的：让一格（让到离先摆那面一格半）');
-    check(dodgeX(own, 'foe:郑', 290, 100, step, rise) === 290 + 2 * step, '偏左一点的：让一格还近，再让一格');
-    check(dodgeX(own, 'foe:郑', 300, 100 + rise, step, rise) === 300 && dodgeX(own, 'foe:郑', 300, 100 - rise + 1, step, rise) === 300 + step, '竖着离旗杆连牌高六成的不让，近过的让');
-    check(dodgeX(own, 'army', 300, 100, step, rise) === 300, '同类的不让（同类的并作一堆，不归这里）');
-
-    // 让国名：天下一档（远近比例 0.72）、1600×900 的根字号；旗杆脚落在 (500, 300)
-    const R = 900 / 1080 * 16, far = { rem: R, s: 0.72 };
-    const wide = (b) => b[2] - b[0];
-    const t2 = flagParts(500, 300, { ...far, tier: 't2', plate: '二万四' });
-    const plate = t2[2] || [0, 0, 0, 0];
-    check(t2.length === 3 && plate[1] > 300 && Math.abs((plate[0] + plate[2]) / 2 - 500) < 1e-9, `中旗挂兵数牌：杆、旗面、牌三件，牌在杆脚下、左右对着旗杆（牌 ${plate.map((v) => v.toFixed(1)).join('、')}）`);
-    check(flagParts(500, 300, { ...far, tier: 't2' }).length === 2, '不挂牌的（天下一档的小旗）只有杆与旗面两件');
-    check(t2[0][1] < t2[1][1] && t2[1][3] < 300 && t2[1][0] > 500, `旗面在杆脚之上、杆的右手，杆顶比旗面高（杆 ${t2[0][1].toFixed(1)}、旗面 ${t2[1][1].toFixed(1)}～${t2[1][3].toFixed(1)}）`);
-    check(wide(flagParts(500, 300, { ...far, tier: 't3' })[1]) > wide(t2[1]) && wide(t2[1]) > wide(flagParts(500, 300, { ...far, tier: 't1' })[1]), '旗面随三等由小到大');
-    check(wide(flagParts(500, 300, { ...far, tier: 't2', stack: true })[1]) > wide(t2[1]), '叠旗的旗面连着旗影，宽些');
-    check(flagParts(500, 300, { ...far, tier: 't2', badge: '三' }).length === 3, '旗角记部数的多一件');
-    check(wide(flagParts(500, 300, { ...far, plate: '十二万五' })[2]) > wide(plate) && wide(plate) > wide(flagParts(500, 300, { ...far, plate: '二万' })[2]),
-      '兵数牌随字数变宽');
-    check(wide(flagParts(500, 300, { ...far, plate: '1.8万' })[2]) < wide(flagParts(500, 300, { ...far, plate: '一万八' })[2]), '阿拉伯数字的牌比汉字的窄');
-
-    // 一个国名单字（40 像素见方）正在杆脚下：中旗的兵数牌压住它四成多，要让；同一处的小旗不挂牌，只杆脚碰着一线，不让
-    const under = [480, 300, 520, 340];
-    const cov = nameCover(t2, [under]);
-    check(cov >= YIELD_ON && cov < 0.6, `兵数牌正压一个字：盖住 ${(cov * 100).toFixed(0)}%，过两成要让`);
-    check(nameCover(flagParts(500, 300, { ...far, tier: 't1' }), [under]) < YIELD_OFF, '小旗不挂牌：杆脚下那个字不算被盖');
-    // 字在旗面那一块：旗面盖住它
-    const cloth = t2[1], onCloth = [cloth[0] + 1, cloth[1] + 1, cloth[2] - 1, cloth[3] - 1];
-    check(nameCover(t2, [onCloth]) > 0.9, '旗面整个罩住的字：盖住九成以上');
-    check(nameCover(t2, [[900, 600, 940, 640]]) === 0 && nameCover(t2, []) === 0, '远处的字、没有字：不盖');
-    check(nameCover(t2, [[900, 600, 940, 640], under]) === cov && nameCover(t2, [under, [900, 600, 940, 640]]) === cov, '几个字里取盖得最多的那个（先后不论）');
-    check(nameCover(t2, [[480, 300, 480, 340]]) === 0, '零宽的框不算（不除以零）');
-    // 杆与旗面之间的空处不算：字落在杆脚上方、旗面底下那一截（杆右手）
-    const gap = [500 + 0.3 * R, cloth[3] + 1, cloth[2], 299];        // 杆宽三分之一 rem 上下，杆右手外起
-    check(nameCover(t2, [gap]) === 0, '杆与旗面之间的空处不算盖');
-
-    // 两道门槛：过两成才让，退到一成二以下才复原
-    check(!yieldStep(false, YIELD_ON - 0.01) && yieldStep(false, YIELD_ON), '没让的：过两成才让');
-    check(yieldStep(true, YIELD_OFF + 0.01) && !yieldStep(true, YIELD_OFF - 0.01), '让着的：退到一成二以下才复原');
-    // 镜头挪着：盖的成数在两成上下晃三分，只换一回；只一道门槛的话来回换几百回
-    let yielded = false, flips = 0, naive = 0, prevNaive = false;
-    for (let i = 0; i < 2000; i++) {
-      const c = YIELD_ON + 0.03 * Math.sin(i * 0.7);
-      const next = yieldStep(yielded, c);
-      if (next !== yielded) flips++;
-      yielded = next;
-      const n = c >= YIELD_ON;
-      if (n !== prevNaive) naive++;
-      prevNaive = n;
+    check(turns === 0, `地名正骑在杆上、左右压得差不多：镜头怎么挪都不换边（换了 ${turns} 回）`);
+    let steady = 0, naive = 0, a = 0, b = 0;
+    for (let i = 0; i < 4000; i++) {
+      const slide = i * 0.004 + 0.8 * Math.sin(i * 0.9), names = [[500 - 14 + slide, 262, 500 + 4 + slide, 280]];
+      const keep = hang(500, 300, size, [], names, a).way, fresh = hang(500, 300, size, [], names, -1).way;
+      if (i && keep !== a) steady++;
+      if (i && fresh !== b) naive++;
+      a = keep; b = fresh;
     }
-    check(flips === 1 && naive > 100, `盖的成数在两成上下晃：让与不让只换 ${flips} 回（只一道门槛的话换 ${naive} 回）`);
+    check(steady === 1 && naive > 10, `地名晃着移过来：只换 ${steady} 回边（不记上一帧的话换 ${naive} 回）`);
+
+    // 让国名：盖住一个单字几成
+    const under = [cloth[0], cloth[1], cloth[0] + 2 * wide(cloth), cloth[1] + 2 * wide(cloth)], cov = nameCover([pole, cloth], [under]);
+    check(cov > 0.4 && cov < 0.75, `一个比幡宽一倍的字被幡盖住半边（${(cov * 100).toFixed(0)}%）`);
+    check(nameCover([pole, cloth], [[900, 600, 940, 640]]) === 0 && nameCover([pole, cloth], []) === 0 && nameCover([pole, cloth], [[500, 262, 500, 280]]) === 0, '远处的字、没有字、零宽的框：不盖');
+    check(nameCover([pole, cloth], [[900, 600, 940, 640], under]) === cov && nameCover([pole, cloth], [under, [900, 600, 940, 640]]) === cov, '几个字里取盖得最多的那个（先后不论）');
+    // 两道门槛：过两成才让，退到一成二以下才复原；盖的成数在两成上下晃三分，只换一回
+    check(!yieldStep(false, YIELD_ON - 0.01) && yieldStep(false, YIELD_ON) && yieldStep(true, YIELD_OFF + 0.01) && !yieldStep(true, YIELD_OFF - 0.01), '过两成才让，退到一成二以下才复原');
+    let yielded = false, flips = 0;
+    for (let i = 0; i < 2000; i++) { const next = yieldStep(yielded, YIELD_ON + 0.03 * Math.sin(i * 0.7)); if (next !== yielded) flips++; yielded = next; }
+    check(flips === 1, `盖的成数在两成上下晃：让与不让只换 ${flips} 回`);
     console.log(`[smoke-newui-mapmarks] PASS ${passed} 项`);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

@@ -146,14 +146,31 @@ function hostile(f) {
   return !isMine(f) && (liveLedger() ? w.TM.Factions.hostileTo(f, w.TM.Factions.observer(G(), w.P), G()) : /敌/.test(attitudeOf(f)));
 }
 
+// 兵额：军务账上有军的取诸军之和，没有的取剧本写的兵力（不拿实力分充数）
+// 户口：取实口，没有取编户，剧本只写一句话的照写；不过百的数是没写户口的国由内核垫的相对值（tm-three-systems-ext.js 的 population = 50），不是人数
+const menOf = (f) => {
+  const m = (facIndex(f) || {}).metrics || {}, n = m.armyCount > 0 ? Number(m.totalSoldiers) || 0 : Number(f.militaryStrength) || 0;
+  return isMine(f) ? myTroops(n) : n;
+};
+const folkOf = (f) => {
+  if (isMine(f) && rvOn()) return myPop();
+  const p = f.population, n = p && typeof p === 'object' ? first(p.actual, p.registered) : p;
+  return typeof n === 'number' && n <= 100 ? null : n;
+};
+const rowOf = (f) => ({ key: String(f.id || f.name), name: String(f.name), type: pp(first(f.type, f.factionType)), leader: pp(first(f.leader, f.leaderName, f.ruler)).split(/[（(]/)[0].trim(),
+  strength: Math.round(Number(f.strength) || 0), soldiers: menOf(f), attitude: attitudeOf(f), hostile: hostile(f), mine: isMine(f), collapsing: !!f._collapsing });
+
 export function factions() {
-  return (G().facs || []).filter((f) => f && f.name).map((f) => {
-    const ix = facIndex(f);
-    const m = (ix && ix.metrics) || {};
-    return { key: String(f.id || f.name), name: String(f.name), type: pp(first(f.type, f.factionType)), leader: pp(first(f.leader, f.leaderName, f.ruler)).split(/[（(]/)[0].trim(),
-      strength: Math.round(Number(f.strength) || 0), soldiers: ((s) => (isMine(f) ? myTroops(s) : s))(m.armyCount > 0 ? Number(m.totalSoldiers) || 0 : Number(f.militaryStrength) || 0),
-      attitude: attitudeOf(f), hostile: hostile(f), mine: isMine(f), collapsing: !!f._collapsing };
-  }).sort((a, b) => (b.mine - a.mine) || (b.strength - a.strength));
+  return (G().facs || []).filter((f) => f && f.name).map(rowOf).sort((a, b) => (b.mine - a.mine) || (b.strength - a.strength));
+}
+
+// 舆图上点一国：名录那一条，再加实力居天下第几、户口（剧本只写了一句话的为 null）、亲疏分（没有邦交账的为 null）、首领是不是册里有的人
+export function brief(key) {
+  const all = (G().facs || []).filter((x) => x && x.name), f = all.find((x) => String(x.id || x.name) === String(key));
+  if (!f) return null;
+  const row = rowOf(f), folk = Number(folkOf(f));
+  return { ...row, rank: 1 + all.filter((x) => Number(x.strength) > Number(f.strength)).length, folk: folk > 0 ? folk : null, score: isMine(f) ? null : observerScore(f),
+    known: !!(row.leader && w.findCharByName && w.findCharByName(row.leader)) };
 }
 
 // 一枚势力印：人物窗名衔旁用，只取名字、简称、敌我
@@ -170,7 +187,7 @@ export function faction(key) {
   const m = (ix && ix.metrics) || {};
   const mine = isMine(f);
   const provinces = (ix && Array.isArray(ix.provinces) ? ix.provinces : []).map((p) => (typeof p === 'object' ? pp(first(p.name, p.title, p.id)) : String(p))).filter(Boolean);
-  const troops = ((s) => (mine ? myTroops(s) : s))(m.armyCount > 0 ? Number(m.totalSoldiers) : Number(first(f.militaryStrength, f.strength)));
+  const troops = menOf(f);
   const pop = f.population && typeof f.population === 'object' ? f.population : null;
   const attitudeObj = f.attitude && typeof f.attitude === 'object' ? f.attitude : null;
 
@@ -202,7 +219,7 @@ export function faction(key) {
   const ws = f.warState && typeof f.warState === 'object' && !Array.isArray(f.warState) ? f.warState : null;
   const junlue = {
     breakdown: mb ? Object.keys(mb).filter((k) => Number(mb[k]) > 0).map((k) => ({ label: MB_LABEL[k] || label(k), value: Number(mb[k]) })) : [],
-    rows: [row('总兵力', troops), mb ? null : row('军力构成', f.militaryBreakdown),
+    rows: [row('总兵力', troops || null), mb ? null : row('军力构成', f.militaryBreakdown),
       ws ? row('现战', ws.active, 'zhu') : row('战争状态', f.warState, 'zhu'), ws ? row('将起', ws.pending) : null, ws ? row('近役', ws.recent) : null,
       row('动员', first(f.mobilization, f.manpower)), row('战略优先', f.strategicPriorities),
       mine ? null : row('统兵', m.totalCommanders ? `将领 ${m.totalCommanders} 员` : '')].filter(Boolean)
@@ -261,7 +278,7 @@ export function faction(key) {
     pills: [has(first(f.leader, f.leaderName, f.ruler)) ? `${pp(first(f.leaderTitle, '首领'))} ${pp(first(f.leader, f.leaderName, f.ruler))}` : '',
       has(first(f.capital, f.home)) ? `都 ${pp(first(f.capital, f.home))}` : '', mine ? '' : attitudeOf(f), pp(first(f.government, f.ideology)).slice(0, 12)].filter(Boolean),
     hostile: !mine && hostile(f),
-    stats: [['领地', provinces.length ? `${provinces.length} 块` : (isMobileFaction ? '流动' : '')], ['总兵', Number.isFinite(troops) && troops ? mapNum(troops) : ''], ['户口', mine && rvOn() ? mapNum(myPop()) : pop ? mapNum(first(pop.actual, pop.registered)) : pp(f.population)],
+    stats: [['领地', provinces.length ? `${provinces.length} 块` : (isMobileFaction ? '流动' : '')], ['总兵', troops ? mapNum(troops) : ''], ['户口', pp(folkOf(f))],
       ['实力', has(f.strength) ? String(Math.round(Number(f.strength))) : ''], ['人物', m.charCount ? `${m.charCount} 人` : '']].filter(([, v]) => v),
     juan: [['君臣', '首脑重臣', junchen], ['版图', '所辖之地', bantu], ['军略', '兵制方略', junlue], ['财计', '库藏经济', caiji], ['邦交', '与国之谊', bangjiao], ['史略', '优劣大略', shilue]]
   };

@@ -1,5 +1,5 @@
-/* 宫闱册：骨架沿用人物图志（.ce-*）；左叶四签与名列，右叶一人一处或宫规 */
-.gw-ov .ce-book { grid-template-columns: minmax(0, 21rem) 1.5rem minmax(0, 1fr); }
+/* 宫闱册：骨架是 kit 的册（kit/ce.css）；左叶四签与名列，右叶一人一处或宫规 */
+.gw-ov { --ce-l: 21rem; }
 .gw-left { gap: .5rem; }
 .gw-tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .375rem; }
 .gw-tabs button { display: grid; grid-template-columns: 1.625rem minmax(0, 1fr); grid-template-areas: 'g b' 'g n'; align-items: center; column-gap: .3125rem; padding: .3125rem .3125rem;
@@ -15,7 +15,7 @@
   .gw-tabs i { display: none; }
 }
 
-.gw-list { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: .1875rem; padding-right: .25rem; scrollbar-width: thin; scrollbar-color: rgba(120, 60, 30, .45) transparent; }
+.gw-list { gap: .1875rem; }
 .gw-grp { margin: .5rem 0 .125rem; padding-bottom: .125rem; font: var(--fs-1) var(--f-title); letter-spacing: .3em; color: #8a3048; border-bottom: 1px dashed rgba(138, 48, 72, .35); }
 .gw-grp:first-child { margin-top: 0; }
 .gw-note { margin: 0; padding: .125rem .5rem; font-size: var(--fs-2); color: var(--ink-soft); }
@@ -66,10 +66,7 @@
 .gw-ladder b { font-weight: 400; font-size: var(--fs-3); }
 .gw-ladder small { font-size: var(--fs-1); color: var(--ink-faint); }
 .gw-rule p { margin: 0; font-size: var(--fs-3); line-height: 1.95; white-space: pre-wrap; }
-.gw-acts { position: sticky; bottom: -1.125rem; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; margin: auto -1.5rem -1.125rem; padding: .5rem 1.5rem .625rem;
-  background: linear-gradient(0deg, #e9dcbd 70%, rgba(233, 220, 189, 0)); }
-.gw-acts .q-yapai.main { color: #f9ead2; background: linear-gradient(180deg, #a83a52, #6d2038); }
-.gw-acts .q-yapai.main::before { background: #e8c982; }
+.gw-right .ce-foot .q-yapai.main { background: linear-gradient(180deg, #a83a52, #6d2038); }
 
 .gw-form { display: flex; flex-direction: column; gap: .75rem; height: 100%; min-height: 0; }
 .gw-form label { display: flex; flex-direction: column; gap: .375rem; font: var(--fs-2) var(--f-title); letter-spacing: .15em; color: var(--ink-faint); }

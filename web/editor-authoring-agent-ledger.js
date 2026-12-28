@@ -70,8 +70,13 @@
       return e && !e.undone && e.fileKey === target.fileKey && (e.ts > target.ts || e.id === target.id);
     }).sort(function (a, b) { return b.ts - a.ts; });
   }
+  // 新工坊（ui/workshop）落的账按条目认人（aligned），照路径撤会撤到前后别的条目身上：这里不动，请回那边撤
+  function refuseAligned(list) {
+    if (list.some(function (e) { return e && e.aligned; })) throw new Error('这里头有在新工坊落的改动，请到新工坊的「改动账」里撤回');
+  }
   // 从新到旧依次落反向差异；有冲突（那处后来又被改过）就停下报出来，除非 force
   function applyChain(scenario, chain, opts) {
+    refuseAligned(chain);
     opts = opts || {};
     var A = AA();
     if (!A || typeof A.applySelectedDiffs !== 'function') throw new Error('国师核心没载入，没法撤销');
@@ -87,6 +92,7 @@
   }
   // 恢复（重做）：从旧到新依次落正向差异
   function redoChain(scenario, chain, opts) {
+    refuseAligned(chain);
     opts = opts || {};
     var A = AA();
     if (!A || typeof A.applySelectedDiffs !== 'function') throw new Error('国师核心没载入，没法恢复');

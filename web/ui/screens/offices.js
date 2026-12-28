@@ -1,50 +1,69 @@
-// 官：职官志。一本绫裱册页：左页择廷（外朝、内朝、地方）与组，列衙署（员额、实在、缺）；右页是所选衙署的职官表——
-// 品级、官名、员额、在任者（忠智政军、赴任），以及任命、改换、廷推、罢免、弹劾、荫子、荐贤；本回合已下的任命挂「待下诏书」可撤。
-// 任命择人一卷（胜任度、忠诚门槛、标签、警示），已有官职者另问辞旧就新或兼任。经 game.offices（adapter/offices.js）。
+// 官：职官志。左叶照缙绅录列目：外朝、内朝、地方各一枚书口签，廷内按类分节，一署一行，行末写缺几员；
+// 右叶照百官图排班：所选衙署品级相同的并作一班，班头立一座品级山，一席一人——榜题写官名，像装裱着，底下姓名、忠诚与党派；
+// 空席是一方朱书「缺」字的虚框，在任而名册未载的画一个没勾完的影子；员额多的（御史、给事中）余下的人各作一个小人形，几人在任、几人缺一眼看清。
+// 点一席，叶脚写这一席的职掌、此人的底细与能办的事（任命、改换、廷推、罢免、弹劾、荫子、荐贤），本回合新授的在这里撤。
+// 择人是一幅横卷（kit 的 renxuan）：内核按胜任排好的人选自右而左站开，或看廷推谁得票多；圈定一人，卷尾写明以谁代谁、原职怎么办、几时到任。
+// 经 game.offices（adapter/offices.js）。
 import { h, replaceChildren } from '../core/dom.js';
 import { bus } from '../core/bus.js';
 import { num } from '../core/numerals.js';
-import { qianzi, juan, zhou, yapaiOff } from '../kit/index.js';
+import { seeker } from '../core/hanzi.js';
+import { ce, qianzi, juan, renxuan, xiang, yapaiOff } from '../kit/index.js';
 
 const toast = (text) => bus.emit('kernel:toast', { text });
-const TAGS = { vacant: '无官', civil: '文', military: '武', loyal: '忠', remote: '外地' };
-const FILTERS = [['all', '全部'], ['civil', '文'], ['military', '武'], ['loyal', '忠'], ['vacant', '无官'], ['remote', '外地']];
+const LOTS = [['all', '全部'], ['civil', '文'], ['military', '武'], ['loyal', '忠'], ['vacant', '无官'], ['remote', '外地']].map(([value, label]) => ({ value, label }));
+const CROWD = 3;      // 一职里没有姓名可写的席位（在任未详的、空着的）到了几个，就合成一群小人形
+const HEADS = 200;    // 人形画到这么多为止，再多便一形当十人
 
-// role()：此身份能做什么（screens/desk.js）——任命、廷推、罢免、荫子、荐贤只元首一档有；余者对在任官只列身份相符的（劾奏），灰着写缘由
-export function createOffices({ root, game, profile, onPerson, role = () => ({ sovereign: true, ro: '' }) }) {
+// 名字里括着的话拆出来：「（编制外）寺监杂职」「太师(虚职)」「石柱宣抚使(正三品袭)·勤王总兵官」→ 正名与注
+function parts(name) {
+  const notes = [];
+  const main = String(name || '').replace(/\s*[（(]([^（()）]*)[)）]\s*/g, (_m, x) => { if (x.trim()) notes.push(x.trim()); return ''; }).trim();
+  return main ? { main, note: notes.join('，') } : { main: String(name || '').replace(/[（()）]/g, '').trim(), note: '' };
+}
+// 官名开头就是本衙门名的，席上省去：「光禄寺少卿」在光禄寺里写「少卿」。省到只剩一个字还说得通的只有「卿」
+function short(post, dept) {
+  const a = parts(post).main, d = parts(dept).main;
+  const rest = d && a.startsWith(d) ? a.slice(d.length).replace(/^[·\s]+/, '') : '';
+  return rest.length > 1 || rest === '卿' ? rest : a;
+}
+// 几席排成几列：每列至多 cap 席，几排匀着分（五席排三加二，不排四加一）
+const balance = (n, cap) => Math.ceil(n / Math.max(1, Math.ceil(n / cap)));
+
+// role()：此身份能做什么（screens/desk.js）——任命、廷推、罢免、荫子、荐贤只元首一档有；余者对在任官只列身份相符的（劾奏），灰着写缘由。
+// beside()：册子是不是靠右开着、左边放得下人物窗（舆图为家）。放得下，点像便把此人摊在旁边；放不下（书房里册子居中）点像只选这一席，要看人点叶脚的名字
+export function createOffices({ root, game, profile, onPerson, role = () => ({ sovereign: true, ro: '' }), beside = () => false }) {
   const O = game.offices;
   let court = 'central';
-  let group = 'all';
   let picked = null;           // 选中的衙署路径
-  let opened = false, receiptAsk = null;
+  let seat = '';               // 选中的那一席
+  let rows = [];               // 左叶目录里的各行：[路径, 元素]
+  let seats = new Map();       // 右叶的各席：键 → { el, s }
+  let receiptAsk = null;
 
   const sum = h('small');
-  const courts = qianzi(O.COURTS.map(([value, label]) => ({ value, label })), { value: court, onchange: (v) => { court = v; group = 'all'; picked = null; renderLeft(); } });
-  const groupBox = h('div.of-groups');
-  const deptList = h('div.of-depts.q-scroll.ink');
+  const courts = qianzi(O.COURTS.map(([value, label]) => ({ value, label })), { value: court, onchange: (v) => { court = v; picked = null; seat = ''; renderLeft(); } });
+  const deptList = h('div.ce-mu.of-mu');
   // Shared button/tab CSS sets its own display, overriding the browser's
   // default [hidden] rule. Apply the hidden state on these nodes themselves.
   const setVisible = (el, show) => { el.hidden = !show; el.style.display = show ? '' : 'none'; };
   const requestCount = h('small', { role: 'status' });
   setVisible(requestCount,false);
   const readiness = h('small', { role: 'status' });
-  const prep = h('div.of-groups', h('button.q-yapai', { type:'button', onclick: checkPreparation }, '核对公库请示'), readiness);
+  const prep = h('div.of-prep', h('button', { type:'button', onclick: checkPreparation }, '核对公库请示'), readiness);
   setVisible(prep,false);
-  const acknowledge = h('button.q-yapai', { type:'button', onclick: confirmReceipt }, '确认收到实付回执');
+  const acknowledge = h('button.of-ack', { type:'button', onclick: confirmReceipt }, '确认收到实付回执');
   setVisible(acknowledge,false);
-  const left = h('section.ce-leaf.left.of-left', h('header.ce-head', h('h2', '职官志'), sum), requestCount, acknowledge, prep, h('div.of-courts', courts), groupBox, deptList);
-  const right = h('section.ce-leaf.right.of-right');
-  const shut = h('button.ce-close.q-yapai', { type: 'button', onclick: () => hide() }, '合册');
-  const book = h('div.ce-book', h('div.ce-ling'), left, h('div.ce-gutter'), right, shut);
-  const ov = h('div.ce-ov.of-ov', { role: 'dialog', 'aria-label': '职官志' }, book);
-  ov.addEventListener('pointerdown', (e) => { if (e.target === ov) hide(); });
-  root.append(ov);
+  const foot = h('footer.ce-foot.of-foot');
+  const bk = ce({ root, id: 'of', label: '职官志', kou: '职官志', tabs: courts, onclose: () => renderRequests(false),
+    left: [h('header.ce-head', h('h2', '职官志'), sum), requestCount, acknowledge, deptList, prep] });
+  const right = bk.right;
 
   function prepareHere() {
     return game.perspective?.()?.previewing === false && !game.refereeTrial?.isWorld?.();
   }
   function checkPreparation() {
-    if (!opened || !prepareHere()) return;
+    if (!bk.opened || !prepareHere()) return;
     const status = O.checkPublicTransferPreparation?.();
     const notes = {
       'no-material':'本位没有可引用的原材料。',
@@ -60,16 +79,16 @@ export function createOffices({ root, game, profile, onPerson, role = () => ({ s
     readiness.textContent = Object.hasOwn(notes,status) ? notes[status] : '当前本位或账册不能核对。';
   }
   function confirmReceipt() {
-    if (!opened || !prepareHere() || receiptAsk || acknowledge.hidden) return;
+    if (!bk.opened || !prepareHere() || receiptAsk || acknowledge.hidden) return;
     const token = game.act?.offerOfficeReceiptAcknowledgement?.();
     if (!token) { renderRequests(true); return; }
     const body = h('p', '只告诉原承办人，这张实付回执已经收到。不确认足额或满意，也不会再拨款。');
     const ask = juan({ title:'确认收悉？', width:'30rem', content:body,
       onClosing() { receiptAsk = null; replaceChildren(body); },
       actions:[{label:'确认收悉',onclick:({close})=>{
-        if (receiptAsk !== ask || ask.closing || !opened || !prepareHere()) return;
+        if (receiptAsk !== ask || ask.closing || !bk.opened || !prepareHere()) return;
         close('ok');
-        if (game.act?.acknowledgeOfficeReceipt?.(token) === 'sent' && opened && prepareHere()) toast('收悉回复已递出。');
+        if (game.act?.acknowledgeOfficeReceipt?.(token) === 'sent' && bk.opened && prepareHere()) toast('收悉回复已递出。');
       }}] });
     receiptAsk = ask;
   }
@@ -88,118 +107,221 @@ export function createOffices({ root, game, profile, onPerson, role = () => ({ s
     requestCount.textContent = n ? `本位已提出${num(n)}件公库请示。${received}提出与回函不代表准拨或实付。${paid}` : '';
   }
 
-  // ---------- 左页 ----------
+  // ---------- 左叶：目录 ----------
   function renderLeft() {
     renderRequests(true);
-    const gs = O.groups(court);
-    replaceChildren(groupBox, gs.map((g) => h('button' + (g.key === group ? '.on' : ''), { type: 'button', title: g.note, onclick: () => { group = g.key; picked = null; renderLeft(); } }, g.name)));
-    const ds = O.departments(court, group);
-    const t = ds.reduce((a, d) => ({ head: a.head + d.total.head, actual: a.actual + d.total.actual, vacant: a.vacant + d.total.vacant }), { head: 0, actual: 0, vacant: 0 });
-    // 一项一段不折开（小屏上「缺零」原先折成「缺／零」）
-    replaceChildren(sum, ...[`${num(ds.length)}署`, `员${num(t.head)}`, `缺${num(t.vacant)}`].flatMap((x, i) => (i ? [' · ', h('span', x)] : [h('span', x)])));
-    if (!picked || !ds.some((d) => d.path[0] === picked[0])) picked = ds[0] ? ds[0].path : null;
-    replaceChildren(deptList, ds.length ? ds.map((d) => h('button.of-dept' + (picked && d.path[0] === picked[0] ? '.on' : ''), { type: 'button', title: d.desc, onclick: () => { picked = d.path; renderLeft(); } },
-      h('b', d.name), h('small', `员${num(d.total.head)}　在${num(d.total.actual)}`), d.total.vacant ? h('em', `缺${num(d.total.vacant)}`) : null)) : [h('p.ce-unk', '此组无衙署')]);
+    const ds = O.departments(court, 'all');
+    const t = ds.reduce((a, d) => ({ head: a.head + d.total.head, vacant: a.vacant + d.total.vacant }), { head: 0, vacant: 0 });
+    replaceChildren(sum, ...[`${num(ds.length)}署`, `员${num(t.head)}`, `缺${num(t.vacant)}`].map((x) => h('span', x)));
+    if (!picked || !ds.some((d) => d.path[0] === picked[0])) { picked = ds[0] ? ds[0].path : null; seat = ''; }
+    rows = [];
+    const kinds = O.groups(court).filter((g) => g.key !== 'all');
+    const known = new Set(kinds.map((g) => g.key));
+    const rest = ds.filter((d) => !known.has(d.group));
+    replaceChildren(deptList, ds.length ? [
+      ...kinds.map((g) => section(g.name, g.note, ds.filter((d) => d.group === g.key))),
+      section(kinds.length && rest.length ? '其余' : '', '', rest)
+    ] : [h('p.ce-unk', '此廷未设衙署')]);
     renderRight();
   }
+  function section(name, note, ds) {
+    if (!ds.length) return null;
+    let head = '';
+    return h('section', name ? h('h4', { title: note }, name) : null, ds.map((d) => {
+      const { main, note: aside } = parts(d.name);
+      const under = !!head && main.startsWith(head + '·');   // 「吏部·考功司」列在「吏部」之下，只写「考功司」
+      if (!under) head = main;
+      const el = h('button.of-dept' + (under ? '.under' : '') + (picked && d.path[0] === picked[0] ? '.on' : ''),
+        { type: 'button', title: [aside, d.desc].filter(Boolean).join('　'), onclick: () => pick(d.path) },
+        h('b', under ? main.slice(head.length + 1) : main), h('i'), d.total.vacant ? h('em', `缺${num(d.total.vacant)}`) : h('span', `${num(d.total.head)}员`));
+      rows.push([d.path[0], el]);
+      return el;
+    }));
+  }
+  function pick(path) {
+    picked = path;
+    seat = '';
+    for (const [i, el] of rows) { if (i === path[0]) el.classList.add('on'); else el.classList.remove('on'); }
+    renderRight();
+    right.scrollTop = 0;
+  }
 
-  // ---------- 右页 ----------
+  // ---------- 右叶：排班 ----------
   function renderRight() {
     const d = picked && O.department(picked);
+    seats = new Map();
     if (!d) { replaceChildren(right, h('p.ce-unk', '未择衙署')); return; }
-    replaceChildren(right, h('header.of-title', h('h3', d.name), h('small', `员额${num(d.total.head)} · 实在${num(d.total.actual)} · 缺${num(d.total.vacant)}`)),
-      d.desc ? h('p.of-desc', d.desc) : null, deptBody(d, 0));
+    const { main, note } = parts(d.name);
+    const body = deptBody(d);
+    const n = [...seats.values()].filter((x) => !x.s.crowd).length;
+    replaceChildren(right,
+      h('header.of-title', h('h3', main, note ? h('small', note) : null),
+        h('p', `员额${num(d.total.head)}`, h('span', `在任${num(d.total.actual)}`), d.total.vacant ? h('em', `缺${num(d.total.vacant)}`) : null)),
+      d.desc ? h('p.of-desc', d.desc) : null,
+      h('div.of-tu' + (n === 1 && seats.size === 1 ? '.solo' : n <= 6 ? '.few' : n > 12 ? '.many' : ''), body), foot);
+    if (!seats.has(seat)) seat = seats.size ? seats.keys().next().value : '';
+    select(seat);
   }
-  function deptBody(d, depth) {
-    return h('div.of-body',
-      d.positions.length ? h('div.of-table', d.positions.map((p) => posRow(p))) : null,
-      d.subs.map((s) => h('section.of-sub' + (depth ? '.deep' : ''), h('h4', s.name, h('small', `员${num(s.total.head)}　缺${num(s.total.vacant)}`)), s.desc ? h('p.of-desc', s.desc) : null, deptBody(s, depth + 1))));
+  function deptBody(d) {
+    const bans = [];   // 品级相同的并作一班；班次照剧本里先后（一署之长写在头里）
+    for (const p of d.positions) {
+      const rank = p.rank && p.rank !== '—' ? parts(p.rank).main : '';
+      let b = bans.find((x) => x.rank === rank);
+      if (!b) bans.push(b = { rank, list: [] });
+      b.list.push(...slotsOf(p));
+    }
+    return [
+      bans.map((b) => {
+        const one = b.list.filter((s) => !s.crowd).length || 1;
+        return h('section.of-ban' + (b.rank ? '' : '.bare'), b.rank ? h('span.of-shan', h('b', b.rank)) : null,
+          h('div.of-xis' + (b.list.some((s) => s.crowd) ? '.wide' : ''), Object.fromEntries([3, 4, 5, 6, 7].map((cap) => ['--n' + cap, balance(one, cap)])), b.list.map((s) => (s.crowd ? crowdEl(s) : seatEl(s)))));
+      }),
+      !d.positions.length && !d.subs.length ? h('p.ce-unk', '此署未列职位') : null,
+      d.subs.map((s) => h('section.of-sub', h('h4', parts(s.name).main, h('small', `员额${num(s.total.head)}`, s.total.vacant ? h('em', `缺${num(s.total.vacant)}`) : null)),
+        s.desc ? h('p.of-desc', s.desc) : null, deptBody(s)))
+    ];
   }
-  function posRow(p) {
-    const holder = p.holders[0];
+  // 一职化作几席：有姓名的一人一席；余下的，少则一席一框，多则合成一群
+  function slotsOf(p) {
+    const id = p.path.join('.');
+    const out = p.holders.map((x) => ({ p, x, key: id + '#' + x.name }));
+    if (p.unnamed + p.vacant >= CROWD) out.push({ p, crowd: true, key: id + '#' });
+    else {
+      for (let i = 0; i < p.unnamed; i++) out.push({ p, blank: true, key: `${id}#?${i}` });
+      for (let i = 0; i < p.vacant; i++) out.push({ p, empty: true, key: `${id}#!${i}` });
+      if (!out.length) out.push({ p, empty: true, rule: p.byRule, key: id + '#!' });
+    }
+    return out;
+  }
+  // 能不能往这一职里放人（编制外的一堆随人而设，内核不认除授）
+  const canFill = (p, R = role()) => R.sovereign && !R.ro && !p.dyn;
+  // 榜题：官名里用「·」隔开的各成一行（「首辅·建极殿大学士」）
+  const tie = (p) => short(p.name, p.dept).split('·');
+  function seatEl(s) {
+    const { p, x } = s;
     const R = role();
-    let acts = R.sovereign ? [
-      h('button.q-yapai', { type: 'button', onclick: () => openPicker(p) }, holder ? '改换' : '任命'),
-      p.level <= 6 ? h('button.q-yapai', { type: 'button', onclick: () => openTingtui(p) }, '廷推') : null,
-      holder ? h('button.q-yapai', { type: 'button', onclick: () => run(() => O.dismiss(p, holder.name)) }, '罢免') : null,
-      holder ? h('button.q-yapai.danger', { type: 'button', onclick: () => openImpeach(p, holder.name) }, '弹劾') : null,
-      holder && p.level <= 6 ? h('button.q-yapai', { type: 'button', title: '三品以上荫一子入仕（候选）', onclick: () => run(() => O.menyin(holder.name)) }, '荫子') : null,
-      holder && p.level <= 8 ? h('button.q-yapai', { type: 'button', title: '五品以上荐一布衣贤才（候选）', onclick: () => run(() => O.jianbi(holder.name)) }, '荐贤') : null
-    ] : holder && holder.name !== R.self ? (R.acts.office || []).map(([label, note]) => yapaiOff(label, R.off, { note })) : [];
-    if (R.sovereign && R.ro) acts = acts.filter(Boolean).map((b) => yapaiOff(b.textContent, R.ro));
-    return h('article.of-pos' + (p.vacant ? '.vacant' : ''),
-      h('div.of-rank', p.rank || '—'),
-      h('div.of-name', h('b', { title: p.duties }, p.name), h('small', `额${num(p.head)}　在${num(p.actual)}${p.vacant ? '' : ''}`), p.vacant ? h('em', `缺${num(p.vacant)}`) : p.byRule ? h('em', '按制不除') : null),
-      h('div.of-holders', p.holders.length ? p.holders.map((x) => h('button.of-holder' + (x.travel ? '.travel' : ''), { type: 'button', onclick: () => onPerson && onPerson(x.name), title: [x.location, x.party].filter(Boolean).join(' · ') },
-        // 忠诚是人心：元首见、本人见，余者不列（所知之律，同列传）
-        // 年齿与四项各成一段，窄栏里只在段与段之间折行（原先「忠五十／五」折在数字中间）
-        h('b', x.name), x.travel ? h('em', '赴任') : null, h('small', [x.age ? `${num(x.age)}岁` : '', R.sovereign || x.name === R.self ? `忠${num(x.loyalty)}` : '', `智${num(x.int)}`, `政${num(x.adm)}`, `军${num(x.mil)}`]
-          .filter(Boolean).flatMap((t, i) => (i ? [' ', h('span', t)] : [h('span', t)])))))
-        : h('span.of-empty', p.unnamed ? `在岗${num(p.unnamed)}人·姓名未详` : p.byRule ? '按制不除·空着不算缺官' : '此职无人·政务停滞'),
-        p.pending ? h('div.of-pending', h('span', `待下${profile().annals.decree}`), h('i', p.pending.line), R.sovereign && !R.ro ? h('button', { type: 'button', onclick: () => run(() => O.undo(p)) }, '撤销') : null) : null),
-      h('div.of-acts', acts));
+    const heart = x && (R.sovereign || x.name === R.self) ? x.loyalty : null;   // 忠诚是人心：元首见、本人见，余者不列（所知之律，同列传）
+    const el = h('button.q-xiang.of-xi' + (x ? (x.dead ? '.dead' : '') : s.blank ? '.blank' : '.empty'),
+      { type: 'button', 'data-person': x ? x.name : null, 'data-hint': x && !beside() ? '点选此席' : null, title: x ? null : p.name, onclick: () => tap(s) },
+      xiang(x ? { name: x.name, portrait: x.portrait, tie: tie(p), seal: p.pending && p.pending.to === x.name ? '新授' : '', way: x.travel ? '赴任' : '' }
+        : { tie: tie(p), blank: s.blank, empty: s.blank ? '' : s.rule ? '不除' : '缺' }),
+      h('b', x ? x.name : s.blank ? '姓名未详' : ''),
+      x ? h('small', heart == null ? null : h('span' + (heart < 40 ? '.low' : ''), `忠${num(heart)}`), x.party ? h('span', parts(x.party).main) : null) : null);
+    seats.set(s.key, { el, s });
+    return el;
+  }
+  function crowdEl(s) {
+    const { p } = s;
+    const all = p.unnamed + p.vacant, per = all > HEADS ? 10 : 1;
+    const men = (n, cls) => Array.from({ length: Math.round(n / per) }, () => h('i' + cls));
+    const el = h('button.of-qun', { type: 'button', title: p.name, onclick: () => tap(s) }, xiang({ tie: tie(p) })[0],
+      h('span.of-men', men(p.unnamed, ''), men(p.vacant, '.que')),
+      h('small', p.unnamed ? h('span', `${p.holders.length ? '另有' : '在任'}${num(p.unnamed)}人，姓名未详`) : null, p.vacant ? h('em', `缺${num(p.vacant)}`) : null, per > 1 ? h('span', '一形当十人') : null));
+    seats.set(s.key, { el, s });
+    return el;
+  }
+  // 点一席：选中；有人的，左边放得下就把人物窗摊开；空着的直接择人
+  function tap(s) {
+    select(s.key);
+    if (s.x) { if (beside() && onPerson) onPerson(s.x.name); } else if (s.empty && !s.rule && canFill(s.p)) openPicker(s.p);
+  }
+  function select(key) {
+    seat = key;
+    for (const [k, v] of seats) { if (k === key) v.el.classList.add('on'); else v.el.classList.remove('on'); }
+    renderFoot(seats.has(key) ? seats.get(key).s : null);
+  }
+
+  // ---------- 叶脚：这一席 ----------
+  function renderFoot(s) {
+    if (!s) { replaceChildren(foot); return; }
+    const { p, x } = s;
+    const R = role();
+    const { main, note } = parts(p.name);
+    const sees = x && (R.sovereign || x.name === R.self);
+    replaceChildren(foot,
+      h('h4', { title: p.duties || null }, main, h('small', [note, p.rank && p.rank !== '—' ? p.rank.replace('(', '（').replace(')', '）') : '', p.head > 1 ? `额${num(p.head)}` : ''].filter(Boolean).join('　'))),
+      h('div', actsOf(s, R)),
+      p.duties ? h('p.of-duty', p.duties) : null,
+      x ? h('p.of-who', h('button', { type: 'button', 'data-person': x.name, onclick: () => onPerson && onPerson(x.name) }, x.name),
+        [x.age ? `${num(x.age)}岁` : '', parts(x.party).main, x.location ? (x.travel ? `在${x.location}，赴任途中` : `在${x.location}`) : ''].filter(Boolean).map((t) => h('span', t)),
+        [sees ? `忠${num(x.loyalty)}` : '', `智${num(x.int)}`, `政${num(x.adm)}`, `军${num(x.mil)}`].filter(Boolean).map((t) => h('span.n', t)))
+        : p.byRule ? h('p', '此职按制不除人，空着不算缺官。') : null,
+      p.pending ? h('p.of-pending', h('span', `待下${profile().annals.decree}`), p.pending.line, R.sovereign && !R.ro ? h('button', { type: 'button', onclick: () => run(() => O.undo(p)) }, '撤销') : null) : null);
+  }
+  function actsOf(s, R) {
+    const { p, x } = s;
+    const b = (label, onclick, o = {}) => (R.ro ? yapaiOff(label, R.ro) : h('button.q-yapai' + (o.cls || ''), { type: 'button', title: o.title, onclick }, label));
+    if (!R.sovereign) return x && x.name !== R.self ? ((R.acts && R.acts.office) || []).map(([label, note]) => yapaiOff(label, R.off, { note })) : [];
+    // 一职多人的，内核改换只认头一位；编制外的不能除授
+    const seatable = !p.dyn && !s.rule && (!x || x === p.holders[0]);
+    return [
+      seatable ? b(x ? '改换' : '任命', () => openPicker(p, x), { cls: x ? '' : '.main' }) : null,
+      seatable && p.level <= 6 ? b('廷推', () => openPicker(p, x, 'court')) : null,
+      x ? b('罢免', () => run(() => O.dismiss(p, x.name))) : null,
+      x ? b('弹劾', () => openImpeach(p, x), { cls: '.danger' }) : null,
+      x && p.level <= 6 ? b('荫子', () => run(() => O.menyin(x.name)), { title: '三品以上荫一子入仕（候选）' }) : null,
+      x && p.level <= 8 ? b('荐贤', () => run(() => O.jianbi(x.name)), { title: '五品以上荐一布衣贤才（候选）' }) : null
+    ];
   }
   function run(f) {
     try { f(); } catch (e) { toast(e.message); }
     renderLeft();
   }
 
-  // ---------- 任命择人 ----------
-  function openPicker(p) {
+  // ---------- 择人 ----------
+  // old：要换下的那一位；不给就是补空席。本职另有在任者时，内核一授便把那人换下，所以补空席只录入议事清册，下旨方定；廷推所举也是。
+  // by：先看哪一签——all 按胜任，court 看廷推
+  function openPicker(p, old = null, by = 'all') {
     let data;
     try { data = O.candidates(p); } catch (e) { toast(e.message); return; }
-    let filter = 'all', q = '';
-    const list = h('div.of-cands');
-    const need = data.need;
-    const draw = () => {
-      const rows = data.list.filter((c) => (filter === 'all' || c.tags.includes(filter)) && (!q || `${c.name}${c.title}${c.party}${c.location}`.includes(q))).slice(0, 80);
-      replaceChildren(list, rows.length ? rows.map((c) => h('button.of-cand', { type: 'button', onclick: () => choose(c) },
-        h('span.medal' + (c.top ? '.m' + c.top : ''), c.top ? ['', '甲', '乙', '丙'][c.top] : ''),
-        h('span.who', h('b', c.name), h('small', [c.title || '无官', c.age ? `${num(c.age)}岁` : '', c.location].filter(Boolean).join(' · '))),
-        h('span.match', h('i', { style: { width: `${c.match}%` } }), h('small', `胜任${num(c.match)}`)),
-        h('span.stats', `忠${num(c.loyalty)} 智${num(c.int)} 政${num(c.adm)} 军${num(c.mil)}`),
-        h('span.tags', c.tags.map((t) => h('em', TAGS[t] || t)), c.warnings.map((t) => h('em.warn', t)), c.travelDays ? h('em', `赴任约${num(c.travelDays)}日`) : null)))
-        : [h('p.ce-unk', '无人合此')]);
-    };
-    const search = h('input.ce-search', { type: 'search', placeholder: '检人名、官职、党派、地点', oninput: () => { q = search.value.trim(); draw(); } });
-    const fq = qianzi(FILTERS.map(([value, label]) => ({ value, label })), { value: 'all', onchange: (v) => { filter = v; draw(); } });
-    let j = null;
-    const choose = (c) => {
-      const go = (mode) => { j.close('ok'); run(() => O.appoint(p, c.name, mode)); };
-      if (c.holdsPost && c.holdsPost !== p.name) {
-        const k = juan({ title: '一身两职', note: c.name, width: '28rem', content: h('div.au-pick',
-          h('p.of-ask', `${c.name}现任${c.holdsPost}，新授${p.dept}${p.name}。`),
-          h('button.au-pick-row', { type: 'button', onclick: () => { k.close('ok'); go('resign'); } }, h('b', '辞旧就新'), h('small', `免去原职${c.holdsPost}，全力赴任新职`)),
-          h('button.au-pick-row', { type: 'button', onclick: () => { k.close('ok'); go('concurrent'); } }, h('b', '兼任两职'), h('small', '原职依旧，新职兼管；精力分散，效率打折'))) });
-        return;
+    const { need, list } = data;
+    const post = parts(p.name).main;
+    let voted = null;   // 廷推：点到才算
+    const court = () => voted || (voted = O.tingtui(p).map((c) => ({ ...list.find((x) => x.name === c.name), ...c })));
+    const seen = (c, i) => ({ ...c, tie: c.title ? parts(c.title).main.split('·') : ['无官'], seal: i ? '' : '首推', sub: [parts(c.party).main, c.age ? `${num(c.age)}岁` : ''].filter(Boolean).join('　'),
+      lines: [c.votes ? ['得票', c.votes] : ['胜任', c.match], ...(c.match == null ? [['智力', c.int], ['政务', c.adm]] : [[need.primary, c.primary], [need.secondary, c.secondary]]).filter(([k]) => k),
+        ['忠诚', c.loyalty, c.loyalty < need.loyalty]] });
+    renxuan({
+      title: '择人', note: `${parts(p.dept).main}·${short(p.name, p.dept)}`, lot: by,
+      lots: p.level <= 6 ? [...LOTS, { value: 'court', label: '廷推', title: '在京四品以上诸臣各举一人' }] : LOTS,
+      view(lot, q) {
+        const hit = seeker(q), all = lot === 'court' ? court() : list.filter((c) => lot === 'all' || c.tags.includes(lot));
+        return {
+          lead: lot === 'court' ? '在京四品以上诸臣各举一人，得票多的在右。' : `此职首重${need.primary}，次看${need.secondary}，忠诚须${num(need.loyalty)}。可选${num(list.length)}人，最宜的在右。`,
+          people: all.filter((c) => hit(c.name, c.title, c.party, c.location)).map(q || lot !== 'all' && lot !== 'court' ? (c) => seen(c, 1) : seen)
+        };
+      },
+      say(c, lot) {
+        const listed = lot === 'court' || (!old && p.holders.length > 0);
+        const go = (mode) => run(() => O.appoint(p, c.name, mode));
+        const moving = !listed && c.holdsPost && c.holdsPost !== p.name;
+        return {
+          line: ['以', h('b', c.name), old ? ['代', h('b', old.name)] : null, `为${post}`],
+          notes: [
+            !old && p.holders.length ? [`${p.holders.map((x) => x.name).join('、')}仍在任`] : null,
+            listed ? ['先录入议事清册，下旨方定'] : null,
+            c.votes ? [`${c.from.slice(0, 4).join('、')}${c.votes > 4 ? `等${num(c.votes)}人` : ''}所举`, false, c.votes > 4 ? c.from.join('、') : null] : null,
+            c.title ? [`原职${parts(c.title).main}${parts(c.title).note ? `（${parts(c.title).note}）` : ''}`] : null,
+            c.location ? [c.travelDays ? `在${c.location}，赴任约${num(c.travelDays)}日` : `在${c.location}`] : null,
+            c.loyalty < need.loyalty ? [`忠诚${num(c.loyalty)}，不足${num(need.loyalty)}`, true] : null,
+            (c.warnings || []).includes('年迈') ? [`${num(c.age)}岁，年迈`, true] : null
+          ].filter(Boolean),
+          acts: listed ? [{ label: '录入清册', main: true, run: () => run(() => O.nominate(p, c.name)) }]
+            : moving ? [{ label: '辞旧就新', main: true, title: `免去原职${c.holdsPost}，全力赴任新职。即时生效，本回合内可撤`, run: () => go('resign') },
+              { label: '兼任两职', title: '原职依旧，新职兼管；精力分散，效率打折', run: () => go('concurrent') }]
+              : [{ label: old ? '改换' : '任命', main: true, title: '即时生效，本回合内可撤', run: () => go('resign') }]
+        };
       }
-      go('resign');
-    };
-    draw();
-    j = juan({
-      title: (p.holders[0] ? '改换' : '任命'), note: `${p.dept}·${p.name}`, width: '56rem', height: 'min(42rem, 86vh)',
-      content: h('div.of-picker',
-        h('p.of-need', [need.label, need.primary ? `主${need.primary}` : '', need.secondary ? `次${need.secondary}` : '', need.loyalty ? `忠诚须${num(need.loyalty)}` : ''].filter(Boolean).join('　·　')),
-        h('div.of-ptools', search, fq), list)
     });
   }
-  function openTingtui(p) {
-    const list = O.tingtui(p);
-    const j = juan({
-      title: '廷推', note: `${p.dept}·${p.name}${p.rank ? '（' + p.rank + '）' : ''}`, width: '34rem',
-      content: list.length ? h('div.au-pick', h('p.of-ask', '在京四品以上诸臣各举一人；点所举者录入议事清册，下旨方定。'),
-        list.map((c, i) => h('button.au-pick-row' + (i === 0 ? '.top' : ''), { type: 'button', onclick: () => { j.close('ok'); run(() => O.nominate(p, c.name)); } },
-          h('b', c.name, h('small', ` ${c.title}`)), h('small', `${num(c.votes)}票 · ${c.from.join('、')}　智${num(c.int)} 政${num(c.adm)} 军${num(c.mil)}`))))
-        : h('p.of-ask', '无合适人选。')
-    });
-  }
-  function openImpeach(p, name) {
-    const odds = O.impeachOdds(name);
+  function openImpeach(p, x) {
+    const odds = O.impeachOdds(x.name);
     juan({
-      title: '弹劾', note: `${name}·${p.dept}${p.name}`, width: '30rem',
-      content: h('div.of-impeach', h('p', `预计成算 ${num(odds)}%（${odds >= 60 ? '易下' : odds >= 35 ? '可试' : '难图'}）`),
-        h('p.of-ask', `弹章并入${profile().annals.decree}，本回合推演判定成败：成则其职空出待补；败则威望受损，被劾者怀恨。`)),
-      actions: [{ label: '递上弹章', onclick: ({ close }) => { close('ok'); run(() => O.impeach(p, name)); } }]
+      title: '弹劾', note: `${parts(p.dept).main}·${short(p.name, p.dept)}`, width: '34rem',
+      content: h('div.of-impeach', h('div.q-xiang', xiang({ name: x.name, portrait: x.portrait, tie: tie(p) }), h('b', x.name)),
+        h('div', h('p', `成算约${num(odds)}，${odds >= 60 ? '易下' : odds >= 35 ? '可试' : '难图'}`),
+          h('p.of-ask', `弹章并入${profile().annals.decree}，本回合推演时定成败。`), h('p.of-ask', '成则其职空出待补；败则威望受损，被劾者怀恨。'))),
+      actions: [{ label: '递上弹章', onclick: ({ close }) => { close('ok'); run(() => O.impeach(p, x.name)); } }]
     });
   }
 
@@ -207,28 +329,19 @@ export function createOffices({ root, game, profile, onPerson, role = () => ({ s
   // show(衙署名)：翻到那一署（各廷各组里找同名的；通用一套「所掌」翻本衙门用）
   function show(dept) {
     if (dept) {
-      for (const [k] of O.COURTS) {
-        let hit = null;
-        try { hit = O.departments(k, 'all').find((d) => d.name === dept || d.name.startsWith(dept) || dept.endsWith(d.name)); } catch (_e) { hit = null; }
-        if (hit) { court = k; group = 'all'; picked = hit.path; courts.setValue(k); break; }
-      }
+      const all = O.COURTS.flatMap(([k]) => { try { return O.departments(k, 'all').map((d) => ({ k, d })); } catch (_e) { return []; } });
+      const hit = all.find(({ d }) => d.name === dept) || all.find(({ d }) => d.name.startsWith(dept) || dept.endsWith(d.name));   // 有同名的先取同名：「翰林院」不落到「翰林院·詹事府」
+      if (hit) { court = hit.k; picked = hit.d.path; seat = ''; courts.setValue(court); }
     }
     renderLeft();
-    ov.classList.add('on');
-    opened = true;
+    right.scrollTop = 0;
+    bk.open();
+    const row = dept && picked && rows.find(([i]) => i === picked[0]);
+    if (row) row[1].scrollIntoView?.({ block: 'center' });
   }
-  function hide() {
-    renderRequests(false);
-    ov.classList.remove('on');
-    opened = false;
-  }
-  window.addEventListener('keydown', (e) => {
-    if (!opened || document.querySelector('.q-juan-veil')) return;
-    if (e.key === 'Escape') { e.stopPropagation(); hide(); }
-  }, true);
-  game.on('game:changed', (x) => { if (opened && (!x || x.what !== 'office')) renderLeft(); });
-  game.on('view:changed', () => renderRequests(opened));
+  game.on('game:changed', (x) => { if (bk.opened && (!x || x.what !== 'office')) renderLeft(); });
+  game.on('view:changed', () => renderRequests(bk.opened));
   game.on('game:entered', () => renderRequests(false));
   game.on('game:left', () => renderRequests(false));
-  return { show, hide, get opened() { return opened; } };
+  return { show, hide: bk.close, get opened() { return bk.opened; } };
 }

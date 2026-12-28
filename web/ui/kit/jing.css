@@ -1,0 +1,46 @@
+/* 旌（components/jing.js）：竖幡认旗。--jing 定大小（舆图上随远近，册页里随行高）；--jt 三等；--jc 别家的本色。
+   宽窄高低与 screens/mapmarks.js 的 jingParts 同一套数，改一处两处都要改 */
+.q-jing { --k: calc(var(--jing, 1) * var(--jt, 1)); --a: max(12px, calc(1.0625rem * var(--k))); --b: max(11px, calc(.75rem * var(--jing, 1)));
+  --lift: calc(.75rem * var(--k)); --cut: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - .3125rem), 0 100%);
+  --c1: #b63a2a; --c2: #7a1e12; --hem: #e8ca7c; --tip: linear-gradient(180deg, #fbebb8, #a67a2f);
+  position: relative; isolation: isolate; flex: none; display: block; box-sizing: border-box; width: calc(var(--a) * 1.3); padding: .5rem 0 var(--lift); font-style: normal; }
+.q-jing.t1 { --jt: .84; }
+.q-jing.t3 { --jt: 1.18; }
+.q-jing i { display: block; font-style: normal; }
+/* 杆：漆木杆，铜枪头 */
+.q-jing > .gan { position: absolute; z-index: 1; left: -.0625rem; top: .25rem; bottom: 0; width: .125rem; background: linear-gradient(90deg, #76532f, #2a1a0d); }
+.q-jing > .gan::before { content: ''; position: absolute; left: 50%; bottom: 100%; margin-bottom: -.125rem; width: .3125rem; height: .4375rem; transform: translateX(-50%); background: var(--tip); clip-path: polygon(50% 0, 100% 55%, 62% 100%, 38% 100%, 0 55%); }
+/* 幡：上缘一道横杆，下摆燕尾；近杆处暗一线，像布从杆上垂下来 */
+.q-jing > .fu { position: relative; box-sizing: border-box; min-height: calc(.375rem + 1.1 * var(--a) + .375rem * var(--k)); padding: .1875rem 0 calc(.1875rem + .375rem * var(--k)); text-align: center; color: #fdf1da; clip-path: var(--cut);
+  background: linear-gradient(180deg, var(--hem) .125rem, transparent .125rem), linear-gradient(90deg, rgba(0, 0, 0, .3), transparent 24%, rgba(255, 255, 255, .09) 58%, rgba(0, 0, 0, .16)), linear-gradient(180deg, var(--c1), var(--c2)); }
+.q-jing > .fu > b { display: block; font: 400 var(--a)/1.1 var(--f-title); text-shadow: 0 1px 1px rgba(40, 8, 2, .55); }
+.q-jing > .fu > em { display: block; font: normal var(--b)/1.06 var(--f-kai); white-space: pre; }
+.q-jing > .fu > em[hidden] { display: none; }
+/* 落影与身后的旗影 */
+.q-jing::before, .q-jing > .ying { content: ''; position: absolute; z-index: -1; inset: .5rem 0 var(--lift); clip-path: var(--cut); }
+.q-jing::before { background: rgba(24, 12, 5, .4); transform: translate(.125rem, .125rem); }
+.q-jing > .ying { display: none; background: linear-gradient(180deg, rgba(0, 0, 0, .28), rgba(0, 0, 0, .28)), linear-gradient(180deg, var(--c1), var(--c2)); transform: translate(.25rem, -.1875rem); }
+.q-jing > .ying + .ying { z-index: -2; background: linear-gradient(180deg, rgba(0, 0, 0, .46), rgba(0, 0, 0, .46)), linear-gradient(180deg, var(--c1), var(--c2)); transform: translate(.4375rem, -.375rem); }
+.q-jing.d1 > .gan + .ying, .q-jing.d2 > .ying { display: block; }
+/* 大军：幡边一道金线 */
+.q-jing.t3 > .fu { box-shadow: inset 1px 0 rgba(240, 212, 146, .55), inset -1px 0 rgba(240, 212, 146, .55); }
+/* 水师：下摆作水波 */
+.q-jing.navy { --cut: polygon(0 0, 100% 0, 100% calc(100% - .25rem), 83% 100%, 67% calc(100% - .25rem), 50% 100%, 33% calc(100% - .25rem), 17% 100%, 0 calc(100% - .25rem)); }
+/* 缺帅：主将空着，旗色褪尽 */
+.q-jing.vacant { --c1: #946154; --c2: #5e3b30; --hem: #cbb68c; }
+/* 告急：杆顶举一把烽火 */
+.q-jing.hot > .gan::before { width: .5rem; height: .75rem; margin-bottom: -.1875rem; transform-origin: 50% 100%; background: radial-gradient(ellipse at 50% 84%, #fff7d6 14%, #ffc550 42%, #e4531c 74%);
+  clip-path: polygon(50% 0, 60% 16%, 80% 34%, 92% 58%, 84% 83%, 62% 100%, 38% 100%, 16% 83%, 8% 60%, 24% 42%, 34% 22%); }
+/* 民变：墨旗，下摆撕破 */
+.q-jing.band { --c1: #3f3b36; --c2: #161412; --hem: #8b857a; --tip: linear-gradient(180deg, #cfc9bd, #57524b); --cut: polygon(0 0, 100% 0, 100% calc(100% - .25rem), 78% 100%, 62% calc(100% - .375rem), 41% calc(100% - .0625rem), 22% calc(100% - .3125rem), 0 100%); }
+/* 别家：那一家在舆图上的底色压深一层，铁枪头 */
+.q-jing.foe { --c1: color-mix(in srgb, var(--jc, #8a7a66) 80%, #000); --c2: color-mix(in srgb, var(--jc, #8a7a66) 46%, #000); --hem: #d5cebf; --tip: linear-gradient(180deg, #f2efe7, #6d685f); }
+.q-jing.foe.vacant { --c1: color-mix(in srgb, var(--jc, #8a7a66) 48%, #584b40); --c2: color-mix(in srgb, var(--jc, #8a7a66) 30%, #33291f); }
+/* 只见其大概：没有大字，色淡 */
+.q-jing.rough { --c1: #8f6c3f; --c2: #5c4325; }
+.q-jing.foe.rough { --c1: color-mix(in srgb, var(--jc, #8a7a66) 62%, #5d564b); --c2: color-mix(in srgb, var(--jc, #8a7a66) 40%, #37322a); }
+/* 挂在杆左 */
+.q-jing.zuo > .gan { left: auto; right: -.0625rem; }
+.q-jing.zuo > .ying { transform: translate(-.25rem, -.1875rem); }
+.q-jing.zuo > .ying + .ying { transform: translate(-.4375rem, -.375rem); }
+.q-jing.zuo > .fu { background: linear-gradient(180deg, var(--hem) .125rem, transparent .125rem), linear-gradient(270deg, rgba(0, 0, 0, .3), transparent 24%, rgba(255, 255, 255, .09) 58%, rgba(0, 0, 0, .16)), linear-gradient(180deg, var(--c1), var(--c2)); }

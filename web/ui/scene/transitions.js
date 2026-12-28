@@ -143,6 +143,18 @@ export function createDive({ stage, study, map, clouds = [], fov = 30, onMode = 
     onMode('desk-settled');
     busy = false;
   }
+  // 离局：舆图上的诸般收起，画面留在原处，由启幕接手（绢色的幕铺过来再换）。正飞着的先飞完——半路撒手，它收尾时会把台上换成书房
+  async function leave() {
+    while (busy) await new Promise((r) => setTimeout(r, 50));
+    mapPose = null;
+    study.setSheetGlow(0);
+    if (mode !== 'map') return;
+    map.setInteractive(false);
+    map.setActive(false);
+    mode = 'desk';
+    onMode('desk');
+    onMode('desk-settled');
+  }
   // 快切回舆图：起伏、设色、机位一步到位（离开时的样子）
   async function toMap() {
     if (busy || mode !== 'desk') return;
@@ -165,5 +177,5 @@ export function createDive({ stage, study, map, clouds = [], fov = 30, onMode = 
     busy = false;
   }
 
-  return { dive, rise, toStudy, toMap, get mode() { return mode; }, get busy() { return busy; } };
+  return { dive, rise, toStudy, toMap, leave, get mode() { return mode; }, get busy() { return busy; } };
 }

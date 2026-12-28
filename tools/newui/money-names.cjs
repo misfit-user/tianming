@@ -99,7 +99,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     return true;
   }, t);
   const openBook = async (name) => {
-    const ok = await click(`nav.rail .q-wadang[data-name="${name}"]`);
+    const ok = await click(`nav.rail [data-name="${name}"]`);
     await wait(2500);
     return ok && (await p.evaluate(() => !!document.querySelector('.ce-ov.on')));
   };
@@ -115,7 +115,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     if (!caught) { console.log('  尺子坏了：自检没抓到'); process.exit(4); }
     console.log(`  （自检：尺子抓得到「${probeUnit}」）`);
     await scan('军务');
-    if (await click('.ar-row', '.ce-ov.on')) { await wait(1800); await scan('军务-一项'); } else check(false, '军务没有可点的一军');
+    if (await click('.ar-jun', '.ce-ov.on')) { await wait(1800); await scan('军务-一项'); } else check(false, '军务没有可点的一军');
     await closeBook();
   }
   if (await openBook('科举')) { await scan('科举'); await closeBook(); } else check(false, '科举册没开');
@@ -132,7 +132,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // 方志：寻人开本人人物窗，点「方志」进所在地块，逐签读
   const me = await p.evaluate(() => (window.GM.chars.find((c) => c && c.isPlayer) || {}).name || '');
-  await p.keyboard.press('2');
+  await click('nav.rail [data-name="人物"]');
   await wait(1200);
   await p.evaluate((n) => { const i = document.querySelector('.xr-search'); if (!i) return; i.value = n; i.dispatchEvent(new Event('input', { bubbles: true })); }, me);
   await wait(500);

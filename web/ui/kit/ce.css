@@ -1,0 +1,90 @@
+/* 册：一部摊开的线装书（kit/components/ce.js 造，右缘书目点开的十二本共用）。瓷青书衣露一道边，书衣上是两叶纸，纸边叠着后面几叶；
+ * 每叶四周双边（同邸报、竖排账簿），右叶外沿是书口——一道墨线隔出窄窄一条，上下两枚黑鱼尾夹着书名。
+ * 一部里分几卷的，卷名写在书口签上，贴在左叶之外：当前那一枚与纸相连、写朱字，别的压在书衣底下。
+ * 各册在自己的样式里只给左叶之宽 --ce-l；摆在屏幕哪一处由 screens/atlas.css 定。合册淡出后 visibility:hidden，免得空叠一整屏合成层。
+ * 「寻人」是只摊一叶的窄册（screens/xunren.js），书衣 .ce-yi、叶 .ce-ye、书口 .ce-kou 都用这里的。 */
+.ce-ov { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; background: rgba(10, 5, 2, .7); opacity: 0; visibility: hidden; pointer-events: none; transition: opacity var(--t-3) var(--ease-out), visibility 0s linear var(--t-3); }
+.ce-ov.on { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity var(--t-3) var(--ease-out), visibility 0s; }
+.ce-ov:not(.on) .au-brush { animation-play-state: paused; }
+.ce-yi { --yi: .5rem;   /* 书衣左右露出的宽 */
+  box-sizing: border-box; padding: .375rem var(--yi); background: var(--paper-grain), linear-gradient(180deg, #40546f, #2b3b52 60%, #26354a);
+  box-shadow: 0 2rem 4rem rgba(0, 0, 0, .6), inset 0 0 0 1px rgba(214, 224, 238, .16); }
+.ce-book { position: relative; display: grid; grid-template-columns: minmax(0, var(--ce-l, 1fr)) minmax(0, 1fr); width: min(80rem, 91vw); height: min(49rem, 88vh);
+  transform: translateY(1rem) scale(.985); transition: transform var(--t-4) var(--ease-out); }
+.ce-ov.on .ce-book { transform: none; }
+
+/* 叶：纸、版框。外沿一侧叠着后面几叶的纸边，中缝一侧往里弯下去 */
+.ce-ye { --k-out: .625rem; --k-in: 1.0625rem; position: relative; z-index: 1; min-width: 0; min-height: 0; display: grid; box-sizing: border-box; color: var(--ink);
+  padding: calc(.75rem + 5px) calc(var(--k-in) + 5px) calc(.75rem + 5px) calc(var(--k-out) + 5px);
+  background: linear-gradient(90deg, transparent calc(100% - 4rem), rgba(110, 76, 40, .07) calc(100% - 2.5rem), rgba(84, 54, 26, .3)), var(--paper-grain), linear-gradient(180deg, #f5edda, #e9dcbd);
+  box-shadow: -1px 0 0 #c9b68c, -2px 0 0 #f1e7cd, -3px 0 0 #bca87c, -4px 0 0 #e6d9b9, 0 1px 0 #c9b68c, 0 2px 0 #eadfc4; }
+.ce-ye::before { content: ''; position: absolute; inset: .75rem var(--k-in) .75rem var(--k-out); border: 2px solid rgba(42, 29, 20, .82); pointer-events: none; }
+.ce-ye::after { content: ''; position: absolute; inset: calc(.75rem + 4px) calc(var(--k-in) + 4px) calc(.75rem + 4px) calc(var(--k-out) + 4px); border: 1px solid rgba(42, 29, 20, .5); pointer-events: none; }
+.ce-ye.right { --k-out: 1.625rem; padding: calc(.75rem + 5px) calc(var(--k-out) + 5px) calc(.75rem + 5px) calc(var(--k-in) + 5px);
+  background: linear-gradient(270deg, transparent calc(100% - 4rem), rgba(110, 76, 40, .06) calc(100% - 2.5rem), rgba(84, 54, 26, .26)), var(--paper-grain), linear-gradient(180deg, #f5edda, #e9dcbd);
+  box-shadow: 1px 0 0 #c9b68c, 2px 0 0 #f1e7cd, 3px 0 0 #bca87c, 4px 0 0 #e6d9b9, 0 1px 0 #c9b68c, 0 2px 0 #eadfc4; }
+.ce-ye.right::before { inset: .75rem var(--k-out) .75rem var(--k-in); }
+.ce-ye.right::after { inset: calc(.75rem + 4px) calc(var(--k-out) + 4px) calc(.75rem + 4px) calc(var(--k-in) + 4px); }
+/* 书口：版心折在外沿，上下两道边栏一直通到纸边 */
+.ce-kou { position: absolute; top: .75rem; bottom: .75rem; right: 0; width: calc(var(--k-out) + 1px); box-sizing: border-box; border: solid rgba(42, 29, 20, .82); border-width: 2px 0; pointer-events: none;
+  display: flex; flex-direction: column; align-items: center; }
+.ce-kou::before, .ce-kou::after { content: ''; flex: none; width: 1.125rem; height: .5625rem; background: var(--yuwei) center / 100% 100% no-repeat; }
+.ce-kou::before { margin-top: 4.5rem; }
+.ce-kou::after { margin: auto 0 4.5rem; transform: scaleY(-1); }
+.ce-kou b { margin-top: .875rem; writing-mode: vertical-rl; font: 400 max(.8125rem, 12px)/1 var(--f-print); letter-spacing: .42em; color: rgba(42, 29, 20, .82); }
+
+/* 叶里放内容的格子：右叶自己滚，左叶由各册定哪一块滚 */
+.ce-leaf { --px: 1rem; --py: .875rem; position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: var(--py) var(--px); }
+.ce-leaf.right { --px: 1.25rem; --py: 1rem; overflow: auto; }
+/* 册里不露滑动条（同志 11-30：可以直接隐藏）：滚轮、触板照常滚，只是不画那一条。各册自家写的 thin 在各自文件里，这里一并压过去 */
+.ce-book, .ce-book * { scrollbar-width: none !important; }
+.ce-book::-webkit-scrollbar, .ce-book ::-webkit-scrollbar { display: none; }
+.ce-close { position: absolute; right: 1.75rem; top: -.875rem; z-index: 3; cursor: pointer; }
+/* 目录：左叶里滚动的那一块，一直铺到版框脚下（字由框线截住，不悬空断在半路） */
+.ce-mu { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; margin-bottom: calc(var(--py) * -1); padding-bottom: var(--py); }
+/* 地脚：所看这一条能办的事，钉在叶脚，不随正文滚走；上头一道细墨线，左边可带「处置」二字或一句话 */
+.ce-foot { position: sticky; bottom: calc(var(--py) * -1); z-index: 1; flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .4375rem .5rem;
+  margin: auto calc(var(--px) * -1) calc(var(--py) * -1); padding: .5rem var(--px) .5625rem; border-top: 1px solid rgba(42, 29, 20, .5); background: var(--paper-grain), linear-gradient(180deg, #ecdfc3, #e9dcbd); }
+.ce-foot:empty { display: none; }
+.ce-foot > h4, .ce-foot > small { order: -1; margin: 0 auto 0 0; }
+.ce-foot > h4 { font: 400 var(--fs-3) var(--f-title); letter-spacing: .3em; color: #6a1f12; }
+.ce-foot > small { font-size: var(--fs-1); color: #8a2a1c; }
+.ce-foot > div { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .4375rem .5rem; }
+.ce-foot .q-yapai:disabled { opacity: .5; cursor: default; transform: none; }
+/* 卷签：一篇里分几节的，签条钉在叶头，点一枚就滚到那一节 */
+.ce-nav { position: sticky; top: calc(var(--py) * -1); z-index: 1; flex: none; display: flex; flex-wrap: wrap; gap: .375rem; margin: 0 calc(var(--px) * -1); padding: .375rem var(--px);
+  border: solid rgba(42, 29, 20, .3); border-width: 1px 0; background: var(--paper-grain), #f0e6ce; }
+
+/* 书口签：一卷一枚竖签，贴在左叶外沿、探出书外 */
+.ce-qian { position: absolute; z-index: 0; right: calc(100% - var(--yi)); top: 3rem; }
+.ce-qian .q-qianzi { flex-direction: column; align-items: flex-end; gap: .375rem; }
+.ce-qian .q-qianzi > button { width: max(1.875rem, 22px); padding: .625rem .25rem .5625rem 0; font: var(--fs-4)/max(1.5rem, 20px) var(--f-kai); letter-spacing: .16em; color: rgba(58, 40, 24, .82);
+  background: var(--paper-grain), linear-gradient(90deg, #dccba4, #cdb98c); border-radius: 2px 0 0 2px; box-shadow: -.125rem .1875rem .4375rem rgba(10, 5, 2, .5), inset 0 0 0 1px rgba(110, 80, 40, .4); transition: width var(--t-2) var(--ease-out), background var(--t-1), color var(--t-1); }
+.ce-qian .q-qianzi > button::before { display: none; }
+.ce-qian .q-qianzi > button:hover { transform: none; width: max(2.125rem, 25px); color: var(--ink); background: var(--paper-grain), linear-gradient(90deg, #ebdfc1, #dccba4); }
+.ce-qian .q-qianzi > button:focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 1px; }
+.ce-qian .q-qianzi > button.on { transform: none; width: max(2.375rem, 28px); color: var(--verm); background: var(--paper-grain), linear-gradient(90deg, #f7f0df, #efe5cb); box-shadow: -.1875rem .1875rem .5rem rgba(10, 5, 2, .5), inset 1px 0 0 rgba(110, 80, 40, .35), inset 0 1px 0 rgba(110, 80, 40, .35), inset 0 -1px 0 rgba(110, 80, 40, .35); }
+
+/* 左叶卷首：书名用刻本字，底下一道文武线直通版框 */
+.ce-head { position: relative; flex: none; display: flex; align-items: baseline; gap: .875rem; margin: 0 0 .75rem; padding-bottom: .625rem; }
+.ce-head::after { content: ''; position: absolute; left: calc(var(--px) * -1); right: calc(var(--px) * -1); bottom: 0; height: 5px; pointer-events: none;
+  background: linear-gradient(rgba(42, 29, 20, .78), rgba(42, 29, 20, .78)) 0 0 / 100% 2px no-repeat, linear-gradient(rgba(42, 29, 20, .5), rgba(42, 29, 20, .5)) 0 100% / 100% 1px no-repeat; }
+.ce-head h2 { margin: 0; font: 400 var(--fs-7)/1.15 var(--f-print); letter-spacing: .22em; white-space: nowrap; flex: none; }
+.ce-head small { font-size: var(--fs-2); color: var(--ink-faint); letter-spacing: .1em; }
+.ce-tools { display: flex; align-items: center; gap: 1.25rem; margin-bottom: .5rem; }
+.ce-search { flex: 1; min-width: 0; padding: .25rem .25rem .3125rem; border: 0; border-bottom: 1px solid rgba(120, 90, 50, .45); outline: 0; background: transparent; font: var(--fs-3) var(--f-kai); color: var(--ink); }
+.ce-search::placeholder { color: rgba(90, 70, 50, .45); }
+.ce-search::-webkit-search-cancel-button { appearance: none; width: .75em; height: .75em; cursor: pointer; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 2.2 10 9.8M9.8 2 2.2 10' stroke='%236b4f36' stroke-width='1.4' stroke-linecap='round'/%3E%3C/svg%3E") 50% / contain no-repeat; }
+.ce-tools .q-kaiguan { color: var(--ink-soft); font-size: var(--fs-2); }
+
+.ce-unk { margin: 0; font-size: var(--fs-2); letter-spacing: .3em; color: var(--ink-faint); }
+/* 右叶空着时居中写一句、下一行说何时会有（原先一行小字贴在左上角，整叶空白） */
+.ce-none { display: flex; flex-direction: column; align-items: center; gap: .875rem; padding: min(8rem, 16vh) 2rem 0; text-align: center; }
+.ce-none b { font: 400 var(--fs-6) var(--f-title); letter-spacing: .4em; text-indent: .4em; color: var(--ink-soft); }
+.ce-none small { max-width: 26em; font-size: var(--fs-2); line-height: 1.9; letter-spacing: .1em; color: var(--ink-faint); }
+
+.ce-leaf .q-pin > div { color: var(--ink-soft); }
+.ce-leaf .q-pin > div > b { color: #7d1d12; }
+.ce-leaf .q-pin li { background: rgba(120, 90, 50, .28); }
+.ce-leaf .q-pin li.f { background: #9a6a3a; }
+.ce-leaf .q-pin li.n { background: #a3281b; box-shadow: none; }

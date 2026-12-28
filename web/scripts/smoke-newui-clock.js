@@ -66,7 +66,7 @@ globalThis.document = { createElement: (tag) => new FakeEl(tag), getElementById:
   try {
     fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
     // 照仓里的相对位置摆（hant.js 引 ../../vendor/opencc/s2t.js）
-    for (const f of ['ui/adapter/clock.js', 'ui/core/dom.js', 'ui/core/numerals.js', 'ui/core/hant.js', 'ui/kit/components/clock.js', 'vendor/opencc/s2t.js']) {
+    for (const f of ['ui/adapter/clock.js', 'ui/core/dom.js', 'ui/core/numerals.js', 'ui/core/hant.js', 'ui/kit/components/clock.js', 'ui/kit/components/tiao.js', 'vendor/opencc/s2t.js']) {
       fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
       fs.copyFileSync(path.join(WEB, f), path.join(dir, f));
     }
@@ -145,7 +145,7 @@ globalThis.document = { createElement: (tag) => new FakeEl(tag), getElementById:
     check(keys.every((k) => k.disabled === false), '即时制：六钮可按');
     check(keys.filter((k) => k.has('lit')).map((k) => k.dataset.v).join('') === '12', '二速：一、二两道竖条亮（亮到几道是几速）：' + keys.filter((k) => k.has('lit')).map((k) => k.dataset.v).join(''));
     check(keys.filter((k) => k.has('on')).map((k) => k.dataset.v).join('') === '2' && keys.filter((k) => k.attrs['aria-checked'] === 'true').map((k) => k.dataset.v).join('') === '2', '二速：只有二是选中');
-    check(speed.dataset.tiao === '', '即时制：回合制的说明撤去');
+    check(speed.dataset.tiao === '' && speed.dataset.tiaoTitle === '', '即时制：整组的说明撤去，各支自有说明');
     clk.update({ era: '天启七年', year: 1627, month: 8, day: 1, speedEnabled: true, speed: 0 });
     check(keys[0].has('on') && keys[0].attrs['aria-checked'] === 'true' && keys.every((k) => !k.has('lit')), '暂停：「停」选中，竖条全不亮');
     clk.update({ era: '天启七年', year: 1627, month: 8, day: 1, speedEnabled: true, speed: 3 });

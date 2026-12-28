@@ -54,9 +54,9 @@ const audit = (state) => {
     const l = Math.min(deckBox.left, seal.left), t = Math.min(deckBox.top, seal.top), r = Math.max(deckBox.right, seal.right), b = Math.max(deckBox.bottom, seal.bottom);
     rects.右下角 = { left: l, top: t, right: r, bottom: b, width: r - l, height: b - t };
   }
-  // 出屏
+  // 出屏（书目那一摞书右头伸出屏外 .375rem 是本意）
   for (const [k, r] of Object.entries(rects)) {
-    if (r.left < -1 || r.top < -1 || r.right > vw + 1 || r.bottom > vh + 1) say('出屏', `${k} 出屏 [${px(r.left)},${px(r.top)},${px(r.right)},${px(r.bottom)}]`);
+    if (r.left < -1 || r.top < -1 || r.right > vw + 1 + (k === '书目' ? 0.375 * rem : 0) || r.bottom > vh + 1) say('出屏', `${k} 出屏 [${px(r.left)},${px(r.top)},${px(r.right)},${px(r.bottom)}]`);
   }
   // 互压（人物窗、志窗盖住左半是本意，但盖到读数条算错；立像、待办、邸报在窗底下也是本意）
   const pairs = [['读数条', '人物窗'], ['读数条', '志窗'], ['读数条', '立像'], ['读数条', '待办'], ['读数条', '邸报'], ['提纲', '读数条'], ['提纲', '书目'], ['提纲', '看法'], ['提纲', '右下角'], ['提纲', '人物窗'], ['提纲', '志窗'],
@@ -64,25 +64,16 @@ const audit = (state) => {
     ['历牌', '书目'], ['历牌', '提纲'], ['历牌', '工具一排'], ['历牌', '看法'], ['历牌', '立像'], ['历牌', '人物窗'], ['历牌', '志窗']];
   for (const [a, b] of pairs) { const n = hit(rects[a], rects[b]); if (n) say('互压', `${a}×${b} ${n}px²`); }
   // 右下一角（左下立像那一角的镜像）：看法名牌（.mm-row）在上，工具一排（.hm-corner）在下，同宽同右沿，名牌底比工具一排顶高 .625rem；
-  // 推演印是 5rem 的圆（量排版尺寸，印微斜，外框量出来会大一圈），立在工具一排右端之外、不压名牌：有历牌时压进历牌左下角，矮窗没有历牌就落在右下角（不压书目，上面已验）。
-  // 七法收着时整排不见、展着七枚全露；天省府三枚常驻且是方的；检与名牌上的当前一法在、够一指高；两样里的东西都不溢出。
-  // 历牌与立像等高同底，工具一排比它们高 .125rem（与左下圆钮一排同）；牌上每一列的字都落在纸心里
+  // 推演印是 5rem 的圆（量排版尺寸，印微斜，外框量出来会大一圈），立在工具一排右端之外、不压名牌，压进历牌左下角（矮窗也一样）。
+  // 七法收着时整排不见、展着七枚全露；天省府三个字常驻，格子是方的；检与名牌上的当前一法在、够一指高；两样里的东西都不溢出。
+  // 历牌与立像等高同底，工具一排比它们高 .125rem（与左下墨点一排同）；牌上每一列的字都落在纸心里
   const row = box('.scr-map .mm-row'), deck = deckBox, me = document.querySelector('.scr-desk .hm-xiang'), lp = rects.历牌;
   if (row && deck) {
     const folded = document.documentElement.dataset.mm === 'fold', rowEl = document.querySelector('.scr-map .mm-row'), deckEl = document.querySelector('.scr-desk .hm-corner');
     if (Math.abs(row.right - deck.right) > 1 || Math.abs(row.width - deck.width) > 1) say('右下角', `名牌与工具一排没同宽同右沿（宽 ${px(row.width)}/${px(deck.width)}，右沿 ${px(row.right)}/${px(deck.right)}）`);
     if (Math.abs(deck.top - row.bottom - 0.625 * rem) > 1.5) say('右下角', `名牌与工具一排之间不是 .625rem 的缝（${(deck.top - row.bottom).toFixed(1)}px）`);
-    const spill = deckEl ? [...deckEl.querySelectorAll(':scope > .tools, :scope > .q-clock > .speed, :scope > .q-clock > .date')].filter(shown).filter((e) => { const q = e.getBoundingClientRect(); return q.left < deck.left - 0.5 || q.right > deck.right + 0.5; }) : [];   // 推演印本就压在外头，不算
+    const spill = deckEl ? [...deckEl.querySelectorAll(':scope > .tools, :scope > .q-clock > .speed')].filter(shown).filter((e) => { const q = e.getBoundingClientRect(); return q.left < deck.left - 0.5 || q.right > deck.right + 0.5; }) : [];   // 推演印本就压在外头，不算
     if (spill.length) say('右下角', `工具一排的东西溢出了（${spill.map((e) => e.className).join('、')}）`);
-    // 矮窗里日期在工具一排之上一行：一行写完不折（年号长时可往左伸到舆图上，右沿不出工具一排），字不压工具、名牌与左下立像
-    const dateEl = deckEl && deckEl.querySelector(':scope > .q-clock > .date');
-    if (dateEl && shown(dateEl)) {
-      const lines = [...dateEl.children].map((k) => { const rg = document.createRange(); rg.selectNodeContents(k); return [...rg.getClientRects()].filter((q) => q.width > 0.5).length; });
-      if (lines.some((n) => n > 1)) say('右下角', `日期折了行（${[...dateEl.children].map((k, i) => `${k.textContent} ${lines[i]} 行`).join('，')}）`);
-      const rg = document.createRange(); rg.selectNodeContents(dateEl); const t = rg.getBoundingClientRect();
-      if (t.right > deck.right + 0.5) say('右下角', `日期的字出了工具一排右沿（${px(t.right)}/${px(deck.right)}）`);
-      for (const [k, q] of [['工具', box('.scr-desk .hm-corner .tools')], ['名牌', row], ['立像', rects.立像]]) if (hit(t, q)) say('右下角', `日期的字压了${k}（${hit(t, q)}px²）`);
-    }
     if (rowEl && rowEl.scrollWidth > rowEl.clientWidth + 1) say('右下角', `名牌里的东西溢出了（${rowEl.scrollWidth}/${rowEl.clientWidth}）`);
     if (!seal) say('右下角', '推演印不见');
     else {
@@ -94,7 +85,7 @@ const audit = (state) => {
     const vis = (e) => { const c = getComputedStyle(e), q = e.getBoundingClientRect(); return c.display !== 'none' && q.width > 0 && q.height > 0; };
     const lensVis = [...document.querySelectorAll('.mm-modes .mm')].filter(vis).length, tiers = [...document.querySelectorAll('.mm-tiers .mm')];
     if (lensVis !== (folded ? 0 : 7)) say('右下角', `七法见 ${lensVis} 枚，${folded ? '收着应不见' : '展着应是七枚'}`);
-    if (tiers.filter(vis).length !== 3 || tiers.some((e) => Math.abs(e.getBoundingClientRect().width - e.getBoundingClientRect().height) > 0.6)) say('右下角', `天省府没有三枚常驻的方印`);
+    if (tiers.filter(vis).length !== 3 || tiers.some((e) => Math.abs(e.getBoundingClientRect().width - e.getBoundingClientRect().height) > 0.6)) say('右下角', `天省府三个字没都在，或格子不方`);
     for (const s2 of ['.mm-ico.seek', '.mm-tiers .mm', '.mm-cur']) { const e = document.querySelector(s2); if (!e || !vis(e) || e.getBoundingClientRect().height < 23) say('右下角', `${s2} 不见或不够一指高`); }
   }
   if (lp && shown(me)) {
@@ -111,11 +102,11 @@ const audit = (state) => {
     });
     if (spill.length) say('历牌', `历牌 ${spill.length} 列的字伸出了纸心（${spill.map((e) => e.className).join('、')}）`);
   }
-  // 书目每一颗都要看得见、点得着
+  // 书目每一册都要看得见、点得着
   const rail = [...document.querySelectorAll('.scr-desk .rail > *')].filter(shown);
   const corner = rects.右下角, card = rects.历牌, shelf = rects.看法;
   const railOut = rail.filter((e) => { const r = e.getBoundingClientRect(); return r.bottom > vh || (corner && hit(r, corner)) || (card && hit(r, card)) || (shelf && hit(r, shelf)); });
-  if (railOut.length) say('书目', `书目 ${rail.length} 颗里 ${railOut.length} 颗被盖或出屏`);
+  if (railOut.length) say('书目', `书目 ${rail.length} 册里 ${railOut.length} 册被盖或出屏`);
   // 读数条里的字别被裁：条里每一件（账、国势章、时钟、工具）都落在条的框内。舆图为家时量顶栏里挂的那一件（.q-ro：竖排账簿、横排账格或横披），
   // 连同里头看得见的每本账、每方章（横披的一格一项）。不用 scrollWidth：横披的天杆地杆、挂绳是画在条外的装饰（伪元素、绳），伸出去不算内容溢出
   const tb = document.querySelector('.scr-desk .topbar > .q-ro') || document.querySelector('.scr-desk .topbar');
@@ -135,7 +126,7 @@ const audit = (state) => {
     const spill = items.filter(({ r, tab }) => r.right > bar.right + 2 || r.left < bar.left - 2 || r.bottom > bar.bottom + (tab ? rem * 0.5 : 2)).map((x) => x.r);
     if (spill.length) say('读数条', `读数条里 ${spill.length} 件伸出了条（条 ${px(bar.left)}~${px(bar.right)}，最远 ${px(Math.max(...spill.map((r) => r.right)))}，最低 ${px(Math.max(...spill.map((r) => r.bottom)))}/${px(bar.bottom)}）`);
   }
-  // 提纲两段
+  // 提纲：整条一处滚，不分段各滚各的
   const secs = [...document.querySelectorAll('.scr-desk .hm-outline > section')].filter(shown);
   const secScroll = secs.filter((e) => e.scrollHeight > e.clientHeight + 2).length;
   if (secs.length > 1 && secScroll > 1) say('提纲', `提纲 ${secs.length} 段有 ${secScroll} 段各自滚动`);
@@ -247,7 +238,7 @@ const audit = (state) => {
   await sweep('home');
 
   // 人物窗：从寻人里点一个有家人的
-  await key('2');
+  await click('nav.rail [data-name="人物"]');
   await wait(1500);
   await p.evaluate((n) => { const i = document.querySelector('.xr-search'); if (i) { i.value = n; i.dispatchEvent(new Event('input', { bubbles: true })); } }, pick);
   // 默认人名只在天启有：别的剧本搜不到时清掉搜索，名册第一人照样能开人物窗

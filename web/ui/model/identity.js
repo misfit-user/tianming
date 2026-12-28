@@ -13,7 +13,7 @@
 //   desk     案名；self 自称；enter 开场白收尾的那一下（落座）
 //   seal     案底那方印：用印即交出本期拟好的令
 //   channels 五渠道「令、批、书、见、行」在这一档叫什么（设计稿 9.2）
-//   books    右列书目（瓦当）：[字, 名, 键]
+//   books    右缘书目：哪几本（键见下面的 BOOKS）
 //   tags     案上器物的牙牌
 //   ledger   顶栏账簿：哪几本（键见 screens/desk.js 的 LEDGERS；charge 所掌之账、purse 公费、wealth 私财按 standing 取）
 //   gauges   顶栏四品：realm 国势四项（吏治、民心、皇权、皇威）；charge 所掌辖区的民心吏治（据奏）与本人名望贤能
@@ -30,13 +30,31 @@
 //   keju     科举册：册名、副题，筹办／启用／改制、礼部议题、策问、钦定、张榜、收科诸叫法
 //   gongwei  宫闱册（后妃、宫中尊长、皇嗣、宫苑）：四签之名与召幸、问安、晋封、降位、立储、修缮、移居、新建诸叫法（不设则书目不列此册）
 //   keyi     科议（科举诸事付廷臣公议）：插言叫什么、提示、再议／付表决／裁决／暂缓，开议前一问的叫法与代价
-//   issues   时政那一页：题名、拍板叫什么、召对与密问的名目、空时说什么；meet 帮助册「回合与推演」里一回合之内与人相见那一句
+//   issues   时政那一页：题名、账簿边那枚黄签上的两个字（slip）、拍板叫什么、召对与密问的名目、空时说什么；meet 帮助册「回合与推演」里一回合之内与人相见那一句
 //   docket   「批」那一页：待批之件叫什么、批语叫什么、空时说什么、几枝签（[键, 字, 注]）；props 案上器物的换法
 //   acts     可为（设计稿 9.2）：realm 为真即元首一档，各册原有的动作照旧（安民巡按调粮拟诏改隶兴造、任命廷推罢免弹劾荫子荐贤、补饷整训调防易将）；
 //            余者只列与身份相符的几件——own 所掌之地（无官者是本籍）的行文 [名, 注]，tour 行止，office 对在任官，army 对所统之兵。
 //            内核眼下只能以元首身份玩，余档这些一律灰着写缘由（借视角只读、官本位接上后可行）
 
 const CHANNEL_KEYS = ['ling', 'pi', 'shu', 'jian', 'xing'];
+
+// 书目里的册子：键 → [书根上的题名（只容两个字）, 里头是什么（悬停、帮助册都用这一句）]
+const BOOKS = {
+  satchel: ['行囊', '在手的文书与实物，问对时可逐件出示；阅过的来书也收在这里'],
+  people: ['人物', '人人一卷，可读列传'],
+  offices: ['官制', '衙署职官，任免补缺'],
+  fiscal: ['财计', '帑廪户口，收支借贷'],
+  army: ['军务', '诸军名册，战事民变'],
+  realm: ['朝野', '势力、党派、阶层'],
+  wenyuan: ['文苑', '诗文总集，品评查禁'],
+  keju: ['科举', '开科取士，读卷放榜'],
+  gongwei: ['宫闱', '后妃、皇嗣、宫苑'],
+  annals: ['史馆', '史记、起居、纪事、编年四库'],
+  charge: ['所掌', '所掌辖区、本部或本衙门，点开翻方志、军务或官制'],
+  family: ['本家', '尊长、配偶、子女、同辈'],
+  gazette: ['邸报', '四方消息'],
+  life: ['年谱', '本人的履历与近事']
+};
 
 export const PROFILES = {
   sovereign: {
@@ -46,7 +64,7 @@ export const PROFILES = {
       ling: ['撰写诏书', '起草政令'], pi: ['百官奏疏', '御览奏报'], shu: ['鸿雁传书', '手札密谕'],
       jian: ['召对朝议', '问对·常朝·廷议'], xing: ['巡幸行止', '起居行止']
     },
-    books: [['囊', '行囊', 'satchel'], ['人', '人物', 'people'], ['官', '官制', 'offices'], ['财', '财计', 'fiscal'], ['军', '军务', 'army'], ['势', '朝野', 'realm'], ['文', '文苑', 'wenyuan'], ['科', '科举', 'keju'], ['宫', '宫闱', 'gongwei'], ['史', '史官实录', 'annals']],
+    books: ['satchel', 'people', 'offices', 'fiscal', 'army', 'realm', 'wenyuan', 'keju', 'gongwei', 'annals'],
     tags: { memorials: '奏折', tray: '时政花笺', letterbox: '信匣', writing: '笔砚', books: '史册', seal: '玉玺' },
     ledger: ['treasury', 'privy', 'census'], gauges: 'realm', map: 'realm',
     docket: {
@@ -58,7 +76,7 @@ export const PROFILES = {
       verdicts: [['approved', '准', '依议准行'], ['rejected', '驳', '不准所请'], ['annotated', '批', '朱笔示意'], ['held', '留中', '暂不发下'],
         ['referred', '交部议', '着有司议处'], ['court_debate', '付廷议', '下廷臣会议'], ['summon', '召对', '召上奏者面询']]
     },
-    issues: { title: '御案时政', decide: '圣裁', chosen: '已断', convene: '御前召对群臣', secret: '独召密问', secretEnd: '退朝', secretSummary: '建言要点', empty: '四海升平　暂无要务', people: '关涉群臣' },
+    issues: { title: '御案时政', slip: '时政', decide: '圣裁', chosen: '已断', convene: '御前召对群臣', secret: '独召密问', secretEnd: '退朝', secretSummary: '建言要点', empty: '四海升平　暂无要务', people: '关涉群臣' },
     urgentAck: '朕已知晓', meet: '召人问对、付朝议',
     bio: { lord: '君上', now: '今上', note: '御笔朱批', posthumous: '追赠', mind: '御览心志' },
     social: { summonParty: '召党魁', summonClass: '召代表', court: '付廷议', partyDraft: '拟平衡诏', classDraft: '拟安抚诏' },
@@ -72,8 +90,8 @@ export const PROFILES = {
     keyi: { title: '科议', speak: '圣谕', hint: '随时可降圣谕，众臣立场与表决随之而动', again: '再议一轮', vote: '付表决', decide: '继续裁决', shelve: '暂缓',
       ask: '开科议', cost: '耗精力十五' },
     guideTitle: '临朝须知',
-    guide: [['时政与奏疏', '左上菱章记着待批的奏疏与待决的要务，点开即办；其下邸报传四方消息。'], ['拟诏施政', '立像旁圆钮「令」撰写诏书——施政、任免、征伐皆由此。'],
-      ['召对朝议', '圆钮「见」与群臣议事问对，或开常朝、廷议，听取异见。'], ['推演', '右下「推演」推进时局——AI 演绎天下对这一朝的反应。']],
+    guide: [['时政与奏疏', '账簿左边露出的黄签，记着待批的奏疏与待决的要务，点开即办；左上邸报传四方消息。'], ['拟诏施政', '立像旁一点墨「令」撰写诏书——施政、任免、征伐皆由此。'],
+      ['召对朝议', '墨点「见」与群臣议事问对，或开常朝、廷议，听取异见。'], ['推演', '右下「推演」推进时局——AI 演绎天下对这一朝的反应。']],
     guideDesk: [['时政与奏疏', '点案上花笺看当前要务，点那摞奏折批阅臣下所请，心中有数。'], ['拟诏施政', '笔砚或「撰写诏书」下达旨意——施政、任免、征伐皆由此。'],
       ['召对朝议', '与群臣议事问对，听取异见。'], ['推演', '顶栏「推演」推进时局——AI 演绎天下对这一朝的反应。']],
     ling: {
@@ -109,8 +127,8 @@ export const PROFILES = {
       ling: ['行文', '题奏·札付·告示'], pi: ['公文', '申详·咨呈'], shu: ['私书', '请托·结纳'],
       jian: ['谒见', '上官·同僚·属吏'], xing: ['行止', '巡视·告假·赴任']
     },
-    // 书目一份，人人一样；「辖」（所掌那一块）无官不列
-    books: [['囊', '行囊', 'satchel'], ['人', '人物', 'people'], ['官', '官制', 'offices'], ['辖', '所掌', 'charge'], ['家', '本家', 'family'], ['势', '朝野', 'realm'], ['邸', '邸报', 'gazette'], ['史', '年谱', 'annals']],
+    // 书目一份，人人一样；「所掌」无官不列。末一册是本人的年谱（人物窗的履历页），国史非其所能翻
+    books: ['satchel', 'people', 'offices', 'charge', 'family', 'realm', 'gazette', 'life'],
     tags: { memorials: '公文', tray: '案头要事', letterbox: '信匣', writing: '笔砚', books: '案卷', seal: '官印' },
     // 顶栏：所掌之账（辖区、本镇、本衙门）、公费、私财；读数：辖区的民心吏治（据奏）与本人名望贤能
     ledger: ['charge', 'purse', 'wealth'], gauges: 'charge', map: 'charge',
@@ -120,11 +138,11 @@ export const PROFILES = {
       verdicts: [['approved', '准', '如详办理'], ['rejected', '驳', '驳令另议'], ['annotated', '批', '批示'], ['held', '存案', '暂存'],
         ['referred', '转详', '详报上司'], ['court_debate', '会议', '集议'], ['summon', '传见', '传来面询']]
     },
-    issues: { title: '案头要事', decide: '决断', chosen: '已断', convene: '集议', secret: '密询', empty: '案头无要事', people: '关涉之人' },
+    issues: { title: '案头要事', slip: '要事', decide: '决断', chosen: '已断', convene: '集议', secret: '密询', empty: '案头无要事', people: '关涉之人' },
     urgentAck: '知道了', meet: '谒见上官、会晤同僚',
     annals: { title: '年谱', orders: '公文', ownOrders: '本回公文', echo: '公文回响', decree: '公文', archive: '案牍库', note: '批注' },
     guideTitle: '视事须知',
-    guide: [['所掌', '右上是所掌之账，左下立像旁是本人的职衔、上官与精力。'], ['行文', '圆钮「令」行文，上奏下札。'], ['推演', '右下「推演」推进时局。']],
+    guide: [['所掌', '右上是所掌之账，左下立像旁是本人的职衔、上官与精力。'], ['行文', '立像旁一点墨「令」行文，上奏下札。'], ['推演', '右下「推演」推进时局。']],
     guideDesk: [['所掌', '顶栏是所掌之账与本人的名望、贤能。'], ['行文', '案底「行文」一牌，上奏下札。'], ['推演', '顶栏「推演」推进时局。']],
     ling: {
       surface: 'paper', suggest: '摘录', conduct: '行止', conductHint: '此期所为……', private: '私事', privateNote: '', polish: '润色', promulgate: '用印发文', archive: '往期公文', done: '已发之文',
@@ -155,7 +173,7 @@ export const PROFILES = {
   }
 };
 
-// 无官之人（致仕、罢居、举人生员、后妃……）：同一套，只换这些措辞与陈设；书目不列「辖」
+// 无官之人（致仕、罢居、举人生员、后妃……）：同一套，只换这些措辞与陈设；书目不列「所掌」
 const UNOFFICIAL = {
   room: 'study', desk: '书案', self: '', enter: '入座',
   seal: { chars: ['钤', '印', '封', '缄'], title: '钤印封缄', note: '发出已拟家令、书札' },
@@ -169,10 +187,10 @@ const UNOFFICIAL = {
     excerpt: '摘录', sign: '{title}{name}呈', signBare: '{name}呈', groups: { urgent: '急件', pending: '待批', held: '存案', done: '已批' }, taitou: { double: [], single: [] },
     verdicts: [['approved', '允', '允行'], ['rejected', '却', '回绝'], ['annotated', '批', '批语'], ['held', '存', '暂存']]
   },
-  issues: { title: '案头要事', decide: '主意', chosen: '已定', convene: '商议', secret: '私问', empty: '无事萦怀', people: '关涉之人' }, meet: '拜谒师友',
+  issues: { title: '案头要事', slip: '要事', decide: '主意', chosen: '已定', convene: '商议', secret: '私问', empty: '无事萦怀', people: '关涉之人' }, meet: '拜谒师友',
   annals: { title: '年谱', orders: '家令', ownOrders: '本回家令', echo: '回响', decree: '家令', archive: '家乘', note: '眉批' },
   guideTitle: '入座须知',
-  guide: [['本家', '右上是家产，左下立像旁是本人与精力。'], ['书信', '圆钮「书」往还，结交师友。'], ['推演', '右下「推演」推进时局。']],
+  guide: [['本家', '右上是家产，左下立像旁是本人与精力。'], ['书信', '立像旁一点墨「书」往还，结交师友。'], ['推演', '右下「推演」推进时局。']],
   guideDesk: [['本家', '顶栏是家产与本人的名望、贤能。'], ['书信', '案底「书信」一牌往还，结交师友。'], ['推演', '顶栏「推演」推进时局。']],
   ling: {
     surface: 'paper', suggest: '摘录', conduct: '行止', conductHint: '此期所为……', private: '私事', privateNote: '', polish: '润色', promulgate: '钤印封缄', archive: '往期书札', done: '已发之札',
@@ -187,11 +205,11 @@ export function profileOf(p) {
   const tier = (p && p.tier) === 'sovereign' || !p ? 'sovereign' : 'general';
   const official = tier === 'general' && !!p && ((p.posts && p.posts.length) || (p.governs && p.governs.length));
   const base = PROFILES[tier];
-  const prof = tier === 'general' && !official ? { ...base, ...UNOFFICIAL, books: base.books.filter((b) => b[2] !== 'charge') } : base;
+  const prof = tier === 'general' && !official ? { ...base, ...UNOFFICIAL, books: base.books.filter((k) => k !== 'charge') } : base;
   // 自称：无官的自称其名（去姓）；其余照档
   const bare = p && p.name ? String(p.name).replace(/[（(].*$/, '') : '';
   const self = prof.self || (bare.length > 1 ? bare.slice(1) : bare);
-  return { tier, official: tier === 'sovereign' || !!official, ...prof, self, channels: CHANNEL_KEYS.map((key) => ({ key, title: prof.channels[key][0], sub: prof.channels[key][1] })) };
+  return { tier, official: tier === 'sovereign' || !!official, ...prof, self, books: prof.books.map((key) => ({ key, name: BOOKS[key][0], note: BOOKS[key][1] })), channels: CHANNEL_KEYS.map((key) => ({ key, title: prof.channels[key][0], sub: prof.channels[key][1] })) };
 }
 
 // 须知按主画面取：舆图为家用 guide，书案为家用 guideDesk（没有就用 guide）

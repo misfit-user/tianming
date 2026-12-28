@@ -1,0 +1,71 @@
+/* 像与人选卷（components/xiang.js、renxuan.js）。
+ * 一格 .q-xiang：左边榜题，右边一幅装裱的小像，底下随器物自写姓名与话。大小由外头给 --face（像宽）、--tie（榜题最窄处） */
+.q-xiang { display: grid; grid-template-columns: minmax(var(--tie), auto) var(--face); column-gap: .25rem; align-items: start; padding: 0; border: 0; background: none; cursor: pointer; font-family: var(--f-kai); color: var(--ink); }
+.q-xiang > * { grid-column: 2; }
+.q-tie { grid-column: 1; grid-row: 1 / 4; justify-self: end; max-height: calc(var(--face) * 4 / 3 + max(3rem, 38px)); padding: .3125rem .125rem .25rem; writing-mode: vertical-rl; text-align: left; font: var(--fs-2)/1.15 var(--f-kai); letter-spacing: .06em; color: var(--ink);
+  background: linear-gradient(180deg, #f9f3e4, #f1e7cf); box-shadow: 0 0 0 1px rgba(42, 29, 20, .55); transition: color var(--t-1), background var(--t-1); }
+.q-tie > span + span::before { content: '·'; }
+.q-face { position: relative; display: block; width: var(--face); aspect-ratio: 3 / 4; background: var(--face-blank);
+  box-shadow: 0 0 0 1px rgba(42, 29, 20, .62), 0 0 0 .1875rem #efe4ca, 0 0 0 calc(.1875rem + 1px) rgba(120, 90, 50, .5), 0 .25rem .625rem .125rem rgba(70, 44, 20, .28); transition: transform var(--t-2) var(--ease-out); }
+.q-face > img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 12%; }
+.q-face > i { position: absolute; left: 0; right: 0; top: 36%; transform: translateY(-50%); text-align: center; font: 400 calc(var(--face) * .28)/1 var(--f-title); font-style: normal; color: var(--face-ink); }
+.q-face > em { position: absolute; padding: .125rem .1875rem; font: normal var(--fs-1)/1.1 var(--f-kai); letter-spacing: .08em; color: #fbeed3; }
+.q-face > em.seal { right: -.25rem; top: -.25rem; writing-mode: vertical-rl; background: linear-gradient(180deg, #b13423, #8d2416); }
+.q-face > em.way { left: 0; right: 0; bottom: 0; text-align: center; background: rgba(47, 107, 85, .88); }
+/* 在任而姓名未详：没勾完的影子；空席：虚框里朱书一个「缺」 */
+.q-face.blank { box-shadow: 0 0 0 1px rgba(42, 29, 20, .3); background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 72 92'%3E%3Cg fill='%232a1d14' fill-opacity='.045' stroke='%232a1d14' stroke-opacity='.42' stroke-width='.9' stroke-dasharray='5 2.500'%3E%3Cellipse cx='36' cy='33' rx='13' ry='15.500'/%3E%3Cpath d='M30 47.500c0 5-2 7.500-8 9.500C11 60.500 4.500 68 3 92h66c-1.500-24-8-31.500-19-35-6-2-8-4.500-8-9.500'/%3E%3C/g%3E%3C/svg%3E") 50% 100% / 100% auto no-repeat, linear-gradient(180deg, rgba(255, 252, 244, .5), rgba(255, 252, 244, .2)); }
+.q-face.empty { box-sizing: border-box; border: 1px dashed rgba(42, 29, 20, .5); box-shadow: none; background: none; }
+.q-face.empty > i { top: 50%; color: var(--verm); }
+.q-xiang > b { justify-self: center; white-space: nowrap; margin-top: .4375rem; font: 400 var(--fs-4)/1.25 var(--f-title); letter-spacing: .12em; text-indent: .12em; text-align: center; }
+.q-xiang > small { justify-self: center; font-size: var(--fs-1); line-height: 1.5; color: var(--ink-faint); }
+.q-xiang .low { color: var(--verm); }
+.q-xiang.dead > .q-face { filter: grayscale(.9); }
+.q-xiang:hover > .q-face { transform: translateY(-.125rem); }
+.q-xiang:hover > .q-face.empty { background: rgba(163, 40, 27, .06); border-color: rgba(163, 40, 27, .7); }
+.q-xiang.on > .q-tie { color: #fbeed3; background: linear-gradient(180deg, #b13423, #8d2416); box-shadow: 0 0 0 1px #7d1d12; }   /* 选中：榜题换朱地 */
+.q-xiang:focus-visible { outline: 1px solid rgba(163, 40, 27, .7); outline-offset: .25rem; }
+
+/* 人选卷：一幅横卷，人自右而左站开 */
+.q-rx { --face: 6.5rem; --tie: max(1.5rem, 20px); }
+.q-rx > header { display: flex; align-items: center; gap: 1.5rem; min-height: 4rem; }
+.q-rx .lead { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-3); line-height: 1.8; letter-spacing: .06em; color: var(--ink); text-wrap: pretty; }
+.q-rx > header > .ce-search { flex: 0 1 15rem; min-width: 9rem; }
+.q-rx .q-qianzi { flex: none; }
+.q-rx-strip { position: relative; margin: .875rem -1.75rem 0; }
+/* 众人同用一套横格：谁的官衔折了行，大家的数目一齐往下让，仍对得齐 */
+.q-rx-row { direction: rtl; display: grid; grid: repeat(7, auto) / auto-flow auto; justify-content: start; align-content: start; gap: 0 1.75rem; min-height: calc(var(--face) * 4 / 3 + 9rem); padding: .5rem 2.25rem .25rem; overflow: auto hidden; overscroll-behavior: contain; scrollbar-width: none; }
+.q-rx-row > .ce-unk { position: absolute; inset: 0; width: max-content; height: max-content; margin: auto; direction: ltr; }
+.q-rx-ren { direction: ltr; grid-row: 1 / -1; grid-template-rows: subgrid; }
+.q-rx-ren > .q-tie { max-height: calc(var(--face) * 4 / 3); }
+.q-rx-ren > small { margin-inline: -1.5rem; text-align: center; text-wrap: balance; word-break: keep-all; overflow-wrap: anywhere; }
+/* 朱笔圈定：圈在姓名上 */
+.q-rx-ren > b { margin-top: .25rem; }
+.q-rx-ren > b > span { display: block; padding: .125rem 1rem .25rem; background: none 50% 50% / 100% 100% no-repeat; }
+.q-rx-ren.on > b > span { background-image: var(--quan); animation: q-quan var(--t-2) var(--ease-out); }
+.q-rx-ren:not(.on):hover > b > span { background-image: var(--quan-hint); }
+@keyframes q-quan { from { clip-path: inset(-10% 100% -10% -10%); } to { clip-path: inset(-10%); } }
+.q-rx-ren > .nums { display: grid; gap: .0625rem; margin: .25rem 0 .1875rem; font-size: var(--fs-2); line-height: 1.6; color: var(--ink-soft); }
+.nums > span { display: flex; align-items: baseline; gap: .25rem; white-space: nowrap; }
+.nums > span > i { flex: 1; min-width: .25rem; border-bottom: 1px dotted rgba(90, 60, 30, .5); transform: translateY(-.25em); }
+.nums > span > em { font-style: normal; }
+.nums > span:first-child { font-size: var(--fs-3); color: var(--ink); }
+/* 两头还有人：人淡进纸里，边上各一枚翻页的小三角 */
+.q-rx-row { mask-image: linear-gradient(90deg, transparent, #000 var(--dan-l, 0px), #000 calc(100% - var(--dan-r, 0px)), transparent); }
+.q-rx-turn.l:not([hidden]) ~ .q-rx-row { --dan-l: 3.25rem; }
+.q-rx-turn.r:not([hidden]) ~ .q-rx-row { --dan-r: 3.25rem; }
+.q-rx-turn { position: absolute; z-index: 1; top: 0; bottom: 0; width: 2rem; padding: 0; border: 0; cursor: pointer; background: none; }
+.q-rx-turn.l { left: 0; }
+.q-rx-turn.r { right: 0; }
+.q-rx-turn[hidden] { display: none; }
+.q-rx-turn::before { content: ''; position: absolute; top: calc(.5rem + var(--face) * 2 / 3); left: 50%; width: .5rem; height: .875rem; transform: translate(-50%, -50%); background: rgba(106, 31, 18, .75); clip-path: polygon(100% 0, 100% 100%, 0 50%); }
+.q-rx-turn.r::before { clip-path: polygon(0 0, 0 100%, 100% 50%); }
+.q-rx-turn:hover::before { background: var(--verm); }
+/* 卷尾：这一圈的结果与能下的令 */
+.q-rx-foot { flex: 1; min-width: 0; display: flex; align-items: center; gap: .75rem; min-height: 3.5rem; }
+.q-rx-foot > .say { flex: 1; min-width: 0; }
+.q-rx-foot p { margin: 0; }
+.q-rx-foot .line { font: var(--fs-4)/1.5 var(--f-title); letter-spacing: .1em; }
+.q-rx-foot .line b { font-weight: 400; color: var(--verm); }
+.q-rx-foot .notes { display: flex; flex-wrap: wrap; gap: 0 1em; font-size: var(--fs-2); line-height: 1.6; color: var(--ink-soft); }
+.q-rx-foot .notes .low { color: var(--verm); }
+.q-rx-foot > .q-yapai { flex: none; }

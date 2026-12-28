@@ -10,11 +10,13 @@
 | 资产 | 命令 | 备注 |
 |---|---|---|
 | 字体分片 `fonts/` | `python tools/ui-art/fonts/build-fonts.py` | 按游戏用字频率切 woff2，写出 `web/ui/kit/fonts.css` |
+| 刻本字补字 `web/ui/kit/fonts-print.css`（进 git） | `python tools/ui-art/fonts/patch-print.py` | 齐伋体把「制、岳、准、种」等九个字印成「製、嶽、準、種」，从同一套字里取偏旁拼出正字，约九千字节直接写在样式里；重切分片以后不必重跑 |
 | 书房贴图 `study/tex/` | `python tools/ui-art/tex/make_textures.py` | 源件目录可用 `TM_ART_SRC` 改 |
 | 屋子 `study/room.glb` + 光照贴图 `study/room-lightmap.hdr` | `blender -b --factory-startup -P tools/ui-art/blender/build_room.py -- <出目录> bake=2048 samples=192` | Blender 5.2（`D:/tools/blender-5.2.2-windows-x64`）；烘光约 5～7 分钟，降噪另起 Blender 跑 `denoise_hdr.py`。改屋子几何必须重烘 |
 | 案上器物 `study/props.glb` | `blender -b --factory-startup -P tools/ui-art/blender/build_props.py -- <出目录>` | |
 | 真实高程 `map/dem.png` | `python tools/ui-art/map/build_dem.py` | 拼 Terrain Tiles 第 6 级，瓦片缓存目录可用 `TM_DEM_TILES` 改 |
 | 舆图干流 `web/ui/scene/map/trunks.js`（进 git 的源码数据） | `node tools/ui-art/map/build_trunks.cjs` | 取 Natural Earth 50m 大河（经 `web/preview/img/east-asia-basemap-data.js`），换到舆图世界坐标、首尾接成干流；只用来给山河境细河分干支、题河名 |
+| 剧本工坊舆图底图 `web/workshop-atlas/img/workshop-map-relief.webp`（进 git） | `python tools/ui-art/map/build_workshop_relief.py <dem.png>` | 由 `map/dem.png`、`looks.js` 的设色与干流烘成 2100×1540 单幅；生成器先核高程图 SHA256，来源见同目录 `workshop-map-relief.md` |
 
 出目录省略时默认写进 `web/ui/assets/` 对应处。重建完跑：
 

@@ -3,6 +3,7 @@
 // 能否召某人由 canSummon 按游戏模式断代（演义跨时空皆可，轻度史实前后五十年，严格史实须当世）。
 // 召入后照老对话框记一笔起居注（addEB「策名」）。档案的「历史结局」于当世之人是后事，不给看。
 import { bus } from '../core/bus.js';
+import { seeker } from '../core/hanzi.js';
 
 const w = window;
 const G = () => w.GM || {};
@@ -26,13 +27,12 @@ export function library({ q = '', dynasty = '', role = '' } = {}, lim = 120) {
   const ids = Object.keys(P);
   const dyn = new Map();
   ids.forEach((k) => { const d = str(P[k].dynasty); if (d) dyn.set(d, (dyn.get(d) || 0) + 1); });
-  const kw = str(q).toLowerCase();
+  const hit = seeker(str(q));
   const hits = ids.filter((k) => {
     const p = P[k];
     if (dynasty && p.dynasty !== dynasty) return false;
     if (role && p.role !== role) return false;
-    if (!kw) return true;
-    return [p.name, p.zi, p.title, p.officialTitle, p.era, p.dynasty, p.id, (p.alternateNames || []).join(' '), p.background, p.famousQuote].map(str).join('  ').toLowerCase().includes(kw);
+    return hit(...[p.name, p.zi, p.title, p.officialTitle, p.era, p.dynasty, p.id, (p.alternateNames || []).join(' '), p.background, p.famousQuote].map(str));
   });
   return {
     total: ids.length, count: hits.length,

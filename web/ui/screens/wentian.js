@@ -4,7 +4,7 @@
 import { h, replaceChildren } from '../core/dom.js';
 import { bus } from '../core/bus.js';
 import { num, turnTag } from '../core/numerals.js';
-import { juan } from '../kit/index.js';
+import { juan, openScrolls } from '../kit/index.js';
 
 const toast = (text) => bus.emit('kernel:toast', { text });
 
@@ -170,7 +170,7 @@ export function createWentian({ root, game }) {
     opened = false;
   }
   window.addEventListener('keydown', (e) => {
-    if (!opened || document.querySelector('.q-juan-veil')) return;
+    if (!opened || openScrolls()) return;
     if (e.key === 'Escape' && (document.activeElement !== input || !input.value.trim())) { e.stopPropagation(); hide(); }
   }, true);
   game.on('game:changed', () => { if (opened && !busy) render(); });

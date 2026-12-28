@@ -4,7 +4,8 @@
 import { h, replaceChildren } from '../core/dom.js';
 import { bus } from '../core/bus.js';
 import { num } from '../core/numerals.js';
-import { juan } from '../kit/index.js';
+import { seeker } from '../core/hanzi.js';
+import { ce, juan } from '../kit/index.js';
 import { EDICT_LABEL } from './annals.js';
 
 const toast = (text) => bus.emit('kernel:toast', { text });
@@ -20,7 +21,6 @@ export function createArchive({ root, game, profile, onPerson }) {
   let who = '';
   let where = '';
   let limit = PAGE;
-  let opened = false;
   let rows = [];
 
   const title = h('h2');
@@ -29,19 +29,15 @@ export function createArchive({ root, game, profile, onPerson }) {
   const search = h('input.ce-search', { type: 'search', placeholder: '检人名、事目、字句', oninput: (e) => { q = e.target.value.trim(); limit = PAGE; renderLeft(); } });
   const types = h('div.sg-types');
   const filters = h('div.sg-filters');
-  const list = h('div.sg-list');
-  const left = h('section.ce-leaf.left.sg-left', h('header.ce-head', title, tally), cats, h('div.ce-tools', search), types, filters, list);
-  const right = h('section.ce-leaf.right.sg-right');
-  const shut = h('button.ce-close.q-yapai', { type: 'button', onclick: () => hide() }, '合册');
-  const book = h('div.ce-book', h('div.ce-ling'), left, h('div.ce-gutter'), right, shut);
-  const ov = h('div.ce-ov.sg-ov', { role: 'dialog' }, book);
-  ov.addEventListener('pointerdown', (e) => { if (e.target === ov) hide(); });
-  root.append(ov);
+  const list = h('div.ce-mu.sg-list');
+  const bk = ce({ root, id: 'sg', left: [h('header.ce-head', title, tally), cats, h('div.ce-tools', search), types, filters, list] });
+  const right = bk.right;
 
   // 人、地两筛跨库；字与事类只筛本库
   const crossOk = (x) => (!who || x.persons.includes(who)) && (!where || x.factions.includes(where) || x.regions.includes(where));
   function filtered() {
-    return all.filter((x) => x.cat === cat && crossOk(x) && (!type || x.type === type) && (!q || x.needle.includes(q)));
+    const hit = seeker(q);
+    return all.filter((x) => x.cat === cat && crossOk(x) && (!type || x.type === type) && hit(x.needle));
   }
 
   function renderLeft() {
@@ -78,7 +74,7 @@ export function createArchive({ root, game, profile, onPerson }) {
     replaceChildren(list, items.length ? items : [h('p.ce-unk', q || type || who || where ? '无合此检之档' : `${A.CATS.find((c) => c.key === cat).label}尚无一卷`)]);
     title.textContent = prof.annals.archive;
     tally.textContent = `馆藏${num(all.length)}卷 · 信史${num(all.filter((x) => x.auth === 'faith').length)}`;
-    if (sel !== was && opened) renderFolio();
+    if (sel !== was && bk.opened) renderFolio();
   }
   function markSel() { list.querySelectorAll('.sg-item').forEach((b) => b.classList.toggle('on', b.dataset.id === sel)); }
 
@@ -114,7 +110,7 @@ export function createArchive({ root, game, profile, onPerson }) {
       }
       if (x.delta.length) body.push(h('div.sg-delta', h('span', '国势'), x.delta.map((d) => h('em.' + (d.d > 0 ? 'up' : 'dn'), d.label, h('b', `${d.d > 0 ? '+' : ''}${num(d.d)}`)))));
       if (x.vols.length > 1) {
-        const nav = h('nav.sg-nav', x.vols.map(([k]) => h('button', { type: 'button', onclick: () => { const t = right.querySelector(`[data-vol="${k}"]`); if (t) right.scrollTo({ top: t.offsetTop - nav.offsetHeight - 8, behavior: 'smooth' }); } }, k)));
+        const nav = h('nav.ce-nav.sg-nav', x.vols.map(([k]) => h('button', { type: 'button', onclick: () => { const t = right.querySelector(`[data-vol="${k}"]`); if (t) right.scrollTo({ top: t.offsetTop - nav.offsetHeight - 8, behavior: 'smooth' }); } }, k)));
         body.push(nav);
       }
       for (const [k, v] of x.vols) body.push(h('section.sg-vol', { dataset: { vol: k } }, h('h5', k), para(v)));
@@ -154,7 +150,7 @@ export function createArchive({ root, game, profile, onPerson }) {
     if (x.cat === 'qiju') acts.push(h('button.q-yapai', { type: 'button', onclick: () => annotate(x) }, x.note ? `改${prof.annals.note}` : prof.annals.note));
     if (x.cat === 'jishi') acts.push(h('button.q-yapai', { type: 'button', onclick: () => star(x) }, x.starred ? '撤要事' : '标为要事'));
     acts.push(h('button.q-yapai', { type: 'button', onclick: copyOut }, '抄录本库'));
-    replaceChildren(right, head, ...body, tail.length ? h('footer.sg-tail', tail) : null, h('div.sg-acts', acts));
+    replaceChildren(right, head, ...body, tail.length ? h('footer.sg-tail', tail) : null, h('div.ce-foot', acts));
     right.scrollTop = 0;
   }
   // 卷尾点人名地名：左叶跨库只列涉此人此地之档，右叶不动
@@ -167,7 +163,7 @@ export function createArchive({ root, game, profile, onPerson }) {
   }
   function jump(y) {
     cat = y.cat; type = ''; limit = PAGE;
-    if (q && !y.needle.includes(q)) { q = ''; search.value = ''; }
+    if (!seeker(q)(y.needle)) { q = ''; search.value = ''; }
     if (!crossOk(y)) { who = ''; where = ''; }
     sel = y.id;
     renderLeft();
@@ -239,20 +235,11 @@ export function createArchive({ root, game, profile, onPerson }) {
     }
     renderLeft();
     renderFolio();
-    ov.setAttribute('aria-label', profile().annals.archive);
-    ov.classList.add('on');
-    opened = true;
+    bk.name(profile().annals.archive);
+    bk.open();
     const b = list.querySelector(`[data-id="${sel}"]`);
     if (b) b.scrollIntoView({ block: 'nearest' });
   }
-  function hide() {
-    ov.classList.remove('on');
-    opened = false;
-  }
-  window.addEventListener('keydown', (e) => {
-    if (!opened || document.querySelector('.q-juan-veil')) return;
-    if (e.key === 'Escape') { e.stopPropagation(); hide(); }
-  }, true);
-  game.on('game:changed', () => { if (opened) reload(); });
-  return { show, hide, get opened() { return opened; } };
+  game.on('game:changed', () => { if (bk.opened) reload(); });
+  return { show, hide: bk.close, get opened() { return bk.opened; } };
 }

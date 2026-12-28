@@ -1,84 +1,119 @@
-/* 官：职官志。册页骨架沿用人物图志（.ce-*，见 atlas.css），此处只管左页的廷与组、衙署目录，右页的职官表与择人卷 */
-.of-ov .ce-book { grid-template-columns: minmax(0, 21rem) 1.5rem minmax(0, 1fr); }
-.of-left { gap: .5rem; }
-.of-left .ce-head { flex-direction: column; align-items: flex-start; gap: .25rem; margin-bottom: .25rem; }
-.of-courts .q-qianzi { flex-direction: row; }
-.of-courts .q-qianzi button { color: var(--ink); }
-.of-groups { display: flex; flex-wrap: wrap; gap: .3125rem; }
-.of-groups button { padding: .0625rem .5rem; border: 0; cursor: pointer; font: var(--fs-2) var(--f-kai); color: var(--ink-soft); background: rgba(163, 120, 60, .07); box-shadow: inset 0 0 0 1px rgba(120, 90, 50, .28); }
-.of-groups button.on { color: #f9ead2; background: linear-gradient(180deg, #a3301f, #7d1d12); box-shadow: none; }
-.of-depts { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: .125rem; margin-top: .25rem; }
-.of-dept { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; align-items: baseline; column-gap: .5rem; padding: .375rem .5rem; border: 0; border-left: 2px solid transparent;
-  background: transparent; text-align: left; cursor: pointer; font-family: var(--f-kai); color: var(--ink); transition: background var(--t-1); }
-.of-dept:hover { background: rgba(163, 120, 60, .08); }
-.of-dept.on { background: rgba(163, 40, 27, .08); border-left-color: #a3301f; }
-.of-dept b { font: 400 var(--fs-4) var(--f-title); letter-spacing: .12em; }
-.of-dept small { grid-column: 1; font-size: var(--fs-1); color: var(--ink-faint); }
-.of-dept em { grid-column: 2; grid-row: 1 / 3; align-self: center; font: normal var(--fs-1) var(--f-kai); padding: 0 .3125rem; color: #8a2a1c; border: 1px solid rgba(138, 42, 28, .45); }
+/* 官：职官志。册页骨架是 kit 的册（kit/ce.css）；此处管左叶的分类目录、右叶的班次与席位、叶脚的一席，以及弹劾一卷。择人的横卷是 kit 的人选卷（kit/xiang.css） */
+.of-ov { --ce-l: 21rem; }
+.of-left { gap: .375rem; }
+.of-left .ce-head { flex-direction: column; align-items: flex-start; gap: .25rem; margin-bottom: 0; }
+.of-left .ce-head small { display: flex; flex-wrap: wrap; gap: 0 .875em; letter-spacing: .06em; }
+.of-left .ce-head small span { white-space: nowrap; }
 
-.of-right { gap: .5rem; }
-.of-title { display: flex; align-items: baseline; gap: 1rem; border-bottom: 1px solid rgba(120, 90, 50, .35); padding-bottom: .375rem; }
-.of-title h3 { margin: 0; font: 400 var(--fs-7) var(--f-title); letter-spacing: .3em; }
-.of-title small { font-size: var(--fs-2); color: var(--ink-faint); letter-spacing: .1em; }
-.of-desc { margin: .25rem 0 .5rem; font-size: var(--fs-2); line-height: 1.8; color: var(--ink-soft); }
-.of-body { display: flex; flex-direction: column; gap: .75rem; }
-.of-sub h4 { display: flex; align-items: baseline; gap: .75rem; margin: .5rem 0 .25rem; font: 400 var(--fs-5) var(--f-title); letter-spacing: .2em; color: #5a2a12; }
-.of-sub h4 small { font: var(--fs-1) var(--f-kai); color: var(--ink-faint); letter-spacing: .06em; }
-.of-sub.deep { padding-left: 1rem; border-left: 1px dashed rgba(120, 90, 50, .3); }
-.of-table { display: flex; flex-direction: column; }
-.of-pos { display: grid; grid-template-columns: 3.75rem 9rem minmax(0, 1fr) auto; align-items: start; gap: .75rem; padding: .5rem .25rem; border-bottom: 1px dashed rgba(120, 90, 50, .25); }
-.of-pos.vacant { background: linear-gradient(90deg, rgba(163, 40, 27, .06), transparent 60%); }
-.of-rank { justify-self: center; padding: .25rem .375rem; writing-mode: vertical-rl; font: var(--fs-2)/1.1 var(--f-kai); letter-spacing: .12em; color: #6a1f12; border: 1px solid rgba(138, 42, 28, .45); background: rgba(255, 246, 226, .5); }
-.of-name { display: flex; flex-direction: column; gap: .125rem; }
-.of-name b { font: 400 var(--fs-4) var(--f-title); letter-spacing: .1em; cursor: help; }
-.of-name small { font-size: var(--fs-1); color: var(--ink-faint); }
-.of-name em { align-self: flex-start; font: normal var(--fs-1) var(--f-kai); padding: 0 .3125rem; color: #8a2a1c; border: 1px solid rgba(138, 42, 28, .45); }
-.of-holders { display: flex; flex-direction: column; gap: .25rem; min-width: 0; }
-.of-holder { display: flex; align-items: baseline; flex-wrap: wrap; gap: .375rem; padding: 0; border: 0; background: none; cursor: pointer; text-align: left; font-family: var(--f-kai); color: var(--ink); }
-.of-holder b { font-weight: 400; font-size: var(--fs-3); letter-spacing: .06em; border-bottom: 1px solid transparent; }
-.of-holder:hover b { border-bottom-color: rgba(138, 42, 28, .6); }
-.of-holder small { flex-basis: 100%; font-size: var(--fs-1); color: var(--ink-faint); }
-.of-holder small span, .of-left .ce-head small span { white-space: nowrap; }
-.of-holder em { font: normal var(--fs-1) var(--f-kai); padding: 0 .25rem; color: #2f6b55; border: 1px solid rgba(58, 125, 103, .45); }
-.of-empty { font-size: var(--fs-2); color: #8a2a1c; letter-spacing: .08em; }
-.of-pending { display: flex; align-items: baseline; gap: .5rem; margin-top: .125rem; padding: .25rem .5rem; font-size: var(--fs-2); background: rgba(233, 199, 102, .18); box-shadow: inset 0 0 0 1px rgba(150, 96, 22, .35); }
-.of-pending span { font: var(--fs-1) var(--f-title); letter-spacing: .2em; color: #8a5a12; }
-.of-pending i { flex: 1; font-style: normal; color: var(--ink); }
-.of-pending button { border: 0; cursor: pointer; font: var(--fs-1) var(--f-kai); color: #8a2a1c; background: none; text-decoration: underline; }
-.of-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .25rem; max-width: 15rem; }
-.of-acts .q-yapai { font-size: var(--fs-2); padding: .125rem .5rem .125rem .875rem; }
-.of-acts .q-yapai.danger { color: #8a2a1c; }
-/* 右叶窄（1366 上下）时处置牌落到第二行、靠右排开，任职者一栏不再被挤成一字一行 */
+/* 左叶：分类目录。类名一行带一道细线，一署一行，点线引到行末的缺额 */
+.of-mu > section + section { margin-top: .75rem; }
+.of-mu h4 { display: flex; align-items: center; gap: .625rem; margin: .375rem 0 .25rem; font: 400 var(--fs-2) var(--f-title); letter-spacing: .28em; color: #6a1f12; }
+.of-mu h4::after { content: ''; flex: 1; height: 1px; background: rgba(42, 29, 20, .3); }
+.of-dept { position: relative; display: flex; align-items: baseline; gap: .375rem; width: 100%; box-sizing: border-box; padding: .25rem .125rem .25rem 1.125rem; border: 0; background: none; cursor: pointer; text-align: left;
+  font: var(--fs-3) var(--f-kai); color: var(--ink); }
+.of-dept.under { padding-left: 2.25rem; }
+.of-dept > b { font-weight: 400; letter-spacing: .1em; }
+.of-dept > i { flex: 1; min-width: .375rem; border-bottom: 1px dotted rgba(90, 60, 30, .5); transform: translateY(-.25em); }
+.of-dept > span, .of-dept > em { flex: none; font-style: normal; font-size: var(--fs-2); letter-spacing: .06em; color: var(--ink-faint); }
+.of-dept > em { color: var(--verm); }
+.of-dept::before { content: ''; position: absolute; left: .25rem; top: 50%; width: .4375rem; height: .4375rem; margin-top: -.21875rem; border-radius: 50%; background: var(--verm); transform: scale(0); transition: transform var(--t-2) var(--ease-out); }
+.of-dept.under::before { left: 1.375rem; }
+.of-dept:hover > b { text-decoration: underline 1px rgba(163, 40, 27, .55); text-underline-offset: .3em; }
+.of-dept.on { color: var(--verm); }
+.of-dept.on::before { transform: none; }
+.of-dept:focus-visible { outline: 1px solid rgba(163, 40, 27, .6); outline-offset: -1px; }
+.of-prep { position: relative; z-index: 1; flex: none; margin: 0 calc(var(--px) * -1) calc(var(--py) * -1); padding: .5rem var(--px) .5625rem; border-top: 1px solid rgba(42, 29, 20, .5); background: var(--paper-grain), linear-gradient(180deg, #ecdfc3, #e9dcbd);
+  font-size: var(--fs-2); line-height: 1.7; }
+.of-prep > button, .of-ack { padding: 0; border: 0; background: none; cursor: pointer; font: var(--fs-2) var(--f-kai); letter-spacing: .08em; color: #6a1f12; text-decoration: underline 1px rgba(106, 31, 18, .45); text-underline-offset: .3em; }
+.of-prep > button:hover, .of-ack:hover { color: var(--verm); text-decoration-color: currentColor; }
+.of-prep > small { margin-left: .75rem; font-size: var(--fs-1); color: var(--ink-soft); }
+.of-prep > small:empty { display: none; }
+
+/* 右叶：署名、员额、一句职掌 */
 .of-right { container-type: inline-size; }
-@container (max-width: 600px) {
-  .of-pos { grid-template-columns: 3.75rem 8.5rem minmax(0, 1fr); row-gap: .375rem; }
-  .of-pos > .of-acts { grid-column: 2 / -1; max-width: none; }
+.of-title { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .125rem 1.25rem; }
+.of-title h3 { margin: 0; font: 400 var(--fs-7)/1.2 var(--f-title); letter-spacing: .24em; }
+.of-title h3 > small { margin-left: .25rem; font: var(--fs-2) var(--f-kai); letter-spacing: .06em; color: var(--ink-faint); }
+.of-title p { display: flex; gap: .875rem; margin: 0; font-size: var(--fs-2); letter-spacing: .1em; color: var(--ink-faint); white-space: nowrap; }
+.of-title em { font-style: normal; color: var(--verm); }
+.of-desc { margin: .25rem 0 0; font-size: var(--fs-2); line-height: 1.8; color: var(--ink-soft); }
+
+/* 班次：一品一班，班头一座品级山（墨地白字，山字顶），班与班之间一道阶 */
+.of-tu { --face: 5.25rem; --tie: max(1.5rem, 20px); --gap: .75rem; --seat: calc(var(--face) + var(--tie) + .25rem); flex: none; display: flex; flex-direction: column; margin-top: .75rem; }
+.of-tu.solo { --face: 9rem; }
+.of-tu.few { --face: 7rem; --gap: 1.25rem; }
+.of-tu.many { --face: max(4.25rem, 48px); --tie: max(1.375rem, 20px); --gap: .5rem; }
+.of-ban { display: grid; grid-template-columns: 1.75rem minmax(0, 1fr); column-gap: .75rem; align-items: start; padding: .875rem 0 .8125rem;
+  background: linear-gradient(rgba(42, 29, 20, .34), rgba(42, 29, 20, .34)) 0 0 / 100% 1px no-repeat, linear-gradient(rgba(42, 29, 20, .16), rgba(42, 29, 20, .16)) 0 3px / 100% 1px no-repeat; }
+.of-shan { position: relative; display: block; width: 1.75rem; padding-top: .75rem; filter: drop-shadow(0 1px 1px rgba(60, 40, 20, .35)); }
+.of-shan::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: calc(.75rem + 1px);
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 12' preserveAspectRatio='none'%3E%3Cpath fill='%232a1d14' d='M0 12V9.500l2.500-3.500 2 2L7 3.500l2 2.500L12 1l2-1 2 1 3 5 2-2.500 2.500 4.500 2-2L28 9.500V12z'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat; }
+.of-shan::after { content: ''; display: block; height: .1875rem; margin: .125rem -.1875rem 0; background: #2a1d14; }
+.of-shan > b { display: block; box-sizing: border-box; width: 100%; padding: .1875rem 0 .375rem; writing-mode: vertical-rl; font: 400 max(1.0625rem, 13px)/1.75rem var(--f-print); letter-spacing: .06em; color: #f3e7cb; background: #2a1d14; }
+.of-ban.bare { grid-template-columns: minmax(0, 1fr); }
+.of-xis { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: .75rem var(--gap);
+  --n: var(--n4); justify-self: center; width: min(100%, calc(var(--n) * (var(--seat) + var(--gap)) - var(--gap) + 1.75rem)); }   /* 一排几席由 --n 定，几排匀着分；末尾多让出的一截给字多、写成两行的榜题 */
+.of-tu.few .of-xis { --n: var(--n3); }
+.of-tu.many .of-xis { --n: var(--n5); }
+.of-tu .of-xis.wide { width: 100%; }
+
+/* 一席：榜题、像与姓名的样子是 kit 的像（kit/xiang.css）；席位少、像大的，官名里隔开的几截各写一行：「首辅｜建极殿大学士」 */
+.of-tu.solo .q-tie > span, .of-tu.few .q-tie > span { display: block; }
+.of-tu.solo .q-tie > span + span::before, .of-tu.few .q-tie > span + span::before { content: none; }
+.of-xi > small { max-width: calc(var(--face) + 1rem); display: flex; flex-wrap: wrap; justify-content: center; gap: 0 .375rem; }
+.of-xi > small > span:first-child { white-space: nowrap; }
+.of-tu.many .of-xi:not(.blank) > b { font-size: var(--fs-3); }
+.of-xi.blank > b { font: var(--fs-1)/1.6 var(--f-kai); letter-spacing: .04em; color: var(--ink-faint); }
+
+/* 员额多的一职：一人一个小人形，墨的在任，朱的虚着是缺 */
+.of-qun { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: .625rem; align-items: start; max-width: 100%; padding: 0; border: 0; background: none; cursor: pointer; text-align: left; font-family: var(--f-kai); color: var(--ink); }
+.of-qun > .q-tie { grid-row: 1 / 3; max-height: 7rem; }
+.of-qun.on > .q-tie { color: #fbeed3; background: linear-gradient(180deg, #b13423, #8d2416); box-shadow: 0 0 0 1px #7d1d12; }
+.of-qun:focus-visible { outline: 1px solid rgba(163, 40, 27, .7); outline-offset: .25rem; }
+.of-men { display: flex; flex-wrap: wrap; gap: .1875rem .25rem; padding-top: .125rem; }
+.of-men > i { width: max(.9375rem, 12px); height: max(1.0625rem, 13.5px); background: rgba(42, 29, 20, .74); -webkit-mask: var(--men) 50% 100% / contain no-repeat; mask: var(--men) 50% 100% / contain no-repeat; }
+.of-men { --men: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 15 17'%3E%3Ccircle cx='7.500' cy='5' r='3.700'/%3E%3Cpath d='M.8 17c0-5 2.200-7.400 6.700-7.400s6.700 2.400 6.700 7.400z'/%3E%3C/svg%3E"); }
+.of-men > i.que { background: var(--verm); -webkit-mask-image: var(--que); mask-image: var(--que);
+  --que: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 15 17'%3E%3Cg fill='none' stroke='%23000' stroke-width='1.100'%3E%3Ccircle cx='7.500' cy='5' r='3.200'/%3E%3Cpath d='M1.400 16.400c0-4.300 2-6.300 6.100-6.300s6.100 2 6.100 6.300z'/%3E%3C/g%3E%3C/svg%3E"); }
+.of-qun > small { display: flex; flex-wrap: wrap; gap: 0 .75rem; margin-top: .375rem; font-size: var(--fs-1); line-height: 1.6; color: var(--ink-soft); }
+.of-qun > small > em { font-style: normal; color: var(--verm); }
+
+.of-sub { margin-top: .75rem; }
+.of-sub > h4 { display: flex; align-items: baseline; gap: .75rem; margin: 0; font: 400 var(--fs-5) var(--f-title); letter-spacing: .2em; color: #5a2a12; }
+.of-sub > h4 > small { display: flex; gap: .75rem; font: var(--fs-1) var(--f-kai); letter-spacing: .06em; color: var(--ink-faint); }
+.of-sub > h4 em { font-style: normal; color: var(--verm); }
+
+/* 叶脚：所点这一席 */
+.of-foot { row-gap: .25rem; margin-top: auto; }
+.ce-foot.of-foot > h4 { font-size: var(--fs-4); letter-spacing: .12em; }
+.of-foot > h4 > small { margin-left: .75rem; font: var(--fs-1) var(--f-kai); letter-spacing: .06em; color: var(--ink-faint); }
+.of-foot > p { flex: 1 0 100%; margin: 0; font-size: var(--fs-2); line-height: 1.7; color: var(--ink-soft); }
+.of-foot > .of-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .75rem; }
+.of-who > button { padding: 0; border: 0; background: none; cursor: pointer; font: 400 var(--fs-3) var(--f-title); letter-spacing: .1em; color: var(--ink); text-decoration: underline 1px rgba(42, 29, 20, .6); text-underline-offset: .28em; }
+.of-who > button:hover { color: var(--verm); text-decoration-color: currentColor; }
+.of-who > .n { color: var(--ink); }
+.of-foot > .of-pending { color: var(--ink); }
+.of-pending > span { margin-right: .75rem; font: var(--fs-2) var(--f-title); letter-spacing: .16em; color: var(--verm); }
+.of-pending > button { margin-left: .75rem; padding: 0; border: 0; background: none; cursor: pointer; font: var(--fs-2) var(--f-kai); color: #8a2a1c; text-decoration: underline 1px; text-underline-offset: .28em; }
+
+/* 册子居中摊开时（书房里）右叶宽得多，一班能多站几席 */
+@container (min-width: 46rem) {
+  .of-tu .of-xis { --n: var(--n6); }
+  .of-tu.few .of-xis { --n: var(--n4); }
+  .of-tu.many .of-xis { --n: var(--n7); }
+}
+/* 小屏上字有像素保底、席不跟着缩，五席并不下 */
+@container (max-width: 430px) {
+  .of-tu.many .of-xis { --n: var(--n4); }
+}
+/* 屏矮的，叶脚只留官名、此人与能办的事，职掌移到官名的签条里 */
+@media (max-height: 700px) {
+  .of-foot > .of-duty { display: none; }
 }
 
-/* 择人卷 */
-.of-picker { display: flex; flex-direction: column; gap: .5rem; height: 100%; }
-.of-need { margin: 0; font-size: var(--fs-2); color: #6a3a10; letter-spacing: .08em; }
-.of-ptools { display: flex; align-items: center; gap: 1rem; }
-.of-ptools .q-qianzi { flex-direction: row; }
-.of-ptools .q-qianzi button { color: var(--ink); }
-.of-cands { display: flex; flex-direction: column; gap: .25rem; }
-.of-cand { display: grid; grid-template-columns: 1.75rem 12rem 7.5rem 14rem minmax(0, 1fr); align-items: center; gap: .75rem; padding: .375rem .5rem; border: 0; cursor: pointer; text-align: left;
-  font-family: var(--f-kai); color: var(--ink); background: rgba(255, 250, 238, .45); box-shadow: inset 0 0 0 1px rgba(110, 80, 40, .18); }
-.of-cand:hover { background: rgba(255, 246, 226, .95); box-shadow: inset 0 0 0 1px rgba(140, 40, 28, .45); }
-.of-cand .medal { display: grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: 50%; font: var(--fs-1) var(--f-title); color: #f9ead2; }
-.of-cand .medal.m1 { background: #a3301f; }
-.of-cand .medal.m2 { background: #8a6a2a; }
-.of-cand .medal.m3 { background: #6a5a44; }
-.of-cand .who { display: flex; flex-direction: column; min-width: 0; }
-.of-cand .who b { font-weight: 400; font-size: var(--fs-3); }
-.of-cand .who small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-1); color: var(--ink-faint); }
-.of-cand .match { position: relative; height: 1.125rem; background: rgba(120, 90, 50, .12); }
-.of-cand .match i { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(90deg, #a8822e, #d8b05a); }
-.of-cand .match small { position: relative; padding-left: .375rem; font-size: var(--fs-1); line-height: 1.125rem; color: #2a1608; }
-.of-cand .stats { font-size: var(--fs-1); color: var(--ink-soft); white-space: nowrap; }
-.of-cand .tags { display: flex; flex-wrap: wrap; gap: .25rem; }
-.of-cand .tags em { font: normal var(--fs-1) var(--f-kai); padding: 0 .25rem; color: #6a5a44; border: 1px solid rgba(120, 90, 50, .35); }
-.of-cand .tags em.warn { color: #8a2a1c; border-color: rgba(138, 42, 28, .5); }
+/* 弹劾 */
 .of-ask { margin: 0 0 .25rem; font-size: var(--fs-2); line-height: 1.8; color: var(--ink-soft); }
-.of-impeach p:first-child { margin: 0 0 .5rem; font: var(--fs-5) var(--f-title); letter-spacing: .1em; color: #6a1f12; }
-.au-pick-row.top { border-color: rgba(163, 40, 27, .6); }
+.of-impeach { --face: 6.5rem; --tie: max(1.5rem, 20px); display: flex; align-items: flex-start; gap: 1.5rem; }
+.of-impeach > .q-xiang { flex: none; cursor: default; }
+.of-impeach p { margin: 0 0 .5rem; }
+.of-impeach p:first-child { font: var(--fs-5)/1.4 var(--f-title); letter-spacing: .1em; color: #6a1f12; }

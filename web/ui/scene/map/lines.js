@@ -3,25 +3,10 @@
 // 府州多边形是从栅格描出来的（半像素一折的阶梯），先拆成「两侧归属相同」的边链、割角磨圆，再按两侧归属分国界、省界、府界。
 // 江河：山河境的河是按一度一格切碎的短段，先按端点（容差一像素）接成水系，以最低处为出口，按「上游累计长度」定粗细——越往下游越粗。
 import * as THREE from 'three';
-import { W, H, ringsOf } from './terrain.js';
+import { W, H, ringsOf, parsePath, greatRivers } from './terrain.js';
 import { TRUNKS } from './trunks.js';
 
 // ---------- 折线工具 ----------
-// SVG 路径（只有 M、L、Z）→ 若干折线
-export function parsePath(d) {
-  const out = [];
-  let cur = null;
-  const re = /([MLZ])([^MLZ]*)/g;
-  let m;
-  while ((m = re.exec(d))) {
-    if (m[1] === 'Z') { if (cur) cur.closed = true; continue; }
-    const [x, y] = m[2].split(',').map(Number);
-    if (m[1] === 'M' || !cur) { cur = { pts: [], closed: false }; out.push(cur); }
-    cur.pts.push([x, y]);
-  }
-  return out;
-}
-
 // 割角磨圆（Chaikin）：开折线端点不动；闭合的整圈磨
 export function chaikin(p, times = 2, closed = false) {
   let a = p;
@@ -210,7 +195,7 @@ export function regionChains(regions, regionAt, isSea, isOcean = isSea) {
 // 山河境的河接不全（大半是孤段），累计长度只够分出支流的大小；干流靠 Natural Earth 大河（trunks.js）认：
 // 一段细河有一半以上的点挨着某条大河（1.6 像素内），这一段就按那条大河在此处的已流长度算
 export function riverNetwork(env, heightAt, isSea) {
-  const pieces = [];
+  const pieces = greatRivers(env).lines;
   for (const r of env.rivers) {
     if (r.major) continue;
     for (const l of parsePath(r.d)) if (l.pts.length >= 2) pieces.push(l.pts);
@@ -366,39 +351,50 @@ export function riverWidth(f) {
 }
 
 // ---------- 带子几何 ----------
-// lines: [{ pts, closed?, w?: 每点宽度系数, f?: 每点流量 }]；heightAt(x, y) 取地面高（0～1，与地形网格同一张微糊高度）
-function ribbon(lines, heightAt) {
+// 长的一段再分细（每节不过 step），节节贴着地面；闭合的线收尾处补上起点
+function finer(l, step) {
+  const src = l.closed ? [...l.pts, l.pts[0]] : l.pts, at = (a, i, d) => (a ? a[Math.min(i, a.length - 1)] : d);
+  const pts = [], w = [], f = [];
+  for (let i = 0; i < src.length; i++) {
+    const q = src[i], a = src[i - 1], n = i ? Math.ceil(Math.hypot(q[0] - a[0], q[1] - a[1]) / step) : 1;
+    for (let k = 1; k <= n; k++) {
+      const t = k / n, mix = (u, v) => u + (v - u) * t;
+      pts.push(k === n ? q : [mix(a[0], q[0]), mix(a[1], q[1])]);
+      w.push(k === n ? at(l.w, i, 1) : mix(at(l.w, i - 1, 1), at(l.w, i, 1)));
+      f.push(k === n ? at(l.f, i, 0) : mix(at(l.f, i - 1, 0), at(l.f, i, 0)));
+    }
+  }
+  return { pts, w, f, closed: l.closed };
+}
+// lines: [{ pts, closed?, w?: 每点宽度系数, f?: 每点流量 }]；surfaceAt(x, y) 取地面高（0～1，地形网格画出来的那张面，见 terrain.js meshSurface）；
+// step 一节最长多少（世界像素）
+export function ribbon(input, surfaceAt, step = 1.25) {
+  const lines = input.map((l) => finer(l, step)).filter((l) => l.pts.length > 1);
   let nv = 0, ni = 0;
   for (const l of lines) {
-    const n = l.pts.length + (l.closed ? 1 : 0);
-    if (n < 2) continue;
-    nv += n * 2;
-    ni += (n - 1) * 6;
+    nv += l.pts.length * 2;
+    ni += (l.pts.length - 1) * 6;
   }
   const pos = new Float32Array(nv * 3), prev = new Float32Array(nv * 3), next = new Float32Array(nv * 3);
   const side = new Float32Array(nv), along = new Float32Array(nv), wide = new Float32Array(nv), flow = new Float32Array(nv);
   const index = new Uint32Array(ni);
   let v = 0, k = 0;
   for (const l of lines) {
-    const p = l.closed ? [...l.pts, l.pts[0]] : l.pts;
-    const n = p.length;
-    if (n < 2) continue;
+    const p = l.pts, n = p.length;
     let s = 0;
-    const hs = p.map((q) => heightAt(q[0], q[1]));
+    const hs = p.map((q) => surfaceAt(q[0], q[1]));
     for (let i = 0; i < n; i++) {
       if (i) s += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]);
       const a = i > 0 ? [...p[i - 1], hs[i - 1]] : l.closed ? [...p[n - 2], hs[n - 2]] : [2 * p[0][0] - p[1][0], 2 * p[0][1] - p[1][1], hs[0]];
       const b = i < n - 1 ? [...p[i + 1], hs[i + 1]] : l.closed ? [...p[1], hs[1]] : [2 * p[n - 1][0] - p[n - 2][0], 2 * p[n - 1][1] - p[n - 2][1], hs[n - 1]];
-      const wi = l.w ? l.w[Math.min(i, l.w.length - 1)] : 1;
-      const fi = l.f ? l.f[Math.min(i, l.f.length - 1)] : 0;
       for (const sd of [-1, 1]) {
         pos.set([p[i][0], hs[i], p[i][1]], v * 3);
         prev.set(a, v * 3);
         next.set(b, v * 3);
         side[v] = sd;
         along[v] = s;
-        wide[v] = wi;
-        flow[v] = fi;
+        wide[v] = l.w[i];
+        flow[v] = l.f[i];
         v++;
       }
       if (i < n - 1) {
@@ -427,6 +423,8 @@ uniform float uPx;             // 焦距（CSS 像素）
 uniform float uWorldW;         // 世界宽度（世界像素；江河有实宽，近看变粗）
 uniform float uMinPx, uMaxPx;  // 屏幕宽度上下限
 uniform float uFlowMin;        // 江河：上游累计长度不及此数的淡去（随镜头远近定）
+uniform vec3 uCam;
+uniform float uFogNear, uFogFar;   // 远雾：斜看时远处的山川化进绢色，线也跟着淡掉
 attribute vec3 aPrev;          // 前一点：x、y（世界）、地面高（0～1）
 attribute vec3 aNext;
 attribute float aSide;
@@ -450,7 +448,11 @@ void main() {
   t = dot(t, t) > 1e-6 ? normalize(t) : d1;
   vec2 n = vec2(-t.y, t.x);
   float miter = 1.0 / max(dot(n, vec2(-d1.y, d1.x)), 0.5);
-  float px = clamp(uWorldW * aW * uPx / max(c.w, 1.0), uMinPx * aW, uMaxPx);
+  // 江河是画在地上的：斜着看，横流的一段压扁、竖流的不变（t 屏上走向，s 俯角的正弦；正俯视时 lay 恰为 1）
+  vec3 at = vec3(position.x, position.y * uRelief, position.z);
+  float s = clamp((uCam.y - at.y) / max(distance(uCam, at), 1.0), 0.12, 1.0);
+  float lay = (t.y * t.y / s + t.x * t.x * s) / sqrt(t.x * t.x + t.y * t.y / (s * s));
+  float px = clamp(uWorldW * aW * lay * uPx / max(c.w, 1.0), uMinPx * aW, uMaxPx);
   float hw = px * 0.5 + 1.0;                               // 多出一像素做抗锯齿
   c.xy += n * aSide * hw * miter / uHalfView * c.w;
   c.z -= 2.0 * 5.0 * (1.5 + 0.004 * c.w) / max(c.w, 1.0);    // 深度往前提（只动深度，不动屏上位置）
@@ -458,6 +460,7 @@ void main() {
   vHalf = px * 0.5;
   vAlongPx = aAlong * uPx / max(c.w, 1.0);
   vFade = uFlowMin > 0.0 ? smoothstep(uFlowMin * 0.4, uFlowMin, aFlow) : 1.0;
+  vFade *= 1.0 - smoothstep(uFogNear, uFogFar, distance(at, uCam));
   gl_Position = c;
 }`;
 
@@ -507,7 +510,7 @@ function lineMaterial(style, shared) {
   return new THREE.ShaderMaterial({
     vertexShader: LINE_VERT, fragmentShader: LINE_FRAG, transparent: true, depthWrite: false, side: THREE.DoubleSide,   // 带子的绕向随走向而定，两面都画
     uniforms: {
-      uRelief: shared.uRelief, uPx: shared.uPx, uHalfView: shared.uHalfView,
+      uRelief: shared.uRelief, uPx: shared.uPx, uHalfView: shared.uHalfView, uCam: shared.uCam, uFogNear: shared.uFogNear, uFogFar: shared.uFogFar,
       uWorldW: { value: style.worldW || 0 }, uMinPx: { value: style.minPx }, uMaxPx: { value: style.maxPx },
       uFlowMin: { value: 0 }, uColor: { value: new THREE.Vector3(...style.color) }, uAlpha: { value: style.alpha ?? 1 },
       uDash: { value: new THREE.Vector4(...(style.dash || [0, 0, 0, 0])) }, uSoft: { value: style.soft || 0 }, uEdge: { value: style.edge || 0 }
@@ -516,8 +519,9 @@ function lineMaterial(style, shared) {
 }
 
 // ---------- 线层 ----------
-// shared：与地形共用的 uniform（uTerrain、uRelief、uPx）；land(x, y) 判陆（0～1）；water(x, y) 判海与江湖水面；heightAt 取高
-export function createLines({ env, shared, land, water, heightAt, size }) {
+// shared：与地形共用的 uniform（uRelief、uPx、uCam、uFogNear、uFogFar……）；land(x, y) 判陆（0～1）；water(x, y) 判海与江湖水面；
+// heightAt 取高程（认河往哪头流）；surfaceAt 取画出来的地面（线贴着它走）
+export function createLines({ env, shared, land, water, heightAt, surfaceAt = heightAt, size }) {
   const group = new THREE.Group();
   shared.uHalfView = { value: new THREE.Vector2(size.w / 2, size.h / 2) };
   const mats = {};
@@ -526,7 +530,7 @@ export function createLines({ env, shared, land, water, heightAt, size }) {
   function put(kind, lines) {
     if (meshes[kind]) { group.remove(meshes[kind]); meshes[kind].geometry.dispose(); delete meshes[kind]; }
     if (!lines || !lines.length) return;
-    const m = new THREE.Mesh(ribbon(lines, heightAt), mats[STYLES[kind] ? kind : kind.split(':')[0]]);
+    const m = new THREE.Mesh(ribbon(lines, surfaceAt), mats[STYLES[kind] ? kind : kind.split(':')[0]]);
     m.frustumCulled = false;
     m.renderOrder = (STYLES[kind] || STYLES[kind.split(':')[0]]).order;
     meshes[kind] = m;
@@ -571,8 +575,7 @@ export function createLines({ env, shared, land, water, heightAt, size }) {
     }
   }
   const nearRiver = (x, y) => riverside[Math.max(0, Math.min(H - 1, Math.round(y))) * W + Math.max(0, Math.min(W - 1, Math.round(x)))] === 1;
-  const shores = [];
-  for (const r of env.rivers) if (r.major) for (const l of parsePath(r.d)) shores.push({ pts: chaikin(l.pts, 1, l.closed), closed: l.closed });
+  const shores = greatRivers(env).faces.map((p) => ({ pts: chaikin(p, 1, true), closed: true }));
   for (const lake of env.lakeFaces) shores.push(...lakeOutline(lake.f));
   put('shore', shores);
 
@@ -622,6 +625,10 @@ export function createLines({ env, shared, land, water, heightAt, size }) {
     transientOn = on;
     for (const k of ['hover', 'picked', 'pickedHalo']) if (meshes[k]) meshes[k].visible = on;
   }
+  // 素图：只留山川自己的线（海岸、江河、湖岸），疆界一概不画（启幕、选卷的底景，见 scene/vista.js）；海岸也收淡，低处斜看时岛岸挤成一团墨
+  const NATURAL = /^(coast|shore|river)/;
+  let bare = false;
+  function setBare(on) { bare = !!on; mats.coast.uniforms.uAlpha.value = on ? 0.42 : STYLES.coast.alpha; }
   // 层级：天下档国界粗、省界淡；省道档省界实线；府州档省界、府界细实线（照 CK3，不用点划；看法设色时府界各档都要看得见）
   function update(dist) {
     for (const k of ['hover', 'picked', 'pickedHalo']) if (meshes[k]) meshes[k].visible = transientOn;
@@ -645,7 +652,7 @@ export function createLines({ env, shared, land, water, heightAt, size }) {
     for (const [k, m] of Object.entries(meshes)) {
       if (k === 'hover' || k === 'picked' || k === 'pickedHalo') continue;
       const mat = mats[STYLES[k] ? k : k.split(':')[0]];
-      if (mat.uniforms.uAlpha.value < 0.004) m.visible = false;
+      if (mat.uniforms.uAlpha.value < 0.004 || (bare && !NATURAL.test(k))) m.visible = false;
       else if (!k.startsWith('river:')) m.visible = true;
     }
   }
@@ -654,7 +661,7 @@ export function createLines({ env, shared, land, water, heightAt, size }) {
     for (const m of Object.values(meshes)) m.geometry.dispose();
     for (const m of Object.values(mats)) m.dispose();
   }
-  return { group, setRegions, setPolitics, setFocus, setHover, setPicked, update, setViewport, transient, nearRiver, dispose };
+  return { group, setRegions, setPolitics, setFocus, setHover, setPicked, setBare, update, setViewport, transient, nearRiver, dispose };
 }
 
 // 湖：三角面列表的外缘（只出现一次的边）接成闭合折线

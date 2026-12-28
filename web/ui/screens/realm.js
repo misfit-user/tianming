@@ -9,7 +9,7 @@
 import { h, replaceChildren } from '../core/dom.js';
 import { bus } from '../core/bus.js';
 import { num, numText, roundSig, turnTag } from '../core/numerals.js';
-import { qianzi } from '../kit/index.js';
+import { ce, openScrolls, qianzi } from '../kit/index.js';
 
 // 势力读数块：内核的记数写阿拉伯字（「195 块」「182万」「1.50亿」），照记数设置改写，与册里别处一路
 const statText = (v) => String(v).replace(/(\d+(?:\.\d+)?)\s*(亿|万)?/g, (_, d, u) => num(Number(d) * (u === '亿' ? 1e8 : u === '万' ? 1e4 : 1)));
@@ -34,19 +34,13 @@ export function createRealm({ root, game, profile, onPerson, onAudience, onCourt
   let tab = 'factions';
   const sel = { factions: '', parties: '', classes: '', families: '', dongtai: '', nian: '' };
   let dtWin = 6;
-  let opened = false;
   let rows = [];
 
   const tabs = qianzi(TABS.map(([value, label]) => ({ value, label })), { value: tab, onchange: (v) => { tab = v; render(); } });
   const leftNote = h('p.rm-lnote');
-  const leftBody = h('div.rm-lbody');
-  const left = h('section.ce-leaf.left.rm-left', h('header.ce-head', h('h2', '朝野'), h('small', '天下之势')), h('div.fi-tabs', tabs), leftNote, leftBody);
-  const right = h('section.ce-leaf.right.rm-right');
-  const shut = h('button.ce-close.q-yapai', { type: 'button', onclick: () => hide() }, '合册');
-  const book = h('div.ce-book', h('div.ce-ling'), left, h('div.ce-gutter'), right, shut);
-  const ov = h('div.ce-ov.rm-ov', { role: 'dialog', 'aria-label': '朝野册' }, book);
-  ov.addEventListener('pointerdown', (e) => { if (e.target === ov) hide(); });
-  root.append(ov);
+  const leftBody = h('div.ce-mu.rm-lbody');
+  const bk = ce({ root, id: 'rm', label: '朝野册', kou: '朝野', tabs, left: [h('header.ce-head', h('h2', '朝野'), h('small', '天下之势')), leftNote, leftBody] });
+  const right = bk.right;
 
   // ---------- 左叶 ----------
   function render() {
@@ -157,7 +151,7 @@ export function createRealm({ root, game, profile, onPerson, onAudience, onCourt
     let d;
     try { d = tab === 'factions' ? R.faction(sel[tab]) : tab === 'parties' ? partyDoc(S.party(sel[tab])) : tab === 'families' ? familyDoc(R.family(sel[tab])) : classDoc(S.klass(sel[tab])); } catch (e) { toast(e.message); replaceChildren(right); return; }
     const juans = d.juan.filter(([, , body]) => hasBody(body));
-    const nav = h('nav.rm-nav', juans.map(([title]) => h('button', { type: 'button', title, onclick: () => { const t = right.querySelector(`[data-juan="${title}"]`); if (t) right.scrollTo({ top: t.offsetTop - nav.offsetHeight - 8, behavior: 'smooth' }); } }, JUAN_MARK[title] || title.charAt(0))));
+    const nav = h('nav.ce-nav.rm-nav', juans.map(([title]) => h('button', { type: 'button', title, onclick: () => { const t = right.querySelector(`[data-juan="${title}"]`); if (t) right.scrollTo({ top: t.offsetTop - nav.offsetHeight - 8, behavior: 'smooth' }); } }, JUAN_MARK[title] || title.charAt(0))));
     replaceChildren(right,
       h('header.rm-head' + (d.hostile ? '.hostile' : ''),
         h('div.rm-seal', d.short),
@@ -167,12 +161,12 @@ export function createRealm({ root, game, profile, onPerson, onAudience, onCourt
       nav,
       juans.map(([title, sub, body], i) => h('section.rm-juan', { dataset: { juan: title } },
         h('h4', h('span.no', `卷${NUM_WORD[i]}`), h('span', title), h('small', sub)), juanBody(body))),
-      d.acts && d.acts.length ? h('div.rm-acts', d.acts.map((a) => h('button.q-yapai', { type: 'button', disabled: a.disabled, title: a.title || '', onclick: a.onclick }, a.label))) : null);
+      d.acts && d.acts.length ? h('div.ce-foot', d.acts.map((a) => h('button.q-yapai', { type: 'button', disabled: a.disabled, title: a.title || '', onclick: a.onclick }, a.label))) : null);
     right.scrollTop = 0;
   }
   // 版图：区划预警（本方），诸道一行一道（道名开通志，展开见所辖府州、点州开方志），未设省道者平铺
   const fmtN = (v) => (v == null ? '—' : Math.abs(v) >= 1e4 ? amt(v) : num(Math.round(v)));
-  const regionBtn = (x) => (onRegion ? h('button', { type: 'button', title: '展其方志', onclick: () => { hide(); onRegion(x.id); } }, x.name) : h('em', x.name));
+  const regionBtn = (x) => (onRegion ? h('button', { type: 'button', title: '展其方志', onclick: () => { bk.close(); onRegion(x.id); } }, x.name) : h('em', x.name));
   function daoEl(d) {
     const al = d.alerts;
     return h('div.rm-dao',
@@ -187,7 +181,7 @@ export function createRealm({ root, game, profile, onPerson, onAudience, onCourt
         h('p.rm-daohead', ['省道', '府州', '户口', '民心', '吏治'].map((t) => h('span', t))),
         d.groups.map((g) => h('details.rm-daorow',
           h('summary',
-            onCircuit ? h('button.rm-daoname', { type: 'button', title: '展其通志', onclick: (e) => { e.preventDefault(); hide(); onCircuit(g.key); } }, g.label) : h('b.rm-daoname', g.label),
+            onCircuit ? h('button.rm-daoname', { type: 'button', title: '展其通志', onclick: (e) => { e.preventDefault(); bk.close(); onCircuit(g.key); } }, g.label) : h('b.rm-daoname', g.label),
             h('span', g.held === g.of ? num(g.held) : `${num(g.held)}／${num(g.of)}`),
             h('span', fmtN(g.pop)),
             h('span' + (g.moodWarn ? '.warn' : ''), g.mood == null ? '—' : [num(Math.round(g.mood)), h('i', g.moodMark)]),
@@ -290,12 +284,12 @@ export function createRealm({ root, game, profile, onPerson, onAudience, onCourt
     ].filter(Boolean);
   }
   function courtWith(type, key) {
-    try { const topic = S.courtTopic(type, key); toast(`已付廷议：${key}`); if (onCourt) { hide(); onCourt(topic); } } catch (e) { toast(e.message); }
+    try { const topic = S.courtTopic(type, key); toast(`已付廷议：${key}`); if (onCourt) { bk.close(); onCourt(topic); } } catch (e) { toast(e.message); }
   }
   function edictWith(type, key) {
     try { toast(S.edictDraft(type, key)); } catch (e) { toast(e.message); }
   }
-  function audienceWith(name) { if (onAudience && name) { hide(); onAudience(name); } }
+  function audienceWith(name) { if (onAudience && name) { bk.close(); onAudience(name); } }
 
   // 一族之谱：族人带注（「侄·宁国公」），在人物册里的可点
   const kinLink = (x, role) => ({ label: x.name, sub: [role, x.note].filter(Boolean).join(' · '), onclick: x.known && onPerson ? () => onPerson(x.name) : null, title: x.known ? '翻人物图志' : '' });
@@ -345,7 +339,7 @@ export function createRealm({ root, game, profile, onPerson, onAudience, onCourt
           lines: p.agendaHistory.length ? [{ title: '议程沿革', items: p.agendaHistory.map((a) => ({ head: turnTag(a.turn), body: `${a.agenda}${a.outcome ? ' → ' + a.outcome : ''}` })) }] : [],
           texts: p.history ? [['史略', p.history]] : [] }],
         ['事链', '诉求→议题→裁决', {
-          chain: [{ k: '目标', v: p.chain.demand }, { k: '党派', v: p.chain.party }, { k: '议题', v: p.chain.issue || '待付廷议', empty: !p.chain.issue, onclick: p.chain.issue && onCourt ? () => { hide(); onCourt(p.chain.issue); } : null },
+          chain: [{ k: '目标', v: p.chain.demand }, { k: '党派', v: p.chain.party }, { k: '议题', v: p.chain.issue || '待付廷议', empty: !p.chain.issue, onclick: p.chain.issue && onCourt ? () => { bk.close(); onCourt(p.chain.issue); } : null },
             { k: '裁决', v: p.chain.ruling || '暂无裁决', empty: !p.chain.ruling }, { k: '风险', v: p.chain.risk }],
           lines: [p.actions.length ? { title: '正在行动', items: p.actions.map((a) => ({ head: a.head, body: a.body })) } : null, ...ecoLines(p.ecology)].filter(Boolean) }]
       ],
@@ -382,7 +376,7 @@ export function createRealm({ root, game, profile, onPerson, onAudience, onCourt
         ['事链', '诉求→代理→裁决', {
           chain: [{ k: '诉求', v: c.chain.demand }, { k: '代理', v: c.chain.delegate || '待定代理人物', empty: !c.chain.delegate, onclick: c.chain.delegate && onPerson ? () => onPerson(c.chain.delegate) : null },
             { k: '党援', v: c.chain.party || '待形成支持党派', empty: !c.chain.party, onclick: c.chain.party && S.parties().some((p) => p.key === c.chain.party) ? () => jump('parties', c.chain.party) : null },
-            { k: '议题', v: c.chain.issue || '待付廷议', empty: !c.chain.issue, onclick: c.chain.issue && onCourt ? () => { hide(); onCourt(c.chain.issue); } : null },
+            { k: '议题', v: c.chain.issue || '待付廷议', empty: !c.chain.issue, onclick: c.chain.issue && onCourt ? () => { bk.close(); onCourt(c.chain.issue); } : null },
             { k: '裁决', v: c.chain.ruling || '暂无裁决', empty: !c.chain.ruling }, { k: '风险', v: c.chain.risk }],
           lines: [c.actions.length ? { title: '正在行动', items: c.actions.map((a) => ({ head: a.head, body: a.body })) } : null, ...ecoLines(c.ecology)].filter(Boolean) }]
       ],
@@ -395,23 +389,14 @@ export function createRealm({ root, game, profile, onPerson, onAudience, onCourt
   function show(key) {
     if (key && typeof key === 'object') { tab = key.tab || tab; if (key.key) sel[tab] = key.key; tabs.setValue(tab); } else if (key) { tab = 'factions'; sel.factions = key; tabs.setValue(tab); }
     render();
-    ov.classList.add('on');
-    opened = true;
+    bk.open();
     const juanTo = key && typeof key === 'object' ? key.juan : '';
     const go = () => { if (!juanTo) return; const el = right.querySelector(`.rm-juan[data-juan="${juanTo}"]`); if (el) el.scrollIntoView({ block: 'start' }); };
     // 省道分组随老地名模块载入；未载时先平铺，载好再画一遍
-    if (game.fangzhi && !game.fangzhi.circuitsReady()) game.fangzhi.ensureCircuits().then(() => { if (opened) { render(); go(); } });
+    if (game.fangzhi && !game.fangzhi.circuitsReady()) game.fangzhi.ensureCircuits().then(() => { if (bk.opened) { render(); go(); } });
     else go();
   }
-  function hide() {
-    ov.classList.remove('on');
-    opened = false;
-  }
-  window.addEventListener('keydown', (e) => {
-    if (!opened || document.querySelector('.q-juan-veil')) return;
-    if (e.key === 'Escape') { e.stopPropagation(); hide(); }
-  }, true);
-  game.on('game:changed', () => { if (opened) render(); if (docked) renderDock(); });
+  game.on('game:changed', () => { if (bk.opened) render(); if (docked) renderDock(); });
 
   // ---------- 势力窗 ----------
   let dKey = '', dJuan = '', docked = false, dTok = 0;
@@ -494,9 +479,9 @@ export function createRealm({ root, game, profile, onPerson, onAudience, onCourt
     bus.emit('shili:hidden', {});
   }
   window.addEventListener('keydown', (e) => {
-    if (!docked || opened || e.key !== 'Escape' || document.querySelector('.q-juan-veil, .q-kewei')) return;
+    if (!docked || e.key !== 'Escape' || openScrolls()) return;
     e.stopPropagation();
     hideDock();
   }, true);
-  return { show, hide, showDock, hideDock, get opened() { return opened; }, get docked() { return docked; } };
+  return { show, hide: bk.close, showDock, hideDock, get opened() { return bk.opened; }, get docked() { return docked; } };
 }

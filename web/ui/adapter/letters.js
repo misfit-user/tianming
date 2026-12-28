@@ -290,7 +290,7 @@ export function unreadTotal() {
   for (const row of correspondence()) if (isFresh(row)) total++;
   return total;
 }
-// 新到的是谁写来的（书案上的菱章悬停时列名），要紧的在前
+// 新到的是谁写来的（账簿边的黄签悬停时列名），要紧的在前
 export function freshFrom() {
   const rows = [...correspondence()].filter(isFresh);
   const blocked = blockedReplies(rows);

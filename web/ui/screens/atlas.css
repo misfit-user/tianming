@@ -1,37 +1,14 @@
-/* 册页骨架：绫裱册页，摊开两叶，中缝一道折影（列传、职官志、朝野、史馆诸册共用；人物图志已改作人物窗与寻人，见 renwu.css）。合册淡出后 visibility:hidden 免空叠整屏合成层 */
-.ce-ov { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; background: rgba(10, 5, 2, .7); opacity: 0; visibility: hidden; pointer-events: none; transition: opacity var(--t-3) var(--ease-out), visibility 0s linear var(--t-3); }
-.ce-ov.on { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity var(--t-3) var(--ease-out), visibility 0s; }
-.ce-ov:not(.on) .au-brush { animation-play-state: paused; }
-.ce-book { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 1.5rem minmax(0, 1fr); width: min(82rem, 94vw); height: min(49rem, 88vh); padding: 1.625rem;
-  background: var(--ling-brown); box-shadow: 0 2rem 4rem rgba(0, 0, 0, .6), inset 0 0 0 1px rgba(255, 230, 190, .18), inset 0 0 0 .5rem rgba(40, 26, 14, .25);
-  transform: translateY(1rem) scale(.985); transition: transform var(--t-4) var(--ease-out); }
-.ce-ov.on .ce-book { transform: none; }
-.ce-book .ce-ling { position: absolute; left: .625rem; right: .625rem; top: .625rem; bottom: .625rem; pointer-events: none; box-shadow: inset 0 0 0 1px rgba(255, 235, 200, .25); }
-.ce-leaf { position: relative; min-height: 0; display: flex; flex-direction: column; padding: 1.375rem 1.5rem 1.125rem; color: var(--ink);
-  background: var(--paper-grain), linear-gradient(180deg, #f4ecd9, #e7d9b8); box-shadow: inset 0 0 2rem rgba(150, 110, 60, .14); }
-.ce-leaf.left { background: linear-gradient(90deg, transparent 88%, rgba(90, 60, 30, .16)), var(--paper-grain), linear-gradient(180deg, #f4ecd9, #e7d9b8); }
-.ce-leaf.right { background: linear-gradient(270deg, transparent 88%, rgba(90, 60, 30, .16)), var(--paper-grain), linear-gradient(180deg, #f4ecd9, #e7d9b8); overflow: auto; scrollbar-width: thin; scrollbar-color: rgba(120, 60, 30, .45) transparent; }
-.ce-gutter { background: linear-gradient(90deg, rgba(60, 38, 20, .45), rgba(255, 240, 210, .12) 50%, rgba(60, 38, 20, .45)); }
-.ce-close { position: absolute; right: 1.75rem; top: -.875rem; z-index: 2; cursor: pointer; }
-/* 册里不露滑动条（同志 11-30：可以直接隐藏）：滚轮、触板照常滚，只是不画那一条。各册自家写的 thin 在各自文件里，这里一并压过去 */
-.ce-book, .ce-book * { scrollbar-width: none !important; }
-.ce-book::-webkit-scrollbar, .ce-book ::-webkit-scrollbar { display: none; }
-.ce-unk { margin: 0; font-size: var(--fs-2); letter-spacing: .3em; color: var(--ink-faint); }
-/* 右叶空着时居中写一句、下一行说何时会有（原先一行小字贴在左上角，整叶空白） */
-.ce-none { display: flex; flex-direction: column; align-items: center; gap: .875rem; padding: min(8rem, 16vh) 2rem 0; text-align: center; }
-.ce-none b { font: 400 var(--fs-6) var(--f-title); letter-spacing: .4em; text-indent: .4em; color: var(--ink-soft); }
-.ce-none small { max-width: 26em; font-size: var(--fs-2); line-height: 1.9; letter-spacing: .1em; color: var(--ink-faint); }
+/* 诸册在屏幕上的摆法（册子本身的样子在 kit/ce.css）；以下还有策名卷、对看卷 */
 
 /* 靠右展开（舆图为家、人在图上；设计稿「人物窗靠左展开，各册靠右展开，舆图露着」）：不再整屏压暗，册页靠右、与寻人同一位置
    （右让书目、下让舆图之具与时钟；上头横披矮，让到匾下；竖排账簿、横排账格高，册像寻人一样直接盖上去，至多让 5.75rem——同志 11-30）；册外空处不接指针，图那侧照常可点可拖，合册或 Esc 收起。
-   左叶是目录、右叶是正文，按一比二分（左叶至少 15rem）；册宽让出左边一扇人物窗、志窗（1366 下刚好并排，再窄才压上去）。回案（书房）时照旧居中 */
+   左叶是目录、右叶是正文，约一比二（左叶至少 17rem）；册宽让出左边一扇人物窗、志窗与书口签（1366 下刚好并排，再窄才压上去）。回案（书房）时照旧居中 */
 body:has(.scr-desk.home-map.inmap) .ce-ov { place-items: stretch end; grid-template-rows: minmax(0, 1fr); padding: min(calc(var(--hm-bar-end) + .6rem), 5.75rem) 5.25rem 8.75rem 0; background: none; }   /* 上：横披时「合册」牙牌（探出 .875rem）刚好挂在匾下沿，不压回纹 */
 body:has(.scr-desk.home-map.inmap) .ce-ov.on { pointer-events: none; }
 body:has(.scr-desk.home-map.inmap) .ce-ov.on .ce-book { pointer-events: auto; }
-body:has(.scr-desk.home-map.inmap) .ce-ov .ce-book { width: clamp(42rem, calc(100vw - 43rem), 64rem); height: auto; min-height: 0; padding: 1.25rem;
-  grid-template-columns: minmax(15rem, 1fr) 1.25rem minmax(0, 2fr); transform: translateX(1.5rem); box-shadow: -1rem 1.5rem 3rem rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(255, 230, 190, .18), inset 0 0 0 .5rem rgba(40, 26, 14, .25); }
+body:has(.scr-desk.home-map.inmap) .ce-ov .ce-book { width: clamp(42rem, calc(100vw - 45rem), 64rem); height: auto; min-height: 0;
+  grid-template-columns: minmax(17rem, .54fr) minmax(0, 1fr); transform: translateX(1.5rem); box-shadow: -1rem 1.5rem 3rem rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(214, 224, 238, .16); }
 body:has(.scr-desk.home-map.inmap) .ce-ov.on .ce-book { transform: none; }
-body:has(.scr-desk.home-map.inmap) .ce-ov .ce-book .ce-ling { left: .5rem; right: .5rem; top: .5rem; bottom: .5rem; }
 body:has(.scr-desk.home-map.inmap) .ce-ov .ce-close { right: 1.25rem; }
 /* 阅读卷（邸报，kit juan 的 side）在屏幕正中展开（同志 11-30：原先靠右）：不压暗、卷外不接指针。
    卷心高是开卷时内联给的，这里按上下所让压低（内联须 !important 才盖得过） */
@@ -41,27 +18,6 @@ body:has(.scr-desk.home-map.inmap) .q-juan-veil.side .q-juan > .body { height: m
 /* 邸报卷里不画滑动条（同志 11-30，同册里）；side 卷只有邸报一种，书案为家时也一样 */
 .q-juan-veil.side .q-juan, .q-juan-veil.side .q-juan * { scrollbar-width: none !important; }
 .q-juan-veil.side .q-juan::-webkit-scrollbar, .q-juan-veil.side .q-juan ::-webkit-scrollbar { display: none; }
-/* 册开着时：寻人暂隐（合册后再露）、舆图之具与提纲让位 */
-body:has(.scr-desk.home-map.inmap):has(.ce-ov.on) .xr,
-body:has(.scr-desk.home-map.inmap):has(.ce-ov.on) .scr-map .mm-panel,
-body:has(.scr-desk.home-map.inmap):has(.ce-ov.on) .hm-outline,
-body:has(.scr-desk.home-map.inmap):has(.q-juan-veil.side) .scr-map .mm-panel,
-body:has(.scr-desk.home-map.inmap):has(.q-juan-veil.side) .hm-outline { visibility: hidden; }
-
-/* 左叶卷首：题、检 */
-.ce-head { display: flex; align-items: baseline; gap: .875rem; margin-bottom: .75rem; }
-.ce-head h2 { margin: 0; font: 400 var(--fs-7) var(--f-title); letter-spacing: .3em; white-space: nowrap; flex: none; }
-.ce-head small { font-size: var(--fs-2); color: var(--ink-faint); letter-spacing: .1em; }
-.ce-tools { display: flex; align-items: center; gap: 1.25rem; margin-bottom: .5rem; }
-.ce-search { flex: 1; min-width: 0; padding: .25rem .25rem .3125rem; border: 0; border-bottom: 1px solid rgba(120, 90, 50, .45); outline: 0; background: transparent; font: var(--fs-3) var(--f-kai); color: var(--ink); }
-.ce-search::placeholder { color: rgba(90, 70, 50, .45); }
-.ce-tools .q-kaiguan { color: var(--ink-soft); font-size: var(--fs-2); }
-
-.ce-leaf .q-pin > div { color: var(--ink-soft); }
-.ce-leaf .q-pin > div > b { color: #7d1d12; }
-.ce-leaf .q-pin li { background: rgba(120, 90, 50, .28); }
-.ce-leaf .q-pin li.f { background: #9a6a3a; }
-.ce-leaf .q-pin li.n { background: #a3281b; box-shadow: none; }
 /* 策名卷：档案（检、朝代、类型、卡）、检索、身份卡 */
 .cm { display: flex; flex-direction: column; gap: .625rem; min-height: 0; }
 .cm-body { display: flex; flex-direction: column; gap: .5rem; min-height: 0; }

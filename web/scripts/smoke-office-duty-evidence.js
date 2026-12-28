@@ -133,7 +133,8 @@ async function retainedOfficeReceiptUI() {
       const j={opts,closing:false,close(reason){if(j.closing)return;j.closing=true;opts.onClosing?.(reason);}};
       sheets.push(j);return j;
     },
-    replaceChildren(){}, qianzi(){return {setValue(){}};}, bus:{emit(){}}, num:n=>n,
+    replaceChildren(){}, qianzi(){return {setValue(){}};}, bus:{emit(){}}, num:n=>n, xiang:()=>[],
+    ce({onclose}){const b={left:{},right:{},opened:false,open(){b.opened=true;},close(){b.opened=false;onclose();}};return b;},
   });
   const O=loadUi('adapter/offices','COURTS,groups,departments,department,ownPublicTransferRequests,checkPublicTransferPreparation');
   let reads=0;

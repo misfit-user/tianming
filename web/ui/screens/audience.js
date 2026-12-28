@@ -7,7 +7,7 @@ import { bus } from '../core/bus.js';
 import { num } from '../core/numerals.js';
 import { pinnedFirst } from '../core/pins.js';
 import { openSatchel } from './satchel.js';
-import { juan, qianzi, zhou, loadFonts, closeScrolls } from '../kit/index.js';
+import { juan, openScrolls, qianzi, zhou, loadFonts, closeScrolls } from '../kit/index.js';
 
 const toast = (text) => bus.emit('kernel:toast', { text });
 const EMOTION = ['', '镇定', '从容', '拘谨', '不安', '惶恐'];
@@ -422,7 +422,7 @@ export function createAudience({ root, study, game, profile, onClose, onLetter, 
     try { A.close(); } catch (e) { toast(e.message); finish(); }
   }
   window.addEventListener('keydown', (e) => {
-    if (!opened || document.querySelector('.q-juan-veil')) return;
+    if (!opened || openScrolls()) return;
     if (e.key === 'Escape' && document.activeElement !== input) { e.preventDefault(); close(); }
   });
 

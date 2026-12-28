@@ -61,7 +61,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   if (only !== 'land') {
     // 人物：从寻人里点进去，四个页签各拍一张，再滚到底拍窄带
     for (const n of PEOPLE) {
-      if (!(await p.evaluate(() => !!document.querySelector('.xr.on')))) { await key('2'); await wait(1200); }
+      if (!(await p.evaluate(() => !!document.querySelector('.xr.on')))) { await click('nav.rail [data-name="人物"]'); await wait(1200); }
       await p.evaluate((who) => { const i = document.querySelector('.xr-search'); if (i) { i.value = who; i.dispatchEvent(new Event('input', { bubbles: true })); } }, n);
       await wait(500);
       const hit = await p.evaluate((who) => { const r = [...document.querySelectorAll('.xr-row')].find((x) => x.dataset.person === who); if (!r) return false; r.querySelector('.xr-main').click(); return true; }, n);

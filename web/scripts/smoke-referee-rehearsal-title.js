@@ -21,13 +21,13 @@ async function title(ports){
   }}]
  });
  const module={exports:{}};
- vm.runInNewContext(out.outputFiles[0].text,{module,ports,setTimeout});
+ vm.runInNewContext(out.outputFiles[0].text,{module,ports,clearTimeout,setTimeout:(f,ms)=>setTimeout(f,ms).unref()});
  return module.exports.createTitle;
 }
 (async()=>{
  const chapters=[
-  {id:'sc-tang840-840',name:'晚唐·开成五年',official:true},
-  {id:'sc-tianqi7-1627',name:'天启七年',official:true},
+  {id:'sc-tang840-840',name:'晚唐·开成五年',era:'大唐·开成五年',seat:[1,2],official:true},
+  {id:'sc-tianqi7-1627',name:'天启七年',era:'大明·天启七年秋',seat:[3,4],official:true},
   {id:'unofficial',name:'私人卷',official:false}
  ];
  for(const preview of [false,true]){
@@ -36,15 +36,15 @@ async function title(ports){
   const create=await title({h,juan(opts){
    const view={opts,reason:'',get closing(){return !!this.reason;},close(reason){view.reason=reason;}};
    sheets.push(view);return view;
-  },yapai(){},qianzi(){return h('div.mode');},zhou(){},loadFonts(){},num:x=>x,SHOTS:{title:{}},TITLE_TO_DESK:[],
+  },qianzi(){return h('div.mode');},zhou(){},loadFonts(){},sealCanvas:()=>h('canvas'),tiao:el=>el,rand:()=>()=>.5,
    profileOf(){},openSettings(){},openSaves(x){loads.push(x.inGame);},demoBuild:()=>false,switchUiMode(){},
    fullscreenSupported:()=>false,isBrowserFullscreen:()=>false,toggleBrowserFullscreen(){},onFullscreenChange(){},
    cover:()=>({painted:Promise.resolve(),done(){}}),plainError:x=>x});
-  const root=h('main'),stage={};
+  const root=h('main'),stage={show(){}},vista={opened:false,open(){this.opened=true;},close(){this.opened=false;},lift(){},onFrame(){},spot:()=>[0,0]};
   const game={config:{canQuit:()=>false},scenarios:()=>chapters,
    refereeTrial:{isWorld:()=>preview,offered:id=>grant!==null&&(!id||id===grant)},
    once(){return ()=>{};},async newGame(id,opts){starts.push({id,mode:opts.gameMode,offline:opts.rehearsal});}};
-  const home=create({root,stage,study:{onFrame(){},setShot(){}},game,onEnter:async()=>{visits++;}});
+  const home=create({root,stage,vista,study:{setShot(){}},game,onEnter:async()=>{visits++;}});
   await home.show();
   const menu=label=>nodes(root).find(n=>n.tag.startsWith('button')&&show(n).includes(label));
   const choose=()=>{menu('開卷').attrs.onclick();return sheets.at(-1);};

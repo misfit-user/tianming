@@ -5,7 +5,8 @@
 import { h, replaceChildren } from '../core/dom.js';
 import { bus } from '../core/bus.js';
 import { num } from '../core/numerals.js';
-import { juan } from '../kit/index.js';
+import { seeker } from '../core/hanzi.js';
+import { ce, juan } from '../kit/index.js';
 import { hantName } from '../core/hant.js';   // 金榜人名用刻本字，先转繁体；名次小字是楷体，不转
 
 const toast = (text) => bus.emit('kernel:toast', { text });
@@ -18,18 +19,12 @@ export function createKeju({ root, game, profile, onPerson, onReform }) {
   let hist = 0;
   let busy = '';
   let progress = null;
-  let opened = false;
 
   const title = h('h2');
   const sub = h('small');
-  const left = h('section.ce-leaf.left.kj-left');
-  const right = h('section.ce-leaf.right.kj-right');
   const busyEl = h('div.kj-busy', h('i.au-brush'), h('b'), h('div.track', h('i')));
-  const shut = h('button.ce-close.q-yapai', { type: 'button', onclick: () => hide() }, '合册');
-  const book = h('div.ce-book', h('div.ce-ling'), left, h('div.ce-gutter'), right, busyEl, shut);
-  const ov = h('div.ce-ov.kj-ov', { role: 'dialog' }, book);
-  ov.addEventListener('pointerdown', (e) => { if (e.target === ov && !busy) hide(); });
-  root.append(ov);
+  const bk = ce({ root, id: 'kj', more: busyEl, busy: () => !!busy });
+  const { left, right } = bk;
 
   const T = () => profile().keju || {};
   const pct = (a, b) => (b > 0 ? Math.min(100, Math.round((a * 100) / b)) : 0);
@@ -101,7 +96,7 @@ export function createKeju({ root, game, profile, onPerson, onReform }) {
     sync();
     return { el: h('div.kj-topic', ta, al), get value() { return ta.value; }, save() { onsave(ta.value); } };
   }
-  function acts(list) { return h('div.kj-acts', list.filter(Boolean).map(([label, f, cls]) => h('button.q-yapai' + (cls ? '.' + cls : ''), { type: 'button', disabled: !!busy, onclick: f }, label))); }
+  function acts(list) { return h('div.ce-foot', list.filter(Boolean).map(([label, f, cls]) => h('button.q-yapai' + (cls ? '.' + cls : ''), { type: 'button', disabled: !!busy, onclick: f }, label))); }
   function progressStage(ex, note) {
     const s = ex.plan.find((x) => x.key === ex.stage) || {};
     return [head(ex.stageName, note || ex.tierNote || '按日推进，阶段满日自然入下一步'),
@@ -272,7 +267,7 @@ export function createKeju({ root, game, profile, onPerson, onReform }) {
     if (!posts.length) { toast('当前无空缺官职'); return; }
     let q = '';
     const list = h('div.kj-posts');
-    const draw = () => replaceChildren(list, posts.filter((p) => !q || p.label.includes(q)).slice(0, 80).map((p) => h('button', { type: 'button', onclick: () => {
+    const draw = () => replaceChildren(list, posts.filter((p) => seeker(q)(p.label)).slice(0, 80).map((p) => h('button', { type: 'button', onclick: () => {
       j.close('ok');
       act(() => { K.assign(c.i, p); toast(`${c.name}已授${p.label}`); });
     } }, h('b', p.label), p.rank ? h('small', p.rank) : null)));
@@ -280,7 +275,7 @@ export function createKeju({ root, game, profile, onPerson, onReform }) {
     draw();
     const j = juan({ title: `授${c.name}官职`, note: `第${num(c.rank)}名 · ${c.origin}`, width: '30rem', height: 'min(34rem, 80vh)', content: h('div.kj-assign', search, list) });
   }
-  function person(name) { hide(); onPerson(name); }
+  function person(name) { bk.ask(); onPerson(name); }
 
   // ---------- 动作 ----------
   function setBusy(label) {
@@ -311,7 +306,7 @@ export function createKeju({ root, game, profile, onPerson, onReform }) {
   }
   bus.on('keju:outcome', (o) => {
     juan({ title: o.title || '科举之议', width: '34rem', content: h('div.kj-outcome', o.lines.map((l) => h('p', l))), actions: [{ label: '知道了', onclick: ({ close }) => close('ok') }] });
-    if (opened) reload();
+    if (bk.opened) reload();
   });
 
   function reload() {
@@ -324,19 +319,9 @@ export function createKeju({ root, game, profile, onPerson, onReform }) {
     if (what === 'eco') mode = 'eco';
     else mode = 'exam';
     reload();
-    ov.setAttribute('aria-label', T().title || '科举');
-    ov.classList.add('on');
-    opened = true;
+    bk.name(T().title || '科举');
+    bk.open();
   }
-  function hide() {
-    if (busy) return;
-    ov.classList.remove('on');
-    opened = false;
-  }
-  window.addEventListener('keydown', (e) => {
-    if (!opened || document.querySelector('.q-juan-veil')) return;
-    if (e.key === 'Escape') { e.stopPropagation(); hide(); }
-  }, true);
-  game.on('game:changed', () => { if (opened && !busy) reload(); });
-  return { show, hide, get opened() { return opened; } };
+  game.on('game:changed', () => { if (bk.opened && !busy) reload(); });
+  return { show, hide: bk.ask, get opened() { return bk.opened; } };
 }

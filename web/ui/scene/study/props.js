@@ -1,11 +1,10 @@
 // 案上器物：Blender 程序化建模的 props.glb（tools/ui-art/blender/build_props.py），十几件一组一组摆在案上。
 // 「一处一组」：组在毫米世界里摆，组里的 glb 件放大 1000 倍；每组可就某个镜头改摆（shots.js 的 place）。
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { paperTexture, paperEdgeTexture, clothTexture, brocadeTexture, gildTexture, slipTexture, noteTexture, imageTexture } from './textures.js';
 import { loadFonts } from '../../kit/brush.js';
 import { hant } from '../../core/hant.js';
-import { isRemoteUrl, fetchWithRetry } from '../../core/net.js';
+import { loadGltf } from './load.js';
 
 // 案上纸面的字照古人写法用繁体（core/hant.js 按词转，人名照原字）：书签用齐伋体（明刻本），花笺仍是楷书手写
 // （11-29 同志：「起居注」这种应该用繁体，字体也不对，要符合中国古代的）
@@ -71,11 +70,7 @@ function blobTexture() {
 // notes：三张花笺 [[题, [行…]], …]（案头时政摘要，开局由内核数据填）
 export async function loadProps(scene, { notes }) {
   notes = inkNotes(notes);
-  const loader = new GLTFLoader();
-  const glbUrl = ASSETS + 'props.glb';
-  const gltf = isRemoteUrl(glbUrl) && typeof fetch === 'function'
-    ? await loader.parseAsync(await fetchWithRetry(glbUrl, { attempts: 3, stallMs: 25000, responseType: 'arrayBuffer' }), ASSETS)
-    : await loader.loadAsync(glbUrl);
+  const gltf = await loadGltf(ASSETS + 'props.glb', ASSETS);
   const lib = gltf.scene;
   await loadFonts({ 'TM-Qiji': '起居注實錄', 'TM-WenKai': notes.flat(2).join('') });
   const zitanTex = await imageTexture('zitan.jpg');

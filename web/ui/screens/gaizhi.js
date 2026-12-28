@@ -5,7 +5,7 @@
 import { h, replaceChildren } from '../core/dom.js';
 import { bus } from '../core/bus.js';
 import { num } from '../core/numerals.js';
-import { juan } from '../kit/index.js';
+import { ce, juan } from '../kit/index.js';
 
 const toast = (text) => bus.emit('kernel:toast', { text });
 const zh = (s) => String(s || '').replace(/\d+/g, (m) => num(Number(m)));
@@ -17,7 +17,6 @@ export function createGaizhi({ root, game, profile, seated, onOpen, onClose, onP
   let d = null;              // 草稿
   let tab = 'zhi';
   let topicEdited = null;    // 玩家手改的议题；null 则随条陈自生
-  let opened = false;
   let pending = '';          // 已付科议、待其开成：draft 本稿 · rollback 议废
   let consulting = false;    // 召史策对中（本册暂收，问对毕复开）
   let allAdvisors = false;
@@ -28,15 +27,10 @@ export function createGaizhi({ root, game, profile, seated, onOpen, onClose, onP
 
   const title = h('h2', '改制');
   const sub = h('small');
-  const left = h('section.ce-leaf.left.kg-left');
   const tabsEl = h('nav.kg-tabs');
   const pane = h('div.kg-pane');
-  const right = h('section.ce-leaf.right.kg-right', tabsEl, pane);
-  const shut = h('button.ce-close.q-yapai', { type: 'button', onclick: () => hide() }, '合册');
-  const book = h('div.ce-book', h('div.ce-ling'), left, h('div.ce-gutter'), right, shut);
-  const ov = h('div.ce-ov.kg-ov', { role: 'dialog', 'aria-label': '科举改制' }, book);
-  ov.addEventListener('pointerdown', (e) => { if (e.target === ov) hide(); });
-  root.append(ov);
+  const bk = ce({ root, id: 'kg', label: '科举改制', kou: '改制', right: [tabsEl, pane], onclose: (reason) => onClose?.(reason) });
+  const { left, right } = bk;
 
   // ---------- 小器 ----------
   const entries = (m) => (Array.isArray(m) ? m : Object.entries(m));
@@ -82,7 +76,7 @@ export function createGaizhi({ root, game, profile, seated, onOpen, onClose, onP
     const p = f();
     renderPane();
     try { await p; } catch (e) { toast(e.message); }
-    if (opened) changed();
+    if (bk.opened) changed();
   }
   const aiNote = (src) => (src === 'fallback' ? h('small.kg-fb', Z.aiReady() ? '（AI 未答，按成法推断）' : '（未接 AI，按成法推断）') : null);
 
@@ -131,7 +125,7 @@ export function createGaizhi({ root, game, profile, seated, onOpen, onClose, onP
   }
   function actsBlock() {
     const c = Z.check(d, topicText());
-    return h('div.kg-acts',
+    return h('div.ce-foot',
       h('button.q-yapai', { type: 'button', onclick: reset }, '重拟'),
       h('button.q-yapai.main', { type: 'button', disabled: !c.ok, title: c.why, onclick: submit }, '付科议'),
       c.ok ? null : h('small', c.why));
@@ -160,7 +154,7 @@ export function createGaizhi({ root, game, profile, seated, onOpen, onClose, onP
   }
   function renderRight() { renderTabs(); renderPane(); }
   function changed(pane = true) {
-    if (!opened) return;
+    if (!bk.opened) return;
     renderLeft();
     renderTabs();
     if (pane) renderPane();
@@ -437,14 +431,14 @@ export function createGaizhi({ root, game, profile, seated, onOpen, onClose, onP
     juan({ title: '议废前番改制', width: '34rem', content: body, actions: [{ label: '付科议', onclick: ({ close }) => {
       close('ok');
       pending = 'rollback';
-      hide('submit');
+      bk.close('submit');
       try { Z.rollback(id, mode, [...keep]); } catch (e) { pending = ''; show(); toast(e.message); }
     } }] });
   }
   // ---------- 召史策对：本册暂收，召对场景接手；问毕由 resume 复开 ----------
   function consult(name) {
     consulting = true;
-    hide('cedui');
+    bk.close('cedui');
     let ok = false;
     try { ok = Z.cedui(d, name); } catch (e) { toast(e.message); }
     if (!ok) { consulting = false; show(); }
@@ -472,7 +466,7 @@ export function createGaizhi({ root, game, profile, seated, onOpen, onClose, onP
     if (!c.ok) return toast(c.why);
     if (c.weightSum > 100 && !(await ask(`诸科所占合计${zh(c.weightSum)}%，已过十成，议时恐生枝节。仍付科议？`, '仍付科议'))) return;
     pending = 'draft';
-    hide('submit');
+    bk.close('submit');
     try { Z.submit(d, text); } catch (e) { pending = ''; show(); toast(e.message); }
   }
   // 科议没开成：本册复开、草稿仍在；开成了：本稿已交出（议废那一场不动草稿）
@@ -513,21 +507,10 @@ export function createGaizhi({ root, game, profile, seated, onOpen, onClose, onP
     const ok = Z.available();
     if (!ok.ok) { toast(ok.why); return false; }
     if (!d) { try { d = Z.draft(); } catch (e) { toast(e.message); return false; } }
-    opened = true;
+    bk.open();
     onOpen?.();
     render();
-    ov.classList.add('on');
     return true;
   }
-  function hide(reason) {
-    if (!opened) return;
-    opened = false;
-    ov.classList.remove('on');
-    onClose?.(reason);
-  }
-  window.addEventListener('keydown', (e) => {
-    if (!opened || document.querySelector('.q-juan-veil')) return;
-    if (e.key === 'Escape' && !/^(INPUT|TEXTAREA)$/.test((document.activeElement || {}).tagName || '')) { e.stopPropagation(); hide(); }
-  }, true);
-  return { show, hide, resume, inheritance, get opened() { return opened; } };
+  return { show, hide: bk.close, resume, inheritance, get opened() { return bk.opened; } };
 }

@@ -30,6 +30,9 @@ export function yearNum(y) {
   return style === 'arabic' ? s : s.replace(/\d/g, (d) => '〇一二三四五六七八九'[d]);
 }
 
+// 年号纪年：头一年是元年。天启七年、建炎元年
+export const reignYear = (era, y) => `${era || ''}${y === 1 ? '元' : num(y)}年`;
+
 // 整数 → 汉字：一千二百三十万、九千一百五十、三亿零五百万（万以下的零头在亿级时略去）
 export function cnNum(n) {
   n = Math.round(Math.abs(n));
@@ -72,6 +75,29 @@ export function numText(t) {
     .replace(/(?<![\d.:/]|[A-Za-z_][\s:：#-]*)\d+(?![\d.:/]|\s*[A-Za-z])/g, (m) => num(Number(m)));
 }
 
+// 带一位小数的数：一点五、零点八、三；阿拉伯记数写 1.5
+export function numDot(v) {
+  const t = Math.round(Math.abs(v) * 10);
+  if (t % 10 === 0) return num(t / 10);
+  return style === 'arabic' ? String(t / 10) : `${cnNum(Math.floor(t / 10))}点${D[t % 10]}`;
+}
+
+// 几成：0.84 → 八成四，0.3 → 三成；不足一成的写百分之几。阿拉伯记数写 84%
+export function cheng(v) {
+  const p = Math.round((v || 0) * 100);
+  if (style === 'arabic') return v > 0 && p < 1 ? '不足1%' : `${p}%`;
+  if (v > 0 && p < 1) return '不足百分之一';
+  if (p < 10) return `百分之${cnNum(p)}`;
+  return `${cnNum(Math.floor(p / 10))}成${p % 10 ? cnNum(p % 10) : ''}`;
+}
+
+// 月息几分几厘：一分是百分之一，一厘是千分之一。0.015 → 一分五厘
+export function fenli(v) {
+  const li = Math.round((v || 0) * 1000);
+  if (style === 'arabic') return `${li / 10}%`;
+  return (li >= 10 ? cnNum(Math.floor(li / 10)) + '分' : '') + (li % 10 ? cnNum(li % 10) + '厘' : '');
+}
+
 // 回合记号：第三回合（short 作「第三回」）；零是开局，负数是开局之前的前事；不知则空。不写「T3」
 export function turnTag(t, short = false) {
   if (t == null || t === '' || !Number.isFinite(Number(t))) return '';
@@ -84,6 +110,11 @@ export function roundSig(v, digits = 3) {
   if (!v) return 0;
   const p = Math.pow(10, Math.max(0, Math.floor(Math.log10(Math.abs(v))) + 1 - digits));
   return Math.round(v / p) * p;
+}
+
+// 只知大略的数：取一位有效，冠「约」；不足十写「寥寥」（方志窗与舆图上点一处的图说同一个写法）
+export function about(v) {
+  return Math.abs(v) < 10 ? '寥寥' : `约${num(roundSig(Math.abs(v), 1))}`;
 }
 
 // 增减：「亏八十二万」「盈三万」，取三位有效数字；零返回空串

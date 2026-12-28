@@ -65,6 +65,11 @@ function ok(cond, msg) { if (!cond) { console.error('  ✗ FAIL: ' + msg); throw
   var allTR = resB.conversation.filter(function (m) { return m.role === 'tool'; }).reduce(function (a, m) { return a.concat(m.toolResults || []); }, []);
   var aeTR = allTR.filter(function (tr) { return tr.name === 'applyEdit'; })[0];
   ok(aeTR && aeTR.content.indexOf('nowValue') >= 0 && aeTR.content.indexOf('新名') >= 0, 'B applyEdit 结果回挂 nowValue(写后回读·含新值)');
+  // 照名字指着条目、改的正是名字：写完照旧名字找不着它，不能就说没写成
+  var turns = [[{ id: 'r1', name: 'applyEdit', input: { path: 'events.边警.name', value: '北山警' } }], [{ id: 'r2', name: 'multiEdit', input: { edits: [{ path: 'events.北山警.name', value: '东山警' }, { path: 'name', value: '甲朝' }] } }]];
+  var resR = await AA.runAuthoringLoop(AA.makeDraft({ name: '原名', events: [{ id: 'e1', name: '边警' }] }), '改名', { conventions: '', blockingChecks: [], maxTokens: 1000000, caller: function () { return Promise.resolve({ text: '', toolCalls: turns.shift() || [{ id: 'f2', name: 'finish', input: { summary: '改了名' } }] }); } });
+  var said = resR.transcript.map(function (t) { return t.result; });
+  ok(resR.finished && resR.draft.events[0].name === '东山警' && said[0].ok && said[0].nowValue === '北山警' && said[1].ok && said[1].nowValues[0].value === '东山警' && said[1].nowValues[0].path === 'events.北山警.name', 'B 照旧名字给条目改名，读回的是新名字，一次收尾');
 
   // 预算反馈:用大 text 撑爆 token → 注入"预算"提醒 + tokenBudget 收场
   var dP = AA.makeDraft({ name: '原', factions: [{ name: '明' }] });

@@ -77,8 +77,9 @@ const SWEEP_OK = /^(AI|API|HTTP|Ctrl|Enter|Esc|Shift|Tab|Alt)$/;
   const click = (sel) => p.evaluate((s) => { const e = [...document.querySelectorAll(s)].pop(); if (!e) return false; e.click(); return true; }, sel);
   const clickFirst = (sel) => p.evaluate((s) => { const e = document.querySelector(s); if (!e) return false; e.click(); return true; }, sel);
   const clickText = (sel, text) => p.evaluate(({ s, t }) => { const e = [...document.querySelectorAll(s)].find((x) => (x.innerText || x.textContent || '').trim().includes(t)); if (!e) return false; e.click(); return true; }, { s: sel, t: text });
-  const TOOL = { 案卷目录: '存', 典章: '典', 问天: '问', 暂停: '' };   // 工具钮的 title 已收进签条，按钮上的字认；暂停卷那一枚是三横图标、没有字，认它的类 .ico-menu。全部变量在暂停卷里（「诸般数目」）
+  const TOOL = { 问天: '问', 暂停: '' };   // 按钮上的字认；暂停卷那一枚是三横图标、没有字，认它的类 .ico-menu
   const clickTool = (title) => p.evaluate((t) => { const all = [...document.querySelectorAll('.scr-desk .tools button')]; const e = t ? all.find((x) => x.textContent.trim().startsWith(t)) : all.find((x) => x.classList.contains('ico-menu')); if (!e) return false; e.click(); return true; }, TOOL[title]);
+  const pauseItem = (text) => async () => { await clickTool('暂停'); await wait(1300); return clickText('.pz-item', text); };   // 案卷目录、典章、诸般数目、帮助都在暂停卷里
   const key = (k) => p.evaluate((x) => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: x, bubbles: true })), k);
   const exists = (sel) => p.evaluate((s) => !!document.querySelector(s), sel);
   // 收回主画面：开着的卷、窗、册一层层 Esc，书案让位的页回来后等镜头走完
@@ -131,7 +132,6 @@ const SWEEP_OK = /^(AI|API|HTTP|Ctrl|Enter|Esc|Shift|Tab|Alt)$/;
 
   // ---------- 主画面 ----------
   if (want('home')) await snap('home', '主画面', '舆图为家（默认主画面）');
-  if (want('desk')) { await click('.hm-desk'); await wait(5000); await snap('desk', '主画面', '升起书案（御案）'); await click('.hm-desk'); await wait(5000); }
   if (viewAs) {
     await p.evaluate((n) => window.__newui.game.setViewAs(n), viewAs);
     await wait(3500);
@@ -167,7 +167,7 @@ const SWEEP_OK = /^(AI|API|HTTP|Ctrl|Enter|Esc|Shift|Tab|Alt)$/;
       if (want('person')) await snap(`person${i}`, '人物', `人物窗·${tabs[i]}`);
     }
     await shut();
-    await key('2');
+    await click('nav.rail [data-name="人物"]');
     await wait(1500);
     if (want('finder')) await snap('finder', '人物', '寻人');
     if (pick) {
@@ -193,12 +193,12 @@ const SWEEP_OK = /^(AI|API|HTTP|Ctrl|Enter|Esc|Shift|Tab|Alt)$/;
   await step('region', '舆图', '点一块地（志窗）', async () => { await p.mouse.click(Math.round(W * 0.56), Math.round(H * 0.5)); }, 2500);
 
   // ---------- 工具卷 ----------
-  await step('saves', '工具', '案卷目录', () => clickTool('案卷目录'));
-  await step('settings', '工具', '典章', () => clickTool('典章'));
+  await step('saves', '工具', '案卷目录', pauseItem('案卷目录'));
+  await step('settings', '工具', '典章', pauseItem('典章'));
   await step('wentian', '工具', '问天', () => clickTool('问天'), 3000);
-  await step('allvars', '工具', '全部变量（暂停卷·诸般数目）', async () => { await clickTool('暂停'); await wait(900); return clickText('.pz-item', '诸般数目'); });
+  await step('allvars', '工具', '全部变量（暂停卷·诸般数目）', pauseItem('诸般数目'));
   await step('pause', '工具', '暂停卷', () => clickTool('暂停'), 1200);
-  await step('help', '工具', '帮助', async () => { await clickTool('暂停'); await wait(900); return clickText('.pz-item', '帮助'); });
+  await step('help', '工具', '帮助', pauseItem('帮助'));
 
   // ---------- 过回合 ----------
   await step('settle', '过回合', '过回合确认', () => click('.scr-desk .tuiyan'), 1800);

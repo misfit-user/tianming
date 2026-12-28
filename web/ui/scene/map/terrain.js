@@ -106,6 +106,36 @@ export function coastField(env) {
   return out;
 }
 
+// SVG 路径（只有 M、L、Z）→ 若干折线
+export function parsePath(d) {
+  const out = [];
+  let cur = null;
+  const re = /([MLZ])([^MLZ]*)/g;
+  let m;
+  while ((m = re.exec(d))) {
+    if (m[1] === 'Z') { if (cur) cur.closed = true; continue; }
+    const [x, y] = m[2].split(',').map(Number);
+    if (m[1] === 'M' || !cur) { cur = { pts: [], closed: false }; out.push(cur); }
+    cur.pts.push([x, y]);
+  }
+  return out;
+}
+
+// 大江：山河境里多半是两岸接成的闭合一圈，有几条却两岸分作两段（勒拿河、叶尼塞河、鄂毕河），有几条只是一根河线（雅砻江）。
+// 各段拿来就填，便有一条直弦替它封口——西伯利亚凭空多出几片比贝加尔还大的湖。首尾挨着的两段先接成一圈（faces），接不上的作河线（lines，归水系去画）
+export function greatRivers(env) {
+  const faces = [], lines = [], open = [];
+  const near = (p, q, r = 8) => Math.hypot(p[0] - q[0], p[1] - q[1]) <= r;    // 出图的那一头，两岸在图边上隔着一个江面
+  for (const r of env.rivers) if (r.major) for (const { pts } of parsePath(r.d)) (near(pts[0], pts.at(-1), 2) ? faces : open).push(pts);
+  while (open.length) {
+    const a = open.shift(), i = open.findIndex((b) => (near(a.at(-1), b[0]) && near(b.at(-1), a[0])) || (near(a.at(-1), b.at(-1)) && near(b[0], a[0])));
+    if (i < 0) { lines.push(a); continue; }
+    const [b] = open.splice(i, 1);
+    faces.push([...a, ...(near(a.at(-1), b[0]) ? b : [...b].reverse())]);
+  }
+  return { faces, lines };
+}
+
 // 陆与水面：2 倍分辨率的覆盖率（R 陆、G 湖与大江的水面）。着色器按 0.5 取界、双线性插值，近看海岸湖岸也是圆的；
 // 小河不在这里，走矢量线（lines.js）。黑底不透明，RGB 即覆盖率
 export function waterMask(env, scale = 2) {
@@ -120,7 +150,7 @@ export function waterMask(env, scale = 2) {
   for (const p of env.landPaths) g.fill(new Path2D(p.d), 'evenodd');
   g.globalCompositeOperation = 'lighter';
   g.fillStyle = 'rgb(0,255,0)';
-  // 湖是三角面列表（每 6 个数一个三角形）；大江是闭合的两岸轮廓
+  // 湖是三角面列表（每 6 个数一个三角形）
   const lakes = new Path2D();
   for (const lake of env.lakeFaces) {
     const f = lake.f;
@@ -132,7 +162,7 @@ export function waterMask(env, scale = 2) {
     }
   }
   g.fill(lakes);
-  for (const r of env.rivers) if (r.major) g.fill(new Path2D(r.d), 'evenodd');
+  for (const pts of greatRivers(env).faces) g.fill(new Path2D('M' + pts.join('L') + 'Z'), 'evenodd');
   const px = g.getImageData(0, 0, c.width, c.height).data;
   const out = new Uint8Array(c.width * c.height * 2);
   for (let i = 0; i < c.width * c.height; i++) {
@@ -156,6 +186,19 @@ export function landSampler(mask) {
   return (x, y) => {
     const ix = Math.max(0, Math.min(width - 1, Math.floor(x * scale))), iy = Math.max(0, Math.min(height - 1, Math.floor(y * scale)));
     return data[(iy * width + ix) * 2] / 255;
+  };
+}
+
+// 地形网格（cols×rows 格，每格沿右上—左下分成两片三角，与 index.js gridGeometry 同）画出来的那张面上，某点有多高。
+// 网格比高程图粗：深谷里画出来的面比高程高，照高程贴地的线就埋进土里、断成一节节；照这张面走，线总在地面上
+export function meshSurface(heightAt, cols, rows) {
+  const cw = W / cols, ch = H / rows, n = cols + 1, hv = new Float32Array(n * (rows + 1));
+  for (let j = 0; j <= rows; j++) for (let i = 0; i <= cols; i++) hv[j * n + i] = heightAt(i * cw, j * ch);
+  return (x, y) => {
+    const fx = Math.max(0, Math.min(cols - 1e-6, x / cw)), fy = Math.max(0, Math.min(rows - 1e-6, y / ch));
+    const i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j, k = j * n + i;
+    const a = hv[k], b = hv[k + 1], c = hv[k + n], d = hv[k + n + 1];
+    return u + v <= 1 ? a + u * (b - a) + v * (c - a) : d + (1 - u) * (c - d) + (1 - v) * (b - d);
   };
 }
 

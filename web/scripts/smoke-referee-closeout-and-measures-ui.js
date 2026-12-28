@@ -880,7 +880,7 @@ function copyTree(srcDir, dstDir) {
         assert.doesNotMatch(sgRef.textContent, /绝密·禁中谋变密议|密谋暗算边帅/);
 
         // 抄录本库（copyOut）应带核结/未核必审面/留案待续，绝不带试验假徽章或不可泄露暗线
-        const copyBtn = root.querySelectorAll('.sg-acts button').find((b) => b.textContent === '抄录本库');
+        const copyBtn = root.querySelectorAll('.ce-foot button').find((b) => b.textContent === '抄录本库');
         assert.ok(copyBtn, '史馆应有抄录本库按钮');
         copyBtn.click();
         assert.ok(downloads.length >= 1 && blobs.length >= 1);

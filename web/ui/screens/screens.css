@@ -22,29 +22,7 @@
 .scr-load .cap { font: var(--fs-3) var(--f-kai); letter-spacing: .6em; color: var(--ivory-soft); text-indent: .6em; min-height: 1.4em; }
 .scr-load .sub { font: var(--fs-1) var(--f-kai); letter-spacing: .3em; color: rgba(201, 184, 150, .45); min-height: 1.2em; }
 
-/* ---------- 启幕 ---------- */
-/* 离局回启幕的暗场 */
-.tt-veil { position: fixed; inset: 0; z-index: 40; background: #0c0603; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 480ms var(--ease-in-out), visibility 0s linear 480ms; }
-.tt-veil.on { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity 480ms var(--ease-in-out), visibility 0s; }
-.scr-title .shade { position: fixed; left: 0; top: 0; bottom: 0; width: 34rem; pointer-events: none !important;
-  background: linear-gradient(90deg, rgba(18, 9, 4, .7), rgba(18, 9, 4, .32) 60%, rgba(18, 9, 4, 0)); }
-/* 卷目：黑漆描金挂屏，四列金字（繁体书法）自右往左，每列下一行小楷注 */
-.scr-title .board { position: fixed; left: 2.4rem; top: 19.9rem; padding: 1.625rem 1.375rem 1.375rem; display: flex; flex-direction: row-reverse; gap: 1.375rem; }
-.scr-title .board::before { content: ''; position: absolute; left: 50%; top: -1.875rem; width: 4.125rem; height: 1.5rem; margin-left: -2.0625rem; background: var(--yuntou) center / contain no-repeat; }
-.scr-title .board > button { position: relative; display: flex; flex-direction: column; align-items: center; gap: .75rem; cursor: pointer; padding: 0 .25rem; border: 0; background: none; opacity: .88;
-  transition: opacity var(--t-2), filter var(--t-2); }
-.scr-title .board > button > b { writing-mode: vertical-rl; font: 400 2.875rem/1 var(--f-shu); letter-spacing: .14em; }
-.scr-title .board > button > small { writing-mode: vertical-rl; font: var(--fs-2) var(--f-kai); letter-spacing: .38em; color: var(--ivory-soft); }
-.scr-title .board > button.primary { opacity: 1; }
-.scr-title .board > button.primary > b { font-size: 3.625rem; }
-.scr-title .board > button.primary::after { content: ''; position: absolute; right: -.5rem; top: -.375rem; width: .9375rem; height: .9375rem; border-radius: 50%;
-  border: 2.5px solid var(--cinnabar); border-right-color: rgba(179, 48, 29, .55); transform: rotate(-20deg); }
-.scr-title .board > button:hover { opacity: 1; }
-.scr-title .board > button:hover > b { filter: drop-shadow(0 0 6px rgba(236, 210, 154, .55)); }
-/* 传世诸卷：线装书衣，瓷青布面、白题签 */
-.scr-title .foot { position: fixed; right: 3.375rem; bottom: 1.875rem; display: flex; align-items: flex-end; gap: 1rem; }
-.scr-title .foot > span { writing-mode: vertical-rl; font: var(--fs-3) var(--f-kai); letter-spacing: .5em; color: #f1e4c8; text-shadow: 0 1px 4px rgba(20, 10, 4, .9); margin-right: .25rem; }
-.scr-title .demo-note { position: fixed; left: 2.4rem; bottom: 1.875rem; width: 29rem; margin: 0; font: var(--fs-2)/1.8 var(--f-kai); letter-spacing: .06em; color: var(--ivory-soft); text-shadow: 0 1px 4px rgba(20, 10, 4, .9); }
+/* 线装书衣，瓷青布面、白题签（选卷、案卷目录） */
 .ce { position: relative; width: 4.75rem; height: 6.625rem; border: 0; padding: 0; cursor: pointer; background: var(--paper-grain), linear-gradient(135deg, #3e5170, #2a3a55);
   box-shadow: 0 .5rem 1.125rem rgba(10, 5, 2, .6), inset 0 0 0 1px rgba(0, 0, 0, .35), inset -3px 0 0 rgba(0, 0, 0, .25); transition: transform var(--t-2) var(--ease-out); }
 .ce::before { content: ''; position: absolute; right: .375rem; top: .5rem; bottom: .5rem; width: 1px; background: repeating-linear-gradient(180deg, transparent 0 .5625rem, rgba(240, 232, 214, .8) .5625rem .8125rem, transparent .8125rem 1.375rem); }
@@ -89,9 +67,8 @@
 .scr-desk .left .q-qi { padding: .625rem .75rem .8125rem; }
 .scr-desk .faces { display: grid; grid-template-columns: repeat(4, 1fr); gap: .5rem; }
 .scr-desk .dibao { height: 18.75rem; width: 20.25rem; margin-left: .375rem; }
-.scr-desk .rail { position: fixed; right: 1.125rem; top: 6.375rem; display: flex; flex-direction: column; gap: .5625rem; }
-/* 媒体查询里的 rem 恒按 16 像素算，不随 html 字号：734 像素以下界面缩到了下限（core/viewport.js），才是真矮 */
-@media (max-height: 734px) { .scr-desk .rail { top: 5.75rem; gap: .3125rem; } .scr-desk .rail .q-wadang { width: 3.125rem; height: 3.125rem; } .scr-desk .rail .q-wadang > b { font-size: 1.375rem; } }
+/* 书目：右缘一摞书，右头伸出屏外一点（书根见 kit/qi.css 的 .q-shugen） */
+.scr-desk .rail { position: fixed; right: -.375rem; top: 6.375rem; display: flex; flex-direction: column; align-items: flex-end; }
 .scr-desk .dock { position: fixed; left: 50%; bottom: 1.125rem; transform: translateX(-50%); display: flex; gap: .875rem; align-items: flex-end; }
 .scr-desk .dock .q-seal { margin-left: .75rem; }
 .scr-desk .hint { position: fixed; left: 50%; bottom: 9.5rem; transform: translateX(-50%); font-size: var(--fs-3); letter-spacing: .4em; color: #fff3dc; text-shadow: 0 1px 3px rgba(0, 0, 0, .9); pointer-events: none !important; }
@@ -122,14 +99,14 @@ html[data-layout='compact'] .scr-desk .left { display: none; }
 .legend .sw { display: flex; flex-wrap: wrap; gap: .375rem .625rem; font-size: var(--fs-2); color: var(--ivory); }
 .legend .sw span { display: inline-flex; align-items: center; gap: .25rem; }
 .legend .sw i { width: .75rem; height: .75rem; box-shadow: inset 0 0 0 1px rgba(255, 240, 210, .35); }
-/* 看法名牌（舆图右下；形制取左下立像旁的人名牌）：深色一抹自右向左淡出，右沿一道朱线，字靠右。
-   头一行当前一法（大字）与一个小箭头：点这一行，名牌上头展开七法（一排瓦当，比左下的小一号，当前一法朱底，自右向左依次淡入），再点收起；
-   第二行天省府三枚小方印（常驻，当前一档朱底）与检府州一枚放大镜；第三行一句说明（这一法的本义 · 当前一档）。
-   图例与检府州的输入框是纸签，浮在最上头、右对齐。舆图为家时名牌与下面一排工具瓦当同宽同右沿，推演印钤在历牌左下角（screens/world.css） */
+/* 看法名牌（舆图右下；形制同左下立像旁的人名牌）：字写在一笔自右往左的墨上，字靠右。
+   头一行当前一法（大字）与一个小箭头：点这一行，名牌上头展开七法（一排墨点，比左下的小一号，当前一法蘸朱，自右向左依次淡入），再点收起；
+   第二行天省府三个字（常驻，当前一档钤朱底小印）与检府州一枚放大镜；第三行一句说明（这一法的本义 · 当前一档）。
+   图例与检府州的输入框是纸签，浮在最上头、右对齐。舆图为家时名牌与下面一排工具同宽同右沿，推演印钤在历牌左下角，那一笔墨另画在历牌底下（screens/world.css） */
 .scr-map .mm-panel { position: fixed; right: 1.25rem; bottom: 1.25rem; display: flex; flex-direction: column; align-items: flex-end; gap: .625rem; pointer-events: none; }
 .scr-map .mm-panel > * { pointer-events: auto; }   /* 名牌、七法、纸签各自接指针；它们之间的缝与左边的空让给底下的地图 */
 .mm-row { position: relative; box-sizing: border-box; min-width: 14rem; display: flex; flex-direction: column; align-items: flex-end; gap: .25rem; padding: .5rem .875rem .5625rem 2.5rem; color: var(--ivory);
-  background: linear-gradient(270deg, rgba(26, 14, 7, .92), rgba(26, 14, 7, .78) 70%, rgba(26, 14, 7, 0)); box-shadow: inset -.1875rem 0 0 var(--verm); }
+  background: var(--bi-l) 0 0 / 100% 100% no-repeat; }
 .mm-cur { display: flex; align-items: center; gap: .5rem; min-height: max(1.75rem, 24px); padding: 0; border: 0; background: none; cursor: pointer; }   /* 至少一指高 */
 .mm-cur > b { font: 400 var(--fs-6) var(--f-title); letter-spacing: .18em; text-indent: .18em; line-height: 1.2; color: #f3e2b8; text-shadow: 0 1px 3px rgba(0, 0, 0, .8); transition: color var(--t-2); }
 .mm-cur > i { width: .875rem; height: .875rem; background: var(--ic-chev) center / contain no-repeat; opacity: .7; transform: rotate(90deg); transition: transform var(--t-2) var(--ease-out), opacity var(--t-2); }   /* 收着朝上（往上展开），展着朝下（收回） */
@@ -139,39 +116,30 @@ html[data-mm='open'] .mm-cur > i { transform: rotate(-90deg); }
 .mm-cur:focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 3px; }
 .mm-tierrow { display: flex; align-items: center; gap: .5rem; }
 .mm-note { font-size: var(--fs-2); letter-spacing: .12em; color: var(--ivory-soft); white-space: nowrap; }
-/* 七法、层级、检府州三样钮的共同底子（各自定形）；悬停时名目与一句说明从上方浮出 */
+/* 七法、层级、检府州三样钮的共同底子（各自定形）；名目与一句说明在签条里 */
 .mm { position: relative; flex: none; padding: 0; border: 0; cursor: pointer; display: grid; place-items: center; }
 .mm:focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 3px; }
-/* 七法：一排瓦当（kit/tokens.css 的 --wadang），收着时整排不见 */
+/* 七法：一排墨点（kit/qi.css 的 .q-dian），收着时整排不见 */
 .mm-modes { display: flex; align-items: center; gap: .4375rem; padding-right: .375rem; }
 html[data-mm='fold'] .mm-modes { display: none; }
-.mm-modes .mm { width: 2.5rem; height: 2.5rem; border-radius: 50%; background: var(--wadang); box-shadow: var(--wadang-sh); transition: transform var(--t-2) var(--ease-out), box-shadow var(--t-2); }
-.mm-modes .mm > b { font: 400 1.1875rem/1 var(--f-title); background: var(--wadang-gm); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.mm-modes .mm:not(.on):hover { transform: translateY(-.1875rem); box-shadow: var(--wadang-sh-hi); }
-.mm-modes .mm.on { background: var(--wadang-red); }
-.mm-modes .mm.on > b { background: none; -webkit-background-clip: border-box; background-clip: border-box; color: #f9ead2; }
+.mm-modes .mm { width: 2.5rem; height: 2.5rem; }
+.mm-modes .mm > b { font-size: 1.25rem; }
 html[data-mm='open'] .mm-modes .mm { animation: mm-in var(--t-3) var(--ease-out) backwards; animation-delay: calc(var(--i, 0) * 22ms); }
 @keyframes mm-in { from { opacity: 0; transform: translateY(.5rem); } }
 :root[data-motion='less'] .mm-modes .mm { animation-name: mm-fade; }
 @keyframes mm-fade { from { opacity: 0; } }
-/* 层级：天下、省道、府州三枚小方印，随镜头远近亮一枚（朱底，与左下名牌上的朱签同一种），点之镜头推拉到那一档 */
+/* 层级：天下、省道、府州三个字，随镜头远近，当前一档钤一方朱底小印（斜着一点，像手钤的），点之镜头推拉到那一档 */
 .mm-tiers { display: flex; align-items: center; gap: .3125rem; }
-.mm-tiers .mm { width: max(1.625rem, 24px); height: max(1.625rem, 24px); border-radius: 2px; background: rgba(0, 0, 0, .35); box-shadow: inset 0 0 0 1px rgba(201, 164, 92, .55); transition: background var(--t-2), box-shadow var(--t-2); }
-.mm-tiers .mm > b { font: 400 max(.9375rem, 12px)/1 var(--f-title); color: #e9d094; }
-.mm-tiers .mm:not(.on):hover { background: rgba(60, 34, 18, .6); box-shadow: inset 0 0 0 1px rgba(248, 226, 170, .95); }
-.mm-tiers .mm.on { background: linear-gradient(180deg, #a1311f, #5e170d); box-shadow: inset 0 0 0 1px rgba(236, 210, 154, .6); }
-.mm-tiers .mm.on > b { color: #f9ead2; }
+.mm-tiers .mm { width: max(1.625rem, 24px); height: max(1.625rem, 24px); border-radius: .125rem; background: none; }
+.mm-tiers .mm > b { font: 400 max(.9375rem, 12px)/1 var(--f-title); color: #e9d094; opacity: .78; transition: opacity var(--t-2); }
+.mm-tiers .mm:hover > b, .mm-tiers .mm.on > b { opacity: 1; }
+.mm-tiers .mm.on { background: linear-gradient(180deg, var(--verm-hi), var(--verm-lo)); }
+.mm-tiers .mm.on > b { color: #f9ead2; rotate: -3deg; }
 /* 检府州：一枚线刻放大镜（kit/ornaments.js 的 --ic-seek），不带底，指到、展开时浮一抹金光 */
 .mm.mm-ico { width: max(1.625rem, 24px); height: max(1.625rem, 24px); border-radius: .375rem; background: none; transition: background var(--t-2); }
 .mm.mm-ico > b { display: block; width: 1.125rem; height: 1.125rem; background: var(--ic-seek) center / contain no-repeat; opacity: .88; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .8)); transition: opacity var(--t-2), filter var(--t-2); }
 .mm.mm-ico:hover, .mm.mm-ico[aria-expanded='true'] { background: radial-gradient(circle, rgba(236, 200, 120, .22), rgba(236, 200, 120, 0) 72%); }
 .mm.mm-ico:hover > b, .mm.mm-ico[aria-expanded='true'] > b { opacity: 1; filter: drop-shadow(0 0 .25rem rgba(236, 200, 120, .6)) drop-shadow(0 1px 1px rgba(0, 0, 0, .8)); }
-.mm > small { position: absolute; right: 0; bottom: calc(100% + .5rem); display: flex; flex-direction: column; align-items: flex-end; gap: .0625rem; padding: .4375rem .75rem .5rem; white-space: nowrap; pointer-events: none;
-  font: var(--fs-1) var(--f-kai); letter-spacing: .08em; color: var(--ivory-soft); background: linear-gradient(180deg, #2c190e, #170b05);
-  box-shadow: inset 0 0 0 1px var(--gold-ln), inset 0 0 0 3px #150a05, inset 0 0 0 4px var(--gold-ln-dim), 0 .375rem .75rem rgba(0, 0, 0, .55);
-  opacity: 0; transform: translateY(.25rem); transition: opacity var(--t-2), transform var(--t-2) var(--ease-out); z-index: 2; }
-.mm > small > em { font: 400 var(--fs-3) var(--f-title); font-style: normal; letter-spacing: .25em; color: #f3e2b8; }
-.mm:hover > small { opacity: 1; transform: none; }
 /* 图例与检府州的输入框：纸签（与图上的题签、小签同一种纸），右边一道朱线 */
 .mm-legend, .mm-seek { color: var(--ink); background: var(--paper-grain), linear-gradient(180deg, #f6eedd, #e8d9b8); border-right: .1875rem solid var(--verm); box-shadow: 0 .375rem .875rem rgba(10, 5, 2, .45); }
 .mm-legend { max-width: 24rem; display: flex; flex-direction: column; align-items: flex-end; gap: .3125rem; padding: .4375rem .75rem .5rem; text-align: right; }
@@ -187,41 +155,6 @@ html[data-mm='open'] .mm-modes .mm { animation: mm-in var(--t-3) var(--ease-out)
 .scr-map .map-search:focus-visible { box-shadow: inset 0 0 0 1px var(--verm); }
 .scr-map .map-search::placeholder { color: var(--ink-faint); }
 
-/* 悬停题签：一张小纸签跟着指针，朱边；府州名、所属与归属（势力色一点）、看法读数 */
-.map-tip { position: fixed; left: 0; top: 0; z-index: 30; display: flex; flex-direction: column; gap: .125rem; min-width: 7rem; padding: .3125rem .75rem .4375rem .6875rem; pointer-events: none;
-  font-family: var(--f-kai); color: var(--ink); background: var(--paper-grain), linear-gradient(180deg, #f6eedd, #e8d9b8); border-left: .1875rem solid var(--verm);
-  box-shadow: 0 .375rem .875rem rgba(10, 5, 2, .45); transition: opacity .12s; }
-.map-tip.hide { opacity: 0; }
-.scr.on > .map-tip { pointer-events: none; }   /* 「.scr.on > *」会把它改回接指针：题签跟着指针走、淡出后仍停在原处，接了指针就挡住底下的钮（矮窗里挡过七法） */
-.map-tip > small.tip-folk { color: #8a5a12; }
-a.card-folk { cursor: pointer; color: #8a5a12; text-decoration: underline dotted rgba(138, 90, 18, .6); text-underline-offset: .2em; }
-a.card-folk:hover { color: #a3301f; }
-.map-tip > b { font: 400 var(--fs-4) var(--f-title); letter-spacing: .15em; color: #241a10; }
-.map-tip > small, .map-card header > small { display: flex; align-items: center; gap: .375rem; font-size: var(--fs-2); letter-spacing: .06em; color: var(--ink-soft, #5a4632); }
-/* 图上点选去处的提示条（逐块行军·书案 startPick）：屏上居中靠上一条，点选时才露 */
-.map-pickbar { position: fixed; left: 50%; top: 4.5rem; z-index: 31; transform: translateX(-50%); display: flex; align-items: center; gap: .75rem;
-  padding: .375rem .5rem .375rem .875rem; font-family: var(--f-kai); color: var(--ink); background: var(--paper-grain), var(--paper);
-  border: 1px solid var(--paper-edge); border-left: .1875rem solid var(--verm); }
-.map-pickbar.hide { display: none; }
-.map-pickbar > b { font: 400 var(--fs-4) var(--f-title); letter-spacing: .1em; }
-.map-pickbar > span { font-size: var(--fs-2); letter-spacing: .06em; color: var(--ink-soft); }
-.mm-chip { flex: none; width: .625rem; height: .625rem; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(40, 24, 14, .45); }
-.mm-lv { display: flex; align-items: center; gap: .375rem; font-size: var(--fs-2); color: #3b2c1c; }
-.mm-lv > i { width: .625rem; height: .625rem; box-shadow: inset 0 0 0 1px rgba(40, 24, 14, .4); }
-
-/* 府州小签：点选、检府州后出；题名、所属、上隶或地形、看法读数，底下方志、通志两枚牙牌 */
-.scr-map .map-card { position: fixed; left: 0; top: 0; z-index: 31; width: 15.5rem; display: flex; flex-direction: column; gap: .4375rem; padding: .625rem .875rem .6875rem;
-  font-family: var(--f-kai); color: var(--ink); background: var(--paper-grain), linear-gradient(180deg, #f5ecda, #e6d5b2); border-left: .25rem solid var(--verm);
-  box-shadow: 0 .75rem 1.75rem rgba(10, 5, 2, .55), inset 0 0 0 1px rgba(120, 90, 50, .25); transition: opacity var(--t-2); }
-.scr-map .map-card.hide { opacity: 0; pointer-events: none !important; }
-.map-card header { display: flex; flex-direction: column; gap: .1875rem; padding-bottom: .375rem; border-bottom: 1px solid rgba(163, 40, 27, .28); }
-.map-card header > b { font: 400 var(--fs-6) var(--f-title); letter-spacing: .2em; color: #241a10; }
-.map-card dl { display: grid; grid-template-columns: auto 1fr; gap: .1875rem .75rem; margin: 0; font-size: var(--fs-3); }
-.map-card dl:empty { display: none; }
-.map-card dt { color: #8a6a44; letter-spacing: .15em; }
-.map-card dd { margin: 0; color: #2c2014; }
-.map-card footer { display: flex; align-items: center; gap: .5rem; padding-top: .25rem; }
-.map-card footer > small { margin-left: auto; font-size: var(--fs-1); letter-spacing: .1em; color: #8a6a44; }
 .scr-map .back { position: fixed; left: 1.25rem; bottom: 1.5rem; padding: .75rem 1.25rem .6875rem; }
 .scr-map .card { position: fixed; left: 0; top: 0; height: 12rem; transition: opacity var(--t-2); }
 .scr-map .card.hide { opacity: 0; pointer-events: none !important; }

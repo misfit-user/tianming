@@ -30,6 +30,8 @@ export function togglePin(p) {
   save(on ? list.filter((k) => !keys.includes(k)) : [...list, keys[0]]);
   return !on;
 }
+// 一份名单里钉选的那几位，照钉的先后（钉册只读一回）
+export const pinnedOf = (list) => load().map((k) => list.find((c) => String(c.id || '') === k || c.name === k)).filter((c, i, all) => c && all.indexOf(c) === i);
 // 按钉选在前排序（稳定：其余次序不变）
 export function pinnedFirst(list) {
   const keys = new Set(load());

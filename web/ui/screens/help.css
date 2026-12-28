@@ -1,6 +1,6 @@
-/* 帮助册：骨架沿用人物图志（.ce-*） */
-.hp-ov .ce-book { grid-template-columns: minmax(0, 17rem) 1.5rem minmax(0, 1fr); }
-.hp-list { display: flex; flex-direction: column; gap: .25rem; }
+/* 帮助册：骨架是 kit 的册（kit/ce.css） */
+.hp-ov { --ce-l: 17rem; }
+.hp-list { gap: .25rem; }
 .hp-list button { display: grid; grid-template-columns: 1.75rem minmax(0, 1fr); align-items: center; gap: .5rem; padding: .375rem .5rem; border: 0; cursor: pointer; text-align: left;
   font: var(--fs-3) var(--f-kai); color: var(--ink); background: transparent; }
 .hp-list button:hover { background: rgba(255, 246, 226, .6); }
@@ -25,4 +25,3 @@
 .hp-dl { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: .25rem .875rem; margin: 0 0 .5rem; }
 .hp-dl dt { display: flex; align-items: center; gap: .375rem; font: var(--fs-3)/1.8 var(--f-title); letter-spacing: .08em; color: #6a1f12; }
 .hp-dl dd { margin: 0; font-size: var(--fs-3); line-height: 1.8; color: var(--ink-soft); }
-.hp-g { width: 1.5rem; height: 1.5rem; display: inline-grid; place-items: center; border-radius: 50%; font: normal var(--fs-2)/1 var(--f-title); color: #f0d98c; background: #3a2a1c; }

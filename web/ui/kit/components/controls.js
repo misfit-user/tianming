@@ -1,9 +1,10 @@
-// 可点的器物：漆牌、牙牌、小方钮、签子、瓦当圆章、印、开关、镇尺、书写笺、朱签角标。
+// 可点的器物：漆牌、牙牌、小方钮、墨点钮、签子、书根、印、开关、镇尺、书写笺、朱签角标。
 import { h } from '../../core/dom.js';
 import { num } from '../../core/numerals.js';
 import { sealCanvas } from '../brush.js';
 import { seedOf } from '../../core/rand.js';
 import { bus } from '../../core/bus.js';
+import { tiao } from './tiao.js';
 
 // 朱签角标：竖写数目；n 为 0 或空时不出
 export function qian(n) {
@@ -39,6 +40,12 @@ export function btn(ch, { title, onclick } = {}) {
   return h('button.q-btn', { type: 'button', title, 'aria-label': title, onclick }, h('b.q-gold', ch));
 }
 
+// 墨点钮：舆图上的钮是一点墨，字写在墨上；指到、当前的（.on）那一点蘸朱。名目与用处都在签条里说，墨旁不另写小字。
+// off：做不了的——淡墨，指到也不蘸朱，tip 写缘故
+export function modian(face, name, { tip = '', onclick, off = false, cls = '', value } = {}) {
+  return tiao(h('button.q-dian' + cls + (off ? '.off' : ''), { type: 'button', 'aria-label': name, 'aria-disabled': off ? 'true' : null, dataset: value ? { value } : {}, onclick }, h('b', face)), { title: name, text: tip });
+}
+
 // 签子：一排竖签，选中的那枝朱红。qianzi(['民情','阶层',…], { value, onchange, big })
 export function qianzi(items, { value, onchange, big = false } = {}) {
   const el = h('div.q-qianzi' + (big ? '.big' : ''), { role: 'tablist' });
@@ -61,10 +68,24 @@ export function qianzi(items, { value, onchange, big = false } = {}) {
   return el;
 }
 
-// 瓦当圆章：wadang({ ch: '奏', name: '百官奏疏', badge, on, onclick })
-export function wadang({ ch, name, badge = 0, on = false, onclick }) {
-  return h('button.q-wadang' + (on ? '.on' : ''), { type: 'button', 'aria-label': name, onclick, dataset: { name } },
-    h('b.q-gold', ch), h('small', name), qian(badge));
+// 圈选：几个词写成一行，朱笔圈着当前那个（排法、口径这类几选一的小事，不必挂一排签子）。quanxuan([{ value, label, title }], { value, onchange, label })
+export function quanxuan(items, { value, onchange, label } = {}) {
+  const el = h('span.q-quanxuan', { role: 'radiogroup', 'aria-label': label });
+  const set = (v) => {
+    value = v;
+    for (const b of el.children) { const on = b.dataset.value === String(v); b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); }
+  };
+  for (const it of items) {
+    el.append(h('button', { type: 'button', role: 'radio', dataset: { value: it.value }, title: it.title, onclick: () => { if (value !== it.value) { set(it.value); onchange?.(it.value); } } }, it.label));
+  }
+  set(value);
+  el.setValue = set;
+  return el;
+}
+
+// 书根：平摞着的一册书，题名写在朝外的那一头（只容两个字）。shugen({ name: '官制', key, on, onclick })；翻开的那一册抽出半截（.on）
+export function shugen({ name, key = '', on = false, onclick }) {
+  return h('button.q-shugen' + (on ? '.on' : ''), { type: 'button', onclick, dataset: { name, key } }, name);
 }
 
 // 印按钮：sealButton({ chars: ['诏','付','有','司'], size: '6.75rem', title, onclick })

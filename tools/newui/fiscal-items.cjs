@@ -49,8 +49,8 @@ const check = (ok, msg) => { console.log(`  ${ok ? 'PASS' : 'FAIL'} ${msg}`); if
     await p.evaluate(() => document.querySelectorAll('.topbar .ro-book.link')[0]?.click());
     await wait(900);
   };
-  const toTab = async (label) => { await p.evaluate((t) => { const x = [...document.querySelectorAll('.fi-tabs button')].find((e) => e.innerText.replace(/\s/g, '').includes(t)); if (x) x.click(); }, label); await wait(500); };
-  const toRes = async (i) => { await p.evaluate((n) => document.querySelectorAll('.fi-card')[n]?.click(), i); await wait(400); };
+  const toTab = async (label) => { await p.evaluate((t) => { const x = [...document.querySelectorAll('.fi-ov .ce-qian button')].find((e) => e.innerText.replace(/\s/g, '').includes(t)); if (x) x.click(); }, label); await wait(500); };
+  const toRes = async (i) => { await p.evaluate((n) => document.querySelectorAll('.fi-ben')[n]?.click(), i); await wait(400); };
 
   // 数：账户读回来的各项，和总数比
   const accountCheck = async (stage, kind) => {
@@ -88,15 +88,14 @@ const check = (ok, msg) => { console.log(`  ${ok ? 'PASS' : 'FAIL'} ${msg}`); if
   // 画面：册里真画出来、能点开
   const pageCheck = async (stage, held) => {
     const m = await p.evaluate(() => {
-      const items = [...document.querySelectorAll('.fi-right .fi-item')];
-      if (items[0]) items[0].open = true;
+      // 翻开一页，最大又有细目的那一目本就圈着，底下列着它的细目
       const right = document.querySelector('.fi-right');
-      return { bars: document.querySelectorAll('.fi-right .fi-bar').length, items: items.length, subs: items[0] ? items[0].querySelectorAll('.fi-debts.sub p').length : 0, wide: right.scrollWidth > right.clientWidth + 1, blank: /尚未分目|未分细目/.test(right.innerText), text: right.innerText };
+      return { cols: document.querySelectorAll('.fi-right .fi-kuan').length, on: (document.querySelector('.fi-kuan.on') || { innerText: '' }).innerText, subs: document.querySelectorAll('.fi-xi .fi-dots p').length, wide: right.scrollWidth > right.clientWidth + 1, blank: /細目未具/.test(right.innerText), text: right.innerText };
     });
-    console.log(`  ${stage} 长条${m.bars} 可展开${m.items} 首项细目${m.subs}`);
-    check(m.bars > 2, `${stage}：册里画出了名目长条`);
-    check(m.items >= 1 && m.subs > 1, `${stage}：有能展开的细目`);
-    check(!m.blank, `${stage}：不再写「尚未分目」`);
+    console.log(`  ${stage} ${m.cols} 目，圈着${m.on.replace(/\s+/g, '')}，细目${m.subs}`);
+    check(m.cols > 2, `${stage}：一目一列画出来了`);
+    check(!!m.on && m.subs > 1, `${stage}：圈着的一目列出了细目`);
+    check(!m.blank, `${stage}：没有「細目未具」`);
     if (held) check(m.text.includes(held), `${stage}：写明${held}`);
     check(!m.wide, `${stage}：不横向溢出`);
     check(!/[A-Za-z_]{3,}/.test(m.text), `${stage}：册里没有英文代号 ${(m.text.match(/[A-Za-z_]{3,}/g) || []).slice(0, 4).join('、')}`);
@@ -239,7 +238,7 @@ const check = (ok, msg) => { console.log(`  ${ok ? 'PASS' : 'FAIL'} ${msg}`); if
     await openBook();
     await toTab('帑廪');
     const text = await p.evaluate(() => document.querySelector('.fi-left').innerText + document.querySelector('.fi-right').innerText);
-    check(/已拨存/.test(text), '结账后帑廪：册里写明已拨存');
+    check(/已从库中拨存/.test(text), '结账后帑廪：册里写明已拨存');
     await shot('settled1-guoku');
   }
   // 对账：库存之变 = 收 − 支；开局预估 = 第一次结账
@@ -289,14 +288,14 @@ const check = (ok, msg) => { console.log(`  ${ok ? 'PASS' : 'FAIL'} ${msg}`); if
     const F = await import('/ui/adapter/fiscal.js');
     const bar = document.querySelector('.topbar .ro-book.link');
     const rows = bar ? [...bar.querySelectorAll('.v')] : [];
-    const cards = [...document.querySelectorAll('.fi-card .stock')];
+    const cards = [...document.querySelectorAll('.fi-ben > b')];
     return F.account('guoku').res.map((r, i) => ({ key: r.key, stock: r.stock, bar: rows[i] ? rows[i].textContent : '', card: cards[i] ? cards[i].textContent : '' }));
   });
   for (const x of negative) {
     if (x.stock >= 0) continue;
     console.log(`  负库存 ${x.key} ${Math.round(x.stock)} 顶栏「${x.bar}」册「${x.card}」`);
     check(x.bar.startsWith('亏'), `负库存 ${x.key}：顶栏写明亏（${x.bar}）`);
-    check(x.card.startsWith('亏空'), `负库存 ${x.key}：册里写明亏空（${x.card}）`);
+    check(x.card.startsWith('虧空'), `负库存 ${x.key}：册里写明亏空（${x.card}）`);
   }
   await shot('settled-guoku-item');
   await toRes(1);

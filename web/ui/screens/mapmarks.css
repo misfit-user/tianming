@@ -1,82 +1,41 @@
-/* 舆图标记（screens/mapmarks.js）：军旗、行军箭头、流寇墨旗、交战圆章。
-   一面旗：旗杆脚落在治所上，杆顶挂一面燕尾旗（番号首字），杆脚下一块小牌写兵数；同处几部旗角记部数。--mk-s 随远近缩放。
-   旗按兵数分三等（--mk-t，一面旗连同并进来的一堆合计）：不足一万的小一号，三万以上的大一号、双燕尾；水师是一面带水纹的梯形旗。
-   远看（天下一档，.far）小旗不挂兵数牌，悬停或拉近才见。上下挨着时上面那面压在前（--mk-z）：下面那面的旗角不遮上面的兵数牌 */
-.map-marks { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+/* 舆图标记（screens/mapmarks.js）：诸军的旌（样子在 kit/jing.css）、行军的墨箭（形在 screens/mojian.js）、交战圆章。--mk-s 随远近缩放 */
+.map-marks { --jing: var(--mk-s, 1); position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
 .map-marks.off { visibility: hidden; }
 .mk-routes { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-.mk-route { fill: none; stroke: #a3281b; stroke-width: 2.4; stroke-dasharray: 8 6; stroke-linecap: round; opacity: .92;
-  filter: drop-shadow(0 0 1.5px rgba(246, 238, 220, .95)); animation: mk-march 1.1s linear infinite; }
-@keyframes mk-march { to { stroke-dashoffset: -14; } }
-/* 受阻（逐块行军遇敌停步）：线只到与挡路那块的交界、线头一道横杠，不流动、虚线更碎 */
-.mk-route.blocked { animation: none; stroke-dasharray: 3 6; opacity: .85; }
-/* 图上点选的预览线：鼠标所指那块的路线，细一点、不流动 */
-.mk-route.preview { animation: none; stroke-width: 2; stroke-dasharray: 2 5; opacity: .9; }
+/* 行军：一笔朱墨画的箭，笔里一队人马沿路往前走（一串淡点） */
+.mk-route > .mo { fill: #a3281b; fill-rule: evenodd; stroke: rgba(252, 245, 228, .62); stroke-width: 2px; stroke-linejoin: round; paint-order: stroke; }
+.mk-route > .xing { fill: none; stroke: #f8dfae; stroke-width: 1.75px; stroke-linecap: round; stroke-dasharray: 0 8; animation: mk-march 1.5s linear infinite; }
+@keyframes mk-march { to { stroke-dashoffset: -16; } }
+/* 受阻（逐块行军遇敌停步）：只画到与挡路那块的交界，收在一道横杠上，人马不走；图上点选时的预览：淡一层，也不走 */
+.mk-route:is(.blocked, .preview) > .xing { display: none; }
+.mk-route.preview { opacity: .62; }
 .mk-pins { position: absolute; inset: 0; }
 
 .mk { position: absolute; left: 0; top: 0; width: 0; height: 0; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; z-index: 1; }
-.mk-army { --mk-k: calc(var(--mk-s, 1) * var(--mk-t, 1)); filter: drop-shadow(0 .125rem .1875rem rgba(20, 10, 4, .55)); }
-.mk-army.t1 { --mk-t: .84; }
-.mk-army.t3 { --mk-t: 1.16; }
-.mk-army > .mk-pole { position: absolute; left: -.09375rem; bottom: 0; width: .1875rem; height: calc(2.75rem * var(--mk-k, 1));
-  background: linear-gradient(90deg, #5a3c22, #2a1a0d); border-radius: .09375rem; }
-.mk-army > .mk-pole::before { content: ''; position: absolute; left: 50%; top: -.25rem; width: .4375rem; height: .4375rem; transform: translateX(-50%); border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #f3d98f, #9b7430); }
-.mk-army > .mk-flag { position: absolute; left: .09375rem; bottom: calc(1.15rem * var(--mk-k, 1)); width: calc(1.875rem * var(--mk-k, 1)); height: calc(1.5rem * var(--mk-k, 1));
-  display: grid; place-items: center; padding-right: calc(.375rem * var(--mk-k, 1)); box-sizing: border-box;
-  font: 400 calc(1.0625rem * var(--mk-k, 1))/1 var(--f-title); color: #fbeed4; text-shadow: 0 1px 1px rgba(60, 10, 4, .8);
-  background: linear-gradient(160deg, #c2402f, #8a2416 60%, #6e1a10); clip-path: polygon(0 0, 100% 0, 78% 50%, 100% 100%, 0 100%);
-  transform-origin: 0 50%; animation: mk-wave 3.2s ease-in-out infinite; }
-@keyframes mk-wave { 0%, 100% { transform: skewY(0deg) scaleX(1); } 50% { transform: skewY(-3deg) scaleX(.95); } }
-/* 兵数牌：字不随远近缩到十一像素半以下（原先全图那一档只九像素上下） */
-.mk-army > .mk-n { position: absolute; left: 50%; top: .25rem; transform: translateX(-50%); padding: .0625rem .375rem .09375rem; white-space: nowrap;
-  font: max(11.5px, calc(.8125rem * var(--mk-s, 1))) / 1.25 var(--f-kai); letter-spacing: .04em; color: #2a1608;
-  background: linear-gradient(180deg, #f6ecd2, #e1cc9c); box-shadow: inset 0 0 0 1px rgba(120, 80, 30, .55); }
-.mk-army > .mk-c { position: absolute; left: calc(1.5rem * var(--mk-k, 1)); bottom: calc(2.25rem * var(--mk-k, 1)); min-width: 1rem; height: 1rem; padding: 0 .1875rem; box-sizing: border-box;
-  border-radius: .5rem; font: normal .6875rem/1rem var(--f-kai); text-align: center; color: #2a1608; background: #f3e2b8; box-shadow: 0 0 0 1px rgba(122, 31, 19, .7); }
-/* 叠旗：几处并作一堆时，主旗后右上斜露一角旗影 */
-.mk-army > .mk-flag2 { display: none; position: absolute; left: calc(.40625rem * var(--mk-k, 1)); bottom: calc(1.46rem * var(--mk-k, 1)); width: calc(1.875rem * var(--mk-k, 1)); height: calc(1.5rem * var(--mk-k, 1));
-  background: linear-gradient(160deg, #9c3324, #5e170e 70%); clip-path: polygon(0 0, 100% 0, 78% 50%, 100% 100%, 0 100%); opacity: .9; }
-.mk-army.stack > .mk-flag2 { display: block; }
-/* 大旗（三万以上）双燕尾；水师梯形旗、下缘一道水纹 */
-.mk-army.t3:not(.mk-rebel):not(.navy) > .mk-flag, .mk-army.t3:not(.mk-rebel):not(.navy) > .mk-flag2 { clip-path: polygon(0 0, 100% 0, 84% 25%, 100% 50%, 84% 75%, 100% 100%, 0 100%); }
-.mk-army.navy > .mk-flag, .mk-army.navy > .mk-flag2 { clip-path: polygon(0 0, 100% 14%, 100% 86%, 0 100%); }
-.mk-army.navy > .mk-flag { padding: 0 0 calc(.25rem * var(--mk-k, 1)); background-image: linear-gradient(180deg, transparent 80%, rgba(246, 236, 210, .65) 80% 88%, transparent 88%), linear-gradient(160deg, #c2402f, #8a2416 60%, #6e1a10); }
-.mk-rebel > .mk-flag2 { background: linear-gradient(160deg, #2c2a26, #121110 70%); clip-path: polygon(0 0, 100% 6%, 80% 50%, 96% 100%, 0 94%); }
-.mk-army.rough > .mk-flag2 { background: linear-gradient(160deg, #6f5431, #45321b 70%); }
-.mk-army > .mk-c[hidden] { display: none; }
-.mk-army:hover { filter: drop-shadow(0 .125rem .25rem rgba(20, 10, 4, .6)) brightness(1.12); z-index: 9000 !important; }
-/* 远看：小旗不挂兵数牌（旗多处只剩大军的数），悬停即见 */
-.map-marks.far .mk-army.t1:not(:hover) > .mk-n { display: none; }
-/* 让国名（.yield，mapmarks.js 每帧量旗与国名单字的交叠）：天下一档压着国名的旗，兵数牌、旗角数收起，旗连杆淡一半，
-   国名露出来、旗仍看得见；悬停、键盘落到旗上照旧全显 */
-.mk-army, .mk-army > .mk-n, .mk-army > .mk-c { transition: opacity .25s ease; }
-.map-marks.far .mk-army.yield:not(:hover):not(:focus-visible) { opacity: .55; }
-.map-marks.far .mk-army.yield:not(:hover):not(:focus-visible) > .mk-n,
-.map-marks.far .mk-army.yield:not(:hover):not(:focus-visible) > .mk-c { opacity: 0; }
-/* 告急：旗边一圈朱光一明一暗 */
-.mk-army.hot > .mk-flag { animation: mk-wave 3.2s ease-in-out infinite, mk-hot 1.4s ease-in-out infinite; }
-/* 缺帅（无帅、主将已殁）：旗写番号首字、色褪一半，一眼看得出（有帅的旗上写主将之姓） */
-.mk-army.vacant > .mk-flag { filter: saturate(.35) brightness(1.06); opacity: .82; }
-@keyframes mk-hot { 50% { filter: brightness(1.35) saturate(1.2); } }
-/* 流寇：墨旗 */
-/* 只见其大概的驻军（无官之人在本籍所见）：旗色褪作赭，不可点 */
+/* 旌立在杆脚上：按钮宽高皆零，左上角即杆脚。行军的斜向去处（--lean） */
+.mk-army > .q-jing { position: absolute; left: 0; bottom: 0; transform: rotate(var(--lean, 0deg)); transform-origin: 0 100%; transition: opacity .25s ease; }
+.mk-army > .q-jing.zuo { left: auto; right: 0; transform-origin: 100% 100%; }
+.mk-army > .q-jing::after { content: ''; position: absolute; z-index: -1; left: -.4375rem; bottom: -.1875rem; width: .875rem; height: .375rem; border-radius: 50%; background: radial-gradient(closest-side, rgba(20, 10, 4, .6), transparent); }
+.mk-army > .q-jing.zuo::after { left: auto; right: -.4375rem; }
+.mk-army > .q-jing > .fu { transform-origin: 0 0; animation: mk-yang 4.6s ease-in-out infinite; }
+.mk-army > .q-jing.zuo > .fu { transform-origin: 100% 0; }
+.mk-army:nth-child(3n) > .q-jing > .fu { animation-delay: -1.7s; }
+.mk-army:nth-child(3n + 1) > .q-jing > .fu { animation-delay: -3.1s; }
+@keyframes mk-yang { 50% { transform: skewY(-2deg) scaleX(.94); } }
+.mk-army > .q-jing.hot > .gan::before { animation: mk-huo .9s ease-in-out infinite; }
+@keyframes mk-huo { 30% { transform: translateX(-50%) skewX(6deg) scaleY(1.14); } 65% { transform: translateX(-50%) skewX(-7deg) scaleY(.9); } }
 .mk-army.rough { cursor: default; }
-.mk-army.rough > .mk-flag { background: linear-gradient(160deg, #8f6c3f, #5c4325 70%); }
-.mk-rebel > .mk-flag { color: #f0e6d0; background: linear-gradient(160deg, #3d3a35, #1c1a17 70%); clip-path: polygon(0 0, 100% 6%, 80% 50%, 96% 100%, 0 94%); }
-.mk-rebel > .mk-n { color: #f0e6d0; background: linear-gradient(180deg, #3d3a35, #1c1a17); box-shadow: inset 0 0 0 1px rgba(240, 230, 208, .3); }
-/* 别家之军：旗作那一家在舆图上的底色（--mk-fc，与疆域同色）压深一层，旗顶铁色（本方金顶朱旗）；
-   别家的旗多半插在自家疆域上，同色相叠看不清，整面旗连杆描一道浅边。只知大概的旗上无字、色褪一层 */
-.mk-foe { filter: drop-shadow(0 0 .0625rem rgba(252, 246, 232, .95)) drop-shadow(0 0 .0625rem rgba(252, 246, 232, .8)) drop-shadow(0 .125rem .1875rem rgba(20, 10, 4, .55)); }
-.mk-foe:hover { filter: drop-shadow(0 0 .0625rem rgba(252, 246, 232, .95)) drop-shadow(0 .125rem .25rem rgba(20, 10, 4, .6)) brightness(1.12); }
-.mk-foe > .mk-flag { color: #fbf3e2; text-shadow: 0 1px 1px rgba(0, 0, 0, .75);
-  background: linear-gradient(160deg, color-mix(in srgb, var(--mk-fc, #8a7a66) 78%, #000), color-mix(in srgb, var(--mk-fc, #8a7a66) 50%, #000) 70%); }
-.mk-foe > .mk-flag2 { background: linear-gradient(160deg, color-mix(in srgb, var(--mk-fc, #8a7a66) 60%, #000), color-mix(in srgb, var(--mk-fc, #8a7a66) 38%, #000) 70%); }
-.mk-foe > .mk-pole::before { background: radial-gradient(circle at 35% 30%, #ebe7dd, #64605a); }
-.mk-foe > .mk-c { box-shadow: 0 0 0 1px color-mix(in srgb, var(--mk-fc, #8a7a66) 50%, #000); }
-.mk-foe.dim > .mk-flag { filter: saturate(.7) brightness(1.12); }
-.mk-foe.navy > .mk-flag { background-image: linear-gradient(180deg, transparent 80%, rgba(246, 236, 210, .6) 80% 88%, transparent 88%),
-  linear-gradient(160deg, color-mix(in srgb, var(--mk-fc, #8a7a66) 78%, #000), color-mix(in srgb, var(--mk-fc, #8a7a66) 50%, #000) 70%); }
+.mk-army:is(:hover, :focus-visible, .zhi) { z-index: 9000 !important; outline: none; }
+.mk-army:is(:hover, .zhi) > .q-jing { filter: brightness(1.14); }
+/* 提纲上指着的那一支（mapmarks.js 的 point）：杆脚圈一笔朱 */
+.mk-army.zhi::before { content: ''; position: absolute; left: -2.125rem; top: -.9375rem; width: 4.25rem; height: 1.875rem; background: var(--quan) center / 100% 100% no-repeat; filter: drop-shadow(0 0 .125rem rgba(255, 240, 205, .9)); pointer-events: none; animation: mk-quan var(--t-3) var(--ease-out); }
+@keyframes mk-quan { from { transform: scale(2.2); opacity: 0; } }
+.mk-army:focus-visible > .q-jing { filter: drop-shadow(0 0 .125rem #ffe9ad) drop-shadow(0 0 .125rem #ffe9ad); }
+/* 远看：不足一万的只见大字；怎么挂都压着国名的（.yield，mapmarks.js 每帧量）兵数收起、旌淡一半。悬停、键盘落到旌上照旧全显 */
+.map-marks.far .mk-army:not(:hover, :focus-visible, .zhi) > .q-jing.t1 > .fu > em { display: none; }
+.mk-army > .q-jing > .fu > em { transition: opacity .25s ease; }
+.mk-army.yield:not(:hover, :focus-visible, .zhi) > .q-jing { opacity: .55; }
+.mk-army.yield:not(:hover, :focus-visible, .zhi) > .q-jing > .fu > em { opacity: 0; }
 /* 交战：战字圆章，外一圈朱晕扩散 */
 .mk-battle > b { position: absolute; left: 0; top: 0; width: 1.75rem; height: 1.75rem; transform: translate(-50%, -50%); display: grid; place-items: center; border-radius: 50%;
   font: 400 1rem/1 var(--f-title); color: #fbeed4; background: radial-gradient(circle at 35% 30%, #c2402f, #6e1a10 75%);
@@ -84,7 +43,8 @@
 .mk-battle::after { content: ''; position: absolute; left: 0; top: 0; width: 1.75rem; height: 1.75rem; transform: translate(-50%, -50%); border-radius: 50%;
   box-shadow: 0 0 0 2px rgba(194, 64, 47, .8); animation: mk-ring 1.8s ease-out infinite; pointer-events: none; }
 @keyframes mk-ring { from { transform: translate(-50%, -50%) scale(1); opacity: .9; } to { transform: translate(-50%, -50%) scale(2.4); opacity: 0; } }
-/* 整层收起或被叠并/出屏藏起的旗（visibility:hidden），暂停其 CSS 动画（置 .mk-army.hot 之后免被 animation 简写覆回 running） */
-.map-marks.off .mk-flag, .map-marks.off .mk-route, .map-marks.off .mk-battle::after,
-.mk.mk-off > .mk-flag, .mk.mk-off::after { animation-play-state: paused; }
-[data-motion='less'] .mk-route, [data-motion='less'] .mk-army > .mk-flag, [data-motion='less'] .mk-battle::after { animation: none; }
+/* 整层收起、被并或出屏藏起的，停下它们的动画 */
+.map-marks.off .mk-route > .xing, .map-marks.off .mk-battle::after, .mk.mk-off::after,
+.map-marks.off .q-jing > .fu, .map-marks.off .q-jing > .gan::before, .mk.mk-off > .q-jing > .fu, .mk.mk-off > .q-jing > .gan::before { animation-play-state: paused; }
+[data-motion='less'] :is(.mk-route > .xing, .mk-army > .q-jing > .fu) { animation: none; }
+[data-motion='less'] .mk-army > .q-jing > .gan::before, [data-motion='less'] .mk-battle::after, [data-motion='less'] .mk-army.zhi::before { animation: none; }

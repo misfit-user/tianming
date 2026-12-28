@@ -40,6 +40,10 @@
 .q-yapai::before { content: ''; position: absolute; left: .3125rem; top: 50%; width: .3125rem; height: .3125rem; margin-top: -.15625rem; border-radius: 50%; background: #6b4a2a; box-shadow: inset 0 1px 1px rgba(0, 0, 0, .6); }
 button.q-yapai, a.q-yapai { cursor: pointer; border: 0; transition: transform var(--t-2) var(--ease-out), box-shadow var(--t-2); }
 button.q-yapai:hover, a.q-yapai:hover { transform: translateY(-2px); box-shadow: 0 .375rem .875rem rgba(0, 0, 0, .5), inset 0 0 0 1px rgba(120, 90, 50, .45); }
+/* 主令朱地，伤人的朱字 */
+button.q-yapai.main { color: #f9ead2; background: linear-gradient(180deg, #b13423, #7d1d12); }
+button.q-yapai.main::before { background: #e8c982; }
+button.q-yapai.danger { color: #8a2a1c; }
 button.q-yapai.off { opacity: .5; cursor: not-allowed; filter: saturate(.4); }
 button.q-yapai.off:hover { transform: none; box-shadow: var(--sh-lift), inset 0 0 0 1px rgba(120, 90, 50, .35); }
 button.q-yapai:disabled { opacity: .45; cursor: default; filter: saturate(.4); }
@@ -73,16 +77,37 @@ button.q-yapai:disabled:hover { transform: none; box-shadow: var(--sh-lift), ins
   background: var(--paper-grain), linear-gradient(90deg, #d8c49c, #f4ecdb 45%, #d6c298); }
 .q-qianzi.big > button.on { background: linear-gradient(90deg, #7d1d12, #b13423 45%, #7d1d12); }
 
-/* ---------- 瓦当圆章：外一圈连珠，悬停时名字从左边浮出 ---------- */
-.q-wadang { position: relative; width: 3.625rem; height: 3.625rem; border: 0; border-radius: 50%; display: grid; place-items: center; cursor: pointer; padding: 0;
-  background: var(--wadang); box-shadow: 0 .375rem .875rem rgba(10, 5, 2, .6);
-  transition: transform var(--t-2) var(--ease-out), box-shadow var(--t-2); }
-.q-wadang > b { font: 400 1.5625rem/1 var(--f-title); }
-.q-wadang > small { position: absolute; right: 4.375rem; top: 50%; transform: translate(.5rem, -50%); font-size: var(--fs-3); letter-spacing: .3em; color: var(--ivory);
-  text-shadow: 0 1px 4px rgba(0, 0, 0, .9); opacity: 0; white-space: nowrap; pointer-events: none; transition: opacity var(--t-2), transform var(--t-2) var(--ease-out); }
-.q-wadang:hover > small, .q-wadang.on > small { opacity: 1; transform: translate(0, -50%); }
-.q-wadang.on { transform: translateX(-.5rem); box-shadow: 0 .5rem 1.125rem rgba(10, 5, 2, .7), 0 0 0 2px rgba(236, 210, 154, .35); }
-.q-wadang > .q-qian { left: -.75rem; top: .125rem; }
+/* 圈选：几个词一行，朱笔圈着当前那个 */
+.q-quanxuan { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 .125rem; }
+.q-quanxuan > button { position: relative; padding: .125rem .625rem .1875rem; border: 0; background: none; cursor: pointer; white-space: nowrap; font: inherit; color: var(--ink-soft); }
+.q-quanxuan > button::after { content: ''; position: absolute; inset: 0; background: var(--quan-hint) 0 0 / 100% 100% no-repeat; opacity: 0; transition: opacity var(--t-2); }
+.q-quanxuan > button:hover::after, .q-quanxuan > button.on::after { opacity: 1; }
+.q-quanxuan > button.on { color: var(--ink); cursor: default; }
+.q-quanxuan > button.on::after { background-image: var(--quan); }
+.q-quanxuan > button:focus-visible { outline: 1px solid rgba(163, 40, 27, .7); outline-offset: 1px; }
+
+/* ---------- 书根：平摞着的一册线装书，朝外的这一头——一道道纸边，上下是书衣，右头包角、一道订线，题名写在上头；翻开的那一册抽出半截（同工坊的目录） ---------- */
+.q-shugen { --ca: #3e5170; --cb: #2a3a55;   /* 书衣的布，明面与暗面 */
+  position: relative; flex: none; display: block; box-sizing: border-box; width: max(4.875rem, 56px); height: var(--shu-h); padding: 0 1.375rem 0 .375rem; border: 0; cursor: pointer;
+  font: 400 max(1.125rem, 13px)/1 var(--f-title); letter-spacing: .16em; text-indent: .16em; text-align: center; white-space: nowrap; color: #2a1a0f;
+  background: linear-gradient(90deg, transparent calc(100% - .75rem), var(--ca) 0), linear-gradient(90deg, rgba(40, 20, 6, .4), rgba(40, 20, 6, .06) .375rem, transparent 1rem calc(100% - 2.25rem), rgba(40, 20, 6, .2)), var(--shugen) var(--at, 0) 0 / 22.5rem 3.75rem, linear-gradient(180deg, #e6d9b6, #cdba94);
+  box-shadow: inset 0 .1875rem 0 -.0625rem var(--ca), inset 0 -.1875rem 0 -.0625rem var(--cb), inset 0 .25rem .1875rem -.0625rem rgba(40, 20, 6, .35), 0 .25rem .5rem rgba(10, 5, 2, .5);
+  transition: transform var(--t-2) var(--ease-out), filter var(--t-2), color var(--t-1); }
+.q-shugen::after { content: ''; position: absolute; right: .75rem; top: .125rem; bottom: .125rem; width: .125rem; background: linear-gradient(90deg, #cfc2a2, #f4ecd8 50%, #cfc2a2); box-shadow: -1px 0 1px rgba(40, 20, 6, .35); }
+/* 厚薄、布色不一：摞着才像真书 */
+.q-shugen:nth-child(3n) { --at: -5rem; width: max(4.75rem, 54px); }
+.q-shugen:nth-child(3n+1) { --at: -11rem; width: max(5rem, 58px); }
+.q-shugen:nth-child(3n+2) { --ca: #7c3226; --cb: #551c13; }
+.q-shugen:nth-child(5n+3) { --ca: #4b6250; --cb: #2f4336; }
+.q-shugen:hover { transform: translateX(-.25rem); filter: brightness(1.07); }
+.q-shugen:active { transform: translateX(-.0625rem); }
+.q-shugen.on { transform: translateX(-.75rem); filter: none; color: #8e2416;
+  background: linear-gradient(90deg, transparent calc(100% - .75rem), var(--ca) 0), linear-gradient(90deg, rgba(40, 20, 6, .2), transparent .75rem), var(--shugen) var(--at, 0) 0 / 22.5rem 3.75rem, linear-gradient(180deg, #f6edd6, #e8dab6); }
+.q-shugen:focus { outline: 0; }
+.q-shugen:focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 1px; z-index: 1; }
+/* 夹签：书里夹着一枚朱签，露在外头——那一册里有事待办 */
+.q-shugen > i { position: absolute; right: 100%; top: 50%; display: grid; place-items: center; width: max(1.125rem, 15px); height: max(1.125rem, 15px); margin-right: -.1875rem; transform: translateY(-50%);
+  font: normal max(.75rem, 11px)/1 var(--f-print); letter-spacing: 0; text-indent: 0; color: #fbeed4; background: linear-gradient(270deg, rgba(40, 6, 2, .5), transparent .3125rem), linear-gradient(180deg, #b13423, #8d2114); box-shadow: 0 .125rem .25rem rgba(10, 5, 2, .5); }
 
 /* ---------- 牌：漆牌按钮，顶上一朵云头 ---------- */
 .q-pai { position: relative; min-width: 10.5rem; padding: .625rem .75rem .5625rem; text-align: center; cursor: pointer; white-space: nowrap;
@@ -102,6 +127,24 @@ button.q-yapai:disabled:hover { transform: none; box-shadow: var(--sh-lift), ins
 .q-btn:hover { filter: brightness(1.25); }
 /* 图标小方钮：暂停卷那一枚钮面是三横线刻（kit/ornaments.js 的 --ic-menu），不写字——免得与调速的「停」看混 */
 .q-btn.ico-menu > b { display: block; width: 1.125rem; height: 1.125rem; background: var(--ic-menu) center / contain no-repeat; -webkit-background-clip: border-box; background-clip: border-box; color: transparent; }
+
+/* 墨点钮：舆图上的钮——按一点墨，字写在墨上（形在 kit/ornaments.js 的 --dian-*，这里给颜色）。指到、当前的蘸朱；做不了的是淡墨 */
+.q-dian { position: relative; isolation: isolate; flex: none; width: 3rem; height: 3rem; padding: 0; border: 0; background: none; cursor: pointer; display: grid; place-items: center; transition: transform var(--t-2) var(--ease-out); }
+.q-dian::before { content: ''; position: absolute; z-index: -1; inset: -6%; background: #140b07; -webkit-mask: var(--dian, var(--dian-1)) center / 100% 100% no-repeat; transition: background-color var(--t-2); }
+.q-dian:nth-child(5n+2) { --dian: var(--dian-2); }
+.q-dian:nth-child(5n+3) { --dian: var(--dian-3); }
+.q-dian:nth-child(5n+4) { --dian: var(--dian-4); }
+.q-dian:nth-child(5n) { --dian: var(--dian-5); }
+.q-dian > b { font: 400 1.5rem/1 var(--f-title); color: #ecd6a2; transition: color var(--t-2); }
+.q-dian:not(.off):is(:hover, .on)::before { background: #8d2114; }
+.q-dian:not(.off):is(:hover, .on) > b { color: #fdf0d2; }
+.q-dian:not(.off):active { transform: scale(.94); }
+.q-dian.off { cursor: default; }
+.q-dian.off::before { background: rgba(20, 11, 7, .5); }
+.q-dian.off > b { color: rgba(236, 214, 162, .55); }
+.q-dian:focus { outline: 0; }
+.q-dian:focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 2px; border-radius: 50%; }
+.q-dian.ico-menu > b { width: 1.25rem; height: 1.25rem; background: var(--ic-menu) center / contain no-repeat; }   /* 暂停卷：三横，不写字，免得与调速的「停」看混 */
 
 /* ---------- 账：竖写类名，右边一列账目（汉字记数、单位、亏盈） ---------- */
 .q-zhang { display: flex; align-items: center; gap: .5625rem; padding-left: .75rem; border-left: 1px solid var(--gold-faint); }
@@ -137,6 +180,11 @@ button.q-yapai:disabled:hover { transform: none; box-shadow: var(--sh-lift), ins
 .q-zhou.dead > img { filter: grayscale(1) sepia(.25) contrast(.9); }
 
 /* ---------- 刻本：一叶，四周双边、界行，题下一个黑鱼尾 ---------- */
+/* 纸上的收放（邸报、账簿）：一枚墨画的折角，指着纸要折去的那一边（--to，朝左是 0），指到转朱 */
+.q-fold { box-sizing: border-box; display: block; width: max(1.75rem, 24px); height: max(1.75rem, 24px); padding: 0; border: 0; background: none; color: var(--ink-soft); cursor: pointer; writing-mode: horizontal-tb; transition: color var(--t-2); }
+.q-fold::before { content: ''; display: block; width: 100%; height: 100%; background: currentColor; -webkit-mask: var(--ic-chev) center / max(1.375rem, 18px) no-repeat; transform: rotate(var(--to, 0deg)); transition: transform var(--t-3) var(--ease-out); }
+.q-fold:hover { color: var(--verm); }
+.q-fold:focus-visible { outline: 2px solid var(--verm); outline-offset: -2px; }
 .q-keben { position: relative; padding: 1rem .875rem; writing-mode: vertical-rl; display: flex; flex-direction: column; border: 2.5px solid rgba(42, 29, 20, .85); overflow: hidden; }
 .q-keben::before { content: ''; position: absolute; inset: 3px; border: 1px solid rgba(42, 29, 20, .6); pointer-events: none; }
 .q-keben > h3 { margin: 0 0 0 .5rem; padding: 1.625rem 0 0; font: 400 1.6875rem/2.125rem var(--f-print); letter-spacing: .3em; background: var(--yuwei) 50% .25rem / 1.625rem .8125rem no-repeat; flex: none; }
@@ -183,7 +231,7 @@ button.q-yapai:disabled:hover { transform: none; box-shadow: var(--sh-lift), ins
   background: var(--paper-grain), linear-gradient(180deg, #f2e8d2, #e4d4b2); box-shadow: 0 0 0 .3125rem #efe6cf, 0 0 0 .375rem rgba(120, 90, 50, .35); }
 .q-juan > .body > .xin::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: .375rem; background: linear-gradient(180deg, rgba(60, 40, 20, .18), transparent); pointer-events: none; }
 .q-juan > .body > .xin > .content { flex: 1; overflow: auto; padding: 1.125rem 1.75rem 1.25rem; }
-.q-juan > .body > .xin > footer { display: flex; justify-content: flex-start; gap: .75rem; padding: .625rem 1.75rem .875rem; border-top: 1px solid rgba(163, 40, 27, .3); }
+.q-juan > .body > .xin > footer { display: flex; align-items: center; justify-content: flex-start; gap: .75rem; padding: .625rem 1.75rem .875rem; border-top: 1px solid rgba(163, 40, 27, .3); }
 .q-juan > .body > .xin > footer > .close { margin-left: auto; }
 /* 两轴随展开分开（axis 先并在中线，展开时各回两边） */
 .q-juan > .axis.l { transform: translateX(var(--juan-half, 0)); transition: transform var(--t-4) var(--ease-in-out); }
@@ -251,27 +299,28 @@ button.q-yapai:disabled:hover { transform: none; box-shadow: var(--sh-lift), ins
 .q-clock { display: flex; align-items: center; gap: .875rem; }
 .q-clock > .date > b { display: block; font: 400 1.5625rem/1.1 var(--f-title); letter-spacing: .12em; }
 .q-clock > .date > span { font-size: var(--fs-2); letter-spacing: .28em; color: var(--ivory-soft); }
-/* 调速：凹槽里一枚圆「停」钮，后跟五道由低到高的速档亮条（照 CK3 的速档小格：亮到几道是几速）；回合制下条全暗着、按不动（说明挂在整组上，见 clock.js） */
-.q-clock > .speed { display: flex; align-items: center; gap: .125rem; height: 2.125rem; padding: 0 .625rem 0 .1875rem; border-radius: 1.0625rem; background: rgba(0, 0, 0, .3);
-  box-shadow: inset 0 1px 3px rgba(0, 0, 0, .75), 0 0 0 1px rgba(201, 164, 92, .24), 0 1px 0 1px rgba(255, 225, 170, .05); }
-.q-clock > .speed > button { position: relative; width: .625rem; height: 1.375rem; padding: 0; border: 0; cursor: pointer; background: none; font-size: 0; color: transparent; }
-.q-clock > .speed > button::before { content: ''; position: absolute; left: .125rem; right: .125rem; bottom: .0625rem; border-radius: 2px 2px 1px 1px; background: rgba(231, 207, 149, .2);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, .75), 0 0 0 1px rgba(201, 164, 92, .3); transition: background var(--t-2), box-shadow var(--t-2); }
+/* 调速：一架更筹。古时报更用竹筹，五更五支，恰是五档时速——抽出几支就是几速，没抽的沉在漆架里，当前那一支的字用朱；前头一点墨写「停」，停着时蘸朱。
+   回合制下筹全沉着、按不动（说明挂在整组上，见 clock.js） */
+.q-clock > .speed { position: relative; isolation: isolate; box-sizing: border-box; display: flex; align-items: flex-end; width: var(--speed-w); height: 3rem; padding-right: .1875rem; }
+.q-clock > .speed::after { content: ''; position: absolute; right: 0; bottom: 0; width: 6rem; height: .9375rem; border-radius: .1875rem; pointer-events: none;
+  background: linear-gradient(180deg, rgba(236, 210, 154, .55), rgba(236, 210, 154, 0) 1px), var(--fleck-up) 0 0 / 470px 60px, var(--lac-grain), linear-gradient(180deg, #54301c, #1c0f08);
+  box-shadow: inset 0 0 0 1px rgba(214, 178, 98, .55), 0 .1875rem .5rem rgba(10, 5, 2, .5); }
+.q-clock > .speed > button { position: relative; box-sizing: border-box; width: 1.125rem; height: 3rem; padding: .6875rem 0 0; border: 0; background: none; cursor: pointer; display: grid; justify-items: center; align-content: start;
+  font: 400 max(.875rem, 11px)/1 var(--f-print); color: rgba(30, 16, 6, .82); transform: translateY(.5rem); transition: transform var(--t-2) var(--ease-out), color var(--t-2); }
+.q-clock > .speed > button::before { content: ''; position: absolute; z-index: -1; left: .0625rem; right: .0625rem; bottom: .6875rem; height: 1.9375rem; border-radius: .375rem .375rem 0 0; box-shadow: inset 0 0 0 1px rgba(70, 40, 12, .5);
+  background: linear-gradient(90deg, rgba(60, 30, 8, .5), rgba(255, 240, 200, .28) 26%, rgba(255, 240, 200, 0) 60%, rgba(60, 30, 8, .45)), linear-gradient(180deg, #94794e, #6a4f2a); transition: filter var(--t-2); }
 .q-clock > .date > .q-shichen { margin-inline-start: .4em; color: var(--gold-hi); letter-spacing: .06em; white-space: nowrap; }
-.q-clock > .speed > button[data-v='1']::before { height: 30%; }
-.q-clock > .speed > button[data-v='2']::before { height: 46%; }
-.q-clock > .speed > button[data-v='3']::before { height: 62%; }
-.q-clock > .speed > button[data-v='4']::before { height: 78%; }
-.q-clock > .speed > button[data-v='5']::before { height: 95%; }
-.q-clock > .speed > button.lit::before { background: linear-gradient(180deg, #fdeec0, #d8b363 55%, #9a742f); box-shadow: 0 0 .375rem rgba(236, 210, 154, .55), inset 0 1px 0 rgba(255, 250, 230, .8), 0 0 0 1px rgba(255, 236, 190, .35); }
-.q-clock > .speed > button:not(:disabled):hover::before { background: #f6e3ad; }
+.q-clock > .speed > button.lit { transform: none; color: #3a2412; }
+.q-clock > .speed > button.lit::before { background: linear-gradient(90deg, rgba(120, 76, 20, .4), rgba(255, 252, 232, .6) 26%, rgba(255, 240, 200, 0) 60%, rgba(120, 76, 20, .36)), linear-gradient(180deg, #f5e2a8, #cfa653); }
+.q-clock > .speed > button.on { color: #a3281b; }
+.q-clock > .speed > button:not(:disabled, .lit):hover { transform: translateY(.25rem); }
+.q-clock > .speed > button:not(:disabled):hover::before { filter: brightness(1.15); }
 .q-clock > .speed > button:disabled { cursor: default; pointer-events: none; }
-.q-clock > .speed > button[data-v='0'] { display: grid; place-items: center; width: var(--key-s); height: var(--key-s); margin-right: .4375rem; border-radius: 50%; font: var(--fs-1)/1 var(--f-kai); color: #e7cf95; background: var(--ball); box-shadow: var(--ring);
-  transition: background var(--t-2), box-shadow var(--t-2); }
-.q-clock > .speed > button[data-v='0']::before { display: none; }
-.q-clock > .speed > button[data-v='0']:not(:disabled):not(.on):hover { background: var(--ball-hi); }
-.q-clock > .speed > button[data-v='0'].on { color: #f9ead2; background: var(--ball-red); box-shadow: inset 0 0 0 1px rgba(252, 230, 180, .92), inset 0 0 0 2px #5a140b; }
-.q-clock > .speed > button[data-v='0']:disabled { color: rgba(231, 207, 149, .72); }
+.q-clock > .speed > button[data-v='0'] { place-items: center; align-content: center; width: var(--key-s); height: var(--key-s); margin: 0 .5rem .125rem 0; padding: 0; font: 400 1.125rem/1 var(--f-title); color: #ecd6a2; transform: none; }
+.q-clock > .speed > button[data-v='0']::before { inset: -6%; height: auto; border-radius: 0; box-shadow: none; background: #140b07; -webkit-mask: var(--dian-3) center / 100% 100% no-repeat; filter: none; transition: background-color var(--t-2); }
+.q-clock > .speed > button[data-v='0']:is(.on, :not(:disabled):hover) { color: #fdf0d2; }
+.q-clock > .speed > button[data-v='0']:is(.on, :not(:disabled):hover)::before { background: #8d2114; filter: none; }
+.q-clock > .speed > button[data-v='0']:disabled { color: rgba(236, 214, 162, .6); }
 /* 推演：朱漆一键，双线描金，漆面撒金；字距的尾巴用等宽的首行缩进抵掉，字才在键心。舆图为家时它变成右下的大朱印（screens/world.css） */
 .q-clock > .tuiyan { position: relative; min-width: 5.75rem; height: 2.5rem; padding: 0 .875rem; border: 0; border-radius: 3px; cursor: pointer; font: 400 1.1875rem/2.5rem var(--f-title); letter-spacing: .42em; text-indent: .42em; color: #f9ead2;
   background: var(--fleck-up) 0 0 / 470px 60px, radial-gradient(140% 230% at 30% 0%, #d4503a 0%, #9d2b1c 52%, #66170d 100%);
@@ -305,12 +354,12 @@ button.q-yapai:disabled:hover { transform: none; box-shadow: var(--sh-lift), ins
 
 /* ---------- 可为：右键人物（或一处、一事）的交互单（照 CK3）。漆底金题，门类小标，做不了的灰着并写缘由 ---------- */
 .q-kewei { position: fixed; left: 0; top: 0; z-index: 90; min-width: 13.5rem; max-width: 20rem; padding: .375rem 0 .5rem; color: var(--ivory);
-  background: linear-gradient(180deg, rgba(44, 27, 18, .97), rgba(21, 12, 7, .97)); box-shadow: 0 .75rem 2rem rgba(5, 2, 1, .7), inset 0 0 0 1px rgba(201, 164, 92, .55), inset 0 0 0 .25rem rgba(21, 12, 7, .9), inset 0 0 0 calc(.25rem + 1px) rgba(201, 164, 92, .22);
+  background: var(--lac-grain), linear-gradient(180deg, #2c1b12, #150c07); box-shadow: 0 .75rem 2rem rgba(5, 2, 1, .7), inset 0 0 0 1px rgba(201, 164, 92, .55), inset 0 0 0 .25rem rgba(21, 12, 7, .9), inset 0 0 0 calc(.25rem + 1px) rgba(201, 164, 92, .22);
   opacity: 0; transition: opacity 160ms var(--ease-out); pointer-events: auto; }
 .q-kewei.on { opacity: 1; }
 .q-kewei > header { display: flex; flex-direction: column; gap: .125rem; padding: .375rem .875rem .5rem; border-bottom: 1px solid rgba(201, 164, 92, .3); }
 .q-kewei > header > b { font: 400 var(--fs-5) var(--f-title); letter-spacing: .15em; color: #f3e2b8; }
-.q-kewei > header > small { font-size: var(--fs-1); color: var(--ivory-soft); letter-spacing: .08em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.q-kewei > header > small { font-size: var(--fs-1); line-height: 1.45; color: var(--ivory-soft); letter-spacing: .08em; }
 .q-kewei > section { padding: .25rem 0 .125rem; }
 .q-kewei h4 { margin: .125rem 0 .125rem; padding: .125rem .875rem; font: 400 var(--fs-1) var(--f-kai); letter-spacing: .3em; color: rgba(236, 210, 154, .7);
   background: linear-gradient(90deg, rgba(163, 48, 31, .35), transparent 80%); }

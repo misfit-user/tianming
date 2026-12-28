@@ -3,20 +3,21 @@
 // 坐标为舆图世界坐标（2100×1540）。府州易主后调 setOwnership 重画疆界。
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { W, H, loadImage, decodeDem, coastField, waterMask, landSampler, waterSampler, regionIdMap, fillSlivers, realms as computeRealms, blur, realmBorderDistance, localRange } from './terrain.js';
+import { W, H, loadImage, decodeDem, coastField, waterMask, landSampler, waterSampler, regionIdMap, fillSlivers, realms as computeRealms, blur, realmBorderDistance, localRange, meshSurface } from './terrain.js';
 import { buildFieldsGPU, waterTexture } from './fields.js';
 import { createLines } from './lines.js';
 import { terrainVertex, terrainFragment, spriteVertex, spriteFragment } from './shaders.js';
 import { spriteAtlas, SPRITE, ATLAS, localSprite, seatSpriteOf } from './sprites.js';
 import { createTowns, createScatter, townModel, townFoot, LANDMARK_MODEL, SCATTER_KINDS, localKind, seatKind, fitSeats } from './towns3d.js';
 import { createLabels, realmTitle } from './labels.js';
-import { LOOK_QINGLV, LOOK_QINGLV_AGED, LOOK_COLORS, RELIEF, BACKGROUND, VIEWS, hexRgb } from './looks.js';
+import { LOOK_QINGLV, LOOK_QINGLV_AGED, LOOK_COLORS, RELIEF, BACKGROUND, hexRgb } from './looks.js';
 import { createPainter, noiseTex } from './paint.js';
 import { adjacency, politicsOf } from './politics.js';
 import { quality } from '../../core/quality.js';
 import { loadScriptResilient } from '../../core/net.js';
 import { SHEET_EXTENT } from '../world.js';
 import { createDesk } from './desk.js';
+import { createRig } from './rig.js';
 
 const ASSETS = new URL('../../assets/map/', import.meta.url).href;
 const ENV_URL = new URL('../../../vendor/shanhe25d/environment.js', import.meta.url).href;
@@ -199,47 +200,8 @@ export async function createMapView(stage, { regions = [], factions = {}, labelL
   controls.zoomToCursor = true;
   controls.zoomSpeed = 1.2;
   controls.panSpeed = 1.0;
-  // 俯角随远近：拉远近乎正俯视（看大势），推近斜下来（看山川起伏）
-  const tiltFor = (dist) => { const t = Math.min(1, Math.max(0, (dist - 150) / 1850)); return 0.95 - 0.6 * t * t * (3 - 2 * t); };
-  const keysDown = new Set();
-  const KEY_PAN = { KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
-  const typing = (t) => t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
-  const onKeyDown = (e) => { if (KEY_PAN[e.code] && !typing(e.target) && !e.ctrlKey && !e.altKey && !e.metaKey) keysDown.add(e.code); };
-  const onKeyUp = (e) => keysDown.delete(e.code);
-  const onBlur = () => keysDown.clear();
-  window.addEventListener('keydown', onKeyDown);
-  window.addEventListener('keyup', onKeyUp);
-  window.addEventListener('blur', onBlur);
-  // 每帧：键盘平移（随远近定速）、俯角跟着远近缓缓走、镜头中心夹在图内
-  const panTmp = new THREE.Vector3(), offTmp = new THREE.Vector3(), sph = new THREE.Spherical();
-  function steer(dt) {
-    const dist = camera.position.distanceTo(controls.target);
-    if (keysDown.size && !document.querySelector('.q-juan-veil, .ce-ov.on, .q-kewei')) {
-      let dx = 0, dz = 0;
-      for (const k of keysDown) { dx += KEY_PAN[k][0]; dz += KEY_PAN[k][1]; }
-      const az = Math.atan2(camera.position.x - controls.target.x, camera.position.z - controls.target.z);
-      const v = dist * 0.9 * dt;
-      panTmp.set((dx * Math.cos(az) + dz * Math.sin(az)) * v, 0, (-dx * Math.sin(az) + dz * Math.cos(az)) * v);
-      controls.target.add(panTmp);
-      camera.position.add(panTmp);
-    }
-    // 夹住中心：别拖出图外
-    const cx = Math.min(W - 60, Math.max(60, controls.target.x)), cz = Math.min(H - 60, Math.max(60, controls.target.z));
-    if (cx !== controls.target.x || cz !== controls.target.z) {
-      panTmp.set(cx - controls.target.x, 0, cz - controls.target.z);
-      controls.target.add(panTmp);
-      camera.position.add(panTmp);
-    }
-    offTmp.subVectors(camera.position, controls.target);
-    sph.setFromVector3(offTmp);
-    const want = tiltFor(sph.radius);
-    if (Math.abs(sph.phi - want) > 1e-4) {
-      sph.phi += (want - sph.phi) * Math.min(1, dt * 6);
-      offTmp.setFromSpherical(sph);
-      camera.position.copy(controls.target).add(offTmp);
-      camera.lookAt(controls.target);
-    }
-  }
+  const rig = createRig({ camera, controls, w: W, h: H, held: () => !!document.querySelector('.q-juan-veil.open, .ce-ov.on, .q-kewei') });
+  const { setPose, pose, zoomTo } = rig;
 
   // ---------- 府州与势力 ----------
   // 府州编号图（2 倍分辨率，编号写成两字节）。开局前没有剧本时为空，开局或读档后 setRegions 换上。
@@ -415,7 +377,7 @@ export async function createMapView(stage, { regions = [], factions = {}, labelL
     const x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0, f = d.heightSmall, i = y0 * W + x0;
     return (f[i] * (1 - tx) + f[i + 1] * tx) * (1 - ty) + (f[i + W] * (1 - tx) + f[i + W + 1] * tx) * ty;
   };
-  lines = createLines({ env: d.env, shared: uniforms, land: landSampler(d.water), water: waterSampler(d.water), heightAt: groundAt, size: stage.size });
+  lines = createLines({ env: d.env, shared: uniforms, land: landSampler(d.water), water: waterSampler(d.water), heightAt: groundAt, surfaceAt: meshSurface(groundAt, ...q.mapGrid), size: stage.size });
   lines.setRegions(regions, regionIndexAt);
   lines.setPolitics(realmByRegion);
   scene.add(lines.group);
@@ -839,20 +801,6 @@ export async function createMapView(stage, { regions = [], factions = {}, labelL
   }
   setLook(LOOK_QINGLV);
 
-  function spherical(p) {
-    return [p.target[0] + p.dist * Math.sin(p.polar) * Math.sin(p.az), p.dist * Math.cos(p.polar), p.target[2] + p.dist * Math.sin(p.polar) * Math.cos(p.az)];
-  }
-  function setPose(p) {
-    const def = typeof p === 'string' ? VIEWS[p] : p;
-    controls.target.set(...def.target);
-    camera.position.set(...spherical(def));
-    camera.lookAt(...def.target);
-  }
-  function pose() {
-    const off = new THREE.Vector3().subVectors(camera.position, controls.target);
-    const dist = off.length();
-    return { target: controls.target.toArray(), dist, polar: Math.acos(Math.min(1, off.y / dist)), az: Math.atan2(off.x, off.z) };
-  }
   setPose(view);
 
   // ---------- 悬停与点选 ----------
@@ -866,18 +814,23 @@ export async function createMapView(stage, { regions = [], factions = {}, labelL
   const onLeave = () => mouse.set(-9, -9);
   stage.canvas.addEventListener('pointermove', onMove);
   stage.canvas.addEventListener('pointerleave', onLeave);
-  function pickAt(m) {
-    if (m.x < -2) return -1;
+  // 指针落在地上哪一点（舆图世界坐标）；落在天上为 null
+  function spotAt(m) {
+    if (m.x < -2) return null;
     ray.setFromCamera(m, camera);
     const o = ray.ray.origin, dir = ray.ray.direction;
     let y = 0, p = null;
     for (let it = 0; it < 3; it++) {
       const t = (y - o.y) / dir.y;
-      if (!(t > 0)) return -1;
+      if (!(t > 0)) return null;
       p = o.clone().addScaledVector(dir, t);
       y = heightAt(p.x, p.z) * uniforms.uRelief.value;
     }
-    const ix = Math.floor(p.x * 2), iy = Math.floor(p.z * 2);
+    return [p.x, p.z];
+  }
+  function pickAt(m, p = spotAt(m)) {
+    if (!p) return -1;
+    const ix = Math.floor(p[0] * 2), iy = Math.floor(p[1] * 2);
     if (ix < 0 || iy < 0 || ix >= ids.width || iy >= ids.height) return -1;
     return ids.data[iy * ids.width + ix] || -1;
   }
@@ -1029,22 +982,21 @@ export async function createMapView(stage, { regions = [], factions = {}, labelL
     return c;
   }
 
+  // 素图：只留山川——图外的案面、疆界与设色、题名、城郭、旗一概撤下（启幕、选卷的底景，见 scene/vista.js）
+  let bare = false;
+  function setBare(on) {
+    bare = !!on;
+    uniforms.uPolitical.value = on ? 0 : 1;
+    lines.setBare(on);
+    labels.group.visible = !on;
+    if (desk) desk.visible = !on;
+  }
+
   let time = 0;
   const hooks = new Set();
   let hoverKey = '', pickKey = '';
   let pickedList = [];               // 点亮那几块（小景渲完还回去）
   const pickTier = () => (uniforms.uLayer.value > 0 ? 'pref' : tier);
-  // 镜头推拉到某个距离（注视点不动，俯角由 steer 跟着远近走），约 0.8 秒
-  let zoomTween = null;
-  function zoomTo(to, ms = 800) {
-    const from = camera.position.distanceTo(controls.target), t0 = performance.now();
-    zoomTween = () => {
-      const k = Math.min(1, (performance.now() - t0) / ms), e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
-      offTmp.subVectors(camera.position, controls.target).setLength(from + (to - from) * e);
-      camera.position.copy(controls.target).add(offTmp);
-      if (k >= 1) zoomTween = null;
-    };
-  }
   // 隐藏缩放档（林木、城郭、村舍）初始 visible=false，首次推近才同步编着色器会卡一两百毫秒；建完后异步预编译，不改画面。
   // 返回受时间上限保护的 Promise，供进局/读档墨幕（loadWorld）在撤幕前一次性等齐，游玩首次推近零停顿。
   function precompile() {
@@ -1062,22 +1014,22 @@ export async function createMapView(stage, { regions = [], factions = {}, labelL
     update(t, dt) {
       time += dt;
       uniforms.uTime.value = time;
-      if (interactive) { controls.update(); steer(Math.min(dt, 0.05)); }
+      const dist = rig.update(dt, interactive);      // 镜头这一帧先动完，往下（地形、悬停、旗与题签）都照它
       uniforms.uCam.value.copy(camera.position);
-      const dist = camera.position.distanceTo(controls.target);
       // 远雾：斜看时远处融进绢色（正俯视时各处离镜头差不多远，等于没有）
       uniforms.uFogNear.value = dist * 1.35;
       uniforms.uFogFar.value = dist * 3.6;
       uniforms.uZoom.value = 1 - Math.min(1, Math.max(0, (dist - 700) / 700));
-      if (zoomTween) zoomTween(dist);
-      applyZoom(dist);
+      applyZoom(dist, bare);
+      if (bare) uniforms.uFill.value = 0;
       // 悬停随层级：天下档点亮整个势力、省道档整道、府州档本府州（看法设色时各档都按府州）
       const id = interactive ? pickAt(mouse) : -1;
       const g = id > 0 ? groupOf(id - 1, pickTier()) : null;
       const hk = g ? MODE[g.tier] + ':' + g.key : '';
       lines.update(dist, tier);
       if (trees) trees.visible = dist < 1100;
-      if (towns) { towns.group.visible = dist < 1400; if (towns.group.visible) towns.update(camera, time); }   // 再远最大的京城也小过十一像素，整层不画；显出收掉、近看远看两份按舆图的钟换
+      if (cities) cities.visible = !bare;
+      if (towns) { towns.group.visible = !bare && dist < 1400; if (towns.group.visible) towns.update(camera, time); }   // 再远最大的京城也小过十一像素，整层不画；显出收掉、近看远看两份按舆图的钟换
       // 林木、村舍：再远点景小图都没长到该换立体的大小，整层不画；仍每帧挑（拉远时画着立体的那些小图要还原全显），小图、立体按舆图的钟换
       if (scatter) { scatter.group.visible = dist < 700; scatter.update(camera, time); }
       if (hk !== hoverKey) {
@@ -1088,7 +1040,7 @@ export async function createMapView(stage, { regions = [], factions = {}, labelL
         hoverCb?.(g ? { index: id - 1, ...regions[id - 1], tier: g.tier, group: g } : null);
       }
       for (const fn of hooks) fn(time, camera, dt);
-      labels.update(dist);
+      if (!bare) labels.update(dist);
     },
     render(r, target) {
       r.setRenderTarget(target);
@@ -1108,6 +1060,7 @@ export async function createMapView(stage, { regions = [], factions = {}, labelL
     get active() { return active; },
     setLook, setPose, pose, renderSheet, renderView,
     setPolitical(on) { uniforms.uPolitical.value = on ? 1 : 0; },
+    setBare,
     // 点选：index 府州下标；tier 定点亮哪一级（不给即当前层级）
     select(index, at = pickTier()) {
       const g = index == null ? null : groupOf(index, at);
@@ -1247,6 +1200,7 @@ export async function createMapView(stage, { regions = [], factions = {}, labelL
     get seatsFitted() { return seatsFitted; },                       // 治所挨得太近、城郭（低画质为治所小图）让开过的：府州下标、名、挪了多远、缩到几成（0 为放不下、不画）
     get scatterStats() { return scatter ? scatter.stats : null; },   // 林木、村舍的立体版：几处、分几块、上一帧画了几处多少面、几处正换着、几处小图淡着（低画质为 null）
     get labelsPlaced() { return labels.placed; },
+    get size() { return stage.size; },                               // 画面眼下的宽高（worldToScreen 照它算）：窗口一变，舞台要等这一帧排完版才跟着改，不与 innerWidth 同时
     // 舆图世界坐标落在屏幕上的位置（高度取地形）；第三项为真＝这点在镜头背后（或远过远截面），投出来的位置会翻到画面另一头，不可用
     worldToScreen(x, y) {
       tmp.set(x, heightAt(x, y) * uniforms.uRelief.value + 2, y).project(camera);
@@ -1254,18 +1208,17 @@ export async function createMapView(stage, { regions = [], factions = {}, labelL
     },
     pickScreen(clientX, clientY) {
       const rect = stage.canvas.getBoundingClientRect();
-      const id = pickAt(new THREE.Vector2((clientX - rect.left) / rect.width * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1));
+      const spot = spotAt(new THREE.Vector2((clientX - rect.left) / rect.width * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1));
+      const id = pickAt(null, spot);
       if (id <= 0) return null;
       const g = groupOf(id - 1, pickTier());
-      return { index: id - 1, ...regions[id - 1], tier: g.tier, group: g };
+      return { index: id - 1, ...regions[id - 1], tier: g.tier, group: g, spot };   // spot：指着的那一点
     },
     heightAt,
     dispose() {
       stage.canvas.removeEventListener('pointermove', onMove);
       stage.canvas.removeEventListener('pointerleave', onLeave);
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
-      window.removeEventListener('blur', onBlur);
+      rig.dispose();
       controls.dispose();
       for (const t of [regionTex, infoTex, paletteTex, borderTex, layerTex, fillTex]) t.dispose();   // 地形场归渲染器共用，不在这里释放
       lines.dispose();

@@ -1,0 +1,127 @@
+/* 国师席 · 翻书：一幅手卷。右首是包首（布面、题签），左头是还卷着的轴，挂一枚牙签「收」；纸上乌丝栏，天头留给朱线、注语，地脚一行是找字的格与尺。
+   从手札底下往左展，盖住主案（位置同摊开的折子，见 dock.css 的 .ag-tan）。--rest：轴上还卷着几成 */
+.ag-sj { --jing: .625rem; --bao: 2.75rem; --tian: 2.25rem; --di: 2.375rem; --mo: rgba(42, 29, 20, .62); --jie: rgba(74, 48, 24, .2);
+  position: absolute; z-index: -1; top: .375rem; bottom: .375rem; right: calc(100% - var(--jing)); width: calc(100vw - var(--ws-rail-w) - var(--ws-dock-w) + var(--jing)); pointer-events: none; font-size: var(--fs-2); line-height: 1.65; }
+.ag-sj-juan { position: absolute; inset: 0 0 0 1rem; pointer-events: auto; color: var(--ink); background: var(--paper-grain), linear-gradient(180deg, #f4e8c9, #ecdbb3); box-shadow: 0 .25rem 1.5rem rgba(30, 16, 6, .5), 0 0 0 1px rgba(90, 60, 30, .45); }
+/* 上下两道界线：外粗内细 */
+.ag-sj-juan::before { content: ''; position: absolute; z-index: 1; pointer-events: none; left: 0; right: calc(var(--bao) + var(--jing)); top: calc(var(--tian) - .375rem); bottom: calc(var(--di) - .125rem); border: solid var(--mo); border-width: .125rem 0; box-shadow: inset 0 .25rem 0 -.1875rem var(--mo), inset 0 -.25rem 0 -.1875rem var(--mo); }
+
+/* 包首：布面，各样书各一色（--yi，见 dock.css）；题签贴在上头 */
+.ag-sj-bao { position: absolute; z-index: 2; top: 0; bottom: 0; right: 0; width: calc(var(--bao) + var(--jing)); box-sizing: border-box; padding: .875rem var(--jing) .75rem 0; display: flex; flex-direction: column; align-items: center; gap: .75rem;
+  background: linear-gradient(270deg, rgba(20, 10, 4, .5), rgba(20, 10, 4, .08) var(--jing), transparent 0), var(--silk-grain), linear-gradient(90deg, rgba(16, 10, 6, .42), transparent .25rem 60%, rgba(16, 10, 6, .26)), linear-gradient(90deg, color-mix(in srgb, var(--yi) 84%, #fff), var(--yi)); }
+.ag-sj-qian { box-sizing: border-box; max-height: 68%; min-height: 9rem; padding: .625rem .1875rem .75rem; background: var(--paper-grain), linear-gradient(180deg, #f7efdb, #e9dcbb); box-shadow: 0 1px 3px rgba(0, 0, 0, .4), inset 0 0 0 1px rgba(120, 90, 50, .35), inset 0 0 0 .1875rem #f3ead2, inset 0 0 0 .25rem rgba(120, 90, 50, .3); }
+.ag-sj-qian > b { display: block; writing-mode: vertical-rl; max-height: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 var(--fs-4)/1.75rem var(--f-print); letter-spacing: .12em; }
+.ag-sj-tab { writing-mode: vertical-rl; padding: .5rem .25rem; border: 0; cursor: pointer; background: none; color: rgba(255, 246, 226, .86); font: 400 var(--fs-3)/1.5 var(--f-kai); letter-spacing: .3em; box-shadow: inset 0 0 0 1px rgba(255, 240, 210, .3); }
+.ag-sj-tab:hover { color: #fff; box-shadow: inset 0 0 0 1px rgba(255, 240, 210, .75); }
+.ag-sj-tab.on { color: #3a2010; background: #efe3c4; }
+
+/* 左头的轴：剩得越少越细。上下露出轴头 */
+.ag-sj-zhou { --cu: calc(.875rem + var(--rest, 1) * 1.125rem); position: absolute; z-index: 1; left: 0; top: -.0625rem; bottom: -.0625rem; width: 2.25rem; padding: 0; border: 0; cursor: pointer; pointer-events: auto; background: none; }
+.ag-sj-zhou > i { position: absolute; left: 0; top: 0; bottom: 0; width: var(--cu); background: var(--paper-grain), linear-gradient(90deg, #8f744c, #e3cf9f 22%, #f8eed2 46%, #dcc692 74%, #8a6e45); box-shadow: .25rem 0 .625rem rgba(40, 22, 8, .42), 0 0 0 1px rgba(80, 52, 24, .5); }
+.ag-sj-zhou > i::before, .ag-sj-zhou > i::after { content: ''; position: absolute; left: 24%; right: 24%; height: .4375rem; background: linear-gradient(90deg, #2a140a, #8a4a28 38%, #5c2c16 62%, #221008); border-radius: .125rem; }
+.ag-sj-zhou > i::before { top: -.375rem; }
+.ag-sj-zhou > i::after { bottom: -.375rem; }
+/* 牙签：系在轴上的一小片 */
+.ag-sj-zhou > u { position: absolute; left: calc(var(--cu) / 2 - .625rem); top: 38%; width: 1.25rem; box-sizing: border-box; padding: 1rem 0 .5rem; text-align: center; text-decoration: none; font: 400 var(--fs-3)/1.3 var(--f-kai); color: #5a2415; border-radius: .1875rem .1875rem .625rem .625rem;
+  background: radial-gradient(circle at 50% .5rem, #6a4a2a .125rem, transparent .1875rem), linear-gradient(90deg, #dccb9f, #fbf5e4 45%, #e2d2a8); box-shadow: 0 .125rem .375rem rgba(40, 20, 8, .5), inset 0 0 0 1px rgba(120, 90, 50, .4); transition: translate var(--t-1); }
+.ag-sj-zhou > u::before { content: ''; position: absolute; left: 50%; bottom: calc(100% - .5rem); height: 1.25rem; width: 1px; background: #7a3424; }
+.ag-sj-zhou:hover > u { translate: 0 .1875rem; color: var(--verm); }
+
+/* 纸：乌丝栏一行一格，行高是死数，章名再大也占一格 */
+.ag-sj-zhi { position: absolute; inset: 0 calc(var(--bao) + var(--jing)) var(--di) 0; display: flex; flex-direction: row-reverse; }
+.ag-sj-zhi[hidden], .ag-sj-mu[hidden] { display: none; }
+.ag-sj-xi, .ag-sj-brow, .ag-sj-mu { box-sizing: border-box; padding: calc(var(--tian) + .25rem) 0 .5rem; writing-mode: vertical-rl; font: 400 var(--fs-4) var(--f-kai); line-height: round(1.9em, 1px); letter-spacing: .04em; }
+.ag-sj-xi { flex: 1; min-width: 0; overflow: auto hidden; overflow-anchor: none; scrollbar-width: none; user-select: text; cursor: text; }
+.ag-sj-xi:focus-visible, .ag-sj-mu:focus-visible, .ag-sj-shu:focus-visible { outline: 0; }
+.fan > .ag-sj-xi { font-family: var(--f-print); font-size: calc(var(--fs-4) * 1.12); line-height: round(1.7em, 1px); }   /* 刻本字身小，放大一成 */
+.ag-zhi { position: relative; contain: layout style; background: repeating-linear-gradient(270deg, var(--jie) 0 1px, transparent 1px 1lh); }
+.ag-zhi + .ag-zhi { background: linear-gradient(270deg, rgba(90, 60, 30, .16), transparent .1875rem), repeating-linear-gradient(270deg, var(--jie) 0 1px, transparent 1px 1lh); }   /* 接纸处 */
+.ag-zhi > p { position: relative; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ag-zhi > .tou { padding-top: calc(var(--shen, 0) * 1em + .5em); font-size: 1.2em; letter-spacing: .1em; }
+.ag-zhi > .tou > i { display: none; }
+/* 国师读过的：天头一道朱线，起头处注一句 */
+.ag-zhi > .du::before { content: ''; position: absolute; left: 0; right: 0; top: -1rem; height: .125rem; background: var(--verm); opacity: .72; }
+.ag-zhi > .qi::after { content: '国师读过'; position: absolute; right: .25rem; top: -2.0625rem; writing-mode: horizontal-tb; white-space: nowrap; font: 400 var(--fs-1)/1rem var(--f-kai); letter-spacing: .06em; color: var(--verm); }
+.ag-zhi > .liang::before { animation: ag-sj-liang 2.4s var(--ease-in-out); }
+@keyframes ag-sj-liang { 12%, 70% { opacity: 1; scale: 1 2.6; } }
+/* 找着的字：右边一字一点 */
+.ag-sj mark { padding-right: .3125rem; color: inherit; background: radial-gradient(circle, var(--verm) .125rem, transparent .15625rem) 100% 0 / .3125rem 1.04em repeat-y; }
+.ag-sj mark.now { background-color: rgba(163, 40, 27, .17); }
+.ag-sj-zhong { display: flex; align-items: center; gap: 1.5em; padding: 0 1.5em; color: var(--ink-faint); }
+.ag-sj-zhong > p { margin: 0; }
+.ag-sj-zhong > button { padding: 0; border: 0; cursor: pointer; font: inherit; letter-spacing: inherit; color: var(--ink); background: none; }
+.ag-sj-zhong > button:hover { color: var(--verm); }
+.ag-sj-wu { margin: 0; padding: 2em 3em; color: var(--ink-faint); }
+
+/* 表：一条一行，栏头常摆在右首 */
+[data-kind="table"] > .ag-sj-xi { overflow: auto; scrollbar-width: thin; font-size: var(--fs-3); }
+.ag-sj-brow { position: absolute; z-index: 1; top: 0; bottom: 0; right: 0; overflow: hidden; pointer-events: none; font-size: var(--fs-3); background: linear-gradient(rgba(120, 84, 40, .16), rgba(120, 84, 40, .16)), linear-gradient(180deg, #f2e5c4, #ebdab1); box-shadow: -.125rem 0 .375rem rgba(60, 36, 14, .3), -1px 0 0 var(--mo); }
+.ag-sj-brow > p { margin: 0 .375rem; }
+.lan { display: grid; grid-template-columns: var(--lan); width: max-content; }
+.ag-zhi > .lan { padding: 0; }
+.lan.biao { background: rgba(120, 84, 40, .13); box-shadow: -1px 0 0 var(--mo); }
+.lan > span { box-sizing: border-box; min-block-size: 1lh; padding: .25em 0 .5em; white-space: pre-wrap; overflow-wrap: anywhere; border-top: 1px solid var(--jie); }
+.lan > span:first-child { border-top: 0; }
+.ag-zhi > .lan:hover { background: rgba(163, 40, 27, .06); }
+
+/* 目录：卷名起一行，底下的篇名挨着写 */
+.ag-sj-mu { position: absolute; inset: 0 calc(var(--bao) + var(--jing)) var(--di) 0; overflow: auto hidden; scrollbar-width: none; background: repeating-linear-gradient(270deg, var(--jie) 0 1px, transparent 1px 1lh) local; }
+.ag-sj-mu > h4 { margin: 0; font: inherit; font-size: 1.3em; font-family: var(--f-title); letter-spacing: .3em; }
+.ag-sj-mu > p { margin: 0; }
+.ag-sj-mu > .gua { padding-inline-start: 2em; text-indent: -2em; }
+.ag-sj-mu button { position: relative; display: inline; margin: 0 0 1.25em; padding: 0; border: 0; cursor: pointer; text-align: start; font: inherit; line-height: inherit; letter-spacing: inherit; color: var(--ink-soft); background: none; }
+.ag-sj-mu .juan { color: var(--ink); font-size: 1.12em; }
+.ag-sj-mu button:hover, .ag-sj-mu .now { color: var(--verm); }
+.ag-sj-mu .none { opacity: .38; }
+.ag-sj-mu .du > span { padding-right: .3125rem; background: radial-gradient(circle, transparent .09375rem, var(--verm) .125rem .17rem, transparent .1875rem) 100% .125em / .375rem .75em no-repeat; }
+.ag-sj-mu small { margin-top: .25em; font: 400 var(--fs-1)/1 var(--f-kai); letter-spacing: 0; color: var(--verm); text-combine-upright: all; }
+
+/* JSON：横写，一层一页 */
+.ag-sj-shu { position: absolute; z-index: 2; inset: var(--tian) calc(var(--bao) + var(--jing)) var(--di) 1.5rem; padding: .625rem 1.5rem 1rem; overflow: hidden auto; scrollbar-width: thin; }
+.ag-sj-shu nav { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .375rem; color: var(--ink-faint); }
+.ag-sj-shu nav > button { padding: 0; border: 0; cursor: pointer; font: inherit; color: var(--ink-soft); background: none; }
+.ag-sj-shu nav > button:hover { color: var(--verm); }
+.ag-sj-shu nav > button:last-child { color: var(--ink); }
+.ag-sj-shu .shuo { margin: .25rem 0 .5rem; color: var(--ink-faint); font-size: var(--fs-1); }
+.ag-sj-shu ul { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--ws-line-2); }
+.ag-sj-shu li { border-bottom: 1px dashed var(--ws-line); }
+.ag-sj-shu li > * { box-sizing: border-box; display: grid; grid-template-columns: minmax(6rem, 14rem) minmax(0, 1fr) auto; gap: 0 1rem; align-items: baseline; width: 100%; padding: .1875rem .375rem; border: 0; text-align: start; font: 400 var(--fs-2)/1.65 var(--f-kai); color: var(--ink); background: none; }
+.ag-sj-shu li > button { cursor: pointer; }
+.ag-sj-shu li > button:hover { background: var(--ws-tint); }
+.ag-sj-shu li b { font: 400 var(--fs-1)/1.6 var(--ws-mono); color: var(--ink-soft); overflow-wrap: anywhere; }
+.ag-sj-shu li span { overflow-wrap: anywhere; }
+.ag-sj-shu li small { font-size: var(--fs-1); color: var(--ink-faint); }
+.ag-sj-shu li.now > * { background: rgba(163, 40, 27, .1); box-shadow: inset .125rem 0 0 var(--verm); }
+.ag-sj-shu .zhao li > * { grid-template-columns: minmax(0, 1fr) auto; padding: .375rem; }
+.ag-sj-shu .zhao span { grid-column: 1 / -1; }
+.ag-sj-shu .hui { margin-left: auto; color: var(--verm); }
+.ag-sj-shu mark { padding: 0 0 .1875rem; background: radial-gradient(circle, var(--verm) .125rem, transparent .15625rem) 0 100% / 1em .3125rem repeat-x; }
+.ag-sj-shu .geng { margin: .5rem 0; padding: .125rem .5rem; border: 0; cursor: pointer; font: inherit; color: var(--verm); background: none; }
+.ag-sj-shu .wen { max-width: 46rem; font-size: var(--fs-4); line-height: 1.9; }
+.ag-sj-shu .wen > p { margin: 0 0 .5rem; }
+
+/* 地脚：左边找字，当中一道尺（书头在右），右边写着在哪一章 */
+.ag-sj-jiao { position: absolute; z-index: 2; left: 2.25rem; right: calc(var(--bao) + var(--jing) + .875rem); bottom: 0; height: calc(var(--di) - .25rem); display: flex; align-items: center; gap: 1rem; font-size: var(--fs-2); color: var(--ink-soft); }
+.ag-sj-xun { flex: 0 1 15rem; min-width: 8rem; display: flex; align-items: center; gap: .375rem; border-bottom: 1px solid var(--ws-line-2); }
+.ag-sj-xun:focus-within { border-bottom-color: var(--verm); }
+.ag-sj-xun > .ag-ic { flex: none; width: .9375rem; height: .9375rem; color: var(--ink-faint); }
+.ag-sj-find { flex: 1; min-width: 0; padding: .125rem 0; border: 0; background: none; font: 400 var(--fs-2)/1.5 var(--f-kai); color: var(--ink); }
+.ag .ag-sj-find:focus-visible { outline: 0; }
+.ag-sj-find::placeholder { color: var(--ink-faint); opacity: .8; }
+.miss .ag-sj-find { color: var(--verm); }
+.ag-sj-hits { flex: none; display: flex; align-items: center; gap: .25rem; min-width: 5rem; }
+.ag-sj-hits > small { font-size: var(--fs-1); white-space: nowrap; }
+.ag-sj-go { width: 1.25rem; height: 1.5rem; padding: 0; border: 0; cursor: pointer; color: var(--ink-soft); background: none; }
+.ag-sj-go::before { content: ''; display: block; width: 0; margin: auto; border: .3125rem solid transparent; border-right: .4375rem solid currentColor; border-left: 0; }
+.ag-sj-go.aft::before { border-right: 0; border-left: .4375rem solid currentColor; }
+.ag-sj-go:hover { color: var(--verm); }
+.ag-sj .ag-sj-chi { flex: 1 1 8rem; max-width: none; }
+.ag-sj-chi::-webkit-slider-runnable-track { background:
+  linear-gradient(270deg, var(--c) calc(var(--at, 0) * 100%), transparent 0) 0 50% / 100% .1875rem no-repeat,
+  linear-gradient(rgba(90, 66, 33, .28), rgba(90, 66, 33, .28)) 0 50% / 100% .1875rem no-repeat; }
+.ag-sj-at { flex: 0 1 auto; max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-sj[data-view="mu"] :is(.ag-sj-chi, .ag-sj-at), .ag-sj-jiao.whole .ag-sj-chi, .ag-sj-jiao.json :is(.ag-sj-chi, .ag-sj-at) { visibility: hidden; }
+
+/* 选中了几个字：旁边一张小签 */
+.ag-sj-zhao { position: absolute; z-index: 3; writing-mode: vertical-rl; padding: .5rem .25rem; border: 0; cursor: pointer; font: 400 var(--fs-2)/1.4 var(--f-kai); letter-spacing: .16em; color: #fff4e0; background: linear-gradient(180deg, #b13423, #8d2115); box-shadow: 0 .125rem .5rem rgba(40, 20, 8, .45), inset 0 0 0 1px rgba(255, 230, 200, .35); }
+.ag-sj-zhao:hover { background: linear-gradient(180deg, #c23c2a, #9c2719); }

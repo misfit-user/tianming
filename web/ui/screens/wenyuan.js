@@ -4,7 +4,9 @@
 import { h, replaceChildren } from '../core/dom.js';
 import { bus } from '../core/bus.js';
 import { num } from '../core/numerals.js';
+import { seeker } from '../core/hanzi.js';
 import { hant } from '../core/hant.js';
+import { ce } from '../kit/index.js';
 
 const toast = (text) => bus.emit('kernel:toast', { text });
 const SORTS = [['recent', '近作'], ['quality', '品第'], ['author', '作者']];
@@ -19,7 +21,6 @@ export function createWenyuan({ root, game, profile, onPerson }) {
   let onlyKept = false;
   let hideBanned = false;
   let sort = 'recent';
-  let opened = false;
 
   const title = h('h2');
   const tally = h('small');
@@ -28,19 +29,14 @@ export function createWenyuan({ root, game, profile, onPerson }) {
   const cats = h('div.wy-chips.cats');
   const genres = h('div.wy-chips.genres');
   const tools = h('div.wy-tools');
-  const list = h('div.wy-list');
-  const left = h('section.ce-leaf.left.wy-left', h('header.ce-head', title, tally), statsEl, h('div.ce-tools', search), cats, genres, tools, list);
-  const right = h('section.ce-leaf.right.wy-right');
-  const shut = h('button.ce-close.q-yapai', { type: 'button', onclick: () => hide() }, '合册');
-  const book = h('div.ce-book', h('div.ce-ling'), left, h('div.ce-gutter'), right, shut);
-  const ov = h('div.ce-ov.wy-ov', { role: 'dialog' }, book);
-  ov.addEventListener('pointerdown', (e) => { if (e.target === ov) hide(); });
-  root.append(ov);
+  const list = h('div.ce-mu.wy-list');
+  const bk = ce({ root, id: 'wy', left: [h('header.ce-head', title, tally), statsEl, h('div.ce-tools', search), cats, genres, tools, list] });
+  const right = bk.right;
 
   const T = () => profile().wenyuan || { title: '文苑', sub: '', acts: [] };
 
   function rows() {
-    const out = all.filter((x) => (!cat || x.cat === cat) && (!genre || x.genre === genre) && (!onlyKept || x.preserved) && (!hideBanned || !x.forbidden) && (!q || x.needle.includes(q)));
+    const hit = seeker(q), out = all.filter((x) => (!cat || x.cat === cat) && (!genre || x.genre === genre) && (!onlyKept || x.preserved) && (!hideBanned || !x.forbidden) && hit(x.needle));
     if (sort === 'quality') out.sort((a, b) => b.quality - a.quality);
     else if (sort === 'author') out.sort((a, b) => a.author.localeCompare(b.author, 'zh'));
     else out.sort((a, b) => (a.preset - b.preset) || ((b.turn ?? -1) - (a.turn ?? -1)) || (b.idx - a.idx));
@@ -74,7 +70,7 @@ export function createWenyuan({ root, game, profile, onPerson }) {
     const was = sel;
     if (!rs.some((x) => x.id === sel)) sel = (rs[0] || {}).id || '';
     replaceChildren(list, rs.length ? rs.map(item) : [h('p.ce-unk', all.length ? '篇帙寂寂　无合此检之作' : '暂无文事作品——士大夫因境遇、际遇、心境而作，随推演自然生成')]);
-    if (sel !== was && opened) renderFolio();
+    if (sel !== was && bk.opened) renderFolio();
   }
   function item(x) {
     return h('button.wy-item.' + x.cat + (x.id === sel ? '.on' : ''), { type: 'button', dataset: { id: x.id }, onclick: () => { sel = x.id; markSel(); renderFolio(); } },
@@ -162,7 +158,7 @@ export function createWenyuan({ root, game, profile, onPerson }) {
       const done = x.pending.has(k);
       return h('button.q-yapai' + (k === 'ban' ? '.danger' : ''), { type: 'button', disabled: done, title: done ? `已入${profile().ling.suggest}，待颁行` : '', onclick: () => doAct(x, k, label) }, done ? `${label}·已拟` : label);
     });
-    replaceChildren(right, head, ...body, acts.length ? h('div.wy-acts', acts) : null);
+    replaceChildren(right, head, ...body, acts.length ? h('div.ce-foot', acts) : null);
     right.scrollTop = 0;
   }
   function jump(id) {
@@ -176,7 +172,7 @@ export function createWenyuan({ root, game, profile, onPerson }) {
     if (b) b.scrollIntoView({ block: 'nearest' });
   }
   function person(n) {
-    hide();
+    bk.close();
     onPerson(n);
   }
 
@@ -198,20 +194,11 @@ export function createWenyuan({ root, game, profile, onPerson }) {
     if (id && all.some((x) => x.id === id)) { sel = id; cat = ''; genre = ''; q = ''; search.value = ''; }
     renderLeft();
     renderFolio();
-    ov.setAttribute('aria-label', T().title);
-    ov.classList.add('on');
-    opened = true;
+    bk.name(T().title);
+    bk.open();
     const b = list.querySelector(`[data-id="${sel}"]`);
     if (b) b.scrollIntoView({ block: 'nearest' });
   }
-  function hide() {
-    ov.classList.remove('on');
-    opened = false;
-  }
-  window.addEventListener('keydown', (e) => {
-    if (!opened || document.querySelector('.q-juan-veil')) return;
-    if (e.key === 'Escape') { e.stopPropagation(); hide(); }
-  }, true);
-  game.on('game:changed', () => { if (opened) reload(); });
-  return { show, hide, get opened() { return opened; } };
+  game.on('game:changed', () => { if (bk.opened) reload(); });
+  return { show, hide: bk.close, get opened() { return bk.opened; } };
 }

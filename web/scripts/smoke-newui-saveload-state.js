@@ -43,6 +43,7 @@ function check(cond, msg) {
       'ui/core/numerals.js',
       'ui/core/dom.js',
       'ui/core/hant.js',
+      'ui/core/hanzi.js',
       'ui/core/places.js',
       'ui/core/plain.js',
       'ui/core/settings.js',
@@ -437,6 +438,13 @@ function check(cond, msg) {
     game.setViewAs('袁崇焕');
     await game.leave();
     check(game.viewAs === null, '离局（game.leave）自动复位借视角 viewAs');
+
+    // 官方剧本玩过一局，内存里换成了全文、不再带懒加载的记号：回到启幕仍认得它是官方卷，照旧立在图上开场的地方
+    const keptP = windowStub.P;
+    windowStub.TMOfficialScenarioManifest = { entries: [{ id: 'sc-a', seat: [1228, 541.8] }, { id: 'sc-b', seat: null }] };
+    windowStub.P = { ...keptP, scenarios: [{ id: 'sc-a', name: '甲卷', characters: [{}] }, { id: 'sc-b', name: '乙卷', _lazyOfficial: true }, { id: 'sc-mine', name: '自撰' }] };
+    check(JSON.stringify(game.scenarios().map((s) => [s.official, s.seat])) === '[[true,[1228,541.8]],[true,null],[false,null]]', '官方与否照剧本派生的目录认，玩过的那一卷不会从启幕上消失');
+    windowStub.P = keptP;
 
     // 舆图 layerCache / settleCache：同 turn=1、同 _tmLoadGen，不同剧本/战役不得命中旧缓存
     windowStub.GM = makeWorld({ sid: 'sc_tianqi', campaignId: 'tmc_sc1', turn: 1, regionId: 'r_tq', regionName: '顺天府', score: 20, prosperity: 30 });

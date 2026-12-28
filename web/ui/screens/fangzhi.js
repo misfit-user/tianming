@@ -8,8 +8,8 @@
 // 本方府州的营造卷可「兴造」：剧本工籍点选，或自拟营造（配了模型可先请有司核议），录入议事清册，颁行后由回合推演核办（game.yingzao）。
 import { h, replaceChildren } from '../core/dom.js';
 import { bus } from '../core/bus.js';
-import { num, numText, roundSig } from '../core/numerals.js';
-import { juan, qianzi, shu, yapaiOff } from '../kit/index.js';
+import { num, numText, about, roundSig } from '../core/numerals.js';
+import { juan, openScrolls, qianzi, shu, yapaiOff } from '../kit/index.js';
 import { plainError } from '../core/plain.js';
 
 const toast = (text) => bus.emit('kernel:toast', { text });
@@ -17,8 +17,8 @@ const toast = (text) => bus.emit('kernel:toast', { text });
 const digits = numText;
 // 数：大数取四位有效，按记数设置写；负数前加「−」；字里夹的整数也按记数设置改写
 const PUBLIC_VOLS = new Set(['fengwu', 'yingzao', 'renwu']);
-const BAND_VOL = { 户口: 'huyi', 实征: 'caifu', 驻军: 'junbei', 吏治: 'zhiguan' };
-const roughOf = (v) => (typeof v === 'number' ? (Math.abs(v) < 10 ? '寥寥' : `约${num(roundSig(Math.abs(v), 1))}`) : v);
+export const BAND_VOL = { 户口: 'huyi', 实征: 'caifu', 驻军: 'junbei', 吏治: 'zhiguan' };
+const roughOf = (v) => (typeof v === 'number' ? about(v) : v);
 // 吏治那个数是浊度，越高越差（内核 GRADE_BANDS.office：清中浊蠹）：大字写等第，数落到小字并写明是浊度，不然「吏治九十二」读着像好事
 const isOffice = (x) => x.k === '吏治' && x.sub;
 // 读数带一格：大略时民心吏治写等第，余者写约数
@@ -592,7 +592,7 @@ export function createFangzhi({ root, game, profile, onPerson, onFaction, role =
     bus.emit('zhi:hidden', {});
   }
   window.addEventListener('keydown', (e) => {
-    if (!opened || document.querySelector('.q-juan-veil')) return;
+    if (!opened || openScrolls()) return;
     if (e.key === 'Escape') { e.stopPropagation(); hide(); }
   }, true);
   game.on('game:changed', () => {

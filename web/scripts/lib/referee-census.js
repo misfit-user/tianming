@@ -138,7 +138,7 @@ const ROWS = [
   ['era_state_delta', '势', { kind:'eraStability', note:'只记全局社会稳定一步，不改朝代阶段' }],
   ['global_state_delta', '势', { kind:'taxPressure', note:'只认全局税压一步，不改赋税或钱粮' }],
   ['fengwen_snippets', '发消息', { kind: 'message', why: '只收专项推演（sc1c）那份，推演阶段就进了风闻录事' }],
-  ['anyPathChanges', '任意改', { kind: 'anyPath', note: '兜底标量写口，禁写聚合量与已有专门写口领地，自动记缺口单' }],
+  ['anyPathChanges', '任意改', { kind: 'edit', note: '通用改账：局里有的照路径改，先看后写，走引擎自己的落账；动了会坏局的、另有整套写法的、引擎算出来的指给别处' }],
   ['changes', '任意改', { note: '旧格式的通用变化，按路径落' }],
 
   // —— 成史（3.13）——

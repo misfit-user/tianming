@@ -1,0 +1,82 @@
+// scripts/lib-referee-turn.js — 裁判整回合测试共用：天启真开局，真的过一回合（_endTurnInternal，裁判模式），只有模型是桩
+//
+// turn(act, opts)：opts.order 是这回合的诏令，opts.looks 是调卷那一轮并着查的，opts.before(c) 开局后、过回合前再摆一下局面。
+//   act(round, { said, order }) 是裁判在诏令那件上要做的调用，回 [[工具, 参数]…]，回 null 就是那件办完了；别的件桩一律照旧结掉，收工写记要。
+'use strict';
+const assert = require('assert/strict');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const B = require('./smoke-start-game-data-integrity');
+const { fixture } = require('./lib-storage-read-deadlines');
+
+const SID = 'sc-tianqi7-1627';
+const SCENARIOS = path.resolve(__dirname, '../../scenarios');
+
+async function start() {
+  const book = fixture(), c = B.loadGame(SID, book.c);
+  c.fetch = async () => { throw Error('no network'); };
+  await c.TM_SaveDB.open();
+  const file = fs.readdirSync(SCENARIOS).find((x) => x.startsWith('天启') && x.endsWith('（官方）.json'));
+  const sc = JSON.parse(fs.readFileSync(path.join(SCENARIOS, file), 'utf8'));
+  const slot = c.findScenarioById(SID);
+  Object.assign(slot, sc, { map: sc.map || sc.mapData, mapData: sc.mapData || sc.map });
+  delete slot._lazyOfficial; delete slot._officialRef;
+  await c.TMOfficialScenarioLoader.ensure(SID);
+  c.P.ai.key = '';
+  let entered = false;
+  c.GameHooks.on('enterGame:after', () => { entered = true; });
+  vm.runInContext('(function(){var s=20261228;Math.random=function(){s=(s*1664525+1013904223)%4294967296;return s/4294967296;};})()', c);
+  c._tmStartRequestEpoch = (c._tmStartRequestEpoch || 0) + 1;
+  c.doActualStart(SID, c._tmStartRequestEpoch);
+  for (let i = 0; i < 600 && !entered; i++) await new Promise((r) => setTimeout(r, 30));
+  assert(entered, '没开成局');
+  return c;
+}
+
+async function turn(act, opts) {
+  const { order: ORDER, looks, before } = opts;
+  const c = await start(), G = c.GM, P = c.P, R = c.TM.Referee;
+  R.Journal.inspect = async () => ({ state: 'unavailable', row: null, sameOwner: false, error: '' }); // 夹具没有本机推演日志库
+  P.conf.refereeModeEnabled = true;
+  Object.assign(P.ai, { key: 'offline', url: 'http://127.0.0.1:9/v1/messages', model: 'stub' });
+  for (const k of ['callAI', 'callAISmart', 'callAIMessages', 'callAIWithTools']) c[k] = async () => { throw Error('offline ' + k); };
+  const find = c.document.getElementById.bind(c.document);
+  const box = { value: ORDER, style: {}, dataset: {}, classList: { add() {}, remove() {}, contains() { return false; } }, addEventListener() {}, setAttribute() {}, getAttribute() { return null; }, querySelector() { return null; }, querySelectorAll() { return []; } };
+  c.document.getElementById = (id) => (id === 'edict-pol' ? box : find(id));
+  const said = [], opening = G.neitang.money;
+  let ids = [], step = 0, seq = 0, orderDone = false, wrapped = false, order = '';
+  c.callAIConversation = async (conv, opt) => {
+    if (opt && opt.id === 'referee-historian') return { ok: true, text: JSON.stringify({ order: JSON.parse(conv.messages[0].text).rows.map((r) => r.id), style: 'annal' }) };
+    const last = conv.messages[conv.messages.length - 1];
+    if (last.role === 'tool') last.results.forEach((r) => said.push([r.name, String(r.content)]));
+    const answer = (calls) => ({ ok: true, stop: calls.length ? 'tool_use' : 'end_turn', usage: { input: 1000, output: 100, context: 1000 },
+      assistant: { role: 'assistant', text: '办。', toolCalls: calls.map(([name, input]) => ({ id: 't' + (++seq), name, input })) } });
+    if (!ids.length) {
+      ids = [...conv.messages[0].text.matchAll(/^- ([A-Za-z0-9_-]+)「([^」]*)/gm)].map((m) => m.slice(1));
+      order = ids.find((x) => x[1].startsWith('玩家诏令'))[0];
+      ids = ids.map((x) => x[0]);
+      return answer([['openMatter', { matter: order }]].concat(looks || []));
+    }
+    if (!orderDone) {
+      const calls = act(++step, { said, order });
+      if (calls) return answer(calls);
+      orderDone = true;
+    }
+    if (!wrapped) {
+      wrapped = true;
+      return answer(ids.filter((id) => id !== order).map((id) => ['closeMatter', { matter: id, account: '本期照旧，因诸司未奏新变，仍依原案办理。', result: '本期无事' }]));
+    }
+    return answer(said.some((r) => r[0] === 'writeMemo') ? [] : [['writeMemo', { summary: '本期朝局有更张，陕西赈务待续。', sources: [order], openThreads: ['陕西赈务'] }]]);
+  };
+  if (before) before(c);
+  await c._endTurnInternal({ postTurnCourt: false });
+  for (let i = 0; i < 40 && G.busy; i++) await new Promise((r) => setTimeout(r, 100));
+  assert.equal(G.turn, 2, '回合没过去');
+  const seat = (name) => R.Office.seatsOf(G, G.chars.find((x) => x.name === name));
+  const history = G.shijiHistory[G.shijiHistory.length - 1];
+  return { c, G, said, seat, opening, silver: G.neitang.money, history, badge: history.refereeCloseout.badge, text: String(history.zhengwen || history.shizhengji || history.html) };
+}
+const results = (run, tool) => run.said.filter((r) => r[0] === tool).map((r) => r[1]);
+
+module.exports = { start, turn, results };

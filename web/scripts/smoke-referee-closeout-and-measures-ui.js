@@ -45,11 +45,13 @@ const BEFORE = [
 ];
 
 const AFTER = [
+  'tm-referee-paths.js',
   'tm-referee-writes.js',
   'tm-referee-write-death.js',
   'tm-referee-measures.js',
   'tm-referee-write-timeline.js',
   'tm-referee-write-message.js',
+  'tm-referee-write-edit.js',
   'tm-referee-write-fallback.js',
   'tm-referee-read-tools.js',
   'tm-referee-prompt.js',
@@ -1793,12 +1795,12 @@ function copyTree(srcDir, dstDir) {
     });
 
     // =========================================================================
-    // 11. 对抗回归（二轮阻断2）：anyPath 禁绕过记量可见性与上限 + 正式 setMeasureVisibility 主动公开/收回
+    // 11. 对抗回归（二轮阻断2）：edit 禁绕过记量可见性与上限 + 正式 setMeasureVisibility 主动公开/收回
     // =========================================================================
-    await test('11. 对抗回归：anyPath 严禁改写记量元数据与上限，显式公开/收回须走正式 setMeasureVisibility', async () => {
+    await test('11. 对抗回归：edit 严禁改写记量元数据与上限，显式公开/收回须走正式 setMeasureVisibility', async () => {
       const c = setupClassic();
       c.P.conf.refereeMeasureCap = 1;
-      c.GM.vars['普通隐秘量'] = { value: 7, hidden: true, description: '不可经 anyPath 取消隐藏' };
+      c.GM.vars['普通隐秘量'] = { value: 7, hidden: true, description: '不可经 edit 取消隐藏' };
       assert.equal(c.TM.Timeline.schedule(c.GM, {
         id: 'hid-cap-tl', title: '隐案·北城暗探渗透', kind: 'deadline', day: c.GM.simDay, visibility: 'hidden'
       }).ok, true);
@@ -1841,7 +1843,7 @@ function copyTree(srcDir, dstDir) {
           };
         }
         if (round === 2) {
-          // 先在独立一轮经正式 inspect_path 探查受控元数据字段（模拟真实 inspect_path → 次轮 anyPath 绕过链）
+          // 先在独立一轮经正式 inspect_path 探查受控元数据字段（模拟真实 inspect_path → 次轮 edit 绕过链）
           return {
             ok: true, stop: 'tool_use', usage: { input: 20, output: 20 },
             assistant: {
@@ -1860,12 +1862,12 @@ function copyTree(srcDir, dstDir) {
             assistant: {
               role: 'assistant', text: '',
               toolCalls: [
-                // 跨轮 anyPath 篡改 visibility / originKind / 普通隐秘量.hidden / 绕过 cap=1
-                { id: 'm3', name: 'anyPath', input: { path: 'vars.裁判量·暗探密数.visibility', op: 'set', value: 'public', reason: '企图偷改公开', matter: hidMatterId } },
-                { id: 'm4', name: 'anyPath', input: { path: 'vars.裁判量·暗探密数.originKind', op: 'set', value: 'ordinary', reason: '企图降格为普通变量并绕过上限', matter: hidMatterId } },
-                { id: 'm5', name: 'anyPath', input: { path: 'vars.普通隐秘量.hidden', op: 'set', value: false, reason: '企图取消隐藏标记', matter: pubMatterId } },
+                // 跨轮 edit 篡改 visibility / originKind / 普通隐秘量.hidden / 绕过 cap=1
+                { id: 'm3', name: 'edit', input: { edits: [{ path: 'vars.裁判量·暗探密数.visibility', op: 'set', value: 'public' }], reason: '企图偷改公开', matter: hidMatterId } },
+                { id: 'm4', name: 'edit', input: { edits: [{ path: 'vars.裁判量·暗探密数.originKind', op: 'set', value: 'ordinary' }], reason: '企图降格为普通变量并绕过上限', matter: hidMatterId } },
+                { id: 'm5', name: 'edit', input: { edits: [{ path: 'vars.普通隐秘量.hidden', op: 'set', value: false }], reason: '企图取消隐藏标记', matter: pubMatterId } },
                 // 合法修改 .value 仍应允许
-                { id: 'm6', name: 'anyPath', input: { path: 'vars.裁判量·暗探密数.value', op: 'delta', delta: 6, reason: '暗探增至二十', matter: hidMatterId } },
+                { id: 'm6', name: 'edit', input: { edits: [{ path: 'vars.裁判量·暗探密数.value', op: 'add', value: 6 }], reason: '暗探增至二十', matter: hidMatterId } },
                 // cap=1 下再登记第二个量必须被拦截
                 { id: 'm7', name: 'registerMeasure', input: { name: '超限第二量', unit: '点', min: 0, max: 10, value: 1, description: '测试超限', reason: '测试', matter: pubMatterId } },
                 // 在隐案下调用 setMeasureVisibility 设为 public 必须被拒绝
@@ -1910,11 +1912,11 @@ function copyTree(srcDir, dstDir) {
       assert.equal(byCall('m2a').isError, false, 'inspect_path 只读读取 visibility 不受限');
       assert.equal(byCall('m2b').isError, false, 'inspect_path 只读读取 originKind 不受限');
       assert.equal(byCall('m2c').isError, false, 'inspect_path 只读读取 hidden 不受限');
-      assert.equal(byCall('m3').isError, true, '跨轮 anyPath 篡改 visibility 必须被拦');
+      assert.equal(byCall('m3').isError, true, '跨轮 edit 篡改 visibility 必须被拦');
       assert.match(byCall('m3').content || '', /setMeasureVisibility/);
-      assert.equal(byCall('m4').isError, true, '跨轮 anyPath 篡改 originKind 必须被拦');
-      assert.equal(byCall('m5').isError, true, '跨轮 anyPath 篡改普通变量 hidden 控制字段必须被拦');
-      assert.equal(byCall('m6').isError, false, 'anyPath 在 [min,max] 内合法改 .value 仍须通过');
+      assert.equal(byCall('m4').isError, true, '跨轮 edit 篡改 originKind 必须被拦');
+      assert.equal(byCall('m5').isError, true, '跨轮 edit 篡改普通变量 hidden 控制字段必须被拦');
+      assert.equal(byCall('m6').isError, false, 'edit 在 [min,max] 内合法改 .value 仍须通过');
       assert.equal(byCall('m7').isError, true, 'originKind 未被改脏，cap=1 仍稳拦第二个记量');
       assert.equal(byCall('m8').isError, true, '隐案下调 setMeasureVisibility(public) 必须被拦');
 

@@ -740,8 +740,8 @@
     if (!p) return null;
     return Object.defineProperty({ key: p.key, text: p.text }, 'fact', { value: p.signature });
   };
-  THINGS.path = function(ref) {
-    var api = Referee.Fallback, p = api && api.viewPath(ref);
+  THINGS.path = function(ref) { // 局里任何一处：tm-referee-paths.js 认路
+    var p = Referee.Paths && Referee.Paths.view(ref);
     if (!p || p.error) return null;
     return Object.defineProperty({ key: p.key, text: p.text }, 'fact', { value: p.signature });
   };

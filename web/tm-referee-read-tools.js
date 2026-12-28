@@ -567,46 +567,31 @@
     return { ok: false, reason: '不支持的 kind：' + kind };
   }
 
-  async function inspectPath(input, ctx) {
-    var g = world();
+  function inspectPath(input, ctx) {
+    var g = world(), Paths = Referee.Paths;
     if (!g) return { ok: false, reason: '当前世界未就绪' };
-    var rawPath = str(input.path);
-    if (!rawPath) return { ok: false, reason: '须写明要查的路径（path）' };
-
-    var lines = [];
-    // 若对应裁判自定义记量，同步登记 measure: 与 path: 两处先看后写键
-    var M = Referee.Measures;
-    if (M && typeof M.get === 'function') {
-      var bareMatch = rawPath.replace(/^GM\./i, '').match(/^(?:vars\.)?(裁判量·[^.]+)(?:\.value)?$/);
-      if (bareMatch) {
-        var mv = safeShow(ctx, 'measure:' + bareMatch[1]);
-        if (mv && mv.text) lines.push('【裁判量】' + mv.text);
-      }
-    }
-    var pv = safeShow(ctx, 'path:' + rawPath);
-    if (pv && pv.text) lines.push('【标量现值】' + pv.text);
-
-    var ar = agentRead();
-    if (ar && typeof ar.handle === 'function') {
-      var got = await ar.handle('get_field', { path: rawPath }, { GM: g });
-      if (got && got.text) {
-        if (!lines.length || got.text.length > 80) lines.push(got.text);
-      }
-    } else if (!lines.length) {
-      var U = TM.AIChange && TM.AIChange.PathUtils;
-      if (U && typeof U.resolvePath === 'function') {
-        var r = U.resolvePath(g, U.normalizeCoreVarPath ? U.normalizeCoreVarPath(rawPath) : rawPath);
-        if (r && r.exists) lines.push(rawPath + ' = ' + clip(JSON.stringify(r.value), 1800));
-      }
-    }
-    if (!lines.length) return { ok: false, reason: '未找到路径「' + rawPath + '」' };
-    return { ok: true, text: lines.join('\n') };
+    if (!Paths) return { ok: false, reason: '路径工具未装上（TM.Referee.Paths）' };
+    var raw = str(input.path), f = Paths.find(g, raw);
+    if (!raw) return { ok: false, reason: '须写明要查的路径（path）' };
+    if (f.error) return { ok: false, reason: f.error };
+    var seen = safeShow(ctx, 'path:' + raw), v = f.hits[0].value, lines = [], M = Referee.Measures, m = /^vars\.(裁判量·[^.]+)/.exec(f.at);
+    if (m && M && M.get && M.get(g, m[1])) { var mv = safeShow(ctx, 'measure:' + m[1]); if (mv && mv.text) lines.push('【裁判量】' + mv.text); }
+    if (f.hits[0].missing) return { ok: false, reason: f.at + ' 还没有' };
+    lines.push(f.many ? (seen && seen.text) || '' : f.at + ' = ' + Paths.outline(v, input.from));
+    var why = Paths.derived(f.at);
+    if (why) lines.push('（' + why + '）');
+    return { ok: true, text: lines.filter(Boolean).join('\n') };
   }
 
   async function searchWorld(input) {
     var g = world();
     if (!g) return { ok: false, reason: '当前世界未就绪' };
     var mode = str(input.mode) || 'search';
+    if (mode === 'search' && Referee.Paths) {
+      if (!str(input.query)) return { ok: false, reason: '缺检索关键词（query）' };
+      var found = Referee.Paths.search(g, input.query, input.limit);
+      return { ok: true, text: found.length ? found.map(function(r) { return '· ' + r.at + '：' + r.text.replace(/\s*\n\s*/g, ' '); }).join('\n') + '\n（冒号前是路径，inspect_path 看，edit 改）' : '没搜到「' + str(input.query) + '」，换个说法；局面大类用 mode=overview 看' };
+    }
     var ar = agentRead();
     if (ar && typeof ar.handle === 'function') {
       if (mode === 'overview') return ar.handle('get_overview', {}, { GM: g });
@@ -771,11 +756,12 @@
       {
         name: 'inspect_path',
         effect: 'read',
-        description: '查字段：读取存档任意路径或自定义裁判量的当前值，并登记先看后写（供 anyPath 改写前核实）。',
+        description: '照路径看局里任何一处的现值，看过才能用 edit 改。大的给一层梗概，接着往下看。',
         parameters: {
           type: 'object', additionalProperties: false,
           properties: {
-            path: { type: 'string', description: 'GM 下的字段路径，如 vars.裁判量·某量.value。' }
+            path: { type: 'string', description: '如 fiscalConfig.taxList、armies.某军.soldiers、place.某府.minxin、officeTree.户部.positions；「*」是每一条。' },
+            from: { type: 'integer', description: '长的从第几条起看，可省。' }
           },
           required: ['path']
         },

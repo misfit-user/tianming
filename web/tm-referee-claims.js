@@ -100,5 +100,28 @@
     return out;
   }
 
-  Referee.Claims = { keep: function(text, use) { return keep(text, use === 'order' ? ORDER_SKIP : ACCOUNT_SKIP); }, personnel: personnel, spending: spending };
+  // ─── 改制度、改常额 ───
+  // 令里写明了要改常账的：加派减免、募兵裁军、加减俸饷、铸钱发钞、设官裁官、岁给年例。只认动词和对象挨着的
+  var CHANGES = [
+    ['tax', /(?:加派|加征|增征|开征|停征|罢征|停收|蠲免|蠲除|减免|减征|豁免|加|增|减|免|罢|停|革)[^，,。；;]{0,8}(?:税|田赋|赋税|加派|派银|辽饷|剿饷|练饷|盐课|茶课|榷|厘金|钱粮)|(?:税率|税额|田赋|赋税|加派|辽饷|剿饷|练饷|盐课|茶课|[^，,。；;]{1,4}税)[^，,。；;]{0,6}(?:加征|加|增|减|免|提高|降|改为|定为)/],
+    ['army', /(?:募|招募|召募|征募|增募|添募|裁汰|裁撤|裁减|汰)[^，,。；;]{0,10}(?:兵|军|勇|卒|壮丁|营)|(?:新立|新建|别立|编立|练)[^，,。；;]{0,6}(?:一军|新军|营)/],
+    ['pay', /(?:加|增|减|裁|停|倍)[^，,。；;]{0,6}(?:俸禄|俸银|俸|月饷|月粮|饷额)|(?:俸禄|月饷|月粮|饷额)[^，,。；;]{0,6}(?:加|增|减|改为|定为)/],
+    ['coin', /(?:改铸|停铸|铸|禁用)[^，,。；;]{0,6}(?:钱|币|当十|当百)|(?:行|发|印|造|停|废)[^，,。；;]{0,4}(?:钞|交子|会子)/],
+    ['yearly', /(?:岁|每年|每岁|年)(?:给|赐|赏|支|拨|输|贡)[^，,。；;]{0,12}(?:银|两|贯|缗|石|匹|帑)|(?:增|减|停|罢|革)[^，,。；;]{0,8}(?:年例|岁赐|岁赏|岁币|岁给)/]
+  ];
+  function changes(g, text) {
+    var said = keep(text, ORDER_SKIP), out = [], API = TM.OfficeCreation;
+    clauses(said).forEach(function(line) {
+      CHANGES.some(function(c) { // 一小句只算一样，前头的先认
+        var m = c[1].exec(line);
+        if (m && !(c[0] === 'tax' && /(?:增|添|新|创)设|设立|(?:拨|发|解|欠|催|追)[^，,。；;]{0,4}(?:辽饷|剿饷|练饷|钱粮)/.test(line))) { out.push({ kind: c[0], raw: line.slice(0, 40) }); return true; }
+        return false;
+      });
+    });
+    var made = API && g && Array.isArray(g.officeTree) && said ? API.fromEdict(said, g.officeTree) : null;
+    ((made && made.changes) || []).forEach(function(c) { out.push({ kind: 'office', raw: '设' + str(c.newDept || c.dept) + (c.position ? '·' + c.position : '') }); });
+    return out;
+  }
+
+  Referee.Claims = { changes: changes, keep: function(text, use) { return keep(text, use === 'order' ? ORDER_SKIP : ACCOUNT_SKIP); }, personnel: personnel, spending: spending };
 })(typeof window !== 'undefined' ? window : globalThis);

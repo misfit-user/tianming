@@ -6,7 +6,7 @@
 // 落法：朝廷的国库、内帑、地方库折成 fiscal_adjustments，照旧经主写回的财政写口记收支、流水、事件；
 //   别的势力的库没有那条路，在它自己那本上直接加减。一笔里不论几头，都在一次原子写里，落完逐头读回来核：
 //   数目不对（库里不够被截、被别的闸改了数）整笔撤回，回执写明缘故。库里不够的先不落，回执写现存多少。
-//   只有一个旧数字、没写单位的库（legacy-scalar）和没有立账的势力不落：不知道那个数是什么，不猜。
+//   只有一个旧数字、没写单位的库（legacy-scalar）和没有立账的势力，先用 edit 立成 {money, grain, cloth}，写明按什么认的，再落。
 // 先看后写：「store:势力|库」这本库现存银、粮、布各多少。
 // 结案核：令里写明拨多少的，照这件下实付的合计核；经过里写了拨多少的，账上要有这一笔。
 (function(global) {
@@ -55,7 +55,7 @@
     if (!fac.it) return { error: str(side) ? kit.missText('fac', side, fac) : '认不出玩家那一方，side 写明是谁的库' };
     if (!str(name)) return { error: '缺' + what };
     var g = kit.world(), v = view(g, str(fac.it.id), codeOf(str(name)));
-    if (!v.ok) return { error: v.reason + (v.code === 'legacy-scalar' ? '，不知道那个数是什么，写不了；要紧就报缺口' : '') };
+    if (!v.ok) return { error: v.reason + (v.code === 'legacy-scalar' ? '。先用 edit 把 facs.' + str(fac.it.name) + '.treasury 立成 {money, grain, cloth}，reason 写明原来那个数按什么认的，再拨' : '') };
     return { fac: str(fac.it.id), code: v.target, source: v.source, label: v.label, key: 'store:' + v.faction + '|' + v.target };
   }
 
@@ -159,7 +159,7 @@
     description: '一笔已经实付、实收的银、粮、布，各方的库都认。kind：支出、收入（抄没、捐输、进贡这类真收进库的，缘由写明从哪来）、' +
       '调拨（account 出、to 进，两头一起落，拨给别的势力写 toSide）。account、to 写国库、内帑，或地方库的地名、编号。' +
       'amount 写实数，不写万；库里不够的不落，回执写现存多少，照拨得出的写。' +
-      '只管一次性的：年例、税额、俸饷常额、币制还没有写法，报缺口（reportGap）。同一件里再从同一本库拨一笔，again 写明不是重复。' +
+      '只管一次性的；年例、税率、俸饷常额用 edit。同一件里再从同一本库拨一笔，again 写明不是重复。' +
       '拨出去到没到地方、有没有克扣，写在经过里；地方库的进账照实到的数写。',
     parameters: {
       type: 'object',

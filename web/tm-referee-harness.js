@@ -363,6 +363,18 @@
     var what = ({ money: '银', grain: '粮', cloth: '布' })[row.resource];
     return what ? safeLabel(leg.label, 40) + (row.kind === '收入' ? '收' : '支') + what + ' ' + row.amount + ' ' + str(row.unit) + '（' + name + '）。' : '';
   }
+  // 改账进史：只写玩家自己那道诏令改的，原来多少、现在多少都是账上的实数；叫不出名目的留在账上
+  function publicEditFacts(row, item) {
+    if (!item || !arr(item.orders).length || item.hasHiddenSource) return '';
+    function n(v) { return typeof v === 'number' ? String(Math.round(v * 1e4) / 1e4) : ''; }
+    return arr(row.edits).map(function(x) {
+      var name = safeLabel(x.label, 40);
+      if (!name) return '';
+      if (x.op === 'push') return '新立「' + name + '」' + (x.after && n(x.after.amount) ? '，每年 ' + n(x.after.amount) : x.after && n(x.after.soldiers) ? '，' + n(x.after.soldiers) + ' 人' : '') + '。';
+      if (x.op === 'remove') return '革去「' + name + '」。';
+      return x.count === 1 && n(x.before) && n(x.after) ? name + '由 ' + n(x.before) + ' 改为 ' + n(x.after) + '。' : '';
+    }).filter(Boolean).slice(0, 6).join('');
+  }
   // 玩家的诏令没办成、只办成一部分的，照实写给他看：令是他自己下的，没落的是哪几样由代码照令核出来，不是裁判的话
   function orderShortfalls(asm) {
     function landed(it) { return asm.writes.book.of(it.id).length > 0; }
@@ -415,6 +427,8 @@
         fact = publicOfficeFact(game, row, turn);
       } else if (row.tool === 'treasury') {
         fact = publicTreasuryFact(game, row, turn, asm.docket && asm.docket.get(row.matter));
+      } else if (row.tool === 'edit') {
+        fact = publicEditFacts(row, asm.docket && asm.docket.get(row.matter));
       }
       if (!fact) return;
       used.add(id);

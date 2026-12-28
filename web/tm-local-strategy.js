@@ -177,7 +177,7 @@
       const mode=aims.find(a=>a.orgId===f.id)?.mode;
       const policyBias=finite(bias[mode]?.[choice.kind]);
       const learned=list(memory.experience).find(v=>v.actorId===r.actor.id&&v.orgId===f.id&&v.kind===choice.kind);
-      const o={...choice,id,orgId:f.id,actorId:r.actor.id,basis:basisRecord,mode,commitment:finite(choice.commitment)+policyBias,
+      const o={...choice,id,orgId:f.id,actorId:r.actor.id,basis:basisRecord,mode,commitment:finite(choice.commitment)+policyBias+(TM.LocalLives?.practical(g,r.actor,choice.kind)||0),
         experience:learned?learned.weight*Math.pow(.87,Math.max(0,turn-learned.turn)):0};
       o.locks=[key('task',f.id,choice.kind,choice.subject),...list(choice.locks)];
       if(o.locks.some(k=>occupied.has(k)))o.blocked='已有任务占用';
@@ -310,6 +310,7 @@
         (g.clock?.enabled||String(previous.lastPeriod).startsWith('d'))))return {skipped:'already_evaluated'};
     busy.add(g);
     try{
+      TM.LocalLives?.refresh(g);
       review(g);
       const {choices,ranked,priorities:aims,alerts}=preview(g,opts),st=record(g);
       const report={period:now,considered:ranked.length,accepted:0,blocked:0,invalidated:0,actions:[]};

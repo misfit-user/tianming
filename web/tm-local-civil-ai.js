@@ -66,13 +66,13 @@
     const D=TM.NPC?.DailyActivities;
     return D?.relation?clamp(D.relation(a,b),-100,100):0;
   }
-  function suitability(a,ch,seat){
+  function suitability(g,a,ch,seat){
     const skill=profile(ch),field=classification(seat);
     const main=field==='finance'?skill.management:skill[field];
     const fit=value(main)*.63+value(skill.intelligence)*.19+value(skill.charisma)*.18;
     const personal=(100-value(a.integrity))*.0016+value(a.ambition)*.0006;
     const ties=affinity(a,ch)*personal;
-    return {id:String(ch.id),gain:fit+ties,cost:30+Math.max(0,40-value(ch.health,100))*.45,
+    return {id:String(ch.id),gain:fit+ties+(TM.LocalLives?.observed(g,a,ch,field)||0),cost:30+Math.max(0,40-value(ch.health,100))*.45,
       likely:(value(main)-50)*.35,worst:-Math.max(0,45-value(main)),ch};
   }
   function candidates(g,f,ch,seat,occupied){
@@ -83,7 +83,7 @@
       person.id!==f.leaderId&&person.name!==f.leader&&
       B.resolve('character',{id:person.id},g)===person&&
       !list(g.armies).some(a=>a&&!a.destroyed&&!a.disbanded&&(a.commanderId?a.commanderId===person.id:a.commander===person.name)));
-    return AI.rank(rows.map(p=>suitability(ch,p,seat.pos))).find(o=>o.score>0&&
+    return AI.rank(rows.map(p=>suitability(g,ch,p,seat.pos))).find(o=>o.score>0&&
       (occupied?!occupied.has(o.ch):!H.assignments(g,o.ch).length)&&H.availability(g,o.ch,seat.pos).capacity>0);
   }
   function collect(ctx,out){
@@ -188,7 +188,7 @@
     const options=[];
     function add(type,benefit,why,cost=0,likely=0){
       const fatigue=type==='disaster_relief'||type==='military_prep'?0:recentPenalty(type);
-      options.push({id:type,gain:benefit,cost:cost+fatigue,likely,why});
+      options.push({id:type,gain:benefit+(TM.LocalLives?.practical(g,official,type)||0),cost:cost+fatigue,likely,why});
     }
     if(disaster>0)add('disaster_relief',disaster*108+unrest*.32+(compassion-50)*.2,'灾情与赈济缺口',0,disaster*28);
     if(unrest>50)add('local_amnesty',(unrest-44)*1.15,'本地不安，先缓积怨');

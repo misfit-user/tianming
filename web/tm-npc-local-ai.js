@@ -34,6 +34,7 @@
     if(role==='teacher'||role==='family')relation+=8;
     return { score: 35 + relation * 0.45 + (Number(virtue.ren || 50) - 50) * 0.12 + (Number(virtue.xin || 50) - 50) * 0.08
       - stress * 0.5 + traits.compassion * 5 - traits.greed * (kind === 'assistance' ? 5 : 1)
+      + (TM.LocalLives?.inclination(root.GM,ch,other,kind)||0)
       + (TM.LocalStrategy?.enabled() && TM.LocalCivilAI ? TM.LocalCivilAI.social(ch,other,kind) : 0),
       li: Number(virtue.li || 50), xin: Number(virtue.xin || 50), sociability: traits.sociability, stress: stress };
   }
@@ -56,6 +57,7 @@
         else if (view.kind === 'greeting') { d.response = disposition.score > 45 && disposition.sociability >= 0 ? 'warm' : 'brief'; reason = '依已有往来选择答复方式'; }
         else if (view.kind === 'assistance' && !arr(p.localActivity.task && p.localActivity.task.materials).length) { d.response = 'conditions'; reason = '已收到的任务缺少材料'; }
         else if (view.kind === 'assistance' && disposition.score < 22 && p.localActivity.task.materials.length > 1) { d.response = 'partial'; reason = '只愿承接较小范围'; }
+        else if (view.kind === 'introduction' && ch.id===p.targetId && !D.knows(ch,actor(p.localActivity.thirdPartyId))) { d.response='reject'; reason='本人无法引见此人'; }
         else if (view.kind === 'introduction' && ch.id === p.localActivity.thirdPartyId && disposition.li >= 70 && disposition.score < 65) { d.response = 'conditions'; reason = '愿先约明仅通书的边界'; }
         else { d.response = 'accept'; reason = '依本人关系、意愿和当前负担承接'; }
       } else if (d.phase === 'agree') {
@@ -138,6 +140,8 @@
         action: { activityKind: goal.kind, targetId: target.id, thirdPartyId: third && third.id || '', sourceGoalId: source, task: goal.task, meeting: meeting, consultation: goal.consultation } });
     });
     if (!out.length && !due.length && !(options && options.skipUnsolicited) && b.starts < D.config.dailyStarts) {
+      var nextContact=TM.LocalLives?.route(root.GM,ch,related);
+      if(nextContact)return [nextContact];
       D.knownIds(ch).forEach(function (key) {
         var target = actor(key); if (!target || target === ch) return;
         // 本地问候必须当场有递送渠道。未交付的异地往来留给驿递，不自动代寄。
@@ -145,6 +149,7 @@
         if(localPlanning&&(!TM.LocalStrategy.known(target)||!D.canDeliver(ch,target,root.GM)))return;
         var relation = D.relation(ch, target), role = D.relationKind(ch, target), disposition = inclination(ch, target, 'greeting');
         if(role==='teacher'||role==='family')relation+=25;
+        relation+=TM.LocalLives?.inclination(root.GM,ch,target,'greeting')||0;
         var contact = D.contactFor(ch, target);
         if (relation < config.greetingThreshold && !contact || disposition.stress > 80 || disposition.score < 8) return;
         var cool = D.readState().cooldowns[ch.id + ':' + target.id + ':greeting'];
@@ -851,6 +856,7 @@
     var started = Date.now(), summary = { processed: 0, candidates: 0, decisions: 0, messages: 0, completed: 0, apiCalls: 0, dutySubmitted: 0, dutyExecuted: 0, dutyCompleted: 0, dutyWaiting: 0 };
     try {
       D.withIndex(function () {
+        if(event.source!=='response')TM.LocalLives?.refresh(root.GM);
         var dutyDoneBefore = arr(root.GM._npcPlans).filter(function (p) { return p && p.task && p.task.kind === 'public_transfer' && p.status === 'done'; }).length;
         // 日钟本身提供下一次计算机会。只做一个可复盘的轮次，不再把余下人选交后台定时器。
         var clockDay=event.source==='clock';

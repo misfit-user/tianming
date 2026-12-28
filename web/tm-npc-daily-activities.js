@@ -64,7 +64,7 @@
       followUpAnswer: '应补上直接来源或明确说明是谁在何时转述，仍不能把转述本身当作亲见。'
     }
   };
-  function topicInfo(topicId) { return consultationTopics[text(topicId)] || null; }
+  function topicInfo(topicId) { var t=text(topicId); return Object.hasOwn(consultationTopics,t)?consultationTopics[t]:TM.LocalLives&&Object.hasOwn(TM.LocalLives.learning,t)?TM.LocalLives.learning[t]:null; }
   function plans(g) { return rows((g || game())._npcPlans).filter(isPlan); }
   function get(key, g) { var found = plans(g).filter(function (p) { return p.id === key; }); return found.length === 1 ? found[0] : null; }
   function terminal(p) { return /^(done|ended|rejected|cancelled|expired)$/.test(p.status); }
@@ -262,7 +262,7 @@
     if (elapsed<3 || elapsed>90 || !text(reply.id)) return null;
     if (plans(g).some(function(other) {
       return other!==p && other.actorId===id(ch) && other.targetId===p.targetId &&
-        (other.localActivity.kind==='consultation' && other.localActivity.topicId==='letter_style' || !terminal(other) ||
+        (other.localActivity.kind==='consultation' && (other.localActivity.topicId==='letter_style'||other.localActivity.topicId===TM.LocalLives?.topicFor(g,ch,sender)) || !terminal(other) ||
           other.localActivity.kind==='greeting' && other.localActivity.createdDay>p.localActivity.createdDay);
     })) return null;
     return {kind:'reply',sourcePlanId:p.id,sourceMessageId:reply.id,actorId:id(ch),knownDay:reply.deliveredDay,
@@ -278,7 +278,7 @@
         targetId = rows(a.contact.participants).find(function (v) { return v !== actorId; }) || '';
         basisMessage = deliveredMessage(p, a.contact.sourceMessageId, actorId);
         var contactTarget = targetId && person(targetId, g), contactRelation = contactTarget && relation(ch, contactTarget, g), contactKind = contactTarget && relationKind(ch, contactTarget, g);
-        if (targetId && basisMessage && alive(contactTarget) && knows(ch, contactTarget, g) && (contactRelation >= 20 || /^(teacher|family)$/.test(contactKind))) {
+        if (targetId && basisMessage && alive(contactTarget) && knows(ch, contactTarget, g) && (contactRelation >= 20 || /^(teacher|family)$/.test(contactKind) || contactRelation>=0 && TM.LocalLives?.current(g,ch)?.contact===p.id)) {
           topicId = 'letter_style';
           source = { kind: 'contact', sourcePlanId: p.id, sourceMessageId: basisMessage.id, actorId: actorId,
             knownDay: basisMessage.deliveredDay,
@@ -313,10 +313,11 @@
       var channel = consultationChannel(ch, target, g);
       if (used[source.key] || plans(g).some(function (q) { return q.localActivity && q.localActivity.kind === 'consultation' && canonicalConsultationSource(q.localActivity.sourceOpportunity, g) && canonicalConsultationSource(q.localActivity.sourceOpportunity, g).key === source.key; })) return;
       used[source.key] = true;
+      if(source.kind!=='document')topicId=TM.LocalLives?.topicFor(g,ch,target)||topicId;
       var topic = topicInfo(topicId);
       out.push({ source: 'opportunity:' + source.key, priority: 72 + Math.min(12, consultationHistory(ch, topicId, g) * 2),
         sendable: channel.available, waitingReason: channel.reason || '',
-        reason: channel.available ? (source.kind === 'reply' ? '收到师友回信后，就往来文书的措辞请益' : source.kind === 'contact' ? '已实际收到引见后的来往，想就文书表达请益' : '已实际收到有来源的材料，想就阅读理解请教') : '已有值得考虑的来源，但当前接触地点尚不可用',
+        reason: channel.available ? (topicId!=='letter_style'&&source.kind!=='document'?'从本人已有来往请教'+topic.title:source.kind === 'reply' ? '收到师友回信后，就往来文书的措辞请益' : source.kind === 'contact' ? '已实际收到引见后的来往，想就文书表达请益' : '已实际收到有来源的材料，想就阅读理解请教') : '已有值得考虑的来源，但当前接触地点尚不可用',
         action: { activityKind: 'consultation', targetId: targetId, consultation: { topicId: topic.id, question: topic.question, sourceOpportunity: source,
           preferredExchange: consultationHistory(ch, topicId, g) ? 'question' : 'explain', channel: channel } } });
     });
@@ -480,8 +481,12 @@
         consultationBasisResult = consultationBasis({ sourceOpportunity: task && task.sourceOpportunity }, actor, game());
         if (!topicInfo(task.topicId) || !consultationBasisResult) return result('blocked', 'consultation_source_required');
         if(consultationBasisResult.source.kind==='reply' &&
-          (task.topicId!=='letter_style' || consultationBasisResult.message.fromId!==id(target)))
+          (task.topicId!=='letter_style' && !TM.LocalLives?.canAsk(game(),actor,target,task.topicId) || consultationBasisResult.message.fromId!==id(target)))
           return result('blocked','consultation_reply_scope_mismatch');
+        if(consultationBasisResult.source.kind==='contact'){
+          var link=get(consultationBasisResult.source.sourcePlanId)?.localActivity?.contact;
+          if(!link?.participants?.includes(id(target))||!link.participants.includes(id(actor)))return result('blocked','consultation_contact_scope_mismatch');
+        }
         task.sourceOpportunity = consultationBasisResult.source;
         if (!canDeliver(actor, target, game())) return result('blocked', 'consultation_contact_unavailable');
       }

@@ -122,12 +122,20 @@ module.exports=async function({win,check,results}){
    })()`);
    async function formalTurn(){
      await js(`(()=>{if(TM.UI&&TM.UI.turnResult&&typeof TM.UI.turnResult.closeTurnResult==='function')TM.UI.turnResult.closeTurnResult();})()`);await settle();
-     await click('#gs-turn-big');
+     // The letter page is modal; close it using its real user-facing control
+     // before attempting a turn. The formal shell hides the legacy floating
+     // button (#gs-turn-big) and exposes #endturn .et-big instead.
+     const closeLetter = '#tm-action-letter-overlay button[data-close-bridge]';
+     if(await js(`!!document.querySelector(${JSON.stringify(closeLetter)})`))await click(closeLetter);
+     assert.equal(await js(`!!document.querySelector('#tm-action-letter-overlay')`),false,'letter overlay must be dismissed before advancing');
+     const before=await js('GM.turn');
+     await click('#endturn .et-big');
      await js(`(async()=>{for(let i=0;i<200&&!document.getElementById('cet-ok');i++)await new Promise(r=>setTimeout(r,50));const ok=document.getElementById('cet-ok');if(!ok)throw Error('missing formal end-turn confirmation');ok.click();})()`);
      await js(`(async()=>{for(let i=0;i<40&&!document.getElementById('post-turn-court-prompt');i++)await new Promise(r=>setTimeout(r,50));if(document.getElementById('post-turn-court-prompt')&&typeof _postTurnCourtChoose==='function')_postTurnCourtChoose(false);})()`);
      await js(`new Promise((resolve,reject)=>{const t=Date.now();(function poll(){if(!GM.busy&&!GM._endTurnBusy){resolve(true);return;}if(Date.now()-t>90000){reject(new Error('formal npc-life endTurn timeout'));return;}setTimeout(poll,100);})()})`);
      await settle();
      await js(`(async()=>{if(typeof _awaitPostTurnJobsById==='function')await _awaitPostTurnJobsById(['npc_behavior']);})()`);
+     assert(await js('GM.turn')>before,'formal turn must advance the committed turn');
    }
    async function lifeStatus(){return js(`(()=>{const p=GM._npcPlans.filter(x=>x.localActivity&&x.localActivity.kind==='consultation').slice(-1)[0];return p&&{id:p.id,status:p.status,next:p.nextActorId,messages:p.messages.map(m=>({kind:m.kind,status:m.status,from:m.fromId,to:m.toId})),follow:p.localActivity.followUp||null,result:p.localActivity.result||null};})()`);}
    for(let i=0;i<8;i++){const s=await lifeStatus();if(!s||s.status==='awaiting_feedback'||s.status==='done')break;await formalTurn();}

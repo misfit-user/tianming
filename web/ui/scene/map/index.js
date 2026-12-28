@@ -814,18 +814,23 @@ export async function createMapView(stage, { regions = [], factions = {}, labelL
   const onLeave = () => mouse.set(-9, -9);
   stage.canvas.addEventListener('pointermove', onMove);
   stage.canvas.addEventListener('pointerleave', onLeave);
-  function pickAt(m) {
-    if (m.x < -2) return -1;
+  // 指针落在地上哪一点（舆图世界坐标）；落在天上为 null
+  function spotAt(m) {
+    if (m.x < -2) return null;
     ray.setFromCamera(m, camera);
     const o = ray.ray.origin, dir = ray.ray.direction;
     let y = 0, p = null;
     for (let it = 0; it < 3; it++) {
       const t = (y - o.y) / dir.y;
-      if (!(t > 0)) return -1;
+      if (!(t > 0)) return null;
       p = o.clone().addScaledVector(dir, t);
       y = heightAt(p.x, p.z) * uniforms.uRelief.value;
     }
-    const ix = Math.floor(p.x * 2), iy = Math.floor(p.z * 2);
+    return [p.x, p.z];
+  }
+  function pickAt(m, p = spotAt(m)) {
+    if (!p) return -1;
+    const ix = Math.floor(p[0] * 2), iy = Math.floor(p[1] * 2);
     if (ix < 0 || iy < 0 || ix >= ids.width || iy >= ids.height) return -1;
     return ids.data[iy * ids.width + ix] || -1;
   }
@@ -1190,10 +1195,11 @@ export async function createMapView(stage, { regions = [], factions = {}, labelL
     },
     pickScreen(clientX, clientY) {
       const rect = stage.canvas.getBoundingClientRect();
-      const id = pickAt(new THREE.Vector2((clientX - rect.left) / rect.width * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1));
+      const spot = spotAt(new THREE.Vector2((clientX - rect.left) / rect.width * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1));
+      const id = pickAt(null, spot);
       if (id <= 0) return null;
       const g = groupOf(id - 1, pickTier());
-      return { index: id - 1, ...regions[id - 1], tier: g.tier, group: g };
+      return { index: id - 1, ...regions[id - 1], tier: g.tier, group: g, spot };   // spot：指着的那一点
     },
     heightAt,
     dispose() {

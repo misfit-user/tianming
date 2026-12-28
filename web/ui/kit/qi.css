@@ -318,12 +318,12 @@ button.q-yapai:disabled:hover { transform: none; box-shadow: var(--sh-lift), ins
 
 /* ---------- 可为：右键人物（或一处、一事）的交互单（照 CK3）。漆底金题，门类小标，做不了的灰着并写缘由 ---------- */
 .q-kewei { position: fixed; left: 0; top: 0; z-index: 90; min-width: 13.5rem; max-width: 20rem; padding: .375rem 0 .5rem; color: var(--ivory);
-  background: linear-gradient(180deg, rgba(44, 27, 18, .97), rgba(21, 12, 7, .97)); box-shadow: 0 .75rem 2rem rgba(5, 2, 1, .7), inset 0 0 0 1px rgba(201, 164, 92, .55), inset 0 0 0 .25rem rgba(21, 12, 7, .9), inset 0 0 0 calc(.25rem + 1px) rgba(201, 164, 92, .22);
+  background: var(--lac-grain), linear-gradient(180deg, #2c1b12, #150c07); box-shadow: 0 .75rem 2rem rgba(5, 2, 1, .7), inset 0 0 0 1px rgba(201, 164, 92, .55), inset 0 0 0 .25rem rgba(21, 12, 7, .9), inset 0 0 0 calc(.25rem + 1px) rgba(201, 164, 92, .22);
   opacity: 0; transition: opacity 160ms var(--ease-out); pointer-events: auto; }
 .q-kewei.on { opacity: 1; }
 .q-kewei > header { display: flex; flex-direction: column; gap: .125rem; padding: .375rem .875rem .5rem; border-bottom: 1px solid rgba(201, 164, 92, .3); }
 .q-kewei > header > b { font: 400 var(--fs-5) var(--f-title); letter-spacing: .15em; color: #f3e2b8; }
-.q-kewei > header > small { font-size: var(--fs-1); color: var(--ivory-soft); letter-spacing: .08em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.q-kewei > header > small { font-size: var(--fs-1); line-height: 1.45; color: var(--ivory-soft); letter-spacing: .08em; }
 .q-kewei > section { padding: .25rem 0 .125rem; }
 .q-kewei h4 { margin: .125rem 0 .125rem; padding: .125rem .875rem; font: 400 var(--fs-1) var(--f-kai); letter-spacing: .3em; color: rgba(236, 210, 154, .7);
   background: linear-gradient(90deg, rgba(163, 48, 31, .35), transparent 80%); }

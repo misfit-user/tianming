@@ -1,0 +1,67 @@
+/* 舆图上的纸（mapslips.js）：浮签、图说、点选条。纸、双线墨框、行首深褐小签与左上邸报、右上账簿同一套（kit/qi.css 的 q-keben、kit/zhangbu.css）；
+ * 地名用图上那一手字，读数用刻本字。签头一段是其国在图上的颜色（--hue） */
+.map-tip, .scr-map .map-card, .map-pickbar { font-family: var(--f-kai); color: var(--ink); background: var(--paper-grain), linear-gradient(180deg, #f5ecd9, #e5d6b5); }
+.map-tip, .ts-ye { display: flex; flex-direction: column; writing-mode: vertical-rl; text-orientation: upright; }
+.ts-d { display: inline-block; padding: 0 .1875rem; writing-mode: horizontal-tb; letter-spacing: 0; }   /* 竖行里的阿拉伯数字：横着一小截 */
+/* 地名：浮签与图说同一号字，点下去时签上那个名字原地不动；越长字越小，一行写完 */
+.map-tip > b, .ts-ti > b { font: 400 clamp(12px, calc(11.5rem / var(--n, 3)), 1.5625rem)/1.2 var(--f-title); letter-spacing: .1em; white-space: nowrap; color: #241a10; }
+
+/* ---------- 浮签：竖写一条，自右往左；下缘微翘（影子只在底下），像刚贴上去的 ---------- */
+.map-tip { position: fixed; left: 0; top: 0; z-index: 30; box-sizing: border-box; max-height: min(max(17rem, 210px), 60vh); padding: .8125rem .4375rem .5625rem .5rem; pointer-events: none;
+  box-shadow: inset 0 0 0 1px rgba(42, 29, 20, .62), 0 1px 2px rgba(10, 5, 2, .4), 0 .625rem .75rem -.25rem rgba(10, 5, 2, .55); transition: opacity .12s; }
+.map-tip::before { content: ''; position: absolute; left: 1px; right: 1px; top: 1px; height: .375rem; background: var(--hue, transparent); box-shadow: 0 1px 0 rgba(42, 29, 20, .5); }
+.map-tip.hide { opacity: 0; }
+.scr.on > .map-tip { pointer-events: none; }   /* 「.scr.on > *」会把它改回接指针：签跟着指针走、淡出后仍停在原处，接了指针就挡住底下的钮（矮窗里挡过七法） */
+.map-tip > small { font-size: max(.8125rem, 12px); line-height: 1.4; letter-spacing: .08em; color: var(--ink-soft); }
+.map-tip > b + small { margin-right: .1875rem; }
+.map-tip > small > span, .ts-of > span { display: inline-block; }
+.map-tip > small > span + span, .ts-of > span + span { margin-top: .625em; }
+.map-tip > small.tip-folk { color: var(--zhe); }
+.ts-lens > i { display: inline-block; width: .625rem; height: .625rem; margin-bottom: .375rem; vertical-align: middle; box-shadow: inset 0 0 0 1px rgba(40, 24, 14, .45); }
+
+/* ---------- 图说：一叶，从右首的地名往左展开 ---------- */
+.scr-map .map-card { position: fixed; left: 0; top: 0; z-index: 31; box-sizing: border-box; width: max-content; max-width: min(max(26rem, 360px), 92vw); padding: .4375rem .75rem .625rem;
+  border: 2.5px solid rgba(42, 29, 20, .86); box-shadow: 0 .75rem 1.5rem rgba(10, 5, 2, .5); animation: ts-zhan var(--t-3) var(--ease-out); }
+.scr-map .map-card::before { content: ''; position: absolute; inset: 3px; border: 1px solid rgba(42, 29, 20, .55); pointer-events: none; }
+.scr-map .map-card.hide { opacity: 0; visibility: hidden; animation: none; pointer-events: none !important; transition: opacity var(--t-1), visibility 0s linear var(--t-1); }
+@keyframes ts-zhan { from { clip-path: inset(-1.5rem -1.5rem -2.5rem calc(100% - 3.25rem)); } to { clip-path: inset(-1.5rem -1.5rem -2.5rem -1.5rem); } }
+:root[data-motion='less'] .scr-map .map-card { animation: none; }
+/* 上半叶：竖排，右首题地名、其侧隶属，往左一栏一项；下半叶宽过它时，几栏均着铺满 */
+.ts-ye { align-items: stretch; box-sizing: border-box; min-width: 100%; min-height: 7.5rem; max-height: max(15rem, 200px); }
+.ts-ye > p { flex: none; margin: 0; }
+.ts-ti { padding: .75rem 0 .25rem .125rem; background: linear-gradient(var(--hue, transparent), var(--hue, transparent)) 50% .1875rem / 1.875rem .3125rem no-repeat; }
+.ts-of { padding: .8125rem 0 .25rem .4375rem; font-size: max(.8125rem, 12px); line-height: 1.35; letter-spacing: .08em; color: var(--ink-soft); }
+.ts-ye > .ts-lan { flex: 1 0 auto; display: flex; align-items: center; padding: .4375rem .3125rem .25rem; font: max(1rem, 13px)/1.35 var(--f-print); letter-spacing: .06em; white-space: nowrap; border-right: 1px solid rgba(42, 29, 20, .28); }
+.ts-ye > .ts-of + .ts-lan { border-right: 1.5px solid rgba(42, 29, 20, .62); }
+.ts-lan > em { margin-bottom: .375rem; padding: .1875rem 0 .125rem; font: normal max(.75rem, 11px)/max(1.1875rem, 17px) var(--f-kai); letter-spacing: .04em; color: #fbeee0; background: #7c6a4f; }
+.ts-lan > span { position: relative; left: -.1em; }   /* 刻本字的字身偏右一成，往左挪回正中 */
+.ts-lan.warn > em { background: var(--verm); }
+.ts-lan.warn > span { color: var(--verm); }
+.ts-lan.nil > span { color: var(--ink-faint); }
+.ts-lan.lens > em { background: #3d2c1e; box-shadow: 0 .25rem 0 var(--dye); }
+.ts-lan.lens > span { margin-top: .25rem; }
+.ts-lan > small { margin-top: auto; padding-top: .375rem; font: max(.75rem, 11px)/1.2 var(--f-kai); letter-spacing: .06em; color: var(--ink-faint); }
+.ts-lan.warn > small { color: color-mix(in srgb, var(--verm) 80%, transparent); }
+/* 下半叶：谁在治理、此地几人；人名、此地几人点得开，底下划线 */
+.ts-ren { display: flex; flex-wrap: wrap; gap: .1875rem .875rem; margin-top: .3125rem; padding: .375rem .125rem 0; border-top: 1px solid rgba(42, 29, 20, .4); font-size: var(--fs-2); line-height: 1.5; }
+.ts-ren small { margin-right: .375em; font-size: max(.75rem, 11px); letter-spacing: .06em; color: var(--ink-faint); }
+.ts-ren i { font-style: normal; color: var(--ink-soft); }
+.ts-ren a { color: #241a10; text-decoration: underline 1px rgba(42, 29, 20, .5); text-underline-offset: .22em; cursor: pointer; }
+.ts-ren a:hover { color: var(--verm); text-decoration-color: currentColor; }
+.ts-ren > a.card-folk { margin-left: auto; }
+.ts-ren .bad, .ts-ren .bad > i { color: var(--verm); }
+.map-card > footer { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem .5rem; margin-top: .4375rem; padding: 0 .125rem; }
+.map-card > footer > .q-yapai { padding-block: .25rem; }
+.ts-acts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .625rem; margin-left: .125rem; }
+.ts-acts > small { font-size: max(.75rem, 11px); letter-spacing: .06em; color: var(--ink-faint); }
+.ts-acts > button { min-height: 24px; padding: 0; border: 0; background: none; cursor: pointer; font: var(--fs-3) var(--f-kai); letter-spacing: .06em; color: #6a1f12; }
+.ts-acts > button:hover { text-decoration: underline 1px; text-underline-offset: .26em; color: var(--verm); }
+.map-card :is(a, .ts-acts > button):focus-visible { outline: 2px solid var(--verm); outline-offset: 2px; }
+
+/* ---------- 点选条：横着一条，摆在两边的窗之间露着的那一段正中（left 由 mapslips.js 定） ---------- */
+.map-pickbar { position: fixed; left: 50%; top: 5.75rem; z-index: 31; transform: translateX(-50%); box-sizing: border-box; width: max-content; display: flex; flex-wrap: wrap; align-items: center; gap: .375rem .875rem;
+  padding: .5625rem .9375rem .5625rem 1.125rem; border: 2.5px solid rgba(42, 29, 20, .86); box-shadow: 0 .5rem 1.125rem rgba(10, 5, 2, .5); }
+.map-pickbar::before { content: ''; position: absolute; inset: 3px; border: 1px solid rgba(42, 29, 20, .55); pointer-events: none; }
+.map-pickbar.hide { display: none; }
+.map-pickbar > b { font: 400 var(--fs-5) var(--f-title); letter-spacing: .12em; color: #241a10; }
+.map-pickbar > span { margin-right: auto; font-size: var(--fs-2); letter-spacing: .06em; color: var(--ink-soft); }

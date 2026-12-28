@@ -112,6 +112,11 @@ export function roundSig(v, digits = 3) {
   return Math.round(v / p) * p;
 }
 
+// 只知大略的数：取一位有效，冠「约」；不足十写「寥寥」（方志窗与舆图上点一处的图说同一个写法）
+export function about(v) {
+  return Math.abs(v) < 10 ? '寥寥' : `约${num(roundSig(Math.abs(v), 1))}`;
+}
+
 // 增减：「亏八十二万」「盈三万」，取三位有效数字；零返回空串
 export function delta(v) {
   if (!v || Number.isNaN(v)) return '';

@@ -311,6 +311,7 @@
     busy.add(g);
     try{
       TM.LocalLives?.refresh(g);
+      TM.FieldReports?.tick(g);
       review(g);
       const {choices,ranked,priorities:aims,alerts}=preview(g,opts),st=record(g);
       const report={period:now,considered:ranked.length,accepted:0,blocked:0,invalidated:0,actions:[]};
@@ -323,7 +324,7 @@
       const selected=new Set(choices.map(c=>c.id));
       const shown=ranked.filter((o,i)=>i<24||selected.has(o.id));
       st.lastChoice=shown.map(o=>({id:o.id,actorId:o.actorId,kind:o.kind,score:Number.isFinite(o.score)?o.score:null,
-        reason:o.blocked||o.reason,chosen:selected.has(o.id),...(o.relief?{relief:o.relief}:{})}));
+        reason:o.blocked||o.reason,chosen:selected.has(o.id),...(o.relief?{relief:o.relief}:{}),...(o.campaign?{campaign:o.campaign}:{})}));
       for(const o of choices){
         if(g!==root.GM||period(g)!==now)break;
         commit(g,o,report);

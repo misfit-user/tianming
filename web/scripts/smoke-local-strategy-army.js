@@ -149,6 +149,7 @@ function openCampaign(){
   const c=strategyFixture(),g=c.GM;
   c.region('fort').underSiege=false;c.region('fort').borderRisk=0;
   c.region('gate').routeEdges.push({to:'neighbor',km:34});
+  c.region('neighbor').routeEdges.push({to:'gate',km:34});c.region('neighbor').neighbors.push('gate');
   c.region('gate').neighbors.push('neighbor');g.mapData={...g.mapData};
   g.activeWars=[{id:'war',attacker:'甲国',defender:'乙国'}];
   return c;

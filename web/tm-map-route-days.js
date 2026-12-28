@@ -130,6 +130,24 @@
     return modes.indexOf('land') >= 0 && ['land', 'walking', 'horse', 'courier'].indexOf(wanted) >= 0;
   }
 
+  // 一批守备预估共用陆路入边。只筛掉明显不能从驻地赶来的部队，真正行军另算时程。
+  function landApproaches(map) {
+    var incoming = new Map(), places=Array.isArray(map && map.regions)?map.regions:[];
+    places.forEach(function (r) {
+      if (!r || !r.id || !lonLatOf(map,r)) return;
+      edgeRows(map,r).forEach(function (edge) {
+        if (!edge || edge.available===false || !allowedMode(edge,'land')) return;
+        var ref=edge.to!=null?edge.to:edge.target!=null?edge.target:edge.regionId;
+        var hit=resolveRegion(map,ref);
+        if(hit.status!=='resolved'||!lonLatOf(map,hit.region))return;
+        var id=String(hit.region.id);
+        if(!incoming.has(id))incoming.set(id,[]);
+        incoming.get(id).push(String(r.id));
+      });
+    });
+    return incoming;
+  }
+
   function planRoute(map, fromRef, toRef, opts) {
     opts = opts || {};
     var fromResolved = resolveRegion(map, fromRef), toResolved = resolveRegion(map, toRef);
@@ -216,5 +234,5 @@
   }
 
   return { lonLatOf: lonLatOf, routeDays: routeDays, daysBetween: daysBetween, planRoute: planRoute, resolveRegion: resolveRegion,
-    routeVersion: routeVersion, SPEEDS: SPEEDS, DEFAULT_DAYS: DEFAULT_DAYS, KM_PER_DAY: KM_PER_DAY };
+    routeVersion: routeVersion, landApproaches: landApproaches, SPEEDS: SPEEDS, DEFAULT_DAYS: DEFAULT_DAYS, KM_PER_DAY: KM_PER_DAY };
 });

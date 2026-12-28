@@ -229,9 +229,9 @@
     if(destination){
       d.destination=destination;
       if(!global.MarchSystem||!global.MarchSystem._getConfig().enabled)return result('blocked','march_domain_unavailable_or_disabled');
-      var directive=d.source==='local-strategy'&&['reinforce','campaign','resupply'].indexOf(d.localMission)>=0?
+      var directive=d.source==='local-strategy'&&['reinforce','campaign','resupply','withdraw'].indexOf(d.localMission)>=0?
         {kind:d.localMission,organizationId:owner.id,armyId:army.id,destinationId:S(d.destinationId),
-          targetOrganizationId:S(d.localTargetOrganizationId),originId:S(d.localOriginId),reserve:Number(d.localReserve)||0,sourceActionId:d.actionId}:null;
+          targetOrganizationId:S(d.localTargetOrganizationId),campaign:d.localMission==='campaign'?d.localCampaign:undefined,originId:S(d.localOriginId),reserve:Number(d.localReserve)||0,sourceActionId:d.actionId}:null;
       var m=global.MarchSystem.createMarchOrder(army,army.location||army.garrison,destination,{commandReceipt:d.commandReceipt},directive);
       if(m){
         m.sourceActionId=d.actionId;

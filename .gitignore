@@ -129,6 +129,9 @@ release-hot/hot-latest.json
 !web/vendor/shanhe25d/fallback.webp
 !web/vendor/shanhe25d/water.png
 
+# Tactical battle unit card artwork: required by fresh checkouts and Pages.
+!web/battle/assets/cards/*.jpg
+
 # Local test profiles and duplicated snapshots stay on disk.
 docs/**/sessionData/
 docs/**/userData/

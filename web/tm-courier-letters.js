@@ -298,7 +298,7 @@
       rows.push({
         ref: ref, day: gotDay, turn: gotTurn, mine: false, head: '收' + writer + '来书', text: l.content, knowers: knowers,
         mark: l._replyDeclined ? '决意不复' + (str(l._replyDeclinedReason) ? '，缘由：' + str(l._replyDeclinedReason) : '')
-          : l._replyLetterId || oldReply ? '已复' : l._courierPhase === PHASES.DELIVERED_AWAITING_DECISION && l._replyExpected !== false ? '还没作复' : ''
+          : l._replyLetterId || oldReply ? '已复' : l._heldUntilDay != null ? '压着没批' + (l._heldReason ? '，' + l._heldReason : '') : l._courierPhase === PHASES.DELIVERED_AWAITING_DECISION && l._replyExpected !== false ? '还没作复' : ''
       });
       // 旧式信件的回书写在原信上
       if (oldReply) rows.push({ ref: ref + ':reply', day: gotDay, turn: gotTurn, mine: true, head: '复' + writer + '书', text: oldReply, knowers: knowers });
@@ -843,6 +843,15 @@
     return { ok: true, original: orig };
   }
 
+  /** 收件人先压下不批（行动单「批·压下」）：写了几日后再议的，到那天他自己再拿起来想；没写的一直压着 */
+  function hold(G, letterId, untilDay, why) {
+    var orig = arr(G && G.letters).find(function (l) { return l && l.id === letterId; });
+    if (!orig) return { ok: false, reason: 'letter_not_found' };
+    orig._heldUntilDay = typeof untilDay === 'number' ? untilDay : -1;
+    orig._heldReason = str(why).slice(0, 120);
+    return { ok: true, original: orig };
+  }
+
   var NPC_DECISION_MAX_TOKENS = 2048;
 
   function parseStrictDecisionObj(text) {
@@ -979,6 +988,7 @@
     if (!isAuthenticMode(G, cfg, l)) return false;
     if (l._replyLetterId || l._repliedByLetterId || l._replyDeclined || l._localActivity || l._replyExpected === false) return false;
     if (busy && busy.has(l.id)) return false;
+    if (l._heldUntilDay != null && (l._heldUntilDay < 0 || nowDay < l._heldUntilDay)) return false;
     // 他正为别的信拿主意：等他想完，再读这一封（同一个人不能同时有两个在想）
     if (busy && busy.has(minderOf(G, l))) return false;
     var attempts = Number(l._npcDecisionAttempts) || 0;
@@ -1230,6 +1240,7 @@
     canReply: canReply,
     submitReply: submitReply,
     declineReply: declineReply,
+    hold: hold,
     requestNpcReply: requestNpcReply,
     listDueNpcDecisions: listDueNpcDecisions,
     processPendingNpcDecisions: processPendingNpcDecisions,

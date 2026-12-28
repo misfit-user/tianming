@@ -275,7 +275,7 @@ function _wdBuildPrompt(ch, name) {
   // 文事作品——此人知道自己写过什么、受过谁题赠、与谁唱和
   var worksInfo = F.works(ch);
 
-  var memInfo = F.memory(ch);
+  var memInfo = F.memory(ch, typeof TM !== 'undefined' && TM.OwnRecord ? { skipRecord: TM.OwnRecord.nowTalking(GM, 'wendui') } : null);
   var _isPrivateMode = (_wenduiMode === 'private');
   var _tyrantCtx = '';
   if (GM._tyrantDecadence && GM._tyrantDecadence > 15) {

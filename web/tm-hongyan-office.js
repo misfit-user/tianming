@@ -1441,6 +1441,13 @@ function sendLetter() {
   }
 
   var sentNames = sentEntries.map(function(e) { return e.name; });
+  // 补记行动单（推演两分·演1）：私书记「书」，诏令、军令、密旨记「文」；令的效果由诏令追踪进案
+  if (typeof TM !== 'undefined' && TM.Acts) {
+    GM.letters.slice(-sentEntries.length).forEach(function(l) {
+      if (l.status === 'traveling') TM.Acts.byPlayer(GM, { kind: letterType === 'personal' ? '书' : '文', sub: letterType === 'personal' ? '' : typeLabel, to: [{ id: l.toId, name: l.to }], text: content, cause: _replyTo ? 'letter:' + _replyTo : '' },
+        { call: 'letter:' + l.id, did: [{ what: '寄出', ref: 'letter:' + l.id }], arrivals: [{ what: typeLabel, ref: 'letter:' + l.id, to: { id: String(l.toId || ''), name: l.to }, day: l._deliveryDay }] });
+    });
+  }
   if (typeof TM !== 'undefined' && TM.Player && typeof TM.Player.recordActionMemory === 'function') {
     TM.Player.recordActionMemory(GM, {
       type: 'letter',
@@ -2277,7 +2284,7 @@ function _generateLetterReply(letter) {
     var prompt;
     if (_personOn) {
       prompt = '你是' + ch.name + '，当前在' + (ch.location||'远方') + '，收到' + writer + '来书，亲笔作复。\n'
-        + TM.Person.brief(ch, { occasion: 'letter', detail: 'full', topic: String(letter.content || '').slice(0, 80) });
+        + TM.Person.brief(ch, { occasion: 'letter', detail: 'full', topic: String(letter.content || '').slice(0, 80), skipRecord: 'letter:' + letter.id });
       if (ch.party && ch.partyRank) prompt += '党中位次：' + ch.partyRank + '\n';
       prompt = prompt.replace(/\n+$/, '');  // 后面几段都以换行开头
     } else {

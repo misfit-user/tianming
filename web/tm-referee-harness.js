@@ -1142,6 +1142,7 @@
     // 4. 跨期承接：保存留案索引、增量落盘已核心得与收工记要（并双向同步至旧记忆账以便切回旧式可读）
     var deferred = asm.extractDeferred().filter(function(row) { return !close.landedUnclosed.has(row.id); });
     game._refereeDeferred = clone(deferred); // arch-ok TM.Referee.Harness persists deferred referee matters for next turn
+    if (TM.Acts) TM.Acts.judged(game, asm.docket.items()); // 行动单留下的悬念，判了的记回单子上（演1）
     var deferredVisible = deferred.filter(function(row) {
       return row && row.known === true && str(row.publicTitle || row.title);
     }).map(function(row) {

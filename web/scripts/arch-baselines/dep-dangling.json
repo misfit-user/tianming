@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-28T14:27:18.689Z",
+  "updatedAt": "2026-12-28T16:47:09.295Z",
   "entries": {
     "index.html": {
       "dangling": [
@@ -15,6 +15,7 @@
     "editor.html": {
       "dangling": [
         "AIChange",
+        "Acts",
         "ClassEngine",
         "EngineConstants",
         "MemorySourceBound",

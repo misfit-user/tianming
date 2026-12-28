@@ -521,6 +521,30 @@
     return { items: items, notFiled: [] };
   }
 
+  // 行动单留给裁判的悬念（推演两分·演1）：记在行动单的回执里，这里只读进来。暗处的事、玩家还不知道的事带 secret，案单上不给他看
+  function adaptActs(gm, ctx) {
+    var items = [], turn = currentTurn(gm), me = playerKey(gm);
+    if (!TM.Acts || !gm.acts) return { items: items, notFiled: [] };
+    TM.Acts.pending(gm).forEach(function (p, i) {
+      var a = p.act, s = p.suspense, hit = TM.Acts.clash(gm, p);
+      var known = a.who.id === me || arr(a.knowers).some(function (k) { return k && k.id === me; });
+      var lines = [a.who.name + '（' + (str(a.seat && a.seat.office) || '无官职') + '，在' + (a.at || '不明') + '）' + TM.ActKinds.title(a) + (a.text && a.text !== TM.ActKinds.title(a) ? '：' + a.text.replace(/[。；]+$/, '') : ''),
+        a.want ? '他本要：' + a.want : '',
+        a.receipt.did.length ? '已当场办了：' + a.receipt.did.map(function (d) { return d.what; }).join('、') : '',
+        a.receipt.books ? '呈报的数和实数不同，经手人自己知道' : '', a.lie ? '他有意瞒人，实情是' + a.lie.truth : '', a.secret ? '暗中办的，共知的人：' + (arr(a.knowers).map(function (w) { return w.name; }).join('、') || '没有') : '',
+        hit.length ? '撞上了：' + hit.map(function (r) { return r.who.name + '也在动同一样东西（' + TM.ActKinds.title(r) + '，' + (r.day < a.day ? '早' : r.day > a.day ? '晚' : '同一日') + (r.day === a.day ? '' : Math.abs(r.day - a.day) + '日') + '）'; }).join('；') + '，照先后判' : ''].filter(Boolean);
+      items.push(candidate({
+        source: 'act', ref: p.key, originKind: 'actor', kind: '行动·' + (hit.length ? '撞车' : s.from), title: s.title, text: lines.join('。'),
+        people: [a.who.name].concat(a.to.filter(function (t) { return t.type === 'char'; }).map(function (t) { return t.name; })), severity: s.urgent ? 'urgent' : 'normal', order: 1200 + i
+      }, ctx.names));
+      var c = items[items.length - 1];
+      c.keys = s.keys.concat(hit.reduce(function (out, r) { return out.concat(TM.ActKinds.touched(r)); }, [])).filter(function (k, j, all) { return TM.Acts.THING.test(k) && all.indexOf(k) === j; });
+      c.secret = a.secret || !known;
+      c._turn = turn;
+    });
+    return { items: items, notFiled: [] };
+  }
+
   var ADAPTERS = {
     edicts: adaptEdicts,
     edictDrafts: adaptEdictDrafts,
@@ -533,7 +557,8 @@
     unrest: adaptUnrest,
     foreshadow: adaptForeshadows,
     scenarioEvents: adaptScenarioEvents,
-    signals: adaptSignals
+    signals: adaptSignals,
+    acts: adaptActs
   };
 
   // 不立案、只计数的来源：它们是人物上场时的材料（tuiyan.md 3.1 节末段）
@@ -856,7 +881,7 @@
     // 案头索引：玩家案头放全部未结的事（必办在前，再按显著度）；诏令追踪写了经手人的，也挂到经手人案头
     var me = playerKey(gm);
     M.byDocket = {};
-    M.byDocket[me] = keep.map(function (c) { return idOf(c.key); });
+    M.byDocket[me] = keep.filter(function (c) { return !c.secret; }).map(function (c) { return idOf(c.key); });
     arr(gm._edictTracker).forEach(function (t) {
       if (!t || !t.assignee) return;
       var id = idOf('edictTracker:' + str(t.id));

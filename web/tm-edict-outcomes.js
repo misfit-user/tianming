@@ -43,6 +43,11 @@
           while(G._edictTracker.some(function(x){return x&&x.id===id;}))id=base+'-'+n++;
           t={id:id,content:item.content,category:item.category,turn:turn,status:'pending',assignee:'',feedback:'',progressPercent:0};
           G._edictTracker.push(t);
+          // 补记行动单（推演两分·演1）：一道诏书是一条「文」加一条「自由」。效果本就由诏令追踪进案，单子上只注明，不另立一件
+          if (TM.Acts) {
+            var act = TM.Acts.byPlayer(G, { kind: '文', sub: '诏令', to: [{ type: 'realm', name: '有司' }], text: t.content, args: { carries: true } }, { call: 'edict:' + t.id, did: [{ what: '颁下', ref: 'edict:' + t.id }] });
+            TM.Acts.byPlayer(G, { kind: '自由', text: t.content, cause: act ? act.id : '' }, { call: 'edict:' + t.id, line: 1, filed: 'edictTracker:' + t.id });
+          }
         }
         if(!t.id)t.id='edict-'+t.turn+'-'+hash(t.category+'\n'+t.content);
         t.lastSubmittedTurn=turn;

@@ -181,7 +181,9 @@
         // 4.6: 注入对话记忆——从NPC记忆中提取type='dialogue'的条目
         if (ch._memory && ch._memory.length > 0) {
           // 收到的信是别人的话，不能写成「上次你说过」（旧档里收信也记作 dialogue，照开头认出来）
-          var _dialogueMems = ch._memory.filter(function(m) { return m.type === 'dialogue' && !/^收.{1,24}亲笔/.test(m.event || ''); });
+          // 当面说过的原话在本人言行里（TM.OwnRecord 从纪事读），这里只补纪事已经收走的
+          var _ownWords = TM.OwnRecord ? TM.OwnRecord.of(root.GM, ch).filter(function(e) { return /^talk:/.test(e.ref); }).map(function(e) { return e.turn; }) : [];
+          var _dialogueMems = ch._memory.filter(function(m) { return m.type === 'dialogue' && !/^收.{1,24}亲笔/.test(m.event || '') && _ownWords.indexOf(m.turn) < 0; });
           if (_dialogueMems.length > 0) {
             var _recentDialogues = _dialogueMems.slice(-3);
             memInfo += '\n【往次问对记忆】';
@@ -477,7 +479,8 @@
     opts = opts || {};
     if (!ch) return '';
     var name = opts.name || ch.name;
-    var memOpts = opts.topic || opts.skipRecord ? { topic: opts.topic, skipRecord: opts.skipRecord } : null;
+    var skip = opts.skipRecord || (TM.OwnRecord ? TM.OwnRecord.nowTalking(root.GM, opts.occasion, opts.topic) : '');
+    var memOpts = opts.topic || skip ? { topic: opts.topic, skipRecord: skip } : null;
     var view = opts.occasion === 'wendui' ? { speakerOnly: true } : null;
     if (opts.detail === 'line') return line(ch, opts);
     if (opts.detail === 'brief') {

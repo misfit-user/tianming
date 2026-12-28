@@ -16,6 +16,7 @@
   if (TM.OwnRecord) return;
 
   var SAID = 4, HEARD = 3, RECALL = 3;          // 近的：自己说的写的几条、收到的几条；按话题再翻几条旧的〔初值〕
+  var FRESH_DAYS = 3, FRESH = 10;               // 这几日内自己说的做的都带上，免得一日里事多，早上许的话到晚上就忘了〔初值〕
   var SAID_CHARS = 240, HEARD_CHARS = 80;       // 自己的话近乎原样，收到的只要认得出是哪一件〔初值〕
   var _sources = [];
 
@@ -69,8 +70,12 @@
       catch (err) { if (TM.errors && TM.errors.captureSilent) TM.errors.captureSilent(err, 'own-record:' + s.name); return; }
       rows.forEach(function (raw) {
         var e = entry(raw, out.length);
-        if (!e || seen[e.ref]) return;
-        seen[e.ref] = 1;
+        if (!e) return;
+        if (seen[e.ref]) {                       // 两本账记的是同一件：照先登记的那本，它没记哪天的，用后一本的
+          if (seen[e.ref].day == null) seen[e.ref].day = e.day;
+          return;
+        }
+        seen[e.ref] = e;
         out.push(e);
       });
     });
@@ -87,8 +92,10 @@
   // 这次要带的：近的几条，加上按话题翻出来的几条旧的
   function pick(G, ch, opts) {
     opts = opts || {};
-    var skip = str(opts.skip), all = of(G, ch).filter(function (e) { return e.ref !== skip; });
-    var near = all.filter(function (e) { return e.mine; }).slice(-(opts.said || SAID))
+    var skip = str(opts.skip), all = of(G, ch).filter(function (e) { return e.ref !== skip; });   // 眼前这一件（这封信、这场话）别处已给全文
+    var mine = all.filter(function (e) { return e.mine; }), now = today(G);
+    var fresh = now == null ? 0 : mine.filter(function (e) { return timeOf(e) > now - FRESH_DAYS; }).length;
+    var near = mine.slice(-Math.max(opts.said || SAID, Math.min(fresh, FRESH)))
       .concat(all.filter(function (e) { return !e.mine; }).slice(-(opts.heard || HEARD)));
     var tokens = opts.topic && TM.PersonalMemoryRecall && TM.PersonalMemoryRecall.tokens ? TM.PersonalMemoryRecall.tokens(opts.topic) : [];
     var old = !tokens.length ? [] : all.filter(function (e) { return near.indexOf(e) < 0; }).map(function (e) {
@@ -100,7 +107,8 @@
   }
 
   function lineOf(e, now, chars) {
-    return when(e, now) + e.head + (e.head ? '：' : '') + '「' + clip(e.text, chars || (e.mine ? SAID_CHARS : HEARD_CHARS)) + '」' + (e.mark ? '（' + e.mark + '）' : '');
+    if (e.text === e.head) return when(e, now) + e.head + (e.mark ? '（' + e.mark + '）' : '');      // 只有事、没有话的
+    return when(e, now) + (e.via !== '亲历' && e.from ? '听' + e.from + '说，' : '') + e.head + (e.head ? '：' : '') + '「' + clip(e.text, chars || (e.mine ? SAID_CHARS : HEARD_CHARS)) + '」' + (e.mark ? '（' + e.mark + '）' : '');
   }
 
   /** 给本人看的一段。没有言行时是空串，提示词一字不变 */
@@ -117,5 +125,37 @@
     return rows.map(function (e) { return lineOf(e, now, (opts && opts.chars) || 90); }).join('；');
   }
 
-  TM.OwnRecord = { version: 1, register: register, of: of, text: text, line: line };
+  // 当面说过的话：问对、廷议、御前、常朝、独召都记在纪事（GM.jishiRecords）里，谁说的写在 char。一场话合成一条。
+  // 纪事只写姓名，名册里有同名的就分不清是谁说的，宁可不给
+  var TALK = { tinyi: '廷议', yuqian: '御前', changchao: '常朝', mizhao: '独召' };
+  function talkOf(r) { return TALK[r.mode] || '问对'; }
+  function ownTalk(G, ch) {
+    var name = str(ch && ch.name), by = Object.create(null), rows = [], me = TM.Player && TM.Player.getCharacter ? TM.Player.getCharacter(G) : null;
+    if (!name || (G.chars || []).filter(function (c) { return c && str(c.name) === name; }).length !== 1) return rows;
+    (G.jishiRecords || []).forEach(function (r) {
+      var words = r && str(r.char) === name ? str(r.npcSaid) : '';
+      if (!words || str(r.char) === '皇帝') return;
+      if (words.indexOf(name) === 0) words = words.replace(/^[^：]{1,40}奏：/, '');
+      var at = talkOf(r), topic = str(r.topic || r.issueTitle), ref = 'talk:' + at + ':' + r.turn + ':' + topic, e = by[ref];
+      if (!e) {
+        e = by[ref] = { ref: ref, day: r.day, turn: r.turn, mine: true, head: at + (topic ? '「' + clip(topic, 24) + '」' : '') + '时说', words: [], secret: true };
+        rows.push(e);
+      }
+      if (e.words.indexOf(words) < 0) e.words.push(words);
+      if (!r.secret && r.mode !== 'private' && r.mode !== 'mizhao') e.secret = false;
+    });
+    rows.forEach(function (e) {
+      e.text = e.words.slice(-4).join(' / ');
+      e.knowers = (me && me !== ch ? [{ id: str(me.id), name: str(me.name), via: '当面' }] : []).concat(e.secret ? [] : [{ id: '', name: '在场的人', via: '当面' }]);
+    });
+    return rows;
+  }
+  /** 眼前这场话的编号：扮他的提示词里已经有这场的原话，本人言行里不再抄一遍 */
+  function nowTalking(G, occasion, topic) {
+    var at = TALK[occasion] || (occasion === 'wendui' ? '问对' : '');
+    return at ? 'talk:' + at + ':' + (G && G.turn) + ':' + (at === '问对' ? '' : str(topic).slice(0, 60)) : '';
+  }
+  register('talk', ownTalk);
+
+  TM.OwnRecord = { version: 1, register: register, of: of, text: text, line: line, nowTalking: nowTalking };
 })(typeof window !== 'undefined' ? window : globalThis);

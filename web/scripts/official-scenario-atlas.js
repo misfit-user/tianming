@@ -1,9 +1,14 @@
 'use strict';
-// 官方剧本派生：一卷从哪儿开场——主角此刻所在的府州，落到山河境的世界坐标（2100×1540）。启幕的榜题照它立在图上。
-// 地名怎么认、地图怎么配准，都装进 vm 跑正式游戏的那两份（tm-map-locations.js、tm-shanhe-runtime.js），这里不另写一套。
+// 官方剧本派生：选卷时那一卷手卷上要的几样（opening）。整卷有十几到几十兆，开卷才载；先看的这些随目录一起生成：
+//   own、hero   入的是哪一方、谁的世：主角的姓名、名位、年岁、像
+//   realms      开场时的天下：图上各方的名、色、主、国势名次与外廓，坐标是山河境的世界坐标（2100×1540）
+//   heart       本方府州的重心：图照它取景
+//   needs       这一卷对模型的要求，开卷前先说与人听
+// 地图怎么配准，装进 vm 跑正式游戏的那一份（tm-shanhe-runtime.js），这里不另写一套。自家的卷在游戏里现取同样的几样：ui/adapter/volume.js
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
+const { outlines } = require('./official-scenario-outline.js');
 
 const WEB_ROOT = path.resolve(__dirname, '..');
 
@@ -23,27 +28,57 @@ function run(file) {
 }
 
 let kernel = null;
-const load = () => (kernel = kernel || { places: run('tm-map-locations.js').TMMapLocations, projection: run('tm-shanhe-runtime.js').TMShanheRuntime.projection });
+const frameOf = (map) => (kernel = kernel || run('tm-shanhe-runtime.js').TMShanheRuntime).projection(map);
 
-// 主角写明的所在认得出府州，就是那里；认不出，用本方势力的都城；都没有（或舆图没有经纬）便没有
-function openingSeat(data) {
-  const map = data && data.map;
-  if (!map || !Array.isArray(map.regions) || !map.regions.length) return null;
-  const { places, projection } = load();
-  const frame = projection(map);
+const mapOf = (data) => (data && data.map && Array.isArray(data.map.regions) && data.map.regions.length ? data.map : null);
+const heroOf = (data) => {
+  const all = data.characters || [], name = String((data.playerInfo || {}).characterName || '').replace(/[（(].*$/, '').trim();
+  return all.find((c) => c && c.isPlayer) || (name && all.find((c) => c && c.name === name)) || null;
+};
+
+const shapesOf = (r) => {
+  const geo = r.geometry || {}, all = geo.type === 'Polygon' ? geo.coordinates : geo.type === 'MultiPolygon' ? geo.coordinates.flat() : [], many = (ring) => Array.isArray(ring) && ring.length > 2;
+  return all.some(many) ? all.filter(many) : [r.points].filter(many);
+};
+// 一圈外廓写成一串字：起一个 m，先是起点，往后逐点写差，半个世界像素为一。读的那头是 ui/adapter/volume.js 的 ringsOf
+const trace = (ring) => {
+  let px = 0, py = 0;
+  return 'm' + ring.flatMap(([x, y]) => { const d = [Math.round(x * 2) - px, Math.round(y * 2) - py]; px += d[0]; py += d[1]; return d; }).map((v, i) => (i && v >= 0 ? ' ' : '') + v).join('');
+};
+
+// 府州照归属并成一方一方：[名, 色, 主, 名次, 外廓]。名与代表色照游戏读舆图的那套取（ui/adapter/select.js regionsOf），名次照势力志窗的算法（国势比它强的有几家，没写国势的记 0）
+function world(data) {
+  const map = mapOf(data), frame = map && frameOf(map);
   if (!frame) return null;
-  const info = data.playerInfo || {};
-  const hero = (data.characters || []).find((c) => c && c.isPlayer) || (data.characters || []).find((c) => c && c.name === info.characterName);
-  const side = (data.factions || []).find((f) => f && (f.name === info.factionName || f.id === info.factionId));
-  for (const text of [hero && hero.location, side && side.capital]) {
-    const [id] = text ? places.placeRegionIds(text, data) : [];
-    const region = id && map.regions.find((r) => String(r.id) === String(id));
-    const at = region && (region.referenceSeat || region.center || region.centroid);
-    if (!at) continue;
-    const [x, y] = Array.isArray(at) ? at : [at.x, at.y], m = frame.world;
-    return [m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f].map((v) => Math.round(v * 10) / 10);
+  const m = frame.world, at = (p) => { const [x, y] = Array.isArray(p) ? p : [p.x, p.y]; return [m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f]; };
+  const own = (data.playerInfo || {}).factionName, sides = (data.factions || []).filter(Boolean), might = (s) => Number(s.strength) || 0;
+  const realms = new Map(), areas = [], seats = [];
+  for (const r of map.regions) {
+    const id = r.factionId || r.owner, rings = shapesOf(r), f = (map.factions || {})[id] || {}, center = r.center || r.centroid;
+    if (!id || !rings.length) continue;
+    if (!realms.has(id)) realms.set(id, { row: realms.size + 1, ids: [id, f.scenarioFactionId], name: f.name || r.factionName || r.ownerName || id, color: f.color || r.factionColor || r.color || '' });
+    const realm = realms.get(id);
+    areas.push({ owner: realm.row, rings: rings.map((ring) => ring.map(at)) });
+    if (center && realm.name === own) seats.push(at(center));
   }
-  return null;
+  const drawn = outlines(areas);
+  return {
+    realms: [...realms.values()].map(({ row, ids, name, color }) => {
+      const side = sides.find((s) => ids.includes(s.id) || s.name === name) || {}, k = might(side);
+      return [name, color, side.leader || '', k ? 1 + sides.filter((s) => might(s) > k).length : 0, (drawn.get(row) || []).map(trace).join('')];
+    }).filter((x) => x[4]),
+    heart: seats.length ? [0, 1].map((k) => Math.round(seats.reduce((sum, p) => sum + p[k], 0) / seats.length)) : null
+  };
 }
 
-module.exports = { openingSeat };
+function opening(data) {
+  const info = data.playerInfo || {}, hero = heroOf(data), w = world(data);
+  return {
+    own: info.factionName || '', heart: w && w.heart, needs: data.modelRequirements || null,
+    hero: hero ? { name: hero.name, title: hero.title || hero.officialTitle || '', age: Number(hero.age) || 0, portrait: hero.portrait || '' } : null,
+    // 存成 JSON 字串：选卷时才解析；manifest.json 缩进时也不会把它摊开
+    realms: w ? JSON.stringify(w.realms) : ''
+  };
+}
+
+module.exports = { opening, frameOf };

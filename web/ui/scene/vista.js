@@ -16,13 +16,12 @@ const calm = () => document.documentElement.dataset.motion === 'less';
 export function createVista({ stage, map }) {
   const u = map.uniforms, cam = map.camera, fog = u.uFogColor.value;
   const sky = new THREE.Color().setRGB(fog.x, fog.y, fog.z, THREE.SRGBColorSpace);   // 天与远雾同一个色，地的尽头才看不出边
-  const hooks = new Set();
   let kept = null, off = null, tween = null, clock = 0;
   let now = { ...FAR };
   const glance = { x: 0, y: 0, tx: 0, ty: 0 };       // 指针偏在屏上哪边：镜头跟着略略侧一侧头，近山远山便错开
 
   const lens = () => {
-    // 窗子比十六比九窄的，视野照宽度放开：左右该看得见的（立在两边的榜题）一处不少
+    // 窗子比十六比九窄的，视野照宽度放开：左右该看得见的一处不少
     const s = map.size, wide = Math.max(1, 16 / 9 / (s.w / s.h)), fov = 2 * Math.atan(Math.tan(now.fov * RAD / 2) * wide) / RAD;
     if (cam.fov === fov && cam.view && cam.view.offsetY === -now.lift) return;
     cam.fov = fov;
@@ -50,7 +49,6 @@ export function createVista({ stage, map }) {
     u.uRelief.value = now.relief;
     u.uLayer.value = 0;
     u.uFocus.value = 0;
-    for (const fn of hooks) fn();
   }
   // 镜头走到另一处：to 只写要变的几项；从半路再飞，就自半路接着走。界面动静收到最少时一步到位
   function fly(to, seconds = 2.6, curve = ease) {
@@ -110,9 +108,6 @@ export function createVista({ stage, map }) {
       const { near, far } = now;
       now = { ...now, near: 0.5, far: 0.77 };
       return fly({ near, far }, seconds, (k) => 1 - (1 - k) ** 2);
-    },
-    // 图上一处（世界坐标）此刻在屏上哪里：[x, y, 是否在镜头背后]；onFrame 每帧镜头动完叫一回，立在图上的榜题照它摆
-    spot: (x, y) => map.worldToScreen(x, y),
-    onFrame(fn) { hooks.add(fn); return () => hooks.delete(fn); }
+    }
   };
 }

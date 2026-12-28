@@ -13,6 +13,7 @@ const core = process.env.TM_PLAYWRIGHT_CORE || 'C:/Users/37814/AppData/Local/npm
 const exe = process.env.TM_CHROMIUM || 'C:/Users/37814/AppData/Local/ms-playwright/chromium-1228/chrome-win64/chrome.exe';
 const base = process.env.TM_UI_BASE || 'http://127.0.0.1:8794/';
 const { chromium } = require(core);
+const { ready, enter } = require('./start.cjs');
 const { spawn, execFileSync } = require('child_process');
 
 const args = process.argv.slice(2);
@@ -75,7 +76,6 @@ const SWEEP_OK = /^(AI|API|HTTP|Ctrl|Enter|Esc|Shift|Tab|Alt)$/;
     console.log(`  拍 ${id}　${label}${latin.length ? `　[英文 ${latin.slice(0, 6).join(' ')}]` : ''}`);
   };
   const click = (sel) => p.evaluate((s) => { const e = [...document.querySelectorAll(s)].pop(); if (!e) return false; e.click(); return true; }, sel);
-  const clickFirst = (sel) => p.evaluate((s) => { const e = document.querySelector(s); if (!e) return false; e.click(); return true; }, sel);
   const clickText = (sel, text) => p.evaluate(({ s, t }) => { const e = [...document.querySelectorAll(s)].find((x) => (x.innerText || x.textContent || '').trim().includes(t)); if (!e) return false; e.click(); return true; }, { s: sel, t: text });
   const TOOL = { 问天: '问', 暂停: '' };   // 按钮上的字认；暂停卷那一枚是三横图标、没有字，认它的类 .ico-menu
   const clickTool = (title) => p.evaluate((t) => { const all = [...document.querySelectorAll('.scr-desk .tools button')]; const e = t ? all.find((x) => x.textContent.trim().startsWith(t)) : all.find((x) => x.classList.contains('ico-menu')); if (!e) return false; e.click(); return true; }, TOOL[title]);
@@ -106,22 +106,9 @@ const SWEEP_OK = /^(AI|API|HTTP|Ctrl|Enter|Esc|Shift|Tab|Alt)$/;
 
   // ---------- 启幕 ----------
   console.log(`== ${tag} 第${scn}卷 ${W}x${H}`);
-  if (!exePath) await p.goto(`${base}index.html?ui=new`, { timeout: 180000 });
-  await p.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 240000 });
-  await wait(2500);
+  await ready(p, exePath ? '' : `${base}index.html?ui=new`, 2500);
   if (want('title')) await snap('title', '启幕', '启幕');
-  await click('.board button.primary');
-  await wait(1500);
-  await p.evaluate((n) => { const e = document.querySelector(`.pick-list .pick-item:nth-child(${n})`); if (e) e.click(); }, scn);
-  await wait(500);
-  if (want('pick')) await snap('pick', '启幕', '开卷·择本');
-  await clickFirst('.q-juan footer .q-yapai');
-  await p.waitForSelector('.opening', { timeout: 120000 });
-  await wait(2500);
-  if (want('opening')) await snap('opening', '启幕', '开场卷');
-  await clickFirst('.q-juan footer .q-yapai');
-  await p.waitForSelector('.scr-desk.on', { timeout: 300000 });
-  await wait(6500);
+  await enter(p, scn, { settle: 6500, at: async (id) => { if (want(id)) { await wait(1000); await snap(id, '启幕', { pick: '开卷·择本', opening: '开场卷' }[id]); } } });
   for (let k = 0; k < 5; k++) {
     if (!(await exists('.q-juan-veil'))) break;
     if (want('welcome')) await snap(`welcome${k}`, '启幕', k ? `开局卷之${k + 1}` : '开局卷·天下大势');

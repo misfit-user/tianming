@@ -7,6 +7,7 @@
 const core = 'C:/Users/37814/AppData/Local/npm-cache/_npx/31e32ef8478fbf80/node_modules/playwright-core';
 const exe = 'C:/Users/37814/AppData/Local/ms-playwright/chromium-1228/chrome-win64/chrome.exe';
 const { chromium } = require(core);
+const { ready, enter, hush } = require('./start.cjs');
 const args = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const withDebt = process.argv.includes('--debt');
 const [scnKey, turnsArg = '2'] = args;
@@ -42,30 +43,9 @@ const check = (ok, msg) => { console.log(`  ${ok ? 'PASS' : 'FAIL'} ${msg}`); if
   p.on('crash', () => { console.log('  页面崩溃：渲染进程没了（多半是内存撑爆），后面的没法核'); process.exit(5); });
   p.on('pageerror', (e) => { errs.push(e.message.slice(0, 180)); console.log('  页面报错', e.message.slice(0, 180)); });
   p.on('console', (m) => { const t = m.text(); if (m.type() === 'error' || m.type() === 'warning' || /endTurn|推演|回滚|abort/i.test(t)) turnLog.push(`[${m.type()}] ${t.slice(0, 200)}`); if (m.type() === 'error' && /guoku|neitang|fiscal|帑|财政|FixedExpense|CascadeTax/i.test(t)) fiscalLogs.push(t.slice(0, 200)); });
-  const click = (sel) => p.evaluate((s) => { const e = document.querySelector(s); if (!e) return false; e.click(); return true; }, sel);
-  const settleVeils = async (rounds = 10) => {
-    for (let quiet = 0; quiet < rounds;) {
-      if (await p.evaluate(() => !!document.querySelector('.q-juan-veil'))) {
-        quiet = 0;
-        await p.evaluate(() => { const a = [...document.querySelectorAll('.q-juan-veil footer .q-yapai')].pop(); if (a) a.click(); });
-        await wait(1200);
-      } else { quiet++; await wait(1000); }
-    }
-  };
-  await p.goto('http://127.0.0.1:8794/index.html?ui=new', { timeout: 180000 });
-  await p.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 240000 });
-  await wait(2000);
-  await click('.board button.primary');
-  await wait(1500);
-  await p.evaluate((k) => { const it = [...document.querySelectorAll('.pick-list .pick-item')].find((x) => x.innerText.includes(k)); if (it) it.click(); }, scnKey);
-  await wait(500);
-  await click('.q-juan footer .q-yapai');
-  await p.waitForSelector('.opening', { timeout: 120000 });
-  await wait(1500);
-  await click('.q-juan footer .q-yapai');
-  await p.waitForSelector('.scr-desk.on', { timeout: 300000 });
-  await wait(6000);
-  await settleVeils();
+  await ready(p, 'http://127.0.0.1:8794/index.html?ui=new');
+  await enter(p, scnKey);
+  await hush(p);
   await p.evaluate(() => { const P = window.P; P.ai = Object.assign({}, P.ai || {}, { key: 'mock-key', url: 'http://127.0.0.1:8794/__mock_ai/v1/chat/completions', model: 'mock-model' }); });
 
   const read = () => p.evaluate(async () => {
@@ -140,7 +120,7 @@ const check = (ok, msg) => { console.log(`  ${ok ? 'PASS' : 'FAIL'} ${msg}`); if
     const secs = Math.round((Date.now() - t0) / 1000);
     if (process.argv.includes('--verbose') || !res.ok) turnLog.slice(-25).forEach((x) => console.log('    ' + x));
     turnLog.length = 0;
-    await settleVeils(6);
+    await hush(p, 6);
     const now = await read();
     if (trace) {
       const t = await dumpTrace();

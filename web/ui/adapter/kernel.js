@@ -196,6 +196,8 @@ function installRouting() {
   swap('openHelp', () => function () { bus.emit('ui:help', {}); });     // F1：老帮助浮层会被兜底挪进来，改开新帮助册
   // 时政决断后内核会重开老「时局要务」面板来刷新——新前端的时政页自己刷新，这张老面板不必再出（不改道就压在时政页上）
   swap('openQuarterlyAgenda', () => function () { bus.emit('ui:agenda', {}); });
+  // 开局前模型够不够用的那一问是系统的方框，已改在选卷时先说（adapter/volume.js fitFor），这里不再问第二遍
+  swap('_tmStartConfirmModelRequirementsBeforeLaunch', () => () => true);
   // 问对收场：玩家退下、使节准驳后内核自行收场，都经此函数；新前端据 audience:closed 收卷
   swap('closeWenduiModal', (orig) => function () {
     const r = orig.apply(this, arguments);

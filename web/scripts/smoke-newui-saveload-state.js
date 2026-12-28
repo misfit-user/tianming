@@ -52,6 +52,7 @@ function check(cond, msg) {
       'ui/adapter/edict.js',
       'ui/adapter/letters.js',
       'ui/adapter/select.js',
+      'ui/adapter/volume.js',
       'ui/adapter/wentian.js',
       'ui/adapter/game.js',
       'ui/adapter/clock.js',
@@ -439,11 +440,11 @@ function check(cond, msg) {
     await game.leave();
     check(game.viewAs === null, '离局（game.leave）自动复位借视角 viewAs');
 
-    // 官方剧本玩过一局，内存里换成了全文、不再带懒加载的记号：回到启幕仍认得它是官方卷，照旧立在图上开场的地方
+    // 官方剧本玩过一局，内存里换成了全文、挪到末尾、不再带懒加载的记号：回到启幕仍认得它是官方卷，照旧排在它的次序上
     const keptP = windowStub.P;
-    windowStub.TMOfficialScenarioManifest = { entries: [{ id: 'sc-a', seat: [1228, 541.8] }, { id: 'sc-b', seat: null }] };
-    windowStub.P = { ...keptP, scenarios: [{ id: 'sc-a', name: '甲卷', characters: [{}] }, { id: 'sc-b', name: '乙卷', _lazyOfficial: true }, { id: 'sc-mine', name: '自撰' }] };
-    check(JSON.stringify(game.scenarios().map((s) => [s.official, s.seat])) === '[[true,[1228,541.8]],[true,null],[false,null]]', '官方与否照剧本派生的目录认，玩过的那一卷不会从启幕上消失');
+    windowStub.TMOfficialScenarioManifest = { entries: [{ id: 'sc-a' }, { id: 'sc-b' }] };
+    windowStub.P = { ...keptP, scenarios: [{ id: 'sc-mine', name: '自撰' }, { id: 'sc-b', name: '乙卷', _lazyOfficial: true }, { id: 'sc-a', name: '甲卷', characters: [{}] }] };
+    check(JSON.stringify(game.scenarios().map((s) => [s.id, s.official])) === '[["sc-a",true],["sc-b",true],["sc-mine",false]]', '官方与否、排第几照剧本派生的目录认，玩过的那一卷不挪地方');
     windowStub.P = keptP;
 
     // 舆图 layerCache / settleCache：同 turn=1、同 _tmLoadGen，不同剧本/战役不得命中旧缓存

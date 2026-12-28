@@ -936,6 +936,10 @@ export async function createMapView(stage, { regions = [], factions = {}, labelL
   async function renderView({ width = 640, height = 280, target, dist = 420, polar = 0.86, az = 0, fov = 28, outline = [], names = true, look = null } = {}) {
     if (names) await labels.ready;
     const saved = { pose: pose(), fov: camera.fov, aspect: camera.aspect, px: uniforms.uPx.value, focus: uniforms.uFocus.value, hover: uniforms.uHover.value, sel: uniforms.uSelected.value, look: currentLook };
+    // 启幕底下正是素图、镜头还抬着天头：先请回设色与题名，画幅摆正；案面仍不要
+    const plain = bare, lifted = !!camera.view?.enabled;
+    if (plain) { setBare(false); if (desk) desk.visible = false; }
+    if (lifted) camera.clearViewOffset();
     if (look) setLook(look);
     const fog = [uniforms.uFogNear.value, uniforms.uFogFar.value];
     uniforms.uFocus.value = 0;
@@ -969,10 +973,12 @@ export async function createMapView(stage, { regions = [], factions = {}, labelL
     spriteUniforms.uDpr.value = dpr;
     camera.fov = saved.fov;
     camera.aspect = saved.aspect;
+    if (lifted) camera.view.enabled = true;
     camera.updateProjectionMatrix();
     setPose(saved.pose);
     applyZoom(saved.pose.dist, true);
     labels.group.visible = true;
+    if (plain) setBare(true);
     uniforms.uPx.value = saved.px;
     uniforms.uFocus.value = saved.focus;
     uniforms.uHover.value = saved.hover;

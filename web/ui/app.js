@@ -75,7 +75,7 @@ export async function startApp(root) {
   // 内核的设置入口（无局时 Esc、缺密钥急报的「去设置」）改道来开新典章
   game.on('ui:settings', () => openSettings());
   const title = createTitle({
-    root, stage, vista, study, game,
+    root, stage, map, vista, study, game,
     onEnter: async () => { title.hide(); await desk.show(); await desk.home(); showWelcome({ game, profile: () => desk.profile }); }
   });
   // 启幕先落在幕后（一片绢色），再撤幕：山在绢色里慢慢出来

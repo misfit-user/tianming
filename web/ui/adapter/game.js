@@ -1,6 +1,6 @@
 // 对界面的门面：新前端只经这里读状态、交动作、听变化。
 //   await game.boot()                       等内核就绪、装上表现函数的替身
-//   game.scenarios()                        剧本目录
+//   game.scenarios() / volume(sid) / fitFor(sid)   剧本目录；一卷先看的几样（开场时的天下、主角）、模型够不够用（adapter/volume.js）
 //   await game.newGame(sid, opts)           开新局（途中发 game:opening，界面演完调 begin()）
 //   await game.advance({ court })           过回合（推演）；进度走 game:advance-progress
 //   game.saves.list() / save(name) / load(key)
@@ -63,6 +63,7 @@ import * as fangzhi from './fangzhi.js';
 import * as yingzao from './yingzao.js';
 import * as ceming from './ceming.js';
 import { standing as standingOf } from './standing.js';
+import { volume, fitFor } from './volume.js';
 
 const w = window;
 const rehearse = () => w.TM?.Referee?.Rehearsal;
@@ -106,14 +107,13 @@ async function boot() {
   return ready;
 }
 
-// 剧本目录（官方剧本懒加载，目录元数据先就绪）。官方与否照剧本派生的目录认——玩过一局，那一卷的全文就换下了懒加载的占位；
-// seat：官方卷从哪儿开场，舆图世界坐标 [x, y]，也派生在目录里
+// 剧本目录（官方剧本懒加载，目录元数据先就绪），官方诸卷照目录的次序在前。官方与否照剧本派生的目录认——玩过一局，那一卷的全文就换下了懒加载的占位、挪到末尾
 function scenarios() {
-  const book = new Map(((w.TMOfficialScenarioManifest || {}).entries || []).map((e) => [e.id, e]));
+  const book = ((w.TMOfficialScenarioManifest || {}).entries || []).map((e) => e.id), at = (s) => (book.includes(s.id) ? book.indexOf(s.id) : book.length);
   return ((w.P && w.P.scenarios) || []).map((s) => ({
     id: s.id, name: s.name || '', era: s.era || '', role: s.role || '', background: String(s.background || ''),
-    official: book.has(s.id) || !!s._lazyOfficial || /官方/.test(s.name || ''), workshop: !!s._workshopPackId, nativeStart: !!s.nativeStart, seat: book.get(s.id)?.seat || null
-  }));
+    official: book.includes(s.id) || !!s._lazyOfficial || /官方/.test(s.name || ''), workshop: !!s._workshopPackId, nativeStart: !!s.nativeStart
+  })).sort((a, b) => at(a) - at(b));
 }
 
 // 等某个事件，或超时、或内核报错（toast）时失败
@@ -866,7 +866,7 @@ const dailyMeeting = {
 };
 
 export const game = {
-  boot, scenarios, newGame, advance, leave, saves, act, select, custody, refereeTrial, dailyMeeting, clock, config, edict, docket, letters, audience, satchel, offices, fiscal, court, army, guoshi, realm, social, archive, bio, mizhao, prison, endgame, fangzhi, yingzao, ceming, wenyuan, keju, gaizhi, turn, battle, keyi, wentian, gongwei, help, perspective, seat, standing, setViewAs, observe, stopObserving, possess, canPossess,
+  boot, scenarios, volume, fitFor, newGame, advance, leave, saves, act, select, custody, refereeTrial, dailyMeeting, clock, config, edict, docket, letters, audience, satchel, offices, fiscal, court, army, guoshi, realm, social, archive, bio, mizhao, prison, endgame, fangzhi, yingzao, ceming, wenyuan, keju, gaizhi, turn, battle, keyi, wentian, gongwei, help, perspective, seat, standing, setViewAs, observe, stopObserving, possess, canPossess,
   // 书案显隐时告知内核「是否在局中的案前」（内核的 Esc 暂停、Ctrl+S 案卷等快捷键据此生效）
   setSurface: setGameSurface,
   get viewAs() { return viewAs; },

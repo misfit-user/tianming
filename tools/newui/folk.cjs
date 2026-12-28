@@ -4,6 +4,7 @@ const path = require('path');
 const core = process.env.TM_PLAYWRIGHT_CORE || 'C:/Users/37814/AppData/Local/npm-cache/_npx/31e32ef8478fbf80/node_modules/playwright-core';
 const exe = process.env.TM_CHROMIUM || 'C:/Users/37814/AppData/Local/ms-playwright/chromium-1228/chrome-win64/chrome.exe';
 const { chromium } = require(core);
+const { ready, enter, hush } = require('./start.cjs');
 const [out, scn, who, size] = process.argv.slice(2);
 const [W, H] = (size || '1536x864').split('x').map(Number);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -18,26 +19,9 @@ const check = (ok, msg) => { console.log(`  ${ok ? 'PASS' : 'FAIL'} ${msg}`); if
   const click = (sel) => p.evaluate((s) => { const e = document.querySelector(s); if (!e) return false; e.click(); return true; }, sel);
   const clickText = (sel, text) => p.evaluate(([s, t]) => { const e = [...document.querySelectorAll(s)].find((x) => x.textContent.trim().includes(t)); if (!e) return false; e.click(); return true; }, [sel, text]);
   const snap = (n) => p.screenshot({ path: path.join(out, `s${scn}-${n}.jpg`), type: 'jpeg', quality: 88 });
-  await p.goto('http://127.0.0.1:8794/index.html?ui=new', { timeout: 180000 });
-  await p.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 240000 });
-  await wait(2000);
-  await click('.board button.primary');
-  await wait(1500);
-  await p.evaluate((n) => document.querySelector(`.pick-list .pick-item:nth-child(${n})`)?.click(), scn);
-  await wait(500);
-  await click('.q-juan footer .q-yapai');
-  await p.waitForSelector('.opening', { timeout: 120000 });
-  await wait(1500);
-  await click('.q-juan footer .q-yapai');
-  await p.waitForSelector('.scr-desk.on', { timeout: 300000 });
-  await wait(6000);
-  for (let quiet = 0; quiet < 10;) {
-    if (await p.evaluate(() => !!document.querySelector('.q-juan-veil'))) {
-      quiet = 0;
-      await p.evaluate(() => { const a = [...document.querySelectorAll('.q-juan-veil footer .q-yapai')].pop(); if (a) a.click(); });
-      await wait(1200);
-    } else { quiet++; await wait(1000); }
-  }
+  await ready(p, 'http://127.0.0.1:8794/index.html?ui=new');
+  await enter(p, scn);
+  await hush(p);
   console.log(`场景${scn} ${who}`);
   // 入图：镜头推到府州档
   await p.evaluate(() => document.querySelectorAll('.mm-tiers .mm')[2]?.click());

@@ -11,6 +11,7 @@ const core = process.env.TM_PLAYWRIGHT_CORE || 'C:/Users/37814/AppData/Local/npm
 const exe = process.env.TM_CHROMIUM || 'C:/Users/37814/AppData/Local/ms-playwright/chromium-1228/chrome-win64/chrome.exe';
 const base = process.env.TM_UI_BASE || 'http://127.0.0.1:8794/';
 const { chromium } = require(core);
+const { ready, enter, hush } = require('./start.cjs');
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => { const a = args.find((x) => x.startsWith(`--${name}=`)); return a ? a.slice(name.length + 3) : fallback; };
@@ -178,27 +179,9 @@ const audit = (state) => {
   const clickText = (sel, t) => p.evaluate(({ s, x }) => { const e = [...document.querySelectorAll(s)].find((n) => (n.innerText || '').includes(x)); if (!e) return false; e.click(); return true; }, { s: sel, x: t });
   const key = (k) => p.evaluate((x) => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: x, bubbles: true })), k);
 
-  await p.goto(`${base}index.html?ui=new`, { timeout: 180000 });
-  await p.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 240000 });
-  await wait(2000);
-  await click('.board button.primary');
-  await wait(1500);
-  await p.evaluate((n) => { const e = document.querySelector(`.pick-list .pick-item:nth-child(${n})`); if (e) e.click(); }, scn);
-  await wait(500);
-  await click('.q-juan footer .q-yapai');
-  await p.waitForSelector('.opening', { timeout: 120000 });
-  await wait(1500);
-  await click('.q-juan footer .q-yapai');
-  await p.waitForSelector('.scr-desk.on', { timeout: 300000 });
-  await wait(6000);
-  // 开局卷来得有早有晚：连着十秒都没有卷才算收干净（卷没收，底下的窗一个也开不了，量出来全是假绿）
-  for (let quiet = 0; quiet < 10;) {
-    if (await p.evaluate(() => !!document.querySelector('.q-juan-veil'))) {
-      quiet = 0;
-      await p.evaluate(() => { const a = [...document.querySelectorAll('.q-juan-veil footer .q-yapai')].pop(); if (a) a.click(); });
-      await wait(1200);
-    } else { quiet++; await wait(1000); }
-  }
+  await ready(p, `${base}index.html?ui=new`);
+  await enter(p, scn);
+  await hush(p);
 
   const report = [];
   // must：这一档必须开着的窗；没开就是走查走岔了，宁可报败也别出一张假绿的单子

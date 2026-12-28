@@ -106,8 +106,10 @@ async function main(){
     await open();
     const launch=page.getByRole('dialog',{name:'開卷'});
     await launch.waitFor();
-    assert.equal(await launch.getByText('隔离的离线裁判预演',{exact:true}).count(),0);
-    await launch.getByText('收卷',{exact:true}).click();
+    assert.equal(await launch.locator('.jz-gun').count(),0,'no grant, no scroll on the desk');
+    await launch.getByText('暂无开卷许可').waitFor();
+    assert.equal(await launch.getByText('隔离的离线裁判预演',{exact:true}).isVisible(),false);
+    await launch.getByText('回启幕',{exact:true}).click();
     await launch.waitFor({state:'hidden'});
     await page.addScriptTag({url:origin+'/__referee_fixture_answer.js'});
     const mounted=await page.evaluate(async sid=>{
@@ -125,7 +127,7 @@ async function main(){
     assert.equal(mounted.ok,true,mounted.reason);
     await open();
     const needle={'sc-tianqi7-1627':'天启','sc-tang840-840':'晚唐','sc-jianyan1-1127-shaosong':'绍宋'}[sid];
-    await launch.locator('.pick-item').filter({hasText:needle}).first().click();
+    await launch.locator('.jz-juan.kai .jz-gun[aria-label*="'+needle+'"]').waitFor();
     await launch.getByText('隔离的离线裁判预演',{exact:true}).click();
     console.log('selected original launch',sid);
     const opening=page.locator('.q-juan').filter({has:page.locator('.opening')});

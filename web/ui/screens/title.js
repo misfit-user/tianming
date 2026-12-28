@@ -1,11 +1,12 @@
-// 启幕：一幅望远的山川（scene/vista.js），绢色的天头上题「天命」，旁边几行是卷目；官方诸卷各有一方榜题，立在开场的那座城上。
-// 開卷：选卷 → 开场白 → 落座（按身份：臨朝、视事……；内核开局）。續卷：选存档 → 读档 → 落座。落座时在墨幕后面把舆图还给局里，换上书房。
+// 启幕：一幅望远的山川（scene/vista.js），绢色的天头上题「天命」，旁边几行是卷目。
+// 開卷：选卷（xuanjuan.js） → 开场白 → 落座（按身份：臨朝、视事……；内核开局）。續卷：选存档 → 读档 → 落座。落座时在墨幕后面把舆图还给局里，换上书房。
 import { h } from '../core/dom.js';
 import { rand } from '../core/rand.js';
-import { juan, qianzi, zhou, loadFonts, sealCanvas, tiao } from '../kit/index.js';
+import { juan, zhou, loadFonts, sealCanvas } from '../kit/index.js';
 import { profileOf } from '../model/identity.js';
 import { openSettings } from './settings.js';
 import { openSaves } from './saves.js';
+import { createXuanjuan } from './xuanjuan.js';
 import { demoBuild, switchUiMode, fullscreenSupported, isBrowserFullscreen, toggleBrowserFullscreen, onFullscreenChange } from '../core/settings.js';
 import { cover } from './loading.js';
 import { plainError } from '../core/plain.js';
@@ -33,15 +34,16 @@ function geese() {
   return `<svg viewBox="0 0 200 112">${at.map(([x, y], i) => `<path transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${(1 - i * 0.012).toFixed(3)})" style="animation-delay:${(-r() * 1.1).toFixed(2)}s"/>`).join('')}</svg>`;
 }
 
-export function createTitle({ root, stage, vista, study, game, onEnter }) {
+export function createTitle({ root, stage, map, vista, study, game, onEnter }) {
   const drawn = (tag, svg) => { const n = h(tag); n.innerHTML = svg; return n; };
   const board = h('nav.tt-mu.board', { 'aria-label': '卷目' }), extra = h('nav.tt-yu', { 'aria-label': '别项' });
-  const bang = h('nav.tt-bang.pe-none', { 'aria-label': '传世诸卷' }), seal = h('i.yin');
+  const seal = h('i.yin');
   const preview = game.refereeTrial?.isWorld() === true;
   const demoNote = preview ? h('p.demo-note', '隔离的离线预演窗。存档与普通游戏分开，读回不恢复预演资格。') : demoBuild() ? h('p.demo-note', '新界面试看版。只为看看界面，不是正式更新，存档与正式版各归各。') : null;
-  const el = h('section.scr.scr-title', h('i.tt-juan.pe-none'), drawn('div.tt-yan.pe-none', geese()), bang,
+  const el = h('section.scr.scr-title', h('i.tt-juan.pe-none'), drawn('div.tt-yan.pe-none', geese()),
     h('header.tt-ti.pe-none', drawn('i', MO), h('h1', { 'aria-label': TI }, [...TI].map((c) => h('span', c))), h('div.kuan', h('p', KUAN), seal)), board, extra, demoNote);
   root.append(el);
+  const shelf = createXuanjuan({ root, stage, map, game, onStart: startNew, onBack: back });
   let busy = false;
   const lettered = Promise.resolve(loadFonts({ 'TM-Syuku': TI + KUAN + BOARD.map((b) => b.label).join(''), 'TM-Seal': '奉天承運' }))
     .then(() => { seal.append(sealCanvas({ chars: [...'奉天承運'], style: 'bai', w: 132, seed: 8 })); })
@@ -72,24 +74,7 @@ export function createTitle({ root, stage, vista, study, game, onEnter }) {
     return s ? s.time || shortName(s.scenario || s.name) : '';
   }
 
-  // 榜题：官方诸卷各立在自家开场的那一处（舆图世界坐标 seat，从剧本派生在目录里）；镜头动着，每帧照着摆
-  let stands = [];
-  const fill = () => {
-    stands = game.scenarios().filter((s) => s.official && s.seat).map((s) => {
-      const [realm, when] = String(s.era).includes('·') ? s.era.split('·') : [shortName(s.name), s.era], [head, tail] = s.name.split('——');
-      return { seat: s.seat, el: tiao(h('button', { type: 'button', 'aria-label': s.name, onclick: () => pickScenario(s.id) }, h('span.tt-qian', h('b', realm), when ? h('small', when) : null), h('i.cheng')),
-        { title: head, text: [tail, s.role].filter(Boolean).join('。') }) };
-    });
-    bang.replaceChildren(...stands.map((s) => s.el));
-  };
-  vista.onFrame(() => {
-    for (const s of stands) {
-      const [x, y] = vista.spot(...s.seat);
-      s.el.style.transform = `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px)`;
-    }
-  });
-
-  // 亮相：雾里出山，再落字、钤印、立榜题（次第在 title.css 的 .kai）
+  // 亮相：雾里出山，再落字、钤印（次第在 title.css 的 .kai）
   let settled = 0;
   function rise() {
     vista.open();
@@ -100,16 +85,15 @@ export function createTitle({ root, stage, vista, study, game, onEnter }) {
     clearTimeout(settled);
     settled = setTimeout(() => el.classList.remove('kai'), 6000);
   }
-  // 回到启幕（开卷没成、从工坊回来）：山川还在就只把字请回来
+  // 回到启幕（没选、开卷没成、从工坊回来）：山川还在就只把字请回来
   function back() {
     busy = false;
-    fill();
     if (vista.opened) el.classList.add('on'); else rise();
   }
 
   function act(key) {
     if (busy) return;
-    if (key === 'new') pickScenario();
+    if (key === 'new') { el.classList.remove('on'); shelf.open(); }
     else if (key === 'load') pickSave();
     else if (key === 'rules') openSettings();
     else if (key === 'classic') switchUiMode('old');
@@ -135,39 +119,7 @@ export function createTitle({ root, stage, vista, study, game, onEnter }) {
     }
   }
 
-  // ---------- 開卷：选卷 ----------
-  function pickScenario(preset) {
-    const all = game.scenarios();
-    const list = preview ? all.filter(s => s.official && (!preset || preset === s.id) && game.refereeTrial.offered(s.id)) : all;
-    if (preview && !list.length) {
-      return juan({ title: '開卷', note: '本窗暂无开卷许可', width: '34rem',
-        content: h('p', '这里不能开普通新局。可从「續卷」读本窗已有存档，读回不会恢复预演资格。开启新的离线预演须另有官方卷许可。') });
-    }
-    let chosen = preset || (list.find((s) => s.official) || list[0])?.id;
-    let mode = 'yanyi';
-    const items = list.map((s) => {
-      const item = h('button.pick-item' + (s.id === chosen ? '.on' : ''), { type: 'button', onclick: () => { chosen = s.id; items.forEach((x) => x.classList.toggle('on', x === item)); } },
-        h('div.ce', h('b', shortName(s.name))),
-        h('div', h('h4', s.name), h('div.era', [s.era, s.role].filter(Boolean).join(' · ')), s.background ? h('p', s.background.slice(0, 120) + (s.background.length > 120 ? '……' : '')) : null));
-      return item;
-    });
-    const modes = qianzi([{ value: 'yanyi', label: '演义' }, { value: 'strict_hist', label: '史实' }], { value: mode, onchange: (v) => { mode = v; } });
-    const j = juan({
-      title: '開卷', note: '择一段时日入其世', width: '52rem', height: 'min(44rem, 80vh)',
-      content: h('div', h('div.pick-list', items), h('div.pick-opts', h('span', '推演之法'), modes,
-        h('small', { style: { color: 'var(--ink-faint)' } }, preview ? '本窗只用离线固定答复，不连模型。' : '演义任 AI 铺陈；史实依史料约束推演'))),
-      actions: preview ? [{ label:'隔离的离线裁判预演', onclick:({close})=>{
-        if(j.closing)return;
-        if(!game.refereeTrial.offered(chosen)){
-          close('expired');pickScenario(chosen);
-          return;
-        }
-        close('ok');startNew(chosen,mode,true);
-      }}] : [{ label: '展卷', onclick: ({ close }) => { close('ok'); startNew(chosen, mode); } }]
-    });
-    return j;
-  }
-
+  // ---------- 開卷 ----------
   // 开新局：开场白由内核在开局途中交来（game:opening），演完调 begin() 继续
   async function startNew(sid, gameMode, rehearsal = false) {
     if (!sid || busy) return;
@@ -182,7 +134,7 @@ export function createTitle({ root, stage, vista, study, game, onEnter }) {
     } catch (err) {
       off();
       cov.done();
-      back();
+      if (shelf.opened) { busy = false; shelf.resume(); } else back();
       juan({ title: '未能開卷', width: '30rem', content: h('p', { style: { margin: 0, lineHeight: 2 } }, plainError(String(err && err.message || err))) });
     }
   }
@@ -217,6 +169,7 @@ export function createTitle({ root, stage, vista, study, game, onEnter }) {
   // 落座：墨幕还铺着，在幕后把舆图还给局里、换上书房，等书案（连舆图）摆好再撤幕。
   // 先撤幕再摆，摆的那一阵主线程僵住，屋里空着十来秒像卡死
   async function enterDesk(cov) {
+    shelf.close();
     vista.close();
     stage.show('study');
     study.setShot('desk');
@@ -233,7 +186,6 @@ export function createTitle({ root, stage, vista, study, game, onEnter }) {
   return {
     // leaving：离局——绢色的幕先铺上，等书案那边收完（一个 Promise）再换
     async show({ leaving } = {}) {
-      fill();
       recall?.().catch(() => { /* 案卷目录读不出：旁注照旧 */ });
       if (leaving) await Promise.all([dim(true, 520), leaving]);
       else await Promise.race([lettered, new Promise((r) => setTimeout(r, 1200))]);      // 字到齐了再落笔，久等不来就不等

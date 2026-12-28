@@ -79,7 +79,13 @@
     return p;
   }
 
-  function guardReason(game, normPath) {
+  function worldOps() { return Referee.WorldOps || null; }
+
+  function guardReason(game, normPath, op, payload) {
+    var WO = worldOps();
+    if (WO && typeof WO.guardReason === 'function') {
+      return WO.guardReason(game, normPath, op, payload);
+    }
     var U = pathUtils();
     if (!U) return '路径工具未装上（TM.AIChange.PathUtils）';
     if (!normPath) return '缺目标路径（path）';
@@ -112,6 +118,24 @@
   }
 
   function inspectPath(game, rawPath) {
+    var WO = worldOps();
+    if (WO && typeof WO.viewPath === 'function') {
+      var v = WO.viewPath(game, rawPath);
+      if (v) {
+        var measureKey = '';
+        var vm = v.normPath.match(/^vars\.([^.]+)\.value$/);
+        if (vm && Referee.Measures && Referee.Measures.get(game, vm[1])) measureKey = vm[1];
+        return {
+          normPath: v.normPath,
+          measureKey: measureKey,
+          key: measureKey ? 'measure:' + measureKey : v.key,
+          text: v.text,
+          signature: v.signature
+        };
+      }
+      var err = WO.guardReason(game, rawPath, 'set', null);
+      return { error: err || ('路径「' + str(rawPath) + '」不存在或不可写入') };
+    }
     var U = pathUtils();
     if (!U) return { error: '路径工具未装上（TM.AIChange.PathUtils）' };
     var normPath = normalizeTargetPath(game, rawPath);
@@ -124,18 +148,18 @@
     if (!isScalar(resolved.value)) {
       return { error: '路径「' + normPath + '」不是标量叶子（禁止整体覆盖对象或数组）' };
     }
-    var measureKey = '';
-    var vm = normPath.match(/^vars\.([^.]+)\.value$/);
-    if (vm && Referee.Measures && Referee.Measures.get(game, vm[1])) {
-      measureKey = vm[1];
+    var mKey = '';
+    var vm2 = normPath.match(/^vars\.([^.]+)\.value$/);
+    if (vm2 && Referee.Measures && Referee.Measures.get(game, vm2[1])) {
+      mKey = vm2[1];
     }
-    var seenKey = measureKey ? 'measure:' + measureKey : 'path:' + normPath;
+    var seenKey = mKey ? 'measure:' + mKey : 'path:' + normPath;
     var text = normPath + ' = ' + JSON.stringify(resolved.value);
     var signature = JSON.stringify([normPath, typeof resolved.value, resolved.value]);
     return {
       normPath: normPath,
       value: resolved.value,
-      measureKey: measureKey,
+      measureKey: mKey,
       key: seenKey,
       text: text,
       signature: signature
@@ -143,23 +167,68 @@
   }
 
   function viewPath(rawPath) {
+    var WO = worldOps();
+    if (WO && typeof WO.viewPath === 'function') {
+      var v = WO.viewPath(global.GM, rawPath);
+      if (!v) return null;
+      var vm = v.normPath.match(/^vars\.([^.]+)\.value$/);
+      if (vm && Referee.Measures) {
+        var mv = Referee.Measures.view(global.GM, vm[1]);
+        if (mv) return { key: 'path:' + v.normPath, text: mv.text, signature: v.signature };
+      }
+      return { key: v.key, text: v.text, signature: v.signature };
+    }
     var info = inspectPath(global.GM, rawPath);
     if (info.error) return null;
     if (info.measureKey && Referee.Measures) {
-      var mv = Referee.Measures.view(global.GM, info.measureKey);
-      if (mv) return { key: 'path:' + info.normPath, text: mv.text, signature: info.signature };
+      var mv2 = Referee.Measures.view(global.GM, info.measureKey);
+      if (mv2) return { key: 'path:' + info.normPath, text: mv2.text, signature: info.signature };
     }
     return { key: 'path:' + info.normPath, text: info.text, signature: info.signature };
   }
 
-  function lookAnyPath(input, kit) {
+  function hasValidSeen(ctx, key) {
+    if (!key || !ctx || !ctx.seen || typeof ctx.seen.get !== 'function') return false;
+    var cur = W.now(key);
+    if (!cur) return false;
+    var prev = ctx.seen.get(cur.key);
+    return !!(prev && prev.valid && prev.text === cur.text && prev.fact === cur.fact);
+  }
+
+  function lookAnyPath(input, kit, how) {
     var g = kit.world();
-    var op = str(input.op);
-    if (op !== 'set' && op !== 'delta') return stop('op 只能是 set 或 delta');
     var reason = str(input.reason);
-    if (!reason || reason.length > REASON_MAX) return stop('须写明缘由（reason，1 至 ' + REASON_MAX + ' 字），说明为何没有专用写口可用');
+    if (!reason || reason.length > REASON_MAX) return stop('须写明缘由（reason，1 至 ' + REASON_MAX + ' 字），说明为何需要改写此路径');
     if (input.wantedTool !== undefined && str(input.wantedTool).length > 80) return stop('wantedTool 不可超过 80 字');
 
+    var WO = worldOps();
+    if (WO && typeof WO.planEdit === 'function') {
+      var plan = WO.planEdit(g, input);
+      if (!plan.ok) return stop(plan.reason);
+      if (plan.noop) return same(plan.text);
+      var moves = [];
+      if (plan.op === 'delta' || (plan.op === 'set' && typeof plan.oldVal === 'number' && typeof plan.expectedVal === 'number' && plan.expectedVal !== plan.oldVal)) {
+        var dir = plan.expectedVal > plan.oldVal ? 1 : -1;
+        moves.push({ what: 'path:' + plan.normPath, dir: dir, text: plan.normPath + (dir > 0 ? '升' : '降') });
+      }
+      // 优先接受任一等价已看键（例如新建可选字段或删子键时，已看父容器或已看该路径本身均可直接放行）
+      var chosenKey = plan.seenKey;
+      if (plan.altSeenKey && !hasValidSeen(how && how.ctx, plan.seenKey) && hasValidSeen(how && how.ctx, plan.altSeenKey)) {
+        chosenKey = plan.altSeenKey;
+      }
+      return {
+        keys: [chosenKey],
+        moves: moves,
+        useWorldOps: true,
+        plan: plan,
+        reason: reason,
+        wantedTool: str(input.wantedTool)
+      };
+    }
+
+    // 兼容未加载 tm-referee-world-ops.js 的最小环境（退回原标量路径）
+    var op = str(input.op);
+    if (op !== 'set' && op !== 'delta') return stop('当前最小环境仅支持 set 或 delta（完整结构化编辑须加载 tm-referee-world-ops.js）');
     var info = inspectPath(g, input.path);
     if (info.error) return stop(info.error);
 
@@ -176,7 +245,7 @@
     } else {
       if (input.delta !== undefined) return stop('op=set 时请写 value，不要写 delta');
       if (input.value === undefined) return stop('op=set 时须写明 value');
-      if (!isScalar(input.value)) return stop('anyPath 只允许写入标量（数、字、是非）');
+      if (!isScalar(input.value)) return stop('当前最小环境只允许写入标量（数、字、是非）');
       if (typeof input.value !== typeof oldVal) {
         return stop('「' + info.normPath + '」原值类型为 ' + typeof oldVal + '，不可改写为 ' + typeof input.value);
       }
@@ -191,15 +260,16 @@
       if (!bounds.ok) return stop(bounds.reason + '，这笔不落');
     }
 
-    var moves = [];
+    var legacyMoves = [];
     if (typeof oldVal === 'number' && typeof nextVal === 'number' && nextVal !== oldVal) {
-      var dir = nextVal > oldVal ? 1 : -1;
-      moves.push({ what: 'path:' + info.normPath, dir: dir, text: info.normPath + (dir > 0 ? '升' : '降') });
+      var lDir = nextVal > oldVal ? 1 : -1;
+      legacyMoves.push({ what: 'path:' + info.normPath, dir: lDir, text: info.normPath + (lDir > 0 ? '升' : '降') });
     }
 
     return {
       keys: [info.key],
-      moves: moves,
+      moves: legacyMoves,
+      useWorldOps: false,
       info: info,
       op: op,
       oldVal: oldVal,
@@ -212,6 +282,40 @@
 
   function runAnyPath(input, kit, how) {
     var lk = how.look;
+    if (lk.useWorldOps) {
+      var wr = kit.applyHarnessEdit(input, lk.reason);
+      if (!wr.ok) return { ok: false, reason: '落账没收，整笔没落：' + str(wr.reason) };
+      if (!wr.changed) return { ok: true, changed: false, text: str(wr.text) || '没有改动。' };
+      // 刷新本次新设/修改的精确路径与所属自定义账册的先看后写快照，避免后续再改同一路径或变更账册可见性时误触发重看
+      if (how && how.ctx && how.ctx.seen) {
+        if (wr.op !== 'remove') W.show(how.ctx, 'path:' + wr.normPath);
+        if (lk.plan && lk.plan.parentPath) W.show(how.ctx, 'path:' + lk.plan.parentPath);
+        if (wr.ledgerName) {
+          W.show(how.ctx, 'ledger:' + wr.ledgerName);
+          W.show(how.ctx, 'path:customLedgers.' + wr.ledgerName + '.data');
+        }
+      }
+      var bStr = JSON.stringify(wr.before);
+      var aStr = JSON.stringify(wr.after);
+      if (bStr && bStr.length > 140) bStr = bStr.slice(0, 140) + '…';
+      if (aStr && aStr.length > 140) aStr = aStr.slice(0, 140) + '…';
+      kit.recordGap({
+        source: 'anyPath',
+        matter: how.matter.id,
+        receipt: str(how.ctx && how.ctx.receiptId),
+        round: how.ctx && how.ctx.round,
+        goal: lk.reason,
+        target: wr.normPath,
+        workaround: wr.op + ' ' + wr.normPath + ': ' + bStr + ' -> ' + aStr,
+        wantedTool: lk.wantedTool
+      });
+      return {
+        ok: true,
+        changed: true,
+        text: '已按路径落账「' + wr.normPath + '」（' + wr.op + '）：' + bStr + ' → ' + aStr + '（已记入缺口单）。',
+        entry: { path: wr.normPath, op: wr.op, before: wr.before, after: wr.after, reason: lk.reason }
+      };
+    }
     var r = kit.applyField('anyPathChanges', lk.row);
     if (!r.ok) {
       var why = (r.failed || []).map(function(f) { return str(f && f.reason); }).filter(Boolean).join('；') || '任意改落账失败';
@@ -241,16 +345,17 @@
   W.define({
     name: 'anyPath',
     field: 'anyPathChanges',
-    description: '任意改（兜底写口）：仅在现有专门写口无法表达时，修改当前世界已存在的非禁区标量叶子路径（含已登记的裁判量）。禁改全国民心、全国人口、全局吏治、国库/内帑、皇权/皇威等聚合量或核心账本，禁绕过已有专门写口。写前须先看现值，每次成功调用自动记入缺口单。',
+    description: '任意改（完整结构化编辑写口）：在现有专门写口无法覆盖时，支持对任意非禁区世界路径、实体新可选属性、自定义剧本数据、已登记裁判量（.value）及自定义账册（customLedgers.<名>.data）执行 set（设标量或纯JSON对象/数组，亦可在已有普通对象上新增可选键）、delta（数值增减）、merge（对象深合并）、push（数组追加）、remove（删对象键或按索引/唯一 match 删数组元素）。严禁直改聚合汇总量、核心财政原账、已有专门写口受控字段及元数据可见性，严禁夹带可执行代码。写前须先看现值，自动记入变动账与缺口单。',
     parameters: {
       type: 'object',
       additionalProperties: false,
       properties: {
-        path: { type: 'string', description: '目标叶路径（如 vars.裁判量·某量.value）。' },
-        op: { type: 'string', enum: ['set', 'delta'], description: 'set 直接设值；delta 对数值增减。' },
-        value: { type: ['number', 'string', 'boolean'], description: 'op=set 时的新值（标量，须与原值同类型）。' },
+        path: { type: 'string', description: '目标路径（如 customLedgers.漕运册.data、chars.c1.customNote、vars.裁判量·某量.value）。' },
+        op: { type: 'string', enum: ['set', 'delta', 'merge', 'push', 'remove'], description: 'set 设值/新增可选键；delta 数值增减；merge 对象合并；push 数组追加；remove 删除键或数组条目。' },
+        value: { type: ['number', 'string', 'boolean', 'object', 'array', 'null'], description: 'set / merge / push 时的纯 JSON 值（严禁夹带代码或下划线内部键）。' },
         delta: { type: 'number', description: 'op=delta 时的增减量（有限数）。' },
-        reason: { type: 'string', description: '改写缘由与为何缺乏专用写口（1 至 160 字）。' },
+        match: { type: ['object', 'string', 'number', 'boolean'], description: 'op=remove 且 path 指向数组时，用于唯一匹配待删条目的条件（如 {"id":"row1"} 或 {"key":"name","value":"甲"} 或标量值）。' },
+        reason: { type: 'string', description: '改写缘由（1 至 160 字）。' },
         wantedTool: { type: 'string', description: '建议将来补上的专门写口名称或领域（可省）。' },
         again: { type: 'string', description: '同件同向确属另一笔时的说明（疑似重复时填写）。' },
         matter: { type: 'string', description: '归入的案单件号，可省。' }
@@ -548,6 +653,166 @@
     },
     look: lookSetMeasureVisibility,
     run: runSetMeasureVisibility
+  });
+
+  // ─── 新建结构化自定义账册（createLedger）与变更账册可见性（setLedgerVisibility）（census: false） ───
+  function lookCreateLedger(input, kit, how) {
+    var WO = worldOps();
+    if (!WO || typeof WO.validateLedgerCreate !== 'function') {
+      return stop('自定义账册模块未装上（TM.Referee.WorldOps）');
+    }
+    var owner = str(input.owner);
+    if (owner && owner !== '全局' && owner !== '天下') {
+      var fac = kit.find('fac', owner);
+      if (fac && fac.it) owner = str(fac.it.name);
+    }
+    var matter = how && how.matter;
+    var wantPublic = str(input.visibility) === 'public';
+    var publicBasis = wantPublic ? resolveMeasurePublicBasis(kit.world(), matter, input.publicRef, how && how.book) : null;
+    var sourceVisibility = (matter && matter.known === true && (!matter.hasHiddenSource || !!publicBasis)) ? 'public' : 'hidden';
+    var checked = WO.validateLedgerCreate(kit.world(), global.P, Object.assign({}, input, {
+      owner: owner || '全局',
+      visibility: wantPublic ? 'public' : 'hidden',
+      sourceVisibility: sourceVisibility,
+      sourceMatterId: matter ? str(matter.id) : '',
+      publicBasis: publicBasis,
+      publicDescription: str(input.publicDescription)
+    }));
+    if (!checked.ok) return stop(checked.reason);
+    if (input.wantedTool !== undefined && str(input.wantedTool).length > 80) return stop('wantedTool 不可超过 80 字');
+    return {
+      keys: [],
+      spec: checked.spec,
+      wantedTool: str(input.wantedTool),
+      downgradedFromPublic: wantPublic && checked.spec.visibility !== 'public'
+    };
+  }
+
+  function runCreateLedger(input, kit, how) {
+    var s = how.look.spec;
+    var r = kit.createLedger(s);
+    if (!r.ok) return { ok: false, reason: r.reason };
+    // 新建完成后自动登记 ledger 与 .data 路径的先看后写，便于同轮或次轮直接用 anyPath 增删改查
+    W.show(how.ctx, 'ledger:' + r.name);
+    W.show(how.ctx, 'path:customLedgers.' + r.name + '.data');
+    kit.recordGap({
+      source: 'createLedger',
+      matter: how.matter.id,
+      receipt: str(how.ctx && how.ctx.receiptId),
+      round: how.ctx && how.ctx.round,
+      goal: s.reason,
+      target: r.path,
+      workaround: '新建结构化账册 customLedgers.' + r.name + ' (' + s.kind + ')',
+      wantedTool: how.look.wantedTool
+    });
+    var visNote = s.visibility === 'public'
+      ? '；已凭「' + s.publicBasis.label + '」标记为玩家公开'
+      : (how.look.downgradedFromPublic
+        ? '；因案源非公开或缺少绑定公开凭据/玩家可知描述，已降级为裁判内部掌握'
+        : '；仅裁判内部掌握');
+    return {
+      ok: true,
+      changed: true,
+      text: '已新建自定义结构化账册「' + r.name + '」（类型 ' + s.kind + '，归属 ' + s.owner + '；内容路径 ' + r.path + visNote + '），后续可直接用 anyPath 对 ' + r.path + ' 执行 set/delta/merge/push/remove。',
+      entry: { ledger: r.name, kind: s.kind, owner: s.owner, path: r.path, visibility: s.visibility }
+    };
+  }
+
+  W.define({
+    name: 'createLedger',
+    field: '',
+    census: false,
+    description: '建新账册：当本局出现既有引擎尚未内置的新制度、新名录或新表册（如漕运轮修册、海贸船引录、暗桩名册、书院考课榜）时，在 GM.customLedgers 下建立一个持久化结构化账册（array 名录或 object 键值表）。禁止与核心世界账本撞名；缺省 hidden 仅裁判内部掌握，公开须提供绑定本案的有效 publicRef 与玩家可知描述。建后立即可经 explore_world / inspect_path / search_world 查阅并经 anyPath 对 customLedgers.<名>.data 执行完整增删改合并。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        name: { type: 'string', description: '账册名（1 至 32 字，不可含点号、括号、引号、斜杠或下划线开头，不可与核心账本撞名）。' },
+        kind: { type: 'string', enum: ['array', 'object'], description: '结构类型：array（条目名录列表）或 object（键值配置/台账）。' },
+        description: { type: 'string', description: '裁判内部说明：该账册记录什么制度与事实（1 至 200 字，不直接向玩家展示）。' },
+        data: { type: ['array', 'object'], description: '可选初始数据（须匹配 kind，纯 JSON 且不含代码或下划线内部键）。' },
+        owner: { type: 'string', description: '归属势力（编号或全名）或「全局」，缺省为「全局」。' },
+        reason: { type: 'string', description: '建册缘由（1 至 200 字，仅入缺口单）。' },
+        visibility: { type: 'string', enum: ['hidden', 'public'], description: '玩家可见性（默认 hidden；公开须通过公开凭据核验并提供 publicDescription）。' },
+        publicDescription: { type: 'string', description: '玩家可知描述（visibility=public 时必填，1 至 160 字，不得夹带未公开内情）。' },
+        publicRef: { type: 'string', description: '公开凭据编号（可选，须绑定本案：如 r3、evtLog:<编号>、timeline:<id> 或 order:<cat>）。' },
+        wantedTool: { type: 'string', description: '建议将来补上的专门子系统名（可省）。' },
+        matter: { type: 'string', description: '归入的案单件号，可省。' }
+      },
+      required: ['name', 'kind', 'description', 'reason']
+    },
+    look: lookCreateLedger,
+    run: runCreateLedger
+  });
+
+  function lookSetLedgerVisibility(input, kit, how) {
+    var WO = worldOps();
+    if (!WO || typeof WO.getLedger !== 'function' || typeof WO.setLedgerVisibility !== 'function') {
+      return stop('自定义账册可见性模块未装上（TM.Referee.WorldOps）');
+    }
+    var hit = WO.getLedger(kit.world(), input.name);
+    if (!hit) return stop('未找到自定义账册「' + str(input.name) + '」');
+    var nextVis = str(input.visibility);
+    if (nextVis !== 'public' && nextVis !== 'hidden') return stop('visibility 只能选 hidden 或 public');
+    var reason = str(input.reason);
+    if (!reason || reason.length > REASON_MAX) return stop('须写明变更公开范围的内部缘由（reason，1 至 ' + REASON_MAX + ' 字）');
+    var curPublic = WO.isLedgerPublicVisible(hit.entry);
+    if (nextVis === 'hidden') {
+      if (!curPublic && hit.entry.visibility === 'hidden') {
+        return same('自定义账册「' + hit.name + '」当前已是内部隐匿状态，无需重复收回。');
+      }
+      return { keys: ['ledger:' + hit.name], spec: { name: hit.name, visibility: 'hidden' }, reason: reason };
+    }
+    var pubDesc = str(input.publicDescription);
+    if (!pubDesc || pubDesc.length > 160) {
+      return stop('将自定义账册设为公开时，须提供 1 至 160 字的玩家可知描述（publicDescription）');
+    }
+    var basis = resolveMeasurePublicBasis(kit.world(), how && how.matter, input.publicRef, how && how.book);
+    if (!basis) {
+      return stop('未能核验与当前案单（' + str(how && how.matter && how.matter.id) + '）直接绑定的有效公开凭据；请先在本案发布公开消息/公开排期或指明本案令旨/回执编号（publicRef）');
+    }
+    return {
+      keys: ['ledger:' + hit.name],
+      spec: { name: hit.name, visibility: 'public', publicBasis: basis, publicDescription: pubDesc },
+      reason: reason
+    };
+  }
+
+  function runSetLedgerVisibility(input, kit, how) {
+    var s = how.look.spec;
+    var r = kit.setLedgerVisibility(s);
+    if (!r.ok) return { ok: false, reason: r.reason };
+    W.show(how.ctx, 'ledger:' + r.name);
+    return {
+      ok: true,
+      changed: true,
+      text: r.after === 'public'
+        ? ('已凭「' + s.publicBasis.label + '」将自定义账册「' + r.name + '」正式设为公开。')
+        : ('已将自定义账册「' + r.name + '」收回为裁判内部隐匿掌握。'),
+      entry: { ledger: r.name, before: r.before, after: r.after, publicBasis: r.entry.publicBasis || null, reason: how.look.reason }
+    };
+  }
+
+  W.define({
+    name: 'setLedgerVisibility',
+    field: '',
+    census: false,
+    description: '变更自定义账册公开范围：显式将 GM.customLedgers 中的账册设为公开（须提供绑定本案的有效公开凭据与玩家可知描述）或收回为裁判内部隐匿。改前须先看该账册现值。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        name: { type: 'string', description: '自定义账册名。' },
+        visibility: { type: 'string', enum: ['hidden', 'public'], description: '目标公开范围：public 或 hidden。' },
+        publicDescription: { type: 'string', description: 'visibility=public 时必填：玩家可知描述（1 至 160 字，不得夹带未公开内情）。' },
+        publicRef: { type: 'string', description: 'visibility=public 时可选：与本案绑定的公开凭据（r3、evtLog:<编号>、timeline:<id>、order:<cat>）。' },
+        reason: { type: 'string', description: '内部变更缘由（1 至 160 字）。' },
+        matter: { type: 'string', description: '归入的案单件号，可省。' }
+      },
+      required: ['name', 'visibility', 'reason']
+    },
+    look: lookSetLedgerVisibility,
+    run: runSetLedgerVisibility
   });
 
   // ─── 报缺口（reportGap，只记缺口单、不动世界：effect: 'control', census: false） ───

@@ -740,6 +740,11 @@
     if (!p) return null;
     return Object.defineProperty({ key: p.key, text: p.text }, 'fact', { value: p.signature });
   };
+  THINGS.ledger = function(ref) {
+    var api = Referee.WorldOps, p = api && api.viewLedger(world(), ref);
+    if (!p) return null;
+    return Object.defineProperty({ key: p.key, text: p.text }, 'fact', { value: p.signature });
+  };
   THINGS.path = function(ref) {
     var api = Referee.Fallback, p = api && api.viewPath(ref);
     if (!p || p.error) return null;
@@ -1042,6 +1047,33 @@
     kit.touchMeasure = function(name) {
       var api = Referee.Measures;
       return !!(api && typeof api.touch === 'function' && api.touch(world(), name));
+    };
+    kit.applyHarnessEdit = function(editInput, reason) {
+      var api = Referee.WorldOps;
+      if (!api || typeof api.applyEdit !== 'function') return { ok: false, reason: '通用结构化编辑引擎未装上（TM.Referee.WorldOps）' };
+      var r = api.applyEdit(world(), editInput, reason);
+      if (r.ok && r.changed) {
+        landed.push({ field: 'anyPathChanges', row: { path: r.normPath, op: r.op, before: r.before, after: r.after } });
+      }
+      return r;
+    };
+    kit.createLedger = function(spec) {
+      var api = Referee.WorldOps;
+      if (!api || typeof api.createLedger !== 'function') return { ok: false, reason: '自定义账册模块未装上（TM.Referee.WorldOps）' };
+      var r = api.createLedger(world(), global.P, spec);
+      if (r.ok) {
+        landed.push({ field: 'referee_custom_ledgers', row: { name: r.name, kind: r.entry.kind, owner: r.entry.owner, visibility: r.entry.visibility } });
+      }
+      return r;
+    };
+    kit.setLedgerVisibility = function(spec) {
+      var api = Referee.WorldOps;
+      if (!api || typeof api.setLedgerVisibility !== 'function') return { ok: false, reason: '自定义账册可见性接口未装上（TM.Referee.WorldOps）' };
+      var r = api.setLedgerVisibility(world(), spec);
+      if (r.ok) {
+        landed.push({ field: 'referee_custom_ledgers_visibility', row: { name: r.name, before: r.before, after: r.after, publicBasis: r.entry.publicBasis } });
+      }
+      return r;
     };
     kit.recordGap = function(entry) {
       if (!gaps || typeof gaps.add !== 'function') return { ok: false, reason: '缺口单未初始化' };

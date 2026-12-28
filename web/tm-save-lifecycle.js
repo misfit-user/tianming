@@ -146,6 +146,7 @@ function _ensureGMDefaults(GM, P) {
   if (!GM.officeChanges) GM.officeChanges = [];
   if (!GM.wenduiHistory) GM.wenduiHistory = {};
   if (!GM.evtLog) GM.evtLog = [];
+  if (!GM.customLedgers || typeof GM.customLedgers !== 'object' || Array.isArray(GM.customLedgers)) GM.customLedgers = {};
   if (!GM.conv) GM.conv = [];
   if (!GM.autoSummary) GM.autoSummary = '';
   if (!GM.summarizedTurns) GM.summarizedTurns = [];
@@ -554,6 +555,11 @@ function _prepareGMForSave(GM, P, options) {
   if (GM.enYuanRecords) GM._savedEnYuanRecords = _safeClone(GM.enYuanRecords);
   if (GM.patronNetwork) GM._savedPatronNetwork = _safeClone(GM.patronNetwork);
   if (GM.activeSchemes) GM._savedActiveSchemes = _safeClone(GM.activeSchemes);
+  if (GM.customLedgers && typeof GM.customLedgers === 'object' && !Array.isArray(GM.customLedgers) && Object.keys(GM.customLedgers).length > 0) {
+    GM._savedCustomLedgers = _safeClone(GM.customLedgers);
+  } else {
+    delete GM._savedCustomLedgers;
+  }
   if (GM._feudalSchemes) GM._savedFeudalSchemes = _safeClone(GM._feudalSchemes);   // 刀丁2·feudal 账本 mirror
   // 批己·谈判会话 mirror
   if (GM._negotiations) GM._savedNegotiations = _safeClone(GM._negotiations);
@@ -1021,6 +1027,11 @@ function _restoreSavedFields(options) {
   if (GM._savedEnYuanRecords) { GM.enYuanRecords = GM._savedEnYuanRecords; delete GM._savedEnYuanRecords; }
   if (GM._savedPatronNetwork) { GM.patronNetwork = GM._savedPatronNetwork; delete GM._savedPatronNetwork; }
   if (GM._savedActiveSchemes) { GM.activeSchemes = GM._savedActiveSchemes; delete GM._savedActiveSchemes; }
+  if (GM._savedCustomLedgers && typeof GM._savedCustomLedgers === 'object' && !Array.isArray(GM._savedCustomLedgers)) {
+    GM.customLedgers = GM._savedCustomLedgers;
+    delete GM._savedCustomLedgers;
+  }
+  if (!GM.customLedgers || typeof GM.customLedgers !== 'object' || Array.isArray(GM.customLedgers)) GM.customLedgers = {};
   if (GM._savedFeudalSchemes) { GM._feudalSchemes = GM._savedFeudalSchemes; delete GM._savedFeudalSchemes; }   // 刀丁2·feudal 账本恢复
   // 批己·谈判会话恢复
   if (GM._savedNegotiations) { GM._negotiations = GM._savedNegotiations; delete GM._savedNegotiations; }

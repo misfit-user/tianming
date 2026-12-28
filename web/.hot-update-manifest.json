@@ -3236,8 +3236,8 @@
     },
     {
       "path": "index.html",
-      "sha256": "369cdc1cf8b7bce9ebae6ce6482464c0f55dbd5dce08637fb190e69977475d26",
-      "size": 113648
+      "sha256": "e8f171a1434ac722faadff075782191fbc09d63b37e39cd5075a21775cc28938",
+      "size": 113823
     },
     {
       "path": "INDEX.md",
@@ -4081,8 +4081,8 @@
     },
     {
       "path": "startup-script-phases.json",
-      "sha256": "6ce7337cc449a5d21680c1f95a8466739d84d7d76349b5929a8dabbe474ebf2b",
-      "size": 427028
+      "sha256": "8da8424940067229521ab0c9b5ab009b60505d1edb1de7bdb604f6e4c4c7a8f6",
+      "size": 427585
     },
     {
       "path": "styles.css",
@@ -6146,8 +6146,8 @@
     },
     {
       "path": "tm-referee-casebook.js",
-      "sha256": "947c2984d0d91325057fabf97ea5e96d3585512d639fb2d264f2c716e05f7780",
-      "size": 107773
+      "sha256": "202bfbbef42d387132d803774dd3326e0890e8e2b2782e6cce52744b3b9422a8",
+      "size": 109801
     },
     {
       "path": "tm-referee-context.js",
@@ -6206,13 +6206,13 @@
     },
     {
       "path": "tm-referee-prompt.js",
-      "sha256": "a79cf270968c98e17f0f473b767ce89635a7074df018956f9c0863dbd19aa42f",
-      "size": 73325
+      "sha256": "e1d88f149a84f5a667a02299e2fde5a5b5dc0badb78bf3107e2a2e8c5e5cb7f9",
+      "size": 74322
     },
     {
       "path": "tm-referee-read-tools.js",
-      "sha256": "ae8aca448c71e364de7277e4f573f79772256ff4f61439a515107b0758880224",
-      "size": 38663
+      "sha256": "315852febba80a71312b6dbf064eb64841c0c1bbe9067e6b812b8d55e31c9609",
+      "size": 46333
     },
     {
       "path": "tm-referee-rehearsal-storage.js",
@@ -6228,6 +6228,11 @@
       "path": "tm-referee-turn.js",
       "sha256": "2a9120bd54c5396673c6846e29d8cf8a082e35ef2e03887756780ae20be69c6d",
       "size": 17783
+    },
+    {
+      "path": "tm-referee-world-ops.js",
+      "sha256": "bde5a540e92a61a2780f7628e9b93386bb348e307c483d2d127353eb8b43c1d5",
+      "size": 79446
     },
     {
       "path": "tm-referee-write-affinity.js",
@@ -6266,8 +6271,8 @@
     },
     {
       "path": "tm-referee-write-fallback.js",
-      "sha256": "668588dfd983d6ebde707948a5404fa0efe93524efcf30c0ce48e7e78c59f5d4",
-      "size": 36052
+      "sha256": "786c77b26bb89c0034fa7dea93892dc6f0774c5f16332cdc24d2827bbf0273f6",
+      "size": 50935
     },
     {
       "path": "tm-referee-write-governance.js",
@@ -6336,8 +6341,8 @@
     },
     {
       "path": "tm-referee-writes.js",
-      "sha256": "d82829a081c783751ffb17d7576bcbf50136a9fc9505430f41133b8d4d4ba643",
-      "size": 94229
+      "sha256": "dddb61092666c9d83c74872ee4e2b9f279eff13c9353fba2cbd3008894ea231f",
+      "size": 95932
     },
     {
       "path": "tm-reflection-agent.js",
@@ -6431,8 +6436,8 @@
     },
     {
       "path": "tm-save-lifecycle.js",
-      "sha256": "f5d31d2653815b0734a878ba2b386a794478a95e5e134a4fd0fdf6d8a8cb42a7",
-      "size": 177294
+      "sha256": "50fa676806d7a9ea38170ff20374fbba7406f4a3201fe777e4e5a5ccbd7af840",
+      "size": 178001
     },
     {
       "path": "tm-save-manager.js",
@@ -6541,8 +6546,8 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "9fd17bb7d24a4d37c149adb9d97be69e939dd71a085442137c6ac1ef29e7f412",
-      "size": 183161
+      "sha256": "243427efc9392a3902bcb7a5d3845d6f6b17395776602c0171500113b650ddb5",
+      "size": 183456
     },
     {
       "path": "tm-start-selector.js",

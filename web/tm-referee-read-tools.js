@@ -541,7 +541,44 @@
       return { ok: true, text: lines.join('\n') };
     }
 
+    if (kind === 'ledger') {
+      var WO = Referee.WorldOps;
+      if (!WO || typeof WO.listLedgers !== 'function') return { ok: false, reason: '自定义账册模块未就绪' };
+      if (ref) {
+        var lv = safeShow(ctx, 'ledger:' + ref);
+        if (!lv) return { ok: false, reason: '未找到自定义账册「' + ref + '」' };
+        safeShow(ctx, 'path:customLedgers.' + ref + '.data');
+        var detail = WO.readPath(g, 'customLedgers.' + ref + '.data', { limit: 20, depth: 3 });
+        return { ok: true, text: '【自定义账册】' + lv.text + (detail && detail.ok ? '\n' + detail.text : '') };
+      }
+      var allL = WO.listLedgers(g);
+      if (!allL.length) return { ok: true, text: '【自定义账册】当前本局尚未建立任何自定义账册（可用 createLedger 新建）。' };
+      lines.push('【自定义账册列表（共 ' + allL.length + ' 册）】');
+      allL.forEach(function(l) {
+        var gotL = safeShow(ctx, 'ledger:' + l.name);
+        lines.push('· ' + (gotL ? gotL.text : ('customLedgers.' + l.name + ' (' + l.kind + ', ' + l.size + ')')));
+      });
+      return { ok: true, text: lines.join('\n') };
+    }
+
     return { ok: false, reason: '不支持的 kind：' + kind };
+  }
+
+  function exploreWorld(input) {
+    var g = world();
+    if (!g) return { ok: false, reason: '当前世界未就绪' };
+    var WO = Referee.WorldOps;
+    if (WO && typeof WO.explore === 'function') {
+      return WO.explore(g, {
+        path: str(input.path),
+        prefix: str(input.prefix),
+        includeInternal: input.includeInternal === true,
+        offset: input.offset,
+        limit: input.limit
+      });
+    }
+    var keys = Object.keys(g).filter(function(k) { return input.includeInternal === true || k.charAt(0) !== '_'; });
+    return { ok: true, text: '【目录·GM】共 ' + keys.length + ' 键：' + keys.slice(0, 40).join('、') };
   }
 
   async function inspectPath(input, ctx) {
@@ -551,7 +588,7 @@
     if (!rawPath) return { ok: false, reason: '须写明要查的路径（path）' };
 
     var lines = [];
-    // 若对应裁判自定义记量，同步登记 measure: 与 path: 两处先看后写键
+    // 若对应裁判自定义记量或自定义账册，同步登记先看后写键
     var M = Referee.Measures;
     if (M && typeof M.get === 'function') {
       var bareMatch = rawPath.replace(/^GM\./i, '').match(/^(?:vars\.)?(裁判量·[^.]+)(?:\.value)?$/);
@@ -560,8 +597,30 @@
         if (mv && mv.text) lines.push('【裁判量】' + mv.text);
       }
     }
+    var ledgerMatch = rawPath.replace(/^GM\./i, '').match(/^customLedgers\.([^.\[]+)(?:\.|$)/);
+    if (ledgerMatch) {
+      safeShow(ctx, 'ledger:' + ledgerMatch[1]);
+    }
     var pv = safeShow(ctx, 'path:' + rawPath);
-    if (pv && pv.text) lines.push('【标量现值】' + pv.text);
+    if (pv && pv.text) lines.push('【现值已入先看后写账】' + pv.text);
+
+    var WO = Referee.WorldOps;
+    if (WO && typeof WO.readPath === 'function') {
+      var r = WO.readPath(g, rawPath, {
+        offset: input.offset,
+        limit: input.limit,
+        depth: input.depth,
+        keysOnly: input.keysOnly === true
+      });
+      if (r && r.ok) {
+        if (!lines.length || r.text.length > 60 || input.offset || input.depth || input.keysOnly) {
+          lines.push(r.text);
+        }
+        return { ok: true, text: lines.join('\n') };
+      }
+      if (!lines.length) return { ok: false, reason: (r && r.reason) || ('未找到路径「' + rawPath + '」') };
+      return { ok: true, text: lines.join('\n') };
+    }
 
     var ar = agentRead();
     if (ar && typeof ar.handle === 'function') {
@@ -572,8 +631,8 @@
     } else if (!lines.length) {
       var U = TM.AIChange && TM.AIChange.PathUtils;
       if (U && typeof U.resolvePath === 'function') {
-        var r = U.resolvePath(g, U.normalizeCoreVarPath ? U.normalizeCoreVarPath(rawPath) : rawPath);
-        if (r && r.exists) lines.push(rawPath + ' = ' + clip(JSON.stringify(r.value), 1800));
+        var ur = U.resolvePath(g, U.normalizeCoreVarPath ? U.normalizeCoreVarPath(rawPath) : rawPath);
+        if (ur && ur.exists) lines.push(rawPath + ' = ' + clip(JSON.stringify(ur.value), 1800));
       }
     }
     if (!lines.length) return { ok: false, reason: '未找到路径「' + rawPath + '」' };
@@ -584,6 +643,19 @@
     var g = world();
     if (!g) return { ok: false, reason: '当前世界未就绪' };
     var mode = str(input.mode) || 'search';
+    if (mode === 'search') {
+      var WO = Referee.WorldOps;
+      if (WO && typeof WO.search === 'function') {
+        return WO.search(g, {
+          query: str(input.query),
+          path: str(input.path),
+          regex: input.regex === true,
+          includeInternal: input.includeInternal === true,
+          offset: input.offset,
+          limit: input.limit
+        });
+      }
+    }
     var ar = agentRead();
     if (ar && typeof ar.handle === 'function') {
       if (mode === 'overview') return ar.handle('get_overview', {}, { GM: g });
@@ -595,7 +667,7 @@
       if (mode === 'history') return ar.handle('recall_history', { query: str(input.query) }, { GM: g });
       return { ok: false, reason: '不支持的检索 mode：' + mode };
     }
-    // 最小运行环境兜底（未加载 AgentReadTools 时）
+    // 最小运行环境兜底（未加载 AgentReadTools 与 WorldOps 时）
     if (mode === 'overview') {
       return { ok: true, text: '【局面速览】回合 ' + (g.turn || 0) + '，人物 ' + (g.chars || []).length + '，势力 ' + (g.facs || []).length + '，军队 ' + (g.armies || []).length };
     }
@@ -613,6 +685,31 @@
       }
     });
     return { ok: true, text: hits.length ? '【检索命中 ' + hits.length + ' 条】\n' + hits.join('\n') : '未检索到「' + str(input.query) + '」。' };
+  }
+
+  function makeInspectChanges(book) {
+    return function inspectChanges(input, ctx) {
+      var allowedMatters = null;
+      if (ctx && ctx.docket && str(ctx.docket.name) && typeof ctx.docket.items === 'function') {
+        // 子裁判仅能查看自己分管案单下的变动账，防止跨子裁判越界
+        allowedMatters = ctx.docket.items().map(function(it) { return str(it && it.id); }).filter(Boolean);
+      }
+      var WO = Referee.WorldOps;
+      if (WO && typeof WO.formatDiff === 'function') {
+        return WO.formatDiff(book, {
+          matter: str(input.matter),
+          tool: str(input.tool),
+          allowedMatters: allowedMatters,
+          offset: input.offset,
+          limit: input.limit
+        });
+      }
+      if (!book || typeof book.list !== 'function') {
+        return { ok: true, text: '【会话变动账】当前会话尚未接入落账簿。' };
+      }
+      var rows = book.list();
+      return { ok: true, text: '【会话变动账】共 ' + rows.length + ' 笔已落账。' };
+    };
   }
 
   function getRulePack(input) {
@@ -657,7 +754,9 @@
     return out;
   }
 
-  function create() {
+  function create(opts) {
+    opts = opts || {};
+    var book = opts.book || null;
     var tools = [
       {
         name: 'inspect_person',
@@ -732,11 +831,11 @@
       {
         name: 'inspect_politics',
         effect: 'read',
-        description: '查朝局与制度：按 kind 查阅党派(party)、阶层(class)、诏令(edict)、奏疏(memorial)、要务弹章(issue)、官制(office)、财计(fiscal)、大势(era)、工程(project)、交办指令(order)、物品(item)、排期(timeline)、自定义记量(measure)，并登记对应先看后写。',
+        description: '查朝局与制度：按 kind 查阅党派(party)、阶层(class)、诏令(edict)、奏疏(memorial)、要务弹章(issue)、官制(office)、财计(fiscal)、大势(era)、工程(project)、交办指令(order)、物品(item)、排期(timeline)、自定义记量(measure)、自定义账册(ledger)，并登记对应先看后写。',
         parameters: {
           type: 'object', additionalProperties: false,
           properties: {
-            kind: { type: 'string', enum: ['party', 'class', 'edict', 'memorial', 'issue', 'office', 'fiscal', 'era', 'project', 'order', 'item', 'timeline', 'measure'] },
+            kind: { type: 'string', enum: ['party', 'class', 'edict', 'memorial', 'issue', 'office', 'fiscal', 'era', 'project', 'order', 'item', 'timeline', 'measure', 'ledger'] },
             ref: { type: 'string', description: '具体对象编号或名称，省则列清单。' },
             other: { type: 'string', description: '查双边党派关系（kind=party）时的另一党派，可省。' },
             side: { type: 'string', description: '指定势力，可省。' }
@@ -746,13 +845,33 @@
         handler: dedupWrap('inspect_politics', inspectPolitics)
       },
       {
-        name: 'inspect_path',
+        name: 'explore_world',
         effect: 'read',
-        description: '查字段：读取存档任意路径或自定义裁判量的当前值，并登记先看后写（供 anyPath 改写前核实）。',
+        description: '世界目录探索（ls）：列出 GM 根级或任意嵌套路径下的全部键名、类型、数组长度与简要预览（不限于预设白名单，可发现新子系统、自定义剧本数据与 GM.customLedgers）。支持前缀筛选与分页。',
         parameters: {
           type: 'object', additionalProperties: false,
           properties: {
-            path: { type: 'string', description: 'GM 下的字段路径，如 vars.裁判量·某量.value。' }
+            path: { type: 'string', description: '要浏览的路径（省略或空串表示 GM 根目录，如 customLedgers、chars.c1、vars）。' },
+            prefix: { type: 'string', description: '按子串筛选键名或数组项摘要（不区分大小写），可省。' },
+            includeInternal: { type: 'boolean', description: '是否包含下划线开头的内部运行键（默认 false）。' },
+            offset: { type: 'integer', description: '分页起始偏移（默认 0）。' },
+            limit: { type: 'integer', description: '每页条数（默认 40，上限 100）。' }
+          }
+        },
+        handler: dedupWrap('explore_world', exploreWorld)
+      },
+      {
+        name: 'inspect_path',
+        effect: 'read',
+        description: '分页查读任意字段（read）：读取存档任意路径（含对象、数组、长文本、自定义账册与裁判量）的当前值，支持 offset/limit/depth/keysOnly 分页展开，并登记先看后写（供 anyPath 改写前核实）。',
+        parameters: {
+          type: 'object', additionalProperties: false,
+          properties: {
+            path: { type: 'string', description: 'GM 下的任意字段路径，如 customLedgers.漕运册.data、chars.c1、vars.裁判量·某量.value。' },
+            offset: { type: 'integer', description: '数组/对象键/长文本分页起始位置（默认 0）。' },
+            limit: { type: 'integer', description: '每页展示条数（对象/数组默认 30，上限 100）或字数（长文本默认 3200，上限 12000）。' },
+            depth: { type: 'integer', description: '嵌套展开深度（1 至 6，默认 3）。' },
+            keysOnly: { type: 'boolean', description: '对象/数组仅展示键名与类型摘要，不展开完整 JSON（默认 false）。' }
           },
           required: ['path']
         },
@@ -761,20 +880,39 @@
       {
         name: 'search_world',
         effect: 'read',
-        description: '搜与纵览：全局关键词搜索(search)、局面速览(overview)、实体清单(list)、维度汇总(dossier)、编年长期事势(chronicle)、过往史记起居固化记忆(records)、记忆先例检索(history)。',
+        description: '全局检索与纵览（grep）：全量递归扫描整个 GM 或指定子树(search，不限于白名单，支持正则与分页并返回可复用精确路径)、局面速览(overview)、实体清单(list)、维度汇总(dossier)、编年长期事势(chronicle)、过往史记起居固化记忆(records)、记忆先例检索(history)。',
         parameters: {
           type: 'object', additionalProperties: false,
           properties: {
             mode: { type: 'string', enum: ['search', 'overview', 'list', 'dossier', 'chronicle', 'records', 'history'] },
-            query: { type: 'string', description: '关键词或维度名（search/dossier/history 用）。' },
+            query: { type: 'string', description: '关键词、正则或维度名（search/dossier/history 用）。' },
+            path: { type: 'string', description: 'mode=search 时限定检索的 GM 子树路径（省则全量扫 GM）。' },
+            regex: { type: 'boolean', description: 'mode=search 时是否按正则匹配（默认 false）。' },
+            includeInternal: { type: 'boolean', description: 'mode=search 时是否包含下划线开头的内部键（默认 false）。' },
             kind: { type: 'string', description: '实体类别（list 用）或记录类型 shiji/qiju/memory（records 用）。' },
-            limit: { type: 'integer', description: '返回条数上限，可省。' },
+            offset: { type: 'integer', description: 'mode=search 分页偏移（默认 0）。' },
+            limit: { type: 'integer', description: '返回条数上限（search 默认 25，上限 80），可省。' },
             fromTurn: { type: 'integer', description: 'records(memory) 起始回合，可省。' },
             toTurn: { type: 'integer', description: 'records(memory) 结束回合，可省。' }
           },
           required: ['mode']
         },
         handler: dedupWrap('search_world', searchWorld)
+      },
+      {
+        name: 'inspect_changes',
+        effect: 'read',
+        description: '查本次推演变动账（diff）：查看本会话截至目前已落盘的全部写口回执与修改前后差异（before → after），可按案单件号或写口名筛选；结案与写收工记要前可核对实账。',
+        parameters: {
+          type: 'object', additionalProperties: false,
+          properties: {
+            matter: { type: 'string', description: '按案单件号筛选（如 m1），省则列出全部。' },
+            tool: { type: 'string', description: '按写口名筛选（如 anyPath、createLedger、person），可省。' },
+            offset: { type: 'integer', description: '分页起始偏移（默认 0）。' },
+            limit: { type: 'integer', description: '每页展示条数（默认 40，上限 100）。' }
+          }
+        },
+        handler: dedupWrap('inspect_changes', makeInspectChanges(book))
       },
       {
         name: 'get_rule_pack',

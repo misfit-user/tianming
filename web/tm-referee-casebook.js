@@ -844,7 +844,7 @@
   function extractStructuredTexts(val, out, depth) {
     out = out || [];
     depth = depth || 0;
-    if (val == null || depth > 3) return out;
+    if (val == null || depth > 8) return out;
     if (typeof val === 'string') {
       var s = str(val);
       if (s) out.push(s);
@@ -966,6 +966,24 @@
           var bare = k.indexOf('裁判量·') === 0 ? k.slice(4) : k;
           if (bare) publicParts.push(bare);
           if (str(v.publicDescription)) publicParts.push(str(v.publicDescription));
+        }
+      });
+    }
+
+    // 公开自定义账册仅允许账册名与独立 publicDescription 视为公开（内部 description/reason 绝不入公开豁免）
+    var ledgers = game && game.customLedgers && typeof game.customLedgers === 'object' && !Array.isArray(game.customLedgers) ? game.customLedgers : null;
+    var WO = Referee.WorldOps;
+    if (ledgers) {
+      Object.keys(ledgers).forEach(function(lk) {
+        var le = ledgers[lk];
+        if (!le || typeof le !== 'object') return;
+        var pubL = WO && typeof WO.isLedgerPublicVisible === 'function'
+          ? WO.isLedgerPublicVisible(le)
+          : (le.originKind === 'referee-ledger' && !le.hidden && !le.private && !le.secret &&
+            le.visibility === 'public' && le.sourceVisibility !== 'hidden' && !!le.publicBasis && !!str(le.publicDescription));
+        if (pubL) {
+          publicParts.push(lk);
+          if (str(le.publicDescription)) publicParts.push(str(le.publicDescription));
         }
       });
     }
@@ -1179,6 +1197,26 @@
           pushText(v.description);
           pushText(v.desc);
           pushText(v.reason);
+        }
+      });
+    }
+
+    // 4b. 世界现存自定义账册（GM.customLedgers）：非公开账册的名称、说明、缘由与全部 data 内容均入防泄密硬闸；
+    //     公开账册的内部 description 与 reason 仍受保护（仅 publicDescription 由 normPub 放行）
+    if (ledgers) {
+      Object.keys(ledgers).forEach(function(lk) {
+        var le = ledgers[lk];
+        if (!le || typeof le !== 'object') return;
+        var pubL = WO && typeof WO.isLedgerPublicVisible === 'function'
+          ? WO.isLedgerPublicVisible(le)
+          : (le.originKind === 'referee-ledger' && !le.hidden && !le.private && !le.secret &&
+            le.visibility === 'public' && le.sourceVisibility !== 'hidden' && !!le.publicBasis && !!str(le.publicDescription));
+        pushText(le.description);
+        pushText(le.reason);
+        if (!pubL) {
+          pushText(lk, { isTitle: true });
+          pushText(le.publicDescription);
+          extractStructuredTexts(le.data).forEach(function(txt) { pushText(txt); });
         }
       });
     }
@@ -2166,7 +2204,7 @@
 
     var built = buildDocket(game, cfg, opts);
     var writes = Referee.Writes.create({ closed: opts.closed });
-    var reads = Referee.ReadTools.create();
+    var reads = Referee.ReadTools.create({ book: writes.book });
     var closing = createClosingState(game, cfg, opts);
     var controls = buildControlTools(writes, built.dossiers, closing, game, cfg);
     var tools = controls.concat(reads.tools, writes.tools);

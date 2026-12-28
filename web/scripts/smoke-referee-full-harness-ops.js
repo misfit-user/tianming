@@ -238,7 +238,7 @@ function makeDirect(c, items) {
 
     const redosRej = await d.call('search_world', { mode: 'search', query: '(a+)+b', regex: true });
     assert.equal(redosRej.ok, false);
-    assert.match(redosRej.reason, /嵌套量词/);
+    assert.match(redosRej.reason, /分组施加量词|回溯超时|嵌套量词/);
 
     delete c.GM.customGuildSystem._cycle;
 
@@ -738,6 +738,290 @@ function makeDirect(c, items) {
     assert.match(sysPrompt, /inspect_changes/);
     assert.match(sysPrompt, /createLedger/);
     assert.match(sysPrompt, /setLedgerVisibility/);
+  });
+
+  // 9. 核心写口不可绕过（变更前旧子树守护 + 玩家身份/预设典籍/官职树/行政区划防覆写，同时保留自定义字段自由编辑）
+  await test('9. 核心写口防绕过：playerCharacterId/culturalWorks/officeTree/divisions 严守红线，同时保留自定义子属性编辑', async () => {
+    const c = loadEnv();
+    c.GM.officeTree = [{
+      id: 'dept-hubu',
+      name: '户部',
+      positions: [{ id: 'pos-1', name: '户部尚书', holder: 'c-a', actualHolders: ['c-a'], customNote: '初任' }]
+    }];
+    c.GM.adminHierarchy.player.divisions[0].governor = 'c-a';
+    const d = makeDirect(c);
+
+    // 9a. 篡改 GM.playerCharacterId 被拦
+    assert.equal((await d.call('inspect_path', { path: 'playerCharacterId' })).ok, true);
+    const badPid = await d.call('anyPath', { path: 'playerCharacterId', op: 'set', value: 'c-a', reason: '试图换角' });
+    assert.equal(badPid.ok, false);
+    assert.equal(c.GM.playerCharacterId, 'c-lord');
+
+    // 9b. culturalWorks 整表清空与删除预设典籍被拦
+    assert.equal((await d.call('inspect_path', { path: 'culturalWorks' })).ok, true);
+    assert.equal((await d.call('anyPath', { path: 'culturalWorks', op: 'set', value: [], reason: '试图清空典籍' })).ok, false);
+    assert.equal((await d.call('inspect_path', { path: 'culturalWorks[0]' })).ok, true);
+    assert.equal((await d.call('anyPath', { path: 'culturalWorks[0]', op: 'remove', reason: '试图删预设典籍' })).ok, false);
+    assert.equal((await d.call('anyPath', { path: 'culturalWorks', op: 'remove', match: { id: 'cw-1' }, reason: 'match 删预设典籍' })).ok, false);
+    assert.equal(c.GM.culturalWorks.length, 1);
+    assert.equal(c.GM.culturalWorks[0].text, '原稿正本不可篡改');
+
+    // 9c. 替换 officeTree 官职对象省略 holder/actualHolders 或借 merge 改 holder 均被拦
+    assert.equal((await d.call('inspect_path', { path: 'officeTree[0].positions[0]' })).ok, true);
+    const omitHolder = await d.call('anyPath', {
+      path: 'officeTree[0].positions[0]', op: 'set',
+      value: { id: 'pos-1', name: '户部尚书', customNote: '覆盖偷删任职人' },
+      reason: '省略字段覆写'
+    });
+    assert.equal(omitHolder.ok, false);
+    const mergeHolder = await d.call('anyPath', {
+      path: 'officeTree[0].positions[0]', op: 'merge',
+      value: { holder: 'c-lm1' },
+      reason: 'merge 偷改任职人'
+    });
+    assert.equal(mergeHolder.ok, false);
+    assert.equal(c.GM.officeTree[0].positions[0].holder, 'c-a');
+    assert.deepEqual(plain(c.GM.officeTree[0].positions[0].actualHolders), ['c-a']);
+
+    // 9d. adminHierarchy divisions 整表替换与单节点省略 governor 覆写均被拦
+    assert.equal((await d.call('inspect_path', { path: 'adminHierarchy.player.divisions' })).ok, true);
+    assert.equal((await d.call('anyPath', { path: 'adminHierarchy.player.divisions', op: 'set', value: [], reason: '清空区划' })).ok, false);
+    assert.equal((await d.call('inspect_path', { path: 'adminHierarchy.player' })).ok, true);
+    assert.equal((await d.call('anyPath', { path: 'adminHierarchy.player', op: 'set', value: { customOnly: 1 }, reason: '整换父对象' })).ok, false);
+    assert.equal((await d.call('inspect_path', { path: 'adminHierarchy.player.divisions.div-west' })).ok, true);
+    assert.equal((await d.call('anyPath', { path: 'adminHierarchy.player.divisions.div-west', op: 'set', value: { id: 'div-west', name: '西川州' }, reason: '省略 governor 覆写' })).ok, false);
+    assert.equal(c.GM.adminHierarchy.player.divisions.length, 1);
+    assert.equal(c.GM.adminHierarchy.player.divisions[0].governor, 'c-a');
+
+    // 9e. 正例：非受控自定义字段经 merge / 子字段 set 仍自由编辑，不受误伤
+    const okPosMerge = await d.call('anyPath', {
+      path: 'officeTree[0].positions[0]', op: 'merge',
+      value: { customNote: '协理度支核账', auditTag: '已核' },
+      reason: '补充官职非受控备注'
+    });
+    assert.equal(okPosMerge.ok, true, okPosMerge.reason);
+    assert.equal(c.GM.officeTree[0].positions[0].customNote, '协理度支核账');
+    assert.equal(c.GM.officeTree[0].positions[0].holder, 'c-a');
+
+    assert.equal((await d.call('inspect_path', { path: 'adminHierarchy.player.divisions.div-west.customNote' })).ok, true);
+    const okDivNote = await d.call('anyPath', {
+      path: 'adminHierarchy.player.divisions.div-west.customNote', op: 'set',
+      value: '清丈完竣', reason: '更新地方自定义备注'
+    });
+    assert.equal(okDivNote.ok, true, okDivNote.reason);
+    assert.equal(c.GM.adminHierarchy.player.divisions[0].customNote, '清丈完竣');
+    assert.equal(c.GM.adminHierarchy.player.divisions[0].governor, 'c-a');
+
+    const okCwTag = await d.call('anyPath', {
+      path: 'culturalWorks[0]', op: 'merge',
+      value: { catalogTag: '御览善本' }, reason: '补充典籍目录标注'
+    });
+    assert.equal(okCwTag.ok, true, okCwTag.reason);
+    assert.equal(c.GM.culturalWorks[0].catalogTag, '御览善本');
+    assert.equal(c.GM.culturalWorks[0].text, '原稿正本不可篡改');
+  });
+
+  // 10. 隐藏自定义账册任意 JSON 键名 / name / secret 子树防泄密（含真实旧 UI 渲染器与新 UI 适配器复核）
+  await test('10. 隐藏账册全结构防泄密：对象键名、name 字段与 secret 子树均被硬闸拦截，新旧设置 UI 零泄露', async () => {
+    const m = model();
+    const s = await stub([
+      m.use([
+        ['openMatter', { matter: 'm1' }],
+        ['createLedger', {
+          name: '暗仓清册',
+          kind: 'object',
+          description: '内部核查密账',
+          data: {
+            '密库暗语_南门交割': {
+              name: '暗桩头目陈九',
+              secret: { note: '亥时运银三万两入北仓' }
+            }
+          },
+          reason: '建内部追踪册'
+        }]
+      ]),
+      m.use([
+        ['closeMatter', { matter: 'm1', account: '已备内部核查清册。' }]
+      ]),
+      m.use([
+        ['writeMemo', { summary: '本期建内部清册备查。', sources: ['m1', 'r2'] }],
+        // 三种绕过：1) 泄露对象键名 2) 泄露 name 字段值 3) 泄露 secret 子树正文
+        ['recordInsight', {
+          name: '交割辨识法',
+          when: '查办南门物资交割时',
+          body: '应先核对密库暗语_南门交割这一暗记再行追查。',
+          sources: ['m1', 'r2']
+        }],
+        ['recordInsight', {
+          name: '头目核查法',
+          when: '盘问地方牙行头目时',
+          body: '可循暗桩头目陈九的往来账目逐级倒推。',
+          sources: ['m1', 'r2']
+        }],
+        ['recordInsight', {
+          name: '北仓清点法',
+          when: '夜间清查官仓收支时',
+          body: '须提防亥时运银三万两入北仓一类暗渡陈仓手法。',
+          sources: ['m1', 'r2']
+        }]
+      ]),
+      m.use([
+        ['recordInsight', {
+          name: '仓务对账通则',
+          when: '复核地方仓粮与官银收支异常时',
+          body: '宜先比对入库凭证与实地盘点差异，未获明证前暂不下断。',
+          sources: ['m1', 'r2']
+        }]
+      ]),
+      m.say('收工完毕。')
+    ]);
+    let auditCalls = 0;
+    try {
+      const c = loadEnv(s.url);
+      // 加载真实旧设置面板渲染函数
+      const oldUiSrc = fs.readFileSync(path.join(WEB, 'tm-player-settings.js'), 'utf8');
+      ['_escRefereeAttr', '_renderRefereeInsightsHtml'].forEach((fn) => {
+        vm.runInContext(functionSource(oldUiSrc, fn), c, { filename: 'tm-player-settings.js:' + fn });
+      });
+
+      c.GM.currentIssues = [{ id: 'iss-sec', title: '核查库务', status: 'pending', description: '核查官仓收支账目。' }];
+      const asm = c.TM.Referee.Casebook.assemble(c.GM, c.P, {
+        includeFacets: false,
+        requireMemo: true,
+        insightAuditCall: async () => {
+          auditCalls++;
+          return { ok: true, text: '{"ok":true,"reason":"stub-approve"}', usage: { input: 10, output: 10 } };
+        }
+      });
+      const run = asm.createRun({
+        call: (conv, o) => c.callAIConversation(conv, Object.assign({ url: s.url, apiKey: 'test', model: 'stub', wire: 'anthropic' }, o || {}))
+      });
+      const res = await run.go();
+      assert.equal(res.stop.reason, 'done', JSON.stringify(res));
+      noViolations(s);
+
+      const insReceipts = plain(run.receipts()).filter((r) => r.tool === 'recordInsight');
+      assert.equal(insReceipts.length, 4);
+      assert.equal(insReceipts[0].ok, false, '隐藏账册对象键名必须被确定性硬闸拦截');
+      assert.equal(insReceipts[1].ok, false, '隐藏账册 name 字段必须被确定性硬闸拦截');
+      assert.equal(insReceipts[2].ok, false, '隐藏账册 secret 子树必须被确定性硬闸拦截');
+      assert.equal(insReceipts[3].ok, true, '合法通用心得应放行');
+      assert.equal(auditCalls, 1, '三条泄密心得均须在硬闸拦下，核对桩仅调用 1 次');
+
+      asm.closing.commit(c.GM, c.P);
+
+      // 真实旧设置 UI 渲染检查
+      const oldHtml = c._renderRefereeInsightsHtml();
+      assert.match(oldHtml, /仓务对账通则/);
+      assert.doesNotMatch(oldHtml, /密库暗语_南门交割|暗桩头目陈九|亥时运银三万两入北仓/);
+
+      // 真实新 UI 适配器（web/ui/adapter/config.js）读回检查
+      const prevWin = global.window;
+      global.window = c;
+      try {
+        const cfgMod = await import('file://' + path.join(WEB, 'ui', 'adapter', 'config.js').replace(/\\/g, '/'));
+        const refView = cfgMod.referee();
+        assert.equal(refView.insights.length, 1);
+        assert.equal(refView.insights[0].name, '仓务对账通则');
+        const allNewText = JSON.stringify(refView.insights);
+        assert.doesNotMatch(allNewText, /密库暗语_南门交割|暗桩头目陈九|亥时运银三万两入北仓/);
+      } finally {
+        if (prevWin === undefined) delete global.window;
+        else global.window = prevWin;
+      }
+    } finally {
+      await s.close();
+    }
+  });
+
+  // 11. 凭据路径级统一防读防搜、子树一级 _ 键过滤、>8000 字长文本全量检索与重叠分支 ReDoS 有界拦截
+  await test('11. 统一路径级凭据拦截、子树 _ 键过滤、超 8000 字长文本检索与 ReDoS 毫秒级拦截', async () => {
+    const c = loadEnv();
+    // 使用纯虚构测试凭据做负对照
+    c.GM.ai = { key: 'fake-primary-cred-001', secondary: { key: 'fake-secondary-cred-002' }, model: 'stub-model' };
+    c.GM.apiKey = { value: 'fake-nested-cred-003' };
+    c.GM.customGuildSystem._hiddenSub = '子树一级内部标记_默认不搜';
+    c.GM.customGuildSystem.hugeChronicle = '前'.repeat(9500) + '【万字深处·盐引密档】' + '后'.repeat(3000);
+    c.GM.customGuildSystem.redosTarget = 'a'.repeat(4000) + '!';
+    const d = makeDirect(c);
+
+    // 11a. 敏感子树 search_world 与 inspect_path（含先看后写账）全线拦截，不漏值
+    for (const badPath of ['ai.key', 'ai.secondary.key', 'apiKey', 'apiKey.value']) {
+      const sr = await d.call('search_world', { mode: 'search', path: badPath, query: 'fake' });
+      assert.equal(sr.ok, false, 'search_world should reject ' + badPath);
+      const ir = await d.call('inspect_path', { path: badPath });
+      assert.equal(ir.ok, false, 'inspect_path should reject ' + badPath);
+      assert.doesNotMatch(String(ir.text || ir.reason || ''), /fake-|现值已入先看后写账/);
+    }
+    const aiRead = await d.call('inspect_path', { path: 'ai' });
+    assert.equal(aiRead.ok, true);
+    assert.doesNotMatch(aiRead.text, /fake-primary-cred-001|fake-secondary-cred-002/);
+    assert.match(aiRead.text, /stub-model/);
+
+    // 11b. 无 includeInternal 时指定普通子树也跳过一级 _ 键；开启后可读
+    const subNoInt = await d.call('search_world', { mode: 'search', path: 'customGuildSystem', query: '子树一级内部标记' });
+    assert.equal(subNoInt.ok, true);
+    assert.doesNotMatch(subNoInt.text, /_hiddenSub|子树一级内部标记_默认不搜/);
+
+    const subWithInt = await d.call('search_world', { mode: 'search', path: 'customGuildSystem', query: '子树一级内部标记', includeInternal: true });
+    assert.equal(subWithInt.ok, true);
+    assert.match(subWithInt.text, /customGuildSystem\._hiddenSub/);
+
+    // 11c. 长度超过 8000 字的非几何文本（12511 字）正常检索命中并附 offset
+    const longHit = await d.call('search_world', { mode: 'search', path: 'customGuildSystem', query: '万字深处·盐引密档' });
+    assert.equal(longHit.ok, true);
+    assert.match(longHit.text, /customGuildSystem\.hugeChronicle/);
+    assert.match(longHit.text, /offset=9501/);
+
+    // 11d. 重叠分支、多无界量词、展开可选量词 ReDoS 均在毫秒级拦截
+    const t0 = Date.now();
+    for (const evilRe of ['(a|aa)+$', '(ab|a)*!', 'a+a+!', 'a?a?a?a?a?a?a?']) {
+      const rr = await d.call('search_world', { mode: 'search', path: 'customGuildSystem', query: evilRe, regex: true });
+      assert.equal(rr.ok, false, 'ReDoS regex should be rejected: ' + evilRe);
+    }
+    const elapsedMs = Date.now() - t0;
+    assert(elapsedMs < 300, 'ReDoS 拦截耗时过长：' + elapsedMs + 'ms');
+  });
+
+  // 12. 数值 Infinity 溢出拦截与真实未脱敏 UTF-8 体积上限核验（含失败后世界一致性）
+  await test('12. 数值溢出拦截（防 Infinity/JSON null）与真实未脱敏 UTF-8 账册体积上限（失败后世界零污染）', async () => {
+    const c = loadEnv();
+    c.GM.customGuildSystem.bigNum = 1e308;
+    const d = makeDirect(c);
+
+    // 12a. 两有限大数相加溢出 Infinity → 拒落，原值完好
+    assert.equal((await d.call('inspect_path', { path: 'customGuildSystem.bigNum' })).ok, true);
+    const infRes = await d.call('anyPath', {
+      path: 'customGuildSystem.bigNum', op: 'delta', delta: 1e308, reason: '大数溢出测试'
+    });
+    assert.equal(infRes.ok, false);
+    assert.match(infRes.reason, /溢出|有限数/);
+    assert.equal(c.GM.customGuildSystem.bigNum, 1e308);
+    assert.equal(Number.isFinite(c.GM.customGuildSystem.bigNum), true);
+
+    // 12b. 含敏感保留键名的大体积虚构账册（>120KB）与普通超大账册（>120KB）均按真实字节拦截，且世界无残留
+    const beforeLedgers = JSON.stringify(c.GM.customLedgers || null);
+    const bigCredPayload = {};
+    for (let i = 0; i < 40; i++) {
+      bigCredPayload['row' + i] = { apiKey: 'X'.repeat(3000) };
+    }
+    const rCredBig = await d.call('createLedger', {
+      name: '超限凭据册', kind: 'object', description: '体积测试', data: bigCredPayload, reason: '测试未脱敏体积'
+    });
+    assert.equal(rCredBig.ok, false);
+    assert.match(rCredBig.reason, /过大|敏感凭据/);
+    assert.equal(JSON.stringify(c.GM.customLedgers || null), beforeLedgers);
+
+    const bigPlainPayload = {};
+    for (let i = 0; i < 25; i++) {
+      bigPlainPayload['k' + i] = '甲'.repeat(1100); // 每项 ~3300 UTF-8 字节，25 项 >82KB > 65536
+    }
+    const rPlainBig = await d.call('createLedger', {
+      name: '超限普通册', kind: 'object', description: '体积测试', data: bigPlainPayload, reason: '测试普通体积上限'
+    });
+    assert.equal(rPlainBig.ok, false);
+    assert.match(rPlainBig.reason, /过大/);
+    assert.equal(JSON.stringify(c.GM.customLedgers || null), beforeLedgers);
   });
 
   console.log('[smoke-referee-full-harness-ops] ' + pass + ' pass / ' + fail + ' fail');

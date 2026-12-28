@@ -872,6 +872,34 @@
     return out;
   }
 
+  // 任意 JSON 结构全量文本提取器（专用于非公开 GM.customLedgers 等自由结构：不跳过任何元字段名，且同时采集全部对象键名与深层字符串值）
+  function extractArbitraryJsonLeakTexts(val, out, depth, seen) {
+    out = out || [];
+    depth = depth || 0;
+    seen = seen || new WeakSet();
+    if (val == null || depth > 12) return out;
+    if (typeof val === 'string') {
+      var s = str(val);
+      if (s) out.push(s);
+      return out;
+    }
+    if (typeof val !== 'object') return out;
+    if (seen.has(val)) return out;
+    seen.add(val);
+    if (Array.isArray(val)) {
+      for (var i = 0; i < val.length; i++) {
+        extractArbitraryJsonLeakTexts(val[i], out, depth + 1, seen);
+      }
+      return out;
+    }
+    Object.keys(val).forEach(function(k) {
+      var ks = str(k);
+      if (ks) out.push(ks);
+      extractArbitraryJsonLeakTexts(val[k], out, depth + 1, seen);
+    });
+    return out;
+  }
+
   function isPublicEvtEntry(e) {
     if (!e || typeof e !== 'object') return false;
     if (e.hidden || e.secret || e.private || e.visibility === 'hidden') return false;
@@ -1216,7 +1244,7 @@
         if (!pubL) {
           pushText(lk, { isTitle: true });
           pushText(le.publicDescription);
-          extractStructuredTexts(le.data).forEach(function(txt) { pushText(txt); });
+          extractArbitraryJsonLeakTexts(le.data).forEach(function(txt) { pushText(txt, { isTitle: true }); });
         }
       });
     }

@@ -587,6 +587,11 @@
     var rawPath = str(input.path);
     if (!rawPath) return { ok: false, reason: '须写明要查的路径（path）' };
 
+    var WO = Referee.WorldOps;
+    if (WO && typeof WO.isPathSensitive === 'function' && WO.isPathSensitive(g, rawPath)) {
+      return { ok: false, reason: '敏感凭据字段不可读取' };
+    }
+
     var lines = [];
     // 若对应裁判自定义记量或自定义账册，同步登记先看后写键
     var M = Referee.Measures;
@@ -604,7 +609,6 @@
     var pv = safeShow(ctx, 'path:' + rawPath);
     if (pv && pv.text) lines.push('【现值已入先看后写账】' + pv.text);
 
-    var WO = Referee.WorldOps;
     if (WO && typeof WO.readPath === 'function') {
       var r = WO.readPath(g, rawPath, {
         offset: input.offset,

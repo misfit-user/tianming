@@ -14,7 +14,38 @@
 
   var CODE_LIKE_RE = /\bfunction(?:\s+[A-Za-z_$][\w$]*)?\s*\(|=>|<script\b|\beval\s*\(|\bnew\s+Function\b|\bimport\s*\(|\brequire\s*\(|\bjavascript\s*:|\bdocument\.cookie\b|\blocalStorage\b|\bipcRenderer\b|\belectronAPI\b/i;
   var PROTO_KEY_RE = /^(?:__proto__|prototype|constructor)$/i;
-  var SECRET_KEY_RE = /^(?:apiKey|secretKey|accessToken|refreshToken|password|passwd|privateKey)$/i;
+  var CREDENTIAL_KEY_RE = /^(?:api[_-]?key|secret[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|bearer[_-]?token|private[_-]?key|client[_-]?secret|password|passwd|pwd|credentials?|authorization|cookie|session[_-]?token|x[_-]?api[_-]?key)$/i;
+  var CREDENTIAL_PARENT_RE = /^(?:ai|api|auth|oauth|llm|provider|providers|relay|proxy|account|session|headers)$/i;
+  var CREDENTIAL_CHILD_RE = /^(?:key|keys|token|tokens|secret|secrets|auth|authorization|cookie|headers|proxyKey|relayKey|fallbackKey|secondaryKey|primaryKey|masterKey)$/i;
+
+  function isCredentialKey(keyName, parentSeg, inCredCtx) {
+    var k = str(keyName);
+    if (!k) return false;
+    if (CREDENTIAL_KEY_RE.test(k)) return true;
+    var hasCredParent = inCredCtx === true || !!(parentSeg && CREDENTIAL_PARENT_RE.test(str(parentSeg)));
+    if (hasCredParent && CREDENTIAL_CHILD_RE.test(k)) return true;
+    return false;
+  }
+
+  function isSensitivePath(segs) {
+    if (!Array.isArray(segs)) return false;
+    var inCredCtx = false;
+    for (var i = 0; i < segs.length; i++) {
+      var sg = String(segs[i]);
+      var prev = i > 0 ? String(segs[i - 1]) : '';
+      if (isCredentialKey(sg, prev, inCredCtx)) return true;
+      if (CREDENTIAL_PARENT_RE.test(sg)) inCredCtx = true;
+    }
+    return false;
+  }
+
+  function segmentsInCredContext(segs) {
+    if (!Array.isArray(segs)) return false;
+    for (var i = 0; i < segs.length; i++) {
+      if (CREDENTIAL_PARENT_RE.test(String(segs[i]))) return true;
+    }
+    return false;
+  }
 
   var LEDGER_DEFAULT_CAP = 40;
   var LEDGER_MAX_CAP = 100;
@@ -48,7 +79,8 @@
   };
   var CORE_ROOT_COLLECTIONS = {
     chars: 1, facs: 1, armies: 1, parties: 1, classes: 1, items: 1,
-    adminHierarchy: 1, officeTree: 1, vars: 1, customLedgers: 1,
+    adminHierarchy: 1, officeTree: 1, officeChanges: 1, vars: 1, customLedgers: 1,
+    culturalWorks: 1, letters: 1, activeSchemes: 1, allCharacters: 1,
     mapData: 1, map: 1, evtLog: 1, news: 1, knows: 1, timeline: 1,
     memorials: 1, activeEdicts: 1, currentIssues: 1, activeProjects: 1,
     activeDisasters: 1, activeWars: 1, treaties: 1, shijiHistory: 1,
@@ -58,7 +90,14 @@
     eraState: 1, globalState: 1, affinityMap: 1, factionRelations: 1,
     factionRelationsMap: 1, harem: 1, families: 1, playerDecisions: 1,
     memoryArchive: 1, renli: 1, startContext: 1, playerInfo: 1,
+    playerCharacterId: 1, playerCharId: 1, currentPlayerCharacterId: 1,
+    playerFactionId: 1, playerName: 1, eraName: 1, startYear: 1,
+    year: 1, month: 1, day: 1, running: 1, busy: 1, saveName: 1,
     clock: 1, simDay: 1, turn: 1, sid: 1, conf: 1, ai: 1
+  };
+  var STRUCTURAL_ARRAY_KEYS = {
+    divisions: 1, children: 1, subRegions: 1, subdivisions: 1, subs: 1,
+    positions: 1, regions: 1
   };
   var LEDGER_META_KEYS = {
     name: 1, kind: 1, description: 1, owner: 1, reason: 1, originKind: 1,
@@ -107,8 +146,12 @@
       reason: '阶层属性已有专门写口 classInfluence、classDemand、classAlert，不可经任意改绕过' },
     { re: /^items\.[^.]+\.(?:owner|acquired)(?:\.|$)/i,
       reason: '物品易手已有专门写口 item，不可经任意改绕过' },
-    { re: /^(?:turn|simDay|clock|startContext|sid|conf|ai)(?:\.|$)/i,
-      reason: '系统时钟、回合与全局配置不可经任意改直写' }
+    { re: /^officeTree(?:\.|$).*\.(?:holder|holderId|actualHolders|actualHolderIds)(?:\.|$)/i,
+      reason: '官职任职归属已有专门写口 office，不可经任意改绕过' },
+    { re: /^(?:adminHierarchy|regionMap|provinceStats)(?:\.|$).*\.(?:governor|governorId|governorName|officialPosition)(?:\.|$)/i,
+      reason: '地方长官任免已有专门写口 office，不可经任意改绕过' },
+    { re: /^(?:playerCharacterId|playerCharId|currentPlayerCharacterId|playerFactionId|playerName|eraName|startYear|year|month|day|running|busy|saveName|turn|simDay|clock|startContext|sid|conf|ai)(?:\.|$)/i,
+      reason: '玩家身份、系统时钟、回合与全局配置不可经任意改直写' }
   ];
 
   function str(v) { return v == null ? '' : String(v).trim(); }
@@ -150,18 +193,38 @@
     return String(s.length) + ':' + (h >>> 0).toString(16);
   }
 
-  function safeStringify(v, maxLen) {
+  function rawJsonByteLength(v) {
+    try {
+      var raw = JSON.stringify(v);
+      return raw == null ? 0 : utf8ByteLength(raw);
+    } catch (_e) {
+      return Infinity;
+    }
+  }
+
+  function safeStringify(v, maxLen, parentSeg, inCredCtx) {
     var seen = new WeakSet();
     var out = '';
+    var rootCred = inCredCtx === true || !!(parentSeg && CREDENTIAL_PARENT_RE.test(str(parentSeg)));
     try {
-      out = JSON.stringify(v, function(k, val) {
-        if (k && SECRET_KEY_RE.test(k)) return '[REDACTED]';
-        if (val && typeof val === 'object') {
-          if (seen.has(val)) return '[Circular]';
-          seen.add(val);
+      var redactObj = function(node, pSeg, credCtx) {
+        if (node === null || node === undefined || typeof node !== 'object') return node;
+        if (seen.has(node)) return '[Circular]';
+        seen.add(node);
+        var res;
+        if (Array.isArray(node)) {
+          res = node.map(function(el) { return redactObj(el, pSeg, credCtx); });
+        } else {
+          res = {};
+          Object.keys(node).forEach(function(k) {
+            if (isCredentialKey(k, pSeg, credCtx)) res[k] = '[REDACTED]';
+            else res[k] = redactObj(node[k], k, credCtx || CREDENTIAL_PARENT_RE.test(k));
+          });
         }
-        return val;
-      });
+        seen.delete(node);
+        return res;
+      };
+      out = JSON.stringify(redactObj(v, parentSeg || '', rootCred));
     } catch (_e) {
       out = String(v);
     }
@@ -405,8 +468,17 @@
   }
 
   // ─── 1. 通用世界探索（ls / read / grep / diff） ───
-  function summarizeValue(val, keyName) {
-    if (keyName && SECRET_KEY_RE.test(keyName)) return '[敏感字段已隐藏]';
+  function isPathSensitive(game, rawPath) {
+    var parsed = parsePathSegments(rawPath);
+    if (parsed.ok && isSensitivePath(parsed.segments)) return true;
+    var res = resolvePath(game, rawPath, { expandVarShortcut: false });
+    if (res.ok && isSensitivePath(res.canonicalSegments)) return true;
+    return false;
+  }
+
+  function summarizeValue(val, keyName, parentSeg, inCredCtx) {
+    var credCtx = inCredCtx === true || !!(parentSeg && CREDENTIAL_PARENT_RE.test(str(parentSeg)));
+    if (keyName && isCredentialKey(keyName, parentSeg, credCtx)) return '[敏感字段已隐藏]';
     if (keyName && SKIP_GEOMETRY_KEYS[keyName]) {
       return Array.isArray(val) ? '[几何数组已省略，' + val.length + ' 项]' : '[几何/二进制数据已省略]';
     }
@@ -418,29 +490,31 @@
       if (keyName === 'd' && val.length > 400) return 'string(' + val.length + ' 字，矢量路径已省略)';
       return 'string(' + val.length + ') = ' + JSON.stringify(clip(val, 72));
     }
+    var nextCredCtx = credCtx || !!(keyName && CREDENTIAL_PARENT_RE.test(str(keyName)));
     if (Array.isArray(val)) {
-      var preview = val.slice(0, 3).map(function(el, idx) {
+      var preview = val.slice(0, 3).map(function(el) {
         if (el && typeof el === 'object') {
           var id = el.id != null ? String(el.id) : '';
           var nm = str(el.name || el.title || el.label || el.type);
           if (id && nm && id !== nm) return id + ':' + clip(nm, 20);
           if (nm) return clip(nm, 24);
           if (id) return id;
-          return '{' + Object.keys(el).slice(0, 3).join(',') + '}';
+          return '{' + Object.keys(el).filter(function(k) { return !isCredentialKey(k, keyName, nextCredCtx); }).slice(0, 3).join(',') + '}';
         }
         return clip(JSON.stringify(el), 24);
       }).join(', ');
       return 'array(' + val.length + ')' + (val.length ? ' [' + preview + (val.length > 3 ? ', …' : '') + ']' : ' []');
     }
     if (t === 'object') {
-      var ks = Object.keys(val);
+      var ks = Object.keys(val).filter(function(k) { return !isCredentialKey(k, keyName, nextCredCtx); });
       return 'object(' + ks.length + ')' + (ks.length ? ' {' + ks.slice(0, 5).join(', ') + (ks.length > 5 ? ', …' : '') + '}' : ' {}');
     }
     return t;
   }
 
-  function compactRender(val, depth, maxDepth, keyName, seen) {
-    if (keyName && SECRET_KEY_RE.test(keyName)) return '[REDACTED]';
+  function compactRender(val, depth, maxDepth, keyName, seen, parentSeg, inCredCtx) {
+    var credCtx = inCredCtx === true || !!(parentSeg && CREDENTIAL_PARENT_RE.test(str(parentSeg)));
+    if (keyName && isCredentialKey(keyName, parentSeg, credCtx)) return '[REDACTED]';
     if (keyName && SKIP_GEOMETRY_KEYS[keyName]) {
       return Array.isArray(val) ? ('[几何数组已省略: ' + val.length + ' 项]') : '[几何数据已省略]';
     }
@@ -455,11 +529,12 @@
       return Array.isArray(val) ? ('[array(' + val.length + ')]') : ('{object(' + Object.keys(val).length + ' keys)}');
     }
     seen.add(val);
+    var nextCredCtx = credCtx || !!(keyName && CREDENTIAL_PARENT_RE.test(str(keyName)));
     var out;
     if (Array.isArray(val)) {
       var cap = Math.min(val.length, 25);
       out = [];
-      for (var i = 0; i < cap; i++) out.push(compactRender(val[i], depth + 1, maxDepth, '', seen));
+      for (var i = 0; i < cap; i++) out.push(compactRender(val[i], depth + 1, maxDepth, '', seen, keyName, nextCredCtx));
       if (val.length > cap) out.push('…（其余 ' + (val.length - cap) + ' 项请用 offset/limit 分页查）');
     } else {
       out = {};
@@ -467,7 +542,7 @@
       var kCap = Math.min(keys.length, 40);
       for (var j = 0; j < kCap; j++) {
         var k = keys[j];
-        out[k] = compactRender(val[k], depth + 1, maxDepth, k, seen);
+        out[k] = compactRender(val[k], depth + 1, maxDepth, k, seen, keyName, nextCredCtx);
       }
       if (keys.length > kCap) out['…'] = '其余 ' + (keys.length - kCap) + ' 键请用 offset/limit 分页查';
     }
@@ -483,16 +558,22 @@
     var offset = Math.max(0, Math.floor(Number(opts.offset) || 0));
     var limit = Math.max(1, Math.min(100, Math.floor(Number(opts.limit) || 40)));
 
+    if (rawPath && isPathSensitive(game, rawPath)) {
+      return { ok: false, reason: '敏感凭据路径不可探索' };
+    }
     var res = resolvePath(game, rawPath);
     if (!res.ok) return { ok: false, reason: res.error };
     if (!res.exists) return { ok: false, reason: '路径「' + (rawPath || 'GM') + '」不存在' };
+    if (isSensitivePath(res.canonicalSegments)) return { ok: false, reason: '敏感凭据路径不可探索' };
     var target = res.value;
     var labelPath = res.canonicalPath || 'GM';
+    var curParentSeg = res.canonicalSegments.length ? String(res.canonicalSegments[res.canonicalSegments.length - 1]) : '';
+    var curCredCtx = segmentsInCredContext(res.canonicalSegments);
 
     if (Array.isArray(target)) {
       var indices = [];
       for (var i = 0; i < target.length; i++) {
-        var rowLabel = summarizeValue(target[i], '');
+        var rowLabel = summarizeValue(target[i], '', curParentSeg, curCredCtx);
         if (!prefix || rowLabel.toLowerCase().indexOf(prefix) >= 0 || String(i) === prefix) {
           indices.push({ idx: i, summary: rowLabel });
         }
@@ -510,7 +591,7 @@
 
     if (target && typeof target === 'object') {
       var keys = Object.keys(target).filter(function(k) {
-        if (SECRET_KEY_RE.test(k)) return false;
+        if (isCredentialKey(k, curParentSeg, curCredCtx)) return false;
         if (!includeInternal && k.charAt(0) === '_') return false;
         if (prefix && k.toLowerCase().indexOf(prefix) < 0) return false;
         return true;
@@ -518,7 +599,7 @@
       var kSlice = keys.slice(offset, offset + limit);
       var oLines = ['【目录·' + labelPath + '】object（共 ' + keys.length + ' 键' + (includeInternal ? '，含内部键' : '，未含 _ 开头内部键') + '；展示 ' + offset + '～' + (offset + kSlice.length) + '）'];
       kSlice.forEach(function(k) {
-        oLines.push('· ' + k + ': ' + summarizeValue(target[k], k));
+        oLines.push('· ' + k + ': ' + summarizeValue(target[k], k, curParentSeg, curCredCtx));
       });
       if (offset + kSlice.length < keys.length) {
         oLines.push('（尚余 ' + (keys.length - offset - kSlice.length) + ' 键，可传 offset=' + (offset + kSlice.length) + ' 继续翻页）');
@@ -526,9 +607,10 @@
       return { ok: true, text: oLines.join('\n'), path: labelPath, total: keys.length };
     }
 
+    var prevSeg = res.canonicalSegments.length > 1 ? String(res.canonicalSegments[res.canonicalSegments.length - 2]) : '';
     return {
       ok: true,
-      text: '【目录·' + labelPath + '】' + summarizeValue(target, String(res.key || '')),
+      text: '【目录·' + labelPath + '】' + summarizeValue(target, String(res.key || ''), prevSeg, curCredCtx),
       path: labelPath,
       total: 1
     };
@@ -538,6 +620,9 @@
     opts = opts || {};
     var pStr = str(rawPath);
     if (!pStr) return { ok: false, reason: '须写明要查的路径（path）' };
+    if (isPathSensitive(game, pStr)) {
+      return { ok: false, reason: '敏感凭据字段不可读取' };
+    }
     var res = resolvePath(game, pStr, { expandVarShortcut: false });
     if (!res.ok) return { ok: false, reason: res.error };
     if (!res.exists) {
@@ -546,8 +631,7 @@
       if (resAlt.ok && resAlt.exists) res = resAlt;
       else return { ok: false, reason: '未找到路径「' + pStr + '」' };
     }
-    var lastSeg = String(res.key || '');
-    if (SECRET_KEY_RE.test(lastSeg) || (/^ai\./i.test(res.canonicalPath) && /\.key$/i.test(res.canonicalPath))) {
+    if (isSensitivePath(res.canonicalSegments)) {
       return { ok: false, reason: '敏感凭据字段不可读取' };
     }
 
@@ -556,6 +640,8 @@
     var keysOnly = opts.keysOnly === true;
     var val = res.value;
     var labelPath = res.canonicalPath || 'GM';
+    var curParentSeg = res.canonicalSegments.length ? String(res.canonicalSegments[res.canonicalSegments.length - 1]) : '';
+    var curCredCtx = segmentsInCredContext(res.canonicalSegments);
 
     if (typeof val === 'string') {
       var charLimit = Math.max(100, Math.min(12000, Math.floor(Number(opts.limit) || 3200)));
@@ -579,7 +665,7 @@
       var aLines = ['【字段·' + labelPath + '】array（共 ' + val.length + ' 项；展示 ' + offset + '～' + (offset + aSlice.length) + '，depth=' + depth + '）'];
       aSlice.forEach(function(item, i) {
         var idx = offset + i;
-        var rendered = keysOnly ? summarizeValue(item, '') : safeStringify(compactRender(item, 0, depth, '', new WeakSet()), 800);
+        var rendered = keysOnly ? summarizeValue(item, '', curParentSeg, curCredCtx) : safeStringify(compactRender(item, 0, depth, '', new WeakSet(), curParentSeg, curCredCtx), 800, curParentSeg, curCredCtx);
         aLines.push('[' + idx + '] ' + rendered);
       });
       if (offset + aSlice.length < val.length) {
@@ -589,18 +675,18 @@
     }
 
     if (val && typeof val === 'object') {
-      var oKeys = Object.keys(val).filter(function(k) { return !SECRET_KEY_RE.test(k); });
+      var oKeys = Object.keys(val).filter(function(k) { return !isCredentialKey(k, curParentSeg, curCredCtx); });
       var oLimit = Math.max(1, Math.min(100, Math.floor(Number(opts.limit) || 30)));
       var oSlice = oKeys.slice(offset, offset + oLimit);
       var oLines = ['【字段·' + labelPath + '】object（共 ' + oKeys.length + ' 键；展示 ' + offset + '～' + (offset + oSlice.length) + '，depth=' + depth + '）'];
       if (keysOnly) {
-        oSlice.forEach(function(k) { oLines.push('· ' + k + ': ' + summarizeValue(val[k], k)); });
+        oSlice.forEach(function(k) { oLines.push('· ' + k + ': ' + summarizeValue(val[k], k, curParentSeg, curCredCtx)); });
       } else {
         var subset = {};
         oSlice.forEach(function(k) {
-          subset[k] = compactRender(val[k], 0, depth, k, new WeakSet());
+          subset[k] = compactRender(val[k], 0, depth, k, new WeakSet(), curParentSeg, curCredCtx);
         });
-        oLines.push(safeStringify(subset, 12000));
+        oLines.push(safeStringify(subset, 12000, curParentSeg, curCredCtx));
       }
       if (offset + oSlice.length < oKeys.length) {
         oLines.push('（尚余 ' + (oKeys.length - offset - oSlice.length) + ' 键，可传 offset=' + (offset + oSlice.length) + ' 继续查读）');
@@ -617,18 +703,127 @@
     if (q.length > 120) return { error: '检索关键词不可超过 120 字' };
     if (!useRegex) {
       var low = q.toLowerCase();
-      return { test: function(s) { return s.toLowerCase().indexOf(low) >= 0; } };
+      return {
+        find: function(s) {
+          var idx = s.toLowerCase().indexOf(low);
+          return idx >= 0 ? { index: idx, length: low.length } : null;
+        }
+      };
     }
-    // 拦截明显的灾难性回溯嵌套量词（防 ReDoS）
-    if (/\([^)]*[+*?{][^)]*\)[+*?{]/.test(q)) {
-      return { error: '正则表达式包含嵌套量词，存在性能风险，请简化模式' };
+    // 严格拦截灾难性/多项式回溯 ReDoS 风险模式：
+    //   1. 禁止反向引用 \1..9 与环视 (?= / (?! / (?<= / (?<!
+    //   2. 禁止任何括号分组后直接挂重复量词（如 (a+)+、(a|aa)+、(ab|a)*、(x){2,} 等）
+    //   3. 按顶层 | 分支逐段核验：单分支至多 1 处无界量词（+ / * / {m,}）、至多 3 处 ? 量词、至多 2 处有界 {m,n} 且上限 <= 20，保证线性时间匹配
+    if (/\\[1-9]|\(\?[=!<]/.test(q)) {
+      return { error: '正则表达式不允许使用反向引用或环视断言，请简化模式' };
+    }
+    if (/\)(?:\s*)[+*?{]/.test(q)) {
+      return { error: '正则表达式不允许对分组施加量词（防回溯超时，如 (a|aa)+ 或 (a+)+），请简化模式' };
+    }
+    var branches = [];
+    var curBranch = '';
+    var parenDepth = 0;
+    var inCharClass = false;
+    for (var bi = 0; bi < q.length; bi++) {
+      var ch = q[bi];
+      if (ch === '\\' && bi + 1 < q.length) { curBranch += ch + q[bi + 1]; bi++; continue; }
+      if (ch === '[' && !inCharClass) { inCharClass = true; curBranch += ch; continue; }
+      if (ch === ']' && inCharClass) { inCharClass = false; curBranch += ch; continue; }
+      if (!inCharClass) {
+        if (ch === '(') parenDepth++;
+        else if (ch === ')' && parenDepth > 0) parenDepth--;
+        else if (ch === '|' && parenDepth === 0) { branches.push(curBranch); curBranch = ''; continue; }
+      }
+      curBranch += ch;
+    }
+    branches.push(curBranch);
+    for (var bj = 0; bj < branches.length; bj++) {
+      var br = branches[bj];
+      var brUnbounded = 0;
+      var brOptional = 0;
+      var brBounded = 0;
+      var inCls = false;
+      for (var ci = 0; ci < br.length; ci++) {
+        var c = br[ci];
+        if (c === '\\' && ci + 1 < br.length) { ci++; continue; }
+        if (c === '[' && !inCls) { inCls = true; continue; }
+        if (c === ']' && inCls) { inCls = false; continue; }
+        if (inCls) continue;
+        if (c === '+' || c === '*') {
+          brUnbounded++;
+        } else if (c === '?') {
+          var prevC = ci > 0 ? br[ci - 1] : '';
+          if (prevC !== '(' && prevC !== '+' && prevC !== '*' && prevC !== '?' && prevC !== '}') brOptional++;
+        } else if (c === '{') {
+          var closeBrace = br.indexOf('}', ci + 1);
+          if (closeBrace > ci + 1) {
+            var qSpec = br.slice(ci + 1, closeBrace);
+            var qm = qSpec.match(/^(\d+)(?:,(\d*))?$/);
+            if (qm) {
+              var loQ = parseInt(qm[1], 10);
+              var hasComma = qSpec.indexOf(',') >= 0;
+              var hiQ = hasComma ? (qm[2] === '' ? Infinity : parseInt(qm[2], 10)) : loQ;
+              if (!isFinite(hiQ)) {
+                brUnbounded++;
+              } else {
+                brBounded++;
+                if (hiQ > 20 || loQ > 20) {
+                  return { error: '正则表达式重复次数上限不可超过 20（防回溯超时），请简化模式' };
+                }
+              }
+              ci = closeBrace;
+            }
+          }
+        }
+      }
+      if (brUnbounded > 1) {
+        return { error: '正则表达式单个分支至多包含 1 处无界量词（防多项式回溯），请简化模式' };
+      }
+      if (brOptional > 3 || brBounded > 2) {
+        return { error: '正则表达式单个分支量词过多（防回溯超时），请简化模式' };
+      }
     }
     try {
       var re = new RegExp(q, 'i');
-      return { test: function(s) { return re.test(s); } };
+      return {
+        find: function(s) {
+          var m = re.exec(s);
+          return m ? { index: m.index, length: m[0] ? m[0].length : 0 } : null;
+        }
+      };
     } catch (e) {
       return { error: '正则表达式语法错误：' + str(e && e.message || e) };
     }
+  }
+
+  function matchLongString(s, matcher, deadline) {
+    var CHUNK = 4096;
+    var OVERLAP = 256;
+    var MAX_SCAN = 262144;
+    var cap = Math.min(s.length, MAX_SCAN);
+    if (cap <= CHUNK) {
+      var direct = matcher.find(s.slice(0, cap));
+      return direct ? { offset: direct.index, length: direct.length, truncatedScan: s.length > MAX_SCAN } : null;
+    }
+    var step = CHUNK - OVERLAP;
+    for (var pos = 0; pos < cap; pos += step) {
+      if (Date.now() > deadline) return { timedOut: true };
+      var slice = s.slice(pos, Math.min(cap, pos + CHUNK));
+      var hit = matcher.find(slice);
+      if (hit) {
+        return { offset: pos + hit.index, length: hit.length, truncatedScan: s.length > MAX_SCAN };
+      }
+      if (pos + CHUNK >= cap) break;
+    }
+    return null;
+  }
+
+  function formatMatchPreview(s, offset, length) {
+    if (s.length <= 120) return s;
+    var start = Math.max(0, offset - 36);
+    var end = Math.min(s.length, Math.max(start + 100, offset + length + 36));
+    var snip = (start > 0 ? '…' : '') + s.slice(start, end) + (end < s.length ? '…' : '');
+    return snip + '（offset=' + offset + '，共 ' + s.length + ' 字）';
   }
 
   function search(game, opts) {
@@ -640,13 +835,24 @@
     var offset = Math.max(0, Math.floor(Number(opts.offset) || 0));
     var limit = Math.max(1, Math.min(80, Math.floor(Number(opts.limit) || 25)));
 
+    if (rootPath && isPathSensitive(game, rootPath)) {
+      return { ok: false, reason: '敏感凭据路径不可检索' };
+    }
     var startRes = resolvePath(game, rootPath);
     if (!startRes.ok) return { ok: false, reason: startRes.error };
     if (!startRes.exists) return { ok: false, reason: '检索子树「' + rootPath + '」不存在' };
+    if (isSensitivePath(startRes.canonicalSegments)) {
+      return { ok: false, reason: '敏感凭据路径不可检索' };
+    }
+
+    var rootAllowsInternal = includeInternal || startRes.canonicalSegments.some(function(sg) {
+      return String(sg).charAt(0) === '_';
+    });
 
     var MAX_COLLECT = 200;
     var MAX_NODES = 40000;
     var MAX_DEPTH = 12;
+    var deadline = Date.now() + 250;
     var hits = [];
     var visited = new WeakSet();
     var nodes = 0;
@@ -657,15 +863,21 @@
         if (hits.length >= MAX_COLLECT || nodes >= MAX_NODES) truncated = true;
         return;
       }
+      if ((nodes & 255) === 0 && Date.now() > deadline) {
+        truncated = true;
+        return;
+      }
       nodes++;
       if (val === null || val === undefined) return;
       if (typeof val === 'string' || typeof val === 'number' || typeof val === 'boolean') {
         var s = String(val);
-        if (s.length <= 8000 && matcher.test(s)) {
+        var found = matchLongString(s, matcher, deadline);
+        if (found && found.timedOut) { truncated = true; return; }
+        if (found) {
           hits.push({
             path: joinSegments(segs) || 'GM',
             hint: entityHint,
-            preview: clip(s, 120)
+            preview: formatMatchPreview(s, found.offset, found.length)
           });
         }
         return;
@@ -677,7 +889,7 @@
       if (Array.isArray(val)) {
         var parentSeg = segs.length ? String(segs[segs.length - 1]) : '';
         for (var i = 0; i < val.length; i++) {
-          if (hits.length >= MAX_COLLECT || nodes >= MAX_NODES) { truncated = true; break; }
+          if (hits.length >= MAX_COLLECT || nodes >= MAX_NODES || Date.now() > deadline) { truncated = true; break; }
           var el = val[i];
           var cSeg = canonicalArraySegment(val, i, el, parentSeg);
           var nextHint = entityHint;
@@ -689,22 +901,23 @@
         return;
       }
 
+      var curParentSeg = segs.length ? String(segs[segs.length - 1]) : '';
+      var curCredCtx = segmentsInCredContext(segs);
       var keys = Object.keys(val);
       for (var j = 0; j < keys.length; j++) {
-        if (hits.length >= MAX_COLLECT || nodes >= MAX_NODES) { truncated = true; break; }
+        if (hits.length >= MAX_COLLECT || nodes >= MAX_NODES || Date.now() > deadline) { truncated = true; break; }
         var k = keys[j];
-        if (SECRET_KEY_RE.test(k)) continue;
+        if (isCredentialKey(k, curParentSeg, curCredCtx)) continue;
         if (SKIP_GEOMETRY_KEYS[k]) continue;
         if (k === 'd' && typeof val[k] === 'string' && val[k].length > 400) continue;
         if (depth === 0 && !rootPath && SKIP_INTERNAL_SEARCH_KEYS[k]) continue;
-        if (!includeInternal && !rootPath && k.charAt(0) === '_') continue;
-        if (!includeInternal && rootPath && depth > 0 && k.charAt(0) === '_') continue;
+        if (!rootAllowsInternal && k.charAt(0) === '_') continue;
         var nextSegs = segs.concat([k]);
-        if (matcher.test(k)) {
+        if (matcher.find(k)) {
           hits.push({
             path: joinSegments(nextSegs),
             hint: entityHint,
-            preview: '[键名命中] ' + summarizeValue(val[k], k)
+            preview: '[键名命中] ' + summarizeValue(val[k], k, curParentSeg, curCredCtx)
           });
           if (hits.length >= MAX_COLLECT) { truncated = true; break; }
         }
@@ -718,8 +931,9 @@
       return {
         ok: true,
         total: 0,
+        truncated: truncated,
         text: '在「' + (startRes.canonicalPath || 'GM') + '」全量检索未命中「' + str(opts.query) + '」' +
-          (includeInternal ? '' : '（默认跳过 _ 内部键，可传 includeInternal=true 重搜）') + '。'
+          (rootAllowsInternal ? '' : '（默认跳过 _ 内部键，可传 includeInternal=true 重搜）') + '。'
       };
     }
 
@@ -823,13 +1037,20 @@
     return !!str(entry.publicDescription);
   }
 
-  function validateJsonPayload(val, opts, depth) {
+  function validateJsonPayload(val, opts, depth, parentSeg, inCredCtx) {
     opts = opts || {};
     depth = depth || 0;
     var maxDepth = opts.maxDepth || EDIT_MAX_DEPTH;
     var maxArray = opts.maxArray || EDIT_MAX_ARRAY;
     var maxKeys = opts.maxKeys || LEDGER_MAX_KEYS;
     var maxBytes = opts.maxBytes || EDIT_MAX_BYTES;
+    if (depth === 0) {
+      // 严按真实未脱敏 UTF-8 JSON 字节数计量，防止借脱敏键名绕过体积上限
+      var serializedBytes = rawJsonByteLength(val);
+      if (!isFinite(serializedBytes) || serializedBytes > maxBytes) {
+        return { ok: false, reason: '单次写入数据体过大（' + serializedBytes + ' 字节，上限 ' + maxBytes + ' 字节）' };
+      }
+    }
     if (depth > maxDepth) return { ok: false, reason: '数据结构嵌套过深（最多 ' + maxDepth + ' 层）' };
     if (val === null || typeof val === 'boolean') return { ok: true };
     if (typeof val === 'number') {
@@ -840,10 +1061,11 @@
       if (CODE_LIKE_RE.test(val)) return { ok: false, reason: '写入内容严禁夹带脚本或可执行代码' };
       return { ok: true };
     }
+    var credCtx = inCredCtx === true || !!(parentSeg && CREDENTIAL_PARENT_RE.test(str(parentSeg)));
     if (Array.isArray(val)) {
       if (val.length > maxArray) return { ok: false, reason: '数组长度超出上限（最多 ' + maxArray + ' 项）' };
       for (var i = 0; i < val.length; i++) {
-        var cr = validateJsonPayload(val[i], opts, depth + 1);
+        var cr = validateJsonPayload(val[i], opts, depth + 1, parentSeg, credCtx);
         if (!cr.ok) return cr;
       }
     } else if (isPlainObject(val)) {
@@ -853,19 +1075,14 @@
         var k = keys[j];
         if (PROTO_KEY_RE.test(k)) return { ok: false, reason: '禁止写入原型链保留键：' + k };
         if (k.charAt(0) === '_') return { ok: false, reason: '禁止通过通用写口写入下划线开头的内部键：' + k };
+        if (isCredentialKey(k, parentSeg, credCtx)) return { ok: false, reason: '禁止通过通用写口或账册写入敏感凭据键：' + k };
         if (k.length > 80) return { ok: false, reason: '对象键名不可超过 80 字：' + k.slice(0, 24) };
         if (CODE_LIKE_RE.test(k)) return { ok: false, reason: '对象键名严禁夹带可执行代码' };
-        var vr = validateJsonPayload(val[k], opts, depth + 1);
+        var vr = validateJsonPayload(val[k], opts, depth + 1, k, credCtx || CREDENTIAL_PARENT_RE.test(k));
         if (!vr.ok) return vr;
       }
     } else {
       return { ok: false, reason: '只允许写入纯 JSON 值（数、字、是非、null、普通对象或数组）' };
-    }
-    if (depth === 0) {
-      var serializedBytes = utf8ByteLength(safeStringify(val));
-      if (serializedBytes > maxBytes) {
-        return { ok: false, reason: '单次写入数据体过大（' + serializedBytes + ' 字节，上限 ' + maxBytes + ' 字节）' };
-      }
     }
     return { ok: true };
   }
@@ -1057,21 +1274,31 @@
   }
 
   // ─── 3. 通用结构化编辑门禁与原子落账（anyPath v2） ───
-  function isPresetCulturalTextPath(game, segs, payload) {
-    if (!segs.length || segs[0] !== 'culturalWorks' || segs.length < 2) return false;
+  function presetCulturalWriteError(game, segs, op, payload) {
+    if (!segs.length || segs[0] !== 'culturalWorks' || segs.length < 2) return '';
     var itemRes = resolvePath(game, joinSegments(segs.slice(0, 2)));
-    if (!itemRes.ok || !itemRes.exists || !itemRes.value || !itemRes.value._scenarioPreset) return false;
+    if (!itemRes.ok || !itemRes.exists || !itemRes.value || !itemRes.value._scenarioPreset) return '';
     var fields = ['id', 'title', 'name', 'author', 'creator', 'content', 'text', 'preview', 'background', 'narrativeContext', 'description'];
-    if (segs.length > 2) return fields.indexOf(String(segs[2])) >= 0;
-    return isPlainObject(payload) && fields.some(function(k) { return hasOwn(payload, k); });
+    if (segs.length === 2) {
+      if (op === 'remove') return '预设典籍不可删除';
+      if (op === 'set') return '预设典籍不可整体覆盖；如需补充非正文自定义标注请用 op="merge"';
+      if (isPlainObject(payload) && fields.some(function(k) { return hasOwn(payload, k); })) {
+        return '预设典籍正文不可改写';
+      }
+      return '';
+    }
+    if (fields.indexOf(String(segs[2])) >= 0) return '预设典籍正文不可改写';
+    return '';
   }
 
   function guardSinglePath(game, segs, op, payload) {
     if (!segs || !segs.length) return '缺目标路径（path）';
     for (var i = 0; i < segs.length; i++) {
       var sg = String(segs[i]);
+      var prevSg = i > 0 ? String(segs[i - 1]) : '';
       if (PROTO_KEY_RE.test(sg)) return '路径包含非法原型键：' + sg;
       if (sg.charAt(0) === '_') return '路径「' + joinSegments(segs) + '」属于内部下划线字段，不可经任意改写入';
+      if (isCredentialKey(sg, prevSg)) return '路径「' + joinSegments(segs) + '」属于敏感凭据字段，不可经任意改写入';
     }
     var normPath = joinSegments(segs);
     var dotPath = segs.map(String).join('.');
@@ -1084,9 +1311,8 @@
         return GUARD_RULES[g].reason;
       }
     }
-    if (isPresetCulturalTextPath(game, segs, payload)) {
-      return '预设典籍正文不可改写';
-    }
+    var cwErr = presetCulturalWriteError(game, segs, op, payload);
+    if (cwErr) return cwErr;
 
     var root = String(segs[0]);
     if (root === 'P' || root === 'p' || root === 'saveName') {
@@ -1171,29 +1397,100 @@
       }
     }
 
-    // 5) 行政区划与地图格核心结构防整棵覆盖/删除
-    if ((root === 'adminHierarchy' || root === 'mapData' || root === 'map' || root === 'officeTree') && op === 'remove' && segs.length <= 3) {
-      return '核心结构路径「' + normPath + '」不可经 anyPath 删除';
+    // 5) 行政区划、官制树与地图格核心结构容器与节点保护（防整表替换/删节点/省字段覆写；仍允许对具体非受控自定义子属性 merge/set/remove）
+    if (root === 'adminHierarchy' || root === 'mapData' || root === 'map' || root === 'officeTree') {
+      var lastSegName = String(segs[segs.length - 1]);
+      var parentSegName = segs.length >= 2 ? String(segs[segs.length - 2]) : '';
+      if (STRUCTURAL_ARRAY_KEYS[lastSegName] && (op === 'set' || op === 'remove' || op === 'push')) {
+        return '核心结构数组「' + normPath + '」不可经 anyPath 整体替换、追加或删除；请走专门写口或定位到单个节点的非受控自定义属性';
+      }
+      if (STRUCTURAL_ARRAY_KEYS[parentSegName] && (op === 'set' || op === 'remove')) {
+        return '核心结构节点「' + normPath + '」不可经 anyPath 整体替换或删除（以免丢失 holder/governor/id 等受控字段）；请改用 op="merge" 或定位到具体的非受控自定义子字段';
+      }
+      if (op === 'remove' && segs.length <= 3) {
+        return '核心结构路径「' + normPath + '」不可经 anyPath 删除';
+      }
+      if (root === 'officeTree' && (op === 'set' || op === 'remove') && segs.length === 2) {
+        return '官制部门节点「' + normPath + '」不可经 anyPath 整体替换或删除；如需补充自定义字段请用 op="merge"';
+      }
+      if (CORE_IDENTITY_KEYS[lastSegName]) {
+        return '核心结构身份或控制字段「' + normPath + '」不可经 anyPath 改写或删除';
+      }
     }
 
     return '';
   }
 
-  function guardWriteTree(game, segs, op, payload) {
+  // 变更前旧子树守护：set 整体替换对象/数组或 remove 删除节点时，递归检查旧值里是否包含受保护字段/内部标志，防止借省略字段或整删绕过红线
+  function guardExistingSubtree(game, baseSegs, op, existingVal) {
+    if (existingVal === null || existingVal === undefined || typeof existingVal !== 'object') return '';
+    if (baseSegs[0] === 'customLedgers' && baseSegs[2] === 'data') return '';
+    var seen = new WeakSet();
+    var walkExisting = function(curSegs, node, depth) {
+      if (node === null || node === undefined || typeof node !== 'object') return '';
+      if (seen.has(node) || depth > 10) return '';
+      seen.add(node);
+      if (Array.isArray(node)) {
+        for (var i = 0; i < node.length; i++) {
+          var elSegs = curSegs.concat([i]);
+          var elCw = presetCulturalWriteError(game, elSegs, op, null);
+          if (elCw) return elCw;
+          var elErr = walkExisting(elSegs, node[i], depth + 1);
+          if (elErr) return elErr;
+        }
+        return '';
+      }
+      var keys = Object.keys(node);
+      for (var j = 0; j < keys.length; j++) {
+        var k = keys[j];
+        var childSegs = curSegs.concat([k]);
+        if (k.charAt(0) === '_' || PROTO_KEY_RE.test(k)) {
+          return '目标「' + joinSegments(baseSegs) + '」包含内部受保护字段「' + joinSegments(childSegs) + '」，不可经 anyPath 整体替换或删除；请改用 op="merge" 或修改非受控自定义子字段';
+        }
+        var childGuard = guardSinglePath(game, childSegs, op, null);
+        if (childGuard) {
+          return '目标「' + joinSegments(baseSegs) + '」包含受保护字段「' + joinSegments(childSegs) + '」（' + childGuard + '），不可经 anyPath 整体替换或删除';
+        }
+        var nested = walkExisting(childSegs, node[k], depth + 1);
+        if (nested) return nested;
+      }
+      return '';
+    };
+    return walkExisting(baseSegs, existingVal, 0);
+  }
+
+  function guardWriteTree(game, segs, op, payload, existingVal) {
     var topErr = guardSinglePath(game, segs, op, payload);
     if (topErr) return topErr;
-    // 若对对象执行 merge 或在核心实体子树中写入对象，递归核验每一个子键是否触碰受保护领地
-    if ((op === 'merge' || op === 'set') && isPlainObject(payload)) {
-      var checkChildren = function(baseSegs, obj, depth) {
+    // 1. 核验变更前旧子树：禁止用 set 省略或 remove 删掉任何嵌套受保护字段或内部控制标记
+    if ((op === 'set' || op === 'remove') && existingVal !== undefined && existingVal !== null && typeof existingVal === 'object') {
+      var prevErr = guardExistingSubtree(game, segs, op, existingVal);
+      if (prevErr) return prevErr;
+    }
+    // 2. 核验变更后新载荷子树：递归核验 merge/set/push 写入对象或数组的每个子键是否触碰受保护领地
+    //    （customLedgers.<name>.data 属裁判自由结构化账册，其 _/原型键/凭据键/代码/体积由 validateJsonPayload 严审，不套用核心实体路径阻断表）
+    var inLedgerData = segs[0] === 'customLedgers' && segs[2] === 'data';
+    if (!inLedgerData && (op === 'merge' || op === 'set' || op === 'push') && payload && typeof payload === 'object') {
+      var checkChildren = function(baseSegs, node, depth) {
         if (depth > EDIT_MAX_DEPTH) return '数据结构嵌套过深（最多 ' + EDIT_MAX_DEPTH + ' 层）';
-        var keys = Object.keys(obj);
+        if (Array.isArray(node)) {
+          for (var ai = 0; ai < node.length; ai++) {
+            if (node[ai] && typeof node[ai] === 'object') {
+              var aErr = checkChildren(baseSegs.concat([ai]), node[ai], depth + 1);
+              if (aErr) return aErr;
+            }
+          }
+          return '';
+        }
+        if (!isPlainObject(node)) return '';
+        var keys = Object.keys(node);
         for (var i = 0; i < keys.length; i++) {
           var k = keys[i];
           var childSegs = baseSegs.concat([k]);
-          var err = guardSinglePath(game, childSegs, 'set', obj[k]);
+          var err = guardSinglePath(game, childSegs, 'set', node[k]);
           if (err) return err;
-          if (isPlainObject(obj[k])) {
-            var nestedErr = checkChildren(childSegs, obj[k], depth + 1);
+          if (node[k] && typeof node[k] === 'object') {
+            var nestedErr = checkChildren(childSegs, node[k], depth + 1);
             if (nestedErr) return nestedErr;
           }
         }
@@ -1206,11 +1503,13 @@
 
   function viewPath(game, rawPath) {
     if (!game || typeof game !== 'object') return null;
+    if (isPathSensitive(game, rawPath)) return null;
     var res = resolvePath(game, rawPath, { expandVarShortcut: true });
     if (!res.ok || res.isRoot) return null;
+    if (isSensitivePath(res.canonicalSegments)) return null;
     for (var i = 0; i < res.canonicalSegments.length; i++) {
       var seg = String(res.canonicalSegments[i]);
-      if (PROTO_KEY_RE.test(seg) || SECRET_KEY_RE.test(seg)) return null;
+      if (PROTO_KEY_RE.test(seg)) return null;
     }
 
     var canonical = res.canonicalPath;
@@ -1227,12 +1526,14 @@
           signature: fnv1a(JSON.stringify([canonical, typeof val, val]))
         };
       }
-      var summary = summarizeValue(val, String(res.key || ''));
+      var parentSeg = res.canonicalSegments.length > 1 ? String(res.canonicalSegments[res.canonicalSegments.length - 2]) : '';
+      var credCtx = segmentsInCredContext(res.canonicalSegments);
+      var summary = summarizeValue(val, String(res.key || ''), parentSeg, credCtx);
       return {
         key: 'path:' + canonical,
         normPath: canonical,
         text: canonical + ' = ' + summary,
-        signature: fnv1a(canonical + '|' + safeStringify(val))
+        signature: fnv1a(canonical + '|' + safeStringify(val, 0, String(res.key || ''), credCtx))
       };
     }
 
@@ -1306,7 +1607,7 @@
     if (res.isRoot) return { ok: false, reason: '不可直接覆盖 GM 根对象' };
 
     var canonical = res.canonicalPath;
-    var guardErr = guardWriteTree(game, res.canonicalSegments, op, input.value);
+    var guardErr = guardWriteTree(game, res.canonicalSegments, op, input.value, res.exists ? res.value : undefined);
     if (guardErr) return { ok: false, reason: guardErr };
 
     var inCustomLedgerData = res.canonicalSegments[0] === 'customLedgers' && res.canonicalSegments[2] === 'data';
@@ -1330,6 +1631,9 @@
       if (typeof res.value !== 'number' || !isFinite(res.value)) return { ok: false, reason: '路径「' + canonical + '」当前不是数值，不可用 delta' };
       if (input.delta === 0) return { ok: true, noop: true, text: '路径「' + canonical + '」增减为 0，没有改动。' };
       var nextDeltaVal = res.value + input.delta;
+      if (!isFinite(nextDeltaVal)) {
+        return { ok: false, reason: '路径「' + canonical + '」增减后数值溢出（非有限数），这笔不落' };
+      }
       if (Referee.Measures && typeof Referee.Measures.checkPathBounds === 'function') {
         var b1 = Referee.Measures.checkPathBounds(game, canonical, nextDeltaVal);
         if (!b1.ok) return { ok: false, reason: b1.reason + '，这笔不落' };
@@ -1426,11 +1730,24 @@
       }
       var mPay = validateJsonPayload(input.value, { maxBytes: inCustomLedgerData ? LEDGER_MAX_BYTES : EDIT_MAX_BYTES });
       if (!mPay.ok) return { ok: false, reason: mPay.reason };
-      // 模拟合并核查对象总大小与键数
+      // 模拟合并核查对象总大小与键数（宿主既有实体常含 _memory/_scenarioPreset 等内部键，补丁本身已由 mPay 严审，宿主旧键不误杀）
       var simObj = clone(res.value);
       deepMergeInto(simObj, input.value);
-      var postCheck = validateJsonPayload(simObj, { maxBytes: inCustomLedgerData ? LEDGER_MAX_BYTES : LEDGER_MAX_BYTES, maxKeys: LEDGER_MAX_KEYS });
-      if (!postCheck.ok) return { ok: false, reason: '合并后超出约束：' + postCheck.reason };
+      if (inCustomLedgerData) {
+        var postCheck = validateJsonPayload(simObj, { maxBytes: LEDGER_MAX_BYTES, maxKeys: LEDGER_MAX_KEYS });
+        if (!postCheck.ok) return { ok: false, reason: '合并后超出约束：' + postCheck.reason };
+      } else {
+        var prevKeyCount = Object.keys(res.value).length;
+        var nextKeyCount = Object.keys(simObj).length;
+        if (nextKeyCount > Math.max(LEDGER_MAX_KEYS, prevKeyCount + 32)) {
+          return { ok: false, reason: '合并后对象键数超出上限（' + nextKeyCount + ' 键）' };
+        }
+        var prevBytes = rawJsonByteLength(res.value);
+        var nextBytes = rawJsonByteLength(simObj);
+        if (!isFinite(nextBytes) || nextBytes > Math.max(LEDGER_MAX_BYTES, prevBytes + EDIT_MAX_BYTES)) {
+          return { ok: false, reason: '合并后对象体积超出上限（' + nextBytes + ' 字节）' };
+        }
+      }
       return {
         ok: true,
         op: 'merge',
@@ -1476,6 +1793,10 @@
     if (Array.isArray(res.value)) {
       var hitRm = findRemoveMatchIndex(res.value, input.match);
       if (hitRm.error) return { ok: false, reason: hitRm.error };
+      var matchedElem = res.value[hitRm.index];
+      var elemSegs = res.canonicalSegments.concat([hitRm.index]);
+      var elemErr = guardWriteTree(game, elemSegs, 'remove', null, matchedElem);
+      if (elemErr) return { ok: false, reason: elemErr };
       return {
         ok: true,
         op: 'remove',
@@ -1486,7 +1807,7 @@
         seenKey: 'path:' + canonical,
         measureKey: '',
         ledgerName: ledgerName,
-        oldVal: clone(res.value[hitRm.index]),
+        oldVal: clone(matchedElem),
         oldLen: res.value.length,
         creating: false
       };
@@ -1539,7 +1860,7 @@
 
     var ledger = plan.ledgerName && game.customLedgers ? game.customLedgers[plan.ledgerName] : null;
     var prevLedgerBytes = 0;
-    if (ledger) prevLedgerBytes = utf8ByteLength(safeStringify(ledger.data));
+    if (ledger) prevLedgerBytes = rawJsonByteLength(ledger.data);
 
     // 拍局部快照，确保任何异常原子回滚
     var snapshotExisted = hasOwn(res.parent, res.key);
@@ -1550,7 +1871,9 @@
 
     try {
       if (plan.op === 'delta') {
-        res.parent[res.key] = res.value + plan.delta;
+        var nextNum = res.value + plan.delta;
+        if (!isFinite(nextNum)) throw new Error('数值增减溢出（非有限数）');
+        res.parent[res.key] = nextNum;
         afterSummary = res.parent[res.key];
       } else if (plan.op === 'set') {
         res.parent[res.key] = clone(plan.expectedVal);
@@ -1575,10 +1898,10 @@
         }
       }
 
-      // 自定义账册整表体积核查（防反复 push/merge 撑爆存档）
+      // 自定义账册整表真实未脱敏 UTF-8 体积核查（防反复 push/merge 撑爆存档）
       if (ledger) {
-        var newBytes = utf8ByteLength(safeStringify(ledger.data));
-        if (newBytes > LEDGER_MAX_BYTES && newBytes > prevLedgerBytes) {
+        var newBytes = rawJsonByteLength(ledger.data);
+        if (!isFinite(newBytes) || (newBytes > LEDGER_MAX_BYTES && newBytes > prevLedgerBytes)) {
           throw new Error('自定义账册「' + plan.ledgerName + '」总大小超出上限（' + newBytes + '/' + LEDGER_MAX_BYTES + ' 字节）');
         }
         ledger.updatedTurn = Number(game.turn) || 0; // arch-ok TM.Referee.WorldOps stamps custom ledger update turn
@@ -1632,7 +1955,7 @@
     if (!segs.length) return '缺目标路径（path）';
     var res = resolvePath(game, rawPath, { expandVarShortcut: op === undefined || op === 'set' || op === 'delta' });
     var checkSegs = res.ok && res.canonicalSegments && res.canonicalSegments.length ? res.canonicalSegments : segs;
-    return guardWriteTree(game, checkSegs, op || 'set', payload);
+    return guardWriteTree(game, checkSegs, op || 'set', payload, res.ok && res.exists ? res.value : undefined);
   }
 
   Referee.WorldOps = {
@@ -1640,6 +1963,9 @@
     LEDGER_DEFAULT_CAP: LEDGER_DEFAULT_CAP,
     LEDGER_MAX_CAP: LEDGER_MAX_CAP,
     LEDGER_MAX_BYTES: LEDGER_MAX_BYTES,
+    isCredentialKey: isCredentialKey,
+    isSensitivePath: isSensitivePath,
+    isPathSensitive: isPathSensitive,
     parsePathSegments: parsePathSegments,
     resolvePath: resolvePath,
     explore: explore,

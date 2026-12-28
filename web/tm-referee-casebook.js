@@ -1781,6 +1781,9 @@
             lines.push('── 说明 ──\n' + item.note);
           }
 
+          var lay = item.kind === 'facet' && Referee.World ? Referee.World.facet(global.GM, item.id) : ''; // 五必审面：这一面眼下的实数
+          if (lay) lines.push(lay);
+
           // 自动展示关联实体现值并登记进当前对话 seenBook
           if (Referee.ReadTools && typeof Referee.ReadTools.showKeys === 'function' && item.keys && item.keys.length) {
             var shown = Referee.ReadTools.showKeys(ctx, item.keys);

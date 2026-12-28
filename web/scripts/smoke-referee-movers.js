@@ -87,7 +87,9 @@ const answer = (conv) => said(isSides(conv) ? SIDES : PEOPLE);
     const row = await R.Journal.find(store, mark);
     assert.equal(asked, 2); assert(row, '日志没存下'); assert.equal(row.given.moves.length, 6);
     await assert.rejects(go({ journal: Object.assign({ store }, mark), resume: row }, true));
-    assert.equal(asked, 2, '续办又问了一遍'); assert.equal(first[first.length - 1], first[0]);
+    assert.equal(asked, 2, '续办又问了一遍');
+    const docket = (t) => t.slice(t.indexOf('【玩家本期所下之令')); // 这里没有退回开局前的世界，大势里会多一条寄信的近闻，只比令和案单
+    assert.equal(docket(first[first.length - 1]), docket(first[0]));
   });
 
   await test('真过一回合：动议进案单，裁判判了落账；别的势力每月照收照支，两回合之间各人的行动照排；着落进了存档', async () => {

@@ -127,6 +127,13 @@
   }
   function sees(game, persp, text) { return !persp || TM.PerspectiveInfer.isKnownToSeat(game, persp.seat, { text: text }).known; }
 
+  function style(game) { // 剧本作者定的文风
+    var sc = null;
+    try { sc = typeof global.findScenarioById === 'function' && game.sid ? global.findScenarioById(game.sid) : null; } catch (e) { sc = null; }
+    var s = [str(sc && sc.scnStyle), str(sc && sc.scnStyleRule)].filter(Boolean).join('。');
+    return s ? '7. 这部剧本的文风：' + s.slice(0, 300) : '';
+  }
+
   function request(game, ctx, g, persp) {
     var spec = (TM.Endturn && TM.Endturn.AI && TM.Endturn.AI.prompt && TM.Endturn.AI.prompt.recordSpecs || function() { return {}; })(ctx), time = typeof global.getTSText === 'function' ? global.getTSText(Number(game.turn) || 1) : '';
     function plain(s) { return str(s).replace(/\\n/g, '\n'); }
@@ -138,7 +145,8 @@
       '4. 写人怎么办、遇了什么阻碍，要从素材里看得出来。素材薄就写短，字数是上限，不凑字、不编对白。',
       '5. 承接前篇，但前篇写过的不重写一遍。',
       '6. 不出现编号、路径、英文、「回执」「案单」「裁判」「系统」这类局外的词。',
-      '交卷按段写，每段先单独一行写段名，写成 <<<时政记>>> 这样，再写正文。要的几段：'].concat(ask.map(function(a) { return '<<<' + a[0] + '>>> ' + plain(a[1]); })).join('\n');
+      style(game),
+      '交卷按段写，每段先单独一行写段名，写成 <<<时政记>>> 这样，再写正文。要的几段：'].filter(Boolean).concat(ask.map(function(a) { return '<<<' + a[0] + '>>> ' + plain(a[1]); })).join('\n');
     var parts = [];
     function add(head, lines) { lines = lines.filter(Boolean); if (lines.length) parts.push('【' + head + '】\n' + lines.join('\n')); }
     if (persp) parts.push(persp.sc1dBlock);

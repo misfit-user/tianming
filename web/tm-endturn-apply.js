@@ -694,6 +694,46 @@
     }
     return ch;
   }
+  // 剧本埋下的一件事发生了：记在那件事上；带选项、要玩家定的收进要务（要务合一开着时），别的上邸报。旧推演和裁判都从这里过
+  ns.fireScenarioEvent = function(tt) {
+    if (!tt || (!tt.name && !tt.eventId) || !(Array.isArray(GM.events) || (GM.nativeWorld && Array.isArray(GM.nativeWorld.events)))) return null;
+    var gmEvt = (global.TM && global.TM.NativeWorld && global.TM.NativeWorld.enabled(GM)) ? global.TM.NativeWorld.resolveEvent(GM,tt) : GM.events.find(function(e) { return e.name === tt.name && !e.triggered; });
+    if (!gmEvt || gmEvt.triggered) return null;
+    gmEvt.triggered = true;
+    gmEvt.triggeredTurn = GM.turn;
+    gmEvt.triggeredResult = tt.result || '';
+    if(global.TM&&global.TM.NativeWorld&&global.TM.NativeWorld.enabled(GM)&&!global.TM.NativeWorld.eventVisible(GM,gmEvt))return { event: gmEvt, as: 'hidden', next: '' };
+    // v0.2\u00B7\u4E8B\u4EF6\u5E76\u5165\u5FA1\u6848\u65F6\u653F:\u88AB AI \u89E6\u53D1\u7684\u7F16\u8F91\u5668\u4E8B\u4EF6\u82E5\u5E26 choices(\u5F85\u73A9\u5BB6\u51B3\u65AD)\u2192 \u8FDB currentIssues \u5FA1\u6848\u65F6\u653F\u00B7\u8BA9\u73A9\u5BB6\u5728\u90A3\u91CC\u6289\u62E9(\u5F00\u5173\u5F00\u00B7\u590D\u7528\u5F00\u5C40\u4E8B\u4EF6 issue \u7ED3\u6784)\u3002
+    //   \u65E0 choices(\u7EAF\u53D9\u4E8B/\u7EAF effect \u4E8B\u4EF6)\u2192 \u8D70\u539F addEB \u4E8B\u4EF6\u680F\u64AD\u62A5(\u8FD1\u4E8B\u901A\u77E5)\u3002\u5F00\u5173\u5173 \u2192 \u5168\u8D70\u539F addEB(\u96F6\u56DE\u5F52)\u3002
+    // 选项来源:choices(开局/史实式·tianqi7 用此)优先·playerChoices(剧本作者玩家选项·{label,consequence})兜底映射→choice 结构。
+    var _evChoices = (Array.isArray(gmEvt.choices) && gmEvt.choices.length) ? gmEvt.choices
+      : (Array.isArray(gmEvt.playerChoices) && gmEvt.playerChoices.length)
+        ? gmEvt.playerChoices.map(function(_pc){ return { text: _pc.label || _pc.text || '应对', desc: _pc.consequence || _pc.desc || '', aiHint: _pc.consequence || _pc.aiHint || '' }; })
+        : null;
+    var _evToIssue = (typeof _eventAdjudicationOn === 'function' && _eventAdjudicationOn() && _evChoices && _evChoices.length);
+    if (_evToIssue) {
+      if (!Array.isArray(GM.currentIssues)) GM.currentIssues = [];
+      var _evIid = 'issue_' + (gmEvt.id || gmEvt.name || 'evt');
+      var _evDup = GM.currentIssues.some(function(i){ return (gmEvt.id && i.sourceEventId === gmEvt.id) || i.id === _evIid; });
+      if (!_evDup) {
+        GM.currentIssues.push({
+          id: _evIid, sourceEventId: gmEvt.id || '',
+          title: gmEvt.name || '\u4E8B\u4EF6', description: gmEvt.narrative || gmEvt.description || '',
+          category: gmEvt.importance === '\u5173\u952E' ? '\u5173\u952E\u51B3\u7B56' : '\u8981\u4E8B',
+          status: 'pending', raisedTurn: GM.turn, raisedDate: typeof getTSText === 'function' ? getTSText(GM.turn) : '',
+          choices: _evChoices.slice(),
+          linkedChars: gmEvt.linkedChars || [], linkedFactions: gmEvt.linkedFactions || [],
+          longTermConsequences: gmEvt.longTermConsequences || null,
+          historicalNote: gmEvt.historicalNote || ''
+        });
+        addEB('\u8981\u52A1', '\u4E8B\u4EF6\u4E34\u5FA1\u6848\uFF1A' + (gmEvt.name || ''));
+      }
+    } else {
+      addEB('\u4E8B\u4EF6', gmEvt.name + '\u5DF2\u89E6\u53D1' + (tt.result ? '\uFF1A' + tt.result : ''));
+    }
+    _dbg('[EventTrigger] ' + gmEvt.name);
+    return { event: gmEvt, as: _evToIssue ? 'issue' : 'news', next: gmEvt.chainNext || '' };
+  };
   ns.landCharUpdate = function(cu, how) {
     var outcome = _tmLandCharUpdate(cu, how);
     return typeof outcome === 'string' ? outcome : true;
@@ -5076,52 +5116,11 @@
             });
           }
           // 2. 也查找编辑器定义的事件（GM.events）
-          if ((GM.events && GM.events.length > 0) || (GM.nativeWorld && GM.nativeWorld.events && GM.nativeWorld.events.length)) {
-            p1.timeline_triggers.forEach(function(tt) {
-              if (!tt || (!tt.name && !tt.eventId)) return;
-              var gmEvt = (global.TM && global.TM.NativeWorld && global.TM.NativeWorld.enabled(GM)) ? global.TM.NativeWorld.resolveEvent(GM,tt) : GM.events.find(function(e) { return e.name === tt.name && !e.triggered; });
-              if(gmEvt&&gmEvt.triggered)return;
-              if (gmEvt) {
-                gmEvt.triggered = true;
-                gmEvt.triggeredTurn = GM.turn;
-                gmEvt.triggeredResult = tt.result || '';
-                if(global.TM&&global.TM.NativeWorld&&global.TM.NativeWorld.enabled(GM)&&!global.TM.NativeWorld.eventVisible(GM,gmEvt))return;
-                // v0.2\u00B7\u4E8B\u4EF6\u5E76\u5165\u5FA1\u6848\u65F6\u653F:\u88AB AI \u89E6\u53D1\u7684\u7F16\u8F91\u5668\u4E8B\u4EF6\u82E5\u5E26 choices(\u5F85\u73A9\u5BB6\u51B3\u65AD)\u2192 \u8FDB currentIssues \u5FA1\u6848\u65F6\u653F\u00B7\u8BA9\u73A9\u5BB6\u5728\u90A3\u91CC\u6289\u62E9(\u5F00\u5173\u5F00\u00B7\u590D\u7528\u5F00\u5C40\u4E8B\u4EF6 issue \u7ED3\u6784)\u3002
-                //   \u65E0 choices(\u7EAF\u53D9\u4E8B/\u7EAF effect \u4E8B\u4EF6)\u2192 \u8D70\u539F addEB \u4E8B\u4EF6\u680F\u64AD\u62A5(\u8FD1\u4E8B\u901A\u77E5)\u3002\u5F00\u5173\u5173 \u2192 \u5168\u8D70\u539F addEB(\u96F6\u56DE\u5F52)\u3002
-                // 选项来源:choices(开局/史实式·tianqi7 用此)优先·playerChoices(剧本作者玩家选项·{label,consequence})兜底映射→choice 结构。
-                var _evChoices = (Array.isArray(gmEvt.choices) && gmEvt.choices.length) ? gmEvt.choices
-                  : (Array.isArray(gmEvt.playerChoices) && gmEvt.playerChoices.length)
-                    ? gmEvt.playerChoices.map(function(_pc){ return { text: _pc.label || _pc.text || '应对', desc: _pc.consequence || _pc.desc || '', aiHint: _pc.consequence || _pc.aiHint || '' }; })
-                    : null;
-                var _evToIssue = (typeof _eventAdjudicationOn === 'function' && _eventAdjudicationOn() && _evChoices && _evChoices.length);
-                if (_evToIssue) {
-                  if (!Array.isArray(GM.currentIssues)) GM.currentIssues = [];
-                  var _evIid = 'issue_' + (gmEvt.id || gmEvt.name || 'evt');
-                  var _evDup = GM.currentIssues.some(function(i){ return (gmEvt.id && i.sourceEventId === gmEvt.id) || i.id === _evIid; });
-                  if (!_evDup) {
-                    GM.currentIssues.push({
-                      id: _evIid, sourceEventId: gmEvt.id || '',
-                      title: gmEvt.name || '\u4E8B\u4EF6', description: gmEvt.narrative || gmEvt.description || '',
-                      category: gmEvt.importance === '\u5173\u952E' ? '\u5173\u952E\u51B3\u7B56' : '\u8981\u4E8B',
-                      status: 'pending', raisedTurn: GM.turn, raisedDate: typeof getTSText === 'function' ? getTSText(GM.turn) : '',
-                      choices: _evChoices.slice(),
-                      linkedChars: gmEvt.linkedChars || [], linkedFactions: gmEvt.linkedFactions || [],
-                      longTermConsequences: gmEvt.longTermConsequences || null,
-                      historicalNote: gmEvt.historicalNote || ''
-                    });
-                    addEB('\u8981\u52A1', '\u4E8B\u4EF6\u4E34\u5FA1\u6848\uFF1A' + (gmEvt.name || ''));
-                  }
-                } else {
-                  addEB('\u4E8B\u4EF6', gmEvt.name + '\u5DF2\u89E6\u53D1' + (tt.result ? '\uFF1A' + tt.result : ''));
-                }
-                _dbg('[EventTrigger] ' + gmEvt.name);
-                // 连锁事件：如果有chainNext，提示AI关注
-                if (gmEvt.chainNext) {
-                  addEB('\u8FDE\u9501', gmEvt.name + '\u89E6\u53D1\u540E\u5E94\u7EE7\u7EED\u5F15\u53D1: ' + gmEvt.chainNext);
-                }
-              }
-            });
-          }
+          p1.timeline_triggers.forEach(function(tt) {
+            var _fired = ns.fireScenarioEvent(tt);
+            // 连锁事件：如果有chainNext，提示AI关注
+            if (_fired && _fired.next) addEB('\u8FDE\u9501', _fired.event.name + '\u89E6\u53D1\u540E\u5E94\u7EE7\u7EED\u5F15\u53D1: ' + _fired.next);
+          });
         }
         // 人事记录只供展示，不反喂给已结算的 personnel_changes 兜底写口。
         if (_officePlan) {

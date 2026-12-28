@@ -1036,6 +1036,14 @@
       landed.push({ field: 'fengwen_snippets', row: msgRow });
       return { ok: true, delivered: delivered, evtRef: evtRef };
     };
+    kit.fireEvent = function(e, result) { // 点着剧本埋的一件事：和旧推演同一个函数
+      var apply = TM.Endturn && TM.Endturn.AI && TM.Endturn.AI.apply;
+      if (!apply || typeof apply.fireScenarioEvent !== 'function') return { ok: false, reason: '剧本事件的落账入口未装上' };
+      var r = apply.fireScenarioEvent({ name: e.name, eventId: e.id, result: result });
+      if (!r || r.event !== e) return { ok: false, reason: '这件事没有点着（已经发生过，或场上有同名的另一件）' };
+      landed.push({ field: 'timeline_triggers', row: { name: e.name, result: result, as: r.as } });
+      return { ok: true, as: r.as };
+    };
     kit.registerMeasure = function(spec) {
       var api = Referee.Measures;
       if (!api || typeof api.register !== 'function') return { ok: false, reason: '自定义记量模块未装上（TM.Referee.Measures）' };

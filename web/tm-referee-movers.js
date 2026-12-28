@@ -31,15 +31,6 @@
   }
 
   // ─── 给他们看的处境 ───
-  function ties(g, f) { // 剧本只记一头的，两头都算
-    var seen = {};
-    return arr(g.factionRelations).map(function(r) {
-      if (!r) return null;
-      var out = r.fromId === f.id || r.from === f.name, back = r.toId === f.id || r.to === f.name;
-      return out || back ? { to: str(out ? r.to : r.from), v: num(r.value) || 0, desc: str(r.desc) } : null;
-    }).filter(Boolean).sort(function(x, y) { return Math.abs(y.v) - Math.abs(x.v); }).filter(function(r) { var had = seen[r.to]; seen[r.to] = 1; return !had && r.to; }).slice(0, 5)
-      .map(function(r) { return '对' + r.to + (r.desc ? '：' + clip(r.desc, 30) : ' ' + r.v); }).join('；');
-  }
   function front(ws) {
     return arr(ws && ws.active).map(function(x) { return typeof x === 'string' ? x : str(x && (x.enemy || x.title)) + (x && x.front ? '·' + x.front : ''); }).filter(Boolean).slice(0, 3).join('；');
   }
@@ -53,7 +44,7 @@
       num(t.money) == null ? '' : '银 ' + wan(t.money), num(t.grain) == null ? '' : '粮 ' + wan(t.grain),
       str(f.goal || f.longTermStrategy || f.strategy) ? '图谋 ' + clip(f.goal || f.longTermStrategy || f.strategy, 50) : '',
       arr(f.strategicPriorities).length ? '眼下要紧 ' + clip(arr(f.strategicPriorities).slice(0, 4).join('、'), 60) : '',
-      str(prof.decisionStyle) ? '行事 ' + clip(prof.decisionStyle, 50) : '', front(f.warState) ? '战事 ' + clip(front(f.warState), 70) : '', ties(g, f) ? '往来 ' + ties(g, f) : '',
+      str(prof.decisionStyle) ? '行事 ' + clip(prof.decisionStyle, 50) : '', front(f.warState) ? '战事 ' + clip(front(f.warState), 70) : '', Referee.World.ties(g, f, 5) ? '往来 ' + Referee.World.ties(g, f, 5) : '',
       staff.length ? '手下 ' + staff.map(function(c) { return c.name + (str(c.officialTitle || c.title) ? '·' + clip(c.officialTitle || c.title, 12) : ''); }).join('、') : '', lastText(g, f.name)
     ].filter(Boolean).map(function(s) { return '｜' + s; }).join('');
   }

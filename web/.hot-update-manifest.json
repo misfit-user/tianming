@@ -3236,8 +3236,8 @@
     },
     {
       "path": "index.html",
-      "sha256": "27ebd49f54fe6656f75d74424ba1e08dd5404dfd90073ac279a2dab11ec1f092",
-      "size": 114932
+      "sha256": "8768094a95f62966dd7adf2d90957a527237f92a38d3561d21ff70cf326a8f68",
+      "size": 115206
     },
     {
       "path": "INDEX.md",
@@ -4081,8 +4081,8 @@
     },
     {
       "path": "startup-script-phases.json",
-      "sha256": "6bcee4cb087ade57a4f3e4c1f8a5e614cb29765582249d994d7a2e8dd80c287a",
-      "size": 430926
+      "sha256": "3a7cb935749bb0821e72271910ac381b2695657f1c5b8a006e4341405a5bd424",
+      "size": 432038
     },
     {
       "path": "styles.css",
@@ -4786,8 +4786,8 @@
     },
     {
       "path": "tm-endturn-apply.js",
-      "sha256": "eaaaccfc788b3be157ad921fbb2959f91a9ff72767496babec6fbce5faceaeff",
-      "size": 366636
+      "sha256": "813185511895b213bea2db248917d10e7850e4abadcb5fd022d18dd62dfef866",
+      "size": 366502
     },
     {
       "path": "tm-endturn-core.js",
@@ -6146,8 +6146,8 @@
     },
     {
       "path": "tm-referee-casebook.js",
-      "sha256": "3fac0c3931a99cde43e5565b34cb91552a35c9f21e9931796ba5b61fde571a74",
-      "size": 108601
+      "sha256": "c7808d8f71db630442b7d7fb97c2685e49ce082457852e08cc23c0c69effe88a",
+      "size": 108788
     },
     {
       "path": "tm-referee-claims.js",
@@ -6181,8 +6181,8 @@
     },
     {
       "path": "tm-referee-historian.js",
-      "sha256": "b2bf888301b1f02a7830e44aada82f4badbdcece6b768152a570b719a7ebfafc",
-      "size": 17551
+      "sha256": "728c7dbe30c30d14abee4801318950291fc37b494c3936037ae6ba60d0fad9a9",
+      "size": 17970
     },
     {
       "path": "tm-referee-history.js",
@@ -6211,8 +6211,8 @@
     },
     {
       "path": "tm-referee-movers.js",
-      "sha256": "75f62f1f4b9a0f0df58b0d964bb8ff4e4d63c13ac4e64638c5ac6d26dc47c308",
-      "size": 17577
+      "sha256": "79760ef475c0c74028199d8627a95c2bb6cba8f698cb295b179ae55c1a3fa9c3",
+      "size": 16943
     },
     {
       "path": "tm-referee-paths.js",
@@ -6226,13 +6226,13 @@
     },
     {
       "path": "tm-referee-prompt.js",
-      "sha256": "5b4924eb3727bf9e3e156ac36757287ba352eb6aea52ec7d051bf93fb66059cd",
-      "size": 74691
+      "sha256": "4c838bc6b07a2d5c434344490312d5d67f9ba33a3243af2f84b82894f1a1fd6e",
+      "size": 83820
     },
     {
       "path": "tm-referee-read-tools.js",
-      "sha256": "93173b1d8367a7252ecb6c77351c7f56f403dfda4bc9c7adf6d0cd95ddf3c18f",
-      "size": 40738
+      "sha256": "8dc16d7ee3311d221f3db77fff5b2e02c80cf5e46ed5d9e5c57c7676ad6c6cbc",
+      "size": 40768
     },
     {
       "path": "tm-referee-rehearsal-storage.js",
@@ -6248,6 +6248,11 @@
       "path": "tm-referee-turn.js",
       "sha256": "2a9120bd54c5396673c6846e29d8cf8a082e35ef2e03887756780ae20be69c6d",
       "size": 17783
+    },
+    {
+      "path": "tm-referee-world.js",
+      "sha256": "b56b3bdca0c7ed894c36a96ce993b44e762e7e0d9417f2571c4a02d04602a5a5",
+      "size": 21587
     },
     {
       "path": "tm-referee-write-affinity.js",
@@ -6283,6 +6288,11 @@
       "path": "tm-referee-write-edit.js",
       "sha256": "5707605db238b04ffec5c55d0e655693c3e4538b20b6e7775bb2d08f3ba69652",
       "size": 37972
+    },
+    {
+      "path": "tm-referee-write-event.js",
+      "sha256": "fe8329e792e8688aa845b616c5e066c0c1b4acbbb40dd776b0a0cc198efe78d6",
+      "size": 4039
     },
     {
       "path": "tm-referee-write-faction.js",
@@ -6371,8 +6381,8 @@
     },
     {
       "path": "tm-referee-writes.js",
-      "sha256": "e77b30b4f8cb46af371ce826dc507e8cc885f25be418e676a020e523be035815",
-      "size": 99945
+      "sha256": "d44400a1e57fae3e37a6c8d6babf47da4a5fda3c50540df50fb8774ccad52722",
+      "size": 100627
     },
     {
       "path": "tm-reflection-agent.js",
@@ -6576,8 +6586,8 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "f46572170add41a621a2c37c1a3332e84e5ac2a5959024ac73667cd7df076acf",
-      "size": 185283
+      "sha256": "23579d8451cb23cf3c87a9f8dad62cff561f069855d8039cc437424b9ee6ecf6",
+      "size": 185795
     },
     {
       "path": "tm-start-selector.js",

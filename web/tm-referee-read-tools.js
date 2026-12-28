@@ -587,6 +587,8 @@
     var g = world();
     if (!g) return { ok: false, reason: '当前世界未就绪' };
     var mode = str(input.mode) || 'search';
+    // 和开卷那份天下大势同一个来处，办到一半重取一份新的
+    if (mode === 'overview') return { ok: true, text: Referee.World ? Referee.World.brief(g) : '【局面速览】回合 ' + (g.turn || 0) + '，人物 ' + (g.chars || []).length + '，势力 ' + (g.facs || []).length + '，军队 ' + (g.armies || []).length };
     if (mode === 'search' && Referee.Paths) {
       if (!str(input.query)) return { ok: false, reason: '缺检索关键词（query）' };
       var found = Referee.Paths.search(g, input.query, input.limit);
@@ -594,7 +596,6 @@
     }
     var ar = agentRead();
     if (ar && typeof ar.handle === 'function') {
-      if (mode === 'overview') return ar.handle('get_overview', {}, { GM: g });
       if (mode === 'search') return ar.handle('search_save', { query: str(input.query) }, { GM: g });
       if (mode === 'list') return ar.handle('list_entities', { kind: str(input.kind), limit: input.limit }, { GM: g });
       if (mode === 'dossier') return ar.handle('get_dossier', { dimension: str(input.query || input.kind) }, { GM: g });
@@ -604,9 +605,6 @@
       return { ok: false, reason: '不支持的检索 mode：' + mode };
     }
     // 最小运行环境兜底（未加载 AgentReadTools 时）
-    if (mode === 'overview') {
-      return { ok: true, text: '【局面速览】回合 ' + (g.turn || 0) + '，人物 ' + (g.chars || []).length + '，势力 ' + (g.facs || []).length + '，军队 ' + (g.armies || []).length };
-    }
     var q = str(input.query).toLowerCase();
     if (!q) return { ok: false, reason: '缺检索关键词（query）' };
     var hits = [];

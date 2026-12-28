@@ -133,7 +133,7 @@ const ROWS = [
   ['current_issues_update', '事件', { kind:'issueAnalysis', note:'只给原 SC1 未核要务追加一段分析，不升格或结案' }],
 
   // —— 排未来、势、发消息、任意改 ——
-  ['timeline_triggers', '排未来', { note: '触发剧本预设事件，不是未来排期' }],
+  ['timeline_triggers', '事件', { kind: 'fireEvent', note: '触发剧本预设事件，不是未来排期' }],
   ['timeline_schedules', '排未来', { kind: ['case_review', 'timeline'], note: '时钟管线通用排期（timeline：排期/改判/撤销，保留 case-review:* 专责）与待决弹章复核期限（case_review）' }],
   ['era_state_delta', '势', { kind:'eraStability', note:'只记全局社会稳定一步，不改朝代阶段' }],
   ['global_state_delta', '势', { kind:'taxPressure', note:'只认全局税压一步，不改赋税或钱粮' }],

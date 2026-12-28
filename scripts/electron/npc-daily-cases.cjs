@@ -94,6 +94,7 @@ module.exports=async function({win,check,results,deadlineAt}){
    const r=await js(`(async()=>{const save=_buildSaveState({format:'project',detach:true}),saved=await tianming.saveProject('日常往来隔离验收',save);if(!saved.success)throw Error(saved.error);const listing=await tianming.listSaves(),row=listing.files.find(x=>x.storageKey===saved.storageKey),loaded=await tianming.loadProject(row);if(!loaded.success)throw Error(loaded.error);await fullLoadGame(loaded.data,{source:'daily-local-browser',preserveTimeline:true});return{plans:TM.NPC.DailyActivities.plans().map(p=>({id:p.id,status:p.status,messages:p.messages.length})),turn:GM.turn,api:__dailyBrowser.apiAttempts};})()`);
    assert.deepEqual(r.plans,beforePlans,'save/load must preserve every original matter, phase and message count');assert(r.plans.every(p=>p.status==='done'));assert.equal(r.turn,1);assert.deepEqual(r.api,[]);
  });
+ let consultationId;
  await check('formal daily page creates a sourced consultation without hand-written localGoals',async()=>{
    // Release the first-turn activity budget through the cumulative clock fixture.
    // The complete production endTurn transaction is covered by the office-duty bridge gate.
@@ -103,11 +104,13 @@ module.exports=async function({win,check,results,deadlineAt}){
    // still uses the current player as its actor after this target entry.
    await js(`(()=>{openCharRenwuPage('周季平');})()`);await settle();await click('#tm-zhi-folio [data-zhi-action="letter"]');
    await js(`(()=>{const panel=document.querySelector(${JSON.stringify(panel)}),target=panel.querySelector('#daily-target'),topic=panel.querySelector('#daily-consultation-topic');target.value='local-b';target.dispatchEvent(new Event('change',{bubbles:true}));topic.value='reading_understanding';topic.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+   const beforeIds=await js(`TM.NPC.DailyActivities.plans().map(p=>p.id)`);
    await click(panel+' [data-daily-new="consultation"]');
-   const r=await js(`(()=>{const p=TM.NPC.DailyActivities.plans().filter(p=>p.localActivity.kind==='consultation').slice(-1)[0];return{status:p&&p.status,source:p&&p.localActivity.sourceOpportunity,topic:p&&p.localActivity.topicId,plans:TM.NPC.DailyActivities.plans().length,api:__dailyBrowser.apiAttempts};})()`);
-   assert(r.source&&r.source.kind==='document'&&r.topic==='reading_understanding',JSON.stringify(r));assert.deepEqual(r.api,[]);
-   const saved=await js(`(async()=>{const x=await tianming.saveProject('请益切磋阶段隔离验收',_buildSaveState({format:'project',detach:true}));if(!x.success)throw Error(x.error);const list=await tianming.listSaves(),row=list.files.find(v=>v.storageKey===x.storageKey),loaded=await tianming.loadProject(row);if(!loaded.success)throw Error(loaded.error);await fullLoadGame(loaded.data,{source:'npc-life-consultation-reload',preserveTimeline:true});return{status:GM._npcPlans.filter(p=>p.localActivity&&p.localActivity.kind==='consultation').slice(-1)[0].status,source:GM._npcPlans.filter(p=>p.localActivity&&p.localActivity.kind==='consultation').slice(-1)[0].localActivity.sourceOpportunity};})()`);
-   assert(saved.source&&saved.status!=='done',JSON.stringify(saved));
+   const r=await js(`(()=>{const rows=TM.NPC.DailyActivities.plans().filter(p=>p.localActivity?.kind==='consultation'&&p.actorId==='local-player'&&p.targetId==='local-b'&&!${JSON.stringify(beforeIds)}.includes(p.id));const p=rows[0];return{count:rows.length,id:p&&p.id,status:p&&p.status,source:p&&p.localActivity.sourceOpportunity,topic:p&&p.localActivity.topicId,plans:TM.NPC.DailyActivities.plans().length,api:__dailyBrowser.apiAttempts};})()`);
+   assert(r.count===1&&typeof r.id==='string'&&r.source&&r.source.kind==='document'&&r.topic==='reading_understanding',JSON.stringify(r));assert.deepEqual(r.api,[]);
+   consultationId=r.id;
+   const saved=await js(`(async()=>{const x=await tianming.saveProject('请益切磋阶段隔离验收',_buildSaveState({format:'project',detach:true}));if(!x.success)throw Error(x.error);const list=await tianming.listSaves(),row=list.files.find(v=>v.storageKey===x.storageKey),loaded=await tianming.loadProject(row);if(!loaded.success)throw Error(loaded.error);await fullLoadGame(loaded.data,{source:'npc-life-consultation-reload',preserveTimeline:true});const p=GM._npcPlans.find(p=>p.id===${JSON.stringify(consultationId)}&&p.actorId==='local-player'&&p.targetId==='local-b');return p&&{id:p.id,status:p.status,source:p.localActivity.sourceOpportunity};})()`);
+   assert(saved&&saved.id===consultationId&&saved.source&&saved.status!=='done',JSON.stringify(saved));
  });
  await check('formal consultation completes one question and one bounded follow-up through top-level turns',async()=>{
    // The prior local-only phase must use zero model callers. The formal phase
@@ -145,6 +148,7 @@ module.exports=async function({win,check,results,deadlineAt}){
      assert.equal(await js(`!!document.querySelector('#tm-action-letter-overlay')`),false,'letter overlay must be dismissed before advancing');
      const before=await js('GM.turn');
      const ticket=await js(`__dailyWaits.arm('turn')`);
+     console.log('NPC_DAILY_TURN_START '+JSON.stringify({before,ticket,at:new Date().toISOString()}));
      await click('#endturn .et-big');
      await js(`(async()=>{for(let i=0;i<200&&!document.getElementById('cet-ok');i++)await new Promise(r=>setTimeout(r,50));const ok=document.getElementById('cet-ok');if(!ok)throw Error('missing formal end-turn confirmation');ok.click();})()`);
      await js(`(async()=>{for(let i=0;i<200&&!document.querySelector('#post-turn-court-prompt button[onclick="_postTurnCourtChoose(false)"]');i++)await new Promise(r=>setTimeout(r,50));if(!document.querySelector('#post-turn-court-prompt button[onclick="_postTurnCourtChoose(false)"]'))throw Error('formal court prompt missing');})()`);
@@ -155,26 +159,27 @@ module.exports=async function({win,check,results,deadlineAt}){
        throw Error(String(error.message)+' '+JSON.stringify(state));
      }
      assert.equal(committed.invocations,1);assert(committed.commit,'canonical dual-slot commit witness missing');
+     console.log('NPC_DAILY_TURN_COMMIT '+JSON.stringify({before,after:committed.after,commit:committed.commit,fixtureCalls:await js('__dailyBrowser.fixtureCalls.length')}));
      await settle();
      await js(`(async()=>{if(typeof _awaitPostTurnJobsById==='function')await _awaitPostTurnJobsById(['npc_behavior']);})()`);
      assert(await js('GM.turn')>before,'formal turn must advance the committed turn');
      assert.equal(await js('!!GM._endTurnCommitPending'),false,'formal turn commit must have settled');
    }
-   async function lifeStatus(){return js(`(()=>{const p=GM._npcPlans.filter(x=>x.localActivity&&x.localActivity.kind==='consultation').slice(-1)[0];return p&&{id:p.id,status:p.status,next:p.nextActorId,messages:p.messages.map(m=>({kind:m.kind,status:m.status,from:m.fromId,to:m.toId})),follow:p.localActivity.followUp||null,result:p.localActivity.result||null};})()`);}
+   async function lifeStatus(){return js(`(()=>{const p=GM._npcPlans.find(x=>x.id===${JSON.stringify(consultationId)}&&x.actorId==='local-player'&&x.targetId==='local-b'&&x.localActivity?.kind==='consultation');return p&&{id:p.id,status:p.status,next:p.nextActorId,messages:p.messages.map(m=>({kind:m.kind,status:m.status,from:m.fromId,to:m.toId})),follow:p.localActivity.followUp||null,result:p.localActivity.result||null};})()`);}
    for(let i=0;i<8;i++){const s=await lifeStatus();if(!s||s.status==='awaiting_feedback'||s.status==='done')break;await formalTurn();}
    let state=await lifeStatus();
    assert(state&&state.status==='awaiting_feedback',JSON.stringify(state));
    await js(`openCharRenwuPage('周季平')`);await settle();await click('#tm-zhi-folio [data-zhi-action="letter"]');
-   await click(panel+' [data-daily-answer="ask"]');
+   await click(panel+' [data-daily-plan='+JSON.stringify(consultationId)+'] [data-daily-answer="ask"]');
    state=await lifeStatus();assert(state.status!=='done'&&state.follow&&state.follow.question,JSON.stringify(state));
-   const savedFollow=await js(`(async()=>{const x=await tianming.saveProject('请益追问正式恢复验收',_buildSaveState({format:'project',detach:true}));if(!x.success)throw Error(x.error);const list=await tianming.listSaves(),row=list.files.find(v=>v.storageKey===x.storageKey),loaded=await tianming.loadProject(row);if(!loaded.success)throw Error(loaded.error);const before=window._tmLoadGen||0;await fullLoadGame(loaded.data,{source:'npc-life-followup-reload',preserveTimeline:true});return{save:x.storageKey,before,after:window._tmLoadGen||0,status:GM._npcPlans.filter(p=>p.localActivity&&p.localActivity.kind==='consultation').slice(-1)[0].status};})()`);
-   assert(savedFollow.after>savedFollow.before&&savedFollow.status!=='done',JSON.stringify(savedFollow));
+   const savedFollow=await js(`(async()=>{const x=await tianming.saveProject('请益追问正式恢复验收',_buildSaveState({format:'project',detach:true}));if(!x.success)throw Error(x.error);const list=await tianming.listSaves(),row=list.files.find(v=>v.storageKey===x.storageKey),loaded=await tianming.loadProject(row);if(!loaded.success)throw Error(loaded.error);const before=window._tmLoadGen||0;await fullLoadGame(loaded.data,{source:'npc-life-followup-reload',preserveTimeline:true});return{save:x.storageKey,before,after:window._tmLoadGen||0,status:GM._npcPlans.find(p=>p.id===${JSON.stringify(consultationId)}&&p.actorId==='local-player'&&p.targetId==='local-b')?.status};})()`);
+   assert(savedFollow.after>savedFollow.before&&savedFollow.status&&savedFollow.status!=='done',JSON.stringify(savedFollow));
    for(let i=0;i<8;i++){state=await lifeStatus();if(state.status==='awaiting_followup_response'||state.status==='awaiting_feedback'||state.status==='done')break;await formalTurn();}
    state=await lifeStatus();
    for(let i=0;i<8&&state.status!=='awaiting_feedback'&&state.status!=='done';i++){await formalTurn();state=await lifeStatus();}
    assert(state.status==='awaiting_feedback'||state.status==='done',JSON.stringify(state));
    if(state.status==='awaiting_feedback'){
-     await js(`openCharRenwuPage('周季平')`);await settle();await click('#tm-zhi-folio [data-zhi-action="letter"]');await click(panel+' [data-daily-answer="reflect"]');
+     await js(`openCharRenwuPage('周季平')`);await settle();await click('#tm-zhi-folio [data-zhi-action="letter"]');await click(panel+' [data-daily-plan='+JSON.stringify(consultationId)+'] [data-daily-answer="reflect"]');
      for(let i=0;i<4;i++){state=await lifeStatus();if(state.status==='done')break;await formalTurn();}
    }
    state=await lifeStatus();assert(state.status==='done'&&state.result&&state.result.followUp&&state.result.followUp.response,JSON.stringify(state));

@@ -307,6 +307,54 @@ function dab(seed, turn) {
 <g transform='rotate(${turn} 50 50)'><path filter='url(#f)' fill='url(#g)' d='M8 47C7 23 27 9 50 9C75 9 95 24 95 48C95 73 74 90 51 91C27 92 9 72 8 47Z'/></g>`);
 }
 
+// 绢：经细纬粗、松紧不匀，几处陈色。启幕那幅山川画在它上面
+function juanGrain(seed = 31) {
+  const S = 512, c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d'), r = rand(seed);
+  for (let i = 0; i < 16; i++) {
+    const x = r() * S, y = r() * S, rad = 50 + r() * 120;
+    wrapped(g, S, [x - rad, y - rad, x + rad, y + rad], () => {
+      const grad = g.createRadialGradient(x, y, 0, x, y, rad);
+      grad.addColorStop(0, 'rgba(150,108,54,.03)');
+      grad.addColorStop(1, 'rgba(150,108,54,0)');
+      g.fillStyle = grad;
+      g.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+    });
+  }
+  // 一根丝：一段明一段暗，首尾在图边上接得住
+  const silk = (step, w, deep, down) => {
+    for (let i = 0; i < S; i += step) {
+      const [tone, k] = r() < 0.5 ? ['255,250,232', 0.4 + r() * 0.9] : ['104,76,38', 0.3 + r() * 0.8], end = r() * S + S;
+      for (let p = end - S; p < end;) {
+        const q = Math.min(end, p + 30 + r() * 150);
+        g.fillStyle = `rgba(${tone},${(deep * k * (0.6 + r() * 0.6)).toFixed(4)})`;
+        for (const o of [-S, 0]) if (down) g.fillRect(i, p + o, w, q - p); else g.fillRect(p + o, i, q - p, w);
+        p = q;
+      }
+    }
+  };
+  silk(3, 2, 0.07, false);
+  silk(2, 1, 0.034, true);
+  return `url(${c.toDataURL('image/png')})`;
+}
+
+// 一座小城楼，界画的画法：细褐线，城台上浅下深、一道砖缝，两重檐铺瓦垄，脚下一抹淡墨。启幕的榜题立在它上头
+function cheng() {
+  const eave = (x0, x1, y0, y1, n, spread) => Array.from({ length: n }, (_, i) => {
+    const t = x0 + ((x1 - x0) * (i + 1)) / (n + 1);
+    return `M${t.toFixed(1)} ${y0}L${(36 + (t - 36) * spread).toFixed(1)} ${y1}`;
+  }).join('');
+  return svgURI(72, 58, `<defs><linearGradient id='q' x2='0' y2='1'><stop stop-color='#d9c9a4'/><stop offset='1' stop-color='#b9a47c'/></linearGradient><linearGradient id='w' x2='0' y2='1'><stop stop-color='#5d7f7a'/><stop offset='1' stop-color='#38595c'/></linearGradient>
+<radialGradient id='d'><stop stop-color='#2a1d14' stop-opacity='.3'/><stop offset='1' stop-color='#2a1d14' stop-opacity='0'/></radialGradient></defs><ellipse cx='36' cy='52' rx='33' ry='5' fill='url(#d)'/>
+<g stroke='#4c3826' stroke-width='.8' stroke-linejoin='round' stroke-linecap='round'><path d='M8 52L11.5 33H60.5L64 52Z' fill='url(#q)'/>
+<path d='M11.5 33V30.4H15V33M19.6 33V30.4H23V33M27.6 33V30.4H31V33M41 33V30.4H44.4V33M49 33V30.4H52.4V33M57 33V30.4H60.5V33' fill='#d9c9a4'/><path d='M10.6 38.5H27M45 38.5H61.4M9.7 44H26M46 44H62.3' stroke-opacity='.35'/>
+<path d='M30 52V43.5C30 38.4 42 38.4 42 43.5V52Z' fill='#4a382a'/><path d='M20 33V24H52V33ZM26 16.6V12H46V16.6Z' fill='#eee2c4'/>
+<path d='M23.5 33V24M30 33V24M36 33V24M42 33V24M48.5 33V24M29 16.6V12M33.7 16.6V12M38.3 16.6V12M43 16.6V12' stroke='#a8452f' stroke-width='1.4'/>
+<path d='M9 25.6C16 23.8 21 20.6 23 16.6H49C51 20.6 56 23.8 63 25.6C59.6 26.7 56 26.5 53 26H19C16 26.5 12.4 26.7 9 25.6ZM16 13.4C22 12 26.4 8.8 28 4.4H44C45.6 8.8 50 12 56 13.4C53 14.4 50 14.2 47.4 13.8H24.6C22 14.2 19 14.4 16 13.4Z' fill='url(#w)'/>
+<path d='${eave(23, 49, 17.4, 25.4, 11, 1.32)}${eave(28, 44, 5.2, 13.2, 8, 1.4)}' stroke-opacity='.3' stroke-width='.6'/><path d='M26.6 4.6C27.4 3.6 27.4 2.6 26.8 1.8C28.6 2 29.4 3 29.6 4H42.4C42.6 3 43.4 2 45.2 1.8C44.6 2.6 44.6 3.6 45.4 4.6Z' fill='#4c3826' stroke='none'/></g>`);
+}
+
 // 舆图右下那一角的三枚小图标：检府州（放大镜）、看法名牌上收放七法的小箭头（尖括号，朝向由样式转）、暂停卷（三横）。线刻金，不带底
 // 放大镜另有一副墨色的（--ic-seek-ink）：纸上用（寻人那一叶册页的检索框）
 const seekIcon = (c = '#e9d094', hi = '#fff6d8') => svgURI(24, 24, `<g fill='none' stroke='${c}' stroke-linecap='round'><circle cx='10.2' cy='10.2' r='5.6' stroke-width='1.7'/><path d='M14.4 14.4L19.6 19.6' stroke-width='2'/><path d='M7.6 8.4Q8.4 6.9 10 6.7' stroke='${hi}' stroke-opacity='.6' stroke-width='1'/></g>`);
@@ -341,6 +389,8 @@ export function installOrnaments() {
   root.setProperty('--yuwei', yuwei('#2a1d14'));
   root.setProperty('--panchang', panchang('#b3301d'));
   root.setProperty('--paper-grain', paperGrain());
+  root.setProperty('--juan-grain', juanGrain());
+  root.setProperty('--cheng', cheng());
   root.setProperty('--lac-grain', lacquerGrain());
   root.setProperty('--shugen', paperEdge());
   // 墨痕几笔：名牌自左往右（--bi-r），看法自右往左（--bi-l），提纲一事一笔（--bi-1～4 轮着用）、题头（--bi-t），告急那一笔题头用朱（--bi-zhu）

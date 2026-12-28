@@ -1837,15 +1837,16 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
       // 元首看全境；通用一套落到所掌上空近些
       await dive.dive(focus && focus.center, prof.tier === 'sovereign' ? undefined : 460);
     },
+    // 收起书案；回来的是舆图那边收完的时候（正飞着的要等它飞完）
     hide() {
       game.clock.pause('hide');
       bagScroll?.close('cancel');
-      if (dive.mode === 'map') dive.toStudy();
+      const left = dive.leave();
       el.classList.remove('on');
       game.setSurface(false);
-      notesSig = '';                                  // 下回落座重写花笺（离局时启幕换回了自己的）
       mapEl.classList.remove('on');
       offs.splice(0).forEach((off) => off());
+      return left;
     },
     refresh,
     docket,

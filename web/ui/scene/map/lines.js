@@ -625,6 +625,10 @@ export function createLines({ env, shared, land, water, heightAt, surfaceAt = he
     transientOn = on;
     for (const k of ['hover', 'picked', 'pickedHalo']) if (meshes[k]) meshes[k].visible = on;
   }
+  // 素图：只留山川自己的线（海岸、江河、湖岸），疆界一概不画（启幕、选卷的底景，见 scene/vista.js）；海岸也收淡，低处斜看时岛岸挤成一团墨
+  const NATURAL = /^(coast|shore|river)/;
+  let bare = false;
+  function setBare(on) { bare = !!on; mats.coast.uniforms.uAlpha.value = on ? 0.42 : STYLES.coast.alpha; }
   // 层级：天下档国界粗、省界淡；省道档省界实线；府州档省界、府界细实线（照 CK3，不用点划；看法设色时府界各档都要看得见）
   function update(dist) {
     for (const k of ['hover', 'picked', 'pickedHalo']) if (meshes[k]) meshes[k].visible = transientOn;
@@ -648,7 +652,7 @@ export function createLines({ env, shared, land, water, heightAt, surfaceAt = he
     for (const [k, m] of Object.entries(meshes)) {
       if (k === 'hover' || k === 'picked' || k === 'pickedHalo') continue;
       const mat = mats[STYLES[k] ? k : k.split(':')[0]];
-      if (mat.uniforms.uAlpha.value < 0.004) m.visible = false;
+      if (mat.uniforms.uAlpha.value < 0.004 || (bare && !NATURAL.test(k))) m.visible = false;
       else if (!k.startsWith('river:')) m.visible = true;
     }
   }
@@ -657,7 +661,7 @@ export function createLines({ env, shared, land, water, heightAt, surfaceAt = he
     for (const m of Object.values(meshes)) m.geometry.dispose();
     for (const m of Object.values(mats)) m.dispose();
   }
-  return { group, setRegions, setPolitics, setFocus, setHover, setPicked, update, setViewport, transient, nearRiver, dispose };
+  return { group, setRegions, setPolitics, setFocus, setHover, setPicked, setBare, update, setViewport, transient, nearRiver, dispose };
 }
 
 // 湖：三角面列表的外缘（只出现一次的边）接成闭合折线

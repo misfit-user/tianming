@@ -22,6 +22,7 @@ const fs = require('fs');
 const path = require('path');
 const { serializeScenarioExpression } = require('./official-scenario-expression.js');
 const officialSource = require('./official-scenario-source.js');
+const { openingSeat } = require('./official-scenario-atlas.js');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const WEB_ROOT = path.join(REPO_ROOT, 'web');
@@ -181,6 +182,8 @@ function buildArtifacts() {
       scriptUrl: entry.builtin,
       active: entry.data.active !== false,
       hasMap: !!(entry.data.map && Array.isArray(entry.data.map.regions) && entry.data.map.regions.length),
+      // 从哪儿开场（山河境世界坐标）：启幕的榜题立在那里；官方卷在启幕时只有这份目录，整卷要到开卷才载
+      seat: openingSeat(entry.data),
       counts: {
         characters: Array.isArray(entry.data.characters) ? entry.data.characters.length : 0,
         factions: Array.isArray(entry.data.factions) ? entry.data.factions.length : 0,

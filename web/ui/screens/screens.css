@@ -22,29 +22,7 @@
 .scr-load .cap { font: var(--fs-3) var(--f-kai); letter-spacing: .6em; color: var(--ivory-soft); text-indent: .6em; min-height: 1.4em; }
 .scr-load .sub { font: var(--fs-1) var(--f-kai); letter-spacing: .3em; color: rgba(201, 184, 150, .45); min-height: 1.2em; }
 
-/* ---------- 启幕 ---------- */
-/* 离局回启幕的暗场 */
-.tt-veil { position: fixed; inset: 0; z-index: 40; background: #0c0603; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 480ms var(--ease-in-out), visibility 0s linear 480ms; }
-.tt-veil.on { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity 480ms var(--ease-in-out), visibility 0s; }
-.scr-title .shade { position: fixed; left: 0; top: 0; bottom: 0; width: 34rem; pointer-events: none !important;
-  background: linear-gradient(90deg, rgba(18, 9, 4, .7), rgba(18, 9, 4, .32) 60%, rgba(18, 9, 4, 0)); }
-/* 卷目：黑漆描金挂屏，四列金字（繁体书法）自右往左，每列下一行小楷注 */
-.scr-title .board { position: fixed; left: 2.4rem; top: 19.9rem; padding: 1.625rem 1.375rem 1.375rem; display: flex; flex-direction: row-reverse; gap: 1.375rem; }
-.scr-title .board::before { content: ''; position: absolute; left: 50%; top: -1.875rem; width: 4.125rem; height: 1.5rem; margin-left: -2.0625rem; background: var(--yuntou) center / contain no-repeat; }
-.scr-title .board > button { position: relative; display: flex; flex-direction: column; align-items: center; gap: .75rem; cursor: pointer; padding: 0 .25rem; border: 0; background: none; opacity: .88;
-  transition: opacity var(--t-2), filter var(--t-2); }
-.scr-title .board > button > b { writing-mode: vertical-rl; font: 400 2.875rem/1 var(--f-shu); letter-spacing: .14em; }
-.scr-title .board > button > small { writing-mode: vertical-rl; font: var(--fs-2) var(--f-kai); letter-spacing: .38em; color: var(--ivory-soft); }
-.scr-title .board > button.primary { opacity: 1; }
-.scr-title .board > button.primary > b { font-size: 3.625rem; }
-.scr-title .board > button.primary::after { content: ''; position: absolute; right: -.5rem; top: -.375rem; width: .9375rem; height: .9375rem; border-radius: 50%;
-  border: 2.5px solid var(--cinnabar); border-right-color: rgba(179, 48, 29, .55); transform: rotate(-20deg); }
-.scr-title .board > button:hover { opacity: 1; }
-.scr-title .board > button:hover > b { filter: drop-shadow(0 0 6px rgba(236, 210, 154, .55)); }
-/* 传世诸卷：线装书衣，瓷青布面、白题签 */
-.scr-title .foot { position: fixed; right: 3.375rem; bottom: 1.875rem; display: flex; align-items: flex-end; gap: 1rem; }
-.scr-title .foot > span { writing-mode: vertical-rl; font: var(--fs-3) var(--f-kai); letter-spacing: .5em; color: #f1e4c8; text-shadow: 0 1px 4px rgba(20, 10, 4, .9); margin-right: .25rem; }
-.scr-title .demo-note { position: fixed; left: 2.4rem; bottom: 1.875rem; width: 29rem; margin: 0; font: var(--fs-2)/1.8 var(--f-kai); letter-spacing: .06em; color: var(--ivory-soft); text-shadow: 0 1px 4px rgba(20, 10, 4, .9); }
+/* 线装书衣，瓷青布面、白题签（选卷、案卷目录） */
 .ce { position: relative; width: 4.75rem; height: 6.625rem; border: 0; padding: 0; cursor: pointer; background: var(--paper-grain), linear-gradient(135deg, #3e5170, #2a3a55);
   box-shadow: 0 .5rem 1.125rem rgba(10, 5, 2, .6), inset 0 0 0 1px rgba(0, 0, 0, .35), inset -3px 0 0 rgba(0, 0, 0, .25); transition: transform var(--t-2) var(--ease-out); }
 .ce::before { content: ''; position: absolute; right: .375rem; top: .5rem; bottom: .5rem; width: 1px; background: repeating-linear-gradient(180deg, transparent 0 .5625rem, rgba(240, 232, 214, .8) .5625rem .8125rem, transparent .8125rem 1.375rem); }

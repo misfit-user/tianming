@@ -1,0 +1,76 @@
+/* 启幕：一幅望远的山川（scene/vista.js），绢色的天头上题「天命」；卷目是题在旁边的几行跋，诸卷的榜题各立在开场的那座城上。
+   字都是直接写在绢上的墨，不垫板子、不加框；手指到哪，哪几个字圈一圈朱笔 */
+.sky > .stage-vignette { opacity: 0; }
+.scr-title { --tt-top: min(3.5rem, 5.4vh); --tt-r: 5.5rem; --tt-z: min(11.75rem, 18.4vh); color: #221710; font-family: var(--f-kai); }
+.scr-title button { appearance: none; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.scr-title button:focus-visible { outline: none; }
+/* 绢：经纬与四边的陈色 */
+.tt-juan { position: absolute; inset: 0; background: var(--juan-grain) 0 0 / 16rem 16rem, radial-gradient(ellipse 78% 86% at 52% 48%, rgba(120, 84, 40, 0) 55%, rgba(120, 84, 40, .2) 100%); }
+/* 雁：自远山后头起来，往画的左边去，两分多钟一趟 */
+.tt-yan { position: absolute; left: 9rem; top: 11rem; width: 12rem; animation: tt-yan 150s linear -78s infinite; }
+.tt-yan svg { display: block; width: 100%; overflow: visible; }
+.tt-yan path { d: path('M-7.5 -3.5Q-3.5 -4 0 .5Q3.8 -3.8 8 -3'); fill: none; stroke: #2a1d14; stroke-width: 1.5; stroke-linecap: round; opacity: .72; animation: tt-chi 1.15s ease-in-out infinite alternate; }
+@keyframes tt-chi { to { d: path('M-7.5 2.5Q-3.8 -1.2 0 0Q3.8 -1 7.5 3'); } }
+@keyframes tt-yan { 0% { transform: translate(56rem, 8.5rem) scale(.5); opacity: 0; } 12% { opacity: 1; } 80% { transform: translate(-14rem, -3rem) scale(1.05); opacity: 1; } 84%, 100% { transform: translate(-22rem, -4.5rem) scale(1.1); opacity: 0; } }
+
+/* ---------- 题 ---------- */
+.tt-ti { position: absolute; top: var(--tt-top); right: var(--tt-r); display: flex; flex-direction: row-reverse; align-items: flex-start; }
+.tt-ti h1 { margin: 0; width: var(--tt-z); font: 400 var(--tt-z)/.98 var(--f-shu); text-align: center; color: #1a110b; filter: url(#tt-mo); }
+.tt-ti h1 > span { display: block; }
+/* 款：一行小字、一方印 */
+.tt-ti .kuan { display: flex; flex-direction: column; align-items: center; gap: 1.125rem; margin: 1.75rem 1.25rem 0 0; }
+.tt-ti .kuan p { margin: 0; writing-mode: vertical-rl; font: 400 max(1.5rem, 13px)/1.5 var(--f-shu); letter-spacing: .3em; color: #35261a; white-space: nowrap; }
+.tt-ti .yin, .tt-ti .yin > canvas { display: block; width: 2.75rem; height: 2.75rem; }
+/* 手机横屏：款收紧些，印才不压着京师的榜题 */
+:root[data-layout='compact'] .tt-ti .kuan { gap: .75rem; margin-top: .75rem; }
+:root[data-layout='compact'] .tt-ti .kuan p { font-size: 12px; letter-spacing: .2em; }
+
+/* ---------- 卷目 ---------- */
+.tt-mu { position: absolute; top: calc(var(--tt-top) + 2rem); right: calc(var(--tt-r) + var(--tt-z) + 8.5rem); display: flex; flex-direction: row-reverse; gap: 2.25rem; }
+.tt-mu > button { display: flex; flex-direction: row-reverse; align-items: flex-start; gap: .625rem; padding: .625rem .5rem; }
+.tt-mu b { position: relative; writing-mode: vertical-rl; font: 400 min(3.375rem, 7.4vh)/1.1 var(--f-shu); letter-spacing: .1em; color: #1d130c; }
+.tt-mu small { writing-mode: vertical-rl; margin-top: .75rem; font: 400 max(1.125rem, 12px)/1.45 var(--f-kai); letter-spacing: .22em; color: #5a4430; transition: color var(--t-2); }
+.tt-mu b::after { content: ''; position: absolute; inset: -.75rem -.375rem -.5rem -.5rem; background: var(--quan-v) center / 100% 100% no-repeat; opacity: 0; transition: opacity var(--t-2); pointer-events: none; }
+.tt-mu > button:is(:hover, :focus-visible) b::after { opacity: 1; }
+.tt-mu > button:is(:hover, :focus-visible) small { color: #2c1c10; }
+
+/* 别项：全屏、旧版、掩卷，写在另一头 */
+.tt-yu { position: absolute; left: 2.25rem; top: 1.625rem; display: flex; gap: 1.75rem; font-size: max(1.0625rem, 13px); letter-spacing: .12em; color: #6d553b; }
+.tt-yu > button { padding: .25rem 0; }
+.tt-yu > button:is(:hover, :focus-visible) { color: var(--verm); text-decoration: underline 1px; text-underline-offset: .32em; }
+/* 预演窗、试看版的一句说明：一条小签贴在下角 */
+.scr-title .demo-note { position: absolute; left: 2.25rem; bottom: 1.75rem; max-width: 31rem; margin: 0; padding: .5rem 1rem; font: var(--fs-2)/1.8 var(--f-kai); letter-spacing: .06em; color: #3a2a1c;
+  background: var(--paper-grain), linear-gradient(180deg, #f6eedb, #e8dabb); box-shadow: 0 0 0 1px rgba(42, 29, 20, .5), 0 .25rem .625rem rgba(60, 38, 16, .25); }
+
+/* ---------- 榜题：一卷一签，立在开场的那座城上 ---------- */
+.tt-bang { position: absolute; inset: 0; }
+.tt-bang > button { position: absolute; left: 0; top: 0; pointer-events: auto; will-change: transform; }
+.tt-qian { position: absolute; bottom: 3.375rem; left: 0; transform: translateX(-50%); display: flex; flex-direction: row-reverse; align-items: flex-start; gap: .125rem; padding: .5rem .375rem .5rem .3125rem; white-space: nowrap;
+  background: var(--paper-grain), linear-gradient(180deg, #f6eedb, #e8dabb); box-shadow: 0 0 0 1px rgba(42, 29, 20, .62), 0 .375rem .75rem rgba(60, 38, 16, .28); transition: transform var(--t-2) var(--ease-out), box-shadow var(--t-2); }
+.tt-qian b { writing-mode: vertical-rl; font: 400 max(1.5rem, 15px)/1.15 var(--f-print); letter-spacing: .08em; color: #1d130c; }
+.tt-qian small { writing-mode: vertical-rl; margin-top: .125rem; font: 400 max(.9375rem, 11px)/1.3 var(--f-print); letter-spacing: .08em; color: #5a4430; }
+.tt-bang > button::before { content: ''; position: absolute; left: -.5px; bottom: 1.6rem; width: 1px; height: 1.9rem; background: rgba(42, 29, 20, .7); }
+.tt-bang .cheng { position: absolute; left: -1.25rem; bottom: -.25rem; width: 2.5rem; height: 2.015rem; background: var(--cheng) center bottom / contain no-repeat; }
+.tt-bang > button:is(:hover, :focus-visible) .tt-qian { transform: translate(-50%, -.375rem); box-shadow: 0 0 0 1.5px var(--verm), 0 .625rem 1rem rgba(60, 38, 16, .34); }
+
+/* ---------- 亮相：山先出来，再落字、钤印、写卷目、立榜题 ---------- */
+.kai .tt-ti h1 > span { -webkit-mask: linear-gradient(118deg, #000 42%, transparent 58%) 0 0 / 260% 100% no-repeat; animation: tt-bi 1s var(--ease-in-out) 1.1s both; }
+.kai .tt-ti h1 > span + span { animation-delay: 1.75s; }
+@keyframes tt-bi { from { -webkit-mask-position: 100% 0; } to { -webkit-mask-position: 0 0; } }
+.kai .kuan p { -webkit-mask: linear-gradient(180deg, #000 45%, transparent 55%) 0 0 / 100% 230% no-repeat; animation: tt-kuan 1.3s linear 2.6s both; }
+@keyframes tt-kuan { from { -webkit-mask-position: 0 100%; } to { -webkit-mask-position: 0 0; } }
+.kai .yin { animation: tt-yin .34s cubic-bezier(.3, .8, .4, 1) 3.8s both; }
+@keyframes tt-yin { from { opacity: 0; transform: scale(1.5); } 60% { opacity: 1; transform: scale(.96); } to { opacity: 1; transform: none; } }
+.kai .tt-mu > button { animation: tt-xian .8s var(--ease-out) both; animation-delay: calc(1.9s + var(--i, 0) * .16s); }
+.kai .tt-yu, .kai .demo-note { animation: tt-xian .8s var(--ease-out) 2.8s both; }
+@keyframes tt-xian { from { opacity: 0; } }
+.kai .tt-bang .cheng { animation: tt-xian .7s var(--ease-out) 2.6s both; }
+.kai .tt-bang > button::before { transform-origin: bottom; animation: tt-gan .5s var(--ease-out) 2.9s both; }
+.kai .tt-qian { animation: tt-qian .7s var(--ease-out) 3.1s both; }
+@keyframes tt-gan { from { transform: scaleY(0); } }
+@keyframes tt-qian { from { opacity: 0; transform: translate(-50%, 1rem); } }
+:root[data-motion='less'] .scr-title :is(.tt-yan, .tt-yan path, .kai *, h1 > span, .kuan p, .yin, .tt-mu > button, .tt-yu, .demo-note, .cheng, .tt-qian), :root[data-motion='less'] .tt-bang > button::before { animation: none; -webkit-mask: none; }
+
+/* 离局回启幕：绢色的幕铺过来 */
+.tt-veil { position: fixed; inset: 0; z-index: 40; background: var(--juan-grain) 0 0 / 16rem 16rem, #e8dec7; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 480ms var(--ease-in-out), visibility 0s linear 480ms; }
+.tt-veil.on { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity 480ms var(--ease-in-out), visibility 0s; }

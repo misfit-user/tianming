@@ -3001,13 +3001,13 @@
     },
     {
       "path": "bundled-scenarios/manifest.js",
-      "sha256": "03087a966b625e8901191a536952297ff3030d9104626cc5eeb82e0c54cea97f",
-      "size": 647424
+      "sha256": "748acd3b6408ec9e3745726baf52d0a9d669d249bc502fa25b6f158e3d155631",
+      "size": 647488
     },
     {
       "path": "bundled-scenarios/manifest.json",
-      "sha256": "5fa7426a4830ddd98244d13065e37d684b95868f800d74aac37af3dba6a7cebf",
-      "size": 648294
+      "sha256": "3a24f14323e09e373cc08d68507a5a698f2ed8dee8d436c2ea1b22dbcd976ca9",
+      "size": 648457
     },
     {
       "path": "bundled-scenarios/天启七年·九月（官方）.json",
@@ -6541,7 +6541,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "8d528b54f433c629c20316d74a69c756760fe979468a6c608d2397bb730953a1",
+      "sha256": "ff296a920295772bf4377843a61397027be6a63afe310118b5f103096102cd7c",
       "size": 183161
     },
     {
@@ -6891,8 +6891,8 @@
     },
     {
       "path": "ui/adapter/game.js",
-      "sha256": "7e786710877a3199e31f50620323bd817c99ad851fcfc61b105eb1d9a77cc130",
-      "size": 44359
+      "sha256": "1f054b42304b4319f5605c1ee0963146ed1fc67d84bad3e8438976a3b3c6a346",
+      "size": 44714
     },
     {
       "path": "ui/adapter/gongwei.js",
@@ -7046,8 +7046,8 @@
     },
     {
       "path": "ui/app.js",
-      "sha256": "a293e397e332e2e91765447795fdd3b184fd2cbc8c3acd85ec1c511b044d6bf6",
-      "size": 4360
+      "sha256": "e8e56f2688861b124137cbaa64863f6c844a5116a1d670e39c9ef391e3773ac2",
+      "size": 3976
     },
     {
       "path": "ui/assets/fonts/LICENSES.md",
@@ -7071,8 +7071,8 @@
     },
     {
       "path": "ui/boot.js",
-      "sha256": "bbd9992322e7b5783ad90dfb95c1ccae9be747da44e06eddb34bad2c37648d8b",
-      "size": 5333
+      "sha256": "eb08c0dea37a34b89399e13cc6556bba0449725eb8daff4faab7ffdcfb6177a3",
+      "size": 5354
     },
     {
       "path": "ui/core/bus.js",
@@ -7286,8 +7286,8 @@
     },
     {
       "path": "ui/kit/ornaments.js",
-      "sha256": "c9c7ae0c6279b9b22474ffd561d5686619d3f658344ad1209a73a1c066698eb7",
-      "size": 23670
+      "sha256": "01e89a50e453533e674cf92fdeba8910e3beee197f623367ef7cc70faaf3add3",
+      "size": 27180
     },
     {
       "path": "ui/kit/qi.css",
@@ -7341,8 +7341,8 @@
     },
     {
       "path": "ui/scene/map/index.js",
-      "sha256": "1d17d9f2f4f01bb66f43ea80fc54c83393dd353507bd997c8913390cc6e590d9",
-      "size": 72153
+      "sha256": "d1d0c825c476871f8f7855cf807123c9a5e2536547b0b7f0f171ec56812e4694",
+      "size": 72629
     },
     {
       "path": "ui/scene/map/labels.js",
@@ -7351,8 +7351,8 @@
     },
     {
       "path": "ui/scene/map/lines.js",
-      "sha256": "e012fa7ae06b08ab12249fce94edbb0035eaf8dfc1984276457ce15f23d15e6a",
-      "size": 34033
+      "sha256": "e3a1980992032a5937064156482cde250a10508960293f92a7d92ad48e02bb59",
+      "size": 34439
     },
     {
       "path": "ui/scene/map/looks.js",
@@ -7456,8 +7456,8 @@
     },
     {
       "path": "ui/scene/study/shots.js",
-      "sha256": "56d44a73822bef017482bc5352564de498dcc8aa85df8c46639f79b8d2e56f3f",
-      "size": 1847
+      "sha256": "e1eb30dc08bf573be663eac1659fe1d29fef8cdb1e0050f210d78b67dd6f07d1",
+      "size": 1667
     },
     {
       "path": "ui/scene/study/textures.js",
@@ -7466,8 +7466,13 @@
     },
     {
       "path": "ui/scene/transitions.js",
-      "sha256": "2cd1112ef9b47f6d4e8b9b589fb4f11192755c9b79234a3eac539cf2fdeae236",
-      "size": 7381
+      "sha256": "70d7ddd45388913e07340c29459b8d8972a5ba476bb7233cc059e51824bb7dd0",
+      "size": 7876
+    },
+    {
+      "path": "ui/scene/vista.js",
+      "sha256": "2e076dfbca05580494df1fae1bae32ab61ef9f17df9c07b52b93a346e04b77e8",
+      "size": 5803
     },
     {
       "path": "ui/scene/world.js",
@@ -7556,8 +7561,8 @@
     },
     {
       "path": "ui/screens/desk.js",
-      "sha256": "dbf373b1a61f8dedb4a3c3f51885b790048c5c8cb5c9fe5874f63a451c524e5d",
-      "size": 123000
+      "sha256": "38a10f6c2309bbe37ddb891b16cb1d4ae0e189fa8462d9e26d7feeec6b6cb386",
+      "size": 122979
     },
     {
       "path": "ui/screens/docket.css",
@@ -7806,8 +7811,8 @@
     },
     {
       "path": "ui/screens/screens.css",
-      "sha256": "662b7ab8853942c3951f8796287e634f33a9970402dff15ef8e8d4ad0d179077",
-      "size": 23009
+      "sha256": "5874dc120a407b6e62fc20a433c2dbb6f74c6536e32dea93fac26c4f488c8d8b",
+      "size": 20335
     },
     {
       "path": "ui/screens/settings.js",
@@ -7830,9 +7835,14 @@
       "size": 9017
     },
     {
+      "path": "ui/screens/title.css",
+      "sha256": "c327a46b62073701500b86982a4c3090c5c558d547b759c1dde5ec1a6bbd8ec4",
+      "size": 8161
+    },
+    {
       "path": "ui/screens/title.js",
-      "sha256": "68a611e63e46b52ba44dfbb517045acde420277523146d646b3f06ca38130e93",
-      "size": 11664
+      "sha256": "03328c7989bbff7958e7edf03e909d6f5e35c8847d09be80b4c9ae507143416d",
+      "size": 14130
     },
     {
       "path": "ui/screens/toast.js",

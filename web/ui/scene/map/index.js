@@ -982,6 +982,16 @@ export async function createMapView(stage, { regions = [], factions = {}, labelL
     return c;
   }
 
+  // 素图：只留山川——图外的案面、疆界与设色、题名、城郭、旗一概撤下（启幕、选卷的底景，见 scene/vista.js）
+  let bare = false;
+  function setBare(on) {
+    bare = !!on;
+    uniforms.uPolitical.value = on ? 0 : 1;
+    lines.setBare(on);
+    labels.group.visible = !on;
+    if (desk) desk.visible = !on;
+  }
+
   let time = 0;
   const hooks = new Set();
   let hoverKey = '', pickKey = '';
@@ -1010,14 +1020,16 @@ export async function createMapView(stage, { regions = [], factions = {}, labelL
       uniforms.uFogNear.value = dist * 1.35;
       uniforms.uFogFar.value = dist * 3.6;
       uniforms.uZoom.value = 1 - Math.min(1, Math.max(0, (dist - 700) / 700));
-      applyZoom(dist);
+      applyZoom(dist, bare);
+      if (bare) uniforms.uFill.value = 0;
       // 悬停随层级：天下档点亮整个势力、省道档整道、府州档本府州（看法设色时各档都按府州）
       const id = interactive ? pickAt(mouse) : -1;
       const g = id > 0 ? groupOf(id - 1, pickTier()) : null;
       const hk = g ? MODE[g.tier] + ':' + g.key : '';
       lines.update(dist, tier);
       if (trees) trees.visible = dist < 1100;
-      if (towns) { towns.group.visible = dist < 1400; if (towns.group.visible) towns.update(camera, time); }   // 再远最大的京城也小过十一像素，整层不画；显出收掉、近看远看两份按舆图的钟换
+      if (cities) cities.visible = !bare;
+      if (towns) { towns.group.visible = !bare && dist < 1400; if (towns.group.visible) towns.update(camera, time); }   // 再远最大的京城也小过十一像素，整层不画；显出收掉、近看远看两份按舆图的钟换
       // 林木、村舍：再远点景小图都没长到该换立体的大小，整层不画；仍每帧挑（拉远时画着立体的那些小图要还原全显），小图、立体按舆图的钟换
       if (scatter) { scatter.group.visible = dist < 700; scatter.update(camera, time); }
       if (hk !== hoverKey) {
@@ -1028,7 +1040,7 @@ export async function createMapView(stage, { regions = [], factions = {}, labelL
         hoverCb?.(g ? { index: id - 1, ...regions[id - 1], tier: g.tier, group: g } : null);
       }
       for (const fn of hooks) fn(time, camera, dt);
-      labels.update(dist);
+      if (!bare) labels.update(dist);
     },
     render(r, target) {
       r.setRenderTarget(target);
@@ -1048,6 +1060,7 @@ export async function createMapView(stage, { regions = [], factions = {}, labelL
     get active() { return active; },
     setLook, setPose, pose, renderSheet, renderView,
     setPolitical(on) { uniforms.uPolitical.value = on ? 1 : 0; },
+    setBare,
     // 点选：index 府州下标；tier 定点亮哪一级（不给即当前层级）
     select(index, at = pickTier()) {
       const g = index == null ? null : groupOf(index, at);

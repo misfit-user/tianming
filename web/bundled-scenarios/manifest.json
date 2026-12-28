@@ -15,6 +15,10 @@
       "scriptUrl": "scenarios/tianqi7-1627.js",
       "active": true,
       "hasMap": true,
+      "seat": [
+        1228,
+        541.8
+      ],
       "counts": {
         "characters": 259,
         "factions": 22,
@@ -75,6 +79,10 @@
       "scriptUrl": "scenarios/shaosong-jianyan-1127.js",
       "active": true,
       "hasMap": true,
+      "seat": [
+        1215.6,
+        662.6
+      ],
       "counts": {
         "characters": 513,
         "factions": 39,
@@ -100,6 +108,10 @@
       "scriptUrl": "scenarios/tang840-840.js",
       "active": true,
       "hasMap": true,
+      "seat": [
+        1078.8,
+        654.6
+      ],
       "counts": {
         "characters": 168,
         "factions": 42,

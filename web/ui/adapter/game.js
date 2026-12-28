@@ -106,11 +106,13 @@ async function boot() {
   return ready;
 }
 
-// 剧本目录（官方剧本懒加载，目录元数据先就绪）
+// 剧本目录（官方剧本懒加载，目录元数据先就绪）。官方与否照剧本派生的目录认——玩过一局，那一卷的全文就换下了懒加载的占位；
+// seat：官方卷从哪儿开场，舆图世界坐标 [x, y]，也派生在目录里
 function scenarios() {
+  const book = new Map(((w.TMOfficialScenarioManifest || {}).entries || []).map((e) => [e.id, e]));
   return ((w.P && w.P.scenarios) || []).map((s) => ({
     id: s.id, name: s.name || '', era: s.era || '', role: s.role || '', background: String(s.background || ''),
-    official: !!s._lazyOfficial || /官方/.test(s.name || ''), workshop: !!s._workshopPackId, nativeStart: !!s.nativeStart
+    official: book.has(s.id) || !!s._lazyOfficial || /官方/.test(s.name || ''), workshop: !!s._workshopPackId, nativeStart: !!s.nativeStart, seat: book.get(s.id)?.seat || null
   }));
 }
 

@@ -176,11 +176,12 @@
     memory: function (ch, opts) {
       var memInfo = '';
       if (typeof NpcMemorySystem !== 'undefined') {
-        var _mem = (opts && opts.topic) ? NpcMemorySystem.getMemoryContext(ch.name, { topic: opts.topic }) : NpcMemorySystem.getMemoryContext(ch.name);
+        var _mem = (opts && (opts.topic || opts.skipRecord)) ? NpcMemorySystem.getMemoryContext(ch.name, { topic: opts.topic, skipRecord: opts.skipRecord }) : NpcMemorySystem.getMemoryContext(ch.name);
         if (_mem) memInfo = '\n【记忆】此角色记得：' + _mem;
         // 4.6: 注入对话记忆——从NPC记忆中提取type='dialogue'的条目
         if (ch._memory && ch._memory.length > 0) {
-          var _dialogueMems = ch._memory.filter(function(m) { return m.type === 'dialogue'; });
+          // 收到的信是别人的话，不能写成「上次你说过」（旧档里收信也记作 dialogue，照开头认出来）
+          var _dialogueMems = ch._memory.filter(function(m) { return m.type === 'dialogue' && !/^收.{1,24}亲笔/.test(m.event || ''); });
           if (_dialogueMems.length > 0) {
             var _recentDialogues = _dialogueMems.slice(-3);
             memInfo += '\n【往次问对记忆】';
@@ -476,7 +477,7 @@
     opts = opts || {};
     if (!ch) return '';
     var name = opts.name || ch.name;
-    var memOpts = opts.topic ? { topic: opts.topic } : null;
+    var memOpts = opts.topic || opts.skipRecord ? { topic: opts.topic, skipRecord: opts.skipRecord } : null;
     var view = opts.occasion === 'wendui' ? { speakerOnly: true } : null;
     if (opts.detail === 'line') return line(ch, opts);
     if (opts.detail === 'brief') {

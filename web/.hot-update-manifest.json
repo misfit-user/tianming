@@ -3211,8 +3211,8 @@
     },
     {
       "path": "editor.html",
-      "sha256": "7f4f8f9a21d5dcd314831aaf8ee6f47946e7e585a0f714eedef2a2dd6a218e09",
-      "size": 186489
+      "sha256": "4009f1b084f71853ff136ad37e67a19559507afc4c9858e4080d67148b1d7e6f",
+      "size": 186509
     },
     {
       "path": "editor.js",
@@ -3236,8 +3236,8 @@
     },
     {
       "path": "index.html",
-      "sha256": "369cdc1cf8b7bce9ebae6ce6482464c0f55dbd5dce08637fb190e69977475d26",
-      "size": 113648
+      "sha256": "d329a7061e19024c232f74bcd4db6f09e15d43cb85beeddc906e6c999f1ee861",
+      "size": 113828
     },
     {
       "path": "INDEX.md",
@@ -4081,8 +4081,8 @@
     },
     {
       "path": "startup-script-phases.json",
-      "sha256": "6ce7337cc449a5d21680c1f95a8466739d84d7d76349b5929a8dabbe474ebf2b",
-      "size": 427028
+      "sha256": "54a982403c921951b042e1ce6a285e4dced44dde1b16dc1d8ebf3e96680f46b5",
+      "size": 427578
     },
     {
       "path": "styles.css",
@@ -4591,8 +4591,8 @@
     },
     {
       "path": "tm-courier-letters.js",
-      "sha256": "0a58b8119714a14daef85d0189e454c15f0b300657fb22058dd8e3a704083f47",
-      "size": 56697
+      "sha256": "177c2ea6f9ff6bd225d789b6d10edbe28761732b34ec055a56298f315e407cd6",
+      "size": 62850
     },
     {
       "path": "tm-court-meter.js",
@@ -4786,8 +4786,8 @@
     },
     {
       "path": "tm-endturn-apply.js",
-      "sha256": "eaaaccfc788b3be157ad921fbb2959f91a9ff72767496babec6fbce5faceaeff",
-      "size": 366636
+      "sha256": "3c5cf6eacb3d7b06b6a2ff5aa7b463602e52f608fb307ab10eccd7682d16a3c2",
+      "size": 366909
     },
     {
       "path": "tm-endturn-core.js",
@@ -5221,8 +5221,8 @@
     },
     {
       "path": "tm-hongyan-office.js",
-      "sha256": "b97d732cb87cdaa06b2fe28420bd249eac1012e71cd2bb74b68ea5ddd1123d20",
-      "size": 153412
+      "sha256": "6dedc47e1ab4b4239619b69f8168c519553b11242bcc914996d5a61b15537599",
+      "size": 154396
     },
     {
       "path": "tm-hooks-tracker.js",
@@ -5591,8 +5591,8 @@
     },
     {
       "path": "tm-mechanics-memory.js",
-      "sha256": "4de86628ae694002d3379cdf09aa015b55e18914c2c9b95759fc8db052bdb143",
-      "size": 87469
+      "sha256": "0e5b80dbc61b19d9d2a762bb3f759baca412c65978f9b990364d98abce3b3689",
+      "size": 88375
     },
     {
       "path": "tm-mechanics-world.js",
@@ -5611,8 +5611,8 @@
     },
     {
       "path": "tm-memorials.js",
-      "sha256": "76c4117b9bbf49c2426d663c5508173070df46917a2697e4220da5b855d761e7",
-      "size": 101213
+      "sha256": "f696f857cc3a4697527bb5489b7f81ba14c874a3bf58bccaabe22060eb917ccf",
+      "size": 101691
     },
     {
       "path": "tm-memory-adapter.js",
@@ -5990,6 +5990,11 @@
       "size": 12551
     },
     {
+      "path": "tm-own-record.js",
+      "sha256": "5bb548b0433ddbf36afca694d9b285274647633fc5ffa3e135f0912d01d96b3a",
+      "size": 6530
+    },
+    {
       "path": "tm-party-class-action-scheduler.js",
       "sha256": "10b9f5348d49e906695957d38328ee763c7a24bbe44a2c0299b5e0c39a63f475",
       "size": 34819
@@ -6046,13 +6051,13 @@
     },
     {
       "path": "tm-person.js",
-      "sha256": "ed40cd51be6a226c91123238775b3bde18f3bf9e959223a18011178f2f017037",
-      "size": 30827
+      "sha256": "807a7ee3603085a26e8a2c71ece427dc4e20ccf13f3fba28d44775e44d6cc9e4",
+      "size": 31106
     },
     {
       "path": "tm-personal-memory-recall.js",
-      "sha256": "c08a16ee54f266babd90aa74828c7617214eef831a8a841f0d3a8dfc6ecba0d9",
-      "size": 2816
+      "sha256": "312729a6e08d9fd3ed2dc565d7b2ef5f572cce1f9b6298b30bac65422f8fce77",
+      "size": 3160
     },
     {
       "path": "tm-perspective-infer.js",
@@ -6381,8 +6386,8 @@
     },
     {
       "path": "tm-renli.js",
-      "sha256": "7bde60e1cafed8666f91368143992882cc50e73d780472c5acb5504e8d25cc4b",
-      "size": 85198
+      "sha256": "cafc2b46d54fdd16821eb0568bf2b03678f081afa1507e06c544e136abac67d8",
+      "size": 85530
     },
     {
       "path": "tm-renwu-tuzhi.js",
@@ -6541,8 +6546,8 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "ff296a920295772bf4377843a61397027be6a63afe310118b5f103096102cd7c",
-      "size": 183161
+      "sha256": "af81210c7516b5a1824f220cdb4682a24cc63889420c17c3380f696dadc1ed61",
+      "size": 183453
     },
     {
       "path": "tm-start-selector.js",

@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-07-04T05:30:45.053Z",
+  "updatedAt": "2026-12-28T14:27:18.689Z",
   "entries": {
     "index.html": {
       "dangling": [
@@ -18,8 +18,8 @@
         "ClassEngine",
         "EngineConstants",
         "MemorySourceBound",
+        "OwnRecord",
         "Renli",
-        "Roster",
         "ThreeSystems",
         "_registry",
         "errors",

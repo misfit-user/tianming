@@ -1186,7 +1186,11 @@
         if (RVr && typeof RVr.reveal === 'function') { RVr.reveal('renli', 'region.' + c.rid, 'mishu'); RVr.reveal('minxin', 'region.' + c.rid, 'mishu'); }
       } catch (e) {}
     });
-    if (letters.length > 200) GM.letters = letters.slice(0, 200);
+    // 收卷只收早已了结的旧信。原来取前 200 封，密启插在最前、别的信接在末尾，裁掉的正是刚寄出、还在路上的
+    if (letters.length > 200) {
+      GM.letters = (typeof TM !== 'undefined' && TM && TM.CourierLetters && typeof TM.CourierLetters.keepWithin === 'function')
+        ? TM.CourierLetters.keepWithin(letters, 200) : letters.slice(0, 200);
+    }
   }
 
   // ── 刀B-深做：粮荒田赋欠征（单写者直扣 guoku.grain·非双算）─────────────────────────

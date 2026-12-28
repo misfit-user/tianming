@@ -298,6 +298,9 @@ async function genMemorialsAI(count){
         var _mc = NpcMemorySystem.getMemoryContext(ch.name, { personalOnly: true });
         if (_mc) memCtx = ' 心绪:' + String(_mc).replace(/\s+/g, ' ').slice(0, 120);
       }
+      // 上疏的和写信、奏对的是同一个人：他近来亲手写过、亲口说过的，写在他名下（没有就不写）
+      var _ownSaid = (typeof TM !== 'undefined' && TM.OwnRecord) ? TM.OwnRecord.line(GM, ch) : '';
+      if (_ownSaid) memCtx += ' 本人近来所言:' + _ownSaid;
       // 位置与信息边界
       var _locInfo = '';
       var _capital2 = GM._capital || '京城';
@@ -666,6 +669,7 @@ async function genMemorialsAI(count){
           var days = (typeof calcLetterDays === 'function') ? calcLetterDays(ch.location, capital, 'urgent') : 5;
           var dpv = (typeof _getDaysPerTurn === 'function') ? _getDaysPerTurn() : 15;
           mem._deliveryTurn = GM.turn + Math.max(1, Math.ceil(days / dpv));
+          mem._deliveryDay = ((typeof getCurrentGameDay === 'function') ? getCurrentGameDay() : (GM.turn - 1) * dpv) + days;  // 按日送到（日拍、每节那步都照它）
           mem.status = 'in_transit';
           // 截获判定
           var _gMode = (P.conf && P.conf.gameMode) || '';

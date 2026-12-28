@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
-// 启幕（web/ui/screens/title.js）：續卷旁边写着接的是哪一卷；開卷摆开诸卷，入了哪一卷就开哪一局；
-// 落座前把舆图还给局里、换上书房，开卷没成就回到原处，离局再借一回。界面用真的，内核与三维的那几样给个记事的替身。
+// 启幕（web/ui/screens/title.js、changjuan.js）：案上合拢的一长卷展开来是启幕；開卷时卷起来，案上诸卷露出来，入了哪一卷就开哪一局；
+// 续卷旁边写着接的是哪一卷；落座前把舆图还给局里、换上书房，开卷没成就回到原处，离局再借一回。界面用真的，内核与三维的那几样给个记事的替身。
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -38,15 +38,18 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       newGame: async (id, o) => { log.push('开局 ' + id + ' ' + o.gameMode); if (fail) throw new Error(fail); }
     };
     const title = createTitle({ root, stage, map: {}, vista, study: { setShot: (n) => log.push('机位 ' + n) }, game, onEnter: async () => { log.push(`落座 ${vista.opened} ${stage.still}`); title.hide(); } });
-    const el = root.children.find((x) => x.has('scr-title')), shelf = root.children.find((x) => x.has('jz')), nav = (cls) => el.children.find((x) => x.has(cls));
+    const el = root.children.find((x) => x.has('scr-title')), shelf = root.find((x) => x.has('jz')), nav = (cls) => el.children.find((x) => x.has(cls));
+    const long = root.children.find((x) => x.has('cj')), gun = long.find((x) => x.has('cj-gun'));
     const words = (n) => n.textContent, entry = (t) => [...nav('tt-mu').children, ...nav('tt-yu').children].find((b) => words(b).includes(t));
     const rolls = () => shelf.find((x) => x.has('jz-an')).children.map((x) => x.find((y) => y.has('jz-gun'))), enter = () => shelf.find((x) => x.has('jz-ru')).click();
     const scroll = () => document.body.children.filter((x) => x.has('q-juan-veil')).pop();
 
     // ———— 亮相 ————
     await title.show();
-    await wait(0);
     check(log.join() === '借图,出山,台上 map' && el.has('on') && root.has('sky'), '借来舆图、台上换成山川，字才亮出来：' + log);
+    check(long.has('on') && long.has('he'), '先是案上合拢的一卷');
+    await wait(500);
+    check(!long.has('he') && gun.tabIndex === -1, '接着展开来；卷目里已有「開卷」，键盘不必再停在卷身上');
     check(words(entry('續卷')).endsWith('尚无旧卷'), '一卷没有，也说一声');
 
     // ———— 續卷旁边写着接的是哪一卷 ————
@@ -59,41 +62,77 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await title.show();
     await wait(0);
     check(words(entry('續卷')).endsWith('丙朝'), '桌面上存的也算；没记时日的写剧本的简名：' + words(entry('續卷')));
+    await wait(500);
 
-    // ———— 開卷 ————
+    // ———— 開卷：长卷卷起来，露出案上诸卷 ————
     log.length = 0;
     entry('開卷').click();
-    check(!el.has('on') && shelf.has('on') && rolls().length === 2, '字收起来，案上摆开诸卷');
-    await wait(1000);
-    check(stage.still, '案上铺满了，山川歇着');
+    const [first] = rolls();
+    entry('開卷').click();
+    check(stage.still && long.has('he') && el.has('on') && shelf.has('on') && rolls().length === 2 && rolls()[0] === first, '山川歇了，卷身走起来，诸卷已经摆在底下，画还没收；手快多点一下也只摆一回');
+    await wait(200);
+    gun.click();
+    await wait(1300);
+    check(el.has('on') && !long.has('he'), '半路改主意，先前那一趟到了时辰也不算数');
+    await wait(200);
+    check(!stage.still && !shelf.has('on') && !rolls().length, '盖住了，山川醒着，诸卷撤下');
+
+    entry('開卷').click();
+    await wait(1500);
+    check(!el.has('on') && gun.getAttribute('aria-label') === '回启幕' && gun.tabIndex === 0, '卷到头了，画才撤；收好的那一卷就是回启幕的钮');
+    gun.click();
+    await wait(100);
+    check(!stage.still && !long.has('he') && el.has('on') && rolls().length === 2, '点它：山川先醒，画铺回来，诸卷盖住以前不动');
+    entry('開卷').click();
+    await wait(1500);
+    check(!el.has('on') && shelf.has('on') && rolls().length === 2 && !log.length, '盖到一半又开卷：先前那一趟到了时辰，不许把诸卷撤了：' + log);
+
+    document.documentElement.dataset.motion = 'less';    // 往后动静调少了走：一步到位
+    gun.click();
+    await wait(30);
+    let arrive = null;
+    gun.getAnimations = () => [{ finished: new Promise((r) => { arrive = r; }) }];
+    entry('開卷').click();
+    await wait(60);
+    check(el.has('on'), '别处正忙，卷身起步晚了：时辰到了画也不撤');
+    arrive();
+    await wait(0);
+    check(!el.has('on'), '卷身真走到头，画才撤');
+    gun.getAnimations = () => [];
+    gun.click();
+    await wait(30);
+    entry('開卷').click();
+    await wait(30);
+    check(long.has('he') && !el.has('on') && rolls()[0].getAttribute('aria-expanded') === 'true', '动静少的，一下就到，头一卷也展好了');
     rolls()[1].click();
     enter();
     await wait(1200);
-    check(log.join() === '开局 b yanyi,还图,台上 study,机位 desk,落座 false false' && !el.has('on') && !shelf.has('on') && !root.has('sky'), '落座之前卷已收了、舆图已经还了、台上是书房且醒着：' + log);
+    check(log.join() === '开局 b yanyi,还图,台上 study,机位 desk,落座 false false' && ![el, shelf, long].some((x) => x.has('on')) && !root.has('sky'), '落座之前案面、诸卷已收了、舆图已经还了、台上是书房且醒着：' + log);
 
     // ———— 离局 ————
     log.length = 0;
     let put = null;
     const back = title.show({ leaving: new Promise((r) => { put = r; }) });
     await wait(700);
-    check(!log.length && root.children.some((x) => x.has('tt-veil') && x.has('on')), '书案那边还没收完，绢色的幕先铺着，不去动舆图');
+    check(!log.length && long.has('on') && long.has('he') && !el.has('on'), '书案那边还没收完，案面先铺着，不去动舆图');
     put();
     await back;
-    check(log.join() === '借图,出山,台上 map' && el.has('on') && root.has('sky') && !root.children.some((x) => x.has('tt-veil') && x.has('on')), '收完了再借一回，幕撤下：' + log);
+    check(log.join() === '借图,出山,台上 map' && el.has('on') && root.has('sky') && !long.has('he'), '收完了再借一回，长卷展开：' + log);
 
     // ———— 开卷没成 ————
     log.length = 0;
     fail = '库里没有这一卷';
     entry('開卷').click();
-    await wait(500);
+    await wait(30);
     enter();
     await wait(1200);
-    check(log.join() === '开局 a yanyi' && shelf.has('on') && !el.has('on') && vista.opened && words(scroll()).includes('库里没有这一卷'), '没开成：山川没动过，卷还展在案上，缘故写明白：' + log);
+    check(log.join() === '开局 a yanyi' && shelf.has('on') && long.has('he') && !el.has('on') && vista.opened && words(scroll()).includes('库里没有这一卷'), '没开成：山川没动过，卷还展在案上，缘故写明白：' + log);
     fail = null;
     enter();
     await wait(1200);
     check(log.join().startsWith('开局 a yanyi,开局 a yanyi,还图'), '再入一回，开成了：' + log);
     await title.show();
+    await wait(30);
     entry('掩卷').click();
     check(log.pop() === '掩卷', '没开成之后，别的照样点得动');
     console.log(`[smoke-newui-title] PASS ${passed}`);

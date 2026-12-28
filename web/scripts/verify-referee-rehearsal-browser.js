@@ -109,7 +109,7 @@ async function main(){
     assert.equal(await launch.locator('.jz-gun').count(),0,'no grant, no scroll on the desk');
     await launch.getByText('暂无开卷许可').waitFor();
     assert.equal(await launch.getByText('隔离的离线裁判预演',{exact:true}).isVisible(),false);
-    await launch.getByText('回启幕',{exact:true}).click();
+    await page.getByRole('button',{name:'回启幕'}).click();
     await launch.waitFor({state:'hidden'});
     await page.addScriptTag({url:origin+'/__referee_fixture_answer.js'});
     const mounted=await page.evaluate(async sid=>{

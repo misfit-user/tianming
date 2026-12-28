@@ -1,11 +1,18 @@
-/* 启幕：一幅望远的山川（scene/vista.js），绢色的天头上题「天命」；卷目是题在旁边的几行跋。
-   字都是直接写在绢上的墨，不垫板子、不加框；手指到哪，哪几个字圈一圈朱笔 */
+/* 启幕：案上横着一长卷，画的是一幅望远的山川（scene/vista.js），绢色的天头上题「天命」；卷目是题在旁边的几行跋。
+   字都是直接写在绢上的墨，不垫板子、不加框；手指到哪，哪几个字圈一圈朱笔。案面与卷身在 changjuan.css */
 .sky > .stage-vignette { opacity: 0; }
-.scr-title { --tt-top: min(3.5rem, 5.4vh); --tt-r: 5.5rem; --tt-z: min(11.75rem, 18.4vh); color: #221710; font-family: var(--f-kai); }
+.scr.scr-title { opacity: 1; transition: none; }          /* 画随长卷卷、展，不自己浓淡 */
+.scr-title { --bian: 1.5rem; --tt-top: min(4.75rem, 7.2vh); --tt-r: 5.5rem; --tt-z: min(11.75rem, 18.4vh); color: #221710; font-family: var(--f-kai); }
 .scr-title button { appearance: none; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .scr-title button:focus-visible { outline: none; }
 /* 绢：经纬与四边的陈色 */
 .tt-juan { position: absolute; inset: 0; background: var(--juan-grain) 0 0 / 16rem 16rem, radial-gradient(ellipse 78% 86% at 52% 48%, rgba(120, 84, 40, 0) 55%, rgba(120, 84, 40, .2) 100%); }
+/* 上下各露一线案面；长卷镶着绫边，边里一道金线、两道墨线 */
+.tt-an { position: absolute; inset: 0; background: var(--an-mian); clip-path: polygon(0 0, 100% 0, 100% var(--an), 0 var(--an), 0 calc(100% - var(--an)), 100% calc(100% - var(--an)), 100% 100%, 0 100%); }
+.tt-biao { position: absolute; inset: var(--an) -2rem; box-shadow: 0 .125rem .625rem rgba(8, 3, 0, .7); }
+.tt-biao::before, .tt-biao::after { content: ''; position: absolute; left: 0; right: 0; height: var(--bian); background: var(--ling-qing) 0 0 / 4.5rem auto; box-shadow: 0 0 0 1px rgba(42, 29, 20, .5); }
+.tt-biao::before { top: 0; border-bottom: .1875rem solid #cdb887; }
+.tt-biao::after { bottom: 0; border-top: .1875rem solid #cdb887; }
 /* 雁：自远山后头起来，往画的左边去，两分多钟一趟 */
 .tt-yan { position: absolute; left: 9rem; top: 11rem; width: 12rem; animation: tt-yan 150s linear -78s infinite; }
 .tt-yan svg { display: block; width: 100%; overflow: visible; }
@@ -35,11 +42,11 @@
 .tt-mu > button:is(:hover, :focus-visible) small { color: #2c1c10; }
 
 /* 别项：全屏、旧版、掩卷，写在另一头 */
-.tt-yu { position: absolute; left: 2.25rem; top: 1.625rem; display: flex; gap: 1.75rem; font-size: max(1.0625rem, 13px); letter-spacing: .12em; color: #6d553b; }
+.tt-yu { position: absolute; left: 6rem; top: 3.75rem; display: flex; gap: 1.75rem; font-size: max(1.0625rem, 13px); letter-spacing: .12em; color: #6d553b; }
 .tt-yu > button { padding: .25rem 0; }
 .tt-yu > button:is(:hover, :focus-visible) { color: var(--verm); text-decoration: underline 1px; text-underline-offset: .32em; }
 /* 预演窗、试看版的一句说明：一条小签贴在下角 */
-.scr-title .demo-note { position: absolute; left: 2.25rem; bottom: 1.75rem; max-width: 31rem; margin: 0; padding: .5rem 1rem; font: var(--fs-2)/1.8 var(--f-kai); letter-spacing: .06em; color: #3a2a1c;
+.scr-title .demo-note { position: absolute; left: 6rem; bottom: 3.75rem; max-width: 31rem; margin: 0; padding: .5rem 1rem; font: var(--fs-2)/1.8 var(--f-kai); letter-spacing: .06em; color: #3a2a1c;
   background: var(--paper-grain), linear-gradient(180deg, #f6eedb, #e8dabb); box-shadow: 0 0 0 1px rgba(42, 29, 20, .5), 0 .25rem .625rem rgba(60, 38, 16, .25); }
 
 /* ---------- 亮相：山先出来，再落字、钤印、写卷目 ---------- */
@@ -54,7 +61,3 @@
 .kai .tt-yu, .kai .demo-note { animation: tt-xian .8s var(--ease-out) 2.8s both; }
 @keyframes tt-xian { from { opacity: 0; } }
 :root[data-motion='less'] .scr-title :is(.tt-yan, .tt-yan path, .kai *, h1 > span, .kuan p, .yin, .tt-mu > button, .tt-yu, .demo-note) { animation: none; -webkit-mask: none; }
-
-/* 离局回启幕：绢色的幕铺过来 */
-.tt-veil { position: fixed; inset: 0; z-index: 40; background: var(--juan-grain) 0 0 / 16rem 16rem, #e8dec7; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 480ms var(--ease-in-out), visibility 0s linear 480ms; }
-.tt-veil.on { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity 480ms var(--ease-in-out), visibility 0s; }

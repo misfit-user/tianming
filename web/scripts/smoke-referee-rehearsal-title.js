@@ -9,6 +9,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   installFakeDom();
   globalThis.location = new URL('file:///game/index.html?ui=new');
   document.fonts.load = async () => [];
+  document.documentElement.dataset.motion = 'less';      // 卷、展一步到位
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-rehearsal-title-'));
   try {
     const load = copyModules(dir, ['ui/screens/title.js']), loads = globalThis.loads = [];
@@ -34,9 +35,10 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       document.body.append(root);
       const home = createTitle({ root, stage: { show() {}, freeze() {}, thaw() {} }, map: {}, vista, study: { setShot() {} }, game, onEnter: async () => { visits++; } });
       await home.show();
+      await wait(20);
       const words = (n) => n.textContent, all = (n, fn) => n.children.flatMap((c) => [...(fn(c) ? [c] : []), ...all(c, fn)]);
-      const shelf = root.children.find((x) => x.has('jz')), menu = (label) => all(root.children.find((x) => x.has('scr-title')), (x) => x.tagName === 'BUTTON' && words(x).includes(label))[0];
-      const choose = async () => { if (shelf.has('on')) { all(shelf, (x) => x.has('jz-hui'))[0].click(); await wait(950); } menu('開卷').click(); await wait(480); };
+      const shelf = root.find((x) => x.has('jz')), menu = (label) => all(root.children.find((x) => x.has('scr-title')), (x) => x.tagName === 'BUTTON' && words(x).includes(label))[0];
+      const choose = async () => { if (shelf.has('on')) { root.find((x) => x.has('cj-gun')).click(); await wait(20); } menu('開卷').click(); await wait(20); };
       const rolls = () => all(shelf, (x) => x.has('jz-gun')).map((x) => x.getAttribute('aria-label')), said = () => words(shelf.find((x) => x.has('jz-none')));
       const go = shelf.find((x) => x.has('jz-ru'));
 

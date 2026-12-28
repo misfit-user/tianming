@@ -42,8 +42,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       setWorld: async (o) => { log.push('铺 ' + o.regions.primary); if (slow) await wait(slow); if (broken) throw new Error('显卡没响应'); },
       renderView: async () => document.createElement('canvas')
     };
-    const stage = { freeze: () => log.push('歇'), thaw: () => log.push('醒') };
-    const shelf = createXuanjuan({ root, stage, map, game, onStart: (id, mode, rehearsal) => log.push(`开 ${id} ${mode} ${rehearsal}`), onBack: () => log.push('回') });
+    let covered = null;
+    const shelf = createXuanjuan({ root, map, game, onStart: (id, mode, rehearsal) => log.push(`开 ${id} ${mode} ${rehearsal}`), onBack: () => { log.push('回'); return new Promise((r) => { covered = r; }); } });
     const el = root.children.find((x) => x.has('jz')), words = (n) => n.textContent, all = (n, fn, out = []) => { for (const c of n.children) { if (fn(c)) out.push(c); all(c, fn, out); } return out; };
     const juans = () => all(el, (x) => x.has('jz-juan')), rolls = () => all(el, (x) => x.has('jz-gun')), open = () => juans().filter((x) => x.has('kai')), inside = (cls) => open()[0].find((x) => x.has(cls));
     const press = (k) => document.body.send('keydown', { key: k });
@@ -63,8 +63,6 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     check(log.join() === '铺 明' && inside('jz-tu').has('hua') && inside('jz-tu').find((x) => x.tagName === 'CANVAS'), '展开的这一卷画上舆图：' + log);
     const land = all(inside('jz-tu'), (x) => x.tagName === 'PATH').map(tip);
     check(land.map((t) => t.title).join() === '明,邻邦' && land[0].text === '其主明君，国势天下第三' && land[1].text === '', '指着一国说一国：没写国势的不排名，「（无主）」不当人名：' + JSON.stringify(land));
-    await wait(500);
-    check(log.join() === '铺 明,歇', '案上铺满了，底下的山川歇着');
 
     // ———— 换卷 ————
     log.length = 0;
@@ -100,10 +98,10 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
     // ———— 模型接不接得住 ————
     const que = el.find((x) => x.has('jz-que'));
-    check(words(que) === '', '接得住就不啰唆');
+    check(words(que) === '' && !que._tiao(), '接得住就不啰唆');
     fit = { id: 'a', model: '小模型', lacks: [{ what: 'reads', has: 4, wants: 32 }, { what: 'writes', has: 2, wants: 8 }], models: ['甲', '乙'] };
     rolls()[0].click();
-    check(words(que).includes('小模型 一次只读得进 4K、写得出 2K 词元，此卷要 32K、8K。合用的有 甲、乙。'), '不够的写明差在哪里、哪些合用：' + words(que));
+    check(words(que).includes('小模型 一次只读得进 4K、写得出 2K 词元，此卷要 32K、8K。') && que._tiao().text === '甲、乙', '不够的写明差在哪里，合用的有哪几样写在签条上：' + words(que));
     key = false;
     rolls()[1].click();
     check(words(que).startsWith('推演之器还没配'), '没配的先说没配');
@@ -127,17 +125,20 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     shelf.resume();
     log.length = 0;
     press('Escape');
-    check(log.join() === '醒,回' && !el.has('on') && !shelf.opened, 'Esc 回启幕，山川醒过来：' + log);
     press('Escape');
-    await wait(950);
-    check(log.length === 2 && !juans().length, '收了之后按键不再管用，卷与画都放掉');
+    await wait(30);
+    check(log.join() === '回' && !shelf.opened && el.has('on') && juans().length === 3, 'Esc 回启幕，只回一次；启幕那一长卷盖过来以前，案上照旧：' + log);
+    covered();
+    await wait(0);
+    check(!el.has('on') && !juans().length, '盖住了才撤，卷与画都放掉');
 
-    shelf.open();
+    shelf.open('', 60);
     rolls()[1].click();
-    await wait(480);
+    await wait(100);
     check(open().length === 1 && open()[0] === juans()[1], '头一卷还没自己展开就点了别的，依点的那一卷');
     shelf.close();
-    await wait(950);
+    await wait(0);
+    check(!el.has('on') && !juans().length, '落座时墨幕铺着，当下就撤');
 
     // ———— 画不成、没有卷 ————
     broken = true;
@@ -153,10 +154,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await wait(200);
     check(inside('jz-tu').has('hua') && !inside('jz-tu').has('wu'), '合上再展开，重画一回');
     shelf.close();
-    await wait(950);
     books = [];
-    shelf.open();
-    await wait(450);
+    shelf.open('', 0);
+    await wait(30);
     check(el.has('wu') && words(el.find((x) => x.has('jz-none'))).startsWith('案上还没有卷'), '一卷没有，说清怎么办');
     shelf.close();
     console.log(`[smoke-newui-xuanjuan] PASS ${passed}`);

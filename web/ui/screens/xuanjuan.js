@@ -1,13 +1,13 @@
 // 选卷：一个剧本一卷手卷，一排搁在案上，合着看题签，展开就是那一年的天下——卷首题名与所入之身，当中舆图，卷尾一篇跋。
-// 总有一卷展着，点别的一卷（或按左右键）就换；回车入卷，Esc 回启幕。
-// 舆图借活舆图现画（scene/juantu.js），画好以前是素绢；案上铺满了，底下的山川看不见，让它歇着。
+// 总有一卷展着，点别的一卷（或按左右键）就换；回车入卷，Esc 回启幕（案面与启幕那一长卷在 changjuan.js）。
+// 舆图借活舆图现画（scene/juantu.js），画好以前是素绢。
 import { h } from '../core/dom.js';
 import { hant } from '../core/hant.js';
 import { cnNum } from '../core/numerals.js';
 import { quality } from '../core/quality.js';
 import { seedOf } from '../core/rand.js';
 import { onViewport, rem } from '../core/viewport.js';
-import { loadFonts, openScrolls, quanxuan, tiao, xiang } from '../kit/index.js';
+import { juanshen, loadFonts, openScrolls, quanxuan, tiao, xiang } from '../kit/index.js';
 import { juantu } from '../scene/juantu.js';
 import { openSettings } from './settings.js';
 
@@ -35,23 +35,22 @@ function slip(s) {
 const prose = (t) => t.replace(/["“]([^"”]*)["”]/g, '「$1」').split(/([（(][^）)]*[）)])/).filter(Boolean).map((x) => (/^[（(]/.test(x) ? h('small', x) : x));
 const drawn = (tag, attrs) => { const n = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in attrs) n.setAttribute(k, attrs[k]); return n; };
 
-export function createXuanjuan({ root, stage, map, game, onStart, onBack }) {
+export function createXuanjuan({ root, map, game, onStart, onBack }) {
   const preview = game.refereeTrial?.isWorld() === true;
-  const an = h('div.jz-an'), none = h('div.jz-none'), que = h('div.jz-que'), said = h('p');
+  const an = h('div.jz-an'), none = h('div'), said = h('p');
+  const que = tiao(h('div.jz-que'), () => (fits.length ? { title: '接得住这一卷的', text: fits.join('、') } : null));
   const ru = h('button.jz-ru', { type: 'button', onclick: () => enter() }, h('b', preview ? REHEARSE : '入卷'));
   const modes = quanxuan(MODES, { value: MODES[0].value, label: '推演之法', onchange: (v) => { mode = v; say(); } });
   const el = h('section.scr.jz', { role: 'dialog', 'aria-modal': 'true', 'aria-label': '開卷' },
-    h('h1', '開卷'), h('button.jz-hui', { type: 'button', onclick: () => leave() }, '回启幕'), an, none, h('footer.jz-wei', que, ru, h('div.jz-fa', modes, said)));
+    an, h('div.jz-none', none), h('footer.jz-wei', que, ru, h('div.jz-fa', modes, said)));
   root.append(el);
-  let vols = [], k = -1, opened = false, starting = false, mode = MODES[0].value, rest = 0, resized = 0;
+  let vols = [], k = -1, opened = false, starting = false, mode = MODES[0].value, resized = 0, fits = [];
   const say = () => { said.textContent = preview ? '本窗只用离线固定答复，不连模型。' : MODES.find((m) => m.value === mode).note; };
 
   // ---------- 卷 ----------
   function make(s, i) {
     const n = seedOf(s.id), [big, small] = slip(s), v = { s, kai: h('div.jz-kai') };
-    const tou = () => [h('i.tou'), h('i.tou')];
-    v.gun = tiao(h('button.jz-gun', { type: 'button', 'aria-label': s.name, onclick: () => (i === k ? v.turn() : unroll(i)) },
-      h('span.bei', tou(), h('i.fan')), h('span.jin', tou(), h('i.gan'), h('span.qian', h('b', hant(big)), small ? h('small', hant(small)) : null), h('i.dai'))),
+    v.gun = tiao(h('button.jz-gun.q-shen', { type: 'button', 'aria-label': s.name, onclick: () => (i === k ? v.turn() : unroll(i)) }, juanshen(big, small, h('i.fan'))),
     () => (i !== k ? { title: s.name, text: s.role } : v.over() > 4 ? { text: v.dao() ? '回到卷首' : '后头还有，点一下接着展' } : null));
     v.el = h('article.jz-juan', { '--i': i, '--se': DYES[s.official ? i % 3 : 3 + n % 5], '--jin': `var(--jin-${(s.official ? i : n) % 3 + 1})` }, h('div.jz-chuang', v.kai), v.gun);
     return v;
@@ -110,12 +109,12 @@ export function createXuanjuan({ root, stage, map, game, onStart, onBack }) {
   const about = (r) => [r.leader && !/^[（(]/.test(r.leader) ? `其主${r.leader}` : '', r.rank ? `国势天下第${cnNum(r.rank)}` : ''].filter(Boolean).join('，');
 
   // ---------- 卷下 ----------
-  // 眼下的推演之器接不接得住这一卷，先在这里说，不等开了局才报
+  // 眼下的推演之器接不接得住这一卷，先在这里说，不等开了局才报；合用的有哪几样，手指过去看
   function lacking() {
     const s = vols[k]?.s, fit = s && !preview && game.fitFor(s.id), bare = !preview && !game.config.aiConfig('primary').configured;
     const [head, body, go] = bare ? ['推演之器还没配', '照常理政、走日、月结都行，只是推演不了。', '去典章配']
-      : fit ? ['眼下的模型怕接不住这一卷', [h('i', fit.model), ` 一次只${fit.lacks.map((x) => `${x.what === 'reads' ? '读得进' : '写得出'} ${x.has}K`).join('、')} 词元，此卷要 ${fit.lacks.map((x) => `${x.wants}K`).join('、')}。`,
-        fit.models.length ? h('span', '合用的有', fit.models.slice(0, 4).map((m, i) => [i ? '、' : ' ', h('i', m)]), '。') : null], '去典章换'] : [];
+      : fit ? ['眼下的模型怕接不住这一卷', [h('i', fit.model), ` 一次只${fit.lacks.map((x) => `${x.what === 'reads' ? '读得进' : '写得出'} ${x.has}K`).join('、')} 词元，此卷要 ${fit.lacks.map((x) => `${x.wants}K`).join('、')}。`], '去典章换'] : [];
+    fits = (!bare && fit?.models) || [];
     que.replaceChildren(...(head ? [h('b', head), h('p', body, h('button', { type: 'button', onclick: () => openSettings({ tab: 'ai' }).closed.then(lacking) }, go))] : []));
   }
 
@@ -137,7 +136,7 @@ export function createXuanjuan({ root, stage, map, game, onStart, onBack }) {
     el.classList.toggle('wu', !list.length);
     none.replaceChildren(...(list.length ? [] : NONE[preview ? 0 : 1].map((t, i) => h(i ? 'p' : 'b', t))));
     say();
-    loadFonts({ 'TM-Syuku': '開卷入' + list.map((s) => hant(s.name + slip(s).join(''))).join('') }).catch(() => { /* 字没到齐：先用垫底的字写着 */ });
+    loadFonts({ 'TM-Syuku': '入卷' + list.map((s) => hant(s.name + slip(s).join(''))).join('') }).catch(() => { /* 字没到齐：先用垫底的字写着 */ });
     return Math.max(0, list.findIndex((s) => s.id === sid));
   }
 
@@ -153,35 +152,34 @@ export function createXuanjuan({ root, stage, map, game, onStart, onBack }) {
   }
   onViewport(() => { clearTimeout(resized); if (opened) resized = setTimeout(() => vols[k] && paint(vols[k]), 260); });
 
-  function close() {
+  // 收摊：按键不再管用；等 covered（启幕那一长卷盖过来，一个 Promise）了再撤，连画带字一起放掉
+  function close(covered) {
     if (!opened) return;
     opened = false;
-    clearTimeout(rest);
-    stage.thaw();
     window.removeEventListener('keydown', onKey, true);
-    el.classList.remove('on');
     const gone = vols;
     vols = [];
-    setTimeout(() => gone.forEach((v) => v.el.remove()), 900);       // 淡出了再撤，连画带字一起放掉
+    Promise.resolve(covered).then(() => { gone.forEach((v) => v.el.remove()); if (!opened) el.classList.remove('on'); });
   }
-  const leave = () => { if (!starting) { close(); onBack(); } };
+  const leave = () => { if (!starting) close(onBack()); };
 
-  function open(sid) {
+  // sid：先展开哪一卷；after：等多久才展（启幕那一长卷卷过去，这一卷接着往回展）
+  function open(sid, after = 420) {
     const first = lay(sid);
     starting = false;
     if (!opened) {
       opened = true;
       window.addEventListener('keydown', onKey, true);
       el.classList.add('on');
-      rest = setTimeout(() => stage.freeze(), 900);
     }
-    setTimeout(() => { if (k < 0) unroll(first); }, 420);   // 手快的已经点了别的卷，就依他
+    setTimeout(() => { if (k < 0) unroll(first); }, after);   // 手快的已经点了别的卷，就依他
   }
 
   return {
     get opened() { return opened; },
     open,
     close,
+    leave,
     resume() { starting = false; }           // 没开成：卷还展在案上，接着挑
   };
 }

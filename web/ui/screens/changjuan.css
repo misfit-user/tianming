@@ -1,0 +1,27 @@
+/* 启幕那一长卷的案面与卷身（changjuan.js）。画铺着时只见卷身；.he 卷起来了，露着案面；.zou 正在走。
+   案面是一张渲好的画案（tools/ui-art/blender/build_an.py），笔砚搁在上下两边，各样宽窄的窗都露得出；窗格漏进来的光另是一层，盖在案、卷、纸的最上头 */
+:root { --an-mian: url(../img/an.webp) 50% 50% / cover no-repeat, #3a2014; --an: 1.125rem; --lou: 3.875rem; }
+.cj { --run: cubic-bezier(.45, .05, .2, 1); --c: 5rem; --r: 4.5rem; --se: #4a3527; --jin: var(--jin-1); position: fixed; inset: 0; z-index: 33; overflow: clip; pointer-events: none; display: none; animation: cj-gai var(--gai, 0ms) var(--ease-in-out); }
+.cj.on { display: block; }
+@keyframes cj-gai { from { opacity: 0; } }
+.cj-chuang, .cj-an { position: absolute; inset: 0; }
+.cj-guang { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; opacity: .55; }          /* 画铺着的时候淡些，不抢山水 */
+.cj.he > .cj-guang { opacity: 1; }
+.cj-chuang { overflow: clip; visibility: hidden; transform: translateX(-100%); }
+.cj-an { background: var(--an-mian); transform: translateX(100%); }
+.cj:is(.he, .zou) > .cj-chuang { visibility: visible; }
+.cj.he > .cj-chuang, .cj.he .cj-an { transform: none; }
+.cj.zou > .cj-chuang, .cj.zou .cj-an, .cj.zou > .cj-gun { transition: transform var(--ms) var(--run); }
+.cj.zou > .cj-guang { transition: opacity var(--ms) var(--run); }
+/* 卷身：画铺着，卷剩的那头靠左缘，露大半截；卷起来，整卷靠右缘，露出题签 */
+.cj-gun { position: absolute; left: 0; top: var(--an); bottom: var(--an); width: var(--c); margin: 0; padding: 0; border: 0; background: none; font: inherit; cursor: pointer; pointer-events: auto; outline: none; transform: translateX(-1.25rem); }
+.cj.he > .cj-gun { transform: translateX(calc(100vw - var(--lou))); }
+.cj-gun .jin { opacity: 0; }
+.cj.he:not(.zou) > .cj-gun .jin { opacity: 1; }
+.cj-gun .bei::after { width: 3rem; }
+.cj-gun .qian { left: .375rem; top: 16vh; font-size: 1.25rem; }
+.cj-gun .dai { bottom: 20vh; }
+.cj:not(.zou) > .cj-gun:is(:hover, :focus-visible) > .bei { transform: translateX(.375rem); }
+.cj.he:not(.zou) > .cj-gun:is(:hover, :focus-visible) > span { transform: translateX(-.625rem); }
+:root[data-motion='less'] .cj { animation: none; }
+:root[data-motion='less'] .cj.zou * { transition: none; }

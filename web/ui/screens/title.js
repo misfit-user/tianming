@@ -1,11 +1,12 @@
-// 启幕：一幅望远的山川（scene/vista.js），绢色的天头上题「天命」，旁边几行是卷目。
-// 開卷：选卷（xuanjuan.js） → 开场白 → 落座（按身份：臨朝、视事……；内核开局）。續卷：选存档 → 读档 → 落座。落座时在墨幕后面把舆图还给局里，换上书房。
+// 启幕：案上横着一长卷（changjuan.js），展得满屏，画的是一幅望远的山川（scene/vista.js），绢色的天头上题「天命」，旁边几行是卷目。
+// 開卷：长卷卷起来，案上诸卷露出来（xuanjuan.js） → 开场白 → 落座（按身份：臨朝、视事……；内核开局）。續卷：选存档 → 读档 → 落座。落座时在墨幕后面把舆图还给局里，换上书房。
 import { h } from '../core/dom.js';
 import { rand } from '../core/rand.js';
 import { juan, zhou, loadFonts, sealCanvas } from '../kit/index.js';
 import { profileOf } from '../model/identity.js';
 import { openSettings } from './settings.js';
 import { openSaves } from './saves.js';
+import { createChangjuan } from './changjuan.js';
 import { createXuanjuan } from './xuanjuan.js';
 import { demoBuild, switchUiMode, fullscreenSupported, isBrowserFullscreen, toggleBrowserFullscreen, onFullscreenChange } from '../core/settings.js';
 import { cover } from './loading.js';
@@ -40,10 +41,11 @@ export function createTitle({ root, stage, map, vista, study, game, onEnter }) {
   const seal = h('i.yin');
   const preview = game.refereeTrial?.isWorld() === true;
   const demoNote = preview ? h('p.demo-note', '隔离的离线预演窗。存档与普通游戏分开，读回不恢复预演资格。') : demoBuild() ? h('p.demo-note', '新界面试看版。只为看看界面，不是正式更新，存档与正式版各归各。') : null;
-  const el = h('section.scr.scr-title', h('i.tt-juan.pe-none'), drawn('div.tt-yan.pe-none', geese()),
+  const el = h('section.scr.scr-title', h('i.tt-juan.pe-none'), h('i.tt-an.pe-none'), h('i.tt-biao.pe-none'), drawn('div.tt-yan.pe-none', geese()),
     h('header.tt-ti.pe-none', drawn('i', MO), h('h1', { 'aria-label': TI }, [...TI].map((c) => h('span', c))), h('div.kuan', h('p', KUAN), seal)), board, extra, demoNote);
   root.append(el);
-  const shelf = createXuanjuan({ root, stage, map, game, onStart: startNew, onBack: back });
+  const long = createChangjuan({ root, onPull: () => (long.rolled ? shelf.leave() : act('new')) });
+  const shelf = createXuanjuan({ root: long.an, map, game, onStart: startNew, onBack: back });
   let busy = false;
   const lettered = Promise.resolve(loadFonts({ 'TM-Syuku': TI + KUAN + BOARD.map((b) => b.label).join(''), 'TM-Seal': '奉天承運' }))
     .then(() => { seal.append(sealCanvas({ chars: [...'奉天承運'], style: 'bai', w: 132, seed: 8 })); })
@@ -74,7 +76,7 @@ export function createTitle({ root, stage, map, vista, study, game, onEnter }) {
     return s ? s.time || shortName(s.scenario || s.name) : '';
   }
 
-  // 亮相：雾里出山，再落字、钤印（次第在 title.css 的 .kai）
+  // 亮相：长卷展开，雾里出山，再落字、钤印（次第在 title.css 的 .kai）
   let settled = 0;
   function rise() {
     vista.open();
@@ -85,15 +87,23 @@ export function createTitle({ root, stage, map, vista, study, game, onEnter }) {
     clearTimeout(settled);
     settled = setTimeout(() => el.classList.remove('kai'), 6000);
   }
-  // 回到启幕（没选、开卷没成、从工坊回来）：山川还在就只把字请回来
+  // 卷起长卷：画收进去，山川便歇着；案上诸卷露出来，头一卷接着展
+  async function rollUp() {
+    stage.freeze();
+    shelf.open('', long.ms * .65);
+    if (await long.roll()) el.classList.remove('on');
+  }
+  // 回到启幕（没选、开卷没成、从工坊回来）：山川醒过来，长卷展回去
   function back() {
-    busy = false;
-    if (vista.opened) el.classList.add('on'); else rise();
+    busy = el.inert = false;
+    stage.thaw();
+    el.classList.add('on');
+    return long.unroll();
   }
 
   function act(key) {
-    if (busy) return;
-    if (key === 'new') { el.classList.remove('on'); shelf.open(); }
+    if (busy || long.rolled) return;
+    if (key === 'new') rollUp();
     else if (key === 'load') pickSave();
     else if (key === 'rules') openSettings();
     else if (key === 'classic') switchUiMode('old');
@@ -104,8 +114,7 @@ export function createTitle({ root, stage, map, vista, study, game, onEnter }) {
 
   // ---------- 著卷：剧本工坊（全屏一幕，用时才载；试玩把那一卷交回开卷流程） ----------
   async function openAuthoring() {
-    busy = true;
-    el.classList.remove('on');
+    busy = el.inert = true;          // 工坊盖在上头，底下的启幕原样留着，不应声
     try {
       const { openWorkshop } = await import('../workshop/index.js');
       await openWorkshop({
@@ -124,7 +133,6 @@ export function createTitle({ root, stage, map, vista, study, game, onEnter }) {
   async function startNew(sid, gameMode, rehearsal = false) {
     if (!sid || busy) return;
     busy = true;
-    el.classList.remove('on');
     let cov = cover(root, game, '展 卷');
     await cov.painted;
     const off = game.once('game:opening', (o) => { cov.done(); showOpening(o, (v) => { cov = v; }); });
@@ -163,34 +171,35 @@ export function createTitle({ root, stage, map, vista, study, game, onEnter }) {
 
   // ---------- 續卷：案卷目录 ----------
   function pickSave() {
-    openSaves({ game, inGame: false, onLoaded: (cov) => { busy = true; el.classList.remove('on'); enterDesk(cov); } });
+    openSaves({ game, inGame: false, onLoaded: (cov) => { busy = true; enterDesk(cov); } });
   }
 
   // 落座：墨幕还铺着，在幕后把舆图还给局里、换上书房，等书案（连舆图）摆好再撤幕。
   // 先撤幕再摆，摆的那一阵主线程僵住，屋里空着十来秒像卡死
   async function enterDesk(cov) {
     shelf.close();
+    long.clear();
+    el.classList.remove('on');
     vista.close();
+    stage.thaw();
     stage.show('study');
     study.setShot('desk');
     root.classList.remove('sky');
-    busy = false;
+    busy = el.inert = false;
     try { await onEnter(); } finally { await cov.done(); }
   }
 
-  // 离局：绢色的幕铺过来，幕后换上望远的山川，再撤幕、出山
-  const veil = h('div.tt-veil');
-  root.append(veil);
-  const dim = (on, ms) => new Promise((r) => { veil.classList.toggle('on', on); setTimeout(r, ms); });
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
   return {
-    // leaving：离局——绢色的幕先铺上，等书案那边收完（一个 Promise）再换
+    // 先是案上合拢的一卷，再展开。leaving：离局——案面先铺过来，等书案那边收完（一个 Promise）再换上山川
     async show({ leaving } = {}) {
       recall?.().catch(() => { /* 案卷目录读不出：旁注照旧 */ });
-      if (leaving) await Promise.all([dim(true, 520), leaving]);
-      else await Promise.race([lettered, new Promise((r) => setTimeout(r, 1200))]);      // 字到齐了再落笔，久等不来就不等
+      if (leaving) await Promise.all([long.lay(520), leaving]);
+      else await Promise.all([long.lay(), Promise.race([lettered, wait(1200)])]);      // 字到齐了再落笔，久等不来就不等
       rise();
-      if (leaving) await dim(false, 700);
+      const turned = wait(leaving ? 60 : long.ms * .3).then(long.unroll);        // 载入的墨幕撤开一半，才看得见展卷
+      if (leaving) await turned;
     },
     hide() { el.classList.remove('on'); }
   };

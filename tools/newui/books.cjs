@@ -51,12 +51,12 @@ const check = (ok, msg) => { console.log(`  ${ok ? 'PASS' : 'FAIL'} ${msg}`); if
       ov.querySelectorAll('*').forEach((e) => {
         if (e.children.length === 0 && e.clientWidth > 0 && e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== 'visible') clipped.push(e.textContent.slice(0, 16));
       });
-      const tall = [...ov.querySelectorAll('.fi-prov .row, .gs-tax-row, .gs-gaps p:not(.gs-note), .gs-tiles span, .fi-row:not(.xfer), .gs-bars p, .gs-ledger p, .gs-depts p')].filter((e) => e.getBoundingClientRect().height > parseFloat(getComputedStyle(e).fontSize) * 3.2).map((e) => e.textContent.slice(0, 16));
+      const tall = [...ov.querySelectorAll('.fi-prov .row, .gs-tax-row, .gs-gaps p:not(.gs-note), .gs-tiles span, .fi-dots p, .gs-bars p, .gs-ledger p, .gs-depts p')].filter((e) => e.getBoundingClientRect().height > parseFloat(getComputedStyle(e).fontSize) * 3.2).map((e) => e.textContent.slice(0, 16));
       const wide = leaf.scrollWidth > leaf.clientWidth + 1;
       // 一段字占了几行：数、名这种短东西折行就是版式错了
       const linesOf = (range) => new Set([...range.getClientRects()].filter((x) => x.width > 0).map((x) => Math.round(x.top))).size;
       const lines = (e) => { const r = document.createRange(); r.selectNodeContents(e); return linesOf(r); };
-      const broken = [...ov.querySelectorAll('.gs-rows b, .gs-rows p > span:first-child, .fi-card .flow span, .gs-dims b, .gs-grade, .fi-sum-nums b, .gs-seal small span')]
+      const broken = [...ov.querySelectorAll('.gs-rows b, .gs-rows p > span:first-child, .fi-ben > b, .fi-ben > span, .fi-min b, .gs-dims b, .gs-grade, .gs-seal small span')]
         .filter((e) => e.offsetParent && e.textContent.trim() && lines(e) > 1).map((e) => e.textContent.slice(0, 16));
       // 名目列表：可以换行，但词不能拆开（「巡／狩」）
       const split = [];
@@ -90,33 +90,39 @@ const check = (ok, msg) => { console.log(`  ${ok ? 'PASS' : 'FAIL'} ${msg}`); if
     check(m && m.coin.length === 0, `${name}：钱名合朝代 ${m ? m.coin.slice(0, 4).join('、') : ''}`);
     return m;
   };
-  const toTab = async (label) => { await p.evaluate((t) => { const x = [...document.querySelectorAll('.fi-tabs button')].find((e) => e.innerText.replace(/\s/g, '').includes(t)); if (x) x.click(); }, label); await wait(500); };
+  const toTab = async (label) => { await p.evaluate((t) => { const x = [...document.querySelectorAll('.fi-ov .ce-qian button')].find((e) => e.innerText.replace(/\s/g, '').includes(t)); if (x) x.click(); }, label); await wait(500); };
 
   console.log(`场景 ${scnKey} ${size}`);
   await p.evaluate(() => document.querySelectorAll('.topbar .ro-book.link')[0]?.click());
   await wait(900);
   await shot('fiscal-guoku');
   await measure('帑廪');
-  // 统一预算的剧本（晚唐）开局就有真细目，统统能展开
-  const opening = await p.evaluate(() => {
-    const items = [...document.querySelectorAll('.fi-right .fi-item')];
-    items.forEach((x) => { x.open = true; });
-    return { items: items.length, subs: document.querySelectorAll('.fi-right .fi-item .fi-debts.sub p').length, names: [...document.querySelectorAll('.fi-right .fi-item summary .k')].map((x) => x.textContent) };
+  // 逐目圈一遍，数得出细目的有几目
+  const roll = () => p.evaluate(() => {
+    const keys = [...document.querySelectorAll('.fi-right .fi-kuan')].map((x) => x.dataset.k), names = [];
+    let subs = 0;
+    for (const k of keys) {
+      const el = [...document.querySelectorAll('.fi-right .fi-kuan')].find((x) => x.dataset.k === k);
+      if (!el.classList.contains('on')) el.click();
+      const n = document.querySelectorAll('.fi-xi .fi-dots p').length;
+      if (n > 1) { names.push(el.firstChild.textContent); subs += n; }
+    }
+    return { cols: keys.length, items: names.length, subs, names };
   });
+  const opening = await roll();
   console.log('  开局细目', JSON.stringify(opening));
   if (opening.items) {
     await wait(200);
     await shot('fiscal-guoku-items');
     await measure('帑廪细目');
-    await p.evaluate(() => document.querySelectorAll('.fi-right .fi-item').forEach((x) => { x.open = false; }));
   }
-  const debtsBefore = await p.evaluate(() => document.querySelectorAll('.fi-right .fi-debts p').length);
-  if (await p.evaluate(() => !!document.querySelector('.fi-more'))) {
-    await click('.fi-more');
+  const debtsBefore = await p.evaluate(() => document.querySelectorAll('.fi-owed .fi-dots p').length);
+  if (await p.evaluate(() => !!document.querySelector('.fi-owed .fi-more'))) {
+    await click('.fi-owed .fi-more');
     await wait(300);
-    const after = await p.evaluate(() => document.querySelectorAll('.fi-right .fi-debts p').length);
+    const after = await p.evaluate(() => document.querySelectorAll('.fi-owed .fi-dots p').length);
     check(after > debtsBefore, `欠项展开：${debtsBefore} → ${after}`);
-    await click('.fi-more');
+    await click('.fi-owed .fi-more');
     await wait(200);
   }
   await toTab('内帑');
@@ -125,7 +131,7 @@ const check = (ok, msg) => { console.log(`  ${ok ? 'PASS' : 'FAIL'} ${msg}`); if
   // 顶栏说亏多少，册里就得是多少
   const sameAsBar = await p.evaluate(() => {
     const bar = document.querySelectorAll('.topbar .ro-book.link')[1];
-    const card = document.querySelector('.fi-card');
+    const card = document.querySelector('.fi-ben');
     return { bar: bar ? bar.innerText.replace(/\s+/g, ' ').slice(0, 30) : '', card: card ? card.innerText.replace(/\s+/g, ' ').slice(0, 50) : '' };
   });
   console.log('  顶栏', sameAsBar.bar, '｜册', sameAsBar.card);
@@ -211,13 +217,9 @@ const check = (ok, msg) => { console.log(`  ${ok ? 'PASS' : 'FAIL'} ${msg}`); if
   await p.evaluate(() => document.querySelectorAll('.topbar .ro-book.link')[0]?.click());
   await wait(800);
   await toTab('帑廪');
-  const names = await p.evaluate(() => {
-    const items = [...document.querySelectorAll('.fi-right .fi-item')];
-    if (items[0]) items[0].open = true;
-    return { items: items.length, bars: document.querySelectorAll('.fi-right .fi-bar').length };
-  });
+  const names = await roll();
   console.log('  结账后名目', JSON.stringify(names));
-  check(names.bars > 2, '结账后有名目长条');
+  check(names.cols > 2, '结账后一目一列');
   check(names.items >= 1 || opening.items >= 1, '有细目的名目可展开');
   await wait(300);
   await shot('settled-fiscal');

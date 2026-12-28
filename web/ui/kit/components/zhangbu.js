@@ -53,15 +53,21 @@ export function geline(b) {
     b.rows.map((r) => h('span' + rowCls(r), { dataset: { k: r.key || r.k } }, h('em', T(tagOf(r))), valueOf(r), noteOf(r, false)))]);
 }
 
+// 一方小印（至多四字；zhu 朱文、bai 白文）：先以字代印，字体到了换成画布印。国势四方印、度支册的「结讫」用它
+export function xiaoyin(face, { style = 'zhu', seed = face } = {}) {
+  const chars = [...T(face)].slice(0, 4);
+  const el = h('span.ro-seal.n' + Math.max(1, chars.length), chars.join(''));
+  inkSeal(el, chars, style, seedOf(seed));
+  return el;
+}
+
 // 国势印：一项一方，题名竖写在印旁。低品（第二品及以下）作白文（朱底留白字），其余作朱文；高品（第六品起）双边。
 // text 换掉品第字（名望写名号），note 换掉签条上的「品第 数」——与横披的九钉章同一套
 export function yinzhang({ label, value, text, note, key }) {
   const gi = gradeIndex(value);
   const face = text ?? grade(value);
-  const chars = [...T(face)].slice(0, 4);
   const low = gi <= 2;
-  const seal = h('span.ro-seal.n' + Math.max(1, chars.length), chars.join(''));
-  inkSeal(seal, chars, low ? 'bai' : 'zhu', seedOf(key || label));
+  const seal = xiaoyin(face, { style: low ? 'bai' : 'zhu', seed: key || label });
   const el = h('div.ro-gauge.ro-sg' + (low ? '.low' : gi >= 6 ? '.high' : ''), { dataset: { k: key || '' } }, h('small', T(label)), seal);
   return tiao(el, { title: label, text: note || `${face}　${num(value)}` });
 }

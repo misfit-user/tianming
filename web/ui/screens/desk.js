@@ -9,7 +9,7 @@ import { openRehearsalTurn } from './referee-rehearsal.js';
 import { h, replaceChildren } from '../core/dom.js';
 import { homeMode } from '../core/settings.js';
 import { bus } from '../core/bus.js';
-import { num, numText, yearNum, grade } from '../core/numerals.js';
+import { num, numText, yearNum, grade, reignYear } from '../core/numerals.js';
 import { pinned, pinnedFirst, togglePin } from '../core/pins.js';
 import { juan, openScrolls, closeSideScrolls, openBooks, qianzi, wadang, pai, sealButton, zhou, keben, btn, clock, lipai, qiPanel, tag, tiao, kaiguan, kewei } from '../kit/index.js';
 import { LOOK_QINGLV_AGED } from '../scene/map/looks.js';
@@ -888,7 +888,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   function paintClockTime(d) {
     const date = d || game.select.date();
     const cs = game.clock.state();
-    const eraText = `${date.era || ''}${date.reignYear ? num(date.reignYear) + '年' : ''}`;
+    const eraText = date.reignYear ? reignYear(date.era, date.reignYear) : date.era || '';
     const shichenName = cs.enabled ? cs.shichenName : '';
     time.update({
       shichenName, waiting: cs.waitingForDecision, era: eraText, year: date.year, month: date.month, day: date.day,

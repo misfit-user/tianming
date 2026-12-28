@@ -1,10 +1,12 @@
 // 财计（书目「财」）：帑廪（国库）与内帑的银粮布三账——库存、本期收支、收支名目分项、欠项；户口（全国与各省，汇总叶子）；
 // 户部条陈与借贷。规矩照现行老面板：加派、开仓赈济拟入议事清册，下旨方生效（「户部财计·诏书驱动」）；
 // 借贷、减重改铸、财政改革由引擎当场办（GuokuEngine）。两库互拨、大典也拟入清册。
+// 账按四柱给：旧管（上期结存）＋新收－开除＝实在（本期结存）。
 // 可见之律：奏报失真层开着时，帑廪三库存与银的本期收支照顶栏同一口径据奏（内核 _barReported：库藏、岁入报多，岁支报少），
 // 收支名目按比例随之缩放，免得分项之和露出真数；内帑是天子私账，不设失真。历年收支（history）是真账，失真层开着时不列。
 import { bus } from '../core/bus.js';
 import { money } from './currency.js';
+import { state as clockState } from './clock.js';
 
 const w = window;
 const G = () => w.GM || {};
@@ -18,12 +20,44 @@ function call(name, ...args) {
 const changed = (what) => bus.emit('game:changed', { what });
 export { money };
 const resources = () => [['money', money().noun], ['grain', '粮'], ['cloth', '布']];
+const unified = () => { try { return !!w.CascadeTax.isUnified(G(), 'player'); } catch (_e) { return false; } };
+
+// ---------- 期 ----------
+// 一期多少日、叫什么：时钟开着一律三十日一结；没开的随剧本一回合几日。开局预估是按剧本一回合的日数算的，两样未必相同（晚唐剧本十日）
+const PERIODS = { 1: '日', 10: '旬', 30: '月', 90: '季', 91: '季', 92: '季', 360: '年', 365: '年', 366: '年' };
+const scriptDays = () => { const f = fn('_getDaysPerTurn'); return (f && num(f())) || 30; };
+const turnDays = () => { const c = clockState(); return c.enabled ? num(c.monthlyDays, 30) : scriptDays(); };
+const periodOf = (forecast) => PERIODS[forecast ? scriptDays() : turnDays()] || '期';
+// 内核按剧本的日数把月折成回合；真走起来一回合多少日另算，再折回月
+const monthsOf = (turns) => Math.max(0, Math.round((turns * turnDays()) / 30));
+// 某一回合起头那天在历上是哪年哪月哪日（某年号第几年）；推不出就空着
+function dateOf(turn) {
+  const calc = fn('calcDateFromTurn');
+  try {
+    const c = calc && turn >= 1 ? calc(turn) : null;
+    if (!c) return null;
+    const e = c.eraInfo || {}, lunar = c.calendar === 'lunar';
+    return { era: e.era || G().eraName || '', year: num(e.ry) || null, month: num(e.month) || (lunar ? c.lunarMonth : c.solarMonth), day: num(e.day) || (lunar ? c.lunarDay : c.solarDay) };
+  } catch (_e) { return null; }
+}
+
+// 公元某年的年号纪年（取岁末那天的）
+function eraOf(year) {
+  try { const e = fn('getEraDisplay')(year, 12, 30); return e && e.era ? { era: e.era, year: num(e.ry) } : null; } catch (_e) { return null; }
+}
 
 // ---------- 账 ----------
+// 不经常例的出入（借贷、改铸所得，还本付息……）内核对账时统记成「外部调整」；余下几样是别的引擎记进来的，名目看不出来由，各附一句
+const EXTRA = '外部调整';
+const WHY = {
+  [EXTRA]: '借贷、改铸所得，还本付息，以及别处径行出入的款', '皇权·征收效率': '皇权盛则催征得力，衰则征不足额', 皇威漏损: '皇威不振，解京途中漏失', 贪腐漏损: '胥吏侵渔', 贪腐侵蚀: '内府侵渔',
+  内帑助国: '帑廪将空，内帑自行接济', 助拨国库: '帑廪将空，自行接济', '皇权·内帑充实': '皇权盛，进奉随之加多'
+};
 function labels(kind) {
   const FS = w.FiscalStatement;
   const scope = kind === 'neitang' ? 'internal' : 'central';
-  try { return FS && FS.labels ? { inn: FS.labels(scope, 'in') || {}, out: FS.labels(scope, 'out') || {} } : { inn: {}, out: {} }; } catch (_e) { return { inn: {}, out: {} }; }
+  const of = (side) => { try { return (FS && FS.labels && FS.labels(scope, side)) || {}; } catch (_e) { return {}; } };
+  return { inn: { ...of('in'), [EXTRA]: '额外所入' }, out: { ...of('out'), [EXTRA]: '额外所出' } };
 }
 // 名目下的细目（结账后才有）。开局那条「尚待具分目」是占位，不算细目
 function detailRows(list) {
@@ -38,13 +72,21 @@ function detailsOf(details, names, k) {
 }
 function rows(map, names, details) {
   // 「军饷_欠」是欠账记号，没有真花出去，不算进支用
-  return Object.entries(map || {}).filter(([k]) => !/_欠$/.test(k)).map(([k, v]) => ({ key: k, label: names[k] || k, amount: num(v), details: detailsOf(details, names, k) })).filter((r) => r.amount).sort((a, b) => b.amount - a.amount);
+  return Object.entries(map || {}).filter(([k]) => !/_欠$/.test(k)).map(([k, v]) => ({ key: k, label: names[k] || k, why: WHY[k] || '', amount: num(v), details: detailsOf(details, names, k) })).filter((r) => r.amount).sort((a, b) => b.amount - a.amount);
 }
+// 欠项：一处的旧欠、新欠各记一条（「某军既欠军饷」「某军欠饷」「欠发赈济」），并成一笔写在那一处名下
+const owedBy = (t) => String(t || '').replace(/(既欠军饷|欠饷)$/, '').replace(/^欠发/, '').trim();
 function ledgerView(l, L) {
   l = l || {};
-  const deficits = [];
-  for (const [k, list] of Object.entries(l.deficitDetails || {})) for (const d of Array.isArray(list) ? list : []) deficits.push({ kind: L.out[k] || k, name: String(d.name || ''), amount: num(d.amount) });
-  deficits.sort((a, b) => b.amount - a.amount);
+  const owed = new Map();
+  for (const [k, list] of Object.entries(l.deficitDetails || {})) {
+    for (const d of Array.isArray(list) ? list : []) {
+      const kind = L.out[k] || k, name = owedBy(d.name) || kind, row = owed.get(`${kind}/${name}`) || { kind, name, amount: 0 };
+      row.amount += num(d.amount);
+      owed.set(`${kind}/${name}`, row);
+    }
+  }
+  const deficits = [...owed.values()].filter((d) => d.amount).sort((a, b) => b.amount - a.amount);
   return {
     stock: num(l.stock, num(l.available)), inn: num(l.thisTurnIn), out: num(l.thisTurnOut), quota: num(l.quota) || null,
     sources: rows(l.sources, L.inn, l.sourceDetails), sinks: rows(l.sinks, L.out, l.sinkDetails), deficit: num(l.deficit), deficits
@@ -94,9 +136,7 @@ function quotes() {
   const g = G();
   const key = [g.turn, g._lastCascadeTaxTurn, g._lastFixedExpenseTurn].join('|');
   if (quoted && quoted.g === g && quoted.key === key) return quoted;
-  const perTurn = fn('_getDaysPerTurn');
-  const days = perTurn ? perTurn() : 30;
-  const tags = {};
+  const days = scriptDays(), tags = {};
   try {
     for (const region of w.CascadeTax.previewRevenue({ game: g, faction: 'player', turnDays: days }).regions) {
       for (const t of region.taxes) {
@@ -202,6 +242,19 @@ function withHeld(res, kind, forecast) {
   const h = heldOf(kind, forecast);
   return res.map((r) => ({ ...r, held: h ? num(h.amounts[r.key]) : 0, heldPending: !!(h && h.pending), heldNames: h ? h.names : [] }));
 }
+// 四柱：结了账的，账上库存是实在，旧管倒推；没结账的，账上库存是旧管，实在照预估推。拨存不算收支，另减。
+// 都拿据奏之数算：四柱合得拢，也不露真数
+function pillars(r, forecast) {
+  const net = r.inn - r.out;
+  return forecast ? { ...r, old: r.stock, now: r.stock + net - (r.heldPending ? r.held : 0) }
+    : { ...r, old: r.stock - net + (r.heldPending ? 0 : r.held), now: r.stock };
+}
+// 借贷、改铸所得先挂在 balance 上，下次结账才入册（记作额外所入）。还没入册的这一截：正是待入，负是待出
+function unbooked() {
+  const g = G(), l = g.guoku && g.guoku.ledgers && g.guoku.ledgers.money;
+  const d = l && !unified() ? num(g.guoku.balance, num(l.stock)) - num(l.stock) : 0;
+  return Math.abs(d) >= 1 ? d : 0;
+}
 // kind：guoku 帑廪 ／ neitang 内帑
 export function account(kind) {
   const g = G();
@@ -225,13 +278,20 @@ export function account(kind) {
       if (inn || out) { r.inn = inn; r.out = out; forecast = true; }
     }
     for (const r of res) itemizePrivy(r, acc, L, forecast);
-    return { kind, forecast, unit, res: withHeld(res, kind, forecast), distorted: false };
+    return view(kind, forecast, unit, res, false);
   }
-  if (!w.CascadeTax.isUnified(g, 'player')) for (const r of res) itemizeGuoku(r, forecast, acc, L);
+  if (!unified()) for (const r of res) itemizeGuoku(r, forecast, acc, L);
   const rv = reportGuoku(res);
-  return { kind, forecast, unit, res: withHeld(rv.res, kind, forecast), distorted: rv.distorted };
+  return view(kind, forecast, unit, rv.res, rv.distorted);
 }
-// 帑廪收支史：近十二期（每期收、支、净、期末库银）与近五年决算。失真层开着则封存（sealed）
+function view(kind, forecast, unit, res, distorted) {
+  return {
+    kind, forecast, unit, distorted, res: withHeld(res, kind, forecast).map((r) => pillars(r, forecast)),
+    period: periodOf(forecast), date: dateOf(num(G().turn, 1) - (forecast ? 0 : 1)), unbooked: kind === 'guoku' ? unbooked() : 0
+  };
+}
+// 帑廪收支史：近十二期（每期收、支、净）与近五年决算。失真层开着则封存（sealed）。
+// 内核在结账中途就写这一行，后头还有几笔（还旧欠、漏损、额外出入）没算进去，所以只当约数看，也不给期末库存；一行记的是上一回合那段日子
 export function history() {
   const g = G();
   const hist = (g.guoku && g.guoku.history) || {};
@@ -241,24 +301,31 @@ export function history() {
   if (sealed) return { sealed: true, months: [], years: [] };
   const months = (Array.isArray(hist.monthly) ? hist.monthly : []).slice(-12).map((m) => {
     const inn = num(m.periodIncome, num(m.income)), out = num(m.periodExpense, num(m.expense));
-    return { turn: num(m.turn), inn, out, net: inn - out, balance: num(m.balance) };
+    return { turn: num(m.turn), date: dateOf(num(m.turn) - 1), inn, out, net: inn - out };
   });
   const years = (Array.isArray(hist.yearly) ? hist.yearly : []).slice(-5).reverse().map((y) => ({
-    year: num(y.year), inn: num(y.totalIncome), out: num(y.totalExpense), net: num(y.netChange), balance: num(y.finalBalance), bankrupt: num(y.bankruptcyMonths),
+    year: num(y.year), era: eraOf(num(y.year)), inn: num(y.totalIncome), out: num(y.totalExpense), net: num(y.netChange), balance: num(y.finalBalance), bankrupt: num(y.bankruptcyMonths),
     regions: y.byRegion && typeof y.byRegion === 'object' ? Object.keys(y.byRegion).map((k) => ({ name: String(y.byRegion[k].name || k), inn: num(y.byRegion[k].cumIn), out: num(y.byRegion[k].cumOut), net: num(y.byRegion[k].net) })).sort((a, b) => b.net - a.net).slice(0, 8) : []
   }));
   return { sealed: false, months, years };
 }
-// 在借款项与可借之源
+// 在借款项与可借之源。
+// books：借来的钱入不入得了库——统一账（晚唐）结账时拿账本盖掉 balance，借贷、改铸所得到不了库里，代价却照扣，那里便不给办
 export function loans() {
   const g = G();
   const list = ((g.guoku && g.guoku.emergency && g.guoku.emergency.loans) || []).map((x) => ({
-    source: x.sourceName || '', principal: num(x.principal), rate: num(x.interestRate), monthly: num(x.principal) * (1 / (num(x.totalTerm) || 12) + num(x.interestRate)),
+    source: clean(x.sourceName || ''), principal: num(x.principal), rate: num(x.interestRate), monthly: num(x.principal) * (1 / (num(x.totalTerm) || 12) + num(x.interestRate)),
     left: Math.round(num(x.monthsLeft)), term: num(x.totalTerm)
   }));
   const S = (w.GuokuEngine && w.GuokuEngine.LOAN_SOURCES) || {};
-  const sources = Object.entries(S).map(([id, s]) => ({ id, name: s.name || id, rate: num(s.interest), max: num(s.maxAmount), note: String(s.historical || ''), foreign: id === 'foreignLoan' }));
-  return { list, sources };
+  const sources = Object.entries(S).map(([id, s]) => {
+    const e = s.sideEffects || {};
+    let open = true;
+    try { open = !s.requires || !!s.requires(); } catch (_e) { open = false; }
+    return { id, name: clean(s.name || id), rate: num(s.interest), max: num(s.maxAmount), foreign: id === 'foreignLoan', off: open ? '' : '榷盐已停，盐商无可为质',
+      effects: [['皇权', e.huangquan], ['皇威', e.huangwei], ['民心', e.minxin], ['外邦观感', e.foreign], ['税司贪腐', e.fiscalCorruption]].filter(([, v]) => v) };
+  });
+  return { list, sources, books: !unified() };
 }
 export function takeLoan(sourceId, amount, term) {
   const A = w.GuokuEngine && w.GuokuEngine.Actions;
@@ -343,12 +410,17 @@ export function draftEdict(text) {
   changed('edict-suggestion');
 }
 export const MEASURES = {
-  extraTax: [[0.2, '薄赋加派（二成）', '民心 -3 · 腐败 +2'], [0.5, '五成加派', '民心 -7 · 腐败 +5'], [1.0, '三饷式加派（十成）', '民心 -15 · 末世之兆']],
+  // 后果照 Actions.extraTax 的算法
+  extraTax: [[0.2, '加派二成'], [0.5, '加派五成'], [1, '加派十成']].map(([v, label]) => [v, label, [['民心', -v * 15], ['腐败', v * 10]]]),
   // 与老面板和清册共用当局赈济档位；游戏开始后才能确定货币。
   get granary() {
     return call('_guoku_granaryMeasures').map((m) => [m.scale, m.label, m.note]);
   },
-  coin: [[0.1, '减重一成（小调）', '获二至四月之入 · 通胀 +0.05 · 皇威 -1'], [0.2, '减重二成（常策）', '获五至八月之入 · 通胀 +0.1 · 皇威 -3 · 民心 -2'], [0.4, '减重四成（险策）', '获十至十五月之入 · 通胀 +0.2 · 皇威 -6 · 民心 -4']]
+  // 所得与后果照 MintingActions.lightCoining 的算法：得 月入×三×成数
+  get coin() {
+    const month = num((G().guoku || {}).monthlyIncome);
+    return [[0.1, '减重一成'], [0.2, '减重二成'], [0.4, '减重四成']].map(([v, label]) => [v, label, month * 3 * v, [['皇威', -v * 15], ['民心', -v * 8]]]);
+  }
 };
 export function extraTax(rate) { call('_guoku_doExtraTax', rate); changed('edict-suggestion'); }
 export function granary(scale) { call('_guoku_doOpenGranary', scale); changed('edict-suggestion'); }
@@ -359,14 +431,23 @@ export function lightCoin(rate) {
   changed('fiscal');
   return r;
 }
-// 财政改革：两税、方田均税、一条鞭、摊丁入亩……
+// 财政改革：两税、方田均税、一条鞭、摊丁入亩……。state：'' 未行 ／ going 施行中（left 还差几月）／ done 已成。
+// need：要的皇权、皇威、民心各几何，够不够照内核 canEnactReform 判（只说够不够，不报此刻真数）
+const DEPTS = { central: '中央', provincial: '地方', military: '军队', fiscal: '税司', judicial: '司法', imperial: '内廷' };
 export function reforms() {
-  const R = (w.GuokuEngine && w.GuokuEngine.FISCAL_REFORMS) || {};
-  const done = (G().guoku && (G().guoku.reforms || G().guoku.enactedReforms)) || {};
-  return Object.entries(R).map(([id, r]) => {
-    const eff = r.effects || {};
-    return { id, name: r.name || id, desc: String(r.desc || r.description || ''), era: r.dynasty || r.era || '', enacted: !!(done[id] || (Array.isArray(done) && done.includes(id))),
-      effects: Object.entries(eff).map(([k, v]) => `${k} ${typeof v === 'number' && v > 0 ? '+' : ''}${v}`).slice(0, 6) };
+  const g = G(), GE = w.GuokuEngine || {}, tax = labels('guoku').inn;
+  const going = (g.guoku && g.guoku.ongoingReforms) || [], done = (g.guoku && g.guoku.completedReforms) || [], turns = fn('turnsForMonths') || ((n) => n);
+  return Object.entries(GE.FISCAL_REFORMS || {}).map(([id, r]) => {
+    const e = r.effects || {}, on = going.find((x) => x && x.id === id), pre = r.prerequisites || {};
+    let why = '';
+    try { const c = GE.canEnactReform(id); why = c && c.can === false ? String(c.reason || '') : ''; } catch (_e) { why = ''; }
+    return {
+      id, name: r.name || id, desc: String(r.desc || r.description || ''), months: monthsOf(turns(num(r.durationMonths))), after: String(e.note || ''),
+      state: done.includes(id) ? 'done' : on ? 'going' : '', left: on ? monthsOf(num(on.endTurn) - num(g.turn)) : 0,
+      need: [['皇权', pre.huangquan], ['皇威', pre.huangwei], ['民心', pre.minxin]].filter(([, v]) => v != null).map(([name, v]) => ({ name, value: v, short: why.includes(name) })),
+      taxes: Object.entries(e.sourceMultipliers || {}).map(([k, v]) => ({ name: tax[k] || k, times: num(v, 1) })), hidden: num(e.hiddenHouseholdDelta), silver: !!e.requiresSilver, births: num(e.populationGrowthBonus),
+      effects: [...Object.entries(e.corruptionDelta || {}).map(([k, v]) => [`${DEPTS[k] || k}贪腐`, num(v)]), ['民心', num(e.minxinDelta)], ['皇威', num(e.huangweiDelta)]].filter(([, v]) => v)
+    };
   });
 }
 export function enactReform(id) {
@@ -379,14 +460,17 @@ export function enactReform(id) {
 // 宫中条陈：两库互拨、大典（老内帑面板已改为写诏，这里拟入议事清册）
 export const TRANSFER_AMOUNTS = [50000, 100000, 300000, 500000];
 // 第三项是约费，照 tm-neitang-engine 的 holdCeremony
-export const CEREMONIES = [['minor', '郊祀常礼', 50000], ['middle', '千叟宴·大飨', 150000], ['major', '封禅·万寿', 500000]];
+export const CEREMONIES = [['minor', '郊祀常礼', 50000], ['middle', '大飨群臣', 150000], ['major', '封禅告天', 500000]];
 const wan = (n) => `${n >= 10000 ? n / 10000 + '万' : n}${money().unit}`;
-export function transferDraft(direction, amount) {
-  draftEdict(direction === 'toPalace'
+// 两样都先把要拟的话给出来（卷上照样摆着），再照此拟入
+export function transferText(direction, amount) {
+  return direction === 'toPalace'
     ? `着户部自帑廪拨${money().noun}${wan(amount)}入内帑，以备宫中支用。`
-    : `发内帑${money().noun}${wan(amount)}充国用，以济军需，户部依数收讫。`);
+    : `发内帑${money().noun}${wan(amount)}充国用，以济军需，户部依数收讫。`;
 }
-export function ceremonyDraft(type) {
+export function ceremonyText(type) {
   const name = (CEREMONIES.find(([k]) => k === type) || [, '大典'])[1];
-  draftEdict(`择吉举行${name}，所需由内帑支给，礼部会同内府具仪以闻。`);
+  return `择吉举行${name}，所需由内帑支给，礼部会同内府具仪以闻。`;
 }
+export const transferDraft = (direction, amount) => draftEdict(transferText(direction, amount));
+export const ceremonyDraft = (type) => draftEdict(ceremonyText(type));

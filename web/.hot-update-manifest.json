@@ -6781,8 +6781,8 @@
     },
     {
       "path": "ui/adapter/fiscal.js",
-      "sha256": "81f5718a53d963c7077078cb4c5772a1fdd9dbf819a743d07e8950c4a55554c8",
-      "size": 24095
+      "sha256": "d83751245ef67e9ca7180db61e9959d4eb8aa2d957ed58a5d640c8774cefcee1",
+      "size": 30378
     },
     {
       "path": "ui/adapter/gaizhi.js",
@@ -7011,8 +7011,8 @@
     },
     {
       "path": "ui/core/numerals.js",
-      "sha256": "a8710d8a9787bc5c7e30e0aac3466665bb039c994e2502c606f8635e45eb8528",
-      "size": 5420
+      "sha256": "0546684619d73a9b8636c8fbe5d4851092d5cc325a777679b86728b1ba731d8a",
+      "size": 6596
     },
     {
       "path": "ui/core/pins.js",
@@ -7156,8 +7156,8 @@
     },
     {
       "path": "ui/kit/components/zhangbu.js",
-      "sha256": "452678d9ebe558dcf2e6fda8c01d4f2a0f1025b3ef7972b4d70533b3606224cf",
-      "size": 5543
+      "sha256": "2788690dc0c4c259be2f7cc3d39815ed2f00532eaddde9c729d54523cf7f6cea",
+      "size": 5843
     },
     {
       "path": "ui/kit/fonts-print.css",
@@ -7191,8 +7191,8 @@
     },
     {
       "path": "ui/kit/tokens.css",
-      "sha256": "5816135fb8e4c5019c7de09064a7863fe5c50149cb3bf1bde05ad64cabbe989d",
-      "size": 7172
+      "sha256": "0df4b6af23b191ddaae066f0e267f37aa01d650749a8f4602fbc3ee997d889dd",
+      "size": 8190
     },
     {
       "path": "ui/kit/xiang.css",
@@ -7381,8 +7381,8 @@
     },
     {
       "path": "ui/screens/army.css",
-      "sha256": "d5aff9bdd5d4e10cb584b9d8c443207b01735ca7eaf9b205d97f44c33b6c27df",
-      "size": 7419
+      "sha256": "abf3b3153d7ea82c4a81a8e3267176217024b6c3ea6cb954feab9ffd11bab0f2",
+      "size": 7994
     },
     {
       "path": "ui/screens/army.js",
@@ -7441,8 +7441,8 @@
     },
     {
       "path": "ui/screens/desk.js",
-      "sha256": "f6dbdc6716a9d53bf11c3a5e549bb85e5b9951bf319e472544e87f59e9197f48",
-      "size": 134829
+      "sha256": "5ffa10cdd5a10c147d2113284fceed4f63d178676ef0113d7f58b989899b2463",
+      "size": 134838
     },
     {
       "path": "ui/screens/docket.css",
@@ -7486,13 +7486,13 @@
     },
     {
       "path": "ui/screens/fiscal.css",
-      "sha256": "b63b39805033470f076eb42304a12ac5882682671548f1a41c8a9daad4c8c071",
-      "size": 11605
+      "sha256": "415ed1442c3e8c8d18468ea6eae7e0d574cc5071269cace871908a859d2240df",
+      "size": 16615
     },
     {
       "path": "ui/screens/fiscal.js",
-      "sha256": "be67dadd08d99752f89fdbef6b433917e8f540a0ba7494aea35279a3232c63b7",
-      "size": 19926
+      "sha256": "5b79dc8051a144710fd696ccd508d9bf73d2f35ed87a34ccecd97adff5a24df7",
+      "size": 27926
     },
     {
       "path": "ui/screens/gaizhi.css",

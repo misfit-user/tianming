@@ -165,7 +165,7 @@ app.on('browser-window-created', (_event, win) => {
       });
       if (mode === 'performance') performanceReport = await require('../perf/round1-electron-cases.cjs')({ win, root, temp, controls, check, recordPerformance: report => { performanceReport = report; } });
       else if (mode === 'npc-composite') await require('./npc-composite-cases.cjs')({ win, root, temp, check, results, deadlineAt: bridgeDeadlineAt });
-      else if (mode === 'npc-daily') await require('./npc-daily-cases.cjs')({ win, root, temp, check, results });
+      else if (mode === 'npc-daily') await require('./npc-daily-cases.cjs')({ win, root, temp, check, results, deadlineAt: bridgeDeadlineAt });
       else if (mode === 'npc-travel') await require('./npc-travel-cases.cjs')({ win, root, temp, check, results });
       else if (mode === 'performance-inspect') performanceReport = await require('../perf/inspect-electron-cases.cjs')({ win, root, temp, check });
       else if (mode === 'performance-autosave') performanceReport = await require('../perf/autosave-electron-cases.cjs')({ win, root, temp, check, recordPerformance: report => { performanceReport = report; } });

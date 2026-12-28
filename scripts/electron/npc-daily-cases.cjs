@@ -2,7 +2,9 @@
 // The actual production browser and page, with an explicitly initialized private-person fixture.
 // Only initial people/relationships/goals are supplied. Every response and delivery uses real UI controls.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
-module.exports=async function({win,check,results}){
+const {installCompositeWaits}=require('./npc-composite-waits.cjs');
+const {responseFor}=require('./npc-composite-model-fixture.cjs');
+module.exports=async function({win,check,results,deadlineAt}){
  const dir=path.dirname(process.env.TM_BRIDGE_TEST_REPORT),traffic=[];
  win.webContents.session.webRequest.onBeforeRequest({urls:['http://*/*','https://*/*','ws://*/*','wss://*/*']},(details,callback)=>{
    const u=new URL(details.url);traffic.push({host:u.host,path:u.pathname,blocked:true});callback({cancel:true});
@@ -22,9 +24,9 @@ module.exports=async function({win,check,results}){
  });
  await js(`(async()=>{
    await TM_Changelog.getUnreadCount();await new Promise(r=>setTimeout(r,650));TM_Changelog.markRead();TM_Changelog.close();
-   window.__dailyBrowser={apiAttempts:[],errors:[],initialPlans:0};
+   window.__dailyBrowser={apiAttempts:[],errors:[],initialPlans:0,originalCallers:{},fixtureCalls:[],fixtureErrors:[]};
    for(const name of ['callAI','callAIMessages','callAIWithTools','callAISmart','callAIStream','callAIStreamMessages']){
-     if(typeof window[name]==='function')window[name]=function(){__dailyBrowser.apiAttempts.push(name);throw Error('daily-browser-model-attempt:'+name);};
+     if(typeof window[name]==='function'){__dailyBrowser.originalCallers[name]=window[name];window[name]=function(){__dailyBrowser.apiAttempts.push(name);throw Error('daily-browser-model-attempt:'+name);};}
    }
    addEventListener('error',e=>__dailyBrowser.errors.push(e.message));
    const common={alive:true,age:35,health:90,location:'城内',publicIdentity:true,officialTitle:'',faction:'',factionId:'',isRuler:false,intelligence:65,administration:60,loyalty:80,ambition:20};
@@ -108,17 +110,30 @@ module.exports=async function({win,check,results}){
    assert(saved.source&&saved.status!=='done',JSON.stringify(saved));
  });
  await check('formal consultation completes one question and one bounded follow-up through top-level turns',async()=>{
-   // This fixture replaces only the external narrative inference boundary.
-   // The real end-turn preparation, SimTime commit, systems, NPC dispatch,
-   // save boundary and renderer controls remain active.
-   await js(`(()=>{
+   // The prior local-only phase must use zero model callers. The formal phase
+   // now uses the same external-response fixture as npc-composite, keeping the
+   // production request parser, writeback and canonical saving path intact.
+   assert.deepEqual(await js('__dailyBrowser.apiAttempts'),[]);
+   await js(`void(window.__dailyWaits=(${installCompositeWaits.toString()})(window,${deadlineAt}))`);
+   await js('(()=>{window.__dailyResponseFor=('+responseFor.toString()+');return true;})()');
+   await js(String.raw`(()=>{
+     Object.entries(__dailyBrowser.originalCallers).forEach(([name,original])=>window[name]=original);
+     __dailyBrowser.originalCallers={};
      P.ai={key:'npc-life-fixture',url:'https://npc-life-fixture.invalid/v1',model:'fixture'};
-     window._endTurn_aiInfer=async function(){return{timeRatio:1,shizhengji:'按已知事项推进。',zhengwen:'按既定材料结算。',turnSummary:'日常往来',playerStatus:'办理中',playerInner:'继续处理当前事项。',shiluText:'本回合按已知事项推进。',szjTitle:'日常往来',szjSummary:'按既定材料推进。',hourenXishuo:'',personnelChanges:[],events:[{type:'npc-life-fixture',title:'日常往来',text:'按已知事项推进。'}],char_updates:[],office_assignments:[],fiscal_adjustments:[],changes:[],npc_actions:[],edictActions:{appointments:[],dismissals:[],deaths:[],armyBuilds:[],rewards:[],payArrears:[]}};};
-     if(TM.Endturn&&TM.Endturn.AI&&TM.Endturn.AI.subcalls&&typeof TM.Endturn.AI.subcalls.setupInfra==='function'){
-       const original=TM.Endturn.AI.subcalls.setupInfra;
-       TM.Endturn.AI.subcalls.setupInfra=function(ctx){const configured=original(ctx);ctx.subcalls=ctx.subcalls||{};ctx.subcalls._callEndturnAI=async function(){const parsed={turn_summary:'日常往来',shizhengji_basis:'既有事项材料',shilu_text:'本回合按已知事项推进。',szj_title:'日常往来',shizhengji:'按既定材料推进。',szj_summary:'按既定材料推进。',zhengwen:'按既定材料结算。',events:[{type:'npc-life-fixture',title:'日常往来',text:'按已知事项推进。'}],edict_feedback:[],office_assignments:[],personnel_changes:[],changes:[],resource_changes:{}};const raw=JSON.stringify(parsed),data={choices:[{message:{content:raw},finish_reason:'stop'}],usage:{prompt_tokens:1,completion_tokens:1,total_tokens:2}};return{data,raw,parse:{parsed,raw,repaired:false,truncated:false}};};return configured;};
-     }
-     window.scThreeSystemsAI=undefined;window.aiDigestLongTermActions=undefined;
+     localStorage.setItem('tm_api',JSON.stringify(P.ai));
+     const original=TM.Endturn.AI.subcalls.setupInfra;
+     TM.Endturn.AI.subcalls.setupInfra=function(ctx){const configured=original(ctx),send=ctx.subcalls._callEndturnAI;ctx.subcalls._callEndturnAI=function(body,options){return send(Object.assign({},body,{__compositeFixtureKind:String(options&&options.id||'')}),options);};return configured;};
+     const realTransport=window.fetch;
+     window.fetch=async function(resource,options){
+       if(!String(resource).startsWith('https://npc-life-fixture.invalid/'))return realTransport.apply(this,arguments);
+       const body=JSON.parse(options?.body||'{}'),messages=body.messages||[],prompt=messages.map(m=>typeof m.content==='string'?m.content:'').join('\n'),kind=String(body.__compositeFixtureKind||'');
+       let parsed;try{parsed=window.__dailyResponseFor(kind,prompt);}catch(error){__dailyBrowser.fixtureErrors.push({kind,error:String(error.message||error).slice(0,250)});throw error;}
+       __dailyBrowser.fixtureCalls.push(kind||'direct-producer');
+       const content=typeof parsed==='string'?parsed:JSON.stringify(parsed);
+       const message={choices:[{index:0,message:{role:'assistant',content},finish_reason:'stop'}],usage:{prompt_tokens:1,completion_tokens:1,total_tokens:2}};
+       if(body.stream)return new Response('data: '+JSON.stringify({choices:[{index:0,delta:{content},finish_reason:null}]})+'\n\ndata: [DONE]\n\n',{headers:{'Content-Type':'text/event-stream'}});
+       return new Response(JSON.stringify(message),{headers:{'Content-Type':'application/json'}});
+     };
    })()`);
    async function formalTurn(){
      await js(`(()=>{if(TM.UI&&TM.UI.turnResult&&typeof TM.UI.turnResult.closeTurnResult==='function')TM.UI.turnResult.closeTurnResult();})()`);await settle();
@@ -129,10 +144,17 @@ module.exports=async function({win,check,results}){
      if(await js(`!!document.querySelector(${JSON.stringify(closeLetter)})`))await click(closeLetter);
      assert.equal(await js(`!!document.querySelector('#tm-action-letter-overlay')`),false,'letter overlay must be dismissed before advancing');
      const before=await js('GM.turn');
+     const ticket=await js(`__dailyWaits.arm('turn')`);
      await click('#endturn .et-big');
      await js(`(async()=>{for(let i=0;i<200&&!document.getElementById('cet-ok');i++)await new Promise(r=>setTimeout(r,50));const ok=document.getElementById('cet-ok');if(!ok)throw Error('missing formal end-turn confirmation');ok.click();})()`);
-     await js(`(async()=>{for(let i=0;i<40&&!document.getElementById('post-turn-court-prompt');i++)await new Promise(r=>setTimeout(r,50));if(document.getElementById('post-turn-court-prompt')&&typeof _postTurnCourtChoose==='function')_postTurnCourtChoose(false);})()`);
-     await js(`new Promise((resolve,reject)=>{const t=Date.now();(function poll(){if(!GM.busy&&!GM._endTurnBusy){resolve(true);return;}if(Date.now()-t>90000){reject(new Error('formal npc-life endTurn timeout'));return;}setTimeout(poll,100);})()})`);
+     await js(`(async()=>{for(let i=0;i<200&&!document.querySelector('#post-turn-court-prompt button[onclick="_postTurnCourtChoose(false)"]');i++)await new Promise(r=>setTimeout(r,50));if(!document.querySelector('#post-turn-court-prompt button[onclick="_postTurnCourtChoose(false)"]'))throw Error('formal court prompt missing');})()`);
+     await click('#post-turn-court-prompt button[onclick="_postTurnCourtChoose(false)"]');
+     let committed;
+     try{committed=await js(`__dailyWaits.wait(${ticket})`);}catch(error){
+       const state=await js(`({turn:GM.turn,busy:!!GM.busy,pending:!!GM._endTurnCommitPending,rollback:GM._lastEndTurnRollback||null,validity:GM._lastEndturnValidity||null,fixtureErrors:__dailyBrowser.fixtureErrors,diagnostics:TM.Endturn.Reliability.snapshot().slice(-1)})`);
+       throw Error(String(error.message)+' '+JSON.stringify(state));
+     }
+     assert.equal(committed.invocations,1);assert(committed.commit,'canonical dual-slot commit witness missing');
      await settle();
      await js(`(async()=>{if(typeof _awaitPostTurnJobsById==='function')await _awaitPostTurnJobsById(['npc_behavior']);})()`);
      assert(await js('GM.turn')>before,'formal turn must advance the committed turn');
@@ -158,10 +180,12 @@ module.exports=async function({win,check,results}){
    state=await lifeStatus();assert(state.status==='done'&&state.result&&state.result.followUp&&state.result.followUp.response,JSON.stringify(state));
    results.push({name:'formal-consultation-followup-timeline',status:'PASS',value:{turn:await js('GM.turn'),state,savedFollow}});
  });
- const observation=await js(`({apiAttempts:__dailyBrowser.apiAttempts,errors:__dailyBrowser.errors,turn:GM.turn,plans:TM.NPC.DailyActivities.plans().map(p=>({id:p.id,status:p.status,kind:p.localActivity.kind,steps:p.steps.length,messages:p.messages.length}))})`);
+ const observation=await js(`({apiAttempts:__dailyBrowser.apiAttempts,errors:__dailyBrowser.errors,fixtureCalls:__dailyBrowser.fixtureCalls,fixtureErrors:__dailyBrowser.fixtureErrors,turn:GM.turn,plans:TM.NPC.DailyActivities.plans().map(p=>({id:p.id,status:p.status,kind:p.localActivity.kind,steps:p.steps.length,messages:p.messages.length}))})`);
  assert.deepEqual(observation.apiAttempts,[],'even swallowed model calls fail this gate');
- assert.deepEqual(traffic,[],'even blocked external attempts fail the zero API workflow');
+ assert.deepEqual(traffic,[],'even blocked external attempts fail the offline workflow');
+ assert.deepEqual(observation.fixtureErrors,[],'unsupported fixture protocol must not be hidden by a catch');
+ assert(observation.fixtureCalls.includes('sc1'),'formal inference must consume a real structured response');
  assert.deepEqual(observation.errors,[],'ordinary UI flow must not hide renderer errors');
  fs.writeFileSync(path.join(dir,'daily-browser-evidence.json'),JSON.stringify({observation,externalTraffic:traffic,networkPolicy:'all HTTP/HTTPS/WS/WSS requests denied',inputMethod:'real Chromium DOM controls with hit testing; initial fixture only'},null,2));
- results.push({name:'zero-model-attempts-and-external-network-denial',status:'PASS',value:{modelAttempts:observation.apiAttempts.length,blockedExternalRequests:traffic.length}});
+ results.push({name:'zero-model-attempts-and-external-network-denial',status:'PASS',value:{localModelAttempts:observation.apiAttempts.length,formalFixtureCalls:observation.fixtureCalls.length,blockedExternalRequests:traffic.length}});
 };

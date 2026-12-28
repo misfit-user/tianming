@@ -167,7 +167,7 @@ const SWEEP_OK = /^(AI|API|HTTP|Ctrl|Enter|Esc|Shift|Tab|Alt)$/;
       if (want('person')) await snap(`person${i}`, '人物', `人物窗·${tabs[i]}`);
     }
     await shut();
-    await key('2');
+    await click('nav.rail [data-name="人物"]');
     await wait(1500);
     if (want('finder')) await snap('finder', '人物', '寻人');
     if (pick) {

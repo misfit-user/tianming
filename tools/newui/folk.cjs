@@ -70,7 +70,7 @@ const check = (ok, msg) => { console.log(`  ${ok ? 'PASS' : 'FAIL'} ${msg}`); if
   check(tipText.includes('此地'), '悬停小签写着此地几人');
   await snap('tip');
   // 寻人开人物窗
-  await p.keyboard.press('2');
+  await click('nav.rail [data-name="人物"]');
   await wait(1200);
   const search = await p.evaluate((n) => { const i = document.querySelector('.xr-search'); if (!i) return false; i.value = n; i.dispatchEvent(new Event('input', { bubbles: true })); return true; }, who);
   await wait(500);

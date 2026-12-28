@@ -132,7 +132,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // 方志：寻人开本人人物窗，点「方志」进所在地块，逐签读
   const me = await p.evaluate(() => (window.GM.chars.find((c) => c && c.isPlayer) || {}).name || '');
-  await p.keyboard.press('2');
+  await click('nav.rail [data-name="人物"]');
   await wait(1200);
   await p.evaluate((n) => { const i = document.querySelector('.xr-search'); if (!i) return; i.value = n; i.dispatchEvent(new Event('input', { bubbles: true })); }, me);
   await wait(500);

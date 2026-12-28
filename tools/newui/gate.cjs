@@ -36,7 +36,7 @@ const check = (ok, msg) => { console.log(`  ${ok ? 'PASS' : 'FAIL'} ${msg}`); if
   }
   console.log(`场景${scn}`);
   const buttons = async (who) => {
-    if (!(await p.evaluate(() => !!document.querySelector('.xr.on')))) { await p.keyboard.press('2'); await wait(1200); }
+    if (!(await p.evaluate(() => !!document.querySelector('.xr.on')))) { await click('nav.rail [data-name="人物"]'); await wait(1200); }
     await p.evaluate((n) => { const i = document.querySelector('.xr-search'); if (i) { i.value = n; i.dispatchEvent(new Event('input', { bubbles: true })); } }, who);
     await wait(500);
     const hit = await p.evaluate((n) => { const r = [...document.querySelectorAll('.xr-row')].find((x) => x.dataset.person === n); if (!r) return false; r.querySelector('.xr-main').click(); return true; }, who);

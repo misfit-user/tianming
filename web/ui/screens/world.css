@@ -176,8 +176,9 @@ html[data-docked] :is(.scr-desk.home-map :is(.hm-outline, .hm-mo), .scr-map.home
 /* ---------- 矮窗、窄窗（放在卷尾，压过上面的基础摆法） ---------- */
 /* 手机横屏这样的矮窗（core/viewport.js 的 compact）：看法名牌只留两行；书目那一摞几乎到底，提纲不从屏幕右缘写，挂在账簿底下、书目左边 */
 html[data-layout='compact'] .scr-map.home-map .mm-note { display: none; }
-html[data-layout='compact'] { --tg-t: calc(var(--hm-bar-end) + .25rem); --tg-b: calc(var(--hm-mm-b) + var(--hm-mm-h, 0px) + .25rem); }
-html[data-layout='compact'] .scr-desk.home-map.inmap .hm-outline { right: calc(var(--ro-r) - .25rem); }
+html[data-layout='compact'] { --tg-t: calc(var(--hm-bar-end) + .25rem); --tg-b: max(12.75rem, var(--hm-mm-b) + var(--hm-mm-h, 0px) + .25rem); }
+html[data-layout='compact'] .scr-desk.home-map.inmap .hm-outline { right: var(--ro-r); }
+html[data-layout='compact'] .q-lipai .li-page { gap: .1875rem; padding-inline: .3125rem; }
 
 .q-monthly-notice {
   position: fixed; z-index: 2147483646; left: 50%; bottom: 12vh; transform: translateX(-50%);

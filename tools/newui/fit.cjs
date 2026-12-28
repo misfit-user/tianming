@@ -238,7 +238,7 @@ const audit = (state) => {
   await sweep('home');
 
   // 人物窗：从寻人里点一个有家人的
-  await key('2');
+  await click('nav.rail [data-name="人物"]');
   await wait(1500);
   await p.evaluate((n) => { const i = document.querySelector('.xr-search'); if (i) { i.value = n; i.dispatchEvent(new Event('input', { bubbles: true })); } }, pick);
   // 默认人名只在天启有：别的剧本搜不到时清掉搜索，名册第一人照样能开人物窗

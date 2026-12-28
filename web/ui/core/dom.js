@@ -40,6 +40,13 @@ export function replaceChildren(el, ...children) {
   return append(el, children);
 }
 
+// 番号、地名、官衔长了要换行，只在间隔号后头、括注两边换（样式里配 word-break: keep-all; overflow-wrap: anywhere）
+// 间隔号跟着前一个字，不甩到下一行行首
+export const soft = (t) => String(t || '').split(/(?<=·)(?=.)|(?<=.)(?=[（(])|(?<=[）)])(?=.)/).map((x, i) => {
+  const [, head = x, tail] = /^(.*)(.·)$/.exec(x) || [];
+  return [i ? h('wbr') : null, head, tail ? h('span', { style: { whiteSpace: 'nowrap' } }, tail) : null];
+});
+
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 

@@ -4,7 +4,7 @@
 // 补饷先摊开看欠哪几样、出自哪个库、清了军心回多少；易将是人选横卷；移防能在舆图上点就在图上点，不能的按地名择。
 // 「战事」一卷：正在交锋的、各处民变（墨旗）、战录。经 game.army（adapter/army.js）。
 // 通用一套（非元首坐下）只看所统之兵：scope() 交回统帅名，诸军只列其人所统，册题写「所统」（所知之律：他军之数非其所能知）。
-import { h, replaceChildren } from '../core/dom.js';
+import { h, soft, replaceChildren } from '../core/dom.js';
 import { bus } from '../core/bus.js';
 import { num, numText, numeralStyle, roundSig, cheng } from '../core/numerals.js';
 import { seeker } from '../core/hanzi.js';
@@ -26,8 +26,6 @@ const more = (v) => (v >= 1 ? '一倍有余' : cheng(v));
 const parts = (name) => { const notes = []; const main = name.replace(/\s*[（(]([^）)]*)[）)]/g, (_m, x) => { notes.push(x); return ''; }).trim(); return main ? { main, note: notes.join('，') } : { main: name, note: '' }; };
 // 与舆图同一副旗（mapmarks.css）：兵满三万的双尾，水师的方旗带一道水纹，缺帅的褪色，民变的墨旗
 const flagOf = (r, cls = '') => h('i.ar-qi.' + tierOf(r.soldiers) + (r.naval ? '.navy' : '') + (r.vacant ? '.vacant' : '') + (r.band ? '.band' : '') + cls, h('b', r.band ? '寇' : markOf(r)));
-// 番号、地名要换行，只在间隔号后头换（样式里 word-break: keep-all）
-const soft = (t) => String(t || '').split(/(?<=·)/).flatMap((x, i) => (i ? [h('wbr'), x] : [x]));
 const dotted = (k, v, cls = '') => h('p' + cls, h('span', k), h('i'), h('b', v));
 // 月支由谁承付
 function payer({ rows, self, account }) {

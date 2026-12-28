@@ -6986,8 +6986,8 @@
     },
     {
       "path": "ui/core/dom.js",
-      "sha256": "0e2ba511f5fd229d7dda982a1f974b01886f6d3cc3a71937731d355396093ec4",
-      "size": 2303
+      "sha256": "9db29f3bda8fdb39727fe375c18a581785dbf79eb4374db3d0e927c0ceb811b9",
+      "size": 2794
     },
     {
       "path": "ui/core/hant.js",
@@ -7141,8 +7141,8 @@
     },
     {
       "path": "ui/kit/components/renxuan.js",
-      "sha256": "a40bae4c48f9bbf20ac3265f8eb4ec1a1eba9395323ebec6d7525014dacaf36d",
-      "size": 5320
+      "sha256": "81f0ab5a64aacc26ee35e30beaa026b3dff1dabf256bb61b25ebf531b86dba71",
+      "size": 5327
     },
     {
       "path": "ui/kit/components/tiao.js",
@@ -7196,8 +7196,8 @@
     },
     {
       "path": "ui/kit/xiang.css",
-      "sha256": "302530ef2eabb18813e1027366ebb8adfd50f0f483c5af4c1a6b59ff47b4ef98",
-      "size": 7292
+      "sha256": "0c99334a85d455955946c1a404a0c381d78107b84ef35cec967f96b8491f3c5b",
+      "size": 7468
     },
     {
       "path": "ui/kit/zhangbu.css",
@@ -7386,8 +7386,8 @@
     },
     {
       "path": "ui/screens/army.js",
-      "sha256": "449c7382af410bf9152d54ad0d43990b75df8b264b721b366c7fb7ba83f90dc9",
-      "size": 27529
+      "sha256": "b68932b1d063ad2a6e25f960930063b84b77f79422ae3c468db5e7bb42348c96",
+      "size": 27345
     },
     {
       "path": "ui/screens/atlas.css",

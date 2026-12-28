@@ -32,11 +32,12 @@
 .q-rx > header > .ce-search { flex: 0 1 15rem; min-width: 9rem; }
 .q-rx .q-qianzi { flex: none; }
 .q-rx-strip { position: relative; margin: .875rem -1.75rem 0; }
-.q-rx-row { direction: rtl; display: flex; align-items: flex-start; gap: 1.75rem; min-height: calc(var(--face) * 4 / 3 + 9rem); padding: .5rem 2.25rem .25rem; overflow: auto hidden; overscroll-behavior: contain; scrollbar-width: none; }
-.q-rx-row > .ce-unk { flex: 1; direction: ltr; align-self: center; text-align: center; }
-.q-rx-ren { direction: ltr; flex: none; }
+/* 众人同用一套横格：谁的官衔折了行，大家的数目一齐往下让，仍对得齐 */
+.q-rx-row { direction: rtl; display: grid; grid: repeat(7, auto) / auto-flow auto; justify-content: start; align-content: start; gap: 0 1.75rem; min-height: calc(var(--face) * 4 / 3 + 9rem); padding: .5rem 2.25rem .25rem; overflow: auto hidden; overscroll-behavior: contain; scrollbar-width: none; }
+.q-rx-row > .ce-unk { position: absolute; inset: 0; width: max-content; height: max-content; margin: auto; direction: ltr; }
+.q-rx-ren { direction: ltr; grid-row: 1 / -1; grid-template-rows: subgrid; }
 .q-rx-ren > .q-tie { max-height: calc(var(--face) * 4 / 3); }
-.q-rx-ren > small { margin-inline: -2rem; white-space: nowrap; }   /* 小屏上字有像素保底、像不跟着缩：这一行宁可伸出像外，不折行，几个人的数目才对得齐 */
+.q-rx-ren > small { margin-inline: -1.5rem; text-align: center; text-wrap: balance; word-break: keep-all; overflow-wrap: anywhere; }
 /* 朱笔圈定：圈在姓名上 */
 .q-rx-ren > b { margin-top: .25rem; }
 .q-rx-ren > b > span { display: block; padding: .125rem 1rem .25rem; background: none 50% 50% / 100% 100% no-repeat; }

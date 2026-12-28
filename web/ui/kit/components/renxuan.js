@@ -4,7 +4,7 @@
 //   view(签, 检的字) → { lead, people }：lead 一句（看什么、先后怎么排）；people 的先后即卷上自右而左的先后，
 //     每人 { name, portrait, tie, seal, sub, lines: [[项, 数, 不足?]], notes: [[话, 要紧?]] }
 //   say(人, 签) → { line, notes: [[话, 要紧?, 悬停看的全文?]], acts: [{ label, main, title, run }] }：圈定此人之后卷尾写什么、能做什么（先收卷，再办）
-import { h, append, replaceChildren } from '../../core/dom.js';
+import { h, append, soft, replaceChildren } from '../../core/dom.js';
 import { num } from '../../core/numerals.js';
 import { juan } from './juan.js';
 import { qianzi } from './controls.js';
@@ -35,9 +35,9 @@ export function renxuan({ title, note, lots = [], lot = lots[0]?.value, view, sa
   };
   const turn = (d) => row.scrollBy({ left: d * row.clientWidth * .8, behavior: document.documentElement.dataset.motion === 'less' ? 'auto' : 'smooth' });
   const personEl = (c, i) => h('button.q-xiang.q-rx-ren', { type: 'button', role: 'option', 'aria-selected': 'false', tabIndex: -1, 'data-person': c.name, 'data-hint': hint, onclick: () => pick(i) },
-    xiang(c), h('b', h('span', c.name)), c.sub ? h('small', c.sub) : null,
+    xiang(c), h('b', h('span', c.name)), h('small.sub', soft(c.sub)),
     h('span.nums', (c.lines || []).map(([k, v, low]) => h('span' + (low ? '.low' : ''), h('span', k), h('i'), h('em', num(v))))),
-    (c.notes || []).map(([t, hot]) => h('small' + (hot ? '.low' : ''), t)));
+    (c.notes || []).map(([t, hot]) => h('small' + (hot ? '.low' : ''), soft(t))));
   function mark(i, yes) {
     const el = els[i];
     if (!el) return;

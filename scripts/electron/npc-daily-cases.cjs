@@ -136,6 +136,7 @@ module.exports=async function({win,check,results}){
      await settle();
      await js(`(async()=>{if(typeof _awaitPostTurnJobsById==='function')await _awaitPostTurnJobsById(['npc_behavior']);})()`);
      assert(await js('GM.turn')>before,'formal turn must advance the committed turn');
+     assert.equal(await js('!!GM._endTurnCommitPending'),false,'formal turn commit must have settled');
    }
    async function lifeStatus(){return js(`(()=>{const p=GM._npcPlans.filter(x=>x.localActivity&&x.localActivity.kind==='consultation').slice(-1)[0];return p&&{id:p.id,status:p.status,next:p.nextActorId,messages:p.messages.map(m=>({kind:m.kind,status:m.status,from:m.fromId,to:m.toId})),follow:p.localActivity.followUp||null,result:p.localActivity.result||null};})()`);}
    for(let i=0;i<8;i++){const s=await lifeStatus();if(!s||s.status==='awaiting_feedback'||s.status==='done')break;await formalTurn();}

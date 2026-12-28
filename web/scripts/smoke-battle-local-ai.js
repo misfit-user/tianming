@@ -34,7 +34,7 @@ function testTactics(){
         const range=rng(u);assert(range>CFG.engage+8,sub+' '+weather);
         if(weather==='fog')assert(range<plain);if(weather==='hill')assert(range>plain);
         t.y=u.y+range+3;assert(!pickFoeInRange(u));
-        t.y=u.y+CFG.engage;assert(!pickFoeInRange(u));
+        t.y=u.y+contactDist(u,t);assert(!pickFoeInRange(u));
         t.y=u.y+range*.76;assert.equal(pickFoeInRange(u),t);
         u._holdFire=false;u._fcd=0;enemyAI();const before=u.ammo;moveUnit(u,1/60);
         assert(u.ammo<before,sub+' should actually fire');u._fcd=0;u._holdFire=true;
@@ -52,8 +52,8 @@ function testTactics(){
     for(const energy of [100,15]){
       reset('daishan');const h=add('h','jin','shock',2000,500,{sta:energy}),t=add('t','ming','sword',2000,2100);
       enemyAI();assert(h.sta<=energy);h.order='attack';h.target=t.id;h.stance='charge';
-      for(let i=0;i<360&&dist(h,t)>CFG.engage;i++){moveUnit(h,1/60);state.time+=1/60;}
-      assert(dist(h,t)<=CFG.engage);assert.equal(!!h._charging,energy>22);
+      for(let i=0;i<360&&dist(h,t)>contactDist(h,t);i++){moveUnit(h,1/60);state.time+=1/60;}
+      assert(dist(h,t)<=contactDist(h,t));assert.equal(!!h._charging,energy>22);
       if(energy>22){
         assert(h._chargeRun>=CFG.chargeMinRun);resolveMelee(1/60);
         assert.equal(h._chargedOn,t.id);assert(!h._charging);moveUnit(h,1/60);assert(!h._charging);

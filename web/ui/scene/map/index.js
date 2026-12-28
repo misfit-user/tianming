@@ -1182,6 +1182,7 @@ export async function createMapView(stage, { regions = [], factions = {}, labelL
     get seatsFitted() { return seatsFitted; },                       // 治所挨得太近、城郭（低画质为治所小图）让开过的：府州下标、名、挪了多远、缩到几成（0 为放不下、不画）
     get scatterStats() { return scatter ? scatter.stats : null; },   // 林木、村舍的立体版：几处、分几块、上一帧画了几处多少面、几处正换着、几处小图淡着（低画质为 null）
     get labelsPlaced() { return labels.placed; },
+    get size() { return stage.size; },                               // 画面眼下的宽高（worldToScreen 照它算）：窗口一变，舞台要等这一帧排完版才跟着改，不与 innerWidth 同时
     // 舆图世界坐标落在屏幕上的位置（高度取地形）；第三项为真＝这点在镜头背后（或远过远截面），投出来的位置会翻到画面另一头，不可用
     worldToScreen(x, y) {
       tmp.set(x, heightAt(x, y) * uniforms.uRelief.value + 2, y).project(camera);

@@ -6971,8 +6971,8 @@
     },
     {
       "path": "ui/boot.js",
-      "sha256": "ec2e9529fbc743f752efb3e11b01bae431163734bacdddba9b24dda18d1c3f66",
-      "size": 5293
+      "sha256": "8f7636ba32b61ed37750317cead70129a8aa778b54f4202a729dafe1898d69d1",
+      "size": 5309
     },
     {
       "path": "ui/core/bus.js",
@@ -7115,6 +7115,11 @@
       "size": 5960
     },
     {
+      "path": "ui/kit/components/jing.js",
+      "sha256": "ed40260de8a03ffdfe089ded7ad18bf6e1d342d87ee9d61e6d254e56c794fad3",
+      "size": 2252
+    },
+    {
       "path": "ui/kit/components/juan.js",
       "sha256": "e115bb83cd4607bf6af885b8a41f1299e39fb8f71033e630cc2787946aebbcdd",
       "size": 4027
@@ -7171,8 +7176,13 @@
     },
     {
       "path": "ui/kit/index.js",
-      "sha256": "dde75bb811fb540ff5f1903139fb024bb4417ffe22ae3fc415025cbe33764153",
-      "size": 930
+      "sha256": "728fb8baba7ec2049c052e11215697e4254decb65811e6444e59a4e21020cee5",
+      "size": 990
+    },
+    {
+      "path": "ui/kit/jing.css",
+      "sha256": "612196f9eaf7338403794d4db248b7805bf87f0770aa552dbccab41c4da126bf",
+      "size": 5134
     },
     {
       "path": "ui/kit/ornaments.js",
@@ -7231,8 +7241,8 @@
     },
     {
       "path": "ui/scene/map/index.js",
-      "sha256": "11df429ceca95f95eda23b06d5a89bbfea2ce54025fa855b97154142f0bcfa33",
-      "size": 71632
+      "sha256": "453703a3f36841abb74b5379811d0d924e8505bae1e9e0043b69a73227d1f9fa",
+      "size": 71842
     },
     {
       "path": "ui/scene/map/labels.js",
@@ -7386,13 +7396,13 @@
     },
     {
       "path": "ui/screens/army.css",
-      "sha256": "196004e0f2fb33efc491bdfb55fb2e8a5687cb1e863ca0bcdb09d7ad3b229c5d",
-      "size": 17510
+      "sha256": "94234b04d7c5d89534e9b7565031ee4ef29acbc28befe66882266b023bc535e8",
+      "size": 15828
     },
     {
       "path": "ui/screens/army.js",
-      "sha256": "b68932b1d063ad2a6e25f960930063b84b77f79422ae3c468db5e7bb42348c96",
-      "size": 27345
+      "sha256": "69e1f2a538b5c58fef665867ec31f8916e96f5cc56679e7d888267ce6b4c35a4",
+      "size": 27303
     },
     {
       "path": "ui/screens/atlas.css",
@@ -7591,13 +7601,13 @@
     },
     {
       "path": "ui/screens/mapmarks.css",
-      "sha256": "2cd1fa7b41203a349788170dc8a561a70d0c2ea33202e7dbb5ab90555fbd431f",
-      "size": 9991
+      "sha256": "3740e18f793e3947c45177747928f065d9a137c23f08ed801dac156d146695d8",
+      "size": 4588
     },
     {
       "path": "ui/screens/mapmarks.js",
-      "sha256": "2ca13bc26fe8f11f5689386a0b039aab178020a4fef857e8ff8e471fa56d8374",
-      "size": 28611
+      "sha256": "10991e5523918040460b6e04442c8ab538643ceaa9dca8a4a9a2cfeeefbd6260",
+      "size": 27107
     },
     {
       "path": "ui/screens/mizhao.css",

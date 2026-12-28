@@ -134,7 +134,7 @@ const clone = (v) => JSON.parse(JSON.stringify(v));
     bus.emit('game:changed', {});
 
     row('左营水师').click();
-    check(one('q-face', one('ar-tou')).textContent.includes('已殁') && one('ar-tou').textContent.includes('主将王丙已殁') && one('ar-qi', one('ar-tou')).has('navy') && one('ar-qi', one('ar-tou')).has('vacant'), '主将已殁：像上钤「已殁」，旗褪色；水师的旗另一样');
+    check(one('q-face', one('ar-tou')).textContent.includes('已殁') && one('ar-tou').textContent.includes('主将王丙已殁') && one('q-jing', one('ar-tou')).has('navy') && one('q-jing', one('ar-tou')).has('vacant'), '主将已殁：像上钤「已殁」，旗褪色；水师的旗另一样');
     row('河东牙军').click();
     check(one('q-tie', one('ar-tou')).textContent === '主将' && one('ar-tou').textContent.includes('主将：河东节度使兼观察处置'), '衔太长的不挤在榜题上，写进正文');
     row('诸卫屯军·总览').click();
@@ -187,7 +187,7 @@ const clone = (v) => JSON.parse(JSON.stringify(v));
     was = army('a1').loyalty;
     button('拜将', scroll()).click();
     check(army('a1').commander === '周戊' && was - army('a1').loyalty === 10 && strong(army('a1')) > alone, '拜将：引擎当场换了人，忠诚减十');
-    check(one('ar-tou').textContent.includes('周戊') && one('ar-qi', one('ar-tou')).textContent === '周', '换了将，像与旗跟着换');
+    check(one('ar-tou').textContent.includes('周戊') && one('q-jing', one('ar-tou')).textContent === '周', '换了将，像与旗跟着换');
     book.show('a5');
     act('易将').click();
     check(says().includes('任命发出，候其回报才算数') && !says().includes('忠诚减十'), '军令须经交接的，先说明白');

@@ -3,18 +3,9 @@
 .ar-right > section > h4 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .75rem; margin: 0 0 .25rem; font: 400 var(--fs-3) var(--f-title); letter-spacing: .24em; color: #6a1f12; }
 .ar-right h4 > small { font: var(--fs-1) var(--f-kai); letter-spacing: .04em; color: var(--ink-faint); }
 
-/* ---------- 军旗：与舆图上的同一副样子（mapmarks.css），--qi 定大小 ---------- */
-.ar-qi { --k: calc(var(--qi, 1) * var(--t, 1)); position: relative; flex: none; display: block; width: calc(2rem * var(--k)); height: calc(2.375rem * var(--k)); font-style: normal; filter: drop-shadow(0 .0625rem .125rem rgba(60, 34, 14, .45)); }
-.ar-qi.t1 { --t: .84; }
-.ar-qi.t3 { --t: 1.1; }
-.ar-qi.big { --qi: 1.625; }
-.ar-qi::before { content: ''; position: absolute; left: 0; top: .125rem; bottom: 0; width: calc(.15625rem * var(--qi, 1)); border-radius: .125rem; background: radial-gradient(circle at 40% 30%, #f3d98f, #9b7430) 50% 0 / 100% calc(.25rem * var(--qi, 1)) no-repeat, linear-gradient(90deg, #5a3c22, #2a1a0d); }
-.ar-qi > b { position: absolute; left: calc(.15625rem * var(--qi, 1)); top: calc(.28125rem * var(--qi, 1)); box-sizing: border-box; width: calc(1.8125rem * var(--k)); height: calc(1.4375rem * var(--k)); padding-right: calc(.34375rem * var(--k));
-  display: grid; place-items: center; font: 400 max(calc(1rem * var(--k)), 10px)/1 var(--f-title); color: #fbeed4; text-shadow: 0 1px 1px rgba(60, 10, 4, .8); background: linear-gradient(160deg, #c2402f, #8a2416 60%, #6e1a10); clip-path: polygon(0 0, 100% 0, 78% 50%, 100% 100%, 0 100%); }
-.ar-qi.t3 > b { clip-path: polygon(0 0, 100% 0, 84% 25%, 100% 50%, 84% 75%, 100% 100%, 0 100%); }
-.ar-qi.navy > b { padding: 0 0 calc(.1875rem * var(--k)); clip-path: polygon(0 0, 100% 14%, 100% 86%, 0 100%); background: linear-gradient(180deg, transparent 80%, rgba(246, 236, 210, .65) 80% 88%, transparent 88%), linear-gradient(160deg, #c2402f, #8a2416 60%, #6e1a10); }
-.ar-qi.vacant > b { filter: saturate(.35) brightness(1.06); opacity: .82; }
-.ar-qi.band > b { color: #f0e6d0; background: linear-gradient(160deg, #3d3a35, #1c1a17 70%); clip-path: polygon(0 0, 100% 6%, 80% 50%, 96% 100%, 0 94%); }
+/* ---------- 旌（kit/jing.css，与舆图上同一件）：行首的随行高，卷首与中军的大一号 ---------- */
+.ar-ov .q-jing { --jing: .84; --lift: calc(.4375rem * var(--k)); }
+.ar-ov .q-jing.big { --jing: 1.6; }
 .ar-zhan { flex: none; display: grid; place-items: center; width: 1.625rem; height: 1.625rem; border-radius: 50%; font: 400 var(--fs-3)/1 var(--f-title); color: #fbeed4; background: radial-gradient(circle at 40% 30%, #c2402f, #7d1d12); box-shadow: 0 0 0 1px rgba(60, 10, 4, .6), inset 0 0 0 .125rem rgba(251, 238, 212, .35); }
 .ar-zhan.big { width: 3rem; height: 3rem; font-size: var(--fs-6); }
 
@@ -33,10 +24,10 @@
 .ar-dui.bare { grid-template-columns: minmax(0, 1fr); }
 .ar-dui + .ar-dui { border-top: 1px solid rgba(42, 29, 20, .32); }
 .ar-dui > h4 { position: sticky; top: .5rem; align-self: start; margin: .4375rem 0 .25rem -.5rem; writing-mode: vertical-rl; white-space: nowrap; font: 400 var(--fs-2)/1.2 var(--f-title); letter-spacing: .16em; color: #6a1f12; }
-.ar-jun { position: relative; display: grid; grid-template: 'qi ming shu' auto 'qi zhu ji' auto / calc(2.3rem * var(--qi, 1)) minmax(0, 1fr) auto; align-items: baseline; gap: 0 .5rem; width: 100%; padding: .3125rem .25rem .375rem 0;
+.ar-jun { position: relative; display: grid; grid-template: 'qi ming shu' auto 'qi zhu ji' auto / 1.625rem minmax(0, 1fr) auto; align-items: baseline; gap: 0 .5rem; width: 100%; padding: .3125rem .25rem .375rem 0;
   border: 0; border-bottom: 1px dotted rgba(90, 60, 30, .4); background: none; cursor: pointer; text-align: left; font: var(--fs-1) var(--f-kai); color: var(--ink-faint); }
 .ar-jun:last-child { border-bottom: 0; }
-.ar-jun > :is(.ar-qi, .ar-zhan) { grid-area: qi; align-self: center; }
+.ar-jun > :is(.q-jing, .ar-zhan) { grid-area: qi; place-self: center; }
 .ar-jun > b { grid-area: ming; font: 400 var(--fs-3)/1.4 var(--f-kai); color: var(--ink); text-wrap: pretty; }
 .ar-jun > em { grid-area: shu; justify-self: end; font: 400 var(--fs-3)/1.4 var(--f-title); color: var(--ink); white-space: nowrap; }
 .ar-jun > span { grid-area: zhu; line-height: 1.5; }
@@ -50,8 +41,8 @@
 .ar-jun.on > b { color: var(--verm); }
 .ar-left { container-type: inline-size; }
 @container (max-width: 15rem) {
-  .ar-jun { grid-template: 'qi ming ming' auto 'qi zhu zhu' auto 'qi shu ji' auto / calc(2.1rem * var(--qi, 1)) auto minmax(0, 1fr); }
-  .ar-jun > .ar-qi { align-self: start; margin-top: .125rem; }
+  .ar-jun { grid-template: 'qi ming ming' auto 'qi zhu zhu' auto 'qi shu ji' auto / 1.5rem auto minmax(0, 1fr); }
+  .ar-jun > .q-jing { align-self: start; margin-top: .125rem; }
   .ar-jun > em { justify-self: start; }
   .ar-jun > small { flex-wrap: wrap; row-gap: 0; }
 }

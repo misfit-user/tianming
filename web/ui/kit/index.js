@@ -10,5 +10,6 @@ export { ce, openBooks } from './components/ce.js';
 export { tiao, installTiao } from './components/tiao.js';
 export { clock, lipai } from './components/clock.js';
 export { kewei } from './components/kewei.js';
+export { jing, menOn, tierOf } from './components/jing.js';
 export { xiang } from './components/xiang.js';
 export { renxuan } from './components/renxuan.js';

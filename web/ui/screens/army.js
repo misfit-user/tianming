@@ -1,4 +1,4 @@
-// 军：军籍册。左叶是名册，一军一行：行首就是舆图上那面旗（主将之姓；缺帅的写番号首字、褪色），底下写主将与驻地，行末记兵数与告急、欠饷、在途。
+// 军：军籍册。左叶是名册，一军一行：行首就是舆图上那面旌（主将之姓；缺帅的写番号首字、褪色），底下写主将与驻地，行末记兵数与告急、欠饷、在途。
 //   三样排法：照兵种、照道里（名写在纸边，管着底下几行）、照多寡；上头「告急几支」几个词点一下只看那几支。
 // 右叶是所选一军：主将之像，营阵图（yingzhen.js）与编伍，临阵可当几人、最欠哪一样，月支与旧欠，器械、军情、军令；地脚是能下的处置。
 // 补饷先摊开看欠哪几样、出自哪个库、清了军心回多少；易将是人选横卷；移防能在舆图上点就在图上点，不能的按地名择。
@@ -8,8 +8,8 @@ import { h, soft, replaceChildren } from '../core/dom.js';
 import { bus } from '../core/bus.js';
 import { num, numText, numeralStyle, roundSig, cheng } from '../core/numerals.js';
 import { seeker } from '../core/hanzi.js';
-import { ce, qianzi, quanxuan, juan, renxuan, xiang, pin, tiao, yapaiOff } from '../kit/index.js';
-import { markOf, shortCount, tierOf } from './mapmarks.js';
+import { ce, qianzi, quanxuan, jing, juan, renxuan, tierOf, xiang, pin, tiao, yapaiOff } from '../kit/index.js';
+import { markOf, shortCount } from './mapmarks.js';
 import { yingzhen, campOf, orderOf } from './yingzhen.js';
 
 const toast = (text) => bus.emit('kernel:toast', { text });
@@ -24,8 +24,8 @@ const LACK = { 训练: '最欠操练，练足', 士气: '最欠士气，鼓足',
 const more = (v) => (v >= 1 ? '一倍有余' : cheng(v));
 // 番号里括着的话拆出来作小注：「步兵(长矛刀牌)」
 const parts = (name) => { const notes = []; const main = name.replace(/\s*[（(]([^）)]*)[）)]/g, (_m, x) => { notes.push(x); return ''; }).trim(); return main ? { main, note: notes.join('，') } : { main: name, note: '' }; };
-// 与舆图同一副旗（mapmarks.css）：兵满三万的双尾，水师的方旗带一道水纹，缺帅的褪色，民变的墨旗
-const flagOf = (r, cls = '') => h('i.ar-qi.' + tierOf(r.soldiers) + (r.naval ? '.navy' : '') + (r.vacant ? '.vacant' : '') + (r.band ? '.band' : '') + cls, h('b', r.band ? '寇' : markOf(r)));
+// 与舆图上同一面旌；big 卷首与中军的大一号
+const flagOf = (r, big = false) => jing({ mark: r.band ? '寇' : markOf(r), tier: tierOf(r.soldiers), cls: [big && 'big', r.band && 'band', r.naval && 'navy', r.vacant && 'vacant', r.hot && 'hot'].filter(Boolean).join(' ') });
 const dotted = (k, v, cls = '') => h('p' + cls, h('span', k), h('i'), h('b', v));
 // 月支由谁承付
 function payer({ rows, self, account }) {
@@ -150,7 +150,7 @@ export function createArmy({ root, game, onCourt, onFiscal, onPerson, scope = ()
         xiang(p ? { name: p.name, portrait: p.portrait, tie: [brief && title || '主将'], seal: dead ? '已殁' : '' } : { tie: ['主将'], blank: true }),
         h('b', p ? p.name : says), p ? h('small', `武${num(p.mil)} 智${num(p.intel)}`) : null);
     const word = d.vacant && !p ? d.commanderTitle.replace(/[（(]空?缺[）)]/, '') : p ? [says !== p.name && says !== title ? says : '', brief ? '' : title].filter(Boolean).join('，') : '';
-    return h('header.ar-tou', flagOf(d, '.big'),
+    return h('header.ar-tou', flagOf(d, true),
       h('div', h('h3', soft(d.name)), h('p', `${d.type} · ${basis === 'reported' ? '据奏' : basis === 'revealed' ? '点验' : ''}${people(d.soldiers)}人 · `, loose ? '散在各地' : d.location ? ['驻', soft(d.location)] : '驻地未置'),
         h('p', d.march ? `行军：趋${d.march.to || '某地'}，${d.march.days != null ? `还须${num(d.march.days)}日` : `余${num(Math.max(0, d.march.total - d.march.progress))}回合`}` : soft(numText(d.activity))),
         word ? h('p', d.vacant && !p ? `额设${word}` : `主将：${word}`) : null,
@@ -163,7 +163,7 @@ export function createArmy({ root, game, onCourt, onFiscal, onPerson, scope = ()
     const o = orderOf(d), per = campOf(d.units, d.soldiers).per;
     const box = h('section.ar-ying' + (fresh ? '.fresh' : ''),
       plate('营阵图', loose && !d.routed ? '散在各地' : `行伍${o.word}`, [`一印当${num(per)}人`, d.reported ? '照奏报之数' : ''],
-        yingzhen({ units: d.units, men: d.soldiers, key: d.key, training: d.training, morale: d.morale, routed: d.routed, loose: loose || d.routed, flag: flagOf(d, '.big') })),
+        yingzhen({ units: d.units, men: d.soldiers, key: d.key, training: d.training, morale: d.morale, routed: d.routed, loose: loose || d.routed, flag: flagOf(d, true) })),
       h('div.ar-wu', d.units.map((u, i) => {
         const { main, note: small } = parts(u.name), men = u.sizes.reduce((s, n) => s + n, 0);
         // 尾队可能并入前队，一千人与一千一百人不能合写成两队各一千
@@ -290,10 +290,10 @@ export function createArmy({ root, game, onCourt, onFiscal, onPerson, scope = ()
         : on ? null : h('div.ce-none', h('b', all.length ? '尚无战录' : '四境无警'), h('small', '两军交锋之后，攻守、胜负与折损逐条记在此处')));
   }
   const band = (r) => [
-    h('header.ar-tou', flagOf({ band: true, soldiers: r.followers }, '.big'), h('div', h('h3', r.leader), h('p', `民变 · 聚众${people(r.followers)}人 · 在${r.place}`),
+    h('header.ar-tou', flagOf({ band: true, soldiers: r.followers }, true), h('div', h('h3', r.leader), h('p', `民变 · 聚众${people(r.followers)}人 · 在${r.place}`),
       r.army ? h('p', `能战的${people(r.soldiers)}人，号${r.army}`) : null, r.routed ? h('p.hot', '其军已溃。') : null)),
     r.followers ? h('section.ar-ying', plate('啸聚图', r.routed ? '其军已溃' : '不成营伍', [`一印当${num(campOf([{ mark: '众', rank: 'aux', sizes: [r.followers] }], r.followers).per)}人`],
-      yingzhen({ units: [...(r.soldiers ? [{ mark: '兵', rank: 'horse', sizes: [r.soldiers] }] : []), { mark: '众', rank: 'aux', sizes: [Math.max(1, r.followers - r.soldiers)] }], men: r.followers, key: r.id, training: 40, morale: 40, routed: r.routed, loose: true, flag: flagOf({ band: true, soldiers: r.followers }, '.big') }))) : null,
+      yingzhen({ units: [...(r.soldiers ? [{ mark: '兵', rank: 'horse', sizes: [r.soldiers] }] : []), { mark: '众', rank: 'aux', sizes: [Math.max(1, r.followers - r.soldiers)] }], men: r.followers, key: r.id, training: 40, morale: 40, routed: r.routed, loose: true, flag: flagOf({ band: true, soldiers: r.followers }, true) }))) : null,
     r.since || r.cause ? h('section', h('h4', '始末'), h('p.ar-wen', [r.since ? `起于${r.since}` : '', r.cause ? `起因${r.cause}` : ''].filter(Boolean).join('，'), '。或剿或抚或赈，须下令行之。')) : null
   ];
 

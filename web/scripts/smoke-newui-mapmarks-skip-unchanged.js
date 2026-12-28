@@ -4,7 +4,8 @@
 //   ① 镜头位姿、视口、字号与数据均未变化时，整帧跳过：0 次 worldToScreen、0 次 --mk-s/transform/visibility/d 写入；
 //   ② 仅平移（target 动、dist 不变）时，更新旗位与行军线，不重写父层 --mk-s（免触发整棵旗子树样式重算）；
 //   ③ 缩放（dist 变化）时，更新 --mk-s 一次；
-//   ④ refresh() / preview() 调用后失效缓存，下一帧重新投影落位。
+//   ④ refresh() / preview() 调用后失效缓存，下一帧重新投影落位；
+//   ⑤ 窗口变了：舞台的尺寸比窗口晚一帧跟上，跟上以后诸旗要重摆（原先认窗口的尺寸，旗停在旧处，镜头不动就不归位）。
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -74,13 +75,12 @@ function makeEl(tag, ns) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-mapmarks-skip-'));
   try {
     fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
-    for (const rel of ['screens/mapmarks.js', 'core/dom.js', 'core/numerals.js', 'scene/map/politics.js', 'scene/map/looks.js']) {
+    for (const rel of ['screens/mapmarks.js', 'kit/components/jing.js', 'core/dom.js', 'core/numerals.js', 'scene/map/politics.js', 'scene/map/looks.js']) {
       const dst = path.join(dir, rel);
       fs.mkdirSync(path.dirname(dst), { recursive: true });
       fs.copyFileSync(path.join(UI, rel), dst);
     }
-    fs.mkdirSync(path.join(dir, 'kit'), { recursive: true });
-    fs.writeFileSync(path.join(dir, 'kit/index.js'), 'export const tiao = (el) => el;\n');
+    fs.writeFileSync(path.join(dir, 'kit/index.js'), "export const tiao = (el) => el;\nexport { jing, menOn, tierOf } from './components/jing.js';\n");
 
     globalThis.Node = FakeNode;
     globalThis.document = {
@@ -100,14 +100,16 @@ function makeEl(tag, ns) {
     let frameCb = null;
     let projections = 0;
     const poseState = { target: [500, 0, 400], dist: 1500, polar: 0.7, az: 0 };
+    const size = { w: 1536, h: 864 };
     const map = {
       tier: 'realm',
+      size,
       relief: 1,
       uniforms: { uRelief: { value: 1 } },
       labelStats: { rev: 1 },
       labelsPlaced: [],
       pose: () => ({ target: poseState.target.slice(), dist: poseState.dist, polar: poseState.polar, az: poseState.az }),
-      worldToScreen: (x, y) => { projections++; return [x - poseState.target[0] + 600, y - poseState.target[2] + 400, false]; },
+      worldToScreen: (x, y) => { projections++; return [x - poseState.target[0] + 600 * size.w / 1536, y - poseState.target[2] + 400 * size.h / 864, false]; },
       onFrame: (fn) => { frameCb = fn; },
       realmColorOf: () => '#9e382e'
     };
@@ -135,11 +137,12 @@ function makeEl(tag, ns) {
     ok(typeof frameCb === 'function', 'registered onFrame callback');
     const pinEl = layer.children[1].children[0];
     const routeEl = layer.children[0].children[0];
+    const own = pinEl._stats.setProp;      // 立旌时写的（斜向去处），不是逐帧写的
 
     // ① 首帧：正常写 --mk-s、投影、transform、zIndex、d（不写旗上 CSS 变量 --mk-z）
     frameCb();
     ok(layer._stats.setProp === 1 && layer._stats.setPropNames[0] === '--mk-s', '首帧写入一次 --mk-s');
-    ok(projections > 0 && pinEl._stats.setTransform === 1 && pinEl._stats.setZ === 1 && pinEl._stats.setProp === 0 && routeEl._stats.setAttr >= 1, '首帧落位旗与行军线且直写 zIndex 不写自定义属性');
+    ok(projections > 0 && pinEl._stats.setTransform === 1 && pinEl._stats.setZ === 1 && pinEl._stats.setProp === own && routeEl._stats.setAttr >= 1, '首帧落位旗与行军线且直写 zIndex 不写自定义属性');
     ok(!pinEl.classList.contains('mk-off'), '屏内旗不带 mk-off');
 
     // ② 空闲第二帧：一切未变，整帧跳过
@@ -175,6 +178,14 @@ function makeEl(tag, ns) {
     mm.refresh();
     frameCb();
     ok(projections > 0, 'refresh 后下一帧重新投影落位');
+
+    // ⑦ 窗口变小：这一帧窗口已是新尺寸、舞台还是旧的；下一帧舞台跟上，镜头没动，旗也要挪到新处
+    const pin = layer.children[1].children[0];
+    globalThis.innerWidth = 1024;
+    frameCb();
+    size.w = 1024;
+    frameCb();
+    ok(pin.style.transform.startsWith(`translate(${(520 - 500 + 600 * 1024 / 1536).toFixed(1)}px`), `窗口变小以后旗跟着归位（落在 ${pin.style.transform}）`);
 
     console.log(JSON.stringify({ suite: 'newui-mapmarks-skip-unchanged', passed }));
   } finally {

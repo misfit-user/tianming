@@ -5,7 +5,8 @@
 //   ② 仅平移（target 动、dist 不变）时，更新旗位与行军线，不重写父层 --mk-s（免触发整棵旗子树样式重算）；
 //   ③ 缩放（dist 变化）时，更新 --mk-s 一次；
 //   ④ refresh() / preview() 调用后失效缓存，下一帧重新投影落位；
-//   ⑤ 窗口变了：舞台的尺寸比窗口晚一帧跟上，跟上以后诸旗要重摆（原先认窗口的尺寸，旗停在旧处，镜头不动就不归位）。
+//   ⑤ 窗口变了：舞台的尺寸比窗口晚一帧跟上，跟上以后诸旗要重摆（原先认窗口的尺寸，旗停在旧处，镜头不动就不归位）；
+//   ⑥ 提纲上指着一支军（point）：圈出它那面旗；诸旗重画、并进邻近一面，圈都跟得上。
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -124,11 +125,12 @@ function makeEl(tag, ns) {
       }
     };
 
+    let placed = (ids) => (ids[0] === 'rA' ? rA : ids[0] === 'rB' ? rB : null);
     const mm = createMapMarks({
       layer, map, game,
       isLive: () => true,
       placeOf: (n) => (n === '应天' ? rA : n === '汴京' ? rB : null),
-      regionOf: (ids) => (ids[0] === 'rA' ? rA : ids[0] === 'rB' ? rB : null),
+      regionOf: (ids) => placed(ids),
       knows: () => 'exact',
       sightOfFoes: null,
       onArmy: () => {}, onFoe: () => {}, onRebels: () => {}
@@ -186,6 +188,32 @@ function makeEl(tag, ns) {
     size.w = 1024;
     frameCb();
     ok(pin.style.transform.startsWith(`translate(${(520 - 500 + 600 * 1024 / 1536).toFixed(1)}px`), `窗口变小以后旗跟着归位（落在 ${pin.style.transform}）`);
+
+    // ⑧ 提纲上指着一支军：拱州厢军挨着应天那面旗，先并在里头；后来驻地挪远了，各立各的
+    const rC = { id: 'rC', name: '拱州', center: [528, 424] }, rows = [...game.army.roster().groups[0].rows, { key: 'a2', name: '拱州厢军', soldiers: 900, surname: '赵', location: '拱州', site: { ids: ['rC'], exact: true } }];
+    game.army.roster = () => ({ groups: [{ rows }] });
+    const ringed = () => layer.children[1].children.filter((el) => el.classList.contains('zhi')).map((el) => el.getAttribute('aria-label')).join();
+    ok(mm.spot('a2') === null, '没立旗的，问不出在哪');
+    const regions = { rA, rB, rC };
+    placed = (ids) => regions[ids[0]] || null;
+    mm.refresh();
+    frameCb();
+    ok(String(mm.spot('a2')) === '528,424', '问得出那支军的旗立在哪');
+    mm.point('a2');
+    ok(ringed() === '应天驻军', '并进邻近一面里的，圈那一面：' + ringed());
+    rC.center = [700, 300];
+    mm.refresh();
+    frameCb();
+    ok(ringed() === '拱州驻军', '重画以后各立各的，圈跟到它自己那面：' + ringed());
+    poseState.target[0] += 5000;
+    frameCb();
+    ok(ringed() === '', '出了屏的不圈');
+    poseState.target[0] -= 5000;
+    frameCb();
+    mm.point('a1');
+    ok(ringed() === '应天驻军', '回到屏里又指别的一支：只圈那一支');
+    mm.point('');
+    ok(ringed() === '', '不指了就撤');
 
     console.log(JSON.stringify({ suite: 'newui-mapmarks-skip-unchanged', passed }));
   } finally {

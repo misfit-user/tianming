@@ -10,7 +10,7 @@ import { h, replaceChildren } from '../core/dom.js';
 import { homeMode } from '../core/settings.js';
 import { bus } from '../core/bus.js';
 import { num, numText, yearNum, grade, reignYear } from '../core/numerals.js';
-import { pinned, pinnedFirst, togglePin } from '../core/pins.js';
+import { pinned, pinnedOf, togglePin } from '../core/pins.js';
 import { juan, openScrolls, closeSideScrolls, openBooks, qianzi, pai, sealButton, zhou, keben, btn, clock, lipai, qiPanel, tag, tiao, kaiguan, kewei } from '../kit/index.js';
 import { LOOK_QINGLV_AGED } from '../scene/map/looks.js';
 import { realmTitle } from '../scene/map/labels.js';
@@ -50,13 +50,14 @@ import { createRenwu } from './renwu.js';
 import { createXunren } from './xunren.js';
 import { createShumu } from './shumu.js';
 import { createTiehuang } from './tiehuang.js';
+import { createTigang } from './tigang.js';
 import { openAllVars } from './allvars.js';
 import { openGazette } from './gazette.js';
 import { openAnnals } from './annals.js';
 import { settlementOf, villageFactor } from '../model/settlement.js';
 import { fold } from '../core/hanzi.js';
 import { openSaves } from './saves.js';
-import { createMapMarks, markOf } from './mapmarks.js';
+import { createMapMarks } from './mapmarks.js';
 import { createMapSlips, onTap } from './mapslips.js';
 
 const LAYERS = ['民情', '阶层', '财赋', '军务', '官守', '役政', '势力'];
@@ -172,6 +173,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   const gazette = () => {
     gazetteScroll = openGazette({ game, outer: per.tier !== 'sovereign', self: per.name });
     shumu.look();
+    dockMark();
     return gazetteScroll;
   };
   const dibao = h('div.dibao', { onclick: () => onBook('gazette'), title: '展邸报全卷', style: { cursor: 'pointer' } });
@@ -202,10 +204,14 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     h('div.hm-side', h('div.hm-plate', h('div.hm-namerow', selfName, selfBadges), selfTitle, selfUp, selfEnergy), ring));
   const huang = createTiehuang();
   const corner = h('div.hm-corner', { role: 'group', 'aria-label': '时钟与工具' });
-  // 提纲（照 CK3 的 Outliner）：钉选之人、所掌（通用一套）、诸军；可收起，收放记在本机
-  const outline = h('aside.hm-outline');
-  let outlineOpen = (() => { try { return localStorage.getItem('tm_ui_outline') !== '0'; } catch (_e) { return true; } })();
-  el.append(selfBox, huang.el, corner, li, outline);
+  // 提纲：点一支军，册页在右边翻到它，舆图在左边露出它那面旗
+  const tigang = createTigang({
+    onArmy: (key) => { armyPage.show(key); bringUp(marks.spot(key)); }, onArmies: (want) => armyPage.show('', want), point: (key) => marks.point(key),
+    onPerson: (name) => renwu.show(name), onCharge: (c) => openChargeOf(c)
+  });
+  // 看法名牌底下那一笔墨，从历牌底下刷出来：名牌在 .scr-map 那一层、压在历牌之上，所以墨单画在这一层，排在历牌之前；高随名牌
+  const stroke = h('i.hm-mo', { 'aria-hidden': 'true' });
+  el.append(selfBox, huang.el, corner, stroke, li, tigang.el);
   // 待办的黄签从读数那一件的左边露出来，提纲、邸报让到它下面：它的宽高随账目多少、窗宽变，量给 CSS（--hm-bar-w、--hm-bar-h，world.css 与 atlas.css 用）
   // 优先取 ResizeObserver 自带的 borderBoxSize 且按像素去重：不强迫同步重排，宽高未变不重写根样式变量
   let lastBarW = -1, lastBarH = -1;
@@ -251,7 +257,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
 
   // ---------- 舆图模式 ----------
   // 看法名牌（照 CK3 舆图右下的看法；形制取左下立像旁的人名牌）：头一行当前一法（大字）与一个小箭头，点这一行在上头展开七法（一排瓦当），再点收起；
-  // 第二行天省府三枚小方印（常驻）与检府州一枚放大镜；第三行一句说明（这一法的本义 · 当前一档）。
+  // 第二行天省府三个字（常驻，当前一档钤小印）与检府州一枚放大镜；第三行一句说明（这一法的本义 · 当前一档）。
   // 展着还是收着记在本机 tm_ui_mm（'1' 展着），并写到 <html data-mm="open|fold">，样式照它显隐七法
   const MODE_TIP = { 势力: '各方疆域', 民情: '民心冷暖', 阶层: '各阶层的民心', 财赋: '岁入盈欠', 军务: '兵备缓急', 官守: '吏治清浊', 役政: '徭役轻重' };
   const modeBtn = (ch, name, tip, onclick, value) => h('button.mm', { type: 'button', 'aria-label': name, onclick, dataset: value ? { value } : {} }, h('b', ch), h('small', h('em', name), tip));
@@ -311,8 +317,11 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   // 跨档时：浮签、图说换一级（同一指针下的那一级变了）
   map.onTier((t) => { paintTier(t); shutCard(); });
   // 名牌三行：当前一法与小箭头；天省府与检府州；一句说明。七法（展着时）在名牌之上，图例与检府州的纸签再在其上
-  const mappanel = h('section.mm-panel', legendMap, seekBox, mapChips,
-    h('div.mm-row', curBtn, h('div.mm-tierrow', tierNav, seekBtn), noteEl));
+  const mapPlate = h('div.mm-row', curBtn, h('div.mm-tierrow', tierNav, seekBtn), noteEl);
+  const mappanel = h('section.mm-panel', legendMap, seekBox, mapChips, mapPlate);
+  new ResizeObserver(() => { if (mapPlate.offsetHeight) stroke.style.height = `${mapPlate.offsetHeight}px`; }).observe(mapPlate);
+  // 看法这一叠多高（图例、七法展着时往上长）：提纲的下沿让着它（world.css）
+  new ResizeObserver(() => { if (mappanel.offsetHeight) document.documentElement.style.setProperty('--hm-mm-h', `${mappanel.offsetHeight}px`); }).observe(mappanel);
   // 舆图上的纸：浮签、图说、可为单、点选条（screens/mapslips.js）
   const slips = createMapSlips({
     map, game, role, regionAt: (i) => mapRegionList[i], realmName: (fid) => ((fid && factions[fid]) || {}).name || '', isSeat: (name) => seatNames.has(name),
@@ -632,6 +641,14 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     requestAnimationFrame(step);
   }
 
+  // 那一处已在舆图露着的那一块里，镜头不动；被册页挡着、出了屏，才飞过去
+  function bringUp(center) {
+    if (!center || dive.mode !== 'map' || dive.busy) return;
+    const [x, y, behind] = map.worldToScreen(center[0], center[1]), [l, r] = openSpan(), pad = innerHeight * 0.1;
+    if (!behind && x > l + pad && x < r - pad && y > 2 * pad && y < innerHeight - pad) return;
+    flyMapTo(center, Math.min(map.pose().dist, 900));
+  }
+
   // 舆图看法：民情、阶层、财赋、军务、官守、役政按老舆图的计分分档淡染；势力为本色。书案上的绢图随之重画
   let layer = null, layerLabel = '势力', layerTok = 0;
   function legendOf(l) {
@@ -767,7 +784,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   // 器物名目跟着器物走，字心对着锚点（器物上方）；挡在面板后面的就藏起来。平时不显，指到那件才浮出（screens.css）
   study.onFrame(() => {
     if (!el.classList.contains('on')) return;
-    const covered = [left, shumu.el, dock, topbar, selfBox, huang.el, corner, outline].map((n) => n.getBoundingClientRect());
+    const covered = [left, shumu.el, dock, topbar, selfBox, huang.el, corner, tigang.el].map((n) => n.getBoundingClientRect());
     for (const t of tagEls) {
       const a = study.anchors[t.dataset.k];
       if (!a) continue;
@@ -884,7 +901,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     const place = String(per.location || '').split('·')[0];
     const near = per.tier === 'sovereign' ? [] : people.filter((c) => c !== me && place && String(c.location || '').split('·')[0] === place);
     // 钉选之人排在近臣之前（core/pins，与老正式界面同一份）
-    const pins = pinnedFirst(people.filter((c) => c !== me && c.alive !== false)).filter((c) => pinned(c));
+    const pins = pinnedOf(people.filter((c) => c !== me && c.alive !== false));
     const shown = [...new Set([me, ...pins, ...near, ...people.filter((c) => c !== me && c.portrait && !near.includes(c))].filter(Boolean))].slice(0, 4);
     replaceChildren(faces, shown.map((c) => zhou({ name: c.name, src: c.portrait, title: [c.name, c.title].filter(Boolean).join(' · '), onclick: () => renwu.show(c.name) })));
     facesPanel.querySelector('.q-ti small').textContent = `${num(people.length)}人`;
@@ -1009,46 +1026,11 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     huang.set(items);
     paintOutline();
   }
-  // 提纲：钉选之人、所掌、左近、诸军，空段不列；人可右键出可为单。钉选之人空着时，段名那一行写一句怎么添（不另占一行）。
-  // 诸军分「告急」「行军」两段（元首档；通用一套是「所统之兵」一段），段名后记合这一段的总数、各列至多五部——
-  // 告急、行军由段名说，不再每行挂小签（同志 11-30：红旗、红签一列一列的，像页游）。军前一枚小瓦当，写舆图上那面旗上的字
-  // （mapmarks.js 的 markOf：主将之姓，缺帅写番号首字），下行写驻地（行军的写去处）与兵数
   function paintOutline() {
-    const face = (c) => h('i.hm-oface', c.portrait ? h('img', { src: c.portrait, alt: '', decoding: 'async', onerror: (e) => e.target.remove() }) : null, [...(c.name || '？')][0]);
-    const people = game.select.characters().filter((c) => pinned(c)).slice(0, 8).map((c) =>
-      h('button.hm-row', { type: 'button', dataset: { person: c.name }, title: [c.name, c.title, c.location].filter(Boolean).join(' · '), onclick: () => renwu.show(c.name) },
-        face(c), h('b', c.name), h('small', c.title || c.location || '')));
-    const KIND = { region: '地', circuit: '道', army: '兵', office: '署', household: '家' };
-    const charges = standing ? standing.charges.map((c) => h('button.hm-row', { type: 'button', title: c.name, onclick: () => openChargeOf(c) },
-      h('i.hm-oicon', KIND[c.kind] || '掌'), h('b', c.name.replace(/布政使司$/, '')), h('small', c.kind === 'army' ? `${num(c.soldiers)}人` : c.kind === 'office' ? (c.staff != null ? `在任${num(c.staff)}` : c.title) : ''))) : [];
     let armies = [];
     try { armies = game.army.roster().groups.flatMap((g) => g.rows); } catch (_e) { armies = []; }
-    const armyTip = (a) => {
-      const lines = [`主将　${a.vacant ? '缺帅' : a.commander}`, `驻　${a.location || '未详'}`, `兵　${num(a.soldiers)}人`];
-      if (a.march) lines.push(`行军　趋${a.march.to || '他处'}${a.march.total ? `　${num(a.march.progress)}/${num(a.march.total)}回合` : ''}`);
-      if (a.hot) lines.push('军情告急');
-      return { title: a.name, text: [...lines, '', '点开翻军务'].join('\n') };
-    };
-    // words：一段里告急、行军混在一起（所统之兵）时，小字里写明
-    const armyRow = (a, words = false) => tiao(h('button.hm-row', { type: 'button', 'aria-label': a.name, onclick: () => armyPage.show(a.key) },
-      h('i.hm-oicon' + (a.vacant ? '.vacant' : ''), markOf(a)), h('b', a.name),
-      h('small', [words && a.hot ? '告急' : '', a.march && a.march.to ? `趋${a.march.to}` : a.location, `${num(a.soldiers)}人`].filter(Boolean).join(' · '))), () => armyTip(a));
-    // 通用一套：所统之兵（所掌里已列着这支兵就不重列）；元首：告急的、行军的各一段（又告急又在行军的归告急，小字写去处）
-    const own = standing && !standing.charges.some((c) => c.kind === 'army') ? armies.filter((a) => a.commander === per.name) : [];
-    const hot = standing ? [] : armies.filter((a) => a.hot);
-    const moving = standing ? [] : armies.filter((a) => !a.hot && a.march);
-    // 左近（通用一套，照 CK3 提纲里身边之人）：与本人同城同府的人，按品秩取前六位，题头记总数——左近可登门谒见，远方才传书
-    const near = standing ? nearby() : [];
-    const nearRows = near.slice(0, 6).map((c) => h('button.hm-row', { type: 'button', dataset: { person: c.name }, onclick: () => renwu.show(c.name) },
-      face(c), h('b', c.name), h('small', [c.office, c.rank.label].filter(Boolean).join(' · '))));
-    const sec = (title, rows, empty, total = rows.length) => (rows.length || empty ? h('section' + (rows.length ? '' : '.empty'), h('h4', h('span', title), rows.length ? h('small', num(total)) : h('small.hm-ohint', empty)), rows) : null);
-    const toggle = () => { outlineOpen = !outlineOpen; try { localStorage.setItem('tm_ui_outline', outlineOpen ? '1' : '0'); } catch (_e) { /* 只这一回 */ } paintOutline(); };
-    outline.classList.toggle('shut', !outlineOpen);
-    // 题头：「提纲」与一个小箭头（同右下看法名牌），点之收起、再点展开
-    replaceChildren(outline, h('header', h('button', { type: 'button', title: outlineOpen ? '收起提纲' : '展开提纲', 'aria-expanded': String(outlineOpen), onclick: toggle }, h('i', { 'aria-hidden': 'true' }), h('b', '提纲'))),
-      outlineOpen ? [sec('钉选之人', people, '右键人像可钉选'), standing ? sec('所掌', charges, '') : null, sec('左近', nearRows, '', near.length),
-        standing ? sec('所统之兵', own.slice(0, 5).map((a) => armyRow(a, true)), '', own.length)
-          : [sec('告急', hot.slice(0, 5).map((a) => armyRow(a)), '', hot.length), sec('行军', moving.slice(0, 5).map((a) => armyRow(a)), '', moving.length)]] : null);
+    const sovereign = per.tier === 'sovereign';
+    tigang.paint({ self: sovereign ? '' : per.name, armies, hearts: sovereign, people: pinnedOf(game.select.people()), charges: standing ? standing.charges : [], near: standing ? nearby() : [] });
   }
   // 左近之人：内核判为同地（谒见能否登门同一条），且落在舆图同一府州——两条缺一不可：
   // 内核按地名首段认，写了省名的「南直隶·桐城」与「南直隶·太仓」也算同地；舆图府州又太粗，蓟州、京师同属顺天府
@@ -1722,6 +1704,9 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     for (const p of BOOKS) if (p !== keep && p.opened) p.hide('swap');
   }
   bus.on('xunren:shown', () => clearRight(xunren));
+  // 右边停着一扇（册、寻人、邸报卷）：提纲、看法名牌是从屏幕右缘刷进来的，册页盖不全，整个收起（world.css）
+  const dockMark = () => document.documentElement.toggleAttribute('data-docked', openBooks() > 0 || xunren.opened || openScrolls() > openScrolls({ asking: true }));
+  for (const turned of ['ce:turned', 'juan:shut', 'xunren:shown', 'xunren:hidden']) bus.on(turned, dockMark);
   function openDocket(id) {
     leaveDeskScene();
     docket.open(id);

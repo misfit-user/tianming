@@ -1,14 +1,15 @@
 /* 舆图为家（典章「主画面」＝舆图为家；?home=map 开发时临时改）。格局照 CK3：
-   左下立像与一圈圆钮（五渠道、回案），左上邸报，右上读数一件、左边露着待办的黄签、右边摞着书目，右下时钟与工具，舆图看法在时钟之上。
-   器物（印、刻本、书根、九品刻度）与御案为家同一套，只换摆法。 */
+   左下立像与一圈圆钮（五渠道、回案），左上邸报，右上读数一件、左边露着待办的黄签、右边摞着书目，其下提纲，右下时钟与工具，舆图看法在时钟之上。
+   三样材质：纸上写消息（邸报、账簿、黄签、历牌），墨上写舆图里的事（名牌、看法、提纲——kit/ornaments.js 的 --bi-*），其余是器物（立像、书、印）。 */
 
 .scr-desk .hm-me, .scr-desk .hm-alerts, .scr-desk .hm-corner { display: none; }
 .scr-desk.home-map .hm-me, .scr-desk.home-map .hm-alerts, .scr-desk.home-map .hm-corner { display: flex; }
 .scr-desk.home-map .dock, .scr-desk.home-map .left > .q-qi { display: none; }
 
 /* 入图、飞行时界面不撤：舆图就是家；案上牙牌、提示照旧只在案前（飞行途中不接点击） */
-.scr-desk.home-map.inmap > *:not(.tags):not(.hint) { opacity: 1; pointer-events: auto !important; }
-.scr-desk.home-map.flying > *:not(.tags):not(.hint) { opacity: 1; pointer-events: none !important; }
+.scr-desk.home-map.inmap > *:not(.tags, .hint) { opacity: 1; }
+.scr-desk.home-map.inmap > *:not(.tags, .hint, .hm-mo, .hm-outline) { pointer-events: auto !important; }
+.scr-desk.home-map.flying > *:not(.tags, .hint) { opacity: 1; pointer-events: none !important; }
 
 /* ---------- 右上一组：读数在当中（样式见 kit/readout.css、kit/zhangbu.css），右边一摞书是书目（kit/qi.css 的 .q-shugen），左边从纸底下露出待办的黄签 ---------- */
 .scr-desk.home-map .rail { top: var(--ro-t); }
@@ -43,7 +44,7 @@ body:has(.rw.on, .zw.on) .scr-desk.home-map :is(.left, .hm-me) { visibility: hid
 
 /* ---------- 左下立像：画框里是本人，左下角压一方印（元首国号、余者本姓）；右侧名牌、精力，其下一圈圆钮 ---------- */
 .scr-desk.home-map .hm-me { position: fixed; left: 1.125rem; bottom: 1rem; align-items: flex-end; gap: .875rem; }
-.hm-xiang { position: relative; flex: none; width: 8.75rem; height: 11.25rem; padding: .4375rem; border: 0; cursor: pointer;
+.hm-xiang { position: relative; z-index: 1; flex: none; width: 8.75rem; height: 11.25rem; padding: .4375rem; border: 0; cursor: pointer;
   background: linear-gradient(180deg, #3a2416, #1a0e07); box-shadow: 0 .625rem 1.5rem rgba(10, 5, 2, .7), inset 0 0 0 1px rgba(236, 210, 154, .5), inset 0 0 0 .3125rem #24150b, inset 0 0 0 calc(.3125rem + 1px) rgba(201, 164, 92, .45);
   transition: transform var(--t-2) var(--ease-out); }
 .hm-xiang:hover { transform: translateY(-.1875rem); }
@@ -57,8 +58,9 @@ body:has(.rw.on, .zw.on) .scr-desk.home-map :is(.left, .hm-me) { visibility: hid
   box-shadow: 0 .25rem .625rem rgba(10, 5, 2, .6); }
 
 .hm-side { display: flex; flex-direction: column; gap: .625rem; padding-bottom: .125rem; }
-.hm-plate { display: flex; flex-direction: column; gap: .1875rem; min-width: 12rem; max-width: 22rem; padding: .5rem 1rem .5625rem .875rem;
-  background: linear-gradient(90deg, rgba(26, 14, 7, .92), rgba(26, 14, 7, .78) 70%, rgba(26, 14, 7, 0)); box-shadow: inset .1875rem 0 0 var(--verm); color: var(--ivory); }
+/* 名牌：一笔墨从画框底下往右刷出来，名字写在墨上 */
+.hm-plate { display: flex; flex-direction: column; gap: .1875rem; box-sizing: border-box; min-width: 17rem; max-width: 27.5rem; margin-left: -1.75rem; padding: .625rem 6.25rem .6875rem 2.375rem;
+  border-image: var(--bi-r) 0 52% 0 0 fill / 0 7rem 0 0; color: var(--ivory); }   /* 右头飞白定长 7rem，字都落在饱墨那一段 */
 .hm-namerow { display: flex; align-items: center; gap: .625rem; }
 .hm-namerow > b { font: 400 var(--fs-6) var(--f-title); letter-spacing: .18em; line-height: 1.2; color: #f3e2b8; text-shadow: 0 1px 3px rgba(0, 0, 0, .8); }
 .hm-badges { display: flex; gap: .375rem; }
@@ -97,7 +99,8 @@ body:has(.rw.on, .zw.on) .scr-desk.home-map :is(.left, .hm-me) { visibility: hid
    日期写在历牌上（kit/components/clock.js 的 lipai；书案为家没有历牌，日期仍在顶栏的时钟里） */
 :root { --hm-edge: 1.125rem; --hm-foot: 1rem; --hm-card-w: 8.75rem; --hm-seal-in: 1.5rem;
   --hm-side-w: calc(4 * 3rem + 3 * .5rem + .75rem + var(--speed-w));   /* 工具四枚瓦当、调速凹槽与缝 */
-  --hm-side-r: calc(var(--hm-edge) + var(--hm-card-w) - var(--hm-seal-in) + var(--seal) + .5rem); }   /* 历牌左沿往左让出推演印（压进历牌 --hm-seal-in），再空 .5rem */
+  --hm-side-r: calc(var(--hm-edge) + var(--hm-card-w) - var(--hm-seal-in) + var(--seal) + .5rem);   /* 历牌左沿往左让出推演印（压进历牌 --hm-seal-in），再空 .5rem */
+  --hm-mm-b: calc(var(--hm-foot) + .125rem + 3rem + .625rem); }   /* 看法名牌的底：工具一排之上 .625rem */
 .scr-desk.home-map .q-lipai { position: fixed; right: var(--hm-edge); bottom: var(--hm-foot); }
 .scr-desk:not(.home-map) .q-lipai { display: none; }
 .scr-desk.home-map .hm-corner { position: fixed; z-index: 2; right: var(--hm-side-r); bottom: calc(var(--hm-foot) + .125rem); box-sizing: border-box; width: var(--hm-side-w);
@@ -123,52 +126,56 @@ body:has(.rw.on, .zw.on) .scr-desk.home-map :is(.left, .hm-me) { visibility: hid
 .scr-desk.home-map .hm-corner .q-clock > .tuiyan:disabled { filter: grayscale(.5) brightness(.85); transform: none; }
 
 /* ---------- 看法名牌：在工具一排之上 .625rem，与它同宽同右沿 ---------- */
-.scr-map.home-map .mm-panel { right: var(--hm-side-r); bottom: calc(var(--hm-foot) + .125rem + 3rem + .625rem); }
-.scr-map.home-map .mm-row { width: var(--hm-side-w); }
+.scr-map.home-map .mm-panel { right: var(--hm-side-r); bottom: var(--hm-mm-b); }
+.scr-map.home-map .mm-row { width: var(--hm-side-w); background: none; }
+/* 名牌底下那一笔（desk.js 的 stroke）：右头压在历牌、推演印底下，往左刷过名牌再飞白 */
+.scr-desk .hm-mo { display: none; }
+.scr-desk.home-map.inmap:not(.flying) .hm-mo { display: block; position: fixed; right: calc(var(--hm-edge) + 2rem); bottom: var(--hm-mm-b); width: 32rem; height: 5.75rem; pointer-events: none; border-image: var(--bi-l) 0 0 0 52% fill / 0 0 0 10.5rem; }
 .scr-map.home-map .back { display: none; }
 
-/* ---------- 提纲（照 CK3 的 Outliner）：右上读数之下；钉选之人、所掌、左近、诸军，可收起 ----------
-   形制同右下的看法名牌（同志 11-30：原先的盒子、红旗、红签「像页游」）：不画框、不挂签，深色一抹自右向左淡入舆图，右沿一道朱线，字靠右。
-   题头「提纲」大字与一个小箭头（点之收起、再点展开）；段名小字靠右、右头记数，底下一道淡金线自右向左淡去；
-   一行一事：右头一枚小瓦当（军写旗上那个字，所掌写地道署家兵）或圆框人像，左边名字与一行小字 */
+/* ---------- 提纲（screens/tigang.js）：账簿、书目之下，历牌之上，一笔笔墨从屏幕右缘往左刷，一事一笔，字多长墨就多长 ----------
+   每段一笔题头，告急那一笔用朱，其余皆墨；一行右头是旗上那个字（或画框里的小像），字靠右，要紧的先说、写浅朱。墨与墨之间的空处不接指针，照常点图、拖图 */
+:root { --tg-t: calc(max(var(--hm-bar-end), var(--ro-t) + var(--shu-n, 10) * var(--shu-h)) + .75rem);   /* 上沿：账簿、书目两样里低的那一样之下 */
+  --tg-b: max(12.75rem, var(--hm-mm-b) + var(--hm-mm-h, 0px) + .5rem); }   /* 下沿离屏底：历牌之上；看法那一叠展着图例、七法时更高，让到它之上 */
 .scr-desk .hm-outline { display: none; }
-.scr-desk.home-map .hm-outline { position: fixed; right: 5.5rem; top: calc(var(--hm-bar-end) + .5rem); width: 17rem; max-height: calc(100vh - 14rem - var(--hm-bar-end)); display: block; overflow: hidden auto; scrollbar-width: none;   /* 整张提纲一处滚动，不分段各滚各的；不画滑动条（同志 11-30） */
-  box-sizing: border-box; padding: .375rem .875rem .625rem 2.5rem;
-  background: linear-gradient(270deg, rgba(26, 14, 7, .9), rgba(26, 14, 7, .76) 62%, rgba(26, 14, 7, 0)); box-shadow: inset -.1875rem 0 0 var(--verm); }
+.scr-desk.home-map.inmap:not(.flying) .hm-outline { position: fixed; right: 0; top: var(--tg-t); max-height: calc(100vh - var(--tg-t) - var(--tg-b));
+  display: flex; flex-direction: column; align-items: flex-end; gap: .625rem; padding-left: .5rem; overflow: hidden auto; scrollbar-width: none; pointer-events: none; animation: tg-more linear; animation-timeline: scroll(self); }
 .scr-desk.home-map .hm-outline::-webkit-scrollbar { display: none; }
-.scr-desk.home-map .hm-outline.shut { width: auto; min-width: 9rem; padding-bottom: .375rem; }
-.hm-outline > header { position: sticky; top: -.375rem; z-index: 1; margin: -.375rem -.875rem 0 -2.5rem; padding: .375rem .875rem .125rem 2.5rem;
-  background: linear-gradient(270deg, rgba(26, 14, 7, .97), rgba(26, 14, 7, .86) 62%, rgba(26, 14, 7, 0)); }   /* 滚动时题头留在上头，底下的行从它下面过 */
-.hm-outline > header > button { display: flex; align-items: center; justify-content: flex-end; gap: .5rem; width: 100%; min-height: max(1.75rem, 24px); padding: 0; border: 0; cursor: pointer; background: none; }   /* 至少一指高 */
-.hm-outline > header b { font: 400 var(--fs-6) var(--f-title); letter-spacing: .18em; text-indent: .18em; line-height: 1.2; color: #f3e2b8; text-shadow: 0 1px 3px rgba(0, 0, 0, .8); transition: color var(--t-2); }
-.hm-outline > header i { width: .875rem; height: .875rem; background: var(--ic-chev) center / contain no-repeat; opacity: .7; transform: rotate(90deg); transition: transform var(--t-2) var(--ease-out), opacity var(--t-2); }   /* 展着朝上（收回去），收着朝下（往下展开） */
-.hm-outline.shut > header i { transform: rotate(-90deg); }
-.hm-outline > header > button:hover b { color: #fff3cf; }
-.hm-outline > header > button:hover i { opacity: 1; }
-.hm-outline > header > button:focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 3px; }
-.hm-outline > section { margin-top: .5rem; }
-/* 段名：小字靠右、右头记数；钉选之人空着时右头换一句怎么添（窄了折到下一行） */
-.hm-outline h4 { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; column-gap: .625rem; margin: 0 0 .1875rem; padding-bottom: .25rem; font: 400 var(--fs-1) var(--f-kai); letter-spacing: .25em; color: rgba(236, 210, 154, .72);
-  background: linear-gradient(270deg, rgba(201, 164, 92, .5), rgba(201, 164, 92, 0) 85%) bottom / 100% 1px no-repeat; }
-.hm-outline h4 > small { letter-spacing: 0; color: var(--ivory-soft); }
-.hm-outline h4 > small.hm-ohint { letter-spacing: .04em; color: rgba(201, 184, 150, .55); }   /* 类名别用 hint：书案上「点案上舆图」那句也叫 .hint，会被拉到屏幕底下 */
-/* 一行一事：字靠右，右头一枚小瓦当或圆框人像；指到时字提亮，不画底 */
-.hm-row { display: grid; grid-template-columns: minmax(0, 1fr) 1.75rem; grid-template-rows: auto auto; column-gap: .625rem; align-items: center; width: 100%; padding: .25rem 0;
-  border: 0; cursor: pointer; text-align: right; background: none; color: var(--ivory); }
-.hm-row > i { grid-column: 2; grid-row: 1 / span 2; transition: filter var(--t-2), box-shadow var(--t-2); }
-.hm-row > b { grid-column: 1; grid-row: 1; font: 400 var(--fs-3) var(--f-kai); letter-spacing: .08em; color: #f3e2b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color var(--t-2); }
-.hm-row > small { grid-column: 1; grid-row: 2; font-size: var(--fs-1); color: var(--ivory-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hm-row:hover > b { color: #fff3cf; }
-.hm-row:hover > i { filter: brightness(1.15); }
-.hm-row:focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 1px; }
-/* 人：圆框小像（剧本未给立像的是粉本，写名字首字，同寻人） */
-.hm-oface { position: relative; display: grid; place-items: center; width: 1.75rem; height: 1.75rem; border-radius: 50%; overflow: hidden;
-  font: 400 max(.875rem, 12px)/1 var(--f-title); font-style: normal; color: var(--face-ink); background: var(--face-blank); box-shadow: 0 0 0 1px rgba(214, 178, 98, .7), 0 1px 3px rgba(0, 0, 0, .6); }
-.hm-oface > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 14%; }
-/* 军、所掌：一枚小瓦当（同右缘书目），写一个金字；缺帅的军褪色 */
-.hm-oicon { display: grid; place-items: center; width: 1.75rem; height: 1.75rem; border-radius: 50%; font: 400 max(.875rem, 12px)/1 var(--f-title); font-style: normal; color: #ecd29a;
-  background: var(--wadang); box-shadow: var(--wadang-sh); text-shadow: 0 1px 1px rgba(0, 0, 0, .7); }
-.hm-oicon.vacant { filter: saturate(.35) brightness(.85); }
+@keyframes tg-more { 0% { mask-image: linear-gradient(#000 calc(100% - 2.5rem), transparent); } 2%, 98% { mask-image: linear-gradient(transparent, #000 1.5rem calc(100% - 2.5rem), transparent); } 100% { mask-image: linear-gradient(transparent, #000 1.5rem); } }   /* 上下还有没露出来的：那一头渐隐；没得滚的，这条动画不生效 */
+.tg { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: .125rem; }
+.tg > button { box-sizing: border-box; margin-right: -1rem; border: 0; cursor: pointer; pointer-events: auto; font-family: var(--f-kai); text-align: right; color: var(--ivory); background: none; border-image: var(--bi) 0 0 0 38% fill / 0 0 0 5rem; transition: transform var(--t-2) var(--ease-out); }   /* 左头飞白那一截定长 5rem，字再多也只拉长饱墨的那一段 */
+.tg > button:hover { transform: translateX(-.5rem); }
+.tg > button:focus { outline: 0; }
+.tg > button:focus-visible { outline: 2px solid var(--gold-hi); outline-offset: -2px; }
+.tg > .xin { animation: tg-shua var(--t-3) var(--ease-out) backwards; animation-delay: calc(var(--i, 0) * 45ms); }
+@keyframes tg-shua { from { clip-path: inset(0 0 0 100%); } to { clip-path: inset(0); } }
+:root[data-motion='less'] .tg > .xin { animation: none; }
+.tg-t { --bi: var(--bi-t); display: flex; align-items: center; gap: .625rem; height: max(2.25rem, 28px); padding: 0 2rem 0 4.5rem; }
+.tg.zhu > .tg-t { --bi: var(--bi-zhu); }
+.tg-t > i { width: .75rem; height: .75rem; background: var(--ic-chev) center / contain no-repeat; opacity: .8; transform: rotate(-90deg); transition: transform var(--t-2) var(--ease-out); }   /* 收着朝下，展着朝上 */
+.tg-t[aria-expanded='true'] > i { transform: rotate(90deg); }
+.tg-t > b { font: 400 var(--fs-5)/1 var(--f-title); letter-spacing: .2em; text-indent: .2em; color: #fbeed4; }
+.tg-t > span { font-size: var(--fs-2); color: #f3d7a8; }
+.tg-r { --bi: var(--bi-4); display: grid; grid-template-columns: auto max(1.75rem, 22px); align-content: center; column-gap: .5rem; min-height: max(3rem, 40px); max-width: max(28rem, 356px); padding: .25rem 1.875rem .25rem 4.25rem; }
+.tg-r:nth-child(4n + 2) { --bi: var(--bi-1); }
+.tg-r:nth-child(4n + 3) { --bi: var(--bi-2); }
+.tg-r:nth-child(4n) { --bi: var(--bi-3); }
+.tg-r > b { font: 400 var(--fs-3)/1.4 var(--f-kai); letter-spacing: .08em; color: #f6e8c6; white-space: nowrap; transition: color var(--t-2); }
+.tg-r:hover > b { color: #fffbea; }
+.tg-r > b > span { margin-right: .75em; font-size: var(--fs-1); letter-spacing: .04em; color: #cdb787; }
+.tg-r > small { grid-column: 1; font-size: var(--fs-1); line-height: 1.4; letter-spacing: .04em; color: var(--ivory-soft); word-break: keep-all; }
+.tg-r > small:empty { display: none; }
+.tg-r em { font-style: normal; margin-right: .5em; color: #f0977a; }
+.tg-r > i { grid-area: 1 / 2 / span 2; place-self: center; font-style: normal; }
+.tg-z { font: 400 max(1.5rem, 18px)/1 var(--f-title); color: #e9c983; text-shadow: 0 1px 2px rgba(0, 0, 0, .8); }
+.tg-z.vacant { color: #9c8c70; }   /* 缺帅的军，旗也是褪色的 */
+.tg-face { position: relative; display: grid; place-items: center; width: 1.75rem; height: 2.125rem; overflow: hidden; font: 400 max(1rem, 13px)/1 var(--f-title); color: var(--face-ink); background: var(--face-blank); box-shadow: 0 0 0 1px rgba(214, 178, 98, .75), 0 0 0 .1875rem #1c0f08; }
+.tg-face > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 10%; }
+.tg-m { --bi: var(--bi-2); height: max(1.75rem, 24px); padding: 0 4.125rem 0 3rem; font-size: var(--fs-2); letter-spacing: .08em; }
+.tg > .tg-m { color: #e3cd98; }
+.tg > .tg-m:hover { color: #fff3cf; }
+/* 右边停着册、寻人或邸报卷（desk.js 的 dockMark）：提纲与看法名牌整个收起 */
+html[data-docked] :is(.scr-desk.home-map :is(.hm-outline, .hm-mo), .scr-map.home-map .mm-panel) { visibility: hidden; }
 
 /* 邸报收放（只在舆图为家时有）：收起只露报头一列。框随纸宽，纸的左沿才对得上立像框（原先定宽靠右，左边空一截） */
 .scr-desk .hm-fold { display: none; }
@@ -181,13 +188,11 @@ body:has(.rw.on, .zw.on) .scr-desk.home-map :is(.left, .hm-me) { visibility: hid
 
 /* 图上不画案上牙牌（器物在书房里，入图时不在画面上） */
 .scr-desk.home-map.inmap > .tags, .scr-desk.home-map.flying > .tags { display: none; }
-/* 主动回案时提纲收起，让出案上器物（奏折、花笺都在右上） */
-.scr-desk.home-map:not(.inmap) .hm-outline { display: none; }
-
 /* ---------- 矮窗、窄窗（放在卷尾，压过上面的基础摆法） ---------- */
-/* 手机横屏这样的矮窗（core/viewport.js 的 compact）：看法名牌只留两行，不顶提纲；七法展着时名牌上头多一排，提纲再让一截 */
+/* 手机横屏这样的矮窗（core/viewport.js 的 compact）：看法名牌只留两行；书目那一摞几乎到底，提纲不从屏幕右缘写，挂在账簿底下、书目左边 */
 html[data-layout='compact'] .scr-map.home-map .mm-note { display: none; }
-html[data-layout='compact'][data-mm='open'] .scr-desk.home-map .hm-outline { max-height: calc(100vh - 17.5rem - var(--hm-bar-end)); }
+html[data-layout='compact'] { --tg-t: calc(var(--hm-bar-end) + .25rem); --tg-b: calc(var(--hm-mm-b) + var(--hm-mm-h, 0px) + .25rem); }
+html[data-layout='compact'] .scr-desk.home-map.inmap .hm-outline { right: calc(var(--ro-r) - .25rem); }
 
 .q-monthly-notice {
   position: fixed; z-index: 2147483646; left: 50%; bottom: 12vh; transform: translateX(-50%);

@@ -121,14 +121,14 @@ html[data-layout='compact'] .scr-desk .left { display: none; }
 .legend .sw { display: flex; flex-wrap: wrap; gap: .375rem .625rem; font-size: var(--fs-2); color: var(--ivory); }
 .legend .sw span { display: inline-flex; align-items: center; gap: .25rem; }
 .legend .sw i { width: .75rem; height: .75rem; box-shadow: inset 0 0 0 1px rgba(255, 240, 210, .35); }
-/* 看法名牌（舆图右下；形制取左下立像旁的人名牌）：深色一抹自右向左淡出，右沿一道朱线，字靠右。
+/* 看法名牌（舆图右下；形制同左下立像旁的人名牌）：字写在一笔自右往左的墨上，字靠右。
    头一行当前一法（大字）与一个小箭头：点这一行，名牌上头展开七法（一排瓦当，比左下的小一号，当前一法朱底，自右向左依次淡入），再点收起；
-   第二行天省府三枚小方印（常驻，当前一档朱底）与检府州一枚放大镜；第三行一句说明（这一法的本义 · 当前一档）。
-   图例与检府州的输入框是纸签，浮在最上头、右对齐。舆图为家时名牌与下面一排工具瓦当同宽同右沿，推演印钤在历牌左下角（screens/world.css） */
+   第二行天省府三个字（常驻，当前一档钤朱底小印）与检府州一枚放大镜；第三行一句说明（这一法的本义 · 当前一档）。
+   图例与检府州的输入框是纸签，浮在最上头、右对齐。舆图为家时名牌与下面一排工具瓦当同宽同右沿，推演印钤在历牌左下角，那一笔墨另画在历牌底下（screens/world.css） */
 .scr-map .mm-panel { position: fixed; right: 1.25rem; bottom: 1.25rem; display: flex; flex-direction: column; align-items: flex-end; gap: .625rem; pointer-events: none; }
 .scr-map .mm-panel > * { pointer-events: auto; }   /* 名牌、七法、纸签各自接指针；它们之间的缝与左边的空让给底下的地图 */
 .mm-row { position: relative; box-sizing: border-box; min-width: 14rem; display: flex; flex-direction: column; align-items: flex-end; gap: .25rem; padding: .5rem .875rem .5625rem 2.5rem; color: var(--ivory);
-  background: linear-gradient(270deg, rgba(26, 14, 7, .92), rgba(26, 14, 7, .78) 70%, rgba(26, 14, 7, 0)); box-shadow: inset -.1875rem 0 0 var(--verm); }
+  background: var(--bi-l) 0 0 / 100% 100% no-repeat; }
 .mm-cur { display: flex; align-items: center; gap: .5rem; min-height: max(1.75rem, 24px); padding: 0; border: 0; background: none; cursor: pointer; }   /* 至少一指高 */
 .mm-cur > b { font: 400 var(--fs-6) var(--f-title); letter-spacing: .18em; text-indent: .18em; line-height: 1.2; color: #f3e2b8; text-shadow: 0 1px 3px rgba(0, 0, 0, .8); transition: color var(--t-2); }
 .mm-cur > i { width: .875rem; height: .875rem; background: var(--ic-chev) center / contain no-repeat; opacity: .7; transform: rotate(90deg); transition: transform var(--t-2) var(--ease-out), opacity var(--t-2); }   /* 收着朝上（往上展开），展着朝下（收回） */
@@ -153,13 +153,13 @@ html[data-mm='open'] .mm-modes .mm { animation: mm-in var(--t-3) var(--ease-out)
 @keyframes mm-in { from { opacity: 0; transform: translateY(.5rem); } }
 :root[data-motion='less'] .mm-modes .mm { animation-name: mm-fade; }
 @keyframes mm-fade { from { opacity: 0; } }
-/* 层级：天下、省道、府州三枚小方印，随镜头远近亮一枚（朱底，与左下名牌上的朱签同一种），点之镜头推拉到那一档 */
+/* 层级：天下、省道、府州三个字，随镜头远近，当前一档钤一方朱底小印（斜着一点，像手钤的），点之镜头推拉到那一档 */
 .mm-tiers { display: flex; align-items: center; gap: .3125rem; }
-.mm-tiers .mm { width: max(1.625rem, 24px); height: max(1.625rem, 24px); border-radius: 2px; background: rgba(0, 0, 0, .35); box-shadow: inset 0 0 0 1px rgba(201, 164, 92, .55); transition: background var(--t-2), box-shadow var(--t-2); }
-.mm-tiers .mm > b { font: 400 max(.9375rem, 12px)/1 var(--f-title); color: #e9d094; }
-.mm-tiers .mm:not(.on):hover { background: rgba(60, 34, 18, .6); box-shadow: inset 0 0 0 1px rgba(248, 226, 170, .95); }
-.mm-tiers .mm.on { background: linear-gradient(180deg, #a1311f, #5e170d); box-shadow: inset 0 0 0 1px rgba(236, 210, 154, .6); }
-.mm-tiers .mm.on > b { color: #f9ead2; }
+.mm-tiers .mm { width: max(1.625rem, 24px); height: max(1.625rem, 24px); border-radius: .125rem; background: none; }
+.mm-tiers .mm > b { font: 400 max(.9375rem, 12px)/1 var(--f-title); color: #e9d094; opacity: .78; transition: opacity var(--t-2); }
+.mm-tiers .mm:hover > b, .mm-tiers .mm.on > b { opacity: 1; }
+.mm-tiers .mm.on { background: linear-gradient(180deg, var(--verm-hi), var(--verm-lo)); }
+.mm-tiers .mm.on > b { color: #f9ead2; rotate: -3deg; }
 /* 检府州：一枚线刻放大镜（kit/ornaments.js 的 --ic-seek），不带底，指到、展开时浮一抹金光 */
 .mm.mm-ico { width: max(1.625rem, 24px); height: max(1.625rem, 24px); border-radius: .375rem; background: none; transition: background var(--t-2); }
 .mm.mm-ico > b { display: block; width: 1.125rem; height: 1.125rem; background: var(--ic-seek) center / contain no-repeat; opacity: .88; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .8)); transition: opacity var(--t-2), filter var(--t-2); }

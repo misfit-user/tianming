@@ -78,7 +78,7 @@ html { font-size: var(--ui-rem, 16px) !important; }   /* 根字号归 core/viewp
   --sp-6: 1.5rem;
   --sp-8: 2rem;
 
-  /* 瓦当：右缘书目、左下立像旁的渠道钮、右下的工具钮与看法扇共用这一副——外一圈连珠、褐漆球面、渐变金字；朱底的是当前所在或主钮 */
+  /* 瓦当：左下立像旁的渠道钮、右下的工具钮与看法扇共用这一副——外一圈连珠、褐漆球面、渐变金字；朱底的是当前所在或主钮 */
   --wadang: var(--lianzhu) center / 100% no-repeat, radial-gradient(circle at 35% 30%, #5a3620, #2a170c 72%);
   --wadang-hi: var(--lianzhu) center / 100% no-repeat, radial-gradient(circle at 35% 30%, #6a4226, #2f1a0d 72%);   /* 指到：褐漆提亮一档 */
   --wadang-red: var(--lianzhu) center / 100% no-repeat, radial-gradient(circle at 35% 30%, #a83a26, #5e170d 72%);

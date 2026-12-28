@@ -75,8 +75,10 @@ export function createArmy({ root, game, onCourt, onFiscal, onPerson, scope = ()
     if (tools.hidden) q = search.value = '';
     if (tab === 'war') return renderWar();
     if (sift && !all.some(SIFTS.find(([k]) => k === sift)[2])) sift = '';
-    if (!all.some((r) => r.key === sel)) sel = (all.find((r) => r.hot) || all[0] || {}).key || '';
+    const lost = !all.some((r) => r.key === sel);     // 头一回翻开、看着的那支没了：有告急的看告急的；筛着的，看列出来的头一支
+    if (lost) sel = (all.find((r) => r.hot) || all[0] || {}).key || '';
     renderList();
+    if (lost && sift && rows.length) { sel = rows[0][0].key; mark(); }
     renderArmy();
   }
 
@@ -297,8 +299,9 @@ export function createArmy({ root, game, onCourt, onFiscal, onPerson, scope = ()
     r.since || r.cause ? h('section', h('h4', '始末'), h('p.ar-wen', [r.since ? `起于${r.since}` : '', r.cause ? `起因${r.cause}` : ''].filter(Boolean).join('，'), '。或剿或抚或赈，须下令行之。')) : null
   ];
 
-  function show(key) {
-    if (key) { sel = key; tab = 'armies'; sift = ''; q = search.value = ''; tabs.setValue('armies'); }
+  // 翻到某一支；或带着筛翻开（want：hot 告急、arrears 欠饷、march 在途），先看筛出来的头一支
+  function show(key, want = '') {
+    if (key || want) { sel = key || ''; tab = 'armies'; sift = want; q = search.value = ''; tabs.setValue('armies'); }
     render();
     bk.open();
     rows.find(([r]) => r.key === sel)?.[1].scrollIntoView?.({ block: 'nearest' });

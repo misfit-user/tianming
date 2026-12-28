@@ -65,24 +65,15 @@ const audit = (state) => {
   for (const [a, b] of pairs) { const n = hit(rects[a], rects[b]); if (n) say('互压', `${a}×${b} ${n}px²`); }
   // 右下一角（左下立像那一角的镜像）：看法名牌（.mm-row）在上，工具一排（.hm-corner）在下，同宽同右沿，名牌底比工具一排顶高 .625rem；
   // 推演印是 5rem 的圆（量排版尺寸，印微斜，外框量出来会大一圈），立在工具一排右端之外、不压名牌，压进历牌左下角（矮窗也一样）。
-  // 七法收着时整排不见、展着七枚全露；天省府三枚常驻且是方的；检与名牌上的当前一法在、够一指高；两样里的东西都不溢出。
+  // 七法收着时整排不见、展着七枚全露；天省府三个字常驻，格子是方的；检与名牌上的当前一法在、够一指高；两样里的东西都不溢出。
   // 历牌与立像等高同底，工具一排比它们高 .125rem（与左下圆钮一排同）；牌上每一列的字都落在纸心里
   const row = box('.scr-map .mm-row'), deck = deckBox, me = document.querySelector('.scr-desk .hm-xiang'), lp = rects.历牌;
   if (row && deck) {
     const folded = document.documentElement.dataset.mm === 'fold', rowEl = document.querySelector('.scr-map .mm-row'), deckEl = document.querySelector('.scr-desk .hm-corner');
     if (Math.abs(row.right - deck.right) > 1 || Math.abs(row.width - deck.width) > 1) say('右下角', `名牌与工具一排没同宽同右沿（宽 ${px(row.width)}/${px(deck.width)}，右沿 ${px(row.right)}/${px(deck.right)}）`);
     if (Math.abs(deck.top - row.bottom - 0.625 * rem) > 1.5) say('右下角', `名牌与工具一排之间不是 .625rem 的缝（${(deck.top - row.bottom).toFixed(1)}px）`);
-    const spill = deckEl ? [...deckEl.querySelectorAll(':scope > .tools, :scope > .q-clock > .speed, :scope > .q-clock > .date')].filter(shown).filter((e) => { const q = e.getBoundingClientRect(); return q.left < deck.left - 0.5 || q.right > deck.right + 0.5; }) : [];   // 推演印本就压在外头，不算
+    const spill = deckEl ? [...deckEl.querySelectorAll(':scope > .tools, :scope > .q-clock > .speed')].filter(shown).filter((e) => { const q = e.getBoundingClientRect(); return q.left < deck.left - 0.5 || q.right > deck.right + 0.5; }) : [];   // 推演印本就压在外头，不算
     if (spill.length) say('右下角', `工具一排的东西溢出了（${spill.map((e) => e.className).join('、')}）`);
-    // 矮窗里日期在工具一排之上一行：一行写完不折（年号长时可往左伸到舆图上，右沿不出工具一排），字不压工具、名牌与左下立像
-    const dateEl = deckEl && deckEl.querySelector(':scope > .q-clock > .date');
-    if (dateEl && shown(dateEl)) {
-      const lines = [...dateEl.children].map((k) => { const rg = document.createRange(); rg.selectNodeContents(k); return [...rg.getClientRects()].filter((q) => q.width > 0.5).length; });
-      if (lines.some((n) => n > 1)) say('右下角', `日期折了行（${[...dateEl.children].map((k, i) => `${k.textContent} ${lines[i]} 行`).join('，')}）`);
-      const rg = document.createRange(); rg.selectNodeContents(dateEl); const t = rg.getBoundingClientRect();
-      if (t.right > deck.right + 0.5) say('右下角', `日期的字出了工具一排右沿（${px(t.right)}/${px(deck.right)}）`);
-      for (const [k, q] of [['工具', box('.scr-desk .hm-corner .tools')], ['名牌', row], ['立像', rects.立像]]) if (hit(t, q)) say('右下角', `日期的字压了${k}（${hit(t, q)}px²）`);
-    }
     if (rowEl && rowEl.scrollWidth > rowEl.clientWidth + 1) say('右下角', `名牌里的东西溢出了（${rowEl.scrollWidth}/${rowEl.clientWidth}）`);
     if (!seal) say('右下角', '推演印不见');
     else {
@@ -94,7 +85,7 @@ const audit = (state) => {
     const vis = (e) => { const c = getComputedStyle(e), q = e.getBoundingClientRect(); return c.display !== 'none' && q.width > 0 && q.height > 0; };
     const lensVis = [...document.querySelectorAll('.mm-modes .mm')].filter(vis).length, tiers = [...document.querySelectorAll('.mm-tiers .mm')];
     if (lensVis !== (folded ? 0 : 7)) say('右下角', `七法见 ${lensVis} 枚，${folded ? '收着应不见' : '展着应是七枚'}`);
-    if (tiers.filter(vis).length !== 3 || tiers.some((e) => Math.abs(e.getBoundingClientRect().width - e.getBoundingClientRect().height) > 0.6)) say('右下角', `天省府没有三枚常驻的方印`);
+    if (tiers.filter(vis).length !== 3 || tiers.some((e) => Math.abs(e.getBoundingClientRect().width - e.getBoundingClientRect().height) > 0.6)) say('右下角', `天省府三个字没都在，或格子不方`);
     for (const s2 of ['.mm-ico.seek', '.mm-tiers .mm', '.mm-cur']) { const e = document.querySelector(s2); if (!e || !vis(e) || e.getBoundingClientRect().height < 23) say('右下角', `${s2} 不见或不够一指高`); }
   }
   if (lp && shown(me)) {
@@ -135,7 +126,7 @@ const audit = (state) => {
     const spill = items.filter(({ r, tab }) => r.right > bar.right + 2 || r.left < bar.left - 2 || r.bottom > bar.bottom + (tab ? rem * 0.5 : 2)).map((x) => x.r);
     if (spill.length) say('读数条', `读数条里 ${spill.length} 件伸出了条（条 ${px(bar.left)}~${px(bar.right)}，最远 ${px(Math.max(...spill.map((r) => r.right)))}，最低 ${px(Math.max(...spill.map((r) => r.bottom)))}/${px(bar.bottom)}）`);
   }
-  // 提纲两段
+  // 提纲：整条一处滚，不分段各滚各的
   const secs = [...document.querySelectorAll('.scr-desk .hm-outline > section')].filter(shown);
   const secScroll = secs.filter((e) => e.scrollHeight > e.clientHeight + 2).length;
   if (secs.length > 1 && secScroll > 1) say('提纲', `提纲 ${secs.length} 段有 ${secScroll} 段各自滚动`);

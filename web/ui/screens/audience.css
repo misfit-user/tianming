@@ -62,7 +62,7 @@
 .au-bar { position: fixed; right: 2.25rem; width: min(50vw, 60rem); bottom: 1.25rem; height: 9.5rem; display: flex; align-items: flex-end; }
 .au-ask { flex: 1; display: flex; align-items: flex-end; gap: 1rem; }
 .au-exhibit-hint { font: var(--fs-2)/1.6 var(--f-kai); color: var(--ink-faint); margin: .25rem 0; }
-/* 行囊：左为签目，右展一件。卷由右侧首枚瓦当开，也供当席选件。 */
+/* 行囊：左为签目，右展一件。卷由右缘书目头一册开，也供当席选件。 */
 .satchel { height: 100%; min-height: 0; display: flex; flex-direction: column; color: var(--ink); font: var(--fs-3)/1.6 var(--f-kai); }
 .sat-head, .sat-tabs, .sat-rule, .sat-idx, .sat-detail header { display: flex; align-items: center; }
 .sat-head { gap: 1.25rem; padding: .125rem 0 1rem; border-bottom: .1875rem double rgba(96, 61, 34, .52); }

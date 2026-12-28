@@ -39,7 +39,7 @@ function flagChar(name) {
   return [...parts[0].replace(/^(南京|北京|御营)(?=..)/, '')][0] || '军';
 }
 // 旗上写什么（同志 11-22 依议：军是有人统的）：八旗写旗色；有帅的写主将之姓（袁、毛、宗、岳、何——换了将旗跟着变，姓取法见
-//   adapter/army.js commandOf）；缺帅的（无帅、主将已殁）写番号首字、旗褪色（.vacant），一眼看得出。提纲里诸军行头的小旗同此（desk.js）
+//   adapter/army.js commandOf）；缺帅的（无帅、主将已殁）写番号首字、旗褪色（.vacant），一眼看得出。提纲里诸军行头的那个字同此（tigang.js）
 export const markOf = (a) => bannerOf(a.name) || (!a.vacant && a.surname) || flagChar(a.name);
 
 // 别家的旗色：那一家在舆图上的底色（map.realmColorOf，与疆域同一色）；没有地盘的（群盗、游牧诸部）从同一套颜料里按家取定一色
@@ -155,7 +155,7 @@ export function createMapMarks({ layer, map, game, isLive, placeOf, regionOf, kn
       const pin = Object.assign(standard(rough ? 'rough' : 'army', {
         mark: rough ? '兵' : markOf(lead), cls: [hot && 'hot', rough && 'rough', lead.naval && 'navy', !rough && lead.vacant && 'vacant'].filter(Boolean).join(' '),
         label: `${r.name}驻军`, onclick: rough ? null : () => onArmy(pin.absorbed.length ? null : lead.key)
-      }), { rough, x: r.center[0], y: r.center[1], place: r.name, total, count: list.length, weight: (hot ? 1e9 : 0) + total });
+      }), { rough, keys: list.map((a) => a.key), x: r.center[0], y: r.center[1], place: r.name, total, count: list.length, weight: (hot ? 1e9 : 0) + total });
       const el = pin.el;
       el.classList.toggle('rough', rough);
       const lines = list.map((a) => `${a.name}　${num(a.soldiers)}人${a.commander ? '　' + a.commander : '　缺帅'}${about(a, r)}${a.hot ? '　告急' : ''}${a.march ? `　行军往${a.march.to}${a.march.blocked ? `，为${a.march.blocked.army}所阻（敌驻${a.march.blocked.at}）` : ''}` : ''}`);
@@ -250,6 +250,20 @@ export function createMapMarks({ layer, map, game, isLive, placeOf, regionOf, kn
     refreshGen++;
   }
 
+  // 提纲上指着哪一支军，就在图上把它那面旗圈出来：并进邻近一面里的圈那一面，出了屏的不圈
+  const pinOf = (key) => (key ? pins.find((p) => p.keys && p.keys.includes(key)) : null);
+  let wanted = '', ringed = null;
+  function point(key) { wanted = key || ''; ring(); }
+  function ring() {
+    const pin = pinOf(wanted), on = pin && pin.hidden ? pins.find((p) => !p.hidden && p.absorbed && p.absorbed.includes(pin)) : pin, el = on ? on.el : null;
+    if (el === ringed) return;
+    if (ringed) ringed.classList.remove('zhi');
+    if (el) el.classList.add('zhi');
+    ringed = el;
+  }
+  // 那一支军的旗立在哪（舆图坐标）；没立旗的（散驻、认不出驻地）给空
+  const spot = (key) => { const pin = pinOf(key); return pin ? [pin.x, pin.y] : null; };
+
   // 每帧摆位：杆脚落在治所上，镜头后面、出了屏的藏起来。远看（天下一档，.far）旌小一号，不足一万的不写兵数。
   //   先并（同类的挨得太近，先占位的一面留着、兵数记总、身后露旗影，悬停逐处列；镜头拉近散开各归其处），
   //   再依次挂幡（hang：不撞先摆的幡、少压地名）。屏上靠下的（近处的）在前
@@ -306,6 +320,7 @@ export function createMapMarks({ layer, map, game, isLive, placeOf, regionOf, kn
       const faint = isFar && yieldStep(!!p.faint, nameCover(way.parts, names));
       if (faint !== !!p.faint) { p.faint = faint; p.el.classList.toggle('yield', faint); }
     }
+    if (wanted) ring();
     for (const rt of routes) { const d = buildRouteD(rt.pts, rt.arc); if (d !== rt.lastD) { rt.lastD = d; rt.path.setAttribute('d', d); } }
     if (previewPts) { const d = buildRouteD(previewPts, false); if (d !== previewLastD) { previewLastD = d; previewPath.setAttribute('d', d); } }
   });
@@ -379,5 +394,5 @@ export function createMapMarks({ layer, map, game, isLive, placeOf, regionOf, kn
     return { title: `${head} · 合${p.rough ? '约' + roughCount(total) : shortCount(total)}`, text: all.map((q) => q.line).join('\n') + '\n镜头拉近即各归其处' };
   }
 
-  return { refresh, preview };
+  return { refresh, preview, point, spot };
 }

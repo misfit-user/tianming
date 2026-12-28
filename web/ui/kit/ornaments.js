@@ -1,8 +1,8 @@
-// 纹饰：回纹边、云头、连珠圈、鱼尾、纸纹、书根、朱丝栏。现画成 SVG / Canvas，装进 CSS 变量，样式表里直接用。
+// 纹饰：回纹边、云头、连珠圈、鱼尾、纸纹、书根、墨痕、朱丝栏。现画成 SVG / Canvas，装进 CSS 变量，样式表里直接用。
 import { rand } from '../core/rand.js';
 
-const svgURI = (w, h, body) =>
-  `url("data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='${w}' height='${h}' viewBox='0 0 ${w} ${h}'>${body}</svg>`)}")`;
+const svgURI = (w, h, body, attrs = '') =>
+  `url("data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='${w}' height='${h}' viewBox='0 0 ${w} ${h}'${attrs}>${body}</svg>`)}")`;
 
 // 回纹边：九宫切片用（四边每格一个方回旋、四角一个回字方），border-image-slice = 14
 function huiwen(color, { w = 1.25, rails = true } = {}) {
@@ -281,6 +281,22 @@ const paperEdge = () => svgURI(360, 60,
   `<filter id='b' x='0' y='0' width='1' height='1'><feTurbulence type='fractalNoise' baseFrequency='.004 .19' numOctaves='1' seed='8' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1 0 0 0 0 .97 0 0 0 0 .86 0 0 0 2.2 -1.02'/></filter>` +
   `<rect width='360' height='60' filter='url(#a)'/><rect width='360' height='60' filter='url(#b)' opacity='.6'/>`);
 
+// 墨痕：横刷一笔，起笔饱墨、收笔飞白。舆图上的字写在它上头——不画框、不垫深色带子，字写到哪儿墨就刷到哪儿。贴上去拉伸到那一块的大小。
+//   w、h 定飞白的粗细疏密；flip 自右往左刷；o、at 几处浓淡及其所在；wet 起笔多饱；pad 笔画离上、下沿多少；round 起笔圆不圆
+function brush({ w, h, seed, ink = '#140b07', flip = false, o = [1, 0.92, 0.6, 0.12], at = [0, 0.48, 0.74, 1], wet = 0.95, pad: [a, b] = [5, 4], round = 0 }) {
+  const grey = (id) => `<feColorMatrix in='${id}' values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  1 0 0 0 0' result='${id}a'/>`;
+  return svgURI(w, h, `<defs><linearGradient id='g'>${o.map((v, i) => `<stop offset='${at[i]}' stop-opacity='${v}'/>`).join('')}</linearGradient>
+<filter id='f' x='0' y='0' width='100%' height='100%' color-interpolation-filters='sRGB'>
+<feTurbulence type='fractalNoise' baseFrequency='.0045 .26' numOctaves='4' seed='${seed}' result='hao'/>${grey('hao')}
+<feTurbulence type='fractalNoise' baseFrequency='.09 .5' numOctaves='2' seed='${seed + 3}' result='zhi'/>${grey('zhi')}
+<feComposite in='haoa' in2='zhia' operator='arithmetic' k2='.78' k3='.22' result='bai'/>
+<feGaussianBlur in='SourceGraphic' stdDeviation='${round} 1.1' result='bi'/>
+<feComposite in='bi' in2='bai' operator='arithmetic' k2='3.4' k3='4.6' k4='-3.72' result='mo'/>
+<feComponentTransfer in='mo' result='nong'><feFuncA type='table' tableValues='0 .62 ${wet * 0.95} ${wet * 0.98} ${wet}'/></feComponentTransfer>
+<feFlood flood-color='${ink}'/><feComposite in2='nong' operator='in'/></filter></defs>
+<g${flip ? ` transform='translate(${w} 0) scale(-1 1)'` : ''}><path filter='url(#f)' fill='url(#g)' d='M${round} ${a} C ${w * 0.2} ${a * 0.5} ${w * 0.5} ${a * 1.2} ${w} ${a * 0.7} V ${h - b} C ${w * 0.7} ${h - b * 0.5} ${w * 0.3} ${h - b * 1.5} ${round} ${h - b * 0.85} Z'/></g>`, " preserveAspectRatio='none'");
+}
+
 // 舆图右下那一角的三枚小图标：检府州（放大镜）、看法名牌上收放七法的小箭头（尖括号，朝向由样式转）、暂停卷（三横）。线刻金，不带底
 // 放大镜另有一副墨色的（--ic-seek-ink）：纸上用（寻人那一叶册页的检索框）
 const seekIcon = (c = '#e9d094', hi = '#fff6d8') => svgURI(24, 24, `<g fill='none' stroke='${c}' stroke-linecap='round'><circle cx='10.2' cy='10.2' r='5.6' stroke-width='1.7'/><path d='M14.4 14.4L19.6 19.6' stroke-width='2'/><path d='M7.6 8.4Q8.4 6.9 10 6.7' stroke='${hi}' stroke-opacity='.6' stroke-width='1'/></g>`);
@@ -317,6 +333,13 @@ export function installOrnaments() {
   root.setProperty('--paper-grain', paperGrain());
   root.setProperty('--lac-grain', lacquerGrain());
   root.setProperty('--shugen', paperEdge());
+  // 墨痕几笔：名牌自左往右（--bi-r），看法自右往左（--bi-l），提纲一事一笔（--bi-1～4 轮着用）、题头（--bi-t），告急那一笔题头用朱（--bi-zhu）
+  const row = { w: 320, h: 48, flip: true, o: [1, 0.93, 0.62, 0.1], at: [0, 0.62, 0.82, 1], wet: 0.86, pad: [3.4, 3], round: 2 }, head = { ...row, w: 220, h: 44, seed: 9 };
+  root.setProperty('--bi-r', brush({ w: 420, h: 100, seed: 4 }));
+  root.setProperty('--bi-l', brush({ w: 420, h: 100, seed: 23, flip: true }));
+  [23, 7, 15, 41].forEach((seed, i) => root.setProperty(`--bi-${i + 1}`, brush({ ...row, seed })));
+  root.setProperty('--bi-t', brush({ ...head, wet: 0.94 }));
+  root.setProperty('--bi-zhu', brush({ ...head, ink: '#7a1a0e' }));
   root.setProperty('--fleck-up', goldFleck(470, 60, 26, 3));      // 金屑：推演长键（书案为家的顶栏）与历牌框各撒一幅
   root.setProperty('--fleck-card', goldFleck(140, 180, 18, 21));
   root.setProperty('--ic-seek', seekIcon());

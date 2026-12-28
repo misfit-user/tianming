@@ -154,9 +154,10 @@ function marchOf(a) {
   return { days: Number.isFinite(days) ? Math.max(0, days) : null, to: mo.toName || mo.to || '', toIds: mo.toRegionId ? [String(mo.toRegionId)] : placeIds(mo.to), progress: mo.progress || 0, total: mo.totalTurns || 0,
     path, blocked: bk ? { army: String(bk.armyName || ''), at: String(bk.regionName || ''), regionId: String(bk.regionId || '') } : null };
 }
-// 告急的由头：士气、粮草、兵变三样，过了线的写成话
+// 告急的由头，要紧的在前：兵变、粮草、士气，过了线的写成话；头一项是轻重（加起来比大小，有兵变的总在没兵变的前头）
 const mutinyOf = (a) => pct(a, ['mutinyRisk', 'rebellionRisk'], 0);
-const alarms = (a) => [[morale(a) < 45, '士气低落'], [supply(a) < 35, '粮草不继'], [mutinyOf(a) >= 55, '兵变在即']].filter(([yes]) => yes).map(([, text]) => text);
+const ALARMS = [[4, '兵变在即', (a) => mutinyOf(a) >= 55], [2, '粮草不继', (a) => supply(a) < 35], [1, '士气低落', (a) => morale(a) < 45]];
+const alarmsOf = (a) => { const due = ALARMS.filter(([, , over]) => over(a)); return { alarms: due.map(([, text]) => text), grave: due.reduce((n, [weight]) => n + weight, 0), hot: due.length > 0 }; };
 
 // 水师：番号或兵种写着水师、水军、舟、船、舰、水寨的（舆图上换一种旗形）
 const navalOf = (a) => /水师|水军|舟|船|舰|水营|水寨/.test(String(first(a, ['name'], ''))) || /水|舟|船|navy|naval|fleet/i.test(typeOf(a));
@@ -196,7 +197,7 @@ export function roster() {
   armies().forEach((a, i) => {
     const cmd = commandOf(a);
     const row = { key: keyOf(a, i), name: String(first(a, ['name', 'id'], '未名部队')), commander: cmd.name, location: locationOf(a), site: siteOf(a), soldiers: rosterCount(a).shown,
-      hot: alarms(a).length > 0, arrears: Math.max(0, Math.round(Number(a.payArrearsMonths) || 0)), march: marchOf(a), vacant: cmd.vacant, surname: cmd.surname, naval: navalOf(a) };
+      ...alarmsOf(a), arrears: Math.max(0, Math.round(Number(a.payArrearsMonths) || 0)), march: marchOf(a), vacant: cmd.vacant, surname: cmd.surname, naval: navalOf(a) };
     const t = typeOf(a);
     if (!groups.has(t)) groups.set(t, []);
     groups.get(t).push(row);
@@ -337,7 +338,7 @@ export function detail(key) {
     activity: activityText(first(a, ['activity', 'state', 'status', 'currentAction'], '')), march: marchOf(a),
     desc: String(first(a, ['description', 'desc', 'note', 'memo', 'reason'], '') || ''), faction: String(first(a, FACTION, '') || ''),
     morale: morale(a), training: pct(a, ['training', 'trainingValue'], 50), loyalty: pct(a, ['loyalty', 'cohesion'], 50), control: pct(a, ['control', 'discipline', 'commandControl'], 50),
-    supply: supply(a), mutiny: mutinyOf(a), alarms: alarms(a), hot: alarms(a).length > 0, routed: a.routed === true || a.state === 'routed',
+    supply: supply(a), mutiny: mutinyOf(a), ...alarmsOf(a), routed: a.routed === true || a.state === 'routed',
     ...formation(a, shown, reported), pay: pay(a), owed: owed(a).rows, strength: strength(a),
     arrears: Math.max(0, Math.round(Number(a.payArrearsMonths) || 0)),
     command, relayed: relayed(a), own: mine(a, ctx), stance: a._battleStance === 'always' ? 'always' : a._battleStance === 'delegate' ? 'delegate' : 'ask'

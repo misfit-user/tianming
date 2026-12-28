@@ -25,6 +25,7 @@ export function createShumu({ onOpen, isOpen }) {
       rows.set(key, row);
     });
     replaceChildren(el, [...rows.values()].map((r) => r.b));
+    document.documentElement.style.setProperty('--shu-n', String(books.length));   // 这一摞多高，提纲从它底下写起
     mark();
   }
   function flag(key, due) {

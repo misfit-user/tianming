@@ -109,6 +109,11 @@ const clone = (v) => JSON.parse(JSON.stringify(v));
     check(seek('張甲') === '甲镇·前军' && seek('禁军') === '乙营' && seek('乙城') === '乙营' && seek('无此军') === '' && one('ar-mu').textContent === '没有合此的', '检军名、主将、驻地、兵种，不论繁简');
     book.show('a2');
     check(names().length === 5 && search.value === '' && row('乙营').has('on'), '点名要看某军（舆图上点军旗）：检索的字收掉，册上翻到那一支');
+    seek('甲镇');
+    book.show('', 'arrears');
+    check(names().join('|') === '诸卫屯军·总览|甲镇·前军' && row('诸卫屯军·总览').has('on') && button('欠饷二').has('on'), '带着筛翻开（提纲上「余几支」）：只列欠饷的，看着头一支');
+    book.show('a2');
+    check(names().length === 5 && row('乙营').has('on'), '再点名要看某军，筛也收掉');
     button('兵种').click();
 
     // ---------- 一军：旗、主将、营阵、临阵 ----------

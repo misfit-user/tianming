@@ -25,14 +25,17 @@
 .mk-army > .q-jing.hot > .gan::before { animation: mk-huo .9s ease-in-out infinite; }
 @keyframes mk-huo { 30% { transform: translateX(-50%) skewX(6deg) scaleY(1.14); } 65% { transform: translateX(-50%) skewX(-7deg) scaleY(.9); } }
 .mk-army.rough { cursor: default; }
-.mk-army:is(:hover, :focus-visible) { z-index: 9000 !important; outline: none; }
-.mk-army:hover > .q-jing { filter: brightness(1.14); }
+.mk-army:is(:hover, :focus-visible, .zhi) { z-index: 9000 !important; outline: none; }
+.mk-army:is(:hover, .zhi) > .q-jing { filter: brightness(1.14); }
+/* 提纲上指着的那一支（mapmarks.js 的 point）：杆脚圈一笔朱 */
+.mk-army.zhi::before { content: ''; position: absolute; left: -2.125rem; top: -.9375rem; width: 4.25rem; height: 1.875rem; background: var(--quan) center / 100% 100% no-repeat; filter: drop-shadow(0 0 .125rem rgba(255, 240, 205, .9)); pointer-events: none; animation: mk-quan var(--t-3) var(--ease-out); }
+@keyframes mk-quan { from { transform: scale(2.2); opacity: 0; } }
 .mk-army:focus-visible > .q-jing { filter: drop-shadow(0 0 .125rem #ffe9ad) drop-shadow(0 0 .125rem #ffe9ad); }
 /* 远看：不足一万的只见大字；怎么挂都压着国名的（.yield，mapmarks.js 每帧量）兵数收起、旌淡一半。悬停、键盘落到旌上照旧全显 */
-.map-marks.far .mk-army:not(:hover, :focus-visible) > .q-jing.t1 > .fu > em { display: none; }
+.map-marks.far .mk-army:not(:hover, :focus-visible, .zhi) > .q-jing.t1 > .fu > em { display: none; }
 .mk-army > .q-jing > .fu > em { transition: opacity .25s ease; }
-.mk-army.yield:not(:hover, :focus-visible) > .q-jing { opacity: .55; }
-.mk-army.yield:not(:hover, :focus-visible) > .q-jing > .fu > em { opacity: 0; }
+.mk-army.yield:not(:hover, :focus-visible, .zhi) > .q-jing { opacity: .55; }
+.mk-army.yield:not(:hover, :focus-visible, .zhi) > .q-jing > .fu > em { opacity: 0; }
 /* 交战：战字圆章，外一圈朱晕扩散 */
 .mk-battle > b { position: absolute; left: 0; top: 0; width: 1.75rem; height: 1.75rem; transform: translate(-50%, -50%); display: grid; place-items: center; border-radius: 50%;
   font: 400 1rem/1 var(--f-title); color: #fbeed4; background: radial-gradient(circle at 35% 30%, #c2402f, #6e1a10 75%);
@@ -43,4 +46,5 @@
 /* 整层收起、被并或出屏藏起的，停下它们的动画 */
 .map-marks.off .mk-route, .map-marks.off .mk-battle::after, .mk.mk-off::after,
 .map-marks.off .q-jing > .fu, .map-marks.off .q-jing > .gan::before, .mk.mk-off > .q-jing > .fu, .mk.mk-off > .q-jing > .gan::before { animation-play-state: paused; }
-[data-motion='less'] :is(.mk-route, .mk-army > .q-jing > .fu, .mk-army > .q-jing > .gan::before, .mk-battle::after) { animation: none; }
+[data-motion='less'] :is(.mk-route, .mk-army > .q-jing > .fu) { animation: none; }
+[data-motion='less'] .mk-army > .q-jing > .gan::before, [data-motion='less'] .mk-battle::after, [data-motion='less'] .mk-army.zhi::before { animation: none; }

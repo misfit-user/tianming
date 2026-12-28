@@ -21,7 +21,7 @@
     return ledger().findChar({ id: text(key) }, g);
   }
   function alive(ch) { return !!ch && ch.alive !== false && ch.dead !== true; }
-  function controlled(ch, g) { return !!(TM.PoliticalActions && TM.PoliticalActions.controlled(ch, g || game())); }
+  function controlled(ch, g) { return !!(TM.PoliticalActions && (TM.PoliticalActions.interactiveControlled || TM.PoliticalActions.controlled)(ch, g || game())); }
   function day(g) {
     g = g || game();
     if (TM.SimTime && TM.SimTime.read(g)) return TM.SimTime.now(g);

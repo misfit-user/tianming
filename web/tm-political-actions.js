@@ -85,6 +85,15 @@
     // Ambiguous or incomplete old identity must not silently grant autonomous control.
     return !!ch.isPlayer||!!(g&&(g.playerCharacterId||g.playerInfo&&g.playerInfo.characterId)&&S(ch.id)===S(g.playerCharacterId||g.playerInfo.characterId));
   }
+  // Interactive ownership is deliberately distinct from conservative political exclusion.
+  // An obsolete isPlayer mirror cannot create an impossible player choice in daily activities.
+  function interactiveControlled(ch,g){
+    if(!ch||!g)return false;
+    if(ch.playerControlled===true||ch.controlledBy==='player')return true;
+    var current=currentCharacter(g);
+    if(current)return current===ch;
+    return !!ch.isPlayer&&A(g.chars).filter(function(x){return x&&controlled(x,g);}).length===1;
+  }
   function live(ch){return !!ch&&ch.alive!==false&&!ch.dead&&!ch._missing&&!ch._imprisoned&&!ch.imprisoned;}
   function nativeState(g){return g&&g.startContext&&g.startContext.schemaVersion==='tm-start-context/1'?g.nativeWorld:null;}
   // 职权按线列权能（tm-power-lines.js，11-23 同志定）：新记法「线.权能」与旧键都认
@@ -579,5 +588,5 @@
       if(!selected)return;var p=offer(org,selected.actor,{type:'diplomacy',targetOrganizationId:r.targetId,intent:S(r.action||r.strategic_intent),factStatus:'suggestion'},sourceId+':'+i);if(p)out.push(p.id);
     });return out;
   }
-  TM.PoliticalActions={resolve:resolve,currentCharacter:currentCharacter,withCurrentCharacter:withCurrentCharacter,controlled:controlled,live:live,authority:authority,principals:principals,appointmentSeats:appointmentSeats,choose:choose,bind:bind,valid:valid,action:action,execute:execute,submit:submit,view:view,signature:signature,defer:defer,hasRefereeCustody:hasRefereeCustody,settleReviewed:settleReviewed,flush:flush,flushUnreviewed:flushUnreviewed,applyPacket:applyPacket,prompt:prompt,offer:offer,localCandidates:localCandidates,onReceipt:onReceipt,verifyEvidence:verifyEvidence,migrate:migrate,backfillOfficialOffices:backfillOfficialOffices,strategicPrompt:strategicPrompt,strategicCandidates:strategicCandidates,performWar:performWar,verifyReview:verifyReview,verifyIssued:function(a){return issuedDomainActions.has(a);}};
+  TM.PoliticalActions={resolve:resolve,currentCharacter:currentCharacter,withCurrentCharacter:withCurrentCharacter,controlled:controlled,interactiveControlled:interactiveControlled,live:live,authority:authority,principals:principals,appointmentSeats:appointmentSeats,choose:choose,bind:bind,valid:valid,action:action,execute:execute,submit:submit,view:view,signature:signature,defer:defer,hasRefereeCustody:hasRefereeCustody,settleReviewed:settleReviewed,flush:flush,flushUnreviewed:flushUnreviewed,applyPacket:applyPacket,prompt:prompt,offer:offer,localCandidates:localCandidates,onReceipt:onReceipt,verifyEvidence:verifyEvidence,migrate:migrate,backfillOfficialOffices:backfillOfficialOffices,strategicPrompt:strategicPrompt,strategicCandidates:strategicCandidates,performWar:performWar,verifyReview:verifyReview,verifyIssued:function(a){return issuedDomainActions.has(a);}};
 })(typeof window!=='undefined'?window:globalThis);

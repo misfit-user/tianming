@@ -160,7 +160,9 @@
       var p = _p();
       var playerName = p && p.playerInfo && p.playerInfo.characterName;
       var playerId = p && p.playerInfo && p.playerInfo.characterId;
-      var playerMatch = TM.Player && typeof TM.Player.isCurrentCharacter === 'function'
+      var playerMatch = TM.PoliticalActions && TM.PoliticalActions.interactiveControlled
+        ? TM.PoliticalActions.interactiveControlled(ch,actorWorld)
+        : TM.Player && typeof TM.Player.isCurrentCharacter === 'function'
         ? TM.Player.isCurrentCharacter(ch, actorWorld)
         : ch.isPlayer || (playerId ? _str(ch.id) === _str(playerId) : playerName && ch.name === playerName && actorWorld === _gm() && _arr(actorWorld.chars).filter(function(c){return c && c.name===playerName;}).length === 1);
       if (playerMatch) errors.push('player_actor');
@@ -405,9 +407,8 @@
   }
   var humanContexts=new WeakSet();
   function executeHuman(npc,d,context,handler) {
-    if(!TM.PoliticalActions||!TM.PoliticalActions.controlled(npc,_gm())||findChar({id:npc.id},_gm())!==npc)return result('blocked','trusted_player_identity_required');
-    var current=TM.PoliticalActions.currentCharacter&&TM.PoliticalActions.currentCharacter(_gm());
-    if(current&&current!==npc||!current&&_arr(_gm().chars).filter(function(ch){return TM.PoliticalActions.controlled(ch,_gm());}).length!==1)return result('blocked','trusted_player_identity_required');
+    var domain=TM.PoliticalActions,g=_gm();
+    if(!domain||!(domain.interactiveControlled||domain.controlled)(npc,g)||findChar({id:npc.id},g)!==npc)return result('blocked','trusted_player_identity_required');
     var c=Object.assign({},context||{});humanContexts.add(c);
     try{return execute(npc,d,c,handler);}finally{humanContexts.delete(c);}
   }

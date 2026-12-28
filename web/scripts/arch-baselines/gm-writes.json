@@ -5,6 +5,7 @@
       "tm-captive-court.js",
       "tm-circuit-governor-effects.js",
       "tm-indices.js",
+      "tm-knowing.js",
       "tm-negotiation.js",
       "tm-party-inference.js",
       "tm-revolt-entity.js",

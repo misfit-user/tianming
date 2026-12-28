@@ -146,6 +146,8 @@ function _ensureGMDefaults(GM, P) {
   if (!GM.officeChanges) GM.officeChanges = [];
   if (!GM.wenduiHistory) GM.wenduiHistory = {};
   if (!GM.evtLog) GM.evtLog = [];
+  if (!Array.isArray(GM.news)) GM.news = [];
+  if (!Array.isArray(GM.knows)) GM.knows = [];
   if (!GM.conv) GM.conv = [];
   if (!GM.autoSummary) GM.autoSummary = '';
   if (!GM.summarizedTurns) GM.summarizedTurns = [];
@@ -554,6 +556,15 @@ function _prepareGMForSave(GM, P, options) {
   if (GM.enYuanRecords) GM._savedEnYuanRecords = _safeClone(GM.enYuanRecords);
   if (GM.patronNetwork) GM._savedPatronNetwork = _safeClone(GM.patronNetwork);
   if (GM.activeSchemes) GM._savedActiveSchemes = _safeClone(GM.activeSchemes);
+  if (Array.isArray(GM.news) && GM.news.length > 0) GM._savedNews = _safeClone(GM.news);
+  else delete GM._savedNews;
+  if (GM._newsPruned && typeof GM._newsPruned === 'object' &&
+      ((Array.isArray(GM._newsPruned.refs) && GM._newsPruned.refs.length > 0) ||
+       (Array.isArray(GM._newsPruned.hashes) && GM._newsPruned.hashes.length > 0))) {
+    GM._savedNewsPruned = _safeClone(GM._newsPruned);
+  } else delete GM._savedNewsPruned;
+  if (Array.isArray(GM.knows) && GM.knows.length > 0) GM._savedKnows = _safeClone(GM.knows);
+  else delete GM._savedKnows;
   if (GM._feudalSchemes) GM._savedFeudalSchemes = _safeClone(GM._feudalSchemes);   // 刀丁2·feudal 账本 mirror
   // 批己·谈判会话 mirror
   if (GM._negotiations) GM._savedNegotiations = _safeClone(GM._negotiations);
@@ -1021,6 +1032,11 @@ function _restoreSavedFields(options) {
   if (GM._savedEnYuanRecords) { GM.enYuanRecords = GM._savedEnYuanRecords; delete GM._savedEnYuanRecords; }
   if (GM._savedPatronNetwork) { GM.patronNetwork = GM._savedPatronNetwork; delete GM._savedPatronNetwork; }
   if (GM._savedActiveSchemes) { GM.activeSchemes = GM._savedActiveSchemes; delete GM._savedActiveSchemes; }
+  if (GM._savedNews) { GM.news = GM._savedNews; delete GM._savedNews; }
+  if (!Array.isArray(GM.news)) GM.news = [];
+  if (GM._savedNewsPruned) { GM._newsPruned = GM._savedNewsPruned; delete GM._savedNewsPruned; }
+  if (GM._savedKnows) { GM.knows = GM._savedKnows; delete GM._savedKnows; }
+  if (!Array.isArray(GM.knows)) GM.knows = [];
   if (GM._savedFeudalSchemes) { GM._feudalSchemes = GM._savedFeudalSchemes; delete GM._savedFeudalSchemes; }   // 刀丁2·feudal 账本恢复
   // 批己·谈判会话恢复
   if (GM._savedNegotiations) { GM._negotiations = GM._savedNegotiations; delete GM._savedNegotiations; }

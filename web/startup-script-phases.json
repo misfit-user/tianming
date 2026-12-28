@@ -2,12 +2,12 @@
   "version": 2,
   "source": "index.html",
   "generatedBy": "web/scripts/build-startup-phase-manifest.js",
-  "scriptCount": 539,
+  "scriptCount": 540,
   "phaseCounts": {
     "menu": 16,
     "core": 161,
     "world": 327,
-    "optional": 35
+    "optional": 36
   },
   "deferredChangesApproved": 9,
   "auditConclusion": "Feature Loader V2 owns 9 explicitly declared deferred scripts. The original six remain deferred; pure territory layout joins the formal map feature; relief providers load only for the issue panel or active saved cases. Eager classic scripts retain document order; adjacency is not a dependency.",
@@ -12697,7 +12697,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-circuit-governance.js",
+      "script": "tm-knowing.js",
       "order": 520,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
@@ -12714,7 +12714,7 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-circuit-governor-effects.js",
+      "script": "tm-circuit-governance.js",
       "order": 521,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
@@ -12731,8 +12731,25 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-shanhe-runtime.js",
+      "script": "tm-circuit-governor-effects.js",
       "order": 522,
+      "phase": "optional",
+      "loadPolicy": "eager-ordered",
+      "platform": "any",
+      "sideEffects": "legacy-unknown",
+      "provides": [
+        "TM"
+      ],
+      "consumes": [],
+      "dependsOn": [],
+      "mustLoadBefore": [],
+      "mustLoadAfter": [],
+      "lazySafe": false,
+      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
+    },
+    {
+      "script": "tm-shanhe-runtime.js",
+      "order": 523,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -12749,21 +12766,6 @@
     },
     {
       "script": "phase8-formal-map.js",
-      "order": 523,
-      "phase": "optional",
-      "loadPolicy": "eager-ordered",
-      "platform": "any",
-      "sideEffects": "legacy-unknown",
-      "provides": [],
-      "consumes": [],
-      "dependsOn": [],
-      "mustLoadBefore": [],
-      "mustLoadAfter": [],
-      "lazySafe": false,
-      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
-    },
-    {
-      "script": "phase8-formal-map-dossier.js",
       "order": 524,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
@@ -12778,8 +12780,23 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "phase8-formal-modules.js",
+      "script": "phase8-formal-map-dossier.js",
       "order": 525,
+      "phase": "optional",
+      "loadPolicy": "eager-ordered",
+      "platform": "any",
+      "sideEffects": "legacy-unknown",
+      "provides": [],
+      "consumes": [],
+      "dependsOn": [],
+      "mustLoadBefore": [],
+      "mustLoadAfter": [],
+      "lazySafe": false,
+      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
+    },
+    {
+      "script": "phase8-formal-modules.js",
+      "order": 526,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -12796,7 +12813,7 @@
     },
     {
       "script": "phase8-formal-drafts.js",
-      "order": 526,
+      "order": 527,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -12822,7 +12839,7 @@
     },
     {
       "script": "phase8-formal-drafts-message-panels.js",
-      "order": 527,
+      "order": 528,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -12840,7 +12857,7 @@
     },
     {
       "script": "phase8-formal-records.js",
-      "order": 528,
+      "order": 529,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -12855,7 +12872,7 @@
     },
     {
       "script": "tm-renwu-tuzhi.js",
-      "order": 529,
+      "order": 530,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -12876,7 +12893,7 @@
     },
     {
       "script": "phase8-formal-rightrail.js",
-      "order": 530,
+      "order": 531,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -12893,7 +12910,7 @@
     },
     {
       "script": "phase8-formal-rightrail-social.js",
-      "order": 531,
+      "order": 532,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -12911,7 +12928,7 @@
     },
     {
       "script": "preview/scenario-editor-sandbox-bridge.js",
-      "order": 532,
+      "order": 533,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -12928,7 +12945,7 @@
     },
     {
       "script": "tm-pause-fab.js",
-      "order": 533,
+      "order": 534,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -12946,7 +12963,7 @@
     },
     {
       "script": "tm-capacitor-boot.js",
-      "order": 534,
+      "order": 535,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -12963,7 +12980,7 @@
     },
     {
       "script": "tm-touch-gestures.js",
-      "order": 535,
+      "order": 536,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -12978,7 +12995,7 @@
     },
     {
       "script": "tm-pinch-pan.js",
-      "order": 536,
+      "order": 537,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -12996,7 +13013,7 @@
     },
     {
       "script": "tm-hover-fulltext.js",
-      "order": 537,
+      "order": 538,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",
@@ -13014,7 +13031,7 @@
     },
     {
       "script": "tm-startup-contract.js",
-      "order": 538,
+      "order": 539,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",

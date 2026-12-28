@@ -27,12 +27,22 @@
 
   function resolveOrigin(kit, raw) {
     var s = str(raw);
-    if (!s) return '';
+    if (!s) return { name: '', id: '' };
     var p = kit.find('place', s);
-    if (p && p.it) return str(p.it.name) || s;
+    if (p && p.it) {
+      return {
+        name: str(p.it.name) || s,
+        id: str(p.it.mapRegionId || p.it.regionId || p.it.id)
+      };
+    }
     var f = kit.find('fac', s);
-    if (f && f.it) return str(f.it.name) || s;
-    return s;
+    if (f && f.it) {
+      return {
+        name: str(f.it.name) || s,
+        id: str(f.it.capitalRegionId || f.it.capital || f.it.id)
+      };
+    }
+    return { name: s, id: '' };
   }
 
   function lookMessage(input, kit) {
@@ -51,7 +61,9 @@
 
     var originRaw = str(input.origin);
     if (originRaw.length > ORIGIN_MAX) return stop('origin 不可超过 ' + ORIGIN_MAX + ' 字');
-    var origin = resolveOrigin(kit, originRaw);
+    var originResolved = resolveOrigin(kit, originRaw);
+    var origin = originResolved.name;
+    var originId = originResolved.id;
 
     var subject = str(input.subject);
     if (subject.length > SUBJECT_MAX) return stop('subject 不可超过 ' + SUBJECT_MAX + ' 字');
@@ -62,6 +74,7 @@
     }
 
     var seedNames = [];
+    var seedIds = [];
     if (input.seeds !== undefined) {
       if (!Array.isArray(input.seeds)) return stop('seeds 须为人物编号或姓名列表');
       if (input.seeds.length > MAX_SEEDS) return stop('发端人（seeds）至多 ' + MAX_SEEDS + ' 位');
@@ -74,11 +87,13 @@
           return stop('发端人 ' + kit.label(found.it, true) + ' 已殁，不可充作消息发端者');
         }
         var name = str(found.it.name);
+        var sid = str(found.it.id != null ? found.it.id : name);
         if (seedNames.indexOf(name) < 0) seedNames.push(name);
+        if (sid && seedIds.indexOf(sid) < 0) seedIds.push(sid);
       }
     }
 
-    if (layer === 'rumor' && !seedNames.length) {
+    if (layer === 'rumor' && !seedIds.length) {
       return stop('暗事风声（rumor）须至少写明一位在世发端人（seeds），不可无源造谣');
     }
 
@@ -88,9 +103,11 @@
         layer: layer,
         text: text,
         origin: origin,
+        originId: originId,
         subject: subject,
         size: size,
         seeds: seedNames,
+        seedIds: seedIds,
         evidence: evidence
       }
     };
@@ -108,10 +125,13 @@
       return { ok: true, changed: false, text: '同源同文的' + LAYER_LABEL[s.layer] + '已在传播队列中，未重复投递。' };
     }
     var channelText = r.delivered.map(function(c) {
-      return c === 'evtLog' ? '公开事件簿' : c === 'gossip' ? '风闻扩散队列' : c === 'news' ? '消息账' : c;
+      return c === 'evtLog' ? '公开事件簿' : c === 'gossip' ? '风闻扩散队列' : c === 'news' ? '消息册' : c === 'knows' ? '知情账' : c;
     }).join('、');
     var entry = { layer: s.layer, origin: s.origin, subject: s.subject, size: s.size, seeds: s.seeds, delivered: r.delivered, text: s.text };
+    if (s.seedIds && s.seedIds.length) entry.seedIds = s.seedIds;
     if (r.evtRef) entry.evtRef = r.evtRef;
+    if (r.newsId) entry.newsId = r.newsId;
+    if (r.knowsId) entry.knowsId = r.knowsId;
     return {
       ok: true,
       changed: true,

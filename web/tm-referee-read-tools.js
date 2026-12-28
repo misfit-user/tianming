@@ -541,6 +541,44 @@
       return { ok: true, text: lines.join('\n') };
     }
 
+    if (kind === 'news') {
+      var nList = Array.isArray(g.news) ? g.news : [];
+      if (ref) {
+        nList = nList.filter(function(n) {
+          return n && (str(n.id) === ref || str(n.layer) === ref || str(n.text).indexOf(ref) >= 0 || str(n.atName || n.at).indexOf(ref) >= 0 || str(n.subject).indexOf(ref) >= 0);
+        });
+      }
+      lines.push('【消息册（共 ' + nList.length + ' 条）】');
+      nList.slice(-25).forEach(function(n) {
+        if (!n) return;
+        lines.push('· [' + str(n.id || '?') + '] (' + str(n.layer) + '·烈度' + (n.size || 2) + '·第' + (n.day || 0) + '日' +
+          (n.atName || n.at ? '·起' + str(n.atName || n.at) : '') + ') ' + clip(n.text || '', 120));
+      });
+      return { ok: true, text: lines.join('\n') };
+    }
+
+    if (kind === 'knows') {
+      var kList = Array.isArray(g.knows) ? g.knows : [];
+      if (ref) {
+        var targetCh = W && W.find ? W.find('char', ref) : null;
+        var tid = targetCh && targetCh.it ? str(targetCh.it.id) : '';
+        var tnm = targetCh && targetCh.it ? str(targetCh.it.name) : '';
+        kList = kList.filter(function(k) {
+          if (!k) return false;
+          if (str(k.id) === ref || str(k.what).indexOf(ref) >= 0 || str(k.about).indexOf(ref) >= 0) return true;
+          var ks = Array.isArray(k.knowers) ? k.knowers : [];
+          return ks.some(function(x) { var sx = str(x); return sx === ref || (tid && sx === tid) || (tnm && sx === tnm); });
+        });
+      }
+      lines.push('【知情账（全知视图·共 ' + kList.length + ' 条）】');
+      kList.slice(-25).forEach(function(k) {
+        if (!k) return;
+        lines.push('· [' + str(k.id || '?') + '] (' + (k.secret ? '暗' : '明') + '·第' + (k.day || 0) + '日·共知:' +
+          (Array.isArray(k.knowers) ? k.knowers.join(',') : '') + ') ' + clip(k.what || '', 120));
+      });
+      return { ok: true, text: lines.join('\n') };
+    }
+
     return { ok: false, reason: '不支持的 kind：' + kind };
   }
 
@@ -602,7 +640,7 @@
     var q = str(input.query).toLowerCase();
     if (!q) return { ok: false, reason: '缺检索关键词（query）' };
     var hits = [];
-    ['chars', 'facs', 'armies', 'evtLog', 'memorials', 'currentIssues'].forEach(function(k) {
+    ['chars', 'facs', 'armies', 'evtLog', 'news', 'knows', 'memorials', 'currentIssues'].forEach(function(k) {
       var list = Array.isArray(g[k]) ? g[k] : [];
       for (var i = 0; i < list.length && hits.length < 15; i++) {
         var s = '';
@@ -732,11 +770,11 @@
       {
         name: 'inspect_politics',
         effect: 'read',
-        description: '查朝局与制度：按 kind 查阅党派(party)、阶层(class)、诏令(edict)、奏疏(memorial)、要务弹章(issue)、官制(office)、财计(fiscal)、大势(era)、工程(project)、交办指令(order)、物品(item)、排期(timeline)、自定义记量(measure)，并登记对应先看后写。',
+        description: '查朝局与制度：按 kind 查阅党派(party)、阶层(class)、诏令(edict)、奏疏(memorial)、要务弹章(issue)、官制(office)、财计(fiscal)、大势(era)、工程(project)、交办指令(order)、物品(item)、排期(timeline)、自定义记量(measure)、消息册(news)、知情账(knows)，并登记对应先看后写。',
         parameters: {
           type: 'object', additionalProperties: false,
           properties: {
-            kind: { type: 'string', enum: ['party', 'class', 'edict', 'memorial', 'issue', 'office', 'fiscal', 'era', 'project', 'order', 'item', 'timeline', 'measure'] },
+            kind: { type: 'string', enum: ['party', 'class', 'edict', 'memorial', 'issue', 'office', 'fiscal', 'era', 'project', 'order', 'item', 'timeline', 'measure', 'news', 'knows'] },
             ref: { type: 'string', description: '具体对象编号或名称，省则列清单。' },
             other: { type: 'string', description: '查双边党派关系（kind=party）时的另一党派，可省。' },
             side: { type: 'string', description: '指定势力，可省。' }

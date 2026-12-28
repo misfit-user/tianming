@@ -967,20 +967,56 @@
       var layer = str(spec.layer);
       var text = str(spec.text);
       var origin = str(spec.origin);
+      var originId = str(spec.originId);
       var subject = str(spec.subject);
       var seeds = Array.isArray(spec.seeds) ? spec.seeds.slice() : [];
+      var seedIds = Array.isArray(spec.seedIds) ? spec.seedIds.slice() : [];
       var size = Number(spec.size) || 2;
       var evidence = str(spec.evidence);
       var delivered = [];
       var duplicate = false;
+      var sinkDuplicate = false;
+      var newsId = '';
+      var knowsId = '';
 
-      // 消1 预留接缝：若消息子系统已注册独立消息账回调，优先交它落
+      // 提前计算 world 层的 evtRef，供消1 消息册与公开事件簿共享同一凭据键（避免在途消息经 evtLog 旁路提前泄出）
+      var evtRef = '';
+      if (layer === 'world') {
+        var originTag = str(spec.matterOrigin) || str(spec.matter) || 'm';
+        var rTag = str(spec.receipt) || ('t' + (Number(g.turn) || 1) + '_' + (Array.isArray(g.evtLog) ? g.evtLog.length + 1 : 1));
+        evtRef = 'referee-evt:' + originTag + ':' + rTag;
+      }
+
+      // 消1 接缝：消息子系统已注册独立消息册/知情账回调时，优先交它落
       if (typeof messageSink === 'function') {
-        var nr = messageSink(g, { layer: layer, text: text, origin: origin, subject: subject, seeds: seeds, size: size, evidence: evidence, matter: str(spec.matter) });
-        if (nr && nr.ok) delivered.push('news');
+        var nr = messageSink(g, {
+          layer: layer,
+          text: text,
+          origin: origin,
+          originId: originId,
+          subject: subject,
+          seeds: seeds,
+          seedIds: seedIds,
+          size: size,
+          evidence: evidence,
+          matter: str(spec.matter),
+          matterOrigin: str(spec.matterOrigin),
+          receipt: str(spec.receipt),
+          evtRef: evtRef
+        });
+        if (nr && nr.ok) {
+          if (nr.duplicate) {
+            sinkDuplicate = true;
+          } else {
+            var chName = str(nr.channel) || (layer === 'rumor' ? 'knows' : 'news');
+            delivered.push(chName);
+            if (chName === 'news' && nr.id) newsId = str(nr.id);
+            if (chName === 'knows' && nr.id) knowsId = str(nr.id);
+          }
+        }
       }
       // 暗事风声（rumor）或带明确发端者的消息，进既有风闻队列（不把暗事泄入公开事件簿）
-      if ((layer === 'rumor' || seeds.length > 0) && TM.Gossip && typeof TM.Gossip.enqueue === 'function') {
+      if (!sinkDuplicate && (layer === 'rumor' || seeds.length > 0) && TM.Gossip && typeof TM.Gossip.enqueue === 'function') {
         var gossipText = origin ? origin + '：' + text : text;
         var fact = { text: gossipText, subject: subject || origin || '', seeds: seeds, importance: size, budget: Math.min(6, Math.max(1, size + 1)) };
         var dedupKey = str(fact.subject) + '|' + str(fact.text) + '|' + fact.seeds.join(',');
@@ -1000,30 +1036,27 @@
         }
       }
       // 天下（world）与地方（local）走公开事件簿；暗事（rumor）绝不写入公开事件簿
-      var evtRef = '';
-      if ((layer === 'world' || layer === 'local') && typeof global.addEB === 'function') {
+      if (!sinkDuplicate && (layer === 'world' || layer === 'local') && typeof global.addEB === 'function') {
         var ebType = layer === 'world' ? '天下' : '风闻';
         var ebText = (origin ? '【' + origin + '】' : '') + text;
         var ebOpts = { credibility: layer === 'world' ? 'public' : 'rumor' };
         if (subject) ebOpts.subject = subject;
         if (evidence) ebOpts.source = evidence;
-        if (layer === 'world') {
-          var originTag = str(spec.matterOrigin) || str(spec.matter) || 'm';
-          var rTag = str(spec.receipt) || ('t' + (Number(g.turn) || 1) + '_' + (Array.isArray(g.evtLog) ? g.evtLog.length + 1 : 1));
-          evtRef = 'referee-evt:' + originTag + ':' + rTag;
-          ebOpts.ref = evtRef;
-        }
+        if (layer === 'world' && evtRef) ebOpts.ref = evtRef;
         global.addEB(ebType, ebText, ebOpts);
         delivered.push('evtLog');
       }
       if (!delivered.length) {
-        if (duplicate) return { ok: true, duplicate: true, delivered: [] };
+        if (duplicate || sinkDuplicate) return { ok: true, duplicate: true, delivered: [] };
         return { ok: false, reason: layer === 'rumor' ? '风闻队列未装上（TM.Gossip），暗事消息未落' : '消息落账入口未装上（addEB / TM.Gossip）' };
       }
       var msgRow = { layer: layer, origin: origin, subject: subject, size: size, text: text, seeds: seeds, delivered: delivered };
+      if (seedIds.length) msgRow.seedIds = seedIds;
       if (evtRef) msgRow.evtRef = evtRef;
+      if (newsId) msgRow.newsId = newsId;
+      if (knowsId) msgRow.knowsId = knowsId;
       landed.push({ field: 'fengwen_snippets', row: msgRow });
-      return { ok: true, delivered: delivered, evtRef: evtRef };
+      return { ok: true, delivered: delivered, evtRef: evtRef, newsId: newsId, knowsId: knowsId };
     };
     kit.registerMeasure = function(spec) {
       var api = Referee.Measures;

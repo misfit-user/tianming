@@ -1,0 +1,18 @@
+{
+  "generatedAt": "2026-12-28T05:51:49.180Z",
+  "note": "现存人物请求/提示词模块直接读 GM 的行数棘轮（只降不升）；未来演员提示词模块（tm-actor*-prompt/context/brief*）零容忍直读 GM，且非豁免文件零容忍直碰 GM.news/GM.knows。",
+  "files": {
+    "tm-memorials.js": 127,
+    "tm-wendui.js": 250,
+    "tm-wendui-persona-views.js": 39,
+    "tm-npc-decision-ai-driven.js": 91,
+    "tm-hongyan-office.js": 290,
+    "tm-faction-npc-llm-enrich.js": 5,
+    "tm-faction-npc-llm-decision.js": 54,
+    "tm-chaoyi.js": 39,
+    "tm-chaoyi-tinyi.js": 53,
+    "tm-chaoyi-yuqian.js": 26,
+    "tm-chaoyi-changchao.js": 30,
+    "tm-tinyi-v3-persona.js": 110
+  }
+}

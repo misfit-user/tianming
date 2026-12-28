@@ -752,7 +752,7 @@
   function now(ref) {
     var s = str(ref), at = s.indexOf(':'), kind = at > 0 ? s.slice(0, at) : '';
     if (!THINGS[kind]) throw new Error('认不出要看的是哪类东西：' + s);
-    return THINGS[kind](s.slice(at + 1));
+    return THINGS[kind](s.slice(at + 1), KIT);
   }
   // 这条对话看过的（循环给的 ctx.seen）。不走循环直接调写口的，自备一本（TM.Referee.seenBook）
   function seenOf(ctx) {
@@ -822,7 +822,7 @@
       if (f === field) throw new Error('连带落的字段和主字段重了：' + f);
       batch[f] = [more[f]];
     });
-    batch[field] = [row];
+    batch[field] = Array.isArray(row) ? row : [row]; // 调拨的两头是同一个字段的两条，一起落
     var r = global.applyAITurnChanges(batch);
     if (r && r.ok === true) return { ok: true }; // 不分条落：有一处不对整批不落，ok 就是全落了
     var failed = r && r.applied && Array.isArray(r.applied.failed) ? r.applied.failed : [];
@@ -933,6 +933,16 @@
         Object.keys(more || {}).forEach(function(f) { landed.push({ field: f, row: copy(more[f]) }); });
       }
       return r;
+    };
+    // 批字段落不准、或落完还要再核一遍的（官职认准那一座，钱粮核实动的数）：整笔包在一次原子写里，fn 自己写、自己读回来核，
+    // 回空串才算落了，回缘故的整笔撤回。fn 里要批字段的用给它的 post（不单独记账，撤回时一起撤）
+    kit.land = function(rows, fn) {
+      var guards = TM.AIChange && TM.AIChange.WriteGuards, why = '';
+      if (!guards || typeof guards.runAtomicMutation !== 'function') return { ok: false, reason: '原子写没装上（TM.AIChange.WriteGuards）' };
+      var r = guards.runAtomicMutation(function() { why = str(fn(applyField)); return { ok: !why, reason: why }; });
+      if (!r || r.ok !== true) return { ok: false, reason: why || str(r && r.reason).slice(0, 200) || '落账没有回音' };
+      rows.forEach(function(x) { landed.push({ field: x.field, row: copy(x.row) }); });
+      return { ok: true };
     };
     // 时间线是 timeline_schedules 的既有落账器，不伪装成 applyAITurnChanges 批，也不让正式写口自报落下。
     kit.consumeDecision = function(ticket) {
@@ -1138,14 +1148,44 @@
   // ─── 结案核（推2-5，3.7）：「经过」里写了、账上没有的，不许结案 ───
   // 登记了结案核的写口，各拿这件的经过去比它那一类的账和世上，对不上的一样一条
   function audit(account, matterId, book) {
-    var out = [], rows = book.of(matterId);
+    var out = [], rows = book.of(matterId), all = book.list();
     KINDS.forEach(function(kind) {
       if (typeof kind.check !== 'function') return;
       var mine = rows.filter(function(r) { return r.tool === kind.name; });
-      (kind.check(account, mine, KIT) || []).forEach(function(p) { out.push({ text: str(p && p.text), tool: kind.name }); });
+      (kind.check(account, mine, KIT, all) || []).forEach(function(p) { out.push({ text: str(p && p.text), tool: kind.name }); });
     });
     return out;
   }
+  // ─── 令核（推2-2、推2-3）：玩家的诏令，没落账的不许报已办 ───
+  // 令里写明的任免、拨款，各写口的 demand 去世上和账上一样一样对，没落的不许报已办：退回去补账或改结论。
+  // 别的令（查问、宣示、整顿……）认不出该动哪本账，不拦；这件下一笔实账都没落过的（发消息、报缺口不算），记作「没有动账」。
+  // 结论（result）照裁判写的认：未办成就标未成，部分落实的把没落的记下来。这几样都照实写给玩家看
+  var PAPER = { message: true, reportGap: true };
+  function verdictOf(result) {
+    if (/未办|未成|未行|未能|不成|没办|没成|无从/.test(result)) return 'undone';
+    return /部分|未尽|一半|半途|尚欠/.test(result) ? 'partial' : 'done';
+  }
+  function demandsOf(orders, matterId, book) {
+    var out = [], rows = book.of(matterId), all = book.list();
+    KINDS.forEach(function(kind) {
+      if (typeof kind.demand !== 'function') return;
+      var mine = rows.filter(function(r) { return r.tool === kind.name; });
+      orders.forEach(function(text) { (kind.demand(text, mine, KIT, all) || []).forEach(function(d) { out.push({ text: str(d.text), met: !!d.met, tool: kind.name }); }); });
+    });
+    return out;
+  }
+  // 回 { verdict, unmet:[没落的], bare:一笔实账都没落, problems:[退回的缘故] }
+  function judgeOrder(orders, item, done, book) {
+    var verdict = verdictOf(str(done.result)), wants = demandsOf(orders, item.id, book);
+    var unmet = wants.filter(function(d) { return !d.met; });
+    var real = book.of(item.id).filter(function(r) { return !PAPER[r.tool]; }).length > 0 || wants.some(function(d) { return d.met; });
+    var problems = [];
+    if (verdict === 'done') unmet.forEach(function(d) { problems.push({ text: '诏令要的「' + d.text + '」还没落账', tool: d.tool }); });
+    if (verdict === 'partial' && !real && unmet.length) problems.push({ text: '这道令要的一样都没落账，不是部分落实：result 写未办成', tool: unmet[0].tool });
+    if (verdict === 'undone' && real) verdict = 'partial'; // 落了几笔的，是部分办成
+    return { verdict: verdict, unmet: unmet.map(function(d) { return d.text; }), bare: !real, problems: problems };
+  }
+
   // 结一件：对得上才结；对不上当场退回这一件，回执列出哪几样、该调哪个写口补；退回到上限还不符，标未成，以回执为准
   function closeMatter(ctx, id, done, book, intake) {
     var docket = ctx && ctx.docket;
@@ -1163,21 +1203,29 @@
       return { ok: false, reason: item.id + ' 标未成：' + whySlip + '。这几笔已落、账上记不全（写口的毛病，不是你写错了），这件结不了正常的案。以回执为准，经过不收，不用再办' };
     }
     var account = str(done.account), problems = audit(account, item.id, book);
+    var orders = Array.isArray(item.orders) ? item.orders : [], order = orders.length ? judgeOrder(orders, item, done, book) : null;
+    if (order) problems = problems.concat(order.problems);
     if (intake) {
       var reason=Referee.Intake.check(intake,ctx,item,done,book.of(item.id));
       if(reason)problems.push({text:reason,tool:''});
     }
     if (!problems.length) {
-      var shut = docket.close(item.id, { account: account, result: done.result });
+      if (order && order.verdict === 'undone') {
+        var gaveUp = docket.fail(item.id, '未办成：' + account, { by: 'model', unmet: order.unmet });
+        return gaveUp.ok ? { ok: true, text: item.id + '「' + item.title + '」记作未办成，会照实告诉玩家' } : { ok: false, reason: gaveUp.reason };
+      }
+      var part = order && order.verdict === 'partial';
+      var shut = docket.close(item.id, { account: account, result: done.result, outcome: part ? 'partial' : order && order.bare ? 'paper' : '', unmet: part ? order.unmet : [] });
       return shut.ok ? { ok: true, text: item.id + '「' + item.title + '」已结' } : { ok: false, reason: shut.reason };
     }
     var why = problems.map(function(p) { return p.text; }).join('；');
-    var tools = problems.map(function(p) { return p.tool; }).filter(function(t, i, all) { return all.indexOf(t) === i; });
-    var back = docket.ret(item.id, why);
+    var tools = problems.map(function(p) { return p.tool; }).filter(function(t, i, all) { return t && all.indexOf(t) === i; });
+    var back = docket.ret(item.id, why, order ? order.unmet : []);
     if (!back.ok) return { ok: false, reason: back.reason };
     if (back.failed) return { ok: false, reason: item.id + ' 标未成：结案核退回 ' + docket.limits.returns + ' 次仍对不上（' + why + '）。这件以回执为准，经过不收，不用再办' };
     return { ok: false, reason: item.id + ' 没结：结案核退回（第 ' + back.count + ' 次；退回 ' + docket.limits.returns + ' 次后再对不上就标未成）。' +
-      why + '。补账（调 ' + tools.join('、') + '），或者改经过' };
+      why + '。补账' + (tools.length ? '（调 ' + tools.join('、') + '）' : '') + '，或者改经过' +
+      (order && order.problems.length ? '；真没办成，result 写未办成，办了一部分写部分落实，缘故写进经过' : '') };
   }
 
   /**
@@ -1189,7 +1237,8 @@
    *   run(input, kit, how) 同步，how.look 是 look 回的：回 { ok, changed, text, reason, entry }；entry 是记进账簿的那笔（谁、改了什么）。
    *     归属那几样（matter、tool、field、receipt、round）由运行器记，entry 里同名的不算
    *   check(account, rows, kit) 可缺，结案核（推2-5）：这件的经过 account 里写了、这一类的账和世上都没有的，一样回一条 { text }；
-   *     rows 是这件下这个写口落了的账。对不上的那件当场退回，回执叫模型调这个写口补账，或者改经过
+   *     rows 是这件下这个写口落了的账，第四样 all 是这次推演全部的账。对不上的那件当场退回，回执叫模型调这个写口补账，或者改经过
+   *   demand(order, rows, kit, all) 可缺，令核：玩家这道诏令 order 里写明要这一类写口办的事，一样回一条 { text, met }，met 是世上和账上已经有了
    */
   // 写法（writes）缺省是经落账器：落没落只认落账器真落下的批。写 'self' 的是写口自己报（测试的假写口直接改世界用），正式写口不用
   function define(kind) {
@@ -1320,8 +1369,14 @@
     return refs.concat([regionId,acct&&acct.schema],aliases);
   }
 
+  // 写口自带的「先看后写」类别（官位、官职、库账）：fn(认的字, kit) 回 { key, text, fact? }，认不出回 null
+  function defineThing(kind, fn) {
+    if (!/^[A-Za-z]+$/.test(str(kind)) || typeof fn !== 'function' || THINGS[kind]) throw new Error('先看后写的类别登记不对或重了：' + str(kind));
+    THINGS[kind] = fn;
+  }
+
   function setMessageSink(fn) { messageSink = typeof fn === 'function' ? fn : null; }
 
-  Referee.Writes = { placeOwner:function(d){return placeOf(d).fac;}, placeLookup:placeLookup, localLedgerOwner:localLedgerOwner, placeOwnership:placeOwnership, mapAuthority:mapAuthority, regionStatusTarget: regionStatusTarget, goalNumbers: goalNumbers, affinityPair: affinityPair, define: define, create: create, kinds: kinds, allKinds: allKinds, setMessageSink: setMessageSink, now: now, show: show, find: find, missText: missText, degree: degreeOf, DEGREES: Object.keys(DEGREE),
+  Referee.Writes = { defineThing: defineThing, playerFac: playerFac, placeOwner:function(d){return placeOf(d).fac;}, placeLookup:placeLookup, localLedgerOwner:localLedgerOwner, placeOwnership:placeOwnership, mapAuthority:mapAuthority, regionStatusTarget: regionStatusTarget, goalNumbers: goalNumbers, affinityPair: affinityPair, define: define, create: create, kinds: kinds, allKinds: allKinds, setMessageSink: setMessageSink, now: now, show: show, find: find, missText: missText, degree: degreeOf, DEGREES: Object.keys(DEGREE),
     ARMY_STATS: ARMY_STATS.map(function(st) { return st.label; }), PERSON_STATS: PERSON_STATS.map(function(st) { return st.label; }) };
 })(typeof window !== 'undefined' ? window : globalThis);

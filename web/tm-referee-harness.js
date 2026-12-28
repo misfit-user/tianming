@@ -341,6 +341,44 @@
     return '';
   }
 
+  // 任免、拨款进史：朝廷的事件簿里已经公开登了，官册、账目上又确实是这样的，才写（推2-2、推2-3）
+  function publicOfficeFact(game, row, turn) {
+    var id = str(row.who && row.who.id), hits = arr(game && game.chars).filter(function(c) { return c && str(c.id) === id; });
+    var name = hits.length === 1 ? safeLabel(hits[0].name, 24) : '', post = safeLabel(row.post, 40), API = Referee.Office;
+    if (!row.court || !name || !API) return '';
+    if (row.kind === '罢免') {
+      var off = arr(row.off).map(function(t) { return safeLabel(t, 60); }).filter(Boolean), left = API.seatsOf(game, hits[0]);
+      if (!hasPublicEvt(game, turn, ['人事'], [name + '免']) || off.some(function(t) { return left.indexOf(t) >= 0; })) return '';
+      return name + '罢去' + (off.length ? off.join('、') : '官职') + (row.after ? '，' + row.after : '') + '。';
+    }
+    if (!post || !hasPublicEvt(game, turn, ['人事'], [name + (row.kind === '兼任' ? '兼' : '任') + post]) || !API.holdsPost(game, hits[0], post)) return '';
+    var gone = row.replaced ? safeLabel(row.replaced.name, 24) : '';
+    return name + (row.kind === '兼任' ? '兼' : '任') + post + (gone ? '，代' + gone : '') + '。';
+  }
+  function publicTreasuryFact(game, row, turn, item) {
+    var leg = arr(row.legs)[0], name = safeLabel(row.name, 24);
+    // 只写玩家自己那道诏令拨的：别的收支留在账上，不替它张扬
+    if (!item || !arr(item.orders).length || item.hasHiddenSource || !leg || !/^(guoku|neitang|province:)/.test(str(leg.target))) return '';
+    if (!name || !hasPublicEvt(game, turn, ['财政'], [name])) return '';
+    var what = ({ money: '银', grain: '粮', cloth: '布' })[row.resource];
+    return what ? safeLabel(leg.label, 40) + (row.kind === '收入' ? '收' : '支') + what + ' ' + row.amount + ' ' + str(row.unit) + '（' + name + '）。' : '';
+  }
+  // 玩家的诏令没办成、只办成一部分的，照实写给他看：令是他自己下的，没落的是哪几样由代码照令核出来，不是裁判的话
+  function orderShortfalls(asm) {
+    function landed(it) { return asm.writes.book.of(it.id).length > 0; }
+    return asm.docket.items().filter(function(it) {
+      // 退回以后再没结、被收工闸收走而账上已经动了的，也算没办全（没动账的留案另有「尚无回奏」）
+      return arr(it.orders).length && it.known && (it.status === 'failed' || (it.status === 'closed' && it.outcome) ||
+        (it.status === 'deferred' && landed(it) && arr(it.unmet).length));
+    }).map(function(it) {
+      var text = arr(it.orders).join('；').replace(/\s+/g, ' '), missing = arr(it.unmet).map(str).filter(Boolean);
+      var head = '诏令「' + (text.length > 40 ? text.slice(0, 40) + '……' : text) + '」';
+      if (it.status === 'closed' && it.outcome === 'paper') return head + '已议结，本期没有动任何实账。';
+      return head + (it.status === 'failed' ? '未办成' : it.status === 'deferred' ? '没有办完' : '只办成一部分') +
+        (missing.length ? '，没有落实的：' + missing.join('、') : '') + '。';
+    });
+  }
+
   // The shared record writer also publishes history into memory, yearbooks and
   // desktop exports. A landed write is not proof that its details are public.
   // Only facts backed by explicit public delivery (evtLog / public timeline) AND
@@ -373,6 +411,10 @@
         fact = publicDiplomaticFact(game, row, turn);
       } else if (row.tool === 'succession' || row.tool === 'establish' || row.tool === 'fall') {
         fact = publicRegimeFact(game, row, turn);
+      } else if (row.tool === 'office') {
+        fact = publicOfficeFact(game, row, turn);
+      } else if (row.tool === 'treasury') {
+        fact = publicTreasuryFact(game, row, turn, asm.docket && asm.docket.get(row.matter));
       }
       if (!fact) return;
       used.add(id);
@@ -458,6 +500,11 @@
     var body = ordered.length ? ordered.map(function(r) { return '〔' + r.id + '〕' + r.fact; })
       .join(selected && selected.style === 'annal' ? '\n\n' : '\n') + (warning ? '\n' + warning : '') : summary + warning;
     summary += warning;
+    var owed = asm && asm.docket ? orderShortfalls(asm) : [];
+    if (owed.length) {
+      body += '\n' + owed.join('\n');
+      summary += '有 ' + owed.length + ' 道诏令没有办成、没有办全，或没有动账。';
+    }
     var MC = TM.Endturn && TM.Endturn.ModeContract;
     var rawOut = {
       szjTitle: historyTitle(game, turn), szjSummary: summary,

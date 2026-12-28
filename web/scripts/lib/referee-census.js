@@ -23,17 +23,17 @@ const ROWS = [
   // —— 已有写口 ——
   ['character_deaths', '生死', { kind: 'death' }],
 
-  // —— 人事（推2-3，等「各方的官」交付）——
+  // —— 人事（推2-3）——
   ['personnel_changes', '人事'],
   ['office_changes', '人事'],
-  ['office_assignments', '人事', { note: '旧格式' }],
+  ['office_assignments', '人事', { kind: 'office', note: '旧格式；写口照官位编号认准一座，不走主写回照名字找座那一段' }],
   ['appointments', '人事', { note: '旧格式；推演阶段也并进 office_assignments' }],
   ['office_aggregate', '人事', { note: '部门一级的聚合事件' }],
   ['office_spawn', '人事', { note: '官位上的占位实体化成真人，牵涉新人入册' }],
   ['admin_changes', '人事', { note: '地方长官的任免' }],
 
-  // —— 钱粮（推2-2，等「各方的账」交付）——
-  ['fiscal_adjustments', '钱粮'],
+  // —— 钱粮（推2-2）——
+  ['fiscal_adjustments', '钱粮', { kind: 'treasury', note: '只接一次性的收支、调拨；年例的立、改、停还没有写法' }],
   ['tax_reforms', '钱粮'],
   ['currency_adjustments', '钱粮'],
   ['central_local_actions', '钱粮'],

@@ -264,6 +264,7 @@
           publicBasis: { kind: 'order', ref: 'order:' + cat, label: '玩家令旨' },
           note: '玩家本期所下之令，必办。',
           keys: ['order:' + cat],
+          orders: [text],
           materials: ['【诏令原文·' + cat + '】' + text]
         });
       });
@@ -301,6 +302,7 @@
             publicBasis: { kind: 'order', ref: eKey, label: '玩家令旨' },
             note: '在册诏令待推演核办。',
             keys: [eKey],
+            orders: [str(et.content)],
             materials: ['【诏令追踪 ' + str(et.id) + '】' + str(et.content)]
           });
         }
@@ -479,6 +481,7 @@
         publicBasis: defKnown && !defHasHidden && def.publicBasis && typeof def.publicBasis === 'object' ? clone(def.publicBasis) : null,
         note: '上次留案缘由：' + (str(def.reason) || '尚无回奏'),
         keys: arr(def.keys),
+        orders: arr(def.orders).map(str).filter(Boolean),
         materials: ['【上次留案】原标题=' + str(def.title) + (str(def.reason) ? '；留案缘由=' + str(def.reason) : '')].concat(arr(def.materials)),
         hiddenTitles: carryHiddenTitles,
         hiddenMaterials: carryHiddenMaterials,
@@ -621,6 +624,7 @@
         keys: allKeys,
         publicKeys: publicKeys,
         materials: allMats,
+        orders: group.reduce(function(all, x) { return all.concat(arr(x.orders)); }, []), // 这件里玩家诏令的原文，结案时令核照它对
         hiddenTitles: hiddenTitles,
         hiddenMaterials: hiddenMaterials,
         publicMaterials: publicMaterials,
@@ -688,6 +692,7 @@
         publicBases: m.publicBases,
         keys: m.keys,
         publicKeys: m.publicKeys,
+        orders: m.orders,
         secretIncomplete: !!m.secretIncomplete,
         note: m.note
       });
@@ -755,6 +760,7 @@
 
       return {
         id: it.id,
+        orders: arr(it.orders).slice(),
         originId: str(it.originId || (dos && dos.originId)),
         originIds: arr(it.originIds || (dos && dos.originIds)).map(str).filter(Boolean),
         title: it.title,
@@ -1812,13 +1818,13 @@
       {
         name: 'closeMatter',
         effect: 'control',
-        description: '结案：提交该件结案经过与结论，并经结案核校验实账一致。五必审面若无事须写明「本期无事，因……」依据。',
+        description: '结案：提交该件结案经过与结论，并经结案核校验实账一致。玩家诏令写明的任免、拨款没有落账的不能报已办；没办成就照实写未办成，玩家会看到。五必审面若无事须写明「本期无事，因……」依据。',
         parameters: {
           type: 'object', additionalProperties: false,
           properties: {
             matter: { type: 'string', description: '要结的案单条目编号。' },
             account: { type: 'string', description: '本件经过与核账摘要（须与实际落账一致；无事面须写明依据）。' },
-            result: { type: 'string', description: '简短结案结果标签（如 已办/部分落实/本期无事），可省。' }
+            result: { type: 'string', description: '简短结案结果标签：已办、部分落实、未办成、本期无事；玩家诏令必写。' }
           },
           required: ['matter', 'account']
         },

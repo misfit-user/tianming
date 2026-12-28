@@ -92,7 +92,7 @@
     var lines = [];
     var seenTexts = [];
 
-    ['char', 'mind', 'where', 'merit', 'goal'].forEach(function(kind) {
+    ['char', 'mind', 'where', 'merit', 'goal', 'post'].forEach(function(kind) {
       var got = safeShow(ctx, kind + ':' + ref);
       if (got && got.text) seenTexts.push(got.text);
     });
@@ -502,11 +502,15 @@
 
     if (kind === 'fiscal') {
       lines.push('【财计国用】');
-      if (g.guoku) lines.push('国库：' + clip(JSON.stringify({ money: g.guoku.money, grain: g.guoku.grain, cloth: g.guoku.cloth }), 200));
-      if (g.neitang) lines.push('内帑：' + clip(JSON.stringify({ money: g.neitang.money, grain: g.neitang.grain, cloth: g.neitang.cloth }), 200));
-      if (side && W && W.find) {
-        var ff = W.find('fac', side);
-        if (ff && ff.it && ff.it.treasury) lines.push(str(ff.it.name) + ' 库账：' + clip(JSON.stringify(ff.it.treasury), 240));
+      // 哪一方的库照各方的账认；ref 写地名就查那里的地方库。看过的登记先看后写，拨款不用再看一遍
+      var owner = side && W && W.find ? W.find('fac', side).it : (W && typeof W.playerFac === 'function' ? W.playerFac() : null);
+      if (side && !owner) return { ok: false, reason: '认不出「' + side + '」是哪一方' };
+      if (owner) {
+        ['guoku', 'neitang'].concat(ref ? ['province:' + ref] : []).forEach(function(code) {
+          var book = safeShow(ctx, 'store:' + entityRef(owner) + '|' + code);
+          if (book && book.text) lines.push('· ' + book.text);
+          else if (TM.FactionBooks) lines.push('· ' + str(TM.FactionBooks.account(g, { id: str(owner.id) }, code).reason));
+        });
       }
       if (TM.PublicTreasury && typeof TM.PublicTreasury.listAccounts === 'function') {
         try {
@@ -518,6 +522,25 @@
     }
 
     if (kind === 'office') {
+      // 一方的官册：ref 写衙门、官名或人名，列对得上的几座（登记先看后写）；不写列各衙门员额
+      var rollOf = side && W && W.find ? W.find('fac', side).it : (W && typeof W.playerFac === 'function' ? W.playerFac() : null);
+      if (side && !rollOf) return { ok: false, reason: '认不出「' + side + '」是哪一方' };
+      if (Referee.Office && rollOf) {
+        var seats = Referee.Office.list(g, str(rollOf.id), ref);
+        if (ref) {
+          if (!seats.length) return { ok: false, reason: str(rollOf.name) + '的官册里没有对得上「' + ref + '」的衙门、官职或任职的人' };
+          lines.push('【' + str(rollOf.name) + '官册·' + ref + '（' + seats.length + ' 座）】');
+          seats.slice(0, 40).forEach(function(s) { var got = safeShow(ctx, s.key); lines.push('· ' + (got ? got.text : s.text)); });
+          if (seats.length > 40) lines.push('……还有 ' + (seats.length - 40) + ' 座，写细一点再查');
+          return { ok: true, text: lines.join('\n') };
+        }
+        var byDept = Object.create(null), depts = [];
+        seats.forEach(function(s) { if (!byDept[s.dept]) { byDept[s.dept] = { n: 0, free: 0 }; depts.push(s.dept); } byDept[s.dept].n++; byDept[s.dept].free += s.free; });
+        if (depts.length) {
+          return { ok: true, text: '【' + str(rollOf.name) + '官册（' + seats.length + ' 座）】\n' +
+            depts.map(function(d) { return d + ' ' + byDept[d].n + ' 座' + (byDept[d].free ? '（缺 ' + byDept[d].free + ' 员）' : ''); }).join('；') + '\n要看谁在任，ref 写衙门、官名或人名再查。' };
+        }
+      }
       if (TM.OfficeHolderState && typeof TM.OfficeHolderState.positions === 'function') {
         try {
           var filter = {};

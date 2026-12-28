@@ -100,7 +100,7 @@
 
   /**
    * 一次推演的日志。save 每次存整份（只留一份，覆盖上一份），按先后排队写；clear 了结时清掉。
-   * @param {{store?:object, fingerprint:string, world:string}} cfg  store 缺省用本机 IndexedDB
+   * @param {{store?:object, fingerprint:string, world:string, given?:object}} cfg  store 缺省用本机 IndexedDB；given 是开卷以前就定下的（各方动议），原样跟着存，续办时照用
    */
   function writer(cfg) {
     cfg = cfg || {};
@@ -122,7 +122,7 @@
         try {
           var entriesList = Array.isArray(log.entries) ? log.entries : [];
           resumable = isResumable({ entries: entriesList, stop: log.stop });
-          var data = JSON.stringify({ entries: entriesList, receipts: log.receipts || [], elapsed: Number(log.elapsed) || 0 });
+          var data = JSON.stringify({ entries: entriesList, receipts: log.receipts || [], elapsed: Number(log.elapsed) || 0, given: cfg.given || null });
           if (data.length > LIMIT) { stopped = true; state = 'too-large'; error = '日志超过 ' + LIMIT + ' 字，这次推演不再往里写'; return chain; }
           row = { format: FORMAT, version: VERSION, fingerprint: fingerprint, world: world, at: Number(log.at) || Date.now(), updated: Date.now(),
             docket: log.docket || null, stop: log.stop || null, data: data };
@@ -157,7 +157,7 @@
     });
     if (!fine) return null;
     return { fingerprint: row.fingerprint, world: row.world, at: Number(row.at) || 0, updated: Number(row.updated) || 0,
-      docket: row.docket || null, stop: row.stop || null, entries: data.entries, receipts: data.receipts, elapsed: Number(data.elapsed) || 0 };
+      docket: row.docket || null, stop: row.stop || null, entries: data.entries, receipts: data.receipts, elapsed: Number(data.elapsed) || 0, given: data.given || null };
   }
   // 读取并区分「确认有可续记录 / 确认无匹配记录 / 存储不可用 / 暂时读取失败」
   function inspect(store, match) {

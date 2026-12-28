@@ -874,13 +874,28 @@
     var simTime = !clockWindow && TM.SimTime && typeof TM.SimTime.read === 'function' ? TM.SimTime.read(game) : null;
     var turnWindow = simTime && simTime.pending;
     if (!turnWindow || turnWindow.status !== 'prepared' || turnWindow.fromTurn !== Number(game.turn)) turnWindow = null;
+    // 开卷以前先问各方这一段自己要做什么（tm-referee-movers.js）：主意由他们拿，成不成归裁判判。续办的照日志里存的那份，不再问
+    var moves = [], asked = null, unasked = '';
+    if (resumeOpt) { moves = clone(arr(resumeOpt.given && resumeOpt.given.moves)); unasked = str(resumeOpt.given && resumeOpt.given.unasked); }
+    else if (Referee.Movers && opts.skipMovers !== true) {
+      safeShowLoading('⟨裁判⟩各方动议', 38);
+      asked = await Referee.Movers.ask(game, { orders: [ctx.input && ctx.input.edicts, ctx.input && ctx.input.xinglu].map(function(x) { return !x ? '' : typeof x === 'string' ? x : Object.keys(x).map(function(k) { return str(x[k]); }).filter(Boolean).join('\n'); }).filter(Boolean).join('\n'),
+        call: opts.moversCall || opts.call || global.callAIConversation, signal: (ctx.signal) || (ctx.meta && ctx.meta.signal) || opts.signal, callOptions: opts.moversCallOptions });
+      assertWorldOwner(ctx);
+      moves = asked.rows;
+      if (asked.error) unasked = '【各方动议】这回' + asked.error + '。没问到的那些，各方势力和要紧的人这一段要做什么，由你照他们各自的处境代拟，在必审各面里判，大小远近一样看待。';
+      if (asked.error && TM.Endturn && TM.Endturn.Validity && typeof TM.Endturn.Validity.defer === 'function') TM.Endturn.Validity.defer(ctx, 'referee-movers', asked.error + '，由裁判代拟');
+    }
+    if (journalOpt) journalOpt = Object.assign({}, journalOpt, { given: { moves: clone(moves), unasked: unasked } });
+    if (moves.length) Referee.Movers.post(game, moves);
     var asm = Referee.Casebook.assemble(game, cfg, {
       edicts: ctx.input && ctx.input.edicts,
       xinglu: ctx.input && ctx.input.xinglu,
       clockWindow: clockWindow,
       turnWindow: turnWindow,
       previousDeferred: Array.isArray(game._refereeDeferred) ? game._refereeDeferred : [],
-      extraItems: opts.extraItems,
+      extraItems: arr(opts.extraItems).concat(moves.length ? Referee.Movers.items(game, moves) : []),
+      extraContext: unasked,
       closed: opts.closed,
       delegate: opts.delegate,
       includeFacets: opts.includeFacets,
@@ -1132,6 +1147,7 @@
     // 4. 跨期承接：保存留案索引、增量落盘已核心得与收工记要（并双向同步至旧记忆账以便切回旧式可读）
     var deferred = asm.extractDeferred().filter(function(row) { return !close.landedUnclosed.has(row.id); });
     game._refereeDeferred = clone(deferred); // arch-ok TM.Referee.Harness persists deferred referee matters for next turn
+    if (Referee.Movers) Referee.Movers.remember(game, moves, asm.docket);
     var deferredVisible = deferred.filter(function(row) {
       return row && row.known === true && str(row.publicTitle || row.title);
     }).map(function(row) {
@@ -1190,6 +1206,7 @@
         cacheHitRate: cacheHitRate,
         rounds: Number(got && got.rounds) || 0,
         historian: hist.usage || null,
+        movers: asked ? asked.usage : null,
         insightAudit: closingCommitted.auditUsage || null
       },
       badge: ''

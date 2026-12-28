@@ -25,7 +25,7 @@ function installUI(c) {
   c.letters = load('adapter/letters', 'draft,setDraft,installBridge');
   Object.assign(c, {
     waitKernel: noop, disableLegacyStyles: noop, installKernelBridge: noop, setGameSurface: noop,
-    setHantNames: noop, warmHant: noop, select: { armPeopleCache: noop },
+    setHantNames: noop, warmHant: noop, select: { armPeopleCache: noop }, volume: noop, fitFor: noop,
     clock: { installClockBridge: noop, state: () => ({ enabled: false }) }
   });
   for (const name of ['config','audience','offices','fiscal','court','army','guoshi','realm','social','archive','bio',

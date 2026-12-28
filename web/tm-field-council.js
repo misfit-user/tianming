@@ -8,6 +8,7 @@
     recalled:'已撤销',refused:'未奉行',stopped:'中止',expired:'期满',reported:'已回报',completed:'已结束',waiting:'候复核'};
   const liveOrder=o=>['sent','standing','checking','showing','marching','waiting'].includes(o.status);
   const day=g=>Math.floor(S.today(g));
+  const step=g=>g.clock?.enabled?1:Math.max(1,Math.ceil(finite(root.getTurnDays?.()??root.P?.time?.daysPerTurn,30)));
   const match=(f,id)=>!!f&&id!=null&&(id===f.id||id===f.name);
   const owner=r=>r?.currentOwner||r?.owner||r?.factionId;
   const ready=g=>g&&g===root.GM&&g.running&&!g._loadHydrationPending&&!g.gameOver&&!g.over&&!TM.Referee?.Rehearsal?.partition?.();
@@ -122,9 +123,10 @@
     if(list(read(g)?.orders).filter(liveOrder).length>=64)return {error:'已有过多军令待复'};
     const post=here(g,a);
     if(!post||!match(org,owner(post)))return {error:'本军未驻守本方地块'};
-    const wait=Math.max(1,Math.ceil(finite(a.commandChain?.dispatchDays,1))),deliver=now+wait;
+    const scale=step(g),wait=Math.max(1,Math.ceil(finite(a.commandChain?.dispatchDays,1)));
+    const deliver=now+wait;
     const order={kind:k,status:'sent',orgId:org.id,issuerId:issuer.id,captainId:captain.id,armyId:a.id,basis:snap.basis,postId:snap.postId,
-      sent:now,deliver,wait,notifyDay:deliver,until:deliver+7,note:'令已发，尚未到军'};
+      sent:now,deliver,wait,tickStep:scale,notifyDay:deliver,until:deliver+Math.max(7,3*scale),note:'令已发，尚未到军'};
     if(k==='inspect'||k==='relief'){
       const hit=TM.MapRouteDays.resolveRegion(g.mapData||g.map,input.targetId);
       const t=hit.status==='resolved'&&hit.region;
@@ -159,7 +161,7 @@
       return fail('发令者、驻地或掌兵人已有变化');
     const order=paper(g,ctx,snap,input);
     if(order.error)return fail(order.error);
-    const actionId='field:'+String(seq+1)+':'+snap.armyId;
+    const actionId='field:'+String(seq+1);
     const d={actionId,actorId:ctx.issuer.id,behaviorType:'military_order',targetType:'army',armyId:a.id,
       organizationId:ctx.org.id,decision:input.kind,scope:order,intent:order.revoke?'撤销未执行的边令':modes[order.kind]};
     const receipt=L().executeHuman(ctx.issuer,d,{_npcLease:snap.lease},()=>{
@@ -273,7 +275,15 @@
         continue;
       }
       if(now<o.deliver)continue;
-      if(now>=o.until&&o.status!=='showing'){update(o,now,'expired','有效期已过，须另发新令');continue;}
+      // If the clock mode changes before the first delivery is processed, the
+      // actual receipt is this first eligible settlement, not a skipped day.
+      // Preserve the explicitly chosen term, and never extend an already received order.
+      const scale=step(g);
+      if(o.status==='sent'&&(now>o.deliver||o.tickStep!==scale)){
+        const term=o.kind==='relief'?Math.max(0,o.until-o.deliver):Math.max(7,3*scale);
+        o.deliver=now;o.until=now+term;o.notifyDay=now;o.tickStep=scale;
+      }
+      if(now>=o.until&&o.status!=='showing'&&!(o.status==='checking'&&o.inspectDay<o.until&&now>=o.inspectDay&&o.tickStep!==scale)){update(o,now,'expired','有效期已过，须另发新令');continue;}
       const ctx=proof(g,o);
       if(!ctx){update(o,now,'stopped','掌兵、驻地或所奉军令已变，旧令不再生效');continue;}
       if(o.status==='showing'){

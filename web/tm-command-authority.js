@@ -182,6 +182,14 @@
     }
     o.status = 'executed'; o.report = ticket.report; o.executedTurn = game().turn || 1; publish(o);
   }
+  // Only the matching autonomous pending receipt may be retired; player orders are untouched.
+  function supersedeLocal(g,id,source,armyId,reason) {
+    if (g !== game() || !id || !source || !armyId) return false;
+    var matches=orders().filter(function(o){return o && o.id===id && o.armyId===armyId &&
+      o.sourceActionId===source && o.internalMarch===true && ['pending','delayed'].indexOf(o.status)>=0;});
+    if(matches.length!==1)return false;
+    var o=matches[0];o.status='superseded';o.report=String(reason||'原令失效');publish(o);return true;
+  }
   function withoutCommand(change) { var c = Object.assign({},change); FIELDS.forEach(function(k) { delete c[k]; }); delete c.commandReceipt; return c; }
   function prepareMarch(a, to, data, internalMarch) { return enabled(a) ? prepare(a,{destination:to,commandReceipt:data && data.commandReceipt},{internalMarch:internalMarch===true}) : null; }
   function requestMarch(a, to) {
@@ -260,5 +268,5 @@
     lines.push('旧掌兵者与现主将均已死、俘而无人承命时，可另任到营军官接管：其须实际持有调兵职权、抵达驻地，至少下一回合由本势力领袖与该军官共同回报（commandReceipt.reconstitution:true），并列 commandHandoverTo。未到营、只下任命、无人验交时仍候复。');
     return lines.join('\n');
   }
-  TM.CommandAuthority = {enabled:enabled,replyDue:replyDue,holders:holders,basis:basis,request:request,prepare:prepare,commit:commit,withoutCommand:withoutCommand,prepareMarch:prepareMarch,requestMarch:requestMarch,applyNpcOrder:applyNpcOrder,observeEdict:observeEdict,pipeline:pipeline,describe:describe,getPrompt:prompt};
+  TM.CommandAuthority = {enabled:enabled,replyDue:replyDue,holders:holders,basis:basis,request:request,prepare:prepare,commit:commit,supersedeLocal:supersedeLocal,withoutCommand:withoutCommand,prepareMarch:prepareMarch,requestMarch:requestMarch,applyNpcOrder:applyNpcOrder,observeEdict:observeEdict,pipeline:pipeline,describe:describe,getPrompt:prompt};
 })(typeof window !== 'undefined' ? window : globalThis);

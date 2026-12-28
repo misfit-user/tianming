@@ -140,10 +140,10 @@
     if(!a._arrivalSourceActionId||a._arrivalSourceActionId!==cause.arrivalProof)return;
     const choices=[];
     const destinations=index.rows.filter(t=>matches(f,owner(t))&&(String(t.id)===cause.track.originId||
-      list(source.neighbors).includes(t.id)||list(source.routeEdges).some(e=>e?.to===t.id))&&!t.underSiege);
+      TM.FieldReports?.adjacent(source,t))&&!t.underSiege);
     for(const target of destinations.sort((a,b)=>cmp(a.id,b.id)).slice(0,8)){
       const plan=returnPlan(g,f,a,source,target);
-      if(plan&&!TM.LocalArmyAI.foodProblem(a,plan,'resupply'))choices.push({target,plan});
+      if(plan&&!TM.LocalArmyAI.foodProblem(a,plan,'withdraw'))choices.push({target,plan});
     }
     choices.sort((a,b)=>a.plan.days-b.plan.days||cmp(a.target.id,b.target.id));
     if(!choices.length)return;

@@ -135,8 +135,47 @@ test('供给月耗按同仓兵力合算，预演与发令都不另扣仓粮',()=
 });
 test('途中撤销发令资格不得沿旧职重新指挥或替人答复',()=>{
   const c=commandWorld();c.tick();c.fa.officeTree[0].positions[0].powers.militaryCommand=false;
-  c.advance();c.tick();assert.equal(c.GM.commandOrders[0].status,'pending');assert(!c.GM.marchOrders?.length);
+  c.advance();c.tick();assert.equal(c.GM.commandOrders[0].status,'superseded');assert(!c.GM.marchOrders?.length);
   assert.equal(c.GM._npcActionState.localStrategy.active.length,0);
+});
+test('候复期间失去发令者后退休旧内部凭据，新任仍可办理；不动玩家旧令',()=>{
+ const c=commandWorld(),g=c.GM;c.tick();
+ const old=g.commandOrders[0];assert.equal(old.status,'pending');
+ c.actor('a2','继任者',{factionId:'fa',faction:'甲国',officialTitle:'甲使'});
+ c.a.dead=true;c.fa.officeTree[0].positions[0].holderId='a2';c.fa.officeTree[0].positions[0].holder='继任者';
+ c.region('fort').defenseDays=10;c.army('foot').state='battle';
+ c.advance();c.tick();assert.equal(old.status,'superseded');
+ assert(g.commandOrders.some(o=>o.id!==old.id&&o.armyId==='horse'&&o.status==='pending'));
+ assert.equal(c.TM.CommandAuthority.supersedeLocal(g,old.id,old.sourceActionId,'horse','重复'),false);
+ const player={...old,id:'external-command',internalMarch:false,status:'pending'};
+ g.commandOrders.push(player);assert.equal(c.TM.CommandAuthority.supersedeLocal(g,player.id,player.sourceActionId,'horse','不许误退'),false);
+ assert.equal(player.status,'pending');assert.equal(c.apiAttempts.length,0);
+});
+test('旧档已有孤儿候复时，只退有确切失败依据的内部旧凭据',()=>{
+ const c=commandWorld(),g=c.GM;c.tick();
+ const old=g.commandOrders[0],st=g._npcActionState.localStrategy,row=st.active[0];
+ st.recent.push({...row,outcome:'failed',reason:'身份或指挥权已变'});st.active=[];
+ const unrelated={...old,id:'unrelated',sourceActionId:'unrelated',status:'pending',internalMarch:true};
+ const player={...old,id:'player',internalMarch:false,status:'pending'};
+ g.commandOrders.push(unrelated,player);c.GM=JSON.parse(JSON.stringify(g));c.GM.turn++;
+ c.tick();assert.equal(c.GM.commandOrders[0].status,'superseded');
+ assert.equal(c.GM.commandOrders[1].status,'pending');assert.equal(c.GM.commandOrders[2].status,'pending');
+});
+test('真实跨势力附身：旧势力恢复筹划，当前势力不被本地 AI 接管',()=>{
+ const c=strategyFixture({modules:['tm-indices.js','tm-player-possess.js']}),g=c.GM;
+ g.playerCharacterId='a';g.playerInfo={characterId:'a',characterName:'甲代表',factionId:'fa',factionName:'甲国'};g.startContext={playerFactionId:'fa'};c.fa.isPlayer=true;c.a.isPlayer=true;c.P.playerInfo={...g.playerInfo};
+ const owner=c.TM.LocalStrategy.owner;
+ assert(owner(g,c.fa));assert(!owner(g,c.fb));
+ assert(c.TM.Player.possess('b',{world:g}).ok);
+ g.playerInfo.factionName='';
+ assert.equal(g.startContext.playerFactionId,'fa');assert(!owner(g,c.fa));assert(owner(g,c.fb));
+ assert(c.plan().choices.some(o=>o.orgId==='fa'));assert(!c.plan().choices.some(o=>o.orgId==='fb'));
+ assert(c.TM.PoliticalActions.controlled(c.b,g));assert(!c.TM.PoliticalActions.controlled(c.a,g));
+ c.GM=JSON.parse(JSON.stringify(g));assert(!owner(c.GM,c.GM.facs[0]));assert(owner(c.GM,c.GM.facs[1]));
+ c.GM.playerCharacterId='stale-absent';
+ const current=c.TM.Player.getCharacter(c.GM);
+ assert.equal(current.id,'b');assert(c.TM.PoliticalActions.controlled(current,c.GM));assert(owner(c.GM,c.GM.facs[1]));
+ assert.equal(c.apiAttempts.length,0);
 });
 test('处境改变后战略优先级会变，不因调换数组而改变',()=>{
   const c=strategyFixture(),g=c.GM;

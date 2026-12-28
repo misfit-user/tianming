@@ -406,6 +406,8 @@
   var humanContexts=new WeakSet();
   function executeHuman(npc,d,context,handler) {
     if(!TM.PoliticalActions||!TM.PoliticalActions.controlled(npc,_gm())||findChar({id:npc.id},_gm())!==npc)return result('blocked','trusted_player_identity_required');
+    var current=TM.PoliticalActions.currentCharacter&&TM.PoliticalActions.currentCharacter(_gm());
+    if(current&&current!==npc||!current&&_arr(_gm().chars).filter(function(ch){return TM.PoliticalActions.controlled(ch,_gm());}).length!==1)return result('blocked','trusted_player_identity_required');
     var c=Object.assign({},context||{});humanContexts.add(c);
     try{return execute(npc,d,c,handler);}finally{humanContexts.delete(c);}
   }

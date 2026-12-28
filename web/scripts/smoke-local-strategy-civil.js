@@ -31,7 +31,7 @@ test('补缺按岗位需要和任职依据，名单换序不改变决定，且�
     dept.positions.push(money,prohibited,military);
     c.actor('good','勇者',{military:96,administration:25,factionId:'fa',faction:'甲国'});
     c.actor('scholar','能吏',{military:31,management:90,factionId:'fa',faction:'甲国'});
-    c.actor('player','玩家',{isPlayer:true,military:100,management:100,factionId:'fa',faction:'甲国'});
+    c.actor('player','受保护人物',{playerControlled:true,military:100,management:100,factionId:'fa',faction:'甲国'});
     g.activeWars=[{id:'w',attacker:'乙国',defender:'甲国'}];
     if(reverse){dept.positions.reverse();g.chars.reverse();}
     const B=c.TM.PoliticalActions; B.localCandidates('office_change');

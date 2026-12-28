@@ -1271,7 +1271,7 @@ function moveUnit(u,dt){
       if(!canRun||u._runTarget!==u.target)u._chargeRun=0;
       u._runTarget=u.target;
       if(canRun){u._chargeRun=Math.min(CFG.chargeRunMax,(u._chargeRun||0)+dt*(slpAhead<-8?1.28:1));
-        if(u._chargeRun>=CFG.chargeMinRun){u._charging=true;targetV*=1.62;}}
+        if(u._chargeRun>=CFG.chargeMinRun){u._charging=true;targetV*=1.62;if(Math.random()<0.4)spawnFx("trail",u.x-Math.cos(u.facing)*22,u.y-Math.sin(u.facing)*22);}}
     }
     else if(tgt&&u.stance==="charge"&&(u.type==="step"||u.type==="guard")&&d<520&&!u._chargedOn&&(u.sta==null||u.sta>24)){u._charging=true;u._chargeRun=Math.min(CFG.chargeRunMax,(u._chargeRun||0)+dt);targetV*=1.24;}
     const accRate=u.type==="art"?1.6:u.type==="cav"?2.5:3.8;

@@ -177,7 +177,7 @@
   function foodProblem(a,plan,mission){
     const food=supplies(a);
     if(food.days!=null&&food.days<Math.ceil(plan.days)+1)return '随军粮不足以维持行程';
-    if(food.ratio<25&&!(mission==='resupply'&&food.ratio>0&&food.days!=null))return '补给不足，须先整补';
+    if(food.ratio<25&&!(['resupply','withdraw'].includes(mission)&&food.ratio>0&&food.days!=null))return '补给不足，须先整补';
     if(finite(a.morale,70)<25||finite(a.mutinyRisk)>80)return '军心未稳';
     return '';
   }

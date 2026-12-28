@@ -99,6 +99,18 @@ test('抵达、据城、撤退逐次核实，易主必须由战果入口另行�
   }
  }
 });
+test('低比例但有余粮允许游戏内既有回营流程，边连接口径一致',()=>{
+ const c=choose('西城'),g=c.GM;g.armies=g.armies.slice(0,3);
+ c.tick();c.advance();c.tick();
+ const a=c.army('horse');assert.equal(a.location,'东城');
+ a.supply=20;a.supplyRatio=.20;a.supplyDays=6;
+ c.advance();c.tick();assert(g.marchOrders.some(m=>m.localDirective?.kind==='withdraw'&&m.status==='marching'));
+ c.advance();c.tick();assert.equal(a.location,'边镇');
+ assert.equal(c.TM.FieldReports.adjacent({routeEdges:[{target:'side',available:true}]},{id:'side',name:'侧营'}),true);
+ assert.equal(c.TM.FieldReports.adjacent({neighbors:['侧营']},{id:'side',name:'侧营'}),true);
+ assert.equal(c.TM.FieldReports.adjacent({routeEdges:[{target:'side',available:false}],neighbors:['侧营']},{id:'side',name:'侧营'}),false);
+ assert.equal(c.apiAttempts.length,0);
+});
 test('哨报按地点与敌我隔开，有使程、有失效日，未到的回报和隐藏兵力不进入判断',()=>{
  const c=choose(''),g=c.GM,F=c.TM.FieldReports;
  c.army('guardneighbor2').soldiers=24000;c.army('guardneighbor').hidden=true;

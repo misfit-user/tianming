@@ -138,7 +138,7 @@
     if(g._npcActionState?.pursuits!=null&&!prior||prior?.day===day)return;
     const seen=new Map(),actors=[];
     for(const c of list(g.chars))if(c?.id)seen.set(c.id,seen.has(c.id)?null:c);
-    for(const c of seen.values())if(eligible(g,c))actors.push(c);
+    TM.PoliticalActions.withCurrentCharacter(g,()=>{for(const c of seen.values())if(eligible(g,c))actors.push(c);});
     actors.sort((a,b)=>cmp(a.id,b.id));
     const st=prior||{version:1,rows:[],events:[],cursor:''};
     const old=new Map(st.rows.filter(p=>p&&seen.get(p.actorId)&&Object.hasOwn(aims,p.aim)).map(p=>[p.actorId,p]));

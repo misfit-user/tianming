@@ -26,11 +26,24 @@
     return {depth:2,alternatives:6,perOrg:2,limit:10};
   }
   function owner(g,f){
-    const p=g.playerInfo||{},start=g.startContext||{},id=start.playerFactionId||p.factionId||g.playerFactionId;
-    const name=p.factionName||g.playerFactionName||g.playerFaction;
-    return !!f.isPlayer||!!id&&String(id)===String(f.id)||!!name&&name===f.name||
-      !!root.P?.playerInfo?.factionId&&String(root.P.playerInfo.factionId)===String(f.id)||
-      !!root.P?.playerInfo?.factionName&&root.P.playerInfo.factionName===f.name;
+    const p=g.playerInfo||{},start=g.startContext||{};
+    const current=TM.PoliticalActions?.currentCharacter?.(g);
+    const resolve=(id,name)=>{
+      const rows=list(g.facs);
+      const clean=v=>String(v??'').trim();
+      const ref=clean(id)||clean(name);
+      const ids=ref?rows.filter(x=>x&&clean(x.id)===ref):[];
+      const matches=ids.length||clean(id)?ids:ref?rows.filter(x=>x&&clean(x.name)===ref):[];
+      return matches.length===1&&matches[0]===f;
+    };
+    // 明确离籍不是缺失，不能再套用旧势力镜像。
+    if(current&&(Object.hasOwn(current,'factionId')||Object.hasOwn(current,'faction')))return resolve(current.factionId,current.faction);
+    if(Object.hasOwn(p,'factionId')||Object.hasOwn(p,'factionName'))return resolve(p.factionId,p.factionName);
+    const marked=list(g.facs).filter(x=>x?.isPlayer);
+    if(marked.length)return marked.length===1&&marked[0]===f;
+    if(g.playerFactionId||g.playerFactionName||g.playerFaction)return resolve(g.playerFactionId,g.playerFactionName||g.playerFaction);
+    if(start.playerFactionId)return resolve(start.playerFactionId,'');
+    return false;
   }
   function today(g){
     return TM.SimTime?.now?TM.SimTime.now(g):finite(g.turn);
@@ -195,6 +208,7 @@
   }
   function preview(g,opts){
     if(!g||g!==root.GM||!enabled()||!TM.PoliticalActions||!TM.OfficeHolderState||!compatible(g))return {choices:[],ranked:[],priorities:[],alerts:[]};
+    return TM.PoliticalActions.withCurrentCharacter(g,()=>{
     const ctx=readContext(g,opts),rows=[];
     for(const name of types){
       const start=rows.length;
@@ -203,6 +217,7 @@
     }
     const ranked=rank(rows,ctx.cfg.depth);
     return {choices:allocate(rows,ctx.cfg),ranked,priorities:ctx.aims,alerts:ctx.alerts};
+    });
   }
 
   function learn(st,row,ok,turn){
@@ -246,7 +261,23 @@
     for(const row of st.active){
       const f=B.resolve('organization',{id:row.orgId},g),actor=B.resolve('character',{id:row.actorId},g);
       const power=row.provider==='LocalArmyAI'?'militaryCommand':'diplomacy.decide';
-      const owned=f&&!owner(g,f)&&available(actor,g)&&row.basis&&B.authority(actor,row.basis,power,null,g);
+      const auth=actor&&row.basis&&B.authority(actor,row.basis,power,null,g);
+      const actorScope=auth?.pos?.authorityScope?.armyIds;
+      let owned=f&&!owner(g,f)&&available(actor,g)&&!!auth&&(!Array.isArray(actorScope)||row.provider!=='LocalArmyAI'||actorScope.includes(row.track?.armyId));
+      const ticket=row.provider==='LocalArmyAI'&&list(g.commandOrders).find(o=>o&&o.sourceActionId===row.actionId&&o.armyId===row.track?.armyId&&o.internalMarch===true);
+      // 候复的旧令失去发令资格即作废；已奉行的行程保留原始凭据并只由本方现任者接续复核。
+      if(!owned&&f&&!owner(g,f)&&row.provider==='LocalArmyAI'&&!['pending','delayed'].includes(ticket?.status)){
+        const successor=B.principals(f,'militaryCommand',g).find(r=>{
+          const basis={organizationId:f.id,actingPositionId:r.assignment.pos?.id,authorityRef:r.assignment.authorityRef,appointmentId:r.assignment.appointmentId||undefined,armyId:row.track?.armyId};
+          const auth=B.authority(r.actor,basis,power,null,g);
+          const scope=auth?.pos?.authorityScope?.armyIds;
+          return available(r.actor,g)&&!!auth&&(!Array.isArray(scope)||scope.includes(row.track?.armyId));
+        });
+        if(successor){
+          // 保留原发令凭据与原始发令者，接续复核不改写历史来源。
+          owned=true;
+        }
+      }
       const outcome=owned&&types.includes(row.provider)?TM[row.provider]?.review?.(g,row):{status:'failed',reason:'身份或指挥权已变'};
       if(!outcome||outcome.status==='waiting'){
         if(day<row.untilDay){keep.push(row);continue;}
@@ -257,9 +288,31 @@
         if(day<row.untilDay){keep.push(row);continue;}
       }
       const ok=outcome?.status==='completed',reason=ok?outcome.reason:outcome?.status==='failed'?outcome.reason:'已过复核期限';
+      if(!ok&&ticket&&['pending','delayed'].includes(ticket.status)){
+        TM.CommandAuthority?.supersedeLocal?.(g,ticket.id,row.actionId,row.track.armyId,reason);
+      }
       if(f&&!owner(g,f))progress(f,row,ok?'completed':'failed',reason,turn);
       learn(st,row,ok,turn);
       history(st,{...row,turn,day,outcome:ok?'completed':'failed',reason,retryDay:day+(ok?2:5)});
+    }
+    // Old saves may already have lost the active row. Retire only the matching
+    // positively identified failed local receipt; never infer ownership from its prefix.
+    const tracked=new Set(keep.map(r=>r.actionId));
+    for(const ticket of list(g.commandOrders)){
+      if(!ticket||ticket.internalMarch!==true||!['pending','delayed'].includes(ticket.status)||tracked.has(ticket.sourceActionId))continue;
+      const failed=list(st.recent).slice().reverse().find(r=>r.provider==='LocalArmyAI'&&r.actionId===ticket.sourceActionId&&r.track?.armyId===ticket.armyId&&r.outcome==='failed');
+      if(failed){TM.CommandAuthority?.supersedeLocal?.(g,ticket.id,failed.actionId,failed.track.armyId,failed.reason);continue;}
+      const signed=TM.NPC.ActionLedger.state(g).receipts?.[key(ticket.sourceActionId,'execute')];
+      const r=signed?.result;
+      if(!r||r.actionId!==ticket.sourceActionId||r.behaviorType!=='military_order'||r.outcome!=='waiting'||!r.actorId)continue;
+      const refs=list(r.operationRefs);
+      if(refs.length!==1||refs[0].kind!=='command'||refs[0].id!==ticket.id||refs[0].armyId!==ticket.armyId)continue;
+      let sig;try{sig=JSON.parse(signed.signature);}catch(_e){continue;}
+      if(sig.actorId!==r.actorId||sig.armyId!==ticket.armyId||!sig.organizationId||sig.behaviorType!=='military_order')continue;
+      const org=B.resolve('organization',{id:sig.organizationId},g);
+      const former=B.resolve('character',{id:r.actorId},g);
+      if(!org||owner(g,org)||available(former,g)&&B.authority(former,sig,'militaryCommand',null,g))continue;
+      TM.CommandAuthority?.supersedeLocal?.(g,ticket.id,r.actionId,ticket.armyId,'原在任发令者已失效');
     }
     st.active=keep;
   }

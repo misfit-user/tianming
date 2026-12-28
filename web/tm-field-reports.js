@@ -21,7 +21,7 @@
   function location(a,g){return String(root.TMMapLocations.read(a,'army',g)?.regionId||'');}
   function adjacent(from,to){
     const edges=list(from?.routeEdges);
-    const id=x=>!!to&&[to.id,to.name].includes(x);
+    const id=x=>!!to&&x!=null&&[to.id,to.name].some(v=>v!=null&&String(v)===String(x));
     if(edges.length)return edges.some(x=>x&&x.available!==false&&id(typeof x==='object'?x.to??x.target??x.id:x));
     return list(from?.neighbors).some(id);
   }
@@ -65,7 +65,8 @@
     }
     const delay=Math.max(1,Math.min(15,Math.ceil(finite(a.commandChain?.dispatchDays,1))));
     const scale=g.clock?.enabled?1:Math.max(1,finite(root.getTurnDays?.()??root.P?.time?.daysPerTurn,30));
-    return {observed:now,deliver:now+delay,expires:now+Math.max(delay+9,Math.min(60,scale+4)),
+    const deliver=now+delay;
+    return {observed:now,deliver,expires:deliver+Math.max(9,Math.min(60,scale+4)),receivedAt:null,
       checked:careful,sourceArmyId:a.id,postId:String(post.id),regionId:String(target.id),owner:owner(target),...bracket(sum,careful)};
   }
   function tick(g){
@@ -89,7 +90,13 @@
       if(!byPlace.has(id))byPlace.set(id,[]);
       byPlace.get(id).push(a);
     }
-    const rows=list(old?.messages).filter(x=>x&&x.expires>=now&&x.observed<=now);
+    const rows=list(old?.messages).filter(x=>x&&x.observed<=now).map(m=>{
+      if((m.receivedAt===null||m.receivedAt===undefined&&old.day<m.deliver)&&now>=m.deliver){
+        const span=Math.max(0,m.expires-m.deliver);
+        return {...m,receivedAt:now,expires:Math.max(m.expires,now+span)};
+      }
+      return m;
+    }).filter(x=>x.expires>=now);
     const sent=new Set(rows.filter(m=>now-m.observed<5).map(m=>key(m.orgId,m.postId,m.regionId)));
     function observe(a,post,t,org,careful,requestId){
       const foe=orgs.get(owner(t)),stamp=key(org?.id,post?.id,t?.id);

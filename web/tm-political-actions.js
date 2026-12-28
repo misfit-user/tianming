@@ -21,9 +21,69 @@
     if(typeof ref==='string'){var ids=rows.filter(function(x){return x&&S(x.id)===ref;});if(ids.length)return ids.length===1?ids[0]:null;}
     var hits=rows.filter(function(x){return x&&(id?S(x.id)===id:name&&x.name===name);});return hits.length===1?hits[0]:null;
   }
+  // Resolve the same live perspective for planning and action guards.
+  // Native context wins; legacy mirrors are used only when the modern contract cannot resolve.
+  var identityScope=null;
+  function withCurrentCharacter(g,fn){
+    // Synchronous read-only enumeration only: never keep a world or identity across a call boundary.
+    if(identityScope&&identityScope.g===g)return fn();
+    var previous=identityScope;
+    identityScope={g:g,character:resolveCurrentCharacter(g)};
+    try{return fn();}finally{identityScope=previous;}
+  }
+  function currentCharacter(g){return identityScope&&identityScope.g===g?identityScope.character:resolveCurrentCharacter(g);}
+  function resolveCurrentCharacter(g){
+    if(!g)return null;
+    function unique(id,exact){var norm=function(v){return exact?S(v):S(v).trim();};var hits=A(g.chars).filter(function(c){return c&&id!=null&&norm(id)&&norm(c.id)===norm(id);});return hits.length===1?hits[0]:null;}
+    var pi=g.playerInfo||{},start=g.startContext||{},p=g===G()&&global.P&&global.P.playerInfo||{};
+    var c=null;
+    if(TM.NativeWorld&&TM.NativeWorld.enabled(g)){
+      return unique(start.currentPlayerCharacterId||g.playerCharacterId||start.playerCharacterId,true);
+    }
+    var canonical=unique(g.playerCharacterId),receipt=unique(pi.characterId);
+    if(canonical){
+      if((canonical.alive===false||canonical.dead===true)&&receipt&&receipt.alive!==false&&receipt.dead!==true)return receipt;
+      return canonical;
+    }
+    if(receipt)return receipt;
+    var ids=[pi.currentPlayerCharacterId,pi.playerCharacterId];
+    for(var i=0;i<ids.length;i++){c=unique(ids[i]);if(c)return c;}
+    var runtimeFaction=Object.prototype.hasOwnProperty.call(pi,'factionId')||Object.prototype.hasOwnProperty.call(pi,'factionName');
+    function consistent(ch){
+      if(!ch||!runtimeFaction)return !!ch;
+      var id=S(pi.factionId).trim(),name=S(pi.factionName).trim();
+      if(!id&&!name)return !S(ch.factionId).trim()&&!S(ch.faction).trim();
+      var ref=id||name,found=A(g.facs).filter(function(f){return f&&S(f.id).trim()===ref;});
+      if(!found.length&&!id)found=A(g.facs).filter(function(f){return f&&S(f.name).trim()===ref;});
+      if(found.length!==1)return false;
+      var f=found[0],cid=S(ch.factionId).trim(),cn=S(ch.faction).trim();
+      return cid?cid===S(f.id).trim():!!cn&&(cn===S(f.id).trim()||cn===S(f.name).trim());
+    }
+    if(pi.characterName){
+      var named=A(g.chars).filter(function(x){return x&&x.name===pi.characterName;});
+      if(named.length===1&&unique(named[0].id)===named[0])return named[0];
+    }
+    var legacyIds=[start.currentPlayerCharacterId,start.playerCharacterId,p.characterId];
+    for(var j=0;j<legacyIds.length;j++){c=unique(legacyIds[j]);if(consistent(c))return c;}
+    if(TM.Player&&typeof TM.Player.getCharacter==='function'){
+      c=TM.Player.getCharacter(g);
+      if(c&&unique(c.id)===c&&consistent(c))return c;
+    }
+    var flagged=A(g.chars).filter(function(x){return x&&x.isPlayer===true;});
+    if(flagged.length===1&&consistent(flagged[0]))return flagged[0];
+    if(TM.Player&&typeof TM.Player.isCurrentCharacter==='function'){
+      var legacy=A(g.chars).filter(function(x){return x&&TM.Player.isCurrentCharacter(x,g);});
+      if(legacy.length===1&&consistent(legacy[0]))return legacy[0];
+    }
+    return null;
+  }
   function controlled(ch,g){
-    if(!ch)return false;var pi=g.playerInfo||g.startContext||{},p=g===G()&&global.P&&global.P.playerInfo||{},id=pi.currentPlayerCharacterId||pi.playerCharacterId||pi.characterId||p.characterId;
-    return !!(ch.isPlayer||ch.playerControlled||ch.controlledBy==='player'||id&&S(ch.id)===S(id));
+    if(!ch)return false;
+    if(ch.isPlayer||ch.playerControlled||ch.controlledBy==='player')return true;
+    var current=currentCharacter(g);
+    if(current)return current===ch;
+    // Ambiguous or incomplete old identity must not silently grant autonomous control.
+    return !!ch.isPlayer||!!(g&&(g.playerCharacterId||g.playerInfo&&g.playerInfo.characterId)&&S(ch.id)===S(g.playerCharacterId||g.playerInfo.characterId));
   }
   function live(ch){return !!ch&&ch.alive!==false&&!ch.dead&&!ch._missing&&!ch._imprisoned&&!ch.imprisoned;}
   function nativeState(g){return g&&g.startContext&&g.startContext.schemaVersion==='tm-start-context/1'?g.nativeWorld:null;}
@@ -64,14 +124,14 @@
   function principals(fac,power,world){
     var g=world||G(),out=[],hs=TM.OfficeHolderState;
     var index=hs&&hs.activeRoster?hs.activeRoster(g,{organizationId:fac.id}):null;
-    A(g.chars).forEach(function(ch){if(!live(ch)||controlled(ch,g))return;
+    withCurrentCharacter(g,function(){A(g.chars).forEach(function(ch){if(!live(ch)||controlled(ch,g))return;
       (index?index.get(ch)||[]:hs.activeAssignments(g,ch,{organizationId:fac.id})).forEach(function(a){var d={organizationId:fac.id,actingPositionId:a.pos.id},principal=a.delegated?TM.OfficeHolderState.identity(g,a.principalCharacterId).char:ch,av=TM.OfficeHolderState.availability(g,principal,a.pos);
         if(a.pos.status==='abolished'||a.pos.enabled===false||a.pos.expiresTurn!=null&&g.turn>=a.pos.expiresTurn||a.holder&&a.holder.expiresTurn!=null&&g.turn>=a.holder.expiresTurn||av.char!==ch||!av.capacity)return;
         if(!power||checkAuthority(ch,d,power,null,g,index&&index.get(ch)))out.push({actor:ch,assignment:a});});
       A(nativeState(g)&&nativeState(g).authorities).filter(function(a){return a.characterId===ch.id&&a.status==='active'&&A(a.jurisdiction&&a.jurisdiction.factionIds).indexOf(fac.id)>=0&&(a.expiresTurn==null||g.turn<a.expiresTurn);}).forEach(function(a){
         if(!out.some(function(x){return x.actor===ch;})&&(!power||authority(ch,{organizationId:fac.id,authorityRef:a.id},power,null,g)))out.push({actor:ch,assignment:{authorityRef:a.id}});
       });
-    });return out;
+    });});return out;
   }
   function appointmentSeats(fac,selected,positions,world){
     var g=world||G(),hs=TM.OfficeHolderState,a=selected.assignment;
@@ -519,5 +579,5 @@
       if(!selected)return;var p=offer(org,selected.actor,{type:'diplomacy',targetOrganizationId:r.targetId,intent:S(r.action||r.strategic_intent),factStatus:'suggestion'},sourceId+':'+i);if(p)out.push(p.id);
     });return out;
   }
-  TM.PoliticalActions={resolve:resolve,controlled:controlled,live:live,authority:authority,principals:principals,appointmentSeats:appointmentSeats,choose:choose,bind:bind,valid:valid,action:action,execute:execute,submit:submit,view:view,signature:signature,defer:defer,hasRefereeCustody:hasRefereeCustody,settleReviewed:settleReviewed,flush:flush,flushUnreviewed:flushUnreviewed,applyPacket:applyPacket,prompt:prompt,offer:offer,localCandidates:localCandidates,onReceipt:onReceipt,verifyEvidence:verifyEvidence,migrate:migrate,backfillOfficialOffices:backfillOfficialOffices,strategicPrompt:strategicPrompt,strategicCandidates:strategicCandidates,performWar:performWar,verifyReview:verifyReview,verifyIssued:function(a){return issuedDomainActions.has(a);}};
+  TM.PoliticalActions={resolve:resolve,currentCharacter:currentCharacter,withCurrentCharacter:withCurrentCharacter,controlled:controlled,live:live,authority:authority,principals:principals,appointmentSeats:appointmentSeats,choose:choose,bind:bind,valid:valid,action:action,execute:execute,submit:submit,view:view,signature:signature,defer:defer,hasRefereeCustody:hasRefereeCustody,settleReviewed:settleReviewed,flush:flush,flushUnreviewed:flushUnreviewed,applyPacket:applyPacket,prompt:prompt,offer:offer,localCandidates:localCandidates,onReceipt:onReceipt,verifyEvidence:verifyEvidence,migrate:migrate,backfillOfficialOffices:backfillOfficialOffices,strategicPrompt:strategicPrompt,strategicCandidates:strategicCandidates,performWar:performWar,verifyReview:verifyReview,verifyIssued:function(a){return issuedDomainActions.has(a);}};
 })(typeof window!=='undefined'?window:globalThis);

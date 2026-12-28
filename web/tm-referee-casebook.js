@@ -1230,7 +1230,7 @@
     }
 
     // 4b. 世界现存自定义账册（GM.customLedgers）：非公开账册的名称、说明、缘由与全部 data 内容均入防泄密硬闸；
-    //     公开账册的内部 description 与 reason 仍受保护（仅 publicDescription 由 normPub 放行）
+    //     历史限知护栏（_secretGuard）同步导入，确保账目编辑覆写、清空或后续状态切换后，曾经的隐藏秘密内容仍闭合不泄（明确公开项由 normPub 放行）
     if (ledgers) {
       Object.keys(ledgers).forEach(function(lk) {
         var le = ledgers[lk];
@@ -1241,6 +1241,9 @@
             le.visibility === 'public' && le.sourceVisibility !== 'hidden' && !!le.publicBasis && !!str(le.publicDescription));
         pushText(le.description);
         pushText(le.reason);
+        if (le._secretGuard && typeof le._secretGuard === 'object') {
+          importSecretGuard(le._secretGuard);
+        }
         if (!pubL) {
           pushText(lk, { isTitle: true });
           pushText(le.publicDescription);
@@ -1407,13 +1410,44 @@
           if (str(row.key).indexOf('裁判量·') === 0) pushText(str(row.key).slice(4), { isTitle: true });
           pushText(row.publicDescription);
         }
+      } else if (row.tool === 'createLedger' || row.tool === 'setLedgerVisibility') {
+        var lNameB = str(row.ledger || row.name);
+        var lObjB = ledgers && lNameB ? ledgers[lNameB] : null;
+        var lPubB = lObjB && WO && typeof WO.isLedgerPublicVisible === 'function' ? WO.isLedgerPublicVisible(lObjB) : false;
+        pushText(row.description);
+        pushText(row.reason);
+        if (!lPubB || row.visibility === 'hidden' || row.before === 'hidden') {
+          if (lNameB && !lPubB) pushText(lNameB, { isTitle: true });
+          if (row.initialData !== undefined) {
+            extractArbitraryJsonLeakTexts(row.initialData).forEach(function(txt) { pushText(txt, { isTitle: true }); });
+          }
+        }
+      } else if (row.tool === 'anyPath') {
+        var apLedger = str(row.ledgerName || (row.row && row.row.ledgerName));
+        if (!apLedger && row.path && WO && typeof WO.extractLedgerNameFromPath === 'function') {
+          apLedger = WO.extractLedgerNameFromPath(row.path);
+        }
+        if (apLedger) {
+          var apObj = ledgers && ledgers[apLedger] ? ledgers[apLedger] : null;
+          var apPub = apObj && WO && typeof WO.isLedgerPublicVisible === 'function' ? WO.isLedgerPublicVisible(apObj) : false;
+          var wasHid = row.ledgerHidden === true || (row.row && row.row.ledgerHidden === true) || !apPub;
+          if (wasHid) {
+            extractArbitraryJsonLeakTexts(row.before).forEach(function(txt) { pushText(txt, { isTitle: true }); });
+            extractArbitraryJsonLeakTexts(row.after).forEach(function(txt) { pushText(txt, { isTitle: true }); });
+            if (row.row && typeof row.row === 'object') {
+              extractArbitraryJsonLeakTexts(row.row.before).forEach(function(txt) { pushText(txt, { isTitle: true }); });
+              extractArbitraryJsonLeakTexts(row.row.after).forEach(function(txt) { pushText(txt, { isTitle: true }); });
+            }
+          }
+        }
       }
     });
 
-    // 7. 本期只读回执中暴露过的隐秘排期或内部隐匿记量（防读后改删漏检）
+    // 7. 本期只读回执中暴露过的隐秘排期、内部隐匿记量或隐藏自定义账册（防读后改删漏检）
     arr(receipts).forEach(function(rec) {
       if (!rec || rec.ok !== true || typeof rec.content !== 'string') return;
-      if (rec.tool === 'inspect_politics' || rec.tool === 'inspect_path' || rec.tool === 'search_world') {
+      if (rec.tool === 'inspect_politics' || rec.tool === 'inspect_path' || rec.tool === 'search_world' || rec.tool === 'explore_world') {
+        var inHiddenLedgerReceipt = rec.content.indexOf('【自定义账册】') >= 0 && rec.content.indexOf('可见性 内部隐匿') >= 0;
         rec.content.split('\n').forEach(function(line) {
           if (line.indexOf('/隐秘）') >= 0) {
             var mTl = /排期〔[^〕]+〕[^：]+：(.+)$/.exec(line);
@@ -1421,8 +1455,12 @@
           } else if (line.indexOf('可见性 内部隐匿') >= 0) {
             var mMs = /裁判量·([^=\s]+)/.exec(line);
             if (mMs) pushText(mMs[1], { isTitle: true });
+            var mLg = /customLedgers(?:\.([^（\s]+)|\[(?:"([^"]+)"|'([^']+)')\])/.exec(line);
+            if (mLg) pushText(mLg[1] || mLg[2] || mLg[3], { isTitle: true });
             var mDesc = /可见性 内部隐匿；([^）]+）?)/.exec(line);
             if (mDesc) pushText(mDesc[1].replace(/）$/, ''));
+          } else if (inHiddenLedgerReceipt) {
+            pushText(line);
           }
         });
       }

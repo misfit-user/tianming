@@ -547,8 +547,9 @@
       if (ref) {
         var lv = safeShow(ctx, 'ledger:' + ref);
         if (!lv) return { ok: false, reason: '未找到自定义账册「' + ref + '」' };
-        safeShow(ctx, 'path:customLedgers.' + ref + '.data');
-        var detail = WO.readPath(g, 'customLedgers.' + ref + '.data', { limit: 20, depth: 3 });
+        var dPath = typeof WO.ledgerDataPath === 'function' ? WO.ledgerDataPath(ref) : ('customLedgers.' + ref + '.data');
+        safeShow(ctx, 'path:' + dPath);
+        var detail = WO.readPath(g, dPath, { limit: 20, depth: 3 });
         return { ok: true, text: '【自定义账册】' + lv.text + (detail && detail.ok ? '\n' + detail.text : '') };
       }
       var allL = WO.listLedgers(g);
@@ -556,7 +557,8 @@
       lines.push('【自定义账册列表（共 ' + allL.length + ' 册）】');
       allL.forEach(function(l) {
         var gotL = safeShow(ctx, 'ledger:' + l.name);
-        lines.push('· ' + (gotL ? gotL.text : ('customLedgers.' + l.name + ' (' + l.kind + ', ' + l.size + ')')));
+        var lPath = l.path || (typeof WO.ledgerPath === 'function' ? WO.ledgerPath(l.name) : ('customLedgers.' + l.name));
+        lines.push('· ' + (gotL ? gotL.text : (lPath + ' (' + l.kind + ', ' + l.size + ')')));
       });
       return { ok: true, text: lines.join('\n') };
     }
@@ -593,18 +595,26 @@
     }
 
     var lines = [];
-    // 若对应裁判自定义记量或自定义账册，同步登记先看后写键
+    // 若对应裁判自定义记量或自定义账册，同步登记先看后写键（兼容带引号/含空格的规范路径）
     var M = Referee.Measures;
     if (M && typeof M.get === 'function') {
-      var bareMatch = rawPath.replace(/^GM\./i, '').match(/^(?:vars\.)?(裁判量·[^.]+)(?:\.value)?$/);
-      if (bareMatch) {
-        var mv = safeShow(ctx, 'measure:' + bareMatch[1]);
+      var mKey = (WO && typeof WO.extractMeasureKeyFromPath === 'function') ? WO.extractMeasureKeyFromPath(g, rawPath) : '';
+      if (!mKey) {
+        var bareMatch = rawPath.replace(/^GM\./i, '').match(/^(?:vars\.)?(裁判量·[^.]+)(?:\.value)?$/);
+        if (bareMatch) mKey = bareMatch[1];
+      }
+      if (mKey) {
+        var mv = safeShow(ctx, 'measure:' + mKey);
         if (mv && mv.text) lines.push('【裁判量】' + mv.text);
       }
     }
-    var ledgerMatch = rawPath.replace(/^GM\./i, '').match(/^customLedgers\.([^.\[]+)(?:\.|$)/);
-    if (ledgerMatch) {
-      safeShow(ctx, 'ledger:' + ledgerMatch[1]);
+    var ledgerName = (WO && typeof WO.extractLedgerNameFromPath === 'function') ? WO.extractLedgerNameFromPath(rawPath) : '';
+    if (!ledgerName) {
+      var ledgerMatch = rawPath.replace(/^GM\./i, '').match(/^customLedgers\.([^.\[]+)(?:\.|$)/);
+      if (ledgerMatch) ledgerName = ledgerMatch[1];
+    }
+    if (ledgerName) {
+      safeShow(ctx, 'ledger:' + ledgerName);
     }
     var pv = safeShow(ctx, 'path:' + rawPath);
     if (pv && pv.text) lines.push('【现值已入先看后写账】' + pv.text);

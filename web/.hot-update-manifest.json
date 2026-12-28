@@ -6146,8 +6146,8 @@
     },
     {
       "path": "tm-referee-casebook.js",
-      "sha256": "560e49d4cee9fd11dc262ed578acc273a656096341f1903f8f9b20f343a8eef2",
-      "size": 110782
+      "sha256": "462ab8d727e3646431ffd144356d54ec98dbb868a34e3aab2385174601af6883",
+      "size": 113388
     },
     {
       "path": "tm-referee-context.js",
@@ -6196,8 +6196,8 @@
     },
     {
       "path": "tm-referee-measures.js",
-      "sha256": "1b14642bacb0beee1ce0c2664fef3d31094ba50c4f7755c9e5dfa0230fcadfae",
-      "size": 18270
+      "sha256": "302f9c807b4923102f498bc4a89b6dc79969336475035fc11c1f6b25b84e3c2d",
+      "size": 22218
     },
     {
       "path": "tm-referee-pending.js",
@@ -6211,8 +6211,8 @@
     },
     {
       "path": "tm-referee-read-tools.js",
-      "sha256": "333c4af9c069c889e78e99defc6fcd80823fac0dcc64d950a680cf5ff266b90e",
-      "size": 46502
+      "sha256": "da61b809e282f192291736d2f3113d3a263928c5098509b8fe07026063811192",
+      "size": 47114
     },
     {
       "path": "tm-referee-rehearsal-storage.js",
@@ -6231,8 +6231,8 @@
     },
     {
       "path": "tm-referee-world-ops.js",
-      "sha256": "0f802fe0e0b8834bc282f4c62e8090deecd642d68e23f3481633b07fcc0b14e7",
-      "size": 97213
+      "sha256": "a38d6d015ce63d07da541435da0271a1a363d0c3413eeda4023dcee702b40212",
+      "size": 149987
     },
     {
       "path": "tm-referee-write-affinity.js",
@@ -6271,8 +6271,8 @@
     },
     {
       "path": "tm-referee-write-fallback.js",
-      "sha256": "786c77b26bb89c0034fa7dea93892dc6f0774c5f16332cdc24d2827bbf0273f6",
-      "size": 50935
+      "sha256": "1538e15b551813c0f931dd0f8528041380f401dfd3f441aa0909789a3a6c7705",
+      "size": 51814
     },
     {
       "path": "tm-referee-write-governance.js",
@@ -6341,8 +6341,8 @@
     },
     {
       "path": "tm-referee-writes.js",
-      "sha256": "dddb61092666c9d83c74872ee4e2b9f279eff13c9353fba2cbd3008894ea231f",
-      "size": 95932
+      "sha256": "67b104b583ef97030700c7e2bdebfa16abec4c8f0b8bb6d4271d1ec2f0523560",
+      "size": 96097
     },
     {
       "path": "tm-reflection-agent.js",
@@ -6546,8 +6546,8 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "16c55ae1a40f95b82c3114086299ba6aaa5017bdc50cc2ead9eaba2641544a29",
-      "size": 183456
+      "sha256": "ebc6bf65b34631490fb94cb51a045349da0334aa7f9806e6877c718893b91689",
+      "size": 183457
     },
     {
       "path": "tm-start-selector.js",

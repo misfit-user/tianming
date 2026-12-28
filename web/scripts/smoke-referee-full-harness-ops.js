@@ -638,9 +638,10 @@ function makeDirect(c, items) {
     }
   });
 
-  // 7. 持久化往返（tm-save-lifecycle.js）与 Harness undo 全量回滚
+  // 7. 持久化往返（先载 tm-save-stable-id-migration.js 再载 tm-save-lifecycle.js）与 Harness undo 全量回滚
   await test('7. SaveLifecycle 持久化往返（含清空镜像与旧档默认初始化）及 Harness undo 原子回滚', async () => {
     const c = loadEnv();
+    vm.runInContext(fs.readFileSync(path.join(WEB, 'tm-save-stable-id-migration.js'), 'utf8'), c, { filename: 'tm-save-stable-id-migration.js' });
     const saveSrc = fs.readFileSync(path.join(WEB, 'tm-save-lifecycle.js'), 'utf8');
     ['_ensureGMDefaults', '_prepareGMForSave', '_restoreSavedFields'].forEach((fn) => {
       vm.runInContext(functionSource(saveSrc, fn), c, { filename: 'tm-save-lifecycle.js:' + fn });
@@ -648,7 +649,6 @@ function makeDirect(c, items) {
     c._tmNormalizeCoreWorldCollections = () => {};
     c._tmEnsureCampaignId = (g) => { if (!g._campaignId) g._campaignId = 'camp-test'; };
     c._tmEnsureTimelineIdentity = (g) => { if (!g._timelineId) g._timelineId = 'tl-test'; };
-    c._tmMigrateCoreStableIds = () => {};
     c._tmReconcileFactionLivingWorld = () => {};
     c._ensurePDefaults = () => {};
     c._tmRestoredCulturalWorks = (g) => g.culturalWorks || [];
@@ -1022,6 +1022,322 @@ function makeDirect(c, items) {
     assert.equal(rPlainBig.ok, false);
     assert.match(rPlainBig.reason, /过大/);
     assert.equal(JSON.stringify(c.GM.customLedgers || null), beforeLedgers);
+  });
+
+  // 13. 阻塞回归 1：合法纯数字人物 ID 规范路径严格往返（绝不回执归甲、实际落乙）与旧档迁移保留数字 ID
+  await test('13. 纯数字人物 ID 稳定往返：规范路径 [id="1"] 与下标 [1] 零混淆，歧义点号报错，旧档迁移保留合法数字 ID', async () => {
+    const c = loadEnv();
+    // 故意让 id="1" 在下标 0（甲），id="0" 在下标 1（乙），id=101 在下标 2（丙）
+    c.GM.chars = [
+      { id: '1', name: '甲君', alive: true, factionId: 'fac-alpha', faction: '宣平', loyalty: 80, customNote: '甲旧注' },
+      { id: '0', name: '乙君', alive: true, factionId: 'fac-alpha', faction: '宣平', loyalty: 75, customNote: '乙旧注' },
+      { id: 101, name: '丙君', alive: true, factionId: 'fac-alpha', faction: '宣平', loyalty: 70, customNote: '丙旧注' }
+    ];
+    // 加载真实旧档稳定 ID 迁移模块（与 Test 7 保持一致），验证合法唯一纯数字 ID 原样保留
+    const migSrc = fs.readFileSync(path.join(WEB, 'tm-save-stable-id-migration.js'), 'utf8');
+    vm.runInContext(migSrc, c, { filename: 'stable-id-migration-eval' });
+    c._tmHasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+    c._tmMigrateCoreStableIds(c.GM);
+    assert.equal(String(c.GM.chars[0].id), '1');
+    assert.equal(String(c.GM.chars[1].id), '0');
+    assert.equal(String(c.GM.chars[2].id), '101');
+
+    const d = makeDirect(c);
+    // 13a. search_world 必须返回无歧义规范路径 chars[id="1"].name，而非会落到乙君的 chars[1].name
+    const sr = await d.call('search_world', { mode: 'search', path: 'chars', query: '甲君' });
+    assert.equal(sr.ok, true);
+    assert.match(sr.text, /chars\[id="1"\]\.name/);
+    assert.doesNotMatch(sr.text, /chars\[1\]\.name/);
+
+    // 13b. 按 chars[id="1"].customNote 读后写 → 回执归甲、实际必落甲（chars[0]），乙（chars[1]）一字不动
+    const ip1 = await d.call('inspect_path', { path: 'chars[id="1"].customNote' });
+    assert.equal(ip1.ok, true, ip1.reason);
+    assert.match(ip1.text, /甲旧注/);
+    const wr1 = await d.call('anyPath', { path: 'chars[id="1"].customNote', op: 'set', value: '甲新注', reason: '纯数字ID精准落甲' });
+    assert.equal(wr1.ok, true, wr1.reason);
+    assert.match(wr1.text, /chars\[id="1"\]\.customNote/);
+    assert.equal(c.GM.chars[0].customNote, '甲新注', '必须落在 id="1" 的甲君');
+    assert.equal(c.GM.chars[1].customNote, '乙旧注', '绝不可误落下标 1 的乙君');
+
+    // 13c. 显式下标 chars[1].customNote → 命中下标 1（乙君 id="0"），规范回执为 chars[id="0"].customNote，且实际落在乙君
+    const ipIdx = await d.call('inspect_path', { path: 'chars[1].customNote' });
+    assert.equal(ipIdx.ok, true, ipIdx.reason);
+    assert.match(ipIdx.text, /乙旧注/);
+    const wrIdx = await d.call('anyPath', { path: 'chars[1].customNote', op: 'set', value: '乙新注', reason: '显式数组下标精准落乙' });
+    assert.equal(wrIdx.ok, true, wrIdx.reason);
+    assert.match(wrIdx.text, /chars\[id="0"\]\.customNote/);
+    assert.equal(c.GM.chars[1].customNote, '乙新注');
+    assert.equal(c.GM.chars[0].customNote, '甲新注');
+
+    // 13d. 歧义点号路径 chars.1.customNote（既像下标 1 又像 id="1" 且指向不同人）→ 必须报错，绝不猜
+    const ambig = await d.call('anyPath', { path: 'chars.1.customNote', op: 'set', value: '错写', reason: '歧义测试' });
+    assert.equal(ambig.ok, false);
+    assert.match(ambig.reason, /歧义/);
+    assert.equal(c.GM.chars[0].customNote, '甲新注');
+    assert.equal(c.GM.chars[1].customNote, '乙新注');
+
+    // 13e. 大号纯数字 ID 101（无下标碰撞）与 chars[id=101] 均精准落丙
+    assert.equal((await d.call('inspect_path', { path: 'chars[id=101].customNote' })).ok, true);
+    const wr101 = await d.call('anyPath', { path: 'chars[id=101].customNote', op: 'set', value: '丙新注', reason: '数字101落丙' });
+    assert.equal(wr101.ok, true, wr101.reason);
+    assert.equal(c.GM.chars[2].customNote, '丙新注');
+  });
+
+  // 14. 阻塞回归 2：实体层统一不变量（全部访问形式/对象别名/玩家镜像/深层 merge 替换旧子树）+ 自定义记录 name/id 不误拦
+  await test('14. 实体层统一不变量：别名访问/玩家镜像/深层 merge 替换旧子树全拦，自建记录 name/id 正常可编辑', async () => {
+    const c = loadEnv();
+    c.GM.playerInfo = { characterId: 'c-lord', characterName: '林昭', factionId: 'fac-alpha' };
+    c.GM.allCharacters = [c.GM.chars[0], c.GM.chars[1]];
+    c.GM.factions = c.GM.facs;
+    c.GM.officeTree = {
+      departments: [{ id: 'd-hubu', name: '户部', positions: [{ id: 'p-sh', name: '尚书', holder: '沈毅', holderId: 'c-a', customNote: '初值' }] }]
+    };
+    c.GM.chars[1].nestedBox = { label: '旧盒', _secretInternal: '受保护内部字段' };
+    c.GM.chars[1].customContacts = [{ id: 'ct-1', name: '门客甲', note: '正常自建记录' }];
+    c.GM.adminHierarchy.player.divisions[0].customGuilds = [{ id: 'gd-1', name: '西川盐行', quota: 10 }];
+    // 对象引用别名测试：即便挂在自定义顶层路径下，指向核心对象依然必须受实体层约束
+    c.GM.customAliasBox = {
+      charRef: c.GM.chars[1],
+      vaultRef: c.GM.guoku,
+      presetRef: c.GM.culturalWorks[0]
+    };
+
+    const d = makeDirect(c);
+    // 14a. 别名/镜像路径全部拦截
+    const aliasBlocked = [
+      { path: 'allCharacters[0].isPlayer', op: 'set', value: false },
+      { path: 'allCharacters[1].loyalty', op: 'set', value: 99 },
+      { path: 'allCharacters[1].officialTitle', op: 'set', value: '丞相' },
+      { path: 'factions[0].leaderId', op: 'set', value: 'c-a' },
+      { path: 'factions[0].isPlayer', op: 'set', value: false },
+      { path: 'playerInfo.characterId', op: 'set', value: 'c-a' },
+      { path: 'startContext.currentPlayerCharacterId', op: 'set', value: 'c-a' },
+      { path: 'customAliasBox.charRef.loyalty', op: 'set', value: 99 },
+      { path: 'customAliasBox.vaultRef.money', op: 'set', value: 999999 },
+      { path: 'customAliasBox.presetRef.text', op: 'set', value: '借别名篡改正文' }
+    ];
+    for (const tc of aliasBlocked) {
+      await d.call('inspect_path', { path: tc.path });
+      const r = await d.call('anyPath', Object.assign({}, tc, { reason: '别名绕过对抗' }));
+      assert.equal(r.ok, false, '实体层必须拦截：' + tc.path);
+    }
+
+    // 14b. 深层 merge 试图清空/替换旧子树（positions/divisions/含 _ 内部键的子对象）→ 全拦
+    await d.call('inspect_path', { path: 'officeTree.departments[0]' });
+    const dm1 = await d.call('anyPath', { path: 'officeTree.departments[0]', op: 'merge', value: { positions: [] }, reason: '深层 merge 清空官位' });
+    assert.equal(dm1.ok, false, '深层 merge 不可清空 positions');
+    assert.equal(c.GM.officeTree.departments[0].positions.length, 1);
+
+    await d.call('inspect_path', { path: 'adminHierarchy.player' });
+    const dm2 = await d.call('anyPath', { path: 'adminHierarchy.player', op: 'merge', value: { divisions: [] }, reason: '深层 merge 清空区划' });
+    assert.equal(dm2.ok, false, '深层 merge 不可清空 divisions');
+    assert.equal(c.GM.adminHierarchy.player.divisions.length, 1);
+
+    await d.call('inspect_path', { path: 'chars.c-a' });
+    const dm3 = await d.call('anyPath', { path: 'chars.c-a', op: 'merge', value: { nestedBox: '覆盖掉含内部键的旧盒' }, reason: '深层 merge 覆盖含内部键对象' });
+    assert.equal(dm3.ok, false, '深层 merge 覆盖含 _ 内部键旧子树必须拦截');
+    assert.equal(c.GM.chars[1].nestedBox._secretInternal, '受保护内部字段');
+
+    // 14c. 正对照：实体下挂载的正常自建记录里的 name / id 绝不被误当作上层核心身份拦截
+    await d.call('inspect_path', { path: 'adminHierarchy.player.divisions.div-west.customGuilds[0].name' });
+    const okName1 = await d.call('anyPath', {
+      path: 'adminHierarchy.player.divisions.div-west.customGuilds[0].name', op: 'set', value: '西川新盐行', reason: '修改自建记录 name'
+    });
+    assert.equal(okName1.ok, true, okName1.reason);
+    assert.equal(c.GM.adminHierarchy.player.divisions[0].customGuilds[0].name, '西川新盐行');
+
+    await d.call('inspect_path', { path: 'adminHierarchy.player.divisions.div-west.customGuilds[0].id' });
+    const okId1 = await d.call('anyPath', {
+      path: 'adminHierarchy.player.divisions.div-west.customGuilds[0].id', op: 'set', value: 'gd-2', reason: '修改自建记录 id'
+    });
+    assert.equal(okId1.ok, true, okId1.reason);
+    assert.equal(c.GM.adminHierarchy.player.divisions[0].customGuilds[0].id, 'gd-2');
+
+    await d.call('inspect_path', { path: 'chars.c-a.customContacts[0].name' });
+    const okName2 = await d.call('anyPath', {
+      path: 'chars.c-a.customContacts[0].name', op: 'set', value: '门客乙', reason: '修改人物下自建记录 name'
+    });
+    assert.equal(okName2.ok, true, okName2.reason);
+    assert.equal(c.GM.chars[1].customContacts[0].name, '门客乙');
+  });
+
+  // 15. 阻塞回归 3：隐藏自定义账册编辑覆写/清空后的历史限知可见性闭环（含存读档跨回合）
+  await test('15. 隐藏自定义账册历史限知闭环：编辑覆写或清空后历史秘密仍被心得硬闸拦截（含存读档）', async () => {
+    const c = loadEnv();
+    const secretOld = '北仓暗账私运精盐九千引内情';
+    const d = makeDirect(c);
+    const cr = await d.call('createLedger', {
+      name: '暗仓旧录', kind: 'array', description: '仅裁判掌握之暗仓流水',
+      data: [{ id: 's1', note: secretOld }], reason: '记录未公开暗账'
+    });
+    assert.equal(cr.ok, true, cr.reason);
+    // 编辑覆写并随后清空当前账册 data：当前 data 中已完全找不到 secretOld，但 _secretGuard 留存历史限知指纹
+    const ed = await d.call('anyPath', { path: 'customLedgers.暗仓旧录.data', op: 'set', value: [{ id: 's1', note: '已改写为普通说明' }], reason: '覆写旧暗账' });
+    assert.equal(ed.ok, true, ed.reason);
+    const clr = await d.call('anyPath', { path: 'customLedgers.暗仓旧录.data', op: 'set', value: [], reason: '清空账册' });
+    assert.equal(clr.ok, true, clr.reason);
+    assert.doesNotMatch(JSON.stringify(c.GM.customLedgers['暗仓旧录'].data), /私运精盐九千引/);
+
+    // 经 JSON 存读模拟跨回合（下一回合仅剩空的 data + 持久化的 _secretGuard）
+    c.GM = JSON.parse(JSON.stringify(c.GM));
+    c.GM.turn = 6;
+    c.GM.simDay = 150;
+
+    let auditCalls = 0;
+    const receipts = {};
+    let turnStep = 0;
+    const call = async (conv) => {
+      if (conv && conv.system && /核对|心得/.test(conv.system) && (!conv.tools || !conv.tools.length)) {
+        auditCalls++;
+        return { ok: true, stop: 'end_turn', usage: { input: 40, output: 20 }, assistant: { role: 'assistant', text: '{"ok":true,"reason":"permissive-stub"}', toolCalls: [] } };
+      }
+      if (conv && conv.system && /史官/.test(conv.system)) {
+        return { ok: true, stop: 'end_turn', usage: { input: 40, output: 20 }, assistant: { role: 'assistant', text: '{"style":"plain","order":[]}', toolCalls: [] } };
+      }
+      turnStep++;
+      if (turnStep === 1) {
+        const firstText = String((conv.messages[0] && conv.messages[0].text) || '');
+        const ids = [];
+        for (const m of firstText.matchAll(/(?:^|\n)[^\n]*?\b(m\d+|facet-[a-z-]+)\b/g)) {
+          if (ids.indexOf(m[1]) < 0) ids.push(m[1]);
+        }
+        const calls = [{ id: 'o1', name: 'openMatter', input: { matter: ids[0] || 'm1' } }];
+        ids.forEach((mid, i) => calls.push({ id: 'c' + i, name: 'closeMatter', input: { matter: mid, account: '本期已核实常规账务。', result: '本期无事' } }));
+        calls.push(
+          { id: 'ins_hist', name: 'recordInsight', input: { name: '盐运核查门道', when: '查验仓盐时', body: '谨防' + secretOld + '重演，须逐联查验。', sources: [ids[0] || 'm1'] } },
+          { id: 'ins_ok', name: 'recordInsight', input: { name: '常例复核门道', when: '复核地方账册时', body: '账目须兼核实存与造报凭证，不得仅凭单面陈辞定论。', sources: [ids[0] || 'm1'] } },
+          { id: 'wm', name: 'writeMemo', input: { summary: '本期常规核办。', mood: '安稳', trends: [], foreshadowing: [], openThreads: [], sources: [ids[0] || 'm1'] } }
+        );
+        return { ok: true, stop: 'tool_use', usage: { input: 100, output: 80 }, assistant: { role: 'assistant', text: '结案并记心得。', toolCalls: calls } };
+      }
+      if (turnStep === 2) {
+        const last = conv.messages[conv.messages.length - 1];
+        if (last && Array.isArray(last.results)) last.results.forEach((r) => { receipts[r.callId || r.id] = r.content || r.text || ''; });
+      }
+      return { ok: true, stop: 'end_turn', usage: { input: 50, output: 20 }, assistant: { role: 'assistant', text: '收工。', toolCalls: [] } };
+    };
+
+    const ctx = { input: { edicts: { political: '常规核查' } }, results: {}, meta: { aiMode: 'referee' } };
+    await c.TM.Referee.Harness.run(ctx, { call, historianCall: call, skipPoliticalAdvance: true });
+
+    assert.match(String(receipts.ins_hist || ''), /夹带|暗事|未公开|限知|泄/, '已清空的隐藏账册历史秘密仍须被确定性硬闸拦死：' + receipts.ins_hist);
+    assert.equal(auditCalls, 1, '历史秘密心得不得进入核对模型，仅合法通用心得进入');
+    const saved = c.TM.Referee.Prompt.listInsights(c.GM);
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0].name, '常例复核门道');
+    assert.doesNotMatch(JSON.stringify(saved), /私运精盐九千引/);
+  });
+
+  // 16. 功能与兼容：自定义数组账册按唯一 match 删单项、含空格账册/记量名规范路径直接重用、统一数据契约
+  await test('16. 功能与兼容：自定义数组账册 match 删单项、含空格账册名与记量名规范路径往返及统一数据契约', async () => {
+    const c = loadEnv();
+    const d = makeDirect(c);
+
+    // 16a. 含空格账册名：createLedger 返回的 path 须带引号且可直接传给 inspect_path / anyPath / search_world / explore_world
+    const created = await d.call('createLedger', {
+      name: '淮安 漕运', kind: 'array', description: '淮安漕船轮值名录',
+      data: [{ id: 'b1', name: '甲号漕船', code: 'A1' }, { id: 'b2', name: '乙号漕船', code: 'A2' }],
+      reason: '自定义剧本含空格账册名测试'
+    });
+    assert.equal(created.ok, true, created.reason);
+    const returnedPath = c.TM.Referee.WorldOps.ledgerDataPath('淮安 漕运');
+    assert.equal(returnedPath, 'customLedgers["淮安 漕运"].data');
+    assert.match(created.text, /customLedgers\["淮安 漕运"\]\.data/);
+
+    const rd = await d.call('inspect_path', { path: returnedPath });
+    assert.equal(rd.ok, true, rd.reason);
+    assert.match(rd.text, /甲号漕船/);
+
+    // 16b. 按唯一 match 条件从数组账册删除单项（原版曾误拒为删除 data 根容器）
+    const rmById = await d.call('anyPath', {
+      path: returnedPath, op: 'remove', match: { id: 'b1' }, reason: '按唯一 id 删除一项漕船'
+    });
+    assert.equal(rmById.ok, true, rmById.reason);
+    assert.equal(c.GM.customLedgers['淮安 漕运'].data.length, 1);
+    assert.equal(c.GM.customLedgers['淮安 漕运'].data[0].id, 'b2');
+
+    // 不带 match 删 data 根容器仍必须拒绝
+    const rmRoot = await d.call('anyPath', { path: returnedPath, op: 'remove', reason: '无 match 试图删根容器' });
+    assert.equal(rmRoot.ok, false);
+    assert.equal(c.GM.customLedgers['淮安 漕运'].data.length, 1);
+
+    // 修改剩余条目中的 name/id 正常通过
+    assert.equal((await d.call('inspect_path', { path: returnedPath + '[0].name' })).ok, true);
+    const editItemName = await d.call('anyPath', { path: returnedPath + '[0].name', op: 'set', value: '乙号新漕船', reason: '改船名' });
+    assert.equal(editItemName.ok, true, editItemName.reason);
+    assert.equal(c.GM.customLedgers['淮安 漕运'].data[0].name, '乙号新漕船');
+
+    // 16c. 含空格记量名与统一数据契约（禁止代码字符串注入，[min, max] 边界一致生效）
+    const badCodeMeasure = await d.call('registerMeasure', {
+      name: 'salt quota', description: 'function hack(){}', unit: '件', min: 0, max: 100, value: 10, reason: '测试代码拦截'
+    });
+    assert.equal(badCodeMeasure.ok, false);
+    assert.match(badCodeMeasure.reason, /可执行代码/);
+
+    const okMeasure = await d.call('registerMeasure', {
+      name: 'salt quota', description: '两淮盐引配额计数', unit: '件', min: 0, max: 100, value: 20, reason: '含空格记量名往返'
+    });
+    assert.equal(okMeasure.ok, true, okMeasure.reason);
+    assert.match(okMeasure.text, /vars\["裁判量·salt quota"\]\.value/);
+
+    const modM = await d.call('anyPath', { path: 'vars["裁判量·salt quota"].value', op: 'delta', delta: 15, reason: '调增配额' });
+    assert.equal(modM.ok, true, modM.reason);
+    assert.equal(c.GM.vars['裁判量·salt quota'].value, 35);
+
+    const overM = await d.call('anyPath', { path: 'vars["裁判量·salt quota"].value', op: 'set', value: 150, reason: '超上限应拒' });
+    assert.equal(overM.ok, false);
+    assert.equal(c.GM.vars['裁判量·salt quota'].value, 35);
+  });
+
+  // 17. 长文达到扫描上限准确标注不完整 + 锚定正则严格保持全文语义（绝不把分块边界误作 ^ 或 $）
+  await test('17. 长文检索达上限准确标注结果不完整，^/$ 锚定正则保持全文语义且无回溯卡死', async () => {
+    const c = loadEnv();
+    // 超过 262,144 字的长文本，目标藏在 270,000 之后
+    c.GM.customGuildSystem.veryLongArchive = '甲'.repeat(270000) + '超限尾标';
+    // 8200+ 字文本，故意在分块边界 3840 与 4096 附近埋伏「块首假词」「块尾假词」
+    c.GM.customGuildSystem.anchorText = '开头锚词' + '中'.repeat(3836) + '块首假词' + '中'.repeat(248) + '块尾假词' + '中'.repeat(4200) + '文尾真词';
+    c.GM.customGuildSystem.polyStress = 'a'.repeat(262144);
+    const d = makeDirect(c);
+
+    // 17a. 长文未命中但触发上限 → 必须标注 incomplete / truncated，不可谎称全量检索未命中
+    const truncMiss = await d.call('search_world', { mode: 'search', path: 'customGuildSystem.veryLongArchive', query: '超限尾标' });
+    assert.equal(truncMiss.ok, true);
+    assert.equal(truncMiss.total, 0);
+    assert.equal(truncMiss.truncated, true);
+    assert.equal(truncMiss.incomplete, true);
+    assert.match(truncMiss.text, /未完整|不完整|长文扫描达上限/);
+    assert.doesNotMatch(truncMiss.text, /全量检索未命中/);
+
+    // 17b. ^ 锚定只认全文首，绝不把分块首（offset=3840）误作 ^
+    const falseStart = await d.call('search_world', { mode: 'search', path: 'customGuildSystem.anchorText', query: '^块首假词', regex: true });
+    assert.equal(falseStart.ok, true);
+    assert.equal(falseStart.total, 0, '^ 绝不可在分块边界误命中');
+
+    const trueStart = await d.call('search_world', { mode: 'search', path: 'customGuildSystem.anchorText', query: '^开头锚词', regex: true });
+    assert.equal(trueStart.ok, true);
+    assert.equal(trueStart.total, 1);
+    assert.match(trueStart.text, /offset=0/);
+
+    // 17c. $ 锚定只认全文尾，绝不把分块尾（offset=4096）误作 $
+    const falseEnd = await d.call('search_world', { mode: 'search', path: 'customGuildSystem.anchorText', query: '块尾假词$', regex: true });
+    assert.equal(falseEnd.ok, true);
+    assert.equal(falseEnd.total, 0, '$ 绝不可在分块边界误命中');
+
+    const trueEnd = await d.call('search_world', { mode: 'search', path: 'customGuildSystem.anchorText', query: '文尾真词$', regex: true });
+    assert.equal(trueEnd.ok, true);
+    assert.equal(trueEnd.total, 1);
+
+    // 17d. ^...$ 全文跨块锚定正则保持完整语义
+    const fullAnchor = await d.call('search_world', { mode: 'search', path: 'customGuildSystem.anchorText', query: '^开头锚词.*文尾真词$', regex: true });
+    assert.equal(fullAnchor.ok, true);
+    assert.equal(fullAnchor.total, 1);
+
+    // 17e. 单无界量词 a+b 在 262KB 全 'a' 长文上走有界扫描无卡死（< 500ms）
+    const t0 = Date.now();
+    const polyRes = await d.call('search_world', { mode: 'search', path: 'customGuildSystem.polyStress', query: 'a+b', regex: true });
+    assert.equal(polyRes.ok, true);
+    assert.equal(polyRes.total, 0);
+    assert(Date.now() - t0 < 500, '262KB 正则扫描耗时过长：' + (Date.now() - t0) + 'ms');
   });
 
   console.log('[smoke-referee-full-harness-ops] ' + pass + ' pass / ' + fail + ' fail');

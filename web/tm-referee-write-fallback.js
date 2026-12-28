@@ -122,9 +122,11 @@
     if (WO && typeof WO.viewPath === 'function') {
       var v = WO.viewPath(game, rawPath);
       if (v) {
-        var measureKey = '';
-        var vm = v.normPath.match(/^vars\.([^.]+)\.value$/);
-        if (vm && Referee.Measures && Referee.Measures.get(game, vm[1])) measureKey = vm[1];
+        var measureKey = typeof WO.extractMeasureKeyFromPath === 'function' ? WO.extractMeasureKeyFromPath(game, v.normPath) : '';
+        if (!measureKey) {
+          var vm = v.normPath.match(/^vars\.([^.]+)\.value$/);
+          if (vm && Referee.Measures && Referee.Measures.get(game, vm[1])) measureKey = vm[1];
+        }
         return {
           normPath: v.normPath,
           measureKey: measureKey,
@@ -133,7 +135,7 @@
           signature: v.signature
         };
       }
-      var err = WO.guardReason(game, rawPath, 'set', null);
+      var err = WO.guardReason(game, rawPath, 'set', undefined);
       return { error: err || ('路径「' + str(rawPath) + '」不存在或不可写入') };
     }
     var U = pathUtils();
@@ -171,9 +173,13 @@
     if (WO && typeof WO.viewPath === 'function') {
       var v = WO.viewPath(global.GM, rawPath);
       if (!v) return null;
-      var vm = v.normPath.match(/^vars\.([^.]+)\.value$/);
-      if (vm && Referee.Measures) {
-        var mv = Referee.Measures.view(global.GM, vm[1]);
+      var mk = typeof WO.extractMeasureKeyFromPath === 'function' ? WO.extractMeasureKeyFromPath(global.GM, v.normPath) : '';
+      if (!mk) {
+        var vm = v.normPath.match(/^vars\.([^.]+)\.value$/);
+        if (vm) mk = vm[1];
+      }
+      if (mk && Referee.Measures) {
+        var mv = Referee.Measures.view(global.GM, mk);
         if (mv) return { key: 'path:' + v.normPath, text: mv.text, signature: v.signature };
       }
       return { key: v.key, text: v.text, signature: v.signature };
@@ -291,8 +297,10 @@
         if (wr.op !== 'remove') W.show(how.ctx, 'path:' + wr.normPath);
         if (lk.plan && lk.plan.parentPath) W.show(how.ctx, 'path:' + lk.plan.parentPath);
         if (wr.ledgerName) {
+          var WO2 = worldOps();
+          var ldPath = WO2 && typeof WO2.ledgerDataPath === 'function' ? WO2.ledgerDataPath(wr.ledgerName) : ('customLedgers.' + wr.ledgerName + '.data');
           W.show(how.ctx, 'ledger:' + wr.ledgerName);
-          W.show(how.ctx, 'path:customLedgers.' + wr.ledgerName + '.data');
+          W.show(how.ctx, 'path:' + ldPath);
         }
       }
       var bStr = JSON.stringify(wr.before);
@@ -309,11 +317,16 @@
         workaround: wr.op + ' ' + wr.normPath + ': ' + bStr + ' -> ' + aStr,
         wantedTool: lk.wantedTool
       });
+      var entryOut = { path: wr.normPath, op: wr.op, before: wr.before, after: wr.after, reason: lk.reason };
+      if (wr.ledgerName) {
+        entryOut.ledgerName = wr.ledgerName;
+        entryOut.ledgerHidden = !!wr.ledgerHidden;
+      }
       return {
         ok: true,
         changed: true,
         text: '已按路径落账「' + wr.normPath + '」（' + wr.op + '）：' + bStr + ' → ' + aStr + '（已记入缺口单）。',
-        entry: { path: wr.normPath, op: wr.op, before: wr.before, after: wr.after, reason: lk.reason }
+        entry: entryOut
       };
     }
     var r = kit.applyField('anyPathChanges', lk.row);
@@ -520,6 +533,9 @@
     if (!r.ok) return { ok: false, reason: r.reason };
     // 注册完毕立刻给当前对话记作已看过该量，便于后续轮次直接调整
     W.show(how.ctx, 'measure:' + r.key);
+    var mValPath = (worldOps() && typeof worldOps().formatPath === 'function')
+      ? worldOps().formatPath(['vars', r.key, 'value'])
+      : ('vars.' + r.key + '.value');
     kit.recordGap({
       source: 'registerMeasure',
       matter: how.matter.id,
@@ -539,7 +555,7 @@
       ok: true,
       changed: true,
       text: '已登记本局自定义记量「' + r.key + '」= ' + s.value + s.unit + '（范围 ' + s.min + '～' + s.max + '，归属 ' + s.owner +
-        '；路径 vars.' + r.key + '.value' + visNote + '，已记入缺口单）。',
+        '；路径 ' + mValPath + visNote + '，已记入缺口单）。',
       entry: { key: r.key, value: s.value, unit: s.unit, min: s.min, max: s.max, owner: s.owner, visibility: s.visibility }
     };
   }
@@ -692,9 +708,9 @@
     var s = how.look.spec;
     var r = kit.createLedger(s);
     if (!r.ok) return { ok: false, reason: r.reason };
-    // 新建完成后自动登记 ledger 与 .data 路径的先看后写，便于同轮或次轮直接用 anyPath 增删改查
+    // 新建完成后自动登记 ledger 与 .data 规范路径的先看后写，便于同轮或次轮直接用 anyPath 增删改查
     W.show(how.ctx, 'ledger:' + r.name);
-    W.show(how.ctx, 'path:customLedgers.' + r.name + '.data');
+    W.show(how.ctx, 'path:' + r.path);
     kit.recordGap({
       source: 'createLedger',
       matter: how.matter.id,
@@ -702,7 +718,7 @@
       round: how.ctx && how.ctx.round,
       goal: s.reason,
       target: r.path,
-      workaround: '新建结构化账册 customLedgers.' + r.name + ' (' + s.kind + ')',
+      workaround: '新建结构化账册 ' + r.path + ' (' + s.kind + ')',
       wantedTool: how.look.wantedTool
     });
     var visNote = s.visibility === 'public'
@@ -714,7 +730,7 @@
       ok: true,
       changed: true,
       text: '已新建自定义结构化账册「' + r.name + '」（类型 ' + s.kind + '，归属 ' + s.owner + '；内容路径 ' + r.path + visNote + '），后续可直接用 anyPath 对 ' + r.path + ' 执行 set/delta/merge/push/remove。',
-      entry: { ledger: r.name, kind: s.kind, owner: s.owner, path: r.path, visibility: s.visibility }
+      entry: { ledger: r.name, kind: s.kind, owner: s.owner, path: r.path, visibility: s.visibility, description: s.description, reason: s.reason, initialData: s.visibility !== 'public' ? s.data : undefined }
     };
   }
 

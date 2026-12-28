@@ -1053,7 +1053,12 @@
       if (!api || typeof api.applyEdit !== 'function') return { ok: false, reason: '通用结构化编辑引擎未装上（TM.Referee.WorldOps）' };
       var r = api.applyEdit(world(), editInput, reason);
       if (r.ok && r.changed) {
-        landed.push({ field: 'anyPathChanges', row: { path: r.normPath, op: r.op, before: r.before, after: r.after } });
+        var rowInfo = { path: r.normPath, op: r.op, before: r.before, after: r.after };
+        if (r.ledgerName) {
+          rowInfo.ledgerName = r.ledgerName;
+          rowInfo.ledgerHidden = !!r.ledgerHidden;
+        }
+        landed.push({ field: 'anyPathChanges', row: rowInfo });
       }
       return r;
     };

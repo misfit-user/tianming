@@ -17,6 +17,7 @@
   var PUBLIC_DESC_MAX = 120;
   var REASON_MAX = 160;
   var PUBLIC_BASIS_KINDS = ['order', 'timeline', 'evtLog', 'receipt'];
+  var CODE_LIKE_RE = /\bfunction(?:\s+[A-Za-z_$][\w$]*)?\s*\(|=>|<script\b|\beval\s*\(|\bnew\s+Function\b|\bimport\s*\(|\brequire\s*\(|\bjavascript\s*:|\bdocument\.cookie\b|\blocalStorage\b|\bipcRenderer\b|\belectronAPI\b/i;
 
   // 核心账本与聚合势态保留字：禁止借「登记新量」另造平行假账
   var RESERVED = Object.create(null);
@@ -233,9 +234,15 @@
     if (!desc || desc.length > DESC_MAX) {
       return { ok: false, reason: '说明须为 1 至 ' + DESC_MAX + ' 字，写清这个量记什么' };
     }
+    if (CODE_LIKE_RE.test(desc)) {
+      return { ok: false, reason: '说明严禁夹带脚本或可执行代码' };
+    }
     var reason = str(input.reason);
     if (!reason || reason.length > REASON_MAX) {
       return { ok: false, reason: '缘由须为 1 至 ' + REASON_MAX + ' 字，写明为何现有字段放不下' };
+    }
+    if (CODE_LIKE_RE.test(reason)) {
+      return { ok: false, reason: '缘由严禁夹带脚本或可执行代码' };
     }
     var min = input.min, max = input.max, val = input.value;
     if (typeof min !== 'number' || !isFinite(min) || typeof max !== 'number' || !isFinite(max) || typeof val !== 'number' || !isFinite(val)) {
@@ -256,6 +263,9 @@
     var rawPubDesc = str(input.publicDescription);
     if (rawPubDesc.length > PUBLIC_DESC_MAX) {
       return { ok: false, reason: '玩家可知描述（publicDescription）不可超过 ' + PUBLIC_DESC_MAX + ' 字' };
+    }
+    if (CODE_LIKE_RE.test(rawPubDesc)) {
+      return { ok: false, reason: '玩家可知描述（publicDescription）严禁夹带脚本或可执行代码' };
     }
     var sourceVisibility = str(input.sourceVisibility) === 'public' ? 'public' : 'hidden';
     var publicBasis = normalizePublicBasis(input.publicBasis);
@@ -337,6 +347,9 @@
     if (!pubDesc || pubDesc.length > PUBLIC_DESC_MAX) {
       return { ok: false, reason: '公开自定义记量须提供 1 至 ' + PUBLIC_DESC_MAX + ' 字的玩家可知描述（publicDescription）' };
     }
+    if (CODE_LIKE_RE.test(pubDesc)) {
+      return { ok: false, reason: 'publicDescription 严禁夹带脚本或可执行代码' };
+    }
     e.visibility = 'public'; // arch-ok TM.Referee.Measures owns referee-registered GM.vars visibility transitions
     e.sourceVisibility = 'public'; // arch-ok TM.Referee.Measures marks formal publication source visibility
     e.publicBasis = clone(basis); // arch-ok TM.Referee.Measures records verified publicBasis on publication
@@ -353,10 +366,27 @@
     return true;
   }
 
+  function extractVarKeyFromPath(normPath) {
+    var s = String(normPath || '').trim();
+    var m = s.match(/^vars\.([^.\[\]]+)\.value$/);
+    if (m) return m[1];
+    var mq = s.match(/^vars\[("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')\]\.value$/);
+    if (mq) {
+      try {
+        var q = mq[1][0];
+        var inner = mq[1].slice(1, -1);
+        return q === '"' ? JSON.parse(mq[1]) : inner.replace(/\\(.)/g, '$1');
+      } catch (_e) { return ''; }
+    }
+    return '';
+  }
+
   function checkPathBounds(game, normPath, nextVal) {
-    var m = String(normPath || '').match(/^vars\.([^.]+)\.value$/);
-    if (!m || !game || !game.vars) return { ok: true };
-    var k = m[1];
+    var k = extractVarKeyFromPath(normPath);
+    if (!k && game && game.vars && Object.prototype.hasOwnProperty.call(game.vars, String(normPath || ''))) {
+      k = String(normPath);
+    }
+    if (!k || !game || !game.vars) return { ok: true };
     if (!Object.prototype.hasOwnProperty.call(game.vars, k)) return { ok: true };
     var v = game.vars[k];
     if (!v || typeof v !== 'object') return { ok: true };
@@ -372,11 +402,46 @@
     return { ok: true };
   }
 
+  // 记量统一写回契约校验（供 anyPath / WorldOps / Fallback 共用，无论经 vars.名 还是对象别名到达）
+  function checkWriteContract(game, varKey, subSegs, op, nextVal) {
+    var vKey = str(varKey);
+    if (!vKey) return '不可整体覆盖或增删 GM.vars；新增数值量请用 registerMeasure';
+    var subs = Array.isArray(subSegs) ? subSegs.map(function(x) { return String(x); }) : [];
+    var vSub = subs.join('.');
+    var vObj = game && game.vars && Object.prototype.hasOwnProperty.call(game.vars, vKey) ? game.vars[vKey] : null;
+    var isM = isMeasureKey(vKey) || (vObj && typeof vObj === 'object' && vObj.originKind === 'referee-register');
+    if (!subs.length) {
+      if (isM) return '「' + vKey + '」属裁判自定义记量，anyPath 仅允许按 [min, max] 修改其 .value；其余元数据（originKind/上下限/来源等）不可经 anyPath 篡改';
+      return '不可整体替换、合并或删除变量对象「vars.' + vKey + '」；修改数值请定位到其 .value，新建变量请用 registerMeasure';
+    }
+    if (isM && vSub !== 'value') {
+      if (/^(?:visibility|sourceVisibility|publicDescription|publicBasis(?:\.|$)|hidden|private|secret)/.test(vSub)) {
+        return '「' + vKey + '」的可见性与公开说明不可经 anyPath 暗改；请改用专门写口 setMeasureVisibility 办理';
+      }
+      return '「' + vKey + '」属裁判自定义记量，anyPath 仅允许按 [min, max] 修改其 .value；其余元数据（originKind/上下限/来源等）不可经 anyPath 篡改';
+    }
+    if (isM && op === 'remove') {
+      return '裁判自定义记量「' + vKey + '」的 .value 不可删除';
+    }
+    if (!isM && /^(?:hidden|private|secret|visibility|originKind|sourceVisibility|sourceMatterId|publishedByMatterId|publicBasis(?:\.|$)|publicDescription|derived|formula|readonly|readOnly|armyArrears)$/.test(vSub)) {
+      return '变量「' + vKey + '」的可见性、来源或只读控制字段（' + vSub + '）不可经 anyPath 改写';
+    }
+    if (vSub === 'value' && vObj && typeof vObj === 'object' && (vObj.derived || vObj.formula || vObj.readonly || vObj.readOnly || vObj.armyArrears)) {
+      return '「' + vKey + '」是派生或只读变量，不可经任意改直写，请改其基础源账';
+    }
+    if (vSub === 'value' && (op === 'set' || op === 'delta') && nextVal !== undefined) {
+      var b = checkPathBounds(game, vKey, nextVal);
+      if (!b.ok) return b.reason + '，这笔不落';
+    }
+    return '';
+  }
+
   Referee.Measures = {
     PREFIX: PREFIX,
     UNITS: UNITS.slice(),
     DEFAULT_CAP: DEFAULT_CAP,
     MAX_CAP: MAX_CAP,
+    CODE_LIKE_RE: CODE_LIKE_RE,
     capOf: capOf,
     isMeasureKey: isMeasureKey,
     normalizeKey: normalizeKey,
@@ -392,6 +457,7 @@
     register: register,
     setVisibility: setVisibility,
     touch: touch,
-    checkPathBounds: checkPathBounds
+    checkPathBounds: checkPathBounds,
+    checkWriteContract: checkWriteContract
   };
 })(typeof window !== 'undefined' ? window : globalThis);

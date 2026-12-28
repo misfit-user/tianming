@@ -4691,8 +4691,8 @@
     },
     {
       "path": "tm-endturn-core.js",
-      "sha256": "e8347735bbdf28341ba076bff18b8eeb8ac570959da7c404e7aef60136a0c83a",
-      "size": 126482
+      "sha256": "c3e75b5163755c4feb73c04581ba53140e80ee0c6553a4a166a392e3b051cfc8",
+      "size": 126851
     },
     {
       "path": "tm-endturn-edict.js",
@@ -6086,8 +6086,8 @@
     },
     {
       "path": "tm-referee-casebook.js",
-      "sha256": "bd9d68e01a19e95579631892d4583ff95e1b8e227fad94d5d5da807f9ffac671",
-      "size": 36490
+      "sha256": "947c2984d0d91325057fabf97ea5e96d3585512d639fb2d264f2c716e05f7780",
+      "size": 107773
     },
     {
       "path": "tm-referee-context.js",
@@ -6111,8 +6111,8 @@
     },
     {
       "path": "tm-referee-harness.js",
-      "sha256": "b07ca841fa41da8a14cd6682211ff992df2319c371573069beaed237c67340f8",
-      "size": 62644
+      "sha256": "ccabb79d281f3cea40807f1446738384046877cfb05a113f22389aa942d2127b",
+      "size": 63549
     },
     {
       "path": "tm-referee-history.js",
@@ -6131,8 +6131,8 @@
     },
     {
       "path": "tm-referee-loop.js",
-      "sha256": "35f3341c9c83ae65a527903824156d65f428ad6fe7e4b02b85ef660474865e71",
-      "size": 66589
+      "sha256": "a880c03600b3fd0553447e74001076d87a73964b981a6e8e2087df41b8304b80",
+      "size": 69132
     },
     {
       "path": "tm-referee-measures.js",
@@ -6146,8 +6146,8 @@
     },
     {
       "path": "tm-referee-prompt.js",
-      "sha256": "4ea895b13097bc0f5c1e961613dcb49cbd8ffc2e8a774fd99bb417de803fdee7",
-      "size": 31021
+      "sha256": "a79cf270968c98e17f0f473b767ce89635a7074df018956f9c0863dbd19aa42f",
+      "size": 73325
     },
     {
       "path": "tm-referee-read-tools.js",
@@ -6481,8 +6481,8 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "88dd33a8fd24b4d1563093465aec24ee3c2ad62c9fcf3fe8ed0cf0bb7cbee296",
-      "size": 184640
+      "sha256": "b7b76cc30acb66c7a65c06179abd6123abbc94b143bb48bdd0ad34fe74bb1912",
+      "size": 184641
     },
     {
       "path": "tm-start-selector.js",

@@ -3,7 +3,7 @@
 // 坐标为舆图世界坐标（2100×1540）。府州易主后调 setOwnership 重画疆界。
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { W, H, loadImage, decodeDem, coastField, waterMask, landSampler, waterSampler, regionIdMap, fillSlivers, realms as computeRealms, blur, realmBorderDistance, localRange } from './terrain.js';
+import { W, H, loadImage, decodeDem, coastField, waterMask, landSampler, waterSampler, regionIdMap, fillSlivers, realms as computeRealms, blur, realmBorderDistance, localRange, meshSurface } from './terrain.js';
 import { buildFieldsGPU, waterTexture } from './fields.js';
 import { createLines } from './lines.js';
 import { terrainVertex, terrainFragment, spriteVertex, spriteFragment } from './shaders.js';
@@ -377,7 +377,7 @@ export async function createMapView(stage, { regions = [], factions = {}, labelL
     const x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0, f = d.heightSmall, i = y0 * W + x0;
     return (f[i] * (1 - tx) + f[i + 1] * tx) * (1 - ty) + (f[i + W] * (1 - tx) + f[i + W + 1] * tx) * ty;
   };
-  lines = createLines({ env: d.env, shared: uniforms, land: landSampler(d.water), water: waterSampler(d.water), heightAt: groundAt, size: stage.size });
+  lines = createLines({ env: d.env, shared: uniforms, land: landSampler(d.water), water: waterSampler(d.water), heightAt: groundAt, surfaceAt: meshSurface(groundAt, ...q.mapGrid), size: stage.size });
   lines.setRegions(regions, regionIndexAt);
   lines.setPolitics(realmByRegion);
   scene.add(lines.group);

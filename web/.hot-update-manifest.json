@@ -7341,8 +7341,8 @@
     },
     {
       "path": "ui/scene/map/index.js",
-      "sha256": "9844ddc6793218d0428f0c4ffd781c611d656d34d2e07c86dfed00f9b622320f",
-      "size": 72092
+      "sha256": "1d17d9f2f4f01bb66f43ea80fc54c83393dd353507bd997c8913390cc6e590d9",
+      "size": 72153
     },
     {
       "path": "ui/scene/map/labels.js",
@@ -7351,8 +7351,8 @@
     },
     {
       "path": "ui/scene/map/lines.js",
-      "sha256": "065386476fd24170c381beb72b579a8ab54b55b8fafce9d400c10068d2b8863d",
-      "size": 32969
+      "sha256": "e012fa7ae06b08ab12249fce94edbb0035eaf8dfc1984276457ce15f23d15e6a",
+      "size": 34033
     },
     {
       "path": "ui/scene/map/looks.js",
@@ -7396,8 +7396,8 @@
     },
     {
       "path": "ui/scene/map/terrain.js",
-      "sha256": "bb441b281cd72ea8648f49e08963cc39fbe441ce660b1a5ebcf05f1567765328",
-      "size": 15684
+      "sha256": "e6af3cd12867f3534c12fb7c17d173512ff067a051fd6a15fe9caa76d40fcd58",
+      "size": 18191
     },
     {
       "path": "ui/scene/map/towns3d-east.js",

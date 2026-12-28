@@ -399,7 +399,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     knows: ({ army, region }) => (per.tier === 'sovereign' || (army && army.commander === per.name) ? 'exact'
       : inCharge(region) ? (prof.official || !army ? 'exact' : 'rough') : false),
     onArmy: (key) => (key ? armyPage.show(key) : armyPage.show()),
-    onRebels: () => armyPage.show()
+    onRebels: (id) => armyPage.showBand(id)
   });
   // 人物所在落图：人物窗开着时，此人所在的府州上落一枚团扇小像（照 CK3 看人时图上标其所在）；收了人物窗就撤。随镜头每帧摆位，只在图上显
   const wherePin = h('button.rw-where.off', { type: 'button', onclick: () => whereAt && flyMapTo(whereAt, Math.min(map.pose().dist, 520)) }, h('span.rw-where-face'), h('b'));
@@ -1773,7 +1773,7 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   const helpPage = createHelp({ root, game, profile: () => prof });
   const gongweiPage = createGongwei({ root, game, profile: () => prof, onPerson: (name) => bioPage.show(name), onAudience: (name) => { if (!readOnly()) audiencePage.summon(name, 'private'); } });
   const annals = (idx) => openAnnals({ game, profile: () => prof, idx, onArchive: (id) => archivePage.show(id) });
-  const armyPage = createArmy({ root, game, role, onCourt: (topic) => { if (!readOnly()) courtPage.begin('tinyi', { topic }); }, onFiscal: () => fiscalPage.show(),
+  const armyPage = createArmy({ root, game, role, onCourt: (topic) => { if (!readOnly()) courtPage.begin('tinyi', { topic }); }, onFiscal: () => fiscalPage.show(), onPerson: (name) => { if (!booksDocked()) armyPage.hide(); renwu.show(name); },
     scope: () => (per.tier === 'sovereign' ? null : per.name), locate: (text) => booksDocked() && locatePlace(text), pickOnMap: (d) => startPick(d) });
 
   // ---------- 图上点选去处（逐块行军，同志 11-23 定乙·③）----------

@@ -6721,8 +6721,8 @@
     },
     {
       "path": "ui/adapter/army.js",
-      "sha256": "4a36896f5ab1c146d2061ae1534501279ee66799eec1cdc0207fc1c179995bb1",
-      "size": 30460
+      "sha256": "c26c17dcba9b5b93ad586e41c21bfdf9fad9bbc0eedad35f4081fd877ab81b22",
+      "size": 38603
     },
     {
       "path": "ui/adapter/audience.js",
@@ -6776,8 +6776,8 @@
     },
     {
       "path": "ui/adapter/fangzhi.js",
-      "sha256": "d848e2c67cc6e14ea11367e0796c802698549c14e6f307e153aaf9cb3dcf1cf7",
-      "size": 60197
+      "sha256": "1c641e5c9420496010e659299e5c0d2ee044fe95caf722718b553b5caf4873dd",
+      "size": 60895
     },
     {
       "path": "ui/adapter/fiscal.js",
@@ -7096,8 +7096,8 @@
     },
     {
       "path": "ui/kit/ce.css",
-      "sha256": "162ecb24739cd7e36b9b8dfe691789e9994291dd5efffb60eb491162824e24f9",
-      "size": 10111
+      "sha256": "dba0d0cbdb9eb89ea8528eae89bb4626273ce2241f7b444113ed4f7cf0288644",
+      "size": 10461
     },
     {
       "path": "ui/kit/components/ce.js",
@@ -7111,8 +7111,8 @@
     },
     {
       "path": "ui/kit/components/controls.js",
-      "sha256": "1d33555fb45e032c537c87fe6b71b5ea61cdbf89fec113f4b538d2a942865cf1",
-      "size": 5133
+      "sha256": "5c281403ad42ffecab4e2f1e2bf54e66b62ec77d5e66753e9c7354c12bab4d20",
+      "size": 5960
     },
     {
       "path": "ui/kit/components/juan.js",
@@ -7171,8 +7171,8 @@
     },
     {
       "path": "ui/kit/index.js",
-      "sha256": "c44ad61ea6cbe37f494035c9fa2e39f0096add99f11d711da79abbda4d14bd6b",
-      "size": 920
+      "sha256": "dde75bb811fb540ff5f1903139fb024bb4417ffe22ae3fc415025cbe33764153",
+      "size": 930
     },
     {
       "path": "ui/kit/ornaments.js",
@@ -7181,8 +7181,8 @@
     },
     {
       "path": "ui/kit/qi.css",
-      "sha256": "254d850cbaa1bff365e3a45dd759d498045cf1757a345948a52a4bb88a2f6f59",
-      "size": 33951
+      "sha256": "c5094309f6e77e19d28607fcf5d393d3d7ed4e081bd88393422e4e0662c0e2e9",
+      "size": 34779
     },
     {
       "path": "ui/kit/readout.css",
@@ -7381,13 +7381,13 @@
     },
     {
       "path": "ui/screens/army.css",
-      "sha256": "abf3b3153d7ea82c4a81a8e3267176217024b6c3ea6cb954feab9ffd11bab0f2",
-      "size": 7994
+      "sha256": "196004e0f2fb33efc491bdfb55fb2e8a5687cb1e863ca0bcdb09d7ad3b229c5d",
+      "size": 17510
     },
     {
       "path": "ui/screens/army.js",
-      "sha256": "37a2397aafe69cfd4deabaa260c8fbafc98d6232d93c632601ac54fdd78bd886",
-      "size": 13919
+      "sha256": "449c7382af410bf9152d54ad0d43990b75df8b264b721b366c7fb7ba83f90dc9",
+      "size": 27529
     },
     {
       "path": "ui/screens/atlas.css",
@@ -7441,8 +7441,8 @@
     },
     {
       "path": "ui/screens/desk.js",
-      "sha256": "5ffa10cdd5a10c147d2113284fceed4f63d178676ef0113d7f58b989899b2463",
-      "size": 134838
+      "sha256": "29f008482fd4de82b0ed520c09ae3d825bf0d70e21bbfc69b3396325e94211eb",
+      "size": 134926
     },
     {
       "path": "ui/screens/docket.css",
@@ -7591,8 +7591,8 @@
     },
     {
       "path": "ui/screens/mapmarks.js",
-      "sha256": "dc71e42eabbe76ac965e4df274fb4340b19108303c91d8f42ada10f748561ad6",
-      "size": 28594
+      "sha256": "2ca13bc26fe8f11f5689386a0b039aab178020a4fef857e8ff8e471fa56d8374",
+      "size": 28611
     },
     {
       "path": "ui/screens/mizhao.css",
@@ -7738,6 +7738,11 @@
       "path": "ui/screens/xunren.js",
       "sha256": "c416bec2634d9c9fdd696a808b8f47ef5ffaa038f94244ec491c6171e41dca39",
       "size": 13179
+    },
+    {
+      "path": "ui/screens/yingzhen.js",
+      "sha256": "b45f7a35524fef824333eb8656ee67edca3efbd65f03aaa6b24f2f2f09beab90",
+      "size": 3878
     },
     {
       "path": "ui/workshop/agent/byhand.js",

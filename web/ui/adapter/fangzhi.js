@@ -548,6 +548,14 @@ function regionBuildings(p, r) {
   return out;
 }
 
+// 几块地各属哪一路：只取名与键，不造整页通志（一页要二十毫秒，军籍册按道里列军一次就问七十几块）。地图分组只算一回
+export function circuitsOf(ids) {
+  const p = P8(), index = circuitIndexOf(p), MC = w.TM && w.TM.MapCircuits;
+  return new Map(ids.map((id) => {
+    const r = index && regionOf(id), c = r && MC.circuitOf(index, r);
+    return [id, c && MC.isRealCircuit(c) ? { key: c.key, label: c.label } : null];
+  }));
+}
 export function circuit(keyOrRegionId) {
   const p = P8();
   const MC = w.TM && w.TM.MapCircuits;
@@ -720,9 +728,22 @@ export function circuitAct(key, kind) {
   return ok;
 }
 
+// 全图省道的索引，自建一次用一批（老 findCircuit 每查一州都重算索引签名，一百多州要一秒）
+function circuitIndexOf(p) {
+  const MC = w.TM && w.TM.MapCircuits, map = p && p.getMapData ? p.getMapData() : null;
+  if (!MC || !w.TMMapRealmLayout || !map || !Array.isArray(map.regions)) return null;
+  const owners = new Map(), memo = new Map();
+  map.regions.forEach((r) => {
+    const k = JSON.stringify([p.ownerKey(r), (r && (r.factionName || r.ownerName)) || '']);
+    if (!owners.has(k)) owners.set(k, p.canonicalOwnerKey(r));
+    memo.set(r, owners.get(k));
+  });
+  return MC.indexCircuits(map, { layout: w.TMMapRealmLayout, ownerOf: (r) => memo.get(r) });
+}
+
 // ---------- 版图（谱牒版图卷） ----------
 // 某势力已据的府州按正式省道收拢，每道汇总户口与民心、吏治（据奏评分），未设省道的另列——与老谱牒版图卷同法，
-// 但省道索引自建一次（老 findCircuit 每查一州都重算索引签名，一百多州要一秒）。本方另出区划预警：
+// 但省道索引自建一次（circuitIndexOf）。本方另出区划预警：
 // 全境各州问题轻重（民心、吏治落警档、灾异、民变），通国皆有的提出来说一次，余者取最重的十州
 export function bantu(f, key, withAlerts) {
   const p = P8();
@@ -735,16 +756,7 @@ export function bantu(f, key, withAlerts) {
     const mine = map.regions.filter((r) => p.factionOwnsRegion(r, ownKey, f));
     if (!mine.length) return null;
     const link = (r) => ({ id: r.id || r.name, name: p.regionTitle(r) });
-    let index = null;
-    if (MC && w.TMMapRealmLayout) {
-      const owners = new Map(), memo = new Map();
-      map.regions.forEach((r) => {
-        const k = JSON.stringify([p.ownerKey(r), (r && (r.factionName || r.ownerName)) || '']);
-        if (!owners.has(k)) owners.set(k, p.canonicalOwnerKey(r));
-        memo.set(r, owners.get(k));
-      });
-      index = MC.indexCircuits(map, { layout: w.TMMapRealmLayout, ownerOf: (r) => memo.get(r) });
-    }
+    const index = circuitIndexOf(p);
     const byKey = new Map(), none = [], circuitOfRegion = new Map();
     mine.forEach((r) => {
       const c = index ? MC.circuitOf(index, r) : null;

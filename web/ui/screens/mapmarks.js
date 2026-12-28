@@ -18,7 +18,7 @@ export function shortCount(n) {
   return cnNum(Math.round(n / 10) * 10) || '〇';
 }
 // 旗分三等（一面旗连同并进来的一堆合计）：不足一万小旗，一万到三万中旗，三万以上大旗（双燕尾）
-const tierOf = (n) => (n >= 30000 ? 't3' : n >= 10000 ? 't2' : 't1');
+export const tierOf = (n) => (n >= 30000 ? 't3' : n >= 10000 ? 't2' : 't1');
 // 只见其大概：数百、千余、数千、万余、数万、十余万
 export function roughCount(n) {
   n = Math.max(0, Number(n) || 0);
@@ -228,7 +228,7 @@ export function createMapMarks({ layer, map, game, isLive, placeOf, regionOf, kn
       const n = h('span.mk-n'), c = h('em.mk-c');
       const pin = { kind: 'rebel', x: r.center[0] + 4, y: r.center[1] + 3, place: r.name, total, count: list.length, weight: 5e8 + total, n, c, absorbed: [], sig: null,
         line: list.map(bandLine).join('\n') };
-      const el = h('button.mk.mk-army.mk-rebel.' + tierOf(total), { type: 'button', 'aria-label': `${r.name}民变`, onclick: () => onRebels() },
+      const el = h('button.mk.mk-army.mk-rebel.' + tierOf(total), { type: 'button', 'aria-label': `${r.name}民变`, onclick: () => onRebels(list[0].id) },
         h('i.mk-pole'), h('i.mk-flag2'), h('b.mk-flag', '寇'), n, c);
       tiao(el, () => (pin.absorbed.length ? stackTip(pin)
         : one ? { title: `${one.leader} · ${one.place}`, text: [`众约${num(one.followers)}人`, one.army ? `能战${num(one.soldiers)}（${one.army}${one.routed ? '，已溃' : ''}）` : '', one.since ? `起于${one.since}` : '', one.cause ? `起因：${one.cause}` : ''].filter(Boolean).join('\n') }

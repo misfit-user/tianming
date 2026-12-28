@@ -61,6 +61,21 @@ export function qianzi(items, { value, onchange, big = false } = {}) {
   return el;
 }
 
+// 圈选：几个词写成一行，朱笔圈着当前那个（排法、口径这类几选一的小事，不必挂一排签子）。quanxuan([{ value, label, title }], { value, onchange, label })
+export function quanxuan(items, { value, onchange, label } = {}) {
+  const el = h('span.q-quanxuan', { role: 'radiogroup', 'aria-label': label });
+  const set = (v) => {
+    value = v;
+    for (const b of el.children) { const on = b.dataset.value === String(v); b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); }
+  };
+  for (const it of items) {
+    el.append(h('button', { type: 'button', role: 'radio', dataset: { value: it.value }, title: it.title, onclick: () => { if (value !== it.value) { set(it.value); onchange?.(it.value); } } }, it.label));
+  }
+  set(value);
+  el.setValue = set;
+  return el;
+}
+
 // 瓦当圆章：wadang({ ch: '奏', name: '百官奏疏', badge, on, onclick })
 export function wadang({ ch, name, badge = 0, on = false, onclick }) {
   return h('button.q-wadang' + (on ? '.on' : ''), { type: 'button', 'aria-label': name, onclick, dataset: { name } },

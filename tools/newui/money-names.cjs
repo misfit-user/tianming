@@ -115,7 +115,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     if (!caught) { console.log('  尺子坏了：自检没抓到'); process.exit(4); }
     console.log(`  （自检：尺子抓得到「${probeUnit}」）`);
     await scan('军务');
-    if (await click('.ar-row', '.ce-ov.on')) { await wait(1800); await scan('军务-一项'); } else check(false, '军务没有可点的一军');
+    if (await click('.ar-jun', '.ce-ov.on')) { await wait(1800); await scan('军务-一项'); } else check(false, '军务没有可点的一军');
     await closeBook();
   }
   if (await openBook('科举')) { await scan('科举'); await closeBook(); } else check(false, '科举册没开');

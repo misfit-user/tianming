@@ -311,7 +311,9 @@
       if(sig.actorId!==r.actorId||sig.armyId!==ticket.armyId||!sig.organizationId||sig.behaviorType!=='military_order')continue;
       const org=B.resolve('organization',{id:sig.organizationId},g);
       const former=B.resolve('character',{id:r.actorId},g);
-      if(!org||owner(g,org)||available(former,g)&&B.authority(former,sig,'militaryCommand',null,g))continue;
+      const authority=available(former,g)&&B.authority(former,sig,'militaryCommand',null,g);
+      const scope=authority?.pos?.authorityScope?.armyIds;
+      if(!org||owner(g,org)||authority&&(!Array.isArray(scope)||scope.includes(ticket.armyId)))continue;
       TM.CommandAuthority?.supersedeLocal?.(g,ticket.id,r.actionId,ticket.armyId,'原在任发令者已失效');
     }
     st.active=keep;

@@ -520,7 +520,8 @@
   function createDutyMatter(actor, data, human) {
     var g = root.GM, d = data || {}, actionId = key(d.actionId);
     if (!actor || !actionId) return ledger().result('blocked', 'duty_matter_action_required');
-    if (human === true && (!TM.PoliticalActions || !TM.PoliticalActions.controlled || !TM.PoliticalActions.controlled(actor, g))) return ledger().result('blocked', 'trusted_player_identity_required');
+    var control = TM.PoliticalActions && (TM.PoliticalActions.interactiveControlled || TM.PoliticalActions.controlled);
+    if (human === true && (!control || !control(actor, g))) return ledger().result('blocked', 'trusted_player_identity_required');
     var refs = list(d.sourceRefs || d.materialRefs).map(dutyRef).filter(Boolean);
     if (!refs.length) return ledger().result('blocked', 'duty_material_reference_required');
     var material = dutyRecord(refs[0], g), purpose = key(d.purpose || d.intent), amount = Number(d.amount);
@@ -759,8 +760,17 @@
       : restrictedRecipient ? 'recipient-matter-unavailable'
       : proof ? 'no-recipient' : terms ? 'unverified-material' : 'missing-terms';
   }
+  function dutyPanelCharacter(g) {
+    g = g || root.GM;
+    var domain = TM.PoliticalActions, current = domain && domain.currentCharacter && domain.currentCharacter(g);
+    var control = domain && (domain.interactiveControlled || domain.controlled);
+    if (!g || !control) return null;
+    if (current) return control(current,g) ? current : null;
+    var eligible = arr(g.chars).filter(function(c){return c && control(c,g);});
+    return eligible.length === 1 ? eligible[0] : null;
+  }
   function renderDutyPanel() {
-    var g = root.GM || {}, ch = arr(g.chars).find(function (c) { return player(c); }), hs = TM.OfficeHolderState, treasury = TM.PublicTreasury;
+    var g = root.GM || {}, ch = dutyPanelCharacter(g), hs = TM.OfficeHolderState, treasury = TM.PublicTreasury;
     if (!ch || !hs || !treasury) return '';
     var assignments = hs.activeAssignments(g, ch), matters = dutyMatterOptions(ch), knownMaterials = dutyMaterialOptions(ch), bound = treasury.getCharacterPublicAccounts({ game: g, characterId: ch.id }), accounts = (bound && bound.accounts || []).filter(function (a) { return a.exists; });
     var pending = arr(g._npcPlans).filter(activeDutyPlan).map(function (p) { return { plan: p, view: ledger().planView(p, ch) }; }).filter(function (x) { return x.view && x.view.nextPhase; });
@@ -974,7 +984,7 @@
   }
   NPC.LocalAI = { config: config, wake: wake, meetingEvent: meetingEvent, candidates: candidates, inclination: inclination, scheduleEntry: scheduleEntry, localOnlyDue: localOnlyDue, routingStatus: routingStatus,
     requestPublicTransfer: requestPublicTransfer, createDutyMatter: createDutyMatter, authorizeDutyMatter: authorizeDutyMatter,
-    officeRequestPreparation: officeRequestPreparation, renderDutyPanel: renderDutyPanel, runDutyChoices: runDutyChoices,
+    officeRequestPreparation: officeRequestPreparation, dutyPanelCharacter: dutyPanelCharacter, renderDutyPanel: renderDutyPanel, runDutyChoices: runDutyChoices,
     dutyEvidence: dutyEvidence, dutyMatter: dutyMatter, dutyMatterOptions: dutyMatterOptions, dutyAssignments: dutyAssignments };
   if (root.GameHooks) root.GameHooks.on('enterGame:after', scheduleEntry, 60);
 })(typeof window !== 'undefined' ? window : globalThis);

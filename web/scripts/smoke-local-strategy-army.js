@@ -161,6 +161,18 @@ test('旧档已有孤儿候复时，只退有确切失败依据的内部旧凭�
  c.tick();assert.equal(c.GM.commandOrders[0].status,'superseded');
  assert.equal(c.GM.commandOrders[1].status,'pending');assert.equal(c.GM.commandOrders[2].status,'pending');
 });
+test('旧档只剩真实收据时按现任职责范围复核原候复记录',()=>{
+ for(const scope of [['horse'],['foot'],[]]){
+  const c=commandWorld(),g=c.GM;c.tick();
+  const old=g.commandOrders[0],st=g._npcActionState.localStrategy;
+  assert.equal(old.status,'pending');assert(st.active.length);
+  st.active=[];st.recent=[];
+  c.fa.officeTree[0].positions[0].authorityScope={armyIds:scope};
+  c.GM=JSON.parse(JSON.stringify(g));c.GM.turn++;
+  c.tick();
+  assert.equal(c.GM.commandOrders[0].status,scope.includes('horse')?'pending':'superseded');
+ }
+});
 test('真实跨势力附身：旧势力恢复筹划，当前势力不被本地 AI 接管',()=>{
  const c=strategyFixture({modules:['tm-indices.js','tm-player-possess.js']}),g=c.GM;
  g.playerCharacterId='a';g.playerInfo={characterId:'a',characterName:'甲代表',factionId:'fa',factionName:'甲国'};g.startContext={playerFactionId:'fa'};c.fa.isPlayer=true;c.a.isPlayer=true;c.P.playerInfo={...g.playerInfo};

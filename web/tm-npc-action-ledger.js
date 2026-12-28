@@ -899,6 +899,7 @@
     if(ref.kind==='daily_step'||ref.kind==='meeting_step')return !!(TM.NPC.DailyActivities&&TM.NPC.DailyActivities.verifyEvidence(ref,d,actor,g,before));
     if(['march','command','army_operation'].indexOf(ref.kind)>=0)return !!(TM.PoliticalActions&&TM.PoliticalActions.verifyEvidence(ref,d,g,before));
     if(ref.kind==='diplomacy_step'||ref.kind==='treaty'||ref.kind==='treaty_termination')return !!(TM.FactionDiplomacy&&TM.FactionDiplomacy.verifyEvidence(ref,d,g,before));
+    if(ref.kind==='field_order')return !!TM.FieldCouncil?.verify(ref,d,actor,g,before);
     if(ref.kind==='political_review')return !!(TM.PoliticalActions&&TM.PoliticalActions.verifyReview(ref,d,g,before));
     if(ref.kind==='referee_custody')return !!TM.Referee?.Custody?.verifyEvidence(ref,d,actor,g,before);
     if(ref.kind==='plan')return ensurePlans(g).some(function(p){return p.id===ref.id;});

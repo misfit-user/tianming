@@ -435,3 +435,15 @@ export function cycleStance(key) {
 }
 // 付廷议的议题（同右栏）
 export const courtTopic = (key) => String(find(key).name || key) + ' 军务处置';
+
+// 只有在当前席位可核实的本军才可发令。纸面数字由军籍册提供，不返回军中实额。
+export function fieldBook(key) {
+  const doc = w.TM?.FieldCouncil?.describe(G(), find(key));
+  if (!doc) throw new Error('此身份或舆图不能办理边令');
+  return doc;
+}
+export function issueFieldOrder(token, input) {
+  const r = w.TM?.FieldCouncil?.submit(token, input);
+  if (r?.ok) changed('army');
+  return r;
+}

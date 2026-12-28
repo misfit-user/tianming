@@ -311,6 +311,7 @@
     busy.add(g);
     try{
       TM.LocalLives?.refresh(g);
+      TM.FieldCouncil?.advance(g);
       TM.FieldReports?.tick(g);
       review(g);
       const {choices,ranked,priorities:aims,alerts}=preview(g,opts),st=record(g);

@@ -26,7 +26,7 @@ function strategyFixture(options={}){
   c.GM.armies=[c.force('horse','轻骑','边镇','骑兵',3000,{supplyDays:5}),
     c.force('foot','步军','边镇','步兵',9000,{supplyDays:8}),c.force('lost','孤军','孤岛','步兵',25000)];
   ['tm-sim-time.js','tm-map-route-days.js','tm-map-locations.js','tm-command-authority.js','tm-army-march.js',
-    'tm-military.js','tm-faction-goal-stack.js','tm-local-strategy.js','tm-local-army-ai.js','tm-local-campaign.js','tm-field-reports.js'].concat(options.modules||[]).forEach(c.load);
+    'tm-military.js','tm-faction-goal-stack.js','tm-local-strategy.js','tm-local-army-ai.js','tm-local-campaign.js','tm-field-reports.js','tm-field-council.js'].concat(options.modules||[]).forEach(c.load);
   for(const a of c.GM.armies)c.TMMapLocations.sync(a,'army',c.GM);
   c.army=id=>c.GM.armies.find(a=>a.id===id);
   c.region=id=>c.GM.mapData.regions.find(r=>r.id===id);

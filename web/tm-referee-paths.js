@@ -2,6 +2,7 @@
 //
 // 整个局面（GM）当成一棵树，裁判像翻文件那样翻它：搜（search）得到一条条路径，看（view、outline）照路径看现值，改（edit）照路径改。
 // 路径：一节一节用点隔开，「fiscalConfig.taxList.辽饷加派.rate」。数组里的一条写它的编号、名字或第几条；名字里带点的写进方括号。
+//   方括号里加不加引号都认：vars["某量"].value 就是 vars.某量.value。
 //   一批：「*」是每一条，「[faction=某某]」是合条件的每一条：「armies.[faction=某某].morale」。
 //   地方：「place.某府」直接到那一处，不用写它在哪棵树的第几层。
 // 名字重了的不猜，回候选；路径断了的说断在哪一节、那一层有些什么。
@@ -61,7 +62,7 @@
   function parse(raw) {
     var s = str(raw).replace(/^(?:GM|gm)\./, ''), out = [], re = /\[([^\]]*)\]|([^.[\]]+)/g, m;
     while ((m = re.exec(s))) {
-      var t = str(m[1] != null ? m[1] : m[2]), eq = m[1] != null ? /^([\w.]+)\s*=\s*(.+)$/.exec(t) : null;
+      var t = str(m[1] != null ? m[1].replace(/^\s*(["'])(.*)\1\s*$/, '$2') : m[2]), eq = m[1] != null ? /^([\w.\u3400-\u9fff]+)\s*=\s*(.+)$/.exec(t) : null;
       if (!t) return { error: '路径里有一节是空的：' + s };
       out.push(eq ? { where: [eq[1], str(eq[2])] } : t === '*' ? { all: true } : { k: t });
     }
@@ -187,20 +188,38 @@
   // ─── 看 ───
   function plainKeys(k, x) { return k.charAt(0) === '_' ? undefined : typeof x === 'number' ? Math.round(x * 1e4) / 1e4 : x; }
   function short(v, n) { var s = typeof v === 'string' ? '「' + v + '」' : JSON.stringify(v, plainKeys); s = s === undefined ? '（没有）' : s; return s.length > n ? s.slice(0, n) + '…' : s; }
-  // 大的只给梗概：一层，每样一行
+  var PAGE = 3000; // 长文一页几个字
+  function line(tag, x) {
+    if (!isBox(x)) return '· ' + wrap(tag) + ' = ' + short(x, 90);
+    if (Array.isArray(x)) return '· ' + wrap(tag) + '［' + x.length + ' 条］' + sample(x.map(nameOf).filter(Boolean)).slice(0, 90);
+    var flat = Object.keys(x).filter(function(k) { return k.charAt(0) !== '_' && !isBox(x[k]) && !/^(?:name|id|sid|description|note)$/.test(k); }).slice(0, 8).map(function(k) { return k + ':' + short(x[k], 24); }).join(' ');
+    return '· ' + wrap(tag) + '｛' + (flat || Object.keys(x).slice(0, 10).join('、')) + '｝';
+  }
+  function pages(total, start, n, unit) { return '共 ' + total + ' ' + unit + (total > n ? '，这里是第 ' + (start + 1) + '～' + (start + n) + (start + n < total ? '（往后翻：from=' + (start + n) + '）' : '，到底了') : '') + '：\n'; }
+  // 大的只给梗概：一层，每样一行。长文一页一页给全文
   function outline(v, from, max) {
-    if (!isBox(v)) return short(v, 600);
+    var start = Math.max(0, Math.floor(Number(from)) || 0);
+    if (typeof v === 'string' && v.length > PAGE) { var part = v.slice(start, start + PAGE); return part ? pages(v.length, start, part.length, '字') + part : '共 ' + v.length + ' 字，from 过了头'; }
+    if (!isBox(v)) return short(v, PAGE + 2);
     var whole = JSON.stringify(v, plainKeys);
     if (whole.length <= 900) return whole;
-    var kids = childrenOf(v), start = Math.max(0, Number(from) || 0), page = kids.slice(start, start + (max || 40));
-    var lines = page.map(function(c) {
-      var tag = Array.isArray(v) ? tagOf(v, c.key) : c.key, x = c.value;
-      if (!isBox(x)) return '· ' + wrap(tag) + ' = ' + short(x, 90);
-      if (Array.isArray(x)) return '· ' + wrap(tag) + '［' + x.length + ' 条］' + sample(x.map(nameOf).filter(Boolean)).slice(0, 90);
-      var flat = Object.keys(x).filter(function(k) { return k.charAt(0) !== '_' && !isBox(x[k]) && !/^(?:name|id|sid|description|note)$/.test(k); }).slice(0, 8).map(function(k) { return k + ':' + short(x[k], 24); }).join(' ');
-      return '· ' + wrap(tag) + '｛' + (flat || Object.keys(x).slice(0, 10).join('、')) + '｝';
+    var kids = childrenOf(v), page = kids.slice(start, start + (max || 40));
+    if (!page.length) return '共 ' + kids.length + (Array.isArray(v) ? ' 条' : ' 样') + '，from 过了头';
+    return pages(kids.length, start, page.length, Array.isArray(v) ? '条' : '样') + page.map(function(c) { return line(Array.isArray(v) ? tagOf(v, c.key) : c.key, c.value); }).join('\n');
+  }
+  /** 局面里一共有哪些账：先列有东西的，每样一行；空着的只报名字 */
+  function roots(g, from) {
+    var full = [], bare = [];
+    childrenOf(g).forEach(function(c) {
+      if (typeof c.value === 'function' || c.value == null || c.value === '') return;
+      if (isBox(c.value) && !Object.keys(c.value).length) bare.push(c.key); else full.push(c);
     });
-    return (Array.isArray(v) ? '共 ' + kids.length + ' 条' : '共 ' + kids.length + ' 样') + (kids.length > page.length ? '，这里是第 ' + (start + 1) + '～' + (start + page.length) + '（from 往后翻）' : '') + '：\n' + lines.join('\n');
+    var start = Math.max(0, Math.floor(Number(from)) || 0), page = full.slice(start, start + 60);
+    if (!page.length) return '共 ' + full.length + ' 样，from 过了头';
+    return '局面里的账，' + pages(full.length, start, page.length, '样') + page.map(function(c) {
+      var a = ATLAS.filter(function(x) { return x.at === c.key; })[0];
+      return a ? '· ' + c.key + '（' + a.say.slice(0, 60) + (a.say.length > 60 ? '…' : '') + '）' : line(c.key, c.value).slice(0, 120);
+    }).join('\n') + (start + page.length >= full.length && bare.length ? '\n空着的：' + bare.join('、') : '');
   }
   // 梗概里整条写出来的那几样（一个数、一句短话）：看过这一层，它们也就看过了
   function plainly(v, from) {
@@ -211,7 +230,7 @@
   function hash(s) { for (var h = 2166136261, i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return (h >>> 0).toString(16); }
   // 看过没变的凭据：小的照全文，大的照有哪几条（往一大列里添一条，不该因为别的条动了就不许）
   function mark(v) {
-    if (!isBox(v)) return typeof v + short(v, 200);
+    if (!isBox(v)) return typeof v + (typeof v === 'string' && v.length > 200 ? hash(v) : short(v, 200));
     var s = JSON.stringify(v, function(k, x) { return k.charAt(0) === '_' ? undefined : x; });
     return s.length <= 20000 ? hash(s) : 'big' + hash(childrenOf(v).map(function(c) { return Array.isArray(v) ? str(c.value && (c.value.id || c.value.name)) : c.key; }).join('|'));
   }
@@ -236,19 +255,33 @@
   }
 
   // ─── 搜 ───
-  /** 全局搜：先指路（ATLAS），再照名字、键名、文字找，回一条条带路径的 */
-  function search(g, query, limit) {
-    var words = str(query).split(/[\s、，,]+/).filter(Boolean), out = [], max = Math.max(3, Math.min(40, Number(limit) || 14));
-    if (!words.length) return [];
-    ATLAS.forEach(function(a) {
+  /**
+   * 搜：先指路（ATLAS），再照名字、键名、文字把整个局面翻一遍，好的在前，回一条条带路径的。
+   * @param {{path?:string, from?:number, limit?:number}|number} [how] path 只在这一处底下搜；from 从第几条起给
+   * @returns {Array<{score:number, at:string, text:string}>} 另带 total 一共几条、from 这页从哪条起、cut 局面太大没翻完、error 搜的地方不对
+   */
+  function search(g, query, how) {
+    var o = isBox(how) ? how : { limit: how }, words = str(query).split(/[\s、，,]+/).filter(Boolean), out = [], max = Math.max(3, Math.min(40, Number(o.limit) || 14)), from = Math.max(0, Math.floor(Number(o.from)) || 0);
+    var page = function(rows, more) { return Object.assign(rows, { total: 0, from: from, cut: false, error: '' }, more); };
+    if (!words.length) return page([]);
+    var spot = str(o.path) ? find(g, o.path) : null;
+    if (spot && spot.error) return page([], { error: spot.error });
+    if (!spot) ATLAS.forEach(function(a) {
       var keys = a.words.split(' '), n = 0;
       words.forEach(function(w) { if (keys.indexOf(w) >= 0) n += 3; else if (w.length > 1 && keys.some(function(k) { return k.length > 1 && (w.indexOf(k) >= 0 || k.indexOf(w) >= 0); })) n += 1; });
       if (n) out.push({ score: 200 + n * 20, at: a.at, text: a.say });
     });
-    var seen = new WeakSet(), budget = 1500000;
+    var seen = new WeakSet(), budget = 1500000, deep = 0;
     function rate(s, exact, part) { return words.reduce(function(t, w) { return t + (s === w ? exact : s.indexOf(w) >= 0 ? part : 0); }, 0); }
+    function text(x, at, depth) { // 一段文字里有没有：长文写明在第几个字，照那儿翻
+      var hit = rate(x, 40, x.length < 60 ? 25 : 8);
+      if (!hit) return;
+      var p = words.map(function(w) { return x.indexOf(w); }).filter(function(q) { return q >= 0; })[0];
+      out.push({ score: hit - depth, at: at(), text: (x.length > PAGE ? '（全文 ' + x.length + ' 字，这一处在第 ' + (p + 1) + ' 字）' : '') + (p > 30 ? '…' : '') + x.slice(Math.max(0, p - 30), p + 70) });
+    }
     function walk(v, at, depth) {
-      if (!isBox(v) || seen.has(v) || depth > 9 || budget-- < 0) return;
+      if (!isBox(v) || seen.has(v)) return;
+      if (depth > 16 || budget-- < 0) { deep++; return; }
       seen.add(v);
       var list = Array.isArray(v), kids = list ? v : Object.keys(v);
       for (var i = 0; i < kids.length; i++) {
@@ -259,18 +292,19 @@
           var n = nameOf(x), s = (n ? rate(n, 100, 60) : 0) + (list ? 0 : rate(k, 80, 30));
           if (s) out.push({ score: s - depth, at: here(), text: outline(x, 0, 6).slice(0, 220) });
           walk(x, here, depth + 1);
-        } else if (typeof x === 'string' && x.length < 4000) {
-          if (k === 'name' || k === 'title' || k === 'id') continue;
-          var hit = rate(x, 40, x.length < 60 ? 25 : 8);
-          if (hit) { var p = words.map(function(w) { return x.indexOf(w); }).filter(function(q) { return q >= 0; })[0]; out.push({ score: hit - depth, at: here(), text: (p > 30 ? '…' : '') + x.slice(Math.max(0, p - 30), p + 70) }); }
+        } else if (typeof x === 'string') {
+          if (k !== 'name' && k !== 'title' && k !== 'id') text(x, here, depth);
         } else if (!list) { var kh = rate(k, 60, 20); if (kh) out.push({ score: kh - depth, at: here(), text: short(x, 60) }); }
       }
     }
-    walk(g, function() { return ''; }, 0);
-    walk((global.P || {}).keju, function() { return 'keju'; }, 1);
-    var got = Object.create(null);
-    return out.sort(function(a, b) { return b.score - a.score; }).filter(function(r) { if (got[r.at]) return false; got[r.at] = true; return true; }).slice(0, max);
+    if (spot) spot.hits.forEach(function(h) { if (typeof h.value === 'string') text(h.value, function() { return h.at; }, 0); else walk(h.value, function() { return h.at; }, 1); });
+    else {
+      walk(g, function() { return ''; }, 0);
+      walk((global.P || {}).keju, function() { return 'keju'; }, 1);
+    }
+    var got = Object.create(null), all = out.sort(function(a, b) { return b.score - a.score; }).filter(function(r) { if (got[r.at]) return false; got[r.at] = true; return true; });
+    return page(all.slice(from, from + max), { total: all.length, cut: deep > 0 });
   }
 
-  Referee.Paths = { find: find, kin: kin, likeMap: likeMap, view: view, outline: outline, plainly: plainly, short: short, tidy: tidy, search: search, derived: derived, places: places, ATLAS: ATLAS, DERIVED: DERIVED };
+  Referee.Paths = { find: find, kin: kin, likeMap: likeMap, view: view, outline: outline, roots: roots, plainly: plainly, short: short, tidy: tidy, search: search, derived: derived, places: places, ATLAS: ATLAS, DERIVED: DERIVED };
 })(typeof window !== 'undefined' ? window : globalThis);

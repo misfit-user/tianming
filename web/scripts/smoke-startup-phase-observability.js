@@ -118,7 +118,7 @@ assert.equal(scriptNames.filter(src=>src===rehearsalStorage).length,1,'rehearsal
 for(const reader of ['tm-home-ui.js','tm-utils.js','tm-player-core.js','tm-storage.js','tm-office-editor.js','tm-online-client.js'])
   assert(scriptNames.indexOf(rehearsalStorage)<scriptNames.indexOf(reader),'isolation before original profile or storage reader '+reader);
 // 裁判（推演两分·推1b）：案单在前、循环在后，紧跟 AgentKernel（工具登记与回执）；调用期才取多轮调法和 AgentKernel。上下文（推1c）、推演日志（推1d）、分办（推1e）夹在中间
-const refereeM1Modules = ['tm-referee-measures.js', 'tm-referee-write-timeline.js',
+const refereeM1Modules = ['tm-referee-measures.js', 'tm-referee-ledgers.js', 'tm-referee-write-timeline.js',
   'tm-referee-write-message.js', 'tm-referee-write-event.js', 'tm-referee-write-edit.js', 'tm-referee-write-fallback.js'];
 const refereeM2Modules = ['tm-referee-world.js', 'tm-referee-orders.js', 'tm-referee-read-tools.js', 'tm-referee-prompt.js', 'tm-referee-casebook.js'];
 const refereeM3Modules = ['tm-referee-movers.js', 'tm-referee-historian.js', 'tm-referee-harness.js'];

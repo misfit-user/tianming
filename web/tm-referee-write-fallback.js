@@ -3,6 +3,7 @@
 // 局里已有的东西一律用 edit 改（tm-referee-write-edit.js）；这里管的是局里还没有的：
 //   1. registerMeasure：经 TM.Referee.Measures 向 GM.vars 登记带「裁判量·」前缀的新量，内置保留字、已有变量撞名提示与容量上限，自动记进缺口单；
 //      不对应旧 SC1 输出字段（census: false）。
+//      不止一个数的（名册、清单）用 edit 立册子（tm-referee-ledgers.js）；公开与收回都走 setMeasureVisibility。
 //   2. reportGap：只记结构化缺口需求进缺口单，不动世界状态（effect: 'control'），严禁夹带可执行代码。
 (function(global) {
   'use strict';
@@ -132,8 +133,12 @@
     return null;
   }
 
+  // 说明、缘由是要存进档、摆到玩家眼前的字，不收代码（取自 #168）
+  function codeIn(input) { return [input.description, input.reason, input.publicDescription].some(function(s) { return CODE_LIKE_RE.test(str(s)); }) ? '说明和缘由只写字，不夹带可执行代码' : ''; }
+
   function lookRegisterMeasure(input, kit, how) {
     var M = Referee.Measures;
+    if (codeIn(input)) return stop(codeIn(input));
     if (!M || typeof M.validate !== 'function') return stop('自定义记量模块未装上（TM.Referee.Measures）');
     var owner = str(input.owner);
     if (owner && owner !== '全局' && owner !== '天下') {
@@ -222,42 +227,50 @@
   });
 
   // ─── 显式变更自定义记量公开范围（setMeasureVisibility，非旧 SC1 输出字段：census: false） ───
+  // 公开范围这一口量和册子共用：两样都是 { key 先看哪一样, label, open 现在公开没有, visibility }
+  function openable(g, name) {
+    var M = Referee.Measures, m = M.get(g, name), L = m ? null : Referee.Ledgers && Referee.Ledgers.get(g, name);
+    return m ? { key: 'measure:' + m.key, name: m.key, label: '自定义记量「' + m.key + '」', open: M.isPublicVisible(m.entry), visibility: m.entry.visibility }
+      : L ? { key: 'path:customLedgers.' + L.name, name: L.name, ledger: true, label: '册子「' + L.name + '」', open: Referee.Ledgers.isPublic(L.entry), visibility: L.entry.visibility } : null;
+  }
   function lookSetMeasureVisibility(input, kit, how) {
     var M = Referee.Measures;
+    if (codeIn(input)) return stop(codeIn(input));
     if (!M || typeof M.get !== 'function' || typeof M.setVisibility !== 'function') {
       return stop('自定义记量可见性模块未装上（TM.Referee.Measures）');
     }
-    var hit = M.get(kit.world(), input.name);
-    if (!hit) return stop('未找到已登记的裁判自定义记量「' + str(input.name) + '」');
+    var hit = openable(kit.world(), input.name);
+    if (!hit) return stop('未找到已登记的裁判自定义记量或册子「' + str(input.name) + '」');
     var nextVis = str(input.visibility);
     if (nextVis !== 'public' && nextVis !== 'hidden') return stop('visibility 只能选 hidden 或 public');
     var reason = str(input.reason);
     if (!reason || reason.length > REASON_MAX) return stop('须写明变更公开范围的内部缘由（reason，1 至 ' + REASON_MAX + ' 字）');
 
-    var curPublic = typeof M.isPublicVisible === 'function' ? M.isPublicVisible(hit.entry) : false;
     if (nextVis === 'hidden') {
-      if (!curPublic && hit.entry.visibility === 'hidden') {
-        return same('「' + hit.key + '」当前已是内部隐匿状态，无需重复收回。');
+      if (!hit.open && hit.visibility === 'hidden') {
+        return same('「' + hit.name + '」当前已是内部隐匿状态，无需重复收回。');
       }
       return {
-        keys: ['measure:' + hit.key],
-        spec: { name: hit.key, visibility: 'hidden' },
+        keys: [hit.key],
+        hit: hit,
+        spec: { name: hit.name, visibility: 'hidden' },
         reason: reason
       };
     }
 
     var pubDesc = str(input.publicDescription);
     if (!pubDesc || pubDesc.length > 120) {
-      return stop('将记量设为公开时，须提供 1 至 120 字的玩家可知描述（publicDescription）');
+      return stop('设为公开时，须提供 1 至 120 字的玩家可知描述（publicDescription）');
     }
     var basis = resolveMeasurePublicBasis(kit.world(), how && how.matter, input.publicRef, how && how.book);
     if (!basis) {
       return stop('未能核验与当前案单（' + str(how && how.matter && how.matter.id) + '）直接绑定的有效公开凭据；请先在本案发布公开消息/公开排期或指明本案令旨/回执编号（publicRef）');
     }
     return {
-      keys: ['measure:' + hit.key],
+      keys: [hit.key],
+      hit: hit,
       spec: {
-        name: hit.key,
+        name: hit.name,
         visibility: 'public',
         publicBasis: basis,
         publicDescription: pubDesc
@@ -267,17 +280,17 @@
   }
 
   function runSetMeasureVisibility(input, kit, how) {
-    var s = how.look.spec;
-    var r = kit.setMeasureVisibility(s);
+    var s = how.look.spec, hit = how.look.hit;
+    var r = hit.ledger ? kit.setLedgerVisibility(s) : kit.setMeasureVisibility(s);
     if (!r.ok) return { ok: false, reason: r.reason };
-    W.show(how.ctx, 'measure:' + r.key);
+    W.show(how.ctx, hit.key);
     return {
       ok: true,
       changed: true,
       text: r.after === 'public'
-        ? ('已凭「' + s.publicBasis.label + '」将自定义记量「' + r.key + '」正式向玩家公开。')
-        : ('已将自定义记量「' + r.key + '」收回为裁判内部隐匿掌握。'),
-      entry: { key: r.key, before: r.before, after: r.after, publicBasis: r.entry.publicBasis || null, reason: how.look.reason }
+        ? ('已凭「' + s.publicBasis.label + '」将' + hit.label + '正式向玩家公开' + (hit.ledger ? '，册里的条目玩家都看得见' : '') + '。')
+        : ('已将' + hit.label + '收回为裁判内部隐匿掌握。'),
+      entry: { key: hit.ledger ? 'customLedgers.' + r.name : r.key, before: r.before, after: r.after, publicBasis: r.entry.publicBasis || null, reason: how.look.reason }
     };
   }
 
@@ -285,12 +298,12 @@
     name: 'setMeasureVisibility',
     field: '',
     census: false,
-    description: '登记过的新量给不给玩家看：public 要有本案的公开凭据和 publicDescription；hidden 收回。先看现值。',
+    description: '登记过的新量、自立的册子给不给玩家看：public 要有本案的公开凭据和 publicDescription，册子公开了条目也都看得见；hidden 收回。先看现值。',
     parameters: {
       type: 'object',
       additionalProperties: false,
       properties: {
-        name: { type: 'string', description: '量名' },
+        name: { type: 'string', description: '量名或册名' },
         visibility: { type: 'string', enum: ['hidden', 'public'] },
         publicDescription: { type: 'string', description: '给玩家看的说明，120 字以内，不带没公开的内情' },
         publicRef: { type: 'string', description: '公开凭据，写法同 registerMeasure' },

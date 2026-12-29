@@ -555,8 +555,9 @@
     var g = world(), Paths = Referee.Paths;
     if (!g) return { ok: false, reason: '当前世界未就绪' };
     if (!Paths) return { ok: false, reason: '路径工具未装上（TM.Referee.Paths）' };
-    var raw = str(input.path), f = Paths.find(g, raw);
-    if (!raw) return { ok: false, reason: '须写明要查的路径（path）' };
+    var raw = str(input.path);
+    if (!raw) return { ok: true, text: Paths.roots(g, input.from) };
+    var f = Paths.find(g, raw);
     if (f.error) return { ok: false, reason: f.error };
     var seen = safeShow(ctx, 'path:' + raw), v = f.hits[0].value, lines = [], M = Referee.Measures, m = /^vars\.(裁判量·[^.]+)/.exec(f.at);
     if (m && M && M.get && M.get(g, m[1])) { var mv = safeShow(ctx, 'measure:' + m[1]); if (mv && mv.text) lines.push('【裁判量】' + mv.text); }
@@ -576,8 +577,12 @@
     if (mode === 'overview') return { ok: true, text: Referee.World ? Referee.World.brief(g) : '【局面速览】回合 ' + (g.turn || 0) + '，人物 ' + (g.chars || []).length + '，势力 ' + (g.facs || []).length + '，军队 ' + (g.armies || []).length };
     if (mode === 'search' && Referee.Paths) {
       if (!str(input.query)) return { ok: false, reason: '缺检索关键词（query）' };
-      var found = Referee.Paths.search(g, input.query, input.limit);
-      return { ok: true, text: found.length ? found.map(function(r) { return '· ' + r.at + '：' + r.text.replace(/\s*\n\s*/g, ' '); }).join('\n') + '\n（冒号前是路径，inspect_path 看，edit 改）' : '没搜到「' + str(input.query) + '」，换个说法；局面大类用 mode=overview 看' };
+      var found = Referee.Paths.search(g, input.query, { path: input.path, from: input.from, limit: input.limit }), end = found.from + found.length, where = str(input.path) ? '在 ' + str(input.path) + ' 里' : '';
+      if (found.error) return { ok: false, reason: found.error };
+      var cut = found.cut ? '\n（局面太大，没有翻完；写 path 只在一处里搜，能翻全）' : '';
+      if (!found.length) return { ok: true, text: (found.total ? '一共 ' + found.total + ' 处，from 过了头' : where + '没搜到「' + str(input.query) + '」，换个说法；有哪些账，inspect_path 不写路径就列出来') + cut };
+      return { ok: true, text: where + '搜到 ' + found.total + ' 处' + (found.total > found.length ? '，这里是第 ' + (found.from + 1) + '～' + end + (end < found.total ? '（往后翻：from=' + end + '）' : '') : '') + '：\n' +
+        found.map(function(r) { return '· ' + r.at + '：' + r.text.replace(/\s*\n\s*/g, ' '); }).join('\n') + '\n（冒号前是路径，inspect_path 看，edit 改）' + cut };
     }
     var ar = agentRead();
     if (ar && typeof ar.handle === 'function') {
@@ -738,14 +743,13 @@
       {
         name: 'inspect_path',
         effect: 'read',
-        description: '照路径看局里任何一处的现值，看过才能用 edit 改。大的给一层梗概，接着往下看。',
+        description: '照路径看局里任何一处的现值，看过才能用 edit 改。大的给一层梗概，长文一页一页给全文；不写路径就列出局面里有哪些账。',
         parameters: {
           type: 'object', additionalProperties: false,
           properties: {
             path: { type: 'string', description: '如 fiscalConfig.taxList、armies.某军.soldiers、place.某府.minxin、officeTree.户部.positions；「*」是每一条。' },
-            from: { type: 'integer', description: '长的从第几条起看，可省。' }
-          },
-          required: ['path']
+            from: { type: 'integer', description: '长的从第几条、第几字往后看，可省。' }
+          }
         },
         handler: dedupWrap('inspect_path', inspectPath)
       },
@@ -758,6 +762,8 @@
           properties: {
             mode: { type: 'string', enum: ['search', 'overview', 'list', 'dossier', 'chronicle', 'records', 'history'] },
             query: { type: 'string', description: '关键词或维度名（search/dossier/history 用）。' },
+            path: { type: 'string', description: '只在这条路径底下搜（search 用），可省。' },
+            from: { type: 'integer', description: '搜到的多，从第几条往后给（search 用），可省。' },
             kind: { type: 'string', description: '实体类别（list 用）或记录类型 shiji/qiju/memory（records 用）。' },
             limit: { type: 'integer', description: '返回条数上限，可省。' },
             fromTurn: { type: 'integer', description: 'records(memory) 起始回合，可省。' },

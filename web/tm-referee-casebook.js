@@ -854,7 +854,7 @@
   function extractStructuredTexts(val, out, depth) {
     out = out || [];
     depth = depth || 0;
-    if (val == null || depth > 3) return out;
+    if (val == null || depth > 8) return out;
     if (typeof val === 'string') {
       var s = str(val);
       if (s) out.push(s);
@@ -979,6 +979,9 @@
         }
       });
     }
+
+    // 公开的册子连条目一起算公开（说明、缘由是裁判自己的，不算）
+    if (Referee.Ledgers) Referee.Ledgers.listPublic(game).forEach(function(l) { publicParts.push(l.name, l.description, l.rows.join('\n')); });
 
     // 公开事件簿（仅真正公开的事件进入公开豁免；暗流/密谋/阴谋/势力·内幕/风闻/耳报/密札绝不反向洗白限知秘密）
     var evtNormParts = [];
@@ -1193,6 +1196,15 @@
       });
     }
 
+    // 4b. 裁判自立的册子：没公开的连册名、条目都不许写出去；公开了的，说明和缘由仍是裁判自己的
+    if (Referee.Ledgers) Referee.Ledgers.all(game).forEach(function(l) {
+      pushText(l.entry.description);
+      pushText(l.entry.reason);
+      if (Referee.Ledgers.isPublic(l.entry)) return;
+      pushText(l.name, { isTitle: true });
+      Referee.Ledgers.words(l.entry.data).forEach(function(t) { pushText(t); });
+    });
+
     // 5. 世界现存暗事风闻、未公开事件簿（暗流/密谋/阴谋/势力·内幕等完整原文，含对象格式）、真实记忆存储、暗流、阴谋、秘密奏议与隐藏长期事务
     arr(game && game.evtLog).forEach(function(e) {
       if (!isSecretEvtEntry(e)) return;
@@ -1338,6 +1350,10 @@
           }
         }
         pushText(row.reason);
+      } else if (row.tool === 'edit') { // 册里改过、删掉的条目：原来写的也算没公开的
+        arr(row.edits).forEach(function(e) {
+          if (Referee.Ledgers && Referee.Ledgers.is(str(e.at))) [e.before, e.after].forEach(function(v) { Referee.Ledgers.words(v).forEach(function(t) { pushText(t); }); });
+        });
       } else if (row.tool === 'registerMeasure' || row.tool === 'setMeasureVisibility') {
         var vObj = vars && row.key ? vars[row.key] : null;
         var visPub = vObj && M && typeof M.isPublicVisible === 'function' ? M.isPublicVisible(vObj) : false;
@@ -1742,14 +1758,42 @@
     };
   }
 
+  // 这回合到现在落了哪些账：一笔一行，照回执上那句实数；同一处改过几次的，另写从头到现在合起来是多少。
+  // which 是件号，或「全部」。子裁判只看得见归它办的件（ctx.docket 就是它那一份）
+  function changesText(writes, ctx, game, which, from) {
+    var Paths = Referee.Paths, all = /^(?:全部|全|all|\*)$/i.test(which);
+    if (!all && !ctx.docket.get(which)) return { ok: false, reason: '案单上没有 ' + which + '；看全部写「全部」' };
+    var rows = writes.book.list().filter(function(r) { return all ? ctx.docket.get(r.matter) : r.matter === which; });
+    if (!rows.length) return { ok: true, text: (all ? '这回合' : which + ' ') + '还没有落过账。' };
+    var start = Math.max(0, Math.floor(Number(from)) || 0), page = rows.slice(start, start + 40), spots = Object.create(null);
+    rows.forEach(function(r) {
+      arr(r.edits).forEach(function(e) {
+        if (e.count !== 1 || e.op === 'push' || e.op === 'remove') return;
+        var s = spots[e.at] = spots[e.at] || { n: 0, first: e.before };
+        s.n++;
+      });
+    });
+    var twice = Object.keys(spots).filter(function(at) { return spots[at].n > 1; }).map(function(at) {
+      var f = Paths.find(game, at), now = f.error ? undefined : f.hits[0].value;
+      return '· ' + at + '：' + Paths.short(spots[at].first, 80) + ' → ' + Paths.short(now, 80) + '（改了 ' + spots[at].n + ' 次）';
+    });
+    return { ok: true, text: '【这回合落的账】' + (all ? '' : which + ' 名下') + '共 ' + rows.length + ' 笔' + (rows.length > page.length ? '，这里是第 ' + (start + 1) + '～' + (start + page.length) + (start + page.length < rows.length ? '（往后翻：from=' + (start + page.length) + '）' : '') : '') + '：\n' +
+      page.map(function(r) { return '· ' + r.matter + ' ' + r.tool + '（' + r.receipt + '）：' + (writes.book.line(r.receipt) || (r.slip ? '落了，回执出了毛病：' + r.slip : '落了')).replace(/\s*\n\s*/g, '；').slice(0, 300); }).join('\n') +
+      (twice.length ? '\n同一处改过几次的，从头到现在：\n' + twice.join('\n') : '') };
+  }
+
   function buildControlTools(writes, dossiers, closing, game, cfg) {
     return [
       {
         name: 'viewDocket',
         effect: 'read',
-        description: '看案单：查看当前案单全部条目、状态与统计（未办/在办/已结/未成/留案）。',
-        parameters: { type: 'object', additionalProperties: false, properties: {} },
-        handler: function(_input, ctx) {
+        description: '看案单：全部条目、状态与统计（未办/在办/已结/未成/留案）。写了 changes 就改看这回合已经落的账：原来多少、现在多少。',
+        parameters: { type: 'object', additionalProperties: false, properties: {
+          changes: { type: 'string', description: '看哪一件落的账，写件号；全看写「全部」。可省。' },
+          from: { type: 'integer', description: '账多的从第几笔起，可省。' }
+        } },
+        handler: function(input, ctx) {
+          if (str(input.changes)) return changesText(writes, ctx, game, str(input.changes), input.from);
           var s = ctx.docket.summary();
           return {
             ok: true,

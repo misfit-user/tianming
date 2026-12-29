@@ -53,6 +53,7 @@ const AFTER = [
   'tm-referee-writes.js',
   'tm-referee-write-death.js',
   'tm-referee-measures.js',
+  'tm-referee-ledgers.js',
   'tm-referee-write-timeline.js',
   'tm-referee-write-message.js',
   'tm-referee-write-edit.js',

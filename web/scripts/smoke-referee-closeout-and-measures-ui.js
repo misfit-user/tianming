@@ -49,6 +49,7 @@ const AFTER = [
   'tm-referee-writes.js',
   'tm-referee-write-death.js',
   'tm-referee-measures.js',
+  'tm-referee-ledgers.js',
   'tm-referee-write-timeline.js',
   'tm-referee-write-message.js',
   'tm-referee-write-edit.js',
@@ -1007,6 +1008,30 @@ function copyTree(srcDir, dstDir) {
       assert.equal(jVars.body.querySelectorAll('.av-measure').length, 1);
       assert.match(jVars.body.querySelector('.av-measure').textContent, /河道疏浚度/);
       jVars.close('test');
+
+      // 5c. 裁判自立的册子：公开了的新旧两卷都列条目，没公开的一个字不露；检得到册里的条目
+      const Ledgers = c.TM.Referee.Ledgers;
+      for (const g of [c.GM, sharedEsmWin.GM]) {
+        Ledgers.create(g, '义军名册', { description: '内部记法', owner: 'f-a', data: [{ name: '王二', 所在: '白水', 备注: '<b>粗</b>' }] });
+        assert.equal(Ledgers.setVisibility(g, { name: '义军名册', visibility: 'public', publicBasis: { kind: 'order', ref: 'edict:edict-pol', label: '诏籍义军' }, publicDescription: '朝廷所知各路义军' }).ok, true);
+        Ledgers.create(g, '仓亏密单', { description: '密访所得', data: { 永丰仓: '私粜四万石' } });
+      }
+      sharedEsmWin.TM.Referee.Ledgers = Ledgers;
+      c._renderAllVarsBody();
+      const oldRoll = c._testIO.byId['all-vars-body'].innerHTML, newRoll = openAllVars({ game: { select } }), lSec = newRoll.body.querySelector('section.av-ledgers');
+      for (const [which, text] of [['旧', oldRoll], ['新', lSec.textContent]]) {
+        assert(/推演自立的册子/.test(text) && text.includes('义军名册') && text.includes('朝廷所知各路义军') && text.includes('王二：所在 白水') && text.includes('甲朝'), which + '卷：' + text.slice(-600));
+        assert.doesNotMatch(text, /仓亏密单|私粜四万石|内部记法|密访所得/, which + '卷露了没公开的');
+      }
+      assert.doesNotMatch(oldRoll, /<b>粗<\/b>/, '条目里的标签要转义');
+      assert.doesNotMatch(newRoll.body.textContent, /仓亏密单|私粜四万石|内部记法/);
+      const lSearch = newRoll.body.querySelector('.av-search');
+      lSearch.value = '白水';
+      lSearch.dispatch('input');
+      assert.equal(newRoll.body.querySelectorAll('.av-ledgers').length, 1);
+      assert.equal(newRoll.body.querySelectorAll('.av-measures').length, 0);
+      newRoll.close('test');
+      for (const g of [c.GM, sharedEsmWin.GM]) delete g.customLedgers;
     });
 
     // =========================================================================

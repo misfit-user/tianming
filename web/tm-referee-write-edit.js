@@ -5,7 +5,7 @@
 // 权限大了，靠这几样兜住，不靠禁：
 //   先看后写：改之前要看过现值（看过以后变了也要重看）；回执写原来和现在。
 //   照同类比：写进去的东西要和同类的同一项是一个样子——类型、上下界、缺哪几样、引擎认不认得这个字段，都拿局里现成的同类去比，
-//     不另写一张字段表。谁都没有的字段不收（引擎不认，记新量用 registerMeasure）。
+//     不另写一张字段表。谁都没有的字段不收（引擎不认；记新量用 registerMeasure，记名册、清单立 customLedgers.册名，见 tm-referee-ledgers.js）。
 //   走主人的门：有几样一处动、几处要跟着动的（库存、年例、军额、忠诚、纸币），折成那本账自己的落账代码去落（ROUTES）。
 //   落完读回来核：和要写的不一样，整笔撤回。动了财政的，附引擎照新账重新测算的税入、支出，改没改到点子上一看就知道。
 // 剩下不让改的只有三类，每条都写着缘由：LOCKED 是动了会坏局的（时辰、编号、玩家是谁、写出去的史），
@@ -14,8 +14,8 @@
   'use strict';
   var TM = global.TM = global.TM || {};
   var Referee = TM.Referee = TM.Referee || {};
-  if (!Referee.Writes || !Referee.Paths) throw new Error('tm-referee-write-edit.js 要装在 tm-referee-paths.js、tm-referee-writes.js 之后');
-  var Paths = Referee.Paths;
+  if (!Referee.Writes || !Referee.Paths || !Referee.Ledgers) throw new Error('tm-referee-write-edit.js 要装在 tm-referee-paths.js、tm-referee-ledgers.js、tm-referee-writes.js 之后');
+  var Paths = Referee.Paths, Ledgers = Referee.Ledgers;
 
   var OPS = ['set', 'add', 'push', 'remove'], EDIT_MAX = 24, HIT_MAX = 3000, REASON_MAX = 160, JSON_MAX = 6000;
   var CODE = /\bfunction(?:\s+[A-Za-z_$][\w$]*)?\s*\(|=>|<script\b|\beval\s*\(|\bnew\s+Function\b|\bimport\s*\(|\brequire\s*\(/i;
@@ -101,7 +101,7 @@
     if (isBox(next) && JSON.stringify(next).length > JSON_MAX) return '一处最多写 ' + JSON_MAX + ' 字，分开写';
     if (old === undefined || old === null) {
       if (own(UNSET, h.at)) return typeOf(next) === typeOf(UNSET[h.at]) ? '' : '写' + typeOf(UNSET[h.at]);
-      if (!kin.length && !(last && Paths.likeMap(last.box, last.key))) return '同类里谁都没有「' + h.key + '」这一项，引擎不认；要记局里没有的量用 registerMeasure';
+      if (!kin.length && !(last && Paths.likeMap(last.box, last.key))) return '同类里谁都没有「' + h.key + '」这一项，引擎不认；要记局里没有的，一个数用 registerMeasure，名册、清单立一本 customLedgers.册名';
       if (kin.length && !kin.some(function(x) { return typeOf(x) === typeOf(next); })) return '同类的这一项是' + typeOf(kin[0]) + '（' + Paths.short(kin[0], 60) + '），不是' + typeOf(next);
     } else if (typeOf(next) !== typeOf(old) && !kin.some(function(x) { return typeOf(x) === typeOf(next); })) {
       return '原来是' + typeOf(old) + '（' + Paths.short(old, 60) + '），同类也没有写成' + typeOf(next) + '的';
@@ -116,6 +116,12 @@
   function failed(r) { return (r.failed || []).map(function(f) { return str(f && (f.reason || f.code)); }).filter(Boolean).join('；').slice(0, 220) || '落账代码没收'; }
   var RES = { money: '银', grain: '粮', cloth: '布', balance: '银' };
   var ROUTES = [
+    // 裁判自立的册子：规矩在 tm-referee-ledgers.js；写完整本再核一遍
+    { re: /^customLedgers\./, go: function(e, h, kit, post, how) {
+      var g = kit.world(), name = String(h.trail[1].key), whole = h.trail.length === 2;
+      if (whole && e.op === 'set') { h.next = copy(Ledgers.create(g, name, e.value, { reason: e.reason, matterId: how.matter })); return ''; }
+      return put(kit, e, h) || (whole ? '' : Ledgers.settle(g, name));
+    } },
     // 国库、内帑、地方库的现存：折成一笔收支，收支簿、账簿、事件都有它
     { re: /^(guoku|neitang)(?:\.ledgers)?\.(money|grain|cloth|balance)(?:\.stock)?$|^place\..+\.publicTreasury\.(money|grain|cloth)\.stock$/, go: function(e, h, kit, post, how) {
       var m = this.re.exec(h.at), k = m[2] === 'balance' ? 'money' : m[2] || m[3], n = Math.round(deltaOf(e, h) * 100) / 100, node = m[3] ? h.trail[0].value : null;
@@ -327,12 +333,13 @@
     if (OPS.indexOf(e.op) < 0) return { error: where + '的 op 写 ' + OPS.join('、') + ' 之一' };
     if (e.op !== 'remove' && e.value === undefined) return { error: where + '缺 value' };
     if (typeof e.value === 'string' && /^\s*[[{]/.test(e.value)) { try { e.value = JSON.parse(e.value); } catch (x) { /* 就是一段字 */ } }
+    if (Ledgers.is(e.path.replace(/^GM\./i, ''))) Ledgers.box(g);
     var f = Paths.find(g, e.path);
     if (f.error) return { error: where + '：' + f.error };
     if (f.hits.length > HIT_MAX) return { error: where + '命中 ' + f.hits.length + ' 处，太多了，加条件' };
     e.at = f.at; e.many = f.many; e.hits = f.hits;
     for (var i = 0; i < f.hits.length; i++) {
-      var h = f.hits[i], at = h.at, no = barred(at), route = routeOf(e.op, at), next;
+      var h = f.hits[i], at = h.at, mine = Ledgers.is(at), no = mine ? (LOCKED[0][0].test(at) ? LOCKED[0][1] : '') : barred(at), route = routeOf(e.op, at), next;
       if (no) return { error: where + no };
       if (e.op === 'add') {
         if (typeof e.value !== 'number' || !isFinite(e.value)) return { error: where + '：add 的 value 是增减多少，写数' };
@@ -340,7 +347,7 @@
         next = Paths.tidy(h.value + e.value);
       } else if (e.op === 'set') next = e.value;
       if (e.op === 'set' || e.op === 'add') {
-        var bad = measureRule(g, at, next) || judge(g, h, next);
+        var bad = mine ? Ledgers.rule(g, 'set', h, next) : measureRule(g, at, next) || judge(g, h, next);
         if (bad) return { error: where + '「' + at + '」：' + bad };
       }
       if (e.op === 'push' && !route) {
@@ -350,6 +357,7 @@
         if (odd) return { error: where + '「' + at + '」：' + odd };
         if (isBox(e.value) && str(e.value.name) && h.value.some(function(x) { return isBox(x) && str(x.name) === str(e.value.name); })) return { error: where + '「' + at + '」里已有「' + e.value.name + '」' };
       }
+      if (mine && (e.op === 'push' || e.op === 'remove') && (no = Ledgers.rule(g, e.op, h, e.value))) return { error: where + '「' + at + '」：' + no };
       if (e.op === 'remove' && h.missing) return { error: where + '「' + at + '」本来就没有' };
       if (e.op === 'remove' && /^(?:chars|facs|armies)\.(?:[^.[\]]+|\[[^\]]*\])$/.test(at)) return { error: where + '人、势力、军不删：人用 death，势力用 fall，裁撤一军把 soldiers 设成 0' };
       if (e.op === 'remove' && /\*$/.test(e.path)) return { error: where + '：删不用「*」，写条件或一条条删' };
@@ -371,9 +379,12 @@
       edits.push(e);
     }
     if (still) return { stop: { ok: true, changed: false, text: '要写的和现在一样，没有改动：' + edits.map(function(e) { return e.at; }).join('、') } };
-    return { edits: edits, reason: reason, keys: edits.map(function(e) { var m = /^vars\.(裁判量·[^.]+)\.value$/.exec(e.at); return m ? 'measure:' + m[1] : 'path:' + e.at; }).filter(function(k, j, all) { return all.indexOf(k) === j; }),
+    // 立新册子没有现值可看，不必先看
+    return { edits: edits, reason: reason, keys: edits.filter(function(e) { return !(e.op === 'set' && isNewLedger(e)); }).map(function(e) { var m = /^vars\.(裁判量·[^.]+)\.value$/.exec(e.at); return m ? 'measure:' + m[1] : 'path:' + e.at; }).filter(function(k, j, all) { return all.indexOf(k) === j; }),
       moves: edits.filter(function(e) { return e.op === 'add' && e.value; }).map(function(e) { return { what: 'path:' + e.at, dir: e.value > 0 ? 1 : -1, text: e.at + (e.value > 0 ? '加 ' : '减 ') + Math.abs(e.value) }; }) };
   }
+
+  function isNewLedger(e) { return Ledgers.is(e.at) && e.hits[0].missing && e.hits[0].trail.length === 2; }
 
   // ─── 落 ───
   // 本方自己另有一份财政配置的，引擎认那一份：两份原来一样的一起改，不一样的说明改哪份
@@ -414,7 +425,7 @@
         was = f.hits.map(function(h, j) { h.next = e.hits[j] && e.hits[j].next; return copy(h.value); });
         f.hits.forEach(function(h) {
           var route = routeOf(e.op, h.at);
-          if (!bad) bad = route ? route.go(e, h, kit, post, { id: id }) : plain(kit, kit.world(), e, h);
+          if (!bad) bad = route ? route.go(e, h, kit, post, { id: id, matter: str(how.matter.id) }) : plain(kit, kit.world(), e, h);
           if (bad) bad = '「' + h.at + '」' + bad;
         });
         if (bad) return bad;
@@ -431,6 +442,10 @@
     });
     if (!done.ok) return { ok: false, reason: '没落，几处都撤回了：' + done.reason };
     items.forEach(function(t) { lines.push(t.text); });
+    L.edits.filter(isNewLedger).forEach(function(e) { // 局里没有这样东西才另立册子：记进缺口单，好让人补专门的字段
+      if (kit.recordGap) kit.recordGap({ source: 'ledger', matter: how.matter.id, receipt: str(how.ctx.receiptId), round: how.ctx.round, goal: L.reason, target: e.at, workaround: '另立册子 ' + e.at + '：' + str(e.value.description) });
+      lines.push('立了新册子，只有你看得见；条目往 ' + e.at + '.data 里记，要给玩家看用 setMeasureVisibility');
+    });
     var left = coffers(kit.world()), moved = Object.keys(left).filter(function(k) { return Math.abs(left[k] - had[k]) > 0.5; });
     if (moved.length && !L.edits.some(function(e) { return /^(?:guoku|neitang|minxin)\./.test(e.at); })) lines.push('连带：' + moved.map(function(k) { return k + ' ' + Math.round(had[k]) + ' → ' + Math.round(left[k]); }).join('；'));
     if (budget) { var said = echo(before, forecast()); if (said) lines.push(said); }
@@ -452,7 +467,7 @@
   function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
   function tell(e, hits, was, g) {
     var out = { at: e.at, op: e.op, count: hits.length, label: label(e.at) }, h = hits[0];
-    if (/^(?:parties|partyState|classes|currentIssues)\./.test(e.at)) out.label = ''; // 党里、阶层里的动静由奏报说，数目和名目不进史
+    if (/^(?:parties|partyState|classes|currentIssues|customLedgers)\./.test(e.at)) out.label = ''; // 党里、阶层里的动静由奏报说，数目和名目不进史；册子是裁判自己的账
     else if (e.op === 'push' || e.op === 'remove') out.label = str(isBox(e.value) ? e.value.name || e.value.text : e.value) || str(h.value && (h.value.name || h.value.text));
     if (e.op === 'push') { out.after = copy(e.value); out.text = e.at + ' 添一条：' + Paths.short(e.value, 200); }
     else if (e.op === 'remove') { out.before = was[0]; out.text = e.at + (hits.length > 1 ? ' 删去 ' + hits.length + ' 条' : ' 删去：' + Paths.short(was[0], 160)); }
@@ -476,7 +491,8 @@
     description: '改局里的任何东西：税率、俸饷、年例、币制、兵额、编制、户口、民心、物价、灾异、党派、阶层、取士名额、工程、国策、各势力的家底……一次可改几处，全成或全撤。\n' +
       '路径先用 search_world 搜、inspect_path 看，写成「fiscalConfig.taxList.某税.rate」；地方写「place.地名.minxin」；成片的用「*」或「armies.[faction=某方].morale」。\n' +
       'op：set 改成、add 加减、push 往一列里添一条、remove 删一条。东西要写成和同类一个样子，不对的回执说明差在哪。\n' +
-      '年例 push 到 guoku.extraExpense（或 extraIncome、neitang.…）{name, amount 年额, resource}；兵额直接加减，募兵银照扣；建军 push 到 armies；灾异 push 到 place.地名.statusEffects；党的盟敌 push、remove 党名。生死、任免、易主、和战、调防、易手另有整套写法，回执会指给你。',
+      '年例 push 到 guoku.extraExpense（或 extraIncome、neitang.…）{name, amount 年额, resource}；兵额直接加减，募兵银照扣；建军 push 到 armies；灾异 push 到 place.地名.statusEffects；党的盟敌 push、remove 党名。\n' +
+      '局里没处记、又不止一个数的（名册、清单、口供），set customLedgers.册名 为 {description, data: []} 立一本，条目往 .data 里 push，栏目自定、用中文，名字写在 name。生死、任免、易主、和战、调防、易手另有整套写法，回执会指给你。',
     parameters: {
       type: 'object',
       properties: {

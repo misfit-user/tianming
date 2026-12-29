@@ -35,6 +35,7 @@ const AFTER = [
   'tm-referee-writes.js',
   'tm-referee-write-death.js',
   'tm-referee-measures.js',
+  'tm-referee-ledgers.js',
   'tm-referee-write-timeline.js',
   'tm-referee-write-message.js',
   'tm-referee-write-edit.js',
@@ -569,7 +570,7 @@ function makeStubCaller(opts) {
     ];
     const e2eAfter = [
       'tm-political-actions.js', 'tm-vassal-ledger.js', 'tm-feudal.js', 'tm-feudal-warfare.js',
-      'tm-faction-diplomacy.js', 'tm-referee-paths.js', 'tm-referee-writes.js', 'tm-referee-write-faction.js',
+      'tm-faction-diplomacy.js', 'tm-referee-paths.js', 'tm-referee-ledgers.js', 'tm-referee-writes.js', 'tm-referee-write-faction.js',
       'tm-referee-write-timeline.js', 'tm-referee-write-message.js', 'tm-referee-write-edit.js', 'tm-referee-write-fallback.js',
       'tm-referee-read-tools.js', 'tm-referee-prompt.js', 'tm-referee-orders.js', 'tm-referee-casebook.js',
       'tm-referee-historian.js',

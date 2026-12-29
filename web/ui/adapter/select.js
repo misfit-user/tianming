@@ -808,8 +808,11 @@ export function allVariables() {
     }
   });
   const mApi = w.TM && w.TM.Referee && w.TM.Referee.Measures;
+  // 裁判自立的册子（名册、清单）：公开了的才列，条目已写成一行行的字
+  const lApi = w.TM && w.TM.Referee && w.TM.Referee.Ledgers;
+  const ledgers = (lApi ? lApi.listPublic(g) : []).map((l) => ({ ...l, key: l.name, label: l.name, desc: l.description, owner: measureOwnerName(g, l.owner) }));
   const measureCap = mApi && typeof mApi.capOf === 'function' ? mApi.capOf(g, w.P) : 100;
-  return { scenario, runtime, measures, measureCap };
+  return { scenario, runtime, measures, measureCap, ledgers };
 }
 
 // 人物志（图志册页）：每人一条小传所需——身份、才具、五常、名望、特质、关系、处境。与老人物志卡片同取法（tm-renwu-ui.js）

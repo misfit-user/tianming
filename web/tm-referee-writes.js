@@ -904,6 +904,11 @@
       if (r.ok) landed.push({ field: 'referee_measures_visibility', row: { key: r.key, before: r.before, after: r.after, publicBasis: r.entry.publicBasis } });
       return r;
     };
+    kit.setLedgerVisibility = function(spec) {
+      var r = Referee.Ledgers.setVisibility(world(), spec);
+      if (r.ok) landed.push({ field: 'referee_ledger_visibility', row: { name: r.name, before: r.before, after: r.after, publicBasis: r.entry.publicBasis } });
+      return r;
+    };
     kit.touchMeasure = function(name) {
       var api = Referee.Measures;
       return !!(api && typeof api.touch === 'function' && api.touch(world(), name));

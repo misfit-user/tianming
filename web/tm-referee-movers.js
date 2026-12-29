@@ -115,7 +115,7 @@
     var usage = null, errors = [], rows = [];
     var got = await Promise.all(jobs.map(async function(j) {
       try {
-        var r = typeof opts.call === 'function' ? await opts.call(request(j[0], game, j[1], j[2]), Object.assign({ id: 'referee-movers', maxTokens: MAX_TOKENS, temperature: 0.8, signal: opts.signal }, opts.callOptions || {})) : null;
+        var r = typeof opts.call === 'function' ? await Referee.steady(opts.call, request(j[0], game, j[1], j[2]), Object.assign({ id: 'referee-movers', maxTokens: MAX_TOKENS, temperature: 0.8, signal: opts.signal }, opts.callOptions || {}), { sleep: opts.sleep }) : null;
         if (r && r.usage) { usage = usage || { input: 0, output: 0 }; usage.input += Number(r.usage.input) || 0; usage.output += Number(r.usage.output) || 0; }
         if (!r || !r.ok) { errors.push(j[0] === 'sides' ? '各方势力没有回音' : '各人没有回音'); return []; }
         return read(r.text || (r.assistant && r.assistant.text));

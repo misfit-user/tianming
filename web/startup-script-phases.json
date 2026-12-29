@@ -4355,6 +4355,7 @@
         "_setAiSubcallConcurrency",
         "_setExperimentalMode",
         "_setRefereeInsightCap",
+        "_setRefereeLimit",
         "_setRefereeMeasureCap",
         "_showAvailableModels",
         "_tierHasKey",

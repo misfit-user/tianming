@@ -195,7 +195,7 @@
       try {
         var conv = request(game, ctx, g, persp), said = '', round = 0, rewritten = false;
         for (;;) {
-          var r = await opts.call(conv, opts.callOptions);
+          var r = await Referee.steady(opts.call, conv, opts.callOptions, { tries: 5, sleep: opts.sleep }); // 账都落定了，别因为断一下网就少一篇史
           if (r && r.usage) { usage = usage || { input: 0, output: 0 }; usage.input += Number(r.usage.input) || 0; usage.output += Number(r.usage.output) || 0; }
           var t = r && r.ok ? str(r.text || (r.assistant && r.assistant.text)) : '';
           if (!t) { error = '史官没有回音'; break; }

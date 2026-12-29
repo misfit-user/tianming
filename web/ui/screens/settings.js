@@ -282,6 +282,12 @@ export function openSettings({ tab = 'ai' } = {}) {
       const msrCap = input(String(ref.measureCap), { type: 'number', width: '5.5rem' });
       msrCap.dataset.refereeMeasureCap = '1';
       msrCap.addEventListener('change', () => { msrCap.value = String(cfg.setRefereeMeasureCap(msrCap.value)); });
+      const limit = (kind, label) => {
+        const box = input(String((ref.limits || {})[kind] || 0), { type: 'number', width: '5.5rem' });
+        box.dataset.refereeLimit = kind;
+        box.addEventListener('change', () => { box.value = String(cfg.setRefereeLimit(kind, box.value)); });
+        return h('label.st-num', h('span', label), box);
+      };
       const modeSwitch = kaiguan('新裁判推演模式（默认关·实验）', {
         checked: ref.enabled,
         onchange: (on) => {
@@ -325,7 +331,9 @@ export function openSettings({ tab = 'ai' } = {}) {
       replaceChildren(sec,
         h('h5', '新裁判线（实验）'),
         row('推演方式', modeSwitch, '过回合改由多轮工具核办案单＋独立史官按公开回执成史，不混入旧主写回。关闭即恢复默认推演。'),
-        row('上限', h('div.st-nums', h('label.st-num', h('span', '心得上限'), insCap), h('label.st-num', h('span', '记量上限'), msrCap)),
+        row('推演上限', h('div.st-nums', limit('calls', '调用（次）'), limit('tokens', '用字（万）'), limit('minutes', '时长（分）')),
+          '零为不限，这是默认：案单办完自然停。平常一回合约二十到七十轮、二十到五十万字。到了上限，手上这一轮办完就停下来问你：放宽接着办，或就此收束。'),
+        row('条数上限', h('div.st-nums', h('label.st-num', h('span', '心得上限'), insCap), h('label.st-num', h('span', '记量上限'), msrCap)),
           '心得上限 1–1000（默认 200）；自定义记量上限 1–500（默认 100）。'),
         row('本局心得', insBox));
     }

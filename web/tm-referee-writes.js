@@ -1081,7 +1081,7 @@
     }
     var bad = badNumber(input, '');
     if (bad) return { ok: false, reason: '「' + bad + '」不是有限数，这笔不落' };
-    var how = { matter: matter, ctx: ctx, book: gate.book }, kit = kitFor(gate.landed, gate.gaps);
+    var item = ctx.docket.get(matter.id), how = { matter: matter, orders: item && Array.isArray(item.orders) ? item.orders : [], ctx: ctx, book: gate.book }, kit = kitFor(gate.landed, gate.gaps);
     var look = kind.look(input, kit, how);
     if (!look) throw new Error('写口 ' + kind.name + ' 的 look 没有回音');
     if (look.stop) return Object.assign({}, look.stop, { changed: false });

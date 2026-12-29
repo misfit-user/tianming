@@ -95,7 +95,18 @@
     return '';
   }
 
+  // 令里的赈银，游戏有时在开卷以前已经照数解出去了：再付就是两回。模型没看见，或续办时旧回答照放，都在这里拦下
+  function again(input, how, kit) {
+    var L = how.look, order = (how.orders || []).join('\n');
+    if (L.kind === '收入' || L.res !== 'money' || str(input.again) || !order || !Referee.Orders) return '';
+    var sent = Referee.Orders.sent(kit.world(), order);
+    var need = claims(order, 'order').reduce(function(n, c) { return n + (c.resource === 'money' ? c.amount : 0); }, 0);
+    return sent > 0 && sent + L.amount > need ? '这道令的赈银，游戏在开卷以前已经照令解出去 ' + sent + '，再付就是两回，这笔没落。真要另外加拨，again 写明为什么' : '';
+  }
+
   function run(input, kit, how) {
+    var twice = again(input, how, kit);
+    if (twice) return { ok: false, reason: twice };
     var L = how.look, k = L.res, g0 = kit.world(),
       // 收支簿按编号防重记：回执号每次推演都从头编，带上这件的来历才不会和同一回合前一次推演的撞上
       id = 'referee:' + (str(how.matter.originId) || 't' + g0.turn + 's' + (Number(g0.clock && g0.clock.inferenceSeq) || 0)) + ':' + str(how.ctx.receiptId), was = [], now = [];

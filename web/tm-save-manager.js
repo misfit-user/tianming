@@ -901,7 +901,7 @@ function loadSaveSlot(slotId) {
 function loadPreEndturnSnapshot() {
   showScrollConfirm({
     title: '启封过回合前快照？',
-    bodyHtml: '回到本回合<span class="rice-paper-emphasis">推演开始前</span>·诏令/批复/对话/调动保留·AI 推演需重新执行。',
+    bodyHtml: '回到本回合<span class="rice-paper-emphasis">推演开始前</span>·诏令/批复/对话/调动保留·AI 推演需重新执行；裁判推演诏令不改就从断处接着办。',
     okText: '启封御览',
     onOk: async function() {
       toast('史官正在抄录副本……');

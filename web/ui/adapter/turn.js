@@ -83,6 +83,7 @@ w.addEventListener('tm-referee-session', (e) => {
     total: n0(d.total),
     doing: Array.isArray(d.doing) ? d.doing.map(String) : [],
     text: String(d.text || ''),
+    spentText: String(d.spentText || ''),
     waiting: String(d.waiting || ''),
     replaying: !!d.replaying,
     resumedFromJournal: !!d.resumedFromJournal,
@@ -120,6 +121,7 @@ function installRefereePause() {
       limit: (info && info.limit) || null,
       progressText: String((info && info.progress && info.progress.text) || ''),
       rounds: n0(info && info.rounds),
+      spentText: String((info && info.spentText) || ''),
       hasJournal: !!(info && info.hasJournal),
       answer: finish
     });

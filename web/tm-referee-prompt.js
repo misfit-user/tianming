@@ -1424,7 +1424,7 @@
     if (edicts && typeof edicts === 'object') {
       Object.keys(edicts).forEach(function(k) {
         var v = str(edicts[k]);
-        if (v) orderLines.push('· [' + k + '] ' + v);
+        if (v) orderLines.push('· [' + Referee.Orders.label(k) + '] ' + v);
       });
     }
     var xinglu = opts.xinglu;
@@ -1437,12 +1437,16 @@
       });
     }
     if (orderLines.length) {
-      var orderText = orderLines.join('\n');
+      var already = Referee.Orders.doneNote(game), orderText = orderLines.join('\n') + (already ? '\n' + already : '');
       sections.push('【玩家本期所下之令与行止（原文）】\n' + orderText);
       keep.push({ title: '玩家本期所下之令与行止（原文）', text: orderText });
     } else {
       sections.push('【玩家本期所下之令】本期无新增文本诏令，按案单与五必审面核办。');
     }
+
+    // 往回下的令，常制的、没到期的，仍然作数
+    var laws = Referee.Orders.standing(game);
+    if (laws) sections.push(laws);
 
     // 3. 案单全文
     var docketText = opts.docket && typeof opts.docket.render === 'function' ? opts.docket.render() : str(opts.docketText);

@@ -47,7 +47,7 @@
     var parsed = typeof global.extractEdictActions === 'function' && said.length >= 4 ? global.extractEdictActions(said) : null;
     (parsed && parsed.appointments || []).forEach(function(a) {
       var ch = a && a.source !== 'office-tree' ? only(str(a.character)) : null;
-      if (ch && str(a.position)) add({ kind: '任', ch: ch, post: str(a.position), dept: str(a.dept) });
+      if (ch && str(a.position)) add({ kind: '任', ch: ch, post: str(a.position).replace(/^师/, '督师'), dept: str(a.dept) }); // 「命某督师蓟辽」：督字被当成了「督办」的督
     });
     var raised = out.map(function(r) { return r.ch; });
     var fired = (parsed && parsed.dismissals || []).map(function(d) { return only(str(d && d.character)); });
@@ -70,7 +70,7 @@
   var UNIT = { '两': 'money', '贯': 'money', '缗': 'money', '石': 'grain', '斛': 'grain', '匹': 'cloth', '疋': 'cloth' };
   var SPEND = /拨|发|支|赐|赏|犒|赉|给|调|动用|解|赈|助|颁|出/;
   // 常例、折算、欠额、税额、价钱、收进来的：都不是「这一笔拨出去多少」
-  var NOT_SPEND = /每|岁|年例|常例|月给|月支|按|人各|各给|折|税|赋|课|征|加派|派银|亏|欠|余|存|价|值|抄|籍没|追|入库|解京|得银|收/;
+  var NOT_SPEND = /每|岁|年例|常例|月给|月支|按|人各|各给|折|税|赋|课|征|加派|派银|亏|欠|余|存|价|值|抄|籍没|追|入库|解京|得银|收|发行|增发|铸|印造|借|贷|劝捐/;
   /**
    * @param {string} text
    * @param {'order'|'account'} use
@@ -82,7 +82,8 @@
     var said = keep(text.replace(/(\d)[,，](?=\d{3}(?:\D|$))/g, '$1'), use === 'order' ? ORDER_SKIP : ACCOUNT_SKIP), carry = false;
     clauses(said).forEach(function(line) {
       var acts = SPEND.test(line), rx = new RegExp('(' + NUMBER + ')(两|贯|缗|石|斛|匹|疋)', 'g'), m, hit = false;
-      if (NOT_SPEND.test(line)) { carry = false; return; }
+      // 「补九边欠饷」是拨出去，说欠多少才不是
+      if (NOT_SPEND.test(line.replace(/(?:补|清|偿|填|抵|还)(?:发|还|足|给)?[^，,。；;]{0,8}?(?:欠饷|积欠|亏空|旧欠)/, ''))) { carry = false; return; }
       // 「户部发太仓银，十万两赈济陕西」：动词在上一小句的也算
       if (acts || carry) {
         while ((m = rx.exec(line))) {

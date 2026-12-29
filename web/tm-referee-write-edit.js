@@ -389,7 +389,7 @@
   function demand(order, rows, kit) {
     if (!Referee.Claims || !Referee.Claims.changes) return [];
     return Referee.Claims.changes(kit.world(), order).map(function(c) {
-      return { text: c.raw, met: rows.some(function(r) { return (r.edits || []).some(function(x) { return ROOTS[c.kind].test(x.at); }); }) };
+      return { text: c.raw, met: rows.some(function(r) { return (r.edits || []).some(function(x) { return ROOTS[c.kind].test(x.at); }); }) || (!!Referee.Orders && Referee.Orders.did(kit.world(), c.kind, order)) };
     });
   }
 

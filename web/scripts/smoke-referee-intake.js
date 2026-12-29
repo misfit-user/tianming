@@ -64,7 +64,7 @@ async function gaps(){
   const out=await run.go(),receipts=run.receipts();
   assert.equal(receipts.length,4,JSON.stringify(out));
   assert(!receipts[0].ok&&!receipts[0].gap);
-  assert.match(receipts[2].content,/聚合量.*地块/);
+  assert.match(receipts[2].content,/各地合出来的.*地方民心/);
   assert(receipts.every(r=>!r.changed));
   assert(tr.finish('cancelled'));
   const saved=await R.Journal.find(journal.store,journal),rows=R.Intake.gaps(a.intake);

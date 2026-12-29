@@ -59,6 +59,7 @@ const AFTER = [
   'tm-referee-write-fallback.js',
   'tm-referee-read-tools.js',
   'tm-referee-prompt.js',
+  'tm-referee-orders.js',
   'tm-referee-casebook.js',
   'tm-referee-historian.js',
   'tm-referee-harness.js',

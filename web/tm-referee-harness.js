@@ -1148,6 +1148,7 @@
     var deferred = asm.extractDeferred().filter(function(row) { return !close.landedUnclosed.has(row.id); });
     game._refereeDeferred = clone(deferred); // arch-ok TM.Referee.Harness persists deferred referee matters for next turn
     if (Referee.Movers) Referee.Movers.remember(game, moves, asm.docket);
+    Referee.Orders.settle(game, asm, function(it) { var row = deferred.filter(function(d) { return d.id === it.id; })[0]; return row ? resolvePublicDeferReason(row, game, hist.visibleReceipts) : ''; });
     var deferredVisible = deferred.filter(function(row) {
       return row && row.known === true && str(row.publicTitle || row.title);
     }).map(function(row) {

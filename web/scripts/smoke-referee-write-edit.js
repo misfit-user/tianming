@@ -179,14 +179,15 @@ const only = process.argv[2];
 
   await test('真过一回合：减派、年例、募兵、立官都留得住，年例按日扣，军饷按新兵额发，史记写着原来和现在', async () => {
     const act = (n, api) => {
-      if (n > 2) return T.results({ said: api.said }, 'closeMatter').length ? null : [['closeMatter', { matter: api.order, account: '辽饷加派减半，关宁军募足三千人，察哈尔岁赏立为年例，户部设督饷侍郎。', result: '已办' }]];
-      return [['edit', { edits: [{ path: LIAO + '.nominalRate', op: 'set', value: 0.0045 }, { path: 'armies.关宁军主力.soldiers', op: 'add', value: 3000 },
-        { path: 'guoku.extraExpense', op: 'push', value: { name: '察哈尔岁赏', amount: 360000 } }, { path: 'officeTree.户部.positions', op: 'push', value: { name: '督饷侍郎', rank: '正三品' } }], reason: '奉诏' }]];
+      const jobs = [['辽饷加派', '辽饷加派减半。', { path: LIAO + '.nominalRate', op: 'set', value: 0.0045 }], ['关宁军', '关宁军募足三千人。', { path: 'armies.关宁军主力.soldiers', op: 'add', value: 3000 }],
+        ['察哈尔', '察哈尔岁赏立为年例。', { path: 'guoku.extraExpense', op: 'push', value: { name: '察哈尔岁赏', amount: 360000 } }], ['户部增设', '户部设督饷侍郎。', { path: 'officeTree.户部.positions', op: 'push', value: { name: '督饷侍郎', rank: '正三品' } }]];
+      if (n > 3) return null;
+      return jobs.map((j) => (n === 3 ? ['closeMatter', { matter: api.of(j[0]), account: j[1], result: '已办' }] : ['edit', { edits: [j[2]], reason: '奉诏', matter: api.of(j[0]) }]));
     };
     const r = await T.turn(act, { order: '辽饷加派减半征收；关宁军增募三千人；每年给察哈尔赏银三十六万两；户部增设督饷侍郎。', looks: [['search_world', { mode: 'search', query: '辽饷' }]] });
     const said = T.results(r, 'edit'), G = r.G, find = (p) => r.c.TM.Referee.Paths.find(G, p);
-    assert.match(said[0], /写前先看/); assert.match(said[1], /0\.009 → 0\.0045/);
-    assert.match(T.results(r, 'closeMatter')[0], /已结/);
+    assert.match(said[0], /写前先看/); assert(said.some((t) => /0\.009 → 0\.0045/.test(t)));
+    T.results(r, 'closeMatter').slice(0, 4).forEach((t) => assert.match(t, /已结/));
     assert.equal(find(LIAO + '.nominalRate').hits[0].value, 0.0045);
     assert(find('armies.关宁军主力.soldiers').hits[0].value > 80000, '募的兵过了回合没了');
     assert(!find('officeTree.户部.positions.督饷侍郎').error);

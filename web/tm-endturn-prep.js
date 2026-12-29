@@ -604,6 +604,9 @@ function _endTurn_collectInput(ctx) {
   var _parseTexts = _typedProof ? _categoryTexts.map(function(text){return text===_typedEdict.text?'':text;}) : _categoryTexts;
   var allEdictText = _parseTexts.concat(_typedProof ? '' : edicts.decree).join('\n');
 
+  // 从这里起到外交动词为止，游戏会自己照令动几处账（发钞、清丈、国策、加派……）：记下是哪几处，免得推演再办一遍
+  var _engineDone = typeof TM !== 'undefined' && TM.EdictOutcomes && TM.EdictOutcomes.watchEngine ? TM.EdictOutcomes.watchEngine(GM) : null;
+
   // 2.2→2.3: 收集执行管线信息注入AI prompt（不做机械效果，效果完全由AI判断）
   if (typeof processEdictEffects === 'function' && allEdictText.trim()) {
     var _edictCategory = !_typedProof && edicts.decree ? '诏书' : edicts.political ? '政令' : edicts.military ? '军令' : edicts.diplomatic ? '外交' : edicts.economic ? '经济' : '';
@@ -735,6 +738,8 @@ function _endTurn_collectInput(ctx) {
       _dbg('[外交动作] 诏令落效 ' + _diploActs.length + ' 条', _diploActs);
     }
   } catch(_dpErr) { recordEdictBuffer('diplomacy', []); try { window.TM && TM.errors && TM.errors.captureSilent(_dpErr, 'prep·extractEdictDiplomacy'); } catch(_){} }
+
+  if (_engineDone) _engineDone();
 
   // 收集昏君活动
   if (typeof TyrantActivitySystem !== 'undefined') {

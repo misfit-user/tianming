@@ -1187,7 +1187,8 @@
   function judgeOrder(orders, item, done, book) {
     var verdict = verdictOf(str(done.result)), wants = demandsOf(orders, item.id, book);
     var unmet = wants.filter(function(d) { return !d.met; });
-    var real = book.of(item.id).filter(function(r) { return !PAPER[r.tool]; }).length > 0 || wants.some(function(d) { return d.met; });
+    var real = book.of(item.id).filter(function(r) { return !PAPER[r.tool]; }).length > 0 || wants.some(function(d) { return d.met; }) ||
+      orders.some(function(text) { return !!Referee.Orders && Referee.Orders.doneFor(world(), text).length > 0; }); // 游戏开卷前已经照令动过账的，不算没动账
     var problems = [];
     if (verdict === 'done') unmet.forEach(function(d) { problems.push({ text: '诏令要的「' + d.text + '」还没落账', tool: d.tool }); });
     if (verdict === 'partial' && !real && unmet.length) problems.push({ text: '这道令要的一样都没落账，不是部分落实：result 写未办成', tool: unmet[0].tool });

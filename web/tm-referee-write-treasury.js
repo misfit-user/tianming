@@ -141,14 +141,15 @@
   function check(account, rows, kit, all) {
     all = all || rows;
     return claims(account, 'account').filter(function(c) {
-      return paid(rows, c.resource) !== c.amount && !all.some(function(r) { return r.tool === 'treasury' && r.resource === c.resource && Number(r.amount) === c.amount; });
+      return paid(rows, c.resource) !== c.amount && !all.some(function(r) { return r.tool === 'treasury' && r.resource === c.resource && Number(r.amount) === c.amount; }) &&
+        !(c.resource === 'money' && Referee.Orders && Referee.Orders.sent(kit.world(), '赈' + account) === c.amount);
     }).map(function(c) { return { text: '经过写了「' + c.raw + '」，账上没有这一笔' + amountText(kit.world(), c.resource, c.amount) }; });
   }
   function demand(order, rows, kit) {
     var need = {};
     claims(order, 'order').forEach(function(c) { need[c.resource] = (need[c.resource] || 0) + c.amount; });
     return Object.keys(need).map(function(k) {
-      var got = paid(rows, k);
+      var got = paid(rows, k) + (k === 'money' && Referee.Orders ? Referee.Orders.sent(kit.world(), order) : 0); // 赈银有时游戏开卷前已经照令解出去了
       return { text: '拨' + amountText(kit.world(), k, need[k]) + (got > 0 && got < need[k] ? '（只拨了 ' + got + '）' : ''), met: got >= need[k] };
     });
   }

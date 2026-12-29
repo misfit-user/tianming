@@ -373,6 +373,8 @@
   // ─── 结案核 ───
   function holdsPost(g, ch, post, dept) {
     if (kitDead(ch)) return false;
+    var turned = /^(督师|总督|巡抚|经略|提督|总制|宣抚|安抚|镇守)(.{2,})$/.exec(str(post)); // 令里说「督师蓟辽」，官册上叫「蓟辽督师」
+    if (turned && holdsPost(g, ch, turned[2] + turned[1], dept)) return true;
     var rows = seatsOf(g, ch);
     if (rows.some(function(r) { return likeness(r, post) || (dept && likeness(r, dept + post)); })) return true;
     var want = squish(post);
@@ -447,5 +449,7 @@
       return !want || squish(r.node.name).indexOf(want) >= 0 || likeness(r, word) > 0 || holdersOf(g, r).chars.some(function(c) { return str(c.name) === str(word) || str(c.id) === str(word); });
     }).map(function(r) { var h = holdersOf(g, r); return { key: 'seat:' + r.key, dept: str(r.node.name), text: seatText(g, r), free: h.free, size: h.size }; });
   }
-  Referee.Office = { list: list, seatsOf: function(g, ch) { return seatsOf(g, ch).map(seatName); }, holdsPost: holdsPost };
+  // 叫这个名字的座位一共定几员；官册上没有的回 0
+  function sizeOf(g, post, dept) { return candidates(rolls(g), post, dept).reduce(function(n, row) { return n + (Number(holdersOf(g, row).size) || 1); }, 0); }
+  Referee.Office = { list: list, sizeOf: sizeOf, seatsOf: function(g, ch) { return seatsOf(g, ch).map(seatName); }, holdsPost: holdsPost };
 })(typeof window !== 'undefined' ? window : globalThis);

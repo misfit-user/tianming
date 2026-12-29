@@ -444,8 +444,8 @@ function _endTurn_collectInput(ctx) {
   var _typedEdict = _thisTurnPromulgated.length===1 && _thisTurnPromulgated[0];
   var _typedProof = _typedEdict && typeof TM!=='undefined' && TM.EdictConfirmedIntent?.read(GM,_typedEdict);
   var _typedGovernance = _typedProof && _typedProof.kind!=='quota' &&
-    TM.Referee?.Civic?.originalDeclaration?.(GM,_typedEdict);
-  var _typedQuota = _typedProof?.kind==='quota' && TM.Referee?.Civic?.examPlaces?.origin(GM,_typedEdict);
+    TM.EdictOrigin?.originalDeclaration(GM,_typedEdict);
+  var _typedQuota = _typedProof?.kind==='quota' && TM.EdictOrigin?.quota(GM,_typedEdict);
   if (_typedProof && (_typedProof.kind==='quota'?
       !_typedQuota||JSON.stringify(_typedQuota)!==JSON.stringify(_typedEdict._examPlacesOrigin):!_typedGovernance)) _typedProof=null;
   function isThisTypedEdict(et){
@@ -545,22 +545,9 @@ function _endTurn_collectInput(ctx) {
         (_court ? et._noticeLetterIds : et._letterIds).push(letter.id);
         if (typeof addEB === 'function') addEB('诏令传书', '诏令「' + et.content.slice(0,20) + '…」已遣使致' + ch.name + '（' + toLoc + '）');
       });
-      // 实际交驿时封存原信号、目的地和日限；旧信不按事后状态追补。
-      if (_ltType==='formal_edict' && _remoteTargets.length===1 &&
-          _thisTurnPromulgated.some(e=>e.id===et.id&&e._governanceOrigin?.kind==='dispatch')) {
-        try {
-          var _civicProof=typeof TM!=='undefined'&&TM.Referee&&TM.Referee.Civic;
-          var _dispatchProof=_civicProof&&_civicProof.edictTransit&&_civicProof.edictTransit.dispatch(GM,et);
-          if (_dispatchProof) et._dispatchOrigin=_dispatchProof;
-        } catch (_) { /* 缺证照原交驿 */ }
-      }
     } else {
       // 诏令目标全部在京城，立即可执行
       et._deliveryStatus = 'local';
-      // 只给地点实际可核的一人文教查核留收件地证。地证缺失不改旧传递、不替任何人签收。
-      var _localCheck = typeof TM !== 'undefined' && TM.Referee && TM.Referee.EdictExecution;
-      var _hereProof = _localCheck && _localCheck.origin && _localCheck.origin(GM,et);
-      if (_hereProof) et._localAudience = _hereProof;
     }
   });
 
@@ -641,7 +628,7 @@ function _endTurn_collectInput(ctx) {
   }
 
   // 从诏令中提取并存储自定义国策
-  var _policyRuling=typeof TM!=='undefined'&&TM.Referee?.Civic?.policyRepeal;
+  var _policyRuling=typeof TM!=='undefined'&&TM.EdictOrigin;
   var _typedPolicy = _typedProof && _typedProof.kind==='enact' &&
     edicts.decree===_typedEdict.text && _policyRuling?.canEnact(GM,_typedEdict);
   var customPols = extractCustomPolicies(allEdictText), _admittedPolicy = null;
@@ -649,7 +636,7 @@ function _endTurn_collectInput(ctx) {
     var _policyName = _typedProof.name;
     var _duplicateIndex = customPols.findIndex(p=>p.name===_policyName);
     customPols = customPols.filter(p=>p.name!==_policyName);
-    if (_parseTexts.some(text=>_policyRuling?.conflictsWithEnact?.(text,_policyName))) {
+    if (_parseTexts.some(text=>_policyRuling?.conflictsWithEnact(text,_policyName))) {
       addEB('国策', '「'+_policyName+'」同时有立策与废止明令，暂缓自动入册，请明示后再颁。');
     } else {
       _admittedPolicy = {id:'custom_'+uid(),name:_policyName,category:'general',turn:GM.turn};

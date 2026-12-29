@@ -104,21 +104,16 @@
   Referee.Writes.define({
     name: 'item',
     field: 'item_changes',
-    description: '一件物品的事：易手，落到谁手里、落到哪里。item 写哪件（编号或全名）。holder 写落到谁手里（人的编号或全名，side 写哪一方可缺，' +
-      '各方的人都认，玩家那一方也照办）；place 写落到哪里（处所、去向，' + PLACE_MAX + ' 字以内，如宗庙、内府、为金所掠；毁了、散失的也照写去向）；两样只写一样。' +
-      '物品的持有者只记字：落到人手里记他的名字。玩家已得跟着持有者走：落到玩家所扮的人手里是已得，别的都不是；变了的记一条大事记。' +
-      '已殁的人不收（遗物落到谁手里写谁）；名册里有同名的人不落（持有者只记名字，分不清是哪一位）；place 写的是名册里的人的不落（写 holder）。' +
-      '已是这个持有者、玩家已得也对得上的没有改动。没编号又有同名的物品分不清，不落。物品册里没有的（新造、新得的）还没有写法。' +
-      '回执写持有者原来、现在。落了记在调卷开着的那件下，或 matter 写明的那件。',
+    description: '一件物品易手。落到人手里写 holder，落到处所或毁了、散失的写 place，两样只写一样。落到玩家所扮的人手里就算玩家已得。物品册里没有的，这里不收。',
     parameters: {
       type: 'object',
       properties: {
-        item: { type: 'string', description: '哪件物品：编号或全名' },
-        holder: { type: 'string', description: '落到谁手里：人的编号或全名。和 place 只写一样' },
-        side: { type: 'string', description: 'holder 那人是哪一方的（势力编号或全名）；可缺，写了只在那一方里认' },
-        place: { type: 'string', description: '落到哪里：处所、去向（' + PLACE_MAX + ' 字以内）。和 holder 只写一样' },
-        reason: { type: 'string', description: '缘由：怎么到了他手里、到了那里（赏赐、缴获、进献、遗失……）' },
-        matter: { type: 'string', description: '记在哪一件下（件号）；不写就记在调卷开着的那件' }
+        item: { type: 'string', description: '哪件物品' },
+        holder: { type: 'string', description: '落到谁手里' },
+        side: { type: 'string', description: 'holder 是哪一方的' },
+        place: { type: 'string', description: '处所、去向，20 字以内' },
+        reason: { type: 'string', description: '怎么到了那里：赏赐、缴获、进献、遗失……' },
+        matter: Referee.Writes.MATTER
       },
       required: ['item', 'reason'],
       additionalProperties: false

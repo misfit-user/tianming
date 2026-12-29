@@ -36,8 +36,7 @@
     [/^affinityMap(?:\.|$)/, 'affinity（亲疏两头都要记）'],
     [/^armies\.(?:[^.[\]]+|\[[^\]]*\])\.(?:commander\w*|general|leader|location|garrison|destination|faction|owner|marchDaysLeft)(?:\.|$)/, 'army（调防、换帅、改隶要动军令和行程）'],
     [/^place\..+\.(?:owner|currentOwner|factionId|dejureOwner|taxAuthorityFactionId)$/, 'territory（易手要动地图、军、官）'],
-    [/^timeline(?:\.|$)/, 'timeline（排期）'], [/^letters(?:\.|$)|^memorials(?:\.|$)/, 'message（书信、奏疏要有人写、有路送）'],
-    [/^parties\.(?:[^.[\]]+|\[[^\]]*\])\.(?:leader|head)$/, 'partyChief']
+    [/^timeline(?:\.|$)/, 'timeline（排期）'], [/^letters(?:\.|$)|^memorials(?:\.|$)/, 'message（书信、奏疏要有人写、有路送）']
   ];
 
   function str(v) { return v == null ? '' : String(v).trim(); }
@@ -69,6 +68,7 @@
   }
 
   // ─── 照同类比 ───
+  var UNSET = { 'keju.quotaPerExam': 0 }; // 剧本可以不写、引擎照样认的
   function bounds(h, old, next, kin) {
     if (typeof next !== 'number') return '';
     if (!isFinite(next)) return '不是有限数';
@@ -100,6 +100,7 @@
     if (isBox(next) && isBox(old) && JSON.stringify(old).length > JSON_MAX) return '这一处东西多，不整本换；往里写到要改的那一项，或 push、remove 一条条改';
     if (isBox(next) && JSON.stringify(next).length > JSON_MAX) return '一处最多写 ' + JSON_MAX + ' 字，分开写';
     if (old === undefined || old === null) {
+      if (own(UNSET, h.at)) return typeOf(next) === typeOf(UNSET[h.at]) ? '' : '写' + typeOf(UNSET[h.at]);
       if (!kin.length && !(last && Paths.likeMap(last.box, last.key))) return '同类里谁都没有「' + h.key + '」这一项，引擎不认；要记局里没有的量用 registerMeasure';
       if (kin.length && !kin.some(function(x) { return typeOf(x) === typeOf(next); })) return '同类的这一项是' + typeOf(kin[0]) + '（' + Paths.short(kin[0], 60) + '），不是' + typeOf(next);
     } else if (typeOf(next) !== typeOf(old) && !kin.some(function(x) { return typeOf(x) === typeOf(next); })) {
@@ -201,6 +202,74 @@
       var ch = h.trail[1].value, r = global.adjustCharacterLoyalty(ch, deltaOf(e, h), e.reason, { source: 'referee-edit', round: false });
       return r && r.ok ? '' : str(r && r.reason) || '忠诚没落下';
     } },
+    // 实力：归零就是亡了，亡国有整套后事；会战里引擎已经扣过的，不许再扣一遍
+    { re: /^facs\.(?:[^.[\]]+|\[[^\]]*\])\.strength$/, go: function(e, h, kit) {
+      var g = kit.world(), f = h.trail[1].value, api = TM.Endturn && TM.Endturn.AI && TM.Endturn.AI.apply, d = deltaOf(e, h);
+      if (f.destroyed || (typeof h.value === 'number' && h.value <= 0 && !kit.isPlayerFac(f))) return '已经亡了';
+      if (!(h.next > 0)) return '归零就是亡了，用 fall；没亡的写 1 以上';
+      if (d < 0 && api && api.guardBattleStrengthDelta && api.guardBattleStrengthDelta(g, f.name, d) === 0) return '这回合会战里已经扣过了，再扣是双算';
+      return put(kit, e, h);
+    } },
+    // 户口：丁、户照口数一同增减
+    { re: /^place\..+\.populationDetail\.mouths$/, go: function(e, h, kit) {
+      var d = h.box, r = Number(h.value) > 0 ? h.next / Number(h.value) : 1;
+      if (!(h.next >= 0) || Math.round(h.next) !== h.next) return '口数写整数，不小于 0';
+      Object.keys(d).forEach(function(k) { if (typeof d[k] === 'number' && /^(?:ding|households|(?:registered|taxable)(?:Mouths|Households|Ding))$/.test(k)) d[k] = Math.round(d[k] * r); });
+      return put(kit, e, h);
+    } },
+    // 一处的灾异、风云：走区划状态那本账，到期自己撤
+    { re: /^place\..+\.statusEffects(?:\.[^.]+)?$/, ops: ['push', 'remove'], go: function(e, h, kit) {
+      var RS = TM.RegionStatus, g = kit.world(), div = h.trail[0].value, v = isBox(e.value) ? e.value : {};
+      if (!RS || !RS.tracks(g, div)) return '引擎不结算这一处的境况';
+      if (e.op === 'remove') return h.value && /^(?:disaster|event)$/.test(h.value.kind) && RS.remove(div, str(h.value.id), h.value.source, g) ? '' : '只撤得掉灾异、风云';
+      if (!str(v.name) || !/^(?:disaster|event)$/.test(v.kind)) return '写成 {name 名, kind: disaster|event, econPct 岁入增减几成（-0.3 是减三成）, minxinPerTurn 每回合民心增减, durationDays 几日（长存不写）}';
+      if (RS.list(div).some(function(x) { return x && x.name === str(v.name); })) return '那里已有「' + v.name + '」，先 remove 再立';
+      return RS.invalidReason(Object.assign({ desc: e.reason }, v)) || (RS.add(div, { name: v.name, kind: v.kind, econPct: v.econPct, minxinPerTurn: v.minxinPerTurn, durationDays: v.durationDays, desc: e.reason, source: 'ai' }, g) ? '' : '境况没立下');
+    } },
+    // 党派的势力、内聚有两本账（parties、partyState），引擎拿两本的差并账：一起写，水位也写，不然下回合照旧数盖回来
+    { re: /^(?:parties|partyState)\.(?:[^.[\]]+|\[[^\]]*\])\.(?:influence|cohesion)$/, go: function(e, h, kit) {
+      var g = kit.world(), p = partyOf(g, h), b = p && g.partyState && g.partyState[p.name], k = h.key;
+      if (!p) return '认不出是哪一党';
+      p[k] = h.next;
+      if (b) { b[k] = b['_synced_' + k] = h.next; if (Array.isArray(b.historyLog)) b.historyLog.push({ turn: g.turn, field: k, delta: Paths.tidy(h.next - Number(h.value)), reason: e.reason }); }
+      return '';
+    } },
+    // 盟敌两头都记；引擎并账只添不减，正册也跟着改
+    { re: /^parties\.(?:[^.[\]]+|\[[^\]]*\])\.(?:allies|enemies|rivals)(?:\.[^.]+)?$|^partyState\.(?:[^.[\]]+|\[[^\]]*\])\.(?:alliedWith|conflictWith)(?:\.[^.]+)?$/, go: function(e, h, kit) {
+      if (e.op !== 'push' && e.op !== 'remove') return '盟敌一家一家 push、remove';
+      var g = kit.world(), p = partyOf(g, h), who = e.op === 'push' ? e.value : h.value, o = partyNamed(g, isBox(who) ? who.name || who.party : who), ally = /^all/.test(String(h.trail[2].key)), api = TM.Endturn && TM.Endturn.AI && TM.Endturn.AI.apply;
+      if (!p || !o || p === o) return '没有「' + str(isBox(who) ? who.name : who) + '」这一党；写党名，有：' + (g.parties || []).map(function(x) { return x.name; }).join('、');
+      if (!api || !api.landPartyRelation({ party: p.name, target: o.name, relation: e.op === 'remove' ? 'neutral' : ally ? 'ally' : 'rival', reason: e.reason }, true)) return '盟敌近账没落下';
+      [[p, o], [o, p]].forEach(function(x) {
+        ['allies', 'enemies', 'rivals'].forEach(function(k) { if (Array.isArray(x[0][k])) x[0][k] = x[0][k].filter(function(y) { return partyNamed(g, isBox(y) ? y.name || y.party : y) !== x[1]; }); });
+        if (e.op === 'push') { var to = ally ? 'allies' : 'enemies'; if (!Array.isArray(x[0][to])) x[0][to] = []; x[0][to].push(x[1].name); }
+      });
+      return '';
+    } },
+    // 党的主张：当下要争什么，由目标册派生，立成居首的目标才留得住
+    { re: /^parties\.(?:[^.[\]]+|\[[^\]]*\])\.(?:currentAgenda|shortGoal)$/, go: function(e, h, kit) {
+      var g = kit.world(), p = h.trail[1].value, PG = TM.PartyGoals, k = h.key;
+      if (typeof h.next !== 'string' || !str(h.next)) return '写一句话';
+      var goal = PG && PG.setGoal(g, p, { kind: k, text: str(h.next), priority: 96 }, { turn: g.turn, source: 'referee', expiresTurn: Number(g.turn) + 6 });
+      if (!goal) return '目标册没收';
+      (p.goals || []).forEach(function(x) { if (x !== goal && x.kind === k && x.priority >= goal.priority) x.priority = goal.priority - 1; });
+      p[k] = goal.text;
+      if (k === 'currentAgenda') p._agendaTurn = g.turn;
+      return '';
+    } },
+    // 党魁：名册、位阶一起换
+    { re: /^parties\.(?:[^.[\]]+|\[[^\]]*\])\.(?:leader|head)$/, go: function(e, h, kit) {
+      var g = kit.world(), p = h.trail[1].value, c = kit.find('char', h.next).it, sink = TM.AIChange && TM.AIChange.Narrative, bad = [];
+      if (!c || c.alive === false || c.dead) return '没有「' + h.next + '」这个在世的人';
+      if (str(c.party) && partyNamed(g, c.party) !== p) return c.name + '是' + c.party + '的人';
+      (g.chars || []).forEach(function(x) { if (x && x !== c && CHIEF.test(str(x.partyRank)) && partyNamed(g, x.party) === p) x.partyRank = str(x.partyRank).replace(CHIEF, '') || '成员'; });
+      if (!sink || sink.applyStructuredPartyUpdate(g, p, { name: p.name, updates: { leader: str(c.id) || c.name }, reason: e.reason }, bad) !== 1) return bad.map(function(x) { return x.reason; }).join('；') || '党魁没换成';
+      if (p.leaderId != null) p.leaderId = c.id;
+      if (isBox(p.leadership) && p.leadership.chief) p.leadership.chief = c.name;
+      if (!str(c.party)) c.party = p.name;
+      if (!CHIEF.test(str(c.partyRank))) c.partyRank = '党魁';
+      return '';
+    } },
     { re: /^currency\.paper\.(?:issuances|activeIssuances)$/, ops: ['push'], go: function(e, h, kit) {
       var CE = global.CurrencyEngine, was = kit.world().currency.paper.issuances.length;
       if (!CE || typeof CE.issuePaper !== 'function') return '钞法没装上';
@@ -208,6 +277,13 @@
       return r && (r.ok || r.success) || kit.world().currency.paper.issuances.length > was ? '' : str(r && (r.reason || r.error)) || '发钞没落下';
     } }
   ];
+  var CHIEF = /^(?:党魁|首领|领袖|魁首)[·\s]*/; // 剧本写位阶常带兼职：「首领·上公」「党魁·知枢密院事」
+  // 剧本里写党名常带注脚：「齐党(部分)」也是齐党
+  function partyNamed(g, name) {
+    var n = str(name), all = g.parties || [], bare = n.split(/[（(]/)[0].trim();
+    return all.filter(function(p) { return p && (p.name === n || (str(p.id) && str(p.id) === n)); })[0] || all.filter(function(p) { return p && bare && str(p.name).split(/[（(]/)[0].trim() === bare; })[0] || null;
+  }
+  function partyOf(g, h) { return h.trail[0].key === 'parties' ? h.trail[1].value : partyNamed(g, h.trail[1].key); }
   function sameDept(tree, name) { return (tree || []).reduce(function(n, d) { return n + (str(d && d.name) === name ? 1 : 0) + sameDept(d && d.subs, name); }, 0); }
   function routeOf(op, at) { return ROUTES.filter(function(r) { return r.re.test(at) && (!r.ops || r.ops.indexOf(op) >= 0); })[0] || null; }
 
@@ -363,7 +439,7 @@
   // 史书上怎么叫这一处：一路上有中文名字的照名字，常见的几样照这张表；叫不出来的不进史，只留在账上
   var CALL = { guoku: '国库', neitang: '内帑', money: '银', grain: '粮', cloth: '布', balance: '银', rate: '税率', nominalRate: '税率', amount: '额', soldiers: '兵额', morale: '士气', training: '操练', supply: '粮械', loyalty: '忠诚',
     monthlyMoneyPayPerSoldier: '每兵月饷', monthlyGrainPayPerSoldier: '每兵月粮', salaryAnnualOverride: '俸禄年额', salaryMonthlyPerRank: '月俸', minxin: '民心', corruption: '吏治之弊', huangwei: '皇威', huangquan: '皇权',
-    purity: '成色', copper: '铜钱', silver: '白银', gold: '黄金', iron: '铁钱', establishedCount: '定员', salary: '俸额', treasury: '公库', prosperity: '繁荣', mouths: '丁口', households: '户', strength: '实力', economy: '财力' };
+    purity: '成色', copper: '铜钱', silver: '白银', gold: '黄金', iron: '铁钱', establishedCount: '定员', salary: '俸额', treasury: '公库', prosperity: '繁荣', mouths: '丁口', households: '户', keju: '科举', quotaPerExam: '每科取士' };
   var MUTE = /^(?:fiscalConfig|taxList|customTaxes|fixedExpense|extraIncome|extraExpense|armies|currency|coins|officeTree|positions|subs|place|facs|chars|index|trueIndex|value|classes|parties|buildings|populationDetail|resources|ledgers|stock)$/;
   function label(at) {
     var words = [], keys = at.match(/\[[^\]]*\]|[^.[\]]+/g) || [];
@@ -376,7 +452,8 @@
   function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
   function tell(e, hits, was, g) {
     var out = { at: e.at, op: e.op, count: hits.length, label: label(e.at) }, h = hits[0];
-    if (e.op === 'push' || e.op === 'remove') out.label = str(isBox(e.value) ? e.value.name || e.value.text : e.value) || str(h.value && (h.value.name || h.value.text));
+    if (/^(?:parties|partyState|classes|currentIssues)\./.test(e.at)) out.label = ''; // 党里、阶层里的动静由奏报说，数目和名目不进史
+    else if (e.op === 'push' || e.op === 'remove') out.label = str(isBox(e.value) ? e.value.name || e.value.text : e.value) || str(h.value && (h.value.name || h.value.text));
     if (e.op === 'push') { out.after = copy(e.value); out.text = e.at + ' 添一条：' + Paths.short(e.value, 200); }
     else if (e.op === 'remove') { out.before = was[0]; out.text = e.at + (hits.length > 1 ? ' 删去 ' + hits.length + ' 条' : ' 删去：' + Paths.short(was[0], 160)); }
     else if (hits.length === 1) { out.before = was[0]; out.after = copy(h.next); out.text = e.at + '：' + Paths.short(was[0], 120) + ' → ' + Paths.short(h.next, 200); }
@@ -396,19 +473,18 @@
   Referee.Writes.define({
     name: 'edit',
     field: 'anyPathChanges',
-    description: '改局里的任何东西：税率、俸饷、年例、币制、兵额、编制、户口、民心、国势、物价、各势力的家底……一次可改几处，全成或全撤。' +
-      '路径先用 search_world 搜、inspect_path 看，写成「fiscalConfig.taxList.某税.rate」；地方写「place.地名.minxin」；成片的用「*」或「armies.[faction=某方].morale」。' +
-      'op：set 改成、add 加减、push 往一列里添一条、remove 删一条。改前要看过现值；东西要写成和同类一个样子，不对的回执说明差在哪。' +
-      '年例 push 到 guoku.extraExpense（或 extraIncome、neitang.…）{name, amount 年额, resource}；兵额直接加减，募兵银照扣；建军 push 到 armies。' +
-      '生死、任免、易主、和战、调防、易手另有整套写法，回执会指给你。',
+    description: '改局里的任何东西：税率、俸饷、年例、币制、兵额、编制、户口、民心、物价、灾异、党派、阶层、取士名额、工程、国策、各势力的家底……一次可改几处，全成或全撤。\n' +
+      '路径先用 search_world 搜、inspect_path 看，写成「fiscalConfig.taxList.某税.rate」；地方写「place.地名.minxin」；成片的用「*」或「armies.[faction=某方].morale」。\n' +
+      'op：set 改成、add 加减、push 往一列里添一条、remove 删一条。东西要写成和同类一个样子，不对的回执说明差在哪。\n' +
+      '年例 push 到 guoku.extraExpense（或 extraIncome、neitang.…）{name, amount 年额, resource}；兵额直接加减，募兵银照扣；建军 push 到 armies；灾异 push 到 place.地名.statusEffects；党的盟敌 push、remove 党名。生死、任免、易主、和战、调防、易手另有整套写法，回执会指给你。',
     parameters: {
       type: 'object',
       properties: {
         edits: { type: 'array', description: '要改的几处，按先后', items: { type: 'object', properties: {
           path: { type: 'string' }, op: { type: 'string', enum: OPS }, value: { description: 'set 写新值，add 写增减多少，push 写添的那一条；remove 不写' } }, required: ['path', 'op'] } },
-        reason: { type: 'string', description: '缘由：谁的令、为什么；拿不准的（单位、口径）写明你按什么认的' },
-        again: { type: 'string', description: '同一件里同一处同一方向又动一次时，写明不是重复' },
-        matter: { type: 'string', description: '记在哪一件下（件号）；不写就记在调卷开着的那件' }
+        reason: { type: 'string', description: '谁的令、为什么；单位、口径拿不准的，写明你按什么认的' },
+        again: { type: 'string', description: '同一件里又来一笔时，为什么不是重复' },
+        matter: Referee.Writes.MATTER
       },
       required: ['edits', 'reason'],
       additionalProperties: false

@@ -1,8 +1,8 @@
 // tm-referee-write-faction.js — 裁判的写口：势力（推演两分·推2b-3）
 //
-// 势力一组拆成五个写口：继承、立国、灭亡、消长、和战（规划稿推2b-3「势力怎么拆」），一刀一个，这里有继承、立国、灭亡、消长，
+// 势力一组拆成四个写口：继承、立国、灭亡、和战（规划稿推2b-3「势力怎么拆」），一刀一个，这里有继承、立国、灭亡，
 // 和战有关系（交好、交恶）、宣战讲和、盟约（立约、毁约）、封臣（称臣、脱离、改贡）。
-// 几样要的参数各不一样，并成一个就定不死；一件事仍只有一个写法：首领只经继承改，两方之间的事只经和战。
+// 几样要的参数各不一样，并成一个就定不死；一件事仍只有一个写法：首领只经继承改，两方之间的事只经和战；实力、财力的消长走通用改账（tm-referee-write-edit.js）。
 // 各方的势力一样对待，玩家那一方也照这几个写口办。
 //
 // 继承（succession）：一个势力换首领。折成 faction_succession 的一条，经 applyAITurnChanges 在一次原子写里落：
@@ -34,20 +34,10 @@
 // 落账照名号认势力、亡于谁，照名字认出逃的人，同名的分不清，不落；势力没编号的注销不了，不落。亡了的势力从势力册除去，世上
 // 不留底：再写一次认不出，照认不出回（不会落两次）。首领下落只进事件簿。结案核不做：校验器现在的扫法扫不到灭亡。
 //
-// 消长（fortune）：一个势力的实力、财力往哪边动、动多少。折成 faction_changes 的一条，经 applyAITurnChanges 在一次原子写里落：
-//   落账：回写里势力消长那段（tm-endturn-apply.js 的 landFactionChanges，过回合的回写照旧逐条调它）——实力照此局的钳制、会战已结算的
-//   护栏，财力照 ±20 钳，到 0、100 为止，实力记一笔变化。设 _landFactionChanges 让它在同一次原子写里落，没落成的整批回滚。
-// 方向和轻重照推演稿 5.5 的基数折成增减（写口工具箱的 degree）。各方一样，玩家那一方也照办。实力压到 0 就是亡了：回写那段照覆灭
-// 办（注销势力、军除去、人整批归亡于谁），裁判这里不经它亡国（落账器给 noFall，压到 0 的整批不落），亡国只经灭亡——一件事一个写法。
-// 已覆灭的（实力已是 0，游戏别处都当它已灭）不落；已到顶、到底的那一样没有改动；这回合会战里已扣过实力的，实力再往下扣是双算，不落。
-// 玩家那一方不因消长覆灭（同灭亡：不得灭玩家势力）：落账让它的实力压不到 0、止于 1，已是 0 的也不当已灭；写口照此回话，不叫写灭亡。
-// 落账照名号认势力（同名的分不清，不落）。加减多少的写口：同一件下同一势力同一样同方向已落过的，先不落（写口框架的同件同向先不落）。
-// 对玩家那一方的关系（回写那段认 playerRelation_delta）不在这里：两方之间的事只经和战。结案核不做：校验器扫不到消长。
-//
 // 和战（diplomacy）：两方之间的事，一个写口，参数的样子各种一样（两方、哪种，轻重、条款看哪种要，写口查），几种按刀加。
 //   关系（交好、交恶）：折成 faction_relation_shift 的一条，经 applyAITurnChanges 在一次原子写里落：回写里两方关系那段
 //   （tm-endturn-apply.js 的 landFactionRelationShift，过回合的回写也用），按两向各自现值增减，到 −100、100 为止。
-//   一方是玩家那一方的，另一方对它的数即对应方向的读数，不再另给消长一行。回执保留 player / row 形状；无第二行，row 为 null。
+//   一方是玩家那一方的，另一方对它的数即对应方向的读数，不再另记一行。回执保留 player / row 形状；无第二行，row 为 null。
 //   两向都到头则没有改动。轻重照推演稿 5.5 的基数折成增减（写口工具箱的 degree）。
 //   不给新的关系种类（type 照旧，剧本各写各的；开战、结盟、称臣各归往后那几种）。
 //   宣战、讲和：战事那本（tm-feudal-warfare.js），回写里没有现成的一段，落法新写在回写那个文件（landFactionWarDeclare、
@@ -65,7 +55,7 @@
 //   faction 已奉别家的不落（先脱离，两件事两笔写），成环的不落；已奉 other 的，样子、贡率要改写改贡。脱离是两方之间的宗藩解了，
 //   faction 是断的那一方（藩属自去、宗主不认都写脱离，事件簿照谁断的记）。改贡改两方之间宗藩的贡率，样子要一并改的写 bond。
 //   剧本写在势力关系种类里的宗藩（晚唐、绍宋的 vassal、tributary、suzerain，方向各剧本不一）不进封臣那本，写口不认，关系种类照旧只是名目。
-// 两方照名号认（关系表照名号记，同名的分不清，不落）；已覆灭的（同消长）、两方写成同一个的不落。各方一样，玩家那一方也照办。
+// 两方照名号认（关系表照名号记，同名的分不清，不落）；已覆灭的（标了覆灭的，或实力已是 0）、两方写成同一个的不落。各方一样，玩家那一方也照办。
 // 先看后写看的是「两方」（写口框架的 pair:编号|编号，现值写关系、对玩家那一方的关系，交战、停战期、还在的约）。同件同向先不落
 // （交好、交恶）：两方不分先后，报一笔「两方·关系」的增减。结案核不做：校验器扫不到和战。
 (function(global) {
@@ -82,7 +72,6 @@
   var SAID = { 'faction succession did not apply': '继统落账没有落下', 'faction succession pipeline unavailable': '继统落账没装上',
     'faction create did not apply': '立国落账没有落下', 'faction create pipeline unavailable': '立国落账没装上',
     'faction dissolve did not apply': '灭亡落账没有落下', 'faction dissolve pipeline unavailable': '灭亡落账没装上',
-    'faction changes did not apply': '消长落账没有落下', 'faction changes pipeline unavailable': '消长落账没装上',
     'faction relation shift did not apply': '关系落账没有落下', 'faction relation shift pipeline unavailable': '关系落账没装上',
     'faction war declare did not apply': '宣战落账没有落下', 'faction war declare pipeline unavailable': '宣战落账没装上',
     'faction war peace did not apply': '讲和落账没有落下', 'faction war peace pipeline unavailable': '讲和落账没装上',
@@ -161,19 +150,17 @@
   Referee.Writes.define({
     name: 'succession',
     field: 'faction_succession',
-    description: '继承：一个势力换首领——谁继、怎么继的、继统之后稳不稳。各方的势力都认，写编号或全名；继位的人写编号或全名，要在世，' +
-      '各方的人都认（不是那一方的，归属不动，回执写明）。认不出、同名的不落，回执给候选；已经是首领的不动。' +
-      '首领死了的，生死落账照规矩办继承（回执写明谁继），不用再写这个。落了记在调卷开着的那件下，或 matter 写明的那件。',
+    description: '继承：一个势力换首领。heir 写谁继，要在世；是别方的人也行，归属不动。首领死了的，death 落账时已照规矩办了继承，看它的回执，不用再写。',
     parameters: {
       type: 'object',
       properties: {
-        faction: { type: 'string', description: '哪个势力：编号或全名' },
-        heir: { type: 'string', description: '谁继：编号或全名，要在世' },
-        how: { type: 'string', enum: Object.keys(HOW), description: '怎么继的' },
-        stability: { type: 'string', enum: Object.keys(STEADY), description: '继统之后稳不稳，往哪边动；不写就不动' },
-        degree: { type: 'string', enum: Referee.Writes.DEGREES, description: '动多少：轻、中、重、极，折成继统稳定增减 2、5、10、18' },
-        reason: { type: 'string', description: '缘由：这回合怎么继的，前因后果' },
-        matter: { type: 'string', description: '记在哪一件下（件号）；不写就记在调卷开着的那件' }
+        faction: { type: 'string', description: '哪个势力' },
+        heir: { type: 'string', description: '谁继' },
+        how: { type: 'string', enum: Object.keys(HOW) },
+        stability: { type: 'string', enum: Object.keys(STEADY), description: '继统之后稳不稳，不写不动' },
+        degree: { type: 'string', enum: Referee.Writes.DEGREES, description: '动多少' },
+        reason: { type: 'string', description: '前因后果' },
+        matter: Referee.Writes.MATTER
       },
       required: ['faction', 'heir', 'how', 'reason'],
       additionalProperties: false
@@ -284,19 +271,16 @@
   Referee.Writes.define({
     name: 'establish',
     field: 'faction_create',
-    description: '立国：立一个新势力——名号、类型、首领、从哪一方分出、缘由。首领写编号或全名，要在世、眼下不是别的势力的首领，' +
-      '各方的人都认，立了就入新势力（回执写明原属哪一方）；一时没有首领的不写，首领出缺。从哪一方分出的，那一方政治统一、实力照规矩往下掉。' +
-      '名号已有的不立（首领也对得上的是已立过，没有改动）。新势力的编号回执里给。地盘、兵马、与各方的关系不在这一笔里，另写。' +
-      '落了记在调卷开着的那件下，或 matter 写明的那件。',
+    description: '立国：立一个新势力。首领要在世、眼下不领别的势力，立了就入新势力；一时没有的不写。写了 from 的，那一方的实力、政治统一往下掉。地盘、兵马、和各方的关系不在这一笔里，另写。',
     parameters: {
       type: 'object',
       properties: {
-        name: { type: 'string', description: '名号：新势力叫什么' },
-        type: { type: 'string', description: '类型：起义军、割据、藩镇、王国、部落、教门之类' },
-        leader: { type: 'string', description: '首领：编号或全名，要在世；一时没有的不写' },
-        from: { type: 'string', description: '从哪一方分出：编号或全名；不是从哪一方分出的不写' },
-        reason: { type: 'string', description: '缘由：这回合怎么立起来的，前因后果' },
-        matter: { type: 'string', description: '记在哪一件下（件号）；不写就记在调卷开着的那件' }
+        name: { type: 'string', description: '名号' },
+        type: { type: 'string', description: '起义军、割据、藩镇、王国、部落、教门之类' },
+        leader: { type: 'string', description: '首领' },
+        from: { type: 'string', description: '从哪一方分出，不是分出来的不写' },
+        reason: { type: 'string', description: '前因后果' },
+        matter: Referee.Writes.MATTER
       },
       required: ['name', 'type', 'reason'],
       additionalProperties: false
@@ -462,21 +446,17 @@
   Referee.Writes.define({
     name: 'fall',
     field: 'faction_dissolve',
-    description: '灭亡：一个势力亡了——怎么亡的、亡于谁、首领下落、出逃的人、缘由。各方的势力都认，写编号或全名；玩家那一方不许灭（亡了照终局办）。' +
-      '被征服、被并入的要写亡于谁：人、地盘归它，它的实力照亡国的四成涨（到 100 为止）、兵马照三成涨，归过去的人照规矩掉忠诚、添压力；' +
-      '内部崩解、分崩离析的不写亡于谁；被取代的亡于谁只记进事件簿。这几样人归无所属，地盘空出。亡国的军一并除去，与它的战事、盟约一并了结。' +
-      '首领下落只进事件簿，首领死了的另调生死；出逃的人写亡了的那一方在世的人，记作出逃，忠诚再掉 10。' +
-      '势力册里同名的分不清，不落。落了记在调卷开着的那件下，或 matter 写明的那件。',
+    description: '灭亡：一个势力亡了；玩家那一方不收，亡了照终局办。被征服、被并入的写 by 亡于谁：人和地盘归它，它的实力涨亡国的四成、兵马涨三成。内部崩解、分崩离析、被取代的，人归无所属，地盘空出。亡国的军一并除去，战事、盟约了结。首领若死了另写 death。',
     parameters: {
       type: 'object',
       properties: {
-        faction: { type: 'string', description: '哪个势力亡了：编号或全名' },
-        how: { type: 'string', enum: Object.keys(FALL), description: '怎么亡的' },
-        by: { type: 'string', description: '亡于谁：编号或全名；被征服、被并入的必写，内部崩解、分崩离析的不写' },
-        fate: { type: 'string', description: '首领下落（降、被擒、出奔……），只记进事件簿' },
-        fled: { type: 'array', items: { type: 'string' }, description: '出逃的人：亡了的那一方在世的人，编号或全名' },
-        reason: { type: 'string', description: '缘由：这回合怎么亡的，前因后果' },
-        matter: { type: 'string', description: '记在哪一件下（件号）；不写就记在调卷开着的那件' }
+        faction: { type: 'string', description: '哪个势力' },
+        how: { type: 'string', enum: Object.keys(FALL) },
+        by: { type: 'string', description: '亡于谁' },
+        fate: { type: 'string', description: '首领下落：降、被擒、出奔……' },
+        fled: { type: 'array', items: { type: 'string' }, description: '出逃的人，忠诚再掉一截'},
+        reason: { type: 'string', description: '前因后果' },
+        matter: Referee.Writes.MATTER
       },
       required: ['faction', 'how', 'reason'],
       additionalProperties: false
@@ -485,131 +465,15 @@
     run: runFall
   });
 
-  // ─── 消长 ───
-  // 两样：实力、财力，各写往哪边动、动多少；field 是回写那段认的字段
-  var ITEMS = [
-    { key: 'strength', degree: 'strengthDegree', field: 'strength_delta', label: '实力' },
-    { key: 'economy', degree: 'economyDegree', field: 'economy_delta', label: '财力' }
-  ];
-  var WAY = { '升': 1, '降': -1 };
+  // ─── 和战 ───
   // 记的是数的照数；没记、不是数的回 null（落账照缺省起算）
   function numOf(v) { return v != null && v !== '' && isFinite(Number(v)) ? Number(v) : null; }
   function said(v) { return v == null ? '未记' : String(v); }
-  // 已覆灭的：标了覆灭的，和实力已是 0 的（游戏别处都当它已灭：给模型的世界写它已覆灭，封臣、宗主也不认它）；
-  // 玩家那一方实力 0 不当已灭（不因消长覆灭，见上）。回一句缘由，没覆灭回空串
+  // 已覆灭的：标了覆灭的，和实力已是 0 的（游戏别处都当它已灭：给模型的世界写它已覆灭，封臣、宗主也不认它）；玩家那一方实力 0 不当已灭
   function fallenWhy(fac, kit) {
     var s = numOf(fac.strength);
     return fac.destroyed ? '已覆灭' : !kit.isPlayerFac(fac) && s != null && s <= 0 ? '实力已是 0，照规矩算已覆灭' : '';
   }
-
-  function lookFortune(input, kit) {
-    var str = kit.str;
-    var at = kit.find('fac', input.faction);
-    if (!at.it) return { stop: { ok: false, reason: kit.missText('fac', input.faction, at) + '。这笔不落' } };
-    var fac = at.it, name = str(fac.name);
-    if (at.namesakes.length) {
-      return { stop: { ok: false, reason: '势力册里还有同名的 ' + at.namesakes.map(function(f) { return kit.facLabel(f, true); }).join('；') +
-        '。消长落账照名号认势力，分不清是哪一个，这笔不落' } };
-    }
-    var gone = fallenWhy(fac, kit);
-    if (gone) return { stop: { ok: false, reason: kit.facLabel(fac, true) + gone + '，消长不落' } };
-    var items = [], same = [];
-    for (var i = 0; i < ITEMS.length; i++) {
-      var it = ITEMS[i], dir = str(input[it.key]), deg = str(input[it.degree]);
-      if (!dir) {
-        if (deg) return { stop: { ok: false, reason: '写了' + it.label + '的轻重，没写往哪边动（升、降），这笔不落' } };
-        continue;
-      }
-      if (!WAY[dir]) return { stop: { ok: false, reason: it.label + '往哪边动写「升」或「降」，这笔不落' } };
-      var n = kit.degree(deg);
-      if (n == null) return { stop: { ok: false, reason: '写了' + it.label + dir + '，要写动多少：' + Referee.Writes.DEGREES.join('、') + '之一，这笔不落' } };
-      var v = numOf(fac[it.key]), floor = it.key === 'strength' && kit.isPlayerFac(fac) ? 1 : 0; // 玩家那一方的实力止于 1（落账那段）
-      if (v != null && (WAY[dir] > 0 ? v >= 100 : v <= floor)) { // 到顶、到底的这一样不动
-        same.push(it.label + '已是 ' + v + (WAY[dir] < 0 && floor ? '，玩家那一方压不到 0' : ''));
-        continue;
-      }
-      items.push({ it: it, dir: dir, deg: deg, by: WAY[dir] * n, from: v });
-    }
-    if (!items.length && !same.length) return { stop: { ok: false, reason: '实力、财力至少写一样往哪边动，这笔不落' } };
-    var reason = str(input.reason);
-    if (!reason) return { stop: { ok: false, reason: '缺缘由，这笔不落' } };
-    if (!items.length) return { stop: { ok: true, changed: false, text: kit.facLabel(fac) + same.join('，') + '，没有改动' } };
-    // 这回合会战里已扣过实力的，再往下扣是双算：回写那段的护栏（tm-endturn-apply.js 的 guardBattleStrengthDelta）会把它拦成 0
-    var down = items.filter(function(x) { return x.it.key === 'strength' && x.by < 0; })[0];
-    var api = global.TM && global.TM.Endturn && global.TM.Endturn.AI && global.TM.Endturn.AI.apply;
-    if (down && api && typeof api.guardBattleStrengthDelta === 'function' && api.guardBattleStrengthDelta(kit.world(), name, down.by) === 0) {
-      return { stop: { ok: false, reason: name + '这回合的实力已由军务结算（会战里扣过了），再往下扣是双算，这笔不落' + (items.length > 1 ? '；财力那样单写' : '') } };
-    }
-    return {
-      keys: [kit.facKey(fac)], fac: fac, items: items, same: same, reason: reason,
-      moves: items.map(function(x) { return { what: kit.facKey(fac) + '·' + x.it.label, dir: WAY[x.dir], text: name + x.it.label + x.dir + '（' + x.deg + '）' }; })
-    };
-  }
-
-  function runFortune(input, kit, how) {
-    var str = kit.str, L = how.look, fac = L.fac, name = str(fac.name);
-    var row = { name: name, reason: L.reason };
-    L.items.forEach(function(x) { row[x.it.field] = x.by; });
-    var landed = kit.applyField('faction_changes', JSON.parse(JSON.stringify(row)), { _landFactionChanges: true });
-    if (!landed.ok) {
-      var down = L.items.filter(function(x) { return x.it.key === 'strength'; })[0];
-      if (down && landed.failed.some(function(f) { return f && f.reason === 'faction changes did not apply: would fall'; })) {
-        return { ok: false, reason: name + '实力 ' + said(down.from) + '，' + down.dir + '·' + down.deg + '压下去就到 0 了：实力压到 0 就是亡了，消长不落。' +
-          '亡国写 fall（亡于谁，人、地盘怎么走都在那里写）；没亡的少压一点' };
-      }
-      return { ok: false, reason: whyNot(landed.failed) };
-    }
-    // 落了以后照编号再认一遍，读实数。动得比轻重少的：玩家那一方的实力压到了 1，是止于 1；到顶到底之外的，是此局一笔至多动这么多
-    //（都是回写那段的规矩）
-    var after = (fac.id != null ? kit.find('fac', String(fac.id)).it : null) || fac;
-    var got = L.items.map(function(x) {
-      var to = numOf(after[x.it.key]), moved = to != null && x.from != null ? Math.abs(to - x.from) : null;
-      var fewer = moved != null && moved < Math.abs(x.by);
-      var floored = fewer && x.it.key === 'strength' && x.by < 0 && kit.isPlayerFac(after) && to <= 1;
-      var held = fewer && to > 0 && to < 100;
-      var why = floored ? '，玩家那一方实力压不到 0，止于 ' + to : held ? '，此局一笔至多动 ' + moved : '';
-      return { x: x, to: to, text: x.it.label + ' ' + said(x.from) + ' → ' + said(to) + '（' + x.dir + '·' + x.deg + why + '）' };
-    });
-    var lines = [kit.facLabel(after) + '·' + got.map(function(g) { return g.text; }).join('；') + '。'];
-    if (L.same.length) lines.push(L.same.join('，') + '，这一样没有改动。');
-    return {
-      ok: true, changed: true, text: lines.join(''),
-      entry: {
-        faction: { id: fac.id, name: name },
-        items: got.map(function(g) { return { what: g.x.it.label, dir: g.x.dir, degree: g.x.deg, from: g.x.from, to: g.to }; }),
-        unchanged: L.same.slice(), row: row
-      }
-    };
-  }
-
-  Referee.Writes.define({
-    name: 'fortune',
-    field: 'faction_changes',
-    description: '消长：一个势力的实力、财力往哪边动、动多少、缘由。各方的势力都认，写编号或全名，玩家那一方也照办。' +
-      '方向写升、降，轻重写轻、中、重、极，折成增减 2、5、10、18，到 0、100 为止；实力此局一笔至多动多少照规矩钳，回执写实数。' +
-      '实力压到 0 就是亡了，消长不落：亡国写 fall。玩家那一方不因消长覆灭，实力压不到 0、止于 1。已覆灭的不落；这回合会战里已扣过实力的，实力再往下扣是双算，不落。' +
-      '两方之间的关系（包括和玩家那一方的）不在这里。同一件下同一势力同一样同方向已落过一笔的，再写先不落（疑似重复），' +
-      '真是另一笔在 again 写明缘由。势力册里同名的分不清，不落。落了记在调卷开着的那件下，或 matter 写明的那件。',
-    parameters: {
-      type: 'object',
-      properties: {
-        faction: { type: 'string', description: '哪个势力：编号或全名' },
-        strength: { type: 'string', enum: Object.keys(WAY), description: '实力往哪边动；不写就不动' },
-        strengthDegree: { type: 'string', enum: Referee.Writes.DEGREES, description: '实力动多少：轻、中、重、极，折成 2、5、10、18' },
-        economy: { type: 'string', enum: Object.keys(WAY), description: '财力往哪边动；不写就不动' },
-        economyDegree: { type: 'string', enum: Referee.Writes.DEGREES, description: '财力动多少：轻、中、重、极，折成 2、5、10、18' },
-        reason: { type: 'string', description: '缘由：这回合为什么消长，前因后果' },
-        again: { type: 'string', description: '这件下已落过同一势力同一样同方向的一笔、这笔真是另一笔的：写明缘由（另一场仗、另一桩事……）' },
-        matter: { type: 'string', description: '记在哪一件下（件号）；不写就记在调卷开着的那件' }
-      },
-      required: ['faction', 'reason'],
-      additionalProperties: false
-    },
-    look: lookFortune,
-    run: runFortune
-  });
-
-  // ─── 和战 ───
   // 哪种：关系往哪边动（交好、交恶），宣战、讲和（战事那本），立约、毁约（盟约那本），称臣、脱离、改贡（封臣那本）
   var MOOD = { '交好': 1, '交恶': -1 };
   var KINDS = Object.keys(MOOD).concat(['宣战', '讲和', '立约', '毁约', '称臣', '脱离', '改贡']);
@@ -1004,38 +868,23 @@
   Referee.Writes.define({
     name: 'diplomacy',
     field: 'faction_relation_shift',
-    description: '和战：两方之间的事，kind 写哪种。交好、交恶：关系往哪边动，写轻重（轻、中、重、极，折成增减 2、5、10、18），' +
-      '关系在 −100 到 100，两向各从本向起算，到头为止；对玩家那一方的关系即另一方对它的读数，不再另写。' +
-      '宣战：faction 是攻方、other 是守方；由头（casusBelli）写本局的宣战理由（名字或编号），不写照「无端开衅」；已在交战的不落；' +
-      '两方之间还有约、还在停战期内的，宣战就是背约，要在 breach 写明缘由才落（落了毁那几份约、撤停战期，记在攻方名下）；' +
-      '守方的同盟应约参战，回执写明是谁。讲和：了结两方战事和明确随主战应盟的守方援战，立一份停战之约，停战期照约期；' +
-      '两方之间没有战事的不落。立约：两方立一份约，pact 写本局条约表里的一种（名字或编号），约期 months 写几个月（0 是不限期），' +
-      '不写照条约表；两方在交战的不落（先讲和，讲和自会立停战之约）；同种的约已在的没有改动；朝贡是宗藩之间的事，写称臣，不立成约。' +
-      '毁约：faction 毁了与 other 的约，pact 写约名（两方现值里列的那个），叫这个名字的都毁，记在 faction 名下；最后一份停战约解除后才撤禁战。' +
-      '称臣：faction 奉 other 为宗主，bond 写宗藩的样子（封臣、朝贡、羁縻、藩镇），tribute 写贡率（百分之几，5 到 80，藩属照收入的这一成奉宗主）；' +
-      '两方在交战的不落（先讲和）；faction 已奉别家的不落（先写脱离）；other 往上数本是 faction 的藩属的不落（成环）。' +
-      '脱离：两方之间的宗藩解了，faction 是断的那一方（藩属自去、宗主不认都写脱离）。' +
-      '改贡：两方之间宗藩的贡率改成 tribute，宗藩的样子要一并改的写 bond；两方之间没有宗藩的不落（立宗藩写称臣）。' +
-      '宣战、讲和、立约、毁约、称臣、脱离、改贡不分轻重，也不动关系（关系另写交好、交恶）。回执写实数。' +
-      '两方各写编号或全名，各方的势力都认，玩家那一方也照办；已覆灭的、两方写成同一个的不落；势力册里同名的分不清，不落。' +
-      '交好、交恶：同一件下同两方同方向已落过一笔的，再写先不落（疑似重复），真是另一笔在 again 写明缘由。' +
-      '落了记在调卷开着的那件下，或 matter 写明的那件。',
+    description: '两方之间的事，kind 写哪种，别的几样只写那一种用得着的。各方都认，玩家那一方也照办。\n交好、交恶：关系升降，写 degree。下面几种都不动关系，要动另写一笔。\n宣战：faction 攻 other。两方还有约、还在停战期的就是背约，breach 写了缘由才落；守方的盟友会参战，回执写明。讲和：了结战事，立停战之约。\n立约、毁约：pact。交战中的先讲和。\n称臣：faction 奉 other 为宗主，写 bond、tribute；已奉别家的先脱离。脱离：faction 是断的那一方。改贡：改 tribute，bond 要改的也写。',
     parameters: {
       type: 'object',
       properties: {
-        faction: { type: 'string', description: '一方（宣战是攻方，毁约是毁约的那一方，称臣是称臣的那一方，脱离是断的那一方）：编号或全名' },
-        other: { type: 'string', description: '另一方（宣战是守方，称臣是宗主）：编号或全名' },
-        kind: { type: 'string', enum: KINDS, description: '哪种：交好、交恶（关系往好、往坏动）；宣战；讲和；立约；毁约；称臣；脱离；改贡' },
-        degree: { type: 'string', enum: Referee.Writes.DEGREES, description: '动多少：轻、中、重、极，折成 2、5、10、18；只有交好、交恶写' },
-        casusBelli: { type: 'string', description: '宣战的由头：本局的宣战理由（名字或编号），不写照「无端开衅」；只有宣战写' },
-        breach: { type: 'string', description: '背约的缘由：两方之间还有约、还在停战期内仍要宣战的，写明谁不顾约、为何；只有宣战写' },
-        pact: { type: 'string', description: '立约：本局条约表里的一种（名字或编号）；毁约：约名（两方现值里列的那个）。只有立约、毁约写' },
-        months: { type: 'integer', description: '约期几个月，0 是不限期；不写照本局条约表。只有立约写' },
-        bond: { type: 'string', enum: Object.keys(BOND), description: '宗藩的样子：封臣、朝贡、羁縻、藩镇。称臣要写；改贡要一并改样子的写' },
-        tribute: { type: 'integer', description: '贡率：百分之几（5 到 80 的整数），藩属照收入的这一成奉宗主。称臣、改贡写' },
-        reason: { type: 'string', description: '缘由：这回合两方之间出了什么事，前因后果' },
-        again: { type: 'string', description: '交好、交恶：这件下已落过同两方同方向的一笔、这笔真是另一笔的，写明缘由（另一桩事……）' },
-        matter: { type: 'string', description: '记在哪一件下（件号）；不写就记在调卷开着的那件' }
+        faction: { type: 'string', description: '一方：攻方、毁约的、称臣的、断宗藩的' },
+        other: { type: 'string', description: '另一方：守方、宗主' },
+        kind: { type: 'string', enum: KINDS },
+        degree: { type: 'string', enum: Referee.Writes.DEGREES, description: '交好、交恶动多少' },
+        casusBelli: { type: 'string', description: '宣战的由头，照本局的宣战理由写；不写是「无端开衅」' },
+        breach: { type: 'string', description: '谁不顾约、为何' },
+        pact: { type: 'string', description: '立约写本局条约表里的一种，毁约写两方现值里那份的名字' },
+        months: { type: 'integer', description: '约期几个月，0 不限期；不写照条约表' },
+        bond: { type: 'string', enum: Object.keys(BOND) },
+        tribute: { type: 'integer', description: '贡率，百分之几' },
+        reason: { type: 'string', description: '前因后果' },
+        again: { type: 'string', description: '同一件里又来一笔时，为什么不是重复' },
+        matter: Referee.Writes.MATTER
       },
       required: ['faction', 'other', 'kind', 'reason'],
       additionalProperties: false

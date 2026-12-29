@@ -68,6 +68,18 @@
     return str(it.id != null ? it.id : it.name);
   }
 
+  // 照路径把几样现值摆出来，也记进看过的，看完就能用 edit 改；没有的那样不列
+  function seePaths(ctx, base, keys) {
+    var P = Referee.Paths, g = world();
+    return keys.map(function(k) {
+      var at = base + (k ? '.' + k : ''), f = P && P.find(g, at);
+      if (!f || f.error || (f.hits[0].value === undefined && k !== 'statusEffects')) return ''; // 没有灾异也是现值：看过才好往里添
+      var got = safeShow(ctx, 'path:' + at);
+      return got && got.text ? '· ' + got.text : '';
+    }).filter(Boolean);
+  }
+  function wrapKey(k) { return /[.[\]*=]/.test(k) ? '[' + k + ']' : k; }
+
   function showPairByKind(ctx, prefix, aRef, bRef) {
     if (!aRef || !bRef) return null;
     var pair = safeShow(ctx, prefix + ':' + aRef + '|' + bRef);
@@ -205,7 +217,8 @@
     var owner = typeof W.placeOwner === 'function' ? W.placeOwner(d) : null;
     if (owner) lines.push('现属势力：' + str(owner.name) + (owner.id != null ? '〔' + owner.id + '〕' : ''));
 
-    ['population', 'regionProsperity', 'postRoute', 'regionStatus', 'territory', 'famineSignal'].forEach(function(kind) {
+    lines = lines.concat(seePaths(ctx, 'place.' + wrapKey(keyRef), ['populationDetail.mouths', 'prosperity', 'minxin', 'corruption', 'statusEffects']));
+    ['postRoute', 'territory'].forEach(function(kind) {
       var got = safeShow(ctx, kind + ':' + keyRef);
       if (got && got.text) lines.push('· ' + got.text);
     });
@@ -299,16 +312,12 @@
     if (!g) return { ok: false, reason: '当前世界未就绪' };
     var kind = str(input.kind);
     var ref = str(input.ref);
-    var other = str(input.other);
     var side = str(input.side);
     var lines = [];
 
     if (kind === 'era') {
-      var s1 = safeShow(ctx, 'eraStability:socialStability');
-      var s2 = safeShow(ctx, 'taxPressure:taxPressure');
       lines.push('【大势与时代状态】回合 ' + (g.turn || 0));
-      if (s1 && s1.text) lines.push('· ' + s1.text);
-      if (s2 && s2.text) lines.push('· ' + s2.text);
+      lines = lines.concat(seePaths(ctx, 'eraState', ['socialStability', 'economicProsperity', 'centralControl', 'culturalVibrancy', 'bureaucracyStrength', 'militaryProfessionalism']), seePaths(ctx, 'taxPressure', ['']));
       if (g.eraState) lines.push('时代阶段：' + clip(JSON.stringify(g.eraState), 300));
       return { ok: true, text: lines.join('\n') };
     }
@@ -361,17 +370,7 @@
         if (!fp.it) return { ok: false, reason: W.missText('party', ref, fp, side) };
         var pRef = entityRef(fp.it);
         lines.push('【党派档案】' + str(fp.it.name));
-        ['partyFortune', 'partyAgenda', 'partyChief'].forEach(function(k) {
-          var got = safeShow(ctx, k + ':' + pRef);
-          if (got && got.text) lines.push('· ' + got.text);
-        });
-        if (other) {
-          var fp2 = W.find('party', other, side);
-          if (fp2 && fp2.it) {
-            var bond = showPairByKind(ctx, 'partyBond', pRef, entityRef(fp2.it));
-            if (bond && bond.text) lines.push('· ' + bond.text);
-          }
-        }
+        lines = lines.concat(seePaths(ctx, 'parties.' + wrapKey(pRef), ['influence', 'cohesion', 'leader', 'currentAgenda', 'shortGoal', 'allies', 'enemies', 'members']));
         return { ok: true, text: lines.join('\n') };
       }
       var ps = Array.isArray(g.parties) ? g.parties : [];
@@ -379,7 +378,7 @@
       ps.slice(0, 16).forEach(function(p) {
         if (!p) return;
         var pKey = entityRef(p);
-        if (pKey) safeShow(ctx, 'partyFortune:' + pKey);
+        if (pKey) seePaths(ctx, 'parties.' + wrapKey(pKey), ['influence', 'cohesion']);
         lines.push('· ' + str(p.name) + (p.id != null ? '〔' + p.id + '〕' : '') + '（影响 ' + (p.influence != null ? p.influence : '?') + '，凝聚 ' + (p.cohesion != null ? p.cohesion : '?') + (p.leader ? '，党首 ' + p.leader : '') + '）');
       });
       return { ok: true, text: lines.join('\n') };
@@ -391,10 +390,7 @@
         if (!fc.it) return { ok: false, reason: W.missText('class', ref, fc, side) };
         var cRef = entityRef(fc.it);
         lines.push('【阶层档案】' + str(fc.it.name) + (fc.it.id != null ? '〔' + fc.it.id + '〕' : ''));
-        ['classInfluence', 'classAlert', 'classDemand'].forEach(function(k) {
-          var got = safeShow(ctx, k + ':' + cRef);
-          if (got && got.text) lines.push('· ' + got.text);
-        });
+        lines = lines.concat(seePaths(ctx, 'classes.' + wrapKey(cRef), ['satisfaction', 'influence', 'demands', 'unrestLevels', 'leaders']));
         return { ok: true, text: lines.join('\n') };
       }
       var cs = Array.isArray(g.classes) ? g.classes : [];
@@ -402,7 +398,7 @@
       cs.slice(0, 16).forEach(function(c) {
         if (!c) return;
         var cKey = entityRef(c);
-        if (cKey) safeShow(ctx, 'classInfluence:' + cKey);
+        if (cKey) seePaths(ctx, 'classes.' + wrapKey(cKey), ['satisfaction', 'influence']);
         lines.push('· ' + str(c.name) + (c.id != null ? '〔' + c.id + '〕' : '') + '（满意 ' + (c.satisfaction != null ? c.satisfaction : '?') + '，影响 ' + (c.influence != null ? c.influence : '?') + '）');
       });
       return { ok: true, text: lines.join('\n') };
@@ -424,12 +420,6 @@
     }
 
     if (kind === 'edict') {
-      if (ref) {
-        ['edictTransit', 'edictExecution', 'policyRepeal', 'examPlaces'].forEach(function(k) {
-          var got = safeShow(ctx, k + ':' + ref);
-          if (got && got.text) lines.push('· ' + got.text);
-        });
-      }
       var tr = Array.isArray(g._edictTracker) ? g._edictTracker : [];
       var act = Array.isArray(g.activeEdicts) ? g.activeEdicts : [];
       lines.push('【诏令与国策】追踪 ' + tr.length + ' 项，现行诏令 ' + act.length + ' 项');
@@ -440,12 +430,7 @@
     }
 
     if (kind === 'issue') {
-      if (ref) {
-        ['issueAnalysis', 'courtStall', 'heldReissue', 'caseReview'].forEach(function(k) {
-          var got = safeShow(ctx, k + ':' + ref);
-          if (got && got.text) lines.push('· ' + got.text);
-        });
-      }
+      if (ref) lines = lines.concat(seePaths(ctx, 'currentIssues.' + wrapKey(ref), ['title', 'status', 'description']));
       var issues = Array.isArray(g.currentIssues) ? g.currentIssues : [];
       var cases = g.corruption && Array.isArray(g.corruption.activeCases) ? g.corruption.activeCases : [];
       lines.push('【时局要务与待决弹章】要务 ' + issues.length + ' 件，弹章 ' + cases.length + ' 件');
@@ -460,8 +445,8 @@
 
     if (kind === 'project') {
       if (ref) {
-        var pv = safeShow(ctx, 'projectProgress:' + ref);
-        if (pv && pv.text) return { ok: true, text: '【工程项目】' + pv.text };
+        var pv = seePaths(ctx, 'activeProjects.' + wrapKey(ref), ['', 'status', 'progress']);
+        if (pv.length) return { ok: true, text: '【工程项目】\n' + pv.join('\n') };
       }
       var projs = Array.isArray(g.activeProjects) ? g.activeProjects : [];
       lines.push('【在办工程（共 ' + projs.length + ' 项）】');
@@ -472,14 +457,13 @@
     }
 
     if (kind === 'order') {
-      if (ref) {
-        ['orderProgress', 'dialogueDelay', 'ruleMiss'].forEach(function(k) {
-          var got = safeShow(ctx, k + ':' + ref);
-          if (got && got.text) lines.push('· ' + got.text);
-        });
-      }
+      var IO = TM.ImperialOrders, tasks = IO ? IO.all(g) : [];
+      lines.push('【面谕交办】' + tasks.length + ' 件；办到哪了，结案时照结果自动记到承办人名下');
+      tasks.slice(-15).forEach(function(t) {
+        lines.push('· [' + (t.c.id || '?') + '] ' + t.name + '：' + clip(t.c.task || '', 90) + '（' + IO.label(t.c) + (IO.deadlineInfo(g, t.c).text ? '，' + IO.deadlineInfo(g, t.c).text : '') + '）' + (t.c.feedback ? '，自报：' + clip(t.c.feedback, 80) : ''));
+      });
       var dirs = Array.isArray(g._playerDirectives) ? g._playerDirectives : [];
-      lines.push('【交办与问天指令】问天在册 ' + dirs.length + ' 条');
+      lines.push('【问天指令】在册 ' + dirs.length + ' 条');
       dirs.slice(0, 15).forEach(function(d) {
         lines.push('· [' + (d.id || '?') + '] (' + (d.type || 'rule') + ') ' + clip(d.content || '', 90));
       });
@@ -578,6 +562,7 @@
     if (m && M && M.get && M.get(g, m[1])) { var mv = safeShow(ctx, 'measure:' + m[1]); if (mv && mv.text) lines.push('【裁判量】' + mv.text); }
     if (f.hits[0].missing) return { ok: false, reason: f.at + ' 还没有' };
     lines.push(f.many ? (seen && seen.text) || '' : f.at + ' = ' + Paths.outline(v, input.from));
+    if (!f.many) Paths.plainly(v, input.from).forEach(function(k) { safeShow(ctx, 'path:' + f.at + '.' + k); });
     var why = Paths.derived(f.at);
     if (why) lines.push('（' + why + '）');
     return { ok: true, text: lines.filter(Boolean).join('\n') };
@@ -668,7 +653,7 @@
       {
         name: 'inspect_person',
         effect: 'read',
-        description: '查人：读取指定人物的完整档案与现值（生死、心性、所在、功名、目标、履历、近期记忆），并登记先看后写。写人物/生死前应先调用。',
+        description: '查人：读取指定人物的完整档案与现值（生死、心性、所在、功名、目标、履历、近期记忆）。写人物/生死前应先调用。',
         parameters: {
           type: 'object', additionalProperties: false,
           properties: {
@@ -682,7 +667,7 @@
       {
         name: 'inspect_relation',
         effect: 'read',
-        description: '查关系：查两人亲疏（affinity）、两方邦交战和与盟约（pair），或单人/单势力的关系网，并登记先看后写。',
+        description: '查关系：查两人亲疏（affinity）、两方邦交战和与盟约（pair），或单人/单势力的关系网。',
         parameters: {
           type: 'object', additionalProperties: false,
           properties: {
@@ -697,7 +682,7 @@
       {
         name: 'inspect_place',
         effect: 'read',
-        description: '查地：读取地块/州县归属、户籍人口、繁荣、驿路、状态、疆域归属与灾荒信号，并登记先看后写。',
+        description: '查地：读取地块/州县归属、户籍人口、繁荣、驿路、状态、疆域归属与灾荒信号。',
         parameters: {
           type: 'object', additionalProperties: false,
           properties: {
@@ -711,7 +696,7 @@
       {
         name: 'inspect_faction',
         effect: 'read',
-        description: '查势力：读取势力实力、财力、首领、辖军、交战、条约、宗藩关系与库账，并登记先看后写。',
+        description: '查势力：读取势力实力、财力、首领、辖军、交战、条约、宗藩关系与库账。',
         parameters: {
           type: 'object', additionalProperties: false,
           properties: {
@@ -724,7 +709,7 @@
       {
         name: 'inspect_army',
         effect: 'read',
-        description: '查军：读取军队兵力、士气、训练、补给、忠诚、驻地、去处与主帅，并登记先看后写。',
+        description: '查军：读取军队兵力、士气、训练、补给、忠诚、驻地、去处与主帅。',
         parameters: {
           type: 'object', additionalProperties: false,
           properties: {
@@ -738,13 +723,12 @@
       {
         name: 'inspect_politics',
         effect: 'read',
-        description: '查朝局与制度：按 kind 查阅党派(party)、阶层(class)、诏令(edict)、奏疏(memorial)、要务弹章(issue)、官制(office)、财计(fiscal)、大势(era)、工程(project)、交办指令(order)、物品(item)、排期(timeline)、自定义记量(measure)，并登记对应先看后写。',
+        description: '查朝局与制度：按 kind 查阅党派(party)、阶层(class)、诏令(edict)、奏疏(memorial)、要务弹章(issue)、官制(office)、财计(fiscal)、大势(era)、工程(project)、交办指令(order)、物品(item)、排期(timeline)、自定义记量(measure)。',
         parameters: {
           type: 'object', additionalProperties: false,
           properties: {
             kind: { type: 'string', enum: ['party', 'class', 'edict', 'memorial', 'issue', 'office', 'fiscal', 'era', 'project', 'order', 'item', 'timeline', 'measure'] },
             ref: { type: 'string', description: '具体对象编号或名称，省则列清单。' },
-            other: { type: 'string', description: '查双边党派关系（kind=party）时的另一党派，可省。' },
             side: { type: 'string', description: '指定势力，可省。' }
           },
           required: ['kind']

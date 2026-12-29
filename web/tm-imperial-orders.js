@@ -301,7 +301,7 @@ function tick(g){
   if(proof.ok){
    update(g,x.name,c,{status:'completed',feedback:c.feedback||'已查见与本项命令绑定的执行凭据'});return;
   }
-  if(today>=c.dueDay){
+  if(today>=c.dueDay&&c.refereeRuled==null){ // 裁判判了办成的，等皇帝验收，不再催逾期
    c.overdue=true;c.status='delayed';
    var last=Number.isFinite(c.lastUpdateTurn)?Math.max(0,c.lastUpdateTurn-1)*days(g):c.assignedDay||0;
    if(today>c.dueDay+2*days(g)&&today-last>2*days(g)){

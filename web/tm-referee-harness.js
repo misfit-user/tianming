@@ -381,7 +381,7 @@
   // desktop exports. A landed write is not proof that its details are public.
   // Only facts backed by explicit public delivery (evtLog / public timeline) AND
   // strict live-ledger verification enter publicMaterial(); internal/silent writes
-  // (regionStatus, postRoute, silent territory transfers, local/secret news, drifts
+  // (postRoute, silent territory transfers, local/secret news, drifts
   // and free-form model prose) stay in their owner ledgers.
   function publicMaterial(game, asm) {
     var turn = Number(game && game.turn) || 1;
@@ -400,11 +400,6 @@
       } else if (row.tool === 'timeline' && row.action === 'schedule' && row.visibility === 'public' &&
                  Number.isSafeInteger(row.day) && row.day > 0 && scheduleDays.get(str(row.id)) === row.day) {
         fact = '本期登记一项公开排期，拟定第 ' + row.day + ' 日；未记为既成事实。';
-      } else if (row.tool === 'case_review' && typeof row.caseId === 'string' &&
-                 row.timelineId === 'case-review:' + row.caseId && Number.isSafeInteger(row.after) &&
-                 row.after > 0 && scheduleDays.get(row.timelineId) === row.after) {
-        // listPending has already cross-checked the original public corruption case and event notice.
-        fact = '本期为公开待决弹章议定第 ' + row.after + ' 日复核，未处置原案。';
       } else if (row.tool === 'diplomacy') {
         fact = publicDiplomaticFact(game, row, turn);
       } else if (row.tool === 'succession' || row.tool === 'establish' || row.tool === 'fall') {
@@ -1171,6 +1166,7 @@
     var deferred = asm.extractDeferred().filter(function(row) { return !close.landedUnclosed.has(row.id); });
     game._refereeDeferred = clone(deferred); // arch-ok TM.Referee.Harness persists deferred referee matters for next turn
     if (Referee.Movers) Referee.Movers.remember(game, moves, asm.docket);
+    Referee.Orders.settleDesk(game, asm);
     Referee.Orders.settle(game, asm, function(it) { var row = deferred.filter(function(d) { return d.id === it.id; })[0]; return row ? resolvePublicDeferReason(row, game, hist.visibleReceipts) : ''; });
     var deferredVisible = deferred.filter(function(row) {
       return row && row.known === true && str(row.publicTitle || row.title);

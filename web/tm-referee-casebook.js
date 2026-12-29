@@ -1826,17 +1826,17 @@
       {
         name: 'closeMatter',
         effect: 'control',
-        description: '结案：提交该件结案经过与结论，并经结案核校验实账一致。玩家诏令写明的任免、拨款没有落账的不能报已办；没办成就照实写未办成，玩家会看到。五必审面若无事须写明「本期无事，因……」依据。',
+        description: '结案：写清经过和结果，和实账核得上才结。玩家的令写明了任免、拨款而没有落账的，不能报已办，照实写未办成，玩家会看到。五样必审的没有事，写明「本期无事，因……」。',
         parameters: {
           type: 'object', additionalProperties: false,
           properties: {
-            matter: { type: 'string', description: '要结的案单条目编号。' },
-            account: { type: 'string', description: '本件经过与核账摘要（须与实际落账一致；无事面须写明依据）。' },
-            result: { type: 'string', description: '简短结案结果标签：已办、部分落实、未办成、本期无事；玩家诏令必写。' },
-            report: { type: 'string', description: '呈到玩家案头的奏报，史书照它写「某某奏称」：谁奏、怎么说、遇了什么阻碍，照他的性情和利害写，可以报喜不报忧，不编数目；暗中的事不写进来。玩家诏令、玩家看得见的事都写。' },
-            lasting: { type: 'string', enum: ['一次性', '常制', '有期'], description: '玩家诏令写：办完就了的是一次性；立了规矩、往后一直作数的是常制；写明年限的是有期。' },
-            until: { type: 'string', description: '有期的写期限，如「三年」「十个月」。' },
-            ends: { type: 'array', items: { type: 'string' }, description: '这道令明言废掉的旧令编号（见「现行诏制」里的 #id）。' }
+            matter: { type: 'string' },
+            account: { type: 'string', description: '经过和落了哪些账，和回执对得上' },
+            result: { type: 'string', description: '已办、部分落实、未办成、本期无事；玩家的令必写' },
+            report: { type: 'string', description: '呈到玩家案头的奏报，史书照它写「某某奏称」：谁奏、怎么说、碰上什么阻碍，照他的性情和利害写，可以报喜不报忧，不编数目，暗中的事不写。玩家的令、玩家看得见的事都写' },
+            lasting: { type: 'string', enum: ['一次性', '常制', '有期'], description: '玩家的令写：办完就了的、立了规矩往后作数的、有年限的' },
+            until: { type: 'string', description: '有期的写期限，如「三年」' },
+            ends: { type: 'array', items: { type: 'string' }, description: '这道令明言废掉的旧令编号'}
           },
           required: ['matter', 'account']
         },
@@ -1864,21 +1864,19 @@
       {
         name: 'deferMatter',
         effect: 'control',
-        description: '留案：对本期确有阻碍、暂无法裁决且尚未落账的非面条目留待下次推演；五必审面与已落账条目不可留案。reason 仅供裁判内部跨期承接、绝不直接展给玩家；玩家侧留案提示仅按封闭 publicNotice 或经核验的公开凭据 publicRef 生成。',
+        description: '留案：眼下裁不了、也还没落账的，留到下回接着办。五样必审的不能留。',
         parameters: {
           type: 'object', additionalProperties: false,
           properties: {
-            matter: { type: 'string', description: '案单条目编号。' },
-            reason: { type: 'string', description: '裁判内部留案缘由（2 至 200 字，仅内部承接，不向玩家展示）。' },
+            matter: { type: 'string' },
+            reason: { type: 'string', description: '为什么留，200 字以内，玩家看不见' },
             publicNotice: {
               type: 'string',
               enum: ['pending_reply', 'awaiting_schedule', 'awaiting_prerequisite', 'pending_review'],
-              description: '可选：玩家可见的封闭留案提示类别（不写则默认「尚无回奏，留待下期续办」）。'
-            },
+              description: '给玩家看的提示，不写是「尚无回奏，留待下期续办」'},
             publicRef: {
               type: 'string',
-              description: '可选：玩家可见的公开凭据编号（如公开排期 timeline:<id> 或本期公开回执号；须经系统核验确属公开方才采用）。'
-            }
+              description: '公开凭据：公开的排期 timeline:编号、本期公开回执号'}
           },
           required: ['matter', 'reason']
         },
@@ -1900,13 +1898,13 @@
       {
         name: 'addMatter',
         effect: 'control',
-        description: '增补：办案中牵出新事时立入案单（标记为增补，不强制本期办完；上限 20 件）。',
+        description: '增补：办案中牵出的新事，立进案单。不强求本期办完，至多 20 件。',
         parameters: {
           type: 'object', additionalProperties: false,
           properties: {
-            title: { type: 'string', description: '新事标题（2 至 60 字）。' },
-            reason: { type: 'string', description: '增补缘由与说明（2 至 200 字）。' },
-            keys: { type: 'array', items: { type: 'string' }, description: '牵涉的实体键（如 char:c1、fac:f2），可省。' }
+            title: { type: 'string', description: '60 字以内' },
+            reason: { type: 'string', description: '200 字以内' },
+            keys: { type: 'array', items: { type: 'string' }, description: '牵涉的，如 char:编号、fac:编号'}
           },
           required: ['title', 'reason']
         },
@@ -1928,19 +1926,19 @@
       {
         name: 'writeMemo',
         effect: 'control',
-        description: '收工记要：全部必办案单结案后、收工前由主裁判调用，记下本期大势、伏笔、未了之线与待兑现承诺变动，并须列出真实可核的案单编号或有效回执编号（sources）。查无实据的编号将拒收；子裁判不可调用。',
+        description: '收工记要：必办的都结了、收工以前记一回，给下一期的你看。条数、字数超了会退回。',
         parameters: {
           type: 'object', additionalProperties: false,
           properties: {
-            summary: { type: 'string', description: '本期大势与核办综述（8 至 600 字，必填）。' },
-            sources: { type: 'array', items: { type: 'string' }, description: '真实出处列表（1 至 24 条，每条须为本期已结/留案/未成案单编号如 m1、facet-fiscal，或有效回执编号如 r3）。' },
-            trends: { type: 'array', items: { type: 'string' }, description: '本期大势要点（至多 10 条，每条 160 字内），可省。' },
-            foreshadowing: { type: 'array', items: { type: 'string' }, description: '后续伏笔与暗流线索（至多 12 条，每条 160 字内），可省。' },
-            openThreads: { type: 'array', items: { type: 'string' }, description: '未了之线或下期须跟进事项（至多 12 条，每条 160 字内），可省。' },
-            unfulfilledPromises: { type: 'array', items: { type: 'string' }, description: '本期新立或仍待兑现的承诺/拟议未颁事项（与留存未到期旧承诺合计至多 8 条，超额须先核销或精简；每条 80 字内），可省。' },
-            resolvedPromises: { type: 'array', items: { type: 'string' }, description: '本期已明确兑现或了结的既有待兑现承诺（须传稳定编号如 pr_5_1 或完整原文，不可传模糊短词），可省。' },
-            resolvedThreads: { type: 'array', items: { type: 'string' }, description: '本期已明确收束的既有未了线索（须传稳定编号如 lp_5_1 或完整原文，不可传模糊短词），可省。' },
-            mood: { type: 'string', description: '本期朝堂/天下态势短评（60 字以内），可省。' }
+            summary: { type: 'string', description: '本期大势和办了什么，600 字以内' },
+            sources: { type: 'array', items: { type: 'string' }, description: '依据：本期的件号或回执号'},
+            trends: { type: 'array', items: { type: 'string' }, description: '大势要点，至多 10 条'},
+            foreshadowing: { type: 'array', items: { type: 'string' }, description: '伏笔、暗流，至多 12 条'},
+            openThreads: { type: 'array', items: { type: 'string' }, description: '还没了的事，至多 12 条'},
+            unfulfilledPromises: { type: 'array', items: { type: 'string' }, description: '许了还没兑现的，连旧的至多 8 条'},
+            resolvedPromises: { type: 'array', items: { type: 'string' }, description: '已兑现的旧承诺：写编号或原文'},
+            resolvedThreads: { type: 'array', items: { type: 'string' }, description: '已了的旧线索：写编号或原文'},
+            mood: { type: 'string', description: '一句话说这期的气氛，60 字以内' }
           },
           required: ['summary', 'sources']
         },
@@ -2017,15 +2015,15 @@
       {
         name: 'recordInsight',
         effect: 'control',
-        description: '记本局心得：全部必办案单结案后由主裁判调用，把本期办事学到的通用裁决门道沉淀为本局心得（仅写怎么办这一类事，严禁夹带某人某事私密实情或可执行代码；须注明真实出处并经独立核对；子裁判不可调用）。满上限时可传 replace 合并/替换旧心得。',
+        description: '记心得：必办的都结了以后，把本期学到的一类事该怎么判记下来，往后碰上能展开。只写办法，不写某人某事的内情。',
         parameters: {
           type: 'object', additionalProperties: false,
           properties: {
-            name: { type: 'string', description: '心得名称（1 至 40 字，不可与官方规矩包重名）。' },
-            when: { type: 'string', description: '适用时机（1 至 100 字，写明碰上哪类事时展开此心得）。' },
-            body: { type: 'string', description: '通用裁决门道正文（4 至 1200 字，只写方法论，不写具体人物暗事或私密账数）。' },
-            sources: { type: 'array', items: { type: 'string' }, description: '本期出处列表（1 至 12 条，每条须为本期真实已结案单号或有效回执号）。' },
-            replace: { type: 'string', description: '可选：本局心得满上限时，指定合并/淘汰的既有心得编号（id）或名称（name）。' }
+            name: { type: 'string', description: '40 字以内' },
+            when: { type: 'string', description: '碰上哪类事时看，100 字以内' },
+            body: { type: 'string', description: '1200 字以内' },
+            sources: { type: 'array', items: { type: 'string' }, description: '依据：本期已结的件号或回执号'},
+            replace: { type: 'string', description: '满了时，换掉哪一条' }
           },
           required: ['name', 'when', 'body', 'sources']
         },

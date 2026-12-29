@@ -1,4 +1,4 @@
-// scripts/lib-referee-turn.js — 裁判整回合测试共用：天启真开局，真的过一回合（_endTurnInternal，裁判模式），只有模型是桩
+// scripts/lib-referee-turn.js — 裁判整回合测试共用：官方剧本真开局（缺省天启，opts.scenario 换），真的过一回合（_endTurnInternal，裁判模式），只有模型是桩
 //
 // turn(act, opts)：opts.order 是这回合的诏令，opts.historian(conv, 第几次) 是史官的桩（不给就是调不通、照账直书），opts.movers(conv, 第几次) 是问各方动议的桩（不给就是没问到），opts.looks 是调卷那一轮并着查的，opts.before(c) 开局后、过回合前再摆一下局面，opts.warm 先空过一回合再下令（有些账第一回合过完才立起来）。
 //   act(round, { said, order, of }) 是裁判在诏令上要做的调用，回 [[工具, 参数]…]，回 null 就是令都办完了；别的件桩一律照旧结掉，收工写记要。
@@ -11,14 +11,15 @@ const vm = require('vm');
 const B = require('./smoke-start-game-data-integrity');
 const { fixture } = require('./lib-storage-read-deadlines');
 
-const SID = 'sc-tianqi7-1627';
+const OPENINGS = { 天启: 'sc-tianqi7-1627', 绍宋: 'sc-jianyan1-1127-shaosong', 晚唐: 'sc-tang840-840' };
 const SCENARIOS = path.resolve(__dirname, '../../scenarios');
 
-async function start() {
-  const book = fixture(), c = B.loadGame(SID, book.c);
+async function start(name) {
+  name = name || '天启';
+  const SID = OPENINGS[name], book = fixture(), c = B.loadGame(SID, book.c);
   c.fetch = async () => { throw Error('no network'); };
   await c.TM_SaveDB.open();
-  const file = fs.readdirSync(SCENARIOS).find((x) => x.startsWith('天启') && x.endsWith('（官方）.json'));
+  const file = fs.readdirSync(SCENARIOS).find((x) => x.startsWith(name) && x.endsWith('（官方）.json'));
   const sc = JSON.parse(fs.readFileSync(path.join(SCENARIOS, file), 'utf8'));
   const slot = c.findScenarioById(SID);
   Object.assign(slot, sc, { map: sc.map || sc.mapData, mapData: sc.mapData || sc.map });
@@ -37,7 +38,7 @@ async function start() {
 
 async function turn(act, opts) {
   const { order: ORDER, looks, before } = opts;
-  const c = await start(), G = c.GM, P = c.P, R = c.TM.Referee;
+  const c = await start(opts.scenario), G = c.GM, P = c.P, R = c.TM.Referee;
   R.Journal.inspect = async () => ({ state: 'unavailable', row: null, sameOwner: false, error: '' }); // 夹具没有本机推演日志库
   P.conf.refereeModeEnabled = true;
   Object.assign(P.ai, { key: 'offline', url: 'http://127.0.0.1:9/v1/messages', model: 'stub' });

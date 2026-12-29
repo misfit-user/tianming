@@ -411,26 +411,21 @@
   Referee.Writes.define({
     name: 'office',
     field: 'office_assignments',
-    description: '一个人的官职，各方的官册都认。kind：任命（卸了原职就新职，起复、升调、贬谪外任都用它）、兼任（原职照留）、' +
-      '罢免（post 写哪一职只免那一职，不写免去全部；免了以后致仕、下狱、流放的写 after）。' +
-      'post 写官名或官位编号，「内阁首辅」这样的叫法也认，几处都对得上的回执列候选；满员的座位要写 replace 顶替谁，被顶下的人去哪里另写一笔。' +
-      '官册里没有的差遣、加衔写 offRoll，只记官衔。在押、流放、致仕的人起用即出狱、召回；被俘的先俘还；别方的人先改投；一方之主不收。' +
-      '人不在任所的自动启程赴任，任所照官名里的地名，没有的在本方都城，要另指就写 at。' +
-      '只动官册和官衔：兵权用 army 换帅，心里怎么想用 person，要天下知道用 message。',
+    description: '一个人的官职，各方的官册都认。kind：任命（卸了原职就新职，起复、升调、贬谪外任都用它）、兼任（原职照留）、罢免。post 写官名或官位编号，「内阁首辅」这样的叫法也认，对得上几处的回执列候选。满员的写 replace 顶替谁，被顶下的人去哪里另写。官册里没有的差遣、加衔写 offRoll。在押、流放、致仕的人起用即出狱、召回；被俘的先俘还，别方的人先改投。人不在任所的自动启程。这里只动官册和官衔：兵权用 army，心里怎么想用 person，要天下知道用 message。',
     parameters: {
       type: 'object',
       properties: {
-        kind: { type: 'string', enum: KINDS, description: '任命（辞旧就新）、兼任、罢免' },
-        who: { type: 'string', description: '谁：编号或全名' },
-        side: { type: 'string', description: '哪一方的官册（势力编号或全名）；不写就是这人所在的那一方' },
-        post: { type: 'string', description: '什么官：官名或官位编号。罢免不写就是免去全部' },
-        dept: { type: 'string', description: '哪个衙门；官名重了才要写' },
-        replace: { type: 'string', description: '满员时顶替谁：在任者的编号或全名' },
-        after: { type: 'string', enum: Object.keys(AFTER), description: '罢免以后怎么处置；只是免职就不写' },
-        offRoll: { type: 'boolean', description: '官册里没有的差遣、加衔：只记官衔，没有座位' },
-        at: { type: 'string', description: '任所在哪里；可缺' },
-        reason: { type: 'string', description: '缘由：谁的令、为什么' },
-        matter: { type: 'string', description: '记在哪一件下（件号）；不写就记在调卷开着的那件' }
+        kind: { type: 'string', enum: KINDS },
+        who: { type: 'string', description: '谁' },
+        side: { type: 'string', description: '哪一方的官册，不写就是他所在那一方' },
+        post: { type: 'string', description: '什么官；罢免不写就是免去全部' },
+        dept: { type: 'string', description: '哪个衙门，官名重了才写' },
+        replace: { type: 'string', description: '顶替谁' },
+        after: { type: 'string', enum: Object.keys(AFTER), description: '罢免以后怎么处置，只是免职不写' },
+        offRoll: { type: 'boolean', description: '官册里没有座位，只记官衔' },
+        at: { type: 'string', description: '任所，不写照官名里的地名或本方都城' },
+        reason: { type: 'string', description: '谁的令、为什么' },
+        matter: Referee.Writes.MATTER
       },
       required: ['kind', 'who', 'reason'],
       additionalProperties: false

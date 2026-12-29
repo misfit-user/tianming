@@ -196,24 +196,24 @@
     name: 'registerMeasure',
     field: '',
     census: false,
-    description: '登记新量：当既有账本与剧本变量均无对应字段时，向当前存档登记一个带「裁判量·」前缀的数值量（随存档保存，上限受设置约束）。缺省为 hidden 仅裁判内部掌握；仅当案源公开、具备有效公开凭据且提供玩家可知描述（publicDescription）时方可设为 public 向玩家展示。禁止与核心账本或已有变量撞名；登记后可通过 anyPath 读写 vars.裁判量·名.value，并自动记入缺口单。',
+    description: '登记新量：局里和剧本变量都没有的数值，登一个（自动加「裁判量·」前缀），随存档保存，往后用 edit 改 vars.裁判量·名.value。缺省只有裁判知道；要给玩家看，案子本身要公开、有公开凭据，并写 publicDescription。',
     parameters: {
       type: 'object',
       additionalProperties: false,
       properties: {
-        name: { type: 'string', description: '量名（1 至 24 字，系统自动加「裁判量·」前缀）。' },
-        description: { type: 'string', description: '裁判内部说明：该量记录什么事实（1 至 120 字，不直接向玩家展示）。' },
-        unit: { type: 'string', enum: Referee.Measures ? Referee.Measures.UNITS : ['点', '人', '户', '件', '处', '里', '日', '次'], description: '通用单位（八选一）。' },
-        min: { type: 'number', description: '下限（有限数，须小于 max）。' },
-        max: { type: 'number', description: '上限（有限数，须大于 min）。' },
-        value: { type: 'number', description: '初值（须落在 [min, max] 内）。' },
-        owner: { type: 'string', description: '归属势力（编号或全名）或「全局」，缺省为「全局」。' },
-        reason: { type: 'string', description: '裁判内部缘由：为何现有账目放不下此量（1 至 160 字，仅入缺口单，绝不向玩家展示）。' },
-        visibility: { type: 'string', enum: ['hidden', 'public'], description: '玩家可见性（默认 hidden 仅裁判掌握；公开须提供 publicDescription 且通过公开凭据核验）。' },
-        publicDescription: { type: 'string', description: '玩家可知描述（仅 visibility=public 时向玩家展示，1 至 120 字，不得夹带未公开内情）。' },
-        publicRef: { type: 'string', description: '公开凭据编号（可选，须绑定本案：如本案公开回执号 r3、evtLog:<稳定编号>、timeline:<id> 或本案令旨键 order:<cat>）。' },
-        wantedTool: { type: 'string', description: '建议将来补上的专门字段或写口（可省）。' },
-        matter: { type: 'string', description: '归入的案单件号，可省。' }
+        name: { type: 'string', description: '24 字以内' },
+        description: { type: 'string', description: '记的是什么，120 字以内，玩家看不见' },
+        unit: { type: 'string', enum: Referee.Measures ? Referee.Measures.UNITS : ['点', '人', '户', '件', '处', '里', '日', '次'] },
+        min: { type: 'number', description: '下限' },
+        max: { type: 'number', description: '上限' },
+        value: { type: 'number', description: '初值' },
+        owner: { type: 'string', description: '归哪一方，不写是全局' },
+        reason: { type: 'string', description: '为什么现有的账放不下，160 字以内，玩家看不见' },
+        visibility: { type: 'string', enum: ['hidden', 'public'] },
+        publicDescription: { type: 'string', description: '给玩家看的说明，120 字以内，不带没公开的内情' },
+        publicRef: { type: 'string', description: '公开凭据：本案公开回执号、evtLog:编号、timeline:编号、order:栏名' },
+        wantedTool: { type: 'string', description: '将来该补什么字段' },
+        matter: Referee.Writes.MATTER
       },
       required: ['name', 'description', 'unit', 'min', 'max', 'value', 'reason']
     },
@@ -285,17 +285,17 @@
     name: 'setMeasureVisibility',
     field: '',
     census: false,
-    description: '变更自定义记量公开范围：显式将已登记的裁判量设为向玩家公开（public，须提供绑定当前案单的有效公开凭据与玩家可知描述）或收回为裁判内部隐匿（hidden）。改前须先看该量现值。',
+    description: '登记过的新量给不给玩家看：public 要有本案的公开凭据和 publicDescription；hidden 收回。先看现值。',
     parameters: {
       type: 'object',
       additionalProperties: false,
       properties: {
-        name: { type: 'string', description: '已登记自定义记量名（可带或不带「裁判量·」前缀）。' },
-        visibility: { type: 'string', enum: ['hidden', 'public'], description: '目标公开范围：public（公开）或 hidden（收回隐匿）。' },
-        publicDescription: { type: 'string', description: 'visibility=public 时必填：玩家可知描述（1 至 120 字，不得夹带未公开内情）。' },
-        publicRef: { type: 'string', description: 'visibility=public 时可选：与当前案单绑定的具体稳定公开凭据（如本案公开回执号 r3、evtLog:<稳定编号>、timeline:<id> 或 order:<cat>）。' },
-        reason: { type: 'string', description: '内部变更缘由（1 至 160 字，仅记裁判账簿，不向玩家展示）。' },
-        matter: { type: 'string', description: '归入的案单件号，可省。' }
+        name: { type: 'string', description: '量名' },
+        visibility: { type: 'string', enum: ['hidden', 'public'] },
+        publicDescription: { type: 'string', description: '给玩家看的说明，120 字以内，不带没公开的内情' },
+        publicRef: { type: 'string', description: '公开凭据，写法同 registerMeasure' },
+        reason: { type: 'string', description: '160 字以内，玩家看不见' },
+        matter: Referee.Writes.MATTER
       },
       required: ['name', 'visibility', 'reason']
     },
@@ -347,17 +347,17 @@
     field: '',
     census: false,
     effect: 'control',
-    description: '报缺口：想办的事没有写口、edit 也改不了（例如局里还没有的新机制）时，登记一条结构化缺口单供后续补齐工具。不改动世界账目，严禁夹带可执行代码。',
+    description: '报缺口：没有写口、edit 也改不了的（比如局里没有的新机制），留一张单子给做游戏的人。不动账。',
     parameters: {
       type: 'object',
       additionalProperties: false,
       properties: {
-        goal: { type: 'string', description: '本次想落账的事实或裁定目标（1 至 200 字）。' },
-        workaround: { type: 'string', description: '本次如何权宜处理或为何留案（1 至 200 字）。' },
-        wantedTool: { type: 'string', description: '建议新增或扩充的专门写口名或领域（1 至 80 字）。' },
-        wantedParams: { type: 'string', description: '希望该写口接收哪些关键参数（自然语言，200 字以内，可省）。' },
-        target: { type: 'string', description: '牵涉的对象或路径标识（可省）。' },
-        matter: { type: 'string', description: '归入的案单件号，可省。' }
+        goal: { type: 'string', description: '想落的是什么事，200 字以内' },
+        workaround: { type: 'string', description: '这回怎么权宜处理，200 字以内' },
+        wantedTool: { type: 'string', description: '该补什么写口，80 字以内' },
+        wantedParams: { type: 'string', description: '它要收哪几样' },
+        target: { type: 'string', description: '牵涉的对象或路径' },
+        matter: Referee.Writes.MATTER
       },
       required: ['goal', 'workaround', 'wantedTool']
     },

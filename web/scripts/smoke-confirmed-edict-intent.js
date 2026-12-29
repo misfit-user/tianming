@@ -22,9 +22,9 @@ function setup(){
     TMMapLocations:{placeRegionIds(loc){return [loc==='京师'?'home-cell':'remote-cell'];}}},
     after:['tm-edict-confirmed-intent.js','tm-hongyan-edict-ui.js']});
   c.TM.Player={getOriginalPlayerId:()=>actor.id,getCharacter:()=>actor};
-  c.TM.Referee.Writes={define(){},DEGREES:['轻'],localLedgerOwner:()=>fac,
+  c.TM.Referee.Writes={localLedgerOwner:()=>fac,
     find(_kind,key){return {it:all.find(p=>p.id===key||p.name===key)}},mapAuthority:()=>true};
-  for(const f of ['tm-referee-write-civic.js','tm-referee-write-governance.js']) load(c,f);
+  load(c,'tm-edict-origin.js');
   c.TM.Seat={namedPlayerAuthority:()=>c.GM.playerCharacterId===actor.id&&!actor.deposed?{a:actor,f:fac,ruler:true}:null};
   c.TM.Qiju={recordEntry(row){c.GM.qijuHistory.push(row);}};
   c._edictEl=id=>id==='edict-polished-text'?text:null;
@@ -58,7 +58,7 @@ function setup(){
   A.equal(free._governanceOrigin,undefined);
   const explicit=x.publish('命远方主管详核学籍！',{kind:'dispatch',toId:x.local.id});
   A.equal(explicit._governanceOrigin.toId,x.local.id);A.equal(explicit._confirmedEdictIntent.action.region,'remote-cell');
-  const y=x.c.TM.Referee.Civic;
+  const y=x.c.TM.EdictOrigin;
   A.ok(y.originalDeclaration(x.g,explicit));
   x.local.location='京师';A.equal(y.originalDeclaration(x.g,explicit),null);
 }

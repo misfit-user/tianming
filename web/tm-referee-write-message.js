@@ -125,19 +125,19 @@
   W.define({
     name: 'message',
     field: 'fengwen_snippets',
-    description: '发消息：按知情层级投递消息。world 天下公开、local 地方风闻（进公开事件簿，带发端人时同步扩散）、rumor 暗事风声（仅进风闻队列、不泄入公开事件簿，须给在世发端人 seeds）。不可借发消息改动实体账本。',
+    description: '发消息，不动账。world 天下公开；local 一地风闻，进公开事件簿；rumor 暗里的风声，只在人和人之间传，要写 seeds。',
     parameters: {
       type: 'object',
       additionalProperties: false,
       properties: {
-        layer: { type: 'string', enum: LAYERS, description: 'world 天下公开；local 地方风闻；rumor 暗事风声（仅私下扩散，须有 seeds）。' },
-        text: { type: 'string', description: '消息正文（4 至 300 字）。' },
-        origin: { type: 'string', description: '发源地点或势力（编号或名称，40 字以内，可省）。' },
-        subject: { type: 'string', description: '所涉人物、势力或议题（40 字以内，可省）。' },
-        size: { type: 'integer', description: '波及烈度（1 至 5，缺省 2）。' },
-        seeds: { type: 'array', description: '消息发端人物编号或全名列表（至多 5 位；layer=rumor 时必填且须在世）。' },
-        evidence: { type: 'string', description: '事实依据或出处（2 至 160 字，必填）。' },
-        matter: { type: 'string', description: '归入的案单件号，可省。' }
+        layer: { type: 'string', enum: LAYERS },
+        text: { type: 'string', description: '正文，4 到 300 字' },
+        origin: { type: 'string', description: '从哪里、哪一方传出' },
+        subject: { type: 'string', description: '说的是谁、什么事' },
+        size: { type: 'integer', description: '波及多大，1 到 5，不写是 2' },
+        seeds: { type: 'array', description: '最先知道的人，至多 5 位' },
+        evidence: { type: 'string', description: '凭什么说，2 到 160 字' },
+        matter: Referee.Writes.MATTER
       },
       required: ['layer', 'text', 'evidence']
     },

@@ -203,7 +203,7 @@ function makeDirect(c) {
     // 2. 禁止用通用排期冒充 case-review:*
     const hijacked = d.call('timeline', { action: 'schedule', id: 'case-review:case-1', afterDays: 3, title: '假复核' });
     assert.equal(hijacked.ok, false);
-    assert.match(hijacked.reason, /case_review/);
+    assert.match(hijacked.reason, /弹章专用复核/);
 
     // 3. 路程自动顺延：turn=4 当前第 90 日，请求 2 日后（第 92 日），但 620km 常递需 7 日 → 顺延至第 97 日
     const scheduled = d.call('timeline', {

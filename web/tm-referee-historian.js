@@ -13,7 +13,7 @@
   var OUT = { '标题': 'szjTitle', '时政记': 'shizhengji', '总结': 'szjSummary', '实录': 'shiluText', '史臣曰': 'zhengwen', '一句话': 'turnSummary', '近况': 'playerStatus', '内心': 'playerInner' };
   var MAX_ROWS = 80, MAX_TOKENS = 8000, COURIER_KM = 80, LATE_MAX = 60;
   // 落了账、玩家却看不见的：人心里的事、裁判自己的账；和战易主只认互证过的公开大事
-  var QUIET = { diplomacy: 1, succession: 1, establish: 1, fall: 1, affinity: 1, registerMeasure: 1, setMeasureVisibility: 1, reportGap: 1, message: 1, timeline: 1, case_review: 1, fortune: 1, partyFortune: 1, classInfluence: 1 };
+  var QUIET = { diplomacy: 1, succession: 1, establish: 1, fall: 1, affinity: 1, registerMeasure: 1, setMeasureVisibility: 1, reportGap: 1, message: 1, timeline: 1 };
   var QUIET_PERSON = /心性|立场|立志|进展|遂志|弃志/;
 
   function str(v) { return v == null ? '' : String(v).trim(); }
@@ -62,6 +62,7 @@
     return arr(edits).map(function(x) {
       var name = str(x.label).replace(/[<>\r\n]/g, '').slice(0, 40);
       if (!name || /^chars\./.test(x.at)) return ''; // 人身上的数（忠诚、野心、才具）谁也看不见，要写进史的由奏报说
+      if (/\.statusEffects/.test(x.at)) return str((/^place\.\[?([^.[\]]+)/.exec(x.at) || [])[1]) + (x.op === 'push' ? '有「' + name + '」。' : '「' + name + '」已过。');
       if (x.op === 'push') return '新立「' + name + '」' + (x.after && num(x.after.amount) ? '，每年 ' + num(x.after.amount) : x.after && num(x.after.soldiers) ? '，' + num(x.after.soldiers) + ' 人' : '') + '。';
       if (x.op === 'remove') return '革去「' + name + '」。';
       return x.count === 1 && num(x.before) && num(x.after) ? name + '由 ' + num(x.before) + ' 改为 ' + num(x.after) + '。' : '';

@@ -25,17 +25,17 @@
     { at: 'armies', say: '各军：soldiers 兵额、monthlyMoneyPayPerSoldier 等每兵月饷、payArrearsMonths 欠饷月数、morale、training、supply、composition 兵种、equipment 军械', words: '军 兵 募兵 征兵 扩军 裁军 军饷 月饷 欠饷 士气 兵种 军械' },
     { at: 'currency', say: '币制：coins 各种钱（enabled 行不行用、purity 成色、debasementLevel 减重、stock 流通）、mintAgencies 铸局、paper.issuances 纸币、market 物价、currentStandard 本位、mintingControl 铸权', words: '币 币制 钱 铸钱 铸局 钱监 私铸 纸币 纸钞 发钞 会子 交子 宝钞 银价 物价 粮价 通胀 减重' },
     { at: 'officeTree', say: '官制：各衙门 positions 官位（establishedCount 定员、salary 俸、publicTreasury 官库）、subs 下属；设官、裁官、改编制改这里，任免用 office', words: '官制 设官 裁官 衙门 编制 定员 官位' },
-    { at: 'adminHierarchy', say: '政区：各方 divisions，逐层 children。单说一处写 place.地名：populationDetail 户口、minxin 民心、corruption 吏治、economyBase 田亩商盐矿、publicTreasury 地方库、fiscal 征收成色、taxLevel', words: '政区 地方 州县 户口 人口 田亩 垦田 清丈 地方库 民心 盐产 矿' },
+    { at: 'adminHierarchy', say: '政区：各方 divisions，逐层 children。单说一处写 place.地名：populationDetail 户口、minxin 民心、corruption 吏治、economyBase 田亩商盐矿、publicTreasury 地方库、fiscal 征收成色、taxLevel、prosperity 繁荣、statusEffects 灾异风云（push {name, kind: disaster 或 event, econPct 岁入增减, minxinPerTurn, durationDays}，到期自撤）', words: '政区 地方 州县 户口 人口 田亩 垦田 清丈 地方库 民心 盐产 矿 繁荣 灾异 灾荒 旱 涝 蝗 疫 饥荒 境况 风云' },
     { at: 'minxin', say: '民心总数 trueIndex（一处的民心在 place.地名.minxin）', words: '民心' },
     { at: 'corruption', say: '吏治：trueIndex 总数、subDepts 各部门、supervision 监察', words: '吏治 腐败 贪腐 监察' },
     { at: 'huangwei', say: '皇威 index、subDims 各面', words: '皇威 君威' }, { at: 'huangquan', say: '皇权 index、subDims 各面', words: '皇权 君权' },
     { at: 'eraState', say: '国势：政令一统、集权、安定、繁荣、文教、官僚、武备', words: '国势 安定 繁荣 集权' },
     { at: 'facs', say: '各势力：strength 实力、economy 财力、treasury 公库、militaryStrength 等', words: '势力 实力 财力 外邦 藩镇' },
     { at: 'chars', say: '人物：各项才性、resources 私产与声望、health、location 等', words: '人物 私产 家产 健康 声望' },
-    { at: 'classes', say: '阶层：satisfaction、influence、economicIndicators', words: '阶层 士绅 农民 商人' }, { at: 'parties', say: '党派', words: '党派 党争' }, { at: 'partyState', say: '党派消长账', words: '党派 党争' },
+    { at: 'classes', say: '阶层：satisfaction 满意、influence 影响、demands 所求、unrestLevels 怨望、economicIndicators', words: '阶层 士绅 农民 商人 诉求 怨望' }, { at: 'parties', say: '党派：influence 势力、cohesion 内聚、leader 党魁、currentAgenda 当下的主张、shortGoal 近期所求、allies 和 enemies 盟敌（一家一家 push、remove 党名）', words: '党派 党争 党魁 朋党 结盟 议程' }, { at: 'taxPressure', say: '税压：全局 0～100，民间觉得赋役有多重', words: '税压 负担 赋役' },
     { at: 'buildings', say: '营建：level、effects', words: '建筑 营建 工程 宫殿 河工' }, { at: 'harem', say: '后宫：位号、俸例', words: '后宫 妃嫔 宫闱' }, { at: 'postSystem', say: '驿路', words: '驿 驿站 驿路 急递' },
     { at: 'environment', say: '水土承载、生态', words: '水土 灾 环境 承载' }, { at: 'vars', say: '剧本变量与裁判登记的新量', words: '变量 裁判量' }, { at: 'items', say: '物品', words: '物品 宝物' }, { at: 'population.dynamics', say: '生死率的常数', words: '生育 死亡率' },
-    { at: 'population.corvee', say: '徭役：每丁日数、折纳', words: '徭役 差役 力役 折纳' }, { at: 'keju', say: '科举', words: '科举 贡举 取士' }, { at: 'customPolicies', say: '国策', words: '国策' }, { at: 'currentIssues', say: '时局要务', words: '要务 时局' }
+    { at: 'population.corvee', say: '徭役：每丁日数、折纳', words: '徭役 差役 力役 折纳' }, { at: 'keju', say: '科举章程：enabled 开没开科、quotaPerExam 每科取几人、examIntervalNote 几年一科、examSubjects 考什么、tiers 各级考试', words: '科举 贡举 取士 名额 进士 开科 春闱' }, { at: 'customPolicies', say: '国策', words: '国策' }, { at: 'currentIssues', say: '御案上的要务：description 说到哪了、status（pending 没了结、resolved 了结）', words: '要务 时局 御案' }
   ];
   // 引擎照别的数算出来的
   var DERIVED = [
@@ -110,7 +110,7 @@
   function find(g, raw) {
     var p = parse(raw);
     if (p.error) return p;
-    var keys = p.keys, many = false, at0 = '', now = [{ value: g, at: '', trail: [] }];
+    var keys = p.keys, many = false, at0 = '', now = [{ value: keys[0].k === 'keju' ? { keju: (global.P || {}).keju } : g, at: '', trail: [] }]; // 科举章程不在局面里，在制度册 P 上，和局面一样随存档走
     if (keys[0].k === 'place') {
       if (keys.length < 2) return { error: 'place 后面写地名：place.某府' };
       var all = places(g), t = keys[1], hit = t.all ? all.filter(function(p) { return !(p.node.children && p.node.children.length); })
@@ -202,6 +202,12 @@
     });
     return (Array.isArray(v) ? '共 ' + kids.length + ' 条' : '共 ' + kids.length + ' 样') + (kids.length > page.length ? '，这里是第 ' + (start + 1) + '～' + (start + page.length) + '（from 往后翻）' : '') + '：\n' + lines.join('\n');
   }
+  // 梗概里整条写出来的那几样（一个数、一句短话）：看过这一层，它们也就看过了
+  function plainly(v, from) {
+    if (!isBox(v) || Array.isArray(v)) return [];
+    var kids = childrenOf(v), start = Math.max(0, Number(from) || 0), all = JSON.stringify(v, plainKeys).length <= 900;
+    return (all ? kids : kids.slice(start, start + 40)).filter(function(c) { return c.value != null && !isBox(c.value) && String(c.value).length <= 80; }).map(function(c) { return wrap(c.key); });
+  }
   function hash(s) { for (var h = 2166136261, i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return (h >>> 0).toString(16); }
   // 看过没变的凭据：小的照全文，大的照有哪几条（往一大列里添一条，不该因为别的条动了就不许）
   function mark(v) {
@@ -241,7 +247,7 @@
     });
     var seen = new WeakSet(), budget = 1500000;
     function rate(s, exact, part) { return words.reduce(function(t, w) { return t + (s === w ? exact : s.indexOf(w) >= 0 ? part : 0); }, 0); }
-    (function walk(v, at, depth) {
+    function walk(v, at, depth) {
       if (!isBox(v) || seen.has(v) || depth > 9 || budget-- < 0) return;
       seen.add(v);
       var list = Array.isArray(v), kids = list ? v : Object.keys(v);
@@ -259,10 +265,12 @@
           if (hit) { var p = words.map(function(w) { return x.indexOf(w); }).filter(function(q) { return q >= 0; })[0]; out.push({ score: hit - depth, at: here(), text: (p > 30 ? '…' : '') + x.slice(Math.max(0, p - 30), p + 70) }); }
         } else if (!list) { var kh = rate(k, 60, 20); if (kh) out.push({ score: kh - depth, at: here(), text: short(x, 60) }); }
       }
-    })(g, function() { return ''; }, 0);
+    }
+    walk(g, function() { return ''; }, 0);
+    walk((global.P || {}).keju, function() { return 'keju'; }, 1);
     var got = Object.create(null);
     return out.sort(function(a, b) { return b.score - a.score; }).filter(function(r) { if (got[r.at]) return false; got[r.at] = true; return true; }).slice(0, max);
   }
 
-  Referee.Paths = { find: find, kin: kin, likeMap: likeMap, view: view, outline: outline, short: short, tidy: tidy, search: search, derived: derived, places: places, ATLAS: ATLAS, DERIVED: DERIVED };
+  Referee.Paths = { find: find, kin: kin, likeMap: likeMap, view: view, outline: outline, plainly: plainly, short: short, tidy: tidy, search: search, derived: derived, places: places, ATLAS: ATLAS, DERIVED: DERIVED };
 })(typeof window !== 'undefined' ? window : globalThis);

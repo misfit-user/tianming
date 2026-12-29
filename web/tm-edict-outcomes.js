@@ -125,12 +125,6 @@
   }
   var TRANSIT_NOTE='信使尚在途中，执行结果须待送达后核实。';
   // 单条在途只进本件的原回报册；不做 receive 的补缺、效力裁判或其他诏令结算。
-  function recordTransit(G,t) {
-    t.status='pending_delivery';t.progressPercent=0;t.feedback=TRANSIT_NOTE;
-    record(G,t,{turn:G.turn,edictId:t.id,content:t.content,category:t.category,status:t.status,
-      reportedStatus:t.status,assignee:'',feedback:TRANSIT_NOTE,progressPercent:0,nextStep:'',
-      note:TRANSIT_NOTE,clauses:[],effects:[],coverage:'reported'});
-  }
   function record(G,t,entry) {
     if(!Array.isArray(t.outcomes))t.outcomes=[];
     var i=t.outcomes.findIndex(function(r){return r.turn===entry.turn;});
@@ -350,5 +344,5 @@
     }
     return true;
   }
-  TM.EdictOutcomes={recordTransit:recordTransit,courtRecipients:courtRecipients,restoreCourtDelivery:restoreCourtDelivery,recordAppointment:recordAppointment,collect:collect,rows:rows,match:match,coverage:coverage,inputPrompt:inputPrompt,mergeSupplement:mergeSupplement,receive:receive,forTurn:forTurn,finalizeTurn:finalizeTurn,narrativeFacts:narrativeFacts,narrativeReports:narrativeReports,feedbackHtml:feedbackHtml,auditLease:auditLease,leaseCurrent:leaseCurrent,publishAudit:publishAudit,toolStart:toolStart,toolFinish:toolFinish,agentReport:agentReport,recordVerdict:recordVerdict,watchEngine:watchEngine,engineDone:engineDone};
+  TM.EdictOutcomes={courtRecipients:courtRecipients,restoreCourtDelivery:restoreCourtDelivery,recordAppointment:recordAppointment,collect:collect,rows:rows,match:match,coverage:coverage,inputPrompt:inputPrompt,mergeSupplement:mergeSupplement,receive:receive,forTurn:forTurn,finalizeTurn:finalizeTurn,narrativeFacts:narrativeFacts,narrativeReports:narrativeReports,feedbackHtml:feedbackHtml,auditLease:auditLease,leaseCurrent:leaseCurrent,publishAudit:publishAudit,toolStart:toolStart,toolFinish:toolFinish,agentReport:agentReport,recordVerdict:recordVerdict,watchEngine:watchEngine,engineDone:engineDone};
 })(typeof window!=='undefined'?window:globalThis);

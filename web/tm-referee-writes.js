@@ -569,149 +569,10 @@
     var p = affinityPair(find('char',two[0]).it, find('char',two[1]).it);
     return p.error ? null : { key:p.key, text:p.text };
   };
-  // 只取 live 区划上唯一编号。全量行签名在原子落账里再比。
-  function regionStatusTarget(ref) {
-    var d = find('place',ref).it, id = d && str(d.id), api = global.TM && global.TM.RegionStatus;
-    if (!id || !api || typeof api.tracks !== 'function' || find('place',id).it !== d) return null;
-    var rows = api.list(d), label = placeLabel(d,true);
-    var status = rows.map(function(fx) {
-      if (!fx || typeof fx !== 'object') return '旧条目损坏';
-      var ends = [];
-      if (fx.expiresDay != null) ends.push('至游戏日 ' + fx.expiresDay);
-      if (fx.expiresTurn != null) ends.push('至回合 ' + fx.expiresTurn);
-      var until = ends.length ? ends.join('／') : '长存';
-      return '「' + str(fx.name) + '」〔' + str(fx.id) + '〕' + str(fx.kind) + '/' + str(fx.source) +
-        '，岁入比例 ' + str(fx.econPct) + '，民心每回合 ' + str(fx.minxinPerTurn) + '，' + until +
-        (fx.desc ? '，' + str(fx.desc) : '');
-    });
-    return { id:id, div:d, key:'regionStatus:'+id, label:label, signature:JSON.stringify(rows),
-      text:label+'：'+(status.length ? status.join('；') : '无持续境况')+(api.tracks(world(),d) ? '' : '（状态引擎不结算此处，不能写）') };
-  }
-  THINGS.population = function(ref) {
-    var api=Referee.PopulationLoss, p=api && api.view(ref);
-    if (!p||p.error) return null;
-    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
-  };
-  THINGS.ruleMiss = function(ref) {
-    var api=Referee.Civic&&Referee.Civic.ruleMiss,p=api&&api.view(ref);
-    if (!p||p.error) return null;
-    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
-  };
-  THINGS.dialogueDelay = function(ref) {
-    var api=Referee.Civic&&Referee.Civic.dialogueDelay,p=api&&api.view(ref);
-    if (!p||p.error) return null;
-    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
-  };
-  THINGS.examPlaces = function(ref) {
-    var api=Referee.Civic&&Referee.Civic.examPlaces,p=api&&api.view(ref);
-    if (!p||p.error) return null;
-    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
-  };
-  THINGS.eraStability = function(ref) {
-    var api=Referee.Civic&&Referee.Civic.eraStability,p=api&&api.view(ref);
-    if (!p||p.error) return null;
-    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
-  };
-  THINGS.taxPressure = function(ref) {
-    var api=Referee.Civic&&Referee.Civic.taxPressure,p=api&&api.view(ref);
-    if (!p||p.error) return null;
-    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
-  };
-  THINGS.regionProsperity = function(ref) {
-    var api=Referee.Civic&&Referee.Civic.regionProsperity,p=api&&api.view(ref);
-    if (!p||p.error) return null;
-    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
-  };
-  THINGS.classInfluence = function(ref) {
-    var api=Referee.Civic&&Referee.Civic.classInfluence,p=api&&api.view(ref);
-    if (!p||p.error) return null;
-    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
-  };
-  THINGS.edictTransit = function(ref) {
-    var api=Referee.Civic&&Referee.Civic.edictTransit,p=api&&api.view(ref);
-    if (!p||p.error) return null;
-    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
-  };
-  THINGS.heldReissue = function(ref) {
-    var api=Referee.Civic&&Referee.Civic.heldReissue,p=api&&api.view(ref);
-    if (!p||p.error) return null;
-    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
-  };
-  THINGS.policyRepeal = function(ref) {
-    var api=Referee.Civic&&Referee.Civic.policyRepeal,p=api&&api.view(ref);
-    if (!p||p.error) return null;
-    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
-  };
-  THINGS.courtStall = function(ref) {
-    var api=Referee.CourtStall, p=api&&api.view(ref);
-    if (!p||p.error) return null;
-    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
-  };
-  THINGS.issueAnalysis = function(ref) {
-    var api=Referee.IssueAnalysis, p=api&&api.view(ref);
-    if (!p||p.error) return null;
-    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
-  };
-  THINGS.partyChief = function(ref) {
-    var api=Referee.PartyChief, p=api&&api.view(ref);
-    if (!p||p.error) return null;
-    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
-  };
-  THINGS.famineSignal = function(ref) {
-    var api=Referee.FamineSignal, p=api&&api.view(ref);
-    if (!p||p.error) return null;
-    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
-  };
-  THINGS.edictExecution = function(ref) {
-    var api=Referee.EdictExecution, p=api&&api.view(ref);
-    if (!p||p.error) return null;
-    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
-  };
-  THINGS.orderProgress = function(ref) {
-    var api=Referee.OrderProgress, p=api&&api.view(ref);
-    if (!p||p.error) return null;
-    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
-  };
-  THINGS.projectProgress = function(ref) {
-    var api=Referee.ProjectProgress, p=api&&api.view(ref);
-    if (!p||p.error) return null;
-    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
-  };
-  THINGS.classAlert = function(ref) {
-    var api=Referee.ClassAlert, p=api&&api.view(ref);
-    if (!p||p.error) return null;
-    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
-  };
-  THINGS.classDemand = function(ref) {
-    var api=Referee.ClassDemand, p=api && api.view(ref);
-    if (!p||p.error) return null;
-    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
-  };
   THINGS.postRoute = function(ref) {
     var api=Referee.PostRoute, p=api && api.view(ref);
     if (!p||p.error) return null;
     return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
-  };
-  THINGS.regionStatus = function(ref) {
-    var p=regionStatusTarget(ref);
-    if (!p) return null;
-    // 只供先看后写用；调卷回执仍是面向模型的文字，不输出内部实账。
-    return Object.defineProperty({ key:p.key, text:p.text },'fact',{ value:p.signature });
-  };
-  THINGS.partyAgenda = function(ref) {
-    var api=Referee.PartyAgenda, p=api&&api.view(ref);
-    if (!p||p.error) return null;
-    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
-  };
-  THINGS.partyBond = function(ref) {
-    var api=Referee.PartyBond, p=api&&api.view(ref);
-    if (!p||p.error) return null;
-    return Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature});
-  };
-  THINGS.partyFortune = function(ref) {
-    var api=Referee.PartyFortune, p=api && api.target(ref);
-    if (!p || p.error) return null;
-    return Object.defineProperty({ key:p.key, text:p.text },'fact',{ value:p.signature });
   };
   THINGS.territory = function(ref) {
     var api=Referee.Territory, p=api && api.view(ref);
@@ -721,14 +582,6 @@
   THINGS.queuedAction = function(ref) {
     var p=Referee.Pending&&Referee.Pending.view(ref);
     return p?Object.defineProperty({key:p.key,text:p.text},'fact',{value:p.signature}):null;
-  };
-  THINGS.caseReview = function(ref) {
-    var api = TM.Timeline;
-    var p = api && api.caseReviewView && api.caseReviewView(world(), ref);
-    if (!p) return null;
-    return Object.defineProperty({ key: 'caseReview:' + p.id,
-      text: '待决弹章「' + p.title + '」〔' + p.id + '〕，原案有效至第 ' + p.expireTurn + ' 回合：' + p.text },
-    'fact', { value: p.signature });
   };
   THINGS.timeline = function(ref) {
     var api = Referee.TimelineWrite, p = api && api.view(ref);
@@ -952,13 +805,6 @@
       landed.push({field:'politicalPending',row:{actionId:r.actionId,phase:r.phase}});
       return r;
     };
-    kit.scheduleCaseReview = function(caseId, signature, afterDays, matterId) {
-      var api = TM.Timeline;
-      if (!api || typeof api.scheduleCaseReview !== 'function') return { ok: false, reason: '复核期限落账器未装上' };
-      var r = api.scheduleCaseReview(world(), caseId, signature, afterDays, matterId);
-      if (r.ok) landed.push({ field: 'timeline_schedules', row: { id: r.id, caseId: caseId, kind: 'deadline', day: r.entry.day } });
-      return r;
-    };
     kit.applyTimelineDirective = function(directive, opts) {
       var api = TM.Timeline;
       if (!api || typeof api.applyInferenceDirectives !== 'function') return { ok: false, reason: '时间线落账器未装上（TM.Timeline）' };
@@ -1108,7 +954,7 @@
   }
 
   // 一笔写口调用：过写前闸、交写口落；落了回执写记在哪一件，账簿记一笔。
-  // 世界动没动以所属落账器真的写入为准（普通批经 kit.applyField，复核期限经 kit.scheduleCaseReview）。正式写口只自报落了、落账器没落下什么的，
+  // 世界动没动以所属落账器真的写入为准（普通批经 kit.applyField）。正式写口只自报落了、落账器没落下什么的，
   // 照没落算、账上不记，回执说是写口的毛病；登记了自己报（writes: 'self'，测试的假写口）的才认它自己报的。动了的一律回「已落」、
   // 账簿记一笔，免得模型当没落再写一次（重落）。写口报得不对的——报没落、落了以后出错、没给明细——照落了记，账上标出毛病
   // （slip，连同真落下的批），回执叫模型别再写；这件结案时标未成，以回执为准（closeMatter）
@@ -1391,6 +1237,6 @@
 
   function setMessageSink(fn) { messageSink = typeof fn === 'function' ? fn : null; }
 
-  Referee.Writes = { defineThing: defineThing, playerFac: playerFac, placeOwner:function(d){return placeOf(d).fac;}, placeLookup:placeLookup, localLedgerOwner:localLedgerOwner, placeOwnership:placeOwnership, mapAuthority:mapAuthority, regionStatusTarget: regionStatusTarget, goalNumbers: goalNumbers, affinityPair: affinityPair, define: define, create: create, kinds: kinds, allKinds: allKinds, setMessageSink: setMessageSink, now: now, show: show, find: find, missText: missText, degree: degreeOf, DEGREES: Object.keys(DEGREE),
+  Referee.Writes = { defineThing: defineThing, playerFac: playerFac, placeOwner:function(d){return placeOf(d).fac;}, placeLookup:placeLookup, localLedgerOwner:localLedgerOwner, placeOwnership:placeOwnership, mapAuthority:mapAuthority, goalNumbers: goalNumbers, affinityPair: affinityPair, define: define, create: create, kinds: kinds, allKinds: allKinds, setMessageSink: setMessageSink, now: now, show: show, find: find, missText: missText, degree: degreeOf, DEGREES: Object.keys(DEGREE), MATTER: { type: 'string', description: '件号，不写就是正在办的那件' },
     ARMY_STATS: ARMY_STATS.map(function(st) { return st.label; }), PERSON_STATS: PERSON_STATS.map(function(st) { return st.label; }) };
 })(typeof window !== 'undefined' ? window : globalThis);

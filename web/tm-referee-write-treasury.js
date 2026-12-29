@@ -168,25 +168,21 @@
   Referee.Writes.define({
     name: 'treasury',
     field: 'fiscal_adjustments',
-    description: '一笔已经实付、实收的银、粮、布，各方的库都认。kind：支出、收入（抄没、捐输、进贡这类真收进库的，缘由写明从哪来）、' +
-      '调拨（account 出、to 进，两头一起落，拨给别的势力写 toSide）。account、to 写国库、内帑，或地方库的地名、编号。' +
-      'amount 写实数，不写万；库里不够的不落，回执写现存多少，照拨得出的写。' +
-      '只管一次性的；年例、税率、俸饷常额用 edit。同一件里再从同一本库拨一笔，again 写明不是重复。' +
-      '拨出去到没到地方、有没有克扣，写在经过里；地方库的进账照实到的数写。',
+    description: '一笔已经实付、实收的银、粮、布，各方的库都认。支出、收入（抄没、捐输、进贡，缘由写明从哪来）、调拨（account 出、to 进，两头一起落）。amount 写实数，不写万；库里不够的不落，回执写现存，照拨得出的写。只管一次性的，年例、税率、俸饷用 edit。拨出去到没到、有没有克扣，写在经过里；地方库的进账照实到的数写。',
     parameters: {
       type: 'object',
       properties: {
         kind: { type: 'string', enum: KINDS },
-        account: { type: 'string', description: '哪一本库：国库、内帑，或地方库的地名、编号。调拨时是出的那头' },
-        side: { type: 'string', description: '哪一方的库（势力编号或全名）；不写就是玩家那一方' },
+        account: { type: 'string', description: '国库、内帑，或地方库的地名、编号' },
+        side: { type: 'string', description: '哪一方的库，不写是玩家那一方' },
         to: { type: 'string', description: '调拨到哪一本库' },
-        toSide: { type: 'string', description: '调拨到哪一方；不写就是同一方' },
+        toSide: { type: 'string', description: '调拨到哪一方，不写是同一方' },
         resource: { type: 'string', enum: Object.keys(RES) },
-        amount: { type: 'number', description: '多少：整数，两（贯）、石、匹，不写万' },
-        name: { type: 'string', description: '名目，' + NAME_MAX + ' 字以内' },
-        reason: { type: 'string', description: '缘由：谁的令、做什么用、收入从哪来' },
-        again: { type: 'string', description: '同一件里又从同一本库出（入）一笔时，写明为什么不是重复' },
-        matter: { type: 'string', description: '记在哪一件下（件号）；不写就记在调卷开着的那件' }
+        amount: { type: 'number', description: '两（贯）、石、匹' },
+        name: { type: 'string', description: '名目，24 字以内' },
+        reason: { type: 'string', description: '谁的令、做什么用、从哪来' },
+        again: { type: 'string', description: '同一件里又来一笔时，为什么不是重复' },
+        matter: Referee.Writes.MATTER
       },
       required: ['kind', 'account', 'resource', 'amount', 'name', 'reason'],
       additionalProperties: false

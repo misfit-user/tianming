@@ -217,6 +217,14 @@
       return '【还在路上】给' + str(l.to) + '（' + str(l.toLocation) + '）的' + (arr(t._noticeLetterIds).indexOf(l.id) >= 0 ? '告身，任免本身不等它' : '旨意') + '已交驿，第 ' + Math.ceil(Number(l._deliveryDay) || 0) + ' 日才到；到以前他不知道，也办不了';
     });
   }
+  // 颁诏时附的原意（选了哪一件、数目多少）：诏文可以写得花，数照附的办
+  function intended(g, t) {
+    var e = t && arr(g.edicts).filter(function(x) { return x && x.id === t.id; })[0], a = e && TM.EdictConfirmedIntent && TM.EdictConfirmedIntent.read(g, e);
+    if (!a) return [];
+    var say = { quota: '每科取士 ' + a.from + ' 人改为 ' + a.to + ' 人（edit set keju.quotaPerExam）', repeal: '废止国策「' + a.name + '」（edit remove customPolicies.' + a.name + '）',
+      enact: '立国策「' + a.name + '」：已入国策册，办得怎样、各处什么反应由你判', dispatch: '发' + a.name + '（在' + a.location + '）核查乡学账册，旨到才办得了' }[a.kind];
+    return say ? ['【颁诏时附的原意，照这个办】' + say] : [];
+  }
   /** 玩家这回的令，一道一行。taken：留案占着的键，免得新令和上回的旧令因为同一栏就并到一起 */
   function rows(g, edicts, opts) {
     var out = [], seen = Object.create(null), taken = arr(opts && opts.taken), turn = turnOf(g);
@@ -233,7 +241,7 @@
         out.push({ kind: 'order', from: '令', known: true, priority: true, isOrder: true, score: 1000 - out.length / 100,
           title: title, publicTitle: title, publicBasis: { kind: 'order', ref: key, label: '玩家令旨' },
           note: '玩家本期所下之令，必办。', keys: [key], orders: [text], edicts: mine ? [str(mine.id)] : [],
-          materials: ['【诏令原文·' + label(cat) + '】' + text + (all.length > 1 ? '（这一栏里共 ' + all.length + ' 道令，各立一件，这是第 ' + (i + 1) + ' 道）' : '')].concat(mine ? onTheWay(g, mine, text) : []) });
+          materials: ['【诏令原文·' + label(cat) + '】' + text + (all.length > 1 ? '（这一栏里共 ' + all.length + ' 道令，各立一件，这是第 ' + (i + 1) + ' 道）' : '')].concat(mine ? intended(g, mine).concat(onTheWay(g, mine, text)) : []) });
       });
     });
     replies(g).forEach(function(r) { out.push(r); });
@@ -375,5 +383,33 @@
     return E && E.promptSection ? str(E.promptSection(g, { excludeTurn: turnOf(g), maxChars: 3000 })) : '';
   }
 
-  Referee.Orders = { LABEL: LABEL, label: label, split: split, rows: rows, clash: clash, purse: purse, desk: desk, oldOrder: oldOrder, link: link, zh: zh, doneNote: doneNote, did: did, sent: sent, doneFor: doneFor, standing: standing, settle: settle };
+  /** 结了的案子，别处那本账跟着记：面谕交办的回承办人那本（办成了只是自报，验收还在玩家手里），御案上的要务了了就撤下 */
+  function settleDesk(g, asm) {
+    var IO = TM.ImperialOrders, MG = TM.MemoryIssueGovernance, n = 0;
+    if (!asm || !asm.docket) return 0;
+    asm.docket.items().forEach(function(it) {
+      var done = it.status === 'closed' && /^已办/.test(str(it.result)), part = it.status === 'closed' && (it.outcome === 'partial' || /^部分/.test(str(it.result))), failed = it.status === 'failed' || (it.status === 'closed' && /^未办/.test(str(it.result)));
+      if (!done && !part && !failed) return;
+      arr(asm.dossiers && asm.dossiers[it.id] && asm.dossiers[it.id].keys).forEach(function(key) {
+        var m = /^(npcCommitment|currentIssue):(.+)$/.exec(str(key));
+        if (m && m[1] === 'npcCommitment' && IO) {
+          var c = IO.all(g).filter(function(x) { return str(x.c.id) === m[2]; })[0];
+          if (!c) return;
+          IO.updates(g, [{ id: m[2], status: done && !part ? 'completed' : part ? 'executing' : IO.deadlineInfo(g, c.c).due ? 'failed' : 'delayed', progressPercent: done && !part ? 100 : part ? 50 : undefined,
+            feedback: str(it.report) || (done && !part ? '奉命办了' : part ? '办成了一部分' : '还没有办成') }]);
+          if (done && !part) c.c.refereeRuled = Number(g.turn) || 0;
+          n++;
+        } else if (m && done) {
+          var is = arr(g.currentIssues).filter(function(x) { return x && str(x.id) === m[2] && x.status === 'pending' && !arr(x.choices).length; })[0]; // 要玩家拿主意的，留给玩家
+          if (!is) return;
+          is.status = 'resolved'; is.resolvedTurn = g.turn; is.factStatus = 'resolved_advisory';
+          if (typeof global.getTSText === 'function') is.resolvedDate = global.getTSText(g.turn);
+          if (MG && MG.createIssueResolutionEdge) MG.createIssueResolutionEdge(g, is.id, null, g.turn);
+          n++;
+        }
+      });
+    });
+    return n;
+  }
+  Referee.Orders = { settleDesk: settleDesk, LABEL: LABEL, label: label, split: split, rows: rows, clash: clash, purse: purse, desk: desk, oldOrder: oldOrder, link: link, zh: zh, doneNote: doneNote, did: did, sent: sent, doneFor: doneFor, standing: standing, settle: settle };
 })(typeof window !== 'undefined' ? window : globalThis);

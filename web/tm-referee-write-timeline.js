@@ -4,7 +4,7 @@
 // 拒绝理由当场回到回执，不污染旧式落空表）。
 // 约束：
 //   · 只排未来（至多 MAX_HORIZON_DAYS=30 日），路程由 TM.Timeline 按舆图自动兜底；
-//   · 保留 case-review:* 前缀专归 case_review，禁止通用排期代立、改判或撤销待决弹章复核；
+//   · 保留 case-review:* 前缀是旧档里的弹章复核期限，禁止通用排期代立、改判或撤销待决弹章复核；
 //   · 禁止塞入裸 aiChanges 绕过裁判写口，只收展示/回案说明（eventText、overdueNote）与合法前提（basis）；
 //   · 改判与撤销走先看后写（timeline:编号）。
 (function(global) {
@@ -99,7 +99,7 @@
     var id = str(input.id);
 
     if (id && isReservedId(id)) {
-      return stop('「' + id + '」属待决弹章专用复核期限，不可经通用排期写入、改判或撤销（请用 case_review）');
+      return stop('「' + id + '」属待决弹章专用复核期限，不可经通用排期写入、改判或撤销');
     }
 
     if (action === 'cancel') {
@@ -271,29 +271,29 @@
   W.define({
     name: 'timeline',
     field: 'timeline_schedules',
-    description: '排未来：安排未来 1 至 30 日内的待兑现事项（schedule）、改判未到日排期（reschedule）或撤销未到日排期（cancel）。按路程自动校核最早到达日；改判与撤销须先看该排期（timeline:编号）。明颁朝廷令旨的期限或公开调运应明写 visibility="public" 以便入公开时间线与史录；暗查密谋用 hidden（缺省）。不可代立或改动待决弹章复核（case-review:*）。',
+    description: '排未来 1 到 30 日内的事：schedule 新排、reschedule 改期、cancel 撤销；改和撤要先看 timeline:编号。写了起止两地的，早于路程的自动顺延。',
     parameters: {
       type: 'object',
       additionalProperties: false,
       properties: {
-        action: { type: 'string', enum: VALID_ACTIONS, description: 'schedule 新增排期；reschedule 改判；cancel 撤销。' },
-        id: { type: 'string', description: '排期编号：reschedule/cancel 必填；schedule 可省（自动生成），禁以 case-review: 开头。' },
-        afterDays: { type: 'integer', description: '几日后兑现（与 day 二选一）。' },
-        day: { type: 'integer', description: '目标游戏日（与 afterDays 二选一）。' },
-        kind: { type: 'string', enum: VALID_KINDS, description: '排期类型：due 到期事件（缺省）、deadline 期限回案、arrival 人物/文书到达。' },
-        title: { type: 'string', description: '标题（80 字以内；schedule 必填）。' },
-        summary: { type: 'string', description: '概要（300 字以内）。' },
-        visibility: { type: 'string', enum: VALID_VIS, description: '公开（public：朝廷明令、公文回报期限、公开行军/调运等天下或当事方可知事项，入公开时间线与公开史录）或隐秘（hidden，缺省：暗查、密谋、私下动向，绝不泄入公开史录）。' },
-        autoPause: { type: 'boolean', description: '到日是否自动暂停日拍。' },
-        fromRegion: { type: 'string', description: '起运地块编号或名称（用于按路程校核最早到达日）。' },
-        toRegion: { type: 'string', description: '目的地块编号或名称（与 fromRegion 配对）。' },
-        urgent: { type: 'boolean', description: '是否急递（用于路程算日）。' },
-        minTravelDays: { type: 'integer', description: '最少在途日数。' },
-        basis: { type: 'array', description: '兑现前提条件列表（至多 10 条对象，每条须含 type）。' },
-        eventText: { type: 'string', description: '到日兑现时的简洁记事（200 字以内）。' },
-        overdueNote: { type: 'string', description: '期限到期的回案说明（120 字以内）。' },
-        reason: { type: 'string', description: '撤销或排期依据说明（cancel 必填）。' },
-        matter: { type: 'string', description: '归入的案单件号，可省。' }
+        action: { type: 'string', enum: VALID_ACTIONS },
+        id: { type: 'string', description: '改期、撤销要写' },
+        afterDays: { type: 'integer', description: '几日后，和 day 只写一样' },
+        day: { type: 'integer', description: '到哪一日' },
+        kind: { type: 'string', enum: VALID_KINDS, description: 'due 到期的事（缺省）、deadline 限期回奏、arrival 人或文书到达' },
+        title: { type: 'string', description: '80 字以内' },
+        summary: { type: 'string', description: '300 字以内' },
+        visibility: { type: 'string', enum: VALID_VIS, description: 'public：明令的期限、公开的调运，进公开时间线和史录；hidden（缺省）：暗查、密谋' },
+        autoPause: { type: 'boolean', description: '到日停下来等玩家' },
+        fromRegion: { type: 'string', description: '从哪里起，算路程用' },
+        toRegion: { type: 'string', description: '到哪里' },
+        urgent: { type: 'boolean', description: '急递' },
+        minTravelDays: { type: 'integer', description: '路上至少几日' },
+        basis: { type: 'array', description: '到日还要成立的条件，一条一个 {type,…}' },
+        eventText: { type: 'string', description: '到日的记事，200 字以内' },
+        overdueNote: { type: 'string', description: '过期的话，120 字以内' },
+        reason: { type: 'string', description: '撤销要写' },
+        matter: Referee.Writes.MATTER
       },
       required: ['action']
     },

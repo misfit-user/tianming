@@ -41,11 +41,11 @@
 
   Referee.Writes.define({
     name: 'fireEvent', field: 'timeline_triggers',
-    description: '剧本伏着的事发生了：event 写事名。头一次调只给底细（条件、作者写的经过和后果、要玩家选的路），不算发生；条件确实到了，照着再调一次。它牵动的人、钱、兵另用各自的写口落；要玩家选的路留给玩家。',
+    description: '剧本伏着的事发生了。头一次调只给底细（条件、作者写的经过和后果、要玩家选的路），不算发生；条件确实到了，照着再调一次。它牵动的人、钱、兵另用各自的写口落，要玩家选的路留给玩家。',
     parameters: { type: 'object', additionalProperties: false, required: ['event', 'result'], properties: {
-      event: { type: 'string', description: '事名或编号，照「剧本伏着的事」抄。' },
-      result: { type: 'string', description: '这一回怎么发生的：谁、在哪里、做了什么（6 到 300 字，玩家看得见）。' },
-      matter: { type: 'string', description: '记在哪一件下，可省。' }
+      event: { type: 'string', description: '事名，照「剧本伏着的事」抄' },
+      result: { type: 'string', description: '谁、在哪里、做了什么（6 到 300 字，玩家看得见）' },
+      matter: Referee.Writes.MATTER
     } },
     look: look, run: run
   });

@@ -111,7 +111,8 @@ if (!process.argv[2]) {
 
   const L = 'customLedgers.义军名册', rows = () => G.customLedgers.义军名册.data;
   await test(scenario + '·册子：立一本、添一条、改一条、照条件改、删一条都走 edit；栏目自定；记到第几期跟着走', async () => {
-    const said = ok('m1', L, 'set', { description: '各路义军的头领与兵数', data: [{ name: '王二', 所在: '白水', 兵数: 800 }] });
+    assert.match(s.edit('m1', L + '.data', 'push', { name: '王二' }).reason, /还没有的册子先立/);
+    const said = ok('m1', 'customLedgers["义军名册"]', 'set', { description: '各路义军的头领与兵数', data: [{ name: '王二', 所在: '白水', 兵数: 800 }] });
     assert.match(said, /立了新册子，只有你看得见/);
     G.turn += 1;
     ok('m1', L + '.data', 'push', { name: '高迎祥', 所在: '安塞', 兵数: 3000, 已受抚: false });

@@ -333,9 +333,10 @@
     if (OPS.indexOf(e.op) < 0) return { error: where + '的 op 写 ' + OPS.join('、') + ' 之一' };
     if (e.op !== 'remove' && e.value === undefined) return { error: where + '缺 value' };
     if (typeof e.value === 'string' && /^\s*[[{]/.test(e.value)) { try { e.value = JSON.parse(e.value); } catch (x) { /* 就是一段字 */ } }
-    if (Ledgers.is(e.path.replace(/^GM\./i, ''))) Ledgers.box(g);
+    var book = /^(?:GM\.)?customLedgers\b/i.test(e.path);
+    if (book) Ledgers.box(g);
     var f = Paths.find(g, e.path);
-    if (f.error) return { error: where + '：' + f.error };
+    if (f.error) return { error: where + '：' + f.error + (book && e.op !== 'remove' ? '；还没有的册子先立：set customLedgers.册名 为 {description, data: []}' : '') };
     if (f.hits.length > HIT_MAX) return { error: where + '命中 ' + f.hits.length + ' 处，太多了，加条件' };
     e.at = f.at; e.many = f.many; e.hits = f.hits;
     for (var i = 0; i < f.hits.length; i++) {

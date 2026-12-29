@@ -693,6 +693,8 @@ async function executeNpcBehaviors(options) {
   var local=TM.NPC.LocalAI?TM.NPC.LocalAI.wake('turn'):null;
   if(options.localOnly)return {local:local,modelCalls:0};
   if(!options.idle){ledger.advance(GM);ledger.flushDeferred();}
+  // 开了「人物自己动」，人人自己拿主意（tm-actors.js），这里不再成批替他们想
+  if(TM.Actors&&TM.Actors.on(GM))return {skipped:'actors',local:local,modelCalls:0};
   var planningRows=_npcPlanningCandidates(GM.chars), planningState=_npcPlanningState();
   if(!P.ai||!P.ai.key)return {skipped:'missing_ai_key',local:local,planningRequests:planningRows.length,modelCalls:0};
   var budget=ledger.state(GM);

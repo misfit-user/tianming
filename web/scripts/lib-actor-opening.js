@@ -63,4 +63,31 @@ const letter = (c, to, content, more) => {
   return c.GM.letters.filter((l) => !before.has(l.id));
 };
 
-module.exports = { OPENINGS, open, who, day, player, walk, reload, letter, delay };
+// 演员（演2、演3）：打开裁判模式和「人物自己动」，换上想事情的桩。桩回 plain(…) 那样的一份主意
+function actors(c, think) {
+  c.P.conf.refereeModeEnabled = true;
+  c.P.conf.actorsEnabled = true;
+  if (think !== undefined) c.TM.Actors.setThinker(think);
+  return c.TM.Actors;
+}
+const plain = (more) => Object.assign({ ok: true, acts: [], toward: [], standing: [], note: '记下了', inner: '且看', handoff: '等下文', thought: '照他的性子演' }, more);
+/** 走 n 日，钟停下来等人的时候就等他想完；不等的（wait:false）碰上钟停就回来，回走成的日数 */
+async function go(c, n, opts) {
+  opts = opts || {};
+  const call = opts.call === undefined ? async () => '' : opts.call;
+  for (let i = 0; i < n; i++) {
+    const r = await c.TM.Clock.stepDay(c.GM, { silent: true, enforceMaxInterval: false, call });
+    if (r && r.reason === 'decision-pending') {
+      if (opts.wait === false) return i;
+      await c.TM.Actors.whenIdle(c.GM);
+      i--;
+      continue;
+    }
+    if (!r || !r.ok) throw new Error('第 ' + day(c) + ' 日没走成：' + JSON.stringify(r && r.reason));
+    if (opts.wait !== false) await c.TM.Actors.whenIdle(c.GM);
+    if (opts.each) opts.each(day(c), r);
+  }
+  return n;
+}
+
+module.exports = { OPENINGS, open, who, day, player, walk, reload, letter, delay, actors, plain, go };

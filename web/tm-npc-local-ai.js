@@ -36,6 +36,32 @@
       - stress * 0.5 + traits.compassion * 5 - traits.greed * (kind === 'assistance' ? 5 : 1),
       li: Number(virtue.li || 50), xin: Number(virtue.xin || 50), sociability: traits.sociability, stress: stress };
   }
+  /**
+   * 到手的东西照例怎么应（推演两分·演2，tuiyan-liangfen.md 5.7）：他留了常例的照常例，没有的照性情、交情、负担挑。
+   * item：{kind 信｜交办｜详文｜馈赠, ref, day}；opts.from 给他东西的人，opts.rule 对上的那条常例。
+   * 挑法由（人、件、日）的散列定，不掷随机数：同一件事同一天，重放多少遍都一样。只挑应法，办由调用方去办。
+   */
+  function respond(ch, item, opts) {
+    var from = opts && opts.from, rule = opts && opts.rule, d = inclination(ch, from || null, item.kind), t = personality(ch), seed = hash(key(ch.id) + '|' + key(item.ref) + '|' + Math.floor(Number(item.day) || 0));
+    var will = d.score + seed % 21 - 10, how, why;
+    if (rule) return { how: rule['do'], why: rule.why, rule: true, tone: will >= 50 ? '热' : will < 22 ? '冷' : '平', seed: seed };
+    if (item.kind === '信') {
+      how = will < 12 ? '不回' : d.stress >= 70 && d.li >= 50 ? '转托' : '客套';
+      why = how === '不回' ? '不愿搭理他' : how === '转托' ? '手上的事太多' : '照礼回他一书';
+    } else if (item.kind === '交办') {
+      will += (d.xin - 50) * 0.3 + (d.li - 50) * 0.2;
+      how = d.stress >= 75 ? '拖' : will >= 24 ? '照办' : will >= 12 ? '拖' : '打折扣';
+      why = how === '照办' ? '分内的事' : how === '拖' ? (d.stress >= 75 ? '手上的事太多，先放一放' : '不情愿，先看看风向') : '心里不服，面上应着';
+    } else if (item.kind === '详文') {
+      how = d.stress >= 75 || t.caution > 0.3 && seed % 3 === 0 ? '压下' : d.li >= 65 && seed % 4 === 0 ? '转呈' : will >= 16 ? '准' : '驳';
+      why = how === '压下' ? '先放一放再议' : how === '转呈' ? '不敢自专' : how === '准' ? '照例该准' : '信不过他';
+    } else {
+      will += t.greed * 20 - (Number(ch.integrity == null ? 50 : ch.integrity) - 50) * 0.6;
+      how = will >= 30 ? '收' : '不收';
+      why = how === '收' ? '却之不恭' : '无功不受禄';
+    }
+    return { how: how, why: why, rule: false, tone: will >= 50 ? '热' : will < 22 ? '冷' : '平', seed: seed };
+  }
   function dueCandidates(ch, related) {
     var D = domain(), candidates = [];
     related.forEach(function (p) {
@@ -940,7 +966,7 @@
     var planning = root.GM && root.GM._npcActionState && root.GM._npcActionState.planning || {}, pending = Array.isArray(planning.pending) ? planning.pending.filter(function (q) { return q && q.actorId === String(ch && ch.id) && q.status === 'pending'; }) : [];
     return { ordinaryMode: 'local', localDue: localOnlyDue(ch), planningPending: pending.length, modelRequired: pending.length > 0, compatibilityPath: true };
   }
-  NPC.LocalAI = { config: config, wake: wake, meetingEvent: meetingEvent, candidates: candidates, inclination: inclination, scheduleEntry: scheduleEntry, localOnlyDue: localOnlyDue, routingStatus: routingStatus,
+  NPC.LocalAI = { config: config, wake: wake, meetingEvent: meetingEvent, candidates: candidates, inclination: inclination, respond: respond, scheduleEntry: scheduleEntry, localOnlyDue: localOnlyDue, routingStatus: routingStatus,
     requestPublicTransfer: requestPublicTransfer, createDutyMatter: createDutyMatter, authorizeDutyMatter: authorizeDutyMatter,
     officeRequestPreparation: officeRequestPreparation, renderDutyPanel: renderDutyPanel, runDutyChoices: runDutyChoices,
     dutyEvidence: dutyEvidence, dutyMatter: dutyMatter, dutyMatterOptions: dutyMatterOptions, dutyAssignments: dutyAssignments };

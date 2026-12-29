@@ -985,7 +985,7 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-world.js?v=20261213-vassal"></script>
 <script src="tm-memorials.js?v=20261228-actor-acts"></script>
 <script src="tm-person.js?v=20261228-actor-acts"></script><!-- 人物实体(人1)·一个人只有一份「他是谁」·问对经此拼装(逐字不变)·另有精简档 -->
-<script src="tm-own-record.js?v=20261228-actor-acts"></script><!-- 本人言行记录·一个人只有一份(同志 12-28)·各场合扮他都从这里读回自己说过写过收到过的 -->
+<script src="tm-own-record.js?v=20261229-actor-kernel"></script><!-- 本人言行记录·一个人只有一份(同志 12-28)·各场合扮他都从这里读回自己说过写过收到过的 -->
 <script src="tm-wendui.js?v=20261228-actor-acts"></script>
 <script src="tm-wendui-persona-views.js?v=20261228-actor-acts"></script>
 <script src="tm-memorial-exhibit.js?v=20261223-satchel4"></script>
@@ -1020,22 +1020,22 @@ console.log('天命游戏脚本开始加载...');
 <!-- R133 (2026-04-25) tm-npc-engine 拆分 → engine + decision -->
 <script src="tm-npc-engine.js?v=20260928-release1353"></script>
 <script src="tm-npc-action-ledger.js?v=20260929-local-npc"></script>
-<script src="tm-npc-decision.js?v=20260929-local-npc"></script>
-<script src="tm-npc-decision-ai-driven.js?v=20260929-local-npc"></script>
+<script src="tm-npc-decision.js?v=20261229-actor-kernel"></script>
+<script src="tm-npc-decision-ai-driven.js?v=20261229-actor-kernel"></script>
 <script src="tm-office-tenure.js?v=20261002-office-tenure"></script>
 <script src="tm-political-actions.js?v=20261215-referee-intake7"></script>
   <script src="tm-npc-daily-activities.js?v=20260929-local-npc"></script>
-  <script src="tm-npc-local-ai.js?v=20260929-local-npc"></script>
+  <script src="tm-npc-local-ai.js?v=20261229-actor-kernel"></script>
   <script src="tm-npc-daily-ui.js?v=20260929-local-npc"></script>
 <!-- R111+R127 拆分 tm-game-engine.js → launch + player-settings + player-core + hongyan-office + game-loop -->
 <script src="tm-promotion.js?v=20260928-release1353"></script>
 <script src="tm-gongming.js?v=20260928-release1353"></script>
 <script>window.TMStartupPhases.transition('world', { boundary: 'tm-launch' });</script>
 <script src="tm-launch.js?v=20260928-release1353"></script>
-<script src="tm-player-settings.js?v=20260930-context-detection"></script>
+<script src="tm-player-settings.js?v=20261229-actor-kernel"></script>
 <script src="tm-player-core.js?v=20261213-vassal"></script>
-<script src="tm-courier-letters.js?v=20261228-actor-acts"></script>
-<script src="tm-act-kinds.js?v=20261228-actor-acts"></script><!-- 行动的种类目录(推演两分·演1)·八种，每种六格 -->
+<script src="tm-courier-letters.js?v=20261229-actor-kernel"></script>
+<script src="tm-act-kinds.js?v=20261229-actor-kernel"></script><!-- 行动的种类目录(推演两分·演1)·八种，每种六格 -->
 <script src="tm-acts.js?v=20261228-actor-acts"></script><!-- 行动单(推演两分·演1)·所有人做事用同一张单子·须在鸿雁之后(同一封信先认鸿雁那本) -->
 <script src="tm-hongyan-office.js?v=20261228-actor-acts"></script>
 <script src="tm-game-ui-shell.js?v=20261228-actor-acts"></script>
@@ -1161,8 +1161,8 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-start-preparation.js?v=20260928-release1353"></script>
 <script src="tm-start-commit.js?v=20260928-release1353"></script>
 <script src="tm-start-selector.js?v=20260928-release1353"></script>
-<script src="tm-patches.js?v=20261214-start-relations"></script>
-<script src="tm-patches-start.js?v=20261214-start-relations"></script><!-- 立项拆分：剧本启动链(_tmStart*/开场仪典/startGame/doActualStart)·紧挨 patches 之后保序·勿动位置 -->
+<script src="tm-patches.js?v=20261229-actor-kernel"></script>
+<script src="tm-patches-start.js?v=20261229-actor-kernel"></script><!-- 立项拆分：剧本启动链(_tmStart*/开场仪典/startGame/doActualStart)·紧挨 patches 之后保序·勿动位置 -->
 <!-- R17-R22: 从 tm-patches.js 抽离的子模块（加载在 patches 之后覆盖原版） -->
 <script src="tm-military-ui.js?v=20260928-release1353"></script>
 <script src="tm-world-view.js?v=20260928-release1353"></script>
@@ -1427,15 +1427,19 @@ console.log('天命游戏脚本开始加载...');
 <!-- 逐块行军（11-23 同志定乙）：军令记在 GM.marchOrders，按地块沿路走，日行一舍；与人物赶路同一套路程 -->
 <script src="tm-army-march.js?v=20261123-region-march"></script>
 <!-- 绝对日序时间线（时钟·时2，2026-12-06）：到达、期限、带日子的账到日验依据兑现与作废回案 -->
-<script src="tm-timeline.js?v=20261215-referee-case-review"></script>
+<script src="tm-timeline.js?v=20261229-actor-kernel"></script>
 <!-- 即时时钟与统一 30 日月结（时钟·时1，2026-12-05）：停/一二三速三剧本同速、全游戏统一一月一结 -->
-<script src="tm-clock.js?v=20261223-clock-resume"></script>
+<script src="tm-clock.js?v=20261229-actor-kernel"></script>
 <!-- 附身引擎（换人·换1，2026-12-06）：附身与继位拆开、草稿精力按人隔离、玩家所为入本人记忆 -->
-<script src="tm-player-possess.js?v=20261206-possess-phase1"></script>
+<script src="tm-player-possess.js?v=20261229-actor-kernel"></script>
 <!-- 席位内核（换人·换2，2026-12-06）：官职/所掌/五渠道矩阵/羁束失位/案头来源/视野纯只读现算 -->
 <script src="tm-seat.js?v=20261206-seat-phase2"></script>
 <!-- 推演按视角内核（换人·换3，2026-12-06）：世界层与视角层两分、上场两圈、三档词表、皇帝AI粗办与年谱邸报 -->
 <script src="tm-perspective-infer.js?v=20261206-perspective-phase3"></script>
+<script src="tm-actor-log.js?v=20261229-actor-kernel"></script><!-- 演员日志的本机存处(推演两分·演2) -->
+<script src="tm-actor-mind.js?v=20261229-actor-kernel"></script><!-- 演员线·他心里的东西:交接、扮演想法、常例、对人的看法 -->
+<script src="tm-actor-inbox.js?v=20261229-actor-kernel"></script><!-- 演员线·今天有什么到了谁手里 -->
+<script src="tm-actors.js?v=20261229-actor-kernel"></script><!-- 演员内核(推演两分·演2)·挂在日拍上·须在时间线、行动单、驿递、按视角推演之后 -->
 <script src="tm-circuit-governance.js?v=20260928-release1353"></script>
 <script src="tm-circuit-governor-effects.js?v=20260928-release1353"></script>
 <!-- 地图标签几何/碰撞由正式地图首次渲染时通过 TM.Features 加载；地图可先用安全 fallback。 -->

@@ -1067,6 +1067,8 @@
     opts = opts || {};
     var empty = { ok: true, processed: 0, replied: 0, declined: 0, failed: 0, skipped: 0 };
     if (!G || typeof G !== 'object') return { started: false, count: 0, promise: Promise.resolve(empty) };
+    // 开了「人物自己动」，收信的人自己拿主意（tm-actors.js），这里不再另问一个他
+    if (TM.Actors && TM.Actors.on(G)) return { started: false, count: 0, promise: Promise.resolve(empty) };
     var cfg = opts.P || global.P || {};
     var caller = opts.call || (typeof global.callAI === 'function' ? global.callAI : null);
     var hasKey = !!(opts.call || (cfg.ai && str(cfg.ai.key)) || (cfg.api && str(cfg.api.key || cfg.api.apiKey)));

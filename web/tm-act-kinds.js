@@ -87,7 +87,9 @@
     },
     act: function (G, sheet, ctx) {
       if (forCrowd(sheet)) return { ok: true, did: [{ what: '贴出', at: names(sheet) || sheet.at }], arrivals: [] };
-      var me = TM.Player && TM.Player.getCharacter(G), up = people(sheet).filter(function (t) { return sameId(t, me) && typeof root._tmSendMemorial === 'function'; })[0];
+      // 答玩家来的那封信，照回信办，来信那头才算有了下文；另起一件的才是奏疏
+      var me = TM.Player && TM.Player.getCharacter(G), ask = /^letter:/.test(sheet.cause || '') ? letterOf(G, sheet.cause) : null, answering = ask && sameId({ id: ask.fromId }, me) && TM.CourierLetters.canReply(G, ask, ctx.ch);
+      var up = people(sheet).filter(function (t) { return sameId(t, me) && !answering && typeof root._tmSendMemorial === 'function'; })[0];
       if (!up) return mailAll(G, sheet, ctx, sheet.text, { type: 'report', what: '发出', urgency: 'urgent', reply: true });
       var sent = root._tmSendMemorial(ctx.ch, { title: sheet.title, type: sheet.sub, content: sheet.text });
       return sent.ok ? { ok: true, did: [{ what: '递上', ref: 'memorial:' + sent.memorial.id }], arrivals: [{ what: '奏疏', ref: 'memorial:' + sent.memorial.id, to: { id: str(up.id), name: up.name }, day: sent.day }] } : no(sent.why);

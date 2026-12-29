@@ -50,6 +50,7 @@
       head: str(raw.head),
       text: str(raw.text),
       mark: str(raw.mark),
+      pin: raw.pin === true,                     // 不论隔了多久都带上：上回自己记下的打算
       // 怎么知道的：亲历，或听谁说的
       via: str(raw.via) || '亲历',
       from: raw.via && raw.via !== '亲历' ? str(raw.from) : '',
@@ -102,7 +103,7 @@
       return { e: e, hit: tokens.reduce(function (n, t) { return n + (e.text.indexOf(t) >= 0 || e.head.indexOf(t) >= 0 ? 1 : 0); }, 0) };
     }).filter(function (x) { return x.hit > 0; }).sort(function (a, b) { return b.hit - a.hit || timeOf(b.e) - timeOf(a.e); })
       .slice(0, RECALL).map(function (x) { return x.e; });
-    var chosen = near.concat(old);
+    var chosen = near.concat(old, all.filter(function (e) { return e.pin; }));
     return all.filter(function (e) { return chosen.indexOf(e) >= 0; });
   }
 
@@ -119,9 +120,9 @@
       + rows.map(function (e) { return '· ' + lineOf(e, now); }).join('\n') + '\n';
   }
 
-  /** 一行：名单里由模型替好几个人执笔时用（奏疏） */
+  /** 一行：名单里由模型替好几个人执笔时用（奏疏）。一张纸上写着好几个人，心思不能带，带了就等于说给别人听 */
   function line(G, ch, opts) {
-    var rows = of(G, ch).filter(function (e) { return e.mine; }).slice(-((opts && opts.said) || 2)), now = today(G);
+    var rows = of(G, ch).filter(function (e) { return e.mine && e.layer !== 'mind'; }).slice(-((opts && opts.said) || 2)), now = today(G);
     return rows.map(function (e) { return lineOf(e, now, (opts && opts.chars) || 90); }).join('；');
   }
 

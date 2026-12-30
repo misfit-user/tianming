@@ -11,7 +11,7 @@
   if (TM.ActorInbox) return;
 
   // 〔初值〕同一条账 120 日后不再记着；压力过 80 算心里憋屈；开着演员以前早有的交办不回头补问
-  var KEEP_SEEN = 120, STRAIN = 80;
+  var KEEP_SEEN = 120, STRAIN = 80, DONE = /^(completed|failed|cancelled|superseded)$/;
   // 先后（5.4）：冲着他来的 1，眼前的大事 2，到期的 3，保底 3.5，例行 4
   var RANK = { 信: 1, 交办: 1, 详文: 1, 馈赠: 1, 来见: 1, 奉命: 1, 眼前: 2, 场合: 2, 到期: 3, 保底: 3.5, 例行: 4 };
 
@@ -85,16 +85,23 @@
     Object.keys(G._npcCommitments || {}).forEach(function (name) {
       arr(G._npcCommitments[name]).forEach(function (c) {
         var ch = c && c.task && !c._retiredPersonnel ? find(c.actorId, name) : null;
-        if (!ch || /^(completed|failed|cancelled)$/.test(str(c.status))) return;
+        if (!ch || DONE.test(str(c.status))) return;
         var far = /letter|edict/.test(str(c.sourceType)) ? road(ch) : 0, due = Number(c.dueDay) || 0;
         if (c.sourceType !== 'letter') each(ch, { id: 'order:' + c.id, ref: 'order:' + c.id, kind: '奉命', day: Math.max(day, (Number(c.assignedDay) || day) + far), from: from, title: '奉命办一件差事', text: str(c.task) + (due ? '（限第' + Math.round(due) + '日）' : ''), thread: 'order:' + c.id }, first && day - (Number(c.assignedDay) || 0) > 3);
         if (due && day >= due) each(ch, { id: 'order-due:' + c.id, ref: 'order:' + c.id, kind: '到期', day: day, from: from, title: '差事到限', text: '奉命办的「' + clip(c.task, 160) + '」今日到限，眼下是' + (str(c.feedback) || '还没有回话'), thread: 'order:' + c.id }, first && day - due > 3);
       });
     });
     arr(G._edictTracker).forEach(function (t) {
-      var ch = t && str(t.assignee) && !/^(completed|failed|cancelled|superseded)$/.test(str(t.status)) ? find('', t.assignee) : null;
+      var ch = t && str(t.assignee) && !DONE.test(str(t.status)) ? find('', t.assignee) : null;
       if (ch) each(ch, { id: 'edict:' + t.id + ':' + str(ch.id), ref: 'edict:' + t.id, kind: '奉命', day: day + road(ch), from: from, title: '有一道令归你经手', text: str(t.content).slice(0, 1200) + (str(t.feedback) ? '（办到这一步：' + clip(t.feedback, 160) + '）' : ''), thread: 'edict:' + t.id }, first);
     });
+  }
+  /** 这件差事还没了结：等着问他的时候办完了、撤了，就不必再问 */
+  function afoot(G, item) {
+    var id = str(item.ref).replace(/^(order|edict):/, ''), row = null;
+    if (/^order:/.test(item.ref)) Object.keys(G._npcCommitments || {}).some(function (n) { return (row = arr(G._npcCommitments[n]).filter(function (c) { return c && str(c.id) === id && !c._retiredPersonnel; })[0]); });
+    else if (/^edict:/.test(item.ref)) row = arr(G._edictTracker).filter(function (t) { return t && str(t.id) === id; })[0];
+    return !!row && !DONE.test(str(row.status));
   }
   // 时间线今日兑现的账，依据里有他
   function fallout(G, day, find, each, timeline) {
@@ -155,5 +162,5 @@
     return out;
   }
 
-  TM.ActorInbox = { RANK: RANK, collect: collect, coming: coming, free: free };
+  TM.ActorInbox = { RANK: RANK, collect: collect, coming: coming, afoot: afoot, free: free };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -16,6 +16,8 @@
   // 〔初值〕每 30 日 24 次，留 8 次给冲着人来的事；同时想的至多 3 个；最晚收到后 3 日落，没人等着的（例行、保底）放宽到 8 日，免得快档下钟老停；路上还剩 3 日以内的趁早想；同一对人 30 日 3 轮；
   // 赋予人格至多 6 人，每 10 日想一次；最强的 3 方之主每 30 日、别的轮着来，隔 2 日叫一个；没轮上的当日至多本地办 6 件，余下明日
   var LIMITS = { quota: 24, days: 30, keep: 8, parallel: 3, land: 3, easy: 8, early: 3, pair: 3, souls: 6, soulDays: 10, leadDays: 30, leads: 3, turnDays: 2, local: 6, acts: 6, inbox: 12, watch: 40 };
+  // 本地不会应的，留在他手上等下一回问他：等满几日就过了时候；0 是跟着差事走，差事了结才不再提。没列的（例行、保底）是代码自己催的，误了就算
+  var WAITS = { 奉命: 0, 到期: 0, 来见: 30, 眼前: 30, 场合: 30 };
   var FLOORS = { 奏疏: 2, 文事: 0, 来信: 0, 求见: 0 };
   var SLOTS = 12;
 
@@ -113,8 +115,23 @@
     p.inbox = arr(p.inbox);
     if (p.inbox.some(function (x) { return x.id === item.id; })) return;
     p.inbox.push(item);
-    if (p.inbox.length > LIMITS.inbox) p.inbox.splice(p.inbox.findIndex(function (x) { return TM.ActorInbox.RANK[x.kind] >= 2; }) >= 0 ? p.inbox.findIndex(function (x) { return TM.ActorInbox.RANK[x.kind] >= 2; }) : 0, 1);
+    // 堆得太多，先放下不冲着他来的那几样里最早的；信、文书、差事一件不丢
+    var spare = p.inbox.length > LIMITS.inbox ? p.inbox.filter(function (x) { return TM.ActorInbox.RANK[x.kind] >= 2 && WAITS[x.kind] !== 0; })[0] : null;
+    if (spare) pass(G, ch, spare, '手上的事太多，顾不上了');
   }
+  /** 这一件不再问他了：从手上拿走，日志里留一笔为什么 */
+  function pass(G, ch, item, why) {
+    var p = M().of(G, ch);
+    p.inbox = arr(p.inbox).filter(function (x) { return x !== item; });
+    if (WAITS[item.kind] != null) M().log(G, { id: 'pass:' + item.id, day: M().today(G), who: str(ch.id), name: ch.name, got: [brief(item)], passed: why, rows: [] });
+  }
+  /** 没问成的放回他手上，过三日再问；问过两回都没成的不再问 */
+  function retry(G, ch, item, tried) {
+    var n = (Number(item.tried) || 0) + (tried ? 1 : 0), p = M().of(G, ch), back = Object.assign({}, item, { tried: n, rest: tried ? M().today(G) + 3 : 0 });
+    if (n >= 2) pass(G, ch, item, '问了两回都没问成'); else p.inbox = [back].concat(arr(p.inbox));
+  }
+  // 手上有新到的；等着轮上的旧事不算，免得他为一件轮不上的事别的都不动了
+  function fresh(p) { return arr(p.inbox).some(function (x) { return !x.waited; }); }
   function rankOf(items) { return items.reduce(function (n, x) { return Math.min(n, TM.ActorInbox.RANK[x.kind] || 4); }, 9); }
   function nudge(kind, id, day, title, text, more) { return Object.assign({ id: id, ref: id, kind: kind, day: day, from: { id: '', name: '', office: '' }, title: title, text: text, thread: id }, more || {}); }
 
@@ -126,7 +143,7 @@
       if (day - Math.max(Number(r.day) - LIMITS.soulDays, p && p.lastDay != null ? p.lastDay : -999) >= LIMITS.soulDays) put(G, ch, nudge('例行', 'think:' + str(ch.id) + ':' + day, day, '静下来想一想', '这些日子没有人催你。看看手上的事、周围的人，想做什么就做什么；不想动也行。'));
     });
     if (!hasModel(opts)) return;
-    var heads = leaders(G), last = function (ch) { var p = M().peek(G, ch); return p && p.lastDay != null ? p.lastDay : -999; }, idle = function (ch) { var p = M().peek(G, ch); return TM.ActorInbox.free(G, ch) && !(p && (p.flight || arr(p.inbox).length)); };
+    var heads = leaders(G), last = function (ch) { var p = M().peek(G, ch); return p && p.lastDay != null ? p.lastDay : -999; }, idle = function (ch) { var p = M().peek(G, ch); return TM.ActorInbox.free(G, ch) && !(p && (p.flight || fresh(p))); };
     var big = heads.filter(function (x, i) { return i < LIMITS.leads && idle(x.ch) && day - last(x.ch) >= LIMITS.leadDays; }).map(function (x) { return x.ch; });
     var rest = heads.slice(LIMITS.leads).map(function (x) { return x.ch; }).concat(cast(G, b, day).ids.map(function (id) { return charOf(G, id); })).filter(function (ch, i, all) { return ch && all.indexOf(ch) === i && idle(ch) && day - last(ch) >= LIMITS.soulDays; });
     rest = rest.map(function (ch, i) { return { ch: ch, i: i, last: last(ch) }; }).sort(function (a, c) { return a.last - c.last || a.i - c.i; }).map(function (x) { return x.ch; });
@@ -220,7 +237,7 @@
     opts = opts || {};
     if (!on(G)) return 0;
     var run = runtime(G), going = Object.keys(run.on).filter(function (k) { return run.on[k].going; }).length, sent = 0;
-    if (!hasModel(opts)) { arr(G.actors && G.actors.flights).forEach(function (f) { if (!f.reply && !slotOf(G, f).going) answered(G, f, { ok: false, why: '没有可用的模型' }); }); return 0; }
+    if (!hasModel(opts)) { arr(G.actors && G.actors.flights).forEach(function (f) { if (!f.reply && !slotOf(G, f).going) answered(G, f, { ok: false, none: true, why: '没有可用的模型' }); }); return 0; }
     arr(G.actors && G.actors.flights).forEach(function (f) {
       var s = slotOf(G, f), ch = charOf(G, f.who);
       if (f.reply || s.reply || s.going || going >= LIMITS.parallel || !ch) return;
@@ -276,7 +293,7 @@
     if (!held.length) return { applied: false, summary: '东西没到他手里，不必办了' };
     if (!f.reply || !f.reply.ok) {
       M().log(G, { id: f.id, day: M().today(G), who: str(ch.id), name: ch.name, got: held.map(brief), failed: str(f.reply && f.reply.why) || '没有回音', raw: str(f.reply && f.reply.raw), think: str(f.reply && f.reply.think), rows: [] });
-      held.forEach(function (x) { local(G, ch, x); });
+      held.forEach(function (x) { if (!local(G, ch, x) && WAITS[x.kind] != null) retry(G, ch, x, !(f.reply && f.reply.none)); });
       return { applied: true, summary: ch.name + '照例应了' };
     }
     land(G, ch, f, held);
@@ -395,7 +412,9 @@
     routine(G, b, today, opts);
 
     var rows = Object.keys(b.people).map(function (id) {
-      var p = b.people[id], items = p.flight ? [] : arr(p.inbox).filter(function (x) { return x.day <= today; });
+      var p = b.people[id], items;
+      p.inbox = arr(p.inbox).filter(function (x) { return WAITS[x.kind] !== 0 || I.afoot(G, x); });   // 差事已经了结的，不必再问他
+      items = p.flight ? [] : p.inbox.filter(function (x) { return x.day <= today && !(x.rest > today); });
       return items.length ? { ch: charOf(G, id), p: p, items: items, rank: rankOf(items), old: Math.min.apply(null, items.map(function (x) { return x.day; })) } : null;
     }).filter(Boolean).sort(function (a, c) { return a.rank - c.rank || a.old - c.old || (a.p.lastDay || -999) - (c.p.lastDay || -999) || (str(a.ch && a.ch.id) < str(c.ch && c.ch.id) ? -1 : 1); });
     rows.forEach(function (x) {
@@ -406,8 +425,20 @@
       // 同一对人来回太多的转本地；别的件还照想
       var tired = isSoul ? [] : x.items.filter(function (i) { return i.from && str(i.from.id) && pairs(b, today, str(ch.id), str(i.from.id)) >= LIMITS.pair; }), rest = x.items.filter(function (i) { return tired.indexOf(i) < 0; });
       over = floor && !isSoul && used(b, today) >= LIMITS.quota;
-      if (model && rest.length && (isSoul || floor || afford(b, today, str(ch.id), rankOf(rest))) && start(G, b, ch, rest, today, { soul: isSoul, over: over })) { out.started++; rest = []; }
+      // 本地不会应的搭着这一回一起问；等了几日的旧事不占冲着人来的那几次
+      var ask = rest.concat(tired.filter(function (i) { return WAITS[i.kind] != null; })).slice(0, LIMITS.inbox), rank = rankOf(rest);
+      if (rank === 2 && rest.every(function (i) { return i.waited; })) rank = 3;
+      if (model && rest.length && (isSoul || floor || afford(b, today, str(ch.id), rank)) && start(G, b, ch, ask, today, { soul: isSoul, over: over })) {
+        out.started++;
+        tired = tired.filter(function (i) { return ask.indexOf(i) < 0; });
+        rest = rest.filter(function (i) { return ask.indexOf(i) < 0; });
+      }
       tired.concat(rest).forEach(function (i) {
+        if (WAITS[i.kind] != null) {
+          if (WAITS[i.kind] && today - i.day >= WAITS[i.kind]) pass(G, ch, i, '等了' + WAITS[i.kind] + '日没轮上，过了时候');
+          else { i.waited = true; out.waiting++; }
+          return;
+        }
         if (out.local >= LIMITS.local && M().HOWS[i.kind]) { out.waiting++; return; }
         p.inbox = p.inbox.filter(function (y) { return y !== i; });
         if (local(G, ch, i)) out.local++;
@@ -416,7 +447,7 @@
     // 路上的信趁早想：手上没别的事、名额还宽的收信人
     if (model) I.coming(G, today, LIMITS.early).forEach(function (x) {
       var p = M().of(G, x.ch);
-      if (p.flight || arr(p.inbox).length || b.seen[x.item.id] != null || pairs(b, today, str(x.ch.id), str(x.item.from.id)) >= LIMITS.pair || !(soul(G, x.ch) || afford(b, today, str(x.ch.id), 1))) return;
+      if (p.flight || fresh(p) || b.seen[x.item.id] != null || pairs(b, today, str(x.ch.id), str(x.item.from.id)) >= LIMITS.pair || !(soul(G, x.ch) || afford(b, today, str(x.ch.id), 1))) return;
       if (start(G, b, x.ch, [x.item], today, { early: true, soul: soul(G, x.ch) })) { b.seen[x.item.id] = today; out.started++; }
     });
     return out;

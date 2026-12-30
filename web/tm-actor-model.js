@@ -184,9 +184,9 @@
   }
 
   // ─── 拼 ───
-  function itemText(x, i) {
+  function itemText(x, i, today) {
     var who = x.from && x.from.name ? '，' + x.from.name + (x.from.office ? '（' + clip(x.from.office, 18) + '）' : '') + '给你的' : '';
-    return '件' + (i + 1) + '（' + x.kind + who + (x.again ? '，先前想过一回，又有新的来' : '') + '）' + x.title + '：\n' + str(x.text);
+    return '件' + (i + 1) + '（' + x.kind + who + (x.again ? '，先前想过一回，又有新的来' : '') + (x.waited && today - x.day >= 1 ? '，' + Math.round(today - x.day) + '日前的事' : '') + '）' + x.title + '：\n' + str(x.text);
   }
   function request(G, ch, f) {
     var P = root.P || {}, today = TM.ActorMind.today(G), p = TM.ActorMind.peek(G, ch) || {}, seat = null, list = [], topic = f.items.map(function (x) { return x.title + ' ' + clip(x.text, 80); }).join(' ');
@@ -197,7 +197,7 @@
     if (p.handoff) part('上回留给你的交接（' + (p.handoff.by === '附身' ? '那些日子是他亲自办的，照他办过的事记下' : '你上回扮他时写的') + '，' + ago(today - p.handoff.day) + '）', p.handoff.text);
     if (p.thought) part('上回扮他时的想法', p.thought.text);
     part('他留着的常例', rule);
-    var last = arr(G.actors && G.actors.log).filter(function (r) { return r.who === str(ch.id); }).slice(-1)[0];
+    var last = arr(G.actors && G.actors.log).filter(function (r) { return r.who === str(ch.id) && !r.passed; }).slice(-1)[0];
     part('上回没办成的', arr(last && last.rows).filter(function (r) { return !r.ok; }).map(function (r) { return r.part + '第' + (r.line + 1) + '行：' + r.why; }));
     list.push('【他是谁】以下都是他本人的底子和他自己的记忆。\n' + TM.Person.brief(ch, { occasion: 'actor', detail: 'full', topic: topic, skipRecord: ['handoff:' + str(ch.id)].concat(f.items.map(function (x) { return x.ref; })) }));
     part('手上有什么', hands(G, ch, seat, got));
@@ -205,7 +205,7 @@
     part('当地都知道的', news.local);
     part('同在一地、见得着的人', who.here.join('、'));
     part('他找得到的人（写信、托事只找这些和上面那些人，别的名字不要写）', who.far.join('、'));
-    part('这回到他手里的', f.items.map(itemText).join('\n\n'));
+    part('这回到他手里的', f.items.map(function (x, i) { return itemText(x, i, today); }).join('\n\n'));
     if (f.items.some(function (x) { return x.want; })) part('这回要交的', '「做」里要有' + f.items.map(function (x) { return x.want; }).filter(Boolean).join('、') + '。');
     part('他能做的（照抄格式，把字换成他的）', able(seat, got, f));
     part('今天', dateText(G, today) + '。现在就照上面的规矩，扮' + ch.name + '，交回 <<<人 ' + ch.name + ' 到 人毕>>> 这一整块。' + (arr(p.lost).length ? '上回漏了' + p.lost.join('、') + '，这回别漏。' : ''));

@@ -75,7 +75,7 @@ const quietDown = (c) => { c.P.conf.actorFloors = { 奏疏: 0, 文事: 0, 来信
     d.TM.Actors.setThinker(null); near.location = wei.location;
     const g2 = Acts.submit(D, { who: near, kind: '动', sub: 'gift_present', to: wei, amounts: { money: 20 }, text: '再敬' }), state = () => Acts.get(D, g2.id).receipt.give.state;
     await A.go(d, 1); assert.equal(state(), '待收');
-    d.TM.ActorMind.addStanding(D, wei, { on: '馈赠', do: '收', why: '来者不拒' }); await A.go(d, 1); assert.equal(state(), '已收');
+    d.TM.ActorMind.addStanding(D, wei, { on: '馈赠', do: '收', why: '来者不拒' }); await A.go(d, 1); assert.equal(state(), '愿收');
   });
 
   await test('保底：过了三分之二还不够才叫，至多叫玩家设的那几次；设成零不叫；名额满了也叫，记超出', async () => {

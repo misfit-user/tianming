@@ -20,6 +20,8 @@ const own = (c, x) => c.TM.OwnRecord.text(c.GM, x);
 const letterOf = (c, ref) => c.GM.letters.find((l) => 'letter:' + l.id === ref);
 /** 案单上看得见的件：裁判的案卷真拼一遍 */
 const docket = (c) => c.TM.Referee.Casebook.assemble(c.GM, c.P, {}).docket.items();
+/** 案单上这张单子写给裁判看的那一段 */
+const textOf = (c, id) => c.TM.Matters.inspect(c.GM, {}).candidates.filter((x) => x.key.includes(id + '#')).map((x) => JSON.stringify(x)).join('\n');
 const onDocket = (c, id) => docket(c).filter((it) => Array.from(it.keys).some((k) => k.startsWith('act:' + id + '#')));
 
 /** 管着一处有粮的仓的人 */
@@ -68,13 +70,13 @@ const place = (name) => ({ type: 'region', id: 'r-' + name, name });
     assert.equal(wall.news[0].layer, '地方');
   });
 
-  await test('批：准、驳、转呈、压下当场定，都不进案；压下的到日他自己再拿起来', async () => {
+  await test('批：准、驳、转呈、压下当天定；准了的落到实处怎样进案，别的不进；压下的到日他自己再拿起来', async () => {
     const send = (text) => { const r = tq.TM.CourierLetters.dispatch(G, { fromChar: hu, toChar: yang, content: text, letterType: 'report', urgency: 'extreme' }); return r.letter; };
     const texts = ['请发种粮', '请调驿马', '请留秋粮', '请缓征'], ls = texts.map(send);
     await A.walk(tq, ls[0]._deliveryDay - A.day(tq) + 1);
     const on = (i) => 'letter:' + ls[i].id;
     const ok = go({ who: yang, kind: '批', on: on(0), verdict: '准', text: '着速办。' });
-    assert.equal(from(ok), ''); assert.match(letterOf(tq, ok.arrivals[0].ref).content, /^准。着速办/);
+    assert.equal(from(ok), '令下'); assert.match(textOf(tq, ok.id), /所准的是胡廷宴来文「请发种粮」/); assert.match(letterOf(tq, ok.arrivals[0].ref).content, /^准。着速办/);
     assert.equal(ls[0]._replyLetterId, letterOf(tq, ok.arrivals[0].ref).id, '来文算复了');
     assert.match(go({ who: yang, kind: '批', on: on(0), verdict: '驳', text: '前批作废。' }).whyNot, /已经批过/);
     assert.equal(from(go({ who: yang, kind: '批', on: on(1), verdict: '驳', text: '驿马不敷。' })), '');
@@ -91,13 +93,13 @@ const place = (name) => ({ type: 'region', id: 'r-' + name, name });
     assert.match(go({ who: cui, kind: '批', on: on(3), verdict: '准' }).whyNot, /不在他案头/);
   });
 
-  await test('见：同在一地才见得成，说的话成了两人共知；公开的不进案，密会进一条「有没有人察觉」', () => {
+  await test('见：同在一地才见得成，说的话成了两人共知；谈出什么结果进案，密会连有没有人察觉一起判', () => {
     const open = go({ who: wei, kind: '见', to: cui, text: '议边饷', said: [{ who: wei, text: '崔公且压着蓟镇的册子' }, { who: cui, text: '下官明白，三日内压下' }] });
-    assert.equal(from(open), '');
+    assert.equal(from(open), '会面'); assert.match(open.suspense[0].title, /谈出什么结果$/);
     assert.ok(own(tq, cui).includes('三日内压下') && own(tq, cui).includes('且压着蓟镇的册子') && own(tq, wei).includes('且压着蓟镇的册子'));
     assert.ok(!own(tq, wang).includes('蓟镇的册子'));
     const dark = go({ who: wei, kind: '见', to: cui, secret: true, text: '议废立' });
-    assert.equal(from(dark), '暗事'); assert.equal(dark.news.length, 0);
+    assert.equal(from(dark), '会面'); assert.match(dark.suspense[0].title, /^密会.*有没有人察觉$/); assert.equal(dark.news.length, 0);
     assert.match(go({ who: wei, kind: '见', to: mao, text: '议边饷' }).whyNot, /不在一地/);
   });
 
@@ -112,13 +114,15 @@ const place = (name) => ({ type: 'region', id: 'r-' + name, name });
     assert.equal(Array.from(Acts.split({ who: { id: 'a', name: '甲' }, kind: '行', to: [{ type: 'place', name: '辽阳' }], args: { risky: true } }), (s) => s.from).join(), '天运');
   });
 
-  await test('动：发兵当场开拔，打成怎样进案；不归他带的兵不拦死，写明越权让他自己选', () => {
-    const army = tq.TM.Seat.of(mao.id, G).charges.armies[0];
-    const over = go({ who: hu, kind: '动', sub: '发兵', to: { type: 'place', name: '宁远城' }, amounts: { soldiers: army.soldiers }, args: { army: army.id } });
-    assert.equal(over.ok, false); assert.match(over.over, /不归他带/); assert.equal(Array.from(over.choose).join(), '请示,擅行');
-    const r = go({ who: mao, kind: '动', sub: '发兵', to: { type: 'place', name: '宁远城' }, amounts: { soldiers: army.soldiers }, args: { army: army.id } });
-    assert.equal(from(r), '天运'); assert.ok(G.marchOrders.some((o) => o.armyId === army.id && o.status === 'marching'));
-    assert.match(go({ who: mao, kind: '动', sub: '发兵', to: { type: 'place', name: '锦州' }, amounts: { soldiers: army.soldiers }, args: { army: army.id } }).whyNot, /已在路上/);
+  await test('动：发兵当天只写军令，兵不动，成行没有、打成怎样都进案；不归他带的不拦，写明越权交裁判', () => {
+    const army = tq.TM.Seat.of(mao.id, G).charges.armies[0], real = G.armies.find((a) => a.id === army.id), was = [real.location, real.garrison, G.marchOrders.length];
+    const raw = { kind: '动', sub: '发兵', to: { type: 'place', name: '宁远城' }, amounts: { soldiers: army.soldiers }, args: { army: army.id } };
+    const r = go(Object.assign({ who: mao }, raw)), it = onDocket(tq, r.id)[0];
+    assert.equal(from(r), '令下'); assert.equal(did(r), '军令已写下'); assert.deepEqual([real.location, real.garrison, G.marchOrders.length], was, '兵没动');
+    assert.match(textOf(tq, r.id), /单子 act-.*一样没动.*soldiers.*army .*眼下在/); assert.match(textOf(tq, r.id), /行动·发兵/); assert.ok(it);
+    const over = go(Object.assign({ who: hu }, raw));
+    assert.equal(over.ok, true); assert.match(over.over, /不归他带/); assert.match(textOf(tq, over.id), /越权：这支兵不归他带/);
+    assert.match(go(Object.assign({}, raw, { who: mao, args: { army: '没有这支' } })).whyNot, /查无此军/);
   });
 
   await test('动：数目空着的改按「自由」，不动库，效果全进案', () => {
@@ -126,21 +130,23 @@ const place = (name) => ({ type: 'region', id: 'r-' + name, name });
     assert.equal(Acts.get(G, r.id).kind, '自由'); assert.equal(from(r), '自由'); assert.equal(did(r), '');
   });
 
-  await test('动：馈赠分两步，收的人自己定收不收，收了才过账', () => {
+  await test('动：礼送到门上，银钱不动；收不收是对方自己那句话，过账归裁判，一份礼只立一件', () => {
     const w = () => [cui.resources.privateWealth.money, wei.resources.privateWealth.money], was = w();
     const gift = go({ who: cui, kind: '动', sub: 'gift_present', to: wei, amounts: { money: 500 }, text: '寿礼', secret: true });
-    assert.deepEqual(w(), was); assert.equal(gift.give.state, '待收'); assert.equal(from(gift), '暗事');
-    assert.ok(own(tq, cui).includes('对方还没说收不收'));
+    assert.equal(gift.give.state, '待收'); assert.equal(from(gift), '令下'); assert.match(own(tq, cui), /对方还没说收不收，还没见分晓/);
     assert.match(go({ who: wang, kind: '动', sub: '签收', to: cui, cause: gift.id }).whyNot, /没有等他收/);
-    assert.equal(go({ who: wei, kind: '动', sub: '签收', to: cui, cause: gift.id }).ok, true);
-    assert.deepEqual(w(), [was[0] - 500, was[1] + 500]);
-    const g = Acts.get(G, gift.id).receipt.give;
-    assert.equal(g.state, '已收'); assert.equal(g.before, cui.id); assert.equal(g.after, wei.id);
-    assert.match(go({ who: wei, kind: '动', sub: '签收', to: cui, cause: gift.id }).whyNot, /没有等他收/, '同一样东西只收一次');
+    const yes = go({ who: wei, kind: '动', sub: '签收', to: cui, cause: gift.id });
+    assert.equal(yes.ok, true); assert.equal(from(yes), '', '收不收记在送礼那张单子上，不另立一件');
+    assert.deepEqual(w(), was, '说了收下，银钱也还没动'); assert.equal(Acts.get(G, gift.id).receipt.give.state, '愿收');
+    assert.match(textOf(tq, gift.id), /500.*对方说收/);
+    assert.match(go({ who: wei, kind: '动', sub: '签收', to: cui, cause: gift.id }).whyNot, /没有等他收/, '同一样东西只答一次');
+    Acts.judged(G, [Object.assign({}, onDocket(tq, gift.id)[0], { status: 'closed', account: '银五百两过了账，东厂番子已经知道。', result: '已办' })]);
+    assert.match(own(tq, cui), /结果：已办/); assert.ok(!own(tq, cui).includes('番子'), '经过里他不知道的暗事不给他看'); assert.equal(onDocket(tq, gift.id).length, 0);
     const second = go({ who: cui, kind: '动', sub: 'gift_present', to: wang, amounts: { money: 300 }, text: '节敬' });
-    assert.equal(go({ who: wang, kind: '动', sub: '拒收', to: cui, cause: second.id }).ok, true);
-    assert.equal(cui.resources.privateWealth.money, was[0] - 500);
-    assert.ok(own(tq, cui).includes('对方没收'));
+    assert.equal(go({ who: wang, kind: '动', sub: '拒收', to: cui, cause: second.id }).ok, true); assert.ok(own(tq, cui).includes('对方说不收'));
+    // 旧档里送出去、没立过案的礼：对方答了才补一件；当场过过账的不再立
+    const old = Acts.get(G, second.id), row = G.acts.rows.find((r) => r.id === second.id); row.receipt.suspense = []; delete row.receipt.open; row.receipt.give.state = '待收';
+    assert.equal(go({ who: wang, kind: '动', sub: '签收', to: cui, cause: old.id }).ok, true); assert.equal(onDocket(tq, second.id).length, 1);
   });
 
   await test('作：存进文苑、赠人的照信送去；标了刺的才进案', () => {
@@ -160,9 +166,9 @@ const place = (name) => ({ type: 'region', id: 'r-' + name, name });
   await test('例四：崔呈秀夜遣心腹烧册子，碰上王承恩封存同一批册子，案单上并成一件撞车，玩家看不见', () => {
     const seal = go({ who: wang, kind: '自由', text: '封存辽饷旧册', keys: ['doc:辽饷旧册'], secret: true });
     const burn = go({ who: cui, kind: '自由', text: '遣人烧掉辽饷旧册', secret: true, with: ['崔府心腹'], agent: '心腹', keys: ['doc:辽饷旧册'] });
-    assert.equal(did(burn), '心腹动身'); assert.equal(from(burn), '自由、暗事');
+    assert.equal(did(burn), '心腹动身'); assert.equal(from(burn), '自由'); assert.match(burn.suspense[0].title, /有没有人察觉$/);
     const hit = onDocket(tq, burn.id);
-    assert.equal(hit.length, 1, '两条悬念和封存那条并成一件');
+    assert.equal(hit.length, 1, '和封存那条并成一件');
     assert.ok(Array.from(hit[0].keys).some((k) => k.startsWith('act:' + seal.id + '#')));
     assert.equal(hit[0].known, false); assert.equal(hit[0].publicTitle || '', '');
     assert.match(hit[0].note + JSON.stringify(tq.TM.Matters.inspect(G, {}).candidates.filter((x) => x.key.includes(burn.id))), /撞上了：王承恩/);
@@ -246,7 +252,7 @@ const place = (name) => ({ type: 'region', id: 'r-' + name, name });
     assert.ok(cz.includes(vow) && cz.includes('当面再奏'), '上朝的他记得问对里许的，也记得为什么没回信');
     const army = G.armies.find((a) => a.factionId === me.factionId && a.soldiers > 0 && !G.marchOrders.some((o) => o.armyId === a.id) && tq.MarchSystem.orderMarch(a.id, '宁远城').ok);
     const mv = G.acts.rows.at(-1);
-    assert.equal(mv.kind + mv.sub, '动发兵'); assert.equal(mv.args.army, army.id); assert.equal(from(mv.receipt), '天运', '遇敌打成怎样进案');
+    assert.equal(mv.kind + mv.sub, '动发兵'); assert.equal(mv.args.army, army.id); assert.equal(from(mv.receipt), '令下', '打成怎样进案'); assert.match(textOf(tq, mv.id), /不要再落：.*开拔/, '玩家的移防已经上路，写明不要再办');
   });
 
   await test('存读档、过月结，单子和悬念都在，本人照样记得', async () => {
@@ -289,21 +295,25 @@ const place = (name) => ({ type: 'region', id: 'r-' + name, name });
 
   const song = await A.open('绍宋');
   await A.walk(song, 30);
-  await test('例一、三：开仓三千石，仓里当场少三千，札付发出，百姓怎么应进案；暗中克扣三成，实发两千一、克下九百入私', () => {
-    const c = song, k = keeper(c, 7000, (ch) => !c.TM.CharacterEconomyLedger.isDeclared(ch)), T = c.TM.Acts, was = k.stock(), to = [place('安塞'), place('保安')];
-    const r = T.submit(c.GM, { who: k.ch, kind: '动', sub: '开仓', amounts: { grain: 3000 }, args: { store: k.store }, to });
-    assert.equal(r.ok, true, r.whyNot);
-    assert.equal(Math.round(was - k.stock()), 3000); assert.equal(did(r), '出仓3000石粮、札付发往安塞、保安'); assert.equal(from(r), '众人');
-    assert.match(r.suspense[0].title, /安塞、保安的百姓怎么应/);
-    const pw = k.ch.resources.privateWealth.grain, s = T.submit(c.GM, { who: k.ch, kind: '动', sub: '开仓', amounts: { grain: 3000 }, real: { grain: 2100 }, secret: true, with: ['户书'], args: { store: k.store }, to: [place('保安')] });
-    assert.equal(Math.round(was - k.stock()), 6000); assert.equal(k.ch.resources.privateWealth.grain - pw, 900);
-    assert.equal(from(s), '众人、暗事'); assert.equal(s.books.reported.grain, 3000); assert.equal(s.books.actual.grain, 2100);
-    assert.equal(Array.from(T.get(c.GM, s.id).knowers, (x) => x.name).join(), '户书');
-    assert.match(T.submit(c.GM, { who: k.ch, kind: '动', sub: '开仓', amounts: { grain: 9e8 }, args: { store: k.store }, to }).whyNot, /不够/);
+  await test('例一、三：开仓三千石，当天仓里一石不动，札付照发，粮动不动、百姓怎么应都进案；暗中克扣三成写成两份数，只裁判看得到', () => {
+    const c = song, k = keeper(c, 7000), T = c.TM.Acts, was = k.stock(), to = [place('安塞'), place('保安')], priv = () => JSON.stringify(k.ch.resources && k.ch.resources.privateWealth), purse = priv();
+    const raw = { who: k.ch, kind: '动', sub: '开仓', amounts: { grain: 3000 }, args: { store: k.store }, to }, r = T.submit(c.GM, raw, { call: 'cang', line: 0 });
+    assert.equal(r.ok, true, r.whyNot); assert.equal(k.stock(), was); assert.equal(did(r), '令已写下、札付发往安塞、保安'); assert.equal(from(r), '令下');
+    assert.match(textOf(c, r.id), new RegExp('单子 act:cang:0 .*只落这一回.*grain 3000.*store ' + k.store + '.*账上眼下有' + was + '石粮'));
+    assert.equal(T.submit(c.GM, raw, { call: 'cang', line: 0 }).duplicate, true); assert.equal(onDocket(c, r.id).length, 1, '重交一遍还是一件');
+    const s = T.submit(c.GM, { who: k.ch, kind: '动', sub: '开仓', amounts: { grain: 3000 }, real: { grain: 2100 }, secret: true, with: ['户书'], args: { store: k.store }, to: [place('保安')] });
+    assert.equal(k.stock(), was); assert.equal(priv(), purse); assert.equal(s.suspense.length, 1); assert.match(s.suspense[0].title, /有没有人察觉/);
+    assert.match(textOf(c, s.id), /打算实发2100石粮，余下的归自己/); assert.equal(Array.from(T.get(c.GM, s.id).knowers, (x) => x.name).join(), '户书');
+    const big = T.submit(c.GM, { who: k.ch, kind: '动', sub: '开仓', amounts: { grain: 9e8 }, args: { store: k.store }, to });
+    assert.equal(big.ok, true, '够不够不由程序拦'); assert.match(textOf(c, big.id), /账上眼下有/);
     const other = keeper(c, 1000, (ch) => ch !== k.ch), over = T.submit(c.GM, { who: other.ch, kind: '动', sub: '开仓', amounts: { grain: 100 }, args: { store: k.store }, to });
-    assert.match(over.over, /不归他管/);
-    const dare = T.submit(c.GM, { who: other.ch, kind: '动', sub: '开仓', amounts: { grain: 100 }, args: { store: k.store }, to, dare: '擅行' });
-    if (dare.ok) assert.equal(from(dare), '众人、自由', '擅行照办，照规矩怎么算进案');
+    assert.equal(over.ok, true); assert.match(textOf(c, over.id), /越权：这处的仓不归他管/);
+    // 旧档：当场办过的那张（没有 open 记号）只写明已经落了账
+    const row = c.GM.acts.rows.find((x) => x.id === r.id); delete row.receipt.open; row.receipt.did = [{ what: '出仓3000石粮' }];
+    assert.match(textOf(c, r.id), /账已落定，不要再落：出仓3000石粮/); assert.ok(!/一样没动/.test(textOf(c, r.id)));
+    // 裁判判完，下回不再立，本人看得见结果
+    T.judged(c.GM, [Object.assign({}, onDocket(c, big.id)[0], { status: 'failed', reason: '仓里没有这么多粮' })]);
+    assert.equal(onDocket(c, big.id).length, 0); assert.match(own(c, k.ch), /结果：没办成/);
   });
 
   const tang = await A.open('晚唐');
@@ -311,14 +321,14 @@ const place = (name) => ({ type: 'region', id: 'r-' + name, name });
     const c = tang, T = c.TM.Acts, k = keeper(c, 3000), was = k.stock();
     const chars = c.GM.chars.filter((x) => x && x.alive !== false && x.location && x !== A.player(c));
     assert.equal(T.submit(c.GM, { who: k.ch, kind: '动', sub: '开仓', amounts: { grain: 1000 }, args: { store: k.store }, to: place('本镇') }).ok, true);
-    assert.equal(Math.round(was - k.stock()), 1000);
+    assert.equal(k.stock(), was);
     const far = chars.find((x) => !c._isSameLocation(x.location, k.ch.location));
     assert.equal(T.submit(c.GM, { who: k.ch, kind: '书', to: far, text: '两镇当互为声援。' }).ok, true);
     assert.equal(from(T.submit(c.GM, { who: k.ch, kind: '文', sub: '告示', to: place('本镇'), text: '禁私铸。' })), '自由');
     const up = T.submit(c.GM, { who: k.ch, kind: '文', sub: '表', title: '贺冬', to: A.player(c), text: '臣谨奉表称贺。' });
     assert.equal(up.ok, true, up.whyNot);
     const pair = chars.flatMap((a) => chars.map((b) => [a, b])).find(([a, b]) => a !== b && c._isSameLocation(a.location, b.location));
-    assert.equal(from(T.submit(c.GM, { who: pair[0], kind: '见', to: pair[1], secret: true, text: '密议' })), '暗事');
+    assert.equal(from(T.submit(c.GM, { who: pair[0], kind: '见', to: pair[1], secret: true, text: '密议' })), '会面');
   });
 
   console.log('\n[smoke-actor-acts] ' + passed + ' 过' + (failures.length ? '，' + failures.length + ' 败：' + failures.join('；') : ''));

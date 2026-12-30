@@ -130,7 +130,7 @@ const go = (c, n) => A.go(c, n, { call: null });
     X.hearFrom(null);
   });
 
-  await test('手上有什么就能办什么：请求里给了库的编号，照抄回来真开得了；管一道的，下头州府的仓也开得', async () => {
+  await test('手上有什么就能办什么：请求里给了库的编号，照抄回来就立得成单子；管一道的，下头州府的仓也归他管，不算越权', async () => {
     const d = await A.open('晚唐'), D = d.GM, K = d.TM.ActKinds, hold = (x) => (x.publicTreasury && x.publicTreasury.grain && x.publicTreasury.grain.stock) || 0;
     const ch = D.chars.filter((x) => x.alive !== false && !x.isPlayer && x.location).filter((x) => { const s = d.TM.Seat.of(x.id, D); return s && !s.ruler && s.charges.regions.length && K.storesOf(D, s).filter((r) => hold(r) > 9000).length > 1; })[0];
     assert.ok(ch); let store = '', sent = null;
@@ -145,6 +145,7 @@ const go = (c, n) => A.go(c, n, { call: null });
     for (let i = 0; i < 20 && !rows(d, ch, '动').length; i++) await go(d, 1);
     const act = rows(d, ch, '动')[0];
     assert.ok(act && act.receipt.ok, JSON.stringify([got.length, sent, act && act.receipt.whyNot, D.actors && D.actors.log.slice(-1)[0]])); assert.equal(act.args.store, store);
+    assert.equal(act.receipt.over, undefined); assert.match(d.TM.Acts.pending(D).find((p) => p.act.id === act.id).suspense.title, /^开仓1200石粮.*办成怎样$/);
     assert.notEqual(store, d.TM.Seat.of(ch.id, D).charges.regions[0].id, '开的是下头那一处');
   });
 

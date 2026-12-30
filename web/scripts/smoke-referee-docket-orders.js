@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // scripts/smoke-referee-docket-orders.js — 玩家的令怎么立案（推演两分·推2b 案单）
 //
-// 官方剧本真开局。一栏里写几道令立几件；说反话的并成一件标撞车、不相干的不并；攒着的题目和没批的奏疏不挤占案单；
-// 批了的奏疏是令。真过一回合的那几样（游戏已经照办的、着落写回诏令簿）在 smoke-referee-docket-turn.js。
+// 官方剧本真开局。一道来源立一件，原文原样交给裁判：不拆、不认、不标撞车、不算钱够不够；攒着的题目和没批的奏疏不挤占案单；
+// 批了的奏疏是令。真过一回合的那几样（着落写回诏令簿）在 smoke-referee-docket-turn.js。
 'use strict';
 const assert = require('assert/strict');
 const O = require('./lib-referee-opening');
@@ -13,62 +13,46 @@ async function test(name, fn) {
   try { await fn(); pass++; console.log('PASS ' + name); }
   catch (e) { fail++; console.error('FAIL ' + name + ': ' + (e && e.stack || e)); }
 }
-const orderRows = (c, edicts) => { const S = c.TM.Referee.Orders; return S.clash(c.GM, S.rows(c.GM, edicts, {})); };
+const orderRows = (c, edicts) => { return c.TM.Referee.Orders.rows(c.GM, edicts, {}); };
 const build = (c, edicts, more) => { const b = c.TM.Referee.Casebook.buildDocket(c.GM, c.P, Object.assign({ edicts }, more)); return { items: b.docket.items(), dossiers: b.dossiers, docket: b.docket }; };
 
 (async () => {
-  const c = await O.open('天启'), g = c.GM, split = (t) => [...c.TM.Referee.Orders.split(g, t)];
+  const c = await O.open('天启'), g = c.GM;
 
-  await test('拆令：分号、分行、编号、整句各起一道；接着说的、列几条的、引着的、说理的都跟着原来那道', async () => {
-    const same = [
-      ['罢魏忠贤东厂之任；起用韩爌为内阁首辅；发内帑银十万两赈济陕西', ['罢魏忠贤东厂之任', '起用韩爌为内阁首辅', '发内帑银十万两赈济陕西']],
-      ['罢魏忠贤东厂之任，起用韩爌为内阁首辅，发内帑银十万两赈济陕西', ['罢魏忠贤东厂之任', '起用韩爌为内阁首辅', '发内帑银十万两赈济陕西']],
-      ['一、罢矿税。\n二、起用韩爌。', ['罢矿税。', '起用韩爌。']],
-      ['今颁诸事如下：1. 罢矿税 2. 起用韩爌', ['罢矿税', '起用韩爌']],
-      ['把魏忠贤的东厂职务免了。让韩爌回来当首辅。另外给关宁军补发饷银20万两', ['把魏忠贤的东厂职务免了。', '让韩爌回来当首辅。', '另外给关宁军补发饷银20万两']],
-      ['韩爌为内阁首辅。兵部调延绥兵三千赴陕西。', ['韩爌为内阁首辅。', '兵部调延绥兵三千赴陕西。']]
-    ];
-    same.forEach(([text, want]) => assert.deepEqual(split(text), want, text));
-    ['着户部发太仓银二十万两，遣御史一员往陕西赈济，务使实惠及民。毋得克扣，违者论斩。钦此。', '命孙承宗督师蓟辽，调川兵五千随行。其粮饷由户部支给。', '停辽饷，发内帑银五十万两补之。',
-      '整顿京营：一、汰老弱；二、补军饷；三、练火器。', '宣旨：“罢矿税；开海禁。”着内阁拟旨。', '发银100,000两赈陕西，毋得侵吞', '严禁私铸；违者论斩；所获钱料解京', '谕各边谨守汛地'].forEach((t) => assert.equal(split(t).length, 1, '拆碎了：' + JSON.stringify(split(t))));
-    const decree = split('奉天承运皇帝诏曰：朕嗣位以来，夙夜忧勤。陕西大旱，民不聊生。着户部发内帑银十万两赈济陕西，务须实惠。又命孙承宗督师蓟辽，整饬边备。魏忠贤罪恶昭彰，着革去东厂提督，发凤阳安置。布告天下，咸使闻知。');
-    assert.equal(decree.length, 3, JSON.stringify(decree));
-    assert.match(decree[0], /^奉天承运.*务须实惠/); assert.match(decree[2], /^魏忠贤罪恶昭彰.*咸使闻知/);
-  });
-
-  await test('撞车：一用一罢、一座给两人、一加一减、一和一打、一禁一开，并成一件写明顶在哪；不相干的各是各的', async () => {
-    const clash = [['起用韩爌为内阁首辅；罢韩爌，令其归乡', '韩爌'], ['起用韩爌为内阁首辅；起用孙承宗为内阁首辅', '内阁首辅'], ['加派辽饷三厘；停征辽饷', '辽饷'], ['停三大殿工程；加紧修建三大殿', '大殿'],
-      ['与后金议和；命孙承宗出兵征讨后金', '后金'], ['募兵五千；裁兵三千', '兵额'], ['诛魏忠贤；赦免魏忠贤，发凤阳安置', '魏忠贤'], ['严禁商民出海；开海通商，准商民出海', '出海']];
-    clash.forEach(([text, on]) => {
-      const { items, dossiers } = build(c, { political: text }), hit = items.filter((i) => /^【撞车】/.test(i.title));
-      assert.equal(hit.length, 1, text); assert.equal(hit[0].orders.length, 2, text); assert.match(hit[0].title, / ↔ /);
-      assert.match(dossiers[hit[0].id].materials.join('\n'), new RegExp('两道令顶着.*' + on), text);
+  await test('一栏一件：分号、分行、编号、互相顶着的都原样留在一件里，程序不拆、不标、不提醒；同一道写在两栏里各有来处，字一样的只立一件', async () => {
+    ['罢魏忠贤东厂之任；起用韩爌为内阁首辅；发内帑银十万两赈济陕西', '一、罢矿税。\n二、起用韩爌。', '起用韩爌为内阁首辅；罢韩爌，令其归乡', '加派辽饷三厘；停征辽饷', '发内帑银八百万两补九边欠饷；发太仓银九百万两修河',
+      '奉天承运皇帝诏曰：陕西大旱，着户部发内帑银十万两赈济。又命孙承宗督师蓟辽。魏忠贤着革去东厂提督。布告天下，咸使闻知。'].forEach((text) => {
+      const { items, dossiers } = build(c, { political: text }), mine = items.filter((i) => i.orders.length);
+      assert.equal(mine.length, 1, text); assert.deepEqual([...mine[0].orders], [text]); assert.match(mine[0].title, /^政令：/);
+      assert.deepEqual([...dossiers[mine[0].id].materials], ['【诏令原文·政令】' + text]);
+      assert(!items.some((i) => /撞车/.test(i.title + i.from)));
     });
-    ['罢魏忠贤东厂之任；发内帑银十万两赈济陕西', '罢韩爌礼部之任；起用韩爌为内阁首辅', '减免陕西田赋；加征江南商税', '发内帑银十万两赈济陕西；发太仓银二十万两补关宁欠饷', '罢矿税；立考成法，按月稽查'].forEach((text) => {
-      const rows = orderRows(c, { political: text });
-      assert.equal(rows.length, 2, text); assert(!rows.some((r) => r.collision), '不该算撞车：' + text);
-    });
-    // 分在两栏里写的也认；同一道令写在两栏里只立一件
-    assert.equal(build(c, { political: '停征辽饷', economic: '加派辽饷三厘' }).items.filter((i) => /撞车/.test(i.title)).length, 1);
-    assert.equal(orderRows(c, { political: '罢矿税', decree: '罢矿税。' }).length, 1);
+    assert.equal(orderRows(c, { political: '停征辽饷', economic: '加派辽饷三厘' }).length, 2);
+    assert.equal(orderRows(c, { political: '罢矿税', decree: '罢矿税' }).length, 1);
   });
 
-  await test('上回没办完的旧令：新令跟它顶着，并到一件、照新令办；同一栏里另下的新令不跟它混作一件', async () => {
-    const old = [{ id: 'm1', title: '经济：加派辽饷三厘', publicTitle: '经济：加派辽饷三厘', known: true, hasHiddenSource: false, reason: '各省未回奏', keys: ['order:economic'], orders: ['加派辽饷三厘'], materials: ['【诏令原文·经济】加派辽饷三厘'], publicMaterials: ['【诏令原文·经济】加派辽饷三厘'], secretClassified: true }];
-    const hit = build(c, { economic: '停征辽饷' }, { previousDeferred: old }), one = hit.items.filter((i) => /辽饷/.test(i.title));
-    assert.equal(one.length, 1); assert.match(one[0].title, /^【撞车】.*加派辽饷.* ↔ .*停征辽饷|^【撞车】.*停征辽饷.* ↔ .*加派辽饷/);
-    assert.match(hit.dossiers[one[0].id].materials.join('\n'), /照这回的新令办，旧令就此停下/);
-    const apart = build(c, { economic: '开仓赈济陕西' }, { previousDeferred: old }).items.filter((i) => i.kind === 'order' || i.kind === 'carry');
-    assert.equal(apart.length, 2, '同一栏的新令被并进了上回的旧令');
+  await test('一栏里拼着几道颁行的诏书：照诏令簿的编号各立一件；编号记在件上，信走到哪了照编号查', async () => {
+    const book = g._edictTracker, letters = g.letters, a = '发内帑银十万两赈济陕西', b = '命孙承宗督师蓟辽；整饬边备';
+    try {
+      g._edictTracker = [{ id: 'e1', content: a, turn: g.turn, category: '诏书' }, { id: 'e2', content: b, turn: g.turn, category: '诏书', _letterIds: ['lt1'] }, { id: 'e0', content: '旧诏', turn: g.turn - 1, status: 'completed' }];
+      g.letters = [{ id: 'lt1', to: '孙承宗', toLocation: '高阳', status: 'traveling', _deliveryDay: 9 }];
+      const { items, dossiers } = build(c, { decree: a + '\n' + b }), mine = items.filter((i) => i.orders.length);
+      assert.deepEqual([...mine].map((i) => [i.orders[0], i.edicts[0]]), [[a, 'e1'], [b, 'e2']]);
+      assert.match(dossiers[mine[1].id].materials.join('\n'), /【还在路上】给孙承宗（高阳）/);
+      // 拼不严的不硬拆：整栏一件
+      assert.equal(build(c, { decree: a + '\n' + b + '\n另谕各边' }).items.filter((i) => i.orders.length && i.id === 'm1').length, 1);
+      assert.equal(orderRows(c, { decree: a + '\n' + b + '\n另谕各边' }).length, 1);
+    } finally { g._edictTracker = book; g.letters = letters; }
   });
 
-  await test('几道令合起来要的钱比库里多：各件里都提醒一句；够的不提', async () => {
-    const said = (text) => { const { items, dossiers } = build(c, { political: text }); return items.filter((i) => i.orders.length).map((i) => /【钱粮不够】/.test(dossiers[i.id].materials.join('\n'))); };
-    assert.deepEqual([...said('发内帑银八百万两补九边欠饷；发太仓银九百万两修河')], [true, true]);
-    assert.deepEqual([...said('发内帑银十万两赈济陕西；发太仓银二十万两修河')], [false, false]);
+  await test('上回没办完的旧令：同一栏里另下的新令不跟它混作一件；顶不顶由裁判看两件的原文', async () => {
+    const old = [{ id: 'm1', title: '经济：加派辽饷三厘', publicTitle: '经济：加派辽饷三厘', known: true, hasHiddenSource: false, reason: '各省未回奏', keys: ['order:economic'], orders: ['加派辽饷三厘'], materials: ['【诏令原文·经济】加派辽饷三厘'], publicMaterials: ['【诏令原文·经济】加派辽饷三厘'], landed: ['辽饷加派·税率由 0.009 改为 0.012'], secretClassified: true }];
+    const { items, dossiers } = build(c, { economic: '停征辽饷' }, { previousDeferred: old }), mine = items.filter((i) => i.orders.length);
+    assert.deepEqual([...mine].map((i) => i.title), ['经济：停征辽饷', '续办留案：经济：加派辽饷三厘']);
+    assert.match(dossiers[mine[1].id].materials.join('\n'), /上回已经落了的账，别再落一遍[\s\S]*0\.009 改为 0\.012/);
   });
 
-  await test('批了的奏疏是令：准的、批示的各一件，批语里写明的拨款没落不许报已办；驳回、留中的归一件', async () => {
+  await test('批了的奏疏是令：准的、批示的各一件，原文和批语都在卷里；驳回、留中的归一件', async () => {
     const mems = g.memorials.slice(), kept = g._approvedMemorials;
     try {
       const paper = (n, status, reply) => ({ id: 'pz' + n, from: '崔呈秀', title: '请发赈款疏' + n, content: '陕西饥民嗷嗷，乞发帑金。' + n, status: 'pending', turn: g.turn, _want: [status, reply] });
@@ -81,7 +65,7 @@ const build = (c, edicts, more) => { const b = c.TM.Referee.Casebook.buildDocket
       assert.match(dossiers[mine[2].id].materials.join('\n'), /驳回 .*不准[\s\S]*留中 .*再议/);
       assert.equal(items.filter((i) => /请发赈款疏5/.test(i.title)).length, 1, '没批的那道还在案头');
       const d = O.desk(c, mine[0].orders);
-      assert.match(d.close('已照批发银。', '已办').said, /拨银 50000 两/);
+      assert.match(d.close('已照批发银。', '已办').said, /记「已办」。\n令的原文：着户部发内帑银五万两赈济陕西\n这件名下一笔账都没有落/);
     } finally { g.memorials = mems; g._approvedMemorials = kept; }
   });
 

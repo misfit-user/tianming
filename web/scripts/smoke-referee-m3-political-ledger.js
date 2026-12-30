@@ -29,7 +29,7 @@ function model(c, atFirstJudge) {
     const ids = Array.from(first.matchAll(/^- ([A-Za-z0-9_-]+)「[^」]+」〔未办〕/gm), m => m[1]);
     assert(ids.length >= 5);
     return {ok:true,stop:'tool_use',assistant:{role:'assistant',text:'逐件核毕。',toolCalls:ids.map((id,i)=>{
-      return {id:'view-'+i,name:'closeMatter',input:{matter:id,account:'本期无事，因未见该面新增待决公文。'}};
+      return {id:'view-'+i,name:'closeMatter',input:{matter:id,account:'本期无事，因未见该面新增待决公文。',result:'本期无事'}};
     }).concat([{id:'memo-0',name:'writeMemo',input:{summary:'本期五必审面均无新增待决公文，照常收工。',sources:[ids[0]]}}])}};
   };
   return () => calls;

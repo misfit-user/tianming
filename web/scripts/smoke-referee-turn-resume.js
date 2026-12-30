@@ -17,9 +17,8 @@ async function test(name, fn) { try { await fn(); pass++; console.log('PASS ' + 
     assert.equal(await g.press(), 1);
     assert.equal(g.rounds, g.need + 1, '重开以后又从头推了一遍'); // 只多出断掉的那一次
     assert.equal(g.asks, asks, '各方动议又问了一遍');
-    // 读档以后游戏会在开卷以前自己先照令解银，旧回答里又有一笔：两笔只许落一笔
-    const engine = [...g.c.GM._edictEngineDone.paid].reduce((n, p) => n + p.amount, 0), referee = Number(/落账 (\d+) 条/.exec(g.badge())[1]);
-    assert.equal(engine + referee * 100000, 100000);
+    // 银子只有裁判那一笔：游戏不再在开卷以前自己先照令解一笔
+    assert.equal(Number(/落账 (\d+) 条/.exec(g.badge())[1]), 1); assert.equal((g.c.GM.transferOrders || []).length, 0);
     assert(start - g.money() > 50000 && start - g.money() < 150000, '银子发了两回：' + (start - g.money()));
     assert.equal(g.c.GM.shijiHistory[g.c.GM.shijiHistory.length - 1].refereeCloseout.resumedFromJournal, true);
     assert.equal(await g.store.load(), null, '办完了日志没清');

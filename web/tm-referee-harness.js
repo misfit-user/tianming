@@ -361,19 +361,15 @@
     var what = ({ money: '银', grain: '粮', cloth: '布' })[row.resource];
     return what ? safeLabel(leg.label, 40) + (row.kind === '收入' ? '收' : '支') + what + ' ' + row.amount + ' ' + str(row.unit) + '（' + name + '）。' : '';
   }
-  // 玩家的诏令没办成、只办成一部分的，照实写给他看：令是他自己下的，没落的是哪几样由代码照令核出来，不是裁判的话
+  // 玩家的诏令没办成、只办成一部分的，照实写给他看：照裁判逐项交代的，名目只用玩家自己诏令里的原文
   function orderShortfalls(asm) {
-    function landed(it) { return asm.writes.book.of(it.id).length > 0; }
     return asm.docket.items().filter(function(it) {
-      // 退回以后再没结、被收工闸收走而账上已经动了的，也算没办全（没动账的留案另有「尚无回奏」）
-      return arr(it.orders).length && it.known && (it.status === 'failed' || (it.status === 'closed' && it.outcome) ||
-        (it.status === 'deferred' && landed(it) && arr(it.unmet).length));
+      return arr(it.orders).length && it.known && (it.status === 'failed' || (it.status === 'closed' && it.outcome === 'partial'));
     }).map(function(it) {
       var text = arr(it.orders).join('；').replace(/\s+/g, ' '), missing = arr(it.unmet).map(str).filter(Boolean);
-      var head = '诏令「' + (text.length > 40 ? text.slice(0, 40) + '……' : text) + '」';
-      if (it.status === 'closed' && it.outcome === 'paper') return head + '已议结，本期没有动任何实账。';
-      return head + (it.status === 'failed' ? '未办成' : it.status === 'deferred' ? '没有办完' : '只办成一部分') +
-        (missing.length ? '，没有落实的：' + missing.join('、') : '') + '。';
+      var going = arr(it.terms).filter(function(t) { return t.quoted && t.result === '还在办'; }).map(function(t) { return str(t.order); });
+      return '诏令「' + (text.length > 40 ? text.slice(0, 40) + '……' : text) + '」' + (it.status === 'failed' ? '未办成' : '只办成一部分') +
+        (missing.length ? '，没有落实的：' + missing.join('、') : '') + (going.length ? '，还在办的：' + going.join('、') : '') + '。';
     });
   }
 
@@ -429,7 +425,7 @@
     return '第' + turn + '回合·' + (sovereign ? '时政纪要' : '见闻纪事');
   }
 
-  // 成史：史官照账写（tm-referee-historian.js）；他没交出来的，照账直书。没落实的令由代码写在篇末，不看他写没写
+  // 成史：史官照账写（tm-referee-historian.js）；他没交出来的，照账直书。没落实的令由代码照裁判的结论写在篇末，不看他写没写
   async function compileHistory(game, ctx, asm, opts, closeOrUnverified) {
     var unverified = typeof closeOrUnverified === 'number' ? closeOrUnverified : arr(closeOrUnverified && closeOrUnverified.unverifiedFacets).length;
     var turn = Number(game && game.turn) || 1, receipts = publicMaterial(game, asm), owed = asm.docket ? orderShortfalls(asm) : [];
@@ -440,7 +436,7 @@
     game._refereeLateNews = made.late; // arch-ok TM.Referee.Harness：路远没到的消息，到了那天才进史
     var text = made.text || {}, tail = owed.join('\n'), warning = unverified ? '有 ' + unverified + ' 个必审面未获核验。' : '';
     var plain = made.plain.join('\n') || '这一段朝野平安，无大事可录。';
-    var brief = text.turnSummary || (owed.length ? '有 ' + owed.length + ' 道诏令没有办成、没有办全，或没有动账。' : made.refs.length ? '本期有 ' + made.refs.length + ' 条实事可录。' : '这一段朝野平安，无大事可录。');
+    var brief = text.turnSummary || (owed.length ? '有 ' + owed.length + ' 道诏令没有办成或没有办全。' : made.refs.length ? '本期有 ' + made.refs.length + ' 条实事可录。' : '这一段朝野平安，无大事可录。');
     var body = [text.shizhengji || plain, tail, warning].filter(Boolean).join('\n\n');
     var rawOut = {
       szjTitle: text.szjTitle || historyTitle(game, turn), szjSummary: text.szjSummary || brief,
@@ -454,7 +450,7 @@
       var proof = MC.validateResult(out, 'referee');
       if (!proof.ok) throw new Error('裁判成史契约校验失败：' + proof.problems.join('；'));
     }
-    return { result: out, visibleReceipts: made.refs, historianFallback: made.fallback, historianError: made.error, historyDoubts: made.doubts, usage: made.usage };
+    return { result: out, visibleReceipts: made.refs, historianFallback: made.fallback, historianError: made.error, usage: made.usage };
   }
 
   function formatOutcomeBadge(closeout) {
@@ -463,8 +459,7 @@
     return '已核结 ' + (Number(s.closed) || 0) + '/' + (Number(s.total) || 0) + ' 件，落账 ' + (Number(closeout.landedCount) || 0) + ' 条' +
       (s.failed ? '，未成 ' + s.failed + ' 条' : '') +
       (s.deferred ? '，留案 ' + s.deferred + ' 件' : '') +
-      (closeout.gapCount ? '，缺口 ' + closeout.gapCount + ' 条' : '') +
-      (closeout.historyDoubts && closeout.historyDoubts.length ? '，史笔待核 ' + closeout.historyDoubts.length + ' 处' : '');
+      (closeout.gapCount ? '，缺口 ' + closeout.gapCount + ' 条' : '');
   }
 
   function tell(text) { if (typeof global.toast === 'function') { try { global.toast(text); } catch (_e) { /* 没有界面时不提示 */ } } }
@@ -677,26 +672,23 @@
   // The generic runner can automatically defer a matter after repeated early
   // exits, not just through the controlled deferMatter tool. In formal mode
   // a missing mandatory review is an unverified result, never a successful
-  // review; replaying an already-landed matter would repeat those writes.
+  // review. 已经落过账的件照样留到下回，落过的账随件带去（casebook 的 landed），不再当它没办成。
   function verifyCloseout(asm) {
     var unverifiedFacets = [];
     var unverifiedFacetDetails = [];
-    var landedUnclosed = new Set();
     asm.docket.items().forEach(function(item) {
       if (item.kind === 'facet' && item.status !== 'closed') {
         unverifiedFacets.push(item.id);
         unverifiedFacetDetails.push({ id: item.id, title: str(item.title) || item.id });
       }
-      if (item.status === 'deferred' && asm.writes.book.of(item.id).length > 0) landedUnclosed.add(item.id);
     });
     var summary = asm.docket.summary();
     asm.docket.items().forEach(function(item) {
-      if (item.status !== 'deferred' ||
-          (item.kind !== 'facet' && !landedUnclosed.has(item.id))) return;
+      if (item.status !== 'deferred' || item.kind !== 'facet') return;
       summary.deferred--;
       summary.failed++;
     });
-    return { summary: summary, unverifiedFacets: unverifiedFacets, unverifiedFacetDetails: unverifiedFacetDetails, landedUnclosed: landedUnclosed };
+    return { summary: summary, unverifiedFacets: unverifiedFacets, unverifiedFacetDetails: unverifiedFacetDetails };
   }
 
   var PUBLIC_DEFER_NOTICES = {
@@ -791,8 +783,8 @@
     var out = {
       badge: str(raw.badge),
       docketSummary: docketSummary,
+      landedUnclosedCount: Number(raw.landedUnclosedCount) || 0, // 旧卷宗里的，新的不再有：没结的照样留到下回
       landedCount: Number(raw.landedCount) || 0,
-      landedUnclosedCount: Number(raw.landedUnclosedCount) || 0,
       gapCount: Number(raw.gapCount) || 0,
       deferredCount: Number(raw.deferredCount) || 0,
       unverifiedFacets: unverifiedFacets,
@@ -1163,7 +1155,7 @@
     }
 
     // 4. 跨期承接：保存留案索引、增量落盘已核心得与收工记要（并双向同步至旧记忆账以便切回旧式可读）
-    var deferred = asm.extractDeferred().filter(function(row) { return !close.landedUnclosed.has(row.id); });
+    var deferred = asm.extractDeferred();
     game._refereeDeferred = clone(deferred); // arch-ok TM.Referee.Harness persists deferred referee matters for next turn
     if (Referee.Movers) Referee.Movers.remember(game, moves, asm.docket);
     Referee.Orders.settleDesk(game, asm);
@@ -1202,7 +1194,6 @@
       docketSummary: close.summary,
       unverifiedFacets: close.unverifiedFacets,
       unverifiedFacetDetails: close.unverifiedFacetDetails,
-      landedUnclosedCount: close.landedUnclosed.size,
       landedCount: asm.writes.book.size(),
       gapCount: asm.writes.gaps.list().length,
       deferredCount: deferred.length,
@@ -1211,7 +1202,6 @@
       closedAccounts: [], // 原案经过没有逐项公开凭据，不进入共享成果。
       historianFallback: hist.historianFallback,
       historianError: hist.historianError,
-      historyDoubts: hist.historyDoubts,
       memoByModel: !!closingCommitted.memoByModel,
       insightsCommitted: Number(closingCommitted.insightsCommitted) || 0,
       legacyCompacted: closingCommitted.legacyCompacted || { aiMemory: false, foreshadows: false, conv: false },

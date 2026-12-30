@@ -8,7 +8,6 @@
 //   数目不对（库里不够被截、被别的闸改了数）整笔撤回，回执写明缘故。库里不够的先不落，回执写现存多少。
 //   只有一个旧数字、没写单位的库（legacy-scalar）和没有立账的势力，先用 edit 立成 {money, grain, cloth}，写明按什么认的，再落。
 // 先看后写：「store:势力|库」这本库现存银、粮、布各多少。
-// 结案核：令里写明拨多少的，照这件下实付的合计核；经过里写了拨多少的，账上要有这一笔。
 (function(global) {
   'use strict';
   var TM = global.TM = global.TM || {};
@@ -95,18 +94,7 @@
     return '';
   }
 
-  // 令里的赈银，游戏有时在开卷以前已经照数解出去了：再付就是两回。模型没看见，或续办时旧回答照放，都在这里拦下
-  function again(input, how, kit) {
-    var L = how.look, order = (how.orders || []).join('\n');
-    if (L.kind === '收入' || L.res !== 'money' || str(input.again) || !order || !Referee.Orders) return '';
-    var sent = Referee.Orders.sent(kit.world(), order);
-    var need = claims(order, 'order').reduce(function(n, c) { return n + (c.resource === 'money' ? c.amount : 0); }, 0);
-    return sent > 0 && sent + L.amount > need ? '这道令的赈银，游戏在开卷以前已经照令解出去 ' + sent + '，再付就是两回，这笔没落。真要另外加拨，again 写明为什么' : '';
-  }
-
   function run(input, kit, how) {
-    var twice = again(input, how, kit);
-    if (twice) return { ok: false, reason: twice };
     var L = how.look, k = L.res, g0 = kit.world(),
       // 收支簿按编号防重记：回执号每次推演都从头编，带上这件的来历才不会和同一回合前一次推演的撞上
       id = 'referee:' + (str(how.matter.originId) || 't' + g0.turn + 's' + (Number(g0.clock && g0.clock.inferenceSeq) || 0)) + ':' + str(how.ctx.receiptId), was = [], now = [];
@@ -141,30 +129,6 @@
         legs: L.legs.map(function(l, i) { return { faction: l.at.fac, target: l.at.code, label: l.at.label, dir: l.dir, from: was[i], to: now[i] }; }) } };
   }
 
-  // ─── 结案核 ───
-  function paid(rows, k) {
-    return rows.reduce(function(sum, r) { return sum + (r.tool === 'treasury' && r.kind !== '收入' && r.resource === k ? Number(r.amount) || 0 : 0); }, 0);
-  }
-  function claims(text, use) {
-    if (!Referee.Claims) throw new Error('拨款的扫法没装上（TM.Referee.Claims）');
-    return Referee.Claims.spending(text, use);
-  }
-  function check(account, rows, kit, all) {
-    all = all || rows;
-    return claims(account, 'account').filter(function(c) {
-      return paid(rows, c.resource) !== c.amount && !all.some(function(r) { return r.tool === 'treasury' && r.resource === c.resource && Number(r.amount) === c.amount; }) &&
-        !(c.resource === 'money' && Referee.Orders && Referee.Orders.sent(kit.world(), '赈' + account) === c.amount);
-    }).map(function(c) { return { text: '经过写了「' + c.raw + '」，账上没有这一笔' + amountText(kit.world(), c.resource, c.amount) }; });
-  }
-  function demand(order, rows, kit) {
-    var need = {};
-    claims(order, 'order').forEach(function(c) { need[c.resource] = (need[c.resource] || 0) + c.amount; });
-    return Object.keys(need).map(function(k) {
-      var got = paid(rows, k) + (k === 'money' && Referee.Orders ? Referee.Orders.sent(kit.world(), order) : 0); // 赈银有时游戏开卷前已经照令解出去了
-      return { text: '拨' + amountText(kit.world(), k, need[k]) + (got > 0 && got < need[k] ? '（只拨了 ' + got + '）' : ''), met: got >= need[k] };
-    });
-  }
-
   Referee.Writes.define({
     name: 'treasury',
     field: 'fiscal_adjustments',
@@ -188,8 +152,6 @@
       additionalProperties: false
     },
     look: look,
-    run: run,
-    check: check,
-    demand: demand
+    run: run
   });
 })(typeof window !== 'undefined' ? window : globalThis);

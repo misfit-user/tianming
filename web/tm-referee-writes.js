@@ -5,7 +5,7 @@
 // 预检不过不落，半路出错整批回滚，一笔坏不连累同一轮别的笔。写口别在外面再包一层原子写（runAtomicMutation）：两层套着
 // 拍快照，里层要把外层懒拷的整张地图先深拷一遍——推2-1 压测，天启剧本拼长历史的大世界，套着一笔 0.29 秒，不套 0.05 秒。
 // 回执写谁（哪一方的）、哪一项、原来、现在；认不出的名字不落，给近似候选。
-// 落了的那笔记进账簿（book），归在它办的那件下：写明件号就归那件，没写就归调卷开着的那件；都没有不落。结案核用（推2-5）。
+// 落了的那笔记进账簿（book），归在它办的那件下：写明件号就归那件，没写就归调卷开着的那件；都没有不落。结案时照它把落没落的实情告诉裁判。
 // 裁判管天下，不限一方（第三章开头）：人、势力、军、党派、阶层、地块从各方一起认，写明了哪一方就只在那一方里认（认对象，推2b-2），回执写明是哪一方的。
 //
 // 写前闸（推2-4，3.7），落之前依次过：
@@ -17,11 +17,11 @@
 //     不然这笔先不落，回执给现值，记作看过了，下一轮照现值再写就落。查的工具、调卷（推3）用 show 记下给模型看了什么。
 //     自己落了的照原来那次看过的算（回执写了落了以后的实数），同一轮接着写同一样不用再看；别处改了的要再看。
 //
-// 结案核（推2-5，3.7）：结一件时，登记了结案核的写口各拿这件的经过去比它那一类的账和世上，写了没落的当场退回这一件，
-//   回执列出哪几样、叫模型补账或者改经过；同一件退回到上限还不符，标未成，以回执为准。扫经过用的是主写回校验器的那份扫法。
+// 结案（规划稿第〇章）：结论照裁判说的记，不核、不退、不改；落没落账照实回给它，它可以补账再结一次。
+//   玩家的令逐项交代，每项附回执号。程序不看经过、诏书、史文写了什么字。
 //
 // 用法：var w = TM.Referee.Writes.create(); TM.Referee.createRun({ tools: 别的工具.concat(w.tools), … }); w.book.of('m1')；
-//   结案的工具（推3）调 w.closeMatter(ctx, 件号, { account: 经过 })
+//   结案的工具（推3）调 w.closeMatter(ctx, 件号, { account: 经过, result: 结论, terms: 逐项交代 })
 // 分办时子裁判拿到的是主裁判同一份工具，记进同一本账簿。
 // 各写口在 tm-referee-write-*.js 里登记（define）。推2 只用桩模型测，不接管线：游戏里还没有地方调它（推3 接）。
 (function(global) {
@@ -650,12 +650,13 @@
       publicKeys: Array.isArray(item.publicKeys) ? item.publicKeys.slice() : []
     };
   }
-  function matterOf(input, ctx) {
+  // late：结过、留过的件还能接着记（补账），隔离试验不许
+  function matterOf(input, ctx, late) {
     var docket = ctx.docket, id = str(input.matter);
     if (id) {
       var item = docket.get(id);
       if (!item) return { error: '案单上没有「' + id + '」（或不归你办），这笔不知归哪一件' };
-      if (item.status !== 'open' && item.status !== 'active') return { error: item.id + ' ' + statusName(item) + '，不能再往里记账' };
+      if (!late && item.status !== 'open' && item.status !== 'active') return { error: item.id + ' ' + statusName(item) + '，不能再往里记账' };
       return projectMatter(item);
     }
     var open = docket.active();
@@ -712,15 +713,8 @@
     };
   }
 
-  // 校验器的扫法（推2-5）：一段经过里写到的人和事。跟主写回的人事校验器是同一份，在落账模块里；没装上就报错，不当没写
-  function personnelMentions(text) {
-    var api = global.AIChangeApplier && global.AIChangeApplier.narrativeChecks;
-    if (!api || typeof api.personnelMentions !== 'function') throw new Error('结案核要用的校验器没装上（AIChangeApplier.narrativeChecks）');
-    return api.personnelMentions(world(), text);
-  }
-
   // 写口拿到的工具箱
-  var KIT = { find: find, missText: missText, label: label, sideOf: sideOf, titleOf: titleOf, titles: titlesOf, titleText: titleText, dead: dead, keyOf: keyOf, applyField: applyField, world: world, str: str, personnelMentions: personnelMentions,
+  var KIT = { find: find, missText: missText, label: label, sideOf: sideOf, titleOf: titleOf, titles: titlesOf, titleText: titleText, dead: dead, keyOf: keyOf, applyField: applyField, world: world, str: str,
     facLabel: facLabel, facKey: keyOfFac, leaderOf: leaderOf, degree: degreeOf, playerFac: playerFac, isPlayerFac: isPlayerFac, pairKey: keyOfPair, relationOf: relationOf,
     warsBetween: warsBetween, warText: warText, truceUntil: truceUntil, pactsBetween: pactsBetween, pactName: pactName, pactEnd: pactEnd, pactText: pactText,
     bondOf: bondOf, bondTerms: bondTerms, bondText: bondText,
@@ -962,9 +956,9 @@
   // 世界动没动以所属落账器真的写入为准（普通批经 kit.applyField）。正式写口只自报落了、落账器没落下什么的，
   // 照没落算、账上不记，回执说是写口的毛病；登记了自己报（writes: 'self'，测试的假写口）的才认它自己报的。动了的一律回「已落」、
   // 账簿记一笔，免得模型当没落再写一次（重落）。写口报得不对的——报没落、落了以后出错、没给明细——照落了记，账上标出毛病
-  // （slip，连同真落下的批），回执叫模型别再写；这件结案时标未成，以回执为准（closeMatter）
-  function run(kind, input, ctx, book, closed, gaps) {
-    var matter = matterOf(input, ctx);
+  // （slip，连同真落下的批），回执叫模型别再写；结案时照实提一句（closeMatter）
+  function run(kind, input, ctx, book, closed, gaps, late) {
+    var matter = matterOf(input, ctx, late);
     if (matter.error) return { ok: false, reason: matter.error };
     var gate = { closed: closed, book: book, gaps: gaps, landed: [], moves: [] }, landed = gate.landed, out, slip = '';
     try {
@@ -1005,101 +999,96 @@
     return said;
   }
 
-  // ─── 结案核（推2-5，3.7）：「经过」里写了、账上没有的，不许结案 ───
-  // 登记了结案核的写口，各拿这件的经过去比它那一类的账和世上，对不上的一样一条
-  function audit(account, matterId, book) {
-    var out = [], rows = book.of(matterId), all = book.list();
-    KINDS.forEach(function(kind) {
-      if (typeof kind.check !== 'function') return;
-      var mine = rows.filter(function(r) { return r.tool === kind.name; });
-      (kind.check(account, mine, KIT, all) || []).forEach(function(p) { out.push({ text: str(p && p.text), tool: kind.name }); });
-    });
-    return out;
-  }
-  // ─── 令核（推2-2、推2-3）：玩家的诏令，没落账的不许报已办 ───
-  // 令里写明的任免、拨款，各写口的 demand 去世上和账上一样一样对，没落的不许报已办：退回去补账或改结论。
-  // 别的令（查问、宣示、整顿……）认不出该动哪本账，不拦；这件下一笔实账都没落过的（发消息、报缺口不算），记作「没有动账」。
-  // 结论（result）照裁判写的认：未办成就标未成，部分落实的把没落的记下来。这几样都照实写给玩家看
-  var PAPER = { message: true, reportGap: true };
-  function verdictOf(result) {
-    if (/未办|未成|未行|未能|不成|没办|没成|无从/.test(result)) return 'undone';
-    return /部分|未尽|一半|半途|尚欠/.test(result) ? 'partial' : 'done';
-  }
-  function demandsOf(orders, matterId, book) {
-    var out = [], rows = book.of(matterId), all = book.list();
-    KINDS.forEach(function(kind) {
-      if (typeof kind.demand !== 'function') return;
-      var mine = rows.filter(function(r) { return r.tool === kind.name; });
-      orders.forEach(function(text) { (kind.demand(text, mine, KIT, all) || []).forEach(function(d) { out.push({ text: str(d.text), met: !!d.met, tool: kind.name }); }); });
-    });
-    return out;
-  }
-  // 回 { verdict, unmet:[没落的], bare:一笔实账都没落, problems:[退回的缘故] }
-  function judgeOrder(orders, item, done, book) {
-    var verdict = verdictOf(str(done.result)), wants = demandsOf(orders, item.id, book);
-    var unmet = wants.filter(function(d) { return !d.met; });
-    var real = book.of(item.id).filter(function(r) { return !PAPER[r.tool]; }).length > 0 || wants.some(function(d) { return d.met; }) ||
-      orders.some(function(text) { return !!Referee.Orders && Referee.Orders.doneFor(world(), text).length > 0; }); // 游戏开卷前已经照令动过账的，不算没动账
-    var problems = [];
-    if (verdict === 'done') unmet.forEach(function(d) { problems.push({ text: '诏令要的「' + d.text + '」还没落账', tool: d.tool }); });
-    if (verdict === 'partial' && !real && unmet.length) problems.push({ text: '这道令要的一样都没落账，不是部分落实：result 写未办成', tool: unmet[0].tool });
-    if (verdict === 'undone' && real) verdict = 'partial'; // 落了几笔的，是部分办成
-    return { verdict: verdict, unmet: unmet.map(function(d) { return d.text; }), bare: !real, problems: problems };
-  }
-
-  // 结一件：对得上才结；对不上当场退回这一件，回执列出哪几样、该调哪个写口补；退回到上限还不符，标未成，以回执为准
+  // ─── 结案：结论归裁判，账归程序，分开记（规划稿 0.3） ───
+  // 裁判写的结论照记，不核、不退、不改。只把落没落账照实告诉它：它可以接着补账，再结一次，照后一次的记。
+  // 编号对不上、该写的没写，是格式不对，照实报。隔离试验（intake）还走它自己那套核法。
+  var RESULTS = ['已办', '部分落实', '未办成', '本期无事'], TERM_RESULTS = ['已办', '部分落实', '未办成', '还在办'], LASTING = ['一次性', '常制', '有期'];
+  function list(v) { return Array.isArray(v) ? v : []; }
   function closeMatter(ctx, id, done, book, intake) {
     var docket = ctx && ctx.docket;
     if (!docket) throw new Error('结案要在推演的对话里：ctx 缺 docket');
     done = done || {};
     var item = docket.get(id);
     if (!item) return { ok: false, reason: '案单上没有「' + str(id) + '」（或不归你办）' };
+    if (intake) return closeTrial(ctx, item, done, book, intake);
+    var bad = [], result = str(done.result), lasting = str(done.lasting);
+    if (!str(done.account)) bad.push('account 没写');
+    if (RESULTS.indexOf(result) < 0) bad.push('result 写 ' + RESULTS.join('、') + ' 之一');
+    if (lasting && LASTING.indexOf(lasting) < 0) bad.push('lasting 写 ' + LASTING.join('、') + ' 之一');
+    var plain = function(t) { return str(t).replace(/\s+/g, ''); }, whole = plain((item.orders || []).join('\n'));
+    var terms = list(done.terms).map(function(t, i) {
+      t = t && typeof t === 'object' ? t : {};
+      var row = { order: str(t.order), result: str(t.result), receipts: list(t.receipts).map(function(r) { return str(r).replace(/^#/, ''); }).filter(Boolean), report: str(t.report).slice(0, 400), lasting: str(t.lasting), until: str(t.until) };
+      row.quoted = !!row.order && whole.indexOf(plain(row.order)) >= 0; // 照引原文的才原样给玩家看
+      if (!row.order) bad.push('terms 第 ' + (i + 1) + ' 项缺 order');
+      if (TERM_RESULTS.indexOf(row.result) < 0) bad.push('terms 第 ' + (i + 1) + ' 项的 result 写 ' + TERM_RESULTS.join('、') + ' 之一');
+      if (row.lasting && LASTING.indexOf(row.lasting) < 0) bad.push('terms 第 ' + (i + 1) + ' 项的 lasting 写 ' + LASTING.join('、') + ' 之一');
+      return row;
+    });
+    if (bad.length) return { ok: false, reason: item.id + ' 没结，写法不对：' + bad.join('；') };
+    var shut = docket.rule(item.id, { result: result, account: str(done.account), report: str(done.report), outcome: result === '部分落实' ? 'partial' : '', terms: terms,
+      unmet: terms.filter(function(t) { return t.quoted && (t.result === '部分落实' || t.result === '未办成'); }).map(function(t) { return t.order; }), lasting: lasting, until: str(done.until), ends: done.ends });
+    if (!shut.ok) return { ok: false, reason: shut.reason };
+    return { ok: true, text: item.id + '「' + item.title + '」' + (shut.again ? '照这回说的改记' : '已结，记') + '「' + result + '」。' + landedText(item, result, terms, lasting, book) };
+  }
+  // 落账的实情：原文和它逐项说的并排摆着，每项名下是哪几张回执、实数多少。不说对错
+  function landedText(item, result, terms, lasting, book) {
+    var mine = book.of(item.id), byId = Object.create(null), cited = Object.create(null), lines = [], orders = item.orders || [];
+    book.list().forEach(function(r) { byId[r.receipt] = r; });
+    function bill(id) {
+      var r = byId[id];
+      return !r ? id + '：没有这张回执' : id + '：' + (r.matter === item.id ? '' : '记在 ' + r.matter + ' 名下，') + (book.line(id).replace(/\s*\n\s*/g, '；').slice(0, 200) || r.tool + ' 落了') + (r.slip ? '（回执没给全：' + r.slip + '）' : '');
+    }
+    if (orders.length) lines.push('令的原文：' + orders.join('\n').slice(0, 1600));
+    if (terms.length) {
+      lines.push('你逐项交代的：');
+      terms.forEach(function(t, i) {
+        t.receipts.forEach(function(id) { (cited[id] = cited[id] || []).push(i + 1); });
+        lines.push((i + 1) + '. 〔' + t.result + '〕' + t.order.slice(0, 80) + (t.quoted || !orders.length ? '' : '（原文里没有这一句，玩家那边不照这个显示）') + ' —— ' + (t.receipts.length ? t.receipts.map(bill).join('；') : '名下没有回执'));
+      });
+      Object.keys(cited).forEach(function(id) { if (cited[id].length > 1) lines.push(id + ' 同时写在第 ' + cited[id].join('、') + ' 项名下。'); });
+    }
+    var rest = mine.filter(function(r) { return !cited[r.receipt]; });
+    if (orders.length && !mine.length) lines.push('这件名下一笔账都没有落。');
+    else if (rest.length && (orders.length || rest.some(function(r) { return r.slip; }))) lines.push((terms.length ? '名下还有没写进哪一项的：' : '这件名下落了的：') + rest.slice(0, 12).map(function(r) { return bill(r.receipt); }).join('；') + (rest.length > 12 ? '……共 ' + rest.length + ' 笔' : ''));
+    if (orders.length) {
+      if (!lasting && !terms.every(function(t) { return t.lasting; })) lines.push('没写 lasting 的，往后各期都当还作数。');
+      lines.push('结论照你说的记了。原文里还有没交代到的、说办了却还没落账的，现在补：接着落账，再调一次 closeMatter，照后一次的记。就是这样的，不用再理。');
+    }
+    return lines.length ? '\n' + lines.join('\n') : '';
+  }
+  // 说了办了、名下没有一笔账的令：收工前再提一回，免得忘了
+  function unlanded(docket, book) {
+    return docket.items().filter(function(it) { return (it.orders || []).length && it.status === 'closed' && /^(?:已办|部分落实)$/.test(it.result) && !book.of(it.id).length; });
+  }
+  // 隔离试验的结案核：照它自己的规矩核，对不上退回，退够了标未成
+  function closeTrial(ctx, item, done, book, intake) {
+    var docket = ctx.docket;
     if (item.status !== 'open' && item.status !== 'active') return { ok: false, reason: item.id + ' ' + statusName(item) + '，不能再结' };
-    // 账上有落了却记不全的（写口的毛病，见 run）：结案核核不了，这件结不了正常的案，标未成，以回执为准
-    var slips = book.of(item.id).filter(function(r) { return r.slip; });
-    if (slips.length) {
-      var whySlip = slips.map(function(r) { return r.receipt + ' ' + r.tool + '：' + r.slip; }).join('；');
-      var failed = docket.fail(item.id, '账上有落了却记不全的：' + whySlip);
-      if (!failed.ok) return { ok: false, reason: failed.reason };
-      return { ok: false, reason: item.id + ' 标未成：' + whySlip + '。这几笔已落、账上记不全（写口的毛病，不是你写错了），这件结不了正常的案。以回执为准，经过不收，不用再办' };
+    var slips = book.of(item.id).filter(function(r) { return r.slip; }).map(function(r) { return r.receipt + ' ' + r.tool + '：' + r.slip; }).join('；');
+    if (slips) {
+      docket.fail(item.id, '账上有落了却记不全的：' + slips);
+      return { ok: false, reason: item.id + ' 标未成：' + slips + '。这几笔已落、账上记不全（写口的毛病，不是你写错了），以回执为准，经过不收，不用再办' };
     }
-    var account = str(done.account), problems = audit(account, item.id, book);
-    var orders = Array.isArray(item.orders) ? item.orders : [], order = orders.length ? judgeOrder(orders, item, done, book) : null;
-    if (order) problems = problems.concat(order.problems);
-    if (intake) {
-      var reason=Referee.Intake.check(intake,ctx,item,done,book.of(item.id));
-      if(reason)problems.push({text:reason,tool:''});
-    }
-    if (!problems.length) {
-      if (order && order.verdict === 'undone') {
-        var gaveUp = docket.fail(item.id, '未办成：' + account, { by: 'model', unmet: order.unmet, report: str(done.report) });
-        return gaveUp.ok ? { ok: true, text: item.id + '「' + item.title + '」记作未办成，会照实告诉玩家' } : { ok: false, reason: gaveUp.reason };
-      }
-      var part = order && order.verdict === 'partial';
-      var shut = docket.close(item.id, { account: account, result: done.result, outcome: part ? 'partial' : order && order.bare ? 'paper' : '', unmet: part ? order.unmet : [], report: str(done.report) });
+    var why = Referee.Intake.check(intake, ctx, item, done, book.of(item.id));
+    if (!why) {
+      var shut = docket.close(item.id, { account: str(done.account), result: done.result, report: str(done.report) });
       return shut.ok ? { ok: true, text: item.id + '「' + item.title + '」已结' } : { ok: false, reason: shut.reason };
     }
-    var why = problems.map(function(p) { return p.text; }).join('；');
-    var tools = problems.map(function(p) { return p.tool; }).filter(function(t, i, all) { return t && all.indexOf(t) === i; });
-    var back = docket.ret(item.id, why, order ? order.unmet : []);
+    var back = docket.ret(item.id, why);
     if (!back.ok) return { ok: false, reason: back.reason };
     if (back.failed) return { ok: false, reason: item.id + ' 标未成：结案核退回 ' + docket.limits.returns + ' 次仍对不上（' + why + '）。这件以回执为准，经过不收，不用再办' };
-    return { ok: false, reason: item.id + ' 没结：结案核退回（第 ' + back.count + ' 次；退回 ' + docket.limits.returns + ' 次后再对不上就标未成）。' +
-      why + '。补账' + (tools.length ? '（调 ' + tools.join('、') + '）' : '') + '，或者改经过' +
-      (order && order.problems.length ? '；真没办成，result 写未办成，办了一部分写部分落实，缘故写进经过' : '') };
+    return { ok: false, reason: item.id + ' 没结：结案核退回（第 ' + back.count + ' 次；退回 ' + docket.limits.returns + ' 次后再对不上就标未成）。' + why + '。补账，或者改经过' };
   }
 
   /**
    * 登记一个写口（tm-referee-write-*.js 装载时调）。重名的到开推演时由工具登记处拦（ToolSpec 重名）。
-   * @param {{name:string, description:string, parameters:object, field:string, look:function, run:function, check?:function}} kind
+   * @param {{name:string, description:string, parameters:object, field:string, look:function, run:function}} kind
    *   look(input, kit, how) 同步，落之前认清要写的是什么：回 { keys:[要写的那几样的键], …run 要用的 }，写前闸照 keys 先看后写；
    *     不必写、写不了的回 { stop: { ok, text, reason } }（认不出、同名、早已如此……），不过闸、不落。
    *     写加减多少的另回 moves:[{ what, dir, text }]（动哪一样、往哪边 1 或 -1、一句话），同件同向先不落照它比；这种写口参数里要有 again
    *   run(input, kit, how) 同步，how.look 是 look 回的：回 { ok, changed, text, reason, entry }；entry 是记进账簿的那笔（谁、改了什么）。
    *     归属那几样（matter、tool、field、receipt、round）由运行器记，entry 里同名的不算
-   *   check(account, rows, kit) 可缺，结案核（推2-5）：这件的经过 account 里写了、这一类的账和世上都没有的，一样回一条 { text }；
-   *     rows 是这件下这个写口落了的账，第四样 all 是这次推演全部的账。对不上的那件当场退回，回执叫模型调这个写口补账，或者改经过
-   *   demand(order, rows, kit, all) 可缺，令核：玩家这道诏令 order 里写明要这一类写口办的事，一样回一条 { text, met }，met 是世上和账上已经有了
    */
   // 写法（writes）缺省是经落账器：落没落只认落账器真落下的批。写 'self' 的是写口自己报（测试的假写口直接改世界用），正式写口不用
   function define(kind) {
@@ -1111,7 +1100,7 @@
    * 一次推演的写口：登记了的都给，按来处开关由写前闸拦。
    * @param {{closed?:Object<string,string[]>}} [opts] closed：来处 → 这类件关掉的写口。过渡期不给，全开（3.17）
    * @returns {{tools:object[], book:object, closeMatter:function}} tools 交给 createRun；book 是这次推演落了的账；
-   *   closeMatter(ctx, 件号, { account, result }) 是结案的工具调的（推3）：先过结案核，对得上才结，回工具的回音
+   *   closeMatter(ctx, 件号, { account, result, terms… }) 是结案的工具调的：照记，回落账的实情；unlanded(docket) 是说了办了、名下没有一笔账的令
    */
   function create(opts) {
     opts = opts || {};
@@ -1128,14 +1117,10 @@
     var tools = kinds.map(function(kind) {
       return {
         name: kind.name, description: kind.description, parameters: kind.parameters, effect: kind.effect || 'runtime-write',
-        handler: function(input, ctx) { return run(kind, input || {}, ctx, book, closed, gaps); }
+        handler: function(input, ctx) { return run(kind, input || {}, ctx, book, closed, gaps, !intake); }
       };
     });
-    // 史书成文以后拿全文再对一遍账：写了任免、死亡、拨款而哪一件都没落的，列出来
-    function checkText(text) { return KINDS.reduce(function(out, k) {
-      return typeof k.check === 'function' ? out.concat((k.check(str(text), book.list().filter(function(r) { return r.tool === k.name; }), KIT, book.list()) || []).map(function(p) { return str(p && p.text); })) : out;
-    }, []).filter(function(t, i, all) { return t && all.indexOf(t) === i; }); }
-    return { tools: tools, book: book, gaps: gaps, checkText: checkText, closeMatter: function(ctx, id, done) { return closeMatter(ctx, id, done, book, intake); } };
+    return { tools: tools, book: book, gaps: gaps, unlanded: function(docket) { return unlanded(docket, book); }, closeMatter: function(ctx, id, done) { return closeMatter(ctx, id, done, book, intake); } };
   }
   /** 登记了哪些对应输出字段的写口、各折成哪个字段（普查表对它，推2b-1） @returns {{name:string, field:string}[]} */
   function kinds() {

@@ -2,7 +2,7 @@
 // scripts/smoke-referee-write-edit.js — 裁判的通用改账 edit（推演两分·推2b）
 //
 // 官方剧本真开局，真的引擎。原先裁判说「没有写法」的几样——税率、年例、俸额、军饷、募兵、币制——逐样改，断言世上真的变了、
-// 引擎照新账测算也跟着变了；不该改的说得出缘由、世界原样；几处一起改的全成或全撤。末了真过一回合：改的留得住，年例照扣，令核照账认。
+// 引擎照新账测算也跟着变了；不该改的说得出缘由、世界原样；几处一起改的全成或全撤。末了真过一回合：改的留得住，年例照扣。
 'use strict';
 const assert = require('assert/strict');
 const { open, desk, world, who } = require('./lib-referee-opening');
@@ -166,25 +166,16 @@ const only = process.argv[2];
     assert(same.ok && !same.changed && /没有改动/.test(same.text));
   });
 
-  await test('令核：加派、募兵、岁赏、铸钱、设官的令，账上没动不许报已办；动了才认', async () => {
-    const f = (x) => c.TM.Referee.Claims.changes(c.GM, x).map((y) => y.kind).join();
-    assert.equal(f('辽饷加派减半征收；关宁军增募三千人为一军；每年给察哈尔赏银八万两；改铸当十大钱'), 'tax,army,yearly,coin');
-    assert.equal(f('蠲免陕西田赋一年'), 'tax'); assert.equal(f('增百官俸禄三成'), 'pay'); assert.equal(f('增设税务司'), 'office');
-    ['发内帑银十万两赈济陕西', '催解辽饷', '着户部议加派之事', '不得加派', '罢魏忠贤', '命孙承宗督师蓟辽', '整饬军纪，严查空饷', '减膳撤乐'].forEach((x) => assert.equal(f(x), '', x));
-    const d = desk(c, ['辽饷加派减半征收']), shut = d.close('辽饷加派业已减半，各省照行。', '已办');
-    assert(!shut.ok && /诏令要的「辽饷加派减半征收」还没落账.*edit/.test(shut.said), shut.said);
-    ok(edit(d, { path: 'fiscalConfig.taxList.田赋折银（条编）.rate', op: 'add', value: -0.001 }));
-    assert(d.close('辽饷加派业已减半，各省照行。', '已办').ok);
-  });
-
   await test('真过一回合：减派、年例、募兵、立官都留得住，年例按日扣，军饷按新兵额发，史记写着原来和现在', async () => {
+    const ORDER = '辽饷加派减半征收；关宁军增募三千人；每年给察哈尔赏银三十六万两；户部增设督饷侍郎。';
     const act = (n, api) => {
       const jobs = [['辽饷加派', '辽饷加派减半。', { path: LIAO + '.nominalRate', op: 'set', value: 0.0045 }], ['关宁军', '关宁军募足三千人。', { path: 'armies.关宁军主力.soldiers', op: 'add', value: 3000 }],
         ['察哈尔', '察哈尔岁赏立为年例。', { path: 'guoku.extraExpense', op: 'push', value: { name: '察哈尔岁赏', amount: 360000 } }], ['户部增设', '户部设督饷侍郎。', { path: 'officeTree.户部.positions', op: 'push', value: { name: '督饷侍郎', rank: '正三品' } }]];
       if (n > 3) return null;
-      return jobs.map((j) => (n === 3 ? ['closeMatter', { matter: api.of(j[0]), account: j[1], result: '已办' }] : ['edit', { edits: [j[2]], reason: '奉诏', matter: api.of(j[0]) }]));
+      if (n === 3) return [['closeMatter', { matter: api.order, account: jobs.map((j) => j[1]).join(''), result: '已办', terms: ORDER.split('；').map((t) => ({ order: t, result: '已办' })) }]];
+      return jobs.map((j) => (['edit', { edits: [j[2]], reason: '奉诏', matter: api.of(j[0]) }]));
     };
-    const r = await T.turn(act, { order: '辽饷加派减半征收；关宁军增募三千人；每年给察哈尔赏银三十六万两；户部增设督饷侍郎。', looks: [['search_world', { mode: 'search', query: '辽饷' }]] });
+    const r = await T.turn(act, { order: ORDER, looks: [['search_world', { mode: 'search', query: '辽饷' }]] });
     const said = T.results(r, 'edit'), G = r.G, find = (p) => r.c.TM.Referee.Paths.find(G, p);
     assert.match(said[0], /写前先看/); assert(said.some((t) => /0\.009 → 0\.0045/.test(t)));
     T.results(r, 'closeMatter').slice(0, 4).forEach((t) => assert.match(t, /已结/));

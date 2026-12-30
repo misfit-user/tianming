@@ -2,7 +2,7 @@
 //
 // turn(act, opts)：opts.order 是这回合的诏令，opts.historian(conv, 第几次) 是史官的桩（不给就是调不通、照账直书），opts.movers(conv, 第几次) 是问各方动议的桩（不给就是没问到），opts.looks 是调卷那一轮并着查的，opts.before(c) 开局后、过回合前再摆一下局面，opts.warm 先空过一回合再下令（有些账第一回合过完才立起来），opts.still 钟和随机数都定死（两局要逐项比）。
 //   act(round, { said, order, of }) 是裁判在诏令上要做的调用，回 [[工具, 参数]…]，回 null 就是令都办完了；别的件桩一律照旧结掉，收工写记要。
-//   一栏里几道令各立一件：order 是头一道的件号，of('陕西') 是题名里带这几个字的那一道；act 没结的令也照旧结掉。
+//   诏令一栏立一件，不拆：order 是它的件号；of('陕西') 核一下令里有这几个字，回的也是它（批答的奏疏照题名找）。act 没结的令也照旧结掉。
 'use strict';
 const assert = require('assert/strict');
 const fs = require('fs');
@@ -47,22 +47,22 @@ async function turn(act, opts) {
   const find = c.document.getElementById.bind(c.document);
   const box = { value: ORDER, style: {}, dataset: {}, classList: { add() {}, remove() {}, contains() { return false; } }, addEventListener() {}, setAttribute() {}, getAttribute() { return null; }, querySelector() { return null; }, querySelectorAll() { return []; } };
   c.document.getElementById = (id) => (id === 'edict-pol' ? box : find(id));
-  const said = [], asked = [], movers = [];
+  const said = [], asked = [], movers = [], nudges = []; // nudges：收工前程序提过的话
   let opening = G.neitang.money;
   let first = '', ids = [], step = 0, seq = 0, orderDone = false, wrapped = false, order = '', titles = [];
-  const of = (word) => { const hit = titles.filter((x) => x[1].includes(word)); assert.equal(hit.length, 1, '案单上带「' + word + '」的有 ' + hit.length + ' 件'); return hit[0][0]; };
+  const of = (word) => { const hit = ORDER.includes(word) ? titles.filter((x) => x[0] === order) : titles.filter((x) => x[1].includes(word)); assert.equal(hit.length, 1, '案单上带「' + word + '」的有 ' + hit.length + ' 件'); return hit[0][0]; };
   c.callAIConversation = async (conv, opt) => {
     if (opt && opt.id === 'referee-movers') { movers.push(conv); return opts.movers ? opts.movers(conv, movers.length) : { ok: false, error: { message: '桩：没人答动议' } }; }
     if (opt && opt.id === 'referee-historian') { asked.push(conv); return opts.historian ? opts.historian(conv, asked.length) : { ok: false, error: { message: '桩：没有史官' } }; }
     const last = conv.messages[conv.messages.length - 1];
-    if (last.role === 'tool') last.results.forEach((r) => said.push([r.name, String(r.content)]));
+    if (last.role === 'tool') last.results.forEach((r) => said.push([r.name, String(r.content)])); else if (/^【收工前看一眼】/.test(last.text)) nudges.push(last.text);
     const answer = (calls) => ({ ok: true, stop: calls.length ? 'tool_use' : 'end_turn', usage: { input: 1000, output: 100, context: 1000 },
       assistant: { role: 'assistant', text: '办。', toolCalls: calls.map(([name, input]) => ({ id: 't' + (++seq), name, input })) } });
     if (!ids.length) {
       first = conv.messages[0].text;
       ids = [...conv.messages[0].text.matchAll(/^- ([A-Za-z0-9_-]+)「([^」]*)/gm)].map((m) => m.slice(1));
       titles = ids;
-      const orders = ids.filter((x) => /^(?:【撞车】)?(?:政令|批答·)/.test(x[1])).map((x) => x[0]);
+      const orders = ids.filter((x) => /^(?:政令|批答·)/.test(x[1])).map((x) => x[0]);
       order = orders[0];
       ids = ids.map((x) => x[0]);
       if (orders.length) return answer(orders.map((id) => ['openMatter', { matter: id }]).concat(looks || []));
@@ -75,7 +75,7 @@ async function turn(act, opts) {
     }
     if (!wrapped) {
       wrapped = true;
-      const shut = new Set(said.filter((r) => r[0] === 'closeMatter').map((r) => (/^(\S+?)「.*(?:已结|记作未办成)|^(\S+) 标未成/.exec(r[1]) || []).slice(1).find(Boolean)));
+      const shut = new Set(said.filter((r) => r[0] === 'closeMatter').map((r) => (/(?:^|】)(\S+?)「.*?」(?:已结|照这回说的改记)/.exec(r[1]) || [])[1]));
       return answer(ids.filter((id) => id !== order && !shut.has(id)).map((id) => ['closeMatter', { matter: id, account: '本期照旧，因诸司未奏新变，仍依原案办理。', result: '本期无事' }]));
     }
     return answer(said.some((r) => r[0] === 'writeMemo') ? [] : [['writeMemo', { summary: '本期朝局有更张，陕西赈务待续。', sources: [order], openThreads: ['陕西赈务'] }]]);
@@ -89,7 +89,7 @@ async function turn(act, opts) {
   await pass();
   const seat = (name) => R.Office.seatsOf(G, G.chars.find((x) => x.name === name));
   const history = G.shijiHistory[G.shijiHistory.length - 1];
-  return { c, G, said, asked, movers, first, seat, opening, silver: G.neitang.money, history, badge: history.refereeCloseout.badge, text: String(history.zhengwen || history.shizhengji || history.html) };
+  return { c, G, said, asked, movers, nudges, first, seat, opening, silver: G.neitang.money, history, badge: history.refereeCloseout.badge, text: String(history.zhengwen || history.shizhengji || history.html) };
 }
 const results = (run, tool) => run.said.filter((r) => r[0] === tool).map((r) => r[1]);
 

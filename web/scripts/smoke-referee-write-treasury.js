@@ -77,25 +77,14 @@ const pay = (more) => Object.assign({ kind: '支出', account: '国库', resourc
     assert.equal(d.rows().length, 0, '没落的记进了账');
   });
 
-  await test('结案核、令核：写了拨多少，账上要有这一笔；只拨了一半的不能报已办，照实写部分落实就结', async () => {
-    const lie = desk(c).close('国库已拨银三万两赴陕。', '已办');
-    assert.equal(lie.ok, false);
-    assert.match(lie.said, /账上没有这一笔银 30000 两/);
+  await test('结案：写了拨多少、账上落了多少，并排列给裁判看；结论照它说的记，程序不照数目驳回', async () => {
     const d = desk(c, ['发太仓银三万两赈陕西。']);
     ok(d.call('treasury', pay({ amount: 10000 })));
-    assert.match(d.close('库藏将尽，先发一批。', '已办').said, /拨银 30000 两（只拨了 10000）/);
+    const said = d.close('库藏将尽，先发一批。', '已办');
+    assert.deepEqual([said.ok, said.status], [true, 'closed']);
+    assert.match(said.said, /令的原文：发太仓银三万两赈陕西。[\s\S]*这件名下落了的：r\d+：.*2178000 → 2168000 两（支出 10000：赈济陕西）/);
     const half = d.close('库藏将尽，先发银一万两。', '部分落实');
-    assert.deepEqual([half.status, half.outcome, [...half.unmet]], ['closed', 'partial', ['拨银 30000 两（只拨了 10000）']]);
-    assert.match(desk(c, ['发太仓银三万两赈陕西。']).close('库藏将尽，一两未发。', '部分落实').said, /一样都没落账/);
-  });
-
-  await test('令和经过里的数目：写得明白的才认，常例、欠额、税额、还在议的不认', async () => {
-    const read = (text, use) => [...c.TM.Referee.Claims.spending(text, use || 'order')].map((x) => x.resource + ' ' + x.amount);
-    [['户部发太仓银十万两赈济陕西。', ['money 100000']], ['发内帑银五十万两、粮二万石充辽饷。', ['money 500000', 'grain 20000']], ['户部发太仓银，十万两赈济陕西。', ['money 100000']],
-      ['发帑银三十五万赈陕。', ['money 350000']], ['赏银两万两。', ['money 20000']], ['拨银1,000,000两。', ['money 1000000']], ['赐钱五千贯绢三百匹。', ['money 5000', 'cloth 300']],
-      ['岁给银十万两。', []], ['加派辽饷二百万两。', []], ['不得发银十万两。', []], ['陕西欠饷三十万两，着户部清查。', []], ['发兵三万。', []]
-    ].forEach(([text, want]) => assert.deepEqual(read(text), want, text));
-    assert.deepEqual(read('拟拨银十万两，未行。', 'account'), []);
+    assert.deepEqual([half.status, half.outcome], ['closed', 'partial']);
   });
 
   const s = await open('绍宋');

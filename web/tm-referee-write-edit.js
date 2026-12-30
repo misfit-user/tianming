@@ -509,15 +509,6 @@
     return out;
   }
 
-  // ─── 令核：加派、减免、募兵、铸钱、设官、岁给这类令，不动账就没有办 ───
-  var ROOTS = { tax: /^fiscalConfig|^place\..*(?:economyBase|fiscal|taxLevel)/, army: /^armies/, pay: /^fiscalConfig|^armies|^officeTree/, coin: /^currency/, office: /^officeTree/, yearly: /^(?:guoku|neitang)\.extra|^fiscalConfig\.fixedExpense|^facs\./ };
-  function demand(order, rows, kit) {
-    if (!Referee.Claims || !Referee.Claims.changes) return [];
-    return Referee.Claims.changes(kit.world(), order).map(function(c) {
-      return { text: c.raw, met: rows.some(function(r) { return (r.edits || []).some(function(x) { return ROOTS[c.kind].test(x.at); }); }) || (!!Referee.Orders && Referee.Orders.did(kit.world(), c.kind, order)) };
-    });
-  }
-
   Referee.Writes.define({
     name: 'edit',
     field: 'anyPathChanges',
@@ -539,8 +530,7 @@
       additionalProperties: false
     },
     look: look,
-    run: run,
-    demand: demand
+    run: run
   });
   Referee.Edit = { barred: barred, forecast: forecast };
 })(typeof window !== 'undefined' ? window : globalThis);

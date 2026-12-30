@@ -170,12 +170,12 @@
   function able(seat, got, f) {
     var ch = (seat && seat.channels) || {}, open = function (k) { return !ch[k] || ch[k].open; }, has = function (k) { return f.items.some(function (x) { return x.kind === k; }); }, out = [];
     if (open('shu')) out.push('{"kind":"书","to":["人名"],"text":"全文"} 私信，按路程走', '{"kind":"文","sub":"奏疏、呈文、咨文之类","title":"题目","to":["人名"],"text":"全文"} 公文');
-    if (open('ling')) out.push('{"kind":"文","sub":"告示","title":"题目","to":[{"type":"place","name":"贴在哪里"}],"text":"全文"} 贴给众人看，信不信另判');
+    out.push('{"kind":"文","sub":"告示","title":"题目","to":[{"type":"place","name":"贴在哪里"}],"text":"全文"} 贴给众人看，信不信另判');
     if (f.items.some(function (x) { return x.kind === '详文'; })) out.push('{"kind":"批","on":"件1","verdict":"准、驳、转呈、压下之一","text":"批语","after":10} 批下头递上来的文书；转呈的加 "to":["人名"]，压下的用 after 写几日后再议');
     if (open('jian')) out.push('{"kind":"见","to":["同在一地的人"],"text":"当面说的话"} 登门去见');
     if (open('xing')) out.push('{"kind":"行","to":[{"type":"place","name":"去哪里"}],"text":"为什么去"} 动身，按日走');
-    if (open('ling') && got.stores.length) out.push('{"kind":"动","sub":"开仓","args":{"store":"库的编号"},"to":[{"type":"region","name":"赈哪里"}],"amounts":{"grain":3000},"text":"缘由"} 下令从自己管的库里发粮（grain）、银钱（money）、布（cloth）；暗中少发的加 "real":{"grain":2000}');
-    if (open('ling') && got.armies.length) out.push('{"kind":"动","sub":"发兵","args":{"army":"军的编号"},"to":[{"type":"place","name":"开往哪里"}],"amounts":{"soldiers":整支的人数},"text":"缘由"} 只能整支开拔，打成怎样另判');
+    if (got.stores.length) out.push('{"kind":"动","sub":"开仓","args":{"store":"库的编号"},"to":[{"type":"region","name":"赈哪里"}],"amounts":{"grain":3000},"text":"缘由"} 下令从自己管的库里发粮（grain）、银钱（money）、布（cloth）；暗中少发的加 "real":{"grain":2000}');
+    if (got.armies.length) out.push('{"kind":"动","sub":"发兵","args":{"army":"军的编号"},"to":[{"type":"place","name":"开往哪里"}],"amounts":{"soldiers":整支的人数},"text":"缘由"} 只能整支开拔，打成怎样另判');
     out.push('{"kind":"动","sub":"gift_present","to":["同在一地的人"],"amounts":{"money":100},"text":"附言"} 送礼，对方收不收由他');
     if (has('馈赠')) out.push('{"kind":"动","sub":"签收","cause":"件1","to":["送礼的人"]} 收下；不收的 sub 写「拒收」');
     out.push('{"kind":"作","title":"题目","text":"诗文全文","to":["赠给谁，可不写"],"thorn":"讥刺谁，可不写"} 诗文题记',

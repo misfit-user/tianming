@@ -1,7 +1,7 @@
 // tm-act-kinds.js — 行动的种类目录（推演两分·演1，tuiyan-liangfen.md 4.2；总纲 13.5、13.6）
 //
 // 每一种填同样六格：
-//   who    谁能做：席位的渠道关着的（下狱、丁忧、被俘……）拦下；越权的不拦，回 over 写明越了什么，交裁判一起判
+//   who    谁能做：信递不出、人见不着、路走不了的（下狱、被俘……）拦下；没有权下令的、越权的不拦，回 over 写明缘故，交裁判一起判
 //   check  查什么：认不认得出、在不在一地、写没写全；办不办得到不在这里判
 //   act    当天的事：写了信、动了身、单子立了，只有这些；信和人在路上按日子走。粮、钱、兵、官职、关系一样不动
 //   leave  留给裁判：这件事造成的一切结果，一张单子至多一条。只看单子上写的，不看世界、不读字眼、不掷骰，同一张永远一样
@@ -33,6 +33,8 @@
       return c && !c.open ? no(c.reason || '此时不能') : OK;
     };
   }
+  // 被废、下狱、流亡的人下的令：有没有人听归裁判，这里只写明缘故
+  function noWrit(ctx) { var c = ctx.seat && ctx.seat.channels && ctx.seat.channels.ling; return c && !c.open ? c.reason || '此时无权下令' : ''; }
   function people(sheet) { return arr(sheet.to).filter(function (t) { return t.type === 'char'; }); }
   function charOf(G, t) { return arr(G.chars).filter(function (c) { return c && str(c.id) === str(t.id); })[0] || null; }
   function living(ch) { return !!ch && ch.alive !== false && ch.dead !== true; }
@@ -79,8 +81,11 @@
   // ─── 文：公文。发出，按路程到收文的人；贴在外头给众人看的（告示），看众人怎么应 ───
   function forCrowd(sheet) { return !people(sheet).length; }
   register('文', {
-    // 下行的令要有行令的路；上行、平行的，能写信就能递
-    who: function (G, sheet, ctx) { return channel(/^(诏令|札付|牌票|告示)$/.test(sheet.sub) ? 'ling' : 'shu')(G, sheet, ctx); },
+    // 能写信就能递；下行的令没有权下的，写明缘故
+    who: function (G, sheet, ctx) {
+      var may = channel('shu')(G, sheet, ctx);
+      return may.ok && (forCrowd(sheet) || ['诏令', '札付', '牌票', '告示'].indexOf(sheet.sub) >= 0) ? { ok: true, over: noWrit(ctx) } : may;
+    },
     check: function (G, sheet) {
       if (!sheet.text) return no('文书里没有字');
       if (forCrowd(sheet)) return sheet.to.length || sheet.sub === '告示' ? OK : no('没写发给谁、贴在哪');
@@ -300,8 +305,8 @@
   var ANSWER = /^(签收|拒收)$/;
   register('动', {
     who: function (G, sheet, ctx) {
-      var may = sheet.sub === 'gift_present' || ANSWER.test(sheet.sub) ? OK : channel('ling')(G, sheet, ctx);
-      return may.ok ? { ok: true, over: DEEDS[sheet.sub].over(G, sheet, ctx) } : may;
+      var order = sheet.sub !== 'gift_present' && !ANSWER.test(sheet.sub);
+      return { ok: true, over: [order ? noWrit(ctx) : '', DEEDS[sheet.sub].over(G, sheet, ctx)].filter(Boolean).join('；') };
     },
     check: function (G, sheet, ctx) { return DEEDS[sheet.sub].check(G, sheet, ctx); },
     act: function (G, sheet, ctx) { return DEEDS[sheet.sub].run(G, sheet, ctx); },

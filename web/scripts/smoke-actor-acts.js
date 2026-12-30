@@ -123,6 +123,11 @@ const place = (name) => ({ type: 'region', id: 'r-' + name, name });
     const over = go(Object.assign({ who: hu }, raw));
     assert.equal(over.ok, true); assert.match(over.over, /不归他带/); assert.match(textOf(tq, over.id), /越权：这支兵不归他带/);
     assert.match(go(Object.assign({}, raw, { who: mao, args: { army: '没有这支' } })).whyNot, /查无此军/);
+    // 下了狱还下令：听不听归裁判，程序不替人否掉
+    mao._imprisoned = true;
+    const jailed = go(Object.assign({ who: mao }, raw)), bill = go({ who: mao, kind: '文', sub: '告示', to: { type: 'place', name: '皮岛' }, text: '岛中诸营各安其位' });
+    delete mao._imprisoned;
+    [jailed, bill].forEach((r) => { assert.equal(r.ok, true, r.whyNot); assert.match(textOf(tq, r.id), /越权：身陷囹圄/); });
   });
 
   await test('动：数目空着的改按「自由」，不动库，效果全进案', () => {

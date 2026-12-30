@@ -5,7 +5,7 @@
 //   （任免、加派、发钞、开科、放榜、赈济、宣战……）。裁判两局都不落账，两局过完的世界就该逐项一样；
 //   不一样的，就是有哪一步绕过裁判、照字面动了世界。玩家写的（诏令、行止、批语）、裁判写的（经过、奏报、公告）、史官写的都过一遍。
 //   只有原文照录的本子（诏令簿、起居注、史书这些）不比。
-// 用法：node smoke-referee-no-bypass.js [剧本] [只查哪一处]；不写就跑天启、处处都查
+// 用法：node smoke-referee-no-bypass.js [剧本] [只查哪一处]；不写就跑天启，几处一起塞满、过一对；红了再写「诏令」「批语」这些单查哪一处，写「分开」就一处一处全查
 'use strict';
 const assert = require('assert/strict');
 const vm = require('vm');
@@ -92,8 +92,8 @@ const PLACES = {
 
 let fails = 0;
 (async () => {
-  for (const [where, put] of Object.entries(PLACES)) {
-    if (only && !where.includes(only)) continue;
+  const all = Object.entries(PLACES), list = only === '分开' ? all : only ? all.filter(([where]) => where.includes(only)) : [['处处（诏令、行止、批语、裁判写的、史文）', (box) => all.forEach(([, put]) => put(box))]];
+  for (const [where, put] of list) {
     const name = scenario + '·' + where + '写满字眼，裁判不落账，世界和平平淡淡那一局逐项一样';
     try {
       const a = await pass(put, false), b = await pass(put, true), out = [];
@@ -102,6 +102,7 @@ let fails = 0;
       console.log('PASS ' + name);
     } catch (e) { fails++; console.error('FAIL ' + name + '\n' + (e && e.message || e)); }
   }
+  if (only && only !== '分开' && list.length) process.exit(fails ? 1 : 0);
   const name = scenario + '·旨送到了，不照旨里的字落账';
   try {
     const c = await T.start(scenario), G = c.GM, to = G.chars.find((x) => !x.isPlayer && x.alive !== false && x.location && x.location !== G._capital);

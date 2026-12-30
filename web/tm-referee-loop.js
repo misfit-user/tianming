@@ -483,7 +483,7 @@
         if (!bad) bad = Delegate.check(call.input, docket, taken);
         if (bad) return { call: call, rid: rid, bad: bad };
         // 子裁判照分办那张回执的编号起名（r7 分出去的叫 s7）：续办时喊停没开的照样不开，后面几位的名字也对得上日志
-        var job = { call: call, rid: rid, receipt: rid, name: 's' + seq, ids: call.input.items.map(function(id) { return str(id).trim(); }), brief: str(call.input.brief) };
+        var job = { call: call, rid: rid, receipt: rid, name: 's' + seq, ids: call.input.items.map(function(id) { return str(id).trim(); }), brief: str(call.input.brief), rules: (Array.isArray(call.input.rules) ? call.input.rules : []).map(str) };
         job.resume = resumeFor(job.name);
         job.ids.forEach(function(id) { taken[id] = job.name; });
         jobs.push(job);

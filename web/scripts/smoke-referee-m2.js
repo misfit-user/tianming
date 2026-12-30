@@ -232,9 +232,10 @@ function setup() {
     // 规矩包与子裁判预展开
     assert.equal(PAPI.RULE_PACKS.length, 6);
     assert.ok(PAPI.getRulePack(c.GM, 'military').body.includes('补给'));
-    const subRules = PAPI.rulesForItems([{ title: '核查边军调防与粮饷赤字', keys: ['army:a-1'] }]);
+    const subRules = PAPI.rulesByName(['military', 'fiscal', '没有这套']);
     assert.match(subRules, /军事与边防/);
     assert.match(subRules, /财计与国用/);
+    assert.equal(PAPI.rulesByName([]), '', '没点名就不附，不照件名的字猜');
 
     // 心得：防重名、防代码注入、强制出处、上限控制（P.conf.refereeInsightCap=3）、降上限不删既有
     assert.equal(PAPI.addInsight(c.GM, c.P, { name: 'military', when: '战时', body: '覆盖官方', sources: ['T5 r1'] }).ok, false);

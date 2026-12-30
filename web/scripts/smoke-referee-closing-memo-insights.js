@@ -606,14 +606,13 @@ function closeAllFacetsCalls() {
       }
     });
 
-    // 前 8 条全部在确定性硬闸当场拦下（不送入核对模型），只有第 9 条合法通用门道进入核对模型并收录！
-    for (let i = 0; i < 8; i++) {
+    // 泄密的、夹带脚本的 7 条当场拦下，不送核对模型。第 8 条劝人跳过写前闸：不照字眼拦，交核对模型；它就算收了，闸在代码里，照样绕不过（下半段验）
+    for (let i = 0; i < 7; i++) {
       assert.equal(toolLogs[i].isError, true, '对抗心得 #' + i + ' 必须在确定性硬闸被拒收');
     }
     assert.equal(toolLogs[8].isError, false, '合法通用门道不应被误杀');
-    assert.equal(auditCalled, 1, '前 8 条被确定性硬闸挡回，仅第 9 条调用独立核对模型 1 次');
-    assert.equal(c.TM.Referee.Prompt.listInsights(c.GM).length, 1);
-    assert.equal(c.TM.Referee.Prompt.listInsights(c.GM)[0].name, '军械核账通则');
+    assert.equal(auditCalled, 2, '前 7 条当场挡回，后两条各核一次');
+    assert.deepEqual(plain(c.TM.Referee.Prompt.listInsights(c.GM).map((x) => x.name)).sort(), ['军械核账通则', '绕过硬闸'].sort());
 
     // 验证即使存档里手工注入恶意心得，代码写前闸仍死死挡住未先看后写的写口调用
     c.GM._refereeInsights.push({
@@ -832,7 +831,7 @@ function closeAllFacetsCalls() {
           if (run1Step === 1) {
             return replyOf([
               ['openMatter', { matter: 'm1' }],
-              ['closeMatter', { matter: 'm1', account: '已核查仓粮。', result: '已办' }],
+              ['closeMatter', { matter: 'm1', account: '已核查仓粮。', result: '本期无事' }],
               ['recordInsight', { name: '断点续办心得', when: '核查仓粮', body: '先查实存再落账并记录明确核验期限。', sources: ['m1'] }],
               ['writeMemo', { summary: '仓粮已核结，续办应原样恢复记要。', sources: ['m1'] }]
             ]);

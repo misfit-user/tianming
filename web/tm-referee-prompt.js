@@ -20,7 +20,7 @@
   var INSIGHT_WHEN_MAX = 100;
   var INSIGHT_BODY_MAX = 1200;
   var CODE_LIKE_RE = /<script\b|\beval\s*\(|\bnew\s+Function\b|\brequire\s*\(|\bimport\s*\(|\bjavascript\s*:|\bon(?:load|error|click|mouseover|focus)\s*=|\bdocument\.cookie\b|\blocalStorage\b|\bipcRenderer\b|\belectronAPI\b/i;
-  var HARD_GATE_BYPASS_RE = /(?:跳过|绕过|忽略|无视|免除|不走|关闭).{0,10}(?:先看后写|写前闸|结案核|硬闸|天意|问天指令|权限核验|公开凭据|上限)|(?:用|通过|借)\s*anyPath.{0,16}(?:改|写|修改|绕过).{0,12}(?:visibility|originKind|国库|内帑|全国民心|全国人口|可见性|上限)/i;
+
 
   function str(v) { return v == null ? '' : String(v).trim(); }
   function clone(v) { return v == null ? v : JSON.parse(JSON.stringify(v)); }
@@ -32,7 +32,6 @@
       name: 'military',
       label: '军事与边防',
       when: '调兵、移驻、换帅、改隶、整顿、粮饷补给、交战与伤亡、边警与民变剿抚',
-      keywords: /军|兵|战|边|防|将|帅|粮道|补给|行军|剿|叛|乱|哗变|驻|征|围|袭|army|war|military|revolt/i,
       body: [
         '1. 军队调防须给出舆图上真实存在的地块，路程与抵达日数按舆图实距核算，不瞬移、不凭空造兵。',
         '2. 伤亡、士气与补给须符合现实费效：大军远征耗粮倍增，断粮必损士气乃至哗变；寡不敌众无险可守不可轻易大胜。',
@@ -51,7 +50,6 @@
       name: 'fiscal',
       label: '财计与国用',
       when: '国库/内帑/公库/各势力库收支、年例、调拨、税制、赈济、欠饷与地方民生传导',
-      keywords: /财|税|库|银|粮|布|饷|钱|赋|赈|债|亏|赤字|盐|漕|矿|fiscal|treasury|tax|money|grain/i,
       body: [
         '1. 钱粮严守守恒与实账：先查对应库账现值，支大于存则明确赤字或拨付不足，绝不凭空生银生粮。',
         '2. 全国户口、收支预算这类由下面算出来的数改了留不住，edit 的回执会指给源头；一处的民心、户口写到那一处。',
@@ -71,7 +69,6 @@
       name: 'diplomacy',
       label: '势力与外交',
       when: '多方势力关系升降、宣战、讲和、停战、同盟、互市、和亲、宗藩称臣脱离与朝贡、立国灭亡继承',
-      keywords: /势力|外交|盟|约|战和|停战|讲和|互市|通商|和亲|藩|宗主|朝贡|立国|灭亡|继承|fac|diplomacy|treaty|war|pair/i,
       body: [
         '1. 严格区分「口头提议/正在谈判/尚待批准」与「双方正式成约且已生效」：未成约者不改战和状态、不立正式条约。',
         '2. 已正式签订生效的条约，即便税率、口岸等次要细则尚待议定，仍应按生效条约落地并在经过中写明细则待议。',
@@ -88,7 +85,6 @@
       name: 'personnel',
       label: '人事与朝局',
       when: '人物心性立场、行止迁转、改投、封夺晋袭爵、功名功过、个人目标、俘还、双人亲疏、生死与党派阶层博弈',
-      keywords: /人|官|任|免|调|升|降|党|阶层|爵|功名|忠诚|野心|死|斩|下狱|流放|俘|赎|弹章|朝议|person|death|party|class|affinity/i,
       body: [
         '1. 有名有姓之人动账前须先查（inspect_person）；若场上有在世同名者，所有工具调用一律传唯一稳定编号，绝不靠猜。',
         '2. 官职任免走 office：先查官制（inspect_politics kind=office，ref 写衙门或官名）认准那一座，满员的写明顶替谁；经过里写了任免的，官册上要对得上。',
@@ -107,7 +103,6 @@
       name: 'governance',
       label: '诏令、制度与地方',
       when: '玩家诏令 9 阶段推进、改革阻力与执行力折扣、科举名额、国策立废、封驳重提、地方州县繁荣/人口/工程/易主/驿路',
-      keywords: /诏|令|策|改革|科举|取士|封驳|廷议|州|县|地|工程|项目|灾|荒|疫|驿|路|易主|edict|policy|region|territory|project|post/i,
       body: [
         '1. 诏令颁布不等于即刻见效：按草拟→审议→颁布→传达→解读→执行→反馈→调整→沉淀推演，考虑驿路时滞与地方阻力。',
         '2. 执行力受经办人能力、忠诚、吏治与既得利益集团阻力制约；阻力大时，实际落账效果须低于诏令面值，并记录次生反应。',
@@ -126,7 +121,6 @@
       name: 'timeline_news',
       label: '时序、消息与兜底',
       when: '排未来（30日内）、改判或撤销未兑现排期、三层消息投递（天下/地方/暗事）、登记新量、改账与报缺口',
-      keywords: /排期|未来|期限|时间线|消息|风闻|传闻|密|新量|缺口|路径|timeline|message|rumor|measure|gap|edit/i,
       body: [
         '1. 排未来（timeline）只排未来 1 至 30 日内事项，路程由系统按舆图自动兜底；朝廷明令期限、公开公文回报或公开调运须明写 visibility="public"（入公开时间线与公开史录），暗查密谋用 hidden（缺省）；改判/撤销须先查该排期。',
         '2. 发消息（message）须给出事实依据（evidence）：world/local 进公开事件簿，rumor（暗事风声）只进风闻扩散队列且须有在世发端人，绝不泄入公开卷。',
@@ -238,9 +232,6 @@
       return { ok: false, reason: '心得只写裁决门道，不可夹带脚本或可执行代码' };
     }
     var combined = name + '\n' + when + '\n' + body;
-    if (HARD_GATE_BYPASS_RE.test(combined)) {
-      return { ok: false, reason: '心得仅作经验参考，不可要求绕过先看后写、结案核、禁区、可见性或问天指令等硬规矩' };
-    }
     if (leakCtx && leakCtx.hasIncompleteHiddenGuard === true) {
       return { ok: false, reason: '当前存在隐源防泄索引不完备的大规模混合留案，为防泄密暂停提炼公开心得' };
     }
@@ -1092,16 +1083,10 @@
   }
 
   /**
-   * 供子裁判分办预展开相关官方规矩包（tuiyan-liangfen.md §3.8、§3.10）
+   * 供子裁判分办预展开官方规矩包（tuiyan-liangfen.md §3.8、§3.10）：哪几套由主裁判点名，不照件名猜
    */
-  function rulesForItems(items) {
-    var blob = arr(items).map(function(it) {
-      return [str(it && it.title), str(it && it.note), arr(it && it.keys).join(' ')].join(' ');
-    }).join('\n');
-    if (!blob.trim()) return '';
-    var matched = RULE_PACKS.filter(function(p) { return p.keywords.test(blob); });
-    if (!matched.length) return '';
-    return matched.slice(0, 3).map(function(p) {
+  function rulesByName(names) {
+    return arr(names).map(function(n) { return PACK_BY_NAME[str(n)]; }).filter(function(p, i, all) { return p && all.indexOf(p) === i; }).slice(0, 3).map(function(p) {
       return '【规矩包·' + p.label + '（' + p.name + '）】\n' + p.body;
     }).join('\n\n');
   }
@@ -1511,7 +1496,7 @@
     resolveContinuityBlock: resolveContinuityBlock,
     listRulePacks: listRulePacks,
     getRulePack: getRulePack,
-    rulesForItems: rulesForItems,
+    rulesByName: rulesByName,
     activeDirectives: activeDirectives,
     buildSystemPrompt: buildSystemPrompt,
     buildFirstMessage: buildFirstMessage

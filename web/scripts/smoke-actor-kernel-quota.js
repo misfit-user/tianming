@@ -41,10 +41,12 @@ const quietDown = (c) => { c.P.conf.actorFloors = { 奏疏: 0, 文事: 0, 来信
     const hong = A.who(e, '洪承畴'), ask = (text) => e.TM.CourierLetters.dispatch(e.GM, { fromChar: hong, toChar: zhou, content: text, letterType: 'personal', urgency: 'extreme' }).letter;
     for (let i = 0; i < 5; i++) { const l = ask('第' + i + '问。'); await A.go(e, l._deliveryDay - A.day(e) + 1); }
     assert.equal(hits.filter((h) => h[1] === '胡廷宴').length, 3);
-    // 玩家写来的不算在这三轮里：写几封，他想几回
+    // 玩家写来的不算在这三轮里：写几封，他想几回。末一封不等它上路就想，也一样
     hits.length = 0;
     for (let i = 0; i < 4; i++) { const l = A.letter(e, zhou, '朕第' + i + '问。', { urgency: 'extreme' })[0]; await A.go(e, l._deliveryDay - A.day(e) + 1); }
     assert.equal(hits.filter((h) => h[1] === '胡廷宴').length, 4);
+    e.TM.Actors.LIMITS.early = -1; const late = A.letter(e, zhou, '朕再问。', { urgency: 'extreme' })[0]; await A.go(e, late._deliveryDay - A.day(e) + 1);
+    assert.equal(hits.filter((h) => h[1] === '胡廷宴').length, 5);
   });
 
   await test('别的来处：送来的礼、当面派的差事、来见、升贬迁地、落到他身上的账，各收一次；说好几日后办的到那天才办', async () => {

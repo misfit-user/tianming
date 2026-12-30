@@ -117,6 +117,12 @@ const quietDown = (c) => { c.P.conf.actorFloors = { 奏疏: 0, 文事: 0, 来信
     if (down) { await A.go(d, down._deliveryDay - A.day(d) + 1, none); assert.ok(done(down) > 0 || down._heldUntilDay > 0); assert.deepEqual(mine(li), ['详文']); }
     const order = d.TM.CourierLetters.dispatch(D, { fromChar: li, toChar: yang2, content: '着赴固原。', letterType: 'report', urgency: 'extreme', replyExpected: true }).letter;
     await A.go(d, order._deliveryDay - A.day(d) + 1, none); assert.ok(done(order) > 0 || order._heldUntilDay > 0, '上官发的是交办'); assert.deepEqual(mine(yang2), []);
+    // 另有一支人马奉他为首（绍宋的王彦、曲端），不等于本朝的人都归他管
+    D.facs.push({ id: 'fac-other', name: '别部', leaderId: li.id }); d.TM.Seat.clearCache && d.TM.Seat.clearCache();
+    const peer = D.chars.find((x) => x && x.alive !== false && !x.isPlayer && x !== li && x.factionId === li.factionId && !Array.from(d.TM.Seat.of(x.id, D).accountability.superiors || []).some((s) => s.id === li.id) && !(D.actors.people[x.id] || {}).flight);
+    assert.equal(d.TM.Seat.of(li.id, D).ruler, true);
+    const ask = d.TM.CourierLetters.dispatch(D, { fromChar: li, toChar: peer, content: '请拨马三百匹。', letterType: 'report', urgency: 'extreme', replyExpected: true }).letter;
+    await A.go(d, ask._deliveryDay - A.day(d) + 1, none); assert.deepEqual(mine(peer), ['详文']);
   });
 
   await test('玩家写来的信：有模型、只是没名额时多等几日再想，等满十日才回套话；根本没有模型的当日就应', async () => {

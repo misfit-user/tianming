@@ -331,7 +331,7 @@
           var cKeys = extractKeysFromCandidate(c);
           if (c.key && cKeys.indexOf(str(c.key)) < 0) cKeys.push(str(c.key));
           // 人物自己立的单子（演员线）：里头有编号和数，照原样抄，不过译名那一道；谁办的记下来，结案时有一句话给他
-          var slip = c.origin && c.origin.source === 'act' ? arr(TM.Acts && TM.Acts.pending ? TM.Acts.pending(game) : []).filter(function(p) { return p && str(p.key) === str(c.origin.ref); })[0] : null;
+          var slip = c.origin && c.origin.source === 'act' ? arr(game.acts && game.acts.rows).filter(function(r) { return r && r.who && arr(r.receipt && r.receipt.suspense).some(function(s) { return s && str(r.id) + str(s.id) === str(c.origin.ref); }); })[0] : null;
           var zh = c.origin && c.origin.source === 'act' ? str : Referee.Orders.zh, cTitle = zh(c.title) || '引擎事项', old = c.origin && c.origin.source === 'edictTracker' ? Referee.Orders.oldOrder(game, c) : null;
           if (old) cTitle = '旧令未了：' + clip(old.text, 34);
           var mats = ['【引擎事项】' + cTitle + (str(c.summary) ? '：' + zh(c.summary) : '')];
@@ -354,7 +354,7 @@
             keys: cKeys,
             orders: old ? [old.text] : [],
             edicts: old ? [old.id] : [],
-            doers: slip && slip.act && slip.act.who ? [{ id: str(slip.act.who.id), name: str(slip.act.who.name) }] : [],
+            doers: slip ? [{ id: str(slip.who.id), name: str(slip.who.name) }] : [],
             materials: mats
           });
         });

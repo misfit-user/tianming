@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // scripts/smoke-referee-doer-told.js — 人物自己办的事，结案给他一句他能知道的结果
 //
-// 天启真开局，真的案卷和防泄闸。单子册由演员线管（TM.Acts），这里照它的样子摆两张单子。
+// 天启真开局，真的案卷和防泄闸。单子册由演员线管（GM.acts），这里照它的样子摆两张单子。
 // 锁：编号和数照原样进案卷；是谁办的认单子上的人；裁判写的那句记在件上；夹带他不知道的内情就不记、别的照结；他自己的暗事说得；没写也不拦。
 'use strict';
 const assert = require('assert/strict');
@@ -18,7 +18,7 @@ async function test(name, fn) {
   const slip = (n, who, title, text, secret) => ({ key: 'act:t:' + n + '#s1', act: { id: 'act:t:' + n, who: { id: who.id, name: who.name } }, title, text, secret });
   const slips = [slip(0, he, '开仓3000石粮赈延安', '单子 act:t:0 当天只立了案，粮一样没动。单子上写明：grain 3000，store div_pref_ming_11_15'), slip(1, other, '夜遣心腹', '单子 act:t:1 暗中办的，遣人往码头毁掉三箱私盐账册', true)];
   const real = c.TM.Matters.inspect;
-  c.TM.Acts = { pending: () => slips.map((s) => ({ key: s.key, act: s.act })) };
+  G.acts = { rows: slips.map((s) => ({ id: s.act.id, who: s.act.who, receipt: { suspense: [{ id: '#s1', state: '待判' }] } })) };
   c.TM.Matters.inspect = function(g, o) {
     const got = real.call(c.TM.Matters, g, o);
     got.candidates = got.candidates.concat(slips.map((s) => ({ key: 'act:' + s.key, status: 'open', title: s.act.who.name + '·' + s.title, summary: s.text, materials: [], origin: { kind: 'actor', source: 'act', ref: s.key }, stakeholders: [], keys: ['act:' + s.key], secret: !!s.secret })));

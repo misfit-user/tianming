@@ -93,6 +93,11 @@ const go = (c, n) => A.go(c, n, { call: null });
     const q = seen.slice(n).filter((s) => s.who === '胡廷宴')[0].user;
     assert.match(section(q, '上回没办成的'), /做第1行：[^]*做第2行：[^]*对人第1行：缺缘由/); assert.match(q, /上回漏了扮演想法，这回别漏/);
     assert.match(q, /【上回扮他时的想法】\n照他的性子演\n/, '没交新的，还是上一次的');
+    // 先压下、到日再摆到他手里的：信早进了他的言行，手上既给了全文，言行里就不再抄一遍
+    G.actors.quota = []; c.TM.CourierLetters.hold(G, k.id, A.day(c) + 2, '等户部'); const m = seen.length;
+    await go(c, 3);
+    const again = seen.slice(m).filter((s) => s.who === '胡廷宴')[0].user;
+    assert.match(section(again, '这回到他手里的'), /户部可有回文？/); assert.equal(again.split('户部可有回文？').length, 2);
   });
 
   await test('读不出、扮错人、网断了：改本地判断，不追问；写完了才被截断的照收', async () => {

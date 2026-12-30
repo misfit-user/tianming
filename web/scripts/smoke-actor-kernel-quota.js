@@ -188,6 +188,9 @@ const quietDown = (c) => { c.P.conf.actorFloors = { 奏疏: 0, 文事: 0, 来信
     const lean = await asked(); assert.equal(lean.length, 1); assert.ok(!lean[0].includes('■ 后金')); assert.match(lean[0], /■ 朝鲜/);
     d.P.conf.actorsEnabled = false; const full = await asked(); d.P.conf.actorsEnabled = true;
     assert.equal(full.length, 2); assert.ok(full.some((t) => t.includes('■ 后金'))); assert.ok(full.some((t) => t.includes('■ 魏忠贤')));
+    // 月结里替敌国决断边事的那一次：自己动过的那一国不再替他决
+    const border = async () => { const got = [], was = d.callAI; d.P.ai.url = 'https://smoke.invalid/v1'; d.callAI = async (q) => { got.push(q); return '{"moves":[]}'; }; await d.TM.BorderInvasion.tickAI(D); d.callAI = was; return got.join(''); };
+    assert.ok(!(await border()).includes('【后金】')); d.P.conf.actorsEnabled = false; assert.ok((await border()).includes('【后金】')); d.P.conf.actorsEnabled = true;
     // 回合之间替各方主事人拿主意的、替十几个人编心路的（还改人的心思），也让开；关了照旧。有约书等着他答复的才请他，演员还答不了约书
     const pol = d.TM.PoliticalActions, jin = D.facs.find((f) => f.name === '后金');
     const asks = () => [pol.askable(jin).length > 0, d.CharArcs.shouldAdvance()];

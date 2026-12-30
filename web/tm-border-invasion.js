@@ -312,7 +312,9 @@
     var loadGen = typeof global._tmLoadGen === 'number' ? global._tmLoadGen : 0;
     var IB = global.IntegrationBridge;
     var leaves = (IB && typeof IB.getLeafDivisions === 'function' && G.adminHierarchy) ? (IB.getLeafDivisions(G.adminHierarchy, 'player') || []) : [];
-    var hostiles = _hostilesOf(G);
+    // 人物自己动开着（演员线）：主事人这一段自己拿过主意的那一国，不再替他另决一遍；已经有兵犯边的照旧，进退要有人定
+    var taken = global.TM.Actors ? global.TM.Actors.taken(G).sides : {};
+    var hostiles = _hostilesOf(G).filter(function (f) { return !taken[f.name] || _activeInvasionOf(G, f.name); });
     if (!hostiles.length) return null;
     var hot = leaves.filter(function (l) { return l && (Number(l.borderRisk) || 0) > 0; })
       .sort(function (a, b) { return (b.borderRisk || 0) - (a.borderRisk || 0); }).slice(0, 5);

@@ -1,6 +1,6 @@
 // scripts/lib-referee-turn.js — 裁判整回合测试共用：官方剧本真开局（缺省天启，opts.scenario 换），真的过一回合（_endTurnInternal，裁判模式），只有模型是桩
 //
-// turn(act, opts)：opts.order 是这回合的诏令，opts.historian(conv, 第几次) 是史官的桩（不给就是调不通、照账直书），opts.movers(conv, 第几次) 是问各方动议的桩（不给就是没问到），opts.looks 是调卷那一轮并着查的，opts.before(c) 开局后、过回合前再摆一下局面，opts.warm 先空过一回合再下令（有些账第一回合过完才立起来）。
+// turn(act, opts)：opts.order 是这回合的诏令，opts.historian(conv, 第几次) 是史官的桩（不给就是调不通、照账直书），opts.movers(conv, 第几次) 是问各方动议的桩（不给就是没问到），opts.looks 是调卷那一轮并着查的，opts.before(c) 开局后、过回合前再摆一下局面，opts.warm 先空过一回合再下令（有些账第一回合过完才立起来），opts.still 钟和随机数都定死（两局要逐项比）。
 //   act(round, { said, order, of }) 是裁判在诏令上要做的调用，回 [[工具, 参数]…]，回 null 就是令都办完了；别的件桩一律照旧结掉，收工写记要。
 //   一栏里几道令各立一件：order 是头一道的件号，of('陕西') 是题名里带这几个字的那一道；act 没结的令也照旧结掉。
 'use strict';
@@ -14,7 +14,7 @@ const { fixture } = require('./lib-storage-read-deadlines');
 const OPENINGS = { 天启: 'sc-tianqi7-1627', 绍宋: 'sc-jianyan1-1127-shaosong', 晚唐: 'sc-tang840-840' };
 const SCENARIOS = path.resolve(__dirname, '../../scenarios');
 
-async function start(name) {
+async function start(name, still) {
   name = name || '天启';
   const SID = OPENINGS[name], book = fixture(), c = B.loadGame(SID, book.c);
   c.fetch = async () => { throw Error('no network'); };
@@ -29,6 +29,7 @@ async function start(name) {
   let entered = false;
   c.GameHooks.on('enterGame:after', () => { entered = true; });
   vm.runInContext('(function(){var s=20261228;Math.random=function(){s=(s*1664525+1013904223)%4294967296;return s/4294967296;};})()', c);
+  if (still) vm.runInContext('(function(){var t=1800000000000;Date.now=function(){return t+=1;};})()', c); // 两局要逐项比的：随机种子、时戳都不跟着真钟走
   c._tmStartRequestEpoch = (c._tmStartRequestEpoch || 0) + 1;
   c.doActualStart(SID, c._tmStartRequestEpoch);
   for (let i = 0; i < 600 && !entered; i++) await new Promise((r) => setTimeout(r, 30));
@@ -38,7 +39,7 @@ async function start(name) {
 
 async function turn(act, opts) {
   const { order: ORDER, looks, before } = opts;
-  const c = await start(opts.scenario), G = c.GM, P = c.P, R = c.TM.Referee;
+  const c = await start(opts.scenario, opts.still), G = c.GM, P = c.P, R = c.TM.Referee;
   R.Journal.inspect = async () => ({ state: 'unavailable', row: null, sameOwner: false, error: '' }); // 夹具没有本机推演日志库
   P.conf.refereeModeEnabled = true;
   Object.assign(P.ai, { key: 'offline', url: 'http://127.0.0.1:9/v1/messages', model: 'stub' });

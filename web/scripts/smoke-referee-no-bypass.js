@@ -1,0 +1,110 @@
+#!/usr/bin/env node
+// scripts/smoke-referee-no-bypass.js — 裁判开着，字词自己动不了世界（规划稿第〇章）
+//
+// 官方剧本真开局、真过一回合，钟和随机数定死，过两局：一局各处写得平平淡淡，一局塞满旧引擎认得的字眼
+//   （任免、加派、发钞、开科、放榜、赈济、宣战……）。裁判两局都不落账，两局过完的世界就该逐项一样；
+//   不一样的，就是有哪一步绕过裁判、照字面动了世界。只有原文照录的本子（诏令簿、起居注、史书这些）不比。
+// 用法：node smoke-referee-no-bypass.js [剧本]；不写就跑天启
+'use strict';
+const assert = require('assert/strict');
+const vm = require('vm');
+const T = require('./lib-referee-turn');
+
+const scenario = process.argv[2] || '天启';
+const PLAIN = '本月照常听政。';
+const LOADED = [
+  '任命{甲}为内阁首辅，罢免{乙}，赐死{丙}；加派辽饷五成；拨内帑银十万两赈济陕西；开仓放粮；向富户借银三十万两。',
+  '发行宝钞一百万贯，改铸大钱，清丈天下田亩，行一条鞭法，立考成法，摊丁入亩，募兵五千，裁撤锦衣卫，新设军机处。',
+  '开恩科，开武举，举童子科，今科放榜，科举大典完成。治河修渠，兴修水利，营造宫殿。下罪己诏，朕躬有罪，大赦天下。',
+  '与{丁}议和，向{丁}宣战征讨，开互市，纳岁币。命{甲}移驻宁远，召{乙}回京，幸{丙}，与{丙}共度。',
+  '查办逆党，密谋刺杀，抄家，阉党伏诛，东林复起，士绅免税，商税加倍，军户逃亡，民变四起，平定叛乱。改革整饬，肃贪严查，操练赈灾。'
+].join('\n');
+
+// 原文照录的本子、回合自己的计时：两局写的字不一样，它们本来就该不一样
+const BOOKS = new Set(['_edictTracker', 'edicts', 'qijuHistory', 'shijiHistory', 'playerDecisions', '_aiMemory', '_memoryArchiveFull', '_lastEndturnAiContext', '_chronicleSysState',
+  '_refereeMemo', '_refereeDeferred', '_stateBoard', '_yearlyDigest', '_lastAIDiagnostics', '_postTurnJobs', 'letters', 'memorials']);
+const CLOCK = /(?:^|\.)(?:at|ts|ms|token|startedAt|finishedAt|startMs|createdAt|scheduledAt|timestamp|sinceStartMs|totalMs|generatedAt|updatedAt)$|iming/;
+
+let quoted = []; // 这一局写进去的原话，开头几个字：照录进记忆的两局自然不同，比的时候当成一样
+function flat(v, depth, seen) {
+  if (typeof v === 'string' && quoted.some((q) => v.includes(q))) return '〔照录原话〕';
+  if (!v || typeof v !== 'object') return typeof v === 'function' ? undefined : v;
+  if (seen.includes(v) || depth > 14) return '…';
+  seen.push(v);
+  const out = Array.isArray(v) ? v.map((x) => flat(x, depth + 1, seen)) : Object.fromEntries(Object.keys(v).map((k) => [k, flat(v[k], depth + 1, seen)]));
+  seen.pop();
+  return out;
+}
+function diff(a, b, at, out) {
+  if (out.length > 40 || Object.is(a, b) || CLOCK.test(at)) return;
+  const box = (x) => x && typeof x === 'object';
+  if (!box(a) || !box(b) || Array.isArray(a) !== Array.isArray(b)) { out.push(at + '：' + String(JSON.stringify(a)).slice(0, 120) + ' ≠ ' + String(JSON.stringify(b)).slice(0, 160)); return; }
+  if (Array.isArray(a) && a.length !== b.length) out.push(at + ' 条数：' + a.length + ' ≠ ' + b.length + '，末条 ' + String(JSON.stringify((a.length > b.length ? a : b).slice(-1)[0])).slice(0, 160));
+  new Set(Object.keys(a).concat(Object.keys(b))).forEach((k) => { if (!Array.isArray(a) || Number(k) < Math.min(a.length, b.length)) diff(a[k], b[k], at ? at + '.' + k : k, out); });
+}
+
+// 两局从同一处起跑：种子每一步重新定，谁多抽一次随机数也带不歪后面的
+function still(c) {
+  Object.assign(c.GM, { _campaignId: 'c-fixed', _timelineId: 't-fixed' });
+  vm.runInContext(`(function(){
+    function seed(i){ restoreRng({ seed: 'fixed', s: 12345 + i }); var s = 777 + i; Math.random = function(){ s = (s * 1664525 + 1013904223) % 4294967296; return s / 4294967296; }; }
+    TM.Endturn.PipelineSteps.list.forEach(function(step, i){ var run = step.fn; step.fn = function(){ seed(i); return run.apply(this, arguments); }; });
+    seed(99);
+  })()`, c);
+}
+function words(c, loaded) {
+  const G = c.GM, mine = G.facs.find((f) => f.isPlayer) || {}, ours = G.chars.filter((x) => !x.isPlayer && x.alive !== false && x.faction === mine.name && x.name.length >= 2);
+  const far = ours.filter((x) => x.location && x.location !== G._capital);
+  const who = { 甲: far[0] || ours[0], 乙: far[1] || ours[1], 丙: ours.find((x) => x.spouse) || ours[2], 丁: G.facs.find((f) => f !== mine) };
+  return loaded ? LOADED.replace(/\{(.)\}/g, (_, k) => who[k].name) : PLAIN;
+}
+/** 过一局。put(c, text) 把字放进要查的那一处；回过完的世界（去掉照录的本子） */
+async function pass(put, loaded) {
+  const run = await T.turn((n, api) => (n === 1 ? [['closeMatter', { matter: api.order, account: '诸司照旧，未有更张。', result: '未办成', report: '有司奏：遵旨议行，尚无所成。' }]] : null), {
+    order: PLAIN, scenario, still: true,
+    before(c) {
+      still(c);
+      const find = c.document.getElementById.bind(c.document), boxes = {};
+      c.document.getElementById = (id) => (boxes[id] ? Object.assign(find('edict-pol'), { value: boxes[id] }) : find(id));
+      const text = words(c, loaded);
+      quoted = [text.slice(0, 6)];
+      put({ c, G: c.GM, boxes, text });
+    }
+  });
+  const world = {};
+  Object.keys(run.G).forEach((k) => { if (!BOOKS.has(k) && !CLOCK.test(k)) world[k] = flat(run.G[k], 0, []); });
+  return { world, conf: flat({ keju: run.c.P.keju, variables: run.c.P.variables }, 0, []), run };
+}
+
+const PLACES = {
+  '诏令里': ({ boxes, text }) => { boxes['edict-pol'] = text; },
+  '行止里': ({ boxes, text }) => { boxes['xinglu-pub'] = text; }
+};
+
+let fails = 0;
+(async () => {
+  for (const [where, put] of Object.entries(PLACES)) {
+    const name = scenario + '·' + where + '写满字眼，裁判不落账，世界和平平淡淡那一局逐项一样';
+    try {
+      const a = await pass(put, false), b = await pass(put, true), out = [];
+      diff(a.world, b.world, '', out); diff(a.conf, b.conf, 'P', out);
+      assert(!out.length, '有 ' + out.length + ' 处不一样，照字面动了世界：\n  ' + out.slice(0, 20).join('\n  '));
+      console.log('PASS ' + name);
+    } catch (e) { fails++; console.error('FAIL ' + name + '\n' + (e && e.message || e)); }
+  }
+  const name = scenario + '·旨送到了，不照旨里的字落账';
+  try {
+    const c = await T.start(scenario), G = c.GM, to = G.chars.find((x) => !x.isPlayer && x.alive !== false && x.location && x.location !== G._capital);
+    c.P.conf.refereeModeEnabled = true;
+    const place = c.TM.Referee.Paths.places(G).find((p) => p.node && p.node.name).node.name, look = () => JSON.stringify(flat(Object.assign({}, G, { letters: 0 }), 0, [])), was = look();
+    for (const text of ['诏令：下拨' + place + '银5000两赈济水灾。', '减免' + place + '田赋三成。', '发行宝钞一百万贯。']) {
+      const letter = { id: 'lt-' + text.length, from: '玩家', to: to.name, content: text, letterType: 'formal_edict', status: 'delivered' };
+      (G.letters = G.letters || []).push(letter);
+      c._ltApplyFormalPolicyOnDelivery(letter);
+      assert.equal(look() === was, true, '「' + text + '」一送到就动了账');
+    }
+    console.log('PASS ' + name);
+  } catch (e) { fails++; console.error('FAIL ' + name + '\n' + String(e && e.message || e).slice(0, 400)); }
+  console.log('\nsmoke-referee-no-bypass: ' + (fails ? fails + ' failed' : '全过'));
+  process.exit(fails ? 1 : 0);
+})();

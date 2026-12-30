@@ -282,7 +282,9 @@ function refreshReports(g){
  });
 }
 function tick(g){
- ingestEdicts(g);var today=day(g);all(g).forEach(x=>{
+ // 裁判开着：诏令派给了谁、办什么，由裁判读原文来定，这里不照字面分派
+ if(!(TM.Referee&&TM.Referee.Harness&&TM.Referee.Harness.isEnabled()))ingestEdicts(g);
+ var today=day(g);all(g).forEach(x=>{
   var source=String(x.c.sourceId||'');
   var edict=source.startsWith('edict:')?arr(g._edictTracker).find(e=>e.id===source.slice(6)):null;
   if(edict&&['cancelled','revoked','rejected'].includes(edict.status)&&x.c.verificationStatus!=='verified'){

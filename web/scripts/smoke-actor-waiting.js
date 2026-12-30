@@ -104,6 +104,21 @@ const quietDown = (c) => { c.P.conf.actorFloors = { 奏疏: 0, 文事: 0, 来信
     assert.deepEqual(verdicts(late), []); assert.deepEqual(box(bi), []); assert.equal(late._heldUntilDay, -1); assert.deepEqual(passedBy(bi), ['详文：等了30日没轮上，过了时候']);
   });
 
+  await test('公文分上下看眼下扮的是谁：扮了下官递上去的是详文，上官不当命令办；皇帝发的、上官发的才是交办', async () => {
+    const d = await A.open('天启'), D = d.GM, li = A.who(d, '李养正'), yang2 = A.who(d, '杨鹤'), me = A.player(d);
+    A.actors(d, null); quietDown(d);
+    const mine = (who) => Array.from((D.actors.people[who.id] || { inbox: [] }).inbox, (x) => x.kind), done = (l) => D.acts.rows.filter((r) => r.cause === 'letter:' + l.id).length;
+    d.TM.Player.possess(yang2.id); assert.equal(A.player(d), yang2);
+    const up = A.letter(d, li, '请准动支本镇军饷五万两。', { letterType: 'report' })[0];
+    await A.go(d, up._deliveryDay - A.day(d) + 1, none);
+    assert.deepEqual(mine(li), ['详文']); assert.equal(done(up), 0); assert.ok(!up._replyLetterId);
+    d.TM.Player.possess(me.id); assert.equal(A.player(d), me);
+    const down = A.letter(d, li, '着速核三边军饷。', { letterType: 'report', urgency: 'extreme' })[0];
+    if (down) { await A.go(d, down._deliveryDay - A.day(d) + 1, none); assert.ok(done(down) > 0 || down._heldUntilDay > 0); assert.deepEqual(mine(li), ['详文']); }
+    const order = d.TM.CourierLetters.dispatch(D, { fromChar: li, toChar: yang2, content: '着赴固原。', letterType: 'report', urgency: 'extreme', replyExpected: true }).letter;
+    await A.go(d, order._deliveryDay - A.day(d) + 1, none); assert.ok(done(order) > 0 || order._heldUntilDay > 0, '上官发的是交办'); assert.deepEqual(mine(yang2), []);
+  });
+
   console.log('\n[smoke-actor-waiting] ' + passed + ' 过' + (failures.length ? '，' + failures.length + ' 没过：' + failures.join('；') : ''));
   process.exit(failures.length ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

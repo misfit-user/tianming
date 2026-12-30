@@ -43,12 +43,13 @@
     return !(ch.isPlayer || (TM.Player && TM.Player.getCharacter && TM.Player.getCharacter(G) === ch) || (D && D.controlled && D.controlled(ch)));
   }
 
-  // 公文分上下：上官来的是交办，下属、平行来的是详文。私信就是信
+  // 公文分上下：上官来的是交办，下属、平行来的是详文。玩家也一样，看他眼下扮的是谁：一国之主对本朝的人是交办，扮了下官就是递详文。私信就是信
   function kindOf(G, l, ch, from) {
     if (l.letterType !== 'report' && l.letterType !== 'formal_edict') return '信';
-    if (l.letterType === 'formal_edict' || (from && TM.Player && TM.Player.getCharacter(G) === from)) return '交办';
-    var seat = null;
-    try { seat = TM.Seat && TM.Seat.of(str(ch.id), G); } catch (err) { if (TM.errors && TM.errors.captureSilent) TM.errors.captureSilent(err, 'actor-inbox:seat'); }
+    if (l.letterType === 'formal_edict') return '交办';
+    var seat = null, lord = null;
+    try { seat = TM.Seat && TM.Seat.of(str(ch.id), G); lord = from && TM.Seat && TM.Seat.of(str(from.id), G); } catch (err) { if (TM.errors && TM.errors.captureSilent) TM.errors.captureSilent(err, 'actor-inbox:seat'); }
+    if (lord && lord.ruler && str(ch.factionId || ch.faction) === str(ch.factionId ? from.factionId : from.faction)) return '交办';
     return seat && arr(seat.accountability && seat.accountability.superiors).some(function (s) { return s && from && str(s.id) === str(from.id); }) ? '交办' : '详文';
   }
   /** 一封信、一件公文，写成收件箱里的一件 */

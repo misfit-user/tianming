@@ -6,6 +6,7 @@
 // 落法：朝廷的国库、内帑、地方库折成 fiscal_adjustments，照旧经主写回的财政写口记收支、流水、事件；
 //   别的势力的库没有那条路，在它自己那本上直接加减。一笔里不论几头，都在一次原子写里，落完逐头读回来核：
 //   数目不对（库里不够被截、被别的闸改了数）整笔撤回，回执写明缘故。库里不够的先不落，回执写现存多少。
+//   道、省一级没有自己的库，它的数是底下各处加起来的：照各处现存的多少分到各处落，账只记在各处；指明哪一处就只动那一处。
 //   只有一个旧数字、没写单位的库（legacy-scalar）和没有立账的势力，先用 edit 立成 {money, grain, cloth}，写明按什么认的，再落。
 // 先看后写：「store:势力|库」这本库现存银、粮、布各多少。
 (function(global) {
@@ -55,7 +56,16 @@
     if (!str(name)) return { error: '缺' + what };
     var g = kit.world(), v = view(g, str(fac.it.id), codeOf(str(name)));
     if (!v.ok) return { error: v.reason + (v.code === 'legacy-scalar' ? '。先用 edit 把 facs.' + str(fac.it.name) + '.treasury 立成 {money, grain, cloth}，reason 写明原来那个数按什么认的，再拨' : '') };
-    return { fac: str(fac.it.id), code: v.target, source: v.source, label: v.label, key: 'store:' + v.faction + '|' + v.target };
+    return { fac: str(fac.it.id), code: v.target, source: v.source, label: v.label, parts: v.parts, key: 'store:' + v.faction + '|' + v.target };
+  }
+  // 一头落到哪几本：道、省的照各处现存分（一处也没有的平分），零头给存得最多的；别的就是它自己
+  function spread(g, leg, k, amount) {
+    if (!leg.at.parts) return [{ at: leg.at, amount: amount }];
+    var each = leg.at.parts.map(function(p) { return { at: { fac: leg.at.fac, code: p.target, label: p.label }, have: Math.max(0, stockOf(g, leg.at.fac, p.target, k) || 0) }; }).sort(function(a, b) { return b.have - a.have; });
+    var sum = each.reduce(function(n, x) { return n + x.have; }, 0), left = amount;
+    each.forEach(function(x) { x.amount = Math.min(left, Math.floor(sum ? amount * x.have / sum : amount / each.length)); left -= x.amount; });
+    each.forEach(function(x) { var more = leg.dir > 0 ? left : Math.min(left, Math.floor(x.have) - x.amount); if (more > 0) { x.amount += more; left -= more; } });
+    return each.filter(function(x) { return x.amount > 0; });
   }
 
   function look(input, kit) {
@@ -98,19 +108,22 @@
     var L = how.look, k = L.res, g0 = kit.world(),
       // 收支簿按编号防重记：回执号每次推演都从头编，带上这件的来历才不会和同一回合前一次推演的撞上
       id = 'referee:' + (str(how.matter.originId) || 't' + g0.turn + 's' + (Number(g0.clock && g0.clock.inferenceSeq) || 0)) + ':' + str(how.ctx.receiptId), was = [], now = [];
+    var own = L.legs.map(function(l) { return l.at.source.indexOf('faction.') === 0; }), cuts = L.legs.map(function(l) { return spread(g0, l, k, L.amount); });
     var rows = L.legs.map(function(l, i) {
-      return { id: id + ':' + i, target: l.at.code, kind: l.dir < 0 ? 'expense' : 'income', resource: k, amount: L.amount, name: L.name, category: L.name, reason: L.reason, recurring: false };
+      return cuts[i].map(function(x, j) {
+        return { id: id + ':' + i + (cuts[i].length > 1 ? '.' + j : ''), target: x.at.code, kind: l.dir < 0 ? 'expense' : 'income', resource: k, amount: x.amount, name: L.name, category: L.name, reason: L.reason, recurring: false };
+      });
     });
-    var world = L.legs.map(function(l, i) { return l.at.source.indexOf('faction.') === 0 ? -1 : i; }).filter(function(i) { return i >= 0; });
+    var world = [].concat.apply([], rows.filter(function(_, i) { return !own[i]; }));
     // 国库和内帑互拨，财政写口按同一个交易号认两头
-    if (world.length === 2 && world.every(function(i) { return /^(guoku|neitang)$/.test(rows[i].target); })) world.forEach(function(i) { rows[i].transferId = id; });
-    var done = kit.land(rows.map(function(r, i) { return { field: 'fiscal_adjustments', row: Object.assign({ faction: L.legs[i].at.fac }, r) }; }), function(post) {
-      var g = kit.world(), bad = '';
+    if (world.length === 2 && world.every(function(r) { return /^(guoku|neitang)$/.test(r.target); })) world.forEach(function(r) { r.transferId = id; });
+    var done = kit.land([].concat.apply([], rows.map(function(list, i) { return list.map(function(r) { return { field: 'fiscal_adjustments', row: Object.assign({ faction: L.legs[i].at.fac }, r) }; }); })), function(post) {
+      var g = kit.world(), bad = '', logged = (g.evtLog || []).length;
       was = L.legs.map(function(l) { return stockOf(g, l.at.fac, l.at.code, k); });
-      L.legs.forEach(function(l, i) { if (world.indexOf(i) < 0) bad = bad || postOwn(g, l, k, L.amount); });
+      L.legs.forEach(function(l, i) { if (own[i]) bad = bad || postOwn(g, l, k, L.amount); });
       if (bad) return bad;
       if (world.length) {
-        var r = post('fiscal_adjustments', world.map(function(i) { return JSON.parse(JSON.stringify(rows[i])); }));
+        var r = post('fiscal_adjustments', JSON.parse(JSON.stringify(world)));
         if (!r.ok) return r.failed.map(function(f) { return str(f && (f.reason || f.code)); }).filter(Boolean).join('；').slice(0, 200) || '财政写口没收';
       }
       g = kit.world();
@@ -119,14 +132,25 @@
         var moved = Math.round((now[i] - was[i]) * 100) / 100, want = l.dir * L.amount;
         if (moved !== want) bad = bad || l.at.label + '该' + (l.dir < 0 ? '出 ' : '入 ') + L.amount + '，实动 ' + moved;
       });
+      if (!bad) sayOnce(g, logged, L);
       return bad;
     });
     if (!done.ok) return { ok: false, reason: '账没收，整笔没落：' + done.reason };
     var g1 = kit.world();
     return { ok: true, changed: true,
-      text: L.legs.map(function(l, i) { return l.at.label + '·' + RES_NAME[k] + ' ' + was[i] + ' → ' + now[i] + ' ' + unitOf(g1, k); }).join('；') + '（' + L.kind + ' ' + L.amount + '：' + L.name + '）。',
+      text: L.legs.map(function(l, i) { return l.at.label + '·' + RES_NAME[k] + ' ' + was[i] + ' → ' + now[i] + ' ' + unitOf(g1, k) + shares(cuts[i], unitOf(g1, k)); }).join('；') + '（' + L.kind + ' ' + L.amount + '：' + L.name + '）。',
       entry: { kind: L.kind, resource: k, amount: L.amount, unit: unitOf(g1, k), name: L.name,
         legs: L.legs.map(function(l, i) { return { faction: l.at.fac, target: l.at.code, label: l.at.label, dir: l.dir, from: was[i], to: now[i] }; }) } };
+  }
+  function shares(list, unit) { return list.length < 2 ? '' : '（分在 ' + list.length + ' 处：' + list.slice(0, 6).map(function(x) { return x.at.label.replace(/^.*·/, '') + ' ' + x.amount; }).join('、') + (list.length > 6 ? '……' : '') + ' ' + unit + '）'; }
+  // 财政写口一处记一条事，还带着编号：地方库的并成一头一条，写地名
+  function sayOnce(g, from, L) {
+    if (!Array.isArray(g.evtLog)) return;
+    var rows = g.evtLog.slice(from), local = rows.filter(function(e) { return e && e.type === '财政' && str(e.text).indexOf('province:') === 0; });
+    if (!local.length) return;
+    g.evtLog.splice.apply(g.evtLog, [from, rows.length].concat(rows.filter(function(e) { return local.indexOf(e) < 0; }), L.legs.filter(function(l) { return l.at.code.indexOf('province:') === 0; }).map(function(l) {
+      return Object.assign({}, local[0], { text: l.at.label.replace(/^.*·/, '') + '库' + (l.dir < 0 ? '出' : '入') + RES_NAME[L.res] + ' ' + L.amount + '（' + L.name + '）' });
+    })));
   }
 
   Referee.Writes.define({
@@ -137,7 +161,7 @@
       type: 'object',
       properties: {
         kind: { type: 'string', enum: KINDS },
-        account: { type: 'string', description: '国库、内帑，或地方库的地名、编号' },
+        account: { type: 'string', description: '国库、内帑，或地方库的地名、编号；写道、省的，照底下各处现存分着落' },
         side: { type: 'string', description: '哪一方的库，不写是玩家那一方' },
         to: { type: 'string', description: '调拨到哪一本库' },
         toSide: { type: 'string', description: '调拨到哪一方，不写是同一方' },

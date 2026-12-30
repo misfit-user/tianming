@@ -19,7 +19,9 @@ async function test(name, fn) { try { await fn(); pass++; console.log('PASS ' + 
     assert.equal(g.asks, asks, '各方动议又问了一遍');
     // 银子只有裁判那一笔：游戏不再在开卷以前自己先照令解一笔
     assert.equal(Number(/落账 (\d+) 条/.exec(g.badge())[1]), 1); assert.equal((g.c.GM.transferOrders || []).length, 0);
-    assert(start - g.money() > 50000 && start - g.money() < 150000, '银子发了两回：' + (start - g.money()));
+    const purse = g.c.GM.neitang.ledgers.money, paid = [].concat(...Object.values(purse.sinkDetails || {})).filter((e) => /^referee:/.test(e.id)).map((e) => e.amount);
+    assert.deepEqual(paid, [100000], '银子该只发一回：' + paid);
+    assert(Math.abs(g.money() - (start + purse.thisTurnIn - purse.thisTurnOut)) < 0.01, '内帑和这一期的账对不上');
     assert.equal(g.c.GM.shijiHistory[g.c.GM.shijiHistory.length - 1].refereeCloseout.resumedFromJournal, true);
     assert.equal(await g.store.load(), null, '办完了日志没清');
   });

@@ -158,7 +158,7 @@
     { re: /^(guoku|neitang)(?:\.ledgers)?\.(money|grain|cloth|balance)(?:\.stock)?$|^place\..+\.publicTreasury\.(money|grain|cloth)\.stock$/, go: function(e, h, kit, post, how) {
       var m = this.re.exec(h.at), k = m[2] === 'balance' ? 'money' : m[2] || m[3], n = Math.round(deltaOf(e, h) * 100) / 100, node = m[3] ? h.trail[0].value : null;
       if (!RES[k]) return '认不出是银是粮';
-      if (m[3] && !h.trail[0].leaf) return '这一处的库由下属各处加总，写到最底下那一层：' + (h.trail[0].value.children || []).slice(0, 8).map(function(c) { return 'place.' + c.name; }).join('、');
+      if (m[3] && !h.trail[0].leaf) return '这一处的库由下属各处加总：整省出入用 treasury，要指定哪一处就写到最底下那一层：' + (h.trail[0].value.children || []).slice(0, 8).map(function(c) { return 'place.' + c.name; }).join('、');
       if (Number(h.value) + n < 0) return '现存 ' + h.value + '，不够减 ' + (-n);
       if (!n) return '';
       var r = post('fiscal_adjustments', row(e, { id: how.id + ':' + e.n, target: node ? 'province:' + str(node.id) : m[1], kind: n < 0 ? 'expense' : 'income', resource: k, amount: Math.abs(n), name: str(e.reason).slice(0, 24), category: '调整', recurring: false }));

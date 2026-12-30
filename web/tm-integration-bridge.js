@@ -140,6 +140,16 @@
   //  每个区划补齐真数据字段
   // ═══════════════════════════════════════════════════════════════════
 
+  // 剧本写了开局库存、还没立账的地方，照剧本立
+  function _openLocalStore(div) {
+    if (!div || !div.publicTreasuryInit || div.publicTreasury) return;
+    div.publicTreasury = { currentHead:null, previousHead:null, handoverLog:[] };
+    ['money', 'grain', 'cloth'].forEach(function(k) {
+      var n = _bridgeFiniteNumber(div.publicTreasuryInit[k], 0);
+      div.publicTreasury[k] = { stock:n, quota:0, used:0, available:n, deficit:0 };
+    });
+  }
+
   function _ensureDivisionData(div, defaultsFromParent) {
     if (!div) return;
     // ── 编辑器深化字段优先 —— populationDetail 覆盖旧 population（数字或空） ──
@@ -179,14 +189,7 @@
       if (!div.fiscal.peasantBurden) div.fiscal.peasantBurden = { claimed: 0, actual: 0 };
       if (div.fiscal.annualTax === undefined) div.fiscal.annualTax = div.fiscalDetail.actualRevenue || 0;
     }
-    if (div.publicTreasuryInit && !div.publicTreasury) {
-      div.publicTreasury = {
-        money: { stock: div.publicTreasuryInit.money||0, quota:0, used:0, available: div.publicTreasuryInit.money||0, deficit:0 },
-        grain: { stock: div.publicTreasuryInit.grain||0, quota:0, used:0, available: div.publicTreasuryInit.grain||0, deficit:0 },
-        cloth: { stock: div.publicTreasuryInit.cloth||0, quota:0, used:0, available: div.publicTreasuryInit.cloth||0, deficit:0 },
-        currentHead:null, previousHead:null, handoverLog:[]
-      };
-    }
+    _openLocalStore(div);
     if (div.carryingCapacity && !div.environment) {
       div.environment = {
         carrying: {
@@ -377,6 +380,13 @@
       }
     });
 
+    // 库在最底下那一层：各方府州照剧本写的开局库存立账。先前只立了省、道，府州没有，下面一汇总就把省里的存粮存银盖成零。
+    // 另有公库立账表的剧本（tm-public-treasury/2）由那张表立；已经有收支账的旧档不补，免得凭空多出一份
+    var storesConfig = G.publicTreasuryConfig || (G.scenario && G.scenario.publicTreasuryConfig) || (G.scriptData && G.scriptData.publicTreasuryConfig);
+    if (!storesConfig || storesConfig.schema !== 'tm-public-treasury/2') Object.keys(adminHierarchy).forEach(function(key) {
+      getLeafDivisions(adminHierarchy, key).forEach(function(div) { if (!(div.fiscal && div.fiscal.ledgers)) _openLocalStore(div); });
+    });
+
     // 旧的 byRegion 转为 division 的 view
     _updateLegacyProxies(G);
   }
@@ -483,7 +493,7 @@
       var hh=0, mo=0, ding=0, fug=0, hid=0;
       var mxW=0, cxW=0, wSum=0;
       var claimed=0, actual=0, remit=0, retain=0;
-      var pubM=0, pubG=0, pubC=0;
+      var stores = { any:false, money:[0, 0], grain:[0, 0], cloth:[0, 0] }; // 现存、可动用
       n.children.forEach(function(c) {
         if (_hasAuthoritativePopulationDetail(c.populationDetail)) {
           hh += _bridgeFiniteNumber(c.populationDetail.households, 0);
@@ -512,11 +522,12 @@
           remit   += c.fiscal.remittedToCenter || 0;
           retain  += c.fiscal.retainedBudget || 0;
         }
-        if (c.publicTreasury) {
-          pubM += (c.publicTreasury.money && c.publicTreasury.money.stock) || 0;
-          pubG += (c.publicTreasury.grain && c.publicTreasury.grain.stock) || 0;
-          pubC += (c.publicTreasury.cloth && c.publicTreasury.cloth.stock) || 0;
-        }
+        if (c.publicTreasury) stores.any = true;
+        if (c.publicTreasury) ['money', 'grain', 'cloth'].forEach(function(k) {
+          var box = c.publicTreasury[k], stock = _bridgeFiniteNumber(box && box.stock, 0);
+          stores[k][0] += stock;
+          stores[k][1] += _bridgeFiniteNumber(box && box.available, stock);
+        });
       });
       // 写回父
       n.population = n.population && typeof n.population === 'object' ? n.population : {};
@@ -534,11 +545,13 @@
       n.fiscal.actualRevenue = actual;
       n.fiscal.remittedToCenter = remit;
       n.fiscal.retainedBudget = retain;
-      if (n.publicTreasury) {
-        if (n.publicTreasury.money) n.publicTreasury.money.stock = pubM;
-        if (n.publicTreasury.grain) n.publicTreasury.grain.stock = pubG;
-        if (n.publicTreasury.cloth) n.publicTreasury.cloth.stock = pubC;
-      }
+      // 夹在中间、剧本没给它写库的那一层也要接着往上传，不然它底下的存粮存银到省里就漏了
+      if (stores.any && !n.publicTreasury) n.publicTreasury = { currentHead:null, previousHead:null, handoverLog:[], money:{ quota:0, used:0, deficit:0 }, grain:{ quota:0, used:0, deficit:0 }, cloth:{ quota:0, used:0, deficit:0 } };
+      if (n.publicTreasury) ['money', 'grain', 'cloth'].forEach(function(k) {
+        if (!n.publicTreasury[k]) return;
+        n.publicTreasury[k].stock = stores[k][0];
+        n.publicTreasury[k].available = stores[k][1];
+      });
     });
   }
 

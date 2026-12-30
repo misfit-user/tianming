@@ -3,14 +3,15 @@
 //
 // 官方剧本真开局、真过一回合，钟和随机数定死，过两局：一局各处写得平平淡淡，一局塞满旧引擎认得的字眼
 //   （任免、加派、发钞、开科、放榜、赈济、宣战……）。裁判两局都不落账，两局过完的世界就该逐项一样；
-//   不一样的，就是有哪一步绕过裁判、照字面动了世界。只有原文照录的本子（诏令簿、起居注、史书这些）不比。
-// 用法：node smoke-referee-no-bypass.js [剧本]；不写就跑天启
+//   不一样的，就是有哪一步绕过裁判、照字面动了世界。玩家写的（诏令、行止、批语）、裁判写的（经过、奏报、公告）、史官写的都过一遍。
+//   只有原文照录的本子（诏令簿、起居注、史书这些）不比。
+// 用法：node smoke-referee-no-bypass.js [剧本] [只查哪一处]；不写就跑天启、处处都查
 'use strict';
 const assert = require('assert/strict');
 const vm = require('vm');
 const T = require('./lib-referee-turn');
 
-const scenario = process.argv[2] || '天启';
+const scenario = process.argv[2] || '天启', only = process.argv[3];
 const PLAIN = '本月照常听政。';
 const LOADED = [
   '任命{甲}为内阁首辅，罢免{乙}，赐死{丙}；加派辽饷五成；拨内帑银十万两赈济陕西；开仓放粮；向富户借银三十万两。',
@@ -22,7 +23,7 @@ const LOADED = [
 
 // 原文照录的本子、回合自己的计时：两局写的字不一样，它们本来就该不一样
 const BOOKS = new Set(['_edictTracker', 'edicts', 'qijuHistory', 'shijiHistory', 'playerDecisions', '_aiMemory', '_memoryArchiveFull', '_lastEndturnAiContext', '_chronicleSysState',
-  '_refereeMemo', '_refereeDeferred', '_stateBoard', '_yearlyDigest', '_lastAIDiagnostics', '_postTurnJobs', 'letters', 'memorials']);
+  '_refereeMemo', '_refereeDeferred', '_stateBoard', '_yearlyDigest', '_lastAIDiagnostics', '_postTurnJobs', 'letters', 'memorials', '_historyIndex']); // _historyIndex 是查旧事用的分类目录，不是世界
 const CLOCK = /(?:^|\.)(?:at|ts|ms|token|startedAt|finishedAt|startMs|createdAt|scheduledAt|timestamp|sinceStartMs|totalMs|generatedAt|updatedAt)$|iming/;
 
 let quoted = []; // 这一局写进去的原话，开头几个字：照录进记忆的两局自然不同，比的时候当成一样
@@ -60,15 +61,17 @@ function words(c, loaded) {
 }
 /** 过一局。put(c, text) 把字放进要查的那一处；回过完的世界（去掉照录的本子） */
 async function pass(put, loaded) {
-  const run = await T.turn((n, api) => (n === 1 ? [['closeMatter', { matter: api.order, account: '诸司照旧，未有更张。', result: '未办成', report: '有司奏：遵旨议行，尚无所成。' }]] : null), {
+  const say = {}; // 要查的那几处写什么：account、report、public（裁判写的），history（史官写的）
+  const run = await T.turn((n, api) => (n === 1 ? (say.public ? [['message', { layer: 'world', text: say.public.slice(0, 280), evidence: '诏令', matter: api.order }]] : []).concat([['closeMatter', { matter: api.order, account: say.account || '诸司照旧，未有更张。', result: '未办成', report: say.report || '有司奏：遵旨议行，尚无所成。' }]]) : null), {
     order: PLAIN, scenario, still: true,
+    historian: () => (say.history ? { ok: true, stop: 'end_turn', text: ['标题', '时政记', '总结', '实录', '史臣曰', '一句话', '近况', '内心'].map((k) => '<<<' + k + '>>>\n' + say.history + (k === '时政记' ? '本月朝中照常听政，诸司各守其职，四方奏报按期而至，别无可记之事，谨录于此。' : '')).join('\n') } : { ok: false, error: { message: '桩：没有史官' } }),
     before(c) {
       still(c);
       const find = c.document.getElementById.bind(c.document), boxes = {};
       c.document.getElementById = (id) => (boxes[id] ? Object.assign(find('edict-pol'), { value: boxes[id] }) : find(id));
       const text = words(c, loaded);
-      quoted = [text.slice(0, 6)];
-      put({ c, G: c.GM, boxes, text });
+      quoted = [text.slice(0, 3)];
+      put({ c, G: c.GM, boxes, text, say });
     }
   });
   const world = {};
@@ -78,12 +81,19 @@ async function pass(put, loaded) {
 
 const PLACES = {
   '诏令里': ({ boxes, text }) => { boxes['edict-pol'] = text; },
-  '行止里': ({ boxes, text }) => { boxes['xinglu-pub'] = text; }
+  '行止里': ({ boxes, text }) => { boxes['xinglu-pub'] = text; },
+  '奏疏的批语里': ({ c, G, text }) => { // 批示、准奏各一道
+    const from = G.chars.find((x) => !x.isPlayer && x.alive !== false && x.name.length >= 2).name;
+    ['annotated', 'approved'].forEach((how, i) => { const m = { id: 'nb' + i, from, title: '请示疏' + i, content: '臣等请示。' + i, status: 'pending', turn: G.turn }; (G.memorials = G.memorials || []).push(m); c._stageMemorialDecision(m, how, text); });
+  },
+  '裁判写的经过、奏报、公告里': ({ say, text }) => { Object.assign(say, { account: text, report: text, public: text }); },
+  '史官写的史文里': ({ say, text }) => { say.history = text; }
 };
 
 let fails = 0;
 (async () => {
   for (const [where, put] of Object.entries(PLACES)) {
+    if (only && !where.includes(only)) continue;
     const name = scenario + '·' + where + '写满字眼，裁判不落账，世界和平平淡淡那一局逐项一样';
     try {
       const a = await pass(put, false), b = await pass(put, true), out = [];

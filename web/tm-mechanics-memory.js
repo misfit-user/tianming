@@ -428,18 +428,8 @@ var NpcMemorySystem = {
       }
     }
 
-    // 4.4: 结构化记忆类型推断
+    // 是恩是怨由写的人说（meta.type），没说就是一般的事：不照句子里的字猜（规划稿第〇章）
     var memType = (meta && meta.type) || 'general';
-    if (memType === 'general') {
-      if (/背叛|叛|反|谋|阴谋/.test(event)) memType = 'betrayal';
-      else if (/恩|救|助|赏|赐|提拔|擢升/.test(event)) memType = 'kindness';
-      else if (/辱|羞|贬|斥|罢/.test(event)) memType = 'humiliation';
-      else if (/升|任|封|授|入仕|及第/.test(event)) memType = 'promotion';
-      else if (/亡|死|丧|失|败/.test(event)) memType = 'loss';
-      else if (/婚|嫁|娶|联姻/.test(event)) memType = 'marriage';
-      else if (/战|征|伐|胜|败/.test(event)) memType = 'military';
-      else if (/问对|谈|说|议/.test(event)) memType = 'dialogue';
-    }
 
     GM._personalMemorySequence = (Number(GM._personalMemorySequence) || 0) + 1; // arch-ok: owning personal-memory writer allocates its persistent record IDs here
     var memEntry = {

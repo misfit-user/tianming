@@ -176,6 +176,7 @@ if (!process.argv[2]) {
 
   await test(scenario + '·心得里写不进没公开的册子：现记着的、这回合删掉的都查得出；寻常门道不误拦', async () => {
     ok('m2', 'customLedgers.欠赈密单.data.永丰仓.经手', 'set', '仓场侍郎幕友代为遮掩');
+    ok('m2', 'customLedgers.夜访录', 'set', { description: '夜访所得', data: { 南门交割暗号: { 接头: [{ name: '陈九', 所在: '通州' }] }, 旧约: '亥时运银三万两入北仓' } });
     ['m1', 'm2'].forEach((id) => s.docket.close(id, { account: '已办', result: '已办' }));
     const learn = async (body) => (await call('recordInsight', { name: '查仓门道', when: '核仓廪亏空时', body, sources: ['m1'] })).reason || '';
     assert.match(await learn('遇仓亏先查经手，仓场侍郎幕友代为遮掩的最多。'), /疑似夹带暗事或限知实情/);
@@ -187,6 +188,16 @@ if (!process.argv[2]) {
     G.evtLog.push({ type: '暗流', text: '有人', detail: { 牵连: { 上家: { 供词: [{ 话: '夜半自西华门递出黄匣' }] } } } });
     assert.match(await learn('宫门失禁先查夜半自西华门递出黄匣之类。'), /疑似夹带暗事或限知实情/, '埋得深的暗事也查得出');
     G.evtLog.pop();
+    // 条目的名字、栏目名也是内情；改掉了，往后各回合照样写不出去
+    assert.match(await learn('先对南门交割暗号，再开仓。'), /夹带/, '栏目名');
+    assert.match(await learn('凡仓中失银，先寻陈九。'), /夹带/, '条目的名字');
+    const swap = session(c); swap.ok('m2', 'customLedgers.夜访录.data.旧约', 'set', '事已罢'); swap.ok('m2', 'customLedgers.夜访录.data.南门交割暗号', 'remove');
+    G.turn += 1;
+    const next = session(c); ['m1', 'm2'].forEach((id) => next.docket.close(id, { account: '已办', result: '已办' }));
+    const later = async (body) => (await next.call('recordInsight', { name: '查仓门道', when: '核仓廪亏空时', body, sources: ['m1'] })).reason || '';
+    for (const body of ['若见亥时运银三万两入北仓即封。', '先对南门交割暗号，再开仓。', '凡仓中失银，先寻陈九。']) assert.match(await later(body), /夹带/, '上回合改掉的旧密：' + body);
+    assert.doesNotMatch(await later('仓亏先问经手，再核出入两簿，接头的人与簿对不上的才立案。'), /夹带/);
+    G.turn -= 1;
     assert.doesNotMatch(await learn('仓亏先问经手，再核出入两簿，人与簿对不上的才立案。'), /夹带/);
   });
 

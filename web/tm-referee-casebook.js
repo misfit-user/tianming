@@ -1092,6 +1092,14 @@
       });
     }
 
+    // 没公开的名目（册里条目的名字、栏目名）：照给的最短字数比，公开地方有的不算
+    function pushName(r) {
+      var norm = normalizeLeakText(r && r.text), min = Number(r && r.min) || 4, k = 'n:' + norm;
+      if (norm.length < min || seenPhrase[k] || GENERIC_BOILERPLATE_SECRET[norm] || (normPub && normPub.indexOf(norm) >= 0)) return;
+      seenPhrase[k] = 1;
+      phrases.push({ text: norm, minLen: min });
+    }
+
     function pushNpcSecretMemoryText(rawText) {
       var mt = stripMemoryWrappers(rawText);
       if (!mt) return;
@@ -1203,7 +1211,9 @@
       if (Referee.Ledgers.isPublic(l.entry)) return;
       pushText(l.name, { isTitle: true });
       Referee.Ledgers.words(l.entry.data).forEach(function(t) { pushText(t); });
+      Referee.Ledgers.names(l.entry.data).forEach(pushName);
     });
+    if (Referee.Ledgers) Referee.Ledgers.past(game).forEach(function(r) { if (r.min) pushName(r); else pushText(r.text); });
 
     // 5. 世界现存暗事风闻、未公开事件簿（暗流/密谋/阴谋/势力·内幕等完整原文，含对象格式）、真实记忆存储、暗流、阴谋、秘密奏议与隐藏长期事务
     arr(game && game.evtLog).forEach(function(e) {
@@ -1352,7 +1362,7 @@
         pushText(row.reason);
       } else if (row.tool === 'edit') { // 册里改过、删掉的条目：原来写的也算没公开的
         arr(row.edits).forEach(function(e) {
-          if (Referee.Ledgers && Referee.Ledgers.is(str(e.at))) [e.before, e.after].forEach(function(v) { Referee.Ledgers.words(v).forEach(function(t) { pushText(t); }); });
+          if (Referee.Ledgers && Referee.Ledgers.is(str(e.at))) [e.before, e.after].forEach(function(v) { Referee.Ledgers.words(v).forEach(function(t) { pushText(t); }); Referee.Ledgers.names(v).forEach(pushName); });
         });
       } else if (row.tool === 'registerMeasure' || row.tool === 'setMeasureVisibility') {
         var vObj = vars && row.key ? vars[row.key] : null;

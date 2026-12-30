@@ -120,6 +120,9 @@
     { re: /^customLedgers\./, go: function(e, h, kit, post, how) {
       var g = kit.world(), name = String(h.trail[1].key), whole = h.trail.length === 2;
       if (whole && e.op === 'set') { h.next = copy(Ledgers.create(g, name, e.value, { reason: e.reason, matterId: how.matter })); return ''; }
+      if (h.value !== undefined && e.op !== 'push' && !Ledgers.isPublic((Ledgers.get(g, name) || {}).entry)) { // 原先记的没公开过：改了删了，也还是不能写出去的
+        if (whole) Ledgers.bury(g, [name, h.value.description, h.value.reason, h.value.data]); else { var gone = {}; gone[h.key] = copy(h.value); Ledgers.bury(g, gone); }
+      }
       return put(kit, e, h) || (whole ? '' : Ledgers.settle(g, name));
     } },
     // 国库、内帑、地方库的现存：折成一笔收支，收支簿、账簿、事件都有它

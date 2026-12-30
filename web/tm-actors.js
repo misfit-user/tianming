@@ -386,7 +386,7 @@
     else if (d.how === '准' || d.how === '驳') r = act({ kind: '批', on: item.ref, verdict: d.how, text: d.how === '准' ? '照所请办理。' : '所请未便照准。' });
     else if (d.how === '转呈') {
       boss = above(G, ch);
-      r = boss && boss !== from ? act({ kind: '批', on: item.ref, verdict: '转呈', to: [{ id: boss.id, name: boss.name }] }) : act({ kind: '批', on: item.ref, verdict: '准', text: '照所请办理。' });
+      r = boss && boss !== from ? act({ kind: '批', on: item.ref, verdict: '转呈', to: [{ id: boss.id, name: boss.name }] }) : TM.CourierLetters.hold(G, l.id, M().today(G) + 10, '没有上官可转，先压着');
     } else r = act({ kind: '动', sub: d.how === '收' ? '签收' : '拒收', to: from ? [{ id: from.id, name: from.name }] : [], cause: item.ref });
     // 办不下去的（关着、丁忧、路断）放一放再看，不当没收到
     if ((!r || !r.ok) && l && TM.CourierLetters.canReply(G, l, ch)) TM.CourierLetters.hold(G, l.id, M().today(G) + 10, '眼下办不了');

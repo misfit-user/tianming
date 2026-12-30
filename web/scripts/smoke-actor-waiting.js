@@ -67,6 +67,20 @@ const quietDown = (c) => { c.P.conf.actorFloors = { 奏疏: 0, 文事: 0, 来信
     assert.equal(of('魏忠贤').length, 1); assert.match(of('魏忠贤')[0], /来见/); assert.match(of('魏忠贤')[0], /奉命/);
   });
 
+  // 文书走官驿，两头的人写明了就寄得出
+  const paper = (from, to, text, type) => c.TM.CourierLetters.dispatch(G, { fromChar: from, toChar: to, content: text, letterType: type || 'report', urgency: 'extreme', replyExpected: true }).letter;
+  const verdicts = (l) => Array.from(G.acts.rows.filter((r) => r.on === 'letter:' + l.id || r.cause === 'letter:' + l.id), (r) => r.verdict || r.kind);
+
+  await test('常例说转呈、上头却没有人的：压着，不改成准；有上官的照转', async () => {
+    c.TM.Actors.setThinker(null);
+    const khan = A.who(c, '皇太极'), hong = A.who(c, '洪承畴');
+    [khan, hu].forEach((x) => assert.equal(c.TM.ActorMind.addStanding(G, x, { on: '详文', do: '转呈', why: '不敢自专' }).ok, true));
+    const one = paper(A.who(c, '林丹汗'), khan, '请借道喀喇沁。'), two = paper(hong, hu, '请准动支仓粮三千石。');
+    await A.go(c, Math.max(one._deliveryDay, two._deliveryDay) - A.day(c), none);
+    assert.deepEqual(verdicts(one), []); assert.ok(one._heldUntilDay > A.day(c)); assert.match(one._heldReason, /没有上官/); assert.ok(!one._replyLetterId);
+    assert.deepEqual(verdicts(two), ['转呈']);
+  });
+
   console.log('\n[smoke-actor-waiting] ' + passed + ' 过' + (failures.length ? '，' + failures.length + ' 没过：' + failures.join('；') : ''));
   process.exit(failures.length ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

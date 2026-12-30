@@ -23,12 +23,13 @@ async function test(name, fn) {
 
 const turn = (act) => T.turn(act, { order: ORDER, looks: [['inspect_politics', { kind: 'office', ref: '内阁' }], ['inspect_politics', { kind: 'fiscal' }],
   ['inspect_person', { who: '魏忠贤' }], ['inspect_person', { who: '韩爌' }]] });
-// 回合末的内帑 = 期初 − 这一笔 + 本回合别的收 − 本回合别的支；这一笔在账上有名有数
+// 回合末的内帑 = 期初 + 本回合的收 − 本回合的支；这一笔算在本回合的支里，有名有数，只一笔（开卷以前先开这一期的账，所以它落在这一期）
 function paidExactly(run) {
   const led = run.G.neitang.ledgers.money, row = (run.G.neitang.extraExpense || []).filter((e) => e.name === '赈济陕西');
   assert.equal(row.length, 1, '内帑支出簿上该正好一笔');
   assert.deepEqual([row[0].amount, row[0].applied, row[0].shortfall, row[0].recurring], [100000, 100000, 0, false]);
-  const want = run.opening - 100000 + led.thisTurnIn - led.thisTurnOut;
+  assert.deepEqual([].concat(...Object.values(led.sinkDetails)).filter((e) => e.name === '赈济陕西').map((e) => e.amount), [100000], '这一期的支出明细里该正好一笔');
+  const want = run.opening + led.thisTurnIn - led.thisTurnOut;
   assert(Math.abs(run.silver - want) < 0.01, '内帑对不上：回合末 ' + run.silver + '，照账本该是 ' + want);
 }
 const results = T.results;

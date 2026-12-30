@@ -480,13 +480,13 @@ function _applyPolishedEdict(mode, confirmedIntent) {
     var attached = window.TM?.EdictConfirmedIntent?.bind(confirmedIntent, rec);
     if (!attached) return false;
     rec._confirmedEdictIntent = attached;
-    var civic = window.TM?.Referee?.Civic;
+    var origin = window.TM?.EdictOrigin;
     if (attached.action.kind === 'quota') {
-      var quota = civic?.examPlaces?.origin(GM,rec);
+      var quota = origin?.quota(GM,rec);
       if (!quota) return false;
       rec._examPlacesOrigin = quota;
     } else {
-      var governance = civic?.declaration(GM,rec);
+      var governance = origin?.declaration(GM,rec);
       if (!governance) return false;
       rec._governanceOrigin = governance;
     }

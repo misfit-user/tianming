@@ -31,15 +31,20 @@ const BEFORE = [
 ];
 
 const AFTER = [
+  'tm-referee-paths.js',
   'tm-referee-writes.js',
   'tm-referee-write-death.js',
   'tm-referee-measures.js',
+  'tm-referee-ledgers.js',
   'tm-referee-write-timeline.js',
   'tm-referee-write-message.js',
+  'tm-referee-write-edit.js',
   'tm-referee-write-fallback.js',
   'tm-referee-read-tools.js',
   'tm-referee-prompt.js',
+  'tm-referee-orders.js',
   'tm-referee-casebook.js',
+  'tm-referee-historian.js',
   'tm-referee-harness.js',
   'tm-referee-history.js',
   'tm-endturn-core.js',
@@ -167,13 +172,8 @@ function makeStubCaller(opts) {
       historianPrompts.push(conv);
       if (opts.historianThrows) throw new Error('模拟史官模型网络超时');
       if (opts.historianBadJson) return { ok: true, text: '这不是合法JSON文本' };
-      const ids = JSON.parse(conv.messages[0].text).rows.map(row => row.id);
-      return {
-        ok: true,
-        text: JSON.stringify(opts.historianInvents ? {
-          order: ids, style: 'annal', shizhengji: '越期无据文本：两个月后撤军且立约。'
-        } : { order: ids.reverse(), style: 'annal' })
-      };
+      if (opts.historianInvents) return { ok: true, text: JSON.stringify({ shizhengji: '越期无据文本：两个月后撤军且立约。' }) };
+      return { ok: true, text: '<<<标题>>>\n核军储以固边\n<<<时政记>>>\n本期颁令核查边防军储，户部张榜通行，边镇各官奉令查点，限期具报，朝野暂无他事可录。' };
     }
 
     judgeRound++;
@@ -321,12 +321,12 @@ function makeStubCaller(opts) {
     const histInput = stub.historianPrompts[0].messages[0].text;
     assert.doesNotMatch(histInput, /私通敌营密谋/, '暗事风声（rumor）绝不可泄入独立史官输入');
     assert.doesNotMatch(histInput, /绝密暗查期限/, '隐秘排期（hidden）绝不可泄入独立史官输入');
-    assert.match(histInput, /公开消息登记入簿/, '史官只得知公开消息已经投递');
-    assert.match(histInput, /拟定第 \d+ 日；未记为既成事实/, '排期永远明记为拟定的未来事项');
-    assert.doesNotMatch(histInput, /冬防薪炭|朝廷颁令核查边防军储|排期自由文本|地方风闻|核查依据只可回原卷|上回边城初定/);
-    assert.deepEqual(JSON.parse(histInput).rows.map(row => row.tool), ['message', 'timeline']);
+    assert.match(histInput, /朝廷颁令核查边防军储/, '公开消息连同内容交给史官');
+    assert.match(histInput, /已定期限：排期自由文本不可当成史实（拟于第 \d+ 日，还没有发生）/, '公开排期永远明记为还没发生的事');
+    assert.doesNotMatch(histInput, /冬防薪炭|核查依据只可回原卷|已核查令旨并登记/);
+    assert.match(histInput, /【前篇末段[^\n]*\n上回边城初定/, '前篇末段只为接文气');
     assert.equal(ctx.results.refereeCloseout.historianFallback, false);
-    assert.match(ctx.results.aiResult.shizhengji, /^〔r\d+〕本期登记一项公开排期/);
+    assert.match(ctx.results.aiResult.shizhengji, /^本期颁令核查边防军储，户部张榜通行/);
     assert.equal(ctx.results.refereeCloseout.landedCount > ctx.results.refereeCloseout.receiptIds.length, true);
 
     // Step 3: post-ai-edict 不重复走旧 applyEdictActions
@@ -431,8 +431,8 @@ function makeStubCaller(opts) {
     assert.equal(row.generatedBy, 'endturn.referee-formal-receipts');
     assert.equal(row.shizhengji, ctx.results.aiResult.shizhengji);
     assert.equal(row.szjTitle, ctx.results.aiResult.szjTitle);
-    assert.match(row.html, /公开消息登记入簿/);
-    assert.doesNotMatch(JSON.stringify(row), /隔离原稿|另一条不入史|仅供识别|越期无据文本/);
+    assert.match(row.html, /朝廷颁令核查边防军储/);
+    assert.doesNotMatch(JSON.stringify(row), /隔离原稿|另一条不入史|仅供识别的旧批|越期无据文本/);
     assert.equal(row.refereeReceipts.length, 2);
     assert.equal(c.TM.Referee.PublicHistory.publicTurn(row), row, '载入后仍保留真正的正式史录');
     assert.equal(ctx.meta.turnPresentation.turnData.aiResults.refereeReceipts.length, 2);
@@ -540,15 +540,9 @@ function makeStubCaller(opts) {
 
     let fencedPrompt = '';
     const histFenced = await c.TM.Referee.Harness.compileHistory(g, { meta: {} }, fakeAsm, {
-      historianCall: async (conv) => {
-        fencedPrompt = conv.messages[0].text;
-        const ids = JSON.parse(fencedPrompt).rows.map((r) => r.id);
-        return { ok: true, text: '```json\n' + JSON.stringify({ order: ids.reverse(), style: 'annal' }) + '\n```' };
-      }
+      historianCall: async (conv) => { fencedPrompt = conv.messages[0].text; return { ok: false }; }
     }, { summary: { total: 6, closed: 6 }, unverifiedFacets: [] });
-
-    assert.equal(histFenced.historianFallback, false, '纯 JSON 代码块包裹的史官合法编次应正常解析');
-    assert.deepEqual(Array.from(histFenced.visibleReceipts, (r) => r.id), ['r6', 'r5', 'r4', 'r3', 'r2', 'r1']);
+    assert.deepEqual(Array.from(histFenced.visibleReceipts, (r) => r.id), ['r1', 'r2', 'r3', 'r4', 'r5', 'r6']);
     assert.doesNotMatch(fencedPrompt, /私密理由|条约私密|易主私密|阻路私密|灾异私密|暗中怨怼|秋旱|驿路受阻|归属易主/);
     assert.match(histFenced.result.shizhengji, /甲朝向乙国正式宣战/);
     assert.match(histFenced.result.shizhengji, /甲朝与乙国正式订立「互市之约」/);
@@ -561,7 +555,7 @@ function makeStubCaller(opts) {
     // 静默回合（仅有内账落账、无公开大事）：给出自然可读摘要且绝不泄露内账细节
     const quietAsm = { writes: { book: { list: () => [{ receipt: 'r1', tool: 'person', who: '沈甲', secret: '内部密事' }], size: () => 1 } } };
     const quietHist = await c.TM.Referee.Harness.compileHistory(g, { meta: {} }, quietAsm, { skipHistorianModel: true }, { summary: { total: 6, closed: 6 }, unverifiedFacets: [] });
-    assert.match(quietHist.result.shizhengji, /本期朝野暂无公开大事入史；内账核办已落归原簿（已核结 6\/6 件，落账 1 条）/);
+    assert.match(quietHist.result.shizhengji, /朝野平安，无大事可录/);
     assert.doesNotMatch(quietHist.result.shizhengji, /沈甲|内部密事/);
   });
 
@@ -576,9 +570,10 @@ function makeStubCaller(opts) {
     ];
     const e2eAfter = [
       'tm-political-actions.js', 'tm-vassal-ledger.js', 'tm-feudal.js', 'tm-feudal-warfare.js',
-      'tm-faction-diplomacy.js', 'tm-referee-writes.js', 'tm-referee-write-faction.js',
-      'tm-referee-write-timeline.js', 'tm-referee-write-message.js', 'tm-referee-write-fallback.js',
-      'tm-referee-read-tools.js', 'tm-referee-prompt.js', 'tm-referee-casebook.js',
+      'tm-faction-diplomacy.js', 'tm-referee-paths.js', 'tm-referee-ledgers.js', 'tm-referee-writes.js', 'tm-referee-write-faction.js',
+      'tm-referee-write-timeline.js', 'tm-referee-write-message.js', 'tm-referee-write-edit.js', 'tm-referee-write-fallback.js',
+      'tm-referee-read-tools.js', 'tm-referee-prompt.js', 'tm-referee-orders.js', 'tm-referee-casebook.js',
+      'tm-referee-historian.js',
       'tm-referee-harness.js', 'tm-referee-history.js'
     ];
     const gm = {
@@ -631,8 +626,7 @@ function makeStubCaller(opts) {
     const call = async (conv, opts) => {
       if (opts && opts.id === 'referee-historian') {
         histInput = conv.messages[0].text;
-        const ids = JSON.parse(histInput).rows.map((r) => r.id);
-        return { ok: true, text: JSON.stringify({ order: ids, style: 'annal' }) };
+        return { ok: true, text: '<<<时政记>>>\n' + histInput.split('\n').filter((l) => l.startsWith('· ') || l.startsWith('   账上落实')).join('\n') };
       }
       round++;
       if (round === 1) {

@@ -555,8 +555,8 @@ async function reopen(store, steps, extra, stubOpts) {
     need((await t.run.go()).stop.reason === 'done', '对照办完');
     noViolations(t.s);
     const said = JSON.stringify(plain(t.run.conversation())), s2Said = JSON.stringify(asked(t.s, 's2')[3]);
-    need(said.includes('已过七成（72000/100000）') && said.includes('已过九成（93000/100000）') && said.includes('已过九成（1860/2000）') &&
-      s2Said.includes('已过七成（80000/100000）') && s2Said.includes('已过九成（92000/100000）') && s2Said.includes('已过七成（1530/2000）'), '一口气的那盘提醒落在这几轮');
+    need(said.includes('已过七成（1.2 分钟，上限 1.7 分钟）') && said.includes('已过九成（1.6 分钟，上限 1.7 分钟）') && said.includes('已过九成（1860 字，上限 2000 字）') &&
+      s2Said.includes('已过七成（1.3 分钟，上限 1.7 分钟）') && s2Said.includes('已过九成（1.5 分钟，上限 1.7 分钟）') && s2Said.includes('已过七成（1530 字，上限 2000 字）'), '一口气的那盘提醒落在这几轮');
     const cr = clocked(scripts, { main: [72000, 3000], s2: [5000, 2000] });
     const { store } = await crash([], extra(cr.clock), { route: cr.route });
     const row = await J.find(store, FP);

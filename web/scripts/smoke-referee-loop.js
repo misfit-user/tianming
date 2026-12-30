@@ -116,7 +116,7 @@ async function test(name, fn) {
     await t.s.close();
   });
 
-  await test('超时、断流：计次；等一等再发这一轮', async () => {
+  await test('超时、断流：计一轮调用，不算模型没进展；等一等原样重发，对话一字不丢', async () => {
     const m = model();
     let seenAt3 = null;
     const t = await session([Object.assign(m.say('迟到的回答'), { delayMs: 400 }), { breakBody: true }, (row) => { seenAt3 = plain(t.run.status()); return closeBoth(m); }, m.say('收工。')],
@@ -126,7 +126,21 @@ async function test(name, fn) {
     need(r.stop.reason === 'done' && r.requests === 4 && r.rounds === 4, JSON.stringify(r));
     eq(t.sleeps, [2000, 5000]);
     eq(plain(t.run.trace().filter((e) => e.type === 'wait').map((e) => e.data.reason)), ['timeout', 'broken']);
-    need(seenAt3.noProgress === 2, JSON.stringify(seenAt3));
+    need(seenAt3.noProgress === 0, JSON.stringify(seenAt3));
+    const last = t.s.seen[t.s.seen.length - 2];
+    need(/【断流】上两轮的回答都没收全/.test(lastText(last)), lastText(last));
+    await t.s.close();
+  });
+
+  await test('连着 8 次没把回答收全（断流、网关过时都算）：停下来问，不留案；说继续就从停的地方接着办', async () => {
+    const m = model(), broken = { breakBody: true };
+    const t = await session([m.use([['grain', { delta: 1 }]]), broken, { status: 504 }, broken, { status: 524 }, broken, broken, broken, broken, closeBoth(m), m.say('收工。')], { callOptions: { maxRetries: 0 } });
+    const r = await t.run.go();
+    need(r.stop.reason === 'dropped' && r.requests === 9 && /连着 8 次没把回答收全/.test(r.stop.message), JSON.stringify(r));
+    eq([r.docket.deferred, r.docket.closed, t.sleeps.length, t.w.log.length], [0, 0, 7, 1]);
+    const again = await t.run.go();
+    noViolations(t.s);
+    need(again.stop.reason === 'done' && again.requests === 11 && again.docket.closed === 2 && t.w.log.length === 1, JSON.stringify(again));
     await t.s.close();
   });
 
@@ -311,8 +325,16 @@ async function test(name, fn) {
     const u = await session([m2.use([['grain', { delta: 1 }]]), m2.use([['grain', { delta: 1 }]]), m2.use([['grain', { delta: 1 }]])], { limits: { tokens: 250 } });
     const r2 = await u.run.go();
     need(r2.stop.reason === 'limit' && r2.stop.limit.kind === 'tokens' && r2.requests === 3, JSON.stringify(r2));
-    need(/【用量】用字已过七成（220\/250）/.test(lastText(u.s.seen[2])), lastText(u.s.seen[2]));
+    need(/【用量】用字已过七成（220 字，上限 250 字）/.test(lastText(u.s.seen[2])), lastText(u.s.seen[2]));
     await u.s.close();
+
+    // 每一轮整段对话再发一遍：接口报了走缓存的，那部分只按一成算
+    const m3 = model(), cached = (step) => ({ json: Object.assign({}, step.json, { usage: { input_tokens: 100, output_tokens: 10, cache_read_input_tokens: 40000, cache_creation_input_tokens: 0 } }) });
+    const v = await session([cached(m3.use([['grain', { delta: 1 }]])), cached(m3.use([['grain', { delta: 1 }]])), cached(closeBoth(m3)), cached(m3.say('收工。'))], { limits: { tokens: 20000 } });
+    const r3 = await v.run.go();
+    need(r3.stop.reason === 'done' && r3.requests === 4, JSON.stringify(r3));
+    eq(plain(v.run.spent()).tokens, 4 * (110 + 4000));
+    await v.s.close();
   });
 
   await test('回执回错不执行：没有的工具、参数不对、闸拦下、执行出错', async () => {

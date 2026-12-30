@@ -460,6 +460,16 @@ function _setRefereeMeasureCap(v) {
   if (typeof toast === 'function') toast('✅ 裁判自定义记量上限设为 ' + n + ' 条');
 }
 
+// 一次裁判推演的上限：调用（次）、用字（万）、时长（分钟）；零为不限（默认）
+function _setRefereeLimit(key, v) {
+  if (['refereeCallCap', 'refereeTokenCap', 'refereeMinuteCap'].indexOf(key) < 0) return;
+  if (!P.conf) P.conf = {}; // arch-ok 设置面板 setter 初始化 P.conf
+  var n = Math.max(0, Math.min(parseInt(v, 10) || 0, 99999));
+  P.conf[key] = n; // arch-ok 玩家配置裁判推演上限
+  if (typeof saveP === 'function') saveP({ light: true });
+  if (typeof toast === 'function') toast(n ? '✅ 裁判推演上限设为 ' + n + (key === 'refereeCallCap' ? ' 次' : key === 'refereeTokenCap' ? ' 万字' : ' 分钟') : '✅ 裁判推演这一项不设上限');
+}
+
 function _setRefereeInsightCap(v) {
   if (!P.conf) P.conf = {}; // arch-ok 设置面板 setter 初始化 P.conf
   var n = Math.max(1, Math.min(parseInt(v, 10) || 200, 1000));

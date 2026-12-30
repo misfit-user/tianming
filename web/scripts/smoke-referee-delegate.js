@@ -138,7 +138,7 @@ const events = (list, requests) => list.map((e) => e.type === 'delegate' ? '开'
     need(r.stop.reason === 'limit' && t.s.seen.length === 3, JSON.stringify([r.stop, t.s.seen.length]));
     eq([r.total.calls, t.w.grain], [3, 80]);
     const rc = plain(t.run.receipts())[0];
-    eq([rc.ok, rc.content], [false, '【回执 r1】子裁判 s1 停在半路（到了设置里的上限（调用 3/3），这一轮已办完），落账：已落 2；没结的照旧没结：\n- m1「赈济河南」〔在办〕']);
+    eq([rc.ok, rc.content], [false, '【回执 r1】子裁判 s1 停在半路（到了设置里的上限（调用 3 次，上限 3 次），这一轮已办完），落账：已落 2；没结的照旧没结：\n- m1「赈济河南」〔在办〕']);
     // 子裁判调卷开的件：主案单上是「在办」，但主案单「调卷开着的那件」不跟着换（回来时不算到它开的那件上）
     eq([t.run.docket.get('m1').status, t.run.docket.active()], ['active', null]);
 

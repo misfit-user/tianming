@@ -2,7 +2,7 @@
 // scripts/smoke-referee-write-infra.js — 裁判线 M1 通用写口与兜底基础设施端到端回归
 //
 // 实跑真实落账模块（TM.Timeline、TM.Gossip、TM.AIChange.PathUtils、applyAITurnChanges、
-// TM.Referee.Measures、TM.Referee.Writes、timeline/message/anyPath/registerMeasure/reportGap
+// TM.Referee.Measures、TM.Referee.Writes、timeline/message/edit/registerMeasure/reportGap
 // 及 TM.Referee.createRun 多轮对话循环），零静态字符串假断言。
 'use strict';
 const assert = require('node:assert/strict');
@@ -27,10 +27,13 @@ const BEFORE = [
   'tm-ai-apply-deaths.js'
 ];
 const AFTER = [
+  'tm-referee-paths.js',
   'tm-referee-writes.js',
   'tm-referee-measures.js',
+  'tm-referee-ledgers.js',
   'tm-referee-write-timeline.js',
   'tm-referee-write-message.js',
+  'tm-referee-write-edit.js',
   'tm-referee-write-fallback.js'
 ];
 
@@ -201,7 +204,7 @@ function makeDirect(c) {
     // 2. 禁止用通用排期冒充 case-review:*
     const hijacked = d.call('timeline', { action: 'schedule', id: 'case-review:case-1', afterDays: 3, title: '假复核' });
     assert.equal(hijacked.ok, false);
-    assert.match(hijacked.reason, /case_review/);
+    assert.match(hijacked.reason, /弹章专用复核/);
 
     // 3. 路程自动顺延：turn=4 当前第 90 日，请求 2 日后（第 92 日），但 620km 常递需 7 日 → 顺延至第 97 日
     const scheduled = d.call('timeline', {
@@ -434,33 +437,24 @@ function makeDirect(c) {
     assert.equal(d.w.gaps.list()[0].source, 'registerMeasure');
   });
 
-  await test('任意改（anyPath）与报缺口（reportGap）：聚合量/专门领地拦截、边界校验、先看后写、防代码生成', async () => {
+  await test('改账（edit）与报缺口（reportGap）：算出来的数指给源头、边界校验、先看后写、防代码生成', async () => {
     const c = loadWorld();
     const d = makeDirect(c);
 
-    // 1. 显式聚合量与核心原账全部拦截并给改道指引
+    // 1. 引擎算出来的、牵动一串另有写法的、来历与算法字段：不落，说得出该改哪里（真开局里逐样改得动的，见 smoke-referee-write-edit）
+    const change = (path, value, more) => d.call('edit', Object.assign({ edits: [{ path, op: 'add', value }], reason: '试图直改' }, more));
     for (const [p, expectedRe] of [
-      ['minxin.trueIndex', /聚合量（全国民心）/],
-      ['民心', /聚合量（全国民心）/],
-      ['population.national.mouths', /聚合量（全国人口/],
-      ['corruption.trueIndex', /聚合量（全局吏治/],
-      ['guoku.money', /财政原账/],
-      ['neitang.money', /财政原账/],
-      ['huangwei.index', /全局聚合势态/],
-      ['eraState.stability', /eraStability/],
-      ['globalState.taxPressure', /taxPressure/],
-      ['vars.欠饷汇总.value', /派生或只读变量/],
-      ['chars.沈毅.loyalty', /person/],
-      ['armies.镇北军.morale', /army/],
-      ['facs.北朔.strength', /fortune/],
-      ['items.虎符.owner', /item/]
+      ['population.national.mouths', /各地加总/],
+      ['chars.沈毅.alive', /用 death/],
+      ['armies.镇北军.commander', /用 army/],
+      ['vars.欠饷汇总.value', /照别的数算的/]
     ]) {
-      const rej = d.call('anyPath', { path: p, op: 'delta', delta: 5, reason: '试图直改' });
+      const rej = change(p, 5);
       assert.equal(rej.ok, false, 'should reject ' + p);
       assert.match(rej.reason, expectedRe, p + ' -> ' + rej.reason);
     }
 
-    // 2. 登记新量后，下一轮无需重看即可用 anyPath 合法增减；超界被拦截
+    // 2. 登记新量后，下一轮无需重看即可用 edit 合法增减；超界被拦截
     const reg = d.call('registerMeasure', {
       name: '治河物料',
       description: '堤岸备料份数',
@@ -472,27 +466,27 @@ function makeDirect(c) {
     });
     assert.equal(reg.ok, true, reg.reason);
 
-    const outOfBounds = d.call('anyPath', { path: 'vars.裁判量·治河物料.value', op: 'delta', delta: 80, reason: '超界测试' });
+    const outOfBounds = change('vars.裁判量·治河物料.value', 80);
     assert.equal(outOfBounds.ok, false);
-    assert.match(outOfBounds.reason, /高于上限 100/);
+    assert.match(outOfBounds.reason, /范围是 0～100/);
     assert.equal(c.GM.vars['裁判量·治河物料'].value, 30);
 
-    const moved = d.call('anyPath', { path: '裁判量·治河物料', op: 'delta', delta: 25, reason: '西川调拨新料入库', wantedTool: 'publicWorks' });
+    const moved = change('裁判量·治河物料', 25);
     assert.equal(moved.ok, true, moved.reason);
     assert.equal(moved.changed, true);
     assert.equal(c.GM.vars['裁判量·治河物料'].value, 55);
 
     // 3. 普通既有标量叶路径走先看后写 + 同件同向防重闸
-    const leaf1 = d.call('anyPath', { path: 'vars.驿站存马.value', op: 'delta', delta: 5, reason: '补买官马' });
+    const leaf1 = change('vars.驿站存马.value', 5);
     assert.equal(leaf1.ok, false);
     assert.match(leaf1.reason, /写前先看/);
-    const leaf2 = d.call('anyPath', { path: 'vars.驿站存马.value', op: 'delta', delta: 5, reason: '补买官马' });
+    const leaf2 = change('vars.驿站存马.value', 5);
     assert.equal(leaf2.ok, true, leaf2.reason);
     assert.equal(c.GM.vars['驿站存马'].value, 45);
-    const dupDir = d.call('anyPath', { path: 'vars.驿站存马.value', op: 'delta', delta: 3, reason: '再补一批' });
+    const dupDir = change('vars.驿站存马.value', 3);
     assert.equal(dupDir.ok, false);
     assert.match(dupDir.reason, /疑似重复/);
-    const explicitAgain = d.call('anyPath', { path: 'vars.驿站存马.value', op: 'delta', delta: 3, reason: '另行增补', again: '别州又拨来三匹' });
+    const explicitAgain = change('vars.驿站存马.value', 3, { again: '别州又拨来三匹' });
     assert.equal(explicitAgain.ok, true, explicitAgain.reason);
     assert.equal(c.GM.vars['驿站存马'].value, 48);
 
@@ -516,10 +510,10 @@ function makeDirect(c) {
     assert.equal(validGap.changed, false);
     assert.equal(JSON.stringify(c.GM), snapshotBefore, 'reportGap 绝不改动世界状态');
 
-    // 5. 缺口单收齐 registerMeasure(1) + anyPath(3) + reportGap(1) = 5 条，且同步通知了 TurnRecorder
-    assert.equal(d.w.gaps.size(), 5);
-    assert.deepEqual(plain(d.w.gaps.list().map((g) => g.source)), ['registerMeasure', 'anyPath', 'anyPath', 'anyPath', 'reportGap']);
-    assert.equal(c.recorderGaps.length, 5);
+    // 5. 缺口单收齐 registerMeasure(1) + reportGap(1) = 2 条（改账不是缺口，不记），且同步通知了 TurnRecorder
+    assert.equal(d.w.gaps.size(), 2);
+    assert.deepEqual(plain(d.w.gaps.list().map((g) => g.source)), ['registerMeasure', 'reportGap']);
+    assert.equal(c.recorderGaps.length, 2);
   });
 
   await test('真实多轮裁判循环（TM.Referee.createRun）：登记新量→改量→排期→改判→暗事风声→报缺口→结案', async () => {
@@ -531,7 +525,7 @@ function makeDirect(c) {
         ['timeline', { action: 'schedule', id: 'tl-grain-1', afterDays: 5, kind: 'arrival', title: '二批赈粮抵东海', visibility: 'public' }]
       ]),
       m.use([
-        ['anyPath', { path: 'vars.裁判量·赈粮到位.value', op: 'delta', delta: 30, reason: '首船抵岸卸粮' }],
+        ['edit', { edits: [{ path: '裁判量·赈粮到位', op: 'add', value: 30 }], reason: '首船抵岸卸粮' }],
         ['timeline', { action: 'reschedule', id: 'tl-grain-1', afterDays: 8 }],
         ['message', { layer: 'rumor', seeds: ['c-a'], subject: '赈粮', text: '闻听东海仓官私议粮船滞风', evidence: '押运官随从议论' }],
         ['reportGap', { goal: '记录多批漕船分舱损耗', workaround: '暂用自定义记量记录总到位率', wantedTool: 'grainConvoy' }]
@@ -557,7 +551,7 @@ function makeDirect(c) {
       assert.equal(c.TM.Timeline.listPending(c.GM)[0].day, 98);
       assert.equal(c.GM.evtLog.length, 0, '暗事风声不得进入公开事件簿');
       assert.equal(c.GM._gossipQueue.length, 1);
-      assert.equal(w.gaps.size(), 3);
+      assert.equal(w.gaps.size(), 2);
       assert.equal(f.run.docket.get('m1').status, 'closed');
 
       // 确认第 2 轮改判被先看后写拦下，第 3 轮成功落账
@@ -574,7 +568,7 @@ function makeDirect(c) {
     const allKinds = c.TM.Referee.Writes.allKinds().map((k) => k.name);
     assert(fieldKinds.includes('timeline'));
     assert(fieldKinds.includes('message'));
-    assert(fieldKinds.includes('anyPath'));
+    assert(fieldKinds.includes('edit'));
     assert(!fieldKinds.includes('registerMeasure'));
     assert(!fieldKinds.includes('reportGap'));
     assert(allKinds.includes('registerMeasure'));

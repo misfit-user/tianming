@@ -432,38 +432,22 @@
   Referee.Writes.define({
     name: 'army',
     field: 'army_changes',
-    description: '一支军的事，kind 写哪种。调往：destination 写去处（舆图上的地名）；有地块的剧本立行军令，从现在所在逐块走，' +
-      '日行一舍（约 17 公里），骑军加倍，炮械兵占两成以上的减半，冬季与五万以上大军更迟，回执写路线、约几日到；' +
-      '去处认出几处的取离此军最近的一处；原有在途的令作废，从现在所在重走；已驻那里、已在开往那里的没有改动；去处认不出、无路可达的不落。' +
-      '换帅：commander 写新主帅（编号或全名），要在世，下狱、被俘的不落，名册里同名的分不清，不落；别的方的人也认，只改主帅、' +
-      '不动他归哪一方；他原已统领别的军的照旧兼领，回执写明。' +
-      '改隶：to 写改归的势力（编号或全名），已覆灭的不落，势力册里同名的分不清，不落；主帅照旧记原来那一方（人归哪一方另写）。' +
-      '整顿：items 写几样，每样写哪样（' + Referee.Writes.ARMY_STATS.join('、') + '）、往哪边动（升、降）、动多少（轻、中、重、极，折成增减 2、5、10、18），' +
-      '到 0、100 为止，已到顶、到底的那一样没有改动；同一件下同一支军同一样同方向已落过一笔的，再写先不落（疑似重复），' +
-      '真是另一笔在 again 写明缘由。掌控眼下不在这里改。' +
-      '调往、换帅、改隶的 by 写下令的人（编号或全名），要在世、没下狱被俘、是此军那一方的人（别方要动这支军，写此军那一方自己的人下令）；' +
-      '别的军可缺，写了记进明细。' +
-      '要经军令的军（现值写「要经军令」：调兵、换帅、改隶要发令、候军中回报）by 必写：掌兵的人只一位、他本人下令的调往、换帅照办，不立候复的令；' +
-      '别人下令的，照上面认过以后不调不换，立一道候复的令，回执写令号、经谁传达、第几回合起才有回书；改隶谁下令都立令，' +
-      '掌兵的不止一位的他本人下令也立令、候众人回报；同样的令已在候复的没有改动；整顿不经军令，照落。' +
-      '回报：回书之期到了，照掌兵的人的性情、利害定军中怎么回——decision 写奉行、请缓、拒绝，report 写军中回书的话（四个字以上），' +
-      'order 写令号（只有一道候复的可缺）；奉行的照令办（照现状办不成的不落，军中不办就回拒绝），请缓的令仍候复、可再回报，拒绝的记作未奉行；' +
-      '发令以后掌兵的人、主帅、去处、驻地或所属变了的，回报时令作废，要办就照现状重发。' +
-      'army 写编号或全名，side 写哪一方（可缺，写了只在那一方里认），各方的军都认，玩家那一方也照办；' +
-      '没了的军（覆没、溃散、降、兵已打光）不落。回执写实数。落了记在调卷开着的那件下，或 matter 写明的那件。',
+    description: '一支军的事，kind 写哪种，别的几样只写那一种用得着的。兵额用 edit 加减 soldiers。\n' +
+      '调往：destination 写舆图上的地名，立行军令逐日走，回执写路线、几日到；在途的改令从现在所在重走。换帅：commander，军归哪一方不动。改隶：to 写归哪一方，主帅还是原来那一方的人。整顿：items 一样一条，写升降和轻重。\n' +
+      '现值写着「要经军令」的军，调往、换帅、改隶要写 by 谁下的令（此军那一方的人）：掌兵的只一位、他本人下令的调往、换帅照办；别的都先立一道候复的令，军不动，回执写令号和第几回合起有回书。\n' +
+      '回报：回书到了期，照掌兵的人的性情、利害定。decision 写奉行，那时照令办；请缓，令还候着；拒绝，记作未奉行。发令以后人、地变了的，令作废，要办重发。',
     parameters: {
       type: 'object',
       properties: {
-        army: { type: 'string', description: '哪支军：编号或全名' },
-        side: { type: 'string', description: '哪一方的军（势力编号或全名）；可缺，写了只在那一方里认' },
-        kind: { type: 'string', enum: KINDS, description: '哪种：' + KINDS.join('、') },
-        destination: { type: 'string', description: '调往的去处：舆图上的地名。只有调往写' },
-        commander: { type: 'string', description: '新主帅：编号或全名。只有换帅写' },
-        to: { type: 'string', description: '改归哪个势力：编号或全名。只有改隶写' },
-        by: { type: 'string', description: '下令的人：编号或全名，要是此军那一方的人。要经军令的军必写（掌兵的人只一位、他本人下令的调往、换帅照办，' +
-          '别人下令的立候复的令），别的军可缺。只有调往、换帅、改隶写' },
+        army: { type: 'string', description: '哪支军' },
+        side: { type: 'string', description: '哪一方的军' },
+        kind: { type: 'string', enum: KINDS },
+        destination: { type: 'string', description: '去处' },
+        commander: { type: 'string', description: '新主帅' },
+        to: { type: 'string', description: '改归哪一方' },
+        by: { type: 'string', description: '下令的人' },
         items: {
-          type: 'array', minItems: 1, maxItems: 4, description: '整顿哪几样，一样一条。只有整顿写',
+          type: 'array', minItems: 1, maxItems: 4, description: '整顿',
           items: {
             type: 'object',
             properties: {
@@ -475,12 +459,12 @@
             additionalProperties: false
           }
         },
-        order: { type: 'string', description: '回的是哪道令：令号（现值里〔〕中那串）；只有一道候复的可缺。只有回报写' },
-        decision: { type: 'string', enum: Object.keys(DECIDE), description: '军中怎么回：奉行、请缓、拒绝。只有回报写' },
-        report: { type: 'string', description: '军中回书的话（四个字以上）。只有回报写' },
-        reason: { type: 'string', description: '缘由：这回合为什么调、换、改隶、整顿，前因后果；回报写军中为什么这样回' },
-        again: { type: 'string', description: '整顿：这件下已落过同一支军同一样同方向的一笔、这笔真是另一笔的，写明缘由（又一次犒赏、又一场败仗……）' },
-        matter: { type: 'string', description: '记在哪一件下（件号）；不写就记在调卷开着的那件' }
+        order: { type: 'string', description: '令号，只有一道候复的可不写' },
+        decision: { type: 'string', enum: Object.keys(DECIDE) },
+        report: { type: 'string', description: '军中回书的话' },
+        reason: { type: 'string', description: '前因后果；回报写军中为什么这样回' },
+        again: { type: 'string', description: '同一件里又来一笔时，为什么不是重复' },
+        matter: Referee.Writes.MATTER
       },
       required: ['army', 'kind', 'reason'],
       additionalProperties: false

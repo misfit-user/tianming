@@ -531,8 +531,8 @@ function _endTurn_finalizeRecords(shizhengji, zhengwen, playerStatus, playerInne
     shiluText = _formal.shiluText;
     szjSummary = _formal.szjSummary;
     szjTitle = _formal.szjTitle;
-    playerStatus = playerInner = hourenXishuo = xinglu = '';
-    personnelChanges = suggestions = []; edicts = {};
+    playerStatus = _formal.playerStatus; playerInner = _formal.playerInner; personnelChanges = _formal.personnelChanges;
+    hourenXishuo = ''; suggestions = [];
   }
   if(recordLineage && recordLineage.source==='referee-receipts'){
     if(!_refereePublic)throw Error('裁判公开史写口未装载');

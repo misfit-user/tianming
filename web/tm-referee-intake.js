@@ -5,7 +5,7 @@
   // 没有通用字段写口。这里仅示范两个现有汇总和一类尚缺的正式工具；实值不抄进缺口单。
   const reports=new WeakMap();
   const catalog=new Map([
-    ['support',{read:g=>g.minxin&&g.minxin.trueIndex,label:'全国民心',advice:'这是聚合量，请改地块民心',
+    ['support',{read:g=>g.minxin&&g.minxin.trueIndex,label:'全国民心',advice:'这一格是各地合出来的，请改到地方民心上，合数下回合跟着变',
       want:'分州民心变动（州号、阶层、缘由、改变量）→地方民心'}],
     ['mouths',{read:g=>g.population&&g.population.national&&g.population.national.mouths,label:'全国实有口',
       advice:'这是聚合量，请以叶州户籍为准',want:'地方增口（叶州号、来源、人数）→地方户籍'}],

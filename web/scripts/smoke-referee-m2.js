@@ -22,14 +22,18 @@ const BEFORE = [
 ];
 
 const AFTER = [
+  'tm-referee-paths.js',
   'tm-referee-writes.js',
   'tm-referee-write-death.js',
   'tm-referee-measures.js',
+  'tm-referee-ledgers.js',
   'tm-referee-write-timeline.js',
   'tm-referee-write-message.js',
+  'tm-referee-write-edit.js',
   'tm-referee-write-fallback.js',
   'tm-referee-read-tools.js',
   'tm-referee-prompt.js',
+  'tm-referee-orders.js',
   'tm-referee-casebook.js'
 ];
 
@@ -186,8 +190,8 @@ function setup() {
     assert.equal(pDup.ok, true);
     assert.match(pDup.text, /与第 1 轮回执〔r1〕所得相同/);
 
-    const wPath = await callTool('anyPath', {
-      path: 'vars.粮道畅通度.value', op: 'delta', delta: -12, reason: '大雪阻路导致粮道受阻'
+    const wPath = await callTool('edit', {
+      edits: [{ path: 'vars.粮道畅通度.value', op: 'add', value: -12 }], reason: '大雪阻路导致粮道受阻'
     }, 'r6');
     assert.equal(wPath.ok, true, wPath.reason);
     assert.equal(wPath.changed, true);

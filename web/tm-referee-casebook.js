@@ -249,25 +249,10 @@
       rows.push(r);
     };
 
-    // 1. 玩家的令（诏令、行止、批复奏疏）
-    var edicts = opts.edicts;
-    if (edicts && typeof edicts === 'object') {
-      Object.keys(edicts).forEach(function(cat) {
-        var text = str(edicts[cat]);
-        if (!text) return;
-        var orderTitle = '玩家诏令·' + cat + '：' + clip(text, 28);
-        push({
-          kind: 'order', from: '令', known: true, priority: true, score: 1000,
-          isOrder: true,
-          title: orderTitle,
-          publicTitle: orderTitle,
-          publicBasis: { kind: 'order', ref: 'order:' + cat, label: '玩家令旨' },
-          note: '玩家本期所下之令，必办。',
-          keys: ['order:' + cat],
-          materials: ['【诏令原文·' + cat + '】' + text]
-        });
-      });
-    }
+    // 1. 玩家的令：诏令一道一件、批了的奏疏（tm-referee-orders.js），行止
+    var previous = Array.isArray(opts.previousDeferred) ? opts.previousDeferred : arr(game && game._refereeDeferred);
+    var ordered = Referee.Orders.rows(game, opts.edicts, { taken: previous.reduce(function(all, d) { return all.concat(arr(d && d.keys)); }, []) });
+    ordered.forEach(push);
     var xinglu = opts.xinglu;
     var xingluText = typeof xinglu === 'string' ? str(xinglu)
       : (xinglu && typeof xinglu === 'object' ? Object.keys(xinglu).map(function(k) { return str(xinglu[k]) ? k + '：' + str(xinglu[k]) : ''; }).filter(Boolean).join('\n') : '');
@@ -289,7 +274,7 @@
     arr(game && game._edictTracker).forEach(function(et) {
       if (!et || et.status === 'completed' || et.status === 'revoked' || et.status === 'cancelled') return;
       if (et.turn != null && Number(et.turn) === turn && str(et.content)) {
-        var already = rows.some(function(r) { return r.materials.some(function(m) { return m.indexOf(str(et.content)) >= 0; }); });
+        var already = rows.some(function(r) { return arr(r.edicts).indexOf(str(et.id)) >= 0 || r.materials.some(function(m) { return m.indexOf(str(et.content)) >= 0; }); });
         if (!already) {
           var eKey = 'edict:' + str(et.id || et.title);
           var eTitle = '颁行诏令：' + clip(et.title || et.content, 28);
@@ -301,6 +286,8 @@
             publicBasis: { kind: 'order', ref: eKey, label: '玩家令旨' },
             note: '在册诏令待推演核办。',
             keys: [eKey],
+            orders: [str(et.content)],
+            edicts: [str(et.id)],
             materials: ['【诏令追踪 ' + str(et.id) + '】' + str(et.content)]
           });
         }
@@ -335,18 +322,22 @@
       try {
         var inspected = TM.Matters.inspect(game, opts.mattersOpts || {});
         var cands = inspected && Array.isArray(inspected.candidates) ? inspected.candidates : [];
-        cands.forEach(function(c) {
-          if (!c || c.status !== 'open' || c._mergedInto || c._mergeOnly) return;
+        // 玩家自己的令上头已经立了；待议的题目、没批的奏疏各归一件；同一件事挂着的并进去
+        var held = previous.concat(rows).reduce(function(all, r) { return all.concat(arr(r && r.edicts).map(str)); }, []);
+        var sorted = Referee.Orders.desk(game, cands.filter(function(c) { return c && c.status === 'open' && !c._mergedInto && !c._mergeOnly; }), held);
+        sorted.rest.forEach(function(c) {
           var sal = typeof TM.Matters.salience === 'function' ? TM.Matters.salience(c, game) : { total: 50 };
           var cKeys = extractKeysFromCandidate(c);
           if (c.key && cKeys.indexOf(str(c.key)) < 0) cKeys.push(str(c.key));
-          var mats = ['【引擎事项】' + str(c.title) + (str(c.summary) ? '：' + str(c.summary) : '')];
+          var zh = Referee.Orders.zh, cTitle = zh(c.title) || '引擎事项', old = c.origin && c.origin.source === 'edictTracker' ? Referee.Orders.oldOrder(game, c) : null;
+          if (old) cTitle = '旧令未了：' + clip(old.text, 34);
+          var mats = ['【引擎事项】' + cTitle + (str(c.summary) ? '：' + zh(c.summary) : '')];
+          if (old) mats = ['【第 ' + old.since + ' 回合下的令，还没办完】' + old.text + (old.said ? '。上回说：' + old.said : '')];
           arr(c.materials).slice(0, 6).forEach(function(m) {
             var txt = typeof m === 'string' ? m : str((m && (m.text || m.summary || m.title)) || '');
-            if (txt) mats.push(txt);
+            if (txt) mats.push(zh(txt));
           });
           var cKnown = c.visibility !== 'hidden' && !c.secret;
-          var cTitle = str(c.title) || '引擎事项';
           push({
             kind: 'engine',
             from: '引擎',
@@ -356,10 +347,15 @@
             isOrder: false,
             title: cTitle,
             publicTitle: cKnown ? cTitle : '',
-            note: str(c.summary),
+            note: zh(c.summary),
             keys: cKeys,
+            orders: old ? [old.text] : [],
+            edicts: old ? [old.id] : [],
             materials: mats
           });
+        });
+        sorted.piles.forEach(function(p) {
+          push({ kind: 'engine', from: '引擎', known: true, priority: false, score: p.score, isOrder: false, title: p.title, publicTitle: p.title, note: p.note, keys: p.keys, materials: p.materials });
         });
       } catch (_e) { /* TM.Matters 缺依赖时跳过引擎立案，不影响其余来源 */ }
     }
@@ -400,10 +396,7 @@
     //   - 缺 publicTitle 时绝不回退读取内部 def.title（旧版混合并案可能以隐案作头题名），
     //     仅从当前世界可核实的公开来源重建，无法核实则仅展示中性「前期留案」；
     //   - 跨回合保留 hiddenTitles / hiddenMaterials / publicMaterials 分类；旧档缺 secretClassified 时保守将内部材料纳入限知防泄黑名单。
-    var deferredList = Array.isArray(opts.previousDeferred)
-      ? opts.previousDeferred
-      : (game && Array.isArray(game._refereeDeferred) ? game._refereeDeferred : []);
-    deferredList.forEach(function(def) {
+    previous.forEach(function(def) {
       if (!def || !str(def.title)) return;
       var defKnown = !!def.known;
       var hasExplicitHiddenFlag = typeof def.hasHiddenSource === 'boolean';
@@ -474,11 +467,13 @@
         priority: true,
         score: 780,
         isOrder: false,
-        title: '续办留案：' + clip(def.title, 30),
+        title: '续办留案：' + clip(str(def.title).replace(/^(?:【撞车】|续办留案：)+/, ''), 36),
         publicTitle: defPubTitle,
         publicBasis: defKnown && !defHasHidden && def.publicBasis && typeof def.publicBasis === 'object' ? clone(def.publicBasis) : null,
         note: '上次留案缘由：' + (str(def.reason) || '尚无回奏'),
         keys: arr(def.keys),
+        orders: arr(def.orders).map(str).filter(Boolean),
+        edicts: arr(def.edicts).map(str).filter(Boolean),
         materials: ['【上次留案】原标题=' + str(def.title) + (str(def.reason) ? '；留案缘由=' + str(def.reason) : '')].concat(arr(def.materials)),
         hiddenTitles: carryHiddenTitles,
         hiddenMaterials: carryHiddenMaterials,
@@ -488,9 +483,14 @@
       });
     });
 
-    return rows;
+    Referee.Orders.link(game, rows);
+    Referee.Orders.purse(game, rows);
+    return Referee.Orders.clash(game, rows);
   }
 
+  function gather(group, field) {
+    return group.reduce(function(all, x) { return all.concat(arr(x[field]).map(str)); }, []).filter(function(v, i, all) { return v && all.indexOf(v) === i; });
+  }
   // 并查集并案：实体键相交的条目并成一件；多道玩家令落到同一实体键上标【撞车】
   function mergeRows(rows) {
     if (!rows.length) return [];
@@ -596,10 +596,12 @@
       var mergedGuard = carryGuards.length ? mergeSecretGuards(carryGuards, [], []) : null;
       if (mergedGuard && mergedGuard.truncated) secretIncomplete = true;
 
-      var title = (collision ? '【撞车】' : '') + head.title + (group.length > 1 ? '（并 ' + group.length + ' 件）' : '');
+      var clashing = group.filter(function(x) { return x.collision && x.known; }); // 两道令顶着的，题名把两头都写出来
+      var both = clashing.length > 1 ? clashing.slice(0, 3).map(function(x) { return clip(x.publicTitle || x.title, 26); }).join(' ↔ ') : '';
+      var title = (collision ? '【撞车】' : '') + (both || head.title + (group.length > 1 ? '（并 ' + group.length + ' 件）' : ''));
       var headPub = publicHead ? str(publicHead.publicTitle) : '';
       var publicTitle = publicHead
-        ? (headPub
+        ? (both ? '【撞车】' + both : headPub
           ? ((collision ? '【撞车】' : '') + headPub + (knownRows.length > 1 ? '（并 ' + knownRows.length + ' 件）' : ''))
           : '前期留案')
         : '';
@@ -621,6 +623,9 @@
         keys: allKeys,
         publicKeys: publicKeys,
         materials: allMats,
+        orders: group.reduce(function(all, x) { return all.concat(arr(x.orders)); }, []), // 这件里玩家诏令的原文，结案时令核照它对
+        edicts: gather(group, 'edicts'), // 出自诏令簿上哪几条：收工时把着落写回去
+        refs: gather(group, 'refs'),     // 点到的人、方、军、地：调卷时摆现值，不拿来并案
         hiddenTitles: hiddenTitles,
         hiddenMaterials: hiddenMaterials,
         publicMaterials: publicMaterials,
@@ -664,6 +669,8 @@
         hasHiddenSource: m.hasHiddenSource,
         publicBasis: m.publicBasis,
         publicBases: m.publicBases,
+        edicts: m.edicts,
+        refs: m.refs,
         keys: m.keys.slice(),
         publicKeys: m.publicKeys.slice(),
         materials: m.materials.slice(),
@@ -688,6 +695,7 @@
         publicBases: m.publicBases,
         keys: m.keys,
         publicKeys: m.publicKeys,
+        orders: m.orders,
         secretIncomplete: !!m.secretIncomplete,
         note: m.note
       });
@@ -755,6 +763,8 @@
 
       return {
         id: it.id,
+        orders: arr(it.orders).slice(),
+        edicts: arr(dos && dos.edicts).slice(),
         originId: str(it.originId || (dos && dos.originId)),
         originIds: arr(it.originIds || (dos && dos.originIds)).map(str).filter(Boolean),
         title: it.title,
@@ -844,7 +854,7 @@
   function extractStructuredTexts(val, out, depth) {
     out = out || [];
     depth = depth || 0;
-    if (val == null || depth > 3) return out;
+    if (val == null || depth > 8) return out;
     if (typeof val === 'string') {
       var s = str(val);
       if (s) out.push(s);
@@ -969,6 +979,9 @@
         }
       });
     }
+
+    // 公开的册子连条目一起算公开（说明、缘由是裁判自己的，不算）
+    if (Referee.Ledgers) Referee.Ledgers.listPublic(game).forEach(function(l) { publicParts.push(l.name, l.description, l.rows.join('\n')); });
 
     // 公开事件簿（仅真正公开的事件进入公开豁免；暗流/密谋/阴谋/势力·内幕/风闻/耳报/密札绝不反向洗白限知秘密）
     var evtNormParts = [];
@@ -1183,6 +1196,15 @@
       });
     }
 
+    // 4b. 裁判自立的册子：没公开的连册名、条目都不许写出去；公开了的，说明和缘由仍是裁判自己的
+    if (Referee.Ledgers) Referee.Ledgers.all(game).forEach(function(l) {
+      pushText(l.entry.description);
+      pushText(l.entry.reason);
+      if (Referee.Ledgers.isPublic(l.entry)) return;
+      pushText(l.name, { isTitle: true });
+      Referee.Ledgers.words(l.entry.data).forEach(function(t) { pushText(t); });
+    });
+
     // 5. 世界现存暗事风闻、未公开事件簿（暗流/密谋/阴谋/势力·内幕等完整原文，含对象格式）、真实记忆存储、暗流、阴谋、秘密奏议与隐藏长期事务
     arr(game && game.evtLog).forEach(function(e) {
       if (!isSecretEvtEntry(e)) return;
@@ -1328,6 +1350,10 @@
           }
         }
         pushText(row.reason);
+      } else if (row.tool === 'edit') { // 册里改过、删掉的条目：原来写的也算没公开的
+        arr(row.edits).forEach(function(e) {
+          if (Referee.Ledgers && Referee.Ledgers.is(str(e.at))) [e.before, e.after].forEach(function(v) { Referee.Ledgers.words(v).forEach(function(t) { pushText(t); }); });
+        });
       } else if (row.tool === 'registerMeasure' || row.tool === 'setMeasureVisibility') {
         var vObj = vars && row.key ? vars[row.key] : null;
         var visPub = vObj && M && typeof M.isPublicVisible === 'function' ? M.isPublicVisible(vObj) : false;
@@ -1732,14 +1758,42 @@
     };
   }
 
+  // 这回合到现在落了哪些账：一笔一行，照回执上那句实数；同一处改过几次的，另写从头到现在合起来是多少。
+  // which 是件号，或「全部」。子裁判只看得见归它办的件（ctx.docket 就是它那一份）
+  function changesText(writes, ctx, game, which, from) {
+    var Paths = Referee.Paths, all = /^(?:全部|全|all|\*)$/i.test(which);
+    if (!all && !ctx.docket.get(which)) return { ok: false, reason: '案单上没有 ' + which + '；看全部写「全部」' };
+    var rows = writes.book.list().filter(function(r) { return all ? ctx.docket.get(r.matter) : r.matter === which; });
+    if (!rows.length) return { ok: true, text: (all ? '这回合' : which + ' ') + '还没有落过账。' };
+    var start = Math.max(0, Math.floor(Number(from)) || 0), page = rows.slice(start, start + 40), spots = Object.create(null);
+    rows.forEach(function(r) {
+      arr(r.edits).forEach(function(e) {
+        if (e.count !== 1 || e.op === 'push' || e.op === 'remove') return;
+        var s = spots[e.at] = spots[e.at] || { n: 0, first: e.before };
+        s.n++;
+      });
+    });
+    var twice = Object.keys(spots).filter(function(at) { return spots[at].n > 1; }).map(function(at) {
+      var f = Paths.find(game, at), now = f.error ? undefined : f.hits[0].value;
+      return '· ' + at + '：' + Paths.short(spots[at].first, 80) + ' → ' + Paths.short(now, 80) + '（改了 ' + spots[at].n + ' 次）';
+    });
+    return { ok: true, text: '【这回合落的账】' + (all ? '' : which + ' 名下') + '共 ' + rows.length + ' 笔' + (rows.length > page.length ? '，这里是第 ' + (start + 1) + '～' + (start + page.length) + (start + page.length < rows.length ? '（往后翻：from=' + (start + page.length) + '）' : '') : '') + '：\n' +
+      page.map(function(r) { return '· ' + r.matter + ' ' + r.tool + '（' + r.receipt + '）：' + (writes.book.line(r.receipt) || (r.slip ? '落了，回执出了毛病：' + r.slip : '落了')).replace(/\s*\n\s*/g, '；').slice(0, 300); }).join('\n') +
+      (twice.length ? '\n同一处改过几次的，从头到现在：\n' + twice.join('\n') : '') };
+  }
+
   function buildControlTools(writes, dossiers, closing, game, cfg) {
     return [
       {
         name: 'viewDocket',
         effect: 'read',
-        description: '看案单：查看当前案单全部条目、状态与统计（未办/在办/已结/未成/留案）。',
-        parameters: { type: 'object', additionalProperties: false, properties: {} },
-        handler: function(_input, ctx) {
+        description: '看案单：全部条目、状态与统计（未办/在办/已结/未成/留案）。写了 changes 就改看这回合已经落的账：原来多少、现在多少。',
+        parameters: { type: 'object', additionalProperties: false, properties: {
+          changes: { type: 'string', description: '看哪一件落的账，写件号；全看写「全部」。可省。' },
+          from: { type: 'integer', description: '账多的从第几笔起，可省。' }
+        } },
+        handler: function(input, ctx) {
+          if (str(input.changes)) return changesText(writes, ctx, game, str(input.changes), input.from);
           var s = ctx.docket.summary();
           return {
             ok: true,
@@ -1766,7 +1820,7 @@
           var dos = dossiers[id] || null;
           var lines = ['【调卷·' + item.id + '】' + item.title + '（来处：' + (item.from || '一般') + '）'];
           if (dos && dos.collision) {
-            lines.push('⚠️ 本件存在同标撞车，请先权衡各道令旨/事项冲突再逐笔落账。');
+            lines.push('⚠️ 本件存在同标撞车，请先权衡各道令旨/事项冲突再逐笔落账（顶在哪儿见材料）。');
           }
           if (dos && dos.materials && dos.materials.length) {
             lines.push('── 卷宗材料 ──');
@@ -1775,9 +1829,13 @@
             lines.push('── 说明 ──\n' + item.note);
           }
 
-          // 自动展示关联实体现值并登记进当前对话 seenBook
-          if (Referee.ReadTools && typeof Referee.ReadTools.showKeys === 'function' && item.keys && item.keys.length) {
-            var shown = Referee.ReadTools.showKeys(ctx, item.keys);
+          var lay = item.kind === 'facet' && Referee.World ? Referee.World.facet(global.GM, item.id) : ''; // 五必审面：这一面眼下的实数
+          if (lay) lines.push(lay);
+
+          // 自动展示关联实体现值并登记进当前对话 seenBook；点到的人、方、军、地也摆出来，免得再逐个去查
+          var shows = arr(item.keys).concat(arr(dos && dos.refs)).filter(function(k, i, all) { return all.indexOf(k) === i; });
+          if (Referee.ReadTools && typeof Referee.ReadTools.showKeys === 'function' && shows.length) {
+            var shown = Referee.ReadTools.showKeys(ctx, shows);
             if (shown.length) {
               lines.push('── 涉事现值（已入先看后写账）──');
               shown.forEach(function(s) { lines.push('· ' + s.text); });
@@ -1812,13 +1870,17 @@
       {
         name: 'closeMatter',
         effect: 'control',
-        description: '结案：提交该件结案经过与结论，并经结案核校验实账一致。五必审面若无事须写明「本期无事，因……」依据。',
+        description: '结案：写清经过和结果，和实账核得上才结。玩家的令写明了任免、拨款而没有落账的，不能报已办，照实写未办成，玩家会看到。五样必审的没有事，写明「本期无事，因……」。',
         parameters: {
           type: 'object', additionalProperties: false,
           properties: {
-            matter: { type: 'string', description: '要结的案单条目编号。' },
-            account: { type: 'string', description: '本件经过与核账摘要（须与实际落账一致；无事面须写明依据）。' },
-            result: { type: 'string', description: '简短结案结果标签（如 已办/部分落实/本期无事），可省。' }
+            matter: { type: 'string' },
+            account: { type: 'string', description: '经过和落了哪些账，和回执对得上' },
+            result: { type: 'string', description: '已办、部分落实、未办成、本期无事；玩家的令必写' },
+            report: { type: 'string', description: '呈到玩家案头的奏报，史书照它写「某某奏称」：谁奏、怎么说、碰上什么阻碍，照他的性情和利害写，可以报喜不报忧，不编数目，暗中的事不写。玩家的令、玩家看得见的事都写' },
+            lasting: { type: 'string', enum: ['一次性', '常制', '有期'], description: '玩家的令写：办完就了的、立了规矩往后作数的、有年限的' },
+            until: { type: 'string', description: '有期的写期限，如「三年」' },
+            ends: { type: 'array', items: { type: 'string' }, description: '这道令明言废掉的旧令编号'}
           },
           required: ['matter', 'account']
         },
@@ -1838,27 +1900,27 @@
               return { ok: false, reason: '必审面无实账时不可只写「无事」，须写明依据（如「本期无事，因边疆各军按兵未动且无警报」）' };
             }
           }
-          return writes.closeMatter(ctx, id, { result: str(input.result) || null, account: account });
+          var shut = writes.closeMatter(ctx, id, { result: str(input.result) || null, account: account, report: str(input.report).slice(0, 400) });
+          if (shut.ok && dossiers[id]) Object.assign(dossiers[id], { lasting: str(input.lasting), until: str(input.until), ends: arr(input.ends).map(function(x) { return str(x).replace(/^#(?:id=)?/, ''); }) });
+          return shut;
         }
       },
       {
         name: 'deferMatter',
         effect: 'control',
-        description: '留案：对本期确有阻碍、暂无法裁决且尚未落账的非面条目留待下次推演；五必审面与已落账条目不可留案。reason 仅供裁判内部跨期承接、绝不直接展给玩家；玩家侧留案提示仅按封闭 publicNotice 或经核验的公开凭据 publicRef 生成。',
+        description: '留案：眼下裁不了、也还没落账的，留到下回接着办。五样必审的不能留。',
         parameters: {
           type: 'object', additionalProperties: false,
           properties: {
-            matter: { type: 'string', description: '案单条目编号。' },
-            reason: { type: 'string', description: '裁判内部留案缘由（2 至 200 字，仅内部承接，不向玩家展示）。' },
+            matter: { type: 'string' },
+            reason: { type: 'string', description: '为什么留，200 字以内，玩家看不见' },
             publicNotice: {
               type: 'string',
               enum: ['pending_reply', 'awaiting_schedule', 'awaiting_prerequisite', 'pending_review'],
-              description: '可选：玩家可见的封闭留案提示类别（不写则默认「尚无回奏，留待下期续办」）。'
-            },
+              description: '给玩家看的提示，不写是「尚无回奏，留待下期续办」'},
             publicRef: {
               type: 'string',
-              description: '可选：玩家可见的公开凭据编号（如公开排期 timeline:<id> 或本期公开回执号；须经系统核验确属公开方才采用）。'
-            }
+              description: '公开凭据：公开的排期 timeline:编号、本期公开回执号'}
           },
           required: ['matter', 'reason']
         },
@@ -1880,13 +1942,13 @@
       {
         name: 'addMatter',
         effect: 'control',
-        description: '增补：办案中牵出新事时立入案单（标记为增补，不强制本期办完；上限 20 件）。',
+        description: '增补：办案中牵出的新事，立进案单。不强求本期办完，至多 20 件。',
         parameters: {
           type: 'object', additionalProperties: false,
           properties: {
-            title: { type: 'string', description: '新事标题（2 至 60 字）。' },
-            reason: { type: 'string', description: '增补缘由与说明（2 至 200 字）。' },
-            keys: { type: 'array', items: { type: 'string' }, description: '牵涉的实体键（如 char:c1、fac:f2），可省。' }
+            title: { type: 'string', description: '60 字以内' },
+            reason: { type: 'string', description: '200 字以内' },
+            keys: { type: 'array', items: { type: 'string' }, description: '牵涉的，如 char:编号、fac:编号'}
           },
           required: ['title', 'reason']
         },
@@ -1908,19 +1970,19 @@
       {
         name: 'writeMemo',
         effect: 'control',
-        description: '收工记要：全部必办案单结案后、收工前由主裁判调用，记下本期大势、伏笔、未了之线与待兑现承诺变动，并须列出真实可核的案单编号或有效回执编号（sources）。查无实据的编号将拒收；子裁判不可调用。',
+        description: '收工记要：必办的都结了、收工以前记一回，给下一期的你看。条数、字数超了会退回。',
         parameters: {
           type: 'object', additionalProperties: false,
           properties: {
-            summary: { type: 'string', description: '本期大势与核办综述（8 至 600 字，必填）。' },
-            sources: { type: 'array', items: { type: 'string' }, description: '真实出处列表（1 至 24 条，每条须为本期已结/留案/未成案单编号如 m1、facet-fiscal，或有效回执编号如 r3）。' },
-            trends: { type: 'array', items: { type: 'string' }, description: '本期大势要点（至多 10 条，每条 160 字内），可省。' },
-            foreshadowing: { type: 'array', items: { type: 'string' }, description: '后续伏笔与暗流线索（至多 12 条，每条 160 字内），可省。' },
-            openThreads: { type: 'array', items: { type: 'string' }, description: '未了之线或下期须跟进事项（至多 12 条，每条 160 字内），可省。' },
-            unfulfilledPromises: { type: 'array', items: { type: 'string' }, description: '本期新立或仍待兑现的承诺/拟议未颁事项（与留存未到期旧承诺合计至多 8 条，超额须先核销或精简；每条 80 字内），可省。' },
-            resolvedPromises: { type: 'array', items: { type: 'string' }, description: '本期已明确兑现或了结的既有待兑现承诺（须传稳定编号如 pr_5_1 或完整原文，不可传模糊短词），可省。' },
-            resolvedThreads: { type: 'array', items: { type: 'string' }, description: '本期已明确收束的既有未了线索（须传稳定编号如 lp_5_1 或完整原文，不可传模糊短词），可省。' },
-            mood: { type: 'string', description: '本期朝堂/天下态势短评（60 字以内），可省。' }
+            summary: { type: 'string', description: '本期大势和办了什么，600 字以内' },
+            sources: { type: 'array', items: { type: 'string' }, description: '依据：本期的件号或回执号'},
+            trends: { type: 'array', items: { type: 'string' }, description: '大势要点，至多 10 条'},
+            foreshadowing: { type: 'array', items: { type: 'string' }, description: '伏笔、暗流，至多 12 条'},
+            openThreads: { type: 'array', items: { type: 'string' }, description: '还没了的事，至多 12 条'},
+            unfulfilledPromises: { type: 'array', items: { type: 'string' }, description: '许了还没兑现的，连旧的至多 8 条'},
+            resolvedPromises: { type: 'array', items: { type: 'string' }, description: '已兑现的旧承诺：写编号或原文'},
+            resolvedThreads: { type: 'array', items: { type: 'string' }, description: '已了的旧线索：写编号或原文'},
+            mood: { type: 'string', description: '一句话说这期的气氛，60 字以内' }
           },
           required: ['summary', 'sources']
         },
@@ -1997,15 +2059,15 @@
       {
         name: 'recordInsight',
         effect: 'control',
-        description: '记本局心得：全部必办案单结案后由主裁判调用，把本期办事学到的通用裁决门道沉淀为本局心得（仅写怎么办这一类事，严禁夹带某人某事私密实情或可执行代码；须注明真实出处并经独立核对；子裁判不可调用）。满上限时可传 replace 合并/替换旧心得。',
+        description: '记心得：必办的都结了以后，把本期学到的一类事该怎么判记下来，往后碰上能展开。只写办法，不写某人某事的内情。',
         parameters: {
           type: 'object', additionalProperties: false,
           properties: {
-            name: { type: 'string', description: '心得名称（1 至 40 字，不可与官方规矩包重名）。' },
-            when: { type: 'string', description: '适用时机（1 至 100 字，写明碰上哪类事时展开此心得）。' },
-            body: { type: 'string', description: '通用裁决门道正文（4 至 1200 字，只写方法论，不写具体人物暗事或私密账数）。' },
-            sources: { type: 'array', items: { type: 'string' }, description: '本期出处列表（1 至 12 条，每条须为本期真实已结案单号或有效回执号）。' },
-            replace: { type: 'string', description: '可选：本局心得满上限时，指定合并/淘汰的既有心得编号（id）或名称（name）。' }
+            name: { type: 'string', description: '40 字以内' },
+            when: { type: 'string', description: '碰上哪类事时看，100 字以内' },
+            body: { type: 'string', description: '1200 字以内' },
+            sources: { type: 'array', items: { type: 'string' }, description: '依据：本期已结的件号或回执号'},
+            replace: { type: 'string', description: '满了时，换掉哪一条' }
           },
           required: ['name', 'when', 'body', 'sources']
         },

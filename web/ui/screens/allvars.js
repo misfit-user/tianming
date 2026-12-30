@@ -6,7 +6,7 @@ import { seeker } from '../core/hanzi.js';
 import { juan } from '../kit/index.js';
 
 export function openAllVars({ game }) {
-  const { scenario, runtime, measures = [], measureCap = 0 } = game.select.allVariables();
+  const { scenario, runtime, measures = [], measureCap = 0, ledgers = [] } = game.select.allVariables();
   const body = h('div.av-body');
   const search = h('input.av-search', { type: 'search', placeholder: '检变量名或记量', oninput: () => render(search.value.trim()) });
   // 读数按记数设置写（默认汉字）：负数前加「−」（同人物页）；任意非整数保留小数精度（用 12 位有效数滤浮点尾噪，窄区间若仍撞等则原样输出）；算不出的写「无考」；不是数的照原样
@@ -54,10 +54,16 @@ export function openAllVars({ game }) {
           r.desc ? h('small', r.desc) : null);
       })));
   };
+  const ledgerGroup = (rows) => rows.length ? h('section.av-group.av-ledgers', h('h4', '推演自立的册子', h('small', `${num(rows.length)}本`)),
+    rows.map((r) => h('div.av-card.av-measure', r.basis ? { title: `公开凭据：${r.basis}` } : {},
+      h('div.av-mhead', h('b', r.label), r.owner ? h('em.av-owner', r.owner) : null),
+      h('small.av-meta', [`${num(r.rows.length)}条`, r.updatedTurn > 0 ? `第${num(r.updatedTurn)}回合记到` : ''].filter(Boolean).join(' · ')),
+      r.desc ? h('small', r.desc) : null,
+      r.rows.length ? h('ul.av-rows', r.rows.map((t) => h('li', t))) : null))) : null;
   function render(q) {
-    const seek = seeker(q), hit = (r) => seek(r.label, r.key, r.desc, r.owner);
-    const a = scenario.filter(hit), m = measures.filter(hit), b = runtime.filter(hit);
-    replaceChildren(body, a.length || m.length || b.length ? [group('剧本所定', a), measureGroup(m), group('推演所生', b)] : [h('p.av-none', q ? '无此变量' : '此卷无另设之数')]);
+    const seek = seeker(q), hit = (r) => seek(r.label, r.key, r.desc, r.owner, ...(r.rows || []));
+    const a = scenario.filter(hit), m = measures.filter(hit), l = ledgers.filter(hit), b = runtime.filter(hit);
+    replaceChildren(body, a.length || m.length || l.length || b.length ? [group('剧本所定', a), measureGroup(m), ledgerGroup(l), group('推演所生', b)] : [h('p.av-none', q ? '无此变量' : '此卷无另设之数')]);
   }
   render('');
   return juan({ title: '诸般数目', note: '顶栏已列者不重出', width: '56rem', height: 'min(42rem, 82vh)', content: h('div.av', search, body) });

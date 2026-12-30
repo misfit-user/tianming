@@ -245,6 +245,7 @@ export function createTurnVeil({ root, game }) {
     }
     const parts = [];
     if (r.text) parts.push(r.text);
+    if (r.spentText) parts.push(r.spentText);
     if (r.state === 'historian') parts.push('史官编次成文中');
     else if (r.waiting) parts.push(r.waiting);
     else if (r.replaying) parts.push('续办重放已完成轮次');
@@ -263,7 +264,7 @@ export function createTurnVeil({ root, game }) {
     const heading = q.reason === 'aborted' ? '推演已暂停' : q.reason === 'limit' ? '推演已达上限' : '推演中断';
     const body = h('div', { style: { display: 'grid', gap: '.65rem', lineHeight: 1.9 } },
       h('p', { style: { margin: 0 } }, q.message || '本次裁判推演已停下，可选择继续、收束或撤回。'),
-      q.progressText ? h('p', { style: { margin: 0, opacity: '.82' } }, `${q.progressText}${q.rounds ? `（已推 ${num(q.rounds)} 轮）` : ''}`) : null);
+      q.progressText ? h('p', { style: { margin: 0, opacity: '.82' } }, `${q.progressText}${q.spentText ? `（${q.spentText}）` : q.rounds ? `（已推 ${num(q.rounds)} 轮）` : ''}`) : null);
     const actions = [];
     if (q.reason === 'limit') actions.push({ label: '放宽继续', onclick: ({ close }) => pick('raise-limit', close) });
     else actions.push({ label: '继续推演', onclick: ({ close }) => pick('continue', close) });

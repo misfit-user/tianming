@@ -125,12 +125,6 @@
   }
   var TRANSIT_NOTE='信使尚在途中，执行结果须待送达后核实。';
   // 单条在途只进本件的原回报册；不做 receive 的补缺、效力裁判或其他诏令结算。
-  function recordTransit(G,t) {
-    t.status='pending_delivery';t.progressPercent=0;t.feedback=TRANSIT_NOTE;
-    record(G,t,{turn:G.turn,edictId:t.id,content:t.content,category:t.category,status:t.status,
-      reportedStatus:t.status,assignee:'',feedback:TRANSIT_NOTE,progressPercent:0,nextStep:'',
-      note:TRANSIT_NOTE,clauses:[],effects:[],coverage:'reported'});
-  }
   function record(G,t,entry) {
     if(!Array.isArray(t.outcomes))t.outcomes=[];
     var i=t.outcomes.findIndex(function(r){return r.turn===entry.turn;});
@@ -210,6 +204,35 @@
     if(book&&book.reconcilePayment)list(G._edictTracker).forEach(function(t){if(t&&t._armyPayReceipt)book.reconcilePayment(t,turn);});
     return forTurn(G,turn);
   }
+  // 裁判逐道令判完的着落：状态、各款结果记进诏令簿。各款自己写了到没到、办没办，不再拿整封诏的在途情形盖掉
+  function recordVerdict(G,id,v) {
+    var t=list(G&&G._edictTracker).find(function(x){return x&&x.id===id;}),turn=Number(G&&G.turn)||0;
+    if(!t||isReceipt(t)||t._offTreeAppoint||/^(cancelled|revoked|withdrawn|aborted|archived)$/.test(t.status))return false;
+    t.status=LABELS[v.status]?v.status:'executing';t.feedback=str(v.feedback);t.progressPercent=Math.max(0,Math.min(100,Number(v.progressPercent)||0));
+    if(TM.EdictEfficacy)TM.EdictEfficacy.judge(G,t,v);
+    record(G,t,{turn:turn,edictId:t.id,content:t.content,category:t.category,status:t.status,reportedStatus:t.status,assignee:t.assignee||'',feedback:t.feedback,
+      progressPercent:t.progressPercent,nextStep:'',note:'',clauses:copy(list(v.clauses)),effects:[],coverage:'reported',source:'referee'});
+    return true;
+  }
+  // 过回合开头，游戏自己照诏令动过的账：发钞、清丈、编户、立国策、按成数加派……推演的人要知道，免得同一件再办一遍。
+  // 开头记下事件簿写到哪儿，收的时候取新添的；只是记下来、问话、待核、没成的不算办了
+  var NOT_DONE={'诏令意图':1,'诏令待核实':1,'官制未施行':1,'诏令传书':1,'外交文书':1};
+  var NOT_DONE_TEXT=/已直断施行|侍臣问疑|下回合具奏|已入拟制|未敢|（未成|尚未施行|未施行|暂缓|请明示/;
+  function watchEngine(G) {
+    var seen=new Set(list(G.evtLog)),acts=new Set(list(G._edictPolicyActions)),sent=new Set(list(G.transferOrders));
+    return function(){
+      var lines=[],kinds=[],paid=list(G.transferOrders).filter(function(o){return o&&!sent.has(o);}).map(function(o){return {from:/^neitang/.test(o.fromAccount)?'内帑':'国库',amount:Number(o.amount)||0,to:str(o.regionName||o.toRegion)};});
+      list(G.evtLog).forEach(function(e){
+        if(!e||seen.has(e)||NOT_DONE[e.type]||!str(e.text)||NOT_DONE_TEXT.test(e.text))return;
+        lines.push({type:str(e.type),text:str(e.text)});
+      });
+      list(G._edictPolicyActions).forEach(function(a){if(a&&!acts.has(a)&&a.ok&&kinds.indexOf(a.kind)<0)kinds.push(a.kind);});
+      paid.forEach(function(p){lines.push({type:'调拨',text:p.from+'已支银 '+p.amount+' 两，解往'+p.to+'，在路上'});});
+      G._edictEngineDone={turn:Number(G.turn)||0,lines:lines,kinds:kinds,paid:paid}; // arch-ok TM.EdictOutcomes 本回合游戏已照令落账的几笔
+      return G._edictEngineDone;
+    };
+  }
+  function engineDone(G) { var d=G&&G._edictEngineDone; return d&&d.turn===Number(G.turn)?d:{turn:0,lines:[],kinds:[],paid:[]}; }
   function forTurn(G,turn) {
     var out=[];list(G&&G._edictTracker).forEach(function(t){list(t&&t.outcomes).forEach(function(r){if(r.turn===turn)out.push(copy(r));});});return out;
   }
@@ -321,5 +344,5 @@
     }
     return true;
   }
-  TM.EdictOutcomes={recordTransit:recordTransit,courtRecipients:courtRecipients,restoreCourtDelivery:restoreCourtDelivery,recordAppointment:recordAppointment,collect:collect,rows:rows,match:match,coverage:coverage,inputPrompt:inputPrompt,mergeSupplement:mergeSupplement,receive:receive,forTurn:forTurn,finalizeTurn:finalizeTurn,narrativeFacts:narrativeFacts,narrativeReports:narrativeReports,feedbackHtml:feedbackHtml,auditLease:auditLease,leaseCurrent:leaseCurrent,publishAudit:publishAudit,toolStart:toolStart,toolFinish:toolFinish,agentReport:agentReport};
+  TM.EdictOutcomes={courtRecipients:courtRecipients,restoreCourtDelivery:restoreCourtDelivery,recordAppointment:recordAppointment,collect:collect,rows:rows,match:match,coverage:coverage,inputPrompt:inputPrompt,mergeSupplement:mergeSupplement,receive:receive,forTurn:forTurn,finalizeTurn:finalizeTurn,narrativeFacts:narrativeFacts,narrativeReports:narrativeReports,feedbackHtml:feedbackHtml,auditLease:auditLease,leaseCurrent:leaseCurrent,publishAudit:publishAudit,toolStart:toolStart,toolFinish:toolFinish,agentReport:agentReport,recordVerdict:recordVerdict,watchEngine:watchEngine,engineDone:engineDone};
 })(typeof window!=='undefined'?window:globalThis);

@@ -16,8 +16,6 @@
   var attested = new WeakMap();
   var recordProofs = new WeakMap();
   var RECORD_SOURCE = 'referee-formal-receipts';
-  var MAX_HISTORIAN_ROWS = 64;
-  var JOURNAL_HASH_LIMIT = 32000000;
   var _sessionSeq = 0;
   var _activeSession = null;
   var _pauseHandler = null;
@@ -341,11 +339,49 @@
     return '';
   }
 
+  // 任免、拨款进史：朝廷的事件簿里已经公开登了，官册、账目上又确实是这样的，才写（推2-2、推2-3）
+  function publicOfficeFact(game, row, turn) {
+    var id = str(row.who && row.who.id), hits = arr(game && game.chars).filter(function(c) { return c && str(c.id) === id; });
+    var name = hits.length === 1 ? safeLabel(hits[0].name, 24) : '', post = safeLabel(row.post, 40), API = Referee.Office;
+    if (!row.court || !name || !API) return '';
+    if (row.kind === '罢免') {
+      var off = arr(row.off).map(function(t) { return safeLabel(t, 60); }).filter(Boolean), left = API.seatsOf(game, hits[0]);
+      if (!hasPublicEvt(game, turn, ['人事'], [name + '免']) || off.some(function(t) { return left.indexOf(t) >= 0; })) return '';
+      return name + '罢去' + (off.length ? off.join('、') : '官职') + (row.after ? '，' + row.after : '') + '。';
+    }
+    if (!post || !hasPublicEvt(game, turn, ['人事'], [name + (row.kind === '兼任' ? '兼' : '任') + post]) || !API.holdsPost(game, hits[0], post)) return '';
+    var gone = row.replaced ? safeLabel(row.replaced.name, 24) : '';
+    return name + (row.kind === '兼任' ? '兼' : '任') + post + (gone ? '，代' + gone : '') + '。';
+  }
+  function publicTreasuryFact(game, row, turn, item) {
+    var leg = arr(row.legs)[0], name = safeLabel(row.name, 24);
+    // 只写玩家自己那道诏令拨的：别的收支留在账上，不替它张扬
+    if (!item || !arr(item.orders).length || item.hasHiddenSource || !leg || !/^(guoku|neitang|province:)/.test(str(leg.target))) return '';
+    if (!name || !hasPublicEvt(game, turn, ['财政'], [name])) return '';
+    var what = ({ money: '银', grain: '粮', cloth: '布' })[row.resource];
+    return what ? safeLabel(leg.label, 40) + (row.kind === '收入' ? '收' : '支') + what + ' ' + row.amount + ' ' + str(row.unit) + '（' + name + '）。' : '';
+  }
+  // 玩家的诏令没办成、只办成一部分的，照实写给他看：令是他自己下的，没落的是哪几样由代码照令核出来，不是裁判的话
+  function orderShortfalls(asm) {
+    function landed(it) { return asm.writes.book.of(it.id).length > 0; }
+    return asm.docket.items().filter(function(it) {
+      // 退回以后再没结、被收工闸收走而账上已经动了的，也算没办全（没动账的留案另有「尚无回奏」）
+      return arr(it.orders).length && it.known && (it.status === 'failed' || (it.status === 'closed' && it.outcome) ||
+        (it.status === 'deferred' && landed(it) && arr(it.unmet).length));
+    }).map(function(it) {
+      var text = arr(it.orders).join('；').replace(/\s+/g, ' '), missing = arr(it.unmet).map(str).filter(Boolean);
+      var head = '诏令「' + (text.length > 40 ? text.slice(0, 40) + '……' : text) + '」';
+      if (it.status === 'closed' && it.outcome === 'paper') return head + '已议结，本期没有动任何实账。';
+      return head + (it.status === 'failed' ? '未办成' : it.status === 'deferred' ? '没有办完' : '只办成一部分') +
+        (missing.length ? '，没有落实的：' + missing.join('、') : '') + '。';
+    });
+  }
+
   // The shared record writer also publishes history into memory, yearbooks and
   // desktop exports. A landed write is not proof that its details are public.
   // Only facts backed by explicit public delivery (evtLog / public timeline) AND
   // strict live-ledger verification enter publicMaterial(); internal/silent writes
-  // (regionStatus, postRoute, silent territory transfers, local/secret news, drifts
+  // (postRoute, silent territory transfers, local/secret news, drifts
   // and free-form model prose) stay in their owner ledgers.
   function publicMaterial(game, asm) {
     var turn = Number(game && game.turn) || 1;
@@ -364,37 +400,20 @@
       } else if (row.tool === 'timeline' && row.action === 'schedule' && row.visibility === 'public' &&
                  Number.isSafeInteger(row.day) && row.day > 0 && scheduleDays.get(str(row.id)) === row.day) {
         fact = '本期登记一项公开排期，拟定第 ' + row.day + ' 日；未记为既成事实。';
-      } else if (row.tool === 'case_review' && typeof row.caseId === 'string' &&
-                 row.timelineId === 'case-review:' + row.caseId && Number.isSafeInteger(row.after) &&
-                 row.after > 0 && scheduleDays.get(row.timelineId) === row.after) {
-        // listPending has already cross-checked the original public corruption case and event notice.
-        fact = '本期为公开待决弹章议定第 ' + row.after + ' 日复核，未处置原案。';
       } else if (row.tool === 'diplomacy') {
         fact = publicDiplomaticFact(game, row, turn);
       } else if (row.tool === 'succession' || row.tool === 'establish' || row.tool === 'fall') {
         fact = publicRegimeFact(game, row, turn);
+      } else if (row.tool === 'office') {
+        fact = publicOfficeFact(game, row, turn);
+      } else if (row.tool === 'treasury') {
+        fact = publicTreasuryFact(game, row, turn, asm.docket && asm.docket.get(row.matter));
       }
       if (!fact) return;
       used.add(id);
       receipts.push({ id: id, tool: row.tool, fact: fact });
     });
     return receipts;
-  }
-
-  function historianOrder(reply, receipts) {
-    var text = reply && (reply.text || (reply.assistant && reply.assistant.text));
-    if (!reply || !reply.ok || typeof text !== 'string' || text.length > 4000 ||
-        arr(reply.toolCalls).length || arr(reply.assistant && reply.assistant.toolCalls).length) return null;
-    var trimmed = text.trim();
-    var fenced = /^```(?:json)?\s*\r?\n([\s\S]*?)\r?\n```$/i.exec(trimmed);
-    var jsonText = fenced ? fenced[1].trim() : trimmed;
-    var out;
-    try { out = JSON.parse(jsonText); } catch (_e) { return null; }
-    if (!out || Object.keys(out).length !== 2 || ['annal', 'plain'].indexOf(out.style) < 0 ||
-        !Array.isArray(out.order) || out.order.length !== receipts.length || new Set(out.order).size !== receipts.length) return null;
-    var byId = new Map(receipts.map(function(r) { return [r.id, r]; }));
-    return out.order.every(function(id) { return byId.has(id); })
-      ? { style: out.style, ordered: out.order.map(function(id) { return byId.get(id); }) } : null;
   }
 
   function historyTitle(game, turn) {
@@ -410,68 +429,32 @@
     return '第' + turn + '回合·' + (sovereign ? '时政纪要' : '见闻纪事');
   }
 
+  // 成史：史官照账写（tm-referee-historian.js）；他没交出来的，照账直书。没落实的令由代码写在篇末，不看他写没写
   async function compileHistory(game, ctx, asm, opts, closeOrUnverified) {
-    var unverifiedFacets = typeof closeOrUnverified === 'number'
-      ? closeOrUnverified
-      : (closeOrUnverified && Array.isArray(closeOrUnverified.unverifiedFacets) ? closeOrUnverified.unverifiedFacets.length : 0);
-    var docketSummary = closeOrUnverified && typeof closeOrUnverified === 'object' ? closeOrUnverified.summary : null;
-    var landedCount = asm && asm.writes && asm.writes.book && typeof asm.writes.book.size === 'function' ? asm.writes.book.size() : 0;
-    var receipts = publicMaterial(game, asm);
-    var callFn = opts.historianCall || opts.call || global.callAIConversation;
-    var selected = null;
-    var historianError = '';
-    var historianUsage = null;
-    var turn = Number(game && game.turn) || 1;
-
-    if (typeof callFn === 'function' && opts.skipHistorianModel !== true && receipts.length > 1 && receipts.length <= MAX_HISTORIAN_ROWS) {
-      var conv = {
-        system: '你是独立史官，只给公开实账编次。返回 {"order":["原编号"],"style":"annal"}；每个编号恰出现一次，无编号则给空数组。style 只能为 annal 或 plain。不得添加事实、正文或其他字段，不调用工具。',
-        tools: [],
-        transport: 'native',
-        messages: [{ role: 'user', text: JSON.stringify({ turn: turn, rows: receipts }) }]
-      };
-      var callOpts = Object.assign({
-        id: 'referee-historian', maxTokens: 2048, temperature: 0,
-        signal: (ctx && ctx.signal) || (ctx && ctx.meta && ctx.meta.signal) || opts.signal
-      }, opts.historianCallOptions || {});
-      try {
-        var hReply = await callFn(conv, callOpts);
-        if (hReply && hReply.usage) historianUsage = clone(hReply.usage);
-        selected = historianOrder(hReply, receipts);
-        if (!selected) historianError = '史官未返回有效的公开回执编次';
-      } catch (_e) {
-        historianError = '史官调用失败，已按公开回执成史';
-      }
-    }
-
-    if (historianError && TM.Endturn && TM.Endturn.Validity && typeof TM.Endturn.Validity.defer === 'function' && ctx) {
-      TM.Endturn.Validity.defer(ctx, 'referee-historian', historianError);
-    }
-    var ordered = selected ? selected.ordered : receipts;
-    var closedPart = docketSummary ? ('已核结 ' + (Number(docketSummary.closed) || 0) + '/' + (Number(docketSummary.total) || 0) + ' 件') : '';
-    var summary = ordered.length
-      ? ('本期有 ' + ordered.length + ' 条公开实账可录。')
-      : (landedCount > 0
-        ? ('本期朝野暂无公开大事入史；内账核办已落归原簿（' + (closedPart ? closedPart + '，' : '') + '落账 ' + landedCount + ' 条），详情可依现时权限查各专项账册。')
-        : ('本期朝野平安无公开大事入史' + (closedPart ? '（' + closedPart + '）' : '') + '。'));
-    var warning = unverifiedFacets ? '有 ' + unverifiedFacets + ' 个必审面未获核验。' : '';
-    var body = ordered.length ? ordered.map(function(r) { return '〔' + r.id + '〕' + r.fact; })
-      .join(selected && selected.style === 'annal' ? '\n\n' : '\n') + (warning ? '\n' + warning : '') : summary + warning;
-    summary += warning;
-    var MC = TM.Endturn && TM.Endturn.ModeContract;
+    var unverified = typeof closeOrUnverified === 'number' ? closeOrUnverified : arr(closeOrUnverified && closeOrUnverified.unverifiedFacets).length;
+    var turn = Number(game && game.turn) || 1, receipts = publicMaterial(game, asm), owed = asm.docket ? orderShortfalls(asm) : [];
+    var made = await Referee.Historian.write(game, ctx, asm, { receipts: receipts, call: opts.historianCall || opts.call || global.callAIConversation, skip: opts.skipHistorianModel === true,
+      callOptions: Object.assign({ id: 'referee-historian', maxTokens: Referee.Historian.MAX_TOKENS, temperature: 0.6,
+        signal: (ctx && ctx.signal) || (ctx && ctx.meta && ctx.meta.signal) || opts.signal }, opts.historianCallOptions || {}) });
+    if (made.error && TM.Endturn && TM.Endturn.Validity && typeof TM.Endturn.Validity.defer === 'function' && ctx) TM.Endturn.Validity.defer(ctx, 'referee-historian', made.error + '，已照账直书');
+    game._refereeLateNews = made.late; // arch-ok TM.Referee.Harness：路远没到的消息，到了那天才进史
+    var text = made.text || {}, tail = owed.join('\n'), warning = unverified ? '有 ' + unverified + ' 个必审面未获核验。' : '';
+    var plain = made.plain.join('\n') || '这一段朝野平安，无大事可录。';
+    var brief = text.turnSummary || (owed.length ? '有 ' + owed.length + ' 道诏令没有办成、没有办全，或没有动账。' : made.refs.length ? '本期有 ' + made.refs.length + ' 条实事可录。' : '这一段朝野平安，无大事可录。');
+    var body = [text.shizhengji || plain, tail, warning].filter(Boolean).join('\n\n');
     var rawOut = {
-      szjTitle: historyTitle(game, turn), szjSummary: summary,
-      shizhengji: body, zhengwen: body, shiluText: body, turnSummary: summary,
-      playerStatus: '', playerInner: '', hourenXishuo: '',
-      basis_refs: Object.freeze(ordered.map(function(r) { return r.id; })),
-      personnelChanges: [], suggestions: []
+      szjTitle: text.szjTitle || historyTitle(game, turn), szjSummary: text.szjSummary || brief,
+      shizhengji: body, zhengwen: text.zhengwen || body, shiluText: text.shiluText || plain, turnSummary: brief,
+      playerStatus: text.playerStatus || '', playerInner: text.playerInner || '', hourenXishuo: '',
+      basis_refs: Object.freeze(made.refs.map(function(r) { return r.id; })), personnelChanges: made.personnel, suggestions: []
     };
+    var MC = TM.Endturn && TM.Endturn.ModeContract;
     var out = MC && typeof MC.normalizeResult === 'function' ? MC.normalizeResult(rawOut, 'referee') : Object.assign({ mode: 'referee', agentMode: false }, rawOut);
     if (MC && typeof MC.validateResult === 'function') {
       var proof = MC.validateResult(out, 'referee');
       if (!proof.ok) throw new Error('裁判成史契约校验失败：' + proof.problems.join('；'));
     }
-    return { result: out, visibleReceipts: ordered, historianFallback: !selected, historianError: historianError, usage: historianUsage };
+    return { result: out, visibleReceipts: made.refs, historianFallback: made.fallback, historianError: made.error, historyDoubts: made.doubts, usage: made.usage };
   }
 
   function formatOutcomeBadge(closeout) {
@@ -480,7 +463,32 @@
     return '已核结 ' + (Number(s.closed) || 0) + '/' + (Number(s.total) || 0) + ' 件，落账 ' + (Number(closeout.landedCount) || 0) + ' 条' +
       (s.failed ? '，未成 ' + s.failed + ' 条' : '') +
       (s.deferred ? '，留案 ' + s.deferred + ' 件' : '') +
-      (closeout.gapCount ? '，缺口 ' + closeout.gapCount + ' 条' : '');
+      (closeout.gapCount ? '，缺口 ' + closeout.gapCount + ' 条' : '') +
+      (closeout.historyDoubts && closeout.historyDoubts.length ? '，史笔待核 ' + closeout.historyDoubts.length + ' 处' : '');
+  }
+
+  function tell(text) { if (typeof global.toast === 'function') { try { global.toast(text); } catch (_e) { /* 没有界面时不提示 */ } } }
+
+  // 设置里的上限：一次推演至多调多少次、用多少字（万）、推多久（分钟）。缺省都不限：案单办完自然停，久没进展的件会自己留案
+  function limitsOf(cfg) {
+    var conf = cfg && cfg.conf || {}, out = {};
+    [['calls', 'refereeCallCap', 1], ['tokens', 'refereeTokenCap', 10000], ['ms', 'refereeMinuteCap', 60000]].forEach(function(k) {
+      var n = Number(conf[k[1]]);
+      if (isFinite(n) && n > 0) out[k[0]] = n * k[2];
+    });
+    return out;
+  }
+  // 一轮至多写多少：玩家设的、探到的、认得的型号依次来，认不出按 8192。会思考的模型连思考一起算，给窄了写到一半就断；至多 16384，再大中转多半等不及
+  function outputCap(cfg) {
+    var conf = cfg && cfg.conf || {}, ai = cfg && cfg.ai || {}, model = str(ai.model), known = 0;
+    try { known = typeof global._matchModelOutput === 'function' ? Number(global._matchModelOutput(model)) * 1024 : 0; } catch (_e) { known = 0; }
+    var found = conf._ctxCacheKey === model + '@' + String(ai.url || '') ? Number(conf._detectedMaxOutput) : 0;
+    var cap = Number(conf.maxOutputTokens) > 0 ? Number(conf.maxOutputTokens) : found > 0 ? found : known > 0 ? known : 8192;
+    return Math.max(1024, Math.min(16384, Math.floor(cap)));
+  }
+  function spentText(runner) {
+    var s = runner && typeof runner.spent === 'function' ? runner.spent() : null;
+    return s && s.calls ? '推了 ' + s.calls + ' 轮' + (s.tokens ? '，用了约 ' + Referee.amount('tokens', s.tokens) : '') + '，' + Referee.amount('ms', s.ms) : '';
   }
 
   function safeShowLoading(label, pct) {
@@ -524,61 +532,54 @@
     return fallbackHashHex(text);
   }
 
-  /**
-   * 计算本次正式裁判回合的世界指纹（用于 IndexedDB 推演日志精准续办）。
-   * 故意排除 P.ai（密钥/地址/模型）与瞬态锁字段：玩家遇 401/403 换密钥或充值后仍可从断点续办；
-   * 一旦修改诏令、行止、世界实账或切换存档，指纹即变，绝不误放旧日志。
-   */
   function hasResumableEntries(entries) {
     return Array.isArray(entries) && entries.some(function(e) { return !!(e && e.res && e.res.ok); });
   }
 
+  // 世界的账面：谁在、什么官、在哪、忠诚，各方家底，各军兵额士气，国库内帑，通行的量，来往的信、奏疏、诏令、留案、心得。
+  // 只取这些要紧的数，不取整个世界：读档会顺手补许多字段（交情、住处、体质……），拿整个世界算指纹，关了游戏重开就永远对不上，
+  // 断在哪都得从头再推一遍、再花一遍钱；大剧本一个世界几千万字，算起来也慢
+  function worldStamp(gm) {
+    function n(v) { return v == null || v === '' ? null : Math.round(Number(v) * 100) / 100; }
+    function rows(list, pick) { return arr(list).filter(function(x) { return x && typeof x === 'object'; }).map(pick); }
+    function purse(k) { var b = gm[k]; return b && typeof b === 'object' ? ['money', 'grain', 'cloth'].map(function(r) { return n(b[r] && typeof b[r] === 'object' ? b[r].stock : b[r]); }) : null; }
+    var vars = gm.vars && typeof gm.vars === 'object' ? gm.vars : {};
+    return {
+      chars: rows(gm.chars, function(c) { return [str(c.name), c.alive !== false && !c.dead, str(c.officialTitle), str(c.location), n(c.loyalty)]; }),
+      facs: rows(gm.facs, function(f) { return [str(f.name), str(f.leader), n(f.strength), n(f.treasury && f.treasury.money)]; }),
+      armies: rows(gm.armies, function(a) { return [str(a.name), n(a.soldiers), n(a.morale), str(a.location), str(a.commander)]; }),
+      purses: [purse('guoku'), purse('neitang')],
+      vars: Object.keys(vars).sort().map(function(k) { var v = vars[k]; return [k, n(v && typeof v === 'object' ? v.value : v)]; }),
+      papers: [gm.letters, gm.memorials, gm._edictTracker, gm._refereeDeferred].map(function(list) { return rows(list, function(x) { return [str(x.id), str(x.status)]; }); }),
+      insights: rows(gm._refereeInsights, function(x) { return [str(x.id || x.name), n(x.updatedTurn)]; })
+    };
+  }
+
+  /**
+   * 这一回合的推演日志认哪个世界、哪些令：账面（worldStamp）、玩家这一段的令和行止、推演窗口、几样设置都一样才认。
+   * 不看 P.ai：玩家碰上 401、403 换了密钥、充了值，照样从断处接着办。改了令、动了账、换了存档，就不认了。
+   * 案单对不对得上另有一道（run 里照案单的件号和题名比），不会把旧回答办到别的件上去。
+   */
   async function computeJournalIdentity(game, cfg, ctx) {
     if (!game || typeof game !== 'object') return null;
     if (TM.RefereeRehearsalStorage && TM.RefereeRehearsalStorage.name) return null;
     var txn = ctx && ctx.meta && ctx.meta.transaction;
-    var rawGm = (txn && txn.gm && txn.gm.data) ? txn.gm.data : game;
-    var gmClean = Object.assign({}, rawGm);
-    ['busy', '_endTurnBusy', '_endTurnCommitPending', '_lastEndTurnRollback', '_tmLoadGen', 'mapData', 'map'].forEach(function(k) {
-      delete gmClean[k];
-    });
-    var conf = (cfg && cfg.conf) || {};
-    var payloadObj = {
-      version: 1,
-      turn: Number(gmClean.turn) || 0,
-      gm: gmClean,
-      edicts: (ctx && ctx.input && ctx.input.edicts) || null,
-      xinglu: (ctx && ctx.input && ctx.input.xinglu) || null,
-      clockWindow: (ctx && ctx.meta && ctx.meta.clockWindow) || null,
-      p: {
-        dynasty: cfg && cfg.dynasty || '',
-        time: cfg && cfg.time || null,
-        playerInfo: cfg && cfg.playerInfo || null,
-        gameMode: conf.gameMode || '',
-        refText: conf.refText || '',
-        refereeInsightCap: conf.refereeInsightCap || null,
-        refereeMeasureCap: conf.refereeMeasureCap || null
-      }
-    };
-    var minChars = 0;
-    var tooBig = {};
-    var serialized;
+    var gm = (txn && txn.gm && txn.gm.data) ? txn.gm.data : game;
+    var conf = (cfg && cfg.conf) || {}, info = cfg && cfg.playerInfo || {}, serialized;
     try {
-      serialized = JSON.stringify(payloadObj, function(_k, v) {
-        if (v === null) minChars += 4;
-        else if (typeof v === 'string') minChars += v.length + 2;
-        else if (typeof v === 'number') minChars += isFinite(v) ? String(v).length : 4;
-        else if (typeof v === 'boolean') minChars += v ? 4 : 5;
-        if (minChars > JOURNAL_HASH_LIMIT) throw tooBig;
-        return v;
+      serialized = JSON.stringify({
+        version: 2, sid: str(gm.sid), turn: Number(gm.turn) || 0,
+        world: worldStamp(gm),
+        edicts: (ctx && ctx.input && ctx.input.edicts) || null,
+        xinglu: (ctx && ctx.input && ctx.input.xinglu) || null,
+        clockWindow: (ctx && ctx.meta && ctx.meta.clockWindow) || null,
+        player: [str(info.characterName), str(info.factionName)],
+        conf: [str(conf.gameMode), str(conf.refText), conf.refereeInsightCap || null, conf.refereeMeasureCap || null]
       });
-    } catch (_serErr) {
-      return null;
-    }
-    if (!serialized || serialized.length > JOURNAL_HASH_LIMIT) return null;
+    } catch (_serErr) { return null; }
     var fp = await digestString(serialized);
     if (!fp) return null;
-    var world = [str(gmClean._campaignId || game._campaignId), str(gmClean._timelineId || game._timelineId)].join('|');
+    var world = str(gm._campaignId || game._campaignId); // 只认哪一局：读档会另起一条时间线的编号，账面和令都一样就是同一处
     return { fingerprint: fp, world: world };
   }
 
@@ -838,17 +839,14 @@
           world: journalIdentity.world
         });
         assertWorldOwner(ctx);
-        if (startupCheck.state === 'unreadable') {
-          var readWhy = '推演日志存储暂时无法读取，为避免覆盖已有进度或重复请求已暂停本次启动，请稍后重试' +
-            (startupCheck.error ? '（' + startupCheck.error + '）' : '');
-          throw makeModeError('referee-incomplete', readWhy, {
-            stop: { reason: 'journal-unreadable', message: readWhy },
-            undone: false,
-            journalKept: false,
-            journalUnverified: true
-          });
+        // 一时读不出就再读两次；还读不出，日志坏了不碍推演（3.12）：照常推，这一回合不写日志，免得盖掉可能还在的那份，跟玩家说一声
+        for (var look = 0; startupCheck.state === 'unreadable' && look < 2; look++) {
+          await new Promise(function(done) { setTimeout(done, opts.journalRetryMs == null ? 1000 : opts.journalRetryMs); });
+          startupCheck = await inspectPersistedCheckpoint({ store: journalStore, fingerprint: journalIdentity.fingerprint, world: journalIdentity.world });
+          assertWorldOwner(ctx);
         }
-        if (startupCheck.state !== 'unavailable') {
+        if (startupCheck.state === 'unreadable') tell('本机的推演日志读不出来，这一回合照常推，只是中途断了要从头再来' + (startupCheck.error ? '（' + startupCheck.error + '）' : ''));
+        else if (startupCheck.state !== 'unavailable') {
           foundResumeLog = startupCheck.state === 'present' ? startupCheck.row : null;
           journalOpt = { store: journalStore, fingerprint: journalIdentity.fingerprint, world: journalIdentity.world };
           if (foundResumeLog) resumeOpt = foundResumeLog;
@@ -884,13 +882,27 @@
     var simTime = !clockWindow && TM.SimTime && typeof TM.SimTime.read === 'function' ? TM.SimTime.read(game) : null;
     var turnWindow = simTime && simTime.pending;
     if (!turnWindow || turnWindow.status !== 'prepared' || turnWindow.fromTurn !== Number(game.turn)) turnWindow = null;
+    // 开卷以前先问各方这一段自己要做什么（tm-referee-movers.js）：主意由他们拿，成不成归裁判判。续办的照日志里存的那份，不再问
+    var moves = [], asked = null, unasked = '';
+    if (resumeOpt) { moves = clone(arr(resumeOpt.given && resumeOpt.given.moves)); unasked = str(resumeOpt.given && resumeOpt.given.unasked); }
+    else if (Referee.Movers && opts.skipMovers !== true) {
+      safeShowLoading('⟨裁判⟩各方动议', 38);
+      asked = await Referee.Movers.ask(game, { orders: [ctx.input && ctx.input.edicts, ctx.input && ctx.input.xinglu].map(function(x) { return !x ? '' : typeof x === 'string' ? x : Object.keys(x).map(function(k) { return str(x[k]); }).filter(Boolean).join('\n'); }).filter(Boolean).join('\n'),
+        call: opts.moversCall || opts.call || global.callAIConversation, signal: (ctx.signal) || (ctx.meta && ctx.meta.signal) || opts.signal, callOptions: opts.moversCallOptions });
+      assertWorldOwner(ctx);
+      moves = asked.rows;
+      if (asked.error) unasked = '【各方动议】这回' + asked.error + '。没问到的那些，各方势力和要紧的人这一段要做什么，由你照他们各自的处境代拟，在必审各面里判，大小远近一样看待。';
+      if (asked.error && TM.Endturn && TM.Endturn.Validity && typeof TM.Endturn.Validity.defer === 'function') TM.Endturn.Validity.defer(ctx, 'referee-movers', asked.error + '，由裁判代拟');
+    }
+    if (moves.length) Referee.Movers.post(game, moves);
     var asm = Referee.Casebook.assemble(game, cfg, {
       edicts: ctx.input && ctx.input.edicts,
       xinglu: ctx.input && ctx.input.xinglu,
       clockWindow: clockWindow,
       turnWindow: turnWindow,
       previousDeferred: Array.isArray(game._refereeDeferred) ? game._refereeDeferred : [],
-      extraItems: opts.extraItems,
+      extraItems: arr(opts.extraItems).concat(moves.length ? Referee.Movers.items(game, moves) : []),
+      extraContext: unasked,
       closed: opts.closed,
       delegate: opts.delegate,
       includeFacets: opts.includeFacets,
@@ -899,6 +911,15 @@
       skipInsightAuditModel: opts.skipInsightAuditModel,
       call: opts.call
     });
+
+    // 续办的照日志把旧回答放一遍，旧回答点的是件号：案单对不上就会办到别的件上去，宁可从头推（动议照用，不再问）
+    var sheet = asm.docket ? asm.docket.items().map(function(i) { return i.id + '|' + i.title; }).join('\n') : '';
+    if (resumeOpt && resumeOpt.given && typeof resumeOpt.given.docket === 'string' && resumeOpt.given.docket !== sheet) {
+      resumeOpt = null; foundResumeLog = null;
+      if (ctx.meta && ctx.meta.refereeJournal) ctx.meta.refereeJournal.resumed = false;
+      tell('上次推到一半的进度和现在的案单对不上，这回从头推');
+    }
+    if (journalOpt) journalOpt = Object.assign({}, journalOpt, { given: { moves: clone(moves), unasked: unasked, docket: sheet } });
 
     var sessionId = 'ref-' + (++_sessionSeq);
     var runner = null;
@@ -933,6 +954,7 @@
         sessionRec.snapshot.total = prog.total;
         sessionRec.snapshot.doing = prog.doing.slice();
         sessionRec.snapshot.text = prog.text;
+        sessionRec.snapshot.spentText = spentText(runner);
       }
       if (patch) Object.keys(patch).forEach(function(k) { sessionRec.snapshot[k] = patch[k]; });
       dispatchSessionEvent(clone(sessionRec.snapshot));
@@ -950,8 +972,8 @@
     var parentSignal = (ctx && ctx.signal) || (ctx && ctx.meta && ctx.meta.signal) || opts.signal || null;
     var runOpts = {
       call: opts.call,
-      callOptions: Object.assign({ id: 'referee-harness', maxTokens: 8192, cacheKey: cacheKey }, opts.callOptions || {}),
-      limits: opts.limits || { calls: 60, tokens: 600000, ms: 12 * 60 * 1000 },
+      callOptions: Object.assign({ id: 'referee-harness', maxTokens: outputCap(cfg), cacheKey: cacheKey }, opts.callOptions || {}),
+      limits: opts.limits || limitsOf(cfg),
       signal: parentSignal,
       journal: journalOpt,
       resume: resumeOpt,
@@ -1046,6 +1068,7 @@
             progress: runner.progress(),
             docket: runner.docket.summary(),
             rounds: Number(got.rounds) || 0,
+            spentText: spentText(runner),
             hasJournal: hasSavedProgress
           }, pauseCtrl ? pauseCtrl.signal : parentSignal);
         } catch (_pauseErr) {
@@ -1142,6 +1165,9 @@
     // 4. 跨期承接：保存留案索引、增量落盘已核心得与收工记要（并双向同步至旧记忆账以便切回旧式可读）
     var deferred = asm.extractDeferred().filter(function(row) { return !close.landedUnclosed.has(row.id); });
     game._refereeDeferred = clone(deferred); // arch-ok TM.Referee.Harness persists deferred referee matters for next turn
+    if (Referee.Movers) Referee.Movers.remember(game, moves, asm.docket);
+    Referee.Orders.settleDesk(game, asm);
+    Referee.Orders.settle(game, asm, function(it) { var row = deferred.filter(function(d) { return d.id === it.id; })[0]; return row ? resolvePublicDeferReason(row, game, hist.visibleReceipts) : ''; });
     var deferredVisible = deferred.filter(function(row) {
       return row && row.known === true && str(row.publicTitle || row.title);
     }).map(function(row) {
@@ -1185,6 +1211,7 @@
       closedAccounts: [], // 原案经过没有逐项公开凭据，不进入共享成果。
       historianFallback: hist.historianFallback,
       historianError: hist.historianError,
+      historyDoubts: hist.historyDoubts,
       memoByModel: !!closingCommitted.memoByModel,
       insightsCommitted: Number(closingCommitted.insightsCommitted) || 0,
       legacyCompacted: closingCommitted.legacyCompacted || { aiMemory: false, foreshadows: false, conv: false },
@@ -1199,6 +1226,7 @@
         cacheHitRate: cacheHitRate,
         rounds: Number(got && got.rounds) || 0,
         historian: hist.usage || null,
+        movers: asked ? asked.usage : null,
         insightAudit: closingCommitted.auditUsage || null
       },
       badge: ''
@@ -1252,6 +1280,8 @@
     run: run,
     compileHistory: compileHistory,
     computeJournalIdentity: computeJournalIdentity,
+    limitsOf: limitsOf,
+    outputCap: outputCap,
     clearCommittedJournal: clearCommittedJournal,
     activeSession: activeSession,
     stopActive: stopActive,

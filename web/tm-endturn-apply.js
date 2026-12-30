@@ -694,6 +694,46 @@
     }
     return ch;
   }
+  // 剧本埋下的一件事发生了：记在那件事上；带选项、要玩家定的收进要务（要务合一开着时），别的上邸报。旧推演和裁判都从这里过
+  ns.fireScenarioEvent = function(tt) {
+    if (!tt || (!tt.name && !tt.eventId) || !(Array.isArray(GM.events) || (GM.nativeWorld && Array.isArray(GM.nativeWorld.events)))) return null;
+    var gmEvt = (global.TM && global.TM.NativeWorld && global.TM.NativeWorld.enabled(GM)) ? global.TM.NativeWorld.resolveEvent(GM,tt) : GM.events.find(function(e) { return e.name === tt.name && !e.triggered; });
+    if (!gmEvt || gmEvt.triggered) return null;
+    gmEvt.triggered = true;
+    gmEvt.triggeredTurn = GM.turn;
+    gmEvt.triggeredResult = tt.result || '';
+    if(global.TM&&global.TM.NativeWorld&&global.TM.NativeWorld.enabled(GM)&&!global.TM.NativeWorld.eventVisible(GM,gmEvt))return { event: gmEvt, as: 'hidden', next: '' };
+    // v0.2\u00B7\u4E8B\u4EF6\u5E76\u5165\u5FA1\u6848\u65F6\u653F:\u88AB AI \u89E6\u53D1\u7684\u7F16\u8F91\u5668\u4E8B\u4EF6\u82E5\u5E26 choices(\u5F85\u73A9\u5BB6\u51B3\u65AD)\u2192 \u8FDB currentIssues \u5FA1\u6848\u65F6\u653F\u00B7\u8BA9\u73A9\u5BB6\u5728\u90A3\u91CC\u6289\u62E9(\u5F00\u5173\u5F00\u00B7\u590D\u7528\u5F00\u5C40\u4E8B\u4EF6 issue \u7ED3\u6784)\u3002
+    //   \u65E0 choices(\u7EAF\u53D9\u4E8B/\u7EAF effect \u4E8B\u4EF6)\u2192 \u8D70\u539F addEB \u4E8B\u4EF6\u680F\u64AD\u62A5(\u8FD1\u4E8B\u901A\u77E5)\u3002\u5F00\u5173\u5173 \u2192 \u5168\u8D70\u539F addEB(\u96F6\u56DE\u5F52)\u3002
+    // 选项来源:choices(开局/史实式·tianqi7 用此)优先·playerChoices(剧本作者玩家选项·{label,consequence})兜底映射→choice 结构。
+    var _evChoices = (Array.isArray(gmEvt.choices) && gmEvt.choices.length) ? gmEvt.choices
+      : (Array.isArray(gmEvt.playerChoices) && gmEvt.playerChoices.length)
+        ? gmEvt.playerChoices.map(function(_pc){ return { text: _pc.label || _pc.text || '应对', desc: _pc.consequence || _pc.desc || '', aiHint: _pc.consequence || _pc.aiHint || '' }; })
+        : null;
+    var _evToIssue = (typeof _eventAdjudicationOn === 'function' && _eventAdjudicationOn() && _evChoices && _evChoices.length);
+    if (_evToIssue) {
+      if (!Array.isArray(GM.currentIssues)) GM.currentIssues = [];
+      var _evIid = 'issue_' + (gmEvt.id || gmEvt.name || 'evt');
+      var _evDup = GM.currentIssues.some(function(i){ return (gmEvt.id && i.sourceEventId === gmEvt.id) || i.id === _evIid; });
+      if (!_evDup) {
+        GM.currentIssues.push({
+          id: _evIid, sourceEventId: gmEvt.id || '',
+          title: gmEvt.name || '\u4E8B\u4EF6', description: gmEvt.narrative || gmEvt.description || '',
+          category: gmEvt.importance === '\u5173\u952E' ? '\u5173\u952E\u51B3\u7B56' : '\u8981\u4E8B',
+          status: 'pending', raisedTurn: GM.turn, raisedDate: typeof getTSText === 'function' ? getTSText(GM.turn) : '',
+          choices: _evChoices.slice(),
+          linkedChars: gmEvt.linkedChars || [], linkedFactions: gmEvt.linkedFactions || [],
+          longTermConsequences: gmEvt.longTermConsequences || null,
+          historicalNote: gmEvt.historicalNote || ''
+        });
+        addEB('\u8981\u52A1', '\u4E8B\u4EF6\u4E34\u5FA1\u6848\uFF1A' + (gmEvt.name || ''));
+      }
+    } else {
+      addEB('\u4E8B\u4EF6', gmEvt.name + '\u5DF2\u89E6\u53D1' + (tt.result ? '\uFF1A' + tt.result : ''));
+    }
+    _dbg('[EventTrigger] ' + gmEvt.name);
+    return { event: gmEvt, as: _evToIssue ? 'issue' : 'news', next: gmEvt.chainNext || '' };
+  };
   ns.landCharUpdate = function(cu, how) {
     var outcome = _tmLandCharUpdate(cu, how);
     return typeof outcome === 'string' ? outcome : true;
@@ -1073,46 +1113,38 @@
   }
   ns.landAffinityChange = _tmLandAffinityChange;
   // 原回写仍发党争消息、可另带影响力；单笔只写议程不发邸报。
-  // 旧整批先按编号或题名找；单笔严核原号与现状后只借这一段，不能触发整册出期或发旁报。
-  function _tmLandCourtFeedback(_cr,fb,silent) {
+  function _tmLandCourtFeedback(_cr,fb) {
     var _st = fb.status;
     if (_st === 'resolved' || _st === 'completed' || _st === 'done') {
       _cr.status = 'resolved'; _cr.resolvedTurn = GM.turn;
       if (fb.note) _cr.followupNote = String(fb.note).slice(0, 80);
-      if (!silent && typeof addEB === 'function') addEB('朝议·落实', String(_cr.topic || '').slice(0, 30) + '·' + String(fb.note || _cr.decision || '').slice(0, 40));
+      if (typeof addEB === 'function') addEB('朝议·落实', String(_cr.topic || '').slice(0, 30) + '·' + String(fb.note || _cr.decision || '').slice(0, 40));
     } else if (_st === 'stalled' || _st === 'obstructed' || _st === 'blocked') {
       _cr.status = 'stalled'; _cr.lastUpdateTurn = GM.turn;
       if (fb.note) _cr.followupNote = String(fb.note).slice(0, 80);
-      if (!silent && typeof addEB === 'function') addEB('朝议·梗阻', String(_cr.topic || '').slice(0, 30) + '·' + String(fb.note || '').slice(0, 40));
+      if (typeof addEB === 'function') addEB('朝议·梗阻', String(_cr.topic || '').slice(0, 30) + '·' + String(fb.note || '').slice(0, 40));
     }
   }
-  ns.landCourtFeedback = _tmLandCourtFeedback;
-  // 两条管线共用原国策移除动作；消息、记忆、事件仍由旧批负责。
-  function _tmLandPolicyRemoval(g,name,expected) {
+  function _tmLandPolicyRemoval(g,name) {
     var i=g.customPolicies.findIndex(function(cp){return cp.name===name||cp.id===name;});
-    if (i<0||expected&&g.customPolicies[i]!==expected) return false;
+    if (i<0) return false;
     g.customPolicies.splice(i,1);
     return true;
   }
-  ns.landPolicyRemoval = _tmLandPolicyRemoval;
-  // 每科取士名额。沿用绝对值优先、旧增减与原上下限；单笔落账期间不发报。
-  function _tmLandExamPlaces(p1, silent) {
+  // 每科取士名额。绝对值优先，没有再看增减，夹在原上下限里
+  function _tmLandExamPlaces(p1) {
     if (p1.keju_quota_change && typeof p1.keju_quota_change === 'object' && typeof P !== 'undefined' && P && P.keju) {
       var _kq = p1.keju_quota_change, _kcur = Number(P.keju.quotaPerExam) || 0;
       var _knv = (_kq.value != null) ? Number(_kq.value) : (_kcur + (Number(_kq.delta) || 0));
       if (isFinite(_knv)) {
         _knv = Math.max(50, Math.min(1500, Math.round(_knv)));
         if (_knv !== _kcur) {
-          // 制度册只由原写主落一次；裁判单笔的防重回合与数值同时入册。
-          var quotaChange = {quotaPerExam: _knv};
-          if (silent) quotaChange._lastQuotaRuling = GM.turn;
-          Object.assign(P.keju, quotaChange);
-          if (!silent && typeof addEB === 'function') addEB('科举', '诏调科举名额 ' + _kcur + '→' + _knv + (_kq.reason ? '·' + _kq.reason : '') + (_knv < _kcur ? '（取士益严·恐激士林怨望）' : '（广开取士·然稀清流增优免）'));
+          P.keju.quotaPerExam = _knv; // arch-ok: 科举名额由回写这一处落
+          if (typeof addEB === 'function') addEB('科举', '诏调科举名额 ' + _kcur + '→' + _knv + (_kq.reason ? '·' + _kq.reason : '') + (_knv < _kcur ? '（取士益严·恐激士林怨望）' : '（广开取士·然稀清流增优免）'));
         }
       }
     }
   }
-  ns.landExamPlaces = _tmLandExamPlaces;
   function _tmLandEraDelta(p1) {
     if (p1.era_state_delta && GM.eraState) {
       ['socialStability','economicProsperity','centralControl','militaryProfessionalism','culturalVibrancy','bureaucracyStrength'].forEach(function(key) {
@@ -1128,19 +1160,14 @@
       if (p1.era_state_delta.dynastyPhase) GM.eraState.dynastyPhase = p1.era_state_delta.dynastyPhase;
     }
   }
-  ns.landEraDelta = _tmLandEraDelta;
   function _tmLandGlobalDelta(p1) {
     if (p1.global_state_delta) {
       var gsd = p1.global_state_delta;
       if (gsd.taxPressure_delta) GM.taxPressure = clamp((GM.taxPressure||50) + clamp(parseInt(gsd.taxPressure_delta)||0, -15, 15), 0, 100);
     }
   }
-  ns.landGlobalDelta = _tmLandGlobalDelta;
 
-  // 更新既有要务的字段段。旧批保留原归一与连边；单笔只带旧文和一段未核续析。
-  function _tmLandIssueUpdate(_ui,iu,_updatedMeta,supplement) {
-    // 专写把续析放到原文旁边。普通更新没有第四参，不能新建或重置已用的续析槽。
-    if (supplement) _ui._refereeAnalysis = supplement;
+  function _tmLandIssueUpdate(_ui,iu,_updatedMeta) {
     if (iu.description) _ui.description = iu.description;
     if (iu.title) _ui.title = iu.title;
     if (iu.category) _ui.category = iu.category;
@@ -1151,9 +1178,6 @@
     _ui.basisRefs = _updatedMeta.basisRefs;
     if (iu.factStatus || !_ui.factStatus || _updatedMeta.factStatus === 'advisory_unverified') _ui.factStatus = _updatedMeta.factStatus;
   }
-  ns.landIssueUpdate = _tmLandIssueUpdate;
-
-  // 普通推演仍逐行清理十五轮旧账并发报；专写口只共享追加与本阶层的原阈值算法。
   function _tmEnsurePrecursorBook(GM) {
     if (!Array.isArray(GM._revoltPrecursors)) GM._revoltPrecursors = [];
   }
@@ -1173,14 +1197,7 @@
       if (pc.severity === 'critical') _cObj.unrestLevels.revolt = Math.max(0, (_cObj.unrestLevels.revolt||90) - _drop * 0.5);
     }
   }
-  ns.appendPrecursor = function(GM,pc) {
-    // 专写仍由本写主建缺册；旧册若有而不明，绝不借旧批清空。
-    if (GM._revoltPrecursors===undefined) _tmEnsurePrecursorBook(GM);
-    _tmAppendPrecursor(GM,pc);
-  };
-  ns.applyPrecursorLevel = _tmApplyPrecursorLevel;
 
-  // 只共享原有阶段追加。原有建档、改革、效果、完成核验与播报仍留在旧批。
   function _tmAppendEdictStage(entry,u) {
     var stageEntry = {
       turn: GM.turn,
@@ -1193,9 +1210,8 @@
     };
     entry.stages.push(stageEntry);
   }
-  ns.appendEdictStage = _tmAppendEdictStage;
 
-  function _tmLandPartyAgenda(sh,silent) {
+  function _tmLandPartyAgenda(sh) {
     if (!sh || !sh.party) return;
     var pObj = GM.parties.find(function(p){return p.name === sh.party;});
     if (!pObj) return;
@@ -1205,11 +1221,10 @@
     if (!Array.isArray(pObj.agenda_history)) pObj.agenda_history = [];
     pObj.agenda_history.push({ turn: GM.turn, agenda: sh.newAgenda || '', outcome: sh.reason || '', prev: old });
     if (pObj.agenda_history.length > 20) pObj.agenda_history = pObj.agenda_history.slice(-20);
-    if (!silent) addEB('\u515A\u4E89', sh.party + '\u8BAE\u7A0B\u8F6C\u5411\u300C' + (sh.newAgenda || '') + '\u300D' + (sh.reason ? '\uFF08' + sh.reason + '\uFF09' : ''));
+    addEB('\u515A\u4E89', sh.party + '\u8BAE\u7A0B\u8F6C\u5411\u300C' + (sh.newAgenda || '') + '\u300D' + (sh.reason ? '\uFF08' + sh.reason + '\uFF09' : ''));
     return true;
   }
-  ns.landPartyAgenda = _tmLandPartyAgenda;
-  // 党派盟敌仍按旧回写的双方近账和 16 笔上限。裁判单笔由外层另验双方，不代发邸报。
+  // 党派盟敌记在双方近账上，各留 16 笔。裁判改盟敌（tm-referee-write-edit.js）也走这里，不发邸报
   function _tmLandPartyRelation(prc,silent) {
     if (!prc || !prc.party || !prc.target || !GM.partyState) return;
     var rel = String(prc.relation || '').toLowerCase();
@@ -5076,52 +5091,11 @@
             });
           }
           // 2. 也查找编辑器定义的事件（GM.events）
-          if ((GM.events && GM.events.length > 0) || (GM.nativeWorld && GM.nativeWorld.events && GM.nativeWorld.events.length)) {
-            p1.timeline_triggers.forEach(function(tt) {
-              if (!tt || (!tt.name && !tt.eventId)) return;
-              var gmEvt = (global.TM && global.TM.NativeWorld && global.TM.NativeWorld.enabled(GM)) ? global.TM.NativeWorld.resolveEvent(GM,tt) : GM.events.find(function(e) { return e.name === tt.name && !e.triggered; });
-              if(gmEvt&&gmEvt.triggered)return;
-              if (gmEvt) {
-                gmEvt.triggered = true;
-                gmEvt.triggeredTurn = GM.turn;
-                gmEvt.triggeredResult = tt.result || '';
-                if(global.TM&&global.TM.NativeWorld&&global.TM.NativeWorld.enabled(GM)&&!global.TM.NativeWorld.eventVisible(GM,gmEvt))return;
-                // v0.2\u00B7\u4E8B\u4EF6\u5E76\u5165\u5FA1\u6848\u65F6\u653F:\u88AB AI \u89E6\u53D1\u7684\u7F16\u8F91\u5668\u4E8B\u4EF6\u82E5\u5E26 choices(\u5F85\u73A9\u5BB6\u51B3\u65AD)\u2192 \u8FDB currentIssues \u5FA1\u6848\u65F6\u653F\u00B7\u8BA9\u73A9\u5BB6\u5728\u90A3\u91CC\u6289\u62E9(\u5F00\u5173\u5F00\u00B7\u590D\u7528\u5F00\u5C40\u4E8B\u4EF6 issue \u7ED3\u6784)\u3002
-                //   \u65E0 choices(\u7EAF\u53D9\u4E8B/\u7EAF effect \u4E8B\u4EF6)\u2192 \u8D70\u539F addEB \u4E8B\u4EF6\u680F\u64AD\u62A5(\u8FD1\u4E8B\u901A\u77E5)\u3002\u5F00\u5173\u5173 \u2192 \u5168\u8D70\u539F addEB(\u96F6\u56DE\u5F52)\u3002
-                // 选项来源:choices(开局/史实式·tianqi7 用此)优先·playerChoices(剧本作者玩家选项·{label,consequence})兜底映射→choice 结构。
-                var _evChoices = (Array.isArray(gmEvt.choices) && gmEvt.choices.length) ? gmEvt.choices
-                  : (Array.isArray(gmEvt.playerChoices) && gmEvt.playerChoices.length)
-                    ? gmEvt.playerChoices.map(function(_pc){ return { text: _pc.label || _pc.text || '应对', desc: _pc.consequence || _pc.desc || '', aiHint: _pc.consequence || _pc.aiHint || '' }; })
-                    : null;
-                var _evToIssue = (typeof _eventAdjudicationOn === 'function' && _eventAdjudicationOn() && _evChoices && _evChoices.length);
-                if (_evToIssue) {
-                  if (!Array.isArray(GM.currentIssues)) GM.currentIssues = [];
-                  var _evIid = 'issue_' + (gmEvt.id || gmEvt.name || 'evt');
-                  var _evDup = GM.currentIssues.some(function(i){ return (gmEvt.id && i.sourceEventId === gmEvt.id) || i.id === _evIid; });
-                  if (!_evDup) {
-                    GM.currentIssues.push({
-                      id: _evIid, sourceEventId: gmEvt.id || '',
-                      title: gmEvt.name || '\u4E8B\u4EF6', description: gmEvt.narrative || gmEvt.description || '',
-                      category: gmEvt.importance === '\u5173\u952E' ? '\u5173\u952E\u51B3\u7B56' : '\u8981\u4E8B',
-                      status: 'pending', raisedTurn: GM.turn, raisedDate: typeof getTSText === 'function' ? getTSText(GM.turn) : '',
-                      choices: _evChoices.slice(),
-                      linkedChars: gmEvt.linkedChars || [], linkedFactions: gmEvt.linkedFactions || [],
-                      longTermConsequences: gmEvt.longTermConsequences || null,
-                      historicalNote: gmEvt.historicalNote || ''
-                    });
-                    addEB('\u8981\u52A1', '\u4E8B\u4EF6\u4E34\u5FA1\u6848\uFF1A' + (gmEvt.name || ''));
-                  }
-                } else {
-                  addEB('\u4E8B\u4EF6', gmEvt.name + '\u5DF2\u89E6\u53D1' + (tt.result ? '\uFF1A' + tt.result : ''));
-                }
-                _dbg('[EventTrigger] ' + gmEvt.name);
-                // 连锁事件：如果有chainNext，提示AI关注
-                if (gmEvt.chainNext) {
-                  addEB('\u8FDE\u9501', gmEvt.name + '\u89E6\u53D1\u540E\u5E94\u7EE7\u7EED\u5F15\u53D1: ' + gmEvt.chainNext);
-                }
-              }
-            });
-          }
+          p1.timeline_triggers.forEach(function(tt) {
+            var _fired = ns.fireScenarioEvent(tt);
+            // 连锁事件：如果有chainNext，提示AI关注
+            if (_fired && _fired.next) addEB('\u8FDE\u9501', _fired.event.name + '\u89E6\u53D1\u540E\u5E94\u7EE7\u7EED\u5F15\u53D1: ' + _fired.next);
+          });
         }
         // 人事记录只供展示，不反喂给已结算的 personnel_changes 兜底写口。
         if (_officePlan) {

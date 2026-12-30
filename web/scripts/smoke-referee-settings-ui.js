@@ -125,7 +125,7 @@ function bootLegacyRuntime() {
   ctx.window = ctx;
   ctx.globalThis = ctx;
   vm.createContext(ctx);
-  for (const rel of ['tm-endturn-mode-contract.js', 'tm-referee-prompt.js', 'tm-referee-harness.js', 'tm-player-settings.js']) {
+  for (const rel of ['tm-endturn-mode-contract.js', 'tm-referee-prompt.js', 'tm-referee-historian.js', 'tm-referee-harness.js', 'tm-player-settings.js']) {
     vm.runInContext(fs.readFileSync(path.join(WEB, rel), 'utf8'), ctx, { filename: rel });
   }
   return { ctx, toasts, domById, getSaveCalls: () => saveCalls };
@@ -166,6 +166,15 @@ async function main() {
     assert.equal(ctx.P.conf.refereeMeasureCap, 500);
     ctx._setRefereeInsightCap(120);
     assert.equal(ctx.P.conf.refereeInsightCap, 120);
+
+    // 一次推演的上限：缺省不限；乱填归零，设了就照设的拦
+    const limitsNow = () => JSON.parse(JSON.stringify(ctx.TM.Referee.Harness.limitsOf(ctx.P)));
+    assert.deepEqual(limitsNow(), {});
+    ctx._setRefereeLimit('refereeCallCap', '40'); ctx._setRefereeLimit('refereeTokenCap', 60); ctx._setRefereeLimit('refereeMinuteCap', 15); ctx._setRefereeLimit('key', 9);
+    assert.deepEqual(limitsNow(), { calls: 40, tokens: 600000, ms: 900000 });
+    assert.equal(ctx.P.conf.key, undefined);
+    ctx._setRefereeLimit('refereeCallCap', '不限'); ctx._setRefereeLimit('refereeTokenCap', -5); ctx._setRefereeLimit('refereeMinuteCap', '');
+    assert.deepEqual(limitsNow(), {});
 
     // Add 3 insights on same turn, delete middle, add 4th -> ID MUST NOT collide!
     const a1 = ctx.TM.Referee.Prompt.addInsight(ctx.GM, ctx.P, {
@@ -317,7 +326,7 @@ async function main() {
     ctx.window = ctx;
     ctx.globalThis = ctx;
     vm.createContext(ctx);
-    for (const rel of ['tm-save-lifecycle.js', 'tm-save-close-flush.js', 'tm-endturn-mode-contract.js', 'tm-referee-prompt.js', 'tm-referee-harness.js', 'tm-player-settings.js']) {
+    for (const rel of ['tm-save-lifecycle.js', 'tm-save-close-flush.js', 'tm-endturn-mode-contract.js', 'tm-referee-prompt.js', 'tm-referee-historian.js', 'tm-referee-harness.js', 'tm-player-settings.js']) {
       vm.runInContext(fs.readFileSync(path.join(WEB, rel), 'utf8'), ctx, { filename: rel });
     }
     ctx._prepareGMForSave = (gm, p) => ({ GM: gm, P: p });
@@ -468,7 +477,7 @@ async function main() {
     ctx.window = ctx;
     ctx.globalThis = ctx;
     vm.createContext(ctx);
-    for (const rel of ['tm-save-lifecycle.js', 'tm-save-close-flush.js', 'tm-endturn-mode-contract.js', 'tm-referee-prompt.js', 'tm-referee-harness.js', 'tm-player-settings.js']) {
+    for (const rel of ['tm-save-lifecycle.js', 'tm-save-close-flush.js', 'tm-endturn-mode-contract.js', 'tm-referee-prompt.js', 'tm-referee-historian.js', 'tm-referee-harness.js', 'tm-player-settings.js']) {
       vm.runInContext(fs.readFileSync(path.join(WEB, rel), 'utf8'), ctx, { filename: rel });
     }
     ctx._prepareGMForSave = (gm, p) => ({ GM: gm, P: p });
@@ -594,7 +603,7 @@ async function main() {
       ctx.window = ctx;
       ctx.globalThis = ctx;
       vm.createContext(ctx);
-      for (const rel of ['tm-save-lifecycle.js', 'tm-save-close-flush.js', 'tm-endturn-mode-contract.js', 'tm-referee-prompt.js', 'tm-referee-harness.js', 'tm-player-settings.js']) {
+      for (const rel of ['tm-save-lifecycle.js', 'tm-save-close-flush.js', 'tm-endturn-mode-contract.js', 'tm-referee-prompt.js', 'tm-referee-historian.js', 'tm-referee-harness.js', 'tm-player-settings.js']) {
         vm.runInContext(fs.readFileSync(path.join(WEB, rel), 'utf8'), ctx, { filename: rel });
       }
       ctx._prepareGMForSave = (gm, p) => ({ GM: gm, P: p });
@@ -771,6 +780,13 @@ async function main() {
       modeInput.dispatch('change');
       assert.equal(ctx.P.conf.refereeModeEnabled, true);
       assert.equal(cfgMod.referee().enabled, true);
+
+      const boxes = body.querySelectorAll('[data-referee-limit]');
+      assert.deepEqual(boxes.map((x) => [x.dataset.refereeLimit, x.value]), [['calls', '0'], ['tokens', '0'], ['minutes', '0']]);
+      boxes[1].value = '80'; boxes[1].dispatch('change');
+      assert.equal(ctx.P.conf.refereeTokenCap, 80); assert.equal(cfgMod.referee().limits.tokens, 80);
+      boxes[1].value = '0'; boxes[1].dispatch('change');
+      assert.equal(cfgMod.referee().limits.tokens, 0);
 
       // Verify both insights rendered
       let items = body.querySelectorAll('[data-referee-insight-id]');

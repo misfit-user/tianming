@@ -31,15 +31,20 @@ const BEFORE = [
 ];
 
 const AFTER = [
+  'tm-referee-paths.js',
   'tm-referee-writes.js',
   'tm-referee-write-death.js',
   'tm-referee-measures.js',
+  'tm-referee-ledgers.js',
   'tm-referee-write-timeline.js',
   'tm-referee-write-message.js',
+  'tm-referee-write-edit.js',
   'tm-referee-write-fallback.js',
   'tm-referee-read-tools.js',
   'tm-referee-prompt.js',
+  'tm-referee-orders.js',
   'tm-referee-casebook.js',
+  'tm-referee-historian.js',
   'tm-referee-harness.js',
   'tm-referee-history.js'
 ];
@@ -430,7 +435,7 @@ function makeCtx(edicts, txnGmSnapshot) {
 
     assert.equal(ctx.results.refereeCloseout.wrapped, true);
     assert.equal(c.TM.Timeline.listPending(c.GM).length, 1);
-    assert.match(ctx.results.aiResult.shizhengji, /公开排期/, 'already-settled public receipt enters chronicle');
+    assert.match(ctx.results.aiResult.shizhengji, /已定期限：/, 'already-settled public receipt enters chronicle');
     assert.ok(c.GM._refereeDeferred.some((d) => d.title.includes('筹议西陲屯田') && d.reason === '玩家就此收束'), 'unfinished edict deferred for next turn');
     assert.ok(ctx.results.refereeCloseout.unverifiedFacets.length > 0, 'unclosed mandatory facets truthfully recorded as unverified');
     const validity = c.TM.Endturn.Validity.validateBeforeCommit(ctx);
@@ -1322,7 +1327,7 @@ function makeCtx(edicts, txnGmSnapshot) {
     assert.equal(await memD.load(), null, 'journal actually removed');
   });
 
-  await test('13. 重新开办启动阶段日志存储暂时不可读：不发模型请求、不覆写也不删既有进度；存储恢复后原断点零损失续办', async () => {
+  await test('13. 开办时日志读不出：再读两次，还读不出就照常推、不动存着的那份；读得出就从断点接着办', async () => {
     const { c } = makeEnv();
     const snapS0 = JSON.parse(JSON.stringify(c.GM));
     const mem = c.TM.Referee.Journal.memoryStore();
@@ -1363,39 +1368,39 @@ function makeCtx(edicts, txnGmSnapshot) {
     const savedBeforeRetry = await mem.load();
     assert.ok(savedBeforeRetry && JSON.parse(savedBeforeRetry.data).entries.some((e) => e && e.res && e.res.ok === true));
 
-    // Run 2 (retry on S0 while store.load() fails at startup): MUST fail fast BEFORE any model call, save, or clear!
+    // 一直读不出：日志坏了不碍推演（3.12）。照常从头推完，跟玩家说一声；存着的那份不写也不清
     c.GM = JSON.parse(JSON.stringify(snapS0));
     failLoad = true;
-    const savesBeforeRun2 = saveCount;
-    const clearsBeforeRun2 = clearCount;
+    const savesBeforeRun2 = saveCount, clearsBeforeRun2 = clearCount, told = [];
+    c.toast = (t) => told.push(String(t));
     let calls2 = 0;
-    let pauses2 = 0;
-    let err2 = null;
-    try {
-      await c.TM.Referee.Harness.run(makeCtx(edicts), {
-        skipPoliticalAdvance: true,
-        skipHistorianModel: true,
-        includeFacets: false,
-        journalStore: guardedStore,
-        onPause: async () => { pauses2++; return 'keep-journal'; },
-        call: async () => {
-          calls2++;
-          return { ok: false, error: { code: 'http', status: 403, quotaExhausted: true, message: '额度不足' } };
-        }
-      });
-    } catch (e) { err2 = e; }
-    assert.ok(err2 && err2.meta && err2.meta.stop && err2.meta.stop.reason === 'journal-unreadable', 'startup unreadable fails cleanly with journal-unreadable stop');
-    assert.equal(err2.meta.journalKept, false);
-    assert.equal(err2.meta.journalUnverified, true);
-    assert.equal(calls2, 0, 'startup unreadable MUST NOT invoke live model');
-    assert.equal(pauses2, 0, 'startup unreadable MUST NOT open pause modal');
-    assert.equal(saveCount, savesBeforeRun2, 'startup unreadable MUST NOT overwrite persisted journal');
-    assert.equal(clearCount, clearsBeforeRun2, 'startup unreadable MUST NOT clear persisted journal');
+    const ctx2 = makeCtx(edicts);
+    await c.TM.Referee.Harness.run(ctx2, {
+      skipPoliticalAdvance: true,
+      skipHistorianModel: true,
+      includeFacets: false,
+      journalStore: guardedStore,
+      journalRetryMs: 0,
+      call: async () => {
+        calls2++;
+        if (calls2 === 1) return replyOf([['openMatter', { matter: 'm1' }]]);
+        if (calls2 === 2) return replyOf([['closeMatter', { matter: 'm1', account: '河闸已勘定，限内修筑。', result: '本期无事' }]]);
+        return replyOf([], '收工。');
+      }
+    });
+    assert.ok(ctx2.results.refereeCloseout.docketSummary.closed + ctx2.results.refereeCloseout.docketSummary.failed + ctx2.results.refereeCloseout.docketSummary.deferred === 1);
+    assert.equal(ctx2.results.refereeCloseout.resumedFromJournal, false);
+    assert.ok(told.some((t) => /推演日志读不出来，这一回合照常推/.test(t)), told.join('|'));
+    assert.equal(saveCount, savesBeforeRun2, 'an unreadable journal must not be overwritten');
+    assert.equal(clearCount, clearsBeforeRun2, 'an unreadable journal must not be cleared');
 
-    // Run 3 (storage recovers): original Round 1 checkpoint is STILL completely intact and replays cleanly!
+    // Run 3：头一次读不出、再读就好了，从原来的断点接着办
     failLoad = false;
+    let blips = 1;
+    const readable = guardedStore.load;
+    guardedStore.load = () => (blips-- > 0 ? Promise.reject(new Error('IDB busy once')) : readable());
     const stillIntact = await mem.load();
-    assert.deepEqual(stillIntact, savedBeforeRetry, 'persisted journal byte-identical after blocked unreadable retry');
+    assert.deepEqual(stillIntact, savedBeforeRetry, 'persisted journal byte-identical after a turn that could not read it');
     c.GM = JSON.parse(JSON.stringify(snapS0));
     let calls3 = 0;
     const ctx3 = makeCtx(edicts);
@@ -1404,6 +1409,7 @@ function makeCtx(edicts, txnGmSnapshot) {
       skipHistorianModel: true,
       includeFacets: false,
       journalStore: guardedStore,
+      journalRetryMs: 0,
       call: async () => {
         calls3++;
         if (calls3 === 1) return replyOf([['closeMatter', { matter: 'm1', account: '已续办修筑河闸。', result: '已办' }]]);

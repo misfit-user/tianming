@@ -7,8 +7,8 @@ const { setup, propose, balances, cash } = require('./smoke-referee-intake');
 function load(c) {
   for (const f of [
     'tm-endturn-mode-contract', 'tm-endturn-apply', 'tm-endturn-validity',
-    'tm-referee-delegate', 'tm-referee-read-tools', 'tm-referee-prompt', 'tm-referee-casebook',
-    'tm-referee-harness', 'tm-endturn-pipeline-steps'
+    'tm-referee-delegate', 'tm-referee-read-tools', 'tm-referee-prompt', 'tm-referee-orders', 'tm-referee-casebook',
+    'tm-referee-historian', 'tm-referee-harness', 'tm-endturn-pipeline-steps'
   ]) c.load(f + '.js');
   c.P.conf.refereeModeEnabled = true;
 }

@@ -1922,12 +1922,7 @@ function _ty3_paDoPublic(topic, meta) {
   window._ty3_publicMeta = meta;
   // 阶段 1·起议站班(波 2)
   if (typeof _ty3_phase1_openSeating === 'function') {
-    var priorSeating = typeof CY!=='undefined' && CY && CY._ty3;
     _ty3_phase1_openSeating(topic, meta);
-    try {
-      var agenda = window.TM && TM.Referee && TM.Referee.Civic && TM.Referee.Civic.heldReissue;
-      if (agenda && meta==null && CY._ty3 && CY._ty3!==priorSeating) agenda.seated(GM,CY._ty3,topic);
-    } catch (_) { /* 没有明证不自动提议 */ }
   } else if (typeof _ty2_openSetup === 'function') {
     // Fallback to v2 setup if phase 2 functions are unavailable.
     _ty2_openSetup();
@@ -2568,11 +2563,6 @@ function _ty3_phase1_startDebate() {
   };
   // v2.6 polish·init stance·**必含 source: 'init'** + history·防 Slice 3 hybrid 锁 silently 失效 (源 undefined 时 source === 'dims-initial' 假)
   CY._ty3.attendees.forEach(function(n) { CY._ty2.stances[n] = { current: 'neutral', initial: 'neutral', locked: false, confidence: 0, source: 'init', history: [] }; });
-  // 只把本次原公议开席与实际开议生成的对象相连；不由题名补认旧议或密议。
-  try {
-    var admission = window.TM && TM.Referee && TM.Referee.Civic && TM.Referee.Civic.heldReissue;
-    if (admission) admission.opened(GM,CY._ty3,CY._ty2);
-  } catch (_) { /* 未立凭不影响开议 */ }
   CY.phase = 'tinyi3';
   if (typeof showChaoyiSetup === 'function' && !document.getElementById('cy-body')) {
     showChaoyiSetup();

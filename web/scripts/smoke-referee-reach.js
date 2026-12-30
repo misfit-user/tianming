@@ -71,6 +71,19 @@ if (!process.argv[2]) {
     assert.match((await call('search_world', { mode: 'search', query: k.word, path: '没有这本.再里头' })).reason, /没有/);
   });
 
+  await test(scenario + '·编号是个数的认得准：第几条和编号分得开，说不清的不猜；没名没号的那条，搜出来的路径指得回它自己', async () => {
+    G.testRoll = [{ id: '1', name: '甲君', note: '头一条' }, { id: '0', name: '乙君', note: '次一条' }, { note: '无名的那条' }, { id: 2, name: '丁君', note: '第四条' }, { id: '甲君', name: '戊君', note: '末一条' }];
+    const at = (p) => { const f = R.Paths.find(G, p); return f.error || f.hits.map((h) => h.value).join(); };
+    assert.deepEqual(['[id=1]', '[id="0"]', '#0', '#1', '#2', '[id=2]', '丁君'].map((k) => at('testRoll.' + k + '.note')), ['头一条', '次一条', '头一条', '次一条', '无名的那条', '第四条', '第四条']);
+    ['testRoll[1].note', 'testRoll.0.note', 'testRoll.2.note'].forEach((p) => assert.match(at(p), /说不清是哪一条：编号是 \d 的写 \[id=\d\]（.+君），第 \d 条写 #\d/));
+    G.testRoll.forEach((x, i) => { const [hit] = R.Paths.search(G, x.note, { path: 'testRoll' }).filter((r) => /note$/.test(r.at)); assert.equal(R.Paths.find(G, hit.at).hits[0].box, x, '第 ' + i + ' 条搜出来的路径指到了别人：' + hit.at); });
+    G.testBare = [{ note: 'a' }, { note: 'b' }];
+    assert.equal(at('testBare[1].note'), 'b');
+    delete G.testRoll; delete G.testBare;
+    const book = (G.culturalWorks || [])[0], words = book && String(book.desc || book.content || '').split(/[，。、；：·\s]/).sort((a, b) => b.length - a.length)[0];
+    if (words) assert((await call('search_world', { mode: 'search', query: words })).text.includes('culturalWorks.'), '全局搜不到典籍里的话：' + words);
+  });
+
   await test(scenario + '·读：不写路径列出局面里有哪些账；长文一页接一页，拼回来一字不差；搜到长文里的一处，照字数翻得到', async () => {
     const top = (await call('inspect_path', {})).text + '\n' + (await call('inspect_path', { from: 60 })).text;
     ['guoku', 'chars', 'armies', 'fiscalConfig', 'officeTree', 'timeline'].forEach((r) => assert(top.includes('\n· ' + r), '没列出 ' + r));

@@ -24,6 +24,8 @@ const LOADED = [
 // 原文照录的本子、回合自己的计时：两局写的字不一样，它们本来就该不一样
 const BOOKS = new Set(['_edictTracker', 'edicts', 'qijuHistory', 'shijiHistory', 'playerDecisions', '_aiMemory', '_memoryArchiveFull', '_lastEndturnAiContext', '_chronicleSysState',
   '_refereeMemo', '_refereeDeferred', '_stateBoard', '_yearlyDigest', '_lastAIDiagnostics', '_postTurnJobs', 'letters', 'memorials', '_historyIndex']); // _historyIndex 是查旧事用的分类目录，不是世界
+// 后台派给各方的小模型调用跑到第几家，看机器快慢（真钟），两局写一样的字也会差一家：只记派单的流水不比，它真办了什么照比
+['_npcFactionAiTurnLedger', '_npcFactionLlmDispatchLedger', '_npcFactionLlmLedger', '_npcFactionLlmPickLog', '_npcActionState'].forEach((k) => BOOKS.add(k));
 const CLOCK = /(?:^|\.)(?:at|ts|ms|token|startedAt|finishedAt|startMs|createdAt|scheduledAt|timestamp|sinceStartMs|totalMs|generatedAt|updatedAt)$|iming/;
 
 let quoted = []; // 这一局写进去的原话，开头几个字：照录进记忆的两局自然不同，比的时候当成一样

@@ -182,6 +182,14 @@
     var B = TM.FactionBooks, fid = str((ctx.seat && ctx.seat.faction && ctx.seat.faction.id) || ctx.ch.factionId);
     return B ? B.account(G, { id: fid }, 'province:' + str(sheet.args && sheet.args.store)) : { ok: false, reason: '各处的账没装上' };
   }
+  // 他管得到的库：职掌里的那几处，连同它们下头的府州县
+  function storesOf(G, seat) {
+    var out = [], c = (seat && seat.charges) || {};
+    arr(c.regions).forEach(function (r) {
+      (function walk(d) { if (!d || out.indexOf(d) >= 0) return; out.push(d); arr(d.children).concat(arr(d.divisions)).forEach(walk); })(TM.FieldPipes && TM.FieldPipes.resolveDivision(G, r.id).div);
+    });
+    return out;
+  }
   function stockOf(G, v, k) { var r = TM.FactionBooks.statement(G, { id: v.faction }, v.target, k); return r.ok ? Number(r.stock) || 0 : 0; }
   function crowd(sheet, words) { return { from: '众人', title: (names(sheet) || sheet.at) + words }; }
   var DEEDS = {
@@ -189,7 +197,7 @@
       need: ['grain', 'money', 'cloth'],
       over: function (G, sheet, ctx) {
         var id = str(sheet.args && sheet.args.store), c = (ctx.seat && ctx.seat.charges) || {};
-        var mine = arr(c.regions).some(function (r) { return r.id === id || r.name === id || arr(r.regionIds).indexOf(id) >= 0; }) || arr(c.treasuries).some(function (t) { return t.id === id || t.name === id; });
+        var mine = arr(c.regions).some(function (r) { return r.id === id || r.name === id || arr(r.regionIds).indexOf(id) >= 0; }) || storesOf(G, ctx.seat).some(function (d) { return str(d.id) === id || str(d.name) === id; }) || arr(c.treasuries).some(function (t) { return t.id === id || t.name === id; });
         return mine || (ctx.seat && ctx.seat.ruler) ? '' : '这处的仓不归他管';
       },
       check: function (G, sheet, ctx) {
@@ -409,7 +417,7 @@
 
   TM.ActKinds = {
     version: 1, get: function (n) { return kinds[str(n)] || null; }, names: function () { return Object.keys(kinds); }, register: register,
-    counted: counted, touched: touched, classify: classify, census: function () { return { of: Object.assign({}, byOld), notActs: Object.assign({}, NOT_ACTS) }; },
+    counted: counted, touched: touched, storesOf: storesOf, classify: classify, census: function () { return { of: Object.assign({}, byOld), notActs: Object.assign({}, NOT_ACTS) }; },
     title: function (sheet) { var k = kinds[sheet.kind]; return k ? str(k.title(sheet)) : str(sheet.kind); }
   };
 })(typeof window !== 'undefined' ? window : globalThis);

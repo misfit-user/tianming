@@ -1952,7 +1952,7 @@
     var fac=boundary.resolve('organization',facName,world);
     if(!fac)return {skipped:true,reason:'unknown_or_ambiguous_faction'};
     if(_politicalBindings.has(fac))return {skipped:true,reason:'decision_already_pending'};
-    var selected=opts.actorId?{actor:boundary.resolve('character',{id:opts.actorId}),assignment:{positionId:opts.actingPositionId}}:boundary.choose(fac);
+    var selected=opts.actorId?{actor:boundary.resolve('character',{id:opts.actorId}),assignment:{positionId:opts.actingPositionId}}:boundary.choose(fac,null,opts.source!=='manual'&&!opts.refereePlan);
     if(!selected||!selected.actor)return {skipped:true,reason:'representative_unresolved'};
     if(TM.FactionDiplomacy)TM.FactionDiplomacy.advance();
     var context=boundary.bind(fac,selected.actor.id,{actingPositionId:opts.actingPositionId||selected.assignment.positionId||selected.assignment.pos&&selected.assignment.pos.id,authorityRef:opts.authorityRef||selected.assignment.authorityRef,source:opts.source||'faction-planner',sourceId:opts.sourceId});

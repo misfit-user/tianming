@@ -205,6 +205,7 @@
     var today = M().today(G), slot = (Number(G.clock && G.clock.shichen) || 0) + 1, at;
     f.reply = reply;
     at = f.from > today ? { day: f.from, shichen: 0 } : slot < SLOTS ? { day: today, shichen: slot } : { day: today + 1, shichen: 0 };
+    if (TM.TurnRecorder) at = TM.TurnRecorder.landing(f.id, at);   // 哪一刻落要看模型快慢，录下来才重放得出
     TM.Timeline.reschedule(G, f.entry, Object.assign(at, { payload: { handler: 'actor-land', flight: f.id } }));   // 换过负载，钟就不再等它
   }
   /** 日拍一开头先看：回来的记上账，读档、回滚后丢了的重新等着 */
@@ -223,6 +224,7 @@
     arr(G.actors && G.actors.flights).forEach(function (f) {
       var s = slotOf(G, f), ch = charOf(G, f.who);
       if (f.reply || s.reply || s.going || going >= LIMITS.parallel || !ch) return;
+      if (TM.TurnRecorder && !TM.TurnRecorder.launching(f.id, M().today(G))) return;
       going++; sent++;
       s.going = true;
       s.promise = Promise.resolve().then(function () { return _think(G, ch, copy(f), opts); }).then(function (r) { return r || { ok: false, why: '没有回音' }; }, function (err) { return { ok: false, why: '调用没成：' + str(err && err.message || err).slice(0, 160) }; })
@@ -305,7 +307,7 @@
     arr(reply.acts).forEach(function (line, i) {
       if (i >= LIMITS.acts) { rows.push({ part: '做', line: i, ok: false, why: '一回至多办' + LIMITS.acts + '件' }); return; }
       if (!line || typeof line !== 'object' || line.bad) { rows.push({ part: '做', line: i, ok: false, why: str(line && line.bad) || '这一行认不得' }); return; }
-      var raw = Object.assign({}, line, { who: { id: str(ch.id), name: ch.name }, by: '模型', want: copy(line) });
+      var raw = Object.assign({}, line, { who: { id: str(ch.id), name: ch.name }, by: '模型' });   // 原样的那一行在日志里
       if (raw.on) raw.on = deref(f.items, raw.on);
       if (raw.cause) raw.cause = deref(f.items, raw.cause);
       // 写给来信那个人的，就是回他那封

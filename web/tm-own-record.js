@@ -93,7 +93,7 @@
   // 这次要带的：近的几条，加上按话题翻出来的几条旧的
   function pick(G, ch, opts) {
     opts = opts || {};
-    var skip = str(opts.skip), all = of(G, ch).filter(function (e) { return e.ref !== skip; });   // 眼前这一件（这封信、这场话）别处已给全文
+    var skip = [].concat(opts.skip || []).map(str), all = of(G, ch).filter(function (e) { return skip.indexOf(e.ref) < 0; });   // 眼前这几件（这封信、这场话）别处已给全文
     var mine = all.filter(function (e) { return e.mine; }), now = today(G);
     var fresh = now == null ? 0 : mine.filter(function (e) { return timeOf(e) > now - FRESH_DAYS; }).length;
     var near = mine.slice(-Math.max(opts.said || SAID, Math.min(fresh, FRESH)))

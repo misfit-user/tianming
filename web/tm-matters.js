@@ -534,7 +534,7 @@
         a.receipt.books ? '呈报的数和实数不同，经手人自己知道' : '', a.lie ? '他有意瞒人，实情是' + a.lie.truth : '', a.secret ? '暗中办的，共知的人：' + (arr(a.knowers).map(function (w) { return w.name; }).join('、') || '没有') : '',
         hit.length ? '撞上了：' + hit.map(function (r) { return r.who.name + '也在动同一样东西（' + TM.ActKinds.title(r) + '，' + (r.day < a.day ? '早' : r.day > a.day ? '晚' : '同一日') + (r.day === a.day ? '' : Math.abs(r.day - a.day) + '日') + '）'; }).join('；') + '，照先后判' : ''].filter(Boolean);
       items.push(candidate({
-        source: 'act', ref: p.key, originKind: 'actor', kind: '行动·' + (hit.length ? '撞车' : s.from), title: s.title, text: lines.join('。'),
+        source: 'act', ref: p.key, originKind: 'actor', kind: '行动·' + (hit.length ? '撞车' : s.from), title: str(s.title).indexOf(a.who.name) >= 0 ? s.title : a.who.name + '·' + s.title, text: lines.join('。'),
         people: [a.who.name].concat(a.to.filter(function (t) { return t.type === 'char'; }).map(function (t) { return t.name; })), severity: s.urgent ? 'urgent' : 'normal', order: 1200 + i
       }, ctx.names));
       var c = items[items.length - 1];

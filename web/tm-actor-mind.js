@@ -158,7 +158,15 @@
     if (p.handoff || rule.length) out.push({ ref: 'handoff:' + id, layer: 'mind', pin: true, day: p.handoff ? p.handoff.day : day, mine: true, head: '自己记着要办的', text: [p.handoff ? p.handoff.text : ''].concat(rule).filter(Boolean).join('；') });
     return out;
   }
-  if (TM.OwnRecord && typeof TM.OwnRecord.register === 'function') TM.OwnRecord.register('mind', ownMind);
+  // 裁判开卷前替他拿过的主意（GM._refereeMoves，裁判那条线记的）：那也是他做过的事。演员接过手来得认账，不能当没有过
+  function movesOf(G, ch) {
+    var rows = arr(G && G._refereeMoves), sole = arr(G && G.chars).filter(function (c) { return c && c.name === ch.name; }).length === 1;
+    var side = arr(G && G.facs).filter(function (f) { return f && (f.leaderId || f.leaderCharacterId ? str(f.leaderId || f.leaderCharacterId) === str(ch.id) : sole && str(f.leader) === ch.name); })[0];
+    return rows.filter(function (r) { return r && str(r.what) && ((sole && r.who === ch.name) || (side && r.who === side.name)); }).map(function (r, i) {
+      return { ref: 'move:' + r.turn + ':' + r.who + ':' + i, turn: Number(r.turn) || 1, mine: true, head: '拿主意', text: str(r.what) + (str(r.outcome) ? '（' + r.outcome + '）' : '') };
+    });
+  }
+  if (TM.OwnRecord && typeof TM.OwnRecord.register === 'function') { TM.OwnRecord.register('mind', ownMind); TM.OwnRecord.register('moves', movesOf); }
 
   TM.ActorMind = {
     LIMITS: LIMITS, HOWS: HOWS, DEGREES: DEGREES, book: book, peek: peek, of: of, today: today,

@@ -132,6 +132,7 @@
     var playerFacNames = _resolvePlayerFactionNames();
     var npcs = global.GM.facs.filter(function(f){
       if (!f || !f.name || _isPlayerFaction(f, playerFacNames)) return false;
+      if (global.TM && global.TM.PoliticalActions && global.TM.PoliticalActions.askable && !global.TM.PoliticalActions.askable(f).length) return false;   // 人物自己动开着时只剩有约书等着答复的
       // 已在本回合 in-turn 跑过 → skip
       if (Array.isArray(f._inTurnLlmRanTurns) && f._inTurnLlmRanTurns.indexOf(turn) >= 0) return false;
       if (global.TM && global.TM.FactionNpcLlmDecision && typeof global.TM.FactionNpcLlmDecision.hasRunThisTurn === 'function'

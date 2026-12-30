@@ -919,7 +919,7 @@
     if (_stepOwner || _monthlyOwner || _loadInProgress() || G.busy || G._endTurnBusy) return { ok: false, reason: 'busy' };
 
     var step = _stepOwner = { gen: _loadGen(), world: _gm() };
-    var result;
+    var result, taped = !!(TM.Actors && TM.Actors.on(G) && TM.TurnRecorder && TM.TurnRecorder.beat(true));   // 日拍里掷的骰进录制（演3）
     try {
       // 人物拿的主意（演2）：回来了的先记上账，读档、月结回滚后还没回来的重新等着
       if (TM.Actors) TM.Actors.resume(G);
@@ -937,6 +937,7 @@
       result = await _advance(G, opts, singleSlot, step);
       return _ownsStep(step) ? result : { ok: false, reason: 'world-changed' };
     } finally {
+      if (taped) TM.TurnRecorder.beat(false);
       if (_stepOwner === step) {
         var completedDay = _ownsStep(step) && result && result.ok && typeof result.toDay === 'number';
         _stepOwner = null;

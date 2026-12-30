@@ -60,6 +60,7 @@
         publicKeys: !added && raw.known && Array.isArray(raw.publicKeys) ? raw.publicKeys.map(str).filter(Boolean) : [],
         note: str(raw.note),
         orders: !added && Array.isArray(raw.orders) ? raw.orders.map(str).filter(Boolean) : [], // 玩家诏令的原文，结案时摆给裁判再看一眼
+        doers: !added && Array.isArray(raw.doers) ? copy(raw.doers) : [], // 自己办这件事的人 [{ id, name }]：结案的 told 是给他们看的
         edicts: !added && Array.isArray(raw.edicts) ? raw.edicts.map(str).filter(Boolean) : [], // 出自诏令簿上哪几条：发旨给外地的人时照它立信
         from: added ? '增补' : str(raw.from), // 来处：写前闸按它开关写口（推2-4，3.7）；增补的一律是「增补」，工具怎么说都不算
         known: !added && !!raw.known, // 增补的是推演当中才冒出来的，玩家本来不知道，工具怎么说都不算
@@ -69,6 +70,7 @@
         status: 'open', returns: 0, blocks: 0, refusals: 0,
         result: null, account: '', reason: '', by: '', publicNotice: '', publicRef: '',
         outcome: '', unmet: [],                   // 部分办成记 partial，没办成的是哪几样：都照裁判交代的，可给玩家看
+        told: '',                                 // 当事人自己能知道的结果，一句话
         terms: [], lasting: '', until: '', ends: [] // 玩家的令：裁判逐项交代的，往后作不作数，废了哪几道旧令
       };
       list.push(item); byId[id] = item;
@@ -138,7 +140,7 @@
       // 裁判结一件。结过、留过的再来一次，是改口：照后一次的记，不算往前走（算的话，翻来覆去改口就停不下）
       rule: function(id, done) {
         var item = find(id), first = unfinished(item), status = done.result === '未办成' && item.kind !== 'facet' ? 'failed' : 'closed';
-        var fields = { result: str(done.result), account: str(done.account), report: str(done.report), outcome: str(done.outcome), unmet: words(done.unmet), terms: copy(done.terms || []),
+        var fields = { result: str(done.result), account: str(done.account), report: str(done.report), told: str(done.told), outcome: str(done.outcome), unmet: words(done.unmet), terms: copy(done.terms || []),
           lasting: str(done.lasting), until: str(done.until), ends: words(done.ends), reason: status === 'failed' ? '未办成：' + str(done.account) : '', by: 'model' };
         if (first) return settle(item, status, fields, status === 'failed' ? 'fail' : 'close');
         item.status = status;

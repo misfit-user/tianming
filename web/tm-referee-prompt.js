@@ -231,11 +231,16 @@
     if (hasCodeLike(name) || hasCodeLike(when) || hasCodeLike(body)) {
       return { ok: false, reason: '心得只写裁决门道，不可夹带脚本或可执行代码' };
     }
-    var combined = name + '\n' + when + '\n' + body;
+    var leak = leakOf([name, when, body], leakCtx);
+    return leak ? { ok: false, reason: leak } : { ok: true };
+  }
+
+  // 防泄密：几段字里有没有原样出现没公开的原文。漏了回缘由，没漏回空。心得和给当事人看的那一句共用
+  function leakOf(parts, leakCtx) {
     if (leakCtx && leakCtx.hasIncompleteHiddenGuard === true) {
-      return { ok: false, reason: '当前存在隐源防泄索引不完备的大规模混合留案，为防泄密暂停提炼公开心得' };
+      return '当前存在隐源防泄索引不完备的大规模混合留案，为防泄密暂停提炼公开心得';
     }
-    var normCombined = normalizeLeakNeedle(combined);
+    var normCombined = normalizeLeakNeedle(parts.join('\n'));
     var secretPhrases = arr(leakCtx && leakCtx.secretPhrases);
     if (secretPhrases.length) {
       for (var i = 0; i < secretPhrases.length; i++) {
@@ -245,7 +250,7 @@
         if (!rawSecret) continue;
         var normSecret = normalizeLeakNeedle(rawSecret);
         if (normSecret.length >= minLen && normCombined.indexOf(normSecret) >= 0) {
-          return { ok: false, reason: '心得疑似夹带暗事或限知实情，请只提炼通用裁决门道（不含具体暗案标题、隐排期、私密记量说明或密闻正文）' };
+          return '心得疑似夹带暗事或限知实情，请只提炼通用裁决门道（不含具体暗案标题、隐排期、私密记量说明或密闻正文）';
         }
       }
     }
@@ -256,16 +261,16 @@
     var shingleLen = Number(leakCtx && leakCtx.secretShingleLen) || 8;
 
     if ((titleHashMap && typeof titleHashMap === 'object') || (phraseHashMap && typeof phraseHashMap === 'object')) {
-      var candFrags = splitCheckFragments(name).concat(splitCheckFragments(when), splitCheckFragments(body));
+      var candFrags = parts.reduce(function(all, t) { return all.concat(splitCheckFragments(t)); }, []);
       for (var fi = 0; fi < candFrags.length; fi++) {
         var nf = normalizeLeakNeedle(candFrags[fi]);
         if (nf.length < 4) continue;
         var fh = hashLeakToken(nf);
         if (titleHashMap && Object.prototype.hasOwnProperty.call(titleHashMap, fh)) {
-          return { ok: false, reason: '心得疑似夹带跨期隐源标题，请只提炼通用裁决门道（不含具体暗案标题或限知实情）' };
+          return '心得疑似夹带跨期隐源标题，请只提炼通用裁决门道（不含具体暗案标题或限知实情）';
         }
         if (nf.length >= 5 && phraseHashMap && Object.prototype.hasOwnProperty.call(phraseHashMap, fh)) {
-          return { ok: false, reason: '心得疑似夹带跨期隐源实情，请只提炼通用裁决门道（不含具体暗案或限知实情）' };
+          return '心得疑似夹带跨期隐源实情，请只提炼通用裁决门道（不含具体暗案或限知实情）';
         }
       }
     }
@@ -274,14 +279,14 @@
       for (var si = 0; si <= normCombined.length - shingleLen; si++) {
         var sub = normCombined.slice(si, si + shingleLen);
         if (shingleMap && Object.prototype.hasOwnProperty.call(shingleMap, sub)) {
-          return { ok: false, reason: '心得疑似节录暗事或限知实情片段，请只提炼通用裁决门道（不含具体暗案、隐排期、私密记量说明或密闻正文）' };
+          return '心得疑似节录暗事或限知实情片段，请只提炼通用裁决门道（不含具体暗案、隐排期、私密记量说明或密闻正文）';
         }
         if (shingleHashMap && Object.prototype.hasOwnProperty.call(shingleHashMap, hashLeakToken(sub))) {
-          return { ok: false, reason: '心得疑似节录跨期暗事或限知实情片段，请只提炼通用裁决门道（不含具体暗案、隐排期、私密记量说明或密闻正文）' };
+          return '心得疑似节录跨期暗事或限知实情片段，请只提炼通用裁决门道（不含具体暗案、隐排期、私密记量说明或密闻正文）';
         }
       }
     }
-    return { ok: true };
+    return '';
   }
 
   function addInsight(game, cfg, input) {
@@ -1482,6 +1487,7 @@
     insightVersionOf: insightVersionOf,
     listInsights: listInsights,
     checkInsightHardRules: checkInsightHardRules,
+    leakOf: leakOf,
     hasCodeLike: hasCodeLike,
     normalizeLeakNeedle: normalizeLeakNeedle,
     hashLeakToken: hashLeakToken,

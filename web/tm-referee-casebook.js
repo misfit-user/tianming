@@ -330,7 +330,9 @@
           var sal = typeof TM.Matters.salience === 'function' ? TM.Matters.salience(c, game) : { total: 50 };
           var cKeys = extractKeysFromCandidate(c);
           if (c.key && cKeys.indexOf(str(c.key)) < 0) cKeys.push(str(c.key));
-          var zh = Referee.Orders.zh, cTitle = zh(c.title) || '引擎事项', old = c.origin && c.origin.source === 'edictTracker' ? Referee.Orders.oldOrder(game, c) : null;
+          // 人物自己立的单子（演员线）：里头有编号和数，照原样抄，不过译名那一道；谁办的记下来，结案时有一句话给他
+          var slip = c.origin && c.origin.source === 'act' ? arr(TM.Acts && TM.Acts.pending ? TM.Acts.pending(game) : []).filter(function(p) { return p && str(p.key) === str(c.origin.ref); })[0] : null;
+          var zh = c.origin && c.origin.source === 'act' ? str : Referee.Orders.zh, cTitle = zh(c.title) || '引擎事项', old = c.origin && c.origin.source === 'edictTracker' ? Referee.Orders.oldOrder(game, c) : null;
           if (old) cTitle = '旧令未了：' + clip(old.text, 34);
           var mats = ['【引擎事项】' + cTitle + (str(c.summary) ? '：' + zh(c.summary) : '')];
           if (old) mats = ['【第 ' + old.since + ' 回合下的令，还没办完】' + old.text + (old.items.length ? '\n上回各项：\n' + old.items.join('\n') : old.said ? '。上回说：' + old.said : '')];
@@ -352,6 +354,7 @@
             keys: cKeys,
             orders: old ? [old.text] : [],
             edicts: old ? [old.id] : [],
+            doers: slip && slip.act && slip.act.who ? [{ id: str(slip.act.who.id), name: str(slip.act.who.name) }] : [],
             materials: mats
           });
         });
@@ -616,6 +619,7 @@
         materials: allMats,
         orders: gather(group, 'orders'), // 这件里玩家诏令的原文，结案时摆给裁判再看一眼
         edicts: gather(group, 'edicts'), // 出自诏令簿上哪几条：收工时把着落写回去
+        doers: group.reduce(function(all, x) { return all.concat(arr(x.doers).filter(function(d) { return !all.some(function(y) { return y.id === d.id && y.name === d.name; }); })); }, []),
         hiddenTitles: hiddenTitles,
         hiddenMaterials: hiddenMaterials,
         publicMaterials: publicMaterials,
@@ -684,6 +688,7 @@
         publicKeys: m.publicKeys,
         orders: m.orders,
         edicts: m.edicts,
+        doers: m.doers,
         secretIncomplete: !!m.secretIncomplete,
         note: m.note
       });
@@ -1756,6 +1761,21 @@
     };
   }
 
+  function names(people) { return arr(people).map(function(d) { return d.name; }).join('、'); }
+  /** 给当事人看的一句拿什么核：没公开的原文照旧全算，只有这件自己的案卷、他自己记着的不算（本来就是他的事） */
+  function leakContextFor(item, dossiers, writes, game, ctx) {
+    var ids = arr(item.doers).map(function(d) { return d.id; }).filter(Boolean), called = arr(item.doers).map(function(d) { return d.name; }), dos = Object.assign({}, dossiers), own = dossiers[item.id] || {};
+    function his(ref) { return !!str(ref) && (ids.indexOf(str(ref)) >= 0 || called.indexOf(str(ref)) >= 0); }
+    dos[item.id] = Object.assign({}, own, { publicMaterials: arr(own.materials), hiddenTitles: [], hiddenMaterials: [], secretGuard: null, secretIncomplete: false });
+    var rest = { items: function() { return ctx.docket.items().map(function(x) { return x.id === item.id ? Object.assign({}, x, { known: true, publicTitle: x.title, hasHiddenSource: false, secretIncomplete: false }) : x; }); } };
+    var world = Object.assign({}, game, {
+      chars: arr(game.chars).filter(function(c) { return c && !his(c.id) && !his(c.name); }),
+      _memoryArchiveFull: arr(game._memoryArchiveFull).filter(function(m) { return m && !his(m.actorId) && !his(m.char); }),
+      activeSchemes: arr(game.activeSchemes).filter(function(s) { return s && !his(s.schemer); })
+    });
+    return collectSecretLeakContext(rest, dos, writes, world, typeof ctx.receipts === 'function' ? ctx.receipts() : []);
+  }
+
   // 这回合到现在落了哪些账：一笔一行，照回执上那句实数；同一处改过几次的，另写从头到末了合起来是多少。
   // which 是件号、写口名（只看那一样），或「全部」。子裁判只看得见归它办的件（ctx.docket 就是它那一份），合起来的数也只算它自己的
   function changesText(writes, ctx, game, which, from) {
@@ -1825,6 +1845,7 @@
             lines.push('── 说明 ──\n' + item.note);
           }
 
+          if (arr(item.doers).length) lines.push('── ' + names(item.doers) + '自己办的事，还不知道结果：结案时 told 写一句给他看 ──');
           var lay = item.kind === 'facet' && Referee.World ? Referee.World.facet(global.GM, item.id) : ''; // 五必审面：这一面眼下的实数
           if (lay) lines.push(lay);
 
@@ -1882,6 +1903,7 @@
               until: { type: 'string', description: '有期的写期限' }
             }, required: ['order', 'result'] } },
             report: { type: 'string', description: '呈到玩家案头的奏报，史书照它写「某某奏称」：谁奏、怎么说、碰上什么阻碍，照他的性情和利害写，可以报喜不报忧，不编数目，暗中的事不写。玩家的令、玩家看得见的事都写' },
+            told: { type: 'string', description: '案卷写明是谁自己办的事才写：他本人看得见、听得到的结果，一句话，如「仓粮发下去了，饥民还在来」。别人背着他做的、他无从知道的不写' },
             lasting: { type: 'string', enum: ['一次性', '常制', '有期'], description: '玩家的令写：办完就了的、立了规矩往后作数的、有年限的' },
             until: { type: 'string', description: '有期的写期限，如「三年」' },
             ends: { type: 'array', items: { type: 'string' }, description: '这道令明言废掉的旧令编号'}
@@ -1889,8 +1911,15 @@
           required: ['matter', 'account', 'result']
         },
         handler: function(input, ctx) {
-          return writes.closeMatter(ctx, str(input.matter), { result: input.result, account: input.account, terms: input.terms, report: str(input.report).slice(0, 400),
+          var item = ctx.docket.get(str(input.matter)), told = str(input.told).slice(0, 160), note = '';
+          if (item && arr(item.doers).length) {
+            var leak = told && Referee.Prompt && Referee.Prompt.leakOf ? Referee.Prompt.leakOf([told], leakContextFor(item, dossiers, writes, game, ctx)) : '';
+            if (leak) { told = ''; note = '\ntold 里原样写着' + names(item.doers) + '不该知道的内情，没给他看。换成他自己看得见的说法，再调一次。'; }
+            else if (!told) note = '\n' + names(item.doers) + '还不知道结果：要告诉他，补上 told 再调一次；不写，他只知道成没成。';
+          } else told = '';
+          var shut = writes.closeMatter(ctx, str(input.matter), { result: input.result, account: input.account, terms: input.terms, report: str(input.report).slice(0, 400), told: told,
             lasting: input.lasting, until: input.until, ends: arr(input.ends).map(function(x) { return str(x).replace(/^#(?:id=)?/, ''); }) });
+          return shut && shut.ok && note ? Object.assign({}, shut, { text: shut.text + note }) : shut;
         }
       },
       {

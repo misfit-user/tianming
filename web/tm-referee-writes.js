@@ -1040,7 +1040,7 @@
       return row;
     });
     if (bad.length) return { ok: false, reason: item.id + ' 没结，写法不对：' + bad.join('；') };
-    var shut = docket.rule(item.id, { result: result, account: str(done.account), report: str(done.report), outcome: result === '部分落实' ? 'partial' : '', terms: terms,
+    var shut = docket.rule(item.id, { result: result, account: str(done.account), report: str(done.report), told: str(done.told), outcome: result === '部分落实' ? 'partial' : '', terms: terms,
       unmet: terms.filter(function(t) { return t.quoted && (t.result === '部分落实' || t.result === '未办成'); }).map(function(t) { return t.order; }), lasting: lasting, until: str(done.until), ends: done.ends });
     if (!shut.ok) return { ok: false, reason: shut.reason };
     return { ok: true, text: item.id + '「' + item.title + '」' + (shut.again ? '照这回说的改记' : '已结，记') + '「' + result + '」。' + landedText(item, result, terms, lasting, book) };

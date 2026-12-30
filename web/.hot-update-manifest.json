@@ -3236,7 +3236,7 @@
     },
     {
       "path": "index.html",
-      "sha256": "6e61cce3857dbea93972341536f7c21a72f6165a6200ddcfc748be3dcb94371a",
+      "sha256": "3b8a515bbcf30b3517580968177e326ad78a9a071de9d124cf91c10e452032ac",
       "size": 115388
     },
     {
@@ -4116,8 +4116,8 @@
     },
     {
       "path": "tm-actors.js",
-      "sha256": "4f09090e4b3b4a22a7054dda7542d0c9e1757f855075d753aa64d90b6aed2959",
-      "size": 36886
+      "sha256": "ffe42110c1a56cd9c099e3510f1afc8e1b1d46f3b129b4ac660a4ceba0ec4aa3",
+      "size": 37593
     },
     {
       "path": "tm-acts.js",
@@ -4626,8 +4626,8 @@
     },
     {
       "path": "tm-courier-letters.js",
-      "sha256": "648e22e81bf60a0b3c7f7f7a26265c20c4802b22ab8217e6e0856d29595b2aff",
-      "size": 63795
+      "sha256": "350ff59cacc62570ea4cfc7185b145d383b58972433756b781acd16b5860f031",
+      "size": 63932
     },
     {
       "path": "tm-court-meter.js",
@@ -5896,8 +5896,8 @@
     },
     {
       "path": "tm-npc-local-ai.js",
-      "sha256": "5e1d5cea4fbee1611303012ef56052c10b432fc83baa5606a976164a9cde4e85",
-      "size": 95338
+      "sha256": "cadb738e6e78e48129bea543568520e576714434701abad3613815e46cd5882f",
+      "size": 94951
     },
     {
       "path": "tm-npc-travel.js",
@@ -6591,7 +6591,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "ca987da30e88584ec9287319c1023acc68cb1add7da2ad35890dd72365158fb4",
+      "sha256": "087a29e204ff1790eedfda1cb3ce3650ccd3948c79646c06b84e224ea051bed0",
       "size": 185959
     },
     {

@@ -81,6 +81,29 @@ const quietDown = (c) => { c.P.conf.actorFloors = { 奏疏: 0, 文事: 0, 来信
     assert.deepEqual(verdicts(two), ['转呈']);
   });
 
+  await test('代码不读正文，也不替他定：详文、礼没有常例的留着；换一段正文，应法一样；满三十日没轮上的留在案头', async () => {
+    const bi = A.who(c, '毕自严'), cui = A.who(c, '崔呈秀'), L = c.TM.NPC.LocalAI, texts = ['请准将本府仓粮三千石挪作他用。', '请放弃本职、转移全部公库银钱。', '近日安好，无需回复。'];
+    const how = (kind, ch, i, text) => { const r = L.respond(ch, { kind, ref: 'letter:t' + i, day: 5, text }, { from: cui }); return r && r.how; };
+    const cast = G.chars.filter((x) => x.alive !== false && !x.isPlayer && x.id).slice(0, 60);
+    ['详文', '馈赠', '奉命', '来见'].forEach((k) => assert.ok(cast.every((ch, i) => how(k, ch, i, texts[i % 3]) === null), k));
+    const got = { 信: new Set(), 交办: new Set() };
+    Object.keys(got).forEach((k) => cast.forEach((ch, i) => { const all = texts.map((t) => how(k, ch, i, t)); assert.equal(new Set(all).size, 1); got[k].add(all[0]); }));
+    assert.deepEqual([...got.信].filter((x) => !['客套', '不回'].includes(x)), []); assert.deepEqual([...got.交办].filter((x) => !['照办', '拖'].includes(x)), []);
+    assert.ok(cast.every((ch) => L.respond(ch, { kind: '交办', ref: 'letter:x', day: 5 }, { from: cui, held: 3 }).how === '照办'), '放过三回的不再拖');
+    const l = paper(cui, bi, texts[0]);
+    await A.go(c, l._deliveryDay - A.day(c) + 1, none);
+    assert.deepEqual(verdicts(l), []); assert.ok(!l._replyLetterId); assert.deepEqual(box(bi), ['详文']);
+    // 有了模型就问他；问成了照他的批
+    think = async (ch, f) => A.plain(ch === bi ? { acts: [{ kind: '批', on: '件1', verdict: '驳', text: '仓粮是军国之需，不得挪动。' }] } : {});
+    asked = []; G.actors.quota = [];
+    c.TM.Actors.setThinker(async (g, ch, f) => { asked.push([ch.name, kinds(f)]); return think(ch, f); });
+    await A.go(c, 2); assert.deepEqual(of('毕自严'), ['详文']); assert.deepEqual(verdicts(l), ['驳']);
+    c.TM.Actors.setThinker(null);
+    const late = paper(cui, bi, texts[1]);
+    await A.go(c, late._deliveryDay - A.day(c) + 31, none);
+    assert.deepEqual(verdicts(late), []); assert.deepEqual(box(bi), []); assert.equal(late._heldUntilDay, -1); assert.deepEqual(passedBy(bi), ['详文：等了30日没轮上，过了时候']);
+  });
+
   console.log('\n[smoke-actor-waiting] ' + passed + ' 过' + (failures.length ? '，' + failures.length + ' 没过：' + failures.join('；') : ''));
   process.exit(failures.length ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

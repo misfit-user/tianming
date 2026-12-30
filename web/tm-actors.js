@@ -1,6 +1,6 @@
 // tm-actors.js — 演员内核：东西到了谁手里，那几天谁自己拿主意（推演两分·演2，tuiyan-liangfen.md 第五章）
 //
-// 挂在日拍上：时间线走完，day 收今天的件、排先后、分名额；分到的起算，没分到的本地判断当场办。模型在日拍放锁以后才调（launch），不卡日拍。
+// 挂在日拍上：时间线走完，day 收今天的件、排先后、分名额；分到的起算，没分到的本地判断：不替他拿主意的几样当场应，该他自己定的留着等下一回。模型在日拍放锁以后才调（launch），不卡日拍。
 // 他的回答哪天回来哪天落，最晚收到后三日；到了那天还没回来，钟等着，界面写「思量中」。
 //
 // 规矩：
@@ -16,8 +16,9 @@
   // 〔初值〕每 30 日 24 次，留 8 次给冲着人来的事；同时想的至多 3 个；最晚收到后 3 日落，没人等着的（例行、保底）放宽到 8 日，免得快档下钟老停；路上还剩 3 日以内的趁早想；同一对人 30 日 3 轮；
   // 赋予人格至多 6 人，每 10 日想一次；最强的 3 方之主每 30 日、别的轮着来，隔 2 日叫一个；没轮上的当日至多本地办 6 件，余下明日
   var LIMITS = { quota: 24, days: 30, keep: 8, parallel: 3, land: 3, easy: 8, early: 3, pair: 3, souls: 6, soulDays: 10, leadDays: 30, leads: 3, turnDays: 2, local: 6, acts: 6, inbox: 12, watch: 40 };
-  // 本地不会应的，留在他手上等下一回问他：等满几日就过了时候；0 是跟着差事走，差事了结才不再提。没列的（例行、保底）是代码自己催的，误了就算
-  var WAITS = { 奉命: 0, 到期: 0, 来见: 30, 眼前: 30, 场合: 30 };
+  // 该他自己拿主意的，本地不替他定，留在他手上等下一回问他：等满几日就过了时候；0 是跟着差事走，差事了结才不再提。
+  // 详文和礼有常例的照常例，不等。没列的：信和交办本地有应法；例行、保底是代码自己催的，误了就算
+  var WAITS = { 详文: 30, 馈赠: 30, 奉命: 0, 到期: 0, 来见: 30, 眼前: 30, 场合: 30 };
   var FLOORS = { 奏疏: 2, 文事: 0, 来信: 0, 求见: 0 };
   var SLOTS = 12;
 
@@ -121,10 +122,12 @@
   }
   /** 这一件不再问他了：从手上拿走，日志里留一笔为什么 */
   function pass(G, ch, item, why) {
-    var p = M().of(G, ch);
+    var p = M().of(G, ch), l = letterOf(G, item);
+    if (l) TM.CourierLetters.hold(G, l.id, null, '一直没有批');
     p.inbox = arr(p.inbox).filter(function (x) { return x !== item; });
     if (WAITS[item.kind] != null) M().log(G, { id: 'pass:' + item.id, day: M().today(G), who: str(ch.id), name: ch.name, got: [brief(item)], passed: why, rows: [] });
   }
+  function waits(G, ch, item) { return WAITS[item.kind] != null && !(M().HOWS[item.kind] && M().standing(G, ch, item)); }
   /** 没问成的放回他手上，过三日再问；问过两回都没成的不再问 */
   function retry(G, ch, item, tried) {
     var n = (Number(item.tried) || 0) + (tried ? 1 : 0), p = M().of(G, ch), back = Object.assign({}, item, { tried: n, rest: tried ? M().today(G) + 3 : 0 });
@@ -352,7 +355,7 @@
     M().log(G, { id: f.id, day: day, who: str(ch.id), name: ch.name, got: held.map(brief), raw: str(reply.raw), think: str(reply.think), inner: str(reply.inner), rows: rows.concat(mind.rows), lost: mind.lost, begun: f.day });
   }
 
-  // ─── 本地判断：没分到名额的，当场照例应 ───
+  // ─── 本地判断：没分到名额的。代码不读正文，所以只做常例写明的、和不替他拿主意的几样；回 null 是该他自己定 ───
   var POLITE = {
     热: ['得书甚慰。所言之事都记下了，得便当面再叙。', '来书读过几遍，挂念得很。所托的事容我想想，有了眉目再告。'],
     平: ['来书收悉，所言已知。容我斟酌，再作区处。', '书已到。此间事杂，先复数语，余事后详。'],
@@ -367,8 +370,9 @@
     var HOWS = M().HOWS[item.kind], from = charOf(G, item.from && item.from.id), rule, d, l, boss, r = null;
     if (!HOWS || !stillHis(G, ch, item)) return null;
     rule = M().standing(G, ch, item);
-    d = TM.NPC.LocalAI.respond(ch, item, { from: from, rule: rule });
     l = letterOf(G, item);
+    d = TM.NPC.LocalAI.respond(ch, item, { from: from, rule: rule, held: l && l._heldTimes });
+    if (!d) return null;                                         // 该他自己定的，等下一回问他
     function act(raw) { return TM.Acts.submit(G, Object.assign({ who: { id: str(ch.id), name: ch.name }, by: '本地判断', cause: item.ref }, raw), { call: 'local:' + item.id, line: act.n = (act.n || 0) + 1 }); }
     function decline(why) { return TM.CourierLetters.declineReply(G, l.id, { actor: ch, reason: why }); }
     var clip = item.text.length > 60 ? item.text.slice(0, 60) + '…' : item.text;
@@ -412,10 +416,10 @@
     routine(G, b, today, opts);
 
     var rows = Object.keys(b.people).map(function (id) {
-      var p = b.people[id], items;
-      p.inbox = arr(p.inbox).filter(function (x) { return WAITS[x.kind] !== 0 || I.afoot(G, x); });   // 差事已经了结的，不必再问他
+      var p = b.people[id], c = charOf(G, id), items;
+      p.inbox = arr(p.inbox).filter(function (x) { return WAITS[x.kind] === 0 ? I.afoot(G, x) : !x.waited || !c || stillHis(G, c, x); });   // 等着的时候差事了结了、文书已经批过了，不必再问他
       items = p.flight ? [] : p.inbox.filter(function (x) { return x.day <= today && !(x.rest > today); });
-      return items.length ? { ch: charOf(G, id), p: p, items: items, rank: rankOf(items), old: Math.min.apply(null, items.map(function (x) { return x.day; })) } : null;
+      return items.length ? { ch: c, p: p, items: items, rank: rankOf(items), old: Math.min.apply(null, items.map(function (x) { return x.day; })) } : null;
     }).filter(Boolean).sort(function (a, c) { return a.rank - c.rank || a.old - c.old || (a.p.lastDay || -999) - (c.p.lastDay || -999) || (str(a.ch && a.ch.id) < str(c.ch && c.ch.id) ? -1 : 1); });
     rows.forEach(function (x) {
       var ch = x.ch, p = x.p, isSoul, floor, over;
@@ -426,7 +430,7 @@
       var tired = isSoul ? [] : x.items.filter(function (i) { return i.from && str(i.from.id) && pairs(b, today, str(ch.id), str(i.from.id)) >= LIMITS.pair; }), rest = x.items.filter(function (i) { return tired.indexOf(i) < 0; });
       over = floor && !isSoul && used(b, today) >= LIMITS.quota;
       // 本地不会应的搭着这一回一起问；等了几日的旧事不占冲着人来的那几次
-      var ask = rest.concat(tired.filter(function (i) { return WAITS[i.kind] != null; })).slice(0, LIMITS.inbox), rank = rankOf(rest);
+      var ask = rest.concat(tired.filter(function (i) { return waits(G, ch, i); })).slice(0, LIMITS.inbox), rank = rankOf(rest);
       if (rank === 2 && rest.every(function (i) { return i.waited; })) rank = 3;
       if (model && rest.length && (isSoul || floor || afford(b, today, str(ch.id), rank)) && start(G, b, ch, ask, today, { soul: isSoul, over: over })) {
         out.started++;
@@ -434,7 +438,7 @@
         rest = rest.filter(function (i) { return ask.indexOf(i) < 0; });
       }
       tired.concat(rest).forEach(function (i) {
-        if (WAITS[i.kind] != null) {
+        if (waits(G, ch, i)) {
           if (WAITS[i.kind] && today - i.day >= WAITS[i.kind]) pass(G, ch, i, '等了' + WAITS[i.kind] + '日没轮上，过了时候');
           else { i.waited = true; out.waiting++; }
           return;

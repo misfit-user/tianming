@@ -848,6 +848,7 @@
     var orig = arr(G && G.letters).find(function (l) { return l && l.id === letterId; });
     if (!orig) return { ok: false, reason: 'letter_not_found' };
     orig._heldUntilDay = typeof untilDay === 'number' ? untilDay : -1;
+    if (orig._heldUntilDay > 0) orig._heldTimes = (Number(orig._heldTimes) || 0) + 1;   // 放过几回了：老放着的，下回得办
     orig._heldReason = str(why).slice(0, 120);
     return { ok: true, original: orig };
   }

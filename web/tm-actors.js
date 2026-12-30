@@ -13,9 +13,9 @@
   var TM = root.TM = root.TM || {};
   if (TM.Actors) return;
 
-  // 〔初值〕每 30 日 24 次，留 8 次给冲着人来的事；同时想的至多 3 个；最晚收到后 3 日落，没人等着的（例行、保底）放宽到 8 日，免得快档下钟老停；路上还剩 3 日以内的趁早想；同一对人 30 日 3 轮；
+  // 〔初值〕每 30 日 24 次，留 8 次给冲着人来的事；同时想的至多 3 个；最晚收到后 3 日落，没人等着的（例行、保底）放宽到 8 日，免得快档下钟老停；路上还剩 3 日以内的趁早想；同一对人 30 日 3 轮，玩家写来的不算；没名额时玩家的信至多等 10 日；
   // 赋予人格至多 6 人，每 10 日想一次；最强的 3 方之主每 30 日、别的轮着来，隔 2 日叫一个；没轮上的当日至多本地办 6 件，余下明日
-  var LIMITS = { quota: 24, days: 30, keep: 8, parallel: 3, land: 3, easy: 8, early: 3, pair: 3, souls: 6, soulDays: 10, leadDays: 30, leads: 3, turnDays: 2, local: 6, acts: 6, inbox: 12, watch: 40 };
+  var LIMITS = { quota: 24, days: 30, keep: 8, parallel: 3, land: 3, easy: 8, early: 3, pair: 3, souls: 6, soulDays: 10, leadDays: 30, leads: 3, turnDays: 2, local: 6, acts: 6, inbox: 12, watch: 40, patient: 10 };
   // 该他自己拿主意的，本地不替他定，留在他手上等下一回问他：等满几日就过了时候；0 是跟着差事走，差事了结才不再提。
   // 详文和礼有常例的照常例，不等。没列的：信和交办本地有应法；例行、保底是代码自己催的，误了就算
   var WAITS = { 详文: 30, 馈赠: 30, 奉命: 0, 到期: 0, 来见: 30, 眼前: 30, 场合: 30 };
@@ -128,6 +128,8 @@
     if (WAITS[item.kind] != null) M().log(G, { id: 'pass:' + item.id, day: M().today(G), who: str(ch.id), name: ch.name, got: [brief(item)], passed: why, rows: [] });
   }
   function waits(G, ch, item) { return WAITS[item.kind] != null && !(M().HOWS[item.kind] && M().standing(G, ch, item)); }
+  // 玩家写给他的：来回多少次由玩家自己定，不算「同一对人来回太多」；眼下没名额的多等几日，总比一句套话强
+  function byPlayer(G, item) { var me = TM.Player && TM.Player.getCharacter ? TM.Player.getCharacter(G) : null; return !!me && !!item.from && str(item.from.id) === str(me.id); }
   /** 没问成的放回他手上，过三日再问；问过两回都没成的不再问 */
   function retry(G, ch, item, tried) {
     var n = (Number(item.tried) || 0) + (tried ? 1 : 0), p = M().of(G, ch), back = Object.assign({}, item, { tried: n, rest: tried ? M().today(G) + 3 : 0 });
@@ -427,7 +429,7 @@
       isSoul = soul(G, ch);
       floor = x.items.some(function (i) { return i.kind === '保底'; });
       // 同一对人来回太多的转本地；别的件还照想
-      var tired = isSoul ? [] : x.items.filter(function (i) { return i.from && str(i.from.id) && pairs(b, today, str(ch.id), str(i.from.id)) >= LIMITS.pair; }), rest = x.items.filter(function (i) { return tired.indexOf(i) < 0; });
+      var tired = isSoul ? [] : x.items.filter(function (i) { return i.from && str(i.from.id) && !byPlayer(G, i) && pairs(b, today, str(ch.id), str(i.from.id)) >= LIMITS.pair; }), rest = x.items.filter(function (i) { return tired.indexOf(i) < 0; });
       over = floor && !isSoul && used(b, today) >= LIMITS.quota;
       // 本地不会应的搭着这一回一起问；等了几日的旧事不占冲着人来的那几次
       var ask = rest.concat(tired.filter(function (i) { return waits(G, ch, i); })).slice(0, LIMITS.inbox), rank = rankOf(rest);
@@ -443,6 +445,7 @@
           else { i.waited = true; out.waiting++; }
           return;
         }
+        if (model && byPlayer(G, i) && today - i.day < LIMITS.patient) { i.waited = true; out.waiting++; return; }
         if (out.local >= LIMITS.local && M().HOWS[i.kind]) { out.waiting++; return; }
         p.inbox = p.inbox.filter(function (y) { return y !== i; });
         if (local(G, ch, i)) out.local++;
@@ -451,7 +454,7 @@
     // 路上的信趁早想：手上没别的事、名额还宽的收信人
     if (model) I.coming(G, today, LIMITS.early).forEach(function (x) {
       var p = M().of(G, x.ch);
-      if (p.flight || fresh(p) || b.seen[x.item.id] != null || pairs(b, today, str(x.ch.id), str(x.item.from.id)) >= LIMITS.pair || !(soul(G, x.ch) || afford(b, today, str(x.ch.id), 1))) return;
+      if (p.flight || fresh(p) || b.seen[x.item.id] != null || (!byPlayer(G, x.item) && pairs(b, today, str(x.ch.id), str(x.item.from.id)) >= LIMITS.pair) || !(soul(G, x.ch) || afford(b, today, str(x.ch.id), 1))) return;
       if (start(G, b, x.ch, [x.item], today, { early: true, soul: soul(G, x.ch) })) { b.seen[x.item.id] = today; out.started++; }
     });
     return out;

@@ -119,6 +119,19 @@ const quietDown = (c) => { c.P.conf.actorFloors = { 奏疏: 0, 文事: 0, 来信
     await A.go(d, order._deliveryDay - A.day(d) + 1, none); assert.ok(done(order) > 0 || order._heldUntilDay > 0, '上官发的是交办'); assert.deepEqual(mine(yang2), []);
   });
 
+  await test('玩家写来的信：有模型、只是没名额时多等几日再想，等满十日才回套话；根本没有模型的当日就应', async () => {
+    let model = null;
+    const on = () => c.TM.Actors.setThinker(async (g, ch, f) => { asked.push([ch.name, kinds(f)]); return A.plain(); }), send = async (text) => { const l = A.letter(c, hu, text, { urgency: 'extreme' })[0]; await A.go(c, l._deliveryDay - A.day(c) + 1, { call: model }); return l; };
+    on(); model = async () => ''; asked = []; full();
+    const one = await send('延安近况如何？');
+    assert.ok(box(hu).includes('信')); assert.ok(!one._replyLetterId && !one._replyDeclined);
+    G.actors.quota = []; await A.go(c, 2); assert.match(of('胡廷宴')[0], /信/);
+    asked = []; full(); const two = await send('西安近况如何？');
+    for (let i = 0; i < 10; i++) { full(); await A.go(c, 1); }
+    assert.deepEqual(of('胡廷宴'), []); assert.ok(two._replyLetterId || two._replyDeclined);
+    c.TM.Actors.setThinker(null); model = null; const three = await send('汉中近况如何？'); assert.ok(three._replyLetterId || three._replyDeclined);
+  });
+
   console.log('\n[smoke-actor-waiting] ' + passed + ' 过' + (failures.length ? '，' + failures.length + ' 没过：' + failures.join('；') : ''));
   process.exit(failures.length ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

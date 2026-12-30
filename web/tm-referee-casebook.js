@@ -683,6 +683,7 @@
         keys: m.keys,
         publicKeys: m.publicKeys,
         orders: m.orders,
+        edicts: m.edicts,
         secretIncomplete: !!m.secretIncomplete,
         note: m.note
       });

@@ -59,7 +59,8 @@
         keys: Array.isArray(raw.keys) ? raw.keys.map(str) : [],
         publicKeys: !added && raw.known && Array.isArray(raw.publicKeys) ? raw.publicKeys.map(str).filter(Boolean) : [],
         note: str(raw.note),
-        orders: !added && Array.isArray(raw.orders) ? raw.orders.map(str).filter(Boolean) : [], // 玩家诏令的原文：结案时令核照它对
+        orders: !added && Array.isArray(raw.orders) ? raw.orders.map(str).filter(Boolean) : [], // 玩家诏令的原文，结案时摆给裁判再看一眼
+        edicts: !added && Array.isArray(raw.edicts) ? raw.edicts.map(str).filter(Boolean) : [], // 出自诏令簿上哪几条：发旨给外地的人时照它立信
         from: added ? '增补' : str(raw.from), // 来处：写前闸按它开关写口（推2-4，3.7）；增补的一律是「增补」，工具怎么说都不算
         known: !added && !!raw.known, // 增补的是推演当中才冒出来的，玩家本来不知道，工具怎么说都不算
         hasHiddenSource: added ? true : !!raw.hasHiddenSource,

@@ -18,6 +18,7 @@ const docketOf = (text) => [...text.matchAll(/^- ([A-Za-z0-9_-]+)「([^」]*)」
 const build = (c, edicts, more) => { const b = c.TM.Referee.Casebook.buildDocket(c.GM, c.P, Object.assign({ edicts }, more)); return { items: b.docket.items(), dossiers: b.dossiers, docket: b.docket }; };
 
 (async () => {
+  const ORDER2 = '起复孙承宗，赴关整饬边备';
   const ORDER = '起用韩爌为内阁首辅；立考成法，六科按月稽查；募兵五千充关宁；清丈天下田亩';
   await test('真过一回合：一道令四样事，裁判逐项交代；说办了没落账的照实告诉它，改口照后一次的记；着落写回诏令簿，下回只留还在办的和立了规矩的', async () => {
     const terms = (levy) => [{ order: '起用韩爌为内阁首辅', result: '未办成', report: '吏部奏：会推未协。' }, { order: '立考成法，六科按月稽查', result: '已办', report: '六科奏：遵旨立簿。', lasting: '常制' },
@@ -46,6 +47,14 @@ const build = (c, edicts, more) => { const b = c.TM.Referee.Casebook.buildDocket
     assert.equal(r.nudges.length, 1); assert.match(r.nudges[0], /名下却一笔账都没有落：\n· m\d+「政令：发行宝钞一百万贯」〔已办〕/);
     assert.equal(r.G._edictTracker.find((e) => /宝钞/.test(e.content)).status, 'completed');
     assert.doesNotMatch(r.text, /未办成|没有办全/);
+  });
+
+  await test('旨发给外地的人：发给谁由裁判定，走驿信、到了才知道；字句只能是玩家的原文；身边的人不发信，同一道不发两回', async () => {
+    const r = await T.turn((n, api) => (n === 1 ? [['message', { layer: 'edict', seeds: ['孙承宗', '黄立极'], matter: api.order }], ['message', { layer: 'edict', seeds: ['孙承宗'], text: '着即斩袁崇焕', matter: api.order }], ['message', { layer: 'edict', seeds: ['查无此人'], matter: api.order }]]
+      : n === 2 ? [['message', { layer: 'edict', seeds: ['孙承宗'], text: '赴关整饬边备', matter: api.order }], ['closeMatter', { matter: api.order, account: '旨已发往高阳，人未到任。', result: '部分落实', terms: [{ order: ORDER2, result: '还在办' }] }]] : null), { order: ORDER2 });
+    const said = results(r, 'message'), mine = r.G.letters.filter((l) => l.to === '孙承宗' && l._autoFromEdict), et = r.G._edictTracker.find((e) => e.content === ORDER2);
+    assert.match(said[0], /已落.*旨已发出，送往 孙承宗（.+，路上约 \d+ 日）。黄立极就在身边，当面领旨/); assert.match(said[1], /未落.*只能照抄这道令的原文/); assert.match(said[2], /未落.*发给谁认不出/); assert.match(said[3], /未变.*早先已发过：孙承宗/);
+    assert.equal(mine.length, 1); assert.deepEqual([mine[0]._edictId, [...et._letterIds]], [et.id, [mine[0].id]]); assert.match(mine[0].content, /起复孙承宗/); assert(mine[0]._deliveryDay > mine[0]._sentDay);
   });
 
   console.log('\nsmoke-referee-docket-turn: ' + pass + ' passed, ' + fail + ' failed');

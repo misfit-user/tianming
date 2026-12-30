@@ -4,7 +4,8 @@
 //   · world（天下公开）：落公开事件簿（addEB），若给发端人同步进风闻扩散；
 //   · local（地方风闻）：落地方风闻事件簿，若给发端人同步进风闻扩散；
 //   · rumor（暗事风声）：只进既有风闻队列（TM.Gossip.enqueue），绝不写入公开事件簿，
-//     且至少须有一位在世实名发端人（无发端者不凭空造谣）。
+//     且至少须有一位在世实名发端人（无发端者不凭空造谣）；
+//   · edict（发旨）：把玩家这道令的原文发给外地的人，走驿信，路上按日子走。发给谁由裁判定，字句只能是玩家的原文。
 // 预留 Writes.setMessageSink 接缝，待消息子系统（消1）独立落账后平滑承接。
 (function(global) {
   'use strict';
@@ -13,14 +14,14 @@
   if (!Referee.Writes) throw new Error('tm-referee-write-message.js 要装在 tm-referee-writes.js 之后');
 
   var W = Referee.Writes;
-  var LAYERS = ['world', 'local', 'rumor'];
+  var LAYERS = ['world', 'local', 'rumor', 'edict'];
   var LAYER_LABEL = { world: '天下公开', local: '地方风闻', rumor: '暗事风声' };
   var TEXT_MIN = 4;
   var TEXT_MAX = 300;
   var ORIGIN_MAX = 40;
   var SUBJECT_MAX = 40;
   var EVIDENCE_MAX = 160;
-  var MAX_SEEDS = 5;
+  var MAX_SEEDS = 5, MAX_TO = 20;
 
   function str(v) { return v == null ? '' : String(v).trim(); }
   function stop(reason) { return { stop: { ok: false, reason: reason } }; }
@@ -35,9 +36,39 @@
     return s;
   }
 
-  function lookMessage(input, kit) {
+  function plain(t) { return str(t).replace(/\s+/g, ''); }
+  function lookEdict(input, kit, how) {
+    var item = how && how.matter, whole = item ? (item.orders || []).join('\n') : '', text = str(input.text) || whole, to = Array.isArray(input.seeds) ? input.seeds : [];
+    if (!whole) return stop('edict 只发玩家的令：这一件不是令，要传话用 world、local、rumor');
+    if (plain(whole).indexOf(plain(text)) < 0) return stop('旨是玩家的话，text 只能照抄这道令的原文（或其中一段），不写就发整道');
+    if (!to.length || to.length > MAX_TO) return stop('seeds 写发给谁，1 到 ' + MAX_TO + ' 位');
+    var here = typeof global._ltHerePlace === 'function' ? global._ltHerePlace() : str(kit.world()._capital), chars = [], near = [];
+    for (var i = 0; i < to.length; i++) {
+      var found = kit.find('char', to[i]);
+      if (!found.it) return stop('发给谁认不出：' + kit.missText('char', to[i], found) + '。这笔不落');
+      if (kit.dead(found.it)) return stop(kit.label(found.it, true) + ' 已殁，旨送不到');
+      if (typeof global._isSameLocation === 'function' && global._isSameLocation(str(found.it.location) || here, here)) near.push(found.it); else if (chars.indexOf(found.it) < 0) chars.push(found.it);
+    }
+    if (!chars.length) return { stop: { ok: true, changed: false, text: near.map(function(c) { return str(c.name); }).join('、') + '就在' + here + '，当面领旨，不必发信。' } };
+    return { keys: [], edict: { text: text, to: chars.map(function(c) { return c.id == null ? c.name : c.id; }), near: near.map(function(c) { return str(c.name); }) } };
+  }
+  function runEdict(kit, how) {
+    var E = how.look.edict, sent = [], had = [];
+    for (var i = 0; i < E.to.length; i++) {
+      var ch = kit.find('char', E.to[i]).it, r = kit.sendEdict(how.matter, ch, E.text);
+      if (!r.ok) return { ok: false, reason: r.reason };
+      (r.duplicate ? had : sent).push({ name: str(ch.name), place: str(r.letter.toLocation), days: Math.ceil(Number(r.letter._travelDays) || 0) });
+    }
+    function say(x) { return x.name + '（' + x.place + '，路上约 ' + x.days + ' 日）'; }
+    var tail = (had.length ? '早先已发过：' + had.map(say).join('、') + '。' : '') + (E.near.length ? E.near.join('、') + '就在身边，当面领旨。' : '');
+    if (!sent.length) return { ok: true, changed: false, text: tail };
+    return { ok: true, changed: true, text: '旨已发出，送往 ' + sent.map(say).join('、') + '。' + tail, entry: { layer: 'edict', to: sent.map(function(x) { return x.name; }), text: E.text, delivered: ['letters'], seeds: [], size: 0 } };
+  }
+
+  function lookMessage(input, kit, how) {
     var layer = str(input.layer);
     if (LAYERS.indexOf(layer) < 0) return stop('layer 只能是：' + LAYERS.join('、'));
+    if (layer === 'edict') return lookEdict(input, kit, how);
 
     var text = str(input.text);
     if (text.length < TEXT_MIN || text.length > TEXT_MAX) {
@@ -97,6 +128,7 @@
   }
 
   function runMessage(input, kit, how) {
+    if (how.look.edict) return runEdict(kit, how);
     var s = Object.assign({}, how.look.spec, {
       matter: how.matter.id,
       matterOrigin: str(how.matter.originId),
@@ -125,21 +157,21 @@
   W.define({
     name: 'message',
     field: 'fengwen_snippets',
-    description: '发消息，不动账。world 天下公开；local 一地风闻，进公开事件簿；rumor 暗里的风声，只在人和人之间传，要写 seeds。',
+    description: '发消息，不动账。world 天下公开；local 一地风闻，进公开事件簿；rumor 暗里的风声，只在人和人之间传，要写 seeds。edict 把玩家这道令发给外地的人：走驿信，到了他才知道，要写 seeds。',
     parameters: {
       type: 'object',
       additionalProperties: false,
       properties: {
         layer: { type: 'string', enum: LAYERS },
-        text: { type: 'string', description: '正文，4 到 300 字' },
+        text: { type: 'string', description: '正文，4 到 300 字；edict 照抄令的原文，不写就发整道' },
         origin: { type: 'string', description: '从哪里、哪一方传出' },
         subject: { type: 'string', description: '说的是谁、什么事' },
         size: { type: 'integer', description: '波及多大，1 到 5，不写是 2' },
-        seeds: { type: 'array', description: '最先知道的人，至多 5 位' },
-        evidence: { type: 'string', description: '凭什么说，2 到 160 字' },
+        seeds: { type: 'array', description: '最先知道的人，至多 5 位；edict 写发给谁，至多 20 位' },
+        evidence: { type: 'string', description: '凭什么说，2 到 160 字，edict 不用写' },
         matter: Referee.Writes.MATTER
       },
-      required: ['layer', 'text', 'evidence']
+      required: ['layer']
     },
     look: lookMessage,
     run: runMessage

@@ -641,6 +641,8 @@
       title: str(item.title),
       publicTitle: str(item.publicTitle),
       from: str(item.from),
+      orders: list(item.orders).slice(),
+      edicts: list(item.edicts).slice(),
       kind: str(item.kind),
       known: !!item.known,
       hasHiddenSource: !!item.hasHiddenSource,
@@ -875,6 +877,18 @@
       if (evtRef) msgRow.evtRef = evtRef;
       landed.push({ field: 'fengwen_snippets', row: msgRow });
       return { ok: true, delivered: delivered, evtRef: evtRef };
+    };
+    // 把玩家的旨发给一个外地的人：立一封驿信，和颁诏时发的是同一种（tm-endturn-prep.js 的 _sendEdictLetter），到以前他不知道
+    kit.sendEdict = function(matter, ch, text) {
+      var g = world(), send = global._sendEdictLetter;
+      if (typeof send !== 'function') return { ok: false, reason: '发旨的驿递没装上' };
+      var et = (g._edictTracker || []).filter(function(e) { return e && (matter.edicts || []).indexOf(str(e.id)) >= 0; })[0];
+      var had = (g.letters || []).filter(function(l) { return l && str(l.to) === str(ch.name) && l._autoFromEdict && (et ? str(l._edictId) === str(et.id) : str(l.content).indexOf(text) >= 0); })[0];
+      if (had) return { ok: true, duplicate: true, letter: had };
+      var letter = send(et || { id: '', category: '诏书', content: text }, ch, text);
+      if (et) { et._letterIds = (Array.isArray(et._letterIds) ? et._letterIds : []).concat(letter.id); } // arch-ok 裁判发的旨记回诏令簿
+      landed.push({ field: 'fengwen_snippets', row: { layer: 'edict', to: str(ch.name), letter: str(letter.id) } });
+      return { ok: true, letter: letter };
     };
     kit.fireEvent = function(e, result) { // 点着剧本埋的一件事：和旧推演同一个函数
       var apply = TM.Endturn && TM.Endturn.AI && TM.Endturn.AI.apply;

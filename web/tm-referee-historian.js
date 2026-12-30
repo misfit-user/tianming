@@ -80,7 +80,7 @@
       return book.filter(function(r) { return r.matter === it.id && !r.slip; }).map(function(r) {
         var pubRow = shown[r.receipt];
         if (pubRow) { pubRow.used = true; out.refs.push(pubRow); if (r.tool !== 'message') return due(r) || pubRow.fact; }
-        if (QUIET[r.tool] || (r.tool === 'person' && QUIET_PERSON.test(str(r.kind))) || it.hasHiddenSource) return '';
+        if ((QUIET[r.tool] && r.layer !== 'edict') || (r.tool === 'person' && QUIET_PERSON.test(str(r.kind))) || it.hasHiddenSource) return '';
         // 改账一笔里几处各算各的：哪一方的、多远、叫不叫得出名目
         var text = (r.tool === 'edit' ? arr(r.edits).map(function(e) { return { tool: r.tool, edits: [e] }; }) : [r]).map(function(one) {
           var t = abroad(game, one) ? '' : one.tool === 'edit' ? editFacts(one.edits) : clean(asm.writes.book.line(r.receipt)), place = placeOf(one), way = t ? wayDays(game, place) : 0;

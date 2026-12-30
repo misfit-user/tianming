@@ -71,6 +71,52 @@
       return b&&[b.stock,b.available,b.used,b.quota];
     });
   }
+  // placeOwnership 验过地图与正式叶账；财政、地方库和税册还读数组式分方根和旧子表。
+  // 跨表按号查重，名称定位还须查同名。不能只搜命中的那棵树，也不能用引用去重隐藏跨方挂载。
+  function pathProof(G,d,f,ref,onVisit){
+    if (!obj(G.adminHierarchy)) return null;
+    var slots=['divisions','children','subRegions','subdivisions','subs','prefectures','counties','districts'];
+    var hits=[],bad=false;
+    function visit(n,key,slot,path){
+      if (bad) return;
+      if (!obj(n)||path.indexOf(n)!==-1){bad=true;return;}
+      if (onVisit) onVisit(n);
+      var chain=path.concat(n);
+      if (n===d||n.id===d.id||n.code===d.id||n.name===ref||n.id===ref)
+        hits.push({n:n,key:key,slot:slot,chain:chain,parent:path[path.length-1]});
+      slots.forEach(function(k){
+        if (n[k]==null) return;
+        if (!Array.isArray(n[k])||(n===d&&n[k].length)){bad=true;return;}
+        n[k].forEach(function(ch){visit(ch,key,k,chain);});
+      });
+    }
+    Object.keys(G.adminHierarchy).forEach(function(k){
+      var root=G.adminHierarchy[k];
+      if (Array.isArray(root)) root.forEach(function(n){visit(n,k,'array',[]);});
+      else visit(root,k,'root',[]);
+    });
+    var hit=hits.find(function(v){return v.n===d;});
+    if (bad||!hit||hits.length>2) return null;
+    var r=G.adminHierarchy[hit.key];
+    if (!obj(r)||r.factionId!==f.id||(hit.key!=='player'&&hit.key!==f.id&&hit.key!==f.name)) return null;
+    // 天启等原分账图有同一上级下的兼容 prefectures 影本；只认已与实图互证的 children 正本。
+    var mirror=hits.find(function(v){return v!==hit;});
+    if (mirror&&(hit.slot!=='children'||!d.mapAccounting||d.mapAccounting.schema!=='source-partition-v1'||
+        mirror.slot!=='prefectures'||mirror.key!==hit.key||mirror.parent!==hit.parent||
+        mirror.n===d||mirror.n.id!==d.id||mirror.n.name!==d.name||mirror.n.mapAccounting||mirror.n.mapRegionId||
+        slots.some(function(k){return mirror.n[k]&&mirror.n[k].length;}))) return null;
+    var chain=mirror?hit.chain.concat(mirror.n):hit.chain;
+    var rows=chain.map(function(v){
+      return [v.id,v.name,v.owner,v.currentOwner,v.controller,v.factionId,v.factionName,v.faction,
+        v.ownerFactionId,v.controllerFactionId,v.sovereignFactionId,v.occupiedBy];
+    });
+    if (chain.some(function(v,i){
+      return v.occupiedBy||v.crossFaction||(v.factionId!=null&&v.factionId!==f.id)||
+        (v.factionName!=null&&v.factionName!==f.name)||
+        rows[i].slice(2,-1).some(function(x){return x!=null&&x!==''&&x!==f.id&&x!==f.name;});
+    })) return null;
+    return [hit.key,rows];
+  }
   // 只接同方两个明确地区实体库间的一次足额银拨。逐一核行政叶、当前控制、配置、财政投影和可用额。
   function account(g,f,ref){
     const cfg=g.publicTreasuryConfig,defs=cfg&&cfg.schema==='tm-public-treasury/2'&&cfg.accounts;
@@ -105,7 +151,7 @@
       }
     }
     const other=n=>{if(n!==d)boxes(n,x=>{if(touched.has(x))shared=true;});};
-    const path=R.ProjectProgress.pathProof(g,d,f,id,other);
+    const path=pathProof(g,d,f,id,other);
     g.facs.forEach(other);
     for(const root of [g.guoku,g.neitang,g.neiku])if(root)other({treasury:root});
     if(!path||shared)return null;

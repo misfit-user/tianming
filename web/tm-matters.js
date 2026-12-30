@@ -292,11 +292,12 @@
       Object.keys(book).forEach(function (who) {
         arr(book[who]).forEach(function (c, i) {
           var task = str(c && (c.task || c.content || c.text)).trim();
+          var shut = isClosedWord(c && c.status) || (c && c.verificationStatus === 'pending_review'); // 承办人报了办成，等玩家验收，不用再办
           if (!task) { notFiled.push({ source: 'npcCommitment', ref: str(c && c.id), title: who, reason: '条目缺内容' }); return; }
           items.push(candidate({
             source: 'npcCommitment', ref: str(c.id) || (who + ':' + shortHash(task)), originKind: 'order',
             kind: '承诺·' + who, title: who + '：' + titleOf(task), text: task, people: [who],
-            must: !isClosedWord(c.status), handedDown: true, closed: isClosedWord(c.status), order: 100 + i
+            must: !shut, handedDown: true, closed: shut, order: 100 + i
           }, ctx.names));
           items[items.length - 1]._edictId = str(c.edictId || c.sourceEdictId);
         });

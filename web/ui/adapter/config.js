@@ -330,10 +330,11 @@ export function referee() {
     ? promptMod.insightCapOf(g, p)
     : Math.max(1, Math.min(parseInt(c.refereeInsightCap, 10) || 200, 1000));
   const measureCap = Math.max(1, Math.min(parseInt(c.refereeMeasureCap, 10) || 100, 500));
+  const limits = { calls: refereeLimit(c.refereeCallCap), tokens: refereeLimit(c.refereeTokenCap), minutes: refereeLimit(c.refereeMinuteCap) };
   const insights = promptMod && typeof promptMod.listInsights === 'function'
     ? promptMod.listInsights(g)
     : (g && Array.isArray(g._refereeInsights) ? g._refereeInsights.filter((r) => r && r.name).map((r) => ({ ...r })) : []);
-  return { enabled, insightCap, measureCap, insights, inGame: !!(g && g.running) };
+  return { enabled, insightCap, measureCap, limits, insights, inGame: !!(g && g.running) };
 }
 export function setRefereeEnabled(on) {
   if (rehearsal()) return offlineError();
@@ -370,6 +371,19 @@ export function setRefereeMeasureCap(value) {
     if (typeof w.saveP === 'function') w.saveP({ light: true });
   }
   return referee().measureCap;
+}
+// 一次推演的上限（次、万字、分钟），零为不限
+const REFEREE_LIMITS = { calls: 'refereeCallCap', tokens: 'refereeTokenCap', minutes: 'refereeMinuteCap' };
+const refereeLimit = (v) => Math.max(0, Math.min(parseInt(v, 10) || 0, 99999));
+export function setRefereeLimit(kind, value) {
+  const key = REFEREE_LIMITS[kind];
+  if (!key || rehearsal()) return referee().limits[kind] || 0;
+  if (typeof w._setRefereeLimit === 'function') w._setRefereeLimit(key, value);
+  else {
+    conf()[key] = refereeLimit(value);
+    if (typeof w.saveP === 'function') w.saveP({ light: true });
+  }
+  return referee().limits[kind];
 }
 export function removeRefereeInsight(idOrName) {
   const g = w.GM || null;

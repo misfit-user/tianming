@@ -44,17 +44,14 @@
   }
   Writes.define({
     name:'affinity',field:'affinity_changes',
-    description:'双人亲疏：两位非玩家所扮的在世人物。亲近或疏远，轻、中、重、极，须说明缘由。' +
-      'a、b 用编号或唯一全名；可各写一方；旧账只按姓名对，名字不能唯一区分时不落，方向反过来仍是同一对。' +
-      '先看二人亲疏现值，回执写真正的前后数，范围 -100 到 100。只改这一个双人亲疏值，不代行 NPC 行动、改亲缘婚姻、写人物记忆或改势力外交。' +
-      '同件同向已过账不重落，若确为另一件事在 again 写明。',
+    description:'两位在世人物之间的亲疏（-100 到 100），不分谁对谁；玩家所扮的人不收。只改这一个数，行动、婚姻、记忆、邦交都不在这里。',
     parameters:{
       type:'object',
-      properties:{ a:{type:'string',description:'第一位人物编号或唯一全名'},b:{type:'string',description:'第二位人物编号或唯一全名'},
-        sideA:{type:'string',description:'第一位所属，可缺'},sideB:{type:'string',description:'第二位所属，可缺'},
+      properties:{ a:{type:'string',description:'一位'},b:{type:'string',description:'另一位'},
+        sideA:{type:'string',description:'a 是哪一方的'},sideB:{type:'string',description:'b 是哪一方的'},
         way:{type:'string',enum:['亲近','疏远']},degree:{type:'string',enum:['轻','中','重','极']},
-        reason:{type:'string',description:'缘由'},again:{type:'string',description:'确为同件下另一笔时说明缘由'},
-        matter:{type:'string',description:'归哪件，缺省为当前办的案'} },
+        reason:{type:'string',description:'前因后果'},again:{type:'string',description:'同一件里又来一笔时，为什么不是重复'},
+        matter:Writes.MATTER },
       required:['a','b','way','degree','reason'],additionalProperties:false
     }, look:look, run:run
   });

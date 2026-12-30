@@ -156,11 +156,6 @@
 
   // 裁判加/除前核对同一真实乘子。旧算法溢出时 num 会把 Infinity 当作 0，
   // 或最后四位舍入溢出。拒这种假零/无穷，不另设倍率上限，也不改变旧档读取。
-  function checkedEconMult(rows) {
-    var m = econProduct(rows), rounded = round4(m);
-    return Number.isFinite(m) && Number.isFinite(rounded) ? rounded : null;
-  }
-
   // 使用状态本来就会结算的区划树。工具不会往不可到达的旧档分支挂状态。
   function rootTrees(GM) {
     var ah = GM && GM.adminHierarchy;
@@ -304,7 +299,6 @@
     add: add,
     remove: remove,
     econMult: econMult,
-    checkedEconMult: checkedEconMult,
     expireByDay: expireByDay,
     tick: tick
   };

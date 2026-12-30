@@ -1124,6 +1124,12 @@ openSettings=function(){ if (globalThis.TM?.RefereeRehearsalStorage?.name) retur
           '</div>' +
         '</label>' +
         '<div style="display:flex;flex-wrap:wrap;gap:0.75rem;align-items:center;padding:0.4rem 0;border-bottom:1px dotted var(--bdr);font-size:0.74rem;color:var(--txt-d);">' +
+          [['refereeCallCap','调用上限（次）'],['refereeTokenCap','用字上限（万）'],['refereeMinuteCap','时长上限（分）']].map(function(k) {
+            return '<label style="display:inline-flex;align-items:center;gap:0.35rem;">' + k[1] + ' <input type="number" id="s-' + k[0] + '" min="0" value="' + (Math.max(0, parseInt(P.conf && P.conf[k[0]], 10) || 0)) + '" onchange="_setRefereeLimit(\'' + k[0] + '\',this.value)" style="width:4.5rem;"></label>';
+          }).join('') +
+          '<span>零为不限，这是默认。平常一回合约二十到七十轮、二十到五十万字；到了上限会停下来问你。</span>' +
+        '</div>' +
+        '<div style="display:flex;flex-wrap:wrap;gap:0.75rem;align-items:center;padding:0.4rem 0;border-bottom:1px dotted var(--bdr);font-size:0.74rem;color:var(--txt-d);">' +
           '<label style="display:inline-flex;align-items:center;gap:0.35rem;">心得上限 <input type="number" id="s-referee-insight-cap" min="1" max="1000" value="' + _refInsCap + '" onchange="_setRefereeInsightCap(this.value)" style="width:4.5rem;"></label>' +
           '<label style="display:inline-flex;align-items:center;gap:0.35rem;">记量上限 <input type="number" id="s-referee-measure-cap" min="1" max="500" value="' + _refMsrCap + '" onchange="_setRefereeMeasureCap(this.value)" style="width:4.5rem;"></label>' +
         '</div>' +

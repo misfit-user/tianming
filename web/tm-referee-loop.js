@@ -11,8 +11,11 @@
 // 无进展、玩家喊停、设置里的上限。
 //
 // 一定会停：花钱的每一轮，要么案单动了（结、未成、留案、增补、退回、拦、拒答，每件各有上限），
-// 要么无进展加一（只查不写不结，到 8 轮留当前件），要么案单不动加一（写了但没结，到 24 轮留当前件）。
+// 要么无进展加一（只查不写不结，到 8 轮留当前件），要么案单不动加一（写了但没结，到 24 轮留当前件），
+// 要么回答没收全（超时、断流）加一：那不是模型没进展，不留案，原样重发；连着 8 次收不全就停下问玩家。
 // 不花钱的等待（连不上、限流）可以很长，玩家随时能停。
+//
+// 用字怎么算：每一轮都把整段对话再发一遍。走了缓存的那部分接口只收约一成的钱，也只按一成算，不然办到十来轮就「用」掉几十万。
 //
 // 上下文（推1c，3.9）：发出去的话一字不改，后补的提醒记在 notes 里；每轮发之前估一估，到水位先折了结的件、
 // 再压前情（tm-referee-context.js）；撞了「上下文超长」直接拼前情重发。
@@ -43,13 +46,17 @@
   var TM = global.TM;
   var Referee = TM.Referee = TM.Referee || {};
 
-  // 〔初值〕无进展 8 轮留当前件；案单 3 轮没动提醒一次；案单不动（写了没结）到无进展的 3 倍留当前件；上下文超长连压 2 次不成就停；收工前置条件最多拦 2 次
-  var RULES = { noProgress: 8, idleRemind: 3, idleFactor: 3, compactTries: 2, finishBlocks: 2 };
+  // 〔初值〕无进展 8 轮留当前件；案单 3 轮没动提醒一次；案单不动（写了没结）到无进展的 3 倍留当前件；上下文超长连压 2 次不成就停；收工前置条件最多拦 2 次；连着 8 次没把回答收全就停
+  var RULES = { noProgress: 8, idleRemind: 3, idleFactor: 3, compactTries: 2, finishBlocks: 2, drops: 8 };
+  var CACHED = 0.1; // 走缓存的字按一成算
   // 等网络、等限流：逐次拉长，封顶一分钟〔初值〕；对方给了 Retry-After 照它等
   var WAITS = [2000, 5000, 10000, 20000, 30000, 60000];
   var WRITE_EFFECTS = { 'runtime-write': 1, 'draft-write': 1, 'memory-write': 1, 'project-stage': 1 };
   var USAGE_MARKS = [[0.9, '九成'], [0.7, '七成']];
   var LIMIT_NAMES = { calls: '调用', tokens: '用字', ms: '时长' };
+  function amount(kind, n) { return kind === 'ms' ? Math.round(n / 6000) / 10 + ' 分钟' : kind === 'tokens' ? n >= 10000 ? Math.round(n / 1000) / 10 + ' 万字' : Math.round(n) + ' 字' : Math.round(n) + ' 次'; }
+  function weighUsage(u) { return Math.round(u.input + u.output + u.cacheWrite + u.cacheRead * CACHED); }
+  var GATEWAY_LATE = { 408: 1, 504: 1, 522: 1, 524: 1 };
   var PAUSED_TEXT = '推演中途暂停，这一条没有执行；如仍需要，请重新调用';
   var OTHERS = '诸方动向'; // 进度里玩家不知道的件都写这个
   var TYPE_NAMES = { string: '文字', number: '数', integer: '整数', boolean: '是非', object: '对象', array: '列表', null: '空', undefined: '空' };
@@ -128,6 +135,20 @@
       var timer = setTimeout(done, Math.max(0, ms));
       if (signal) signal.addEventListener('abort', done, { once: true });
     });
+  }
+
+  // 只问一次的几处（各方动议、史官）：断流、超时、连不上、限流、对方出错，等一等再问，至多 tries 次；别的错照原样交回
+  var SHAKY = { timeout: 1, broken: 1, network: 1, 'queue-timeout': 1, 'retry-budget': 1, 'response-invalid': 1 };
+  async function steady(call, conv, options, o) {
+    o = o || {};
+    var signal = options && options.signal || null, sleep = typeof o.sleep === 'function' ? o.sleep : defaultSleep;
+    for (var i = 0; ; i++) {
+      var got = await call(conv, options), e = got && !got.ok && got.error || {}, status = Number(e.status) || 0;
+      var again = SHAKY[e.code] || (e.code === 'http' && !e.quotaExhausted && (status === 408 || status === 425 || status === 429 || status >= 500));
+      if (!again || i + 1 >= (o.tries || 3) || (signal && signal.aborted)) return got;
+      await sleep(Number(e.retryAfterMs) > 0 ? Math.min(60000, Number(e.retryAfterMs)) : WAITS[Math.min(i, WAITS.length - 1)], signal);
+      if (signal && signal.aborted) return got;
+    }
   }
 
   // 压前情时逐字带上的原文：调用方给（玩家这段时日的令等）；没给就整条第一条消息逐字带上
@@ -218,7 +239,7 @@
     } : null;
     var startedAt = (opts.resume && Number(opts.resume.at)) || Date.now();
     var state = {
-      rounds: 0, requests: 0, receiptSeq: 0, noProgress: 0, idle: 0, empties: 0, truncations: 0,
+      rounds: 0, requests: 0, receiptSeq: 0, noProgress: 0, idle: 0, empties: 0, truncations: 0, drops: 0,
       compactions: 0, waitStep: 0, waits: 0, finishBlocks: 0, elapsed: 0, notes: [], marks: {}, stopped: null,
       usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, context: 0,
       // 上下文（推1c）：calib 把估的分量折成接口报的 token；budget 撞过「上下文超长」会往下降；
@@ -277,7 +298,6 @@
       if (last && (last.role === 'tool' || last.role === 'user')) (last.notes = Array.isArray(last.notes) ? last.notes : []).push(text);
       else conversation.messages.push({ role: 'user', text: text });
     }
-    function tokensUsed() { var u = state.usage; return u.input + u.output + u.cacheRead + u.cacheWrite; }
     // 这回真走的钟（连同这回前几次 go 的）
     function sessionMs() { return state.elapsed + (state.goStart != null ? now() - state.goStart : 0); }
     // 续办：放日志时按那一轮当时的时长算（用量提醒落在同一轮）。日志里最后一条放完了（liveAt：那一刻这回的钟），往后的是真办
@@ -286,7 +306,7 @@
       if (replay && replay.liveAt != null) return replay.elapsed + (sessionMs() - replay.liveAt);
       return replay && replay.clock != null ? replay.clock : sessionMs();
     }
-    function ownUsed(kind) { return kind === 'calls' ? state.rounds + state.summaries : kind === 'tokens' ? tokensUsed() : activeMs(); }
+    function ownUsed(kind) { return kind === 'calls' ? state.rounds + state.summaries : kind === 'tokens' ? weighUsage(state.usage) : activeMs(); }
     // 这次推演的总用量：子裁判照主裁判的总数拦；主裁判的总数算上开过的子裁判（时长照主裁判的钟）。
     // 子裁判放日志时，时长照它那一轮记下的（用量提醒落在同一轮）
     function used(kind) {
@@ -302,7 +322,7 @@
       }
       return null;
     }
-    function limitStop(over) { return finish('limit', { limit: over, message: '到了设置里的上限（' + LIMIT_NAMES[over.kind] + ' ' + Math.round(over.used) + '/' + over.limit + '），这一轮已办完' }); }
+    function limitStop(over) { return finish('limit', { limit: over, message: '到了设置里的上限（' + LIMIT_NAMES[over.kind] + ' ' + amount(over.kind, over.used) + '，上限 ' + amount(over.kind, over.limit) + '），这一轮已办完' }); }
     function usageNotes() {
       Object.keys(LIMIT_NAMES).forEach(function(k) {
         var cap = Number(limits[k]);
@@ -312,7 +332,7 @@
           var mark = USAGE_MARKS[i];
           if (frac >= mark[0] && frac < 1 && !state.marks[k + mark[0]]) {
             USAGE_MARKS.forEach(function(m) { if (m[0] <= mark[0]) state.marks[k + m[0]] = true; });
-            note('usage', '【用量】' + LIMIT_NAMES[k] + '已过' + mark[1] + '（' + Math.round(used(k)) + '/' + cap + '），到了上限这一轮办完就停。先办要紧的件；办不完的留案并写明缘由。');
+            note('usage', '【用量】' + LIMIT_NAMES[k] + '已过' + mark[1] + '（' + amount(k, used(k)) + '，上限 ' + amount(k, cap) + '），到了上限这一轮办完就停。先办要紧的件；办不完的留案并写明缘由。');
             break;
           }
         }
@@ -564,7 +584,7 @@
 
     // ─── 一轮拿到了回答 ───
     async function onAnswer(res, signal) {
-      state.rounds++; state.waitStep = 0; state.empties = 0; state.truncations = 0; state.compactions = 0;
+      state.rounds++; state.waitStep = 0; state.empties = 0; state.truncations = 0; state.compactions = 0; state.drops = 0;
       addUsage(res.usage);
       var a = res.assistant;
       if (!Array.isArray(a.toolCalls)) a.toolCalls = [];
@@ -757,6 +777,7 @@
     async function manageContext(signal) {
       var cap = state.budget;
       if (!(cap > 0) || opts.compact === false) return null;
+      if (!conversation.messages.some(function(m) { return m && m.role === 'assistant'; })) return null; // 才开卷，没有前情可压：窗口小的照发，真装不下走「上下文超长」
       var est = estimate();
       if (est < cap * ctxRules.compactAt) return null;
       if (foldNow('water')) est = estimate();
@@ -776,7 +797,7 @@
     // 撞了「上下文超长」：装不下了，写摘要那一次也发不出去，不另调模型，代码直接拼前情；先留近尾一轮，再不行一轮也不留
     async function compactAndRetry(why) {
       if (opts.compact === false) return finish('context-full', { message: '上下文装不下了（压前情关着）' });
-      if (state.compactions >= rules.compactTries) return finish('context-full', { message: '上下文装不下，压了 ' + state.compactions + ' 次还是装不下' });
+      if (state.compactions >= rules.compactTries) return finish('context-full', { message: '上下文装不下，压了 ' + state.compactions + ' 次还是装不下。这个模型的窗口太小（光规矩、工具和案单就约 ' + Math.max(1, Math.round(estimate() / 1000)) + ' 千字），请换窗口大些的模型再接着办' });
       state.compactions++;
       // 撞了才知道窗口比估的小：预算降到这次分量的九成，往后到水位就主动压（有摘要、吃得上缓存）
       var before = estimate();
@@ -784,6 +805,15 @@
       foldNow(why);
       commitRecap(Context.compact(conversation.messages, state.compactions === 1 ? 1 : 0, recapOptions('')), why, before, false);
       return null;
+    }
+    // 请求发出去了、回答没收全：可能已花了钱，计一轮调用；不是模型没进展，不算无进展，等一等把这一轮原样重发（对话都在，等于从断处接着办）。
+    // 多半是一轮写得太久、中转等不及：连着两次就请模型一轮少写些。连着好几次都收不全，停下问玩家，不闷头花钱
+    function dropped(res, code, signal) {
+      paid(res);
+      if (++state.drops === 2) note('dropped', '【断流】上两轮的回答都没收全，里面的调用一个也没执行。这一轮少办几件、话写短些，分几轮办。');
+      if (state.drops >= rules.drops) { var n = state.drops; state.drops = 0; return finish('dropped', { message: '接口连着 ' + n + ' 次没把回答收全（超时或断流）。已办的保留，网络好了可以从这里接着办' }); }
+      usageNotes();
+      return wait(code, res.error && res.error.retryAfterMs, signal);
     }
     async function onFailure(res, signal) {
       var e = res.error || {}, code = e.code, before = docket.moves();
@@ -821,15 +851,13 @@
         return account(before, false);
       }
       if (code === 'timeout' || code === 'broken' || code === 'response-invalid') {
-        // 请求发出去了，可能已花了钱：计；等一等再发这一轮
-        paid(res);
-        var stop = account(before, false);
-        return stop || wait(code, null, signal);
+        return dropped(res, code, signal);
       }
       if (code === 'network' || code === 'queue-timeout' || code === 'retry-budget') return wait(code, null, signal); // 一个字没收到：不计，定时再探
       if (code === 'http') {
         var status = Number(e.status) || 0;
-        if (!e.quotaExhausted && (status === 408 || status === 425 || status === 429 || status >= 500)) return wait('http-' + status, e.retryAfterMs, signal); // 限流、对方出错：按对方给的时间等，不计
+        if (GATEWAY_LATE[status]) return dropped(res, 'http-' + status, signal); // 中转等上游等过了时：和超时一样
+        if (!e.quotaExhausted && (status === 425 || status === 429 || status >= 500)) return wait('http-' + status, e.retryAfterMs, signal); // 限流、对方出错：按对方给的时间等，不计
         return finish('http', { status: status, message: (str(e.message) || 'HTTP ' + status) + '。已办的保留，修好后可以继续。' });
       }
       if (code === 'context-length') return compactAndRetry('context-length');
@@ -973,6 +1001,8 @@
       trace: function() { return trace.list(); },
       // 给玩家看的进度：{ settled, total, doing, text }，如「已结 7/12 件；正在办：赈济河南、诸方动向」
       progress: progress,
+      // 到这会儿用了多少（连子裁判的）：玩家看进度用
+      spent: function() { return { calls: used('calls'), tokens: used('tokens'), ms: Math.round(used('ms')) }; },
       status: function() {
         return { rounds: state.rounds, requests: state.requests, noProgress: state.noProgress, idle: state.idle, waits: state.waits,
           usage: copy(state.usage), context: state.context, stopped: copy(state.stopped), docket: docket.summary(), transport: conversation.transport,
@@ -996,12 +1026,15 @@
     'stale-world': '存档已换，这次推演停下',
     config: 'API 未配置',
     http: '接口出错',
+    dropped: '接口几次没把回答收全',
     failed: '调用失败'
   };
 
   Referee.RULES = Object.assign({}, RULES);
   Referee.WAITS = WAITS.slice();
   Referee.checkInput = checkInput;
+  Referee.amount = amount;
+  Referee.steady = steady;
   Referee.seenBook = seenBook; // 不走循环直接调写口时（测试）自备一本
   Referee.createRun = createRun;
 })(typeof window !== 'undefined' ? window : globalThis);

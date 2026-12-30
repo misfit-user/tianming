@@ -183,6 +183,11 @@ const quietDown = (c) => { c.P.conf.actorFloors = { 奏疏: 0, 文事: 0, 来信
     assert.equal(single, 0);
     const t = X.taken(D);
     assert.equal(t.people, true); assert.equal(t.sides['后金'], true, '皇太极自己动过了'); assert.ok(!t.sides['葡萄牙·澳门']);
+    // 裁判开卷前替各方和各人想的那一次：动过的势力、玩家这一方的人都不再问；关了照旧两次都问
+    const asked = async () => { const got = []; await d.TM.Referee.Movers.ask(D, { orders: '', call: async (q) => { got.push(q.messages[0].text); return { ok: true, text: '[]' }; } }); return got; };
+    const lean = await asked(); assert.equal(lean.length, 1); assert.ok(!lean[0].includes('■ 后金')); assert.match(lean[0], /■ 朝鲜/);
+    d.P.conf.actorsEnabled = false; const full = await asked(); d.P.conf.actorsEnabled = true;
+    assert.equal(full.length, 2); assert.ok(full.some((t) => t.includes('■ 后金'))); assert.ok(full.some((t) => t.includes('■ 魏忠贤')));
     // 回合之间替各方主事人拿主意的、替十几个人编心路的（还改人的心思），也让开；关了照旧。有约书等着他答复的才请他，演员还答不了约书
     const pol = d.TM.PoliticalActions, jin = D.facs.find((f) => f.name === '后金');
     const asks = () => [pol.askable(jin).length > 0, d.CharArcs.shouldAdvance()];

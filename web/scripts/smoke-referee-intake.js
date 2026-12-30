@@ -12,7 +12,7 @@ function setup(){
   c.P.conf.npcAiPrecision=true;
   ['tm-faction-books','tm-faction-offices','tm-faction-npc-settings','tm-faction-npc-llm-decision',
     'tm-agent-kernel','tm-referee-docket','tm-referee-context','tm-referee-journal','tm-referee-loop','tm-referee-writes',
-    'tm-referee-write-project','tm-matters','tm-timeline','tm-turn-recorder','tm-referee-pending','tm-referee-intake','tm-referee-history'].forEach(f=>c.load(f+'.js'));
+    'tm-matters','tm-timeline','tm-turn-recorder','tm-referee-pending','tm-referee-intake','tm-referee-history'].forEach(f=>c.load(f+'.js'));
   const area=(id,n)=>({id,name:id,factionId:'fa',publicTreasury:{money:{stock:n,available:n,used:0,quota:n}}});
   g.adminHierarchy={fa:{factionId:'fa',factionName:'甲国',divisions:[area('甲州',100),area('乙州',70),area('丙州',80)]}};
   const accounts=g.adminHierarchy.fa.divisions.map(x=>({id:'region:'+x.id,kind:'physical',factionId:'fa',source:{kind:'region',id:x.id}}));
@@ -64,7 +64,7 @@ async function gaps(){
   const out=await run.go(),receipts=run.receipts();
   assert.equal(receipts.length,4,JSON.stringify(out));
   assert(!receipts[0].ok&&!receipts[0].gap);
-  assert.match(receipts[2].content,/聚合量.*地块/);
+  assert.match(receipts[2].content,/各地合出来的.*地方民心/);
   assert(receipts.every(r=>!r.changed));
   assert(tr.finish('cancelled'));
   const saved=await R.Journal.find(journal.store,journal),rows=R.Intake.gaps(a.intake);

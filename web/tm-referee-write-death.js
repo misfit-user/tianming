@@ -93,16 +93,14 @@
   Referee.Writes.define({
     name: 'death',
     field: 'character_deaths',
-    description: '生死：让一个人死，或诈死（明面上死、实则藏匿）。各方的人都认，写他的全名或编号；认不出、同名的不落，回执给候选。' +
-      '死因写这回合怎么死的（谁所杀、因何而死）；病故、寿终、自尽这类没有这回合起因的，要有出处才落。' +
-      '落了记在调卷开着的那件下，或 matter 写明的那件。死者的官职出缺、所统的军、所领的势力由落账代码照规矩办，回执里写明。',
+    description: '生死：让一个人死，或诈死（明面上死、实则藏匿）。cause 写这回合怎么死的、谁所杀；病故、寿终、自尽这类没有这回合起因的，要有出处才落。官职出缺、所统的军、所领的势力照规矩办，回执写明。',
     parameters: {
       type: 'object',
       properties: {
-        who: { type: 'string', description: '谁：全名或编号' },
-        kind: { type: 'string', enum: ['死', FAKE], description: '死；诈死是明面上死、实则藏匿' },
-        cause: { type: 'string', description: '死因：这回合怎么死的' },
-        matter: { type: 'string', description: '记在哪一件下（件号）；不写就记在调卷开着的那件' }
+        who: { type: 'string', description: '谁' },
+        kind: { type: 'string', enum: ['死', FAKE] },
+        cause: { type: 'string', description: '这回合怎么死的' },
+        matter: Referee.Writes.MATTER
       },
       required: ['who', 'kind', 'cause'],
       additionalProperties: false

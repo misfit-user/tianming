@@ -186,26 +186,27 @@
         _assertSettlementOwner(ctx);
       }
     } catch(_dxE) { _rethrowCriticalFinalizeFailure('faction-derived-ledgers', _dxE, ctx); }
-    if (_isRefereeTurn(ctx)) return ctx; // The old NPC producers have not been adapted to this receipt input.
-    try {
+    if (_isRefereeTrial(ctx)) return ctx; // 隔离预演不往外写
+    var _refereeMain = _isRefereeTurn(ctx); // 裁判模式：各方朝里的上奏、下诏、朝议、任免由各方自己拿主意、裁判判（tm-referee-movers.js），不走这四支按模板掷骰子的；每月收支、两回合之间各人自己的行动照跑
+    if (!_refereeMain) try {
       if (typeof window !== 'undefined' && window.TM && TM.FactionNpcMemorial && TM.FactionNpcMemorial.generate) {
         await Promise.resolve(TM.FactionNpcMemorial.generate());
         _assertSettlementOwner(ctx);
       }
     } catch(_npcmE) { _rethrowCriticalFinalizeFailure('npc-memorial', _npcmE, ctx); }
-    try {
+    if (!_refereeMain) try {
       if (typeof window !== 'undefined' && window.TM && TM.FactionNpcEdict && TM.FactionNpcEdict.generate) {
         await Promise.resolve(TM.FactionNpcEdict.generate());
         _assertSettlementOwner(ctx);
       }
     } catch(_npceE) { _rethrowCriticalFinalizeFailure('npc-edict', _npceE, ctx); }
-    try {
+    if (!_refereeMain) try {
       if (typeof window !== 'undefined' && window.TM && TM.FactionNpcChaoyi && TM.FactionNpcChaoyi.generate) {
         await Promise.resolve(TM.FactionNpcChaoyi.generate());
         _assertSettlementOwner(ctx);
       }
     } catch(_npccyE) { _rethrowCriticalFinalizeFailure('npc-chaoyi', _npccyE, ctx); }
-    try {
+    if (!_refereeMain) try {
       if (typeof window !== 'undefined' && window.TM && TM.FactionNpcOffice && TM.FactionNpcOffice.generate) {
         await Promise.resolve(TM.FactionNpcOffice.generate());
         _assertSettlementOwner(ctx);

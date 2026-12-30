@@ -755,55 +755,22 @@
   Referee.Writes.define({
     name: 'person',
     field: 'char_updates',
-    description: '一个人的事，kind 写哪种。心性：items 写几样，每样写哪样（' + Referee.Writes.PERSON_STATS.join('、') + '）、往哪边动（升、降）、' +
-      '动多少（轻、中、重、极，折成增减 2、5、10、18）；落账一笔有上限：忠诚看推演模式（严格史实 10、轻度史实 15、演义 20），' +
-      '野心和智力、武勇、军事、政务、管理、魅力、外交、仁厚 15，压力、正统 20；到 0、100 为止，已到顶、到底的那一样没有改动。' +
-      '同一件下同一人同一样同方向已落过一笔的，再写先不落（疑似重复），真是另一笔在 again 写明缘由。' +
-      '玩家所扮的人忠诚、正统落账不改，写了不落（别的几样另写一笔）。' +
-      '立场：stance 写改成什么（一句短的称谓或主张，' + STANCE_MAX + ' 字以内，如「主战」「阉党文臣」「牛党魁首」），前因后果写进缘由；' +
-      '已是这个立场的没有改动；玩家所扮的人的立场不改（玩家自己定），写了不落。' +
-      '行止：to 写去哪（舆图上的地名，' + TO_MAX + ' 字以内），为什么去写进缘由；两头都在舆图上的上路，路上逐日走、到期才到，回执写约几日到；' +
-      '同一块地、玩家定了调动即刻抵达的直接到。已在那里、已在赴那里途中的没有改动；在途的人去处就在脚下的不落（止步还没有写法）；' +
-      '舆图上认不出的去处不落。玩家所扮的人所在由玩家自己定，不落；赴任、约见途中的那一程归任官、约见管，不落。下狱、被俘的人押送照写。' +
-      '改投：join 写投哪一方（势力编号或全名），how 写怎么改投的（' + Object.keys(JOIN_HOW).join('、') + '），落账照它重置对新主的忠诚' +
-      '（反正、获救 62，投奔 42，兵败降、被俘降、胁从 30）。已是那一方的人没有改动；玩家所扮的人改投由玩家自己定，不落；一方之主改投不落' +
-      '（先写继承立新主，举国归附的写称臣或灭亡）。落账只改所属和忠诚，原任的官位、掌的军、下狱被俘、身上的爵不跟着动，回执列出来：军带不带过去另写 army。' +
-      '封爵、夺爵、晋爵、袭爵：爵记在人身上（世袭的爵、不世袭的荣衔），照爵名认。封爵：title 写爵名（' + TITLE_MAX + ' 字以内），hereditary 写世袭、不世袭；' +
-      '已有这个爵的没有改动；落账忠诚 +5。夺爵：title 写去哪个爵；落账忠诚 −15、压力 +10。晋爵：was 写原来那个爵、title 写晋成什么，只去 was 那一个；' +
-      'hereditary 不写的照原来那个爵；落账忠诚 +3。by 写哪一方封的、夺的（势力编号或全名），不写是这人所在的那一方；写的不是他所在的那一方' +
-      '（宗主封藩王这类），忠诚不动。袭爵：from 写袭谁的（已殁的那人，编号或全名），title 写哪个爵，照那人身上记的原样记上；' +
-      '那个爵不世袭的，集权不到一半照袭，不然落账不收（流爵收回）；出处在世的不落（生前让爵的写夺爵、封爵）；那个爵已有人从同一人袭了的不落' +
-      '（死时照家里定的继承人自动袭的也算）。玩家所扮的人照落，忠诚不动。已殁的人不封（追封还没有写法）。' +
-      '授出身、加衔、记功、记过：出身是入仕所凭（哪条路、什么等第、荣衔），功名是政绩（升迁照它）。授出身：via 写由哪条路（' + Object.keys(VIA).join('、') + '），' +
-      'tier 写等第，照出身那本的阶梯（不写是缺省：门荫荫生、纳赀例监、军功武举、吏进吏员、特赐进士；军功还可写武进士，特赐还可写举人、贡生、监生、生员）；' +
-      '出身只升不降：已是这个出身的没有改动，不比原有的高的不落（革去功名还没有写法）；原有的荣衔照留。' +
-      '加衔：honor 写' + HONORS.join('、') + '之一（科名归科举）；已有的没有改动。' +
-      '记功：degree 写功有多大（轻、中、重、极，折成近期功绩 2、5、10、18，往后按月化进功名）；近期功绩有上限，已满的没有改动。' +
-      '记过：fault 写哪种过（' + Object.keys(FAULTS).join('、') + '），照失职表直接减功名（办砸 −60 到丧师 −1000），到 0 为止；功名已是 0 的没有改动。' +
-      '记功、记过同一件下同一人已落过一笔的，再写先不落（疑似重复），真是另一笔在 again 写明。玩家所扮的人照落（出身是别人授的、功过是别人评的）。' +
-      '立志、进展、遂志、弃志：人记着的目标，至多 ' + GOAL_MAX + ' 个，各有编号、哪类、长志、近步、进展（0～100）、要紧（1～10）；只记一句目标的旧档，那一句编号 goal_0。' +
-      '立志：aim 写长远要什么（一句话，' + AIM_MAX + ' 字以内），sort 写哪类（' + Object.keys(GOAL_SORT).join('、') + '），step 写眼下这一步（可缺），' +
-      'priority 写要紧（不写是 5）；已有这个目标的没有改动；已有 ' + GOAL_MAX + ' 个的不落，先遂志或弃志去掉一个。' +
-      '进展：goal 写哪个目标（编号；有同号的写长志原话），way 写进、退，degree 写多少（轻、中、重、极，折成进展 2、5、10、18，到 0、100 为止），' +
-      'step 写新的近步，priority 写新的要紧，至少写一样；没变的没有改动；同一件下同一个目标同方向已落过一笔的，再写先不落，真是另一笔在 again 写明。' +
-      '进展到了 100 不自己算成，成了的写遂志。遂志：成了；弃志：放下、作罢（事过了、人没了、心变了）；两样都去掉这个目标、记一条大事记，他自己的记忆裁判不写。' +
-      '玩家所扮的人的目标由玩家自己定，不落。' +
-      '俘还：被俘的人回来，how 写怎么回来的（' + Object.keys(BACK_HOW).join('、') + '）；只认放还那本记的被俘（交战那本只记了为谁所俘的阵上将领不认，不落）。' +
-      'by 写执者是哪一方（势力编号或全名，可缺；档里记了执者的要对得上，没记的照它记）。to 写回哪（舆图上的地名，' + TO_MAX + ' 字以内）：' +
-      '玩家那一方的人可缺（回朝廷所在：京城，京城陷着就去新君、监国那里），别方的人要写。回来即刻到（不走路），解除被俘，经过记进被俘的经历；' +
-      '被俘的是玩家所扮的人，监国撤。赎还：ransom 写赎金（money 银两、grain 粮石、cloth 布匹，不小于 0 的整数，至少一样），purse 写从国库还是内帑出' +
-      '（不写是国库），付不起的不落；赎金入执者那一方的库。只赎玩家那一方的人（别的方出钱赎人还没有写法：人放回来了写放还）；执者认不出是哪一方、已亡的不赎。' +
-      '逃归是他自己逃的：玩家所扮的人逃归，只在玩家自己要逃时写（成不成你判）；放还、救回、赎还玩家所扮的人照落。他自己的记忆裁判不写。' +
-      'who 写编号或全名，side 写哪一方（可缺，写了只在那一方里认），各方的人都认，玩家那一方也照办；已殁的不落（诈死的照落）；' +
-      '没编号又有同名的分不清，不落。回执写实数。落了记在调卷开着的那件下，或 matter 写明的那件。',
+    description: '一个人的事，kind 写哪种，别的几样只写那一种用得着的。已殁的人不收。\n' +
+      '心性：items 一样一条，写升降和轻重。一笔有上限：忠诚 10～20（看推演模式），别的 15～20。\n' +
+      '立场：stance。行止：to 写舆图上的地名，上路走，走到才算到。\n' +
+      '改投：join 投哪一方，how 怎么投的，对新主的忠诚照它重定。官、军、爵不跟着动，回执列出来；带兵过去另写 army。一方之主不改投：易主写 succession，举国归附写 diplomacy 的称臣或 fall。\n' +
+      '封爵、夺爵、晋爵、袭爵：title 写爵名；封爵写 hereditary，晋爵写 was，袭爵写 from。封了忠诚升，夺了忠诚大跌。\n' +
+      '授出身：via、tier，只升不降。加衔：honor。记功：degree，往后按月化进功名。记过：fault，照失职表直接减功名。\n' +
+      '立志：aim、sort，一人至多 ' + GOAL_MAX + ' 个目标。进展：goal，再写 way 和 degree、step、priority 里要动的。遂志（成了）、弃志（作罢）：goal，这个目标就撤下。\n' +
+      '俘还：被俘的人回来，how 写怎么回来的，to 写回哪。赎还写 ransom、purse，只赎玩家那一方的人；玩家所扮的人逃归，只在玩家自己要逃时写。',
     parameters: {
       type: 'object',
       properties: {
-        who: { type: 'string', description: '谁：编号或全名' },
-        side: { type: 'string', description: '哪一方的人（势力编号或全名）；可缺，写了只在那一方里认' },
-        kind: { type: 'string', enum: KINDS, description: '哪种：' + KINDS.join('、') },
+        who: { type: 'string', description: '谁' },
+        side: { type: 'string', description: '他是哪一方的' },
+        kind: { type: 'string', enum: KINDS },
         items: {
-          type: 'array', minItems: 1, maxItems: Referee.Writes.PERSON_STATS.length, description: '心性哪几样，一样一条。只有心性写',
+          type: 'array', minItems: 1, maxItems: Referee.Writes.PERSON_STATS.length, description: '心性',
           items: {
             type: 'object',
             properties: {
@@ -815,33 +782,32 @@
             additionalProperties: false
           }
         },
-        stance: { type: 'string', description: '立场改成什么：一句短的称谓或主张（' + STANCE_MAX + ' 字以内）。只有立场写' },
-        to: { type: 'string', description: '去哪、回哪：舆图上的地名（' + TO_MAX + ' 字以内）。行止写；俘还写回哪（玩家那一方的人可缺）' },
-        join: { type: 'string', description: '投哪一方：势力编号或全名。只有改投写' },
-        how: { type: 'string', enum: Object.keys(JOIN_HOW).concat(Object.keys(BACK_HOW)), description: '改投：怎么改投的（' + Object.keys(JOIN_HOW).join('、') + '）；' +
-          '俘还：怎么回来的（' + Object.keys(BACK_HOW).join('、') + '）。改投、俘还写' },
-        title: { type: 'string', description: '爵名（' + TITLE_MAX + ' 字以内）：封爵封什么、夺爵去哪个、晋爵晋成什么、袭爵袭哪个。只有爵位几种写' },
-        was: { type: 'string', description: '原来那个爵，晋了以后去掉它。只有晋爵写' },
-        hereditary: { type: 'string', enum: HEREDITARY, description: '世袭还是不世袭：封爵要写；晋爵不写的照原来那个爵' },
-        by: { type: 'string', description: '封爵、夺爵、晋爵：哪一方封的、夺的（势力编号或全名），不写是这人所在的那一方；俘还：执者是哪一方（可缺）' },
-        from: { type: 'string', description: '袭谁的爵：已殁的那人，编号或全名。只有袭爵写' },
-        via: { type: 'string', enum: Object.keys(VIA), description: '授出身由哪条路。只有授出身写' },
-        tier: { type: 'string', description: '授的等第，照出身那本的阶梯（不写是那条路的缺省）。只有授出身写' },
-        honor: { type: 'string', enum: HONORS, description: '加哪个荣衔。只有加衔写' },
-        degree: { type: 'string', enum: Referee.Writes.DEGREES, description: '记功：功有多大，折成近期功绩 2、5、10、18；进展：进退多少，折成进展 2、5、10、18。轻、中、重、极。记功、进展写' },
-        fault: { type: 'string', enum: Object.keys(FAULTS), description: '哪种过，减多少照失职表。只有记过写' },
-        aim: { type: 'string', description: '长远要的是什么：一句话（' + AIM_MAX + ' 字以内）。只有立志写' },
-        sort: { type: 'string', enum: Object.keys(GOAL_SORT), description: '哪类目标。只有立志写' },
-        step: { type: 'string', description: '眼下这一步（近步）：一句话（' + AIM_MAX + ' 字以内）。立志可缺；进展写了就改成它' },
-        priority: { type: 'integer', description: '要紧：1～10 的整数（立志不写是 5）。立志、进展写' },
-        goal: { type: 'string', description: '哪个目标：编号（有同号的写长志原话）。进展、遂志、弃志写' },
-        way: { type: 'string', enum: Object.keys(GOAL_WAY), description: '进展往哪边：进、退。只有进展写' },
-        ransom: { type: 'object', description: '赎金：money 银两、grain 粮石、cloth 布匹，不小于 0 的整数，至少一样大于 0。只有俘还的赎还写',
+        stance: { type: 'string', description: '一句短的称谓或主张，' + STANCE_MAX + ' 字以内' },
+        to: { type: 'string', description: '行止去哪，俘还回哪（玩家那一方的人不写就回朝廷所在）' },
+        join: { type: 'string', description: '投哪一方' },
+        how: { type: 'string', enum: Object.keys(JOIN_HOW).concat(Object.keys(BACK_HOW)), description: '改投：' + Object.keys(JOIN_HOW).join('、') + '；俘还：' + Object.keys(BACK_HOW).join('、') },
+        title: { type: 'string', description: '爵名，' + TITLE_MAX + ' 字以内' },
+        was: { type: 'string', description: '晋爵：原来那个爵' },
+        hereditary: { type: 'string', enum: HEREDITARY, description: '封爵要写；晋爵不写就照原来的' },
+        by: { type: 'string', description: '爵位：哪一方封的、夺的，不写是他所在那一方；俘还：执者是哪一方' },
+        from: { type: 'string', description: '袭谁的爵：已殁的那人' },
+        via: { type: 'string', enum: Object.keys(VIA), description: '由哪条路' },
+        tier: { type: 'string', description: '等第，如 进士、举人、贡生、监生、生员；不写照那条路的缺省' },
+        honor: { type: 'string', enum: HONORS },
+        degree: { type: 'string', enum: Referee.Writes.DEGREES, description: '记功：功多大；进展：动多少' },
+        fault: { type: 'string', enum: Object.keys(FAULTS) },
+        aim: { type: 'string', description: '长远要什么，一句话，' + AIM_MAX + ' 字以内' },
+        sort: { type: 'string', enum: Object.keys(GOAL_SORT) },
+        step: { type: 'string', description: '眼下这一步，' + AIM_MAX + ' 字以内' },
+        priority: { type: 'integer', description: '要紧 1～10，不写是 5' },
+        goal: { type: 'string', description: '目标编号，或长志原话' },
+        way: { type: 'string', enum: Object.keys(GOAL_WAY) },
+        ransom: { type: 'object', description: '赎金，至少一样',
           properties: { money: { type: 'integer' }, grain: { type: 'integer' }, cloth: { type: 'integer' } }, additionalProperties: false },
-        purse: { type: 'string', enum: Object.keys(PURSE), description: '赎金从哪出：国库、内帑（不写是国库）。只有俘还的赎还写' },
-        reason: { type: 'string', description: '缘由：这回合为什么动、为什么改，前因后果' },
-        again: { type: 'string', description: '心性、记功、记过、进展：这件下已落过同一人同一样（进展是同一个目标）同方向的一笔、这笔真是另一笔的，写明缘由（又一次受赏、又一回遭贬……）' },
-        matter: { type: 'string', description: '记在哪一件下（件号）；不写就记在调卷开着的那件' }
+        purse: { type: 'string', enum: Object.keys(PURSE), description: '从哪出，不写是国库' },
+        reason: { type: 'string', description: '前因后果' },
+        again: { type: 'string', description: '同一件里又来一笔时，为什么不是重复' },
+        matter: Referee.Writes.MATTER
       },
       required: ['who', 'kind', 'reason'],
       additionalProperties: false

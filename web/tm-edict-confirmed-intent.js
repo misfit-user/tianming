@@ -22,7 +22,7 @@
   const frame=g=>{
     if (g!==w.GM||g?.running!==true||!stable(g._campaignId)||!stable(g._timelineId)||
         TM.Referee?.Rehearsal?.partition?.())return null;
-    const who=TM.Seat?.namedPlayerAuthority?.(g), ruler=TM.Referee?.Civic?.sovereign?.(g);
+    const who=TM.Seat?.namedPlayerAuthority?.(g), ruler=TM.EdictOrigin?.sovereign(g);
     if(who?.ruler!==true||!ruler||who.a.id!==ruler.actor||who.f.id!==ruler.side||
        !stable(ruler.actor)||!stable(ruler.side))return null;
     return {campaign:g._campaignId,timeline:g._timelineId,actor:ruler.actor,side:ruler.side};
@@ -30,8 +30,7 @@
   const quota=g=>{
     const k=w.P?.keju;
     return k?.enabled===true&&k.currentExam==null&&k.currentEnke==null&&g._savedKeju==null&&quotaValid(k.quotaPerExam)&&
-      (k._quotaBaseline==null||Number.isFinite(k._quotaBaseline)&&k._quotaBaseline>=50&&k._quotaBaseline<=1500)&&
-      TM.Referee?.Civic?.canReport?.(k,'_lastQuotaRuling',g.turn)?k.quotaPerExam:null;
+      (k._quotaBaseline==null||Number.isFinite(k._quotaBaseline)&&k._quotaBaseline>=50&&k._quotaBaseline<=1500)?k.quotaPerExam:null;
   };
   const council=(g,f,key)=>{
     if(!stable(key)||!Array.isArray(g.customPolicies))return null;
@@ -49,7 +48,7 @@
       return from!==null&&quotaValid(raw.to)&&from!==raw.to?{kind:'quota',from,to:raw.to}:null;
     }
     if(shape(raw,['kind','toId'])&&raw.kind==='dispatch')
-      return TM.Referee?.Civic?.edictTransit?.recipient?.(g,f,raw.toId)||null;
+      return TM.EdictOrigin?.recipient(g,f,raw.toId)||null;
     if(shape(raw,['kind','name'])&&raw.kind==='enact'&&typeof raw.name==='string'&&allowedName.test(raw.name)&&
        (!g.customPolicies||Array.isArray(g.customPolicies)&&!g.customPolicies.some(p=>p?.name===raw.name||p?.id===raw.name)))
       return {kind:'enact',name:raw.name};

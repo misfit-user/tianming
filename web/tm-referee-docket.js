@@ -25,6 +25,7 @@
 
   function str(v) { return v == null ? '' : String(v); }
   function copy(v) { return v == null ? v : JSON.parse(JSON.stringify(v)); }
+  function words(list) { return (Array.isArray(list) ? list : []).map(str).filter(Boolean).slice(0, 12); }
   function unfinished(item) { return item.status === 'open' || item.status === 'active'; }
 
   /**
@@ -57,13 +58,15 @@
         keys: Array.isArray(raw.keys) ? raw.keys.map(str) : [],
         publicKeys: !added && raw.known && Array.isArray(raw.publicKeys) ? raw.publicKeys.map(str).filter(Boolean) : [],
         note: str(raw.note),
+        orders: !added && Array.isArray(raw.orders) ? raw.orders.map(str).filter(Boolean) : [], // 玩家诏令的原文：结案时令核照它对
         from: added ? '增补' : str(raw.from), // 来处：写前闸按它开关写口（推2-4，3.7）；增补的一律是「增补」，工具怎么说都不算
         known: !added && !!raw.known, // 增补的是推演当中才冒出来的，玩家本来不知道，工具怎么说都不算
         hasHiddenSource: added ? true : !!raw.hasHiddenSource,
         publicBasis: !added && raw.known && raw.publicBasis && typeof raw.publicBasis === 'object' ? copy(raw.publicBasis) : null,
         publicBases: !added && raw.known && Array.isArray(raw.publicBases) ? copy(raw.publicBases) : [],
         status: 'open', returns: 0, blocks: 0, refusals: 0,
-        result: null, account: '', reason: '', by: '', publicNotice: '', publicRef: ''
+        result: null, account: '', reason: '', by: '', publicNotice: '', publicRef: '',
+        outcome: '', unmet: []                    // 玩家的令：部分办成（partial）、结了而没动实账（paper），没落的是哪几样（令核给的，照玩家自己的诏令说，可给他看）
       };
       list.push(item); byId[id] = item;
       return item;
@@ -126,18 +129,20 @@
         if (!(how && how.keepCurrent)) currentId = item.id;
         return { ok: true, item: copy(item) };
       },
-      close: function(id, done) { done = done || {}; return settle(find(id), 'closed', { result: done.result == null ? null : copy(done.result), account: str(done.account) }, 'close'); },
-      fail: function(id, reason) { return settle(find(id), 'failed', { reason: str(reason), by: 'check' }, 'fail'); },
+      close: function(id, done) { done = done || {}; return settle(find(id), 'closed', { result: done.result == null ? null : copy(done.result), account: str(done.account), outcome: str(done.outcome), unmet: words(done.unmet), report: str(done.report) }, 'close'); },
+      // more：by 是谁标的（缺省结案核；裁判自己报未办成的是 model），unmet 是没落的哪几样
+      fail: function(id, reason, more) { more = more || {}; return settle(find(id), 'failed', { reason: str(reason), by: str(more.by || 'check'), unmet: words(more.unmet), report: str(more.report) }, 'fail'); },
       defer: defer,
       // 结案核退回一次；退回到上限还不符，再来一次就标未成（3.7）
-      ret: function(id, reason) {
+      ret: function(id, reason, unmet) {
         var item = find(id);
         if (!unfinished(item)) return { ok: false, reason: item.id + ' ' + STATUS[item.status], item: copy(item) };
         if (item.returns >= limits.returns) {
-          var f = settle(item, 'failed', { reason: '退回 ' + item.returns + ' 次仍对不上：' + str(reason), by: 'check' }, 'fail');
+          var f = settle(item, 'failed', { reason: '退回 ' + item.returns + ' 次仍对不上：' + str(reason), by: 'check', unmet: words(unmet) }, 'fail');
           return { ok: true, failed: true, item: f.item };
         }
         item.returns++;
+        item.unmet = words(unmet);
         moved('return', item, { count: item.returns, reason: str(reason) });
         return { ok: true, failed: false, count: item.returns, item: copy(item) };
       },

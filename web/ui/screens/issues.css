@@ -64,6 +64,8 @@
 .av-mhead { display: flex; align-items: baseline; justify-content: space-between; gap: .375rem; }
 .av-owner { font-style: normal; font-size: var(--fs-1); padding: 0 .3125rem; color: var(--shiqing); box-shadow: inset 0 0 0 1px var(--paper-edge); white-space: nowrap; }
 .av-meta { color: var(--ink-soft); }
+.av-ledgers .av-card + .av-card { margin-top: .625rem; }
+.av-rows { margin: .25rem 0 0; padding: 0 0 0 1.125rem; font-size: var(--fs-2); line-height: 1.8; color: var(--ink-soft); }
 .av-none { margin: 3rem 0; text-align: center; letter-spacing: .3em; color: var(--ink-faint); }
 
 /* 邸报全卷 */

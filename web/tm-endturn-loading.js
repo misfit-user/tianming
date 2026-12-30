@@ -765,6 +765,7 @@
     }
     var parts = [];
     if (d.text) parts.push(d.text);
+    if (d.spentText) parts.push(d.spentText);
     if (d.state === 'historian') parts.push('史官编次成文中');
     else if (d.waiting) parts.push(d.waiting);
     else if (d.replaying) parts.push('续办重放已完成轮次');
@@ -826,7 +827,7 @@
       var progEl = document.createElement('p');
       progEl.className = 'tm-ref-pause-prog';
       var progText = (info.progress && info.progress.text) ? info.progress.text : '';
-      progEl.textContent = progText + (info.rounds ? ('（已推 ' + info.rounds + ' 轮）') : '');
+      progEl.textContent = progText + (info.spentText ? '（' + info.spentText + '）' : info.rounds ? ('（已推 ' + info.rounds + ' 轮）') : '');
 
       var acts = document.createElement('div');
       acts.className = 'tm-ref-pause-acts';

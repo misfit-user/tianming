@@ -94,8 +94,37 @@
     if (need.length && n > 1) return '还缺「' + need.slice(0, 16).join('、') + '」，同类条条都有；照一条现成的写：' + Paths.short(peers[0], 500);
     return '';
   }
+  function called(x) { return isBox(x) ? str(x.id) || str(x.name) : ''; }
+  // 整块换上去：原有的不许丢，里头碰到不归这里改的一样拦。引擎自己的下划线账看不见，替它带过去
+  function swap(at, old, next, depth) {
+    if (!isBox(old) || !isBox(next) || Array.isArray(old) !== Array.isArray(next) || depth > 8) return '';
+    var list = Array.isArray(old), gone = list ? old.filter(function(x) { return called(x) && !next.some(function(y) { return called(y) === called(x); }); }).map(function(x) { return str(x.name) || str(x.id); })
+      : Object.keys(old).filter(function(k) { return k.charAt(0) !== '_' && old[k] != null && next[k] === undefined; });
+    if (gone.length) return '整块换会丢了「' + gone.slice(0, 8).join('、') + (gone.length > 8 ? '」等 ' + gone.length + ' 样' : '」') + '：往里写到要改的那一项；真要去掉的，一条条 remove';
+    var keys = Object.keys(next);
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i], x = next[k], was = list ? old.filter(function(y) { return called(x) && called(y) === called(x); })[0] : old[k], here = at + '.' + (list ? str(isBox(x) && x.name) || k : k);
+      if (list && was === undefined) continue;
+      if (same(was, x)) continue;
+      var no = barred(here) || swap(here, was, x, depth + 1);
+      if (no) return no;
+    }
+    if (!list) Object.keys(old).forEach(function(k) { if (k.charAt(0) === '_' && next[k] === undefined) next[k] = old[k]; });
+    return '';
+  }
+  // 同一个人、一方、一军，别处也挂着他的（旧名册、某处的引用）：认的是他本人，只许从他自己那本改
+  function alias(g, h) {
+    var root = String(h.trail[0].key);
+    if (/^(?:chars|facs|armies)$/.test(root)) return '';
+    for (var i = 0; i < h.trail.length; i++) {
+      var v = h.trail[i].value, book = isBox(v) && !Array.isArray(v) && ['chars', 'facs', 'armies'].filter(function(k) { return (g[k] || []).indexOf(v) >= 0; })[0];
+      if (book) return '这就是 ' + book + '.' + (str(v.name) || str(v.id)) + ' 本身，写那条路径';
+    }
+    return '';
+  }
   function judge(g, h, next) {
     var old = h.value, kin = Paths.kin(h), last = h.trail[h.trail.length - 1];
+    if (isBox(old) && isBox(next) && h.trail.length === 1) return '这是整本账，不整本换；往里写到要改的那一项，或 push、remove 一条条改';
     if (typeof next === 'string' && CODE.test(next) || isBox(next) && CODE.test(JSON.stringify(next))) return '不收会运行的代码';
     if (isBox(next) && isBox(old) && JSON.stringify(old).length > JSON_MAX) return '这一处东西多，不整本换；往里写到要改的那一项，或 push、remove 一条条改';
     if (isBox(next) && JSON.stringify(next).length > JSON_MAX) return '一处最多写 ' + JSON_MAX + ' 字，分开写';
@@ -106,7 +135,7 @@
     } else if (typeOf(next) !== typeOf(old) && !kin.some(function(x) { return typeOf(x) === typeOf(next); })) {
       return '原来是' + typeOf(old) + '（' + Paths.short(old, 60) + '），同类也没有写成' + typeOf(next) + '的';
     }
-    var bad = bounds(h, old, next, kin) || (isBox(next) ? shape(next, isBox(old) && typeOf(old) === typeOf(next) ? [old] : kin) : '');
+    var bad = bounds(h, old, next, kin) || (isBox(next) ? shape(next, isBox(old) && typeOf(old) === typeOf(next) ? [old] : kin) || swap(h.at, old, next, 0) : '');
     return bad;
   }
 
@@ -343,8 +372,8 @@
     if (f.hits.length > HIT_MAX) return { error: where + '命中 ' + f.hits.length + ' 处，太多了，加条件' };
     e.at = f.at; e.many = f.many; e.hits = f.hits;
     for (var i = 0; i < f.hits.length; i++) {
-      var h = f.hits[i], at = h.at, mine = Ledgers.is(at), no = mine ? (LOCKED[0][0].test(at) ? LOCKED[0][1] : '') : barred(at), route = routeOf(e.op, at), next;
-      if (no) return { error: where + no };
+      var h = f.hits[i], at = h.at, mine = Ledgers.is(at), no = mine ? (LOCKED[0][0].test(at) ? LOCKED[0][1] : '') : barred(at) || alias(g, h), route = routeOf(e.op, at), next;
+      if (no) return { error: where + (no.charAt(0) === '「' ? '' : '「' + at + '」') + no };
       if (e.op === 'add') {
         if (typeof e.value !== 'number' || !isFinite(e.value)) return { error: where + '：add 的 value 是增减多少，写数' };
         if (typeof h.value !== 'number') return { error: where + '「' + at + '」现在不是数（' + Paths.short(h.value, 60) + '），不能加减' };

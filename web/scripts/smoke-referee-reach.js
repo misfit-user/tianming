@@ -122,6 +122,39 @@ if (!process.argv[2]) {
     assert.match((await call('viewDocket', {})).text, /^【案单状态】共 2 件/);
   });
 
+  await test(scenario + '·看账：能只看一个写口的；别件也动过同一处的，合起来只算自己的，另说眼下是多少', async () => {
+    const at = 'eraState.contextDescription';
+    ok('m1', at, 'set', '一'); ok('m2', at, 'set', '二'); ok('m1', at, 'set', '三'); ok('m2', at, 'set', '四');
+    const m1 = (await call('viewDocket', { changes: 'm1' })).text;
+    assert(m1.includes('→ 「三」（改了 2 次；眼下是 「四」，别处也动过）'), m1);
+    const edits = (await call('viewDocket', { changes: 'edit' })).text;
+    assert(/^【这回合落的账】edit 共 7 笔/.test(edits), edits);
+    assert.match((await call('viewDocket', { changes: 'treasury' })).text, /treasury 还没有落过账/);
+    assert.match((await call('viewDocket', { changes: 'm9' })).reason, /没有 m9/);
+  });
+
+  await test(scenario + '·改账不拆底：整本账不整换，整块换不许丢东西、不许夹带归别处管的，同一个人从别处挂着的路径改不了', async () => {
+    const a = G.chars.find((x) => !x.isPlayer && x.alive !== false && x.name && G.chars.filter((y) => y.name === x.name).length === 1), copy = (v) => JSON.parse(JSON.stringify(v, (k, x) => (k.charAt(0) === '_' ? undefined : x)));
+    const refuse = async (why, path, value, op) => { const was = JSON.stringify([a, G.vars, G.currency, G.fiscalConfig]), r = await call('edit', { matter: 'm1', reason: '试', edits: [{ path, op: op || 'set', value }] }); assert(!r.ok, path + ' 不该收：' + r.text); assert.match(r.reason, why, path); assert.equal(JSON.stringify([a, G.vars, G.currency, G.fiscalConfig]), was); };
+    for (const k of ['vars', 'currency', 'culturalWorks', 'harem', 'classes']) if (G[k]) await refuse(/整本账|东西多/, k, Array.isArray(G[k]) ? [] : {});
+    await refuse(/整块换会丢了|东西多/, 'chars.' + a.name, { name: a.name, loyalty: 1 });
+    G.testBox = { who: a, 名: '盒' };
+    await refuse(/这就是 chars\..+ 本身/, 'testBox.who.alive', false);
+    await refuse(/这就是 chars\..+ 本身/, 'testBox.who.loyalty', 1);
+    delete G.testBox;
+    const find = (list, up) => (list || []).reduce((hit, d) => hit || (d.positions || []).filter((p) => p.name && p.holder && G.officeTree.indexOf(d) >= 0 && JSON.stringify(p).length < 5000).map((p) => ['officeTree.' + d.name + '.positions.' + p.name, p])[0], null);
+    const seat = find(G.officeTree);
+    if (seat) {
+      await refuse(/用 office|东西多/, seat[0], Object.assign(copy(seat[1]), { holder: '伪人' }));
+      const mark = seat[1]._mark = { 留: 1 }, r = await call('edit', { matter: 'm1', reason: '试', edits: [{ path: seat[0], op: 'set', value: Object.assign(copy(seat[1]), { duties: '专管一事' }) }] });
+      assert(r.ok && r.changed, r.reason);
+      const now = R.Paths.find(G, seat[0]).hits[0].value;
+      assert.equal(now.duties, '专管一事'); assert.deepEqual(plain(now._mark), mark, '引擎自己的账丢了');
+    }
+    const taxes = (G.fiscalConfig.taxList || []).filter((t) => t.name);
+    if (taxes.length > 1) await refuse(/整块换会丢了|东西多/, 'fiscalConfig.taxList', copy(taxes.slice(1)));
+  });
+
   const L = 'customLedgers.义军名册', rows = () => G.customLedgers.义军名册.data;
   await test(scenario + '·册子：立一本、添一条、改一条、照条件改、删一条都走 edit；栏目自定；记到第几期跟着走', async () => {
     assert.match(s.edit('m1', L + '.data', 'push', { name: '王二' }).reason, /还没有的册子先立/);

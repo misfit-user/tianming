@@ -196,7 +196,6 @@
   var _tmXmlText = _EFP._tmXmlText;
   var _tmHiddenMoveForMemory = _EFP._tmHiddenMoveForMemory;
   var _applyMwList = _EFP._applyMwList;
-  var _memWriteFallbackFromNarrative = _EFP._memWriteFallbackFromNarrative;
   var _tmNormFactionName = _EFP._tmNormFactionName;
   var _tmPlayerFactionNameList = _EFP._tmPlayerFactionNameList;
   var _tmIsMarkedPlayerFaction = _EFP._tmIsMarkedPlayerFaction;
@@ -374,10 +373,8 @@
                 && typeof NpcMemorySystem !== 'undefined' && NpcMemorySystem.remember) {
               var _msImp = (_msLd >= 5 || _msSd >= 5) ? 6 : (_msLd >= 3 || _msSd >= 3) ? 5 : 4;
               var _msMood = String(ms.mood || '');
-              var _msEmo = /怒|恨|愤|忿/.test(_msMood) ? '怒'
-                         : /悲|忧|沮|郁|惧|惊|惶/.test(_msMood) ? '忧'
-                         : /喜|悦|慰|敬|奋/.test(_msMood) ? '喜'
-                         : ((parseInt(ms.loyalty_delta) || 0) < 0 ? '忧' : '平');
+              // 心绪写的正是记忆认得的那几样就照记，别的只看忠诚升降，不从字里猜
+              var _msEmo = /^(?:喜|怒|忧|惧|恨|敬|平)$/.test(_msMood.trim()) ? _msMood.trim() : ((parseInt(ms.loyalty_delta) || 0) < 0 ? '忧' : '平');
               try { NpcMemorySystem.remember(ms.name, String(ms.reason).slice(0, 40), _msEmo, _msImp, '', { source: 'intuition', type: 'general', _moodShift: true }); } catch(_msmE) {}
             }
           });
@@ -412,8 +409,7 @@
               if (_hmBuf.length < 10) _hmBuf.push({ actor: _hmp.actor, text: String(_hmp.text).slice(0, 60) });
               // ★暗中行动者须自记其谋(方向B补漏·hidden_moves 隐于公开叙事外·兜底扫不到·②失败即彻底丢)·确定性给行动者留记忆
               if (typeof NpcMemorySystem !== 'undefined' && NpcMemorySystem.remember) {
-                var _hmType = /背叛|叛|谋|阴谋|通敌|篡|弑/.test(_hmp.text) ? 'betrayal' : 'general';
-                try { NpcMemorySystem.remember(_hmp.actor, '暗中：' + String(_hmp.text).slice(0, 36), '平', 5, '', { source: 'intuition', type: _hmType, _hiddenMove: true }); } catch(_hmE) {}
+                try { NpcMemorySystem.remember(_hmp.actor, '暗中：' + String(_hmp.text).slice(0, 36), '平', 5, '', { source: 'intuition', type: 'general', _hiddenMove: true }); } catch(_hmE) {}
               }
             }
           });
@@ -916,7 +912,7 @@
             _dbg('[MemWrite] 回写', _mwCount, '条 NPC 记忆·', (pMW.arc_updates||[]).length, '个 arc 更新·', (pMW.causal_edges||[]).length, '条因果');
             // ★截断续写(方向B加强)·繁忙回合 sc_memwrite 输出易被 length 截断→后半 memory_writes 丢失·
             //   检测到 length/max_tokens 截断且已录入部分→补【一次】续写·告知已录入者令其只补未录入的涉事 NPC(去重·不重复)·
-            //   再截断则止(交由前四层兜底:①结构化/心绪/暗流 + 叙事真空兜底)。
+            //   再截断则止(交由前四层兜底:①结构化/心绪/暗流)。
             var _mwFinish = (dataMW && dataMW.choices && dataMW.choices[0] && (dataMW.choices[0].finish_reason || dataMW.choices[0].stop_reason)) || '';
             if ((_mwFinish === 'length' || _mwFinish === 'max_tokens') && Object.keys(_mwCovered).length > 0) {
               try {
@@ -937,13 +933,11 @@
                   var _contN = _applyMwList(_contP.memory_writes, _mwCovered, true);
                   _dbg('[MemWrite] 截断续写·补录', _contN, '条(已录入', _covList.length, '人)');
                 }
-              } catch(_contErr) { _dbg('[MemWrite] 续写失败(不影响·后有兜底):', _contErr); }
+              } catch(_contErr) { _dbg('[MemWrite] 续写失败(不影响):', _contErr); }
             }
           }
         }
       } catch(eMW) { _dbg('[MemWrite] 失败:', eMW); /* P8.1 post-turn·静默失败不抛 */ }
-      // ★真空兜底·置于 catch 之后·无论通道②成功/截断/静默失败均执行·补②漏掉的叙事涉事 NPC(不依赖 AI)
-      try { _memWriteFallbackFromNarrative(p1, (GM._postTurnJobs && typeof GM._postTurnJobs.turn === 'number') ? GM._postTurnJobs.turn : undefined); } catch(_fbE) { try { _dbg('[MemWrite] fallback 失败:', _fbE); } catch(__) {} }
       }); }); // end SC_MEMWRITE (queued post-turn)
 
       // ── Branch B · 势力·经济·军事专项（_runSubcallBatch 已内部 concurrency=3）──
@@ -1169,7 +1163,7 @@
           _newArmiesT.forEach(function(a){
             tp18 += '  ' + a.name + (a._pendingMilitarySizing ? '·兵额未定（诏书未写明，请按朝廷财力与募兵规制给出合理实额）' : '·诏定兵' + (a.soldiers||0)) + (a.special ? '·来头:' + String(a.special).slice(0,40) : '') + '\n';
           });
-          tp18 += '  → 仅在实募时用 supplementary_army_changes 的 soldiers_delta 报新增人数（兵额未定的从 0 补起，已入册人数勿重复申报），注明所属势力与招募事由。费用由系统按实募人数结算，不另报开销。\n';
+          tp18 += '  → 仅在实募时用 supplementary_army_changes 的 soldiers_delta 报新增人数（兵额未定的从 0 补起，已入册人数勿重复申报），注明所属势力与招募事由；从别处调入的写 action:"reinforce"，不算实募。费用由系统按实募人数结算，不另报开销。\n';
         }
         tp18 += '\n【铁律·势力军事自主】\n';
         tp18 += '· 非玩家势力（后金/察哈尔/朝鲜/郑氏/流民/外族等）的军队·由你自主推演其军事行动：扩张/掠袭/征服/防御/内争/联盟/背叛\n';

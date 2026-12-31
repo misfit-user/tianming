@@ -2089,8 +2089,8 @@ function _ltDoIntercept(l, hostileFacs) {
     content: _canRead ? (l.content||'') : '（密函已截获但无法破译内容）',
     urgency: l.urgency||'normal', letterType: l.letterType||'personal',
     encrypted: !_canRead,
-    militaryRelated: _canRead && ((l.content||'').indexOf('兵') >= 0 || (l.content||'').indexOf('军') >= 0 || l.letterType === 'military_order'),
-    diplomaticRelated: _canRead && ((l.content||'').indexOf('盟') >= 0 || (l.content||'').indexOf('使') >= 0)
+    militaryRelated: _canRead && l.letterType === 'military_order',
+    diplomaticRelated: _canRead && (l.letterType === 'diplomatic' || l.letterType === 'diplomatic_dispatch')
   });
   if (GM._interceptedIntel.length > 30) GM._interceptedIntel.shift();
 
@@ -2112,7 +2112,7 @@ function _ltDoIntercept(l, hostileFacs) {
   }
 
   // ── 反应链 4：叙事记账·让玩家通过多个渠道知情 ──
-  var _isMilitary = l.letterType === 'military_order' || (_canRead && ((l.content||'').indexOf('兵') >= 0 || (l.content||'').indexOf('军') >= 0));
+  var _isMilitary = l.letterType === 'military_order';
   var _isDiplomatic = l.letterType === 'diplomatic' || l.letterType === 'diplomatic_dispatch';
   var _date = (typeof getTSText === 'function') ? getTSText(GM.turn) : '';
   // 起居注：玩家几乎一定能看到

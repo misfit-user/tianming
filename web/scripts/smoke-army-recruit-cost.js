@@ -231,9 +231,8 @@ async function checkRecruitment(sc) {
   assert(paidFor(900) && left.soldiers === 8000 && right.soldiers === 31000, 'I 唯一军号可消歧，也不信旧诏建标记');
   const unchanged = book();
   for (const invalid of [
-    inc, { name: left.name, armyId: left.id, soldiers_delta: 100 },
+    inc,
     { ...inc, name: npc.name, armyName: paid.name }, { ...inc, name: paid.name, army: npc.name },
-    { name: left.name, armyId: left.id, delta: 100, reason: '叙事军队数值补录', source: 'narrative.army_fields' },
     { ...inc, name: '无籍营' }, { ...inc, name: paid.name, faction: other.name },
     { ...inc, name: paid.name, armyId: right.id }, { ...inc, armyId: 'missing' },
     { ...inc, faction: player, owner: other.name }, { ...inc, faction: player, factionId: 'missing' },
@@ -273,18 +272,21 @@ async function checkRecruitment(sc) {
       left.soldiers === 8700 && left.faction === player && paidFor(2100), 'J 同名绝对兵额下调只写核准的目标军');
   }
 
-  for (const reason of ['援兵', '增援', '援军']) {
+  for (const action of ['reinforce', 'transfer', '调入']) {
     const expected = left.soldiers + 100;
-    await sc18([], [{ name: left.name, armyId: left.id, soldiers_delta: 100, reason }]);
-    assert(left.soldiers === expected && paidFor(2100), 'J SC18 ' + reason + '不是新募，正常调入而不计价');
+    await sc18([], [{ name: left.name, armyId: left.id, soldiers_delta: 100, action, reason: '招募新兵' }]);
+    assert(left.soldiers === expected && paidFor(2100), 'J SC18 action 写 ' + action + '就是调入，不计价；缘由里有「招募」也不改');
   }
+  const unsaid = left.soldiers + 100;
+  await sc18([], [{ name: left.name, armyId: left.id, soldiers_delta: 100, reason: '援兵' }]);
+  assert(left.soldiers === unsaid && paidFor(2200), 'J SC18 没写 action 的照实募算，不从缘由的字里猜');
 
   const firstCount = left.soldiers;
   for (const identity of [{ faction: other.name }, { armyId: right.id }, { armyId: right.id, faction: other.name }]) {
     const expected = right.soldiers - 100;
     await sc18([], [{ name: left.name, soldiers_delta: -100, reason: '病损', ...identity }]);
     assert(right.soldiers === expected && left.soldiers === firstCount && left.faction === player &&
-      right.faction === other.name && paidFor(2100), 'K 同名减员只写消歧后的军队，不能借机改隶');
+      right.faction === other.name && paidFor(2200), 'K 同名减员只写消歧后的军队，不能借机改隶');
   }
   const lossBook = book();
   for (const identity of [{}, { armyId: left.id, faction: other.name }, { armyId: 'not-registered' },

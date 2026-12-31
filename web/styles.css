@@ -3813,25 +3813,6 @@ body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:999;o
 .sjc-ty-edict{color:var(--color-foreground-secondary);margin-bottom:0.3rem;line-height:1.7;}
 .sjc-ty-actors{font-size:12px;color:var(--ink-300,#9d917d);}
 .sjc-ty-actors .party{color:var(--gold-400);}
-/* 一致性附录 */
-.sjc-cnst{margin-top:1.2rem;}
-.sjc-cnst-fold{border:1px solid rgba(192,64,48,0.25);border-radius:4px;background:linear-gradient(to bottom,rgba(192,64,48,0.04),rgba(20,15,10,0.02));overflow:hidden;}
-.sjc-cnst-fold>summary{cursor:pointer;padding:8px 14px;display:flex;align-items:center;gap:10px;background:rgba(192,64,48,0.08);user-select:none;list-style-position:inside;flex-wrap:wrap;}
-.sjc-cnst-t{color:var(--vermillion-400);font-weight:bold;font-size:13px;font-family:var(--font-serif);letter-spacing:0.06em;}
-.sjc-cnst-meta{color:var(--color-foreground-secondary);font-size:12px;}
-.sjc-cnst-mode{padding:2px 8px;border-radius:10px;font-size:11px;}
-.sjc-cnst-mode.strict{background:rgba(80,160,80,0.15);color:#7ab07a;}
-.sjc-cnst-mode.fb{background:rgba(184,154,83,0.15);color:var(--gold-400);}
-.sjc-cnst-body{padding:12px 16px;font-size:12.5px;color:var(--color-foreground-secondary);}
-.sjc-cnst-cap{color:var(--ink-300,#9d917d);margin-bottom:4px;font-size:12px;}
-.sjc-cnst-pill{display:inline-block;padding:2px 8px;margin:2px;background:rgba(192,64,48,0.12);border:1px solid rgba(192,64,48,0.3);border-radius:10px;font-size:11.5px;color:var(--vermillion-400);}
-.sjc-cnst-dom{margin:6px 0;padding:6px 10px;background:rgba(184,154,83,0.05);border-left:2px solid var(--gold-400);font-size:12.5px;}
-.sjc-cnst-dom-hd{color:var(--gold-400);font-weight:bold;margin-bottom:3px;}
-.sjc-cnst-row{color:var(--color-foreground-secondary);padding:2px 0;}
-.sjc-cnst-more{color:var(--ink-300,#9d917d);font-size:11.5px;padding:2px 0;}
-.sjc-cnst-none{color:var(--ink-300,#9d917d);font-style:italic;}
-.sjc-cnst-foot{margin-top:10px;padding-top:8px;border-top:1px dashed rgba(184,154,83,0.2);color:var(--ink-300,#9d917d);font-size:11.5px;line-height:1.6;}
-.sjc-cnst-foot code{color:var(--gold-400);}
 /* 新卷体内·后人戏说印章让位（「弘」印 absolute 压正文首字·截图自审定罪） */
 .sjc-vol .tr-houren-box{padding-left:46px;}
 /* 矮视口（笔记本 768 高等）：竖排题签纵向放不下·签转紧凑横条·骑缝章缩位 */

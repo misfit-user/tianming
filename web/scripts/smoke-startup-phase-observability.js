@@ -45,7 +45,7 @@ replyRetryModules.forEach(name=>assert.strictEqual(scriptNames.filter(src=>src==
 assert(!scriptNames.some(src=>/^tm-emergency-recovery-/.test(src)),'回合复核与应急推演的模块不再加载');
 // 11-11 撤「势力按需取数」：势力调度由绑定的真人按职任一次问完，工具模块不再加载
 // 民变旧三件套与旧演绎层 11-21 删旧时删了（民变在 tm-revolt-cases / rising / band）
-const retiredModules=['tm-faction-decision-tools.js','tm-revolt-entity.js','tm-revolt-inference.js'];
+const retiredModules=['tm-faction-decision-tools.js','tm-revolt-entity.js','tm-revolt-inference.js','tm-huji-governance-loop.js','tm-party-class-ecology.js'];
 retiredModules.forEach(name=>assert(!scriptNames.includes(name),name+' 不再加载'));
 const enactedOrderModules=['tm-agent-world-editor.js','tm-social-formation.js','tm-imperial-orders.js','tm-personal-memory-recall.js','tm-live-context.js','tm-tax-policy.js'];
 requestControls.concat(enactedOrderModules).forEach(name=>assert.strictEqual(scriptNames.filter(src=>src===name).length,1,name+' loads exactly once'));

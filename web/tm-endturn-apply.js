@@ -482,7 +482,7 @@
   }
   // 讲和（推演两分·推2b-3 新写）：裁判的写口「和战」经落账器在一次原子写里调它（设 _landFactionWarPeace）。
   //   先立一份按当局模板或明定月数的停战之约，后撤兵。禁战直接读这份约，不另加一份禁战期。
-  //   落了回 true。过回合的回写照字眼转讲和、停战的也调它（routeFactionEventWar）
+  //   落了回 true。势力自治事件写明停战的也调它（routeFactionEventPact）
   function _tmLandFactionWarPeace(row) {
     if (!row || !row.from || !row.to) return 'missing sides';
     if (typeof CasusBelliSystem === 'undefined' || typeof TreatySystem === 'undefined') return 'war system unavailable';
@@ -1421,31 +1421,12 @@
     _tmItemNews(item, wasAcquired, item.name, ic.reason);
     return true;
   }
-  // 自治叙事留在事件簿；条约只交给选定种类的原写主，未成不挡整回合。
-  var _TM_FE_NOWAR = /(?:避免|免于|不敢|不愿|不欲|不肯|不再|无意|拒绝|拒不|反对|劝阻|谏阻|阻止|暂缓|推迟|尚未|并未|未曾|未敢|勿|欲|拟|图谋|谋划|密谋|筹划|请求|奏请|主张|力主|扬言|威胁)[^，。；,;！!？?]{0,6}(?:宣战|开战)/;
-  function _tmRouteFactionEventWar(fe) {
-    if (!fe) return;
-    var events = global.TM.FactionWarEvents;
-    var hasOutcome = Object.prototype.hasOwnProperty.call(fe, 'diplomaticOutcome');
-    // 明确的条约结构优先于叙事。未决、矛盾或不认得的结构不能回退猜约/猜战。
-    if (hasOutcome && fe.diplomaticOutcome !== null) {
-      var confirmed = events.pactOutcome(fe);
-      return confirmed ? events.pact(fe, confirmed, _tmWarsBetween) : 'pact not agreed';
-    }
-    // 含宣战字样但未成的，不能把来由中的“同盟、停战”再当成立约。
-    var act = String(fe.action || '');
-    if (/宣战|开战/.test(act)) {
-      var canonical = events.declaringAction(fe);
-      if (!/宣战|开战/.test(canonical) || _TM_FE_NOWAR.test(canonical)) return 'war not declared';
-      return events.declare(fe, _tmCommitFactionWar, _tmPublishFactionWar);
-    }
-    // 旧推演结果兼容；显式 null 不是旧格式，不再从文本推断。
-    var legacy = hasOutcome ? null : events.pactOutcome(fe);
-    if (legacy) return events.pact(fe, legacy, _tmWarsBetween);
-    // 遣使朝贡只记叙事；宗藩变更另走 vassal_changes。
-    if (act.indexOf('朝贡') >= 0) return 'tribute requires vassal_changes';
+  // 自治叙事留在事件簿；条约照 diplomaticOutcome 写明的交给原写主，未成不挡整回合。开战不从行为的字里认，走各势力自己的决断。
+  function _tmRouteFactionEventPact(fe) {
+    var events = global.TM.FactionWarEvents, kind = events.pactOutcome(fe);
+    return kind ? events.pact(fe, kind, _tmWarsBetween) : 'pact not agreed';
   }
-  ns.routeFactionEventWar = _tmRouteFactionEventWar;
+  ns.routeFactionEventPact = _tmRouteFactionEventPact;
   // 确定性到期任务的共同账头。旧模式用原先次序；试验先按同一事实立案，再把其余原待办交旧写主。
   ns.advancePoliticalLedger = function(strict) {
     var ledger = global.TM && global.TM.NPC && global.TM.NPC.ActionLedger;
@@ -1542,8 +1523,7 @@
         if (playerInner && typeof NpcMemorySystem !== 'undefined') {
           var _innerChar = (GM.chars || []).find(_tmIsPlayerChar);
           if (_innerChar) {
-            var _innerEmo = /痛|苦|忧|恨|怒|惧|恐|悲|泪/.test(playerInner) ? '忧' : /喜|乐|慰|畅|笑/.test(playerInner) ? '喜' : '平';
-            _tmRememberResolvedChar(_innerChar, playerInner, _innerEmo, 6);
+            _tmRememberResolvedChar(_innerChar, playerInner, '平', 6);
           }
         }
         if (TM.EdictEffects) TM.EdictEffects.applyAuxiliary(GM, ctx);
@@ -2274,18 +2254,6 @@
 
         applyCharacterDeaths(p1);  // R100 抽出·原 220 行 if-block → tm-ai-apply-deaths.js
 
-        // 检测AI叙事中的怀孕事件（从shizhengji中提取）
-        if (typeof HaremSettlement !== 'undefined' && GM.chars) {
-          var _pregKeywords = /(\S{1,4})(有孕|怀孕|有喜|身怀六甲|珠胎暗结)/;
-          var _pregMatch = (shizhengji || '').match(_pregKeywords);
-          if (_pregMatch) {
-            var _pregMother = findCharByName(_pregMatch[1]);
-            if (_pregMother && (typeof _tmIsPlayerConsort === 'function' ? _tmIsPlayerConsort(_pregMother) : _pregMother.spouse === true)) {
-              HaremSettlement.registerPregnancy(_pregMother.name);
-            }
-          }
-        }
-
         // 处理角色属性变化（AI直接调整个体角色忠诚/野心等）
         if (p1.char_updates && Array.isArray(p1.char_updates)) {
           // 落法抽成了 landCharUpdate（推演两分·推2b-3 人物一，见文件开头），这里逐条调它；记忆那句照旧留在这里
@@ -2309,7 +2277,7 @@
           p1.faction_changes.forEach(function(fc) { var r = _tmLandFactionChanges(fc,{batch:p1}); if (r !== true) _tmRecordSemanticFailure('faction_changes', fc.name, r); });
         }
 
-        // ── 处理势力自治事件 ──（照约查违约挪进 routeFactionEventWar：真宣战的那一件才查）
+        // ── 处理势力自治事件 ──
         if (p1.faction_events && Array.isArray(p1.faction_events)) {
           p1.faction_events.forEach(function(fe) {
             if (!fe.actor || !fe.action) return;
@@ -2331,62 +2299,11 @@
             addEB('势力·' + _feTag, fe.actor + (fe.target ? '→' + fe.target : '') + '：' + fe.action + (fe.result ? '(' + fe.result + ')' : ''));
             _dbg('[FactionEvent/' + _feTag + '] ' + fe.actor + ' → ' + (fe.target || '自身') + ': ' + fe.action);
 
-            // ── 机械系统自动路由 ──
-            var _act = (fe.action || '').toLowerCase();
-            // 宣战、立约 → 战事、盟约那本（照字眼转的那几样抽成 routeFactionEventWar）
-            _tmRouteFactionEventWar(fe);
-            // 行军 → MarchSystem
-            if ((_act.indexOf('行军') >= 0 || _act.indexOf('调军') >= 0 || _act.indexOf('进军') >= 0) && typeof MarchSystem !== 'undefined' && MarchSystem._getConfig().enabled) {
-              var _marchArmy = (GM.armies||[]).find(function(a) { return a.name === fe.actor || a.faction === fe.actor; });
-              if (_marchArmy && fe.target) {
-                MarchSystem.createMarchOrder(_marchArmy, _marchArmy.garrison || _marchArmy.location || fe.actor, fe.target, fe.geoData || null);
-              }
-            }
-            // 政变/叛乱 → 势力实力大幅变动
-            if (_act.indexOf('政变') >= 0 || _act.indexOf('叛乱') >= 0 || _act.indexOf('篡位') >= 0) {
-              var _coupFac = findFacByName(fe.actor);
-              if (_coupFac) {
-                _coupFac.strength = Math.max(5, (_coupFac.strength||50) - 15); // 内部动荡大减实力
-                if (fe.result && (fe.result.indexOf('成功') >= 0 || fe.result.indexOf('胜') >= 0)) {
-                  // 政变成功——可能更换首领
-                  if (fe.newLeader) _tmSetFactionLeaderCanonical(_coupFac, fe.newLeader, fe.reason || fe.result || '政变成功', 'faction_events.newLeader');
-                  _coupFac.strength = Math.min(100, (_coupFac.strength||30) + 10); // 稳定后回升
-                }
-              }
-            }
-            // 改革 → 实力缓慢提升（但可能引发内部不满）
-            if (_act.indexOf('改革') >= 0 || _act.indexOf('变法') >= 0) {
-              var _reformFac = findFacByName(fe.actor);
-              if (_reformFac) _reformFac.strength = Math.min(100, (_reformFac.strength||50) + 2);
-            }
-            // 征兵 → 军事力量增长
-            if (_act.indexOf('征兵') >= 0 || _act.indexOf('扩军') >= 0) {
-              var _recFac = findFacByName(fe.actor);
-              if (_recFac && _recFac.militaryStrength) {
-                _recFac.militaryStrength = Math.round(_recFac.militaryStrength * 1.1);
-              }
-            }
-            // 围城 → SiegeSystem
-            if ((_act.indexOf('围城') >= 0 || _act.indexOf('攻城') >= 0 || _act.indexOf('围困') >= 0) && typeof SiegeSystem !== 'undefined' && SiegeSystem._getConfig().enabled) {
-              var _siegeArmy = (GM.armies||[]).find(function(a) { return a.name === fe.actor || a.faction === fe.actor; });
-              if (_siegeArmy) {
-                // 三层读取：AI事件字段 → AI geoData → 地图区域 → 默认值
-                var _siegeRegion = (P.map&&P.map.regions||[]).find(function(r){return (r.id||r.name)===fe.target;});
-                var _geo = fe.geoData || {};
-                var _divFort = 0;
-                try { // 2026-06-12: 建筑工役引擎写的 division.fortLevel（城墙/敌台完工档位）进围城读链
-                  if (GM.adminHierarchy) Object.keys(GM.adminHierarchy).forEach(function(_fk){
-                    var _fh = GM.adminHierarchy[_fk]; if (!_fh || !_fh.divisions) return;
-                    (function _wk(_ds){ _ds.forEach(function(_d){
-                      if (_d && _d.name === fe.target && _d.fortLevel > _divFort) _divFort = _d.fortLevel;
-                      if (_d && _d.children) _wk(_d.children); if (_d && _d.divisions) _wk(_d.divisions);
-                    }); })(_fh.divisions);
-                  });
-                } catch(_) {}
-                var _siegeFort = fe.fortLevel || _geo.fortLevel || _divFort || (_siegeRegion ? (_siegeRegion.passLevel||0) : 2);
-                var _siegeGarrison = fe.garrison || _geo.garrison || (_siegeRegion ? (_siegeRegion.troops||3000) : 3000);
-                SiegeSystem.createSiege(_siegeArmy, fe.target || '未知城池', _siegeFort, _siegeGarrison);
-              }
+            // 立约照 diplomaticOutcome；换首领照 newLeader；实力增减只认上面的 strength_effect。行军、围城、政变、改革、征兵不从行为的字里认
+            _tmRouteFactionEventPact(fe);
+            if (fe.newLeader) {
+              var _newLed = findFacByName(fe.actor);
+              if (_newLed) _tmSetFactionLeaderCanonical(_newLed, fe.newLeader, fe.reason || fe.result || '势力更立', 'faction_events.newLeader');
             }
           });
         }
@@ -3105,14 +3022,6 @@
                             ch.officialTitle = _ocSeat ? pos.name : oc.position;
                             ch.title = _ocSeat ? pos.name : (oc.dept + oc.position);
                           }
-                          // 举主追踪——从reason中提取"由某某举荐"
-                          if (oc.reason) {
-                            var _jzMatch = (oc.reason||'').match(/由(.{1,6})举荐|(.{1,6})推荐/);
-                            if (_jzMatch) {
-                              ch._recommendedBy = _jzMatch[1] || _jzMatch[2];
-                              ch._recommendTurn = GM.turn;
-                            }
-                          }
                           if (typeof recordCharacterArc === 'function') recordCharacterArc(oc.person, 'appointment', '\u4EFB' + oc.dept + oc.position);
                           if (typeof CorruptionEngine !== 'undefined' && CorruptionEngine.markAsRecentAppointment) {
                             CorruptionEngine.markAsRecentAppointment(ch);
@@ -3258,7 +3167,7 @@
                       } else if (oc.action === 'dismiss') {
                         var dismissed = pos.holder;
                         var _pairedMoveExit = dismissed ? _officeMoveExitMap[_tmOfficeDismissKey(oc.dept, oc.position, dismissed)] : null;
-                        var _isMoveExit = !!_pairedMoveExit || _tmIsNonPunitiveOfficeExitReason(oc.reason);
+                        var _isMoveExit = !!_pairedMoveExit;
                         // 新模型：把该任职者从 actualHolders 移除，留占位
                         if (dismissed && typeof _offDismissPerson === 'function') _offDismissPerson(pos, dismissed);
                         else pos.holder = '';
@@ -5142,12 +5051,6 @@
     })(nodes || []);
     return found;
   }
-  function _tmIsNonPunitiveOfficeExitReason(reason) {
-    var text = String(reason || "");
-    if (!text) return false;
-    if (/罪|贪|赃|劾|弹|罢|黜|夺|革|免职|下狱|系狱|流放|处决|赐死|失职|问罪|查办|处分/.test(text)) return false;
-    return /升任|晋升|擢|超擢|迁任|迁转|转任|调任|改任|补授|拜|授|入阁|起复|外放|赴任/.test(text);
-  }
   function _tmBuildOfficeMoveExitMap(G, p1) {
     var map = {};
     if (!G || !p1 || !Array.isArray(p1.office_changes)) return map;
@@ -5167,9 +5070,7 @@
         var act = oa.action || "appoint";
         return act === "appoint" || act === "transfer" || act === "promote";
       }) || null;
-      if (paired || _tmIsNonPunitiveOfficeExitReason(oc.reason)) {
-        map[_tmOfficeDismissKey(oc.dept, oc.position, holder)] = paired || { action: "office_move", reason: oc.reason || "" };
-      }
+      if (paired) map[_tmOfficeDismissKey(oc.dept, oc.position, holder)] = paired; // 是不是平调，看有没有写明的新任，不从免职缘由的字里猜
     });
     return map;
   }

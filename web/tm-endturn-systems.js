@@ -553,26 +553,8 @@ async function _endTurn_updateSystems(timeRatio, zhengwen, opts) {
     throw e;
   }
 
-  // 6.885 检查科举筹办完成
-  if(GM.keju && GM.keju.preparingExam && zhengwen) {
-    // 检查AI是否在正文中提到科举筹办完成、科举开考等关键词
-    var kejuCompleteKeywords = ['科举.*?开考', '科举.*?举办', '科举.*?完成', '科举.*?如期', '贡院.*?开启', '考生.*?入场', '放榜'];
-    var isKejuComplete = kejuCompleteKeywords.some(function(keyword) {
-      return new RegExp(keyword).test(zhengwen);
-    });
-
-    if(isKejuComplete) {
-      _dbg('[科举] AI推演显示科举筹办完成，准备开考');
-      GM.keju.preparingExam = false;
-      // 在下一回合自动触发科举考试
-      setTimeout(function() {
-        if(P.keju && P.keju.enabled && !P.keju.currentExam) {
-          _dbg('[科举] 自动触发科举考试');
-          startKejuExam();
-        }
-      }, 2000);
-    }
-  }
+  // 旧档里的「筹办中」早没有谁来收，清掉，免得科举的按钮一直灰着
+  if (GM.keju && GM.keju.preparingExam) GM.keju.preparingExam = false;
   _markSystemStage('historyAndTriggers', '历史与触发检查', _historyChecksTimingStart);
 
   // 6.89 更新职位系统（品位晋升）

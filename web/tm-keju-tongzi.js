@@ -4,7 +4,7 @@
  * tm-keju-tongzi.js — Phase G·G5·童子科主 runner + 御前问对 + 抚摩大典 + 两 archetype 长尾
  *
  * paradigm·跟 G4 fanyi.js 同·更小 (G5 罕见性·1-3 人/cohort)
- *   - 自然 trigger (G1 tongzi 已 ship·5% prob·10 年 cooldown) / Path B 礼部 wendui / Path C 诏令
+ *   - 自然 trigger (G1 tongzi 已 ship·5% prob·10 年 cooldown) / Path B 礼部 wendui
  *   - 1 试·御前问对 (背诵/默写/即兴)·spawn 童子进士入翰林见习
  *   - 抚摩大典 LLM·温情·皇帝亲抚发顶·赐金钏 (跟其他 3 大典风格完全不同)
  *   - 两 archetype 长尾·early_genius_died (40%/turn health -30) / late_bloomer (career +10 年)
@@ -23,7 +23,7 @@
  *   _kjG5RunFumoCeremony / ResumeIfPending
  *   _kjG5TongziHealthTick (long-tail)
  *   _kjG5GetTongziToneHint / ParseTongziFromEdictText / ScanCtxInputEdictsForTongzi
- *   _kjG5OnTongziApprovedViaEdict / MaybeResetCrossScenarioFields
+ *   _kjG5MaybeResetCrossScenarioFields
  */
 (function() {
   'use strict';
@@ -663,73 +663,6 @@
   }
 
   // ════════════════════════════════════════════════════════════════
-  // §11·诏令 parser (Path C)
-  // ════════════════════════════════════════════════════════════════
-
-  function _kjG5ParseTongziFromEdictText(text) {
-    if (!text) return null;
-    // F4·放宽·加 早慧/英才科/少年科/童试·全含"童/慧/少年/才"·避撞日常奖励诏书
-    if (!/童子科|神童|荐神童|童子荐举|童试|早慧|早惠|少年科|英才科/.test(text)) return null;
-    // F6·negative gate·扫时政记时 AI 可能写"议罢童子科/未开/搁置"·skip
-    if (/议罢童子科|罢童子科|未开童子科|停童子科|废童子科|搁置童子科|驳童子科|不准开童子科|反对童子科|拒开童子科/.test(text)) {
-      return null;
-    }
-    var subtype = '_player_edict';
-    if (/州县|荐举|藩司|府县/.test(text)) subtype = 'recommendation';
-    else if (/钦点|圣恩|亲擢/.test(text)) subtype = 'royal-recognition';
-    return {
-      type: 'tongzi',
-      category: 'tongzi',
-      subtype: subtype,
-      text: text,
-      historyPath: ({
-        'recommendation':    '州县荐举',
-        'royal-recognition': '钦点神童',
-        '_player_edict':     '无故强荐'
-      })[subtype]
-    };
-  }
-
-  function _kjG5ScanCtxInputEdictsForTongzi(edicts) {
-    if (!edicts) return [];
-    var out = [];
-    if (typeof edicts === 'string') {
-      var a = _kjG5ParseTongziFromEdictText(edicts);
-      if (a) out.push(a);
-    } else if (typeof edicts === 'object') {
-      // F1·加 'other'·御案"其他"栏的童子科诏书也要扫
-      ['political', 'military', 'diplomatic', 'economic', 'other'].forEach(function(key) {
-        var t = edicts[key];
-        if (t && typeof t === 'string') {
-          var a2 = _kjG5ParseTongziFromEdictText(t);
-          if (a2) { a2._sourceCategory = key; out.push(a2); }
-        }
-      });
-      if (Array.isArray(edicts)) {
-        edicts.forEach(function(e) {
-          var t2 = (typeof e === 'string') ? e : (e && e.text);
-          if (!t2) return;
-          var a3 = _kjG5ParseTongziFromEdictText(t2);
-          if (a3) out.push(a3);
-        });
-      }
-    }
-    return out;
-  }
-
-  function _kjG5OnTongziApprovedViaEdict(action) {
-    if (!_isG5Enabled()) return;
-    var td = {
-      examType:    'tongzi',
-      subtype:     action.subtype || '_player_edict',
-      reason:      '陛下下诏·' + (action.historyPath || ''),
-      initiative:  'edict',
-      historyPath: action.historyPath
-    };
-    _kjG5OnTongziApproved(td.subtype, td);
-  }
-
-  // ════════════════════════════════════════════════════════════════
   // §12·cross-scenario reset
   // ════════════════════════════════════════════════════════════════
 
@@ -743,11 +676,6 @@
      '_tongziPlatformDisasterFired'].forEach(function(k) {
       if (GM[k] !== undefined) delete GM[k];
     });
-  }
-
-  // L1·DEFERRED·跟 G3/G4 同
-  function _kjG5GetTongziFamilyTinyiAffinityBonus(charName, topic) {
-    return 0;
   }
 
   // ════════════════════════════════════════════════════════════════
@@ -1170,11 +1098,7 @@
     window._kjG5ResumeFumoCeremonyIfPending   = _kjG5ResumeFumoCeremonyIfPending;
     window._kjG5TongziHealthTick              = _kjG5TongziHealthTick;
     window._kjG5GetTongziToneHint             = _kjG5GetTongziToneHint;
-    window._kjG5ParseTongziFromEdictText      = _kjG5ParseTongziFromEdictText;
-    window._kjG5ScanCtxInputEdictsForTongzi   = _kjG5ScanCtxInputEdictsForTongzi;
-    window._kjG5OnTongziApprovedViaEdict      = _kjG5OnTongziApprovedViaEdict;
     window._kjG5MaybeResetCrossScenarioFields = _kjG5MaybeResetCrossScenarioFields;
-    window._kjG5GetTongziFamilyTinyiAffinityBonus = _kjG5GetTongziFamilyTinyiAffinityBonus;
     window._kjG5DeriveTongziTitle             = _kjG5DeriveTongziTitle;
     window._kjG5DeriveTongziArchetype         = _kjG5DeriveTongziArchetype;
     // G5 v2·新 expose
@@ -1214,11 +1138,7 @@
       _kjG5ResumeFumoCeremonyIfPending:   _kjG5ResumeFumoCeremonyIfPending,
       _kjG5TongziHealthTick:              _kjG5TongziHealthTick,
       _kjG5GetTongziToneHint:             _kjG5GetTongziToneHint,
-      _kjG5ParseTongziFromEdictText:      _kjG5ParseTongziFromEdictText,
-      _kjG5ScanCtxInputEdictsForTongzi:   _kjG5ScanCtxInputEdictsForTongzi,
-      _kjG5OnTongziApprovedViaEdict:      _kjG5OnTongziApprovedViaEdict,
       _kjG5MaybeResetCrossScenarioFields: _kjG5MaybeResetCrossScenarioFields,
-      _kjG5GetTongziFamilyTinyiAffinityBonus: _kjG5GetTongziFamilyTinyiAffinityBonus,
       _kjG5DeriveTongziTitle:             _kjG5DeriveTongziTitle,
       _kjG5DeriveTongziArchetype:         _kjG5DeriveTongziArchetype,
       _kjG5GetArchetypeSpawnProfile:      _kjG5GetArchetypeSpawnProfile,

@@ -149,7 +149,7 @@
   // pipeline 的 post-ai-edict 只按标记幂等跳过，避免自检之后再出现未审计写入。
   function _applyAgentDeterministicInputs(ctx, gm) {
     ctx = ctx || {}; ctx.input = ctx.input || {}; ctx.results = ctx.results || {};
-    var out = { edictActions: 0, keywordActions: 0, tyrantActivities: 0 };
+    var out = { edictActions: 0, tyrantActivities: 0 };
     var ea = ctx.input.edictActions;
     var hasEA = !!(ea && ea.appointments && ea.appointments.length);
     if (hasEA) {
@@ -157,18 +157,6 @@
       root.applyEdictActions(ea); out.edictActions = 1;
     }
     ctx.input._agentEdictActionsApplied = true;
-
-    var edicts = ctx.input.edicts || [];
-    function applyScanned(scanName, applyName) {
-      var scan = root[scanName], apply = root[applyName];
-      if (typeof scan !== 'function' || typeof apply !== 'function' || !edicts.length) return;
-      var actions = scan(edicts) || [];
-      for (var i = 0; i < actions.length; i++) { apply(actions[i]); out.keywordActions++; }
-    }
-    applyScanned('_kjG2ScanCtxInputEdictsForEnke', '_kjG2OnEnkeApprovedViaEdict');
-    applyScanned('_kjG3ScanCtxInputEdictsForWuju', '_kjG3OnWujuApprovedViaEdict');
-    applyScanned('_kjG5ScanCtxInputEdictsForTongzi', '_kjG5OnTongziApprovedViaEdict');
-    ctx.input._agentEdictKeywordActionsApplied = true;
 
     var ta = ctx.input.tyrantActivities || (gm && gm._turnTyrantActivities) || [];
     if (ta.length) {

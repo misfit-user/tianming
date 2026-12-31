@@ -64,6 +64,16 @@ const LOG = new Set(['_edictTracker', '_pendingMemorials', 'letters', 'evtLog', 
     const now = JSON.parse(world()), then = JSON.parse(was);
     for (const k of new Set(Object.keys(now).concat(Object.keys(then)))) assert.equal(JSON.stringify(now[k]) === JSON.stringify(then[k]), true, '这一项变了：' + k);
   });
+  await test('诏书、批答、正文里写开科，不替人开考；真开恩科、武举照旧从国库支钱', async () => {
+    assert.equal(['_kjG2ScanCtxInputEdictsForEnke', '_kjG3ScanCtxInputEdictsForWuju', '_kjG5ScanCtxInputEdictsForTongzi', '_kjpHScanCtxInputEdictsForSchool'].filter((k) => k in c).length, 0);
+    c.P.conf.useNewKejuG2 = c.P.conf.useNewKejuG3 = true; G.keju = Object.assign(G.keju || {}, { preparingExam: true }); // 旧档停在「筹办中」
+    const said = '开恩科，开武举，举童子科，复立书院。今科放榜，科举大典完成，考生入场。', was = JSON.stringify([c.P.keju, G._specialExams, G._enkeHistory, G._wujuHistory, G._tongziHistory]);
+    const post = c.TM.Endturn.PipelineSteps.list.find((s) => s.name === 'post-ai-edict');
+    await post.fn({ input: { edicts: { political: said }, edictActions: {} }, results: { aiResult: { shizhengji: said, zhengwen: said, shilu: said } }, meta: {} });
+    await c._endTurn_updateSystems(1, said);
+    assert.equal(JSON.stringify([c.P.keju, G._specialExams, G._enkeHistory, G._wujuHistory, G._tongziHistory]), was); assert.equal(G.keju.preparingExam, false);
+    for (const fn of ['_kjG2ApplyEnkeLifecycleCost', '_kjG3ApplyWujuLifecycleCost']) { const money = G.guoku.money; c[fn]({}); assert(G.guoku.money < money, fn + ' 没从国库支钱'); }
+  });
   await test('动态机构一回合只结一次：旧的第二个入口没了', () => { assert.equal(typeof c.PhaseC, 'undefined'); assert.equal(typeof EP.tick, 'function'); });
   console.log('\nsmoke-policy-action-executor: ' + (fails ? fails + ' failed' : '全过'));
   process.exit(fails ? 1 : 0);

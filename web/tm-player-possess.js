@@ -628,6 +628,9 @@
       }
     }
 
+    // 9b. 演员线：来的那位往后由玩家拿主意；走的那位，代码照玩家替他办过的事写一份交接
+    if (TM.Actors && G === global.GM) TM.Actors.possessed(G, from, to);
+
     // 10. 通知界面与事件总线
     var payload = {
       ok: true,

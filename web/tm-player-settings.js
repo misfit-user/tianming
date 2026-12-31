@@ -587,8 +587,37 @@ function _clearRefereeInsights() {
   } catch (_eClr) { /* 无设置面板 DOM 时跳过刷新 */ }
   return removed;
 }
+// 人物自己动（推演两分·演2，缺省关；裁判模式下、钟走着才跑）和各样产出的保底
+function _setActorsEnabled(on) {
+  if (!P.conf) P.conf = {}; // arch-ok 设置面板 setter 初始化 P.conf
+  P.conf.actorsEnabled = !!on; // arch-ok 玩家显式切换「人物自己动」
+  if (typeof saveP === 'function') saveP({ light: true });
+  if (typeof toast === 'function') toast(P.conf.actorsEnabled ? '✅ 人物自己动：东西到了谁手里，那几天谁自己拿主意（要开着裁判推演模式）' : '✅ 已关闭人物自己动，人物照旧由推演统一安排');
+}
+function _setActorFloor(kind, v) {
+  var known = TM.Actors ? TM.Actors.FLOORS : {};
+  if (!Object.prototype.hasOwnProperty.call(known, kind)) return;
+  if (!P.conf) P.conf = {}; // arch-ok 设置面板 setter 初始化 P.conf
+  var next = TM.Actors.floors();
+  next[kind] = Math.max(0, Math.min(parseInt(v, 10) || 0, 10));
+  P.conf.actorFloors = next; // arch-ok 玩家配置人物产出的保底
+  if (typeof saveP === 'function') saveP({ light: true });
+}
+function _renderActorSettingsHtml() {
+  if (typeof TM === 'undefined' || !TM.Actors) return '';
+  var floors = TM.Actors.floors();
+  return '<label style="display:flex;align-items:flex-start;gap:0.5rem;padding:0.4rem 0;cursor:pointer;">' +
+      '<input type="checkbox" id="s-actors-enabled" ' + (P.conf && P.conf.actorsEnabled === true ? 'checked ' : '') + 'onchange="_setActorsEnabled(this.checked)" style="margin-top:0.15rem;flex-shrink:0;">' +
+      '<div style="flex:1;"><div style="font-size:var(--text-sm);color:var(--gold);font-weight:600;">人物自己动（默认关·实验）</div>' +
+      '<div style="font-size:var(--text-xs);color:var(--txt-d);line-height:1.55;margin-top:0.15rem;">要开着裁判推演模式。信到了谁手里、差事派给了谁，那几天谁自己拿主意；每走三十日大约多调二十四次模型。</div></div></label>' +
+    '<div style="display:flex;flex-wrap:wrap;gap:0.75rem;align-items:center;padding:0 0 0.4rem;border-bottom:1px dotted var(--bdr);font-size:var(--text-xs);color:var(--txt-d);">每三十日至少几样，设成零就只看事：' +
+      Object.keys(floors).map(function (k) { return '<label style="display:inline-flex;align-items:center;gap:0.35rem;">' + k + ' <input type="number" data-actor-floor="' + k + '" min="0" max="10" value="' + floors[k] + '" onchange="_setActorFloor(\'' + k + '\',this.value)" style="width:3.6rem;"></label>'; }).join('') + '</div>';
+}
 if (typeof window !== 'undefined') {
   try {
+    window._setActorsEnabled = _setActorsEnabled;
+    window._setActorFloor = _setActorFloor;
+    window._renderActorSettingsHtml = _renderActorSettingsHtml;
     window._renderRefereeInsightsHtml = _renderRefereeInsightsHtml;
     window._bindRefereeInsightsEvents = _bindRefereeInsightsEvents;
     window._deleteRefereeInsight = _deleteRefereeInsight;

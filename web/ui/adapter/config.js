@@ -525,6 +525,21 @@ export function removeTrack(id) {
   const a = w.AudioSystem;
   return !!(a && typeof a.removeUserTrack === 'function' && a.removeUserTrack(String(id)));
 }
+// 人物自己动（默认关；裁判推演模式下、钟走着才跑）：开关、各样产出的保底、名额用到哪了
+export function actors() {
+  const A = w.TM && w.TM.Actors;
+  if (!A) return null;
+  return { enabled: conf().actorsEnabled === true, referee: referee().enabled, floors: Object.entries(A.floors()).map(([kind, n]) => ({ kind, n })), usage: w.GM ? A.usage(w.GM) : null };
+}
+export function setActorsEnabled(on) {
+  if (rehearsal()) return offlineError();
+  w._setActorsEnabled(!!on);
+  return { ok: true, enabled: conf().actorsEnabled === true };
+}
+export function setActorFloor(kind, value) {
+  if (!rehearsal()) w._setActorFloor(kind, value);
+  return w.TM.Actors.floors()[kind];
+}
 // 退出游戏：桌面版无边框全屏，得有个门；window.close() 走主进程的存盘握手再退。浏览器关不掉玩家自己开的页，不给这个门
 export function canQuit() {
   return !!(w.tianming && w.tianming.isDesktop);

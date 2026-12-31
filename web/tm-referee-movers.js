@@ -108,7 +108,9 @@
     var me = player(game), mine = me ? facOf(game, me) : null, leads = !!(me && mine && str(mine.leader) === me.name), orders = str(opts.orders);
     var last = arr(game.shijiHistory).slice(-1)[0], when = typeof global.getTSText === 'function' ? global.getTSText(Number(game.turn) || 1) : '', memo = {};
     var news = ['【时间】' + (when || '第 ' + game.turn + ' 期'), last && str(last.shizhengji) ? '【上一段的大事（离得远的只听到个大概）】\n' + str(last.shizhengji).slice(0, 900) : ''];
-    var sides = arr(game.facs).filter(function(f) { return standing(f) && f !== mine; }), people = cast(game, mine, orders);
+    // 人物自己动开着（演员线）：玩家这一方的人、已经自己动过的势力，不再替他们想一遍
+    var taken = TM.Actors ? TM.Actors.taken(game) : { people: false, sides: {} };
+    var sides = arr(game.facs).filter(function(f) { return standing(f) && f !== mine && !taken.sides[f.name]; }), people = taken.people ? [] : cast(game, mine, orders);
     var rest = people.slice(PEOPLE, PEOPLE + ROSTER).map(function(c) { return c.name + (str(c.officialTitle || c.title) ? '·' + clip(c.officialTitle || c.title, 10) : ''); });
     var jobs = [sides.length ? ['sides', sides.map(function(f) { return side(game, f); }), news.concat('【各方】')] : null,
       people.length ? ['people', people.slice(0, PEOPLE).map(function(c) { return one(game, c, memo); }).concat(rest.length ? '【别的在世的人，也可以动】' + rest.join('、') : []), news.concat('【玩家】' + (me ? me.name + (leads ? '，' + mine.name + '之主' : '') : '') + '。不替玩家拿主意。', orders ? '【玩家这一段下的令（当地当日知道，别处照各人驿程，到不了的就是还不知道）】\n' + clip(orders, 1500) : '', '【各人】')] : null].filter(Boolean);

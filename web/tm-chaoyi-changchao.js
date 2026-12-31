@@ -2319,6 +2319,7 @@ function _cc3_writeJishiRecord(action, item, extra, label, pTxt) {
     : ('常朝·' + (label || action));
   GM.jishiRecords.push({
     turn: GM.turn || 1,
+    day: (typeof getCurrentGameDay === 'function') ? getCurrentGameDay() : undefined,
     char: presenter,
     topic: topic,
     playerSaid: String(pTxt || ('（' + (label || '裁决') + '）')).slice(0, 200),

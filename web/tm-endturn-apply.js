@@ -76,6 +76,8 @@
     return matches.length===1 ? matches[0] : null;
   }
   function _tmExactChar(ref) { var G=global.GM; return G ? _tmExactEntity(G.chars,ref) : null; }
+  // 人在远方，来信不能写下就到：即时制照路程上路、到日才到；旧回合制原样
+  function _tmNpcLetterOnRoad(l) { var CL = global.TM && global.TM.CourierLetters; return CL && CL.putOnRoad ? CL.putOnRoad(global.GM, l) : l; }
   function _tmExactFaction(ref) { var G=global.GM; return G ? _tmExactEntity(G.facs,ref) : null; }
   // ── 认区划与任免同步地方主官（2026-11-17 精确认名，行动结算稿 3.4 节）──
   //   找区划先认 TM.FieldPipes.resolveDivision（编号或全名正好相等，否则去后缀后唯一）；认不到返回候选，调用方写进回执。
@@ -905,6 +907,66 @@
     } catch (_gge) { return '出身那本出错：' + String((_gge && _gge.message) || _gge).slice(0, 80); }
   }
   ns.landGongmingGrant = _tmLandGongmingGrant;
+  // 文苑存一篇（推演两分·演1，从回写里原样抽出 cultural_works 那段的头半截）：补全字段、记作者索引和作者自己的记忆、存进 GM.culturalWorks。
+  //   过回合的回写照旧逐条调它，存完再照动机算效果；行动单「作」只要存这一步，往后的效果归裁判和收到的人。how.id：行动单给的编号（重放得出）
+  function _tmLandCulturalWork(w, authorCh, how) {
+    if (!GM.culturalWorks) GM.culturalWorks = [];
+    // 补全字段
+    var work = {
+      id: (how && how.id) || 'work_T' + GM.turn + '_' + Math.random().toString(36).slice(2, 8),
+      author: authorCh ? authorCh.name : w.author,
+      turn: GM.turn,
+      date: (typeof getTSText === 'function' ? getTSText(GM.turn) : (w.date || '')),  // engine-deterministic year for this-turn works; ignore AI-hallucinated dates
+      location: w.location || '',
+      triggerCategory: w.triggerCategory || 'mood',
+      trigger: w.trigger || 'casual_mood',
+      motivation: w.motivation || 'spontaneous',
+      lifeStage: w.lifeStage || '',
+      genre: w.genre || 'shi',
+      subtype: w.subtype || '',
+      title: w.title,
+      content: w.content,
+      mood: w.mood || '',
+      theme: w.theme || '',
+      elegance: w.elegance || 'refined',
+      dedicatedTo: Array.isArray(w.dedicatedTo) ? w.dedicatedTo : [],
+      inspiredBy: w.inspiredBy || '',
+      commissionedBy: w.commissionedBy || '',
+      praiseTarget: w.praiseTarget || '',
+      satireTarget: w.satireTarget || '',
+      quality: parseInt(w.quality) || 60,
+      politicalImplication: w.politicalImplication || '',
+      politicalRisk: w.politicalRisk || 'low',
+      narrativeContext: w.narrativeContext || '',
+      preservationPotential: w.preservationPotential || 'low',
+      isPreserved: (w.preservationPotential === 'high' || (parseInt(w.quality) || 0) >= 88),
+      appreciatedBy: [],
+      echoResponses: [],
+      isForbidden: false,
+      authorTraits: []
+    };
+    // 记录作者特质快照
+    if (authorCh) {
+      work.authorTraits = Array.isArray(authorCh.traits) ? authorCh.traits.slice() : [];
+      // 作者索引
+      if (!Array.isArray(authorCh.works)) authorCh.works = [];
+      authorCh.works.push(work.id);
+      // ── 作者自身记忆——"我记得自己写过这篇" ──
+      if (typeof NpcMemorySystem !== 'undefined' && NpcMemorySystem.remember) {
+        var _authorMood = (work.motivation === 'mourning' || work.mood === '悲怆' || work.mood === '凄苦') ? '忧' :
+                          (work.mood === '豪迈' || work.mood === '豪放' || work.motivation === 'celebration') ? '喜' :
+                          (work.motivation === 'critique' || work.mood === '讽刺') ? '恨' : '平';
+        var _importance = Math.min(10, Math.max(4, Math.round((work.quality || 60) / 12)));
+        var _memText = '作《' + work.title + '》于' + (work.location || '此地') + '——' +
+                       (work.mood ? work.mood + '之作' : '') +
+                       (work.narrativeContext ? '：' + work.narrativeContext.substring(0, 50) : '');
+        _tmRememberResolvedChar(authorCh, _memText, _authorMood, _importance);
+      }
+    }
+    GM.culturalWorks.push(work);
+    return work;
+  }
+  ns.landCulturalWork = _tmLandCulturalWork;
   // 功过（推演两分·推2b-3 人物六，从回写里原样抽出 merit_changes 那段）：过回合的回写照旧逐条调它；裁判的写口「人物」（记功、记过）经落账器
   //   在一次原子写里调它（设 _landMeritChanges）。kind 是 failure 的记过：照升迁那本的失职表（TMPromotion.failureDelta，failureType 是哪种）
   //   直接减功名（CharEconEngine.adjustVirtueMerit，到 0 为止）；其余记功：进近期功绩（addAchievement，amount 至多 20、缺省 8，往后按月化进功名；
@@ -4226,59 +4288,7 @@
                 return;
               }
             }
-            // 补全字段
-            var work = {
-              id: 'work_T' + GM.turn + '_' + Math.random().toString(36).slice(2, 8),
-              author: authorCh ? authorCh.name : w.author,
-              turn: GM.turn,
-              date: (typeof getTSText === 'function' ? getTSText(GM.turn) : (w.date || '')),  // engine-deterministic year for this-turn works; ignore AI-hallucinated dates
-              location: w.location || '',
-              triggerCategory: w.triggerCategory || 'mood',
-              trigger: w.trigger || 'casual_mood',
-              motivation: w.motivation || 'spontaneous',
-              lifeStage: w.lifeStage || '',
-              genre: w.genre || 'shi',
-              subtype: w.subtype || '',
-              title: w.title,
-              content: w.content,
-              mood: w.mood || '',
-              theme: w.theme || '',
-              elegance: w.elegance || 'refined',
-              dedicatedTo: Array.isArray(w.dedicatedTo) ? w.dedicatedTo : [],
-              inspiredBy: w.inspiredBy || '',
-              commissionedBy: w.commissionedBy || '',
-              praiseTarget: w.praiseTarget || '',
-              satireTarget: w.satireTarget || '',
-              quality: parseInt(w.quality) || 60,
-              politicalImplication: w.politicalImplication || '',
-              politicalRisk: w.politicalRisk || 'low',
-              narrativeContext: w.narrativeContext || '',
-              preservationPotential: w.preservationPotential || 'low',
-              isPreserved: (w.preservationPotential === 'high' || (parseInt(w.quality) || 0) >= 88),
-              appreciatedBy: [],
-              echoResponses: [],
-              isForbidden: false,
-              authorTraits: []
-            };
-            // 记录作者特质快照
-            if (authorCh) {
-              work.authorTraits = Array.isArray(authorCh.traits) ? authorCh.traits.slice() : [];
-              // 作者索引
-              if (!Array.isArray(authorCh.works)) authorCh.works = [];
-              authorCh.works.push(work.id);
-              // ── 作者自身记忆——"我记得自己写过这篇" ──
-              if (typeof NpcMemorySystem !== 'undefined' && NpcMemorySystem.remember) {
-                var _authorMood = (work.motivation === 'mourning' || work.mood === '悲怆' || work.mood === '凄苦') ? '忧' :
-                                  (work.mood === '豪迈' || work.mood === '豪放' || work.motivation === 'celebration') ? '喜' :
-                                  (work.motivation === 'critique' || work.mood === '讽刺') ? '恨' : '平';
-                var _importance = Math.min(10, Math.max(4, Math.round((work.quality || 60) / 12)));
-                var _memText = '作《' + work.title + '》于' + (work.location || '此地') + '——' +
-                               (work.mood ? work.mood + '之作' : '') +
-                               (work.narrativeContext ? '：' + work.narrativeContext.substring(0, 50) : '');
-                _tmRememberResolvedChar(authorCh, _memText, _authorMood, _importance);
-              }
-            }
-            GM.culturalWorks.push(work);
+            var work = _tmLandCulturalWork(w, authorCh);
             // === 按动机应用差异化效果 ===
             var _mot = work.motivation;
             var _qBonus = Math.max(0, (work.quality - 50)) / 10; // 0-5
@@ -4743,7 +4753,7 @@
             if (!_feLoc || (typeof _isSameLocation === 'function' ? _isSameLocation(_feLoc, _feCap) : String(_feLoc) === String(_feCap))) {
               (GM._pendingAudiences = GM._pendingAudiences || []).push({ name: actor, reason: desc, turn: turn });   // arch-ok·dispatch 既有玩家求见队列写口(镜像 private_visit 分支)
             } else {
-              (GM.letters = GM.letters || []).push({ id: 'letter_auto_'+Date.now()+'_'+Math.random().toString(36).slice(2,5), from: actor, to: '玩家', toId: GM.playerCharacterId, fromLocation: _feLoc||'远方', toLocation: _feCap, letterType: 'personal', content: desc, sentTurn: turn, deliveryTurn: turn, _sentDay: 0, _deliveryDay: 0, _travelDays: 0, status: 'delivered', urgency: 'normal', _npcInitiated: true, _replyExpected: false, _playerRead: false, _sendMode: 'multi_courier' });   // arch-ok·dispatch 既有鸿雁写口(镜像 gift_present 分支)
+              (GM.letters = GM.letters || []).push(_tmNpcLetterOnRoad({ id: 'letter_auto_'+Date.now()+'_'+Math.random().toString(36).slice(2,5), from: actor, to: '玩家', toId: GM.playerCharacterId, fromLocation: _feLoc||'远方', toLocation: _feCap, letterType: 'personal', content: desc, sentTurn: turn, deliveryTurn: turn, _sentDay: 0, _deliveryDay: 0, _travelDays: 0, status: 'delivered', urgency: 'normal', _npcInitiated: true, _replyExpected: false, _playerRead: false, _sendMode: 'multi_courier' }));   // arch-ok·dispatch 既有鸿雁写口(镜像 gift_present 分支)
             }
           } else if (it.type === 'express_gratitude' || it.type === 'intercede' || it.type === 'petition_retire') {
             // 批辛·谢恩→谢表·求情→讼冤·乞休→乞休疏（本朝臣工上奏疏·pending·乞休疏批红接线见 tm-memorials._commitMemorialDecisions）

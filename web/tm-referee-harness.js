@@ -1168,6 +1168,7 @@
     if (Referee.Movers) Referee.Movers.remember(game, moves, asm.docket);
     Referee.Orders.settleDesk(game, asm);
     Referee.Orders.settle(game, asm, function(it) { var row = deferred.filter(function(d) { return d.id === it.id; })[0]; return row ? resolvePublicDeferReason(row, game, hist.visibleReceipts) : ''; });
+    if (TM.Acts) TM.Acts.judged(game, asm.docket.items()); // 行动单留下的悬念，判了的记回单子上（演1）
     var deferredVisible = deferred.filter(function(row) {
       return row && row.known === true && str(row.publicTitle || row.title);
     }).map(function(row) {

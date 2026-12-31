@@ -1071,13 +1071,15 @@ function _ltRecall(letterId) {
   var l = (GM.letters||[]).find(function(x){ return x.id === letterId; });
   if (!l || l.status !== 'traveling' || _ltPlayerRoute(GM)(l) !== 'out') { toast('此信已无法追回'); return; }
   // 追回概率基于已过时间——刚发出容易追回，接近送达则难
-  var elapsed = GM.turn - l.sentTurn;
-  var total = l.deliveryTurn - l.sentTurn;
+  // 按日算：即时制里一封信多半当月就到，按回合数看永远是「刚发出」，临到门口也十拿九稳
+  var _byDay = typeof l._sentDay === 'number' && typeof l._deliveryDay === 'number' && typeof getCurrentGameDay === 'function';
+  var elapsed = _byDay ? getCurrentGameDay() - l._sentDay : GM.turn - l.sentTurn;
+  var total = _byDay ? l._deliveryDay - l._sentDay : l.deliveryTurn - l.sentTurn;
   var recallChance = total > 0 ? Math.max(0.1, 1 - (elapsed / total) * 0.8) : 0.5;
   l._recallSent = true;
   // 追回结果在下回合结算中处理
   l._recallChance = recallChance;
-  toast('已派快马追回（成功率约' + Math.round(recallChance * 100) + '%），下回合见分晓');
+  toast('已派快马追回（成功率约' + Math.round(recallChance * 100) + '%），' + (GM.clock && GM.clock.enabled ? '明日' : '下回合') + '见分晓');
   renderLetterPanel();
 }
 
@@ -1439,6 +1441,13 @@ function sendLetter() {
   }
 
   var sentNames = sentEntries.map(function(e) { return e.name; });
+  // 补记行动单（推演两分·演1）：私书记「书」，诏令、军令、密旨记「文」；令的效果由诏令追踪进案
+  if (typeof TM !== 'undefined' && TM.Acts) {
+    GM.letters.slice(-sentEntries.length).forEach(function(l) {
+      if (l.status === 'traveling') TM.Acts.byPlayer(GM, { kind: letterType === 'personal' ? '书' : '文', sub: letterType === 'personal' ? '' : typeLabel, to: [{ id: l.toId, name: l.to }], text: content, cause: _replyTo ? 'letter:' + _replyTo : '' },
+        { call: 'letter:' + l.id, did: [{ what: '寄出', ref: 'letter:' + l.id }], arrivals: [{ what: typeLabel, ref: 'letter:' + l.id, to: { id: String(l.toId || ''), name: l.to }, day: l._deliveryDay }] });
+    });
+  }
   if (typeof TM !== 'undefined' && TM.Player && typeof TM.Player.recordActionMemory === 'function') {
     TM.Player.recordActionMemory(GM, {
       type: 'letter',
@@ -1701,7 +1710,8 @@ function _settleLettersAndTravel() {
               NpcMemorySystem.remember(_rcvCh.name, _memTxt, _emo, _weight, _writer, {
                 characterRef: _rcvCh,
                 _noMirror: true,
-                type: 'dialogue',
+                type: 'letter',
+                sourceId: 'letter:' + l.id + ':in',
                 source: 'witnessed',
                 credibility: 100
               });
@@ -1719,6 +1729,11 @@ function _settleLettersAndTravel() {
 
   // 2. NPC主动来书入队（日制·默认多路驿递）
   // R: 用 try/catch 隔离每条 nl·防止单条数据异常（缺 from/content/type）卡死整批
+  // 即时制（真实驿递）：和日拍走同一段入队——按收信人自己所在算路程；下面那段一律算到玩家处，NPC 互寄的信日子就错了
+  if (GM._pendingNpcLetters.length > 0 && typeof TM !== 'undefined' && TM.CourierLetters && typeof TM.CourierLetters.flushPendingNpcLetters === 'function' &&
+      TM.CourierLetters.isAuthenticMode(GM, P, null)) {
+    TM.CourierLetters.flushPendingNpcLetters(GM, nowDay, { route: route, P: P });
+  }
   if (GM._pendingNpcLetters && GM._pendingNpcLetters.length > 0) {
     var capital = _ltHerePlace();
     var _enqueued = 0, _skipped = 0;
@@ -1866,7 +1881,7 @@ function _settleLettersAndTravel() {
     var _arrivedMems = [];
     GM._pendingMemorialDeliveries = GM._pendingMemorialDeliveries.filter(function(mem) {
       if (mem.status === 'intercepted') return true; // 被截获的留在队列中（不到达）
-      if (GM.turn >= mem._deliveryTurn) {
+      if (typeof mem._deliveryDay === 'number' ? nowDay >= mem._deliveryDay : GM.turn >= mem._deliveryTurn) {
         mem.status = 'pending'; // 改为可批复
         mem.turn = GM.turn; // 更新为到达回合（让renderMemorials显示）
         mem._arrivedTurn = GM.turn;
@@ -2269,7 +2284,7 @@ function _generateLetterReply(letter) {
     var prompt;
     if (_personOn) {
       prompt = '你是' + ch.name + '，当前在' + (ch.location||'远方') + '，收到' + writer + '来书，亲笔作复。\n'
-        + TM.Person.brief(ch, { occasion: 'letter', detail: 'full', topic: String(letter.content || '').slice(0, 80) });
+        + TM.Person.brief(ch, { occasion: 'letter', detail: 'full', topic: String(letter.content || '').slice(0, 80), skipRecord: 'letter:' + letter.id });
       if (ch.party && ch.partyRank) prompt += '党中位次：' + ch.partyRank + '\n';
       prompt = prompt.replace(/\n+$/, '');  // 后面几段都以换行开头
     } else {

@@ -718,6 +718,7 @@ async function main() {
 
   await test('2. 新界面典章设置：玩法页展示新裁判开关、上限与本局心得列表，点击删除与清空即时同步', async () => {
     const { ctx } = bootLegacyRuntime();
+    for (const rel of ['tm-timeline.js', 'tm-actor-mind.js', 'tm-actor-inbox.js', 'tm-actors.js']) vm.runInContext(fs.readFileSync(path.join(WEB, rel), 'utf8'), ctx, { filename: rel });
     const a1 = ctx.TM.Referee.Prompt.addInsight(ctx.GM, ctx.P, {
       name: '赈灾实拨核验',
       when: '灾荒开仓放粮时',
@@ -787,6 +788,19 @@ async function main() {
       assert.equal(ctx.P.conf.refereeTokenCap, 80); assert.equal(cfgMod.referee().limits.tokens, 80);
       boxes[1].value = '0'; boxes[1].dispatch('change');
       assert.equal(cfgMod.referee().limits.tokens, 0);
+      // 人物自己动（演2）：缺省关，开了存下；保底逐样改，越界的收回来；旧界面那一份照着同一处读
+      const actorsInput = body.querySelector('[data-actors-toggle="1"] input');
+      assert.equal(actorsInput.checked, false, 'actors switch starts off');
+      actorsInput.checked = true;
+      actorsInput.dispatch('change');
+      assert.equal(ctx.P.conf.actorsEnabled, true);
+      const floorBox = body.querySelector('[data-actor-floor="奏疏"]');
+      assert.equal(floorBox.value, '2', '奏疏缺省每三十日两道');
+      floorBox.value = '99';
+      floorBox.dispatch('change');
+      assert.equal(floorBox.value, '10'); assert.equal(ctx.TM.Actors.floors()['奏疏'], 10); assert.equal(ctx.TM.Actors.floors()['来信'], 0);
+      const oldPanel = ctx._renderActorSettingsHtml();
+      assert.match(oldPanel, /id="s-actors-enabled" checked/); assert.match(oldPanel, /data-actor-floor="奏疏" min="0" max="10" value="10"/);
 
       // Verify both insights rendered
       let items = body.querySelectorAll('[data-referee-insight-id]');

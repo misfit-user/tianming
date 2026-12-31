@@ -1,0 +1,166 @@
+// tm-actor-inbox.js — 演员线·今天有什么东西到了谁手里（推演两分·演2，tuiyan-liangfen.md 5.2）
+//
+// 只看账，不读字眼：信和文书看驿递那本，来见和馈赠看行动单，奉命看交办和诏令追踪，落到他身上的看时间线，场合看他的官职、所在和心绪变没变。
+// 每一件写明哪天到的、谁给的、哪一种、出自哪一条账（ref）；同一条只收一次，记在 GM.actors.seen。
+// 玩家正扮着的人不收：他的东西玩家自己看。
+//
+// 还没有的来处：风闻和邸报传到某人耳里（要等消息册，消1）；某人登门求见由对方见不见（要等演4）。
+(function (root) {
+  'use strict';
+  var TM = root.TM = root.TM || {};
+  if (TM.ActorInbox) return;
+
+  // 〔初值〕同一条账 120 日后不再记着；压力过 80 算心里憋屈；开着演员以前早有的交办不回头补问
+  var KEEP_SEEN = 120, STRAIN = 80, DONE = /^(completed|failed|cancelled|superseded)$/;
+  // 先后（5.4）：冲着他来的 1，眼前的大事 2，到期的 3，保底 3.5，例行 4
+  var RANK = { 信: 1, 交办: 1, 详文: 1, 馈赠: 1, 来见: 1, 奉命: 1, 眼前: 2, 场合: 2, 到期: 3, 保底: 3.5, 例行: 4 };
+
+  function str(v) { return v == null ? '' : String(v).trim(); }
+  function arr(v) { return Array.isArray(v) ? v : []; }
+  function clip(v, n) { v = str(v).replace(/\s+/g, ' '); return v.length > n ? v.slice(0, n) + '…' : v; }
+  function alive(c) { return !!c && c.alive !== false && c.dead !== true; }
+  function title(c) { return str(c && (c.officialTitle || c.title)); }
+  function tag(c) { return { id: str(c.id), name: str(c.name), office: title(c) }; }
+
+  // 名册一次建好，几处来源共用；同名的只按名字认不出人
+  function roster(G) {
+    var byId = Object.create(null), byName = Object.create(null);
+    arr(G.chars).forEach(function (c) {
+      if (!c) return;
+      if (str(c.id)) byId[str(c.id)] = c;
+      if (str(c.name)) byName[str(c.name)] = byName[str(c.name)] ? 'many' : c;
+    });
+    return function (id, name) {
+      if (str(id)) return byId[str(id)] || null;
+      var hit = byName[str(name)];
+      return hit && hit !== 'many' ? hit : null;
+    };
+  }
+  /** 能自己拿主意的：在世，不是玩家正扮着的，也没被关住嘴 */
+  function free(G, ch) {
+    if (!alive(ch) || !str(ch.id)) return false;
+    var D = TM.NPC && TM.NPC.DailyActivities;
+    return !(ch.isPlayer || (TM.Player && TM.Player.getCharacter && TM.Player.getCharacter(G) === ch) || (D && D.controlled && D.controlled(ch)));
+  }
+
+  // 公文分上下：上官来的是交办，下属、平行来的是详文。玩家也一样，看他眼下扮的是谁：扮了下官就是递详文。上下只认席位上的上官。私信就是信
+  function kindOf(G, l, ch, from) {
+    if (l.letterType !== 'report' && l.letterType !== 'formal_edict') return '信';
+    if (l.letterType === 'formal_edict') return '交办';
+    var seat = null;
+    try { seat = TM.Seat && TM.Seat.of(str(ch.id), G); } catch (err) { if (TM.errors && TM.errors.captureSilent) TM.errors.captureSilent(err, 'actor-inbox:seat'); }
+    return seat && arr(seat.accountability && seat.accountability.superiors).some(function (s) { return s && from && str(s.id) === str(from.id); }) ? '交办' : '详文';
+  }
+  /** 一封信、一件公文，写成收件箱里的一件 */
+  function letterItem(G, l, ch, find, day) {
+    var from = find(l.fromId, l.from);
+    return {
+      id: 'letter:' + l.id + (l._heldUntilDay > 0 ? '@' + l._heldUntilDay : ''), ref: 'letter:' + l.id, kind: kindOf(G, l, ch, from), day: day,
+      from: from ? tag(from) : { id: '', name: str(l.from), office: '' }, title: (l._heldUntilDay > 0 ? '先前压下的' : '') + str(l.from) + '来文', text: str(l.content), thread: 'from:' + (str(l.fromId) || str(l.from))
+    };
+  }
+
+  // ─── 各处来源：each(人, 件) ───
+  function letters(G, day, find, each) {
+    var CL = TM.CourierLetters;
+    if (!CL || !CL.listDueNpcDecisions) return;
+    CL.listDueNpcDecisions(G, day, root.P).forEach(function (l) { var ch = find(l.toId, l.to); if (ch) each(ch, letterItem(G, l, ch, find, day)); });
+  }
+  function acts(G, day, find, each) {
+    arr(G.acts && G.acts.rows).forEach(function (r) {
+      if (!r || !r.receipt || !r.receipt.ok || day - r.day > 3) return;
+      var from = find(r.who.id, r.who.name), give = r.receipt.give;
+      if (give && give.state === '待收') { each(find(give.to), { id: 'gift:' + r.id, ref: r.id, kind: '馈赠', day: day, from: from ? tag(from) : r.who, title: r.who.name + '送来的礼', text: TM.ActKinds.title(r) + (r.text ? '，附言「' + clip(r.text, 80) + '」' : ''), thread: 'from:' + r.who.id }); return; }
+      if (r.kind !== '见' || r.sub === '问对') return;                                   // 问对是玩家和他当面说完了的
+      arr(r.to).forEach(function (t) {
+        var ch = find(t.id, t.name), words = arr(r.said).filter(function (s) { return s.id !== str(t.id); }).map(function (s) { return s.name + '说：' + s.text; }).join('；');
+        each(ch, { id: 'visit:' + r.id, ref: r.id, kind: '来见', day: day, from: from ? tag(from) : r.who, title: r.who.name + (r.secret ? '密来相见' : '来见'), text: words || r.text || r.who.name + '来见过一面', thread: 'from:' + r.who.id });
+      });
+    });
+  }
+  // 奉命：当面交办的当日知道，从外头发来的照路程；到期的到那天再提一次
+  function duties(G, day, find, each, first) {
+    var me = TM.Player && TM.Player.getCharacter ? TM.Player.getCharacter(G) : null, from = me ? tag(me) : { id: '', name: '', office: '' };
+    function road(ch) { return me && typeof root.calcLetterDays === 'function' && str(me.location) !== str(ch.location) ? root.calcLetterDays(me.location, ch.location, 'urgent') : 0; }
+    Object.keys(G._npcCommitments || {}).forEach(function (name) {
+      arr(G._npcCommitments[name]).forEach(function (c) {
+        var ch = c && c.task && !c._retiredPersonnel ? find(c.actorId, name) : null;
+        if (!ch || DONE.test(str(c.status))) return;
+        var far = /letter|edict/.test(str(c.sourceType)) ? road(ch) : 0, due = Number(c.dueDay) || 0;
+        if (c.sourceType !== 'letter') each(ch, { id: 'order:' + c.id, ref: 'order:' + c.id, kind: '奉命', day: Math.max(day, (Number(c.assignedDay) || day) + far), from: from, title: '奉命办一件差事', text: str(c.task) + (due ? '（限第' + Math.round(due) + '日）' : ''), thread: 'order:' + c.id }, first && day - (Number(c.assignedDay) || 0) > 3);
+        if (due && day >= due) each(ch, { id: 'order-due:' + c.id, ref: 'order:' + c.id, kind: '到期', day: day, from: from, title: '差事到限', text: '奉命办的「' + clip(c.task, 160) + '」今日到限，眼下是' + (str(c.feedback) || '还没有回话'), thread: 'order:' + c.id }, first && day - due > 3);
+      });
+    });
+    arr(G._edictTracker).forEach(function (t) {
+      var ch = t && str(t.assignee) && !DONE.test(str(t.status)) ? find('', t.assignee) : null;
+      if (ch) each(ch, { id: 'edict:' + t.id + ':' + str(ch.id), ref: 'edict:' + t.id, kind: '奉命', day: day + road(ch), from: from, title: '有一道令归你经手', text: str(t.content).slice(0, 1200) + (str(t.feedback) ? '（办到这一步：' + clip(t.feedback, 160) + '）' : ''), thread: 'edict:' + t.id }, first);
+    });
+  }
+  /** 这件差事还没了结：等着问他的时候办完了、撤了，就不必再问 */
+  function afoot(G, item) {
+    var id = str(item.ref).replace(/^(order|edict):/, ''), row = null;
+    if (/^order:/.test(item.ref)) Object.keys(G._npcCommitments || {}).some(function (n) { return (row = arr(G._npcCommitments[n]).filter(function (c) { return c && str(c.id) === id && !c._retiredPersonnel; })[0]); });
+    else if (/^edict:/.test(item.ref)) row = arr(G._edictTracker).filter(function (t) { return t && str(t.id) === id; })[0];
+    return !!row && !DONE.test(str(row.status));
+  }
+  // 时间线今日兑现的账，依据里有他
+  function fallout(G, day, find, each, timeline) {
+    arr(timeline && timeline.executed).concat(arr(timeline && timeline.arrivals)).forEach(function (e) {
+      if (!e || /^actor-/.test(str(e.payload && e.payload.handler))) return;
+      arr(e.basis).forEach(function (b) {
+        var ch = b && /^char_/.test(str(b.type)) ? find(b.charId || b.id, b.name) : null;
+        if (ch) each(ch, { id: 'due:' + e.id, ref: 'timeline:' + e.id, kind: '眼前', day: day, from: { id: '', name: '', office: '' }, title: '牵涉到你的事落定了', text: str(e.title) + (e.summary && e.summary !== e.title ? '：' + e.summary : ''), thread: 'due:' + e.id });
+      });
+    });
+  }
+  // 场合：官职、所在、心绪和上回看时不一样了。只看用得上的那几十个人
+  function occasions(G, day, watch, each) {
+    var b = TM.ActorMind.book(G), was = b.marks || {}, now = {};
+    watch.forEach(function (ch) {
+      var id = str(ch.id), m = now[id] = [title(ch), str(ch._travelTo) ? (was[id] ? was[id][1] : str(ch.location)) : str(ch.location), Number(ch.stress) >= STRAIN ? 1 : 0], w = was[id];
+      if (!w) return;
+      var said = [];
+      if (w[0] !== m[0]) said.push(!m[0] ? '你已不再任' + w[0] : !w[0] ? '你新任' + m[0] : '你由' + w[0] + '改任' + m[0]);
+      if (w[1] !== m[1]) said.push('你已从' + (w[1] || '别处') + '到了' + (m[1] || '别处'));
+      if (!w[2] && m[2]) said.push('这些日子的事一件件压着你，心里憋屈得很');
+      if (said.length) each(ch, { id: 'mark:' + id + ':' + day, ref: 'mark:' + id, kind: '场合', day: day, from: { id: '', name: '', office: '' }, title: '境遇变了', text: said.join('；'), thread: 'mark:' + id });
+    });
+    b.marks = now;
+  }
+
+  /**
+   * 收今天的件。ctx.timeline 是今天时间线的结果，ctx.watch 是要看场合的那几十个人。
+   * 回 [{ch, item}]；同一条账只收一次。
+   */
+  function collect(G, day, ctx) {
+    var b = TM.ActorMind.book(G), seen = b.seen = b.seen || {}, find = roster(G), out = [], first = b.since == null;
+    if (first) b.since = day;
+    Object.keys(seen).forEach(function (k) { if (day - seen[k] > KEEP_SEEN) delete seen[k]; });
+    function each(ch, item, past) {
+      var key = item.id + (/^(visit|gift|due):/.test(item.id) && ch ? '|' + str(ch.id) : '');
+      if (!ch || seen[key] != null || !free(G, ch)) return;
+      seen[key] = day;
+      if (!past) out.push({ ch: ch, item: item });
+    }
+    letters(G, day, find, each);
+    acts(G, day, find, each);
+    duties(G, day, find, each, first);
+    fallout(G, day, find, each, ctx && ctx.timeline);
+    occasions(G, day, arr(ctx && ctx.watch).filter(function (c) { return free(G, c); }), each);
+    return out;
+  }
+
+  /** 路上的信，还有几天到：到得近的、收信人排得上名额的，趁路上先想（5.6） */
+  function coming(G, day, within) {
+    var CL = TM.CourierLetters, find = null, out = [];
+    arr(G.letters).forEach(function (l) {
+      if (!l || l.status !== 'traveling' || l._replyExpected === false || l._recallSent || l._localActivity || !(l._deliveryDay > day && l._deliveryDay <= day + within) || !CL.isAuthenticMode(G, root.P, l)) return;
+      find = find || roster(G);
+      var ch = find(l.toId, l.to);
+      if (ch && free(G, ch)) out.push({ ch: ch, item: letterItem(G, l, ch, find, l._deliveryDay) });
+    });
+    return out;
+  }
+
+  TM.ActorInbox = { RANK: RANK, collect: collect, coming: coming, afoot: afoot, free: free };
+})(typeof window !== 'undefined' ? window : globalThis);

@@ -341,6 +341,38 @@ export function openSettings({ tab = 'ai' } = {}) {
     return sec;
   }
 
+  function actorsSection() {
+    if (typeof cfg.actors !== 'function' || !cfg.actors()) return null;
+    const sec = h('section.st-group');
+    function draw() {
+      const a = cfg.actors();
+      const u = a.usage;
+      const onoff = kaiguan('人物自己动（默认关·实验）', {
+        checked: a.enabled,
+        onchange: (on) => {
+          const r = cfg.setActorsEnabled(on);
+          if (r && r.ok === false) toast(r.error);
+          draw();
+        }
+      });
+      onoff.dataset.actorsToggle = '1';
+      const floors = a.floors.map(({ kind, n }) => {
+        const box = input(String(n), { type: 'number', width: '4.5rem' });
+        box.dataset.actorFloor = kind;
+        box.addEventListener('change', () => { box.value = String(cfg.setActorFloor(kind, box.value)); });
+        return h('label.st-num', h('span', kind), box);
+      });
+      replaceChildren(sec,
+        h('h5', '人物（实验）'),
+        row('人物自己动', onoff, '信到了谁手里、差事派给了谁，那几天谁自己拿主意；每走三十日大约多调二十四次模型。'
+          + (a.enabled && !a.referee ? '眼下没开新裁判推演模式，先开了它才生效。' : '')),
+        row('保底', h('div.st-nums', floors), '每三十日至少几样；设成零就只看事。'),
+        u && u.on ? row('这三十日', h('small.st-note', `用了 ${num(u.used)} / ${num(u.quota)} 次` + (u.over ? `，保底多花 ${num(u.over)} 次` : '') + (u.souls ? `，赋予人格的 ${num(u.souls)} 次` : '') + (u.thinking ? `，眼下 ${num(u.thinking)} 人在思量` : ''))) : null);
+    }
+    draw();
+    return sec;
+  }
+
   function playPane() {
     const monthlyRow = row('走满三十日',
       qianzi([
@@ -352,6 +384,7 @@ export function openSettings({ tab = 'ai' } = {}) {
     return h('div.st-form',
       h('p.st-lead', '诸开关随点随存，作用于此后的推演。标「实验」者尚在试行。'),
       refereeSection(),
+      actorsSection(),
       cfg.toggles().map((g) => h('section.st-group', h('h5', g.group),
         g.group === '即时时钟' ? monthlyRow : null,
         h('div.st-toggles', g.rows.map((r) => kaiguan(r.label, { checked: r.on, onchange: (on) => { try { cfg.setToggle(r.key, on); if (r.key === 'clock:monthly') render(); } catch (e) { toast(e.message); } } }))))));

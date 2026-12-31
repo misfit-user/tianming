@@ -1134,6 +1134,7 @@ openSettings=function(){ if (globalThis.TM?.RefereeRehearsalStorage?.name) retur
           '<label style="display:inline-flex;align-items:center;gap:0.35rem;">记量上限 <input type="number" id="s-referee-measure-cap" min="1" max="500" value="' + _refMsrCap + '" onchange="_setRefereeMeasureCap(this.value)" style="width:4.5rem;"></label>' +
         '</div>' +
         '<div id="s-referee-insights-box" style="padding:0.45rem 0;border-bottom:1px dotted var(--bdr);">' + _insHtml + '</div>' +
+        (typeof _renderActorSettingsHtml === 'function' ? _renderActorSettingsHtml() : '') +
         '<label style="display:flex;align-items:flex-start;gap:0.5rem;padding:0.4rem 0;cursor:pointer;">' +
           '<input type="checkbox" id="s-matters-ledger" ' + (_mlOn?'checked ':'') + 'onchange="_togglePConf(\'mattersLedgerEnabled\',this.checked)" style="margin-top:0.15rem;flex-shrink:0;">' +
           '<div style="flex:1;">' +

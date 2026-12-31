@@ -114,6 +114,23 @@ for (const conflict of [false,true]) {
   }
   A.equal(events.filter(x=>x[0]==='国策'&&/颁布国策：崇文兴学/.test(x[1])).length,conflict?0:1);
 }
+// 裁判开着：点选的立策照样入册、照样留原号；别的栏里怎么写都不认，废不废由裁判读原文
+{
+  const x=setup(), {c,g}=x, rows={};
+  for (const name of ['edict-pol','edict-mil','edict-dip','edict-eco','edict-oth']) rows[name]={value:''};
+  let id=0;
+  Object.assign(c,{_$:key=>rows[key], uid:()=> 'ref-'+ ++id, getCurrentGameDay:()=>180,
+    _isSameLocation:(a,b)=>a===b, recordPlayerDecision(){},addEB(){},
+    resetTurnChanges(){},generateChancellorSuggestions:()=>[],_dbg(){},clamp:n=>n});
+  Object.assign(g,{vars:{},memorials:[],facs:[],_capital:'京师',letters:[]});
+  for (const f of ['tm-endturn-mode-contract.js','tm-edict-outcomes.js','tm-endturn-edict.js','tm-endturn-prep.js']) load(c,f);
+  c.TM.Endturn.ModeContract.selectedMode=()=>'referee';
+  const e=x.publish('以劝学为久远之计。',{kind:'enact',name:'崇文兴学'});
+  rows['edict-pol'].value='将「廉政」定为国策。废止国策「崇文兴学」。';
+  c._endTurn_collectInput();
+  A.deepEqual(plain((g.customPolicies||[]).map(p=>p.name)),['崇文兴学'],'裁判开着时点选的立策要入册');
+  A.equal(g.customPolicies[0]._admission.edictId,e.id);
+}
 {
   const x=setup(), choice={kind:'quota',to:375};
   for (const body of ['制曰：\u0000取士。','<script>取士</script>','字'.repeat(4001)]) {

@@ -105,7 +105,7 @@
     if (p.kind==='dispatch') fields=fields.concat(['_remoteTargets','_letterIds']);
     if (matches.length!==1||!only(t,fields)||t.id!==id||t.content!==e.text||t.category!=='诏书'||
         t.turn!==e.turn||t.assignee!==''||t.status!=='pending'||t.feedback!==''||t.progressPercent!==0||
-        t.lastSubmittedTurn!==e.turn||t._crossFactionChecked!==true||t._deliveryChecked!==true||
+        t.lastSubmittedTurn!==e.turn||t._deliveryChecked!==true||
         t._deliveryStatus!==(p.kind==='dispatch'?'sending':'local')) return null;
     return p;
   }

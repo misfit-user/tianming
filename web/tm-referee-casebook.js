@@ -2309,6 +2309,7 @@
     FACETS: clone(FACETS),
     buildDocket: buildDocket,
     extractDeferred: extractDeferred,
-    assemble: assemble
+    assemble: assemble,
+    isSecretEvtEntry: isSecretEvtEntry
   };
 })(typeof window !== 'undefined' ? window : globalThis);

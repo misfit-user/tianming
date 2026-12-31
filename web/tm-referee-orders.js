@@ -108,7 +108,7 @@
     arr(g && g.memorials).forEach(function(m) { if (m && RULED[m.status]) ruled[str(m.id)] = true; });
     var rest = cands.filter(function(c) {
       var from = str(c.origin && c.origin.source), hidden = c.visibility === 'hidden' || c.secret;
-      if (from === 'edictDraft' || (from === 'evtLog' && /^账本信号·诏令/.test(str(c.kind)))) return false; // 后一样是游戏照令动账时自己记的话，令上头已经写了
+      if (from === 'edictDraft' || from === 'evtLog') return false; // 事件簿整本摆在「内政与人事」那一面（tm-referee-world.js 的 lately），不照字眼挑哪条要紧来立案
       if (from === 'edictTracker') return !arr(mine).some(function(id) { return id === str(c.origin.ref); }) && !arr(g._edictTracker).some(function(t) { return t && str(t.id) === str(c.origin.ref) && (t.turn === turn || t.lastSubmittedTurn === turn); });
       if (c.must || hidden || c._mergedInto) return true;
       if (from === 'memorial') { if (!ruled[str(c.origin.ref)]) papers.push(c); return false; }

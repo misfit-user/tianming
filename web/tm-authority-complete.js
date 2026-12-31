@@ -627,6 +627,7 @@
   }
 
   function handleCrisisSurfaceResponse(channelOrPayload, payload, meta) {
+    if (global.TM && TM.Referee && TM.Referee.Harness && TM.Referee.Harness.isEnabled()) return { ok: false, skipped: true, reason: 'referee decides' }; // 裁判开着：诏令、朱批、书信里写着罢黜、罪己、查办，都等裁判落账
     var data = {};
     if (typeof channelOrPayload === 'string') {
       data = Object.assign({ channel: channelOrPayload }, payload || {});

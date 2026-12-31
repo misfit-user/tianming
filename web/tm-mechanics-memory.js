@@ -152,6 +152,7 @@ function _tmVitalNegatedAfter(sent, deathEndAbs) {
  *  claimType: 'death_of_living'（称在世者已死） | 'alive_of_dead'（称已故者仍在）。gm 缺省取全局 GM。 */
 function _tmDetectVitalConflict(text, gm, deathSubject) {
   try {
+    if (typeof TM !== 'undefined' && TM.Referee && TM.Referee.Harness && TM.Referee.Harness.isEnabled()) return null; // 裁判开着：记的话对不对得上生死，不由程序照字眼拦
     if (!text || typeof text !== "string") return null;
     var full = text.length > _TM_VITAL_SCAN_CAP ? text.slice(0, _TM_VITAL_SCAN_CAP) : text;
     if (!_TM_VITAL_ANY_RE.test(full)) return null;          // 无任何生死词→放行（绝大多数记忆走这条）

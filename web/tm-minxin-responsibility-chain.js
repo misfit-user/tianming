@@ -446,6 +446,7 @@
   }
 
   function recordPlayerIntervention(root, payload, options) {
+    if (TM.Referee && TM.Referee.Harness && TM.Referee.Harness.isEnabled()) return { ok: false, skipped: true, reason: 'referee decides' }; // 裁判开着：按下去只是下令，办成怎样、民心动不动由裁判落账
     root = pickRoot(root);
     payload = payload || {};
     options = options || {};

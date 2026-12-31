@@ -3211,7 +3211,7 @@
     },
     {
       "path": "editor.html",
-      "sha256": "c0db4085ffadf5e40bb6b1ab74a5b59bb54cd5b881f736773b728150d9b8ce00",
+      "sha256": "83e4bd5c383ffc140b215a44c32b05ce84660568c0c33abaa722ab1a948329e5",
       "size": 186527
     },
     {
@@ -3236,8 +3236,8 @@
     },
     {
       "path": "index.html",
-      "sha256": "b36b1a8e1f2726dba8b0ee774c5d1af55a6f251a356d4eca0d6030b6aa365a02",
-      "size": 115405
+      "sha256": "4111a0a35e6d23a2920a270469d789d1caf12197ec5e1bd0510d9b5434b1bbc3",
+      "size": 115409
     },
     {
       "path": "INDEX.md",
@@ -4586,8 +4586,8 @@
     },
     {
       "path": "tm-conspiracy.js",
-      "sha256": "80bbff7e99576c4f6195f893f83923fbdbcbdfd137e4c867080d4ba252a963da",
-      "size": 53163
+      "sha256": "c237bf0d4f434ad15659b926343c1842c6df60225b4bd127c32fb1023f16f6f2",
+      "size": 43829
     },
     {
       "path": "tm-content-manager-community.js",
@@ -4811,8 +4811,8 @@
     },
     {
       "path": "tm-endturn-ai.js",
-      "sha256": "0bdcb41caf7d7f256fd7e814108dbd64f6d036a8cdcc49ca585959b3ba3cef32",
-      "size": 404960
+      "sha256": "329d282b0f53407eedad83134c58aaf0a47b79a3e9077ea944acfeaf8b035378",
+      "size": 404761
     },
     {
       "path": "tm-endturn-apply-stages.js",
@@ -4841,8 +4841,8 @@
     },
     {
       "path": "tm-endturn-followup.js",
-      "sha256": "daf97b684eeb955c22fba55b1e586b3bf3c4508a721b869c8630419045a817e2",
-      "size": 289554
+      "sha256": "72e87a342159c504d9196ccdf2a0f6cd42cbbba0e0213779744d12946b4dd75b",
+      "size": 289132
     },
     {
       "path": "tm-endturn-helpers.js",
@@ -6061,8 +6061,8 @@
     },
     {
       "path": "tm-patches.js",
-      "sha256": "7342444166e7997c90433f6654fb6745dc76f32a4d478cc70204f78710036c76",
-      "size": 195197
+      "sha256": "17216f9e83e127ce7ddc55caaa64955d9136b1f737df4244d583521a94831412",
+      "size": 195074
     },
     {
       "path": "tm-pause-fab.js",
@@ -6571,8 +6571,8 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "688a8daf06305274946ff3d24884129132f83470f8badbaa74e9edf040f6feb6",
-      "size": 185485
+      "sha256": "1417c0f395454f1912f339c34bd721306d16c8926f06a4c78c5cf322bc45934c",
+      "size": 185489
     },
     {
       "path": "tm-start-selector.js",

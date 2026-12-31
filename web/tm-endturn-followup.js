@@ -512,8 +512,6 @@
               _sc15scheme = { origin: 'sc15', schemer: sc2.schemer, target: sc2.target || '', plan: sc2.plan, progress: sc2.progress || '酝酿中', allies: sc2.allies || '', startTurn: GM.turn, lastTurn: GM.turn };
               GM.activeSchemes.push(_sc15scheme);
             }
-            // 刀丁3·叙事→机械桥：「即将发动」且社稷类 plan 播种为机械 plot(flag conspiracyResolutionEnabled OFF 时 no-op)
-            try { if (typeof ConspiracyEngine !== 'undefined' && ConspiracyEngine.seedFromNarrative) ConspiracyEngine.seedFromNarrative(_sc15scheme, GM); } catch (_seedE) {}
             // 记入阴谋者记忆
             if (typeof NpcMemorySystem !== 'undefined') {
               NpcMemorySystem.remember(sc2.schemer, '暗中谋划：' + sc2.plan, '平', 4, sc2.target || '');
@@ -2725,7 +2723,7 @@
         }
         // 进行中阴谋
         if (Array.isArray(GM.activeSchemes) && GM.activeSchemes.length > 0) {
-          _cogCtx += '\n\u3010\u9634\u8C0B\u3011\n' + GM.activeSchemes.filter(function(_s){return !_s._seededPlotId;}).slice(-8).map(function(s){return '\u00B7 '+(s.schemer||'')+'\u8C0B'+(s.target||'')+' ['+(s.progress||'')+']';}).join('\n') + '\n';
+          _cogCtx += '\n\u3010\u9634\u8C0B\u3011\n' + GM.activeSchemes.slice(-8).map(function(s){return '\u00B7 '+(s.schemer||'')+'\u8C0B'+(s.target||'')+' ['+(s.progress||'')+']';}).join('\n') + '\n';
         }
 
         var _cogNpcList = _cogTargets.map(function(c){
@@ -3132,7 +3130,7 @@
         var _schemesStr = '';
         if (Array.isArray(GM.activeSchemes) && GM.activeSchemes.length > 0) {
           _schemesStr = '【活跃阴谋（含玩家不可见）】\n';
-          GM.activeSchemes.filter(function(_s){return !_s._seededPlotId;}).slice(-15).forEach(function(s) {
+          GM.activeSchemes.slice(-15).forEach(function(s) {
             _schemesStr += '  T' + (s.startTurn||'?') + ' ' + (s.schemer||'?') + '→' + (s.target||'?') + '：' + String(s.plan||'').slice(0, 60) + '（' + (s.progress||'酝酿') + '·' + (s.allies||'独行') + '）\n';
           });
         }

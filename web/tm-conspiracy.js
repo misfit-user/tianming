@@ -125,27 +125,11 @@
   }
 
   // ─── 刀丁3/4/5 总闸：逆案裁断·阴谋真发动(flag conspiracyResolutionEnabled·默认 ON) ───
-  //   ON  → 叙事阴谋播种机械 plot(seedFromNarrative)·ripe 到期走五级发动出口(_resolveRipe)·suppressed 结局同谋连坐。
-  //   OFF → seedFromNarrative no-op·ripe 到期回旧「自破兜底」·_settle 只拿主谋 = 旧行为等价(零回归)。
+  //   ON  → ripe 到期走五级发动出口(_resolveRipe)·suppressed 结局同谋连坐。
+  //   OFF → ripe 到期回旧「自破兜底」·_settle 只拿主谋 = 旧行为等价(零回归)。
   function _resolutionOn() {
     try { var P = global.P || {}; var conf = P.conf || {}; return !(conf.conspiracyResolutionEnabled === false); } catch (e) { return true; }
   }
-  // 社稷类词(播种为机械阴谋的门槛)/ 民变类词(五级发动出口的民变 modifier)。
-  var SEED_PLAN_RE = /弑|篡|逆|政变|兵变|废立|清君侧|挟(?:天子|君|主|上|持)/;
-  var SEED_UPRISING_RE = /民变|义军|流民|流寇|揭竿|起义|乱民|聚众/;
-  // 解析叙事 allies 字符串(顿号/逗号分隔)→ 在册活人非玩家名单(≤5)。
-  function _parseAllies(G, alliesStr, ringleader) {
-    var out = [];
-    if (!alliesStr) return out;
-    String(alliesStr).split(/[、,，;；\s]+/).forEach(function (nm) {
-      nm = (nm || '').trim();
-      if (!nm || nm === ringleader || out.length >= 5 || out.indexOf(nm) >= 0) return;
-      var ch = _findChar(G, nm);
-      if (ch && !ch.isPlayer && _alive(ch)) out.push(nm);
-    });
-    return out;
-  }
-
   // 是否符合起意条件(野心/忠诚)
   function _eligibleRingleader(ch) {
     if (!_alive(ch) || ch.isPlayer) return false;
@@ -406,73 +390,13 @@
     return false;
   }
 
-  // ─── 刀丁3·叙事→机械桥(单向+去重) ───
-  //   sc15/sc1c 落 activeSchemes 时·对「即将发动」且 plan 含社稷类词的条目·播种为机械 plot(_activePlots)：
-  //     同主谋已有活跃 plot → 只强化 momentum(+10 封顶)不重开；无则开新 plot(momentum 起 60·conspirators=allies 在册活人≤5)。
-  //   回标 scheme._seededPlotId(供 prompt 注入去重 R-3：机械账 aiContextBlock 已注入·不双喂)。flag OFF → 整体 no-op(零回归)。
-  function seedFromNarrative(scheme, G) {
-    G = G || _G();
-    if (!G || !scheme || !_resolutionOn()) return null;
-    ensure(G);
-    var plan = String(scheme.plan || '');
-    if (String(scheme.progress || '') !== '即将发动') return null;
-    if (!SEED_PLAN_RE.test(plan) && !SEED_UPRISING_RE.test(plan)) return null;
-    var schemer = scheme.schemer;
-    if (!schemer) return null;
-    var lead = _findChar(G, schemer);
-    if (!lead || lead.isPlayer || !_alive(lead)) return null;
-    // 去重：同主谋已有活跃 plot → 只强化不重开
-    var existing = null;
-    for (var i = 0; i < G._activePlots.length; i++) {
-      if (G._activePlots[i] && G._activePlots[i].ringleader === schemer) { existing = G._activePlots[i]; break; }
-    }
-    if (existing) {
-      if (existing._seedReinforcedTurn !== (G.turn || 0)) {
-        existing.momentum = clamp(existing.momentum + 10, 0, 140);
-        existing._seedReinforcedTurn = G.turn || 0;
-      }
-      if (existing._narrativePlan == null) existing._narrativePlan = plan;
-      scheme._seededPlotId = existing.id;
-      return existing;
-    }
-    if (G._activePlots.length >= CFG.maxActivePlots) return null;
-    // kind 判定(R-7)：拥兵→mutiny·内廷近侍→palace_coup·其余→coup(民变 modifier 在 _resolveRipe 按 plan 分流)。
-    var playerNm = _playerName(G);
-    var kind = _hasMilitary(lead) ? 'mutiny' : (_isInnerCourt(lead) ? 'palace_coup' : 'coup');
-    var plot = {
-      id: 'plot_seed_' + (G.turn || 0) + '_' + _hash(schemer + '|' + (G.turn || 0)).toString(36),
-      ringleader: schemer,
-      target: playerNm || scheme.target || '社稷',
-      kind: kind,
-      conspirators: _parseAllies(G, scheme.allies, schemer),
-      momentum: 60,
-      secrecy: CFG.secrecyStart,
-      exposure: 0,
-      stage: 'brewing',
-      startTurn: G.turn || 0,
-      _ripeSince: null,
-      _knownToPlayer: false,
-      reason: plan.slice(0, 40) || '叙事阴谋播种',
-      _fromNarrative: true,
-      _narrativePlan: plan,
-      _seedReinforcedTurn: G.turn || 0
-    };
-    _openPlot(G, plot);
-    scheme._seededPlotId = plot.id;
-    _eb('暗流', schemer + ' 的密谋已成气候，机杼暗转。');
-    return plot;
-  }
-
   // ─── 刀丁4·统一发动出口(引擎定判·AI 描红)·flag conspiracyResolutionEnabled(默认 ON) ───
   //   ripe 到期(交 AI 两回合无人收束)改走确定性五级选择器：先过 P-QAM 硬门(君威盛→未遂下狱·镜像
   //   tm-endturn-apply-stages.js:604·勿开第二得逞路)·过门后按 kind 分流。全部结局落 GM._conspiracies 带 _fromEngine(R-5)。
-  function _isUprisingPlan(plot) {
-    return SEED_UPRISING_RE.test(String(plot._narrativePlan || plot.reason || ''));
-  }
   function _resolveRipe(G, plot) {
     if(_institutionalPalacePlot(G,plot))return _deferPalaceResolution(G,plot);
-    // 民变 modifier 优先(plan 含 民/义军/流)→ 交 revolt 实体系统
-    if (_isUprisingPlan(plot)) return _resolveUprising(G, plot);
+    // 写明是裹挟民变的 → 交 revolt 实体系统
+    if (plot.uprising === true) return _resolveUprising(G, plot);
     var kind = plot.kind;
     // 构陷政敌(非社稷之谋)→ 目标构陷入狱·无 P-QAM 门
     if (kind === 'plot') return _resolvePlotFrame(G, plot);
@@ -581,7 +505,7 @@
     }
     _eb('谋反', plot.ringleader + ' 谋逆至期，图穷匕见（引擎发动·交裁决器定生死）。');
   }
-  // 涉民变（谋划里有聚众一类的字）：同志 11-21 删旧第 3 问定「甲」——看主谋是什么人：
+  // 涉民变（案上写明 uprising 的，不照谋划里的字眼认）：同志 11-21 删旧第 3 问定「甲」——看主谋是什么人：
   //   当得了民变首领的（不在任、不领官军、不是宗室），在他所在的州当一股民变起：走民变案点名起事的口子
   //   （TM.RevoltCases.riseFromAI：首领就是他，人数出自户口，军由 tm-revolt-band.js 立，打下城再成势）；
   //   在任官员、将帅、宗室，在他所在的那一州据州自立（TM.RevoltBand.secede：州和他的军随他走，朝廷宣战，官职出缺）；
@@ -653,10 +577,7 @@
       return true;
     });
 
-    // 1) 玩家反制(读既有通道原文·推高目标败露·先于本回合结算)
-    applyPlayerCounterIntel(G);
-
-    // 1.5) 密探常侦(S4·flag 默认关·零回归): 常设直属天子的密探机构暗中侦缉·确定性推高在酿阴谋败露
+    // 1) 密探常侦(S4·flag 默认关·零回归): 常设直属天子的密探机构暗中侦缉·确定性推高在酿阴谋败露
     _agencyWatch(G);
 
     // 2) 萌发
@@ -725,75 +646,6 @@
     return s;
   }
 
-  // ─── 玩家反制(走既有通道·零新 UI) ───
-  //   玩家在 诏书/奏疏朱批/问对·朝议/鸿雁传书 里下达查办意图 → 引擎读这些通道在 GM 上的原文·
-  //   推高目标阴谋的败露度(并挫其密谋值)·使其更易被本回合 _resolve 破获就擒。
-  var CI_VERB = /查办|查抄|查处|查究|查察|查勘|查实|严查|彻查|密查|追查|查捕|缉拿|缉捕|缉获|侦缉|侦知|侦察|搜捕|搜拿|锁拿|拿问|拿办|勘问|鞫问|讯鞫|按问|究治|根究|穷治|查禁|查拿/;
-  var CI_AGENCY = /锦衣卫|东厂|西厂|内厂|厂卫|缇骑|镇抚司|诏狱/;
-  var CI_PLOT = /谋逆|谋反|逆党|逆谋|阴谋|异志|逆迹|逆案|图谋不轨|心怀叵测|蓄谋|私党|结党营私/;
-
-  // 解析玩家通道原文 → {targets:[主谋名], general:是否泛缉}
-  function scanCounterIntel(text, G) {
-    text = String(text || '');
-    if (!text) return { targets: [], general: false };
-    var hasVerb = CI_VERB.test(text), hasAgency = CI_AGENCY.test(text), hasPlot = CI_PLOT.test(text);
-    if (!hasVerb && !hasAgency) return { targets: [], general: false };
-    var targets = [];
-    activePlots(G).forEach(function (p) {
-      var names = [p.ringleader].concat(p.conspirators || []);
-      for (var i = 0; i < names.length; i++) {
-        if (names[i] && text.indexOf(names[i]) >= 0) { if (targets.indexOf(p.ringleader) < 0) targets.push(p.ringleader); break; }
-      }
-    });
-    var general = hasPlot && (hasVerb || hasAgency) && targets.length === 0;
-    return { targets: targets, general: general };
-  }
-
-  // 对某人相关的阴谋施查(推高败露·挫密谋)·返回命中阴谋数
-  function investigate(G, target, opts) {
-    G = G || _G(); if (!G || !target) return 0;
-    opts = opts || {};
-    var intensity = opts.intensity != null ? opts.intensity : 45;
-    var hit = 0;
-    activePlots(G).forEach(function (p) {
-      var involved = p.ringleader === target || (p.conspirators || []).indexOf(target) >= 0;
-      if (!involved) return;
-      p.exposure = clamp(p.exposure + intensity, 0, 130);
-      p.momentum = clamp(p.momentum - intensity * 0.4, 0, 140);
-      p._knownToPlayer = true;
-      p._investigatedTurn = G.turn || 0;
-      hit++;
-    });
-    return hit;
-  }
-
-  // 泛缉(无具名·整肃厂卫密查逆谋)→ 全阴谋败露度小涨
-  function _sweep(G, intensity) {
-    var hit = 0;
-    activePlots(G).forEach(function (p) { p.exposure = clamp(p.exposure + intensity, 0, 130); p._knownToPlayer = true; hit++; });
-    return hit;
-  }
-
-  // 汇集刚结束的玩家回合在各既有通道留下的原文(诏书/朱批/朝议问对/鸿雁)
-  function _gatherPlayerTurnText(G) {
-    var turn = (G.turn || 0) - 1;   // tick 在 GM.turn++ 之后·玩家回合 = 当前-1
-    var player = _playerName(G);
-    var parts = [];
-    (G._edictTracker || []).forEach(function (e) { if (e && e.turn === turn && e.content) parts.push(String(e.content)); });
-    (G.memorials || []).forEach(function (m) { if (m && m.reply && (m._repliedTurn === turn || m.turn === turn)) parts.push(String(m.reply)); });
-    (G._courtRecords || []).forEach(function (c) {
-      if (!c || (c.turn !== turn && c.targetTurn !== turn)) return;
-      if (c.topic) parts.push(String(c.topic));
-      (c.decisions || []).forEach(function (d) { if (d && d.label) parts.push(String(d.label)); });
-      (c.transcript || []).forEach(function (t) { if (t && t.text && (t.speaker === player || /陛下|君上|朕|皇帝|主上|圣/.test(String(t.speaker || '')))) parts.push(String(t.text)); });
-    });
-    var route = typeof global._ltPlayerRoute === 'function' && global._ltPlayerRoute(G);
-    (G.letters || []).forEach(function (l) {
-      if (l && l.sentTurn === turn && l.content && (route ? route.action(l) : !l.fromId && !l._npcInitiated && l.from === '玩家')) parts.push(String(l.content));
-    });
-    return parts.join('\n');
-  }
-
   // ─── 密探常侦(S4·2026-07-02) ───
   // 常设的直属天子密探机构(读 GM.corruption.supervision.institutions·独立性≤agencyIndepMax 者)逐回合暗中侦缉·
   //   确定性推高全部在酿阴谋败露(纯加法不触 rng·flag 关返 0 = 零回归·同 _officeConspiracyBonus 范式)。
@@ -854,13 +706,6 @@
       if (!Array.isArray(G.currentIssues)) return;
       if (!Array.isArray(G._agencyMoveReported)) G._agencyMoveReported = [];
       var seen = G._agencyMoveReported;
-      function _mvCat(text) {
-        if (/通敌|外藩|敌国|私通北|私通external/.test(text)) return '疑通外镇';
-        if (/结党|串联|密会|过从|朋党|联络/.test(text)) return '暗结朋党';
-        if (/贿|银|贪|私相授受|财/.test(text)) return '贿门私通';
-        if (/兵|军|卫|甲|武/.test(text)) return '私涉兵事';
-        return '别有图谋';
-      }
       var reported = 0;
       buf.moves.forEach(function (m) {
         if (reported >= 2 || !m || !m.actor || !m.text) return;
@@ -870,8 +715,7 @@
           if (cc && cc.name === m.actor && cc.alive !== false && !cc.isPlayer) { known = true; break; }
         }
         if (!known) return;   // 查无此人/已故/陛下本人——不报
-        var c = _mvCat(String(m.text));
-        var k = m.actor + '·' + c;
+        var k = m.actor;
         var dupe = false;
         for (var ri = 0; ri < seen.length; ri++) {
           var r = seen[ri];
@@ -882,15 +726,14 @@
         var title = '密探风闻 · ' + m.actor + ' 私下有所动作';
         if (G.currentIssues.some(function(issue) {
           if (!issue || issue.status !== 'pending' || !issue._spyReport) return false;
-          return issue._spyMoveKey === k || (!issue._spyMoveKey && issue.title === title &&
-            String(issue.description || '').indexOf('迹类「' + c + '」') >= 0);
+          return issue._spyMoveKey === k || issue.title === title;
         })) return;
         seen.push({ k: k, turn: G.turn || 0 });
         if (seen.length > 24) seen.splice(0, seen.length - 24);
         G.currentIssues.push({
-          id: 'iss_spy_move_' + (G.turn || 0) + '_' + m.actor + '_' + c, _spyMoveKey: k,
+          id: 'iss_spy_move_' + (G.turn || 0) + '_' + m.actor, _spyMoveKey: k,
           title: title,
-          description: '密探风闻：' + m.actor + ' 近日行事多避耳目，迹类「' + c + '」，未得实据。若欲穷治，可下诏命有司查办其人。',
+          description: '密探风闻：' + m.actor + ' 近日行事多避耳目，未得实据。若欲穷治，可下诏命有司查办其人。',
           category: '朝局', status: 'pending', raisedTurn: G.turn || 0, _info: true, _spyReport: true
         });
         reported++;
@@ -899,30 +742,12 @@
     return intensity;
   }
 
-  // 玩家反制总入口(tick 内调·每回合一次)
-  function applyPlayerCounterIntel(G) {
-    G = G || _G(); if (!G) return { targeted: 0, swept: 0 };
-    if (G._conspiracyLastScanTurn === G.turn) return { targeted: 0, swept: 0 };
-    G._conspiracyLastScanTurn = G.turn;
-    var text = _gatherPlayerTurnText(G);
-    if (!text) return { targeted: 0, swept: 0 };
-    var scan = scanCounterIntel(text, G);
-    var targeted = 0, swept = 0;
-    scan.targets.forEach(function (t) { if (investigate(G, t, { intensity: 48 }) > 0) { targeted++; _eb('厂卫', '奉旨查办 ' + t + '·缇骑四出·阴事渐彰。'); } });
-    if (scan.general) { swept = _sweep(G, 18); if (swept) _eb('厂卫', '厂卫奉旨密缉逆谋·风声鹤唳·诸隐谋人人自危。'); }
-    return { targeted: targeted, swept: swept };
-  }
-
   global.ConspiracyEngine = {
     CFG: CFG,
     tick: tick,
     activePlots: activePlots,
     knownPlots: knownPlots,
     aiContextBlock: aiContextBlock,
-    scanCounterIntel: scanCounterIntel,
-    investigate: investigate,
-    applyPlayerCounterIntel: applyPlayerCounterIntel,
-    seedFromNarrative: seedFromNarrative,
     // 测试 / 内部
     _spawn: _spawn,
     _advance: _advance,

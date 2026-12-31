@@ -3211,8 +3211,8 @@
     },
     {
       "path": "editor.html",
-      "sha256": "83e4bd5c383ffc140b215a44c32b05ce84660568c0c33abaa722ab1a948329e5",
-      "size": 186527
+      "sha256": "0167af71e2525a19169943bf5b5b65f2ad989162d566493bae6f69411e3e190c",
+      "size": 186536
     },
     {
       "path": "editor.js",
@@ -3236,8 +3236,8 @@
     },
     {
       "path": "index.html",
-      "sha256": "4111a0a35e6d23a2920a270469d789d1caf12197ec5e1bd0510d9b5434b1bbc3",
-      "size": 115409
+      "sha256": "dca614bb3cb49552a3990479e9ca7cc1445904bc6607dfe416c5d9169e2b5efc",
+      "size": 115530
     },
     {
       "path": "INDEX.md",
@@ -3766,8 +3766,8 @@
     },
     {
       "path": "phase8-formal-drafts.js",
-      "sha256": "568eb9517fb4a759575d4646037f230fc24d5a0cddcd69d4f9f73b3bb1ba6c8d",
-      "size": 218623
+      "sha256": "4dfca98b5ee9d0305ffb67a80cee496d7d97e4c7503c2ab0a02bdd82b15c8dbe",
+      "size": 217129
     },
     {
       "path": "phase8-formal-map-dossier.js",
@@ -4081,13 +4081,13 @@
     },
     {
       "path": "startup-script-phases.json",
-      "sha256": "a308d632993ac8baa3a55402964645df1772f86143ce3fb3f31c5781c92451cc",
-      "size": 427652
+      "sha256": "d11c7ad6c0c4cc6387f5527816aed333882021b11a553efaff4b31b3dec0e68b",
+      "size": 427533
     },
     {
       "path": "styles.css",
-      "sha256": "225583799e4b7db04055dc8ff25f35ed84982e566b6527d2ad13c536c677192b",
-      "size": 680561
+      "sha256": "2b208b5eeddb2353852795868334af989bb843ce9b08628a081ed19215525e40",
+      "size": 680079
     },
     {
       "path": "tm-act-kinds.js",
@@ -4581,8 +4581,8 @@
     },
     {
       "path": "tm-command-authority.js",
-      "sha256": "534b33c98f36bf451659c1c7fe04c3db3a4967731acb97e4b0fd7a9f15ba4e8b",
-      "size": 20683
+      "sha256": "d22773ed05e0b05ed42d3659b49482821b13857b6912c098be9743ca747c6fa9",
+      "size": 17503
     },
     {
       "path": "tm-conspiracy.js",
@@ -4726,8 +4726,8 @@
     },
     {
       "path": "tm-edict-lifecycle.js",
-      "sha256": "e1d7a89fb92808bf226c9f5f930fe3b92ea82a820697ff72872b695160e491de",
-      "size": 16754
+      "sha256": "085145821a61881569141e9047814c190ee11e022f8c48eba9bac920fa8465e6",
+      "size": 13225
     },
     {
       "path": "tm-edict-origin.js",
@@ -5196,8 +5196,8 @@
     },
     {
       "path": "tm-game-ui-shell.js",
-      "sha256": "c893eb08550818edaf7ede8450e5c686996d8515fd13f0601c7b784d80df248a",
-      "size": 51920
+      "sha256": "26e5dd3d25a66fce80101e1d8fa31ab4504b4430e95d4a0be0cdedaf8dc06f38",
+      "size": 51776
     },
     {
       "path": "tm-globalrules.js",
@@ -5821,8 +5821,8 @@
     },
     {
       "path": "tm-namespaces.js",
-      "sha256": "b7d21fc3c040f03c5d644d5bcada9d56e171008d567cda29d2529e647383c6c7",
-      "size": 48756
+      "sha256": "dc13ee6384f42e33b2ef88f5584ac037ede330e0f24761d4287681add7dbf2f3",
+      "size": 48654
     },
     {
       "path": "tm-native-fiscal-adapter.js",
@@ -5901,8 +5901,8 @@
     },
     {
       "path": "tm-office-action-evidence.js",
-      "sha256": "1624d50bf5cbd3bfd92cc134dada4947930ed944a3552839953b0607a9072a89",
-      "size": 4431
+      "sha256": "70fba181e70872f8962bdb331034d2094808d5304cdd39d103101768242cd313",
+      "size": 2775
     },
     {
       "path": "tm-office-authority.js",
@@ -6106,8 +6106,8 @@
     },
     {
       "path": "tm-player-core.js",
-      "sha256": "9b85467b8ad2afec679a969d3dd2057c867dc43938d948d391b81df8caf33883",
-      "size": 170521
+      "sha256": "0f8908282d4d532c731110368cd2ec212c2c0570413d26d5a42947dd4c3fcaf7",
+      "size": 167584
     },
     {
       "path": "tm-player-possess.js",
@@ -6571,8 +6571,8 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "1417c0f395454f1912f339c34bd721306d16c8926f06a4c78c5cf322bc45934c",
-      "size": 185489
+      "sha256": "63678617e8a2a5cf8f2cd9d2984db34076c167d438ae1ecd697792761b049628",
+      "size": 185610
     },
     {
       "path": "tm-start-selector.js",
@@ -6636,8 +6636,8 @@
     },
     {
       "path": "tm-test-harness.js",
-      "sha256": "e3dfa555c11c603673137e98358730b824a01ebf43d99bb886674d4892140889",
-      "size": 76628
+      "sha256": "c4854917f74388746b346d948be1275b6854f655b8c912c272f06fd40c245fc8",
+      "size": 75736
     },
     {
       "path": "tm-theme-font.js",

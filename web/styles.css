@@ -1790,8 +1790,6 @@ input,textarea,select{pointer-events:auto!important;position:relative;z-index:10
 .ed-cat-icon{width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;color:var(--ed-cat);background:linear-gradient(135deg,rgba(255,255,255,0.03),rgba(255,255,255,0.01));border:1px solid var(--ed-cat);border-radius:50%;font-family:var(--font-serif);font-size:13px;flex-shrink:0;}
 .ed-cat-label{font-family:var(--font-serif);font-size:15px;color:var(--ed-cat);letter-spacing:0.12em;font-weight:500;}
 .ed-cat-hint{font-size:15px;color:var(--ink-300,#6b5d47);margin-left:auto;font-family:var(--font-song,"SimSun");letter-spacing:0.05em;}
-.ed-forecast{margin-top:10px;padding:8px 12px;background:rgba(184,154,83,0.04);border:1px dashed var(--color-border-subtle);border-left:2px solid var(--ed-cat);border-radius:2px;font-size:15.5px;color:var(--color-foreground-muted,#a69470);line-height:1.6;}
-.ed-forecast .tag{display:inline-block;font-size:14px;padding:1px 5px;background:var(--ed-cat);color:var(--bg-1,#0f0d0a);border-radius:2px;margin-right:6px;font-family:var(--font-serif);letter-spacing:0.05em;opacity:0.85;}
 /* 分类颜色 */
 .ed-c-pol{--ed-cat:var(--indigo-400,#5a6fa8);}
 .ed-c-mil{--ed-cat:var(--vermillion-400,#b84738);}

@@ -938,23 +938,6 @@
   // ══════════════════════════════════════════════════════════
   // R30: endTurn Phase A 诏令收集 smoke test
   // ══════════════════════════════════════════════════════════
-  describe('endTurn Phase A · 诏令分类', function(){
-    it('classifyEdict 存在且返回字符串', function(){
-      expect(typeof classifyEdict).toBe('function');
-      var type = classifyEdict('大赦天下');
-      expect(typeof type).toBe('string');
-      expect(type.length).toBeGreaterThan(0);
-    });
-    it('classifyEdict 空文本 fallback', function(){
-      var type = classifyEdict('');
-      expect(typeof type).toBe('string'); // 不抛，有 fallback
-    });
-    it('classifyEdict 纯数字/乱码 fallback', function(){
-      var type = classifyEdict('xyzabc123');
-      expect(typeof type).toBe('string');
-    });
-  });
-
   describe('endTurn Phase A · 诏令生命周期', function(){
     it('getEdictLifecycleTurns 存在且返回正整数', function(){
       expect(typeof getEdictLifecycleTurns).toBe('function');
@@ -998,11 +981,6 @@
       expect(typeof estimateResistance).toBe('function');
       var r = estimateResistance('amnesty', {});
       expect(r != null).toBeTruthy();
-    });
-    it('generateEdictForecast 返回对象或字符串', function(){
-      expect(typeof generateEdictForecast).toBe('function');
-      var f = generateEdictForecast('amnesty');
-      expect(f != null).toBeTruthy();
     });
   });
 

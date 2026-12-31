@@ -185,8 +185,7 @@ function renderGameState(options){
     edictHTML += '<span class="ed-cat-label">'+cat.label+'</span>';
     edictHTML += '<span class="ed-cat-hint">'+cat.hint+'</span>';
     edictHTML += '</div>';
-    edictHTML += '<textarea id="'+cat.id+'" rows="2" class="edict-input paper-texture" placeholder="'+cat.placeholder+'" oninput="_edictLiveForecast(\''+cat.id+'\')"></textarea>';
-    edictHTML += '<div id="'+cat.id+'-forecast" class="ed-forecast" style="display:none;"></div>';
+    edictHTML += '<textarea id="'+cat.id+'" rows="2" class="edict-input paper-texture" placeholder="'+cat.placeholder+'"></textarea>';
     edictHTML += '</div>';
   });
   edictHTML += '</div>';

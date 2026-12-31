@@ -258,28 +258,10 @@ async function _runPreSubmitPartyClassCalibration() {
       throw _minxinResponsibilityE;
     }
     try {
-      if (typeof window !== 'undefined' && window.TM && TM.HujiGovernanceLoop && typeof TM.HujiGovernanceLoop.ingestPlayerSignals === 'function') {
-        TM.HujiGovernanceLoop.ingestPlayerSignals(GM, {
-          source: 'pre-submit-huji-governance',
-          turn: GM && GM.turn
-        });
-        if (typeof TM.HujiGovernanceLoop.applyCourtFeedbacks === 'function') {
-          TM.HujiGovernanceLoop.applyCourtFeedbacks(GM, {
-            source: 'pre-submit-huji-governance-court-feedback',
-            turn: GM && GM.turn
-          });
-        }
-      }
-    } catch(_hujiGovernanceE) {
-      try { console.warn('[endTurn] pre-submit huji governance loop failed', _hujiGovernanceE); } catch(_){}
-      throw _hujiGovernanceE;
-    }
-    try {
       if (typeof window !== 'undefined' && window.TM && TM.HujiRuntimeBridge && typeof TM.HujiRuntimeBridge.maintain === 'function') {
         _hujiFirstPass = TM.HujiRuntimeBridge.maintain(GM, {
           source: 'pre-submit-huji-runtime-bridge',
-          turn: GM && GM.turn,
-          includePlayerSignals: true
+          turn: GM && GM.turn
         });
       }
     } catch(_hujiRuntimeBridgeE) {
@@ -1916,9 +1898,6 @@ EndTurnHooks.registerFragment('party-class-calibration', function(ctx) {
   if (diag) {
     lines.push('turn=' + diag.turn + ' tier=' + diag.tier + ' seq=' + diag.actionSeq + ' calibrated=' + diag.lastCalibratedSeq);
     if (diag.lastResult) lines.push('lastCalibration=' + (diag.lastResult.source || '') + ' applied=' + JSON.stringify(diag.lastResult.applied || {}));
-    if (diag.playerSignals && diag.playerSignals.policyTags && diag.playerSignals.policyTags.length) {
-      lines.push('policyTags=' + diag.playerSignals.policyTags.slice(0, 8).join(','));
-    }
   }
   try {
     var edges = GM.partyClassRelations && GM.partyClassRelations.edges;
@@ -2002,12 +1981,6 @@ EndTurnHooks.registerFragment('party-class-calibration', function(ctx) {
     if (typeof TM !== 'undefined' && TM.HujiRuntimeBridge && typeof TM.HujiRuntimeBridge.formatForPrompt === 'function') {
       var hujiRuntimeBridge = TM.HujiRuntimeBridge.formatForPrompt(GM, { limit: 10 });
       if (hujiRuntimeBridge) lines.push(hujiRuntimeBridge);
-    }
-  } catch (_) {}
-  try {
-    if (typeof TM !== 'undefined' && TM.HujiGovernanceLoop && typeof TM.HujiGovernanceLoop.formatForPrompt === 'function') {
-      var hujiGovernanceLoop = TM.HujiGovernanceLoop.formatForPrompt(GM, { limit: 10 });
-      if (hujiGovernanceLoop) lines.push(hujiGovernanceLoop);
     }
   } catch (_) {}
   try {

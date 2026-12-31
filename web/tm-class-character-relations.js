@@ -173,49 +173,15 @@
     return normalizeName(className) + '::' + normalizeName(characterId || characterName);
   }
 
+  // 只看身份（名字、行当、标签、官衔、出身），不看诉求、心声、志向这些会改写的话
   function classText(cls) {
-    return textOf([
-      classNameOf(cls),
-      cls && cls.className,
-      cls && cls.id,
-      cls && cls.demands,
-      cls && cls.currentDemand,
-      cls && cls.economicRole,
-      cls && cls.role,
-      cls && cls.status,
-      cls && cls.description,
-      cls && cls.desc,
-      cls && cls.mobility,
-      cls && cls.privileges,
-      cls && cls.obligations,
-      toArray(cls && (cls.tags || cls.labels || cls.keywords)).join(' '),
-      toArray(cls && (cls.aliases || cls.alias || cls.otherNames || cls.altNames)).join(' ')
-    ]).toLowerCase();
+    return textOf([classNameOf(cls), cls && cls.className, cls && cls.id, cls && cls.economicRole, cls && cls.role,
+      cls && cls.tags, cls && cls.labels, cls && cls.keywords, cls && (cls.aliases || cls.alias || cls.otherNames || cls.altNames)]).toLowerCase();
   }
 
   function charText(ch) {
-    return textOf([
-      characterNameOf(ch),
-      ch && ch.title,
-      ch && ch.officialTitle,
-      ch && ch.concurrentTitle,
-      ch && ch.officeDuties,
-      ch && ch.role,
-      ch && ch.occupation,
-      ch && ch.birthplace,
-      ch && ch.ethnicity,
-      ch && ch.culture,
-      ch && ch.learning,
-      ch && ch.party,
-      ch && ch.faction,
-      ch && ch.stance,
-      ch && ch.personalGoal,
-      ch && ch.innerThought,
-      ch && ch.familyTier,
-      ch && ch.family,
-      toArray(ch && ch.stressSources).join(' '),
-      toArray(ch && (ch.tags || ch.labels || ch.keywords || ch.traits || ch.traitIds)).join(' ')
-    ]).toLowerCase();
+    return textOf([ch && ch.title, ch && ch.officialTitle, ch && ch.concurrentTitle, ch && ch.role, ch && ch.occupation,
+      ch && ch.learning, ch && ch.familyTier, ch && ch.tags, ch && ch.labels, ch && ch.keywords]).toLowerCase();
   }
 
   var CATEGORY = {
@@ -258,9 +224,7 @@
   function inferRole(cls, ch, evidence, precomputedText) {
     var text = precomputedText != null ? precomputedText : (charText(ch) + ' ' + classText(cls));
     if (evidence.some(function(e) { return /representative|leader/i.test(e); })) return 'spokesperson';
-    if (/减免|蠲|赈|抚|减派|清丈|保护|relief|remit|reduce|exempt|protect/.test(text)) return 'broker';
-    if (/镇压|清党|加派|严征|suppress|purge|crackdown/.test(text)) return 'suppressor';
-    if (/户部|知县|知府|巡抚|布政|broker|调停|清丈|减派/.test(text)) return 'broker';
+    if (/户部|知县|知府|巡抚|布政|broker/.test(text)) return 'broker';
     if (/督师|总兵|将军|military|army|兵部/.test(text)) return 'patron';
     if (/进士|翰林|士林|宗室|皇亲|symbol/.test(text)) return 'symbol';
     if (evidence.some(function(e) { return /party/i.test(e); })) return 'broker';
@@ -370,15 +334,9 @@
     var ct = classText(cls);
     var catClass = Object.create(null);
     Object.keys(CATEGORY).forEach(function(k) { if (hasAny(ct, CATEGORY[k].classTokens)) catClass[k] = 1; });
-    var demand = String(cls && (cls.demands || cls.currentDemand) || '');
-    var demandTokens = [];
-    if (demand && normalizeName(demand).length >= 2) {
-      demand.split(/[\s,.;:!?，。；、]+/).forEach(function(tok) { tok = normalizeName(tok); if (tok.length >= 2) demandTokens.push(tok); });
-    }
     return {
       ct: ct, repNames: repNames, supportParties: supportParties, catClass: catClass,
-      milClass: hasAny(ct, CATEGORY.military.classTokens), gentryClass: hasAny(ct, CATEGORY.gentry.classTokens),
-      demandTokens: demandTokens
+      milClass: hasAny(ct, CATEGORY.military.classTokens), gentryClass: hasAny(ct, CATEGORY.gentry.classTokens)
     };
   }
   function scorePairCtx(ctx, ch, htCache) {
@@ -398,15 +356,6 @@
     if (ctx.milClass && (military >= 75 || valor >= 80)) uniquePush(hits, 'military');
     if (ctx.gentryClass && /gentry|noble|imperial|士|绅|进士|举人/i.test(String((ch && ch.familyTier) || '') + ' ' + String((ch && ch.learning) || ''))) uniquePush(hits, 'gentry');
     hits.forEach(function(hit) { score += hit === 'military' ? 0.28 : 0.22; uniquePush(source, 'category:' + hit); uniquePush(evidence, 'category matched ' + hit); });
-    if (ctx.demandTokens.length) {
-      var stance = String(ch && (ch.stance || ch.personalGoal || ch.officeDuties || '') || '');
-      if (stance && normalizeName(stance).length >= 2) {
-        var ns = normalizeName(stance);
-        if (ctx.demandTokens.some(function(token) { return ns.indexOf(token) >= 0; })) {
-          score += 0.12; uniquePush(source, 'stance'); uniquePush(evidence, 'stance echoes class demand');
-        }
-      }
-    }
     return { score: score, source: source, evidence: evidence };
   }
 
@@ -463,15 +412,12 @@
     ) || '';
   }
 
+  /** 牵动了哪些阶层，各是往好里还是往坏里（只看记下的满意增减，没记就是 0） */
   function signalAffectedClasses(signal) {
-    var out = [];
-    toArray(signal && signal.affectedClasses).forEach(function(entry) {
+    var out = Object.create(null);
+    toArray(signal && signal.affectedClasses).concat(toArray(signal && (signal.className || signal.sourceClass || signal.class))).forEach(function(entry) {
       var name = entryName(entry);
-      if (name) uniquePush(out, name);
-    });
-    toArray(signal && (signal.className || signal.sourceClass || signal.class)).forEach(function(entry) {
-      var name = entryName(entry);
-      if (name) uniquePush(out, name);
+      if (name && !out[name]) out[name] = Number(entry && entry.satisfactionDelta) || 0;
     });
     return out;
   }
@@ -503,12 +449,10 @@
       var chName = signalCharacterName(sig);
       if (!chName) return;
       var classes = signalAffectedClasses(sig);
-      if (!classes.length && sig.className) classes = [sig.className];
-      classes.forEach(function(className) {
+      Object.keys(classes).forEach(function(className) {
         var reason = compact([sig.id || sig.issueId || sig.topic || '', sig.reason || sig.summary || sig.goalText || sig.demandText || ''].filter(Boolean).join(' / '), 180);
-        var text = textOf(sig).toLowerCase();
-        var helpful = /relief|reduce|remit|protect|清丈|减派|赈|抚|减|蠲|免/.test(text);
-        var hostile = /suppress|purge|block|crackdown|镇压|清党|阻挠|加派/.test(text) && !helpful;
+        var helpful = classes[className] > 0;
+        var hostile = classes[className] < 0;
         adjustRelation(root, {
           className: className,
           characterName: chName,

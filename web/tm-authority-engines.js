@@ -1034,22 +1034,11 @@
         });
       });
     } catch (_e) {}
-    // 玩家本回合是否亲下赈灾诏（御案/诏书→PlayerActionSignals 带 relief 标签·确定的玩家代码路径）。
-    //   若是·则本回合这些赈灾 act 算"奉旨"满额(1.0)·否则纯地方官自发 5 折。这样御案赈灾诏不会被当自发打折。
-    //   （要务决断那条赈灾另在 tm-endturn-helpers._chooseIssueOption 直接路由 disasterRelief 满额·与此互不重叠。）
-    var _playerOrderedRelief = false;
-    try {
-      var _pasItems = G._playerActionSignals && Array.isArray(G._playerActionSignals.items) ? G._playerActionSignals.items : [];
-      _playerOrderedRelief = _pasItems.some(function(s) {
-        return s && s.turn === G.turn && Array.isArray(s.policyTags) && s.policyTags.indexOf('relief') >= 0;
-      });
-    } catch (_e2) {}
     var P_ZV7_RELIEF_LOCAL_W = 0.5;   // 地方官自发赈灾权重·可调
     var P_ZV7_RELIEF_PER = 50000;     // 每多少两白银折满一档对冲·可调
     if (_zfReliefSpend > 0) {
-      var _zfW = _playerOrderedRelief ? 1.0 : P_ZV7_RELIEF_LOCAL_W;   // 玩家本回合下了赈灾诏→奉旨满额·否则地方自发 5 折
-      var _zfGain = Math.min(1.5, _zfReliefSpend / P_ZV7_RELIEF_PER * 0.6) * _zfW * mr;
-      if (_zfGain > 0) adjustMinxin('disasterRelief', +_zfGain, _playerOrderedRelief ? '奉诏赈灾（实政对冲·满额）' : '地方赈灾·自发（实政对冲·5折）');
+      var _zfGain = Math.min(1.5, _zfReliefSpend / P_ZV7_RELIEF_PER * 0.6) * P_ZV7_RELIEF_LOCAL_W * mr;
+      if (_zfGain > 0) adjustMinxin('disasterRelief', +_zfGain, '地方赈灾·自发（实政对冲·5折）');
     } else if (G.vars && G.vars.disasterLevel > 0.3) {
       adjustMinxin('disasterRelief', -0.5 * mr, '灾起未赈');
     }

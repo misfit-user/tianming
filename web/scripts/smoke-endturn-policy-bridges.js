@@ -62,7 +62,6 @@ function makeEndturnContext(overrides) {
         captureSilent: fn
       },
       Endturn: { Timing: { mark: fn } },
-      HujiGovernanceLoop: { tick: fn },
       HujiRuntimeBridge: { maintain: fn, enforceAfterFiscalTick: fn }
     },
     SubTickRunner: { run: fn },

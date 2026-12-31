@@ -7,7 +7,6 @@
   'use strict';
 
   var TM = global.TM = global.TM || {};
-  var MAX_OPERATIONS = 80;
   var DEFAULT_MOUTHS_PER_HOUSEHOLD = 5;
   var LEDGER_FIELDS = ['registeredMouths','registeredHouseholds','registeredDing','taxableMouths','taxableHouseholds','hiddenDing','fledDing','baselineExemptDing'];
   function explicitPopulation(root, scenario) {
@@ -172,15 +171,12 @@
       root._hujiRuntimeBridge = {
         turn: Number(root.turn) || 0,
         seq: 0,
-        operations: [],
-        stats: { maintained: 0, operations: 0 },
+        stats: { maintained: 0 },
         snapshot: null,
-        lastPlayerActionSeq: 0
       };
     }
     var store = root._hujiRuntimeBridge;
-    if (!Array.isArray(store.operations)) store.operations = [];
-    if (!store.stats) store.stats = { maintained: 0, operations: 0 };
+    if (!store.stats) store.stats = { maintained: 0 };
     return store;
   }
 
@@ -758,29 +754,6 @@
     });
     summary.burden = aggregate.national.mouths ? Number((summary.totalDemandDays / Math.max(1, aggregate.national.mouths)).toFixed(3)) : 0;
     summary.fullyCommuted = commutationRate >= 0.95;
-    var governanceRelief = root.corvee && root.corvee.governanceRelief || {};
-    var governanceGapReduction = round(governanceRelief.gapReduction || governanceRelief.corveeGapReduction || 0);
-    if (governanceGapReduction > 0 && summary.gapDays > 0) {
-      var appliedRelief = Math.min(summary.gapDays, governanceGapReduction);
-      summary.gapDays = Math.max(0, summary.gapDays - appliedRelief);
-      summary.fulfilledDays = round(summary.fulfilledDays + appliedRelief);
-      summary.governanceGapReduction = appliedRelief;
-      summary.governanceReliefSource = governanceRelief.source || 'huji-governance-loop';
-      var reliefRemaining = appliedRelief;
-      var rawGap = byRegion.reduce(function(sum, row) { return sum + round(row && row.gapDays); }, 0);
-      byRegion.forEach(function(row, idx) {
-        if (!row || reliefRemaining <= 0) return;
-        var current = round(row.gapDays);
-        if (!current) return;
-        var share = idx === byRegion.length - 1 ? reliefRemaining : Math.min(current, Math.round(appliedRelief * current / Math.max(1, rawGap)));
-        if (share <= 0 && current > 0 && reliefRemaining > 0) share = 1;
-        share = Math.min(current, reliefRemaining, share);
-        row.gapDays = Math.max(0, current - share);
-        row.fulfilledDays = round(row.fulfilledDays + share);
-        row.governanceGapReduction = round((row.governanceGapReduction || 0) + share);
-        reliefRemaining -= share;
-      });
-    }
     var ledger = {
       turn: Number(options && options.turn) || Number(root.turn) || 0,
       source: options && options.source || 'huji-runtime-bridge',
@@ -1309,138 +1282,6 @@
     return { ok: true, hardEffects: clone(hard), fiscal: clone(fiscal) };
   }
 
-  function classImpactsForTags(tags) {
-    var out = [];
-    if (tags.indexOf('hukou') >= 0) {
-      out.push({ name: '编户齐民', deltaSatisfaction: -0.5, deltaPressure: 1.0, reason: 'hukou registration pressure' });
-      out.push({ name: '流民', deltaSatisfaction: 0.8, deltaPressure: -0.6, reason: 'resettlement or census attention' });
-    }
-    if (tags.indexOf('corvee') >= 0) {
-      out.push({ name: '农户', deltaSatisfaction: -1.2, deltaPressure: 1.4, reason: 'corvee burden' });
-      out.push({ name: '匠役', deltaSatisfaction: -0.8, deltaPressure: 1.0, reason: 'labor mobilization' });
-    }
-    if (tags.indexOf('military') >= 0) {
-      out.push({ name: '军户', deltaSatisfaction: -0.8, deltaPressure: 1.0, reason: 'service pool pressure' });
-      out.push({ name: '边军', deltaSatisfaction: 0.4, deltaPressure: -0.2, reason: 'border defense support' });
-    }
-    return out;
-  }
-
-  function classifyPlayerOperation(raw) {
-    raw = raw || {};
-    var text = [
-      raw.channel,
-      raw.kind,
-      raw.action,
-      raw.topic,
-      raw.title,
-      raw.linkedIssue,
-      raw.issueId,
-      raw.text,
-      raw.content,
-      raw.targetText
-    ].map(textOf).join(' ');
-    var lower = text.toLowerCase();
-    var tags = [];
-    function add(tag, re) {
-      if (re.test(lower) && tags.indexOf(tag) < 0) tags.push(tag);
-    }
-    add('hukou', /hukou|census|household|population|registry|register|yellow\s*book|hidden|fugitive|refugee|户口|户籍|黄册|白册|隐户|逃户|流民|保甲|里甲|编户|清查|招抚|鎴峰彛|鎴风睄|闅愭埛|閫冩埛|娴佹皯|淇濈敳|閲岀敳|缂栨埛|娓呮煡|鎷涙姎|鎷涙姎娴佹皯|榛勫唽|粍鍐/);
-    add('corvee', /corvee|labor|labour|service|commutation|silver|tax\s*labor|徭役|役法|一条鞭|摊丁|折银|工役|河工|营建|大工|开河|修宫|涓€鏉|鎶橀摱|寰焦|宸ュ焦|娌冲伐|钀ュ缓/);
-    add('military', /military|army|soldier|draft|recruit|garrison|border|service\s*pool|军户|卫所|募兵|征兵|核实兵额|守边|边防|兵|军|鍐涙埛|鍗墍|鍕熷叺|寰佸叺|瀹堣竟|杈归槻|鍐?/);
-    var actionTypes = [];
-    if (/edict|decree|诏|诏令/.test(lower)) actionTypes.push('edict');
-    if (/memorial|petition|奏|疏|批复/.test(lower)) actionTypes.push('memorial');
-    if (/court|debate|廷议|朝议|议/.test(lower)) actionTypes.push('court');
-    if (/letter|鸿雁|传书/.test(lower)) actionTypes.push('letter');
-    if (!actionTypes.length && raw.channel) actionTypes.push(String(raw.channel));
-    return {
-      text: compact(textOf(raw) || text, 260),
-      tags: unique(tags),
-      actionTypes: unique(actionTypes),
-      linkedIssue: raw.linkedIssue || raw.issueId || raw.chaoyiTrackId || '',
-      confidence: tags.length ? 0.78 : 0
-    };
-  }
-
-  function recordPlayerOperation(root, raw, options) {
-    root = pickRoot(root);
-    raw = raw || {};
-    options = options || {};
-    var classified = classifyPlayerOperation(raw);
-    if (!classified.tags.length) return { ok: false, reason: 'not-huji-related', operation: null };
-    var store = ensureStore(root);
-    store.seq = (Number(store.seq) || 0) + 1;
-    store.stats.operations = (Number(store.stats.operations) || 0) + 1;
-    var operation = {
-      id: 'huji-op-' + (Number(options.turn) || Number(root.turn) || 0) + '-' + store.seq,
-      turn: Number(options.turn) || Number(root.turn) || 0,
-      seq: store.seq,
-      source: options.source || raw.source || raw.channel || 'player-operation',
-      channel: raw.channel || raw.kind || '',
-      text: classified.text,
-      tags: classified.tags,
-      actionTypes: classified.actionTypes,
-      linkedIssue: classified.linkedIssue,
-      sourceActionId: raw.id || raw.seq || raw.actionId || '',
-      confidence: classified.confidence,
-      reason: raw.reason || classified.text
-    };
-    var exists = store.operations.some(function(op) {
-      return op && op.sourceActionId && operation.sourceActionId && op.sourceActionId === operation.sourceActionId;
-    }) || store.operations.some(function(op) {
-      return op && op.text === operation.text && op.turn === operation.turn && op.source === operation.source;
-    });
-    if (!exists) {
-      store.operations.push(operation);
-      if (store.operations.length > MAX_OPERATIONS) store.operations = store.operations.slice(-MAX_OPERATIONS);
-      root.huji_actions = Array.isArray(root.huji_actions) ? root.huji_actions : [];
-      root.huji_actions.push(clone(operation));
-      if (root.huji_actions.length > MAX_OPERATIONS) root.huji_actions = root.huji_actions.slice(-MAX_OPERATIONS);
-      if (TM.SocialPoliticalSignals && typeof TM.SocialPoliticalSignals.record === 'function') {
-        try {
-          TM.SocialPoliticalSignals.record(root, {
-            sourceSystem: 'huji-runtime-bridge',
-            kind: 'player-huji-operation',
-            tags: classified.tags,
-            affectedClasses: classImpactsForTags(classified.tags),
-            affectedParties: [],
-            intensity: Math.min(0.9, 0.35 + classified.tags.length * 0.15),
-            confidence: classified.confidence,
-            reason: operation.text,
-            linkedIssue: operation.linkedIssue
-          });
-        } catch (_) {}
-      }
-    }
-    return { ok: true, operation: clone(operation), duplicate: exists };
-  }
-
-  function scanPlayerSignals(root, store, options) {
-    var playerStore = root._playerActionSignals || {};
-    var items = Array.isArray(playerStore.items) ? playerStore.items : [];
-    var lastSeq = Number(store.lastPlayerActionSeq) || 0;
-    var maxSeq = lastSeq;
-    items.forEach(function(signal) {
-      var seq = Number(signal && signal.seq) || 0;
-      if (seq <= lastSeq) return;
-      if (seq > maxSeq) maxSeq = seq;
-      recordPlayerOperation(root, {
-        id: 'player-signal-' + seq,
-        seq: seq,
-        source: signal.source || 'player-action-signal',
-        channel: signal.kind || signal.action || '',
-        text: signal.text || signal.content || '',
-        topic: signal.topic || '',
-        linkedIssue: signal.linkedIssue || signal.issueId || ''
-      }, {
-        turn: Number(options && options.turn) || Number(signal.turn) || Number(root.turn) || 0,
-        source: 'player-action-signal-scan'
-      });
-    });
-    store.lastPlayerActionSeq = maxSeq;
-  }
-
   function maintain(root, options) {
     root = pickRoot(root);
     options = options || {};
@@ -1461,7 +1302,6 @@
       var hukouLedger = syncHukou(root, aggregate, options);
       var corveeLedger = buildCorveeLedger(root, config, aggregate, options);
       var militaryServicePool = buildMilitaryPool(root, config, aggregate, options);
-      if (options.includePlayerSignals) scanPlayerSignals(root, store, options);
       var hardEffects = null;
       if (options.applyHardEffects !== false) {
         hardEffects = applyHardEffects(root, {
@@ -1480,7 +1320,6 @@
         },
         military: clone(militaryServicePool),
         hardEffects: clone(hardEffects || store.hardEffects || root._hujiHardEffects || null),
-        operations: store.operations.slice(-8).map(clone),
         stats: clone(store.stats)
       };
       store.turn = snap.turn;
@@ -1514,8 +1353,6 @@
     var store = ensureStore(root);
     if (!store.snapshot) maintain(root, options);
     var snap = clone(store.snapshot || {});
-    var limit = Math.max(1, Math.min(40, Number(options.limit || 8) || 8));
-    snap.operations = store.operations.slice(-limit).map(clone);
     return snap;
   }
 
@@ -1568,7 +1405,7 @@
     var hl = toArray(he.ledger).slice(-6);
     var lines = [];
     lines.push('\n\n=== Huji Runtime Bridge ===');
-    lines.push('Use this as current hukou/corvee/military runtime truth. It is reconciled from scenario data, admin leaf population, player operations, and minxin hard links.');
+    lines.push('Use this as current hukou/corvee/military runtime truth. It is reconciled from scenario data, admin leaf population, and minxin hard links.');
     lines.push('hukouLedger: registeredHouseholds=' + (h.registeredHouseholds || 0)
       + ' registeredMouths=' + (h.registeredMouths || 0)
       + ' registeredDing=' + (h.registeredDing || 0)
@@ -1612,15 +1449,6 @@
         });
       }
     }
-    if (snap.operations && snap.operations.length) {
-      lines.push('playerHujiOperations:');
-      snap.operations.slice(-limit).forEach(function(op) {
-        lines.push('- T' + (op.turn || '') + '#' + (op.seq || '') + ' [' + (op.tags || []).join('/') + '] ' + compact(op.text, 150)
-          + (op.linkedIssue ? ' issue=' + op.linkedIssue : ''));
-      });
-    } else {
-      lines.push('playerHujiOperations: none');
-    }
     return lines.join('\n');
   }
 
@@ -1634,8 +1462,6 @@
     maintainAfterHardLinks: maintainAfterHardLinks,
     applyHardEffects: applyHardEffects,
     enforceAfterFiscalTick: enforceAfterFiscalTick,
-    recordPlayerOperation: recordPlayerOperation,
-    classifyPlayerOperation: classifyPlayerOperation,
     snapshot: snapshot,
     formatForPrompt: formatForPrompt,
     diagnosticsText: diagnosticsText,

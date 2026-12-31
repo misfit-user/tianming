@@ -259,7 +259,6 @@ function load(file) {
   load('tm-engine-constants.js');
   load('tm-class-engine.js');
   load('tm-party-goals.js');
-  load('tm-party-class-ecology.js');
   load('tm-social-political-signals.js');
   load('tm-player-action-signals.js');
   load('phase8-formal-drafts.js');
@@ -272,19 +271,8 @@ function load(file) {
 
   let playerItems = sandbox.GM._playerActionSignals && sandbox.GM._playerActionSignals.items || [];
   assert(playerItems.some(s => s && s.source === 'phase8-desk' && s.action === 'memorial-decision-desk' && /Approved: remit Canal Tenants levy/.test(s.text)), 'memorial decision should record actual reply and memorial content');
-  let socialItems = sandbox.GM._socialPoliticalSignals && sandbox.GM._socialPoliticalSignals.items || [];
-  const memorialSocial = socialItems.find(s => s && s.kind === 'player-memorial' && /Approved: remit Canal Tenants levy/.test(s.reason || ''));
-  assert(memorialSocial, 'memorial decision should mirror as a player-memorial social/political signal');
-  assert(memorialSocial.tags.includes('tax') && memorialSocial.tags.includes('relief'), 'formal memorial signal should preserve inferred fiscal relief tags');
-  assert(memorialSocial.affectedClasses.some(x => x && x.name === 'Canal Tenants' && x.satisfactionDelta > 0), 'formal approval should generate a deterministic positive class impact');
-  assert(memorialSocial.affectedParties.some(x => x && x.name === 'Relief League' && x.shortGoal), 'formal approval should update matched party agenda/goal context');
-
-  const beforeSatisfaction = sandbox.GM.classes[0].satisfaction;
-  const applied = sandbox.TM.SocialPoliticalSignals.applyPending(sandbox.GM, { turn: 30, source: 'smoke-formal-desk' });
-  assert(applied.signals >= 1 && applied.classes >= 1, 'formal desk signal should be consumable by PartyClassSignalBridge');
-  assert(sandbox.GM.classes[0].satisfaction > beforeSatisfaction, 'formal approval should raise affected class satisfaction after bridge apply');
-  const edge = Object.values(sandbox.GM.partyClassRelations.edges || {}).find(e => e && e.className === 'Canal Tenants' && e.partyName === 'Relief League');
-  assert(edge && edge.affinity > 50, 'formal approval should strengthen emergent party/class relation through ecology');
+  const world = () => JSON.stringify([sandbox.GM.classes, sandbox.GM.parties, sandbox.GM.partyClassRelations, sandbox.GM._socialPoliticalSignals]);
+  const untouched = world();
 
   selectorValues.set('[data-desk-letter-to]', 'Censor Xu');
   selectorValues.set('[data-desk-letter-body]', 'Please continue levy remission inquiries for Canal Tenants and coordinate with Relief League.');
@@ -306,9 +294,8 @@ function load(file) {
 
   bridge.drafts.handleDeskAction('shizheng-choice-desk', { id: 'issue-levy', choice: '0' });
   playerItems = sandbox.GM._playerActionSignals.items;
-  socialItems = sandbox.GM._socialPoliticalSignals.items;
   assert(playerItems.some(s => s && s.action === 'shizheng-choice-desk' && /Approve remission/.test(s.text)), 'court issue choice should record chosen option text');
-  assert(socialItems.some(s => s && s.sourceSystem === 'player-action' && s.linkedIssue === 'issue-levy' && /Approve remission/.test(s.reason || '')), 'court issue choice should preserve linked issue in social/political ledger');
+  assert(world() === untouched, '批奏、发信、颁诏、决断都只记下原话：不照字眼替阶层加减满意，也不改党派的议程');
 
   console.log('[smoke-formal-desk-player-action-signals] PASS formal desk player action signals');
 })()

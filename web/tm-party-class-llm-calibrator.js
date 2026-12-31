@@ -1573,9 +1573,6 @@
       playerSignals: {
         count: structured ? structured.count : legacySignals.length,
         structured: !!structured,
-        policyTags: structured ? structured.policyTags : [],
-        candidateClasses: structured ? structured.candidateClasses : [],
-        candidateParties: structured ? structured.candidateParties : [],
         recent: structured ? structured.signals : legacySignals.slice(-12)
       },
       courtIssueLinks: toArray(source._partyClassCourtIssueLinks).slice(-8),
@@ -1590,7 +1587,7 @@
     var lines = [];
     lines.push('turn=' + diag.turn + ' tier=' + diag.tier + ' enabled=' + diag.enabled + ' ai=' + diag.hasAiConfig);
     lines.push('seq=' + diag.actionSeq + ' calibrated=' + diag.lastCalibratedSeq + ' pending=' + diag.pendingActionSeq);
-    lines.push('signals=' + diag.playerSignals.count + ' tags=' + diag.playerSignals.policyTags.join(','));
+    lines.push('signals=' + diag.playerSignals.count);
     if (diag.lastResult) lines.push('last=' + (diag.lastResult.source || '') + ' applied=' + JSON.stringify(diag.lastResult.applied || {}));
     diag.playerSignals.recent.slice(-8).forEach(function(s) {
       lines.push('- T' + (s.turn || '?') + '#' + (s.seq || '?') + ' ' + compactPlayerText(s.text || s.targetText || s.action || '', 120));

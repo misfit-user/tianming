@@ -56,12 +56,11 @@ AE.tick({ monthRatio: 1 });
 var drA = Number(sandbox.GM.minxin.sources.disasterRelief) || 0;
 assert(drA > 0, 'A 地方官自发赈灾 20万 → disasterRelief 正项·实得 +' + drA.toFixed(2));
 
-// B 奉旨：同样 20 万 + 本回合玩家下了赈灾诏 → 满额(应≈自发的 2 倍)
+// B 诏书里写「开仓赈灾」不算数：同样 20 万，照样按地方自发算
 sandbox.GM = freshGM(200000, true);
 AE.tick({ monthRatio: 1 });
 var drB = Number(sandbox.GM.minxin.sources.disasterRelief) || 0;
-assert(drB > drA, 'B 玩家奉旨赈灾 > 自发·实得 奉旨 +' + drB.toFixed(2) + ' vs 自发 +' + drA.toFixed(2));
-assert(near(drB, drA * 2, 0.06), 'B 奉旨满额≈自发 5 折的 2 倍·实得 ' + drB.toFixed(2) + ' / ' + drA.toFixed(2));
+assert(near(drB, drA, 0.001), 'B 只看真花的银子，不看诏书字眼·实得 ' + drB.toFixed(2) + ' / ' + drA.toFixed(2));
 
 // 灾起零赈 → 维持负
 sandbox.GM = freshGM(0, false);

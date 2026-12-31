@@ -14,7 +14,7 @@ function fixture(v2=true){
  s.GM={sid:'ledger',turn:1,playerFactionId:'tang',facs:[{id:'tang',name:'唐',isPlayer:true},{id:'jp',name:'日本'}],adminHierarchy:{player:{factionId:'tang',divisions:[a,b]},jp:{factionId:'jp',divisions:[j]}},guoku:{money:100000,turnIncome:1000,monthlyIncome:3000},fiscal:{expectedRevenue:1000},military:{},armies:[],minxin:{trueIndex:60},corruption:{trueIndex:20}};
  s.findScenarioById=()=>s.P;
  vm.createContext(s);
- for(const f of ['tm-huji-engine.js','tm-huji-runtime-bridge.js','tm-minxin-hard-link-consumers.js','tm-huji-governance-loop.js'])vm.runInContext(fs.readFileSync(path.join(ROOT,f),'utf8'),s,{filename:f});
+ for(const f of ['tm-huji-engine.js','tm-huji-runtime-bridge.js','tm-minxin-hard-link-consumers.js'])vm.runInContext(fs.readFileSync(path.join(ROOT,f),'utf8'),s,{filename:f});
  s.HujiEngine.init(s.P);s.HujiRuntimeBridge.maintain(s.GM,{scenario:s.P,applyHardEffects:false});
  return {s,a,b,j,pd:a.populationDetail};
 }
@@ -62,19 +62,6 @@ function fixture(v2=true){
  for(const key of ['actualMouths','registeredMouths','taxableMouths','registeredDing'])eq(qafter[key],qbefore[key],key+' conserved by settlement');
 }
 
-// Declared fiscal tax bases are net; legacy hard reductions remain opt-in to old behaviour.
-{
- const {s}=fixture();const G=s.GM,H=s.HujiEngine;
- const before=H.getPopulationView({root:G});
- const c=s.HujiGovernanceLoop.createCommitment(G,{kind:'edict',source:'formal-desk',text:'Order a hukou census, inspect hidden households and resettle refugees.',intensity:.9});
- ok(c.created>0,'native governance commitment created');
- s.HujiGovernanceLoop.tick(G,{turn:1,monthRatio:1,source:'smoke-governance'});
- const after=H.getPopulationView({root:G});
- ok(after.hiddenCount<before.hiddenCount,'governance discoveries use status writer');
- eq(after.registeredMouths-before.registeredMouths,before.hiddenCount-after.hiddenCount,'governance discovered mouths enter registered ledger');
- eq(after.actualMouths,before.actualMouths,'governance creates no residents');
- eq(G.hukou.effectiveTaxHouseholds,after.taxableHouseholds,'governance refreshes net tax cache');
-}
 {
  const {s}=fixture();
  const source=fs.readFileSync(path.join(ROOT,'tm-topbar-vars.js'),'utf8');

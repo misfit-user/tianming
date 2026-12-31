@@ -132,15 +132,6 @@ async function _endTurn_updateSystems(timeRatio, zhengwen, opts) {
   } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'endTurn] HujiDeepFill(early) 失败:') : console.error('[endTurn] HujiDeepFill(early) 失败:', e); throw e; }
   // 标记已早跑，后文跳过
   try {
-    if (typeof TM !== 'undefined' && TM.HujiGovernanceLoop && typeof TM.HujiGovernanceLoop.tick === 'function') {
-      TM.HujiGovernanceLoop.tick(GM, {
-        source: 'endturn-huji-governance',
-        turn: GM.turn,
-        monthRatio: monthRatio
-      });
-    }
-  } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'endTurn] HujiGovernanceLoop failed:') : console.error('[endTurn] HujiGovernanceLoop failed:', e); throw e; }
-  try {
     if (typeof TM !== 'undefined' && TM.HujiRuntimeBridge && typeof TM.HujiRuntimeBridge.maintain === 'function') {
       TM.HujiRuntimeBridge.maintain(GM, {
         source: 'endturn-huji-runtime-bridge',

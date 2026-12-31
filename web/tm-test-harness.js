@@ -1006,29 +1006,6 @@
     });
   });
 
-  describe('endTurn Phase A · extractEdictActions', function(){
-    it('函数存在', function(){
-      expect(typeof extractEdictActions).toBe('function');
-    });
-    it('空诏令返回空 action 结构', function(){
-      var a = extractEdictActions('');
-      expect(a).toHaveProperty('appointments');
-      expect(a).toHaveProperty('dismissals');
-      expect(a).toHaveProperty('deaths');
-      expect(a.appointments.length).toBe(0);
-    });
-    it('过短文本返回空 action', function(){
-      var a = extractEdictActions('ab');
-      expect(a.appointments.length).toBe(0);
-    });
-    it('null/undefined 不抛', function(){
-      var a1 = extractEdictActions(null);
-      var a2 = extractEdictActions(undefined);
-      expect(Array.isArray(a1.appointments)).toBeTruthy();
-      expect(Array.isArray(a2.appointments)).toBeTruthy();
-    });
-  });
-
   // ══════════════════════════════════════════════════════════
   // R36: TM.perf 性能采样器
   // ══════════════════════════════════════════════════════════

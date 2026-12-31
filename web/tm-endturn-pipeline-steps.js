@@ -514,12 +514,7 @@
         var _referee = _isRefereeTurn(ctx);
         if (!_referee && !ctx.input._agentEdictActionsApplied && typeof applyEdictActions === 'function') {
           var ea = ctx.input.edictActions;
-          if (ea && ((ea.appointments && ea.appointments.length) || (ea.dismissals && ea.dismissals.length) || (ea.deaths && ea.deaths.length) || (ea.armyBuilds && ea.armyBuilds.length) || (ea.rewards && ea.rewards.length) || (ea.payArrears && ea.payArrears.length))) {
-            applyEdictActions(ea);
-            if (ea.payArrears && ea.payArrears.length && ctx.record && TM.EdictOutcomes) {
-              ctx.record.edictReports = TM.EdictOutcomes.forTurn(GM, GM.turn);
-            }
-          }
+          if (ea && ea.appointments && ea.appointments.length) applyEdictActions(ea); // 官制树点的任命，按编号
         }
         // G2·step 0a·Path C·扫 ctx.input.edicts 文本·识别 enke keyword → 路由到 _kjG2OnEnkeApproved (或 pending queue)
         if (!_referee && !ctx.input._agentEdictKeywordActionsApplied) {

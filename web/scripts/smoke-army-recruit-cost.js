@@ -7,8 +7,7 @@
 //   C 玩家军募兵性扩编→扣费
 //   D 玩家军调防/援军（无募字·非本回合新建）→不扣
 //   E 国库不继→尽扣记欠 + 新军士气挫
-//   F 源契约：玩家诏书建军路径走 applyAIArmyChange
-//   H 旧报价无权记账，待核实募逐笔付费，副本不借正式账，诏令失败回滚
+//   H 旧报价无权记账，待核实募逐笔付费，副本不借正式账
 //   I 同名按编号和军籍消歧，拒绝归属冲突；J 审核 Agent 真实写口和预演对象隔离
 //   可加 --official 复跑三份官方剧本的初值（不启动整个游戏，不写回剧本）。
 
@@ -119,12 +118,6 @@ function build(guoku) {
   assert(ctx._eb.some(s => s.indexOf('欠银') >= 0), 'E 事件栏明示欠银');
 }
 
-// ── F. 源契约 ──
-{
-  const edict = fs.readFileSync(path.join(ROOT, 'tm-endturn-edict.js'), 'utf8');
-  assert(/armyBuilds[\s\S]{0,400}applyAIArmyChange|_applyArmy\(\{/.test(edict), 'F 玩家诏书建军走 applyAIArmyChange（扣费点覆盖玩家路径）');
-}
-
 // ── G. 募兵新兵稀释累计历练(§12.3·整编屏刀3·老兵金贵) ──
 {
   const ctx = build();
@@ -147,7 +140,7 @@ async function checkRecruitment(sc) {
   c.P.ai = { sc18Lite: false };
   g.conv = [];
   g.facs.push({ name: '后金', treasury: { money: 20000, grain: 20000, cloth: 3000 } });
-  for (const file of ['tm-number-parser.js', 'tm-endturn-edict.js', 'tm-fiscal-engine.js',
+  for (const file of ['tm-number-parser.js', 'tm-fiscal-engine.js',
     'tm-armory.js', 'tm-endturn-agent-write-tools.js', 'tm-endturn-followup-helpers.js', 'tm-endturn-followup.js']) {
     vm.runInContext(fs.readFileSync(path.join(ROOT, file), 'utf8'), c, { filename: file });
   }
@@ -185,8 +178,9 @@ async function checkRecruitment(sc) {
     return calls[0].prompt;
   }
 
-  const edicts = c.extractEdictActions('组建澄江营五百人。组建月湖营。');
-  assert(c.applyEdictActions(edicts).ok, 'H 奉诏建军');
+  c.applyAIArmyChange({ name: '澄江营', action: 'create', soldiers: 500, faction: player, branch: '募兵' }, { source: 'edict.build_army' });
+  c.applyAIArmyChange({ name: '月湖营', action: 'create', soldiers: 0, faction: player, branch: '募兵' }, { source: 'edict.build_army' });
+  Object.assign(g.armies.find(a => a.name === '月湖营'), { _pendingMilitarySizing: true });
   const paid = g.armies.find(a => a.name === '澄江营'), pending = g.armies.find(a => a.name === '月湖营');
   assert(paid.soldiers === 500 && paid._recruitCost.silver === 1000 && paidFor(500), 'H 定额实募才扣款');
   assert(pending.soldiers === 0 && pending._pendingMilitarySizing && !pending._recruitCost, 'H 未定额先入册，不付费');
@@ -223,22 +217,8 @@ async function checkRecruitment(sc) {
   const shallow = { ...world, guoku: { ...g.guoku } };
   assert(!c.applyAIArmyChange(create, { world: shallow, preview: true }).ok && accounts() === settled, 'H 浅拷贝共用账本也不得扣款');
 
-  // 真诏令事务：第二支登记失败时，第一支已发生的国库、武库和军报变动必须一并回滚。
   const book = () => JSON.stringify([g.guoku, g.armies, g._turnReport]);
-  const snapshot = book(), api = c.TM.AIChange.Army, apply = api.applyAIArmyChange;
-  let rolledBack = false;
-  try {
-    api.applyAIArmyChange = (change, opts) => {
-      if (change.name === '退回营') throw new Error('测试登记失败');
-      return apply(change, opts);
-    };
-    c.applyEdictActions(c.extractEdictActions('组建先行营一百人。组建退回营五十人。'));
-  } catch (err) {
-    rolledBack = err.message === '测试登记失败';
-  } finally {
-    api.applyAIArmyChange = apply;
-  }
-  assert(rolledBack && book() === snapshot, 'H 诏令执行失败后不留已扣账或新军');
+  const apply = c.TM.AIChange.Army.applyAIArmyChange;
   // 同名军须按军籍或编号消歧；付费和其它变更必须在同一目标上，不能先扣后改隶。
   const left = { id: 'lhs', name: '双旗营', faction: player, soldiers: 8000, _createdTurn: 1 };
   const right = { id: 'rhs', name: '双旗营', faction: other.name, soldiers: 30000, _createdTurn: 1, _edictBuilt: true };

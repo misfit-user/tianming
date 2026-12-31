@@ -2519,8 +2519,8 @@
         var _pendingEdicts = GM._edictTracker.filter(function(e) { return e.turn === GM.turn && e.status === 'pending' && !e._offTreeAppoint && !(_receiptCheck && _receiptCheck(e)); });   // 官制树 UI 任命不交 AI 识别(确定性落地·见 tm-endturn-apply)·仅手打诏令走 AI·2026-07-01
         if (_pendingEdicts.length > 0) {
           // 按内政/外交分类注入
-          var _domesticEdicts = _pendingEdicts.filter(function(e){ return !e._crossFaction; });
-          var _diplomaticEdicts = _pendingEdicts.filter(function(e){ return e._crossFaction; });
+          var _domesticEdicts = _pendingEdicts.filter(function(e){ return e.category !== '外交'; });
+          var _diplomaticEdicts = _pendingEdicts.filter(function(e){ return e.category === '外交'; });
           if (_domesticEdicts.length > 0) {
             tp1 += '\n\n【本回合内政诏令——每条必须在edict_feedback中逐条报告执行情况，填写assignee和feedback】\n';
             _domesticEdicts.forEach(function(e) {
@@ -2569,8 +2569,7 @@
             tp1 += '  ※ edict_feedback 的 status 用 executing/partial/obstructed 映射外交层级（受理/半允/拒绝）·feedback 写对方朝堂/酋长/酋使的实际回应态度\n';
             tp1 += '  ※ 有据的两方亲疏变化写 faction_relation_shift，勿用 faction_updates 改外交·必要时触发 factionsAffected/map_changes\n';
             _diplomaticEdicts.forEach(function(e) {
-              tp1 += '  #id=' + e.id + ' 【' + e.category + '】致' + (e._targetFactions||[]).join('·') + '：' + e.content;
-              if (e._targetNpcs && e._targetNpcs.length) tp1 += ' (目标人物: ' + e._targetNpcs.join('、') + ')';
+              tp1 += '  #id=' + e.id + ' 【' + e.category + '】' + e.content;
               if (e._deliveryStatus === 'sending' && e._remoteTargets) {
                 tp1 += ' ⚠使节在途→' + e._remoteTargets.join('、') + '（尚未送达·status应为pending_delivery）';
               }

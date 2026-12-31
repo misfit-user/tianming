@@ -720,7 +720,7 @@ function _wdDoDirectOrder() {
   var dl=_$('wd-order-deadline'),deadline=dl?Number(dl.value):3;
   if(!(typeof TM!=='undefined'&&TM.ImperialOrders)){if(typeof toast==='function')toast('交办核验模块未就绪');return false;}
   var willingness=Math.max(0,Math.min(1,((Number.isFinite(ch.loyalty)?ch.loyalty:50)+(Number.isFinite(ch._rapport)?ch._rapport:50))/200));
-  var result=TM.ImperialOrders.create(GM,ch.name,text,{deadline:deadline,willingness:willingness,executeTax:true});
+  var result=TM.ImperialOrders.create(GM,ch.name,text,{deadline:deadline,willingness:willingness});
   if(!result.ok){if(typeof toast==='function')toast(result.reason);return false;}
   if(result.duplicate){if(typeof toast==='function')toast('此项交办已经登记，未重复扣精力');return true;}
   if(typeof _spendEnergy==='function')_spendEnergy(2,'面谕差遣');
@@ -728,7 +728,7 @@ function _wdDoDirectOrder() {
   GM.wenduiHistory[ch.name].push({role:'system',content:'【面谕】命'+ch.name+'：'+text+'（限'+result.task.deadline+'回合）',taskId:result.task.id,turn:GM.turn});
   if(typeof addEB==='function')addEB('问对·差遣',ch.name+'领命：'+text);
   if(TM.Qiju)TM.Qiju.recordEntry({turn:GM.turn,content:'【面谕】'+ch.name+'：'+text,category:'问对',taskId:result.task.id});
-  if(typeof toast==='function')toast(result.task.executionBlock?'已登记交办；税务执行受阻：'+result.task.executionBlock:'交办已登记；完成须核验，期限到时须复命');
+  if(typeof toast==='function')toast('交办已登记；完成须核验，期限到时须复命');
   return true;
 }
 // ★2026-07-01 W4·交办追踪面板:GM._npcCommitments 数据早已结构化(进度/期限/意愿/复命/逾期兜底全齐)·但只散落进混排事件流·
@@ -2110,7 +2110,6 @@ async function _wd_extractCommitments(targetName, guardCtx) {
       if (!c || !c.task) return;
       var _cTask = String(c.task || '').trim();
       if (!_cTask) return;
-      if (!c.conditions && typeof TM !== 'undefined' && TM.ImperialOrders && TM.ImperialOrders.managedPersonnel && TM.ImperialOrders.managedPersonnel(ch, _cTask)) return;
       var _cKey = _cTask.slice(0, 30);
       var _dupCommit = GM._npcCommitments[targetName].find(function(old) {
         if (!old || old.assignedTurn !== GM.turn) return false;

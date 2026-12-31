@@ -6,7 +6,7 @@
 //       tm-endturn-ai-infer.js (10k 单函数推演)
 //       tm-endturn-core.js (入口)
 // 包含: _generateConsortAudiences/_generateConsortLiterary (后妃请见/文苑)·
-//       _endTurn_init (回合初始化)·_reactToEdicts (诏令响应)·
+//       _endTurn_init (回合初始化)·_reactToAppointments (点任的反应)·
 //       _endTurn_collectInput (收集输入)
 // ============================================================
 
@@ -34,16 +34,6 @@
 // ============================================================
 // [MODULE: EndTurn] 子步骤函数
 // ============================================================
-
-// ============================================================
-// 诏令文本自动提取（借鉴 ChongzhenSim appointmentEffects）
-// 从玩家诏令中识别"任命X为Y""免去X""赐死X"并返回结构化操作
-// ============================================================
-/** @param {string} edictText @returns {{appointments:Array, dismissals:Array, deaths:Array}} */
-// ══════ §B-1 已迁移到 tm-endturn-edict.js (R88) ══════
-// - extractEdictActions / _findPositionInOfficeTree / applyEdictActions
-// - extractCustomPolicies / applyCustomPolicies / getCustomPolicyContext
-// ═══════════════════════════════════════════════════════
 
 /** Step 0: 初始化 — 重置系统、构建快照 */
 /**
@@ -210,25 +200,6 @@ function _endTurn_init() {
   return null;
 }
 
-/** NPC 对玩家诏令的即时反应 */
-function _appointmentTextOf(ch) {
-  if (!ch) return '';
-  var parts = [];
-  ['personality','temperament','character','disposition','profile','desc','description'].forEach(function(k){
-    if (ch[k]) parts.push(ch[k]);
-  });
-  ['traits','traitIds','personalityTraits','tags'].forEach(function(k){
-    if (Array.isArray(ch[k])) parts = parts.concat(ch[k].map(function(x){
-      return typeof x === 'string' ? x : [x && x.id, x && x.name, x && x.label].filter(Boolean).join(' ');
-    }));
-  });
-  return parts.join(' ');
-}
-
-function _appointmentHasJealousTemper(ch) {
-  return /善妒|嫉妒|妒忌|猜忌|jealous|envy|envious/i.test(_appointmentTextOf(ch));
-}
-
 function _appointmentNameInList(list, targetName) {
   if (!list || !targetName) return false;
   if (Array.isArray(list)) {
@@ -272,17 +243,13 @@ function _appointmentIsPoliticalEnemy(rival, appointed) {
 }
 
 function _appointmentShouldResent(rival, appointed) {
-  if (!rival || !appointed) return false;
-  if (_appointmentHasJealousTemper(rival)) return true;
-  if (_appointmentIsPoliticalEnemy(rival, appointed)) return true;
-  return _appointmentRelationValue(rival, appointed) <= -25;
+  return !!rival && !!appointed && (_appointmentIsPoliticalEnemy(rival, appointed) || _appointmentRelationValue(rival, appointed) <= -25);
 }
 
-function _reactToEdicts(actions) {
+/** 官制树点了谁：关系差的、政敌会不满。只看关系簿，不看性情描写里的字 */
+function _reactToAppointments(appointments) {
   if (!GM.chars) return;
-
-  // 任命反应：只有关系差、政敌或善妒者才会因同势力升迁不满
-  actions.appointments.forEach(function(a) {
+  appointments.forEach(function(a) {
     var appointed = findCharByName(a.character);
     if (!appointed) return;
     GM.chars.forEach(function(rival) {
@@ -309,38 +276,13 @@ function _reactToEdicts(actions) {
     });
   });
 
-  // 赐死反应：死者同党派/同势力的人忠诚下降
-  actions.deaths.forEach(function(a) {
-    var dead = findCharByName(a.character);
-    if (!dead) return;
-    GM.chars.forEach(function(c) {
-      if (c.name === a.character || c.isPlayer || c.alive === false) return;
-      if (c.faction && dead.faction && c.faction === dead.faction) {
-        if (typeof adjustCharacterLoyalty === 'function') {
-          adjustCharacterLoyalty(c, -5, '\u540C\u50DA\u88AB\u8BDB\uFF1A' + a.character, { source:'colleague-executed' });
-        } else {
-          var oldDeadL = (typeof c.loyalty === 'number' && isFinite(c.loyalty)) ? c.loyalty : 50;
-          c.loyalty = Math.max(0, oldDeadL - 5);
-        }
-        if (typeof StressSystem !== 'undefined') StressSystem.checkStress(c, '同僚被诛');
-      }
-    });
-  });
 }
-
-// ============================================================
-// 2.3: 执行率情境分析（仅供AI prompt参考，不做机械折扣）
-// 分析官僚体系各层级的执行能力，注入AI prompt让AI自行判断执行程度
-// 阶段数和结构由 P.mechanicsConfig.executionPipeline 定义（编辑器可配）
-// ============================================================
-// ══════ §B-2 已迁移到 tm-endturn-edict.js (R88) ══════
-// - computeExecutionPipeline / processEdictEffects
-// ═══════════════════════════════════════════════════════
 
 /** 一道旨发给一个外地的人：立一封信，路程按日子走，到以前他不知道。发给谁由调用方定；裁判的写口也走这里 */
 function _sendEdictLetter(et, ch, text) {
-  // 跨势力诏令·letterType 为外交文书·否则走原路径
-  var _ltType = et._crossFaction ? 'diplomatic_dispatch' :
+  // 收件人是别家的，作外交文书；否则走原路径
+  var _own = (P.playerInfo && P.playerInfo.factionName) || '';
+  var _ltType = _own && ch.faction && ch.faction !== _own ? 'diplomatic_dispatch' :
                 (et.category === '军令' ? 'military_order' : 'formal_edict');
   // 诏令走官驿：常诏经急递铺（日行三百里），军令马上飞递（八百里）；日行五十里是私人捎信的脚程
   var _urgency = et.category === '军令' ? 'extreme' : 'urgent';
@@ -380,14 +322,8 @@ function _sendEdictLetter(et, ch, text) {
 
 /** Step 1: 收集玩家输入 */
 function _endTurn_collectInput(ctx) {
-  // 原移动、财政改革、外交簿共用记录口，试验只清旧痕；一次性财政段保留独立写主。
-  function recordEdictBuffer(kind, rows) {
-    switch (kind) {
-      case 'movement': GM._turnMoveCommands = rows; break;
-      case 'reform': GM._turnFiscalReforms = rows; break;
-      case 'diplomacy': GM._turnDiploActions = rows; break;
-    }
-  }
+  // 旧档里照字眼抓来的移动、改革、财政、外交簿：引擎删了，留着的这一批不再兜底
+  GM._turnMoveCommands = []; GM._turnFiscalReforms = []; GM._turnFiscalActions = []; GM._turnDiploActions = [];
   var trial = typeof TM !== 'undefined' && TM.Referee && TM.Referee.Turn && TM.Referee.Turn.isTrial(ctx);
   // 裁判开着：诏令、行止的意思只由裁判读原文来判。这里登记原文、记本子、走时间，不照字眼动世界
   var referee = !trial && typeof TM !== 'undefined' && !!(TM.Endturn && TM.Endturn.ModeContract) && TM.Endturn.ModeContract.selectedMode(P, ctx) === 'referee';
@@ -405,10 +341,6 @@ function _endTurn_collectInput(ctx) {
       TM.EdictEfficacy.prune(GM, typeof turnsForMonths === 'function' ? turnsForMonths(24) : 24);
     }
     resetTurnChanges();
-    recordEdictBuffer('movement', []);
-    recordEdictBuffer('reform', []);
-    GM._turnFiscalActions = []; // Clear only the legacy one-turn record; never execute it here.
-    recordEdictBuffer('diplomacy', []);
     var previous={};Object.entries(GM.vars).forEach(function(e){previous[e[0]]=e[1].value;});
     if (TM.ImperialOrders) TM.ImperialOrders.tick(GM);
     return {edicts:{},xinglu:'',memRes:[],oldVars:previous,edictActions:null,tyrantActivities:[]};
@@ -436,32 +368,6 @@ function _endTurn_collectInput(ctx) {
       GM._edictTracker.push({ id: uid(), content: _content, category: cat.label, turn: GM.turn, status: 'pending', assignee: '', feedback: '', progressPercent: 0 });
     }
   });
-  // ★ 候选事件池消费(2026-06-02·bug C)：玩家本回合诏令已处理的候选事件标 _fired·
-  //   防事件池 stale——例如玩家诏令"崔呈秀回籍"后·事件池不再向 AI/奏疏 抛"劾崔呈秀夺情"。
-  //   保守匹配：事件标题/发起人中的人物名同时出现在本回合诏令文本→视为已处理(只匹 title·不匹 payload·减误杀)。
-  if (!referee) try {
-    if (Array.isArray(GM._candidateEvents) && GM._candidateEvents.length) {
-      var _edictBlob = [edicts.political, edicts.military, edicts.diplomatic, edicts.economic, edicts.other]
-        .filter(Boolean).join('　');
-      if (_edictBlob) {
-        var _evCharNames = (GM.chars || []).map(function(c){ return c && c.name; })
-          .filter(function(n){ return n && n.length >= 2; });
-        GM._candidateEvents.forEach(function(ev) {
-          if (!ev || ev._fired) return;
-          var _evText = String(ev.title || '') + '　' + String(ev.presenter || '');
-          for (var _ci = 0; _ci < _evCharNames.length; _ci++) {
-            var _nm = _evCharNames[_ci];
-            if (_evText.indexOf(_nm) >= 0 && _edictBlob.indexOf(_nm) >= 0) {
-              ev._fired = true;
-              ev._resolvedByEdict = _nm;
-              ev._resolvedTurn = GM.turn;
-              break;
-            }
-          }
-        });
-      }
-    }
-  } catch(_candEvErr) { /* 候选事件消费失败不影响主流程 */ }
   // 诏令效力（tm-edict-efficacy.js）：补齐编号、有期诏令期满转为已到期，再清理旧追踪记录。
   // 保留：本回合全部 + 未完成诏令（跨回合追踪·无年限）+ 仍现行的诏令（办结不等于废止）+ 其余已完成/失败者两年
   if (typeof TM !== 'undefined' && TM.EdictEfficacy) {
@@ -480,7 +386,7 @@ function _endTurn_collectInput(ctx) {
       if (typeof recordPlayerDecision === 'function') recordPlayerDecision('edict', '颁行诏书:' + _decreeText.substring(0, 80));
     }
   }
-  var submitted = typeof TM !== 'undefined' && TM.EdictOutcomes ? TM.EdictOutcomes.collect(GM, edicts, GM.turn) : null;
+  if (typeof TM !== 'undefined' && TM.EdictOutcomes) TM.EdictOutcomes.collect(GM, edicts, GM.turn);
 
   // A typed attachment is read only from the exact sole issued original,
   // not from the tracker text, a draft, or a similar name.
@@ -495,70 +401,25 @@ function _endTurn_collectInput(ctx) {
     return _typedProof&&et.id===_typedEdict.id&&et.turn===_typedEdict.turn&&et.content===_typedEdict.text&&
       et.category==='诏书'&&GM._edictTracker.filter(t=>t?.id===et.id).length===1;
   }
-  // 1.15: 跨势力识别——检测诏令目标中的非玩家势力（人/势力名）
-  // 若涉及，标记为外交文书·AI 须以外交方式处理（对方可接受/拒绝/敷衍/反击）
-  var _playerFac = (P.playerInfo && P.playerInfo.factionName) || '';
-  var _allFactions = (GM.facs || []).filter(function(f){ return f && f.name && f.name !== _playerFac; });
-  if (!referee) GM._edictTracker.forEach(function(et) {
-    if (et.turn !== GM.turn || et._crossFactionChecked) return;
-    et._crossFactionChecked = true;
-    if (isThisTypedEdict(et)) return; // the selected jurisdiction is already verified
-    var _targetFacs = [], _targetNpcs = [];
-    // 1) 势力名命中
-    _allFactions.forEach(function(f) {
-      var _nm = f.name || '';
-      if (!_nm) return;
-      if (et.content.indexOf(_nm) >= 0) _targetFacs.push(_nm);
-      // alias/variant 检测（略·仅首名命中即可）
-    });
-    // 2) 非玩家势力人物名命中
-    (GM.chars||[]).forEach(function(c) {
-      if (c.alive === false || c.isPlayer) return;
-      if (!c.name || c.name.length < 2) return;
-      if (c.faction && c.faction !== _playerFac && et.content.indexOf(c.name) >= 0) {
-        _targetNpcs.push({ name: c.name, faction: c.faction });
-        if (_targetFacs.indexOf(c.faction) < 0) _targetFacs.push(c.faction);
-      }
-    });
-    if (_targetFacs.length > 0) {
-      et._crossFaction = true;
-      et._targetFactions = _targetFacs;
-      et._targetNpcs = _targetNpcs.map(function(t){ return t.name; });
-      et._diplomaticMsg = true; // 标志此条为外交文书
-      et.category = (et.category === '外交' ? '外交文书' : (et.category + '·外交文书'));
-    }
-  });
-
-  // 1.2: 诏令分流——检测涉及远方NPC的诏令，自动转为信件传递
-  // 裁判开着：发给谁由裁判读了诏令再发（写口 message），这里只送颁诏时选定了收件人的那一道
+  // 1.2: 告身和发文。收件人只认两样：官制树点任的新旧两人，颁诏时点选的那一位。
+  // 诏令正文里提到谁不算；裁判开着时发给谁由裁判读了诏令再发（写口 message）
   var _capital = (typeof _ltHerePlace === 'function' ? _ltHerePlace() : (GM._capital || '京城'));
   GM._edictTracker.forEach(function(et) {
     if (et.turn !== GM.turn || et._deliveryChecked) return;
     et._deliveryChecked = true;
-    var _court = !referee && typeof TM !== 'undefined' && TM.EdictOutcomes && TM.EdictOutcomes.courtRecipients
-      ? TM.EdictOutcomes.courtRecipients(GM, et) : null;
-    // 纯任免诏只向实际任免对象传递告身，提及旧奏不算收件。
-
-    var _remoteTargets = [], _explicitDestination = isThisTypedEdict(et);
-    (GM.chars||[]).forEach(function(c) {
-      if (c.alive === false || c.isPlayer) return;
-      if (c.location && !_isSameLocation(c.location, _capital) && (_explicitDestination ? _typedProof.kind==='dispatch'&&c.id===_typedProof.toId : referee ? false : _court ? _court.indexOf(c.name) >= 0 : et.content.indexOf(c.name) >= 0)) {
-        _remoteTargets.push(c);
-      }
+    var _notice = !referee && et._offTreeAppoint && et._appointmentAction;
+    var _to = _notice ? [_notice.character, _notice.oldHolder].filter(Boolean) : [];
+    var _picked = isThisTypedEdict(et) && _typedProof.kind === 'dispatch' ? _typedProof.toId : null;
+    var _remoteTargets = (GM.chars || []).filter(function(c) {
+      return c.alive !== false && !c.isPlayer && c.location && !_isSameLocation(c.location, _capital) &&
+        (_picked ? c.id === _picked : _to.indexOf(c.name) >= 0);
     });
-    if (_remoteTargets.length > 0) {
-      // 此诏令涉及远方NPC——标记为待送达，生成信件
-      et._remoteTargets = _court ? [] : _remoteTargets.map(function(c){ return c.name; });
-      et._deliveryStatus = _court ? 'local' : 'sending';
-      if (_court) et._noticeLetterIds = [];
-      et._letterIds = [];
-      _remoteTargets.forEach(function(ch) {
-        (_court ? et._noticeLetterIds : et._letterIds).push(_sendEdictLetter(et, ch).id);
-      });
-    } else {
-      // 诏令目标全部在京城，立即可执行
-      et._deliveryStatus = 'local';
-    }
+    et._deliveryStatus = _remoteTargets.length && !_notice ? 'sending' : 'local'; // 任免本身不等告身
+    if (!_remoteTargets.length) return;
+    et._remoteTargets = _notice ? [] : _remoteTargets.map(function(c) { return c.name; });
+    et._letterIds = [];
+    if (_notice) et._noticeLetterIds = [];
+    _remoteTargets.forEach(function(ch) { (_notice ? et._noticeLetterIds : et._letterIds).push(_sendEdictLetter(et, ch).id); });
   });
 
   // 主角行止（单一输入框）
@@ -605,212 +466,19 @@ function _endTurn_collectInput(ctx) {
     return input;
   }
 
-  if (referee) {
-    // 颁诏时点选、核过印的立策（不是从字里认的）照旧入册，办得怎样由裁判判
-    if (_typedProof && _typedProof.kind === 'enact' && edicts.decree === _typedEdict.text && TM.EdictOrigin?.canEnact(GM, _typedEdict)) {
-      var _enacted = { id: 'custom_' + uid(), name: _typedProof.name, category: 'general', turn: GM.turn };
-      applyCustomPolicies([_enacted]);
-      try { TM.EdictOrigin.admitted(GM, _typedEdict, edicts, _enacted); } catch (_) { /* 证不全不改变入册 */ }
-    }
-    recordEdictBuffer('movement', []);
-    recordEdictBuffer('reform', []);
-    recordEdictBuffer('diplomacy', []);
-    GM._turnFiscalActions = [];
-    return finish();
+  // 颁诏时点选、核过印的立策（不是从字里认的）照旧入册，办得怎样由推演判
+  if (_typedProof && _typedProof.kind === 'enact' && edicts.decree === _typedEdict.text && TM.EdictOrigin?.canEnact(GM, _typedEdict)) {
+    var _enacted = { id: 'custom_' + uid(), name: _typedProof.name, category: 'general', turn: GM.turn };
+    applyCustomPolicies([_enacted]);
+    try { TM.EdictOrigin.admitted(GM, _typedEdict, edicts, _enacted); } catch (_) { /* 证不全不改变入册 */ }
   }
+  if (referee) return finish();
 
-  // 从诏令文本中提取结构化操作（记录供AI推演参考，由AI决定执行效果）
-  var _categoryTexts = _edictCats.map(function(c){return edicts[c.key];});
-  // Let the confirmed attachment own deterministic effects for its exact
-  // edition. Keep category and decree text intact on the input/Qiju; merely
-  // keep a verbatim category copy from re-entering the legacy text writers.
-  var _parseTexts = _typedProof ? _categoryTexts.map(function(text){return text===_typedEdict.text?'':text;}) : _categoryTexts;
-  var allEdictText = _parseTexts.concat(_typedProof ? '' : edicts.decree).join('\n');
-
-  // 2.2→2.3: 收集执行管线信息注入AI prompt（不做机械效果，效果完全由AI判断）
-  if (typeof processEdictEffects === 'function' && allEdictText.trim()) {
-    var _edictCategory = !_typedProof && edicts.decree ? '诏书' : edicts.political ? '政令' : edicts.military ? '军令' : edicts.diplomatic ? '外交' : edicts.economic ? '经济' : '';
-    processEdictEffects(allEdictText, _edictCategory, submitted);
-  }
-
-  var edictActions = extractEdictActions(allEdictText, _parseTexts[0]);
-  // 跨势力过滤：对非玩家势力 NPC 的任命/免职/赐死改为外交意图·不做内政执行
-  var _pFacDip = (P.playerInfo && P.playerInfo.factionName) || '';
-  ['appointments','dismissals','deaths'].forEach(function(k) {
-    if (!Array.isArray(edictActions[k])) return;
-    edictActions[k] = edictActions[k].filter(function(a) {
-      var nm = a.character || a.name || '';
-      if (!nm) return true;
-      var ch = (typeof findCharByName === 'function') ? findCharByName(nm) : null;
-      if (!ch || ch.isPlayer) return true;
-      if (ch.faction && ch.faction !== _pFacDip) {
-        var _opLabel = k === 'appointments' ? '\u4EFB\u547D' : k === 'dismissals' ? '\u7F62\u9EDC' : '\u8D50\u6B7B';
-        if (typeof addEB === 'function') addEB('\u5916\u4EA4\u6587\u4E66', '\u5BF9' + ch.faction + '\u2022' + nm + '\u4E4B' + _opLabel + '\u00B7\u975E\u5185\u653F\u8BCF\u4EE4\u00B7\u7531AI\u63A8\u6F14\u88C1\u5B9A');
-        return false;
-      }
-      return true;
-    });
-  });
-  // 不再在AI推演前直接执行——改为将操作意图传给AI，由AI在推演中决定结果
-  // AI推演后，npc_actions中会包含对这些操作的执行/抵制/变通
-  if (edictActions.appointments.length || edictActions.dismissals.length || edictActions.deaths.length) {
-    // 仅记录到事件日志供AI读取，不直接执行
-    edictActions.appointments.forEach(function(a) { addEB('诏令意图', '欲任命' + a.character + '为' + a.position); });
-    edictActions.dismissals.forEach(function(a) { addEB('诏令意图', '欲免职' + a.character); });
-    edictActions.deaths.forEach(function(a) { addEB('诏令意图', '欲赐死' + a.character); });
-  }
-
-  // 从诏令中提取并存储自定义国策
-  var _policyRuling=typeof TM!=='undefined'&&TM.EdictOrigin;
-  var _typedPolicy = _typedProof && _typedProof.kind==='enact' &&
-    edicts.decree===_typedEdict.text && _policyRuling?.canEnact(GM,_typedEdict);
-  var customPols = extractCustomPolicies(allEdictText), _admittedPolicy = null;
-  if (_typedPolicy) {
-    var _policyName = _typedProof.name;
-    var _duplicateIndex = customPols.findIndex(p=>p.name===_policyName);
-    customPols = customPols.filter(p=>p.name!==_policyName);
-    if (_parseTexts.some(text=>_policyRuling?.conflictsWithEnact(text,_policyName))) {
-      addEB('国策', '「'+_policyName+'」同时有立策与废止明令，暂缓自动入册，请明示后再颁。');
-    } else {
-      _admittedPolicy = {id:'custom_'+uid(),name:_policyName,category:'general',turn:GM.turn};
-      customPols.splice(_duplicateIndex<0?customPols.length:_duplicateIndex,0,_admittedPolicy);
-    }
-  }
-  if (customPols.length > 0) applyCustomPolicies(customPols);
-  // 保留旧纯正文单诏查证；明确原意只给自己新入册的对象留号。
-  if (!_typedPolicy && customPols.length===1) _admittedPolicy=customPols[0];
-  if (_admittedPolicy && _thisTurnPromulgated.length===1) {
-    try { _policyRuling?.admitted(GM,_thisTurnPromulgated[0],edicts,_admittedPolicy); }
-    catch (_) { /* 证不全不改变旧入册 */ }
-  }
-
-  // NPC 对玩家诏令的即时反应（在 AI 推演前执行，让 AI 看到反应）
-  if (edictActions.appointments.length > 0 || edictActions.dismissals.length > 0 || edictActions.deaths.length > 0) {
-    _reactToEdicts(edictActions);
-  }
-  input.edictActions = edictActions;
-
-  // 移动对账层 S2·2026-05-28·确定性捕获本势力人物移动令→存 GM._turnMoveCommands·
-  // 供 AI 回合应用后 reconcile 兜底（AI 漏吐 travelTo 时引擎自己落地·根治"人物原地不动"顽疾）
-  try {
-    var _moveCmds = (typeof extractEdictMovements === 'function') ? extractEdictMovements(allEdictText) : [];
-    var _pFacMove = (P.playerInfo && P.playerInfo.factionName) || '';
-    _moveCmds = _moveCmds.filter(function(mc) {
-      var ch = (typeof findCharByName === 'function') ? findCharByName(mc.char) : null;
-      if (!ch) return false;                           // 只认在册人物
-      if (ch.isPlayer) return true;
-      if (!_pFacMove) return true;                     // 剧本无玩家势力概念·全收
-      return !ch.faction || ch.faction === _pFacMove;  // 仅本势力·敌方调动属外交·仍交 AI
-    });
-    recordEdictBuffer('movement', _moveCmds);
-    input.playerMoveCommands = _moveCmds;
-    if (_moveCmds.length > 0) {
-      _moveCmds.forEach(function(mc){ addEB('诏令意图', '欲移驻 ' + mc.char + ' → ' + mc.to); });
-      _dbg('[移动对账] 捕获本势力移动令 ' + _moveCmds.length + ' 条', _moveCmds);
-    }
-  } catch(_mvErr) { recordEdictBuffer('movement', []); try { window.TM && TM.errors && TM.errors.captureSilent(_mvErr, 'prep·extractEdictMovements'); } catch(_){} }
-
-  // 财政改革对账层 P-VWF·2026-05-29·确定性捕获玩家开源/肃贪诏令→存 GM._turnFiscalReforms·
-  // 供 AI 回合应用后 _reconcilePlayerFiscalReforms 兜底拨开关（根治"改革不进央地真账·月入死焊"）
-  // 财政改革是国家级政策动作·不按人物势力过滤
-  try {
-    var _fiscalReforms = (typeof extractEdictFiscalReforms === 'function') ? extractEdictFiscalReforms(allEdictText) : [];
-    recordEdictBuffer('reform', _fiscalReforms);
-    input.playerFiscalReforms = _fiscalReforms;
-    if (_fiscalReforms.length > 0) {
-      _fiscalReforms.forEach(function(fr){ addEB('诏令意图', '财政改革·' + fr.type + '（' + fr.raw + '）'); });
-      _dbg('[财政对账] 捕获改革诏令 ' + _fiscalReforms.length + ' 条', _fiscalReforms);
-    }
-  } catch(_frErr) { recordEdictBuffer('reform', []); try { window.TM && TM.errors && TM.errors.captureSilent(_frErr, 'prep·extractEdictFiscalReforms'); } catch(_){} }
-
-  // 一次性财政动作（加派/开仓/借贷）·诏书驱动落效·P-RP3·2026-06-05
-  // 国库面板"拟诏"→玩家发诏→本回合诏令文识别+即落 GuokuEngine.Actions（一回合一次·allEdictText 只本回合·不重复执行）
-  try {
-    var _fiscalActions = (typeof extractEdictFiscalActions === 'function') ? extractEdictFiscalActions(allEdictText) : [];
-    GM._turnFiscalActions = _fiscalActions;
-    if (_fiscalActions.length > 0 && window.GuokuEngine && GuokuEngine.Actions) {
-      _fiscalActions.forEach(function(fa) {
-        try {
-          var fn = GuokuEngine.Actions[fa.type];
-          if (typeof fn !== 'function') return;
-          // 2026-10-13：加派没写成数不再按默认档擅自征派——户部回奏请旨，这回合不动税率。
-          // 2026-10-17：禁令管不管到加派说不清、成数不合、同句几个成数，也一样回奏，说明缘由（fa.why·二次复审 R2）。
-          if (fa.type === 'extraTax' && fa.tier == null) {
-            addEB('诏令落效', '户部·诏书「' + String(fa.clause || '').slice(0, 30) + '」' + (fa.why ? fa.why + '，户部未敢擅行，暂未征派；请写明再下' : '加派未写明成数，户部未敢擅定税率，暂未征派；请明示几成再下'));
-            return;
-          }
-          var r = (fa.type === 'takeLoan') ? fn(fa.tier, fa.term) : fn(fa.tier);
-          addEB('诏令落效', '户部·' + fa.raw + (r && r.success === false ? '（未成：' + (r.reason || '') + '）' : '·已行'));
-        } catch (_faOne) {}
-      });
-      _dbg('[财政动作] 诏令落效 ' + _fiscalActions.length + ' 条', _fiscalActions);
-    }
-  } catch(_faErr) { GM._turnFiscalActions = []; try { window.TM && TM.errors && TM.errors.captureSilent(_faErr, 'prep·extractEdictFiscalActions'); } catch(_){} }
-
-  // 诏令·外交动词（2026-07-07·flag edictDiplomacyEnabled 默认关）——遣使议和/宣战征讨/开互市/纳岁币·
-  //   点名势力的诏书确定性调既有外交后端（declareWar/endWar/applyFactionInteraction）·关闸时 extract 返回空零行为
-  try {
-    var _diploActs = (typeof extractEdictDiplomacy === 'function') ? extractEdictDiplomacy(allEdictText) : [];
-    recordEdictBuffer('diplomacy', _diploActs);
-    if (_diploActs.length > 0) {
-      if (typeof applyEdictDiplomacy === 'function') applyEdictDiplomacy(_diploActs);
-      _diploActs.forEach(function(da) { addEB('诏令意图', '外交·' + da.raw + '·' + da.target); });
-      _dbg('[外交动作] 诏令落效 ' + _diploActs.length + ' 条', _diploActs);
-    }
-  } catch(_dpErr) { recordEdictBuffer('diplomacy', []); try { window.TM && TM.errors && TM.errors.captureSilent(_dpErr, 'prep·extractEdictDiplomacy'); } catch(_){} }
-
-  collectPicked();
-
-  // 勤政之苦 vs 怠政之乐——核心机制
-  var _virtuousKeywords = /改革|整饬|肃清|减税|轻赋|赈灾|兴修|操练|整顿|巡查|督办|革弊|惩贪|开仓|抚民|科举|选贤|严查|问责|清查/;
-  var _edictWordCount = allEdictText.length;
-  if (_prepPlayer) {
-    var _pCh = _prepPlayer;
-    if (_pCh) {
-      if (_edictWordCount > 30 && _virtuousKeywords.test(allEdictText)) {
-        // 写了大量勤政诏令→压力增加（操心的代价）
-        var _stressGain = Math.min(8, Math.floor(_edictWordCount / 30));
-        _pCh.stress = clamp((_pCh.stress || 0) + _stressGain, 0, 100);
-        _dbg('[勤政之苦] 诏令' + _edictWordCount + '字，压力+' + _stressGain);
-      } else if (_edictWordCount < 5 && (!input.tyrantActivities || input.tyrantActivities.length === 0)) {
-        // 什么都没做→轻微减压（偷懒的快乐）
-        if ((_pCh.stress || 0) > 5) {
-          _pCh.stress = clamp((_pCh.stress || 0) - 3, 0, 100);
-          _dbg('[怠政之乐] 无所事事，压力-3');
-        }
-      }
-    }
-  }
-
-  // 检测私人行动中的后宫互动——可能触发怀孕
-  // 行止已统一为单输入框(xinglu-pub/xinglu)，不再区分public/private——直接扫描xinglu全文
-  if (xinglu && GM.chars && typeof HaremSettlement !== 'undefined') {
-    var _visitPattern = /幸(\S{1,4})|宠幸(\S{1,4})|召(\S{1,4})侍寝|与(\S{1,4})共度/;
-    var _visitMatch = xinglu.match(_visitPattern);
-    if (_visitMatch) {
-      var _visitName = _visitMatch[1] || _visitMatch[2] || _visitMatch[3] || _visitMatch[4];
-      var _visitCh = findCharByName(_visitName);
-      if (_visitCh && _visitCh.alive !== false && (typeof _tmIsPlayerConsort === 'function' ? _tmIsPlayerConsort(_visitCh) : _visitCh.spouse === true)) {
-        // 增加亲疏度
-        if (typeof AffinityMap !== 'undefined' && _prepPlayer) {
-          AffinityMap.add(_prepPlayer.name, _visitCh.name, 5, '\u5BA0\u5E78');
-          // 其他妃嫔的嫉妒
-          GM.chars.forEach(function(other) {
-            if (other.alive !== false && other.name !== _visitCh.name && (typeof _tmIsPlayerConsort === 'function' ? _tmIsPlayerConsort(other) : other.spouse === true)) {
-              AffinityMap.add(other.name, _visitCh.name, -3, '\u5AC9\u5992');
-              if ((other.loyalty || 50) < 50) AffinityMap.add(other.name, _prepPlayer.name, -2, '\u88AB\u51B7\u843D');
-            }
-          });
-        }
-        // 小概率触发怀孕（未在孕期中）
-        var _alreadyPreg = GM.harem && GM.harem.pregnancies && GM.harem.pregnancies.find(function(p) { return p.motherName === _visitCh.name; });
-        if (!_alreadyPreg && random() < 0.15) {
-          HaremSettlement.registerPregnancy(_visitCh.name);
-        }
-      }
-    }
-  }
-
+  // 执行管线只摆给模型看；官制树点的任命按原编号带下去，别的令由模型给结构化字段落账
+  var _edictCategory = edicts.decree ? '诏书' : edicts.political ? '政令' : edicts.military ? '军令' : edicts.diplomatic ? '外交' : edicts.economic ? '经济' : '';
+  processEdictEffects(_edictCats.map(function(c) { return edicts[c.key]; }).concat(edicts.decree).filter(Boolean).join('\n'), _edictCategory);
+  input.edictActions = { appointments: officePickerAppointments(edicts.political) };
+  if (input.edictActions.appointments.length) _reactToAppointments(input.edictActions.appointments);
   return finish();
 }
 

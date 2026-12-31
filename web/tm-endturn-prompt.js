@@ -1458,27 +1458,6 @@
     tp += '  ※ estimatedDays = 从下旨当日起算的【总】天数（参考剧本驿路·急递 400 里/日·常驿 200 里/日）。两头都在地图上时系统按真实路程重算，这个数只在地名对不上地图时才用。系统会在本回合 endTurn 自动扣 ' + (typeof _getDaysPerTurn === 'function' ? _getDaysPerTurn() : 30) + ' 天·不要 AI 自己扣·照实写总天数。\n';
     tp += '  ※ 已在【旅程在途】列出的角色·不得再次输出 travelTo（会被 applier 幂等保护拒绝并记"复诏催程"）·若需改目的地·先写 reason 说明并直接给新 travelTo·applier 会按新终点重启。\n';
     tp += '  ※ 在途角色不得在 zhengwen/events/npc_actions 中被叙事为"在京视事/出席朝议/参与议政"——他人在路上。可叙事其旅途见闻、地方迎送、信使追及。\n';
-    // 移动对账层·本回合玩家明确下达的移动令（确定性捕获·逐条必须输出 travelTo·否则引擎自动兜底落地）
-    if (GM._turnMoveCommands && GM._turnMoveCommands.length > 0) {
-      tp += '  ※【本回合玩家明确移动令·下列每条都必须在 char_updates 中输出对应 travelTo】\n';
-      GM._turnMoveCommands.forEach(function(mc){
-        tp += '    · ' + mc.char + ' → ' + mc.to + '（须输出 char_updates:[{name:"' + mc.char + '",travelTo:{toLocation:"' + mc.to + '",estimatedDays:N,reason:"…"}}]）\n';
-      });
-      tp += '    ※ 若漏输出·引擎将按玩家规则自动落地（"即时抵达"规则在线则当回合到位·否则启程在途）·但叙事会与数据脱节·务必自己逐条输出 travelTo。\n';
-    }
-    // 财政改革对账层·本回合玩家明确的开源/肃贪改革（确定性捕获·引擎已保证必生效·AI 只按情境定"力度"）
-    if (GM._turnFiscalReforms && GM._turnFiscalReforms.length > 0) {
-      tp += '【本回合玩家财政改革·你按情境定力度·改革本身已必生效】\n';
-      tp += '  ※ 下列改革引擎已确定性落账（必生效·不会"纹丝不动"）·你只需按本回合情境（推行阻力/民心/吏治/改革决心/地方配合）定"力度"·在 reform_effects 中输出：\n';
-      GM._turnFiscalReforms.forEach(function(fr){
-        tp += '    · ' + fr.type + '（' + (fr.raw || '') + '）\n';
-      });
-      tp += '  ※ reform_effects:[{type, complianceDelta?, rateDelta?, corruptionDelta?}]·type 用上列英文标识·\n';
-      tp += '    · anticorruption(肃贪/整饬吏治) → complianceDelta 0~0.20（升中央起运到账率·抑起运段截留）＋ corruptionDelta 0~15（降本势力州县腐败浊度·抬面板实征率 + 经央地 corrPenalty 真账增收）\n';
-      tp += '    · saltreform(盐法/盐课) → rateDelta -0.20~+0.20：盐课税率增减\n';
-      tp += '    · 力度随情境：大刀阔斧/众正盈朝/民心归附→偏高；阻力重重/敷衍塞责/积弊深→偏低。漏给则引擎按粗保底落地（仍生效·只是不随情境浮动）。\n';
-      tp += '    · landsurvey(清丈)/openmaritime(开海)/encouragefarming(劝农) 为开关型·引擎自动落地（查隐田/弛海禁/劝农政策）·无需给数值。\n';
-    }
     // ═══ 通用启动约束·防"叙事而无 schema entry"导致下回合才启动 ═══
     tp += '【启动型动作·必须本回合产生 schema entry·不得仅 zhengwen 叙事】\n';
     tp += '  ※ 玩家本回合行动若属【启动型】，必须在对应 schema 字段输出至少一条新 entry，配合"起步"值表现刚启动·不可只在 zhengwen/shilu 叙事而无对应字段：\n';

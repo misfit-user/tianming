@@ -151,7 +151,7 @@
     ctx = ctx || {}; ctx.input = ctx.input || {}; ctx.results = ctx.results || {};
     var out = { edictActions: 0, keywordActions: 0, tyrantActivities: 0 };
     var ea = ctx.input.edictActions;
-    var hasEA = !!(ea && ((ea.appointments && ea.appointments.length) || (ea.dismissals && ea.dismissals.length) || (ea.deaths && ea.deaths.length) || (ea.armyBuilds && ea.armyBuilds.length) || (ea.rewards && ea.rewards.length) || (ea.payArrears && ea.payArrears.length)));
+    var hasEA = !!(ea && ea.appointments && ea.appointments.length);
     if (hasEA) {
       if (typeof root.applyEdictActions !== 'function') throw new Error('applyEdictActions 未加载');
       root.applyEdictActions(ea); out.edictActions = 1;
@@ -944,11 +944,6 @@
         return fail('引擎基线(engine-first)失败·已回滚:' + (engErr && engErr.message), { rolledBack: true });
       }
     }
-    // 玩家移动令确定性兜底(跨模式复用 LLM 同一 reconcile)·治"人事调动诏书人物原地不动"顽疾:
-    //   prep 已 extractEdictMovements → GM._turnMoveCommands(确定性捕获"令X赴/移动到Y"·含 instant 标);
-    //   agent 模式不走 applier(不调此 reconcile)→ 这里显式调一次·应用玩家移动令(即时令当回合即抵·否则补启行程)·不靠 agent 自觉调 move_character。
-    try { if (typeof root._reconcilePlayerMovements === 'function') root._reconcilePlayerMovements(gm); } catch (_mvE) { try { console.warn('[agent-mode] 玩家移动对账失败(不阻断)', _mvE); } catch (_) {} }
-
     _show('⟨执政⟩察看局面…', 47);                       // 加载层:agent-perceive 拍
     var maxRounds = (P.conf && P.conf.agentModeMaxRounds) || 12;  // D1:上调容纳深度门逼出的多轮深推
     var perRoundCap = 6;

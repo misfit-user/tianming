@@ -22,7 +22,7 @@ function context(){let seq=0;const elements={};const c={console,Promise,setTimeo
   load(c,'tm-number-parser.js');
   load(c,'tm-fiscal-engine.js');load(c,'tm-economy-engine.js');load(c,'tm-edict-parser.js');load(c,'tm-relief-governance.js');load(c,'tm-edict-oversight.js');
   return c;}
-function prep(c){functions(c,'tm-endturn-edict.js',['extractEdictActions','extractCustomPolicies'],['_officePickerEdicts']);functions(c,'tm-endturn-prep.js',['_endTurn_collectInput']);}
+function prep(c){functions(c,'tm-endturn-edict.js',['officePickerAppointments','computeExecutionPipeline','processEdictEffects']);functions(c,'tm-endturn-prep.js',['_endTurn_collectInput']);}
 // The historical baseline predates named-opening hold tracking. Load its actual helper when present.
 function memorial(c){functions(c,'tm-memorials.js',['_stageMemorialDecision','_approveMemorial','_rejectMemorial','_annotateMemorial','_commitMemorialDecisions'],['_memorialSupersedeOpeningHold']);
   c._memResolve=i=>c.GM.memorials[i];c._memMarkIllegalPresenter=()=>false; // fixture has one legal current-court presenter; no policy stub.

@@ -40,13 +40,9 @@
   }
   // 科举名额：诏上附的原数、新数，和现行章程对得上。不是地方解额
   function quota(g,e){
-    var hasIntent=Object.prototype.hasOwnProperty.call(e,'_confirmedEdictIntent');
-    var pick=hasIntent&&TM.EdictConfirmedIntent?.read(g,e);
-    // Legacy editions are read only through an existing _examPlacesOrigin.
-    var m=!hasIntent&&/^诏准下科取士名额由([1-9]\d{1,3})人调至([1-9]\d{1,3})人。$/.exec(e.text);
-    if (e.status!=='promulgated'||e.turn!==g.turn||
-        (hasIntent?pick?.kind!=='quota':!m||m[0]!==e.text)) return null;
-    var k=global.P&&global.P.keju,from=hasIntent?pick.from:Number(m[1]),to=hasIntent?pick.to:Number(m[2]);
+    var pick=TM.EdictConfirmedIntent?.read(g,e);
+    if (e.status!=='promulgated'||e.turn!==g.turn||pick?.kind!=='quota') return null;
+    var k=global.P&&global.P.keju,from=pick.from,to=pick.to;
     if (!obj(k)||k.enabled!==true||k.currentExam!=null||k.currentEnke!=null||k.quotaPerExam!==from||
         !validQuota(from)||!validQuota(to)||from===to||g._savedKeju!=null||
         k._quotaBaseline!=null&&!(Number.isFinite(k._quotaBaseline)&&k._quotaBaseline>=50&&k._quotaBaseline<=1500)) return null;
@@ -54,37 +50,27 @@
     return p&&{actor:p.actor,side:p.side,ref:e.id,from:from,to:to};
   }
 
-  // 唯一颁行原稿、当时的身份、原起居注、收诏册四者互证；旧档不靠同文追认原件。
-  function subject(text){
-    var m=/^令([\u3400-\u9fff]{2,6})核查乡学账册。$/.exec(text);
-    if (m&&m[0]===text) return {kind:'dispatch',name:m[1]};
-    var policy=/^(?:将「([^」]+)」定为国策|废止国策「([^」]+)」)。$/.exec(text);
-    if (!policy||policy[0]!==text) return null;
-    var name=policy[1]||policy[2];
-    return /^(?:崇文兴学|(?:复兴|振兴|整饬|兴办|修复)(?:乡学|府学|书院))$/.test(name)?
-      {kind:policy[1]?'enact':'repeal',name:name}:null;
-  }
+  // 唯一颁行原稿、当时的身份、原起居注、收诏册四者互证；只认点选的原意，不从正文认。
   function declaration(g,e){
     if (!e||e.source!=='polish'||e.status!=='promulgated'||!turn(e.turn)||!line(e.time,80)||
         !line(e.id,96)||!/^edict-\d+-\d+-[1-9]\d*$/.test(e.id)||e.id.split('-')[1]!==String(e.turn)||
         !turn(e.polishVersion)||e.id.split('-')[3]!==String(e.polishVersion)||
         !['典雅','简洁','华丽','白话'].includes(e.styleLabel)||
         json(e._chainEffects)!=='[]'||json(e.buildingOrderRefs)!=='[]'||e.buildingBindingText!=='') return null;
-    var hasIntent=Object.prototype.hasOwnProperty.call(e,'_confirmedEdictIntent');
-    var sub=hasIntent?TM.EdictConfirmedIntent?.read(g,e):line(e.text,80)&&subject(e.text);
+    var sub=TM.EdictConfirmedIntent?.read(g,e);
     var p=sub&&['enact','repeal','dispatch'].includes(sub.kind)&&sovereign(g);
     if (!p) return null;
     var origin={actor:p.actor,side:p.side,id:e.id,turn:e.turn,time:e.time,kind:sub.kind,name:sub.name};
     if (sub.kind==='dispatch'){
       var who=W.find('char',sub.name).it;
       if (!who||who.name!==sub.name||!line(who.id,96)||W.find('char',who.id).it!==who||
-          hasIntent&&(who.id!==sub.toId||who.location!==sub.location)||who.isPlayer||
+          who.id!==sub.toId||who.location!==sub.location||who.isPlayer||
           !who.alive||who.dead||who._fakeDeath||who.crossFaction||who.factionId!==p.side||
           !line(who.location,120)||W.find('char',who.id,p.side).it!==who) return null;
       origin.toId=who.id;
       origin.location=who.location;
     }
-    if(hasIntent&&sub.kind==='repeal'){origin.policyId=sub.policyId;origin.enactId=sub.enactId;}
+    if(sub.kind==='repeal'){origin.policyId=sub.policyId;origin.enactId=sub.enactId;}
     return origin;
   }
   function original(g,id){
@@ -153,13 +139,6 @@
       var p=e&&e._governanceOrigin&&declaration(g,e);
       return p&&json(p)===json(e._governanceOrigin)?p:null;
     },
-    canEnact:function(g,e){var p=original(g,e.id);return !!p&&p.kind==='enact';},
-    // 同一回合又明令废止同一条国策，才算顶着；只看这种写法，不凭「废止」二字猜
-    conflictsWithEnact:function(text,name){
-      return text.split(/[。！？；;\r\n]+/).some(function(clause){
-        var p=subject(clause.trim()+'。');
-        return !!p&&p.kind==='repeal'&&p.name===name;
-      });
-    }
+    canEnact:function(g,e){var p=original(g,e.id);return !!p&&p.kind==='enact';}
   };
 })(typeof window !== 'undefined' ? window : globalThis);

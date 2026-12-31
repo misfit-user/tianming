@@ -81,7 +81,7 @@ var LETTER_TYPES = {
   // 新增：馈赠、外交国书
   gift: { label: '附礼', css: 'lt-type-greeting', icon: 'treasury', interceptWeight: 0.5, formal: false },
   diplomatic: { label: '国书', css: 'lt-type-proclamation', icon: 'scroll', interceptWeight: 2, formal: true },
-  // 跨势力自动诏令（tm-endturn-prep 给 _crossFaction 诏令派发）·走使节传递·和 diplomatic 同语义
+  // 发给别家的旨（_sendEdictLetter 按收件人的势力定）·走使节传递·和 diplomatic 同语义
   diplomatic_dispatch: { label: '外交文书', css: 'lt-type-proclamation', icon: 'scroll', interceptWeight: 2, formal: true }
 };
 

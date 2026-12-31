@@ -5115,8 +5115,7 @@
         // Same-turn execution receipts are derived after all domain writers finish.
         if (TM.EdictOutcomes) {
           var _edictEffects = TM.EdictEffects ? TM.EdictEffects.finish(GM, ctx, p1) : [];
-          ctx.record.edictReports = TM.EdictOutcomes.receive(GM, p1, ctx.input.edicts || {}, GM.turn, _edictEffects,
-            ctx.input.edictActions && ctx.input.edictActions.payArrears);
+          ctx.record.edictReports = TM.EdictOutcomes.receive(GM, p1, ctx.input.edicts || {}, GM.turn, _edictEffects);
         }
       }else{
         shizhengji="\u63A8\u6F14\u5B8C\u6210";

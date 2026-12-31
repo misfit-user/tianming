@@ -760,7 +760,7 @@ function _cc2_collectAgendaSources(opts) {
       dept: e.category || e.assignee || '御前',
       presenter: '御前',
       detail: stat + _cc2_cleanAgendaText(e.content || e.text || '', 110) + (fb ? '；' + fb : ''),
-      agendaType: e._crossFaction || e._diplomaticMsg ? 'warning' : 'request',
+      agendaType: e.category === '外交' ? 'warning' : 'request',
       importance: e.status === 'obstructed' || e.status === 'partial' ? 8 : 6,
       controversial: /严办|罢|诛|抄|征|税|党|弹劾|外交|攻|讨/.test(String(e.content || '')) ? 7 : 4,
       ref: e.id || ''

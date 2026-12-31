@@ -25,6 +25,7 @@ const LOADED = [
 const BOOKS = new Set(['_edictTracker', 'edicts', 'qijuHistory', 'shijiHistory', 'playerDecisions', '_aiMemory', '_memoryArchiveFull', '_lastEndturnAiContext', '_chronicleSysState',
   '_refereeMemo', '_refereeDeferred', '_stateBoard', '_yearlyDigest', '_lastAIDiagnostics', '_postTurnJobs', 'letters', 'memorials', '_historyIndex']); // _historyIndex 是查旧事用的分类目录，不是世界
 // 后台派给各方的小模型调用跑到第几家，看机器快慢（真钟），两局写一样的字也会差一家：只记派单的流水不比，它真办了什么照比
+['_playerActionSignals', '_partyClassLlmActionSignals'].forEach((k) => BOOKS.add(k)); // 玩家按了什么、写了什么的流水
 ['_npcFactionAiTurnLedger', '_npcFactionLlmDispatchLedger', '_npcFactionLlmLedger', '_npcFactionLlmPickLog', '_npcActionState'].forEach((k) => BOOKS.add(k));
 const CLOCK = /(?:^|\.)(?:at|ts|ms|token|startedAt|finishedAt|startMs|createdAt|scheduledAt|timestamp|sinceStartMs|totalMs|generatedAt|updatedAt)$|iming/;
 
@@ -88,6 +89,9 @@ const PLACES = {
     const from = G.chars.find((x) => !x.isPlayer && x.alive !== false && x.name.length >= 2).name;
     ['annotated', 'approved'].forEach((how, i) => { const m = { id: 'nb' + i, from, title: '请示疏' + i, content: '臣等请示。' + i, status: 'pending', turn: G.turn }; (G.memorials = G.memorials || []).push(m); c._stageMemorialDecision(m, how, text); });
   },
+  '案头按颁诏、批奏、决断时记下的话里': ({ c, G, text }) => { // 新旧界面按钮当场都记这一笔
+    ['edict', 'memorial', 'issue'].forEach((kind) => c.TM.PlayerActionSignals.record(G, { source: 'desk', kind, action: kind, text, topic: text }));
+  },
   '裁判写的经过、奏报、公告里': ({ say, text }) => { Object.assign(say, { account: text, report: text, public: text }); },
   '史官写的史文里': ({ say, text }) => { say.history = text; }
 };
@@ -118,6 +122,24 @@ let fails = 0;
     }
     console.log('PASS ' + name);
   } catch (e) { fails++; console.error('FAIL ' + name + '\n' + String(e && e.message || e).slice(0, 400)); }
+  const small = scenario + '·按了案头的按钮，不另找小模型改阶层党派，也不立户籍的差事';
+  try {
+    const c = await T.start(scenario), G = c.GM, look = () => JSON.stringify(flat({ classes: G.classes, parties: G.parties, rel: G.partyClassRelations, huji: G._hujiGovernanceLoop }, 0, []));
+    Object.assign(c.P.ai, { key: 'offline', url: 'http://127.0.0.1:9/v1/messages', model: 'stub' });
+    let asked = 0;
+    for (const k of ['callAI', 'callAIMessages']) c[k] = async () => { asked++; return JSON.stringify({ class_updates: [{ name: G.classes[0].name, satisfaction_delta: -9, reason: '加派' }] }); };
+    c.P.conf.refereeModeEnabled = true;
+    c.TM.HujiGovernanceLoop.snapshot(G); const was = look(), press = { source: 'desk', kind: 'edict', action: 'edict', text: '清查隐户，编保甲，招抚流民，募兵五千。', immediate: true, force: true };
+    await c.TM.PartyClassLlmCalibrator.notifyPlayerAction(press);
+    await c.TM.PartyClassLlmCalibrator.flushBeforeSubmit({ force: true });
+    c.TM.HujiGovernanceLoop.ingestPlayerSignals(G, {}); c.TM.HujiGovernanceLoop.tick(G, { monthRatio: 1 });
+    assert.equal(asked, 0, '小模型被问了 ' + asked + ' 回');
+    assert.equal(look() === was, true, '阶层、党派或户籍的差事动了');
+    c.P.conf.refereeModeEnabled = false; // 对照：关掉裁判，同一按就会问，证明上面拦的是这条路
+    await c.TM.PartyClassLlmCalibrator.notifyPlayerAction(press);
+    assert(asked > 0, '对照不成立：关掉裁判也没问小模型');
+    console.log('PASS ' + small);
+  } catch (e) { fails++; console.error('FAIL ' + small + '\n' + String(e && e.message || e).slice(0, 400)); }
   console.log('\nsmoke-referee-no-bypass: ' + (fails ? fails + ' failed' : '全过'));
   process.exit(fails ? 1 : 0);
 })();

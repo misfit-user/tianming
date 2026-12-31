@@ -160,7 +160,7 @@ function stanceLbl(s) {
 }
 
 // ═══════════════════════════════════════════════
-// 玩家说话主入口·按阶段分发 + 关键词解析 + NPC 回应
+// 玩家说话主入口·按阶段分发 + NPC 回应。准、驳、留中、续奏这些裁断只走按钮，话里写什么字都只当话听
 // ═══════════════════════════════════════════════
 async function onPlayerSpeak(text) {
   if (!text) return;
@@ -184,22 +184,6 @@ async function onPlayerSpeak(text) {
 }
 
 async function onSpeakAnnounce(text) {
-  const t = text.replace(/[。·，。，！？\s]/g, '');
-  if (/^奏来$|奏闻|讲|说|何事|讲来|奏明/.test(t)) {
-    addBubble({ kind: 'player', text });
-    await delay(280);
-    return onAnnounceChoice('proceed');
-  }
-  if (/免议|不议|不必|算了|不必再奏|此事不议/.test(t)) {
-    addBubble({ kind: 'player', text });
-    await delay(280);
-    return onAnnounceChoice('skip');
-  }
-  if (/再奏|改日|稍后|留中/.test(t)) {
-    addBubble({ kind: 'player', text });
-    await delay(280);
-    return onAnnounceChoice('hold');
-  }
   // 自由话语·让奏报者重新启奏
   addBubble({ kind: 'player', text });
   await delay(320);
@@ -210,9 +194,7 @@ async function onSpeakAnnounce(text) {
 async function onSpeakDetail(text) {
   addBubble({ kind: 'player', text });
   await delay(320);
-  const action = parseDetailKeyword(text);
-  if (action) return doAction(action);
-  // 自由话语 → 主奏者回应 + 一名 NPC 跟话
+  // 主奏者回应 + 一名 NPC 跟话
   await npcRespondToPlayer(text, 2);
 }
 
@@ -222,8 +204,6 @@ async function onSpeakDebateLive(text) {
   if (document.querySelector('.cy-action-bar .cy-btn')) {
     addBubble({ kind: 'player', text });
     await delay(320);
-    const action = parseDetailKeyword(text);
-    if (action) return doAction(action);
     await npcRespondToPlayer(text, 2);
     return;
   }
@@ -232,41 +212,14 @@ async function onSpeakDebateLive(text) {
   addBubble({ kind: 'system', text: (function(){ var _s = (typeof _sovereignAddressTerm === 'function' ? _sovereignAddressTerm(typeof GM !== 'undefined' ? GM : null) : '陛下'); return '（' + _s + '举笏 · 待此官言毕即接' + _s + '之意。）'; })() });
 }
 
-function parseDetailKeyword(text) {
-  const t = text.replace(/[。·，。，！？\s]/g, '');
-  if (/^准奏$|^准$|^可$|准了|可办|从之|奏可/.test(t)) return 'approve';
-  if (/^驳$|^驳奏$|不准|不可|否|不行|不允/.test(t)) return 'reject';
-  if (/留中|从长计议|容朕|缓议|且听/.test(t)) return 'hold';
-  if (/下廷议|集议|付廷议/.test(t)) return 'escalate';
-  if (/部议|发部|交部/.test(t)) {
-    // 简化：默认转户部·真实场景应弹下拉
-    return null; // 仍走自由话语·以免失误
-  }
-  return null;
-}
-
 async function npcRespondToPlayer(playerText, count) {
   const item = AGENDA[state.currentIdx];
-  const intent = inferPlayerIntent(playerText);
   const mentioned = findMentionedChars(playerText);
 
-  // 代词识别：你说/请说/讲来 → 指上一个发言者；其他人/诸卿/众卿 → 排除上一个发言者
-  const t = (playerText || '').trim();
-  // 单字/极短指令也算·常朝里"说"/"讲"/"继续"/"续言"等是对刚才发言者的省略主语指令
-  const shortCmd = /^(说|讲|继续|续言|续奏|再言|再奏|续之|进之|具陈|具言|且|然|然后|往下|接着|更陈|续陈|展开|细之|精之|准之|何也|何如)[。！？.\s!?·]*$/;
-  const refsLastSpeaker = /^(你说|请说|尔言|尔说|且言|且说|讲来|细言|说来|你来说|你具陈|你陈之|尔陈|尔续|尔再言|尔以为|你怎么看|你看)/.test(t)
-                         || /\b你说\b|\b你讲\b/.test(t)
-                         || shortCmd.test(t);
-  const askOthers = /其他人|余者|余下|其余|诸卿|众卿|他人|别人|余等|余卿/.test(t);
   const lastSpeaker = state._lastNpcSpeaker || '';
 
   const seen = new Set();
   const candidates = [];
-
-  // 0) "你说/请说" 类·定向给上一个发言者
-  if (refsLastSpeaker && lastSpeaker && CHARS[lastSpeaker] && !CHARS[lastSpeaker].absent) {
-    candidates.push(lastSpeaker); seen.add(lastSpeaker);
-  }
 
   // 1) 被玩家点名的人优先（任何在场 NPC 都识别·不止 item.target）
   mentioned.forEach(n => {
@@ -275,26 +228,9 @@ async function npcRespondToPlayer(playerText, count) {
     }
   });
 
-  // "其他人" 时·上一个发言者排除·标记 seen 不再选
-  if (askOthers && lastSpeaker) seen.add(lastSpeaker);
-
-  // 2) intent 触发的特殊抢答（被针对者/言官/折中派）
-  if (intent === 'punish') {
-    if (item.target && CHARS[item.target] && !CHARS[item.target].absent && !seen.has(item.target)) {
-      // 被批者抢辩
-      candidates.unshift(item.target); seen.add(item.target);
-    }
-    // 言官响应
-    ['黄宗周', '黄景昉', '倪元璐'].forEach(n => {
-      if (CHARS[n] && !CHARS[n].absent && !seen.has(n) && candidates.length < count + 1) {
-        candidates.push(n); seen.add(n);
-      }
-    });
-  }
-  if (intent === 'mediate' || intent === 'doubt') {
-    // 折中疑虑·首辅/资深重臣出来调和(取当前局在朝重臣·不写死天启韩爌)
-    var _med = _cc3_seniorOfficial('');
-    if (_med && !seen.has(_med)) { candidates.unshift(_med); seen.add(_med); }
+  // 2) 刚说过话的人接着应（话里的「你」多半是对他说的，说给谁听由模型读原话）
+  if (lastSpeaker && CHARS[lastSpeaker] && !CHARS[lastSpeaker].absent && !seen.has(lastSpeaker)) {
+    candidates.push(lastSpeaker); seen.add(lastSpeaker);
   }
 
   // 3) 主奏者
@@ -322,14 +258,13 @@ async function npcRespondToPlayer(playerText, count) {
   });
 
   // 点名时·让回应数 +1（点名的不挤主奏者位）
-  const explicitTarget = (refsLastSpeaker && lastSpeaker) || mentioned.length > 0;
-  const respondN = explicitTarget ? Math.min(count + 1, candidates.length) : Math.min(count, candidates.length);
+  const respondN = mentioned.length > 0 ? Math.min(count + 1, candidates.length) : Math.min(count, candidates.length);
   const picked = candidates.slice(0, respondN);
 
   for (let i = 0; i < picked.length; i++) {
     const name = picked[i];
-    const isMentionedNow = mentioned.indexOf(name) >= 0 || (refsLastSpeaker && name === lastSpeaker);
-    const stance = inferStanceForResponder(name, item, playerText, intent, isMentionedNow);
+    const isMentionedNow = mentioned.indexOf(name) >= 0;
+    const stance = inferStanceForResponder(name, item, isMentionedNow);
     // 流式：先放空气泡·再随 chunk 增量更新
     const row = addBubble({ name, stance, text: '…' });
     const textEl = row && row.querySelector('.cy-bubble-text');
@@ -340,24 +275,11 @@ async function npcRespondToPlayer(playerText, count) {
         if (main) main.scrollTop = main.scrollHeight;
       }
     };
-    const line = await generateNpcReply(name, item, playerText, stance, intent, isMentionedNow, onChunk);
+    const line = await generateNpcReply(name, item, playerText, stance, isMentionedNow, onChunk);
     if (textEl) textEl.textContent = line;
     if (main) main.scrollTop = main.scrollHeight;
     await delay(280);
   }
-}
-
-// ─── 玩家话意图识别（punish 优先于 aggressive·因「严办 X」更属惩处）───
-function inferPlayerIntent(text) {
-  const t = text || '';
-  if (/严办|惩之|治罪|不察|可斩|罢黜|查办|严斥|拿下/.test(t)) return 'punish';
-  if (/[!！]{2,}/.test(t) || /必须|即办|速行|不容|刻不容缓|不得有违|断不可/.test(t)) return 'aggressive';
-  if (/民苦|忧|痛|哀|怜|可怜|惜民|百姓苦/.test(t)) return 'sympathetic';
-  if (/善|嘉许|勤勉|可嘉|有功|忠勇|赏之/.test(t)) return 'praise';
-  if (/恐有|未必|疑|或非|姑妄|存疑|不可不察/.test(t)) return 'doubt';
-  if (/两全|折中|分发|分批|可缓|商榷|或可|稍议/.test(t)) return 'mediate';
-  if (/何如|如何|可乎|几何|详言|细言|奈何|怎样|何意|何谓|可言之|讲来/.test(t)) return 'inquire';
-  return 'neutral';
 }
 
 // ─── 在场 NPC 名识别 ───
@@ -370,13 +292,13 @@ function findMentionedChars(text) {
   return found;
 }
 
-function inferStanceForResponder(name, item, playerText, intent, isMentioned) {
+function inferStanceForResponder(name, item, isMentioned) {
   // 自辩刚性规则
   if (isMentioned && item.target === name) return 'oppose';
   if (isMentioned && !item.target) return 'support';
   const inDebate = (item.debate || []).find(d => d.name === name);
   if (inDebate) return inDebate.stance;
-  return _cc3_computeStanceFromChar(name, item, intent);
+  return _cc3_computeStanceFromChar(name, item);
 }
 
 /**
@@ -439,15 +361,12 @@ function _cc3_getDims(ch) {
 }
 
 /** 从角色实际属性 + 党派 + 议题语境 推导立场·替代纯随机 */
-function _cc3_computeStanceFromChar(name, item, intent) {
+function _cc3_computeStanceFromChar(name, item) {
   const ch = CHARS[name] || {};
   const cfg = (typeof _cc3_getScenarioConfig === 'function') ? _cc3_getScenarioConfig() : { factionMap: {} };
   const factionMap = cfg.factionMap || {};
 
-  // intent 强约束（保留确定性短路）
   if (item && item.target === name) return 'oppose';
-  if (intent === 'mediate') return 'mediate';
-  if (intent === 'inquire') return 'neutral';
 
   // ── score: -1 (强反对) ~ +1 (强支持) ──
   let score = 0;
@@ -468,41 +387,11 @@ function _cc3_computeStanceFromChar(name, item, intent) {
   const loyalty = (typeof ch.loyalty === 'number') ? ch.loyalty : 50;
   score += (loyalty - 50) / 100; // -0.5 ~ +0.5
 
-  // ③ 角色 stance 文本（如"中立·将崛起"/"清流"/"附阉"）
-  const stxt = ch.stanceText || '';
-  if (/清流|耿介|刚直|敢言|忠直/.test(stxt)) score += 0.15;
-  if (/附阉|逢迎|柔佞|阴狡|工心术/.test(stxt)) {
-    // 这类人会看皇帝意图行事·intent=praise/punish 时附和·sympathetic 时折中
-    if (intent === 'praise' || intent === 'punish' || intent === 'aggressive') score += 0.35;
-    else if (intent === 'sympathetic') score -= 0.05;
-  }
-
-  // ④ intent 与角色性质叠加
-  if (intent === 'punish') {
-    if (ch.class === 'kdao') score += 0.35;       // 言官响应严办
-    if (/东林|清流/.test(partyKey)) score += 0.15;
-  }
-  if (intent === 'sympathetic') {
-    const integrity = (typeof ch.integrity === 'number') ? ch.integrity : 50;
-    score += (integrity - 50) / 200;              // 高清廉者更易共情民苦
-  }
-  if (intent === 'aggressive') {
-    // 阁臣（rank<=2）经验老到·常委婉劝谏；言官则附和
-    if (ch.rank && ch.rank <= 2) score -= 0.15;
-    if (ch.class === 'kdao') score += 0.15;
-  }
-  if (intent === 'doubt') {
-    if (ch.rank && ch.rank <= 2) score -= 0.05;   // 阁臣更慎·偏折中
-  }
-  if (intent === 'praise') {
-    score += 0.20;                                // 嘉奖时大多附和
-  }
-
-  // ⑤ 极小随机扰动（避免完全可预测·但权重远低于属性）
+  // ③ 极小随机扰动（避免完全可预测·但权重远低于属性）
   score += (Math.random() - 0.5) * 0.12;
 
-  // ⑥ 常朝大改 Slice 3·8D personality × 议题 tag 贡献·persona-first 而非 stat-first
-  //    实际接入 tm-npc-engine.js 的 8D 聚合·tag 来自 Slice 2 推导
+  // ④ 常朝大改 Slice 3·8D personality × 议题 tag 贡献·persona-first 而非 stat-first
+  //    实际接入 tm-npc-engine.js 的 8D 聚合·tag 只认剧本或模型写明的
   //    fallback·若 traitIds 缺失 (绍宋等)·从 personality 字符串推 dims (B 方案)
   const dims = _cc3_getDims(ch);
   const tags = Array.isArray(item && item.tags) ? item.tags : [];
@@ -610,8 +499,8 @@ function _cc3_analyzeDebate(item, speakerName, gmCh) {
   const prior = ((item.selfReact || []).filter(r => r && r.name !== speakerName && r.line))
     .concat((item.debate || []).filter(d => d && d.name !== speakerName && d.line));
 
-  // 推本人立场 (用 emperor intent 跨发言·若有)
-  const myStance = _cc3_computeStanceFromChar(speakerName, item, item._lastEmperorIntent || 'neutral');
+  // 推本人立场
+  const myStance = _cc3_computeStanceFromChar(speakerName, item);
 
   if (!prior.length) {
     const _pn0 = (item && item.presenter) || null, _pu0 = _pn0 && _pn0 !== speakerName;
@@ -1407,55 +1296,31 @@ function _cc3_writeNpcInteraction(name, mode, lastSpeaker, item, controversial) 
 }
 
 // 入口·先试 AI 再回退 mock·支持流式 onChunk 回调
-async function generateNpcReply(name, item, playerText, stance, intent, isMentioned, onChunk) {
+async function generateNpcReply(name, item, playerText, stance, isMentioned, onChunk) {
   if (aiEnabled()) {
     try {
-      const aiLine = await callAIPreview(buildNpcPrompt(name, item, playerText, stance, intent, isMentioned), onChunk);
+      const aiLine = await callAIPreview(buildNpcPrompt(name, item, playerText, stance, isMentioned), onChunk);
       const cleaned = (aiLine || '').trim().replace(/^["「『]|["」』]$/g, '');
       if (cleaned.length >= 6) return cleaned;
     } catch (e) {
       setAiStatus('AI 失败 · 退 mock：' + (e.message || e), true);
     }
   }
-  return generateNpcReplyMock(name, item, playerText, stance, intent, isMentioned);
+  return generateNpcReplyMock(name, item, playerText, stance, isMentioned);
 }
 
-function generateNpcReplyMock(name, item, playerText, stance, intent, isMentioned) {
-  const ch = CHARS[name] || {};
+function generateNpcReplyMock(name, item, playerText, stance, isMentioned) {
   const isPresenter = (name === item.presenter);
   const isTarget = (name === item.target);
   const pBrief = (playerText || '').slice(0, 16).replace(/[。，！？·]/g, '');
 
-  // ── intent 专属模板（覆盖通用模板）──
+  // ── 被点名 ──
   if (isMentioned && isTarget) {
     return '臣 ' + name + ' 闻陛下点名 · 不敢隐避：陛下方才所言「' + pBrief + '」 · 实有未察 · 容臣再陈本末！';
   }
   if (isMentioned && !isTarget) {
     return '臣 ' + name + ' 蒙陛下点问 · 不敢不直陈：陛下方才之意「' + pBrief + '」 · 臣以为' + (stance === 'support' ? '正合时宜 · 陛下圣明。' : stance === 'oppose' ? '尚有可商榷之处 · 容臣具陈。' : '可参酌而行之。');
   }
-  if (intent === 'inquire') {
-    if (isPresenter) return '臣谨答陛下：' + (item.detail.split('，')[1] || item.detail).slice(0, 60) + '。陛下若再有疑 · 臣无所避。';
-    return '陛下既问 · 臣 ' + name + ' 所知如此：' + (stance === 'support' ? '此事确有可行之处 · 臣愿副办。' : stance === 'oppose' ? '此事尚有未备 · 望陛下慎之。' : '此事进退两难 · 伏听圣裁。');
-  }
-  if (intent === 'punish') {
-    if (isTarget) return '陛下！臣 ' + name + ' 不敢承此重责 · 臣自任职以来 · 实未尝有违 · 望陛下察臣本心 · 容臣分辩！';
-    if (ch.class === 'kdao') return '臣 ' + name + ' 以言官身份附议陛下 · 此辈奸佞 · 当严办以正朝纲！';
-    return stance === 'support' ? '陛下圣裁 · 臣等附议严办 · 以正朝纲。' : '陛下三思 · 严办之前 · 是否先令其自陈？';
-  }
-  if (intent === 'aggressive') {
-    return stance === 'support' ? '陛下圣意刚断 · 臣 ' + name + ' 即办去 · 不敢有半日延误！' : '陛下三思！此举关乎大体 · 若骤然行之 · 恐有未周······';
-  }
-  if (intent === 'sympathetic') {
-    return stance === 'support' ? '陛下念及百姓苦难 · 实为社稷之福。臣 ' + name + ' 愿为陛下分忧。' : '陛下圣怀仁厚 · 然此事处置不可全凭恻隐 · 须并察事理。';
-  }
-  if (intent === 'praise') {
-    if (item.target) return '陛下嘉许之意 · 臣 ' + name + ' 代' + item.target + '谢恩。然亦望陛下慎察其行 · 方为公允。';
-    return '陛下赞许 · 实为' + (isPresenter ? '臣' : (item.presenter || '某员')) + '之幸 · 当益自勉励 · 不负圣望。';
-  }
-  if (intent === 'doubt') {
-    return '陛下既有疑 · 不可不察。臣 ' + name + ' 以为：' + (stance === 'support' ? '可先准之 · 后续再察。' : stance === 'oppose' ? '不如暂缓 · 待详查。' : '宜下廷议·三日回奏。');
-  }
-
   // ── 通用立场化模板（与之前一致） ──
   const tplSupport = [
     '陛下圣明 · 臣' + (isPresenter ? '所奏' : '附议') + '。' + (pBrief ? '陛下既言「' + pBrief + '」 · 臣愈坚此见。' : ''),
@@ -1508,19 +1373,9 @@ async function callAIPreview(prompt, onChunk) {
 // (旧 _cc3_DEAD_callAIPreview·preview 自带 fetch 实现·已委托 _cc3_callAI·此处删除 ~50 行死代码)
 
 // 构造朝堂 NPC 立场化回应 prompt
-function buildNpcPrompt(name, item, playerText, stance, intent, isMentioned) {
+function buildNpcPrompt(name, item, playerText, stance, isMentioned) {
   const ch = CHARS[name] || {};
   const stanceLabels = { support: '支持', oppose: '反对', mediate: '折中', neutral: '中立' };
-  const intentLabels = {
-    inquire: '询问情况·想了解细节',
-    aggressive: '言辞激进·有强行推进/严办之意',
-    mediate: '倾向折中调和·或要求分批办理',
-    sympathetic: '表达对百姓/受害者的同情忧虑',
-    punish: '意欲惩治某人或追究失职',
-    praise: '嘉许某人某事',
-    doubt: '心存疑虑·需臣劝导或申辩',
-    neutral: '随意发问·态度中性'
-  };
 
   // ─── B1 融合：从 GM 读真角色上下文（v2 character/personality/loyalty/记忆）───
   let gmCh = null;
@@ -1608,22 +1463,12 @@ function buildNpcPrompt(name, item, playerText, stance, intent, isMentioned) {
   const lastSp = (typeof state !== 'undefined' && state._lastNpcSpeaker) || '';
   if (lastSp && lastSp !== name) {
     p += '【上一位发言者】' + lastSp + '（你之前·朝堂刚刚听其陈奏）\n';
+  } else if (lastSp) {
+    p += '【上一位发言者】正是你。陛下是在接着问你、还是在问别人，照他的原话看。\n';
   }
 
   p += '\n陛下方才说：「' + playerText + '」\n';
-  if (intent && intent !== 'neutral') {
-    p += '【陛下话语意图分析】' + (intentLabels[intent] || '') + '。请以此为基调回应。\n';
-  }
-  // 代词识别提示
-  const refLast = /^(你说|请说|尔言|尔说|且言|且说|讲来|细言|说来|你来说|你具陈|你陈之|尔陈|尔续|尔再言)/.test((playerText || '').trim());
-  const askOth = /其他人|余者|余下|其余|诸卿|众卿|他人|别人|余等|余卿/.test(playerText || '');
-  if (refLast && lastSp === name) {
-    p += '【重要】陛下用"你说/讲来"等词·实是指你（' + name + '·上一位刚发言）·须接续刚才所论·具体陈述细节·不可重复套话。\n';
-  }
-  if (askOth && lastSp && lastSp !== name) {
-    p += '【重要】陛下问"其他人觉得呢"·暗示不复听' + lastSp + '·愿听他臣异见·你须给出与' + lastSp + '不同视角的看法·不可附和。\n';
-  }
-  if (isMentioned && !refLast) {
+  if (isMentioned) {
     if (item.target === name) {
       p += '【重要】陛下点名提及你（' + name + '·正是被指弹劾对象）·你须自辩。语气惶恐而坚定·不可空泛附和·须具体反驳。\n';
     } else {

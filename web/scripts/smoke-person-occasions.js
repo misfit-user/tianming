@@ -9,6 +9,7 @@
 //     （getMemoryContext 的 personalOnly，真跑 tm-mechanics-memory.js）。
 // 金标准由改造前的文件在同一夹具上算出：TM_PERSON_SMOKE_GOLDEN_DIR=<放改造前文件的目录> node 本文件 → 打印哈希后退出。
 //   问对、常朝两路取 a8b8754d（人2 第一片之前）；廷议、插话、议程名单取 38ffde2a（第二片之前）；御前取 fe3076dd（第三片之前）；奏疏取 c563c01b（第四片之前）；书信取 ca9ccef3（第五片之前）；NPC 自主取 c19a05b7（第六片之前）；带认知画像的问对、常朝取 1af53976（画像这一刀之前）。
+//   常朝回应陛下、常朝议程两条 2026-12-31 重录：前一条提示词里删了「陛下话语意图分析」一段（程序照字眼猜陛下是问是驳，再告诉模型），原话照旧全文给他；后一条请模型自己写议题标签，程序不再照字眼猜。
 // 施工单：E:/tianming-tmp/orders/人2-各机制接人物底子-施工单.md；设计：docs/guanben-roleplay-20260930/tuiyan.md 7.2 节。
 'use strict';
 const fs = require('fs');
@@ -309,7 +310,7 @@ async function prompts(c) {
   // 由改造前（a8b8754d）的六个文件在同一夹具上算出：问对 2113 字、常朝回应 438 字、自发表态 1372 字
   const GOLDEN = {
     wendui: 'b060ce95e7fbfb66a87a4232ecbfeea24b240a6ddd3e6c996ad442c849d0835c',
-    reply: '86c3c619b2bfb9c6ec7d93d1b52249766e6076cfdfd8555bb8294adb29c80f8e',
+    reply: '9dbe2532bac7b31f6db1bdde97abe80a552f48c28b3729eeef5f432912237a0c',
     react: 'd92975773b2c063165b25c2a9de79428edae9cc27632cb8b45a05e9eab095390'
   };
   const off = await prompts(c);
@@ -339,7 +340,7 @@ async function prompts(c) {
     mediate: '3c4e8f27b9d7d3737d06b9e917e4aa6240a8d8081ef80206314b230358206f70',
     override: '4940f39499cdea87a4c4e74e72729bf7b045376969ee65812e7ce9213a825a37',
     interject: '2e490d809aade8990553add2b5edf4ec322f333f627548c596a4c0e2867713e2',
-    agenda: 'e370eea5a04da710e762a820d9b783b5f5e3a666f1f4b19e72db99adf96dd634'
+    agenda: '3b5529cda84dbe80b385acc8696cf13962058fb83df8b7f13bc8df136a160e37'
   };
   const cc = courtSandbox();
   const coff = await courtPrompts(cc);
@@ -462,7 +463,7 @@ async function prompts(c) {
   // 由改动前（1af53976）的文件在同一夹具上带画像算出（关着）：问对 2672 字、常朝回应 438、自发表态 1555
   const COG_GOLDEN = {
     wendui: 'dd4e1c8aea31fe67f6efd01fbdbf450b8db1c36f619a18898b84960e52365267',
-    reply: '86c3c619b2bfb9c6ec7d93d1b52249766e6076cfdfd8555bb8294adb29c80f8e',
+    reply: '9dbe2532bac7b31f6db1bdde97abe80a552f48c28b3729eeef5f432912237a0c',
     react: 'e35283eb8f6ac7bc9f14cef6dd531926f25faac869b9b38a9124840af45fe7e4'
   };
   const gc = withCog(sandbox());

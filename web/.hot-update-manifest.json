@@ -3211,7 +3211,7 @@
     },
     {
       "path": "editor.html",
-      "sha256": "22fc7536d80b3662ee99f6dc91814eda1baf78dc748e28ff4806be022aa5c130",
+      "sha256": "78ae15d6e3bb0e4cb59f040eb0d076dfa4b91238444c26801133521ace5cdb07",
       "size": 186527
     },
     {
@@ -3236,8 +3236,8 @@
     },
     {
       "path": "index.html",
-      "sha256": "5cd1cafb9d96834094f11c409f58389b62884b43f758d6d6fd055f903dcebbf3",
-      "size": 115444
+      "sha256": "f2e88dfa8147ca9b3f0095b09076756d4def82fdc37d522928bf07cd0c705a48",
+      "size": 115385
     },
     {
       "path": "INDEX.md",
@@ -4081,8 +4081,8 @@
     },
     {
       "path": "startup-script-phases.json",
-      "sha256": "fd806c2c67d2ae58c22244e05488d1f9250383350ae0b2e99812a059443cf310",
-      "size": 428842
+      "sha256": "a308d632993ac8baa3a55402964645df1772f86143ce3fb3f31c5781c92451cc",
+      "size": 427652
     },
     {
       "path": "styles.css",
@@ -4396,13 +4396,13 @@
     },
     {
       "path": "tm-chaoyi-changchao-adapter.js",
-      "sha256": "97d1555bc74e9616f451d6dd6cac3676cfbda7242bc7add6cfdb5b58ddae1608",
-      "size": 76117
+      "sha256": "2b880c8f5d1ebd65fcba3eebf2381887798b8ea28b120fb644b2916878b133a3",
+      "size": 74026
     },
     {
       "path": "tm-chaoyi-changchao-flows.js",
-      "sha256": "f944579fb714368c262b8fdfc4a6078449ba83c666d599cf5f0e8cfe4bf12829",
-      "size": 71808
+      "sha256": "43e14af4e54d761a98558e4b35275e2bc045f7355fcff6522d2170bc6a5331a2",
+      "size": 67803
     },
     {
       "path": "tm-chaoyi-changchao.css",
@@ -4411,13 +4411,13 @@
     },
     {
       "path": "tm-chaoyi-changchao.js",
-      "sha256": "512bed1b21b8833dafab7284a5d67cccd093dfd86976f3704c3f67d6ad6b8c65",
-      "size": 132682
+      "sha256": "54df2c0325375165814d0793c6fa9987dfae0df07d5f8ed156bd6ecf2e3c54b2",
+      "size": 123637
     },
     {
       "path": "tm-chaoyi-tinyi.js",
-      "sha256": "a56b728e6c0f5755b3cdc1c939266df16298479b696af8d9e6fa289165d2c461",
-      "size": 92423
+      "sha256": "f535df8489200a95a3318151d3116529f6837e7466a5431ddf179a1d30f7b407",
+      "size": 92274
     },
     {
       "path": "tm-chaoyi-yuqian.js",
@@ -4426,8 +4426,8 @@
     },
     {
       "path": "tm-chaoyi.js",
-      "sha256": "a26ec3c3bee454a8c09d5447514454c7fcc065cb7c7458d0533ae90d28e3acfe",
-      "size": 64503
+      "sha256": "3b575f9a7d7a08891303610327863fd5324113636ab3b15e3dfd1b8ba3e18528",
+      "size": 62855
     },
     {
       "path": "tm-char-arcs.js",
@@ -4528,11 +4528,6 @@
       "path": "tm-checklist.js",
       "sha256": "17a08aa728305070958b7c4504f6816b13771017221a842c3a75dee2014634ff",
       "size": 8621
-    },
-    {
-      "path": "tm-chronicle-effects.js",
-      "sha256": "10af2de488da496b7a42e4981def0b454d67202043923851e85b72493bf81d76",
-      "size": 20216
     },
     {
       "path": "tm-chronicle-system.js",
@@ -6576,8 +6571,8 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "26dbf68883e08de3dac9764971951c2042835654e083b9ada166c6f0a6a2024b",
-      "size": 185645
+      "sha256": "a130390b6c754160af1b251a13f88f85cb346c3440afab6a0fa5e6d5514d08fa",
+      "size": 185466
     },
     {
       "path": "tm-start-selector.js",
@@ -6676,18 +6671,18 @@
     },
     {
       "path": "tm-tinyi-v3-edict-personnel.js",
-      "sha256": "a525b55a4e3c503be08c58ca5cc4d5a1dbbae8fea045069d5221cfbd65796971",
-      "size": 55840
+      "sha256": "c03263d368fa0ebcb32265e440553dc227a41607d1e73880cf33a21b4e4c4d9b",
+      "size": 55797
     },
     {
       "path": "tm-tinyi-v3-parties.js",
-      "sha256": "cdb0bb6d079fc1a7566c69dfa781c16356c5775fe2bce8a730152194d92a74e0",
-      "size": 73978
+      "sha256": "a8bfe0309b544e8e2988cb88f092052f4d20a11de16f969b7c1c2bc9e1c0608a",
+      "size": 68063
     },
     {
       "path": "tm-tinyi-v3-persona.js",
-      "sha256": "4a41827e7d95acb8d43e7a1e6dce366fb4183e0b8dfc5dc7f0a2d90f5f424ad1",
-      "size": 87761
+      "sha256": "adfb9ecfa4c44b25b6b0781111c23ef4aa93d72385f9828c3981eb7ee567b8f6",
+      "size": 84187
     },
     {
       "path": "tm-tinyi-v3.css",
@@ -6696,8 +6691,8 @@
     },
     {
       "path": "tm-tinyi-v3.js",
-      "sha256": "f74dfaf0290496ceddd20ff79c70a4aef3f625529ae0cc01957d6a9fcd91eb90",
-      "size": 150994
+      "sha256": "b92fdaf16674e6876234949bcadb82b3885293f1fa5b53edbd5e7ce0fda0d061",
+      "size": 134837
     },
     {
       "path": "tm-topbar-vars.js",

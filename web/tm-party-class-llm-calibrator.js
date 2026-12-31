@@ -1297,10 +1297,14 @@
     if (root._partyClassLlmActionSignals.length > 30) root._partyClassLlmActionSignals = root._partyClassLlmActionSignals.slice(-30);
   }
 
+  // 裁判开着：阶层党派只由裁判落账，这里的小模型不问也不改
+  function refereeDecides() { return !!(TM.Referee && TM.Referee.Harness && TM.Referee.Harness.isEnabled()); }
+
   async function run(options) {
     options = options || {};
     var source = pickRoot(options.root);
     var turn = Number(options.turn != null ? options.turn : source.turn) || 0;
+    if (refereeDecides()) return { skipped: true, reason: 'referee decides', turn: turn };
     var phase = options.phase || options.source || 'player-action';
     var ledger = ensureLedger(source, turn);
     if (!getClasses(source).length || !getParties(source).length) {
@@ -1393,6 +1397,7 @@
     source._partyClassLlmActionSeq += 1;
     var seq = source._partyClassLlmActionSeq;
     recordPlayerActionSignal(source, seq, options);
+    if (refereeDecides()) return { skipped: true, reason: 'referee decides', turn: turn, seq: seq };
     if (!getClasses(source).length || !getParties(source).length) return { skipped: true, reason: 'missing classes or parties', turn: turn, seq: seq };
     if (!hasAnyAiConfig()) return { skipped: true, reason: 'AI not configured', turn: turn, seq: seq };
     if (typeof global.callAIMessages !== 'function' && typeof global.callAI !== 'function') return { skipped: true, reason: 'AI caller missing', turn: turn, seq: seq };
@@ -1469,6 +1474,7 @@
     options = options || {};
     var source = pickRoot(options.root);
     var turn = Number(options.turn != null ? options.turn : source.turn) || 0;
+    if (refereeDecides()) return { skipped: true, reason: 'referee decides', turn: turn };
     if (!options.force && hasFreshActionCalibration(source, turn)) {
       return { skipped: true, reason: 'already fresh', turn: turn, source: options.source || 'pre-submit-player-action' };
     }

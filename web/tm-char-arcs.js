@@ -34,6 +34,8 @@
 
   function _shouldAdvance() {
     if (_inProgress) return false;
+    // 人物自己动开着（演员线）：他的心路、打算由他自己每回写下，这里不再替十几个人另编一份、改他的心思
+    if (global.TM && global.TM.Actors && global.TM.Actors.taken(global.GM).people) return false;
     if (!global.GM || !global.P || !global.P.ai || !global.P.ai.key) return false;
     if (!Array.isArray(GM.chars) || GM.chars.length === 0) return false;
     var lastTurn = (GM._charArcs && GM._charArcs._lastTurn);

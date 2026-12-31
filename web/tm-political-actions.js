@@ -67,9 +67,14 @@
       });
     });return out;
   }
-  function choose(fac,power){
-    var rows=principals(fac,power),st=ledger().state(G());if(!st.politicalSchedule)st.politicalSchedule={};
-    var plans=ledger().ensurePlans(G());function waiting(ch){return plans.some(function(p){return p.actorId===ch.id&&p.kind==='political_candidate'&&p.status==='active';})||TM.FactionDiplomacy&&TM.FactionDiplomacy.due(ch,fac);}
+  // 手上有约书等着他答复的
+  function awaited(ch,fac){return !!TM.FactionDiplomacy&&TM.FactionDiplomacy.due(ch,fac);}
+  // 人物自己动开着（演员线）：平日的主意归 TM.Actors 一处拿，这里不再替同一个人另想一遍，只请有约书等着答复的人（演员还答不了约书）
+  function yields(){return !!TM.Actors&&TM.Actors.taken(G()).people;}
+  function askable(fac){var rows=principals(fac);return yields()?rows.filter(function(r){return awaited(r.actor,fac);}):rows;}
+  function choose(fac,power,own){
+    var rows=own?askable(fac):principals(fac,power),st=ledger().state(G());if(!st.politicalSchedule)st.politicalSchedule={};
+    var plans=ledger().ensurePlans(G());function waiting(ch){return plans.some(function(p){return p.actorId===ch.id&&p.kind==='political_candidate'&&p.status==='active';})||awaited(ch,fac);}
     rows.sort(function(a,b){return Number(waiting(b.actor))-Number(waiting(a.actor))||(st.politicalSchedule[a.actor.id]||0)-(st.politicalSchedule[b.actor.id]||0);});
     if(!rows.length)return null;var chosen=rows[0];st.politicalSchedule[chosen.actor.id]=++st.sequence;return chosen;
   }
@@ -472,5 +477,5 @@
       if(!selected)return;var p=offer(org,selected.actor,{type:'diplomacy',targetOrganizationId:r.targetId,intent:S(r.action||r.strategic_intent),factStatus:'suggestion'},sourceId+':'+i);if(p)out.push(p.id);
     });return out;
   }
-  TM.PoliticalActions={resolve:resolve,controlled:controlled,live:live,authority:authority,principals:principals,choose:choose,bind:bind,valid:valid,action:action,execute:execute,submit:submit,view:view,signature:signature,defer:defer,hasRefereeCustody:hasRefereeCustody,settleReviewed:settleReviewed,flush:flush,flushUnreviewed:flushUnreviewed,applyPacket:applyPacket,prompt:prompt,offer:offer,localCandidates:localCandidates,onReceipt:onReceipt,verifyEvidence:verifyEvidence,migrate:migrate,backfillOfficialOffices:backfillOfficialOffices,strategicPrompt:strategicPrompt,strategicCandidates:strategicCandidates,performWar:performWar,verifyReview:verifyReview,verifyIssued:function(a){return issuedDomainActions.has(a);}};
+  TM.PoliticalActions={resolve:resolve,controlled:controlled,live:live,authority:authority,principals:principals,choose:choose,askable:askable,bind:bind,valid:valid,action:action,execute:execute,submit:submit,view:view,signature:signature,defer:defer,hasRefereeCustody:hasRefereeCustody,settleReviewed:settleReviewed,flush:flush,flushUnreviewed:flushUnreviewed,applyPacket:applyPacket,prompt:prompt,offer:offer,localCandidates:localCandidates,onReceipt:onReceipt,verifyEvidence:verifyEvidence,migrate:migrate,backfillOfficialOffices:backfillOfficialOffices,strategicPrompt:strategicPrompt,strategicCandidates:strategicCandidates,performWar:performWar,verifyReview:verifyReview,verifyIssued:function(a){return issuedDomainActions.has(a);}};
 })(typeof window!=='undefined'?window:globalThis);

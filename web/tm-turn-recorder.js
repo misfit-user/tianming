@@ -9,6 +9,8 @@
 //   · 只读：录的时候回答与随机数原样交出，不改任何推演。录制出错只记诊断，不影响回合。
 //   · 放（开发侧重放脚本用）：replay(录制) 之后再过回合，AI 按编号照录下的回、随机数按调用处照录下的给；
 //     录里没有的照常走原路，记作「未录到」；提示词指纹对不上的记作「提示词有变」。
+//   · 钟走着的那一段（12-29，演3）：人物自己动开着时，日拍里掷的骰、演员的回答、每份主意哪天哪个时辰落，另录一盘，
+//     到下次点「过回合」收口，挂在那一回合的录制上（tape.lead）。放的时候从那一段开头的世界起，照 replay(录制.lead) 再走钟。
 //   · 存：收尾时把这一盘另存进本机（IndexedDB，只留一盘），关了游戏再开，「过回合前快照」卡上照样导得出；存不下、读不出都不碍回合。
 (function(root) {
   'use strict';
@@ -33,6 +35,7 @@
   var work = null;    // 这一盘的计数（不进录制）
   var last = null;    // 最近录完的一盘
   var play = null;    // 照着放的那一盘及其进度
+  var lead = null;    // 钟走着的那一段：{tape, work, play}；日拍里才换到台上
   var nativeRandom = null;
 
   function report(error, label) {
@@ -258,7 +261,7 @@
 
   function remember(t, w, kind, id, n, fp, model, started, ok, value) {
     try {
-      if (w !== work || t !== tape) { w.late++; return; } // 这一盘已收尾：晚到的回答不算本回合
+      if ((w !== work || t !== tape) && !(lead && lead.work === w)) { w.late++; return; } // 这一盘已收尾：晚到的回答不算本回合
       if (t.calls.length >= LIMITS.calls) { t.truncated.ai = true; return; }
       var entry = { kind: kind, id: id, n: n, fp: fp, seq: ++w.seq, ms: Math.max(0, Date.now() - started) };
       if (model) entry.model = model;
@@ -295,6 +298,7 @@
 
   // AI 口子：kind = json | tools | stream | conversation；request 只取指纹与模型名；run 是原来的调用
   function call(kind, request, opts, run) {
+    if (kind === 'conversation' && opts && /^actor:/.test(opts.id)) return clockCall(kind, request, String(opts.id), run); // 演员想事情不赶日拍，跟着钟那一段录
     if (!work || !KINDS[kind] || (mode !== 'record' && mode !== 'replay')) return run();
     var t = tape, w = work;
     var id = String(opts && (opts.id || opts.label) || '').slice(0, 120);
@@ -326,6 +330,8 @@
       meta = meta || {};
       if (mode === 'record' && tape) finish('superseded');
       installDice();
+      var walked = lead && !lead.play && lead.tape; // 点「过回合」以前钟走着的那一段，到这里收口
+      if (walked) { walked.endedAt = Date.now(); walked.toDay = dayNow(); lead = null; }
       work = freshWork();
       if (play) {
         play.siteCursor = []; play.unsitedCursor = 0; play.seqCursor = 0;
@@ -343,6 +349,7 @@
       };
       var layout=pagesLayout();
       if (layout) tape.diceSiteLayout=layout;
+      if (walked && (walked.calls.length || walked.dice.length)) tape.lead = walked;
       work.refereeDeveloper = meta.refereeDeveloper === true;
       mode = 'record';
       return true;
@@ -377,6 +384,63 @@
     }
   }
 
+  // ── 钟走着的那一段（推演两分·演3）。只在人物自己动开着时录；钟不走、界面上掷的骰不录 ──
+  function dayNow() { return TM.SimTime && typeof TM.SimTime.now === 'function' ? Number(TM.SimTime.now(root.GM)) || 0 : 0; }
+  function leading() {
+    if (offline) return null;
+    var gen = Number(root._tmLoadGen) || 0;
+    if (lead && (lead.play || lead.gen === gen)) return lead; // 换了局、读了档，世界从头算起，另录一盘
+    var gm = root.GM || {}, layout = pagesLayout();
+    installDice();
+    lead = { gen: gen, work: freshWork(), play: null, tape: {
+      format: FORMAT, version: VERSION, clock: true, app: appVersion(), turn: Number(gm.turn) || 0, sid: String(gm.sid || ''),
+      campaignId: String(gm._campaignId || ''), timelineId: String(gm._timelineId || ''), fromDay: dayNow(), toDay: null,
+      startedAt: Date.now(), endedAt: 0, calls: [], launches: {}, landings: {}, sites: [], dice: [], truncated: {}
+    } };
+    if (layout) lead.tape.diceSiteLayout = layout;
+    return lead;
+  }
+  // 日拍起头换上台，收尾换下来；回合正录着、正放着的时候不插手
+  var _beat = null;
+  function beat(on) {
+    try {
+      if (on) {
+        if (mode !== 'off' || work || _beat || !leading()) return false;
+        _beat = lead; work = lead.work; tape = lead.tape;
+        if (lead.play) { play = lead.play; mode = 'replay'; } else mode = 'record';
+        return true;
+      }
+      if (!_beat) return false;
+      if (work === _beat.work) { mode = 'off'; work = null; tape = null; if (_beat.play) play = null; }
+      _beat = null;
+      return true;
+    } catch (error) { report(error, 'beat'); mode = 'off'; work = null; tape = null; _beat = null; return false; }
+  }
+  // 演员的一次回答：哪一刻回来算哪一段的（可能跨过月结、存读档），一份主意只有一个编号，重发的盖掉先前的
+  function clockCall(kind, request, id, run) {
+    var fp = fingerprint(request), started = Date.now(), now = leading();
+    if (!now) return run();
+    if (now.play) { var was = play; play = now.play; try { return replayCall(kind, id, 1, fp, null, run); } finally { play = was; } }
+    function keep(ok, value) { var L = leading(); if (L && !L.play) { L.tape.calls = L.tape.calls.filter(function(c) { return c.id !== id; }); remember(L.tape, L.work, kind, id, 1, fp, '', started, ok, value); } }
+    return Promise.resolve().then(run).then(function(value) { keep(true, value); return value; }, function(error) { keep(false, error); throw error; });
+  }
+  /** 这份主意该不该现在去问：放的时候等到录下的那一日再问，他看到的才是同一天的事 */
+  function launching(id, day) {
+    var now = leading();
+    if (!now) return true;
+    if (now.play) return !(now.play.launches[id] > day);
+    now.tape.launches[id] = day;
+    return true;
+  }
+  /** 这份主意落在哪一刻：录的时候记下，放的时候照录下的给 */
+  function landing(id, at) {
+    var now = leading();
+    if (!now) return at;
+    if (now.play) return now.play.landings[id] || at;
+    now.tape.landings[id] = at;
+    return at;
+  }
+
   // 开发侧：默认按可比较的调用处放；不同 Pages 工件只按先后，并报告限制。
   function replay(recording, options) {
     if(offline)throw new Error('离线预演不读取或重放普通回合录制');
@@ -395,26 +459,29 @@
       if (at >= 0) (bySite[at] = bySite[at] || []).push(value);
       else unsited.push(value);
     });
-    play = {
+    var ready = {
       index: index, siteIndex: siteIndex, bySite: bySite, unsited: unsited, seq: seq, sited: seq.length - unsited.length,
       dice: policy.mode, dicePolicy: policy,
       hits: 0, miss: [], changed: [], used: new Set(), outcome: '',
       diceUsed: 0, diceMiss: 0, siteCursor: [], unsitedCursor: 0, seqCursor: 0
     };
+    if (recording.clock) { ready.launches = recording.launches || {}; ready.landings = recording.landings || {}; installDice(); lead = { work: freshWork(), play: ready, tape: null }; } else play = ready;
     return true;
   }
   function replayReport() {
-    if (!play) return null;
+    var p = play || (lead && lead.play);
+    if (!p) return null;
     var unused = [];
-    play.index.forEach(function(entry, key) { if (!play.used.has(key)) unused.push(key); });
+    p.index.forEach(function(entry, key) { if (!p.used.has(key)) unused.push(key); });
     return {
-      outcome: play.outcome, hits: play.hits, miss: play.miss.slice(), changed: play.changed.slice(), unused: unused,
-      dicePolicy: play.dicePolicy,
-      dice: { mode: play.dice, recorded: play.seq.length, used: play.diceUsed, miss: play.diceMiss }
+      outcome: p.outcome, hits: p.hits, miss: p.miss.slice(), changed: p.changed.slice(), unused: unused,
+      dicePolicy: p.dicePolicy,
+      dice: { mode: p.dice, recorded: p.seq.length, used: p.diceUsed, miss: p.diceMiss }
     };
   }
   function stopReplay() {
     play = null;
+    if (lead && lead.play) lead = null;
     if (mode === 'replay') { mode = 'off'; work = null; }
   }
 
@@ -488,6 +555,7 @@
     format: FORMAT, version: VERSION, limits: LIMITS,
     begin: begin, finish: finish, call: call, refereeGap: refereeGap,
     active: function() { return !!work; },
+    beat: beat, launching: launching, landing: landing, lead: function() { return lead && lead.tape; },
     last: function() { return last; }, loadLast: loadLast,
     replay: replay, resolveDicePolicy: resolveDicePolicy, replayReport: replayReport, stopReplay: stopReplay
   };

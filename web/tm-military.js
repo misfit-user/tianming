@@ -1690,8 +1690,8 @@ var MarchSystem = (function() {
     var pending = typeof TM !== 'undefined' && TM.CommandAuthority && TM.CommandAuthority.requestMarch(army,to);
     if (pending) return pending;
     var order = createMarchOrder(army, from, to, null);
-    if (!order) return { ok: false, reason: '军令未能成行' };
-    return { ok: true, order: order };
+    if (order && typeof TM !== 'undefined' && TM.Acts) TM.Acts.marched(GM, army, to, order); // 补记行动单（推演两分·演1）
+    return order ? { ok: true, order: order } : { ok: false, reason: '军令未能成行' };
   }
 
   return {

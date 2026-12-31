@@ -16,8 +16,11 @@ function tokens(query){
 }
 function recall(g,ch,query,limit){
  if(!g||!ch)return [];var ix=memoryIndex(g),candidates=[],seen=new Set();
+ // 信还在卷里的，全文由本人言行（TM.OwnRecord）给，这里不再拿只有开头几十字的那条记忆重复一遍
+ var kept=TM.OwnRecord?new Set(arr(g.letters).map(l=>l&&txt(l.id))):null;
+ var inLetters=m=>!!kept&&/^letter:/.test(txt(m.sourceId))&&kept.has(txt(m.sourceId).replace(/^letter:|:(in|out)$/g,''));
  [ix.byActor.get(ch.id),ix.byActor.get(ch.name),ch._memory].forEach(a=>arr(a).forEach(m=>{
-  if(!m||!m.event)return;var sig=txt(m.turn)+'|'+m.event;if(seen.has(sig))return;seen.add(sig);candidates.push(m);
+  if(!m||!m.event||inLetters(m))return;var sig=txt(m.turn)+'|'+m.event;if(seen.has(sig))return;seen.add(sig);candidates.push(m);
  }));
  var ts=tokens(query),freq=new Map();ts.forEach(t=>freq.set(t,candidates.reduce((n,m)=>n+Number(m.event.includes(t)),0)));
  if(typeof root._tmFilterMemories==='function')candidates=root._tmFilterMemories(candidates,g);

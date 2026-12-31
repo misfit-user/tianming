@@ -583,6 +583,7 @@ function _mzEndDialogue() {
       if (lines.length === 0) return;
       GM.jishiRecords.push({
         turn: GM.turn || 1,
+        day: (typeof getCurrentGameDay === 'function') ? getCurrentGameDay() : undefined,
         char: c.name,
         playerSaid: '独召密问·议「' + issueTitle + '」',
         npcSaid: lines.join('\n'),

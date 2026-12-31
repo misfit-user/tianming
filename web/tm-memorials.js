@@ -143,6 +143,95 @@ function generateMemorials(){
   renderMemorials();
 }
 
+/** 远方来的奏疏进驿路：照所在的路程排到哪天到，照旧掷一次截获 */
+function _memSendByRoad(mem, ch, capital) {
+  // 远方NPC奏疏——进入驿递队列
+  mem._remoteFrom = ch.location;
+  mem._generatedTurn = GM.turn;
+  // 奏疏经通政司走官驿急递（日行三百里），不按私人捎信的脚程
+  var days = (typeof calcLetterDays === 'function') ? calcLetterDays(ch.location, capital, 'urgent') : 5;
+  var dpv = (typeof _getDaysPerTurn === 'function') ? _getDaysPerTurn() : 15;
+  mem._deliveryTurn = GM.turn + Math.max(1, Math.ceil(days / dpv));
+  mem._deliveryDay = ((typeof getCurrentGameDay === 'function') ? getCurrentGameDay() : (GM.turn - 1) * dpv) + days;  // 按日送到（日拍、每节那步都照它）
+  mem.status = 'in_transit';
+  // 截获判定
+  var _gMode = (P.conf && P.conf.gameMode) || '';
+  var _canIntercept = _gMode === 'strict_hist' || _gMode === 'light_hist';
+  if (_canIntercept) {
+    var _hostileFacs = (GM.facs||[]).filter(function(f){ return TM.Factions.relationTo(f,GM) < -50; });
+    var _interceptRate = 0.03; // 奏疏经通政司官方渠道，截获率远低于私信
+    if (_hostileFacs.length > 0) _interceptRate += 0.08;
+    if (typeof _ltIsRouteBlocked === 'function' && _ltIsRouteBlocked(ch.location, capital)) _interceptRate += 0.25;
+    // 敌占区检查
+    var _inHostile = (GM.facs||[]).some(function(f) {
+      if (!(TM.Factions.relationTo(f,GM) < -20)) return false;
+      var _t = f.territories || f.territory || [];
+      if (typeof _t === 'string') _t = [_t];
+      if (_t.indexOf(ch.location) >= 0) return true;
+      var _fm = typeof TM !== 'undefined' && TM && TM.FactionMembership;
+      if (_fm && typeof _fm.getActivityAreaPlaces === 'function') {
+        if (_fm.getActivityAreaPlaces(f.name).indexOf(ch.location) >= 0) return true;
+      } else if (Array.isArray(f.activityAreas)) {
+        for (var _ai = 0; _ai < f.activityAreas.length; _ai++) {
+          var _ar = f.activityAreas[_ai];
+          if (_ar && (_ar.name === ch.location || (Array.isArray(_ar.accounts) && _ar.accounts.indexOf(ch.location) >= 0))) return true;
+        }
+      }
+      return false;
+    });
+    if (_inHostile) _interceptRate += 0.20;
+    if (Math.random() < _interceptRate) {
+      mem.status = 'intercepted';
+      var _int = _hostileFacs.length > 0 ? _hostileFacs[Math.floor(Math.random()*_hostileFacs.length)].name : '不明势力';
+      mem._interceptedBy = _int;
+      // 敌方获知情报
+      if (!GM._interceptedIntel) GM._interceptedIntel = [];
+      GM._interceptedIntel.push({
+        turn: GM.turn, interceptor: _int,
+        from: mem.from, to: '皇帝',
+        content: '截获奏疏：' + (mem.content||'').slice(0,80),
+        urgency: 'memorial', letterType: 'report'
+      });
+      if (typeof addEB === 'function') addEB('传书', mem.from + '的奏疏信使失踪');
+    }
+  }
+  // 上奏记忆已在分支前统一写入(远方/在京一律)·此处不再重复
+  if (!GM._pendingMemorialDeliveries) GM._pendingMemorialDeliveries = [];
+  GM._pendingMemorialDeliveries.push(mem);
+}
+
+/** 奏疏每回合换新，案头的旧疏不留；他自己上过什么疏，记在他的行动单上，往后扮他都读得到 */
+function _memNoteAct(mem, ch) {
+  if (!ch || typeof TM === 'undefined' || !TM.Acts) return;
+  var me = TM.Player && TM.Player.getCharacter(GM);
+  TM.Acts.note(GM, { who: { id: ch.id, name: ch.name }, kind: '文', sub: '奏疏', title: mem.title, text: mem.content, to: me ? [{ id: me.id, name: me.name }] : [], by: '模型' },
+    { call: 'memorial:' + mem.id, did: [{ what: '递上', ref: 'memorial:' + mem.id }] });
+}
+
+/** 玩家批定一道奏疏，补记一张「批」。上疏的人在京的当日就知道怎么批的；在外的等朱批回传到手 */
+function _memNoteVerdict(m) {
+  if (typeof TM === 'undefined' || !TM.Acts) return;
+  var ch = m.from && typeof findCharByName === 'function' ? findCharByName(m.from) : null, words = { approved: '准', rejected: '驳', annotated: '批示', referred: '转呈', court_debate: '转呈' };
+  TM.Acts.byPlayer(GM, { kind: '批', on: 'memorial:' + m.id, verdict: words[m.status], title: (m.from || '') + '奏疏' + (m.title ? '·' + m.title : ''), text: m.reply || '', to: ch ? [{ id: ch.id, name: ch.name }] : [] },
+    { call: 'verdict:' + m.id, did: [{ what: words[m.status], ref: 'memorial:' + m.id + ':verdict' }], told: ch && !m._replyLetterSent ? [ch] : [] });
+}
+
+/**
+ * 某人自己拿主意递上来的一道奏疏（行动单「文」，推演两分·演1）：在京的当日到案头，在外的走驿路。
+ * 回 { ok, memorial, day } 或 { ok:false, why }。臣子才上奏疏，照奏疏那条路现有的规矩认
+ */
+function _tmSendMemorial(ch, spec) {
+  spec = spec || {};
+  if (!ch || ch.alive === false) return { ok: false, why: '其人不在' };
+  if (_memIsIllegalPresenterName(ch.name) || !_memSameFactionAsPlayer(ch)) return { ok: false, why: '不是本朝臣子，递不上奏疏' };
+  var capital = (typeof _ltHerePlace === 'function' ? _ltHerePlace() : (GM._capital || '京城'));
+  var mem = { id: uid(), from: ch.name, fromId: String(ch.id == null ? '' : ch.id), title: String(spec.title || ''), type: String(spec.type || '政务'), subtype: '题本', content: String(spec.content || ''), status: 'pending', turn: GM.turn, reply: '', reliability: 'high', _sid: GM.sid };
+  var day = (typeof getCurrentGameDay === 'function') ? getCurrentGameDay() : (GM.turn - 1) * 30;
+  if (ch.location && !_isSameLocation(ch.location, capital)) { _memSendByRoad(mem, ch, capital); day = mem._deliveryDay; }
+  else { mem._arrivedTurn = GM.turn; (GM.memorials = GM.memorials || []).push(mem); } // arch-ok 奏疏自己的入口：在京的当日到案头
+  return { ok: true, memorial: mem, day: day };
+}
+
 async function genMemorialsAI(count){
   var _memSession = {
     gmRef: GM,
@@ -298,6 +387,9 @@ async function genMemorialsAI(count){
         var _mc = NpcMemorySystem.getMemoryContext(ch.name, { personalOnly: true });
         if (_mc) memCtx = ' 心绪:' + String(_mc).replace(/\s+/g, ' ').slice(0, 120);
       }
+      // 上疏的和写信、奏对的是同一个人：他近来亲手写过、亲口说过的，写在他名下（没有就不写）
+      var _ownSaid = (typeof TM !== 'undefined' && TM.OwnRecord) ? TM.OwnRecord.line(GM, ch) : '';
+      if (_ownSaid) memCtx += ' 本人近来所言:' + _ownSaid;
       // 位置与信息边界
       var _locInfo = '';
       var _capital2 = GM._capital || '京城';
@@ -659,59 +751,10 @@ async function genMemorialsAI(count){
         }
         var isRemote = ch && ch.alive !== false && ch.location && !_isSameLocation(ch.location, capital);
         if (isRemote) {
-          // 远方NPC奏疏——进入驿递队列
-          mem._remoteFrom = ch.location;
-          mem._generatedTurn = GM.turn;
-          // 奏疏经通政司走官驿急递（日行三百里），不按私人捎信的脚程
-          var days = (typeof calcLetterDays === 'function') ? calcLetterDays(ch.location, capital, 'urgent') : 5;
-          var dpv = (typeof _getDaysPerTurn === 'function') ? _getDaysPerTurn() : 15;
-          mem._deliveryTurn = GM.turn + Math.max(1, Math.ceil(days / dpv));
-          mem.status = 'in_transit';
-          // 截获判定
-          var _gMode = (P.conf && P.conf.gameMode) || '';
-          var _canIntercept = _gMode === 'strict_hist' || _gMode === 'light_hist';
-          if (_canIntercept) {
-            var _hostileFacs = (GM.facs||[]).filter(function(f){ return TM.Factions.relationTo(f,GM) < -50; });
-            var _interceptRate = 0.03; // 奏疏经通政司官方渠道，截获率远低于私信
-            if (_hostileFacs.length > 0) _interceptRate += 0.08;
-            if (typeof _ltIsRouteBlocked === 'function' && _ltIsRouteBlocked(ch.location, capital)) _interceptRate += 0.25;
-            // 敌占区检查
-            var _inHostile = (GM.facs||[]).some(function(f) {
-              if (!(TM.Factions.relationTo(f,GM) < -20)) return false;
-              var _t = f.territories || f.territory || [];
-              if (typeof _t === 'string') _t = [_t];
-              if (_t.indexOf(ch.location) >= 0) return true;
-              var _fm = typeof TM !== 'undefined' && TM && TM.FactionMembership;
-              if (_fm && typeof _fm.getActivityAreaPlaces === 'function') {
-                if (_fm.getActivityAreaPlaces(f.name).indexOf(ch.location) >= 0) return true;
-              } else if (Array.isArray(f.activityAreas)) {
-                for (var _ai = 0; _ai < f.activityAreas.length; _ai++) {
-                  var _ar = f.activityAreas[_ai];
-                  if (_ar && (_ar.name === ch.location || (Array.isArray(_ar.accounts) && _ar.accounts.indexOf(ch.location) >= 0))) return true;
-                }
-              }
-              return false;
-            });
-            if (_inHostile) _interceptRate += 0.20;
-            if (Math.random() < _interceptRate) {
-              mem.status = 'intercepted';
-              var _int = _hostileFacs.length > 0 ? _hostileFacs[Math.floor(Math.random()*_hostileFacs.length)].name : '不明势力';
-              mem._interceptedBy = _int;
-              // 敌方获知情报
-              if (!GM._interceptedIntel) GM._interceptedIntel = [];
-              GM._interceptedIntel.push({
-                turn: GM.turn, interceptor: _int,
-                from: mem.from, to: '皇帝',
-                content: '截获奏疏：' + (mem.content||'').slice(0,80),
-                urgency: 'memorial', letterType: 'report'
-              });
-              if (typeof addEB === 'function') addEB('传书', mem.from + '的奏疏信使失踪');
-            }
-          }
-          // 上奏记忆已在分支前统一写入(远方/在京一律)·此处不再重复
-          if (!GM._pendingMemorialDeliveries) GM._pendingMemorialDeliveries = [];
-          GM._pendingMemorialDeliveries.push(mem);
+          _memSendByRoad(mem, ch, capital);
+          _memNoteAct(mem, ch);
         } else {
+          _memNoteAct(mem, ch);
           // 在京NPC——立即可批复
           localMems.push(mem);
         }
@@ -1433,6 +1476,7 @@ function _commitMemorialDecisions() {
       }
       try { if (typeof _memorialSendReply === 'function') _memorialSendReply(m, status === 'approved' ? '准其致仕' : '温谕慰留'); } catch(e){}
       m._commitApplied = true;
+      if (typeof _memNoteVerdict === 'function') _memNoteVerdict(m);
       return;
     }
     // 批复差异化后果（施于上奏者·经各自闸门）：准奏抚慰、驳回挫面、批示嘉纳、转交平淡、发廷议受瞩
@@ -1481,6 +1525,7 @@ function _commitMemorialDecisions() {
       }
     } catch(_dispoFxE) {}
     m._commitApplied = true;
+    if (typeof _memNoteVerdict === 'function') _memNoteVerdict(m);
   });
 }
 

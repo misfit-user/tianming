@@ -919,8 +919,10 @@
     if (_stepOwner || _monthlyOwner || _loadInProgress() || G.busy || G._endTurnBusy) return { ok: false, reason: 'busy' };
 
     var step = _stepOwner = { gen: _loadGen(), world: _gm() };
-    var result;
+    var result, taped = !!(TM.Actors && TM.Actors.on(G) && TM.TurnRecorder && TM.TurnRecorder.beat(true));   // 日拍里掷的骰进录制（演3）
     try {
+      // 人物拿的主意（演2）：回来了的先记上账，读档、月结回滚后还没回来的重新等着
+      if (TM.Actors) TM.Actors.resume(G);
       // 整日调用在同一把锁内兑现今日定时项；重入请求不排队，不得越过暂停点。
       if (!singleSlot && G.timeline && G.timeline.entries && G.timeline.entries.some(function (e) {
         return e && e.day === _nowDay(G) && e.shichen !== undefined;
@@ -935,11 +937,13 @@
       result = await _advance(G, opts, singleSlot, step);
       return _ownsStep(step) ? result : { ok: false, reason: 'world-changed' };
     } finally {
+      if (taped) TM.TurnRecorder.beat(false);
       if (_stepOwner === step) {
         var completedDay = _ownsStep(step) && result && result.ok && typeof result.toDay === 'number';
         _stepOwner = null;
         if (completedDay) {
           _kickCourierDecisions(G, opts, step, result);
+          if (TM.Actors) TM.Actors.launch(G, { call: opts.call });   // 今天起算的，放锁以后才调模型
           if (_sameWorld(step)) _emit('clock:state', getState(G));
           // 让已就绪的回信继续落账；不等待模型或整个驿递任务。
           await Promise.resolve();
@@ -1027,6 +1031,11 @@
         } catch (_tlErr) {
           if (global.console && console.warn) console.warn('[TM.Clock] timeline:', _tlErr);
         }
+      }
+      // 2b. 人物自己动（演2）：今天有什么到了谁手里，谁起算、谁照例应。只做账，不等模型
+      if (TM.Actors) {
+        try { TM.Actors.day(G, toDay, { timeline: timelineResult, call: opts.call }); }
+        catch (_acErr) { if (TM.errors && TM.errors.captureSilent) TM.errors.captureSilent(_acErr, 'clock:actors'); if (global.console && console.warn) console.warn('[TM.Clock] actors:', _acErr); }
       }
       if (TM.RegionStatus && typeof TM.RegionStatus.expireByDay === 'function') {
         try {

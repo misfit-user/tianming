@@ -568,12 +568,6 @@
       intensity: 0.72,
       policyTags: ['xinglu', 'player-action']
     });
-    recordDeskCrisisSurfaceResponse({
-      channel: 'player_action',
-      text: actionText,
-      topic: 'player action',
-      targetId: 'xinglu-' + (gm.turn || 1)
-    }, 'phase8-player-action');
     state.playerAction = '';
     clearFormalDraftStore(['playerAction']);
     deskRefreshLegacy();
@@ -686,12 +680,6 @@
         intensity: 0.72,
         policyTags: ['xinglu', 'player-action']
       });
-      recordDeskCrisisSurfaceResponse({
-        channel: 'player_action',
-        text: state.playerAction,
-        topic: 'player action',
-        targetId: 'xinglu-' + entry.id
-      }, 'phase8-edict-player-action');
     }
     deskDecision('edict', body, '诏令已付有司，候报办理情形');
     recordDeskActionSignal('publish-edict-desk', {
@@ -707,13 +695,6 @@
       intensity: 0.78,
       policyTags: ['edict']
     });
-    recordDeskCrisisSurfaceResponse({
-      channel: 'edict',
-      text: [typeText, edictType, receiver, body, state.playerAction].filter(Boolean).join(' '),
-      topic: title,
-      target: receiver,
-      targetId: entry.id
-    }, 'phase8-publish-edict');
     state.edictDraft = [];
     state.edictDrafts = {};
     state.playerAction = '';

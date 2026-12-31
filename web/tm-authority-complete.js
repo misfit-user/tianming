@@ -492,27 +492,6 @@
     ].filter(Boolean).join(' ');
   }
 
-  function _crisisHasAny(text, terms) {
-    text = String(text || '').toLowerCase();
-    return terms.some(function(term) {
-      return term && text.indexOf(String(term).toLowerCase()) >= 0;
-    });
-  }
-
-  function _firstInterceptedMemoId() {
-    var G = global.GM || {};
-    var memo = ((G && G._pendingMemorials) || []).find(function(m) {
-      return m && (m.intercepted || m.status === 'intercepted');
-    });
-    return memo && memo.id;
-  }
-
-  function _firstActiveCorruptionCaseId() {
-    var c = global.GM && global.GM.corruption;
-    var row = c && Array.isArray(c.activeCases) ? c.activeCases[0] : null;
-    return row && row.id;
-  }
-
   function inferCrisisActionFromSurface(payload) {
     payload = payload || {};
     var explicit = payload.crisisAction || payload.authorityCrisisAction || payload.crisis;
@@ -541,59 +520,7 @@
       }, explicit);
     }
 
-    var text = _crisisSurfaceText(payload);
-    var G = global.GM || {};
-    if (!text && !payload.memoId && !payload.revoltId && !payload.caseId && !payload.targetName) return null;
-
-    if ((payload.memoId || _crisisHasAny(text, ['\u622a\u8bcf', '\u62e6\u622a', '\u91cd\u53d1', '\u518d\u9881', '\u5bc6\u53d1', '\u7ed5\u8fc7', 'intercept', 'reissue', 'bypass'])) &&
-        _crisisHasAny(text, ['\u91cd\u53d1', '\u518d\u9881', '\u5bc6\u53d1', '\u7ed5\u8fc7', '\u7ed5\u5c01\u9501', 'reissue', 'bypass'])) {
-      return {
-        type: 'edict_interception',
-        action: 'reissue',
-        memoId: payload.memoId || payload.id || _firstInterceptedMemoId(),
-        mode: payload.reissueMode || payload.mode || 'secretariat',
-        text: text
-      };
-    }
-
-    if (_crisisHasAny(text, ['\u6743\u81e3', '\u9996\u8f85', '\u9601\u81e3', '\u62ff\u95ee', '\u524a\u6743', '\u7f62\u9edc', '\u8bdb', '\u6e05\u515a', 'power minister', 'purge'])) {
-      return {
-        type: 'power_minister',
-        action: 'purge',
-        targetName: payload.targetName || payload.target || (G.huangquan && G.huangquan.powerMinister && G.huangquan.powerMinister.name) || payload.name,
-        text: text
-      };
-    }
-
-    if (_crisisHasAny(text, ['\u7f6a\u5df1', '\u7981\u5949\u627f', '\u7981\u8fc7\u5ea6\u5949\u627f', '\u505c\u6ee5\u5211', '\u505c\u8fc7\u5ea6\u7528\u5211', '\u5bbd\u5ba5', 'self blame', 'overexecution'])) {
-      return {
-        type: 'tyrant_syndrome',
-        action: 'self_blame_reform',
-        text: text
-      };
-    }
-
-    if (_crisisHasAny(text, ['\u5fa1\u95e8\u542c\u653f', '\u5927\u671d\u4f1a', '\u6062\u590d\u5a01\u4fe1', '\u590d\u671d\u5a01', '\u9762\u8bae', 'grand audience', 'restore authority'])) {
-      return {
-        type: 'lost_authority',
-        action: 'grand_audience_restore',
-        text: text
-      };
-    }
-
-    // \u6c11\u53d8\u4e0d\u518d\u4ece\u8fd9\u91cc\u8ba4\uff08\u540c\u5fd7 11-15\u300c\u6c11\u53d8\u662f\u6cbb\u7406\u7684\u4e00\u90e8\u5206\u300d\uff09\uff1a\u539f\u5148\u6587\u5b57\u91cc\u6709\u300c\u6c11\u53d8\u300d\u300c\u5e73\u4e71\u300d\u300c\u53d1\u5175\u300d\u300c\u9547\u538b\u300d\u5c31\u6309\u4e09\u500d\u5175\u6570\u76f4\u5224\u5e73\u6389\u7b2c\u4e00\u80a1\u2014\u2014
-    //   \u527f\u3001\u629a\u3001\u8d48\u90fd\u8d70\u8bcf\u4ee4\uff0c\u7531\u63a8\u6f14\u5224\uff08tm-revolt-band.js\uff09
-
-    if (_crisisHasAny(text, ['\u8150\u8d25', '\u8d2a\u58a8', '\u8d2a\u6c61', '\u8ffd\u8d43', '\u4e25\u529e', '\u67e5\u529e', 'corruption'])) {
-      return {
-        type: 'corruption_case',
-        action: 'handle_case',
-        caseId: payload.caseId || payload.id || _firstActiveCorruptionCaseId(),
-        optionId: payload.optionId || payload.option || 'strict',
-        text: text
-      };
-    }
-
+    // 只认写明的 crisisAction；诏令、朱批、书信、问对里的字眼不当处置（2026-12-31）
     return null;
   }
 

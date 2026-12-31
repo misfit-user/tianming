@@ -1520,42 +1520,10 @@
     _ensureMinxin();
   }
 
-  // ── P-ZV7 罪己诏（批2·关键词触发·6回合限1次）：玩家本回合诏书含"罪己"→认错示天下：
-  //   −8皇威(进drain·随0.5衰回血) ＋ +5民心(imperialVirtue 君德·随稳定器淡·与皇威损对称会衰) ＋ 核心重臣 loyalty各+4。
-  //   冷却存 hw._selfBlameLastTurn。trade 数·冷却·重臣判定正则·可调。
-  function _tickSelfBlameEdict(ctx) {
-    var G = global.GM;
-    var hw = _ensureHuangwei();
-    if (!hw || !G) return;
-    var SELFBLAME_COOLDOWN = 6, SELFBLAME_HW = -8, SELFBLAME_MX = 5, SELFBLAME_MINISTER = 4;
-    var turn = ctx.turn || G.turn || 0;
-    var last = (typeof hw._selfBlameLastTurn === 'number') ? hw._selfBlameLastTurn : -999;
-    if ((turn - last) < SELFBLAME_COOLDOWN) return;
-    var items = (G._playerActionSignals && Array.isArray(G._playerActionSignals.items)) ? G._playerActionSignals.items : [];
-    var hit = items.some(function(s) {
-      return s && s.turn === G.turn && /罪己/.test(String(s.text || '') + ' ' + String(s.topic || '') + ' ' + String(s.action || ''));
-    });
-    if (!hit) return;
-    hw._selfBlameLastTurn = turn;
-    adjustHuangwei('selfBlame', SELFBLAME_HW, '下罪己诏·认错示天下');                          // −8皇威·进 drains.selfBlame·随衰
-    if (typeof adjustMinxin === 'function') adjustMinxin('imperialVirtue', SELFBLAME_MX, '罪己诏·收揽人心', { persist: true });
-    var bumped = 0;
-    (G.chars || []).forEach(function(c) {
-      if (!c || c.alive === false) return;
-      var t = String(c.officialTitle || c.title || '');
-      if (t && /首辅|次辅|辅臣|大学士|阁|尚书|都御史|督师|总督|太师|太傅|太保/.test(t)) {
-        c.loyalty = Math.max(0, Math.min(100, (Number(c.loyalty) || 50) + SELFBLAME_MINISTER));
-        bumped++;
-      }
-    });
-    if (global.addEB) global.addEB('皇威', '下罪己诏：皇威 −8、民心 +5、' + bumped + ' 位核心重臣感念（忠诚 +4）');
-  }
-
   function tick(ctx) {
     ctx = ctx || {};
     var mr = ctx.monthRatio || 1;
     try { _tickHuangwei(ctx, mr); } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'auth] hw:') : console.error('[auth] hw:', e); }
-    try { _tickSelfBlameEdict(ctx); } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'auth] selfBlame:') : console.error('[auth] selfBlame:', e); }
     try { _tickHuangquan(ctx, mr); } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'auth] hq:') : console.error('[auth] hq:', e); }
     try { _tickMinxin(ctx, mr); } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'auth] mx:') : console.error('[auth] mx:', e); }
     try { _tickVarLinkage(ctx, mr); } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'auth] linkage:') : console.error('[auth] linkage:', e); }

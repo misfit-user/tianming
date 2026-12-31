@@ -1826,13 +1826,6 @@
         });
       }
     } catch (_) {}
-    recordRightCrisisSurfaceResponse({
-      channel: 'wendui',
-      text: text,
-      target: name,
-      targetName: name,
-      actor: name
-    }, 'phase8-wendui');
   }
 
   function rightWenduiCeremonyLabel(kind){
@@ -1902,19 +1895,6 @@
       };
       emitRightPlayerActionSignal(payload);
     } catch (_) {}
-  }
-
-  function recordRightCrisisSurfaceResponse(payload, source){
-    try {
-      if (!window.GM || !window.AuthorityComplete || typeof window.AuthorityComplete.handleCrisisSurfaceResponse !== 'function') return null;
-      payload = payload || {};
-      return window.AuthorityComplete.handleCrisisSurfaceResponse(payload, {
-        turn: GM.turn || 1,
-        source: source || 'phase8-right-rail'
-      });
-    } catch (_) {
-      return null;
-    }
   }
 
   function rightAddEdictSuggestion(source, from, topic, content){
@@ -2087,13 +2067,6 @@
     if (typeof window.addEB === 'function') {
       try { window.addEB('朝议', rightChaoyiModeLabel(mode) + '·' + topic + (decision ? '·' + decision : '')); } catch(_) {}
     }
-    recordRightCrisisSurfaceResponse({
-      channel: 'chaoyi',
-      text: [rightChaoyiModeLabel(mode), topic, decision, text].filter(Boolean).join(' '),
-      decision: decision || '',
-      topic: topic,
-      mode: mode
-    }, 'phase8-chaoyi');
     return row;
   }
 

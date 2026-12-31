@@ -301,7 +301,7 @@
 
     // 跳转提示
     html += _sec('如何操作', null,
-      _tabJump('写诏（亲征/大典/和亲等提升威望；罪己诏认错·降皇威换民心百官）', 'gt-edict') +
+      _tabJump('写诏（亲征、大典、和亲、罪己，成效由推演定）', 'gt-edict') +
       _tabJump('看奏疏（大臣献策）', 'gt-memorial') +
       _tabJump('召见大臣问对', 'gt-wendui') +
       _tabJump('朝议大事', 'gt-chaoyi')

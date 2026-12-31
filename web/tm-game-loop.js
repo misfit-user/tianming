@@ -253,14 +253,6 @@ function enterGame(){
     }
   } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'enterGame] HujiDeepFill 失败:') : console.error('[enterGame] HujiDeepFill 失败:', e); }
 
-  // 诏令补完（P1 + 反向触发 + 自动路由 + Help UI）
-  try {
-    if (typeof EdictComplete !== 'undefined' && typeof EdictComplete.init === 'function') {
-      EdictComplete.init();
-      if (GM.turn === 1) console.log('[EdictComplete] 诏令补完就绪（P1+11 反向触发）');
-    }
-  } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'enterGame] EdictComplete 失败:') : console.error('[enterGame] EdictComplete 失败:', e); }
-
   // 环境恢复政策 + §9 全联动
   try {
     if (typeof EnvRecoveryFill !== 'undefined' && typeof EnvRecoveryFill.init === 'function') {
@@ -292,12 +284,11 @@ function enterGame(){
     }
   } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'enterGame] HistoricalPresets 失败:') : console.error('[enterGame] HistoricalPresets 失败:', e); }
 
-  // C/D/B/A/E/F 阶段补丁 init
+  // D/B/A/E/F 阶段补丁 init
   try {
     // scriptData 在此作用域解析：优先取当前剧本对象；否则取 window.scriptData；都无则空对象
     var scriptData = (typeof findScenarioById === 'function' && GM.sid) ? findScenarioById(GM.sid) : null;
     if (!scriptData) scriptData = (typeof window !== 'undefined' && window.scriptData) ? window.scriptData : {};
-    if (typeof PhaseC !== 'undefined' && typeof PhaseC.init === 'function') PhaseC.init();
     if (typeof PhaseD !== 'undefined' && typeof PhaseD.init === 'function') PhaseD.init();
     if (typeof PhaseB !== 'undefined' && typeof PhaseB.init === 'function') PhaseB.init(scriptData);
     if (typeof PhaseA !== 'undefined' && typeof PhaseA.init === 'function') PhaseA.init(scriptData);

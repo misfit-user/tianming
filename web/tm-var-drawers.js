@@ -240,15 +240,13 @@
       html += _sec('权臣', null, ph);
     }
 
-    // 奏疏/抗疏/问疑 计数（跳转到对应标签页）
+    // 奏疏/抗疏 计数（跳转到对应标签页）
     var pendM = (G._pendingMemorials||[]).filter(function(m){return m.status==='drafted';}).length;
     var pendAb = (G._abductions||[]).filter(function(a){return (G.turn||0) - a.turn < 6 && !a.status;}).length;
-    var pendClar = (G._pendingClarifications||[]).filter(function(c){return c.status==='awaiting_answer';}).length;
-    if (pendM + pendAb + pendClar > 0) {
+    if (pendM + pendAb > 0) {
       var nh = '<div style="font-size:0.76rem;">';
       if (pendM > 0) nh += '<div>· 奏疏待朱批 <b style="color:var(--amber-400);">' + pendM + '</b> 本</div>';
       if (pendAb > 0) nh += '<div>· 抗疏 <b style="color:var(--vermillion-400);">' + pendAb + '</b> 则</div>';
-      if (pendClar > 0) nh += '<div>· 侍臣问疑 <b style="color:var(--amber-400);">' + pendClar + '</b> 则</div>';
       nh += '</div>';
       html += _sec('待处理', null, nh);
     }
@@ -362,13 +360,12 @@
     global.openCarryingCapacityHeatmap = openHukouPanel;
     // 年度决算 → 史记
     global.openYearlyReport = _jumpToTab('gt-shiji');
-    // 诏令 ABCD、迁都三轮、问疑 → 诏令/奏疏（玩家写诏/批奏）
+    // 诏令 ABCD、迁都三轮 → 诏令/奏疏（玩家写诏/批奏）
     if (typeof global.PhaseG3 !== 'undefined') {
       global.PhaseG3.openCorveeABCDPanel = _jumpToTab('gt-edict');
       global.PhaseG3.initiateMovCapitalThreeRound = _jumpToTab('gt-chaoyi');
     }
     if (typeof global.EdictComplete !== 'undefined') {
-      global.EdictComplete.openClarificationPanel = _jumpToTab('gt-memorial');
       global.EdictComplete.openMemorialsPanel = _jumpToTab('gt-memorial');
     }
   }
@@ -763,22 +760,6 @@
       });
       ach += '</div>';
       html += _sec('十二抗疏典范', '历代', ach);
-    }
-
-    // § 侍臣问疑
-    if (G._pendingClarifications) {
-      var ac = G._pendingClarifications.filter(function(c){return c.status==='awaiting_answer';});
-      if (ac.length > 0) {
-        var ch = '';
-        ac.forEach(function(c) {
-          ch += '<div style="padding:6px 8px;background:var(--bg-2);margin-bottom:4px;font-size:0.74rem;border-left:3px solid var(--amber-400);">';
-          ch += '<div>诏："' + _esc((c.originalText||'').slice(0,60)) + '…"</div>';
-          ch += '<div style="color:var(--txt-d);margin:2px 0;">' + _esc((c.questions && c.questions[0]) || '') + '</div>';
-          ch += '<div style="font-size:0.71rem;color:var(--txt-d);font-style:italic;margin-top:2px;">→ 答疑请切至【奏疏】或【问对】标签页</div>';
-          ch += '</div>';
-        });
-        html += '<section class="vd-section"><div class="vd-section-title" style="color:var(--amber-400);">侍臣问疑 <span class="vd-badge">' + ac.length + '</span></div>' + ch + '</section>';
-      }
     }
 
     // § 动态机构·制度志

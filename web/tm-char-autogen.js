@@ -986,53 +986,6 @@
     });
   }
 
-  /** 诏令文本中识别征召模式·返回 [{name, postTitle}] */
-  function parseEdictRecruitPatterns(edictText) {
-    if (!edictText) return [];
-    var results = [];
-    var patterns = [
-      // 征召 徐鸿渐 入朝
-      /(?:征召|征|诏)(?:\s*)([^，．。！？、\s，。]{2,4})(?:\s*)(?:入朝|入关|入阵|为士|入都|徒入)/g,
-      // 诏 郑成功 为 福建巡抚 / 诏 X 为 Y
-      /\u8BCF(?:\s*)([^\uff0c\uff0e\u3002\uff01\uff1f\u3001\s，。]{2,4})(?:\s*)\u4E3A(?:\s*)([^\uff0c\uff0e\u3002\uff01\uff1f\u3001\s，。]{2,8})/g,
-      // 起复 袁崇焕
-      /\u8D77\u590D(?:\s*)([^\uff0c\uff0e\u3002\uff01\uff1f\u3001\s，。]{2,4})/g,
-      // 徵 刘宗周
-      /\u5FB5(?:\s*)([^\uff0c\uff0e\u3002\uff01\uff1f\u3001\s，。]{2,4})(?:\s*)(?:\u4E3A\u58EB|\u5165\u671D)/g,
-      // 命 X 为 Y（官职）——更宽松
-      /(?:\u547D|\u7740)(?:\s*)([^\uff0c\uff0e\u3002\uff01\uff1f\u3001\s，。]{2,4})(?:\s*)\u4E3A(?:\s*)([^\uff0c\uff0e\u3002\uff01\uff1f\u3001\s，。]{2,8})/g
-    ];
-    patterns.forEach(function(re){
-      var m;
-      while ((m = re.exec(edictText)) !== null) {
-        var name = (m[1] || '').trim();
-        var post = (m[2] || '').trim();
-        if (!name || name.length < 2) continue;
-        // 排除已在 GM.chars 者
-        if (typeof findCharByName === 'function' && findCharByName(name)) continue;
-        results.push({ name: name, postTitle: post || '' });
-      }
-    });
-    return results;
-  }
-
-  /** 处理诏令文本·自动触发征召 */
-  async function handleEdictTextForRecruit(edictText) {
-    var candidates = parseEdictRecruitPatterns(edictText);
-    if (!candidates.length) return [];
-    var recruited = [];
-    for (var i=0; i<candidates.length; i++) {
-      var c = candidates[i];
-      try {
-        var ch = await edictRecruitCharacter(c.name, c.postTitle, edictText);
-        if (ch) recruited.push(ch);
-      } catch(e) {
-        console.warn('[\u5F81\u8BCF] ' + c.name + ' \u5931\u8D25', e.message);
-      }
-    }
-    return recruited;
-  }
-
   // ═══════════════════════════════════════════════════════════════════
   // C · 点击具象化（pending 清单管理）
   // ═══════════════════════════════════════════════════════════════════
@@ -1866,8 +1819,6 @@
   global.isCharNameDeleted = isCharNameDeleted;
   global.markCharNameDeleted = markCharNameDeleted;
   global.edictRecruitCharacter = edictRecruitCharacter;
-  global.parseEdictRecruitPatterns = parseEdictRecruitPatterns;
-  global.handleEdictTextForRecruit = handleEdictTextForRecruit;
   global.crystallizePendingCharacter = crystallizePendingCharacter;
   global.addPendingCharacter = addPendingCharacter;
   global.scanMentionedCharacters = scanMentionedCharacters;

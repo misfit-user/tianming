@@ -1919,78 +1919,14 @@ function _settleLettersAndTravel() {
   //  统一由 tm-endturn-core.js Phase 4.6 advanceCharTravelByDays 处理)
 }
 
-function _ltUpdateEdictTrackerForLetter(letter, status, result) {
+// 正式诏令送到了：诏令簿上记一笔「已送达」。里头的事办没办、怎么办由推演判，不照字面落账
+function _ltMarkFormalDelivered(letter) {
   if (typeof GM === 'undefined' || !GM || !letter || !Array.isArray(GM._edictTracker)) return;
+  if (letter._npcInitiated || letter.letterType !== 'formal_edict') return;
   var item = GM._edictTracker.find(function(e) { return e && e.letterId === letter.id; });
-  if (!item) return;
-  item.status = status || item.status;
-  item.deliveredTurn = GM.turn || item.deliveredTurn || 0;
-  if (result) {
-    item.policyResult = {
-      ok: !!result.ok,
-      pathway: result.pathway || '',
-      typeKey: result.classification && result.classification.typeKey || ''
-    };
-  }
-}
-
-function _ltApplyFormalPolicyOnDelivery(letter) {
-  if (typeof GM === 'undefined' || !GM || !letter) return null;
-  if (letter._npcInitiated || letter.letterType !== 'formal_edict') return null;
-  if (letter._policyApplyAttempted) return letter._policyExecution || null;
-  var text = String(letter.content || '').trim();
-  if (!text) return null;
-  letter._policyApplyAttempted = true;
-  // 裁判开着：旨到了就是到了，里头的事办没办、怎么办由裁判判，不照字面落账
-  if (typeof TM !== 'undefined' && TM.Referee && TM.Referee.Harness && TM.Referee.Harness.isEnabled()) { _ltUpdateEdictTrackerForLetter(letter, 'delivered', null); return null; }
-  // 自动传递的是原诏副本。仅剔除该诏已足额实拨的原款；手写书信和其余条款照常办理。
-  if (letter._autoFromEdict && letter._edictId && Array.isArray(GM._edictTracker)) {
-    var owner = GM._edictTracker.find(function(t) { return t && t.id === letter._edictId; });
-    if (owner && Array.isArray(owner._reliefReceipts) && text === '【' + owner.category + '】' + owner.content) {
-      text = owner.content.split(/[。；;！!\n]/).map(function(s){return s.trim();}).filter(Boolean).filter(function(s,i){
-        return !owner._reliefReceipts.some(function(r){return r.index===i && r.command===s;});
-      }).join('。');
-      if (!text) return null;
-    }
-  }
-  var parser = (typeof EdictParser !== 'undefined') ? EdictParser : null;
-  if (!parser || typeof parser.tryExecute !== 'function') {
-    _ltUpdateEdictTrackerForLetter(letter, 'delivered', null);
-    return null;
-  }
-  var result = null;
-  try {
-    result = parser.tryExecute(text, {}, {
-      source: 'hongyan',
-      channel: 'letter',
-      letterId: letter.id,
-      target: letter.to,
-      targetLocation: letter.toLocation,
-      urgency: letter.urgency,
-      letterType: letter.letterType
-    });
-  } catch(e) {
-    result = { ok: false, reason: e && e.message || 'hongyan_policy_error' };
-  }
-  letter._policyExecution = result;
-  if (!GM._hongyanPolicyActions) GM._hongyanPolicyActions = [];
-  GM._hongyanPolicyActions.push({
-    turn: GM.turn || 0,
-    letterId: letter.id,
-    to: letter.to || '',
-    ok: !!(result && result.ok),
-    pathway: result && result.pathway || '',
-    typeKey: result && result.classification && result.classification.typeKey || ''
-  });
-  if (GM._hongyanPolicyActions.length > 60) GM._hongyanPolicyActions.splice(0, GM._hongyanPolicyActions.length - 60);
-  if (result && result.ok) {
-    letter._policyApplied = true;
-    _ltUpdateEdictTrackerForLetter(letter, 'executed', result);
-    if (typeof addEB === 'function') addEB('鸿雁政令', '致' + (letter.to || '远臣') + '的正式诏令已落账');
-  } else {
-    _ltUpdateEdictTrackerForLetter(letter, 'delivered', result);
-  }
-  return result;
+  if (!item || item.deliveredTurn != null) return;
+  item.status = 'delivered';
+  item.deliveredTurn = GM.turn || 0;
 }
 
 /** AI生成回信 */
@@ -2215,7 +2151,7 @@ function _ltDoIntercept(l, hostileFacs) {
 
 function _generateLetterReply(letter) {
   if(letter&&letter._localActivity)return; // The local activity owns response choice and delivery.
-  try { _ltApplyFormalPolicyOnDelivery(letter); } catch(_policyE) {}
+  _ltMarkFormalDelivered(letter);
   letter.status = 'replying';
   var ch = _ltRecipient(letter);
   if (!ch) { letter.reply = '臣已拜读圣函。'; letter.status = 'returned'; return; }

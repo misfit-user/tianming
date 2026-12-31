@@ -7,7 +7,6 @@
  *  - 设计方案-诏令识别补完.md P1 次级虚空（改土归流/迁都/边疆开发/户口清查）
  *  - 设计方案-诏令识别补完.md 11 类奏疏反向触发规则引擎
  *  - 设计方案-制度设计与演化.md Help 页面"诏书问对"6 主题
- *  - 设计方案-制度设计与演化.md 自动分流（tryExecute → 自动调 submitToMemorial/askForClarification）
  *  - 补完各子系统 aiEntry 执行逻辑
  *  - 抗疏 UI 处理选项
  *  - 游戏模式 × 贪腐提示三模式
@@ -95,7 +94,6 @@
       name: '改土归流',
       drafter: '兵部尚书',
       requiredFields: ['targetTusi', 'replacementOfficial'],
-      keywords: /改土归流|废.*土司|流官|裁土/,
       aiEntry: function(params) {
         var G = global.GM;
         if (!G.population || !G.population.jimiHoldings) return false;
@@ -120,7 +118,6 @@
       name: '迁都',
       drafter: '宰相',
       requiredFields: ['newCapital', 'timeline'],
-      keywords: /迁都|徙都|建.*为都/,
       aiEntry: function(params) {
         var G = global.GM;
         if (!params.newCapital) return false;
@@ -141,7 +138,6 @@
       name: '边疆开发',
       drafter: '户部尚书',
       requiredFields: ['frontierRegion', 'devType'],
-      keywords: /开发.*边|垦.*边|屯田.*边|移民.*边/,
       aiEntry: function(params) {
         var G = global.GM;
         if (!G.population) return false;
@@ -163,7 +159,6 @@
       name: '户口清查',
       drafter: '户部尚书',
       requiredFields: ['scope', 'method'],
-      keywords: /清查.*户|大造黄册|核实.*口|编审/,
       aiEntry: function(params) {
         var G = global.GM;
         if (!G.population || !G.population.meta) return false;
@@ -181,55 +176,13 @@
   };
 
   // ═══════════════════════════════════════════════════════════════════
-  //  自动路由补丁 — 扩展 EdictParser.tryExecute
-  // ═══════════════════════════════════════════════════════════════════
-
-  function _enhancedTryExecute(text, params, ctx, origFn) {
-    if (typeof global.EdictParser === 'undefined') return { ok: false, reason: 'EdictParser 未加载' };
-    var P = global.EdictParser;
-    // 先检测 P1 类型
-    var p1Match = null;
-    Object.keys(P1_EDICT_TYPES).forEach(function(k) {
-      if (P1_EDICT_TYPES[k].keywords.test(text)) p1Match = k;
-    });
-    if (p1Match) {
-      var exec = P1_EDICT_TYPES[p1Match].aiEntry(params || {});
-      return { ok: exec, pathway: 'direct', typeKey: p1Match, isP1: true };
-    }
-    // 原路径·必须用 origFn 而非 P.tryExecute（后者已被包装为 enhanced·会死循环）
-    var result = origFn ? origFn.call(P, text, params, ctx) : { ok: false, reason: 'orig unavailable' };
-    if (result.ok) return result;
-    if (result.classification && result.classification.pathway === 'memorial') {
-      var memo = P.submitToMemorial(text, result.classification);
-      return { ok: true, pathway: 'memorial', memo: memo };
-    }
-    if (result.classification && result.classification.pathway === 'ask') {
-      var clar = P.askForClarification(text, result.classification);
-      return { ok: true, pathway: 'ask', clarification: clar };
-    }
-    return result;
-  }
-
-  // 猴补 EdictParser.tryExecute
-  function _patchTryExecute() {
-    if (typeof global.EdictParser === 'undefined') return;
-    if (global.EdictParser._enhanced) return;
-    var orig = global.EdictParser.tryExecute;
-    global.EdictParser.tryExecute = function(text, params, ctx) {
-      return _enhancedTryExecute(text, params, ctx, orig);
-    };
-    global.EdictParser._enhanced = true;
-    global.EdictParser.P1_EDICT_TYPES = P1_EDICT_TYPES;
-  }
-
-  // ═══════════════════════════════════════════════════════════════════
   //  Help 页面「诏书问对」6 主题 UI
   // ═══════════════════════════════════════════════════════════════════
 
   var HELP_TOPICS = {
     currency: {
       name: '货币改革',
-      intro: '铸币、改制、发钞、废钞皆走此。必含币种/重量/成色/官铸机构四要素。',
+      intro: '铸币、改制、发钞、废钞皆走此。写清币种、重量、成色、归谁铸，有司才好照办。',
       examples: [
         '铸五铢钱，重五铢，上林三官造',
         '发交子于蜀，十年一界，准备金足',
@@ -240,7 +193,7 @@
     },
     tax: {
       name: '税种设立',
-      intro: '新税种须含：税基（田/丁/商/关）+ 税率 + 豁免对象。',
+      intro: '写清向谁征（田、丁、商、关）、征多少、哪些人免。',
       examples: [
         '立算赋，每丁岁一百二十钱',
         '置商税，百抽三，商户登记',
@@ -283,7 +236,7 @@
     },
     office: {
       name: '官制设立',
-      intro: '新设机构须含：名称/品级/职事/员额/上司。',
+      intro: '写清叫什么、几品、管什么、设几人、归谁管。',
       examples: [
         '立三省六部',
         '置节度使',
@@ -452,12 +405,7 @@
 
   function tick(ctx) {
     ctx = ctx || {};
-    try { _patchTryExecute(); } catch(e){try{window.TM&&TM.errors&&TM.errors.captureSilent(e,'tm-edict-complete');}catch(_){}}
     try { _checkMemorialTriggers(ctx); } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'edictC] triggers:') : console.error('[edictC] triggers:', e); }
-  }
-
-  function init() {
-    _patchTryExecute();
   }
 
   // ═══════════════════════════════════════════════════════════════════
@@ -465,7 +413,6 @@
   // ═══════════════════════════════════════════════════════════════════
 
   global.EdictComplete = {
-    init: init,
     tick: tick,
     openEdictHelp: openEdictHelp,
     openMemorialsPanel: openMemorialsPanel,
@@ -473,7 +420,6 @@
     _checkHuangceCycle: _checkHuangceCycle,
     _checkGaituEscalation: _checkGaituEscalation,
     getGameModeHint: getGameModeHint,
-    enhancedTryExecute: _enhancedTryExecute,
     MEMORIAL_TRIGGERS: MEMORIAL_TRIGGERS,
     P1_EDICT_TYPES: P1_EDICT_TYPES,
     HELP_TOPICS: HELP_TOPICS,

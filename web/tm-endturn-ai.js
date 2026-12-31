@@ -2427,8 +2427,8 @@
         // 岁入岁出动态增删（派人经商、大工程、新税目等）
         "\"fiscal_adjustments\":[{\"id\":\"财政项目稳定ID；更新沿用原ID，不同收支项使用不同ID\",\"action\":\"add/update/stop/remove\",\"target\":\"guoku/neitang/province:某省\",\"kind\":\"income/expense\",\"resource\":\"money/grain/cloth\",\"category\":\"商贸/工程/赈济/军饷/杂税\",\"name\":\"项目名(如:漕渠修浚)\",\"amount\":50000,\"reason\":\"依据/推演得出\",\"recurring\":true,\"stopAfterTurn\":null}],"+
         "\"tax_reforms\":[{\"op\":\"rate/add/remove\",\"taxId\":\"既有税目id(rate/remove时必填)\",\"rate\":0.05,\"tax\":{\"id\":\"新税id\",\"name\":\"税名\",\"base\":\"税基\",\"rate\":0.02,\"storeAs\":\"money\"},\"reason\":\"税制改革原因\"}],"+
-        // 专题政策动作：只记录 AI 明确推出的硬政策，applier 会经 EdictParser 复用诏令政务桥落账
-        "\"currency_adjustments\":[{\"action\":\"ban_private_mint/issue_paper/abolish_paper/debase_coin\",\"paperName\":\"会子/宝钞(可选)\",\"coinType\":\"copper/silver/iron/gold(可选)\",\"amount\":1000000,\"reserveRatio\":0.3,\"reason\":\"依据\"}],"+
+        // 专题政策动作：只记录 AI 明确推出的硬政策，写回那步逐条照字段办，字段缺了或对不上就退回原因
+        "\"currency_adjustments\":[{\"action\":\"ban_private_mint/issue_paper/abolish_paper/debase_coin\",\"paperName\":\"会子/宝钞(可选)\",\"coinType\":\"copper/silver/iron/gold(可选)\",\"amount\":1000000,\"reserveRatio\":0.3,\"level\":0.1,\"reason\":\"依据\"}],"+
         "\"population_adjustments\":[{\"action\":\"purge_hidden/resettle_refugees/baojia_setup/recount\",\"region\":\"地区(可选)\",\"amount\":0,\"reason\":\"依据\"}],"+
         "\"central_local_actions\":[{\"action\":\"transfer_to_region/force_levy/dispatch_censor/set_region_allocation\",\"fromAccount\":\"guoku.money/neitang.money\",\"region\":\"地区\",\"amount\":50000,\"qiyunRatio\":0.7,\"cunliuRatio\":0.3,\"purpose\":\"disaster_relief/military_funding/regional_support\",\"reason\":\"依据\"}],"+
         "\"environment_actions\":[{\"action\":\"ban_logging/dredge/reclaim/fallow/open_waste\",\"region\":\"地区\",\"policyId\":\"可选\",\"reason\":\"依据\"}],"+

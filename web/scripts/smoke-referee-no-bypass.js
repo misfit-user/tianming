@@ -113,7 +113,7 @@ let fails = 0;
     for (const text of ['诏令：下拨' + place + '银5000两赈济水灾。', '减免' + place + '田赋三成。', '发行宝钞一百万贯。']) {
       const letter = { id: 'lt-' + text.length, from: '玩家', to: to.name, content: text, letterType: 'formal_edict', status: 'delivered' };
       (G.letters = G.letters || []).push(letter);
-      c._ltApplyFormalPolicyOnDelivery(letter);
+      c._ltMarkFormalDelivered(letter);
       assert.equal(look() === was, true, '「' + text + '」一送到就动了账');
     }
     console.log('PASS ' + name);

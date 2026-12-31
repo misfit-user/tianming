@@ -27,8 +27,8 @@ function prep(c){functions(c,'tm-endturn-edict.js',['officePickerAppointments','
 function memorial(c){functions(c,'tm-memorials.js',['_stageMemorialDecision','_approveMemorial','_rejectMemorial','_annotateMemorial','_commitMemorialDecisions'],['_memorialSupersedeOpeningHold']);
   c._memResolve=i=>c.GM.memorials[i];c._memMarkIllegalPresenter=()=>false; // fixture has one legal current-court presenter; no policy stub.
 }
-function hongyan(c){functions(c,'tm-hongyan-office.js',['_ltUpdateEdictTrackerForLetter','_ltApplyFormalPolicyOnDelivery']);}
-function court(c){functions(c,'tm-chaoyi-changchao.js',['_cc3_courtPolicyText','_cc3_applyCourtPolicyBridge','_cc3_writeActionToGM']);}
+function hongyan(c){functions(c,'tm-hongyan-office.js',['_ltMarkFormalDelivered']);}
+function court(c){functions(c,'tm-chaoyi-changchao.js',['_cc3_courtPolicyText','_cc3_writeActionToGM']);}
 function tinyi(c){functions(c,'tm-chaoyi-tinyi.js',['_ty2_decide']);c._ty2_countStances=()=>({support:2,oppose:0});c._ty2_groupByStance=()=>({support:[],oppose:[]});c._cy_jishiAdd=()=>{};c.CY={_ty2:{topic:'赈济河东灾民',topicType:'relief',attendees:[]}};}
 function entries(c){return c.TM.ReliefGovernance.list(c.GM).entries;}
 module.exports={context,load,functions,prep,memorial,hongyan,court,tinyi,entries};

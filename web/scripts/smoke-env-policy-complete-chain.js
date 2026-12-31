@@ -170,14 +170,10 @@ assert(insufficient && insufficient.ok === false
 'grain preflight failure should leave treasury environment population and policies unchanged');
 ctx.GM.guoku.grain = affordableGrain;
 
-const edicts = [
-  '诏令：山地府迁民出山，移民减压，给粮安置于平原府。',
-  '诏令：山地府技术投入，修省水农具与水利技术，以救承载。',
-  '诏令：山地府灾后恢复，复耕三年，修水毁田土。'
-];
-edicts.forEach(text => {
-  const result = ctx.EdictParser.tryExecute(text, {}, { source: 'smoke-env-policy-complete-chain' });
-  assert(result && result.ok, 'edict should execute directly: ' + text);
+['migration_relief', 'tech_investment', 'disaster_recovery'].forEach(policyId => {
+  const raw = { policyId, region: '山地府' };
+  const result = ctx.EdictParser.tryExecute('', { action: policyId, policyId, region: '山地府' }, { field: 'environment_actions', raw });
+  assert(result && result.ok, 'structured policy should execute directly: ' + policyId + ' ' + JSON.stringify(result));
 });
 
 const active = ctx.GM.environment.activePolicies || [];

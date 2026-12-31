@@ -763,9 +763,6 @@
     if (!G._pendingMemorials || G._pendingMemorials.length === 0) return;
     var memo = G._pendingMemorials.filter(function(m){return m.status === 'drafted';})[0];
     if (!memo) return;
-    if (typeof global.EdictParser !== 'undefined' && typeof global.EdictParser._checkAbduction === 'function') {
-      // _checkAbduction 不直接暴露，改为构造抗疏记录
-    }
     if (!G._abductions) G._abductions = [];
     G._abductions.push({
       id: 'auto_obj_' + ctx.turn + '_' + Math.floor(Math.random()*10000),

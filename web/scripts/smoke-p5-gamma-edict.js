@@ -100,15 +100,6 @@ ctx.PhaseG3 = {
   VERSION: 1
 };
 
-// ─── mock·PhaseC (R12b defensive shim·init no-op) ───
-ctx.PhaseC = {
-  init: function() { /* no-op·R12b inline 后 OVERRIDE 已直接入 v1 */ },
-  tick: ctx.EdictParser.tick,
-  registerDynamicInstitution: ctx.EdictParser.registerDynamicInstitution,
-  abolishInstitution: ctx.EdictParser.abolishInstitution,
-  enhanceOfficeReformDraft: ctx.EdictParser.enhanceOfficeReformDraft,
-  VERSION: 2
-};
 // 注:detectEnvPolicy/routeEnvPolicy/POLICY_KEYWORDS 死代码已于 2026-05-29 删除
 
 // ─── mock·lifecycle 11 globals (tm-edict-lifecycle.js·与 parser 同名 EDICT_TYPES 是不同对象!) ───
@@ -210,9 +201,7 @@ assert(TM.Edict.lifecycle.EDICT_STAGES && typeof TM.Edict.lifecycle.EDICT_STAGES
 assert(TM.Edict.lifecycle.REFORM_PHASES && typeof TM.Edict.lifecycle.REFORM_PHASES === 'object');
 assert(TM.Edict.lifecycle.RESISTANCE_SOURCES && typeof TM.Edict.lifecycle.RESISTANCE_SOURCES === 'object');
 
-// ─── 11·legacy·PhaseC defensive shim + TM_THRESHOLDS ───
-assert(TM.Edict.legacy.PhaseC === ctx.PhaseC, 'legacy.PhaseC === window.PhaseC (defensive shim)');
-assert(typeof TM.Edict.legacy.PhaseC.init === 'function', 'PhaseC.init exists (no-op since R12b)');
+// ─── 11·legacy·TM_THRESHOLDS ───
 assert(TM.Edict.legacy.TM_THRESHOLDS === ctx.TM_THRESHOLDS, 'legacy.TM_THRESHOLDS alias');
 
 // ─── 12·_buildWindowRefGroup·has/list/listAvailable/listMissing 接口 ───
@@ -227,7 +216,6 @@ assert(TM.Edict.lifecycle.listMissing().length === 0, 'lifecycle 0 missing (all 
 assert(ctx.EdictParser !== undefined && ctx.EdictParser.VERSION === 2, 'window.EdictParser alias still works');
 assert(ctx.classifyEdict !== undefined, 'window.classifyEdict alias still works');
 assert(ctx.PhaseG3 !== undefined && ctx.PhaseG3.VERSION === 1, 'window.PhaseG3 alias still works');
-assert(ctx.PhaseC !== undefined, 'window.PhaseC defensive shim still exists');
 
 // ─── 14·R200 容器仍存·Edict 不破其他 ns ───
 assert(TM.Chaoyi && typeof TM.Chaoyi === 'object', 'TM.Chaoyi container preserved');

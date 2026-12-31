@@ -247,7 +247,7 @@ async function _endTurn_updateSystems(timeRatio, zhengwen, opts) {
     }
   } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'endTurn] EnvCapacityEngine.tick 失败:') : console.error('[endTurn] EnvCapacityEngine.tick 失败:', e); throw e; }
 
-  // 6.09 诏令/奏疏/抗疏（二阶段流程、待朱批清理）
+  // 6.09 动态机构的年度经费和风气，过期的待朱批奏疏
   try {
     if (typeof EdictParser !== 'undefined') {
       EdictParser.tick({ turn: GM.turn, monthRatio: monthRatio, _monthRatio: monthRatio });
@@ -263,7 +263,7 @@ async function _endTurn_updateSystems(timeRatio, zhengwen, opts) {
   // 清 early 标记，下回合重新走
   GM._hujiEarlyTicked = false;
 
-  // 6.11 诏令补完（11 类反向触发 + 自动路由）
+  // 6.11 各部按情势自己上的奏疏（11 类）
   try {
     if (typeof EdictComplete !== 'undefined') {
       EdictComplete.tick({ turn: GM.turn, monthRatio: monthRatio, _monthRatio: monthRatio });
@@ -338,10 +338,7 @@ async function _endTurn_updateSystems(timeRatio, zhengwen, opts) {
     if (window.TM && TM.Dianzhang && TM.Dianzhang.tick) TM.Dianzhang.tick(GM);
   } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'endTurn] Dianzhang.tick 失败:') : console.error('[endTurn] Dianzhang.tick 失败:', e); throw e; }
 
-  // 6.16 C/D/B/A/E 阶段补丁 tick
-  try {
-    if (typeof PhaseC !== 'undefined') PhaseC.tick({ turn: GM.turn, monthRatio: monthRatio, _monthRatio: monthRatio });
-  } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'endTurn] PhaseC.tick 失败:') : console.error('[endTurn] PhaseC.tick 失败:', e); throw e; }
+  // 6.16 D/B/A/E 阶段补丁 tick
   try {
     if (typeof PhaseD !== 'undefined') PhaseD.tick({ turn: GM.turn, monthRatio: monthRatio, _monthRatio: monthRatio });
   } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'endTurn] PhaseD.tick 失败:') : console.error('[endTurn] PhaseD.tick 失败:', e); throw e; }

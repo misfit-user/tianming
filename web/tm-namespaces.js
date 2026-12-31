@@ -388,8 +388,6 @@
   TM.Char.autogen = _buildWindowRefGroup('Char.autogen', {
     aiGenerateCompleteCharacter: 'aiGenerateCompleteCharacter',
     edictRecruitCharacter: 'edictRecruitCharacter',
-    parseEdictRecruitPatterns: 'parseEdictRecruitPatterns',
-    handleEdictTextForRecruit: 'handleEdictTextForRecruit',
     crystallizePendingCharacter: 'crystallizePendingCharacter',
     addPendingCharacter: 'addPendingCharacter',
     scanMentionedCharacters: 'scanMentionedCharacters',
@@ -436,7 +434,6 @@
     formatLifecycleForScript: 'formatLifecycleForScript'
   });
   TM.Edict.legacy = _buildWindowRefGroup('Edict.legacy', {
-    PhaseC: 'PhaseC',                          // R12b defensive shim·init 是 no-op
     TM_THRESHOLDS: 'TM_THRESHOLDS'             // scenario JSON config·留 window 也保 alias
   });
 

@@ -33,9 +33,8 @@ function create(g,name,text,opts){
 function verified(g,c){
  if(!c||c.status==='cancelled')return {ok:false,refs:[],reason:'原交办已撤回'};
  if(c.playerAcceptance&&c.playerAcceptance.taskId===c.id)return {ok:true,refs:[c.playerAcceptance]};
- var receipts=arr(g.fiscalConfig&&g.fiscalConfig.taxPolicies).filter(p=>
-  arr(c.taxReceiptIds).includes(p.id)&&p.sourceId==='task:'+c.id||p.sourceId===c.sourceId&&p.sourceId.indexOf('edict:')===0);
- if(receipts.length&&TM.TaxPolicy.coversTask&&TM.TaxPolicy.coversTask(g,c.task)&&(!c.sourceText||c.sourceText===c.task||TM.TaxPolicy.coversTask(g,c.sourceText)))return {ok:true,refs:receipts.map(p=>({type:'tax_policy',id:p.id,taskId:c.id}))};
+ var receipts=arr(g.fiscalConfig&&g.fiscalConfig.taxPolicies).filter(p=>arr(c.taxReceiptIds).includes(p.id)&&p.sourceId==='task:'+c.id);
+ if(receipts.length)return {ok:true,refs:receipts.map(p=>({type:'tax_policy',id:p.id,taskId:c.id}))};
  var works=arr(g.culturalWorks).filter(w=>w&&w._taskId===c.id&&(w.content||w.text));
  if(works.length)return {ok:true,refs:works.map(w=>({type:'written_work',id:w.id,taskId:c.id}))};
  return {ok:false,refs:[],reason:'尚无与本项交办绑定的执行凭据'};
@@ -218,9 +217,8 @@ function guardEdict(g,feedback) {
  var linked=all(g).filter(x=>x.c.sourceId==='edict:'+feedback.edictId);
  var tracker=arr(g._edictTracker).find(e=>e.id===feedback.edictId);
  if(tracker&&['cancelled','revoked','rejected'].includes(tracker.status))return Object.assign({},feedback,{status:tracker.status,completionVerified:false});
- var proofs=TM.TaxPolicy.receipts(g,'edict:'+feedback.edictId);
- if(!linked.length&&!proofs.length)return feedback;
- var ok=linked.length?linked.every(x=>verified(g,x.c).ok):proofs.length>0;
+ if(!linked.length)return feedback;
+ var ok=linked.every(x=>verified(g,x.c).ok);
  if(tracker){tracker.reportedStatus='completed';tracker.verificationStatus=ok?'verified':'pending_review';}
  return ok?Object.assign({},feedback,{completionVerified:true}):Object.assign({},feedback,{completionVerified:false,status:'executing',feedback:'承办自报完成，尚待核验。'+String(feedback.feedback||'')});
 }

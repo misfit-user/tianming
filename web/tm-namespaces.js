@@ -511,8 +511,7 @@
     PhaseG1: 'PhaseG1',                                                // tm-authority-ui
     _adjAuthority: '_adjAuthority',                                    // helper alias
     applyTyrantExecutionAmplification: 'applyTyrantExecutionAmplification',
-    filterQueryOptionsByPhase: 'filterQueryOptionsByPhase',
-    checkDecreeRealtime: 'checkDecreeRealtime'
+    filterQueryOptionsByPhase: 'filterQueryOptionsByPhase'
   });
 
   // ─── TM.Corruption·R9 p2/p4 merged·single engine ───

@@ -1451,7 +1451,7 @@ EndTurnHooks.register('before', function() {
   if(GM.memorials&&GM.memorials.length>0){
     GM.memorials.forEach(function(m){
       var statusText=m.status==="approved"?"准奏":m.status==="rejected"?"驳回":"未批复";
-      var exists=GM.jishiRecords.find(function(r){return r.turn===GM.turn&&r.char===m.from&&r.playerSaid&&r.playerSaid.indexOf("奏疏")>=0;});
+      var exists=GM.jishiRecords.find(function(r){return r.turn===GM.turn&&r.char===m.from&&r.mode==='memorial'&&r.playerSaid===("\u594F\u758F("+m.type+"): "+m.content);});
       if(!exists)GM.jishiRecords.push({turn:GM.turn,char:m.from,playerSaid:"\u594F\u758F("+m.type+"): "+m.content,npcSaid:"\u6279\u590D: "+statusText+(m.reply?" | "+m.reply:""),mode:'memorial'});   // \u26052026-07-01 O2\u00B7\u6253 mode:memorial\u00B7\u4EE4 O1 \u95EE\u5BF9\u6BB5\u8FC7\u6EE4\u6321\u6389(\u594F\u758F\u5DF2\u6709:581\u4E13\u6BB5\u00B7\u53BB\u53CC\u6CE8\u5165)\u00B7\u5B9E\u5F55\u4ECD\u4FDD\u7559\u6B64\u6761
     });
     renderJishi();

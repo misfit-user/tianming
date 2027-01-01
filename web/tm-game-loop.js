@@ -1121,7 +1121,6 @@ async function _wtSend() {
     var th = _$('wt-thinking'); if (th) th.remove();
     var parsed = (typeof extractJSON === 'function') ? extractJSON(resp) : null;
     if (!parsed) parsed = { interpretation: resp || content, type: type, structured: {}, ambiguity: [], plan: '将在下回合推演时参考此条指令' };
-    parsed = _wtAugmentParsedHardChange(content, parsed, _wtForceCategory);
     _wtPending = {
       raw: content,
       type: parsed.type || type,

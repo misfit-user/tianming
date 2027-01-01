@@ -1460,9 +1460,6 @@ input,textarea,select{pointer-events:auto!important;position:relative;z-index:10
 .gs-cd-pill-val{font-weight:500;font-variant-numeric:tabular-nums;}
 .gs-cd-pill-val.neg{color:var(--vermillion-300,#d15c47);}
 .gs-cd-goal{font-size:0.66rem;color:var(--ink-400);margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.gs-cd-goal-pct.hi{color:var(--celadon-400);}
-.gs-cd-goal-pct.mid{color:var(--gold-400);}
-.gs-cd-goal-pct.lo{color:var(--vermillion-400);}
 .gs-cd-enyuan{font-size:0.62rem;color:var(--ink-400);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-style:italic;}
 
 /* 时辰盘 */

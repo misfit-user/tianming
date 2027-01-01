@@ -665,20 +665,6 @@
           else _parsedCash = 3000;
         }
 
-        // ─── 能力数值后处理 clamp·防 AI 偷给文宗高 valor / 言官高 administration ───
-        var _bioStr = String(data.bio || '') + ' ' + String(opts.assignPost || '') + ' ' + String(data.title || '');
-        var _hasMilitary = /将|总兵|提督|参将|副将|游击|戍边|督师|经略|镇守|出征|从征|平叛|武|戎|军|兵|卫|关|塞|疆/.test(_bioStr);
-        var _hasAdmin    = /巡抚|总督|布政|按察|尚书|侍郎|府尹|知府|同知|州牧|刺史|郡守|都督|经略|参政|参议|学政|提学|盐运|主考|尚书|大学士|首辅|阁老/.test(_bioStr);
-        // 文宗/言官/普通士人·valor 强制低
-        if (typeof data.valor === 'number' && data.valor > 50 && !_hasMilitary) {
-          try { console.warn('[char-autogen] valor clamp ' + data.valor + ' → 35 (无军旅履历·' + name + ')'); } catch(_){}
-          data.valor = 35 + Math.floor(Math.random() * 10);
-        }
-        // 普通文官·administration 强制中等
-        if (typeof data.administration === 'number' && data.administration > 65 && !_hasAdmin && !_hasMilitary) {
-          try { console.warn('[char-autogen] admin clamp ' + data.administration + ' → 55 (无州府部院履历·' + name + ')'); } catch(_){}
-          data.administration = 50 + Math.floor(Math.random() * 12);
-        }
         // 五常防"全 60 平均化"·检查极差
         if (data.wuchang && typeof data.wuchang === 'object') {
           var _wcVals = ['ren','yi','li','zhi','xin'].map(function(k) { return typeof data.wuchang[k] === 'number' ? data.wuchang[k] : 60; });

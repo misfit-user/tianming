@@ -568,24 +568,6 @@ function _endTurn_finalizeRecords(shizhengji, zhengwen, playerStatus, playerInne
   playerInner = _unescNarr(playerInner);
   turnSummary = _unescNarr(turnSummary);
   szjSummary = _unescNarr(szjSummary);
-  // 1.4 措施4: 死亡角色二次过滤——标记叙事中已死角色的主动行为
-  if (GM.chars && zhengwen) {
-    var _deadNames = GM.chars.filter(function(c) { return c.alive === false && c.dead; }).map(function(c) { return c.name; });
-    _deadNames.forEach(function(dn) {
-      if (dn.length < 2) return;
-      // 匹配"死者+主动动词"模式并加注
-      var _activePattern = new RegExp('(' + dn.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')(说|曰|奏|上书|进言|率军|带领|发兵|下令|命令|宣布)', 'g');
-      zhengwen = zhengwen.replace(_activePattern, '[$1(已故)]$2');
-    });
-    // 对后人戏说同样过滤
-    if (hourenXishuo) {
-      _deadNames.forEach(function(dn) {
-        if (dn.length < 2) return;
-        var _ap = new RegExp('(' + dn.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')(说|曰|奏|上书|进言|率军|带领|发兵|下令|命令|宣布)', 'g');
-        hourenXishuo = hourenXishuo.replace(_ap, '[$1(已故)]$2');
-      });
-    }
-  }
   // 动态更新年号
   (function(){
     // 年号系统始终启用

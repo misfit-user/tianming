@@ -1691,7 +1691,7 @@
   }
 
   // ═══════════════════════════════════════════════════════════════════
-  //  皇权补齐：诏书五要素 / 执行率公式
+  //  皇权补齐：执行率公式
   // ═══════════════════════════════════════════════════════════════════
 
   function _extraForHuangquan() {
@@ -1710,16 +1710,6 @@
       eh += '</div>';
       html += _sec('执行率公式', null, eh);
     }
-
-    // § 诏书五要素
-    var fh = '<div style="font-size:0.72rem;color:var(--txt-d);">专制段（皇权 >= 70）时诏书须五要素齐备：</div>';
-    fh += '<div style="display:grid;grid-template-columns:repeat(5,1fr);gap:3px;margin-top:4px;">';
-    ['时日','地点','执行人','经费','考核'].forEach(function(e) {
-      fh += '<div style="padding:4px;background:var(--bg-2);text-align:center;font-size:0.7rem;">' + e + '</div>';
-    });
-    fh += '</div>';
-    if (hq.index >= 70) fh += '<div style="font-size:0.71rem;color:var(--amber-400);margin-top:3px;">⚠ 当前专制段，缺要素将被侍臣请圣裁</div>';
-    html += _sec('诏书·五要素', '专制段硬检', fh);
 
     // § 四象限原型
     var QP = (typeof global.AuthorityComplete !== 'undefined' && global.AuthorityComplete.getAuthorityQuadrant) ? global.AuthorityComplete.getAuthorityQuadrant() : null;

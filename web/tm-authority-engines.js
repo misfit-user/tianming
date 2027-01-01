@@ -6,7 +6,7 @@
 //   §2 皇权   8 升 + 8 降 + 3 段 + 四象限 · 选择性衰减（按前因判定回暖·无信号绝不假回血）
 //   §3 民心   14 来源 + 5 级 + 8 传导 + 分区分阶层
 //   §4 联动   7×6=42 项联动矩阵：帑廪/内帑/户口/腐败/民心/皇权/皇威 → 其他
-//   其他   applyTyrantExecutionAmplification · checkDecreeRealtime · PhaseF1
+//   其他   applyTyrantExecutionAmplification · PhaseF1
 // ─────────────────────────────────────────────
 /**
  * tm-authority-engines.js — 皇威/皇权/民心三系统 + 变量联动
@@ -596,34 +596,6 @@
       memorialFilterActive: true,
       executionMult: 0.5,
       description: '权臣坐大，诏命被阻或篡改'
-    };
-  }
-
-  function checkDecreeRealtime(text) {
-    var handler = getUnifiedHuangquanPhaseHandler();
-    if (!handler) return { ok: true };
-    if (handler.decreeMode !== 'fiveElementsStrict') {
-      return { ok: true, mode: handler.decreeMode, suggest: 'AI 将按朝代惯例补全' };
-    }
-    var source = String(text || '');
-    var elements = {
-      time:  /(春|夏|秋|冬|月|日|岁|限|期|即日|立|年底|半年)/,
-      place: /(京|省|府|县|道|路|州|全国|天下|边|畿|江南|河北|中原)/,
-      who:   /(尚书|侍郎|令|丞|御史|将军|总督|巡抚|知|提督|宣抚|节度|刺史)/,
-      money: /(帑|银|钱|粮|布|万|石|支|拨|出|自.*出|由.*支)/,
-      audit: /(限|考|核|验|察|赏|罚|功|过|黜陟|迁)/
-    };
-    var labels = { time: '时日', place: '地点', who: '执行人', money: '经费', audit: '考核' };
-    var missing = [];
-    Object.keys(elements).forEach(function(k) {
-      if (!elements[k].test(source)) missing.push(labels[k]);
-    });
-    return {
-      ok: missing.length === 0,
-      mode: 'fiveElementsStrict',
-      missing: missing,
-      phase: handler.name,
-      suggest: missing.length > 0 ? ('陛下此诏，尚缺 ' + missing.join('、') + '，请圣裁。') : '五要素具备，可即下。'
     };
   }
 
@@ -1609,7 +1581,6 @@
     MINXIN_SOURCES_14: MINXIN_SOURCES_14,
     _updatePerceivedHuangwei_f1: _updatePerceivedHuangwei,
     getUnifiedHuangquanPhaseHandler: getUnifiedHuangquanPhaseHandler,
-    checkDecreeRealtime: checkDecreeRealtime,
     getVariableLinkageMatrix: getVariableLinkageMatrix,
     getVariableLinkageSummary: getVariableLinkageSummary,
     VARIABLE_LINKAGE_VARIABLES: VARIABLE_LINKAGE_VARIABLES,
@@ -1622,7 +1593,6 @@
 
   global.applyTyrantExecutionAmplification = applyTyrantExecutionAmplification;
   global.filterQueryOptionsByPhase = filterQueryOptionsByPhase;
-  global.checkDecreeRealtime = checkDecreeRealtime;
   global.PhaseF1 = {
     init: function(){},
     tick: function(){},
@@ -1635,7 +1605,6 @@
       return global.PhaseD.COUNTER_STRATEGIES.rotate_officials.effect(G);
     },
     getUnifiedHuangquanPhaseHandler: getUnifiedHuangquanPhaseHandler,
-    checkDecreeRealtime: checkDecreeRealtime,
     VERSION: 2
   };
 

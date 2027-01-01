@@ -2380,12 +2380,9 @@ function openCharDetail(charName) {
 
   // 志向
   if (ch.personalGoal) {
-    var gsat = ch._goalSatisfaction !== undefined ? Math.round(ch._goalSatisfaction) : 0;
-    var gpc = gsat>=60?'var(--celadon-300)':gsat>=30?'var(--gold-300)':'var(--vermillion-300)';
     h += '<div class="qp-sec"><div class="qp-sec-title">个 人 志 向</div>';
     h += '<div style="padding:8px 10px;background:rgba(0,0,0,0.22);border-left:2px solid var(--gold-500);border-radius:0 3px 3px 0;font-size:12px;line-height:1.6;">';
     h += escHtml(ch.personalGoal);
-    h += '<div style="margin-top:4px;font-size:11px;"><span style="color:#d4be7a;">满足度</span> <span style="color:'+gpc+';font-weight:600;">'+gsat+'%</span></div>';
     h += '</div></div>';
   }
 

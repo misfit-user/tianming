@@ -170,7 +170,7 @@
     'GuokuEngine': {
       enactReform: function (id) {
         var r = root.GuokuEngine.FISCAL_REFORMS && root.GuokuEngine.FISCAL_REFORMS[id] || { name: id }, p = r.prerequisites || {};
-        return { label: '推行改革', text: '着推行' + str(r.name) + '。', set: str(id), also: { reform: r }, facts: [['哪一项', str(r.name) + '〔guoku.reform:' + id + '〕'], ['大意', str(r.desc)], ['面板上写的施行期', r.durationMonths ? r.durationMonths + ' 个月' : ''],
+        return { label: '推行改革', text: '着推行' + str(r.name) + '。', set: str(id), also: { reform: r, success: true }, facts: [['哪一项', str(r.name) + '〔guoku.reform:' + id + '〕'], ['大意', str(r.desc)], ['面板上写的施行期', r.durationMonths ? r.durationMonths + ' 个月' : ''],
           ['面板上写的前提', [p.huangquan ? '皇权 ' + p.huangquan : '', p.huangwei ? '皇威 ' + p.huangwei : '', p.minxin ? '民心 ' + p.minxin : ''].filter(Boolean).join('、')]] };
       }
     },
@@ -233,10 +233,12 @@
   };
   function at(path) { return !path ? root : path.split('.').reduce(function (o, k) { return o && o[k]; }, root); }
   // 加减人心、威望的写口：第一格是谁（威望类没有），第二格是缘由在第几个参数
-  var HOLDS = { 'adjustCharacterLoyalty': [0, 2], 'OpinionSystem.addEventOpinion': [0, 3], 'AffinityMap.add': [0, 3], 'FaceSystem.changeFace': [0, 2],
+  var HOLDS = { 'adjustCharacterLoyalty': [0, 2], 'OpinionSystem.addEventOpinion': [0, 3, own], 'AffinityMap.add': [0, 3], 'FaceSystem.changeFace': [0, 2],
     'TM.ClassEngine.gateSatisfaction': [1, function (a) { return a[3] && a[3].reason; }],
     'AuthorityEngines.adjustHuangwei': [-1, 2], 'AuthorityEngines.adjustHuangquan': [-1, 2], 'AuthorityEngines.adjustMinxin': [-1, 2], '_adjAuthority': [-1, 2],
     'TM.MinxinLedger.recordAndApply': [-1, function (a) { return a[1] && a[1].reason; }] };
+  // 带着来处编号的，是人物自己经过的事、自己心里起的念头（演员线、约见、请益、交办），不是玩家按出来的
+  function own(a) { return !!(a[4] && a[4].sourceId); }
   function hold(path, args) {
     var h = HOLDS[path], why = str(typeof h[1] === 'function' ? h[1](args) : args[h[1]]), who = h[0] < 0 ? null : args[h[0]];
     if (why) note((who ? str(who.name || who) + '：' : '') + why, who ? [['谁', who.name ? ref('char', who) : person(who)]] : []);
@@ -265,7 +267,7 @@
     Object.keys(HOLDS).forEach(function (path) {
       var cut = path.lastIndexOf('.'), host = at(path.slice(0, Math.max(0, cut))), name = path.slice(cut + 1), was = host && host[name];
       if (typeof was !== 'function' || was._playerOrderGate) return;
-      host[name] = function () { return holding() ? hold(path, arguments) : was.apply(this, arguments); };
+      host[name] = function () { return holding() && !(HOLDS[path][2] && HOLDS[path][2](arguments)) ? hold(path, arguments) : was.apply(this, arguments); };
       host[name]._playerOrderGate = true;
       put.push(path);
     });

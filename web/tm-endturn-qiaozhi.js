@@ -126,7 +126,7 @@ function doQiaozhi(lostName, mode, options) {
     PO.issue({ act: 'region.qiaozhi', label: '侨置', set: lostName, text: mode === 'none' ? lostName + '不再侨置，撤其建制。' : mode === 'nominal' ? '侨置' + lostName + '，只存名号官制。' : '于' + _host + '划地侨置' + lostName + '。',
       facts: [['哪一处', lostName], ['怎么办', { none: '不侨置', nominal: '只存名号', allocated: '划地安置' }[mode]], ['借哪里的地', _host], ['失给了谁', lostData.lostTo]] });
     if (!quiet) closeGenericModal();
-    return true;
+    return !quiet; // 新界面案头拿到「真」就去核那块地已经割了；这里只下了令，答「还没办」，令留着
   }
 
   var _ahKey = config.adminHierarchy ? (config.adminHierarchy.player ? 'player' : Object.keys(config.adminHierarchy)[0]) : null;

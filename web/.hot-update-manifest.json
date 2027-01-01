@@ -3211,7 +3211,7 @@
     },
     {
       "path": "editor.html",
-      "sha256": "caf7e9362c3bdf02e4e8a014c0b6cc0a4ee5ff77dfbd4bd79a79bfb5476f10cc",
+      "sha256": "8357bf4dbbaba9d1d0c2ef3c306f8cfafc789748bf01ad4699aaa7883b4fa49e",
       "size": 186542
     },
     {
@@ -3236,7 +3236,7 @@
     },
     {
       "path": "index.html",
-      "sha256": "36ac8252133f7085f8a144afea2923c932fcec59810f65c1b320ec14a4a0a2ab",
+      "sha256": "e2258b5d3cbad60ea503d7fdaecd4449502bed28e446c31ba06580b7531bbab4",
       "size": 115584
     },
     {
@@ -4896,8 +4896,8 @@
     },
     {
       "path": "tm-endturn-qiaozhi.js",
-      "sha256": "73a69f204ccb8f8daad2465400a6cf7cba200ad556be224f26cf83bb9d10fb48",
-      "size": 14305
+      "sha256": "ca906e9c48a9124220164838921479c51aaab45708eda13283617eeeb0a444fa",
+      "size": 14425
     },
     {
       "path": "tm-endturn-record-specs.js",
@@ -6111,8 +6111,8 @@
     },
     {
       "path": "tm-player-orders.js",
-      "sha256": "ea48634227e54aebc205cff2ad5d1317550b0e03417937162732730c3578216e",
-      "size": 23136
+      "sha256": "e270ef89fed60a0d377d54ede804a678d59d102b7f9ac2c6113dfb1d1ee6b6af",
+      "size": 23415
     },
     {
       "path": "tm-player-possess.js",
@@ -6576,7 +6576,7 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "88e1404973336f7ce45e4605af5abb35941ebb5ee7e594d2dfdd95fea6c28aab",
+      "sha256": "5c79236411cb1afba4d892f1c377c6411bddacbabe68ddfb2f5f6abb74aa7e54",
       "size": 185782
     },
     {
